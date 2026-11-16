@@ -422,6 +422,10 @@ class Einzeln:
     # Kleinste Groesse, die in allen gemessenen Faellen reichte (6 Proben, Kriegsfuerst auf Battle Brother's Strife):
     LORD_STAPEL_MIN = 15
     BEREIT_WARTEN = 2      # so viele Fristen wartet die Bereitstellung auf LORD_STAPEL_MIN, bevor sie abbricht (Startwert, nicht gemessen)
+    # 17.11.2026 (Probe 28, partie_20261117_003714): 16 griffen an, 33.825 Schaden -> "Bedarf 137 gemessen", die naechste Bereitstellung kam erst
+    # bei Takt 38.841 mit 143 Assassinen (Lord-Kill 43.922; Probe 18 dieselbe Falle mit "Bedarf 99"). Nach Fehlschlaegen mit 13 bzw. 12 gelangen die
+    # zweiten Angriffe mit 34 bzw. 29 (Probe 24, 26). Darum ist der gemessene Bedarf hoechstens BEDARF_FAKTOR_MAX x der groesste gezaehlte Angriff:
+    BEDARF_FAKTOR_MAX = 2
     # 17.10. Laptop, Partie 1017h (Lageprotokoll): 35x lief genau EIN Assassine los ("1 laufen los"), 38 von 93 Toten starben
     # am Lord mit 4+ Fernkaempfern im Umkreis 20 - die Rechnung lord_machbar gilt nur, wenn alle zugleich ankommen. Dazu standen
     # im Mittel ~6 Assassinen (= eine Lord-Gruppe) an unserer Burg still (Zustand 105, Laufziel = eigener Ort, 77 % aller
@@ -866,7 +870,12 @@ class Einzeln:
     def _lord_bedarf_gemessen(self, leben):
         """Daniel 15.11.2026 23:10: so viele Angreifer, wie der Lord nach den Messungen dieser Partie braucht - None ohne Messung."""
         je = self._lord_schaden_je_assassine()
-        return int(math.ceil(leben / je)) if je else None
+        if not je:
+            return None
+        groesste = max((a["groesse"] for a in self.angriffe if a.get("fertig") and a.get("groesse", 0) >= self.LORD_MIN_GRUPPE
+                        and a.get("gestapelt") is not False), default=None)
+        n = int(math.ceil(leben / je))
+        return min(n, self.BEDARF_FAKTOR_MAX * groesste) if groesste else n
 
     def _schuetze_nah(self, k, L, fern, belegt):
         """Daniel 16.11.2026 22:59: der naechste feindliche Schuetze bis SCHUETZE_NAH Felder von Assassine k, den noch keine SCHUETZE_JE

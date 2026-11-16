@@ -114,9 +114,8 @@ def test_gemessener_bedarf_aus_dem_letzten_angriff():
     a.angriffe.append({"fertig": True, "groesse": 6, "lord_vorher": 165000, "lord_nachher": 151500})
     assert a._lord_bedarf_gemessen(165000) is None
     a.angriffe.append({"fertig": True, "groesse": 14, "lord_vorher": 165000, "lord_nachher": 95000})
-    assert (
-        a._lord_bedarf_gemessen(165000) == 33
-    )  # 70.000 / 14 = 5.000 je Assassine -> 165.000 / 5.000 = 33
+    # 70.000 / 14 = 5.000 je Assassine -> 165.000 / 5.000 = 33; seit 17.11.2026 hoechstens BEDARF_FAKTOR_MAX x 14 = 28 (Probe 28, Deckel)
+    assert a._lord_bedarf_gemessen(165000) == min(33, a.BEDARF_FAKTOR_MAX * 14)
     a.angriffe.append(
         {"groesse": 50, "lord_vorher": 95000, "lord_nachher": 0}
     )  # laeuft noch: zaehlt nicht
@@ -431,3 +430,31 @@ def test_nach_doppelter_frist_bricht_ein_zu_kleiner_stapel_ab(monkeypatch):
     assert a.lordtrupp["phase"] is None and any("ABGEBROCHEN" in z for z in ev), [
         z for z in ev if "LORD" in z
     ]
+
+
+def test_gemessener_bedarf_hoechstens_doppelter_angriff():
+    """Probe 28 (17.11.2026): 16 Angreifer, 33.825 Schaden -> ohne Deckel 62 noetig (Bedarf 137 im Spiel), der naechste Angriff kam 20.000 Takte
+    spaeter. Mit Deckel hoechstens BEDARF_FAKTOR_MAX x 16. Gegenprobe: liegt die Rechnung darunter, gilt die Rechnung."""
+    a, _L = _szene(12)
+    a.angriffe = [
+        {
+            "fertig": True,
+            "groesse": 16,
+            "gestapelt": True,
+            "lord_vorher": 165000,
+            "lord_nachher": 131175,
+        }
+    ]
+    assert a._lord_bedarf_gemessen(131175) == a.BEDARF_FAKTOR_MAX * 16
+    a.angriffe = [
+        {
+            "fertig": True,
+            "groesse": 16,
+            "gestapelt": True,
+            "lord_vorher": 165000,
+            "lord_nachher": 31175,
+        }
+    ]
+    assert (
+        a._lord_bedarf_gemessen(31175) == 4
+    )  # 133.825 / 16 = 8.364 je Angreifer -> 31.175 / 8.364 -> 4
