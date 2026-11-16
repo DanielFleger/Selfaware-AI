@@ -257,8 +257,8 @@ def test_am_pennerhof_gibt_es_100_punkte():
             101: {"typ": 3, "x": 60, "y": 10, "besitzer": 2},
         }
         G[900] = {"typ": RA.PENNERHOF, "x": feuer[0], "y": feuer[1], "besitzer": feuer[2]}
-        t.schritt(L, G, Befehle())
-        assert t.ziel.get(1) == erwartet, (feuer, t.ziel)
+        # die Wertung selbst (die Zielwahl eines einzelnen Sklaven wartet seit 17.11. auf den Schwarm, siehe unten)
+        assert t._ziele(L, G, (10, 10), set())[0] == erwartet, feuer
 
 
 def test_im_lord_angriff_zuerst_das_gebaeude_am_pennerhof():
@@ -293,7 +293,9 @@ def test_auch_ohne_lord_angriff_gehen_sklaven_trotz_gefahr_auf_den_pennerhof():
         t = _trupp()
         t.schuss = NieFeuer()
         t.weg = Wegfuehrung(1)
-        L = _sklaven(*[(10, 10 + i) for i in range(RA.KORN_SKLAVEN + 2)])
+        L = _sklaven(
+            *[(10, 10 + i) for i in range(RA.KORN_SCHWARM)]
+        )  # ohne Lord-Angriff erst als Schwarm (17.11.)
         G = {
             500: {"typ": RA.KORNSPEICHER, "x": 200, "y": 209, "besitzer": 2},
             501: {"typ": 3, "x": 40, "y": 10, "besitzer": 2},
@@ -302,9 +304,38 @@ def test_auch_ohne_lord_angriff_gehen_sklaven_trotz_gefahr_auf_den_pennerhof():
             G[900] = {"typ": RA.PENNERHOF, "x": 200, "y": 200, "besitzer": 2}
         aus = t.schritt(L, G, Befehle())
         if mit_feuer:
-            assert len(t.korn) == RA.KORN_SKLAVEN and all(
+            assert len(t.korn) == RA.KORN_SCHWARM and all(
                 t.ziel[n] == 500 and t.weg.auftraege[n].trotz for n in t.korn
             ), aus
-            assert any("Pennerhof - Sklave" in z for z in aus), aus
+            assert any("Pennerhof - Sklave" in z for z in aus) and any(
+                "Schwarm von" in z for z in aus
+            ), aus
         else:
             assert not t.korn, aus
+
+
+def test_pennerhof_schwarm_sammelt_sich_erst_und_neue_warten_auf_den_naechsten():
+    """17.11.2026 (Probe 28: einzeln fielen die Sklaven vor dem Lagerfeuer): ohne Lord-Angriff geht niemand, solange weniger als KORN_SCHWARM
+    Sklaven da sind - sie nehmen auch kein anderes Ziel (warten zu Hause). Ab KORN_SCHWARM gehen alle zugleich; wer danach entsteht, wartet."""
+    from selfaware.micro.wegfuehrung import Wegfuehrung
+
+    t = _trupp()
+    t.schuss = NieFeuer()
+    t.weg = Wegfuehrung(1)
+    G = {
+        500: {"typ": RA.KORNSPEICHER, "x": 200, "y": 209, "besitzer": 2},
+        501: {"typ": 3, "x": 40, "y": 10, "besitzer": 2},
+        900: {"typ": RA.PENNERHOF, "x": 200, "y": 200, "besitzer": 2},
+    }
+    L = _sklaven(*[(10, 10 + i) for i in range(RA.KORN_SCHWARM - 1)])
+    t.schritt(L, G, Befehle())
+    assert not t.korn and not t.ziel, (
+        t.korn,
+        t.ziel,
+    )  # zu wenige: warten, auch nicht auf das nahe Gebaeude 501
+    L = _sklaven(*[(10, 10 + i) for i in range(RA.KORN_SCHWARM)])
+    t.schritt(L, G, Befehle())
+    assert t.korn == set(L) and all(t.ziel[n] == 500 for n in L)
+    L[99] = _sklaven((10, 50))[1]  # nach dem Start angeworben
+    t.schritt(L, G, Befehle())
+    assert 99 not in t.korn and 99 not in t.ziel

@@ -71,6 +71,11 @@ REITER_DECKUNG_MAX = 2
 KORNSPEICHER = 19
 KORN_R = 40
 KORN_SKLAVEN = 4
+# 17.11.2026 (Probe 28, lage_20261117_003721): einzeln losgeschickt brauchten die Sklaven ~6.800 Takte zum Pennerhof (33 Takte je Feld statt
+# 12-16) und fielen 13-17 Felder vor dem Lagerfeuer unter 18 feindlichen Schuetzen; angezuendet hat erst der Lord-Angriff (Takt 20.189), danach
+# nahm der Gegner fast nichts mehr ein (994 -> 1.025). Ohne Lord-Angriff geht der Pennerhof-Trupp darum nur als Schwarm: ab KORN_SCHWARM Sklaven
+# alle zugleich (sie entstehen am eigenen Soeldnerposten, dort ist der Schwarm schon beisammen). Startwert, nicht gemessen:
+KORN_SCHWARM = 8
 JAGD_R = 20
 NEU_ALLE = 5                                     # Runden zwischen zwei Befehlen an dieselbe Einheit
 AUSWEICH_MAX = 8                                     # so viele Einzelbefehle je Feld kamen im Lauf zickzack2_g alle rechtzeitig (B-174, vorstoss.TRUPPS)
@@ -362,11 +367,23 @@ class Brandtrupp:
         # Probe 27: Gegnergold (Endbildschirm-Zahl) 507 schon bei Takt 16.485, der Lord fiel erst bei 21.754; brennt der Pennerhof frueh,
         # verliert der Gegner Bauern und damit Steuer. Ein Sklave kostet 5 Gold, unter Beschuss fuehrt ihn der Kern im Zickzack
         korn = self._lord_brandziel(G)
+        im_angriff = self.lord_ort is not None
+        halten = False
         if korn is None:
             self.korn = set()
+        elif not im_angriff and not self.korn and len(meine) < KORN_SCHWARM:
+            halten = True       # der Schwarm sammelt sich: wer noch kein Ziel hat, wartet zu Hause
         else:
-            for s in sorted(meine, key=lambda k: (k not in self.korn, schach((L[k]["x"], L[k]["y"]), (G[korn]["x"], G[korn]["y"])), k)):
-                if len(self.korn) >= KORN_SKLAVEN and s not in self.korn:
+            if im_angriff:
+                kandidaten, grenze = meine, max(KORN_SKLAVEN, len(self.korn))
+            elif self.korn:
+                kandidaten, grenze = set(self.korn), len(self.korn)     # laufender Schwarm - neue Sklaven warten auf den naechsten
+                halten = True
+            else:
+                kandidaten, grenze = meine, len(meine)                   # Schwarm komplett: alle zugleich
+                aus.append("BRANDTRUPP: Schwarm von %d Sklaven auf den Pennerhof" % len(meine))
+            for s in sorted(kandidaten, key=lambda k: (k not in self.korn, schach((L[k]["x"], L[k]["y"]), (G[korn]["x"], G[korn]["y"])), k)):
+                if len(self.korn) >= grenze and s not in self.korn:
                     break
                 if self.ziel.get(s) != korn:
                     aus.append("BRANDTRUPP: %s - Sklave %d auf Gebaeude %d (Typ %d%s)" % (
@@ -382,6 +399,9 @@ class Brandtrupp:
             mit_weg = self.weg is not None
             feuer = not mit_weg and self.kern is not None and self.schuss.unter_feuer(s, e)
             if not mit_weg and s in self.ziel and s not in self.ausweichend and not feuer and self.runde - self.befohlen.get(s, -99) < NEU_ALLE:
+                continue
+            if s not in self.ziel and halten:
+                self.absicht[s] = (Action.WAIT_STAGING, None, "swarm_gathering", {"sklaven": len(meine), "schwarm": KORN_SCHWARM})
                 continue
             if s not in self.ziel:
                 z = self._ziele(L, G, (e["x"], e["y"]), belegt)

@@ -1,6 +1,6 @@
 {
   "name": "lobby_wie_partie34",
-  "version": 2,
+  "version": 3,
   "beschreibung": "Lenker auf einem SamurAI-Platz einer Lobby-Partie (uebernehmen=ja), Schalter wie Partie 34-36 (Daniel 15.11.2026 20:14 \"Wie Partie 34\"). shc losspielen startet damit je SamurAI-Platz einen Lenker.",
   "schalter": {
     "leere_ki": "nein",
@@ -58,13 +58,15 @@
     "endspurt": "nein",
     "ohne_angriff": "ja",
     "vorstoss_bis": "900000",
-    "uebernehmen": "ja"
+    "uebernehmen": "ja",
+    "sklaven_soll": "12"
   },
   "versionen": {
     "raidbestellung": "selfaware.baukasten.raid:RaidBestellungAlles"
   },
   "gruende": {
     "raidbestellung": "Daniel 16.11.2026 23:49 (\"du kannst so viel von was auch immer machen wie du willst\") und 23:56 (\"unter 500 gold ist der massstab\"): Probe 24 kaufte hoechstens eine Assassine je Runde, ab Takt 16.000 lagen in 30 von 38 Runden mindestens 140 Gold - jetzt so viele, wie Gold und Leute am Feuer hergeben",
-    "assassinen": "Daniel 16.11.2026 23:49: die Grenze 20 war nur ein Test - ohne Grenze (-1)"
+    "assassinen": "Daniel 16.11.2026 23:49: die Grenze 20 war nur ein Test - ohne Grenze (-1)",
+    "sklaven_soll": "17.11.2026: Pennerhof-Schwarm (raids.KORN_SCHWARM = 8) - Daniel 00:20 \"immer etwas anzuzuenden was nahe am pennerhof ist\"; mit 5 Sklaven (Startwert) kommt nie ein Schwarm zusammen. Ein Sklave kostet 5 Gold"
   }
 }
