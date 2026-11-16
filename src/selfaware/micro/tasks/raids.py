@@ -190,7 +190,7 @@ class Brandtrupp:
         self.schutz = []            # B-129: Orte der Deckungs-Schuetzen, setzt der Lenker je Runde
         self.weg = None             # B-182: gemeinsame Wegfuehrung (micro/wegfuehrung.py), setzt der Raid-Einsatz
         self.lord_ort = None        # Daniel 23:13: Ort des feindlichen Lords, solange die Assassinen ihn angreifen (setzt der Lenker)
-        self.korn = set()           # Sklaven, die gerade im Lord-Angriff auf den Kornspeicher gehen
+        self.korn = set()           # Sklaven, die gerade trotz Gefahr auf den Pennerhof bzw. im Lord-Angriff auf den Kornspeicher gehen
         self._bild = None           # (Runde, Gefahr der Wegfuehrung) - je Runde einmal gerechnet
         self.gesperrt = {}          # Gebaeude -> Runde, bis zu der es nach "gefahr"/"kein_weg" nicht wieder gewaehlt wird
         self.warten = {}            # B-182: Sklave -> Wartplatz vorne, solange kein Ziel frei ist
@@ -358,7 +358,10 @@ class Brandtrupp:
                     aus.append("BRANDTRUPP: Sklave %d gibt Gebaeude %d auf (%s)" % (s, nr, st))
         # Daniel 23:13: im Lord-Angriff bis zu KORN_SKLAVEN Sklaven auf den Kornspeicher am Lord, trotz Gefahr; 17.11. 00:20: zuerst am Pennerhof
         self.korn &= meine
-        korn = self._lord_brandziel(G) if self.lord_ort is not None else None
+        # 17.11.2026: Daniel 00:20 "bitte mache das kuenftig IMMER etwas anzuzuenden was nahe am pennerhof ist" - nicht nur im Lord-Angriff.
+        # Probe 27: Gegnergold (Endbildschirm-Zahl) 507 schon bei Takt 16.485, der Lord fiel erst bei 21.754; brennt der Pennerhof frueh,
+        # verliert der Gegner Bauern und damit Steuer. Ein Sklave kostet 5 Gold, unter Beschuss fuehrt ihn der Kern im Zickzack
+        korn = self._lord_brandziel(G)
         if korn is None:
             self.korn = set()
         else:
@@ -366,8 +369,9 @@ class Brandtrupp:
                 if len(self.korn) >= KORN_SKLAVEN and s not in self.korn:
                     break
                 if self.ziel.get(s) != korn:
-                    aus.append("BRANDTRUPP: Lord-Angriff - Sklave %d auf Gebaeude %d (Typ %d%s)" % (
-                        s, korn, G[korn]["typ"], ", am Pennerhof" if am_pennerhof(G[korn], pennerhoefe(G)) else ""))
+                    aus.append("BRANDTRUPP: %s - Sklave %d auf Gebaeude %d (Typ %d%s)" % (
+                        "Lord-Angriff" if self.lord_ort is not None else "Pennerhof", s, korn, G[korn]["typ"],
+                        ", am Pennerhof" if am_pennerhof(G[korn], pennerhoefe(G)) else ""))
                 self.ziel[s] = korn
                 self.korn.add(s)
         belegt = set(self.ziel.values())
@@ -414,15 +418,21 @@ class Brandtrupp:
         return aus
 
     def _lord_brandziel(self, G):
-        """Ziel der Sklaven, die im Lord-Angriff trotz Gefahr gehen: ein feindliches Gebaeude bis KORN_R Felder vom Lord, das noch nicht brennt -
-        am Pennerhof (Daniel 17.11.2026 00:20, "immer etwas anzuzuenden was nahe am pennerhof ist") oder der Kornspeicher (Daniel 16.11. 23:13).
-        Das mit dem hoechsten Wert (wert), bei gleichem Wert das naechste am Lord."""
+        """Ziel der Sklaven, die trotz Gefahr gehen (bis KORN_SKLAVEN): ein feindliches Gebaeude, das noch nicht brennt - jederzeit eines am
+        Pennerhof (Daniel 17.11.2026 00:20, "immer etwas anzuzuenden was nahe am pennerhof ist"), im Lord-Angriff dazu der Kornspeicher bis KORN_R
+        Felder vom Lord (Daniel 16.11. 23:13). Das mit dem hoechsten Wert (wert), bei gleichem Wert das naechste am Lord bzw. am Lagerfeuer."""
         hoefe = pennerhoefe(G)
-        kand = sorted((-wert(g, hoefe), schach((g["x"], g["y"]), self.lord_ort), n) for n, g in G.items()
-                      if g.get("typ") in WERT and (g["typ"] == KORNSPEICHER or am_pennerhof(g, hoefe))
-                      and g.get("besitzer") not in (0, self.sp) and n not in self.brennt
-                      and not ZV.brennt(g) and schach((g["x"], g["y"]), self.lord_ort) <= KORN_R)
-        return kand[0][2] if kand else None
+        kand = []
+        for n, g in G.items():
+            if g.get("typ") not in WERT or g.get("besitzer") in (0, self.sp) or n in self.brennt or ZV.brennt(g):
+                continue
+            ort = (g["x"], g["y"])
+            am_lord = self.lord_ort is not None and g["typ"] == KORNSPEICHER and schach(ort, self.lord_ort) <= KORN_R
+            if not (am_pennerhof(g, hoefe) or am_lord):
+                continue
+            bezug = self.lord_ort or min(hoefe.get(g.get("besitzer"), [ort]), key=lambda p: schach(p, ort))
+            kand.append((-wert(g, hoefe), schach(ort, bezug), n))
+        return min(kand)[2] if kand else None
 
     @property
     def im_ausweichen(self):

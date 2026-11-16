@@ -281,3 +281,30 @@ def test_im_lord_angriff_zuerst_das_gebaeude_am_pennerhof():
         t.ziel[n] == 501 and t.weg.auftraege[n].trotz for n in t.korn
     ), aus
     assert any("am Pennerhof" in z for z in aus), aus
+
+
+def test_auch_ohne_lord_angriff_gehen_sklaven_trotz_gefahr_auf_den_pennerhof():
+    """Daniel 17.11.2026 00:20 ("bitte mache das kuenftig IMMER etwas anzuzuenden was nahe am pennerhof ist"): auch ohne Lord-Angriff gehen bis
+    zu KORN_SKLAVEN Sklaven trotz Gefahr auf das wertvollste Gebaeude am Lagerfeuer; die uebrigen waehlen wie bisher. Gegenprobe: ohne Lagerfeuer
+    (und ohne Lord-Angriff) geht keiner trotz Gefahr."""
+    from selfaware.micro.wegfuehrung import Wegfuehrung
+
+    for mit_feuer in (True, False):
+        t = _trupp()
+        t.schuss = NieFeuer()
+        t.weg = Wegfuehrung(1)
+        L = _sklaven(*[(10, 10 + i) for i in range(RA.KORN_SKLAVEN + 2)])
+        G = {
+            500: {"typ": RA.KORNSPEICHER, "x": 200, "y": 209, "besitzer": 2},
+            501: {"typ": 3, "x": 40, "y": 10, "besitzer": 2},
+        }
+        if mit_feuer:
+            G[900] = {"typ": RA.PENNERHOF, "x": 200, "y": 200, "besitzer": 2}
+        aus = t.schritt(L, G, Befehle())
+        if mit_feuer:
+            assert len(t.korn) == RA.KORN_SKLAVEN and all(
+                t.ziel[n] == 500 and t.weg.auftraege[n].trotz for n in t.korn
+            ), aus
+            assert any("Pennerhof - Sklave" in z for z in aus), aus
+        else:
+            assert not t.korn, aus
