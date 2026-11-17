@@ -306,11 +306,18 @@ function zeichneArten() {
 }
 
 // ---- Spiele: alle Partien, welche Art wann am besten war, Vergleich, und die Code-Aenderungen dazwischen ----
+// Ein Spiel erscheint nach seinem Ende von selbst (Daniel 17.11.2026 20:54): solange der Server rechnet alle 4 s, sonst still alle
+// nachsehen_s Sekunden nachfragen - neu gezeichnet wird nur, wenn sich etwas geaendert hat (Haekchen und Sortierung bleiben in S)
+const spieleSchluessel = (sp) => JSON.stringify([sp.spiele.map((x) => x.datei), sp.stand.laeuft, sp.stand.fertig, sp.stand.fehler.length]);
 async function ladeSpiele() {
-  try { const [sp, h] = await Promise.all([holen("/api/spiele"), S.historie.length ? Promise.resolve(S.historie) : holen("/api/historie")]); S.spiele = sp; S.historie = h; }
-  catch (ex) { fehler("Spiele nicht lesbar: " + ex.message); return; }
-  if (S.ansicht === "spiele") zeichneSpiele();
-  if (S.spiele.stand.laeuft) setTimeout(ladeSpiele, 4000);
+  clearTimeout(S.spUhr);
+  let sp;
+  try { const [s, h] = await Promise.all([holen("/api/spiele"), S.historie.length ? Promise.resolve(S.historie) : holen("/api/historie")]); sp = s; S.historie = h; }
+  catch (ex) { if (!S.spiele) fehler("Spiele nicht lesbar: " + ex.message); S.spUhr = setTimeout(ladeSpiele, 1000 * ((S.spiele && S.spiele.stand.nachsehen_s) || 30)); return; }
+  const neu = !S.spiele || spieleSchluessel(sp) !== spieleSchluessel(S.spiele);
+  S.spiele = sp;
+  if (neu && S.ansicht === "spiele") zeichneSpiele();
+  S.spUhr = setTimeout(ladeSpiele, sp.stand.laeuft ? 4000 : 1000 * (sp.stand.nachsehen_s || 30));
 }
 function spielZeile(x) {
   const arten = Object.entries(x.arten).map(([t, a]) => ({ typ: Number(t), name: a.name, n: a.n, summe: artPunkte(t, a), je: artPunkte(t, a) / a.n }));
@@ -349,7 +356,7 @@ function zeichneSpiele() {
   v.innerHTML = `<div class="leiste"><div class="chips">
       <button class="chip" id="f-auf" aria-pressed="${S.spFilter.aufstellung}" title="nur Spiele mit derselben Aufstellung wie das oben gewählte">nur gleiche Aufstellung${jetzt ? ": " + esc(jetzt) : ""}</button>
       <button class="chip" id="f-log" aria-pressed="${S.spFilter.logbuch}">nur mit Logbuch</button></div>
-      <span class="hinweis">${L.length} Spiele${st.laeuft ? " · rechne noch: " + st.fertig + " von " + st.gesamt : ""}${st.fehler.length ? " · " + st.fehler.length + " nicht lesbar" : ""} · ★ = beste Art je Spiel (Punkte je Einheit) · Häkchen setzen zum Vergleichen · zwischen den Spielen: was am Code geändert wurde</span></div>
+      <span class="hinweis">${L.length} Spiele${st.laeuft ? " · rechne noch: " + st.fertig + " von " + st.gesamt : ""}${st.fehler.length ? " · " + st.fehler.length + " nicht lesbar" : ""}${(st.laufend || []).length ? " · Spiel läuft noch – erscheint nach seinem Ende" : ""} · ★ = beste Art je Spiel (Punkte je Einheit) · Häkchen setzen zum Vergleichen · zwischen den Spielen: was am Code geändert wurde</span></div>
     ${vergleich(L, typen, namen)}
     <div class="tafel"><table><thead><tr><th></th><th class="l" data-s="zeit">Spiel ${pf("zeit")}</th><th class="l">Wer gegen wen</th><th class="l">Ergebnis</th><th data-s="kill">Kill bei Takt ${pf("kill")}</th><th data-s="summe">Punkte ${pf("summe")}</th><th class="l"></th>
       ${typen.map((t) => `<th data-s="t${t}" title="${esc(namen.get(t))}: Punkte je Einheit">${bildEinheit(t, namen.get(t))} ${pf("t" + t)}</th>`).join("")}</tr></thead><tbody>${zeilen}</tbody></table></div>`;

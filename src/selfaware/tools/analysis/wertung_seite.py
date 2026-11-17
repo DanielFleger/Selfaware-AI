@@ -15,7 +15,8 @@ Liefert lokal (nur 127.0.0.1) eine Seite und diese Wege:
   POST /api/handeln           Schalter "Regler wirken aufs Handeln" an/aus ({"an": bool}) - baukasten/regler.py, Daniel 16.11.2026 19:30
   POST /api/stell             Regler "Schlaues Risiko" ({"risikofreude": -10..10}) - wirkt direkt aufs Handeln, Daniel 16.11.2026 19:54-19:57
   GET  /bild/hintergrund      Hintergrundbild der UCP3-Oberflaeche, wenn es auf diesem Rechner liegt
-Aufruf: python -m selfaware.tools.analysis.wertung_seite [port=8771]"""
+Neue Spiele rechnet der Server selbst nach, sobald ihr Lenker beendet ist (alle nachsehen= Sekunden, Vorgabe NACHSEHEN_S).
+Aufruf: python -m selfaware.tools.analysis.wertung_seite [port=8771] [nachsehen=30]"""
 
 import glob
 import json
@@ -23,6 +24,7 @@ import os
 import re
 import sys
 import threading
+import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -62,7 +64,13 @@ PLAETZE = [
     "marshal",
     "abbot",
 ]
-STAND = {"fertig": 0, "gesamt": 0, "laeuft": False, "fehler": []}
+LAUFEND = os.path.join(
+    workspace.DATA, "partie_laufend.json"
+)  # schreibt shc.losspielen: Startzeit + Lenker-PIDs der Partie
+# Vorgabe: so oft sieht der Server nach neuen fertigen Spielen, die Seite nach neuen Zeilen - Aufruf nachsehen=<Sekunden> aendert es
+NACHSEHEN_S = 30
+STAND = {"fertig": 0, "gesamt": 0, "laeuft": False, "fehler": [], "nachsehen_s": NACHSEHEN_S}
+KAPUTT = {}  # Name -> Dateizeit eines Protokolls, das sich nicht rechnen liess (erst nach einer Aenderung wieder versuchen)
 
 
 def _spielordner():
@@ -148,7 +156,8 @@ def _bild(k, name):
     return None
 
 
-def partien():
+def _liste():
+    """Alle Lageprotokolle, neueste zuerst - nur Name und Zeit aus dem Dateinamen, ohne eine Zwischenrechnung zu lesen."""
     aus = []
     for p in glob.glob(os.path.join(workspace.DATA, "lage_*.jsonl.gz")):
         n = os.path.basename(p)
@@ -160,18 +169,56 @@ def partien():
             if m
             else ""
         )
-        z = _zwischen_lesen(n)
-        aus.append(
-            {
-                "datei": n,
-                "zeit": zeit,
-                "sortier": (m.group(0) if m else "") + n,
-                "groesse_kb": os.path.getsize(p) // 1024,
-                "kill_takt": z.get("kill_takt") if z else None,
-                "einheiten": len(z["einheiten"]) if z else None,
-            }
-        )
+        aus.append({"datei": n, "zeit": zeit, "sortier": (m.group(0) if m else "") + n})
     return sorted(aus, key=lambda x: x["sortier"], reverse=True)
+
+
+def partien():
+    aus = []
+    for x in _liste():
+        z = _zwischen_lesen(x["datei"])
+        aus.append(
+            dict(
+                x,
+                groesse_kb=os.path.getsize(os.path.join(workspace.DATA, x["datei"])) // 1024,
+                kill_takt=z.get("kill_takt") if z else None,
+                einheiten=len(z["einheiten"]) if z else None,
+            )
+        )
+    return aus
+
+
+def _lenker_lebt(pid):
+    """Lebt die cmd-Huelle des Lenkers noch? Sie endet mit dem Lenker (shc._starte_lenker: cmd /c, danach nur eine echo-Zeile)."""
+    from selfaware.game.ucp import shc
+
+    try:
+        return shc._lebt(int(pid))
+    except (ValueError, TypeError, OSError):
+        return False
+
+
+def laufende_dateien(namen=None):
+    """Lageprotokolle des Spiels, das gerade laeuft oder pausiert ist (Daniel 17.11.2026 20:54 "nur nachdem das spiel fertig ist"):
+    solange ein Lenker aus partie_laufend.json (lenker_pids) lebt, gehoert jede Aufzeichnung dazu, die ab dessen 'zeit' angelegt wurde
+    (bei zwei SamurAI-Plaetzen sind es zwei). Lebt keiner mehr, ist das Spiel fertig: leere Menge."""
+    try:
+        with open(LAUFEND, encoding="utf-8") as f:
+            d = json.load(f)
+    except (OSError, ValueError):
+        return set()
+    if not any(_lenker_lebt(p) for p in d.get("lenker_pids") or []):
+        return set()
+    namen = [x["datei"] for x in _liste()] if namen is None else namen
+    ab = re.sub(r"\D", "", str(d.get("zeit") or ""))  # "2026-11-17 20:43:47" -> "20261117204347"
+    if len(ab) != 14:  # Zeit nicht lesbar: wenigstens die juengste Aufzeichnung gilt als laufend
+        return set(sorted(namen, key=_stempel)[-1:])
+    return {n for n in namen if _stempel(n) >= ab}
+
+
+def _stempel(name):
+    m = re.search(r"(\d{8})_(\d{6})", name)
+    return m.group(1) + m.group(2) if m else ""
 
 
 def _zwischen_pfad(name):
@@ -196,6 +243,12 @@ def partie(name):
     z = _zwischen_lesen(name)
     if z is not None:
         z["spieler_anzeige"] = spieler_anzeige(name, z)
+    if z is None and name in laufende_dateien([name]):
+        # das Spiel laeuft noch oder ist pausiert: ansehen ja, aber nichts ablegen - sonst stuende es halb gerechnet in "Spiele"
+        z = W.messen(os.path.join(workspace.DATA, name))
+        z["laufend"] = True
+        z["spieler_anzeige"] = spieler_anzeige(name, z)
+        return z
     if z is None:
         with SPERRE:
             z = _zwischen_lesen(name)
@@ -232,8 +285,14 @@ def kurz(name):
 
 
 def spiele():
+    liste = _liste()
+    laufend = laufende_dateien([x["datei"] for x in liste])
     aus = []
-    for x in partien():
+    for x in liste:
+        if (
+            x["datei"] in laufend
+        ):  # ein laufendes oder pausiertes Spiel steht nie halb gerechnet in der Liste
+            continue
         k = kurz(x["datei"])
         if k is not None:
             aus.append(
@@ -244,7 +303,7 @@ def spiele():
                     spieler_anzeige=spieler_anzeige(x["datei"], k),
                 )
             )
-    return {"stand": dict(STAND), "spiele": aus}
+    return {"stand": dict(STAND, laufend=sorted(laufend)), "spiele": aus}
 
 
 def historie(n=400):
@@ -299,17 +358,59 @@ def einheit_bilder():
         )
 
 
+def _aktuell(name):
+    """Zwischenrechnung liegt vor und ist nicht aelter als ihr Protokoll? (nur Zeiten vergleichen, nichts lesen)"""
+    try:
+        return os.path.getmtime(_zwischen_pfad(name)) >= os.path.getmtime(
+            os.path.join(workspace.DATA, name)
+        )
+    except OSError:
+        return False
+
+
 def alle_rechnen():
-    """Im Hintergrund: jedes Spiel einmal werten (neueste zuerst) - danach liest die Seite nur noch die Kurzfassungen."""
-    liste = partien()
-    STAND.update(gesamt=len(liste), fertig=0, laeuft=True)
-    for x in liste:
+    """Im Hintergrund: jedes fertige Spiel ohne aktuelle Zwischenrechnung werten (neueste zuerst) - danach liest die Seite nur noch die
+    Kurzfassungen. Das laufende oder pausierte Spiel wartet, bis sein Lenker endet (laufende_dateien). Gibt die Zahl der gerechneten."""
+    liste = [x["datei"] for x in _liste()]
+    laufend = laufende_dateien(liste)
+    offen = [
+        n
+        for n in liste
+        if n not in laufend
+        and not _aktuell(n)
+        and KAPUTT.get(n) != os.path.getmtime(os.path.join(workspace.DATA, n))
+    ]
+    if not offen:
+        return 0
+    STAND.update(gesamt=len(offen), fertig=0, laeuft=True)
+    try:
+        for n in offen:
+            try:
+                partie(n)
+                KAPUTT.pop(n, None)
+            except Exception as ex:  # ein kaputtes Protokoll haelt die anderen nicht auf - es steht in der Liste der Fehler
+                # erst wieder versuchen, wenn sich die Datei aendert - sonst kaeme derselbe Fehler alle 30 s neu dazu
+                KAPUTT[n] = os.path.getmtime(os.path.join(workspace.DATA, n))
+                STAND["fehler"] = [f for f in STAND["fehler"] if not f.startswith(n + ":")]
+                STAND["fehler"].append("%s: %s: %s" % (n, type(ex).__name__, ex))
+            STAND["fertig"] += 1
+    finally:
+        STAND["laeuft"] = False
+    return len(offen)
+
+
+def nachsehen(alle_s):
+    """Nach dem ersten Durchgang alle alle_s Sekunden wieder: so erscheint ein Spiel nach seinem Ende ohne Neustart (Daniel 17.11.2026
+    20:54 "automatisch einfach nach einem spiel aktualisiert aber nur nachdem das spiel fertig ist")."""
+    while True:
         try:
-            partie(x["datei"])
-        except Exception as ex:  # ein kaputtes Protokoll haelt die anderen nicht auf - es steht in der Liste der Fehler
-            STAND["fehler"].append("%s: %s: %s" % (x["datei"], type(ex).__name__, ex))
-        STAND["fertig"] += 1
-    STAND["laeuft"] = False
+            alle_rechnen()
+        except (
+            Exception
+        ) as ex:  # die Wache stirbt nicht an einem Fehler - er steht sichtbar im Stand
+            STAND["fehler"] = [f for f in STAND["fehler"] if not f.startswith("Nachsehen:")]
+            STAND["fehler"].append("Nachsehen: %s: %s" % (type(ex).__name__, ex))
+        time.sleep(alle_s)
 
 
 def stell_antwort():
@@ -540,11 +641,15 @@ class Seite(BaseHTTPRequestHandler):
 
 def main():
     port = 8771
+    alle_s = NACHSEHEN_S
     for a in sys.argv[1:]:
         if a.startswith("port="):
             port = int(a.split("=", 1)[1])
+        elif a.startswith("nachsehen="):
+            alle_s = max(5, int(a.split("=", 1)[1]))
+    STAND["nachsehen_s"] = alle_s
     srv = ThreadingHTTPServer(("127.0.0.1", port), Seite)
-    threading.Thread(target=alle_rechnen, daemon=True).start()
+    threading.Thread(target=nachsehen, args=(alle_s,), daemon=True).start()
     threading.Thread(target=einheit_bilder, daemon=True).start()
     print("Wertung: http://127.0.0.1:%d/" % port, flush=True)
     srv.serve_forever()

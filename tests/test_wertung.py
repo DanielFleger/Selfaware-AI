@@ -3,6 +3,7 @@ punkte sie wofuer bekommen hat"). Jede Messgroesse an einer kleinen Partie im ec
 
 import gzip
 import json
+import os
 
 import pytest
 
@@ -344,3 +345,61 @@ def test_niederlage_bringt_keinen_sieg(tmp_path):
     erg = W.messen(p)
     assert erg["ergebnis"] == "verloren"
     assert not any(e["menge"].get("sieg") for e in erg["einheiten"])
+
+
+def test_seite_rechnet_nur_fertige_spiele_nach(tmp_path, monkeypatch):
+    # Daniel 17.11.2026 20:54 "automatisch einfach nach einem spiel aktualisiert aber nur nachdem das spiel fertig ist"
+    import shutil
+
+    from selfaware import workspace
+    from selfaware.tools.analysis import wertung_seite as WS
+
+    vorlage = _partie(
+        tmp_path,
+        [
+            (
+                1000,
+                [_e(10, SP, 24, 199, 101, 12500), _e(901, SP, 55, 10, 10, 100000), LORD_FEIND],
+                [],
+                {},
+            ),
+            (1100, [_e(10, SP, 24, 199, 101, 12500), _e(901, SP, 55, 10, 10, 100000)], [], {}),
+        ],
+    )
+    daten = tmp_path / "daten"
+    daten.mkdir()
+    alt, neu = "lage_20261117_190000_i2_sp2.jsonl.gz", "lage_20261117_204353_i2_sp2.jsonl.gz"
+    for n in (alt, neu):
+        shutil.copy(vorlage, daten / n)
+    (daten / "lage_20261117_180000_i2_sp2.jsonl.gz").write_bytes(b"kein gzip")  # kaputt
+    laufend = daten / "partie_laufend.json"
+    laufend.write_text(json.dumps({"zeit": "2026-11-17 20:43:47", "lenker_pids": [4711]}), "utf-8")
+    monkeypatch.setattr(workspace, "DATA", str(daten))
+    monkeypatch.setattr(WS, "ZWISCHEN", str(daten / "zwischen"))
+    monkeypatch.setattr(WS, "LAUFEND", str(laufend))
+    monkeypatch.setattr(WS, "AUFSTELLUNGEN", str(daten / "aufstellungen.json"))
+    monkeypatch.setattr(WS, "KAPUTT", {})
+    monkeypatch.setattr(WS, "STAND", dict(WS.STAND, fehler=[]))
+    lebt = {4711: True}
+    monkeypatch.setattr(WS, "_lenker_lebt", lambda pid: lebt.get(pid, False))
+
+    # Lenker lebt (Spiel laeuft oder ist pausiert): nur das fertige Spiel wird gerechnet, das laufende fehlt in der Liste
+    assert WS.alle_rechnen() == 2  # das alte und das kaputte - das laufende nicht
+    sp = WS.spiele()
+    assert [x["datei"] for x in sp["spiele"]] == [alt] and sp["stand"]["laufend"] == [neu]
+    assert len(sp["stand"]["fehler"]) == 1 and not sp["stand"]["laeuft"]
+    assert WS.partie(neu)["laufend"] is True  # ansehen geht, abgelegt wird nichts
+    assert not os.path.exists(WS._zwischen_pfad(neu)) and WS.alle_rechnen() == 0
+    assert len(WS.STAND["fehler"]) == 1  # das kaputte kommt nicht alle 30 s neu dazu
+
+    # Gegenprobe: Lenker beendet = Spiel fertig -> beim naechsten Nachsehen gerechnet und in der Liste, ohne Neustart
+    lebt[4711] = False
+    assert WS.laufende_dateien() == set() and WS.alle_rechnen() == 1
+    sp = WS.spiele()
+    assert [x["datei"] for x in sp["spiele"]] == [neu, alt] and sp["stand"]["laufend"] == []
+    assert WS.alle_rechnen() == 0  # nichts doppelt
+
+    # ein neues Spiel startet: was vor seiner Startzeit angelegt wurde, gilt als fertig
+    lebt[4711] = True
+    laufend.write_text(json.dumps({"zeit": "2026-11-17 21:00:00", "lenker_pids": [4711]}), "utf-8")
+    assert WS.laufende_dateien() == set()
