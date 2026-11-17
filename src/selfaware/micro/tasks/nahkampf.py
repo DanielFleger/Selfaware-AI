@@ -119,7 +119,13 @@ class NahkampfRaid:
                 continue
             # S161 (Daniel 15.11.2026 01:32: alle wie die Assassinen): einen Arbeiter nur mitnehmen, wenn er direkt am Weg steht - wie
             # die Assassinen (Daniel 19.10.: "nie gesagt aktiv jagen - mitnehmen, wenn er will"), nicht quer ueber die Karte jagen
-            if z.schluessel[0] == "e" and WK.schach(ort, z.ort) > arbeiter_mit:
+            # 17.11.2026 20:25: feindliche Schuetzen (wirkung.ziele, Wert = was ihr Tod an gedeckten Gebaeuden freimacht) duerfen auch
+            # abseits des Wegs gewaehlt werden - der Umweg zaehlt in Takten mit (Daniel 20:23 "einen kurzen umweg machen und die bogenschuetzen killen")
+            if (
+                z.schluessel[0] == "e"
+                and z.typ not in WK.SW.FERNKAMPF
+                and WK.schach(ort, z.ort) > arbeiter_mit
+            ):
                 continue
             felder = laenge(z.ort) if laenge is not None else WK.schach(ort, z.ort)
             if felder is None:

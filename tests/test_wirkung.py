@@ -90,7 +90,8 @@ def test_ziele_sind_nur_fremde_mit_ihrer_deckung():
     G[3] = geb(10, 10, besitzer=1)
     L[200] = einheit(60, 60, 3)  # feindlicher Holzfaeller, ungedeckt
     z = {x.schluessel: x for x in WK.ziele(L, G, 1)}
-    assert set(z) == {("g", 1), ("g", 2), ("e", 200)}
+    # 17.11.2026 20:25 (Daniel "ja" auf Schuetzen als Ziel): die beiden Bogenschuetzen, die die Huetten decken, sind selbst Ziele
+    assert set(z) == {("g", 1), ("g", 2), ("e", 200), ("e", 100), ("e", 101)}
     assert z[("g", 1)].schuetzen == (BOGEN, BOGEN) and z[("e", 200)].schuetzen == ()
 
 
@@ -544,7 +545,9 @@ def test_nahkampf_raid_nimmt_bei_gefahr_ein_anderes_ziel_die_sperre_gilt_je_einh
     )  # ein zweiter Schwertkaempfer darf das erste Ziel noch waehlen
     r.bestellt(SCHWERT, 1)
     r.schritt(L, G, bf)
-    assert r.ziel[3] == erstes
+    # 17.11.2026 20:25 (Schuetzen sind Ziele): welches Ziel der zweite nimmt, haengt jetzt auch am Bogenschuetzen - gepruefter Kern
+    # dieses Tests bleibt: die Sperre gilt nur fuer Einheit 2, Einheit 3 hat ein Ziel und keine Sperre
+    assert 3 in r.ziel and (3, erstes) not in r.gesperrt
 
 
 def test_steinmetz_bei_der_arbeit_ist_kein_ziel_und_der_holzfaeller_braucht_die_gemessene_zeit():
@@ -736,7 +739,11 @@ def test_nahkampf_raid_greift_in_gefahr_nur_mit_freigabe_an():
         r, bf = _raid_mit_weg(trotz_gefahr=frei), Befehle()
         L, G = huetten(n_bogen=1)  # ein Bogenschuetze deckt beide Huetten
         _mit_schwert(r, bf, L, G)
-        assert r.weg.schritt(L, G, bf)[2] == erwartet
+        # 17.11.2026 20:25 (Daniel "die bogenschuetzen killen ... damit waere der weg frei"): mit und ohne Freigabe nimmt der
+        # Schwertkaempfer jetzt den Bogenschuetzen selbst, der beide Huetten deckt - seine eigene Gefahr zaehlt fuer den Nahkaempfer
+        # nicht (ausser_ort), darum laeuft er hin statt in "gefahr" zu stehen
+        assert r.ziel[2] == ("e", 100), r.ziel
+        assert r.weg.schritt(L, G, bf)[2] in ("unterwegs", "greift_an"), erwartet
 
 
 def test_nahkampf_raid_kennt_nur_nahkampf_ohne_eigenes_modul():

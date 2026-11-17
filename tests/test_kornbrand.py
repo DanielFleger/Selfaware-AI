@@ -166,3 +166,19 @@ def test_sklaven_fuehrt_der_nahkampf_raid_nicht_der_brandtrupp():
     assert (
         t.einheiten({7: {"typ": RA.SKLAVE, "x": 0, "y": 0, "besitzer": 1, "leben": 15000}}) == set()
     )
+
+
+def test_feindlicher_schuetze_am_kornspeicher_ist_ein_ziel_mit_dessen_anteil():
+    """Daniel 17.11.2026 20:23 ("mit den speertraegern ... einen kurzen umweg machen und die bogenschuetzen killen? damit waere der weg
+    frei"), 20:25 "ja": ein Bogenschuetze, der den Kornspeicher deckt, wird Ziel; Wert = Wert des Kornspeichers / Zahl seiner Schuetzen."""
+    from selfaware.baukasten import wirkung as WK
+    from selfaware.micro.tasks import assassinen as AS
+
+    G = {20: {"typ": RA.KORNSPEICHER, "x": 100, "y": 100, "besitzer": 2, "leben": 300}}
+    L = {
+        50: {"typ": 22, "x": 105, "y": 105, "besitzer": 2, "leben": 10000},
+        51: {"typ": 22, "x": 300, "y": 300, "besitzer": 2, "leben": 10000},
+    }  # weit weg: deckt nichts
+    z = {t.schluessel: t for t in WK.ziele(L, G, 1)}
+    assert ("e", 50) in z and ("e", 51) not in z
+    assert abs(z[("e", 50)].wert - AS.WERT[RA.KORNSPEICHER] / len(z[("g", 20)].schuetzen)) < 1e-9

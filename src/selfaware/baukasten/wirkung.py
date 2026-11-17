@@ -150,6 +150,25 @@ def ziele(L, G, sp):
                     leben=float(e.get("leben", 0)),
                 )
             )
+    # 17.11.2026 20:25 (Daniel 20:23 "warum ... mit den speertraegern ... einen kurzen umweg machen und die bogenschuetzen killen? damit waere
+    # der weg frei", 20:25 "ja"): ein feindlicher Schuetze ist selbst ein Ziel. Sein Wert = was sein Tod an den Gebaeuden freimacht, die er
+    # deckt: je Gebaeude dessen Wert geteilt durch die Zahl seiner Schuetzen (sein Anteil an der Deckung; Startwert, nicht gemessen).
+    gebaeude_ziele = [z for z in aus if z.schluessel[0] == "g"]
+    for n, e in L.items():
+        if e.get("besitzer") in (0, sp) or e.get("leben", 1) <= 0 or e["typ"] not in SW.FERNKAMPF:
+            continue
+        q = (e["x"], e["y"])
+        wert = sum(
+            z.wert / max(1, len(z.schuetzen))
+            for z in gebaeude_ziele
+            if SW.in_gefahr(q, z.ort, e["typ"])
+        )
+        if wert > 0:
+            aus.append(
+                Ziel(
+                    ("e", n), e["typ"], q, float(wert), *deckung(q), leben=float(e.get("leben", 0))
+                )
+            )
     return aus
 
 
