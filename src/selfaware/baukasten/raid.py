@@ -445,7 +445,7 @@ class RaidEinsatz:
 
 
 GRUPPE_RING = 28  # Kern 43 (crates/samurai-kern/src/gruppe.rs): nr = Hauptziel (Gebaeude), a = Einheitentyp, b = Spieler; 0 = aufloesen
-GRUPPE_AB = 56  # Kern 56: Eichung fuers Stehen (eichung_steht), Jagd auf Schuetzen nach dem Hauptziel; 55: Gruppe spammt durch, jeder Laufbefehl durchgesetzt (Probe 54); 54: Wegpunkte auf begehbaren Feldern, Ketten nur vom Besitzer (Probe 53: Einheit 212); 53: ein Befehl beim Losgehen
+GRUPPE_AB = 57  # Kern 57: Angriffsseite frei waehlbar, letzter Wegpunkt auf ihr (Probe 56); 56: Eichung fuers Stehen (eichung_steht), Jagd auf Schuetzen nach dem Hauptziel; 55: Gruppe spammt durch, jeder Laufbefehl durchgesetzt (Probe 54); 54: Wegpunkte auf begehbaren Feldern, Ketten nur vom Besitzer (Probe 53: Einheit 212); 53: ein Befehl beim Losgehen
 KORNSPEICHER = 19
 SPEERTRAEGER = 24
 

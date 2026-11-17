@@ -407,17 +407,30 @@ impl<'a, K: Karte> Rechner<'a, K> {
     /// Seite, von der am wenigsten Schuetzen sehen. Vorher zaehlte das Feuer in der Mitte des Gebaeudes - dort sieht keiner hin (Probe 42:
     /// Kornspeicher 20 Mitte 0 je Takt, Seiten 13,4 bis 43,5).
     pub fn weg(&mut self, tot: &[i32], start: (i32, i32), ziel: (i32, i32), arbeit: f64) -> Option<(Vec<(i32, i32)>, f64, f64)> {
-        let (s, z) = (self.zelle_von(start), self.zelle_von(ziel));
+        let z = self.zelle_von(ziel);
+        self.weg_zu(tot, start, &[z], arbeit)
+    }
+
+    /// Kern 57 (Probe 56, Daniel 23:28 "Ja, Seite festlegen"): wie weg, aber das Ziel sind mehrere Zellen - bei einem Gebaeude jede Zelle,
+    /// die es bedeckt. Vorher war es nur die Zelle seiner Mitte; an die grenzten beim Kornspeicher 20 (224..229 x 304..309) nur die Nord-
+    /// und Westseite, die Suedseite (Feuer-Modell bei Takt 3016: 52 je Takt gegen 74 im Norden) konnte der Plan nie waehlen.
+    pub fn weg_zu(&mut self, tot: &[i32], start: (i32, i32), ziele: &[(i32, i32)], arbeit: f64) -> Option<(Vec<(i32, i32)>, f64, f64)> {
+        let s = self.zelle_von(start);
+        let (Some(&z0), Some(&z1)) = (ziele.first(), ziele.last()) else { return None };
+        let z = (z0.0 * 1000 + z1.0, z0.1 * 1000 + z1.1); // Schluessel fuer die Ablage: erste und letzte Zielzelle
         let schl = (tot.to_vec(), s, z, arbeit.round() as i64);
         if let Some(w) = self.wege.get(&schl) {
             return w.clone();
         }
         let tz = self.w.tempo * self.w.zelle as f64;
         let (bw, bh) = self.box_masse();
-        let (Some(si), Some(zi)) = (self.idx(s), self.idx(z)) else {
+        let zi_alle: Vec<usize> = ziele.iter().filter_map(|&c| self.idx(c)).collect();
+        let (Some(si), false) = (self.idx(s), zi_alle.is_empty()) else {
             self.wege.insert(schl, None);
             return None;
         };
+        let ist_ziel = |i: usize| zi_alle.contains(&i);
+        let mut zi = usize::MAX;
         let n = (bw * bh) as usize;
         let mut dist = vec![f64::MAX; n];
         let mut vor = vec![usize::MAX; n];
@@ -426,7 +439,7 @@ impl<'a, K: Karte> Rechner<'a, K> {
         dist[si] = 0.0;
         // A*: jeder Zellschritt kostet mindestens Zeitwert x Takte (+ EPS) - die Schachdistanz zum Ziel mal das ist nie zu viel
         let schritt_min = self.zeitwert * tz + EPS;
-        let h = |c: (i32, i32)| ((c.0 - z.0).abs().max((c.1 - z.1).abs())) as f64 * schritt_min;
+        let h = |c: (i32, i32)| ziele.iter().map(|z| (c.0 - z.0).abs().max((c.1 - z.1).abs())).min().unwrap_or(0) as f64 * schritt_min;
         q.push(Knoten(h(s), s));
         while let Some(Knoten(_, c)) = q.pop() {
             let ci = self.idx(c).unwrap();
@@ -435,7 +448,8 @@ impl<'a, K: Karte> Rechner<'a, K> {
             }
             let d = dist[ci];
             fertig[ci] = true;
-            if ci == zi {
+            if ist_ziel(ci) {
+                zi = ci;
                 break;
             }
             for &(_, dx, dy) in RICHTUNG.iter() {
@@ -445,10 +459,14 @@ impl<'a, K: Karte> Rechner<'a, K> {
                     continue;
                 }
                 let k = self.kosten(tot, nc, ni);
-                if k < 0.0 && ni != zi {
+                let am_ziel = ist_ziel(ni);
+                if am_ziel && ist_ziel(ci) {
+                    continue; // innerhalb des Gebaeudes geht es nicht weiter
+                }
+                if k < 0.0 && !am_ziel {
                     continue; // das Ziel selbst (Gebaeude, Schuetze auf einem Gebaeude) darf unbegehbar sein
                 }
-                let nd = if ni == zi {
+                let nd = if am_ziel {
                     // am Ziel: die Gruppe steht auf c und arbeitet dort
                     let m = self.mitte(c);
                     d + self.feuer_an(tot, m, None) * self.w.steht() * arbeit + self.zeitwert * tz + EPS
@@ -462,7 +480,7 @@ impl<'a, K: Karte> Rechner<'a, K> {
                 }
             }
         }
-        let erg = if fertig[zi] {
+        let erg = if zi != usize::MAX {
             let mut ind = vec![zi];
             while *ind.last().unwrap() != si {
                 ind.push(vor[*ind.last().unwrap()]);
@@ -482,6 +500,21 @@ impl<'a, K: Karte> Rechner<'a, K> {
         };
         self.wege.insert(schl, erg.clone());
         erg
+    }
+
+    /// Kern 57: die Zellen, die das Ziel bedeckt - ein Gebaeude von seiner Ecke (h.ort) ueber groesse Felder, eine Einheit ihre Zelle
+    fn ziel_zellen(&self, z: Ziel, ort: (i32, i32)) -> Vec<(i32, i32)> {
+        match z {
+            Ziel::Gebaeude(n) => match self.lage.haeuser.get(&n) {
+                Some(h) => {
+                    let b = self.w.groesse.get(&h.typ).copied().unwrap_or(1).max(1);
+                    let (a, e) = (self.zelle_von(h.ort), self.zelle_von((h.ort.0 + b - 1, h.ort.1 + b - 1)));
+                    (a.1..=e.1).flat_map(|y| (a.0..=e.0).map(move |x| (x, y))).collect()
+                }
+                None => vec![self.zelle_von(ort)],
+            },
+            Ziel::Einheit(_) => vec![self.zelle_von(ort)],
+        }
     }
 
     fn ort(&self, z: Ziel) -> Option<(i32, i32)> {
@@ -522,7 +555,8 @@ impl<'a, K: Karte> Rechner<'a, K> {
             };
             let n_vorher = (leben / einzel).ceil().max(1.0) as i32;
             let arbeit_schaetzung = self.arbeit(k, n_vorher).unwrap_or(0.0);
-            let Some((zellen, takte, mut schaden)) = self.weg(&tot, ort, zo, arbeit_schaetzung) else {
+            let ziel_zellen = self.ziel_zellen(k, zo);
+            let Some((zellen, takte, mut schaden)) = self.weg_zu(&tot, ort, &ziel_zellen, arbeit_schaetzung) else {
                 return Plan { folge: folge.to_vec(), schritte, fall: None, rest: leben, sammel };
             };
             // wer unterwegs faellt, arbeitet am Ziel nicht mehr mit
@@ -1006,6 +1040,15 @@ impl Gruppe {
                     }
                 }
                 let mut kette: Vec<Auftrag> = r.wegpunkte(&s.zellen).into_iter().map(|p| Auftrag { art: LAUF, a: p.0, b: p.1 }).collect();
+                // Kern 57 (Daniel 23:28 "Ja, Seite festlegen"): der letzte Wegpunkt liegt auf der Zelle, von der aus der Plan arbeitet - beim
+                // Gebaeudeangriff stellen sich die Einheiten an die Kante, die ihnen am naechsten ist (Probe 56: sie standen bei (223..225,
+                // 303..304), direkt neben dem letzten Wegpunkt); ohne ihn lief die Gruppe zur Kante auf ihrem Weg, nicht zur geplanten Seite
+                if s.zellen.len() >= 2 {
+                    let st = r.ziel_feld(s.zellen[s.zellen.len() - 2]);
+                    if kette.last().is_none_or(|a| (a.a, a.b) != st) {
+                        kette.push(Auftrag { art: LAUF, a: st.0, b: st.1 });
+                    }
+                }
                 kette.push(match s.ziel {
                     Ziel::Einheit(n) => Auftrag { art: ANGRIFF_EINHEIT, a: n, b: 0 },
                     Ziel::Gebaeude(n) => Auftrag { art: ANGRIFF_GEBAEUDE, a: n, b: 0 },
@@ -1292,6 +1335,53 @@ mod tests {
         let karte2 = Test { geb: HashMap::new(), wand: zu };
         let r2 = Rechner::neu(&karte2, &w, &lage, 2);
         assert_eq!(r2.ziel_feld((10, 10)), (42, 42));
+    }
+
+    #[test]
+    fn angriffsseite_mit_dem_wenigsten_feuer_auch_hinter_dem_gebaeude_probe56() {
+        // Probe 56: der Kornspeicher 20 bedeckt mehrere Zellen, der Plan kannte nur die Zelle seiner Mitte - die Gegenseite war nie
+        // waehlbar. Gebaeude 7 (Groesse 4) auf (202..205, 202..205) = Zellen (50..51, 50..51), Mitte (204, 204) in Zelle (51, 51); ein
+        // Schuetze suedlich bei (204, 240) reicht 40 Felder - die Suedkante (y 206) liegt in seinem Feuer, die Nordkante (y 201) nicht.
+        // Die Gruppe kommt von Westen: der Plan arbeitet von Norden, und der letzte Wegpunkt vor dem Angriff liegt noerdlich
+        let w = werte();
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let mut welt = Welt::neu();
+        welt.einheiten = (0..7).map(|i| speer(10 + i, 150, 200 + i)).collect();
+        welt.einheiten.push(bogen(50, 204, 240));
+        welt.gebaeude = vec![Gebaeude { nr: 7, besitzer: 1, typ: 19, x: 202, y: 202, leben: 300, ..Default::default() }];
+        let lage = Gruppe::lage_aus(&welt, &w, 2);
+        let mut r = Rechner::neu(&karte, &w, &lage, 2);
+        let m: Vec<_> = welt.einheiten.iter().filter(|e| e.besitzer == 2).map(|e| (e.nr, (e.x, e.y), e.leben as f64)).collect();
+        let p = r.planen(&m, 7);
+        let direkt = p.iter().find(|x| x.folge == vec![Ziel::Gebaeude(7)]).unwrap();
+        let z = &direkt.schritte[0].zellen;
+        let stand = z[z.len() - 2];
+        assert!(stand.1 < 50, "arbeitet von Norden (Zellen-y < 50): Stand {:?}, Weg {:?}", stand, z);
+        // im Takt: die Gruppe steht am Sammelpunkt, der letzte Laufpunkt der Angriffskette liegt auf dieser Seite
+        let sp = direkt.sammel;
+        for e in welt.einheiten.iter_mut().filter(|e| e.besitzer == 2) {
+            (e.x, e.y) = sp;
+        }
+        let mut g = Gruppe::neu(werte(), 7, 24, 2, 5);
+        let mut kette_angriff = None;
+        for t in 0..40 {
+            if g.phase == Phase::Angriff {
+                // losgegangen: die Gruppe ist wieder im Westen (sonst stuende sie schon an der feuerfreien Nordseite und braeuchte keinen Weg)
+                for (i, e) in welt.einheiten.iter_mut().filter(|e| e.besitzer == 2).enumerate() {
+                    (e.x, e.y) = (150, 200 + i as i32);
+                }
+            }
+            let (b, _l) = g.takt(&welt, &karte, t);
+            if let Some((_, k, _)) = b.iter().find(|(_, k, _)| k.last().is_some_and(|a| a.art == ANGRIFF_GEBAEUDE)) {
+                kette_angriff = Some(k.clone());
+                break;
+            }
+        }
+        let k = kette_angriff.expect("keine Angriffskette in 40 Takten");
+        let letzter = k[k.len() - 2];
+        assert!(letzter.art == LAUF && letzter.b < 202, "letzter Wegpunkt noerdlich der Kante y 202: {:?}", k);
+        let stand_feld = r.ziel_feld(stand);
+        assert_eq!((letzter.a, letzter.b), stand_feld, "der letzte Wegpunkt ist das Feld der Stand-Zelle {:?}: {:?}", stand, k);
     }
 
     #[test]

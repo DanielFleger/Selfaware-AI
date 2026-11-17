@@ -26,14 +26,14 @@ G = {
 }
 
 
-def test_gruppe_erst_ab_kern_56_und_auf_den_naechsten_feindlichen_kornspeicher(tmp_path):
-    # Kern 56 (Probe 55): erst ab ihm gibt es eichung_steht und die Jagd auf Schuetzen - aeltere Kerne bekommen keine Gruppe
+def test_gruppe_erst_ab_kern_57_und_auf_den_naechsten_feindlichen_kornspeicher(tmp_path):
+    # Kern 57 (Probe 56): erst ab ihm waehlt die Gruppe die Angriffsseite frei - aeltere Kerne bekommen keine Gruppe
     k, pfad = FalscheLeitung(), tmp_path / "gruppe_werte.txt"
-    assert RB.gruppe_setzen(k, 55, G, 2, (100, 100), str(pfad), 5) is None
+    assert RB.gruppe_setzen(k, 56, G, 2, (100, 100), str(pfad), 5) is None
     assert k.auftraege == [] and not pfad.exists(), (
         "Probe 44: Kern 43 lehnte die Werte ab, Kern 44 behielt die alte Gruppe - erst ab 45 senden"
     )
-    assert RB.gruppe_setzen(k, 56, G, 2, (100, 100), str(pfad), 5) == (8, 71)
+    assert RB.gruppe_setzen(k, 57, G, 2, (100, 100), str(pfad), 5) == (8, 71)
     assert k.auftraege == [(28, 8, 24, 2, 5)]
     assert pfad.read_text(encoding="utf-8") == GP.werte_text(24)
 
