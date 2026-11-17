@@ -445,7 +445,7 @@ class RaidEinsatz:
 
 
 GRUPPE_RING = 28  # Kern 43 (crates/samurai-kern/src/gruppe.rs): nr = Hauptziel (Gebaeude), a = Einheitentyp, b = Spieler; 0 = aufloesen
-GRUPPE_AB = 45  # Kern 45: Gruppe mit weg_nach in den Werten und geloescht beim Partiewechsel (Probe 44: Kern 43 lehnte die Werte ab)
+GRUPPE_AB = 46  # Kern 46: Werte mit nachsehen, Gruppe geloescht beim Partiewechsel (Probe 44: ein aelterer Kern lehnt neue Werte ab)
 KORNSPEICHER = 19
 SPEERTRAEGER = 24
 
