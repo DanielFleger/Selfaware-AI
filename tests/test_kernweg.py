@@ -90,7 +90,7 @@ def test_halten_nimmt_die_einheit_dem_kern_weg():
     ring.liste.clear()
     halten = {"halten": {"nr": [1], "x": 3, "y": 4}}
     assert w.senden([halten]) == [halten]
-    assert ring.liste == [(KL.FREIGEBEN, 1, 0, 0, 0, 0, 0)]
+    assert ring.liste == [(KL.FREIGEBEN, 1, 0, 0, 0, 0, 1)]
     assert w.uebergeben == {2}
 
 
@@ -138,7 +138,7 @@ def test_tote_einheiten_werden_freigegeben():
     w.senden([{"angriff": {"einheiten": [1, 2], "lauf": [5, 6]}}])
     ring.liste.clear()
     w.aufraeumen({2})
-    assert ring.liste == [(KL.FREIGEBEN, 1, 0, 0, 0, 0, 0)]
+    assert ring.liste == [(KL.FREIGEBEN, 1, 0, 0, 0, 0, 1)]
     assert w.uebergeben == {2}
 
 
@@ -222,7 +222,7 @@ def test_s155_laufbefehl_zum_durchsetzen_und_erlaubter_gegner():
     ring.ergebnisse[2] = KL.ERG_WIRKT
     assert k.fortgang()["wirkt/laufen_durch"] == 1
     k.freigeben([5])
-    assert ring.liste[3] == (KL.FREIGEBEN, 5, 0, 0, 0, 0, 0)
+    assert ring.liste[3] == (KL.FREIGEBEN, 5, 0, 0, 0, 0, 4)
     assert k.erlauben(5, 365) and ring.liste[4:] == [
         (KL.UEBERNEHMEN, 5, KW.RAID, 0, 0, 0, 0),
         (KL.GEGNER_ERLAUBT, 5, 365, 0, 0, 0, KW.RAID),

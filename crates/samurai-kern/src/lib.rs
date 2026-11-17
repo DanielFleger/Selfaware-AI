@@ -22,6 +22,7 @@ mod welt;
 mod ausweichen;
 mod spur;
 mod bereit;
+mod gruppe;
 
 use std::fs::OpenOptions;
 use std::io::Write;
@@ -34,7 +35,7 @@ use haende::{Anspruch, Auftrag, Blick, Buch};
 use waechter::{Ereignis, Waechter};
 use welt::Welt;
 
-pub const VERSION: u32 = 42;   // 42 (17.11.2026): Bereitschaft - Startbefehl je Typ im selben Takt (bereit.rs, Ring 26/27); 41 (17.11.2026): Spur schreibt "weg" erst nach spur::WEG_NACH Takten Fehlen; 40 (17.11.2026): Spur aller Einheiten je Takt (spur.rs, samurai_spur.log); 39 (16.11.2026, #365): Angriff auf eine Einheit, den der Kern wiederholt (Art 25, Lord); 38 (16.11.2026, #362): ein Gebaeudeangriff an eine stehende Einheit ist kein Doppelt (Speertraeger stehen in Zustand 2); 37 (15.11.2026, #359): brennendes Gebaeude loest das Folgeziel aus; 36 (15.11.2026, #359): Folgeziel im Takt der Zerstoerung (Art 23/24); 35 (15.11.2026, B-184): Plaetze beim Partiewechsel leeren (2 SamurAIs); 34 (15.11.2026, B-184): Sperre und Schwaerzung nach SamurAIs Plaetzen statt dem Platz des Menschen; 33 (15.11.2026, S160): kaputter Auftragsring (Lese vor Schreib) wird geheilt; 32 (15.11.2026, S159): Wegpunktkette mit Angriff am Ende (Art 20-22); 31 (15.11.2026, S156): am Laufziel (AM_LAUFZIEL) nichts durchsetzen; 30 (15.11.2026, S155): Laufauftrag durchsetzen (Art 18) ausser gegen den erlaubten Gegner (Art 19); 29 (14.11.2026, S148): Gebiet des Wegnetzes je Einheit (Aufbau 8); 28 (14.11.2026, S143): field320_0x413 je eigener Einheit (Aufbau 7); 27 (14.11.2026, S139): Filterfelder des Marschbefehls je eigener Einheit (Aufbau 6); 26 (13.11.2026, S123): Gebaeudeangriff wirkt ueber das Ziel der Gruppe
+pub const VERSION: u32 = 43;   // 43 (17.11.2026): Gruppenangriff - Plan je Takt neu, wenn sich etwas aendert (gruppe.rs, Ring 28); 42 (17.11.2026): Bereitschaft - Startbefehl je Typ im selben Takt (bereit.rs, Ring 26/27); 41 (17.11.2026): Spur schreibt "weg" erst nach spur::WEG_NACH Takten Fehlen; 40 (17.11.2026): Spur aller Einheiten je Takt (spur.rs, samurai_spur.log); 39 (16.11.2026, #365): Angriff auf eine Einheit, den der Kern wiederholt (Art 25, Lord); 38 (16.11.2026, #362): ein Gebaeudeangriff an eine stehende Einheit ist kein Doppelt (Speertraeger stehen in Zustand 2); 37 (15.11.2026, #359): brennendes Gebaeude loest das Folgeziel aus; 36 (15.11.2026, #359): Folgeziel im Takt der Zerstoerung (Art 23/24); 35 (15.11.2026, B-184): Plaetze beim Partiewechsel leeren (2 SamurAIs); 34 (15.11.2026, B-184): Sperre und Schwaerzung nach SamurAIs Plaetzen statt dem Platz des Menschen; 33 (15.11.2026, S160): kaputter Auftragsring (Lese vor Schreib) wird geheilt; 32 (15.11.2026, S159): Wegpunktkette mit Angriff am Ende (Art 20-22); 31 (15.11.2026, S156): am Laufziel (AM_LAUFZIEL) nichts durchsetzen; 30 (15.11.2026, S155): Laufauftrag durchsetzen (Art 18) ausser gegen den erlaubten Gegner (Art 19); 29 (14.11.2026, S148): Gebiet des Wegnetzes je Einheit (Aufbau 8); 28 (14.11.2026, S143): field320_0x413 je eigener Einheit (Aufbau 7); 27 (14.11.2026, S139): Filterfelder des Marschbefehls je eigener Einheit (Aufbau 6); 26 (13.11.2026, S123): Gebaeudeangriff wirkt ueber das Ziel der Gruppe
 
 /// DAT_UnitsState 0x01387F38: +0 maxUnitCount; Einheiten-Array ab +0x614 = 0x0138854C, je Einheit 1.168 Byte, 2.500 Plaetze
 const UNITS_STATE: usize = 0x0138_7F38;
@@ -49,6 +50,8 @@ const F_STIRBT: usize = 0x2A0;
 const PROTOKOLL: &str = "ucp/villagestudio/samurai_kern.log";
 const WELT_EINHEITEN: &str = "ucp/villagestudio/kern_lagebild.txt";
 const WELT_GEBAEUDE: &str = "ucp/villagestudio/kern_gebaeude.txt";
+/// Kern 43: Werte des Gruppenangriffs (schreibt der Lenker, baukasten/gruppenplan.werte_schreiben)
+const GRUPPE_WERTE: &str = "ucp/villagestudio/gruppe_werte.txt";
 const PROTOKOLL_ALLE: i32 = 500;
 /// So viele neue Grabenfelder werden je Meldung mit Ort genannt
 const GRABEN_ORTE: usize = 5;
@@ -97,6 +100,8 @@ struct Zustand {
     spur: Option<spur::Spur>,
     /// Kern 42 (Plan_Taktstart.md): stehender Startbefehl je Einheitentyp
     bereit: Option<bereit::Bereit>,
+    /// Kern 43 (Plan_Gruppenangriff.md): eine Gruppe mit Hauptziel, Plan je Takt
+    gruppe: Option<gruppe::Gruppe>,
     letzte_zeile: i32,
     letzter_takt: Option<Instant>,
     /// P5: Takt des letzten Gruppenbefehls vom Kern (logik.lua darf in diesem Takt keinen eigenen absetzen)
@@ -116,6 +121,7 @@ static ZUSTAND: Mutex<Zustand> = Mutex::new(Zustand {
     feuer: None,
     spur: None,
     bereit: None,
+    gruppe: None,
     letzte_zeile: -1,
     letzter_takt: None,
     sendetakt: -1,
@@ -206,6 +212,50 @@ fn bereit_takt(z: &mut Zustand, tick: i32) {
         let erg = buch.auftrag_mit(nr, auftrag, untaetig, an, tick).ergebnis();
         schreibe(&format!("bereit tick {}: Einheit {} (Typ {}) -> Auftrag {{ art: {}, a: {}, b: {} }}, Ergebnis {}", tick, nr, typ,
                           auftrag.art, auftrag.a, auftrag.b, erg));
+    }
+}
+
+/// Kern 43: Ring 28 - nr = Hauptziel (Gebaeude, 0 = Gruppe aufloesen), a = Einheitentyp der Mitglieder, b = Spieler; die Werte liest der
+/// Kern aus gruppe_werte.txt (schreibt der Lenker vorher). 1 = angenommen, -5 = Werte fehlen oder sind falsch.
+fn gruppe_setzen(g: &mut Option<gruppe::Gruppe>, haupt: i32, typ: i32, spieler: i32, auftraggeber: i32, tick: i32) -> i32 {
+    if haupt == 0 {
+        *g = None;
+        schreibe(&format!("gruppe tick {}: aufgeloest", tick));
+        return 1;
+    }
+    match std::fs::read_to_string(GRUPPE_WERTE).map_err(|e| e.to_string()).and_then(|t| gruppe::Werte::lesen(&t)) {
+        Ok(w) => {
+            schreibe(&format!("gruppe tick {}: gesetzt - Hauptziel {}, Typ {}, Spieler {}, Auftraggeber {}, Werte {:?}", tick, haupt, typ,
+                              spieler, auftraggeber, w));
+            *g = Some(gruppe::Gruppe::neu(w, haupt, typ, spieler, auftraggeber));
+            1
+        }
+        Err(e) => {
+            schreibe(&format!("gruppe tick {}: Werte {} nicht lesbar: {}", tick, GRUPPE_WERTE, e));
+            haende::ERG_UNBEKANNT
+        }
+    }
+}
+
+/// Kern 43 (Daniel 17.11.2026 21:04 "eigentlich je takt weil jeden takt ein spiel eine neue einheit bauen könnte"): jeden Takt - aendert
+/// sich etwas am Plan, wird im selben Takt neu gerechnet; die Befehle gehen wie Ring-Auftraege ins Buch.
+fn gruppe_takt(z: &mut Zustand, tick: i32) {
+    let Some(g) = z.gruppe.as_mut() else { return };
+    if g.haupt == 0 {
+        return;
+    }
+    let karte = gruppe::SpielKarte::neu();
+    let (befehle, log) = g.takt(&z.welt, &karte, tick);
+    for zeile in log {
+        schreibe(&zeile);
+    }
+    if befehle.is_empty() {
+        return;
+    }
+    let wer = g.auftraggeber;
+    let buch = z.buch.get_or_insert_with(Buch::default);
+    for zeile in gruppe::absetzen(buch, &z.welt, &befehle, wer, tick) {
+        schreibe(&zeile);
     }
 }
 
@@ -455,6 +505,9 @@ fn ring_abarbeiten(z: &mut Zustand, tick: i32) {
             1 => {
                 if buch.uebernehmen_fuer(nr, a) { 1 } else { haende::ERG_FREMD }
             }
+            // Kern 43: nur der Auftraggeber, dem die Einheit gehoert (oder ein Eintrag ohne Auftraggeber, die alte Schnittstelle), gibt sie frei -
+            // sonst loeschte ein Modul, das sie losgelassen hat, die Kette der Gruppe, die sie inzwischen fuehrt
+            2 if auftraggeber != 0 && buch.eigene.get(&nr).is_some_and(|&b| b != 0 && b != auftraggeber) => haende::ERG_FREMD,
             2 => {
                 buch.freigeben(nr);
                 z.ausweichen.entfernen(nr);
@@ -462,6 +515,7 @@ fn ring_abarbeiten(z: &mut Zustand, tick: i32) {
             }
             haende::GEGNER_ERLAUBT => buch.erlauben(nr, a),
             bereit::BEREIT_GEBAEUDE | bereit::BEREIT_LAUF => z.bereit.get_or_insert_with(Default::default).setzen(art, nr, a, b, auftraggeber),
+            gruppe::GRUPPE => gruppe_setzen(&mut z.gruppe, nr, a, b, auftraggeber, tick),
             haende::WEGPUNKT | haende::DANACH_EINHEIT | haende::DANACH_GEBAEUDE => buch.anhaengen(nr, art, a, b),
             haende::FOLGE_GEBAEUDE | haende::FOLGE_EINHEIT => buch.folge_setzen(nr, art, a, b),
             ausweichen::AUSWEICHEN => match buch.eigene.get(&nr) {
@@ -576,6 +630,7 @@ fn takt(tick: i32, spieler: i32) -> i32 {
             ring_abarbeiten(&mut z, tick);
             ausweichen_takt(&mut z, tick);
             bereit_takt(&mut z, tick);
+            gruppe_takt(&mut z, tick);
             haende_takt(&mut z, tick);
             leitung_schreiben(&mut z, tick);
             spur_takt(&mut z, tick);

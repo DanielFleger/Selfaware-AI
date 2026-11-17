@@ -1,0 +1,1077 @@
+//! Gruppenangriff im Kern (Kern 43, docs/plans/Plan_Gruppenangriff.md). Daniel 17.11.2026 20:45 "sie sollen alle auf einen punkt und
+//! gebündelt vorgeschickt werden, und es soll ein weg gefunden werden wo minimal beschuss erwartet wird"; 20:47 "dabei soll das spiel das
+//! ja schlaue berechnen was das beste ist"; 21:04 "eigentlich je takt weil jeden takt ein spiel eine neue einheit bauen könnte"; 21:05
+//! "Ja, in den Kern".
+//!
+//! Dasselbe Modell wie baukasten/gruppenplan.py (Python rechnet es offline nach, die Zahlen stehen dort):
+//!   Feuer je Feld   = jeder feindliche Schuetze mit Reichweite und freier Linie (Gebaeude sperren ausser flachen, auf erhoehten steht er
+//!                     ueber allem) trifft die Gruppe mit seiner Schussrate, mal EICHUNG (gemessen: wirklicher / vorhergesagter Schaden).
+//!   Weg             = Zellen mit dem kleinsten Schaden (Feuer x Takte in der Zelle), Begehbarkeit aus der Weg-Ebene des Spiels.
+//!   Schuetze toeten = Leben / (n x Schaden je Takt gegen ihn); Gebaeude = Arbeit eines Mitglieds x Restanteil / n.
+//! Gesucht wird die Folge (bis TIEFE Schuetzen, dann das Hauptziel) mit dem fruehesten Fall des Hauptziels, bei der die Gruppe lebt.
+//! Jeden Takt: aendert sich etwas, das den Plan betrifft (Mitglieder, Schuetzen und ihre Zelle, Hauptziel), rechnet der Kern neu - im
+//! selben Takt. Erst sammeln alle am Sammelpunkt (letztes Feld ohne Feuer auf dem ersten Weg), dann bekommen alle im selben Takt dieselbe
+//! Kette. Ueberlebt die Gruppe keinen Plan, wartet sie am Sammelpunkt auf mehr (Daniel 20:13 "so viele sammeln dass einer davon ueberlebt").
+//! Alle Werte kommen aus gruppe_werte.txt (schreibt der Lenker vor dem Ring-Eintrag), keiner steht hier fest.
+
+use std::cmp::Ordering;
+use std::collections::{BinaryHeap, HashMap, HashSet};
+
+use crate::haende::{self, Auftrag, Buch, ANGRIFF_EINHEIT, ANGRIFF_GEBAEUDE, DANACH_EINHEIT, DANACH_GEBAEUDE, LAUF, WEGPUNKT};
+use crate::welt::Welt;
+
+pub const GRUPPE: i32 = 28;
+const EPS: f64 = 0.001;
+const RICHTUNG: [(u8, i32, i32); 8] =
+    [(1, 0, -1), (2, 1, -1), (4, 1, 0), (8, 1, 1), (0x10, 0, 1), (0x20, -1, 1), (0x40, -1, 0), (0x80, -1, -1)];
+
+/// Zugriff auf die Karte des Spiels - im Spiel der Speicher, im Test eine Tabelle.
+pub trait Karte {
+    /// erlaubte Schritte vom Feld zu den Nachbarn (Bits wie RICHTUNG), 0 = gesperrt oder ausserhalb
+    fn link(&self, x: i32, y: i32) -> u8;
+    /// Nummer des Gebaeudes auf dem Feld, 0 = keins
+    fn geb(&self, x: i32, y: i32) -> i32;
+    /// kommt eine Einheit des Spielers von a nach b (Wegnetz des Spiels)?
+    fn erreichbar(&self, spieler: i32, a: (i32, i32), b: (i32, i32)) -> bool;
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Werte {
+    pub eichung: f64,
+    pub tempo: f64,
+    pub zelle: i32,
+    pub kandidaten: usize,
+    pub tiefe: usize,
+    pub rand: i32,
+    pub sammel_r: i32,
+    pub sammel_max: i32,
+    pub neu_nach: i32,
+    pub wegpunkt_abstand: i32,
+    pub neu_ab_feldern: i32,
+    pub rest_min: f64,
+    /// Zeithorizont der Bewertung (wie wirkung.HORIZONT)
+    pub horizont: f64,
+    /// Schuetzen-Typ -> (Reichweite in Feldern, [(bis Feld, Schaden je Takt)])
+    pub schuetze: HashMap<i32, (f64, Vec<(f64, f64)>)>,
+    pub erhoeht: HashSet<i32>,
+    pub flach: HashSet<i32>,
+    pub groesse: HashMap<i32, i32>,
+    /// Schaden je Takt eines Mitglieds gegen eine Art (0 = sonst)
+    pub dps_gegen: HashMap<i32, f64>,
+    /// Takte eines Mitglieds an einem Gebaeude der Art (volles Leben), und volles Leben der Art
+    pub arbeit: HashMap<i32, f64>,
+    pub leben_max: HashMap<i32, f64>,
+    pub kein_folgeziel: HashSet<i32>,
+}
+
+impl Werte {
+    /// Zeilen "name wert ..." (gruppe_werte.txt); unbekannte Namen sind ein Fehler, damit kein Wert still fehlt.
+    pub fn lesen(text: &str) -> Result<Werte, String> {
+        let mut w = Werte::default();
+        for (i, z) in text.lines().enumerate() {
+            let t: Vec<&str> = z.split_whitespace().collect();
+            if t.is_empty() || t[0].starts_with('#') {
+                continue;
+            }
+            let f = |k: usize| -> Result<f64, String> {
+                t.get(k).ok_or(format!("Zeile {}: zu kurz", i + 1))?.parse::<f64>().map_err(|e| format!("Zeile {}: {}", i + 1, e))
+            };
+            match t[0] {
+                "eichung" => w.eichung = f(1)?,
+                "tempo" => w.tempo = f(1)?,
+                "zelle" => w.zelle = f(1)? as i32,
+                "kandidaten" => w.kandidaten = f(1)? as usize,
+                "tiefe" => w.tiefe = f(1)? as usize,
+                "rand" => w.rand = f(1)? as i32,
+                "sammel_r" => w.sammel_r = f(1)? as i32,
+                "sammel_max" => w.sammel_max = f(1)? as i32,
+                "neu_nach" => w.neu_nach = f(1)? as i32,
+                "wegpunkt_abstand" => w.wegpunkt_abstand = f(1)? as i32,
+                "neu_ab_feldern" => w.neu_ab_feldern = f(1)? as i32,
+                "rest_min" => w.rest_min = f(1)?,
+                "horizont" => w.horizont = f(1)?,
+                "schuetze" => {
+                    w.schuetze.insert(f(1)? as i32, (f(2)?, Vec::new()));
+                }
+                "band" => {
+                    let typ = f(1)? as i32;
+                    let e = w.schuetze.get_mut(&typ).ok_or(format!("Zeile {}: band vor schuetze {}", i + 1, typ))?;
+                    e.1.push((f(2)?, f(3)?));
+                }
+                "erhoeht" => {
+                    w.erhoeht.insert(f(1)? as i32);
+                }
+                "flach" => {
+                    w.flach.insert(f(1)? as i32);
+                }
+                "groesse" => {
+                    w.groesse.insert(f(1)? as i32, f(2)? as i32);
+                }
+                "dps_gegen" => {
+                    w.dps_gegen.insert(f(1)? as i32, f(2)?);
+                }
+                "arbeit" => {
+                    w.arbeit.insert(f(1)? as i32, f(2)?);
+                }
+                "leben_max" => {
+                    w.leben_max.insert(f(1)? as i32, f(2)?);
+                }
+                "kein_folgeziel" => {
+                    w.kein_folgeziel.insert(f(1)? as i32);
+                }
+                x => return Err(format!("Zeile {}: unbekannter Wert {}", i + 1, x)),
+            }
+        }
+        if w.zelle <= 0 || w.tempo <= 0.0 {
+            return Err("zelle und tempo fehlen".into());
+        }
+        Ok(w)
+    }
+
+    fn dps(&self, typ: i32, d: f64) -> f64 {
+        self.schuetze.get(&typ).and_then(|(_, b)| b.iter().find(|(bis, _)| d < *bis).map(|x| x.1)).unwrap_or(0.0)
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, PartialOrd, Ord)]
+pub enum Ziel {
+    Einheit(i32),
+    Gebaeude(i32),
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Schuetze {
+    pub nr: i32,
+    pub typ: i32,
+    pub ort: (i32, i32),
+    pub leben: f64,
+    pub erreichbar: bool,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Haus {
+    pub typ: i32,
+    pub ort: (i32, i32),
+    pub leben: f64,
+}
+
+/// Was eine Planung braucht - aus der Welt des Kerns oder aus einem Test.
+pub struct Lage {
+    pub schuetzen: Vec<Schuetze>,
+    pub haeuser: HashMap<i32, Haus>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Schritt {
+    pub ziel: Ziel,
+    pub zellen: Vec<(i32, i32)>,
+    pub takte: f64,
+    pub schaden: f64,
+    pub n_danach: i32,
+}
+
+#[derive(Clone, Debug)]
+pub struct Plan {
+    pub folge: Vec<Ziel>,
+    pub schritte: Vec<Schritt>,
+    pub fall: Option<f64>,
+    pub rest: f64,
+    pub sammel: (i32, i32),
+}
+
+impl Plan {
+    pub fn text(&self) -> String {
+        let s: Vec<String> = self.schritte.iter().map(|s| format!("{:?} {:.0} Takte, Schaden {:.0}, danach {}", s.ziel, s.takte, s.schaden, s.n_danach)).collect();
+        format!("{:?} -> faellt {}, Rest-Leben {:.0}, Sammelpunkt {:?} | {}", self.folge,
+                self.fall.map_or("NIE (Gruppe tot)".to_string(), |t| format!("nach {:.0} Takten", t)), self.rest, self.sammel, s.join("; "))
+    }
+}
+
+#[derive(PartialEq)]
+struct Knoten(f64, (i32, i32));
+impl Eq for Knoten {}
+impl PartialOrd for Knoten {
+    fn partial_cmp(&self, o: &Self) -> Option<Ordering> {
+        Some(self.cmp(o))
+    }
+}
+impl Ord for Knoten {
+    fn cmp(&self, o: &Self) -> Ordering {
+        o.0.partial_cmp(&self.0).unwrap_or(Ordering::Equal).then_with(|| o.1.cmp(&self.1))
+    }
+}
+
+/// Eine Planung: Feuer je getoeteter Menge zwischengespeichert, Wege je (Menge, Start, Ziel).
+pub struct Rechner<'a, K: Karte> {
+    karte: &'a K,
+    w: &'a Werte,
+    lage: &'a Lage,
+    spieler: i32,
+    box_: (i32, i32, i32, i32),
+    frei: HashMap<(i32, i32), bool>,
+    quellen: HashMap<(i32, i32), Vec<(i32, f64)>>,
+    kosten_je: HashMap<Vec<i32>, Vec<f64>>,
+    wege: HashMap<(Vec<i32>, (i32, i32), (i32, i32)), Option<(Vec<(i32, i32)>, f64, f64)>>,
+    linie: HashMap<((i32, i32), i32, (i32, i32)), bool>,
+    pub zaehler_feuer: usize,
+    /// Leben, das ein Takt wert ist (Leben der Gruppe / Horizont): der Weg zaehlt Zeit im selben Mass wie die Bewertung
+    pub zeitwert: f64,
+}
+
+impl<'a, K: Karte> Rechner<'a, K> {
+    pub fn neu(karte: &'a K, w: &'a Werte, lage: &'a Lage, spieler: i32) -> Self {
+        Rechner { karte, w, lage, spieler, box_: (0, 0, 0, 0), frei: HashMap::new(), quellen: HashMap::new(), kosten_je: HashMap::new(), wege: HashMap::new(),
+                  linie: HashMap::new(), zaehler_feuer: 0, zeitwert: 0.0 }
+    }
+
+    fn mitte(&self, c: (i32, i32)) -> (i32, i32) {
+        (c.0 * self.w.zelle + self.w.zelle / 2, c.1 * self.w.zelle + self.w.zelle / 2)
+    }
+
+    fn zelle_von(&self, p: (i32, i32)) -> (i32, i32) {
+        (p.0.clamp(0, 399) / self.w.zelle, p.1.clamp(0, 399) / self.w.zelle)
+    }
+
+    fn feld_betretbar(&self, x: i32, y: i32) -> bool {
+        if self.karte.link(x, y) == 0 {
+            return false;
+        }
+        // man kommt auch hinein (wegkarte._betretbar, Probe 16: Felder mit Ausgang, aber ohne Eingang)
+        RICHTUNG.iter().any(|&(bit, dx, dy)| self.karte.link(x - dx, y - dy) & bit != 0)
+    }
+
+    /// Zelle begehbar: mehr als die Haelfte ihrer Felder (wie schussfeld.Gitter)
+    fn zelle_frei(&mut self, c: (i32, i32)) -> bool {
+        if let Some(&f) = self.frei.get(&c) {
+            return f;
+        }
+        let z = self.w.zelle;
+        let mut gut = 0;
+        for y in c.1 * z..c.1 * z + z {
+            for x in c.0 * z..c.0 * z + z {
+                gut += self.feld_betretbar(x, y) as i32;
+            }
+        }
+        let f = gut * 2 > z * z;
+        self.frei.insert(c, f);
+        f
+    }
+
+    fn haus_typ(&self, nr: i32) -> i32 {
+        self.lage.haeuser.get(&nr).map_or(-1, |h| h.typ)
+    }
+
+    /// Bresenham wie sicht.linie_frei: ein Gebaeude (nicht flach, nicht das unter dem Schuetzen) dazwischen sperrt
+    fn linie_frei(&mut self, s: (i32, i32), steht: i32, z: (i32, i32)) -> bool {
+        if let Some(&f) = self.linie.get(&(s, steht, z)) {
+            return f;
+        }
+        let (mut x0, mut y0) = s;
+        let (x1, y1) = z;
+        let (dx, dy) = ((x1 - x0).abs(), -(y1 - y0).abs());
+        let (sx, sy) = (if x0 < x1 { 1 } else { -1 }, if y0 < y1 { 1 } else { -1 });
+        let mut err = dx + dy;
+        let mut frei = true;
+        while (x0, y0) != (x1, y1) {
+            let e2 = 2 * err;
+            if e2 >= dy {
+                err += dy;
+                x0 += sx;
+            }
+            if e2 <= dx {
+                err += dx;
+                y0 += sy;
+            }
+            if (x0, y0) != (x1, y1) {
+                let g = self.karte.geb(x0, y0);
+                if g != 0 && g != steht && !self.w.flach.contains(&self.haus_typ(g)) {
+                    frei = false;
+                    break;
+                }
+            }
+        }
+        self.linie.insert((s, steht, z), frei);
+        frei
+    }
+
+    /// Feuer auf die Gruppe am Feld p ohne die getoeteten Schuetzen; quellen: je Schuetze sein Teil
+    /// Je Feld einmal: welche Schuetzen es mit welchem Schaden treffen (Sichtlinie nur hier) - jede Menge Getoeteter zieht nur ab.
+    fn quellen_von(&mut self, p: (i32, i32)) -> &Vec<(i32, f64)> {
+        if !self.quellen.contains_key(&p) {
+            self.zaehler_feuer += 1;
+            let mut q = Vec::new();
+            for i in 0..self.lage.schuetzen.len() {
+                let sch = self.lage.schuetzen[i];
+                let Some(&(r, _)) = self.w.schuetze.get(&sch.typ) else { continue };
+                let d2 = ((sch.ort.0 - p.0).pow(2) + (sch.ort.1 - p.1).pow(2)) as f64;
+                if d2 > r * r {
+                    continue;
+                }
+                let steht = self.karte.geb(sch.ort.0, sch.ort.1);
+                let erh = steht != 0 && self.w.erhoeht.contains(&self.haus_typ(steht));
+                if erh || self.linie_frei(sch.ort, steht, p) {
+                    q.push((sch.nr, self.w.dps(sch.typ, d2.sqrt()) * self.w.eichung));
+                }
+            }
+            self.quellen.insert(p, q);
+        }
+        &self.quellen[&p]
+    }
+
+    /// Feuer auf die Gruppe am Feld p ohne die getoeteten Schuetzen (tot sortiert); quellen: je Schuetze sein Teil
+    fn feuer_an(&mut self, tot: &[i32], p: (i32, i32), quellen: Option<&mut HashMap<i32, f64>>) -> f64 {
+        let q = self.quellen_von(p);
+        let mut s = 0.0;
+        match quellen {
+            Some(aus) => {
+                for &(nr, d) in q.iter().filter(|(nr, _)| tot.binary_search(nr).is_err()) {
+                    s += d;
+                    *aus.entry(nr).or_insert(0.0) += d;
+                }
+            }
+            None => {
+                for &(nr, d) in q {
+                    if tot.binary_search(&nr).is_err() {
+                        s += d;
+                    }
+                }
+            }
+        }
+        s
+    }
+
+    fn in_box(&self, c: (i32, i32)) -> bool {
+        c.0 >= self.box_.0 && c.0 <= self.box_.2 && c.1 >= self.box_.1 && c.1 <= self.box_.3
+    }
+
+    /// Zellen der Box: Breite, Hoehe, Index einer Zelle (None ausserhalb)
+    fn box_masse(&self) -> (i32, i32) {
+        (self.box_.2 - self.box_.0 + 1, self.box_.3 - self.box_.1 + 1)
+    }
+    fn idx(&self, c: (i32, i32)) -> Option<usize> {
+        let (bw, _) = self.box_masse();
+        if self.in_box(c) { Some(((c.1 - self.box_.1) * bw + (c.0 - self.box_.0)) as usize) } else { None }
+    }
+
+    /// Kosten einer Zelle fuer diese Menge Getoeteter: Feuer je Takt, -1 = unbegehbar (je Menge ein Feld, Wert erst bei Bedarf)
+    fn kosten(&mut self, tot: &[i32], c: (i32, i32), i: usize) -> f64 {
+        if let Some(k) = self.kosten_je.get(tot) {
+            if k[i] > -1.5 {
+                return k[i];
+            }
+        }
+        let v = if self.zelle_frei(c) {
+            let m = self.mitte(c);
+            self.feuer_an(tot, m, None)
+        } else {
+            -1.0
+        };
+        let (bw, bh) = self.box_masse();
+        let k = self.kosten_je.entry(tot.to_vec()).or_insert_with(|| vec![-2.0; (bw * bh) as usize]);
+        k[i] = v;
+        v
+    }
+
+    /// (Zellen, Takte, Schaden) des Wegs mit dem kleinsten Schaden plus Zeitwert (Dijkstra ueber die Box, Felder statt Tabellen)
+    pub fn weg(&mut self, tot: &[i32], start: (i32, i32), ziel: (i32, i32)) -> Option<(Vec<(i32, i32)>, f64, f64)> {
+        let (s, z) = (self.zelle_von(start), self.zelle_von(ziel));
+        let schl = (tot.to_vec(), s, z);
+        if let Some(w) = self.wege.get(&schl) {
+            return w.clone();
+        }
+        let tz = self.w.tempo * self.w.zelle as f64;
+        let (bw, bh) = self.box_masse();
+        let (Some(si), Some(zi)) = (self.idx(s), self.idx(z)) else {
+            self.wege.insert(schl, None);
+            return None;
+        };
+        let n = (bw * bh) as usize;
+        let mut dist = vec![f64::MAX; n];
+        let mut vor = vec![usize::MAX; n];
+        let mut fertig = vec![false; n];
+        let mut q = BinaryHeap::new();
+        dist[si] = 0.0;
+        // A*: jeder Zellschritt kostet mindestens Zeitwert x Takte (+ EPS) - die Schachdistanz zum Ziel mal das ist nie zu viel
+        let schritt_min = self.zeitwert * tz + EPS;
+        let h = |c: (i32, i32)| ((c.0 - z.0).abs().max((c.1 - z.1).abs())) as f64 * schritt_min;
+        q.push(Knoten(h(s), s));
+        while let Some(Knoten(_, c)) = q.pop() {
+            let ci = self.idx(c).unwrap();
+            if fertig[ci] {
+                continue;
+            }
+            let d = dist[ci];
+            fertig[ci] = true;
+            if ci == zi {
+                break;
+            }
+            for &(_, dx, dy) in RICHTUNG.iter() {
+                let nc = (c.0 + dx, c.1 + dy);
+                let Some(ni) = self.idx(nc) else { continue };
+                if fertig[ni] {
+                    continue;
+                }
+                let k = self.kosten(tot, nc, ni);
+                let feuer = if k < 0.0 {
+                    if ni != zi {
+                        continue; // das Ziel selbst (Gebaeude, Schuetze auf einem Gebaeude) darf unbegehbar sein
+                    }
+                    let m = self.mitte(nc);
+                    self.feuer_an(tot, m, None)
+                } else {
+                    k
+                };
+                let nd = d + (feuer + self.zeitwert) * tz + EPS;
+                if nd < dist[ni] {
+                    dist[ni] = nd;
+                    vor[ni] = ci;
+                    q.push(Knoten(nd + h(nc), nc));
+                }
+            }
+        }
+        let erg = if fertig[zi] {
+            let mut ind = vec![zi];
+            while *ind.last().unwrap() != si {
+                ind.push(vor[*ind.last().unwrap()]);
+            }
+            ind.reverse();
+            let zellen: Vec<(i32, i32)> = ind.iter().map(|&i| (self.box_.0 + i as i32 % bw, self.box_.1 + i as i32 / bw)).collect();
+            let takte = (zellen.len() - 1) as f64 * tz;
+            let mut schaden = 0.0;
+            for &c in &zellen[1..] {
+                let m = self.mitte(c);
+                schaden += self.feuer_an(tot, m, None) * tz;
+            }
+            Some((zellen, takte, schaden))
+        } else {
+            None
+        };
+        self.wege.insert(schl, erg.clone());
+        erg
+    }
+
+    fn ort(&self, z: Ziel) -> Option<(i32, i32)> {
+        match z {
+            Ziel::Einheit(n) => self.lage.schuetzen.iter().find(|s| s.nr == n).map(|s| s.ort),
+            Ziel::Gebaeude(n) => self.lage.haeuser.get(&n).map(|h| {
+                let b = self.w.groesse.get(&h.typ).copied().unwrap_or(1);
+                (h.ort.0 + b / 2, h.ort.1 + b / 2)
+            }),
+        }
+    }
+
+    fn arbeit(&self, z: Ziel, n: i32) -> Option<f64> {
+        let n = n.max(1) as f64;
+        match z {
+            Ziel::Einheit(nr) => {
+                let s = self.lage.schuetzen.iter().find(|s| s.nr == nr)?;
+                let d = self.w.dps_gegen.get(&s.typ).or(self.w.dps_gegen.get(&0)).copied().unwrap_or(0.0);
+                if d <= 0.0 { None } else { Some(s.leben / (n * d)) }
+            }
+            Ziel::Gebaeude(nr) => {
+                let h = self.lage.haeuser.get(&nr)?;
+                let a = *self.w.arbeit.get(&h.typ).or(self.w.arbeit.get(&0))?;
+                let voll = self.w.leben_max.get(&h.typ).copied().unwrap_or(h.leben).max(h.leben).max(1.0);
+                Some(a * (h.leben / voll).max(self.w.rest_min) / n)
+            }
+        }
+    }
+
+    pub fn simulieren(&mut self, start: (i32, i32), mut leben: f64, einzel: f64, folge: &[Ziel]) -> Plan {
+        let mut tot: Vec<i32> = Vec::new();
+        let (mut ort, mut t) = (start, 0.0);
+        let mut schritte = Vec::new();
+        let mut sammel = start;
+        for (i, &k) in folge.iter().enumerate() {
+            let Some(zo) = self.ort(k) else {
+                return Plan { folge: folge.to_vec(), schritte, fall: None, rest: leben, sammel };
+            };
+            let Some((zellen, takte, mut schaden)) = self.weg(&tot, ort, zo) else {
+                return Plan { folge: folge.to_vec(), schritte, fall: None, rest: leben, sammel };
+            };
+            // wer unterwegs faellt, arbeitet am Ziel nicht mehr mit
+            let n = ((leben - schaden) / einzel).ceil().max(1.0) as i32;
+            let Some(arbeit) = self.arbeit(k, n) else {
+                return Plan { folge: folge.to_vec(), schritte, fall: None, rest: leben, sammel };
+            };
+            if i == 0 {
+                sammel = self.mitte(zellen[0]);
+                for &c in &zellen {
+                    let m = self.mitte(c);
+                    if self.feuer_an(&tot, m, None) > 0.0 {
+                        break;
+                    }
+                    sammel = m;
+                }
+            }
+            schaden += self.feuer_an(&tot, zo, None) * arbeit;
+            leben -= schaden;
+            t += takte + arbeit;
+            let n_danach = if leben > 0.0 { (leben / einzel).ceil() as i32 } else { 0 };
+            schritte.push(Schritt { ziel: k, zellen, takte: takte + arbeit, schaden, n_danach });
+            if leben <= 0.0 {
+                return Plan { folge: folge.to_vec(), schritte, fall: None, rest: leben, sammel };
+            }
+            if let Ziel::Einheit(nr) = k {
+                tot.push(nr);
+                tot.sort_unstable();
+            }
+            ort = zo;
+        }
+        Plan { folge: folge.to_vec(), schritte, fall: Some(t), rest: leben, sammel }
+    }
+
+    /// Bewertung: Arbeit der Gruppe nach dem Fall bis zum Horizont = (Horizont - Fallzeit) x uebrige Mitglieder (Leben / volles Leben eines).
+    /// Frueh fertig UND viele uebrig zaehlen beide (Daniel 20:45 "dann direkt weg nd die gebäude darunter killen"). Ohne Fall: nach Rest-Leben.
+    pub fn wert(&self, p: &Plan, einzel: f64) -> f64 {
+        match p.fall {
+            Some(t) => (self.w.horizont - t) * p.rest.max(0.0) / einzel,
+            None => f64::MIN / 4.0 + p.rest,
+        }
+    }
+
+    /// Alle Plaene, bester zuerst (nach wert).
+    pub fn planen(&mut self, mitglieder: &[(i32, (i32, i32), f64)], haupt: i32) -> Vec<Plan> {
+        if mitglieder.is_empty() {
+            return Vec::new();
+        }
+        let n = mitglieder.len() as i32;
+        let start = (mitglieder.iter().map(|m| m.1 .0).sum::<i32>() / n, mitglieder.iter().map(|m| m.1 .1).sum::<i32>() / n);
+        let leben: f64 = mitglieder.iter().map(|m| m.2).sum();
+        let einzel = mitglieder.iter().map(|m| m.2).fold(1.0, f64::max);
+        let haupt_z = Ziel::Gebaeude(haupt);
+        let Some(ziel) = self.ort(haupt_z) else { return Vec::new() };
+        self.zeitwert = if self.w.horizont > 0.0 { leben / self.w.horizont } else { 0.0 };
+        self.wege.clear();
+        self.kosten_je.clear();
+        let kandidaten_alle: Vec<Schuetze> = self
+            .lage
+            .schuetzen
+            .iter()
+            .copied()
+            .filter(|s| s.erreichbar && self.karte.erreichbar(self.spieler, start, s.ort))
+            .collect();
+        let mut punkte = vec![start, ziel];
+        punkte.extend(self.lage.schuetzen.iter().map(|s| s.ort));
+        let r = self.w.rand;
+        let z = self.w.zelle;
+        self.box_ = (
+            (punkte.iter().map(|p| p.0).min().unwrap() - r).max(0) / z,
+            (punkte.iter().map(|p| p.1).min().unwrap() - r).max(0) / z,
+            (punkte.iter().map(|p| p.0).max().unwrap() + r).min(399) / z,
+            (punkte.iter().map(|p| p.1).max().unwrap() + r).min(399) / z,
+        );
+        // Kandidaten: wer auf dem Weg ohne Toeten und am Hauptziel am meisten Schaden macht
+        let mut beitrag: HashMap<i32, f64> = HashMap::new();
+        let tz = self.w.tempo * z as f64;
+        if let Some((zellen, _, _)) = self.weg(&[], start, ziel) {
+            for c in zellen.iter().skip(1) {
+                let m = self.mitte(*c);
+                let mut q = HashMap::new();
+                self.feuer_an(&[], m, Some(&mut q));
+                for (nr, s) in q {
+                    *beitrag.entry(nr).or_insert(0.0) += s * tz;
+                }
+            }
+            let arbeit = self.arbeit(haupt_z, n).unwrap_or(0.0);
+            let mut q = HashMap::new();
+            self.feuer_an(&[], ziel, Some(&mut q));
+            for (nr, s) in q {
+                *beitrag.entry(nr).or_insert(0.0) += s * arbeit;
+            }
+        }
+        let mut kand: Vec<i32> = kandidaten_alle.iter().map(|s| s.nr).filter(|nr| beitrag.contains_key(nr)).collect();
+        kand.sort_by(|a, b| beitrag[b].partial_cmp(&beitrag[a]).unwrap_or(Ordering::Equal).then(a.cmp(b)));
+        kand.truncate(self.w.kandidaten);
+        let mut folgen: Vec<Vec<Ziel>> = vec![vec![haupt_z]];
+        let mut stufe: Vec<Vec<i32>> = vec![vec![]];
+        for _ in 0..self.w.tiefe {
+            let mut neu = Vec::new();
+            for p in &stufe {
+                for &k in &kand {
+                    if !p.contains(&k) {
+                        let mut q = p.clone();
+                        q.push(k);
+                        neu.push(q);
+                    }
+                }
+            }
+            for p in &neu {
+                let mut f: Vec<Ziel> = p.iter().map(|&k| Ziel::Einheit(k)).collect();
+                f.push(haupt_z);
+                folgen.push(f);
+            }
+            stufe = neu;
+        }
+        let mut plaene: Vec<Plan> = folgen.iter().map(|f| self.simulieren(start, leben, einzel, f)).collect();
+        plaene.sort_by(|a, b| self.wert(b, einzel).partial_cmp(&self.wert(a, einzel)).unwrap_or(Ordering::Equal));
+        plaene
+    }
+
+    /// Wegpunkte einer Zellfolge: Zellmitten, wo die Richtung wechselt, hoechstens alle wegpunkt_abstand Felder einer
+    pub fn wegpunkte(&self, zellen: &[(i32, i32)]) -> Vec<(i32, i32)> {
+        let mut aus = Vec::new();
+        let mut letzt = None;
+        let mut seit = 0;
+        for i in 1..zellen.len() {
+            let r = (zellen[i].0 - zellen[i - 1].0, zellen[i].1 - zellen[i - 1].1);
+            seit += self.w.zelle;
+            let ende = i + 1 == zellen.len();
+            let knick = i + 1 < zellen.len() && (zellen[i + 1].0 - zellen[i].0, zellen[i + 1].1 - zellen[i].1) != r;
+            if !ende && (knick || seit >= self.w.wegpunkt_abstand) && letzt != Some(zellen[i]) {
+                aus.push(self.mitte(zellen[i]));
+                letzt = Some(zellen[i]);
+                seit = 0;
+            }
+        }
+        aus
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Phase {
+    Sammeln,
+    Angriff,
+}
+
+/// Die Gruppe ueber die Takte
+pub struct Gruppe {
+    pub werte: Werte,
+    pub typ: i32,
+    pub spieler: i32,
+    pub auftraggeber: i32,
+    pub haupt: i32,
+    pub plan: Option<Plan>,
+    signatur: Vec<i64>,
+    /// Orte der Schuetzen beim letzten Plan
+    plan_orte: HashMap<i32, (i32, i32)>,
+    pub phase: Phase,
+    sammeln_seit: i32,
+    /// je Mitglied die zuletzt gegebene Kette und ihr Takt
+    gegeben: HashMap<i32, (Vec<Auftrag>, i32)>,
+}
+
+/// Befehle eines Takts: (Einheit, Kette) - die erste ist ein Auftrag, die weiteren werden angehaengt
+pub type Befehle = Vec<(i32, Vec<Auftrag>)>;
+
+impl Gruppe {
+    pub fn neu(werte: Werte, haupt: i32, typ: i32, spieler: i32, auftraggeber: i32) -> Self {
+        Gruppe { werte, typ, spieler, auftraggeber, haupt, plan: None, signatur: Vec::new(), plan_orte: HashMap::new(), phase: Phase::Sammeln, sammeln_seit: -1,
+                 gegeben: HashMap::new() }
+    }
+
+    pub fn lage_aus(welt: &Welt, w: &Werte, spieler: i32) -> Lage {
+        let schuetzen = welt
+            .einheiten
+            .iter()
+            .filter(|e| e.besitzer as i32 != spieler && e.besitzer > 0 && e.leben > 0 && e.zustand != 0 && w.schuetze.contains_key(&(e.typ as i32)))
+            .map(|e| Schuetze { nr: e.nr, typ: e.typ as i32, ort: (e.x, e.y), leben: e.leben as f64, erreichbar: true })
+            .collect();
+        let haeuser = welt
+            .gebaeude
+            .iter()
+            .filter(|g| g.typ > 0)
+            .map(|g| (g.nr, Haus { typ: g.typ as i32, ort: (g.x as i32, g.y as i32), leben: g.leben as f64 }))
+            .collect();
+        Lage { schuetzen, haeuser }
+    }
+
+    fn mitglieder(&self, welt: &Welt) -> Vec<(i32, (i32, i32), f64)> {
+        welt.einheiten
+            .iter()
+            .filter(|e| e.typ as i32 == self.typ && e.besitzer as i32 == self.spieler && e.leben > 0 && e.zustand != 0)
+            .map(|e| (e.nr, (e.x, e.y), e.leben as f64))
+            .collect()
+    }
+
+    /// Hauptziel gefallen: das naechste feindliche Gebaeude am alten Ort (Daniel 20:45 "dann direkt weg nd die gebäude darunter killen";
+    /// Lesart: das naechstgelegene, ausser den Arten in kein_folgeziel)
+    fn folgeziel(&self, lage: &Lage, alt: (i32, i32), welt: &Welt) -> Option<i32> {
+        welt.gebaeude
+            .iter()
+            .filter(|g| g.besitzer as i32 != self.spieler && g.besitzer > 0 && g.leben > 0 && g.nr != self.haupt)
+            .filter(|g| !self.werte.kein_folgeziel.contains(&(g.typ as i32)) && lage.haeuser.contains_key(&g.nr))
+            .min_by_key(|g| ((g.x as i32 - alt.0).pow(2) + (g.y as i32 - alt.1).pow(2), g.nr))
+            .map(|g| g.nr)
+    }
+
+    /// Ein Takt. Gibt die Befehle zurueck und Protokollzeilen.
+    pub fn takt<K: Karte>(&mut self, welt: &Welt, karte: &K, tick: i32) -> (Befehle, Vec<String>) {
+        let mut log = Vec::new();
+        let lage = Self::lage_aus(welt, &self.werte, self.spieler);
+        let haupt_lebt = welt.gebaeude.iter().any(|g| g.nr == self.haupt && g.leben > 0 && g.typ > 0);
+        if !haupt_lebt {
+            let alt = lage.haeuser.get(&self.haupt).map(|h| h.ort).or(self.plan.as_ref().map(|p| p.sammel)).unwrap_or((200, 200));
+            match self.folgeziel(&lage, alt, welt) {
+                Some(n) => {
+                    log.push(format!("gruppe tick {}: Hauptziel {} gefallen - naechstes Gebaeude {}", tick, self.haupt, n));
+                    self.haupt = n;
+                    self.plan = None;
+                }
+                None => {
+                    log.push(format!("gruppe tick {}: Hauptziel {} gefallen, kein feindliches Gebaeude mehr", tick, self.haupt));
+                    self.haupt = 0;
+                    return (Vec::new(), log);
+                }
+            }
+        }
+        let mitglieder = self.mitglieder(welt);
+        if mitglieder.is_empty() {
+            return (Vec::new(), log);
+        }
+        // neu rechnen, wenn: Hauptziel, Mitglieder oder die Menge der Schuetzen anders sind, oder ein Schuetze seit dem letzten Plan mehr als
+        // neu_ab_feldern gezogen ist (Startwert - sonst rechnete jedes Zucken eines Schuetzen den ganzen Plan neu)
+        let mut sig: Vec<i64> = vec![self.haupt as i64];
+        sig.extend(mitglieder.iter().map(|m| m.0 as i64));
+        sig.push(-1);
+        let mut sch: Vec<i64> = lage.schuetzen.iter().map(|s| s.nr as i64).collect();
+        sch.sort_unstable();
+        sig.extend(sch);
+        let gezogen = lage.schuetzen.iter().find(|s| {
+            self.plan_orte.get(&s.nr).is_some_and(|o| (o.0 - s.ort.0).abs().max((o.1 - s.ort.1).abs()) > self.werte.neu_ab_feldern)
+        });
+        if let Some(s) = gezogen {
+            log.push(format!("gruppe tick {}: Schuetze {} ist von {:?} nach {:?} gezogen", tick, s.nr, self.plan_orte[&s.nr], s.ort));
+        }
+        if sig != self.signatur || self.plan.is_none() || gezogen.is_some() {
+            self.plan_orte = lage.schuetzen.iter().map(|s| (s.nr, s.ort)).collect();
+            let t0 = std::time::Instant::now();
+            let mut r = Rechner::neu(karte, &self.werte, &lage, self.spieler);
+            let plaene = r.planen(&mitglieder, self.haupt);
+            let us = t0.elapsed().as_micros();
+            self.signatur = sig;
+            if let Some(best) = plaene.into_iter().next() {
+                log.push(format!("gruppe tick {}: Plan neu ({} Mitglieder, {} Schuetzen, {} Feuerwerte, {} us): {}", tick, mitglieder.len(),
+                                 lage.schuetzen.len(), r.zaehler_feuer, us, best.text()));
+                let vorher = self.plan.as_ref().map(|p| p.folge.clone());
+                if self.phase == Phase::Angriff && best.fall.is_none() {
+                    // ueberlebt keinen Plan mehr: zurueck an den Sammelpunkt und auf mehr warten
+                    self.phase = Phase::Sammeln;
+                    self.sammeln_seit = tick;
+                    log.push(format!("gruppe tick {}: kein Plan mit lebender Gruppe - zurueck sammeln", tick));
+                }
+                if vorher.as_ref() != Some(&best.folge) {
+                    self.gegeben.clear();
+                }
+                self.plan = Some(best);
+            } else {
+                log.push(format!("gruppe tick {}: kein Plan ({} us)", tick, us));
+                self.plan = None;
+                return (Vec::new(), log);
+            }
+        }
+        let plan = self.plan.as_ref().unwrap();
+        let r = Rechner::neu(karte, &self.werte, &lage, self.spieler);
+        let mut befehle = Vec::new();
+        if self.phase == Phase::Sammeln {
+            if self.sammeln_seit < 0 {
+                self.sammeln_seit = tick;
+            }
+            let da = mitglieder.iter().filter(|m| (m.1 .0 - plan.sammel.0).abs().max((m.1 .1 - plan.sammel.1).abs()) <= self.werte.sammel_r).count();
+            let lange = tick - self.sammeln_seit >= self.werte.sammel_max;
+            if plan.fall.is_some() && (da == mitglieder.len() || lange) {
+                self.phase = Phase::Angriff;
+                self.gegeben.clear();
+                log.push(format!("gruppe tick {}: {} von {} am Sammelpunkt {:?}{} - Angriff {:?}", tick, da, mitglieder.len(), plan.sammel,
+                                 if lange { " (Wartezeit um)" } else { "" }, plan.folge));
+            } else {
+                let kette = vec![Auftrag { art: LAUF, a: plan.sammel.0, b: plan.sammel.1 }];
+                for m in &mitglieder {
+                    if (m.1 .0 - plan.sammel.0).abs().max((m.1 .1 - plan.sammel.1).abs()) > self.werte.sammel_r {
+                        befehle.push((m.0, kette.clone()));
+                    }
+                }
+            }
+        }
+        if self.phase == Phase::Angriff {
+            // der erste Schritt, dessen Ziel noch lebt
+            let lebt = |k: &Ziel| match *k {
+                Ziel::Einheit(n) => lage.schuetzen.iter().any(|s| s.nr == n),
+                Ziel::Gebaeude(n) => lage.haeuser.get(&n).is_some_and(|h| h.leben > 0.0),
+            };
+            if let Some(s) = plan.schritte.iter().find(|s| lebt(&s.ziel)) {
+                let mut kette: Vec<Auftrag> = r.wegpunkte(&s.zellen).into_iter().map(|p| Auftrag { art: LAUF, a: p.0, b: p.1 }).collect();
+                kette.push(match s.ziel {
+                    Ziel::Einheit(n) => Auftrag { art: ANGRIFF_EINHEIT, a: n, b: 0 },
+                    Ziel::Gebaeude(n) => Auftrag { art: ANGRIFF_GEBAEUDE, a: n, b: 0 },
+                });
+                for m in &mitglieder {
+                    befehle.push((m.0, kette.clone()));
+                }
+            }
+        }
+        // nur wer eine andere Kette braucht oder sie lange nicht bekam
+        let mut aus = Vec::new();
+        for (nr, kette) in befehle {
+            let neu = match self.gegeben.get(&nr) {
+                Some((k, t)) => *k != kette || tick - t >= self.werte.neu_nach && welt.einheiten.iter().find(|e| e.nr == nr).is_some_and(|e| Buch::untaetig(e.zustand as i32, kette[0].art)),
+                None => true,
+            };
+            if neu {
+                self.gegeben.insert(nr, (kette.clone(), tick));
+                aus.push((nr, kette));
+            }
+        }
+        (aus, log)
+    }
+}
+
+/// Setzt die Befehle ins Buch: erster Schritt als Auftrag (Vorrang Angriff, Auftraggeber der Gruppe), der Rest als Kette.
+pub fn absetzen(buch: &mut Buch, welt: &Welt, befehle: &Befehle, auftraggeber: i32, tick: i32) -> Vec<String> {
+    let mut log = Vec::new();
+    for (nr, kette) in befehle {
+        // die Gruppe fuehrt ihre Mitglieder (Daniel 21:05 "Ja, in den Kern"): gehoert eine Einheit noch einem anderen Auftraggeber
+        // (Raid der Eroeffnung), gibt der Kern sie frei und nimmt sie fuer die Gruppe
+        if !buch.uebernehmen_fuer(*nr, auftraggeber) {
+            buch.freigeben(*nr);
+            buch.uebernehmen_fuer(*nr, auftraggeber);
+            log.push(format!("gruppe tick {}: Einheit {} von einem anderen Auftraggeber uebernommen", tick, nr));
+        }
+        let erster = kette[0];
+        let untaetig = welt.einheiten.iter().find(|e| e.nr == *nr).is_none_or(|e| Buch::untaetig(e.zustand as i32, erster.art));
+        let an = haende::Anspruch { vorrang: haende::VORRANG_ANGRIFF, frist: 0, auftraggeber, ring: None };
+        let erg = buch.auftrag_mit(*nr, erster, untaetig, an, tick).ergebnis();
+        let mut angehaengt = 0;
+        if erster.art == LAUF {
+            for a in &kette[1..] {
+                let art = match a.art {
+                    LAUF => WEGPUNKT,
+                    ANGRIFF_EINHEIT => DANACH_EINHEIT,
+                    _ => DANACH_GEBAEUDE,
+                };
+                if buch.anhaengen(*nr, art, a.a, a.b) == haende::ERG_ANGENOMMEN {
+                    angehaengt += 1;
+                }
+            }
+        }
+        log.push(format!("gruppe tick {}: Einheit {} -> {:?} (+{} angehaengt von {}), Ergebnis {}", tick, nr, erster, angehaengt, kette.len() - 1, erg));
+    }
+    log
+}
+
+/// Die Karte im Spiel: Weg-Ebene (PathLinkageLayer) und Gebaeude-Ebene, Feld ueber die Zeilentabelle; Wegnetz fuer erreichbar
+pub struct SpielKarte {
+    zeilen: Vec<(i32, i32)>,
+}
+
+const LINKS: usize = 0x01E1_E4F8;
+const GEB_EBENE: usize = 0x01C9_5BB8;
+
+impl SpielKarte {
+    pub fn neu() -> Self {
+        SpielKarte { zeilen: Welt::zeilen() }
+    }
+    fn feld(&self, x: i32, y: i32) -> Option<usize> {
+        if !(0..400).contains(&x) || !(0..400).contains(&y) {
+            return None;
+        }
+        crate::welt::feld_aus(&self.zeilen, x, y)
+    }
+}
+
+impl Karte for SpielKarte {
+    fn link(&self, x: i32, y: i32) -> u8 {
+        self.feld(x, y).map_or(0, |k| unsafe { std::ptr::read_volatile((LINKS + k) as *const u8) })
+    }
+    fn geb(&self, x: i32, y: i32) -> i32 {
+        self.feld(x, y).map_or(0, |k| unsafe { std::ptr::read_volatile((GEB_EBENE + k * 2) as *const i16) } as i32)
+    }
+    fn erreichbar(&self, spieler: i32, a: (i32, i32), b: (i32, i32)) -> bool {
+        let (ga, gb) = (crate::wege::gebiet(a.0, a.1), crate::wege::gebiet(b.0, b.1));
+        ga > 0 && gb > 0 && crate::wege::kann_hin(spieler, ga, gb)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::welt::{Einheit, Gebaeude};
+
+    /// Offenes Feld 400 x 400, ein Gebaeude-Feld je Eintrag in geb
+    struct Test {
+        geb: HashMap<(i32, i32), i32>,
+        wand: HashSet<(i32, i32)>,
+    }
+    impl Karte for Test {
+        fn link(&self, x: i32, y: i32) -> u8 {
+            if !(0..400).contains(&x) || !(0..400).contains(&y) || self.wand.contains(&(x, y)) { 0 } else { 0xFF }
+        }
+        fn geb(&self, x: i32, y: i32) -> i32 {
+            *self.geb.get(&(x, y)).unwrap_or(&0)
+        }
+        fn erreichbar(&self, _s: i32, _a: (i32, i32), _b: (i32, i32)) -> bool {
+            true
+        }
+    }
+
+    fn werte() -> Werte {
+        Werte::lesen(
+            "eichung 1\ntempo 12\nzelle 4\nkandidaten 6\ntiefe 3\nrand 30\nsammel_r 6\nsammel_max 600\nneu_nach 50\nwegpunkt_abstand 24\nneu_ab_feldern 8\n\
+             rest_min 0.05\nhorizont 5000\nschuetze 22 40\nband 22 45 60\nflach 10\ngroesse 19 4\ndps_gegen 0 20\narbeit 19 1500\nleben_max 19 300\n",
+        )
+        .unwrap()
+    }
+
+    fn speer(nr: i32, x: i32, y: i32) -> Einheit {
+        Einheit { nr, besitzer: 2, typ: 24, x, y, leben: 12500, zustand: 1, ..Default::default() }
+    }
+    fn bogen(nr: i32, x: i32, y: i32) -> Einheit {
+        Einheit { nr, besitzer: 1, typ: 22, x, y, leben: 2500, zustand: 1, ..Default::default() }
+    }
+
+    /// Echte Runde: Probe 42, Takt 1769 (tests/daten/gruppe_probe42_t1769.txt, gruppe_fixture.py). Misst die Rechenzeit einer ganzen
+    /// Planung im Kern und vergleicht den besten Plan mit dem Python-Rechner (Zeile P).
+    struct Ausschnitt {
+        x0: i32,
+        y0: i32,
+        link: Vec<Vec<u8>>,
+        geb: Vec<Vec<i32>>,
+    }
+    impl Karte for Ausschnitt {
+        fn link(&self, x: i32, y: i32) -> u8 {
+            self.link.get((y - self.y0) as usize).and_then(|z| z.get((x - self.x0) as usize)).copied().filter(|_| x >= self.x0 && y >= self.y0).unwrap_or(0)
+        }
+        fn geb(&self, x: i32, y: i32) -> i32 {
+            self.geb.get((y - self.y0) as usize).and_then(|z| z.get((x - self.x0) as usize)).copied().filter(|_| x >= self.x0 && y >= self.y0).unwrap_or(0)
+        }
+        fn erreichbar(&self, _s: i32, _a: (i32, i32), _b: (i32, i32)) -> bool {
+            true
+        }
+    }
+
+    #[test]
+    fn echte_runde_probe42_rechenzeit_und_gleicher_plan_wie_python() {
+        let text = include_str!("../tests/daten/gruppe_probe42_t1769.txt");
+        let mut werte_text = String::new();
+        let (mut schuetzen, mut haeuser, mut m) = (Vec::new(), HashMap::new(), Vec::new());
+        let (mut haupt, mut python, mut x0, mut y0) = (0, String::new(), 0, 0);
+        let (mut link, mut geb) = (Vec::new(), Vec::new());
+        for z in text.lines() {
+            let t: Vec<&str> = z.split_whitespace().collect();
+            let i = |k: usize| t[k].parse::<i32>().unwrap();
+            match t.first().copied() {
+                Some("W") => {
+                    werte_text.push_str(&t[1..].join(" "));
+                    werte_text.push(char::from(10u8));
+                }
+                Some("S") => schuetzen.push(Schuetze { nr: i(1), typ: i(2), ort: (i(3), i(4)), leben: i(5) as f64, erreichbar: i(6) == 1 }),
+                Some("H") => {
+                    haeuser.insert(i(1), Haus { typ: i(2), ort: (i(3), i(4)), leben: i(5) as f64 });
+                }
+                Some("M") => m.push((i(1), (i(2), i(3)), i(4) as f64)),
+                Some("Z") => haupt = i(1),
+                Some("P") => python = t[1..].join(" "),
+                Some("K") => {
+                    x0 = i(1);
+                    y0 = i(2);
+                }
+                Some("L") => link.push(t[1..].iter().map(|v| u8::from_str_radix(v, 16).unwrap()).collect()),
+                Some("G") => geb.push(t[1..].iter().map(|v| v.parse::<i32>().unwrap()).collect()),
+                _ => {}
+            }
+        }
+        let w = Werte::lesen(&werte_text).unwrap();
+        let karte = Ausschnitt { x0, y0, link, geb };
+        let lage = Lage { schuetzen, haeuser };
+        let t0 = std::time::Instant::now();
+        let mut r = Rechner::neu(&karte, &w, &lage, 2);
+        let p = r.planen(&m, haupt);
+        let ms = t0.elapsed().as_secs_f64() * 1000.0;
+        let rust: Vec<String> = p[0].folge.iter().map(|z| match z { Ziel::Einheit(n) => format!("e{}", n), Ziel::Gebaeude(n) => format!("g{}", n) }).collect();
+        eprintln!("Kern-Planung Probe 42 Takt 1769: {} Folgen in {:.1} ms (Release-Test), {} Feuerwerte; bester {}; Python bester {}", p.len(), ms,
+                  r.zaehler_feuer, p[0].text(), python);
+        assert_eq!(rust.join(" "), python, "Kern und Python waehlen verschieden");
+    }
+
+    #[test]
+    fn werte_lesen_meldet_unbekanntes() {
+        assert!(Werte::lesen("gibtsnicht 3\nzelle 4\ntempo 1").is_err());
+        assert_eq!(werte().dps(22, 30.0), 60.0);
+        assert_eq!(werte().dps(22, 50.0), 0.0);
+    }
+
+    #[test]
+    fn schuetze_am_weg_wird_zuerst_getoetet_wenn_es_schneller_ist() {
+        // Kornspeicher bei (200, 200), ein Bogenschuetze (60 je Takt) davor bei (200, 180): direkt arbeitet die Gruppe 1500/n Takte in
+        // seinem Feuer; er selbst stirbt in 2500 / (n x 20) Takten - erst ihn, dann den Speicher: etwas spaeter, aber viel mehr uebrig
+        let w = werte();
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let mut welt = Welt::neu();
+        welt.einheiten = (0..7).map(|i| speer(10 + i, 100 + i, 100)).collect();
+        welt.einheiten.push(bogen(50, 200, 180));
+        welt.gebaeude = vec![Gebaeude { nr: 7, besitzer: 1, typ: 19, x: 200, y: 200, leben: 300, ..Default::default() }];
+        let lage = Gruppe::lage_aus(&welt, &w, 2);
+        let mut r = Rechner::neu(&karte, &w, &lage, 2);
+        let m: Vec<_> = welt.einheiten.iter().filter(|e| e.besitzer == 2).map(|e| (e.nr, (e.x, e.y), e.leben as f64)).collect();
+        let p = r.planen(&m, 7);
+        assert_eq!(p[0].folge, vec![Ziel::Einheit(50), Ziel::Gebaeude(7)], "{}", p.iter().map(|x| format!("{:.0} {}", r.wert(x, 12500.0), x.text())).collect::<Vec<_>>().join("
+"));
+        let direkt = p.iter().find(|x| x.folge.len() == 1).unwrap();
+        assert!(p[0].rest > direkt.rest, "erst den Schuetzen kostet weniger Leben: {} gegen {}", p[0].text(), direkt.text());
+        assert!(r.wert(&p[0], 12500.0) > r.wert(direkt, 12500.0));
+    }
+
+    #[test]
+    fn mauer_sperrt_die_linie() {
+        let w = werte();
+        let mut geb = HashMap::new();
+        for y in 150..250 {
+            geb.insert((190, y), 99); // Mauer (Typ 25, nicht flach) zwischen Schuetze und Feld
+        }
+        let karte = Test { geb, wand: HashSet::new() };
+        let lage = Lage {
+            schuetzen: vec![Schuetze { nr: 1, typ: 22, ort: (180, 200), leben: 2500.0, erreichbar: true }],
+            haeuser: [(99, Haus { typ: 25, ort: (190, 150), leben: 1000.0 })].into_iter().collect(),
+        };
+        let mut r = Rechner::neu(&karte, &w, &lage, 2);
+        assert_eq!(r.feuer_an(&[], (200, 200), None), 0.0);
+        assert_eq!(r.feuer_an(&[], (170, 200), None), 60.0);
+        assert_eq!(r.feuer_an(&[1], (170, 200), None), 0.0, "getoetet schiesst nicht");
+    }
+
+    #[test]
+    fn gruppe_sammelt_erst_und_greift_dann_im_selben_takt_an() {
+        let w = werte();
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let mut welt = Welt::neu();
+        welt.einheiten = (0..7).map(|i| speer(10 + i, 100 + 3 * i, 100)).collect();
+        welt.einheiten.push(bogen(50, 200, 180));
+        welt.gebaeude = vec![Gebaeude { nr: 7, besitzer: 1, typ: 19, x: 200, y: 200, leben: 300, ..Default::default() }];
+        let mut g = Gruppe::neu(w, 7, 24, 2, 5);
+        let (b, log) = g.takt(&welt, &karte, 1);
+        assert_eq!(g.phase, Phase::Sammeln, "{:?}", log);
+        assert_eq!(b.len(), 7, "alle laufen zum Sammelpunkt");
+        let s = g.plan.as_ref().unwrap().sammel;
+        let (b2, _) = g.takt(&welt, &karte, 2);
+        assert!(b2.is_empty(), "derselbe Befehl nicht jeden Takt neu");
+        for e in welt.einheiten.iter_mut().filter(|e| e.besitzer == 2) {
+            e.x = s.0;
+            e.y = s.1;
+        }
+        let (b3, log3) = g.takt(&welt, &karte, 3);
+        assert_eq!(g.phase, Phase::Angriff, "{:?}", log3);
+        assert_eq!(b3.len(), 7);
+        assert!(b3.iter().all(|x| x.1 == b3[0].1), "alle dieselbe Kette im selben Takt");
+        assert_eq!(*b3[0].1.last().unwrap(), Auftrag { art: ANGRIFF_EINHEIT, a: 50, b: 0 });
+        // ein neuer Schuetze erscheint: im selben Takt neu geplant
+        welt.einheiten.push(bogen(51, 150, 160));
+        let (_b4, log4) = g.takt(&welt, &karte, 4);
+        assert!(log4.iter().any(|z| z.contains("Plan neu")), "{:?}", log4);
+        // er zuckt um 3 Felder: kein neuer Plan; er zieht 12 Felder: neuer Plan im selben Takt
+        welt.einheiten.iter_mut().find(|e| e.nr == 51).unwrap().x += 3;
+        let (_b, l) = g.takt(&welt, &karte, 5);
+        assert!(!l.iter().any(|z| z.contains("Plan neu")), "{:?}", l);
+        welt.einheiten.iter_mut().find(|e| e.nr == 51).unwrap().x += 9;
+        let (_b, l) = g.takt(&welt, &karte, 6);
+        assert!(l.iter().any(|z| z.contains("gezogen")) && l.iter().any(|z| z.contains("Plan neu")), "{:?}", l);
+        // Schuetze tot -> naechster Schritt Kornspeicher
+        welt.einheiten.retain(|e| e.nr != 50 && e.nr != 51);
+        let (b5, _) = g.takt(&welt, &karte, 5);
+        assert_eq!(*b5[0].1.last().unwrap(), Auftrag { art: ANGRIFF_GEBAEUDE, a: 7, b: 0 });
+        // Kornspeicher faellt -> naechstes Gebaeude
+        welt.gebaeude[0].leben = 0;
+        welt.gebaeude.push(Gebaeude { nr: 8, besitzer: 1, typ: 32, x: 205, y: 215, leben: 200, ..Default::default() });
+        let (_b6, log6) = g.takt(&welt, &karte, 6);
+        assert_eq!(g.haupt, 8, "{:?}", log6);
+    }
+}

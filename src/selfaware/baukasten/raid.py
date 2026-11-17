@@ -444,22 +444,38 @@ class RaidEinsatz:
         return aus
 
 
-BEREIT_GEBAEUDE = 26  # Ring-Art im Kern 42 (crates/samurai-kern/src/bereit.rs): stehender Angriffsbefehl je Einheitentyp
+GRUPPE_RING = 28  # Kern 43 (crates/samurai-kern/src/gruppe.rs): nr = Hauptziel (Gebaeude), a = Einheitentyp, b = Spieler; 0 = aufloesen
+GRUPPE_AB = (
+    43  # erste Kern-Version mit Gruppenangriff - ein aelterer lehnt Ring 28 als unbekannt ab
+)
 KORNSPEICHER = 19
 SPEERTRAEGER = 24
 
 
-def bereitschaft(leitung, G, sp, bergfried):
-    """Plan_Taktstart.md (Daniel 17.11.2026 20:31 "sofort sobald sie aus dem keep rauskommen ... 1 tick", 20:32 "Ja, beides"): setzt im
-    Kern den stehenden Befehl "jeder eigene Speertraeger greift im ersten Takt, in dem er in der Welt steht, den feindlichen Kornspeicher
-    an, der dem eigenen Bergfried am naechsten liegt". Gibt die Nummer des Kornspeichers zurueck, oder None, wenn keiner in G steht."""
+def kornspeicher_ziel(G, sp, bergfried):
+    """Der feindliche Kornspeicher, der dem eigenen Bergfried am naechsten liegt, oder None."""
     korn = [
         n for n, g in G.items() if g.get("typ") == KORNSPEICHER and g.get("besitzer") not in (0, sp)
     ]
     if not korn:
         return None
-    ziel = min(
+    return min(
         korn, key=lambda n: ((G[n]["x"] - bergfried[0]) ** 2 + (G[n]["y"] - bergfried[1]) ** 2, n)
     )
-    leitung.auftrag(BEREIT_GEBAEUDE, SPEERTRAEGER, ziel, 0, 0, 0, sp)
+
+
+def gruppe_setzen(leitung, version, G, sp, bergfried, werte_pfad, auftraggeber):
+    """Plan_Gruppenangriff.md (Daniel 17.11.2026 20:45 "alle auf einen punkt und gebündelt vorgeschickt", 21:04 "je takt", 21:05 "Ja, in den
+    Kern"): schreibt die Werte des Gruppenangriffs (gruppenplan.werte_text) und setzt im Kern die Gruppe der Speertraeger mit dem feindlichen
+    Kornspeicher als Hauptziel - ab da plant und fuehrt der Kern sie jeden Takt. None, wenn der Kern zu alt ist oder kein Kornspeicher steht."""
+    if (version or 0) < GRUPPE_AB:
+        return None
+    ziel = kornspeicher_ziel(G, sp, bergfried)
+    if ziel is None:
+        return None
+    from selfaware.baukasten import gruppenplan as GP
+
+    with open(werte_pfad, "w", encoding="utf-8", newline="\n") as f:
+        f.write(GP.werte_text(SPEERTRAEGER))
+    leitung.auftrag(GRUPPE_RING, ziel, SPEERTRAEGER, sp, 0, 0, auftraggeber)
     return ziel

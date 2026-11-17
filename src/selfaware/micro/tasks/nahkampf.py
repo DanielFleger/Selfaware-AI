@@ -31,6 +31,8 @@ from selfaware.micro.unit_log import Action, building, unit
 # der Nahkampf-Raid - Ziel nach Wert x Erfolg je Takt (Erfolg sinkt mit den Schuetzen am Ziel), sicherer Weg, "gefahr" sperrt das Ziel.
 # Gemessen vorher (sklaven_tod_33_37.txt): unter dem Brandtrupp (Pennerhof +100, trotz Gefahr) 141 von 170 Sklaven getoetet.
 KANN = frozenset({24, 25, 26, 27, 28, 75, 71})
+# Kern 43 (Plan_Gruppenangriff.md): Arten, die der Kern als Gruppe fuehrt - der Raid laesst sie los und nimmt sie nicht mehr auf
+KERN_GRUPPE = set()
 AM_ZIEL = 4  # Felder: so nah gilt die Einheit als am Ziel (wie der Brandtrupp)
 AM_WEGPUNKT = 3  # Felder: dann kommt der naechste Wegpunkt
 # S151 (Daniel 14.11.2026 23:48 "Ja, einbauen"): was ein Zielwechsel kostet - gemessen 23:47 in den Takt-Mitschriften der Partien 20-22:
@@ -91,11 +93,20 @@ class NahkampfRaid:
         # Reihe 2b (10.11.): Angeworben wird aus einem Bauern, die Nummer bleibt, nur die Art wechselt (Bauer 565 wurde Typ 75)
         for n in sorted(eigene):
             typ = eigene[n]["typ"]
-            if typ in KANN and self.bekannt.get(n) != typ and self.erwartet[typ] > 0:
+            if (
+                typ in KANN
+                and typ not in KERN_GRUPPE
+                and self.bekannt.get(n) != typ
+                and self.erwartet[typ] > 0
+            ):
                 self.erwartet[typ] -= 1
                 self.mitglieder.add(n)
         self.bekannt = {n: e["typ"] for n, e in eigene.items()}
-        self.mitglieder &= {n for n, e in eigene.items() if e["typ"] in KANN}
+        for n in [n for n in self.mitglieder if eigene.get(n, {}).get("typ") in KERN_GRUPPE]:
+            self._freigeben(n)  # Kern 43: die Gruppe im Kern fuehrt sie
+        self.mitglieder &= {
+            n for n, e in eigene.items() if e["typ"] in KANN and e["typ"] not in KERN_GRUPPE
+        }
 
     def _senden(self, n, b, befehl):
         alt = self.befohlen.get(n)

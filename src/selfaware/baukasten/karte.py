@@ -239,7 +239,10 @@ KARTE = {
             + " "
             + _l("erster_angriff")
             + " "
-            + _l("erster_angriff_uebergeben"),
+            + _l("erster_angriff_uebergeben")
+            + " "
+            + _l("gruppe_pruefen")
+            + " baukasten/gruppenplan.py",
             "kernweg raid_kern schnelle_steuerung",
         ),
         _m("Auftragsbuch", "execution/auftragsbuch.py execution/ledger.py"),
@@ -261,7 +264,7 @@ KARTE = {
         ),
         _m(
             "Weltbild des Kerns",
-            "kern/welt.rs kern/beschuss.rs kern/feuer.rs kern/waechter.rs kern/spur.rs kern/bereit.rs game/kern_leitung.py",
+            "kern/welt.rs kern/beschuss.rs kern/feuer.rs kern/waechter.rs kern/spur.rs kern/bereit.rs kern/gruppe.rs game/kern_leitung.py",
         ),
         _m(
             "Dienste",

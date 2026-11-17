@@ -1,0 +1,320 @@
+"""Gruppenangriff: welche Reihenfolge von Zielen bringt eine Gruppe am fruehesten an ihr Hauptziel (docs/plans/Plan_Gruppenangriff.md).
+
+Daniel 17.11.2026 20:45 "sie sollen alle auf einen punkt und gebündelt vorgeschickt werden, und es soll ein weg gefunden werden wo minimal
+beschuss erwartet wird"; 20:47 "dabei soll das spiel das ja schlaue berechnen was das beste ist kann auch sien das meins nicht gut ist";
+20:55 "mach weiter mit der schlauen angriffswahl".
+
+Bisher rechnet jede Einheit fuer sich (nahkampf._werte): ein Speertraeger allein am Kornspeicher hat Erfolg 0,019 (Probe 42, Takt 984,
+18 Bogenschuetzen in Reichweite) und waehlt ihn nie. Hier rechnet die GRUPPE: sie teilt das Feuer, arbeitet n-mal schneller, und jeder
+getoetete Schuetze nimmt sein Feuer vom Rest des Wegs.
+
+Modell (je Schritt der Folge):
+  Feuer je Feld   = sicht.Lage.feuer_gesamt: jeder feindliche Schuetze mit Reichweite und freier Linie (Mauern sperren, Tuerme erhoeht)
+                    trifft die Gruppe mit seiner Schussrate (sicht.dps) - die vorsichtige Seite: kein Schuetze schiesst woanders hin.
+  Weg             = Zellen (ZELLE Felder) mit dem kleinsten Schaden (Feuer x Takte in der Zelle), Begehbarkeit aus der Weg-Ebene.
+  Schuetze toeten = Leben des Schuetzen / (n x Schaden je Takt eines Speertraegers gegen ihn), Feuer am Ort waehrenddessen.
+  Gebaeude        = Takte der Art am Gebaeude (wirkung.Wissen.gebaeude_takte x Restanteil) / n, Feuer am Ort waehrenddessen.
+  n               = ceil(Leben der Gruppe / Leben eines Mitglieds) - das Feuer toetet einen nach dem anderen.
+Gesucht: die Folge mit dem fruehesten Fall des Hauptziels, bei der die Gruppe lebt. Kandidaten: die Schuetzen, die auf dem Weg ohne
+Toeten am meisten Schaden machen (KANDIDATEN), Folgen bis TIEFE Schuetzen, dazu "direkt"."""
+
+import heapq
+import itertools
+import math
+
+from selfaware.services import schussfeld as SF
+from selfaware.services import sicht as SI
+from selfaware.services import spielwerte as SW
+
+ZELLE = 4  # Felder je Zelle (wie schussfeld.ZELLE)
+KANDIDATEN = 6  # Startwert, nicht gemessen: so viele Schuetzen kommen als Ziel in Frage
+TIEFE = 3  # Startwert, nicht gemessen: hoechstens so viele Schuetzen vor dem Hauptziel
+RAND = 30  # Felder um Start und Ziele, in denen gesucht wird (Startwert)
+EPS = 0.001  # ein Hauch Weglaenge, damit unter gleich sicheren Wegen der kuerzere gewinnt
+# gemessen 17.11.2026 21:00 (feuer_modell_pruefen.py, DD-Berichte/SAI/SAI_2026-11-15_bestand/feuer_modell_*.txt): wirklicher Lebensverlust der
+# Speertraeger / vorhergesagter in drei Partien 75.000/246.227, 75.000/200.480, 87.500/211.274 -> zusammen 237.500 / 657.981 = 0,36
+EICHUNG = 0.36
+SAMMEL_R = 6  # Startwert: so nah am Sammelpunkt gilt ein Mitglied als angekommen (Felder)
+SAMMEL_MAX = 600  # Startwert: so lange (Takte) wartet die Gruppe hoechstens auf Nachzuegler, wenn ein Plan sie leben laesst
+NEU_NACH = 50  # Startwert: steht ein Mitglied untaetig, bekommt es seine Kette nach so vielen Takten noch einmal
+NEU_AB_FELDERN = 8  # Startwert: so weit muss ein Schuetze seit dem letzten Plan gezogen sein, damit der Kern neu rechnet
+
+
+class Feuer:
+    """Feuer auf eine sichtbare Gruppe je Feld, fuer eine Lage ohne die schon getoeteten Schuetzen."""
+
+    def __init__(self, L, G, sp, tot=frozenset()):
+        self.lage = SI.Lage({n: e for n, e in L.items() if n not in tot}, G, sp)
+        self._cache = {}
+
+    def an(self, feld):
+        c = self._cache.get(feld)
+        if c is None:
+            c = self._cache[feld] = self.lage.feuer_gesamt(feld) * EICHUNG
+        return c
+
+    def quellen(self, feld):
+        """{Schuetzen-Nummer: Schaden je Takt} am Feld."""
+        aus = {}
+        sch = self.lage.schuetzen
+        for i in self.lage._schuetzen_bei(feld):
+            ort, r, erh, steht, art = sch[i]
+            d2 = (ort[0] - feld[0]) ** 2 + (ort[1] - feld[1]) ** 2
+            if d2 <= r * r and (erh or self.lage.linie_frei(ort, steht, feld)):
+                aus[self.lage.schuetzen_nr[i]] = (
+                    aus.get(self.lage.schuetzen_nr[i], 0.0) + SI.dps(art, math.sqrt(d2)) * EICHUNG
+                )
+        return aus
+
+
+class Plan:
+    def __init__(self, folge, schritte, fall, rest, sammel):
+        self.folge = folge  # [Ziel-Schluessel] - ("e", nr) Schuetze, ("g", nr) Gebaeude, ("o", (x, y)) Wegpunkt
+        self.schritte = schritte  # [(Schluessel, Zellen, Takte, Schaden, n danach)]
+        self.fall = fall  # Takt (ab Start), in dem das Hauptziel faellt - None, wenn die Gruppe vorher stirbt
+        self.rest = rest  # Leben der Gruppe danach
+        self.sammel = sammel  # Sammelpunkt: letztes Feld ohne Feuer auf dem ersten Weg
+
+    def text(self):
+        teile = [
+            "%s %s: %d Takte, Schaden %.0f, danach %d" % (k[0], k[1], t, s, n)
+            for k, _z, t, s, n in self.schritte
+        ]
+        return "%s -> faellt %s, Rest-Leben %.0f, Sammelpunkt %s | %s" % (
+            [k for k in self.folge],
+            "bei Takt %d" % self.fall if self.fall is not None else "NIE (Gruppe tot)",
+            self.rest,
+            self.sammel,
+            "; ".join(teile),
+        )
+
+
+class Rechner:
+    def __init__(self, L, G, sp, gelaende, wissen, typ=24, frei=None):
+        self.L, self.G, self.sp, self.typ, self.wissen = L, G, sp, typ, wissen
+        self.gitter = SF.Gitter(gelaende, [], zelle=ZELLE, frei=frei)
+        self.tempo = SW.takte_je_feld(typ, "trupp")
+        self._feuer = {}
+        self._wege = {}
+        self.box = None
+        self.zeitwert = (
+            0.0  # Leben, das ein Takt wert ist (Leben der Gruppe / Horizont) - wie gruppe.rs
+        )
+
+    def feuer(self, tot):
+        f = self._feuer.get(tot)
+        if f is None:
+            f = self._feuer[tot] = Feuer(self.L, self.G, self.sp, tot)
+        return f
+
+    def _in_box(self, c):
+        x0, y0, x1, y1 = self.box
+        return x0 <= c[0] <= x1 and y0 <= c[1] <= y1
+
+    def weg(self, tot, start, ziel):
+        """(Zellen, Takte, Schaden) des Wegs mit dem kleinsten Schaden von start nach ziel (Felder) - None ohne Weg."""
+        g = self.gitter
+        s, z = g.zelle_von(start), g.zelle_von(ziel)
+        schl = (tot, s, z)
+        if schl in self._wege:
+            return self._wege[schl]
+        f = self.feuer(tot)
+        tz = self.tempo * g.z
+        dist, vor, q = {s: 0.0}, {}, [(0.0, s)]
+        fertig = set()
+        while q:
+            d, c = heapq.heappop(q)
+            if c in fertig:
+                continue
+            fertig.add(c)
+            if c == z:
+                break
+            for dx in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    nc = (c[0] + dx, c[1] + dy)
+                    if (
+                        (not dx and not dy)
+                        or not (0 <= nc[0] < g.n and 0 <= nc[1] < g.n)
+                        or not self._in_box(nc)
+                    ):
+                        continue
+                    if nc != z and not g.frei[nc[1]][nc[0]]:
+                        continue  # das Ziel selbst (Gebaeude, Schuetze auf einem Gebaeude) darf unbegehbar sein
+                    nd = d + (f.an(g.mitte(nc)) + self.zeitwert) * tz + EPS
+                    if nd < dist.get(nc, 1e18):
+                        dist[nc], vor[nc] = nd, c
+                        heapq.heappush(q, (nd, nc))
+        if z not in fertig:
+            self._wege[schl] = None
+            return None
+        zellen = [z]
+        while zellen[-1] != s:
+            zellen.append(vor[zellen[-1]])
+        zellen.reverse()
+        takte = (len(zellen) - 1) * tz
+        schaden = sum(f.an(g.mitte(c)) * tz for c in zellen[1:])
+        self._wege[schl] = (zellen, takte, schaden)
+        return self._wege[schl]
+
+    def _ort(self, k):
+        if k[0] == "e":
+            e = self.L[k[1]]
+            return (e["x"], e["y"])
+        if k[0] == "g":
+            g = self.G[k[1]]
+            b = SI.GROESSE.get(g["typ"], 1)
+            return (g["x"] + b // 2, g["y"] + b // 2)
+        return k[1]
+
+    def _arbeit(self, k, n):
+        """Takte am Ziel fuer n Mitglieder."""
+        if k[0] == "e":
+            e = self.L[k[1]]
+            return e.get("leben", 0) / max(n * self.wissen.dps(self.typ, e["typ"])[0], 1e-9)
+        if k[0] == "g":
+            from selfaware.baukasten import wirkung as WK
+
+            g = self.G[k[1]]
+            takte = self.wissen.gebaeude_takte(self.typ, g["typ"])[0]
+            if takte is None:
+                return None
+            return takte * WK.rest_anteil(g["typ"], g.get("leben", 0)) / max(n, 1)
+        return 0.0
+
+    def simulieren(self, start, leben, einzel, folge):
+        """Plan fuer die Folge [Schluessel ...]; das letzte Element ist das Hauptziel."""
+        tot, ort, t, schritte, sammel = frozenset(), start, 0.0, [], None
+        for i, k in enumerate(folge):
+            w = self.weg(tot, ort, self._ort(k))
+            if w is None:
+                return Plan(folge, schritte, None, leben, sammel)
+            zellen, takte, schaden = w
+            n = max(
+                1, math.ceil((leben - schaden) / einzel)
+            )  # wer unterwegs faellt, arbeitet am Ziel nicht mehr mit
+            if i == 0:
+                f = self.feuer(tot)
+                sammel = self.gitter.mitte(zellen[0])
+                for c in zellen:
+                    if f.an(self.gitter.mitte(c)) > 0:
+                        break
+                    sammel = self.gitter.mitte(c)
+            arbeit = self._arbeit(k, n)
+            if arbeit is None:
+                return Plan(folge, schritte, None, leben, sammel)
+            schaden += self.feuer(tot).an(self._ort(k)) * arbeit
+            leben -= schaden
+            t += takte + arbeit
+            n_nach = max(0, math.ceil(leben / einzel)) if leben > 0 else 0
+            schritte.append((k, zellen, takte + arbeit, schaden, n_nach))
+            if leben <= 0:
+                return Plan(folge, schritte, None, leben, sammel)
+            if k[0] == "e":
+                tot = tot | {k[1]}
+            ort = self._ort(k)
+        return Plan(folge, schritte, t, leben, sammel)
+
+    @staticmethod
+    def wert(p, einzel):
+        """Wie gruppe.rs: Arbeit der Gruppe nach dem Fall bis zum Horizont = (Horizont - Fallzeit) x uebrige Mitglieder."""
+        from selfaware.baukasten import wirkung as WK
+
+        if p.fall is None:
+            return -1e18 + p.rest
+        return (WK.HORIZONT - p.fall) * max(p.rest, 0.0) / einzel
+
+    def planen(self, mitglieder, hauptziel, kandidaten=KANDIDATEN, tiefe=TIEFE, extra=()):
+        """Bester Plan und alle gerechneten [(Plan)], bester zuerst. extra: weitere Folgen zum Vergleich (z. B. Daniels Weg)."""
+        orte = [(self.L[n]["x"], self.L[n]["y"]) for n in mitglieder]
+        start = (sum(p[0] for p in orte) // len(orte), sum(p[1] for p in orte) // len(orte))
+        leben = float(sum(self.L[n].get("leben", 0) for n in mitglieder))
+        einzel = max(self.L[n].get("leben", 0) for n in mitglieder) or 1.0
+        ziel = self._ort(hauptziel)
+        from selfaware.baukasten import wirkung as WK
+
+        self.zeitwert, self._wege = leben / WK.HORIZONT, {}
+        schuetzen = [
+            n
+            for n, e in self.L.items()
+            if e.get("besitzer") not in (0, self.sp)
+            and e["typ"] in SI.REICHWEITE
+            and e.get("leben", 0) > 0
+            and e.get("erreichbar", 1) == 1
+        ]
+        punkte = [start, ziel] + [(self.L[n]["x"], self.L[n]["y"]) for n in schuetzen]
+        self.box = (
+            max(0, (min(p[0] for p in punkte) - RAND) // ZELLE),
+            max(0, (min(p[1] for p in punkte) - RAND) // ZELLE),
+            (max(p[0] for p in punkte) + RAND) // ZELLE,
+            (max(p[1] for p in punkte) + RAND) // ZELLE,
+        )
+        # Kandidaten: wer auf dem Weg ohne Toeten (und am Hauptziel) am meisten Schaden macht
+        direkt = self.weg(frozenset(), start, ziel)
+        beitrag = {}
+        if direkt is not None:
+            f = self.feuer(frozenset())
+            tz = self.tempo * self.gitter.z
+            for c in direkt[0][1:]:
+                for nr, s in f.quellen(self.gitter.mitte(c)).items():
+                    beitrag[nr] = beitrag.get(nr, 0.0) + s * tz
+            arbeit = self._arbeit(hauptziel, len(mitglieder)) or 0.0
+            for nr, s in f.quellen(ziel).items():
+                beitrag[nr] = beitrag.get(nr, 0.0) + s * arbeit
+        kand = [("e", nr) for nr in sorted(beitrag, key=lambda x: -beitrag[x]) if nr in schuetzen][
+            :kandidaten
+        ]
+        folgen = [[hauptziel]]
+        for d in range(1, tiefe + 1):
+            folgen += [list(p) + [hauptziel] for p in itertools.permutations(kand, d)]
+        folgen += [list(x) for x in extra]
+        plaene = [self.simulieren(start, leben, einzel, fo) for fo in folgen]
+        plaene.sort(key=lambda p: -self.wert(p, einzel))
+        return plaene, kand, beitrag
+
+
+def werte_text(typ=24, wissen=None):
+    """gruppe_werte.txt fuer den Kern (gruppe.rs Werte::lesen): jeder Wert aus seiner Quelle hier, keiner im Kern fest."""
+    from selfaware.baukasten import wirkung as WK
+    from selfaware.micro.tasks import assassinen as AS
+
+    w = wissen or WK.Wissen()
+    z = [
+        "# Kern 43 Gruppenangriff (docs/plans/Plan_Gruppenangriff.md) - geschrieben von baukasten/gruppenplan.werte_text",
+        "eichung %g" % EICHUNG,
+        "tempo %g" % SW.takte_je_feld(typ, "trupp"),
+        "zelle %d" % ZELLE,
+        "kandidaten %d" % KANDIDATEN,
+        "tiefe %d" % TIEFE,
+        "rand %d" % RAND,
+        "sammel_r %d" % SAMMEL_R,
+        "sammel_max %d" % SAMMEL_MAX,
+        "neu_nach %d" % NEU_NACH,
+        "wegpunkt_abstand %d" % SF.MAX_ABSTAND,
+        "neu_ab_feldern %d" % NEU_AB_FELDERN,
+        "rest_min %g" % WK.REST_MIN,
+        "horizont %g" % WK.HORIZONT,
+    ]
+    for st, r in sorted(SI.REICHWEITE.items()):
+        art = SI.SCHUETZE_ART.get(st)
+        if art is None:
+            continue
+        z.append("schuetze %d %g" % (st, r))
+        for i, grenze in enumerate(SI.BAENDER.get(art, ())):
+            z.append("band %d %g %g" % (st, grenze, SI.RATE.get((art, i), SI.RATE_FREI)))
+        z.append("dps_gegen %d %g" % (st, w.dps(typ, st)[0]))
+    z.append("dps_gegen 0 %g" % WK.DPS_ERSATZ)
+    z += ["erhoeht %d" % t for t in sorted(SI.ERHOEHT)]
+    z += ["flach %d" % t for t in sorted(SI.FLACH)]
+    for gt, b in sorted(SI.GROESSE.items()):
+        z.append("groesse %d %d" % (gt, b))
+        a = w.gebaeude_takte(typ, gt)[0]
+        if a is not None:
+            z.append("arbeit %d %g" % (gt, a))
+        lm = WK.gebaeude_leben_max(gt)
+        if lm:
+            z.append("leben_max %d %g" % (gt, lm))
+        if gt not in AS.WERT:
+            z.append(
+                "kein_folgeziel %d" % gt
+            )  # nur Ziele mit Wert (dieselbe Liste wie Assassinen und Raid)
+    return "\n".join(z) + "\n"

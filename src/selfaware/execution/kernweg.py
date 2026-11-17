@@ -15,6 +15,7 @@ ASSASSINEN = 1
 VORSTOSS = 2
 BRANDTRUPP = 3
 RAID = 4  # S155: der Nahkampf-Raid (Wegfuehrung KERN_ZWECKE)
+GRUPPE = 5  # Kern 43: Gruppenangriff (crates/samurai-kern/src/gruppe.rs, Plan_Gruppenangriff.md)
 # Eine Flucht, die nach so vielen Takten nicht abgesetzt ist, ist ueberholt: die naechste Lenker-Runde entscheidet neu.
 # Vorlaeufiger Wert, nicht gemessen (Messung M3 im Plan).
 FLUCHT_FRIST = 60
@@ -91,7 +92,8 @@ class Kernweg:
     def _freigeben(self, einheiten):
         for nr in einheiten:
             if nr in self.uebergeben:
-                self.leitung.auftrag(KL.FREIGEBEN, nr)
+                # Kern 43: mit Auftraggeber - eine Einheit, die inzwischen ein anderer fuehrt (Gruppe), gibt der Kern dann nicht frei
+                self.leitung.auftrag(KL.FREIGEBEN, nr, auftraggeber=self.auftraggeber)
                 self.uebergeben.discard(nr)
                 self.erlaubt.pop(nr, None)
                 self.folge_gesendet.pop(nr, None)

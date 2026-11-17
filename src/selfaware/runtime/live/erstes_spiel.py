@@ -244,17 +244,9 @@ def erster_angriff(wann):
         _ERSTER["vs"] = vs
     if wf.kern is None:
         raid_kern(wf, 1, [])
-    # Plan_Taktstart.md (Daniel 17.11.2026 20:31 "sofort sobald sie aus dem keep rauskommen ... 1 tick", 20:32 "Ja, beides"): ein stehender
-    # Startbefehl im Kern (Kern 42, Ring-Art 26) - jeder eigene Speertraeger (24) greift im ersten Takt, in dem er in der Welt steht, den
-    # naechsten feindlichen Kornspeicher an; der Lenker muss nicht erst seine Runde abwarten
-    if wf.kern is not None and not _ERSTER.get("bereit"):
-        try:
-            _ERSTER["bereit"] = RB.bereitschaft(wf.kern.leitung, G, SP, BERGFRIED)
-            if _ERSTER["bereit"]:
-                schreib("BEREITSCHAFT: Kern greift mit jedem neuen Speertraeger im selben Takt Kornspeicher %d an" % _ERSTER["bereit"])
-        except Exception as ex_b:
-            schreib("BEREITSCHAFT nicht gesetzt: %r" % (ex_b,))
-    neu = sorted({n for n, e in L.items() if e.get("besitzer") == SP and e["typ"] in NK_s.KANN and e.get("leben", 1) > 0} - nk.mitglieder)
+    gruppe_pruefen(wf.kern, L, G, (wf,))
+    neu = sorted({n for n, e in L.items() if e.get("besitzer") == SP and e["typ"] in NK_s.KANN and e["typ"] not in NK_s.KERN_GRUPPE
+                  and e.get("leben", 1) > 0} - nk.mitglieder)
     nk.mitglieder |= set(neu)
     schuetzen = vs.anspruch(_st["t"], L) if vs is not None else set()
     if not nk.mitglieder and not schuetzen:
@@ -275,6 +267,46 @@ def erster_angriff(wann):
     if neu:
         schreib("ERSTER ANGRIFF %s bei Takt %s: %d neue Nahkaempfer %s, Ziele %s, Kern %s (%.2f s)" % (
             wann, tick(), len(neu), neu, {n: nk.ziel.get(n) for n in neu}, "ja" if wf.kern is not None else "nein", time.time() - t0))
+
+
+_GRUPPE = {"ziel": None, "gemeldet": False}
+
+
+def gruppe_pruefen(k, L, G, wegfuehrungen=()):
+    """Plan_Gruppenangriff.md (Daniel 17.11.2026 21:05 "Ja, in den Kern"): sobald der Kern mindestens Version 43 meldet (die Probe laedt ihn
+    erst nach dem Start), einmal die Gruppe der Speertraeger setzen - der Kern plant und fuehrt sie dann jeden Takt. Der Raid laesst sie los
+    (nahkampf.KERN_GRUPPE), die Wegfuehrung vergisst ihre Auftraege. Die Version wird jedes Mal frisch gelesen (Probe 42: der Startbefehl ging
+    bei Takt 410 an Kern 41, Kern 42 lief erst ab Takt 422)."""
+    if k is None or _GRUPPE["ziel"] is not None:
+        return
+    from selfaware.baukasten import raid as RB_g
+    from selfaware.execution import kernweg as KW_g
+    from selfaware.game.ucp.befehl import SPIEL
+    from selfaware.micro.tasks import nahkampf as NK_g
+
+    try:
+        w = k.leitung.lesen()
+        version = getattr(w, "kern", 0) if w else 0
+        ziel = RB_g.gruppe_setzen(k.leitung, version, G, SP, BERGFRIED, os.path.join(SPIEL, "ucp", "villagestudio", "gruppe_werte.txt"),
+                                  KW_g.GRUPPE)
+    except Exception as ex_g:
+        schreib("GRUPPE nicht gesetzt: %r" % (ex_g,))
+        return
+    if ziel is None:
+        if not _GRUPPE["gemeldet"]:
+            schreib("GRUPPE: noch nicht gesetzt (Kern-Version %s, Gruppe ab %d; feindlicher Kornspeicher %s)" % (
+                version, RB_g.GRUPPE_AB, RB_g.kornspeicher_ziel(G, SP, BERGFRIED)))
+            _GRUPPE["gemeldet"] = True
+        return
+    _GRUPPE["ziel"] = ziel
+    NK_g.KERN_GRUPPE.add(RB_g.SPEERTRAEGER)
+    los = []
+    for wf_g in wegfuehrungen:
+        for n in [n for n in list(getattr(wf_g, "auftraege", {})) if L.get(n, {}).get("typ") == RB_g.SPEERTRAEGER]:
+            wf_g.loslassen(n)
+            los.append(n)
+    schreib("GRUPPE gesetzt bei Takt %s: Kern %s fuehrt alle Speertraeger, Hauptziel Kornspeicher %d; Wegfuehrung liess %s los" % (
+        tick(), version, ziel, sorted(set(los))))
 
 
 def erster_angriff_uebergeben(raid_e, wegf):
@@ -3969,6 +4001,7 @@ def phase2(plan, minuten, tempo, mit_waechter=False, bis_tick=None, assassinen=0
             if wegf is not None:              # B-182: einmal je Runde, nachdem Waechter und Raid ihre Ziele gesetzt haben
                 try:
                     raid_kern(wegf, runde, ereignis)
+                    gruppe_pruefen(wegf.kern, L, G, (wegf,) + ((_ERSTER["wf"],) if _ERSTER.get("wf") is not None else ()))
                     wegf.schritt(L, G, befehl)
                 except Exception as ex_wf:
                     ereignis.append("WEGFUEHRUNG FEHLER %r - Partie laeuft weiter" % (ex_wf,))

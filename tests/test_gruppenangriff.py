@@ -1,0 +1,101 @@
+"""Kern 43 Gruppenangriff (docs/plans/Plan_Gruppenangriff.md, Daniel 17.11.2026 20:45/21:04/21:05): der Lenker setzt die Gruppe im Kern,
+sobald der Kern Version 43 meldet; der Raid laesst die Speertraeger los. Die Planung selbst pruefen die Rust-Tests in gruppe.rs."""
+
+import pathlib
+import re
+
+from selfaware import workspace
+from selfaware.baukasten import gruppenplan as GP
+from selfaware.baukasten import raid as RB
+from selfaware.micro.tasks import nahkampf as NK
+
+
+class FalscheLeitung:
+    def __init__(self):
+        self.auftraege = []
+
+    def auftrag(self, art, nr, a=0, b=0, vorrang=0, frist=0, auftraggeber=0):
+        self.auftraege.append((art, nr, a, b, auftraggeber))
+
+
+G = {
+    7: {"typ": 19, "besitzer": 1, "x": 200, "y": 200},  # feindlich, weit
+    8: {"typ": 19, "besitzer": 3, "x": 150, "y": 160},  # feindlich, nah
+    9: {"typ": 19, "besitzer": 2, "x": 101, "y": 101},  # eigener
+}
+
+
+def test_gruppe_erst_ab_kern_43_und_auf_den_naechsten_feindlichen_kornspeicher(tmp_path):
+    k, pfad = FalscheLeitung(), tmp_path / "gruppe_werte.txt"
+    assert RB.gruppe_setzen(k, 42, G, 2, (100, 100), str(pfad), 5) is None
+    assert k.auftraege == [] and not pfad.exists(), (
+        "ein Kern 42 kennt Ring 28 nicht - nichts senden"
+    )
+    assert RB.gruppe_setzen(k, 43, G, 2, (100, 100), str(pfad), 5) == 8
+    assert k.auftraege == [(28, 8, 24, 2, 5)]
+    assert pfad.read_text(encoding="utf-8") == GP.werte_text(24)
+
+
+def test_ohne_feindlichen_kornspeicher_keine_gruppe(tmp_path):
+    k = FalscheLeitung()
+    assert RB.gruppe_setzen(k, 43, {9: G[9]}, 2, (0, 0), str(tmp_path / "w.txt"), 5) is None
+    assert k.auftraege == []
+
+
+def test_werte_datei_kennt_nur_namen_die_der_kern_liest():
+    """Der Kern (Werte::lesen) lehnt jeden unbekannten Namen ab - die Namen hier muessen dort stehen."""
+    rs = pathlib.Path(workspace.ROOT, "crates/samurai-kern/src/gruppe.rs").read_text(
+        encoding="utf-8"
+    )
+    kern = set(re.findall(r'^\s+"(\w+)" =>', rs, re.M))
+    text = GP.werte_text(24)
+    namen = {z.split()[0] for z in text.splitlines() if z and not z.startswith("#")}
+    assert namen <= kern, namen - kern
+    for pflicht in (
+        "eichung",
+        "tempo",
+        "zelle",
+        "horizont",
+        "schuetze",
+        "band",
+        "arbeit",
+        "dps_gegen",
+        "neu_ab_feldern",
+    ):
+        assert pflicht in namen
+
+
+class FalscheWegfuehrung:
+    def __init__(self):
+        self.los = []
+
+    def loslassen(self, n):
+        self.los.append(n)
+
+
+def test_raid_laesst_die_arten_der_kerngruppe_los():
+    nk = NK.NahkampfRaid(2)
+    nk.weg = FalscheWegfuehrung()
+    L = {5: {"besitzer": 2, "typ": 24, "leben": 100}, 6: {"besitzer": 2, "typ": 25, "leben": 100}}
+    nk.bekannt = {5: 24, 6: 25}
+    nk.mitglieder = {5, 6}
+    try:
+        NK.KERN_GRUPPE.add(24)
+        nk._aufnehmen(L)
+    finally:
+        NK.KERN_GRUPPE.discard(24)
+    assert nk.mitglieder == {6}
+    assert nk.weg.los == [5]
+
+
+def test_lenker_prueft_die_gruppe_in_der_eroeffnung_und_in_jeder_raid_runde():
+    text = pathlib.Path(workspace.ROOT, "src/selfaware/runtime/live/erstes_spiel.py").read_text(
+        encoding="utf-8"
+    )
+    i = text.index("def erster_angriff(wann)")
+    teil = text[i : text.index("\ndef ", i + 10)]
+    assert teil.index("gruppe_pruefen(wf.kern") > teil.index("raid_kern(wf, 1, [])")
+    assert "gruppe_pruefen(wegf.kern, L, G" in text
+    assert "leitung.lesen()" in text[text.index("def gruppe_pruefen") :], (
+        "Version frisch lesen (Probe 42: Kern erst ab Takt 422)"
+    )

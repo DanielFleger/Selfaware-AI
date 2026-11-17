@@ -2,7 +2,7 @@
 
 Erzeugt mit `python -m selfaware.baukasten.karte --schreiben`, nicht von Hand ändern. Quelle: `src/selfaware/baukasten/karte.py`. Plan: [Plan_Baukasten.md](Plan_Baukasten.md).
 
-Gemessen: Der Lenker `runtime/live/erstes_spiel.py` hat 4392 Zeilen, `phase2` davon 1705. Er kennt 103 Schalter. 20 Klassen haben einen eigenen `schritt`, mit 16 verschiedenen Aufrufen.
+Gemessen: Der Lenker `runtime/live/erstes_spiel.py` hat 4425 Zeilen, `phase2` davon 1706. Er kennt 103 Schalter. 20 Klassen haben einen eigenen `schritt`, mit 16 verschiedenen Aufrufen.
 
 Bausteine je Stand: Kern 1, eigene Datei 43, im Lenker 14, nicht benutzt 2, steckbar 18. Eine Stelle mit zwei Rollen zählt einmal.
 
@@ -158,7 +158,7 @@ Bausteine je Stand: Kern 1, eigene Datei 43, im Lenker 14, nicht benutzt 2, stec
 
 | Modul | Stand | Stelle | Schalter |
 |---|---|---|---|
-| Befehlsweg | eigene Datei | `execution/kernweg.py`, `game/kern_port.py`, `kern/haende.rs`, `kern/leitung.rs`, `kern/wege.rs`, `kern/lib.rs`, `Lenker kernweg_senden`, `Lenker raid_kern`, `Lenker steuer_zeile`, `Lenker erster_angriff`, `Lenker erster_angriff_uebergeben` | `kernweg`, `raid_kern`, `schnelle_steuerung` |
+| Befehlsweg | eigene Datei | `execution/kernweg.py`, `game/kern_port.py`, `kern/haende.rs`, `kern/leitung.rs`, `kern/wege.rs`, `kern/lib.rs`, `Lenker kernweg_senden`, `Lenker raid_kern`, `Lenker steuer_zeile`, `Lenker erster_angriff`, `Lenker erster_angriff_uebergeben`, `Lenker gruppe_pruefen`, `baukasten/gruppenplan.py` | `kernweg`, `raid_kern`, `schnelle_steuerung` |
 | Auftragsbuch | eigene Datei | `execution/auftragsbuch.py`, `execution/ledger.py` |  |
 | Lord-Sperre | eigene Datei | `execution/lordschutz.py` |  |
 | Kampfschutz | eigene Datei | `execution/kampfschutz.py` |  |
@@ -170,7 +170,7 @@ Bausteine je Stand: Kern 1, eigene Datei 43, im Lenker 14, nicht benutzt 2, stec
 | Modul | Stand | Stelle | Schalter |
 |---|---|---|---|
 | Lagebild | im Lenker | `Lenker lords`, `Lenker lage`, `Lenker betriebe`, `Lenker karte_laden`, `Lenker pruefe_begehbar`, `Lenker wegtest`, `Lenker lies_mauer`, `Lenker lies_logik`, `Lenker lies_haltung`, `Lenker runde_lesen`, `Lenker eigene_gebaeude`, `Lenker steht_bei` |  |
-| Weltbild des Kerns | Kern | `kern/welt.rs`, `kern/beschuss.rs`, `kern/feuer.rs`, `kern/waechter.rs`, `kern/spur.rs`, `kern/bereit.rs`, `game/kern_leitung.py` |  |
+| Weltbild des Kerns | Kern | `kern/welt.rs`, `kern/beschuss.rs`, `kern/feuer.rs`, `kern/waechter.rs`, `kern/spur.rs`, `kern/bereit.rs`, `kern/gruppe.rs`, `game/kern_leitung.py` |  |
 | Dienste | eigene Datei | `services/bedrohung.py`, `services/gefahrenzone.py`, `services/gefecht.py`, `services/schussfeld.py`, `services/sicht.py`, `services/spielwerte.py`, `services/uebersicht.py`, `services/wegkarte.py`, `services/balance.py` |  |
 | Spiel lesen | eigene Datei | `game/ucp/aufbau.py`, `game/ucp/steuerkarte.py` |  |
 
