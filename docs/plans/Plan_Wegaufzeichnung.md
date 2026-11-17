@@ -29,5 +29,10 @@ Today the lenker reads the path layer (whole map on first read / many new buildi
 - logik.lua syntax error stops all commands -> load-check: reload message in ucp3.log after first command; keep old file.
 - Size: whole map gz ~84 KB, about 7 whole + ~100 cut-outs per game -> estimate under 2 MB (to be measured).
 
+## Deviation (17.11.2026 19:15)
+Team-Liga loads logik.lua from `ucp/modules/selfaware-runtime-0.1.0.zip`, not from `ucp/villagestudio/` - probe 34 runs without
+ex/ey. Path layer saving works (Python side). Entrances for probe 34 are read once at the end with the zip's existing
+`gebaeude` command (ex/ey via gebaeudeVon). The zip gets the new logik.lua only with the game closed (Daniel decides when).
+
 ## Not touched
 Kern (Rust), decisions of the lenker, fairness (recording only, analysis after the game).
