@@ -133,3 +133,17 @@ def test_neuer_kern_bekommt_die_gruppe_neu():
     teil = text[text.index("def gruppe_pruefen") :]
     teil = teil[: teil.index(chr(10) + "def ")]
     assert 'if v_jetzt == _GRUPPE["version"]' in teil and '_GRUPPE["ziel"] = None' in teil
+
+
+def test_lenker_liest_die_annahme_gleich_nach_dem_senden():
+    """Probe 49: der Kern nahm die Gruppe bei Takt 646 an, der Lenker las es erst bei Takt 804 - dazwischen stritten Raid und Gruppe."""
+    text = pathlib.Path(workspace.ROOT, "src/selfaware/runtime/live/erstes_spiel.py").read_text(
+        encoding="utf-8"
+    )
+    teil = text[text.index("def gruppe_pruefen") :]
+    teil = teil[: teil.index(chr(10) + "def ")]
+    gesendet = teil.index('_GRUPPE["ring"] = gesetzt')
+    assert (
+        "k.leitung.ergebnis(gesetzt[1])" in teil[gesendet:]
+        and "gruppe_pruefen(k, L, G, wegfuehrungen)" in teil[gesendet:]
+    )
