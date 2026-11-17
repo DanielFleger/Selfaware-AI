@@ -46,7 +46,7 @@ def test_sende_schreibt_die_zeilen_fuer_jeden_befehl():
         encoding="utf-8",
     ).read()
     i = quelle.index("def sende(")
-    assert (
-        "for z in einheiten_zeilen(befehl, zeilen):"
-        in quelle[i : quelle.index("def einheiten_zeilen(")]
-    )
+    rumpf = quelle[i : quelle.index("def einheiten_zeilen(")]
+    # 17.11.2026 (Befehlsbuch): dieselben Eintraege werden Zeile und Buch
+    assert "eintraege = einheiten_eintraege(befehl, zeilen)" in rumpf
+    assert "for z in _als_zeilen(eintraege):" in rumpf and "befehlsbuch.channel(eintraege)" in rumpf

@@ -2401,6 +2401,17 @@ def phase2(plan, minuten, tempo, mit_waechter=False, bis_tick=None, assassinen=0
         schreib("Lageprotokoll ohne Kern (keine Tabelle eigen): %r" % (ex_k,))
     lage = Lageprotokoll(os.path.join(D, "lage_%s%s.jsonl.gz" % (time.strftime("%Y%m%d_%H%M%S"), LAUF_ENDUNG)), kern=_kern_lage)
     schreib("Lageprotokoll (jede Runde komplett): %s" % lage.pfad)
+    # Daniel 17.11.2026 17:52 ("ja bauen solange du damit sicher so etwas sagen kannst"; docs/plans/Plan_Befehlsbuch.md): jeder Befehl an eigene
+    # Einheiten (Kanal und Ring zum Kern) in ein Befehlsbuch neben dem Lageprotokoll, dazu die Stelle im Kern-Protokoll, an der diese Partie beginnt
+    try:
+        from selfaware.game.ucp.befehl import SPIEL as _SPIEL_B
+        from selfaware.telemetry import befehlsbuch as _BB
+        _kern_log = os.path.join(_SPIEL_B, "ucp", "villagestudio", "samurai_kern.log")
+        _buch = _BB.open_book(lage.pfad.replace("lage_", "befehle_").replace(".jsonl.gz", ".jsonl"), lage=os.path.basename(lage.pfad),
+                              kern_log=_kern_log, kern_ab=os.path.getsize(_kern_log) if os.path.exists(_kern_log) else None, spieler=SP)
+        schreib("Befehlsbuch (jeder Befehl je Einheit): %s" % _buch)
+    except Exception as ex_bb:
+        schreib("Befehlsbuch NICHT offen - die Befehle je Einheit fehlen in dieser Partie: %r" % (ex_bb,))
     # B-182 Logbuch je Einheit (docs/plans/Plan_Unit_Status_Log.md; Daniel 12.11. 19:50: "Gedanken der Einheit ... oder Anweisungen des
     # Kriegsfuehrers zu jeder Einheit/Zeit", "Ohne Auftrag ist fuer mich das Schlimmste"): je Runde Absicht und Grund jeder eigenen
     # Einheit, Aenderungen als UNIT-Zeile in die Mitschrift, die ganze Tabelle ins Lageprotokoll (Schluessel "intents")

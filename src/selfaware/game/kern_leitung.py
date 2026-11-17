@@ -392,6 +392,10 @@ class Leitung:
             "<8i", self.speicher, o, art, nr, a, b, OFFEN, vorrang, frist, auftraggeber
         )
         struct.pack_into("<I", self.speicher, RING_START, (schreib + 1) % 2**32)
+        # Daniel 17.11.2026 17:52 (Befehlsbuch, docs/plans/Plan_Befehlsbuch.md): jeder Auftrag an den Kern je Einheit
+        from selfaware.telemetry import befehlsbuch
+
+        befehlsbuch.ring(self.takt(), art, nr, a, b, vorrang, frist, auftraggeber)
         return schreib
 
     def lesbar(self, nummer):

@@ -226,8 +226,12 @@ def sende(befehl, warte=3.0, bis=None):
             _entsperren()
     zeilen = [z.split("| ", 1)[-1].strip() for z in neu.splitlines()
               if any(m in z for m in MODUL_NAMEN) and "ZUSTAND" not in z]
-    for z in einheiten_zeilen(befehl, zeilen):
+    eintraege = einheiten_eintraege(befehl, zeilen)
+    for z in _als_zeilen(eintraege):
         print(z, flush=True)
+    # Daniel 17.11.2026 17:52 (Befehlsbuch, docs/plans/Plan_Befehlsbuch.md): jeder Befehl an Einheiten auch maschinenlesbar, mit Quelle
+    from selfaware.telemetry import befehlsbuch
+    befehlsbuch.channel(eintraege)
     return pruefe(zeilen) if STRENG else zeilen
 
 
@@ -238,6 +242,17 @@ def einheiten_zeilen(befehl, zeilen):
     """Je Befehl an Einheiten eine Zeile mit ihren Nummern (Daniel 14.11.2026 00:12 "Ja, Nummern" - das Protokoll des Spielmoduls nennt
     nur die Zahl der Einheiten; Partie 5 und 12: ein Befehl an eine laufende Einheit griff nicht, S136). Die Takte der Ausfuehrung
     stehen in den Antwortzeilen des Moduls ("ANGRIFF Tick N: k Einheiten"), in derselben Reihenfolge wie die Befehle."""
+    return _als_zeilen(einheiten_eintraege(befehl, zeilen))
+
+
+def _als_zeilen(eintraege):
+    return ["BEFEHL Tick %s %s %s an %s Einheiten: %s" % (e["t"], e["befehl"], json.dumps(e["ziel"], separators=(",", ":")), e["anzahl"],
+                                                          e["einheiten"]) for e in eintraege]
+
+
+def einheiten_eintraege(befehl, zeilen):
+    """Dieselbe Zuordnung wie einheiten_zeilen, als dicts: {t, befehl, ziel, anzahl, einheiten} - die eine Quelle fuer die BEFEHL-Zeile
+    und das Befehlsbuch (17.11.2026, telemetry/befehlsbuch.py)."""
     cmds = befehl.get("befehle") if isinstance(befehl, dict) and "befehle" in befehl else [befehl]
     takte = {"ANGRIFF": [], "HALTEN": []}
     for z in zeilen:
@@ -254,8 +269,8 @@ def einheiten_zeilen(befehl, zeilen):
                 continue
             ziel = {k: v for k, v in inhalt.items() if k != schluessel}
             t = takte[art.upper()].pop(0) if takte[art.upper()] else ("?", "?")
-            aus.append("BEFEHL Tick %s %s %s an %s Einheiten: %s" % (t[0], art, json.dumps(ziel, separators=(",", ":")), t[1],
-                                                                        sorted(inhalt[schluessel])))
+            nummern = inhalt[schluessel] if isinstance(inhalt[schluessel], list) else [inhalt[schluessel]]
+            aus.append({"t": t[0], "befehl": art, "ziel": ziel, "anzahl": t[1], "einheiten": sorted(nummern)})
     return aus
 
 
