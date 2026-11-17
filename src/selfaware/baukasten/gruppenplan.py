@@ -38,6 +38,9 @@ SAMMEL_R = 6  # Startwert: so nah am Sammelpunkt gilt ein Mitglied als angekomme
 SAMMEL_MAX = 600  # Startwert: so lange (Takte) wartet die Gruppe hoechstens auf Nachzuegler, wenn ein Plan sie leben laesst
 NEU_NACH = 50  # Startwert: steht ein Mitglied untaetig, bekommt es seine Kette nach so vielen Takten noch einmal
 NEU_AB_FELDERN = 8  # Startwert: so weit muss ein Schuetze seit dem letzten Plan gezogen sein, damit der Kern neu rechnet
+# Probe 43 (Kern-Protokoll Takt 1105-1112: 17 und 18 Schuetzen im Wechsel, jeden Takt ein neuer Plan): so viele Takte darf ein Schuetze in der
+# Einheitenliste fehlen, bevor der Kern ihn vergisst (Startwert; Einheiten fehlen der Liste meist fuer einen Takt, spur.rs WEG_NACH)
+WEG_NACH = 5
 
 
 class Feuer:
@@ -291,6 +294,7 @@ def werte_text(typ=24, wissen=None):
         "neu_nach %d" % NEU_NACH,
         "wegpunkt_abstand %d" % SF.MAX_ABSTAND,
         "neu_ab_feldern %d" % NEU_AB_FELDERN,
+        "weg_nach %d" % WEG_NACH,
         "rest_min %g" % WK.REST_MIN,
         "horizont %g" % WK.HORIZONT,
     ]

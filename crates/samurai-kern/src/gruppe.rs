@@ -48,6 +48,7 @@ pub struct Werte {
     pub neu_nach: i32,
     pub wegpunkt_abstand: i32,
     pub neu_ab_feldern: i32,
+    pub weg_nach: i32,
     pub rest_min: f64,
     /// Zeithorizont der Bewertung (wie wirkung.HORIZONT)
     pub horizont: f64,
@@ -88,6 +89,7 @@ impl Werte {
                 "neu_nach" => w.neu_nach = f(1)? as i32,
                 "wegpunkt_abstand" => w.wegpunkt_abstand = f(1)? as i32,
                 "neu_ab_feldern" => w.neu_ab_feldern = f(1)? as i32,
+                "weg_nach" => w.weg_nach = f(1)? as i32,
                 "rest_min" => w.rest_min = f(1)?,
                 "horizont" => w.horizont = f(1)?,
                 "schuetze" => {
@@ -645,6 +647,10 @@ pub struct Gruppe {
     signatur: Vec<i64>,
     /// Orte der Schuetzen beim letzten Plan
     plan_orte: HashMap<i32, (i32, i32)>,
+    /// zuletzt gesehene Schuetzen und ihr Takt - fehlt einer nur kurz in der Einheitenliste, bleibt er (Probe 43: 17/18 im Wechsel)
+    gesehen: HashMap<i32, (Schuetze, i32)>,
+    /// Sammelpunkt fuer diese Folge - fest, bis sich die Folge aendert (Probe 43: er wanderte mit jedem neuen Plan, keiner kam an)
+    sammel_fest: Option<(i32, i32)>,
     pub phase: Phase,
     sammeln_seit: i32,
     /// je Mitglied die zuletzt gegebene Kette und ihr Takt
@@ -656,7 +662,7 @@ pub type Befehle = Vec<(i32, Vec<Auftrag>)>;
 
 impl Gruppe {
     pub fn neu(werte: Werte, haupt: i32, typ: i32, spieler: i32, auftraggeber: i32) -> Self {
-        Gruppe { werte, typ, spieler, auftraggeber, haupt, plan: None, signatur: Vec::new(), plan_orte: HashMap::new(), phase: Phase::Sammeln, sammeln_seit: -1,
+        Gruppe { werte, typ, spieler, auftraggeber, haupt, plan: None, signatur: Vec::new(), plan_orte: HashMap::new(), gesehen: HashMap::new(), sammel_fest: None, phase: Phase::Sammeln, sammeln_seit: -1,
                  gegeben: HashMap::new() }
     }
 
@@ -698,7 +704,21 @@ impl Gruppe {
     /// Ein Takt. Gibt die Befehle zurueck und Protokollzeilen.
     pub fn takt<K: Karte>(&mut self, welt: &Welt, karte: &K, tick: i32) -> (Befehle, Vec<String>) {
         let mut log = Vec::new();
-        let lage = Self::lage_aus(welt, &self.werte, self.spieler);
+        let mut lage = Self::lage_aus(welt, &self.werte, self.spieler);
+        // Probe 43, Kern-Protokoll Takt 1105-1112: 17 und 18 Schuetzen im Wechsel, jeder Takt ein neuer Plan (6 ms). Ein Schuetze, der
+        // weniger als weg_nach Takte fehlt, zaehlt weiter (wie spur.rs WEG_NACH: Einheiten fehlen der Liste fuer einen Takt)
+        for sch in &lage.schuetzen {
+            self.gesehen.insert(sch.nr, (*sch, tick));
+        }
+        let weg_nach = self.werte.weg_nach;
+        let vorher = self.gesehen.len();
+        self.gesehen.retain(|_, (_, t)| tick - *t <= weg_nach);
+        if self.gesehen.len() < vorher {
+            log.push(format!("gruppe tick {}: {} Schuetzen seit mehr als {} Takten nicht gesehen - vergessen", tick, vorher - self.gesehen.len(), weg_nach));
+        }
+        let mut alle: Vec<Schuetze> = self.gesehen.values().map(|x| x.0).collect();
+        alle.sort_by_key(|x| x.nr);
+        lage.schuetzen = alle;
         let haupt_lebt = welt.gebaeude.iter().any(|g| g.nr == self.haupt && g.leben > 0 && g.typ > 0);
         if !haupt_lebt {
             let alt = lage.haeuser.get(&self.haupt).map(|h| h.ort).or(self.plan.as_ref().map(|p| p.sammel)).unwrap_or((200, 200));
@@ -752,6 +772,7 @@ impl Gruppe {
                 }
                 if vorher.as_ref() != Some(&best.folge) {
                     self.gegeben.clear();
+                    self.sammel_fest = None;
                 }
                 self.plan = Some(best);
             } else {
@@ -767,17 +788,19 @@ impl Gruppe {
             if self.sammeln_seit < 0 {
                 self.sammeln_seit = tick;
             }
-            let da = mitglieder.iter().filter(|m| (m.1 .0 - plan.sammel.0).abs().max((m.1 .1 - plan.sammel.1).abs()) <= self.werte.sammel_r).count();
+            let sammel = *self.sammel_fest.get_or_insert(plan.sammel);
+            let da = mitglieder.iter().filter(|m| (m.1 .0 - sammel.0).abs().max((m.1 .1 - sammel.1).abs()) <= self.werte.sammel_r).count();
             let lange = tick - self.sammeln_seit >= self.werte.sammel_max;
             if plan.fall.is_some() && (da == mitglieder.len() || lange) {
                 self.phase = Phase::Angriff;
                 self.gegeben.clear();
-                log.push(format!("gruppe tick {}: {} von {} am Sammelpunkt {:?}{} - Angriff {:?}", tick, da, mitglieder.len(), plan.sammel,
+                self.sammel_fest = None;
+                log.push(format!("gruppe tick {}: {} von {} am Sammelpunkt {:?}{} - Angriff {:?}", tick, da, mitglieder.len(), sammel,
                                  if lange { " (Wartezeit um)" } else { "" }, plan.folge));
             } else {
-                let kette = vec![Auftrag { art: LAUF, a: plan.sammel.0, b: plan.sammel.1 }];
+                let kette = vec![Auftrag { art: LAUF, a: sammel.0, b: sammel.1 }];
                 for m in &mitglieder {
-                    if (m.1 .0 - plan.sammel.0).abs().max((m.1 .1 - plan.sammel.1).abs()) > self.werte.sammel_r {
+                    if (m.1 .0 - sammel.0).abs().max((m.1 .1 - sammel.1).abs()) > self.werte.sammel_r {
                         befehle.push((m.0, kette.clone()));
                     }
                 }
@@ -906,7 +929,7 @@ mod tests {
 
     fn werte() -> Werte {
         Werte::lesen(
-            "eichung 1\ntempo 12\nzelle 4\nkandidaten 6\ntiefe 3\nrand 30\nsammel_r 6\nsammel_max 600\nneu_nach 50\nwegpunkt_abstand 24\nneu_ab_feldern 8\n\
+            "eichung 1\ntempo 12\nzelle 4\nkandidaten 6\ntiefe 3\nrand 30\nsammel_r 6\nsammel_max 600\nneu_nach 50\nwegpunkt_abstand 24\nneu_ab_feldern 8\nweg_nach 5\n\
              rest_min 0.05\nhorizont 5000\nschuetze 22 40\nband 22 45 60\nflach 10\ngroesse 19 4\ndps_gegen 0 20\narbeit 19 1500\nleben_max 19 300\n",
         )
         .unwrap()
@@ -1044,6 +1067,10 @@ mod tests {
         let s = g.plan.as_ref().unwrap().sammel;
         let (b2, _) = g.takt(&welt, &karte, 2);
         assert!(b2.is_empty(), "derselbe Befehl nicht jeden Takt neu");
+        // Probe 43: ein neuer Plan derselben Folge hatte jedes Mal einen anderen Sammelpunkt, keiner kam an - der Sammelpunkt bleibt fest
+        g.plan.as_mut().unwrap().sammel = (s.0 + 20, s.1 + 20);
+        let (b2b, _) = g.takt(&welt, &karte, 2);
+        assert!(b2b.iter().all(|(_, k)| k[0] == Auftrag { art: LAUF, a: s.0, b: s.1 }), "Sammelpunkt fest: {:?}", b2b);
         for e in welt.einheiten.iter_mut().filter(|e| e.besitzer == 2) {
             e.x = s.0;
             e.y = s.1;
@@ -1064,14 +1091,22 @@ mod tests {
         welt.einheiten.iter_mut().find(|e| e.nr == 51).unwrap().x += 9;
         let (_b, l) = g.takt(&welt, &karte, 6);
         assert!(l.iter().any(|z| z.contains("gezogen")) && l.iter().any(|z| z.contains("Plan neu")), "{:?}", l);
+        // Probe 43: fehlt er einen Takt in der Liste, kein neuer Plan - erst nach weg_nach Takten ist er weg
+        let s51 = welt.einheiten.iter().position(|e| e.nr == 51).unwrap();
+        let b51 = welt.einheiten.remove(s51);
+        let (_b, l) = g.takt(&welt, &karte, 7);
+        assert!(!l.iter().any(|z| z.contains("Plan neu")), "flackern: {:?}", l);
+        welt.einheiten.push(b51);
+        let (_b, l) = g.takt(&welt, &karte, 8);
+        assert!(!l.iter().any(|z| z.contains("Plan neu")), "wieder da: {:?}", l);
         // Schuetze tot -> naechster Schritt Kornspeicher
         welt.einheiten.retain(|e| e.nr != 50 && e.nr != 51);
-        let (b5, _) = g.takt(&welt, &karte, 5);
+        let (b5, _) = g.takt(&welt, &karte, 20);
         assert_eq!(*b5[0].1.last().unwrap(), Auftrag { art: ANGRIFF_GEBAEUDE, a: 7, b: 0 });
         // Kornspeicher faellt -> naechstes Gebaeude
         welt.gebaeude[0].leben = 0;
         welt.gebaeude.push(Gebaeude { nr: 8, besitzer: 1, typ: 32, x: 205, y: 215, leben: 200, ..Default::default() });
-        let (_b6, log6) = g.takt(&welt, &karte, 6);
+        let (_b6, log6) = g.takt(&welt, &karte, 21);
         assert_eq!(g.haupt, 8, "{:?}", log6);
     }
 }

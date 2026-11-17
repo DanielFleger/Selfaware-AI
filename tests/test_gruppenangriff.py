@@ -61,6 +61,7 @@ def test_werte_datei_kennt_nur_namen_die_der_kern_liest():
         "arbeit",
         "dps_gegen",
         "neu_ab_feldern",
+        "weg_nach",
     ):
         assert pflicht in namen
 
