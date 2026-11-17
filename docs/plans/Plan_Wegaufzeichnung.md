@@ -33,6 +33,8 @@ Today the lenker reads the path layer (whole map on first read / many new buildi
 Team-Liga loads logik.lua from `ucp/modules/selfaware-runtime-0.1.0.zip`, not from `ucp/villagestudio/` - probe 34 runs without
 ex/ey. Path layer saving works (Python side). Entrances for probe 34 are read once at the end with the zip's existing
 `gebaeude` command (ex/ey via gebaeudeVon). The zip gets the new logik.lua only with the game closed (Daniel decides when).
+19:21 Daniel "Ja, tauschen": game closed (taskkill without /F), zip swapped (backup `.zip.vor-eingang-20261117`, 19 entries,
+testzip ok), game restarted to main menu; lagebild there writes the header with `ex ey`. Values per building: next game.
 
 ## Not touched
 Kern (Rust), decisions of the lenker, fairness (recording only, analysis after the game).
