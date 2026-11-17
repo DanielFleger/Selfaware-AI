@@ -445,7 +445,7 @@ class RaidEinsatz:
 
 
 GRUPPE_RING = 28  # Kern 43 (crates/samurai-kern/src/gruppe.rs): nr = Hauptziel (Gebaeude), a = Einheitentyp, b = Spieler; 0 = aufloesen
-GRUPPE_AB = 53  # Kern 53: ein Befehl beim Losgehen, Weg zaehlt als folgen (Probe 52: Einheit 211)
+GRUPPE_AB = 54  # Kern 54: Wegpunkte auf begehbaren Feldern, Ketten nur vom Besitzer (Probe 53: Einheit 212); 53: ein Befehl beim Losgehen
 KORNSPEICHER = 19
 SPEERTRAEGER = 24
 

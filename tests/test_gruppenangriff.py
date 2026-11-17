@@ -26,13 +26,14 @@ G = {
 }
 
 
-def test_gruppe_erst_ab_kern_53_und_auf_den_naechsten_feindlichen_kornspeicher(tmp_path):
+def test_gruppe_erst_ab_kern_54_und_auf_den_naechsten_feindlichen_kornspeicher(tmp_path):
+    # Kern 54 (Probe 53): erst ab ihm liegen die Wegpunkte auf begehbaren Feldern - Kern 53 bekommt keine Gruppe mehr
     k, pfad = FalscheLeitung(), tmp_path / "gruppe_werte.txt"
-    assert RB.gruppe_setzen(k, 52, G, 2, (100, 100), str(pfad), 5) is None
+    assert RB.gruppe_setzen(k, 53, G, 2, (100, 100), str(pfad), 5) is None
     assert k.auftraege == [] and not pfad.exists(), (
         "Probe 44: Kern 43 lehnte die Werte ab, Kern 44 behielt die alte Gruppe - erst ab 45 senden"
     )
-    assert RB.gruppe_setzen(k, 53, G, 2, (100, 100), str(pfad), 5) == (8, 71)
+    assert RB.gruppe_setzen(k, 54, G, 2, (100, 100), str(pfad), 5) == (8, 71)
     assert k.auftraege == [(28, 8, 24, 2, 5)]
     assert pfad.read_text(encoding="utf-8") == GP.werte_text(24)
 
@@ -147,3 +148,37 @@ def test_lenker_liest_die_annahme_gleich_nach_dem_senden():
         "k.leitung.ergebnis(gesetzt[1])" in teil[gesendet:]
         and "gruppe_pruefen(k, L, G, wegfuehrungen)" in teil[gesendet:]
     )
+
+
+def test_wegfuehrung_laesst_einheiten_der_kerngruppe_in_jeder_runde_los():
+    # Probe 53: beim Annehmen der Gruppe liess die Wegfuehrung [] los, behielt die Auftraege der Eroeffnung fuer die Speertraeger und
+    # schickte spaeter Wegpunkte nach (190, 354)
+    from selfaware.micro import wegfuehrung as W
+
+    w = W.Wegfuehrung(1)
+    w.fuehre(1, "gebaeude", 7, "nahkampfraid")
+    L = {1: {"nr": 1, "besitzer": 1, "typ": 24, "x": 199, "y": 101, "leben": 100, "zustand": 2}}
+    G = {7: {"nr": 7, "besitzer": 2, "typ": 3, "x": 200, "y": 100, "leben": 60}}
+    befehle = []
+    try:
+        NK.KERN_GRUPPE.add(24)
+        st = w.schritt(L, G, lambda b, _w=None, bis=None: befehle.append(b))
+    finally:
+        NK.KERN_GRUPPE.discard(24)
+    assert befehle == [] and 1 not in w.auftraege, (befehle, st)
+    # Gegenprobe ohne Gruppe: dieselbe Einheit bekommt ihren Befehl
+    w.fuehre(1, "gebaeude", 7, "nahkampfraid")
+    w.schritt(L, G, lambda b, _w=None, bis=None: befehle.append(b))
+    assert befehle, "ohne Kerngruppe fuehrt die Wegfuehrung weiter"
+
+
+def test_python_rechner_waehlt_wie_der_kern_ein_begehbares_feld_der_zelle():
+    # Probe 53: Holzfaeller 59 auf (198..200, 277..279), die Mitte (198, 278) der Zelle (49, 69) ist gesperrt
+    gelaende = ["." * 400 for _ in range(400)]
+    for y in range(277, 280):
+        gelaende[y] = gelaende[y][:198] + "###" + gelaende[y][201:]
+    r = GP.Rechner({}, {}, 2, gelaende, None)
+    f = r.ziel_feld((49, 69))
+    assert gelaende[f[1]][f[0]] == "." and 196 <= f[0] <= 199 and 276 <= f[1] <= 279, f
+    assert max(abs(f[0] - 198), abs(f[1] - 278)) == 1, f
+    assert r.ziel_feld((10, 10)) == (42, 42)

@@ -618,10 +618,21 @@ class Wegfuehrung:
         gitter = {}  # je Runde ein Gitter fuer Getarnte (Assassinen) und eines fuer alle anderen
         befehle = []
         bewegt = {}  # Einheit -> hat sich seit der Vorrunde bewegt
+        from selfaware.micro.tasks import (
+            nahkampf as _nk,
+        )  # erst hier: nahkampf nutzt die Wegfuehrung
+
         for nr, a in list(self.auftraege.items()):
             e = L.get(nr)
             if e is None or e.get("besitzer") != self.sp or e.get("leben", 1) <= 0:
                 a.status = "weg"
+                self.loslassen(nr)
+                continue
+            # Kern 54 (Probe 53): die Gruppe im Kern fuehrt diese Art (nahkampf.KERN_GRUPPE) - die Wegfuehrung laesst sie in jeder Runde
+            # los, nicht nur beim Annehmen der Gruppe: dort liess sie [] los, behielt die Auftraege der Eroeffnung fuer die Speertraeger
+            # und schickte bei Takt 829 Wegpunkte nach (190, 354), die der Kern an die Kette der Gruppe haengte
+            if e.get("typ") in _nk.KERN_GRUPPE:
+                a.status = "gruppe"
                 self.loslassen(nr)
                 continue
             # B-182 (Logbuch, Partie 12.11. 20:53, Takt 24.021): Schuetze 582 (A_ARCHER 70) starb, das Spiel gab seine Nummer einer

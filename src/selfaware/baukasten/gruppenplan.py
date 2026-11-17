@@ -96,6 +96,7 @@ class Rechner:
     def __init__(self, L, G, sp, gelaende, wissen, typ=24, frei=None):
         self.L, self.G, self.sp, self.typ, self.wissen = L, G, sp, typ, wissen
         self.gitter = SF.Gitter(gelaende, [], zelle=ZELLE, frei=frei)
+        self.gelaende = gelaende
         self.tempo = SW.takte_je_feld(typ, "trupp")
         self._feuer = {}
         self._wege = {}
@@ -103,6 +104,24 @@ class Rechner:
         self.zeitwert = (
             0.0  # Leben, das ein Takt wert ist (Leben der Gruppe / Horizont) - wie gruppe.rs
         )
+
+    def ziel_feld(self, c):
+        """Kern 54 (Probe 53) wie gruppe.rs ziel_feld: das begehbare Feld der Zelle, das der Mitte am naechsten liegt (Gelaende "." heisst
+        begehbar mit Eingang, wegkarte.als_gelaende) - die Mitte (198, 278) lag im Holzfaeller 59, das Spiel verwarf den Laufbefehl. Ohne
+        begehbares Feld die Mitte."""
+        m, z, best = self.gitter.mitte(c), self.gitter.z, None
+        for y in range(c[1] * z, c[1] * z + z):
+            for x in range(c[0] * z, c[0] * z + z):
+                if (
+                    not (0 <= y < len(self.gelaende) and 0 <= x < len(self.gelaende[y]))
+                    or self.gelaende[y][x] != "."
+                ):
+                    continue
+                dx, dy = x - m[0], y - m[1]
+                schl = (max(abs(dx), abs(dy)), dx * dx + dy * dy)
+                if best is None or schl < best[0]:
+                    best = (schl, (x, y))
+        return best[1] if best else m
 
     def feuer(self, tot):
         f = self._feuer.get(tot)
@@ -203,11 +222,11 @@ class Rechner:
             )  # wer unterwegs faellt, arbeitet am Ziel nicht mehr mit
             if i == 0:
                 f = self.feuer(tot)
-                sammel = self.gitter.mitte(zellen[0])
+                sammel = self.ziel_feld(zellen[0])
                 for c in zellen:
                     if f.an(self.gitter.mitte(c)) > 0:
                         break
-                    sammel = self.gitter.mitte(c)
+                    sammel = self.ziel_feld(c)
             arbeit = self._arbeit(k, n)
             if arbeit is None:
                 return Plan(folge, schritte, None, leben, sammel)

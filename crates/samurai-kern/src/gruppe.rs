@@ -226,6 +226,29 @@ impl<'a, K: Karte> Rechner<'a, K> {
         (c.0 * self.w.zelle + self.w.zelle / 2, c.1 * self.w.zelle + self.w.zelle / 2)
     }
 
+    /// Kern 54 (Probe 53): das Feld, auf das eine Einheit in dieser Zelle geschickt wird - das begehbare Feld mit Eingang, das der Mitte am
+    /// naechsten liegt. Vorher war es immer die Mitte: (198,278) lag im Holzfaeller 59 (Weg-Ebene gemessen Takt 2798: Link 0, kein Eingang),
+    /// die Zelle zaehlte mit 10 von 16 freien Feldern als begehbar, und das Spiel verwarf jeden Laufbefehl der Gruppe still (wie Probe 16).
+    /// Ohne ein solches Feld bleibt es die Mitte.
+    pub fn ziel_feld(&self, c: (i32, i32)) -> (i32, i32) {
+        let m = self.mitte(c);
+        let z = self.w.zelle;
+        let mut best: Option<((i32, i32), (i32, i32))> = None;
+        for y in c.1 * z..c.1 * z + z {
+            for x in c.0 * z..c.0 * z + z {
+                if !self.feld_betretbar(x, y) {
+                    continue;
+                }
+                let (dx, dy) = (x - m.0, y - m.1);
+                let schl = (dx.abs().max(dy.abs()), dx * dx + dy * dy);
+                if best.is_none_or(|(b, _)| schl < b) {
+                    best = Some((schl, (x, y)));
+                }
+            }
+        }
+        best.map_or(m, |(_, f)| f)
+    }
+
     fn zelle_von(&self, p: (i32, i32)) -> (i32, i32) {
         (p.0.clamp(0, 399) / self.w.zelle, p.1.clamp(0, 399) / self.w.zelle)
     }
@@ -500,13 +523,14 @@ impl<'a, K: Karte> Rechner<'a, K> {
                 return Plan { folge: folge.to_vec(), schritte, fall: None, rest: leben, sammel };
             };
             if i == 0 {
-                sammel = self.mitte(zellen[0]);
+                // Kern 54: der Sammelpunkt ist ein begehbares Feld der Zelle (ziel_feld), das Feuer zaehlt weiter an der Mitte
+                sammel = self.ziel_feld(zellen[0]);
                 for &c in &zellen {
                     let m = self.mitte(c);
                     if self.feuer_an(&tot, m, None) > 0.0 {
                         break;
                     }
-                    sammel = m;
+                    sammel = self.ziel_feld(c);
                 }
             }
             // die Gruppe arbeitet von der Zelle vor dem Ziel aus (Kern 49) - nicht in der Mitte des Gebaeudes, wohin keiner sieht
@@ -617,7 +641,7 @@ impl<'a, K: Karte> Rechner<'a, K> {
             let ende = i + 1 == zellen.len();
             let knick = i + 1 < zellen.len() && (zellen[i + 1].0 - zellen[i].0, zellen[i + 1].1 - zellen[i].1) != r;
             if !ende && (knick || seit >= self.w.wegpunkt_abstand) && letzt != Some(zellen[i]) {
-                aus.push(self.mitte(zellen[i]));
+                aus.push(self.ziel_feld(zellen[i]));
                 letzt = Some(zellen[i]);
                 seit = 0;
             }
@@ -867,9 +891,10 @@ impl Gruppe {
                 self.signatur.clear();
                 // Probe 52: zwei Ketten in zwei Takten (2619 vom alten Plan, 2620 vom neuen) - das Spiel nahm die zweite nicht an.
                 // In diesem Takt kein Befehl; der naechste plant vom Sammelpunkt und gibt genau einen
-                return (Vec::new(), log);
+                // Kern 54: die Zeile stand hinter dem return und wurde nie geschrieben
                 log.push(format!("gruppe tick {}: {} von {} am Sammelpunkt {:?}{} - Angriff {:?}", tick, da, mitglieder.len(), sammel,
                                  if lange { " (Wartezeit um)" } else { "" }, plan.folge));
+                return (Vec::new(), log);
             } else {
                 let kette = vec![Auftrag { art: LAUF, a: sammel.0, b: sammel.1 }];
                 for m in &mitglieder {
@@ -976,7 +1001,7 @@ pub fn absetzen(buch: &mut Buch, welt: &Welt, befehle: &Befehle, auftraggeber: i
                     ANGRIFF_EINHEIT => DANACH_EINHEIT,
                     _ => DANACH_GEBAEUDE,
                 };
-                if buch.anhaengen(*nr, art, a.a, a.b) == haende::ERG_ANGENOMMEN {
+                if buch.anhaengen(*nr, art, a.a, a.b, auftraggeber) == haende::ERG_ANGENOMMEN {
                     angehaengt += 1;
                 }
             }
@@ -1141,6 +1166,34 @@ mod tests {
         assert_eq!(ab_hier(&kette, (195, 270), 6, Some((226, 306))), kette[1..].to_vec());
         // noch vor dem ersten: die ganze Kette
         assert_eq!(ab_hier(&kette, (150, 230), 6, Some((226, 306))), kette.clone());
+    }
+
+    #[test]
+    fn wegpunkt_nie_auf_gesperrtem_feld_probe53() {
+        // Probe 53: Holzfaeller 59 auf (198..200, 277..279), Zelle (49, 69) = Felder 196..199 x 276..279 hat 10 von 16 freien Feldern, ihre
+        // Mitte (198, 278) ist gesperrt - das Spiel verwarf den Laufbefehl. Weg von (43, 63) schraeg bis (49, 69), dann nach rechts: der Knick
+        // liegt in dieser Zelle
+        let w = werte();
+        let wand: HashSet<(i32, i32)> = (198..=200).flat_map(|x| (277..=279).map(move |y| (x, y))).collect();
+        let karte = Test { geb: HashMap::new(), wand: wand.clone() };
+        let welt = Welt::neu();
+        let lage = Gruppe::lage_aus(&welt, &w, 2);
+        let r = Rechner::neu(&karte, &w, &lage, 2);
+        let zellen: Vec<(i32, i32)> = (0..=6).map(|i| (43 + i, 63 + i)).chain((50..=56).map(|x| (x, 69))).collect();
+        let wp = r.wegpunkte(&zellen);
+        assert!(!wp.is_empty());
+        for p in &wp {
+            assert!(!wand.contains(p), "Wegpunkt {:?} liegt im Gebaeude", p);
+        }
+        let f = r.ziel_feld((49, 69));
+        assert!(!wand.contains(&f) && (196..=199).contains(&f.0) && (276..=279).contains(&f.1), "{:?}", f);
+        assert_eq!((f.0 - 198).abs().max((f.1 - 278).abs()), 1, "das naechste freie Feld zur Mitte: {:?}", f);
+        // freie Zelle: weiter die Mitte; ganz zu: die Mitte (kein besseres Feld)
+        assert_eq!(r.ziel_feld((10, 10)), (42, 42));
+        let zu: HashSet<(i32, i32)> = (36..=43).flat_map(|x| (36..=43).map(move |y| (x, y))).collect();
+        let karte2 = Test { geb: HashMap::new(), wand: zu };
+        let r2 = Rechner::neu(&karte2, &w, &lage, 2);
+        assert_eq!(r2.ziel_feld((10, 10)), (42, 42));
     }
 
     #[test]

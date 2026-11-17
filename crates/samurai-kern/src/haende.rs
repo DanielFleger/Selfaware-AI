@@ -491,16 +491,21 @@ impl Buch {
     }
 
     /// S159: haengt an die Kette der Einheit einen Wegpunkt oder den Angriff am Ende. Ergebnis fuer den Ring; ohne Kette (kein Laufauftrag
-    /// vorher) verfaellt der Eintrag.
-    pub fn anhaengen(&mut self, nr: i32, art: i32, a: i32, b: i32) -> i32 {
+    /// vorher) verfaellt der Eintrag. Kern 54 (Probe 53): gehoert die Einheit einem anderen Auftraggeber, ist der Eintrag fremd - die
+    /// Wegfuehrung (4) haengte ihre Wegpunkte an die Kette der Gruppe (5), deren Laufauftrag sie nicht bekommen hatte; am Sammelpunkt liefen
+    /// 212 und 214 dann ihren Rest nach (190, 354).
+    pub fn anhaengen(&mut self, nr: i32, art: i32, a: i32, b: i32, wer: i32) -> i32 {
         let auftrag = match art {
             WEGPUNKT => Auftrag { art: LAUF, a, b },
             DANACH_EINHEIT => Auftrag { art: ANGRIFF_EINHEIT, a, b: 0 },
             DANACH_GEBAEUDE => Auftrag { art: ANGRIFF_GEBAEUDE, a, b: 0 },
             _ => return ERG_UNBEKANNT,
         };
-        if !self.eigene.contains_key(&nr) {
+        let Some(&besitzer) = self.eigene.get(&nr) else {
             return ERG_NICHT_UEBERNOMMEN;
+        };
+        if besitzer != 0 && wer != 0 && besitzer != wer {
+            return ERG_FREMD;
         }
         match self.ketten.get_mut(&nr) {
             Some(k) => {
@@ -943,15 +948,32 @@ mod tests {
     }
 
     #[test]
+    fn kern54_fremder_auftraggeber_haengt_nichts_an_die_kette() {
+        // Probe 53: die Gruppe (5) fuehrt 212 mit einer Kette zum Sammelpunkt, die Wegfuehrung (4) haengt ihre Wegpunkte an
+        let mut b = Buch::default();
+        assert!(b.uebernehmen_fuer(212, 5));
+        b.auftrag_mit(212, Auftrag { art: LAUF, a: 174, b: 254 }, true, Anspruch { auftraggeber: 5, ..Default::default() }, 0);
+        assert_eq!(b.anhaengen(212, WEGPUNKT, 190, 354, 4), ERG_FREMD);
+        assert_eq!(b.anhaengen(212, DANACH_GEBAEUDE, 188, 0, 4), ERG_FREMD);
+        assert_eq!(b.anhaengen(212, WEGPUNKT, 198, 278, 5), ERG_ANGENOMMEN);
+        assert_eq!(b.anhaengen(212, WEGPUNKT, 200, 280, 0), ERG_ANGENOMMEN); // ohne Auftraggeber: die alte Schnittstelle
+        let x = b.naechster().unwrap();
+        b.abgesetzt(x.0, &x.1, 1, 1);
+        let w = b.ketten_weiter(|_| Some((174, 254)));
+        assert_eq!(w.len(), 1);
+        assert_eq!(w[0].nach, Auftrag { art: LAUF, a: 198, b: 278 }, "am Sammelpunkt geht es mit der Kette der Gruppe weiter");
+    }
+
+    #[test]
     fn s159_der_kern_gibt_den_naechsten_wegpunkt_und_am_ende_den_angriff() {
         let mut b = Buch::default();
-        assert_eq!(b.anhaengen(5, WEGPUNKT, 120, 100), ERG_NICHT_UEBERNOMMEN);
+        assert_eq!(b.anhaengen(5, WEGPUNKT, 120, 100, 0), ERG_NICHT_UEBERNOMMEN);
         b.uebernehmen(5);
-        assert_eq!(b.anhaengen(5, WEGPUNKT, 120, 100), ERG_VERFALLEN); // ohne Laufauftrag keine Kette
+        assert_eq!(b.anhaengen(5, WEGPUNKT, 120, 100, 0), ERG_VERFALLEN); // ohne Laufauftrag keine Kette
         b.auftrag_mit(5, Auftrag { art: LAUF_DURCHSETZEN, a: 110, b: 100 }, true, Anspruch::default(), 0);
-        assert_eq!(b.anhaengen(5, WEGPUNKT, 120, 100), ERG_ANGENOMMEN);
-        assert_eq!(b.anhaengen(5, DANACH_GEBAEUDE, 77, 0), ERG_ANGENOMMEN);
-        assert_eq!(b.anhaengen(5, 99, 0, 0), ERG_UNBEKANNT);
+        assert_eq!(b.anhaengen(5, WEGPUNKT, 120, 100, 0), ERG_ANGENOMMEN);
+        assert_eq!(b.anhaengen(5, DANACH_GEBAEUDE, 77, 0, 0), ERG_ANGENOMMEN);
+        assert_eq!(b.anhaengen(5, 99, 0, 0, 0), ERG_UNBEKANNT);
         let x = b.naechster().unwrap();
         b.abgesetzt(x.0, &x.1, 1, 1);
         // unterwegs, 4 Felder vor dem Wegpunkt: nichts
@@ -1015,16 +1037,16 @@ mod tests {
         let mut b = Buch::default();
         b.uebernehmen(5);
         b.auftrag_mit(5, Auftrag { art: LAUF, a: 110, b: 100 }, true, Anspruch::default(), 0);
-        b.anhaengen(5, WEGPUNKT, 120, 100);
+        b.anhaengen(5, WEGPUNKT, 120, 100, 0);
         b.auftrag_mit(5, Auftrag { art: LAUF, a: 110, b: 100 }, false, Anspruch::default(), 1); // doppelt - die Kette beginnt trotzdem neu
         assert_eq!(b.ketten_weiter(|_| Some((110, 100))), vec![]);
-        b.anhaengen(5, WEGPUNKT, 130, 100);
+        b.anhaengen(5, WEGPUNKT, 130, 100, 0);
         b.auftrag_mit(5, Auftrag { art: ANGRIFF_EINHEIT, a: 365, b: 0 }, true, Anspruch::default(), 2);
-        assert_eq!(b.anhaengen(5, WEGPUNKT, 140, 100), ERG_VERFALLEN);
+        assert_eq!(b.anhaengen(5, WEGPUNKT, 140, 100, 0), ERG_VERFALLEN);
         assert!(b.ketten_weiter(|_| Some((110, 100))).is_empty());
         // freigeben vergisst die Kette
         b.auftrag_mit(5, Auftrag { art: LAUF, a: 110, b: 100 }, true, Anspruch::default(), 3);
-        b.anhaengen(5, WEGPUNKT, 120, 100);
+        b.anhaengen(5, WEGPUNKT, 120, 100, 0);
         b.freigeben(5);
         b.uebernehmen(5);
         assert!(b.ketten_weiter(|_| Some((110, 100))).is_empty());
