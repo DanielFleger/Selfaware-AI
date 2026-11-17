@@ -1108,7 +1108,10 @@ class Einzeln:
             return None
         if getattr(self, "_gitter_runde", (None,))[0] == self.runde:
             return self._gitter_runde[1]
-        g = schussfeld.Gitter(self.gelaende, schussfeld.schuetzen(L, self.sp), frei=self._frei, sicht=self._lage(L, G or {}))
+        from selfaware.micro import wegfuehrung as _WF_feuer   # 17.11.2026 20:20: Feuer ist Gefahr (Daniel "Ja, einbauen")
+
+        g = schussfeld.Gitter(self.gelaende, schussfeld.schuetzen(L, self.sp), frei=self._frei, sicht=self._lage(L, G or {}),
+                              feuer=_WF_feuer.feuer_felder(G or {}, _WF_feuer.bodenfeuer()))
         self._frei = g.frei
         # 19.10. (Daniel: "anstatt zu sehen, dass Loewen eine Gefahr sind, und schon im Vorhinein den optimalen Weg zu gehen,
         # geht der Assassine erst hin, merkt dann Gefahr, geht zurueck"): Loewen als Gefahrenzone ins Gitter - Zellen bis

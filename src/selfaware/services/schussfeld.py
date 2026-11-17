@@ -45,10 +45,13 @@ def gefahr_am(ort, schuetzen_liste):
     return sum(1 for p, r in schuetzen_liste if luftlinie2(ort, p) <= r * r)
 
 
+FEUER_SCHADEN = 75.0  # Leben je Takt neben einem brennenden Gebaeude (Kern feuer.rs, L177: ~7.500 je 100 Takte)
+
+
 class Gitter:
     """Grobes Gitter: begehbar je Zelle (Mehrheit der Felder) und Gefahr je Zelle (Mitte der Zelle)."""
 
-    def __init__(self, gelaende, schuetzen_liste, zelle=ZELLE, frei=None, sicht=None):
+    def __init__(self, gelaende, schuetzen_liste, zelle=ZELLE, frei=None, sicht=None, feuer=()):
         self.z = zelle
         self.n = GROESSE // zelle
         self.frei = frei if frei is not None else [[True] * self.n for _ in range(self.n)]
@@ -73,6 +76,12 @@ class Gitter:
                         self.gefahr[cy][cx] += 1
         # 17.10.: erwarteter Lebensverlust je Takt je Zelle aus sicht.Lage (sichtbar? x Schuetzen mit freier Linie)
         self.satz = sicht.zellsatz(zelle, self.n) if sicht is not None else None
+        # 17.11.2026 20:20 (Daniel 20:17 "ein assassine ist durch feuer und verbrannt", "Ja, einbauen"): Feuerfelder (wegfuehrung.feuer_felder)
+        # sind Gefahr - Zaehler +1 je Zelle, Satz + FEUER_SCHADEN (gemessen L177: ~7.500 Leben je 100 Takte = 75 je Takt neben dem Brand)
+        for c in {(fx // zelle, fy // zelle) for fx, fy in feuer if 0 <= fx // zelle < self.n and 0 <= fy // zelle < self.n}:
+            self.gefahr[c[1]][c[0]] += 1
+            if self.satz is not None:
+                self.satz[c[1]][c[0]] += FEUER_SCHADEN
 
     def schaden_je_tick(self, c):
         return self.satz[c[1]][c[0]] if self.satz is not None else float(self.gefahr[c[1]][c[0]])

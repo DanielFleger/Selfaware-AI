@@ -33,6 +33,7 @@ Sandkasten misst sie).
 
 import functools
 import math
+import os
 
 import selfaware.baukasten.regler as _regler
 import selfaware.services.schussfeld as SF
@@ -106,10 +107,51 @@ class _Sicht(SI.Lage):
         self.feuer, self.bestwert = {}, []
 
 
-class Gefahr:
-    """Eine Runde: was eine eigene Einheit an einem Ort treffen kann (alles Sichtbare; keine Fallgruben, kein Pech - F12)."""
+# 17.11.2026 20:20 (Daniel 20:17 "ein assassine ist durch feuer und verbrannt", 20:20 "Ja, einbauen"): Feuer ist Gefahr fuer jede Einheit.
+# Gemessen L177 (Kern feuer.rs): Einheiten 1-3 Felder neben einem brennenden Gebaeude verlieren ~7.500 Leben je 100 Takte, in 5 und 10
+# Feldern nichts; Bodenfeuer schadet nur auf seinem Feld (processFireDamageToUnitsAtTile 0x004015D0).
+FEUER_R = (
+    3  # Felder um die Grundflaeche eines brennenden Gebaeudes (gemessen: 1-3 Schaden, 5 keiner)
+)
+FEUER_GEFAHR = 1  # zaehlt wie ein Schuetze; Startwert, nicht gemessen
 
-    def __init__(self, L, G, sp):
+
+def feuer_felder(G, boden=()):
+    """frozenset der Felder, auf denen Feuer schadet: FEUER_R um jedes brennende Gebaeude (Grundflaeche sicht.GROESSE, sonst 1 Feld)
+    jeden Besitzers - auch eigene, die Sklaven zuenden ja selbst an - und jedes Bodenfeuer-Feld."""
+    felder = set(boden)
+    for g in (G or {}).values():
+        if (g.get("feuer") or 0) <= 0:
+            continue
+        b = SI.GROESSE.get(g.get("typ")) or 1
+        for x in range(g["x"] - FEUER_R, g["x"] + b + FEUER_R):
+            for y in range(g["y"] - FEUER_R, g["y"] + b + FEUER_R):
+                felder.add((x, y))
+    return frozenset(felder)
+
+
+def bodenfeuer():
+    """Felder mit Bodenfeuer aus abzug/feuer.txt (schreibt der Lagebild-Befehl je Runde, Zeilen "x y"); leer, wenn es die Datei nicht gibt."""
+    try:
+        from selfaware.micro.tasks.waechter import LAGEBILD
+
+        pfad = LAGEBILD.replace("lagebild.txt", "feuer.txt")
+        if not os.path.exists(pfad):
+            return ()
+        aus = []
+        for z in open(pfad, encoding="utf-8").read().splitlines()[1:]:
+            w = z.split()
+            if len(w) >= 2 and w[0].lstrip("-").isdigit() and w[1].lstrip("-").isdigit():
+                aus.append((int(w[0]), int(w[1])))
+        return aus
+    except Exception:
+        return ()
+
+
+class Gefahr:
+    """Eine Runde: was eine eigene Einheit an einem Ort treffen kann (alles Sichtbare und Feuer; keine Fallgruben, kein Pech - F12)."""
+
+    def __init__(self, L, G, sp, boden=None):
         # hier importiert, damit raids die Wegfuehrung selbst nutzen kann
         from selfaware.micro.tasks import raids as RA
 
@@ -125,6 +167,7 @@ class Gefahr:
             if e.get("besitzer") not in (0, sp) and e.get("typ") in RA.NAH and e.get("leben", 1) > 0
         ]
         self.nah_r = RA.GEFAHR_NAH
+        self.feuer = feuer_felder(G, bodenfeuer() if boden is None else boden)
         self._linie, self._sicht = {}, {}
         self._ringe, self._deck = {}, {}  # #360: je Runde einmal je Gebaeude
 
@@ -155,6 +198,8 @@ class Gefahr:
         p = (int(round(ort[0])), int(round(ort[1])))
         rn2 = self.nah_r * self.nah_r
         n = sum(1 for q in self.nah if q != ausser_ort and SF.luftlinie2(q, p) <= rn2)
+        if p in self.feuer:
+            n += FEUER_GEFAHR
         if typ == ASSASSINE and not self._sichtbar(p):
             return n
         for s, r, erhoeht, steht in self.schuetzen:
