@@ -3860,7 +3860,9 @@ def phase2(plan, minuten, tempo, mit_waechter=False, bis_tick=None, assassinen=0
                             L=L, G=G, sp=SP, start=(G[posten[0]]["x"], G[posten[0]]["y"]), steuerbar=frozenset(steuerbar_r), belegt=frozenset(belegt_r),
                             greift_an=raid_e.greift_an if raid_e is not None else None,
                             sklaven_platz=raid_e.sklaven_platz if raid_e is not None else None,
-                            vorhanden=raid_e.vorhanden(L) if raid_e is not None else ())):
+                            vorhanden=raid_e.vorhanden(L) if raid_e is not None else (),
+                            # Plan_Kornbrand.md (Daniel 17.11.2026 19:51/19:59): Sklaven zuerst, solange Pennerhof-Ziel und Nahkaempfer da sind
+                            frueh=raid_e.frueh(L, G) if raid_e is not None and hasattr(raid_e, "frueh") else False)):
                         if typ_r == RB.ASSASSINE:
                             # 17.11.2026 (Daniel 16.11. 23:49/23:56, RaidBestellungAlles): die Bestellung kann mehrere je Runde kaufen - alle anwerben
                             for i_r in range(n_r):

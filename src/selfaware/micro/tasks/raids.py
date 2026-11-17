@@ -75,7 +75,10 @@ KORN_SKLAVEN = 4
 # 12-16) und fielen 13-17 Felder vor dem Lagerfeuer unter 18 feindlichen Schuetzen; angezuendet hat erst der Lord-Angriff (Takt 20.189), danach
 # nahm der Gegner fast nichts mehr ein (994 -> 1.025). Ohne Lord-Angriff geht der Pennerhof-Trupp darum nur als Schwarm: ab KORN_SCHWARM Sklaven
 # alle zugleich (sie entstehen am eigenen Soeldnerposten, dort ist der Schwarm schon beisammen). Startwert, nicht gemessen:
-KORN_SCHWARM = 8
+# 17.11.2026 19:51/19:59 (Daniel: "warum 8 ... frame 1 soeldnerposten sofort sklaven ausbilden mit den speertraegern vor rennen"; "gerne"):
+# die 8 war ein ungemessener Startwert (Commit 264cd0c9) - jetzt geht jeder Sklave sofort; mit Begleitung (begleit, setzt der Raid-Einsatz)
+# laeuft er hinter den Speertraegern her und zuendet erst, wenn sie am Ziel stehen (Plan_Kornbrand.md)
+KORN_SCHWARM = 1
 JAGD_R = 20
 NEU_ALLE = 5                                     # Runden zwischen zwei Befehlen an dieselbe Einheit
 AUSWEICH_MAX = 8                                     # so viele Einzelbefehle je Feld kamen im Lauf zickzack2_g alle rechtzeitig (B-174, vorstoss.TRUPPS)
@@ -190,6 +193,8 @@ class Brandtrupp:
         self.ziel = {}              # Sklave -> Gebaeude
         self.befohlen = {}          # Sklave -> Runde
         self.brennt = set()         # Gebaeude, die wir brennen sahen
+        # Plan_Kornbrand.md: {"ziel", "punkt", "am_ziel", "leute"} - Nahkaempfer auf dasselbe Pennerhof-Ziel (RaidEinsatz.begleitung), sonst None
+        self.begleit = None
         self.angezuendet = 0
         self.runde = 0
         self.schutz = []            # B-129: Orte der Deckungs-Schuetzen, setzt der Lenker je Runde
@@ -367,6 +372,8 @@ class Brandtrupp:
         # Probe 27: Gegnergold (Endbildschirm-Zahl) 507 schon bei Takt 16.485, der Lord fiel erst bei 21.754; brennt der Pennerhof frueh,
         # verliert der Gegner Bauern und damit Steuer. Ein Sklave kostet 5 Gold, unter Beschuss fuehrt ihn der Kern im Zickzack
         korn = self._lord_brandziel(G)
+        if self.begleit is not None and self.begleit.get("ziel") in G and not ZV.brennt(G[self.begleit["ziel"]]):
+            korn = self.begleit["ziel"]     # Plan_Kornbrand.md: das Ziel der Begleitung
         im_angriff = self.lord_ort is not None
         halten = False
         if korn is None:
@@ -376,6 +383,8 @@ class Brandtrupp:
         else:
             if im_angriff:
                 kandidaten, grenze = meine, max(KORN_SKLAVEN, len(self.korn))
+            elif self.begleit is not None:
+                kandidaten, grenze = meine, len(meine)     # mit Begleitung geht jeder neue Sklave gleich mit
             elif self.korn:
                 kandidaten, grenze = set(self.korn), len(self.korn)     # laufender Schwarm - neue Sklaven warten auf den naechsten
                 halten = True
@@ -419,6 +428,16 @@ class Brandtrupp:
                 aus.append("BRANDTRUPP: Sklave %d -> Gebaeude %d (Typ %d) bei (%d, %d), %d Felder%s" % (
                     s, z[0], g["typ"], g["x"], g["y"], schach((e["x"], e["y"]), (g["x"], g["y"])),
                     ", dazu (schon besetzt, kein freies)" if self.dazu else ""))
+            if (mit_weg and self.begleit is not None and s in self.korn and self.ziel.get(s) == self.begleit.get("ziel")
+                    and not self.begleit.get("am_ziel")):
+                # Plan_Kornbrand.md (Daniel 19:51 "mit den speertraegern vor rennen"): hinter den Speertraegern her, gezuendet wird erst,
+                # wenn einer von ihnen am Ziel steht - bis dahin liegt das Feuer der Schuetzen auch auf ihnen (Probe 35b: 116 Treffer)
+                self.absicht[s] = (Action.MOVE_TO_STAGING, building(self.ziel[s]), "follows_escort",
+                                   {"punkt": tuple(self.begleit["punkt"]), "leute": self.begleit.get("leute")})
+                if s in self.ausweichend or self.halt.get(s):
+                    self._nicht_im_ausweichen(s, meine)
+                self.weg.fuehre(s, "ort", tuple(self.begleit["punkt"]), "brandtrupp")
+                continue
             if mit_weg:
                 # Daniel 16.11.2026 22:59 ("sklaven werden noch abgeschossen"; tode_ursache_probe14-16.txt: fast alle gefallenen Sklaven unter
                 # 5-18 feindlichen Schuetzen, auf dem Weg zum Brandziel): unter Beschuss fuehrt der Kern den Sklaven im Zickzack bis kurz vor das

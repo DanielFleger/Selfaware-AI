@@ -81,6 +81,9 @@ class Lage:
     # B-182 (Daniel 11.11. 22:31 auf die Frage, ob der Kauf hoechstens so viele Sklaven bestellen soll, wie es freie Ziele gibt:
     # "erstmal ein ziel dann skalieren"): (L, G) -> freie Ziele fuer neue Sklaven
     sklaven_platz: object = None
+    # Plan_Kornbrand.md (Daniel 17.11.2026 19:51 "frame 1 soeldnerposten sofort sklaven ausbilden"): True, solange ein Pennerhof-Ziel
+    # da ist und ein Nahkaempfer lebt (RaidEinsatz.frueh) - dann kauft RaidBestellungAlles Sklaven zuerst, jede Runde, ohne Bau-Ruecklage
+    frueh: bool = False
 
 
 class RaidBestellung:
@@ -113,9 +116,22 @@ class RaidBestellungAlles(RaidBestellung):
 
     def schritt(self, b):
         kaeufe = []
+        frueh_n = 0
+        if b.frueh and b.soeldner_erlaubt and not b.endspurt:
+            # Plan_Kornbrand.md: Sklaven vor allem anderen - in jeder Runde, mit dem ganzen Gold, bis SKLAVEN_SOLL, FEUER_MIN Bauern bleiben
+            frueh_n = max(
+                0,
+                min(RA.SKLAVEN_SOLL - b.sklaven, b.gold // RA.SKLAVE_GOLD, b.feuer - RA.FEUER_MIN),
+            )
+            if frueh_n:
+                kaeufe.append((RA.SKLAVE, frueh_n))
         if b.soeldner_erlaubt and not b.endspurt and b.runde % 2 == 1:
             kaeufe += RA.werbung(
-                b.gold - b.ruecklage_soeldner, b.feuer, b.sklaven, b.reiter, b.schleuderer
+                b.gold - b.ruecklage_soeldner - frueh_n * RA.SKLAVE_GOLD,
+                b.feuer - frueh_n,
+                b.sklaven + frueh_n,
+                b.reiter,
+                b.schleuderer,
             )
         if b.assassine_erlaubt:
             frei = b.gold - b.ruecklage - sum(PREIS[t] * n for t, n in kaeufe)
@@ -277,6 +293,45 @@ class RaidEinsatz:
             else steck.klasse("vorstoss")(sp, bergfried, bis=vorstoss_bis)
         )
 
+    def begleitung(self, L, G):
+        """Plan_Kornbrand.md (Daniel 17.11.2026 19:51): die Nahkaempfer, deren Ziel das Pennerhof-Ziel des Brandtrupps ist -
+        {"ziel", "punkt" (ihre Mitte), "am_ziel" (einer bis AM_ZIEL + 2 Felder am Gebaeude), "leute"}; None ohne Ziel oder ohne sie."""
+        from selfaware.micro.tasks import nahkampf as _NK
+
+        brandziel = getattr(
+            self.brand, "_lord_brandziel", None
+        )  # Steckversionen ohne Pennerhof-Ziel: keine Begleitung
+        korn = brandziel(G) if brandziel is not None else None
+        if korn is None or korn not in G:
+            return None
+        ziel_nk = getattr(self.nahkampf, "ziel", {})
+        leute = [
+            n
+            for n in sorted(getattr(self.nahkampf, "mitglieder", ()))
+            if n in L and L[n].get("leben", 1) > 0 and ziel_nk.get(n) == ("g", korn)
+        ]
+        if not leute:
+            return None
+        ort = (G[korn]["x"], G[korn]["y"])
+        punkt = (
+            sum(L[n]["x"] for n in leute) // len(leute),
+            sum(L[n]["y"] for n in leute) // len(leute),
+        )
+        am = any(RA.schach((L[n]["x"], L[n]["y"]), ort) <= _NK.AM_ZIEL + 2 for n in leute)
+        return {"ziel": korn, "punkt": punkt, "am_ziel": am, "leute": len(leute)}
+
+    def frueh(self, L, G):
+        """Plan_Kornbrand.md: True, solange der Brandtrupp ein Pennerhof-Ziel hat und mindestens ein Nahkaempfer des Raids lebt."""
+        brandziel = getattr(self.brand, "_lord_brandziel", None)
+        return (
+            brandziel is not None
+            and brandziel(G) is not None
+            and any(
+                n in L and L[n].get("leben", 1) > 0
+                for n in getattr(self.nahkampf, "mitglieder", ())
+            )
+        )
+
     def sklaven_platz(self, L, G):
         """B-182 (Daniel 11.11. 22:31 auf die Frage, ob der Kauf hoechstens so viele Sklaven bestellen soll, wie es freie Ziele gibt: "erstmal ein ziel dann skalieren"): Gebaeude, die der Brandtrupp jetzt
         angreifen wuerde und die noch kein Sklave hat, minus eigene Sklaven ohne Ziel."""
@@ -346,6 +401,26 @@ class RaidEinsatz:
             self.vorstoss.orte(L) if self.vorstoss is not None else []
         )
         aus += self.deckung.schritt(L, G, befehl, self.brand)
+        alt_b = getattr(self.brand, "begleit", None)
+        self.brand.begleit = self.begleitung(L, G)
+        neu_b = self.brand.begleit
+        if (alt_b or {}).get("ziel") != (neu_b or {}).get("ziel") or bool(
+            (alt_b or {}).get("am_ziel")
+        ) != bool((neu_b or {}).get("am_ziel")):
+            aus.append(
+                "BRANDTRUPP: Begleitung %s"
+                % (
+                    "keine"
+                    if neu_b is None
+                    else "%d Nahkaempfer auf Gebaeude %d, Mitte %s, am Ziel %s"
+                    % (
+                        neu_b["leute"],
+                        neu_b["ziel"],
+                        neu_b["punkt"],
+                        "ja" if neu_b["am_ziel"] else "nein",
+                    )
+                )
+            )
         aus += self.brand.schritt(L, G, befehl)
         aus += self.reiter.schritt(L, G, befehl)
         aus += self.nahkampf.schritt(L, G, befehl)

@@ -10,6 +10,9 @@ use std::fmt::Write as _;
 use crate::welt::{Einheit, Welt};
 
 pub const DATEI: &str = "ucp/villagestudio/samurai_spur.log";
+/// 17.11.2026 (Kern 41, Daniel 19:51 "verschwinden ist kein akzeptabler status"): in Probe 33 fehlte eine Einheit 66.471-mal fuer genau
+/// einen Takt in der Weltliste und war im naechsten wieder da - "weg" erst, wenn sie so viele Takte am Stueck fehlt (Zeile "T nr weg seit S").
+pub const WEG_NACH: i32 = 50;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Stand {
@@ -54,16 +57,18 @@ impl Stand {
 
 pub struct Spur {
     alt: HashMap<i32, Stand>,
+    fehlt: HashMap<i32, i32>, // Einheit -> erster Takt, in dem sie fehlte
 }
 
 impl Spur {
     pub fn neu() -> Spur {
-        Spur { alt: HashMap::new() }
+        Spur { alt: HashMap::new(), fehlt: HashMap::new() }
     }
 
     /// New game: the old units say nothing about the new ones.
     pub fn leeren(&mut self) {
         self.alt.clear();
+        self.fehlt.clear();
     }
 
     /// The lines of this tick (empty when nothing changed). Header of a line: tick, unit number; then the fields as in Stand.
@@ -104,12 +109,20 @@ impl Spur {
             }
             text.push('\n');
         }
-        let mut weg: Vec<i32> = self.alt.keys().filter(|nr| !jetzt.contains_key(nr)).copied().collect();
-        weg.sort_unstable();
-        for nr in weg {
-            let _ = writeln!(text, "{} {} weg", tick, nr);
+        let mut fehlend: Vec<i32> = self.alt.keys().filter(|nr| !jetzt.contains_key(nr)).copied().collect();
+        fehlend.sort_unstable();
+        let mut neu_alt = jetzt;
+        for nr in &fehlend {
+            let seit = *self.fehlt.entry(*nr).or_insert(tick);
+            if tick - seit >= WEG_NACH {
+                let _ = writeln!(text, "{} {} weg seit {}", tick, nr, seit);
+                self.fehlt.remove(nr);
+            } else if let Some(s) = self.alt.get(nr) {
+                neu_alt.insert(*nr, *s); // fehlt erst kurz: letzter Stand bleibt, keine Zeile
+            }
         }
-        self.alt = jetzt;
+        self.fehlt.retain(|nr, _| !neu_alt.contains_key(nr) || fehlend.contains(nr));
+        self.alt = neu_alt;
         text
     }
 }
@@ -136,8 +149,15 @@ mod tests {
         let t3 = spur.takt(&welt, 3);
         assert!(t3.lines().any(|z| z.starts_with("3 5 ") && z.ends_with("| treffer 10 von [9]")), "{}", t3);
         welt.einheiten = vec![schuetze];
-        assert!(spur.takt(&welt, 4).lines().any(|z| z == "4 5 weg"));
+        assert!(!spur.takt(&welt, 4).contains("weg"), "kurz fehlen ist kein weg");
+        welt.einheiten = vec![einheit(5, 2, 10, 90), schuetze];
+        assert_eq!(spur.takt(&welt, 5), "", "wieder da, unveraendert: keine Zeile");
+        welt.einheiten = vec![schuetze];
+        assert!(!spur.takt(&welt, 6).contains("weg"));
+        assert!(!spur.takt(&welt, 6 + WEG_NACH - 1).contains("weg"));
+        assert!(spur.takt(&welt, 6 + WEG_NACH).lines().any(|z| z == format!("{} 5 weg seit 6", 6 + WEG_NACH)));
+        assert!(!spur.takt(&welt, 7 + WEG_NACH).contains("weg"), "nur einmal");
         spur.leeren();
-        assert_eq!(spur.takt(&welt, 5).lines().count(), 1); // after a new game everything is new
+        assert_eq!(spur.takt(&welt, 200).lines().count(), 1); // after a new game everything is new
     }
 }
