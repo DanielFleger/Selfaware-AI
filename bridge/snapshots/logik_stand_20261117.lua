@@ -2464,6 +2464,23 @@ local function einzelbefehl(cmd)
       -- wartet, bis dessen Einheiten in ihrer Gruppe stehen (Einheit +728 tribeID), bevor der naechste kommt.
       -- 19.10. (Partie 1018u: der Fluchtbefehl fuer Assassine 207 lief erst ~100 Ticks spaeter - hinter 5 bis 15 Routine-
       -- Befehlen in der Schlange): "vorrang" (Flucht) kommt nach vorn
+      -- 17.11.2026 (Probe 49: Schlange mit 2523 Eintraegen, der Laufbefehl an 5 Bogenschuetzen kam nie dran; Daniel 22:08 "neue sind
+      -- immer vertrauenswuerdiger als aeltere"): ein neuer Befehl ersetzt aeltere, die nur dieselben Einheiten betreffen (derselbe Spieler)
+      local neueNr, ersetzt = {}, 0
+      for _, nr in ipairs(a.einheiten or {}) do neueNr[tonumber(nr) or 0] = true end
+      for i = #angriffSchlange, 1, -1 do
+        local alt = angriffSchlange[i]
+        local nur = alt._als == a._als and type(alt.einheiten) == "table" and #alt.einheiten > 0
+        if nur then
+          for _, nr in ipairs(alt.einheiten) do
+            if not neueNr[tonumber(nr) or 0] then nur = false; break end
+          end
+        end
+        if nur then table.remove(angriffSchlange, i); ersetzt = ersetzt + 1 end
+      end
+      if ersetzt > 0 then
+        log(INFO, string.format("ANGRIFF Tick %d: %d aeltere Befehle fuer dieselben Einheiten ersetzt", tick(), ersetzt))
+      end
       if a.vorrang then
         table.insert(angriffSchlange, 1, a)
       else
@@ -4095,9 +4112,19 @@ local function festhaltenTick()
   end
 end
 
+local schlangeTakt = nil     -- 17.11.2026: letzter Takt, den angriffSchlangeTick sah (faellt er, hat eine neue Partie begonnen)
+
 local function angriffSchlangeTick()
-  if (core.readInteger(PAUSE) or 1) ~= 0 then return end
   local t = tick()
+  -- 17.11.2026 (Probe 49: 2523 alte Befehle aus frueheren Partien in der Schlange, 819 davon verworfen mit "0 eigene Einheiten"):
+  -- die Schlange gehoert zur Partie - beginnt eine neue (der Takt faellt), wird sie geleert
+  if schlangeTakt ~= nil and t < schlangeTakt then
+    log(INFO, string.format("ANGRIFF-Schlange: neue Partie (Tick %d nach %d) - %d alte Befehle verworfen", t, schlangeTakt, #angriffSchlange))
+    angriffSchlange = {}
+    angriffWarten = nil
+  end
+  schlangeTakt = t
+  if (core.readInteger(PAUSE) or 1) ~= 0 then return end
   if kern ~= nil and kern.sendetakt ~= nil and kern.sendetakt() == t then return end   -- 08.11.2026 B-157 (S57): der Kern hat in diesem Takt schon gesendet
   local w = angriffWarten
   if w ~= nil then
