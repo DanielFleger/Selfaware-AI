@@ -269,7 +269,7 @@ def erster_angriff(wann):
             wann, tick(), len(neu), neu, {n: nk.ziel.get(n) for n in neu}, "ja" if wf.kern is not None else "nein", time.time() - t0))
 
 
-_GRUPPE = {"ziel": None, "gemeldet": False, "ring": None}
+_GRUPPE = {"ziel": None, "gemeldet": False, "ring": None, "version": None}
 
 
 def gruppe_pruefen(k, L, G, wegfuehrungen=()):
@@ -278,8 +278,19 @@ def gruppe_pruefen(k, L, G, wegfuehrungen=()):
     Ring-Eintrag ANGENOMMEN hat (Ergebnis 1), laesst der Raid die Speertraeger los (nahkampf.KERN_GRUPPE) und die Wegfuehrung vergisst ihre
     Auftraege; lehnt er ab, kommt der Eintrag beim naechsten Aufruf neu (Probe 44: Kern 43 lehnte die Werte ab, der Lenker liess trotzdem
     los, niemand fuehrte die Speertraeger). Die Version wird jedes Mal frisch gelesen (Probe 42: Kern 42 lief erst ab Takt 422)."""
-    if k is None or _GRUPPE["ziel"] is not None:
+    if k is None:
         return
+    if _GRUPPE["ziel"] is not None:
+        # Probe 46/47: das Probe-Skript laedt einen neuen Kern erst nach dem Start - der neue Kern hat keine Gruppe; dann neu senden
+        try:
+            w_v = k.leitung.lesen()
+            v_jetzt = getattr(w_v, "kern", 0) if w_v else 0
+        except Exception:
+            return
+        if v_jetzt == _GRUPPE["version"]:
+            return
+        schreib("GRUPPE: Kern-Version %s statt %s - der neue Kern hat keine Gruppe, sende neu" % (v_jetzt, _GRUPPE["version"]))
+        _GRUPPE["ziel"] = None
     from selfaware.baukasten import raid as RB_g
     from selfaware.execution import kernweg as KW_g
     from selfaware.game.ucp.befehl import SPIEL
@@ -298,6 +309,11 @@ def gruppe_pruefen(k, L, G, wegfuehrungen=()):
             _GRUPPE["ring"] = None
             return
         _GRUPPE["ziel"], _GRUPPE["ring"] = ziel, None
+        try:
+            w_v = k.leitung.lesen()
+            _GRUPPE["version"] = getattr(w_v, "kern", 0) if w_v else 0
+        except Exception:
+            _GRUPPE["version"] = None
         NK_g.KERN_GRUPPE.add(RB_g.SPEERTRAEGER)
         los = []
         for wf_g in wegfuehrungen:

@@ -26,20 +26,20 @@ G = {
 }
 
 
-def test_gruppe_erst_ab_kern_46_und_auf_den_naechsten_feindlichen_kornspeicher(tmp_path):
+def test_gruppe_erst_ab_kern_47_und_auf_den_naechsten_feindlichen_kornspeicher(tmp_path):
     k, pfad = FalscheLeitung(), tmp_path / "gruppe_werte.txt"
-    assert RB.gruppe_setzen(k, 45, G, 2, (100, 100), str(pfad), 5) is None
+    assert RB.gruppe_setzen(k, 46, G, 2, (100, 100), str(pfad), 5) is None
     assert k.auftraege == [] and not pfad.exists(), (
         "Probe 44: Kern 43 lehnte die Werte ab, Kern 44 behielt die alte Gruppe - erst ab 45 senden"
     )
-    assert RB.gruppe_setzen(k, 46, G, 2, (100, 100), str(pfad), 5) == (8, 71)
+    assert RB.gruppe_setzen(k, 47, G, 2, (100, 100), str(pfad), 5) == (8, 71)
     assert k.auftraege == [(28, 8, 24, 2, 5)]
     assert pfad.read_text(encoding="utf-8") == GP.werte_text(24)
 
 
 def test_ohne_feindlichen_kornspeicher_keine_gruppe(tmp_path):
     k = FalscheLeitung()
-    assert RB.gruppe_setzen(k, 46, {9: G[9]}, 2, (0, 0), str(tmp_path / "w.txt"), 5) is None
+    assert RB.gruppe_setzen(k, 47, {9: G[9]}, 2, (0, 0), str(tmp_path / "w.txt"), 5) is None
     assert k.auftraege == []
 
 
@@ -123,3 +123,13 @@ def test_kern_loescht_die_gruppe_beim_partiewechsel():
     epoche = rs[rs.index("Ereignis::Epoche { von, nach } => {") :]
     epoche = epoche[: epoche.index("Ereignis::", 10)]
     assert "z.gruppe.take()" in epoche and "z.bereit = None" in epoche
+
+
+def test_neuer_kern_bekommt_die_gruppe_neu():
+    """Probe 46/47: das Probe-Skript laedt den neuen Kern erst nach dem Start - er hat keine Gruppe."""
+    text = pathlib.Path(workspace.ROOT, "src/selfaware/runtime/live/erstes_spiel.py").read_text(
+        encoding="utf-8"
+    )
+    teil = text[text.index("def gruppe_pruefen") :]
+    teil = teil[: teil.index(chr(10) + "def ")]
+    assert 'if v_jetzt == _GRUPPE["version"]' in teil and '_GRUPPE["ziel"] = None' in teil
