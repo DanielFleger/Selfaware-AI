@@ -31,7 +31,13 @@ RAND = 30  # gemessen 17.11.2026 22:3x (Probe 42 Takt 1769): rand 15/30/60 -> de
 EPS = 0.001  # ein Hauch Weglaenge, damit unter gleich sicheren Wegen der kuerzere gewinnt
 # gemessen 17.11.2026 21:00 (feuer_modell_pruefen.py, DD-Berichte/SAI/SAI_2026-11-15_bestand/feuer_modell_*.txt): wirklicher Lebensverlust der
 # Speertraeger / vorhergesagter in drei Partien 75.000/246.227, 75.000/200.480, 87.500/211.274 -> zusammen 237.500 / 657.981 = 0,36
-EICHUNG = 0.36
+# Kern 56 (Daniel 17.11.2026 23:17 "ja gerne eichen"): neu gemessen getrennt nach Laufen und Stehen (feuer_eichung_phasen.py,
+# DD-Berichte/SAI/SAI_2026-11-15_bestand/eichung_phasen_probe50_53_54_55.txt, Grundlage die alte EICHUNG 0,36). Gemessen/vorhergesagt:
+# Probe 55 (die neueste und die einzige mit Durchspammen, Kern 55) laufend 41.690/25.441 = 1,64, stehend 10.340/6.515 = 1,59;
+# zusammen mit Probe 50, 53, 54 laufend 1,10 (113 Proben), stehend 2,13 (28 Proben). Nach P2.34 gilt die neueste Messung: Probe 55.
+EICHUNG = 0.590  # 0,36 x 1,64 - Feuer auf die laufende Gruppe
+EICHUNG_STEHT = 0.572  # 0,36 x 1,59 - Feuer auf die Gruppe, die am Ziel arbeitet
+STEHT = EICHUNG_STEHT / EICHUNG  # wie gruppe.rs Werte::steht: Feuer.an rechnet mit EICHUNG
 SAMMEL_R = 6  # gemessen (Lageprotokolle): angekommene Speertraeger 2-6 Felder vom Sammelpunkt (Probe 47 Takt 2698), 3 Felder (Probe 45 Takt 2743)
 NEU_NACH = 50  # Startwert: steht ein Mitglied untaetig, bekommt es seine Kette nach so vielen Takten noch einmal
 NEU_AB_FELDERN = 8  # Startwert: so weit muss ein Schuetze seit dem letzten Plan gezogen sein, damit der Kern neu rechnet
@@ -165,7 +171,7 @@ class Rechner:
                     if (
                         nc == z
                     ):  # wie gruppe.rs (Kern 49): die Gruppe arbeitet von der Zelle davor aus
-                        nd = d + f.an(g.mitte(c)) * arbeit + self.zeitwert * tz + EPS
+                        nd = d + f.an(g.mitte(c)) * STEHT * arbeit + self.zeitwert * tz + EPS
                     else:
                         nd = d + (f.an(g.mitte(nc)) + self.zeitwert) * tz + EPS
                     if nd < dist.get(nc, 1e18):
@@ -232,7 +238,7 @@ class Rechner:
                 return Plan(folge, schritte, None, leben, sammel)
             stand = self.gitter.mitte(zellen[-2]) if len(zellen) >= 2 else self._ort(k)
             schaden += (
-                self.feuer(tot).an(stand) * arbeit
+                self.feuer(tot).an(stand) * STEHT * arbeit
             )  # von der Zelle vor dem Ziel aus (Kern 49)
             leben -= schaden
             t += takte + arbeit
@@ -290,7 +296,7 @@ class Rechner:
                     beitrag[nr] = beitrag.get(nr, 0.0) + s * tz
             arbeit = self._arbeit(hauptziel, len(mitglieder)) or 0.0
             for nr, s in f.quellen(ziel).items():
-                beitrag[nr] = beitrag.get(nr, 0.0) + s * arbeit
+                beitrag[nr] = beitrag.get(nr, 0.0) + s * STEHT * arbeit
         kand = [("e", nr) for nr in sorted(schuetzen, key=lambda x: (-beitrag.get(x, 0.0), x))]
         plaene = [self.simulieren(start, leben, einzel, [hauptziel])]
         bester = self.wert(plaene[0], einzel)
@@ -325,6 +331,7 @@ def werte_text(typ=24, wissen=None):
     z = [
         "# Kern 43 Gruppenangriff (docs/plans/Plan_Gruppenangriff.md) - geschrieben von baukasten/gruppenplan.werte_text",
         "eichung %g" % EICHUNG,
+        "eichung_steht %g" % EICHUNG_STEHT,
         "tempo %g" % SW.takte_je_feld(typ, "trupp"),
         "zelle %d" % ZELLE,
         "rand %d" % RAND,
