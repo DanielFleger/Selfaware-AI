@@ -647,6 +647,8 @@ pub struct Gruppe {
     gesehen: HashMap<i32, (Schuetze, i32)>,
     /// Sammelpunkt fuer diese Folge - fest, bis sich die Folge aendert (Probe 43: er wanderte mit jedem neuen Plan, keiner kam an)
     sammel_fest: Option<(i32, i32)>,
+    /// kleinster Abstand der Gruppenmitte zum Ziel im Angriff (Probe 50: die Gruppe lief 90 Felder zurueck, niemand merkte es)
+    naechst: Option<(Ziel, i32, bool)>,
     pub phase: Phase,
     sammeln_seit: i32,
     /// je Mitglied die zuletzt gegebene Kette und ihr Takt
@@ -679,22 +681,19 @@ pub fn folgt(e: &crate::welt::Einheit, kette: &[Auftrag], r: i32, ziel: Option<(
 /// ist oder dem naechsten Punkt (Wegpunkt oder Ziel) mindestens so nahe wie der Wegpunkt selbst. Der Angriff am Ende bleibt.
 pub fn ab_hier(kette: &[Auftrag], ort: (i32, i32), r: i32, ziel: Option<(i32, i32)>) -> Vec<Auftrag> {
     let d = |a: (i32, i32), b: (i32, i32)| (a.0 - b.0).abs().max((a.1 - b.1).abs());
-    let mut ab = 0;
-    while ab < kette.len() && kette[ab].art == LAUF {
-        let wp = (kette[ab].a, kette[ab].b);
-        let naechster = kette.get(ab + 1).filter(|a| a.art == LAUF).map(|a| (a.a, a.b)).or(ziel);
-        let hinter = d(ort, wp) <= r || naechster.is_some_and(|n| d(ort, n) <= d(wp, n));
-        if !hinter {
-            break;
-        }
-        ab += 1;
-    }
-    kette[ab..].to_vec()
+    // Probe 50 / Test: bei dichten Wegpunkten ((114,98), (118,98), ...) griff "naechster naeher als der Wegpunkt" nicht - darum ab dem
+    // Wegpunkt, der der Einheit am naechsten liegt; auch ihn ueberspringen, wenn sie dort ist oder dem Punkt danach schon naeher ist
+    let lauf: Vec<usize> = (0..kette.len()).filter(|&i| kette[i].art == LAUF).collect();
+    let Some(&i) = lauf.iter().min_by_key(|&&i| (d(ort, (kette[i].a, kette[i].b)), i)) else { return kette.to_vec() };
+    let wp = (kette[i].a, kette[i].b);
+    let naechster = kette.get(i + 1).filter(|a| a.art == LAUF).map(|a| (a.a, a.b)).or(ziel);
+    let vorbei = d(ort, wp) <= r || naechster.is_some_and(|n| d(ort, n) <= d(wp, n));
+    kette[if vorbei { i + 1 } else { i }..].to_vec()
 }
 
 impl Gruppe {
     pub fn neu(werte: Werte, haupt: i32, typ: i32, spieler: i32, auftraggeber: i32) -> Self {
-        Gruppe { werte, typ, spieler, auftraggeber, haupt, plan: None, signatur: Vec::new(), plan_orte: HashMap::new(), gesehen: HashMap::new(), sammel_fest: None, phase: Phase::Sammeln, sammeln_seit: -1,
+        Gruppe { werte, typ, spieler, auftraggeber, haupt, plan: None, signatur: Vec::new(), plan_orte: HashMap::new(), gesehen: HashMap::new(), sammel_fest: None, naechst: None, phase: Phase::Sammeln, sammeln_seit: -1,
                  gegeben: HashMap::new() }
     }
 
@@ -849,6 +848,9 @@ impl Gruppe {
                 self.phase = Phase::Angriff;
                 self.gegeben.clear();
                 self.sammel_fest = None;
+                // Probe 50: die Angriffskette kam aus einem Plan vom alten Standort (erster Wegpunkt (162,166), 90 Felder zurueck) - die
+                // Gruppe lief von Takt 2438 bis 3677 zurueck. Beim Losgehen wird vom Sammelpunkt aus neu geplant (naechster Takt)
+                self.signatur.clear();
                 log.push(format!("gruppe tick {}: {} von {} am Sammelpunkt {:?}{} - Angriff {:?}", tick, da, mitglieder.len(), sammel,
                                  if lange { " (Wartezeit um)" } else { "" }, plan.folge));
             } else {
@@ -868,6 +870,22 @@ impl Gruppe {
                 Ziel::Gebaeude(n) => lage.haeuser.get(&n).is_some_and(|h| h.leben > 0.0),
             };
             if let Some(s) = plan.schritte.iter().find(|s| lebt(&s.ziel)) {
+                if let Some(zo) = r.ort(s.ziel) {
+                    let n = mitglieder.len() as i32;
+                    let mitte = (mitglieder.iter().map(|m| m.1 .0).sum::<i32>() / n, mitglieder.iter().map(|m| m.1 .1).sum::<i32>() / n);
+                    let d = (mitte.0 - zo.0).abs().max((mitte.1 - zo.1).abs());
+                    match self.naechst {
+                        Some((z, best, gemeldet)) if z == s.ziel => {
+                            if d < best {
+                                self.naechst = Some((z, d, false));
+                            } else if d > best + self.werte.sammel_r && !gemeldet {
+                                log.push(format!("gruppe tick {}: ENTFERNT SICH vom Ziel {:?}: Mitte {:?} jetzt {} Felder, schon {} Felder nah", tick, z, mitte, d, best));
+                                self.naechst = Some((z, best, true));
+                            }
+                        }
+                        _ => self.naechst = Some((s.ziel, d, false)),
+                    }
+                }
                 let mut kette: Vec<Auftrag> = r.wegpunkte(&s.zellen).into_iter().map(|p| Auftrag { art: LAUF, a: p.0, b: p.1 }).collect();
                 kette.push(match s.ziel {
                     Ziel::Einheit(n) => Auftrag { art: ANGRIFF_EINHEIT, a: n, b: 0 },
@@ -878,8 +896,9 @@ impl Gruppe {
                     Ziel::Einheit(_) => 1,
                 };
                 ziel_ort = r.ort(s.ziel).map(|o| (o, halb));
+                // jede Einheit bekommt die Kette ab dem ersten Wegpunkt, den sie noch nicht hinter sich hat - nie einen hinter ihr
                 for m in &mitglieder {
-                    befehle.push((m.0, kette.clone()));
+                    befehle.push((m.0, ab_hier(&kette, m.1, self.werte.sammel_r, ziel_ort.map(|z| z.0))));
                 }
             }
         }
@@ -1295,7 +1314,27 @@ mod tests {
         assert_eq!(b3.len(), 7);
         assert!(b3.iter().all(|x| x.1 == b3[0].1), "alle dieselbe Kette im selben Takt");
         assert!(b3.iter().all(|x| !x.2), "neue Kette - nicht erzwungen");
+        // Probe 50: kein Wegpunkt hinter der Einheit (die Kette kam aus einem Plan vom alten Standort, die Gruppe lief 90 Felder zurueck)
+        let ziel = (204, 204);
+        let d = |p: (i32, i32)| (p.0 - ziel.0).abs().max((p.1 - ziel.1).abs());
+        for (nr, k, _) in &b3 {
+            let e = welt.einheiten.iter().find(|e| e.nr == *nr).unwrap();
+            if let Some(w) = k.iter().find(|a| a.art == LAUF) {
+                assert!(d((w.a, w.b)) <= d((e.x, e.y)), "Einheit {} bei {:?}: erster Wegpunkt {:?} liegt hinter ihr: {:?}", nr, (e.x, e.y), (w.a, w.b), k);
+            }
+        }
         assert_eq!(*b3[0].1.last().unwrap(), Auftrag { art: ANGRIFF_EINHEIT, a: 50, b: 0 });
+        // Probe 50: entfernt sich die Gruppe im Angriff vom Ziel, meldet der Kern es (der Waechter haelt dann an)
+        for e in welt.einheiten.iter_mut().filter(|e| e.besitzer == 2) {
+            e.x -= 30;
+            e.y -= 30;
+        }
+        let (_b, lw) = g.takt(&welt, &karte, 3);
+        assert!(lw.iter().any(|z| z.contains("ENTFERNT SICH")), "{:?}", lw);
+        for e in welt.einheiten.iter_mut().filter(|e| e.besitzer == 2) {
+            e.x += 30;
+            e.y += 30;
+        }
         // ein neuer Schuetze erscheint: im selben Takt neu geplant
         welt.einheiten.push(bogen(51, 150, 160));
         let (_b4, log4) = g.takt(&welt, &karte, 4);
