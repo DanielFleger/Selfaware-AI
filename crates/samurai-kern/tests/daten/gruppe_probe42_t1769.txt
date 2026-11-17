@@ -2,8 +2,6 @@
 W eichung 0.36
 W tempo 12.04
 W zelle 4
-W kandidaten 6
-W tiefe 3
 W rand 30
 W sammel_r 6
 W sammel_max 600

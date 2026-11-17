@@ -16,10 +16,10 @@ Modell (je Schritt der Folge):
   Gebaeude        = Takte der Art am Gebaeude (wirkung.Wissen.gebaeude_takte x Restanteil) / n, Feuer am Ort waehrenddessen.
   n               = ceil(Leben der Gruppe / Leben eines Mitglieds) - das Feuer toetet einen nach dem anderen.
 Gesucht: die Folge mit dem fruehesten Fall des Hauptziels, bei der die Gruppe lebt. Kandidaten: die Schuetzen, die auf dem Weg ohne
-Toeten am meisten Schaden machen (KANDIDATEN), Folgen bis TIEFE Schuetzen, dazu "direkt"."""
+Toeten am meisten Schaden machen - seit Kern 49 ohne feste Zahl: jeder erreichbare Schuetze, Stufe fuer Stufe weiter, solange eine Folge den
+besten Plan der Stufe davor schlaegt (Grundgesetz P2.34, Daniel 17.11.2026 22:05/22:06)."""
 
 import heapq
-import itertools
 import math
 
 from selfaware.services import schussfeld as SF
@@ -27,8 +27,6 @@ from selfaware.services import sicht as SI
 from selfaware.services import spielwerte as SW
 
 ZELLE = 4  # Felder je Zelle (wie schussfeld.ZELLE)
-KANDIDATEN = 6  # Startwert, nicht gemessen: so viele Schuetzen kommen als Ziel in Frage
-TIEFE = 3  # Startwert, nicht gemessen: hoechstens so viele Schuetzen vor dem Hauptziel
 RAND = 30  # Felder um Start und Ziele, in denen gesucht wird (Startwert)
 EPS = 0.001  # ein Hauch Weglaenge, damit unter gleich sicheren Wegen der kuerzere gewinnt
 # gemessen 17.11.2026 21:00 (feuer_modell_pruefen.py, DD-Berichte/SAI/SAI_2026-11-15_bestand/feuer_modell_*.txt): wirklicher Lebensverlust der
@@ -117,11 +115,11 @@ class Rechner:
         x0, y0, x1, y1 = self.box
         return x0 <= c[0] <= x1 and y0 <= c[1] <= y1
 
-    def weg(self, tot, start, ziel):
+    def weg(self, tot, start, ziel, arbeit=0.0):
         """(Zellen, Takte, Schaden) des Wegs mit dem kleinsten Schaden von start nach ziel (Felder) - None ohne Weg."""
         g = self.gitter
         s, z = g.zelle_von(start), g.zelle_von(ziel)
-        schl = (tot, s, z)
+        schl = (tot, s, z, round(arbeit))
         if schl in self._wege:
             return self._wege[schl]
         f = self.feuer(tot)
@@ -146,7 +144,12 @@ class Rechner:
                         continue
                     if nc != z and not g.frei[nc[1]][nc[0]]:
                         continue  # das Ziel selbst (Gebaeude, Schuetze auf einem Gebaeude) darf unbegehbar sein
-                    nd = d + (f.an(g.mitte(nc)) + self.zeitwert) * tz + EPS
+                    if (
+                        nc == z
+                    ):  # wie gruppe.rs (Kern 49): die Gruppe arbeitet von der Zelle davor aus
+                        nd = d + f.an(g.mitte(c)) * arbeit + self.zeitwert * tz + EPS
+                    else:
+                        nd = d + (f.an(g.mitte(nc)) + self.zeitwert) * tz + EPS
                     if nd < dist.get(nc, 1e18):
                         dist[nc], vor[nc] = nd, c
                         heapq.heappush(q, (nd, nc))
@@ -158,7 +161,7 @@ class Rechner:
             zellen.append(vor[zellen[-1]])
         zellen.reverse()
         takte = (len(zellen) - 1) * tz
-        schaden = sum(f.an(g.mitte(c)) * tz for c in zellen[1:])
+        schaden = sum(f.an(g.mitte(c)) * tz for c in zellen[1 : max(1, len(zellen) - 1)])
         self._wege[schl] = (zellen, takte, schaden)
         return self._wege[schl]
 
@@ -191,7 +194,8 @@ class Rechner:
         """Plan fuer die Folge [Schluessel ...]; das letzte Element ist das Hauptziel."""
         tot, ort, t, schritte, sammel = frozenset(), start, 0.0, [], None
         for i, k in enumerate(folge):
-            w = self.weg(tot, ort, self._ort(k))
+            arbeit_schaetzung = self._arbeit(k, max(1, math.ceil(leben / einzel))) or 0.0
+            w = self.weg(tot, ort, self._ort(k), arbeit_schaetzung)
             if w is None:
                 return Plan(folge, schritte, None, leben, sammel)
             zellen, takte, schaden = w
@@ -208,7 +212,10 @@ class Rechner:
             arbeit = self._arbeit(k, n)
             if arbeit is None:
                 return Plan(folge, schritte, None, leben, sammel)
-            schaden += self.feuer(tot).an(self._ort(k)) * arbeit
+            stand = self.gitter.mitte(zellen[-2]) if len(zellen) >= 2 else self._ort(k)
+            schaden += (
+                self.feuer(tot).an(stand) * arbeit
+            )  # von der Zelle vor dem Ziel aus (Kern 49)
             leben -= schaden
             t += takte + arbeit
             n_nach = max(0, math.ceil(leben / einzel)) if leben > 0 else 0
@@ -226,10 +233,10 @@ class Rechner:
         from selfaware.baukasten import wirkung as WK
 
         if p.fall is None:
-            return -1e18 + p.rest
+            return -1.0e12 + p.rest  # wie gruppe.rs: stirbt die Gruppe, zaehlt, wie weit sie kommt
         return (WK.HORIZONT - p.fall) * max(p.rest, 0.0) / einzel
 
-    def planen(self, mitglieder, hauptziel, kandidaten=KANDIDATEN, tiefe=TIEFE, extra=()):
+    def planen(self, mitglieder, hauptziel, extra=()):
         """Bester Plan und alle gerechneten [(Plan)], bester zuerst. extra: weitere Folgen zum Vergleich (z. B. Daniels Weg)."""
         orte = [(self.L[n]["x"], self.L[n]["y"]) for n in mitglieder]
         start = (sum(p[0] for p in orte) // len(orte), sum(p[1] for p in orte) // len(orte))
@@ -266,14 +273,27 @@ class Rechner:
             arbeit = self._arbeit(hauptziel, len(mitglieder)) or 0.0
             for nr, s in f.quellen(ziel).items():
                 beitrag[nr] = beitrag.get(nr, 0.0) + s * arbeit
-        kand = [("e", nr) for nr in sorted(beitrag, key=lambda x: -beitrag[x]) if nr in schuetzen][
-            :kandidaten
-        ]
-        folgen = [[hauptziel]]
-        for d in range(1, tiefe + 1):
-            folgen += [list(p) + [hauptziel] for p in itertools.permutations(kand, d)]
-        folgen += [list(x) for x in extra]
-        plaene = [self.simulieren(start, leben, einzel, fo) for fo in folgen]
+        kand = [("e", nr) for nr in sorted(schuetzen, key=lambda x: (-beitrag.get(x, 0.0), x))]
+        plaene = [self.simulieren(start, leben, einzel, [hauptziel])]
+        bester = self.wert(plaene[0], einzel)
+        stufe = [[]]
+        while (
+            stufe
+        ):  # wie gruppe.rs: weiter nur mit Folgen, die den besten Plan der Stufe davor schlagen
+            neu = []
+            for p in stufe:
+                for k in kand:
+                    if k in p:
+                        continue
+                    plan = self.simulieren(start, leben, einzel, p + [k, hauptziel])
+                    plaene.append(plan)
+                    neu.append((self.wert(plan, einzel), p + [k]))
+            besser = [x for x in neu if x[0] > bester]
+            if not besser:
+                break
+            bester = max(x[0] for x in besser)
+            stufe = [x[1] for x in besser]
+        plaene += [self.simulieren(start, leben, einzel, list(x)) for x in extra]
         plaene.sort(key=lambda p: -self.wert(p, einzel))
         return plaene, kand, beitrag
 
@@ -289,8 +309,6 @@ def werte_text(typ=24, wissen=None):
         "eichung %g" % EICHUNG,
         "tempo %g" % SW.takte_je_feld(typ, "trupp"),
         "zelle %d" % ZELLE,
-        "kandidaten %d" % KANDIDATEN,
-        "tiefe %d" % TIEFE,
         "rand %d" % RAND,
         "sammel_r %d" % SAMMEL_R,
         "sammel_max %d" % SAMMEL_MAX,
