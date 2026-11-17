@@ -340,6 +340,16 @@ def gruppe_pruefen(k, L, G, wegfuehrungen=()):
     _GRUPPE["ring"] = gesetzt
     schreib("GRUPPE gesendet bei Takt %s an Kern %s (Hauptziel Kornspeicher %d, Ring %d) - der Raid fuehrt weiter, bis der Kern annimmt" % (
         tick(), version, gesetzt[0], gesetzt[1]))
+    # Probe 49: der Kern nahm die Gruppe im selben Takt an (Kern-Protokoll "gesetzt" bei Takt 646, Lenker "gesendet" bei Takt 646), der
+    # Lenker las das Ergebnis erst in seiner naechsten Runde (Takt 804) - dazwischen stritten Raid und Gruppe um die Speertraeger. Darum hier
+    # gleich auf das Ergebnis warten: der Kern liest den Ring jeden Takt (gemessen 5,3 ms je Takt); hoechstens so lange, bis der Spieltakt
+    # weiterlaeuft und das Ergebnis da ist, sonst wie bisher in der naechsten Runde
+    t_vor = tick()
+    for _ in range(40):
+        time.sleep(0.05)
+        if k.leitung.ergebnis(gesetzt[1]) is not None or (tick() or 0) > (t_vor or 0) + 2:
+            break
+    gruppe_pruefen(k, L, G, wegfuehrungen)
 
 
 def erster_angriff_uebergeben(raid_e, wegf):
