@@ -1,0 +1,7 @@
+{
+  "zweck": "Goldpreis je Einheitenart fuer die Tausch-Rechnung des Gruppenangriffs (Kern 59, Daniel 17.11.2026 23:47 'Ja, bauen')",
+  "gemessen": "17.11.2026 23:50, Instanz team-liga (Liga-Werte), laufendes Spiel: euroRecruit 0x0052E960 liest den Preis mit 'mov ecx,[eax*4+0x00AB9114]' nach 'add eax,-22' (Maschinencode gelesen) - Tabelle 0x00AB9114 ab Art 22; skirmishTroopsCostGold (0x01A2465C) = 1, die Preise gelten also",
+  "gold": {"22": 10, "23": 30, "24": 10, "25": 40, "26": 20, "27": 60, "28": 120},
+  "namen": {"22": "Bogenschuetze", "23": "Armbrustschuetze", "24": "Speertraeger", "25": "Pikenier", "26": "Streitkolbenkaempfer", "27": "Schwertkaempfer", "28": "Ritter"},
+  "offen": "arabische Einheiten (70-79, DAT_NonEuroUnitCost) nicht gelesen; Gebaeude: Baukosten 0x01124CF4 (Kornspeicher 5 Holz, Markt 0, Huette 5 Holz) - Wert der Gebaeude fuer den Tausch offen (Daniel 23:52: Markt viel mehr wert, Nahrung abschaetzbar)"
+}

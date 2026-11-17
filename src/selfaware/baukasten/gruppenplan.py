@@ -38,6 +38,21 @@ EPS = 0.001  # ein Hauch Weglaenge, damit unter gleich sicheren Wegen der kuerze
 EICHUNG = 0.776  # 0,590 x 1,32 - Feuer auf die laufende Gruppe
 EICHUNG_STEHT = 0.714  # 0,590 x 1,21 (das Werkzeug sagt mit EICHUNG voraus, ohne STEHT) - Feuer auf die Gruppe, die am Ziel arbeitet; nur 9 Proben
 STEHT = EICHUNG_STEHT / EICHUNG  # wie gruppe.rs Werte::steht: Feuer.an rechnet mit EICHUNG
+
+
+def _gold():
+    """Kern 59 (Tausch): Goldpreis je Einheitenart, gemessen im laufenden Spiel (data/research/spielwerte_gold_20261117.json: Tabelle
+    0x00AB9114, gelesen aus euroRecruit). Fehlt die Datei, bricht das Laden ab (sichtbar statt still ohne Beute)."""
+    import json
+    import os
+
+    from selfaware import workspace
+
+    pfad = os.path.join(workspace.DATA, "spielwerte_gold_20261117.json")
+    return {int(t): float(g) for t, g in json.load(open(pfad, encoding="utf-8"))["gold"].items()}
+
+
+GOLD = _gold()
 SAMMEL_R = 6  # gemessen (Lageprotokolle): angekommene Speertraeger 2-6 Felder vom Sammelpunkt (Probe 47 Takt 2698), 3 Felder (Probe 45 Takt 2743)
 NEU_NACH = 50  # Startwert: steht ein Mitglied untaetig, bekommt es seine Kette nach so vielen Takten noch einmal
 NEU_AB_FELDERN = 8  # Startwert: so weit muss ein Schuetze seit dem letzten Plan gezogen sein, damit der Kern neu rechnet
@@ -77,12 +92,13 @@ class Feuer:
 
 
 class Plan:
-    def __init__(self, folge, schritte, fall, rest, sammel):
+    def __init__(self, folge, schritte, fall, rest, sammel, beute=0.0):
         self.folge = folge  # [Ziel-Schluessel] - ("e", nr) Schuetze, ("g", nr) Gebaeude, ("o", (x, y)) Wegpunkt
         self.schritte = schritte  # [(Schluessel, Zellen, Takte, Schaden, n danach)]
         self.fall = fall  # Takt (ab Start), in dem das Hauptziel faellt - None, wenn die Gruppe vorher stirbt
         self.rest = rest  # Leben der Gruppe danach
         self.sammel = sammel  # Sammelpunkt: letztes Feld ohne Feuer auf dem ersten Weg
+        self.beute = beute  # Kern 59: getoetete Gegner in Mitgliedern gleichen Goldes (Goldpreis / Goldpreis eines Mitglieds)
 
     def text(self):
         teile = [
@@ -216,12 +232,12 @@ class Rechner:
 
     def simulieren(self, start, leben, einzel, folge):
         """Plan fuer die Folge [Schluessel ...]; das letzte Element ist das Hauptziel."""
-        tot, ort, t, schritte, sammel = frozenset(), start, 0.0, [], None
+        tot, ort, t, schritte, sammel, beute = frozenset(), start, 0.0, [], None, 0.0
         for i, k in enumerate(folge):
             arbeit_schaetzung = self._arbeit(k, max(1, math.ceil(leben / einzel))) or 0.0
             w = self.weg(tot, ort, self._ort(k), arbeit_schaetzung)
             if w is None:
-                return Plan(folge, schritte, None, leben, sammel)
+                return Plan(folge, schritte, None, leben, sammel, beute)
             zellen, takte, schaden = w
             n = max(
                 1, math.ceil((leben - schaden) / einzel)
@@ -235,7 +251,7 @@ class Rechner:
                     sammel = self.ziel_feld(c)
             arbeit = self._arbeit(k, n)
             if arbeit is None:
-                return Plan(folge, schritte, None, leben, sammel)
+                return Plan(folge, schritte, None, leben, sammel, beute)
             stand = self.gitter.mitte(zellen[-2]) if len(zellen) >= 2 else self._ort(k)
             schaden += (
                 self.feuer(tot).an(stand) * STEHT * arbeit
@@ -245,11 +261,14 @@ class Rechner:
             n_nach = max(0, math.ceil(leben / einzel)) if leben > 0 else 0
             schritte.append((k, zellen, takte + arbeit, schaden, n_nach))
             if leben <= 0:
-                return Plan(folge, schritte, None, leben, sammel)
+                return Plan(folge, schritte, None, leben, sammel, beute)
             if k[0] == "e":
                 tot = tot | {k[1]}
+                g = GOLD.get(self.typ, 0)
+                if g:  # Kern 59: der getoetete Schuetze zaehlt mit seinem Goldpreis (wie gruppe.rs simulieren)
+                    beute += GOLD.get(self.L.get(k[1], {}).get("typ"), 0) / g
             ort = self._ort(k)
-        return Plan(folge, schritte, t, leben, sammel)
+        return Plan(folge, schritte, t, leben, sammel, beute)
 
     @staticmethod
     def wert(p, einzel):
@@ -258,7 +277,9 @@ class Rechner:
 
         if p.fall is None:
             return -1.0e12 + p.rest  # wie gruppe.rs: stirbt die Gruppe, zaehlt, wie weit sie kommt
-        return (WK.HORIZONT - p.fall) * max(p.rest, 0.0) / einzel
+        return (WK.HORIZONT - p.fall) * (
+            max(p.rest, 0.0) / einzel + p.beute
+        )  # Kern 59: Beute zaehlt wie Mitglieder
 
     def planen(self, mitglieder, hauptziel, extra=()):
         """Bester Plan und alle gerechneten [(Plan)], bester zuerst. extra: weitere Folgen zum Vergleich (z. B. Daniels Weg)."""
@@ -315,8 +336,10 @@ class Rechner:
             besser = [x for x in neu if x[0] > bester]
             if not besser:
                 break
-            bester = max(x[0] for x in besser)
-            stufe = [x[1] for x in besser]
+            # Kern 59 wie gruppe.rs: weiter nur die beste Folge der Stufe (mit Beute verbessert fast jeder Schuetze den Wert)
+            b = max(besser, key=lambda x: x[0])
+            bester = b[0]
+            stufe = [b[1]]
         plaene += [self.simulieren(start, leben, einzel, list(x)) for x in extra]
         plaene.sort(key=lambda p: -self.wert(p, einzel))
         return plaene, kand, beitrag
@@ -332,6 +355,7 @@ def werte_text(typ=24, wissen=None):
         "# Kern 43 Gruppenangriff (docs/plans/Plan_Gruppenangriff.md) - geschrieben von baukasten/gruppenplan.werte_text",
         "eichung %g" % EICHUNG,
         "eichung_steht %g" % EICHUNG_STEHT,
+        "eigen %d" % typ,
         "tempo %g" % SW.takte_je_feld(typ, "trupp"),
         "zelle %d" % ZELLE,
         "rand %d" % RAND,
@@ -355,6 +379,7 @@ def werte_text(typ=24, wissen=None):
     z.append("dps_gegen 0 %g" % WK.DPS_ERSATZ)
     z += ["erhoeht %d" % t for t in sorted(SI.ERHOEHT)]
     z += ["flach %d" % t for t in sorted(SI.FLACH)]
+    z += ["gold %d %g" % (t, g) for t, g in sorted(GOLD.items())]
     for gt, b in sorted(SI.GROESSE.items()):
         z.append("groesse %d %d" % (gt, b))
         a = w.gebaeude_takte(typ, gt)[0]

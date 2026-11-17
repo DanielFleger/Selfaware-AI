@@ -63,9 +63,18 @@ pub struct Werte {
     pub arbeit: HashMap<i32, f64>,
     pub leben_max: HashMap<i32, f64>,
     pub kein_folgeziel: HashSet<i32>,
+    /// Kern 59 (Daniel 23:47 "Ja, bauen" - Tausch-Rechnung): Goldpreis je Einheitenart (aus dem Spiel gelesen, gruppenplan.werte_text) und
+    /// die eigene Art der Gruppe; ohne beide zaehlen getoetete Gegner nichts
+    pub gold: HashMap<i32, f64>,
+    pub eigen: i32,
 }
 
 impl Werte {
+    /// Goldpreis eines Mitglieds der Gruppe (0 = unbekannt)
+    pub fn gold_eigen(&self) -> f64 {
+        self.gold.get(&self.eigen).copied().unwrap_or(0.0)
+    }
+
     /// Faktor fuer Feuer auf die stehende Gruppe gegenueber dem Feuer beim Laufen (feuer_an rechnet mit eichung)
     pub fn steht(&self) -> f64 {
         if self.eichung_steht > 0.0 && self.eichung > 0.0 { self.eichung_steht / self.eichung } else { 1.0 }
@@ -122,6 +131,10 @@ impl Werte {
                 "leben_max" => {
                     w.leben_max.insert(f(1)? as i32, f(2)?);
                 }
+                "gold" => {
+                    w.gold.insert(f(1)? as i32, f(2)?);
+                }
+                "eigen" => w.eigen = f(1)? as i32,
                 "kein_folgeziel" => {
                     w.kein_folgeziel.insert(f(1)? as i32);
                 }
@@ -183,6 +196,8 @@ pub struct Plan {
     pub fall: Option<f64>,
     pub rest: f64,
     pub sammel: (i32, i32),
+    /// Kern 59: Gold der Gegner, die der Plan unterwegs toetet (Goldpreis ihrer Art)
+    pub beute: f64,
 }
 
 impl Plan {
@@ -549,20 +564,21 @@ impl<'a, K: Karte> Rechner<'a, K> {
         let (mut ort, mut t) = (start, 0.0);
         let mut schritte = Vec::new();
         let mut sammel = start;
+        let mut beute = 0.0;
         for (i, &k) in folge.iter().enumerate() {
             let Some(zo) = self.ort(k) else {
-                return Plan { folge: folge.to_vec(), schritte, fall: None, rest: leben, sammel };
+                return Plan { folge: folge.to_vec(), schritte, fall: None, rest: leben, sammel, beute };
             };
             let n_vorher = (leben / einzel).ceil().max(1.0) as i32;
             let arbeit_schaetzung = self.arbeit(k, n_vorher).unwrap_or(0.0);
             let ziel_zellen = self.ziel_zellen(k, zo);
             let Some((zellen, takte, mut schaden)) = self.weg_zu(&tot, ort, &ziel_zellen, arbeit_schaetzung) else {
-                return Plan { folge: folge.to_vec(), schritte, fall: None, rest: leben, sammel };
+                return Plan { folge: folge.to_vec(), schritte, fall: None, rest: leben, sammel, beute };
             };
             // wer unterwegs faellt, arbeitet am Ziel nicht mehr mit
             let n = ((leben - schaden) / einzel).ceil().max(1.0) as i32;
             let Some(arbeit) = self.arbeit(k, n) else {
-                return Plan { folge: folge.to_vec(), schritte, fall: None, rest: leben, sammel };
+                return Plan { folge: folge.to_vec(), schritte, fall: None, rest: leben, sammel, beute };
             };
             if i == 0 {
                 // Kern 54: der Sammelpunkt ist ein begehbares Feld der Zelle (ziel_feld), das Feuer zaehlt weiter an der Mitte
@@ -583,22 +599,31 @@ impl<'a, K: Karte> Rechner<'a, K> {
             let n_danach = if leben > 0.0 { (leben / einzel).ceil() as i32 } else { 0 };
             schritte.push(Schritt { ziel: k, zellen, takte: takte + arbeit, schaden, n_danach });
             if leben <= 0.0 {
-                return Plan { folge: folge.to_vec(), schritte, fall: None, rest: leben, sammel };
+                return Plan { folge: folge.to_vec(), schritte, fall: None, rest: leben, sammel, beute };
             }
             if let Ziel::Einheit(nr) = k {
                 tot.push(nr);
                 tot.sort_unstable();
+                // Kern 59: der getoetete Schuetze zaehlt mit seinem Goldpreis
+                let typ = self.lage.schuetzen.iter().find(|s| s.nr == nr).map_or(-1, |s| s.typ);
+                beute += self.w.gold.get(&typ).copied().unwrap_or(0.0);
             }
             ort = zo;
         }
-        Plan { folge: folge.to_vec(), schritte, fall: Some(t), rest: leben, sammel }
+        Plan { folge: folge.to_vec(), schritte, fall: Some(t), rest: leben, sammel, beute }
     }
 
     /// Bewertung: Arbeit der Gruppe nach dem Fall bis zum Horizont = (Horizont - Fallzeit) x uebrige Mitglieder (Leben / volles Leben eines).
     /// Frueh fertig UND viele uebrig zaehlen beide (Daniel 20:45 "dann direkt weg nd die gebäude darunter killen"). Ohne Fall: nach Rest-Leben.
     pub fn wert(&self, p: &Plan, einzel: f64) -> f64 {
         match p.fall {
-            Some(t) => (self.w.horizont - t) * p.rest.max(0.0) / einzel,
+            // Kern 59 (Tausch): getoetete Gegner zaehlen wie Mitglieder im Wert ihres Goldes - ein Bogenschuetze (10 Gold) wie ein
+            // Speertraeger (10 Gold); ohne Goldpreise wie bisher nur die Mitglieder
+            Some(t) => {
+                let g = self.w.gold_eigen();
+                let beute = if g > 0.0 { p.beute / g } else { 0.0 };
+                (self.w.horizont - t) * (p.rest.max(0.0) / einzel + beute)
+            }
             // stirbt die Gruppe, zaehlt, wie weit sie kommt (Rest-Leben) - f64::MIN + rest verlor den Unterschied durch Rundung (Kern 49)
             None => -1.0e12 + p.rest,
         }
@@ -670,42 +695,56 @@ impl<'a, K: Karte> Rechner<'a, K> {
             if neu.is_empty() {
                 break; // ein Schuetze mehr verbessert nichts mehr
             }
-            bester = neu.iter().map(|x| x.0).fold(bester, f64::max);
-            stufe = neu.into_iter().map(|x| x.1).collect();
+            // Kern 59: weiter verlaengert wird nur die beste Folge dieser Stufe. Mit Beute (Tausch) verbessert fast jeder weitere Schuetze den
+            // Wert - jede bessere Folge zu verlaengern probierte bei 12 dichten Schuetzen alle Reihenfolgen durch (Test rechenzeit_zwoelf_
+            // dichte_schuetzen: 512 MB, Absturz). Keine feste Zahl: die Suche endet weiter erst, wenn kein Schuetze mehr etwas verbessert
+            let (bw, bq) = neu.into_iter().fold((f64::MIN, Vec::new()), |a, x| if x.0 > a.0 { (x.0, x.1) } else { a });
+            bester = bester.max(bw);
+            stufe = vec![bq];
         }
         plaene.sort_by(|a, b| self.wert(b, einzel).partial_cmp(&self.wert(a, einzel)).unwrap_or(Ordering::Equal));
         plaene
     }
 
-    /// Kern 56: der erreichbare Schuetze mit dem kuerzesten Weg von start (Takte des Wegs, nie Luftlinie - Daniel 14.11. "Niemals nach
-    /// luftlinie warum auch?"). Zugaenglich heisst: im selben Wegnetz (karte.erreichbar) und die Wegsuche findet einen Weg.
-    pub fn naechster_schuetze(&mut self, start: (i32, i32), leben: f64) -> Option<(i32, f64)> {
+    /// Kern 59 (Daniel 23:44 "Jagd nur bei gutem Tausch", 23:47 "Ja, bauen"): nach dem Hauptziel der erreichbare Schuetze, dessen Jagd am
+    /// meisten wert ist (wert: Mitglieder und Beute bis zum Horizont) - aber nur, wenn das mehr ist als ohne Jagd (alle bleiben, Horizont
+    /// ganz). Probe 58: die Jagd auf den naechsten Schuetzen (Kern 56) kostete 3 Speertraeger fuer einen Bogenschuetzen.
+    /// Gibt (bester Schuetze mit Wert und Takten, falls er sich lohnt) und den Wert ohne Jagd.
+    pub fn bester_tausch(&mut self, mitglieder: &[(i32, (i32, i32), f64)]) -> (Option<(i32, f64, f64)>, f64) {
+        let n = mitglieder.len().max(1) as i32;
+        let start = (mitglieder.iter().map(|m| m.1 .0).sum::<i32>() / n, mitglieder.iter().map(|m| m.1 .1).sum::<i32>() / n);
+        let leben: f64 = mitglieder.iter().map(|m| m.2).sum();
+        let einzel = mitglieder.iter().map(|m| m.2).fold(1.0, f64::max);
+        let ohne = self.w.horizont * leben / einzel;
         let kand: Vec<Schuetze> =
             self.lage.schuetzen.iter().copied().filter(|s| s.erreichbar && self.karte.erreichbar(self.spieler, start, s.ort)).collect();
         if kand.is_empty() {
-            return None;
+            return (None, ohne);
         }
         self.zeitwert = if self.w.horizont > 0.0 { leben / self.w.horizont } else { 0.0 };
         self.wege.clear();
         self.kosten_je.clear();
         let (r, z) = (self.w.rand, self.w.zelle);
         let mut punkte = vec![start];
-        punkte.extend(kand.iter().map(|s| s.ort));
+        punkte.extend(self.lage.schuetzen.iter().map(|s| s.ort));
         self.box_ = (
             (punkte.iter().map(|p| p.0).min().unwrap() - r).max(0) / z,
             (punkte.iter().map(|p| p.1).min().unwrap() - r).max(0) / z,
             (punkte.iter().map(|p| p.0).max().unwrap() + r).min(399) / z,
             (punkte.iter().map(|p| p.1).max().unwrap() + r).min(399) / z,
         );
-        let mut best: Option<(i32, f64)> = None;
+        let mut best: Option<(i32, f64, f64)> = None;
         for s in &kand {
-            if let Some((_, takte, _)) = self.weg(&[], start, s.ort, 0.0) {
-                if best.is_none_or(|(n, t)| takte < t || (takte == t && s.nr < n)) {
-                    best = Some((s.nr, takte));
-                }
+            let p = self.simulieren(start, leben, einzel, &[Ziel::Einheit(s.nr)]);
+            if p.fall.is_none() {
+                continue;
+            }
+            let w = self.wert(&p, einzel);
+            if w > ohne && best.is_none_or(|(nr, bw, _)| w > bw || (w == bw && s.nr < nr)) {
+                best = Some((s.nr, w, p.fall.unwrap_or(0.0)));
             }
         }
-        best
+        (best, ohne)
     }
 
     /// Wegpunkte einer Zellfolge: Zellmitten, wo die Richtung wechselt, hoechstens alle wegpunkt_abstand Felder einer
@@ -896,12 +935,15 @@ impl Gruppe {
             let leben: f64 = mitglieder.iter().map(|m| m.2).sum();
             let mut r = Rechner::neu(karte, &self.werte, &lage, self.spieler);
             self.plan = None;
-            match r.naechster_schuetze(mitte, leben) {
-                Some((nr, takte)) => {
-                    log.push(format!("gruppe tick {}: jage den naechsten erreichbaren Schuetzen {} ({:.0} Takte Weg)", tick, nr, takte));
+            let _ = (mitte, leben);
+            let (best, ohne) = r.bester_tausch(&mitglieder);
+            match best {
+                Some((nr, w, takte)) => {
+                    log.push(format!("gruppe tick {}: jage Schuetze {} - lohnt sich (Wert {:.0} gegen {:.0} ohne Jagd, {:.0} Takte)", tick, nr, w, ohne, takte));
                     self.jagd = nr;
                 }
                 None => {
+                    log.push(format!("gruppe tick {}: keine Jagd lohnt sich (ohne Jagd {:.0})", tick, ohne));
                     self.jagd = 0;
                     match self.folgeziel(&lage, alt, welt) {
                         Some(n) => {
@@ -1195,7 +1237,7 @@ mod tests {
     fn werte_text() -> String {
         String::from(
             "eichung 1\ntempo 12\nzelle 4\nrand 30\nsammel_r 6\nneu_nach 50\nwegpunkt_abstand 24\nneu_ab_feldern 8\nweg_nach 2\nnachsehen 20\n\
-             rest_min 0.05\nhorizont 5000\nschuetze 22 40\nband 22 45 60\nflach 10\ngroesse 19 4\ndps_gegen 0 20\narbeit 19 1500\nleben_max 19 300\n",
+             rest_min 0.05\nhorizont 5000\nschuetze 22 40\nband 22 45 60\nflach 10\ngroesse 19 4\ndps_gegen 0 20\narbeit 19 1500\nleben_max 19 300\ngold 22 10\ngold 24 10\neigen 24\n",
         )
     }
 
@@ -1433,6 +1475,27 @@ mod tests {
         assert!(letzter.art == LAUF && letzter.b < 202, "letzter Wegpunkt noerdlich der Kante y 202: {:?}", k);
         let stand_feld = r.ziel_feld(stand);
         assert_eq!((letzter.a, letzter.b), stand_feld, "der letzte Wegpunkt ist das Feld der Stand-Zelle {:?}: {:?}", stand, k);
+    }
+
+    #[test]
+    fn bogenschuetze_am_weg_lohnt_als_beute_probe58() {
+        // Daniel 23:44 ("den linken bogenschuetzen beim hinlaufen bekommen"): ein schwacher Bogenschuetze dicht neben dem Weg, sein Feuer kaum
+        // der Rede wert - ohne Goldpreise geht die Gruppe direkt zum Kornspeicher, mit ihnen nimmt sie ihn mit (10 Gold wie ein Speertraeger)
+        let mit = Werte::lesen(&werte_text().replace("band 22 45 60", "band 22 45 1")).unwrap();
+        let ohne = Werte::lesen(&werte_text().replace("band 22 45 60", "band 22 45 1").replace("eigen 24", "eigen 0")).unwrap();
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let mut welt = Welt::neu();
+        welt.einheiten = (0..7).map(|i| speer(10 + i, 100 + i, 100)).collect();
+        welt.einheiten.push(Einheit { leben: 300, ..bogen(50, 152, 148) });
+        welt.gebaeude = vec![Gebaeude { nr: 7, besitzer: 1, typ: 19, x: 200, y: 200, leben: 300, ..Default::default() }];
+        let m: Vec<_> = welt.einheiten.iter().filter(|e| e.besitzer == 2).map(|e| (e.nr, (e.x, e.y), e.leben as f64)).collect();
+        let bester = |w: &Werte| {
+            let lage = Gruppe::lage_aus(&welt, w, 2);
+            let mut r = Rechner::neu(&karte, w, &lage, 2);
+            r.planen(&m, 7)[0].folge.clone()
+        };
+        assert_eq!(bester(&ohne), vec![Ziel::Gebaeude(7)], "ohne Goldpreis lohnt der Umweg nicht");
+        assert_eq!(bester(&mit), vec![Ziel::Einheit(50), Ziel::Gebaeude(7)], "mit Goldpreis nimmt die Gruppe ihn mit");
     }
 
     #[test]
@@ -1726,20 +1789,20 @@ mod tests {
         welt.gebaeude.push(Gebaeude { nr: 8, besitzer: 1, typ: 32, x: 205, y: 215, leben: 200, ..Default::default() });
         let (_b6, log6) = g.takt(&welt, &karte, 21);
         assert_eq!(g.haupt, 8, "{:?}", log6);
-        // Kern 56 (Daniel 23:17): faellt das Hauptziel und steht ein erreichbarer Schuetze, jagt die Gruppe den mit dem kuerzesten Weg,
-        // nach seinem Tod den naechsten, erst dann wieder ein Gebaeude
-        welt.einheiten.push(bogen(60, 215, 225));
-        welt.einheiten.push(bogen(61, 300, 320));
+        // Kern 59 (Tausch, Daniel 23:44/23:47): faellt das Hauptziel, jagt die Gruppe einen Schuetzen nur, wenn das mehr wert ist als ohne
+        // Jagd - ein Bogenschuetze direkt neben ihr ja, einer weit weg nein (der Weg kostet mehr, als er bringt); dann das naechste Gebaeude
+        let eig: Vec<(i32, i32)> = welt.einheiten.iter().filter(|e| e.besitzer == 2).map(|e| (e.x, e.y)).collect();
+        let mitte = (eig.iter().map(|p| p.0).sum::<i32>() / eig.len() as i32, eig.iter().map(|p| p.1).sum::<i32>() / eig.len() as i32);
+        welt.einheiten.push(Einheit { leben: 300, ..bogen(60, mitte.0 + 2, mitte.1) });
+        welt.einheiten.push(bogen(61, (mitte.0 + 150).min(399), (mitte.1 + 150).min(399)));
         welt.gebaeude[1].leben = 0;
         let (_b7, log7) = g.takt(&welt, &karte, 22);
         assert_eq!(g.jagd, 60, "{:?}", log7);
-        assert!(log7.iter().any(|z| z.contains("jage den naechsten erreichbaren Schuetzen 60")), "{:?}", log7);
+        assert!(log7.iter().any(|z| z.contains("jage Schuetze 60 - lohnt sich")), "{:?}", log7);
         welt.einheiten.retain(|e| e.nr != 60);
-        let (_b8, log8) = g.takt(&welt, &karte, 23 + g.werte.weg_nach);
-        assert_eq!(g.jagd, 61, "{:?}", log8);
-        welt.einheiten.retain(|e| e.nr != 61);
         welt.gebaeude.push(Gebaeude { nr: 9, besitzer: 1, typ: 32, x: 150, y: 150, leben: 200, ..Default::default() });
-        let (_b9, log9) = g.takt(&welt, &karte, 30 + 2 * g.werte.weg_nach);
-        assert_eq!((g.jagd, g.haupt), (0, 9), "{:?}", log9);
+        let (_b8, log8) = g.takt(&welt, &karte, 23 + g.werte.weg_nach);
+        assert!(log8.iter().any(|z| z.contains("keine Jagd lohnt sich")), "{:?}", log8);
+        assert_eq!((g.jagd, g.haupt), (0, 9), "{:?}", log8);
     }
 }
