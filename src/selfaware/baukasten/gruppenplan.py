@@ -26,19 +26,18 @@ from selfaware.services import schussfeld as SF
 from selfaware.services import sicht as SI
 from selfaware.services import spielwerte as SW
 
-ZELLE = 4  # Felder je Zelle (wie schussfeld.ZELLE)
-RAND = 30  # Felder um Start und Ziele, in denen gesucht wird (Startwert)
+ZELLE = 4  # gemessen 17.11.2026 22:3x (Kern-Test echte_runde, Probe 42 Takt 1769): zelle 2 -> derselbe Plan in 20,8 ms, 4 -> derselbe in 5,0 ms, 8 -> anderer Plan (zu grob)
+RAND = 30  # gemessen 17.11.2026 22:3x (Probe 42 Takt 1769): rand 15/30/60 -> derselbe Plan (4,2/4,9/5,9 ms)
 EPS = 0.001  # ein Hauch Weglaenge, damit unter gleich sicheren Wegen der kuerzere gewinnt
 # gemessen 17.11.2026 21:00 (feuer_modell_pruefen.py, DD-Berichte/SAI/SAI_2026-11-15_bestand/feuer_modell_*.txt): wirklicher Lebensverlust der
 # Speertraeger / vorhergesagter in drei Partien 75.000/246.227, 75.000/200.480, 87.500/211.274 -> zusammen 237.500 / 657.981 = 0,36
 EICHUNG = 0.36
-SAMMEL_R = 6  # Startwert: so nah am Sammelpunkt gilt ein Mitglied als angekommen (Felder)
-SAMMEL_MAX = 600  # Startwert: so lange (Takte) wartet die Gruppe hoechstens auf Nachzuegler, wenn ein Plan sie leben laesst
+SAMMEL_R = 6  # gemessen (Lageprotokolle): angekommene Speertraeger 2-6 Felder vom Sammelpunkt (Probe 47 Takt 2698), 3 Felder (Probe 45 Takt 2743)
 NEU_NACH = 50  # Startwert: steht ein Mitglied untaetig, bekommt es seine Kette nach so vielen Takten noch einmal
 NEU_AB_FELDERN = 8  # Startwert: so weit muss ein Schuetze seit dem letzten Plan gezogen sein, damit der Kern neu rechnet
 # Probe 43 (Kern-Protokoll Takt 1105-1112: 17 und 18 Schuetzen im Wechsel, jeden Takt ein neuer Plan): so viele Takte darf ein Schuetze in der
 # Einheitenliste fehlen, bevor der Kern ihn vergisst (Startwert; Einheiten fehlen der Liste meist fuer einen Takt, spur.rs WEG_NACH)
-WEG_NACH = 5
+WEG_NACH = 2  # gemessen (Commit c7a91955, Probe 33): 66.471 Luecken von genau einem Takt in der Einheitenliste - 2 ueberbrueckt sie
 # Probe 45 (Sammelbefehl bei Takt 600, der Raid fuehrte die Speertraeger bis Takt 753 weiter, keiner kam an): so viele Takte nach einem
 # Befehl sieht der Kern nach, ob das Mitglied wirklich dorthin laeuft, sonst noch einmal (Startwert)
 NACHSEHEN = 20
@@ -311,7 +310,6 @@ def werte_text(typ=24, wissen=None):
         "zelle %d" % ZELLE,
         "rand %d" % RAND,
         "sammel_r %d" % SAMMEL_R,
-        "sammel_max %d" % SAMMEL_MAX,
         "neu_nach %d" % NEU_NACH,
         "wegpunkt_abstand %d" % SF.MAX_ABSTAND,
         "neu_ab_feldern %d" % NEU_AB_FELDERN,

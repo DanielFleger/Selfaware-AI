@@ -42,7 +42,6 @@ pub struct Werte {
     pub zelle: i32,
     pub rand: i32,
     pub sammel_r: i32,
-    pub sammel_max: i32,
     pub neu_nach: i32,
     pub wegpunkt_abstand: i32,
     pub neu_ab_feldern: i32,
@@ -82,7 +81,6 @@ impl Werte {
                 "zelle" => w.zelle = f(1)? as i32,
                 "rand" => w.rand = f(1)? as i32,
                 "sammel_r" => w.sammel_r = f(1)? as i32,
-                "sammel_max" => w.sammel_max = f(1)? as i32,
                 "neu_nach" => w.neu_nach = f(1)? as i32,
                 "wegpunkt_abstand" => w.wegpunkt_abstand = f(1)? as i32,
                 "neu_ab_feldern" => w.neu_ab_feldern = f(1)? as i32,
@@ -801,12 +799,26 @@ impl Gruppe {
                 if self.phase == Phase::Angriff && best.fall.is_none() {
                     // ueberlebt keinen Plan mehr: zurueck an den Sammelpunkt und auf mehr warten
                     self.phase = Phase::Sammeln;
-                    self.sammeln_seit = tick;
+                    self.sammeln_seit = -1;
                     log.push(format!("gruppe tick {}: kein Plan mit lebender Gruppe - zurueck sammeln", tick));
                 }
                 if vorher.as_ref() != Some(&best.folge) {
                     self.gegeben.clear();
                     self.sammel_fest = None;
+                }
+                // Probe 49: der Plan fuehrte spaeter links herum (Sammelpunkt (174, 250)), die Befehle gingen weiter nach (258, 262).
+                // Der feste Sammelpunkt bleibt nur, solange er auf dem ersten Weg des neuen Plans liegt
+                if let (Some(sf), Some(s0)) = (self.sammel_fest, best.schritte.first()) {
+                    let z = self.werte.zelle;
+                    let auf_weg = s0.zellen.iter().any(|c| {
+                        let m = (c.0 * z + z / 2, c.1 * z + z / 2);
+                        (m.0 - sf.0).abs().max((m.1 - sf.1).abs()) <= self.werte.sammel_r
+                    });
+                    if !auf_weg {
+                        log.push(format!("gruppe tick {}: Sammelpunkt {:?} liegt nicht auf dem neuen Weg - neu {:?}", tick, sf, best.sammel));
+                        self.sammel_fest = None;
+                        self.gegeben.clear();
+                    }
                 }
                 self.plan = Some(best);
             } else {
@@ -819,17 +831,20 @@ impl Gruppe {
         let r = Rechner::neu(karte, &self.werte, &lage, self.spieler);
         let mut befehle = Vec::new();
         if self.phase == Phase::Sammeln {
-            if self.sammeln_seit < 0 {
-                self.sammeln_seit = tick;
-            }
             let sammel = *self.sammel_fest.get_or_insert(plan.sammel);
-            let da = mitglieder.iter().filter(|m| (m.1 .0 - sammel.0).abs().max((m.1 .1 - sammel.1).abs()) <= self.werte.sammel_r).count();
-            // Probe 46: alle 7 liefen gemeinsam zum Sammelpunkt (Takt 896 bei (179,120), Ziel (258,262) - ~140 Felder, ~1700 Takte); die
-            // Wartezeit war nach 600 Takten um, bevor einer ankam. Sie laeuft erst, wenn der Erste da ist (dann wartet man auf Nachzuegler).
+            let ab = |m: &(i32, (i32, i32), f64)| (m.1 .0 - sammel.0).abs().max((m.1 .1 - sammel.1).abs());
+            let da = mitglieder.iter().filter(|m| ab(m) <= self.werte.sammel_r).count();
+            // Probe 46: die Wartezeit (fest 600) war um, bevor einer ankam. Grundgesetz P2.34: keine feste Wartezeit mehr - ist der Erste da,
+            // wartet die Gruppe so lange, wie der weiteste Nachzuegler nach dem gemessenen Lauftempo (tempo, spielwerte) noch braucht.
+            // sammeln_seit ist hier diese Frist (-1 = noch keiner da).
             if da == 0 {
-                self.sammeln_seit = tick;
+                self.sammeln_seit = -1;
+            } else if self.sammeln_seit < 0 {
+                let weg = mitglieder.iter().map(|m| (ab(m) - self.werte.sammel_r).max(0)).max().unwrap_or(0);
+                self.sammeln_seit = tick + (weg as f64 * self.werte.tempo).ceil() as i32;
+                log.push(format!("gruppe tick {}: erster am Sammelpunkt - Frist fuer Nachzuegler bis Takt {} ({} Felder)", tick, self.sammeln_seit, weg));
             }
-            let lange = tick - self.sammeln_seit >= self.werte.sammel_max;
+            let lange = self.sammeln_seit >= 0 && tick >= self.sammeln_seit;
             if plan.fall.is_some() && (da == mitglieder.len() || lange) {
                 self.phase = Phase::Angriff;
                 self.gegeben.clear();
@@ -994,7 +1009,7 @@ mod tests {
 
     fn werte_text() -> String {
         String::from(
-            "eichung 1\ntempo 12\nzelle 4\nrand 30\nsammel_r 6\nsammel_max 600\nneu_nach 50\nwegpunkt_abstand 24\nneu_ab_feldern 8\nweg_nach 5\nnachsehen 20\n\
+            "eichung 1\ntempo 12\nzelle 4\nrand 30\nsammel_r 6\nneu_nach 50\nwegpunkt_abstand 24\nneu_ab_feldern 8\nweg_nach 2\nnachsehen 20\n\
              rest_min 0.05\nhorizont 5000\nschuetze 22 40\nband 22 45 60\nflach 10\ngroesse 19 4\ndps_gegen 0 20\narbeit 19 1500\nleben_max 19 300\n",
         )
     }
@@ -1189,6 +1204,29 @@ mod tests {
     }
 
     #[test]
+    fn nachzuegler_frist_aus_dem_lauftempo() {
+        // P2.34: statt fester Wartezeit - der Erste ist da, der Letzte 10 Felder ausserhalb von sammel_r: Frist 10 x tempo (12) = 120 Takte
+        let w = werte();
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let mut welt = Welt::neu();
+        welt.einheiten = vec![speer(10, 100, 100), speer(11, 101, 100)];
+        welt.gebaeude = vec![Gebaeude { nr: 7, besitzer: 1, typ: 19, x: 200, y: 200, leben: 300, ..Default::default() }];
+        let mut g = Gruppe::neu(w, 7, 24, 2, 5);
+        g.takt(&welt, &karte, 1);
+        let s = g.sammel_fest.unwrap();
+        welt.einheiten[0].x = s.0;
+        welt.einheiten[0].y = s.1;
+        welt.einheiten[1].x = s.0 - 16; // 16 Felder weg, sammel_r 6 -> 10 Felder Weg
+        welt.einheiten[1].y = s.1;
+        let (_b, l) = g.takt(&welt, &karte, 100);
+        assert!(l.iter().any(|z| z.contains("Frist fuer Nachzuegler bis Takt 220")), "{:?}", l);
+        g.takt(&welt, &karte, 219);
+        assert_eq!(g.phase, Phase::Sammeln, "vor der Frist wird gewartet");
+        g.takt(&welt, &karte, 220);
+        assert_eq!(g.phase, Phase::Angriff, "Frist um");
+    }
+
+    #[test]
     fn mauer_sperrt_die_linie() {
         let w = werte();
         let mut geb = HashMap::new();
@@ -1222,6 +1260,15 @@ mod tests {
         let (b2, _) = g.takt(&welt, &karte, 2);
         assert!(b2.is_empty(), "derselbe Befehl nicht jeden Takt neu");
         // Probe 43: ein neuer Plan derselben Folge hatte jedes Mal einen anderen Sammelpunkt, keiner kam an - der Sammelpunkt bleibt fest
+        // Probe 49: liegt der feste Sammelpunkt nicht mehr auf dem Weg eines neuen Plans, gilt der neue
+        let mut g2 = Gruppe::neu(werte(), 7, 24, 2, 5);
+        g2.takt(&welt, &karte, 1);
+        g2.sammel_fest = Some((20, 20));
+        welt.einheiten.push(bogen(52, 120, 260)); // neuer Schuetze -> neuer Plan
+        let (_b, lneu) = g2.takt(&welt, &karte, 2);
+        welt.einheiten.retain(|e| e.nr != 52);
+        assert!(lneu.iter().any(|z| z.contains("liegt nicht auf dem neuen Weg")), "{:?}", lneu);
+        assert_ne!(g2.sammel_fest, Some((20, 20)));
         g.plan.as_mut().unwrap().sammel = (s.0 + 20, s.1 + 20);
         let (b2b, _) = g.takt(&welt, &karte, 2);
         assert!(b2b.iter().all(|(_, k, _)| k[0] == Auftrag { art: LAUF, a: s.0, b: s.1 }), "Sammelpunkt fest: {:?}", b2b);

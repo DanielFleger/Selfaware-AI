@@ -445,7 +445,7 @@ class RaidEinsatz:
 
 
 GRUPPE_RING = 28  # Kern 43 (crates/samurai-kern/src/gruppe.rs): nr = Hauptziel (Gebaeude), a = Einheitentyp, b = Spieler; 0 = aufloesen
-GRUPPE_AB = 49  # Kern 49: Werte ohne kandidaten/tiefe (ein aelterer Kern lehnt sie ab); Suche ohne feste Schuetzen-Grenze
+GRUPPE_AB = 50  # Kern 50: Werte ohne sammel_max (ein aelterer Kern verlangt es nicht, lehnt aber nichts ab - neue Frist erst ab 50)
 KORNSPEICHER = 19
 SPEERTRAEGER = 24
 
