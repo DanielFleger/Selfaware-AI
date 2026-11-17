@@ -31,12 +31,12 @@ RAND = 30  # gemessen 17.11.2026 22:3x (Probe 42 Takt 1769): rand 15/30/60 -> de
 EPS = 0.001  # ein Hauch Weglaenge, damit unter gleich sicheren Wegen der kuerzere gewinnt
 # gemessen 17.11.2026 21:00 (feuer_modell_pruefen.py, DD-Berichte/SAI/SAI_2026-11-15_bestand/feuer_modell_*.txt): wirklicher Lebensverlust der
 # Speertraeger / vorhergesagter in drei Partien 75.000/246.227, 75.000/200.480, 87.500/211.274 -> zusammen 237.500 / 657.981 = 0,36
-# Kern 56 (Daniel 17.11.2026 23:17 "ja gerne eichen"): neu gemessen getrennt nach Laufen und Stehen (feuer_eichung_phasen.py,
-# DD-Berichte/SAI/SAI_2026-11-15_bestand/eichung_phasen_probe50_53_54_55.txt, Grundlage die alte EICHUNG 0,36). Gemessen/vorhergesagt:
-# Probe 55 (die neueste und die einzige mit Durchspammen, Kern 55) laufend 41.690/25.441 = 1,64, stehend 10.340/6.515 = 1,59;
-# zusammen mit Probe 50, 53, 54 laufend 1,10 (113 Proben), stehend 2,13 (28 Proben). Nach P2.34 gilt die neueste Messung: Probe 55.
-EICHUNG = 0.590  # 0,36 x 1,64 - Feuer auf die laufende Gruppe
-EICHUNG_STEHT = 0.572  # 0,36 x 1,59 - Feuer auf die Gruppe, die am Ziel arbeitet
+# Kern 58 (Daniel 17.11.2026 23:39 "ja beides"): neu geeicht mit den drei neuesten Proben 55, 56, 57 (alle mit Durchspammen, Kern 55-57;
+# feuer_eichung_phasen.py, DD-Berichte/SAI/SAI_2026-11-15_bestand/eichung_phasen_probe55_56_57_flach55.txt, Grundlage EICHUNG 0,590 /
+# EICHUNG_STEHT 0,572). Gemessen/vorhergesagt laufend 147.710/112.267 = 1,32 (121 Proben: Probe 55 1,00, 56 1,67, 57 1,34), stehend
+# 17.780/14.701 = 1,21 (9 Proben: 55 0,97, 56 1,85). Vorher (Kern 56): nur Probe 55 -> 0,590 / 0,572; davor 0,36 aus drei Partien.
+EICHUNG = 0.776  # 0,590 x 1,32 - Feuer auf die laufende Gruppe
+EICHUNG_STEHT = 0.714  # 0,590 x 1,21 (das Werkzeug sagt mit EICHUNG voraus, ohne STEHT) - Feuer auf die Gruppe, die am Ziel arbeitet; nur 9 Proben
 STEHT = EICHUNG_STEHT / EICHUNG  # wie gruppe.rs Werte::steht: Feuer.an rechnet mit EICHUNG
 SAMMEL_R = 6  # gemessen (Lageprotokolle): angekommene Speertraeger 2-6 Felder vom Sammelpunkt (Probe 47 Takt 2698), 3 Felder (Probe 45 Takt 2743)
 NEU_NACH = 50  # Startwert: steht ein Mitglied untaetig, bekommt es seine Kette nach so vielen Takten noch einmal

@@ -26,14 +26,14 @@ G = {
 }
 
 
-def test_gruppe_erst_ab_kern_57_und_auf_den_naechsten_feindlichen_kornspeicher(tmp_path):
-    # Kern 57 (Probe 56): erst ab ihm waehlt die Gruppe die Angriffsseite frei - aeltere Kerne bekommen keine Gruppe
+def test_gruppe_erst_ab_kern_58_und_auf_den_naechsten_feindlichen_kornspeicher(tmp_path):
+    # Kern 58 (Probe 57): erst ab ihm stimmen flache Arten und Eichung der Werte - aeltere Kerne bekommen keine Gruppe
     k, pfad = FalscheLeitung(), tmp_path / "gruppe_werte.txt"
-    assert RB.gruppe_setzen(k, 56, G, 2, (100, 100), str(pfad), 5) is None
+    assert RB.gruppe_setzen(k, 57, G, 2, (100, 100), str(pfad), 5) is None
     assert k.auftraege == [] and not pfad.exists(), (
         "Probe 44: Kern 43 lehnte die Werte ab, Kern 44 behielt die alte Gruppe - erst ab 45 senden"
     )
-    assert RB.gruppe_setzen(k, 57, G, 2, (100, 100), str(pfad), 5) == (8, 71)
+    assert RB.gruppe_setzen(k, 58, G, 2, (100, 100), str(pfad), 5) == (8, 71)
     assert k.auftraege == [(28, 8, 24, 2, 5)]
     assert pfad.read_text(encoding="utf-8") == GP.werte_text(24)
 
@@ -182,3 +182,14 @@ def test_python_rechner_waehlt_wie_der_kern_ein_begehbares_feld_der_zelle():
     assert gelaende[f[1]][f[0]] == "." and 196 <= f[0] <= 199 and 276 <= f[1] <= 279, f
     assert max(abs(f[0] - 198), abs(f[1] - 278)) == 1, f
     assert r.ziel_feld((10, 10)) == (42, 42)
+
+
+def test_pennerhof_und_ausbildungsplaetze_halten_keine_pfeile_auf():
+    # Probe 57: mit dem Pennerhof (Art 55) als Wand sah der Kern an der Nordseite des Kornspeichers 4 statt 15 Schuetzen (21,9 statt 82,3 je
+    # Takt), gemessen verlor die Gruppe dort 87,2 je Takt. Daniel 23:39: die Ausbildungsplaetze (56-59) sind ebenso flach
+    from selfaware.services import sicht as SI
+
+    assert {55, 56, 57, 58, 59} <= SI.FLACH
+    text = GP.werte_text(24)
+    for art in (10, 55, 56, 57, 58, 59):
+        assert "flach %d" % art in text.splitlines(), art

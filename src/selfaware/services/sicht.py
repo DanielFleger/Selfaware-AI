@@ -36,8 +36,12 @@ TIERE = {44, 45, 46, 47, 48, 49, 51, 52, 62, 67, 68, 69}
 SICHT = 160                      # Feinmass (acquireShootTarget 0x0054B0D0)
 RATE_FREI, RATE_ZU = 1.352, 0.070
 HALTUNG_RADIUS = {0: 0, 1: 5, 2: 25}     # Felder (stanceBasedRange 0x28 / 200 Feinmass)
-FLACH = {10, 30, 31, 32, 33, 67}         # Lagerplatz, Felder (vermutet flach); 67 Fallgrube: ein Loch sperrt keinen Pfeil, und
-#                                         feindliche Gruben sind verborgen (FAIRNESS F12) - nachgetragen 11.11. 21:45
+FLACH = {10, 30, 31, 32, 33, 55, 56, 57, 58, 59, 67}   # Lagerplatz, Felder (vermutet flach); 67 Fallgrube: ein Loch sperrt keinen
+#                                         Pfeil, und feindliche Gruben sind verborgen (FAIRNESS F12) - nachgetragen 11.11. 21:45.
+#   55 Pennerhof (BT_CAMPGROUND) - gemessen 17.11.2026 Probe 57: an seiner Nordseite verlor die Gruppe 87,2 Leben je Takt (Takt 3292-3480),
+#      mit dem Pennerhof als Wand rechnete der Kern 21,9 (11 von 15 Schuetzen verdeckt), ohne ihn 82,3.
+#   56-59 Ausbildungsplaetze von Kaserne und Soeldnerposten (BT_PARADEGROUND2-5) - Daniel 17.11.2026 23:39 "wird auch der lagerplatz bei
+#      soeldner und ausbildungsposten als flache gesehen wie er auch ist?"; begehbar gemessen 11.11. (wegkarte.als_gelaende: 48 von 50 Feldern)
 ERHOEHT = {41, 45, 46, 74, 75, 76, 77, 78}
 # Zielwahl der Schuetzen (acquireShootTarget 0x0054B0D0, L78): jeder Schuetze schiesst auf EIN Ziel, das mit dem kleinsten
 # Wert; ein noch von niemandem beschossenes Ziel nimmt er, wenn sein Wert unter dem 1,5-fachen des besten liegt (Feuer

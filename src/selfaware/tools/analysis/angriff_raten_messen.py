@@ -30,7 +30,7 @@ import selfaware.tools.checks.entdeckung_pruefen as P
 GJ = os.path.join(_workspace.VILLAGE_STUDIO, 'lib', 'gebaeude.json')
 GROESSE = {int(v["laufzeit"]): int(v["b"]) for v in json.load(open(GJ, encoding="utf-8"))["gebaeude"].values()
            if isinstance(v, dict) and v.get("laufzeit")}
-FLACH = {10, 30, 31, 32, 33}                     # Lagerplatz, Getreide-, Hopfen-, Apfelplantage, Milchviehhof (vermutet flach)
+from selfaware.services.sicht import FLACH  # noqa: E402 - eine Stelle fuer flache Arten (GG 161; vorher eigene Kopie ohne 55-59, 67)
 ERHOEHT = {41, 45, 46, 74, 75, 76, 77, 78}       # wie assassinen.Einzeln.ERHOEHT
 
 
