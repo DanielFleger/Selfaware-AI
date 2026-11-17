@@ -647,6 +647,8 @@ pub struct Gruppe {
     gesehen: HashMap<i32, (Schuetze, i32)>,
     /// Sammelpunkt fuer diese Folge - fest, bis sich die Folge aendert (Probe 43: er wanderte mit jedem neuen Plan, keiner kam an)
     sammel_fest: Option<(i32, i32)>,
+    /// zuletzt gesehene Mitglieder und ihr Takt (Probe 51: 6/7 im Wechsel)
+    mitglieder_gesehen: HashMap<i32, ((i32, (i32, i32), f64), i32)>,
     /// kleinster Abstand der Gruppenmitte zum Ziel im Angriff (Probe 50: die Gruppe lief 90 Felder zurueck, niemand merkte es)
     naechst: Option<(Ziel, i32, bool)>,
     pub phase: Phase,
@@ -693,7 +695,7 @@ pub fn ab_hier(kette: &[Auftrag], ort: (i32, i32), r: i32, ziel: Option<(i32, i3
 
 impl Gruppe {
     pub fn neu(werte: Werte, haupt: i32, typ: i32, spieler: i32, auftraggeber: i32) -> Self {
-        Gruppe { werte, typ, spieler, auftraggeber, haupt, plan: None, signatur: Vec::new(), plan_orte: HashMap::new(), gesehen: HashMap::new(), sammel_fest: None, naechst: None, phase: Phase::Sammeln, sammeln_seit: -1,
+        Gruppe { werte, typ, spieler, auftraggeber, haupt, plan: None, signatur: Vec::new(), plan_orte: HashMap::new(), gesehen: HashMap::new(), sammel_fest: None, mitglieder_gesehen: HashMap::new(), naechst: None, phase: Phase::Sammeln, sammeln_seit: -1,
                  gegeben: HashMap::new() }
     }
 
@@ -766,7 +768,15 @@ impl Gruppe {
                 }
             }
         }
-        let mitglieder = self.mitglieder(welt);
+        // Probe 51 (Takt 2453/2454, 2474/2475: 6 und 7 Mitglieder im Wechsel, jedes Mal ein neuer Plan): wie bei den Schuetzen zaehlt ein
+        // Mitglied, das weniger als weg_nach Takte in der Liste fehlt, mit seinem letzten Stand weiter
+        for m in self.mitglieder(welt) {
+            self.mitglieder_gesehen.insert(m.0, (m, tick));
+        }
+        let weg_nach = self.werte.weg_nach;
+        self.mitglieder_gesehen.retain(|_, (_, t)| tick - *t <= weg_nach);
+        let mut mitglieder: Vec<(i32, (i32, i32), f64)> = self.mitglieder_gesehen.values().map(|x| x.0).collect();
+        mitglieder.sort_by_key(|m| m.0);
         if mitglieder.is_empty() {
             return (Vec::new(), log);
         }
@@ -1243,6 +1253,24 @@ mod tests {
         assert_eq!(g.phase, Phase::Sammeln, "vor der Frist wird gewartet");
         g.takt(&welt, &karte, 220);
         assert_eq!(g.phase, Phase::Angriff, "Frist um");
+    }
+
+    #[test]
+    fn mitglied_fehlt_einen_takt_kein_neuer_plan() {
+        // Probe 51: 6/7 Mitglieder im Wechsel -> jeden Takt ein neuer Plan
+        let w = werte();
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let mut welt = Welt::neu();
+        welt.einheiten = (0..3).map(|i| speer(10 + i, 100 + i, 100)).collect();
+        welt.gebaeude = vec![Gebaeude { nr: 7, besitzer: 1, typ: 19, x: 200, y: 200, leben: 300, ..Default::default() }];
+        let mut g = Gruppe::neu(w, 7, 24, 2, 5);
+        g.takt(&welt, &karte, 1);
+        let weg = welt.einheiten.remove(1);
+        let (_b, l) = g.takt(&welt, &karte, 2);
+        assert!(!l.iter().any(|z| z.contains("Plan neu")), "{:?}", l);
+        welt.einheiten.push(weg);
+        let (_b, l) = g.takt(&welt, &karte, 3);
+        assert!(!l.iter().any(|z| z.contains("Plan neu")), "{:?}", l);
     }
 
     #[test]
