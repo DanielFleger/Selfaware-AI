@@ -1,0 +1,11 @@
+{
+  "zweck": "Wert je Gebaeudeart in Gold fuer die Tausch-Rechnung des Gruppenangriffs (Kern 60) - was dem Gegner fehlt, nicht die Baukosten",
+  "herkunft": "VORSCHLAG (Claude, nicht gemessen), von Daniel 18.11.2026 00:06 angefordert ('mache aber bitte einen vorschlag') und zum Lauf freigegeben. Daniel 17.11. 23:56/00:04: Markt mindestens 50 Gold ('je mehr gold der gegner hat desto wertvoller' - Gegnergold ist verborgen, darum fest); Kornspeicher 'x gold + beliebtheit und verkaufswert locker', 'viel hoeher ansetzen'.",
+  "messungen_dazu": "Baukosten im Spiel (0x01124CF4, 17.11. 23:50): Kornspeicher 5 Holz, Markt 0, Huette 5 Holz, Holzfaeller 5 Holz; ein Speertraeger/Bogenschuetze kostet 10 Gold (spielwerte_gold_20261117.json)",
+  "wert": {"19": 100, "26": 50, "1": 20},
+  "namen": {"19": "Kornspeicher (Vorschlag: doppelter Markt wegen Verkaufswert der Nahrung und Beliebtheit)", "26": "Marktplatz (Daniels Mindestwert)", "1": "Huette (Vorschlag: Wohnraum, zwei Einheiten wert)"},
+  "sonstige": 10,
+  "sonstige_grund": "Vorschlag: andere Gebaeude so viel wie eine Einheit (Baukosten 5 Holz waeren fast nichts); Arten in kein_folgeziel (Mauern, Tuerme, Pennerhof ...) zaehlen nie",
+  "nie": [55, 51, 56, 57, 58, 59],
+  "nie_grund": "Pennerhof, Lagerfeuer, Ausbildungsplaetze: kein Gebaeude, das dem Gegner fehlt (Probe 59: Pennerhof als Folgeziel, die Gruppe blieb im Feuer stehen)"
+}

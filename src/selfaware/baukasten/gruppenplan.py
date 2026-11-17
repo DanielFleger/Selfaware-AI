@@ -53,6 +53,34 @@ def _gold():
 
 
 GOLD = _gold()
+
+
+def _gebaeude_werte():
+    """Kern 60: Wert je Gebaeudeart in Gold (data/research/gebaeude_werte_gold.json - Vorschlag mit Daniels Freigabe 18.11. 00:06, nicht
+    gemessen): {"wert": {art: gold}, "sonstige": gold, "nie": [arten]}. Fehlt die Datei, bricht das Laden ab."""
+    import json
+    import os
+
+    from selfaware import workspace
+
+    d = json.load(open(os.path.join(workspace.DATA, "gebaeude_werte_gold.json"), encoding="utf-8"))
+    return (
+        {int(t): float(g) for t, g in d["wert"].items()},
+        float(d["sonstige"]),
+        {int(t) for t in d["nie"]},
+    )
+
+
+GEBAEUDE_WERT, GEBAEUDE_SONSTIGE, GEBAEUDE_NIE = _gebaeude_werte()
+
+
+def gebaeude_wert(art):
+    """Wert der Gebaeudeart in Gold fuer die Tausch-Rechnung (0 = nie ein Ziel)."""
+    if art in GEBAEUDE_NIE:
+        return 0.0
+    return GEBAEUDE_WERT.get(art, GEBAEUDE_SONSTIGE)
+
+
 SAMMEL_R = 6  # gemessen (Lageprotokolle): angekommene Speertraeger 2-6 Felder vom Sammelpunkt (Probe 47 Takt 2698), 3 Felder (Probe 45 Takt 2743)
 NEU_NACH = 50  # Startwert: steht ein Mitglied untaetig, bekommt es seine Kette nach so vielen Takten noch einmal
 NEU_AB_FELDERN = 8  # Startwert: so weit muss ein Schuetze seit dem letzten Plan gezogen sein, damit der Kern neu rechnet
@@ -267,6 +295,10 @@ class Rechner:
                 g = GOLD.get(self.typ, 0)
                 if g:  # Kern 59: der getoetete Schuetze zaehlt mit seinem Goldpreis (wie gruppe.rs simulieren)
                     beute += GOLD.get(self.L.get(k[1], {}).get("typ"), 0) / g
+            if k[0] == "g" and GOLD.get(
+                self.typ, 0
+            ):  # Kern 60: das zerstoerte Gebaeude zaehlt mit seinem Wert
+                beute += gebaeude_wert(self.G.get(k[1], {}).get("typ")) / GOLD[self.typ]
             ort = self._ort(k)
         return Plan(folge, schritte, t, leben, sammel, beute)
 
@@ -388,8 +420,12 @@ def werte_text(typ=24, wissen=None):
         lm = WK.gebaeude_leben_max(gt)
         if lm:
             z.append("leben_max %d %g" % (gt, lm))
-        if gt not in AS.WERT:
+        if gt not in AS.WERT or gt in GEBAEUDE_NIE:
             z.append(
                 "kein_folgeziel %d" % gt
-            )  # nur Ziele mit Wert (dieselbe Liste wie Assassinen und Raid)
+            )  # nur Ziele mit Wert (dieselbe Liste wie Assassinen und Raid); Kern 60: Pennerhof u. a. nie
+        elif gebaeude_wert(gt) > 0:
+            z.append(
+                "wert_gebaeude %d %g" % (gt, gebaeude_wert(gt))
+            )  # Kern 60: Tausch-Wert des Gebaeudes
     return "\n".join(z) + "\n"
