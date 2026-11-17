@@ -1226,9 +1226,9 @@ mod tests {
         }
     }
 
-    #[test]
-    fn echte_runde_probe42_rechenzeit_und_gleicher_plan_wie_python() {
-        let text = include_str!("../tests/daten/gruppe_probe42_t1769.txt");
+    /// Testdaten aus gruppe_fixture.py: Werte, Karte, Lage, Mitglieder, Hauptziel, bester Plan des Python-Rechners
+    #[allow(clippy::type_complexity)]
+    fn fixture(text: &str) -> (Werte, Ausschnitt, Lage, Vec<(i32, (i32, i32), f64)>, i32, String) {
         let mut werte_text = String::new();
         let (mut schuetzen, mut haeuser, mut m) = (Vec::new(), HashMap::new(), Vec::new());
         let (mut haupt, mut python, mut x0, mut y0) = (0, String::new(), 0, 0);
@@ -1257,9 +1257,47 @@ mod tests {
                 _ => {}
             }
         }
-        let w = Werte::lesen(&werte_text).unwrap();
-        let karte = Ausschnitt { x0, y0, link, geb };
-        let lage = Lage { schuetzen, haeuser };
+        (Werte::lesen(&werte_text).unwrap(), Ausschnitt { x0, y0, link, geb }, Lage { schuetzen, haeuser }, m, haupt, python)
+    }
+
+    /// Mess-Werkzeug (Probe 57, Daniel 23:28 "Ja, Seite festlegen"): plant auf einer echten Runde und zeigt je Seite des Hauptziels das
+    /// Feuer an der Stand-Zelle. Nur auf Abruf: GRUPPE_FIXTURE=<datei> cargo test --release seiten_aus_fixture -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn seiten_aus_fixture() {
+        let pfad = std::env::var("GRUPPE_FIXTURE").expect("GRUPPE_FIXTURE fehlt");
+        let text = std::fs::read_to_string(&pfad).unwrap();
+        let (w, karte, lage, m, haupt, python) = fixture(&text);
+        let mut r = Rechner::neu(&karte, &w, &lage, 2);
+        let p = r.planen(&m, haupt);
+        eprintln!("Python bester: {}", python);
+        for x in p.iter().take(5) {
+            eprintln!("Kern: {} | Wert {:.0}", x.text(), r.wert(x, m.iter().map(|q| q.2).fold(1.0, f64::max)));
+        }
+        let direkt = p.iter().find(|x| x.folge == vec![Ziel::Gebaeude(haupt)]).unwrap();
+        let z = &direkt.schritte[0].zellen;
+        eprintln!("direkt: Stand-Zelle {:?} (Mitte {:?}), Weg {:?}", z[z.len() - 2], r.mitte(z[z.len() - 2]), z);
+        let zo = r.ort(Ziel::Gebaeude(haupt)).unwrap();
+        let ziele = r.ziel_zellen(Ziel::Gebaeude(haupt), zo);
+        let mut rand: Vec<(i32, i32)> = Vec::new();
+        for c in &ziele {
+            for &(_, dx, dy) in RICHTUNG.iter() {
+                let n = (c.0 + dx, c.1 + dy);
+                if !ziele.contains(&n) && !rand.contains(&n) {
+                    rand.push(n);
+                }
+            }
+        }
+        rand.sort();
+        for c in rand {
+            let mitte = r.mitte(c);
+            eprintln!("Stand-Zelle {:?} Mitte {:?}: Feuer je Takt {:.1}, frei {}", c, mitte, r.feuer_an(&[], mitte, None), r.zelle_frei(c));
+        }
+    }
+
+    #[test]
+    fn echte_runde_probe42_rechenzeit_und_gleicher_plan_wie_python() {
+        let (w, karte, lage, m, haupt, python) = fixture(include_str!("../tests/daten/gruppe_probe42_t1769.txt"));
         let t0 = std::time::Instant::now();
         let mut r = Rechner::neu(&karte, &w, &lage, 2);
         let p = r.planen(&m, haupt);
