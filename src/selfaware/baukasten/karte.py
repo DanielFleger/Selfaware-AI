@@ -261,7 +261,7 @@ KARTE = {
         ),
         _m(
             "Weltbild des Kerns",
-            "kern/welt.rs kern/beschuss.rs kern/feuer.rs kern/waechter.rs game/kern_leitung.py",
+            "kern/welt.rs kern/beschuss.rs kern/feuer.rs kern/waechter.rs kern/spur.rs game/kern_leitung.py",
         ),
         _m(
             "Dienste",

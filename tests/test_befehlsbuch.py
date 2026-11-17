@@ -169,3 +169,20 @@ def test_ziel_tot_ist_spiel_ziel_noch_da_bleibt_unerklaert():
     assert [c["klasse"] for c in EW.aenderungen([a, weg], [])] == ["SPIEL (Ziel tot)"]
     noch_da = (300, weg[1], weg[2] + [feind])  # Gegenprobe: das alte Ziel lebt noch
     assert [c["klasse"] for c in EW.aenderungen([a, noch_da], [])] == ["UNERKLAERT"]
+
+
+def test_spur_lesen_ab_der_partie_mit_treffern_bis_zur_naechsten(tmp_path):
+    """Kern 40 (17.11.2026): die Spur je Takt. Gelesen ab der Stelle im Befehlsbuch, bis zur naechsten Partie; ein Treffer nennt den Schuetzen."""
+    p = tmp_path / "samurai_spur.log"
+    p.write_text("1 5 2 3 1 1 1 0 0 0 0 0 0 0 100 0 0\n", encoding="utf-8")  # alte Partie
+    ab = p.stat().st_size
+    with open(p, "a", encoding="utf-8") as f:
+        f.write("spur epoche 2 tick 1\n")
+        f.write("10 5 2 3 10 10 1 0 0 0 0 0 0 0 100 0 0\n")
+        f.write("12 5 2 3 10 10 1 0 0 0 0 0 0 0 90 0 0 | treffer 10 von [9]\n")
+        f.write("13 5 weg\n")
+        f.write("spur epoche 3 tick 1\n")
+        f.write("2 5 2 3 1 1 1 0 0 0 0 0 0 0 100 0 0\n")
+    s = EW.spur_lesen(str(p), ab, {5})
+    assert [t for t, _n, _x in s] == [10, 12, 13]
+    assert "treffer 10 von [9]" in s[1][2] and "weg" in s[2][2]

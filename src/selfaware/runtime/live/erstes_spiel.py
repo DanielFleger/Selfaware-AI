@@ -438,7 +438,11 @@ def phase1(plan, tempo, mit_posten=True):
         from selfaware.telemetry import befehlsbuch as _BB1
         _kern_log1 = os.path.join(_SPIEL_B1, "ucp", "villagestudio", "samurai_kern.log")
         _BB1.open_book(os.path.join(D, "befehle_%s_vorlauf%s.jsonl" % (time.strftime("%Y%m%d_%H%M%S"), LAUF_ENDUNG)), kern_log=_kern_log1,
-                       kern_ab=os.path.getsize(_kern_log1) if os.path.exists(_kern_log1) else None, spieler=SP, ab="phase1")
+                       kern_ab=os.path.getsize(_kern_log1) if os.path.exists(_kern_log1) else None, spieler=SP, ab="phase1",
+                       # 17.11.2026 (Kern 40, Daniel 18:05 "Ja, bauen"): Spur aller Einheiten je Takt, ab dieser Stelle
+                       spur_log=os.path.join(_SPIEL_B1, "ucp", "villagestudio", "samurai_spur.log"),
+                       spur_ab=os.path.getsize(os.path.join(_SPIEL_B1, "ucp", "villagestudio", "samurai_spur.log"))
+                       if os.path.exists(os.path.join(_SPIEL_B1, "ucp", "villagestudio", "samurai_spur.log")) else 0)
     except Exception as ex_bb1:
         schreib("Befehlsbuch in der Eroeffnung NICHT offen: %r" % (ex_bb1,))
     # 11.10. (Nomade, Instanz 4): manche Starts ohne Gegner-Lord (Burgvariante) oder auf dem anderen Startplatz - dann

@@ -20,6 +20,7 @@ mod waechter;
 mod wege;
 mod welt;
 mod ausweichen;
+mod spur;
 
 use std::fs::OpenOptions;
 use std::io::Write;
@@ -32,7 +33,7 @@ use haende::{Anspruch, Auftrag, Blick, Buch};
 use waechter::{Ereignis, Waechter};
 use welt::Welt;
 
-pub const VERSION: u32 = 39;   // 39 (16.11.2026, #365): Angriff auf eine Einheit, den der Kern wiederholt (Art 25, Lord); 38 (16.11.2026, #362): ein Gebaeudeangriff an eine stehende Einheit ist kein Doppelt (Speertraeger stehen in Zustand 2); 37 (15.11.2026, #359): brennendes Gebaeude loest das Folgeziel aus; 36 (15.11.2026, #359): Folgeziel im Takt der Zerstoerung (Art 23/24); 35 (15.11.2026, B-184): Plaetze beim Partiewechsel leeren (2 SamurAIs); 34 (15.11.2026, B-184): Sperre und Schwaerzung nach SamurAIs Plaetzen statt dem Platz des Menschen; 33 (15.11.2026, S160): kaputter Auftragsring (Lese vor Schreib) wird geheilt; 32 (15.11.2026, S159): Wegpunktkette mit Angriff am Ende (Art 20-22); 31 (15.11.2026, S156): am Laufziel (AM_LAUFZIEL) nichts durchsetzen; 30 (15.11.2026, S155): Laufauftrag durchsetzen (Art 18) ausser gegen den erlaubten Gegner (Art 19); 29 (14.11.2026, S148): Gebiet des Wegnetzes je Einheit (Aufbau 8); 28 (14.11.2026, S143): field320_0x413 je eigener Einheit (Aufbau 7); 27 (14.11.2026, S139): Filterfelder des Marschbefehls je eigener Einheit (Aufbau 6); 26 (13.11.2026, S123): Gebaeudeangriff wirkt ueber das Ziel der Gruppe
+pub const VERSION: u32 = 40;   // 40 (17.11.2026): Spur aller Einheiten je Takt (spur.rs, samurai_spur.log); 39 (16.11.2026, #365): Angriff auf eine Einheit, den der Kern wiederholt (Art 25, Lord); 38 (16.11.2026, #362): ein Gebaeudeangriff an eine stehende Einheit ist kein Doppelt (Speertraeger stehen in Zustand 2); 37 (15.11.2026, #359): brennendes Gebaeude loest das Folgeziel aus; 36 (15.11.2026, #359): Folgeziel im Takt der Zerstoerung (Art 23/24); 35 (15.11.2026, B-184): Plaetze beim Partiewechsel leeren (2 SamurAIs); 34 (15.11.2026, B-184): Sperre und Schwaerzung nach SamurAIs Plaetzen statt dem Platz des Menschen; 33 (15.11.2026, S160): kaputter Auftragsring (Lese vor Schreib) wird geheilt; 32 (15.11.2026, S159): Wegpunktkette mit Angriff am Ende (Art 20-22); 31 (15.11.2026, S156): am Laufziel (AM_LAUFZIEL) nichts durchsetzen; 30 (15.11.2026, S155): Laufauftrag durchsetzen (Art 18) ausser gegen den erlaubten Gegner (Art 19); 29 (14.11.2026, S148): Gebiet des Wegnetzes je Einheit (Aufbau 8); 28 (14.11.2026, S143): field320_0x413 je eigener Einheit (Aufbau 7); 27 (14.11.2026, S139): Filterfelder des Marschbefehls je eigener Einheit (Aufbau 6); 26 (13.11.2026, S123): Gebaeudeangriff wirkt ueber das Ziel der Gruppe
 
 /// DAT_UnitsState 0x01387F38: +0 maxUnitCount; Einheiten-Array ab +0x614 = 0x0138854C, je Einheit 1.168 Byte, 2.500 Plaetze
 const UNITS_STATE: usize = 0x0138_7F38;
@@ -91,6 +92,8 @@ struct Zustand {
     graben_zahl: (u32, u32),
     beschuss: Option<beschuss::Wache>,
     feuer: Option<feuer::Wache>,
+    /// 17.11.2026: Spur aller Einheiten je Takt (spur.rs) - nur fuer die Auswertung nach der Partie, nie fuer Entscheidungen
+    spur: Option<spur::Spur>,
     letzte_zeile: i32,
     letzter_takt: Option<Instant>,
     /// P5: Takt des letzten Gruppenbefehls vom Kern (logik.lua darf in diesem Takt keinen eigenen absetzen)
@@ -108,6 +111,7 @@ static ZUSTAND: Mutex<Zustand> = Mutex::new(Zustand {
     graben_zahl: (0, 0),
     beschuss: None,
     feuer: None,
+    spur: None,
     letzte_zeile: -1,
     letzter_takt: None,
     sendetakt: -1,
@@ -493,6 +497,21 @@ fn leitung_schreiben(z: &mut Zustand, tick: i32) {
     }
 }
 
+/// 17.11.2026: Spur aller Einheiten (spur.rs) - je Takt die Zeilen der Einheiten, die sich geaendert haben, in eine eigene Datei.
+fn spur_takt(z: &mut Zustand, tick: i32) {
+    let zz = &mut *z;
+    let text = zz.spur.get_or_insert_with(spur::Spur::neu).takt(&zz.welt, tick);
+    if !text.is_empty() {
+        spur_schreiben(&text);
+    }
+}
+
+fn spur_schreiben(text: &str) {
+    if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(spur::DATEI) {
+        let _ = f.write_all(text.as_bytes());
+    }
+}
+
 fn ort(feld: usize) -> String {
     Welt::feld_xy(feld).map_or(format!("Feld {}", feld), |(x, y)| format!("({},{})", x, y))
 }
@@ -534,6 +553,7 @@ fn takt(tick: i32, spieler: i32) -> i32 {
             ausweichen_takt(&mut z, tick);
             haende_takt(&mut z, tick);
             leitung_schreiben(&mut z, tick);
+            spur_takt(&mut z, tick);
         }
         Ereignis::Epoche { von, nach } => {
             if let Some(Some(l)) = &z.leitung {
@@ -567,6 +587,10 @@ fn takt(tick: i32, spieler: i32) -> i32 {
             if let Some(w) = z.feuer.as_mut() {
                 w.leeren();
             }
+            if let Some(s) = z.spur.as_mut() {
+                s.leeren();
+            }
+            spur_schreiben(&format!("spur epoche {} tick {}\n", z.waechter.epoche, nach));
             z.welt.lesen();
             let g = z.welt.graben_lesen();
             schreibe(&format!("graben tick {}: Aufnahme der Epoche - geplant {} ausgehoben {}", tick, g.geplant, g.ausgehoben));

@@ -89,6 +89,57 @@ def kern_lesen(pfad, ab, einheiten=None):
     return out
 
 
+def spur_lesen(pfad, ab, einheiten=None):
+    """[(tick, nr, text)] of the core's unit track (samurai_spur.log, core 40) from byte ab until the next game ("spur epoche" after data).
+    Only observation: it shows what a unit did tick by tick and who hit it - it never explains a change by itself."""
+    out = []
+    if not pfad or ab is None or not os.path.exists(pfad):
+        return out
+    daten = False
+    with io.open(pfad, encoding="utf-8", errors="replace") as f:
+        f.seek(ab)
+        for zeile in f:
+            w = zeile.split()
+            if not w:
+                continue
+            if w[0] == "spur":
+                if daten:
+                    break  # the next game begins
+                continue
+            if not (w[0].isdigit() and len(w) > 2):
+                continue
+            daten = True
+            nr = int(w[1])
+            if einheiten is not None and nr not in einheiten:
+                continue
+            if w[2] == "weg":
+                out.append((int(w[0]), nr, "weg (gestorben oder verschwunden)"))
+                continue
+            treffer = zeile.split("|", 1)[1].strip() if "|" in zeile else ""
+            out.append(
+                (
+                    int(w[0]),
+                    nr,
+                    "(%s,%s) Zustand %s Spielziel (%s,%s,%s) Lauf (%s,%s) Ladung %s Arbeitsplatz %s Leben %s%s"
+                    % (
+                        w[4],
+                        w[5],
+                        w[6],
+                        w[7],
+                        w[8],
+                        w[9],
+                        w[10],
+                        w[11],
+                        w[12],
+                        w[13],
+                        w[14],
+                        (" " + treffer) if treffer else "",
+                    ),
+                )
+            )
+    return out
+
+
 def buch_ereignisse(eintraege, einheiten=None):
     """[(tick or None, nr, kind, text)] from command book lines."""
     out = []
@@ -321,6 +372,9 @@ def main(argv=None):
         for t, n, text in kern_lesen(kopf.get("kern_log"), kopf.get("kern_ab"), filt)
     ]
     alle = aenderungen(runden, ereignisse)
+    spur = [] if a.pruefen else spur_lesen(kopf.get("spur_log"), kopf.get("spur_ab"), nummern)
+    if not a.pruefen and not spur:
+        print("KEINE Spur je Takt (samurai_spur.log, ab Kern 40) - nur ein Bild je Lenker-Runde")
     if a.pruefen:
         unsere = gefuehrt(absichten, ereignisse)
         alle = [c for c in alle if c["nr"] in unsere]
@@ -336,7 +390,8 @@ def main(argv=None):
         return 0
     for nr in sorted(nummern):
         print("== Einheit %d" % nr)
-        for z in zeitleiste(runden, absichten, ereignisse, nr, a.von, a.bis):
+        eigene_spur = [(t, n, "SPUR", text) for t, n, text in spur if n == nr]
+        for z in zeitleiste(runden, absichten, ereignisse + eigene_spur, nr, a.von, a.bis):
             print(z)
         for c in alle:
             if (
