@@ -445,7 +445,7 @@ class RaidEinsatz:
 
 
 GRUPPE_RING = 28  # Kern 43 (crates/samurai-kern/src/gruppe.rs): nr = Hauptziel (Gebaeude), a = Einheitentyp, b = Spieler; 0 = aufloesen
-GRUPPE_AB = 47  # Kern 47: Werte mit nachsehen, Wartezeit ab dem Ersten am Sammelpunkt (Probe 46); ein aelterer Kern lehnt neue Werte ab
+GRUPPE_AB = 48  # Kern 48: folgt-Pruefung am Zielgebaeude (Probe 47: Kern 47 schickte die Gruppe im Feuer zurueck); aelterer Kern: nicht setzen
 KORNSPEICHER = 19
 SPEERTRAEGER = 24
 

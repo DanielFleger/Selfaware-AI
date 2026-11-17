@@ -664,14 +664,38 @@ pub type Befehle = Vec<(i32, Vec<Auftrag>, bool)>;
 
 /// Folgt die Einheit dieser Kette? Ihr Laufziel liegt hoechstens r Felder neben einem Wegpunkt der Kette, oder sie greift das Ziel am
 /// Ende an. Probe 45: der Sammelbefehl kam bei Takt 600, der Raid fuehrte sie bis Takt 753 weiter - keiner lief je zum Sammelpunkt.
-pub fn folgt(e: &crate::welt::Einheit, kette: &[Auftrag], r: i32) -> bool {
+/// ziel: Ort und Halbmesser des Ziels am Ende - Probe 47: beim Gebaeudeangriff traegt das Spiel kein Zielgebaeude ein (0), das Laufziel
+/// zeigt aufs Gebaeude (223, 304); die Pruefung hielt das fuer "folgt nicht" und schickte alle an den Anfang der Kette zurueck, ins Feuer.
+pub fn folgt(e: &crate::welt::Einheit, kette: &[Auftrag], r: i32, ziel: Option<((i32, i32), i32)>) -> bool {
     let lauf = (e.laufx as i32, e.laufy as i32);
+    if let Some((o, halb)) = ziel {
+        if (lauf.0 - o.0).abs().max((lauf.1 - o.1).abs()) <= r + halb {
+            return true;
+        }
+    }
     kette.iter().any(|a| match a.art {
         LAUF => (lauf.0 - a.a).abs().max((lauf.1 - a.b).abs()) <= r,
         ANGRIFF_EINHEIT => e.zieleinheit as i32 == a.a,
         ANGRIFF_GEBAEUDE => e.zielgebaeude as i32 == a.a,
         _ => false,
     })
+}
+
+/// Die Kette ab dem ersten Wegpunkt, den die Einheit noch nicht hinter sich hat: ein Wegpunkt ist hinter ihr, wenn sie ihm bis auf r nahe
+/// ist oder dem naechsten Punkt (Wegpunkt oder Ziel) mindestens so nahe wie der Wegpunkt selbst. Der Angriff am Ende bleibt.
+pub fn ab_hier(kette: &[Auftrag], ort: (i32, i32), r: i32, ziel: Option<(i32, i32)>) -> Vec<Auftrag> {
+    let d = |a: (i32, i32), b: (i32, i32)| (a.0 - b.0).abs().max((a.1 - b.1).abs());
+    let mut ab = 0;
+    while ab < kette.len() && kette[ab].art == LAUF {
+        let wp = (kette[ab].a, kette[ab].b);
+        let naechster = kette.get(ab + 1).filter(|a| a.art == LAUF).map(|a| (a.a, a.b)).or(ziel);
+        let hinter = d(ort, wp) <= r || naechster.is_some_and(|n| d(ort, n) <= d(wp, n));
+        if !hinter {
+            break;
+        }
+        ab += 1;
+    }
+    kette[ab..].to_vec()
 }
 
 impl Gruppe {
@@ -825,6 +849,7 @@ impl Gruppe {
                 }
             }
         }
+        let mut ziel_ort: Option<((i32, i32), i32)> = None;
         if self.phase == Phase::Angriff {
             // der erste Schritt, dessen Ziel noch lebt
             let lebt = |k: &Ziel| match *k {
@@ -837,6 +862,11 @@ impl Gruppe {
                     Ziel::Einheit(n) => Auftrag { art: ANGRIFF_EINHEIT, a: n, b: 0 },
                     Ziel::Gebaeude(n) => Auftrag { art: ANGRIFF_GEBAEUDE, a: n, b: 0 },
                 });
+                let halb = match s.ziel {
+                    Ziel::Gebaeude(n) => lage.haeuser.get(&n).map_or(1, |h| self.werte.groesse.get(&h.typ).copied().unwrap_or(1) / 2 + 1),
+                    Ziel::Einheit(_) => 1,
+                };
+                ziel_ort = r.ort(s.ziel).map(|o| (o, halb));
                 for m in &mitglieder {
                     befehle.push((m.0, kette.clone()));
                 }
@@ -851,7 +881,7 @@ impl Gruppe {
                 None => (true, false),
                 Some((k, _)) if *k != kette => (true, false),
                 Some((_, t)) => {
-                    let abweg = tick - t >= self.werte.nachsehen && e.is_some_and(|e| !folgt(e, &kette, self.werte.sammel_r));
+                    let abweg = tick - t >= self.werte.nachsehen && e.is_some_and(|e| !folgt(e, &kette, self.werte.sammel_r, ziel_ort));
                     let steht = tick - t >= self.werte.neu_nach && e.is_some_and(|e| Buch::untaetig(e.zustand as i32, kette[0].art));
                     if abweg {
                         let e = e.unwrap();
@@ -862,7 +892,12 @@ impl Gruppe {
             };
             if neu {
                 self.gegeben.insert(nr, (kette.clone(), tick));
-                aus.push((nr, kette, erzwingen));
+                // noch einmal: ab dem Wegpunkt, der vor der Einheit liegt - nie zurueck an den Anfang (Probe 47)
+                let gesendet = match (erzwingen, e) {
+                    (true, Some(e)) => ab_hier(&kette, (e.x, e.y), self.werte.sammel_r, ziel_ort.map(|z| z.0)),
+                    _ => kette,
+                };
+                aus.push((nr, gesendet, erzwingen));
             }
         }
         (aus, log)
@@ -1034,6 +1069,21 @@ mod tests {
         eprintln!("Kern-Planung Probe 42 Takt 1769: {} Folgen in {:.1} ms (Release-Test), {} Feuerwerte; bester {}; Python bester {}", p.len(), ms,
                   r.zaehler_feuer, p[0].text(), python);
         assert_eq!(rust.join(" "), python, "Kern und Python waehlen verschieden");
+    }
+
+    #[test]
+    fn gebaeudeangriff_ohne_zielgebaeude_folgt_und_nachschieben_geht_nie_zurueck() {
+        // Probe 47 Takt 2922: Laufziel aufs Gebaeude (223, 304), Zielgebaeude 0
+        let kette = vec![Auftrag { art: LAUF, a: 182, b: 262 }, Auftrag { art: LAUF, a: 206, b: 286 }, Auftrag { art: ANGRIFF_GEBAEUDE, a: 20, b: 0 }];
+        let e = Einheit { nr: 1, laufx: 223, laufy: 304, zielgebaeude: 0, x: 207, y: 283, ..Default::default() };
+        assert!(folgt(&e, &kette, 6, Some(((226, 306), 3))));
+        assert!(!folgt(&e, &kette, 6, None), "ohne Zielort waere es wie in Probe 47");
+        // nachschieben bei (207, 283): der Wegpunkt (206, 286) ist erreicht - nur noch der Angriff, nicht zurueck nach (182, 262)
+        assert_eq!(ab_hier(&kette, (207, 283), 6, Some((226, 306))), vec![Auftrag { art: ANGRIFF_GEBAEUDE, a: 20, b: 0 }]);
+        // zwischen den Wegpunkten: weiter zum zweiten, nicht zurueck zum ersten
+        assert_eq!(ab_hier(&kette, (195, 270), 6, Some((226, 306))), kette[1..].to_vec());
+        // noch vor dem ersten: die ganze Kette
+        assert_eq!(ab_hier(&kette, (150, 230), 6, Some((226, 306))), kette.clone());
     }
 
     #[test]
