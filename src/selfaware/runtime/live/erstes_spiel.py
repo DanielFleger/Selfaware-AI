@@ -244,6 +244,16 @@ def erster_angriff(wann):
         _ERSTER["vs"] = vs
     if wf.kern is None:
         raid_kern(wf, 1, [])
+    # Plan_Taktstart.md (Daniel 17.11.2026 20:31 "sofort sobald sie aus dem keep rauskommen ... 1 tick", 20:32 "Ja, beides"): ein stehender
+    # Startbefehl im Kern (Kern 42, Ring-Art 26) - jeder eigene Speertraeger (24) greift im ersten Takt, in dem er in der Welt steht, den
+    # naechsten feindlichen Kornspeicher an; der Lenker muss nicht erst seine Runde abwarten
+    if wf.kern is not None and not _ERSTER.get("bereit"):
+        try:
+            _ERSTER["bereit"] = RB.bereitschaft(wf.kern.leitung, G, SP, BERGFRIED)
+            if _ERSTER["bereit"]:
+                schreib("BEREITSCHAFT: Kern greift mit jedem neuen Speertraeger im selben Takt Kornspeicher %d an" % _ERSTER["bereit"])
+        except Exception as ex_b:
+            schreib("BEREITSCHAFT nicht gesetzt: %r" % (ex_b,))
     neu = sorted({n for n, e in L.items() if e.get("besitzer") == SP and e["typ"] in NK_s.KANN and e.get("leben", 1) > 0} - nk.mitglieder)
     nk.mitglieder |= set(neu)
     schuetzen = vs.anspruch(_st["t"], L) if vs is not None else set()

@@ -21,6 +21,7 @@ mod wege;
 mod welt;
 mod ausweichen;
 mod spur;
+mod bereit;
 
 use std::fs::OpenOptions;
 use std::io::Write;
@@ -33,7 +34,7 @@ use haende::{Anspruch, Auftrag, Blick, Buch};
 use waechter::{Ereignis, Waechter};
 use welt::Welt;
 
-pub const VERSION: u32 = 41;   // 41 (17.11.2026): Spur schreibt "weg" erst nach spur::WEG_NACH Takten Fehlen; 40 (17.11.2026): Spur aller Einheiten je Takt (spur.rs, samurai_spur.log); 39 (16.11.2026, #365): Angriff auf eine Einheit, den der Kern wiederholt (Art 25, Lord); 38 (16.11.2026, #362): ein Gebaeudeangriff an eine stehende Einheit ist kein Doppelt (Speertraeger stehen in Zustand 2); 37 (15.11.2026, #359): brennendes Gebaeude loest das Folgeziel aus; 36 (15.11.2026, #359): Folgeziel im Takt der Zerstoerung (Art 23/24); 35 (15.11.2026, B-184): Plaetze beim Partiewechsel leeren (2 SamurAIs); 34 (15.11.2026, B-184): Sperre und Schwaerzung nach SamurAIs Plaetzen statt dem Platz des Menschen; 33 (15.11.2026, S160): kaputter Auftragsring (Lese vor Schreib) wird geheilt; 32 (15.11.2026, S159): Wegpunktkette mit Angriff am Ende (Art 20-22); 31 (15.11.2026, S156): am Laufziel (AM_LAUFZIEL) nichts durchsetzen; 30 (15.11.2026, S155): Laufauftrag durchsetzen (Art 18) ausser gegen den erlaubten Gegner (Art 19); 29 (14.11.2026, S148): Gebiet des Wegnetzes je Einheit (Aufbau 8); 28 (14.11.2026, S143): field320_0x413 je eigener Einheit (Aufbau 7); 27 (14.11.2026, S139): Filterfelder des Marschbefehls je eigener Einheit (Aufbau 6); 26 (13.11.2026, S123): Gebaeudeangriff wirkt ueber das Ziel der Gruppe
+pub const VERSION: u32 = 42;   // 42 (17.11.2026): Bereitschaft - Startbefehl je Typ im selben Takt (bereit.rs, Ring 26/27); 41 (17.11.2026): Spur schreibt "weg" erst nach spur::WEG_NACH Takten Fehlen; 40 (17.11.2026): Spur aller Einheiten je Takt (spur.rs, samurai_spur.log); 39 (16.11.2026, #365): Angriff auf eine Einheit, den der Kern wiederholt (Art 25, Lord); 38 (16.11.2026, #362): ein Gebaeudeangriff an eine stehende Einheit ist kein Doppelt (Speertraeger stehen in Zustand 2); 37 (15.11.2026, #359): brennendes Gebaeude loest das Folgeziel aus; 36 (15.11.2026, #359): Folgeziel im Takt der Zerstoerung (Art 23/24); 35 (15.11.2026, B-184): Plaetze beim Partiewechsel leeren (2 SamurAIs); 34 (15.11.2026, B-184): Sperre und Schwaerzung nach SamurAIs Plaetzen statt dem Platz des Menschen; 33 (15.11.2026, S160): kaputter Auftragsring (Lese vor Schreib) wird geheilt; 32 (15.11.2026, S159): Wegpunktkette mit Angriff am Ende (Art 20-22); 31 (15.11.2026, S156): am Laufziel (AM_LAUFZIEL) nichts durchsetzen; 30 (15.11.2026, S155): Laufauftrag durchsetzen (Art 18) ausser gegen den erlaubten Gegner (Art 19); 29 (14.11.2026, S148): Gebiet des Wegnetzes je Einheit (Aufbau 8); 28 (14.11.2026, S143): field320_0x413 je eigener Einheit (Aufbau 7); 27 (14.11.2026, S139): Filterfelder des Marschbefehls je eigener Einheit (Aufbau 6); 26 (13.11.2026, S123): Gebaeudeangriff wirkt ueber das Ziel der Gruppe
 
 /// DAT_UnitsState 0x01387F38: +0 maxUnitCount; Einheiten-Array ab +0x614 = 0x0138854C, je Einheit 1.168 Byte, 2.500 Plaetze
 const UNITS_STATE: usize = 0x0138_7F38;
@@ -94,6 +95,8 @@ struct Zustand {
     feuer: Option<feuer::Wache>,
     /// 17.11.2026: Spur aller Einheiten je Takt (spur.rs) - nur fuer die Auswertung nach der Partie, nie fuer Entscheidungen
     spur: Option<spur::Spur>,
+    /// Kern 42 (Plan_Taktstart.md): stehender Startbefehl je Einheitentyp
+    bereit: Option<bereit::Bereit>,
     letzte_zeile: i32,
     letzter_takt: Option<Instant>,
     /// P5: Takt des letzten Gruppenbefehls vom Kern (logik.lua darf in diesem Takt keinen eigenen absetzen)
@@ -112,6 +115,7 @@ static ZUSTAND: Mutex<Zustand> = Mutex::new(Zustand {
     beschuss: None,
     feuer: None,
     spur: None,
+    bereit: None,
     letzte_zeile: -1,
     letzter_takt: None,
     sendetakt: -1,
@@ -186,6 +190,25 @@ fn melden(leitung: &Option<Option<leitung::Leitung>>, liste: &[(u32, i32)]) {
 
 /// S2: ein Gruppenbefehl je neuem Takt - erst wenn der letzte in seiner Gruppe steht (oder WARTEN_TAKTE vorbei sind).
 /// P5: Welcher Auftrag drankommt, entscheidet das Buch nach Vorrang und Frist; der Fortgang geht in den Auftragsring.
+/// Kern 42 (Daniel 17.11.2026 20:31 "sofort sobald sie aus dem keep rauskommen ... 1 tick"): jede eigene Einheit eines Typs mit stehendem
+/// Startbefehl bekommt ihn im ersten Takt, in dem sie in der Welt steht - uebernehmen und beauftragen wie ein Ring-Auftrag (Vorrang Laufen).
+fn bereit_takt(z: &mut Zustand, tick: i32) {
+    let Some(br) = z.bereit.as_mut() else { return };
+    let neu = br.neue(&z.welt);
+    if neu.is_empty() {
+        return;
+    }
+    let buch = z.buch.get_or_insert_with(Buch::default);
+    for (nr, typ, auftrag, wer) in neu {
+        buch.uebernehmen_fuer(nr, wer);
+        let untaetig = z.welt.einheiten.iter().find(|e| e.nr == nr).is_none_or(|e| Buch::untaetig(e.zustand as i32, auftrag.art));
+        let an = haende::Anspruch { vorrang: haende::VORRANG_LAUFEN, frist: 0, auftraggeber: wer, ring: None };
+        let erg = buch.auftrag_mit(nr, auftrag, untaetig, an, tick).ergebnis();
+        schreibe(&format!("bereit tick {}: Einheit {} (Typ {}) -> Auftrag {{ art: {}, a: {}, b: {} }}, Ergebnis {}", tick, nr, typ,
+                          auftrag.art, auftrag.a, auftrag.b, erg));
+    }
+}
+
 fn haende_takt(z: &mut Zustand, tick: i32) {
     let buch = z.buch.get_or_insert_with(Buch::default);
     let welt = &z.welt;
@@ -438,6 +461,7 @@ fn ring_abarbeiten(z: &mut Zustand, tick: i32) {
                 1
             }
             haende::GEGNER_ERLAUBT => buch.erlauben(nr, a),
+            bereit::BEREIT_GEBAEUDE | bereit::BEREIT_LAUF => z.bereit.get_or_insert_with(Default::default).setzen(art, nr, a, b, auftraggeber),
             haende::WEGPUNKT | haende::DANACH_EINHEIT | haende::DANACH_GEBAEUDE => buch.anhaengen(nr, art, a, b),
             haende::FOLGE_GEBAEUDE | haende::FOLGE_EINHEIT => buch.folge_setzen(nr, art, a, b),
             ausweichen::AUSWEICHEN => match buch.eigene.get(&nr) {
@@ -551,6 +575,7 @@ fn takt(tick: i32, spieler: i32) -> i32 {
             feuer_takt(&mut z, tick);
             ring_abarbeiten(&mut z, tick);
             ausweichen_takt(&mut z, tick);
+            bereit_takt(&mut z, tick);
             haende_takt(&mut z, tick);
             leitung_schreiben(&mut z, tick);
             spur_takt(&mut z, tick);

@@ -442,3 +442,24 @@ class RaidEinsatz:
                 L, G, befehl
             )  # einmal je Runde, nachdem die Module ihre Ziele gesetzt haben
         return aus
+
+
+BEREIT_GEBAEUDE = 26  # Ring-Art im Kern 42 (crates/samurai-kern/src/bereit.rs): stehender Angriffsbefehl je Einheitentyp
+KORNSPEICHER = 19
+SPEERTRAEGER = 24
+
+
+def bereitschaft(leitung, G, sp, bergfried):
+    """Plan_Taktstart.md (Daniel 17.11.2026 20:31 "sofort sobald sie aus dem keep rauskommen ... 1 tick", 20:32 "Ja, beides"): setzt im
+    Kern den stehenden Befehl "jeder eigene Speertraeger greift im ersten Takt, in dem er in der Welt steht, den feindlichen Kornspeicher
+    an, der dem eigenen Bergfried am naechsten liegt". Gibt die Nummer des Kornspeichers zurueck, oder None, wenn keiner in G steht."""
+    korn = [
+        n for n, g in G.items() if g.get("typ") == KORNSPEICHER and g.get("besitzer") not in (0, sp)
+    ]
+    if not korn:
+        return None
+    ziel = min(
+        korn, key=lambda n: ((G[n]["x"] - bergfried[0]) ** 2 + (G[n]["y"] - bergfried[1]) ** 2, n)
+    )
+    leitung.auftrag(BEREIT_GEBAEUDE, SPEERTRAEGER, ziel, 0, 0, 0, sp)
+    return ziel
