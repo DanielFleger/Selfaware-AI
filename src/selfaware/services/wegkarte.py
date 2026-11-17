@@ -148,6 +148,42 @@ def rechtecke_fuer(gebaeude, bekannt):
     return aus
 
 
+# 17.11.2026 (#365, Daniel 19:04 "Ja, einbauen", docs/plans/Plan_Wegaufzeichnung.md): jede gelesene Weg-Ebene (ganz oder Ausschnitt)
+# wird an eine Datei neben dem Lageprotokoll angehaengt - sonst ueberschreibt das naechste Lesen sie, und nach der Partie laesst sich
+# kein Gang gegen die Ebene pruefen, die er wirklich sah. None = aus. Ein gzip-Teil je Lesen; gzip.open liest alle Teile am Stueck.
+SICHERN_NACH = None
+
+
+def _sichern(pfad=None):
+    """Haengt die zuletzt gelesene Datei (abzug/wegkarte.txt, Kopfzeile "tick T x0=.. y0=.. x1=.. y1=..") an SICHERN_NACH an."""
+    if not SICHERN_NACH:
+        return False
+    import gzip
+    if not pfad:
+        from selfaware.game.ucp.befehl import ABZUG
+        pfad = os.path.join(ABZUG, "wegkarte.txt")
+    text = open(pfad, encoding="utf-8").read()
+    with gzip.open(SICHERN_NACH, "at", encoding="utf-8") as f:
+        f.write(text if text.endswith("\n") else text + "\n")
+    return True
+
+
+def gesichert_lesen(pfad):
+    """Alle gesicherten Ebenen einer Partie: [{"tick", "x0" .. "y1", "zeilen"}] in Lese-Reihenfolge."""
+    import gzip
+    out = []
+    with gzip.open(pfad, "rt", encoding="utf-8") as f:
+        for z in f:
+            if z.startswith("tick "):
+                kopf = {k: int(v) for k, v in re.findall(r"(\w+)=(\d+)", z)}
+                kopf["tick"] = int(re.search(r"tick (\d+)", z).group(1))
+                kopf["zeilen"] = []
+                out.append(kopf)
+            elif out and z.strip():
+                out[-1]["zeilen"].append(z.rstrip("\n"))
+    return out
+
+
 def ausschnitt_holen(x0, y0, x1, y1, befehl_fn=None, warte=3.0):
     """Ein Rechteck der Weg-Ebene aus dem laufenden Spiel ({"tick", "x0" .. "y1", "f"} wie lesen()) - None, wenn die Antwort nicht
     kam oder die Datei nicht zu ihr passt."""
@@ -159,7 +195,10 @@ def ausschnitt_holen(x0, y0, x1, y1, befehl_fn=None, warte=3.0):
     if not takte:
         return None
     k = lesen()
-    return k if k["tick"] == takte[-1] and (k["x0"], k["y0"], k["x1"], k["y1"]) == (x0, y0, x1, y1) else None
+    ok = k["tick"] == takte[-1] and (k["x0"], k["y0"], k["x1"], k["y1"]) == (x0, y0, x1, y1)
+    if ok:
+        _sichern()
+    return k if ok else None
 
 
 def flicken(karte, k):
@@ -186,7 +225,10 @@ def karte_holen(befehl_fn=None, warte=3.0):
     if not takte:
         return None
     k = lesen()
-    return als_gelaende(k) if k["tick"] == takte[-1] else None
+    if k["tick"] != takte[-1]:
+        return None
+    _sichern()
+    return als_gelaende(k)
 
 
 def begehbar(k, xy):

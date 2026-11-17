@@ -12,7 +12,10 @@ SHC_OHNE_ERREICHBAR=ja). Instanz und Spieler wie immer ueber SHC_INSTANZ / SHC_S
 import os
 import sys
 
-AUSNAHMEN = frozenset({"erreichbar"} if os.environ.get("SHC_OHNE_ERREICHBAR") == "ja" else set())
+# ex/ey (Eingang, seit 17.11.2026 #365) schreibt nur logik.lua, der Kern liest keine Eingaenge
+AUSNAHMEN = frozenset(
+    ({"erreichbar"} if os.environ.get("SHC_OHNE_ERREICHBAR") == "ja" else set()) | {"ex", "ey"}
+)
 
 
 def lesen(pfad, mit_tick):

@@ -48,7 +48,9 @@ def lies_gebaeude():
                             "ware": int(w[11]) if len(w) >= 12 else None,
                             # fireDuration > 0 = brennt, faellt bald (B-150 L177); Daniel 15.11.2026 23:31 "sofort ein neues Gebaeude auswaehlen,
                             # wenn ein Gebaeude erwartbar stirbt" - siehe brennt()
-                            "feuer": int(w[12]) if len(w) >= 13 else 0}
+                            "feuer": int(w[12]) if len(w) >= 13 else 0,
+                            # Eingang buildingEntryX/Y (+0x112/+0x114); seit 17.11.2026 (#365, Plan_Wegaufzeichnung.md), aeltere Dateien None
+                            "ex": int(w[13]) if len(w) >= 15 else None, "ey": int(w[14]) if len(w) >= 15 else None}
     return G
 
 def lagebild_befehl():

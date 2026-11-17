@@ -2415,6 +2415,10 @@ def phase2(plan, minuten, tempo, mit_waechter=False, bis_tick=None, assassinen=0
         schreib("Lageprotokoll ohne Kern (keine Tabelle eigen): %r" % (ex_k,))
     lage = Lageprotokoll(os.path.join(D, "lage_%s%s.jsonl.gz" % (time.strftime("%Y%m%d_%H%M%S"), LAUF_ENDUNG)), kern=_kern_lage)
     schreib("Lageprotokoll (jede Runde komplett): %s" % lage.pfad)
+    # 17.11.2026 (#365, Daniel 19:04 "Ja, einbauen"): jede gelesene Weg-Ebene neben das Lageprotokoll (Plan_Wegaufzeichnung.md)
+    import selfaware.services.wegkarte as _W_sichern
+    _W_sichern.SICHERN_NACH = lage.pfad.replace("lage_", "wegebene_").replace(".jsonl.gz", ".txt.gz")
+    schreib("Weg-Ebene (jedes Lesen): %s" % _W_sichern.SICHERN_NACH)
     # Daniel 17.11.2026 17:52 ("ja bauen solange du damit sicher so etwas sagen kannst"; docs/plans/Plan_Befehlsbuch.md): jeder Befehl an eigene
     # Einheiten (Kanal und Ring zum Kern) in ein Befehlsbuch neben dem Lageprotokoll, dazu die Stelle im Kern-Protokoll, an der diese Partie beginnt
     try:
