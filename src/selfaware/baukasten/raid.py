@@ -445,7 +445,7 @@ class RaidEinsatz:
 
 
 GRUPPE_RING = 28  # Kern 43 (crates/samurai-kern/src/gruppe.rs): nr = Hauptziel (Gebaeude), a = Einheitentyp, b = Spieler; 0 = aufloesen
-GRUPPE_AB = 52  # Kern 52: Mitglieder gegen Flackern abgesichert (Probe 51: 6/7 im Wechsel)
+GRUPPE_AB = 53  # Kern 53: ein Befehl beim Losgehen, Weg zaehlt als folgen (Probe 52: Einheit 211)
 KORNSPEICHER = 19
 SPEERTRAEGER = 24
 

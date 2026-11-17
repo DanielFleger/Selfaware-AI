@@ -664,8 +664,12 @@ pub type Befehle = Vec<(i32, Vec<Auftrag>, bool)>;
 /// Ende an. Probe 45: der Sammelbefehl kam bei Takt 600, der Raid fuehrte sie bis Takt 753 weiter - keiner lief je zum Sammelpunkt.
 /// ziel: Ort und Halbmesser des Ziels am Ende - Probe 47: beim Gebaeudeangriff traegt das Spiel kein Zielgebaeude ein (0), das Laufziel
 /// zeigt aufs Gebaeude (223, 304); die Pruefung hielt das fuer "folgt nicht" und schickte alle an den Anfang der Kette zurueck, ins Feuer.
-pub fn folgt(e: &crate::welt::Einheit, kette: &[Auftrag], r: i32, ziel: Option<((i32, i32), i32)>) -> bool {
+pub fn folgt(e: &crate::welt::Einheit, kette: &[Auftrag], r: i32, ziel: Option<((i32, i32), i32)>, weg: &[(i32, i32)]) -> bool {
     let lauf = (e.laufx as i32, e.laufy as i32);
+    // Probe 52: Laufziel (190,270) auf dem geplanten Weg nach (198,278) - das ist folgen, kein Abweichen
+    if weg.iter().any(|p| (lauf.0 - p.0).abs().max((lauf.1 - p.1).abs()) <= r) {
+        return true;
+    }
     if let Some((o, halb)) = ziel {
         if (lauf.0 - o.0).abs().max((lauf.1 - o.1).abs()) <= r + halb {
             return true;
@@ -861,6 +865,9 @@ impl Gruppe {
                 // Probe 50: die Angriffskette kam aus einem Plan vom alten Standort (erster Wegpunkt (162,166), 90 Felder zurueck) - die
                 // Gruppe lief von Takt 2438 bis 3677 zurueck. Beim Losgehen wird vom Sammelpunkt aus neu geplant (naechster Takt)
                 self.signatur.clear();
+                // Probe 52: zwei Ketten in zwei Takten (2619 vom alten Plan, 2620 vom neuen) - das Spiel nahm die zweite nicht an.
+                // In diesem Takt kein Befehl; der naechste plant vom Sammelpunkt und gibt genau einen
+                return (Vec::new(), log);
                 log.push(format!("gruppe tick {}: {} von {} am Sammelpunkt {:?}{} - Angriff {:?}", tick, da, mitglieder.len(), sammel,
                                  if lange { " (Wartezeit um)" } else { "" }, plan.folge));
             } else {
@@ -873,6 +880,7 @@ impl Gruppe {
             }
         }
         let mut ziel_ort: Option<((i32, i32), i32)> = None;
+        let mut weg_felder: Vec<(i32, i32)> = Vec::new();
         if self.phase == Phase::Angriff {
             // der erste Schritt, dessen Ziel noch lebt
             let lebt = |k: &Ziel| match *k {
@@ -906,6 +914,7 @@ impl Gruppe {
                     Ziel::Einheit(_) => 1,
                 };
                 ziel_ort = r.ort(s.ziel).map(|o| (o, halb));
+                weg_felder = s.zellen.iter().map(|c| r.mitte(*c)).collect();
                 // jede Einheit bekommt die Kette ab dem ersten Wegpunkt, den sie noch nicht hinter sich hat - nie einen hinter ihr
                 for m in &mitglieder {
                     befehle.push((m.0, ab_hier(&kette, m.1, self.werte.sammel_r, ziel_ort.map(|z| z.0))));
@@ -921,7 +930,7 @@ impl Gruppe {
                 None => (true, false),
                 Some((k, _)) if *k != kette => (true, false),
                 Some((_, t)) => {
-                    let abweg = tick - t >= self.werte.nachsehen && e.is_some_and(|e| !folgt(e, &kette, self.werte.sammel_r, ziel_ort));
+                    let abweg = tick - t >= self.werte.nachsehen && e.is_some_and(|e| !folgt(e, &kette, self.werte.sammel_r, ziel_ort, &weg_felder));
                     let steht = tick - t >= self.werte.neu_nach && e.is_some_and(|e| Buch::untaetig(e.zustand as i32, kette[0].art));
                     if abweg {
                         let e = e.unwrap();
@@ -1119,8 +1128,13 @@ mod tests {
         // Probe 47 Takt 2922: Laufziel aufs Gebaeude (223, 304), Zielgebaeude 0
         let kette = vec![Auftrag { art: LAUF, a: 182, b: 262 }, Auftrag { art: LAUF, a: 206, b: 286 }, Auftrag { art: ANGRIFF_GEBAEUDE, a: 20, b: 0 }];
         let e = Einheit { nr: 1, laufx: 223, laufy: 304, zielgebaeude: 0, x: 207, y: 283, ..Default::default() };
-        assert!(folgt(&e, &kette, 6, Some(((226, 306), 3))));
-        assert!(!folgt(&e, &kette, 6, None), "ohne Zielort waere es wie in Probe 47");
+        assert!(folgt(&e, &kette, 6, Some(((226, 306), 3)), &[]));
+        assert!(!folgt(&e, &kette, 6, None, &[]), "ohne Zielort waere es wie in Probe 47");
+        // Probe 52: Laufziel auf dem Weg zwischen zwei Wegpunkten
+        let e2 = Einheit { nr: 2, laufx: 190, laufy: 270, ..Default::default() };
+        let k2 = vec![Auftrag { art: LAUF, a: 198, b: 278 }, Auftrag { art: ANGRIFF_GEBAEUDE, a: 20, b: 0 }];
+        assert!(!folgt(&e2, &k2, 6, None, &[]));
+        assert!(folgt(&e2, &k2, 6, None, &[(174, 254), (182, 262), (190, 270), (198, 278)]));
         // nachschieben bei (207, 283): der Wegpunkt (206, 286) ist erreicht - nur noch der Angriff, nicht zurueck nach (182, 262)
         assert_eq!(ab_hier(&kette, (207, 283), 6, Some((226, 306))), vec![Auftrag { art: ANGRIFF_GEBAEUDE, a: 20, b: 0 }]);
         // zwischen den Wegpunkten: weiter zum zweiten, nicht zurueck zum ersten
@@ -1339,6 +1353,8 @@ mod tests {
         }
         let (b3, log3) = g.takt(&welt, &karte, 3);
         assert_eq!(g.phase, Phase::Angriff, "{:?}", log3);
+        assert!(b3.is_empty(), "Probe 52: im Takt des Losgehens kein Befehl - erst nach der Neuplanung genau einer");
+        let (b3, _) = g.takt(&welt, &karte, 3);
         assert_eq!(b3.len(), 7);
         assert!(b3.iter().all(|x| x.1 == b3[0].1), "alle dieselbe Kette im selben Takt");
         assert!(b3.iter().all(|x| !x.2), "neue Kette - nicht erzwungen");
