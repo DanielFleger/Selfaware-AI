@@ -182,3 +182,17 @@ def test_feindlicher_schuetze_am_kornspeicher_ist_ein_ziel_mit_dessen_anteil():
     z = {t.schluessel: t for t in WK.ziele(L, G, 1)}
     assert ("e", 50) in z and ("e", 51) not in z
     assert abs(z[("e", 50)].wert - AS.WERT[RA.KORNSPEICHER] / len(z[("g", 20)].schuetzen)) < 1e-9
+
+
+def test_schuetze_auf_mauer_oder_unerreichbar_ist_kein_ziel():
+    """Daniel 17.11.2026 20:31: nur Schuetzen, die man besiegen kann - erreichbar 0 (Mauer/Turm) oder -1 (unbekannt) faellt heraus."""
+    from selfaware.baukasten import wirkung as WK
+
+    G = {20: {"typ": RA.KORNSPEICHER, "x": 100, "y": 100, "besitzer": 2, "leben": 300}}
+    L = {
+        50: {"typ": 22, "x": 105, "y": 105, "besitzer": 2, "leben": 10000, "erreichbar": 0},
+        52: {"typ": 22, "x": 104, "y": 104, "besitzer": 2, "leben": 10000, "erreichbar": -1},
+        51: {"typ": 22, "x": 103, "y": 103, "besitzer": 2, "leben": 10000, "erreichbar": 1},
+    }
+    z = {t.schluessel for t in WK.ziele(L, G, 1)}
+    assert ("e", 51) in z and ("e", 50) not in z and ("e", 52) not in z

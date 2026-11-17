@@ -157,6 +157,11 @@ def ziele(L, G, sp):
     for n, e in L.items():
         if e.get("besitzer") in (0, sp) or e.get("leben", 1) <= 0 or e["typ"] not in SW.FERNKAMPF:
             continue
+        # Daniel 20:31 ("nicht beachtet welche bogenschuetzen du ueberhaupt besiegen musst und nicht die mauern mitberechnet"): nur Schuetzen,
+        # die ein eigener Nahkaempfer erreicht - Lagebild-Feld erreichbar (logik.lua: Wegnetz-Gebiet vom eigenen Bergfried aus; 0 = auf Mauer,
+        # Turm oder abgeschnitten, -1 = unbekannt). Ohne das Feld (Tests, alte Lagen) gilt erreichbar.
+        if e.get("erreichbar", 1) != 1:
+            continue
         q = (e["x"], e["y"])
         wert = sum(
             z.wert / max(1, len(z.schuetzen))
