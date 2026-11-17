@@ -389,6 +389,7 @@ def test_was_eigene_einheiten_im_feld_erledigen_zaehlt_fuer_keinen_kauf():
 
 def test_einsatz_meldet_was_seine_module_fuehren_und_der_lenker_gibt_es_weiter():
     e = _einsatz()
+    e.nahkampf.mitglieder = {1}  # 17.11.2026 20:13: den Sklaven fuehrt der Nahkampf-Raid
     L = {
         1: einheit(5, 6, SKLAVE, besitzer=1),
         2: einheit(7, 8, 74, besitzer=1),
@@ -739,7 +740,8 @@ def test_nahkampf_raid_greift_in_gefahr_nur_mit_freigabe_an():
 
 
 def test_nahkampf_raid_kennt_nur_nahkampf_ohne_eigenes_modul():
-    assert SKLAVE not in NK.KANN and ASSASSINE not in NK.KANN and LORD not in NK.KANN
+    # 17.11.2026 20:13 (Daniel "mehr von dem was funktioniert"): Sklaven fuehrt jetzt der Nahkampf-Raid wie die Speertraeger
+    assert SKLAVE in NK.KANN and ASSASSINE not in NK.KANN and LORD not in NK.KANN
     assert all(EH.ARTEN[t].kampf == "nah" and EH.darf(t, "raid") for t in NK.KANN)
 
 

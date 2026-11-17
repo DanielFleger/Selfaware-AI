@@ -285,6 +285,10 @@ class RaidEinsatz:
         self.weg = Wegfuehrung(sp, gelaende, trotz_gefahr=TROTZ_GEFAHR)
         self.weg_selbst = True  # False: der Lenker rechnet die gemeinsame Wegfuehrung einmal je Runde (auch fuer den Waechter)
         self.brand.weg = self.weg
+        # 17.11.2026 20:13 (Daniel "mehr von dem was funktioniert"): fuehrt der Nahkampf-Raid Sklaven, laesst der Brandtrupp sie los
+        from selfaware.micro.tasks import nahkampf as _NK_kann
+
+        self.brand.ohne_sklaven = RA.SKLAVE in _NK_kann.KANN
         self.reiter.weg = self.weg
         self.nahkampf.weg = self.weg
         self.vorstoss = (
@@ -337,7 +341,16 @@ class RaidEinsatz:
         angreifen wuerde und die noch kein Sklave hat, minus eigene Sklaven ohne Ziel."""
         belegt = set(self.brand.ziel.values())
         frei = sum(1 for n in G if n not in belegt and self.brand.moeglich(n, L, G))
-        ohne = sum(1 for s in self.brand.einheiten(L) if s not in self.brand.ziel)
+        # 17.11.2026 20:13: Sklaven fuehrt ggf. der Nahkampf-Raid - "ohne Ziel" heisst dann: bei keinem der beiden Module ein Ziel
+        nk_ziel = getattr(self.nahkampf, "ziel", {})
+        eigene = {
+            n
+            for n, e in L.items()
+            if e.get("besitzer") == self.brand.sp
+            and e.get("typ") == RA.SKLAVE
+            and e.get("leben", 1) > 0
+        }
+        ohne = sum(1 for s in eigene if s not in self.brand.ziel and s not in nk_ziel)
         return max(0, frei - ohne)
 
     def greift_an(self, typ, z, L, G):

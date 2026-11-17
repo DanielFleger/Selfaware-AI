@@ -149,3 +149,20 @@ def test_begleitung_nennt_mitte_und_am_ziel_und_frueh():
     for n in L:
         L[n]["leben"] = 0
     assert e.begleitung(L, G) is None and not e.frueh(L, G)
+
+
+def test_sklaven_fuehrt_der_nahkampf_raid_nicht_der_brandtrupp():
+    """Daniel 17.11.2026 20:13 ("bitte mache mehr von dem was funktioniert" - die Speertraeger kommen durch): ein bestellter Sklave wird
+    Mitglied des Nahkampf-Raids (Ziel nach Wert x Erfolg, sicherer Weg); der Brandtrupp im Raid-Einsatz fuehrt keine Sklaven mehr."""
+    from selfaware.micro.tasks import nahkampf as NK
+
+    nk = NK.NahkampfRaid(1)
+    nk._aufnehmen({7: {"typ": 1, "x": 0, "y": 0, "besitzer": 1, "leben": 100}})
+    nk.bestellt(RA.SKLAVE, 1)
+    nk._aufnehmen({7: {"typ": RA.SKLAVE, "x": 0, "y": 0, "besitzer": 1, "leben": 15000}})
+    assert 7 in nk.mitglieder
+    t = _brand()
+    t.ohne_sklaven = True
+    assert (
+        t.einheiten({7: {"typ": RA.SKLAVE, "x": 0, "y": 0, "besitzer": 1, "leben": 15000}}) == set()
+    )

@@ -3855,7 +3855,9 @@ def phase2(plan, minuten, tempo, mit_waechter=False, bis_tick=None, assassinen=0
                             runde=runde, gold=st["gold"], ruecklage=wirt.ruecklage(G)["gold"],
                             ruecklage_soeldner=wirt.ruecklage(G, ohne_heer=HEER_ANTEIL > 0)["gold"], feuer=st.get("feuer", 0),
                             endspurt=es is not None and es.aktiv, soeldner_erlaubt=raid_laeuft, assassine_erlaubt=assassine_erlaubt,
-                            sklaven=len(brand.einheiten(L)) if brand is not None else 0, reiter=len(reiter.einheiten(L)) if reiter is not None else 0,
+                            # 17.11.2026 20:13: alle eigenen Sklaven zaehlen (die fuehrt jetzt der Nahkampf-Raid, nicht mehr der Brandtrupp)
+                            sklaven=sum(1 for e_s in L.values() if e_s.get("besitzer") == SP and e_s.get("typ") == RA.SKLAVE and e_s.get("leben", 1) > 0),
+                            reiter=len(reiter.einheiten(L)) if reiter is not None else 0,
                             schleuderer=len(deckung.einheiten(L)) if deckung is not None else 0,
                             L=L, G=G, sp=SP, start=(G[posten[0]]["x"], G[posten[0]]["y"]), steuerbar=frozenset(steuerbar_r), belegt=frozenset(belegt_r),
                             greift_an=raid_e.greift_an if raid_e is not None else None,

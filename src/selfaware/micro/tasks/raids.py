@@ -210,6 +210,8 @@ class Brandtrupp:
         self.dazu = False           # Daniel 15.11.2026 22:29: letzte Zielwahl stellte den Sklaven zu einem besetzten Gebaeude
 
     def einheiten(self, L):
+        if getattr(self, "ohne_sklaven", False):     # 17.11.2026 20:13: die Sklaven fuehrt der Nahkampf-Raid (nahkampf.KANN)
+            return set()
         return {n for n, e in L.items() if e["besitzer"] == self.sp and e["typ"] == SKLAVE and e.get("leben", 1) > 0}
 
     def moeglich(self, n, L, G):

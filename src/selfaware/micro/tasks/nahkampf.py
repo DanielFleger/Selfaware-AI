@@ -25,8 +25,12 @@ from selfaware.execution import kampfschutz
 from selfaware.micro.tasks import raids as RA
 from selfaware.micro.unit_log import Action, building, unit
 
-# Nahkampf-Arten ohne eigenes Raid-Modul: Sklaven fuehrt der Brandtrupp, Assassinen ihr eigenes Modul, der Lord verteidigt nur
-KANN = frozenset({24, 25, 26, 27, 28, 75})
+# Nahkampf-Arten ohne eigenes Raid-Modul: Assassinen ihr eigenes Modul, der Lord verteidigt nur.
+# 17.11.2026 20:13 (Daniel: "er soll einfach einen moeglichst schlauen weg finden um nicht erschossen zu werden und den kornspeicher
+# anzuzuenden ... es bei speertraegern schon klappt ... bitte mache mehr von dem was funktioniert"): die Sklaven (71) fuehrt jetzt auch
+# der Nahkampf-Raid - Ziel nach Wert x Erfolg je Takt (Erfolg sinkt mit den Schuetzen am Ziel), sicherer Weg, "gefahr" sperrt das Ziel.
+# Gemessen vorher (sklaven_tod_33_37.txt): unter dem Brandtrupp (Pennerhof +100, trotz Gefahr) 141 von 170 Sklaven getoetet.
+KANN = frozenset({24, 25, 26, 27, 28, 75, 71})
 AM_ZIEL = 4  # Felder: so nah gilt die Einheit als am Ziel (wie der Brandtrupp)
 AM_WEGPUNKT = 3  # Felder: dann kommt der naechste Wegpunkt
 # S151 (Daniel 14.11.2026 23:48 "Ja, einbauen"): was ein Zielwechsel kostet - gemessen 23:47 in den Takt-Mitschriften der Partien 20-22:
