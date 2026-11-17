@@ -41,6 +41,9 @@ NEU_AB_FELDERN = 8  # Startwert: so weit muss ein Schuetze seit dem letzten Plan
 # Probe 43 (Kern-Protokoll Takt 1105-1112: 17 und 18 Schuetzen im Wechsel, jeden Takt ein neuer Plan): so viele Takte darf ein Schuetze in der
 # Einheitenliste fehlen, bevor der Kern ihn vergisst (Startwert; Einheiten fehlen der Liste meist fuer einen Takt, spur.rs WEG_NACH)
 WEG_NACH = 5
+# Probe 45 (Sammelbefehl bei Takt 600, der Raid fuehrte die Speertraeger bis Takt 753 weiter, keiner kam an): so viele Takte nach einem
+# Befehl sieht der Kern nach, ob das Mitglied wirklich dorthin laeuft, sonst noch einmal (Startwert)
+NACHSEHEN = 20
 
 
 class Feuer:
@@ -295,6 +298,7 @@ def werte_text(typ=24, wissen=None):
         "wegpunkt_abstand %d" % SF.MAX_ABSTAND,
         "neu_ab_feldern %d" % NEU_AB_FELDERN,
         "weg_nach %d" % WEG_NACH,
+        "nachsehen %d" % NACHSEHEN,
         "rest_min %g" % WK.REST_MIN,
         "horizont %g" % WK.HORIZONT,
     ]

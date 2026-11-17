@@ -49,6 +49,7 @@ pub struct Werte {
     pub wegpunkt_abstand: i32,
     pub neu_ab_feldern: i32,
     pub weg_nach: i32,
+    pub nachsehen: i32,
     pub rest_min: f64,
     /// Zeithorizont der Bewertung (wie wirkung.HORIZONT)
     pub horizont: f64,
@@ -90,6 +91,7 @@ impl Werte {
                 "wegpunkt_abstand" => w.wegpunkt_abstand = f(1)? as i32,
                 "neu_ab_feldern" => w.neu_ab_feldern = f(1)? as i32,
                 "weg_nach" => w.weg_nach = f(1)? as i32,
+                "nachsehen" => w.nachsehen = f(1)? as i32,
                 "rest_min" => w.rest_min = f(1)?,
                 "horizont" => w.horizont = f(1)?,
                 "schuetze" => {
@@ -658,7 +660,19 @@ pub struct Gruppe {
 }
 
 /// Befehle eines Takts: (Einheit, Kette) - die erste ist ein Auftrag, die weiteren werden angehaengt
-pub type Befehle = Vec<(i32, Vec<Auftrag>)>;
+pub type Befehle = Vec<(i32, Vec<Auftrag>, bool)>;
+
+/// Folgt die Einheit dieser Kette? Ihr Laufziel liegt hoechstens r Felder neben einem Wegpunkt der Kette, oder sie greift das Ziel am
+/// Ende an. Probe 45: der Sammelbefehl kam bei Takt 600, der Raid fuehrte sie bis Takt 753 weiter - keiner lief je zum Sammelpunkt.
+pub fn folgt(e: &crate::welt::Einheit, kette: &[Auftrag], r: i32) -> bool {
+    let lauf = (e.laufx as i32, e.laufy as i32);
+    kette.iter().any(|a| match a.art {
+        LAUF => (lauf.0 - a.a).abs().max((lauf.1 - a.b).abs()) <= r,
+        ANGRIFF_EINHEIT => e.zieleinheit as i32 == a.a,
+        ANGRIFF_GEBAEUDE => e.zielgebaeude as i32 == a.a,
+        _ => false,
+    })
+}
 
 impl Gruppe {
     pub fn neu(werte: Werte, haupt: i32, typ: i32, spieler: i32, auftraggeber: i32) -> Self {
@@ -823,16 +837,27 @@ impl Gruppe {
                 }
             }
         }
-        // nur wer eine andere Kette braucht oder sie lange nicht bekam
+        // wer eine andere Kette braucht - oder dieselbe, aber nachsehen Takte spaeter nicht danach laeuft (ein anderer Befehl kam dazwischen)
+        // oder lange untaetig steht: dann noch einmal, und erzwungen (sonst haelt das Buch denselben Auftrag fuer doppelt)
         let mut aus = Vec::new();
         for (nr, kette) in befehle {
-            let neu = match self.gegeben.get(&nr) {
-                Some((k, t)) => *k != kette || tick - t >= self.werte.neu_nach && welt.einheiten.iter().find(|e| e.nr == nr).is_some_and(|e| Buch::untaetig(e.zustand as i32, kette[0].art)),
-                None => true,
+            let e = welt.einheiten.iter().find(|e| e.nr == nr);
+            let (neu, erzwingen) = match self.gegeben.get(&nr) {
+                None => (true, false),
+                Some((k, _)) if *k != kette => (true, false),
+                Some((_, t)) => {
+                    let abweg = tick - t >= self.werte.nachsehen && e.is_some_and(|e| !folgt(e, &kette, self.werte.sammel_r));
+                    let steht = tick - t >= self.werte.neu_nach && e.is_some_and(|e| Buch::untaetig(e.zustand as i32, kette[0].art));
+                    if abweg {
+                        let e = e.unwrap();
+                        log.push(format!("gruppe tick {}: Einheit {} laeuft nach ({}, {}) statt der Kette - noch einmal", tick, nr, e.laufx, e.laufy));
+                    }
+                    (abweg || steht, true)
+                }
             };
             if neu {
                 self.gegeben.insert(nr, (kette.clone(), tick));
-                aus.push((nr, kette));
+                aus.push((nr, kette, erzwingen));
             }
         }
         (aus, log)
@@ -842,7 +867,7 @@ impl Gruppe {
 /// Setzt die Befehle ins Buch: erster Schritt als Auftrag (Vorrang Angriff, Auftraggeber der Gruppe), der Rest als Kette.
 pub fn absetzen(buch: &mut Buch, welt: &Welt, befehle: &Befehle, auftraggeber: i32, tick: i32) -> Vec<String> {
     let mut log = Vec::new();
-    for (nr, kette) in befehle {
+    for (nr, kette, erzwingen) in befehle {
         // die Gruppe fuehrt ihre Mitglieder (Daniel 21:05 "Ja, in den Kern"): gehoert eine Einheit noch einem anderen Auftraggeber
         // (Raid der Eroeffnung), gibt der Kern sie frei und nimmt sie fuer die Gruppe
         if !buch.uebernehmen_fuer(*nr, auftraggeber) {
@@ -851,7 +876,7 @@ pub fn absetzen(buch: &mut Buch, welt: &Welt, befehle: &Befehle, auftraggeber: i
             log.push(format!("gruppe tick {}: Einheit {} von einem anderen Auftraggeber uebernommen", tick, nr));
         }
         let erster = kette[0];
-        let untaetig = welt.einheiten.iter().find(|e| e.nr == *nr).is_none_or(|e| Buch::untaetig(e.zustand as i32, erster.art));
+        let untaetig = *erzwingen || welt.einheiten.iter().find(|e| e.nr == *nr).is_none_or(|e| Buch::untaetig(e.zustand as i32, erster.art));
         let an = haende::Anspruch { vorrang: haende::VORRANG_ANGRIFF, frist: 0, auftraggeber, ring: None };
         let erg = buch.auftrag_mit(*nr, erster, untaetig, an, tick).ergebnis();
         let mut angehaengt = 0;
@@ -929,7 +954,7 @@ mod tests {
 
     fn werte() -> Werte {
         Werte::lesen(
-            "eichung 1\ntempo 12\nzelle 4\nkandidaten 6\ntiefe 3\nrand 30\nsammel_r 6\nsammel_max 600\nneu_nach 50\nwegpunkt_abstand 24\nneu_ab_feldern 8\nweg_nach 5\n\
+            "eichung 1\ntempo 12\nzelle 4\nkandidaten 6\ntiefe 3\nrand 30\nsammel_r 6\nsammel_max 600\nneu_nach 50\nwegpunkt_abstand 24\nneu_ab_feldern 8\nweg_nach 5\nnachsehen 20\n\
              rest_min 0.05\nhorizont 5000\nschuetze 22 40\nband 22 45 60\nflach 10\ngroesse 19 4\ndps_gegen 0 20\narbeit 19 1500\nleben_max 19 300\n",
         )
         .unwrap()
@@ -1070,7 +1095,17 @@ mod tests {
         // Probe 43: ein neuer Plan derselben Folge hatte jedes Mal einen anderen Sammelpunkt, keiner kam an - der Sammelpunkt bleibt fest
         g.plan.as_mut().unwrap().sammel = (s.0 + 20, s.1 + 20);
         let (b2b, _) = g.takt(&welt, &karte, 2);
-        assert!(b2b.iter().all(|(_, k)| k[0] == Auftrag { art: LAUF, a: s.0, b: s.1 }), "Sammelpunkt fest: {:?}", b2b);
+        assert!(b2b.iter().all(|(_, k, _)| k[0] == Auftrag { art: LAUF, a: s.0, b: s.1 }), "Sammelpunkt fest: {:?}", b2b);
+        // Probe 45: ein anderer Befehl kam dazwischen - wer nach nachsehen Takten nicht zum Sammelpunkt laeuft, bekommt ihn noch einmal
+        for e in welt.einheiten.iter_mut().filter(|e| e.besitzer == 2) {
+            e.laufx = s.0 as i16;
+            e.laufy = s.1 as i16;
+        }
+        welt.einheiten.iter_mut().find(|e| e.nr == 12).unwrap().laufx = 300;
+        let (b2c, _) = g.takt(&welt, &karte, 10);
+        assert!(b2c.is_empty(), "vor nachsehen Takten nicht: {:?}", b2c);
+        let (b2d, l2d) = g.takt(&welt, &karte, 30);
+        assert_eq!(b2d.iter().map(|x| (x.0, x.2)).collect::<Vec<_>>(), vec![(12, true)], "{:?}", l2d);
         for e in welt.einheiten.iter_mut().filter(|e| e.besitzer == 2) {
             e.x = s.0;
             e.y = s.1;
@@ -1079,6 +1114,7 @@ mod tests {
         assert_eq!(g.phase, Phase::Angriff, "{:?}", log3);
         assert_eq!(b3.len(), 7);
         assert!(b3.iter().all(|x| x.1 == b3[0].1), "alle dieselbe Kette im selben Takt");
+        assert!(b3.iter().all(|x| !x.2), "neue Kette - nicht erzwungen");
         assert_eq!(*b3[0].1.last().unwrap(), Auftrag { art: ANGRIFF_EINHEIT, a: 50, b: 0 });
         // ein neuer Schuetze erscheint: im selben Takt neu geplant
         welt.einheiten.push(bogen(51, 150, 160));

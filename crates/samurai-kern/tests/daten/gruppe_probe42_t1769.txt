@@ -11,6 +11,7 @@ W neu_nach 50
 W wegpunkt_abstand 24
 W neu_ab_feldern 8
 W weg_nach 5
+W nachsehen 20
 W rest_min 0.05
 W horizont 5000
 W schuetze 22 40
