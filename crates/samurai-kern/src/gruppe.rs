@@ -1293,6 +1293,19 @@ mod tests {
             let mitte = r.mitte(c);
             eprintln!("Stand-Zelle {:?} Mitte {:?}: Feuer je Takt {:.1}, frei {}", c, mitte, r.feuer_an(&[], mitte, None), r.zelle_frei(c));
         }
+        if let Ok(p) = std::env::var("GRUPPE_PUNKT") {
+            let v: Vec<i32> = p.split(',').map(|x| x.trim().parse().unwrap()).collect();
+            let q = r.quellen_von((v[0], v[1])).clone();
+            eprintln!("Quellen an {:?}: {:?}", (v[0], v[1]), q.iter().map(|(n, d)| format!("{}:{:.1}", n, d)).collect::<Vec<_>>());
+            for sch in &lage.schuetzen {
+                let d2 = ((sch.ort.0 - v[0]).pow(2) + (sch.ort.1 - v[1]).pow(2)) as f64;
+                if d2.sqrt() <= 45.0 && !q.iter().any(|(n, _)| *n == sch.nr) {
+                    let steht = karte.geb(sch.ort.0, sch.ort.1);
+                    eprintln!("  ohne Feuer: Schuetze {} bei {:?} Abstand {:.1}, steht auf Gebaeude {}, Linie frei {}", sch.nr, sch.ort, d2.sqrt(), steht,
+                              r.linie_frei(sch.ort, steht, (v[0], v[1])));
+                }
+            }
+        }
     }
 
     #[test]
