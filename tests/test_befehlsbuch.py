@@ -156,3 +156,16 @@ def test_kern_protokoll_ab_der_partie_bis_zur_naechsten_kernsitzung(tmp_path):
     e = EW.kern_lesen(str(k), ab)
     assert [(t, nr) for t, nr, _ in e] == [(150, 5), (150, 6), (160, 6)]
     assert EW.kern_lesen(str(k), ab, {6}) == [x for x in e if x[1] == 6]
+
+
+def test_ziel_tot_ist_spiel_ziel_noch_da_bleibt_unerklaert():
+    feind = {"nr": 314, "besitzer": 1, "typ": 22, "x": 30, "y": 30, "leben": 100}
+    a = _runde(100, zielart=4, zieleinheit=314)
+    weg = (
+        300,
+        {5: dict(a[1][5], zielart=3, zieleinheit=0)},
+        [dict(a[1][5], zielart=3, zieleinheit=0)],
+    )
+    assert [c["klasse"] for c in EW.aenderungen([a, weg], [])] == ["SPIEL (Ziel tot)"]
+    noch_da = (300, weg[1], weg[2] + [feind])  # Gegenprobe: das alte Ziel lebt noch
+    assert [c["klasse"] for c in EW.aenderungen([a, noch_da], [])] == ["UNERKLAERT"]

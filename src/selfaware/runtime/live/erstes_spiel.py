@@ -431,6 +431,16 @@ def phase1(plan, tempo, mit_posten=True):
     Vorher: jede Partie lud den Startstand "M19 Liga Start Grumpy T600" - Rotkaeppchen hatte 600 Ticks Vorsprung, dazu
     Tick-Pausen in der Eroeffnung und ein Speichern. Jetzt: gefecht_starten(), dann die Eroeffnung bei laufendem Spiel."""
     schreib("== Phase 1: neue Partie ab Tick 0, Tempo %d durchgehend, ohne Pausen (Plan %s)" % (tempo, os.path.basename(plan["_datei"])))
+    # 17.11.2026 (Befehlsbuch, Probe 32): schon die Eroeffnung gibt Befehle (Starttruppe, Vorstoss) - das Buch beginnt hier und zieht in
+    # Phase 2 neben das Lageprotokoll; die Startstelle im Kern-Protokoll bleibt die von hier
+    try:
+        from selfaware.game.ucp.befehl import SPIEL as _SPIEL_B1
+        from selfaware.telemetry import befehlsbuch as _BB1
+        _kern_log1 = os.path.join(_SPIEL_B1, "ucp", "villagestudio", "samurai_kern.log")
+        _BB1.open_book(os.path.join(D, "befehle_%s_vorlauf%s.jsonl" % (time.strftime("%Y%m%d_%H%M%S"), LAUF_ENDUNG)), kern_log=_kern_log1,
+                       kern_ab=os.path.getsize(_kern_log1) if os.path.exists(_kern_log1) else None, spieler=SP, ab="phase1")
+    except Exception as ex_bb1:
+        schreib("Befehlsbuch in der Eroeffnung NICHT offen: %r" % (ex_bb1,))
     # 11.10. (Nomade, Instanz 4): manche Starts ohne Gegner-Lord (Burgvariante) oder auf dem anderen Startplatz - dann
     # neu wuerfeln statt den Lauf zu verlieren; andere Fehler bleiben harte Abbrueche
     for versuch in range(1, 6):
@@ -2407,8 +2417,12 @@ def phase2(plan, minuten, tempo, mit_waechter=False, bis_tick=None, assassinen=0
         from selfaware.game.ucp.befehl import SPIEL as _SPIEL_B
         from selfaware.telemetry import befehlsbuch as _BB
         _kern_log = os.path.join(_SPIEL_B, "ucp", "villagestudio", "samurai_kern.log")
-        _buch = _BB.open_book(lage.pfad.replace("lage_", "befehle_").replace(".jsonl.gz", ".jsonl"), lage=os.path.basename(lage.pfad),
-                              kern_log=_kern_log, kern_ab=os.path.getsize(_kern_log) if os.path.exists(_kern_log) else None, spieler=SP)
+        _ziel_b = lage.pfad.replace("lage_", "befehle_").replace(".jsonl.gz", ".jsonl")
+        if _BB.is_open():     # seit der Eroeffnung offen: weiterfuehren, Startstelle im Kern-Protokoll von dort
+            _buch = _BB.move_book(_ziel_b, lage=os.path.basename(lage.pfad), spieler=SP, ab="phase2")
+        else:
+            _buch = _BB.open_book(_ziel_b, lage=os.path.basename(lage.pfad), kern_log=_kern_log,
+                                  kern_ab=os.path.getsize(_kern_log) if os.path.exists(_kern_log) else None, spieler=SP)
         schreib("Befehlsbuch (jeder Befehl je Einheit): %s" % _buch)
     except Exception as ex_bb:
         schreib("Befehlsbuch NICHT offen - die Befehle je Einheit fehlen in dieser Partie: %r" % (ex_bb,))

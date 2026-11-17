@@ -10,6 +10,7 @@ once - a STOP ends the lenker without a goodbye.
 
 import io
 import json
+import os
 import sys
 import threading
 import time
@@ -35,6 +36,33 @@ def open_book(path, **header):
     _book["path"] = path
     _write(dict(art="kopf", zeit=time.strftime("%Y-%m-%d %H:%M:%S"), **header))
     return path
+
+
+def move_book(path, **header):
+    """Continues the open book under a new name (the lenker opens it at its start and moves it next to the Lageprotokoll once that exists)
+    and writes a second header line. Without an open book: opens one."""
+    with _lock:
+        old = _book["path"]
+        if _book["file"] is not None:
+            _book["file"].close()
+        _book["file"] = _book["path"] = None
+    if old and old != path and os.path.exists(old):
+        if os.path.exists(path):
+            with io.open(old, encoding="utf-8") as src, io.open(path, "a", encoding="utf-8") as dst:
+                dst.write(src.read())
+            os.remove(old)
+        else:
+            os.replace(old, path)
+    return open_book(path, **header)
+
+
+def first_header(path):
+    """The first header line of a book (the one written at the lenker start, with the core log offset of the game's beginning)."""
+    with io.open(path, encoding="utf-8") as f:
+        for line in f:
+            if line.strip():
+                return json.loads(line)
+    return {}
 
 
 def close_book():

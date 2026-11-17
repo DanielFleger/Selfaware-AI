@@ -132,6 +132,13 @@ def _ziel(d):
     return (d.get("zielart", 0), d.get("zieleinheit", 0), d.get("zielgebaeude", 0))
 
 
+def gefuehrt(absichten, ereignisse):
+    """Units SamurAI leads: any intent of a module or any command/order/core action. Workers walk where the game sends them - their walks
+    are not ours to explain."""
+    nummern = {nr for tab in absichten.values() for nr in tab}
+    return nummern | {nr for _t, nr, _a, _x in ereignisse}
+
+
 def aenderungen(runden, ereignisse):
     """Every walk-target jump or new game target of an own unit between two rounds, classified. ereignisse: [(tick, nr, kind, text)]
     from book and core (ticks None never explain - they are not placed in time)."""
@@ -140,7 +147,8 @@ def aenderungen(runden, ereignisse):
         if t is not None:
             je_einheit.setdefault(nr, []).append((t, art, text))
     out = []
-    for (t0, a, _), (t1, b, _) in zip(runden, runden[1:], strict=False):
+    for (t0, a, _), (t1, b, alle1) in zip(runden, runden[1:], strict=False):
+        lebend1 = {e["nr"] for e in alle1 if e.get("leben", 1) > 0}
         for nr, neu in b.items():
             alt = a.get(nr)
             if alt is None:
@@ -158,6 +166,7 @@ def aenderungen(runden, ereignisse):
             if not was:
                 continue
             grund = [(t, art, text) for t, art, text in je_einheit.get(nr, ()) if t0 < t <= t1]
+            frueher = [(t, art, text) for t, art, text in je_einheit.get(nr, ()) if t <= t0]
             if grund:
                 klasse = "erklaert"
             elif neu.get("nahangreifer", -1) not in (-1, 0) or neu.get("nahziel", -1) not in (
@@ -165,6 +174,24 @@ def aenderungen(runden, ereignisse):
                 0,
             ):
                 klasse = "SPIEL (Nahkampf)"
+            elif (
+                alt.get("zieleinheit", 0)
+                and not neu.get("zieleinheit", 0)
+                and alt["zieleinheit"] not in lebend1
+            ):
+                # the unit's target is gone (dead) - the game clears the target by itself
+                klasse = "SPIEL (Ziel tot)"
+            elif (
+                _ziel(neu) != _ziel(alt)
+                and neu.get("zieleinheit", 0)
+                and not neu.get("zielgebaeude", 0)
+            ):
+                # the game picks a shot/attack target by itself (a shooter fires at what comes into range)
+                klasse = "SPIEL (eigenes Ziel)"
+            elif frueher and _ziel(neu) == _ziel(alt) and neu.get("zielart", 0):
+                # same game target as before: the game walks on with an earlier, still running command and re-paths
+                klasse = "laufender Befehl"
+                grund = frueher[-1:]
             else:
                 klasse = "UNERKLAERT"
             out.append(
@@ -264,7 +291,13 @@ def main(argv=None):
     a = ap.parse_args(argv)
     buch = buch_pfad(a.lage)
     eintraege = befehlsbuch.read_book(buch) if os.path.exists(buch) else []
-    kopf = next((e for e in eintraege if e.get("art") == "kopf"), {})
+    # the first header (lenker start) names the core log offset; a later one (phase 2) only adds the Lageprotokoll
+    kopf = {}
+    for e in eintraege:
+        if e.get("art") == "kopf":
+            kopf.update(
+                {k: v for k, v in e.items() if v is not None and (k not in kopf or k in ("lage",))}
+            )
     if not eintraege:
         print(
             "KEIN Befehlsbuch (%s) - diese Partie lief vor dem 17.11.2026 oder ohne Buch: Befehle je Einheit fehlen"
@@ -289,6 +322,8 @@ def main(argv=None):
     ]
     alle = aenderungen(runden, ereignisse)
     if a.pruefen:
+        unsere = gefuehrt(absichten, ereignisse)
+        alle = [c for c in alle if c["nr"] in unsere]
         zahl = {}
         for c in alle:
             zahl[c["klasse"]] = zahl.get(c["klasse"], 0) + 1
