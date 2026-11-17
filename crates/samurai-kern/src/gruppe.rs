@@ -70,6 +70,8 @@ pub struct Werte {
     /// Kern 60: Wert je Gebaeudeart in Gold (data/research/gebaeude_werte_gold.json, Vorschlag mit Daniels Freigabe 18.11. 00:06) - nur
     /// Arten mit Wert sind Ziele nach dem Hauptziel
     pub wert_gebaeude: HashMap<i32, f64>,
+    /// Kern 61: Einheitenart des Lords (UT_LORD 55, enums_einheit_gebaeude.txt); 0 = der Lord ist kein Ziel der Gruppe
+    pub lord: i32,
 }
 
 impl Werte {
@@ -138,6 +140,7 @@ impl Werte {
                     w.gold.insert(f(1)? as i32, f(2)?);
                 }
                 "eigen" => w.eigen = f(1)? as i32,
+                "lord" => w.lord = f(1)? as i32,
                 "wert_gebaeude" => {
                     w.wert_gebaeude.insert(f(1)? as i32, f(2)?);
                 }
@@ -184,6 +187,9 @@ pub struct Haus {
 pub struct Lage {
     pub schuetzen: Vec<Schuetze>,
     pub haeuser: HashMap<i32, Haus>,
+    /// Kern 61 (Daniel 18.11. 00:06 "schnellste killzeit"): Wert des gegnerischen Lords - alles, was mit ihm faellt: die Werte aller
+    /// gegnerischen Gebaeude (wert_gebaeude) und das Gold aller gegnerischen Einheiten (gold). Keine eigene Zahl
+    pub lord_wert: f64,
 }
 
 #[derive(Clone, Debug)]
@@ -612,7 +618,7 @@ impl<'a, K: Karte> Rechner<'a, K> {
                 tot.sort_unstable();
                 // Kern 59: der getoetete Schuetze zaehlt mit seinem Goldpreis
                 let typ = self.lage.schuetzen.iter().find(|s| s.nr == nr).map_or(-1, |s| s.typ);
-                beute += self.w.gold.get(&typ).copied().unwrap_or(0.0);
+                beute += if self.w.lord != 0 && typ == self.w.lord { self.lage.lord_wert } else { self.w.gold.get(&typ).copied().unwrap_or(0.0) };
             }
             if let Ziel::Gebaeude(nr) = k {
                 // Kern 60: das zerstoerte Gebaeude zaehlt mit seinem Wert
@@ -743,7 +749,13 @@ impl<'a, K: Karte> Rechner<'a, K> {
             (punkte.iter().map(|p| p.0).max().unwrap() + r).min(399) / z,
             (punkte.iter().map(|p| p.1).max().unwrap() + r).min(399) / z,
         );
-        let (mut beste, mut bester) = (None::<Plan>, ohne);
+        // Kern 61 (Lauf gegen den Kriegsfuerst: ab Takt 6576 griff die Gruppe nicht mehr an, Daniel 00:15 "dann haben sie einfach aufgehoert
+        // zu angreifen"): Warten zaehlte die Mitglieder bis zum Horizont - als waeren stehende Speertraeger etwas wert. Jetzt lohnt eine
+        // Folge, wenn ihre Beute (in Mitgliedern gleichen Goldes) groesser ist als die Mitglieder, die sie kostet; unter diesen gewinnt der
+        // beste Wert. ohne bleibt nur fuer das Protokoll
+        let g = self.w.gold_eigen();
+        let tausch = |p: &Plan| g > 0.0 && p.beute / g > (leben - p.rest.max(0.0)) / einzel;
+        let (mut beste, mut bester) = (None::<Plan>, f64::MIN);
         let mut folge: Vec<Ziel> = Vec::new();
         loop {
             let mut stufe: Option<(f64, Plan)> = None;
@@ -757,7 +769,7 @@ impl<'a, K: Karte> Rechner<'a, K> {
                     let mut f = folge.clone();
                     f.insert(stelle, k);
                     let p = self.simulieren(start, leben, einzel, &f);
-                    if p.fall.is_none() {
+                    if p.fall.is_none() || !tausch(&p) {
                         continue;
                     }
                     let w = self.wert(&p, einzel);
@@ -881,7 +893,7 @@ impl Gruppe {
     }
 
     pub fn lage_aus(welt: &Welt, w: &Werte, spieler: i32) -> Lage {
-        let schuetzen = welt
+        let schuetzen: Vec<Schuetze> = welt
             .einheiten
             .iter()
             .filter(|e| e.besitzer as i32 != spieler && e.besitzer > 0 && e.leben > 0 && e.zustand != 0 && w.schuetze.contains_key(&(e.typ as i32)))
@@ -893,7 +905,30 @@ impl Gruppe {
             .filter(|g| g.typ > 0)
             .map(|g| (g.nr, Haus { typ: g.typ as i32, ort: (g.x as i32, g.y as i32), leben: g.leben as f64 }))
             .collect();
-        Lage { schuetzen, haeuser }
+        // Kern 61: der Lord steht als Ziel in der Liste der Schuetzen - er schiesst nicht (keine schuetze-Zeile), quellen_von uebergeht ihn
+        let mut schuetzen: Vec<Schuetze> = schuetzen;
+        if w.lord != 0 {
+            schuetzen.extend(
+                welt.einheiten
+                    .iter()
+                    .filter(|e| e.besitzer as i32 != spieler && e.besitzer > 0 && e.leben > 0 && e.typ as i32 == w.lord)
+                    .map(|e| Schuetze { nr: e.nr, typ: e.typ as i32, ort: (e.x, e.y), leben: e.leben as f64, erreichbar: true }),
+            );
+        }
+        let feind = |b: i32| b != spieler && b > 0;
+        let lord_wert = welt
+            .gebaeude
+            .iter()
+            .filter(|g| feind(g.besitzer as i32) && g.leben > 0 && g.typ > 0)
+            .map(|g| w.wert_gebaeude.get(&(g.typ as i32)).copied().unwrap_or(0.0))
+            .sum::<f64>()
+            + welt
+                .einheiten
+                .iter()
+                .filter(|e| feind(e.besitzer as i32) && e.leben > 0 && e.typ as i32 != w.lord)
+                .map(|e| w.gold.get(&(e.typ as i32)).copied().unwrap_or(0.0))
+                .sum::<f64>();
+        Lage { schuetzen, haeuser, lord_wert }
     }
 
     fn mitglieder(&self, welt: &Welt) -> Vec<(i32, (i32, i32), f64)> {
@@ -1352,7 +1387,7 @@ mod tests {
                 _ => {}
             }
         }
-        (Werte::lesen(&werte_text).unwrap(), Ausschnitt { x0, y0, link, geb }, Lage { schuetzen, haeuser }, m, haupt, python)
+        (Werte::lesen(&werte_text).unwrap(), Ausschnitt { x0, y0, link, geb }, Lage { schuetzen, haeuser, lord_wert: 0.0 }, m, haupt, python)
     }
 
     /// Mess-Werkzeug (Probe 57, Daniel 23:28 "Ja, Seite festlegen"): plant auf einer echten Runde und zeigt je Seite des Hauptziels das
@@ -1552,6 +1587,51 @@ mod tests {
     }
 
     #[test]
+    fn warten_zaehlt_nicht_ein_ferner_harmloser_schuetze_lohnt_lauf_kriegsfuerst() {
+        // Lauf gegen den Kriegsfuerst (18.11.): ab Takt 6576 griff die Gruppe nicht mehr an - Warten zaehlte die Mitglieder bis zum Horizont.
+        // Ein schwacher Bogenschuetze weit weg kostet Zeit, aber kein Leben: der Tausch (10 Gold gegen nichts) lohnt
+        let w = Werte::lesen(&werte_text().replace("band 22 45 60", "band 22 45 1")).unwrap();
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let mut welt = Welt::neu();
+        welt.einheiten = (0..7).map(|i| speer(10 + i, 100 + i, 100)).collect();
+        welt.einheiten.push(Einheit { leben: 300, ..bogen(80, 300, 300) });
+        let lage = Gruppe::lage_aus(&welt, &w, 2);
+        let mut r = Rechner::neu(&karte, &w, &lage, 2);
+        let m: Vec<_> = welt.einheiten.iter().filter(|e| e.besitzer == 2).map(|e| (e.nr, (e.x, e.y), e.leben as f64)).collect();
+        let (p, ohne) = r.folge_danach(&m, &[Ziel::Einheit(80)]);
+        let p = p.expect("der Tausch lohnt");
+        assert_eq!(p.folge, vec![Ziel::Einheit(80)]);
+        assert!(r.wert(&p, 12500.0) < ohne, "frueher haette Warten gewonnen: {:.0} gegen {:.0}", r.wert(&p, 12500.0), ohne);
+    }
+
+    #[test]
+    fn der_lord_zaehlt_mit_allem_was_mit_ihm_faellt_und_nur_wenn_die_gruppe_ihn_toetet() {
+        // Daniel 18.11. 00:06 "schnellste killzeit", 00:18 "wenn ein sieg nicht machbar ist gegen den lord ist das ein suizid abkommen"
+        let w = Werte::lesen(&(werte_text() + "lord 55\n")).unwrap();
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let mut welt = Welt::neu();
+        welt.einheiten = (0..7).map(|i| speer(10 + i, 100 + i, 100)).collect();
+        welt.einheiten.push(Einheit { nr: 90, besitzer: 1, typ: 55, x: 150, y: 150, leben: 10000, zustand: 1, ..Default::default() });
+        welt.einheiten.push(Einheit { leben: 300, ..bogen(50, 300, 300) });
+        welt.gebaeude = vec![Gebaeude { nr: 9, besitzer: 1, typ: 32, x: 250, y: 250, leben: 200, ..Default::default() }];
+        let lage = Gruppe::lage_aus(&welt, &w, 2);
+        assert_eq!(lage.lord_wert, 50.0 + 10.0, "Gebaeude 9 (Wert 50) und Bogenschuetze 50 (10 Gold)");
+        assert!(lage.schuetzen.iter().any(|s| s.nr == 90), "der Lord ist ein Ziel");
+        let mut r = Rechner::neu(&karte, &w, &lage, 2);
+        assert_eq!(r.feuer_an(&[], (150, 152), None), 0.0, "der Lord schiesst nicht");
+        let m: Vec<_> = welt.einheiten.iter().filter(|e| e.besitzer == 2).map(|e| (e.nr, (e.x, e.y), e.leben as f64)).collect();
+        let (p, _) = r.folge_danach(&m, &[Ziel::Einheit(90), Ziel::Gebaeude(9)]);
+        let p = p.expect("der Lord lohnt");
+        assert_eq!(p.folge[0], Ziel::Einheit(90), "{}", p.text());
+        // ein Lord, den die Gruppe nicht toeten kann (sie stirbt vorher im Feuer), ist kein Ziel
+        welt.einheiten.extend((0..12).map(|i| bogen(200 + i, 140 + i, 145)));
+        let lage2 = Gruppe::lage_aus(&welt, &w, 2);
+        let mut r2 = Rechner::neu(&karte, &w, &lage2, 2);
+        let (p2, _) = r2.folge_danach(&m, &[Ziel::Einheit(90)]);
+        assert!(p2.is_none(), "Selbstmord: {:?}", p2.map(|x| x.text()));
+    }
+
+    #[test]
     fn werte_lesen_meldet_unbekanntes() {
         assert!(Werte::lesen("gibtsnicht 3\nzelle 4\ntempo 1").is_err());
         assert_eq!(werte().dps(22, 30.0), 60.0);
@@ -1733,6 +1813,7 @@ mod tests {
         let lage = Lage {
             schuetzen: vec![Schuetze { nr: 1, typ: 22, ort: (180, 200), leben: 2500.0, erreichbar: true }],
             haeuser: [(99, Haus { typ: 25, ort: (190, 150), leben: 1000.0 })].into_iter().collect(),
+            lord_wert: 0.0,
         };
         let mut r = Rechner::neu(&karte, &w, &lage, 2);
         assert_eq!(r.feuer_an(&[], (200, 200), None), 0.0);

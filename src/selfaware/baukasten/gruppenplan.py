@@ -74,6 +74,12 @@ def _gebaeude_werte():
 GEBAEUDE_WERT, GEBAEUDE_SONSTIGE, GEBAEUDE_NIE = _gebaeude_werte()
 
 
+def _lord_art():
+    from selfaware.baukasten import einheiten as EH
+
+    return EH.LORD
+
+
 def gebaeude_wert(art):
     """Wert der Gebaeudeart in Gold fuer die Tausch-Rechnung (0 = nie ein Ziel)."""
     if art in GEBAEUDE_NIE:
@@ -388,6 +394,8 @@ def werte_text(typ=24, wissen=None):
         "eichung %g" % EICHUNG,
         "eichung_steht %g" % EICHUNG_STEHT,
         "eigen %d" % typ,
+        "lord %d"
+        % _lord_art(),  # Kern 61: der Lord als Ziel der Gruppe (UT_LORD), Wert = alles, was mit ihm faellt
         "tempo %g" % SW.takte_je_feld(typ, "trupp"),
         "zelle %d" % ZELLE,
         "rand %d" % RAND,

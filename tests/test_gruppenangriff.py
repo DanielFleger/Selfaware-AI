@@ -26,14 +26,14 @@ G = {
 }
 
 
-def test_gruppe_erst_ab_kern_60_und_auf_den_naechsten_feindlichen_kornspeicher(tmp_path):
-    # Kern 60 (Probe 59): erst ab ihm kennt der Kern wert_gebaeude - aeltere Kerne bekommen keine Gruppe
+def test_gruppe_erst_ab_kern_61_und_auf_den_naechsten_feindlichen_kornspeicher(tmp_path):
+    # Kern 61 (Lauf Kriegsfuerst): erst ab ihm kennt der Kern lord - aeltere Kerne bekommen keine Gruppe
     k, pfad = FalscheLeitung(), tmp_path / "gruppe_werte.txt"
-    assert RB.gruppe_setzen(k, 59, G, 2, (100, 100), str(pfad), 5) is None
+    assert RB.gruppe_setzen(k, 60, G, 2, (100, 100), str(pfad), 5) is None
     assert k.auftraege == [] and not pfad.exists(), (
         "Probe 44: Kern 43 lehnte die Werte ab, Kern 44 behielt die alte Gruppe - erst ab 45 senden"
     )
-    assert RB.gruppe_setzen(k, 60, G, 2, (100, 100), str(pfad), 5) == (8, 71)
+    assert RB.gruppe_setzen(k, 61, G, 2, (100, 100), str(pfad), 5) == (8, 71)
     assert k.auftraege == [(28, 8, 24, 2, 5)]
     assert pfad.read_text(encoding="utf-8") == GP.werte_text(24)
 
@@ -201,3 +201,10 @@ def test_gebaeudewerte_gehen_an_den_kern_und_der_pennerhof_ist_nie_ziel():
     assert "wert_gebaeude 26 50" in text and "wert_gebaeude 19 100" in text
     assert not any(z.startswith("wert_gebaeude 55 ") for z in text)
     assert GP.gebaeude_wert(55) == 0.0 and GP.gebaeude_wert(26) == 50.0
+
+
+def test_der_lord_ist_ziel_der_gruppe():
+    # Kern 61 (Daniel 18.11. 00:06 "schnellste killzeit"): die Werte-Datei nennt die Art des Lords (UT_LORD 55)
+    from selfaware.baukasten import einheiten as EH
+
+    assert "lord %d" % EH.LORD in GP.werte_text(24).splitlines()
