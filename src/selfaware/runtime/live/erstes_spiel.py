@@ -269,14 +269,15 @@ def erster_angriff(wann):
             wann, tick(), len(neu), neu, {n: nk.ziel.get(n) for n in neu}, "ja" if wf.kern is not None else "nein", time.time() - t0))
 
 
-_GRUPPE = {"ziel": None, "gemeldet": False}
+_GRUPPE = {"ziel": None, "gemeldet": False, "ring": None}
 
 
 def gruppe_pruefen(k, L, G, wegfuehrungen=()):
-    """Plan_Gruppenangriff.md (Daniel 17.11.2026 21:05 "Ja, in den Kern"): sobald der Kern mindestens Version 43 meldet (die Probe laedt ihn
-    erst nach dem Start), einmal die Gruppe der Speertraeger setzen - der Kern plant und fuehrt sie dann jeden Takt. Der Raid laesst sie los
-    (nahkampf.KERN_GRUPPE), die Wegfuehrung vergisst ihre Auftraege. Die Version wird jedes Mal frisch gelesen (Probe 42: der Startbefehl ging
-    bei Takt 410 an Kern 41, Kern 42 lief erst ab Takt 422)."""
+    """Plan_Gruppenangriff.md (Daniel 17.11.2026 21:05 "Ja, in den Kern"): sobald der Kern mindestens raid.GRUPPE_AB meldet (die Probe laedt
+    ihn erst nach dem Start), die Gruppe der Speertraeger setzen - der Kern plant und fuehrt sie dann jeden Takt. Erst wenn der Kern den
+    Ring-Eintrag ANGENOMMEN hat (Ergebnis 1), laesst der Raid die Speertraeger los (nahkampf.KERN_GRUPPE) und die Wegfuehrung vergisst ihre
+    Auftraege; lehnt er ab, kommt der Eintrag beim naechsten Aufruf neu (Probe 44: Kern 43 lehnte die Werte ab, der Lenker liess trotzdem
+    los, niemand fuehrte die Speertraeger). Die Version wird jedes Mal frisch gelesen (Probe 42: Kern 42 lief erst ab Takt 422)."""
     if k is None or _GRUPPE["ziel"] is not None:
         return
     from selfaware.baukasten import raid as RB_g
@@ -284,29 +285,45 @@ def gruppe_pruefen(k, L, G, wegfuehrungen=()):
     from selfaware.game.ucp.befehl import SPIEL
     from selfaware.micro.tasks import nahkampf as NK_g
 
+    if _GRUPPE["ring"] is not None:
+        ziel, ring = _GRUPPE["ring"]
+        try:
+            erg = k.leitung.ergebnis(ring)
+        except Exception as ex_e:
+            erg = "nicht lesbar %r" % (ex_e,)
+        if erg is None:
+            return  # der Kern hat den Eintrag noch nicht gelesen
+        if erg != 1:
+            schreib("GRUPPE: der Kern lehnte die Gruppe ab (Ergebnis %s) - neuer Versuch beim naechsten Aufruf" % (erg,))
+            _GRUPPE["ring"] = None
+            return
+        _GRUPPE["ziel"], _GRUPPE["ring"] = ziel, None
+        NK_g.KERN_GRUPPE.add(RB_g.SPEERTRAEGER)
+        los = []
+        for wf_g in wegfuehrungen:
+            for n in [n for n in list(getattr(wf_g, "auftraege", {})) if L.get(n, {}).get("typ") == RB_g.SPEERTRAEGER]:
+                wf_g.loslassen(n)
+                los.append(n)
+        schreib("GRUPPE angenommen bei Takt %s: der Kern fuehrt alle Speertraeger, Hauptziel Kornspeicher %d; Wegfuehrung liess %s los" % (
+            tick(), ziel, sorted(set(los))))
+        return
     try:
         w = k.leitung.lesen()
         version = getattr(w, "kern", 0) if w else 0
-        ziel = RB_g.gruppe_setzen(k.leitung, version, G, SP, BERGFRIED, os.path.join(SPIEL, "ucp", "villagestudio", "gruppe_werte.txt"),
-                                  KW_g.GRUPPE)
+        gesetzt = RB_g.gruppe_setzen(k.leitung, version, G, SP, BERGFRIED,
+                                     os.path.join(SPIEL, "ucp", "villagestudio", "gruppe_werte.txt"), KW_g.GRUPPE)
     except Exception as ex_g:
         schreib("GRUPPE nicht gesetzt: %r" % (ex_g,))
         return
-    if ziel is None:
+    if gesetzt is None:
         if not _GRUPPE["gemeldet"]:
             schreib("GRUPPE: noch nicht gesetzt (Kern-Version %s, Gruppe ab %d; feindlicher Kornspeicher %s)" % (
                 version, RB_g.GRUPPE_AB, RB_g.kornspeicher_ziel(G, SP, BERGFRIED)))
             _GRUPPE["gemeldet"] = True
         return
-    _GRUPPE["ziel"] = ziel
-    NK_g.KERN_GRUPPE.add(RB_g.SPEERTRAEGER)
-    los = []
-    for wf_g in wegfuehrungen:
-        for n in [n for n in list(getattr(wf_g, "auftraege", {})) if L.get(n, {}).get("typ") == RB_g.SPEERTRAEGER]:
-            wf_g.loslassen(n)
-            los.append(n)
-    schreib("GRUPPE gesetzt bei Takt %s: Kern %s fuehrt alle Speertraeger, Hauptziel Kornspeicher %d; Wegfuehrung liess %s los" % (
-        tick(), version, ziel, sorted(set(los))))
+    _GRUPPE["ring"] = gesetzt
+    schreib("GRUPPE gesendet bei Takt %s an Kern %s (Hauptziel Kornspeicher %d, Ring %d) - der Raid fuehrt weiter, bis der Kern annimmt" % (
+        tick(), version, gesetzt[0], gesetzt[1]))
 
 
 def erster_angriff_uebergeben(raid_e, wegf):

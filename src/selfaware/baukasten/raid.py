@@ -445,9 +445,7 @@ class RaidEinsatz:
 
 
 GRUPPE_RING = 28  # Kern 43 (crates/samurai-kern/src/gruppe.rs): nr = Hauptziel (Gebaeude), a = Einheitentyp, b = Spieler; 0 = aufloesen
-GRUPPE_AB = (
-    43  # erste Kern-Version mit Gruppenangriff - ein aelterer lehnt Ring 28 als unbekannt ab
-)
+GRUPPE_AB = 45  # Kern 45: Gruppe mit weg_nach in den Werten und geloescht beim Partiewechsel (Probe 44: Kern 43 lehnte die Werte ab)
 KORNSPEICHER = 19
 SPEERTRAEGER = 24
 
@@ -467,7 +465,9 @@ def kornspeicher_ziel(G, sp, bergfried):
 def gruppe_setzen(leitung, version, G, sp, bergfried, werte_pfad, auftraggeber):
     """Plan_Gruppenangriff.md (Daniel 17.11.2026 20:45 "alle auf einen punkt und gebündelt vorgeschickt", 21:04 "je takt", 21:05 "Ja, in den
     Kern"): schreibt die Werte des Gruppenangriffs (gruppenplan.werte_text) und setzt im Kern die Gruppe der Speertraeger mit dem feindlichen
-    Kornspeicher als Hauptziel - ab da plant und fuehrt der Kern sie jeden Takt. None, wenn der Kern zu alt ist oder kein Kornspeicher steht."""
+    Kornspeicher als Hauptziel - ab da plant und fuehrt der Kern sie jeden Takt. (Ziel, Ring-Nummer) - das Ergebnis des Rings prueft der
+    Aufrufer (Probe 44: der Kern lehnte ab, der Lenker liess die Speertraeger trotzdem los); None, wenn der Kern zu alt ist oder kein
+    Kornspeicher steht."""
     if (version or 0) < GRUPPE_AB:
         return None
     ziel = kornspeicher_ziel(G, sp, bergfried)
@@ -477,5 +477,5 @@ def gruppe_setzen(leitung, version, G, sp, bergfried, werte_pfad, auftraggeber):
 
     with open(werte_pfad, "w", encoding="utf-8", newline="\n") as f:
         f.write(GP.werte_text(SPEERTRAEGER))
-    leitung.auftrag(GRUPPE_RING, ziel, SPEERTRAEGER, sp, 0, 0, auftraggeber)
-    return ziel
+    ring = leitung.auftrag(GRUPPE_RING, ziel, SPEERTRAEGER, sp, 0, 0, auftraggeber)
+    return ziel, ring

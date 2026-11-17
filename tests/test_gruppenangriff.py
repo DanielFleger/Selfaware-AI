@@ -16,6 +16,7 @@ class FalscheLeitung:
 
     def auftrag(self, art, nr, a=0, b=0, vorrang=0, frist=0, auftraggeber=0):
         self.auftraege.append((art, nr, a, b, auftraggeber))
+        return 70 + len(self.auftraege)  # Ring-Nummer
 
 
 G = {
@@ -25,20 +26,20 @@ G = {
 }
 
 
-def test_gruppe_erst_ab_kern_43_und_auf_den_naechsten_feindlichen_kornspeicher(tmp_path):
+def test_gruppe_erst_ab_kern_45_und_auf_den_naechsten_feindlichen_kornspeicher(tmp_path):
     k, pfad = FalscheLeitung(), tmp_path / "gruppe_werte.txt"
-    assert RB.gruppe_setzen(k, 42, G, 2, (100, 100), str(pfad), 5) is None
+    assert RB.gruppe_setzen(k, 44, G, 2, (100, 100), str(pfad), 5) is None
     assert k.auftraege == [] and not pfad.exists(), (
-        "ein Kern 42 kennt Ring 28 nicht - nichts senden"
+        "Probe 44: Kern 43 lehnte die Werte ab, Kern 44 behielt die alte Gruppe - erst ab 45 senden"
     )
-    assert RB.gruppe_setzen(k, 43, G, 2, (100, 100), str(pfad), 5) == 8
+    assert RB.gruppe_setzen(k, 45, G, 2, (100, 100), str(pfad), 5) == (8, 71)
     assert k.auftraege == [(28, 8, 24, 2, 5)]
     assert pfad.read_text(encoding="utf-8") == GP.werte_text(24)
 
 
 def test_ohne_feindlichen_kornspeicher_keine_gruppe(tmp_path):
     k = FalscheLeitung()
-    assert RB.gruppe_setzen(k, 43, {9: G[9]}, 2, (0, 0), str(tmp_path / "w.txt"), 5) is None
+    assert RB.gruppe_setzen(k, 45, {9: G[9]}, 2, (0, 0), str(tmp_path / "w.txt"), 5) is None
     assert k.auftraege == []
 
 
@@ -100,3 +101,24 @@ def test_lenker_prueft_die_gruppe_in_der_eroeffnung_und_in_jeder_raid_runde():
     assert "leitung.lesen()" in text[text.index("def gruppe_pruefen") :], (
         "Version frisch lesen (Probe 42: Kern erst ab Takt 422)"
     )
+
+
+def test_raid_laesst_erst_los_wenn_der_kern_die_gruppe_angenommen_hat():
+    """Probe 44: Kern 43 lehnte die Gruppe ab (Werte), der Lenker liess die Speertraeger trotzdem los - niemand fuehrte sie."""
+    text = pathlib.Path(workspace.ROOT, "src/selfaware/runtime/live/erstes_spiel.py").read_text(
+        encoding="utf-8"
+    )
+    teil = text[text.index("def gruppe_pruefen") :]
+    teil = teil[: teil.index("\ndef ")]
+    assert (
+        teil.index("k.leitung.ergebnis(ring)")
+        < teil.index("if erg != 1")
+        < teil.index("NK_g.KERN_GRUPPE.add")
+    )
+
+
+def test_kern_loescht_die_gruppe_beim_partiewechsel():
+    rs = pathlib.Path(workspace.ROOT, "crates/samurai-kern/src/lib.rs").read_text(encoding="utf-8")
+    epoche = rs[rs.index("Ereignis::Epoche { von, nach } => {") :]
+    epoche = epoche[: epoche.index("Ereignis::", 10)]
+    assert "z.gruppe.take()" in epoche and "z.bereit = None" in epoche
