@@ -989,12 +989,15 @@ pub fn absetzen(buch: &mut Buch, welt: &Welt, befehle: &Befehle, auftraggeber: i
             buch.uebernehmen_fuer(*nr, auftraggeber);
             log.push(format!("gruppe tick {}: Einheit {} von einem anderen Auftraggeber uebernommen", tick, nr));
         }
-        let erster = kette[0];
+        // Kern 55 (Probe 54, Daniel 23:10 "du kannst durch die gegner durchspammen ... natuerlich gegen lebentrades"): jeder Laufbefehl der
+        // Gruppe wird durchgesetzt - kaempft ein Mitglied unterwegs, kommt er jeden Takt neu (haende.durchsetzen_pruefen, Kern 30). Vorher
+        // blieb die Gruppe bei Takt 2886 rund 370 Takte bei vier Bogenschuetzen stehen; der Plan rechnet mit Vorbeilaufen unter Beschuss
+        let erster = if kette[0].art == LAUF { Auftrag { art: haende::LAUF_DURCHSETZEN, ..kette[0] } } else { kette[0] };
         let untaetig = *erzwingen || welt.einheiten.iter().find(|e| e.nr == *nr).is_none_or(|e| Buch::untaetig(e.zustand as i32, erster.art));
         let an = haende::Anspruch { vorrang: haende::VORRANG_ANGRIFF, frist: 0, auftraggeber, ring: None };
         let erg = buch.auftrag_mit(*nr, erster, untaetig, an, tick).ergebnis();
         let mut angehaengt = 0;
-        if erster.art == LAUF {
+        if kette[0].art == LAUF {
             for a in &kette[1..] {
                 let art = match a.art {
                     LAUF => WEGPUNKT,
@@ -1166,6 +1169,25 @@ mod tests {
         assert_eq!(ab_hier(&kette, (195, 270), 6, Some((226, 306))), kette[1..].to_vec());
         // noch vor dem ersten: die ganze Kette
         assert_eq!(ab_hier(&kette, (150, 230), 6, Some((226, 306))), kette.clone());
+    }
+
+    #[test]
+    fn gruppe_spammt_durch_kaempfende_mitglieder_laufen_weiter_probe54() {
+        // Probe 54: Speertraeger 215 kaempfte ab Takt 2886 gegen Bogenschuetze 210 (Zustand 106) und blieb mit der Gruppe ~370 Takte stehen.
+        // Daniel 23:10: "du kannst durch die gegner durchspammen" - der Laufbefehl der Gruppe wird durchgesetzt
+        let mut buch = Buch::default();
+        let mut welt = Welt::neu();
+        welt.einheiten = vec![Einheit { zustand: 106, nahziel: 210, ..speer(215, 208, 288) }];
+        let kette = vec![Auftrag { art: LAUF, a: 222, b: 298 }, Auftrag { art: LAUF, a: 226, b: 302 }, Auftrag { art: ANGRIFF_GEBAEUDE, a: 20, b: 0 }];
+        let befehle = vec![(215, kette, false)];
+        absetzen(&mut buch, &welt, &befehle, 5, 3000);
+        let x = buch.naechster().unwrap();
+        buch.abgesetzt(x.0, &x.1, 1, 1);
+        let gegner = |nr: i32| (nr == 215).then_some(([210, 0], (208, 288)));
+        let m = buch.durchsetzen_pruefen(3001, gegner);
+        assert!(matches!(m.first(), Some(haende::Durchsetzen::Beginn { nr: 215, gegner: 210, .. })), "{:?}", m);
+        let y = buch.naechster().expect("der Laufbefehl kommt im Kampf neu");
+        assert_eq!((y.0, y.1), (Auftrag { art: LAUF, a: 222, b: 298 }, vec![215]));
     }
 
     #[test]
