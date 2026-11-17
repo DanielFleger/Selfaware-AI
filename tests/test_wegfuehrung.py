@@ -1326,3 +1326,20 @@ def test_erreichbar_nah_bleibt_im_gebiet_der_einheit():
     q = w.erreichbar_nah((15, 15), von=(2, 2))
     assert w.gebiet_von(q) == w.gebiet_von((2, 2)) and max(abs(q[0] - 15), abs(q[1] - 15)) == 6, q
     assert w.erreichbar_nah((15, 15), von=(14, 14)) == (15, 15), "von innen: drinnen bleibt drinnen"
+
+
+def test_trotz_gefahr_auf_ein_gebaeude_nimmt_den_kuerzesten_weg_des_spiels():
+    """17.11.2026 (Probe 30): der Pennerhof-Schwarm umrundete mit dem Weg des wenigsten Beschusses ueber 2.000 Takte die Burg. Wer trotz Gefahr
+    auf ein Gebaeude geht, bekommt den Angriffsbefehl direkt (Weg des Spiels) und behaelt ihn auch weit vom Start. Gegenprobe: ohne trotz plant
+    die Wegfuehrung wie bisher selbst (Laufpunkt)."""
+    G = {7: _e(2, 3, 300, 100)}
+    for trotz in (True, False):
+        w = W.Wegfuehrung(1, ["." * 400] * 400)
+        w.fuehre(1, "gebaeude", 7, "brandtrupp", trotz=trotz)
+        st, b = _runde(w, {1: _e(1, 71, 100, 100)}, G)
+        if trotz:
+            assert st[1] == "direkt" and b == [{"einheiten": [1], "gebaeude": 7}], (st, b)
+            st, b = _runde(w, {1: _e(1, 71, 100 + 5 * W.DIREKT_BIS, 100)}, G)
+            assert st[1] == "direkt", st
+        else:
+            assert st[1] == "unterwegs" and "lauf" in b[0], (st, b)

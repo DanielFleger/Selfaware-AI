@@ -681,7 +681,17 @@ class Wegfuehrung:
             # B-182 (Partie 11.11. 22:37): die Wegsuche des Spiels kennt keine Gefahr - Sklave 404 lief mit ihr geradeaus bis zu einem
             # Typ 23 und einem Schleuderer (A_SLINGER 72) und starb. Sie fuehrt deshalb nur aus der Stelle heraus, an der unsere
             # Karte irrte: DIREKT_BIS Felder weiter plant die Wegfuehrung wieder selbst.
-            if a.direkt and SF.schach(ort, a.direkt_ab) > DIREKT_BIS:
+            # 17.11.2026 (Probe 30, lage_20261117_005xxx): der Pennerhof-Schwarm (12 Sklaven, trotz Gefahr) stand nach 2.200 Takten 44 Felder vor
+            # dem Lagerfeuer und umrundete dann ueber 2.000 Takte die Burg in 50-70 Feldern - der Weg mit dem wenigsten Beschuss, bei jeder neuen
+            # Gefahr neu geplant. Wer trotz Gefahr auf ein Gebaeude geht, nimmt den kuerzesten Weg des Spiels (unter Beschuss fuehrt der Kern
+            # ihn im Zickzack, raids.Brandtrupp), und bleibt dabei
+            if a.trotz and a.art == "gebaeude" and not a.direkt:
+                a.direkt, a.direkt_ab, a.steht, a.letzter = True, ort, 0, None
+            if (
+                a.direkt
+                and not (a.trotz and a.art == "gebaeude")
+                and SF.schach(ort, a.direkt_ab) > DIREKT_BIS
+            ):
                 a.direkt, a.weg, a.steht, a.letzter = False, [], 0, None
             if not a.direkt:
                 klasse = ASSASSINE if typ == ASSASSINE else None
