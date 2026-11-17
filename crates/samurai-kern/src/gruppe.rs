@@ -804,6 +804,11 @@ impl Gruppe {
             }
             let sammel = *self.sammel_fest.get_or_insert(plan.sammel);
             let da = mitglieder.iter().filter(|m| (m.1 .0 - sammel.0).abs().max((m.1 .1 - sammel.1).abs()) <= self.werte.sammel_r).count();
+            // Probe 46: alle 7 liefen gemeinsam zum Sammelpunkt (Takt 896 bei (179,120), Ziel (258,262) - ~140 Felder, ~1700 Takte); die
+            // Wartezeit war nach 600 Takten um, bevor einer ankam. Sie laeuft erst, wenn der Erste da ist (dann wartet man auf Nachzuegler).
+            if da == 0 {
+                self.sammeln_seit = tick;
+            }
             let lange = tick - self.sammeln_seit >= self.werte.sammel_max;
             if plan.fall.is_some() && (da == mitglieder.len() || lange) {
                 self.phase = Phase::Angriff;
@@ -1102,6 +1107,10 @@ mod tests {
             e.laufy = s.1 as i16;
         }
         welt.einheiten.iter_mut().find(|e| e.nr == 12).unwrap().laufx = 300;
+        // Probe 46: der Weg zum Sammelpunkt ist lang - solange keiner da ist, laeuft die Wartezeit nicht ab
+        let (_b, l_lang) = g.takt(&welt, &karte, 700);
+        assert_eq!(g.phase, Phase::Sammeln, "keiner da, Wartezeit laeuft nicht: {:?}", l_lang);
+        g.gegeben.values_mut().for_each(|x| x.1 = 2);
         let (b2c, _) = g.takt(&welt, &karte, 10);
         assert!(b2c.is_empty(), "vor nachsehen Takten nicht: {:?}", b2c);
         let (b2d, l2d) = g.takt(&welt, &karte, 30);
