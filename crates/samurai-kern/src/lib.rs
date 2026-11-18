@@ -35,7 +35,7 @@ use haende::{Anspruch, Auftrag, Blick, Buch};
 use waechter::{Ereignis, Waechter};
 use welt::Welt;
 
-pub const VERSION: u32 = 85;   // 85 (18.11.2026): Fehler in einer Gruppe legt nur sie neu an statt den Kern abzuschalten; leere Kette ist kein Befehl (Lauf Kern 83: Kern aus ab Takt ~21906, Daniel 22:22 "failsafe"); 84 (18.11.2026): Umkreis "an einem Punkt" ein Feld weiter (Lauf Kern 83: Einheit 219 bei 3 Feldern zurueckgelassen); 83 (18.11.2026): Nahkampf-Gefahr im Plan und in den Wegkosten, dichtes Sammeln - los erst, wenn alle auf einem Punkt sind (Daniel 22:08 "Ja, alle drei bauen"); 82 (18.11.2026): gelernte Eichung ueber Partien hinweg (gruppe_eichung_<art>.txt) - Lauf 79/80 begannen wieder bei 1,064 und schickten 7 Speertraeger allein los; 81 (18.11.2026): Rueckzugsort weicht mit Abstand (sammel_r) aus, nicht Feld fuer Feld (Lauf Kern 80: 63 Wechsel an patrouillierenden Bogenschuetzen); 80 (18.11.2026): kein Warten im Brand - Sammelpunkt und Rueckzugsort im Brand gelten als Gefahr, Wartende im Feuer laufen heraus (Lauf Kern 79: 5 Sklaven verbrannt am heim neben dem selbst angezuendeten Haus 82; Daniel 21:49); 79 (18.11.2026): eine Welle aus Speertraegern und Sklaven (Werte-Zeile mit), Daniel 21:36-21:43; 78 (18.11.2026): festhaengend nur ohne Bewegung (Umweg um eine Mauer ist kein Festhaengen), Zaehlung neu nach dem Neuplanen; 77 (18.11.2026): Gruppen gehen gemeinsam los (Daniel 21:30, vier Laeufe Rotkaeppchen: 7 Speertraeger allein schaffen den Kornspeicher nicht); 76 (18.11.2026): Sperre nie auf der Zelle eines Mitglieds, Wegpruefung ab der zweiten Zelle (Lauf Kern 75: Assassinen standen still; Daniel 21:27); 75 (18.11.2026): Welle kommt neu_nach Takte nicht naeher -> Zellen vor ihr gesperrt, neu planen (Lauf Kern 74: Speertraeger fest bei (266, 266); Daniel 21:23); 74 (18.11.2026): Sammelpunkt nur gegen bewaffnete Feinde, kein Flackern; neue Mauer auf dem Weg = neu planen (Daniel 21:18); 73 (18.11.2026): lernt aus toter Welle (Eichung x verloren/vorhergesagt), Ausweichziel statt Warten, Sammelpunkt jeden Takt auf Gefahr geprueft (Daniel 21:10); 72 (18.11.2026): durchspammen - Schuetzen kein Ziel (nur Gebaeude, Lord); Sammelpunkt ausserhalb jeder Gefahrenweite und 25 Felder weg von Feinden und Wild (Daniel 21:00/21:01); 71 (18.11.2026): feste Kennung je Einheit (+0x98, gemessen) in Welt, Takt-Spur und Lageprotokoll; Treffer nennen Art und Kennung der Angreifer; neu vergebene Nummer = weg (Daniel 20:54); 70 (18.11.2026): wer neu_nach Takte nicht naeher zum Sammelpunkt kommt, bekommt einen neuen Weg (Lauf Kriegsfuerst Kern 69: 7 Speertraeger standen bis zum Ende am ersten Wegpunkt); 69 (18.11.2026): angekommen ist die ganze Menge am Punkt, Neue nach dem Festlegen blockieren nicht, brennendes Hauptziel gilt als gefallen (Lauf Kriegsfuerst Kern 68: 380 Assassinen gingen nie los; Daniel 20:32); 68 (18.11.2026): folgt_auf - die Sklaven gehen los, wenn die Speertraeger-Welle am Ziel steht (Daniel 19:52/20:21); 67 (18.11.2026): Sammeln ohne Frist - los erst, wenn alle Laufenden da sind; nur die Welle plant und greift an, Neue und Festhaengende warten am Sammelpunkt (Daniel 19:52/20:16); 66 nur Python (Eichung je Art); 65 (18.11.2026): Brand als Feuer je Feld (brennende Gebaeude + 3 Felder, Bodenfeuer), brennendes Gebaeude kein Ziel - 19 Assassinen verbrannt, Daniel 19:49/19:52; 64 (18.11.2026): Sammeln und Rueckzug um das Feuer herum (laufkette), nicht mehr ein Laufbefehl auf geradem Weg (Lauf Kriegsfuerst: 52 Sklaven tot, Daniel 19:38); 63 (18.11.2026): eine Gruppe je Einheitenart (Werte je Art in gruppe_werte_<art>.txt), Gruppe sucht auch mit Hauptziel 0 weiter (nach dem Rueckzug lag sie seit Kern 60 still) - Daniel 19:19/19:21; 62 (18.11.2026): Gegenwehr - ein Ziel schlaegt zurueck (Lord 150 je Takt), gemessener Schaden am Lord; keine Protokollflut ohne Mitglieder (Lauf Rotkaeppchen); 61 (18.11.2026): Lord als Ziel (Wert = alles, was mit ihm faellt), eine Folge lohnt, wenn ihre Beute die verlorenen Mitglieder uebersteigt - Warten zaehlt nicht mehr (Lauf Kriegsfuerst, Daniel 00:15/00:17); 60 (18.11.2026): nach dem Hauptziel die beste Folge aus Schuetzen und Gebaeuden mit Wert (wert_gebaeude), sonst Rueckzug an den Sammelpunkt (Daniel 00:04/00:06); 59 (17.11.2026): Tausch - Beute (Goldpreis getoeteter Schuetzen) zaehlt im Plan, Jagd nur wenn sie sich lohnt, je Stufe nur die beste Folge (Daniel 23:47); 58 (17.11.2026): Werte - Pennerhof und Ausbildungsplaetze flach, Eichung aus Probe 55-57 (Daniel 23:39); 57 (17.11.2026): Angriffsseite - jede Zelle des Gebaeudes ist Ziel, letzter Wegpunkt auf der Stand-Seite (Probe 56, Daniel 23:28); 56 (17.11.2026): eigene Eichung fuer Feuer auf die stehende Gruppe; nach dem Hauptziel den naechsten erreichbaren Schuetzen jagen (Daniel 23:17); 55 (17.11.2026): Gruppe spammt durch - jeder Laufbefehl wird durchgesetzt (Probe 54, Daniel 23:10); 54 (17.11.2026): Wegpunkt und Sammelpunkt auf ein begehbares Feld der Zelle, Wegpunkte nur vom Besitzer der Einheit (Probe 53); 53 (17.11.2026): beim Losgehen genau ein Befehl nach der Neuplanung, Laufziel auf dem Weg zaehlt als folgen (Probe 52); 52 (17.11.2026): Gruppe - Mitglieder flackern nicht mehr (weg_nach, Probe 51); 51 (17.11.2026): beim Losgehen neu planen, nie Wegpunkte hinter der Einheit, Meldung ENTFERNT SICH (Probe 50); 50 (17.11.2026): Sammelpunkt folgt dem neuen Weg, Nachzuegler-Frist aus dem Lauftempo statt sammel_max (P2.34); 49 (17.11.2026): Gruppe ohne feste Schuetzen-Grenze - Suche weiter, solange es den Plan verbessert (P2.34); Feuer bei der Arbeit an der Angriffsseite (Daniel 22:11); 48 (17.11.2026): Gruppe - Laufziel am Zielgebaeude zaehlt als folgt, Nachschieben nie zurueck an den Anfang (Probe 47); 47 (17.11.2026): Sammel-Wartezeit laeuft erst, wenn der Erste da ist (Probe 46); 46 (17.11.2026): Gruppe sieht nach, ob jedes Mitglied seiner Kette folgt, sonst noch einmal erzwungen (Probe 45); 45 (17.11.2026): Gruppe und Bereitschaft gehoeren zur Partie - beim Partiewechsel geloescht (Probe 44); 44 (17.11.2026): Gruppe - Schuetzen flackern nicht mehr (weg_nach), Sammelpunkt fest je Folge (Probe 43); 43 (17.11.2026): Gruppenangriff - Plan je Takt neu, wenn sich etwas aendert (gruppe.rs, Ring 28); 42 (17.11.2026): Bereitschaft - Startbefehl je Typ im selben Takt (bereit.rs, Ring 26/27); 41 (17.11.2026): Spur schreibt "weg" erst nach spur::WEG_NACH Takten Fehlen; 40 (17.11.2026): Spur aller Einheiten je Takt (spur.rs, samurai_spur.log); 39 (16.11.2026, #365): Angriff auf eine Einheit, den der Kern wiederholt (Art 25, Lord); 38 (16.11.2026, #362): ein Gebaeudeangriff an eine stehende Einheit ist kein Doppelt (Speertraeger stehen in Zustand 2); 37 (15.11.2026, #359): brennendes Gebaeude loest das Folgeziel aus; 36 (15.11.2026, #359): Folgeziel im Takt der Zerstoerung (Art 23/24); 35 (15.11.2026, B-184): Plaetze beim Partiewechsel leeren (2 SamurAIs); 34 (15.11.2026, B-184): Sperre und Schwaerzung nach SamurAIs Plaetzen statt dem Platz des Menschen; 33 (15.11.2026, S160): kaputter Auftragsring (Lese vor Schreib) wird geheilt; 32 (15.11.2026, S159): Wegpunktkette mit Angriff am Ende (Art 20-22); 31 (15.11.2026, S156): am Laufziel (AM_LAUFZIEL) nichts durchsetzen; 30 (15.11.2026, S155): Laufauftrag durchsetzen (Art 18) ausser gegen den erlaubten Gegner (Art 19); 29 (14.11.2026, S148): Gebiet des Wegnetzes je Einheit (Aufbau 8); 28 (14.11.2026, S143): field320_0x413 je eigener Einheit (Aufbau 7); 27 (14.11.2026, S139): Filterfelder des Marschbefehls je eigener Einheit (Aufbau 6); 26 (13.11.2026, S123): Gebaeudeangriff wirkt ueber das Ziel der Gruppe
+pub const VERSION: u32 = 86;   // 86 (18.11.2026): Zielverteilung - je Ziel die kleinste Truppe, die es ohne Verlust schafft, das am wenigsten beschuetzte zuerst; der Rest buendelt in der Hauptgruppe (Daniel 22:32/22:34); 85 (18.11.2026): Fehler in einer Gruppe legt nur sie neu an statt den Kern abzuschalten; leere Kette ist kein Befehl (Lauf Kern 83: Kern aus ab Takt ~21906, Daniel 22:22 "failsafe"); 84 (18.11.2026): Umkreis "an einem Punkt" ein Feld weiter (Lauf Kern 83: Einheit 219 bei 3 Feldern zurueckgelassen); 83 (18.11.2026): Nahkampf-Gefahr im Plan und in den Wegkosten, dichtes Sammeln - los erst, wenn alle auf einem Punkt sind (Daniel 22:08 "Ja, alle drei bauen"); 82 (18.11.2026): gelernte Eichung ueber Partien hinweg (gruppe_eichung_<art>.txt) - Lauf 79/80 begannen wieder bei 1,064 und schickten 7 Speertraeger allein los; 81 (18.11.2026): Rueckzugsort weicht mit Abstand (sammel_r) aus, nicht Feld fuer Feld (Lauf Kern 80: 63 Wechsel an patrouillierenden Bogenschuetzen); 80 (18.11.2026): kein Warten im Brand - Sammelpunkt und Rueckzugsort im Brand gelten als Gefahr, Wartende im Feuer laufen heraus (Lauf Kern 79: 5 Sklaven verbrannt am heim neben dem selbst angezuendeten Haus 82; Daniel 21:49); 79 (18.11.2026): eine Welle aus Speertraegern und Sklaven (Werte-Zeile mit), Daniel 21:36-21:43; 78 (18.11.2026): festhaengend nur ohne Bewegung (Umweg um eine Mauer ist kein Festhaengen), Zaehlung neu nach dem Neuplanen; 77 (18.11.2026): Gruppen gehen gemeinsam los (Daniel 21:30, vier Laeufe Rotkaeppchen: 7 Speertraeger allein schaffen den Kornspeicher nicht); 76 (18.11.2026): Sperre nie auf der Zelle eines Mitglieds, Wegpruefung ab der zweiten Zelle (Lauf Kern 75: Assassinen standen still; Daniel 21:27); 75 (18.11.2026): Welle kommt neu_nach Takte nicht naeher -> Zellen vor ihr gesperrt, neu planen (Lauf Kern 74: Speertraeger fest bei (266, 266); Daniel 21:23); 74 (18.11.2026): Sammelpunkt nur gegen bewaffnete Feinde, kein Flackern; neue Mauer auf dem Weg = neu planen (Daniel 21:18); 73 (18.11.2026): lernt aus toter Welle (Eichung x verloren/vorhergesagt), Ausweichziel statt Warten, Sammelpunkt jeden Takt auf Gefahr geprueft (Daniel 21:10); 72 (18.11.2026): durchspammen - Schuetzen kein Ziel (nur Gebaeude, Lord); Sammelpunkt ausserhalb jeder Gefahrenweite und 25 Felder weg von Feinden und Wild (Daniel 21:00/21:01); 71 (18.11.2026): feste Kennung je Einheit (+0x98, gemessen) in Welt, Takt-Spur und Lageprotokoll; Treffer nennen Art und Kennung der Angreifer; neu vergebene Nummer = weg (Daniel 20:54); 70 (18.11.2026): wer neu_nach Takte nicht naeher zum Sammelpunkt kommt, bekommt einen neuen Weg (Lauf Kriegsfuerst Kern 69: 7 Speertraeger standen bis zum Ende am ersten Wegpunkt); 69 (18.11.2026): angekommen ist die ganze Menge am Punkt, Neue nach dem Festlegen blockieren nicht, brennendes Hauptziel gilt als gefallen (Lauf Kriegsfuerst Kern 68: 380 Assassinen gingen nie los; Daniel 20:32); 68 (18.11.2026): folgt_auf - die Sklaven gehen los, wenn die Speertraeger-Welle am Ziel steht (Daniel 19:52/20:21); 67 (18.11.2026): Sammeln ohne Frist - los erst, wenn alle Laufenden da sind; nur die Welle plant und greift an, Neue und Festhaengende warten am Sammelpunkt (Daniel 19:52/20:16); 66 nur Python (Eichung je Art); 65 (18.11.2026): Brand als Feuer je Feld (brennende Gebaeude + 3 Felder, Bodenfeuer), brennendes Gebaeude kein Ziel - 19 Assassinen verbrannt, Daniel 19:49/19:52; 64 (18.11.2026): Sammeln und Rueckzug um das Feuer herum (laufkette), nicht mehr ein Laufbefehl auf geradem Weg (Lauf Kriegsfuerst: 52 Sklaven tot, Daniel 19:38); 63 (18.11.2026): eine Gruppe je Einheitenart (Werte je Art in gruppe_werte_<art>.txt), Gruppe sucht auch mit Hauptziel 0 weiter (nach dem Rueckzug lag sie seit Kern 60 still) - Daniel 19:19/19:21; 62 (18.11.2026): Gegenwehr - ein Ziel schlaegt zurueck (Lord 150 je Takt), gemessener Schaden am Lord; keine Protokollflut ohne Mitglieder (Lauf Rotkaeppchen); 61 (18.11.2026): Lord als Ziel (Wert = alles, was mit ihm faellt), eine Folge lohnt, wenn ihre Beute die verlorenen Mitglieder uebersteigt - Warten zaehlt nicht mehr (Lauf Kriegsfuerst, Daniel 00:15/00:17); 60 (18.11.2026): nach dem Hauptziel die beste Folge aus Schuetzen und Gebaeuden mit Wert (wert_gebaeude), sonst Rueckzug an den Sammelpunkt (Daniel 00:04/00:06); 59 (17.11.2026): Tausch - Beute (Goldpreis getoeteter Schuetzen) zaehlt im Plan, Jagd nur wenn sie sich lohnt, je Stufe nur die beste Folge (Daniel 23:47); 58 (17.11.2026): Werte - Pennerhof und Ausbildungsplaetze flach, Eichung aus Probe 55-57 (Daniel 23:39); 57 (17.11.2026): Angriffsseite - jede Zelle des Gebaeudes ist Ziel, letzter Wegpunkt auf der Stand-Seite (Probe 56, Daniel 23:28); 56 (17.11.2026): eigene Eichung fuer Feuer auf die stehende Gruppe; nach dem Hauptziel den naechsten erreichbaren Schuetzen jagen (Daniel 23:17); 55 (17.11.2026): Gruppe spammt durch - jeder Laufbefehl wird durchgesetzt (Probe 54, Daniel 23:10); 54 (17.11.2026): Wegpunkt und Sammelpunkt auf ein begehbares Feld der Zelle, Wegpunkte nur vom Besitzer der Einheit (Probe 53); 53 (17.11.2026): beim Losgehen genau ein Befehl nach der Neuplanung, Laufziel auf dem Weg zaehlt als folgen (Probe 52); 52 (17.11.2026): Gruppe - Mitglieder flackern nicht mehr (weg_nach, Probe 51); 51 (17.11.2026): beim Losgehen neu planen, nie Wegpunkte hinter der Einheit, Meldung ENTFERNT SICH (Probe 50); 50 (17.11.2026): Sammelpunkt folgt dem neuen Weg, Nachzuegler-Frist aus dem Lauftempo statt sammel_max (P2.34); 49 (17.11.2026): Gruppe ohne feste Schuetzen-Grenze - Suche weiter, solange es den Plan verbessert (P2.34); Feuer bei der Arbeit an der Angriffsseite (Daniel 22:11); 48 (17.11.2026): Gruppe - Laufziel am Zielgebaeude zaehlt als folgt, Nachschieben nie zurueck an den Anfang (Probe 47); 47 (17.11.2026): Sammel-Wartezeit laeuft erst, wenn der Erste da ist (Probe 46); 46 (17.11.2026): Gruppe sieht nach, ob jedes Mitglied seiner Kette folgt, sonst noch einmal erzwungen (Probe 45); 45 (17.11.2026): Gruppe und Bereitschaft gehoeren zur Partie - beim Partiewechsel geloescht (Probe 44); 44 (17.11.2026): Gruppe - Schuetzen flackern nicht mehr (weg_nach), Sammelpunkt fest je Folge (Probe 43); 43 (17.11.2026): Gruppenangriff - Plan je Takt neu, wenn sich etwas aendert (gruppe.rs, Ring 28); 42 (17.11.2026): Bereitschaft - Startbefehl je Typ im selben Takt (bereit.rs, Ring 26/27); 41 (17.11.2026): Spur schreibt "weg" erst nach spur::WEG_NACH Takten Fehlen; 40 (17.11.2026): Spur aller Einheiten je Takt (spur.rs, samurai_spur.log); 39 (16.11.2026, #365): Angriff auf eine Einheit, den der Kern wiederholt (Art 25, Lord); 38 (16.11.2026, #362): ein Gebaeudeangriff an eine stehende Einheit ist kein Doppelt (Speertraeger stehen in Zustand 2); 37 (15.11.2026, #359): brennendes Gebaeude loest das Folgeziel aus; 36 (15.11.2026, #359): Folgeziel im Takt der Zerstoerung (Art 23/24); 35 (15.11.2026, B-184): Plaetze beim Partiewechsel leeren (2 SamurAIs); 34 (15.11.2026, B-184): Sperre und Schwaerzung nach SamurAIs Plaetzen statt dem Platz des Menschen; 33 (15.11.2026, S160): kaputter Auftragsring (Lese vor Schreib) wird geheilt; 32 (15.11.2026, S159): Wegpunktkette mit Angriff am Ende (Art 20-22); 31 (15.11.2026, S156): am Laufziel (AM_LAUFZIEL) nichts durchsetzen; 30 (15.11.2026, S155): Laufauftrag durchsetzen (Art 18) ausser gegen den erlaubten Gegner (Art 19); 29 (14.11.2026, S148): Gebiet des Wegnetzes je Einheit (Aufbau 8); 28 (14.11.2026, S143): field320_0x413 je eigener Einheit (Aufbau 7); 27 (14.11.2026, S139): Filterfelder des Marschbefehls je eigener Einheit (Aufbau 6); 26 (13.11.2026, S123): Gebaeudeangriff wirkt ueber das Ziel der Gruppe
 
 /// DAT_UnitsState 0x01387F38: +0 maxUnitCount; Einheiten-Array ab +0x614 = 0x0138854C, je Einheit 1.168 Byte, 2.500 Plaetze
 const UNITS_STATE: usize = 0x0138_7F38;
@@ -60,6 +60,9 @@ fn gruppe_eichung_pfad(typ: i32) -> String {
     format!("ucp/villagestudio/gruppe_eichung_{}.txt", typ)
 }
 const PROTOKOLL_ALLE: i32 = 500;
+/// Kern 86: hoechstens so viele Planungen je Verteilung und Art - eine Planung kostet im Spiel 1-4 ms (Kern-Protokoll "Plan neu ... us"),
+/// 40 also bis ~160 ms alle neu_nach Takte. STARTWERT, im Lauf messen (Zeile "Verteilung ... us")
+const VERTEILEN_BUDGET: usize = 40;
 /// So viele neue Grabenfelder werden je Meldung mit Ort genannt
 const GRABEN_ORTE: usize = 5;
 /// S3 Grabenreflex: Graben bis so viele Felder am Laufziel -> neues Ziel auf den Ringen GRABEN_RING_MIN..=MAX
@@ -110,6 +113,10 @@ struct Zustand {
     /// Kern 43 (Plan_Gruppenangriff.md): eine Gruppe mit Hauptziel, Plan je Takt
     /// Kern 63 (Daniel 18.11. 19:19 "es sollte niemals nur fuer eine einheit stimmen", 19:21 "Ja, so bauen"): eine Gruppe je Einheitenart
     gruppen: std::collections::BTreeMap<i32, gruppe::Gruppe>,
+    /// Kern 86: Truppen - je Ziel die kleinste Gruppe, die es ohne Verlust schafft (Daniel 22:32)
+    trupps: Vec<gruppe::Gruppe>,
+    /// Kern 86: Takt der letzten Verteilung je Art
+    verteilt: std::collections::BTreeMap<i32, i32>,
     letzte_zeile: i32,
     letzter_takt: Option<Instant>,
     /// P5: Takt des letzten Gruppenbefehls vom Kern (logik.lua darf in diesem Takt keinen eigenen absetzen)
@@ -130,6 +137,8 @@ static ZUSTAND: Mutex<Zustand> = Mutex::new(Zustand {
     spur: None,
     bereit: None,
     gruppen: std::collections::BTreeMap::new(),
+    trupps: Vec::new(),
+    verteilt: std::collections::BTreeMap::new(),
     letzte_zeile: -1,
     letzter_takt: None,
     sendetakt: -1,
@@ -228,7 +237,7 @@ fn bereit_takt(z: &mut Zustand, tick: i32) {
 fn gruppe_setzen(g: &mut std::collections::BTreeMap<i32, gruppe::Gruppe>, haupt: i32, typ: i32, spieler: i32, auftraggeber: i32,
                  tick: i32) -> i32 {
     if haupt == 0 {
-        g.remove(&typ);
+        g.remove(&typ); // Kern 86: die Truppen der Art loesen sich im naechsten Takt auf (ohne Hauptgruppe gibt es keine Verteilung)
         schreibe(&format!("gruppe tick {}: Gruppe der Art {} aufgeloest", tick, typ));
         return 1;
     }
@@ -285,6 +294,70 @@ fn gruppe_takt(z: &mut Zustand, tick: i32) {
     // es auf 0, die Gruppe suchte danach nie wieder (Lauf Kriegsfuerst: ab Takt 6576 kein Angriff mehr, Daniel 00:15)
     let karte = gruppe::SpielKarte::neu();
     let arten: Vec<i32> = z.gruppen.keys().copied().collect();
+    // Kern 86: die Truppen zuerst - erledigte loesen sich auf, ihre Mitglieder fuehrt ab jetzt wieder die Hauptgruppe
+    let mut i = 0;
+    while i < z.trupps.len() {
+        let t = &mut z.trupps[i];
+        let art = t.typ;
+        if let Some((befehle, log)) = gruppe_geschuetzt(t, &z.welt, &karte, tick) {
+            for zeile in log {
+                schreibe(&format!("{} [Art {} Truppe {}]", zeile, art, t.haupt));
+            }
+            let wer = t.auftraggeber;
+            if !befehle.is_empty() {
+                let buch = z.buch.get_or_insert_with(Buch::default);
+                for zeile in gruppe::absetzen(buch, &z.welt, &befehle, wer, tick) {
+                    schreibe(&zeile);
+                }
+            }
+        }
+        if z.trupps[i].erledigt {
+            let t = z.trupps.remove(i);
+            schreibe(&format!("gruppe tick {}: Truppe fuer Ziel {} aufgeloest ({} Mitglieder frei) [Art {}]", tick, t.haupt,
+                              t.nur.as_ref().map_or(0, |n| n.len()), art));
+            z.verteilt.remove(&art); // im selben Takt neu verteilen
+        } else {
+            i += 1;
+        }
+    }
+    for art in arten.iter().copied() {
+        let ohne: std::collections::HashSet<i32> = z.trupps.iter().filter(|t| t.typ == art).flat_map(|t| t.nur.iter().flatten().copied()).collect();
+        if let Some(g) = z.gruppen.get_mut(&art) {
+            g.ohne = ohne;
+        }
+    }
+    // Kern 86: freie Mitglieder der Hauptgruppe auf Ziele verteilen - jede Art hoechstens alle neu_nach Takte (oder sofort nach einer
+    // aufgeloesten Truppe); je Aufruf hoechstens VERTEILEN_BUDGET Planungen
+    for art in arten.iter().copied() {
+        let Some(g) = z.gruppen.get(&art) else { continue };
+        if z.verteilt.get(&art).is_some_and(|t| tick - t < g.werte.neu_nach) {
+            continue;
+        }
+        z.verteilt.insert(art, tick);
+        let frei = g.frei();
+        if frei.is_empty() {
+            continue;
+        }
+        let belegt: std::collections::HashSet<i32> = z.trupps.iter().map(|t| t.haupt).collect();
+        let t0 = Instant::now();
+        let (neu, log, planungen) = g.verteilen(&z.welt, &karte, &frei, &belegt, VERTEILEN_BUDGET);
+        for zeile in log {
+            schreibe(&format!("gruppe tick {}: {} [Art {}]", tick, zeile, art));
+        }
+        schreibe(&format!("gruppe tick {}: Verteilung - {} frei, {} Truppen neu, {} Planungen, {} us [Art {}]", tick, frei.len(), neu.len(),
+                          planungen, t0.elapsed().as_micros(), art));
+        for (ziel, mitglieder, _) in neu {
+            let mut t = gruppe::Gruppe::neu(g.werte.clone(), ziel, art, g.spieler, g.auftraggeber);
+            t.basis = g.basis;
+            t.truppe = true;
+            t.nur = Some(mitglieder.iter().map(|m| m.0).collect());
+            z.trupps.push(t);
+        }
+        let ohne: std::collections::HashSet<i32> = z.trupps.iter().filter(|t| t.typ == art).flat_map(|t| t.nur.iter().flatten().copied()).collect();
+        if let Some(g) = z.gruppen.get_mut(&art) {
+            g.ohne = ohne;
+        }
+    }
     for art in arten {
         let frei = vorgaenger_frei(&z.gruppen, art) && andere_bereit(&z.gruppen, art);
         let Some(g) = z.gruppen.get_mut(&art) else { continue };
@@ -726,6 +799,8 @@ fn takt(tick: i32, spieler: i32) -> i32 {
             z.ausweichen.leeren();
             // Kern 45 (Probe 44: die Gruppe aus Probe 43 lief in der neuen Partie weiter, nahm Gebaeude 5 als Ziel und schickte die
             // Speertraeger an einen falschen Sammelpunkt): Gruppe und Bereitschaft gehoeren zur Partie wie Buch und Ring
+            z.trupps.clear();
+            z.verteilt.clear();
             if !z.gruppen.is_empty() {
                 z.gruppen.clear();
                 schreibe(&format!("gruppe epoche {}: Gruppen der alten Partie geloescht", z.waechter.epoche));

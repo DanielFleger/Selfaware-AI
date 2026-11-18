@@ -873,27 +873,20 @@ impl<'a, K: Karte> Rechner<'a, K> {
 
     /// Kern 56: das Hauptziel darf auch ein Schuetze sein (Daniel 23:17 "nach dem kill des kornspeichers auch einfach auf die
     /// naechstgelegenen zugaenglichen bogenschuetzen gehen")
-    pub fn planen_ziel(&mut self, mitglieder: &[(i32, (i32, i32), f64)], haupt_z: Ziel) -> Vec<Plan> {
+    /// Kern 86: Rahmen, Koepfe und Zeitwert fuer eine Planung dieser Mitglieder zu diesem Ziel - (Start, Leben, Einzelleben)
+    fn vorbereiten(&mut self, mitglieder: &[(i32, (i32, i32), f64)], haupt_z: Ziel) -> Option<((i32, i32), f64, f64)> {
         if mitglieder.is_empty() {
-            return Vec::new();
+            return None;
         }
         self.koepfe = mitglieder.len() as f64;
         let n = mitglieder.len() as i32;
         let start = (mitglieder.iter().map(|m| m.1 .0).sum::<i32>() / n, mitglieder.iter().map(|m| m.1 .1).sum::<i32>() / n);
         let leben: f64 = mitglieder.iter().map(|m| m.2).sum();
         let einzel = mitglieder.iter().map(|m| m.2).fold(1.0, f64::max);
-        let Some(ziel) = self.ort(haupt_z) else { return Vec::new() };
+        let ziel = self.ort(haupt_z)?;
         self.zeitwert = if self.w.horizont > 0.0 { leben / self.w.horizont } else { 0.0 };
         self.wege.clear();
         self.kosten_je.clear();
-        let kandidaten_alle: Vec<Schuetze> = self
-            .lage
-            .schuetzen
-            .iter()
-            .copied()
-            .filter(|s| s.erreichbar && self.karte.erreichbar(self.spieler, start, s.ort) && haupt_z != Ziel::Einheit(s.nr))
-            .filter(|s| !self.w.kein_schuetzenziel || s.typ == self.w.lord) // Kern 72: durchspammen, nur der Lord bleibt Ziel
-            .collect();
         let mut punkte = vec![start, ziel];
         punkte.extend(self.lage.schuetzen.iter().map(|s| s.ort));
         let r = self.w.rand;
@@ -904,6 +897,27 @@ impl<'a, K: Karte> Rechner<'a, K> {
             (punkte.iter().map(|p| p.0).max().unwrap() + r).min(399) / z,
             (punkte.iter().map(|p| p.1).max().unwrap() + r).min(399) / z,
         );
+        Some((start, leben, einzel))
+    }
+
+    /// Kern 86: schaffen diese Mitglieder das eine Ziel, ohne dass einer faellt? (nur das Ziel, keine Schuetzen unterwegs - durchspammen)
+    pub fn schafft_ohne_verlust(&mut self, mitglieder: &[(i32, (i32, i32), f64)], haupt_z: Ziel) -> Option<Plan> {
+        let (start, leben, einzel) = self.vorbereiten(mitglieder, haupt_z)?;
+        let p = self.simulieren(start, leben, einzel, &[haupt_z]);
+        let n = mitglieder.len() as i32;
+        (p.fall.is_some() && p.schritte.last().is_some_and(|s| s.n_danach >= n)).then_some(p)
+    }
+
+    pub fn planen_ziel(&mut self, mitglieder: &[(i32, (i32, i32), f64)], haupt_z: Ziel) -> Vec<Plan> {
+        let Some((start, leben, einzel)) = self.vorbereiten(mitglieder, haupt_z) else { return Vec::new() };
+        let kandidaten_alle: Vec<Schuetze> = self
+            .lage
+            .schuetzen
+            .iter()
+            .copied()
+            .filter(|s| s.erreichbar && self.karte.erreichbar(self.spieler, start, s.ort) && haupt_z != Ziel::Einheit(s.nr))
+            .filter(|s| !self.w.kein_schuetzenziel || s.typ == self.w.lord) // Kern 72: durchspammen, nur der Lord bleibt Ziel
+            .collect();
         // Kern 49 (Daniel 17.11.2026 22:05 "da steht jetzt nicht drinnen er bis zu x schützen hoffentlich oder?", 22:06 "Ja, ersetzen"):
         // keine feste Zahl (vorher hoechstens 6 Kandidaten, 3 davon zuerst; Grundgesetz P2.34). Jeder erreichbare Schuetze ist Kandidat;
         // Stufe fuer Stufe kommt ein Schuetze dazu. Weiter verfolgt wird jede Folge, die den besten Plan der Stufe davor schlaegt - eine
@@ -1129,6 +1143,15 @@ pub struct Gruppe {
     pub basis: (f64, f64),
     /// Kern 85: Gegenprobe zum Fehlerfang je Gruppe - takt loest absichtlich einen Fehler aus
     pub testfehler: bool,
+    /// Kern 86 (Daniel 18.11. 22:32 "SamurAI sollte sich halt anschauen was ist am wenigsten beschuetzt und was kann ich nehmen ... es sollte
+    /// nur so viel drauf wie es braucht. Wenn eine apfelfarm auch mit nur einem speertraeger fallen kann reicht der auch komplett", 22:34
+    /// "die einheiten stehen halt doch manchmal rum vor allem auch nachdem sie einige gebaeude zerstoert haben"): eine Truppe hat feste
+    /// Mitglieder (nur) und genau ein Ziel; faellt es oder ist es nicht mehr zu schaffen, ist sie erledigt und ihre Mitglieder sind wieder
+    /// frei. Die Hauptgruppe der Art fuehrt alle anderen (ohne = Mitglieder der Truppen) und buendelt fuer das, was keine Truppe schafft
+    pub nur: Option<HashSet<i32>>,
+    pub ohne: HashSet<i32>,
+    pub truppe: bool,
+    pub erledigt: bool,
 }
 
 /// Befehle eines Takts: (Einheit, Kette) - die erste ist ein Auftrag, die weiteren werden angehaengt
@@ -1176,7 +1199,7 @@ impl Gruppe {
         let basis = (werte.eichung, werte.eichung_steht);
         Gruppe { basis, werte, typ, spieler, auftraggeber, haupt, plan: None, signatur: Vec::new(), plan_orte: HashMap::new(), gesehen: HashMap::new(), sammel_fest: None, mitglieder_gesehen: HashMap::new(), naechst: None, phase: Phase::Sammeln,
                  gegeben: HashMap::new(), jagd: 0, heim: None, ruhe_bis: -1, welle: None, naeher: HashMap::new(), sammel_fuer: None, kandidaten: HashSet::new(),
-                 am_ziel: false, mitglieder_zahl: 0, vorgaenger_frei: true, wartet_gemeldet: false, welle_start: None, bereit: false, kann_angreifen: false, gelernt: false, testfehler: false, naeher_t: 0, naeher_ort: (0, 0), sperre: HashSet::new() }
+                 am_ziel: false, mitglieder_zahl: 0, vorgaenger_frei: true, wartet_gemeldet: false, welle_start: None, bereit: false, kann_angreifen: false, gelernt: false, testfehler: false, nur: None, ohne: HashSet::new(), truppe: false, erledigt: false, naeher_t: 0, naeher_ort: (0, 0), sperre: HashSet::new() }
     }
 
     pub fn lage_aus(welt: &Welt, w: &Werte, spieler: i32) -> Lage {
@@ -1292,6 +1315,78 @@ impl Gruppe {
         None
     }
 
+    /// Kern 86: Mitglieder, die der Verteiler einer Truppe geben darf - alle zuletzt gesehenen ausser der laufenden Welle
+    pub fn frei(&self) -> Vec<(i32, (i32, i32), f64)> {
+        let mut f: Vec<_> = self
+            .mitglieder_gesehen
+            .values()
+            .map(|x| x.0)
+            .filter(|m| self.welle.as_ref().is_none_or(|w| !w.contains(&m.0)) && !self.ohne.contains(&m.0))
+            .collect();
+        f.sort_by_key(|m| m.0);
+        f
+    }
+
+    /// Kern 86 (Daniel 22:32/22:34): verteilt freie Mitglieder auf Ziele - je Ziel die kleinste Truppe (die naechsten n), die es ohne Verlust
+    /// schafft. Reihenfolge: das am wenigsten beschuetzte Ziel zuerst (wenigste Schuetzen, die es erreichen; dann das naechste). Was keine
+    /// Truppe ohne Verlust schafft, bleibt der Hauptgruppe (sie buendelt). budget = hoechstens so viele Planungen je Aufruf
+    #[allow(clippy::type_complexity)]
+    pub fn verteilen<K: Karte>(&self, welt: &Welt, karte: &K, frei: &[(i32, (i32, i32), f64)], belegt: &HashSet<i32>, budget: usize)
+                               -> (Vec<(i32, Vec<(i32, (i32, i32), f64)>, String)>, Vec<String>, usize) {
+        let mut log = Vec::new();
+        let mut aus = Vec::new();
+        if frei.is_empty() {
+            return (aus, log, 0);
+        }
+        let mut lage = Self::lage_aus(welt, &self.werte, self.spieler);
+        lage.sperre = self.sperre.clone();
+        let mut pool: Vec<(i32, (i32, i32), f64)> = frei.to_vec();
+        let n0 = pool.len() as i32;
+        let mitte = (pool.iter().map(|m| m.1 .0).sum::<i32>() / n0, pool.iter().map(|m| m.1 .1).sum::<i32>() / n0);
+        let d2 = |a: (i32, i32), b: (i32, i32)| (a.0 - b.0).pow(2) + (a.1 - b.1).pow(2);
+        // Ziele wie beim Neuwaehlen: feindliche Gebaeude mit Wert, nicht brennend, erreichbar - keins, das schon eine Truppe hat
+        let mut ziele: Vec<(i32, (i32, i32), usize)> = welt
+            .gebaeude
+            .iter()
+            .filter(|g| g.besitzer as i32 != self.spieler && g.besitzer > 0 && g.leben > 0 && g.typ > 0)
+            .filter(|g| !self.werte.kein_folgeziel.contains(&(g.typ as i32)) && lage.haeuser.contains_key(&g.nr) && !belegt.contains(&g.nr))
+            .filter(|g| self.werte.wert_gebaeude.get(&(g.typ as i32)).is_some_and(|w| *w > 0.0))
+            .filter(|g| karte.erreichbar(self.spieler, mitte, (g.x as i32, g.y as i32)))
+            .map(|g| {
+                let o = (g.x as i32, g.y as i32);
+                // Schutz = Schuetzen, die das Ziel in ihrer Gefahrenweite haben
+                let schutz = lage
+                    .schuetzen
+                    .iter()
+                    .filter(|s| self.werte.gefahr.get(&s.typ).or(self.werte.schuetze.get(&s.typ).map(|x| &x.0)).is_some_and(|r| (d2(s.ort, o) as f64) <= r * r))
+                    .count();
+                (g.nr, o, schutz)
+            })
+            .collect();
+        ziele.sort_by_key(|(nr, o, schutz)| (*schutz, d2(*o, mitte), *nr));
+        let mut planungen = 0;
+        for (nr, o, schutz) in ziele {
+            if pool.is_empty() || planungen >= budget {
+                break;
+            }
+            pool.sort_by_key(|m| (d2(m.1, o), m.0));
+            let mut n = 1;
+            while n <= pool.len() && planungen < budget {
+                planungen += 1;
+                let mut r = Rechner::neu(karte, &self.werte, &lage, self.spieler);
+                if let Some(p) = r.schafft_ohne_verlust(&pool[..n], Ziel::Gebaeude(nr)) {
+                    let truppe: Vec<_> = pool.drain(..n).collect();
+                    log.push(format!("verteilt: Ziel {} (Schutz {} Schuetzen) - {} Mitglieder {:?}: {}", nr, schutz, n,
+                                     truppe.iter().map(|m| m.0).collect::<Vec<_>>(), p.text()));
+                    aus.push((nr, truppe, p.text()));
+                    break;
+                }
+                n = if n < 4 { n + 1 } else if n * 2 > pool.len() && n < pool.len() { pool.len() } else { n * 2 };
+            }
+        }
+        (aus, log, planungen)
+    }
+
     /// Kern 82 (Lauf Rotkaeppchen Kern 80, Daniel 21:30 "wenn der kornspeicher noch steht ... direkt ans fixen"): die gelernte Eichung ging
     /// mit jeder Partie verloren - in den Laeufen Kern 76 und 77 lernte die Speertraeger-Gruppe zweimal x 2,10 (vorhergesagt 41665 Verlust,
     /// verloren 87500), Lauf 79 und 80 begannen wieder bei 1,064 und schickten die 7 Speertraeger allein in den Tod. Text fuer die Datei
@@ -1344,6 +1439,7 @@ impl Gruppe {
             .iter()
             .filter(|e| (e.typ as i32 == self.typ || self.werte.mit.contains(&(e.typ as i32))) && e.besitzer as i32 == self.spieler)
             .filter(|e| e.leben > 0 && e.zustand != 0)
+            .filter(|e| self.nur.as_ref().is_none_or(|n| n.contains(&e.nr)) && !self.ohne.contains(&e.nr)) // Kern 86
             .map(|e| (e.nr, (e.x, e.y), e.leben as f64))
             .collect()
     }
@@ -1386,6 +1482,12 @@ impl Gruppe {
                 log.push(format!("gruppe tick {}: Hauptziel {} gefallen", tick, self.haupt));
             }
         }
+        // Kern 86: eine Truppe hat genau ein Ziel - faellt es, ist sie fertig, ihre Mitglieder verteilt der Kern im selben Takt neu
+        if self.truppe && neu_waehlen {
+            log.push(format!("gruppe tick {}: Truppe fertig (Ziel {}) - Mitglieder wieder frei", tick, self.haupt));
+            self.erledigt = true;
+            return (Vec::new(), log);
+        }
         // Probe 51 (Takt 2453/2454, 2474/2475: 6 und 7 Mitglieder im Wechsel, jedes Mal ein neuer Plan): wie bei den Schuetzen zaehlt ein
         // Mitglied, das weniger als weg_nach Takte in der Liste fehlt, mit seinem letzten Stand weiter
         for m in self.mitglieder(welt) {
@@ -1393,10 +1495,14 @@ impl Gruppe {
         }
         let weg_nach = self.werte.weg_nach;
         self.mitglieder_gesehen.retain(|_, (_, t)| tick - *t <= weg_nach);
+        // Kern 86: wer einer Truppe gehoert, faellt sofort heraus - nicht erst nach weg_nach Takten (Test kern86)
+        let (nur, ohne) = (&self.nur, &self.ohne);
+        self.mitglieder_gesehen.retain(|nr, _| !ohne.contains(nr) && nur.as_ref().is_none_or(|n| n.contains(nr)));
         let mut mitglieder: Vec<(i32, (i32, i32), f64)> = self.mitglieder_gesehen.values().map(|x| x.0).collect();
         mitglieder.sort_by_key(|m| m.0);
         self.mitglieder_zahl = mitglieder.len();
         if mitglieder.is_empty() {
+            self.erledigt = self.truppe; // Kern 86: eine Truppe ohne Mitglieder ist fertig
             // Kern 73: auch wenn die ganze Gruppe mit der Welle stirbt (keiner wartet), lernt sie daraus
             if self.phase == Phase::Angriff && self.welle.is_some() {
                 log.push(format!("gruppe tick {}: Welle tot - keiner wartet", tick));
@@ -1616,6 +1722,10 @@ impl Gruppe {
             // (folge_danach: Gebaeude mit Wert und der Lord, nur mit lebender Gruppe), sonst Rueckzug und neu nach neu_nach Takten
             log.push(format!("gruppe tick {}: kein ueberlebbarer Plan fuer Hauptziel {} mit {} Mitgliedern - sucht ein anderes Ziel", tick, self.haupt,
                              mitglieder.len()));
+            if self.truppe {
+                self.erledigt = true; // Kern 86: die Truppe schafft ihr Ziel nicht mehr - ihre Mitglieder verteilt der Kern neu
+                return (Vec::new(), log);
+            }
             self.haupt = 0;
             self.sammel_fest = None;
             self.signatur.clear();
@@ -3384,5 +3494,53 @@ nah_reichweite 10
         let (zellen, _, _) = r.weg(&[], (100, 150), (200, 150), 0.0).expect("Weg");
         let naechst = zellen.iter().map(|c| r.mitte(*c)).map(|p| (((p.0 - 150).pow(2) + (p.1 - 124).pow(2)) as f64).sqrt()).fold(f64::MAX, f64::min);
         assert!(naechst > 10.0, "der Weg bleibt ausser Reichweite: {:.1} Felder, Kette {:?}", naechst, kette);
+    }
+
+    /// Kern 86 (Daniel 22:32 "was ist am wenigsten beschuetzt und was kann ich nehmen ... nur so viel drauf wie es braucht", 22:34 "die
+    /// einheiten stehen halt doch manchmal rum"): drei unbewachte Apfelfarmen bekommen je einen Speertraeger, der bewachte Kornspeicher
+    /// keinen (die zwei uebrigen schaffen ihn nicht ohne Verlust) - sie bleiben der Hauptgruppe; eine Truppe ist fertig, wenn ihr Ziel faellt
+    #[test]
+    fn kleinste_truppe_je_ziel_das_unbewachte_zuerst_kern86() {
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let mut welt = Welt::neu();
+        welt.einheiten = (0..5).map(|i| speer(10 + i, 100 + i, 100)).collect();
+        for i in 0..6 {
+            welt.einheiten.push(bogen(50 + i, 205 + i, 210)); // bewachen den Kornspeicher
+        }
+        welt.gebaeude = vec![
+            Gebaeude { nr: 7, besitzer: 1, typ: 19, x: 200, y: 200, leben: 300, ..Default::default() },
+            Gebaeude { nr: 21, besitzer: 1, typ: 32, x: 130, y: 100, leben: 200, ..Default::default() },
+            Gebaeude { nr: 22, besitzer: 1, typ: 32, x: 100, y: 140, leben: 200, ..Default::default() },
+            Gebaeude { nr: 23, besitzer: 1, typ: 32, x: 150, y: 150, leben: 200, ..Default::default() },
+        ];
+        let mut g = Gruppe::neu(werte(), 7, 24, 2, 5);
+        g.takt(&welt, &karte, 1);
+        let frei = g.frei();
+        assert_eq!(frei.len(), 5);
+        let (neu, log, planungen) = g.verteilen(&welt, &karte, &frei, &HashSet::new(), 40);
+        let ziele: Vec<i32> = neu.iter().map(|x| x.0).collect();
+        assert_eq!(ziele.len(), 3, "drei Truppen: {:?} {:?}", ziele, log);
+        assert!(ziele.iter().all(|z| [21, 22, 23].contains(z)), "nur die Apfelfarmen: {:?}", ziele);
+        assert!(neu.iter().all(|x| x.1.len() == 1), "je Apfelfarm einer reicht: {:?}", log);
+        assert!(!ziele.contains(&7), "der bewachte Kornspeicher bekommt keine Truppe");
+        assert!(planungen <= 40);
+        // die Truppe fuer Ziel 21 laeuft; die Hauptgruppe fuehrt sie nicht mehr
+        let (z21, m21, _) = neu.iter().find(|x| x.0 == 21).unwrap().clone();
+        let mut t = Gruppe::neu(werte(), z21, 24, 2, 5);
+        t.truppe = true;
+        t.nur = Some(m21.iter().map(|m| m.0).collect());
+        g.ohne = t.nur.clone().unwrap();
+        g.takt(&welt, &karte, 2);
+        assert_eq!(g.mitglieder_zahl, 4, "die Hauptgruppe fuehrt die Truppe nicht mehr");
+        t.takt(&welt, &karte, 2);
+        assert_eq!(t.mitglieder_zahl, 1);
+        assert!(!t.erledigt);
+        // Ziel 21 faellt: die Truppe ist fertig
+        welt.gebaeude[1].leben = 0;
+        let (_b, l) = t.takt(&welt, &karte, 3);
+        assert!(t.erledigt && l.iter().any(|z| z.contains("Truppe fertig")), "{:?}", l);
+        // belegte Ziele werden nicht noch einmal vergeben
+        let (neu2, _, _) = g.verteilen(&welt, &karte, &frei, &[22, 23].into_iter().collect(), 40);
+        assert!(neu2.iter().all(|x| x.0 != 22 && x.0 != 23), "{:?}", neu2.iter().map(|x| x.0).collect::<Vec<_>>());
     }
 }
