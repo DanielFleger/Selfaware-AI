@@ -121,6 +121,11 @@ pub struct Werte {
     /// Kern 93 (Daniel 18.11. 23:17 "immer die minimale pause moeglich nehmen ... das ist 1 tick"): bei Tod oder unerwartetem Schaden
     /// eines Mitglieds haelt der Kern das Spiel im selben Takt an (Werte-Zeile halt 1)
     pub halt: bool,
+    /// Kern 102 (Lauf Rotkaeppchen Kern 101, Takt 7169: Sklave 325 zuendete Haus 78 an und verlor im ersten Takt 75 Leben - der Plan sagte
+    /// 0): die Gruppe hat Sklaven (A_SLAVE 71), die ein Gebaeude anzuenden, bevor es faellt (L132: nach ~165 Takten Angriff). Dann steht jeder
+    /// Kopf am Gebaeude im Brand (Grundflaeche + feuer::FEUER_R) und braucht FEUER_R Felder, um herauszukommen - das rechnet der Plan je
+    /// Gebaeudeziel mit (brand x Koepfe x FEUER_R x tempo), und der Halt nimmt diesen Brand aus, solange er nicht laenger als doppelt so lange dauert
+    pub zuenden: bool,
     /// Kern 83: so viele Male neu_nach Takte darf ein Kandidat nicht naeher kommen (er bekommt dabei immer wieder den Lauf auf den Punkt),
     /// bevor die Welle ohne ihn geht
     pub aufgeben_nach: i32,
@@ -138,6 +143,11 @@ impl Werte {
     }
 
     /// Zeilen "name wert ..." (gruppe_werte.txt); unbekannte Namen sind ein Fehler, damit kein Wert still fehlt.
+    /// Kern 102: so viele Takte braucht ein Kopf aus dem Brand seines angezuendeten Ziels heraus (FEUER_R Felder)
+    pub fn zuend_takte(&self) -> f64 {
+        crate::feuer::FEUER_R as f64 * self.tempo
+    }
+
     pub fn lesen(text: &str) -> Result<Werte, String> {
         let mut w = Werte::default();
         for (i, z) in text.lines().enumerate() {
@@ -229,6 +239,7 @@ impl Werte {
                 "dichte" => w.dichte = f(1)?,
                 "aufgeben_nach" => w.aufgeben_nach = f(1)? as i32,
                 "halt" => w.halt = f(1)? != 0.0,
+                "zuenden" => w.zuenden = f(1)? != 0.0,
                 "kein_folgeziel" => {
                     w.kein_folgeziel.insert(f(1)? as i32);
                 }
@@ -295,6 +306,8 @@ pub struct Schritt {
     pub zellen: Vec<(i32, i32)>,
     pub takte: f64,
     pub schaden: f64,
+    /// Kern 102: davon der Brand nach dem eigenen Anzuenden (in schaden enthalten)
+    pub zuend: f64,
     pub n_danach: i32,
 }
 
@@ -505,6 +518,15 @@ impl<'a, K: Karte> Rechner<'a, K> {
 
     /// Kern 65: Brand in der Zelle des Feldes p - Schaden je Takt an der ganzen Gruppe (jeder Kopf brennt). Die Zelle brennt, sobald ein
     /// Feld darin brennt: nur die Mitte zu pruefen liess den Weg die Ecke des Brandes anschneiden (Test brand_ist_feuer_je_feld_kern65)
+    /// Kern 102: Brand nach dem eigenen Anzuenden eines Gebaeudeziels - jeder Kopf, FEUER_R Felder lang (0 ohne zuenden oder brand)
+    pub(crate) fn zuend_schaden(&self, k: Ziel) -> f64 {
+        if self.w.zuenden && matches!(k, Ziel::Gebaeude(_)) {
+            self.w.brand * self.koepfe * self.w.zuend_takte()
+        } else {
+            0.0
+        }
+    }
+
     pub(crate) fn brand_an(&self, p: (i32, i32)) -> f64 {
         if self.w.brand <= 0.0 || self.lage.brand.is_empty() {
             return 0.0;
@@ -804,6 +826,9 @@ impl<'a, K: Karte> Rechner<'a, K> {
             // die Gruppe arbeitet von der Zelle vor dem Ziel aus (Kern 49) - nicht in der Mitte des Gebaeudes, wohin keiner sieht
             let stand = if zellen.len() >= 2 { self.mitte(zellen[zellen.len() - 2]) } else { zo };
             schaden += (self.feuer_an(&tot, stand, None) * self.w.steht() + self.brand_an(stand)) * arbeit;
+            // Kern 102: Sklaven zuenden das Gebaeude an - jeder Kopf am Stand brennt, bis er FEUER_R Felder weg ist
+            let zuend = self.zuend_schaden(k);
+            schaden += zuend;
             // Kern 62: eine Einheit schlaegt zurueck, solange die Gruppe sie bekaempft (der Lord 150 je Takt) - vorher fehlte das ganz
             if let Ziel::Einheit(nr) = k {
                 let typ = self.lage.schuetzen.iter().find(|s| s.nr == nr).map_or(-1, |s| s.typ);
@@ -851,7 +876,7 @@ impl<'a, K: Karte> Rechner<'a, K> {
             leben -= schaden;
             t += takte + arbeit;
             let n_danach = if leben > 0.0 { (leben / einzel).ceil() as i32 } else { 0 };
-            schritte.push(Schritt { ziel: k, zellen, takte: takte + arbeit, schaden, n_danach });
+            schritte.push(Schritt { ziel: k, zellen, takte: takte + arbeit, schaden, zuend, n_danach });
             if leben <= 0.0 {
                 return Plan { folge: folge.to_vec(), schritte, fall: None, rest: leben, sammel, beute };
             }
@@ -1183,6 +1208,8 @@ pub struct Gruppe {
     /// Kern 92 (Daniel 18.11. 23:11 "eigentlich solltest du jedesmal wenn eine einheit unnoetig schaden aber auf jedenfall wenn sie getoetet
     /// wird das spiel stoppen und erklaeren und fixen"): Leben je Mitglied im letzten Takt und wer schon gemeldet ist (je Plan einmal)
     leben_vorher: HashMap<i32, f64>,
+    /// Kern 102: seit wann ein Mitglied im Brand des angezuendeten Ziels steht
+    brand_seit: HashMap<i32, i32>,
     schaden_gemeldet: HashSet<i32>,
     /// Kern 93: Mitglieder, die seit dem Anlegen Leben verloren haben (fehlt so eines laenger als weg_nach, ist es tot), und der Grund
     /// fuer einen Halt in diesem Takt (lib.rs setzt die Pause des Spiels)
@@ -1235,7 +1262,7 @@ impl Gruppe {
         let basis = (werte.eichung, werte.eichung_steht);
         Gruppe { basis, werte, typ, spieler, auftraggeber, haupt, plan: None, signatur: Vec::new(), plan_orte: HashMap::new(), gesehen: HashMap::new(), sammel_fest: None, mitglieder_gesehen: HashMap::new(), naechst: None, phase: Phase::Sammeln,
                  gegeben: HashMap::new(), jagd: 0, heim: None, ruhe_bis: -1, welle: None, naeher: HashMap::new(), sammel_fuer: None, kandidaten: HashSet::new(),
-                 am_ziel: false, mitglieder_zahl: 0, vorgaenger_frei: true, wartet_gemeldet: false, welle_start: None, bereit: false, kann_angreifen: false, gelernt: false, testfehler: false, nur: None, ohne: HashSet::new(), truppe: false, erledigt: false, aufgegeben: false, gescheitert: HashMap::new(), leben_vorher: HashMap::new(), schaden_gemeldet: HashSet::new(), beschaedigt: HashSet::new(), halt_grund: None, naeher_t: 0, naeher_ort: (0, 0), sperre: HashSet::new() }
+                 am_ziel: false, mitglieder_zahl: 0, vorgaenger_frei: true, wartet_gemeldet: false, welle_start: None, bereit: false, kann_angreifen: false, gelernt: false, testfehler: false, nur: None, ohne: HashSet::new(), truppe: false, erledigt: false, aufgegeben: false, gescheitert: HashMap::new(), leben_vorher: HashMap::new(), brand_seit: HashMap::new(), schaden_gemeldet: HashSet::new(), beschaedigt: HashSet::new(), halt_grund: None, naeher_t: 0, naeher_ort: (0, 0), sperre: HashSet::new() }
     }
 
     pub fn lage_aus(welt: &Welt, w: &Werte, spieler: i32) -> Lage {
@@ -1616,11 +1643,27 @@ impl Gruppe {
         self.mitglieder_zahl = mitglieder.len();
         // Kern 92: ein Mitglied verliert Leben, obwohl der laufende Plan keinen Schaden vorhersagt - "UNERWARTETER SCHADEN" (der Waechter haelt
         // das Spiel dann an). Je Mitglied und Plan einmal
-        let ohne_schaden = self.plan.as_ref().is_some_and(|p| p.schritte.iter().all(|s| s.schaden <= 0.0));
+        // Kern 102: der vorhergesagte Brand nach dem eigenen Anzuenden zaehlt nicht als Schaden des Plans - aber nur fuer ein Mitglied, das im
+        // Brand steht, und hoechstens doppelt so lange, wie es zum Herauslaufen braucht; jeder andere Verlust haelt weiter an
+        let ohne_schaden = self.plan.as_ref().is_some_and(|p| p.schritte.iter().all(|s| s.schaden - s.zuend <= 0.0));
+        let zuend_erwartet = self.plan.as_ref().is_some_and(|p| p.schritte.iter().any(|s| s.zuend > 0.0));
+        let frist = (2.0 * self.werte.zuend_takte()).ceil() as i32;
+        self.brand_seit.retain(|nr, _| mitglieder.iter().any(|m| m.0 == *nr && lage.brand.contains(&m.1)));
         for m in &mitglieder {
             if let Some(&vorher) = self.leben_vorher.get(&m.0) {
                 if m.2 < vorher - 0.5 {
                     self.beschaedigt.insert(m.0); // Kern 93
+                }
+                if zuend_erwartet && m.2 < vorher - 0.5 && lage.brand.contains(&m.1) {
+                    let neu = !self.brand_seit.contains_key(&m.0);
+                    let seit = *self.brand_seit.entry(m.0).or_insert(tick);
+                    if tick - seit <= frist {
+                        if neu {
+                            log.push(format!("gruppe tick {}: Einheit {} bei ({}, {}) im Brand des angezuendeten Ziels - erwartet ({:.0} Leben, raus binnen {} Takten)",
+                                             tick, m.0, m.1 .0, m.1 .1, vorher - m.2, frist));
+                        }
+                        continue;
+                    }
                 }
                 if ohne_schaden && m.2 < vorher - 0.5 && self.schaden_gemeldet.insert(m.0) {
                     let p = self.plan.as_ref().unwrap();
@@ -3857,6 +3900,55 @@ nah_reichweite 10
         welt.einheiten[0].leben -= 300;
         let (_b, l4) = g.takt(&welt, &karte, 4);
         assert!(!l4.iter().any(|z| z.contains("UNERWARTETER SCHADEN - Einheit 10")), "je Plan einmal {:?}", l4);
+    }
+
+    /// Kern 102 (Lauf Rotkaeppchen Kern 101, Takt 7169): Sklaven zuenden ihr Ziel an - der Plan rechnet den Brand mit, ein Mitglied im Brand
+    /// verliert erwartet Leben (kein Halt), eines ausserhalb haelt an, und wer laenger als die Frist brennt, haelt auch an
+    #[test]
+    fn brand_nach_dem_anzuenden_ist_erwartet_kern102() {
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let mut welt = Welt::neu();
+        welt.einheiten = vec![speer(10, 100, 100), speer(11, 100, 130)];
+        welt.gebaeude = vec![Gebaeude { nr: 7, besitzer: 1, typ: 19, x: 200, y: 200, leben: 300, ..Default::default() }];
+        let mut w = werte();
+        w.halt = true;
+        w.brand = 75.0;
+        let ohne = {
+            let mut g = Gruppe::neu(w.clone(), 7, 24, 2, 5);
+            g.takt(&welt, &karte, 1);
+            g.plan.as_ref().unwrap().schritte[0].schaden
+        };
+        w.zuenden = true;
+        let mut g = Gruppe::neu(w, 7, 24, 2, 5);
+        g.takt(&welt, &karte, 1);
+        let s = &g.plan.as_ref().unwrap().schritte[0];
+        let erwartet = 75.0 * 2.0 * g.werte.zuend_takte();
+        assert!((s.zuend - erwartet).abs() < 1e-6 && (s.schaden - ohne - erwartet).abs() < 1e-6, "Plan rechnet den Brand: {} / {} ohne {}", s.zuend, s.schaden, ohne);
+        g.takt(&welt, &karte, 2);
+        // ein Haus brennt neben Einheit 10 (nicht neben 11)
+        welt.gebaeude.push(Gebaeude { nr: 8, besitzer: 1, typ: 19, x: 101, y: 100, leben: 300, feuer: 5, ..Default::default() });
+        welt.einheiten[0].leben -= 75;
+        let (_b, l3) = g.takt(&welt, &karte, 3);
+        assert!(l3.iter().any(|z| z.contains("Einheit 10") && z.contains("erwartet")), "{:?}", l3);
+        assert!(!l3.iter().any(|z| z.contains("UNERWARTETER")) && g.halt_grund.is_none(), "im Brand: kein Halt {:?}", l3);
+        // Einheit 11 steht nicht im Brand - ihr Verlust haelt an
+        welt.einheiten[1].leben -= 75;
+        let (_b, l4) = g.takt(&welt, &karte, 4);
+        assert!(l4.iter().any(|z| z.contains("UNERWARTETER SCHADEN - Einheit 11")), "{:?}", l4);
+        assert!(g.halt_grund.take().is_some_and(|x| x.contains("Einheit 11")));
+        // Einheit 10 brennt laenger als die Frist - haelt an
+        let frist = (2.0 * g.werte.zuend_takte()).ceil() as i32;
+        let mut halt = None;
+        for t in 5..5 + frist + 2 {
+            welt.einheiten[0].leben -= 75;
+            g.takt(&welt, &karte, t);
+            if let Some(x) = g.halt_grund.take() {
+                halt = Some((t, x));
+                break;
+            }
+        }
+        let (t, grund) = halt.expect("zu lange im Brand haelt an");
+        assert!(grund.contains("Einheit 10") && t > 3 + frist, "Takt {} Frist {}: {}", t, frist, grund);
     }
 
     /// Kern 93 (Daniel 23:17 "immer die minimale pause moeglich nehmen ... das ist 1 tick"): unerwarteter Schaden und Tod setzen den Grund
