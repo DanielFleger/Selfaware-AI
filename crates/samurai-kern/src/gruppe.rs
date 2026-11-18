@@ -1992,8 +1992,11 @@ impl Gruppe {
                 }
                 if self.plan.as_ref().map(|p| &p.folge) != Some(&best.folge) {
                     self.schaden_gemeldet.clear(); // Kern 92: je Plan einmal
-                    self.verlust_plan = 0.0; // Kern 104
                 }
+                // Kern 106 (Lauf Rotkaeppchen Kern 105, Takt 3226: Speertraeger 219 im geplanten Kampf an Gebaeude 81, der Plan von Takt 3225
+                // sagte 3701 - gezaehlt waren 4160 seit dem ersten Plan fuer dieses Ziel): jeder neue Plan sagt den Rest voraus, also zaehlt
+                // der Verlust ab jedem neuen Plan
+                self.verlust_plan = 0.0;
                 self.plan = Some(best);
             } else {
                 log.push(format!("gruppe tick {}: kein Plan ({} us)", tick, us));
@@ -4035,6 +4038,16 @@ nah_reichweite 10
         let (_b, l4) = g.takt(&welt, &karte, 4);
         assert!(l4.iter().any(|z| z.contains("UNERWARTETER SCHADEN - Einheit 11") && z.contains("seit dem Plan 600") && z.contains("sagte 500")), "{:?}", l4);
         assert!(g.halt_grund.take().is_some_and(|x| x.contains("Einheit 11")));
+        // Kern 106: ein neuer Plan fuer dasselbe Ziel zaehlt neu - 300 nach dem neuen Plan bei 500 Vorhersage halten nicht an
+        let t = 4 + g.werte.neu_nach;
+        g.signatur.clear(); // erzwingt den neuen Plan (dasselbe Ziel)
+        let (_b, l5) = g.takt(&welt, &karte, t);
+        assert!(l5.iter().any(|z| z.contains("Plan neu")), "Vorbedingung: neuer Plan {:?}", l5);
+        g.plan.as_mut().unwrap().schritte[0].schaden = 500.0;
+        g.schaden_gemeldet.clear();
+        welt.einheiten[0].leben -= 300;
+        let (_b, l6) = g.takt(&welt, &karte, t + 1);
+        assert!(!l6.iter().any(|z| z.contains("UNERWARTETER")) && g.halt_grund.is_none(), "neu gezaehlt: {:?}", l6);
     }
 
     /// Kern 93 (Daniel 23:17 "immer die minimale pause moeglich nehmen ... das ist 1 tick"): unerwarteter Schaden und Tod setzen den Grund
