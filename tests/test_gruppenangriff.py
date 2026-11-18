@@ -26,14 +26,14 @@ G = {
 }
 
 
-def test_gruppe_erst_ab_kern_61_und_auf_den_naechsten_feindlichen_kornspeicher(tmp_path):
+def test_gruppe_erst_ab_kern_62_und_auf_den_naechsten_feindlichen_kornspeicher(tmp_path):
     # Kern 61 (Lauf Kriegsfuerst): erst ab ihm kennt der Kern lord - aeltere Kerne bekommen keine Gruppe
     k, pfad = FalscheLeitung(), tmp_path / "gruppe_werte.txt"
-    assert RB.gruppe_setzen(k, 60, G, 2, (100, 100), str(pfad), 5) is None
+    assert RB.gruppe_setzen(k, 61, G, 2, (100, 100), str(pfad), 5) is None
     assert k.auftraege == [] and not pfad.exists(), (
         "Probe 44: Kern 43 lehnte die Werte ab, Kern 44 behielt die alte Gruppe - erst ab 45 senden"
     )
-    assert RB.gruppe_setzen(k, 61, G, 2, (100, 100), str(pfad), 5) == (8, 71)
+    assert RB.gruppe_setzen(k, 62, G, 2, (100, 100), str(pfad), 5) == (8, 71)
     assert k.auftraege == [(28, 8, 24, 2, 5)]
     assert pfad.read_text(encoding="utf-8") == GP.werte_text(24)
 
@@ -208,3 +208,15 @@ def test_der_lord_ist_ziel_der_gruppe():
     from selfaware.baukasten import einheiten as EH
 
     assert "lord %d" % EH.LORD in GP.werte_text(24).splitlines()
+
+
+def test_der_lord_schlaegt_zurueck():
+    # Kern 62 (Lauf Rotkaeppchen 18.11.: 7 -> 1 Speertraeger am Lord): seine Gegenwehr und der gemessene Schaden an ihm gehen an den Kern
+    from selfaware.baukasten import einheiten as EH
+    from selfaware.baukasten import wirkung as WK
+
+    w = WK.Wissen()
+    text = GP.werte_text(24).splitlines()
+    assert "gegenwehr %d %g" % (EH.LORD, w.dps(EH.LORD, 24)[0]) in text
+    assert "dps_gegen %d %g" % (EH.LORD, w.dps(24, EH.LORD)[0]) in text
+    assert w.dps(EH.LORD, 24)[0] > 100, "gemessen 150 je Takt (Duell)"

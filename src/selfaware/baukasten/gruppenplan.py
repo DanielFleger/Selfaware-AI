@@ -290,6 +290,8 @@ class Rechner:
             schaden += (
                 self.feuer(tot).an(stand) * STEHT * arbeit
             )  # von der Zelle vor dem Ziel aus (Kern 49)
+            if k[0] == "e":  # Kern 62 wie gruppe.rs: das Ziel schlaegt zurueck
+                schaden += self.wissen.dps(self.L.get(k[1], {}).get("typ"), self.typ)[0] * arbeit
             leben -= schaden
             t += takte + arbeit
             n_nach = max(0, math.ceil(leben / einzel)) if leben > 0 else 0
@@ -416,6 +418,12 @@ def werte_text(typ=24, wissen=None):
         for i, grenze in enumerate(SI.BAENDER.get(art, ())):
             z.append("band %d %g %g" % (st, grenze, SI.RATE.get((art, i), SI.RATE_FREI)))
         z.append("dps_gegen %d %g" % (st, w.dps(typ, st)[0]))
+        z.append(
+            "gegenwehr %d %g" % (st, w.dps(st, typ)[0])
+        )  # Kern 62: das Ziel schlaegt zurueck (wirkung.Wissen.dps)
+    # Kern 62: der Lord - gemessener Schaden der Gruppe an ihm und seine Gegenwehr (Lauf Rotkaeppchen: vorher Ersatz 20 und keine Gegenwehr)
+    z.append("dps_gegen %d %g" % (_lord_art(), w.dps(typ, _lord_art())[0]))
+    z.append("gegenwehr %d %g" % (_lord_art(), w.dps(_lord_art(), typ)[0]))
     z.append("dps_gegen 0 %g" % WK.DPS_ERSATZ)
     z += ["erhoeht %d" % t for t in sorted(SI.ERHOEHT)]
     z += ["flach %d" % t for t in sorted(SI.FLACH)]

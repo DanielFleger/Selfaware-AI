@@ -70,6 +70,9 @@ pub struct Werte {
     /// Kern 60: Wert je Gebaeudeart in Gold (data/research/gebaeude_werte_gold.json, Vorschlag mit Daniels Freigabe 18.11. 00:06) - nur
     /// Arten mit Wert sind Ziele nach dem Hauptziel
     pub wert_gebaeude: HashMap<i32, f64>,
+    /// Kern 62 (Lauf Rotkaeppchen 18.11.: die Gruppe griff den Lord an und starb, 7 -> 1 bis Takt 3466): Schaden, den ein Ziel dieser Art
+    /// je Takt an der Gruppe macht, solange sie es bekaempft (gemessen: Lord gegen Speertraeger 150, wirkung.Wissen.dps)
+    pub gegenwehr: HashMap<i32, f64>,
     /// Kern 61: Einheitenart des Lords (UT_LORD 55, enums_einheit_gebaeude.txt); 0 = der Lord ist kein Ziel der Gruppe
     pub lord: i32,
 }
@@ -141,6 +144,9 @@ impl Werte {
                 }
                 "eigen" => w.eigen = f(1)? as i32,
                 "lord" => w.lord = f(1)? as i32,
+                "gegenwehr" => {
+                    w.gegenwehr.insert(f(1)? as i32, f(2)?);
+                }
                 "wert_gebaeude" => {
                     w.wert_gebaeude.insert(f(1)? as i32, f(2)?);
                 }
@@ -606,6 +612,11 @@ impl<'a, K: Karte> Rechner<'a, K> {
             // die Gruppe arbeitet von der Zelle vor dem Ziel aus (Kern 49) - nicht in der Mitte des Gebaeudes, wohin keiner sieht
             let stand = if zellen.len() >= 2 { self.mitte(zellen[zellen.len() - 2]) } else { zo };
             schaden += self.feuer_an(&tot, stand, None) * self.w.steht() * arbeit;
+            // Kern 62: eine Einheit schlaegt zurueck, solange die Gruppe sie bekaempft (der Lord 150 je Takt) - vorher fehlte das ganz
+            if let Ziel::Einheit(nr) = k {
+                let typ = self.lage.schuetzen.iter().find(|s| s.nr == nr).map_or(-1, |s| s.typ);
+                schaden += self.w.gegenwehr.get(&typ).copied().unwrap_or(0.0) * arbeit;
+            }
             leben -= schaden;
             t += takte + arbeit;
             let n_danach = if leben > 0.0 { (leben / einzel).ceil() as i32 } else { 0 };
@@ -980,6 +991,12 @@ impl Gruppe {
         let mut mitglieder: Vec<(i32, (i32, i32), f64)> = self.mitglieder_gesehen.values().map(|x| x.0).collect();
         mitglieder.sort_by_key(|m| m.0);
         if mitglieder.is_empty() {
+            // Kern 62 (Lauf Rotkaeppchen: 1.588 Zeilen "Hauptziel 25 gefallen", jeden Takt, nachdem alle Mitglieder tot waren): ohne
+            // Mitglieder gibt es kein Ziel - kommen neue, sucht die Gruppe von vorn
+            if neu_waehlen {
+                self.haupt = 0;
+                self.jagd = 0;
+            }
             return (Vec::new(), log);
         }
         if neu_waehlen && tick < self.ruhe_bis {
@@ -1629,6 +1646,29 @@ mod tests {
         let mut r2 = Rechner::neu(&karte, &w, &lage2, 2);
         let (p2, _) = r2.folge_danach(&m, &[Ziel::Einheit(90)]);
         assert!(p2.is_none(), "Selbstmord: {:?}", p2.map(|x| x.text()));
+    }
+
+    #[test]
+    fn der_lord_schlaegt_zurueck_kein_selbstmord_lauf_rotkaeppchen() {
+        // Lauf Rotkaeppchen (18.11.): Lord 3 mit 75.000 Leben, die Gruppe griff ihn an und schrumpfte bis Takt 3466 von 7 auf 1. Gemessen
+        // (wirkung.Wissen.dps): Lord gegen Speertraeger 150 je Takt, Speertraeger gegen Lord 26,75. 7 brauchen ~400 Takte, verlieren dabei
+        // ~60.000 Leben, knapp 5 Mitglieder - der Tausch lohnt nicht, wenn mit dem Lord weniger faellt (hier ein Gebaeude mit 40)
+        let text = werte_text().replace("wert_gebaeude 32 50", "wert_gebaeude 32 40") + "lord 55\ndps_gegen 55 26.75\n";
+        let mit = Werte::lesen(&(text.clone() + "gegenwehr 55 150\n")).unwrap();
+        let ohne = Werte::lesen(&text).unwrap();
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let mut welt = Welt::neu();
+        welt.einheiten = (0..7).map(|i| speer(10 + i, 100 + i, 100)).collect();
+        welt.einheiten.push(Einheit { nr: 3, besitzer: 1, typ: 55, x: 130, y: 130, leben: 75000, zustand: 1, ..Default::default() });
+        welt.gebaeude = vec![Gebaeude { nr: 9, besitzer: 1, typ: 32, x: 250, y: 250, leben: 200, ..Default::default() }];
+        let m: Vec<_> = welt.einheiten.iter().filter(|e| e.besitzer == 2).map(|e| (e.nr, (e.x, e.y), e.leben as f64)).collect();
+        let folge = |w: &Werte| {
+            let lage = Gruppe::lage_aus(&welt, w, 2);
+            let mut r = Rechner::neu(&karte, w, &lage, 2);
+            r.folge_danach(&m, &[Ziel::Einheit(3)]).0.map(|p| p.text())
+        };
+        assert!(folge(&ohne).is_some(), "ohne Gegenwehr haette der Plan den Lord angegriffen (wie im Lauf)");
+        assert_eq!(folge(&mit), None, "mit Gegenwehr ist das Selbstmord");
     }
 
     #[test]
