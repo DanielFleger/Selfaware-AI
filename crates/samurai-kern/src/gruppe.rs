@@ -1817,6 +1817,17 @@ impl Gruppe {
                 log.push(format!("gruppe tick {}: Plan neu ({} Mitglieder, {} Schuetzen, {} Feuerwerte, {} us): {}", tick, mitglieder.len(),
                                  lage.schuetzen.len(), r.zaehler_feuer, us, best.text()));
                 let vorher = self.plan.as_ref().map(|p| p.folge.clone());
+                // Kern 96 (Lauf Rotkaeppchen Kern 95, Takt 3524-3823: Truppe 22 mit 4 Speertraegern - gebildet, weil ohne Verlust - plante nach dem
+                // Auftauchen einer Assassine "3 von 4 tot" und machte weiter; Speertraeger 217 starb): eine Truppe gibt auf, sobald ihr Plan Tote
+                // vorhersagt - dieselbe Bedingung, unter der der Verteiler sie bildete. Ihre Mitglieder fuehrt wieder die Hauptgruppe (Sammeln)
+                let n_jetzt = mitglieder.len() as i32;
+                let danach = best.schritte.iter().map(|s| s.n_danach).min().unwrap_or(0);
+                if self.truppe && (best.fall.is_none() || danach < n_jetzt) {
+                    log.push(format!("gruppe tick {}: Truppe gibt auf - der Plan sagt {} von {} tot: {}", tick, n_jetzt - danach.max(0), n_jetzt, best.text()));
+                    self.erledigt = true;
+                    self.plan = Some(best);
+                    return (Vec::new(), log);
+                }
                 if self.phase == Phase::Angriff && best.fall.is_none() {
                     // Kern 87 (Lauf Rotkaeppchen Kern 86, Takt 11584: 6 Speertraeger/Sklaven fast an Gebaeude 23 neben dem Kornspeicher drehten
                     // um, durch dasselbe Feuer zurueck; Daniel 22:41 "20 sklaven nach vorn und sind dann aber wieder direkt zurueck obwohl sie
@@ -3914,5 +3925,24 @@ nah_reichweite 25
         welt2.einheiten.last_mut().unwrap().arbeitsplatz = 99;
         let fremd = plane(&welt2);
         assert!((fremd.schritte[0].schaden - ohne.schritte[0].schaden).abs() < 1.0, "fremder Arbeiter weit weg: kein Schaden {}", fremd.text());
+    }
+
+    /// Kern 96: eine Truppe gibt auf, sobald ihr Plan Tote vorhersagt (gebildet wurde sie ohne Verlust)
+    #[test]
+    fn truppe_gibt_auf_wenn_der_plan_tote_sagt_kern96() {
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let mut welt = Welt::neu();
+        welt.einheiten = vec![speer(10, 190, 196), speer(11, 191, 196)];
+        welt.gebaeude = vec![Gebaeude { nr: 7, besitzer: 1, typ: 19, x: 200, y: 200, leben: 300, ..Default::default() }];
+        let mut t = Gruppe::neu(werte(), 7, 24, 2, 5);
+        t.truppe = true;
+        t.nur = Some([10, 11].into_iter().collect());
+        t.takt(&welt, &karte, 1);
+        assert!(!t.erledigt, "ohne Gefahr: weiter");
+        for i in 0..12 {
+            welt.einheiten.push(bogen(50 + i, 210 + i, 214)); // Schuetzen tauchen auf
+        }
+        let (_b, l) = t.takt(&welt, &karte, 2);
+        assert!(t.erledigt && l.iter().any(|z| z.contains("Truppe gibt auf")), "{:?}", l);
     }
 }
