@@ -125,7 +125,9 @@ pub struct Werte {
     /// 0): die Gruppe hat Sklaven (A_SLAVE 71), die ein Gebaeude anzuenden, bevor es faellt (L132: nach ~165 Takten Angriff). Dann steht jeder
     /// Kopf am Gebaeude im Brand (Grundflaeche + feuer::FEUER_R) und braucht FEUER_R Felder, um herauszukommen - das rechnet der Plan je
     /// Gebaeudeziel mit (brand x Koepfe x FEUER_R x tempo), und der Halt nimmt diesen Brand aus, solange er nicht laenger als doppelt so lange dauert
-    pub zuenden: bool,
+    /// Kern 103 (Lauf 102 Takt 5455: ein Speertraeger allein bekam den Brand angerechnet): die Arten, die anzuenden (Werte-Zeile zuenden 71) -
+    /// der Brand zaehlt nur, wenn ein Mitglied der Gruppe eine davon ist
+    pub zuender: HashSet<i32>,
     /// Kern 83: so viele Male neu_nach Takte darf ein Kandidat nicht naeher kommen (er bekommt dabei immer wieder den Lauf auf den Punkt),
     /// bevor die Welle ohne ihn geht
     pub aufgeben_nach: i32,
@@ -239,7 +241,11 @@ impl Werte {
                 "dichte" => w.dichte = f(1)?,
                 "aufgeben_nach" => w.aufgeben_nach = f(1)? as i32,
                 "halt" => w.halt = f(1)? != 0.0,
-                "zuenden" => w.zuenden = f(1)? != 0.0,
+                "zuenden" => {
+                    for j in 1..t.len() {
+                        w.zuender.insert(f(j)? as i32);
+                    }
+                }
                 "kein_folgeziel" => {
                     w.kein_folgeziel.insert(f(1)? as i32);
                 }
@@ -298,6 +304,8 @@ pub struct Lage {
     pub nah: Vec<Schuetze>,
     /// Kern 95: Arbeitsplatz (Gebaeude-Nummer) je feindlichem Nahkaempfer - ein Arbeiter verteidigt sein eigenes Gebaeude
     pub platz: HashMap<i32, i32>,
+    /// Kern 103: eigene Einheiten (Nummer), die anzuenden (Art in Werte.zuender)
+    pub zuender: HashSet<i32>,
 }
 
 #[derive(Clone, Debug)]
@@ -362,12 +370,14 @@ pub struct Rechner<'a, K: Karte> {
     /// Kern 65: Koepfe, die durch den Weg gehen - ein Schuetze trifft je Schuss einen, der Brand trifft jeden (planen: Mitglieder,
     /// laufkette: 1)
     koepfe: f64,
+    /// Kern 103: unter den Koepfen ist ein Zuender (planen: Mitglieder in Lage.zuender, laufkette: nein)
+    zuendet: bool,
 }
 
 impl<'a, K: Karte> Rechner<'a, K> {
     pub fn neu(karte: &'a K, w: &'a Werte, lage: &'a Lage, spieler: i32) -> Self {
         Rechner { karte, w, lage, spieler, box_: (0, 0, 0, 0), frei: HashMap::new(), quellen: HashMap::new(), kosten_je: HashMap::new(), wege: HashMap::new(),
-                  linie: HashMap::new(), zaehler_feuer: 0, zeitwert: 0.0, koepfe: 1.0 }
+                  linie: HashMap::new(), zaehler_feuer: 0, zeitwert: 0.0, koepfe: 1.0, zuendet: false }
     }
 
     pub fn mitte(&self, c: (i32, i32)) -> (i32, i32) {
@@ -520,7 +530,7 @@ impl<'a, K: Karte> Rechner<'a, K> {
     /// Feld darin brennt: nur die Mitte zu pruefen liess den Weg die Ecke des Brandes anschneiden (Test brand_ist_feuer_je_feld_kern65)
     /// Kern 102: Brand nach dem eigenen Anzuenden eines Gebaeudeziels - jeder Kopf, FEUER_R Felder lang (0 ohne zuenden oder brand)
     pub(crate) fn zuend_schaden(&self, k: Ziel) -> f64 {
-        if self.w.zuenden && matches!(k, Ziel::Gebaeude(_)) {
+        if self.zuendet && matches!(k, Ziel::Gebaeude(_)) {
             self.w.brand * self.koepfe * self.w.zuend_takte()
         } else {
             0.0
@@ -549,6 +559,24 @@ impl<'a, K: Karte> Rechner<'a, K> {
             .filter(|e| {
                 let r = self.w.nah_r.get(&e.typ).copied().unwrap_or(self.w.nah_reichweite);
                 (((e.ort.0 - p.0).pow(2) + (e.ort.1 - p.1).pow(2)) as f64) <= r * r
+            })
+            .map(|e| self.w.nahkampf.get(&e.typ).copied().unwrap_or(0.0))
+            .sum()
+    }
+
+    /// Kern 103 (Lauf Rotkaeppchen Kern 102, Takt 5455: Speertraeger 218 lief 2,8 Felder an Arbeiter 272 (Reichweite 5) vorbei - die Mitte der
+    /// Zelle (210, 358) lag 5,4 weg, ihre Ecke (208, 359) 3,2): Nahkaempfer, die irgendein Feld der Zelle c erreichen - wie brand_an (Kern 65)
+    pub(crate) fn nah_an_zelle(&self, tot: &[i32], c: (i32, i32)) -> f64 {
+        if self.w.nah_reichweite <= 0.0 && self.w.nah_r.is_empty() {
+            return 0.0;
+        }
+        self.lage
+            .nah
+            .iter()
+            .filter(|e| tot.binary_search(&e.nr).is_err())
+            .filter(|e| {
+                let r = self.w.nah_r.get(&e.typ).copied().unwrap_or(self.w.nah_reichweite);
+                zelle_abstand2(self.w.zelle, c, e.ort) <= r * r
             })
             .map(|e| self.w.nahkampf.get(&e.typ).copied().unwrap_or(0.0))
             .sum()
@@ -637,7 +665,7 @@ impl<'a, K: Karte> Rechner<'a, K> {
         }
         let v = if self.zelle_frei(c) {
             let m = self.mitte(c);
-            self.feuer_an(tot, m, None) + self.brand_an(m) + self.nah_an(tot, m) // Kern 83: Nahkaempfern ausweichen
+            self.feuer_an(tot, m, None) + self.brand_an(m) + self.nah_an_zelle(tot, c) // Kern 83/103: Nahkaempfern ausweichen (ganze Zelle)
         } else {
             -1.0
         };
@@ -840,7 +868,7 @@ impl<'a, K: Karte> Rechner<'a, K> {
                 let tz = self.w.tempo * self.w.zelle as f64;
                 let n_kampf = ((leben - schaden) / einzel).ceil().max(1.0);
                 let innen = zellen.len().saturating_sub(1).max(1);
-                let wege: Vec<(i32, i32)> = zellen[1.min(innen)..innen].iter().map(|c| self.mitte(*c)).collect();
+                let wege: Vec<(i32, i32)> = zellen[1.min(innen)..innen].to_vec(); // Kern 103: Zellen, nicht ihre Mitten
                 let mut gefallen = Vec::new();
                 for e in &self.lage.nah {
                     if tot.binary_search(&e.nr).is_ok() || k == Ziel::Einheit(e.nr) {
@@ -852,7 +880,7 @@ impl<'a, K: Karte> Rechner<'a, K> {
                     }
                     let r = self.w.nah_r.get(&e.typ).copied().unwrap_or(self.w.nah_reichweite); // Kern 94
                     let in_r = |p: (i32, i32)| (((e.ort.0 - p.0).pow(2) + (e.ort.1 - p.1).pow(2)) as f64) <= r * r;
-                    let mut zeit = wege.iter().filter(|p| in_r(**p)).count() as f64 * tz;
+                    let mut zeit = wege.iter().filter(|c| zelle_abstand2(self.w.zelle, **c, e.ort) <= r * r).count() as f64 * tz;
                     // Kern 95: wer am Zielgebaeude arbeitet, verteidigt es - er kommt an jeden Standplatz (gemessen: Holzfaeller 223 griff den
                     // Speertraeger an seiner Huette 66 an)
                     let verteidigt = matches!(k, Ziel::Gebaeude(g) if self.lage.platz.get(&e.nr) == Some(&g));
@@ -926,6 +954,7 @@ impl<'a, K: Karte> Rechner<'a, K> {
             return None;
         }
         self.koepfe = mitglieder.len() as f64;
+        self.zuendet = mitglieder.iter().any(|m| self.lage.zuender.contains(&m.0));
         let n = mitglieder.len() as i32;
         let start = (mitglieder.iter().map(|m| m.1 .0).sum::<i32>() / n, mitglieder.iter().map(|m| m.1 .1).sum::<i32>() / n);
         let leben: f64 = mitglieder.iter().map(|m| m.2).sum();
@@ -1093,6 +1122,7 @@ impl<'a, K: Karte> Rechner<'a, K> {
         self.wege.clear();
         self.kosten_je.clear();
         self.koepfe = 1.0;
+        self.zuendet = false;
         let zz = self.zelle_von(ziel);
         let mut kette: Vec<Auftrag> = match self.weg_zu(&[], start, &[zz], 0.0) {
             Some((zellen, _, _)) => self.wegpunkte(&zellen).into_iter().map(|p| Auftrag { art: LAUF, a: p.0, b: p.1 }).collect(),
@@ -1120,6 +1150,13 @@ impl<'a, K: Karte> Rechner<'a, K> {
         }
         aus
     }
+}
+
+/// Kern 103: Quadrat des Abstands von q zum naechsten Feld der Zelle c (Zellen sind z x z Felder, Zelle c beginnt bei c * z)
+pub(crate) fn zelle_abstand2(z: i32, c: (i32, i32), q: (i32, i32)) -> f64 {
+    let ab = |a: i32, q: i32| (a - q).max(q - (a + z - 1)).max(0);
+    let (dx, dy) = (ab(c.0 * z, q.0), ab(c.1 * z, q.1));
+    (dx * dx + dy * dy) as f64
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -1355,7 +1392,13 @@ impl Gruppe {
             .filter(|e| feind(e.besitzer as i32) && e.leben > 0 && e.arbeitsplatz > 0 && w.nahkampf.contains_key(&(e.typ as i32)))
             .map(|e| (e.nr, e.arbeitsplatz as i32))
             .collect();
-        Lage { schuetzen, haeuser, lord_wert, brand, melder, feinde, sperre: HashSet::new(), nah, platz }
+        let zuender = welt
+            .einheiten
+            .iter()
+            .filter(|e| e.besitzer as i32 == spieler && e.leben > 0 && w.zuender.contains(&(e.typ as i32)))
+            .map(|e| e.nr)
+            .collect();
+        Lage { schuetzen, haeuser, lord_wert, brand, melder, feinde, sperre: HashSet::new(), nah, platz, zuender }
     }
 
     /// Kern 73: die ganze Welle ist tot - verloren hat sie ihr ganzes Leben l0, vorhergesagt war l0 - rest; das Feuer der Gruppe wird ab jetzt
@@ -2369,7 +2412,7 @@ mod tests {
                 _ => {}
             }
         }
-        (Werte::lesen(&werte_text).unwrap(), Ausschnitt { x0, y0, link, geb }, Lage { schuetzen, haeuser, lord_wert: 0.0, brand: HashSet::new(), melder: Vec::new(), feinde: Vec::new(), sperre: HashSet::new(), nah: Vec::new(), platz: HashMap::new() }, m, haupt, python)
+        (Werte::lesen(&werte_text).unwrap(), Ausschnitt { x0, y0, link, geb }, Lage { schuetzen, haeuser, lord_wert: 0.0, brand: HashSet::new(), melder: Vec::new(), feinde: Vec::new(), sperre: HashSet::new(), nah: Vec::new(), platz: HashMap::new(), zuender: HashSet::new() }, m, haupt, python)
     }
 
     /// Mess-Werkzeug (Probe 57, Daniel 23:28 "Ja, Seite festlegen"): plant auf einer echten Runde und zeigt je Seite des Hauptziels das
@@ -2865,6 +2908,7 @@ mod tests {
             sperre: HashSet::new(),
             nah: Vec::new(),
             platz: HashMap::new(),
+            zuender: HashSet::new(),
         };
         let mut r = Rechner::neu(&karte, &w, &lage, 2);
         assert_eq!(r.feuer_an(&[], (200, 200), None), 0.0);
@@ -3918,7 +3962,12 @@ nah_reichweite 10
             g.takt(&welt, &karte, 1);
             g.plan.as_ref().unwrap().schritte[0].schaden
         };
-        w.zuenden = true;
+        // Kern 103: Zuender sind andere Arten - die Speertraeger zuenden nicht an, kein Brand
+        w.zuender.insert(71);
+        let mut g0 = Gruppe::neu(w.clone(), 7, 24, 2, 5);
+        g0.takt(&welt, &karte, 1);
+        assert_eq!(g0.plan.as_ref().unwrap().schritte[0].zuend, 0.0, "ohne Zuender kein Brand");
+        w.zuender.insert(24);
         let mut g = Gruppe::neu(w, 7, 24, 2, 5);
         g.takt(&welt, &karte, 1);
         let s = &g.plan.as_ref().unwrap().schritte[0];
@@ -4003,6 +4052,23 @@ nah_reichweite 25
         let r = Rechner::neu(&karte, &w, &lage, 2);
         assert_eq!(r.nah_an(&[], (152, 150)), 20.0, "2 Felder: in Reichweite");
         assert_eq!(r.nah_an(&[], (160, 150)), 0.0, "10 Felder: ausserhalb (nicht 25)");
+    }
+
+    /// Kern 103 (Lauf 102 Takt 5455): ein Arbeiter erreicht die Ecke einer Zelle, deren Mitte er nicht erreicht - die Zelle zaehlt
+    #[test]
+    fn nahkaempfer_an_der_ecke_der_zelle_kern103() {
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let w = Werte::lesen(&(werte_text() + "nahkampf 3 20 5\nnah_reichweite 25\n")).unwrap();
+        let mut welt = Welt::neu();
+        welt.einheiten = vec![Einheit { nr: 272, besitzer: 1, typ: 3, x: 205, y: 360, leben: 10000, zustand: 1, arbeitsplatz: 20, ..Default::default() }];
+        let lage = Gruppe::lage_aus(&welt, &w, 2);
+        let r = Rechner::neu(&karte, &w, &lage, 2);
+        assert_eq!(w.zelle, 4);
+        assert_eq!(r.mitte((52, 89)), (210, 358));
+        assert_eq!(r.nah_an(&[], (210, 358)), 0.0, "Vorbedingung: die Mitte liegt 5,4 Felder weg");
+        assert_eq!(r.nah_an_zelle(&[], (52, 89)), 20.0, "die Ecke (208, 359) liegt 3,2 Felder weg");
+        assert_eq!(r.nah_an_zelle(&[], (54, 89)), 0.0, "zwei Zellen weiter: naechstes Feld (216, 359) 11 Felder weg");
+        assert_eq!(zelle_abstand2(4, (51, 90), (205, 360)), 0.0, "in der Zelle selbst");
     }
 
     /// Kern 95: der Arbeiter des Zielgebaeudes verteidigt es (auch ausser Reichweite), und der Standplatz meidet Nahkaempfer

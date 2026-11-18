@@ -531,8 +531,11 @@ def werte_text(typ=24, wissen=None):
     for st in ARBEITER_WEHREN:   # Kern 94
         z.append("nahkampf %d %g %g" % (st, w.dps(st, typ)[0], ARBEITER_R))
         z.append("dps_gegen %d %g" % (st, w.dps(typ, st)[0]))
-    z += ["nah_reichweite %g" % NAH_REICHWEITE, "dichte %g" % DICHTE, "aufgeben_nach %d" % AUFGEBEN_NACH, "halt %d" % HALT,
-          "zuenden %d" % any(a in ZUENDER for a in (typ,) + tuple(MIT.get(typ, ())))]
+    z += ["nah_reichweite %g" % NAH_REICHWEITE, "dichte %g" % DICHTE, "aufgeben_nach %d" % AUFGEBEN_NACH, "halt %d" % HALT]
+    # Kern 103: die Arten der Gruppe, die anzuenden - der Kern rechnet den Brand nur, wenn ein Mitglied so eines ist
+    zt = [a for a in (typ,) + tuple(MIT.get(typ, ())) if a in ZUENDER]
+    if zt:
+        z.append("zuenden " + " ".join(str(a) for a in zt))
     # Kern 74 (Daniel 18.11.2026 21:18): fuer den Sammelpunkt zaehlen nur bewaffnete Feinde (sicht.WAEHLBAR - kein Arbeiter); wandernde
     # Arbeiter liessen den Sammelpunkt im Lauf Kern 73 zwoelfmal wechseln
     z += ["bewaffnet %d" % t for t in sorted(SI.WAEHLBAR)]
