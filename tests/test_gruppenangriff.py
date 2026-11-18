@@ -353,3 +353,34 @@ def test_sklaven_nach_bedarf_des_verteilers_kern89(tmp_path):
     assert GP.sklaven_soll(12, 10, str(pfad), 100) == (12, None), "aus einer frueheren Partie (Takt danach)"
     pfad.write_text("offen x\n", encoding="utf-8")
     assert GP.sklaven_soll(12, 10, str(pfad), 5000) == (12, None), "kaputt"
+
+
+def test_annahme_durch_den_alten_kern_gilt_nicht_lauf103(monkeypatch):
+    # Lauf Rotkaeppchen Kern 103 (18.11.2026 23:53, Daniel "die einheiten stehen einfach nur da"): Kern 102 nahm die Gruppe der Art 24 an,
+    # gleich danach lief Kern 103 - der Lenker merkte sich 103 und sendete nie neu. Angenommen gilt nur vom Kern, an den gesendet wurde
+    import types
+
+    from selfaware.runtime.live import erstes_spiel as E
+
+    kern = {"v": 103}
+    leitung = types.SimpleNamespace(lesen=lambda: types.SimpleNamespace(kern=kern["v"]), ergebnis=lambda ring: 1)
+    k = types.SimpleNamespace(leitung=leitung)
+    zeilen = []
+    monkeypatch.setattr(E, "schreib", zeilen.append)
+    monkeypatch.setattr(E, "tick", lambda: 425)
+    monkeypatch.setattr(E, "_GRUPPEN", {24: {"ziel": None, "gemeldet": False, "ring": (25, 14919), "version": None, "v_send": 102}})
+    vorher = set(NK.KERN_GRUPPE)
+    try:
+        E._gruppe_pruefen_art(k, {}, {}, (), 24)
+        g = E._GRUPPEN[24]
+        assert g["ziel"] is None and g["ring"] is None, g
+        assert 24 not in NK.KERN_GRUPPE - vorher, "der Raid behaelt die Speertraeger"
+        assert any("angenommen von Kern 102, jetzt laeuft Kern 103" in z for z in zeilen), zeilen
+        # Gegenprobe: derselbe Kern laeuft noch - die Annahme gilt
+        kern["v"] = 102
+        E._GRUPPEN[24].update(ring=(25, 14919), v_send=102)
+        E._gruppe_pruefen_art(k, {}, {}, (), 24)
+        assert E._GRUPPEN[24]["ziel"] == 25 and E._GRUPPEN[24]["version"] == 102
+    finally:
+        NK.KERN_GRUPPE.clear()
+        NK.KERN_GRUPPE.update(vorher)

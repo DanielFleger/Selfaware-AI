@@ -317,12 +317,21 @@ def _gruppe_pruefen_art(k, L, G, wegfuehrungen, art):
             schreib("GRUPPE: der Kern lehnte die Gruppe ab (Ergebnis %s) - neuer Versuch beim naechsten Aufruf" % (erg,))
             _GRUPPE["ring"] = None
             return
-        _GRUPPE["ziel"], _GRUPPE["ring"] = ziel, None
         try:
             w_v = k.leitung.lesen()
-            _GRUPPE["version"] = getattr(w_v, "kern", 0) if w_v else 0
+            v_jetzt = getattr(w_v, "kern", 0) if w_v else 0
         except Exception:
-            _GRUPPE["version"] = None
+            v_jetzt = None
+        # Lauf Rotkaeppchen Kern 103 (18.11.2026 23:53, Daniel "die einheiten stehen einfach nur da"): Kern 102 nahm die Gruppe der Art 24 bei
+        # Takt 425 an, gleich danach lud die Probe Kern 103 - gespeichert wurde die Version 103, also sendete niemand neu, und die Speertraeger
+        # standen bis Takt 16812. Angenommen gilt nur, wenn noch der Kern laeuft, an den gesendet wurde
+        if v_jetzt != _GRUPPE.get("v_send"):
+            schreib("GRUPPE: angenommen von Kern %s, jetzt laeuft Kern %s - der neue Kern hat keine Gruppe, sende neu" % (
+                _GRUPPE.get("v_send"), v_jetzt))
+            _GRUPPE["ring"] = None
+            return
+        _GRUPPE["ziel"], _GRUPPE["ring"] = ziel, None
+        _GRUPPE["version"] = v_jetzt
         NK_g.KERN_GRUPPE.add(art)
         NK_g.KERN_GRUPPE.update(RB_g.GRUPPE_MIT.get(art, ()))  # Kern 79: die mitlaufenden Arten fuehrt ebenfalls der Kern
         los = []
@@ -348,6 +357,7 @@ def _gruppe_pruefen_art(k, L, G, wegfuehrungen, art):
             _GRUPPE["gemeldet"] = True
         return
     _GRUPPE["ring"] = gesetzt
+    _GRUPPE["v_send"] = version
     schreib("GRUPPE gesendet bei Takt %s an Kern %s (Hauptziel Kornspeicher %d, Ring %d) - der Raid fuehrt weiter, bis der Kern annimmt" % (
         tick(), version, gesetzt[0], gesetzt[1]))
     # Probe 49: der Kern nahm die Gruppe im selben Takt an (Kern-Protokoll "gesetzt" bei Takt 646, Lenker "gesendet" bei Takt 646), der

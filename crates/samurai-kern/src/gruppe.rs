@@ -1247,6 +1247,8 @@ pub struct Gruppe {
     leben_vorher: HashMap<i32, f64>,
     /// Kern 102: seit wann ein Mitglied im Brand des angezuendeten Ziels steht
     brand_seit: HashMap<i32, i32>,
+    /// Kern 104: Leben, das die Gruppe seit dem laufenden Plan verloren hat
+    verlust_plan: f64,
     schaden_gemeldet: HashSet<i32>,
     /// Kern 93: Mitglieder, die seit dem Anlegen Leben verloren haben (fehlt so eines laenger als weg_nach, ist es tot), und der Grund
     /// fuer einen Halt in diesem Takt (lib.rs setzt die Pause des Spiels)
@@ -1299,7 +1301,7 @@ impl Gruppe {
         let basis = (werte.eichung, werte.eichung_steht);
         Gruppe { basis, werte, typ, spieler, auftraggeber, haupt, plan: None, signatur: Vec::new(), plan_orte: HashMap::new(), gesehen: HashMap::new(), sammel_fest: None, mitglieder_gesehen: HashMap::new(), naechst: None, phase: Phase::Sammeln,
                  gegeben: HashMap::new(), jagd: 0, heim: None, ruhe_bis: -1, welle: None, naeher: HashMap::new(), sammel_fuer: None, kandidaten: HashSet::new(),
-                 am_ziel: false, mitglieder_zahl: 0, vorgaenger_frei: true, wartet_gemeldet: false, welle_start: None, bereit: false, kann_angreifen: false, gelernt: false, testfehler: false, nur: None, ohne: HashSet::new(), truppe: false, erledigt: false, aufgegeben: false, gescheitert: HashMap::new(), leben_vorher: HashMap::new(), brand_seit: HashMap::new(), schaden_gemeldet: HashSet::new(), beschaedigt: HashSet::new(), halt_grund: None, naeher_t: 0, naeher_ort: (0, 0), sperre: HashSet::new() }
+                 am_ziel: false, mitglieder_zahl: 0, vorgaenger_frei: true, wartet_gemeldet: false, welle_start: None, bereit: false, kann_angreifen: false, gelernt: false, testfehler: false, nur: None, ohne: HashSet::new(), truppe: false, erledigt: false, aufgegeben: false, gescheitert: HashMap::new(), leben_vorher: HashMap::new(), brand_seit: HashMap::new(), verlust_plan: 0.0, schaden_gemeldet: HashSet::new(), beschaedigt: HashSet::new(), halt_grund: None, naeher_t: 0, naeher_ort: (0, 0), sperre: HashSet::new() }
     }
 
     pub fn lage_aus(welt: &Welt, w: &Werte, spieler: i32) -> Lage {
@@ -1688,7 +1690,11 @@ impl Gruppe {
         // das Spiel dann an). Je Mitglied und Plan einmal
         // Kern 102: der vorhergesagte Brand nach dem eigenen Anzuenden zaehlt nicht als Schaden des Plans - aber nur fuer ein Mitglied, das im
         // Brand steht, und hoechstens doppelt so lange, wie es zum Herauslaufen braucht; jeder andere Verlust haelt weiter an
-        let ohne_schaden = self.plan.as_ref().is_some_and(|p| p.schritte.iter().all(|s| s.schaden - s.zuend <= 0.0));
+        // Kern 104 (Lauf Rotkaeppchen Kern 103: Assassine 203 verlor sechsmal 1200 Leben durch Bogenschuetzen, der Plan sagte 294 - kein Halt,
+        // weil nur "Plan sagt 0" anhielt; bei Takt 16812 starb er): angehalten wird, sobald die Gruppe seit dem Plan mehr Leben verloren hat,
+        // als der ganze Plan vorhersagt (ohne den erwarteten Brand). Der Plan rechnet bis zum Fall des Ziels, gezaehlt wird bis zum naechsten
+        // Plan - die Pruefung ist also eher zu milde als zu streng
+        let vorhergesagt = self.plan.as_ref().map(|p| p.schritte.iter().map(|s| (s.schaden - s.zuend).max(0.0)).sum::<f64>());
         let zuend_erwartet = self.plan.as_ref().is_some_and(|p| p.schritte.iter().any(|s| s.zuend > 0.0));
         let frist = (2.0 * self.werte.zuend_takte()).ceil() as i32;
         self.brand_seit.retain(|nr, _| mitglieder.iter().any(|m| m.0 == *nr && lage.brand.contains(&m.1)));
@@ -1708,10 +1714,14 @@ impl Gruppe {
                         continue;
                     }
                 }
-                if ohne_schaden && m.2 < vorher - 0.5 && self.schaden_gemeldet.insert(m.0) {
+                if m.2 < vorher - 0.5 {
+                    self.verlust_plan += vorher - m.2;
+                }
+                let zu_viel = vorhergesagt.is_some_and(|v| self.verlust_plan > v + 0.5);
+                if zu_viel && m.2 < vorher - 0.5 && self.schaden_gemeldet.insert(m.0) {
                     let p = self.plan.as_ref().unwrap();
-                    log.push(format!("gruppe tick {}: UNERWARTETER SCHADEN - Einheit {} bei ({}, {}) verlor {:.0} Leben ({:.0} -> {:.0}), der Plan {:?} sagte 0",
-                                     tick, m.0, m.1 .0, m.1 .1, vorher - m.2, vorher, m.2, p.folge));
+                    log.push(format!("gruppe tick {}: UNERWARTETER SCHADEN - Einheit {} bei ({}, {}) verlor {:.0} Leben ({:.0} -> {:.0}), die Gruppe seit dem Plan {:.0}, der Plan {:?} sagte {:.0}",
+                                     tick, m.0, m.1 .0, m.1 .1, vorher - m.2, vorher, m.2, self.verlust_plan, p.folge, vorhergesagt.unwrap_or(0.0)));
                     if self.werte.halt && self.halt_grund.is_none() {
                         self.halt_grund = Some(format!("UNERWARTETER SCHADEN Einheit {} bei ({}, {})", m.0, m.1 .0, m.1 .1));
                     }
@@ -1979,6 +1989,7 @@ impl Gruppe {
                 }
                 if self.plan.as_ref().map(|p| &p.folge) != Some(&best.folge) {
                     self.schaden_gemeldet.clear(); // Kern 92: je Plan einmal
+                    self.verlust_plan = 0.0; // Kern 104
                 }
                 self.plan = Some(best);
             } else {
@@ -3998,6 +4009,29 @@ nah_reichweite 10
         }
         let (t, grund) = halt.expect("zu lange im Brand haelt an");
         assert!(grund.contains("Einheit 10") && t > 3 + frist, "Takt {} Frist {}: {}", t, frist, grund);
+    }
+
+    /// Kern 104 (Lauf 103: Assassine 203 verlor 6 x 1200, der Plan sagte 294): Verlust ueber der Vorhersage haelt an, darunter nicht
+    #[test]
+    fn mehr_schaden_als_vorhergesagt_haelt_an_kern104() {
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let mut welt = Welt::neu();
+        welt.einheiten = vec![speer(10, 100, 100), speer(11, 100, 101)];
+        welt.gebaeude = vec![Gebaeude { nr: 7, besitzer: 1, typ: 19, x: 200, y: 200, leben: 300, ..Default::default() }];
+        let mut w = werte();
+        w.halt = true;
+        let mut g = Gruppe::neu(w, 7, 24, 2, 5);
+        g.takt(&welt, &karte, 1);
+        g.takt(&welt, &karte, 2);
+        // der Plan sagt 500 Schaden voraus
+        g.plan.as_mut().unwrap().schritte[0].schaden = 500.0;
+        welt.einheiten[0].leben -= 300;
+        let (_b, l3) = g.takt(&welt, &karte, 3);
+        assert!(!l3.iter().any(|z| z.contains("UNERWARTETER")) && g.halt_grund.is_none(), "300 von 500: kein Halt {:?}", l3);
+        welt.einheiten[1].leben -= 300;
+        let (_b, l4) = g.takt(&welt, &karte, 4);
+        assert!(l4.iter().any(|z| z.contains("UNERWARTETER SCHADEN - Einheit 11") && z.contains("seit dem Plan 600") && z.contains("sagte 500")), "{:?}", l4);
+        assert!(g.halt_grund.take().is_some_and(|x| x.contains("Einheit 11")));
     }
 
     /// Kern 93 (Daniel 23:17 "immer die minimale pause moeglich nehmen ... das ist 1 tick"): unerwarteter Schaden und Tod setzen den Grund
