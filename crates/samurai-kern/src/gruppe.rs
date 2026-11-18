@@ -1335,18 +1335,32 @@ impl Gruppe {
     /// schafft. Reihenfolge: das am wenigsten beschuetzte Ziel zuerst (wenigste Schuetzen, die es erreichen; dann das naechste). Was keine
     /// Truppe ohne Verlust schafft, bleibt der Hauptgruppe (sie buendelt). budget = hoechstens so viele Planungen je Aufruf
     #[allow(clippy::type_complexity)]
+    /// Kern 89 (Daniel 18.11. 22:59 "Ja, so bauen" - Sklaven nach Bedarf des Verteilers statt fest 12): dritter Rueckgabewert der
+    /// Verteilung ist offen = unbewachte Ziele (kein Schuetze hat sie in seiner Gefahrenweite), fuer die keine freie Einheit mehr da war -
+    /// so viele Einheiten fehlen mindestens (eine je Ziel). Mit freien Einheiten, die nur keine Truppe bildeten, ist offen 0
+    #[allow(clippy::type_complexity)]
     pub fn verteilen<K: Karte>(&mut self, welt: &Welt, karte: &K, frei: &[(i32, (i32, i32), f64)], belegt: &HashSet<i32>, budget: usize,
-                               tick: i32) -> (Vec<(i32, Vec<(i32, (i32, i32), f64)>, String)>, Vec<String>, usize) {
+                               tick: i32) -> (Vec<(i32, Vec<(i32, (i32, i32), f64)>, String)>, Vec<String>, usize, usize) {
         let mut log = Vec::new();
         let mut aus = Vec::new();
-        if frei.is_empty() {
-            return (aus, log, 0);
-        }
         let mut lage = Self::lage_aus(welt, &self.werte, self.spieler);
         lage.sperre = self.sperre.clone();
         let mut pool: Vec<(i32, (i32, i32), f64)> = frei.to_vec();
-        let n0 = pool.len() as i32;
-        let mitte = (pool.iter().map(|m| m.1 .0).sum::<i32>() / n0, pool.iter().map(|m| m.1 .1).sum::<i32>() / n0);
+        // ohne freie Mitglieder: von den Mitgliedern der ganzen Art aus (fuer den Bedarf), sonst vom Mittel der freien
+        let bezug: Vec<(i32, i32)> = if pool.is_empty() {
+            welt.einheiten
+                .iter()
+                .filter(|e| e.besitzer as i32 == self.spieler && e.leben > 0 && (e.typ as i32 == self.typ || self.werte.mit.contains(&(e.typ as i32))))
+                .map(|e| (e.x, e.y))
+                .collect()
+        } else {
+            pool.iter().map(|m| m.1).collect()
+        };
+        if bezug.is_empty() {
+            return (aus, log, 0, 0);
+        }
+        let n0 = bezug.len() as i32;
+        let mitte = (bezug.iter().map(|p| p.0).sum::<i32>() / n0, bezug.iter().map(|p| p.1).sum::<i32>() / n0);
         let d2 = |a: (i32, i32), b: (i32, i32)| (a.0 - b.0).pow(2) + (a.1 - b.1).pow(2);
         // Ziele wie beim Neuwaehlen: feindliche Gebaeude mit Wert, nicht brennend, erreichbar - keins, das schon eine Truppe hat
         let mut ziele: Vec<(i32, (i32, i32), usize)> = welt
@@ -1365,7 +1379,7 @@ impl Gruppe {
                     .flat_map(|i| [(x0 + i, y0), (x0 + i, y0 + b + 1), (x0, y0 + i), (x0 + b + 1, y0 + i)])
                     .filter(|p| (0..400).contains(&p.0) && (0..400).contains(&p.1))
                     .collect();
-                pool.iter().take(3).any(|m| rand.iter().any(|p| karte.erreichbar(self.spieler, m.1, *p)))
+                bezug.iter().take(3).any(|m| rand.iter().any(|p| karte.erreichbar(self.spieler, *m, *p)))
             })
             .map(|g| {
                 let o = (g.x as i32, g.y as i32);
@@ -1387,8 +1401,13 @@ impl Gruppe {
         ziele.retain(|(nr, _, _)| gescheitert.get(nr).is_none_or(|(n, _)| *n < n_frei));
         let mut neu_gescheitert = Vec::new();
         let mut planungen = 0;
+        let mut offen = 0;
         for (nr, o, schutz) in ziele {
-            if pool.is_empty() || planungen >= budget {
+            if pool.is_empty() {
+                offen += (schutz == 0) as usize; // Kern 89: unbewacht, aber keine freie Einheit mehr
+                continue;
+            }
+            if planungen >= budget {
                 break;
             }
             pool.sort_by_key(|m| (d2(m.1, o), m.0));
@@ -1414,7 +1433,7 @@ impl Gruppe {
         for (nr, n) in neu_gescheitert {
             self.gescheitert.insert(nr, (n, tick));
         }
-        (aus, log, planungen)
+        (aus, log, planungen, offen)
     }
 
     /// Kern 82 (Lauf Rotkaeppchen Kern 80, Daniel 21:30 "wenn der kornspeicher noch steht ... direkt ans fixen"): die gelernte Eichung ging
@@ -3563,7 +3582,8 @@ nah_reichweite 10
         g.takt(&welt, &karte, 1);
         let frei = g.frei();
         assert_eq!(frei.len(), 5);
-        let (neu, log, planungen) = g.verteilen(&welt, &karte, &frei, &HashSet::new(), 40, 1);
+        let (neu, log, planungen, offen) = g.verteilen(&welt, &karte, &frei, &HashSet::new(), 40, 1);
+        assert_eq!(offen, 0, "freie blieben uebrig - kein Bedarf");
         let ziele: Vec<i32> = neu.iter().map(|x| x.0).collect();
         assert_eq!(ziele.len(), 3, "drei Truppen: {:?} {:?}", ziele, log);
         assert!(ziele.iter().all(|z| [21, 22, 23].contains(z)), "nur die unbewachten Apfelfarmen: {:?}", ziele);
@@ -3575,10 +3595,16 @@ nah_reichweite 10
         assert_eq!(g.gescheitert.get(&24).map(|x| x.0), Some(2), "{:?} {:?}", g.gescheitert, log);
         let rest: Vec<_> = frei.iter().copied().filter(|m| !neu.iter().any(|x| x.1.iter().any(|t| t.0 == m.0))).collect();
         let belegt: HashSet<i32> = ziele.iter().copied().collect();
-        let (_n, _l, p2) = g.verteilen(&welt, &karte, &rest, &belegt, 40, 2);
+        let (_n, _l, p2, _o) = g.verteilen(&welt, &karte, &rest, &belegt, 40, 2);
         assert_eq!(p2, 0, "gescheiterte Ziele werden uebersprungen");
-        let (_n, _l, p3) = g.verteilen(&welt, &karte, &rest, &belegt, 40, 2 + 10 * g.werte.neu_nach);
+        let (_n, _l, p3, _o) = g.verteilen(&welt, &karte, &rest, &belegt, 40, 2 + 10 * g.werte.neu_nach);
         assert!(p3 > 0, "nach der Frist wieder gepruefen");
+        // Kern 89: keiner frei - die drei unbewachten Apfelfarmen sind der Bedarf (die bewachte 24 zaehlt nicht)
+        let (n4, _l, p4, offen4) = g.verteilen(&welt, &karte, &[], &HashSet::new(), 40, 3);
+        assert!(n4.is_empty() && p4 == 0);
+        assert_eq!(offen4, 3, "drei unbewachte Ziele ohne freie Einheit");
+        let (_n, _l, _p, offen5) = g.verteilen(&welt, &karte, &[], &[21].into_iter().collect(), 40, 3);
+        assert_eq!(offen5, 2, "ein belegtes Ziel ist kein Bedarf");
         // die Truppe fuer Ziel 21 laeuft; die Hauptgruppe fuehrt sie nicht mehr
         let (z21, m21, _) = neu.iter().find(|x| x.0 == 21).unwrap().clone();
         let mut t = Gruppe::neu(werte(), z21, 24, 2, 5);
@@ -3595,7 +3621,7 @@ nah_reichweite 10
         let (_b, l) = t.takt(&welt, &karte, 3);
         assert!(t.erledigt && l.iter().any(|z| z.contains("Truppe fertig")), "{:?}", l);
         // belegte Ziele werden nicht noch einmal vergeben
-        let (neu2, _, _) = g.verteilen(&welt, &karte, &frei, &[22, 23].into_iter().collect(), 40, 3);
+        let (neu2, _, _, _) = g.verteilen(&welt, &karte, &frei, &[22, 23].into_iter().collect(), 40, 3);
         assert!(neu2.iter().all(|x| x.0 != 22 && x.0 != 23), "{:?}", neu2.iter().map(|x| x.0).collect::<Vec<_>>());
     }
 

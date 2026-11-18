@@ -339,3 +339,17 @@ def test_sammelpunkt_nur_gegen_bewaffnete_kern74():
     z = GP.werte_text(24).splitlines()
     assert sorted(int(x.split()[1]) for x in z if x.startswith("bewaffnet ")) == sorted(SI.WAEHLBAR)
     assert "bewaffnet 7" not in z
+
+
+def test_sklaven_nach_bedarf_des_verteilers_kern89(tmp_path):
+    # Kern 89 (Daniel 18.11.2026 22:59 "Ja, so bauen"): Soll = vorhandene Sklaven + offene unbewachte Ziele, nie unter dem Startschalter;
+    # ohne Datei, mit alter oder kaputter Datei bleibt der Startschalter
+    pfad = tmp_path / "gruppe_bedarf_24.txt"
+    assert GP.sklaven_soll(12, 10, str(pfad), 5000) == (12, None), "ohne Datei: Startschalter"
+    pfad.write_text("offen 9\ntick 4980\n", encoding="utf-8")
+    assert GP.sklaven_soll(12, 10, str(pfad), 5000) == (19, 9), "10 vorhanden + 9 offen"
+    assert GP.sklaven_soll(12, 2, str(pfad), 5000) == (12, 9), "nie unter dem Startschalter"
+    assert GP.sklaven_soll(12, 10, str(pfad), 4980 + GP.BEDARF_FRISCH + 1) == (12, None), "zu alt"
+    assert GP.sklaven_soll(12, 10, str(pfad), 100) == (12, None), "aus einer frueheren Partie (Takt danach)"
+    pfad.write_text("offen x\n", encoding="utf-8")
+    assert GP.sklaven_soll(12, 10, str(pfad), 5000) == (12, None), "kaputt"

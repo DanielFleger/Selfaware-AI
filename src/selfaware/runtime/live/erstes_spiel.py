@@ -1330,6 +1330,28 @@ STECK = AF.Steckplaetze()
 RAID_REIHENFOLGE = RB.REIHENFOLGE   # B-179: Schalter raid_reihenfolge, gilt fuer die Bestellung mit Kasse
 OHNE_ANGRIFF = False                # B-179: Schalter ohne_angriff=ja, Raid und Bierkette laufen ohne Feldzug
 SKLAVEN_SOLL = REITER_SOLL = None   # B-176 Scaling: Schalter sklaven_soll, reiter_soll; ohne Schalter die Startwerte in raids.py
+_SKLAVEN_BASIS = {"soll": None}     # Kern 89: Untergrenze des Sklaven-Solls (Startschalter bzw. raids.py) - darueber entscheidet der Bedarf des Kerns
+
+
+def _sklaven_nach_bedarf(RA, L, t):
+    """Kern 89 (Daniel 18.11.2026 22:59 "Ja, so bauen"): Sklaven nach Bedarf des Kern-Verteilers - Soll = vorhandene + offene unbewachte Ziele
+    ohne freie Einheit (gruppe_bedarf_24.txt; die Sklaven laufen in der Gruppe der Speertraeger mit), nie unter dem Startschalter. Setzt
+    RA.SKLAVEN_SOLL; gibt die Ereigniszeile zurueck, wenn sich das Soll aendert"""
+    from selfaware.baukasten import gruppenplan as GP_k
+    from selfaware.baukasten import raid as RB_k
+    from selfaware.game.ucp.befehl import SPIEL as SPIEL_k
+    from selfaware.micro.tasks import nahkampf as NK_k
+
+    if _SKLAVEN_BASIS["soll"] is None or RB_k.SPEERTRAEGER not in NK_k.KERN_GRUPPE:
+        return []
+    ist = sum(1 for e in L.values() if e.get("besitzer") == SP and e.get("typ") == RA.SKLAVE and e.get("leben", 1) > 0)
+    soll, offen = GP_k.sklaven_soll(_SKLAVEN_BASIS["soll"], ist, os.path.join(SPIEL_k, "ucp", "villagestudio", "gruppe_bedarf_%d.txt"
+                                                                              % RB_k.SPEERTRAEGER), t)
+    if soll == RA.SKLAVEN_SOLL:
+        return []
+    zeile = "SKLAVEN NACH BEDARF: Soll %d -> %d (%d vorhanden, %s offene unbewachte Ziele)" % (RA.SKLAVEN_SOLL, soll, ist, offen)
+    RA.SKLAVEN_SOLL = soll
+    return [zeile]
 AUSWEICHEN = False         # B-174, B-178: Vorstoss und Brandtrupp weichen unter Beschuss ueber den Rust-Kern aus (Schalter ausweichen=ja)
 _zickzack_gemeldet = False
 
@@ -2708,6 +2730,7 @@ def phase2(plan, minuten, tempo, mit_waechter=False, bis_tick=None, assassinen=0
         RA.DECKUNG_SOLL = DECKUNG_SOLL
         if SKLAVEN_SOLL is not None:
             RA.SKLAVEN_SOLL = SKLAVEN_SOLL
+        _SKLAVEN_BASIS["soll"] = RA.SKLAVEN_SOLL     # Kern 89: der Startschalter bleibt die Untergrenze
         if REITER_SOLL is not None:
             RA.REITER_SOLL = REITER_SOLL
         if VORSTOSS:
@@ -3946,6 +3969,7 @@ def phase2(plan, minuten, tempo, mit_waechter=False, bis_tick=None, assassinen=0
                         belegt_r |= {("e", v[1]) for v in reiter.befohlen.values() if v[0] == "jagd"}
                     if trupp is not None:
                         steuerbar_r.add(RB.ASSASSINE)
+                    ereignis += _sklaven_nach_bedarf(RA, L, st["t"])     # Kern 89
                     for typ_r, n_r in raid_b.schritt(RB.Lage(
                             runde=runde, gold=st["gold"], ruecklage=wirt.ruecklage(G)["gold"],
                             ruecklage_soeldner=wirt.ruecklage(G, ohne_heer=HEER_ANTEIL > 0)["gold"], feuer=st.get("feuer", 0),

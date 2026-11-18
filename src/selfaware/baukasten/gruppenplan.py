@@ -439,6 +439,28 @@ class Rechner:
         return plaene, kand, beitrag
 
 
+# Kern 89 (Daniel 18.11.2026 22:59 "Ja, so bauen" auf "Sklaven nach Bedarf des Verteilers kaufen statt fest 12"; Lauf Rotkaeppchen Kern 88:
+# hoechstens 12 Sklaven (Startschalter sklaven_soll=12), der Druck auf die Nahrung kam erst ab Takt ~22000): so viele Takte darf der Bedarf
+# des Kerns alt sein - der Verteiler schreibt ihn alle neu_nach (50) Takte. STARTWERT
+BEDARF_FRISCH = 20 * NEU_NACH
+
+
+def sklaven_soll(basis, sklaven_ist, pfad, tick):
+    """Kern 89: (Soll, offen) - Soll = vorhandene Sklaven + offene unbewachte Ziele aus gruppe_bedarf_<art>.txt, nie unter basis (dem
+    Startschalter). Fehlt die Datei oder ist sie aelter als BEDARF_FRISCH Takte, bleibt basis (offen None)."""
+    try:
+        werte = {}
+        for z in open(pfad, encoding="utf-8"):
+            t = z.split()
+            if len(t) >= 2:
+                werte[t[0]] = int(t[1])
+    except (OSError, ValueError):
+        return basis, None
+    if "offen" not in werte or "tick" not in werte or not (0 <= tick - werte["tick"] <= BEDARF_FRISCH):
+        return basis, None
+    return max(basis, sklaven_ist + werte["offen"]), werte["offen"]
+
+
 def werte_text(typ=24, wissen=None):
     """gruppe_werte.txt fuer den Kern (gruppe.rs Werte::lesen): jeder Wert aus seiner Quelle hier, keiner im Kern fest."""
     from selfaware.baukasten import wirkung as WK

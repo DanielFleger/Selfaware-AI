@@ -244,6 +244,8 @@ KARTE = {
             + _l("gruppe_pruefen")
             + " "
             + _l("_gruppe_pruefen_art")
+            + " "
+            + _l("_sklaven_nach_bedarf")  # Kern 89: Sklaven nach Bedarf des Kern-Verteilers
             + " baukasten/gruppenplan.py",
             "kernweg raid_kern schnelle_steuerung",
         ),
