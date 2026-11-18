@@ -1124,6 +1124,9 @@ impl Gruppe {
         let alle = mitglieder.clone();
         // Kern 69: wer am Sammelpunkt angekommen ist (None = noch kein fester Sammelpunkt)
         let mut angekommen: Option<HashSet<i32>> = None;
+        // Kern 70: wer nicht da ist und neu_nach Takte nicht naeher kam (Lauf Kriegsfuerst Kern 69: alle 7 Speertraeger standen ab Takt ~1000
+        // am ersten Wegpunkt (150, 126) bis zum Ende - die Pruefung "folgt der Kette" sah den Wegpunkt als Laufziel und schickte nichts neu)
+        let mut festhaengend: HashSet<i32> = HashSet::new();
         let mut reserve: Vec<(i32, (i32, i32), f64)> = Vec::new();
         if self.phase == Phase::Angriff {
             if let Some(w) = &self.welle {
@@ -1177,6 +1180,7 @@ impl Gruppe {
             if !laufen.is_empty() {
                 mitglieder = laufen;
             }
+            festhaengend = alle.iter().filter(|m| !da.contains(&m.0) && !naehert(m.0)).map(|m| m.0).collect();
             angekommen = Some(da);
         }
         if neu_waehlen && tick < self.ruhe_bis {
@@ -1344,6 +1348,12 @@ impl Gruppe {
             } else {
                 for m in &alle {
                     if !ist_da(m) {
+                        // Kern 70: haengt es fest und kam der letzte Befehl vor mindestens neu_nach Takten, bekommt es einen neuen Weg von seinem Ort
+                        if festhaengend.contains(&m.0) && self.gegeben.get(&m.0).is_some_and(|(_, t)| tick - t >= self.werte.neu_nach) {
+                            self.gegeben.remove(&m.0);
+                            log.push(format!("gruppe tick {}: Einheit {} kommt seit {} Takten nicht naeher ({:?}) - neuer Weg zum Sammelpunkt", tick, m.0,
+                                             self.werte.neu_nach, m.1));
+                        }
                         // Kern 64: der Weg zum Sammelpunkt um das Feuer herum, je Mitglied von seinem Ort - nicht mehr ein Laufbefehl auf geradem Weg
                         let kette = match self.gegeben.get(&m.0) {
                             Some((k, _)) if k.last() == Some(&Auftrag { art: LAUF, a: sammel.0, b: sammel.1 }) => k.clone(),
@@ -2474,6 +2484,39 @@ mod tests {
         assert!(l.iter().any(|z| z.contains("Hauptziel 7 gefallen")), "{:?}", l);
         assert!(!l.iter().any(|z| z.contains("kein Plan (")), "{:?}", l);
         assert_eq!(g.haupt, 8, "das naechste Ziel mit Wert");
+    }
+
+    /// Kern 70 (Lauf Kriegsfuerst Kern 69: alle 7 Speertraeger standen ab Takt ~1000 am ersten Wegpunkt (150, 126) bis zum Ende, ihr
+    /// Laufziel war der Wegpunkt - "folgt der Kette" - und keiner bekam einen neuen Befehl): wer neu_nach Takte nicht naeher kommt, bekommt
+    /// einen neuen Weg von seinem Ort
+    #[test]
+    fn festhaengende_bekommen_einen_neuen_weg_kern70() {
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let mut welt = Welt::neu();
+        welt.einheiten = vec![speer(10, 100, 100), speer(11, 101, 100)];
+        welt.gebaeude = vec![Gebaeude { nr: 7, besitzer: 1, typ: 19, x: 300, y: 300, leben: 300, ..Default::default() }];
+        let mut g = Gruppe::neu(werte(), 7, 24, 2, 5);
+        let (b, _l) = g.takt(&welt, &karte, 1);
+        assert_eq!(b.len(), 2, "beide laufen zum Sammelpunkt");
+        // beide bleiben 40 Felder vor dem Punkt stehen, ihr Laufziel ist ein Wegpunkt der Kette (sie "folgen")
+        let s = g.sammel_fest.unwrap();
+        for (i, e) in welt.einheiten.iter_mut().enumerate() {
+            (e.x, e.y) = (s.0 - 40, s.1 - 40 + i as i32);
+            let w = b[i].1[0];
+            (e.laufx, e.laufy) = (w.a as i16, w.b as i16);
+            e.zustand = 2;
+        }
+        let mut neu = Vec::new();
+        for t in (10..200).step_by(10) {
+            let (b, l) = g.takt(&welt, &karte, t);
+            if l.iter().any(|z| z.contains("kommt seit")) {
+                neu = b.iter().map(|x| x.0).collect();
+                break;
+            }
+        }
+        neu.sort();
+        assert_eq!(neu, vec![10, 11], "beide bekommen einen neuen Weg");
+        assert_eq!(g.phase, Phase::Sammeln);
     }
 
     #[test]
