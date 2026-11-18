@@ -497,6 +497,11 @@ impl<'a, K: Karte> Rechner<'a, K> {
         schuetze || (a > 0.0 && self.lage.feinde.iter().any(|f| d2(*f) <= a * a)) || self.brand_an(p) > 0.0
     }
 
+    /// Kern 81: begehbar, ohne Brand und ohne Gefahr
+    pub(crate) fn feld_frei_sicher(&mut self, q: (i32, i32)) -> bool {
+        self.feld_betretbar(q.0, q.1) && self.zelle_frei(self.zelle_von(q)) && self.brand_an(q) <= 0.0 && !self.sammel_gefahr(&[], q)
+    }
+
     /// Kern 80: das naechste begehbare Feld um p ohne Brand und ohne Gefahr (sammel_gefahr), Ring fuer Ring bis max Felder; gibt es keines,
     /// das naechste ohne Brand; sonst None
     pub(crate) fn sicherer_punkt(&mut self, p: (i32, i32), max: i32) -> Option<(i32, i32)> {
@@ -1036,6 +1041,10 @@ pub struct Gruppe {
     /// und ein ueberlebbarer Plan; kann_angreifen = es gibt einen ueberlebbaren Plan. lib.rs startet die Gruppen gemeinsam
     pub bereit: bool,
     pub kann_angreifen: bool,
+    /// Kern 82: die Eichung wurde in diesem Takt gelernt - lib.rs schreibt sie fuer die naechste Partie weg; basis = die Eichung aus der
+    /// Werte-Datei beim Anlegen (gelernt gilt nur, solange die Basis gleich ist)
+    pub gelernt: bool,
+    pub basis: (f64, f64),
 }
 
 /// Befehle eines Takts: (Einheit, Kette) - die erste ist ein Auftrag, die weiteren werden angehaengt
@@ -1080,9 +1089,10 @@ pub fn ab_hier(kette: &[Auftrag], ort: (i32, i32), r: i32, ziel: Option<(i32, i3
 
 impl Gruppe {
     pub fn neu(werte: Werte, haupt: i32, typ: i32, spieler: i32, auftraggeber: i32) -> Self {
-        Gruppe { werte, typ, spieler, auftraggeber, haupt, plan: None, signatur: Vec::new(), plan_orte: HashMap::new(), gesehen: HashMap::new(), sammel_fest: None, mitglieder_gesehen: HashMap::new(), naechst: None, phase: Phase::Sammeln,
+        let basis = (werte.eichung, werte.eichung_steht);
+        Gruppe { basis, werte, typ, spieler, auftraggeber, haupt, plan: None, signatur: Vec::new(), plan_orte: HashMap::new(), gesehen: HashMap::new(), sammel_fest: None, mitglieder_gesehen: HashMap::new(), naechst: None, phase: Phase::Sammeln,
                  gegeben: HashMap::new(), jagd: 0, heim: None, ruhe_bis: -1, welle: None, naeher: HashMap::new(), sammel_fuer: None, kandidaten: HashSet::new(),
-                 am_ziel: false, mitglieder_zahl: 0, vorgaenger_frei: true, wartet_gemeldet: false, welle_start: None, bereit: false, kann_angreifen: false, naeher_t: 0, naeher_ort: (0, 0), sperre: HashSet::new() }
+                 am_ziel: false, mitglieder_zahl: 0, vorgaenger_frei: true, wartet_gemeldet: false, welle_start: None, bereit: false, kann_angreifen: false, gelernt: false, naeher_t: 0, naeher_ort: (0, 0), sperre: HashSet::new() }
     }
 
     pub fn lage_aus(welt: &Welt, w: &Werte, spieler: i32) -> Lage {
@@ -1168,18 +1178,59 @@ impl Gruppe {
     /// Kern 80 (Lauf Rotkaeppchen Kern 79, Daniel 21:49 "du laesst die sklaven einfach verbrennen"): der Sammelpunkt vom Losgehen (heim) lag
     /// neben dem Ziel; die Sklaven zuendeten es an, die Wartenden liefen zum heim und verbrannten. Brennt es dort oder ist dort Gefahr, wird
     /// heim das naechste sichere Feld (bis 2 x sammel_abstand, mindestens 30 Felder)
-    fn heim_neu<K: Karte>(heim: Option<(i32, i32)>, r: &mut Rechner<K>, sammel_abstand: f64, tick: i32, log: &mut Vec<String>) -> Option<(i32, i32)> {
+    fn heim_neu<K: Karte>(heim: Option<(i32, i32)>, r: &mut Rechner<K>, sammel_abstand: f64, rand: i32, tick: i32, log: &mut Vec<String>)
+                          -> Option<(i32, i32)> {
         let h = heim?;
         if !r.sammel_gefahr(&[], h) {
             return None;
         }
         let max = ((2.0 * sammel_abstand) as i32).max(30);
-        let neu = r.sicherer_punkt(h, max)?;
+        let mut neu = r.sicherer_punkt(h, max)?;
+        // Kern 81 (Lauf Rotkaeppchen Kern 80: Bogenschuetzen patrouillierten bei 45 Feldern um den Rueckzugsort der Assassinen, Gefahrenweite 44 -
+        // heim rueckte 63-mal um je ein Feld, jedes Mal neue Laufbefehle): weiter in dieselbe Richtung, bis rand Felder hinter der Grenze, wenn
+        // auch dort sicher - so liegt der Punkt nicht mehr auf der Kante
+        let d = (neu.0 - h.0).abs().max((neu.1 - h.1).abs()).max(1);
+        let weiter = (h.0 + (neu.0 - h.0) * (d + rand) / d, h.1 + (neu.1 - h.1) * (d + rand) / d);
+        if (0..400).contains(&weiter.0) && (0..400).contains(&weiter.1) && r.feld_frei_sicher(weiter) {
+            neu = weiter;
+        }
         if r.brand_an(h) > 0.0 || !r.sammel_gefahr(&[], neu) {
             log.push(format!("gruppe tick {}: Rueckzugsort {:?} brennt oder liegt in Gefahr - neu {:?}", tick, h, neu));
             return Some(neu);
         }
         None
+    }
+
+    /// Kern 82 (Lauf Rotkaeppchen Kern 80, Daniel 21:30 "wenn der kornspeicher noch steht ... direkt ans fixen"): die gelernte Eichung ging
+    /// mit jeder Partie verloren - in den Laeufen Kern 76 und 77 lernte die Speertraeger-Gruppe zweimal x 2,10 (vorhergesagt 41665 Verlust,
+    /// verloren 87500), Lauf 79 und 80 begannen wieder bei 1,064 und schickten die 7 Speertraeger allein in den Tod. Text fuer die Datei
+    /// gruppe_eichung_<art>.txt: Basis (Werte-Datei) und gelernte Eichung
+    pub fn gelernt_text(&self) -> String {
+        format!("basis {} {}\neichung {}\neichung_steht {}\n", self.basis.0, self.basis.1, self.werte.eichung, self.werte.eichung_steht)
+    }
+
+    /// Kern 82: gelernte Eichung aus einer frueheren Partie uebernehmen - nur wenn sie von derselben Basis gelernt wurde (wird die Eichung je
+    /// Art neu gemessen, gilt das alte Gelernte nicht mehr). Gibt die uebernommenen Werte zurueck
+    pub fn gelernt_anwenden(&mut self, text: &str) -> Option<(f64, f64)> {
+        let mut basis = None;
+        let (mut e, mut es) = (None, None);
+        for z in text.lines() {
+            let t: Vec<&str> = z.split_whitespace().collect();
+            match t.as_slice() {
+                ["basis", a, b] => basis = Some((a.parse::<f64>().ok()?, b.parse::<f64>().ok()?)),
+                ["eichung", a] => e = a.parse::<f64>().ok(),
+                ["eichung_steht", a] => es = a.parse::<f64>().ok(),
+                _ => {}
+            }
+        }
+        let (b, e, es) = (basis?, e?, es?);
+        let gleich = |x: f64, y: f64| (x - y).abs() < 1e-9;
+        if !gleich(b.0, self.basis.0) || !gleich(b.1, self.basis.1) || e <= 0.0 || es < 0.0 { // eichung_steht 0 = nicht gesetzt (Werte::steht)
+            return None;
+        }
+        self.werte.eichung = e;
+        self.werte.eichung_steht = es;
+        Some((e, es))
     }
 
     fn lernen(&mut self, tick: i32, log: &mut Vec<String>) {
@@ -1189,6 +1240,7 @@ impl Gruppe {
             let f = l0 / vorher;
             self.werte.eichung *= f;
             self.werte.eichung_steht *= f;
+            self.gelernt = true;
             log.push(format!("gruppe tick {}: lernt - vorhergesagt {:.0} Verlust, verloren {:.0}: Eichung x {:.2} -> {:.3} / {:.3}", tick, vorher, l0,
                              f, self.werte.eichung, self.werte.eichung_steht));
         } else if vorher <= 0.0 {
@@ -1390,7 +1442,7 @@ impl Gruppe {
                     log.push(format!("gruppe tick {}: kein lohnendes Ziel ({} geprueft, ohne {:.0}) - zurueck nach {:?}", tick, ziele.len(), ohne,
                                      self.heim));
                     let mut befehle = Vec::new();
-                    if let Some(n) = Self::heim_neu(self.heim, &mut r, self.werte.sammel_abstand, tick, &mut log) {
+                    if let Some(n) = Self::heim_neu(self.heim, &mut r, self.werte.sammel_abstand, self.werte.sammel_r, tick, &mut log) {
                 self.heim = Some(n);
             }
                     if let Some(h) = self.heim {
@@ -1671,7 +1723,7 @@ impl Gruppe {
             }
             // Kern 67: wer nicht zur Welle gehoert, laeuft zum Sammelpunkt der Welle und wartet dort (Lauf Kriegsfuerst Kern 65: neue
             // Assassinen liefen einzeln in den Angriff, 12 -> 16 Mitglieder)
-            if let Some(n) = Self::heim_neu(self.heim, &mut r, self.werte.sammel_abstand, tick, &mut log) {
+            if let Some(n) = Self::heim_neu(self.heim, &mut r, self.werte.sammel_abstand, self.werte.sammel_r, tick, &mut log) {
                 self.heim = Some(n);
             }
             if let Some(h) = self.heim {
@@ -3081,6 +3133,26 @@ brand 75
         assert!(log.iter().any(|z| z.contains("Rueckzugsort")), "{:?}", log);
         let k12 = b.iter().find(|x| x.0 == 12).expect("die Reserve im Brand bekommt einen Befehl");
         assert_eq!(k12.1.last(), Some(&Auftrag { art: LAUF, a: neu.0, b: neu.1 }));
+        // Kern 81: ein Schuetze kommt bis knapp an die Gefahrenweite - heim weicht mit Abstand aus, nicht um ein Feld; rueckt er ein Feld nach,
+        // bleibt heim stehen
+        let w81 = || Werte::lesen(&(werte_text() + "sammel_abstand 25
+brand 75
+gefahr 22 44
+")).unwrap();
+        let mut g = Gruppe::neu(w81(), 7, 24, 2, 5);
+        g.heim = Some((100, 100));
+        g.werte.sammel_abstand = 0.0; // nur die Schuetzen-Gefahr
+        let mut welt81 = Welt::neu();
+        welt81.einheiten = vec![bogen(60, 143, 100)];
+        let lage = Gruppe::lage_aus(&welt81, &g.werte, 2);
+        let mut r = Rechner::neu(&karte, &g.werte, &lage, 2);
+        let mut l = Vec::new();
+        let n1 = Gruppe::heim_neu(g.heim, &mut r, 25.0, g.werte.sammel_r, 1, &mut l).expect("heim liegt 43 Felder vom Schuetzen");
+        assert!((n1.0 - 143).abs() >= 44 + g.werte.sammel_r, "mit Abstand: {:?}", n1);
+        welt81.einheiten[0].x -= 1;
+        let lage = Gruppe::lage_aus(&welt81, &g.werte, 2);
+        let mut r = Rechner::neu(&karte, &g.werte, &lage, 2);
+        assert_eq!(Gruppe::heim_neu(Some(n1), &mut r, 25.0, g.werte.sammel_r, 2, &mut l), None, "ein Feld nachgerueckt: heim bleibt");
         // (2) Sammelpunkt: die Gruppe steht am festen Sammelpunkt, dort faengt ein Haus Feuer - der Punkt wechselt, keiner wartet im Brand
         let mut welt = Welt::neu();
         welt.einheiten = vec![speer(10, 100, 100), speer(11, 100, 101), speer(13, 60, 60), bogen(50, 215, 215)]; // der Schuetze legt den Sammelpunkt weg vom Ziel
@@ -3104,5 +3176,45 @@ brand 75
         let s2 = g.sammel_fest.unwrap_or_else(|| panic!("neuer Sammelpunkt: {:?}", log));
         assert!(s2 != s && !im_brand(&g, &welt, s2), "Sammelpunkt {:?} -> {:?}: {:?}", s, s2, log);
         assert!(befehle.iter().any(|x| x.0 == 10 && x.1.last() == Some(&Auftrag { art: LAUF, a: s2.0, b: s2.1 })), "{:?}", befehle);
+    }
+
+    /// Kern 82: was eine Gruppe lernt, gilt in der naechsten Partie weiter - aber nur auf derselben Basis
+    #[test]
+    fn gelernte_eichung_gilt_in_der_naechsten_partie_kern82() {
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let w = || Werte::lesen(&(werte_text() + "sammel_abstand 25
+")).unwrap();
+        let mut welt = Welt::neu();
+        welt.einheiten = vec![speer(10, 100, 100), speer(11, 100, 101), bogen(50, 215, 215)];
+        welt.gebaeude = vec![Gebaeude { nr: 7, besitzer: 1, typ: 19, x: 200, y: 200, leben: 300, ..Default::default() }];
+        let mut g = Gruppe::neu(w(), 7, 24, 2, 5);
+        g.takt(&welt, &karte, 1);
+        let s = g.sammel_fest.unwrap();
+        for e in welt.einheiten.iter_mut().filter(|e| e.besitzer == 2) {
+            (e.x, e.y) = s;
+        }
+        for t in 2..5 {
+            g.takt(&welt, &karte, t);
+        }
+        assert!(!g.gelernt);
+        welt.einheiten.retain(|e| e.besitzer != 2);
+        for t in 10..10 + g.werte.weg_nach + 2 {
+            g.takt(&welt, &karte, t);
+        }
+        assert!(g.gelernt, "die tote Welle lernt");
+        let (e, es) = (g.werte.eichung, g.werte.eichung_steht);
+        assert!(e > w().eichung);
+        let text = g.gelernt_text();
+        // naechste Partie: neue Gruppe aus derselben Werte-Datei uebernimmt das Gelernte
+        let mut g2 = Gruppe::neu(w(), 7, 24, 2, 5);
+        assert_eq!(g2.gelernt_anwenden(&text), Some((e, es)));
+        assert_eq!((g2.werte.eichung, g2.werte.eichung_steht), (e, es));
+        // Gegenprobe: die Eichung je Art wurde neu gemessen (andere Basis) - das alte Gelernte gilt nicht
+        let mut w3 = w();
+        w3.eichung = 0.5;
+        let mut g3 = Gruppe::neu(w3, 7, 24, 2, 5);
+        assert_eq!(g3.gelernt_anwenden(&text), None);
+        assert_eq!(g3.werte.eichung, 0.5);
+        assert_eq!(g3.gelernt_anwenden("kaputt"), None);
     }
 }
