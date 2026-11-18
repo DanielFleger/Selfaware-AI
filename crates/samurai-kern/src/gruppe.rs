@@ -1170,6 +1170,8 @@ pub struct Gruppe {
     pub ohne: HashSet<i32>,
     pub truppe: bool,
     pub erledigt: bool,
+    /// Kern 97: die Truppe gab auf (ihr Plan sagte Tote) - der Verteiler soll ihr Ziel nicht gleich wieder vergeben
+    pub aufgegeben: bool,
     /// Kern 88 (Lauf Kern 87, Takt 7936: 9 frei, 40 Planungen, 0 Truppen - der Verteiler pruefte jedes Mal dieselben bewachten Ziele zuerst und
     /// kam nie zu den weiteren): Ziel -> (mit so vielen freien nicht zu schaffen, Takt) - uebersprungen, bis mehr frei sind oder
     /// 10 x neu_nach Takte vergangen sind
@@ -1229,7 +1231,7 @@ impl Gruppe {
         let basis = (werte.eichung, werte.eichung_steht);
         Gruppe { basis, werte, typ, spieler, auftraggeber, haupt, plan: None, signatur: Vec::new(), plan_orte: HashMap::new(), gesehen: HashMap::new(), sammel_fest: None, mitglieder_gesehen: HashMap::new(), naechst: None, phase: Phase::Sammeln,
                  gegeben: HashMap::new(), jagd: 0, heim: None, ruhe_bis: -1, welle: None, naeher: HashMap::new(), sammel_fuer: None, kandidaten: HashSet::new(),
-                 am_ziel: false, mitglieder_zahl: 0, vorgaenger_frei: true, wartet_gemeldet: false, welle_start: None, bereit: false, kann_angreifen: false, gelernt: false, testfehler: false, nur: None, ohne: HashSet::new(), truppe: false, erledigt: false, gescheitert: HashMap::new(), leben_vorher: HashMap::new(), schaden_gemeldet: HashSet::new(), beschaedigt: HashSet::new(), halt_grund: None, naeher_t: 0, naeher_ort: (0, 0), sperre: HashSet::new() }
+                 am_ziel: false, mitglieder_zahl: 0, vorgaenger_frei: true, wartet_gemeldet: false, welle_start: None, bereit: false, kann_angreifen: false, gelernt: false, testfehler: false, nur: None, ohne: HashSet::new(), truppe: false, erledigt: false, aufgegeben: false, gescheitert: HashMap::new(), leben_vorher: HashMap::new(), schaden_gemeldet: HashSet::new(), beschaedigt: HashSet::new(), halt_grund: None, naeher_t: 0, naeher_ort: (0, 0), sperre: HashSet::new() }
     }
 
     pub fn lage_aus(welt: &Welt, w: &Werte, spieler: i32) -> Lage {
@@ -1825,6 +1827,7 @@ impl Gruppe {
                 if self.truppe && (best.fall.is_none() || danach < n_jetzt) {
                     log.push(format!("gruppe tick {}: Truppe gibt auf - der Plan sagt {} von {} tot: {}", tick, n_jetzt - danach.max(0), n_jetzt, best.text()));
                     self.erledigt = true;
+                    self.aufgegeben = true;
                     self.plan = Some(best);
                     return (Vec::new(), log);
                 }
