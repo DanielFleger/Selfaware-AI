@@ -518,13 +518,15 @@ impl<'a, K: Karte> Rechner<'a, K> {
             .sum()
     }
 
-    /// Kern 83: Umkreis, in dem n Mitglieder "an einem Punkt" stehen - so viele Felder, wie sie bei der gemessenen Dichte brauchen, plus eins
+    /// Kern 83: Umkreis, in dem n Mitglieder "an einem Punkt" stehen - so viele Felder, wie sie bei der gemessenen Dichte brauchen, plus zwei
+    /// (Lauf Rotkaeppchen Kern 83, Takt 3291: 7 Speertraeger standen 0 bis 3 Felder vom Punkt, der Punkt selbst besetzt - mit plus eins (2)
+    /// galt Einheit 219 bei 3 Feldern als festhaengend und blieb zurueck)
     pub(crate) fn dicht_r(w: &Werte, n: usize) -> i32 {
         if w.dichte <= 0.0 {
             return w.sammel_r;
         }
         let seite = (n.max(1) as f64 / w.dichte).sqrt();
-        (((seite - 1.0) / 2.0).ceil().max(0.0) as i32) + 1
+        (((seite - 1.0) / 2.0).ceil().max(0.0) as i32) + 2
     }
 
     /// Kern 72: liegt p fuer einen Sammelpunkt zu nah am Feind - in der Gefahrenweite eines lebenden Schuetzen oder naeher als sammel_abstand an
@@ -3322,13 +3324,13 @@ gefahr 22 44
     #[test]
     fn nahkampf_gefahr_und_dichtes_sammeln_kern83() {
         let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
-        // (1) Dichte 1,4 je Feld (gemessen Kern 69: 236 Assassinen auf 13 x 13 Feldern): 1 -> 1 Feld, 7 -> 2, 380 -> 9 (gemessen: 343 von 380
-        // bis 10 Felder)
+        // (1) Dichte 1,4 je Feld (gemessen Kern 69: 236 Assassinen auf 13 x 13 Feldern): 1 -> 2 Felder, 7 -> 3 (gemessen Lauf Kern 83: 0 bis
+        // 3), 380 -> 10 (gemessen: 343 von 380 bis 10 Felder)
         let mut wd = werte();
         wd.dichte = 1.4;
-        assert_eq!(Rechner::<Test>::dicht_r(&wd, 1), 1);
-        assert_eq!(Rechner::<Test>::dicht_r(&wd, 7), 2);
-        assert_eq!(Rechner::<Test>::dicht_r(&wd, 380), 9);
+        assert_eq!(Rechner::<Test>::dicht_r(&wd, 1), 2);
+        assert_eq!(Rechner::<Test>::dicht_r(&wd, 7), 3);
+        assert_eq!(Rechner::<Test>::dicht_r(&wd, 380), 10);
         assert_eq!(Rechner::<Test>::dicht_r(&werte(), 7), werte().sammel_r, "ohne Dichte: sammel_r");
         // (2) drei Speertraeger gegen Kornspeicher 7; vier feindliche Assassinen stehen daneben
         let mut welt = Welt::neu();
