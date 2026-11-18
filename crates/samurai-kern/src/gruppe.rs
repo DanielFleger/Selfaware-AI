@@ -77,6 +77,10 @@ pub struct Werte {
     pub gefahr: HashMap<i32, f64>,
     /// Kern 72 (Daniel 21:01 "die sklaven kapieren nicht dass woelfe da sind"): wilde Tiere, die angreifen - zaehlen als Feind fuer den Sammelpunkt
     pub wild: HashSet<i32>,
+    /// Kern 74 (Lauf Rotkaeppchen Kern 73: der Sammelpunkt wechselte zwischen Takt 468 und 2212 zwoelfmal, weil wandernde Arbeiter naeher als
+    /// 25 Felder kamen - die Speertraeger standen nie an einem Punkt; Daniel 21:18): Arten, die als Feind fuer den Sammelpunkt zaehlen -
+    /// bewaffnete (sicht.WAEHLBAR), keine Arbeiter. Leer = alle
+    pub bewaffnet: HashSet<i32>,
     /// Kern 59 (Daniel 23:47 "Ja, bauen" - Tausch-Rechnung): Goldpreis je Einheitenart (aus dem Spiel gelesen, gruppenplan.werte_text) und
     /// die eigene Art der Gruppe; ohne beide zaehlen getoetete Gegner nichts
     pub gold: HashMap<i32, f64>,
@@ -187,6 +191,9 @@ impl Werte {
                 }
                 "wild" => {
                     w.wild.insert(f(1)? as i32);
+                }
+                "bewaffnet" => {
+                    w.bewaffnet.insert(f(1)? as i32);
                 }
                 "kein_folgeziel" => {
                     w.kein_folgeziel.insert(f(1)? as i32);
@@ -350,7 +357,7 @@ impl<'a, K: Karte> Rechner<'a, K> {
     }
 
     /// Zelle begehbar: mehr als die Haelfte ihrer Felder (wie schussfeld.Gitter)
-    fn zelle_frei(&mut self, c: (i32, i32)) -> bool {
+    pub(crate) fn zelle_frei(&mut self, c: (i32, i32)) -> bool {
         if let Some(&f) = self.frei.get(&c) {
             return f;
         }
@@ -1096,6 +1103,7 @@ impl Gruppe {
             welt.einheiten
                 .iter()
                 .filter(|e| e.leben > 0 && e.zustand != 0 && (feind(e.besitzer as i32) || w.wild.contains(&(e.typ as i32))))
+                .filter(|e| w.bewaffnet.is_empty() || w.bewaffnet.contains(&(e.typ as i32)) || w.wild.contains(&(e.typ as i32)))
                 .map(|e| (e.x, e.y))
                 .collect()
         } else {
@@ -1401,13 +1409,19 @@ impl Gruppe {
         if self.phase == Phase::Sammeln {
             // Kern 73: der feste Sammelpunkt wird jeden Takt geprueft - taucht ein Feind in seiner Naehe auf (Lauf Kern 72: Sammelpunkt
             // (246, 238) neben dem Steinbruch, festgelegt bei Takt 636, bevor die Steinmetze kamen), gilt er nicht mehr
+            // Kern 74 (eigene Pruefung vor dem Bericht): nur wechseln, wenn der Plan einen sicheren anderen Punkt hat - sonst flackerte der Punkt
+            // jeden zweiten Takt (verworfen, wieder gesetzt, verworfen) und alle Befehle gingen neu
             if let Some(sf) = self.sammel_fest {
                 if r.sammel_gefahr(&[], sf) {
-                    log.push(format!("gruppe tick {}: Sammelpunkt {:?} liegt jetzt in Gefahr - neuer Sammelpunkt", tick, sf));
-                    self.sammel_fest = None;
-                    self.signatur.clear();
-                    self.gegeben.clear();
-                    return (Vec::new(), log);
+                    if plan.sammel != sf && !r.sammel_gefahr(&[], plan.sammel) {
+                        log.push(format!("gruppe tick {}: Sammelpunkt {:?} liegt jetzt in Gefahr - neu {:?}", tick, sf, plan.sammel));
+                        self.sammel_fest = Some(plan.sammel);
+                        self.gegeben.clear();
+                    } else if plan.sammel == sf && !self.signatur.is_empty() {
+                        // der Plan kennt die neue Gefahr noch nicht (Feinde ohne Schuss aendern die Signatur nicht): im naechsten Takt neu planen
+                        log.push(format!("gruppe tick {}: Sammelpunkt {:?} liegt jetzt in Gefahr - plane neu", tick, sf));
+                        self.signatur.clear();
+                    }
                 }
             }
             let sammel = *self.sammel_fest.get_or_insert(plan.sammel);
@@ -1470,6 +1484,17 @@ impl Gruppe {
                 Ziel::Einheit(n) => lage.schuetzen.iter().any(|s| s.nr == n),
                 Ziel::Gebaeude(n) => lage.haeuser.get(&n).is_some_and(|h| h.leben > 0.0),
             };
+            // Kern 74 (Lauf Rotkaeppchen Kern 73, Daniel 21:18 "die ki hat eine mauer gezogen ... dann sind sie an der wand abgeprallt"): der Plan
+            // wurde nur neu gerechnet, wenn sich Schuetzen oder Mitglieder aenderten - nicht, wenn eine neue Mauer den Weg sperrt. Ist eine Zelle
+            // des Weges (ohne das Ziel selbst) nicht mehr begehbar, plant die Gruppe im naechsten Takt neu
+            if let Some(s) = plan.schritte.iter().find(|s| lebt(&s.ziel)) {
+                let bis = s.zellen.len().saturating_sub(1);
+                if let Some(c) = s.zellen[..bis].iter().copied().find(|c| !r.zelle_frei(*c)) {
+                    log.push(format!("gruppe tick {}: Weg gesperrt bei Zelle {:?} (neue Mauer?) - plane neu", tick, c));
+                    self.signatur.clear();
+                    return (Vec::new(), log);
+                }
+            }
             if let Some(s) = plan.schritte.iter().find(|s| lebt(&s.ziel)) {
                 if let Some(zo) = r.ort(s.ziel) {
                     let n = mitglieder.len() as i32;
@@ -2711,7 +2736,61 @@ wild 45
         assert!(l.iter().any(|z| z.contains("liegt jetzt in Gefahr")), "{:?}", l);
         g.takt(&welt, &karte, 3);
         let s2 = g.sammel_fest.expect("neuer Sammelpunkt");
+        // Kern 74: kein Flackern - der Punkt bleibt gesetzt, auch wenn auch der neue noch in Gefahr laege
+        for t in 4..10 {
+            g.takt(&welt, &karte, t);
+            assert!(g.sammel_fest.is_some(), "Takt {}: Sammelpunkt verworfen", t);
+        }
         assert!(((s2.0 - s.0 - 3).pow(2) + (s2.1 - s.1).pow(2)) as f64 > 25.0 * 25.0, "neuer Punkt {:?} 25 Felder vom Steinmetz", s2);
+    }
+
+    /// Kern 74 (Lauf Rotkaeppchen Kern 73, Daniel 21:18): wandernde Arbeiter verschieben den Sammelpunkt nicht mehr (nur bewaffnete Feinde
+    /// zaehlen), und eine neue Mauer auf dem Weg loest einen neuen Plan aus
+    #[test]
+    fn arbeiter_kein_feind_und_mauer_plant_neu_kern74() {
+        let mut welt = Welt::neu();
+        welt.einheiten = vec![
+            Einheit { nr: 70, besitzer: 1, typ: 7, x: 50, y: 50, leben: 1000, zustand: 1, ..Default::default() },
+            Einheit { nr: 71, besitzer: 1, typ: 24, x: 60, y: 60, leben: 1000, zustand: 1, ..Default::default() },
+        ];
+        let w = Werte::lesen(&(werte_text() + "sammel_abstand 25
+bewaffnet 24
+")).unwrap();
+        assert_eq!(Gruppe::lage_aus(&welt, &w, 2).feinde, vec![(60, 60)], "der Steinmetz (Art 7) zaehlt nicht, der Speertraeger schon");
+        // Mauer: die Gruppe greift an, dann sperrt eine Mauer eine Zelle ihres Weges
+        let mut karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let mut welt = Welt::neu();
+        welt.einheiten = vec![speer(10, 100, 100), speer(11, 100, 101)];
+        welt.gebaeude = vec![Gebaeude { nr: 7, besitzer: 1, typ: 19, x: 200, y: 200, leben: 300, ..Default::default() }];
+        let mut g = Gruppe::neu(werte(), 7, 24, 2, 5);
+        g.takt(&welt, &karte, 1);
+        let s = g.sammel_fest.unwrap();
+        for e in welt.einheiten.iter_mut() {
+            (e.x, e.y) = s;
+        }
+        for t in 2..5 {
+            g.takt(&welt, &karte, t);
+        }
+        assert_eq!(g.phase, Phase::Angriff);
+        // ohne Schuetzen liegt der Sammelpunkt direkt am Ziel: die Gruppe 50 Felder davor stellen und von dort neu planen lassen
+        for e in welt.einheiten.iter_mut() {
+            (e.x, e.y) = (150, 150);
+        }
+        g.signatur.clear();
+        g.takt(&welt, &karte, 5);
+        let zellen = g.plan.as_ref().unwrap().schritte[0].zellen.clone();
+        assert!(zellen.len() > 4, "Weg {:?}", zellen);
+        let c = zellen[zellen.len() / 2];
+        for y in c.1 * 4..c.1 * 4 + 4 {
+            for x in c.0 * 4..c.0 * 4 + 4 {
+                karte.wand.insert((x, y));
+            }
+        }
+        let (_b, l) = g.takt(&welt, &karte, 6);
+        assert!(l.iter().any(|z| z.contains("Weg gesperrt")), "{:?}", l);
+        let (_b, l) = g.takt(&welt, &karte, 7);
+        assert!(l.iter().any(|z| z.contains("Plan neu")), "{:?}", l);
+        assert!(!g.plan.as_ref().unwrap().schritte[0].zellen.contains(&c), "der neue Weg meidet die Mauer");
     }
 
     #[test]

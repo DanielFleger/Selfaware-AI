@@ -471,6 +471,9 @@ def werte_text(typ=24, wissen=None):
     if typ in UNSICHTBAR:
         z += ["waehlbar %d" % t for t in sorted(SI.WAEHLBAR)]
     z += ["wild %d" % t for t in WILD]
+    # Kern 74 (Daniel 18.11.2026 21:18): fuer den Sammelpunkt zaehlen nur bewaffnete Feinde (sicht.WAEHLBAR - kein Arbeiter); wandernde
+    # Arbeiter liessen den Sammelpunkt im Lauf Kern 73 zwoelfmal wechseln
+    z += ["bewaffnet %d" % t for t in sorted(SI.WAEHLBAR)]
     for st in sorted(SI.REICHWEITE):
         g = SW.gefahr(st)
         if g is not None:

@@ -26,14 +26,14 @@ G = {
 }
 
 
-def test_gruppe_erst_ab_kern_72_und_auf_den_naechsten_feindlichen_kornspeicher(tmp_path):
-    # Kern 72: erst ab ihm kennt der Kern die Werte-Zeilen kein_schuetzenziel/sammel_abstand/gefahr/wild - aeltere lehnen sie ab
+def test_gruppe_erst_ab_kern_74_und_auf_den_naechsten_feindlichen_kornspeicher(tmp_path):
+    # Kern 74: erst ab ihm kennt der Kern die Werte-Zeile bewaffnet - aeltere lehnen sie ab
     k, pfad = FalscheLeitung(), tmp_path / "gruppe_werte.txt"
-    assert RB.gruppe_setzen(k, 71, G, 2, (100, 100), str(pfad), 5) is None
+    assert RB.gruppe_setzen(k, 73, G, 2, (100, 100), str(pfad), 5) is None
     assert k.auftraege == [] and not pfad.exists(), (
         "Probe 44: Kern 43 lehnte die Werte ab, Kern 44 behielt die alte Gruppe - erst ab 45 senden"
     )
-    assert RB.gruppe_setzen(k, 72, G, 2, (100, 100), str(pfad), 5) == (8, 71)
+    assert RB.gruppe_setzen(k, 74, G, 2, (100, 100), str(pfad), 5) == (8, 71)
     assert k.auftraege == [(28, 8, 24, 2, 5)]
     assert pfad.read_text(encoding="utf-8") == GP.werte_text(24)
 
@@ -327,3 +327,12 @@ def test_durchspammen_und_sammelabstand_in_den_werten_kern72():
         z = GP.werte_text(art).splitlines()
         assert "kein_schuetzenziel 1" in z and "sammel_abstand 25" in z and "wild 45" in z and "wild 47" in z
         assert "gefahr 22 %g" % SW.gefahr(22) in z
+
+
+def test_sammelpunkt_nur_gegen_bewaffnete_kern74():
+    # Kern 74 (Daniel 18.11.2026 21:18): wandernde Arbeiter verschoben den Sammelpunkt zwoelfmal - es zaehlen nur bewaffnete Feinde (sicht.WAEHLBAR)
+    from selfaware.services import sicht as SI
+
+    z = GP.werte_text(24).splitlines()
+    assert sorted(int(x.split()[1]) for x in z if x.startswith("bewaffnet ")) == sorted(SI.WAEHLBAR)
+    assert "bewaffnet 7" not in z
