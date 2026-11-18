@@ -274,3 +274,38 @@ def test_assassinen_modul_laesst_die_kerngruppe_los_kern65():
     finally:
         NK.KERN_GRUPPE.discard(73)
     assert befehle == [] and not m.mitglieder and not m.folgeziele and "KERN-GRUPPE" in ereignis[0]
+
+
+def test_eichung_je_art_kern66():
+    # Kern 66 (Daniel 18.11.2026 20:12): Pfeile treffen Sklaven haerter als Speertraeger - die Werte je Art tragen ihre gemessene Eichung,
+    # Arten ohne Messung (Assassinen) die der Speertraeger
+    s, k, a = (GP.werte_text(t).splitlines() for t in (24, 71, 73))
+    assert "eichung 1.064" in s and "eichung_steht 0.719" in s
+    assert "eichung 1.627" in k and "eichung_steht 1.351" in k
+    assert "eichung %g" % GP.EICHUNG in a and "eichung_steht %g" % GP.EICHUNG_STEHT in a
+
+
+def test_vorhersage_gegen_verlust_kern66():
+    # Kern 66 (Daniel 18.11.2026 20:08/20:12): nach jedem Lauf Vorhersage gegen echten Verlust je Angriff - zwei Speertraeger, Plan sagt
+    # 5.000 Verlust bis zum Fall nach 100 Takten; gemessen: einer tot (12.500), der andere verliert 2.500 -> 15.000, Verhaeltnis 3
+    from selfaware.tools.analysis import vorhersage_gegen_verlust as VV
+
+    kern = [
+        "gruppe tick 100: 2 von 2 am Sammelpunkt (10, 10) - Angriff [Gebaeude(7)] [Art 24]",
+        "gruppe tick 101: Plan neu (2 Mitglieder, 3 Schuetzen, 9 Feuerwerte, 1 us): [Gebaeude(7)] -> faellt nach 100 Takten, Rest-Leben 20000, "
+        "Sammelpunkt (10, 10) | x [Art 24]",
+        "gruppe tick 101: Einheit 5 -> Auftrag { art: 18, a: 1, b: 2 } (+1 angehaengt von 1), Ergebnis 1",
+        "gruppe tick 101: Einheit 6 -> Auftrag { art: 18, a: 1, b: 2 } (+1 angehaengt von 1), Ergebnis 1",
+        "gruppe tick 300: kein lohnendes Ziel [Art 24]",
+    ]
+    spur = [
+        "90 5 2 24 10 10 101 0 0 0 10 10 0 1 12500 0 0",
+        "90 6 2 24 10 11 101 0 0 0 10 10 0 1 12500 0 0",
+        "150 5 2 24 12 12 106 0 0 0 10 10 0 1 4000 0 0 | treffer 8500 von [9]",
+        "160 5 weg seit 150",
+        "170 6 2 24 12 13 106 0 0 0 10 10 0 1 10000 0 0 | treffer 2500 von [9]",
+        "250 6 2 71 50 50 101 0 0 0 10 10 0 1 15000 0 0",
+    ]
+    zeilen, je_art = VV.auswerten(kern, spur)
+    assert len(zeilen) == 1 and zeilen[0]["verlust_vorhergesagt"] == 5000 and zeilen[0]["verlust_gemessen"] == 15000
+    assert zeilen[0]["tot"] == 1 and je_art["24"]["verhaeltnis"] == 3.0

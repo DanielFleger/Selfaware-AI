@@ -63,6 +63,26 @@ def _gold():
 GOLD = _gold()
 
 
+def _eichung_je_art():
+    """Kern 66 (Daniel 18.11.2026 20:12 "Ja, Kern 66"): Eichung des Feuers je Ziel-Art, laufend und stehend
+    (data/research/eichung_je_art.json, gemessen in den Laeufen Rotkaeppchen/Kriegsfuerst 18.11.). Arten ohne Eintrag: EICHUNG/EICHUNG_STEHT."""
+    import json
+    import os
+
+    from selfaware import workspace
+
+    pfad = os.path.join(workspace.DATA, "eichung_je_art.json")
+    return {int(t): (float(e["laufend"]), float(e["stehend"])) for t, e in json.load(open(pfad, encoding="utf-8"))["arten"].items()}
+
+
+EICHUNG_JE_ART = _eichung_je_art()
+
+
+def eichung(typ):
+    """(laufend, stehend) fuer die Art typ - gemessen je Art oder die Speertraeger-Eichung (dann UNGEMESSEN fuer diese Art)."""
+    return EICHUNG_JE_ART.get(typ, (EICHUNG, EICHUNG_STEHT))
+
+
 def _gebaeude_werte():
     """Kern 60: Wert je Gebaeudeart in Gold (data/research/gebaeude_werte_gold.json - Vorschlag mit Daniels Freigabe 18.11. 00:06, nicht
     gemessen): {"wert": {art: gold}, "sonstige": gold, "nie": [arten]}. Fehlt die Datei, bricht das Laden ab."""
@@ -401,8 +421,8 @@ def werte_text(typ=24, wissen=None):
     w = wissen or WK.Wissen()
     z = [
         "# Kern 43 Gruppenangriff (docs/plans/Plan_Gruppenangriff.md) - geschrieben von baukasten/gruppenplan.werte_text",
-        "eichung %g" % EICHUNG,
-        "eichung_steht %g" % EICHUNG_STEHT,
+        "eichung %g" % eichung(typ)[0],  # Kern 66: je Art (eichung_je_art.json)
+        "eichung_steht %g" % eichung(typ)[1],
         "eigen %d" % typ,
         "brand %g" % BRAND,
         "sicht %g" % UNSICHTBAR.get(typ, 0),

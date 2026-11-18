@@ -1,0 +1,12 @@
+{
+ "herkunft": "Kern 66, Daniel 18.11.2026 20:12 \"Ja, Kern 66\" auf \"Feuer je Ziel-Art und Pruefschritt nach jedem Lauf\" (Blatt DD-Berichte/SAI/SAI_2026-11-18_vorhersage_gegen_verlust.html). Pfeile treffen die Arten verschieden hart; das Feuermodell rechnet den Schaden eines Schuetzen fuer jedes Ziel gleich - die Eichung je Art gleicht das aus.",
+ "messung": "18.11.2026 20:1x, feuer_eichung_phasen.py (DD-Berichte/SAI/SAI_2026-11-15_bestand, Ausgabe eichung_phasen_lauf64_65.txt) mit OHNE=brand (Brand rechnet der Kern seit Kern 65 selbst), Basis EICHUNG 0,776, Lageprotokolle lage_20261118_194616_i2_sp2 (Rotkaeppchen, Kern 64) und lage_20261118_200419_i2_sp2 (Kriegsfuerst, Kern 65). Eichung = 0,776 x gemessen/vorhergesagt. Nahkampf-Runden sind mit drin: der Planer rechnet Nahkampf-Verteidiger nicht, ihr Schaden steckt so in der Eichung.",
+ "arten": {
+  "24": {"name": "Speertraeger", "laufend": 1.064, "stehend": 0.719, "proben_laufend": 90, "proben_stehend": 32,
+         "gemessen_vorhergesagt": "laufend 122170/89074 = 1,37; stehend 52830/57006 = 0,93"},
+  "71": {"name": "Sklave", "laufend": 1.627, "stehend": 1.351, "proben_laufend": 352, "proben_stehend": 112,
+         "gemessen_vorhergesagt": "laufend 1304030/621932 = 2,10; stehend 276970/159104 = 1,74",
+         "gegenprobe": "Duell-Tabelle wirkung.Wissen.dps: arab. Bogenschuetze (70) gegen Sklave 40,5, gegen Speertraeger 19,9 je Takt (beides Duell gemessen)"}
+ },
+ "ohne_eintrag": "UNGEMESSEN - Arten ohne Eintrag (z. B. Assassinen 73) behalten gruppenplan.EICHUNG/EICHUNG_STEHT (Speertraeger, Proben 55-57); feuer_eichung_phasen.py kennt die Unsichtbarkeit der Assassinen nicht"
+}
