@@ -993,6 +993,10 @@ pub struct Gruppe {
     wartet_gemeldet: bool,
     /// Kern 73: beim Losgehen Leben der Welle und vorhergesagtes Rest-Leben - stirbt die Welle ganz, lernt die Gruppe daraus ihre Eichung
     pub welle_start: Option<(f64, f64)>,
+    /// Kern 77 (Daniel 18.11. 21:30, vier Laeufe Rotkaeppchen: 7 Speertraeger allein schaffen den Kornspeicher nicht): bereit = alle am Punkt
+    /// und ein ueberlebbarer Plan; kann_angreifen = es gibt einen ueberlebbaren Plan. lib.rs startet die Gruppen gemeinsam
+    pub bereit: bool,
+    pub kann_angreifen: bool,
 }
 
 /// Befehle eines Takts: (Einheit, Kette) - die erste ist ein Auftrag, die weiteren werden angehaengt
@@ -1039,7 +1043,7 @@ impl Gruppe {
     pub fn neu(werte: Werte, haupt: i32, typ: i32, spieler: i32, auftraggeber: i32) -> Self {
         Gruppe { werte, typ, spieler, auftraggeber, haupt, plan: None, signatur: Vec::new(), plan_orte: HashMap::new(), gesehen: HashMap::new(), sammel_fest: None, mitglieder_gesehen: HashMap::new(), naechst: None, phase: Phase::Sammeln,
                  gegeben: HashMap::new(), jagd: 0, heim: None, ruhe_bis: -1, welle: None, naeher: HashMap::new(), sammel_fuer: None, kandidaten: HashSet::new(),
-                 am_ziel: false, mitglieder_zahl: 0, vorgaenger_frei: true, wartet_gemeldet: false, welle_start: None, naeher_t: 0, sperre: HashSet::new() }
+                 am_ziel: false, mitglieder_zahl: 0, vorgaenger_frei: true, wartet_gemeldet: false, welle_start: None, bereit: false, kann_angreifen: false, naeher_t: 0, sperre: HashSet::new() }
     }
 
     pub fn lage_aus(welt: &Welt, w: &Werte, spieler: i32) -> Lage {
@@ -1148,6 +1152,8 @@ impl Gruppe {
     pub fn takt<K: Karte>(&mut self, welt: &Welt, karte: &K, tick: i32) -> (Befehle, Vec<String>) {
         let mut log = Vec::new();
         self.am_ziel = false;
+        self.bereit = false;
+        self.kann_angreifen = false;
         let mut lage = Self::lage_aus(welt, &self.werte, self.spieler);
         lage.sperre = self.sperre.clone();
         // Probe 43, Kern-Protokoll Takt 1105-1112: 17 und 18 Schuetzen im Wechsel, jeder Takt ein neuer Plan (6 ms). Ein Schuetze, der
@@ -1441,9 +1447,11 @@ impl Gruppe {
             // Feuer dauerten laenger: 4 von 7 Angriffen mit einem Teil der Gruppe (Takt 18595: 7 von 12). Jetzt erst, wenn alle da sind, die
             // noch laufen; wer festhaengt, ist oben schon aus der Planung genommen
             let bereit = plan.fall.is_some() && da == mitglieder.len();
+            self.bereit = bereit;
+            self.kann_angreifen = plan.fall.is_some();
             if bereit && !self.vorgaenger_frei {
                 if !self.wartet_gemeldet {
-                    log.push(format!("gruppe tick {}: {} am Sammelpunkt bereit - wartet, bis die Welle der Art {} am Ziel steht", tick, da,
+                    log.push(format!("gruppe tick {}: {} am Sammelpunkt bereit - wartet, bis die Welle der Art {} am Ziel steht bzw. die anderen Gruppen bereit sind", tick, da,
                                      self.werte.folgt_auf));
                     self.wartet_gemeldet = true;
                 }
