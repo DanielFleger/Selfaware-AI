@@ -554,7 +554,11 @@ impl<'a, K: Karte> Rechner<'a, K> {
         // Kern 80 (Lauf Rotkaeppchen Kern 79, Daniel 21:49 "du laesst die sklaven einfach verbrennen"): ein Sammelpunkt im Brand ist genauso
         // Gefahr - der Sammelpunkt (282, 210) lag neben Haus 82 (280, 210), das die eigenen Sklaven angezuendet hatten; 5 Sklaven warteten dort
         // und verbrannten (je 75 Schaden je Takt, Takt-Spur 9838-10802)
-        schuetze || (a > 0.0 && self.lage.feinde.iter().any(|f| d2(*f) <= a * a)) || self.brand_an(p) > 0.0
+        // Kern 101 (Lauf 100, Takt 2631: Sammelpunkt (258, 230) neben dem Steinbruch, Steinmetz 253 traf Speertraeger 215 auf dem Weg dorthin -
+        // Arbeiter zaehlen seit Kern 74 nicht als Feind fuer den Sammelpunkt): Nahkaempfer mit eigener Reichweite (Arbeiter, die zurueckschlagen)
+        // halten den Sammelpunkt in ihrer Reichweite fern
+        let arbeiter = self.lage.nah.iter().any(|e| self.w.nah_r.get(&e.typ).is_some_and(|r| d2(e.ort) <= r * r));
+        schuetze || (a > 0.0 && self.lage.feinde.iter().any(|f| d2(*f) <= a * a)) || self.brand_an(p) > 0.0 || arbeiter
     }
 
     /// Kern 81: begehbar, ohne Brand und ohne Gefahr
