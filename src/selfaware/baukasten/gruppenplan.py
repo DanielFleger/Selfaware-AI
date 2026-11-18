@@ -78,7 +78,9 @@ HALT = True
 # Apfelbauern (13) und Holzfaellern (3)): diese Arbeiter schlagen zurueck - Nahkampf-Gefahr mit dem Schaden aus dem Duell (wirkung.Wissen.dps:
 # 20 = Ersatz, gemessen 20-25) und der gemessenen Reichweite 2 + 1 Feld Spiel
 ARBEITER_WEHREN = (3, 7, 13)
-ARBEITER_R = 3
+# Kern 100 (Lauf Kern 99, Takt 2621: Steinmetz 256 traf Speertraeger 215 beim Vorbeilaufen, der Plan sagte 0 - die Reichweite wird an der Mitte
+# einer 4x4-Zelle geprueft, ein Arbeiter am Zellrand trifft trotzdem): gemessene 2 Felder + halbe Zelle (2) + 1
+ARBEITER_R = 5
 DICHTE = 1.4
 AUFGEBEN_NACH = 3
 
