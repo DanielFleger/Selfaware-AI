@@ -38,6 +38,10 @@ EPS = 0.001  # ein Hauch Weglaenge, damit unter gleich sicheren Wegen der kuerze
 EICHUNG = 0.776  # 0,590 x 1,32 - Feuer auf die laufende Gruppe
 EICHUNG_STEHT = 0.714  # 0,590 x 1,21 (das Werkzeug sagt mit EICHUNG voraus, ohne STEHT) - Feuer auf die Gruppe, die am Ziel arbeitet; nur 9 Proben
 STEHT = EICHUNG_STEHT / EICHUNG  # wie gruppe.rs Werte::steht: Feuer.an rechnet mit EICHUNG
+# Kern 65 (Lauf Rotkaeppchen 18.11.2026: 19 Assassinen verbrannt; Daniel 19:49 "ich hoffe es gibt den status verbrennen", 19:52 "yes"):
+# Schaden je Takt an jeder Einheit im Brand. Gemessen L177 (Kern feuer.rs, Sandkasten 21.10.2026): 1-3 Felder neben einem brennenden
+# Gebaeude ~7.500 Leben je 100 Takte. Bodenfeuer: Schaden je Takt NICHT gemessen - der Kern rechnet es mit demselben Wert
+BRAND = 7500 / 100
 
 
 def _gold():
@@ -396,6 +400,7 @@ def werte_text(typ=24, wissen=None):
         "eichung %g" % EICHUNG,
         "eichung_steht %g" % EICHUNG_STEHT,
         "eigen %d" % typ,
+        "brand %g" % BRAND,
         "lord %d"
         % _lord_art(),  # Kern 61: der Lord als Ziel der Gruppe (UT_LORD), Wert = alles, was mit ihm faellt
         "tempo %g" % SW.takte_je_feld(typ, "trupp"),

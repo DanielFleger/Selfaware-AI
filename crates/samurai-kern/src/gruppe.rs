@@ -75,6 +75,10 @@ pub struct Werte {
     pub gegenwehr: HashMap<i32, f64>,
     /// Kern 61: Einheitenart des Lords (UT_LORD 55, enums_einheit_gebaeude.txt); 0 = der Lord ist kein Ziel der Gruppe
     pub lord: i32,
+    /// Kern 65 (Lauf Rotkaeppchen 18.11.: 19 Assassinen verbrannt, Daniel 19:49 "ich hoffe es gibt den status verbrennen"): Schaden je Takt
+    /// an JEDER Einheit im Brand - bis feuer::FEUER_R Felder um ein brennendes Gebaeude und auf/neben Bodenfeuer (feuer::BODEN_R).
+    /// Quelle schreibt der Lenker (gruppenplan.BRAND); 0 = Brand zaehlt nicht
+    pub brand: f64,
 }
 
 impl Werte {
@@ -143,6 +147,7 @@ impl Werte {
                     w.gold.insert(f(1)? as i32, f(2)?);
                 }
                 "eigen" => w.eigen = f(1)? as i32,
+                "brand" => w.brand = f(1)?,
                 "lord" => w.lord = f(1)? as i32,
                 "gegenwehr" => {
                     w.gegenwehr.insert(f(1)? as i32, f(2)?);
@@ -196,6 +201,8 @@ pub struct Lage {
     /// Kern 61 (Daniel 18.11. 00:06 "schnellste killzeit"): Wert des gegnerischen Lords - alles, was mit ihm faellt: die Werte aller
     /// gegnerischen Gebaeude (wert_gebaeude) und das Gold aller gegnerischen Einheiten (gold). Keine eigene Zahl
     pub lord_wert: f64,
+    /// Kern 65: Felder im Brand (brennende Gebaeude jeden Besitzers mit feuer::FEUER_R Rand, Bodenfeuer mit feuer::BODEN_R Rand)
+    pub brand: HashSet<(i32, i32)>,
 }
 
 #[derive(Clone, Debug)]
@@ -255,12 +262,15 @@ pub struct Rechner<'a, K: Karte> {
     pub zaehler_feuer: usize,
     /// Leben, das ein Takt wert ist (Leben der Gruppe / Horizont): der Weg zaehlt Zeit im selben Mass wie die Bewertung
     pub zeitwert: f64,
+    /// Kern 65: Koepfe, die durch den Weg gehen - ein Schuetze trifft je Schuss einen, der Brand trifft jeden (planen: Mitglieder,
+    /// laufkette: 1)
+    koepfe: f64,
 }
 
 impl<'a, K: Karte> Rechner<'a, K> {
     pub fn neu(karte: &'a K, w: &'a Werte, lage: &'a Lage, spieler: i32) -> Self {
         Rechner { karte, w, lage, spieler, box_: (0, 0, 0, 0), frei: HashMap::new(), quellen: HashMap::new(), kosten_je: HashMap::new(), wege: HashMap::new(),
-                  linie: HashMap::new(), zaehler_feuer: 0, zeitwert: 0.0 }
+                  linie: HashMap::new(), zaehler_feuer: 0, zeitwert: 0.0, koepfe: 1.0 }
     }
 
     pub fn mitte(&self, c: (i32, i32)) -> (i32, i32) {
@@ -402,6 +412,17 @@ impl<'a, K: Karte> Rechner<'a, K> {
         s
     }
 
+    /// Kern 65: Brand in der Zelle des Feldes p - Schaden je Takt an der ganzen Gruppe (jeder Kopf brennt). Die Zelle brennt, sobald ein
+    /// Feld darin brennt: nur die Mitte zu pruefen liess den Weg die Ecke des Brandes anschneiden (Test brand_ist_feuer_je_feld_kern65)
+    fn brand_an(&self, p: (i32, i32)) -> f64 {
+        if self.w.brand <= 0.0 || self.lage.brand.is_empty() {
+            return 0.0;
+        }
+        let (c, z) = (self.zelle_von(p), self.w.zelle);
+        let brennt = (0..z).any(|dy| (0..z).any(|dx| self.lage.brand.contains(&(c.0 * z + dx, c.1 * z + dy))));
+        if brennt { self.w.brand * self.koepfe } else { 0.0 }
+    }
+
     fn in_box(&self, c: (i32, i32)) -> bool {
         c.0 >= self.box_.0 && c.0 <= self.box_.2 && c.1 >= self.box_.1 && c.1 <= self.box_.3
     }
@@ -424,7 +445,7 @@ impl<'a, K: Karte> Rechner<'a, K> {
         }
         let v = if self.zelle_frei(c) {
             let m = self.mitte(c);
-            self.feuer_an(tot, m, None)
+            self.feuer_an(tot, m, None) + self.brand_an(m)
         } else {
             -1.0
         };
@@ -502,7 +523,7 @@ impl<'a, K: Karte> Rechner<'a, K> {
                 let nd = if am_ziel {
                     // am Ziel: die Gruppe steht auf c und arbeitet dort
                     let m = self.mitte(c);
-                    d + self.feuer_an(tot, m, None) * self.w.steht() * arbeit + self.zeitwert * tz + EPS
+                    d + (self.feuer_an(tot, m, None) * self.w.steht() + self.brand_an(m)) * arbeit + self.zeitwert * tz + EPS
                 } else {
                     d + (k + self.zeitwert) * tz + EPS
                 };
@@ -525,7 +546,7 @@ impl<'a, K: Karte> Rechner<'a, K> {
             let mut schaden = 0.0;
             for &c in &zellen[1..zellen.len().saturating_sub(1).max(1)] {
                 let m = self.mitte(c);
-                schaden += self.feuer_an(tot, m, None) * tz;
+                schaden += (self.feuer_an(tot, m, None) + self.brand_an(m)) * tz;
             }
             Some((zellen, takte, schaden))
         } else {
@@ -603,7 +624,7 @@ impl<'a, K: Karte> Rechner<'a, K> {
                 sammel = self.ziel_feld(zellen[0]);
                 for &c in &zellen {
                     let m = self.mitte(c);
-                    if self.feuer_an(&tot, m, None) > 0.0 {
+                    if self.feuer_an(&tot, m, None) + self.brand_an(m) > 0.0 {
                         break;
                     }
                     sammel = self.ziel_feld(c);
@@ -611,7 +632,7 @@ impl<'a, K: Karte> Rechner<'a, K> {
             }
             // die Gruppe arbeitet von der Zelle vor dem Ziel aus (Kern 49) - nicht in der Mitte des Gebaeudes, wohin keiner sieht
             let stand = if zellen.len() >= 2 { self.mitte(zellen[zellen.len() - 2]) } else { zo };
-            schaden += self.feuer_an(&tot, stand, None) * self.w.steht() * arbeit;
+            schaden += (self.feuer_an(&tot, stand, None) * self.w.steht() + self.brand_an(stand)) * arbeit;
             // Kern 62: eine Einheit schlaegt zurueck, solange die Gruppe sie bekaempft (der Lord 150 je Takt) - vorher fehlte das ganz
             if let Ziel::Einheit(nr) = k {
                 let typ = self.lage.schuetzen.iter().find(|s| s.nr == nr).map_or(-1, |s| s.typ);
@@ -668,6 +689,7 @@ impl<'a, K: Karte> Rechner<'a, K> {
         if mitglieder.is_empty() {
             return Vec::new();
         }
+        self.koepfe = mitglieder.len() as f64;
         let n = mitglieder.len() as i32;
         let start = (mitglieder.iter().map(|m| m.1 .0).sum::<i32>() / n, mitglieder.iter().map(|m| m.1 .1).sum::<i32>() / n);
         let leben: f64 = mitglieder.iter().map(|m| m.2).sum();
@@ -817,7 +839,10 @@ impl<'a, K: Karte> Rechner<'a, K> {
             (punkte.iter().map(|p| p.0).max().unwrap() + r).min(399) / z,
             (punkte.iter().map(|p| p.1).max().unwrap() + r).min(399) / z,
         );
+        // Kern 65: die Kosten je Zelle gehoeren zum Suchrahmen und zur Kopfzahl - beide aendern sich hier (Kern 64 nutzte sie weiter)
         self.wege.clear();
+        self.kosten_je.clear();
+        self.koepfe = 1.0;
         let zz = self.zelle_von(ziel);
         let mut kette: Vec<Auftrag> = match self.weg_zu(&[], start, &[zz], 0.0) {
             Some((zellen, _, _)) => self.wegpunkte(&zellen).into_iter().map(|p| Auftrag { art: LAUF, a: p.0, b: p.1 }).collect(),
@@ -936,10 +961,12 @@ impl Gruppe {
             .filter(|e| e.besitzer as i32 != spieler && e.besitzer > 0 && e.leben > 0 && e.zustand != 0 && w.schuetze.contains_key(&(e.typ as i32)))
             .map(|e| Schuetze { nr: e.nr, typ: e.typ as i32, ort: (e.x, e.y), leben: e.leben as f64, erreichbar: true })
             .collect();
+        // Kern 65 (Daniel 15.11.2026 23:31 "es brennt und sie verbrennen auch ... bitte sofort ein neues Gebaeude auswaehlen"): ein
+        // brennendes Gebaeude faellt - es ist kein Ziel mehr (wie zielvergabe.brennt); als Hindernis zaehlt es weiter (Karte)
         let haeuser = welt
             .gebaeude
             .iter()
-            .filter(|g| g.typ > 0)
+            .filter(|g| g.typ > 0 && g.feuer <= 0)
             .map(|g| (g.nr, Haus { typ: g.typ as i32, ort: (g.x as i32, g.y as i32), leben: g.leben as f64 }))
             .collect();
         // Kern 61: der Lord steht als Ziel in der Liste der Schuetzen - er schiesst nicht (keine schuetze-Zeile), quellen_von uebergeht ihn
@@ -965,7 +992,25 @@ impl Gruppe {
                 .filter(|e| feind(e.besitzer as i32) && e.leben > 0 && e.typ as i32 != w.lord)
                 .map(|e| w.gold.get(&(e.typ as i32)).copied().unwrap_or(0.0))
                 .sum::<f64>();
-        Lage { schuetzen, haeuser, lord_wert }
+        let mut brand = HashSet::new();
+        for g in welt.gebaeude.iter().filter(|g| g.typ > 0 && g.feuer > 0) {
+            let b = w.groesse.get(&(g.typ as i32)).copied().unwrap_or(1).max(1);
+            let r = crate::feuer::FEUER_R;
+            for x in g.x as i32 - r..g.x as i32 + b + r {
+                for y in g.y as i32 - r..g.y as i32 + b + r {
+                    brand.insert((x, y));
+                }
+            }
+        }
+        let r = crate::feuer::BODEN_R;
+        for &(bx, by) in &welt.boden {
+            for x in bx - r..=bx + r {
+                for y in by - r..=by + r {
+                    brand.insert((x, y));
+                }
+            }
+        }
+        Lage { schuetzen, haeuser, lord_wert, brand }
     }
 
     fn mitglieder(&self, welt: &Welt) -> Vec<(i32, (i32, i32), f64)> {
@@ -1436,7 +1481,7 @@ mod tests {
                 _ => {}
             }
         }
-        (Werte::lesen(&werte_text).unwrap(), Ausschnitt { x0, y0, link, geb }, Lage { schuetzen, haeuser, lord_wert: 0.0 }, m, haupt, python)
+        (Werte::lesen(&werte_text).unwrap(), Ausschnitt { x0, y0, link, geb }, Lage { schuetzen, haeuser, lord_wert: 0.0, brand: HashSet::new() }, m, haupt, python)
     }
 
     /// Mess-Werkzeug (Probe 57, Daniel 23:28 "Ja, Seite festlegen"): plant auf einer echten Runde und zeigt je Seite des Hauptziels das
@@ -1886,6 +1931,7 @@ mod tests {
             schuetzen: vec![Schuetze { nr: 1, typ: 22, ort: (180, 200), leben: 2500.0, erreichbar: true }],
             haeuser: [(99, Haus { typ: 25, ort: (190, 150), leben: 1000.0 })].into_iter().collect(),
             lord_wert: 0.0,
+            brand: HashSet::new(),
         };
         let mut r = Rechner::neu(&karte, &w, &lage, 2);
         assert_eq!(r.feuer_an(&[], (200, 200), None), 0.0);
@@ -2061,6 +2107,58 @@ mod tests {
         assert_eq!(g.phase, Phase::Sammeln, "{:?}", log);
         let s = g.plan.as_ref().unwrap().sammel;
         assert!(!b.is_empty() && b.iter().all(|(_, k, _)| k.last() == Some(&Auftrag { art: LAUF, a: s.0, b: s.1 })), "{:?}", b);
+    }
+
+    /// Kern 65 (Lauf Rotkaeppchen 18.11.: 19 Assassinen bei (226-234, 304-307) mit vollem Leben verbrannt, 11 ohne Angreifer in der Spur;
+    /// Daniel 19:49 "ich hoffe es gibt den status verbrennen"): Brand zaehlt als Feuer je Feld - um ein brennendes Gebaeude herum laufen,
+    /// ein brennendes Gebaeude ist kein Ziel mehr, und ein Stand im Brand kostet die Gruppe Leben
+    #[test]
+    fn brand_ist_feuer_je_feld_kern65() {
+        let w = Werte::lesen(&(werte_text() + "brand 75\n")).unwrap();
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let mut welt = Welt::neu();
+        // brennendes Gebaeude (Art 32, 4 Felder) mitten auf dem geraden Weg von (100,100) nach (220,100)
+        welt.gebaeude = vec![Gebaeude { nr: 8, besitzer: 1, typ: 32, x: 158, y: 98, leben: 200, feuer: 40, ..Default::default() }];
+        let lage = Gruppe::lage_aus(&welt, &w, 2);
+        assert!(lage.brand.contains(&(155, 100)) && lage.brand.contains(&(164, 101)) && !lage.brand.contains(&(166, 100)), "Brand = Grundflaeche + 3");
+        assert!(!lage.haeuser.contains_key(&8), "Daniel 15.11. 23:31: ein brennendes Gebaeude ist kein Ziel");
+        let mut r = Rechner::neu(&karte, &w, &lage, 2);
+        let (start, ziel) = ((152, 100), (168, 100));
+        let kette = r.laufkette(start, ziel);
+        let mut weg = vec![start];
+        weg.extend(kette.iter().map(|a| (a.a, a.b)));
+        let mut im_brand = 0;
+        for p in weg.windows(2) {
+            let (mut x, mut y) = p[0];
+            while (x, y) != p[1] {
+                x += (p[1].0 - x).signum();
+                y += (p[1].1 - y).signum();
+                im_brand += lage.brand.contains(&(x, y)) as i32;
+            }
+        }
+        assert_eq!(im_brand, 0, "um den Brand herum: {:?}", kette);
+        // Bodenfeuer: auch das Feld daneben brennt (BODEN_R 1)
+        welt.boden = vec![(50, 50)];
+        let lage_b = Gruppe::lage_aus(&welt, &w, 2);
+        assert!(lage_b.brand.contains(&(51, 51)) && !lage_b.brand.contains(&(52, 50)));
+        // Stand am Ziel im Brand: der Plan rechnet ihn mit - jedes Mitglied verliert brand je Takt
+        let mut welt2 = Welt::neu();
+        welt2.einheiten = (0..7).map(|i| speer(10 + i, 150, 200 + i)).collect();
+        welt2.gebaeude = vec![Gebaeude { nr: 7, besitzer: 1, typ: 19, x: 202, y: 202, leben: 300, ..Default::default() }];
+        let m: Vec<_> = welt2.einheiten.iter().map(|e| (e.nr, (e.x, e.y), e.leben as f64)).collect();
+        let ohne = {
+            let lage = Gruppe::lage_aus(&welt2, &w, 2);
+            let mut r = Rechner::neu(&karte, &w, &lage, 2);
+            r.planen(&m, 7)[0].rest
+        };
+        // rundum brennen kleine Haeuser: jede Seite des Kornspeichers liegt im Brand
+        for (i, (x, y)) in [(196, 196), (196, 208), (208, 196), (208, 208), (202, 194), (202, 210), (194, 202), (210, 202)].iter().enumerate() {
+            welt2.gebaeude.push(Gebaeude { nr: 30 + i as i32, besitzer: 1, typ: 32, x: *x, y: *y, leben: 100, feuer: 10, ..Default::default() });
+        }
+        let lage = Gruppe::lage_aus(&welt2, &w, 2);
+        let mut r = Rechner::neu(&karte, &w, &lage, 2);
+        let mit = r.planen(&m, 7)[0].rest;
+        assert!(mit < ohne - 75.0 * 7.0 * 100.0, "Brand am Stand kostet: ohne {:.0}, mit {:.0}", ohne, mit);
     }
 
     #[test]

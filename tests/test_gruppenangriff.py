@@ -26,14 +26,14 @@ G = {
 }
 
 
-def test_gruppe_erst_ab_kern_64_und_auf_den_naechsten_feindlichen_kornspeicher(tmp_path):
-    # Kern 64 (Lauf Kriegsfuerst 18.11.): erst ab ihm laufen Sammeln und Rueckzug um das Feuer - aeltere Kerne bekommen keine Gruppe
+def test_gruppe_erst_ab_kern_65_und_auf_den_naechsten_feindlichen_kornspeicher(tmp_path):
+    # Kern 65: erst ab ihm kennt der Kern die Werte-Zeile brand - aeltere Kerne lehnen die Werte ab und bekommen keine Gruppe
     k, pfad = FalscheLeitung(), tmp_path / "gruppe_werte.txt"
-    assert RB.gruppe_setzen(k, 63, G, 2, (100, 100), str(pfad), 5) is None
+    assert RB.gruppe_setzen(k, 64, G, 2, (100, 100), str(pfad), 5) is None
     assert k.auftraege == [] and not pfad.exists(), (
         "Probe 44: Kern 43 lehnte die Werte ab, Kern 44 behielt die alte Gruppe - erst ab 45 senden"
     )
-    assert RB.gruppe_setzen(k, 64, G, 2, (100, 100), str(pfad), 5) == (8, 71)
+    assert RB.gruppe_setzen(k, 65, G, 2, (100, 100), str(pfad), 5) == (8, 71)
     assert k.auftraege == [(28, 8, 24, 2, 5)]
     assert pfad.read_text(encoding="utf-8") == GP.werte_text(24)
 
@@ -240,3 +240,9 @@ def test_brandtrupp_laesst_die_sklaven_der_kerngruppe_los():
 
     quelle = open(RA.__file__, encoding="utf-8").read()
     assert "if SKLAVE in _nk.KERN_GRUPPE:" in quelle
+
+
+def test_brand_steht_in_den_werten_kern65():
+    # Kern 65 (Daniel 18.11.2026 19:49/19:52): der Kern rechnet Brand als Feuer je Feld - der Wert kommt aus der Messung L177 (7.500 je 100 Takte)
+    zeilen = GP.werte_text(24).splitlines()
+    assert "brand 75" in zeilen

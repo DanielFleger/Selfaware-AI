@@ -220,6 +220,8 @@ pub struct Welt {
     pub trupps: Vec<Trupp>,
     pub geschosse: Vec<Geschoss>,
     pub einheiten_max: i32,
+    /// Kern 65: Felder mit Bodenfeuer (Welt::bodenfeuer), je Takt gesetzt von feuer_takt in lib.rs - fuer den Gruppenplaner
+    pub boden: Vec<(i32, i32)>,
     /// je Feld: Bit 0 geplant, Bit 1 ausgehoben (Stand des letzten Takts); leer = noch keine Aufnahme in dieser Epoche
     graben: Vec<u8>,
     /// Kopie der ganzen Kartenschicht vom letzten Takt (Version 13: einziger Lesepfad der Grabenwache)
@@ -229,7 +231,7 @@ pub struct Welt {
 
 impl Welt {
     pub const fn neu() -> Self {
-        Welt { einheiten: Vec::new(), gebaeude: Vec::new(), trupps: Vec::new(), geschosse: Vec::new(), einheiten_max: 0,
+        Welt { einheiten: Vec::new(), gebaeude: Vec::new(), trupps: Vec::new(), geschosse: Vec::new(), einheiten_max: 0, boden: Vec::new(),
                graben: Vec::new(), roh: Vec::new(), roh_neu: Vec::new() }
     }
 
