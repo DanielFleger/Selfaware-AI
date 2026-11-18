@@ -113,7 +113,7 @@ pub struct Werte {
     pub nahkampf: HashMap<i32, f64>,
     pub nah_reichweite: f64,
     /// Kern 83 (Daniel 22:02 "bevor sie loslaufen muessen sie alle auf einem punkt sein"): Einheiten je Feld einer stehenden Menge (gemessen
-    /// Kern 69: 380 Assassinen, im Mittel 2,3 je Feld) - daraus der Umkreis, in dem eine Gruppe als "an einem Punkt" gilt; 0 = sammel_r
+    /// Kern 69: 236 von 380 Assassinen hoechstens 6 Felder vom Punkt = 1,4 je Feld; gruppenplan.DICHTE) - daraus der Umkreis, in dem eine Gruppe als "an einem Punkt" gilt; 0 = sammel_r
     pub dichte: f64,
     /// Kern 83: so viele Male neu_nach Takte darf ein Kandidat nicht naeher kommen (er bekommt dabei immer wieder den Lauf auf den Punkt),
     /// bevor die Welle ohne ihn geht
@@ -3322,12 +3322,13 @@ gefahr 22 44
     #[test]
     fn nahkampf_gefahr_und_dichtes_sammeln_kern83() {
         let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
-        // (1) Dichte 2,3 je Feld (gemessen Kern 69): 1 -> 1 Feld, 7 -> 2, 380 -> 7
+        // (1) Dichte 1,4 je Feld (gemessen Kern 69: 236 Assassinen auf 13 x 13 Feldern): 1 -> 1 Feld, 7 -> 2, 380 -> 9 (gemessen: 343 von 380
+        // bis 10 Felder)
         let mut wd = werte();
-        wd.dichte = 2.3;
+        wd.dichte = 1.4;
         assert_eq!(Rechner::<Test>::dicht_r(&wd, 1), 1);
         assert_eq!(Rechner::<Test>::dicht_r(&wd, 7), 2);
-        assert_eq!(Rechner::<Test>::dicht_r(&wd, 380), 7);
+        assert_eq!(Rechner::<Test>::dicht_r(&wd, 380), 9);
         assert_eq!(Rechner::<Test>::dicht_r(&werte(), 7), werte().sammel_r, "ohne Dichte: sammel_r");
         // (2) drei Speertraeger gegen Kornspeicher 7; vier feindliche Assassinen stehen daneben
         let mut welt = Welt::neu();

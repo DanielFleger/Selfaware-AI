@@ -64,11 +64,13 @@ SAMMEL_ABSTAND = max(SI.HALTUNG_RADIUS.values())
 # 7 Speertraeger bei Gebaeude 16 von Nahkaempfern getoetet, der Plan sagte 3003 Schaden):
 # - NAH_REICHWEITE: so weit laeuft ein feindlicher Nahkaempfer auf die Gruppe zu - Haltung "aggressiv" (sicht.HALTUNG_RADIUS, aus dem Spiel
 #   gelesen). ANNAHME: die Haltung jeder feindlichen Einheit liest der Kern nicht, es zaehlt die weiteste
-# - DICHTE: Einheiten je Feld einer stehenden Menge, gemessen Kern 69 (Lauf Kriegsfuerst Kern 68, Takt 69000: 380 Assassinen, im Mittel 2,3)
+# - DICHTE: Einheiten je Feld einer stehenden Menge, gemessen Kern 69 (Lauf Kriegsfuerst Kern 68, Takt 69000: von 380 Assassinen standen 236
+#   hoechstens 6 Felder vom Punkt = 236 auf 13 x 13 = 169 Feldern = 1,4 je Feld; 343 bis 10 Felder = 0,78). Die fruehere Angabe "im Mittel
+#   2,3 je Feld" deckt diese Zahlen nicht - eigene Pruefung 18.11. 22:18
 # - AUFGEBEN_NACH: so viele Male NEU_NACH Takte darf ein Mitglied nicht naeher kommen, bevor die Welle ohne es geht - STARTWERT, nicht
 #   gemessen (Daniel 22:02 "bevor sie loslaufen muessen sie alle auf einem punkt sein")
 NAH_REICHWEITE = max(SI.HALTUNG_RADIUS.values())
-DICHTE = 2.3
+DICHTE = 1.4
 AUFGEBEN_NACH = 3
 
 
