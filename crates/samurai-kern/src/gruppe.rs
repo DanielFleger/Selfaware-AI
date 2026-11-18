@@ -107,6 +107,17 @@ pub struct Werte {
     pub sicht: f64,
     /// Kern 65: Arten, die eine unsichtbare Gruppe verraten (sicht.WAEHLBAR - kein Arbeiter)
     pub waehlbar: HashSet<i32>,
+    /// Kern 83 (Lauf Rotkaeppchen Kern 82: 7 Speertraeger bei Gebaeude 16 von feindlichen Nahkaempfern getoetet - der Plan sagte 3003 Schaden,
+    /// er kannte nur Schuetzen; Daniel 22:08 "Ja, alle drei bauen"): Schaden je Takt, den ein feindlicher Nahkaempfer dieser Art an einem
+    /// Mitglied macht (wirkung.Wissen.dps, Duell), und wie weit er auf die Gruppe zulaeuft (sicht.HALTUNG_RADIUS); 0 = Nahkampf zaehlt nicht
+    pub nahkampf: HashMap<i32, f64>,
+    pub nah_reichweite: f64,
+    /// Kern 83 (Daniel 22:02 "bevor sie loslaufen muessen sie alle auf einem punkt sein"): Einheiten je Feld einer stehenden Menge (gemessen
+    /// Kern 69: 380 Assassinen, im Mittel 2,3 je Feld) - daraus der Umkreis, in dem eine Gruppe als "an einem Punkt" gilt; 0 = sammel_r
+    pub dichte: f64,
+    /// Kern 83: so viele Male neu_nach Takte darf ein Kandidat nicht naeher kommen (er bekommt dabei immer wieder den Lauf auf den Punkt),
+    /// bevor die Welle ohne ihn geht
+    pub aufgeben_nach: i32,
 }
 
 impl Werte {
@@ -202,6 +213,12 @@ impl Werte {
                 "mit" => {
                     w.mit.insert(f(1)? as i32);
                 }
+                "nahkampf" => {
+                    w.nahkampf.insert(f(1)? as i32, f(2)?);
+                }
+                "nah_reichweite" => w.nah_reichweite = f(1)?,
+                "dichte" => w.dichte = f(1)?,
+                "aufgeben_nach" => w.aufgeben_nach = f(1)? as i32,
                 "kein_folgeziel" => {
                     w.kein_folgeziel.insert(f(1)? as i32);
                 }
@@ -256,6 +273,8 @@ pub struct Lage {
     pub feinde: Vec<(i32, i32)>,
     /// Kern 75: Zellen, an denen eine Welle nicht weiterkam (Mauer, die die Wegkarte nicht als gesperrt zeigt) - fuer diese Gruppe unbegehbar
     pub sperre: HashSet<(i32, i32)>,
+    /// Kern 83: feindliche Nahkaempfer (Arten mit Werte::nahkampf) - Ort, Leben, Art
+    pub nah: Vec<Schuetze>,
 }
 
 #[derive(Clone, Debug)]
@@ -483,6 +502,31 @@ impl<'a, K: Karte> Rechner<'a, K> {
         if brennt { self.w.brand * self.koepfe } else { 0.0 }
     }
 
+    /// Kern 83: Schaden je Takt der feindlichen Nahkaempfer, in deren Reichweite p liegt (ohne die getoeteten) - fuer die Wegkosten: der Weg
+    /// weicht ihnen aus wie dem Feuer
+    fn nah_an(&self, tot: &[i32], p: (i32, i32)) -> f64 {
+        let r = self.w.nah_reichweite;
+        if r <= 0.0 {
+            return 0.0;
+        }
+        self.lage
+            .nah
+            .iter()
+            .filter(|e| tot.binary_search(&e.nr).is_err())
+            .filter(|e| (((e.ort.0 - p.0).pow(2) + (e.ort.1 - p.1).pow(2)) as f64) <= r * r)
+            .map(|e| self.w.nahkampf.get(&e.typ).copied().unwrap_or(0.0))
+            .sum()
+    }
+
+    /// Kern 83: Umkreis, in dem n Mitglieder "an einem Punkt" stehen - so viele Felder, wie sie bei der gemessenen Dichte brauchen, plus eins
+    pub(crate) fn dicht_r(w: &Werte, n: usize) -> i32 {
+        if w.dichte <= 0.0 {
+            return w.sammel_r;
+        }
+        let seite = (n.max(1) as f64 / w.dichte).sqrt();
+        (((seite - 1.0) / 2.0).ceil().max(0.0) as i32) + 1
+    }
+
     /// Kern 72: liegt p fuer einen Sammelpunkt zu nah am Feind - in der Gefahrenweite eines lebenden Schuetzen oder naeher als sammel_abstand an
     /// irgendeinem Feind oder wilden Tier
     pub(crate) fn sammel_gefahr(&self, tot: &[i32], p: (i32, i32)) -> bool {
@@ -551,7 +595,7 @@ impl<'a, K: Karte> Rechner<'a, K> {
         }
         let v = if self.zelle_frei(c) {
             let m = self.mitte(c);
-            self.feuer_an(tot, m, None) + self.brand_an(m)
+            self.feuer_an(tot, m, None) + self.brand_an(m) + self.nah_an(tot, m) // Kern 83: Nahkaempfern ausweichen
         } else {
             -1.0
         };
@@ -743,6 +787,42 @@ impl<'a, K: Karte> Rechner<'a, K> {
             if let Ziel::Einheit(nr) = k {
                 let typ = self.lage.schuetzen.iter().find(|s| s.nr == nr).map_or(-1, |s| s.typ);
                 schaden += self.w.gegenwehr.get(&typ).copied().unwrap_or(0.0) * arbeit;
+            }
+            // Kern 83: feindliche Nahkaempfer in Reichweite des Weges oder des Standes - jeder schlaegt zu, bis die Gruppe ihn getoetet hat
+            // (sein Leben / Schaden der Gruppe an ihm) oder sie aus seiner Reichweite ist; wer faellt, zaehlt als Beute
+            let r = self.w.nah_reichweite;
+            if r > 0.0 {
+                let tz = self.w.tempo * self.w.zelle as f64;
+                let n_kampf = ((leben - schaden) / einzel).ceil().max(1.0);
+                let innen = zellen.len().saturating_sub(1).max(1);
+                let wege: Vec<(i32, i32)> = zellen[1.min(innen)..innen].iter().map(|c| self.mitte(*c)).collect();
+                let mut gefallen = Vec::new();
+                for e in &self.lage.nah {
+                    if tot.binary_search(&e.nr).is_ok() || k == Ziel::Einheit(e.nr) {
+                        continue;
+                    }
+                    let dps = self.w.nahkampf.get(&e.typ).copied().unwrap_or(0.0);
+                    if dps <= 0.0 {
+                        continue;
+                    }
+                    let in_r = |p: (i32, i32)| (((e.ort.0 - p.0).pow(2) + (e.ort.1 - p.1).pow(2)) as f64) <= r * r;
+                    let mut zeit = wege.iter().filter(|p| in_r(**p)).count() as f64 * tz;
+                    if in_r(stand) {
+                        zeit += arbeit;
+                    }
+                    if zeit <= 0.0 {
+                        continue;
+                    }
+                    let unser = self.w.dps_gegen.get(&e.typ).or(self.w.dps_gegen.get(&0)).copied().unwrap_or(0.0) * n_kampf;
+                    let toeten = if unser > 0.0 { e.leben / unser } else { f64::INFINITY };
+                    schaden += dps * zeit.min(toeten);
+                    if zeit >= toeten {
+                        gefallen.push(e.nr);
+                        beute += self.w.gold.get(&e.typ).copied().unwrap_or(0.0);
+                    }
+                }
+                tot.extend(gefallen);
+                tot.sort_unstable();
             }
             leben -= schaden;
             t += takte + arbeit;
@@ -1170,7 +1250,14 @@ impl Gruppe {
         } else {
             Vec::new()
         };
-        Lage { schuetzen, haeuser, lord_wert, brand, melder, feinde, sperre: HashSet::new() }
+        // Kern 83: feindliche Nahkaempfer - laufen auf die Gruppe zu, wenn sie nah_reichweite nah kommt
+        let nah = welt
+            .einheiten
+            .iter()
+            .filter(|e| feind(e.besitzer as i32) && e.leben > 0 && e.zustand != 0 && w.nahkampf.contains_key(&(e.typ as i32)))
+            .map(|e| Schuetze { nr: e.nr, typ: e.typ as i32, ort: (e.x, e.y), leben: e.leben as f64, erreichbar: true })
+            .collect();
+        Lage { schuetzen, haeuser, lord_wert, brand, melder, feinde, sperre: HashSet::new(), nah }
     }
 
     /// Kern 73: die ganze Welle ist tot - verloren hat sie ihr ganzes Leben l0, vorhergesagt war l0 - rest; das Feuer der Gruppe wird ab jetzt
@@ -1363,25 +1450,20 @@ impl Gruppe {
             }
             self.naeher.retain(|nr, _| alle.iter().any(|m| m.0 == *nr));
             let naehert = |nr: i32| self.naeher.get(&nr).is_some_and(|(_, t)| tick - t < self.werte.neu_nach);
-            // Kern 69 (Lauf Kriegsfuerst Kern 68, Takt 69000: 380 Assassinen am Punkt (250, 258) - 236 bis 6 Felder, 343 bis 10, 351 bis 20,
-            // im Mittel 2,3 je Feld): angekommen ist, wer hoechstens sammel_r vom Punkt steht oder auf einem Nachbarfeld eines Angekommenen
-            // und nicht mehr naeher kommt - so zaehlt die ganze Menge, eine laufende Kolonne aber nicht
-            let mut da: HashSet<i32> = alle.iter().filter(|m| d(m.1, sf) <= self.werte.sammel_r).map(|m| m.0).collect();
-            loop {
-                let orte: Vec<(i32, i32)> = alle.iter().filter(|m| da.contains(&m.0)).map(|m| m.1).collect();
-                let neu: Vec<i32> = alle
-                    .iter()
-                    .filter(|m| !da.contains(&m.0) && !naehert(m.0) && orte.iter().any(|o| d(*o, m.1) <= 1))
-                    .map(|m| m.0)
-                    .collect();
-                if neu.is_empty() {
-                    break;
-                }
-                da.extend(neu);
-            }
-            // geplant wird mit allen Angekommenen und den Kandidaten, die noch naeher kommen; wer nicht naeher kommt und nicht da ist,
-            // haengt fest (er bekommt seinen Laufbefehl neu); wer nach dem Festlegen dazukam und noch laeuft, wartet auf die naechste Welle
-            let laufen: Vec<_> = alle.iter().copied().filter(|m| da.contains(&m.0) || (self.kandidaten.contains(&m.0) && naehert(m.0))).collect();
+            // Kern 83 (Daniel 22:02 "die einheiten sammeln sich zwar an einem punkt werden aber nie wieder zu diesem einen punkt zusammengefasst
+            // ... bevor sie loslaufen muessen sie alle auf einem punkt sein"; Lauf Kern 82 Takt 6722: ein Sklave 7 Felder vom Punkt galt als
+            // festhaengend, die Welle ging mit 2): da ist, wer hoechstens dicht_r Felder vom Punkt steht - der Umkreis, den die Menge bei der
+            // gemessenen Dichte braucht (ersetzt die Kette von Nachbarfeldern aus Kern 69). Wer nicht da ist, bekommt immer wieder den Lauf auf
+            // den Punkt; geplant und gewartet wird mit allen Kandidaten - zurueck bleibt nur, wer nach aufgeben_nach neuen Wegen nicht kam
+            let r_dicht = Rechner::<K>::dicht_r(&self.werte, self.kandidaten.len().max(1));
+            let da: HashSet<i32> = alle.iter().filter(|m| d(m.1, sf) <= r_dicht).map(|m| m.0).collect();
+            let warten = self.werte.aufgeben_nach.max(1) * self.werte.neu_nach;
+            let aufgegeben = |nr: i32| self.naeher.get(&nr).is_some_and(|(_, t)| tick - t >= warten);
+            let laufen: Vec<_> = alle
+                .iter()
+                .copied()
+                .filter(|m| da.contains(&m.0) || (self.kandidaten.contains(&m.0) && !aufgegeben(m.0)))
+                .collect();
             if !laufen.is_empty() {
                 mitglieder = laufen;
             }
@@ -1932,7 +2014,7 @@ mod tests {
                 _ => {}
             }
         }
-        (Werte::lesen(&werte_text).unwrap(), Ausschnitt { x0, y0, link, geb }, Lage { schuetzen, haeuser, lord_wert: 0.0, brand: HashSet::new(), melder: Vec::new(), feinde: Vec::new(), sperre: HashSet::new() }, m, haupt, python)
+        (Werte::lesen(&werte_text).unwrap(), Ausschnitt { x0, y0, link, geb }, Lage { schuetzen, haeuser, lord_wert: 0.0, brand: HashSet::new(), melder: Vec::new(), feinde: Vec::new(), sperre: HashSet::new(), nah: Vec::new() }, m, haupt, python)
     }
 
     /// Mess-Werkzeug (Probe 57, Daniel 23:28 "Ja, Seite festlegen"): plant auf einer echten Runde und zeigt je Seite des Hauptziels das
@@ -2353,16 +2435,21 @@ mod tests {
                 assert_eq!(g.phase, Phase::Sammeln, "Takt {}: er laeuft noch - warten", t);
             }
         }
-        // jetzt steht er bei s.0 - 10 still: nach neu_nach (50) Takten haengt er fest, die Welle geht ohne ihn
+        // jetzt steht er bei s.0 - 10 still und bekommt immer wieder den Lauf auf den Punkt; Kern 83: erst wenn er aufgeben_nach x neu_nach
+        // Takte nicht naeher kam (hier 1 x 50, Werte ohne Zeile), geht die Welle ohne ihn
         let mut los = None;
-        for t in (700..800).step_by(10) {
+        let mut nochmal = 0;
+        for t in (700..1000).step_by(10) {
             let (_b, l) = g.takt(&welt, &karte, t);
+            nochmal += l.iter().filter(|z| z.contains("Einheit 11")).count();
             if g.phase == Phase::Angriff {
                 los = Some((t, l));
                 break;
             }
         }
-        let (t_los, l_los) = los.expect("nach neu_nach Takten Stillstand geht die Welle los");
+        let (t_los, l_los) = los.expect("nach aufgeben_nach x neu_nach Takten ohne Naeherkommen geht die Welle los");
+        assert!(nochmal >= 1, "vorher bekam er den Lauf noch einmal");
+        assert!(t_los >= 680 + g.werte.neu_nach, "nicht vor neu_nach Takten Stillstand (zuletzt naeher bei Takt 680): {}", t_los);
         assert!(l_los.iter().any(|z| z.contains("1 von 2 am Sammelpunkt") && z.contains("naechste Welle")), "{:?}", l_los);
         assert_eq!(g.welle, Some([10].into_iter().collect()));
         // die Welle plant allein (1 Mitglied) und greift an; Einheit 11 bekommt den Weg zum Sammelpunkt, keine Angriffskette
@@ -2421,6 +2508,7 @@ mod tests {
             melder: Vec::new(),
             feinde: Vec::new(),
             sperre: HashSet::new(),
+            nah: Vec::new(),
         };
         let mut r = Rechner::neu(&karte, &w, &lage, 2);
         assert_eq!(r.feuer_an(&[], (200, 200), None), 0.0);
@@ -2740,6 +2828,18 @@ mod tests {
             (welt.einheiten[40 + k].x, welt.einheiten[40 + k].y) = (s.0 + 4 + k as i32, s.1);
         }
         g.takt(&welt, &karte, 2);
+        // Kern 83 (Daniel 22:02 "bevor sie loslaufen muessen sie alle auf einem punkt sein"): die Reihe (bis 13 Felder) zaehlt nicht mehr als
+        // angekommen - jeder aus ihr ausserhalb des Umkreises bekommt den Lauf auf den Punkt; sie laufen hin
+        for k in 0..10usize {
+            let e = &welt.einheiten[40 + k];
+            if (e.x - s.0).abs().max((e.y - s.1).abs()) > g.werte.sammel_r {
+                let kette = &g.gegeben.get(&e.nr).unwrap_or_else(|| panic!("{} bekommt den Lauf", e.nr)).0;
+                assert_eq!(kette.last(), Some(&Auftrag { art: LAUF, a: s.0, b: s.1 }));
+            }
+        }
+        for k in 0..10 {
+            (welt.einheiten[40 + k].x, welt.einheiten[40 + k].y) = (s.0 - 2 + k as i32 % 5, s.1 + 4 + k as i32 / 5);
+        }
         // ein Neuer kommt weit weg dazu und laeuft heran - er war kein Mitglied, als der Punkt fest wurde
         welt.einheiten.push(speer(999, s.0 - 80, s.1));
         let mut los = None;
@@ -2751,10 +2851,9 @@ mod tests {
                 break;
             }
         }
-        let (t, l) = los.expect("die Menge geht los, obwohl der Neue noch laeuft");
-        assert!(t >= g.werte.neu_nach, "erst wenn die Reihe nicht mehr naeher kommt: Takt {}", t);
+        let (_t, l) = los.expect("die Menge geht los, obwohl der Neue noch laeuft");
         let w = g.welle.clone().unwrap();
-        assert_eq!(w.len(), 50, "alle 50 der Menge, auch die Reihe bis 13 Felder: {:?}", l);
+        assert_eq!(w.len(), 50, "alle 50 der Menge, auch die Reihe, nachdem sie zum Punkt kam: {:?}", l);
         assert!(!w.contains(&999), "der Neue wartet auf die naechste Welle");
         // Kolonne: zwei laufen von 12 Feldern heran - sie zaehlen erst am Punkt, die Gruppe wartet
         let mut g2 = Gruppe::neu(werte(), 7, 24, 2, 5);
@@ -3216,5 +3315,60 @@ gefahr 22 44
         assert_eq!(g3.gelernt_anwenden(&text), None);
         assert_eq!(g3.werte.eichung, 0.5);
         assert_eq!(g3.gelernt_anwenden("kaputt"), None);
+    }
+
+    /// Kern 83 (Lauf Rotkaeppchen Kern 82: 7 Speertraeger von Nahkaempfern getoetet, Plan sagte 3003 Schaden; Daniel 22:08 "Ja, alle drei
+    /// bauen"): (1) Umkreis "an einem Punkt" aus der Dichte, (2) Nahkaempfer zaehlen im Plan, getoetete als Beute, (3) der Weg weicht ihnen aus
+    #[test]
+    fn nahkampf_gefahr_und_dichtes_sammeln_kern83() {
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        // (1) Dichte 2,3 je Feld (gemessen Kern 69): 1 -> 1 Feld, 7 -> 2, 380 -> 7
+        let mut wd = werte();
+        wd.dichte = 2.3;
+        assert_eq!(Rechner::<Test>::dicht_r(&wd, 1), 1);
+        assert_eq!(Rechner::<Test>::dicht_r(&wd, 7), 2);
+        assert_eq!(Rechner::<Test>::dicht_r(&wd, 380), 7);
+        assert_eq!(Rechner::<Test>::dicht_r(&werte(), 7), werte().sammel_r, "ohne Dichte: sammel_r");
+        // (2) drei Speertraeger gegen Kornspeicher 7; vier feindliche Assassinen stehen daneben
+        let mut welt = Welt::neu();
+        welt.einheiten = vec![speer(10, 100, 100), speer(11, 100, 101), speer(12, 101, 100)];
+        for i in 0..4 {
+            welt.einheiten.push(Einheit { nr: 80 + i, besitzer: 1, typ: 73, x: 206 + i, y: 206, leben: 2000, zustand: 1, ..Default::default() });
+        }
+        welt.gebaeude = vec![Gebaeude { nr: 7, besitzer: 1, typ: 19, x: 200, y: 200, leben: 300, ..Default::default() }];
+        let m: Vec<_> = welt.einheiten.iter().filter(|e| e.besitzer == 2).map(|e| (e.nr, (e.x, e.y), e.leben as f64)).collect();
+        let plane = |w: &Werte| {
+            let lage = Gruppe::lage_aus(&welt, w, 2);
+            let mut r = Rechner::neu(&karte, w, &lage, 2);
+            r.planen(&m, 7).into_iter().next().unwrap()
+        };
+        let ohne = plane(&werte());
+        let wn = Werte::lesen(&(werte_text() + "nahkampf 73 30
+nah_reichweite 25
+gold 73 60
+")).unwrap();
+        let mit = plane(&wn);
+        // 20 je Takt (dps_gegen 0) x 3 = 60: ein Assassine (2000) faellt nach 33 Takten und trifft so lange mit 30
+        assert!(mit.schritte[0].schaden > ohne.schritte[0].schaden + 3.0 * 30.0 * 30.0, "mit {} ohne {}", mit.text(), ohne.text());
+        assert!(mit.beute >= 4.0 * 60.0, "die vier getoeteten Assassinen zaehlen als Beute: {}", mit.beute);
+        let w0 = Werte::lesen(&(werte_text() + "nahkampf 73 0
+nah_reichweite 25
+")).unwrap();
+        assert!((plane(&w0).schritte[0].schaden - ohne.schritte[0].schaden).abs() < 1e-6, "Gegenprobe: ohne Schaden je Takt wie ohne Nahkampf");
+        // (3) der Weg weicht aus: ein Nahkaempfer auf dem Weg, den die Gruppe ohne ihn nimmt (gemessen in der Gegenprobe: ueber (154, 122)),
+        // Reichweite 10
+        let mut welt3 = Welt::neu();
+        welt3.einheiten = vec![Einheit { nr: 90, besitzer: 1, typ: 73, x: 150, y: 124, leben: 2000, zustand: 1, ..Default::default() }];
+        let w3 = Werte::lesen(&(werte_text() + "nahkampf 73 30
+nah_reichweite 10
+")).unwrap();
+        let lage = Gruppe::lage_aus(&welt3, &w3, 2);
+        let mut r = Rechner::neu(&karte, &w3, &lage, 2);
+        r.zeitwert = 0.01;
+        let k = r.laufkette((100, 150), (200, 150));
+        let kette: Vec<(i32, i32)> = k.iter().map(|a| (a.a, a.b)).collect();
+        let (zellen, _, _) = r.weg(&[], (100, 150), (200, 150), 0.0).expect("Weg");
+        let naechst = zellen.iter().map(|c| r.mitte(*c)).map(|p| (((p.0 - 150).pow(2) + (p.1 - 124).pow(2)) as f64).sqrt()).fold(f64::MAX, f64::min);
+        assert!(naechst > 10.0, "der Weg bleibt ausser Reichweite: {:.1} Felder, Kette {:?}", naechst, kette);
     }
 }

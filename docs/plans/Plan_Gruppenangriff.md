@@ -58,3 +58,22 @@ Assassins, slaves, economy, kern.
 - Kern-42-Bereitschaft (Ring 26/27) wird nicht mehr gesetzt (Auftraggeber war der Spieler = Nummer von VORSTOSS).
 - Offen: Probe mit samurai_kern_43.dll (Daniels Ja); dort messen: Planzeit je Neuplanung (us im Kern-Protokoll), Sammeln -> Angriff im selben
   Takt fuer alle, Schaden vorhergesagt vs. Spur.
+
+## Kern 83 (18.11.2026 22:08, Daniel "Ja, alle drei bauen")
+
+Auftrag (Daniel 21:59 / 22:02): Grund-Vorsicht ("dass sie feuer ausweichen oder anderen einheiten ... aber dann noch faktoren sind die
+darueber stehen z.B. durchspammen oder wenn der vorteil hoeher ist als der nachteil"), Nahkampf-Gefahr (Lauf Kern 82: 7 Speertraeger bei
+Gebaeude 16 von Nahkaempfern getoetet, Plan sagte 3003 Schaden), dichtes Sammeln ("bevor sie loslaufen muessen sie alle auf einem punkt sein";
+Lauf 82 Takt 6722: einer 7 Felder vom Punkt blieb zurueck).
+
+1. Nahkampf-Gefahr: Werte nahkampf <art> <Schaden je Takt an uns> (wirkung.Wissen.dps, Duell), nah_reichweite (sicht.HALTUNG_RADIUS
+   aggressiv 25 - Annahme: Haltung je Feind-Einheit nicht gelesen). Lage.nah = feindliche Nahkaempfer (sicht.NAHKAMPF). Wegkosten je Zelle
+   + Schaden der Nahkaempfer in Reichweite (Ausweichen); im Plan je Nahkaempfer Schaden x min(Zeit in Reichweite, Zeit bis wir ihn toeten),
+   getoetete zaehlen als Beute.
+2. Grund-Vorsicht: jeder Weg (Sammeln, Rueckzug, Welle) laeuft ueber dieselben Kosten (Feuer, Brand, Schuetzen, Nahkaempfer); Warteplaetze
+   sicher (Kern 80/81). Darueber steht der Plan: Wert (Beute) gegen Verlust.
+3. Dichtes Sammeln: da = hoechstens r(n) Felder vom Punkt, r aus Dichte 2,3 je Feld (gemessen Kern 69); wer nicht da ist, bekommt immer
+   wieder den Lauf auf den Punkt; los erst, wenn alle Kandidaten da sind - zurueck bleibt nur, wer nach aufgeben_nach neuen Wegen nicht kam.
+
+Messung je Punkt: Test im Kern mit Gegenprobe; danach Lauf Rotkaeppchen. Nicht angefasst: Eichung je Art (enthaelt bisher Nahkampf-Runden -
+nach diesem Kern doppelt gezaehlt, offen: neu messen).

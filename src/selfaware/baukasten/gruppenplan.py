@@ -60,6 +60,16 @@ MIT = {24: (71,)}
 # gemessen L77: Truppen in Angriffshaltung laufen jedem Feind bis 200 Feinmass = 25 Felder nach). WILD: Wolf 45, Baer 47 (enums) - greifen an
 WILD = (45, 47)
 SAMMEL_ABSTAND = max(SI.HALTUNG_RADIUS.values())
+# Kern 83 (Daniel 18.11.2026 22:08 "Ja, alle drei bauen" - Nahkampf-Gefahr, Grund-Vorsicht, dichtes Sammeln; Lauf Rotkaeppchen Kern 82:
+# 7 Speertraeger bei Gebaeude 16 von Nahkaempfern getoetet, der Plan sagte 3003 Schaden):
+# - NAH_REICHWEITE: so weit laeuft ein feindlicher Nahkaempfer auf die Gruppe zu - Haltung "aggressiv" (sicht.HALTUNG_RADIUS, aus dem Spiel
+#   gelesen). ANNAHME: die Haltung jeder feindlichen Einheit liest der Kern nicht, es zaehlt die weiteste
+# - DICHTE: Einheiten je Feld einer stehenden Menge, gemessen Kern 69 (Lauf Kriegsfuerst Kern 68, Takt 69000: 380 Assassinen, im Mittel 2,3)
+# - AUFGEBEN_NACH: so viele Male NEU_NACH Takte darf ein Mitglied nicht naeher kommen, bevor die Welle ohne es geht - STARTWERT, nicht
+#   gemessen (Daniel 22:02 "bevor sie loslaufen muessen sie alle auf einem punkt sein")
+NAH_REICHWEITE = max(SI.HALTUNG_RADIUS.values())
+DICHTE = 2.3
+AUFGEBEN_NACH = 3
 
 
 def _gold():
@@ -476,6 +486,11 @@ def werte_text(typ=24, wissen=None):
     if typ in UNSICHTBAR:
         z += ["waehlbar %d" % t for t in sorted(SI.WAEHLBAR)]
     z += ["wild %d" % t for t in WILD]
+    # Kern 83: feindliche Nahkaempfer - ihr Schaden je Takt an einem Mitglied und unserer an ihnen (Duell, wirkung.Wissen.dps)
+    for st in sorted(SI.NAHKAMPF):
+        z.append("nahkampf %d %g" % (st, w.dps(st, typ)[0]))
+        z.append("dps_gegen %d %g" % (st, w.dps(typ, st)[0]))
+    z += ["nah_reichweite %g" % NAH_REICHWEITE, "dichte %g" % DICHTE, "aufgeben_nach %d" % AUFGEBEN_NACH]
     # Kern 74 (Daniel 18.11.2026 21:18): fuer den Sammelpunkt zaehlen nur bewaffnete Feinde (sicht.WAEHLBAR - kein Arbeiter); wandernde
     # Arbeiter liessen den Sammelpunkt im Lauf Kern 73 zwoelfmal wechseln
     z += ["bewaffnet %d" % t for t in sorted(SI.WAEHLBAR)]
