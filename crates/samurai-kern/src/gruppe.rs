@@ -1504,9 +1504,10 @@ impl Gruppe {
         if !gleich(b.0, self.basis.0) || !gleich(b.1, self.basis.1) || e <= 0.0 || es < 0.0 { // eichung_steht 0 = nicht gesetzt (Werte::steht)
             return None;
         }
-        self.werte.eichung = e;
-        self.werte.eichung_steht = es;
-        Some((e, es))
+        // Kern 99: auch Gelerntes aus frueheren Partien hoechstens das Doppelte der Basis
+        self.werte.eichung = e.min(2.0 * self.basis.0);
+        self.werte.eichung_steht = es.min(2.0 * self.basis.1);
+        Some((self.werte.eichung, self.werte.eichung_steht))
     }
 
     fn lernen(&mut self, tick: i32, log: &mut Vec<String>) {
@@ -1514,8 +1515,11 @@ impl Gruppe {
         let vorher = l0 - rest.max(0.0);
         if vorher > 0.0 && l0 > vorher {
             let f = l0 / vorher;
-            self.werte.eichung *= f;
-            self.werte.eichung_steht *= f;
+            // Kern 99 (Lauf Kern 98: die gelernte Eichung stand nach vielen toten Wellen bei 7,53 statt 1,064 - jede Welle hatte auch Tode durch
+            // Nahkaempfer und Arbeiter dem Feuer zugeschrieben, die der Kern seit Kern 83/94 selbst rechnet; kein Ziel galt mehr als machbar):
+            // hoechstens das Doppelte der Basis (Werte-Datei)
+            self.werte.eichung = (self.werte.eichung * f).min(2.0 * self.basis.0.max(0.0));
+            self.werte.eichung_steht = (self.werte.eichung_steht * f).min(2.0 * self.basis.1.max(0.0));
             self.gelernt = true;
             log.push(format!("gruppe tick {}: lernt - vorhergesagt {:.0} Verlust, verloren {:.0}: Eichung x {:.2} -> {:.3} / {:.3}", tick, vorher, l0,
                              f, self.werte.eichung, self.werte.eichung_steht));
