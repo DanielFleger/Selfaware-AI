@@ -1920,7 +1920,18 @@ impl Gruppe {
             log.push(format!("gruppe tick {}: {} {} ist von {:?} nach {:?} gezogen", tick, if nah.iter().any(|e| e.nr == s.nr) { "Nahkaempfer" } else { "Schuetze" },
                              s.nr, self.plan_orte[&s.nr], s.ort));
         }
-        if sig != self.signatur || self.plan.is_none() || gezogen.is_some() {
+        // Kern 107 (Lauf Rotkaeppchen Kern 106 mit neuen Werten, Takt 2622: Steinmetz 262 stand beim letzten Plan (Takt 2532) 9 Felder von
+        // Speertraeger 218, ausser seiner Reichweite 5, und lief dann 6 Felder heran - unter neu_ab_feldern 8, also kein neuer Plan; er schlug
+        // zu, der Plan sagte 0): ein Nahkaempfer, der seit dem Plan in die Reichweite (+1 Feld) eines Mitglieds kam, plant neu
+        let in_r = |o: (i32, i32), e: &Schuetze| {
+            let r = self.werte.nah_r.get(&e.typ).copied().unwrap_or(self.werte.nah_reichweite) + 1.0;
+            mitglieder.iter().any(|m| (((m.1 .0 - o.0).pow(2) + (m.1 .1 - o.1).pow(2)) as f64) <= r * r)
+        };
+        let kommt = nah.iter().find(|e| self.plan_orte.get(&e.nr).is_some_and(|o| !in_r(*o, e) && in_r(e.ort, e)));
+        if let Some(e) = kommt {
+            log.push(format!("gruppe tick {}: Nahkaempfer {} kommt in Reichweite ({:?} -> {:?})", tick, e.nr, self.plan_orte[&e.nr], e.ort));
+        }
+        if sig != self.signatur || self.plan.is_none() || gezogen.is_some() || kommt.is_some() {
             self.plan_orte = lage.schuetzen.iter().chain(nah.iter()).map(|s| (s.nr, s.ort)).collect();
             let t0 = std::time::Instant::now();
             let mut r = Rechner::neu(karte, &self.werte, &lage, self.spieler);
@@ -4143,6 +4154,30 @@ nah_reichweite 25
         welt.einheiten.push(Einheit { nr: 254, besitzer: 1, typ: 7, x: 98, y: 151, leben: 9000, zustand: 106, ..Default::default() });
         let mit = plane(&welt);
         assert!(mit.schritte[0].schaden > 0.0, "der Weg aus seiner Reichweite kostet: {}", mit.text());
+    }
+
+    /// Kern 107 (Lauf 107 Takt 2622): ein Nahkaempfer kommt weniger als neu_ab_feldern naeher, aber in Reichweite - die Gruppe plant neu
+    #[test]
+    fn nahkaempfer_kommt_in_reichweite_plant_neu_kern107() {
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let mut welt = Welt::neu();
+        welt.einheiten = vec![speer(218, 100, 100), Einheit { nr: 262, besitzer: 1, typ: 7, x: 100, y: 109, leben: 10000, zustand: 2, ..Default::default() }];
+        welt.gebaeude = vec![Gebaeude { nr: 15, besitzer: 1, typ: 32, x: 200, y: 100, leben: 200, ..Default::default() }];
+        let w = Werte::lesen(&(werte_text() + "nahkampf 7 20 5
+nah_reichweite 25
+")).unwrap();
+        assert!(w.neu_ab_feldern > 5, "Vorbedingung: neu_ab_feldern {} groesser als die Reichweite", w.neu_ab_feldern);
+        let mut g = Gruppe::neu(w, 15, 24, 2, 5);
+        let (_b, l1) = g.takt(&welt, &karte, 1);
+        assert!(l1.iter().any(|z| z.contains("Plan neu")), "{:?}", l1);
+        // er geht 2 Felder naeher (weniger als neu_ab_feldern) - mit 7 Feldern noch ausser Reichweite (5 + 1): kein neuer Plan
+        welt.einheiten[1].y = 107;
+        let (_b, l2) = g.takt(&welt, &karte, 2);
+        assert!(!l2.iter().any(|z| z.contains("Plan neu") || z.contains("kommt in Reichweite")), "{:?}", l2);
+        // noch 3 Felder: jetzt in Reichweite (4 Felder) - neuer Plan im selben Takt
+        welt.einheiten[1].y = 104;
+        let (_b, l3) = g.takt(&welt, &karte, 3);
+        assert!(l3.iter().any(|z| z.contains("Nahkaempfer 262 kommt in Reichweite")) && l3.iter().any(|z| z.contains("Plan neu")), "{:?}", l3);
     }
 
     /// Kern 95: der Arbeiter des Zielgebaeudes verteidigt es (auch ausser Reichweite), und der Standplatz meidet Nahkaempfer
