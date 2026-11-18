@@ -247,6 +247,8 @@ pub struct Lage {
     pub melder: Vec<(i32, i32)>,
     /// Kern 72: Orte aller Feinde (jede Art, auch Arbeiter) und wilder Tiere - der Sammelpunkt haelt sammel_abstand davon (nur mit sammel_abstand > 0)
     pub feinde: Vec<(i32, i32)>,
+    /// Kern 75: Zellen, an denen eine Welle nicht weiterkam (Mauer, die die Wegkarte nicht als gesperrt zeigt) - fuer diese Gruppe unbegehbar
+    pub sperre: HashSet<(i32, i32)>,
 }
 
 #[derive(Clone, Debug)]
@@ -358,6 +360,9 @@ impl<'a, K: Karte> Rechner<'a, K> {
 
     /// Zelle begehbar: mehr als die Haelfte ihrer Felder (wie schussfeld.Gitter)
     pub(crate) fn zelle_frei(&mut self, c: (i32, i32)) -> bool {
+        if self.lage.sperre.contains(&c) {
+            return false; // Kern 75: hier kam eine Welle nicht weiter
+        }
         if let Some(&f) = self.frei.get(&c) {
             return f;
         }
@@ -962,6 +967,9 @@ pub struct Gruppe {
     mitglieder_gesehen: HashMap<i32, ((i32, (i32, i32), f64), i32)>,
     /// kleinster Abstand der Gruppenmitte zum Ziel im Angriff (Probe 50: die Gruppe lief 90 Felder zurueck, niemand merkte es)
     naechst: Option<(Ziel, i32, bool)>,
+    /// Kern 75: Takt, an dem die Welle dem Ziel zuletzt naeher kam, und die Zellen, an denen sie nicht weiterkam
+    naeher_t: i32,
+    pub sperre: HashSet<(i32, i32)>,
     pub phase: Phase,
     /// je Mitglied die zuletzt gegebene Kette und ihr Takt
     gegeben: HashMap<i32, (Vec<Auftrag>, i32)>,
@@ -1031,7 +1039,7 @@ impl Gruppe {
     pub fn neu(werte: Werte, haupt: i32, typ: i32, spieler: i32, auftraggeber: i32) -> Self {
         Gruppe { werte, typ, spieler, auftraggeber, haupt, plan: None, signatur: Vec::new(), plan_orte: HashMap::new(), gesehen: HashMap::new(), sammel_fest: None, mitglieder_gesehen: HashMap::new(), naechst: None, phase: Phase::Sammeln,
                  gegeben: HashMap::new(), jagd: 0, heim: None, ruhe_bis: -1, welle: None, naeher: HashMap::new(), sammel_fuer: None, kandidaten: HashSet::new(),
-                 am_ziel: false, mitglieder_zahl: 0, vorgaenger_frei: true, wartet_gemeldet: false, welle_start: None }
+                 am_ziel: false, mitglieder_zahl: 0, vorgaenger_frei: true, wartet_gemeldet: false, welle_start: None, naeher_t: 0, sperre: HashSet::new() }
     }
 
     pub fn lage_aus(welt: &Welt, w: &Werte, spieler: i32) -> Lage {
@@ -1109,7 +1117,7 @@ impl Gruppe {
         } else {
             Vec::new()
         };
-        Lage { schuetzen, haeuser, lord_wert, brand, melder, feinde }
+        Lage { schuetzen, haeuser, lord_wert, brand, melder, feinde, sperre: HashSet::new() }
     }
 
     /// Kern 73: die ganze Welle ist tot - verloren hat sie ihr ganzes Leben l0, vorhergesagt war l0 - rest; das Feuer der Gruppe wird ab jetzt
@@ -1141,6 +1149,7 @@ impl Gruppe {
         let mut log = Vec::new();
         self.am_ziel = false;
         let mut lage = Self::lage_aus(welt, &self.werte, self.spieler);
+        lage.sperre = self.sperre.clone();
         // Probe 43, Kern-Protokoll Takt 1105-1112: 17 und 18 Schuetzen im Wechsel, jeder Takt ein neuer Plan (6 ms). Ein Schuetze, der
         // weniger als weg_nach Takte fehlt, zaehlt weiter (wie spur.rs WEG_NACH: Einheiten fehlen der Liste fuer einen Takt)
         for sch in &lage.schuetzen {
@@ -1500,16 +1509,42 @@ impl Gruppe {
                     let n = mitglieder.len() as i32;
                     let mitte = (mitglieder.iter().map(|m| m.1 .0).sum::<i32>() / n, mitglieder.iter().map(|m| m.1 .1).sum::<i32>() / n);
                     let d = (mitte.0 - zo.0).abs().max((mitte.1 - zo.1).abs());
+                    let halb_ziel = match s.ziel {
+                        Ziel::Gebaeude(n) => lage.haeuser.get(&n).map_or(1, |h| self.werte.groesse.get(&h.typ).copied().unwrap_or(1) / 2 + 1),
+                        Ziel::Einheit(_) => 1,
+                    };
                     match self.naechst {
                         Some((z, best, gemeldet)) if z == s.ziel => {
                             if d < best {
                                 self.naechst = Some((z, d, false));
+                                self.naeher_t = tick;
+                            } else if tick - self.naeher_t >= self.werte.neu_nach && d > halb_ziel + self.werte.sammel_r {
+                                // Kern 75 (Lauf Rotkaeppchen Kern 74: die Speertraeger standen ab Takt ~2940 bei (266, 266) im Laufzustand und kamen
+                                // nicht weiter - eine Mauer, die die Wegkarte nicht als gesperrt zeigte; Daniel 21:18/21:23): die Welle kommt
+                                // neu_nach Takte nicht naeher - die naechsten zwei Zellen ihres Weges gelten fuer sie als gesperrt, sie plant drumherum
+                                let n = s.zellen.len();
+                                let i = (0..n.saturating_sub(1)).min_by_key(|&i| {
+                                    let m = r.mitte(s.zellen[i]);
+                                    (m.0 - mitte.0).abs().max((m.1 - mitte.1).abs())
+                                });
+                                if let Some(i) = i {
+                                    let neu: Vec<(i32, i32)> = s.zellen[(i + 1).min(n.saturating_sub(1))..(i + 3).min(n.saturating_sub(1))].to_vec(); // die Zellen vor der Welle, nicht ihre eigene
+                                    log.push(format!("gruppe tick {}: Welle kommt seit {} Takten nicht naeher (Mitte {:?}, {} Felder) - sperrt {:?}, plant neu",
+                                                     tick, tick - self.naeher_t, mitte, d, neu));
+                                    self.sperre.extend(neu);
+                                }
+                                self.naeher_t = tick;
+                                self.signatur.clear();
+                                return (Vec::new(), log);
                             } else if d > best + self.werte.sammel_r && !gemeldet {
                                 log.push(format!("gruppe tick {}: ENTFERNT SICH vom Ziel {:?}: Mitte {:?} jetzt {} Felder, schon {} Felder nah", tick, z, mitte, d, best));
                                 self.naechst = Some((z, best, true));
                             }
                         }
-                        _ => self.naechst = Some((s.ziel, d, false)),
+                        _ => {
+                            self.naechst = Some((s.ziel, d, false));
+                            self.naeher_t = tick;
+                        }
                     }
                 }
                 let mut kette: Vec<Auftrag> = r.wegpunkte(&s.zellen).into_iter().map(|p| Auftrag { art: LAUF, a: p.0, b: p.1 }).collect();
@@ -1750,7 +1785,7 @@ mod tests {
                 _ => {}
             }
         }
-        (Werte::lesen(&werte_text).unwrap(), Ausschnitt { x0, y0, link, geb }, Lage { schuetzen, haeuser, lord_wert: 0.0, brand: HashSet::new(), melder: Vec::new(), feinde: Vec::new() }, m, haupt, python)
+        (Werte::lesen(&werte_text).unwrap(), Ausschnitt { x0, y0, link, geb }, Lage { schuetzen, haeuser, lord_wert: 0.0, brand: HashSet::new(), melder: Vec::new(), feinde: Vec::new(), sperre: HashSet::new() }, m, haupt, python)
     }
 
     /// Mess-Werkzeug (Probe 57, Daniel 23:28 "Ja, Seite festlegen"): plant auf einer echten Runde und zeigt je Seite des Hauptziels das
@@ -2238,6 +2273,7 @@ mod tests {
             brand: HashSet::new(),
             melder: Vec::new(),
             feinde: Vec::new(),
+            sperre: HashSet::new(),
         };
         let mut r = Rechner::neu(&karte, &w, &lage, 2);
         assert_eq!(r.feuer_an(&[], (200, 200), None), 0.0);
@@ -2791,6 +2827,42 @@ bewaffnet 24
         let (_b, l) = g.takt(&welt, &karte, 7);
         assert!(l.iter().any(|z| z.contains("Plan neu")), "{:?}", l);
         assert!(!g.plan.as_ref().unwrap().schritte[0].zellen.contains(&c), "der neue Weg meidet die Mauer");
+    }
+
+    /// Kern 75 (Lauf Rotkaeppchen Kern 74: die Speertraeger standen ab Takt ~2940 bei (266, 266) im Laufzustand fest, die Wegkarte zeigte
+    /// keine Sperre): kommt die Welle neu_nach Takte nicht naeher, sperrt sie die naechsten Zellen ihres Weges und plant drumherum
+    #[test]
+    fn welle_kommt_nicht_weiter_sperrt_und_plant_neu_kern75() {
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let mut welt = Welt::neu();
+        welt.einheiten = vec![speer(10, 100, 100), speer(11, 100, 101)];
+        welt.gebaeude = vec![Gebaeude { nr: 7, besitzer: 1, typ: 19, x: 200, y: 200, leben: 300, ..Default::default() }];
+        let mut g = Gruppe::neu(werte(), 7, 24, 2, 5);
+        g.takt(&welt, &karte, 1);
+        let s = g.sammel_fest.unwrap();
+        for e in welt.einheiten.iter_mut() {
+            (e.x, e.y) = s;
+        }
+        for t in 2..5 {
+            g.takt(&welt, &karte, t);
+        }
+        assert_eq!(g.phase, Phase::Angriff);
+        for e in welt.einheiten.iter_mut() {
+            (e.x, e.y) = (150, 150);
+        }
+        g.signatur.clear();
+        g.takt(&welt, &karte, 5);
+        let alt = g.plan.as_ref().unwrap().schritte[0].zellen.clone();
+        // sie bleiben stehen (eine Mauer, die die Karte nicht zeigt)
+        let mut log = Vec::new();
+        for t in 6..6 + g.werte.neu_nach + 5 {
+            log.extend(g.takt(&welt, &karte, t).1);
+        }
+        assert!(log.iter().any(|z| z.contains("kommt seit")), "{:?}", log);
+        assert!(!g.sperre.is_empty());
+        let neu = g.plan.as_ref().unwrap().schritte[0].zellen.clone();
+        assert!(!neu.iter().any(|c| g.sperre.contains(c)), "der neue Weg meidet die Sperre {:?}: {:?}", g.sperre, neu);
+        assert_ne!(neu, alt);
     }
 
     #[test]
