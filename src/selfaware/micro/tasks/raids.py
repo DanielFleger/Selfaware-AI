@@ -212,6 +212,10 @@ class Brandtrupp:
     def einheiten(self, L):
         if getattr(self, "ohne_sklaven", False):     # 17.11.2026 20:13: die Sklaven fuehrt der Nahkampf-Raid (nahkampf.KANN)
             return set()
+        from selfaware.micro.tasks import nahkampf as _nk  # Kern 63: fuehrt der Kern die Sklaven als Gruppe, laesst der Brandtrupp sie
+
+        if SKLAVE in _nk.KERN_GRUPPE:
+            return set()
         return {n for n, e in L.items() if e["besitzer"] == self.sp and e["typ"] == SKLAVE and e.get("leben", 1) > 0}
 
     def moeglich(self, n, L, G):

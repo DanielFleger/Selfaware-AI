@@ -269,10 +269,18 @@ def erster_angriff(wann):
             wann, tick(), len(neu), neu, {n: nk.ziel.get(n) for n in neu}, "ja" if wf.kern is not None else "nein", time.time() - t0))
 
 
-_GRUPPE = {"ziel": None, "gemeldet": False, "ring": None, "version": None}
+_GRUPPEN = {}  # Kern 63: je Einheitenart {"ziel", "gemeldet", "ring", "version"}
 
 
 def gruppe_pruefen(k, L, G, wegfuehrungen=()):
+    """Kern 63: jede Art aus raid.GRUPPE_ARTEN als eigene Gruppe (Daniel 18.11.2026 19:21 "Ja, so bauen")."""
+    from selfaware.baukasten import raid as RB_a
+
+    for art in RB_a.GRUPPE_ARTEN:
+        _gruppe_pruefen_art(k, L, G, wegfuehrungen, art)
+
+
+def _gruppe_pruefen_art(k, L, G, wegfuehrungen, art):
     """Plan_Gruppenangriff.md (Daniel 17.11.2026 21:05 "Ja, in den Kern"): sobald der Kern mindestens raid.GRUPPE_AB meldet (die Probe laedt
     ihn erst nach dem Start), die Gruppe der Speertraeger setzen - der Kern plant und fuehrt sie dann jeden Takt. Erst wenn der Kern den
     Ring-Eintrag ANGENOMMEN hat (Ergebnis 1), laesst der Raid die Speertraeger los (nahkampf.KERN_GRUPPE) und die Wegfuehrung vergisst ihre
@@ -280,6 +288,7 @@ def gruppe_pruefen(k, L, G, wegfuehrungen=()):
     los, niemand fuehrte die Speertraeger). Die Version wird jedes Mal frisch gelesen (Probe 42: Kern 42 lief erst ab Takt 422)."""
     if k is None:
         return
+    _GRUPPE = _GRUPPEN.setdefault(art, {"ziel": None, "gemeldet": False, "ring": None, "version": None})
     if _GRUPPE["ziel"] is not None:
         # Probe 46/47: das Probe-Skript laedt einen neuen Kern erst nach dem Start - der neue Kern hat keine Gruppe; dann neu senden
         try:
@@ -314,20 +323,20 @@ def gruppe_pruefen(k, L, G, wegfuehrungen=()):
             _GRUPPE["version"] = getattr(w_v, "kern", 0) if w_v else 0
         except Exception:
             _GRUPPE["version"] = None
-        NK_g.KERN_GRUPPE.add(RB_g.SPEERTRAEGER)
+        NK_g.KERN_GRUPPE.add(art)
         los = []
         for wf_g in wegfuehrungen:
-            for n in [n for n in list(getattr(wf_g, "auftraege", {})) if L.get(n, {}).get("typ") == RB_g.SPEERTRAEGER]:
+            for n in [n for n in list(getattr(wf_g, "auftraege", {})) if L.get(n, {}).get("typ") == art]:
                 wf_g.loslassen(n)
                 los.append(n)
-        schreib("GRUPPE angenommen bei Takt %s: der Kern fuehrt alle Speertraeger, Hauptziel Kornspeicher %d; Wegfuehrung liess %s los" % (
-            tick(), ziel, sorted(set(los))))
+        schreib("GRUPPE angenommen bei Takt %s: der Kern fuehrt alle Einheiten der Art %d, Hauptziel Kornspeicher %d; Wegfuehrung liess %s los" % (
+            tick(), art, ziel, sorted(set(los))))
         return
     try:
         w = k.leitung.lesen()
         version = getattr(w, "kern", 0) if w else 0
         gesetzt = RB_g.gruppe_setzen(k.leitung, version, G, SP, BERGFRIED,
-                                     os.path.join(SPIEL, "ucp", "villagestudio", "gruppe_werte.txt"), KW_g.GRUPPE)
+                                     os.path.join(SPIEL, "ucp", "villagestudio", "gruppe_werte_%d.txt" % art), KW_g.GRUPPE, typ=art)
     except Exception as ex_g:
         schreib("GRUPPE nicht gesetzt: %r" % (ex_g,))
         return

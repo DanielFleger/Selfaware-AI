@@ -242,6 +242,8 @@ KARTE = {
             + _l("erster_angriff_uebergeben")
             + " "
             + _l("gruppe_pruefen")
+            + " "
+            + _l("_gruppe_pruefen_art")
             + " baukasten/gruppenplan.py",
             "kernweg raid_kern schnelle_steuerung",
         ),

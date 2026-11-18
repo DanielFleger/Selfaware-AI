@@ -445,7 +445,7 @@ class RaidEinsatz:
 
 
 GRUPPE_RING = 28  # Kern 43 (crates/samurai-kern/src/gruppe.rs): nr = Hauptziel (Gebaeude), a = Einheitentyp, b = Spieler; 0 = aufloesen
-GRUPPE_AB = 62  # Kern 62: gegenwehr (Lauf Rotkaeppchen); 61: Lord als Ziel, Folge lohnt bei Beute > Verlust (Warten zaehlt nicht); 60: Folge nach dem Hauptziel mit Gebaeudewerten, Rueckzug statt Stehen im Feuer; 59: Tausch-Rechnung (gold, eigen); 58: Pennerhof/Ausbildungsplaetze flach, neue Eichung (Probe 57); 57: Angriffsseite frei waehlbar, letzter Wegpunkt auf ihr (Probe 56); 56: Eichung fuers Stehen (eichung_steht), Jagd auf Schuetzen nach dem Hauptziel; 55: Gruppe spammt durch, jeder Laufbefehl durchgesetzt (Probe 54); 54: Wegpunkte auf begehbaren Feldern, Ketten nur vom Besitzer (Probe 53: Einheit 212); 53: ein Befehl beim Losgehen
+GRUPPE_AB = 63  # Kern 63: eine Gruppe je Einheitenart, Datei gruppe_werte_<art>.txt; 62: gegenwehr (Lauf Rotkaeppchen); 61: Lord als Ziel, Folge lohnt bei Beute > Verlust (Warten zaehlt nicht); 60: Folge nach dem Hauptziel mit Gebaeudewerten, Rueckzug statt Stehen im Feuer; 59: Tausch-Rechnung (gold, eigen); 58: Pennerhof/Ausbildungsplaetze flach, neue Eichung (Probe 57); 57: Angriffsseite frei waehlbar, letzter Wegpunkt auf ihr (Probe 56); 56: Eichung fuers Stehen (eichung_steht), Jagd auf Schuetzen nach dem Hauptziel; 55: Gruppe spammt durch, jeder Laufbefehl durchgesetzt (Probe 54); 54: Wegpunkte auf begehbaren Feldern, Ketten nur vom Besitzer (Probe 53: Einheit 212); 53: ein Befehl beim Losgehen
 KORNSPEICHER = 19
 SPEERTRAEGER = 24
 
@@ -462,7 +462,14 @@ def kornspeicher_ziel(G, sp, bergfried):
     )
 
 
-def gruppe_setzen(leitung, version, G, sp, bergfried, werte_pfad, auftraggeber):
+# Kern 63 (Daniel 18.11.2026 19:19 "es sollte niemals nur fuer eine einheit stimmen ... ausser spezielle regeln", 19:21 "Ja, so bauen"): die
+# Arten, die der Kern-Planer als Gruppe fuehrt - Speertraeger und Sklaven (Takt-Spur 18.11.: 41/59 Sklaven tot im Pfeilfeuer, gefuehrt vom
+# Nahkampf-Raid einzeln und trotz Gefahr). Weitere Arten folgen nach Toten: Assassinen (Sonderregel Unsichtbarkeit), Vorstoss, Feldzug
+SKLAVE = 71
+GRUPPE_ARTEN = (SPEERTRAEGER, SKLAVE)
+
+
+def gruppe_setzen(leitung, version, G, sp, bergfried, werte_pfad, auftraggeber, typ=None):
     """Plan_Gruppenangriff.md (Daniel 17.11.2026 20:45 "alle auf einen punkt und gebündelt vorgeschickt", 21:04 "je takt", 21:05 "Ja, in den
     Kern"): schreibt die Werte des Gruppenangriffs (gruppenplan.werte_text) und setzt im Kern die Gruppe der Speertraeger mit dem feindlichen
     Kornspeicher als Hauptziel - ab da plant und fuehrt der Kern sie jeden Takt. (Ziel, Ring-Nummer) - das Ergebnis des Rings prueft der
@@ -475,7 +482,10 @@ def gruppe_setzen(leitung, version, G, sp, bergfried, werte_pfad, auftraggeber):
         return None
     from selfaware.baukasten import gruppenplan as GP
 
+    typ = (
+        typ or SPEERTRAEGER
+    )  # Kern 63: eine Gruppe je Art (GRUPPE_ARTEN), Werte je Art in eigener Datei
     with open(werte_pfad, "w", encoding="utf-8", newline="\n") as f:
-        f.write(GP.werte_text(SPEERTRAEGER))
-    ring = leitung.auftrag(GRUPPE_RING, ziel, SPEERTRAEGER, sp, 0, 0, auftraggeber)
+        f.write(GP.werte_text(typ))
+    ring = leitung.auftrag(GRUPPE_RING, ziel, typ, sp, 0, 0, auftraggeber)
     return ziel, ring

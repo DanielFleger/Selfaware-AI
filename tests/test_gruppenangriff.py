@@ -26,14 +26,14 @@ G = {
 }
 
 
-def test_gruppe_erst_ab_kern_62_und_auf_den_naechsten_feindlichen_kornspeicher(tmp_path):
+def test_gruppe_erst_ab_kern_63_und_auf_den_naechsten_feindlichen_kornspeicher(tmp_path):
     # Kern 61 (Lauf Kriegsfuerst): erst ab ihm kennt der Kern lord - aeltere Kerne bekommen keine Gruppe
     k, pfad = FalscheLeitung(), tmp_path / "gruppe_werte.txt"
-    assert RB.gruppe_setzen(k, 61, G, 2, (100, 100), str(pfad), 5) is None
+    assert RB.gruppe_setzen(k, 62, G, 2, (100, 100), str(pfad), 5) is None
     assert k.auftraege == [] and not pfad.exists(), (
         "Probe 44: Kern 43 lehnte die Werte ab, Kern 44 behielt die alte Gruppe - erst ab 45 senden"
     )
-    assert RB.gruppe_setzen(k, 62, G, 2, (100, 100), str(pfad), 5) == (8, 71)
+    assert RB.gruppe_setzen(k, 63, G, 2, (100, 100), str(pfad), 5) == (8, 71)
     assert k.auftraege == [(28, 8, 24, 2, 5)]
     assert pfad.read_text(encoding="utf-8") == GP.werte_text(24)
 
@@ -100,7 +100,7 @@ def test_lenker_prueft_die_gruppe_in_der_eroeffnung_und_in_jeder_raid_runde():
     teil = text[i : text.index("\ndef ", i + 10)]
     assert teil.index("gruppe_pruefen(wf.kern") > teil.index("raid_kern(wf, 1, [])")
     assert "gruppe_pruefen(wegf.kern, L, G" in text
-    assert "leitung.lesen()" in text[text.index("def gruppe_pruefen") :], (
+    assert "leitung.lesen()" in text[text.index("def _gruppe_pruefen_art") :], (
         "Version frisch lesen (Probe 42: Kern erst ab Takt 422)"
     )
 
@@ -110,7 +110,7 @@ def test_raid_laesst_erst_los_wenn_der_kern_die_gruppe_angenommen_hat():
     text = pathlib.Path(workspace.ROOT, "src/selfaware/runtime/live/erstes_spiel.py").read_text(
         encoding="utf-8"
     )
-    teil = text[text.index("def gruppe_pruefen") :]
+    teil = text[text.index("def _gruppe_pruefen_art") :]
     teil = teil[: teil.index("\ndef ")]
     assert (
         teil.index("k.leitung.ergebnis(ring)")
@@ -123,7 +123,7 @@ def test_kern_loescht_die_gruppe_beim_partiewechsel():
     rs = pathlib.Path(workspace.ROOT, "crates/samurai-kern/src/lib.rs").read_text(encoding="utf-8")
     epoche = rs[rs.index("Ereignis::Epoche { von, nach } => {") :]
     epoche = epoche[: epoche.index("Ereignis::", 10)]
-    assert "z.gruppe.take()" in epoche and "z.bereit = None" in epoche
+    assert "z.gruppen.clear()" in epoche and "z.bereit = None" in epoche
 
 
 def test_neuer_kern_bekommt_die_gruppe_neu():
@@ -131,7 +131,7 @@ def test_neuer_kern_bekommt_die_gruppe_neu():
     text = pathlib.Path(workspace.ROOT, "src/selfaware/runtime/live/erstes_spiel.py").read_text(
         encoding="utf-8"
     )
-    teil = text[text.index("def gruppe_pruefen") :]
+    teil = text[text.index("def _gruppe_pruefen_art") :]
     teil = teil[: teil.index(chr(10) + "def ")]
     assert 'if v_jetzt == _GRUPPE["version"]' in teil and '_GRUPPE["ziel"] = None' in teil
 
@@ -141,7 +141,7 @@ def test_lenker_liest_die_annahme_gleich_nach_dem_senden():
     text = pathlib.Path(workspace.ROOT, "src/selfaware/runtime/live/erstes_spiel.py").read_text(
         encoding="utf-8"
     )
-    teil = text[text.index("def gruppe_pruefen") :]
+    teil = text[text.index("def _gruppe_pruefen_art") :]
     teil = teil[: teil.index(chr(10) + "def ")]
     gesendet = teil.index('_GRUPPE["ring"] = gesetzt')
     assert (
@@ -220,3 +220,23 @@ def test_der_lord_schlaegt_zurueck():
     assert "gegenwehr %d %g" % (EH.LORD, w.dps(EH.LORD, 24)[0]) in text
     assert "dps_gegen %d %g" % (EH.LORD, w.dps(24, EH.LORD)[0]) in text
     assert w.dps(EH.LORD, 24)[0] > 100, "gemessen 150 je Takt (Duell)"
+
+
+def test_sklaven_sind_eine_gruppe_wie_die_speertraeger(tmp_path):
+    # Kern 63 (Daniel 18.11. 19:19 "es sollte niemals nur fuer eine einheit stimmen", 19:21 "Ja, so bauen")
+    assert RB.SKLAVE in RB.GRUPPE_ARTEN and RB.SPEERTRAEGER in RB.GRUPPE_ARTEN
+    k, pfad = FalscheLeitung(), tmp_path / "gruppe_werte_71.txt"
+    assert RB.gruppe_setzen(k, RB.GRUPPE_AB, G, 2, (100, 100), str(pfad), 5, typ=RB.SKLAVE) == (
+        8,
+        71,
+    )
+    assert k.auftraege == [(28, 8, RB.SKLAVE, 2, 5)]
+    text = pfad.read_text(encoding="utf-8").splitlines()
+    assert "eigen 71" in text and "gold 71 10" in text
+
+
+def test_brandtrupp_laesst_die_sklaven_der_kerngruppe_los():
+    from selfaware.micro.tasks import raids as RA
+
+    quelle = open(RA.__file__, encoding="utf-8").read()
+    assert "if SKLAVE in _nk.KERN_GRUPPE:" in quelle
