@@ -66,6 +66,17 @@ pub struct Werte {
     /// Kern 68 (Daniel 18.11. 19:52 "die sollten dann spaeter nachkommen", 20:21 "Ja, dann Laeufe" auf "die Sklaven gehen los, sobald die
     /// Speertraeger am Kornspeicher stehen"): diese Art geht erst los, wenn die Welle der Art folgt_auf am Ziel steht; 0 = sofort
     pub folgt_auf: i32,
+    /// Kern 72 (Daniel 18.11. 21:00 "beim kornspeicher eigentlich immer durchspammen ich wuerde das eigentlich bei allem sagen ... wenn man sich
+    /// aufhaelt mit bogenschuetzen wird man von anderen bogenschuetzen/nahkaempfern oder bauern getoetet"): Schuetzen sind kein Ziel - nur
+    /// Gebaeude und der Lord; unterwegs wird durchgespammt
+    pub kein_schuetzenziel: bool,
+    /// Kern 72 (Daniel 21:00 "sklaven sammeln sich ... an einem platz wo man ganz einfach als bogenschuetze draufschiessen kann"): der Sammelpunkt
+    /// liegt nicht naeher als sammel_abstand an einem Feind (auch Arbeiter, Wild) und ausserhalb der Gefahrenweite jedes Schuetzen
+    pub sammel_abstand: f64,
+    /// Kern 72: Gefahrenweite je Schuetzenart (spielwerte.gefahr: Erfassen + Weg waehrend des Zielens, gemessen)
+    pub gefahr: HashMap<i32, f64>,
+    /// Kern 72 (Daniel 21:01 "die sklaven kapieren nicht dass woelfe da sind"): wilde Tiere, die angreifen - zaehlen als Feind fuer den Sammelpunkt
+    pub wild: HashSet<i32>,
     /// Kern 59 (Daniel 23:47 "Ja, bauen" - Tausch-Rechnung): Goldpreis je Einheitenart (aus dem Spiel gelesen, gruppenplan.werte_text) und
     /// die eigene Art der Gruppe; ohne beide zaehlen getoetete Gegner nichts
     pub gold: HashMap<i32, f64>,
@@ -169,6 +180,14 @@ impl Werte {
                     w.wert_gebaeude.insert(f(1)? as i32, f(2)?);
                 }
                 "folgt_auf" => w.folgt_auf = f(1)? as i32,
+                "kein_schuetzenziel" => w.kein_schuetzenziel = f(1)? != 0.0,
+                "sammel_abstand" => w.sammel_abstand = f(1)?,
+                "gefahr" => {
+                    w.gefahr.insert(f(1)? as i32, f(2)?);
+                }
+                "wild" => {
+                    w.wild.insert(f(1)? as i32);
+                }
                 "kein_folgeziel" => {
                     w.kein_folgeziel.insert(f(1)? as i32);
                 }
@@ -219,6 +238,8 @@ pub struct Lage {
     pub brand: HashSet<(i32, i32)>,
     /// Kern 65: Orte der feindlichen Einheiten, die eine unsichtbare Gruppe verraten (nur mit Werte::sicht > 0)
     pub melder: Vec<(i32, i32)>,
+    /// Kern 72: Orte aller Feinde (jede Art, auch Arbeiter) und wilder Tiere - der Sammelpunkt haelt sammel_abstand davon (nur mit sammel_abstand > 0)
+    pub feinde: Vec<(i32, i32)>,
 }
 
 #[derive(Clone, Debug)]
@@ -443,6 +464,17 @@ impl<'a, K: Karte> Rechner<'a, K> {
         if brennt { self.w.brand * self.koepfe } else { 0.0 }
     }
 
+    /// Kern 72: liegt p fuer einen Sammelpunkt zu nah am Feind - in der Gefahrenweite eines lebenden Schuetzen oder naeher als sammel_abstand an
+    /// irgendeinem Feind oder wilden Tier
+    fn sammel_gefahr(&self, tot: &[i32], p: (i32, i32)) -> bool {
+        let d2 = |a: (i32, i32)| ((a.0 - p.0).pow(2) + (a.1 - p.1).pow(2)) as f64;
+        let schuetze = self.lage.schuetzen.iter().any(|s| {
+            tot.binary_search(&s.nr).is_err() && self.w.gefahr.get(&s.typ).is_some_and(|g| d2(s.ort) <= g * g)
+        });
+        let a = self.w.sammel_abstand;
+        schuetze || (a > 0.0 && self.lage.feinde.iter().any(|f| d2(*f) <= a * a))
+    }
+
     fn in_box(&self, c: (i32, i32)) -> bool {
         c.0 >= self.box_.0 && c.0 <= self.box_.2 && c.1 >= self.box_.1 && c.1 <= self.box_.3
     }
@@ -644,7 +676,7 @@ impl<'a, K: Karte> Rechner<'a, K> {
                 sammel = self.ziel_feld(zellen[0]);
                 for &c in &zellen {
                     let m = self.mitte(c);
-                    if self.feuer_an(&tot, m, None) + self.brand_an(m) > 0.0 {
+                    if self.feuer_an(&tot, m, None) + self.brand_an(m) > 0.0 || self.sammel_gefahr(&tot, m) {
                         break;
                     }
                     sammel = self.ziel_feld(c);
@@ -724,6 +756,7 @@ impl<'a, K: Karte> Rechner<'a, K> {
             .iter()
             .copied()
             .filter(|s| s.erreichbar && self.karte.erreichbar(self.spieler, start, s.ort) && haupt_z != Ziel::Einheit(s.nr))
+            .filter(|s| !self.w.kein_schuetzenziel || s.typ == self.w.lord) // Kern 72: durchspammen, nur der Lord bleibt Ziel
             .collect();
         let mut punkte = vec![start, ziel];
         punkte.extend(self.lage.schuetzen.iter().map(|s| s.ort));
@@ -1057,7 +1090,16 @@ impl Gruppe {
         } else {
             Vec::new()
         };
-        Lage { schuetzen, haeuser, lord_wert, brand, melder }
+        let feinde = if w.sammel_abstand > 0.0 {
+            welt.einheiten
+                .iter()
+                .filter(|e| e.leben > 0 && e.zustand != 0 && (feind(e.besitzer as i32) || w.wild.contains(&(e.typ as i32))))
+                .map(|e| (e.x, e.y))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        Lage { schuetzen, haeuser, lord_wert, brand, melder, feinde }
     }
 
     fn mitglieder(&self, welt: &Welt) -> Vec<(i32, (i32, i32), f64)> {
@@ -1198,6 +1240,7 @@ impl Gruppe {
                 .schuetzen
                 .iter()
                 .filter(|s| s.erreichbar && karte.erreichbar(self.spieler, mitte, s.ort))
+                .filter(|s| !self.werte.kein_schuetzenziel || s.typ == self.werte.lord) // Kern 72: durchspammen
                 .map(|s| Ziel::Einheit(s.nr))
                 .collect();
             ziele.extend(
@@ -1627,7 +1670,7 @@ mod tests {
                 _ => {}
             }
         }
-        (Werte::lesen(&werte_text).unwrap(), Ausschnitt { x0, y0, link, geb }, Lage { schuetzen, haeuser, lord_wert: 0.0, brand: HashSet::new(), melder: Vec::new() }, m, haupt, python)
+        (Werte::lesen(&werte_text).unwrap(), Ausschnitt { x0, y0, link, geb }, Lage { schuetzen, haeuser, lord_wert: 0.0, brand: HashSet::new(), melder: Vec::new(), feinde: Vec::new() }, m, haupt, python)
     }
 
     /// Mess-Werkzeug (Probe 57, Daniel 23:28 "Ja, Seite festlegen"): plant auf einer echten Runde und zeigt je Seite des Hauptziels das
@@ -2114,6 +2157,7 @@ mod tests {
             lord_wert: 0.0,
             brand: HashSet::new(),
             melder: Vec::new(),
+            feinde: Vec::new(),
         };
         let mut r = Rechner::neu(&karte, &w, &lage, 2);
         assert_eq!(r.feuer_an(&[], (200, 200), None), 0.0);
@@ -2517,6 +2561,38 @@ mod tests {
         neu.sort();
         assert_eq!(neu, vec![10, 11], "beide bekommen einen neuen Weg");
         assert_eq!(g.phase, Phase::Sammeln);
+    }
+
+    /// Kern 72 (Daniel 18.11. 21:00/21:01): Schuetzen sind kein Ziel mehr (durchspammen), der Sammelpunkt liegt ausserhalb der Gefahrenweite
+    /// jedes Schuetzen und mindestens sammel_abstand von jedem Feind und wilden Tier (Lauf Rotkaeppchen Kern 71: am Sammelpunkt (266, 274)
+    /// 48 Treffer-Zeilen bei Sklaven - Assassinen, Bogenschuetzen, Arbeiter, Speertraeger)
+    #[test]
+    fn durchspammen_und_sammelpunkt_ausser_gefahr_kern72() {
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let mut welt = Welt::neu();
+        welt.einheiten = (0..7).map(|i| speer(10 + i, 100, 100 + i)).collect();
+        welt.einheiten.push(Einheit { leben: 300, ..bogen(50, 185, 185) }); // schwacher Schuetze am Weg
+        welt.einheiten.push(Einheit { nr: 60, besitzer: 0, typ: 45, x: 150, y: 150, leben: 5000, zustand: 1, ..Default::default() }); // Wolf
+        welt.gebaeude = vec![Gebaeude { nr: 7, besitzer: 1, typ: 19, x: 200, y: 200, leben: 300, ..Default::default() }];
+        let m: Vec<_> = welt.einheiten.iter().filter(|e| e.besitzer == 2).map(|e| (e.nr, (e.x, e.y), e.leben as f64)).collect();
+        let plane = |w: &Werte| {
+            let lage = Gruppe::lage_aus(&welt, w, 2);
+            let mut r = Rechner::neu(&karte, w, &lage, 2);
+            r.planen(&m, 7).into_iter().next().unwrap()
+        };
+        let alt = plane(&werte());
+        assert!(alt.folge.contains(&Ziel::Einheit(50)), "ohne Schalter jagt die Gruppe den schwachen Schuetzen: {}", alt.text());
+        let w = Werte::lesen(&(werte_text() + "kein_schuetzenziel 1
+sammel_abstand 25
+gefahr 22 44
+wild 45
+")).unwrap();
+        let neu = plane(&w);
+        assert!(!neu.folge.iter().any(|z| matches!(z, Ziel::Einheit(_))), "durchspammen: kein Schuetze als Ziel: {}", neu.text());
+        let d = |a: (i32, i32), b: (i32, i32)| (((a.0 - b.0).pow(2) + (a.1 - b.1).pow(2)) as f64).sqrt();
+        assert!(d(neu.sammel, (185, 185)) > 44.0, "Sammelpunkt {:?} ausserhalb der Gefahrenweite des Schuetzen", neu.sammel);
+        assert!(d(neu.sammel, (150, 150)) > 25.0, "Sammelpunkt {:?} mindestens 25 Felder vom Wolf", neu.sammel);
+        assert!(d(alt.sammel, (185, 185)) <= 44.0 || d(alt.sammel, (150, 150)) <= 25.0, "Gegenprobe: ohne die Werte lag er naeher: {:?}", alt.sammel);
     }
 
     #[test]

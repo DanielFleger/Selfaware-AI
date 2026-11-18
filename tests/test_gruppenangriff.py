@@ -26,14 +26,14 @@ G = {
 }
 
 
-def test_gruppe_erst_ab_kern_68_und_auf_den_naechsten_feindlichen_kornspeicher(tmp_path):
-    # Kern 68: erst ab ihm kennt der Kern die Werte-Zeile folgt_auf - aeltere Kerne lehnen die Werte ab und bekommen keine Gruppe
+def test_gruppe_erst_ab_kern_72_und_auf_den_naechsten_feindlichen_kornspeicher(tmp_path):
+    # Kern 72: erst ab ihm kennt der Kern die Werte-Zeilen kein_schuetzenziel/sammel_abstand/gefahr/wild - aeltere lehnen sie ab
     k, pfad = FalscheLeitung(), tmp_path / "gruppe_werte.txt"
-    assert RB.gruppe_setzen(k, 67, G, 2, (100, 100), str(pfad), 5) is None
+    assert RB.gruppe_setzen(k, 71, G, 2, (100, 100), str(pfad), 5) is None
     assert k.auftraege == [] and not pfad.exists(), (
         "Probe 44: Kern 43 lehnte die Werte ab, Kern 44 behielt die alte Gruppe - erst ab 45 senden"
     )
-    assert RB.gruppe_setzen(k, 68, G, 2, (100, 100), str(pfad), 5) == (8, 71)
+    assert RB.gruppe_setzen(k, 72, G, 2, (100, 100), str(pfad), 5) == (8, 71)
     assert k.auftraege == [(28, 8, 24, 2, 5)]
     assert pfad.read_text(encoding="utf-8") == GP.werte_text(24)
 
@@ -316,3 +316,14 @@ def test_sklaven_folgen_auf_die_speertraeger_kern68():
     # Speertraeger-Welle am Ziel steht; die anderen Arten folgen keinem
     assert "folgt_auf 24" in GP.werte_text(71).splitlines()
     assert "folgt_auf 0" in GP.werte_text(24).splitlines() and "folgt_auf 0" in GP.werte_text(73).splitlines()
+
+
+def test_durchspammen_und_sammelabstand_in_den_werten_kern72():
+    # Kern 72 (Daniel 18.11.2026 21:00/21:01): fuer jede Art kein Schuetzenziel, Sammelpunkt 25 Felder weg von Feinden und Wild (Wolf, Baer)
+    # und ausserhalb der gemessenen Gefahrenweite der Schuetzen
+    from selfaware.services import spielwerte as SW
+
+    for art in (24, 71, 73):
+        z = GP.werte_text(art).splitlines()
+        assert "kein_schuetzenziel 1" in z and "sammel_abstand 25" in z and "wild 45" in z and "wild 47" in z
+        assert "gefahr 22 %g" % SW.gefahr(22) in z

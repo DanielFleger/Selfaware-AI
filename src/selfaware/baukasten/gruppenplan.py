@@ -49,6 +49,13 @@ UNSICHTBAR = {73: SI.SICHT / 8}
 # Kern 68 (Daniel 18.11.2026 19:52 "gleiches bei den sklaven die sollten dann spaeter nachkommen", 20:21 "Ja, dann Laeufe" auf "die Sklaven
 # gehen los, sobald die Speertraeger am Kornspeicher stehen"): Art -> Art, deren Welle erst am Ziel stehen muss
 FOLGT_AUF = {71: 24}
+# Kern 72 (Daniel 18.11.2026 21:00 "beim kornspeicher eigentlich immer durchspammen ich wuerde das eigentlich bei allem sagen", "sklaven sammeln
+# sich ... an einem platz wo man ganz einfach als bogenschuetze draufschiessen kann bitte fixe beides"; 21:01 "die sklaven kapieren nicht dass
+# woelfe da sind"): Schuetzen sind fuer keine Art ein Ziel (nur Gebaeude und Lord); der Sammelpunkt haelt die Gefahrenweite jedes Schuetzen
+# (spielwerte.gefahr) und SAMMEL_ABSTAND zu jedem Feind und wilden Tier. SAMMEL_ABSTAND = groesster Verfolgungsradius (sicht.HALTUNG_RADIUS,
+# gemessen L77: Truppen in Angriffshaltung laufen jedem Feind bis 200 Feinmass = 25 Felder nach). WILD: Wolf 45, Baer 47 (enums) - greifen an
+WILD = (45, 47)
+SAMMEL_ABSTAND = max(SI.HALTUNG_RADIUS.values())
 
 
 def _gold():
@@ -430,6 +437,8 @@ def werte_text(typ=24, wissen=None):
         "brand %g" % BRAND,
         "sicht %g" % UNSICHTBAR.get(typ, 0),
         "folgt_auf %d" % FOLGT_AUF.get(typ, 0),
+        "kein_schuetzenziel 1",
+        "sammel_abstand %g" % SAMMEL_ABSTAND,
         "lord %d"
         % _lord_art(),  # Kern 61: der Lord als Ziel der Gruppe (UT_LORD), Wert = alles, was mit ihm faellt
         "tempo %g" % SW.takte_je_feld(typ, "trupp"),
@@ -461,6 +470,11 @@ def werte_text(typ=24, wissen=None):
     z.append("dps_gegen 0 %g" % WK.DPS_ERSATZ)
     if typ in UNSICHTBAR:
         z += ["waehlbar %d" % t for t in sorted(SI.WAEHLBAR)]
+    z += ["wild %d" % t for t in WILD]
+    for st in sorted(SI.REICHWEITE):
+        g = SW.gefahr(st)
+        if g is not None:
+            z.append("gefahr %d %g" % (st, g))
     z += ["erhoeht %d" % t for t in sorted(SI.ERHOEHT)]
     z += ["flach %d" % t for t in sorted(SI.FLACH)]
     z += ["gold %d %g" % (t, g) for t, g in sorted(GOLD.items())]
