@@ -801,6 +801,32 @@ impl<'a, K: Karte> Rechner<'a, K> {
         (beste, ohne)
     }
 
+    /// Kern 64 (Lauf Kriegsfuerst 18.11. 19:29, Daniel 19:38 "Ja, fixen"): Laufkette von start nach ziel um das Feuer herum - Wegpunkte der
+    /// Wegsuche (Feuer je Feld, wie der Angriffsweg), am Ende das Ziel selbst. Vorher gingen Sammeln und Rueckzug als ein einziger Laufbefehl:
+    /// das Spiel nahm den geraden Weg, Sklave 264 lief von (267, 283) mitten durch die Bogenschuetzen zum Sammelpunkt und starb (Takt 7964)
+    pub fn laufkette(&mut self, start: (i32, i32), ziel: (i32, i32)) -> Vec<Auftrag> {
+        // Rahmen der Suche: rand plus die groesste Reichweite der Schuetzen (aus den Spielwerten) - sonst kann der Weg das Feuer nicht
+        // verlassen (Test kern64: Reichweite 40, rand 30, der Umweg blieb im Feuer)
+        let reich = self.lage.schuetzen.iter().filter_map(|s| self.w.schuetze.get(&s.typ).map(|x| x.0.ceil() as i32)).max().unwrap_or(0);
+        let (r, z) = (self.w.rand + reich, self.w.zelle);
+        let mut punkte = vec![start, ziel];
+        punkte.extend(self.lage.schuetzen.iter().map(|s| s.ort));
+        self.box_ = (
+            (punkte.iter().map(|p| p.0).min().unwrap() - r).max(0) / z,
+            (punkte.iter().map(|p| p.1).min().unwrap() - r).max(0) / z,
+            (punkte.iter().map(|p| p.0).max().unwrap() + r).min(399) / z,
+            (punkte.iter().map(|p| p.1).max().unwrap() + r).min(399) / z,
+        );
+        self.wege.clear();
+        let zz = self.zelle_von(ziel);
+        let mut kette: Vec<Auftrag> = match self.weg_zu(&[], start, &[zz], 0.0) {
+            Some((zellen, _, _)) => self.wegpunkte(&zellen).into_iter().map(|p| Auftrag { art: LAUF, a: p.0, b: p.1 }).collect(),
+            None => Vec::new(),
+        };
+        kette.push(Auftrag { art: LAUF, a: ziel.0, b: ziel.1 });
+        kette
+    }
+
     /// Wegpunkte einer Zellfolge: Zellmitten, wo die Richtung wechselt, hoechstens alle wegpunkt_abstand Felder einer
     pub fn wegpunkte(&self, zellen: &[(i32, i32)]) -> Vec<(i32, i32)> {
         let mut aus = Vec::new();
@@ -1049,12 +1075,14 @@ impl Gruppe {
                                      self.heim));
                     let mut befehle = Vec::new();
                     if let Some(h) = self.heim {
-                        let kette = vec![Auftrag { art: LAUF, a: h.0, b: h.1 }];
+                        // Kern 64: auch der Rueckzug um das Feuer herum, je Mitglied von seinem Ort
+                        let ziel = Auftrag { art: LAUF, a: h.0, b: h.1 };
                         for m in &mitglieder {
                             let weit = (m.1 .0 - h.0).abs().max((m.1 .1 - h.1).abs()) > self.werte.sammel_r;
-                            if weit && self.gegeben.get(&m.0).is_none_or(|(k, _)| *k != kette) {
+                            if weit && self.gegeben.get(&m.0).is_none_or(|(k, _)| k.last() != Some(&ziel)) {
+                                let kette = r.laufkette(m.1, h);
                                 self.gegeben.insert(m.0, (kette.clone(), tick));
-                                befehle.push((m.0, kette.clone(), false));
+                                befehle.push((m.0, kette, false));
                             }
                         }
                     }
@@ -1120,7 +1148,7 @@ impl Gruppe {
             }
         }
         let plan = self.plan.as_ref().unwrap();
-        let r = Rechner::neu(karte, &self.werte, &lage, self.spieler);
+        let mut r = Rechner::neu(karte, &self.werte, &lage, self.spieler);
         let mut befehle = Vec::new();
         if self.phase == Phase::Sammeln {
             let sammel = *self.sammel_fest.get_or_insert(plan.sammel);
@@ -1152,10 +1180,14 @@ impl Gruppe {
                                  if lange { " (Wartezeit um)" } else { "" }, plan.folge));
                 return (Vec::new(), log);
             } else {
-                let kette = vec![Auftrag { art: LAUF, a: sammel.0, b: sammel.1 }];
                 for m in &mitglieder {
                     if (m.1 .0 - sammel.0).abs().max((m.1 .1 - sammel.1).abs()) > self.werte.sammel_r {
-                        befehle.push((m.0, kette.clone()));
+                        // Kern 64: der Weg zum Sammelpunkt um das Feuer herum, je Mitglied von seinem Ort - nicht mehr ein Laufbefehl auf geradem Weg
+                        let kette = match self.gegeben.get(&m.0) {
+                            Some((k, _)) if k.last() == Some(&Auftrag { art: LAUF, a: sammel.0, b: sammel.1 }) => k.clone(),
+                            _ => r.laufkette(m.1, sammel),
+                        };
+                        befehle.push((m.0, kette));
                     }
                 }
             }
@@ -1888,7 +1920,7 @@ mod tests {
         assert_ne!(g2.sammel_fest, Some((20, 20)));
         g.plan.as_mut().unwrap().sammel = (s.0 + 20, s.1 + 20);
         let (b2b, _) = g.takt(&welt, &karte, 2);
-        assert!(b2b.iter().all(|(_, k, _)| k[0] == Auftrag { art: LAUF, a: s.0, b: s.1 }), "Sammelpunkt fest: {:?}", b2b);
+        assert!(b2b.iter().all(|(_, k, _)| k.last() == Some(&Auftrag { art: LAUF, a: s.0, b: s.1 })), "Sammelpunkt fest: {:?}", b2b);
         // Probe 45: ein anderer Befehl kam dazwischen - wer nach nachsehen Takten nicht zum Sammelpunkt laeuft, bekommt ihn noch einmal
         for e in welt.einheiten.iter_mut().filter(|e| e.besitzer == 2) {
             e.laufx = s.0 as i16;
@@ -1982,9 +2014,53 @@ mod tests {
         let t8 = 23 + g.werte.weg_nach;
         let (b8, log8) = g.takt(&welt, &karte, t8);
         assert!(log8.iter().any(|z| z.contains("kein lohnendes Ziel")), "{:?}", log8);
-        assert!(!b8.is_empty() && b8.iter().all(|(_, k, _)| k == &vec![Auftrag { art: LAUF, a: heim.0, b: heim.1 }]), "{:?}", b8);
+        // Kern 64: die Kette endet am Sammelpunkt vom Losgehen (davor die Wegpunkte um das Feuer herum)
+        assert!(!b8.is_empty() && b8.iter().all(|(_, k, _)| k.last() == Some(&Auftrag { art: LAUF, a: heim.0, b: heim.1 })), "{:?}", b8);
         let (b9, log9) = g.takt(&welt, &karte, t8 + 1);
         assert!(b9.is_empty() && log9.is_empty(), "Ruhe: {:?} {:?}", b9, log9);
+    }
+
+    /// Kern 64 (Lauf Kriegsfuerst 18.11.: Sklave 264 lief mit einem einzigen Laufbefehl von (267, 283) gerade durch die Bogenschuetzen zum
+    /// Sammelpunkt und starb): der Weg zum Sammelpunkt und der Rueckzug gehen um das Feuer herum
+    #[test]
+    fn sammeln_und_rueckzug_laufen_um_das_feuer_herum_kern64() {
+        let w = werte();
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let mut welt = Welt::neu();
+        welt.einheiten.push(bogen(50, 160, 100));
+        let lage = Gruppe::lage_aus(&welt, &w, 2);
+        let mut r = Rechner::neu(&karte, &w, &lage, 2);
+        let (start, ziel) = ((100, 100), (220, 100));
+        let kette = r.laufkette(start, ziel);
+        assert_eq!(kette.last(), Some(&Auftrag { art: LAUF, a: ziel.0, b: ziel.1 }));
+        assert!(kette.len() > 1, "nicht mehr ein Laufbefehl auf geradem Weg: {:?}", kette);
+        // Feuer entlang des Weges (je Feld, Schachbrett-Schritte wie im Spiel): um den Schuetzen herum weniger als geradeaus
+        let mut feuer = |punkte: &[(i32, i32)]| -> f64 {
+            let mut summe = 0.0;
+            for p in punkte.windows(2) {
+                let (mut x, mut y) = p[0];
+                while (x, y) != p[1] {
+                    x += (p[1].0 - x).signum();
+                    y += (p[1].1 - y).signum();
+                    summe += r.feuer_an(&[], (x, y), None);
+                }
+            }
+            summe
+        };
+        let mut umweg = vec![start];
+        umweg.extend(kette.iter().map(|a| (a.a, a.b)));
+        let (f_gerade, f_umweg) = (feuer(&[start, ziel]), feuer(&umweg));
+        assert!(f_umweg < 0.5 * f_gerade, "Umweg {:.0} gegen geradeaus {:.0}: {:?}", f_umweg, f_gerade, kette);
+        // im Takt: die Gruppe sammelt hinter dem Schuetzen - jedes Mitglied bekommt seine Kette um das Feuer herum
+        let mut welt2 = Welt::neu();
+        welt2.einheiten = (0..7).map(|i| speer(10 + i, 100, 100 + i)).collect();
+        welt2.einheiten.push(bogen(50, 300, 300));
+        welt2.gebaeude = vec![Gebaeude { nr: 7, besitzer: 1, typ: 19, x: 300, y: 330, leben: 300, ..Default::default() }];
+        let mut g = Gruppe::neu(werte(), 7, 24, 2, 5);
+        let (b, log) = g.takt(&welt2, &karte, 1);
+        assert_eq!(g.phase, Phase::Sammeln, "{:?}", log);
+        let s = g.plan.as_ref().unwrap().sammel;
+        assert!(!b.is_empty() && b.iter().all(|(_, k, _)| k.last() == Some(&Auftrag { art: LAUF, a: s.0, b: s.1 })), "{:?}", b);
     }
 
     #[test]
