@@ -285,6 +285,8 @@ pub struct Lage {
     pub sperre: HashSet<(i32, i32)>,
     /// Kern 83: feindliche Nahkaempfer (Arten mit Werte::nahkampf) - Ort, Leben, Art
     pub nah: Vec<Schuetze>,
+    /// Kern 95: Arbeitsplatz (Gebaeude-Nummer) je feindlichem Nahkaempfer - ein Arbeiter verteidigt sein eigenes Gebaeude
+    pub platz: HashMap<i32, i32>,
 }
 
 #[derive(Clone, Debug)]
@@ -687,7 +689,8 @@ impl<'a, K: Karte> Rechner<'a, K> {
                 let nd = if am_ziel {
                     // am Ziel: die Gruppe steht auf c und arbeitet dort
                     let m = self.mitte(c);
-                    d + (self.feuer_an(tot, m, None) * self.w.steht() + self.brand_an(m)) * arbeit + self.zeitwert * tz + EPS
+                    // Kern 95: auch Nahkaempfer am Standplatz (vorher nur Feuer und Brand - die Gruppe stand auf der Seite der Arbeiter)
+                    d + (self.feuer_an(tot, m, None) * self.w.steht() + self.brand_an(m) + self.nah_an(tot, m)) * arbeit + self.zeitwert * tz + EPS
                 } else {
                     d + (k + self.zeitwert) * tz + EPS
                 };
@@ -821,7 +824,10 @@ impl<'a, K: Karte> Rechner<'a, K> {
                     let r = self.w.nah_r.get(&e.typ).copied().unwrap_or(self.w.nah_reichweite); // Kern 94
                     let in_r = |p: (i32, i32)| (((e.ort.0 - p.0).pow(2) + (e.ort.1 - p.1).pow(2)) as f64) <= r * r;
                     let mut zeit = wege.iter().filter(|p| in_r(**p)).count() as f64 * tz;
-                    if in_r(stand) {
+                    // Kern 95: wer am Zielgebaeude arbeitet, verteidigt es - er kommt an jeden Standplatz (gemessen: Holzfaeller 223 griff den
+                    // Speertraeger an seiner Huette 66 an)
+                    let verteidigt = matches!(k, Ziel::Gebaeude(g) if self.lage.platz.get(&e.nr) == Some(&g));
+                    if in_r(stand) || verteidigt {
                         zeit += arbeit;
                     }
                     if zeit <= 0.0 {
@@ -1308,7 +1314,15 @@ impl Gruppe {
             .filter(|e| feind(e.besitzer as i32) && e.leben > 0 && e.zustand != 0 && w.nahkampf.contains_key(&(e.typ as i32)))
             .map(|e| Schuetze { nr: e.nr, typ: e.typ as i32, ort: (e.x, e.y), leben: e.leben as f64, erreichbar: true })
             .collect();
-        Lage { schuetzen, haeuser, lord_wert, brand, melder, feinde, sperre: HashSet::new(), nah }
+        // Kern 95 (Lauf Rotkaeppchen Kern 94, Takt 2647-3163: Speertraeger 219 griff Holzfaellerhuette 66 an, Holzfaeller 223 (Arbeitsplatz 66,
+        // 10000 Leben) ging auf ihn los - 219 verlor 8000 Leben): wer wo arbeitet
+        let platz = welt
+            .einheiten
+            .iter()
+            .filter(|e| feind(e.besitzer as i32) && e.leben > 0 && e.arbeitsplatz > 0 && w.nahkampf.contains_key(&(e.typ as i32)))
+            .map(|e| (e.nr, e.arbeitsplatz as i32))
+            .collect();
+        Lage { schuetzen, haeuser, lord_wert, brand, melder, feinde, sperre: HashSet::new(), nah, platz }
     }
 
     /// Kern 73: die ganze Welle ist tot - verloren hat sie ihr ganzes Leben l0, vorhergesagt war l0 - rest; das Feuer der Gruppe wird ab jetzt
@@ -2285,7 +2299,7 @@ mod tests {
                 _ => {}
             }
         }
-        (Werte::lesen(&werte_text).unwrap(), Ausschnitt { x0, y0, link, geb }, Lage { schuetzen, haeuser, lord_wert: 0.0, brand: HashSet::new(), melder: Vec::new(), feinde: Vec::new(), sperre: HashSet::new(), nah: Vec::new() }, m, haupt, python)
+        (Werte::lesen(&werte_text).unwrap(), Ausschnitt { x0, y0, link, geb }, Lage { schuetzen, haeuser, lord_wert: 0.0, brand: HashSet::new(), melder: Vec::new(), feinde: Vec::new(), sperre: HashSet::new(), nah: Vec::new(), platz: HashMap::new() }, m, haupt, python)
     }
 
     /// Mess-Werkzeug (Probe 57, Daniel 23:28 "Ja, Seite festlegen"): plant auf einer echten Runde und zeigt je Seite des Hauptziels das
@@ -2780,6 +2794,7 @@ mod tests {
             feinde: Vec::new(),
             sperre: HashSet::new(),
             nah: Vec::new(),
+            platz: HashMap::new(),
         };
         let mut r = Rechner::neu(&karte, &w, &lage, 2);
         assert_eq!(r.feuer_an(&[], (200, 200), None), 0.0);
@@ -3869,5 +3884,35 @@ nah_reichweite 25
         let r = Rechner::neu(&karte, &w, &lage, 2);
         assert_eq!(r.nah_an(&[], (152, 150)), 20.0, "2 Felder: in Reichweite");
         assert_eq!(r.nah_an(&[], (160, 150)), 0.0, "10 Felder: ausserhalb (nicht 25)");
+    }
+
+    /// Kern 95: der Arbeiter des Zielgebaeudes verteidigt es (auch ausser Reichweite), und der Standplatz meidet Nahkaempfer
+    #[test]
+    fn arbeiter_verteidigt_sein_gebaeude_kern95() {
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let w = Werte::lesen(&(werte_text() + "nahkampf 3 20 3
+nah_reichweite 25
+")).unwrap();
+        let mut welt = Welt::neu();
+        welt.einheiten = vec![speer(10, 100, 150)];
+        welt.gebaeude = vec![Gebaeude { nr: 66, besitzer: 1, typ: 32, x: 150, y: 150, leben: 200, ..Default::default() }];
+        let m: Vec<_> = welt.einheiten.iter().map(|e| (e.nr, (e.x, e.y), e.leben as f64)).collect();
+        let plane = |welt: &Welt| {
+            let lage = Gruppe::lage_aus(welt, &w, 2);
+            let mut r = Rechner::neu(&karte, &w, &lage, 2);
+            r.planen(&m, 66).into_iter().next().unwrap()
+        };
+        let ohne = plane(&welt);
+        // ein Holzfaeller arbeitet an der Huette 66 - er steht 12 Felder weg (ausser seiner Reichweite 3), verteidigt sie aber
+        let mut welt2 = Welt::neu();
+        welt2.einheiten = welt.einheiten.clone();
+        welt2.gebaeude = welt.gebaeude.clone();
+        welt2.einheiten.push(Einheit { nr: 223, besitzer: 1, typ: 3, x: 162, y: 150, leben: 10000, zustand: 1, arbeitsplatz: 66, ..Default::default() });
+        let mit = plane(&welt2);
+        assert!(mit.schritte[0].schaden > ohne.schritte[0].schaden + 1000.0, "Verteidiger zaehlt: {} gegen {}", mit.text(), ohne.text());
+        // derselbe Holzfaeller, aber Arbeitsplatz woanders: ausser Reichweite zaehlt er nicht
+        welt2.einheiten.last_mut().unwrap().arbeitsplatz = 99;
+        let fremd = plane(&welt2);
+        assert!((fremd.schritte[0].schaden - ohne.schritte[0].schaden).abs() < 1.0, "fremder Arbeiter weit weg: kein Schaden {}", fremd.text());
     }
 }
