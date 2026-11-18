@@ -26,14 +26,14 @@ G = {
 }
 
 
-def test_gruppe_erst_ab_kern_74_und_auf_den_naechsten_feindlichen_kornspeicher(tmp_path):
-    # Kern 74: erst ab ihm kennt der Kern die Werte-Zeile bewaffnet - aeltere lehnen sie ab
+def test_gruppe_erst_ab_kern_79_und_auf_den_naechsten_feindlichen_kornspeicher(tmp_path):
+    # Kern 79: erst ab ihm kennt der Kern die Werte-Zeile mit - aeltere lehnen sie ab
     k, pfad = FalscheLeitung(), tmp_path / "gruppe_werte.txt"
-    assert RB.gruppe_setzen(k, 73, G, 2, (100, 100), str(pfad), 5) is None
+    assert RB.gruppe_setzen(k, 78, G, 2, (100, 100), str(pfad), 5) is None
     assert k.auftraege == [] and not pfad.exists(), (
         "Probe 44: Kern 43 lehnte die Werte ab, Kern 44 behielt die alte Gruppe - erst ab 45 senden"
     )
-    assert RB.gruppe_setzen(k, 74, G, 2, (100, 100), str(pfad), 5) == (8, 71)
+    assert RB.gruppe_setzen(k, 79, G, 2, (100, 100), str(pfad), 5) == (8, 71)
     assert k.auftraege == [(28, 8, 24, 2, 5)]
     assert pfad.read_text(encoding="utf-8") == GP.werte_text(24)
 
@@ -223,8 +223,9 @@ def test_der_lord_schlaegt_zurueck():
 
 
 def test_sklaven_sind_eine_gruppe_wie_die_speertraeger(tmp_path):
-    # Kern 63 (Daniel 18.11. 19:19 "es sollte niemals nur fuer eine einheit stimmen", 19:21 "Ja, so bauen")
-    assert RB.SKLAVE in RB.GRUPPE_ARTEN and RB.SPEERTRAEGER in RB.GRUPPE_ARTEN
+    # Kern 63 (Daniel 18.11. 19:19 "es sollte niemals nur fuer eine einheit stimmen", 19:21 "Ja, so bauen"); seit Kern 79 (Daniel 21:36-21:43)
+    # laufen die Sklaven in der Welle der Speertraeger mit - die Werte einer Sklavengruppe bleiben lesbar (gruppe_setzen typ=SKLAVE)
+    assert RB.SKLAVE not in RB.GRUPPE_ARTEN and RB.SKLAVE in RB.GRUPPE_MIT[RB.SPEERTRAEGER]
     k, pfad = FalscheLeitung(), tmp_path / "gruppe_werte_71.txt"
     assert RB.gruppe_setzen(k, RB.GRUPPE_AB, G, 2, (100, 100), str(pfad), 5, typ=RB.SKLAVE) == (
         8,
@@ -314,8 +315,10 @@ def test_vorhersage_gegen_verlust_kern66():
 def test_sklaven_folgen_auf_die_speertraeger_kern68():
     # Kern 68 (Daniel 18.11.2026 19:52 "die sollten dann spaeter nachkommen", 20:21 "Ja, dann Laeufe"): die Sklaven gehen erst los, wenn die
     # Speertraeger-Welle am Ziel steht; die anderen Arten folgen keinem
-    assert "folgt_auf 24" in GP.werte_text(71).splitlines()
-    assert "folgt_auf 0" in GP.werte_text(24).splitlines() and "folgt_auf 0" in GP.werte_text(73).splitlines()
+    # Kern 79 (Daniel 21:37 "ja, weil wenn der kornspeicher brennt dann ist das schon fast so gut"): die Sklaven greifen in der Welle der
+    # Speertraeger sofort mit an - kein folgt_auf mehr, stattdessen "mit 71" in den Werten der Speertraeger
+    assert all("folgt_auf 0" in GP.werte_text(t).splitlines() for t in (24, 71, 73))
+    assert "mit 71" in GP.werte_text(24).splitlines() and not any(z.startswith("mit ") for z in GP.werte_text(73).splitlines())
 
 
 def test_durchspammen_und_sammelabstand_in_den_werten_kern72():

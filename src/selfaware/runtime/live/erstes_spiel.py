@@ -324,6 +324,7 @@ def _gruppe_pruefen_art(k, L, G, wegfuehrungen, art):
         except Exception:
             _GRUPPE["version"] = None
         NK_g.KERN_GRUPPE.add(art)
+        NK_g.KERN_GRUPPE.update(RB_g.GRUPPE_MIT.get(art, ()))  # Kern 79: die mitlaufenden Arten fuehrt ebenfalls der Kern
         los = []
         for wf_g in wegfuehrungen:
             for n in [n for n in list(getattr(wf_g, "auftraege", {})) if L.get(n, {}).get("typ") == art]:

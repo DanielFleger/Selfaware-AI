@@ -48,7 +48,11 @@ BRAND = 7500 / 100
 UNSICHTBAR = {73: SI.SICHT / 8}
 # Kern 68 (Daniel 18.11.2026 19:52 "gleiches bei den sklaven die sollten dann spaeter nachkommen", 20:21 "Ja, dann Laeufe" auf "die Sklaven
 # gehen los, sobald die Speertraeger am Kornspeicher stehen"): Art -> Art, deren Welle erst am Ziel stehen muss
-FOLGT_AUF = {71: 24}
+FOLGT_AUF = {}  # Kern 79: die Sklaven laufen in der Welle der Speertraeger mit (MIT) - frueher 71 -> 24 (Daniel 19:52)
+# Kern 79 (Daniel 18.11.2026 21:36 "ja aber logischerweise nur gleichschnelle einheiten", 21:37 "ja, weil wenn der kornspeicher brennt dann ist
+# das schon fast so gut", 21:43 "ja"): eine Welle aus gleich schnellen Arten - Speertraeger und Sklaven, gemessen je 12 Takte je Feld
+# (tempo_aus_spur.py, Lauf Rotkaeppchen Kern 64; Gegenprobe Speertraeger 12,04). Assassinen (16) bleiben eine eigene Gruppe
+MIT = {24: (71,)}
 # Kern 72 (Daniel 18.11.2026 21:00 "beim kornspeicher eigentlich immer durchspammen ich wuerde das eigentlich bei allem sagen", "sklaven sammeln
 # sich ... an einem platz wo man ganz einfach als bogenschuetze draufschiessen kann bitte fixe beides"; 21:01 "die sklaven kapieren nicht dass
 # woelfe da sind"): Schuetzen sind fuer keine Art ein Ziel (nur Gebaeude und Lord); der Sammelpunkt haelt die Gefahrenweite jedes Schuetzen
@@ -437,6 +441,7 @@ def werte_text(typ=24, wissen=None):
         "brand %g" % BRAND,
         "sicht %g" % UNSICHTBAR.get(typ, 0),
         "folgt_auf %d" % FOLGT_AUF.get(typ, 0),
+        *["mit %d" % t for t in MIT.get(typ, ())],
         "kein_schuetzenziel 1",
         "sammel_abstand %g" % SAMMEL_ABSTAND,
         "lord %d"

@@ -81,6 +81,10 @@ pub struct Werte {
     /// 25 Felder kamen - die Speertraeger standen nie an einem Punkt; Daniel 21:18): Arten, die als Feind fuer den Sammelpunkt zaehlen -
     /// bewaffnete (sicht.WAEHLBAR), keine Arbeiter. Leer = alle
     pub bewaffnet: HashSet<i32>,
+    /// Kern 79 (Daniel 18.11. 21:36 "ja aber logischerweise nur gleichschnelle einheiten", 21:37 "ja" - Sklaven greifen sofort mit an, 21:43
+    /// "ja"): weitere Arten, die in dieser Gruppe mitlaufen - eine Welle, ein Sammelpunkt, ein Plan (gemessen gleich schnell: Speertraeger
+    /// und Sklaven je 12 Takte je Feld)
+    pub mit: HashSet<i32>,
     /// Kern 59 (Daniel 23:47 "Ja, bauen" - Tausch-Rechnung): Goldpreis je Einheitenart (aus dem Spiel gelesen, gruppenplan.werte_text) und
     /// die eigene Art der Gruppe; ohne beide zaehlen getoetete Gegner nichts
     pub gold: HashMap<i32, f64>,
@@ -194,6 +198,9 @@ impl Werte {
                 }
                 "bewaffnet" => {
                     w.bewaffnet.insert(f(1)? as i32);
+                }
+                "mit" => {
+                    w.mit.insert(f(1)? as i32);
                 }
                 "kein_folgeziel" => {
                     w.kein_folgeziel.insert(f(1)? as i32);
@@ -1145,7 +1152,8 @@ impl Gruppe {
     fn mitglieder(&self, welt: &Welt) -> Vec<(i32, (i32, i32), f64)> {
         welt.einheiten
             .iter()
-            .filter(|e| e.typ as i32 == self.typ && e.besitzer as i32 == self.spieler && e.leben > 0 && e.zustand != 0)
+            .filter(|e| (e.typ as i32 == self.typ || self.werte.mit.contains(&(e.typ as i32))) && e.besitzer as i32 == self.spieler)
+            .filter(|e| e.leben > 0 && e.zustand != 0)
             .map(|e| (e.nr, (e.x, e.y), e.leben as f64))
             .collect()
     }
@@ -2934,6 +2942,23 @@ bewaffnet 24
             gesperrt += l.iter().filter(|z| z.contains("Weg gesperrt")).count();
         }
         assert!(gesperrt <= 1 && befehle > 0, "gesperrt {} mal, {} Befehle", gesperrt, befehle);
+    }
+
+    /// Kern 79 (Daniel 18.11. 21:36-21:43): mit "mit 71" gehoeren die Sklaven zur Welle der Speertraeger - ein Plan, ein Sammelpunkt
+    #[test]
+    fn sklaven_laufen_in_der_welle_der_speertraeger_mit_kern79() {
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let mut welt = Welt::neu();
+        welt.einheiten = vec![speer(10, 100, 100), speer(11, 100, 101), Einheit { typ: 71, leben: 15000, ..speer(12, 101, 100) }];
+        welt.gebaeude = vec![Gebaeude { nr: 7, besitzer: 1, typ: 19, x: 200, y: 200, leben: 300, ..Default::default() }];
+        let mut g = Gruppe::neu(Werte::lesen(&(werte_text() + "mit 71
+")).unwrap(), 7, 24, 2, 5);
+        let (b, l) = g.takt(&welt, &karte, 1);
+        assert!(l.iter().any(|z| z.contains("Plan neu (3 Mitglieder")), "{:?}", l);
+        assert!(b.iter().any(|x| x.0 == 12), "der Sklave bekommt den Weg zum selben Sammelpunkt: {:?}", b);
+        let mut ohne = Gruppe::neu(werte(), 7, 24, 2, 5);
+        let (_b, l) = ohne.takt(&welt, &karte, 1);
+        assert!(l.iter().any(|z| z.contains("Plan neu (2 Mitglieder")), "ohne mit: nur die Speertraeger: {:?}", l);
     }
 
     #[test]
