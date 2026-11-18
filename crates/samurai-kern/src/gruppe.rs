@@ -969,6 +969,8 @@ pub struct Gruppe {
     naechst: Option<(Ziel, i32, bool)>,
     /// Kern 75: Takt, an dem die Welle dem Ziel zuletzt naeher kam, und die Zellen, an denen sie nicht weiterkam
     naeher_t: i32,
+    /// Kern 78: Ort der Wellenmitte beim letzten Fortschritt - festhaengend ist nur, wer sich seitdem kaum bewegt hat (ein Umweg ist kein Festhaengen)
+    naeher_ort: (i32, i32),
     pub sperre: HashSet<(i32, i32)>,
     pub phase: Phase,
     /// je Mitglied die zuletzt gegebene Kette und ihr Takt
@@ -1043,7 +1045,7 @@ impl Gruppe {
     pub fn neu(werte: Werte, haupt: i32, typ: i32, spieler: i32, auftraggeber: i32) -> Self {
         Gruppe { werte, typ, spieler, auftraggeber, haupt, plan: None, signatur: Vec::new(), plan_orte: HashMap::new(), gesehen: HashMap::new(), sammel_fest: None, mitglieder_gesehen: HashMap::new(), naechst: None, phase: Phase::Sammeln,
                  gegeben: HashMap::new(), jagd: 0, heim: None, ruhe_bis: -1, welle: None, naeher: HashMap::new(), sammel_fuer: None, kandidaten: HashSet::new(),
-                 am_ziel: false, mitglieder_zahl: 0, vorgaenger_frei: true, wartet_gemeldet: false, welle_start: None, bereit: false, kann_angreifen: false, naeher_t: 0, sperre: HashSet::new() }
+                 am_ziel: false, mitglieder_zahl: 0, vorgaenger_frei: true, wartet_gemeldet: false, welle_start: None, bereit: false, kann_angreifen: false, naeher_t: 0, naeher_ort: (0, 0), sperre: HashSet::new() }
     }
 
     pub fn lage_aus(welt: &Welt, w: &Werte, spieler: i32) -> Lage {
@@ -1525,9 +1527,16 @@ impl Gruppe {
                     };
                     match self.naechst {
                         Some((z, best, gemeldet)) if z == s.ziel => {
+                            let bewegt = (mitte.0 - self.naeher_ort.0).abs().max((mitte.1 - self.naeher_ort.1).abs());
                             if d < best {
                                 self.naechst = Some((z, d, false));
                                 self.naeher_t = tick;
+                                self.naeher_ort = mitte;
+                            } else if tick - self.naeher_t >= self.werte.neu_nach && bewegt >= 2 { // laufend ~4 Felder je 50 Takte (12 Takte je Feld), festhaengend hoechstens 1
+                                // Kern 78 (Lauf Kern 77: die Welle lief um eine Mauer herum, entfernte sich dabei vom Ziel, und Kern 75 sperrte alle 50
+                                // Takte weitere Zellen): sie bewegt sich - ein Umweg, kein Festhaengen; die Zaehlung beginnt neu
+                                self.naeher_t = tick;
+                                self.naeher_ort = mitte;
                             } else if tick - self.naeher_t >= self.werte.neu_nach && d > halb_ziel + self.werte.sammel_r {
                                 // Kern 75 (Lauf Rotkaeppchen Kern 74: die Speertraeger standen ab Takt ~2940 bei (266, 266) im Laufzustand und kamen
                                 // nicht weiter - eine Mauer, die die Wegkarte nicht als gesperrt zeigte; Daniel 21:18/21:23): die Welle kommt
@@ -1550,6 +1559,8 @@ impl Gruppe {
                                     self.sperre.extend(neu);
                                 }
                                 self.naeher_t = tick;
+                                self.naeher_ort = mitte;
+                                self.naechst = Some((z, d, false)); // Kern 78: nach dem Neuplanen zaehlt der Fortschritt ab hier
                                 self.signatur.clear();
                                 return (Vec::new(), log);
                             } else if d > best + self.werte.sammel_r && !gemeldet {
@@ -1560,6 +1571,7 @@ impl Gruppe {
                         _ => {
                             self.naechst = Some((s.ziel, d, false));
                             self.naeher_t = tick;
+                            self.naeher_ort = mitte;
                         }
                     }
                 }
@@ -2845,6 +2857,35 @@ bewaffnet 24
         assert!(!g.plan.as_ref().unwrap().schritte[0].zellen.contains(&c), "der neue Weg meidet die Mauer");
     }
 
+    /// Kern 78 (Lauf Kern 77: die Welle lief um eine Mauer herum und entfernte sich dabei; Kern 75 sperrte alle 50 Takte weitere Zellen): wer sich
+    /// bewegt, haengt nicht fest - auch wenn er sich vom Ziel entfernt
+    #[test]
+    fn umweg_ist_kein_festhaengen_kern78() {
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let mut welt = Welt::neu();
+        welt.einheiten = vec![speer(10, 100, 100), speer(11, 100, 101)];
+        welt.gebaeude = vec![Gebaeude { nr: 7, besitzer: 1, typ: 19, x: 200, y: 200, leben: 300, ..Default::default() }];
+        let mut g = Gruppe::neu(werte(), 7, 24, 2, 5);
+        g.takt(&welt, &karte, 1);
+        let s = g.sammel_fest.unwrap();
+        for e in welt.einheiten.iter_mut() {
+            (e.x, e.y) = s;
+        }
+        for t in 2..5 {
+            g.takt(&welt, &karte, t);
+        }
+        // die Welle laeuft 300 Takte lang weg vom Ziel (Umweg), je 10 Takte ein Feld
+        let mut log = Vec::new();
+        for k in 0..30 {
+            for e in welt.einheiten.iter_mut() {
+                (e.x, e.y) = (150 - k, 150 - k);
+            }
+            log.extend(g.takt(&welt, &karte, 10 + 10 * k).1);
+        }
+        assert!(!log.iter().any(|z| z.contains("Takten nicht naeher")), "Umweg ist kein Festhaengen: {:?}", log.iter().filter(|z| z.contains("naeher")).collect::<Vec<_>>());
+        assert!(g.sperre.is_empty(), "{:?}", g.sperre);
+    }
+
     /// Kern 75 (Lauf Rotkaeppchen Kern 74: die Speertraeger standen ab Takt ~2940 bei (266, 266) im Laufzustand fest, die Wegkarte zeigte
     /// keine Sperre): kommt die Welle neu_nach Takte nicht naeher, sperrt sie die naechsten Zellen ihres Weges und plant drumherum
     #[test]
@@ -2871,7 +2912,7 @@ bewaffnet 24
         let alt = g.plan.as_ref().unwrap().schritte[0].zellen.clone();
         // sie bleiben stehen (eine Mauer, die die Karte nicht zeigt)
         let mut log = Vec::new();
-        for t in 6..6 + g.werte.neu_nach + 5 {
+        for t in 6..6 + 2 * g.werte.neu_nach + 5 { // Kern 78: der Sprung auf (150,150) zaehlt als Bewegung, danach 50 Takte Stillstand
             log.extend(g.takt(&welt, &karte, t).1);
         }
         assert!(log.iter().any(|z| z.contains("kommt seit")), "{:?}", log);
