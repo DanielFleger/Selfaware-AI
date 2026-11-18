@@ -121,6 +121,10 @@ pub struct Werte {
     /// Kern 93 (Daniel 18.11. 23:17 "immer die minimale pause moeglich nehmen ... das ist 1 tick"): bei Tod oder unerwartetem Schaden
     /// eines Mitglieds haelt der Kern das Spiel im selben Takt an (Werte-Zeile halt 1)
     pub halt: bool,
+    /// Kern 108 (Lauf Rotkaeppchen Kern 107, Takt 3425: geplanter Kampf gegen Arbeiter 259, vorhergesagt 224, verloren 240 - das Modell
+    /// rechnet unseren Schaden mit 26,75 je Takt, gemessen 25): Spielraum des Halts ueber einer Vorhersage groesser 0 (0,25 = 25 % mehr);
+    /// eine Vorhersage von 0 haelt weiter beim ersten Verlust. Quelle: gruppenplan.HALT_SPIEL
+    pub halt_spiel: f64,
     /// Kern 102 (Lauf Rotkaeppchen Kern 101, Takt 7169: Sklave 325 zuendete Haus 78 an und verlor im ersten Takt 75 Leben - der Plan sagte
     /// 0): die Gruppe hat Sklaven (A_SLAVE 71), die ein Gebaeude anzuenden, bevor es faellt (L132: nach ~165 Takten Angriff). Dann steht jeder
     /// Kopf am Gebaeude im Brand (Grundflaeche + feuer::FEUER_R) und braucht FEUER_R Felder, um herauszukommen - das rechnet der Plan je
@@ -241,6 +245,7 @@ impl Werte {
                 "dichte" => w.dichte = f(1)?,
                 "aufgeben_nach" => w.aufgeben_nach = f(1)? as i32,
                 "halt" => w.halt = f(1)? != 0.0,
+                "halt_spiel" => w.halt_spiel = f(1)?,
                 "zuenden" => {
                     for j in 1..t.len() {
                         w.zuender.insert(f(j)? as i32);
@@ -1720,7 +1725,8 @@ impl Gruppe {
                 if m.2 < vorher - 0.5 {
                     self.verlust_plan += vorher - m.2;
                 }
-                let zu_viel = vorhergesagt.is_some_and(|v| self.verlust_plan > v + 0.5);
+                let spiel = self.werte.halt_spiel;
+                let zu_viel = vorhergesagt.is_some_and(|v| self.verlust_plan > if v <= 0.0 { 0.5 } else { v * (1.0 + spiel) + 0.5 });
                 if zu_viel && m.2 < vorher - 0.5 && self.schaden_gemeldet.insert(m.0) {
                     let p = self.plan.as_ref().unwrap();
                     log.push(format!("gruppe tick {}: UNERWARTETER SCHADEN - Einheit {} bei ({}, {}) verlor {:.0} Leben ({:.0} -> {:.0}), die Gruppe seit dem Plan {:.0}, der Plan {:?} sagte {:.0}",
@@ -4059,6 +4065,39 @@ nah_reichweite 10
         welt.einheiten[0].leben -= 300;
         let (_b, l6) = g.takt(&welt, &karte, t + 1);
         assert!(!l6.iter().any(|z| z.contains("UNERWARTETER")) && g.halt_grund.is_none(), "neu gezaehlt: {:?}", l6);
+    }
+
+    /// Kern 108 (Lauf 108 Takt 3425): mit Spielraum 25 % haelt 600 bei 500 vorhergesagt nicht an, 700 schon; Vorhersage 0 bleibt streng
+    #[test]
+    fn halt_mit_spielraum_kern108() {
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let mut welt = Welt::neu();
+        welt.einheiten = vec![speer(10, 100, 100), speer(11, 100, 101)];
+        welt.gebaeude = vec![Gebaeude { nr: 7, besitzer: 1, typ: 19, x: 200, y: 200, leben: 300, ..Default::default() }];
+        let mut w = Werte::lesen(&(werte_text() + "halt_spiel 0.25
+")).unwrap();
+        assert_eq!(w.halt_spiel, 0.25);
+        w.halt = true;
+        let mut g = Gruppe::neu(w.clone(), 7, 24, 2, 5);
+        g.takt(&welt, &karte, 1);
+        g.takt(&welt, &karte, 2);
+        g.plan.as_mut().unwrap().schritte[0].schaden = 500.0;
+        welt.einheiten[0].leben -= 600;
+        let (_b, l3) = g.takt(&welt, &karte, 3);
+        assert!(!l3.iter().any(|z| z.contains("UNERWARTETER")) && g.halt_grund.is_none(), "600 bei 500 und 25 %: kein Halt {:?}", l3);
+        welt.einheiten[1].leben -= 100;
+        let (_b, l4) = g.takt(&welt, &karte, 4);
+        assert!(l4.iter().any(|z| z.contains("UNERWARTETER SCHADEN - Einheit 11")), "700 > 625: Halt {:?}", l4);
+        // Vorhersage 0: der erste Verlust haelt an, auch mit Spielraum
+        let mut welt2 = Welt::neu();
+        welt2.einheiten = vec![speer(10, 100, 100), speer(11, 100, 101)];
+        welt2.gebaeude = welt.gebaeude.clone();
+        let mut g2 = Gruppe::neu(w, 7, 24, 2, 5);
+        g2.takt(&welt2, &karte, 1);
+        g2.takt(&welt2, &karte, 2);
+        welt2.einheiten[0].leben -= 20;
+        let (_b, l5) = g2.takt(&welt2, &karte, 3);
+        assert!(l5.iter().any(|z| z.contains("UNERWARTETER SCHADEN - Einheit 10")), "{:?}", l5);
     }
 
     /// Kern 93 (Daniel 23:17 "immer die minimale pause moeglich nehmen ... das ist 1 tick"): unerwarteter Schaden und Tod setzen den Grund
