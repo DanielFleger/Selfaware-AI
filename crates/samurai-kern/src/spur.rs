@@ -31,6 +31,8 @@ struct Stand {
     leben: i32,
     nahziel: i16,
     nahangreifer: i16,
+    /// Kern 71: feste Kennung (welt.rs Einheit::uid) - wechselt sie auf derselben Nummer, ist die alte Einheit weg
+    uid: i32,
 }
 
 impl Stand {
@@ -51,6 +53,7 @@ impl Stand {
             leben: e.leben,
             nahziel: e.nahziel,
             nahangreifer: e.nahangreifer,
+            uid: e.uid,
         }
     }
 }
@@ -82,15 +85,20 @@ impl Spur {
         nummern.sort_unstable();
         for nr in nummern {
             let s = jetzt[&nr];
-            let vorher = self.alt.get(&nr).copied();
+            let mut vorher = self.alt.get(&nr).copied();
             if vorher == Some(s) {
                 continue;
             }
+            // Kern 71: dieselbe Nummer, eine andere Kennung - das Spiel hat die Nummer neu vergeben, die alte Einheit ist weg
+            if let Some(v) = vorher.filter(|v| v.uid != 0 && s.uid != 0 && v.uid != s.uid) {
+                let _ = writeln!(text, "{} {} weg seit {} uid {} (Nummer neu vergeben an uid {})", tick, nr, tick, v.uid, s.uid);
+                vorher = None;
+            }
             let _ = write!(
                 text,
-                "{} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}",
+                "{} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}",
                 tick, nr, s.besitzer, s.typ, s.x, s.y, s.zustand, s.zielart, s.zieleinheit, s.zielgebaeude, s.laufx, s.laufy,
-                s.ladung, s.arbeitsplatz, s.leben, s.nahziel, s.nahangreifer
+                s.ladung, s.arbeitsplatz, s.leben, s.nahziel, s.nahangreifer, s.uid
             );
             if let Some(v) = vorher {
                 if s.leben < v.leben {
@@ -104,7 +112,13 @@ impl Spur {
                     if s.nahangreifer > 0 && !wer.contains(&(s.nahangreifer as i32)) {
                         wer.push(s.nahangreifer as i32);
                     }
-                    let _ = write!(text, " | treffer {} von {:?}", v.leben - s.leben, wer);
+                    // Kern 71: Art und feste Kennung je Angreifer im selben Takt - eindeutig, auch wenn das Spiel Nummern neu vergibt
+                    let art_uid: Vec<(i16, i32)> = wer
+                        .iter()
+                        .map(|n| welt.einheiten.iter().find(|a| a.nr == *n).map_or((0, 0), |a| (a.typ, a.uid)))
+                        .collect();
+                    let _ = write!(text, " | treffer {} von {:?} art {:?} uid {:?}", v.leben - s.leben, wer,
+                                   art_uid.iter().map(|x| x.0).collect::<Vec<_>>(), art_uid.iter().map(|x| x.1).collect::<Vec<_>>());
                 }
             }
             text.push('\n');
@@ -115,7 +129,14 @@ impl Spur {
         for nr in &fehlend {
             let seit = *self.fehlt.entry(*nr).or_insert(tick);
             if tick - seit >= WEG_NACH {
-                let _ = writeln!(text, "{} {} weg seit {}", tick, nr, seit);
+                match self.alt.get(nr).map(|s| s.uid).filter(|u| *u != 0) {
+                    Some(u) => {
+                        let _ = writeln!(text, "{} {} weg seit {} uid {}", tick, nr, seit, u);
+                    }
+                    None => {
+                        let _ = writeln!(text, "{} {} weg seit {}", tick, nr, seit);
+                    }
+                }
                 self.fehlt.remove(nr);
             } else if let Some(s) = self.alt.get(nr) {
                 neu_alt.insert(*nr, *s); // fehlt erst kurz: letzter Stand bleibt, keine Zeile
@@ -147,7 +168,7 @@ mod tests {
         schuetze.schusseinheit = 5;
         welt.einheiten = vec![einheit(5, 2, 10, 90), schuetze];
         let t3 = spur.takt(&welt, 3);
-        assert!(t3.lines().any(|z| z.starts_with("3 5 ") && z.ends_with("| treffer 10 von [9]")), "{}", t3);
+        assert!(t3.lines().any(|z| z.starts_with("3 5 ") && z.ends_with("| treffer 10 von [9] art [22] uid [0]")), "{}", t3);
         welt.einheiten = vec![schuetze];
         assert!(!spur.takt(&welt, 4).contains("weg"), "kurz fehlen ist kein weg");
         welt.einheiten = vec![einheit(5, 2, 10, 90), schuetze];
@@ -159,5 +180,30 @@ mod tests {
         assert!(!spur.takt(&welt, 7 + WEG_NACH).contains("weg"), "nur einmal");
         spur.leeren();
         assert_eq!(spur.takt(&welt, 200).lines().count(), 1); // after a new game everything is new
+    }
+
+    /// Kern 71 (Daniel 18.11. 20:54): die feste Kennung steht in jeder Zeile und bei jedem Angreifer; vergibt das Spiel eine Nummer neu
+    /// (andere Kennung), ist die alte Einheit sofort "weg" - nicht erst nach WEG_NACH Takten und nie mit dem Leben der neuen verwechselt
+    #[test]
+    fn kennung_in_zeile_angreifer_und_neu_vergebene_nummer_kern71() {
+        let mut welt = Welt::neu();
+        let mut spur = Spur::neu();
+        let mut opfer = Einheit { uid: 40001, ..einheit(5, 2, 10, 100) };
+        let mut steinmetz = Einheit { uid: 40500, typ: 7, nahziel: 5, ..einheit(9, 1, 11, 100) };
+        steinmetz.zustand = 106;
+        welt.einheiten = vec![opfer, steinmetz];
+        assert!(spur.takt(&welt, 1).lines().any(|z| z.starts_with("1 5 ") && z.ends_with(" 40001")));
+        opfer.leben = 80;
+        welt.einheiten = vec![opfer, steinmetz];
+        let t2 = spur.takt(&welt, 2);
+        assert!(t2.lines().any(|z| z.starts_with("2 5 ") && z.ends_with("| treffer 20 von [9] art [7] uid [40500]")), "{}", t2);
+        // Nummer 5 geht an eine neue Einheit (andere Kennung): die alte ist weg, die neue bekommt ihre eigene Zeile ohne "treffer"
+        let neu = Einheit { uid: 47718, ..einheit(5, 2, 50, 100) };
+        steinmetz.nahziel = 0;
+        welt.einheiten = vec![neu, steinmetz];
+        let t3 = spur.takt(&welt, 3);
+        assert!(t3.lines().any(|z| z == "3 5 weg seit 3 uid 40001 (Nummer neu vergeben an uid 47718)"), "{}", t3);
+        assert!(t3.lines().any(|z| z.starts_with("3 5 ") && z.ends_with(" 47718")), "{}", t3);
+        assert!(!t3.contains("treffer"), "{}", t3);
     }
 }

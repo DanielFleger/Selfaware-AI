@@ -52,6 +52,11 @@ unsafe fn f32_bei(a: usize) -> f32 {
 #[derive(Clone, Copy, Default)]
 pub struct Einheit {
     pub nr: i32,
+    /// Kern 71 (Daniel 18.11.2026 20:54 "wir messen die ziel kennung und vergleichen ob es mit der des angreifers uebereinstimmt"): eigene feste
+    /// Kennung der Einheit, +0x98 (i32). Gemessen 18.11. 20:5x, Team-Liga Takt 11086 (eigene_kennung_messen.py): an dieser Stelle steht bei 7 von 8
+    /// Paaren genau die zieluid (+928) des Angreifers, 467 lebende Einheiten tragen 467 verschiedene Werte; das 8. Paar zeigte auf einen neu
+    /// vergebenen Platz (Ziel-Kennung 33561, dort jetzt 47718) - die Nummer wird neu vergeben, die Kennung nicht
+    pub uid: i32,
     pub besitzer: i16,
     pub typ: i16,
     pub x: i32,
@@ -256,6 +261,7 @@ impl Welt {
                 }
                 self.einheiten.push(Einheit {
                     nr: i,
+                    uid: i32_bei(u + 0x98),
                     besitzer: i16_bei(u + 0x96),
                     typ,
                     x: (i16_bei(u + 0xB6) as i32).div_euclid(8),
@@ -527,12 +533,12 @@ impl Welt {
         let mut f = BufWriter::new(File::create(pfad_einheiten)?);
         writeln!(f, "tick {}", tick)?;
         writeln!(f, "nr besitzer typ x y leben zustand zielart zieleinheit zieluid zielgebaeude ziel zielx ziely laufx laufy \
-                     auswahlvon auswahlmarke gruppe gruppenuid ladung arbeitsplatz erreichbar nahziel nahangreifer")?;
+                     auswahlvon auswahlmarke gruppe gruppenuid ladung arbeitsplatz erreichbar nahziel nahangreifer uid")?;
         for e in &self.einheiten {
-            writeln!(f, "{} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}",
+            writeln!(f, "{} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}",
                      e.nr, e.besitzer, e.typ, e.x, e.y, e.leben, e.zustand, e.zielart, e.zieleinheit, e.zieluid,
                      e.zielgebaeude, e.ziel, e.zielx, e.ziely, e.laufx, e.laufy, e.auswahlvon, e.auswahlmarke, e.gruppe,
-                     e.gruppenuid, e.ladung, e.arbeitsplatz, e.erreichbar, e.nahziel, e.nahangreifer)?;
+                     e.gruppenuid, e.ladung, e.arbeitsplatz, e.erreichbar, e.nahziel, e.nahangreifer, e.uid)?;
         }
         let mut g = BufWriter::new(File::create(pfad_gebaeude)?);
         writeln!(g, "nr besitzer typ x y leben uid erreichbar vorrat grenze verbund ware")?;
