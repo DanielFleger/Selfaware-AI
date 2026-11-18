@@ -474,7 +474,7 @@ impl<'a, K: Karte> Rechner<'a, K> {
 
     /// Kern 65: Brand in der Zelle des Feldes p - Schaden je Takt an der ganzen Gruppe (jeder Kopf brennt). Die Zelle brennt, sobald ein
     /// Feld darin brennt: nur die Mitte zu pruefen liess den Weg die Ecke des Brandes anschneiden (Test brand_ist_feuer_je_feld_kern65)
-    fn brand_an(&self, p: (i32, i32)) -> f64 {
+    pub(crate) fn brand_an(&self, p: (i32, i32)) -> f64 {
         if self.w.brand <= 0.0 || self.lage.brand.is_empty() {
             return 0.0;
         }
@@ -491,7 +491,37 @@ impl<'a, K: Karte> Rechner<'a, K> {
             tot.binary_search(&s.nr).is_err() && self.w.gefahr.get(&s.typ).is_some_and(|g| d2(s.ort) <= g * g)
         });
         let a = self.w.sammel_abstand;
-        schuetze || (a > 0.0 && self.lage.feinde.iter().any(|f| d2(*f) <= a * a))
+        // Kern 80 (Lauf Rotkaeppchen Kern 79, Daniel 21:49 "du laesst die sklaven einfach verbrennen"): ein Sammelpunkt im Brand ist genauso
+        // Gefahr - der Sammelpunkt (282, 210) lag neben Haus 82 (280, 210), das die eigenen Sklaven angezuendet hatten; 5 Sklaven warteten dort
+        // und verbrannten (je 75 Schaden je Takt, Takt-Spur 9838-10802)
+        schuetze || (a > 0.0 && self.lage.feinde.iter().any(|f| d2(*f) <= a * a)) || self.brand_an(p) > 0.0
+    }
+
+    /// Kern 80: das naechste begehbare Feld um p ohne Brand und ohne Gefahr (sammel_gefahr), Ring fuer Ring bis max Felder; gibt es keines,
+    /// das naechste ohne Brand; sonst None
+    pub(crate) fn sicherer_punkt(&mut self, p: (i32, i32), max: i32) -> Option<(i32, i32)> {
+        let mut ohne_brand: Option<(i32, i32)> = None;
+        for d in 1..=max {
+            for dy in -d..=d {
+                for dx in -d..=d {
+                    if dx.abs().max(dy.abs()) != d {
+                        continue;
+                    }
+                    let q = (p.0 + dx, p.1 + dy);
+                    if !(0..400).contains(&q.0) || !(0..400).contains(&q.1) || !self.feld_betretbar(q.0, q.1) {
+                        continue;
+                    }
+                    if !self.zelle_frei(self.zelle_von(q)) || self.brand_an(q) > 0.0 {
+                        continue;
+                    }
+                    if !self.sammel_gefahr(&[], q) {
+                        return Some(q);
+                    }
+                    ohne_brand.get_or_insert(q);
+                }
+            }
+        }
+        ohne_brand
     }
 
     fn in_box(&self, c: (i32, i32)) -> bool {
@@ -1135,6 +1165,23 @@ impl Gruppe {
 
     /// Kern 73: die ganze Welle ist tot - verloren hat sie ihr ganzes Leben l0, vorhergesagt war l0 - rest; das Feuer der Gruppe wird ab jetzt
     /// um dieses Verhaeltnis hoeher gerechnet (gemessen im Lauf, je Art)
+    /// Kern 80 (Lauf Rotkaeppchen Kern 79, Daniel 21:49 "du laesst die sklaven einfach verbrennen"): der Sammelpunkt vom Losgehen (heim) lag
+    /// neben dem Ziel; die Sklaven zuendeten es an, die Wartenden liefen zum heim und verbrannten. Brennt es dort oder ist dort Gefahr, wird
+    /// heim das naechste sichere Feld (bis 2 x sammel_abstand, mindestens 30 Felder)
+    fn heim_neu<K: Karte>(heim: Option<(i32, i32)>, r: &mut Rechner<K>, sammel_abstand: f64, tick: i32, log: &mut Vec<String>) -> Option<(i32, i32)> {
+        let h = heim?;
+        if !r.sammel_gefahr(&[], h) {
+            return None;
+        }
+        let max = ((2.0 * sammel_abstand) as i32).max(30);
+        let neu = r.sicherer_punkt(h, max)?;
+        if r.brand_an(h) > 0.0 || !r.sammel_gefahr(&[], neu) {
+            log.push(format!("gruppe tick {}: Rueckzugsort {:?} brennt oder liegt in Gefahr - neu {:?}", tick, h, neu));
+            return Some(neu);
+        }
+        None
+    }
+
     fn lernen(&mut self, tick: i32, log: &mut Vec<String>) {
         let Some((l0, rest)) = self.welle_start.take() else { return };
         let vorher = l0 - rest.max(0.0);
@@ -1343,11 +1390,15 @@ impl Gruppe {
                     log.push(format!("gruppe tick {}: kein lohnendes Ziel ({} geprueft, ohne {:.0}) - zurueck nach {:?}", tick, ziele.len(), ohne,
                                      self.heim));
                     let mut befehle = Vec::new();
+                    if let Some(n) = Self::heim_neu(self.heim, &mut r, self.werte.sammel_abstand, tick, &mut log) {
+                self.heim = Some(n);
+            }
                     if let Some(h) = self.heim {
                         // Kern 64: auch der Rueckzug um das Feuer herum, je Mitglied von seinem Ort
                         let ziel = Auftrag { art: LAUF, a: h.0, b: h.1 };
                         for m in &alle {
-                            let weit = (m.1 .0 - h.0).abs().max((m.1 .1 - h.1).abs()) > self.werte.sammel_r;
+                            // Kern 80: auch wer nah am Rueckzugsort im Brand steht, laeuft auf den Punkt selbst
+                            let weit = (m.1 .0 - h.0).abs().max((m.1 .1 - h.1).abs()) > self.werte.sammel_r || r.brand_an(m.1) > 0.0;
                             if weit && self.gegeben.get(&m.0).is_none_or(|(k, _)| k.last() != Some(&ziel)) {
                                 let kette = r.laufkette(m.1, h);
                                 self.gegeben.insert(m.0, (kette.clone(), tick));
@@ -1451,7 +1502,12 @@ impl Gruppe {
             }
             let sammel = *self.sammel_fest.get_or_insert(plan.sammel);
             let ab = |m: &(i32, (i32, i32), f64)| (m.1 .0 - sammel.0).abs().max((m.1 .1 - sammel.1).abs());
-            let ist_da = |m: &(i32, (i32, i32), f64)| angekommen.as_ref().map_or(ab(m) <= self.werte.sammel_r, |a| a.contains(&m.0));
+            // Kern 80: wer am Sammelpunkt im Brand steht, ist nicht da - er laeuft auf den Punkt selbst (der nicht brennt, sonst haette ihn die
+            // Pruefung oben verworfen)
+            let im_brand: HashSet<i32> = alle.iter().filter(|m| r.brand_an(m.1) > 0.0).map(|m| m.0).collect();
+            let ist_da = |m: &(i32, (i32, i32), f64)| {
+                !im_brand.contains(&m.0) && angekommen.as_ref().map_or(ab(m) <= self.werte.sammel_r, |a| a.contains(&m.0))
+            };
             let da = mitglieder.iter().filter(|m| ist_da(m)).count();
             // Kern 67 (Daniel 19:52 "perfektes sammeln"): keine Frist mehr - vorher ging die Gruppe nach Abstand x Lauftempo los, Umwege ums
             // Feuer dauerten laenger: 4 von 7 Angriffen mit einem Teil der Gruppe (Takt 18595: 7 von 12). Jetzt erst, wenn alle da sind, die
@@ -1615,10 +1671,13 @@ impl Gruppe {
             }
             // Kern 67: wer nicht zur Welle gehoert, laeuft zum Sammelpunkt der Welle und wartet dort (Lauf Kriegsfuerst Kern 65: neue
             // Assassinen liefen einzeln in den Angriff, 12 -> 16 Mitglieder)
+            if let Some(n) = Self::heim_neu(self.heim, &mut r, self.werte.sammel_abstand, tick, &mut log) {
+                self.heim = Some(n);
+            }
             if let Some(h) = self.heim {
                 let ziel = Auftrag { art: LAUF, a: h.0, b: h.1 };
                 for m in &reserve {
-                    if (m.1 .0 - h.0).abs().max((m.1 .1 - h.1).abs()) > self.werte.sammel_r {
+                    if (m.1 .0 - h.0).abs().max((m.1 .1 - h.1).abs()) > self.werte.sammel_r || r.brand_an(m.1) > 0.0 {
                         let kette = match self.gegeben.get(&m.0) {
                             Some((k, _)) if k.last() == Some(&ziel) => k.clone(),
                             _ => r.laufkette(m.1, h),
@@ -2807,7 +2866,7 @@ wild 45
         let (_b, l) = g.takt(&welt, &karte, 2);
         assert!(l.iter().any(|z| z.contains("liegt jetzt in Gefahr")), "{:?}", l);
         g.takt(&welt, &karte, 3);
-        let s2 = g.sammel_fest.expect("neuer Sammelpunkt");
+        let s2 = g.sammel_fest.unwrap_or_else(|| panic!("neuer Sammelpunkt: {:?}", log));
         // Kern 74: kein Flackern - der Punkt bleibt gesetzt, auch wenn auch der neue noch in Gefahr laege
         for t in 4..10 {
             g.takt(&welt, &karte, t);
@@ -2983,5 +3042,67 @@ bewaffnet 24
         let mut r0 = Rechner::neu(&karte, &w0, &lage0, 2);
         let (p0, _) = r0.folge_danach(&m, &[Ziel::Gebaeude(9), Ziel::Einheit(70)]);
         assert_eq!(p0.map(|x| x.folge), None);
+    }
+
+    /// Kern 80 (Lauf Rotkaeppchen Kern 79, Daniel 21:49 "du laesst die sklaven einfach verbrennen"): brennt es am Sammelpunkt oder am
+    /// Rueckzugsort (heim), wechselt die Gruppe auf das naechste sichere Feld und schickt die Wartenden aus dem Feuer
+    #[test]
+    fn kein_warten_im_brand_kern80() {
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let w = || Werte::lesen(&(werte_text() + "sammel_abstand 25
+brand 75
+")).unwrap();
+        let im_brand = |g: &Gruppe, welt: &Welt, p: (i32, i32)| {
+            let lage = Gruppe::lage_aus(welt, &g.werte, 2);
+            let r = Rechner::neu(&karte, &g.werte, &lage, 2);
+            r.brand_an(p) > 0.0
+        };
+        // (1) Rueckzugsort: zwei Speertraeger gehen los, ein dritter kommt spaeter (Reserve); am heim faengt ein Haus Feuer
+        let mut welt = Welt::neu();
+        welt.einheiten = vec![speer(10, 100, 100), speer(11, 100, 101)];
+        welt.gebaeude = vec![Gebaeude { nr: 7, besitzer: 1, typ: 19, x: 200, y: 200, leben: 300, ..Default::default() }];
+        let mut g = Gruppe::neu(w(), 7, 24, 2, 5);
+        g.takt(&welt, &karte, 1);
+        let s = g.sammel_fest.unwrap();
+        for e in welt.einheiten.iter_mut() {
+            (e.x, e.y) = s;
+        }
+        for t in 2..5 {
+            g.takt(&welt, &karte, t);
+        }
+        assert_eq!(g.phase, Phase::Angriff);
+        let heim = g.heim.unwrap();
+        welt.einheiten.push(speer(12, heim.0 + 1, heim.1)); // Reserve, steht schon am heim
+        welt.gebaeude.push(Gebaeude { nr: 8, besitzer: 1, typ: 32, x: (heim.0 - 1) as i16, y: (heim.1 - 1) as i16, leben: 100, feuer: 500, ..Default::default() });
+        assert!(im_brand(&g, &welt, heim), "Vorbedingung: heim {:?} brennt", heim);
+        let (b, log) = g.takt(&welt, &karte, 5);
+        let neu = g.heim.unwrap();
+        assert!(neu != heim && !im_brand(&g, &welt, neu), "heim {:?} -> {:?}: {:?}", heim, neu, log);
+        assert!(log.iter().any(|z| z.contains("Rueckzugsort")), "{:?}", log);
+        let k12 = b.iter().find(|x| x.0 == 12).expect("die Reserve im Brand bekommt einen Befehl");
+        assert_eq!(k12.1.last(), Some(&Auftrag { art: LAUF, a: neu.0, b: neu.1 }));
+        // (2) Sammelpunkt: die Gruppe steht am festen Sammelpunkt, dort faengt ein Haus Feuer - der Punkt wechselt, keiner wartet im Brand
+        let mut welt = Welt::neu();
+        welt.einheiten = vec![speer(10, 100, 100), speer(11, 100, 101), speer(13, 60, 60), bogen(50, 215, 215)]; // der Schuetze legt den Sammelpunkt weg vom Ziel
+        welt.gebaeude = vec![Gebaeude { nr: 7, besitzer: 1, typ: 19, x: 200, y: 200, leben: 300, ..Default::default() }];
+        let mut g = Gruppe::neu(w(), 7, 24, 2, 5);
+        g.takt(&welt, &karte, 1);
+        let s = g.sammel_fest.unwrap();
+        for e in welt.einheiten.iter_mut().filter(|e| e.nr == 10 || e.nr == 11) {
+            (e.x, e.y) = s;
+        }
+        g.takt(&welt, &karte, 2);
+        assert_eq!(g.phase, Phase::Sammeln, "Einheit 13 laeuft noch");
+        welt.gebaeude.push(Gebaeude { nr: 8, besitzer: 1, typ: 32, x: (s.0 - 1) as i16, y: (s.1 - 1) as i16, leben: 100, feuer: 500, ..Default::default() });
+        let mut log = Vec::new();
+        let mut befehle = Vec::new();
+        for t in 3..6 {
+            let (b, l) = g.takt(&welt, &karte, t);
+            log.extend(l);
+            befehle.extend(b);
+        }
+        let s2 = g.sammel_fest.unwrap_or_else(|| panic!("neuer Sammelpunkt: {:?}", log));
+        assert!(s2 != s && !im_brand(&g, &welt, s2), "Sammelpunkt {:?} -> {:?}: {:?}", s, s2, log);
+        assert!(befehle.iter().any(|x| x.0 == 10 && x.1.last() == Some(&Auftrag { art: LAUF, a: s2.0, b: s2.1 })), "{:?}", befehle);
     }
 }
