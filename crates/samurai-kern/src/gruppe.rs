@@ -1351,7 +1351,18 @@ impl Gruppe {
             .filter(|g| g.besitzer as i32 != self.spieler && g.besitzer > 0 && g.leben > 0 && g.typ > 0)
             .filter(|g| !self.werte.kein_folgeziel.contains(&(g.typ as i32)) && lage.haeuser.contains_key(&g.nr) && !belegt.contains(&g.nr))
             .filter(|g| self.werte.wert_gebaeude.get(&(g.typ as i32)).is_some_and(|w| *w > 0.0))
-            .filter(|g| karte.erreichbar(self.spieler, mitte, (g.x as i32, g.y as i32)))
+            .filter(|g| {
+                // Kern 87 (Lauf Kern 86, Takt 7689: 17 frei, 0 Ziele - die Ecke eines Gebaeudes liegt IM Gebaeude, ihr Gebiet ist 0, jedes
+                // Ziel galt als unerreichbar): erreichbar ist ein Gebaeude, wenn ein Feld rund um seine Grundflaeche fuer ein freies Mitglied
+                // erreichbar ist
+                let b = self.werte.groesse.get(&(g.typ as i32)).copied().unwrap_or(1).max(1);
+                let (x0, y0) = (g.x as i32 - 1, g.y as i32 - 1);
+                let rand: Vec<(i32, i32)> = (0..=b + 1)
+                    .flat_map(|i| [(x0 + i, y0), (x0 + i, y0 + b + 1), (x0, y0 + i), (x0 + b + 1, y0 + i)])
+                    .filter(|p| (0..400).contains(&p.0) && (0..400).contains(&p.1))
+                    .collect();
+                pool.iter().take(3).any(|m| rand.iter().any(|p| karte.erreichbar(self.spieler, m.1, *p)))
+            })
             .map(|g| {
                 let o = (g.x as i32, g.y as i32);
                 // Schutz = Schuetzen, die das Ziel in ihrer Gefahrenweite haben
@@ -1682,10 +1693,25 @@ impl Gruppe {
                                  lage.schuetzen.len(), r.zaehler_feuer, us, best.text()));
                 let vorher = self.plan.as_ref().map(|p| p.folge.clone());
                 if self.phase == Phase::Angriff && best.fall.is_none() {
-                    // ueberlebt keinen Plan mehr: zurueck an den Sammelpunkt und auf mehr warten
-                    self.phase = Phase::Sammeln;
-                    self.welle = None;
-                    log.push(format!("gruppe tick {}: kein Plan mit lebender Gruppe - zurueck sammeln", tick));
+                    // Kern 87 (Lauf Rotkaeppchen Kern 86, Takt 11584: 6 Speertraeger/Sklaven fast an Gebaeude 23 neben dem Kornspeicher drehten
+                    // um, durch dasselbe Feuer zurueck; Daniel 22:41 "20 sklaven nach vorn und sind dann aber wieder direkt zurueck obwohl sie
+                    // schon fast am kornspeicher waren"): wer naeher am Ziel ist als am Rueckzugsort, kaempft sich durch - der Weg zurueck fuehrt
+                    // durch mehr Feuer als der Rest nach vorn. Zurueck geht es nur aus der ersten Haelfte des Weges
+                    let n = mitglieder.len().max(1) as i32;
+                    let mitte = (mitglieder.iter().map(|m| m.1 .0).sum::<i32>() / n, mitglieder.iter().map(|m| m.1 .1).sum::<i32>() / n);
+                    let d = |a: (i32, i32), b: (i32, i32)| (a.0 - b.0).abs().max((a.1 - b.1).abs());
+                    let zo = best.folge.first().and_then(|z| r.ort(*z));
+                    match (zo, self.heim) {
+                        (Some(z), Some(h)) if d(mitte, z) < d(mitte, h) => {
+                            log.push(format!("gruppe tick {}: kein Plan mit lebender Gruppe - aber naeher am Ziel ({} Felder) als am Rueckzugsort ({}                                               Felder): kaempft sich durch", tick, d(mitte, z), d(mitte, h)));
+                        }
+                        _ => {
+                            // ueberlebt keinen Plan mehr: zurueck an den Sammelpunkt und auf mehr warten
+                            self.phase = Phase::Sammeln;
+                            self.welle = None;
+                            log.push(format!("gruppe tick {}: kein Plan mit lebender Gruppe - zurueck sammeln", tick));
+                        }
+                    }
                 }
                 if vorher.as_ref() != Some(&best.folge) {
                     self.gegeben.clear();
@@ -3542,5 +3568,32 @@ nah_reichweite 10
         // belegte Ziele werden nicht noch einmal vergeben
         let (neu2, _, _) = g.verteilen(&welt, &karte, &frei, &[22, 23].into_iter().collect(), 40);
         assert!(neu2.iter().all(|x| x.0 != 22 && x.0 != 23), "{:?}", neu2.iter().map(|x| x.0).collect::<Vec<_>>());
+    }
+
+    /// Kern 87 (Daniel 22:41 "sind dann aber wieder direkt zurueck obwohl sie schon fast am kornspeicher waren"): eine Welle, die keinen
+    /// ueberlebbaren Plan mehr hat, kaempft sich durch, wenn sie naeher am Ziel als am Rueckzugsort ist; sonst zurueck
+    #[test]
+    fn kurz_vor_dem_ziel_nicht_umdrehen_kern87() {
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let lauf = |ort: (i32, i32)| {
+            let mut welt = Welt::neu();
+            welt.einheiten = vec![speer(10, ort.0, ort.1), speer(11, ort.0 + 1, ort.1)];
+            for i in 0..12 {
+                welt.einheiten.push(bogen(50 + i, 210 + i, 214));
+            }
+            welt.gebaeude = vec![Gebaeude { nr: 7, besitzer: 1, typ: 19, x: 200, y: 200, leben: 300, ..Default::default() }];
+            let mut g = Gruppe::neu(werte(), 7, 24, 2, 5);
+            g.phase = Phase::Angriff;
+            g.welle = Some([10, 11].into_iter().collect());
+            g.heim = Some((100, 100));
+            let (_b, l) = g.takt(&welt, &karte, 1);
+            (g.phase, l)
+        };
+        let (phase, l) = lauf((194, 196));
+        assert!(l.iter().any(|z| z.contains("NIE (Gruppe tot)")), "Vorbedingung: kein ueberlebbarer Plan {:?}", l);
+        assert_eq!(phase, Phase::Angriff, "kurz vor dem Ziel: durch {:?}", l);
+        assert!(l.iter().any(|z| z.contains("kaempft sich durch")));
+        let (phase, l) = lauf((110, 110));
+        assert_eq!(phase, Phase::Sammeln, "kurz nach dem Losgehen: zurueck {:?}", l);
     }
 }
