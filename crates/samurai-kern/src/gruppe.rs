@@ -1498,7 +1498,9 @@ impl Gruppe {
             // des Weges (ohne das Ziel selbst) nicht mehr begehbar, plant die Gruppe im naechsten Takt neu
             if let Some(s) = plan.schritte.iter().find(|s| lebt(&s.ziel)) {
                 let bis = s.zellen.len().saturating_sub(1);
-                if let Some(c) = s.zellen[..bis].iter().copied().find(|c| !r.zelle_frei(*c)) {
+                // Kern 76: ab der zweiten Zelle - die erste ist die eigene Startzelle der Gruppe (Lauf Kern 75: sie stand in der Sperre, die Gruppe
+                // meldete jeden Takt "Weg gesperrt" und bekam nie wieder einen Befehl)
+                if let Some(c) = s.zellen[1.min(bis)..bis].iter().copied().find(|c| !r.zelle_frei(*c)) {
                     log.push(format!("gruppe tick {}: Weg gesperrt bei Zelle {:?} (neue Mauer?) - plane neu", tick, c));
                     self.signatur.clear();
                     return (Vec::new(), log);
@@ -1528,7 +1530,13 @@ impl Gruppe {
                                     (m.0 - mitte.0).abs().max((m.1 - mitte.1).abs())
                                 });
                                 if let Some(i) = i {
-                                    let neu: Vec<(i32, i32)> = s.zellen[(i + 1).min(n.saturating_sub(1))..(i + 3).min(n.saturating_sub(1))].to_vec(); // die Zellen vor der Welle, nicht ihre eigene
+                                    // die Zellen vor der Welle - nie eine Zelle, in der ein Mitglied steht (Kern 76)
+                                    let eigene: HashSet<(i32, i32)> = mitglieder.iter().map(|m| r.zelle_von(m.1)).collect();
+                                    let neu: Vec<(i32, i32)> = s.zellen[(i + 1).min(n.saturating_sub(1))..(i + 3).min(n.saturating_sub(1))]
+                                        .iter()
+                                        .copied()
+                                        .filter(|c| !eigene.contains(c))
+                                        .collect();
                                     log.push(format!("gruppe tick {}: Welle kommt seit {} Takten nicht naeher (Mitte {:?}, {} Felder) - sperrt {:?}, plant neu",
                                                      tick, tick - self.naeher_t, mitte, d, neu));
                                     self.sperre.extend(neu);
@@ -2863,6 +2871,20 @@ bewaffnet 24
         let neu = g.plan.as_ref().unwrap().schritte[0].zellen.clone();
         assert!(!neu.iter().any(|c| g.sperre.contains(c)), "der neue Weg meidet die Sperre {:?}: {:?}", g.sperre, neu);
         assert_ne!(neu, alt);
+        // Kern 76 (Lauf Kern 75: die Sperre traf die Zelle der Welle, jeden Takt "Weg gesperrt", nie wieder ein Befehl): die eigene Zelle ist nie
+        // gesperrt, und danach bekommt die Welle wieder Befehle statt jeden Takt neu zu planen
+        assert!(!g.sperre.contains(&(150 / 4, 150 / 4)), "die eigene Zelle ist nicht gesperrt: {:?}", g.sperre);
+        // wie im Lauf: die eigene Zelle steht doch in der Sperre - die Wegpruefung darf daran nicht haengen bleiben
+        g.sperre.insert((150 / 4, 150 / 4));
+        g.signatur.clear();
+        let mut befehle = 0;
+        let mut gesperrt = 0;
+        for t in 200..210 {
+            let (b, l) = g.takt(&welt, &karte, t);
+            befehle += b.len();
+            gesperrt += l.iter().filter(|z| z.contains("Weg gesperrt")).count();
+        }
+        assert!(gesperrt <= 1 && befehle > 0, "gesperrt {} mal, {} Befehle", gesperrt, befehle);
     }
 
     #[test]
