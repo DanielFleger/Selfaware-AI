@@ -868,7 +868,10 @@ impl<'a, K: Karte> Rechner<'a, K> {
                 let tz = self.w.tempo * self.w.zelle as f64;
                 let n_kampf = ((leben - schaden) / einzel).ceil().max(1.0);
                 let innen = zellen.len().saturating_sub(1).max(1);
-                let wege: Vec<(i32, i32)> = zellen[1.min(innen)..innen].to_vec(); // Kern 103: Zellen, nicht ihre Mitten
+                // Kern 103: Zellen, nicht ihre Mitten. Kern 105 (Lauf Rotkaeppchen Kern 104, Takt 2716: Speertraeger 217 stand nach dem Aufgeben
+                // seiner Truppe 2 Felder neben Arbeiter 254, der ihn schon schlug - der neue Plan sagte 0): auch die Startzelle zaehlt, aus ihr
+                // muss die Gruppe erst heraus
+                let wege: Vec<(i32, i32)> = zellen[0..innen].to_vec();
                 let mut gefallen = Vec::new();
                 for e in &self.lage.nah {
                     if tot.binary_search(&e.nr).is_ok() || k == Ziel::Einheit(e.nr) {
@@ -4103,6 +4106,30 @@ nah_reichweite 25
         assert_eq!(r.nah_an_zelle(&[], (52, 89)), 20.0, "die Ecke (208, 359) liegt 3,2 Felder weg");
         assert_eq!(r.nah_an_zelle(&[], (54, 89)), 0.0, "zwei Zellen weiter: naechstes Feld (216, 359) 11 Felder weg");
         assert_eq!(zelle_abstand2(4, (51, 90), (205, 360)), 0.0, "in der Zelle selbst");
+    }
+
+    /// Kern 105 (Lauf 104 Takt 2716): ein Nahkaempfer an der Startzelle kostet den Plan Leben - die Gruppe muss erst aus seiner Reichweite
+    #[test]
+    fn nahkaempfer_am_start_zaehlt_kern105() {
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let w = Werte::lesen(&(werte_text() + "nahkampf 7 20 5
+nah_reichweite 25
+")).unwrap();
+        let mut welt = Welt::neu();
+        welt.einheiten = vec![speer(217, 100, 150)];
+        welt.gebaeude = vec![Gebaeude { nr: 83, besitzer: 1, typ: 32, x: 160, y: 150, leben: 200, ..Default::default() }];
+        let m: Vec<_> = welt.einheiten.iter().map(|e| (e.nr, (e.x, e.y), e.leben as f64)).collect();
+        let plane = |welt: &Welt| {
+            let lage = Gruppe::lage_aus(welt, &w, 2);
+            let mut r = Rechner::neu(&karte, &w, &lage, 2);
+            r.planen(&m, 83).into_iter().next().unwrap()
+        };
+        let ohne = plane(&welt);
+        assert_eq!(ohne.schritte[0].schaden, 0.0, "Vorbedingung: {}", ohne.text());
+        // ein Steinmetz steht 2 Felder hinter dem Speertraeger (vom Ziel weg) und schlaegt ihn
+        welt.einheiten.push(Einheit { nr: 254, besitzer: 1, typ: 7, x: 98, y: 151, leben: 9000, zustand: 106, ..Default::default() });
+        let mit = plane(&welt);
+        assert!(mit.schritte[0].schaden > 0.0, "der Weg aus seiner Reichweite kostet: {}", mit.text());
     }
 
     /// Kern 95: der Arbeiter des Zielgebaeudes verteidigt es (auch ausser Reichweite), und der Standplatz meidet Nahkaempfer
