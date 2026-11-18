@@ -26,14 +26,14 @@ G = {
 }
 
 
-def test_gruppe_erst_ab_kern_65_und_auf_den_naechsten_feindlichen_kornspeicher(tmp_path):
-    # Kern 65: erst ab ihm kennt der Kern die Werte-Zeile brand - aeltere Kerne lehnen die Werte ab und bekommen keine Gruppe
+def test_gruppe_erst_ab_kern_68_und_auf_den_naechsten_feindlichen_kornspeicher(tmp_path):
+    # Kern 68: erst ab ihm kennt der Kern die Werte-Zeile folgt_auf - aeltere Kerne lehnen die Werte ab und bekommen keine Gruppe
     k, pfad = FalscheLeitung(), tmp_path / "gruppe_werte.txt"
-    assert RB.gruppe_setzen(k, 64, G, 2, (100, 100), str(pfad), 5) is None
+    assert RB.gruppe_setzen(k, 67, G, 2, (100, 100), str(pfad), 5) is None
     assert k.auftraege == [] and not pfad.exists(), (
         "Probe 44: Kern 43 lehnte die Werte ab, Kern 44 behielt die alte Gruppe - erst ab 45 senden"
     )
-    assert RB.gruppe_setzen(k, 65, G, 2, (100, 100), str(pfad), 5) == (8, 71)
+    assert RB.gruppe_setzen(k, 68, G, 2, (100, 100), str(pfad), 5) == (8, 71)
     assert k.auftraege == [(28, 8, 24, 2, 5)]
     assert pfad.read_text(encoding="utf-8") == GP.werte_text(24)
 
@@ -309,3 +309,10 @@ def test_vorhersage_gegen_verlust_kern66():
     zeilen, je_art = VV.auswerten(kern, spur)
     assert len(zeilen) == 1 and zeilen[0]["verlust_vorhergesagt"] == 5000 and zeilen[0]["verlust_gemessen"] == 15000
     assert zeilen[0]["tot"] == 1 and je_art["24"]["verhaeltnis"] == 3.0
+
+
+def test_sklaven_folgen_auf_die_speertraeger_kern68():
+    # Kern 68 (Daniel 18.11.2026 19:52 "die sollten dann spaeter nachkommen", 20:21 "Ja, dann Laeufe"): die Sklaven gehen erst los, wenn die
+    # Speertraeger-Welle am Ziel steht; die anderen Arten folgen keinem
+    assert "folgt_auf 24" in GP.werte_text(71).splitlines()
+    assert "folgt_auf 0" in GP.werte_text(24).splitlines() and "folgt_auf 0" in GP.werte_text(73).splitlines()

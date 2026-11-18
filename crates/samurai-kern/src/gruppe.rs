@@ -63,6 +63,9 @@ pub struct Werte {
     pub arbeit: HashMap<i32, f64>,
     pub leben_max: HashMap<i32, f64>,
     pub kein_folgeziel: HashSet<i32>,
+    /// Kern 68 (Daniel 18.11. 19:52 "die sollten dann spaeter nachkommen", 20:21 "Ja, dann Laeufe" auf "die Sklaven gehen los, sobald die
+    /// Speertraeger am Kornspeicher stehen"): diese Art geht erst los, wenn die Welle der Art folgt_auf am Ziel steht; 0 = sofort
+    pub folgt_auf: i32,
     /// Kern 59 (Daniel 23:47 "Ja, bauen" - Tausch-Rechnung): Goldpreis je Einheitenart (aus dem Spiel gelesen, gruppenplan.werte_text) und
     /// die eigene Art der Gruppe; ohne beide zaehlen getoetete Gegner nichts
     pub gold: HashMap<i32, f64>,
@@ -165,6 +168,7 @@ impl Werte {
                 "wert_gebaeude" => {
                     w.wert_gebaeude.insert(f(1)? as i32, f(2)?);
                 }
+                "folgt_auf" => w.folgt_auf = f(1)? as i32,
                 "kein_folgeziel" => {
                     w.kein_folgeziel.insert(f(1)? as i32);
                 }
@@ -926,6 +930,14 @@ pub struct Gruppe {
     welle: Option<HashSet<i32>>,
     /// Kern 67: je Mitglied der letzte Ort und der Takt, an dem es ihn erreichte - wer sich neu_nach Takte nicht bewegt, haengt fest
     bewegt: HashMap<i32, ((i32, i32), i32)>,
+    /// Kern 68: alle lebenden Mitglieder der Welle stehen an ihrem Ziel (fuer die Art, die auf diese folgt)
+    pub am_ziel: bool,
+    /// Kern 68: Zahl der Mitglieder im letzten Takt (0 = keine - dann wartet keine folgende Art auf diese Gruppe)
+    pub mitglieder_zahl: usize,
+    /// Kern 68: darf losgehen - setzt lib.rs je Takt aus der Gruppe der Art folgt_auf (ohne folgt_auf immer)
+    pub vorgaenger_frei: bool,
+    /// Kern 68: die Zeile "wartet auf Art ..." steht einmal je Wartezeit im Protokoll
+    wartet_gemeldet: bool,
 }
 
 /// Befehle eines Takts: (Einheit, Kette) - die erste ist ein Auftrag, die weiteren werden angehaengt
@@ -971,7 +983,8 @@ pub fn ab_hier(kette: &[Auftrag], ort: (i32, i32), r: i32, ziel: Option<(i32, i3
 impl Gruppe {
     pub fn neu(werte: Werte, haupt: i32, typ: i32, spieler: i32, auftraggeber: i32) -> Self {
         Gruppe { werte, typ, spieler, auftraggeber, haupt, plan: None, signatur: Vec::new(), plan_orte: HashMap::new(), gesehen: HashMap::new(), sammel_fest: None, mitglieder_gesehen: HashMap::new(), naechst: None, phase: Phase::Sammeln,
-                 gegeben: HashMap::new(), jagd: 0, heim: None, ruhe_bis: -1, welle: None, bewegt: HashMap::new() }
+                 gegeben: HashMap::new(), jagd: 0, heim: None, ruhe_bis: -1, welle: None, bewegt: HashMap::new(),
+                 am_ziel: false, mitglieder_zahl: 0, vorgaenger_frei: true, wartet_gemeldet: false }
     }
 
     pub fn lage_aus(welt: &Welt, w: &Werte, spieler: i32) -> Lage {
@@ -1053,6 +1066,7 @@ impl Gruppe {
     /// Ein Takt. Gibt die Befehle zurueck und Protokollzeilen.
     pub fn takt<K: Karte>(&mut self, welt: &Welt, karte: &K, tick: i32) -> (Befehle, Vec<String>) {
         let mut log = Vec::new();
+        self.am_ziel = false;
         let mut lage = Self::lage_aus(welt, &self.werte, self.spieler);
         // Probe 43, Kern-Protokoll Takt 1105-1112: 17 und 18 Schuetzen im Wechsel, jeder Takt ein neuer Plan (6 ms). Ein Schuetze, der
         // weniger als weg_nach Takte fehlt, zaehlt weiter (wie spur.rs WEG_NACH: Einheiten fehlen der Liste fuer einen Takt)
@@ -1090,6 +1104,7 @@ impl Gruppe {
         self.mitglieder_gesehen.retain(|_, (_, t)| tick - *t <= weg_nach);
         let mut mitglieder: Vec<(i32, (i32, i32), f64)> = self.mitglieder_gesehen.values().map(|x| x.0).collect();
         mitglieder.sort_by_key(|m| m.0);
+        self.mitglieder_zahl = mitglieder.len();
         if mitglieder.is_empty() {
             // Kern 62 (Lauf Rotkaeppchen: 1.588 Zeilen "Hauptziel 25 gefallen", jeden Takt, nachdem alle Mitglieder tot waren): ohne
             // Mitglieder gibt es kein Ziel - kommen neue, sucht die Gruppe von vorn
@@ -1274,7 +1289,16 @@ impl Gruppe {
             // Kern 67 (Daniel 19:52 "perfektes sammeln"): keine Frist mehr - vorher ging die Gruppe nach Abstand x Lauftempo los, Umwege ums
             // Feuer dauerten laenger: 4 von 7 Angriffen mit einem Teil der Gruppe (Takt 18595: 7 von 12). Jetzt erst, wenn alle da sind, die
             // noch laufen; wer festhaengt, ist oben schon aus der Planung genommen
-            if plan.fall.is_some() && da == mitglieder.len() {
+            let bereit = plan.fall.is_some() && da == mitglieder.len();
+            if bereit && !self.vorgaenger_frei {
+                if !self.wartet_gemeldet {
+                    log.push(format!("gruppe tick {}: {} am Sammelpunkt bereit - wartet, bis die Welle der Art {} am Ziel steht", tick, da,
+                                     self.werte.folgt_auf));
+                    self.wartet_gemeldet = true;
+                }
+            }
+            if bereit && self.vorgaenger_frei {
+                self.wartet_gemeldet = false;
                 self.welle = Some(mitglieder.iter().map(|m| m.0).collect());
                 self.heim = Some(sammel);
                 self.phase = Phase::Angriff;
@@ -1347,6 +1371,11 @@ impl Gruppe {
                     Ziel::Einheit(_) => 1,
                 };
                 ziel_ort = r.ort(s.ziel).map(|o| (o, halb));
+                // Kern 68: die Welle steht am Ziel, wenn jedes lebende Mitglied hoechstens halb + sammel_r Felder davon steht
+                if let Some((o, h)) = ziel_ort {
+                    let r_ziel = h + self.werte.sammel_r;
+                    self.am_ziel = mitglieder.iter().all(|m| (m.1 .0 - o.0).abs().max((m.1 .1 - o.1).abs()) <= r_ziel);
+                }
                 weg_felder = s.zellen.iter().map(|c| r.mitte(*c)).collect();
                 // jede Einheit bekommt die Kette ab dem ersten Wegpunkt, den sie noch nicht hinter sich hat - nie einen hinter ihr
                 for m in &mitglieder {
@@ -2300,6 +2329,45 @@ mod tests {
         welt.einheiten.push(Einheit { nr: 61, besitzer: 1, typ: 9, x: 125, y: 100, leben: 1000, zustand: 1, ..Default::default() });
         let lage = Gruppe::lage_aus(&welt, &w, 2);
         assert_eq!(Rechner::neu(&karte, &w, &lage, 2).feuer_an(&[], p, None), 0.0, "Arbeiter verraten nicht");
+    }
+
+    /// Kern 68: eine Gruppe mit folgt_auf geht nicht los, solange vorgaenger_frei falsch ist; eine angreifende Welle meldet am_ziel erst,
+    /// wenn jedes Mitglied am Ziel steht
+    #[test]
+    fn folgt_auf_wartet_und_am_ziel_kern68() {
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let mut welt = Welt::neu();
+        welt.einheiten = vec![speer(10, 100, 100), speer(11, 101, 100)];
+        welt.gebaeude = vec![Gebaeude { nr: 7, besitzer: 1, typ: 19, x: 200, y: 200, leben: 300, ..Default::default() }];
+        let mut g = Gruppe::neu(Werte::lesen(&(werte_text() + "folgt_auf 24\n")).unwrap(), 7, 24, 2, 5);
+        g.vorgaenger_frei = false;
+        g.takt(&welt, &karte, 1);
+        let s = g.sammel_fest.unwrap();
+        for e in welt.einheiten.iter_mut() {
+            (e.x, e.y) = s;
+        }
+        let (_b, l) = g.takt(&welt, &karte, 2);
+        assert_eq!(g.phase, Phase::Sammeln, "bereit, aber der Vorgaenger steht noch nicht am Ziel");
+        assert!(l.iter().any(|z| z.contains("wartet, bis die Welle der Art 24 am Ziel steht")), "{:?}", l);
+        let (_b, l) = g.takt(&welt, &karte, 3);
+        assert!(!l.iter().any(|z| z.contains("wartet, bis")), "nur einmal gemeldet: {:?}", l);
+        g.vorgaenger_frei = true;
+        g.takt(&welt, &karte, 4);
+        assert_eq!(g.phase, Phase::Angriff);
+        // am Ziel: erst, wenn beide am Kornspeicher (202,202) stehen - ohne Schuetzen liegt der Sammelpunkt direkt daneben, darum erst weg
+        for e in welt.einheiten.iter_mut() {
+            (e.x, e.y) = (150, 150);
+        }
+        g.takt(&welt, &karte, 5);
+        assert!(!g.am_ziel, "unterwegs, 50 Felder vor dem Ziel");
+        welt.einheiten[0].x = 200;
+        welt.einheiten[0].y = 198;
+        g.takt(&welt, &karte, 6);
+        assert!(!g.am_ziel, "nur einer da");
+        welt.einheiten[1].x = 205;
+        welt.einheiten[1].y = 198;
+        g.takt(&welt, &karte, 7);
+        assert!(g.am_ziel, "beide am Ziel");
     }
 
     #[test]

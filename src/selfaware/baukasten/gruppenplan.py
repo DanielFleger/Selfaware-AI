@@ -46,6 +46,9 @@ BRAND = 7500 / 100
 # als Eigenschaft der Art - Assassinen werden erst gesehen, wenn ein waehlbarer Feind hoechstens sicht.SICHT Feinmass weg steht (L75;
 # 8 Feinmass je Feld, Naeherung des Spiels ~20 Felder). Andere Arten sind immer sichtbar
 UNSICHTBAR = {73: SI.SICHT / 8}
+# Kern 68 (Daniel 18.11.2026 19:52 "gleiches bei den sklaven die sollten dann spaeter nachkommen", 20:21 "Ja, dann Laeufe" auf "die Sklaven
+# gehen los, sobald die Speertraeger am Kornspeicher stehen"): Art -> Art, deren Welle erst am Ziel stehen muss
+FOLGT_AUF = {71: 24}
 
 
 def _gold():
@@ -426,6 +429,7 @@ def werte_text(typ=24, wissen=None):
         "eigen %d" % typ,
         "brand %g" % BRAND,
         "sicht %g" % UNSICHTBAR.get(typ, 0),
+        "folgt_auf %d" % FOLGT_AUF.get(typ, 0),
         "lord %d"
         % _lord_art(),  # Kern 61: der Lord als Ziel der Gruppe (UT_LORD), Wert = alles, was mit ihm faellt
         "tempo %g" % SW.takte_je_feld(typ, "trupp"),
