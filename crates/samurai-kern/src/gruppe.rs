@@ -919,9 +919,13 @@ pub struct Gruppe {
     /// kleinster Abstand der Gruppenmitte zum Ziel im Angriff (Probe 50: die Gruppe lief 90 Felder zurueck, niemand merkte es)
     naechst: Option<(Ziel, i32, bool)>,
     pub phase: Phase,
-    sammeln_seit: i32,
     /// je Mitglied die zuletzt gegebene Kette und ihr Takt
     gegeben: HashMap<i32, (Vec<Auftrag>, i32)>,
+    /// Kern 67 (Daniel 18.11. 19:52 "mit perfektem sammeln auf einen pnkt", 20:16 "Erst Sammeln bauen"): die Welle - wer beim Losgehen am
+    /// Sammelpunkt stand. Nur sie plant und greift an; wer spaeter dazukommt, wartet am Sammelpunkt auf die naechste Welle
+    welle: Option<HashSet<i32>>,
+    /// Kern 67: je Mitglied der letzte Ort und der Takt, an dem es ihn erreichte - wer sich neu_nach Takte nicht bewegt, haengt fest
+    bewegt: HashMap<i32, ((i32, i32), i32)>,
 }
 
 /// Befehle eines Takts: (Einheit, Kette) - die erste ist ein Auftrag, die weiteren werden angehaengt
@@ -966,8 +970,8 @@ pub fn ab_hier(kette: &[Auftrag], ort: (i32, i32), r: i32, ziel: Option<(i32, i3
 
 impl Gruppe {
     pub fn neu(werte: Werte, haupt: i32, typ: i32, spieler: i32, auftraggeber: i32) -> Self {
-        Gruppe { werte, typ, spieler, auftraggeber, haupt, plan: None, signatur: Vec::new(), plan_orte: HashMap::new(), gesehen: HashMap::new(), sammel_fest: None, mitglieder_gesehen: HashMap::new(), naechst: None, phase: Phase::Sammeln, sammeln_seit: -1,
-                 gegeben: HashMap::new(), jagd: 0, heim: None, ruhe_bis: -1 }
+        Gruppe { werte, typ, spieler, auftraggeber, haupt, plan: None, signatur: Vec::new(), plan_orte: HashMap::new(), gesehen: HashMap::new(), sammel_fest: None, mitglieder_gesehen: HashMap::new(), naechst: None, phase: Phase::Sammeln,
+                 gegeben: HashMap::new(), jagd: 0, heim: None, ruhe_bis: -1, welle: None, bewegt: HashMap::new() }
     }
 
     pub fn lage_aus(welt: &Welt, w: &Werte, spieler: i32) -> Lage {
@@ -1095,6 +1099,45 @@ impl Gruppe {
             }
             return (Vec::new(), log);
         }
+        // Kern 67: Bewegung je Mitglied (fuer "haengt fest") und die Welle
+        for m in &mitglieder {
+            if self.bewegt.get(&m.0).is_none_or(|(p, _)| *p != m.1) {
+                self.bewegt.insert(m.0, (m.1, tick));
+            }
+        }
+        self.bewegt.retain(|nr, _| mitglieder.iter().any(|m| m.0 == *nr));
+        let alle = mitglieder.clone();
+        let mut reserve: Vec<(i32, (i32, i32), f64)> = Vec::new();
+        if self.phase == Phase::Angriff {
+            if let Some(w) = &self.welle {
+                let (drin, aus): (Vec<_>, Vec<_>) = alle.iter().copied().partition(|m| w.contains(&m.0));
+                if drin.is_empty() {
+                    log.push(format!("gruppe tick {}: Welle tot - die Gruppe sammelt neu ({} warten)", tick, aus.len()));
+                    self.phase = Phase::Sammeln;
+                    self.welle = None;
+                    self.sammel_fest = None;
+                    self.signatur.clear();
+                    self.gegeben.clear();
+                } else {
+                    mitglieder = drin;
+                    reserve = aus;
+                }
+            }
+        } else if let Some(sf) = self.sammel_fest {
+            // Kern 67: beim Sammeln plant die Gruppe mit allen, die da sind oder noch laufen - wer seit neu_nach Takten am selben Fleck
+            // steht und nicht am Punkt ist, haengt fest (er bekommt seinen Laufbefehl neu, die Welle wartet nicht auf ihn)
+            let laufen: Vec<_> = alle
+                .iter()
+                .copied()
+                .filter(|m| {
+                    (m.1 .0 - sf.0).abs().max((m.1 .1 - sf.1).abs()) <= self.werte.sammel_r
+                        || self.bewegt.get(&m.0).is_none_or(|(_, t)| tick - t < self.werte.neu_nach)
+                })
+                .collect();
+            if !laufen.is_empty() {
+                mitglieder = laufen;
+            }
+        }
         if neu_waehlen && tick < self.ruhe_bis {
             return (Vec::new(), log); // Kern 60: die Gruppe ruht am Rueckzugsort, neu gesucht wird ab ruhe_bis
         }
@@ -1141,13 +1184,17 @@ impl Gruppe {
                     self.jagd = 0;
                     self.haupt = 0;
                     self.ruhe_bis = tick + self.werte.neu_nach;
+                    // Kern 67: nach dem Rueckzug sammelt die ganze Gruppe neu (Welle und Wartende zusammen)
+                    self.phase = Phase::Sammeln;
+                    self.welle = None;
+                    self.sammel_fest = None;
                     log.push(format!("gruppe tick {}: kein lohnendes Ziel ({} geprueft, ohne {:.0}) - zurueck nach {:?}", tick, ziele.len(), ohne,
                                      self.heim));
                     let mut befehle = Vec::new();
                     if let Some(h) = self.heim {
                         // Kern 64: auch der Rueckzug um das Feuer herum, je Mitglied von seinem Ort
                         let ziel = Auftrag { art: LAUF, a: h.0, b: h.1 };
-                        for m in &mitglieder {
+                        for m in &alle {
                             let weit = (m.1 .0 - h.0).abs().max((m.1 .1 - h.1).abs()) > self.werte.sammel_r;
                             if weit && self.gegeben.get(&m.0).is_none_or(|(k, _)| k.last() != Some(&ziel)) {
                                 let kette = r.laufkette(m.1, h);
@@ -1189,7 +1236,7 @@ impl Gruppe {
                 if self.phase == Phase::Angriff && best.fall.is_none() {
                     // ueberlebt keinen Plan mehr: zurueck an den Sammelpunkt und auf mehr warten
                     self.phase = Phase::Sammeln;
-                    self.sammeln_seit = -1;
+                    self.welle = None;
                     log.push(format!("gruppe tick {}: kein Plan mit lebender Gruppe - zurueck sammeln", tick));
                 }
                 if vorher.as_ref() != Some(&best.folge) {
@@ -1224,18 +1271,11 @@ impl Gruppe {
             let sammel = *self.sammel_fest.get_or_insert(plan.sammel);
             let ab = |m: &(i32, (i32, i32), f64)| (m.1 .0 - sammel.0).abs().max((m.1 .1 - sammel.1).abs());
             let da = mitglieder.iter().filter(|m| ab(m) <= self.werte.sammel_r).count();
-            // Probe 46: die Wartezeit (fest 600) war um, bevor einer ankam. Grundgesetz P2.34: keine feste Wartezeit mehr - ist der Erste da,
-            // wartet die Gruppe so lange, wie der weiteste Nachzuegler nach dem gemessenen Lauftempo (tempo, spielwerte) noch braucht.
-            // sammeln_seit ist hier diese Frist (-1 = noch keiner da).
-            if da == 0 {
-                self.sammeln_seit = -1;
-            } else if self.sammeln_seit < 0 {
-                let weg = mitglieder.iter().map(|m| (ab(m) - self.werte.sammel_r).max(0)).max().unwrap_or(0);
-                self.sammeln_seit = tick + (weg as f64 * self.werte.tempo).ceil() as i32;
-                log.push(format!("gruppe tick {}: erster am Sammelpunkt - Frist fuer Nachzuegler bis Takt {} ({} Felder)", tick, self.sammeln_seit, weg));
-            }
-            let lange = self.sammeln_seit >= 0 && tick >= self.sammeln_seit;
-            if plan.fall.is_some() && (da == mitglieder.len() || lange) {
+            // Kern 67 (Daniel 19:52 "perfektes sammeln"): keine Frist mehr - vorher ging die Gruppe nach Abstand x Lauftempo los, Umwege ums
+            // Feuer dauerten laenger: 4 von 7 Angriffen mit einem Teil der Gruppe (Takt 18595: 7 von 12). Jetzt erst, wenn alle da sind, die
+            // noch laufen; wer festhaengt, ist oben schon aus der Planung genommen
+            if plan.fall.is_some() && da == mitglieder.len() {
+                self.welle = Some(mitglieder.iter().map(|m| m.0).collect());
                 self.heim = Some(sammel);
                 self.phase = Phase::Angriff;
                 self.gegeben.clear();
@@ -1246,11 +1286,12 @@ impl Gruppe {
                 // Probe 52: zwei Ketten in zwei Takten (2619 vom alten Plan, 2620 vom neuen) - das Spiel nahm die zweite nicht an.
                 // In diesem Takt kein Befehl; der naechste plant vom Sammelpunkt und gibt genau einen
                 // Kern 54: die Zeile stand hinter dem return und wurde nie geschrieben
-                log.push(format!("gruppe tick {}: {} von {} am Sammelpunkt {:?}{} - Angriff {:?}", tick, da, mitglieder.len(), sammel,
-                                 if lange { " (Wartezeit um)" } else { "" }, plan.folge));
+                log.push(format!("gruppe tick {}: {} von {} am Sammelpunkt {:?}{} - Angriff {:?}", tick, da, alle.len(), sammel,
+                                 if alle.len() > da { format!(" ({} haengen fest oder fehlen - sie warten auf die naechste Welle)", alle.len() - da) }
+                                 else { String::new() }, plan.folge));
                 return (Vec::new(), log);
             } else {
-                for m in &mitglieder {
+                for m in &alle {
                     if (m.1 .0 - sammel.0).abs().max((m.1 .1 - sammel.1).abs()) > self.werte.sammel_r {
                         // Kern 64: der Weg zum Sammelpunkt um das Feuer herum, je Mitglied von seinem Ort - nicht mehr ein Laufbefehl auf geradem Weg
                         let kette = match self.gegeben.get(&m.0) {
@@ -1310,6 +1351,20 @@ impl Gruppe {
                 // jede Einheit bekommt die Kette ab dem ersten Wegpunkt, den sie noch nicht hinter sich hat - nie einen hinter ihr
                 for m in &mitglieder {
                     befehle.push((m.0, ab_hier(&kette, m.1, self.werte.sammel_r, ziel_ort.map(|z| z.0))));
+                }
+            }
+            // Kern 67: wer nicht zur Welle gehoert, laeuft zum Sammelpunkt der Welle und wartet dort (Lauf Kriegsfuerst Kern 65: neue
+            // Assassinen liefen einzeln in den Angriff, 12 -> 16 Mitglieder)
+            if let Some(h) = self.heim {
+                let ziel = Auftrag { art: LAUF, a: h.0, b: h.1 };
+                for m in &reserve {
+                    if (m.1 .0 - h.0).abs().max((m.1 .1 - h.1).abs()) > self.werte.sammel_r {
+                        let kette = match self.gegeben.get(&m.0) {
+                            Some((k, _)) if k.last() == Some(&ziel) => k.clone(),
+                            _ => r.laufkette(m.1, h),
+                        };
+                        befehle.push((m.0, kette));
+                    }
                 }
             }
         }
@@ -1904,8 +1959,11 @@ mod tests {
     }
 
     #[test]
-    fn nachzuegler_frist_aus_dem_lauftempo() {
-        // P2.34: statt fester Wartezeit - der Erste ist da, der Letzte 10 Felder ausserhalb von sammel_r: Frist 10 x tempo (12) = 120 Takte
+    fn perfektes_sammeln_welle_und_wartende_kern67() {
+        // Kern 67 (Daniel 18.11. 19:52 "mit perfektem sammeln auf einen pnkt", 20:16 "Erst Sammeln bauen"): keine Frist mehr - die Gruppe
+        // wartet, solange ein Nachzuegler noch laeuft; wer neu_nach Takte am selben Fleck steht, haengt fest und wartet auf die naechste Welle.
+        // Nur die Welle plant und greift an; wer nicht dazugehoert, laeuft zum Sammelpunkt der Welle (Lauf Kriegsfuerst Kern 65: 7 von 12
+        // gingen los, der Plan rechnete mit 12; neue Assassinen liefen einzeln hinterher)
         let w = werte();
         let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
         let mut welt = Welt::neu();
@@ -1914,16 +1972,48 @@ mod tests {
         let mut g = Gruppe::neu(w, 7, 24, 2, 5);
         g.takt(&welt, &karte, 1);
         let s = g.sammel_fest.unwrap();
-        welt.einheiten[0].x = s.0;
-        welt.einheiten[0].y = s.1;
-        welt.einheiten[1].x = s.0 - 16; // 16 Felder weg, sammel_r 6 -> 10 Felder Weg
-        welt.einheiten[1].y = s.1;
-        let (_b, l) = g.takt(&welt, &karte, 100);
-        assert!(l.iter().any(|z| z.contains("Frist fuer Nachzuegler bis Takt 220")), "{:?}", l);
-        g.takt(&welt, &karte, 219);
-        assert_eq!(g.phase, Phase::Sammeln, "vor der Frist wird gewartet");
-        g.takt(&welt, &karte, 220);
-        assert_eq!(g.phase, Phase::Angriff, "Frist um");
+        (welt.einheiten[0].x, welt.einheiten[0].y) = s;
+        (welt.einheiten[1].x, welt.einheiten[1].y) = (s.0 - 40, s.1);
+        // der Nachzuegler laeuft: jeden Takt ein Feld naeher - die Gruppe wartet weit ueber die alte Frist (40 Felder x 12 = 480) hinaus
+        for t in (100..700).step_by(20) {
+            welt.einheiten[1].x = (s.0 - 40 + (t - 100) / 20).min(s.0 - 10);
+            g.takt(&welt, &karte, t);
+            if t < 700 - 20 * 4 {
+                assert_eq!(g.phase, Phase::Sammeln, "Takt {}: er laeuft noch - warten", t);
+            }
+        }
+        // jetzt steht er bei s.0 - 10 still: nach neu_nach (50) Takten haengt er fest, die Welle geht ohne ihn
+        let mut los = None;
+        for t in (700..800).step_by(10) {
+            let (_b, l) = g.takt(&welt, &karte, t);
+            if g.phase == Phase::Angriff {
+                los = Some((t, l));
+                break;
+            }
+        }
+        let (t_los, l_los) = los.expect("nach neu_nach Takten Stillstand geht die Welle los");
+        assert!(l_los.iter().any(|z| z.contains("1 von 2 am Sammelpunkt") && z.contains("naechste Welle")), "{:?}", l_los);
+        assert_eq!(g.welle, Some([10].into_iter().collect()));
+        // die Welle plant allein (1 Mitglied) und greift an; Einheit 11 bekommt den Weg zum Sammelpunkt, keine Angriffskette
+        let (b, l) = g.takt(&welt, &karte, t_los + 1);
+        assert!(l.iter().any(|z| z.contains("Plan neu (1 Mitglieder")), "{:?}", l);
+        let k10 = &b.iter().find(|x| x.0 == 10).expect("Welle bekommt die Angriffskette").1;
+        assert!(matches!(k10.last(), Some(Auftrag { art: ANGRIFF_GEBAEUDE, a: 7, .. })), "{:?}", k10);
+        let k11 = &b.iter().find(|x| x.0 == 11).expect("der Wartende laeuft zum Sammelpunkt").1;
+        assert_eq!(k11.last(), Some(&Auftrag { art: LAUF, a: s.0, b: s.1 }), "{:?}", k11);
+        // ein Neuer (angeworben) kommt im Angriff dazu: auch er wartet am Sammelpunkt
+        welt.einheiten.push(speer(12, 60, 60));
+        let (b, _l) = g.takt(&welt, &karte, t_los + 2);
+        let k12 = &b.iter().find(|x| x.0 == 12).expect("der Neue laeuft zum Sammelpunkt").1;
+        assert_eq!(k12.last(), Some(&Auftrag { art: LAUF, a: s.0, b: s.1 }), "{:?}", k12);
+        // die Welle stirbt: die Gruppe sammelt neu, mit allen
+        welt.einheiten.retain(|e| e.nr != 10);
+        let mut neu = false;
+        for t in t_los + 3..t_los + 3 + g.werte.weg_nach + 2 {
+            let (_b, l) = g.takt(&welt, &karte, t);
+            neu |= l.iter().any(|z| z.contains("Welle tot"));
+        }
+        assert!(neu && g.phase == Phase::Sammeln && g.welle.is_none());
     }
 
     #[test]
