@@ -1156,6 +1156,10 @@ pub struct Gruppe {
     /// kam nie zu den weiteren): Ziel -> (mit so vielen freien nicht zu schaffen, Takt) - uebersprungen, bis mehr frei sind oder
     /// 10 x neu_nach Takte vergangen sind
     pub gescheitert: HashMap<i32, (usize, i32)>,
+    /// Kern 92 (Daniel 18.11. 23:11 "eigentlich solltest du jedesmal wenn eine einheit unnoetig schaden aber auf jedenfall wenn sie getoetet
+    /// wird das spiel stoppen und erklaeren und fixen"): Leben je Mitglied im letzten Takt und wer schon gemeldet ist (je Plan einmal)
+    leben_vorher: HashMap<i32, f64>,
+    schaden_gemeldet: HashSet<i32>,
 }
 
 /// Befehle eines Takts: (Einheit, Kette) - die erste ist ein Auftrag, die weiteren werden angehaengt
@@ -1203,7 +1207,7 @@ impl Gruppe {
         let basis = (werte.eichung, werte.eichung_steht);
         Gruppe { basis, werte, typ, spieler, auftraggeber, haupt, plan: None, signatur: Vec::new(), plan_orte: HashMap::new(), gesehen: HashMap::new(), sammel_fest: None, mitglieder_gesehen: HashMap::new(), naechst: None, phase: Phase::Sammeln,
                  gegeben: HashMap::new(), jagd: 0, heim: None, ruhe_bis: -1, welle: None, naeher: HashMap::new(), sammel_fuer: None, kandidaten: HashSet::new(),
-                 am_ziel: false, mitglieder_zahl: 0, vorgaenger_frei: true, wartet_gemeldet: false, welle_start: None, bereit: false, kann_angreifen: false, gelernt: false, testfehler: false, nur: None, ohne: HashSet::new(), truppe: false, erledigt: false, gescheitert: HashMap::new(), naeher_t: 0, naeher_ort: (0, 0), sperre: HashSet::new() }
+                 am_ziel: false, mitglieder_zahl: 0, vorgaenger_frei: true, wartet_gemeldet: false, welle_start: None, bereit: false, kann_angreifen: false, gelernt: false, testfehler: false, nur: None, ohne: HashSet::new(), truppe: false, erledigt: false, gescheitert: HashMap::new(), leben_vorher: HashMap::new(), schaden_gemeldet: HashSet::new(), naeher_t: 0, naeher_ort: (0, 0), sperre: HashSet::new() }
     }
 
     pub fn lage_aus(welt: &Welt, w: &Werte, spieler: i32) -> Lage {
@@ -1550,6 +1554,19 @@ impl Gruppe {
         let mut mitglieder: Vec<(i32, (i32, i32), f64)> = self.mitglieder_gesehen.values().map(|x| x.0).collect();
         mitglieder.sort_by_key(|m| m.0);
         self.mitglieder_zahl = mitglieder.len();
+        // Kern 92: ein Mitglied verliert Leben, obwohl der laufende Plan keinen Schaden vorhersagt - "UNERWARTETER SCHADEN" (der Waechter haelt
+        // das Spiel dann an). Je Mitglied und Plan einmal
+        let ohne_schaden = self.plan.as_ref().is_some_and(|p| p.schritte.iter().all(|s| s.schaden <= 0.0));
+        for m in &mitglieder {
+            if let Some(&vorher) = self.leben_vorher.get(&m.0) {
+                if ohne_schaden && m.2 < vorher - 0.5 && self.schaden_gemeldet.insert(m.0) {
+                    let p = self.plan.as_ref().unwrap();
+                    log.push(format!("gruppe tick {}: UNERWARTETER SCHADEN - Einheit {} bei ({}, {}) verlor {:.0} Leben ({:.0} -> {:.0}), der Plan {:?} sagte 0",
+                                     tick, m.0, m.1 .0, m.1 .1, vorher - m.2, vorher, m.2, p.folge));
+                }
+            }
+        }
+        self.leben_vorher = mitglieder.iter().map(|m| (m.0, m.2)).collect();
         if mitglieder.is_empty() {
             self.erledigt = self.truppe; // Kern 86: eine Truppe ohne Mitglieder ist fertig
             // Kern 73: auch wenn die ganze Gruppe mit der Welle stirbt (keiner wartet), lernt sie daraus
@@ -1755,15 +1772,23 @@ impl Gruppe {
                     let mitte = (mitglieder.iter().map(|m| m.1 .0).sum::<i32>() / n, mitglieder.iter().map(|m| m.1 .1).sum::<i32>() / n);
                     let d = |a: (i32, i32), b: (i32, i32)| (a.0 - b.0).abs().max((a.1 - b.1).abs());
                     let zo = best.folge.first().and_then(|z| r.ort(*z));
+                    // Kern 91 (Lauf Rotkaeppchen Kern 90, Takt 3228-3726: ein Speertraeger 1 Feld vor Kornspeicher 19, Plan: 282159 Schaden bei 9910
+                    // Leben - er "kaempfte sich durch" und starb, Daniel 23:09 "das hat offensichtlich nicht geklappt"): durch nur, wenn die Gruppe
+                    // vor ihrem Tod mindestens die Haelfte der Arbeit schafft (Leben / vorhergesagter Schaden des Schritts); sonst weicht sie aus
+                    let leben: f64 = mitglieder.iter().map(|m| m.2).sum();
+                    let schaden = best.schritte.first().map_or(f64::INFINITY, |s| s.schaden).max(1.0);
+                    let anteil = leben / schaden;
                     match (zo, self.heim) {
-                        (Some(z), Some(h)) if d(mitte, z) < d(mitte, h) => {
-                            log.push(format!("gruppe tick {}: kein Plan mit lebender Gruppe - aber naeher am Ziel ({} Felder) als am Rueckzugsort ({}                                               Felder): kaempft sich durch", tick, d(mitte, z), d(mitte, h)));
+                        (Some(z), Some(h)) if d(mitte, z) < d(mitte, h) && anteil >= 0.5 => {
+                            log.push(format!("gruppe tick {}: kein Plan mit lebender Gruppe - aber naeher am Ziel ({} Felder) als am Rueckzugsort ({}                                               Felder) und schafft vorher {:.0} % der Arbeit: kaempft sich durch", tick, d(mitte, z), d(mitte, h),
+                                             100.0 * anteil.min(1.0)));
                         }
                         _ => {
                             // ueberlebt keinen Plan mehr: zurueck an den Sammelpunkt und auf mehr warten
                             self.phase = Phase::Sammeln;
                             self.welle = None;
-                            log.push(format!("gruppe tick {}: kein Plan mit lebender Gruppe - zurueck sammeln", tick));
+                            log.push(format!("gruppe tick {}: kein Plan mit lebender Gruppe - zurueck sammeln (schaffte vor dem Tod {:.0} % der Arbeit)", tick,
+                                             100.0 * anteil.min(1.0)));
                         }
                     }
                 }
@@ -1784,6 +1809,9 @@ impl Gruppe {
                         self.sammel_fest = None;
                         self.gegeben.clear();
                     }
+                }
+                if self.plan.as_ref().map(|p| &p.folge) != Some(&best.folge) {
+                    self.schaden_gemeldet.clear(); // Kern 92: je Plan einmal
                 }
                 self.plan = Some(best);
             } else {
@@ -3642,14 +3670,15 @@ nah_reichweite 10
     }
 
     /// Kern 87 (Daniel 22:41 "sind dann aber wieder direkt zurueck obwohl sie schon fast am kornspeicher waren"): eine Welle, die keinen
-    /// ueberlebbaren Plan mehr hat, kaempft sich durch, wenn sie naeher am Ziel als am Rueckzugsort ist; sonst zurueck
+    /// ueberlebbaren Plan mehr hat, kaempft sich durch, wenn sie naeher am Ziel als am Rueckzugsort ist; sonst zurueck. Kern 91: 3 Schuetzen -
+    /// sie schafft vor dem Tod mehr als die Haelfte der Arbeit (bei 12 nur 13 %, dann weicht sie aus: Test kern91)
     #[test]
     fn kurz_vor_dem_ziel_nicht_umdrehen_kern87() {
         let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
         let lauf = |ort: (i32, i32)| {
             let mut welt = Welt::neu();
             welt.einheiten = vec![speer(10, ort.0, ort.1), speer(11, ort.0 + 1, ort.1)];
-            for i in 0..12 {
+            for i in 0..3 {
                 welt.einheiten.push(bogen(50 + i, 210 + i, 214));
             }
             welt.gebaeude = vec![Gebaeude { nr: 7, besitzer: 1, typ: 19, x: 200, y: 200, leben: 300, ..Default::default() }];
@@ -3666,6 +3695,31 @@ nah_reichweite 10
         assert!(l.iter().any(|z| z.contains("kaempft sich durch")));
         let (phase, l) = lauf((110, 110));
         assert_eq!(phase, Phase::Sammeln, "kurz nach dem Losgehen: zurueck {:?}", l);
+    }
+
+    /// Kern 91 (Lauf Kern 90, Takt 3228: 1 Feld vor dem Ziel, Plan 282159 Schaden bei 9910 Leben, "kaempft sich durch", tot): kurz vor dem
+    /// Ziel durch nur, wenn die Gruppe vorher mindestens die Haelfte der Arbeit schafft - sonst ausweichen
+    #[test]
+    fn hoffnungslos_kurz_vor_dem_ziel_ausweichen_kern91() {
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let lauf = |schuetzen: i32| {
+            let mut welt = Welt::neu();
+            welt.einheiten = vec![speer(10, 194, 196), speer(11, 195, 196)];
+            for i in 0..schuetzen {
+                welt.einheiten.push(bogen(50 + i, 210 + i % 20, 214 + i / 20));
+            }
+            welt.gebaeude = vec![Gebaeude { nr: 7, besitzer: 1, typ: 19, x: 200, y: 200, leben: 300, ..Default::default() }];
+            let mut g = Gruppe::neu(werte(), 7, 24, 2, 5);
+            g.phase = Phase::Angriff;
+            g.welle = Some([10, 11].into_iter().collect());
+            g.heim = Some((100, 100));
+            let (_b, l) = g.takt(&welt, &karte, 1);
+            (g.phase, l)
+        };
+        let (phase, l) = lauf(80);
+        assert!(l.iter().any(|z| z.contains("NIE (Gruppe tot)")), "Vorbedingung {:?}", l);
+        assert_eq!(phase, Phase::Sammeln, "80 Schuetzen: hoffnungslos - ausweichen {:?}", l);
+        assert!(l.iter().any(|z| z.contains("zurueck sammeln (schaffte vor dem Tod")), "{:?}", l);
     }
 
     /// Kern 90 (Daniel 23:07 "Speertraeger sterben weil sie ein ziel haben aber dann nicht mehr ausweichen auf der strecke obwohl assassinen
@@ -3700,5 +3754,26 @@ nah_reichweite 10
         welt.einheiten.iter_mut().find(|e| e.nr == 90).unwrap().y += 30;
         let (_b, l) = g.takt(&welt, &karte, 6);
         assert!(!l.iter().any(|z| z.contains("Nahkaempfer 90")), "weit weg: kein Anlass {:?}", l);
+    }
+
+    /// Kern 92 (Daniel 23:11 "jedesmal wenn eine einheit unnoetig schaden ... das spiel stoppen"): verliert ein Mitglied Leben, obwohl der Plan
+    /// keinen Schaden vorhersagt, steht "UNERWARTETER SCHADEN" im Protokoll - einmal je Einheit und Plan
+    #[test]
+    fn unerwarteter_schaden_wird_gemeldet_kern92() {
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let mut welt = Welt::neu();
+        welt.einheiten = vec![speer(10, 100, 100), speer(11, 100, 101)];
+        welt.gebaeude = vec![Gebaeude { nr: 7, besitzer: 1, typ: 19, x: 200, y: 200, leben: 300, ..Default::default() }];
+        let mut g = Gruppe::neu(werte(), 7, 24, 2, 5);
+        let (_b, l1) = g.takt(&welt, &karte, 1);
+        assert!(l1.iter().any(|z| z.contains("Schaden 0")), "Vorbedingung: Plan ohne Schaden {:?}", l1);
+        let (_b, l2) = g.takt(&welt, &karte, 2);
+        assert!(!l2.iter().any(|z| z.contains("UNERWARTETER")), "kein Verlust - keine Meldung");
+        welt.einheiten[0].leben -= 300;
+        let (_b, l3) = g.takt(&welt, &karte, 3);
+        assert!(l3.iter().any(|z| z.contains("UNERWARTETER SCHADEN - Einheit 10") && z.contains("verlor 300")), "{:?}", l3);
+        welt.einheiten[0].leben -= 300;
+        let (_b, l4) = g.takt(&welt, &karte, 4);
+        assert!(!l4.iter().any(|z| z.contains("UNERWARTETER SCHADEN - Einheit 10")), "je Plan einmal {:?}", l4);
     }
 }
