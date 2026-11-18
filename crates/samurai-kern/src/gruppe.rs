@@ -1127,6 +1127,8 @@ pub struct Gruppe {
     /// Werte-Datei beim Anlegen (gelernt gilt nur, solange die Basis gleich ist)
     pub gelernt: bool,
     pub basis: (f64, f64),
+    /// Kern 85: Gegenprobe zum Fehlerfang je Gruppe - takt loest absichtlich einen Fehler aus
+    pub testfehler: bool,
 }
 
 /// Befehle eines Takts: (Einheit, Kette) - die erste ist ein Auftrag, die weiteren werden angehaengt
@@ -1174,7 +1176,7 @@ impl Gruppe {
         let basis = (werte.eichung, werte.eichung_steht);
         Gruppe { basis, werte, typ, spieler, auftraggeber, haupt, plan: None, signatur: Vec::new(), plan_orte: HashMap::new(), gesehen: HashMap::new(), sammel_fest: None, mitglieder_gesehen: HashMap::new(), naechst: None, phase: Phase::Sammeln,
                  gegeben: HashMap::new(), jagd: 0, heim: None, ruhe_bis: -1, welle: None, naeher: HashMap::new(), sammel_fuer: None, kandidaten: HashSet::new(),
-                 am_ziel: false, mitglieder_zahl: 0, vorgaenger_frei: true, wartet_gemeldet: false, welle_start: None, bereit: false, kann_angreifen: false, gelernt: false, naeher_t: 0, naeher_ort: (0, 0), sperre: HashSet::new() }
+                 am_ziel: false, mitglieder_zahl: 0, vorgaenger_frei: true, wartet_gemeldet: false, welle_start: None, bereit: false, kann_angreifen: false, gelernt: false, testfehler: false, naeher_t: 0, naeher_ort: (0, 0), sperre: HashSet::new() }
     }
 
     pub fn lage_aus(welt: &Welt, w: &Werte, spieler: i32) -> Lage {
@@ -1348,6 +1350,7 @@ impl Gruppe {
 
     /// Ein Takt. Gibt die Befehle zurueck und Protokollzeilen.
     pub fn takt<K: Karte>(&mut self, welt: &Welt, karte: &K, tick: i32) -> (Befehle, Vec<String>) {
+        assert!(!self.testfehler, "Testfehler der Gruppe (Kern 85)");
         let mut log = Vec::new();
         self.am_ziel = false;
         self.bereit = false;
@@ -1827,6 +1830,11 @@ impl Gruppe {
         // oder lange untaetig steht: dann noch einmal, und erzwungen (sonst haelt das Buch denselben Auftrag fuer doppelt)
         let mut aus = Vec::new();
         for (nr, kette) in befehle {
+            // Kern 85 (Lauf Rotkaeppchen Kern 83, Takt ~21906: "index out of bounds: the len is 0 but the index is 0" - der ganze Kern ging aus,
+            // 184 Assassinen stauten sich): eine leere Kette (die Einheit steht hinter allen Wegpunkten) ist kein Befehl
+            if kette.is_empty() {
+                continue;
+            }
             let e = welt.einheiten.iter().find(|e| e.nr == nr);
             let (neu, erzwingen) = match self.gegeben.get(&nr) {
                 None => (true, false),
@@ -1859,6 +1867,9 @@ impl Gruppe {
 pub fn absetzen(buch: &mut Buch, welt: &Welt, befehle: &Befehle, auftraggeber: i32, tick: i32) -> Vec<String> {
     let mut log = Vec::new();
     for (nr, kette, erzwingen) in befehle {
+        if kette.is_empty() {
+            continue; // Kern 85
+        }
         // die Gruppe fuehrt ihre Mitglieder (Daniel 21:05 "Ja, in den Kern"): gehoert eine Einheit noch einem anderen Auftraggeber
         // (Raid der Eroeffnung), gibt der Kern sie frei und nimmt sie fuer die Gruppe
         if !buch.uebernehmen_fuer(*nr, auftraggeber) {
