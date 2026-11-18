@@ -70,6 +70,15 @@ SAMMEL_ABSTAND = max(SI.HALTUNG_RADIUS.values())
 # - AUFGEBEN_NACH: so viele Male NEU_NACH Takte darf ein Mitglied nicht naeher kommen, bevor die Welle ohne es geht - STARTWERT, nicht
 #   gemessen (Daniel 22:02 "bevor sie loslaufen muessen sie alle auf einem punkt sein")
 NAH_REICHWEITE = max(SI.HALTUNG_RADIUS.values())
+# Kern 93 (Daniel 18.11.2026 23:11 "jedesmal wenn eine einheit unnoetig schaden aber auf jedenfall wenn sie getoetet wird das spiel stoppen",
+# 23:17 "immer die minimale pause moeglich nehmen ... das ist 1 tick"): der Kern haelt das Spiel im selben Takt an
+HALT = True
+# Kern 94 (Lauf Rotkaeppchen Kern 92, Takt 2516-2674: feindliche Steinmetze (Art 7) trafen vier Speertraeger mit 20-25 je Takt, aus 2 Feldern
+# Abstand - Takt-Spur Einheit 238 bei (256, 243), Speertraeger 217 bei (258, 242); Lauf Kern 90: Speertraeger 215 starb an Steinmetzen (7),
+# Apfelbauern (13) und Holzfaellern (3)): diese Arbeiter schlagen zurueck - Nahkampf-Gefahr mit dem Schaden aus dem Duell (wirkung.Wissen.dps:
+# 20 = Ersatz, gemessen 20-25) und der gemessenen Reichweite 2 + 1 Feld Spiel
+ARBEITER_WEHREN = (3, 7, 13)
+ARBEITER_R = 3
 DICHTE = 1.4
 AUFGEBEN_NACH = 3
 
@@ -514,7 +523,10 @@ def werte_text(typ=24, wissen=None):
     for st in sorted(SI.NAHKAMPF):
         z.append("nahkampf %d %g" % (st, w.dps(st, typ)[0]))
         z.append("dps_gegen %d %g" % (st, w.dps(typ, st)[0]))
-    z += ["nah_reichweite %g" % NAH_REICHWEITE, "dichte %g" % DICHTE, "aufgeben_nach %d" % AUFGEBEN_NACH]
+    for st in ARBEITER_WEHREN:   # Kern 94
+        z.append("nahkampf %d %g %g" % (st, w.dps(st, typ)[0], ARBEITER_R))
+        z.append("dps_gegen %d %g" % (st, w.dps(typ, st)[0]))
+    z += ["nah_reichweite %g" % NAH_REICHWEITE, "dichte %g" % DICHTE, "aufgeben_nach %d" % AUFGEBEN_NACH, "halt %d" % HALT]
     # Kern 74 (Daniel 18.11.2026 21:18): fuer den Sammelpunkt zaehlen nur bewaffnete Feinde (sicht.WAEHLBAR - kein Arbeiter); wandernde
     # Arbeiter liessen den Sammelpunkt im Lauf Kern 73 zwoelfmal wechseln
     z += ["bewaffnet %d" % t for t in sorted(SI.WAEHLBAR)]

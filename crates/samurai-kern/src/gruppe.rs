@@ -111,10 +111,16 @@ pub struct Werte {
     /// er kannte nur Schuetzen; Daniel 22:08 "Ja, alle drei bauen"): Schaden je Takt, den ein feindlicher Nahkaempfer dieser Art an einem
     /// Mitglied macht (wirkung.Wissen.dps, Duell), und wie weit er auf die Gruppe zulaeuft (sicht.HALTUNG_RADIUS); 0 = Nahkampf zaehlt nicht
     pub nahkampf: HashMap<i32, f64>,
+    /// Kern 94: eigene Reichweite je Nahkaempfer-Art (dritte Zahl der Zeile nahkampf), sonst nah_reichweite - Arbeiter schlagen nur zu, wer
+    /// neben ihnen steht (Lauf Kern 92: Steinmetz 238 traf Speertraeger aus 2 Feldern)
+    pub nah_r: HashMap<i32, f64>,
     pub nah_reichweite: f64,
     /// Kern 83 (Daniel 22:02 "bevor sie loslaufen muessen sie alle auf einem punkt sein"): Einheiten je Feld einer stehenden Menge (gemessen
     /// Kern 69: 236 von 380 Assassinen hoechstens 6 Felder vom Punkt = 1,4 je Feld; gruppenplan.DICHTE) - daraus der Umkreis, in dem eine Gruppe als "an einem Punkt" gilt; 0 = sammel_r
     pub dichte: f64,
+    /// Kern 93 (Daniel 18.11. 23:17 "immer die minimale pause moeglich nehmen ... das ist 1 tick"): bei Tod oder unerwartetem Schaden
+    /// eines Mitglieds haelt der Kern das Spiel im selben Takt an (Werte-Zeile halt 1)
+    pub halt: bool,
     /// Kern 83: so viele Male neu_nach Takte darf ein Kandidat nicht naeher kommen (er bekommt dabei immer wieder den Lauf auf den Punkt),
     /// bevor die Welle ohne ihn geht
     pub aufgeben_nach: i32,
@@ -215,10 +221,14 @@ impl Werte {
                 }
                 "nahkampf" => {
                     w.nahkampf.insert(f(1)? as i32, f(2)?);
+                    if t.len() > 3 {
+                        w.nah_r.insert(f(1)? as i32, f(3)?);
+                    }
                 }
                 "nah_reichweite" => w.nah_reichweite = f(1)?,
                 "dichte" => w.dichte = f(1)?,
                 "aufgeben_nach" => w.aufgeben_nach = f(1)? as i32,
+                "halt" => w.halt = f(1)? != 0.0,
                 "kein_folgeziel" => {
                     w.kein_folgeziel.insert(f(1)? as i32);
                 }
@@ -505,15 +515,17 @@ impl<'a, K: Karte> Rechner<'a, K> {
     /// Kern 83: Schaden je Takt der feindlichen Nahkaempfer, in deren Reichweite p liegt (ohne die getoeteten) - fuer die Wegkosten: der Weg
     /// weicht ihnen aus wie dem Feuer
     fn nah_an(&self, tot: &[i32], p: (i32, i32)) -> f64 {
-        let r = self.w.nah_reichweite;
-        if r <= 0.0 {
+        if self.w.nah_reichweite <= 0.0 && self.w.nah_r.is_empty() {
             return 0.0;
         }
         self.lage
             .nah
             .iter()
             .filter(|e| tot.binary_search(&e.nr).is_err())
-            .filter(|e| (((e.ort.0 - p.0).pow(2) + (e.ort.1 - p.1).pow(2)) as f64) <= r * r)
+            .filter(|e| {
+                let r = self.w.nah_r.get(&e.typ).copied().unwrap_or(self.w.nah_reichweite);
+                (((e.ort.0 - p.0).pow(2) + (e.ort.1 - p.1).pow(2)) as f64) <= r * r
+            })
             .map(|e| self.w.nahkampf.get(&e.typ).copied().unwrap_or(0.0))
             .sum()
     }
@@ -792,8 +804,7 @@ impl<'a, K: Karte> Rechner<'a, K> {
             }
             // Kern 83: feindliche Nahkaempfer in Reichweite des Weges oder des Standes - jeder schlaegt zu, bis die Gruppe ihn getoetet hat
             // (sein Leben / Schaden der Gruppe an ihm) oder sie aus seiner Reichweite ist; wer faellt, zaehlt als Beute
-            let r = self.w.nah_reichweite;
-            if r > 0.0 {
+            if self.w.nah_reichweite > 0.0 || !self.w.nah_r.is_empty() {
                 let tz = self.w.tempo * self.w.zelle as f64;
                 let n_kampf = ((leben - schaden) / einzel).ceil().max(1.0);
                 let innen = zellen.len().saturating_sub(1).max(1);
@@ -807,6 +818,7 @@ impl<'a, K: Karte> Rechner<'a, K> {
                     if dps <= 0.0 {
                         continue;
                     }
+                    let r = self.w.nah_r.get(&e.typ).copied().unwrap_or(self.w.nah_reichweite); // Kern 94
                     let in_r = |p: (i32, i32)| (((e.ort.0 - p.0).pow(2) + (e.ort.1 - p.1).pow(2)) as f64) <= r * r;
                     let mut zeit = wege.iter().filter(|p| in_r(**p)).count() as f64 * tz;
                     if in_r(stand) {
@@ -1160,6 +1172,10 @@ pub struct Gruppe {
     /// wird das spiel stoppen und erklaeren und fixen"): Leben je Mitglied im letzten Takt und wer schon gemeldet ist (je Plan einmal)
     leben_vorher: HashMap<i32, f64>,
     schaden_gemeldet: HashSet<i32>,
+    /// Kern 93: Mitglieder, die seit dem Anlegen Leben verloren haben (fehlt so eines laenger als weg_nach, ist es tot), und der Grund
+    /// fuer einen Halt in diesem Takt (lib.rs setzt die Pause des Spiels)
+    beschaedigt: HashSet<i32>,
+    pub halt_grund: Option<String>,
 }
 
 /// Befehle eines Takts: (Einheit, Kette) - die erste ist ein Auftrag, die weiteren werden angehaengt
@@ -1207,7 +1223,7 @@ impl Gruppe {
         let basis = (werte.eichung, werte.eichung_steht);
         Gruppe { basis, werte, typ, spieler, auftraggeber, haupt, plan: None, signatur: Vec::new(), plan_orte: HashMap::new(), gesehen: HashMap::new(), sammel_fest: None, mitglieder_gesehen: HashMap::new(), naechst: None, phase: Phase::Sammeln,
                  gegeben: HashMap::new(), jagd: 0, heim: None, ruhe_bis: -1, welle: None, naeher: HashMap::new(), sammel_fuer: None, kandidaten: HashSet::new(),
-                 am_ziel: false, mitglieder_zahl: 0, vorgaenger_frei: true, wartet_gemeldet: false, welle_start: None, bereit: false, kann_angreifen: false, gelernt: false, testfehler: false, nur: None, ohne: HashSet::new(), truppe: false, erledigt: false, gescheitert: HashMap::new(), leben_vorher: HashMap::new(), schaden_gemeldet: HashSet::new(), naeher_t: 0, naeher_ort: (0, 0), sperre: HashSet::new() }
+                 am_ziel: false, mitglieder_zahl: 0, vorgaenger_frei: true, wartet_gemeldet: false, welle_start: None, bereit: false, kann_angreifen: false, gelernt: false, testfehler: false, nur: None, ohne: HashSet::new(), truppe: false, erledigt: false, gescheitert: HashMap::new(), leben_vorher: HashMap::new(), schaden_gemeldet: HashSet::new(), beschaedigt: HashSet::new(), halt_grund: None, naeher_t: 0, naeher_ort: (0, 0), sperre: HashSet::new() }
     }
 
     pub fn lage_aus(welt: &Welt, w: &Werte, spieler: i32) -> Lage {
@@ -1547,6 +1563,21 @@ impl Gruppe {
             self.mitglieder_gesehen.insert(m.0, (m, tick));
         }
         let weg_nach = self.werte.weg_nach;
+        // Kern 93: ein beschaedigtes Mitglied, das laenger als weg_nach Takte fehlt (und nicht nur einer Truppe uebergeben wurde), ist tot
+        let tote: Vec<(i32, (i32, i32), f64)> = self
+            .mitglieder_gesehen
+            .iter()
+            .filter(|(nr, (_, t))| tick - *t > weg_nach && self.beschaedigt.contains(nr) && !self.ohne.contains(nr))
+            .map(|(_, (m, _))| *m)
+            .collect();
+        for m in &tote {
+            log.push(format!("gruppe tick {}: TOD - Einheit {} zuletzt bei ({}, {}) mit {:.0} Leben, Plan {:?}", tick, m.0, m.1 .0, m.1 .1, m.2,
+                             self.plan.as_ref().map(|p| p.folge.clone())));
+            self.beschaedigt.remove(&m.0);
+            if self.werte.halt && self.halt_grund.is_none() {
+                self.halt_grund = Some(format!("TOD Einheit {} bei ({}, {})", m.0, m.1 .0, m.1 .1));
+            }
+        }
         self.mitglieder_gesehen.retain(|_, (_, t)| tick - *t <= weg_nach);
         // Kern 86: wer einer Truppe gehoert, faellt sofort heraus - nicht erst nach weg_nach Takten (Test kern86)
         let (nur, ohne) = (&self.nur, &self.ohne);
@@ -1559,10 +1590,16 @@ impl Gruppe {
         let ohne_schaden = self.plan.as_ref().is_some_and(|p| p.schritte.iter().all(|s| s.schaden <= 0.0));
         for m in &mitglieder {
             if let Some(&vorher) = self.leben_vorher.get(&m.0) {
+                if m.2 < vorher - 0.5 {
+                    self.beschaedigt.insert(m.0); // Kern 93
+                }
                 if ohne_schaden && m.2 < vorher - 0.5 && self.schaden_gemeldet.insert(m.0) {
                     let p = self.plan.as_ref().unwrap();
                     log.push(format!("gruppe tick {}: UNERWARTETER SCHADEN - Einheit {} bei ({}, {}) verlor {:.0} Leben ({:.0} -> {:.0}), der Plan {:?} sagte 0",
                                      tick, m.0, m.1 .0, m.1 .1, vorher - m.2, vorher, m.2, p.folge));
+                    if self.werte.halt && self.halt_grund.is_none() {
+                        self.halt_grund = Some(format!("UNERWARTETER SCHADEN Einheit {} bei ({}, {})", m.0, m.1 .0, m.1 .1));
+                    }
                 }
             }
         }
@@ -1734,12 +1771,15 @@ impl Gruppe {
         // der strecke obwohl assassinen sie angreifen wollen"): die Gruppe plante nur neu, wenn Schuetzen kamen, gingen oder zogen - nicht,
         // wenn feindliche Nahkaempfer auf sie zuliefen. Jetzt zaehlen auch die Nahkaempfer in der Naehe (2 x nah_reichweite um ein Mitglied):
         // kommt einer dazu oder zieht er mehr als neu_ab_feldern, wird im selben Takt neu geplant - der Weg weicht ihm aus (Kosten seit Kern 83)
-        let weit = (2.0 * self.werte.nah_reichweite) as i32;
+        // Kern 94: je Art ihre Reichweite (Arbeiter 3 statt 25) - sonst plante jede Gruppe neu, sobald ein Arbeiter 8 Felder ging
         let nah: Vec<Schuetze> = lage
             .nah
             .iter()
             .copied()
-            .filter(|e| weit > 0 && mitglieder.iter().any(|m| (m.1 .0 - e.ort.0).abs().max((m.1 .1 - e.ort.1).abs()) <= weit))
+            .filter(|e| {
+                let weit = (2.0 * self.werte.nah_r.get(&e.typ).copied().unwrap_or(self.werte.nah_reichweite)) as i32;
+                weit > 0 && mitglieder.iter().any(|m| (m.1 .0 - e.ort.0).abs().max((m.1 .1 - e.ort.1).abs()) <= weit)
+            })
             .collect();
         let mut nah_nr: Vec<i64> = nah.iter().map(|e| e.nr as i64).collect();
         nah_nr.sort_unstable();
@@ -3775,5 +3815,59 @@ nah_reichweite 10
         welt.einheiten[0].leben -= 300;
         let (_b, l4) = g.takt(&welt, &karte, 4);
         assert!(!l4.iter().any(|z| z.contains("UNERWARTETER SCHADEN - Einheit 10")), "je Plan einmal {:?}", l4);
+    }
+
+    /// Kern 93 (Daniel 23:17 "immer die minimale pause moeglich nehmen ... das ist 1 tick"): unerwarteter Schaden und Tod setzen den Grund
+    /// fuer den Halt im selben Takt - nur mit der Werte-Zeile halt 1
+    #[test]
+    fn halt_im_selben_takt_bei_schaden_und_tod_kern93() {
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let lauf = |halt: bool| {
+            let mut welt = Welt::neu();
+            welt.einheiten = vec![speer(10, 100, 100), speer(11, 100, 101)];
+            welt.gebaeude = vec![Gebaeude { nr: 7, besitzer: 1, typ: 19, x: 200, y: 200, leben: 300, ..Default::default() }];
+            let mut w = werte();
+            w.halt = halt;
+            let mut g = Gruppe::neu(w, 7, 24, 2, 5);
+            g.takt(&welt, &karte, 1);
+            g.takt(&welt, &karte, 2);
+            welt.einheiten[0].leben -= 300;
+            g.takt(&welt, &karte, 3);
+            let schaden = g.halt_grund.take();
+            // Einheit 10 stirbt: sie fehlt in der Liste
+            welt.einheiten.remove(0);
+            let mut tod = None;
+            let mut log = Vec::new();
+            for t in 4..4 + g.werte.weg_nach + 3 {
+                log.extend(g.takt(&welt, &karte, t).1);
+                if let Some(x) = g.halt_grund.take() {
+                    tod = Some((t, x));
+                }
+            }
+            (schaden, tod, log)
+        };
+        let (schaden, tod, log) = lauf(true);
+        assert!(schaden.is_some_and(|x| x.contains("UNERWARTETER SCHADEN Einheit 10")), "Schaden haelt an");
+        let (_t, grund) = tod.expect("Tod haelt an");
+        assert!(grund.contains("TOD Einheit 10") && log.iter().any(|z| z.contains("TOD - Einheit 10")), "{:?}", log);
+        let (s2, t2, l2) = lauf(false);
+        assert!(s2.is_none() && t2.is_none(), "ohne halt kein Halt");
+        assert!(l2.iter().any(|z| z.contains("TOD - Einheit 10")), "gemeldet wird trotzdem");
+    }
+
+    /// Kern 94: ein Steinmetz (Art 7) mit Reichweite 3 - der Weg weicht ihm nur aus, wenn er direkt daneben fuehrt
+    #[test]
+    fn arbeiter_mit_eigener_reichweite_kern94() {
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let w = Werte::lesen(&(werte_text() + "nahkampf 7 20 3
+nah_reichweite 25
+")).unwrap();
+        assert_eq!(w.nah_r.get(&7), Some(&3.0));
+        let mut welt = Welt::neu();
+        welt.einheiten = vec![Einheit { nr: 90, besitzer: 1, typ: 7, x: 150, y: 150, leben: 2000, zustand: 1, ..Default::default() }];
+        let lage = Gruppe::lage_aus(&welt, &w, 2);
+        let r = Rechner::neu(&karte, &w, &lage, 2);
+        assert_eq!(r.nah_an(&[], (152, 150)), 20.0, "2 Felder: in Reichweite");
+        assert_eq!(r.nah_an(&[], (160, 150)), 0.0, "10 Felder: ausserhalb (nicht 25)");
     }
 }
