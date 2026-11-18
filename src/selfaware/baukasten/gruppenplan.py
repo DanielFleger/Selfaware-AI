@@ -42,6 +42,10 @@ STEHT = EICHUNG_STEHT / EICHUNG  # wie gruppe.rs Werte::steht: Feuer.an rechnet 
 # Schaden je Takt an jeder Einheit im Brand. Gemessen L177 (Kern feuer.rs, Sandkasten 21.10.2026): 1-3 Felder neben einem brennenden
 # Gebaeude ~7.500 Leben je 100 Takte. Bodenfeuer: Schaden je Takt NICHT gemessen - der Kern rechnet es mit demselben Wert
 BRAND = 7500 / 100
+# Kern 65 (Daniel 18.11.2026 19:19 "ausser wenn es fuer die einheit spezielle regeln gibt z.B. Unsichtbarkeit fuer assasinen"): Sonderregel
+# als Eigenschaft der Art - Assassinen werden erst gesehen, wenn ein waehlbarer Feind hoechstens sicht.SICHT Feinmass weg steht (L75;
+# 8 Feinmass je Feld, Naeherung des Spiels ~20 Felder). Andere Arten sind immer sichtbar
+UNSICHTBAR = {73: SI.SICHT / 8}
 
 
 def _gold():
@@ -401,6 +405,7 @@ def werte_text(typ=24, wissen=None):
         "eichung_steht %g" % EICHUNG_STEHT,
         "eigen %d" % typ,
         "brand %g" % BRAND,
+        "sicht %g" % UNSICHTBAR.get(typ, 0),
         "lord %d"
         % _lord_art(),  # Kern 61: der Lord als Ziel der Gruppe (UT_LORD), Wert = alles, was mit ihm faellt
         "tempo %g" % SW.takte_je_feld(typ, "trupp"),
@@ -430,6 +435,8 @@ def werte_text(typ=24, wissen=None):
     z.append("dps_gegen %d %g" % (_lord_art(), w.dps(typ, _lord_art())[0]))
     z.append("gegenwehr %d %g" % (_lord_art(), w.dps(_lord_art(), typ)[0]))
     z.append("dps_gegen 0 %g" % WK.DPS_ERSATZ)
+    if typ in UNSICHTBAR:
+        z += ["waehlbar %d" % t for t in sorted(SI.WAEHLBAR)]
     z += ["erhoeht %d" % t for t in sorted(SI.ERHOEHT)]
     z += ["flach %d" % t for t in sorted(SI.FLACH)]
     z += ["gold %d %g" % (t, g) for t, g in sorted(GOLD.items())]

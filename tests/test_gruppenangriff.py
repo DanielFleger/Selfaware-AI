@@ -246,3 +246,31 @@ def test_brand_steht_in_den_werten_kern65():
     # Kern 65 (Daniel 18.11.2026 19:49/19:52): der Kern rechnet Brand als Feuer je Feld - der Wert kommt aus der Messung L177 (7.500 je 100 Takte)
     zeilen = GP.werte_text(24).splitlines()
     assert "brand 75" in zeilen
+
+
+def test_assassinen_unsichtbar_als_eigenschaft_der_art_kern65():
+    # Kern 65 (Daniel 18.11.2026 19:19/19:52): Unsichtbarkeit ist die einzige Sonderregel der Assassinen - sie steht in ihren Werten,
+    # nicht in einem eigenen Modul; andere Arten sind immer sichtbar
+    from selfaware.services import sicht as SI
+
+    a = GP.werte_text(73).splitlines()
+    assert "sicht 20" in a and "waehlbar 24" in a and "waehlbar 9" not in a
+    assert sorted(int(z.split()[1]) for z in a if z.startswith("waehlbar ")) == sorted(SI.WAEHLBAR)
+    s = GP.werte_text(24).splitlines()
+    assert "sicht 0" in s and not any(z.startswith("waehlbar ") for z in s)
+    assert 73 in RB.GRUPPE_ARTEN
+
+
+def test_assassinen_modul_laesst_die_kerngruppe_los_kern65():
+    from selfaware.micro.tasks import assassinen as AS
+    from selfaware.micro.tasks import nahkampf as NK
+
+    m = AS.Einzeln(sp=2)
+    m.mitglieder = {301, 302}
+    m.folgeziele = {301: [(1, 2)]}
+    NK.KERN_GRUPPE.add(73)
+    try:
+        ereignis, befehle = m.schritt({}, {}, tick=100)
+    finally:
+        NK.KERN_GRUPPE.discard(73)
+    assert befehle == [] and not m.mitglieder and not m.folgeziele and "KERN-GRUPPE" in ereignis[0]

@@ -466,7 +466,10 @@ def kornspeicher_ziel(G, sp, bergfried):
 # Arten, die der Kern-Planer als Gruppe fuehrt - Speertraeger und Sklaven (Takt-Spur 18.11.: 41/59 Sklaven tot im Pfeilfeuer, gefuehrt vom
 # Nahkampf-Raid einzeln und trotz Gefahr). Weitere Arten folgen nach Toten: Assassinen (Sonderregel Unsichtbarkeit), Vorstoss, Feldzug
 SKLAVE = 71
-GRUPPE_ARTEN = (SPEERTRAEGER, SKLAVE)
+# Kern 65 (Daniel 18.11.2026 19:52 "yes" auf "die Assassinen kommen in den Kern-Planer, Unsichtbarkeit als einzige Sonderregel"):
+# 48 Assassinen starben im Lauf Rotkaeppchen unter dem alten Modul (19 davon verbrannt)
+ASSASSINE = 73
+GRUPPE_ARTEN = (SPEERTRAEGER, SKLAVE, ASSASSINE)
 
 
 def gruppe_setzen(leitung, version, G, sp, bergfried, werte_pfad, auftraggeber, typ=None):

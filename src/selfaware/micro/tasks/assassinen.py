@@ -2208,6 +2208,14 @@ class Einzeln:
 
     # --- eine Runde -----------------------------------------------------------------------------------------------
     def schritt(self, L, G, sichere_orte=None, tick=None):
+        from selfaware.micro.tasks import nahkampf as _nk  # Kern 65: fuehrt der Kern die Assassinen als Gruppe, laesst dieses Modul sie
+
+        if ASSASSINE in _nk.KERN_GRUPPE:
+            if self.mitglieder:
+                self.mitglieder = [] if isinstance(self.mitglieder, list) else type(self.mitglieder)()
+            if getattr(self, "folgeziele", None):  # sonst schickt der Lenker alte Folgeziele weiter an den Kern (erstes_spiel kernweg_senden)
+                self.folgeziele = type(self.folgeziele)()
+            return ["KERN-GRUPPE: der Kern fuehrt die Assassinen - dieses Modul gibt keine Befehle"], []
         ereignis, angriffe, jagen, halten, flieh = [], [], [], {}, {}
         self.runde += 1
         # 4a rechnet in TICKS, nicht in Runden (live_4, 23:05: ohne feste Wartezeiten dauert eine Runde 2-4 statt 13-20

@@ -79,6 +79,12 @@ pub struct Werte {
     /// an JEDER Einheit im Brand - bis feuer::FEUER_R Felder um ein brennendes Gebaeude und auf/neben Bodenfeuer (feuer::BODEN_R).
     /// Quelle schreibt der Lenker (gruppenplan.BRAND); 0 = Brand zaehlt nicht
     pub brand: f64,
+    /// Kern 65 (Daniel 18.11. 19:19 "ausser ... spezielle regeln z.B. Unsichtbarkeit fuer assasinen"): Sichtweite in Feldern, ab der die
+    /// Gruppe gesehen wird - feindliche Schuetzen waehlen sie nur, wenn ein waehlbarer Feind hoechstens so weit weg steht (sicht.py, L75:
+    /// 160 Feinmass ~ 20 Felder). 0 = immer sichtbar (alle Arten ausser Assassinen)
+    pub sicht: f64,
+    /// Kern 65: Arten, die eine unsichtbare Gruppe verraten (sicht.WAEHLBAR - kein Arbeiter)
+    pub waehlbar: HashSet<i32>,
 }
 
 impl Werte {
@@ -148,6 +154,10 @@ impl Werte {
                 }
                 "eigen" => w.eigen = f(1)? as i32,
                 "brand" => w.brand = f(1)?,
+                "sicht" => w.sicht = f(1)?,
+                "waehlbar" => {
+                    w.waehlbar.insert(f(1)? as i32);
+                }
                 "lord" => w.lord = f(1)? as i32,
                 "gegenwehr" => {
                     w.gegenwehr.insert(f(1)? as i32, f(2)?);
@@ -203,6 +213,8 @@ pub struct Lage {
     pub lord_wert: f64,
     /// Kern 65: Felder im Brand (brennende Gebaeude jeden Besitzers mit feuer::FEUER_R Rand, Bodenfeuer mit feuer::BODEN_R Rand)
     pub brand: HashSet<(i32, i32)>,
+    /// Kern 65: Orte der feindlichen Einheiten, die eine unsichtbare Gruppe verraten (nur mit Werte::sicht > 0)
+    pub melder: Vec<(i32, i32)>,
 }
 
 #[derive(Clone, Debug)]
@@ -372,7 +384,11 @@ impl<'a, K: Karte> Rechner<'a, K> {
         if !self.quellen.contains_key(&p) {
             self.zaehler_feuer += 1;
             let mut q = Vec::new();
-            for i in 0..self.lage.schuetzen.len() {
+            // Kern 65: eine unsichtbare Gruppe (Assassinen) beschiesst keiner, solange kein waehlbarer Feind sie sieht (sicht.py L75)
+            let s2 = self.w.sicht * self.w.sicht;
+            let gesehen = self.w.sicht <= 0.0
+                || self.lage.melder.iter().any(|m| (((m.0 - p.0).pow(2) + (m.1 - p.1).pow(2)) as f64) <= s2);
+            for i in 0..if gesehen { self.lage.schuetzen.len() } else { 0 } {
                 let sch = self.lage.schuetzen[i];
                 let Some(&(r, _)) = self.w.schuetze.get(&sch.typ) else { continue };
                 let d2 = ((sch.ort.0 - p.0).pow(2) + (sch.ort.1 - p.1).pow(2)) as f64;
@@ -1010,7 +1026,16 @@ impl Gruppe {
                 }
             }
         }
-        Lage { schuetzen, haeuser, lord_wert, brand }
+        let melder = if w.sicht > 0.0 {
+            welt.einheiten
+                .iter()
+                .filter(|e| feind(e.besitzer as i32) && e.leben > 0 && e.zustand != 0 && w.waehlbar.contains(&(e.typ as i32)))
+                .map(|e| (e.x, e.y))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        Lage { schuetzen, haeuser, lord_wert, brand, melder }
     }
 
     fn mitglieder(&self, welt: &Welt) -> Vec<(i32, (i32, i32), f64)> {
@@ -1481,7 +1506,7 @@ mod tests {
                 _ => {}
             }
         }
-        (Werte::lesen(&werte_text).unwrap(), Ausschnitt { x0, y0, link, geb }, Lage { schuetzen, haeuser, lord_wert: 0.0, brand: HashSet::new() }, m, haupt, python)
+        (Werte::lesen(&werte_text).unwrap(), Ausschnitt { x0, y0, link, geb }, Lage { schuetzen, haeuser, lord_wert: 0.0, brand: HashSet::new(), melder: Vec::new() }, m, haupt, python)
     }
 
     /// Mess-Werkzeug (Probe 57, Daniel 23:28 "Ja, Seite festlegen"): plant auf einer echten Runde und zeigt je Seite des Hauptziels das
@@ -1932,6 +1957,7 @@ mod tests {
             haeuser: [(99, Haus { typ: 25, ort: (190, 150), leben: 1000.0 })].into_iter().collect(),
             lord_wert: 0.0,
             brand: HashSet::new(),
+            melder: Vec::new(),
         };
         let mut r = Rechner::neu(&karte, &w, &lage, 2);
         assert_eq!(r.feuer_an(&[], (200, 200), None), 0.0);
@@ -2159,6 +2185,31 @@ mod tests {
         let mut r = Rechner::neu(&karte, &w, &lage, 2);
         let mit = r.planen(&m, 7)[0].rest;
         assert!(mit < ohne - 75.0 * 7.0 * 100.0, "Brand am Stand kostet: ohne {:.0}, mit {:.0}", ohne, mit);
+    }
+
+    /// Kern 65 (Daniel 18.11. 19:19 "ausser ... spezielle regeln z.B. Unsichtbarkeit fuer assasinen"): die Assassinen-Gruppe beschiesst
+    /// ein Schuetze nur, wenn ein waehlbarer Feind sie sieht (sicht.py L75: hoechstens 20 Felder) - sonst ist ihr Feld feuerfrei
+    #[test]
+    fn unsichtbare_gruppe_beschiesst_keiner_ohne_melder_kern65() {
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let mut welt = Welt::neu();
+        welt.einheiten.push(bogen(50, 100, 100));
+        let p = (130, 100); // 30 Felder vom Schuetzen: in seiner Reichweite (40), ausserhalb der Sicht (20)
+        let sichtbar = werte();
+        let lage = Gruppe::lage_aus(&welt, &sichtbar, 2);
+        assert!(Rechner::neu(&karte, &sichtbar, &lage, 2).feuer_an(&[], p, None) > 0.0, "sichtbare Arten: Feuer wie bisher");
+        let w = Werte::lesen(&(werte_text() + "sicht 20\nwaehlbar 22\nwaehlbar 24\n")).unwrap();
+        let lage = Gruppe::lage_aus(&welt, &w, 2);
+        assert_eq!(Rechner::neu(&karte, &w, &lage, 2).feuer_an(&[], p, None), 0.0, "der Schuetze selbst steht 30 Felder weg - sieht sie nicht");
+        // ein feindlicher Speertraeger 5 Felder daneben verraet sie: jetzt schiesst der Schuetze
+        welt.einheiten.push(Einheit { besitzer: 1, ..speer(60, 125, 100) });
+        let lage = Gruppe::lage_aus(&welt, &w, 2);
+        assert!(Rechner::neu(&karte, &w, &lage, 2).feuer_an(&[], p, None) > 0.0, "verraten: Feuer");
+        // ein Arbeiter (Art 9, nicht waehlbar) verraet nicht
+        welt.einheiten.retain(|e| e.nr != 60);
+        welt.einheiten.push(Einheit { nr: 61, besitzer: 1, typ: 9, x: 125, y: 100, leben: 1000, zustand: 1, ..Default::default() });
+        let lage = Gruppe::lage_aus(&welt, &w, 2);
+        assert_eq!(Rechner::neu(&karte, &w, &lage, 2).feuer_an(&[], p, None), 0.0, "Arbeiter verraten nicht");
     }
 
     #[test]
