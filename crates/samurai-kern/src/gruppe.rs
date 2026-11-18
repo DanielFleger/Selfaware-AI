@@ -466,7 +466,7 @@ impl<'a, K: Karte> Rechner<'a, K> {
 
     /// Kern 72: liegt p fuer einen Sammelpunkt zu nah am Feind - in der Gefahrenweite eines lebenden Schuetzen oder naeher als sammel_abstand an
     /// irgendeinem Feind oder wilden Tier
-    fn sammel_gefahr(&self, tot: &[i32], p: (i32, i32)) -> bool {
+    pub(crate) fn sammel_gefahr(&self, tot: &[i32], p: (i32, i32)) -> bool {
         let d2 = |a: (i32, i32)| ((a.0 - p.0).pow(2) + (a.1 - p.1).pow(2)) as f64;
         let schuetze = self.lage.schuetzen.iter().any(|s| {
             tot.binary_search(&s.nr).is_err() && self.w.gefahr.get(&s.typ).is_some_and(|g| d2(s.ort) <= g * g)
@@ -976,6 +976,8 @@ pub struct Gruppe {
     pub vorgaenger_frei: bool,
     /// Kern 68: die Zeile "wartet auf Art ..." steht einmal je Wartezeit im Protokoll
     wartet_gemeldet: bool,
+    /// Kern 73: beim Losgehen Leben der Welle und vorhergesagtes Rest-Leben - stirbt die Welle ganz, lernt die Gruppe daraus ihre Eichung
+    pub welle_start: Option<(f64, f64)>,
 }
 
 /// Befehle eines Takts: (Einheit, Kette) - die erste ist ein Auftrag, die weiteren werden angehaengt
@@ -1022,7 +1024,7 @@ impl Gruppe {
     pub fn neu(werte: Werte, haupt: i32, typ: i32, spieler: i32, auftraggeber: i32) -> Self {
         Gruppe { werte, typ, spieler, auftraggeber, haupt, plan: None, signatur: Vec::new(), plan_orte: HashMap::new(), gesehen: HashMap::new(), sammel_fest: None, mitglieder_gesehen: HashMap::new(), naechst: None, phase: Phase::Sammeln,
                  gegeben: HashMap::new(), jagd: 0, heim: None, ruhe_bis: -1, welle: None, naeher: HashMap::new(), sammel_fuer: None, kandidaten: HashSet::new(),
-                 am_ziel: false, mitglieder_zahl: 0, vorgaenger_frei: true, wartet_gemeldet: false }
+                 am_ziel: false, mitglieder_zahl: 0, vorgaenger_frei: true, wartet_gemeldet: false, welle_start: None }
     }
 
     pub fn lage_aus(welt: &Welt, w: &Werte, spieler: i32) -> Lage {
@@ -1102,6 +1104,22 @@ impl Gruppe {
         Lage { schuetzen, haeuser, lord_wert, brand, melder, feinde }
     }
 
+    /// Kern 73: die ganze Welle ist tot - verloren hat sie ihr ganzes Leben l0, vorhergesagt war l0 - rest; das Feuer der Gruppe wird ab jetzt
+    /// um dieses Verhaeltnis hoeher gerechnet (gemessen im Lauf, je Art)
+    fn lernen(&mut self, tick: i32, log: &mut Vec<String>) {
+        let Some((l0, rest)) = self.welle_start.take() else { return };
+        let vorher = l0 - rest.max(0.0);
+        if vorher > 0.0 && l0 > vorher {
+            let f = l0 / vorher;
+            self.werte.eichung *= f;
+            self.werte.eichung_steht *= f;
+            log.push(format!("gruppe tick {}: lernt - vorhergesagt {:.0} Verlust, verloren {:.0}: Eichung x {:.2} -> {:.3} / {:.3}", tick, vorher, l0,
+                             f, self.werte.eichung, self.werte.eichung_steht));
+        } else if vorher <= 0.0 {
+            log.push(format!("gruppe tick {}: lernt nicht - die Vorhersage hatte keinen Verlust ({:.0} von {:.0} Rest)", tick, rest, l0));
+        }
+    }
+
     fn mitglieder(&self, welt: &Welt) -> Vec<(i32, (i32, i32), f64)> {
         welt.einheiten
             .iter()
@@ -1155,6 +1173,14 @@ impl Gruppe {
         mitglieder.sort_by_key(|m| m.0);
         self.mitglieder_zahl = mitglieder.len();
         if mitglieder.is_empty() {
+            // Kern 73: auch wenn die ganze Gruppe mit der Welle stirbt (keiner wartet), lernt sie daraus
+            if self.phase == Phase::Angriff && self.welle.is_some() {
+                log.push(format!("gruppe tick {}: Welle tot - keiner wartet", tick));
+                self.lernen(tick, &mut log);
+                self.phase = Phase::Sammeln;
+                self.welle = None;
+                self.sammel_fest = None;
+            }
             // Kern 62 (Lauf Rotkaeppchen: 1.588 Zeilen "Hauptziel 25 gefallen", jeden Takt, nachdem alle Mitglieder tot waren): ohne
             // Mitglieder gibt es kein Ziel - kommen neue, sucht die Gruppe von vorn
             if neu_waehlen {
@@ -1175,6 +1201,11 @@ impl Gruppe {
                 let (drin, aus): (Vec<_>, Vec<_>) = alle.iter().copied().partition(|m| w.contains(&m.0));
                 if drin.is_empty() {
                     log.push(format!("gruppe tick {}: Welle tot - die Gruppe sammelt neu ({} warten)", tick, aus.len()));
+                    // Kern 73 (Lauf Rotkaeppchen Kern 72: viermal gingen 5-6 Sklaven los, der Plan sagte Ueberleben voraus, alle starben; Daniel
+                    // 21:10 "machs diesmal wirklich richtig"): die ganze Welle ist tot - verloren hat sie ihr ganzes Leben, vorhergesagt war weniger.
+                    // Die Gruppe rechnet ihr Feuer ab jetzt um genau dieses Verhaeltnis hoeher (gemessen im Lauf, je Art) und geht nicht mehr so
+                    // klein los
+                    self.lernen(tick, &mut log);
                     self.phase = Phase::Sammeln;
                     self.welle = None;
                     self.sammel_fest = None;
@@ -1355,7 +1386,30 @@ impl Gruppe {
         let plan = self.plan.as_ref().unwrap();
         let mut r = Rechner::neu(karte, &self.werte, &lage, self.spieler);
         let mut befehle = Vec::new();
+        if self.phase == Phase::Sammeln && plan.fall.is_none() && self.jagd == 0 && self.haupt != 0 {
+            // Kern 73 (Lauf Rotkaeppchen Kern 72: die Assassinen warteten von Takt 11552 bis 20117 am Sammelpunkt, weil kein Plan fuer den
+            // Kornspeicher mit ihrer Zahl ueberlebbar war; Daniel 21:10 "die assassinen standen da fuer eine ewigkeit"): ist das Hauptziel fuer
+            // diese Gruppe nicht zu schaffen, gilt es fuer sie als erledigt - im naechsten Takt sucht sie das beste Ziel, das sie schafft
+            // (folge_danach: Gebaeude mit Wert und der Lord, nur mit lebender Gruppe), sonst Rueckzug und neu nach neu_nach Takten
+            log.push(format!("gruppe tick {}: kein ueberlebbarer Plan fuer Hauptziel {} mit {} Mitgliedern - sucht ein anderes Ziel", tick, self.haupt,
+                             mitglieder.len()));
+            self.haupt = 0;
+            self.sammel_fest = None;
+            self.signatur.clear();
+            return (Vec::new(), log);
+        }
         if self.phase == Phase::Sammeln {
+            // Kern 73: der feste Sammelpunkt wird jeden Takt geprueft - taucht ein Feind in seiner Naehe auf (Lauf Kern 72: Sammelpunkt
+            // (246, 238) neben dem Steinbruch, festgelegt bei Takt 636, bevor die Steinmetze kamen), gilt er nicht mehr
+            if let Some(sf) = self.sammel_fest {
+                if r.sammel_gefahr(&[], sf) {
+                    log.push(format!("gruppe tick {}: Sammelpunkt {:?} liegt jetzt in Gefahr - neuer Sammelpunkt", tick, sf));
+                    self.sammel_fest = None;
+                    self.signatur.clear();
+                    self.gegeben.clear();
+                    return (Vec::new(), log);
+                }
+            }
             let sammel = *self.sammel_fest.get_or_insert(plan.sammel);
             let ab = |m: &(i32, (i32, i32), f64)| (m.1 .0 - sammel.0).abs().max((m.1 .1 - sammel.1).abs());
             let ist_da = |m: &(i32, (i32, i32), f64)| angekommen.as_ref().map_or(ab(m) <= self.werte.sammel_r, |a| a.contains(&m.0));
@@ -1374,6 +1428,7 @@ impl Gruppe {
             if bereit && self.vorgaenger_frei {
                 self.wartet_gemeldet = false;
                 self.welle = Some(mitglieder.iter().map(|m| m.0).collect());
+                self.welle_start = Some((mitglieder.iter().map(|m| m.2).sum(), plan.rest));
                 self.heim = Some(sammel);
                 self.phase = Phase::Angriff;
                 self.gegeben.clear();
@@ -2593,6 +2648,70 @@ wild 45
         assert!(d(neu.sammel, (185, 185)) > 44.0, "Sammelpunkt {:?} ausserhalb der Gefahrenweite des Schuetzen", neu.sammel);
         assert!(d(neu.sammel, (150, 150)) > 25.0, "Sammelpunkt {:?} mindestens 25 Felder vom Wolf", neu.sammel);
         assert!(d(alt.sammel, (185, 185)) <= 44.0 || d(alt.sammel, (150, 150)) <= 25.0, "Gegenprobe: ohne die Werte lag er naeher: {:?}", alt.sammel);
+    }
+
+    /// Kern 73 (Lauf Rotkaeppchen Kern 72, Daniel 21:10 "machs diesmal wirklich richtig"): (1) stirbt die ganze Welle, rechnet die Gruppe ihr
+    /// Feuer um verloren/vorhergesagt hoeher; (2) ist das Hauptziel nicht ueberlebbar, sucht sie ein anderes Ziel statt zu warten; (3) taucht
+    /// ein Feind am festen Sammelpunkt auf, gilt er nicht mehr
+    #[test]
+    fn lernen_ausweichziel_und_sammelpunkt_pruefen_kern73() {
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let w = || Werte::lesen(&(werte_text() + "sammel_abstand 25
+")).unwrap();
+        // (1) Lernen: zwei Speertraeger gehen los, der Plan sagt einen Rest voraus; beide sterben
+        let mut welt = Welt::neu();
+        welt.einheiten = vec![speer(10, 100, 100), speer(11, 100, 101), bogen(50, 215, 215)];
+        welt.gebaeude = vec![Gebaeude { nr: 7, besitzer: 1, typ: 19, x: 200, y: 200, leben: 300, ..Default::default() }];
+        let mut g = Gruppe::neu(w(), 7, 24, 2, 5);
+        g.takt(&welt, &karte, 1);
+        let s = g.sammel_fest.unwrap();
+        for e in welt.einheiten.iter_mut().filter(|e| e.besitzer == 2) {
+            (e.x, e.y) = s;
+        }
+        for t in 2..5 {
+            g.takt(&welt, &karte, t);
+        }
+        assert_eq!(g.phase, Phase::Angriff);
+        let (l0, rest) = g.welle_start.expect("beim Losgehen gemerkt");
+        let e0 = g.werte.eichung;
+        welt.einheiten.retain(|e| e.besitzer != 2);
+        let mut log = Vec::new();
+        for t in 10..10 + g.werte.weg_nach + 2 {
+            log.extend(g.takt(&welt, &karte, t).1);
+        }
+        assert!(log.iter().any(|z| z.contains("lernt - vorhergesagt")), "{:?}", log);
+        let f = l0 / (l0 - rest);
+        assert!((g.werte.eichung - e0 * f).abs() < 1e-9, "Eichung {} statt {} x {}", g.werte.eichung, e0, f);
+        // (2) Ausweichziel: drei Speertraeger, der Kornspeicher steht mitten unter 12 Bogenschuetzen, ein Markt (Art 32, Wert 50) frei
+        let mut welt = Welt::neu();
+        welt.einheiten = (0..3).map(|i| speer(10 + i, 100, 100 + i)).collect();
+        for i in 0..12 {
+            welt.einheiten.push(bogen(60 + i, 196 + (i % 4) * 4, 196 + (i / 4) * 6));
+        }
+        welt.gebaeude = vec![
+            Gebaeude { nr: 7, besitzer: 1, typ: 19, x: 200, y: 200, leben: 300, ..Default::default() },
+            Gebaeude { nr: 8, besitzer: 1, typ: 32, x: 100, y: 180, leben: 100, ..Default::default() },
+        ];
+        let mut g = Gruppe::neu(w(), 7, 24, 2, 5);
+        let mut log = Vec::new();
+        for t in 1..5 {
+            log.extend(g.takt(&welt, &karte, t).1);
+        }
+        assert!(log.iter().any(|z| z.contains("kein ueberlebbarer Plan fuer Hauptziel 7")), "{:?}", log);
+        assert_eq!(g.haupt, 8, "das Ziel, das sie schafft: {:?}", log);
+        // (3) Sammelpunkt pruefen: ein Feind taucht neben dem festen Sammelpunkt auf
+        let mut welt = Welt::neu();
+        welt.einheiten = vec![speer(10, 100, 100), speer(11, 140, 140)];
+        welt.gebaeude = vec![Gebaeude { nr: 7, besitzer: 1, typ: 19, x: 300, y: 300, leben: 300, ..Default::default() }];
+        let mut g = Gruppe::neu(w(), 7, 24, 2, 5);
+        g.takt(&welt, &karte, 1);
+        let s = g.sammel_fest.unwrap();
+        welt.einheiten.push(Einheit { nr: 70, besitzer: 1, typ: 7, x: s.0 + 3, y: s.1, leben: 1000, zustand: 1, ..Default::default() });
+        let (_b, l) = g.takt(&welt, &karte, 2);
+        assert!(l.iter().any(|z| z.contains("liegt jetzt in Gefahr")), "{:?}", l);
+        g.takt(&welt, &karte, 3);
+        let s2 = g.sammel_fest.expect("neuer Sammelpunkt");
+        assert!(((s2.0 - s.0 - 3).pow(2) + (s2.1 - s.1).pow(2)) as f64 > 25.0 * 25.0, "neuer Punkt {:?} 25 Felder vom Steinmetz", s2);
     }
 
     #[test]
