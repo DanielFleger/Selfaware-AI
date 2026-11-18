@@ -1713,14 +1713,30 @@ impl Gruppe {
         let mut sch: Vec<i64> = lage.schuetzen.iter().map(|s| s.nr as i64).collect();
         sch.sort_unstable();
         sig.extend(sch);
-        let gezogen = lage.schuetzen.iter().find(|s| {
+        // Kern 90 (Lauf Rotkaeppchen Kern 89, Daniel 23:07 "Speertraeger sterben weil sie ein ziel haben aber dann nicht mehr ausweichen auf
+        // der strecke obwohl assassinen sie angreifen wollen"): die Gruppe plante nur neu, wenn Schuetzen kamen, gingen oder zogen - nicht,
+        // wenn feindliche Nahkaempfer auf sie zuliefen. Jetzt zaehlen auch die Nahkaempfer in der Naehe (2 x nah_reichweite um ein Mitglied):
+        // kommt einer dazu oder zieht er mehr als neu_ab_feldern, wird im selben Takt neu geplant - der Weg weicht ihm aus (Kosten seit Kern 83)
+        let weit = (2.0 * self.werte.nah_reichweite) as i32;
+        let nah: Vec<Schuetze> = lage
+            .nah
+            .iter()
+            .copied()
+            .filter(|e| weit > 0 && mitglieder.iter().any(|m| (m.1 .0 - e.ort.0).abs().max((m.1 .1 - e.ort.1).abs()) <= weit))
+            .collect();
+        let mut nah_nr: Vec<i64> = nah.iter().map(|e| e.nr as i64).collect();
+        nah_nr.sort_unstable();
+        sig.push(-2);
+        sig.extend(nah_nr);
+        let gezogen = lage.schuetzen.iter().chain(nah.iter()).find(|s| {
             self.plan_orte.get(&s.nr).is_some_and(|o| (o.0 - s.ort.0).abs().max((o.1 - s.ort.1).abs()) > self.werte.neu_ab_feldern)
         });
         if let Some(s) = gezogen {
-            log.push(format!("gruppe tick {}: Schuetze {} ist von {:?} nach {:?} gezogen", tick, s.nr, self.plan_orte[&s.nr], s.ort));
+            log.push(format!("gruppe tick {}: {} {} ist von {:?} nach {:?} gezogen", tick, if nah.iter().any(|e| e.nr == s.nr) { "Nahkaempfer" } else { "Schuetze" },
+                             s.nr, self.plan_orte[&s.nr], s.ort));
         }
         if sig != self.signatur || self.plan.is_none() || gezogen.is_some() {
-            self.plan_orte = lage.schuetzen.iter().map(|s| (s.nr, s.ort)).collect();
+            self.plan_orte = lage.schuetzen.iter().chain(nah.iter()).map(|s| (s.nr, s.ort)).collect();
             let t0 = std::time::Instant::now();
             let mut r = Rechner::neu(karte, &self.werte, &lage, self.spieler);
             let plaene = r.planen_ziel(&mitglieder, haupt_z);
@@ -3650,5 +3666,39 @@ nah_reichweite 10
         assert!(l.iter().any(|z| z.contains("kaempft sich durch")));
         let (phase, l) = lauf((110, 110));
         assert_eq!(phase, Phase::Sammeln, "kurz nach dem Losgehen: zurueck {:?}", l);
+    }
+
+    /// Kern 90 (Daniel 23:07 "Speertraeger sterben weil sie ein ziel haben aber dann nicht mehr ausweichen auf der strecke obwohl assassinen
+    /// sie angreifen wollen"): ein feindlicher Nahkaempfer, der dazukommt oder naeher zieht, loest im selben Takt einen neuen Plan aus
+    #[test]
+    fn neuer_weg_wenn_nahkaempfer_kommen_kern90() {
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let w = || Werte::lesen(&(werte_text() + "nahkampf 73 120
+nah_reichweite 10
+")).unwrap();
+        let mut welt = Welt::neu();
+        welt.einheiten = vec![speer(10, 100, 150), speer(11, 101, 150)];
+        welt.gebaeude = vec![Gebaeude { nr: 7, besitzer: 1, typ: 19, x: 200, y: 150, leben: 300, ..Default::default() }];
+        let mut g = Gruppe::neu(w(), 7, 24, 2, 5);
+        g.phase = Phase::Angriff;
+        g.welle = Some([10, 11].into_iter().collect());
+        g.heim = Some((90, 150));
+        g.takt(&welt, &karte, 1);
+        let (_b, l) = g.takt(&welt, &karte, 2);
+        assert!(!l.iter().any(|z| z.contains("Plan neu")), "nichts geaendert: kein neuer Plan {:?}", l);
+        // eine Assassine taucht 18 Felder vor der Gruppe auf
+        welt.einheiten.push(Einheit { nr: 90, besitzer: 1, typ: 73, x: 118, y: 150, leben: 2000, zustand: 1, ..Default::default() });
+        let (_b, l) = g.takt(&welt, &karte, 3);
+        assert!(l.iter().any(|z| z.contains("Plan neu")), "neuer Nahkaempfer: neuer Plan {:?}", l);
+        // sie zieht 10 Felder weiter auf die Gruppe zu
+        welt.einheiten.iter_mut().find(|e| e.nr == 90).unwrap().y += 10;
+        let (_b, l) = g.takt(&welt, &karte, 4);
+        assert!(l.iter().any(|z| z.contains("Nahkaempfer 90 ist von")) && l.iter().any(|z| z.contains("Plan neu")), "{:?}", l);
+        // weit weg (ausserhalb 2 x nah_reichweite) zaehlt sie nicht
+        welt.einheiten.iter_mut().find(|e| e.nr == 90).unwrap().x = 300;
+        g.takt(&welt, &karte, 5);
+        welt.einheiten.iter_mut().find(|e| e.nr == 90).unwrap().y += 30;
+        let (_b, l) = g.takt(&welt, &karte, 6);
+        assert!(!l.iter().any(|z| z.contains("Nahkaempfer 90")), "weit weg: kein Anlass {:?}", l);
     }
 }
