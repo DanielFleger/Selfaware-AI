@@ -80,7 +80,11 @@ ZUENDER = (71,)
 # Abstand - Takt-Spur Einheit 238 bei (256, 243), Speertraeger 217 bei (258, 242); Lauf Kern 90: Speertraeger 215 starb an Steinmetzen (7),
 # Apfelbauern (13) und Holzfaellern (3)): diese Arbeiter schlagen zurueck - Nahkampf-Gefahr mit dem Schaden aus dem Duell (wirkung.Wissen.dps:
 # 20 = Ersatz, gemessen 20-25) und der gemessenen Reichweite 2 + 1 Feld Spiel
-ARBEITER_WEHREN = (3, 7, 13)
+# Lauf Rotkaeppchen Kern 106 (Takt 5997: Jaeger 205 (UT_HUNTER 6) schlug Speertraeger 219 mit 10 je Takt aus 2 Feldern, der Plan sagte 0)
+# GEMESSEN 19.11.2026 00:05 (letzte 3.000.000 Zeilen samurai_spur.log, Gegner-Einheiten mit eigener Einheit als Nahkampfziel): Holzfaeller 3
+# 13259, Jaeger 6 3236, Steinmetz 7 2903, Jagdhund 52 845, Gerber 21 53 Zeilen; Schaden je Takt allein: Jaeger 10-20, Jagdhund 5,
+# Steinmetz/Holzfaeller 20 (Gerber ohne Einzelwert) - darum auch 6, 21 und 52
+ARBEITER_WEHREN = (3, 6, 7, 13, 21, 52)
 # Kern 100 (Lauf Kern 99, Takt 2621: Steinmetz 256 traf Speertraeger 215 beim Vorbeilaufen, der Plan sagte 0 - die Reichweite wird an der Mitte
 # einer 4x4-Zelle geprueft, ein Arbeiter am Zellrand trifft trotzdem): gemessene 2 Felder + halbe Zelle (2) + 1
 ARBEITER_R = 5

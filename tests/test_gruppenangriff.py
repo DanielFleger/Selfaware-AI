@@ -384,3 +384,13 @@ def test_annahme_durch_den_alten_kern_gilt_nicht_lauf103(monkeypatch):
     finally:
         NK.KERN_GRUPPE.clear()
         NK.KERN_GRUPPE.update(vorher)
+
+
+def test_jaeger_gerber_jagdhund_schlagen_zurueck_lauf106():
+    # Lauf Rotkaeppchen Kern 106 (Takt 5997): Jaeger 205 (Art 6) schlug Speertraeger 219, der Plan sagte 0 - Art 6 fehlte in den Werten.
+    # Gemessen in der Spur: auch Gerber (21) und Jagdhund (52) greifen eigene Einheiten an
+    from selfaware.baukasten import gruppenplan as GP
+
+    zeilen = GP.werte_text(24).splitlines()
+    for art in (3, 6, 7, 13, 21, 52):
+        assert any(z.startswith("nahkampf %d " % art) for z in zeilen), art
