@@ -257,7 +257,8 @@ fn gruppe_takt(z: &mut Zustand, tick: i32) {
         let Some(g) = z.gruppen.get_mut(&art) else { continue };
         let (befehle, log) = g.takt(&z.welt, &karte, tick);
         for zeile in log {
-            schreibe(&zeile);
+            // Kern 65: welche Gruppe - die Zeilen der Arten standen gemischt im Protokoll (Auswertung Lauf Rotkaeppchen 18.11.)
+            schreibe(&format!("{} [Art {}]", zeile, art));
         }
         if befehle.is_empty() {
             continue;
