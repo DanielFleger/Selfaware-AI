@@ -130,3 +130,16 @@ DLL: ucp/modules/villagestudio-0.1.0/samurai_kern_129.dll (Instanz team-liga). K
   einzeln aus -> rot (kern130 / kern130 / kern80). cargo test 142 gruen.
 - Kern 131: Spur nennt einen Nahangreifer nur, wenn er als Feind hoechstens 3 Felder entfernt steht (Test nahangreifer_nur_wenn_nah_kern130,
   Negativlauf rot). Der Kern selbst entscheidet nicht nach nahangreifer (nur Spur/Leitung lesen es). DLL samurai_kern_131.dll.
+
+## Lauf 131 (22.11. 19:12, Daniel "Ja, Lauf starten") - Halt Takt 7356: TOD Speertraeger 218
+- Gemessen (Spur ab Zeile 9883155, Kern-Log ab 1631565): 218 kaempfte ab ~6900 gegen Arbeiter 272 (Art 3, 20 je Takt, ~217 Zeilen),
+  Pfeile 3000 von 188 (Takt 6953) und 3020 von 212 (Takt 7248): 12.500 -> 2.180. Truppe 86 bei Takt 7255 aufgeloest; danach fuehrte die
+  alte Wegkette ihn weiter (Takt 7341 "am Wegpunkt (242,350) - weiter: Lauf (238,349), danach noch 16"), 26 Felder vor Bogen 212
+  (238,322). Letzte Zeile Takt 7353 mit 2.180 Leben, bei 7356 nicht mehr im Lagebild. Kein Treffer in der Spur (starb zwischen zwei
+  Aufzeichnungen), keine Fallgrube in der Naehe (gebaeude.txt).
+- Sichtformel an der echten Karte (wegkarte 228..256 x 316..356, lauf131_karte_tod218.json): 212 sieht jede Stelle des Wegs (Ecke und
+  Mitte) - die Sicht war nicht der Fehler.
+- Vermutet, UNGEPRUEFT: (1) Taeter = Pfeil von 212 (3000 >= 2180); (2) die Wegkette einer aufgeloesten Truppe laeuft weiter, statt dass
+  die neue Gruppe den freien Kopf uebernimmt; (3) der Kern rechnet Wegschaden als Durchschnitt (Schaden je Takt) - ein Kopf mit weniger
+  Leben als ein Pfeil stirbt am ersten Treffer, das sieht der Durchschnitt nicht.
+- Offen vor dem naechsten Lauf: (2) und (3) im Code nachlesen, belegen, beheben; Spur soll den Tod mit dem letzten Zielenden festhalten.
