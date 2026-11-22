@@ -100,3 +100,9 @@ def test_nahkaempfer_mit_ziel_der_steht_wartet_schuetze_nicht():
     w = FA.auswerten(spur, [], None, None)["wartezeiten"]
     assert any(x["nr"] == 30 and x["sorte"] == "steht" and x["dauer"] == 400 for x in w), w
     assert not any(x["nr"] == 31 for x in w), "ein Bogenschuetze mit Ziel schiesst"
+
+
+def test_nach_dem_spielende_zaehlt_nichts():
+    # Lauf 88: Spielende bei Takt 31.993, die Spur lief bis 32.852 weiter - Stehen auf dem Endbildschirm ist kein Fehler
+    w = [x for x in FA.auswerten(SPUR, KERN, None, None, bis=700)["wartezeiten"] if x["nr"] == 10 and x["sorte"] == "steht"]
+    assert w and w[0]["bis"] == 700, w

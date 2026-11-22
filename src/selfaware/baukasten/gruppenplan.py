@@ -77,6 +77,9 @@ HALT = True
 # gemessen 25, also 7 % Abweichung): der Halt laesst ueber einer Vorhersage groesser 0 diesen Anteil Spielraum (selbst gesetzt, das Dreifache
 # der gemessenen Abweichung); eine Vorhersage von 0 haelt weiter beim ersten Verlust
 HALT_SPIEL = 0.25
+# Kern 109 (Fehler-Auge Lauf 88: bis zu 46 Assassinen standen bis zu 2006 Takte am Sammelpunkt, Daniel 22.11.2026 15:46 "Fixe alle
+# offensichtlichen probleme sodass die längsten Wartezeiten behoben sind"): die Welle geht mit den Anwesenden, wenn deren Plan ohne Tote aufgeht
+MIT_ANWESENDEN = True
 # Kern 102 (Lauf Rotkaeppchen Kern 101, Takt 7169): diese Arten zuenden ein angegriffenes Gebaeude an (A_SLAVE 71, L132: nach ~165 Takten) -
 # eine Gruppe mit ihnen (selbst oder in MIT) rechnet den Brand nach dem Anzuenden mit (Werte-Zeile zuenden 1)
 ZUENDER = (71,)
@@ -539,7 +542,7 @@ def werte_text(typ=24, wissen=None):
     for st in ARBEITER_WEHREN:   # Kern 94
         z.append("nahkampf %d %g %g" % (st, w.dps(st, typ)[0], ARBEITER_R))
         z.append("dps_gegen %d %g" % (st, w.dps(typ, st)[0]))
-    z += ["nah_reichweite %g" % NAH_REICHWEITE, "dichte %g" % DICHTE, "aufgeben_nach %d" % AUFGEBEN_NACH, "halt %d" % HALT, "halt_spiel %g" % HALT_SPIEL]
+    z += ["nah_reichweite %g" % NAH_REICHWEITE, "dichte %g" % DICHTE, "aufgeben_nach %d" % AUFGEBEN_NACH, "halt %d" % HALT, "halt_spiel %g" % HALT_SPIEL, "mit_anwesenden %d" % MIT_ANWESENDEN]
     # Kern 103: die Arten der Gruppe, die anzuenden - der Kern rechnet den Brand nur, wenn ein Mitglied so eines ist
     zt = [a for a in (typ,) + tuple(MIT.get(typ, ())) if a in ZUENDER]
     if zt:

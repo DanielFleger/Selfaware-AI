@@ -15,7 +15,7 @@ Lageprotokoll (building type per number) and a values file gruppe_werte_<art>.tx
 
 Call (PYTHONPATH=src):
   python -m selfaware.tools.analysis.fehler_auge <spur> <kernlog> [lage=<lage.jsonl.gz>] [werte=<gruppe_werte_24.txt>]
-         [aus=<ordner>] [name=<lauf88>] [spieler=2]
+         [aus=<ordner>] [name=<lauf88>] [spieler=2] [bis=<takt des spielendes>]
 """
 
 import bisect
@@ -373,7 +373,11 @@ def verteilung(warten, grenzen=(1, 10, 25, 50, 100, 200, 500, 1000, 2000, 5000, 
 
 # ---------------------------------------------------------------------------------------------------------------- main
 
-def auswerten(spur_zeilen, kern_zeilen, lage=None, werte=None, spieler=2):
+def auswerten(spur_zeilen, kern_zeilen, lage=None, werte=None, spieler=2, bis=None):
+    """bis: last tick of the game (game over) - the record goes on into the end screen, where standing is no error (Lauf 88: 31.993
+    game over, the record ran to 32.852)."""
+    if bis is not None:
+        spur_zeilen = [z for z in spur_zeilen if not z[:1].isdigit() or int(z.split()[0]) <= bis]
     reihen, weg, nummern, ende = spur_lesen(spur_zeilen, spieler)
     kern = KernProtokoll(kern_zeilen)
     gold, wert = werte_lesen(werte)
@@ -417,7 +421,7 @@ def main(argv):
     opt = dict(a.split("=", 1) for a in argv[2:] if "=" in a)
     spur = open(argv[0], encoding="utf-8", errors="replace").read().splitlines()
     kern = open(argv[1], encoding="utf-8", errors="replace").read().splitlines()
-    erg = auswerten(spur, kern, opt.get("lage"), opt.get("werte"), int(opt.get("spieler", 2)))
+    erg = auswerten(spur, kern, opt.get("lage"), opt.get("werte"), int(opt.get("spieler", 2)), int(opt["bis"]) if "bis" in opt else None)
     name = opt.get("name", "lauf")
     ordner = opt.get("aus", os.path.dirname(os.path.abspath(argv[0])))
     p_csv, p_json = schreiben(erg, ordner, name)

@@ -394,3 +394,11 @@ def test_jaeger_gerber_jagdhund_schlagen_zurueck_lauf106():
     zeilen = GP.werte_text(24).splitlines()
     for art in (3, 6, 7, 13, 21, 52):
         assert any(z.startswith("nahkampf %d " % art) for z in zeilen), art
+
+
+def test_welle_geht_mit_den_anwesenden_kern109():
+    # Fehler-Auge Lauf 88 (Daniel 22.11.2026 15:46 "Fixe alle offensichtlichen probleme"): der Lenker schaltet Kern 109 ein
+    from selfaware.baukasten import gruppenplan as GP
+
+    assert "mit_anwesenden 1" in GP.werte_text(24).splitlines()
+    assert "mit_anwesenden 1" in GP.werte_text(73).splitlines()

@@ -125,6 +125,11 @@ pub struct Werte {
     /// rechnet unseren Schaden mit 26,75 je Takt, gemessen 25): Spielraum des Halts ueber einer Vorhersage groesser 0 (0,25 = 25 % mehr);
     /// eine Vorhersage von 0 haelt weiter beim ersten Verlust. Quelle: gruppenplan.HALT_SPIEL
     pub halt_spiel: f64,
+    /// Kern 109 (Fehler-Auge Lauf 88, Daniel 22.11.2026 15:46 "Fixe alle offensichtlichen probleme sodass die längsten Wartezeiten behoben
+    /// sind"): bis zu 46 freie Assassinen standen bis zu 2006 Takte am Sammelpunkt (Takt 25645-27651) - die Welle wartete auf Nachzuegler und
+    /// neu gekaufte, obwohl ihr Plan aufging. Ist der Schalter an, geht die Welle mit den Anwesenden los, sobald deren eigener Plan ohne Tote
+    /// aufgeht (Daniel 18.11. 22:32 "nur so viel drauf wie es braucht"); die anderen sammeln fuer die naechste. Quelle: gruppenplan.MIT_ANWESENDEN
+    pub mit_anwesenden: bool,
     /// Kern 102 (Lauf Rotkaeppchen Kern 101, Takt 7169: Sklave 325 zuendete Haus 78 an und verlor im ersten Takt 75 Leben - der Plan sagte
     /// 0): die Gruppe hat Sklaven (A_SLAVE 71), die ein Gebaeude anzuenden, bevor es faellt (L132: nach ~165 Takten Angriff). Dann steht jeder
     /// Kopf am Gebaeude im Brand (Grundflaeche + feuer::FEUER_R) und braucht FEUER_R Felder, um herauszukommen - das rechnet der Plan je
@@ -246,6 +251,7 @@ impl Werte {
                 "aufgeben_nach" => w.aufgeben_nach = f(1)? as i32,
                 "halt" => w.halt = f(1)? != 0.0,
                 "halt_spiel" => w.halt_spiel = f(1)?,
+                "mit_anwesenden" => w.mit_anwesenden = f(1)? != 0.0,
                 "zuenden" => {
                     for j in 1..t.len() {
                         w.zuender.insert(f(j)? as i32);
@@ -1257,6 +1263,12 @@ pub struct Gruppe {
     brand_seit: HashMap<i32, i32>,
     /// Kern 104: Leben, das die Gruppe seit dem laufenden Plan verloren hat
     verlust_plan: f64,
+    /// Kern 109: fuer welche Anwesenden zuletzt geprueft wurde, ob ihr Plan allein ohne Tote aufgeht (Nummern, Ergebnis, Rest-Leben)
+    da_geprueft: Option<(Vec<i32>, bool, f64)>,
+    /// Kern 110 (Fehler-Auge Lauf 109: Speertraeger 217 stand 2194 Takte am Wegpunkt (274, 218) - 44-mal "kommt nicht naeher - neuer Weg",
+    /// jedes Mal "Ergebnis 0" = doppelt: er war im Spiel noch im Zustand "laeuft", das Buch hielt denselben Laufbefehl fuer erteilt): wer
+    /// festhaengt und einen neuen Weg bekommt, bekommt ihn erzwungen
+    neu_erzwingen: HashSet<i32>,
     schaden_gemeldet: HashSet<i32>,
     /// Kern 93: Mitglieder, die seit dem Anlegen Leben verloren haben (fehlt so eines laenger als weg_nach, ist es tot), und der Grund
     /// fuer einen Halt in diesem Takt (lib.rs setzt die Pause des Spiels)
@@ -1309,7 +1321,7 @@ impl Gruppe {
         let basis = (werte.eichung, werte.eichung_steht);
         Gruppe { basis, werte, typ, spieler, auftraggeber, haupt, plan: None, signatur: Vec::new(), plan_orte: HashMap::new(), gesehen: HashMap::new(), sammel_fest: None, mitglieder_gesehen: HashMap::new(), naechst: None, phase: Phase::Sammeln,
                  gegeben: HashMap::new(), jagd: 0, heim: None, ruhe_bis: -1, welle: None, naeher: HashMap::new(), sammel_fuer: None, kandidaten: HashSet::new(),
-                 am_ziel: false, mitglieder_zahl: 0, vorgaenger_frei: true, wartet_gemeldet: false, welle_start: None, bereit: false, kann_angreifen: false, gelernt: false, testfehler: false, nur: None, ohne: HashSet::new(), truppe: false, erledigt: false, aufgegeben: false, gescheitert: HashMap::new(), leben_vorher: HashMap::new(), brand_seit: HashMap::new(), verlust_plan: 0.0, schaden_gemeldet: HashSet::new(), beschaedigt: HashSet::new(), halt_grund: None, naeher_t: 0, naeher_ort: (0, 0), sperre: HashSet::new() }
+                 am_ziel: false, mitglieder_zahl: 0, vorgaenger_frei: true, wartet_gemeldet: false, welle_start: None, bereit: false, kann_angreifen: false, gelernt: false, testfehler: false, nur: None, ohne: HashSet::new(), truppe: false, erledigt: false, aufgegeben: false, gescheitert: HashMap::new(), leben_vorher: HashMap::new(), brand_seit: HashMap::new(), verlust_plan: 0.0, da_geprueft: None, neu_erzwingen: HashSet::new(), schaden_gemeldet: HashSet::new(), beschaedigt: HashSet::new(), halt_grund: None, naeher_t: 0, naeher_ort: (0, 0), sperre: HashSet::new() }
     }
 
     pub fn lage_aus(welt: &Welt, w: &Werte, spieler: i32) -> Lage {
@@ -2067,10 +2079,32 @@ impl Gruppe {
                 !im_brand.contains(&m.0) && angekommen.as_ref().map_or(ab(m) <= self.werte.sammel_r, |a| a.contains(&m.0))
             };
             let da = mitglieder.iter().filter(|m| ist_da(m)).count();
+            let da_m: Vec<(i32, (i32, i32), f64)> = mitglieder.iter().filter(|m| ist_da(m)).copied().collect();
+            // Kern 109: reicht der Plan nur mit den Anwesenden ohne Tote, warten sie nicht auf die anderen (je Menge der Anwesenden einmal
+            // gerechnet - die Planung kostet Millisekunden)
+            let mut mit_da: Option<f64> = None;
+            if self.werte.mit_anwesenden && plan.fall.is_some() && da > 0 && da < mitglieder.len() {
+                let schluessel: Vec<i32> = da_m.iter().map(|m| m.0).collect();
+                let (ok, rest) = match &self.da_geprueft {
+                    Some((k, ok, rest)) if *k == schluessel => (*ok, *rest),
+                    _ => {
+                        let p = r.planen_ziel(&da_m, haupt_z).into_iter().next();
+                        let ok = p.as_ref().is_some_and(|p| p.fall.is_some() && p.schritte.iter().all(|s| s.n_danach >= da as i32));
+                        let rest = p.as_ref().map_or(0.0, |p| p.rest);
+                        log.push(format!("gruppe tick {}: {} von {} am Sammelpunkt - der Plan nur mit ihnen {}", tick, da, mitglieder.len(),
+                                         if ok { "geht ohne Tote auf: los ohne die anderen" } else { "reicht nicht: sie warten" }));
+                        self.da_geprueft = Some((schluessel, ok, rest));
+                        (ok, rest)
+                    }
+                };
+                if ok {
+                    mit_da = Some(rest);
+                }
+            }
             // Kern 67 (Daniel 19:52 "perfektes sammeln"): keine Frist mehr - vorher ging die Gruppe nach Abstand x Lauftempo los, Umwege ums
             // Feuer dauerten laenger: 4 von 7 Angriffen mit einem Teil der Gruppe (Takt 18595: 7 von 12). Jetzt erst, wenn alle da sind, die
             // noch laufen; wer festhaengt, ist oben schon aus der Planung genommen
-            let bereit = plan.fall.is_some() && da == mitglieder.len();
+            let bereit = plan.fall.is_some() && (da == mitglieder.len() || mit_da.is_some());
             self.bereit = bereit;
             self.kann_angreifen = plan.fall.is_some();
             if bereit && !self.vorgaenger_frei {
@@ -2082,8 +2116,13 @@ impl Gruppe {
             }
             if bereit && self.vorgaenger_frei {
                 self.wartet_gemeldet = false;
-                self.welle = Some(mitglieder.iter().map(|m| m.0).collect());
-                self.welle_start = Some((mitglieder.iter().map(|m| m.2).sum(), plan.rest));
+                let (welle_m, rest) = match mit_da {
+                    Some(rest) if da < mitglieder.len() => (da_m.clone(), rest),
+                    _ => (mitglieder.clone(), plan.rest),
+                };
+                self.welle = Some(welle_m.iter().map(|m| m.0).collect());
+                self.welle_start = Some((welle_m.iter().map(|m| m.2).sum(), rest));
+                self.da_geprueft = None;
                 self.heim = Some(sammel);
                 self.phase = Phase::Angriff;
                 self.gegeben.clear();
@@ -2104,6 +2143,7 @@ impl Gruppe {
                         // Kern 70: haengt es fest und kam der letzte Befehl vor mindestens neu_nach Takten, bekommt es einen neuen Weg von seinem Ort
                         if festhaengend.contains(&m.0) && self.gegeben.get(&m.0).is_some_and(|(_, t)| tick - t >= self.werte.neu_nach) {
                             self.gegeben.remove(&m.0);
+                            self.neu_erzwingen.insert(m.0); // Kern 110
                             log.push(format!("gruppe tick {}: Einheit {} kommt seit {} Takten nicht naeher ({:?}) - neuer Weg zum Sammelpunkt", tick, m.0,
                                              self.werte.neu_nach, m.1));
                         }
@@ -2256,7 +2296,7 @@ impl Gruppe {
             }
             let e = welt.einheiten.iter().find(|e| e.nr == nr);
             let (neu, erzwingen) = match self.gegeben.get(&nr) {
-                None => (true, false),
+                None => (true, self.neu_erzwingen.remove(&nr)),
                 Some((k, _)) if *k != kette => (true, false),
                 Some((_, t)) => {
                     let abweg = tick - t >= self.werte.nachsehen && e.is_some_and(|e| !folgt(e, &kette, self.werte.sammel_r, ziel_ort, &weg_felder));
@@ -4217,6 +4257,70 @@ nah_reichweite 25
         welt.einheiten[1].y = 104;
         let (_b, l3) = g.takt(&welt, &karte, 3);
         assert!(l3.iter().any(|z| z.contains("Nahkaempfer 262 kommt in Reichweite")) && l3.iter().any(|z| z.contains("Plan neu")), "{:?}", l3);
+    }
+
+    /// Kern 109 (Fehler-Auge Lauf 88): mit dem Schalter geht die Welle mit dem Anwesenden los, wenn dessen Plan ohne Tote aufgeht - der
+    /// Nachzuegler sammelt fuer die naechste; ohne Schalter wartet sie wie seit Kern 67
+    #[test]
+    fn welle_geht_mit_den_anwesenden_kern109() {
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let lauf = |schalter: bool| {
+            let mut w = werte();
+            w.mit_anwesenden = schalter;
+            let mut welt = Welt::neu();
+            welt.einheiten = vec![speer(10, 100, 100), speer(11, 101, 100)];
+            welt.gebaeude = vec![Gebaeude { nr: 7, besitzer: 1, typ: 19, x: 200, y: 200, leben: 300, ..Default::default() }];
+            let mut g = Gruppe::neu(w, 7, 24, 2, 5);
+            g.takt(&welt, &karte, 1);
+            let s = g.sammel_fest.unwrap();
+            (welt.einheiten[0].x, welt.einheiten[0].y) = s;
+            (welt.einheiten[1].x, welt.einheiten[1].y) = (s.0 - 40, s.1);
+            let mut log = Vec::new();
+            for t in (100..300).step_by(20) {
+                welt.einheiten[1].x = s.0 - 40 + (t - 100) / 20; // er laeuft noch, ein Feld je 20 Takte
+                log.extend(g.takt(&welt, &karte, t).1);
+                if g.phase == Phase::Angriff {
+                    return (Some(t), g.welle.clone(), log);
+                }
+            }
+            (None, g.welle.clone(), log)
+        };
+        let (t, welle, log) = lauf(true);
+        assert!(t.is_some(), "mit Schalter: los ohne den Laufenden {:?}", log);
+        assert_eq!(welle, Some([10].into_iter().collect()), "nur der Anwesende geht");
+        assert!(log.iter().any(|z| z.contains("1 von 2 am Sammelpunkt - der Plan nur mit ihnen geht ohne Tote auf")), "{:?}", log);
+        let (t0, _w, _l) = lauf(false);
+        assert!(t0.is_none(), "ohne Schalter wartet die Welle auf den, der noch laeuft (Kern 67)");
+    }
+
+    /// Kern 110 (Lauf 109, Speertraeger 217): ein Nachzuegler, der im Zustand "laeuft" festhaengt, bekommt den neuen Weg erzwungen - sonst
+    /// haelt das Buch ihn fuer doppelt und schickt nichts
+    #[test]
+    fn neuer_weg_fuer_festhaengende_wird_erzwungen_kern110() {
+        // wie Truppe 76 in Lauf 109: ein einziges Mitglied, es haengt fest - die Gruppe wartet und schickt ihm alle neu_nach Takte einen Weg
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let mut welt = Welt::neu();
+        welt.einheiten = vec![speer(11, 101, 100)];
+        welt.gebaeude = vec![Gebaeude { nr: 7, besitzer: 1, typ: 19, x: 200, y: 200, leben: 300, ..Default::default() }];
+        let mut g = Gruppe::neu(werte(), 7, 24, 2, 5);
+        g.takt(&welt, &karte, 1);
+        let s = g.sammel_fest.unwrap();
+        (welt.einheiten[0].x, welt.einheiten[0].y) = (s.0 - 30, s.1);
+        // im Spiel "laeuft" er (Zustand 101) und sein Laufziel ist der erste Wegpunkt des Befehls, den die Gruppe schickte - fuer "folgt der
+        // Kette" sieht das richtig aus, nur kommt er nicht vom Fleck (Lauf 109: Einheit 217 am Wegpunkt (274, 218))
+        welt.einheiten[0].zustand = crate::haende::LAEUFT as i16;
+        let mut erzwungen = None;
+        for t in (100..1000).step_by(10) {
+            let (b, l) = g.takt(&welt, &karte, t);
+            if l.iter().any(|z| z.contains("Einheit 11 kommt seit")) {
+                erzwungen = b.iter().find(|x| x.0 == 11).map(|x| x.2);
+                break;
+            }
+            if let Some(k) = b.iter().find(|x| x.0 == 11).and_then(|x| x.1.first().copied()) {
+                (welt.einheiten[0].laufx, welt.einheiten[0].laufy) = (k.a as i16, k.b as i16);
+            }
+        }
+        assert_eq!(erzwungen, Some(true), "der neue Weg geht erzwungen raus");
     }
 
     /// Kern 95: der Arbeiter des Zielgebaeudes verteidigt es (auch ausser Reichweite), und der Standplatz meidet Nahkaempfer
