@@ -15,3 +15,8 @@ test result: FAILED. 144 passed; 1 failed; 3 ignored; 0 measured; 0 filtered out
 Kern 137 Negativlauf (Karte speichert die Sichtlinie verkehrt):
 test gruppe::tests::geteilte_sichtlinien_aendern_den_plan_nicht_kern137 ... FAILED
 test result: FAILED. 145 passed; 1 failed; 4 ignored; 0 measured; 0 filtered out; finished in 0.07s
+Kern 138 Negativlauf (Werte-Zeile korridor wird nicht gelesen):
+test gruppe::tests::korridor_aus_den_werten_plant_wie_volles_raster_1_kern138 ... FAILED
+test result: FAILED. 146 passed; 1 failed; 4 ignored; 0 measured; 0 filtered out; finished in 0.07s
+Python Negativlauf (KORRIDOR = (4, 2)):
+1 failed, 31 deselected in 0.65s

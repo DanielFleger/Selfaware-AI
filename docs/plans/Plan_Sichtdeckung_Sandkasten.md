@@ -252,3 +252,19 @@ Platz Ring fuer Ring; Sichtlinien je Takt in der Karte geteilt (SpielKarte entst
 Ergebnis (rasterzeit_geteilt, 5 Plaene auf derselben Karte): Raster 4 15,6 / dann 7,2 ms; Raster 1 168 / dann 91 ms.
 Folge: Lauf 131 rechnete bis 18 Plaene je Takt - mit Raster 1 waeren das bis rund 1,6 s je Takt (gerechnet, nicht im Spiel gemessen).
 Raster 1 bleibt aus (Werte zelle 4) - Entscheidung bei Daniel.
+
+### Kern 138 - Raster 1 im Korridor (22.11.2026 20:53-21:10, Daniel 20:53 "Ja, Korridor")
+
+Vorhersage vorher: data/research/sichtformel_20261122/korridor_vorhersage.md. Gemessen:
+- Entscheidungen (Schatten-Vergleich, 72 Lagen, korridor_ergebnis.txt, Planwert fein nachbewertet gegen volles Raster 1): K1 (Streifen 1
+  grobe Zelle zu 4 Feldern) gleich in 56, niedriger in 2, hoeher in 0 von 58; K2 ebenso; Raster 4 niedriger in 42 von 50. Alle finden
+  dieselben Plaene. Vorhersage 1 bestaetigt.
+- Zeit (rasterzeit_geteilt, Probe 42, 5 Plaene auf derselben Karte): erster Bau des Korridors war LANGSAMER als volles Raster 1 (130 gegen
+  87 ms - Vorhersage 2 widerlegt): grober Weg mit leerem Rechner je Suche 94 ms, Streifen per Mengen-Abfrage. Behoben: Feuer je Feld in der
+  Karte geteilt (Schluessel = Schuetzen, Melder, Beschiesser, Werte ohne Zellgroesse), Streifen als Raster. Danach je Plan erster / weitere:
+  Raster 4 16 / 3,4 ms; volles Raster 1 163 / 54 ms; K1 112 / 29 ms; K2 129 / 34 ms. Entscheidungen danach unveraendert (72 von 72).
+- Eingeschaltet: gruppenplan.py KERN_ZELLE 1, KORRIDOR (4, 1) -> Werte-Zeilen "zelle 1", "korridor 4 1"; ARBEITER_R aus der halben Zelle
+  (3,5 statt 5). Tests korridor_aus_den_werten_plant_wie_volles_raster_1_kern138, test_kern_plant_feldgenau_im_korridor_kern138,
+  Negativlaeufe in negativlauf_kern134.txt.
+Offen, UNGEMESSEN: Rechenzeit im Spiel (Lauf 131 rechnete bis 18 Plaene je Takt; mit K1 gerechnet bis rund 0,6 s, im Mittel nicht
+gemessen); der erste Plan je Takt (112 ms) traegt die Sichtlinien und das Feuer neu, weil die Spielkarte je Takt neu entsteht.

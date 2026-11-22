@@ -27,6 +27,13 @@ from selfaware.services import sicht as SI
 from selfaware.services import spielwerte as SW
 
 ZELLE = 4  # gemessen 17.11.2026 22:3x (Kern-Test echte_runde, Probe 42 Takt 1769): zelle 2 -> derselbe Plan in 20,8 ms, 4 -> derselbe in 5,0 ms, 8 -> anderer Plan (zu grob)
+# Kern 138 (Daniel 22.11.2026 19:24 "mach minimales grid", 20:44 "Ja, Raster 1", 20:53 "Ja, Korridor"): der Kern plant feldgenau (Zelle 1), die
+# feine Suche nur im Streifen von KORRIDOR[1] groben Zellen zu KORRIDOR[0] Feldern um den groben Weg. Gemessen ohne Spiel (Schatten-Vergleich,
+# 72 Lagen, data/research/sichtformel_20261122/korridor_ergebnis.txt): Planwert fein gleich dem vollen Raster 1 in 56 von 58 Lagen, Raster 4
+# niedriger in 42 von 50; Probe 42 je weiterem Plan im Takt 29 ms (volles Raster 1 54, Raster 4 3,4). ZELLE bleibt das Raster des Python-
+# Rechners (nur Tests); KERN_ZELLE geht an den Kern
+KERN_ZELLE = 1
+KORRIDOR = (4, 1)
 RAND = 30  # gemessen 17.11.2026 22:3x (Probe 42 Takt 1769): rand 15/30/60 -> derselbe Plan (4,2/4,9/5,9 ms)
 EPS = 0.001  # ein Hauch Weglaenge, damit unter gleich sicheren Wegen der kuerzere gewinnt
 # gemessen 17.11.2026 21:00 (feuer_modell_pruefen.py, DD-Berichte/SAI/SAI_2026-11-15_bestand/feuer_modell_*.txt): wirklicher Lebensverlust der
@@ -97,8 +104,9 @@ BRENNT_BEIM_FALL = (4,)
 # Steinmetz/Holzfaeller 20 (Gerber ohne Einzelwert) - darum auch 6, 21 und 52
 ARBEITER_WEHREN = (3, 6, 7, 13, 21, 52)
 # Kern 100 (Lauf Kern 99, Takt 2621: Steinmetz 256 traf Speertraeger 215 beim Vorbeilaufen, der Plan sagte 0 - die Reichweite wird an der Mitte
-# einer 4x4-Zelle geprueft, ein Arbeiter am Zellrand trifft trotzdem): gemessene 2 Felder + halbe Zelle (2) + 1
-ARBEITER_R = 5
+# einer 4x4-Zelle geprueft, ein Arbeiter am Zellrand trifft trotzdem): gemessene 2 Felder + halbe Zelle + 1 - Kern 138: die halbe Zelle des
+# Kern-Rasters (bei Zelle 4 wie bisher 5, bei Zelle 1 3,5)
+ARBEITER_R = 2 + KERN_ZELLE / 2 + 1
 DICHTE = 1.4
 # Kern 136 - STAPEL_MAX / DICHTE_STAND: wie dicht steht die Gruppe am Arbeitsplatz, GEMESSEN 22.11.2026 20:26-20:32 im Sandkasten
 # (tools/experiments/stapel_messen, data/research/stapel_20261122/ergebnis_einzeln*.jsonl + ergebnis_grenze.jsonl; Daniel 20:05 "stacken",
@@ -531,7 +539,8 @@ def werte_text(typ=24, wissen=None):
         "lord %d"
         % _lord_art(),  # Kern 61: der Lord als Ziel der Gruppe (UT_LORD), Wert = alles, was mit ihm faellt
         "tempo %g" % SW.takte_je_feld(typ, "trupp"),
-        "zelle %d" % ZELLE,
+        "zelle %d" % KERN_ZELLE,
+        "korridor %d %d" % KORRIDOR,
         "rand %d" % RAND,
         "sammel_r %d" % SAMMEL_R,
         "neu_nach %d" % NEU_NACH,

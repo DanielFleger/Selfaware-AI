@@ -89,6 +89,12 @@ pub trait Karte {
     fn linien(&self) -> Option<&std::cell::RefCell<HashMap<((i32, i32), (i32, i32)), bool>>> {
         None
     }
+    /// Kern 138: Feuer je Feld (welcher Schuetze trifft mit wie viel), geteilt von allen Rechnern dieser Karte mit gleichem Schluessel
+    /// (Schuetzen, Melder, Beschiesser, Werte ohne Zellgroesse) - so rechnen alle Plaene einer Gruppe im Takt und ihr grober Weg es
+    /// einmal (gemessen Probe 42 Raster 1: ein Rechner fuer 5 Plaene 98 / dann 56 ms). Vorgabe: kein geteilter Speicher
+    fn feuer(&self) -> Option<&std::cell::RefCell<HashMap<(u64, (i32, i32)), Vec<(i32, f64)>>>> {
+        None
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -178,6 +184,11 @@ pub struct Werte {
     /// einen Feld am Gebaeude (2-9 Speertraeger in 9 von 9 Faellen, den ganzen Angriff ueber); darueber verteilen sie sich mit dichte_stand
     /// Einheiten je Feld (Median 2,4 aus 8 Aufstellungen bei 10-12). 0 = ein Feld je Kopf
     pub stapel_max: f64,
+    /// Kern 138 (Daniel 22.11.2026 20:53 "Ja, Korridor"): feine Wegsuche nur in einem Streifen um den groben Weg - korridor_grob = Zellgroesse
+    /// des groben Wegs (0 = aus), korridor = halbe Breite des Streifens in groben Zellen. Findet die feine Suche im Streifen nichts, sucht
+    /// sie ohne Streifen
+    pub korridor_grob: i32,
+    pub korridor: i32,
     pub dichte_stand: f64,
     /// Kern 93 (Daniel 18.11. 23:17 "immer die minimale pause moeglich nehmen ... das ist 1 tick"): bei Tod oder unerwartetem Schaden
     /// eines Mitglieds haelt der Kern das Spiel im selben Takt an (Werte-Zeile halt 1)
@@ -325,6 +336,10 @@ impl Werte {
                 "dichte" => w.dichte = f(1)?,
                 "dichte_stand" => w.dichte_stand = f(1)?,
                 "stapel_max" => w.stapel_max = f(1)?,
+                "korridor" => {
+                    w.korridor_grob = f(1)? as i32;
+                    w.korridor = f(2)? as i32;
+                }
                 "aufgeben_nach" => w.aufgeben_nach = f(1)? as i32,
                 "fern" => w.fern = f(1)?,
                 "verteidigen_r" => w.verteidigen_r = f(1)?,
@@ -479,12 +494,30 @@ pub struct Rechner<'a, K: Karte> {
     zuendet: bool,
     /// Kern 113: die Nummern der planenden Gruppe - wer sonst am Stand steht, ist Unterstuetzung
     mitglieder_nr: HashSet<i32>,
+    /// Kern 138: Schluessel fuer das geteilte Feuer der Karte (0 = Karte ohne Speicher)
+    feuer_schl: u64,
 }
 
 impl<'a, K: Karte> Rechner<'a, K> {
     pub fn neu(karte: &'a K, w: &'a Werte, lage: &'a Lage, spieler: i32) -> Self {
         Rechner { karte, w, lage, spieler, box_: (0, 0, 0, 0), frei: HashMap::new(), quellen: HashMap::new(), kosten_je: HashMap::new(), platz: HashMap::new(), wege: HashMap::new(),
-                  linie: HashMap::new(), zaehler_feuer: 0, zeitwert: 0.0, koepfe: 1.0, zuendet: false, mitglieder_nr: HashSet::new() }
+                  linie: HashMap::new(), zaehler_feuer: 0, zeitwert: 0.0, koepfe: 1.0, zuendet: false, mitglieder_nr: HashSet::new(),
+                  feuer_schl: if karte.feuer().is_some() { Self::feuer_schluessel(w, lage) } else { 0 } }
+    }
+
+    /// Kern 138: alles, wovon quellen_von abhaengt - Schuetzen, Melder, Beschiesser und die Werte (ohne Zellgroesse und Korridor, die das
+    /// Feuer je Feld nicht aendern). Gleicher Text = gleiches Feuer; ein ungleicher Text ist nur ein verpasster Treffer, nie ein falscher
+    fn feuer_schluessel(w: &Werte, lage: &Lage) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut wf = w.clone();
+        wf.zelle = 0;
+        wf.korridor_grob = 0;
+        wf.korridor = 0;
+        let mut b: Vec<i32> = lage.beschiesst.iter().copied().collect();
+        b.sort_unstable();
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        format!("{:?}|{:?}|{:?}|{:?}", lage.schuetzen, lage.melder, b, wf).hash(&mut h);
+        h.finish() | 1
     }
 
     pub fn mitte(&self, c: (i32, i32)) -> (i32, i32) {
@@ -584,6 +617,12 @@ impl<'a, K: Karte> Rechner<'a, K> {
     /// Je Feld einmal: welche Schuetzen es mit welchem Schaden treffen (Sichtlinie nur hier) - jede Menge Getoeteter zieht nur ab.
     fn quellen_von(&mut self, p: (i32, i32)) -> &Vec<(i32, f64)> {
         if !self.quellen.contains_key(&p) {
+            // Kern 138: erst das geteilte Feuer der Karte
+            let geteilt = self.karte.feuer().and_then(|c| c.borrow().get(&(self.feuer_schl, p)).cloned());
+            if let Some(v) = geteilt {
+                self.quellen.insert(p, v);
+                return &self.quellen[&p];
+            }
             self.zaehler_feuer += 1;
             let mut q = Vec::new();
             // Kern 65: eine unsichtbare Gruppe (Assassinen) beschiesst keiner, solange kein waehlbarer Feind sie sieht (sicht.py L75)
@@ -612,6 +651,9 @@ impl<'a, K: Karte> Rechner<'a, K> {
                 if self.linie_frei(sch.ort, steht, p) {
                     q.push((sch.nr, self.w.dps(sch.typ, d2.sqrt()) * self.w.eichung));
                 }
+            }
+            if let Some(c) = self.karte.feuer() {
+                c.borrow_mut().insert((self.feuer_schl, p), q.clone());
             }
             self.quellen.insert(p, q);
         }
@@ -892,11 +934,70 @@ impl<'a, K: Karte> Rechner<'a, K> {
         if let Some(w) = self.wege.get(&schl) {
             return w.clone();
         }
+        // Kern 138: erst der grobe Weg, dann feldgenau im Streifen darum; ohne Treffer im Streifen die volle Suche
+        let maske = self.korridor_maske(tot, start, ziele, arbeit);
+        let mut erg = self.weg_suche(tot, start, s, ziele, arbeit, maske.as_deref());
+        if erg.is_none() && maske.is_some() {
+            erg = self.weg_suche(tot, start, s, ziele, arbeit, None);
+        }
+        self.wege.insert(schl, erg.clone());
+        erg
+    }
+
+    /// Kern 138: Zellen der Box, die im Streifen um den groben Weg liegen (None = Korridor aus oder kein grober Weg). Der grobe Weg ist
+    /// derselbe Rechner mit korridor_grob als Zellgroesse - dieselben Kosten, dieselbe Zeit, nur auf groeberen Zellen
+    fn korridor_maske(&mut self, tot: &[i32], start: (i32, i32), ziele: &[(i32, i32)], arbeit: f64) -> Option<Vec<bool>> {
+        let (z, g) = (self.w.zelle, self.w.korridor_grob);
+        if g <= z || z <= 0 || g % z != 0 {
+            return None;
+        }
+        let f = g / z;
+        let mut wg = self.w.clone();
+        wg.zelle = g;
+        wg.korridor_grob = 0;
+        let mut grob = Rechner::neu(self.karte, &wg, self.lage, self.spieler);
+        grob.zeitwert = self.zeitwert;
+        grob.koepfe = self.koepfe;
+        grob.zuendet = self.zuendet;
+        grob.mitglieder_nr = self.mitglieder_nr.clone();
+        grob.box_ = (self.box_.0 / f, self.box_.1 / f, self.box_.2 / f, self.box_.3 / f);
+        let mut gz: Vec<(i32, i32)> = ziele.iter().map(|c| (c.0 / f, c.1 / f)).collect();
+        gz.sort_unstable();
+        gz.dedup();
+        let (weg, _, _) = grob.weg_zu(tot, start, &gz, arbeit)?;
+        // Streifen als grobes Raster (direkt ausgerechnet, kein Nachschlagen in einer Menge - das kostete 40.000 Abfragen je Suche)
+        let k = self.w.korridor.max(0);
+        let (g0, g1) = (grob.box_.0, grob.box_.1);
+        let (gw, gh) = grob.box_masse();
+        let mut drin = vec![false; (gw * gh).max(0) as usize];
+        for &c in weg.iter().chain(gz.iter()) {
+            for dy in -k..=k {
+                for dx in -k..=k {
+                    let (x, y) = (c.0 + dx - g0, c.1 + dy - g1);
+                    if x >= 0 && y >= 0 && x < gw && y < gh {
+                        drin[(y * gw + x) as usize] = true;
+                    }
+                }
+            }
+        }
+        let (bw, bh) = self.box_masse();
+        let mut maske = vec![false; (bw * bh) as usize];
+        for y in 0..bh {
+            let gy = (self.box_.1 + y) / f - g1;
+            for x in 0..bw {
+                let gx = (self.box_.0 + x) / f - g0;
+                maske[(y * bw + x) as usize] = gx >= 0 && gy >= 0 && gx < gw && gy < gh && drin[(gy * gw + gx) as usize];
+            }
+        }
+        Some(maske)
+    }
+
+    fn weg_suche(&mut self, tot: &[i32], start: (i32, i32), s: (i32, i32), ziele: &[(i32, i32)], arbeit: f64, maske: Option<&[bool]>)
+        -> Option<(Vec<(i32, i32)>, f64, f64)> {
         let tz = self.w.tempo * self.w.zelle as f64;
         let (bw, bh) = self.box_masse();
         let zi_alle: Vec<usize> = ziele.iter().filter_map(|&c| self.idx(c)).collect();
         let (Some(si), false) = (self.idx(s), zi_alle.is_empty()) else {
-            self.wege.insert(schl, None);
             return None;
         };
         let n = (bw * bh) as usize;
@@ -931,6 +1032,9 @@ impl<'a, K: Karte> Rechner<'a, K> {
             for &(_, dx, dy) in RICHTUNG.iter() {
                 let nc = (c.0 + dx, c.1 + dy);
                 let Some(ni) = self.idx(nc) else { continue };
+                if maske.is_some_and(|m| !m[ni]) && !ist_ziel(ni) {
+                    continue; // Kern 138: ausserhalb des Streifens um den groben Weg
+                }
                 if fertig[ni] {
                     continue;
                 }
@@ -984,7 +1088,6 @@ impl<'a, K: Karte> Rechner<'a, K> {
         } else {
             None
         };
-        self.wege.insert(schl, erg.clone());
         erg
     }
 
@@ -3021,6 +3124,7 @@ pub fn absetzen(buch: &mut Buch, welt: &Welt, befehle: &Befehle, auftraggeber: i
 pub struct SpielKarte {
     zeilen: Vec<(i32, i32)>,
     linien: std::cell::RefCell<HashMap<((i32, i32), (i32, i32)), bool>>,
+    feuer: std::cell::RefCell<HashMap<(u64, (i32, i32)), Vec<(i32, f64)>>>,
 }
 
 const LINKS: usize = 0x01E1_E4F8;
@@ -3036,7 +3140,7 @@ const GEB_HOEHE_TABELLE: usize = 0x005B_B910;
 
 impl SpielKarte {
     pub fn neu() -> Self {
-        SpielKarte { zeilen: Welt::zeilen(), linien: std::cell::RefCell::new(HashMap::new()) }
+        SpielKarte { zeilen: Welt::zeilen(), linien: std::cell::RefCell::new(HashMap::new()), feuer: std::cell::RefCell::new(HashMap::new()) }
     }
     fn feld(&self, x: i32, y: i32) -> Option<usize> {
         if !(0..400).contains(&x) || !(0..400).contains(&y) {
@@ -3049,6 +3153,9 @@ impl SpielKarte {
 impl Karte for SpielKarte {
     fn linien(&self) -> Option<&std::cell::RefCell<HashMap<((i32, i32), (i32, i32)), bool>>> {
         Some(&self.linien)
+    }
+    fn feuer(&self) -> Option<&std::cell::RefCell<HashMap<(u64, (i32, i32)), Vec<(i32, f64)>>>> {
+        Some(&self.feuer)
     }
     fn link(&self, x: i32, y: i32) -> u8 {
         self.feld(x, y).map_or(0, |k| unsafe { std::ptr::read_volatile((LINKS + k) as *const u8) })
@@ -3137,8 +3244,12 @@ mod tests {
         link: Vec<Vec<u8>>,
         geb: Vec<Vec<i32>>,
         linien: Option<std::cell::RefCell<HashMap<((i32, i32), (i32, i32)), bool>>>,
+        feuer: Option<std::cell::RefCell<HashMap<(u64, (i32, i32)), Vec<(i32, f64)>>>>,
     }
     impl Karte for Ausschnitt {
+        fn feuer(&self) -> Option<&std::cell::RefCell<HashMap<(u64, (i32, i32)), Vec<(i32, f64)>>>> {
+            self.feuer.as_ref()
+        }
         fn linien(&self) -> Option<&std::cell::RefCell<HashMap<((i32, i32), (i32, i32)), bool>>> {
             self.linien.as_ref()
         }
@@ -3184,7 +3295,7 @@ mod tests {
                 _ => {}
             }
         }
-        (Werte::lesen(&werte_text).unwrap(), Ausschnitt { x0, y0, link, geb, linien: None }, Lage { schuetzen, haeuser, lord_wert: 0.0, brand: HashSet::new(), melder: Vec::new(), feinde: Vec::new(), sperre: HashSet::new(), nah: Vec::new(), platz: HashMap::new(), zuender: HashSet::new(), eigene: Vec::new(), bedrohung: HashMap::new(), beschiesst: HashSet::new() }, m, haupt, python)
+        (Werte::lesen(&werte_text).unwrap(), Ausschnitt { x0, y0, link, geb, linien: None, feuer: None }, Lage { schuetzen, haeuser, lord_wert: 0.0, brand: HashSet::new(), melder: Vec::new(), feinde: Vec::new(), sperre: HashSet::new(), nah: Vec::new(), platz: HashMap::new(), zuender: HashSet::new(), eigene: Vec::new(), bedrohung: HashMap::new(), beschiesst: HashSet::new() }, m, haupt, python)
     }
 
     /// Mess-Werkzeug (Probe 57, Daniel 23:28 "Ja, Seite festlegen"): plant auf einer echten Runde und zeigt je Seite des Hauptziels das
@@ -3250,6 +3361,23 @@ mod tests {
 
     /// Kern 133 Messung (Daniel 22.11. 19:24 "mach minimales grid"): Rechenzeit derselben echten Runde je Rastergroesse. Ausfuehren:
     #[test]
+    fn korridor_aus_den_werten_plant_wie_volles_raster_1_kern138() {
+        // Kern 138: die Werte-Zeile "korridor 4 1" schaltet die Suche im Streifen ein; auf Probe 42 entsteht derselbe Plan wie mit voller
+        // Suche (Schatten-Vergleich: 56 von 58 Lagen gleich), und es gibt ihn ueberhaupt (kein stiller Rueckfall auf nichts)
+        let (mut w, karte, lage, m, haupt, _) = fixture(include_str!("../tests/daten/gruppe_probe42_t1769.txt"));
+        let mit = Werte::lesen(&(werte_text() + "korridor 4 1
+")).unwrap();
+        assert_eq!((mit.korridor_grob, mit.korridor), (4, 1));
+        w.zelle = 1;
+        let voll = Rechner::neu(&karte, &w, &lage, 2).planen(&m, haupt)[0].text();
+        w.korridor_grob = 4;
+        w.korridor = 1;
+        let streifen = Rechner::neu(&karte, &w, &lage, 2).planen(&m, haupt)[0].text();
+        assert_eq!(streifen, voll);
+        assert!(streifen.contains("faellt nach"), "{}", streifen);
+    }
+
+    #[test]
     fn geteilte_sichtlinien_aendern_den_plan_nicht_kern137() {
         // Kern 137: der Sichtlinien-Speicher der Karte ist nur schneller - Probe 42 plant mit und ohne ihn genau dasselbe, auch beim
         // zweiten Plan, der die Linien des ersten liest
@@ -3257,11 +3385,13 @@ mod tests {
         let ohne = Rechner::neu(&karte, &w, &lage, 2).planen(&m, haupt).iter().map(|p| p.text()).collect::<Vec<_>>();
         let mut mit_karte = karte;
         mit_karte.linien = Some(std::cell::RefCell::new(HashMap::new()));
+        mit_karte.feuer = Some(std::cell::RefCell::new(HashMap::new())); // Kern 138
         for runde in 0..2 {
             let mit = Rechner::neu(&mit_karte, &w, &lage, 2).planen(&m, haupt).iter().map(|p| p.text()).collect::<Vec<_>>();
             assert_eq!(mit, ohne, "Runde {}", runde);
         }
         assert!(!mit_karte.linien.as_ref().unwrap().borrow().is_empty(), "der Speicher wurde benutzt");
+        assert!(!mit_karte.feuer.as_ref().unwrap().borrow().is_empty(), "das Feuer wurde geteilt");
     }
 
     /// Kern 137: Raster 1 mit geteilten Sichtlinien - wie im Spiel mehrere Plaene in einem Takt auf derselben Karte
@@ -3269,19 +3399,23 @@ mod tests {
     #[test]
     #[ignore]
     fn rasterzeit_geteilt_kern137() {
-        for z in [4, 1] {
+        for (name, z, kg, kb) in [("R4", 4, 0, 0), ("R1", 1, 0, 0), ("K1", 1, 4, 1), ("K2", 1, 4, 2)] {
             let (mut w, karte, lage, m, haupt, _) = fixture(include_str!("../tests/daten/gruppe_probe42_t1769.txt"));
             w.zelle = z;
+            w.korridor_grob = kg;
+            w.korridor = kb;
             let mut k = karte;
             k.linien = Some(std::cell::RefCell::new(HashMap::new()));
+            k.feuer = Some(std::cell::RefCell::new(HashMap::new())); // Kern 138
             let mut zeiten = Vec::new();
+            let mut text = String::new();
             for _ in 0..5 {
                 let t0 = std::time::Instant::now();
                 let mut r = Rechner::neu(&k, &w, &lage, 2);
-                let _ = r.planen(&m, haupt);
+                text = r.planen(&m, haupt).first().map(|x| x.text()).unwrap_or_default();
                 zeiten.push(t0.elapsed().as_secs_f64() * 1000.0);
             }
-            eprintln!("GETEILT {}: {:?} ms", z, zeiten.iter().map(|x| (x * 10.0).round() / 10.0).collect::<Vec<_>>());
+            eprintln!("GETEILT {}: {:?} ms - {}", name, zeiten.iter().map(|x| (x * 10.0).round() / 10.0).collect::<Vec<_>>(), &text[..text.len().min(120)]);
         }
     }
 
@@ -3332,7 +3466,8 @@ mod tests {
                 for n in [1usize, 3, 7] {
                     let mut zeile = format!("SCHATTEN Huette {:4} Schuetzen {:12} Koepfe {}:", hname, sname, n);
                     let mut folge4: Option<Vec<Ziel>> = None;
-                    for z in [4, 1] {
+                    // Kern 138: dazu Raster 1 im Korridor (K1/K2: Streifen von 1/2 groben Zellen zu 4 Feldern um den groben Weg)
+                    for (name, z, kg, kb) in [("R4", 4, 0, 0), ("R1", 1, 0, 0), ("K1", 1, 4, 1), ("K2", 1, 4, 2)] {
                         let mut geb = HashMap::new();
                         let mut wand = HashSet::new();
                         for x in 100..104 {
@@ -3351,6 +3486,8 @@ mod tests {
                         let mut w = Werte::lesen(&(werte_text() + "gefahr 22 45
 ")).unwrap();
                         w.zelle = z;
+                        w.korridor_grob = kg;
+                        w.korridor = kb;
                         let mut welt = Welt::neu();
                         welt.einheiten = schuetzen.iter().enumerate().map(|(i, p)| bogen(50 + i as i32, p.0, p.1)).collect();
                         welt.gebaeude = vec![
@@ -3365,7 +3502,7 @@ mod tests {
                         let ms = t0.elapsed().as_secs_f64() * 1000.0;
                         // der Schritt, der das Gebaeude angreift (vorher kann der Plan Schuetzen jagen)
                         let Some(s0) = p.first().and_then(|p| p.schritte.iter().find(|s| s.ziel == Ziel::Gebaeude(7))) else {
-                            zeile += &format!(" | R{} kein Plan", z);
+                            zeile += &format!(" | {} kein Plan", name);
                             continue;
                         };
                         let stand = if s0.zellen.len() >= 2 { r.ziel_feld(s0.zellen[s0.zellen.len() - 2]) } else { r.mitte(s0.zellen[0]) };
@@ -3395,7 +3532,7 @@ mod tests {
                         }
                         // Kern 134: dazu das Feuer, das der Kern selbst fuer die Gruppe am Stand rechnet (die n naechsten Felder)
                         let gruppe = r.feuer_platz(&tot_g, stand);
-                        zeile += &format!(" | R{} Stand {:?} Feuer {:.1} Platz {:.1} Gruppe {:.1} Rest {:.0} ({:.0} ms)", z, stand, r.feuer_an(&tot_g, stand, None), platz, gruppe, p[0].rest, ms);
+                        zeile += &format!(" | {} Stand {:?} Feuer {:.1} Platz {:.1} Gruppe {:.1} Rest {:.0} ({:.0} ms)", name, stand, r.feuer_an(&tot_g, stand, None), platz, gruppe, p[0].rest, ms);
                         // Ursache "Raster 1 plant schlechter" (22.11. 20:10): jedes Raster bewertet sich mit seiner eigenen Feuerkarte - darum den GANZEN
                         // Plan bis zum Fall des Ziels mit DERSELBEN feinen Rechnung (Feld fuer Feld) nachbewerten: Weg von Zellmitte zu Zellmitte Feld um
                         // Feld, je Feld Feuer x Lauftempo, am Stand Gruppenfeuer x Arbeit, wer vorher getoetet wurde schiesst nicht mehr
@@ -3454,16 +3591,16 @@ mod tests {
                         let mut pf = p[0].clone();
                         pf.rest = leben0 - fein;
                         pf.fall = pf.fall.map(|_| zeit_fein);
-                        if z == 4 {
+                        if name == "R4" {
                             folge4 = Some(p[0].folge.clone());
-                        } else if let Some(f4) = &folge4 {
+                        } else if let (Some(f4), "R1") = (&folge4, name) {
                             // Gegenprobe: Raster 1 rechnet die Folge, die Raster 4 gewaehlt hat
                             let (st, le, ei) = r.vorbereiten(&m, Ziel::Gebaeude(7)).unwrap();
                             let q = r.simulieren(st, le, ei, f4);
                             zeile += &format!(" R1mitFolgeR4 Schaden {:.0} Wert {:.0} Fall {:.0} Folge {:?}/{:?}", le - q.rest, r.wert(&q, ei), q.fall.unwrap_or(-1.0), f4, p[0].folge);
                         }
                         zeile += &format!(" Fein {:.0} eigen {:.0} Schritte {} Wert {:.0} WertFein {:.0} Fall {:.0} FallFein {:.0} unbegehbar {} nachgelaufen {}", fein, eigen, p[0].schritte.len(), r.wert(&p[0], 12500.0), r.wert(&pf, 12500.0), p[0].fall.unwrap_or(-1.0), zeit_fein, gesperrt, nach_summe);
-                        if z == 1 {
+                        if name == "R1" {
                             zeile += &format!(" | bestes Kantenfeld {:.1}", best);
                         }
                     }

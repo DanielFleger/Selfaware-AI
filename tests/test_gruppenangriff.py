@@ -240,6 +240,15 @@ def test_dichte_am_stand_kommt_aus_der_stapel_messung_kern136():
     assert GP.DICHTE_STAND == statistics.median(x for _, g, xs in faelle if not g for x in xs)
 
 
+def test_kern_plant_feldgenau_im_korridor_kern138():
+    # Kern 138 (Daniel 20:44 "Ja, Raster 1", 20:53 "Ja, Korridor"): die Werte-Datei gibt dem Kern Zelle 1 und den Streifen um den groben Weg;
+    # die Arbeiter-Reichweite rechnet mit der halben Zelle des Kern-Rasters
+    zeilen = GP.werte_text(24).splitlines()
+    assert "zelle 1" in zeilen and "korridor 4 1" in zeilen, [z for z in zeilen if z.startswith(("zelle", "korridor"))]
+    assert GP.ARBEITER_R == 3.5
+    assert any(z.startswith("nahkampf 3 ") and z.endswith(" 3.5") for z in zeilen)
+
+
 def test_der_lord_ist_ziel_der_gruppe():
     # Kern 61 (Daniel 18.11. 00:06 "schnellste killzeit"): die Werte-Datei nennt die Art des Lords (UT_LORD 55)
     from selfaware.baukasten import einheiten as EH
