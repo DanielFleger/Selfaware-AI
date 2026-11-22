@@ -370,3 +370,18 @@ Offen: Waechter 4 (Rechenzeit), Pruefstand im Sandkasten als Tor vor jedem Lauf,
   nicht am Punkt ist. Test waagerecht_laufen_ist_fortschritt_messlauf135_kern145, Negativlauf rot. Der echte Stillstand (Test
   kein_fortschritt_haelt_an_lauf133_kern140: tritt auf der Stelle) haelt weiter an.
 - Nicht abgedeckt: eine Einheit, die zwischen zwei Feldern hin und her zuckt (zaehlt als Bewegung).
+
+### Messlauf 136 (22.11. 22:16, Kern 145) - Halt Takt 2134, Messergebnis
+
+- Werte im Spiel geprueft (zelle 1, korridor 4 1, rechenzeit_nur_melden 1). Kern-Log ab 1654818, Spur ab 10001353.
+- Gruende der 153 Plaene bis Takt 2134 ("neu planen - Grund", gezaehlt mit sort | uniq -c): Sammelpunkt in Gefahr 71; Feind gezogen 29;
+  kein Plan (erster Plan einer Gruppe) 24; Nahkaempfer in der Naehe 14; Mitglieder geaendert 6; eigene Hilfe am Stand 3; Ziel aufgegeben
+  3; Ziel oder Mitglieder 2; Mitglieder geaendert + Feind gezogen 1. Beschuss kam nicht mehr vor (Kern 142).
+- Rechenzeit: 197 Kern-Aufrufe ueber einem Takt (10 ms), Median 31,9 ms, groesster 197,9 ms, zusammen 8,3 s in 2.134 Takten (21,3 s).
+- Halt Takt 2134: KEIN FORTSCHRITT Assassine 201 bei (166, 179), Sammelpunkt (218, 233). Spur 201: 25 Schritte zu 16 Takten je Feld
+  (Werte tempo 16,03), dann 37, 41, 47, 47 Takte je Feld. Gelaende am stehenden Spiel gelesen (wegkarte): bis (164, 172) Hoehe 8, dann
+  9, 14, 21, 23, 27, 39, 43, 58 - ein Hang. Bergauf braucht die Assassine das 2,3- bis 2,9-Fache; der Waechter (50 Takte ohne
+  Ortswechsel) schlug an, als ein Schritt laenger als 50 Takte dauerte. Der Kern rechnet ueberall mit 16 Takten je Feld
+  (Daniel 21:11: "abhaengig davon wie schnell unsere einheit ist ... und dem terrain").
+- Offen: (1) "Sammelpunkt in Gefahr" plant jeden Takt neu, solange der Plan denselben Punkt wieder waehlt - groesster einzelner Ausloeser;
+  (2) Tempo je Gelaende (Hang) messen und in Plan und Waechter einrechnen; (3) eigener Rechen-Thread; (4) Pruefstand; (5) Ursache 218.
