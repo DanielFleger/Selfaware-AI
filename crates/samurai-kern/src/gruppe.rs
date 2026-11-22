@@ -3164,6 +3164,12 @@ mod tests {
                 text = p.first().map(|x| x.text()).unwrap_or_default();
             }
             eprintln!("RASTER {}: {:.1} / {:.1} / {:.1} ms - {}", z, zeiten[0], zeiten[1], zeiten[2], &text[..text.len().min(160)]);
+            // eine einzelne Laufkette (wie sie Befehle bekommen): vom ersten Mitglied zum Ziel
+            let mut r = Rechner::neu(&karte, &w, &lage, 2);
+            let ziel = r.ort(Ziel::Gebaeude(haupt)).unwrap();
+            let t0 = std::time::Instant::now();
+            let (k, s) = r.laufkette_schaden(m[0].1, ziel);
+            eprintln!("LAUFKETTE {}: {:.1} ms, {} Wegpunkte, Schaden {:.0}", z, t0.elapsed().as_secs_f64() * 1000.0, k.len(), s);
         }
     }
 

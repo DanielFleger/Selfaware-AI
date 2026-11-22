@@ -163,3 +163,10 @@ DLL: ucp/modules/villagestudio-0.1.0/samurai_kern_129.dll (Instanz team-liga). K
   Raster 4: 9,5-10,2 ms je Plan; Raster 2: 36,6-37,9 ms; Raster 1: 167,5-179,2 ms. Raster 2 und 1 waehlen dasselbe Ziel und denselben
   Sammelpunkt (171,253). Im Lauf 131 (Raster 4): Plan Mittel 6,3 ms / hoechstens 12,8 ms, Verteilung Mittel 8,6 ms / hoechstens 170 ms
   (bis 18 Planungen je Takt) - mit Raster 1 rund das 17-Fache, Verteilung um 3 s je Takt. Entscheidung bei Daniel.
+- 19:2x Daniel "Raster 1 beschleunigen". Gemessen (rasterzeit, Probe 42): ohne Sichtpruefung Raster 1 immer noch 143-145 ms (mit 168-172)
+  - die Sicht kostet nur ~15 %; die Zeit steckt in den Feldkosten der Wegsuche (Feuer je Feld ueber alle Schuetzen, Brand, Nahkaempfer,
+  je Menge getoeteter Schuetzen neu). Eine einzelne Laufkette auf Raster 1: 118 ms (Raster 4: 7 ms, Raster 2: 24 ms) - und sie fand
+  keinen Weg zum Gebaeudefeld. Meine Vermutung "die Sicht frisst die Zeit" war falsch.
+- Vorschlag (wartet auf Daniel): Entscheiden auf Raster 4, Stehen feldgenau - jeder Punkt, an dem ein Kopf steht oder wartet
+  (Angriffsseite, Sammelpunkt, Rueckzugsort, Fernkampf-Stand, sicherer Punkt), wird im Umkreis von wenigen Feldern auf das Feld mit dem
+  wenigsten Feuer verschoben (kleiner Suchrahmen, wenige Millisekunden). So steht er wirklich im Schatten hinter einer Huette.
