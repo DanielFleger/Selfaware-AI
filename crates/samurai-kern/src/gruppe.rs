@@ -801,7 +801,9 @@ impl<'a, K: Karte> Rechner<'a, K> {
             let zellen: Vec<(i32, i32)> = ind.iter().map(|&i| (self.box_.0 + i as i32 % bw, self.box_.1 + i as i32 / bw)).collect();
             let takte = (zellen.len() - 1) as f64 * tz;
             // Schaden unterwegs: alle Zellen ausser dem Ziel selbst (dort arbeitet die Gruppe von der Zelle davor aus)
-            let mut schaden = 0.0;
+            // Kern 121 (Lauf 120 Takt 4358-4361: Sklave 278 stand im Brand von Gebaeude 81, der Plan der Hauptgruppe sagte 131 - die Startzelle
+            // zaehlte nie): auch der Ort, an dem die Gruppe steht, kostet Feuer und Brand - fuer die halbe Zelle, die sie braucht, um herauszukommen
+            let mut schaden = (self.feuer_an(tot, start, None) + self.brand_an(start)) * tz / 2.0;
             for &c in &zellen[1..zellen.len().saturating_sub(1).max(1)] {
                 let m = self.mitte(c);
                 schaden += (self.feuer_an(tot, m, None) + self.brand_an(m)) * tz;
@@ -1039,7 +1041,8 @@ impl<'a, K: Karte> Rechner<'a, K> {
         let (start, leben, einzel) = self.vorbereiten(mitglieder, haupt_z)?;
         let p = self.simulieren(start, leben, einzel, &[haupt_z]);
         let n = mitglieder.len() as i32;
-        (p.fall.is_some() && p.schritte.last().is_some_and(|s| s.n_danach >= n)).then_some(p)
+        (p.fall.is_some() && p.schritte.last().is_some_and(|s| s.n_danach >= n) && traegt_spielraum(&p, n, leben, einzel, self.w.halt_spiel))
+            .then_some(p)
     }
 
     pub fn planen_ziel(&mut self, mitglieder: &[(i32, (i32, i32), f64)], haupt_z: Ziel) -> Vec<Plan> {
@@ -1221,6 +1224,16 @@ pub(crate) fn zelle_abstand2(z: i32, c: (i32, i32), q: (i32, i32)) -> f64 {
 pub enum Phase {
     Sammeln,
     Angriff,
+}
+
+/// Kern 121 (Lauf 120, Takt 3678: Truppe 99 mit Sklave 278 - Plan "Schaden 13797, Rest-Leben 1203", also 92 % des Lebens; er verlor im Kampf
+/// gegen einen Apfelbauern im Brand ~8000 Leben, ohne dass der Halt anschlug, weil der Plan es so vorhersagte): ein Plan ist nur ohne Verlust,
+/// wenn alle Koepfe auch mit dem Spielraum des Halts (halt_spiel, Kern 108: so viel mehr Schaden laesst der Halt zu) ueberleben - sonst
+/// stirbt eine Einheit, bevor der Halt anschlaegt
+pub fn traegt_spielraum(p: &Plan, n: i32, leben: f64, einzel: f64, spiel: f64) -> bool {
+    let schaden: f64 = p.schritte.iter().map(|s| s.schaden).sum();
+    let rest = leben - schaden * (1.0 + spiel.max(0.0));
+    rest > 0.0 && (rest / einzel.max(1.0)).ceil() as i32 >= n
 }
 
 /// Die Gruppe ueber die Takte
@@ -4207,15 +4220,16 @@ nah_reichweite 10
     }
 
     /// Kern 87 (Daniel 22:41 "sind dann aber wieder direkt zurueck obwohl sie schon fast am kornspeicher waren"): eine Welle, die keinen
-    /// ueberlebbaren Plan mehr hat, kaempft sich durch, wenn sie naeher am Ziel als am Rueckzugsort ist; sonst zurueck. Kern 91: 3 Schuetzen -
-    /// sie schafft vor dem Tod mehr als die Haelfte der Arbeit (bei 12 nur 13 %, dann weicht sie aus: Test kern91)
+    /// ueberlebbaren Plan mehr hat, kaempft sich durch, wenn sie naeher am Ziel als am Rueckzugsort ist; sonst zurueck. Kern 91: 2 Schuetzen -
+    /// sie schafft vor dem Tod mehr als die Haelfte der Arbeit (bei 12 nur 13 %, dann weicht sie aus: Test kern91). Kern 121: vorher 3 Schuetzen -
+    /// seit das Feuer am Startort zaehlt, schaffte die Welle damit nur noch 47 %, die Aufstellung lag unter der Regel, die der Test prueft
     #[test]
     fn kurz_vor_dem_ziel_nicht_umdrehen_kern87() {
         let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
         let lauf = |ort: (i32, i32)| {
             let mut welt = Welt::neu();
             welt.einheiten = vec![speer(10, ort.0, ort.1), speer(11, ort.0 + 1, ort.1)];
-            for i in 0..3 {
+            for i in 0..2 {
                 welt.einheiten.push(bogen(50 + i, 210 + i, 214));
             }
             welt.gebaeude = vec![Gebaeude { nr: 7, besitzer: 1, typ: 19, x: 200, y: 200, leben: 300, ..Default::default() }];
@@ -4776,6 +4790,44 @@ sammel_abstand 25
         let frei = g.frei();
         let (neu, _, _, _) = g.verteilen(&welt, &karte, &frei, &HashSet::new(), 10, 4);
         assert!(neu.is_empty());
+    }
+
+    /// Kern 121: ein Plan, der 92 % des Lebens kostet, traegt den Spielraum des Halts nicht; einer mit genug Rest schon
+    #[test]
+    fn spielraum_des_halts_im_plan_kern121() {
+        let p = |schaden: f64| Plan {
+            folge: vec![Ziel::Gebaeude(99)],
+            schritte: vec![Schritt { ziel: Ziel::Gebaeude(99), zellen: vec![], takte: 1.0, schaden, zuend: 0.0, n_danach: 1 }],
+            fall: Some(1.0),
+            rest: 15000.0 - schaden,
+            sammel: (0, 0),
+            beute: 0.0,
+        };
+        assert!(!traegt_spielraum(&p(13797.0), 1, 15000.0, 15000.0, 0.25), "Lauf 120 Truppe 99: 13797 x 1,25 > 15000");
+        assert!(traegt_spielraum(&p(5000.0), 1, 15000.0, 15000.0, 0.25));
+        assert!(traegt_spielraum(&p(9000.0), 2, 30000.0, 15000.0, 0.25), "zwei Koepfe: 9000 x 1,25 = 11250 - beide leben noch");
+        assert!(!traegt_spielraum(&p(13000.0), 2, 30000.0, 15000.0, 0.25), "zwei Koepfe: 13000 x 1,25 = 16250 kostet einen");
+    }
+
+    /// Kern 121 (Lauf 120 Takt 4358): wer im Brand startet, bekommt den Brand bis aus der Startzelle in den Plan
+    #[test]
+    fn brand_am_startort_zaehlt_kern121() {
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let w = Werte::lesen(&(werte_text() + "brand 75
+")).unwrap(); // gruppenplan.BRAND, gemessen L177
+        let mut welt = Welt::neu();
+        welt.einheiten = vec![speer(10, 100, 100)];
+        welt.gebaeude = vec![
+            Gebaeude { nr: 5, besitzer: 1, typ: 32, x: 94, y: 100, leben: 100, feuer: 1, ..Default::default() }, // brennt: Brand x 91..100
+            Gebaeude { nr: 7, besitzer: 1, typ: 32, x: 108, y: 100, leben: 100, ..Default::default() },
+        ];
+        let lage = Gruppe::lage_aus(&welt, &w, 2);
+        assert!(lage.brand.contains(&(100, 100)), "Vorbedingung: der Startort liegt im Brand");
+        let mut r = Rechner::neu(&karte, &w, &lage, 2);
+        let p = r.schafft_ohne_verlust(&[(10, (100, 100), 12500.0)], Ziel::Gebaeude(7)).expect("ein Plan");
+        let halbe_zelle = w.brand * w.tempo * w.zelle as f64 / 2.0;
+        assert!(halbe_zelle > 0.0);
+        assert!(p.schritte[0].schaden >= halbe_zelle - 0.5, "Brand am Start im Plan: {} >= {}", p.schritte[0].schaden, halbe_zelle);
     }
 
     /// Kern 120 (Daniel 22.11.2026 16:50 "Deine räte" - der Kern verteidigt): ein feindlicher Speertraeger am eigenen Gebaeude ist ein Ziel; die
