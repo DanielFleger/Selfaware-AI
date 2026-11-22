@@ -1727,7 +1727,9 @@ impl Gruppe {
         // weil nur "Plan sagt 0" anhielt; bei Takt 16812 starb er): angehalten wird, sobald die Gruppe seit dem Plan mehr Leben verloren hat,
         // als der ganze Plan vorhersagt (ohne den erwarteten Brand). Der Plan rechnet bis zum Fall des Ziels, gezaehlt wird bis zum naechsten
         // Plan - die Pruefung ist also eher zu milde als zu streng
-        let vorhergesagt = self.plan.as_ref().map(|p| p.schritte.iter().map(|s| (s.schaden - s.zuend).max(0.0)).sum::<f64>());
+        // Kern 114 (Lauf 112 Takt 5158: Assassine 202 starb nach 256 Takten Nahkampf - ihre Gruppe hatte keinen Plan, der Halt verglich nichts):
+        // ohne Plan sagt die Gruppe 0 Schaden voraus - jeder Verlust ist unerwartet
+        let vorhergesagt = Some(self.plan.as_ref().map_or(0.0, |p| p.schritte.iter().map(|s| (s.schaden - s.zuend).max(0.0)).sum::<f64>()));
         let zuend_erwartet = self.plan.as_ref().is_some_and(|p| p.schritte.iter().any(|s| s.zuend > 0.0));
         let frist = (2.0 * self.werte.zuend_takte()).ceil() as i32;
         self.brand_seit.retain(|nr, _| mitglieder.iter().any(|m| m.0 == *nr && lage.brand.contains(&m.1)));
@@ -1753,9 +1755,9 @@ impl Gruppe {
                 let spiel = self.werte.halt_spiel;
                 let zu_viel = vorhergesagt.is_some_and(|v| self.verlust_plan > if v <= 0.0 { 0.5 } else { v * (1.0 + spiel) + 0.5 });
                 if zu_viel && m.2 < vorher - 0.5 && self.schaden_gemeldet.insert(m.0) {
-                    let p = self.plan.as_ref().unwrap();
+                    let folge = self.plan.as_ref().map(|p| p.folge.clone()).unwrap_or_default();
                     log.push(format!("gruppe tick {}: UNERWARTETER SCHADEN - Einheit {} bei ({}, {}) verlor {:.0} Leben ({:.0} -> {:.0}), die Gruppe seit dem Plan {:.0}, der Plan {:?} sagte {:.0}",
-                                     tick, m.0, m.1 .0, m.1 .1, vorher - m.2, vorher, m.2, self.verlust_plan, p.folge, vorhergesagt.unwrap_or(0.0)));
+                                     tick, m.0, m.1 .0, m.1 .1, vorher - m.2, vorher, m.2, self.verlust_plan, folge, vorhergesagt.unwrap_or(0.0)));
                     if self.werte.halt && self.halt_grund.is_none() {
                         self.halt_grund = Some(format!("UNERWARTETER SCHADEN Einheit {} bei ({}, {})", m.0, m.1 .0, m.1 .1));
                     }
@@ -4404,6 +4406,24 @@ band 22 45 9.3
         welt.einheiten.push(speer(70, 104, 100));
         let (_b, l3) = g.takt(&welt, &karte, 3);
         assert!(l3.iter().any(|z| z.contains("Plan neu")), "Unterstuetzung kam dazu: neuer Plan {:?}", l3);
+    }
+
+    /// Kern 114 (Lauf 112, Assassine 202): ohne Plan sagt die Gruppe 0 voraus - der erste Verlust haelt an
+    #[test]
+    fn ohne_plan_ist_jeder_verlust_unerwartet_kern114() {
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let mut welt = Welt::neu();
+        welt.einheiten = vec![speer(10, 100, 100)];
+        let mut w = werte();
+        w.halt = true;
+        let mut g = Gruppe::neu(w, 7, 24, 2, 5); // Hauptziel 7 gibt es nicht, kein anderes Ziel - kein Plan
+        g.takt(&welt, &karte, 1);
+        g.takt(&welt, &karte, 2);
+        assert!(g.plan.is_none(), "Vorbedingung: kein Plan");
+        welt.einheiten[0].leben -= 450;
+        let (_b, l) = g.takt(&welt, &karte, 3);
+        assert!(l.iter().any(|z| z.contains("UNERWARTETER SCHADEN - Einheit 10")), "{:?}", l);
+        assert!(g.halt_grund.is_some());
     }
 
     /// Kern 95: der Arbeiter des Zielgebaeudes verteidigt es (auch ausser Reichweite), und der Standplatz meidet Nahkaempfer
