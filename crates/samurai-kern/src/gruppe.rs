@@ -1473,6 +1473,43 @@ impl Gruppe {
     }
 
     /// Kern 98: sicherer Ort der Gruppe - Rueckzugsort vom Losgehen, sonst der feste Sammelpunkt, sonst der Sammelpunkt des Plans
+    /// Kern 115 (Daniel 22.11.2026 16:17 "alle einheiten brauchen einen plan was sie machen"; Lauf 112 Takt 5158: Assassine 202 stand ohne
+    /// Plan 256 Takte im Nahkampf und starb): hat die Gruppe kein Ziel, ist ihr Plan "sicher warten" - ein Ort ohne Gefahr (Schuetzen bis zum
+    /// aeussersten Band, Nahkaempfer, Brand); wer weit weg ist oder in Gefahr steht, laeuft hin, in Gefahr erzwungen. Feldweise Funktion,
+    /// weil der Rechner die Werte der Gruppe leiht
+    fn sicher_warten<K: Karte>(heim: &mut Option<(i32, i32)>, gegeben: &mut HashMap<i32, (Vec<Auftrag>, i32)>, werte: &Werte, r: &mut Rechner<K>,
+                               alle: &[(i32, (i32, i32), f64)], tick: i32, log: &mut Vec<String>) -> Befehle {
+        let mut befehle = Vec::new();
+        if alle.is_empty() {
+            return befehle;
+        }
+        if heim.is_none() {
+            let n = alle.len() as i32;
+            let mitte = (alle.iter().map(|m| m.1 .0).sum::<i32>() / n, alle.iter().map(|m| m.1 .1).sum::<i32>() / n);
+            let max = ((2.0 * werte.sammel_abstand) as i32).max(30);
+            *heim = if r.sammel_gefahr(&[], mitte) || r.brand_an(mitte) > 0.0 { r.sicherer_punkt(mitte, max) } else { Some(mitte) };
+            if let Some(h) = *heim {
+                log.push(format!("gruppe tick {}: kein Ziel - Plan: sicher warten bei {:?}", tick, h));
+            }
+        }
+        if let Some(n) = Self::heim_neu(*heim, r, werte.sammel_abstand, werte.sammel_r, tick, log) {
+            *heim = Some(n);
+        }
+        let Some(h) = *heim else { return befehle };
+        let ziel = Auftrag { art: LAUF, a: h.0, b: h.1 };
+        for m in alle {
+            let gefahr = r.brand_an(m.1) > 0.0 || r.sammel_gefahr(&[], m.1);
+            let weit = (m.1 .0 - h.0).abs().max((m.1 .1 - h.1).abs()) > werte.sammel_r;
+            let schon = gegeben.get(&m.0).is_some_and(|(k, t)| k.last() == Some(&ziel) && (!gefahr || tick - t < werte.neu_nach));
+            if (weit || gefahr) && !schon {
+                let kette = r.laufkette(m.1, h);
+                gegeben.insert(m.0, (kette.clone(), tick));
+                befehle.push((m.0, kette, gefahr));
+            }
+        }
+        befehle
+    }
+
     pub fn sicherer_ort(&self) -> Option<(i32, i32)> {
         self.heim.or(self.sammel_fest).or(self.plan.as_ref().map(|p| p.sammel))
     }
@@ -1898,23 +1935,8 @@ impl Gruppe {
                     self.sammel_fest = None;
                     log.push(format!("gruppe tick {}: kein lohnendes Ziel ({} geprueft, ohne {:.0}) - zurueck nach {:?}", tick, ziele.len(), ohne,
                                      self.heim));
-                    let mut befehle = Vec::new();
-                    if let Some(n) = Self::heim_neu(self.heim, &mut r, self.werte.sammel_abstand, self.werte.sammel_r, tick, &mut log) {
-                self.heim = Some(n);
-            }
-                    if let Some(h) = self.heim {
-                        // Kern 64: auch der Rueckzug um das Feuer herum, je Mitglied von seinem Ort
-                        let ziel = Auftrag { art: LAUF, a: h.0, b: h.1 };
-                        for m in &alle {
-                            // Kern 80: auch wer nah am Rueckzugsort im Brand steht, laeuft auf den Punkt selbst
-                            let weit = (m.1 .0 - h.0).abs().max((m.1 .1 - h.1).abs()) > self.werte.sammel_r || r.brand_an(m.1) > 0.0;
-                            if weit && self.gegeben.get(&m.0).is_none_or(|(k, _)| k.last() != Some(&ziel)) {
-                                let kette = r.laufkette(m.1, h);
-                                self.gegeben.insert(m.0, (kette.clone(), tick));
-                                befehle.push((m.0, kette, false));
-                            }
-                        }
-                    }
+                    // Kern 64/80/115: um das Feuer herum zum sicheren Ort, wer weit weg ist oder in Gefahr steht
+                    let befehle = Self::sicher_warten(&mut self.heim, &mut self.gegeben, &self.werte, &mut r, &alle, tick, &mut log);
                     return (befehle, log);
                 }
             }
@@ -2059,7 +2081,9 @@ impl Gruppe {
             } else {
                 log.push(format!("gruppe tick {}: kein Plan ({} us)", tick, us));
                 self.plan = None;
-                return (Vec::new(), log);
+                // Kern 115: ohne Plan fuer das Ziel bleibt der Plan "sicher warten"
+                let befehle = Self::sicher_warten(&mut self.heim, &mut self.gegeben, &self.werte, &mut r, &alle, tick, &mut log);
+                return (befehle, log);
             }
         }
         let plan = self.plan.as_ref().unwrap();
@@ -4424,6 +4448,33 @@ band 22 45 9.3
         let (_b, l) = g.takt(&welt, &karte, 3);
         assert!(l.iter().any(|z| z.contains("UNERWARTETER SCHADEN - Einheit 10")), "{:?}", l);
         assert!(g.halt_grund.is_some());
+    }
+
+    /// Kern 115 (Daniel 22.11. 16:17 "alle einheiten brauchen einen plan"): eine Gruppe ohne Ziel wartet an einem sicheren Ort - wer in
+    /// Gefahr steht, bekommt den Lauf dorthin erzwungen
+    #[test]
+    fn ohne_ziel_sicher_warten_kern115() {
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let mut welt = Welt::neu();
+        welt.einheiten = vec![speer(10, 100, 100), bogen(50, 120, 100)]; // kein Gebaeude: kein Ziel; ein Bogenschuetze 20 Felder weit
+        // die Gefahrenweite der Bogenschuetzen (spielwerte.gefahr) und der Abstand zu Feinden wie in den echten Werten
+        let w = Werte::lesen(&(werte_text() + "gefahr 22 45
+sammel_abstand 25
+")).unwrap();
+        let mut g = Gruppe::neu(w, 7, 24, 2, 5);
+        let mut befehle = Vec::new();
+        let mut log = Vec::new();
+        for t in 1..4 {
+            let (b, l) = g.takt(&welt, &karte, t);
+            befehle.extend(b);
+            log.extend(l);
+        }
+        let h = g.heim.expect("ein sicherer Ort");
+        let d = (((h.0 - 120).pow(2) + (h.1 - 100).pow(2)) as f64).sqrt();
+        assert!(d > 45.0, "sicherer Ort ausserhalb der Bogengefahr: {:?} ({:.0} Felder) {:?}", h, d, log);
+        let k = befehle.iter().find(|x| x.0 == 10).expect("der Speertraeger in Gefahr bekommt einen Befehl");
+        assert!(k.2, "in Gefahr erzwungen");
+        assert_eq!(k.1.last(), Some(&Auftrag { art: LAUF, a: h.0, b: h.1 }));
     }
 
     /// Kern 95: der Arbeiter des Zielgebaeudes verteidigt es (auch ausser Reichweite), und der Standplatz meidet Nahkaempfer

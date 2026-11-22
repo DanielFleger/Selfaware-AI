@@ -26,3 +26,29 @@ Kombiniere das alles“).
 
 ## Was nicht angefasst wird
 Fairness (nur Sichtbares), Halt bei Tod/Schaden, Fehler-Auge.
+
+## Stand 22.11.2026 16:17 - Daniel: "ja mach alle vier - alle einheiten brauchen einen plan was sie machen"
+
+Davor 16:14: "Fixe bitte bevor dem nächsten run alle offenen punkte und starte niemals einen run ohne mein ausdrückliches ja danke".
+Gebaut: Kern 112 (keine Sperre), 113 (Unterstützung), 114 (ohne Plan ist jeder Verlust unerwartet - Halt). Offen, in dieser Reihenfolge:
+
+1. **Jede Einheit hat immer einen Plan** (Kern 115): hat die Gruppe kein Ziel, ist ihr Plan "an einem sicheren Ort warten" - der Ort liegt
+   ausserhalb jeder Gefahr (Schützen bis zum äußersten Band, Nahkämpfer mit eigener Reichweite, Brand), und jedes Mitglied, das in Gefahr
+   steht oder gerät, läuft sofort dorthin (Anlass: Lauf 112 Takt 5158, Assassine 202 kämpfte 256 Takte ohne Plan und starb).
+2. **Rückzug nach dem Aufgeben dynamisch**: kein fester Laufbefehl mehr (Kern 98) - die Mitglieder gehören sofort wieder der Hauptgruppe,
+   deren Plan (Punkt 1 oder ein Ziel) sie jeden Takt führt.
+3. **Eigene Kern-Steuerung für Bogen (22) und Pferdebogen (74)**: siehe Schritt 3 oben.
+4. **Viele Abbrüche** (Lauf 111: 56 von 81 Truppen gaben auf, 47 mit "fällt nie"): Ursache im Code suchen und beheben.
+Danach Liste vorlegen und um das Lauf-Ja fragen.
+
+## Daniel 22.11.2026 16:18 (Zusatz zu "alle vier")
+"und bitte wie gesagt mit alle meine ich nicht alle die jetzt gerade genutzt werden sondern auch alle einheiten die noch nicht genutzt werden.
+Du kannst ja gerne mal eine übersicht machen welche module welche einheiten haben und dann eine dummy-test einheit aufstellen welche module
+diese automatisch bekommt. Wenn ich dann später sage wir nutzen auch mönche dann haben diese einheiten automatisch solche module"
+
+5. **Jede Einheitenart des Spiels bekommt automatisch Module** (nicht nur 24/71/73/22/74): Kern-Gruppen werden aus den Eigenschaften der
+   Art abgeleitet (Nahkampf/Fernkampf/Zuender/Reiter, aus den Spielwerten), nicht aus einer festen Liste (raid.GRUPPE_ARTEN). Dazu
+   - eine Übersicht als Blatt: Modul x Einheitenart (gemeinsame Module: Gruppe, Plan, Wege, Gefahr, Halt, sicher warten, Unterstützung;
+     je Art: Nahkampf-Angriff, Fernkampf-Stand, Zünden, ...), mit Quelle der Eigenschaft;
+   - ein Test mit einer Dummy-Testeinheit (z. B. Mönch, UT_... aus enums_einheit_gebaeude.txt), die ohne Code-Änderung ihre Module bekommt.
+Stand bei diesem Eintrag: Kern 115 (sicher warten) gebaut, Test lief noch.
