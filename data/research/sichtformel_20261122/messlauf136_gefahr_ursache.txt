@@ -1,0 +1,6 @@
+Meldungen 'liegt jetzt in Gefahr': 119 Zeilen, davon 56 Beginne (dieselbe Gruppe und derselbe Punkt nicht schon im Takt davor)
+    8  A Schuetze kommt in seine Gefahrenweite   z. B. Takt 503 (278, 287) [Art 24 Truppe 19]; Takt 503 (278, 287) [Art 24]; Takt 538 (278, 290) [Art 24 Truppe 19]
+   32  B Schuetze in der Weite hat sich bewegt (Abstand kreuzt nicht)   z. B. Takt 469 (266, 315) [Art 24 Truppe 21]; Takt 477 (268, 316) [Art 24 Truppe 21]; Takt 480 (264, 314) [Art 24 Truppe 20]
+    4  C Schuetze in der Weite, steht   z. B. Takt 652 (272, 316) [Art 24 Truppe 22]; Takt 1748 (221, 356) [Art 24 Truppe 54]; Takt 2019 (280, 291) [Art 24]
+    1  D bewaffneter Feind oder Wild kommt in sammel_abstand   z. B. Takt 718 (229, 345) [Art 24 Truppe 43]
+   11  F Arbeiter kommt in Reichweite   z. B. Takt 1258 (227, 347) [Art 24 Truppe 53]; Takt 1274 (226, 347) [Art 24 Truppe 53]; Takt 1290 (226, 348) [Art 24 Truppe 53]

@@ -500,3 +500,26 @@ Nicht gemessen:
 - Ob das Spiel eine Einheit, die auf den vollen Punkt geschickt wird, naeher heranlaesst (Stapeln je Feld ist fuer Speertraeger gemessen:
   bis 9 bis 12 je Feld) - fuer diese Lage nicht.
 - Vorhersage oben gilt weiter; dazu: Wechselweite ab 6 Feldern (Rand), bei grossen Gruppen mehr.
+
+### Kern 146 - Berichtigung der Ursache und der Vorhersage (22.11. 23:08, vor dem naechsten Lauf)
+
+Zwei meiner Aussagen oben waren geschlossen, nicht gemessen - nachgemessen:
+- "Gefahrenweite 38" (Abschnitt Kern 146 - Plan) ist falsch. Gelesen: spielwerte.gefahr(22) = 44, Zeile "gefahr 22 44" in den Werten des
+  Laufs (messlauf136_werte_24.txt). Der Sammelpunkt der Truppe 54 lag schon vorher in der Weite von Bogenschuetze 189 (38,5 Felder);
+  die Gefahr begann in Takt 694, als sein Schritt die Sicht auf den Punkt freigab, und endete in Takt 706 mit dem naechsten Schritt.
+- "Der Punkt lag auf der Grenze und wanderte mit jedem Schritt" gilt nur fuer einen Teil. Je Beginn einer Meldung die Quelle aus der
+  Spur bestimmt (python data/research/sichtformel_20261122/gefahr_ursache.py messlauf136_kernlog.txt messlauf136_spur.txt
+  messlauf136_werte_24.txt, Ausgabe messlauf136_gefahr_ursache.txt; gerechnet wird nur der Abstand, nicht die Sichtlinie):
+  56 Beginne - 8 ein Schuetze kommt in seine Gefahrenweite, 1 ein bewaffneter Feind kommt in sammel_abstand, 11 ein Arbeiter kommt in
+  Reichweite (zusammen 20: eine Abstandsgrenze wird gekreuzt), 32 ein Schuetze steht schon in der Weite und hat sich bewegt (die Gefahr
+  kommt durch freie Sicht), 4 ein Schuetze in der Weite steht.
+
+Folge fuer Kern 146:
+- Der erzwungene Plan faellt in allen 56 Faellen weg (die Stelle gibt es nicht mehr) - das bleibt.
+- Der Rand hinter der Grenze wirkt nur gegen die 20 Abstandsfaelle. Bei den 32 Sichtfaellen verlegt die Gruppe den Punkt auf das naechste
+  Feld ohne Sicht oder mit Abstand; geht der Schuetze weiter, kann die Sicht dort wieder frei werden.
+- Vorhersage berichtigt: Grund "Sammelpunkt in Gefahr" 0 (71) und Plaene unter 153 bleiben. Die Zahl der Wechsel sinkt NICHT sicher - bei
+  den Sichtfaellen ist sie ungewiss; "unter 48" nehme ich zurueck. Zu messen im Lauf: Wechsel je Gruppe, Abstand der Takte zwischen zwei
+  Wechseln derselben Gruppe, A -> B -> A, und ob eine Einheit dabei sichtbar hin und her laeuft.
+- Offene Entscheidung (Daniel): wie eine wartende Gruppe mit der Sicht eines GEHENDEN Schuetzen umgeht. Sein Laufziel steht im Lagebild;
+  eine Moeglichkeit waere, die Sicht auch von seinem Laufziel aus zu pruefen. Nicht gebaut.
