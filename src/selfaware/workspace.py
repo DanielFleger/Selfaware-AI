@@ -43,6 +43,15 @@ DATEN = os.path.abspath(
     os.environ.get("SELFAWARE_DATEN_PATH", os.path.join(ROOT, "..", "Selfaware-AI-daten"))
 )
 AUGE_LAEUFE = os.path.join(DATEN, "data", "research", "auge_plan", "laeufe")
+# Ghidra-Export der Codex-Pipeline (types.json, symbols.json, functions/). Daniel 22.11.2026 20:40 "Ja, umstellen": vorher stand der Ort
+# fest in auge_feldkarte.py (Documents/ChatGPT/Village Studio/work/..., gibt es nicht mehr) - 211 Tests liefen still nicht. Gemessen
+# 22.11. 20:38: der Export liegt unter Desktop/Work/engine-knowledge. SELFAWARE_GHIDRA_EXPORT setzt einen anderen Ort (B-167).
+GHIDRA_EXPORT = os.path.abspath(
+    os.environ.get(
+        "SELFAWARE_GHIDRA_EXPORT",
+        os.path.join(os.path.expanduser("~"), "Desktop", "Work", "engine-knowledge", "exports", "reference"),
+    )
+)
 
 
 def module_file(name: str) -> str:

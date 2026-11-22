@@ -12,7 +12,11 @@ import ctypes
 import ctypes.wintypes as w
 import struct
 
-ERLAUBT = "Instanz2"
+from selfaware.game.ucp import instanzen as _instanzen
+
+# Nur die Mess-Instanz (Nummer 2, seit 15.11.2026 "Team-Liga", vorher Ordner "...Instanz2") - der Ordnername kommt aus der einen
+# Instanzliste (VillageStudio/lib/instanzen.json), nicht aus dem Code (Daniel 22.11.2026 20:40 "Ja, umstellen")
+ERLAUBT = _instanzen.eintrag(2)["ordner"]
 RECHTE = (
     0x0002 | 0x0008 | 0x0010 | 0x0020 | 0x0400
 )  # CREATE_THREAD, VM_OPERATION, VM_READ, VM_WRITE, QUERY_INFORMATION

@@ -537,7 +537,9 @@ def test_instanz_5_wird_abgelehnt():
         pruefe_instanz(
             r"C:\Games\Stronghold Crusader Extreme Instanz5\Stronghold_Crusader_Extreme.exe"
         )
-    pruefe_instanz(r"C:\Games\Stronghold Crusader Extreme Instanz2\Stronghold_Crusader_Extreme.exe")
+    from selfaware.game.ucp import instanzen
+
+    pruefe_instanz(os.path.join(instanzen.spielordner(2), "Stronghold_Crusader_Extreme.exe"))
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows-Speicherzugriff")

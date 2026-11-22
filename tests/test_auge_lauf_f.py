@@ -11,13 +11,13 @@ import struct
 
 import pytest
 
+from selfaware.game.ucp import instanzen
 from selfaware.tools.experiments import auge_lauf_f as lf
 
-INSTANZ2 = os.path.isdir(
-    r"C:\Program Files (x86)\Steam\steamapps\common\Stronghold Crusader Extreme Instanz2"
-)
+# der Ordner der Mess-Instanz aus der einen Instanzliste (bis 22.11.2026 fest "...Instanz2" - den gibt es seit 15.11. nicht mehr)
+INSTANZ2 = os.path.isdir(instanzen.spielordner(2))
 braucht_instanz2 = pytest.mark.skipif(
-    not INSTANZ2, reason="Spielinstanz 2 fehlt (nur auf dem Mess-PC)"
+    not INSTANZ2, reason="Spielinstanz 2 (%s) fehlt" % instanzen.spielordner(2)
 )
 
 

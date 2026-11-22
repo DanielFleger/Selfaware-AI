@@ -11,11 +11,10 @@ import json
 import os
 import re
 
-# Ghidra-Export der Codex-Pipeline; liegt nur auf dem Mess-PC. SELFAWARE_GHIDRA_EXPORT setzt einen anderen Ort (B-167).
-EXPORT = os.environ.get(
-    "SELFAWARE_GHIDRA_EXPORT",
-    r"C:\Users\danie\Documents\ChatGPT\Village Studio\work\engine-knowledge\exports\reference",
-)
+from selfaware.workspace import GHIDRA_EXPORT
+
+# Ghidra-Export der Codex-Pipeline - der Ort steht an EINER Stelle (workspace.GHIDRA_EXPORT, 22.11.2026)
+EXPORT = GHIDRA_EXPORT
 
 
 def export_da(export=EXPORT):

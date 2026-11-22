@@ -33,7 +33,9 @@ def test_negative_werte_passen_in_32_bit():
 
 
 def test_nur_instanz_2_ist_erlaubt():
-    assert ERLAUBT == "Instanz2"
+    from selfaware.game.ucp import instanzen
+
+    assert ERLAUBT == instanzen.eintrag(2)["ordner"] == "Stronghold Crusader Extreme Team-Liga"
 
 
 def test_fremder_prozess_wird_abgelehnt():
