@@ -63,3 +63,31 @@ Stand bei diesem Eintrag: Kern 115 (sicher warten) gebaut, Test lief noch.
 - Nächster Schritt: Punkt 5 mit 3 - Übersicht Modul x Einheitenart (alle Arten aus enums_einheit_gebaeude.txt), Kern-Gruppen aus
   Eigenschaften statt raid.GRUPPE_ARTEN = (24, 73) (src/selfaware/baukasten/raid.py Zeile ~473), Fernkampf-Teil fuer 22/23/70/72/74/76,
   Dummy-Einheit (Mönch) im Test. Dann Punkt 4.
+
+## Bauplan Punkt 5 + 3 (22.11.2026, vor der ersten Änderung)
+
+Befund (gelesen 22.11.): Welche Arten der Kern führt, steht fest in `raid.GRUPPE_ARTEN = (24, 73)`. Die Werte je Art (Tempo, Schaden,
+Gold, Eichung) kommen schon aus Quellen (`gruppenplan.werte_text`). Artenlisten stehen in zehn Modulen einzeln und weichen ab
+(Mönch 37 fehlt in `raids.NAH` und `vorstoss.NAHKAMPF`). Der Kern-Planer kennt nur Nahkampf (Gebäude/Lord angreifen).
+
+1. **Steckbrief je Art an einer Stelle** - neu `src/selfaware/baukasten/arten.py`: alle Arten aus `enums_einheit_gebaeude.txt`, je Art
+   Eigenschaften aus ihren Quellen: Kämpfer (`sicht.WAEHLBAR`), Fernkampf + Reichweite (`spielwerte.ERFASSEN_FERN`, gemessen),
+   Belagerung/Werkzeug (Name `UT_S_*`, Leiter, Ingenieur, Tunnelgräber), Nahkampf = Kämpfer ohne Fernkampf und Belagerung (ohne Lord),
+   Sonderregeln (`gruppenplan.ZUENDER`, `UNSICHTBAR`, `MIT`), Gold, Tempo. `module(typ)` = Liste der Module mit Quelle,
+   `gruppe_arten()` = jede Nah- oder Fernkampfart (ohne Lord, ohne Mitläufer). `raid.GRUPPE_ARTEN` kommt von dort.
+   Messung: Test - Mönch 37 und eine Dummy-Art bekommen ihre Module ohne Code-Änderung; Gegenprobe: Eigenschaft weg -> Modul weg.
+2. **Kern 117: Fernkampf-Teil** - Werte-Zeile `fern <Reichweite>`; eine Gruppe mit `fern` führt jedes Mitglied einzeln: Ziel = feindliche
+   Einheit mit dem höchsten Wert je Weg (Wert = Goldpreis der Art, bei Arbeitern ohne Preis der Wert ihres Arbeitsplatzes -
+   Lesart, ungeprüft), Stand = das nächste Feld in eigener Reichweite des Ziels, das außerhalb jeder Gefahr liegt (dieselbe Prüfung
+   wie der Sammelpunkt: Schützen bis zum äußersten Band, bewaffnete Feinde, zurückschlagende Arbeiter, Brand). Steht ein Mitglied in
+   Gefahr (ein Nahkämpfer kommt), läuft es erzwungen an einen neuen sicheren Stand. Ohne Ziel: sicher warten (Kern 115). Keine
+   Truppen-Verteilung für Fernkämpfer. Halt wie bisher: ohne Plan ist jeder Verlust unerwartet.
+   Messung: Test kern117 (Dummy-Art 99 mit `fern`): Ziel nach Wert, Stand außerhalb der feindlichen Bogengefahr, Ausweichen vor
+   einem Speerträger erzwungen; Gegenprobe: Fernkampf-Zweig aus -> rot.
+3. **Python gibt die Kern-Arten frei** - `werte_text` schreibt `fern`; Vorstoß (`_meine`) und Reiter nehmen keine Art aus
+   `nahkampf.KERN_GRUPPE`. Messung: Test je Modul.
+4. **Übersicht als Blatt** - Modul x Art aus `arten.py` erzeugt (jede Art des Spiels), mit Quelle je Eigenschaft.
+
+Nicht angefasst: Waechter/Rollen (Verteidigung) - gemessen Lauf 111: ROLLEN gab bis zu 3 von 19 Kandidaten "verteidigen", auch
+Kern-Arten (zwei Chefs möglich); das ist eine Frage an Daniel, kein stiller Umbau. Belagerung bekommt noch keinen Art-Teil (Lücke im Blatt).
+Risiken: Fernkämpfer im Kern statt im Vorstoß verlieren dessen Zickzack-Ausweichen (Schalter ausweichen, Standard aus) - im Blatt genannt.

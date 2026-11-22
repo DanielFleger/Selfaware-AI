@@ -22,6 +22,8 @@ use crate::welt::Welt;
 
 pub const GRUPPE: i32 = 28;
 const EPS: f64 = 0.001;
+/// Kern 117: so viele Felder bleibt der Stand eines Fernkaempfers innerhalb seiner Schussweite, weil das Ziel weiterlaeuft - STARTWERT, nicht gemessen
+const FERN_SPIEL: f64 = 2.0;
 const RICHTUNG: [(u8, i32, i32); 8] =
     [(1, 0, -1), (2, 1, -1), (4, 1, 0), (8, 1, 1), (0x10, 0, 1), (0x20, -1, 1), (0x40, -1, 0), (0x80, -1, -1)];
 
@@ -140,6 +142,10 @@ pub struct Werte {
     /// Kern 83: so viele Male neu_nach Takte darf ein Kandidat nicht naeher kommen (er bekommt dabei immer wieder den Lauf auf den Punkt),
     /// bevor die Welle ohne ihn geht
     pub aufgeben_nach: i32,
+    /// Kern 117 (Daniel 22.11.2026 16:07 "literally jeder einheit soll eine haben und es gibt gemeinsame module und getrennt pro einheit",
+    /// 16:17 "ja mach alle vier"): eigene Schussweite der Art in Feldern (Luftlinie, spielwerte.ERFASSEN_FERN, gemessen) - die Gruppe ist eine
+    /// Fernkampf-Gruppe und fuehrt jedes Mitglied einzeln (fern_takt). 0 = Nahkampf
+    pub fern: f64,
 }
 
 impl Werte {
@@ -249,6 +255,7 @@ impl Werte {
                 "nah_reichweite" => w.nah_reichweite = f(1)?,
                 "dichte" => w.dichte = f(1)?,
                 "aufgeben_nach" => w.aufgeben_nach = f(1)? as i32,
+                "fern" => w.fern = f(1)?,
                 "halt" => w.halt = f(1)? != 0.0,
                 "halt_spiel" => w.halt_spiel = f(1)?,
                 "mit_anwesenden" => w.mit_anwesenden = f(1)? != 0.0,
@@ -1285,6 +1292,8 @@ pub struct Gruppe {
     /// festhaengt und einen neuen Weg bekommt, bekommt ihn erzwungen
     neu_erzwingen: HashSet<i32>,
     schaden_gemeldet: HashSet<i32>,
+    /// Kern 117: je Fernkaempfer sein Ziel (Einheit), sein Stand und der Takt der Wahl
+    fern_auftrag: HashMap<i32, (i32, (i32, i32), i32)>,
     /// Kern 93: Mitglieder, die seit dem Anlegen Leben verloren haben (fehlt so eines laenger als weg_nach, ist es tot), und der Grund
     /// fuer einen Halt in diesem Takt (lib.rs setzt die Pause des Spiels)
     beschaedigt: HashSet<i32>,
@@ -1336,7 +1345,7 @@ impl Gruppe {
         let basis = (werte.eichung, werte.eichung_steht);
         Gruppe { basis, werte, typ, spieler, auftraggeber, haupt, plan: None, signatur: Vec::new(), plan_orte: HashMap::new(), gesehen: HashMap::new(), sammel_fest: None, mitglieder_gesehen: HashMap::new(), naechst: None, phase: Phase::Sammeln,
                  gegeben: HashMap::new(), jagd: 0, heim: None, ruhe_bis: -1, welle: None, naeher: HashMap::new(), sammel_fuer: None, kandidaten: HashSet::new(),
-                 am_ziel: false, mitglieder_zahl: 0, vorgaenger_frei: true, wartet_gemeldet: false, welle_start: None, bereit: false, kann_angreifen: false, gelernt: false, testfehler: false, nur: None, ohne: HashSet::new(), truppe: false, erledigt: false, aufgegeben: false, leben_vorher: HashMap::new(), brand_seit: HashMap::new(), verlust_plan: 0.0, da_geprueft: None, neu_erzwingen: HashSet::new(), schaden_gemeldet: HashSet::new(), beschaedigt: HashSet::new(), halt_grund: None, naeher_t: 0, naeher_ort: (0, 0), sperre: HashSet::new() }
+                 am_ziel: false, mitglieder_zahl: 0, vorgaenger_frei: true, wartet_gemeldet: false, welle_start: None, bereit: false, kann_angreifen: false, gelernt: false, testfehler: false, nur: None, ohne: HashSet::new(), truppe: false, erledigt: false, aufgegeben: false, leben_vorher: HashMap::new(), brand_seit: HashMap::new(), verlust_plan: 0.0, da_geprueft: None, neu_erzwingen: HashSet::new(), fern_auftrag: HashMap::new(), schaden_gemeldet: HashSet::new(), beschaedigt: HashSet::new(), halt_grund: None, naeher_t: 0, naeher_ort: (0, 0), sperre: HashSet::new() }
     }
 
     pub fn lage_aus(welt: &Welt, w: &Werte, spieler: i32) -> Lage {
@@ -1510,6 +1519,120 @@ impl Gruppe {
         befehle
     }
 
+    /// Kern 117: Stand fuer einen Fernkaempfer bei ort gegen ein Ziel bei z - sein eigener Ort, wenn er schon in Reichweite und sicher steht,
+    /// sonst die naechste Zelle (Mitte), deren Mitte hoechstens reich vom Ziel liegt und ausserhalb jeder Gefahr (feld_frei_sicher: Schuetzen bis
+    /// zum aeussersten Band, bewaffnete Feinde mit sammel_abstand, zurueckschlagende Arbeiter, Brand). Zellen statt Felder: ein Viertel der
+    /// Pruefungen je Achse; sicher merkt sich jede gepruefte Stelle fuer den ganzen Takt
+    fn fern_stand<K: Karte>(r: &mut Rechner<K>, sicher: &mut HashMap<(i32, i32), bool>, ort: (i32, i32), gefahr_hier: bool, z: (i32, i32),
+                            reich: f64) -> Option<(i32, i32)> {
+        let luft = |a: (i32, i32), b: (i32, i32)| (((a.0 - b.0).pow(2) + (a.1 - b.1).pow(2)) as f64).sqrt();
+        if !gefahr_hier && luft(ort, z) <= reich {
+            return Some(ort);
+        }
+        let zelle = r.w.zelle.max(1);
+        let k = (reich.ceil() as i32) / zelle + 1;
+        let (cx, cy) = (z.0 / zelle, z.1 / zelle);
+        let mut best: Option<((i32, i32), f64)> = None;
+        for dy in -k..=k {
+            for dx in -k..=k {
+                let q = r.mitte((cx + dx, cy + dy));
+                if !(0..400).contains(&q.0) || !(0..400).contains(&q.1) || luft(q, z) > reich {
+                    continue;
+                }
+                let d = luft(q, ort);
+                if best.is_some_and(|b| b.1 <= d) {
+                    continue;
+                }
+                let ok = *sicher.entry(q).or_insert_with(|| r.feld_frei_sicher(q));
+                if ok {
+                    best = Some((q, d));
+                }
+            }
+        }
+        best.map(|b| b.0)
+    }
+
+    /// Kern 117 (Daniel 22.11.2026 16:07 "literally jeder einheit soll eine haben und es gibt gemeinsame module und getrennt pro einheit. Oder
+    /// ein gegener kommt dazu (oder ein gegener geht weg)", 16:17 "ja mach alle vier - alle einheiten brauchen einen plan was sie machen"):
+    /// Fernkaempfer jeder Art, jedes Mitglied einzeln. Ziel = die feindliche Einheit mit dem hoechsten Wert je Takt Weg bis in Reichweite (Wert
+    /// = Goldpreis der Art; ein Arbeiter ohne Preis zaehlt mit dem Wert seines Arbeitsplatzes; der Lord mit allem, was mit ihm faellt). Stand =
+    /// fern_stand. Gewaehlt wird neu, wenn das Ziel tot ist, der Stand oder der eigene Ort gefaehrlich wird (ein Nahkaempfer kommt, ein Schuetze
+    /// zieht heran - dann erzwungen) oder neu_nach Takte vergangen sind. Ohne Ziel mit sicherem Stand: sicher warten (Kern 115)
+    #[allow(clippy::too_many_arguments)]
+    fn fern_takt<K: Karte>(heim: &mut Option<(i32, i32)>, gegeben: &mut HashMap<i32, (Vec<Auftrag>, i32)>,
+                           auftrag: &mut HashMap<i32, (i32, (i32, i32), i32)>, werte: &Werte, karte: &K, lage: &Lage, welt: &Welt, spieler: i32,
+                           alle: &[(i32, (i32, i32), f64)], tick: i32, log: &mut Vec<String>) -> Befehle {
+        let mut r = Rechner::neu(karte, werte, lage, spieler);
+        let luft = |a: (i32, i32), b: (i32, i32)| (((a.0 - b.0).pow(2) + (a.1 - b.1).pow(2)) as f64).sqrt();
+        let haus: HashMap<i32, i32> = welt.gebaeude.iter().map(|g| (g.nr, g.typ as i32)).collect();
+        let ziele: Vec<(i32, i32, (i32, i32), f64)> = welt
+            .einheiten
+            .iter()
+            .filter(|e| e.besitzer as i32 != spieler && e.besitzer > 0 && e.leben > 0 && e.zustand != 0)
+            .filter_map(|e| {
+                let t = e.typ as i32;
+                let w = if werte.lord != 0 && t == werte.lord {
+                    lage.lord_wert
+                } else {
+                    match werte.gold.get(&t) {
+                        Some(&g) if g > 0.0 => g,
+                        _ if e.arbeitsplatz > 0 => haus.get(&(e.arbeitsplatz as i32)).and_then(|ht| werte.wert_gebaeude.get(ht)).copied().unwrap_or(0.0),
+                        _ => 0.0,
+                    }
+                };
+                (w > 0.0).then_some((e.nr, t, (e.x, e.y), w))
+            })
+            .collect();
+        let reich = (werte.fern - FERN_SPIEL).max(1.0);
+        let mut sicher: HashMap<(i32, i32), bool> = HashMap::new();
+        let mut befehle = Vec::new();
+        let mut ohne_ziel = Vec::new();
+        for m in alle {
+            let gefahr = r.sammel_gefahr(&[], m.1) || r.brand_an(m.1) > 0.0;
+            if let Some(&(z, stand, t)) = auftrag.get(&m.0) {
+                let ziel = ziele.iter().find(|x| x.0 == z);
+                let stand_gut = ziel.is_some_and(|x| luft(stand, x.2) <= werte.fern) && *sicher.entry(stand).or_insert_with(|| r.feld_frei_sicher(stand));
+                if !gefahr && stand_gut && tick - t < werte.neu_nach {
+                    continue; // die Wahl gilt weiter
+                }
+            }
+            let mut kand: Vec<&(i32, i32, (i32, i32), f64)> = ziele.iter().collect();
+            let wert_je_weg = |x: &(i32, i32, (i32, i32), f64)| x.3 / (1.0 + (luft(m.1, x.2) - reich).max(0.0) * werte.tempo);
+            kand.sort_by(|a, b| wert_je_weg(b).partial_cmp(&wert_je_weg(a)).unwrap_or(Ordering::Equal).then(a.0.cmp(&b.0)));
+            let mut wahl = None;
+            for x in kand {
+                if let Some(stand) = Self::fern_stand(&mut r, &mut sicher, m.1, gefahr, x.2, reich) {
+                    wahl = Some((*x, stand));
+                    break;
+                }
+            }
+            let Some((x, stand)) = wahl else {
+                auftrag.remove(&m.0);
+                ohne_ziel.push(*m);
+                continue;
+            };
+            let neu = auftrag.get(&m.0).map(|a| (a.0, a.1)) != Some((x.0, stand));
+            auftrag.insert(m.0, (x.0, stand, tick));
+            let angriff = Auftrag { art: ANGRIFF_EINHEIT, a: x.0, b: 0 };
+            let schon = !neu && !gefahr && gegeben.get(&m.0).is_some_and(|(k, _)| k.last() == Some(&angriff));
+            if schon {
+                continue;
+            }
+            let mut kette = if stand == m.1 { Vec::new() } else { r.laufkette(m.1, stand) };
+            kette.push(angriff);
+            if neu || gefahr {
+                log.push(format!("gruppe tick {}: Fernkampf - Einheit {} -> Ziel {} (Art {}, Wert {:.0}) vom Stand ({}, {}), {:.0} Felder{}", tick, m.0,
+                                 x.0, x.1, x.3, stand.0, stand.1, luft(stand, x.2), if gefahr { " - in Gefahr, erzwungen" } else { "" }));
+            }
+            gegeben.insert(m.0, (kette.clone(), tick));
+            befehle.push((m.0, kette, gefahr));
+        }
+        if !ohne_ziel.is_empty() {
+            befehle.extend(Self::sicher_warten(heim, gegeben, werte, &mut r, &ohne_ziel, tick, log));
+        }
+        befehle
+    }
+
     /// Kern 116: Einheiten, die aus einer aufgeloesten Truppe zurueckkommen - was die Gruppe ihnen frueher gab, gilt nicht mehr; im naechsten
     /// Takt bekommen sie den Befehl ihres jetzigen Plans (Sammelpunkt, Reserve oder sicher warten)
     pub fn vergessen(&mut self, nrs: &[i32]) {
@@ -1542,6 +1665,9 @@ impl Gruppe {
     #[allow(clippy::type_complexity)]
     pub fn verteilen<K: Karte>(&mut self, welt: &Welt, karte: &K, frei: &[(i32, (i32, i32), f64)], belegt: &HashSet<i32>, budget: usize,
                                tick: i32) -> (Vec<(i32, Vec<(i32, (i32, i32), f64)>, String)>, Vec<String>, usize, usize) {
+        if self.werte.fern > 0.0 {
+            return (Vec::new(), Vec::new(), 0, 0); // Kern 117: Fernkaempfer waehlen je Mitglied selbst (fern_takt), keine Truppen
+        }
         let mut log = Vec::new();
         let mut aus = Vec::new();
         let mut lage = Self::lage_aus(welt, &self.werte, self.spieler);
@@ -1827,6 +1953,12 @@ impl Gruppe {
             return (Vec::new(), log);
         }
         let alle = mitglieder.clone();
+        // Kern 117: Fernkaempfer - gemeinsam bleiben Mitglieder, Halt und sicher warten; Ziel und Stand je Mitglied
+        if self.werte.fern > 0.0 {
+            let befehle = Self::fern_takt(&mut self.heim, &mut self.gegeben, &mut self.fern_auftrag, &self.werte, karte, &lage, welt, self.spieler,
+                                          &alle, tick, &mut log);
+            return (befehle, log);
+        }
         // Kern 69: wer am Sammelpunkt angekommen ist (None = noch kein fester Sammelpunkt)
         let mut angekommen: Option<HashSet<i32>> = None;
         // Kern 70: wer nicht da ist und neu_nach Takte nicht naeher kam (Lauf Kriegsfuerst Kern 69: alle 7 Speertraeger standen ab Takt ~1000
@@ -4501,6 +4633,46 @@ sammel_abstand 25
         g.vergessen(&[11]);
         let (b4, _) = g.takt(&welt, &karte, 4);
         assert!(b4.iter().any(|x| x.0 == 11), "zurueck aus der Truppe: der Plan der Hauptgruppe fuehrt ihn sofort {:?}", b4);
+    }
+
+    /// Kern 117 (Daniel 22.11. 16:18 "eine dummy-test einheit aufstellen welche module diese automatisch bekommt"): eine erfundene Art 99 mit
+    /// Werte-Zeile fern bekommt den Fernkampf-Teil ohne eigenen Code - Ziel nach Wert, Stand ausserhalb der feindlichen Bogengefahr, Ausweichen
+    /// vor einem Nahkaempfer erzwungen
+    #[test]
+    fn dummy_fernkaempfer_ziel_stand_und_ausweichen_kern117() {
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let text = werte_text() + "fern 40\neigen 99\ngold 99 10\ngefahr 22 45\nsammel_abstand 25\nbewaffnet 22\nbewaffnet 24\n";
+        let w = Werte::lesen(&text).unwrap();
+        let mut welt = Welt::neu();
+        let ich = Einheit { nr: 10, besitzer: 2, typ: 99, x: 100, y: 100, leben: 2500, zustand: 1, ..Default::default() };
+        let arbeiter = Einheit { nr: 20, besitzer: 1, typ: 3, x: 170, y: 100, leben: 1000, zustand: 1, arbeitsplatz: 7, ..Default::default() };
+        let haus = Gebaeude { nr: 7, besitzer: 1, typ: 32, x: 180, y: 96, leben: 200, ..Default::default() };
+        let feindbogen = Einheit { nr: 30, besitzer: 1, typ: 22, x: 170, y: 130, leben: 2500, zustand: 1, ..Default::default() };
+        welt.einheiten = vec![ich, arbeiter, feindbogen];
+        welt.gebaeude = vec![haus];
+        let mut g = Gruppe::neu(w, 7, 99, 2, 5);
+        let (b, log) = g.takt(&welt, &karte, 1);
+        let k = b.iter().find(|x| x.0 == 10).unwrap_or_else(|| panic!("der Fernkaempfer bekommt einen Befehl {:?}", log));
+        assert_eq!(k.1.last(), Some(&Auftrag { art: ANGRIFF_EINHEIT, a: 20, b: 0 }), "Ziel = der Arbeiter (Wert 50 > Bogenschuetze 10) {:?}", log);
+        let st = k.1.iter().rev().find(|a| a.art == LAUF).map(|a| (a.a, a.b)).expect("ein Lauf zum Stand");
+        let luft = |a: (i32, i32), b: (i32, i32)| (((a.0 - b.0).pow(2) + (a.1 - b.1).pow(2)) as f64).sqrt();
+        assert!(luft(st, (170, 100)) <= 40.0, "Stand in eigener Reichweite: {:?}", st);
+        assert!(luft(st, (170, 130)) > 45.0, "Stand ausserhalb der Bogengefahr: {:?}", st);
+        assert!(g.plan.is_none() && !g.kann_angreifen, "kein Gebaeudeplan fuer Fernkaempfer");
+        // derselbe Takt noch einmal: kein neuer Befehl
+        let (b2, _) = g.takt(&welt, &karte, 2);
+        assert!(b2.iter().all(|x| x.0 != 10), "die Wahl gilt weiter - kein Befehl jeden Takt");
+        // ein feindlicher Speertraeger kommt bis 5 Felder heran: erzwungen weg, an einen Stand ausserhalb seiner Reichweite
+        welt.einheiten.push(Einheit { nr: 40, besitzer: 1, typ: 24, x: 105, y: 100, leben: 12500, zustand: 1, ..Default::default() });
+        let (b3, log3) = g.takt(&welt, &karte, 3);
+        let k3 = b3.iter().find(|x| x.0 == 10).unwrap_or_else(|| panic!("Ausweichen {:?}", log3));
+        assert!(k3.2, "in Gefahr erzwungen");
+        let st3 = k3.1.iter().rev().find(|a| a.art == LAUF).map(|a| (a.a, a.b)).expect("Lauf weg vom Speertraeger");
+        assert!(luft(st3, (105, 100)) > 25.0, "neuer Stand ausserhalb der Nahkampf-Weite: {:?}", st3);
+        // keine Truppen fuer Fernkaempfer
+        let frei = g.frei();
+        let (neu, _, _, _) = g.verteilen(&welt, &karte, &frei, &HashSet::new(), 10, 4);
+        assert!(neu.is_empty());
     }
 
     /// Kern 95: der Arbeiter des Zielgebaeudes verteidigt es (auch ausser Reichweite), und der Standplatz meidet Nahkaempfer
