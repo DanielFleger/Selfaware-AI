@@ -1,0 +1,22 @@
+{
+ "gemessen": "22.11.2026 21:44",
+ "wo": "Sandkasten (shc.editor), leere Karte, Kern ohne Gruppen",
+ "ms_je_takt": {
+  "40": [
+   25.065,
+   25.045,
+   24.982
+  ],
+  "90": [
+   11.02,
+   11.021,
+   10.988
+  ],
+  "100": [
+   10.017,
+   10.007,
+   10.017
+  ]
+ },
+ "befehl": "tempo setzen, 3 x 8 s Wanduhr gegen Takte (shc.zustand)"
+}

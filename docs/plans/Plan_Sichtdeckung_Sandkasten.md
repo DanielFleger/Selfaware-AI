@@ -313,3 +313,18 @@ Kern 140:
 - Tests: 152 gruen; Negativlaeufe 1-5 in data/research/sichtformel_20261122/negativlauf_kern134.txt (4 und 4b waren hohl bzw. am
   Testaufbau gescheitert, 4c greift). Nebenfund: laufkette gibt ohne Weg einen geraden Laufbefehl durchs Hindernis zurueck - OFFEN.
 Offen: Waechter 4 (Rechenzeit), Pruefstand im Sandkasten als Tor vor jedem Lauf, Ursache 218, Gelaende-Tempo, Verfolgung.
+
+### Kern 141 - Waechter 4 RECHENZEIT (22.11.2026 21:41, Daniel "Normal (40)" -> "nah mach doch lieber 100")
+
+- Gemessen im Sandkasten (data/research/stapel_20261122/taktdauer.json; tempo setzen, 3 x 8 s Wanduhr gegen Takte): Tempo 40 -> 25,0 ms
+  je Takt, 90 -> 11,0 ms, 100 -> 10,0 ms - der Tempowert ist die Zahl der Takte je Sekunde. Die Laeufe laufen mit tempo=100
+  (Startzeile Lauf 133). Meine Aussage "das Spiel laeuft im Lauf ungebremst" war falsch.
+- Tempo-Adresse 0x01FE7DD8 am Spiel geprueft: 40 gesetzt -> 40 gelesen, 100 -> 100.
+- Waechter 4: Kern-Aufruf laenger als 1 s / Tempo -> HALT "RECHENZEIT ..." (nur im laufenden Takt, nur mit Werte-Zeile halt).
+  Test rechenzeit_laenger_als_ein_takt_kern141, Negativlauf rot.
+- Was er ausloesen wird (gemessen aus "Plan neu"/"Verteilung"-Zeilen, Summe je Takt): Lauf 131 (Raster 4) 1.294 Takte mit Planung, davon
+  509 ueber 10 ms (39 %), 67 ueber 50 ms, hoechster 173 ms, Median 7,3 ms; Lauf 133 (Raster 1 Korridor) 1.258 Takte, 1.083 ueber 10 ms
+  (86 %), 57 ueber 50 ms, 33 ueber 100 ms, hoechster 248 ms, Median 22,0 ms. Der Kern hat also noch nie in einen Takt bei Tempo 100
+  gepasst - auch nicht mit Raster 4. Mit Waechter 4 haelt jeder Lauf beim ersten groesseren Plan.
+- Offen (Vorschlag an Daniel): Planung aus dem Spiel-Takt herausnehmen (eigener Rechen-Thread auf einer Kopie der Lage; der Takt holt nur
+  fertige Plaene ab).

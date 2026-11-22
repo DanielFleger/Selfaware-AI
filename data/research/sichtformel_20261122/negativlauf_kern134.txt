@@ -50,3 +50,7 @@ test gruppe::tests::laufziel_springt_hin_und_her_haelt_an_kern140 ... FAILED
 test gruppe::tests::kein_fortschritt_haelt_an_lauf133_kern140 ... FAILED
 test result: FAILED. 150 passed; 2 failed; 4 ignored; 0 measured; 0 filtered out; finished in 0.38s
 error: test failed, to rerun pass `--lib`
+Kern 141 Negativlauf (Rechenzeit-Grenze tausendfach zu gross):
+test tests::rechenzeit_laenger_als_ein_takt_kern141 ... FAILED
+test result: FAILED. 152 passed; 1 failed; 4 ignored; 0 measured; 0 filtered out; finished in 0.38s
+error: test failed, to rerun pass `--lib`
