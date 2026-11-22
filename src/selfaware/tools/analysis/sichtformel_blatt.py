@@ -68,19 +68,44 @@ def bericht(ordner, daten, frage, rat):
                 % ("".join(zeilen), len(falsche)),
                 "Bestätigungen, keine Beweise: Die Linien liefen alle waagrecht durch die Mitte. Die Gegenproben unten sind die Prüfung.")
     gp = json.load(open(os.path.join(daten, "gegenproben_vorhersage.json"), encoding="utf-8"))
-    tz = "".join("<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td><b>%s</b></td></tr>" % (
-        _e(a["gruppe"]), _e(a["name"]), _e(a["schuetzen"][0]), _e(a["ziel"]), _e(a["vorhersage"])) for a in gp)
+    erg_pfad = os.path.join(daten, "gegenproben_ergebnis.jsonl")
+    erg = {}
+    if os.path.exists(erg_pfad):
+        for z in open(erg_pfad, encoding="utf-8"):
+            r = json.loads(z)
+            f = r["fall"]
+            erg[(f["gruppe"], f["name"], tuple(f["schuetzen"][0]), tuple(f["ziel"]))] = r
+
+    def farbe(ok):
+        return "#d7efd9" if ok else "#f6c9c9"
+
+    def zelle(a):
+        r = erg.get((a["gruppe"], a["name"], tuple(a["schuetzen"][0]), tuple(a["ziel"])))
+        if not r:
+            return "<td>–</td><td>–</td>"
+        return '<td style="background:%s">%s</td><td style="background:%s">%s</td>' % (
+            farbe(r["sicht_stimmt"]), _e(r["sicht"]), farbe(r["stimmt"]), _e(r["gemessen"]))
+    tz = "".join("<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td><b>%s</b></td>%s</tr>" % (
+        _e(a["gruppe"]), _e(a["name"]), _e(a["schuetzen"][0]), _e(a["ziel"]), _e(a["vorhersage"]), zelle(a)) for a in gp)
+    n_sicht = sum(1 for r in erg.values() if r["sicht_stimmt"])
+    n_treffer = sum(1 for r in erg.values() if r["stimmt"])
     p4 = _panel(4, "Gegenproben – Vorhersage steht vor dem Lauf fest",
                 "Stellen, an denen die Formel am ehesten bricht. Orte relativ zur Gebäudeecke (0,0); im Lauf an einen freien Platz "
                 "verschoben. Datei: gegenproben_vorhersage.json (vor dem Lauf committet).",
-                "<table><tr><th>Gruppe</th><th>Fall</th><th>Schütze</th><th>Ziel</th><th>Vorhersage</th></tr>%s</table>"
+                "<p><b>Ergebnis (Sandkasten, 700 Takte je Fall):</b> Sicht %d von %d richtig (der Bogenschütze schießt = Zustand 6), "
+                "Treffer %d von %d richtig. Die falschen: die Jägerhütte direkt dahinter – er schießt, trifft aber nicht. Ursache "
+                "im Code: der Pfeilflug fragt die Feldhöhe mit returnSomeHeight(Feld, 0), dort hat die Jägerhütte ihre Höhe 40; nur "
+                "die Sichtlinie (…, 1) lässt sie weg. Ein flacher Pfeil prallt an der Hütte ab.</p>"
+                "<table><tr><th>Gruppe</th><th>Fall</th><th>Schütze</th><th>Ziel</th><th>Vorhersage</th><th>Sicht gemessen</th>"
+                "<th>Treffer gemessen</th></tr>%s</table>"
                 "<p><b>Widerlegung, vorher festgelegt:</b> Eine einzige falsche Vorhersage heißt, die Formel ist falsch oder "
                 "unvollständig. Dann wird der Fall untersucht, nicht weggeredet.</p>"
                 "<p>Wichtigste Fälle: <b>C</b> – die gerade Linie streift ein Gebäudefeld, das Spiel prüft aber nur jeden zweiten "
                 "Feinschritt; laut Formel ist die Sicht dann trotzdem frei. <b>D</b> – hinter dem Acker einer Apfelplantage ist man "
                 "laut Formel nicht sicher, nur hinter dem Bauernhaus. <b>E</b> – direkt hinter der Jägerhütte ist man laut Formel "
-                "nicht sicher.</p>" % tz,
-                "Diese %d Fälle im Sandkasten laufen lassen (zwei Bogenschützen werden je Fall zu einem, damit die Linie eindeutig ist)." % len(gp))
+                "nicht sicher.</p>" % (n_sicht, len(erg), n_treffer, len(erg), tz),
+                "Die Sichtformel hält allen Gegenproben stand. Für „wird getroffen“ fehlt noch der Pfeilbogen (Flughöhe über jedem Feld "
+                "gegen returnSomeHeight(Feld, 0)) – das ist der nächste Nachbau, dann eigene Gegenproben dafür.")
     p5 = _panel(5, "Was nicht geprüft ist",
                 "Ehrliche Grenzen.",
                 "<ul><li>Mauern und Zinnen: Der Setzbefehl legt nur ein flaches Gebäudefeld, keine echte Mauer. Höhe auf Mauern, "
@@ -101,9 +126,11 @@ def bericht(ordner, daten, frage, rat):
         "XXX-AUFTRAGSDATEI": "docs/plans/Plan_Sichtdeckung_Sandkasten.md", "XXX-SCHLAGWORT": "sichtformel",
         "XXX-SPEICHER": "sai-sichtformel",
         "XXX-ERGEBNIS": "Formel aus dem Spielcode nachgebaut; sie sagt %d von %d gemessenen Aufstellungen richtig vorher, die %d falschen "
-                        "stehen alle im Gebäudegrundriss. %d Gegenproben mit festgelegter Vorhersage warten auf den Lauf." % (
+                        "stehen alle im Gebäudegrundriss. Gegenproben mit Vorhersage vor dem Lauf: Sicht %d von %d, Treffer %d von %d richtig "
+                        "(falsch: Jägerhütte direkt dahinter, die Pfeile prallen ab)." % (
                             sum(len(P.pruefen(g, tab, os.path.join(wurzel, d))) for _, d in messungen) - len(falsche),
-                            sum(len(P.pruefen(g, tab, os.path.join(wurzel, d))) for _, d in messungen), len(falsche), len(gp)),
+                            sum(len(P.pruefen(g, tab, os.path.join(wurzel, d))) for _, d in messungen), len(falsche),
+                            n_sicht, len(erg), n_treffer, len(erg)),
         "XXX-FRAGE": frage, "XXX-RAT-ZUR-FRAGE": rat,
     }
     for k_, v in marken.items():

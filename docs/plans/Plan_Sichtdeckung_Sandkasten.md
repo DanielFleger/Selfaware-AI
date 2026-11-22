@@ -90,4 +90,11 @@ computeLineOfSightDistance vergleicht Hoehen: `targetHeight + 0x36 < height`, re
 - Gegenproben mit Vorhersage VOR dem Lauf: gegenproben_vorhersage.json (34 Faelle: Schattenkante, schraeg, gestreifte Ecke,
   Farm Haus/Acker, Jaegerhuette direkt dahinter, Ziel im Grundriss). Widerlegung: eine falsche Vorhersage.
 - Grenze: setzeGebaeude legt Mauern/Zinnen nur als flaches Gebaeudefeld (logik 0x8400, Hoehe 8) - Mauern nicht so testbar.
-- Blatt: DD-Berichte/SAI/SAI_2026-11-22_sichtformel.html. Lauf der Gegenproben wartet auf Daniels Ja.
+- Blatt: DD-Berichte/SAI/SAI_2026-11-22_sichtformel.html.
+- 18:43 Daniel "Ja, laufen lassen". Lauf (sichtformel_lauf.py, frischer Sandkasten, 12 Plaetze, 700 Takte je Fall; Ergebnis
+  gegenproben_ergebnis.jsonl, Ausgabe messungen/gegenproben_sichtformel_20261122.txt): Sicht 34/34 richtig (Bogenschuetze schiesst =
+  Zustand 6), Treffer 32/34. Falsch: Jaegerhuette 1 und 2 Felder dahinter - er schiesst, trifft nicht. Code: Pfeilkollision
+  (processEntityHitBuildingOrUnit) fragt returnSomeHeight(Feld, 0) -> Jaegerhuette Hoehe 40; nur die Sichtlinie (.., 1) laesst sie weg.
+  Erster Lauf 18:45 brach nach 10 Faellen ab (keine freien Plaetze mehr) - die 10 stimmten alle, Datei
+  gegenproben_ergebnis_abgebrochen_1845.jsonl; das Werkzeug behaelt jetzt je Platz sein Gebaeude.
+- Offen: Pfeilbogen (Flughoehe je Feld) fuer "wird getroffen"; Sichtformel in den Kern (ersetzt flach-Liste); Hoehe (echte Mauern).
