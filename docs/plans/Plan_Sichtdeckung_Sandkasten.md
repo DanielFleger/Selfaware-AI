@@ -385,3 +385,118 @@ Offen: Waechter 4 (Rechenzeit), Pruefstand im Sandkasten als Tor vor jedem Lauf,
   (Daniel 21:11: "abhaengig davon wie schnell unsere einheit ist ... und dem terrain").
 - Offen: (1) "Sammelpunkt in Gefahr" plant jeden Takt neu, solange der Plan denselben Punkt wieder waehlt - groesster einzelner Ausloeser;
   (2) Tempo je Gelaende (Hang) messen und in Plan und Waechter einrechnen; (3) eigener Rechen-Thread; (4) Pruefstand; (5) Ursache 218.
+
+### Kern 146 - Plan (22.11. 22:27, Daniel 22:21 "Ja, Schleife zuerst")
+
+Ursache (gelesen und im Messlauf 136 nachgezaehlt, Kern-Log ab 1654818, Spur ab 10001353):
+- Truppe 54 (1 Speertraeger) stand auf ihrem Sammelpunkt (222, 354) und wartete. Bogenschuetze 189 lief von (238, 319) nach (238, 320)
+  (Spur Takt 694): Abstand 38,5 -> 37,6 Felder, Gefahrenweite 38 - der Punkt lag in Gefahr. Kein Schaden im Plan (ausserhalb der Schussweite).
+- simulieren legt den Sammelpunkt auf die letzte sichere Zelle des Weges; liegt schon die erste Zelle (der eigene Standort) in Gefahr,
+  bleibt es der Standort. Die Pruefung im Sammeln ("liegt jetzt in Gefahr - plane neu") loescht dann jeden Takt die Signatur, der neue Plan
+  liefert denselben Punkt: 12 Plaene in den Takten 695-706 (je rund 25 ms), bis die Sichtlinie abriss. Gezaehlt: 71 Zeilen "plane neu",
+  davon 26 Truppe 54 (grep -c, sort | uniq -c).
+- Dieselbe Regel gibt es fuer den Rueckzugsort schon geloest (heim_neu, Kern 80/81: naechster sicherer Punkt, sammel_r Felder hinter der
+  Grenze, gemessen an 63 Verschiebungen um je ein Feld).
+
+Aenderung (nur crates/samurai-kern/src/gruppe.rs und lib.rs VERSION):
+1. Rechner::sicher_hinter_grenze(p, rand): der Kern von heim_neu als eine Stelle (naechster sicherer Punkt, rand Felder hinter der Grenze);
+   heim_neu ruft sie. Die Suchweite max(2 x sammel_abstand, 30) steht bisher an 4 Stellen - eine Funktion sicher_max().
+2. simulieren: liegt der gewaehlte Sammelpunkt selbst in Gefahr (sammel_gefahr), nimmt der Plan sicher_hinter_grenze (je Rechner einmal
+   gemerkt). Gibt es keinen sicheren Punkt, bleibt der Standort.
+3. Pruefung im Sammeln: je Gefahr am Punkt hoechstens ein erzwungener Plan (Feld gefahr_geplant); kennt der Plan die Gefahr schon (in
+   diesem Takt gerechnet) und hat keinen sicheren Punkt, wird nicht noch einmal geplant. Auch der bisher stumme Fall (Plan hat einen
+   anderen, ebenfalls gefaehrdeten Punkt) plant einmal neu.
+
+Messung je Punkt (mit Negativlauf):
+- Test A (Muster Messlauf 136): 1 Speertraeger am Sammelpunkt an der Grenze, Schuetze rueckt 1 Feld nach (unter neu_ab_feldern). Erwartet:
+  genau 1 neuer Plan in 12 Takten, neuer Sammelpunkt ohne Gefahr und mindestens sammel_r hinter der Grenze, Laufbefehl dorthin. Negativlauf:
+  Punkt 2 zurueck -> rot.
+- Test B (kein sicherer Punkt in der Suchweite): genau 1 erzwungener Plan, danach Ruhe. Negativlauf: Punkt 3 zurueck -> rot (jeden Takt).
+- heim_neu: bestehender Test Kern 81 bleibt gruen (gleiche Rechnung, jetzt ueber die gemeinsame Funktion).
+
+Risiken / nicht angefasst:
+- Der neue Punkt liegt abseits des Weges; "liegt nicht auf dem neuen Weg" (Probe 49) kann ihn bei einem neuen Plan waehrend des Weglaufens
+  noch einmal verlegen - im Test A mitgeprueft (kein Flackern ueber 12 Takte).
+- sicherer_punkt sucht nach Abstand, nicht nach Weg (wie beim Rueckzugsort): ein Punkt hinter einer Mauer bleibt moeglich - nicht geaendert.
+- Nicht angefasst: Hang-Tempo, eigener Rechen-Thread, Pruefstand, "kein Plan" plant jeden Takt (24 Plaene im Messlauf 136).
+
+### Kern 146 - gebaut (22.11. 22:50); der Plan oben wurde beim Bauen in drei Punkten geaendert
+
+Berichtigung meiner Zahl von 22:21: "71 von 153 Plaenen = Endlosschleife" stimmte so nicht. Nachgezaehlt
+(python data/research/sichtformel_20261122/messlauf_auswerten.py data/research/sichtformel_20261122/messlauf136_kernlog.txt, Ausgabe in
+messlauf136_auswertung.txt): von den 71 erzwungenen Plaenen kam 22-mal derselbe Punkt wieder (die Schleife, Truppe 54), 41-mal wechselte
+der Punkt im Takt danach, 8-mal geschah nichts. 46 der 48 Wechsel gingen 1 bis 5 Felder weit - der Sammelpunkt lag auf der letzten
+sicheren Zelle des Weges, also genau auf der Grenze, und wanderte mit jedem Schritt eines Schuetzen.
+
+Gebaut (crates/samurai-kern/src/gruppe.rs, lib.rs VERSION 146, samurai_kern_146.dll im Modulordner von Team-Liga):
+1. sammel_gefahr_rand(tot, p, rand): die Gefahrenpruefung mit jeder Weite um rand Felder groesser; sammel_gefahr = rand 0.
+2. sicherer_punkt_wo(p, max, rand, von): naechster Punkt rand Felder hinter jeder Grenze, sonst der naechste ohne Gefahr, sonst ohne Brand;
+   mit von nur Felder, die das Wegnetz des Spiels von dort erreicht. sicherer_punkt = rand 0 ohne von. heim_neu (Rueckzugsort) nutzt
+   dieselbe Suche statt "weiter in dieselbe Richtung"; such_weite() ist die eine Stelle fuer max(2 x sammel_abstand, 30).
+3. simulieren: der Sammelpunkt des Plans bleibt vor der ersten echten Gefahr (wie bisher) und rueckt von dort zurueck auf die erste Zelle,
+   die sammel_r Felder hinter der Grenze liegt. (Erste Fassung - schon am ersten Feld im Randstreifen abbrechen - verworfen: der Test
+   nahkaempfer_kommt_in_reichweite_plant_neu_kern107 fiel, ein Arbeiter 9 Felder neben dem Start haette den Sammelpunkt an den Start gelegt.)
+4. Pruefung im Sammeln: liegt der feste Sammelpunkt in Gefahr, verlegt ihn die Gruppe selbst (sicherer_punkt_wo mit sammel_r Rand,
+   erreichbar vom ersten Mitglied). Kein erzwungener Plan mehr - die Stelle "Sammelpunkt in Gefahr" gibt es nicht mehr (6 statt 7 Stellen,
+   die einen Plan erzwingen). Ohne sicheren Punkt in der Suchweite: einmal melden, bleiben; neu gesucht wird erst nach einem neuen Plan.
+5. Wer im Umkreis sammel_r des Punktes steht, aber in Gefahr, gilt nicht als angekommen und laeuft auf den Punkt (wie seit Kern 80 im
+   Brand). Gefunden im Test: nach dem Verlegen stand die Einheit 5 Felder neben dem neuen Punkt, noch in der Gefahr, ohne Befehl.
+
+Tests (cargo test --release: 161 bestanden, 4 ausgelassene Messtests; pytest: 1315 bestanden):
+- sammelpunkt_in_gefahr_verlegt_ohne_neuen_plan_messlauf136_kern146 (Plan-Punkt mit Rand; 12 Takte in Gefahr: 0 Plaene, 1 Wechsel,
+  1 Laufbefehl; Schuetze rueckt 5 Felder nach: der Punkt bleibt)
+- sammelpunkt_in_gefahr_ohne_sicheren_punkt_meldet_einmal_kern146, sicherer_punkt_nur_auf_erreichbaren_feldern_kern146,
+  wer_am_sammelpunkt_in_gefahr_steht_laeuft_auf_den_punkt_kern146
+- Negativlaeufe N1-N6 (kern146_negativ.py, Ergebnis in negativlauf_kern134.txt): jede der sechs Aenderungen einzeln zurueckgenommen, der
+  zugehoerige Test wird rot. N5 blieb im grossen Test zuerst GRUEN (hohles Gruen) - dafuer der eigene vierte Test, danach rot.
+- Rechenzeit einer Planung unveraendert (rasterzeit_geteilt_kern137, Probe 42, Raster 1 im Korridor): erster Plan 109,0 ms, weitere
+  27,9-28,7 ms (Kern 138: 29 ms).
+
+Nebenfund aus Messlauf 136 (nicht behoben): 70 der 197 langen Aufrufe liegen in Takten OHNE Plan, zusammen 1.867,6 ms von 8.296,9 ms -
+in diesen Takten stehen neue Laufketten ("Einheit N -> Auftrag"), Fernkampf-Staende und 23-mal gar keine Zeile. Die Plaene selbst:
+127 Aufrufe, 6.429,3 ms.
+
+Vorhersage fuer den naechsten Messlauf (vor dem Lauf aufgeschrieben; gleiche Karte, gleicher Befehl, gezaehlt bis Takt 2134 mit
+messlauf_auswerten.py <ausschnitt> 2134):
+- Grund "Sammelpunkt in Gefahr": 0 (71). Zeilen "plane neu": 0.
+- Plaene gesamt: unter 153; ohne die 71 waeren es 82 - eigene Schaetzung, weil ein verlegter Punkt andere Ausloeser aendern kann.
+- Sammelpunkt-Wechsel: unter 48, Weite meist ab 6 Feldern (der Rand), kein Wechsel im Takt nach einem Wechsel derselben Gruppe.
+- Lange Aufrufe: unter 197; die Zeit mit Plan unter 6.429 ms. Die 1.868 ms ohne Plan bleiben voraussichtlich.
+- Widerlegt ist der Umbau, wenn: eine Gruppe mehrere Takte hintereinander "liegt jetzt in Gefahr" meldet, A -> B -> A haeufiger wird (1),
+  die Wechsel nicht weniger werden, ein Waechter wegen eines verlegten Punktes haelt (KEIN FORTSCHRITT, BEFEHL ABGELEHNT, ZIEL SPRINGT)
+  oder eine Einheit im Sammeln Schaden nimmt, den der Plan nicht vorhersagt.
+
+Nicht abgedeckt / offen:
+- Ein neuer Plan waehrend des Weglaufens kann den Punkt noch einmal verlegen ("liegt nicht auf dem neuen Weg", Probe 49) - nicht getestet.
+- Reisst die Sichtlinie eines Schuetzen ab oder entsteht sie neu, wechselt die Gefahr auch mit Rand (Rand zaehlt nur den Abstand).
+- Der Rueckzugsort (heim_neu) prueft die Erreichbarkeit weiterhin nicht.
+- Hang-Tempo (Assassine 201), lange Takte ohne Plan, eigener Rechen-Thread, Pruefstand, Ton am Kern, Ursache 218, "kein Plan" je Takt.
+
+### Kern 146 - Nachtrag nach der eigenen Pruefung (22.11. 23:04); gilt statt Punkt 5 und der Testliste oben
+
+Der Pruefer liess sich nicht starten (Sperre: "Es laufen schon 6 Helfer", in dieser Sitzung lief keiner) - die Pruefung habe ich selbst
+gemacht, sie ist also nicht unabhaengig. Zwei Fehler im eigenen Umbau gefunden und behoben, eine Luecke geschlossen:
+- Punkt 5 war falsch gebaut: wer am Punkt in Gefahr stand, galt nicht als angekommen. Bei einer grossen Gruppe, deren Rand in die Gefahr
+  reicht (der Punkt ist voll, keiner kommt naeher heran), waere sie nie losgegangen. Jetzt: er zaehlt weiter als angekommen, bekommt aber
+  im ersten Takt in Gefahr den Lauf auf den Punkt (sein alter Befehl endet am selben Punkt und galt sonst als doppelt - Feld gefahr_am_punkt).
+- Der Rand hinter der Grenze ist sammel_r, bei einer grossen Gruppe ihr Platzbedarf dicht_r (200 Koepfe bei Dichte 1,4: 8 Felder) - im Plan
+  und beim Verlegen. Sonst stuende der Rand der Menge in der Gefahr.
+- Steht die Gruppe schon im Randstreifen und hat der Weg kein Feld mit vollem Rand, bleibt der Sammelpunkt ihr Standort. Die erste Fassung
+  legte ihn dann nach vorn auf die letzte sichere Zelle an der Grenze - beim naechsten Schritt eines Schuetzen laege er wieder in Gefahr.
+
+Endstand (gemessen 22.11. 23:04): cargo test --release 163 bestanden, 4 ausgelassene Messtests; pytest 1315 bestanden; Planung Probe 42
+(rasterzeit_geteilt_kern137, Raster 1 im Korridor) erster Plan 108,9 ms, weitere 27,8-28,6 ms. Sieben neue Tests (Namen enden auf _kern146):
+sammelpunkt_in_gefahr_verlegt_ohne_neuen_plan_messlauf136, sammelpunkt_in_gefahr_ohne_sicheren_punkt_meldet_einmal,
+sicherer_punkt_nur_auf_erreichbaren_feldern, wer_am_sammelpunkt_in_gefahr_steht_laeuft_auf_den_punkt, sammelpunkt_rand_waechst_mit_der_gruppe,
+im_randstreifen_bleibt_die_gruppe_stehen. Negativlaeufe am Endstand: N1-N10 (elf Faelle, N8 fuer Plan und Verlegen getrennt), jede
+Aenderung einzeln zurueckgenommen, jeder zugehoerige Test rot (python data/research/sichtformel_20261122/kern146_negativ.py ..., letzter
+Block in negativlauf_kern134.txt).
+samurai_kern_146.dll im Modulordner ist der Endstand; die zwei frueheren Baue heissen samurai_kern_146.dll.zwischenstand-20261122-2247
+und -2258 (nie gelaufen).
+
+Nicht gemessen:
+- Die Suche nach einem sicheren Punkt geht im schlechtesten Fall (kein Feld mit Rand in 50 Feldern) ueber rund 10.000 Felder mit
+  Sichtpruefung. Wie lange das im Spiel dauert, zeigt erst der Messlauf (Zeilen "kein sicherer Punkt" und die Rechenzeit dieser Takte).
+- Ob das Spiel eine Einheit, die auf den vollen Punkt geschickt wird, naeher heranlaesst (Stapeln je Feld ist fuer Speertraeger gemessen:
+  bis 9 bis 12 je Feld) - fuer diese Lage nicht.
+- Vorhersage oben gilt weiter; dazu: Wechselweite ab 6 Feldern (Rand), bei grossen Gruppen mehr.

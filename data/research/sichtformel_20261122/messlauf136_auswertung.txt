@@ -1,0 +1,19 @@
+Datei: data/research/sichtformel_20261122/messlauf136_kernlog.txt | letzter Takt: 2134
+Plaene (Zeilen 'Plan neu'): 153 | Planungen des Verteilers: 113
+Gruende der Plaene:
+    71  Sammelpunkt in Gefahr
+    29  Feind gezogen
+    24  erzwungen (Signatur geloescht), kein Plan
+    14  Nahkaempfer in der Naehe
+     6  Mitglieder geaendert
+     3  Ziel aufgegeben, kein Plan
+     3  eigene Hilfe am Stand
+     2  Ziel oder Mitglieder
+     1  Mitglieder geaendert, Feind gezogen
+Sammelpunkt in Gefahr: erzwungene Plaene 71 (im Takt danach: Wechsel 41, derselbe Punkt, wieder erzwungen 22, nichts 8) | Wechsel 48 in 8 Gruppen | kein sicherer Punkt 0
+  Wechselweite in Feldern (Weite: Anzahl): 1: 15, 2: 12, 3: 10, 4: 6, 5: 3, 10: 1, 19: 1
+  Wechsel zurueck auf den vorigen Punkt (A -> B -> A): 1
+  Wechsel je Gruppe: [Art 24 Truppe 22] 11, [Art 24 Truppe 43] 9, [Art 24 Truppe 21] 6, [Art 24 Truppe 19] 6, [Art 24 Truppe 53] 6, [Art 24] 5, [Art 24 Truppe 20] 3, [Art 24 Truppe 54] 2
+Rechenzeit: 197 Aufrufe ueber einem Takt, zusammen 8296.9 ms, mittlerer 31.9 ms, groesster 197.9 ms
+  mit Plan im selben Takt: 127 Aufrufe, 6429.3 ms | ohne Plan: 70 Aufrufe, 1867.6 ms
+  Anteil der Spielzeit bei Tempo 100 (10 ms je Takt): 8.3 s von 21.3 s

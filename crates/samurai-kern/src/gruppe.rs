@@ -840,11 +840,18 @@ impl<'a, K: Karte> Rechner<'a, K> {
     /// Kern 72: liegt p fuer einen Sammelpunkt zu nah am Feind - in der Gefahrenweite eines lebenden Schuetzen oder naeher als sammel_abstand an
     /// irgendeinem Feind oder wilden Tier
     pub(crate) fn sammel_gefahr(&self, tot: &[i32], p: (i32, i32)) -> bool {
+        self.sammel_gefahr_rand(tot, p, 0.0)
+    }
+
+    /// Kern 146 (Messlauf 136: 71 von 153 Plaenen kamen von "Sammelpunkt in Gefahr" - 22-mal kam derselbe Punkt wieder, 41-mal ein Punkt
+    /// 1 bis 5 Felder daneben; der Sammelpunkt lag genau auf der Grenze, jeder Schritt eines Schuetzen verschob ihn): dieselbe Pruefung,
+    /// jede Weite um rand Felder groesser. Ein Punkt, der so sicher ist, liegt rand Felder hinter der Grenze (wie der Rueckzugsort seit Kern 81)
+    pub(crate) fn sammel_gefahr_rand(&self, tot: &[i32], p: (i32, i32), rand: f64) -> bool {
         let d2 = |a: (i32, i32)| ((a.0 - p.0).pow(2) + (a.1 - p.1).pow(2)) as f64;
         // Kern 128: ein Schuetze ist nur Gefahr, wenn er die Stelle sieht - die Sichtlinie (Mauern, Gebaeude) wie beim Feuer
         let schuetze = self.lage.schuetzen.iter().any(|s| {
             tot.binary_search(&s.nr).is_err()
-                && self.w.gefahr.get(&s.typ).is_some_and(|g| d2(s.ort) <= g * g)
+                && self.w.gefahr.get(&s.typ).is_some_and(|g| d2(s.ort) <= (g + rand) * (g + rand))
                 && self.linie_offen(s.ort, self.karte.geb(s.ort.0, s.ort.1), p)
         });
         let a = self.w.sammel_abstand;
@@ -854,9 +861,9 @@ impl<'a, K: Karte> Rechner<'a, K> {
         // Kern 101 (Lauf 100, Takt 2631: Sammelpunkt (258, 230) neben dem Steinbruch, Steinmetz 253 traf Speertraeger 215 auf dem Weg dorthin -
         // Arbeiter zaehlen seit Kern 74 nicht als Feind fuer den Sammelpunkt): Nahkaempfer mit eigener Reichweite (Arbeiter, die zurueckschlagen)
         // halten den Sammelpunkt in ihrer Reichweite fern
-        let arbeiter = self.lage.nah.iter().any(|e| self.w.nah_r.get(&e.typ).is_some_and(|r| in_fein(*r, e.ort, p)));
+        let arbeiter = self.lage.nah.iter().any(|e| self.w.nah_r.get(&e.typ).is_some_and(|r| in_fein(*r + rand, e.ort, p)));
         // Kern 128: Feinde laufen nach der Abstandsformel des Spiels auf uns zu (findNearestEnemyAndHeadTowardsIt)
-        schuetze || (a > 0.0 && self.lage.feinde.iter().any(|f| in_fein(a, *f, p))) || self.brand_an(p) > 0.0 || arbeiter
+        schuetze || (a > 0.0 && self.lage.feinde.iter().any(|f| in_fein(a + rand, *f, p))) || self.brand_an(p) > 0.0 || arbeiter
     }
 
     /// Kern 81: begehbar, ohne Brand und ohne Gefahr
@@ -891,6 +898,14 @@ impl<'a, K: Karte> Rechner<'a, K> {
     }
 
     pub(crate) fn sicherer_punkt(&mut self, p: (i32, i32), max: i32) -> Option<(i32, i32)> {
+        self.sicherer_punkt_wo(p, max, 0.0, None)
+    }
+
+    /// Kern 146: der naechste Punkt um p, der rand Felder hinter jeder Gefahrengrenze liegt (sammel_gefahr_rand); gibt es keinen, der
+    /// naechste ohne Gefahr, sonst der naechste ohne Brand. Mit von zaehlen nur Felder, die eine Einheit von dort erreicht (Wegnetz des
+    /// Spiels) - ein Sammelpunkt hinter einer Mauer nuetzt nichts
+    pub(crate) fn sicherer_punkt_wo(&mut self, p: (i32, i32), max: i32, rand: f64, von: Option<(i32, i32)>) -> Option<(i32, i32)> {
+        let mut ohne_rand: Option<(i32, i32)> = None;
         let mut ohne_brand: Option<(i32, i32)> = None;
         for d in 1..=max {
             for dy in -d..=d {
@@ -905,14 +920,20 @@ impl<'a, K: Karte> Rechner<'a, K> {
                     if !self.zelle_frei(self.zelle_von(q)) || self.brand_an(q) > 0.0 {
                         continue;
                     }
-                    if !self.sammel_gefahr(&[], q) {
+                    if von.is_some_and(|v| !self.karte.erreichbar(self.spieler, v, q)) {
+                        continue;
+                    }
+                    if !self.sammel_gefahr_rand(&[], q, rand) {
                         return Some(q);
+                    }
+                    if rand > 0.0 && ohne_rand.is_none() && !self.sammel_gefahr(&[], q) {
+                        ohne_rand = Some(q);
                     }
                     ohne_brand.get_or_insert(q);
                 }
             }
         }
-        ohne_brand
+        ohne_rand.or(ohne_brand)
     }
 
     fn in_box(&self, c: (i32, i32)) -> bool {
@@ -1188,14 +1209,23 @@ impl<'a, K: Karte> Rechner<'a, K> {
             };
             if i == 0 {
                 // Kern 54: der Sammelpunkt ist ein begehbares Feld der Zelle (ziel_feld), das Feuer zaehlt weiter an der Mitte
-                sammel = self.ziel_feld(zellen[0]);
-                for &c in &zellen {
+                let mut sicher_bis = 0; // die letzte Zelle vor der ersten Gefahr auf dem Weg
+                for (j, &c) in zellen.iter().enumerate() {
                     let m = self.mitte(c);
                     if self.feuer_an(&tot, m, None) + self.brand_an(m) > 0.0 || self.sammel_gefahr(&tot, m) {
                         break;
                     }
-                    sammel = self.ziel_feld(c);
+                    sicher_bis = j;
                 }
+                // Kern 146 (Messlauf 136: 41-mal wanderte der Sammelpunkt um 1 bis 5 Felder, je ein erzwungener Plan - er lag auf der
+                // letzten sicheren Zelle, also genau auf der Grenze): von dort zurueck bis zur ersten Zelle, die sammel_r Felder hinter
+                // der Grenze liegt, wie der Rueckzugsort seit Kern 81. Der Rand ist sammel_r, bei einer grossen Gruppe ihr Platzbedarf
+                // (dicht_r) - die ganze Menge soll hinter der Grenze stehen. Gibt es auf dem Weg keine solche Zelle, steht die Gruppe schon
+                // im Randstreifen: sie bleibt, wo sie ist, und rueckt nicht nach vorn auf die Grenze (dort laege der Punkt beim naechsten
+                // Schritt eines Schuetzen wieder in Gefahr - hin und her)
+                let rand = self.w.sammel_r.max(Self::dicht_r(self.w, self.koepfe as usize)) as f64;
+                let j = (0..=sicher_bis).rev().find(|&j| !self.sammel_gefahr_rand(&tot, self.mitte(zellen[j]), rand)).unwrap_or(0);
+                sammel = self.ziel_feld(zellen[j]);
             }
             // die Gruppe arbeitet von der Zelle vor dem Ziel aus (Kern 49) - nicht in der Mitte des Gebaeudes, wohin keiner sieht
             let stand = if zellen.len() >= 2 { self.mitte(zellen[zellen.len() - 2]) } else { zo };
@@ -1588,6 +1618,12 @@ pub fn traegt_spielraum(p: &Plan, n: i32, leben: f64, einzel: f64, spiel: f64) -
 }
 
 /// Die Gruppe ueber die Takte
+/// Kern 146: wie weit um einen Punkt nach einem sicheren Feld gesucht wird - 2 x sammel_abstand, mindestens 30 Felder (Kern 80). Stand
+/// vorher an vier Stellen
+pub(crate) fn such_weite(sammel_abstand: f64) -> i32 {
+    ((2.0 * sammel_abstand) as i32).max(30)
+}
+
 pub struct Gruppe {
     pub werte: Werte,
     pub typ: i32,
@@ -1696,6 +1732,10 @@ pub struct Gruppe {
     pub naeher_weg: HashMap<i32, i32>,
     /// Kern 145: Ort je Mitglied im letzten Takt des Sammelns (Bewegung = Fortschritt)
     pub ort_zuletzt: HashMap<i32, (i32, i32)>,
+    /// Kern 146: fuer diesen Sammelpunkt in Gefahr gab es keinen sicheren Punkt in der Suchweite - gemeldet, nicht jeden Takt neu gesucht
+    pub gefahr_gemeldet: Option<(i32, i32)>,
+    /// Kern 146: wer am Sammelpunkt steht, aber in Gefahr - mit dem Takt, in dem er zuletzt so stand (neu in Gefahr = Lauf auf den Punkt)
+    pub gefahr_am_punkt: HashMap<i32, i32>,
 }
 
 /// Befehle eines Takts: (Einheit, Kette) - die erste ist ein Auftrag, die weiteren werden angehaengt
@@ -1789,7 +1829,7 @@ impl Gruppe {
         let basis = (werte.eichung, werte.eichung_steht);
         Gruppe { basis, werte, typ, spieler, auftraggeber, haupt, plan: None, signatur: Vec::new(), plan_orte: HashMap::new(), gesehen: HashMap::new(), sammel_fest: None, mitglieder_gesehen: HashMap::new(), naechst: None, phase: Phase::Sammeln,
                  gegeben: HashMap::new(), jagd: 0, heim: None, ruhe_bis: -1, welle: None, naeher: HashMap::new(), sammel_fuer: None, kandidaten: HashSet::new(),
-                 am_ziel: false, mitglieder_zahl: 0, vorgaenger_frei: true, wartet_gemeldet: false, welle_start: None, bereit: false, kann_angreifen: false, gelernt: false, testfehler: false, nur: None, ohne: HashSet::new(), truppe: false, erledigt: false, aufgegeben: false, abwehr: false, leben_vorher: HashMap::new(), brand_seit: HashMap::new(), verlust_plan: 0.0, erwartet_wege: 0.0, da_geprueft: None, neu_erzwingen: HashSet::new(), fern_auftrag: HashMap::new(), schaden_gemeldet: HashSet::new(), beschaedigt: HashSet::new(), halt_grund: None, bild: HashMap::new(), laufziele: HashMap::new(), erzwungen: "", naeher_weg: HashMap::new(), ort_zuletzt: HashMap::new(), naeher_t: 0, naeher_ort: (0, 0), sperre: HashSet::new() }
+                 am_ziel: false, mitglieder_zahl: 0, vorgaenger_frei: true, wartet_gemeldet: false, welle_start: None, bereit: false, kann_angreifen: false, gelernt: false, testfehler: false, nur: None, ohne: HashSet::new(), truppe: false, erledigt: false, aufgegeben: false, abwehr: false, leben_vorher: HashMap::new(), brand_seit: HashMap::new(), verlust_plan: 0.0, erwartet_wege: 0.0, da_geprueft: None, neu_erzwingen: HashSet::new(), fern_auftrag: HashMap::new(), schaden_gemeldet: HashSet::new(), beschaedigt: HashSet::new(), halt_grund: None, bild: HashMap::new(), laufziele: HashMap::new(), erzwungen: "", naeher_weg: HashMap::new(), ort_zuletzt: HashMap::new(), gefahr_gemeldet: None, gefahr_am_punkt: HashMap::new(), naeher_t: 0, naeher_ort: (0, 0), sperre: HashSet::new() }
     }
 
     /// Kern 140, Waechter 3: merkt das neue Laufziel der Einheit; springt es zurueck auf das vorletzte (A, B, A), zaehlt das und meldet es,
@@ -1970,16 +2010,10 @@ impl Gruppe {
         if !r.sammel_gefahr(&[], h) {
             return None;
         }
-        let max = ((2.0 * sammel_abstand) as i32).max(30);
-        let mut neu = r.sicherer_punkt(h, max)?;
         // Kern 81 (Lauf Rotkaeppchen Kern 80: Bogenschuetzen patrouillierten bei 45 Feldern um den Rueckzugsort der Assassinen, Gefahrenweite 44 -
-        // heim rueckte 63-mal um je ein Feld, jedes Mal neue Laufbefehle): weiter in dieselbe Richtung, bis rand Felder hinter der Grenze, wenn
-        // auch dort sicher - so liegt der Punkt nicht mehr auf der Kante
-        let d = (neu.0 - h.0).abs().max((neu.1 - h.1).abs()).max(1);
-        let weiter = (h.0 + (neu.0 - h.0) * (d + rand) / d, h.1 + (neu.1 - h.1) * (d + rand) / d);
-        if (0..400).contains(&weiter.0) && (0..400).contains(&weiter.1) && r.feld_frei_sicher(weiter) {
-            neu = weiter;
-        }
+        // heim rueckte 63-mal um je ein Feld, jedes Mal neue Laufbefehle): der neue Punkt liegt rand Felder hinter der Grenze, nicht auf der Kante
+        // Kern 146: dieselbe Suche wie beim Sammelpunkt (sicherer_punkt_wo) - vorher "weiter in dieselbe Richtung, wenn auch dort sicher"
+        let neu = r.sicherer_punkt_wo(h, such_weite(sammel_abstand), rand as f64, None)?;
         if r.brand_an(h) > 0.0 || !r.sammel_gefahr(&[], neu) {
             log.push(format!("gruppe tick {}: Rueckzugsort {:?} brennt oder liegt in Gefahr - neu {:?}", tick, h, neu));
             return Some(neu);
@@ -2002,7 +2036,7 @@ impl Gruppe {
         if heim.is_none() {
             let n = alle.len() as i32;
             let mitte = (alle.iter().map(|m| m.1 .0).sum::<i32>() / n, alle.iter().map(|m| m.1 .1).sum::<i32>() / n);
-            let max = ((2.0 * werte.sammel_abstand) as i32).max(30);
+            let max = such_weite(werte.sammel_abstand);
             *heim = if r.sammel_gefahr(&[], mitte) || r.brand_an(mitte) > 0.0 { r.sicherer_punkt(mitte, max) } else { Some(mitte) };
             if let Some(h) = *heim {
                 log.push(format!("gruppe tick {}: kein Ziel - Plan: sicher warten bei {:?}", tick, h));
@@ -2018,7 +2052,7 @@ impl Gruppe {
             let weit = (m.1 .0 - h.0).abs().max((m.1 .1 - h.1).abs()) > werte.sammel_r;
             let schon = gegeben.get(&m.0).is_some_and(|(k, t)| k.last() == Some(&ziel) && (!gefahr || tick - t < werte.neu_nach));
             if (weit || gefahr) && !schon {
-                let max = ((2.0 * werte.sammel_abstand) as i32).max(30);
+                let max = such_weite(werte.sammel_abstand);
                 // Kern 132: ein Kopf, den ein Treffer toetet, laeuft nicht durch Feuer zum Rueckzugsort
                 if let Some((kette, s)) = r.kette_fuer_verwundeten(m.1, m.2, h, max) {
                     log.push(format!("gruppe tick {}: Einheit {} mit {:.0} Leben - ein Treffer toetet sie: meidet den Weg durchs Feuer, {}", tick, m.0,
@@ -2984,17 +3018,37 @@ self.erzwungen = "Ziel aufgegeben";
             // (246, 238) neben dem Steinbruch, festgelegt bei Takt 636, bevor die Steinmetze kamen), gilt er nicht mehr
             // Kern 74 (eigene Pruefung vor dem Bericht): nur wechseln, wenn der Plan einen sicheren anderen Punkt hat - sonst flackerte der Punkt
             // jeden zweiten Takt (verworfen, wieder gesetzt, verworfen) und alle Befehle gingen neu
+            // Kern 146 (Messlauf 136, Daniel 22.11.2026 22:21 "Ja, Schleife zuerst"): bis Kern 145 loeschte diese Stelle die Signatur, damit der
+            // naechste Plan einen anderen Punkt liefert. Stand die Gruppe schon auf dem Punkt, lieferte der Plan denselben wieder - Truppe 54
+            // plante von Takt 695 bis 706 jeden Takt neu (je rund 25 ms); sonst lieferte er die naechste Zelle auf der Grenze (41-mal 1 bis 5
+            // Felder weiter). Der Plan selbst haengt am Sammelpunkt nicht (beim Losgehen wird neu geplant): die Gruppe verlegt den Punkt
+            // jetzt selbst auf das naechste erreichbare Feld, das sammel_r Felder hinter der Grenze liegt - dieselbe Suche wie beim
+            // Rueckzugsort (Kern 81). Kein erzwungener Plan mehr. Gesucht wird, wenn die Gefahr neu ist oder ein neuer Plan kam
             if let Some(sf) = self.sammel_fest {
-                if r.sammel_gefahr(&[], sf) {
-                    if plan.sammel != sf && !r.sammel_gefahr(&[], plan.sammel) {
-                        log.push(format!("gruppe tick {}: Sammelpunkt {:?} liegt jetzt in Gefahr - neu {:?}", tick, sf, plan.sammel));
-                        self.sammel_fest = Some(plan.sammel);
-                        self.gegeben.clear();
-                    } else if plan.sammel == sf && !self.signatur.is_empty() {
-                        // der Plan kennt die neue Gefahr noch nicht (Feinde ohne Schuss aendern die Signatur nicht): im naechsten Takt neu planen
-                        log.push(format!("gruppe tick {}: Sammelpunkt {:?} liegt jetzt in Gefahr - plane neu", tick, sf));
-                        self.signatur.clear();
-self.erzwungen = "Sammelpunkt in Gefahr";
+                if !r.sammel_gefahr(&[], sf) {
+                    if self.gefahr_gemeldet == Some(sf) {
+                        self.gefahr_gemeldet = None;
+                    }
+                } else if self.gefahr_gemeldet != Some(sf) || neu_geplant {
+                    let weite = such_weite(self.werte.sammel_abstand);
+                    let von = mitglieder.first().map(|m| m.1);
+                    // der Rand: sammel_r, bei einer grossen Gruppe ihr Platzbedarf (dicht_r) - die ganze Menge soll hinter der Grenze stehen
+                    let rand = self.werte.sammel_r.max(Rechner::<K>::dicht_r(&self.werte, self.kandidaten.len().max(1))) as f64;
+                    match r.sicherer_punkt_wo(sf, weite, rand, von) {
+                        // wie beim Rueckzugsort: aus dem Brand immer heraus, sonst nur auf einen Punkt ohne Gefahr (Kern 74: kein Flackern)
+                        Some(n) if r.brand_an(sf) > 0.0 || !r.sammel_gefahr(&[], n) => {
+                            log.push(format!("gruppe tick {}: Sammelpunkt {:?} liegt jetzt in Gefahr - neu {:?}", tick, sf, n));
+                            self.sammel_fest = Some(n);
+                            self.gegeben.clear();
+                            self.gefahr_gemeldet = None;
+                        }
+                        _ => {
+                            if self.gefahr_gemeldet != Some(sf) {
+                                log.push(format!("gruppe tick {}: Sammelpunkt {:?} liegt jetzt in Gefahr - kein sicherer Punkt in {} Feldern, die Gruppe bleibt", tick,
+                                                 sf, weite));
+                            }
+                            self.gefahr_gemeldet = Some(sf);
+                        }
                     }
                 }
             }
@@ -3003,9 +3057,24 @@ self.erzwungen = "Sammelpunkt in Gefahr";
             // Kern 80: wer am Sammelpunkt im Brand steht, ist nicht da - er laeuft auf den Punkt selbst (der nicht brennt, sonst haette ihn die
             // Pruefung oben verworfen)
             let im_brand: HashSet<i32> = alle.iter().filter(|m| r.brand_an(m.1) > 0.0).map(|m| m.0).collect();
-            let ist_da = |m: &(i32, (i32, i32), f64)| {
-                !im_brand.contains(&m.0) && angekommen.as_ref().map_or(ab(m) <= self.werte.sammel_r, |a| a.contains(&m.0))
+            let am_punkt = |m: &(i32, (i32, i32), f64)| angekommen.as_ref().map_or(ab(m) <= self.werte.sammel_r, |a| a.contains(&m.0));
+            // Kern 146: wer am Punkt steht, aber in Gefahr (Gefahrenweite eines Schuetzen, naher Feind), laeuft auf den Punkt selbst - im Test
+            // stand die Einheit nach dem Verlegen 5 Felder neben dem neuen Punkt, noch in der Gefahr, ohne Befehl. Er zaehlt weiter als
+            // angekommen: zaehlte er nicht, ginge eine grosse Gruppe, deren Rand in die Gefahr reicht, nie los (eigene Pruefung vor dem
+            // Bericht). Im ersten Takt in Gefahr bekommt er den Lauf sofort - sein alter Befehl endet am selben Punkt und gaelte sonst als
+            // doppelt. Nur wenn der Punkt selbst sicher ist, sonst gibt es nichts, wohin er ausweicht
+            let in_gefahr: HashSet<i32> = if r.sammel_gefahr(&[], sammel) {
+                HashSet::new()
+            } else {
+                alle.iter().filter(|m| am_punkt(m) && !im_brand.contains(&m.0) && r.sammel_gefahr(&[], m.1)).map(|m| m.0).collect()
             };
+            for nr in &in_gefahr {
+                if self.gefahr_am_punkt.insert(*nr, tick).is_none_or(|t| t < tick - 1) {
+                    self.gegeben.remove(nr);
+                }
+            }
+            self.gefahr_am_punkt.retain(|_, t| *t == tick);
+            let ist_da = |m: &(i32, (i32, i32), f64)| !im_brand.contains(&m.0) && am_punkt(m);
             let da = mitglieder.iter().filter(|m| ist_da(m)).count();
             let da_m: Vec<(i32, (i32, i32), f64)> = mitglieder.iter().filter(|m| ist_da(m)).copied().collect();
             // Kern 109: reicht der Plan nur mit den Anwesenden ohne Tote, warten sie nicht auf die anderen (je Menge der Anwesenden einmal
@@ -3068,7 +3137,7 @@ self.erzwungen = "Losgehen vom Sammelpunkt";
                 return (Vec::new(), log);
             } else {
                 for m in &alle {
-                    if !ist_da(m) {
+                    if !ist_da(m) || in_gefahr.contains(&m.0) {
                         // Kern 70: haengt es fest und kam der letzte Befehl vor mindestens neu_nach Takten, bekommt es einen neuen Weg von seinem Ort
                         if festhaengend.contains(&m.0) && self.gegeben.get(&m.0).is_some_and(|(_, t)| tick - t >= self.werte.neu_nach) {
                             self.gegeben.remove(&m.0);
@@ -3219,7 +3288,7 @@ self.erzwungen = "Welle kommt nicht naeher";
                     }
                     // Kern 132: der Plan rechnet mit der Summe der Leben - einen Kopf, den ein Treffer toetet, schickt er nicht durch Feuer
                     if let Some(st) = k.iter().rev().find(|a| a.art == LAUF).map(|a| (a.a, a.b)) {
-                        let max = ((2.0 * self.werte.sammel_abstand) as i32).max(30);
+                        let max = such_weite(self.werte.sammel_abstand);
                         if let Some((k2, _)) = r.kette_fuer_verwundeten(m.1, m.2, st, max) {
                             log.push(format!("gruppe tick {}: Einheit {} mit {:.0} Leben - ein Treffer toetet sie: nicht in den Angriff durchs Feuer", tick,
                                              m.0, m.2));
@@ -6594,5 +6663,240 @@ nah_reichweite 25
         }
         let (_b, l) = t.takt(&welt, &karte, 2);
         assert!(t.erledigt && l.iter().any(|z| z.contains("Truppe gibt auf")), "{:?}", l);
+    }
+
+    /// Kern 146 (Messlauf 136, Daniel 22.11.2026 22:21 "Ja, Schleife zuerst"): Truppe 54 stand auf ihrem Sammelpunkt (222, 354), Bogenschuetze
+    /// 189 rueckte ein Feld nach - der Punkt lag in Gefahr, der Plan lieferte denselben Punkt wieder, 12 Plaene in 12 Takten. 41 weitere
+    /// Male wanderte der Punkt 1 bis 5 Felder (je ein erzwungener Plan), weil er genau auf der Grenze lag.
+    /// (1) Der Plan legt den Sammelpunkt sammel_r Felder hinter die Grenze. (2) Liegt der Punkt in Gefahr, verlegt ihn die Gruppe selbst -
+    /// ohne neuen Plan, ein Laufbefehl. (3) Rueckt der Schuetze Feld fuer Feld nach, bleibt der Punkt, bis der Rand aufgebraucht ist
+    #[test]
+    fn sammelpunkt_in_gefahr_verlegt_ohne_neuen_plan_messlauf136_kern146() {
+        let w = Werte::lesen(&(werte_text().replace("zelle 4", "zelle 1") + "korridor 4 1\nsammel_abstand 25\ngefahr 22 80\n")).unwrap();
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let mut welt = Welt::neu();
+        // der Schuetze steht 70 Felder hinter dem Ziel: es liegt ausser seiner Schussweite (45), aber in seiner Gefahrenweite (80) - wie
+        // im Messlauf (Plan der Truppe 54: Schaden 0, der Sammelpunkt an der Grenze der Gefahrenweite)
+        welt.einheiten = vec![speer(10, 100, 100), bogen(60, 230, 170)];
+        welt.gebaeude = vec![Gebaeude { nr: 7, besitzer: 1, typ: 19, x: 230, y: 100, leben: 300, ..Default::default() }];
+        let mut g = Gruppe::neu(w, 7, 24, 2, 5);
+        g.vorgaenger_frei = false; // sie wartet am Sammelpunkt auf die anderen Gruppen, wie Truppe 54
+        let (_b, l1) = g.takt(&welt, &karte, 1);
+        let s = g.sammel_fest.unwrap_or_else(|| panic!("Sammelpunkt: {:?}", l1));
+        let rand = g.werte.sammel_r as f64;
+        let gefahr = |welt: &Welt, g: &Gruppe, p: (i32, i32), rand: f64| {
+            let lage = Gruppe::lage_aus(welt, &g.werte, 2);
+            Rechner::neu(&karte, &g.werte, &lage, 2).sammel_gefahr_rand(&[], p, rand)
+        };
+        let weit = |welt: &Welt, p: (i32, i32)| (((welt.einheiten[1].x - p.0).pow(2) + (welt.einheiten[1].y - p.1).pow(2)) as f64).sqrt();
+        // (1) hinter der Grenze (80 + 6 Felder vom Schuetzen), aber nicht weiter als noetig (der Weg geht je Schritt hoechstens 1,5 Felder naeher)
+        assert!(!gefahr(&welt, &g, s, rand), "Sammelpunkt {:?} liegt nicht {} Felder hinter der Grenze: {:?}", s, rand, l1);
+        assert!(weit(&welt, s) < 80.0 + rand + 1.5, "Sammelpunkt {:?} liegt {:.1} Felder vom Schuetzen: {:?}", s, weit(&welt, s), l1);
+        // die Einheit ist angekommen und steht auf dem Punkt
+        (welt.einheiten[0].x, welt.einheiten[0].y) = s;
+        g.takt(&welt, &karte, 2);
+        // (2) der Schuetze rueckt 8 Felder auf den Punkt zu (nicht mehr als neu_ab_feldern: kein "Feind gezogen") - der Punkt liegt in Gefahr
+        let (dx, dy) = (s.0 - welt.einheiten[1].x, s.1 - welt.einheiten[1].y);
+        let m = dx.abs().max(dy.abs());
+        welt.einheiten[1].x += dx * 8 / m;
+        welt.einheiten[1].y += dy * 8 / m;
+        assert!(8 <= g.werte.neu_ab_feldern && gefahr(&welt, &g, s, 0.0), "Vorbedingung: {:?} liegt in Gefahr, {:.1} Felder", s, weit(&welt, s));
+        let (mut log, mut bef) = (Vec::new(), Vec::new());
+        for t in 3..15 {
+            let (b, l) = g.takt(&welt, &karte, t);
+            log.extend(l);
+            bef.extend(b);
+        }
+        assert_eq!(log.iter().filter(|z| z.contains("neu planen")).count(), 0, "kein neuer Plan wegen des Sammelpunkts: {:?}", log);
+        assert_eq!(log.iter().filter(|z| z.contains("liegt jetzt in Gefahr")).count(), 1, "{:?}", log);
+        let n = g.sammel_fest.unwrap();
+        assert!(n != s && !gefahr(&welt, &g, n, rand), "neuer Punkt {:?} liegt {} Felder hinter der Grenze: {:?}", n, rand, log);
+        let an_10: Vec<_> = bef.iter().filter(|x| x.0 == 10).collect();
+        assert_eq!(an_10.len(), 1, "ein Befehl, nicht jeden Takt: {:?}", bef);
+        assert_eq!(an_10[0].1.last(), Some(&Auftrag { art: LAUF, a: n.0, b: n.1 }));
+        // (3) die Einheit steht am neuen Punkt; der Schuetze rueckt sammel_r - 1 Felder gerade nach, eines nach dem anderen
+        (welt.einheiten[0].x, welt.einheiten[0].y) = n;
+        let (dx, dy) = (n.0 - welt.einheiten[1].x, n.1 - welt.einheiten[1].y);
+        let mut log3 = Vec::new();
+        let mut t = 15;
+        for _ in 0..g.werte.sammel_r - 1 {
+            if dx.abs() >= dy.abs() {
+                welt.einheiten[1].x += dx.signum();
+            } else {
+                welt.einheiten[1].y += dy.signum();
+            }
+            for _ in 0..3 {
+                log3.extend(g.takt(&welt, &karte, t).1);
+                t += 1;
+            }
+        }
+        assert_eq!(g.sammel_fest, Some(n), "der Punkt bleibt: {:?}", log3);
+        assert!(!log3.iter().any(|z| z.contains("liegt jetzt in Gefahr")), "{:?}", log3);
+        assert!(log3.iter().filter(|z| z.contains("neu planen")).all(|z| z.contains("Feind gezogen")), "nur der Plan, den die Bewegung des Schuetzen ausloest: {:?}", log3);
+    }
+
+    /// Kern 146: gibt es in der Suchweite keinen sicheren Punkt, bleibt die Gruppe - einmal gemeldet, kein neuer Plan, kein Befehl je Takt
+    #[test]
+    fn sammelpunkt_in_gefahr_ohne_sicheren_punkt_meldet_einmal_kern146() {
+        let w = Werte::lesen(&(werte_text() + "sammel_abstand 25\n")).unwrap();
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let mut welt = Welt::neu();
+        welt.einheiten = vec![speer(10, 150, 200)];
+        welt.gebaeude = vec![Gebaeude { nr: 7, besitzer: 1, typ: 19, x: 250, y: 200, leben: 300, ..Default::default() }];
+        let mut g = Gruppe::neu(w, 7, 24, 2, 5);
+        g.vorgaenger_frei = false;
+        g.takt(&welt, &karte, 1);
+        let s = g.sammel_fest.expect("Sammelpunkt");
+        // Feinde ohne Schuss im Raster von 16 Feldern: jedes Feld in der Suchweite liegt naeher als sammel_abstand an einem von ihnen
+        let weite = such_weite(g.werte.sammel_abstand);
+        let mut nr = 500;
+        for dx in (-(weite + 32)..=weite + 32).step_by(16) {
+            for dy in (-(weite + 32)..=weite + 32).step_by(16) {
+                welt.einheiten.push(Einheit { nr, besitzer: 1, typ: 7, x: s.0 + dx, y: s.1 + dy, leben: 1000, zustand: 1, ..Default::default() });
+                nr += 1;
+            }
+        }
+        let (mut log, mut bef) = (Vec::new(), Vec::new());
+        for t in 2..13 {
+            let (b, l) = g.takt(&welt, &karte, t);
+            log.extend(l);
+            bef.extend(b);
+        }
+        assert_eq!(log.iter().filter(|z| z.contains("kein sicherer Punkt")).count(), 1, "einmal gemeldet: {:?}", log);
+        assert_eq!(log.iter().filter(|z| z.contains("neu planen")).count(), 0, "{:?}", log);
+        assert_eq!(g.sammel_fest, Some(s));
+        assert!(bef.is_empty(), "kein neuer Befehl: {:?}", bef);
+    }
+
+    /// Kern 146: der neue Sammelpunkt muss erreichbar sein - ein sicheres Feld hinter einer Mauer zaehlt nicht
+    #[test]
+    fn sicherer_punkt_nur_auf_erreichbaren_feldern_kern146() {
+        struct Geteilt; // eine Mauer bei x = 145 trennt zwei Gebiete
+        impl Karte for Geteilt {
+            fn link(&self, x: i32, y: i32) -> u8 {
+                if (0..400).contains(&x) && (0..400).contains(&y) { 0xFF } else { 0 }
+            }
+            fn geb(&self, _x: i32, _y: i32) -> i32 {
+                0
+            }
+            fn erreichbar(&self, _s: i32, a: (i32, i32), b: (i32, i32)) -> bool {
+                (a.0 < 145) == (b.0 < 145)
+            }
+        }
+        let w = Werte::lesen(&(werte_text() + "gefahr 22 44\n")).unwrap();
+        let mut welt = Welt::neu();
+        welt.einheiten = vec![bogen(60, 193, 100)];
+        let lage = Gruppe::lage_aus(&welt, &w, 2);
+        let mut r = Rechner::neu(&Geteilt, &w, &lage, 2);
+        let p = (150, 100);
+        let ohne = r.sicherer_punkt_wo(p, 50, 6.0, None).unwrap();
+        assert!(ohne.0 < 145, "ohne die Pruefung liegt der naechste Punkt hinter der Mauer: {:?}", ohne);
+        let mit = r.sicherer_punkt_wo(p, 50, 6.0, Some(p)).unwrap();
+        assert!(mit.0 >= 145 && !r.sammel_gefahr_rand(&[], mit, 6.0), "erreichbar und 6 Felder hinter der Grenze: {:?}", mit);
+    }
+
+    /// Kern 146: wer am Sammelpunkt steht, aber in Gefahr, bekommt im selben Takt den Lauf auf den Punkt (einmal, nicht jeden Takt) - und
+    /// zaehlt weiter als angekommen: die Gruppe bleibt bereit und geht los. Zaehlte er nicht, ginge eine grosse Gruppe, deren Rand in die
+    /// Gefahr reicht, nie los (der Punkt ist voll, er kommt nicht naeher heran)
+    #[test]
+    fn wer_am_sammelpunkt_in_gefahr_steht_laeuft_auf_den_punkt_kern146() {
+        let w = Werte::lesen(&(werte_text().replace("zelle 4", "zelle 1") + "korridor 4 1\nsammel_abstand 25\ngefahr 22 80\n")).unwrap();
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let mut welt = Welt::neu();
+        welt.einheiten = vec![speer(10, 100, 100), speer(11, 100, 101), bogen(60, 230, 170)];
+        welt.gebaeude = vec![Gebaeude { nr: 7, besitzer: 1, typ: 19, x: 230, y: 100, leben: 300, ..Default::default() }];
+        let mut g = Gruppe::neu(w, 7, 24, 2, 5);
+        g.vorgaenger_frei = false;
+        g.takt(&welt, &karte, 1);
+        let s = g.sammel_fest.expect("Sammelpunkt");
+        let r_s = g.werte.sammel_r;
+        // beide sind angekommen
+        for e in welt.einheiten.iter_mut().filter(|e| e.besitzer == 2) {
+            (e.x, e.y) = s;
+        }
+        g.takt(&welt, &karte, 2);
+        assert!(g.bereit, "Vorbedingung: beide am Punkt, die Gruppe ist bereit");
+        // Einheit 10 steht jetzt auf einem Feld im Umkreis sammel_r des Punktes, das in der Gefahrenweite des Schuetzen liegt
+        let ort = {
+            let lage = Gruppe::lage_aus(&welt, &g.werte, 2);
+            let r = Rechner::neu(&karte, &g.werte, &lage, 2);
+            assert!(!r.sammel_gefahr(&[], s), "Vorbedingung: der Punkt selbst ist sicher");
+            (-r_s..=r_s)
+                .flat_map(|dx| (-r_s..=r_s).map(move |dy| (s.0 + dx, s.1 + dy)))
+                .find(|p| r.sammel_gefahr(&[], *p))
+                .unwrap_or_else(|| panic!("Vorbedingung: im Umkreis {} um {:?} liegt ein Feld in Gefahr", r_s, s))
+        };
+        (welt.einheiten[0].x, welt.einheiten[0].y) = ort;
+        let (b, l) = g.takt(&welt, &karte, 3);
+        let an_10 = b.iter().find(|x| x.0 == 10).unwrap_or_else(|| panic!("{:?} liegt in Gefahr neben dem Sammelpunkt {:?} - kein Befehl: {:?}", ort, s, l));
+        assert_eq!(an_10.1.last(), Some(&Auftrag { art: LAUF, a: s.0, b: s.1 }));
+        assert!(g.bereit, "sie zaehlt weiter als angekommen - die Gruppe bleibt bereit: {:?}", l);
+        let (b, _) = g.takt(&welt, &karte, 4);
+        assert!(b.is_empty(), "derselbe Befehl nicht jeden Takt: {:?}", b);
+        g.vorgaenger_frei = true;
+        g.takt(&welt, &karte, 5);
+        assert_eq!(g.phase, Phase::Angriff, "die Gruppe geht los, auch wenn einer am Rand in der Gefahr steht");
+    }
+
+    /// Kern 146: der Rand hinter der Grenze ist sammel_r, bei einer grossen Gruppe ihr Platzbedarf (dicht_r) - im Plan und beim Verlegen
+    #[test]
+    fn sammelpunkt_rand_waechst_mit_der_gruppe_kern146() {
+        let w = Werte::lesen(&(werte_text().replace("zelle 4", "zelle 1") + "korridor 4 1\nsammel_abstand 25\ngefahr 22 80\ndichte 1.4\n")).unwrap();
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let mut welt = Welt::neu();
+        welt.einheiten = (0..200).map(|i| speer(300 + i, 90 + i % 20, 95 + i / 20)).collect();
+        welt.einheiten.push(bogen(60, 230, 170));
+        welt.gebaeude = vec![Gebaeude { nr: 7, besitzer: 1, typ: 19, x: 230, y: 100, leben: 300, ..Default::default() }];
+        let mut g = Gruppe::neu(w, 7, 24, 2, 5);
+        g.vorgaenger_frei = false;
+        let (_b, l1) = g.takt(&welt, &karte, 1);
+        let s = g.sammel_fest.unwrap_or_else(|| panic!("Sammelpunkt: {:?}", l1));
+        let rand = Rechner::<Test>::dicht_r(&g.werte, 200);
+        assert!(rand > g.werte.sammel_r, "Vorbedingung: 200 Koepfe brauchen {} Felder Umkreis, mehr als sammel_r {}", rand, g.werte.sammel_r);
+        let gefahr = |welt: &Welt, g: &Gruppe, p: (i32, i32), rand: f64| {
+            let lage = Gruppe::lage_aus(welt, &g.werte, 2);
+            Rechner::neu(&karte, &g.werte, &lage, 2).sammel_gefahr_rand(&[], p, rand)
+        };
+        assert!(!gefahr(&welt, &g, s, rand as f64), "Plan: Sammelpunkt {:?} liegt nicht {} Felder hinter der Grenze: {:?}", s, rand, l1);
+        // alle stehen am Punkt; ein Feind ohne Schuss taucht 20 Felder daneben auf (naeher als sammel_abstand 25) - die Gruppe verlegt
+        for e in welt.einheiten.iter_mut().filter(|e| e.besitzer == 2) {
+            (e.x, e.y) = s;
+        }
+        g.takt(&welt, &karte, 2);
+        welt.einheiten.push(Einheit { nr: 70, besitzer: 1, typ: 7, x: s.0 - 20, y: s.1, leben: 1000, zustand: 1, ..Default::default() });
+        let (_b, l3) = g.takt(&welt, &karte, 3);
+        let n = g.sammel_fest.unwrap();
+        assert!(n != s && l3.iter().any(|z| z.contains("liegt jetzt in Gefahr - neu")), "{:?}", l3);
+        assert!(!gefahr(&welt, &g, n, rand as f64), "Verlegen: der neue Punkt {:?} liegt nicht {} Felder hinter der Grenze: {:?}", n, rand, l3);
+    }
+
+    /// Kern 146: steht die Gruppe schon im Randstreifen (naeher als sammel_r an der Grenze, aber nicht in Gefahr) und hat der Weg kein Feld
+    /// mit vollem Rand, bleibt der Sammelpunkt ihr Standort - der Plan legt ihn nicht nach vorn auf die letzte sichere Zelle an der Grenze
+    #[test]
+    fn im_randstreifen_bleibt_die_gruppe_stehen_kern146() {
+        let w = || Werte::lesen(&(werte_text().replace("zelle 4", "zelle 1") + "korridor 4 1\nsammel_abstand 25\ngefahr 22 80\n")).unwrap();
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let mut welt = Welt::neu();
+        welt.einheiten = vec![speer(10, 100, 100), bogen(60, 230, 170)];
+        welt.gebaeude = vec![Gebaeude { nr: 7, besitzer: 1, typ: 19, x: 230, y: 100, leben: 300, ..Default::default() }];
+        let mut g = Gruppe::neu(w(), 7, 24, 2, 5);
+        g.vorgaenger_frei = false;
+        g.takt(&welt, &karte, 1);
+        let s = g.sammel_fest.expect("Sammelpunkt");
+        // drei Zellen weiter auf demselben Weg: im Randstreifen, noch nicht in Gefahr
+        let zellen = g.plan.as_ref().unwrap().schritte[0].zellen.clone();
+        let i = zellen.iter().position(|c| *c == s).expect("der Sammelpunkt ist eine Zelle des Weges (Raster 1)");
+        let ort = zellen[i + 3];
+        {
+            let lage = Gruppe::lage_aus(&welt, &g.werte, 2);
+            let r = Rechner::neu(&karte, &g.werte, &lage, 2);
+            assert!(!r.sammel_gefahr(&[], ort) && r.sammel_gefahr_rand(&[], ort, g.werte.sammel_r as f64), "Vorbedingung: {:?} liegt im Randstreifen", ort);
+        }
+        (welt.einheiten[0].x, welt.einheiten[0].y) = ort;
+        let mut g2 = Gruppe::neu(w(), 7, 24, 2, 5);
+        g2.vorgaenger_frei = false;
+        let (b, l) = g2.takt(&welt, &karte, 1);
+        assert_eq!(g2.sammel_fest, Some(ort), "sie bleibt, wo sie steht: {:?}", l);
+        assert!(b.is_empty(), "kein Lauf nach vorn an die Grenze: {:?}", b);
     }
 }
