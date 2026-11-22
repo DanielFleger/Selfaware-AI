@@ -1717,6 +1717,21 @@ impl Gruppe {
         befehle
     }
 
+    /// Kern 123: eine Truppe dieser Gruppe auf das Ziel ziel (Gebaeude positiv, Abwehr einer Einheit negativ, Kern 120) mit den Mitgliedern nrs -
+    /// eine Stelle fuer die Probe im Verteiler und die Truppe in lib.rs; sie erbt Werte, Eichungsbasis und das Schuetzen-Gedaechtnis der Gruppe
+    pub fn truppe_aus(&self, ziel: i32, nrs: HashSet<i32>) -> Gruppe {
+        let mut t = Gruppe::neu(self.werte.clone(), ziel.max(0), self.typ, self.spieler, self.auftraggeber);
+        if ziel < 0 {
+            t.jagd = -ziel;
+            t.abwehr = true;
+        }
+        t.basis = self.basis;
+        t.truppe = true;
+        t.nur = Some(nrs);
+        t.gesehen = self.gesehen.clone();
+        t
+    }
+
     /// Kern 120: Nummer des Ziels einer Truppe - Gebaeude positiv, Abwehr einer Einheit negativ (so traegt der Verteiler beides in einer Liste)
     pub fn ziel_nr(&self) -> i32 {
         if self.abwehr { -self.jagd } else { self.haupt }
@@ -1761,6 +1776,15 @@ impl Gruppe {
         let mut aus = Vec::new();
         let mut lage = Self::lage_aus(welt, &self.werte, self.spieler);
         lage.sperre = self.sperre.clone();
+        // Kern 123 (Lauf 121 Takt 3895-3900: der Verteiler bildete alle 2 Takte eine Truppe fuer Ziel 24 - Schaden 7398 -, die im naechsten Takt mit
+        // 12927 aufgab; die Hauptgruppe kannte 15 Schuetzen, die frische Truppe 11, der Verteiler nur die des Takts): Schuetzen fehlen der
+        // Einheitenliste einzelne Takte (Probe 43) - der Verteiler rechnet mit dem Gedaechtnis der Hauptgruppe (gesehen, bis weg_nach Takte)
+        for (nr, (s, t)) in &self.gesehen {
+            if tick - *t <= self.werte.weg_nach && !lage.schuetzen.iter().any(|x| x.nr == *nr) {
+                lage.schuetzen.push(*s);
+            }
+        }
+        lage.schuetzen.sort_by_key(|x| x.nr);
         let mut pool: Vec<(i32, (i32, i32), f64)> = frei.to_vec();
         // ohne freie Mitglieder: von den Mitgliedern der ganzen Art aus (fuer den Bedarf), sonst vom Mittel der freien
         let bezug: Vec<(i32, i32)> = if pool.is_empty() {
@@ -1847,13 +1871,7 @@ impl Gruppe {
                     // eigenen Weg (takt); sagt er Tote, wird sie nicht gebildet. Beide Ergebnisse und beide Startorte stehen im Protokoll, damit der
                     // naechste Lauf zeigt, woher der Unterschied kommt
                     let ids: HashSet<i32> = pool[..n].iter().map(|m| m.0).collect();
-                    let mut probe = Gruppe::neu(self.werte.clone(), nr.max(0), self.typ, self.spieler, self.auftraggeber);
-                    probe.truppe = true;
-                    if nr < 0 {
-                        probe.jagd = -nr;
-                        probe.abwehr = true;
-                    }
-                    probe.nur = Some(ids.clone());
+                    let mut probe = self.truppe_aus(nr, ids.clone()); // Kern 123: genau die Truppe, die lib.rs dann bildet
                     let _ = probe.takt(welt, karte, tick);
                     if probe.erledigt {
                         let mut nrs: Vec<i32> = ids.iter().copied().collect();
@@ -4814,6 +4832,30 @@ sammel_abstand 25
         let frei = g.frei();
         let (neu, _, _, _) = g.verteilen(&welt, &karte, &frei, &HashSet::new(), 10, 4);
         assert!(neu.is_empty());
+    }
+
+    /// Kern 123 (Lauf 121 Takt 3895-3900): ein Schuetze fehlt der Liste einen Takt - der Verteiler rechnet trotzdem mit ihm, die Truppe erbt ihn
+    #[test]
+    fn verteiler_kennt_die_schuetzen_der_gruppe_kern123() {
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let mut welt = Welt::neu();
+        welt.gebaeude = vec![Gebaeude { nr: 7, besitzer: 1, typ: 32, x: 100, y: 40, leben: 100, ..Default::default() }];
+        welt.einheiten = vec![speer(10, 100, 70)];
+        for (i, x) in (60..=140).step_by(8).enumerate() {
+            welt.einheiten.push(bogen(50 + i as i32, x, 20));
+        }
+        let mut g = Gruppe::neu(werte(), 0, 24, 2, 5);
+        let _ = g.takt(&welt, &karte, 1); // die Hauptgruppe sieht die Schuetzen
+        let frei = g.frei();
+        welt.einheiten.truncate(1); // naechster Takt: die Schuetzen fehlen der Liste (Flackern)
+        let (neu, log, _, _) = g.verteilen(&welt, &karte, &frei, &HashSet::new(), 10, 2);
+        assert!(neu.is_empty(), "mit dem Gedaechtnis ist Ziel 7 toedlich - keine Truppe {:?}", log);
+        assert!(!log.iter().any(|l| l.contains("uneins")), "schon der Verteiler selbst rechnet mit den Schuetzen (nicht erst die Probe) {:?}", log);
+        let t = g.truppe_aus(7, [10].into_iter().collect());
+        assert!(!t.gesehen.is_empty() && t.truppe && t.nur.is_some(), "die Truppe erbt das Gedaechtnis");
+        // nach weg_nach Takten sind sie vergessen - dann ist das Ziel frei
+        let (neu2, _, _, _) = g.verteilen(&welt, &karte, &frei, &HashSet::new(), 10, 1 + werte().weg_nach + 1);
+        assert_eq!(neu2.len(), 1, "vergessene Schuetzen zaehlen nicht mehr");
     }
 
     /// Kern 122 (Lauf 121 Takt 4110): ein Ochsengespann-Anbindeplatz (Art 4) brennt beim Fall - der Plan rechnet den Brand ein, und wer im
