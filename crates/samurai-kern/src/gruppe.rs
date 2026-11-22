@@ -22,6 +22,20 @@ use crate::welt::Welt;
 
 pub const GRUPPE: i32 = 28;
 const EPS: f64 = 0.001;
+
+/// Kern 127 (Daniel 22.11.2026 17:43 "wie oft habe ich gesagt dass wir sichtlinien messen muessen nicht luftlinie"): die Abstandsformel des Spiels
+/// (findNearestEnemyAndHeadTowardsIt, sicht.abstand_fein) in Feinmass, a und b in Feldern - mit ihr misst das Spiel, ob ein Feind eine Assassine
+/// sieht (SICHT 160 Feinmass). Gemessen Lauf 126 Takt 6664: Bogenschuetze 189 bei genau 160 Feinmass sah Assassine 224 (Luftlinie 20,1 Felder)
+pub fn abstand_fein(a: (i32, i32), b: (i32, i32)) -> i32 {
+    let (dx, dy) = ((a.0 - b.0).abs() * 8, (a.1 - b.1).abs() * 8);
+    if dx < dy {
+        return ((dx * 2) / 5) * dx / dy + dy;
+    }
+    if dx == 0 {
+        return 0;
+    }
+    ((dy * 2) / 5) * dy / dx + dx
+}
 /// Kern 117: so viele Felder bleibt der Stand eines Fernkaempfers innerhalb seiner Schussweite, weil das Ziel weiterlaeuft - STARTWERT, nicht gemessen
 const FERN_SPIEL: f64 = 2.0;
 const RICHTUNG: [(u8, i32, i32); 8] =
@@ -346,6 +360,8 @@ pub struct Lage {
     pub eigene: Vec<(i32, (i32, i32))>,
     /// Kern 120: feindliche Kaempfer an eigenen Gebaeuden -> Wert des wertvollsten bedrohten Gebaeudes
     pub bedrohung: HashMap<i32, f64>,
+    /// Kern 127: feindliche Schuetzen, die gerade auf eine unserer Einheiten zielen (zieleinheit, jeden Takt aus dem Spiel gelesen)
+    pub beschiesst: HashSet<i32>,
 }
 
 #[derive(Clone, Debug)]
@@ -525,11 +541,17 @@ impl<'a, K: Karte> Rechner<'a, K> {
             self.zaehler_feuer += 1;
             let mut q = Vec::new();
             // Kern 65: eine unsichtbare Gruppe (Assassinen) beschiesst keiner, solange kein waehlbarer Feind sie sieht (sicht.py L75)
-            let s2 = self.w.sicht * self.w.sicht;
-            let gesehen = self.w.sicht <= 0.0
-                || self.lage.melder.iter().any(|m| (((m.0 - p.0).pow(2) + (m.1 - p.1).pow(2)) as f64) <= s2);
-            for i in 0..if gesehen { self.lage.schuetzen.len() } else { 0 } {
+            // Kern 127 (Lauf 126 Takt 6664, Daniel 22.11. 17:43): gesehen nach der Abstandsformel des Spiels (abstand_fein, SICHT = sicht x 8
+            // Feinmass), nicht nach Luftlinie. Und: wer schon auf eines unserer Mitglieder zielt, schiesst weiter, bis die Sichtlinie bricht -
+            // ohne Sichtpruefung (Backlog SRE P15 aus dem Code: "einmal beschossen bleibt beschossen bis Sichtlinie gebrochen"); die freie
+            // Linie prueft die Schleife unten fuer jeden Schuetzen
+            let grenze = (self.w.sicht * 8.0).round() as i32;
+            let gesehen = self.w.sicht <= 0.0 || self.lage.melder.iter().any(|m| abstand_fein(*m, p) <= grenze);
+            for i in 0..self.lage.schuetzen.len() {
                 let sch = self.lage.schuetzen[i];
+                if !gesehen && !self.lage.beschiesst.contains(&sch.nr) {
+                    continue;
+                }
                 let Some((r, baender)) = self.w.schuetze.get(&sch.typ) else { continue };
                 // Kern 111 (Lauf 109 Takt 5864 und Lauf 110 Takt 8368: Speertraeger 213 bekam 3000 aus 42 bzw. 45 Feldern, der Plan rechnete
                 // bis 40; gemessen 22.11. in 4 Mio. Spurzeilen: 691 von 729 echten Pfeiltreffern bis 40 Felder, 21 aus 40-45, 17 weiter): die
@@ -1539,7 +1561,15 @@ impl Gruppe {
                 }
             }
         }
-        Lage { schuetzen, haeuser, lord_wert, brand, melder, feinde, sperre: HashSet::new(), nah, platz, zuender, eigene, bedrohung }
+        // Kern 127: wer zielt auf eine unserer Einheiten - jeden Takt neu (sichtbar: der Schuetze dreht sich zum Ziel und schiesst)
+        let unsere: HashSet<i32> = welt.einheiten.iter().filter(|e| e.besitzer as i32 == spieler && e.leben > 0).map(|e| e.nr).collect();
+        let beschiesst = welt
+            .einheiten
+            .iter()
+            .filter(|e| feind(e.besitzer as i32) && e.leben > 0 && w.schuetze.contains_key(&(e.typ as i32)) && unsere.contains(&(e.zieleinheit as i32)))
+            .map(|e| e.nr)
+            .collect();
+        Lage { schuetzen, haeuser, lord_wert, brand, melder, feinde, sperre: HashSet::new(), nah, platz, zuender, eigene, bedrohung, beschiesst }
     }
 
     /// Kern 73: die ganze Welle ist tot - verloren hat sie ihr ganzes Leben l0, vorhergesagt war l0 - rest; das Feuer der Gruppe wird ab jetzt
@@ -2318,6 +2348,26 @@ impl Gruppe {
         hilfe.sort_unstable();
         sig.push(-3);
         sig.extend(hilfe);
+        // Kern 127 (Lauf 126 Takt 6595-6664: die Bogenschuetzen rueckten 1-2 Felder an die Sichtgrenze heran - unter neu_ab_feldern, kein neuer
+        // Plan): eine unsichtbare Gruppe plant neu, sobald ein Melder bis ein Feld vor die Sichtgrenze eines Mitglieds kommt oder sie verlaesst
+        // (wie Kern 107 bei Nahkaempfern: Reichweite + 1)
+        if self.werte.sicht > 0.0 {
+            let grenze = (self.werte.sicht * 8.0).round() as i32 + 8; // ein Feld vor der Sichtgrenze (Feinmass, abstand_fein)
+            let nah_sicht = mitglieder.iter().any(|mm| lage.melder.iter().any(|m| abstand_fein(*m, mm.1) <= grenze));
+            sig.push(-4);
+            sig.push(nah_sicht as i64);
+        }
+        // Kern 127: beginnt oder endet der Beschuss eines Mitglieds (ein Schuetze zielt auf es), wird im selben Takt neu bewertet
+        let ziel_auf_uns: HashSet<i32> = mitglieder.iter().map(|m| m.0).collect();
+        let mut schiesst: Vec<i64> = welt
+            .einheiten
+            .iter()
+            .filter(|e| lage.beschiesst.contains(&e.nr) && ziel_auf_uns.contains(&(e.zieleinheit as i32)))
+            .map(|e| e.nr as i64)
+            .collect();
+        schiesst.sort_unstable();
+        sig.push(-5);
+        sig.extend(schiesst);
         let gezogen = lage.schuetzen.iter().chain(nah.iter()).find(|s| {
             self.plan_orte.get(&s.nr).is_some_and(|o| (o.0 - s.ort.0).abs().max((o.1 - s.ort.1).abs()) > self.werte.neu_ab_feldern)
         });
@@ -2899,7 +2949,7 @@ mod tests {
                 _ => {}
             }
         }
-        (Werte::lesen(&werte_text).unwrap(), Ausschnitt { x0, y0, link, geb }, Lage { schuetzen, haeuser, lord_wert: 0.0, brand: HashSet::new(), melder: Vec::new(), feinde: Vec::new(), sperre: HashSet::new(), nah: Vec::new(), platz: HashMap::new(), zuender: HashSet::new(), eigene: Vec::new(), bedrohung: HashMap::new() }, m, haupt, python)
+        (Werte::lesen(&werte_text).unwrap(), Ausschnitt { x0, y0, link, geb }, Lage { schuetzen, haeuser, lord_wert: 0.0, brand: HashSet::new(), melder: Vec::new(), feinde: Vec::new(), sperre: HashSet::new(), nah: Vec::new(), platz: HashMap::new(), zuender: HashSet::new(), eigene: Vec::new(), bedrohung: HashMap::new(), beschiesst: HashSet::new() }, m, haupt, python)
     }
 
     /// Mess-Werkzeug (Probe 57, Daniel 23:28 "Ja, Seite festlegen"): plant auf einer echten Runde und zeigt je Seite des Hauptziels das
@@ -3398,6 +3448,7 @@ mod tests {
             zuender: HashSet::new(),
             eigene: Vec::new(),
             bedrohung: HashMap::new(),
+            beschiesst: HashSet::new(),
         };
         let mut r = Rechner::neu(&karte, &w, &lage, 2);
         assert_eq!(r.feuer_an(&[], (200, 200), None), 0.0);
@@ -3650,6 +3701,50 @@ mod tests {
         welt.einheiten.push(Einheit { nr: 61, besitzer: 1, typ: 9, x: 125, y: 100, leben: 1000, zustand: 1, ..Default::default() });
         let lage = Gruppe::lage_aus(&welt, &w, 2);
         assert_eq!(Rechner::neu(&karte, &w, &lage, 2).feuer_an(&[], p, None), 0.0, "Arbeiter verraten nicht");
+    }
+
+    /// Kern 127 (Lauf 126 Takt 6664): ein Melder im Schachabstand 20 (Luftlinie 20,1) sieht die unsichtbare Gruppe; kommt er bis 21 Felder heran,
+    /// plant sie neu
+    #[test]
+    fn sicht_im_schachabstand_und_neuplanung_an_der_grenze_kern127() {
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let w = Werte::lesen(&(werte_text() + "sicht 20\nwaehlbar 22\nwaehlbar 24\n")).unwrap();
+        let mut welt = Welt::neu();
+        welt.einheiten.push(bogen(50, 102, 120)); // dx 2, dy 20: abstand_fein 160 (die Grenze), Luftlinie 20,1
+        assert_eq!(abstand_fein((100, 100), (102, 120)), 160);
+        let lage = Gruppe::lage_aus(&welt, &w, 2);
+        assert!(Rechner::neu(&karte, &w, &lage, 2).feuer_an(&[], (100, 100), None) > 0.0, "bei 160 Feinmass gesehen");
+        // einmal beschossen bleibt beschossen: ein Schuetze 30 Felder weg (kein Melder sieht uns) zielt schon auf unser Mitglied 10
+        let mut welt_b = Welt::neu();
+        welt_b.einheiten = vec![Einheit { nr: 10, besitzer: 2, typ: 73, x: 100, y: 100, leben: 12500, zustand: 1, ..Default::default() }];
+        welt_b.einheiten.push(Einheit { zieleinheit: 10, ..bogen(51, 130, 100) });
+        let lage_b = Gruppe::lage_aus(&welt_b, &w, 2);
+        assert!(Rechner::neu(&karte, &w, &lage_b, 2).feuer_an(&[], (100, 100), None) > 0.0, "er zielt schon auf uns - er schiesst weiter");
+        welt_b.einheiten[1].zieleinheit = 0;
+        let lage_c = Gruppe::lage_aus(&welt_b, &w, 2);
+        assert_eq!(Rechner::neu(&karte, &w, &lage_c, 2).feuer_an(&[], (100, 100), None), 0.0, "zielt er nicht, sieht er uns nicht");
+        // die Sichtlinie bricht: eine Mauer zwischen ihm und uns
+        let mut geb = HashMap::new();
+        for y in 90..=110 {
+            geb.insert((115, y), 99);
+        }
+        let karte_m = Test { geb, wand: HashSet::new() };
+        welt_b.einheiten[1].zieleinheit = 10;
+        let mut lage_m = Gruppe::lage_aus(&welt_b, &w, 2);
+        lage_m.haeuser.insert(99, Haus { typ: 25, ort: (115, 90), leben: 1000.0 });
+        assert_eq!(Rechner::neu(&karte_m, &w, &lage_m, 2).feuer_an(&[], (100, 100), None), 0.0, "hinter der Mauer: Linie gebrochen");
+        // Neuplanung: der Melder rueckt von 23 auf 21 Felder heran (2 Felder, unter neu_ab_feldern)
+        let mut welt = Welt::neu();
+        welt.einheiten = vec![Einheit { nr: 10, besitzer: 2, typ: 73, x: 100, y: 100, leben: 12500, zustand: 1, ..Default::default() }];
+        welt.einheiten.push(Einheit { besitzer: 1, ..speer(60, 100, 123) });
+        welt.gebaeude = vec![Gebaeude { nr: 7, besitzer: 1, typ: 19, x: 60, y: 60, leben: 300, ..Default::default() }];
+        let mut g = Gruppe::neu(Werte::lesen(&(werte_text() + "sicht 20\nwaehlbar 22\nwaehlbar 24\neigen 73\n")).unwrap(), 7, 73, 2, 5);
+        let _ = g.takt(&welt, &karte, 1);
+        let (_, l2) = g.takt(&welt, &karte, 2);
+        assert!(!l2.iter().any(|z| z.contains("Plan neu")), "nichts geaendert: kein neuer Plan {:?}", l2);
+        welt.einheiten[1].y = 121;
+        let (_, l3) = g.takt(&welt, &karte, 3);
+        assert!(l3.iter().any(|z| z.contains("Plan neu")), "Melder an der Sichtgrenze: neuer Plan {:?}", l3);
     }
 
     /// Kern 68: eine Gruppe mit folgt_auf geht nicht los, solange vorgaenger_frei falsch ist; eine angreifende Welle meldet am_ziel erst,
