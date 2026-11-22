@@ -544,7 +544,30 @@ impl<'a, K: Karte> Rechner<'a, K> {
                 }
             }
         }
-        best.map_or(m, |(_, f)| f)
+        if let Some((_, f)) = best {
+            return f;
+        }
+        // Kern 140 (Lauf 133: Speertraeger 219 bekam von Takt 4079 bis 7719 183-mal den Laufbefehl auf (180, 330) - Wegnetz 0, am stehenden
+        // Spiel gemessen; bei Zelle 1 hat die Zelle nur dieses eine Feld und die Mitte kam unbesehen zurueck): ohne betretbares Feld in der
+        // Zelle das naechste betretbare Feld im Umkreis sammel_r. Gibt es auch das nicht, bleibt die Mitte - der Waechter haelt dann an
+        for d in 1..=self.w.sammel_r.max(1) {
+            let mut naechst: Option<(i32, (i32, i32))> = None;
+            for dy in -d..=d {
+                for dx in -d..=d {
+                    if dx.abs().max(dy.abs()) != d || !self.feld_betretbar(m.0 + dx, m.1 + dy) {
+                        continue;
+                    }
+                    let q = dx * dx + dy * dy;
+                    if naechst.is_none_or(|(b, _)| q < b) {
+                        naechst = Some((q, (m.0 + dx, m.1 + dy)));
+                    }
+                }
+            }
+            if let Some((_, f)) = naechst {
+                return f;
+            }
+        }
+        m
     }
 
     fn zelle_von(&self, p: (i32, i32)) -> (i32, i32) {
@@ -1484,22 +1507,56 @@ impl<'a, K: Karte> Rechner<'a, K> {
     }
 
     /// Wegpunkte einer Zellfolge: Zellmitten, wo die Richtung wechselt, hoechstens alle wegpunkt_abstand Felder einer
-    pub fn wegpunkte(&self, zellen: &[(i32, i32)]) -> Vec<(i32, i32)> {
+    /// Kern 140 (Lauf 133: Speertraeger 215 bekam bei Zelle 1 Ketten mit 33-39 Wegpunkten, 1-3 Felder auseinander - an jedem Knick des
+    /// feinen Wegs einer; er lief im Zickzack, Daniel 21:18 "laeuft hin und her"): ein Wegpunkt steht nur dort, wo er noetig ist. Vom letzten
+    /// Punkt aus reicht der naechste Abschnitt so weit, wie die gerade Linie dorthin begehbar bleibt und kein Feld gefaehrlicher ist als die
+    /// Wegzellen dazwischen (Feuer, Brand, Nahkaempfer) - hoechstens wegpunkt_abstand Felder. Gilt fuer jedes Raster
+    pub fn wegpunkte(&mut self, zellen: &[(i32, i32)]) -> Vec<(i32, i32)> {
+        let n = zellen.len();
         let mut aus = Vec::new();
-        let mut letzt = None;
-        let mut seit = 0;
-        for i in 1..zellen.len() {
-            let r = (zellen[i].0 - zellen[i - 1].0, zellen[i].1 - zellen[i - 1].1);
-            seit += self.w.zelle;
-            let ende = i + 1 == zellen.len();
-            let knick = i + 1 < zellen.len() && (zellen[i + 1].0 - zellen[i].0, zellen[i + 1].1 - zellen[i].1) != r;
-            if !ende && (knick || seit >= self.w.wegpunkt_abstand) && letzt != Some(zellen[i]) {
-                aus.push(self.ziel_feld(zellen[i]));
-                letzt = Some(zellen[i]);
-                seit = 0;
+        if n < 3 {
+            return aus;
+        }
+        let gefahr: Vec<f64> = zellen.iter().map(|&c| self.kosten_neu(&[], c).max(0.0)).collect();
+        let mut von = 0;
+        while von + 1 < n {
+            let mut weit = von + 1;
+            let mut k = von + 2;
+            while k < n && (k - von) as i32 * self.w.zelle <= self.w.wegpunkt_abstand {
+                // ohne die Zelle, aus der die Einheit gerade herausgeht (Test brand_ist_feuer_je_feld_kern65: die Startzelle brannte am Rand,
+                // damit galt die Linie quer durch den Brand als nicht gefaehrlicher)
+                let grenze = gefahr[von + 1..=k].iter().cloned().fold(0.0, f64::max) + EPS;
+                if self.gerade_frei(self.mitte(zellen[von]), self.mitte(zellen[k]), grenze, k + 1 == n) {
+                    weit = k;
+                }
+                k += 1;
             }
+            if weit + 1 >= n {
+                break; // der Rest geht gerade bis ins Ziel
+            }
+            aus.push(self.ziel_feld(zellen[weit]));
+            von = weit;
         }
         aus
+    }
+
+    /// Kern 140: ist die gerade Linie a -> b Feld fuer Feld betretbar und hoechstens so gefaehrlich wie grenze? ins_ziel: das letzte Feld
+    /// ist das Ziel selbst (Gebaeude, Einheit) und muss nicht betretbar sein
+    fn gerade_frei(&mut self, a: (i32, i32), b: (i32, i32), grenze: f64, ins_ziel: bool) -> bool {
+        let schritte = (b.0 - a.0).abs().max((b.1 - a.1).abs());
+        for i in 1..=schritte {
+            let p = (a.0 + ((b.0 - a.0) * i + schritte / 2 * (b.0 - a.0).signum()) / schritte, a.1 + ((b.1 - a.1) * i + schritte / 2 * (b.1 - a.1).signum()) / schritte);
+            if i == schritte && ins_ziel {
+                break;
+            }
+            if !self.feld_betretbar(p.0, p.1) {
+                return false;
+            }
+            if self.feuer_an(&[], p, None) + self.brand_an(p) + self.nah_an(&[], p) > grenze {
+                return false;
+            }
+        }
+        true
     }
 }
 
@@ -1623,6 +1680,12 @@ pub struct Gruppe {
     /// fuer einen Halt in diesem Takt (lib.rs setzt die Pause des Spiels)
     beschaedigt: HashSet<i32>,
     pub halt_grund: Option<String>,
+    /// Kern 140 (Waechter 1, Daniel 22.11.2026 21:24 "erste Ablehnung = sofort Halt"): Bild der Einheit, als sie ihren Befehl bekam -
+    /// (x, y, Laufziel x, y, Zustand). Sieht sie beim Nachsehen genauso aus und folgt der Kette nicht, hat das Spiel den Befehl verworfen
+    pub bild: HashMap<i32, (i32, i32, i32, i32, i32)>,
+    /// Kern 140, Waechter 3: die letzten Laufziele je Einheit (erstes Laufziel jeder neuen Kette) und wie oft sie auf das vorletzte
+    /// zurueckgesprungen ist (A, B, A). Die Grenze 2 ist eine eigene Wahl (Daniel 21:24 vorgelegt), nicht gemessen
+    pub laufziele: HashMap<i32, (Vec<(i32, i32)>, u32)>,
 }
 
 /// Befehle eines Takts: (Einheit, Kette) - die erste ist ein Auftrag, die weiteren werden angehaengt
@@ -1674,7 +1737,30 @@ impl Gruppe {
         let basis = (werte.eichung, werte.eichung_steht);
         Gruppe { basis, werte, typ, spieler, auftraggeber, haupt, plan: None, signatur: Vec::new(), plan_orte: HashMap::new(), gesehen: HashMap::new(), sammel_fest: None, mitglieder_gesehen: HashMap::new(), naechst: None, phase: Phase::Sammeln,
                  gegeben: HashMap::new(), jagd: 0, heim: None, ruhe_bis: -1, welle: None, naeher: HashMap::new(), sammel_fuer: None, kandidaten: HashSet::new(),
-                 am_ziel: false, mitglieder_zahl: 0, vorgaenger_frei: true, wartet_gemeldet: false, welle_start: None, bereit: false, kann_angreifen: false, gelernt: false, testfehler: false, nur: None, ohne: HashSet::new(), truppe: false, erledigt: false, aufgegeben: false, abwehr: false, leben_vorher: HashMap::new(), brand_seit: HashMap::new(), verlust_plan: 0.0, erwartet_wege: 0.0, da_geprueft: None, neu_erzwingen: HashSet::new(), fern_auftrag: HashMap::new(), schaden_gemeldet: HashSet::new(), beschaedigt: HashSet::new(), halt_grund: None, naeher_t: 0, naeher_ort: (0, 0), sperre: HashSet::new() }
+                 am_ziel: false, mitglieder_zahl: 0, vorgaenger_frei: true, wartet_gemeldet: false, welle_start: None, bereit: false, kann_angreifen: false, gelernt: false, testfehler: false, nur: None, ohne: HashSet::new(), truppe: false, erledigt: false, aufgegeben: false, abwehr: false, leben_vorher: HashMap::new(), brand_seit: HashMap::new(), verlust_plan: 0.0, erwartet_wege: 0.0, da_geprueft: None, neu_erzwingen: HashSet::new(), fern_auftrag: HashMap::new(), schaden_gemeldet: HashSet::new(), beschaedigt: HashSet::new(), halt_grund: None, bild: HashMap::new(), laufziele: HashMap::new(), naeher_t: 0, naeher_ort: (0, 0), sperre: HashSet::new() }
+    }
+
+    /// Kern 140, Waechter 3: merkt das neue Laufziel der Einheit; springt es zurueck auf das vorletzte (A, B, A), zaehlt das und meldet es,
+    /// beim zweiten Mal haelt das Spiel an
+    pub fn laufziel_merken(&mut self, nr: i32, z: (i32, i32), tick: i32) -> Option<String> {
+        let (liste, zurueck) = self.laufziele.entry(nr).or_insert((Vec::new(), 0));
+        if liste.last() == Some(&z) {
+            return None;
+        }
+        let mut zeile = None;
+        if liste.len() >= 2 && liste[liste.len() - 2] == z {
+            *zurueck += 1;
+            let vorher = liste[liste.len() - 1];
+            zeile = Some(format!("gruppe tick {}: Einheit {} - Laufziel springt zurueck auf {:?} (vorher {:?}), zum {}. Mal", tick, nr, z, vorher, zurueck));
+            if *zurueck >= 2 && self.werte.halt && self.halt_grund.is_none() {
+                self.halt_grund = Some(format!("ZIEL SPRINGT Einheit {}: {:?} <-> {:?}", nr, z, vorher));
+            }
+        }
+        liste.push(z);
+        if liste.len() > 4 {
+            liste.remove(0);
+        }
+        zeile
     }
 
     pub fn lage_aus(welt: &Welt, w: &Werte, spieler: i32) -> Lage {
@@ -2871,6 +2957,13 @@ impl Gruppe {
                             self.neu_erzwingen.insert(m.0); // Kern 110
                             log.push(format!("gruppe tick {}: Einheit {} kommt seit {} Takten nicht naeher ({:?}) - neuer Weg zum Sammelpunkt", tick, m.0,
                                              self.werte.neu_nach, m.1));
+                            // Kern 140, Waechter 2 (Daniel 21:24 "lauten alarm es wird instant pausiert du loest das problem nachhaltig";
+                            // Lauf 133: 218 stand von Takt 2040 bis 6117 bei (274, 217), diese Zeile kam 80-mal, ein neuer Befehl nie):
+                            // kein stiller neuer Weg mehr - Halt
+                            if self.werte.halt && self.halt_grund.is_none() {
+                                self.halt_grund = Some(format!("KEIN FORTSCHRITT Einheit {} bei ({}, {}) seit {} Takten, Sammelpunkt {:?}", m.0, m.1 .0, m.1 .1,
+                                                               self.werte.neu_nach, sammel));
+                            }
                         }
                         // Kern 64: der Weg zum Sammelpunkt um das Feuer herum, je Mitglied von seinem Ort - nicht mehr ein Laufbefehl auf geradem Weg
                         let kette = match self.gegeben.get(&m.0) {
@@ -2944,6 +3037,11 @@ impl Gruppe {
                                     log.push(format!("gruppe tick {}: Welle kommt seit {} Takten nicht naeher (Mitte {:?}, {} Felder) - sperrt {:?}, plant neu",
                                                      tick, tick - self.naeher_t, mitte, d, neu));
                                     self.sperre.extend(neu);
+                                    // Kern 140, Waechter 2: auch hier Halt statt nur Sperren und Neuplanen
+                                    if self.werte.halt && self.halt_grund.is_none() {
+                                        self.halt_grund = Some(format!("KEIN FORTSCHRITT Welle bei ({}, {}) seit {} Takten, {} Felder vor dem Ziel", mitte.0,
+                                                                       mitte.1, tick - self.naeher_t, d));
+                                    }
                                 }
                                 self.naeher_t = tick;
                                 self.naeher_ort = mitte;
@@ -3066,6 +3164,17 @@ impl Gruppe {
                     let steht = tick - t >= self.werte.neu_nach && e.is_some_and(|e| Buch::untaetig(e.zustand as i32, kette[0].art));
                     if abweg {
                         let e = e.unwrap();
+                        // Kern 140, Waechter 1: nichts an der Einheit hat sich seit dem Befehl geaendert - das Spiel hat ihn verworfen
+                        // (Lauf 133: 219 stand 3.640 Takte bei (192, 342), der Kern schickte 183-mal dasselbe). Kein "noch einmal": Halt
+                        let jetzt = (e.x, e.y, e.laufx as i32, e.laufy as i32, e.zustand as i32);
+                        if self.bild.get(&nr) == Some(&jetzt) {
+                            let was = kette.first().map_or(String::new(), |a| format!("{:?}", a));
+                            log.push(format!("gruppe tick {}: BEFEHL ABGELEHNT - Einheit {} bei ({}, {}) nahm {} nicht an (Laufziel weiter ({}, {}), Zustand {})",
+                                             tick, nr, e.x, e.y, was, e.laufx, e.laufy, e.zustand));
+                            if self.werte.halt && self.halt_grund.is_none() {
+                                self.halt_grund = Some(format!("BEFEHL ABGELEHNT Einheit {} bei ({}, {}): {}", nr, e.x, e.y, was));
+                            }
+                        }
                         log.push(format!("gruppe tick {}: Einheit {} laeuft nach ({}, {}) statt der Kette - noch einmal", tick, nr, e.laufx, e.laufy));
                     }
                     (abweg || steht, true)
@@ -3073,6 +3182,15 @@ impl Gruppe {
             };
             if neu {
                 self.gegeben.insert(nr, (kette.clone(), tick));
+                if let Some(e) = e {
+                    self.bild.insert(nr, (e.x, e.y, e.laufx as i32, e.laufy as i32, e.zustand as i32)); // Kern 140: Bild beim Befehl
+                }
+                // Kern 140, Waechter 3: springt das Laufziel zurueck auf das vorletzte (A, B, A), zaehlt das; beim zweiten Mal Halt
+                if let Some(z) = kette.first().filter(|a| a.art == LAUF).map(|a| (a.a, a.b)) {
+                    if let Some(zeile) = self.laufziel_merken(nr, z, tick) {
+                        log.push(zeile);
+                    }
+                }
                 // noch einmal: ab dem Wegpunkt, der vor der Einheit liegt - nie zurueck an den Anfang (Probe 47)
                 let gesendet = match (erzwingen && !zwang, e) {
                     (true, Some(e)) => ab_hier(&kette, (e.x, e.y), self.werte.sammel_r, ziel_ort.map(|z| z.0)),
@@ -3615,6 +3733,144 @@ mod tests {
     }
 
     #[test]
+    fn wegpunkte_nur_wo_noetig_auch_bei_zelle_1_lauf133_kern140() {
+        // Lauf 133: Speertraeger 215 bekam bei Zelle 1 Ketten mit 33-39 Wegpunkten (jeder Knick des feinen Wegs). Auf freiem Feld ohne
+        // Gefahr darf nur der Hoechstabstand Wegpunkte erzeugen - und die Zahl haengt nicht am Raster
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let welt = Welt::neu();
+        let mut zahl = Vec::new();
+        for z in [4, 1] {
+            let mut w = Werte::lesen(&werte_text()).unwrap();
+            w.zelle = z;
+            let lage = Gruppe::lage_aus(&welt, &w, 2);
+            let mut r = Rechner::neu(&karte, &w, &lage, 2);
+            let kette = r.laufkette((100, 100), (160, 123));
+            let felder = 60;
+            assert!(kette.len() <= (felder / w.wegpunkt_abstand as usize) + 2, "Zelle {}: {} Wegpunkte fuer {} Felder: {:?}", z, kette.len(), felder, kette);
+            zahl.push(kette.len());
+        }
+        assert!(zahl[1] <= zahl[0] + 1, "Zelle 1 braucht nicht mehr Wegpunkte als Zelle 4: {:?}", zahl);
+        // eine Wand quer im Weg: der Wegpunkt an ihrem Ende bleibt (die gerade Linie ginge durch die Wand)
+        // lang genug, dass der Weg eng um ihre Spitze muss - dort wuerde eine gerade Abkuerzung die Wand schneiden (Negativlauf 4)
+        // (die Wand muss in den Suchrahmen passen: rand 30 um Start und Ziel)
+        let wand: HashSet<(i32, i32)> = (75..=125).map(|y| (130, y)).collect();
+        let karte2 = Test { geb: HashMap::new(), wand: wand.clone() };
+        let mut w = Werte::lesen(&werte_text()).unwrap();
+        w.zelle = 1;
+        let lage = Gruppe::lage_aus(&welt, &w, 2);
+        let mut r = Rechner::neu(&karte2, &w, &lage, 2);
+        let kette = r.laufkette((100, 100), (160, 100));
+        let mut weg = vec![(100, 100)];
+        weg.extend(kette.iter().map(|a| (a.a, a.b)));
+        for p in weg.windows(2) {
+            let (mut x, mut y) = p[0];
+            while (x, y) != p[1] {
+                x += (p[1].0 - x).signum();
+                y += (p[1].1 - y).signum();
+                assert!(!wand.contains(&(x, y)), "Linie {:?} -> {:?} geht durch die Wand: {:?}", p[0], p[1], kette);
+            }
+        }
+        assert!(kette.len() >= 2, "um die Wand braucht es Wegpunkte: {:?}", kette);
+    }
+
+    #[test]
+    fn kein_fortschritt_haelt_an_lauf133_kern140() {
+        // Lauf 133: 218 stand 4.000 Takte 6 Felder vor dem Sammelpunkt, "neuer Weg" kam 80-mal. Waechter 2: wer laeuft (das Spiel nimmt den
+        // Befehl an, das Laufziel stimmt) und trotzdem nicht naeher kommt, haelt das Spiel an - ohne Waechter 1 (der Befehl wirkt ja)
+        let mut w = Werte::lesen(&(werte_text() + "halt 1
+")).unwrap();
+        w.nachsehen = 20;
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let mut welt = Welt::neu();
+        welt.einheiten = vec![speer(10, 100, 100), speer(11, 100, 101)];
+        welt.gebaeude = vec![Gebaeude { nr: 7, besitzer: 1, typ: 19, x: 200, y: 200, leben: 300, ..Default::default() }];
+        let mut g = Gruppe::neu(w, 7, 24, 2, 5);
+        let mut halt = None;
+        for t in 1..400 {
+            let (b, _) = g.takt(&welt, &karte, t);
+            // die Einheiten uebernehmen das Laufziel, treten aber auf der Stelle (Zustand wechselt, damit es kein "abgelehnt" ist)
+            for (nr, kette, _) in &b {
+                if let (Some(e), Some(a)) = (welt.einheiten.iter_mut().find(|e| e.nr == *nr), kette.first()) {
+                    if a.art == LAUF {
+                        e.laufx = a.a as _;
+                        e.laufy = a.b as _;
+                        e.zustand = 101;
+                    }
+                }
+            }
+            if let Some(x) = g.halt_grund.take() {
+                halt = Some((t, x));
+                break;
+            }
+        }
+        let (_, grund) = halt.expect("Stillstand haelt an");
+        assert!(grund.contains("KEIN FORTSCHRITT"), "{}", grund);
+    }
+
+    #[test]
+    fn laufziel_springt_hin_und_her_haelt_an_kern140() {
+        // Waechter 3: dasselbe Mitglied bekommt A, B, A, B als Laufziel - beim zweiten Sprung zurueck Halt (Grenze 2: eigene Wahl)
+        let w = Werte::lesen(&(werte_text() + "halt 1
+")).unwrap();
+        let mut g = Gruppe::neu(w, 7, 24, 2, 5);
+        let (a, b) = ((120, 100), (100, 120));
+        let mut halt = None;
+        for (i, k) in [a, b, a, b, a].iter().enumerate() {
+            g.laufziel_merken(10, *k, i as i32 + 1);
+            if let Some(x) = g.halt_grund.take() {
+                halt = Some((i, x));
+                break;
+            }
+        }
+        let (i, grund) = halt.expect("Hin und Her haelt an");
+        assert!(grund.contains("ZIEL SPRINGT Einheit 10") && i == 3, "Schritt {}: {}", i, grund);
+    }
+
+    #[test]
+    fn abgelehnter_befehl_haelt_sofort_an_lauf133_kern140() {
+        // Lauf 133: 219 bekam 183-mal denselben Laufbefehl und stand 3.640 Takte unveraendert. Waechter 1 (Daniel 21:24 "erste Ablehnung =
+        // sofort Halt"): sieht die Einheit beim Nachsehen genauso aus wie beim Befehl und folgt ihm nicht, haelt das Spiel an
+        let mut w = Werte::lesen(&(werte_text() + "halt 1
+")).unwrap();
+        w.nachsehen = 20;
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let mut welt = Welt::neu();
+        welt.einheiten = vec![speer(10, 100, 100)];
+        welt.gebaeude = vec![Gebaeude { nr: 7, besitzer: 1, typ: 19, x: 200, y: 200, leben: 300, ..Default::default() }];
+        let mut g = Gruppe::neu(w, 7, 24, 2, 5);
+        let mut halt = None;
+        for t in 1..60 {
+            g.takt(&welt, &karte, t);
+            if let Some(x) = g.halt_grund.take() {
+                halt = Some((t, x));
+                break;
+            }
+        }
+        let (t, grund) = halt.expect("ein Befehl ohne jede Wirkung haelt an");
+        assert!(grund.contains("BEFEHL ABGELEHNT Einheit 10"), "{}", grund);
+        assert!(t <= 1 + 20 + 2, "beim ersten Nachsehen, nicht erst nach vielen Wiederholungen: Takt {}", t);
+        // Gegenstueck: die Einheit nimmt den Befehl an (laeuft los) - kein Halt
+        let mut w2 = Werte::lesen(&(werte_text() + "halt 1
+")).unwrap();
+        w2.nachsehen = 20;
+        let mut g2 = Gruppe::neu(w2, 7, 24, 2, 5);
+        for t in 1..60 {
+            let (b, _) = g2.takt(&welt, &karte, t);
+            for (nr, kette, _) in &b {
+                if let (Some(e), Some(a)) = (welt.einheiten.iter_mut().find(|e| e.nr == *nr), kette.first()) {
+                    if a.art == LAUF {
+                        e.laufx = a.a as _;
+                        e.laufy = a.b as _;
+                        e.x += (a.a - e.x).signum();
+                        e.y += (a.b - e.y).signum();
+                    }
+                }
+            }
+            assert!(g2.halt_grund.is_none(), "Takt {}: {:?}", t, g2.halt_grund);
+        }
+    }
+
+    #[test]
     fn stand_bleibt_auch_nah_am_sammelpunkt_lauf132_kern139() {
         // Lauf 132 Takt 4829: 218 am Sammelpunkt (218, 233), Kette nur [Stand, Angriff auf 100] - der Stand fiel weg, weil er naeher als
         // sammel_r lag; das Spiel stellte 218 an (218, 230), 2 Felder neben Arbeiter 277
@@ -3677,7 +3933,7 @@ mod tests {
         let karte = Test { geb: HashMap::new(), wand: wand.clone() };
         let welt = Welt::neu();
         let lage = Gruppe::lage_aus(&welt, &w, 2);
-        let r = Rechner::neu(&karte, &w, &lage, 2);
+        let mut r = Rechner::neu(&karte, &w, &lage, 2);
         let zellen: Vec<(i32, i32)> = (0..=6).map(|i| (43 + i, 63 + i)).chain((50..=56).map(|x| (x, 69))).collect();
         let wp = r.wegpunkte(&zellen);
         assert!(!wp.is_empty());
@@ -3687,12 +3943,24 @@ mod tests {
         let f = r.ziel_feld((49, 69));
         assert!(!wand.contains(&f) && (196..=199).contains(&f.0) && (276..=279).contains(&f.1), "{:?}", f);
         assert_eq!((f.0 - 198).abs().max((f.1 - 278).abs()), 1, "das naechste freie Feld zur Mitte: {:?}", f);
-        // freie Zelle: weiter die Mitte; ganz zu: die Mitte (kein besseres Feld)
+        // freie Zelle: weiter die Mitte
         assert_eq!(r.ziel_feld((10, 10)), (42, 42));
+        // Kern 140 (Lauf 133, Speertraeger 219 auf dem unbetretbaren Feld (180, 330)): ist die ganze Zelle zu, das naechste betretbare Feld
+        // im Umkreis sammel_r - nie mehr die unbetretbare Mitte
         let zu: HashSet<(i32, i32)> = (36..=43).flat_map(|x| (36..=43).map(move |y| (x, y))).collect();
         let karte2 = Test { geb: HashMap::new(), wand: zu };
         let r2 = Rechner::neu(&karte2, &w, &lage, 2);
-        assert_eq!(r2.ziel_feld((10, 10)), (42, 42));
+        assert_eq!(r2.ziel_feld((10, 10)), (44, 42));
+        // Zelle 1 wie in Lauf 133: das eine Feld der Zelle ist zu - das Nachbarfeld
+        let mut w1 = w.clone();
+        w1.zelle = 1;
+        let karte3 = Test { geb: HashMap::new(), wand: [(180, 330)].into_iter().collect() };
+        let f1 = Rechner::neu(&karte3, &w1, &lage, 2).ziel_feld((180, 330));
+        assert!(f1 != (180, 330) && (f1.0 - 180).abs().max((f1.1 - 330).abs()) == 1, "{:?}", f1);
+        // weit und breit kein betretbares Feld: die Mitte bleibt (dann haelt der Waechter an)
+        let alles_zu: HashSet<(i32, i32)> = (20..=64).flat_map(|x| (20..=64).map(move |y| (x, y))).collect();
+        let karte4 = Test { geb: HashMap::new(), wand: alles_zu };
+        assert_eq!(Rechner::neu(&karte4, &w, &lage, 2).ziel_feld((10, 10)), (42, 42));
     }
 
     #[test]
@@ -5361,6 +5629,11 @@ nah_reichweite 10
             welt.einheiten[0].leben -= 75;
             g.takt(&welt, &karte, t);
             if let Some(x) = g.halt_grund.take() {
+                // Kern 140: in dieser Testwelt bewegt sich keine Einheit - der Waechter "Befehl abgelehnt" meldet das zu Recht; hier
+                // geht es um die Brand-Frist
+                if x.contains("BEFEHL ABGELEHNT") {
+                    continue;
+                }
                 halt = Some((t, x));
                 break;
             }
@@ -5399,7 +5672,8 @@ nah_reichweite 10
         g.schaden_gemeldet.clear();
         welt.einheiten[0].leben -= 300;
         let (_b, l6) = g.takt(&welt, &karte, t + 1);
-        assert!(!l6.iter().any(|z| z.contains("UNERWARTETER")) && g.halt_grund.is_none(), "neu gezaehlt: {:?}", l6);
+        // Kern 140: die Testwelt steht still - die Waechter "Befehl abgelehnt"/"kein Fortschritt" melden das zu Recht; hier zaehlt nur der Schaden
+        assert!(!l6.iter().any(|z| z.contains("UNERWARTETER")) && g.halt_grund.as_ref().is_none_or(|x| !x.contains("UNERWARTETER")), "neu gezaehlt: {:?} {:?}", l6, g.halt_grund);
     }
 
     /// Kern 108 (Lauf 108 Takt 3425): mit Spielraum 25 % haelt 600 bei 500 vorhergesagt nicht an, 700 schon; Vorhersage 0 bleibt streng

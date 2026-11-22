@@ -286,3 +286,30 @@ gemessen); der erste Plan je Takt (112 ms) traegt die Sichtlinien und das Feuer 
   Treffer beider im selben Takt 15306.
 - Offen (Daniel 21:11): Tempo je Gelaendeart (Pech, Sumpf) ist im Kern nicht drin; Verfolgung (Arbeiter laufen hinterher bzw. zu
   ihrem Arbeitsfeld - das Laufziel steht im Lagebild) auch nicht. ARBEITER_R 5 bleibt als Spielraum dafuer, bis das gebaut ist.
+
+## Lauf 133 (22.11. 21:16) - Kern 139, Halt Takt 7737 - und Kern 140: Waechter statt Einzel-Fixes
+
+Daniel 21:18 "der eine speertraeger links macht halt literally nichts mehr und der daneben laeuft hin und her ausserdem ruckelt das spiel";
+21:20 "was ist jetzt die loesung dass solche bugs bei einheiten nie wieder passieren?"; 21:24 "ja und einen lauten alarm es wird instant
+pausiert du loest das problem nachhaltig ... [Pruefstand] bisher dein staerkster punkt"; "Ja, so bauen".
+Gemessen (Kern-Log ab 1644834, Spur ab 9958461, Wegkarte am stehenden Spiel bei Takt 7737):
+- Rechenzeit: hoechstens 571 ms in einem Aufruf (Takt 7414), Mittel 11 ms; ein Spieltakt dauerte im Lauf im Mittel 11 ms (takt_ms_mittel) -
+  das Spiel laeuft im Lauf ungebremst, ein fester "Spieltakt" als Mass fuer Waechter 4 existiert so nicht. OFFEN, Frage an Daniel.
+- Speertraeger 219: von Takt 4079 bis 7719 183-mal derselbe Laufbefehl auf (180, 330); das Feld hat Wegnetz 0 und Gebiet 0 (unbetretbar).
+  219 stand unveraendert bei (192, 342). Ursache: ziel_feld gab ohne betretbares Feld in der Zelle die Mitte zurueck - bei Zelle 1 hat die
+  Zelle nur dieses eine Feld.
+- Speertraeger 218: von Takt 2040 bis 6117 bei (274, 217), 6 Felder vor dem Sammelpunkt (280, 211) (begehbar, Wegnetz 255); "kommt seit 50
+  Takten nicht naeher - neuer Weg" 80-mal, ein neuer Befehl nie. Ursache OFFEN (Feld (274, 217) hat Wegnetz 30). Dieselbe Meldung kam in
+  Lauf 131 (Raster 4) 142-mal, Lauf 132 105-mal, Lauf 133 178-mal - das Problem ist aelter als Raster 1.
+- Speertraeger 215: Ketten mit 33-39 Wegpunkten, 1-3 Felder auseinander (wegpunkte setzte an jeden Knick des feinen Wegs einen).
+  Meine Vermutung "Sammelpunkt springt" war falsch.
+Kern 140:
+- ziel_feld: ohne betretbares Feld in der Zelle das naechste betretbare im Umkreis sammel_r.
+- wegpunkte: ein Wegpunkt nur dort, wo die gerade Linie zum naechsten Punkt nicht betretbar oder gefaehrlicher ist als die Wegzellen
+  dazwischen; hoechstens wegpunkt_abstand. Gilt fuer jedes Raster.
+- Waechter 1 BEFEHL ABGELEHNT: Einheit sieht beim Nachsehen aus wie beim Befehl und folgt nicht -> Halt (beim ersten Mal).
+- Waechter 2 KEIN FORTSCHRITT: Einheit bzw. Welle kommt neu_nach Takte nicht naeher -> Halt (vorher: still neuer Weg / Sperre).
+- Waechter 3 ZIEL SPRINGT: Laufziel springt zum zweiten Mal zurueck aufs vorletzte -> Halt. Die Grenze 2 ist eine eigene Wahl.
+- Tests: 152 gruen; Negativlaeufe 1-5 in data/research/sichtformel_20261122/negativlauf_kern134.txt (4 und 4b waren hohl bzw. am
+  Testaufbau gescheitert, 4c greift). Nebenfund: laufkette gibt ohne Weg einen geraden Laufbefehl durchs Hindernis zurueck - OFFEN.
+Offen: Waechter 4 (Rechenzeit), Pruefstand im Sandkasten als Tor vor jedem Lauf, Ursache 218, Gelaende-Tempo, Verfolgung.

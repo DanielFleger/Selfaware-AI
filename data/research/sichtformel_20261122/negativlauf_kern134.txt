@@ -24,3 +24,29 @@ Kern 139 Negativlauf (Stand faellt wieder in sammel_r weg):
 test gruppe::tests::gebaeudeangriff_ohne_zielgebaeude_folgt_und_nachschieben_geht_nie_zurueck ... FAILED
 test gruppe::tests::stand_bleibt_auch_nah_am_sammelpunkt_lauf132_kern139 ... FAILED
 test result: FAILED. 146 passed; 2 failed; 4 ignored; 0 measured; 0 filtered out; finished in 0.40s
+Kern 140 Negativlauf 1 (Waechter 'Befehl abgelehnt' aus):
+test gruppe::tests::abgelehnter_befehl_haelt_sofort_an_lauf133_kern140 ... FAILED
+test result: FAILED. 148 passed; 1 failed; 4 ignored; 0 measured; 0 filtered out; finished in 0.39s
+Kern 140 Negativlauf 2 (Zielfeld-Suche im Umkreis aus):
+test gruppe::tests::wegpunkt_nie_auf_gesperrtem_feld_probe53 ... FAILED
+test result: FAILED. 148 passed; 1 failed; 4 ignored; 0 measured; 0 filtered out; finished in 0.38s
+error: test failed, to rerun pass `--lib`
+Kern 140 Negativlauf 3 (gerade Linie gilt nie als frei = Wegpunkt an jeder Zelle):
+test gruppe::tests::wegpunkte_nur_wo_noetig_auch_bei_zelle_1_lauf133_kern140 ... FAILED
+test result: FAILED. 149 passed; 1 failed; 4 ignored; 0 measured; 0 filtered out; finished in 0.40s
+error: test failed, to rerun pass `--lib`
+Kern 140 Negativlauf 4 (gerade Linie prueft die Begehbarkeit nicht):
+test result: ok. 150 passed; 0 failed; 4 ignored; 0 measured; 0 filtered out; finished in 0.39s
+Kern 140 Negativlauf 4b (Begehbarkeit nicht geprueft, Wand 60..140):
+test gruppe::tests::wegpunkte_nur_wo_noetig_auch_bei_zelle_1_lauf133_kern140 ... FAILED
+test result: FAILED. 149 passed; 1 failed; 4 ignored; 0 measured; 0 filtered out; finished in 0.38s
+error: test failed, to rerun pass `--lib`
+Kern 140 Negativlauf 4c (Begehbarkeit nicht geprueft, Wand 75..125):
+test gruppe::tests::wegpunkte_nur_wo_noetig_auch_bei_zelle_1_lauf133_kern140 ... FAILED
+test result: FAILED. 149 passed; 1 failed; 4 ignored; 0 measured; 0 filtered out; finished in 0.39s
+error: test failed, to rerun pass `--lib`
+Kern 140 Negativlauf 5 (Waechter 2 und 3 setzen keinen Halt):
+test gruppe::tests::laufziel_springt_hin_und_her_haelt_an_kern140 ... FAILED
+test gruppe::tests::kein_fortschritt_haelt_an_lauf133_kern140 ... FAILED
+test result: FAILED. 150 passed; 2 failed; 4 ignored; 0 measured; 0 filtered out; finished in 0.38s
+error: test failed, to rerun pass `--lib`
