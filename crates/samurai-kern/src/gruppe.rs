@@ -1178,6 +1178,11 @@ impl<'a, K: Karte> Rechner<'a, K> {
     /// Wegsuche (Feuer je Feld, wie der Angriffsweg), am Ende das Ziel selbst. Vorher gingen Sammeln und Rueckzug als ein einziger Laufbefehl:
     /// das Spiel nahm den geraden Weg, Sklave 264 lief von (267, 283) mitten durch die Bogenschuetzen zum Sammelpunkt und starb (Takt 7964)
     pub fn laufkette(&mut self, start: (i32, i32), ziel: (i32, i32)) -> Vec<Auftrag> {
+        self.laufkette_schaden(start, ziel).0
+    }
+
+    /// Kern 124: die Laufkette und der Schaden, den ein Kopf auf diesem Weg erwartet (Feuer und Brand je Zelle, Startort seit Kern 121)
+    pub fn laufkette_schaden(&mut self, start: (i32, i32), ziel: (i32, i32)) -> (Vec<Auftrag>, f64) {
         // Rahmen der Suche: rand plus die groesste Reichweite der Schuetzen (aus den Spielwerten) - sonst kann der Weg das Feuer nicht
         // verlassen (Test kern64: Reichweite 40, rand 30, der Umweg blieb im Feuer)
         let reich = self.lage.schuetzen.iter().filter_map(|s| self.w.schuetze.get(&s.typ).map(|x| x.0.ceil() as i32)).max().unwrap_or(0);
@@ -1196,12 +1201,12 @@ impl<'a, K: Karte> Rechner<'a, K> {
         self.koepfe = 1.0;
         self.zuendet = false;
         let zz = self.zelle_von(ziel);
-        let mut kette: Vec<Auftrag> = match self.weg_zu(&[], start, &[zz], 0.0) {
-            Some((zellen, _, _)) => self.wegpunkte(&zellen).into_iter().map(|p| Auftrag { art: LAUF, a: p.0, b: p.1 }).collect(),
-            None => Vec::new(),
+        let (mut kette, schaden): (Vec<Auftrag>, f64) = match self.weg_zu(&[], start, &[zz], 0.0) {
+            Some((zellen, _, s)) => (self.wegpunkte(&zellen).into_iter().map(|p| Auftrag { art: LAUF, a: p.0, b: p.1 }).collect(), s),
+            None => (Vec::new(), 0.0),
         };
         kette.push(Auftrag { art: LAUF, a: ziel.0, b: ziel.1 });
-        kette
+        (kette, schaden)
     }
 
     /// Wegpunkte einer Zellfolge: Zellmitten, wo die Richtung wechselt, hoechstens alle wegpunkt_abstand Felder einer
@@ -1329,6 +1334,8 @@ pub struct Gruppe {
     brand_seit: HashMap<i32, i32>,
     /// Kern 104: Leben, das die Gruppe seit dem laufenden Plan verloren hat
     verlust_plan: f64,
+    /// Kern 124: ohne Plan der Schaden, den die gegebenen Wege (Rueckzug, Stand der Fernkaempfer) erwarten lassen
+    erwartet_ohne_plan: f64,
     /// Kern 109: fuer welche Anwesenden zuletzt geprueft wurde, ob ihr Plan allein ohne Tote aufgeht (Nummern, Ergebnis, Rest-Leben)
     da_geprueft: Option<(Vec<i32>, bool, f64)>,
     /// Kern 110 (Fehler-Auge Lauf 109: Speertraeger 217 stand 2194 Takte am Wegpunkt (274, 218) - 44-mal "kommt nicht naeher - neuer Weg",
@@ -1389,7 +1396,7 @@ impl Gruppe {
         let basis = (werte.eichung, werte.eichung_steht);
         Gruppe { basis, werte, typ, spieler, auftraggeber, haupt, plan: None, signatur: Vec::new(), plan_orte: HashMap::new(), gesehen: HashMap::new(), sammel_fest: None, mitglieder_gesehen: HashMap::new(), naechst: None, phase: Phase::Sammeln,
                  gegeben: HashMap::new(), jagd: 0, heim: None, ruhe_bis: -1, welle: None, naeher: HashMap::new(), sammel_fuer: None, kandidaten: HashSet::new(),
-                 am_ziel: false, mitglieder_zahl: 0, vorgaenger_frei: true, wartet_gemeldet: false, welle_start: None, bereit: false, kann_angreifen: false, gelernt: false, testfehler: false, nur: None, ohne: HashSet::new(), truppe: false, erledigt: false, aufgegeben: false, abwehr: false, leben_vorher: HashMap::new(), brand_seit: HashMap::new(), verlust_plan: 0.0, da_geprueft: None, neu_erzwingen: HashSet::new(), fern_auftrag: HashMap::new(), schaden_gemeldet: HashSet::new(), beschaedigt: HashSet::new(), halt_grund: None, naeher_t: 0, naeher_ort: (0, 0), sperre: HashSet::new() }
+                 am_ziel: false, mitglieder_zahl: 0, vorgaenger_frei: true, wartet_gemeldet: false, welle_start: None, bereit: false, kann_angreifen: false, gelernt: false, testfehler: false, nur: None, ohne: HashSet::new(), truppe: false, erledigt: false, aufgegeben: false, abwehr: false, leben_vorher: HashMap::new(), brand_seit: HashMap::new(), verlust_plan: 0.0, erwartet_ohne_plan: 0.0, da_geprueft: None, neu_erzwingen: HashSet::new(), fern_auftrag: HashMap::new(), schaden_gemeldet: HashSet::new(), beschaedigt: HashSet::new(), halt_grund: None, naeher_t: 0, naeher_ort: (0, 0), sperre: HashSet::new() }
     }
 
     pub fn lage_aus(welt: &Welt, w: &Werte, spieler: i32) -> Lage {
@@ -1562,10 +1569,11 @@ impl Gruppe {
     /// aeussersten Band, Nahkaempfer, Brand); wer weit weg ist oder in Gefahr steht, laeuft hin, in Gefahr erzwungen. Feldweise Funktion,
     /// weil der Rechner die Werte der Gruppe leiht
     fn sicher_warten<K: Karte>(heim: &mut Option<(i32, i32)>, gegeben: &mut HashMap<i32, (Vec<Auftrag>, i32)>, werte: &Werte, r: &mut Rechner<K>,
-                               alle: &[(i32, (i32, i32), f64)], tick: i32, log: &mut Vec<String>) -> Befehle {
+                               alle: &[(i32, (i32, i32), f64)], tick: i32, log: &mut Vec<String>) -> (Befehle, f64) {
         let mut befehle = Vec::new();
+        let mut erwartet = 0.0; // Kern 124
         if alle.is_empty() {
-            return befehle;
+            return (befehle, erwartet);
         }
         if heim.is_none() {
             let n = alle.len() as i32;
@@ -1579,19 +1587,20 @@ impl Gruppe {
         if let Some(n) = Self::heim_neu(*heim, r, werte.sammel_abstand, werte.sammel_r, tick, log) {
             *heim = Some(n);
         }
-        let Some(h) = *heim else { return befehle };
+        let Some(h) = *heim else { return (befehle, erwartet) };
         let ziel = Auftrag { art: LAUF, a: h.0, b: h.1 };
         for m in alle {
             let gefahr = r.brand_an(m.1) > 0.0 || r.sammel_gefahr(&[], m.1);
             let weit = (m.1 .0 - h.0).abs().max((m.1 .1 - h.1).abs()) > werte.sammel_r;
             let schon = gegeben.get(&m.0).is_some_and(|(k, t)| k.last() == Some(&ziel) && (!gefahr || tick - t < werte.neu_nach));
             if (weit || gefahr) && !schon {
-                let kette = r.laufkette(m.1, h);
+                let (kette, s) = r.laufkette_schaden(m.1, h);
+                erwartet += s;
                 gegeben.insert(m.0, (kette.clone(), tick));
                 befehle.push((m.0, kette, gefahr));
             }
         }
-        befehle
+        (befehle, erwartet)
     }
 
     /// Kern 117: Stand fuer einen Fernkaempfer bei ort gegen ein Ziel bei z - sein eigener Ort, wenn er schon in Reichweite und sicher steht,
@@ -1636,8 +1645,9 @@ impl Gruppe {
     #[allow(clippy::too_many_arguments)]
     fn fern_takt<K: Karte>(heim: &mut Option<(i32, i32)>, gegeben: &mut HashMap<i32, (Vec<Auftrag>, i32)>,
                            auftrag: &mut HashMap<i32, (i32, (i32, i32), i32)>, werte: &Werte, karte: &K, lage: &Lage, welt: &Welt, spieler: i32,
-                           alle: &[(i32, (i32, i32), f64)], tick: i32, log: &mut Vec<String>) -> Befehle {
+                           alle: &[(i32, (i32, i32), f64)], tick: i32, log: &mut Vec<String>) -> (Befehle, f64) {
         let mut r = Rechner::neu(karte, werte, lage, spieler);
+        let mut erwartet = 0.0; // Kern 124: Schaden der Wege zum Stand
         let luft = |a: (i32, i32), b: (i32, i32)| (((a.0 - b.0).pow(2) + (a.1 - b.1).pow(2)) as f64).sqrt();
         let haus: HashMap<i32, i32> = welt.gebaeude.iter().map(|g| (g.nr, g.typ as i32)).collect();
         let ziele: Vec<(i32, i32, (i32, i32), f64)> = welt
@@ -1702,7 +1712,13 @@ impl Gruppe {
             if schon {
                 continue;
             }
-            let mut kette = if stand == m.1 { Vec::new() } else { r.laufkette(m.1, stand) };
+            let mut kette = if stand == m.1 {
+                Vec::new()
+            } else {
+                let (k, s) = r.laufkette_schaden(m.1, stand);
+                erwartet += s;
+                k
+            };
             kette.push(angriff);
             if neu || gefahr {
                 log.push(format!("gruppe tick {}: Fernkampf - Einheit {} -> Ziel {} (Art {}, Wert {:.0}) vom Stand ({}, {}), {:.0} Felder{}", tick, m.0,
@@ -1712,9 +1728,11 @@ impl Gruppe {
             befehle.push((m.0, kette, gefahr));
         }
         if !ohne_ziel.is_empty() {
-            befehle.extend(Self::sicher_warten(heim, gegeben, werte, &mut r, &ohne_ziel, tick, log));
+            let (b, s) = Self::sicher_warten(heim, gegeben, werte, &mut r, &ohne_ziel, tick, log);
+            befehle.extend(b);
+            erwartet += s;
         }
-        befehle
+        (befehle, erwartet)
     }
 
     /// Kern 123: eine Truppe dieser Gruppe auf das Ziel ziel (Gebaeude positiv, Abwehr einer Einheit negativ, Kern 120) mit den Mitgliedern nrs -
@@ -2042,7 +2060,9 @@ impl Gruppe {
         // Plan - die Pruefung ist also eher zu milde als zu streng
         // Kern 114 (Lauf 112 Takt 5158: Assassine 202 starb nach 256 Takten Nahkampf - ihre Gruppe hatte keinen Plan, der Halt verglich nichts):
         // ohne Plan sagt die Gruppe 0 Schaden voraus - jeder Verlust ist unerwartet
-        let vorhergesagt = Some(self.plan.as_ref().map_or(0.0, |p| p.schritte.iter().map(|s| (s.schaden - s.zuend).max(0.0)).sum::<f64>()));
+        // Kern 124 (Lauf 123 Takt 9103: Speertraeger 217 zog sich ohne Plan aus der Reichweite von Bogenschuetze 184 zurueck und bekam einen
+        // Pfeil (3000) - "der Plan [] sagte 0", obwohl der Rueckzug durchs Feuer musste): ohne Plan sagt der Schaden der gegebenen Wege voraus
+        let vorhergesagt = Some(self.plan.as_ref().map_or(self.erwartet_ohne_plan, |p| p.schritte.iter().map(|s| (s.schaden - s.zuend).max(0.0)).sum::<f64>()));
         let zuend_erwartet = self.plan.as_ref().is_some_and(|p| p.schritte.iter().any(|s| s.zuend > 0.0));
         let frist = (2.0 * self.werte.zuend_takte()).ceil() as i32;
         // Kern 122: Felder im Brand eines Gebaeudes, das beim Fall brennt (Art in brennt_beim_fall) - wer dort steht, wurde vom Fall ueberrascht,
@@ -2112,8 +2132,9 @@ impl Gruppe {
         let alle = mitglieder.clone();
         // Kern 117: Fernkaempfer - gemeinsam bleiben Mitglieder, Halt und sicher warten; Ziel und Stand je Mitglied
         if self.werte.fern > 0.0 {
-            let befehle = Self::fern_takt(&mut self.heim, &mut self.gegeben, &mut self.fern_auftrag, &self.werte, karte, &lage, welt, self.spieler,
-                                          &alle, tick, &mut log);
+            let (befehle, s) = Self::fern_takt(&mut self.heim, &mut self.gegeben, &mut self.fern_auftrag, &self.werte, karte, &lage, welt, self.spieler,
+                                               &alle, tick, &mut log);
+            self.erwartet_ohne_plan += s; // Kern 124
             return (befehle, log);
         }
         // Kern 69: wer am Sammelpunkt angekommen ist (None = noch kein fester Sammelpunkt)
@@ -2231,7 +2252,13 @@ impl Gruppe {
                     log.push(format!("gruppe tick {}: kein lohnendes Ziel ({} geprueft, ohne {:.0}) - zurueck nach {:?}", tick, ziele.len(), ohne,
                                      self.heim));
                     // Kern 64/80/115: um das Feuer herum zum sicheren Ort, wer weit weg ist oder in Gefahr steht
-                    let befehle = Self::sicher_warten(&mut self.heim, &mut self.gegeben, &self.werte, &mut r, &alle, tick, &mut log);
+                    // Kern 124: ohne Ziel gilt kein alter Plan mehr - der Verlust zaehlt ab hier gegen den Schaden des Rueckzugs
+                    if self.plan.take().is_some() {
+                        self.verlust_plan = 0.0;
+                        self.erwartet_ohne_plan = 0.0;
+                    }
+                    let (befehle, s) = Self::sicher_warten(&mut self.heim, &mut self.gegeben, &self.werte, &mut r, &alle, tick, &mut log);
+                    self.erwartet_ohne_plan += s;
                     return (befehle, log);
                 }
             }
@@ -2372,12 +2399,17 @@ impl Gruppe {
                 // sagte 3701 - gezaehlt waren 4160 seit dem ersten Plan fuer dieses Ziel): jeder neue Plan sagt den Rest voraus, also zaehlt
                 // der Verlust ab jedem neuen Plan
                 self.verlust_plan = 0.0;
+                self.erwartet_ohne_plan = 0.0; // Kern 124
                 self.plan = Some(best);
             } else {
                 log.push(format!("gruppe tick {}: kein Plan ({} us)", tick, us));
-                self.plan = None;
+                if self.plan.take().is_some() {
+                    self.verlust_plan = 0.0; // Kern 124
+                    self.erwartet_ohne_plan = 0.0;
+                }
                 // Kern 115: ohne Plan fuer das Ziel bleibt der Plan "sicher warten"
-                let befehle = Self::sicher_warten(&mut self.heim, &mut self.gegeben, &self.werte, &mut r, &alle, tick, &mut log);
+                let (befehle, s) = Self::sicher_warten(&mut self.heim, &mut self.gegeben, &self.werte, &mut r, &alle, tick, &mut log);
+                self.erwartet_ohne_plan += s;
                 return (befehle, log);
             }
         }
@@ -4832,6 +4864,30 @@ sammel_abstand 25
         let frei = g.frei();
         let (neu, _, _, _) = g.verteilen(&welt, &karte, &frei, &HashSet::new(), 10, 4);
         assert!(neu.is_empty());
+    }
+
+    /// Kern 124 (Lauf 123 Takt 9103): wer sich ohne Plan durchs Feuer zurueckzieht, hat eine Vorhersage - ein Verlust darunter haelt nicht an,
+    /// einer weit darueber schon
+    #[test]
+    fn rueckzug_durchs_feuer_hat_eine_vorhersage_kern124() {
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let mut welt = Welt::neu();
+        welt.einheiten = vec![speer(10, 100, 100), bogen(50, 120, 100)];
+        // ein schwacher Schuetze (6 je Takt): der Rueckzug kostet weniger als ein Leben, sonst prueft der Test den Tod statt den Halt
+        // kein_schuetzenziel wie im Spiel (Kern 72) - sonst greift die Gruppe den schwachen Schuetzen an statt sich zurueckzuziehen
+        let w = Werte::lesen(&(werte_text().replace("band 22 45 60", "band 22 45 6") + "gefahr 22 45\nsammel_abstand 25\nkein_schuetzenziel 1\n")).unwrap();
+        let mut g = Gruppe::neu(w, 7, 24, 2, 5);
+        let (b1, l1) = g.takt(&welt, &karte, 1);
+        assert!(b1.iter().any(|x| x.0 == 10 && x.2), "Vorbedingung: Rueckzug erzwungen {:?}", l1);
+        assert!(g.erwartet_ohne_plan * 3.0 + 100.0 < 12500.0, "Vorbedingung: der Test bleibt unter einem Leben ({})", g.erwartet_ohne_plan);
+        let erw = g.erwartet_ohne_plan;
+        assert!(erw > 0.0, "der Weg aus der Reichweite kostet etwas");
+        welt.einheiten[0].leben = 12500 - (erw * 0.5) as i32; // weniger als erwartet
+        let (_, l2) = g.takt(&welt, &karte, 2);
+        assert!(!l2.iter().any(|z| z.contains("UNERWARTETER")), "unter der Vorhersage kein Halt (erwartet {:.0}): {:?}", erw, l2);
+        welt.einheiten[0].leben = 12500 - (erw * 3.0) as i32 - 100; // weit mehr als erwartet
+        let (_, l3) = g.takt(&welt, &karte, 3);
+        assert!(l3.iter().any(|z| z.contains("UNERWARTETER")), "weit darueber: Halt {:?}", l3);
     }
 
     /// Kern 123 (Lauf 121 Takt 3895-3900): ein Schuetze fehlt der Liste einen Takt - der Verteiler rechnet trotzdem mit ihm, die Truppe erbt ihn
