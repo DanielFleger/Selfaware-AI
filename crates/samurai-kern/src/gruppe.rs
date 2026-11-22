@@ -193,6 +193,9 @@ pub struct Werte {
     /// Kern 93 (Daniel 18.11. 23:17 "immer die minimale pause moeglich nehmen ... das ist 1 tick"): bei Tod oder unerwartetem Schaden
     /// eines Mitglieds haelt der Kern das Spiel im selben Takt an (Werte-Zeile halt 1)
     pub halt: bool,
+    /// Kern 143 (Daniel 22.11.2026 21:56 "Ja, Messlauf"): der Rechenzeit-Waechter schreibt nur eine Zeile statt anzuhalten - fuer einen
+    /// Messlauf, der die Gruende und Zeiten ueber eine ganze Partie zaehlt. Vorgabe aus: er haelt an
+    pub rechenzeit_nur_melden: bool,
     /// Kern 108 (Lauf Rotkaeppchen Kern 107, Takt 3425: geplanter Kampf gegen Arbeiter 259, vorhergesagt 224, verloren 240 - das Modell
     /// rechnet unseren Schaden mit 26,75 je Takt, gemessen 25): Spielraum des Halts ueber einer Vorhersage groesser 0 (0,25 = 25 % mehr);
     /// eine Vorhersage von 0 haelt weiter beim ersten Verlust. Quelle: gruppenplan.HALT_SPIEL
@@ -350,6 +353,7 @@ impl Werte {
                     }
                 }
                 "halt" => w.halt = f(1)? != 0.0,
+                "rechenzeit_nur_melden" => w.rechenzeit_nur_melden = f(1)? != 0.0,
                 "halt_spiel" => w.halt_spiel = f(1)?,
                 "mit_anwesenden" => w.mit_anwesenden = f(1)? != 0.0,
                 "zuenden" => {

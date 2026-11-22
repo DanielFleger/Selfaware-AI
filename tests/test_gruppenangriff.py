@@ -221,7 +221,6 @@ def test_dichte_am_stand_kommt_aus_der_stapel_messung_kern136():
     # Sandkasten-Messung (7 Speertraeger greifen eine Huette an: Koepfe je belegtem Feld)
     import json
     import os
-
     import statistics
 
     zeilen = GP.werte_text(24).splitlines()
@@ -248,6 +247,20 @@ def test_kern_plant_feldgenau_im_korridor_kern138():
     # Kern 139: Arbeiter-Reichweite zurueck auf 5 (Lauf 132 Takt 4847) - bis zur Messung im Sandkasten
     assert GP.ARBEITER_R == 5
     assert any(z.startswith("nahkampf 3 ") and z.endswith(" 5") for z in zeilen)
+
+
+def test_rechenzeit_waechter_haelt_an_ausser_im_messlauf_kern143(monkeypatch):
+    # Kern 143: ohne die Umgebungsvariable des Messlaufs haelt der Rechenzeit-Waechter an (Werte-Zeile 0); nur mit ihr schreibt er mit
+    import importlib
+
+    monkeypatch.delenv("SAMURAI_RECHENZEIT_NUR_MELDEN", raising=False)
+    importlib.reload(GP)
+    assert "rechenzeit_nur_melden 0" in GP.werte_text(24).splitlines()
+    monkeypatch.setenv("SAMURAI_RECHENZEIT_NUR_MELDEN", "1")
+    importlib.reload(GP)
+    assert "rechenzeit_nur_melden 1" in GP.werte_text(24).splitlines()
+    monkeypatch.delenv("SAMURAI_RECHENZEIT_NUR_MELDEN")
+    importlib.reload(GP)
 
 
 def test_der_lord_ist_ziel_der_gruppe():
