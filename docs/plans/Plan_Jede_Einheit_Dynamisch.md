@@ -52,3 +52,9 @@ diese automatisch bekommt. Wenn ich dann später sage wir nutzen auch mönche da
      je Art: Nahkampf-Angriff, Fernkampf-Stand, Zünden, ...), mit Quelle der Eigenschaft;
    - ein Test mit einer Dummy-Testeinheit (z. B. Mönch, UT_... aus enums_einheit_gebaeude.txt), die ohne Code-Änderung ihre Module bekommt.
 Stand bei diesem Eintrag: Kern 115 (sicher warten) gebaut, Test lief noch.
+
+## Fortschritt
+- 22.11. 16:2x: Punkt 1 gebaut - Kern 115 (a4dff616): ohne Ziel "sicher warten", in Gefahr erzwungener Lauf; Test kern115, Gegenprobe rot.
+- Als Nächstes: Punkt 2 (Rückzug nach dem Aufgeben dynamisch: in lib.rs gruppe_takt den festen LAUF an sicherer_ort (Kern 98) ersetzen -
+  die Mitglieder gehören sofort der Hauptgruppe, deren Plan sie führt), dann Punkt 5 (Module je Einheitenart aus Eigenschaften, Übersicht,
+  Dummy-Einheit), darin Punkt 3 (Bogen/Pferdebogen), dann Punkt 4 (viele Abbrüche). Kein Lauf ohne Daniels Ja.
