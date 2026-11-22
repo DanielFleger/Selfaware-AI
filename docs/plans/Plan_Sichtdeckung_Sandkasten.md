@@ -241,3 +241,14 @@ genau wann sie wie aussplitten".
 - Kern 136: Werte-Zeilen stapel_max 9 und dichte_stand 2,4 (gruppenplan.py, vom Test aus den Messdateien nachgerechnet).
 Offen, UNGEMESSEN: andere Einheitenarten; der Weg des Kerns (Auftragsring) statt des Befehls `angriff` im Sandkasten; ein Angriffsbefehl
 aus Abstand (Raster 4 laesst die Gruppe eine Zelle vor dem Ziel stehen) - stapeln sie dann auch?
+
+### Kern 137 - Raster 1 schneller, gleiche Plaene (22.11.2026 20:44-20:52, Daniel 20:44 "Ja, Raster 1")
+
+Gemessen (cargo test --release rasterzeit -- --ignored, Probe 42 Takt 1769, je Plan; Zeitmesser voruebergehend im Kern):
+Raster 1 vorher 192 ms - Wegsuche 200 ms (37 Suchen, 334.954 Schritte), darin Feldkosten 119 ms, Feuer je Feld 97 ms (25.078 Felder),
+Sichtlinien 77 ms (112.930). Platz-Bewertung (Kern 134) kostete 32 ms je Plan (Probelauf ohne sie: Raster 4 10 statt 42 ms).
+Geaendert (Entscheidungen gleich: 72 von 72 Lagen des Schatten-Vergleichs zeichengleich, Test geteilte_sichtlinien_aendern_den_plan_nicht):
+Platz Ring fuer Ring; Sichtlinien je Takt in der Karte geteilt (SpielKarte entsteht je Takt neu); Feldkosten und Zielzellen als Tabellen.
+Ergebnis (rasterzeit_geteilt, 5 Plaene auf derselben Karte): Raster 4 15,6 / dann 7,2 ms; Raster 1 168 / dann 91 ms.
+Folge: Lauf 131 rechnete bis 18 Plaene je Takt - mit Raster 1 waeren das bis rund 1,6 s je Takt (gerechnet, nicht im Spiel gemessen).
+Raster 1 bleibt aus (Werte zelle 4) - Entscheidung bei Daniel.

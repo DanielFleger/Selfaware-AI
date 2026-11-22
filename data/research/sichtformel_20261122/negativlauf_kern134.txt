@@ -12,3 +12,6 @@ Python Negativlauf (STAPEL_MAX = 10):
 Kern 136 Negativlauf 2 (Stapel-Zweig aus, mit Zwoelfer-Fall):
 test gruppe::tests::platz_der_gruppe_reicht_ueber_die_schattenkante_kern134 ... FAILED
 test result: FAILED. 144 passed; 1 failed; 3 ignored; 0 measured; 0 filtered out; finished in 0.14s
+Kern 137 Negativlauf (Karte speichert die Sichtlinie verkehrt):
+test gruppe::tests::geteilte_sichtlinien_aendern_den_plan_nicht_kern137 ... FAILED
+test result: FAILED. 145 passed; 1 failed; 4 ignored; 0 measured; 0 filtered out; finished in 0.07s

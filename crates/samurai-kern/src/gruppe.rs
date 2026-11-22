@@ -83,6 +83,12 @@ pub trait Karte {
     fn geb_hoehe(&self, art: i32) -> i32 {
         crate::sicht::hoehe_gemessen(art)
     }
+    /// Kern 137 (Daniel 22.11.2026 20:44 "Ja, Raster 1"): Sichtlinien, die alle Rechner dieser Karte teilen. Die Spielkarte entsteht je
+    /// Takt neu und die Linie haengt nur an der Karte - so rechnet jede Linie einmal je Takt statt einmal je Plan (gemessen Probe 42,
+    /// Raster 1: 77 ms Sichtlinien je Plan, bis 18 Plaene je Takt). Vorgabe: kein geteilter Speicher
+    fn linien(&self) -> Option<&std::cell::RefCell<HashMap<((i32, i32), (i32, i32)), bool>>> {
+        None
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -459,6 +465,8 @@ pub struct Rechner<'a, K: Karte> {
     frei: HashMap<(i32, i32), bool>,
     quellen: HashMap<(i32, i32), Vec<(i32, f64)>>,
     kosten_je: HashMap<Vec<i32>, Vec<f64>>,
+    /// Kern 137: Feuer am Platz je (Tote, Feld, Koepfe) - die Wegsuche fragt es fuer jedes Randfeld des Ziels (Raster 4: 10 -> 44 ms je Plan)
+    platz: HashMap<(Vec<i32>, (i32, i32), usize), f64>,
     wege: HashMap<(Vec<i32>, (i32, i32), (i32, i32), i64), Option<(Vec<(i32, i32)>, f64, f64)>>,
     linie: HashMap<((i32, i32), i32, (i32, i32)), bool>,
     pub zaehler_feuer: usize,
@@ -475,7 +483,7 @@ pub struct Rechner<'a, K: Karte> {
 
 impl<'a, K: Karte> Rechner<'a, K> {
     pub fn neu(karte: &'a K, w: &'a Werte, lage: &'a Lage, spieler: i32) -> Self {
-        Rechner { karte, w, lage, spieler, box_: (0, 0, 0, 0), frei: HashMap::new(), quellen: HashMap::new(), kosten_je: HashMap::new(), wege: HashMap::new(),
+        Rechner { karte, w, lage, spieler, box_: (0, 0, 0, 0), frei: HashMap::new(), quellen: HashMap::new(), kosten_je: HashMap::new(), platz: HashMap::new(), wege: HashMap::new(),
                   linie: HashMap::new(), zaehler_feuer: 0, zeitwert: 0.0, koepfe: 1.0, zuendet: false, mitglieder_nr: HashSet::new() }
     }
 
@@ -547,7 +555,18 @@ impl<'a, K: Karte> Rechner<'a, K> {
         if let Some(&f) = self.linie.get(&(s, steht, z)) {
             return f;
         }
-        let frei = self.linie_offen(s, steht, z);
+        // Kern 137: erst der Speicher der Karte (alle Plaene dieses Takts)
+        let geteilt = self.karte.linien().and_then(|c| c.borrow().get(&(s, z)).copied());
+        let frei = match geteilt {
+            Some(f) => f,
+            None => {
+                let f = self.linie_offen(s, steht, z);
+                if let Some(c) = self.karte.linien() {
+                    c.borrow_mut().insert((s, z), f);
+                }
+                f
+            }
+        };
         self.linie.insert((s, steht, z), frei);
         frei
     }
@@ -629,6 +648,10 @@ impl<'a, K: Karte> Rechner<'a, K> {
     /// Annahme, UNGEMESSEN: die Koepfe stehen so dicht um ihren Stand (im Sandkasten nachzumessen)
     fn feuer_platz(&mut self, tot: &[i32], p: (i32, i32)) -> f64 {
         let koepfe = self.koepfe.round().max(1.0) as usize;
+        let schl = (tot.to_vec(), p, koepfe);
+        if let Some(&v) = self.platz.get(&schl) {
+            return v;
+        }
         // Kern 135 (Daniel 20:05 "was wenn ... sich einheiten auf einen punkt stacken?"): so viele Felder, wie die Koepfe bei der Dichte
         // brauchen. Kern 136 (Daniel 20:25 "wenn du die gruppengroesse auf 1 laesst dann sind sie alle auf dem selben ziel"): die Stapel-
         // Messung am Arbeitsplatz, nicht die Sammel-Dichte - bis stapel_max Koepfe stehen alle auf dem einen Feld, darueber dichte_stand je
@@ -641,14 +664,24 @@ impl<'a, K: Karte> Rechner<'a, K> {
             koepfe
         };
         let r = Self::dicht_r(self.w, koepfe);
+        // Kern 137: Ring fuer Ring nach aussen, bis genug Felder da sind - die naechsten Felder zaehlen zuerst, darum aendert das die Auswahl
+        // nicht; vorher wurde jedes Feld des Umkreises bewertet (gemessen Probe 42: 32 ms je Plan nur dafuer)
         let mut felder: Vec<(f64, i32, (i32, i32))> = Vec::new();
-        for dy in -r..=r {
-            for dx in -r..=r {
-                let q = (p.0 + dx, p.1 + dy);
-                if self.karte.link(q.0, q.1) == 0 {
-                    continue;
+        for d in 0..=r {
+            for dy in -d..=d {
+                for dx in -d..=d {
+                    if dx.abs().max(dy.abs()) != d {
+                        continue;
+                    }
+                    let q = (p.0 + dx, p.1 + dy);
+                    if self.karte.link(q.0, q.1) == 0 {
+                        continue;
+                    }
+                    felder.push((self.feuer_an(tot, q, None), d, q));
                 }
-                felder.push((self.feuer_an(tot, q, None), dx.abs().max(dy.abs()), q));
+            }
+            if felder.len() >= n {
+                break;
             }
         }
         felder.sort_by(|a, b| a.1.cmp(&b.1).then(a.0.total_cmp(&b.0)));
@@ -661,7 +694,9 @@ impl<'a, K: Karte> Rechner<'a, K> {
                 }
             }
         }
-        je.values().fold(0.0, |a, b| a + b)
+        let v = je.values().fold(0.0, |a, b| a + b);
+        self.platz.insert(schl, v);
+        v
     }
 
     /// Kern 65: Brand in der Zelle des Feldes p - Schaden je Takt an der ganzen Gruppe (jeder Kopf brennt). Die Zelle brennt, sobald ein
@@ -825,22 +860,15 @@ impl<'a, K: Karte> Rechner<'a, K> {
     }
 
     /// Kosten einer Zelle fuer diese Menge Getoeteter: Feuer je Takt, -1 = unbegehbar (je Menge ein Feld, Wert erst bei Bedarf)
-    fn kosten(&mut self, tot: &[i32], c: (i32, i32), i: usize) -> f64 {
-        if let Some(k) = self.kosten_je.get(tot) {
-            if k[i] > -1.5 {
-                return k[i];
-            }
-        }
-        let v = if self.zelle_frei(c) {
+    /// Kosten einer Zelle (-1 = unbegehbar). Kern 137: ohne eigenen Speicher - die Wegsuche haelt die Tabelle je Menge Getoeteter
+    /// (kosten_je) selbst und schlaegt sie direkt nach; vorher lief je Nachbarfeld ein Nachschlagen ueber die ganze Liste der Toten
+    fn kosten_neu(&mut self, tot: &[i32], c: (i32, i32)) -> f64 {
+        if self.zelle_frei(c) {
             let m = self.mitte(c);
             self.feuer_an(tot, m, None) + self.brand_an(m) + self.nah_an_zelle(tot, c) // Kern 83/103: Nahkaempfern ausweichen (ganze Zelle)
         } else {
             -1.0
-        };
-        let (bw, bh) = self.box_masse();
-        let k = self.kosten_je.entry(tot.to_vec()).or_insert_with(|| vec![-2.0; (bw * bh) as usize]);
-        k[i] = v;
-        v
+        }
     }
 
     /// (Zellen, Takte, Schaden) des Wegs mit dem kleinsten Schaden plus Zeitwert (Dijkstra ueber die Box, Felder statt Tabellen)
@@ -871,9 +899,15 @@ impl<'a, K: Karte> Rechner<'a, K> {
             self.wege.insert(schl, None);
             return None;
         };
-        let ist_ziel = |i: usize| zi_alle.contains(&i);
-        let mut zi = usize::MAX;
         let n = (bw * bh) as usize;
+        // Kern 137: Zielzellen und Kosten als Tabellen zum direkten Nachschlagen (Raster 1: 16 Zielzellen je Gebaeude, 335.000 Schritte)
+        let mut ziel_tab = vec![false; n];
+        for &i in &zi_alle {
+            ziel_tab[i] = true;
+        }
+        let ist_ziel = |i: usize| ziel_tab[i];
+        let mut tabelle = self.kosten_je.remove(tot).unwrap_or_else(|| vec![-2.0; n]);
+        let mut zi = usize::MAX;
         let mut dist = vec![f64::MAX; n];
         let mut vor = vec![usize::MAX; n];
         let mut fertig = vec![false; n];
@@ -900,7 +934,13 @@ impl<'a, K: Karte> Rechner<'a, K> {
                 if fertig[ni] {
                     continue;
                 }
-                let k = self.kosten(tot, nc, ni);
+                let k = if tabelle[ni] > -1.5 {
+                    tabelle[ni]
+                } else {
+                    let v = self.kosten_neu(tot, nc);
+                    tabelle[ni] = v;
+                    v
+                };
                 let am_ziel = ist_ziel(ni);
                 if am_ziel && ist_ziel(ci) {
                     continue; // innerhalb des Gebaeudes geht es nicht weiter
@@ -923,6 +963,7 @@ impl<'a, K: Karte> Rechner<'a, K> {
                 }
             }
         }
+        self.kosten_je.insert(tot.to_vec(), tabelle);
         let erg = if zi != usize::MAX {
             let mut ind = vec![zi];
             while *ind.last().unwrap() != si {
@@ -1154,6 +1195,7 @@ impl<'a, K: Karte> Rechner<'a, K> {
         self.zeitwert = if self.w.horizont > 0.0 { leben / self.w.horizont } else { 0.0 };
         self.wege.clear();
         self.kosten_je.clear();
+        self.platz.clear();
         let mut punkte = vec![start, ziel];
         punkte.extend(self.lage.schuetzen.iter().map(|s| s.ort));
         let r = self.w.rand;
@@ -1243,6 +1285,7 @@ impl<'a, K: Karte> Rechner<'a, K> {
         self.zeitwert = if self.w.horizont > 0.0 { leben / self.w.horizont } else { 0.0 };
         self.wege.clear();
         self.kosten_je.clear();
+        self.platz.clear();
         let (r, z) = (self.w.rand, self.w.zelle);
         let mut punkte = vec![start];
         punkte.extend(ziele.iter().filter_map(|&k| self.ort(k)));
@@ -1318,6 +1361,7 @@ impl<'a, K: Karte> Rechner<'a, K> {
         // Kern 65: die Kosten je Zelle gehoeren zum Suchrahmen und zur Kopfzahl - beide aendern sich hier (Kern 64 nutzte sie weiter)
         self.wege.clear();
         self.kosten_je.clear();
+        self.platz.clear();
         self.koepfe = 1.0;
         self.zuendet = false;
         let zz = self.zelle_von(ziel);
@@ -2976,6 +3020,7 @@ pub fn absetzen(buch: &mut Buch, welt: &Welt, befehle: &Befehle, auftraggeber: i
 /// Die Karte im Spiel: Weg-Ebene (PathLinkageLayer) und Gebaeude-Ebene, Feld ueber die Zeilentabelle; Wegnetz fuer erreichbar
 pub struct SpielKarte {
     zeilen: Vec<(i32, i32)>,
+    linien: std::cell::RefCell<HashMap<((i32, i32), (i32, i32)), bool>>,
 }
 
 const LINKS: usize = 0x01E1_E4F8;
@@ -2991,7 +3036,7 @@ const GEB_HOEHE_TABELLE: usize = 0x005B_B910;
 
 impl SpielKarte {
     pub fn neu() -> Self {
-        SpielKarte { zeilen: Welt::zeilen() }
+        SpielKarte { zeilen: Welt::zeilen(), linien: std::cell::RefCell::new(HashMap::new()) }
     }
     fn feld(&self, x: i32, y: i32) -> Option<usize> {
         if !(0..400).contains(&x) || !(0..400).contains(&y) {
@@ -3002,6 +3047,9 @@ impl SpielKarte {
 }
 
 impl Karte for SpielKarte {
+    fn linien(&self) -> Option<&std::cell::RefCell<HashMap<((i32, i32), (i32, i32)), bool>>> {
+        Some(&self.linien)
+    }
     fn link(&self, x: i32, y: i32) -> u8 {
         self.feld(x, y).map_or(0, |k| unsafe { std::ptr::read_volatile((LINKS + k) as *const u8) })
     }
@@ -3088,8 +3136,12 @@ mod tests {
         y0: i32,
         link: Vec<Vec<u8>>,
         geb: Vec<Vec<i32>>,
+        linien: Option<std::cell::RefCell<HashMap<((i32, i32), (i32, i32)), bool>>>,
     }
     impl Karte for Ausschnitt {
+        fn linien(&self) -> Option<&std::cell::RefCell<HashMap<((i32, i32), (i32, i32)), bool>>> {
+            self.linien.as_ref()
+        }
         fn link(&self, x: i32, y: i32) -> u8 {
             self.link.get((y - self.y0) as usize).and_then(|z| z.get((x - self.x0) as usize)).copied().filter(|_| x >= self.x0 && y >= self.y0).unwrap_or(0)
         }
@@ -3132,7 +3184,7 @@ mod tests {
                 _ => {}
             }
         }
-        (Werte::lesen(&werte_text).unwrap(), Ausschnitt { x0, y0, link, geb }, Lage { schuetzen, haeuser, lord_wert: 0.0, brand: HashSet::new(), melder: Vec::new(), feinde: Vec::new(), sperre: HashSet::new(), nah: Vec::new(), platz: HashMap::new(), zuender: HashSet::new(), eigene: Vec::new(), bedrohung: HashMap::new(), beschiesst: HashSet::new() }, m, haupt, python)
+        (Werte::lesen(&werte_text).unwrap(), Ausschnitt { x0, y0, link, geb, linien: None }, Lage { schuetzen, haeuser, lord_wert: 0.0, brand: HashSet::new(), melder: Vec::new(), feinde: Vec::new(), sperre: HashSet::new(), nah: Vec::new(), platz: HashMap::new(), zuender: HashSet::new(), eigene: Vec::new(), bedrohung: HashMap::new(), beschiesst: HashSet::new() }, m, haupt, python)
     }
 
     /// Mess-Werkzeug (Probe 57, Daniel 23:28 "Ja, Seite festlegen"): plant auf einer echten Runde und zeigt je Seite des Hauptziels das
@@ -3197,6 +3249,42 @@ mod tests {
     }
 
     /// Kern 133 Messung (Daniel 22.11. 19:24 "mach minimales grid"): Rechenzeit derselben echten Runde je Rastergroesse. Ausfuehren:
+    #[test]
+    fn geteilte_sichtlinien_aendern_den_plan_nicht_kern137() {
+        // Kern 137: der Sichtlinien-Speicher der Karte ist nur schneller - Probe 42 plant mit und ohne ihn genau dasselbe, auch beim
+        // zweiten Plan, der die Linien des ersten liest
+        let (w, karte, lage, m, haupt, _) = fixture(include_str!("../tests/daten/gruppe_probe42_t1769.txt"));
+        let ohne = Rechner::neu(&karte, &w, &lage, 2).planen(&m, haupt).iter().map(|p| p.text()).collect::<Vec<_>>();
+        let mut mit_karte = karte;
+        mit_karte.linien = Some(std::cell::RefCell::new(HashMap::new()));
+        for runde in 0..2 {
+            let mit = Rechner::neu(&mit_karte, &w, &lage, 2).planen(&m, haupt).iter().map(|p| p.text()).collect::<Vec<_>>();
+            assert_eq!(mit, ohne, "Runde {}", runde);
+        }
+        assert!(!mit_karte.linien.as_ref().unwrap().borrow().is_empty(), "der Speicher wurde benutzt");
+    }
+
+    /// Kern 137: Raster 1 mit geteilten Sichtlinien - wie im Spiel mehrere Plaene in einem Takt auf derselben Karte
+    /// cargo test --release rasterzeit_geteilt -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn rasterzeit_geteilt_kern137() {
+        for z in [4, 1] {
+            let (mut w, karte, lage, m, haupt, _) = fixture(include_str!("../tests/daten/gruppe_probe42_t1769.txt"));
+            w.zelle = z;
+            let mut k = karte;
+            k.linien = Some(std::cell::RefCell::new(HashMap::new()));
+            let mut zeiten = Vec::new();
+            for _ in 0..5 {
+                let t0 = std::time::Instant::now();
+                let mut r = Rechner::neu(&k, &w, &lage, 2);
+                let _ = r.planen(&m, haupt);
+                zeiten.push(t0.elapsed().as_secs_f64() * 1000.0);
+            }
+            eprintln!("GETEILT {}: {:?} ms", z, zeiten.iter().map(|x| (x * 10.0).round() / 10.0).collect::<Vec<_>>());
+        }
+    }
+
     /// cargo test --release rasterzeit -- --ignored --nocapture
     #[test]
     #[ignore]
