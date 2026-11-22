@@ -209,3 +209,20 @@ Schatten-Vergleich neu (`cargo test --release schatten_vergleich -- --ignored --
 - Raster 1 schlechter trotz feinerem Raster, z. B. Huette Nord, Schuetzen O15+N15, 7 Koepfe: Stand (104, 99) Feuer 120, Rest 39.785
   gegen Raster 4 Stand (98, 98) Feuer 60, Rest 54.260. Ursache offen: die Wegsuche bewertet mit `kosten`, der Plan mit `simulieren` -
   zwei verschiedene Rechnungen (Vermutung, nicht gemessen).
+
+### Ursache "Raster 1 plant in 10 Lagen schlechter" (22.11.2026 20:05-20:20, Daniel "Ja, Ursache suchen")
+
+Ergebnis: kein Fehler von Raster 1, sondern zwei Fehler meiner Messung.
+1. Die Stand-Spalten (Feuer/Platz/Gruppe) zaehlten Schuetzen mit, die der Plan vorher getoetet hatte (Huette Nord O15+N15, 7 Koepfe: Raster 1
+   toetet beide Schuetzen, die "120 Feuer am Stand" gab es nicht). Berichtigt (tot_g).
+2. Rest-Leben ist nicht das, was der Plan optimiert, und jedes Raster bewertet sich mit seiner eigenen Feuerkarte. Raster 4 zaehlt den
+   letzten Schritt in die Zielzelle nicht - beim Schuetzen 51 sechs Felder Anlauf unter Beschuss gratis.
+Nachbewertung: beide Plaene mit derselben feldgenauen Rechnung bis direkt ans Ziel (Test schatten_vergleich_kern133, Spalten Fein/WertFein;
+Ergebnis schatten_vergleich_ergebnis_kern134_fein.txt; `python auswerten_schatten.py <datei>`). Gegenprobe der Nachrechnung: fuer Raster 1
+trifft sie die eigene Vorhersage des Kerns in allen 50 Lagen genau.
+- Planwert fein: Raster 1 hoeher in 42, niedriger in 4, gleich in 4 von 50 Lagen. Die 4: 1 Kopf, Schaden 0, 12 Takte laenger (Raster 4
+  laeuft in der Nachrechnung ab der Zellmitte statt vom echten Start los).
+- Schaden fein, Summe ueber 50 Lagen: Raster 4 1.172.124, Raster 1 656.272 (-44 %).
+- Eigene Vorhersage weicht von der feinen ab: Raster 4 in 30 Lagen, Raster 1 in 0.
+Annahmen, UNGEMESSEN: wo das Spiel die Einheiten beim Angriff hinstellt (Nachrechnung laeuft gerade aufs Ziel zu); 1 Kopf je Feld am Stand
+(Daniel 20:05: Einheiten stapeln sich - Dichte 1,4 je Feld steht schon in den Werten, Messung im Sandkasten offen). Alles ohne Spiel.

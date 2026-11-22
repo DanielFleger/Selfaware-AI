@@ -3225,6 +3225,7 @@ mod tests {
             for (sname, schuetzen) in &schuetzen_lagen {
                 for n in [1usize, 3, 7] {
                     let mut zeile = format!("SCHATTEN Huette {:4} Schuetzen {:12} Koepfe {}:", hname, sname, n);
+                    let mut folge4: Option<Vec<Ziel>> = None;
                     for z in [4, 1] {
                         let mut geb = HashMap::new();
                         let mut wand = HashSet::new();
@@ -3262,13 +3263,16 @@ mod tests {
                             continue;
                         };
                         let stand = if s0.zellen.len() >= 2 { r.ziel_feld(s0.zellen[s0.zellen.len() - 2]) } else { r.mitte(s0.zellen[0]) };
+                        // wer vor dem Gebaeudeschritt getoetet wurde, schiesst am Stand nicht mehr (bis 22.11. 20:15 zaehlte er mit - Fehler der Messung)
+                        let mut tot_g: Vec<i32> = p[0].schritte.iter().take_while(|s| s.ziel != Ziel::Gebaeude(7)).filter_map(|s| match s.ziel { Ziel::Einheit(nr) => Some(nr), _ => None }).collect();
+                        tot_g.sort_unstable();
                         let dr = Rechner::<Test>::dicht_r(&w, n);
                         let mut platz = 0.0;
                         for dx in -dr..=dr {
                             for dy in -dr..=dr {
                                 let q = (stand.0 + dx, stand.1 + dy);
                                 if karte.link(q.0, q.1) != 0 {
-                                    platz += r.feuer_an(&[], q, None);
+                                    platz += r.feuer_an(&tot_g, q, None);
                                 }
                             }
                         }
@@ -3280,12 +3284,79 @@ mod tests {
                                 if (100..104).contains(&x) && (100..104).contains(&y) || karte.link(x, y) == 0 {
                                     continue;
                                 }
-                                best = best.min(r.feuer_an(&[], (x, y), None));
+                                best = best.min(r.feuer_an(&tot_g, (x, y), None));
                             }
                         }
                         // Kern 134: dazu das Feuer, das der Kern selbst fuer die Gruppe am Stand rechnet (die n naechsten Felder)
-                        let gruppe = r.feuer_platz(&[], stand);
-                        zeile += &format!(" | R{} Stand {:?} Feuer {:.1} Platz {:.1} Gruppe {:.1} Rest {:.0} ({:.0} ms)", z, stand, r.feuer_an(&[], stand, None), platz, gruppe, p[0].rest, ms);
+                        let gruppe = r.feuer_platz(&tot_g, stand);
+                        zeile += &format!(" | R{} Stand {:?} Feuer {:.1} Platz {:.1} Gruppe {:.1} Rest {:.0} ({:.0} ms)", z, stand, r.feuer_an(&tot_g, stand, None), platz, gruppe, p[0].rest, ms);
+                        // Ursache "Raster 1 plant schlechter" (22.11. 20:10): jedes Raster bewertet sich mit seiner eigenen Feuerkarte - darum den GANZEN
+                        // Plan bis zum Fall des Ziels mit DERSELBEN feinen Rechnung (Feld fuer Feld) nachbewerten: Weg von Zellmitte zu Zellmitte Feld um
+                        // Feld, je Feld Feuer x Lauftempo, am Stand Gruppenfeuer x Arbeit, wer vorher getoetet wurde schiesst nicht mehr
+                        let mut w1 = w.clone();
+                        w1.zelle = 1;
+                        let mut rf = Rechner::neu(&karte, &w1, &lage, 2);
+                        rf.koepfe = n as f64;
+                        let tz = w.tempo * z as f64;
+                        let (mut fein, mut eigen, mut zeit_fein, mut gesperrt, mut nach_summe) = (0.0, 0.0, 0.0, 0, 0);
+                        let mut tot_s: Vec<i32> = Vec::new();
+                        for s in &p[0].schritte {
+                            let mut felder = vec![r.mitte(s.zellen[0])];
+                            for c in &s.zellen[1..s.zellen.len().saturating_sub(1).max(1)] {
+                                let ziel = r.mitte(*c);
+                                while *felder.last().unwrap() != ziel {
+                                    let l = *felder.last().unwrap();
+                                    felder.push((l.0 + (ziel.0 - l.0).signum(), l.1 + (ziel.1 - l.1).signum()));
+                                }
+                            }
+                            // Kern-Raster zaehlt den letzten Schritt in die Zielzelle nicht: feldgenau bis direkt ans Ziel weiterlaufen - an eine
+                            // Einheit bis daneben, an ein Gebaeude bis vor das erste unbegehbare Feld
+                            let ziel_m = match s.ziel {
+                                Ziel::Einheit(nr) => lage.schuetzen.iter().find(|x| x.nr == nr).map(|x| x.ort).unwrap(),
+                                _ => r.mitte(*s.zellen.last().unwrap()),
+                            };
+                            let lauf_vorher = felder.len();
+                            loop {
+                                let l = *felder.last().unwrap();
+                                if (ziel_m.0 - l.0).abs().max((ziel_m.1 - l.1).abs()) <= 1 {
+                                    break;
+                                }
+                                let nf = (l.0 + (ziel_m.0 - l.0).signum(), l.1 + (ziel_m.1 - l.1).signum());
+                                if karte.link(nf.0, nf.1) == 0 {
+                                    break;
+                                }
+                                felder.push(nf);
+                            }
+                            let nachgelaufen = felder.len() - lauf_vorher;
+                            gesperrt += felder.iter().filter(|f| karte.link(f.0, f.1) == 0).count();
+                            fein += rf.feuer_an(&tot_s, felder[0], None) * w.tempo / 2.0;
+                            for f in &felder[1..] {
+                                fein += rf.feuer_an(&tot_s, *f, None) * w.tempo;
+                            }
+                            let arbeit = s.takte - (s.zellen.len() - 1) as f64 * tz;
+                            zeit_fein += (felder.len() - 1) as f64 * w.tempo + arbeit; // bis direkt ans Ziel gelaufen
+                            nach_summe += nachgelaufen;
+                            fein += rf.feuer_platz(&tot_s, *felder.last().unwrap()) * w.steht() * arbeit;
+                            eigen += s.schaden;
+                            if let Ziel::Einheit(nr) = s.ziel {
+                                tot_s.push(nr);
+                                tot_s.sort_unstable();
+                            }
+                        }
+                        // Planwert (wert) mit dem feinen Rest-Leben, Fallzeit und Beute wie geplant
+                        let leben0 = n as f64 * 12500.0;
+                        let mut pf = p[0].clone();
+                        pf.rest = leben0 - fein;
+                        pf.fall = pf.fall.map(|_| zeit_fein);
+                        if z == 4 {
+                            folge4 = Some(p[0].folge.clone());
+                        } else if let Some(f4) = &folge4 {
+                            // Gegenprobe: Raster 1 rechnet die Folge, die Raster 4 gewaehlt hat
+                            let (st, le, ei) = r.vorbereiten(&m, Ziel::Gebaeude(7)).unwrap();
+                            let q = r.simulieren(st, le, ei, f4);
+                            zeile += &format!(" R1mitFolgeR4 Schaden {:.0} Wert {:.0} Fall {:.0} Folge {:?}/{:?}", le - q.rest, r.wert(&q, ei), q.fall.unwrap_or(-1.0), f4, p[0].folge);
+                        }
+                        zeile += &format!(" Fein {:.0} eigen {:.0} Schritte {} Wert {:.0} WertFein {:.0} Fall {:.0} FallFein {:.0} unbegehbar {} nachgelaufen {}", fein, eigen, p[0].schritte.len(), r.wert(&p[0], 12500.0), r.wert(&pf, 12500.0), p[0].fall.unwrap_or(-1.0), zeit_fein, gesperrt, nach_summe);
                         if z == 1 {
                             zeile += &format!(" | bestes Kantenfeld {:.1}", best);
                         }
