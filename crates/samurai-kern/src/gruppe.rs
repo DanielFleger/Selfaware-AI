@@ -36,6 +36,20 @@ pub fn abstand_fein(a: (i32, i32), b: (i32, i32)) -> i32 {
     }
     ((dy * 2) / 5) * dy / dx + dx
 }
+
+/// Kern 128 (Daniel 22.11.2026 17:48 "Und dieses sichtfeld bekommt literally jede einheit ever im kompletten spiel? Falls nicht get cooking"):
+/// liegt b in r Feldern um a - gemessen wie das Spiel seine Feinde sucht (abstand_fein, r x 8 Feinmass), nicht als Luftlinie. Fuer jeden
+/// Nahkaempfer, Arbeiter und Feind, der auf eine Einheit zulaeuft oder sie schlaegt
+pub fn in_fein(r: f64, a: (i32, i32), b: (i32, i32)) -> bool {
+    abstand_fein(a, b) as f64 <= r * 8.0
+}
+
+/// Kern 128: wie in_fein, aber zur naechsten Stelle der Zelle c (zelle Felder breit) - fuer Wege, die durch eine ganze Zelle gehen
+pub fn zelle_in_fein(zelle: i32, r: f64, c: (i32, i32), o: (i32, i32)) -> bool {
+    let (x0, y0) = (c.0 * zelle, c.1 * zelle);
+    let n = (o.0.clamp(x0, x0 + zelle - 1), o.1.clamp(y0, y0 + zelle - 1));
+    in_fein(r, n, o)
+}
 /// Kern 117: so viele Felder bleibt der Stand eines Fernkaempfers innerhalb seiner Schussweite, weil das Ziel weiterlaeuft - STARTWERT, nicht gemessen
 const FERN_SPIEL: f64 = 2.0;
 const RICHTUNG: [(u8, i32, i32); 8] =
@@ -506,6 +520,13 @@ impl<'a, K: Karte> Rechner<'a, K> {
         if let Some(&f) = self.linie.get(&(s, steht, z)) {
             return f;
         }
+        let frei = self.linie_offen(s, steht, z);
+        self.linie.insert((s, steht, z), frei);
+        frei
+    }
+
+    /// Kern 128: Sichtlinie ohne Zwischenspeicher (fuer Pruefungen, die den Rechner nur lesen) - dieselbe Bresenham-Linie wie linie_frei
+    fn linie_offen(&self, s: (i32, i32), steht: i32, z: (i32, i32)) -> bool {
         let (mut x0, mut y0) = s;
         let (x1, y1) = z;
         let (dx, dy) = ((x1 - x0).abs(), -(y1 - y0).abs());
@@ -530,7 +551,6 @@ impl<'a, K: Karte> Rechner<'a, K> {
                 }
             }
         }
-        self.linie.insert((s, steht, z), frei);
         frei
     }
 
@@ -628,7 +648,7 @@ impl<'a, K: Karte> Rechner<'a, K> {
             .filter(|e| tot.binary_search(&e.nr).is_err())
             .filter(|e| {
                 let r = self.w.nah_r.get(&e.typ).copied().unwrap_or(self.w.nah_reichweite);
-                (((e.ort.0 - p.0).pow(2) + (e.ort.1 - p.1).pow(2)) as f64) <= r * r
+                in_fein(r, e.ort, p) // Kern 128
             })
             .map(|e| self.w.nahkampf.get(&e.typ).copied().unwrap_or(0.0))
             .sum()
@@ -646,7 +666,7 @@ impl<'a, K: Karte> Rechner<'a, K> {
             .filter(|e| tot.binary_search(&e.nr).is_err())
             .filter(|e| {
                 let r = self.w.nah_r.get(&e.typ).copied().unwrap_or(self.w.nah_reichweite);
-                zelle_abstand2(self.w.zelle, c, e.ort) <= r * r
+                zelle_in_fein(self.w.zelle, r, c, e.ort) // Kern 128
             })
             .map(|e| self.w.nahkampf.get(&e.typ).copied().unwrap_or(0.0))
             .sum()
@@ -667,8 +687,11 @@ impl<'a, K: Karte> Rechner<'a, K> {
     /// irgendeinem Feind oder wilden Tier
     pub(crate) fn sammel_gefahr(&self, tot: &[i32], p: (i32, i32)) -> bool {
         let d2 = |a: (i32, i32)| ((a.0 - p.0).pow(2) + (a.1 - p.1).pow(2)) as f64;
+        // Kern 128: ein Schuetze ist nur Gefahr, wenn er die Stelle sieht - die Sichtlinie (Mauern, Gebaeude) wie beim Feuer
         let schuetze = self.lage.schuetzen.iter().any(|s| {
-            tot.binary_search(&s.nr).is_err() && self.w.gefahr.get(&s.typ).is_some_and(|g| d2(s.ort) <= g * g)
+            tot.binary_search(&s.nr).is_err()
+                && self.w.gefahr.get(&s.typ).is_some_and(|g| d2(s.ort) <= g * g)
+                && self.linie_offen(s.ort, self.karte.geb(s.ort.0, s.ort.1), p)
         });
         let a = self.w.sammel_abstand;
         // Kern 80 (Lauf Rotkaeppchen Kern 79, Daniel 21:49 "du laesst die sklaven einfach verbrennen"): ein Sammelpunkt im Brand ist genauso
@@ -677,8 +700,9 @@ impl<'a, K: Karte> Rechner<'a, K> {
         // Kern 101 (Lauf 100, Takt 2631: Sammelpunkt (258, 230) neben dem Steinbruch, Steinmetz 253 traf Speertraeger 215 auf dem Weg dorthin -
         // Arbeiter zaehlen seit Kern 74 nicht als Feind fuer den Sammelpunkt): Nahkaempfer mit eigener Reichweite (Arbeiter, die zurueckschlagen)
         // halten den Sammelpunkt in ihrer Reichweite fern
-        let arbeiter = self.lage.nah.iter().any(|e| self.w.nah_r.get(&e.typ).is_some_and(|r| d2(e.ort) <= r * r));
-        schuetze || (a > 0.0 && self.lage.feinde.iter().any(|f| d2(*f) <= a * a)) || self.brand_an(p) > 0.0 || arbeiter
+        let arbeiter = self.lage.nah.iter().any(|e| self.w.nah_r.get(&e.typ).is_some_and(|r| in_fein(*r, e.ort, p)));
+        // Kern 128: Feinde laufen nach der Abstandsformel des Spiels auf uns zu (findNearestEnemyAndHeadTowardsIt)
+        schuetze || (a > 0.0 && self.lage.feinde.iter().any(|f| in_fein(a, *f, p))) || self.brand_an(p) > 0.0 || arbeiter
     }
 
     /// Kern 81: begehbar, ohne Brand und ohne Gefahr
@@ -970,8 +994,8 @@ impl<'a, K: Karte> Rechner<'a, K> {
                         continue;
                     }
                     let r = self.w.nah_r.get(&e.typ).copied().unwrap_or(self.w.nah_reichweite); // Kern 94
-                    let in_r = |p: (i32, i32)| (((e.ort.0 - p.0).pow(2) + (e.ort.1 - p.1).pow(2)) as f64) <= r * r;
-                    let mut zeit = wege.iter().filter(|c| zelle_abstand2(self.w.zelle, **c, e.ort) <= r * r).count() as f64 * tz;
+                    let in_r = |p: (i32, i32)| in_fein(r, e.ort, p); // Kern 128
+                    let mut zeit = wege.iter().filter(|c| zelle_in_fein(self.w.zelle, r, **c, e.ort)).count() as f64 * tz;
                     // Kern 95: wer am Zielgebaeude arbeitet, verteidigt es - er kommt an jeden Standplatz (gemessen: Holzfaeller 223 griff den
                     // Speertraeger an seiner Huette 66 an)
                     let verteidigt = matches!(k, Ziel::Gebaeude(g) if self.lage.platz.get(&e.nr) == Some(&g));
@@ -1647,7 +1671,12 @@ impl Gruppe {
     fn fern_stand<K: Karte>(r: &mut Rechner<K>, sicher: &mut HashMap<(i32, i32), bool>, ort: (i32, i32), gefahr_hier: bool, z: (i32, i32),
                             reich: f64) -> Option<(i32, i32)> {
         let luft = |a: (i32, i32), b: (i32, i32)| (((a.0 - b.0).pow(2) + (a.1 - b.1).pow(2)) as f64).sqrt();
-        if !gefahr_hier && luft(ort, z) <= reich {
+        // Kern 128: der Stand muss das Ziel sehen - freie Sichtlinie (Mauern, Gebaeude), sonst schiesst der Fernkaempfer nicht
+        let sieht = |r: &mut Rechner<K>, q: (i32, i32)| {
+            let steht = r.karte.geb(q.0, q.1);
+            r.linie_frei(q, steht, z)
+        };
+        if !gefahr_hier && luft(ort, z) <= reich && sieht(r, ort) {
             return Some(ort);
         }
         let zelle = r.w.zelle.max(1);
@@ -1665,7 +1694,7 @@ impl Gruppe {
                     continue;
                 }
                 let ok = *sicher.entry(q).or_insert_with(|| r.feld_frei_sicher(q));
-                if ok {
+                if ok && sieht(r, q) {
                     best = Some((q, d));
                 }
             }
@@ -2380,7 +2409,7 @@ impl Gruppe {
         // zu, der Plan sagte 0): ein Nahkaempfer, der seit dem Plan in die Reichweite (+1 Feld) eines Mitglieds kam, plant neu
         let in_r = |o: (i32, i32), e: &Schuetze| {
             let r = self.werte.nah_r.get(&e.typ).copied().unwrap_or(self.werte.nah_reichweite) + 1.0;
-            mitglieder.iter().any(|m| (((m.1 .0 - o.0).pow(2) + (m.1 .1 - o.1).pow(2)) as f64) <= r * r)
+            mitglieder.iter().any(|m| in_fein(r, o, m.1)) // Kern 128
         };
         let kommt = nah.iter().find(|e| self.plan_orte.get(&e.nr).is_some_and(|o| !in_r(*o, e) && in_r(e.ort, e)));
         if let Some(e) = kommt {
@@ -3701,6 +3730,40 @@ mod tests {
         welt.einheiten.push(Einheit { nr: 61, besitzer: 1, typ: 9, x: 125, y: 100, leben: 1000, zustand: 1, ..Default::default() });
         let lage = Gruppe::lage_aus(&welt, &w, 2);
         assert_eq!(Rechner::neu(&karte, &w, &lage, 2).feuer_an(&[], p, None), 0.0, "Arbeiter verraten nicht");
+    }
+
+    /// Kern 128 (Daniel 22.11. 17:48 "dieses sichtfeld bekommt literally jede einheit"): Nahkaempfer nach der Spielformel, Schuetzengefahr nur mit
+    /// Sichtlinie, Fernkaempfer-Stand nur mit Sicht aufs Ziel
+    #[test]
+    fn sichtfeld_fuer_jede_einheit_kern128() {
+        // (19, 17): Luftlinie 25,5 - aber abstand_fein 200 = 25 Felder: das Spiel laeuft hin
+        assert!(in_fein(25.0, (100, 100), (119, 117)) && (19f64 * 19.0 + 17.0 * 17.0).sqrt() > 25.0);
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let w = Werte::lesen(&(werte_text() + "nahkampf 24 25\nnah_reichweite 25\ngefahr 22 45\n")).unwrap();
+        let mut welt = Welt::neu();
+        welt.einheiten = vec![Einheit { besitzer: 1, ..speer(60, 119, 117) }];
+        let lage = Gruppe::lage_aus(&welt, &w, 2);
+        assert!(Rechner::neu(&karte, &w, &lage, 2).nah_an(&[], (100, 100)) > 0.0, "der Speertraeger erreicht uns nach der Spielformel");
+        // Schuetzengefahr: hinter einer Mauer keine Gefahr
+        let mut welt = Welt::neu();
+        welt.einheiten = vec![bogen(50, 130, 100)];
+        let mut geb = HashMap::new();
+        for y in 80..=120 {
+            geb.insert((115, y), 99);
+        }
+        let karte_m = Test { geb, wand: HashSet::new() };
+        let mut lage = Gruppe::lage_aus(&welt, &w, 2);
+        lage.haeuser.insert(99, Haus { typ: 25, ort: (115, 80), leben: 1000.0 });
+        assert!(Rechner::neu(&karte, &w, &lage, 2).sammel_gefahr(&[], (100, 100)), "ohne Mauer: 30 Felder vom Bogen - Gefahr");
+        assert!(!Rechner::neu(&karte_m, &w, &lage, 2).sammel_gefahr(&[], (100, 100)), "hinter der Mauer: keine Sichtlinie - keine Gefahr");
+        // Fernkaempfer: der Stand muss das Ziel sehen
+        let wf = Werte::lesen(&(werte_text() + "fern 40\n")).unwrap();
+        let lage_f = Gruppe::lage_aus(&Welt::neu(), &wf, 2);
+        let mut r = Rechner::neu(&karte_m, &wf, &lage_f, 2);
+        let mut sicher = HashMap::new();
+        let st = Gruppe::fern_stand(&mut r, &mut sicher, (100, 100), false, (130, 100), 38.0).expect("ein Stand mit Sicht");
+        assert!(r.linie_frei(st, 0, (130, 100)), "vom Stand {:?} aus ist das Ziel zu sehen", st);
+        assert_ne!(st, (100, 100), "vom eigenen Ort aus versperrt die Mauer die Sicht");
     }
 
     /// Kern 127 (Lauf 126 Takt 6664): ein Melder im Schachabstand 20 (Luftlinie 20,1) sieht die unsichtbare Gruppe; kommt er bis 21 Felder heran,
