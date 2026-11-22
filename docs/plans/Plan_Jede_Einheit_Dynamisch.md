@@ -58,3 +58,8 @@ Stand bei diesem Eintrag: Kern 115 (sicher warten) gebaut, Test lief noch.
 - Als Nächstes: Punkt 2 (Rückzug nach dem Aufgeben dynamisch: in lib.rs gruppe_takt den festen LAUF an sicherer_ort (Kern 98) ersetzen -
   die Mitglieder gehören sofort der Hauptgruppe, deren Plan sie führt), dann Punkt 5 (Module je Einheitenart aus Eigenschaften, Übersicht,
   Dummy-Einheit), darin Punkt 3 (Bogen/Pferdebogen), dann Punkt 4 (viele Abbrüche). Kein Lauf ohne Daniels Ja.
+- 22.11. 16:2x: Punkt 2 gebaut - Kern 116 (0f96419f): kein fester Rückzug, Hauptgruppe vergisst alte Befehle und führt sofort; Test kern116,
+  Gegenprobe rot. Kleinkram offen: Gruppe::sicherer_ort() ist unbenutzt (Warnung) - entfernen.
+- Nächster Schritt: Punkt 5 mit 3 - Übersicht Modul x Einheitenart (alle Arten aus enums_einheit_gebaeude.txt), Kern-Gruppen aus
+  Eigenschaften statt raid.GRUPPE_ARTEN = (24, 73) (src/selfaware/baukasten/raid.py Zeile ~473), Fernkampf-Teil fuer 22/23/70/72/74/76,
+  Dummy-Einheit (Mönch) im Test. Dann Punkt 4.
