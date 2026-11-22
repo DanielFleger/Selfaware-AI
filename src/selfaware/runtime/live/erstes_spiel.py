@@ -3048,6 +3048,12 @@ def phase2(plan, minuten, tempo, mit_waechter=False, bis_tick=None, assassinen=0
             if vorstoss is not None:       # B-172: im Vorstoss gehoeren sie nicht dem Waechter; beim Alarm gibt der Vorstoss sie frei
                 ausgenommen_w |= vorstoss.anspruch(st["t"], L)   # 13.11. Partie 6: auch die, die er in dieser Runde erst aufnimmt
             ausgenommen_w |= graben.graeber if graben is not None and not graben.fertig else set()   # 19.10.: Graeber graben
+            # Kern 120 (Daniel 22.11.2026 16:50 "Deine räte"): der Kern verteidigt selbst - Einheiten seiner Arten bekommen weder Rollen noch
+            # Waechter-Befehle (Lauf 111: bis zu 3 von 19 "verteidigen", auch Kern-Arten - zwei Chefs)
+            from selfaware.micro import rollen as RO_k
+            from selfaware.micro.tasks import nahkampf as NK_k
+
+            ausgenommen_w |= RO_k.kern_einheiten(L, SP, NK_k.KERN_GRUPPE)
             rollen_text = None
             if raid_e is not None and w is not None:
                 # Daniel 13.11.2026 23:07 "Was macht der gegner und wird verteidigung, raid oder angriff gebraucht? Und dann wird bestimt

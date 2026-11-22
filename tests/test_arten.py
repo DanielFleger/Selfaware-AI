@@ -90,3 +90,19 @@ def test_fernkaempfer_im_kern_fuehrt_weder_vorstoss_noch_reiter(monkeypatch):
     monkeypatch.setattr(NK, "KERN_GRUPPE", {22, 74})
     assert v._meine(L) == {3}, "Art 22 fuehrt der Kern"
     assert r.einheiten(L) == set(), "Art 74 fuehrt der Kern"
+
+
+def test_waechter_gibt_kern_arten_ab():
+    # Kern 120 (Daniel 22.11.2026 16:50 "Deine räte"): ein Chef je Einheit
+    from selfaware.micro import rollen as RO
+
+    L = {1: dict(besitzer=2, typ=24, leben=10), 2: dict(besitzer=2, typ=55, leben=10), 3: dict(besitzer=1, typ=24, leben=10)}
+    assert RO.kern_einheiten(L, 2, {24, 73}) == {1}, "nur eigene Einheiten der Kern-Arten - der Lord bleibt beim Waechter"
+    assert RO.kern_einheiten(L, 2, set()) == set()
+
+
+def test_werte_tragen_die_verteidigung():
+    from selfaware.micro import rollen as RO
+
+    t = GP.werte_text(24)
+    assert "\nverteidigen_r %g\n" % RO.BEI_GEBAEUDE in t and "\nverteidigen_ziel_r %g\n" % RO.ZIEL_AM_GEBAEUDE in t

@@ -521,6 +521,11 @@ def werte_text(typ=24, wissen=None):
     # Fernkampf-Teil des Kerns - Ziel und Stand je Mitglied statt Gebaeudeangriff
     if SW.ERFASSEN_FERN.get(typ):
         z.append("fern %g" % SW.ERFASSEN_FERN[typ])
+    # Kern 120 (Daniel 22.11.2026 16:50 "Deine räte" - der Kern verteidigt): Bedrohung = Feind bis BEI_GEBAEUDE an einem eigenen Gebaeude oder
+    # sein Laufziel bis ZIEL_AM_GEBAEUDE - dieselbe Regel wie der Waechter (micro/rollen.py, seit 12.10.)
+    from selfaware.micro import rollen as RO
+
+    z += ["verteidigen_r %g" % RO.BEI_GEBAEUDE, "verteidigen_ziel_r %g" % RO.ZIEL_AM_GEBAEUDE]
     for st, r in sorted(SI.REICHWEITE.items()):
         art = SI.SCHUETZE_ART.get(st)
         if art is None:

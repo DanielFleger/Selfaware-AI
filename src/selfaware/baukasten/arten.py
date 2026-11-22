@@ -43,6 +43,7 @@ GEMEINSAM = (
     ("Sicher warten ohne Ziel", "Kern 115"),
     ("Neu rechnen bei Lageaenderung (Feind, Unterstuetzung)", "Kern 112/113"),
     ("Kein fester Rueckzug, keine Zielsperre", "Kern 112/116"),
+    ("Verteidigung: Feind an eigenen Gebaeuden ist ein Ziel mit Wert", "Kern 120"),
 )
 NAHKAMPF_MODULE = (
     ("Nahkampf: Gebaeude und Lord angreifen, Folgeziele", "Kern 43-61"),

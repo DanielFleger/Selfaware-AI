@@ -24,6 +24,12 @@ ANGREIFER_R = 40  # 19.10.: Angreifer unserer Einheiten zaehlen nur bis hierhin 
 VERTEIDIGUNG, RAID, WAECHTER = "verteidigung", "raid", "waechter"
 
 
+def kern_einheiten(L, sp, kern_arten):
+    """Kern 120 (Daniel 22.11.2026 16:50 "Deine räte" auf "Der Kern übernimmt die Verteidigung - ein Chef je Einheit"): eigene Einheiten
+    der Arten, die der Kern als Gruppe fuehrt (nahkampf.KERN_GRUPPE) - die bekommt weder die Rollenvergabe noch der Waechter."""
+    return {n for n, e in L.items() if e.get("besitzer") == sp and e.get("typ") in kern_arten and e.get("leben", 1) > 0}
+
+
 def schach(a, b):
     return max(abs(a[0] - b[0]), abs(a[1] - b[1]))
 

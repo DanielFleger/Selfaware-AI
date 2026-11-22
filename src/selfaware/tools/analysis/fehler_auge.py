@@ -37,11 +37,11 @@ FERN = {22, 23, 70, 72, 74, 76}
 LAEUFT, KAMPF_EINHEIT, KAMPF_GEBAEUDE = 101, 106, 107
 
 RX_KERN = re.compile(r"^(\w+) tick (\d+):\s*(.*)$")
-RX_TAG = re.compile(r"\[(Art \d+(?: Truppe \d+)?)\]\s*$")
+RX_TAG = re.compile(r"\[(Art \d+(?: Truppe -?\d+)?)\]\s*$")  # Kern 120: Abwehr-Truppen negativ
 RX_EINHEIT = re.compile(r"Einheit (\d+)")
 RX_LISTE = re.compile(r"(?:Einheiten|Mitglieder) \[([\d, ]*)\]")
 RX_AUFTRAG = re.compile(r"Einheit (\d+) -> Auftrag \{ art: (\d+), a: (-?\d+), b: (-?\d+) \}")
-RX_VERTEILT = re.compile(r"^verteilt: Ziel (\d+) \(Schutz (\d+) Schuetzen\) - (\d+) Mitglieder \[([\d, ]*)\]: (.*) \[Art (\d+)\]$")
+RX_VERTEILT = re.compile(r"^verteilt: Ziel (-?\d+) \(Schutz (\d+) Schuetzen\) - (\d+) Mitglieder \[([\d, ]*)\]: (.*) \[Art (\d+)\]$")
 RX_FAELLT = re.compile(r"faellt (?:nach (\d+) Takten|NIE \(Gruppe tot\)), Rest-Leben (-?\d+)")
 RX_SCHADEN = re.compile(r"Schaden (\d+), danach")
 
