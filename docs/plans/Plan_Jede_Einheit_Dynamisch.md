@@ -130,3 +130,6 @@ Nicht angefasst: Lordwache, Belagerung. Kein Lauf ohne Daniels Ja.
   befehlbar, im Brand von Gebaeude 81). Halt 3 Takt 4361 UNERWARTETER SCHADEN Sklave 278 -> Kern 121 (e0d6edb7): Feuer/Brand am Startort im
   Plan, Truppe nur mit Spielraum des Halts (Truppe 99 hatte 92 % des Lebens als Schaden eingeplant). Lauf 120 beendet (alter Kern).
   Bis Takt 4361 gezaehlt: 211 Fernkampf-Wahlen, 25 Truppen, 7 fertig, 10 aufgegeben, 0 "uneins", 0 Abwehr-Truppen (kein Feind an der Burg).
+- 22.11. 17:10-17:16 Lauf 121 (Kern 121, Daniel 17:10 "Ja, Lauf starten"): Halt Takt 4110 - Gebaeude 15 (BT_OXTETHER 4) brannte beim Fall, Speertraeger
+  daneben -150 -> Kern 122 (95542817, brennt_beim_fall gemessen 3 von 3). Wache-Alarm Art 73 war wieder kein Stehen (Assassine lief ihren
+  geplanten Weg) -> Wache: wer laeuft, steht nicht. Lauf 121 beendet (alter Kern).
