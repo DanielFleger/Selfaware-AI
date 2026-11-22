@@ -621,8 +621,11 @@ impl<'a, K: Karte> Rechner<'a, K> {
     /// sah jede Seite gleich viel Feuer). Jeder Schuetze, der eines dieser Felder sieht, zaehlt einmal.
     /// Annahme, UNGEMESSEN: die Koepfe stehen so dicht um ihren Stand (im Sandkasten nachzumessen)
     fn feuer_platz(&mut self, tot: &[i32], p: (i32, i32)) -> f64 {
-        let n = self.koepfe.round().max(1.0) as usize;
-        let r = Self::dicht_r(self.w, n);
+        let koepfe = self.koepfe.round().max(1.0) as usize;
+        // Kern 135 (Daniel 20:05 "was wenn ... sich einheiten auf einen punkt stacken?"): so viele Felder, wie die Koepfe bei der Dichte
+        // der Werte (Einheiten je Feld, dieselbe Zahl wie beim Sammeln) brauchen - ohne Dichte ein Feld je Kopf
+        let n = if self.w.dichte > 0.0 { (koepfe as f64 / self.w.dichte).ceil().max(1.0) as usize } else { koepfe };
+        let r = Self::dicht_r(self.w, koepfe);
         let mut felder: Vec<(f64, i32, (i32, i32))> = Vec::new();
         for dy in -r..=r {
             for dx in -r..=r {
@@ -3696,6 +3699,14 @@ mod tests {
         r.koepfe = 7.0;
         assert!(r.feuer_platz(&[], (198, 203)) > 0.0, "sieben Koepfe stehen auch in Reihe 204");
         assert_eq!(r.feuer_platz(&[], (198, 201)), 0.0, "mitten im Schatten passen sieben Koepfe");
+        // Kern 135: bei 1,4 Einheiten je Feld brauchen sieben Koepfe 5 Felder - die passen an (198, 203) in den Schatten
+        let mut wd = w.clone();
+        wd.dichte = 1.4;
+        let mut rd = Rechner::neu(&karte, &wd, &lage, 2);
+        rd.koepfe = 7.0;
+        assert_eq!(rd.feuer_platz(&[], (198, 203)), 0.0, "sieben Koepfe auf fuenf Feldern stehen im Schatten");
+        rd.koepfe = 12.0;
+        assert!(rd.feuer_platz(&[], (198, 203)) > 0.0, "zwoelf Koepfe brauchen 9 Felder - auch Reihe 204");
     }
 
     #[test]
