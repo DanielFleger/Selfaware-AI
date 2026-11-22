@@ -146,6 +146,12 @@ pub struct Werte {
     /// 16:17 "ja mach alle vier"): eigene Schussweite der Art in Feldern (Luftlinie, spielwerte.ERFASSEN_FERN, gemessen) - die Gruppe ist eine
     /// Fernkampf-Gruppe und fuehrt jedes Mitglied einzeln (fern_takt). 0 = Nahkampf
     pub fern: f64,
+    /// Kern 120 (Daniel 22.11.2026 16:50 "Deine räte" auf "Der Kern übernimmt die Verteidigung - ein Chef je Einheit und dieselbe
+    /// Wert-Rechnung für Angriff und Abwehr"): ein feindlicher Kaempfer hoechstens so viele Felder an einem eigenen Gebaeude mit Wert (oder sein
+    /// Laufziel hoechstens verteidigen_ziel_r) ist eine Bedrohung - Quelle rollen.BEI_GEBAEUDE / ZIEL_AM_GEBAEUDE (Regel des Waechters seit
+    /// 12.10.). 0 = keine Verteidigung
+    pub verteidigen_r: f64,
+    pub verteidigen_ziel_r: f64,
 }
 
 impl Werte {
@@ -256,6 +262,8 @@ impl Werte {
                 "dichte" => w.dichte = f(1)?,
                 "aufgeben_nach" => w.aufgeben_nach = f(1)? as i32,
                 "fern" => w.fern = f(1)?,
+                "verteidigen_r" => w.verteidigen_r = f(1)?,
+                "verteidigen_ziel_r" => w.verteidigen_ziel_r = f(1)?,
                 "halt" => w.halt = f(1)? != 0.0,
                 "halt_spiel" => w.halt_spiel = f(1)?,
                 "mit_anwesenden" => w.mit_anwesenden = f(1)? != 0.0,
@@ -327,6 +335,8 @@ pub struct Lage {
     /// Kern 113 (Daniel 22.11.2026 16:07 "ODER unterstuetzung kommt dazu egal ob auf unserer oder der Seite des gegners"): eigene Kaempfer
     /// (Arten mit Goldpreis in den Werten) - wer nicht zur Gruppe gehoert und am Stand steht, teilt das feindliche Feuer
     pub eigene: Vec<(i32, (i32, i32))>,
+    /// Kern 120: feindliche Kaempfer an eigenen Gebaeuden -> Wert des wertvollsten bedrohten Gebaeudes
+    pub bedrohung: HashMap<i32, f64>,
 }
 
 #[derive(Clone, Debug)]
@@ -819,9 +829,14 @@ impl<'a, K: Karte> Rechner<'a, K> {
         }
     }
 
+    /// Kern 120: eine feindliche Einheit als Ziel - Schuetze, Lord oder Nahkaempfer (vorher nur die Liste der Schuetzen)
+    fn einheit(&self, nr: i32) -> Option<&Schuetze> {
+        self.lage.schuetzen.iter().find(|s| s.nr == nr).or_else(|| self.lage.nah.iter().find(|s| s.nr == nr))
+    }
+
     fn ort(&self, z: Ziel) -> Option<(i32, i32)> {
         match z {
-            Ziel::Einheit(n) => self.lage.schuetzen.iter().find(|s| s.nr == n).map(|s| s.ort),
+            Ziel::Einheit(n) => self.einheit(n).map(|s| s.ort),
             Ziel::Gebaeude(n) => self.lage.haeuser.get(&n).map(|h| {
                 let b = self.w.groesse.get(&h.typ).copied().unwrap_or(1);
                 (h.ort.0 + b / 2, h.ort.1 + b / 2)
@@ -833,7 +848,7 @@ impl<'a, K: Karte> Rechner<'a, K> {
         let n = n.max(1) as f64;
         match z {
             Ziel::Einheit(nr) => {
-                let s = self.lage.schuetzen.iter().find(|s| s.nr == nr)?;
+                let s = self.einheit(nr)?;
                 let d = self.w.dps_gegen.get(&s.typ).or(self.w.dps_gegen.get(&0)).copied().unwrap_or(0.0);
                 if d <= 0.0 { None } else { Some(s.leben / (n * d)) }
             }
@@ -895,8 +910,10 @@ impl<'a, K: Karte> Rechner<'a, K> {
             schaden += zuend;
             // Kern 62: eine Einheit schlaegt zurueck, solange die Gruppe sie bekaempft (der Lord 150 je Takt) - vorher fehlte das ganz
             if let Ziel::Einheit(nr) = k {
-                let typ = self.lage.schuetzen.iter().find(|s| s.nr == nr).map_or(-1, |s| s.typ);
-                schaden += self.w.gegenwehr.get(&typ).copied().unwrap_or(0.0) * arbeit;
+                // Kern 120: ein Nahkaempfer als Ziel schlaegt mit seinem Nahkampfschaden zurueck (die Schleife der Nahkaempfer unten
+                // uebergeht das Ziel selbst - vorher zaehlte sein Schlag gar nicht)
+                let typ = self.einheit(nr).map_or(-1, |s| s.typ);
+                schaden += self.w.gegenwehr.get(&typ).or(self.w.nahkampf.get(&typ)).copied().unwrap_or(0.0) * arbeit;
             }
             // Kern 83: feindliche Nahkaempfer in Reichweite des Weges oder des Standes - jeder schlaegt zu, bis die Gruppe ihn getoetet hat
             // (sein Leben / Schaden der Gruppe an ihm) oder sie aus seiner Reichweite ist; wer faellt, zaehlt als Beute
@@ -951,8 +968,9 @@ impl<'a, K: Karte> Rechner<'a, K> {
                 tot.push(nr);
                 tot.sort_unstable();
                 // Kern 59: der getoetete Schuetze zaehlt mit seinem Goldpreis
-                let typ = self.lage.schuetzen.iter().find(|s| s.nr == nr).map_or(-1, |s| s.typ);
+                let typ = self.einheit(nr).map_or(-1, |s| s.typ);
                 beute += if self.w.lord != 0 && typ == self.w.lord { self.lage.lord_wert } else { self.w.gold.get(&typ).copied().unwrap_or(0.0) };
+                beute += self.lage.bedrohung.get(&nr).copied().unwrap_or(0.0); // Kern 120: das Gebaeude, das er nicht mehr zerstoert
             }
             if let Ziel::Gebaeude(nr) = k {
                 // Kern 60: das zerstoerte Gebaeude zaehlt mit seinem Wert
@@ -1278,6 +1296,8 @@ pub struct Gruppe {
     pub erledigt: bool,
     /// Kern 97: die Truppe gab auf (ihr Plan sagte Tote) - der Verteiler soll ihr Ziel nicht gleich wieder vergeben
     pub aufgegeben: bool,
+    /// Kern 120: eine Abwehr-Truppe - ihr Ziel ist die Bedrohung jagd; fertig, wenn sie tot ist oder keine Bedrohung mehr
+    pub abwehr: bool,
     /// Kern 92 (Daniel 18.11. 23:11 "eigentlich solltest du jedesmal wenn eine einheit unnoetig schaden aber auf jedenfall wenn sie getoetet
     /// wird das spiel stoppen und erklaeren und fixen"): Leben je Mitglied im letzten Takt und wer schon gemeldet ist (je Plan einmal)
     leben_vorher: HashMap<i32, f64>,
@@ -1345,7 +1365,7 @@ impl Gruppe {
         let basis = (werte.eichung, werte.eichung_steht);
         Gruppe { basis, werte, typ, spieler, auftraggeber, haupt, plan: None, signatur: Vec::new(), plan_orte: HashMap::new(), gesehen: HashMap::new(), sammel_fest: None, mitglieder_gesehen: HashMap::new(), naechst: None, phase: Phase::Sammeln,
                  gegeben: HashMap::new(), jagd: 0, heim: None, ruhe_bis: -1, welle: None, naeher: HashMap::new(), sammel_fuer: None, kandidaten: HashSet::new(),
-                 am_ziel: false, mitglieder_zahl: 0, vorgaenger_frei: true, wartet_gemeldet: false, welle_start: None, bereit: false, kann_angreifen: false, gelernt: false, testfehler: false, nur: None, ohne: HashSet::new(), truppe: false, erledigt: false, aufgegeben: false, leben_vorher: HashMap::new(), brand_seit: HashMap::new(), verlust_plan: 0.0, da_geprueft: None, neu_erzwingen: HashSet::new(), fern_auftrag: HashMap::new(), schaden_gemeldet: HashSet::new(), beschaedigt: HashSet::new(), halt_grund: None, naeher_t: 0, naeher_ort: (0, 0), sperre: HashSet::new() }
+                 am_ziel: false, mitglieder_zahl: 0, vorgaenger_frei: true, wartet_gemeldet: false, welle_start: None, bereit: false, kann_angreifen: false, gelernt: false, testfehler: false, nur: None, ohne: HashSet::new(), truppe: false, erledigt: false, aufgegeben: false, abwehr: false, leben_vorher: HashMap::new(), brand_seit: HashMap::new(), verlust_plan: 0.0, da_geprueft: None, neu_erzwingen: HashSet::new(), fern_auftrag: HashMap::new(), schaden_gemeldet: HashSet::new(), beschaedigt: HashSet::new(), halt_grund: None, naeher_t: 0, naeher_ort: (0, 0), sperre: HashSet::new() }
     }
 
     pub fn lage_aus(welt: &Welt, w: &Werte, spieler: i32) -> Lage {
@@ -1450,7 +1470,38 @@ impl Gruppe {
             .filter(|e| e.besitzer as i32 == spieler && e.leben > 0 && w.gold.contains_key(&(e.typ as i32)))
             .map(|e| (e.nr, (e.x, e.y)))
             .collect();
-        Lage { schuetzen, haeuser, lord_wert, brand, melder, feinde, sperre: HashSet::new(), nah, platz, zuender, eigene }
+        // Kern 120: Bedrohungen - Ort bis verteidigen_r oder Laufziel bis verteidigen_ziel_r an einem eigenen Gebaeude mit Wert; nur
+        // bewaffnete Kaempfer, die die Gruppe kennt (Schuetzen, Nahkaempfer) - die kann sie planen
+        let mut bedrohung: HashMap<i32, f64> = HashMap::new();
+        if w.verteidigen_r > 0.0 {
+            let eigene_geb: Vec<((i32, i32, i32, i32), f64)> = welt
+                .gebaeude
+                .iter()
+                .filter(|g| g.besitzer as i32 == spieler && g.leben > 0 && g.typ > 0)
+                .filter_map(|g| {
+                    let wert = w.wert_gebaeude.get(&(g.typ as i32)).copied().unwrap_or(0.0);
+                    let b = w.groesse.get(&(g.typ as i32)).copied().unwrap_or(1).max(1);
+                    (wert > 0.0).then_some(((g.x as i32, g.y as i32, g.x as i32 + b - 1, g.y as i32 + b - 1), wert))
+                })
+                .collect();
+            let abst = |p: (i32, i32), r: &(i32, i32, i32, i32)| (r.0 - p.0).max(p.0 - r.2).max(0).max((r.1 - p.1).max(p.1 - r.3).max(0)) as f64;
+            for e in welt.einheiten.iter().filter(|e| {
+                let t = e.typ as i32;
+                feind(e.besitzer as i32) && e.leben > 0 && e.zustand != 0 && (w.schuetze.contains_key(&t) || w.nahkampf.contains_key(&t))
+                    && (w.bewaffnet.is_empty() || w.bewaffnet.contains(&t))
+            }) {
+                let (ort, lauf) = ((e.x, e.y), (e.laufx as i32, e.laufy as i32));
+                let wert = eigene_geb
+                    .iter()
+                    .filter(|(r, _)| abst(ort, r) <= w.verteidigen_r || (lauf.0 > 0 && abst(lauf, r) <= w.verteidigen_ziel_r))
+                    .map(|(_, v)| *v)
+                    .fold(0.0, f64::max);
+                if wert > 0.0 {
+                    bedrohung.insert(e.nr, wert);
+                }
+            }
+        }
+        Lage { schuetzen, haeuser, lord_wert, brand, melder, feinde, sperre: HashSet::new(), nah, platz, zuender, eigene, bedrohung }
     }
 
     /// Kern 73: die ganze Welle ist tot - verloren hat sie ihr ganzes Leben l0, vorhergesagt war l0 - rest; das Feuer der Gruppe wird ab jetzt
@@ -1580,6 +1631,7 @@ impl Gruppe {
                         _ => 0.0,
                     }
                 };
+                let w = w + lage.bedrohung.get(&e.nr).copied().unwrap_or(0.0); // Kern 120
                 (w > 0.0).then_some((e.nr, t, (e.x, e.y), w))
             })
             .collect();
@@ -1639,6 +1691,11 @@ impl Gruppe {
             befehle.extend(Self::sicher_warten(heim, gegeben, werte, &mut r, &ohne_ziel, tick, log));
         }
         befehle
+    }
+
+    /// Kern 120: Nummer des Ziels einer Truppe - Gebaeude positiv, Abwehr einer Einheit negativ (so traegt der Verteiler beides in einer Liste)
+    pub fn ziel_nr(&self) -> i32 {
+        if self.abwehr { -self.jagd } else { self.haupt }
     }
 
     /// Kern 116: Einheiten, die aus einer aufgeloesten Truppe zurueckkommen - was die Gruppe ihnen frueher gab, gilt nicht mehr; im naechsten
@@ -1728,6 +1785,15 @@ impl Gruppe {
             })
             .collect();
         ziele.sort_by_key(|(nr, o, schutz)| (*schutz, d2(*o, mitte), *nr));
+        // Kern 120: Bedrohungen zuerst, der hoechste Wert zuerst (dann die naechste) - als negative Nummer, die Rechnung ist dieselbe
+        let mut abwehr: Vec<(i32, (i32, i32), usize, f64)> = lage
+            .bedrohung
+            .iter()
+            .filter(|(nr, _)| !belegt.contains(&-**nr))
+            .filter_map(|(nr, w)| lage.schuetzen.iter().chain(lage.nah.iter()).find(|s| s.nr == *nr).map(|s| (-*nr, s.ort, 0, *w)))
+            .collect();
+        abwehr.sort_by(|a, b| b.3.partial_cmp(&a.3).unwrap_or(Ordering::Equal).then(d2(a.1, mitte).cmp(&d2(b.1, mitte))).then(a.0.cmp(&b.0)));
+        let ziele: Vec<(i32, (i32, i32), usize)> = abwehr.into_iter().map(|a| (a.0, a.1, a.2)).chain(ziele).collect();
         // Kern 112 (Daniel 22.11.2026 16:05 "Eigentlich sollte es niemals eine sperre geben"): keine Zielsperre mehr (Kern 88/97 sperrten ein
         // gescheitertes Ziel 10 x neu_nach Takte). Gleiche Lage, gleiches Ergebnis - der Kern verteilt darum nur neu, wenn sich die Lage
         // aendert (lib.rs verteil_lage), statt dieselben bewachten Ziele immer wieder zu rechnen
@@ -1749,15 +1815,20 @@ impl Gruppe {
                 planungen += 1;
                 let mut r = Rechner::neu(karte, &self.werte, &lage, self.spieler);
                 let weiter = |n: usize, len: usize| if n < 4 { n + 1 } else if n * 2 > len && n < len { len } else { n * 2 };
-                if let Some(p) = r.schafft_ohne_verlust(&pool[..n], Ziel::Gebaeude(nr)) {
+                let ziel = if nr < 0 { Ziel::Einheit(-nr) } else { Ziel::Gebaeude(nr) };
+                if let Some(p) = r.schafft_ohne_verlust(&pool[..n], ziel) {
                     // Kern 118 (Lauf 111, 22.11.2026: 56 von 81 Truppen gaben auf, 20 davon mit ihrem allerersten eigenen Plan - Takt 2810 verteilte
                     // Speertraeger 215 auf Ziel 88 mit Schaden 2832, Sammelpunkt (266, 274); die Truppe rechnete im Takt 2811 Schaden 19668,
                     // Sammelpunkt (286, 274), tot): eine Rechnung auf beiden Seiten - die Truppe rechnet ihren ersten Plan hier schon, mit ihrem
                     // eigenen Weg (takt); sagt er Tote, wird sie nicht gebildet. Beide Ergebnisse und beide Startorte stehen im Protokoll, damit der
                     // naechste Lauf zeigt, woher der Unterschied kommt
                     let ids: HashSet<i32> = pool[..n].iter().map(|m| m.0).collect();
-                    let mut probe = Gruppe::neu(self.werte.clone(), nr, self.typ, self.spieler, self.auftraggeber);
+                    let mut probe = Gruppe::neu(self.werte.clone(), nr.max(0), self.typ, self.spieler, self.auftraggeber);
                     probe.truppe = true;
+                    if nr < 0 {
+                        probe.jagd = -nr;
+                        probe.abwehr = true;
+                    }
                     probe.nur = Some(ids.clone());
                     let _ = probe.takt(welt, karte, tick);
                     if probe.erledigt {
@@ -1874,7 +1945,9 @@ impl Gruppe {
         // Kern 69 (Lauf Kriegsfuerst Kern 68: 15.273 Zeilen "kein Plan" der Sklaven): ein brennendes Hauptziel ist seit Kern 65 kein Ziel
         // mehr (lage_aus) - es gilt als gefallen, sonst findet die Gruppe keinen Plan, bis es einstuerzt
         let haupt_lebt = self.jagd == 0 && welt.gebaeude.iter().any(|g| g.nr == self.haupt && g.leben > 0 && g.typ > 0 && g.feuer <= 0);
-        let jagd_lebt = self.jagd != 0 && lage.schuetzen.iter().any(|s| s.nr == self.jagd);
+        let jagd_lebt = self.jagd != 0
+            && (lage.schuetzen.iter().any(|s| s.nr == self.jagd) || lage.nah.iter().any(|s| s.nr == self.jagd))
+            && (!self.abwehr || lage.bedrohung.contains_key(&self.jagd)); // Kern 120
         let neu_waehlen = !haupt_lebt && !jagd_lebt;
         if neu_waehlen && tick >= self.ruhe_bis {
             if self.jagd != 0 {
@@ -2706,7 +2779,7 @@ mod tests {
                 _ => {}
             }
         }
-        (Werte::lesen(&werte_text).unwrap(), Ausschnitt { x0, y0, link, geb }, Lage { schuetzen, haeuser, lord_wert: 0.0, brand: HashSet::new(), melder: Vec::new(), feinde: Vec::new(), sperre: HashSet::new(), nah: Vec::new(), platz: HashMap::new(), zuender: HashSet::new(), eigene: Vec::new() }, m, haupt, python)
+        (Werte::lesen(&werte_text).unwrap(), Ausschnitt { x0, y0, link, geb }, Lage { schuetzen, haeuser, lord_wert: 0.0, brand: HashSet::new(), melder: Vec::new(), feinde: Vec::new(), sperre: HashSet::new(), nah: Vec::new(), platz: HashMap::new(), zuender: HashSet::new(), eigene: Vec::new(), bedrohung: HashMap::new() }, m, haupt, python)
     }
 
     /// Mess-Werkzeug (Probe 57, Daniel 23:28 "Ja, Seite festlegen"): plant auf einer echten Runde und zeigt je Seite des Hauptziels das
@@ -3204,6 +3277,7 @@ mod tests {
             platz: HashMap::new(),
             zuender: HashSet::new(),
             eigene: Vec::new(),
+            bedrohung: HashMap::new(),
         };
         let mut r = Rechner::neu(&karte, &w, &lage, 2);
         assert_eq!(r.feuer_an(&[], (200, 200), None), 0.0);
@@ -4702,6 +4776,39 @@ sammel_abstand 25
         let frei = g.frei();
         let (neu, _, _, _) = g.verteilen(&welt, &karte, &frei, &HashSet::new(), 10, 4);
         assert!(neu.is_empty());
+    }
+
+    /// Kern 120 (Daniel 22.11.2026 16:50 "Deine räte" - der Kern verteidigt): ein feindlicher Speertraeger am eigenen Gebaeude ist ein Ziel; die
+    /// Abwehr-Truppe rechnet seinen Gegenschlag und ist fertig, sobald er nicht mehr bedroht
+    #[test]
+    fn bedrohung_am_eigenen_gebaeude_wird_abgewehrt_kern120() {
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let text = werte_text() + "nahkampf 24 25\nbewaffnet 24\nverteidigen_r 8\nverteidigen_ziel_r 6\ndps_gegen 24 25\n";
+        let w = Werte::lesen(&text).unwrap();
+        let mut welt = Welt::neu();
+        welt.gebaeude = vec![Gebaeude { nr: 7, besitzer: 2, typ: 32, x: 100, y: 100, leben: 100, ..Default::default() }];
+        let feind = Einheit { nr: 30, besitzer: 1, typ: 24, x: 108, y: 101, leben: 1000, zustand: 1, ..Default::default() };
+        welt.einheiten = vec![speer(10, 140, 101), feind];
+        let mut g = Gruppe::neu(w.clone(), 0, 24, 2, 5);
+        let _ = g.takt(&welt, &karte, 1);
+        let frei = g.frei();
+        let (neu, log, _, _) = g.verteilen(&welt, &karte, &frei, &HashSet::new(), 10, 2);
+        assert_eq!(neu.iter().map(|x| x.0).collect::<Vec<_>>(), vec![-30], "Abwehr-Truppe auf Einheit 30 {:?}", log);
+        let mut t = Gruppe::neu(w, 0, 24, 2, 5);
+        t.truppe = true;
+        t.jagd = 30;
+        t.abwehr = true;
+        t.nur = Some([10].into_iter().collect());
+        let (_, l3) = t.takt(&welt, &karte, 3);
+        assert!(!t.erledigt, "die Abwehr laeuft {:?}", l3);
+        let p = t.plan.as_ref().expect("ein Plan");
+        assert_eq!(p.folge, vec![Ziel::Einheit(30)]);
+        assert!(p.schritte[0].schaden >= 999.0, "sein Gegenschlag zaehlt: 25 je Takt x 40 Takte {:?}", p.schritte);
+        // er geht weg - keine Bedrohung mehr, die Truppe ist fertig
+        welt.einheiten[1].x = 250;
+        welt.einheiten[1].y = 250;
+        let _ = t.takt(&welt, &karte, 4);
+        assert!(t.erledigt, "keine Bedrohung mehr: fertig");
     }
 
     /// Kern 119: ein untaetiger Fernkaempfer bekommt seinen Befehl nach nachsehen Takten neu - einer, der zielt, nicht
