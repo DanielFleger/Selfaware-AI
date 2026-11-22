@@ -109,7 +109,12 @@ impl Spur {
                         .filter(|a| a.schusseinheit as i32 == nr || a.zieleinheit as i32 == nr || a.nahziel as i32 == nr)
                         .map(|a| a.nr)
                         .collect();
-                    if s.nahangreifer > 0 && !wer.contains(&(s.nahangreifer as i32)) {
+                    // Kern 130 (Lauf 129 Takt 4290-4336: Speertraeger 216 verlor im Brand 75 je Takt, nahangreifer stand auf 1 - Einheit 1 war
+                    // 84 Felder weg): der Nahangreifer zaehlt nur, wenn er als Feind hoechstens 3 Felder entfernt steht
+                    let nah_da = welt.einheiten.iter().any(|a| {
+                        a.nr == s.nahangreifer as i32 && a.besitzer != s.besitzer && a.besitzer != 0 && (a.x - s.x).abs().max((a.y - s.y).abs()) <= 3
+                    });
+                    if s.nahangreifer > 0 && nah_da && !wer.contains(&(s.nahangreifer as i32)) {
                         wer.push(s.nahangreifer as i32);
                     }
                     // Kern 71: Art und feste Kennung je Angreifer im selben Takt - eindeutig, auch wenn das Spiel Nummern neu vergibt
@@ -205,5 +210,27 @@ mod tests {
         assert!(t3.lines().any(|z| z == "3 5 weg seit 3 uid 40001 (Nummer neu vergeben an uid 47718)"), "{}", t3);
         assert!(t3.lines().any(|z| z.starts_with("3 5 ") && z.ends_with(" 47718")), "{}", t3);
         assert!(!t3.contains("treffer"), "{}", t3);
+    }
+
+    /// Kern 130 (Lauf 129 Takt 4290-4336): ein Brand nimmt Leben, nahangreifer steht auf 1, Einheit 1 ist 84 Felder weit - kein Taeter;
+    /// steht der Nahangreifer daneben, ist er es
+    #[test]
+    fn nahangreifer_nur_wenn_nah_kern130() {
+        let mut welt = Welt::neu();
+        let mut spur = Spur::neu();
+        let mut opfer = einheit(216, 2, 280, 12350);
+        let fern = einheit(1, 1, 196, 2500);
+        welt.einheiten = vec![opfer, fern];
+        spur.takt(&welt, 1);
+        opfer.leben -= 75;
+        opfer.nahangreifer = 1;
+        welt.einheiten = vec![opfer, fern];
+        let t2 = spur.takt(&welt, 2);
+        assert!(t2.lines().any(|z| z.starts_with("2 216 ") && z.ends_with("| treffer 75 von [] art [] uid []")), "{}", t2);
+        let nah = einheit(1, 1, 281, 2500);
+        opfer.leben -= 75;
+        welt.einheiten = vec![opfer, nah];
+        let t3 = spur.takt(&welt, 3);
+        assert!(t3.lines().any(|z| z.starts_with("3 216 ") && z.contains("| treffer 75 von [1]")), "{}", t3);
     }
 }

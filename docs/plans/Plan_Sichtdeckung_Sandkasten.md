@@ -128,3 +128,5 @@ DLL: ucp/modules/villagestudio-0.1.0/samurai_kern_129.dll (Instanz team-liga). K
 - Kern 130: Signatur -6 = Mitglieder im Brand; im Brand zuerst LAUF an die geplante Seite, wenn sie nicht brennt; beim Aufgeben
   sicher_warten. Test angreifer_geht_aus_dem_brand_kern130 (Lage aus Lauf 129 nachgestellt); Negativlaeufe: jedes der drei Teile
   einzeln aus -> rot (kern130 / kern130 / kern80). cargo test 142 gruen.
+- Kern 131: Spur nennt einen Nahangreifer nur, wenn er als Feind hoechstens 3 Felder entfernt steht (Test nahangreifer_nur_wenn_nah_kern130,
+  Negativlauf rot). Der Kern selbst entscheidet nicht nach nahangreifer (nur Spur/Leitung lesen es). DLL samurai_kern_131.dll.
