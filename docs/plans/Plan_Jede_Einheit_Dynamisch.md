@@ -149,3 +149,6 @@ Nicht angefasst: Lordwache, Belagerung. Kein Lauf ohne Daniels Ja.
   189 stand bei genau 160 Feinmass (Spielformel), Luftlinie 20,1. Daniel 17:43 "sichtlinien messen nicht luftlinie ... jeden takt" -> Kern 127
   (501247b2): abstand_fein, bleibt beschossen bis die Sichtlinie bricht, Neuplanung jeden Takt bei Aenderung. Offen: Backlog SRE P15 sagt
   "Fussschuetzen decken nicht auf", sicht.py (17.10.) zaehlt sie als Aufdecker - Lauf 126 passt zu sicht.py, nicht geklaert (Frage an Daniel).
+- 22.11. 17:48 Daniel "dieses sichtfeld bekommt literally jede einheit ever im kompletten spiel? Falls nicht get cooking" -> Kern 128: alle
+  Nahkampf-/Feindabstaende nach der Spielformel (abstand_fein), Schuetzengefahr nur mit Sichtlinie, Fernkampf-Stand nur mit Sicht aufs Ziel.
+  Schuetzen-Reichweite bleibt Luftlinie (so misst sie das Spiel, sicht.py 08.11.).
