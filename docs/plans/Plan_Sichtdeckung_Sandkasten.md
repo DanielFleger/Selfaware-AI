@@ -359,3 +359,14 @@ Offen: Waechter 4 (Rechenzeit), Pruefstand im Sandkasten als Tor vor jedem Lauf,
   Jede der 7 Stellen, die einen Plan erzwingt, nennt ihren Namen in der Grund-Zeile.
 - Nebenfund: bei Zelle 4 gilt eine Zelle mit einer 1 Feld dicken Wand als frei (mehr als die Haelfte begehbar) - der Weg geht hindurch.
 - Offen: Messlauf mit Kern 144 wiederholen (Gruende und Zeiten ueber die Partie), Pruefstand, Ton am Kern, Ursache 218, eigener Thread.
+
+### Messlauf 135 (22.11. 22:12, Kern 144) - Halt Takt 578, Kern 145
+
+- Werte im Spiel geprueft (zelle 1, korridor 4 1, rechenzeit_nur_melden 1). Die drei Speertraeger aus 134b liefen durch (Umweg-Fix wirkt).
+- Halt Takt 578: KEIN FORTSCHRITT Einheit 214 bei (175, 103) - wieder FEHLALARM: Spur 214 (170,103) Takt 504 -> (175,103) Takt 573,
+  ein Feld je 14-19 Takte, Laufziel (196,128). Sie lief waagerecht; Luftlinie und Restweg zaehlen in Schachdistanz (groessere der beiden
+  Richtungen) und blieben 50 Takte gleich.
+- Kern 145: beim Sammeln ist Fortschritt auch jeder Ortswechsel - festhaengend ist nur, wer neu_nach Takte auf demselben Feld steht und
+  nicht am Punkt ist. Test waagerecht_laufen_ist_fortschritt_messlauf135_kern145, Negativlauf rot. Der echte Stillstand (Test
+  kein_fortschritt_haelt_an_lauf133_kern140: tritt auf der Stelle) haelt weiter an.
+- Nicht abgedeckt: eine Einheit, die zwischen zwei Feldern hin und her zuckt (zaehlt als Bewegung).

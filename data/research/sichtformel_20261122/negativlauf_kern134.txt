@@ -67,3 +67,7 @@ Kern 144 Negativlauf (kuerzerer Restweg zaehlt nicht als Fortschritt):
 test gruppe::tests::umweg_ist_fortschritt_messlauf134b_kern144 ... FAILED
 test result: FAILED. 155 passed; 1 failed; 4 ignored; 0 measured; 0 filtered out; finished in 0.39s
 error: test failed, to rerun pass `--lib`
+Kern 145 Negativlauf (Ortswechsel zaehlt nicht als Fortschritt):
+test gruppe::tests::waagerecht_laufen_ist_fortschritt_messlauf135_kern145 ... FAILED
+test result: FAILED. 156 passed; 1 failed; 4 ignored; 0 measured; 0 filtered out; finished in 0.38s
+error: test failed, to rerun pass `--lib`

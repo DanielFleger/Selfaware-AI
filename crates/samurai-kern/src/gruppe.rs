@@ -1694,6 +1694,8 @@ pub struct Gruppe {
     pub erzwungen: &'static str,
     /// Kern 144: kuerzester Restweg entlang der Wegpunkte je Mitglied (neben der Luftlinie in naeher)
     pub naeher_weg: HashMap<i32, i32>,
+    /// Kern 145: Ort je Mitglied im letzten Takt des Sammelns (Bewegung = Fortschritt)
+    pub ort_zuletzt: HashMap<i32, (i32, i32)>,
 }
 
 /// Befehle eines Takts: (Einheit, Kette) - die erste ist ein Auftrag, die weiteren werden angehaengt
@@ -1787,7 +1789,7 @@ impl Gruppe {
         let basis = (werte.eichung, werte.eichung_steht);
         Gruppe { basis, werte, typ, spieler, auftraggeber, haupt, plan: None, signatur: Vec::new(), plan_orte: HashMap::new(), gesehen: HashMap::new(), sammel_fest: None, mitglieder_gesehen: HashMap::new(), naechst: None, phase: Phase::Sammeln,
                  gegeben: HashMap::new(), jagd: 0, heim: None, ruhe_bis: -1, welle: None, naeher: HashMap::new(), sammel_fuer: None, kandidaten: HashSet::new(),
-                 am_ziel: false, mitglieder_zahl: 0, vorgaenger_frei: true, wartet_gemeldet: false, welle_start: None, bereit: false, kann_angreifen: false, gelernt: false, testfehler: false, nur: None, ohne: HashSet::new(), truppe: false, erledigt: false, aufgegeben: false, abwehr: false, leben_vorher: HashMap::new(), brand_seit: HashMap::new(), verlust_plan: 0.0, erwartet_wege: 0.0, da_geprueft: None, neu_erzwingen: HashSet::new(), fern_auftrag: HashMap::new(), schaden_gemeldet: HashSet::new(), beschaedigt: HashSet::new(), halt_grund: None, bild: HashMap::new(), laufziele: HashMap::new(), erzwungen: "", naeher_weg: HashMap::new(), naeher_t: 0, naeher_ort: (0, 0), sperre: HashSet::new() }
+                 am_ziel: false, mitglieder_zahl: 0, vorgaenger_frei: true, wartet_gemeldet: false, welle_start: None, bereit: false, kann_angreifen: false, gelernt: false, testfehler: false, nur: None, ohne: HashSet::new(), truppe: false, erledigt: false, aufgegeben: false, abwehr: false, leben_vorher: HashMap::new(), brand_seit: HashMap::new(), verlust_plan: 0.0, erwartet_wege: 0.0, da_geprueft: None, neu_erzwingen: HashSet::new(), fern_auftrag: HashMap::new(), schaden_gemeldet: HashSet::new(), beschaedigt: HashSet::new(), halt_grund: None, bild: HashMap::new(), laufziele: HashMap::new(), erzwungen: "", naeher_weg: HashMap::new(), ort_zuletzt: HashMap::new(), naeher_t: 0, naeher_ort: (0, 0), sperre: HashSet::new() }
     }
 
     /// Kern 140, Waechter 3: merkt das neue Laufziel der Einheit; springt es zurueck auf das vorletzte (A, B, A), zaehlt das und meldet es,
@@ -2645,11 +2647,18 @@ self.erzwungen = "Welle tot";
                         _ => {}
                     }
                 }
+                // Kern 145 (Messlauf 135 Takt 578: Speertraeger 214 lief waagerecht von (170, 103) nach (175, 103), sein Wegpunkt lag schraeg
+                // unten - die Schachdistanz (groessere der beiden Richtungen) blieb 50 Takte gleich, Fehlalarm): wer seinen Ort aendert,
+                // haengt nicht fest. Festhaengend ist nur, wer neu_nach Takte auf demselben Feld steht und nicht am Punkt ist
+                if self.ort_zuletzt.insert(m.0, m.1).is_some_and(|alt| alt != m.1) {
+                    fortschritt = true;
+                }
                 let seit = if fortschritt { tick } else { self.naeher.get(&m.0).map_or(tick, |x| x.1) };
                 self.naeher.insert(m.0, (best_luft, seit));
             }
             self.naeher.retain(|nr, _| alle.iter().any(|m| m.0 == *nr));
             self.naeher_weg.retain(|nr, _| alle.iter().any(|m| m.0 == *nr));
+            self.ort_zuletzt.retain(|nr, _| alle.iter().any(|m| m.0 == *nr));
             let naehert = |nr: i32| self.naeher.get(&nr).is_some_and(|(_, t)| tick - t < self.werte.neu_nach);
             // Kern 83 (Daniel 22:02 "die einheiten sammeln sich zwar an einem punkt werden aber nie wieder zu diesem einen punkt zusammengefasst
             // ... bevor sie loslaufen muessen sie alle auf einem punkt sein"; Lauf Kern 82 Takt 6722: ein Sklave 7 Felder vom Punkt galt als
@@ -3924,6 +3933,39 @@ mod tests {
             assert!(g.halt_grund.is_none(), "Takt {} bei ({}, {}): {:?}", t, e.x, e.y, g.halt_grund);
         }
         assert!(westlichster <= 95, "Vorbedingung: der Weg fuehrt erst nach Westen aus der Mulde (bis x {})", westlichster);
+    }
+
+    #[test]
+    fn waagerecht_laufen_ist_fortschritt_messlauf135_kern145() {
+        // Messlauf 135 Takt 578: 214 lief waagerecht (y gleich), der Wegpunkt lag schraeg - Schachdistanz zu Sammelpunkt und Wegpunkt blieb
+        // gleich, der Waechter hielt an. Hier: das Ziel liegt 30 Felder rechts und 100 Felder unten; die Einheit geht erst nur nach rechts,
+        // ein Feld je 10 Takte, 100 Takte lang - kein Halt
+        let mut w = Werte::lesen(&(werte_text() + "halt 1
+")).unwrap();
+        w.nachsehen = 20;
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let mut welt = Welt::neu();
+        welt.einheiten = vec![speer(10, 100, 100)];
+        welt.gebaeude = vec![Gebaeude { nr: 7, besitzer: 1, typ: 19, x: 130, y: 200, leben: 300, ..Default::default() }];
+        let mut g = Gruppe::neu(w, 7, 24, 2, 5);
+        let mut kette: Vec<Auftrag> = Vec::new();
+        for t in 1..110 {
+            let (b, _) = g.takt(&welt, &karte, t);
+            if let Some((_, k, _)) = b.iter().find(|x| x.0 == 10) {
+                kette = k.clone();
+            }
+            let e = &mut welt.einheiten[0];
+            if let Some(a) = kette.first().filter(|a| a.art == LAUF) {
+                e.laufx = a.a as _;
+                e.laufy = a.b as _;
+                e.zustand = 101;
+                if t % 10 == 0 {
+                    e.x += 1; // nur waagerecht, wie 214 an der Burg entlang
+                }
+            }
+            assert!(g.halt_grund.is_none(), "Takt {} bei ({}, {}): {:?}", t, e.x, e.y, g.halt_grund);
+        }
+        assert_eq!(welt.einheiten[0].y, 100);
     }
 
     #[test]
