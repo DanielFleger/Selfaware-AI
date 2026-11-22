@@ -216,6 +216,30 @@ def test_treffer_je_art_geht_an_den_kern_kern132():
     assert "treffer 22 3000" in zeilen, [z for z in zeilen if z.startswith("treffer")]
 
 
+def test_dichte_am_stand_kommt_aus_der_stapel_messung_kern136():
+    # Kern 136 (Daniel 20:05 "was wenn ... stacken?"): die Werte-Datei nennt die Dichte am Arbeitsplatz, und die Zahl ist die der
+    # Sandkasten-Messung (7 Speertraeger greifen eine Huette an: Koepfe je belegtem Feld)
+    import json
+    import os
+
+    import statistics
+
+    zeilen = GP.werte_text(24).splitlines()
+    assert "dichte_stand %g" % GP.DICHTE_STAND in zeilen and "stapel_max %d" % GP.STAPEL_MAX in zeilen
+    ordner = os.path.join(os.path.dirname(__file__), "..", "data", "research", "stapel_20261122")
+    faelle = []
+    for datei in ("ergebnis_einzeln.jsonl", "ergebnis_einzeln2.jsonl", "ergebnis_einzeln3.jsonl", "ergebnis_grenze.jsonl"):
+        for z in open(os.path.join(ordner, datei), encoding="utf-8"):
+            d = json.loads(z)
+            if d["reihe"] in ("angriff_einzeln", "speicher_einzeln") and "vor_angriff" in d:
+                felder = [len(liste) for _, liste in d["wechsel"]] if "wechsel" in d else [v[1] for v in d["verlauf"]]
+                faelle.append((d["n"], d["vor_angriff"]["felder"] == 1 and all(f == 1 for f in felder), [d["n"] / f for f in felder]))
+    # STAPEL_MAX: die groesste Kopfzahl, bis zu der JEDER gemessene Fall auf einem Feld blieb
+    immer = max(n for n in {f[0] for f in faelle} if all(g for m, g, _ in faelle if m <= n))
+    assert GP.STAPEL_MAX == immer
+    assert GP.DICHTE_STAND == statistics.median(x for _, g, xs in faelle if not g for x in xs)
+
+
 def test_der_lord_ist_ziel_der_gruppe():
     # Kern 61 (Daniel 18.11. 00:06 "schnellste killzeit"): die Werte-Datei nennt die Art des Lords (UT_LORD 55)
     from selfaware.baukasten import einheiten as EH

@@ -4,3 +4,11 @@ Zweiter Negativlauf (Platz = ganzes dicht_r-Quadrat statt der n naechsten Felder
 test gruppe::tests::platz_der_gruppe_reicht_ueber_die_schattenkante_kern134 ... FAILED
 test result: FAILED. 144 passed; 1 failed; 3 ignored; 0 measured; 0 filtered out; finished in 0.14s
 Kern 135 Negativlauf (Dichte ignoriert, n = Koepfe): platz_der_gruppe_reicht_ueber_die_schattenkante_kern134 FAILED (siehe oben)
+1 failed, 30 deselected in 0.24s
+Kern 136 Negativlauf (Stapel-Zweig aus):
+test result: ok. 145 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; finished in 0.14s
+Python Negativlauf (STAPEL_MAX = 10):
+1 failed, 30 deselected in 0.21s
+Kern 136 Negativlauf 2 (Stapel-Zweig aus, mit Zwoelfer-Fall):
+test gruppe::tests::platz_der_gruppe_reicht_ueber_die_schattenkante_kern134 ... FAILED
+test result: FAILED. 144 passed; 1 failed; 3 ignored; 0 measured; 0 filtered out; finished in 0.14s

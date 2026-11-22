@@ -168,6 +168,11 @@ pub struct Werte {
     /// Kern 83 (Daniel 22:02 "bevor sie loslaufen muessen sie alle auf einem punkt sein"): Einheiten je Feld einer stehenden Menge (gemessen
     /// Kern 69: 236 von 380 Assassinen hoechstens 6 Felder vom Punkt = 1,4 je Feld; gruppenplan.DICHTE) - daraus der Umkreis, in dem eine Gruppe als "an einem Punkt" gilt; 0 = sammel_r
     pub dichte: f64,
+    /// Kern 136 (Stapel-Messung 22.11., je Einheit ein eigener Befehl wie der Kern ihn gibt): bis stapel_max Koepfe stehen alle auf dem
+    /// einen Feld am Gebaeude (2-9 Speertraeger in 9 von 9 Faellen, den ganzen Angriff ueber); darueber verteilen sie sich mit dichte_stand
+    /// Einheiten je Feld (Median 2,4 aus 8 Aufstellungen bei 10-12). 0 = ein Feld je Kopf
+    pub stapel_max: f64,
+    pub dichte_stand: f64,
     /// Kern 93 (Daniel 18.11. 23:17 "immer die minimale pause moeglich nehmen ... das ist 1 tick"): bei Tod oder unerwartetem Schaden
     /// eines Mitglieds haelt der Kern das Spiel im selben Takt an (Werte-Zeile halt 1)
     pub halt: bool,
@@ -312,6 +317,8 @@ impl Werte {
                 }
                 "nah_reichweite" => w.nah_reichweite = f(1)?,
                 "dichte" => w.dichte = f(1)?,
+                "dichte_stand" => w.dichte_stand = f(1)?,
+                "stapel_max" => w.stapel_max = f(1)?,
                 "aufgeben_nach" => w.aufgeben_nach = f(1)? as i32,
                 "fern" => w.fern = f(1)?,
                 "verteidigen_r" => w.verteidigen_r = f(1)?,
@@ -623,8 +630,16 @@ impl<'a, K: Karte> Rechner<'a, K> {
     fn feuer_platz(&mut self, tot: &[i32], p: (i32, i32)) -> f64 {
         let koepfe = self.koepfe.round().max(1.0) as usize;
         // Kern 135 (Daniel 20:05 "was wenn ... sich einheiten auf einen punkt stacken?"): so viele Felder, wie die Koepfe bei der Dichte
-        // der Werte (Einheiten je Feld, dieselbe Zahl wie beim Sammeln) brauchen - ohne Dichte ein Feld je Kopf
-        let n = if self.w.dichte > 0.0 { (koepfe as f64 / self.w.dichte).ceil().max(1.0) as usize } else { koepfe };
+        // brauchen. Kern 136 (Daniel 20:25 "wenn du die gruppengroesse auf 1 laesst dann sind sie alle auf dem selben ziel"): die Stapel-
+        // Messung am Arbeitsplatz, nicht die Sammel-Dichte - bis stapel_max Koepfe stehen alle auf dem einen Feld, darueber dichte_stand je
+        // Feld. Ohne Werte ein Feld je Kopf
+        let n = if self.w.stapel_max > 0.0 && koepfe as f64 <= self.w.stapel_max {
+            1
+        } else if self.w.dichte_stand > 0.0 {
+            (koepfe as f64 / self.w.dichte_stand).ceil().max(1.0) as usize
+        } else {
+            koepfe
+        };
         let r = Self::dicht_r(self.w, koepfe);
         let mut felder: Vec<(f64, i32, (i32, i32))> = Vec::new();
         for dy in -r..=r {
@@ -3699,14 +3714,36 @@ mod tests {
         r.koepfe = 7.0;
         assert!(r.feuer_platz(&[], (198, 203)) > 0.0, "sieben Koepfe stehen auch in Reihe 204");
         assert_eq!(r.feuer_platz(&[], (198, 201)), 0.0, "mitten im Schatten passen sieben Koepfe");
-        // Kern 135: bei 1,4 Einheiten je Feld brauchen sieben Koepfe 5 Felder - die passen an (198, 203) in den Schatten
+        // Kern 135/136: bei 1,4 Einheiten je Feld am Stand brauchen sieben Koepfe 5 Felder - die passen an (198, 203) in den Schatten
         let mut wd = w.clone();
-        wd.dichte = 1.4;
+        wd.dichte_stand = 1.4;
         let mut rd = Rechner::neu(&karte, &wd, &lage, 2);
         rd.koepfe = 7.0;
         assert_eq!(rd.feuer_platz(&[], (198, 203)), 0.0, "sieben Koepfe auf fuenf Feldern stehen im Schatten");
         rd.koepfe = 12.0;
         assert!(rd.feuer_platz(&[], (198, 203)) > 0.0, "zwoelf Koepfe brauchen 9 Felder - auch Reihe 204");
+        // Kern 136: bis stapel_max stehen alle auf einem Feld - an (199, 203) im Schatten, auch wenn die Nachbarfelder nicht reichen
+        let mut wst = w.clone();
+        wst.stapel_max = 9.0;
+        wst.dichte_stand = 2.4;
+        let mut rst = Rechner::neu(&karte, &wst, &lage, 2);
+        rst.koepfe = 9.0;
+        assert_eq!(rst.feuer_platz(&[], (199, 203)), 0.0, "neun Koepfe gestapelt auf einem Schattenfeld");
+        // unterscheidet Stapeln von Verteilen (Negativlauf 20:34: mit 9 Koepfen passen auch 4 verteilte Felder in den Schatten): zwoelf
+        // Koepfe gestapelt bleiben auf dem einen Schattenfeld, verteilt (5 Felder) ragen sie in Reihe 204
+        let mut w12 = wst.clone();
+        w12.stapel_max = 12.0;
+        let mut r12 = Rechner::neu(&karte, &w12, &lage, 2);
+        r12.koepfe = 12.0;
+        assert_eq!(r12.feuer_platz(&[], (199, 203)), 0.0, "zwoelf gestapelt auf einem Schattenfeld");
+        rst.koepfe = 12.0;
+        assert!(rst.feuer_platz(&[], (199, 203)) > 0.0, "zwoelf verteilen sich auf 5 Felder - nur 4 begehbare im Schatten");
+        // Kern 136: die Sammel-Dichte zaehlt am Stand nicht
+        let mut ws = w.clone();
+        ws.dichte = 1.4;
+        let mut rs = Rechner::neu(&karte, &ws, &lage, 2);
+        rs.koepfe = 7.0;
+        assert!(rs.feuer_platz(&[], (198, 203)) > 0.0, "Sammel-Dichte setzt sieben Koepfe nicht auf fuenf Felder");
     }
 
     #[test]

@@ -100,6 +100,14 @@ ARBEITER_WEHREN = (3, 6, 7, 13, 21, 52)
 # einer 4x4-Zelle geprueft, ein Arbeiter am Zellrand trifft trotzdem): gemessene 2 Felder + halbe Zelle (2) + 1
 ARBEITER_R = 5
 DICHTE = 1.4
+# Kern 136 - STAPEL_MAX / DICHTE_STAND: wie dicht steht die Gruppe am Arbeitsplatz, GEMESSEN 22.11.2026 20:26-20:32 im Sandkasten
+# (tools/experiments/stapel_messen, data/research/stapel_20261122/ergebnis_einzeln*.jsonl + ergebnis_grenze.jsonl; Daniel 20:05 "stacken",
+# 20:25 "wenn du die gruppengroesse auf 1 laesst dann sind sie alle auf dem selben ziel"). Je Speertraeger ein eigener Laufbefehl auf das
+# Feld neben Huette/Kornspeicher, dann je einer ein Angriffsbefehl: 3-9 stehen in 9 von 9 Faellen auf EINEM Feld, auch den ganzen Angriff
+# ueber; 10 in 2 von 3; 11 und 12 in 0 von 7 - dann im Mittel 2,4 je Feld (Median aus 8 Aufstellungen). Ein gemeinsamer Befehl fuer alle
+# verteilt dagegen 1 je Feld (ergebnis.jsonl) - der Kern gibt je Einheit einen eigenen. Nur Speertraeger gemessen.
+STAPEL_MAX = 9
+DICHTE_STAND = 2.4
 AUFGEBEN_NACH = 3
 
 
@@ -573,7 +581,7 @@ def werte_text(typ=24, wissen=None):
     for st in ARBEITER_WEHREN:   # Kern 94
         z.append("nahkampf %d %g %g" % (st, w.dps(st, typ)[0], ARBEITER_R))
         z.append("dps_gegen %d %g" % (st, w.dps(typ, st)[0]))
-    z += ["nah_reichweite %g" % NAH_REICHWEITE, "dichte %g" % DICHTE, "aufgeben_nach %d" % AUFGEBEN_NACH, "halt %d" % HALT, "halt_spiel %g" % HALT_SPIEL, "mit_anwesenden %d" % MIT_ANWESENDEN]
+    z += ["nah_reichweite %g" % NAH_REICHWEITE, "dichte %g" % DICHTE, "dichte_stand %g" % DICHTE_STAND, "stapel_max %d" % STAPEL_MAX, "aufgeben_nach %d" % AUFGEBEN_NACH, "halt %d" % HALT, "halt_spiel %g" % HALT_SPIEL, "mit_anwesenden %d" % MIT_ANWESENDEN]
     # Kern 103: die Arten der Gruppe, die anzuenden - der Kern rechnet den Brand nur, wenn ein Mitglied so eines ist
     if BRENNT_BEIM_FALL:   # Kern 122
         z.append("brennt_beim_fall " + " ".join(str(a) for a in BRENNT_BEIM_FALL))

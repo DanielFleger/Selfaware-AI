@@ -226,3 +226,18 @@ trifft sie die eigene Vorhersage des Kerns in allen 50 Lagen genau.
 - Eigene Vorhersage weicht von der feinen ab: Raster 4 in 30 Lagen, Raster 1 in 0.
 Annahmen, UNGEMESSEN: wo das Spiel die Einheiten beim Angriff hinstellt (Nachrechnung laeuft gerade aufs Ziel zu); 1 Kopf je Feld am Stand
 (Daniel 20:05: Einheiten stapeln sich - Dichte 1,4 je Feld steht schon in den Werten, Messung im Sandkasten offen). Alles ohne Spiel.
+
+### Kern 135/136 - wie dicht steht die Gruppe am Arbeitsplatz (22.11.2026 20:05-20:35)
+
+Daniel 20:05 "was wenn ... sich einheiten auf einen punkt stacken?", 20:15 "Ja, beides", 20:23 "Du kannst beliebig viele einheiten auf ein
+feld", 20:25 "wenn du die gruppengroesse auf 1 laesst dann sind sie alle auf dem selben ziel", 20:27 "du weisst auch durch messungen ganz
+genau wann sie wie aussplitten".
+- Kern 135: Platz nach der Sammel-Dichte 1,4 - ueberholt durch 136.
+- Messung (Sandkasten, `stapel_messen`, data/research/stapel_20261122/): ein GEMEINSAMER Befehl verteilt 1 je Feld (ergebnis.jsonl) - mein
+  erster Schluss "sie stapeln sich nicht" war ein falscher Messweg (der Kern gibt je Einheit einen eigenen Befehl).
+  Je Einheit ein eigener Befehl (ergebnis_einzeln*.jsonl, ergebnis_grenze.jsonl): Feld am Gebaeude 3-9 Speertraeger in 9 von 9 Faellen auf
+  EINEM Feld, auch den ganzen Angriff ueber (bis 423 Takte); 10 in 2 von 3; 11-12 in 0 von 7, dann Median 2,4 je Feld. Freies Feld: 3-12 in
+  5 von 5 auf einem Feld, 13 in 1 von 2, 14-30 verteilt. Paket oder Einzelsendung aendert nichts (20 Mann: 20 gegen 18 Felder).
+- Kern 136: Werte-Zeilen stapel_max 9 und dichte_stand 2,4 (gruppenplan.py, vom Test aus den Messdateien nachgerechnet).
+Offen, UNGEMESSEN: andere Einheitenarten; der Weg des Kerns (Auftragsring) statt des Befehls `angriff` im Sandkasten; ein Angriffsbefehl
+aus Abstand (Raster 4 laesst die Gruppe eine Zelle vor dem Ziel stehen) - stapeln sie dann auch?
