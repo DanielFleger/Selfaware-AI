@@ -470,7 +470,12 @@ SKLAVE = 71
 # 48 Assassinen starben im Lauf Rotkaeppchen unter dem alten Modul (19 davon verbrannt)
 ASSASSINE = 73
 # Kern 79 (Daniel 21:43): die Sklaven laufen in der Welle der Speertraeger mit (gruppenplan.MIT) - keine eigene Gruppe mehr
-GRUPPE_ARTEN = (SPEERTRAEGER, ASSASSINE)
+# Kern 117 (Daniel 22.11.2026 16:18 "auch alle einheiten die noch nicht genutzt werden ... Wenn ich dann später sage wir nutzen auch mönche
+# dann haben diese einheiten automatisch solche module"): jede Nah- und Fernkampfart aus ihrem Steckbrief (baukasten/arten.py), nicht mehr
+# eine feste Liste - vorher (SPEERTRAEGER, ASSASSINE)
+from selfaware.baukasten import arten as _arten  # noqa: E402
+
+GRUPPE_ARTEN = _arten.gruppe_arten()
 GRUPPE_MIT = {SPEERTRAEGER: (SKLAVE,)}
 
 

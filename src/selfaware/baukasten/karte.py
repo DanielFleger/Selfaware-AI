@@ -254,6 +254,8 @@ KARTE = {
         # B-182 S118 (Daniel 13.11.: "Ja, abstellen"): kein zweiter gleicher Angriff an eine Einheit, die schon kaempft
         _m("Kampfschutz", "execution/kampfschutz.py"),
         _m("Rollen je Einheit", "micro/rollen.py"),
+        # Kern 117 (Daniel 22.11.2026 16:18): Steckbrief je Einheitenart - welche Arten der Kern mit welchen Modulen fuehrt
+        _m("Steckbrief je Einheitenart", "baukasten/arten.py"),
         _m(
             "Spielbefehle",
             "game/ucp/befehl.py game/ucp/instanzen.py game/ucp/bauen.py game/ucp/drehwert.py",

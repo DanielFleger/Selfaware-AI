@@ -4,7 +4,7 @@ Erzeugt mit `python -m selfaware.baukasten.karte --schreiben`, nicht von Hand ä
 
 Gemessen: Der Lenker `runtime/live/erstes_spiel.py` hat 4512 Zeilen, `phase2` davon 1708. Er kennt 103 Schalter. 20 Klassen haben einen eigenen `schritt`, mit 16 verschiedenen Aufrufen.
 
-Bausteine je Stand: Kern 1, eigene Datei 43, im Lenker 14, nicht benutzt 2, steckbar 18. Eine Stelle mit zwei Rollen zählt einmal.
+Bausteine je Stand: Kern 1, eigene Datei 44, im Lenker 14, nicht benutzt 2, steckbar 18. Eine Stelle mit zwei Rollen zählt einmal.
 
 | Stand | Bedeutung |
 |---|---|
@@ -163,6 +163,7 @@ Bausteine je Stand: Kern 1, eigene Datei 43, im Lenker 14, nicht benutzt 2, stec
 | Lord-Sperre | eigene Datei | `execution/lordschutz.py` |  |
 | Kampfschutz | eigene Datei | `execution/kampfschutz.py` |  |
 | Rollen je Einheit | eigene Datei | `micro/rollen.py` |  |
+| Steckbrief je Einheitenart | eigene Datei | `baukasten/arten.py` |  |
 | Spielbefehle | eigene Datei | `game/ucp/befehl.py`, `game/ucp/instanzen.py`, `game/ucp/bauen.py`, `game/ucp/drehwert.py` |  |
 
 ## Augen

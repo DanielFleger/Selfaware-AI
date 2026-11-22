@@ -179,10 +179,13 @@ class Vorstoss:
         return [ort(L[n]) for n in self.mitglieder if n in L]
 
     def _meine(self, L):
+        # Kern 117: Arten, die der Kern als Gruppe fuehrt (nahkampf.KERN_GRUPPE), fuehrt der Vorstoss nicht - nie zwei Stellen fuer eine Einheit
+        from selfaware.micro.tasks import nahkampf as _nk
+
         return {
             n
             for n, e in L.items()
-            if e["besitzer"] == self.sp and e["typ"] in SCHUETZEN and e.get("leben", 1) > 0
+            if e["besitzer"] == self.sp and e["typ"] in SCHUETZEN and e["typ"] not in _nk.KERN_GRUPPE and e.get("leben", 1) > 0
         }
 
     def _feinde(self, L, arten):

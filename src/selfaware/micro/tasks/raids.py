@@ -538,6 +538,10 @@ class Reiterjagd:
         self.absicht = {}           # B-182 Logbuch je Einheit: Reiter -> (Aktion, Ziel, Grund, Werte) dieser Runde
 
     def einheiten(self, L):
+        from selfaware.micro.tasks import nahkampf as _nk  # Kern 117: fuehrt der Kern die Pferdebogenschuetzen, laesst der Reiter-Raid sie
+
+        if PFERDEBOGEN in _nk.KERN_GRUPPE:
+            return set()
         return {n for n, e in L.items() if e["besitzer"] == self.sp and e["typ"] == PFERDEBOGEN and e.get("leben", 1) > 0}
 
     def schritt(self, L, G, befehl):

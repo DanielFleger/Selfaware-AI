@@ -517,6 +517,10 @@ def werte_text(typ=24, wissen=None):
         "rest_min %g" % WK.REST_MIN,
         "horizont %g" % WK.HORIZONT,
     ]
+    # Kern 117 (Daniel 22.11.2026 16:17/16:18): eine Fernkampfart (gemessene Erfassen-Reichweite, spielwerte.ERFASSEN_FERN) bekommt den
+    # Fernkampf-Teil des Kerns - Ziel und Stand je Mitglied statt Gebaeudeangriff
+    if SW.ERFASSEN_FERN.get(typ):
+        z.append("fern %g" % SW.ERFASSEN_FERN[typ])
     for st, r in sorted(SI.REICHWEITE.items()):
         art = SI.SCHUETZE_ART.get(st)
         if art is None:
