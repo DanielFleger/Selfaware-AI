@@ -125,3 +125,8 @@ Nicht angefasst: Lordwache, Belagerung. Kein Lauf ohne Daniels Ja.
 - 22.11. 16:56: Verteidigung gebaut - Kern 120 (f093e850: Bedrohung = Ziel mit Wert, Abwehr-Truppen, Nahkaempfer als Ziel schlagen im Plan
   zurueck), Python eb7d2869 (Werte-Zeilen, Waechter/Rollen geben Kern-Arten ab). Leitertraeger/Ingenieur: kaempfen nicht, Zusatz Leiter/Graben
   (2710c899, Daniel 16:50). DLL samurai_kern_120.dll im Team-Liga-Modulordner. Kein Lauf ohne Daniels Ja.
+- 22.11. 16:58-17:10 Lauf 120 (Kern 120, Daniel 16:57 "Ja, Lauf starten"): Halt 1 Takt 3788 Fehlalarm der Wache (Art 73 ohne Mitglied gezaehlt -
+  Wache zaehlt jetzt ab dem ersten lebenden Mitglied, Gegenprobe auf abgeschnittenen Dateien). Halt 2 Takt 4254 Tod des Narren (Art 57, nicht
+  befehlbar, im Brand von Gebaeude 81). Halt 3 Takt 4361 UNERWARTETER SCHADEN Sklave 278 -> Kern 121 (e0d6edb7): Feuer/Brand am Startort im
+  Plan, Truppe nur mit Spielraum des Halts (Truppe 99 hatte 92 % des Lebens als Schaden eingeplant). Lauf 120 beendet (alter Kern).
+  Bis Takt 4361 gezaehlt: 211 Fernkampf-Wahlen, 25 Truppen, 7 fertig, 10 aufgegeben, 0 "uneins", 0 Abwehr-Truppen (kein Feind an der Burg).
