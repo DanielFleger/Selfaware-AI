@@ -1520,10 +1520,6 @@ impl Gruppe {
         self.signatur.clear(); // die Menge der Mitglieder aendert sich: neu planen
     }
 
-    pub fn sicherer_ort(&self) -> Option<(i32, i32)> {
-        self.heim.or(self.sammel_fest).or(self.plan.as_ref().map(|p| p.sammel))
-    }
-
     /// Kern 86: Mitglieder, die der Verteiler einer Truppe geben darf - alle zuletzt gesehenen ausser der laufenden Welle
     pub fn frei(&self) -> Vec<(i32, (i32, i32), f64)> {
         let mut f: Vec<_> = self
