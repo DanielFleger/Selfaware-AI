@@ -2392,6 +2392,14 @@ impl Gruppe {
         schiesst.sort_unstable();
         sig.push(-5);
         sig.extend(schiesst);
+        // Kern 130 (Lauf 129 Takt 4232-4336: Speertraeger 216 schlug auf Ochsenkarren 88 ein, daneben fing Ochsenkarren 83 Feuer - er stand
+        // 104 Takte im Brand und verlor 7.800 Leben, weil kein neuer Plan kam): erreicht ein Brand ein Mitglied oder gibt es es frei, wird im
+        // selben Takt neu geplant - der Plan rechnet den Brand an der Arbeitsstelle mit und waehlt eine Seite ohne Feuer
+        let r_brand = Rechner::neu(karte, &self.werte, &lage, self.spieler);
+        let mut im_feuer: Vec<i64> = mitglieder.iter().filter(|m| r_brand.brand_an(m.1) > 0.0).map(|m| m.0 as i64).collect();
+        im_feuer.sort_unstable();
+        sig.push(-6);
+        sig.extend(im_feuer);
         let gezogen = lage.schuetzen.iter().chain(nah.iter()).find(|s| {
             self.plan_orte.get(&s.nr).is_some_and(|o| (o.0 - s.ort.0).abs().max((o.1 - s.ort.1).abs()) > self.werte.neu_ab_feldern)
         });
@@ -2514,14 +2522,18 @@ impl Gruppe {
             // (folge_danach: Gebaeude mit Wert und der Lord, nur mit lebender Gruppe), sonst Rueckzug und neu nach neu_nach Takten
             log.push(format!("gruppe tick {}: kein ueberlebbarer Plan fuer Hauptziel {} mit {} Mitgliedern - sucht ein anderes Ziel", tick, self.haupt,
                              mitglieder.len()));
+            // Kern 130: bis ein neues Ziel kommt, warten alle sicher - wer im Brand oder in Gefahr steht, geht sofort heraus (sicher_warten
+            // verlegt auch einen brennenden Rueckzugsort); vorher kam in diesem Takt kein Befehl und wer im Feuer stand, blieb stehen
+            let (befehle, s) = Self::sicher_warten(&mut self.heim, &mut self.gegeben, &self.werte, &mut r, &alle, tick, &mut log);
+            self.erwartet_wege += s;
             if self.truppe {
                 self.erledigt = true; // Kern 86: die Truppe schafft ihr Ziel nicht mehr - ihre Mitglieder verteilt der Kern neu
-                return (Vec::new(), log);
+                return (befehle, log);
             }
             self.haupt = 0;
             self.sammel_fest = None;
             self.signatur.clear();
-            return (Vec::new(), log);
+            return (befehle, log);
         }
         if self.phase == Phase::Sammeln {
             // Kern 73: der feste Sammelpunkt wird jeden Takt geprueft - taucht ein Feind in seiner Naehe auf (Lauf Kern 72: Sammelpunkt
@@ -2735,7 +2747,17 @@ impl Gruppe {
                 weg_felder = s.zellen.iter().map(|c| r.mitte(*c)).collect();
                 // jede Einheit bekommt die Kette ab dem ersten Wegpunkt, den sie noch nicht hinter sich hat - nie einen hinter ihr
                 for m in &mitglieder {
-                    befehle.push((m.0, ab_hier(&kette, m.1, self.werte.sammel_r, ziel_ort.map(|z| z.0))));
+                    let mut k = ab_hier(&kette, m.1, self.werte.sammel_r, ziel_ort.map(|z| z.0));
+                    // Kern 130: wer schon am Ziel steht, bekaeme nur "greif an" - und bliebe an seiner Seite, auch wenn sie brennt. Steht er im
+                    // Brand, geht er zuerst an die geplante Seite (letzter Wegpunkt), wenn dort kein Feuer ist
+                    if r.brand_an(m.1) > 0.0 && k.first().is_some_and(|a| a.art != LAUF) {
+                        if let Some(st) = kette.iter().rev().find(|a| a.art == LAUF).copied() {
+                            if (st.a, st.b) != m.1 && r.brand_an((st.a, st.b)) <= 0.0 {
+                                k.insert(0, st);
+                            }
+                        }
+                    }
+                    befehle.push((m.0, k));
                 }
             }
             // Kern 67: wer nicht zur Welle gehoert, laeuft zum Sammelpunkt der Welle und wartet dort (Lauf Kriegsfuerst Kern 65: neue
@@ -4354,6 +4376,52 @@ gefahr 22 44
         let s2 = g.sammel_fest.unwrap_or_else(|| panic!("neuer Sammelpunkt: {:?}", log));
         assert!(s2 != s && !im_brand(&g, &welt, s2), "Sammelpunkt {:?} -> {:?}: {:?}", s, s2, log);
         assert!(befehle.iter().any(|x| x.0 == 10 && x.1.last() == Some(&Auftrag { art: LAUF, a: s2.0, b: s2.1 })), "{:?}", befehle);
+    }
+
+    /// Kern 130 (Lauf 129 Takt 4232-4336: Speertraeger 216 schlug auf Ochsenkarren 88 ein, daneben fing Ochsenkarren 83 Feuer - er blieb 104
+    /// Takte im Brand an seiner Seite, 7.800 Leben): faengt es an der Seite eines angreifenden Mitglieds an zu brennen, plant die Gruppe im
+    /// selben Takt neu und das Mitglied geht aus dem Feuer - an eine Seite ohne Feuer oder sicher warten; nie bleibt es mit "greif an" stehen
+    #[test]
+    fn angreifer_geht_aus_dem_brand_kern130() {
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let w = || Werte::lesen(&(werte_text() + "sammel_abstand 25
+brand 75
+")).unwrap();
+        let mut welt = Welt::neu();
+        welt.einheiten = vec![speer(10, 100, 100), speer(11, 100, 101)];
+        welt.gebaeude = vec![Gebaeude { nr: 7, besitzer: 1, typ: 19, x: 200, y: 200, leben: 300, ..Default::default() }];
+        let mut g = Gruppe::neu(w(), 7, 24, 2, 5);
+        g.takt(&welt, &karte, 1);
+        let s = g.sammel_fest.unwrap();
+        for e in welt.einheiten.iter_mut() {
+            (e.x, e.y) = s;
+        }
+        for t in 2..4 {
+            g.takt(&welt, &karte, t);
+        }
+        assert_eq!(g.phase, Phase::Angriff);
+        // wie Lauf 129: das Mitglied steht an einer Seite des Ziels (hier West, (198, 201)) und schlaegt zu
+        let west = (198, 201);
+        for e in welt.einheiten.iter_mut() {
+            (e.x, e.y) = west;
+            e.zustand = 107;
+        }
+        g.takt(&welt, &karte, 4);
+        let werte_b = g.werte.clone();
+        let im_brand = |welt: &Welt, p: (i32, i32)| {
+            let lage = Gruppe::lage_aus(welt, &werte_b, 2);
+            Rechner::neu(&karte, &werte_b, &lage, 2).brand_an(p) > 0.0
+        };
+        // das Nachbarhaus im Westen faengt Feuer (4x4 bei 193..196): sein Brand erreicht die Westseite, die Ostseite bleibt frei
+        welt.gebaeude.push(Gebaeude { nr: 8, besitzer: 1, typ: 32, x: 193, y: 199, leben: 100, feuer: 500, ..Default::default() });
+        assert!(im_brand(&welt, west), "Vorbedingung: die Westseite brennt");
+        assert!(!im_brand(&welt, (205, 201)), "Vorbedingung: die Ostseite ist frei");
+        let (b, log) = g.takt(&welt, &karte, 5);
+        assert!(log.iter().any(|z| z.contains("Plan neu") || z.contains("kein ueberlebbarer Plan")), "der Brand loest einen neuen Plan aus: {:?}", log);
+        let k10 = b.iter().find(|x| x.0 == 10).unwrap_or_else(|| panic!("Mitglied 10 im Brand bekommt einen Befehl: {:?} {:?}", b, log));
+        let erster = k10.1.first().copied().expect("nicht leer");
+        assert_eq!(erster.art, LAUF, "zuerst aus dem Feuer laufen, nicht 'greif an' an der brennenden Seite: {:?}", k10);
+        assert!(!im_brand(&welt, (erster.a, erster.b)), "das Laufziel {:?} brennt nicht", (erster.a, erster.b));
     }
 
     /// Kern 82: was eine Gruppe lernt, gilt in der naechsten Partie weiter - aber nur auf derselben Basis

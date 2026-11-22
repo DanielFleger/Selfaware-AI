@@ -117,3 +117,14 @@ wegkarte, Art 0xF98520+0xE6 wie welt.rs, Tabelle 0x5BB910 per peek gelesen; Pfla
 Sandkasten). Python: gruppenplan schreibt erhoeht/flach nicht mehr; test_pennerhof... prueft jetzt die Hoehentabelle; Modulkarte
 nachgezogen (test_karte_laesst_nichts_aus war seit dem Commit von sichtlinie_spiel.py rot - eigener Fehler, behoben).
 DLL: ucp/modules/villagestudio-0.1.0/samurai_kern_129.dll (Instanz team-liga). Kein Lauf ohne Daniels Ja.
+
+## Lauf 129 (22.11. 18:59, Daniel "Ja, Lauf starten") und Kern 130
+- Halt Takt 4336: Speertraeger 216 (Truppe 88, Ziel Ochsenkarren 88) verlor seit Takt 4232 jeden Takt 75 Leben im Brand des Nachbar-
+  Ochsenkarrens 83 (gebaeude.txt: 83 bei (280,210) feuer 620), stand an der Nordseite von 88 - 104 Takte, 12.350 -> 4.550. Die Spur
+  schrieb die Treffer Einheit 1 (Art 13) zu, die 84 Felder entfernt stand - Zuordnung in der Spur fuer Brandschaden falsch (offen).
+  Mit der Sichtformel hat der Halt nichts zu tun (keine Schuetzen beteiligt).
+- Ursache im Kern: (1) die Neuplan-Signatur kannte keinen Brand - es kam kein neuer Plan; (2) wer am Ziel steht, bekommt nur "greif an"
+  (ab_hier) und bleibt an seiner Seite; (3) beim Aufgeben eines Ziels ("kein ueberlebbarer Plan") kam in diesem Takt kein Befehl.
+- Kern 130: Signatur -6 = Mitglieder im Brand; im Brand zuerst LAUF an die geplante Seite, wenn sie nicht brennt; beim Aufgeben
+  sicher_warten. Test angreifer_geht_aus_dem_brand_kern130 (Lage aus Lauf 129 nachgestellt); Negativlaeufe: jedes der drei Teile
+  einzeln aus -> rot (kern130 / kern130 / kern80). cargo test 142 gruen.
