@@ -782,6 +782,12 @@ def _starte_lenker(sp, stempel, aufstellung):
             "set SHC_SPIELER=%d" % sp,
             "set SHC_PARTNER=ja",
             "set PYTHONPATH=%s" % os.path.join(workspace.ROOT, "src"),
+        ]
+        # Kern 143 (Messlauf 134, 22.11.2026 22:00: die Umgebungsvariable kam beim Lenker nicht an - WMI startet ihn mit frischer Umgebung,
+        # nur was hier steht, gilt): der Messlauf-Schalter des Rechenzeit-Waechters wird durchgereicht, wenn der Aufrufer ihn gesetzt hat
+        if os.environ.get("SAMURAI_RECHENZEIT_NUR_MELDEN", "") == "1":
+            zeilen.append("set SAMURAI_RECHENZEIT_NUR_MELDEN=1")
+        zeilen += [
             '"%s" -u -m selfaware.runtime.live.erstes_spiel aufstellung=%s > "%s" 2>&1'
             % (sys.executable, aufstellung, aus),
             # Probe 13 (16.11.2026 22:20:37): der Lenker endete mitten in der Partie, die Mitschrift zeigt nur "^C" - wer ihn beendet,
