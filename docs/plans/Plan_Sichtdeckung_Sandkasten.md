@@ -170,3 +170,14 @@ DLL: ucp/modules/villagestudio-0.1.0/samurai_kern_129.dll (Instanz team-liga). K
 - Vorschlag (wartet auf Daniel): Entscheiden auf Raster 4, Stehen feldgenau - jeder Punkt, an dem ein Kopf steht oder wartet
   (Angriffsseite, Sammelpunkt, Rueckzugsort, Fernkampf-Stand, sicherer Punkt), wird im Umkreis von wenigen Feldern auf das Feld mit dem
   wenigsten Feuer verschoben (kleiner Suchrahmen, wenige Millisekunden). So steht er wirklich im Schatten hinter einer Huette.
+- 19:47 Pruefer (Opus, unabhaengig, nur Plan + Code + Messwerte) - von mir nachgeprueft: (1) die Laufketten-Messung 118 ms ist UNGUELTIG -
+  Ziel war die Mitte des Kornspeichers (224..227 x 304..307), alle Nachbarn Gebaeude, die Suche scheiterte und durchsuchte den ganzen
+  Rahmen; (2) Probe 42 hat 7 Koepfe, nicht 6 (mein Fehler); (3) jede Planung legt einen neuen Rechner an und leert wege/kosten_je
+  (gruppe.rs 1105-1106, 1989) - takt-weites Merken traefe nur Sicht/Feuer-Quellen (~15 %). Weitere Funde (ungeprueft uebernommen):
+  Gruppe steht auf ~7x7 Feldern, Platzbedarf fehlt im Plan; Sicht im Betrieb an der Feldmitte, gemessen an der Ecke; Schatten bricht bei
+  2 Feldern Schuetzenzug, neu_ab_feldern 8; Wegsuche liest die Richtungs-Bits nicht; viele Wegpunkte bei Raster 1; still veraenderte
+  Werte (ziel_feld im Gebaeude, Kern-75-Sperre, Brand-/Nahkampf-Abstand, fern_stand 6.889 statt 529 Stellen); keine Zeitfrist.
+- Gegenvorschlag des Pruefers: zuerst den Huetten-Schatten-Test (mit Platzbedarf, Feldmitte) als Gegenprobe, ob Raster 1 Entscheidungen
+  aendert; dann eine Feuerkarte je Takt als einfache Tabelle fuer alle Rechner; Entscheidungen auf Raster 4 mit Kosten aus der feinen
+  Karte, Stand-/Wartepunkte feldgenau in +-6 Feldern mit Platzbedarf; feste Frist mit Rueckfall. Weicht von Daniels "Raster 1
+  beschleunigen" ab - Frage an Daniel.
