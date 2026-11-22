@@ -133,3 +133,6 @@ Nicht angefasst: Lordwache, Belagerung. Kein Lauf ohne Daniels Ja.
 - 22.11. 17:10-17:16 Lauf 121 (Kern 121, Daniel 17:10 "Ja, Lauf starten"): Halt Takt 4110 - Gebaeude 15 (BT_OXTETHER 4) brannte beim Fall, Speertraeger
   daneben -150 -> Kern 122 (95542817, brennt_beim_fall gemessen 3 von 3). Wache-Alarm Art 73 war wieder kein Stehen (Assassine lief ihren
   geplanten Weg) -> Wache: wer laeuft, steht nicht. Lauf 121 beendet (alter Kern).
+- 22.11. 17:2x Punkt 4, Ursache gefunden: in Lauf 121 gaben 26 von 41 Truppen auf, 19 mit dem ersten eigenen Plan - der Verteiler sah die
+  Schuetzen nur des Takts (sie fehlen der Liste einzelne Takte), die Hauptgruppe merkt sie sich 2 Takte. Kern 123 (Verteiler + Truppe mit dem
+  Gedaechtnis der Gruppe, eine Stelle truppe_aus). Damit ist auch erklaert, warum Kern 118 (Probe) in Lauf 121 nichts fand: die Probe war frisch.
