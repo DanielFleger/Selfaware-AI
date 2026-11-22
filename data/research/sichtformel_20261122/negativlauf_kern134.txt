@@ -63,3 +63,7 @@ error: test failed, to rerun pass `--lib`
 test gruppe::tests::zielwechsel_eines_schuetzen_plant_sichtbare_nicht_neu_kern142 ... FAILED
 test result: FAILED. 154 passed; 1 failed; 4 ignored; 0 measured; 0 filtered out; finished in 0.38s
 error: test failed, to rerun pass `--lib`
+Kern 144 Negativlauf (kuerzerer Restweg zaehlt nicht als Fortschritt):
+test gruppe::tests::umweg_ist_fortschritt_messlauf134b_kern144 ... FAILED
+test result: FAILED. 155 passed; 1 failed; 4 ignored; 0 measured; 0 filtered out; finished in 0.39s
+error: test failed, to rerun pass `--lib`

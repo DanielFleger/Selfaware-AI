@@ -1690,6 +1690,10 @@ pub struct Gruppe {
     /// Kern 140, Waechter 3: die letzten Laufziele je Einheit (erstes Laufziel jeder neuen Kette) und wie oft sie auf das vorletzte
     /// zurueckgesprungen ist (A, B, A). Die Grenze 2 ist eine eigene Wahl (Daniel 21:24 vorgelegt), nicht gemessen
     pub laufziele: HashMap<i32, (Vec<(i32, i32)>, u32)>,
+    /// Kern 144: welche Stelle den naechsten Plan erzwungen hat (Signatur geloescht) - steht in der Grund-Zeile
+    pub erzwungen: &'static str,
+    /// Kern 144: kuerzester Restweg entlang der Wegpunkte je Mitglied (neben der Luftlinie in naeher)
+    pub naeher_weg: HashMap<i32, i32>,
 }
 
 /// Befehle eines Takts: (Einheit, Kette) - die erste ist ein Auftrag, die weiteren werden angehaengt
@@ -1716,6 +1720,17 @@ pub fn folgt(e: &crate::welt::Einheit, kette: &[Auftrag], r: i32, ziel: Option<(
         ANGRIFF_GEBAEUDE => e.zielgebaeude as i32 == a.a,
         _ => false,
     })
+}
+
+/// Kern 144: Restweg der Einheit entlang ihrer Kette bis zum Punkt ziel - vom Ort zum naechsten Wegpunkt, den sie noch nicht hinter sich
+/// hat (ab_hier), dann von Wegpunkt zu Wegpunkt (Schachdistanz). Ohne Laufpunkte die Schachdistanz zum Ziel
+pub fn restweg(kette: &[Auftrag], ort: (i32, i32), r: i32, ziel: (i32, i32)) -> i32 {
+    let d = |a: (i32, i32), b: (i32, i32)| (a.0 - b.0).abs().max((a.1 - b.1).abs());
+    let rest: Vec<(i32, i32)> = ab_hier(kette, ort, r, Some(ziel)).iter().filter(|a| a.art == LAUF).map(|a| (a.a, a.b)).collect();
+    if rest.is_empty() {
+        return d(ort, ziel);
+    }
+    d(ort, rest[0]) + rest.windows(2).map(|p| d(p[0], p[1])).sum::<i32>()
 }
 
 /// Kern 142: welche Teile der Plan-Signatur sich geaendert haben (Teile durch die Marken -1 .. -6 getrennt, in dieser Reihenfolge)
@@ -1772,7 +1787,7 @@ impl Gruppe {
         let basis = (werte.eichung, werte.eichung_steht);
         Gruppe { basis, werte, typ, spieler, auftraggeber, haupt, plan: None, signatur: Vec::new(), plan_orte: HashMap::new(), gesehen: HashMap::new(), sammel_fest: None, mitglieder_gesehen: HashMap::new(), naechst: None, phase: Phase::Sammeln,
                  gegeben: HashMap::new(), jagd: 0, heim: None, ruhe_bis: -1, welle: None, naeher: HashMap::new(), sammel_fuer: None, kandidaten: HashSet::new(),
-                 am_ziel: false, mitglieder_zahl: 0, vorgaenger_frei: true, wartet_gemeldet: false, welle_start: None, bereit: false, kann_angreifen: false, gelernt: false, testfehler: false, nur: None, ohne: HashSet::new(), truppe: false, erledigt: false, aufgegeben: false, abwehr: false, leben_vorher: HashMap::new(), brand_seit: HashMap::new(), verlust_plan: 0.0, erwartet_wege: 0.0, da_geprueft: None, neu_erzwingen: HashSet::new(), fern_auftrag: HashMap::new(), schaden_gemeldet: HashSet::new(), beschaedigt: HashSet::new(), halt_grund: None, bild: HashMap::new(), laufziele: HashMap::new(), naeher_t: 0, naeher_ort: (0, 0), sperre: HashSet::new() }
+                 am_ziel: false, mitglieder_zahl: 0, vorgaenger_frei: true, wartet_gemeldet: false, welle_start: None, bereit: false, kann_angreifen: false, gelernt: false, testfehler: false, nur: None, ohne: HashSet::new(), truppe: false, erledigt: false, aufgegeben: false, abwehr: false, leben_vorher: HashMap::new(), brand_seit: HashMap::new(), verlust_plan: 0.0, erwartet_wege: 0.0, da_geprueft: None, neu_erzwingen: HashSet::new(), fern_auftrag: HashMap::new(), schaden_gemeldet: HashSet::new(), beschaedigt: HashSet::new(), halt_grund: None, bild: HashMap::new(), laufziele: HashMap::new(), erzwungen: "", naeher_weg: HashMap::new(), naeher_t: 0, naeher_ort: (0, 0), sperre: HashSet::new() }
     }
 
     /// Kern 140, Waechter 3: merkt das neue Laufziel der Einheit; springt es zurueck auf das vorletzte (A, B, A), zaehlt das und meldet es,
@@ -2191,7 +2206,8 @@ impl Gruppe {
             self.gegeben.remove(n);
             self.naeher.remove(n);
         }
-        self.signatur.clear(); // die Menge der Mitglieder aendert sich: neu planen
+        self.signatur.clear();
+self.erzwungen = "Mitglieder geaendert"; // die Menge der Mitglieder aendert sich: neu planen
     }
 
     /// Kern 86: Mitglieder, die der Verteiler einer Truppe geben darf - alle zuletzt gesehenen ausser der laufenden Welle
@@ -2588,6 +2604,7 @@ impl Gruppe {
                     self.welle = None;
                     self.sammel_fest = None;
                     self.signatur.clear();
+self.erzwungen = "Welle tot";
                     self.gegeben.clear();
                 } else {
                     mitglieder = drin;
@@ -2599,15 +2616,40 @@ impl Gruppe {
             if self.sammel_fuer != Some(sf) {
                 self.sammel_fuer = Some(sf);
                 self.naeher.clear();
+                self.naeher_weg.clear();
                 self.kandidaten = alle.iter().map(|m| m.0).collect();
             }
             for m in &alle {
+                // Kern 144 (Messlauf 134b Takt 456: die Speertraeger 215, 217 und 219 liefen ihren Weg - zuerst um ein Hindernis herum, weg
+                // vom Sammelpunkt - und galten nach 50 Takten als festhaengend, weil die Luftlinie nicht kuerzer wurde): Fortschritt ist der
+                // die Luftlinie ODER der Restweg entlang der gegebenen Wegpunkte kuerzer wird. Die Luftlinie allein uebersieht den Umweg, der
+                // Restweg allein den, der geradewegs laeuft statt ueber seine Wegpunkte (Test perfektes_sammeln_welle_und_wartende_kern67).
+                // Wird der Restweg durch einen neuen Plan um mehr als sammel_r laenger, zaehlt er von dort - die Uhr laeuft weiter (ein
+                // laengerer Weg allein ist kein Fortschritt, sonst gaebe die Welle einen Festhaengenden nie auf)
                 let a = d(m.1, sf);
-                if self.naeher.get(&m.0).is_none_or(|(best, _)| a < *best) {
-                    self.naeher.insert(m.0, (a, tick));
+                let mut fortschritt = self.naeher.get(&m.0).is_none_or(|(best, _)| a < *best);
+                let best_luft = self.naeher.get(&m.0).map_or(a, |x| x.0.min(a));
+                if let Some((k, _)) = self.gegeben.get(&m.0) {
+                    let w = restweg(k, m.1, self.werte.sammel_r, sf);
+                    match self.naeher_weg.get(&m.0).copied() {
+                        Some(best) if w < best => {
+                            self.naeher_weg.insert(m.0, w);
+                            fortschritt = true;
+                        }
+                        Some(best) if w > best + self.werte.sammel_r => {
+                            self.naeher_weg.insert(m.0, w);
+                        }
+                        None => {
+                            self.naeher_weg.insert(m.0, w);
+                        }
+                        _ => {}
+                    }
                 }
+                let seit = if fortschritt { tick } else { self.naeher.get(&m.0).map_or(tick, |x| x.1) };
+                self.naeher.insert(m.0, (best_luft, seit));
             }
             self.naeher.retain(|nr, _| alle.iter().any(|m| m.0 == *nr));
+            self.naeher_weg.retain(|nr, _| alle.iter().any(|m| m.0 == *nr));
             let naehert = |nr: i32| self.naeher.get(&nr).is_some_and(|(_, t)| tick - t < self.werte.neu_nach);
             // Kern 83 (Daniel 22:02 "die einheiten sammeln sich zwar an einem punkt werden aber nie wieder zu diesem einen punkt zusammengefasst
             // ... bevor sie loslaufen muessen sie alle auf einem punkt sein"; Lauf Kern 82 Takt 6722: ein Sklave 7 Felder vom Punkt galt als
@@ -2798,6 +2840,10 @@ impl Gruppe {
         if sig != self.signatur || self.plan.is_none() || gezogen.is_some() || kommt.is_some() {
             // Kern 142: jeder neue Plan nennt seinen Grund (vorher blieb er im Protokoll unsichtbar)
             let mut gruende = sig_grund(&self.signatur, &sig);
+            if self.signatur.is_empty() && !self.erzwungen.is_empty() {
+                gruende = vec![self.erzwungen]; // Kern 144: die Stelle, die den Plan erzwungen hat
+            }
+            self.erzwungen = "";
             if self.plan.is_none() {
                 gruende.push("kein Plan");
             }
@@ -2921,6 +2967,7 @@ impl Gruppe {
             self.haupt = 0;
             self.sammel_fest = None;
             self.signatur.clear();
+self.erzwungen = "Ziel aufgegeben";
             return (befehle, log);
         }
         if self.phase == Phase::Sammeln {
@@ -2938,6 +2985,7 @@ impl Gruppe {
                         // der Plan kennt die neue Gefahr noch nicht (Feinde ohne Schuss aendern die Signatur nicht): im naechsten Takt neu planen
                         log.push(format!("gruppe tick {}: Sammelpunkt {:?} liegt jetzt in Gefahr - plane neu", tick, sf));
                         self.signatur.clear();
+self.erzwungen = "Sammelpunkt in Gefahr";
                     }
                 }
             }
@@ -3001,6 +3049,7 @@ impl Gruppe {
                 // Probe 50: die Angriffskette kam aus einem Plan vom alten Standort (erster Wegpunkt (162,166), 90 Felder zurueck) - die
                 // Gruppe lief von Takt 2438 bis 3677 zurueck. Beim Losgehen wird vom Sammelpunkt aus neu geplant (naechster Takt)
                 self.signatur.clear();
+self.erzwungen = "Losgehen vom Sammelpunkt";
                 // Probe 52: zwei Ketten in zwei Takten (2619 vom alten Plan, 2620 vom neuen) - das Spiel nahm die zweite nicht an.
                 // In diesem Takt kein Befehl; der naechste plant vom Sammelpunkt und gibt genau einen
                 // Kern 54: die Zeile stand hinter dem return und wurde nie geschrieben
@@ -3053,6 +3102,7 @@ impl Gruppe {
                 if let Some(c) = s.zellen[1.min(bis)..bis].iter().copied().find(|c| !r.zelle_frei(*c)) {
                     log.push(format!("gruppe tick {}: Weg gesperrt bei Zelle {:?} (neue Mauer?) - plane neu", tick, c));
                     self.signatur.clear();
+self.erzwungen = "Weg gesperrt";
                     return (Vec::new(), log);
                 }
             }
@@ -3107,6 +3157,7 @@ impl Gruppe {
                                 self.naeher_ort = mitte;
                                 self.naechst = Some((z, d, false)); // Kern 78: nach dem Neuplanen zaehlt der Fortschritt ab hier
                                 self.signatur.clear();
+self.erzwungen = "Welle kommt nicht naeher";
                                 return (Vec::new(), log);
                             } else if d > best + self.werte.sammel_r && !gemeldet {
                                 log.push(format!("gruppe tick {}: ENTFERNT SICH vom Ziel {:?}: Mitte {:?} jetzt {} Felder, schon {} Felder nah", tick, z, mitte, d, best));
@@ -3831,6 +3882,48 @@ mod tests {
             }
         }
         assert!(kette.len() >= 2, "um die Wand braucht es Wegpunkte: {:?}", kette);
+    }
+
+    #[test]
+    fn umweg_ist_fortschritt_messlauf134b_kern144() {
+        // Messlauf 134b Takt 456: die Speertraeger 215, 217 und 219 liefen ihren Weg zuerst um ein Hindernis herum - weg vom Sammelpunkt -
+        // und der Waechter hielt nach 50 Takten mit KEIN FORTSCHRITT an. Hier: eine nach Westen offene Mulde, das Ziel liegt im Osten.
+        // Die Einheit geht ein Feld je 6 Takte (10 Felder nach Westen = 60 Takte ohne kuerzere Luftlinie) - kein Halt
+        let mut w = Werte::lesen(&(werte_text() + "halt 1
+")).unwrap();
+        w.nachsehen = 20;
+        w.zelle = 1; // wie im Spiel; bei Zelle 4 gilt eine Zelle mit einer 1 Feld dicken Wand als frei und der Weg ginge hindurch
+        let mut wand: HashSet<(i32, i32)> = (90..=110).map(|y| (110, y)).collect();
+        wand.extend((96..=110).flat_map(|x| [(x, 90), (x, 110)]));
+        let karte = Test { geb: HashMap::new(), wand };
+        let mut welt = Welt::neu();
+        welt.einheiten = vec![speer(10, 105, 100)];
+        welt.gebaeude = vec![Gebaeude { nr: 7, besitzer: 1, typ: 19, x: 160, y: 100, leben: 300, ..Default::default() }];
+        let mut g = Gruppe::neu(w, 7, 24, 2, 5);
+        let mut kette: Vec<Auftrag> = Vec::new();
+        let mut westlichster = 105;
+        for t in 1..200 {
+            let (b, _) = g.takt(&welt, &karte, t);
+            if let Some((_, k, _)) = b.iter().find(|x| x.0 == 10) {
+                kette = k.clone();
+            }
+            let e = &mut welt.einheiten[0];
+            while kette.first().is_some_and(|a| a.art == LAUF && (a.a, a.b) == (e.x, e.y)) {
+                kette.remove(0);
+            }
+            if let Some(a) = kette.first().filter(|a| a.art == LAUF) {
+                e.laufx = a.a as _;
+                e.laufy = a.b as _;
+                e.zustand = 101;
+                if t % 6 == 0 {
+                    e.x += (a.a - e.x).signum();
+                    e.y += (a.b - e.y).signum();
+                }
+            }
+            westlichster = westlichster.min(e.x);
+            assert!(g.halt_grund.is_none(), "Takt {} bei ({}, {}): {:?}", t, e.x, e.y, g.halt_grund);
+        }
+        assert!(westlichster <= 95, "Vorbedingung: der Weg fuehrt erst nach Westen aus der Mulde (bis x {})", westlichster);
     }
 
     #[test]
@@ -6035,8 +6128,14 @@ band 22 45 9.3
             let mut g = Gruppe::neu(w, 7, 24, 2, 5);
             let (_b, l1) = g.takt(&welt, &karte, 1);
             assert!(l1.iter().any(|z| z.contains("Plan neu")), "{:?}", l1);
-            // Takt 2: beim Losgehen plant die Gruppe einmal vom Sammelpunkt aus neu (Probe 50) - danach ist Ruhe
-            g.takt(&welt, &karte, 2);
+            // Takt 2: beim Losgehen plant die Gruppe einmal vom Sammelpunkt aus neu (Probe 50) - danach ist Ruhe. Kern 144: der Grund steht dabei
+            let (_b, l2) = g.takt(&welt, &karte, 2);
+            // (die unsichtbare Gruppe plant in Takt 2 nicht neu - wo ein Plan kommt, steht sein Grund)
+            if l2.iter().any(|z| z.contains("Plan neu")) {
+                assert!(l2.iter().any(|z| z.contains("neu planen - Grund: Losgehen vom Sammelpunkt")), "{:?}", l2);
+            } else {
+                assert!(sicht > 0.0, "die sichtbare Gruppe plant beim Losgehen neu: {:?}", l2);
+            }
             let (_b, l3) = g.takt(&welt, &karte, 3);
             assert!(!l3.iter().any(|z| z.contains("Plan neu")), "nichts geaendert {:?}", l3);
             // der Bogenschuetze nimmt Mitglied 10 ins Ziel (Zustand 6 = schiesst)

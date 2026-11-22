@@ -343,3 +343,19 @@ Offen: Waechter 4 (Rechenzeit), Pruefstand im Sandkasten als Tor vor jedem Lauf,
   Radius), erzwungene Plaene ("Sammelpunkt liegt in Gefahr - plane neu" plant jeden Takt neu, solange der Plan denselben Punkt waehlt).
 - Geaenderte Erwartung im Test unterstuetzung_kommt_dazu_kern113: ein Helfer neben dem Mitglied, aber fern vom Stand, loest keinen
   Plan mehr aus; am Stand weiter ja. Tests 155 gruen, Negativlaeufe 1 und 2 rot (1 beim ersten Versuch nicht angewendet, wiederholt).
+
+### Messlauf 134 / 134b und Kern 143/144 (22.11.2026 21:56-22:15, Daniel "Ja, Messlauf")
+
+- Kern 143: Werte-Zeile rechenzeit_nur_melden (nur ueber SAMURAI_RECHENZEIT_NUR_MELDEN=1 des Laufs) - der Rechenzeit-Waechter schreibt
+  "rechenzeit tick ..." statt anzuhalten. Lauf 134 (erster Versuch): die Variable kam beim Lenker nicht an (WMI startet ihn mit frischer
+  Umgebung, shc._starte_lenker schreibt nur ausgewaehlte set-Zeilen) - Halt Takt 442 RECHENZEIT 39,8 ms. Behoben (Commit 30ced2a6).
+- Lauf 134b: Werte im Spiel geprueft (zelle 1, korridor 4 1, rechenzeit_nur_melden 1). Halt Takt 456: KEIN FORTSCHRITT Einheit 215, 217,
+  219 - FEHLALARM des Waechters 2: Spur 215 (174,103) -> (171,103) in 50 Takten, Laufziel (169,111); der Weg fuehrt zuerst um ein
+  Hindernis, die Luftlinie zum Sammelpunkt (273,289) wird dabei nicht kuerzer. Bis dahin: 13 Plaene, 15 Aufrufe ueber 10 ms (12,2 bis
+  131,4 ms, Median 28,5 ms); Gruende: 11 von 13 "erzwungen" - zu grob.
+- Kern 144: Fortschritt beim Sammeln = Luftlinie ODER Restweg entlang der gegebenen Wegpunkte (restweg) wird kuerzer; ein um mehr als
+  sammel_r laengerer Restweg zaehlt von dort, ohne die Uhr zurueckzustellen. Test umweg_ist_fortschritt_messlauf134b_kern144 (Mulde, Zelle
+  1), Negativlauf rot. Zwei Zwischenfassungen fielen an bestehenden Tests durch (Uhr-Neustart je Kette; nur Restweg) - verworfen.
+  Jede der 7 Stellen, die einen Plan erzwingt, nennt ihren Namen in der Grund-Zeile.
+- Nebenfund: bei Zelle 4 gilt eine Zelle mit einer 1 Feld dicken Wand als frei (mehr als die Haelfte begehbar) - der Weg geht hindurch.
+- Offen: Messlauf mit Kern 144 wiederholen (Gruende und Zeiten ueber die Partie), Pruefstand, Ton am Kern, Ursache 218, eigener Thread.
