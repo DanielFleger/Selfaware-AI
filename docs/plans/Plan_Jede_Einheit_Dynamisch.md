@@ -106,3 +106,19 @@ Risiken: Fernkämpfer im Kern statt im Vorstoß verlieren dessen Zickzack-Auswei
   dem Namen; Kern fuehrt jetzt 15 Arten. Offen: Leitertraeger (29) und Ingenieur (30) stehen weiter als Geraet - ungeprueft, Frage an Daniel.
 - Eigene Pruefung (Pruefer-Helfer zweimal abgewiesen, "6 Helfer laufen"): Kern 119 (a815f6e8) - untaetiger Fernkaempfer bekam bei gleicher
   Wahl nie einen neuen Befehl. DLL samurai_kern_119.dll liegt im Team-Liga-Modulordner. Blatt neu, erstes Blatt in DD-Berichte/SAI/_alt/2026-11-22.
+
+## Verteidigung im Kern (Daniel 22.11.2026 16:50 "Deine räte" auf meinen Rat "Der Kern übernimmt die Verteidigung - ein Chef je
+## Einheit und dieselbe Wert-Rechnung für Angriff und Abwehr")
+
+1. **Kern 120 - Bedrohung ist ein Ziel mit Wert:** Werte-Zeilen `verteidigen_r` / `verteidigen_ziel_r` (Quelle: `rollen.BEI_GEBAEUDE` 8 und
+   `ZIEL_AM_GEBAEUDE` 6, die Regel des Waechters seit 12.10.). Ein feindlicher Kaempfer (Schuetze oder Nahkaempfer der Werte), der so nah an
+   einem eigenen Gebaeude steht oder dorthin laeuft, ist eine Bedrohung mit dem Wert des wertvollsten bedrohten Gebaeudes (`wert_gebaeude`).
+   - Nahkampfgruppen: der Verteiler nimmt Bedrohungen als Ziele vor den feindlichen Gebaeuden (hoechster Wert zuerst), dieselbe Rechnung
+     "ohne Verlust" (Kern 86/118). Eine Abwehr-Truppe ist fertig, wenn der Feind tot ist oder keine Bedrohung mehr.
+   - Eine Truppe kann dafuer jede feindliche Einheit als Ziel haben (bisher nur Schuetzen und Lord).
+   - Fernkampfgruppen: der Wert der Bedrohung kommt zum Wert der Einheit dazu.
+   Messung: Test - Feind am eigenen Kornspeicher -> Truppe auf ihn; Feind geht weg -> Truppe fertig; Gegenprobe ohne verteidigen_r rot.
+2. **Waechter gibt Kern-Arten ab:** Rollenvergabe und Waechter nehmen keine Einheit einer Art aus `nahkampf.KERN_GRUPPE` (sonst zwei Chefs,
+   gemessen Lauf 111: bis zu 3 von 19 "verteidigen"). Der Waechter fuehrt weiter, was der Kern nicht fuehrt (Lord, Geraete).
+   Messung: Test der Kandidatenwahl.
+Nicht angefasst: Lordwache, Belagerung. Kein Lauf ohne Daniels Ja.
