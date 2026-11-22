@@ -1661,7 +1661,11 @@ pub fn ab_hier(kette: &[Auftrag], ort: (i32, i32), r: i32, ziel: Option<(i32, i3
     let Some(&i) = lauf.iter().min_by_key(|&&i| (d(ort, (kette[i].a, kette[i].b)), i)) else { return kette.to_vec() };
     let wp = (kette[i].a, kette[i].b);
     let naechster = kette.get(i + 1).filter(|a| a.art == LAUF).map(|a| (a.a, a.b)).or(ziel);
-    let vorbei = d(ort, wp) <= r || naechster.is_some_and(|n| d(ort, n) <= d(wp, n));
+    // Kern 139 (Lauf 132 Takt 4829: Speertraeger 218 stand am Sammelpunkt (218, 233), 2 Felder vom geplanten Stand - der Laufbefehl dorthin
+    // fiel weg, er bekam nur "greif an", das Spiel stellte ihn an die naechste Kante neben Arbeiter 277): der letzte Wegpunkt vor dem Angriff
+    // ist der Stand, den der Plan gewaehlt hat (Kern 57) - er faellt nur weg, wenn die Einheit genau auf ihm steht
+    let stand = kette.get(i + 1).is_some_and(|a| a.art != LAUF);
+    let vorbei = if stand { d(ort, wp) == 0 } else { d(ort, wp) <= r || naechster.is_some_and(|n| d(ort, n) <= d(wp, n)) };
     kette[if vorbei { i + 1 } else { i }..].to_vec()
 }
 
@@ -3611,6 +3615,18 @@ mod tests {
     }
 
     #[test]
+    fn stand_bleibt_auch_nah_am_sammelpunkt_lauf132_kern139() {
+        // Lauf 132 Takt 4829: 218 am Sammelpunkt (218, 233), Kette nur [Stand, Angriff auf 100] - der Stand fiel weg, weil er naeher als
+        // sammel_r lag; das Spiel stellte 218 an (218, 230), 2 Felder neben Arbeiter 277
+        let kette = vec![Auftrag { art: LAUF, a: 219, b: 231 }, Auftrag { art: ANGRIFF_GEBAEUDE, a: 100, b: 0 }];
+        assert_eq!(ab_hier(&kette, (218, 233), 6, Some((221, 230))), kette.clone(), "der Stand bleibt");
+        assert_eq!(ab_hier(&kette, (219, 231), 6, Some((221, 230))), kette[1..].to_vec(), "am Stand nur noch der Angriff");
+        // ein Wegpunkt mitten im Weg faellt weiter in sammel_r weg
+        let k2 = vec![Auftrag { art: LAUF, a: 210, b: 233 }, Auftrag { art: LAUF, a: 219, b: 231 }, Auftrag { art: ANGRIFF_GEBAEUDE, a: 100, b: 0 }];
+        assert_eq!(ab_hier(&k2, (212, 233), 6, Some((221, 230))), k2[1..].to_vec());
+    }
+
+    #[test]
     fn gebaeudeangriff_ohne_zielgebaeude_folgt_und_nachschieben_geht_nie_zurueck() {
         // Probe 47 Takt 2922: Laufziel aufs Gebaeude (223, 304), Zielgebaeude 0
         let kette = vec![Auftrag { art: LAUF, a: 182, b: 262 }, Auftrag { art: LAUF, a: 206, b: 286 }, Auftrag { art: ANGRIFF_GEBAEUDE, a: 20, b: 0 }];
@@ -3622,8 +3638,10 @@ mod tests {
         let k2 = vec![Auftrag { art: LAUF, a: 198, b: 278 }, Auftrag { art: ANGRIFF_GEBAEUDE, a: 20, b: 0 }];
         assert!(!folgt(&e2, &k2, 6, None, &[]));
         assert!(folgt(&e2, &k2, 6, None, &[(174, 254), (182, 262), (190, 270), (198, 278)]));
-        // nachschieben bei (207, 283): der Wegpunkt (206, 286) ist erreicht - nur noch der Angriff, nicht zurueck nach (182, 262)
-        assert_eq!(ab_hier(&kette, (207, 283), 6, Some((226, 306))), vec![Auftrag { art: ANGRIFF_GEBAEUDE, a: 20, b: 0 }]);
+        // nachschieben bei (207, 283): nicht zurueck nach (182, 262). Kern 139: (206, 286) ist der letzte Wegpunkt vor dem Angriff, also der
+        // Stand (Kern 57) - er bleibt, bis die Einheit genau dort steht (vorher fiel er in 6 Feldern weg: Lauf 132 Takt 4829)
+        assert_eq!(ab_hier(&kette, (207, 283), 6, Some((226, 306))), kette[1..].to_vec());
+        assert_eq!(ab_hier(&kette, (206, 286), 6, Some((226, 306))), vec![Auftrag { art: ANGRIFF_GEBAEUDE, a: 20, b: 0 }]);
         // zwischen den Wegpunkten: weiter zum zweiten, nicht zurueck zum ersten
         assert_eq!(ab_hier(&kette, (195, 270), 6, Some((226, 306))), kette[1..].to_vec());
         // noch vor dem ersten: die ganze Kette

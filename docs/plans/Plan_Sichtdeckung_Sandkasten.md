@@ -268,3 +268,21 @@ Vorhersage vorher: data/research/sichtformel_20261122/korridor_vorhersage.md. Ge
   Negativlaeufe in negativlauf_kern134.txt.
 Offen, UNGEMESSEN: Rechenzeit im Spiel (Lauf 131 rechnete bis 18 Plaene je Takt; mit K1 gerechnet bis rund 0,6 s, im Mittel nicht
 gemessen); der erste Plan je Takt (112 ms) traegt die Sichtlinien und das Feuer neu, weil die Spielkarte je Takt neu entsteht.
+
+## Lauf 132 (22.11. 21:06, Daniel 21:05 "Ja, Lauf starten") - Kern 138, Halt Takt 4847
+
+- Rechenzeit (waechter-Zeilen ab Kern-Log 1640230): hoechstens 226 ms in einem Aufruf, im Mittel 7,4 ms je Aufruf (500 Aufrufe bis Takt
+  4421) - Raster 1 im Korridor ist im Spiel tragbar. Werte im Spiel: zelle 1, korridor 4 1, stapel_max 9, dichte_stand 2.4 (gelesen).
+- Halt: UNERWARTETER SCHADEN, Speertraeger 218 bei (218, 230) -20 von Arbeiter 277 (Art 3, Arbeitsplatz Gebaeude 76), Plan sagte 0.
+  277 lief ab Takt 4634 zu seinem Arbeitsfeld (216, 228) und stand dort ab 4778. Plan 4819: Schaden 241 (Arbeiter gezaehlt); Plaene
+  4829 und 4844: 0. In Takt 4829 bekam 218 am Sammelpunkt (218, 233) nur "Angriff auf Gebaeude 100" (+0 angehaengt): ab_hier strich
+  den Stand-Wegpunkt, weil er naeher als sammel_r lag; das Spiel stellte 218 an die naechste Kante.
+- Kern 139: der letzte Wegpunkt vor einem Angriff (der Stand, Kern 57) faellt nur weg, wenn die Einheit genau auf ihm steht
+  (Test stand_bleibt_auch_nah_am_sammelpunkt_lauf132_kern139; Negativlauf rot). ARBEITER_R zurueck auf 5 (Kern 138 hatte ungemessen 3,5).
+- Gemessen im Sandkasten (stapel_messen arbeiter, data/research/stapel_20261122/arbeiter_reichweite.jsonl): Holzfaeller an seiner Huette,
+  Speertraeger still in 1/2/3/4/5/6/8 Feldern waagerecht: Kampf bei 1 und 2, nichts bei 3 bis 8 (je 500 Takte). Speertraeger laeuft von 6
+  auf 2 bzw. 3 heran: Kampf in allen 3 Proben (bei Ziel 3 wurde der kleinste Abstand 2). Takt-Protokoll (tick_arbeiter_anlauf3.txt):
+  der Arbeiter schaltet in Takt 15306 auf Angriff (106), der laufende Speertraeger erst 15310 - der Speertraeger wehrt sich; erste
+  Treffer beider im selben Takt 15306.
+- Offen (Daniel 21:11): Tempo je Gelaendeart (Pech, Sumpf) ist im Kern nicht drin; Verfolgung (Arbeiter laufen hinterher bzw. zu
+  ihrem Arbeitsfeld - das Laufziel steht im Lagebild) auch nicht. ARBEITER_R 5 bleibt als Spielraum dafuer, bis das gebaut ist.

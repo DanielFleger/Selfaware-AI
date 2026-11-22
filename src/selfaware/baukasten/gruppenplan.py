@@ -104,9 +104,11 @@ BRENNT_BEIM_FALL = (4,)
 # Steinmetz/Holzfaeller 20 (Gerber ohne Einzelwert) - darum auch 6, 21 und 52
 ARBEITER_WEHREN = (3, 6, 7, 13, 21, 52)
 # Kern 100 (Lauf Kern 99, Takt 2621: Steinmetz 256 traf Speertraeger 215 beim Vorbeilaufen, der Plan sagte 0 - die Reichweite wird an der Mitte
-# einer 4x4-Zelle geprueft, ein Arbeiter am Zellrand trifft trotzdem): gemessene 2 Felder + halbe Zelle + 1 - Kern 138: die halbe Zelle des
-# Kern-Rasters (bei Zelle 4 wie bisher 5, bei Zelle 1 3,5)
-ARBEITER_R = 2 + KERN_ZELLE / 2 + 1
+# einer 4x4-Zelle geprueft, ein Arbeiter am Zellrand trifft trotzdem): gemessene 2 Felder + halbe Zelle (2) + 1.
+# Kern 139 (Lauf 132 Takt 4847, Daniel 21:09 "Ja, bauen und messen"): Kern 138 hatte daraus 3,5 gemacht (halbe Zelle 1) - UNGEMESSEN, und in
+# Lauf 132 traf Arbeiter 277 aus 2 Feldern einen Speertraeger, den der Plan nicht erwartet hatte. Zurueck auf 5, bis die Sandkasten-Messung
+# (stapel_messen arbeiter) die Reichweite der Arbeiter belegt
+ARBEITER_R = 5
 DICHTE = 1.4
 # Kern 136 - STAPEL_MAX / DICHTE_STAND: wie dicht steht die Gruppe am Arbeitsplatz, GEMESSEN 22.11.2026 20:26-20:32 im Sandkasten
 # (tools/experiments/stapel_messen, data/research/stapel_20261122/ergebnis_einzeln*.jsonl + ergebnis_grenze.jsonl; Daniel 20:05 "stacken",

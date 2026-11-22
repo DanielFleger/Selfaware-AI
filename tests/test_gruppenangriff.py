@@ -245,8 +245,9 @@ def test_kern_plant_feldgenau_im_korridor_kern138():
     # die Arbeiter-Reichweite rechnet mit der halben Zelle des Kern-Rasters
     zeilen = GP.werte_text(24).splitlines()
     assert "zelle 1" in zeilen and "korridor 4 1" in zeilen, [z for z in zeilen if z.startswith(("zelle", "korridor"))]
-    assert GP.ARBEITER_R == 3.5
-    assert any(z.startswith("nahkampf 3 ") and z.endswith(" 3.5") for z in zeilen)
+    # Kern 139: Arbeiter-Reichweite zurueck auf 5 (Lauf 132 Takt 4847) - bis zur Messung im Sandkasten
+    assert GP.ARBEITER_R == 5
+    assert any(z.startswith("nahkampf 3 ") and z.endswith(" 5") for z in zeilen)
 
 
 def test_der_lord_ist_ziel_der_gruppe():

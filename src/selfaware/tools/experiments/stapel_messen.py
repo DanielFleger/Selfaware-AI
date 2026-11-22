@@ -229,8 +229,63 @@ def wiederholen(ziel, faelle, abstand="45"):
             d.write(json.dumps(erg, ensure_ascii=False) + "\n")
 
 
+def arbeiter(ziel, abstaende="1,2,3,4,5,6,8", ticks="500", art="3", mit_huette="1", anlauf="0"):
+    """Kern 139 (Daniel 21:09 "Ja, bauen und messen"; Lauf 132 Takt 4847: Arbeiter 277 traf Speertraeger 218 aus 2 Feldern): ab welchem
+    Abstand greift ein Arbeiter (Art 3, Holzfaeller, Gegner) einen still stehenden Speertraeger an - und wer beginnt? Je Abstand ein eigener
+    Platz: auf Wunsch eine Holzfaellerhuette des Gegners, der Arbeiter daneben, der Speertraeger d Felder weiter (waagerecht). Aufgezeichnet:
+    erster Takt, an dem einer den anderen als Ziel hat (zieleinheit) oder Leben verliert, kleinster Abstand, Zustaende."""
+    from selfaware.tools.experiments.sichtformel_lauf import plaetze
+
+    orte = [o for o in plaetze(abstand=45, rand=30) if o[0] - 25 >= abs(o[1] - 200) + 30]
+    liste = [int(x) for x in abstaende.split(",")]
+    if len(orte) < len(liste):
+        raise SystemExit("nur %d freie Plaetze fuer %d Abstaende" % (len(orte), len(liste)))
+    for d, (x, y) in zip(liste, orte[: len(liste)], strict=True):
+        E.leeren()
+        if mit_huette == "1":
+            E.sende([{"setzeGebaeude": {"spieler": 2, "x": x - 4, "y": y - 1, "mapper": HUETTE, "groesse": 3}}], bis="SETZE GEBAEUDE")
+        a = E.setze(2, int(art), x - 1, y - 1)
+        # anlauf: der Speertraeger startet 6 Felder weg und laeuft auf d heran - so sieht man, wer zuerst zielt (21:14)
+        s = E.setze(1, SPEER, x - 1 + (6 if anlauf == "1" else d), y - 1)
+        if anlauf == "1" and s is not None:
+            E.sende([{"player": 1, "angriff": {"einheiten": [s], "lauf": [x - 1 + d, y - 1]}}], bis="ANGRIFF")
+        t0, L = E.lage()
+        aus = {"reihe": "arbeiter_anlauf" if anlauf == "1" else "arbeiter", "abstand_soll": d, "platz": (x, y), "arbeiter": a, "speer": s, "art": int(art), "huette": mit_huette == "1"}
+        if a is None or s is None or a not in L or s not in L:
+            aus["fehler"] = "nicht gesetzt"
+        else:
+            la, ls = L[a]["leben"], L[s]["leben"]
+            aus["start"] = {"arbeiter": (L[a]["x"], L[a]["y"], L[a]["zustand"]), "speer": (L[s]["x"], L[s]["y"], L[s]["zustand"])}
+            ereig, dmin, t = [], 99, t0
+            while t - t0 < int(ticks):
+                time.sleep(0.2)
+                t, L = E.lage()
+                if a not in L or s not in L:
+                    ereig.append((t - t0, "einer weg"))
+                    break
+                ea, es = L[a], L[s]
+                dmin = min(dmin, max(abs(ea["x"] - es["x"]), abs(ea["y"] - es["y"])))
+                for wer, e, ander in (("arbeiter", ea, s), ("speer", es, a)):
+                    if e["zieleinheit"] == ander and not any(x[1] == wer + " zielt" for x in ereig):
+                        ereig.append((t - t0, wer + " zielt", (e["x"], e["y"]), e["zustand"]))
+                if ea["leben"] < la:
+                    ereig.append((t - t0, "arbeiter verliert %d" % (la - ea["leben"])))
+                    la = ea["leben"]
+                if es["leben"] < ls:
+                    ereig.append((t - t0, "speer verliert %d" % (ls - es["leben"])))
+                    ls = es["leben"]
+                if len(ereig) > 12:
+                    break
+            aus.update(ereignisse=ereig, abstand_min=dmin, ende_zustand={"arbeiter": ea["zustand"], "speer": es["zustand"]})
+        print(json.dumps(aus, ensure_ascii=False), flush=True)
+        with io.open(ziel, "a", encoding="utf-8") as f:
+            f.write(json.dumps(aus, ensure_ascii=False) + "\n")
+
+
 if __name__ == "__main__":
     if sys.argv[1] == "wiederholen":
         wiederholen(*sys.argv[2:])
+    elif sys.argv[1] == "arbeiter":
+        arbeiter(*sys.argv[2:])
     else:
         main(*sys.argv[1:])
