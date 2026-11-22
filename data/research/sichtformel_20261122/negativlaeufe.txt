@@ -1,0 +1,6 @@
+echt              Runde1 falsch 0/59, Raster falsch 0/216
+Tabelle = 0       Runde1 falsch 24/59, Raster falsch 216/216
+ohne Jaegerregel  Runde1 falsch 1/59
+Ziel 60 hoch      Runde1 falsch 3/59, Raster falsch 128/216
+Feldmitte statt Ecke, schwerer Lauf falsch 94/216
+Ecke,                 schwerer Lauf falsch 11/216

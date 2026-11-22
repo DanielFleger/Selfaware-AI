@@ -1,0 +1,35 @@
+1 55 Huette
+2 55 
+3 40 Holzfaellerhuette
+7 40 Jaegerhuette
+8 40 Soeldnerposten
+9 84 Kaserne
+11 85 Waffenlager
+12 75 Bogenmacher
+13 75 Schmiede
+14 75 Lanzenmacher
+15 75 Ruestungsschmied
+16 75 Gerberei
+17 75 Baeckerei
+18 75 Brauerei
+19 80 Kornspeicher
+22 95 Wirtshaus
+23 80 Apotheke
+24 70 Ingenieursgilde
+25 70 Tunnelgraebergilde
+26 70 Marktplatz
+28 40 Oelbrennerei
+30 40 Getreidefarm
+31 40 Hopfenfarm
+32 40 Apfelplantage
+33 40 Milchviehhof
+34 75 Muehle
+35 70 Stall
+36 90 Kapelle
+37 100 Kirche
+38 100 Kathedrale
+69 200 
+70 65 Wasserfass
+106 84 
+107 40 
+null bei: [0, 4, 5, 6, 10, 20, 21, 27, 29, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 108, 109]

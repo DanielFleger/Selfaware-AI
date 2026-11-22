@@ -1,0 +1,975 @@
+SYMBOL DAT_BuildingDefinedData @ 005b7974  (Label)
+   READ  von 00412ecc  in UpdateFletchersWorkshop @ 00412d50
+SYMBOL DAT_BuildingDefinedData.DAT_BuildingPrioritiesWhenNoFire[1] @ 005b7b62  (Label)
+   READ  von 0040f730  in getBuildingPriority @ 0040f700
+SYMBOL DAT_BuildingDefinedData.DAT_BuildingPrioritiesWhenFire[1] @ 005b7ba2  (Label)
+   READ  von 0040f710  in getBuildingPriority @ 0040f700
+SYMBOL DAT_BuildingDefinedData.DAT_WorkerTypeForBuildingType[34] @ 005b7c68  (Label)
+   READ  von 0040fb19  in processBuildingIDsNeedPeasantsQueue @ 0040f9d0
+SYMBOL DAT_BuildingDefinedData.DAT_WorkerTypeForBuildingType[37] @ 005b7c74  (Label)
+   READ  von 0040fb35  in processBuildingIDsNeedPeasantsQueue @ 0040f9d0
+SYMBOL DAT_BuildingDefinedData.DAT_WorkerTypeForBuildingType[38] @ 005b7c78  (Label)
+   READ  von 0040fb91  in processBuildingIDsNeedPeasantsQueue @ 0040f9d0
+SYMBOL DAT_BuildingDefinedData.DAT_WorkerTypeForBuildingType[70] @ 005b7cf8  (Label)
+   READ  von 0040fb27  in processBuildingIDsNeedPeasantsQueue @ 0040f9d0
+SYMBOL DAT_BuildingDefinedData.DAT_StorageLimitResourceTypeArray[1] @ 005b8d14  (Label)
+   READ  von 0040c176  in computeResourceSumForBuilding @ 0040c130
+SYMBOL DAT_BuildingDefinedData.DAT_StorageLimitResourceTypeArray[2] @ 005b8d18  (Label)
+   READ  von 0040c176  in computeResourceSumForBuilding @ 0040c130
+SYMBOL DAT_BuildingDefinedData.DAT_StorageLimitResourceTypeArray[7] @ 005b8d2c  (Label)
+   READ  von 004213bf  in setupBuildingData @ 00420d20
+SYMBOL DAT_BuildingDefinedData.field15_0x1404[0] @ 005b8d78  (Label)
+   READ  von 0042108e  in setupBuildingData @ 00420d20
+SYMBOL DAT_BuildingDefinedData.field15_0x1404[2] @ 005b8d80  (Label)
+   DATA  von 00474a2c  in readMapOrSavFile @ 00474a20
+   DATA  von 00474493  in writeMapOrSaveFile @ 00474480
+   DATA  von 004756d5  in unpackAIVFile @ 00475690
+   DATA  von 004750eb  in readMapHeaderSectionByID @ 004750e0
+SYMBOL DAT_BuildingDefinedData.field16_0x15bc[0] @ 005b8f30  (Label)
+   DATA  von 0041a111  in UpgradeBuildingFlag1 @ 0041a100
+   READ  von 0042109e  in setupBuildingData @ 00420d20
+SYMBOL DAT_BuildingDefinedData.field17_0x1774[0] @ 005b90e8  (Label)
+   READ  von 00499b6f  in updatePathLinkageLayerBasedOnBuildingsUnk @ 004999c0
+SYMBOL DAT_BuildingDefinedData.field18_0x192c[0] @ 005b92a0  (Label)
+   READ  von 0041a1c0  in UpgradeBuildingProperties1 @ 0041a140
+   READ  von 004210ae  in setupBuildingData @ 00420d20
+SYMBOL DAT_BuildingDefinedData.field24_0x237c[0] @ 005b9cf0  (Label)
+   READ  von 0041a11b  in UpgradeBuildingFlag1 @ 0041a100
+   READ  von 004210bc  in setupBuildingData @ 00420d20
+SYMBOL DAT_BuildingDefinedData.DAT_Building_Sprite_ID_Array_1[66] @ 005baaa0  (Label)
+   READ  von 00409f66  in getSpriteID @ 00409f50
+SYMBOL DAT_BuildingDefinedData.DAT_Building_Sprite_ID_Array_1[91] @ 005bab04  (Label)
+   READ  von 00409f81  in getSpriteID @ 00409f50
+SYMBOL DAT_BuildingDefinedData.DAT_Building_Sprite_ID_Array_1[100] @ 005bab28  (Label)
+   READ  von 00409f9c  in getSpriteID @ 00409f50
+SYMBOL DAT_BuildingDefinedData.DAT_Building_Sprite_ID_Array_1[101] @ 005bab2c  (Label)
+   READ  von 00409fb7  in getSpriteID @ 00409f50
+SYMBOL DAT_BuildingDefinedData.DAT_Building_Sprite_ID_Array_1[104] @ 005bab38  (Label)
+   READ  von 00409fd2  in getSpriteID @ 00409f50
+SYMBOL DAT_BuildingDefinedData.visuallyActiveSpriteIDOffsets[0] @ 005bad08  (Label)
+   READ  von 0041a198  in UpgradeBuildingProperties1 @ 0041a140
+   READ  von 00420f95  in setupBuildingData @ 00420d20
+SYMBOL DAT_BuildingDefinedData.gfxOffsets[0] @ 005baec0  (Label)
+   READ  von 0041a1a2  in UpgradeBuildingProperties1 @ 0041a140
+   READ  von 00420fa3  in setupBuildingData @ 00420d20
+SYMBOL DAT_BuildingDefinedData.gfxOffsets3[0] @ 005bb078  (Label)
+   READ  von 0041a1b6  in UpgradeBuildingProperties1 @ 0041a140
+   READ  von 00420fbf  in setupBuildingData @ 00420d20
+SYMBOL DAT_BuildingDefinedData.spriteIDs2[0] @ 005bb230  (Label)
+   READ  von 0041a1f8  in UpgradeBuildingProperties1 @ 0041a140
+   READ  von 00421008  in setupBuildingData @ 00420d20
+SYMBOL DAT_BuildingDefinedData.spriteOffsets1[0][0][0] @ 005bb3e8  (Label)
+   READ  von 00414159  in UpdateTannersWorkshop @ 004140b0
+   READ  von 0041418f  in UpdateTannersWorkshop @ 004140b0
+   READ  von 0041a1cd  in UpgradeBuildingProperties1 @ 0041a140
+   READ  von 00420fcd  in setupBuildingData @ 00420d20
+SYMBOL DAT_BuildingDefinedData.spriteOffsets1[0][1][0] @ 005bb3ec  (Label)
+   READ  von 00414173  in UpdateTannersWorkshop @ 004140b0
+   READ  von 004141a5  in UpdateTannersWorkshop @ 004140b0
+   READ  von 0041a1dc  in UpgradeBuildingProperties1 @ 0041a140
+   READ  von 00420fda  in setupBuildingData @ 00420d20
+SYMBOL DAT_BuildingDefinedData.animAdvanceThrottles[0] @ 005bb758  (Label)
+   READ  von 0041a1eb  in UpgradeBuildingProperties1 @ 0041a140
+   READ  von 00420fe7  in setupBuildingData @ 00420d20
+SYMBOL DAT_BuildingDefinedData.field42_0x4154[0] @ 005bbac8  (Label)
+   READ  von 00517031  in processDamageToBuilding @ 00516b80
+SYMBOL DAT_BuildingDefinedData.field43_0x430c[0] @ 005bbc80  (Label)
+   READ  von 00412e9a  in UpdateFletchersWorkshop @ 00412d50
+SYMBOL DAT_BuildingDefinedData.field45_0x44e4[0] @ 005bbe58  (Label)
+   READ  von 00412f01  in UpdateFletchersWorkshop @ 00412d50
+SYMBOL DAT_BuildingDefinedData.field46_0x4674[0] @ 005bbfe8  (Label)
+   READ  von 00412ef9  in UpdateFletchersWorkshop @ 00412d50
+SYMBOL DAT_BuildingDefinedData.field47_0x48d4[0] @ 005bc248  (Label)
+   READ  von 00412f67  in UpdateFletchersWorkshop @ 00412d50
+SYMBOL DAT_BuildingDefinedData.field48_0x490c[0] @ 005bc280  (Label)
+   READ  von 00413ea6  in UpdateArmorersWorkshop @ 00413dc0
+   READ  von 00413eed  in UpdateArmorersWorkshop @ 00413dc0
+SYMBOL DAT_BuildingDefinedData.field49_0x4acc[0] @ 005bc440  (Label)
+   READ  von 00413ef5  in UpdateArmorersWorkshop @ 00413dc0
+SYMBOL DAT_BuildingDefinedData.field50_0x4b3c[0] @ 005bc4b0  (Label)
+   READ  von 00413f3b  in UpdateArmorersWorkshop @ 00413dc0
+SYMBOL DAT_BuildingDefinedData.field51_0x4b50[0] @ 005bc4c4  (Label)
+   READ  von 004235c5  in UpdateHuntersPost @ 00423370
+SYMBOL DAT_BuildingDefinedData.field52_0x4b68[0] @ 005bc4dc  (Label)
+   READ  von 00423627  in UpdateHuntersPost @ 00423370
+   READ  von 00423695  in UpdateHuntersPost @ 00423370
+SYMBOL DAT_BuildingDefinedData.field53_0x4b90[0] @ 005bc504  (Label)
+   READ  von 004236eb  in UpdateHuntersPost @ 00423370
+SYMBOL DAT_BuildingDefinedData.field54_0x4bac[0] @ 005bc520  (Label)
+   READ  von 00410de6  in UpdateWoodcuttersHut @ 00410d20
+   READ  von 00410e09  in UpdateWoodcuttersHut @ 00410d20
+SYMBOL DAT_BuildingDefinedData.field55_0x4c14[0] @ 005bc588  (Label)
+   READ  von 004148dd  in UpdateBakery @ 00414720
+SYMBOL DAT_BuildingDefinedData.field56_0x4da0[0] @ 005bc714  (Label)
+   READ  von 00414934  in UpdateBakery @ 00414720
+SYMBOL DAT_BuildingDefinedData.field57_0x4db4[0] @ 005bc728  (Label)
+   READ  von 00414d77  in UpdateBrewery @ 00414b60
+SYMBOL DAT_BuildingDefinedData.field58_0x4f58[0] @ 005bc8cc  (Label)
+   READ  von 00414e0c  in UpdateBrewery @ 00414b60
+   READ  von 00414ea2  in UpdateBrewery @ 00414b60
+SYMBOL DAT_BuildingDefinedData.field59_0x4f84[0] @ 005bc8f8  (Label)
+   READ  von 00414f52  in UpdateBrewery @ 00414b60
+SYMBOL DAT_BuildingDefinedData.field60_0x4fb4[0] @ 005bc928  (Label)
+   READ  von 00414d9f  in UpdateBrewery @ 00414b60
+   READ  von 00414e35  in UpdateBrewery @ 00414b60
+   READ  von 00414eb9  in UpdateBrewery @ 00414b60
+SYMBOL DAT_BuildingDefinedData.field61_0x4fd8[0] @ 005bc94c  (Label)
+   READ  von 00414ee5  in UpdateBrewery @ 00414b60
+SYMBOL DAT_BuildingDefinedData.field62_0x4ffc[0] @ 005bc970  (Label)
+   READ  von 00413712  in UpdateBlacksmithsWorkshop @ 004130d0
+   READ  von 00413738  in UpdateBlacksmithsWorkshop @ 004130d0
+   READ  von 00413756  in UpdateBlacksmithsWorkshop @ 004130d0
+   READ  von 00413777  in UpdateBlacksmithsWorkshop @ 004130d0
+SYMBOL DAT_BuildingDefinedData.field62_0x4ffc[1] @ 005bc971  (Label)
+   DATA  von 00413712  in UpdateBlacksmithsWorkshop @ 004130d0
+   DATA  von 00413777  in UpdateBlacksmithsWorkshop @ 004130d0
+SYMBOL DAT_BuildingDefinedData.field63_0x5010[0] @ 005bc984  (Label)
+   READ  von 004137c7  in UpdateBlacksmithsWorkshop @ 004130d0
+   READ  von 0041380c  in UpdateBlacksmithsWorkshop @ 004130d0
+SYMBOL DAT_BuildingDefinedData.field64_0x503c[0] @ 005bc9b0  (Label)
+   READ  von 004131ad  in UpdateBlacksmithsWorkshop @ 004130d0
+SYMBOL DAT_BuildingDefinedData.field65_0x5094[0] @ 005bca08  (Label)
+   READ  von 00413251  in UpdateBlacksmithsWorkshop @ 004130d0
+SYMBOL DAT_BuildingDefinedData.field66_0x50c0[0] @ 005bca34  (Label)
+   READ  von 00413287  in UpdateBlacksmithsWorkshop @ 004130d0
+SYMBOL DAT_BuildingDefinedData.field67_0x50cc[0] @ 005bca40  (Label)
+   READ  von 00413225  in UpdateBlacksmithsWorkshop @ 004130d0
+   READ  von 00413309  in UpdateBlacksmithsWorkshop @ 004130d0
+SYMBOL DAT_BuildingDefinedData.field68_0x510c[0] @ 005bca80  (Label)
+   READ  von 00413372  in UpdateBlacksmithsWorkshop @ 004130d0
+SYMBOL DAT_BuildingDefinedData.field69_0x5144[0] @ 005bcab8  (Label)
+   READ  von 00413468  in UpdateBlacksmithsWorkshop @ 004130d0
+SYMBOL DAT_BuildingDefinedData.field70_0x518c[0] @ 005bcb00  (Label)
+   READ  von 00413538  in UpdateBlacksmithsWorkshop @ 004130d0
+SYMBOL DAT_BuildingDefinedData.field71_0x51dc[0] @ 005bcb50  (Label)
+   READ  von 004135c8  in UpdateBlacksmithsWorkshop @ 004130d0
+SYMBOL DAT_BuildingDefinedData.field72_0x52d0[0] @ 005bcc44  (Label)
+   READ  von 0041348e  in UpdateBlacksmithsWorkshop @ 004130d0
+SYMBOL DAT_BuildingDefinedData.field73_0x52f4[0] @ 005bcc68  (Label)
+   READ  von 004135e9  in UpdateBlacksmithsWorkshop @ 004130d0
+SYMBOL DAT_BuildingDefinedData.field74_0x5364[0] @ 005bccd8  (Label)
+   READ  von 00413b05  in UpdatePoleturnersWorkshop @ 004138d0
+SYMBOL DAT_BuildingDefinedData.field75_0x53bc[0] @ 005bcd30  (Label)
+   READ  von 00413c1a  in UpdatePoleturnersWorkshop @ 004138d0
+SYMBOL DAT_BuildingDefinedData.field76_0x5484[0] @ 005bcdf8  (Label)
+   READ  von 00413c22  in UpdatePoleturnersWorkshop @ 004138d0
+SYMBOL DAT_BuildingDefinedData.field77_0x54a8[0] @ 005bce1c  (Label)
+   READ  von 00413b82  in UpdatePoleturnersWorkshop @ 004138d0
+SYMBOL DAT_BuildingDefinedData.field78_0x54cc[0] @ 005bce40  (Label)
+   READ  von 00413a2b  in UpdatePoleturnersWorkshop @ 004138d0
+SYMBOL DAT_BuildingDefinedData.field79_0x555c[0] @ 005bced0  (Label)
+   READ  von 00413a33  in UpdatePoleturnersWorkshop @ 004138d0
+SYMBOL DAT_BuildingDefinedData.field80_0x55a4[0] @ 005bcf18  (Label)
+   READ  von 00413a91  in UpdatePoleturnersWorkshop @ 004138d0
+SYMBOL DAT_BuildingDefinedData.field81_0x55c0[0] @ 005bcf34  (Label)
+   READ  von 00413853  in UpdateBlacksmithsWorkshop @ 004130d0
+   READ  von 00413867  in UpdateBlacksmithsWorkshop @ 004130d0
+   READ  von 00414ae8  in UpdateBakery @ 00414720
+   READ  von 00414afd  in UpdateBakery @ 00414720
+   READ  von 00415086  in UpdateBrewery @ 00414b60
+   READ  von 0041509b  in UpdateBrewery @ 00414b60
+SYMBOL DAT_BuildingDefinedData.field81_0x55c0[1] @ 005bcf35  (Label)
+   DATA  von 00413853  in UpdateBlacksmithsWorkshop @ 004130d0
+   DATA  von 00413867  in UpdateBlacksmithsWorkshop @ 004130d0
+   DATA  von 00415086  in UpdateBrewery @ 00414b60
+   DATA  von 0041509b  in UpdateBrewery @ 00414b60
+   DATA  von 00414ae8  in UpdateBakery @ 00414720
+   DATA  von 00414afd  in UpdateBakery @ 00414720
+SYMBOL DAT_BuildingDefinedData.field82_0x55d4[0] @ 005bcf48  (Label)
+   READ  von 00415027  in UpdateBrewery @ 00414b60
+   READ  von 0041503c  in UpdateBrewery @ 00414b60
+SYMBOL DAT_BuildingDefinedData.field82_0x55d4[1] @ 005bcf49  (Label)
+   DATA  von 00415027  in UpdateBrewery @ 00414b60
+   DATA  von 0041503c  in UpdateBrewery @ 00414b60
+SYMBOL DAT_BuildingDefinedData.animTannerSolitary[0] @ 005bd04c  (Label)
+   READ  von 004141d4  in UpdateTannersWorkshop @ 004140b0
+SYMBOL DAT_BuildingDefinedData.animTanner[0] @ 005bd078  (Label)
+   READ  von 004141dc  in UpdateTannersWorkshop @ 004140b0
+SYMBOL DAT_BuildingDefinedData.animTanner3[0] @ 005bd084  (Label)
+   READ  von 0041440f  in UpdateTannersWorkshop @ 004140b0
+SYMBOL DAT_BuildingDefinedData.animTanner4[0] @ 005bd0a0  (Label)
+   READ  von 0041424e  in UpdateTannersWorkshop @ 004140b0
+SYMBOL DAT_BuildingDefinedData.animTannerSolitary2[0] @ 005bd0c0  (Label)
+   READ  von 004144d8  in UpdateTannersWorkshop @ 004140b0
+SYMBOL DAT_BuildingDefinedData.animTanner2[0] @ 005bd0f8  (Label)
+   READ  von 004144fa  in UpdateTannersWorkshop @ 004140b0
+SYMBOL DAT_BuildingDefinedData.field89_0x5794[0] @ 005bd108  (Label)
+   READ  von 004142db  in UpdateTannersWorkshop @ 004140b0
+SYMBOL DAT_BuildingDefinedData.field90_0x57f0[0] @ 005bd164  (Label)
+   READ  von 00414301  in UpdateTannersWorkshop @ 004140b0
+SYMBOL DAT_BuildingDefinedData.animTanner5[0] @ 005bd188  (Label)
+   READ  von 00414346  in UpdateTannersWorkshop @ 004140b0
+SYMBOL DAT_BuildingDefinedData.animTannerSolitary4[0] @ 005bd1b0  (Label)
+   READ  von 0041437a  in UpdateTannersWorkshop @ 004140b0
+SYMBOL DAT_BuildingDefinedData.animTanner6[0] @ 005bd248  (Label)
+   READ  von 00414382  in UpdateTannersWorkshop @ 004140b0
+SYMBOL DAT_BuildingDefinedData.animTanner7[0] @ 005bd2e0  (Label)
+   READ  von 004143e9  in UpdateTannersWorkshop @ 004140b0
+SYMBOL DAT_BuildingDefinedData.field95_0x5a18[0] @ 005bd38c  (Label)
+   READ  von 00418039  in UpdateTunnel @ 00417fd0
+   READ  von 00418058  in UpdateTunnel @ 00417fd0
+SYMBOL DAT_BuildingDefinedData.field96_0x5a4c[0] @ 005bd3c0  (Label)
+   READ  von 0041812e  in UpdateCampGround @ 00418100
+   READ  von 004182b7  in UpdateCampGround @ 00418100
+SYMBOL DAT_BuildingDefinedData.field97_0x5a70[0] @ 005bd3e4  (Label)
+   READ  von 0041d64e  in UpdateQuarry @ 0041d510
+SYMBOL DAT_BuildingDefinedData.field97_0x5a70[1] @ 005bd3e5  (Label)
+   DATA  von 0041d64e  in UpdateQuarry @ 0041d510
+SYMBOL DAT_BuildingDefinedData.field98_0x5a8c[0] @ 005bd400  (Label)
+   READ  von 0041d6aa  in UpdateQuarry @ 0041d510
+SYMBOL DAT_BuildingDefinedData.field98_0x5a8c[1] @ 005bd401  (Label)
+   DATA  von 0041d6aa  in UpdateQuarry @ 0041d510
+SYMBOL DAT_BuildingDefinedData.field99_0x5acc[0] @ 005bd440  (Label)
+   READ  von 0041d749  in UpdateQuarry @ 0041d510
+SYMBOL DAT_BuildingDefinedData.field99_0x5acc[1] @ 005bd441  (Label)
+   DATA  von 0041d749  in UpdateQuarry @ 0041d510
+SYMBOL DAT_BuildingDefinedData.field100_0x5ae0[0] @ 005bd454  (Label)
+   READ  von 0041d78a  in UpdateQuarry @ 0041d510
+SYMBOL DAT_BuildingDefinedData.field100_0x5ae0[1] @ 005bd455  (Label)
+   DATA  von 0041d78a  in UpdateQuarry @ 0041d510
+SYMBOL DAT_BuildingDefinedData.field101_0x5af8[0] @ 005bd46c  (Label)
+   READ  von 0041d8b2  in UpdateQuarry @ 0041d510
+SYMBOL DAT_BuildingDefinedData.field101_0x5af8[1] @ 005bd46d  (Label)
+   DATA  von 0041d8b2  in UpdateQuarry @ 0041d510
+SYMBOL DAT_BuildingDefinedData.field102_0x5b14[0] @ 005bd488  (Label)
+   READ  von 0041d8fe  in UpdateQuarry @ 0041d510
+SYMBOL DAT_BuildingDefinedData.field102_0x5b14[1] @ 005bd489  (Label)
+   DATA  von 0041d8fe  in UpdateQuarry @ 0041d510
+SYMBOL DAT_BuildingDefinedData.PTR_SomeAnimationNumbersUnk[1] @ 005bd4c1  (Label)
+   DATA  von 0041d947  in UpdateQuarry @ 0041d510
+SYMBOL DAT_BuildingDefinedData.field104_0x5b64[0] @ 005bd4d8  (Label)
+   READ  von 0041d978  in UpdateQuarry @ 0041d510
+SYMBOL DAT_BuildingDefinedData.field104_0x5b64[1] @ 005bd4d9  (Label)
+   DATA  von 0041d978  in UpdateQuarry @ 0041d510
+SYMBOL DAT_BuildingDefinedData.field105_0x5b84[0] @ 005bd4f8  (Label)
+   READ  von 0041da8a  in UpdateQuarry @ 0041d510
+SYMBOL DAT_BuildingDefinedData.field105_0x5b84[1] @ 005bd4f9  (Label)
+   DATA  von 0041da8a  in UpdateQuarry @ 0041d510
+SYMBOL DAT_BuildingDefinedData.field106_0x5b94[0] @ 005bd508  (Label)
+   READ  von 0041dac1  in UpdateQuarry @ 0041d510
+SYMBOL DAT_BuildingDefinedData.field106_0x5b94[1] @ 005bd509  (Label)
+   DATA  von 0041dac1  in UpdateQuarry @ 0041d510
+SYMBOL DAT_BuildingDefinedData.field107_0x5bd4[0] @ 005bd548  (Label)
+   READ  von 0041daf9  in UpdateQuarry @ 0041d510
+SYMBOL DAT_BuildingDefinedData.field107_0x5bd4[1] @ 005bd549  (Label)
+   DATA  von 0041daf9  in UpdateQuarry @ 0041d510
+SYMBOL DAT_BuildingDefinedData.field108_0x5c44[0] @ 005bd5b8  (Label)
+   READ  von 0041db20  in UpdateQuarry @ 0041d510
+SYMBOL DAT_BuildingDefinedData.field108_0x5c44[1] @ 005bd5b9  (Label)
+   DATA  von 0041db20  in UpdateQuarry @ 0041d510
+SYMBOL DAT_BuildingDefinedData.field109_0x5c58[0] @ 005bd5cc  (Label)
+   READ  von 0041db65  in UpdateQuarry @ 0041d510
+SYMBOL DAT_BuildingDefinedData.field109_0x5c58[1] @ 005bd5cd  (Label)
+   DATA  von 0041db65  in UpdateQuarry @ 0041d510
+SYMBOL DAT_BuildingDefinedData.field110_0x5c80[0] @ 005bd5f4  (Label)
+   READ  von 0041dbd9  in UpdateQuarry @ 0041d510
+SYMBOL DAT_BuildingDefinedData.field110_0x5c80[1] @ 005bd5f5  (Label)
+   DATA  von 0041dbd9  in UpdateQuarry @ 0041d510
+SYMBOL DAT_BuildingDefinedData.field111_0x5cbc[0] @ 005bd630  (Label)
+   READ  von 0041dc7a  in UpdateQuarry @ 0041d510
+SYMBOL DAT_BuildingDefinedData.field111_0x5cbc[1] @ 005bd631  (Label)
+   DATA  von 0041dc7a  in UpdateQuarry @ 0041d510
+SYMBOL DAT_BuildingDefinedData.field112_0x5d04[0] @ 005bd678  (Label)
+   READ  von 0041dd28  in UpdateQuarry @ 0041d510
+SYMBOL DAT_BuildingDefinedData.field112_0x5d04[1] @ 005bd679  (Label)
+   DATA  von 0041dd28  in UpdateQuarry @ 0041d510
+SYMBOL DAT_BuildingDefinedData.field113_0x5d1c[0] @ 005bd690  (Label)
+   READ  von 0041dd63  in UpdateQuarry @ 0041d510
+SYMBOL DAT_BuildingDefinedData.field113_0x5d1c[1] @ 005bd691  (Label)
+   DATA  von 0041dd63  in UpdateQuarry @ 0041d510
+SYMBOL DAT_BuildingDefinedData.field114_0x5d5c[0] @ 005bd6d0  (Label)
+   READ  von 0041dd9b  in UpdateQuarry @ 0041d510
+SYMBOL DAT_BuildingDefinedData.field114_0x5d5c[1] @ 005bd6d1  (Label)
+   DATA  von 0041dd9b  in UpdateQuarry @ 0041d510
+SYMBOL DAT_BuildingDefinedData.field115_0x5d6c[0] @ 005bd6e0  (Label)
+   READ  von 0041df5c  in UpdateQuarry @ 0041d510
+SYMBOL DAT_BuildingDefinedData.field115_0x5d6c[1] @ 005bd6e1  (Label)
+   DATA  von 0041df5c  in UpdateQuarry @ 0041d510
+SYMBOL DAT_BuildingDefinedData.field116_0x5ee4[0] @ 005bd858  (Label)
+   READ  von 0041e12e  in UpdateQuarry @ 0041d510
+SYMBOL DAT_BuildingDefinedData.field116_0x5ee4[1] @ 005bd859  (Label)
+   DATA  von 0041e12e  in UpdateQuarry @ 0041d510
+SYMBOL DAT_BuildingDefinedData.field117_0x5fec[0] @ 005bd960  (Label)
+   READ  von 0041e166  in UpdateQuarry @ 0041d510
+SYMBOL DAT_BuildingDefinedData.field117_0x5fec[1] @ 005bd961  (Label)
+   DATA  von 0041e166  in UpdateQuarry @ 0041d510
+SYMBOL DAT_BuildingDefinedData.field118_0x611c[0] @ 005bda90  (Label)
+   READ  von 0041e18d  in UpdateQuarry @ 0041d510
+SYMBOL DAT_BuildingDefinedData.field118_0x611c[1] @ 005bda91  (Label)
+   DATA  von 0041e18d  in UpdateQuarry @ 0041d510
+SYMBOL DAT_BuildingDefinedData.field119_0x629c[0] @ 005bdc10  (Label)
+   READ  von 0041cd28  in UpdateIronMine @ 0041cc70
+   READ  von 0041cec8  in UpdateIronMine @ 0041cc70
+SYMBOL DAT_BuildingDefinedData.field119_0x629c[1] @ 005bdc11  (Label)
+   DATA  von 0041cd28  in UpdateIronMine @ 0041cc70
+   DATA  von 0041cec8  in UpdateIronMine @ 0041cc70
+SYMBOL DAT_BuildingDefinedData.field120_0x62f4[0] @ 005bdc68  (Label)
+   READ  von 0041cd63  in UpdateIronMine @ 0041cc70
+   READ  von 0041cf03  in UpdateIronMine @ 0041cc70
+SYMBOL DAT_BuildingDefinedData.field120_0x62f4[1] @ 005bdc69  (Label)
+   DATA  von 0041cd63  in UpdateIronMine @ 0041cc70
+SYMBOL DAT_BuildingDefinedData.field121_0x6344[0] @ 005bdcb8  (Label)
+   READ  von 0041cd45  in UpdateIronMine @ 0041cc70
+   READ  von 0041cee5  in UpdateIronMine @ 0041cc70
+SYMBOL DAT_BuildingDefinedData.field121_0x6344[1] @ 005bdcb9  (Label)
+   DATA  von 0041cd45  in UpdateIronMine @ 0041cc70
+SYMBOL DAT_BuildingDefinedData.field122_0x651c[0] @ 005bde90  (Label)
+   READ  von 0041cdc3  in UpdateIronMine @ 0041cc70
+   READ  von 0041cf17  in UpdateIronMine @ 0041cc70
+SYMBOL DAT_BuildingDefinedData.field122_0x651c[1] @ 005bde91  (Label)
+   DATA  von 0041cdc3  in UpdateIronMine @ 0041cc70
+SYMBOL DAT_BuildingDefinedData.field123_0x658c[0] @ 005bdf00  (Label)
+   READ  von 0041cde4  in UpdateIronMine @ 0041cc70
+   READ  von 0041cf47  in UpdateIronMine @ 0041cc70
+SYMBOL DAT_BuildingDefinedData.field123_0x658c[1] @ 005bdf01  (Label)
+   DATA  von 0041cde4  in UpdateIronMine @ 0041cc70
+SYMBOL DAT_BuildingDefinedData.field124_0x65f4[0] @ 005bdf68  (Label)
+   READ  von 0041ce03  in UpdateIronMine @ 0041cc70
+   READ  von 0041cf65  in UpdateIronMine @ 0041cc70
+SYMBOL DAT_BuildingDefinedData.field124_0x65f4[1] @ 005bdf69  (Label)
+   DATA  von 0041ce03  in UpdateIronMine @ 0041cc70
+SYMBOL DAT_BuildingDefinedData.field125_0x66ac[0] @ 005be020  (Label)
+   READ  von 0041cfb3  in UpdateIronMine @ 0041cc70
+   READ  von 0041d05c  in UpdateIronMine @ 0041cc70
+SYMBOL DAT_BuildingDefinedData.field125_0x66ac[1] @ 005be021  (Label)
+   DATA  von 0041cfb3  in UpdateIronMine @ 0041cc70
+SYMBOL DAT_BuildingDefinedData.field126_0x66c4[0] @ 005be038  (Label)
+   READ  von 0041cfd3  in UpdateIronMine @ 0041cc70
+   READ  von 0041d087  in UpdateIronMine @ 0041cc70
+SYMBOL DAT_BuildingDefinedData.field126_0x66c4[1] @ 005be039  (Label)
+   DATA  von 0041cfd3  in UpdateIronMine @ 0041cc70
+SYMBOL DAT_BuildingDefinedData.field127_0x66d0[0] @ 005be044  (Label)
+   READ  von 0041d0da  in UpdateIronMine @ 0041cc70
+   READ  von 0041d24d  in UpdateIronMine @ 0041cc70
+SYMBOL DAT_BuildingDefinedData.field127_0x66d0[1] @ 005be045  (Label)
+   DATA  von 0041d0da  in UpdateIronMine @ 0041cc70
+   DATA  von 0041d24d  in UpdateIronMine @ 0041cc70
+SYMBOL DAT_BuildingDefinedData.field128_0x670c[0] @ 005be080  (Label)
+   READ  von 0041d1d5  in UpdateIronMine @ 0041cc70
+   READ  von 0041d26a  in UpdateIronMine @ 0041cc70
+   READ  von 0041d2af  in UpdateIronMine @ 0041cc70
+SYMBOL DAT_BuildingDefinedData.field128_0x670c[1] @ 005be081  (Label)
+   DATA  von 0041d1d5  in UpdateIronMine @ 0041cc70
+SYMBOL DAT_BuildingDefinedData.field129_0x68d0[0] @ 005be244  (Label)
+   READ  von 0041d1f0  in UpdateIronMine @ 0041cc70
+   READ  von 0041d28a  in UpdateIronMine @ 0041cc70
+   READ  von 0041d321  in UpdateIronMine @ 0041cc70
+SYMBOL DAT_BuildingDefinedData.field129_0x68d0[1] @ 005be245  (Label)
+   DATA  von 0041d1f0  in UpdateIronMine @ 0041cc70
+SYMBOL DAT_BuildingDefinedData.field130_0x68f4[0] @ 005be268  (Label)
+   READ  von 0041d3eb  in UpdateIronMine @ 0041cc70
+   READ  von 0041d46e  in UpdateIronMine @ 0041cc70
+SYMBOL DAT_BuildingDefinedData.field130_0x68f4[1] @ 005be269  (Label)
+   DATA  von 0041d3eb  in UpdateIronMine @ 0041cc70
+SYMBOL DAT_BuildingDefinedData.field131_0x6948[0] @ 005be2bc  (Label)
+   READ  von 004112a9  in UpdatePitchRig @ 00410ee0
+SYMBOL DAT_BuildingDefinedData.field132_0x697c[0] @ 005be2f0  (Label)
+   READ  von 0041103b  in UpdatePitchRig @ 00410ee0
+SYMBOL DAT_BuildingDefinedData.field133_0x69b4[0] @ 005be328  (Label)
+   READ  von 00411191  in UpdatePitchRig @ 00410ee0
+SYMBOL DAT_BuildingDefinedData.field134_0x6a1c[0] @ 005be390  (Label)
+   READ  von 00417147  in UpdateMill @ 00416f80
+   READ  von 0041715b  in UpdateMill @ 00416f80
+   READ  von 0041723a  in UpdateMill @ 00416f80
+SYMBOL DAT_BuildingDefinedData.field134_0x6a1c[1] @ 005be391  (Label)
+   DATA  von 00417147  in UpdateMill @ 00416f80
+   DATA  von 0041715b  in UpdateMill @ 00416f80
+SYMBOL DAT_BuildingDefinedData.field135_0x6a2c[0] @ 005be3a0  (Label)
+   READ  von 004171cb  in UpdateMill @ 00416f80
+   READ  von 004171e1  in UpdateMill @ 00416f80
+SYMBOL DAT_BuildingDefinedData.field135_0x6a2c[1] @ 005be3a1  (Label)
+   DATA  von 004171cb  in UpdateMill @ 00416f80
+   DATA  von 004171e1  in UpdateMill @ 00416f80
+SYMBOL DAT_BuildingDefinedData.field136_0x6a3c[0] @ 005be3b0  (Label)
+   READ  von 00417210  in UpdateMill @ 00416f80
+   READ  von 00417224  in UpdateMill @ 00416f80
+SYMBOL DAT_BuildingDefinedData.field136_0x6a3c[1] @ 005be3b1  (Label)
+   DATA  von 00417210  in UpdateMill @ 00416f80
+   DATA  von 00417224  in UpdateMill @ 00416f80
+SYMBOL DAT_BuildingDefinedData.field137_0x6a4c[0] @ 005be3c0  (Label)
+   READ  von 004172ac  in UpdateMill @ 00416f80
+   READ  von 004172c2  in UpdateMill @ 00416f80
+SYMBOL DAT_BuildingDefinedData.field137_0x6a4c[1] @ 005be3c1  (Label)
+   DATA  von 004172ac  in UpdateMill @ 00416f80
+   DATA  von 004172c2  in UpdateMill @ 00416f80
+SYMBOL DAT_BuildingDefinedData.field138_0x6ad4[0] @ 005be448  (Label)
+   READ  von 00417301  in UpdateMill @ 00416f80
+   READ  von 00417317  in UpdateMill @ 00416f80
+SYMBOL DAT_BuildingDefinedData.field138_0x6ad4[1] @ 005be449  (Label)
+   DATA  von 00417301  in UpdateMill @ 00416f80
+   DATA  von 00417317  in UpdateMill @ 00416f80
+SYMBOL DAT_BuildingDefinedData.field139_0x6ae4[0] @ 005be458  (Label)
+   READ  von 00417d63  in UpdateDrawBridge @ 00417b90
+SYMBOL DAT_BuildingDefinedData.field140_0x6b04[0] @ 005be478  (Label)
+   READ  von 00417e36  in UpdateDrawBridge @ 00417b90
+SYMBOL DAT_BuildingDefinedData.field141_0x6b28[0] @ 005be49c  (Label)
+   READ  von 00423c7a  in UpdateGateHouseLarge @ 004238b0
+   READ  von 0042407a  in UpdateGateHouseSmall @ 00423cd0
+SYMBOL DAT_BuildingDefinedData.field142_0x6b44[0] @ 005be4b8  (Label)
+   READ  von 00423baa  in UpdateGateHouseLarge @ 004238b0
+   READ  von 00423faa  in UpdateGateHouseSmall @ 00423cd0
+SYMBOL DAT_BuildingDefinedData.field143_0x6b64[0] @ 005be4d8  (Label)
+   READ  von 00416b37  in UpdateDairyFarm @ 004167e0
+SYMBOL DAT_BuildingDefinedData.field143_0x6b64[1] @ 005be4d9  (Label)
+   DATA  von 00416b37  in UpdateDairyFarm @ 004167e0
+SYMBOL DAT_BuildingDefinedData.field144_0x6c6c[0] @ 005be5e0  (Label)
+   READ  von 00416e19  in UpdateDairyFarm @ 004167e0
+SYMBOL DAT_BuildingDefinedData.field144_0x6c6c[1] @ 005be5e1  (Label)
+   DATA  von 00416e19  in UpdateDairyFarm @ 004167e0
+SYMBOL DAT_BuildingDefinedData.field145_0x6f04[0] @ 005be878  (Label)
+   READ  von 00416daf  in UpdateDairyFarm @ 004167e0
+   READ  von 00416e2c  in UpdateDairyFarm @ 004167e0
+SYMBOL DAT_BuildingDefinedData.field145_0x6f04[1] @ 005be879  (Label)
+   DATA  von 00416daf  in UpdateDairyFarm @ 004167e0
+   DATA  von 00416e2c  in UpdateDairyFarm @ 004167e0
+SYMBOL DAT_BuildingDefinedData.field146_0x70c4[0] @ 005bea38  (Label)
+   READ  von 00416ed7  in UpdateDairyFarm @ 004167e0
+SYMBOL DAT_BuildingDefinedData.field146_0x70c4[1] @ 005bea39  (Label)
+   DATA  von 00416ed7  in UpdateDairyFarm @ 004167e0
+SYMBOL DAT_BuildingDefinedData.field147_0x715c[0] @ 005bead0  (Label)
+   READ  von 004175bd  in UpdateStables @ 004174e0
+   READ  von 004175d2  in UpdateStables @ 004174e0
+   READ  von 0041760f  in UpdateStables @ 004174e0
+   READ  von 00417624  in UpdateStables @ 004174e0
+   READ  von 00417663  in UpdateStables @ 004174e0
+   READ  von 00417678  in UpdateStables @ 004174e0
+   READ  von 004176b7  in UpdateStables @ 004174e0
+   READ  von 004176cc  in UpdateStables @ 004174e0
+SYMBOL DAT_BuildingDefinedData.field147_0x715c[1] @ 005bead1  (Label)
+   DATA  von 004176b7  in UpdateStables @ 004174e0
+   DATA  von 004176cc  in UpdateStables @ 004174e0
+   DATA  von 00417663  in UpdateStables @ 004174e0
+   DATA  von 00417678  in UpdateStables @ 004174e0
+   DATA  von 0041760f  in UpdateStables @ 004174e0
+   DATA  von 00417624  in UpdateStables @ 004174e0
+   DATA  von 004175bd  in UpdateStables @ 004174e0
+   DATA  von 004175d2  in UpdateStables @ 004174e0
+SYMBOL DAT_BuildingDefinedData.field148_0x73e0[0] @ 005bed54  (Label)
+   READ  von 00415f7e  in UpdateOilSmelter @ 00415e80
+SYMBOL DAT_BuildingDefinedData.field149_0x7414[0] @ 005bed88  (Label)
+   READ  von 00415fe8  in UpdateOilSmelter @ 00415e80
+SYMBOL DAT_BuildingDefinedData.field150_0x7464[0] @ 005bedd8  (Label)
+   READ  von 00416060  in UpdateOilSmelter @ 00415e80
+SYMBOL DAT_BuildingDefinedData.field151_0x7494[0] @ 005bee08  (Label)
+   READ  von 004160b7  in UpdateOilSmelter @ 00415e80
+SYMBOL DAT_BuildingDefinedData.field152_0x74c4[0] @ 005bee38  (Label)
+   READ  von 004161a5  in UpdateOilSmelter @ 00415e80
+SYMBOL DAT_BuildingDefinedData.field153_0x74f4[0] @ 005bee68  (Label)
+   READ  von 00416220  in UpdateOilSmelter @ 00415e80
+SYMBOL DAT_BuildingDefinedData.field154_0x7524[0] @ 005bee98  (Label)
+   READ  von 00416275  in UpdateOilSmelter @ 00415e80
+SYMBOL DAT_BuildingDefinedData.field155_0x7554[0] @ 005beec8  (Label)
+   READ  von 0041626c  in UpdateOilSmelter @ 00415e80
+SYMBOL DAT_BuildingDefinedData.field156_0x7584[0] @ 005beef8  (Label)
+   READ  von 0041632b  in UpdateOilSmelter @ 00415e80
+   READ  von 0041635d  in UpdateOilSmelter @ 00415e80
+   READ  von 0041638f  in UpdateOilSmelter @ 00415e80
+   READ  von 004163c1  in UpdateOilSmelter @ 00415e80
+   READ  von 004163f3  in UpdateOilSmelter @ 00415e80
+   READ  von 00416425  in UpdateOilSmelter @ 00415e80
+   READ  von 00416451  in UpdateOilSmelter @ 00415e80
+   READ  von 0041647b  in UpdateOilSmelter @ 00415e80
+SYMBOL DAT_BuildingDefinedData.field157_0x75ac[0] @ 005bef20  (Label)
+   READ  von 004162d8  in UpdateOilSmelter @ 00415e80
+SYMBOL DAT_BuildingDefinedData.field158_0x75fc[0] @ 005bef70  (Label)
+   READ  von 004185c6  in UpdateBadBuildingGallows @ 00418530
+SYMBOL DAT_BuildingDefinedData.field159_0x7624[0] @ 005bef98  (Label)
+   READ  von 004186c1  in UpdateBadBuildingStocks @ 00418640
+SYMBOL DAT_BuildingDefinedData.field160_0x766c[0] @ 005befe0  (Label)
+   READ  von 00419226  in UpdateBadBuildingDungeon @ 00419190
+SYMBOL DAT_BuildingDefinedData.field161_0x76bc[0] @ 005bf030  (Label)
+   READ  von 004194bb  in UpdateBadBuildingDunkingStool @ 00419420
+SYMBOL DAT_BuildingDefinedData.field162_0x7768[0] @ 005bf0dc  (Label)
+   READ  von 00419160  in UpdateBadBuildingGibbet @ 004190d0
+SYMBOL DAT_BuildingDefinedData.field163_0x778c[0] @ 005bf100  (Label)
+   READ  von 0041901b  in UpdateBadBuildingBurningStake @ 00418f90
+SYMBOL DAT_BuildingDefinedData.field164_0x77e4[0] @ 005bf158  (Label)
+   READ  von 00419312  in UpdateBadBuildingStretchingRack @ 00419290
+SYMBOL DAT_BuildingDefinedData.field165_0x7884[0] @ 005bf1f8  (Label)
+   READ  von 00419400  in UpdateBadBuildingChoppingBlock @ 00419370
+SYMBOL DAT_BuildingDefinedData.field165_0x7884[1] @ 005bf1f9  (Label)
+   DATA  von 00419400  in UpdateBadBuildingChoppingBlock @ 00419370
+SYMBOL DAT_BuildingDefinedData.field166_0x794c[0] @ 005bf2c0  (Label)
+   READ  von 00420b8f  in UpdateDogCage @ 00420a30
+SYMBOL DAT_BuildingDefinedData.field167_0x7974[0] @ 005bf2e8  (Label)
+   READ  von 00418828  in UpdateGoodBuildingMaypole @ 00418740
+SYMBOL DAT_BuildingDefinedData.field168_0x79c4[0] @ 005bf338  (Label)
+   READ  von 004187f7  in UpdateGoodBuildingMaypole @ 00418740
+SYMBOL DAT_BuildingDefinedData.field169_0x7a14[0] @ 005bf388  (Label)
+   READ  von 0041974f  in UpdateDancingBear @ 004196d0
+SYMBOL DAT_BuildingDefinedData.field171_0x7bd4[0] @ 005bf548  (Label)
+   READ  von 00415b20  in UpdateApothecary @ 00415a80
+   READ  von 00415b4c  in UpdateApothecary @ 00415a80
+SYMBOL DAT_BuildingDefinedData.field172_0x7c3c[0] @ 005bf5b0  (Label)
+   READ  von 00415894  in UpdateInn @ 004156f0
+   READ  von 00415883  in UpdateInn @ 004156f0
+SYMBOL DAT_BuildingDefinedData.field173_0x7c94[0] @ 005bf608  (Label)
+   READ  von 00415845  in UpdateInn @ 004156f0
+   READ  von 00415830  in UpdateInn @ 004156f0
+SYMBOL DAT_BuildingDefinedData.field174_0x7d1c[0] @ 005bf690  (Label)
+   READ  von 0041581b  in UpdateInn @ 004156f0
+SYMBOL DAT_BuildingDefinedData.field175_0x7da8[0] @ 005bf71c  (Label)
+   READ  von 004157e2  in UpdateInn @ 004156f0
+   READ  von 004157d1  in UpdateInn @ 004156f0
+SYMBOL DAT_BuildingDefinedData.field176_0x7dcc[0] @ 005bf740  (Label)
+   READ  von 0041590b  in UpdateInn @ 004156f0
+   READ  von 004158fa  in UpdateInn @ 004156f0
+SYMBOL DAT_BuildingDefinedData.field177_0x7e1c[0] @ 005bf790  (Label)
+   READ  von 00410ea9  in UpdateWoodcuttersHut @ 00410d20
+   READ  von 00410ec2  in UpdateWoodcuttersHut @ 00410d20
+   READ  von 00411385  in UpdatePitchRig @ 00410ee0
+   READ  von 0041139e  in UpdatePitchRig @ 00410ee0
+   READ  von 00411435  in UpdateMercenaryPost @ 004113c0
+   READ  von 00411453  in UpdateMercenaryPost @ 004113c0
+   READ  von 004114f5  in UpdateBarracks @ 00411480
+   READ  von 00411513  in UpdateBarracks @ 00411480
+   READ  von 004115bb  in UpdateOutpostBuilding @ 00411540
+   READ  von 004115d4  in UpdateOutpostBuilding @ 00411540
+   READ  von 00412b7d  in UpdateArmory @ 00412730
+   READ  von 00412b97  in UpdateArmory @ 00412730
+   READ  von 00413090  in UpdateFletchersWorkshop @ 00412d50
+   READ  von 004130a9  in UpdateFletchersWorkshop @ 00412d50
+   READ  von 00413896  in UpdateBlacksmithsWorkshop @ 004130d0
+   READ  von 004138af  in UpdateBlacksmithsWorkshop @ 004130d0
+   READ  von 00413d80  in UpdatePoleturnersWorkshop @ 004138d0
+   READ  von 00413d99  in UpdatePoleturnersWorkshop @ 004138d0
+   READ  von 0041406d  in UpdateArmorersWorkshop @ 00413dc0
+   READ  von 00414086  in UpdateArmorersWorkshop @ 00413dc0
+   READ  von 004146e0  in UpdateTannersWorkshop @ 004140b0
+   READ  von 004146f9  in UpdateTannersWorkshop @ 004140b0
+   READ  von 00414b2c  in UpdateBakery @ 00414720
+   READ  von 00414b46  in UpdateBakery @ 00414720
+   READ  von 004150ca  in UpdateBrewery @ 00414b60
+   READ  von 004150e4  in UpdateBrewery @ 00414b60
+   READ  von 00415a3e  in UpdateInn @ 004156f0
+   READ  von 00415a57  in UpdateInn @ 004156f0
+   READ  von 00415bad  in UpdateApothecary @ 00415a80
+   READ  von 00415bc6  in UpdateApothecary @ 00415a80
+   READ  von 00415c58  in UpdateTunnelersGuild @ 00415bf0
+   READ  von 00415c71  in UpdateTunnelersGuild @ 00415bf0
+   READ  von 00415e40  in UpdateMarketplace @ 00415c90
+   READ  von 00415e59  in UpdateMarketplace @ 00415c90
+   READ  von 00416509  in UpdateOilSmelter @ 00415e80
+   READ  von 00416522  in UpdateOilSmelter @ 00415e80
+   READ  von 004165fc  in UpdateWheatFarm @ 00416540
+   READ  von 00416615  in UpdateWheatFarm @ 00416540
+   READ  von 004166ec  in UpdateHopsFarm @ 00416630
+   READ  von 00416705  in UpdateHopsFarm @ 00416630
+   READ  von 004167a7  in UpdateAppleFarm @ 00416720
+   READ  von 004167c5  in UpdateAppleFarm @ 00416720
+   READ  von 00416abc  in UpdateDairyFarm @ 004167e0
+   READ  von 00416ad6  in UpdateDairyFarm @ 004167e0
+   READ  von 00417385  in UpdateMill @ 00416f80
+   READ  von 0041739e  in UpdateMill @ 00416f80
+   READ  von 00417700  in UpdateStables @ 004174e0
+   READ  von 0041771b  in UpdateStables @ 004174e0
+   READ  von 0041779b  in UpdateBuildingShared2 @ 00417740
+   READ  von 004177b9  in UpdateBuildingShared2 @ 00417740
+   READ  von 0041783e  in UpdateCathedral @ 004177e0
+   READ  von 00417857  in UpdateCathedral @ 004177e0
+   READ  von 00418968  in UpdateWellOrWaterpot @ 00418900
+   READ  von 00418981  in UpdateWellOrWaterpot @ 00418900
+   READ  von 0041cab6  in UpdateOxTether @ 0041ca00
+   READ  von 0041cacf  in UpdateOxTether @ 0041ca00
+   READ  von 0041d4cb  in UpdateIronMine @ 0041cc70
+   READ  von 0041d4e5  in UpdateIronMine @ 0041cc70
+   READ  von 0041e1fb  in UpdateQuarry @ 0041d510
+   READ  von 0041e214  in UpdateQuarry @ 0041d510
+   READ  von 00423874  in UpdateHuntersPost @ 00423370
+   READ  von 0042388f  in UpdateHuntersPost @ 00423370
+SYMBOL DAT_BuildingDefinedData.field179_0x7e8c[0].x @ 005bf800  (Label)
+   READ  von 0040bc5c  in setupNextCandidateLocationComputeOffsets2 @ 0040bc40
+SYMBOL DAT_BuildingDefinedData.field179_0x7e8c[0].y @ 005bf804  (Label)
+   READ  von 0040bc69  in setupNextCandidateLocationComputeOffsets2 @ 0040bc40
+SYMBOL DAT_BuildingDefinedData.field180_0x7ecc[0].x @ 005bf840  (Label)
+   READ  von 0040bc75  in setupNextCandidateLocationComputeOffsets2 @ 0040bc40
+SYMBOL DAT_BuildingDefinedData.field180_0x7ecc[0].y @ 005bf844  (Label)
+   READ  von 0040bc82  in setupNextCandidateLocationComputeOffsets2 @ 0040bc40
+SYMBOL DAT_BuildingDefinedData.field181_0x7f2c[0].x @ 005bf8a0  (Label)
+   READ  von 0040bc8e  in setupNextCandidateLocationComputeOffsets2 @ 0040bc40
+SYMBOL DAT_BuildingDefinedData.field181_0x7f2c[0].y @ 005bf8a4  (Label)
+   READ  von 0040bc9b  in setupNextCandidateLocationComputeOffsets2 @ 0040bc40
+SYMBOL DAT_BuildingDefinedData.field182_0x7fac[0].x @ 005bf920  (Label)
+   READ  von 0040bca7  in setupNextCandidateLocationComputeOffsets2 @ 0040bc40
+SYMBOL DAT_BuildingDefinedData.field182_0x7fac[0].y @ 005bf924  (Label)
+   READ  von 0040bcb4  in setupNextCandidateLocationComputeOffsets2 @ 0040bc40
+SYMBOL DAT_BuildingDefinedData.field183_0x804c[0].x @ 005bf9c0  (Label)
+   READ  von 0040bcc0  in setupNextCandidateLocationComputeOffsets2 @ 0040bc40
+SYMBOL DAT_BuildingDefinedData.field183_0x804c[0].y @ 005bf9c4  (Label)
+   READ  von 0040bccd  in setupNextCandidateLocationComputeOffsets2 @ 0040bc40
+SYMBOL DAT_BuildingDefinedData.field184_0x810c[0].x @ 005bfa80  (Label)
+   READ  von 0040bcd9  in setupNextCandidateLocationComputeOffsets2 @ 0040bc40
+SYMBOL DAT_BuildingDefinedData.field184_0x810c[0].y @ 005bfa84  (Label)
+   READ  von 0040bce6  in setupNextCandidateLocationComputeOffsets2 @ 0040bc40
+SYMBOL DAT_BuildingDefinedData.field185_0x81ec[0].x @ 005bfb60  (Label)
+   READ  von 0040bcf2  in setupNextCandidateLocationComputeOffsets2 @ 0040bc40
+SYMBOL DAT_BuildingDefinedData.field185_0x81ec[0].y @ 005bfb64  (Label)
+   READ  von 0040bcff  in setupNextCandidateLocationComputeOffsets2 @ 0040bc40
+SYMBOL DAT_BuildingDefinedData.field186_0x82ec[0].x @ 005bfc60  (Label)
+   READ  von 0040bd0b  in setupNextCandidateLocationComputeOffsets2 @ 0040bc40
+SYMBOL DAT_BuildingDefinedData.field186_0x82ec[0].y @ 005bfc64  (Label)
+   READ  von 0040bd18  in setupNextCandidateLocationComputeOffsets2 @ 0040bc40
+SYMBOL DAT_BuildingDefinedData.field187_0x840c[0].x @ 005bfd80  (Label)
+   READ  von 0040bd21  in setupNextCandidateLocationComputeOffsets2 @ 0040bc40
+SYMBOL DAT_BuildingDefinedData.field187_0x840c[0].y @ 005bfd84  (Label)
+   READ  von 0040bd2e  in setupNextCandidateLocationComputeOffsets2 @ 0040bc40
+SYMBOL DAT_BuildingDefinedData.field188_0x854c[0].x @ 005bfec0  (Label)
+   READ  von 0040bd37  in setupNextCandidateLocationComputeOffsets2 @ 0040bc40
+SYMBOL DAT_BuildingDefinedData.field188_0x854c[0].y @ 005bfec4  (Label)
+   READ  von 0040bd44  in setupNextCandidateLocationComputeOffsets2 @ 0040bc40
+SYMBOL DAT_BuildingDefinedData.field189_0x86ac[0].x @ 005c0020  (Label)
+   READ  von 0040bd4d  in setupNextCandidateLocationComputeOffsets2 @ 0040bc40
+SYMBOL DAT_BuildingDefinedData.field189_0x86ac[0].y @ 005c0024  (Label)
+   READ  von 0040bd5a  in setupNextCandidateLocationComputeOffsets2 @ 0040bc40
+SYMBOL DAT_BuildingDefinedData.field190_0x882c[0].x @ 005c01a0  (Label)
+   READ  von 0040bd63  in setupNextCandidateLocationComputeOffsets2 @ 0040bc40
+SYMBOL DAT_BuildingDefinedData.field190_0x882c[0].y @ 005c01a4  (Label)
+   READ  von 0040bd70  in setupNextCandidateLocationComputeOffsets2 @ 0040bc40
+SYMBOL DAT_BuildingDefinedData.field191_0x89cc[0].x @ 005c0340  (Label)
+   READ  von 0040bd79  in setupNextCandidateLocationComputeOffsets2 @ 0040bc40
+SYMBOL DAT_BuildingDefinedData.field191_0x89cc[0].y @ 005c0344  (Label)
+   READ  von 0040bd86  in setupNextCandidateLocationComputeOffsets2 @ 0040bc40
+SYMBOL DAT_BuildingDefinedData.DAT_BuildingAccessibleTilesCount[9] @ 005c0704  (Label)
+   READ  von 00410ab5  in extinguishBuildingFire @ 004109f0
+SYMBOL DAT_BuildingDefinedData.field193_0x8da8[0].x @ 005c071c  (Label)
+   READ  von 0040ba2c  in setupBuildingEntrancesOffset @ 0040ba10
+SYMBOL DAT_BuildingDefinedData.field193_0x8da8[0].y @ 005c0720  (Label)
+   READ  von 0040ba39  in setupBuildingEntrancesOffset @ 0040ba10
+SYMBOL DAT_BuildingDefinedData.field198_0x8dcc[0].x @ 005c0740  (Label)
+   READ  von 0040ba45  in setupBuildingEntrancesOffset @ 0040ba10
+SYMBOL DAT_BuildingDefinedData.field198_0x8dcc[0].y @ 005c0744  (Label)
+   READ  von 0040ba52  in setupBuildingEntrancesOffset @ 0040ba10
+SYMBOL DAT_BuildingDefinedData.field199_0x8e0c[0].x @ 005c0780  (Label)
+   READ  von 0040ba5e  in setupBuildingEntrancesOffset @ 0040ba10
+SYMBOL DAT_BuildingDefinedData.field199_0x8e0c[0].y @ 005c0784  (Label)
+   READ  von 0040ba6b  in setupBuildingEntrancesOffset @ 0040ba10
+SYMBOL DAT_BuildingDefinedData.field200_0x8e6c[0].x @ 005c07e0  (Label)
+   READ  von 0040ba77  in setupBuildingEntrancesOffset @ 0040ba10
+SYMBOL DAT_BuildingDefinedData.field200_0x8e6c[0].y @ 005c07e4  (Label)
+   READ  von 0040ba84  in setupBuildingEntrancesOffset @ 0040ba10
+SYMBOL DAT_BuildingDefinedData.field201_0x8eec[0].x @ 005c0860  (Label)
+   READ  von 0040ba90  in setupBuildingEntrancesOffset @ 0040ba10
+SYMBOL DAT_BuildingDefinedData.field201_0x8eec[0].y @ 005c0864  (Label)
+   READ  von 0040ba9d  in setupBuildingEntrancesOffset @ 0040ba10
+SYMBOL DAT_BuildingDefinedData.field202_0x8f8c[0].x @ 005c0900  (Label)
+   READ  von 0040baa9  in setupBuildingEntrancesOffset @ 0040ba10
+SYMBOL DAT_BuildingDefinedData.field202_0x8f8c[0].y @ 005c0904  (Label)
+   READ  von 0040bab6  in setupBuildingEntrancesOffset @ 0040ba10
+SYMBOL DAT_BuildingDefinedData.field203_0x904c[0].x @ 005c09c0  (Label)
+   READ  von 0040bac2  in setupBuildingEntrancesOffset @ 0040ba10
+SYMBOL DAT_BuildingDefinedData.field203_0x904c[0].y @ 005c09c4  (Label)
+   READ  von 0040bacf  in setupBuildingEntrancesOffset @ 0040ba10
+SYMBOL DAT_BuildingDefinedData.field204_0x912c[0].x @ 005c0aa0  (Label)
+   READ  von 0040badb  in setupBuildingEntrancesOffset @ 0040ba10
+SYMBOL DAT_BuildingDefinedData.field204_0x912c[0].y @ 005c0aa4  (Label)
+   READ  von 0040bae8  in setupBuildingEntrancesOffset @ 0040ba10
+SYMBOL DAT_BuildingDefinedData.field205_0x922c[0].x @ 005c0ba0  (Label)
+   READ  von 0040baf1  in setupBuildingEntrancesOffset @ 0040ba10
+SYMBOL DAT_BuildingDefinedData.field205_0x922c[0].y @ 005c0ba4  (Label)
+   READ  von 0040bafe  in setupBuildingEntrancesOffset @ 0040ba10
+SYMBOL DAT_BuildingDefinedData.field206_0x934c[0].x @ 005c0cc0  (Label)
+   READ  von 0040bb07  in setupBuildingEntrancesOffset @ 0040ba10
+SYMBOL DAT_BuildingDefinedData.field206_0x934c[0].y @ 005c0cc4  (Label)
+   READ  von 0040bb14  in setupBuildingEntrancesOffset @ 0040ba10
+SYMBOL DAT_BuildingDefinedData.field207_0x948c[0].x @ 005c0e00  (Label)
+   READ  von 0040bb1d  in setupBuildingEntrancesOffset @ 0040ba10
+SYMBOL DAT_BuildingDefinedData.field207_0x948c[0].y @ 005c0e04  (Label)
+   READ  von 0040bb2a  in setupBuildingEntrancesOffset @ 0040ba10
+SYMBOL DAT_BuildingDefinedData.field208_0x95ec[0].x @ 005c0f60  (Label)
+   READ  von 0040bb33  in setupBuildingEntrancesOffset @ 0040ba10
+SYMBOL DAT_BuildingDefinedData.field208_0x95ec[0].y @ 005c0f64  (Label)
+   READ  von 0040bb40  in setupBuildingEntrancesOffset @ 0040ba10
+SYMBOL DAT_BuildingDefinedData.field208_0x95ec[36].x @ 005c1080  (Label)
+   READ  von 00409fcb  in getSpriteID @ 00409f50
+SYMBOL DAT_BuildingDefinedData.field208_0x95ec[37].x @ 005c1088  (Label)
+   READ  von 00409f95  in getSpriteID @ 00409f50
+   READ  von 00409fb0  in getSpriteID @ 00409f50
+SYMBOL DAT_BuildingDefinedData.field208_0x95ec[41].x @ 005c10a8  (Label)
+   READ  von 00409f7a  in getSpriteID @ 00409f50
+SYMBOL DAT_BuildingDefinedData.field209_0x976c[0].x @ 005c10e0  (Label)
+   READ  von 0040bb49  in setupBuildingEntrancesOffset @ 0040ba10
+SYMBOL DAT_BuildingDefinedData.field209_0x976c[0].y @ 005c10e4  (Label)
+   READ  von 0040bb56  in setupBuildingEntrancesOffset @ 0040ba10
+SYMBOL DAT_BuildingDefinedData.field209_0x976c[9].y @ 005c112c  (Label)
+   READ  von 00505768  in setConstructionGFXLayerBasedOnPlacementChecks @ 00504f10
+SYMBOL DAT_BuildingDefinedData.field209_0x976c[47].y @ 005c125c  (Label)
+   READ  von 00409f5f  in getSpriteID @ 00409f50
+SYMBOL DAT_BuildingDefinedData.gardenVariations[0] @ 005c14dc  (Label)
+   READ  von 00420e8c  in setupBuildingData @ 00420d20
+SYMBOL DAT_BuildingDefinedData.unknownVariations[0] @ 005c150c  (Label)
+   READ  von 00420eb2  in setupBuildingData @ 00420d20
+SYMBOL DAT_BuildingDefinedData.cesspitVariations[0] @ 005c155c  (Label)
+   READ  von 00420ece  in setupBuildingData @ 00420d20
+SYMBOL DAT_BuildingDefinedData.statueVariations[0] @ 005c156c  (Label)
+   READ  von 00420eea  in setupBuildingData @ 00420d20
+SYMBOL DAT_BuildingDefinedData.shrineVariations[0] @ 005c1580  (Label)
+   READ  von 00420f06  in setupBuildingData @ 00420d20
+SYMBOL DAT_BuildingDefinedData.pondVariations[0] @ 005c1594  (Label)
+   READ  von 00420f22  in setupBuildingData @ 00420d20
+SYMBOL DAT_BuildingDefinedData.DAT_PlayerDataUnknownStructureRelatedArray_3[0][0].y @ 005c15aa  (Label)
+   DATA  von 0040d2a7  in setupBarracksCampgroundPositions @ 0040d120
+   READ  von 0040d2bf  in setupBarracksCampgroundPositions @ 0040d120
+   READ  von 0040d33b  in setupBarracksCampgroundPositions @ 0040d120
+   READ  von 0040d3bd  in setupBarracksCampgroundPositions @ 0040d120
+   DATA  von 0040d587  in setupMercenaryPostCampgroundPositions @ 0040d400
+   READ  von 0040d59f  in setupMercenaryPostCampgroundPositions @ 0040d400
+   READ  von 0040d61b  in setupMercenaryPostCampgroundPositions @ 0040d400
+   READ  von 0040d69d  in setupMercenaryPostCampgroundPositions @ 0040d400
+SYMBOL DAT_BuildingDefinedData.DAT_PlayerDataUnknownStructureRelatedArray_3[0][1].x @ 005c15ac  (Label)
+   READ  von 0040d2b4  in setupBarracksCampgroundPositions @ 0040d120
+   READ  von 0040d330  in setupBarracksCampgroundPositions @ 0040d120
+   READ  von 0040d3b2  in setupBarracksCampgroundPositions @ 0040d120
+   READ  von 0040d594  in setupMercenaryPostCampgroundPositions @ 0040d400
+   READ  von 0040d610  in setupMercenaryPostCampgroundPositions @ 0040d400
+   READ  von 0040d692  in setupMercenaryPostCampgroundPositions @ 0040d400
+SYMBOL DAT_BuildingDefinedData.DAT_PlayerDataUnknownStructureRelatedArray_3[0][1].y @ 005c15ae  (Label)
+   READ  von 0040d2bf  in setupBarracksCampgroundPositions @ 0040d120
+   READ  von 0040d33b  in setupBarracksCampgroundPositions @ 0040d120
+   READ  von 0040d3bd  in setupBarracksCampgroundPositions @ 0040d120
+   READ  von 0040d59f  in setupMercenaryPostCampgroundPositions @ 0040d400
+   READ  von 0040d61b  in setupMercenaryPostCampgroundPositions @ 0040d400
+   READ  von 0040d69d  in setupMercenaryPostCampgroundPositions @ 0040d400
+SYMBOL DAT_BuildingDefinedData.DAT_PlayerDataUnknownStructureRelatedArray_3[1][0].x @ 005c1608  (Label)
+   READ  von 0040d2b4  in setupBarracksCampgroundPositions @ 0040d120
+   READ  von 0040d594  in setupMercenaryPostCampgroundPositions @ 0040d400
+SYMBOL DAT_BuildingDefinedData.DAT_PlayerDataUnknownStructureRelatedArray_3[1][0].y @ 005c160a  (Label)
+   DATA  von 0040d2a7  in setupBarracksCampgroundPositions @ 0040d120
+   READ  von 0040d2bf  in setupBarracksCampgroundPositions @ 0040d120
+   DATA  von 0040d587  in setupMercenaryPostCampgroundPositions @ 0040d400
+   READ  von 0040d59f  in setupMercenaryPostCampgroundPositions @ 0040d400
+SYMBOL DAT_BuildingDefinedData.DAT_PlayerDataUnknownStructureRelatedArray_1[1] @ 005c166c  (Label)
+   DATA  von 0040d3ea  in setupBarracksCampgroundPositions @ 0040d120
+   READ  von 0040d257  in setupBarracksCampgroundPositions @ 0040d120
+   DATA  von 0040d3e2  in setupBarracksCampgroundPositions @ 0040d120
+   DATA  von 0040d6ca  in setupMercenaryPostCampgroundPositions @ 0040d400
+   READ  von 0040d537  in setupMercenaryPostCampgroundPositions @ 0040d400
+   DATA  von 0040d6c2  in setupMercenaryPostCampgroundPositions @ 0040d400
+   READ  von 0040d1c4  in setupBarracksCampgroundPositions @ 0040d120
+   READ  von 0040d4a4  in setupMercenaryPostCampgroundPositions @ 0040d400
+SYMBOL DAT_BuildingDefinedData.DAT_PlayerDataUnknownStructureRelatedArray_2[0][1] @ 005c1684  (Label)
+   DATA  von 0040d241  in setupBarracksCampgroundPositions @ 0040d120
+   READ  von 0040d2d7  in setupBarracksCampgroundPositions @ 0040d120
+   DATA  von 0040d521  in setupMercenaryPostCampgroundPositions @ 0040d400
+   READ  von 0040d5b7  in setupMercenaryPostCampgroundPositions @ 0040d400
+SYMBOL DAT_BuildingDefinedData.DAT_PlayerDataUnknownStructureRelatedArray_2[0][2] @ 005c1688  (Label)
+   READ  von 0040d353  in setupBarracksCampgroundPositions @ 0040d120
+   READ  von 0040d633  in setupMercenaryPostCampgroundPositions @ 0040d400
+SYMBOL DAT_BuildingDefinedData.DAT_PlayerDataUnknownStructureRelatedArray_2[1][0] @ 005c168c  (Label)
+   READ  von 0040d25d  in setupBarracksCampgroundPositions @ 0040d120
+   READ  von 0040d53d  in setupMercenaryPostCampgroundPositions @ 0040d400
+SYMBOL DAT_BuildingDefinedData.DAT_PlayerDataUnknownStructureRelatedArray_2[1][1] @ 005c1690  (Label)
+   DATA  von 0040d3d5  in setupBarracksCampgroundPositions @ 0040d120
+   DATA  von 0040d6b5  in setupMercenaryPostCampgroundPositions @ 0040d400
+SYMBOL DAT_BuildingDefinedData.DAT_SearchRelatedXYOffsets_1[0].y @ 005c16ca  (Label)
+   DATA  von 0040e1a5  in findFreeEngineerAssemblyTile @ 0040e120
+   DATA  von 0040e45c  in findFreeTunnelerAssemblyTile @ 0040e410
+   DATA  von 0040d7eb  in isSpaceAvailableAtUnitRallyPoint @ 0040d6e0
+   DATA  von 0040dacb  in getKeepLocationForAIUnit @ 0040d9c0
+   READ  von 0040d7f2  in isSpaceAvailableAtUnitRallyPoint @ 0040d6e0
+   READ  von 0040dad2  in getKeepLocationForAIUnit @ 0040d9c0
+   READ  von 0040e1b0  in findFreeEngineerAssemblyTile @ 0040e120
+   READ  von 0040e463  in findFreeTunnelerAssemblyTile @ 0040e410
+SYMBOL DAT_BuildingDefinedData.DAT_SearchRelatedXYOffsets_1[1].x @ 005c16cc  (Label)
+   READ  von 0040d7f9  in isSpaceAvailableAtUnitRallyPoint @ 0040d6e0
+   READ  von 0040dad9  in getKeepLocationForAIUnit @ 0040d9c0
+   READ  von 0040e1b7  in findFreeEngineerAssemblyTile @ 0040e120
+   READ  von 0040e46a  in findFreeTunnelerAssemblyTile @ 0040e410
+SYMBOL DAT_BuildingDefinedData.DAT_SearchRelatedXYOffsets_1[1].y @ 005c16ce  (Label)
+   READ  von 0040d7f2  in isSpaceAvailableAtUnitRallyPoint @ 0040d6e0
+   READ  von 0040dad2  in getKeepLocationForAIUnit @ 0040d9c0
+   READ  von 0040e1b0  in findFreeEngineerAssemblyTile @ 0040e120
+   READ  von 0040e463  in findFreeTunnelerAssemblyTile @ 0040e410
+SYMBOL DAT_BuildingDefinedData.DAT_SearchRelatedXYOffsets_1[3].x @ 005c16d4  (Label)
+   READ  von 0040e66b  in findFreeCathedralAssemblyTile @ 0040e610
+SYMBOL DAT_BuildingDefinedData.DAT_SearchRelatedXYOffsets_1[3].y @ 005c16d6  (Label)
+   READ  von 0040e660  in findFreeCathedralAssemblyTile @ 0040e610
+SYMBOL DAT_BuildingDefinedData.field816_0x9e1a @ 005c178e  (Label)
+   DATA  von 0040e217  in findFreeEngineerAssemblyTile @ 0040e120
+   DATA  von 0040e4d8  in findFreeTunnelerAssemblyTile @ 0040e410
+   DATA  von 0040d865  in isSpaceAvailableAtUnitRallyPoint @ 0040d6e0
+   DATA  von 0040db45  in getKeepLocationForAIUnit @ 0040d9c0
+SYMBOL DAT_BuildingDefinedData.field382_0x9e1c[0][0] @ 005c1790  (Label)
+   READ  von 0040dd18  in createEntityForAssemblyPointsForActiveTabType @ 0040dc70
+SYMBOL DAT_BuildingDefinedData.field382_0x9e1c[0][1] @ 005c1794  (Label)
+   READ  von 0040dd0e  in createEntityForAssemblyPointsForActiveTabType @ 0040dc70
+SYMBOL DAT_BuildingDefinedData.field382_0x9e1c[0][2] @ 005c1798  (Label)
+   READ  von 0040dd03  in createEntityForAssemblyPointsForActiveTabType @ 0040dc70
+SYMBOL DAT_BuildingDefinedData.field382_0x9e1c[0][3] @ 005c179c  (Label)
+   READ  von 0040dcfd  in createEntityForAssemblyPointsForActiveTabType @ 0040dc70
+SYMBOL DAT_BuildingDefinedData.field383_0x9e8c[0] @ 005c1800  (Label)
+   READ  von 0040dd4a  in createEntityForAssemblyPointsForActiveTabType @ 0040dc70
+   READ  von 0040de48  in createEntityForAssemblyPointsForActiveTabType @ 0040dc70
+SYMBOL DAT_BuildingDefinedData.field383_0x9e8c[1] @ 005c1804  (Label)
+   READ  von 0040dd3a  in createEntityForAssemblyPointsForActiveTabType @ 0040dc70
+   READ  von 0040de38  in createEntityForAssemblyPointsForActiveTabType @ 0040dc70
+SYMBOL DAT_BuildingDefinedData.field383_0x9e8c[2] @ 005c1808  (Label)
+   READ  von 0040dd34  in createEntityForAssemblyPointsForActiveTabType @ 0040dc70
+   READ  von 0040de32  in createEntityForAssemblyPointsForActiveTabType @ 0040dc70
+SYMBOL DAT_BuildingDefinedData.field383_0x9e8c[3] @ 005c180c  (Label)
+   READ  von 0040dd2f  in createEntityForAssemblyPointsForActiveTabType @ 0040dc70
+   READ  von 0040de2d  in createEntityForAssemblyPointsForActiveTabType @ 0040dc70
+SYMBOL DAT_BuildingDefinedData.field384_0x9e9c[0][0] @ 005c1810  (Label)
+   READ  von 0040de16  in createEntityForAssemblyPointsForActiveTabType @ 0040dc70
+SYMBOL DAT_BuildingDefinedData.field384_0x9e9c[0][1] @ 005c1814  (Label)
+   READ  von 0040de0c  in createEntityForAssemblyPointsForActiveTabType @ 0040dc70
+SYMBOL DAT_BuildingDefinedData.field384_0x9e9c[0][2] @ 005c1818  (Label)
+   READ  von 0040de01  in createEntityForAssemblyPointsForActiveTabType @ 0040dc70
+SYMBOL DAT_BuildingDefinedData.field384_0x9e9c[0][3] @ 005c181c  (Label)
+   READ  von 0040ddfb  in createEntityForAssemblyPointsForActiveTabType @ 0040dc70
+SYMBOL DAT_BuildingDefinedData.field401_0x9f1c[0][0] @ 005c1890  (Label)
+   READ  von 0040deff  in createEntityForAssemblyPointsForActiveTabType @ 0040dc70
+SYMBOL DAT_BuildingDefinedData.field401_0x9f1c[0][1] @ 005c1894  (Label)
+   READ  von 0040def2  in createEntityForAssemblyPointsForActiveTabType @ 0040dc70
+SYMBOL DAT_BuildingDefinedData.field401_0x9f1c[0][2] @ 005c1898  (Label)
+   READ  von 0040def0  in createEntityForAssemblyPointsForActiveTabType @ 0040dc70
+   DATA  von 0040de78  in createEntityForAssemblyPointsForActiveTabType @ 0040dc70
+SYMBOL DAT_BuildingDefinedData.field401_0x9f1c[0][3] @ 005c189c  (Label)
+   READ  von 0040deed  in createEntityForAssemblyPointsForActiveTabType @ 0040dc70
+SYMBOL DAT_BuildingDefinedData.tunnelersGuildParadegroundLocationOffsets[0].y @ 005c18b2  (Label)
+   READ  von 0040e3eb  in setupTunnelersGuildCampgroundPositions @ 0040e330
+   DATA  von 0040e3d2  in setupTunnelersGuildCampgroundPositions @ 0040e330
+SYMBOL DAT_BuildingDefinedData.tunnelersGuildParadegroundLocationOffsets[1].x @ 005c18b4  (Label)
+   READ  von 0040e3e0  in setupTunnelersGuildCampgroundPositions @ 0040e330
+SYMBOL DAT_BuildingDefinedData.tunnelersGuildParadegroundLocationOffsets[1].y @ 005c18b6  (Label)
+   READ  von 0040e3eb  in setupTunnelersGuildCampgroundPositions @ 0040e330
+   DATA  von 0040e3f4  in setupTunnelersGuildCampgroundPositions @ 0040e330
+SYMBOL DAT_BuildingDefinedData.tunnelersGuildParadegroundLocationOffsets[2].x @ 005c18b8  (Label)
+   DATA  von 0040df18  in createEntityForAssemblyPointsForActiveTabType @ 0040dc70
+SYMBOL DAT_BuildingDefinedData.tunnelersGuildParadegroundLocationOffsets[2].y @ 005c18ba  (Label)
+   DATA  von 0040e3f4  in setupTunnelersGuildCampgroundPositions @ 0040e330
+SYMBOL DAT_BuildingDefinedData.field841_0x9fa2 @ 005c1916  (Label)
+   DATA  von 0040e3fa  in setupTunnelersGuildCampgroundPositions @ 0040e330
+SYMBOL DAT_BuildingDefinedData.engineersParagroundOffsets[0].x @ 005c1918  (Label)
+   READ  von 0040e0f0  in setupEngineersGuildParagroundPositions @ 0040e040
+SYMBOL DAT_BuildingDefinedData.engineersParagroundOffsets[0].y @ 005c191a  (Label)
+   READ  von 0040e0fb  in setupEngineersGuildParagroundPositions @ 0040e040
+   DATA  von 0040e0e2  in setupEngineersGuildParagroundPositions @ 0040e040
+SYMBOL DAT_BuildingDefinedData.engineersParagroundOffsets[1].x @ 005c191c  (Label)
+   READ  von 0040e0f0  in setupEngineersGuildParagroundPositions @ 0040e040
+SYMBOL DAT_BuildingDefinedData.engineersParagroundOffsets[1].y @ 005c191e  (Label)
+   READ  von 0040e0fb  in setupEngineersGuildParagroundPositions @ 0040e040
+   DATA  von 0040e104  in setupEngineersGuildParagroundPositions @ 0040e040
+SYMBOL DAT_BuildingDefinedData.engineersParagroundOffsets[2].y @ 005c1922  (Label)
+   DATA  von 0040e104  in setupEngineersGuildParagroundPositions @ 0040e040
+SYMBOL DAT_BuildingDefinedData.field846_0xa00a @ 005c197e  (Label)
+   DATA  von 0040e10a  in setupEngineersGuildParagroundPositions @ 0040e040
+SYMBOL DAT_BuildingDefinedData.field412_0xa00c[0].x @ 005c1980  (Label)
+   READ  von 0040e767  in setTileRefsForOilSmelter @ 0040e740
+SYMBOL DAT_BuildingDefinedData.field412_0xa00c[0].y @ 005c1982  (Label)
+   READ  von 0040e778  in setTileRefsForOilSmelter @ 0040e740
+SYMBOL DAT_BuildingDefinedData.field412_0xa00c[1].x @ 005c1984  (Label)
+   READ  von 0040e7c8  in setTileRefsForOilSmelter @ 0040e740
+SYMBOL DAT_BuildingDefinedData.field412_0xa00c[1].y @ 005c1986  (Label)
+   READ  von 0040e7d9  in setTileRefsForOilSmelter @ 0040e740
+SYMBOL DAT_BuildingDefinedData.field412_0xa00c[2].x @ 005c1988  (Label)
+   READ  von 0040e829  in setTileRefsForOilSmelter @ 0040e740
+SYMBOL DAT_BuildingDefinedData.field412_0xa00c[2].y @ 005c198a  (Label)
+   READ  von 0040e83a  in setTileRefsForOilSmelter @ 0040e740
+SYMBOL DAT_BuildingDefinedData.field412_0xa00c[3].x @ 005c198c  (Label)
+   READ  von 0040e88a  in setTileRefsForOilSmelter @ 0040e740
+SYMBOL DAT_BuildingDefinedData.field412_0xa00c[3].y @ 005c198e  (Label)
+   READ  von 0040e89b  in setTileRefsForOilSmelter @ 0040e740
+SYMBOL DAT_BuildingDefinedData.field412_0xa00c[4].x @ 005c1990  (Label)
+   READ  von 0040e767  in setTileRefsForOilSmelter @ 0040e740
+SYMBOL DAT_BuildingDefinedData.field412_0xa00c[4].y @ 005c1992  (Label)
+   READ  von 0040e778  in setTileRefsForOilSmelter @ 0040e740
+SYMBOL DAT_BuildingDefinedData.field412_0xa00c[5].x @ 005c1994  (Label)
+   READ  von 0040e7c8  in setTileRefsForOilSmelter @ 0040e740
+SYMBOL DAT_BuildingDefinedData.field412_0xa00c[5].y @ 005c1996  (Label)
+   READ  von 0040e7d9  in setTileRefsForOilSmelter @ 0040e740
+SYMBOL DAT_BuildingDefinedData.field412_0xa00c[6].x @ 005c1998  (Label)
+   READ  von 0040e829  in setTileRefsForOilSmelter @ 0040e740
+SYMBOL DAT_BuildingDefinedData.field413_0xa04c[0][0] @ 005c19c0  (Label)
+   READ  von 00411efa  in UpdateOutpostBuilding @ 00411540
+SYMBOL DAT_BuildingDefinedData.field413_0xa04c[0][1] @ 005c19c4  (Label)
+   READ  von 00411f02  in UpdateOutpostBuilding @ 00411540
+SYMBOL DAT_BuildingDefinedData.field413_0xa04c[0][2] @ 005c19c8  (Label)
+   READ  von 00411e97  in UpdateOutpostBuilding @ 00411540
+SYMBOL DAT_BuildingDefinedData.field413_0xa04c[0][3] @ 005c19cc  (Label)
+   READ  von 00411e7d  in UpdateOutpostBuilding @ 00411540
+SYMBOL DAT_BuildingDefinedData.field413_0xa04c[0][4] @ 005c19d0  (Label)
+   READ  von 00411fca  in UpdateOutpostBuilding @ 00411540
+   READ  von 00412081  in UpdateOutpostBuilding @ 00411540
+SYMBOL DAT_BuildingDefinedData.field413_0xa04c[0][5] @ 005c19d4  (Label)
+   READ  von 00411fd8  in UpdateOutpostBuilding @ 00411540
+   READ  von 00412101  in UpdateOutpostBuilding @ 00411540
+SYMBOL DAT_BuildingDefinedData.field413_0xa04c[0][6] @ 005c19d8  (Label)
+   READ  von 00411fe5  in UpdateOutpostBuilding @ 00411540
+SYMBOL DAT_BuildingDefinedData.field413_0xa04c[0][7] @ 005c19dc  (Label)
+   READ  von 00411ff2  in UpdateOutpostBuilding @ 00411540
+SYMBOL DAT_BuildingDefinedData.field413_0xa04c[0][8] @ 005c19e0  (Label)
+   READ  von 00411fff  in UpdateOutpostBuilding @ 00411540
+SYMBOL DAT_BuildingDefinedData.field413_0xa04c[0][9] @ 005c19e4  (Label)
+   READ  von 0041200c  in UpdateOutpostBuilding @ 00411540
+SYMBOL DAT_BuildingDefinedData.field413_0xa04c[0][10] @ 005c19e8  (Label)
+   READ  von 00412019  in UpdateOutpostBuilding @ 00411540
+SYMBOL DAT_BuildingDefinedData.field413_0xa04c[0][11] @ 005c19ec  (Label)
+   READ  von 00412026  in UpdateOutpostBuilding @ 00411540
+SYMBOL DAT_BuildingDefinedData.field413_0xa04c[0][12] @ 005c19f0  (Label)
+   READ  von 00411eb8  in UpdateOutpostBuilding @ 00411540
+SYMBOL DAT_BuildingDefinedData.field414_0xa38c[0] @ 005c1d00  (Label)
+   READ  von 00417bfd  in UpdateDrawBridge @ 00417b90
+   READ  von 00417cfa  in UpdateDrawBridge @ 00417b90
+   READ  von 00417d96  in UpdateDrawBridge @ 00417b90
+   READ  von 00417e73  in UpdateDrawBridge @ 00417b90
+SYMBOL DAT_BuildingDefinedData.field415_0xa39c[0] @ 005c1d10  (Label)
+   READ  von 00418224  in UpdateCampGround @ 00418100
+SYMBOL DAT_BuildingDefinedData.field415_0xa39c[2] @ 005c1d18  (Label)
+   READ  von 00418217  in UpdateCampGround @ 00418100
+SYMBOL DAT_BuildingDefinedData.field416_0xa46c[0] @ 005c1de0  (Label)
+   DATA  von 00418210  in UpdateCampGround @ 00418100
+SYMBOL DAT_BuildingDefinedData.field417_0xa53c[0] @ 005c1eb0  (Label)
+   READ  von 0041e6e3  in UpdateKillingPit @ 0041e650
+SYMBOL DAT_BuildingDefinedData.field418_0xa5a4[0] @ 005c1f18  (Label)
+   READ  von 0041e7ee  in UpdateKillingPit @ 0041e650
+SYMBOL DAT_BuildingDefinedData.field419_0xa73c[0] @ 005c20b0  (Label)
+   DATA  von 0041eac3  in UpdateTower2 @ 0041e870
+   DATA  von 0041eabe  in UpdateTower2 @ 0041e870
+   READ  von 0041eac3  in UpdateTower2 @ 0041e870
+SYMBOL DAT_BuildingDefinedData.field419_0xa73c[1] @ 005c20b4  (Label)
+   DATA  von 0041eac3  in UpdateTower2 @ 0041e870
+   READ  von 0041eac3  in UpdateTower2 @ 0041e870
+   DATA  von 0041eaca  in UpdateTower2 @ 0041e870
+SYMBOL DAT_BuildingDefinedData.field420_0xa77c[0] @ 005c20f0  (Label)
+   DATA  von 0041ed65  in UpdateTower3 @ 0041eb00
+   DATA  von 0041ed5e  in UpdateTower3 @ 0041eb00
+   READ  von 0041ed65  in UpdateTower3 @ 0041eb00
+SYMBOL DAT_BuildingDefinedData.field420_0xa77c[1] @ 005c20f4  (Label)
+   DATA  von 0041ed65  in UpdateTower3 @ 0041eb00
+   READ  von 0041ed65  in UpdateTower3 @ 0041eb00
+   DATA  von 0041ed6c  in UpdateTower3 @ 0041eb00
+SYMBOL DAT_BuildingDefinedData.field421_0xa7dc[0] @ 005c2150  (Label)
+   DATA  von 0041f373  in UpdateTower5 @ 0041f110
+   DATA  von 0041f017  in UpdateTower4 @ 0041eda0
+   DATA  von 0041f012  in UpdateTower4 @ 0041eda0
+   DATA  von 0041f36e  in UpdateTower5 @ 0041f110
+   READ  von 0041f017  in UpdateTower4 @ 0041eda0
+   READ  von 0041f373  in UpdateTower5 @ 0041f110
+SYMBOL DAT_BuildingDefinedData.field421_0xa7dc[1] @ 005c2154  (Label)
+   DATA  von 0041f373  in UpdateTower5 @ 0041f110
+   DATA  von 0041f017  in UpdateTower4 @ 0041eda0
+   READ  von 0041f017  in UpdateTower4 @ 0041eda0
+   READ  von 0041f373  in UpdateTower5 @ 0041f110
+   DATA  von 0041f37a  in UpdateTower5 @ 0041f110
+SYMBOL DAT_BuildingDefinedData.DAT_BUILDING_COST[0][1] @ 005c21d4  (Label)
+   READ  von 00419796  in initBuildingCosts @ 00419780
+   DATA  von 00419780  in initBuildingCosts @ 00419780
+SYMBOL DAT_BuildingDefinedData.DAT_BUILDING_COST[0][2] @ 005c21d8  (Label)
+   READ  von 0041979a  in initBuildingCosts @ 00419780
+SYMBOL DAT_BuildingDefinedData.DAT_BUILDING_COST[0][3] @ 005c21dc  (Label)
+   READ  von 004197a0  in initBuildingCosts @ 00419780
+SYMBOL DAT_BuildingDefinedData.DAT_BUILDING_COST[0][4] @ 005c21e0  (Label)
+   READ  von 004197a6  in initBuildingCosts @ 00419780
+SYMBOL DAT_BuildingDefinedData.DAT_BUILDING_COST[1][0] @ 005c21e4  (Label)
+   READ  von 00419790  in initBuildingCosts @ 00419780
+SYMBOL DAT_BuildingDefinedData.DAT_BUILDING_COST[1][1] @ 005c21e8  (Label)
+   READ  von 00419796  in initBuildingCosts @ 00419780
+   DATA  von 004197ac  in initBuildingCosts @ 00419780
+SYMBOL DAT_BuildingDefinedData.DAT_BUILDING_COST[1][2] @ 005c21ec  (Label)
+   READ  von 0041979a  in initBuildingCosts @ 00419780
+SYMBOL DAT_BuildingDefinedData.DAT_BUILDING_COST[1][3] @ 005c21f0  (Label)
+   READ  von 004197a0  in initBuildingCosts @ 00419780
+SYMBOL DAT_BuildingDefinedData.DAT_BUILDING_COST[1][4] @ 005c21f4  (Label)
+   READ  von 004197a6  in initBuildingCosts @ 00419780
+SYMBOL DAT_BuildingDefinedData.DAT_BUILDING_COST[2][1] @ 005c21fc  (Label)
+   DATA  von 004197ac  in initBuildingCosts @ 00419780

@@ -75,3 +75,19 @@ computeLineOfSightDistance vergleicht Hoehen: `targetHeight + 0x36 < height`, re
     Ohne Gebaeude: jede Spanne 4..36 Felder tot (1 bis 4 Treffer, erster nach 32 bis 359 Takten), 37..39 kein Treffer = Reichweite.
   - Grenze: nur waagrecht (x-Achse) durch die Mittelzeile; Ziel schraeg oder seitlich versetzt hinter der Huette nicht gemessen;
     Hoehe (Versuch 2) noch offen.
+
+## Sichtformel des Spiels (Daniel 18:27 "die spielberechnungen finden", 18:30 "steelmans", 18:31 "ja")
+- Nachbau Zeile fuer Zeile: services/sichtlinie_spiel.py (computeLineOfSightDistance 0x402E20, arrowShootingRelated 0x404A10,
+  returnSomeHeight 0x4FF990, getBuildingHeightForBuildingID 0x409DB0, recomputeUnitStandingHeight 0x52F0D0, Hoehen aus
+  acquireShootTarget). Quellen in data/research/sichtformel_20261122/ (Dekompilate, Hoehentabelle aus dem Speicher 0x5BB910,
+  Grundrisse aller 57 setzbaren Arten aus der wegkarte, Mauer-Probe).
+- Gemessen 18:5x: setzeEinheit legt die Einheit auf die Feldecke (micro = Feld*8, Rest 0), Gelaendehoehe 8, Gebaeudehoehe 0.
+- Abgleich (sichtformel_pruefen.py): Runde 1 59/59, Raster 216/216, Raster 18:15 205/216 - die 11 falschen: Ziel im Grundriss,
+  Formel "frei", kein Treffer (Gegenprobe F). Negativlaeufe: Tabelle 0 -> 216/216 falsch; ohne Jaegerregel -> 1 falsch; Mitte
+  statt Ecke -> 94 falsch (negativlaeufe.txt).
+- Eigener Fehler 18:4x: Turmecken fuer niedrig gehalten (Tabellenwert 0); der Code gibt ihnen Turmhoehe + 10. Die Suche nach
+  gestreiften Ecken hat es gezeigt, bevor es ins Blatt kam.
+- Gegenproben mit Vorhersage VOR dem Lauf: gegenproben_vorhersage.json (34 Faelle: Schattenkante, schraeg, gestreifte Ecke,
+  Farm Haus/Acker, Jaegerhuette direkt dahinter, Ziel im Grundriss). Widerlegung: eine falsche Vorhersage.
+- Grenze: setzeGebaeude legt Mauern/Zinnen nur als flaches Gebaeudefeld (logik 0x8400, Hoehe 8) - Mauern nicht so testbar.
+- Blatt: DD-Berichte/SAI/SAI_2026-11-22_sichtformel.html. Lauf der Gegenproben wartet auf Daniels Ja.

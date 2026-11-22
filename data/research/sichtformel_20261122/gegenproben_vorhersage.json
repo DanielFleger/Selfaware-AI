@@ -1,0 +1,716 @@
+[
+ {
+  "gruppe": "A Schattenkante",
+  "name": "Holzfaeller, Ziel 3 links, Zeile -4",
+  "gebaeude": 3,
+  "anker": [
+   0,
+   0
+  ],
+  "schuetzen": [
+   [
+    12,
+    1
+   ]
+  ],
+  "ziel": [
+   -3,
+   -4
+  ],
+  "vorhersage": "frei",
+  "warum": "Wo endet der Schatten hinter der Huette? Ein Schuetze in der Mittelzeile, Ziel Zeile fuer Zeile versetzt."
+ },
+ {
+  "gruppe": "A Schattenkante",
+  "name": "Holzfaeller, Ziel 3 links, Zeile -3",
+  "gebaeude": 3,
+  "anker": [
+   0,
+   0
+  ],
+  "schuetzen": [
+   [
+    12,
+    1
+   ]
+  ],
+  "ziel": [
+   -3,
+   -3
+  ],
+  "vorhersage": "frei",
+  "warum": "Wo endet der Schatten hinter der Huette? Ein Schuetze in der Mittelzeile, Ziel Zeile fuer Zeile versetzt."
+ },
+ {
+  "gruppe": "A Schattenkante",
+  "name": "Holzfaeller, Ziel 3 links, Zeile -2",
+  "gebaeude": 3,
+  "anker": [
+   0,
+   0
+  ],
+  "schuetzen": [
+   [
+    12,
+    1
+   ]
+  ],
+  "ziel": [
+   -3,
+   -2
+  ],
+  "vorhersage": "frei",
+  "warum": "Wo endet der Schatten hinter der Huette? Ein Schuetze in der Mittelzeile, Ziel Zeile fuer Zeile versetzt."
+ },
+ {
+  "gruppe": "A Schattenkante",
+  "name": "Holzfaeller, Ziel 3 links, Zeile -1",
+  "gebaeude": 3,
+  "anker": [
+   0,
+   0
+  ],
+  "schuetzen": [
+   [
+    12,
+    1
+   ]
+  ],
+  "ziel": [
+   -3,
+   -1
+  ],
+  "vorhersage": "frei",
+  "warum": "Wo endet der Schatten hinter der Huette? Ein Schuetze in der Mittelzeile, Ziel Zeile fuer Zeile versetzt."
+ },
+ {
+  "gruppe": "A Schattenkante",
+  "name": "Holzfaeller, Ziel 3 links, Zeile +0",
+  "gebaeude": 3,
+  "anker": [
+   0,
+   0
+  ],
+  "schuetzen": [
+   [
+    12,
+    1
+   ]
+  ],
+  "ziel": [
+   -3,
+   0
+  ],
+  "vorhersage": "gedeckt",
+  "warum": "Wo endet der Schatten hinter der Huette? Ein Schuetze in der Mittelzeile, Ziel Zeile fuer Zeile versetzt."
+ },
+ {
+  "gruppe": "A Schattenkante",
+  "name": "Holzfaeller, Ziel 3 links, Zeile +1",
+  "gebaeude": 3,
+  "anker": [
+   0,
+   0
+  ],
+  "schuetzen": [
+   [
+    12,
+    1
+   ]
+  ],
+  "ziel": [
+   -3,
+   1
+  ],
+  "vorhersage": "gedeckt",
+  "warum": "Wo endet der Schatten hinter der Huette? Ein Schuetze in der Mittelzeile, Ziel Zeile fuer Zeile versetzt."
+ },
+ {
+  "gruppe": "A Schattenkante",
+  "name": "Holzfaeller, Ziel 3 links, Zeile +2",
+  "gebaeude": 3,
+  "anker": [
+   0,
+   0
+  ],
+  "schuetzen": [
+   [
+    12,
+    1
+   ]
+  ],
+  "ziel": [
+   -3,
+   2
+  ],
+  "vorhersage": "gedeckt",
+  "warum": "Wo endet der Schatten hinter der Huette? Ein Schuetze in der Mittelzeile, Ziel Zeile fuer Zeile versetzt."
+ },
+ {
+  "gruppe": "A Schattenkante",
+  "name": "Holzfaeller, Ziel 3 links, Zeile +3",
+  "gebaeude": 3,
+  "anker": [
+   0,
+   0
+  ],
+  "schuetzen": [
+   [
+    12,
+    1
+   ]
+  ],
+  "ziel": [
+   -3,
+   3
+  ],
+  "vorhersage": "gedeckt",
+  "warum": "Wo endet der Schatten hinter der Huette? Ein Schuetze in der Mittelzeile, Ziel Zeile fuer Zeile versetzt."
+ },
+ {
+  "gruppe": "A Schattenkante",
+  "name": "Holzfaeller, Ziel 3 links, Zeile +4",
+  "gebaeude": 3,
+  "anker": [
+   0,
+   0
+  ],
+  "schuetzen": [
+   [
+    12,
+    1
+   ]
+  ],
+  "ziel": [
+   -3,
+   4
+  ],
+  "vorhersage": "gedeckt",
+  "warum": "Wo endet der Schatten hinter der Huette? Ein Schuetze in der Mittelzeile, Ziel Zeile fuer Zeile versetzt."
+ },
+ {
+  "gruppe": "A Schattenkante",
+  "name": "Holzfaeller, Ziel 3 links, Zeile +5",
+  "gebaeude": 3,
+  "anker": [
+   0,
+   0
+  ],
+  "schuetzen": [
+   [
+    12,
+    1
+   ]
+  ],
+  "ziel": [
+   -3,
+   5
+  ],
+  "vorhersage": "frei",
+  "warum": "Wo endet der Schatten hinter der Huette? Ein Schuetze in der Mittelzeile, Ziel Zeile fuer Zeile versetzt."
+ },
+ {
+  "gruppe": "A Schattenkante",
+  "name": "Holzfaeller, Ziel 3 links, Zeile +6",
+  "gebaeude": 3,
+  "anker": [
+   0,
+   0
+  ],
+  "schuetzen": [
+   [
+    12,
+    1
+   ]
+  ],
+  "ziel": [
+   -3,
+   6
+  ],
+  "vorhersage": "frei",
+  "warum": "Wo endet der Schatten hinter der Huette? Ein Schuetze in der Mittelzeile, Ziel Zeile fuer Zeile versetzt."
+ },
+ {
+  "gruppe": "B Schraeg an der Ecke",
+  "name": "Holzfaeller, Schuetze schraeg rechts unten, Ziel 1 schraeg links oben",
+  "gebaeude": 3,
+  "anker": [
+   0,
+   0
+  ],
+  "schuetzen": [
+   [
+    8,
+    8
+   ]
+  ],
+  "ziel": [
+   -1,
+   -1
+  ],
+  "vorhersage": "gedeckt",
+  "warum": "Linie genau ueber die Diagonale der Huette."
+ },
+ {
+  "gruppe": "B Schraeg an der Ecke",
+  "name": "Holzfaeller, Schuetze schraeg rechts unten, Ziel 2 schraeg links oben",
+  "gebaeude": 3,
+  "anker": [
+   0,
+   0
+  ],
+  "schuetzen": [
+   [
+    8,
+    8
+   ]
+  ],
+  "ziel": [
+   -2,
+   -2
+  ],
+  "vorhersage": "gedeckt",
+  "warum": "Linie genau ueber die Diagonale der Huette."
+ },
+ {
+  "gruppe": "B Schraeg an der Ecke",
+  "name": "Holzfaeller, Schuetze schraeg rechts unten, Ziel 3 schraeg links oben",
+  "gebaeude": 3,
+  "anker": [
+   0,
+   0
+  ],
+  "schuetzen": [
+   [
+    8,
+    8
+   ]
+  ],
+  "ziel": [
+   -3,
+   -3
+  ],
+  "vorhersage": "gedeckt",
+  "warum": "Linie genau ueber die Diagonale der Huette."
+ },
+ {
+  "gruppe": "B Schraeg an der Ecke",
+  "name": "Holzfaeller, Schuetze schraeg rechts unten, Ziel 4 schraeg links oben",
+  "gebaeude": 3,
+  "anker": [
+   0,
+   0
+  ],
+  "schuetzen": [
+   [
+    8,
+    8
+   ]
+  ],
+  "ziel": [
+   -4,
+   -4
+  ],
+  "vorhersage": "gedeckt",
+  "warum": "Linie genau ueber die Diagonale der Huette."
+ },
+ {
+  "gruppe": "B Schraeg an der Ecke",
+  "name": "Holzfaeller, Schuetze schraeg rechts unten, Ziel 5 schraeg links oben",
+  "gebaeude": 3,
+  "anker": [
+   0,
+   0
+  ],
+  "schuetzen": [
+   [
+    8,
+    8
+   ]
+  ],
+  "ziel": [
+   -5,
+   -5
+  ],
+  "vorhersage": "gedeckt",
+  "warum": "Linie genau ueber die Diagonale der Huette."
+ },
+ {
+  "gruppe": "C Ecke gestreift",
+  "name": "Wachturm, Linie streift nur Feld (2, 2)",
+  "gebaeude": 74,
+  "anker": [
+   0,
+   0
+  ],
+  "schuetzen": [
+   [
+    12,
+    -2
+   ]
+  ],
+  "ziel": [
+   -1,
+   5
+  ],
+  "vorhersage": "frei",
+  "warum": "Gerade Strecke beruehrt genau ein Gebaeudefeld; das Spiel prueft nur jeden 2. Feinschritt."
+ },
+ {
+  "gruppe": "C Ecke gestreift",
+  "name": "Wachturm, Linie streift nur Feld (0, 2)",
+  "gebaeude": 74,
+  "anker": [
+   0,
+   0
+  ],
+  "schuetzen": [
+   [
+    -9,
+    -13
+   ]
+  ],
+  "ziel": [
+   4,
+   10
+  ],
+  "vorhersage": "frei",
+  "warum": "Gerade Strecke beruehrt genau ein Gebaeudefeld; das Spiel prueft nur jeden 2. Feinschritt."
+ },
+ {
+  "gruppe": "C Ecke gestreift",
+  "name": "Wachturm, Linie streift nur Feld (2, 2)",
+  "gebaeude": 74,
+  "anker": [
+   0,
+   0
+  ],
+  "schuetzen": [
+   [
+    -6,
+    16
+   ]
+  ],
+  "ziel": [
+   9,
+   -6
+  ],
+  "vorhersage": "frei",
+  "warum": "Gerade Strecke beruehrt genau ein Gebaeudefeld; das Spiel prueft nur jeden 2. Feinschritt."
+ },
+ {
+  "gruppe": "C Ecke gestreift",
+  "name": "Wachturm, Linie streift nur Feld (2, 2)",
+  "gebaeude": 74,
+  "anker": [
+   0,
+   0
+  ],
+  "schuetzen": [
+   [
+    9,
+    -12
+   ]
+  ],
+  "ziel": [
+   0,
+   10
+  ],
+  "vorhersage": "frei",
+  "warum": "Gerade Strecke beruehrt genau ein Gebaeudefeld; das Spiel prueft nur jeden 2. Feinschritt."
+ },
+ {
+  "gruppe": "C Ecke gestreift",
+  "name": "Wachturm, Linie streift nur Feld (0, 2)",
+  "gebaeude": 74,
+  "anker": [
+   0,
+   0
+  ],
+  "schuetzen": [
+   [
+    -11,
+    -9
+   ]
+  ],
+  "ziel": [
+   6,
+   9
+  ],
+  "vorhersage": "gedeckt",
+  "warum": "Gerade Strecke beruehrt genau ein Gebaeudefeld; das Spiel prueft nur jeden 2. Feinschritt."
+ },
+ {
+  "gruppe": "C Ecke gestreift",
+  "name": "Wachturm, Linie streift nur Feld (2, 0)",
+  "gebaeude": 74,
+  "anker": [
+   0,
+   0
+  ],
+  "schuetzen": [
+   [
+    12,
+    15
+   ]
+  ],
+  "ziel": [
+   -6,
+   -13
+  ],
+  "vorhersage": "gedeckt",
+  "warum": "Gerade Strecke beruehrt genau ein Gebaeudefeld; das Spiel prueft nur jeden 2. Feinschritt."
+ },
+ {
+  "gruppe": "C Ecke gestreift",
+  "name": "Holzfaellerhuette, Linie streift nur Feld (2, 2)",
+  "gebaeude": 3,
+  "anker": [
+   0,
+   0
+  ],
+  "schuetzen": [
+   [
+    12,
+    -2
+   ]
+  ],
+  "ziel": [
+   -1,
+   5
+  ],
+  "vorhersage": "frei",
+  "warum": "Gerade Strecke beruehrt genau ein Gebaeudefeld; das Spiel prueft nur jeden 2. Feinschritt."
+ },
+ {
+  "gruppe": "C Ecke gestreift",
+  "name": "Holzfaellerhuette, Linie streift nur Feld (0, 2)",
+  "gebaeude": 3,
+  "anker": [
+   0,
+   0
+  ],
+  "schuetzen": [
+   [
+    -9,
+    -13
+   ]
+  ],
+  "ziel": [
+   4,
+   10
+  ],
+  "vorhersage": "frei",
+  "warum": "Gerade Strecke beruehrt genau ein Gebaeudefeld; das Spiel prueft nur jeden 2. Feinschritt."
+ },
+ {
+  "gruppe": "C Ecke gestreift",
+  "name": "Holzfaellerhuette, Linie streift nur Feld (2, 2)",
+  "gebaeude": 3,
+  "anker": [
+   0,
+   0
+  ],
+  "schuetzen": [
+   [
+    -6,
+    16
+   ]
+  ],
+  "ziel": [
+   9,
+   -6
+  ],
+  "vorhersage": "frei",
+  "warum": "Gerade Strecke beruehrt genau ein Gebaeudefeld; das Spiel prueft nur jeden 2. Feinschritt."
+ },
+ {
+  "gruppe": "C Ecke gestreift",
+  "name": "Holzfaellerhuette, Linie streift nur Feld (2, 2)",
+  "gebaeude": 3,
+  "anker": [
+   0,
+   0
+  ],
+  "schuetzen": [
+   [
+    9,
+    -12
+   ]
+  ],
+  "ziel": [
+   0,
+   10
+  ],
+  "vorhersage": "frei",
+  "warum": "Gerade Strecke beruehrt genau ein Gebaeudefeld; das Spiel prueft nur jeden 2. Feinschritt."
+ },
+ {
+  "gruppe": "C Ecke gestreift",
+  "name": "Holzfaellerhuette, Linie streift nur Feld (0, 2)",
+  "gebaeude": 3,
+  "anker": [
+   0,
+   0
+  ],
+  "schuetzen": [
+   [
+    -11,
+    -9
+   ]
+  ],
+  "ziel": [
+   6,
+   9
+  ],
+  "vorhersage": "gedeckt",
+  "warum": "Gerade Strecke beruehrt genau ein Gebaeudefeld; das Spiel prueft nur jeden 2. Feinschritt."
+ },
+ {
+  "gruppe": "C Ecke gestreift",
+  "name": "Holzfaellerhuette, Linie streift nur Feld (2, 0)",
+  "gebaeude": 3,
+  "anker": [
+   0,
+   0
+  ],
+  "schuetzen": [
+   [
+    12,
+    15
+   ]
+  ],
+  "ziel": [
+   -6,
+   -13
+  ],
+  "vorhersage": "gedeckt",
+  "warum": "Gerade Strecke beruehrt genau ein Gebaeudefeld; das Spiel prueft nur jeden 2. Feinschritt."
+ },
+ {
+  "gruppe": "D Farm",
+  "name": "Apfelplantage, hinter dem Bauernhaus",
+  "gebaeude": 32,
+  "anker": [
+   0,
+   0
+  ],
+  "schuetzen": [
+   [
+    12,
+    1
+   ]
+  ],
+  "ziel": [
+   -2,
+   1
+  ],
+  "vorhersage": "gedeckt",
+  "warum": "Nur das Bauernhaus hat Hoehe 40, der Acker zaehlt als Boden."
+ },
+ {
+  "gruppe": "D Farm",
+  "name": "Apfelplantage, hinter dem Acker (Mitte)",
+  "gebaeude": 32,
+  "anker": [
+   0,
+   0
+  ],
+  "schuetzen": [
+   [
+    14,
+    5
+   ]
+  ],
+  "ziel": [
+   -2,
+   5
+  ],
+  "vorhersage": "frei",
+  "warum": "Nur das Bauernhaus hat Hoehe 40, der Acker zaehlt als Boden."
+ },
+ {
+  "gruppe": "D Farm",
+  "name": "Apfelplantage, direkt am Acker (1 Feld)",
+  "gebaeude": 32,
+  "anker": [
+   0,
+   0
+  ],
+  "schuetzen": [
+   [
+    14,
+    6
+   ]
+  ],
+  "ziel": [
+   -1,
+   6
+  ],
+  "vorhersage": "frei",
+  "warum": "Nur das Bauernhaus hat Hoehe 40, der Acker zaehlt als Boden."
+ },
+ {
+  "gruppe": "E Jaegerhuette",
+  "name": "Jaegerhuette, Ziel 1 Feld dahinter",
+  "gebaeude": 7,
+  "anker": [
+   0,
+   0
+  ],
+  "schuetzen": [
+   [
+    4,
+    1
+   ]
+  ],
+  "ziel": [
+   -1,
+   1
+  ],
+  "vorhersage": "frei",
+  "warum": "Die Sichtlinie nimmt bei der Jaegerhuette keine Gebaeudehoehe (Fall 7 in returnSomeHeight)."
+ },
+ {
+  "gruppe": "E Jaegerhuette",
+  "name": "Jaegerhuette, Ziel 2 Feld dahinter",
+  "gebaeude": 7,
+  "anker": [
+   0,
+   0
+  ],
+  "schuetzen": [
+   [
+    4,
+    1
+   ]
+  ],
+  "ziel": [
+   -2,
+   1
+  ],
+  "vorhersage": "frei",
+  "warum": "Die Sichtlinie nimmt bei der Jaegerhuette keine Gebaeudehoehe (Fall 7 in returnSomeHeight)."
+ },
+ {
+  "gruppe": "F Im Grundriss",
+  "name": "Holzfaeller, Ziel auf einem Huettenfeld (0,2)",
+  "gebaeude": 3,
+  "anker": [
+   0,
+   0
+  ],
+  "schuetzen": [
+   [
+    10,
+    2
+   ]
+  ],
+  "ziel": [
+   0,
+   2
+  ],
+  "vorhersage": "frei",
+  "warum": "Sicht frei laut Formel - schiesst der Bogenschuetze (Zustand 6), auch wenn kein Treffer ankommt?"
+ }
+]
