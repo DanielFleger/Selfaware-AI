@@ -3173,6 +3173,95 @@ mod tests {
         }
     }
 
+    /// Kern 133 Schatten-Vergleich (Daniel 22.11. 19:51; Vorhersage data/research/sichtformel_20261122/schatten_vergleich_vorhersage.md):
+    /// Ziel Kornspeicher 4x4 bei (100,100), eine Holzfaellerhuette 3x3 an einer Seite, Bogenschuetzen aus 1-3 Richtungen; je Lage, Kopfzahl
+    /// und Raster: Feuer am gewaehlten Stand und ueber den Platzbedarf, dazu das kleinste Feuer, das irgendein Feld an der Zielkante haette.
+    /// Ausfuehren: cargo test --release schatten_vergleich -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn schatten_vergleich_kern133() {
+        let huetten = [("Nord", (100, 96)), ("Ost", (105, 100)), ("Sued", (100, 105)), ("West", (96, 100))];
+        let schuetzen_lagen: [(&str, Vec<(i32, i32)>); 6] = [
+            ("O15", vec![(119, 101)]),
+            ("O30", vec![(134, 101)]),
+            ("O15+N15", vec![(119, 101), (101, 84)]),
+            ("O15+W15", vec![(119, 101), (84, 101)]),
+            ("NO20", vec![(116, 85)]),
+            ("O15+N15+W15", vec![(119, 101), (101, 84), (84, 101)]),
+        ];
+        for (hname, h) in huetten {
+            for (sname, schuetzen) in &schuetzen_lagen {
+                for n in [1usize, 3, 7] {
+                    let mut zeile = format!("SCHATTEN Huette {:4} Schuetzen {:12} Koepfe {}:", hname, sname, n);
+                    for z in [4, 1] {
+                        let mut geb = HashMap::new();
+                        let mut wand = HashSet::new();
+                        for x in 100..104 {
+                            for y in 100..104 {
+                                geb.insert((x, y), 7);
+                                wand.insert((x, y));
+                            }
+                        }
+                        for x in h.0..h.0 + 3 {
+                            for y in h.1..h.1 + 3 {
+                                geb.insert((x, y), 99);
+                                wand.insert((x, y));
+                            }
+                        }
+                        let karte = Test { geb, wand };
+                        let mut w = Werte::lesen(&(werte_text() + "gefahr 22 45
+")).unwrap();
+                        w.zelle = z;
+                        let mut welt = Welt::neu();
+                        welt.einheiten = schuetzen.iter().enumerate().map(|(i, p)| bogen(50 + i as i32, p.0, p.1)).collect();
+                        welt.gebaeude = vec![
+                            Gebaeude { nr: 7, besitzer: 1, typ: 19, x: 100, y: 100, leben: 300, ..Default::default() },
+                            Gebaeude { nr: 99, besitzer: 1, typ: 3, x: h.0 as i16, y: h.1 as i16, leben: 60, ..Default::default() },
+                        ];
+                        let lage = Gruppe::lage_aus(&welt, &w, 2);
+                        let m: Vec<(i32, (i32, i32), f64)> = (0..n).map(|i| (10 + i as i32, (60 + i as i32, 140), 12500.0)).collect();
+                        let t0 = std::time::Instant::now();
+                        let mut r = Rechner::neu(&karte, &w, &lage, 2);
+                        let p = r.planen(&m, 7);
+                        let ms = t0.elapsed().as_secs_f64() * 1000.0;
+                        // der Schritt, der das Gebaeude angreift (vorher kann der Plan Schuetzen jagen)
+                        let Some(s0) = p.first().and_then(|p| p.schritte.iter().find(|s| s.ziel == Ziel::Gebaeude(7))) else {
+                            zeile += &format!(" | R{} kein Plan", z);
+                            continue;
+                        };
+                        let stand = if s0.zellen.len() >= 2 { r.ziel_feld(s0.zellen[s0.zellen.len() - 2]) } else { r.mitte(s0.zellen[0]) };
+                        let dr = Rechner::<Test>::dicht_r(&w, n);
+                        let mut platz = 0.0;
+                        for dx in -dr..=dr {
+                            for dy in -dr..=dr {
+                                let q = (stand.0 + dx, stand.1 + dy);
+                                if karte.link(q.0, q.1) != 0 {
+                                    platz += r.feuer_an(&[], q, None);
+                                }
+                            }
+                        }
+                        let platz = platz / ((2 * dr + 1) * (2 * dr + 1)) as f64 * n as f64;
+                        // bestes Feld an der Zielkante (feldgenau, unabhaengig vom Raster)
+                        let mut best = f64::MAX;
+                        for x in 99..105 {
+                            for y in 99..105 {
+                                if (100..104).contains(&x) && (100..104).contains(&y) || karte.link(x, y) == 0 {
+                                    continue;
+                                }
+                                best = best.min(r.feuer_an(&[], (x, y), None));
+                            }
+                        }
+                        zeile += &format!(" | R{} Stand {:?} Feuer {:.1} Platz {:.1} ({:.0} ms)", z, stand, r.feuer_an(&[], stand, None), platz, ms);
+                        if z == 1 {
+                            zeile += &format!(" | bestes Kantenfeld {:.1}", best);
+                        }
+                    }
+                    eprintln!("{}", zeile);
+                }
+            }
+        }
+    }
+
     #[test]
     fn gebaeudeangriff_ohne_zielgebaeude_folgt_und_nachschieben_geht_nie_zurueck() {
         // Probe 47 Takt 2922: Laufziel aufs Gebaeude (223, 304), Zielgebaeude 0

@@ -181,3 +181,10 @@ DLL: ucp/modules/villagestudio-0.1.0/samurai_kern_129.dll (Instanz team-liga). K
   aendert; dann eine Feuerkarte je Takt als einfache Tabelle fuer alle Rechner; Entscheidungen auf Raster 4 mit Kosten aus der feinen
   Karte, Stand-/Wartepunkte feldgenau in +-6 Feldern mit Platzbedarf; feste Frist mit Rueckfall. Weicht von Daniels "Raster 1
   beschleunigen" ab - Frage an Daniel.
+- 19:5x Schatten-Vergleich (Test schatten_vergleich_kern133, Vorhersage vorher committet c5a00642; Ergebnis schatten_vergleich_ergebnis.txt):
+  72 Lagen (4 Huettenseiten x 6 Schuetzenlagen x 1/3/7 Koepfe), 50 mit einem Schritt auf das Gebaeude (22 Plaene jagen nur Schuetzen).
+  Feuer am Stand: Raster 1 besser in 14, schlechter in 0; Stand = bestes Kantenfeld: Raster 4 in 34, Raster 1 in 48 von 50.
+  Feuer ueber den Platzbedarf der Gruppe: Raster 1 besser in 13, SCHLECHTER in 37 - der feine Stand ist ein Schattenfeld, die Gruppe
+  drumherum steht im Feuer (Pruefer-Fund 4 bestaetigt, Vorhersage 2 bestaetigt). Zeit je Plan: Raster 4 Mittel 4,1 / max 11 ms,
+  Raster 1 Mittel 46,8 / max 146 ms (Vorhersage 3 bestaetigt).
+  Folge: Raster 1 allein macht die Gruppe nicht sicherer; der Stand muss nach dem Feuer ueber den ganzen Platzbedarf gewaehlt werden.
