@@ -101,3 +101,8 @@ Risiken: Fernkämpfer im Kern statt im Vorstoß verlieren dessen Zickzack-Auswei
   Code gleich) - der naechste Lauf zeigt sie in den Zeilen "Verteiler und Truppe uneins". Die uebrigen 36 Abbrueche kommen nach
   Lageaenderungen; seit Kern 116 gehen deren Mitglieder sofort an die Hauptgruppe.
 - Offen, Frage an Daniel: Verteidigung (Waechter-Rollen gegen Kern-Arten). Kein Lauf ohne Daniels Ja.
+- 22.11. 16:45 Daniel: "tunneler sind literllay ganau wie jede andere nahkampfeinheit nur dass sie zusätzlich noch einen tunnel bauen
+  können" - korrigiert (19eae3c2): Katalog einheiten.ARTEN[5] nah + zusatz tunnel, arten.py nimmt die Kampfart aus dem Katalog, nicht aus
+  dem Namen; Kern fuehrt jetzt 15 Arten. Offen: Leitertraeger (29) und Ingenieur (30) stehen weiter als Geraet - ungeprueft, Frage an Daniel.
+- Eigene Pruefung (Pruefer-Helfer zweimal abgewiesen, "6 Helfer laufen"): Kern 119 (a815f6e8) - untaetiger Fernkaempfer bekam bei gleicher
+  Wahl nie einen neuen Befehl. DLL samurai_kern_119.dll liegt im Team-Liga-Modulordner. Blatt neu, erstes Blatt in DD-Berichte/SAI/_alt/2026-11-22.
