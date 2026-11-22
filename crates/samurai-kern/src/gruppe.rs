@@ -1715,7 +1715,10 @@ impl Gruppe {
             let neu = auftrag.get(&m.0).map(|a| (a.0, a.1)) != Some((x.0, stand));
             auftrag.insert(m.0, (x.0, stand, tick));
             let angriff = Auftrag { art: ANGRIFF_EINHEIT, a: x.0, b: 0 };
-            let schon = !neu && !gefahr && !untaetig(x.0) && gegeben.get(&m.0).is_some_and(|(k, _)| k.last() == Some(&angriff));
+            // Kern 126 (Lauf 125 Takt 10317-10522: Bogenschuetze 195 im Nahkampf mit Speertraeger 228 bekam 222 erzwungene Befehle in 220 Takten -
+            // jeder setzte das Durchsetzen des Laufauftrags zurueck ("0 mal neu"), er kam nie heraus und starb): dieselbe Wahl wird auch in Gefahr
+            // nicht jeden Takt neu gegeben - nur wenn die Einheit untaetig ist (Kern 119); kaempft sie, setzt das Buch den Lauf durch
+            let schon = !neu && !untaetig(x.0) && gegeben.get(&m.0).is_some_and(|(k, _)| k.last() == Some(&angriff));
             if schon {
                 continue;
             }
@@ -1723,7 +1726,9 @@ impl Gruppe {
                 Vec::new()
             } else {
                 let (k, s) = r.laufkette_schaden(m.1, stand);
-                erwartet += s;
+                if neu {
+                    erwartet += s; // Kern 126: je Wahl einmal - eine wiederholte Kette verspricht keinen neuen Schaden
+                }
                 k
             };
             kette.push(angriff);
@@ -4892,6 +4897,34 @@ sammel_abstand 25
         let frei = g.frei();
         let (neu, _, _, _) = g.verteilen(&welt, &karte, &frei, &HashSet::new(), 10, 4);
         assert!(neu.is_empty());
+    }
+
+    /// Kern 126 (Lauf 125 Takt 10522): ein Fernkaempfer, der in Gefahr gegen seinen Angreifer kaempft, bekommt nicht jeden Takt einen neuen Befehl,
+    /// die Vorhersage waechst nicht mit - verliert er weiter Leben, haelt der Kern an
+    #[test]
+    fn fernkaempfer_im_nahkampf_kein_dauerbefehl_kern126() {
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let text = werte_text() + "fern 40
+eigen 99
+gold 99 10
+sammel_abstand 25
+bewaffnet 24
+";
+        let w = Werte::lesen(&text).unwrap();
+        let mut welt = Welt::neu();
+        let ich = Einheit { nr: 10, besitzer: 2, typ: 99, x: 100, y: 100, leben: 10000, zustand: 106, nahziel: 40, ..Default::default() };
+        let feind = Einheit { nr: 40, besitzer: 1, typ: 24, x: 102, y: 100, leben: 12500, zustand: 106, ..Default::default() };
+        welt.einheiten = vec![ich, feind];
+        let mut g = Gruppe::neu(w, 0, 99, 2, 5);
+        let (b1, l1) = g.takt(&welt, &karte, 1);
+        assert!(b1.iter().any(|x| x.0 == 10 && x.2), "Vorbedingung: erzwungen weg {:?}", l1);
+        let e1 = g.erwartet_wege;
+        let (b2, _) = g.takt(&welt, &karte, 2);
+        assert!(b2.iter().all(|x| x.0 != 10), "er kaempft gegen sein Ziel - kein neuer Befehl jeden Takt");
+        assert_eq!(g.erwartet_wege, e1, "die Vorhersage waechst nicht mit");
+        welt.einheiten[0].leben = 10000 - (2.0 * e1) as i32 - 100;
+        let (_, l3) = g.takt(&welt, &karte, 3);
+        assert!(l3.iter().any(|z| z.contains("UNERWARTETER")), "er kommt nicht heraus und verliert weiter: Halt {:?}", l3);
     }
 
     /// Kern 125 (Lauf 124 Takt 5974): ein Mitglied der Reserve steht neben einem zuschlagenden Arbeiter - es laeuft erzwungen zum Treffpunkt,
