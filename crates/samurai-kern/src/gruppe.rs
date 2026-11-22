@@ -1510,6 +1510,16 @@ impl Gruppe {
         befehle
     }
 
+    /// Kern 116: Einheiten, die aus einer aufgeloesten Truppe zurueckkommen - was die Gruppe ihnen frueher gab, gilt nicht mehr; im naechsten
+    /// Takt bekommen sie den Befehl ihres jetzigen Plans (Sammelpunkt, Reserve oder sicher warten)
+    pub fn vergessen(&mut self, nrs: &[i32]) {
+        for n in nrs {
+            self.gegeben.remove(n);
+            self.naeher.remove(n);
+        }
+        self.signatur.clear(); // die Menge der Mitglieder aendert sich: neu planen
+    }
+
     pub fn sicherer_ort(&self) -> Option<(i32, i32)> {
         self.heim.or(self.sammel_fest).or(self.plan.as_ref().map(|p| p.sammel))
     }
@@ -4475,6 +4485,26 @@ sammel_abstand 25
         let k = befehle.iter().find(|x| x.0 == 10).expect("der Speertraeger in Gefahr bekommt einen Befehl");
         assert!(k.2, "in Gefahr erzwungen");
         assert_eq!(k.1.last(), Some(&Auftrag { art: LAUF, a: h.0, b: h.1 }));
+    }
+
+    /// Kern 116: wer aus einer Truppe zurueckkommt, bekommt im naechsten Takt den Befehl des Plans der Hauptgruppe - auch wenn sie ihm
+    /// frueher schon denselben gab
+    #[test]
+    fn zurueck_aus_der_truppe_bekommt_den_plan_der_hauptgruppe_kern116() {
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let mut welt = Welt::neu();
+        welt.einheiten = vec![speer(10, 100, 100), speer(11, 140, 100)];
+        welt.gebaeude = vec![Gebaeude { nr: 7, besitzer: 1, typ: 19, x: 200, y: 200, leben: 300, ..Default::default() }];
+        let mut g = Gruppe::neu(werte(), 7, 24, 2, 5);
+        let (b1, _) = g.takt(&welt, &karte, 1);
+        let (b2, _) = g.takt(&welt, &karte, 2);
+        assert!(b1.iter().any(|x| x.0 == 11) || b2.iter().any(|x| x.0 == 11), "Vorbedingung: 11 bekam seinen Weg");
+        let (b3, _) = g.takt(&welt, &karte, 3);
+        assert!(!b3.iter().any(|x| x.0 == 11), "derselbe Befehl kommt nicht jeden Takt neu");
+        // 11 war in einer Truppe (hat dort andere Befehle bekommen) und kommt zurueck
+        g.vergessen(&[11]);
+        let (b4, _) = g.takt(&welt, &karte, 4);
+        assert!(b4.iter().any(|x| x.0 == 11), "zurueck aus der Truppe: der Plan der Hauptgruppe fuehrt ihn sofort {:?}", b4);
     }
 
     /// Kern 95: der Arbeiter des Zielgebaeudes verteidigt es (auch ausser Reichweite), und der Standplatz meidet Nahkaempfer
