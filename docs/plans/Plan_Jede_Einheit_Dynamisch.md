@@ -122,3 +122,6 @@ Risiken: Fernkämpfer im Kern statt im Vorstoß verlieren dessen Zickzack-Auswei
    gemessen Lauf 111: bis zu 3 von 19 "verteidigen"). Der Waechter fuehrt weiter, was der Kern nicht fuehrt (Lord, Geraete).
    Messung: Test der Kandidatenwahl.
 Nicht angefasst: Lordwache, Belagerung. Kein Lauf ohne Daniels Ja.
+- 22.11. 16:56: Verteidigung gebaut - Kern 120 (f093e850: Bedrohung = Ziel mit Wert, Abwehr-Truppen, Nahkaempfer als Ziel schlagen im Plan
+  zurueck), Python eb7d2869 (Werte-Zeilen, Waechter/Rollen geben Kern-Arten ab). Leitertraeger/Ingenieur: kaempfen nicht, Zusatz Leiter/Graben
+  (2710c899, Daniel 16:50). DLL samurai_kern_120.dll im Team-Liga-Modulordner. Kein Lauf ohne Daniels Ja.
