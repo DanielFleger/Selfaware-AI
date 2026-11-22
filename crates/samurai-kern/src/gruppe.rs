@@ -107,6 +107,8 @@ pub struct Werte {
     pub groesse: HashMap<i32, i32>,
     /// Schaden je Takt eines Mitglieds gegen eine Art (0 = sonst)
     pub dps_gegen: HashMap<i32, f64>,
+    /// Kern 132: Schaden EINES Treffers je Schuetzenart gegen diese Art (gemessen aus der Spur, tools/analysis/treffer_je_art.py)
+    pub treffer: HashMap<i32, f64>,
     /// Takte eines Mitglieds an einem Gebaeude der Art (volles Leben), und volles Leben der Art
     pub arbeit: HashMap<i32, f64>,
     pub leben_max: HashMap<i32, f64>,
@@ -258,6 +260,9 @@ impl Werte {
                 "erhoeht" | "flach" => {}
                 "groesse" => {
                     w.groesse.insert(f(1)? as i32, f(2)? as i32);
+                }
+                "treffer" => {
+                    w.treffer.insert(f(1)? as i32, f(2)?);
                 }
                 "dps_gegen" => {
                     w.dps_gegen.insert(f(1)? as i32, f(2)?);
@@ -707,6 +712,30 @@ impl<'a, K: Karte> Rechner<'a, K> {
 
     /// Kern 80: das naechste begehbare Feld um p ohne Brand und ohne Gefahr (sammel_gefahr), Ring fuer Ring bis max Felder; gibt es keines,
     /// das naechste ohne Brand; sonst None
+    /// Kern 132 (Lauf 131 Takt 7255-7356: Speertraeger 218 mit 2.860 Leben lief in die Reichweite von Bogenschuetze 212 - der Weg kostete
+    /// im Mittel 2.346, ein Pfeil nimmt 3.000): toetet ein einziger Treffer eines gesehenen Schuetzen diesen Kopf?
+    pub(crate) fn ein_treffer_toetet(&self, leben: f64) -> bool {
+        self.lage.schuetzen.iter().any(|s| self.w.treffer.get(&s.typ).is_some_and(|t| *t >= leben))
+    }
+
+    /// Kern 132: Kette fuer einen Kopf, den ein Treffer toetet - nie durch Feuer: steht er sicher, bleibt er (leer); sonst zum naechsten
+    /// sicheren Punkt, wenn der Weg dorthin feuerfrei ist. None = die Kette darf bleiben (kein Feuer auf dem Weg oder der Kopf traegt Treffer)
+    pub(crate) fn kette_fuer_verwundeten(&mut self, ort: (i32, i32), leben: f64, ziel: (i32, i32), max: i32) -> Option<(Vec<Auftrag>, f64)> {
+        if !self.ein_treffer_toetet(leben) {
+            return None;
+        }
+        let (_, s) = self.laufkette_schaden(ort, ziel);
+        if s <= 0.0 {
+            return None;
+        }
+        if self.feuer_an(&[], ort, None) <= 0.0 {
+            return Some((Vec::new(), 0.0));
+        }
+        let p = self.sicherer_punkt(ort, max)?;
+        let (k, s2) = self.laufkette_schaden(ort, p);
+        Some((k, s2))
+    }
+
     pub(crate) fn sicherer_punkt(&mut self, p: (i32, i32), max: i32) -> Option<(i32, i32)> {
         let mut ohne_brand: Option<(i32, i32)> = None;
         for d in 1..=max {
@@ -1650,6 +1679,18 @@ impl Gruppe {
             let weit = (m.1 .0 - h.0).abs().max((m.1 .1 - h.1).abs()) > werte.sammel_r;
             let schon = gegeben.get(&m.0).is_some_and(|(k, t)| k.last() == Some(&ziel) && (!gefahr || tick - t < werte.neu_nach));
             if (weit || gefahr) && !schon {
+                let max = ((2.0 * werte.sammel_abstand) as i32).max(30);
+                // Kern 132: ein Kopf, den ein Treffer toetet, laeuft nicht durch Feuer zum Rueckzugsort
+                if let Some((kette, s)) = r.kette_fuer_verwundeten(m.1, m.2, h, max) {
+                    log.push(format!("gruppe tick {}: Einheit {} mit {:.0} Leben - ein Treffer toetet sie: meidet den Weg durchs Feuer, {}", tick, m.0,
+                                     m.2, if kette.is_empty() { "bleibt sicher stehen".to_string() } else { format!("geht nach {:?}", kette.last().map(|a| (a.a, a.b))) }));
+                    if !kette.is_empty() {
+                        erwartet += s;
+                        gegeben.insert(m.0, (kette.clone(), tick));
+                        befehle.push((m.0, kette, gefahr));
+                    }
+                    continue;
+                }
                 let (kette, s) = r.laufkette_schaden(m.1, h);
                 erwartet += s;
                 gegeben.insert(m.0, (kette.clone(), tick));
@@ -2755,6 +2796,18 @@ impl Gruppe {
                             if (st.a, st.b) != m.1 && r.brand_an((st.a, st.b)) <= 0.0 {
                                 k.insert(0, st);
                             }
+                        }
+                    }
+                    // Kern 132: der Plan rechnet mit der Summe der Leben - einen Kopf, den ein Treffer toetet, schickt er nicht durch Feuer
+                    if let Some(st) = k.iter().rev().find(|a| a.art == LAUF).map(|a| (a.a, a.b)) {
+                        let max = ((2.0 * self.werte.sammel_abstand) as i32).max(30);
+                        if let Some((k2, _)) = r.kette_fuer_verwundeten(m.1, m.2, st, max) {
+                            log.push(format!("gruppe tick {}: Einheit {} mit {:.0} Leben - ein Treffer toetet sie: nicht in den Angriff durchs Feuer", tick,
+                                             m.0, m.2));
+                            if !k2.is_empty() {
+                                befehle.push((m.0, k2));
+                            }
+                            continue;
                         }
                     }
                     befehle.push((m.0, k));
@@ -4422,6 +4475,35 @@ brand 75
         let erster = k10.1.first().copied().expect("nicht leer");
         assert_eq!(erster.art, LAUF, "zuerst aus dem Feuer laufen, nicht 'greif an' an der brennenden Seite: {:?}", k10);
         assert!(!im_brand(&welt, (erster.a, erster.b)), "das Laufziel {:?} brennt nicht", (erster.a, erster.b));
+    }
+
+    /// Kern 132 (Lauf 131 Takt 7255-7356: Speertraeger 218 mit 2.860 Leben lief zum Rueckzugsort durch die Reichweite von Bogenschuetze 212
+    /// - im Mittel kostete der Weg 2.346, ein Pfeil nimmt 3.000): ein Kopf, den ein Treffer toetet, laeuft nicht durchs Feuer; ein gesunder
+    /// Kopf nimmt denselben Weg
+    #[test]
+    fn verwundeter_meidet_feuer_kern132() {
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let w = Werte::lesen(&(werte_text() + "sammel_abstand 25
+treffer 22 3000
+")).unwrap();
+        let mut welt = Welt::neu();
+        welt.einheiten = vec![bogen(50, 100, 130)]; // der Weg von (100, 100) nach (100, 170) fuehrt an ihm vorbei
+        let lage = Gruppe::lage_aus(&welt, &w, 2);
+        let laufen = |leben: f64| {
+            let mut r = Rechner::neu(&karte, &w, &lage, 2);
+            let (mut heim, mut gegeben, mut log) = (Some((100, 170)), HashMap::new(), Vec::new());
+            let (b, _) = Gruppe::sicher_warten(&mut heim, &mut gegeben, &w, &mut r, &[(218, (100, 92), leben)], 1, &mut log);
+            (b, log)
+        };
+        let (b_gesund, _) = laufen(12500.0);
+        assert!(b_gesund.iter().any(|x| x.0 == 218 && x.1.last() == Some(&Auftrag { art: LAUF, a: 100, b: 170 })), "gesund: zum Rueckzugsort {:?}", b_gesund);
+        let (b_wund, log) = laufen(2860.0);
+        assert!(log.iter().any(|z| z.contains("ein Treffer toetet sie")), "{:?}", log);
+        assert!(!b_wund.iter().any(|x| x.0 == 218 && x.1.last() == Some(&Auftrag { art: LAUF, a: 100, b: 170 })),
+                "verwundet: nicht durchs Feuer zum Rueckzugsort {:?}", b_wund);
+        // nicht hohl: der Weg des Gesunden kostet wirklich Feuer
+        let mut r = Rechner::neu(&karte, &w, &lage, 2);
+        assert!(r.laufkette_schaden((100, 92), (100, 170)).1 > 0.0, "Vorbedingung: der Weg liegt im Feuer");
     }
 
     /// Kern 82: was eine Gruppe lernt, gilt in der naechsten Partie weiter - aber nur auf derselben Basis

@@ -490,6 +490,19 @@ def sklaven_soll(basis, sklaven_ist, pfad, tick):
     return max(basis, sklaven_ist + werte["offen"]), werte["offen"]
 
 
+def _treffer():
+    """Kern 132: gemessener Schaden je Treffer (Schuetzenart, Opferart) - leer, wenn die Messung fehlt."""
+    import json as _json
+    import os as _os
+
+    from selfaware import workspace as _ws
+
+    pfad = _os.path.join(_ws.DATA, "treffer_je_art.json")
+    if not _os.path.exists(pfad):
+        return {}
+    return _json.load(open(pfad, encoding="utf-8")).get("paare", {})
+
+
 def werte_text(typ=24, wissen=None):
     """gruppe_werte.txt fuer den Kern (gruppe.rs Werte::lesen): jeder Wert aus seiner Quelle hier, keiner im Kern fest."""
     from selfaware.baukasten import wirkung as WK
@@ -538,6 +551,11 @@ def werte_text(typ=24, wissen=None):
         for i, grenze in enumerate(SI.BAENDER.get(art, ())):
             z.append("band %d %g %g" % (st, grenze, SI.RATE.get((art, i), SI.RATE_FREI)))
         z.append("dps_gegen %d %g" % (st, w.dps(typ, st)[0]))
+        # Kern 132 (Lauf 131 Takt 7356): Schaden EINES Treffers dieser Schuetzenart gegen diese Art, gemessen aus der Spur
+        # (tools/analysis/treffer_je_art.py -> data/research/treffer_je_art.json) - fehlt das Paar, gibt es keine Zeile
+        tr = _treffer().get("%d %d" % (st, typ))
+        if tr:
+            z.append("treffer %d %g" % (st, tr["schaden"]))
         z.append(
             "gegenwehr %d %g" % (st, w.dps(st, typ)[0])
         )  # Kern 62: das Ziel schlaegt zurueck (wirkung.Wissen.dps)

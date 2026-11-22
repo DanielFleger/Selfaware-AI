@@ -1,0 +1,107 @@
+{
+ "quelle": "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Stronghold Crusader Extreme Team-Liga\\ucp\\villagestudio\\samurai_spur.log",
+ "paare": {
+  "22 1": {
+   "schaden": 7500,
+   "treffer": 5,
+   "anteil": 1.0,
+   "alle": 5
+  },
+  "22 3": {
+   "schaden": 10,
+   "treffer": 4,
+   "anteil": 1.0,
+   "alle": 4
+  },
+  "22 8": {
+   "schaden": 75,
+   "treffer": 1,
+   "anteil": 1.0,
+   "alle": 1
+  },
+  "22 13": {
+   "schaden": 10,
+   "treffer": 3,
+   "anteil": 0.75,
+   "alle": 4
+  },
+  "22 22": {
+   "schaden": 1800,
+   "treffer": 8,
+   "anteil": 0.889,
+   "alle": 9
+  },
+  "22 24": {
+   "schaden": 3000,
+   "treffer": 200,
+   "anteil": 0.766,
+   "alle": 261
+  },
+  "22 53": {
+   "schaden": 1,
+   "treffer": 2,
+   "anteil": 1.0,
+   "alle": 2
+  },
+  "22 71": {
+   "schaden": 75,
+   "treffer": 505,
+   "anteil": 0.82,
+   "alle": 616
+  },
+  "22 73": {
+   "schaden": 1200,
+   "treffer": 251,
+   "anteil": 0.823,
+   "alle": 305
+  },
+  "22 74": {
+   "schaden": 1500,
+   "treffer": 1,
+   "anteil": 1.0,
+   "alle": 1
+  },
+  "74 1": {
+   "schaden": 7500,
+   "treffer": 1,
+   "anteil": 1.0,
+   "alle": 1
+  },
+  "74 8": {
+   "schaden": 30,
+   "treffer": 40,
+   "anteil": 0.533,
+   "alle": 75
+  },
+  "74 9": {
+   "schaden": 75,
+   "treffer": 31,
+   "anteil": 0.705,
+   "alle": 44
+  },
+  "74 22": {
+   "schaden": 600,
+   "treffer": 5,
+   "anteil": 0.625,
+   "alle": 8
+  },
+  "74 24": {
+   "schaden": 30,
+   "treffer": 10,
+   "anteil": 0.625,
+   "alle": 16
+  },
+  "74 53": {
+   "schaden": 1,
+   "treffer": 55,
+   "anteil": 1.0,
+   "alle": 55
+  },
+  "74 73": {
+   "schaden": 1200,
+   "treffer": 2,
+   "anteil": 1.0,
+   "alle": 2
+  }
+ }
+}

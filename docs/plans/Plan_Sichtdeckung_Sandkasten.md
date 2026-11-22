@@ -149,3 +149,11 @@ DLL: ucp/modules/villagestudio-0.1.0/samurai_kern_129.dll (Instanz team-liga). K
   Liste oben ist damit ersetzt: nicht die alte Wegkette, sondern die neue Kette der Hauptgruppe fuehrte ihn in die Reichweite.
 - Vorschlag Kern 132: jeder Kopf, der eine Kette bekommt, wird mit SEINEM Leben gegen den Schaden seines Wegs geprueft (laufkette_schaden je
   Kopf); traegt er weniger Leben als ein Treffer der Schuetzen auf dem Weg, meidet er ihre Reichweite ganz - sonst wartet er sicher.
+- Ursache genauer (gelesen): die Kette ab Takt 7255 kam aus sicher_warten (aufgeloeste Truppe -> Rueckzugsort), laufkette_schaden rechnet
+  den Weg im Mittel - ohne Vergleich mit dem Leben des Kopfes.
+- Kern 132 (Daniel 19:17 "Ja, bauen"): Werte-Zeile "treffer <Schuetzenart> <Schaden>" aus tools/analysis/treffer_je_art.py (Spur 22.11.:
+  Bogen gegen Speertraeger 3000, 200 von 261 Einzeltreffern; gegen Assassine 1200; gegen Sklave 75). Ein Kopf, den ein Treffer eines
+  gesehenen Schuetzen toetet, laeuft nicht durchs Feuer: steht er sicher, bleibt er; sonst zum naechsten sicheren Punkt. Gilt in
+  sicher_warten und fuer die Angriffskette. Test verwundeter_meidet_feuer_kern132 (2.860 Leben meidet, 12.500 laeuft), Negativlauf rot;
+  Python-Test treffer_je_art_geht_an_den_kern_kern132. Grenze: die Angriffsketten-Stelle hat keinen eigenen Test (gleicher Baustein
+  kette_fuer_verwundeten); fuer Armbrust (23), arab. Bogen (70) usw. fehlen Messpaare - dort keine Zeile, keine Wirkung.

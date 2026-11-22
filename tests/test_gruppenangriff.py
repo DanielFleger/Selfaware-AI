@@ -209,6 +209,13 @@ def test_gebaeudewerte_gehen_an_den_kern_und_der_pennerhof_ist_nie_ziel():
     assert GP.gebaeude_wert(55) == 0.0 and GP.gebaeude_wert(26) == 50.0
 
 
+def test_treffer_je_art_geht_an_den_kern_kern132():
+    # Kern 132 (Lauf 131 Takt 7356): ein Pfeil nimmt einem Speertraeger 3000 (gemessen aus der Spur, 200 von 261 Einzeltreffern) - die
+    # Werte-Datei der Speertraeger nennt es, der Kern meidet damit Feuer fuer Koepfe mit weniger Leben
+    zeilen = GP.werte_text(24).splitlines()
+    assert "treffer 22 3000" in zeilen, [z for z in zeilen if z.startswith("treffer")]
+
+
 def test_der_lord_ist_ziel_der_gruppe():
     # Kern 61 (Daniel 18.11. 00:06 "schnellste killzeit"): die Werte-Datei nennt die Art des Lords (UT_LORD 55)
     from selfaware.baukasten import einheiten as EH
