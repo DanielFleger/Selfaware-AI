@@ -1714,6 +1714,37 @@ pub fn folgt(e: &crate::welt::Einheit, kette: &[Auftrag], r: i32, ziel: Option<(
     })
 }
 
+/// Kern 142: welche Teile der Plan-Signatur sich geaendert haben (Teile durch die Marken -1 .. -6 getrennt, in dieser Reihenfolge)
+pub fn sig_grund(alt: &[i64], neu: &[i64]) -> Vec<&'static str> {
+    if alt.is_empty() {
+        return vec!["erzwungen (Signatur geloescht)"];
+    }
+    const NAMEN: [&str; 7] = ["Ziel oder Mitglieder", "Schuetzen", "Nahkaempfer in der Naehe", "eigene Hilfe am Stand", "Sichtgrenze", "Beschuss", "Brand"];
+    let teile = |s: &[i64]| -> Vec<Vec<i64>> {
+        let mut aus = vec![Vec::new()];
+        let mut marke = -1i64;
+        for (i, &x) in s.iter().enumerate() {
+            // die erste Zahl ist das Ziel (bei einer Jagd negativ) - keine Marke
+            if i > 0 && x < 0 && x >= -6 && x <= marke {
+                while marke > x {
+                    aus.push(Vec::new());
+                    marke -= 1;
+                }
+                aus.push(Vec::new());
+                marke = x - 1;
+            } else {
+                aus.last_mut().unwrap().push(x);
+            }
+        }
+        while aus.len() < 7 {
+            aus.push(Vec::new());
+        }
+        aus
+    };
+    let (a, n) = (teile(alt), teile(neu));
+    (0..7).filter(|&i| a[i] != n[i]).map(|i| NAMEN[i]).collect()
+}
+
 /// Die Kette ab dem ersten Wegpunkt, den die Einheit noch nicht hinter sich hat: ein Wegpunkt ist hinter ihr, wenn sie ihm bis auf r nahe
 /// ist oder dem naechsten Punkt (Wegpunkt oder Ziel) mindestens so nahe wie der Wegpunkt selbst. Der Angriff am Ende bleibt.
 pub fn ab_hier(kette: &[Auftrag], ort: (i32, i32), r: i32, ziel: Option<(i32, i32)>) -> Vec<Auftrag> {
@@ -2689,12 +2720,21 @@ impl Gruppe {
         // Kern 113 (Daniel 22.11.2026 16:07 "ODER unterstuetzung kommt dazu egal ob auf unserer oder der Seite des gegners"): eigene Kaempfer
         // ausserhalb der Gruppe in nah_reichweite eines Mitglieds - kommt einer dazu oder geht er, plant die Gruppe neu (feindliche Schuetzen
         // und Nahkaempfer stehen schon oben in der Signatur)
-        let r_hilfe = self.werte.nah_reichweite.max(self.werte.sammel_r as f64) as i32;
+        // Kern 142 (Lauf 133: 1.170 von 1.758 Plaenen ergaben dasselbe wie der Plan davor, 1.069 davon ohne sichtbaren Ausloeser; Daniel
+        // 22.11.2026 21:49 "ja mach"): der Ausloeser ist genau das, was der Plan benutzt - Helfer zaehlen in simulieren nur im Umkreis
+        // sammel_r um den Stand (dort teilen sie das Feuer). Vorher loeste jede eigene Einheit im Umkreis nah_reichweite (25 Felder) um
+        // irgendein Mitglied einen neuen Plan aus, der dasselbe ergab
+        let z = self.werte.zelle;
+        let staende: Vec<(i32, i32)> = self
+            .plan
+            .as_ref()
+            .map(|p| p.schritte.iter().filter(|s| s.zellen.len() >= 2).map(|s| { let c = s.zellen[s.zellen.len() - 2]; (c.0 * z + z / 2, c.1 * z + z / 2) }).collect())
+            .unwrap_or_default();
         let eigen: HashSet<i32> = alle.iter().map(|m| m.0).collect(); // die eigene Reserve ist keine Unterstuetzung
         let mut hilfe: Vec<i64> = lage
             .eigene
             .iter()
-            .filter(|(nr, o)| !eigen.contains(nr) && mitglieder.iter().any(|m| (m.1 .0 - o.0).abs().max((m.1 .1 - o.1).abs()) <= r_hilfe))
+            .filter(|(nr, o)| !eigen.contains(nr) && staende.iter().any(|st| (st.0 - o.0).abs().max((st.1 - o.1).abs()) <= self.werte.sammel_r))
             .map(|(nr, _)| *nr as i64)
             .collect();
         hilfe.sort_unstable();
@@ -2709,17 +2749,21 @@ impl Gruppe {
             sig.push(-4);
             sig.push(nah_sicht as i64);
         }
-        // Kern 127: beginnt oder endet der Beschuss eines Mitglieds (ein Schuetze zielt auf es), wird im selben Takt neu bewertet
-        let ziel_auf_uns: HashSet<i32> = mitglieder.iter().map(|m| m.0).collect();
-        let mut schiesst: Vec<i64> = welt
-            .einheiten
-            .iter()
-            .filter(|e| lage.beschiesst.contains(&e.nr) && ziel_auf_uns.contains(&(e.zieleinheit as i32)))
-            .map(|e| e.nr as i64)
-            .collect();
-        schiesst.sort_unstable();
+        // Kern 127: beginnt oder endet der Beschuss eines Mitglieds (ein Schuetze zielt auf es), wird im selben Takt neu bewertet.
+        // Kern 142: nur fuer unsichtbare Gruppen (sicht > 0) - nur dort benutzt der Plan, wer schon schiesst (quellen_von); bei sichtbaren
+        // (Speertraeger: sicht 0) ergab jeder Zielwechsel eines Schuetzen einen neuen Plan mit demselben Ergebnis
         sig.push(-5);
-        sig.extend(schiesst);
+        if self.werte.sicht > 0.0 {
+            let ziel_auf_uns: HashSet<i32> = mitglieder.iter().map(|m| m.0).collect();
+            let mut schiesst: Vec<i64> = welt
+                .einheiten
+                .iter()
+                .filter(|e| lage.beschiesst.contains(&e.nr) && ziel_auf_uns.contains(&(e.zieleinheit as i32)))
+                .map(|e| e.nr as i64)
+                .collect();
+            schiesst.sort_unstable();
+            sig.extend(schiesst);
+        }
         // Kern 130 (Lauf 129 Takt 4232-4336: Speertraeger 216 schlug auf Ochsenkarren 88 ein, daneben fing Ochsenkarren 83 Feuer - er stand
         // 104 Takte im Brand und verlor 7.800 Leben, weil kein neuer Plan kam): erreicht ein Brand ein Mitglied oder gibt es es frei, wird im
         // selben Takt neu geplant - der Plan rechnet den Brand an der Arbeitsstelle mit und waehlt eine Seite ohne Feuer
@@ -2748,6 +2792,18 @@ impl Gruppe {
         }
         let mut neu_geplant = false; // Kern 125: die Reserve rechnet ihren Restweg dann neu in die Vorhersage
         if sig != self.signatur || self.plan.is_none() || gezogen.is_some() || kommt.is_some() {
+            // Kern 142: jeder neue Plan nennt seinen Grund (vorher blieb er im Protokoll unsichtbar)
+            let mut gruende = sig_grund(&self.signatur, &sig);
+            if self.plan.is_none() {
+                gruende.push("kein Plan");
+            }
+            if gezogen.is_some() {
+                gruende.push("Feind gezogen");
+            }
+            if kommt.is_some() {
+                gruende.push("Nahkaempfer in Reichweite");
+            }
+            log.push(format!("gruppe tick {}: neu planen - Grund: {}", tick, gruende.join(", ")));
             self.plan_orte = lage.schuetzen.iter().chain(nah.iter()).map(|s| (s.nr, s.ort)).collect();
             let t0 = std::time::Instant::now();
             let mut r = Rechner::neu(karte, &self.werte, &lage, self.spieler);
@@ -5943,9 +5999,61 @@ band 22 45 9.3
         assert!(l1.iter().any(|z| z.contains("Plan neu")));
         let (_b, l2) = g.takt(&welt, &karte, 2);
         assert!(!l2.iter().any(|z| z.contains("Plan neu")), "nichts geaendert: kein neuer Plan {:?}", l2);
+        // Kern 142: ein eigener Kaempfer neben dem Mitglied, aber 100 Felder vom Stand, aendert den Plan nicht (Helfer teilen das Feuer nur
+        // am Stand) - kein neuer Plan mehr. Vorher: jede eigene Einheit im Umkreis 25 loeste einen aus (Lauf 133: 67 % gleiche Plaene)
         welt.einheiten.push(speer(70, 104, 100));
         let (_b, l3) = g.takt(&welt, &karte, 3);
-        assert!(l3.iter().any(|z| z.contains("Plan neu")), "Unterstuetzung kam dazu: neuer Plan {:?}", l3);
+        assert!(!l3.iter().any(|z| z.contains("Plan neu")), "Helfer fern vom Stand: kein neuer Plan {:?}", l3);
+        // derselbe Kaempfer steht am Stand des Plans: neuer Plan, und der Grund steht dabei
+        let st = {
+            let p = g.plan.as_ref().unwrap();
+            let c = p.schritte[0].zellen[p.schritte[0].zellen.len() - 2];
+            (c.0 * g.werte.zelle + g.werte.zelle / 2, c.1 * g.werte.zelle + g.werte.zelle / 2)
+        };
+        let e = welt.einheiten.iter_mut().find(|e| e.nr == 70).unwrap();
+        (e.x, e.y) = (st.0 + 1, st.1);
+        let (_b, l4) = g.takt(&welt, &karte, 4);
+        assert!(l4.iter().any(|z| z.contains("Plan neu")), "Unterstuetzung am Stand: neuer Plan {:?}", l4);
+        assert!(l4.iter().any(|z| z.contains("neu planen - Grund: eigene Hilfe am Stand")), "{:?}", l4);
+    }
+
+    #[test]
+    fn zielwechsel_eines_schuetzen_plant_sichtbare_nicht_neu_kern142() {
+        // Kern 142: bei sichtbaren Gruppen (sicht 0) benutzt der Plan nicht, wer gerade auf sie zielt - ein Schuetze, der ein Mitglied
+        // ins Ziel nimmt, loest keinen neuen Plan aus. Unsichtbare (sicht > 0) planen weiter neu (Kern 127)
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        for (sicht, soll) in [(0.0, false), (20.0, true)] {
+            let mut w = werte();
+            w.sicht = sicht;
+            let mut welt = Welt::neu();
+            welt.einheiten = vec![speer(10, 100, 100), bogen(50, 110, 100)];
+            welt.gebaeude = vec![Gebaeude { nr: 7, besitzer: 1, typ: 19, x: 200, y: 200, leben: 300, ..Default::default() }];
+            let mut g = Gruppe::neu(w, 7, 24, 2, 5);
+            let (_b, l1) = g.takt(&welt, &karte, 1);
+            assert!(l1.iter().any(|z| z.contains("Plan neu")), "{:?}", l1);
+            // Takt 2: beim Losgehen plant die Gruppe einmal vom Sammelpunkt aus neu (Probe 50) - danach ist Ruhe
+            g.takt(&welt, &karte, 2);
+            let (_b, l3) = g.takt(&welt, &karte, 3);
+            assert!(!l3.iter().any(|z| z.contains("Plan neu")), "nichts geaendert {:?}", l3);
+            // der Bogenschuetze nimmt Mitglied 10 ins Ziel (Zustand 6 = schiesst)
+            let e = welt.einheiten.iter_mut().find(|e| e.nr == 50).unwrap();
+            e.zieleinheit = 10;
+            e.zustand = 6;
+            let (_b, l4) = g.takt(&welt, &karte, 4);
+            assert_eq!(l4.iter().any(|z| z.contains("Plan neu")), soll, "sicht {}: {:?}", sicht, l4);
+        }
+    }
+
+    #[test]
+    fn plan_grund_nennt_den_geaenderten_teil_kern142() {
+        let alt = vec![7, 10, 11, -1, 50, 51, -2, -3, -5, -6];
+        assert_eq!(sig_grund(&alt, &alt), Vec::<&str>::new());
+        assert_eq!(sig_grund(&alt, &[7, 10, 11, -1, 50, -2, -3, -5, -6]), vec!["Schuetzen"]);
+        assert_eq!(sig_grund(&alt, &[7, 10, -1, 50, 51, -2, 30, -3, -5, -6]), vec!["Ziel oder Mitglieder", "Nahkaempfer in der Naehe"]);
+        assert_eq!(sig_grund(&alt, &[7, 10, 11, -1, 50, 51, -2, -3, 70, -5, -6, 10]), vec!["eigene Hilfe am Stand", "Brand"]);
+        // mit der Sicht-Marke (-4) einer unsichtbaren Gruppe
+        assert_eq!(sig_grund(&[7, 10, -1, -2, -3, -4, 0, -5, -6], &[7, 10, -1, -2, -3, -4, 1, -5, 50, -6]), vec!["Sichtgrenze", "Beschuss"]);
+        assert_eq!(sig_grund(&[], &alt), vec!["erzwungen (Signatur geloescht)"]);
     }
 
     /// Kern 114 (Lauf 112, Assassine 202): ohne Plan sagt die Gruppe 0 voraus - der erste Verlust haelt an

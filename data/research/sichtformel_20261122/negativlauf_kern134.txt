@@ -54,3 +54,12 @@ Kern 141 Negativlauf (Rechenzeit-Grenze tausendfach zu gross):
 test tests::rechenzeit_laenger_als_ein_takt_kern141 ... FAILED
 test result: FAILED. 152 passed; 1 failed; 4 ignored; 0 measured; 0 filtered out; finished in 0.38s
 error: test failed, to rerun pass `--lib`
+Kern 142 Negativlauf 1 (Beschuss-Ausloeser wieder fuer alle Gruppen):
+test result: ok. 155 passed; 0 failed; 4 ignored; 0 measured; 0 filtered out; finished in 0.38s
+Kern 142 Negativlauf 2 (Hilfe-Ausloeser wieder 25 Felder um jedes Mitglied):
+test gruppe::tests::unterstuetzung_kommt_dazu_kern113 ... FAILED
+test result: FAILED. 154 passed; 1 failed; 4 ignored; 0 measured; 0 filtered out; finished in 0.38s
+error: test failed, to rerun pass `--lib`
+test gruppe::tests::zielwechsel_eines_schuetzen_plant_sichtbare_nicht_neu_kern142 ... FAILED
+test result: FAILED. 154 passed; 1 failed; 4 ignored; 0 measured; 0 filtered out; finished in 0.38s
+error: test failed, to rerun pass `--lib`

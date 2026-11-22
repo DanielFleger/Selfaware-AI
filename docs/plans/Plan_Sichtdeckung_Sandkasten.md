@@ -328,3 +328,18 @@ Offen: Waechter 4 (Rechenzeit), Pruefstand im Sandkasten als Tor vor jedem Lauf,
   gepasst - auch nicht mit Raster 4. Mit Waechter 4 haelt jeder Lauf beim ersten groesseren Plan.
 - Offen (Vorschlag an Daniel): Planung aus dem Spiel-Takt herausnehmen (eigener Rechen-Thread auf einer Kopie der Lage; der Takt holt nur
   fertige Plaene ab).
+
+### Kern 142 - nur neu planen, wenn sich etwas aendert, das der Plan benutzt (22.11.2026 21:49, Daniel "warum eigener thread?" / "ja mach")
+
+- Gemessen (Kern-Log Lauf 133 ab Zeile 1644834, "Plan neu"-Zeilen je Gruppe, Ergebnis ohne die Taktzahlen verglichen): 1.758 Plaene, davon
+  1.170 (67 %) mit demselben Ergebnis wie der Plan davor fuer dieselbe Gruppe; 19,3 s von 29,9 s Rechenzeit. Von diesen 1.170 hatten 1.069
+  keine Zeile der Gruppe im selben oder vorigen Takt (kein sichtbarer Ausloeser), 367 kamen 1 Takt nach dem vorigen Plan.
+- Gelesen (Code + Werte im Spiel: sicht 0, nah_reichweite 25, sammel_r 6): zwei Ausloeser waren breiter als das, was der Plan benutzt -
+  (1) Beschuss (Kern 127): jeder Zielwechsel eines Schuetzen auf ein Mitglied; der Plan benutzt das nur bei sicht > 0 (quellen_von);
+  (2) eigene Hilfe (Kern 113): jede eigene Einheit im Umkreis 25 um ein Mitglied; der Plan teilt das Feuer nur im Umkreis sammel_r um
+  den Stand. Kern 142 stellt beide darauf ein und schreibt vor jedem Plan "neu planen - Grund: ..." (sig_grund).
+- NICHT gemessen: wie viele der 1.069 stillen Plaene auf diese zwei Ausloeser gingen (das Protokoll nannte bisher keinen Grund) - der
+  naechste Lauf zeigt es mit den Grund-Zeilen. Weitere Kandidaten, unveraendert: Nahkaempfer in der Naehe (Arbeiter im doppelten
+  Radius), erzwungene Plaene ("Sammelpunkt liegt in Gefahr - plane neu" plant jeden Takt neu, solange der Plan denselben Punkt waehlt).
+- Geaenderte Erwartung im Test unterstuetzung_kommt_dazu_kern113: ein Helfer neben dem Mitglied, aber fern vom Stand, loest keinen
+  Plan mehr aus; am Stand weiter ja. Tests 155 gruen, Negativlaeufe 1 und 2 rot (1 beim ersten Versuch nicht angewendet, wiederholt).
