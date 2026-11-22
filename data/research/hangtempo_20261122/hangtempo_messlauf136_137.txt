@@ -1,0 +1,116 @@
+Karte data/research/hangtempo_20261122/wegkarte_messlauf137_t2203.txt, Spuren ['data/research/sichtformel_20261122/messlauf136_spur.txt', 'data/research/sichtformel_20261122/messlauf137_spur.txt']: 12332 Schritte
+Art 1 (454 Schritte) - Takte je Schritt: Anzahl, kleinster / mittlerer (Median) / groesster
+   eben (0)               gerade    372     2 /  14.0 /  22
+   eben (0)               schraeg    82    14 /  16.0 /  20
+Art 3 (2139 Schritte) - Takte je Schritt: Anzahl, kleinster / mittlerer (Median) / groesster
+   bergab -11 bis 20      gerade      2    21 /  21.0 /  21
+   bergab -21 bis 255     gerade      2     3 /   3.0 /   3
+   bergab -6 bis 10       gerade      2    24 /  24.0 /  24
+   bergab -6 bis 10       schraeg     2    24 /  24.0 /  24
+   bergauf +21 bis 255    gerade      2     3 /   3.0 /   3
+   bergauf +6 bis 10      schraeg     2    24 /  24.0 /  24
+   eben (0)               gerade   1772     3 /  24.0 /  49
+   eben (0)               schraeg   355    24 /  24.0 /  34
+Art 6 (226 Schritte) - Takte je Schritt: Anzahl, kleinster / mittlerer (Median) / groesster
+   bergab -21 bis 255     gerade      2    14 /  14.0 /  14
+   bergab -6 bis 10       gerade      2     2 /   2.0 /   2
+   bergauf +21 bis 255    gerade      2     2 /   2.0 /   2
+   bergauf +6 bis 10      gerade      2     2 /   2.0 /   2
+   eben (0)               gerade    218     2 /  14.0 /  49
+Art 7 (346 Schritte) - Takte je Schritt: Anzahl, kleinster / mittlerer (Median) / groesster
+   bergab -6 bis 10       gerade      2    16 /  16.0 /  16
+   bergauf +6 bis 10      gerade      2     2 /   2.0 /   2
+   eben (0)               gerade    313     2 /  14.0 /  38
+   eben (0)               schraeg    29    16 /  16.0 /  18
+Art 8 (82 Schritte) - Takte je Schritt: Anzahl, kleinster / mittlerer (Median) / groesster
+   bergab -6 bis 10       gerade      2    16 /  16.0 /  16
+   bergauf +6 bis 10      gerade      2     2 /   2.0 /   2
+   eben (0)               gerade     68     2 /  16.0 /  44
+   eben (0)               schraeg    10    16 /  16.0 /  16
+Art 13 (1839 Schritte) - Takte je Schritt: Anzahl, kleinster / mittlerer (Median) / groesster
+   eben (0)               gerade   1762     2 /  16.0 /  22
+   eben (0)               schraeg    77    16 /  16.0 /  16
+Art 22 (2114 Schritte) - Takte je Schritt: Anzahl, kleinster / mittlerer (Median) / groesster
+   bergab -1 bis 2        gerade     20     3 /  12.0 /  57
+   bergab -1 bis 2        schraeg     8    12 /  14.5 /  56
+   bergab -11 bis 20      gerade     16     9 /  12.0 /  13
+   bergab -11 bis 20      schraeg     5    12 /  12.0 /  12
+   bergab -21 bis 255     gerade     11     3 /   4.0 /  12
+   bergab -21 bis 255     schraeg     4    12 /  12.0 /  12
+   bergab -3 bis 5        gerade     23    12 /  12.0 /  40
+   bergab -3 bis 5        schraeg    22     9 /  13.5 /  56
+   bergab -6 bis 10       gerade     41     3 /  12.0 /  40
+   bergab -6 bis 10       schraeg    19    12 /  12.0 /  21
+   bergauf +1 bis 2       gerade     27     3 /  12.0 /  52
+   bergauf +1 bis 2       schraeg    12    12 /  14.0 /  56
+   bergauf +11 bis 20     gerade     17     3 /  24.0 /  56
+   bergauf +11 bis 20     schraeg     1    18 /  18.0 /  18
+   bergauf +21 bis 255    gerade     12     2 /   3.0 /   3
+   bergauf +21 bis 255    schraeg     4    12 /  12.0 /  12
+   bergauf +3 bis 5       gerade     29     3 /  12.0 /  51
+   bergauf +3 bis 5       schraeg    25    12 /  16.0 /  56
+   bergauf +6 bis 10      gerade     60     3 /  18.0 /  62
+   bergauf +6 bis 10      schraeg     9    12 /  16.0 /  56
+   eben (0)               gerade   1192     2 /  12.0 /  48
+   eben (0)               schraeg   557     9 /  12.0 /  32
+Art 24 (3009 Schritte) - Takte je Schritt: Anzahl, kleinster / mittlerer (Median) / groesster
+   bergab -1 bis 2        gerade      2     3 /   7.5 /  12
+   bergab -1 bis 2        schraeg    14    12 /  12.0 /  12
+   bergab -11 bis 20      gerade      2     3 /   8.5 /  14
+   bergab -11 bis 20      schraeg     2    12 /  12.0 /  12
+   bergab -21 bis 255     gerade      7     2 /  16.0 /  22
+   bergab -3 bis 5        gerade      2     9 /  10.5 /  12
+   bergab -3 bis 5        schraeg     7    12 /  12.0 /  12
+   bergab -6 bis 10       gerade      3     3 /  12.0 /  16
+   bergab -6 bis 10       schraeg    12    12 /  12.0 /  16
+   bergauf +1 bis 2       gerade      6     7 /  12.0 /  12
+   bergauf +1 bis 2       schraeg    14    12 /  13.0 /  21
+   bergauf +11 bis 20     gerade      5     9 /  18.0 /  28
+   bergauf +11 bis 20     schraeg     1    24 /  24.0 /  24
+   bergauf +21 bis 255    gerade      3     2 /  16.0 /  22
+   bergauf +21 bis 255    schraeg     7    16 /  16.0 /  22
+   bergauf +3 bis 5       gerade      5     3 /  12.0 /  24
+   bergauf +3 bis 5       schraeg     9    12 /  24.0 /  32
+   bergauf +6 bis 10      gerade      7     6 /  12.0 /  28
+   bergauf +6 bis 10      schraeg    12    12 /  21.5 /  32
+   eben (0)               gerade   2118     2 /   9.0 /  44
+   eben (0)               schraeg   771     9 /  12.0 /  27
+Art 44 (118 Schritte) - Takte je Schritt: Anzahl, kleinster / mittlerer (Median) / groesster
+   eben (0)               gerade     80     2 /  12.0 /  32
+   eben (0)               schraeg    38    12 /  12.0 /  26
+Art 52 (133 Schritte) - Takte je Schritt: Anzahl, kleinster / mittlerer (Median) / groesster
+   eben (0)               gerade    102     3 /   5.0 /  16
+   eben (0)               schraeg    31    10 /  10.0 /  16
+Art 57 (156 Schritte) - Takte je Schritt: Anzahl, kleinster / mittlerer (Median) / groesster
+   bergab -11 bis 20      gerade      1    10 /  10.0 /  10
+   bergab -21 bis 255     gerade      4     5 /  22.5 /  62
+   bergauf +21 bis 255    gerade      3     9 /  15.0 /  18
+   eben (0)               gerade    118     5 /  18.5 /  73
+   eben (0)               schraeg    30    10 /  15.0 /  75
+Art 62 (335 Schritte) - Takte je Schritt: Anzahl, kleinster / mittlerer (Median) / groesster
+   bergab -21 bis 255     gerade      1    14 /  14.0 /  14
+   bergauf +21 bis 255    gerade      1     2 /   2.0 /   2
+   eben (0)               gerade    268     2 /  14.0 /  20
+   eben (0)               schraeg    65    14 /  16.0 /  18
+Art 63 (118 Schritte) - Takte je Schritt: Anzahl, kleinster / mittlerer (Median) / groesster
+   eben (0)               gerade     79     3 /  24.0 /  29
+   eben (0)               schraeg    39    24 /  24.0 /  30
+Art 64 (257 Schritte) - Takte je Schritt: Anzahl, kleinster / mittlerer (Median) / groesster
+   bergab -21 bis 255     schraeg     1    16 /  16.0 /  16
+   bergauf +21 bis 255    schraeg     1    16 /  16.0 /  16
+   eben (0)               gerade    199     3 /  16.0 /  37
+   eben (0)               schraeg    56    12 /  16.0 /  27
+Art 73 (983 Schritte) - Takte je Schritt: Anzahl, kleinster / mittlerer (Median) / groesster
+   bergab -11 bis 20      gerade      3    14 /  14.0 /  15
+   bergab -21 bis 255     gerade      4     2 /   2.5 /  16
+   bergab -21 bis 255     schraeg     5    16 /  16.0 /  16
+   bergab -6 bis 10       gerade      3    16 /  16.0 /  18
+   bergauf +1 bis 2       gerade      8    16 /  30.5 /  48
+   bergauf +11 bis 20     schraeg     2    47 /  47.5 /  48
+   bergauf +21 bis 255    gerade      4     2 /   2.5 /  16
+   bergauf +21 bis 255    schraeg     6    16 /  16.0 /  18
+   bergauf +3 bis 5       gerade      4    16 /  16.0 /  16
+   bergauf +3 bis 5       schraeg     3    40 /  40.0 /  41
+   bergauf +6 bis 10      gerade      4    31 /  38.5 /  40
+   eben (0)               gerade    700     2 /  16.0 /  43
+   eben (0)               schraeg   237    16 /  16.0 /  40

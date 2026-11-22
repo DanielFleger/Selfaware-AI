@@ -562,3 +562,28 @@ und her treten, habe ich am Bildschirm nicht gesehen - gezaehlt sind Befehle, ni
 Offen (Reihenfolge nach dem, was den naechsten Lauf aufhaelt): (1) Hang-Tempo - jeder Lauf haelt nach rund 21 s Spielzeit am selben Hang;
 (2) Sicht eines gehenden Schuetzen - 22 von 30 Gefahrenmeldungen; (3) lange Takte ohne Plan (73 Aufrufe, 1,7 s) und die restlichen Plaene
 (54 Aufrufe, 3,6 s) - eigener Rechen-Thread; (4) Pruefstand, Ton am Kern, Ursache 218, "kein Plan" je Takt (22 Plaene).
+
+### Hang-Tempo - Zwischenstand (22.11. 23:19, Daniel 23:15 "Ja, Hang-Tempo"); NICHT gebaut, Nutzungsgrenze erreicht
+
+Gemessen und gelesen, noch nichts im Kern geaendert:
+- Hoehen der ganzen Karte aus dem angehaltenen Spiel (Takt 2203, 160.000 Felder, eben = 8):
+  data/research/hangtempo_20261122/wegkarte_messlauf137_t2203.txt.
+- Schritte je Hoehenunterschied aus den Spuren von Messlauf 136 und 137 (python data/research/hangtempo_20261122/hangtempo_aus_spur.py
+  <wegkarte> <spur> <spur>, Ausgabe hangtempo_messlauf136_137.txt). Anders als tempo_aus_spur.py ohne die Obergrenze von 40 Takten.
+  Assassine (73): eben 16 Takte je Feld (937 Schritte), bergauf +6 bis 10 gerade 31-40 (4 Schritte), +3 bis 5 schraeg 40-41 (3),
+  +11 bis 20 schraeg 47-48 (2). Speertraeger (24): eben 9-12, bergauf +6 bis 10 schraeg 12-32, Median 21,5 (12 Schritte).
+  Bogenschuetze (22): bergauf +6 bis 10 gerade Median 18 (60 Schritte), +11 bis 20 Median 24 (17). Bergab nicht langsamer.
+  Grenze: wenige Schritte je Klasse; Werte von 2-3 Takten sind Zeilen aus anderem Anlass (Zustandswechsel, Mauern/Treppen), nicht bereinigt.
+- Regel des Spiels gelesen (Export reference/functions/0052f7e0.json, calculateUnitMovementSpeed; Bewegung in 00579300.json updateUnits):
+  ein Schritt alle (berechnetes Tempo + Zustands-Tempo + Verzoegerung + 1) Takte. Alle 8 Takte (in Gebaeuden alle 4) gleicht das Spiel die
+  Hoehe der Einheit an die ihres Feldes an und setzt den Zuschlag: Rueckstand 1 -> +0 (Hoehe +1), 2-3 -> +1 (+2), 4-7 -> +3 (+3),
+  8-11 -> +4 (+4), 12-16 -> +5 (+4), ab 17 kein Zuschlag (Hoehe springt: Mauern, Treppen). Bergab kein Zuschlag. Dazu Zuschlaege fuer
+  Gelaende-Bits der LogicLayer (0x200000: +2; 0x20000000/0x40000000 mit negativeHeight: +3 bis +6) - welche Felder das sind, nicht gemessen.
+  Abgelesen, nicht im Spiel gegengeprueft.
+- Der Kern liest je Einheit schon feinx/feiny (Ort in Achtelfeldern), gelaendehoehe und tempo (welt.rs).
+
+Vorschlag fuer den Bau (offen, Daniel entscheidet):
+1. Waechter "kein Fortschritt": festhaengend ist, wer neu_nach Takte seinen Ort in Achtelfeldern nicht aendert (feinx/feiny) - das gilt
+   an jedem Hang ohne eigenes Zeitmodell.
+2. Plan: Laufzeit je Feld nach der Spielregel (Nachbau der Stufen oben), geprueft an den gemessenen Schritten (Assassine 201:
+   37, 41, 47, 47 Takte); erst danach in die Wegkosten.
