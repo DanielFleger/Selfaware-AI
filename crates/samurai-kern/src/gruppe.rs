@@ -3146,6 +3146,27 @@ mod tests {
         assert_eq!(rust.join(" "), python, "Kern und Python waehlen verschieden");
     }
 
+    /// Kern 133 Messung (Daniel 22.11. 19:24 "mach minimales grid"): Rechenzeit derselben echten Runde je Rastergroesse. Ausfuehren:
+    /// cargo test --release rasterzeit -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn rasterzeit_probe42_kern133() {
+        for z in [4, 2, 1] {
+            let (mut w, karte, lage, m, haupt, _) = fixture(include_str!("../tests/daten/gruppe_probe42_t1769.txt"));
+            w.zelle = z;
+            let mut zeiten = Vec::new();
+            let mut text = String::new();
+            for _ in 0..3 {
+                let t0 = std::time::Instant::now();
+                let mut r = Rechner::neu(&karte, &w, &lage, 2);
+                let p = r.planen(&m, haupt);
+                zeiten.push(t0.elapsed().as_secs_f64() * 1000.0);
+                text = p.first().map(|x| x.text()).unwrap_or_default();
+            }
+            eprintln!("RASTER {}: {:.1} / {:.1} / {:.1} ms - {}", z, zeiten[0], zeiten[1], zeiten[2], &text[..text.len().min(160)]);
+        }
+    }
+
     #[test]
     fn gebaeudeangriff_ohne_zielgebaeude_folgt_und_nachschieben_geht_nie_zurueck() {
         // Probe 47 Takt 2922: Laufziel aufs Gebaeude (223, 304), Zielgebaeude 0

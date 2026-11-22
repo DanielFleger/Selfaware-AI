@@ -157,3 +157,9 @@ DLL: ucp/modules/villagestudio-0.1.0/samurai_kern_129.dll (Instanz team-liga). K
   sicher_warten und fuer die Angriffskette. Test verwundeter_meidet_feuer_kern132 (2.860 Leben meidet, 12.500 laeuft), Negativlauf rot;
   Python-Test treffer_je_art_geht_an_den_kern_kern132. Grenze: die Angriffsketten-Stelle hat keinen eigenen Test (gleicher Baustein
   kette_fuer_verwundeten); fuer Armbrust (23), arab. Bogen (70) usw. fehlen Messpaare - dort keine Zeile, keine Wirkung.
+
+## Daniel 19:24 (6 Punkte: "1. mach minimales grid 2. dann mache das mit allen 3. dann lese und messe 4. mache 5. Mache 6. danach teste alles")
+- Punkt 1 gemessen 19:2x (cargo test --release rasterzeit -- --ignored, echte Runde Probe 42 Takt 1769, 6 Koepfe, je 3 Laeufe):
+  Raster 4: 9,5-10,2 ms je Plan; Raster 2: 36,6-37,9 ms; Raster 1: 167,5-179,2 ms. Raster 2 und 1 waehlen dasselbe Ziel und denselben
+  Sammelpunkt (171,253). Im Lauf 131 (Raster 4): Plan Mittel 6,3 ms / hoechstens 12,8 ms, Verteilung Mittel 8,6 ms / hoechstens 170 ms
+  (bis 18 Planungen je Takt) - mit Raster 1 rund das 17-Fache, Verteilung um 3 s je Takt. Entscheidung bei Daniel.
