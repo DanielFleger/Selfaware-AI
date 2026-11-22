@@ -1589,10 +1589,18 @@ impl Gruppe {
         let mut ohne_ziel = Vec::new();
         for m in alle {
             let gefahr = r.sammel_gefahr(&[], m.1) || r.brand_an(m.1) > 0.0;
+            // Kern 119 (eigene Pruefung 22.11.2026): ein Mitglied, das weder auf sein Ziel zielt noch laeuft noch kaempft, seit es seinen Befehl
+            // vor mindestens nachsehen Takten bekam, ist untaetig - der Befehl ging verloren oder das Ziel ist weg aus der Sicht. Dann wird neu
+            // gewaehlt und gegeben (vorher: dieselbe Wahl kam nie wieder, das Mitglied stand)
+            let e = welt.einheiten.iter().find(|e| e.nr == m.0);
+            let untaetig = |z: i32| {
+                e.is_some_and(|e| e.zieleinheit as i32 != z && e.nahziel as i32 != z && !matches!(e.zustand as i32, haende::LAEUFT | haende::KAMPF_EINHEIT))
+                    && gegeben.get(&m.0).is_some_and(|(_, t)| tick - t >= werte.nachsehen)
+            };
             if let Some(&(z, stand, t)) = auftrag.get(&m.0) {
                 let ziel = ziele.iter().find(|x| x.0 == z);
                 let stand_gut = ziel.is_some_and(|x| luft(stand, x.2) <= werte.fern) && *sicher.entry(stand).or_insert_with(|| r.feld_frei_sicher(stand));
-                if !gefahr && stand_gut && tick - t < werte.neu_nach {
+                if !gefahr && stand_gut && tick - t < werte.neu_nach && !untaetig(z) {
                     continue; // die Wahl gilt weiter
                 }
             }
@@ -1614,7 +1622,7 @@ impl Gruppe {
             let neu = auftrag.get(&m.0).map(|a| (a.0, a.1)) != Some((x.0, stand));
             auftrag.insert(m.0, (x.0, stand, tick));
             let angriff = Auftrag { art: ANGRIFF_EINHEIT, a: x.0, b: 0 };
-            let schon = !neu && !gefahr && gegeben.get(&m.0).is_some_and(|(k, _)| k.last() == Some(&angriff));
+            let schon = !neu && !gefahr && !untaetig(x.0) && gegeben.get(&m.0).is_some_and(|(k, _)| k.last() == Some(&angriff));
             if schon {
                 continue;
             }
@@ -4694,6 +4702,27 @@ sammel_abstand 25
         let frei = g.frei();
         let (neu, _, _, _) = g.verteilen(&welt, &karte, &frei, &HashSet::new(), 10, 4);
         assert!(neu.is_empty());
+    }
+
+    /// Kern 119: ein untaetiger Fernkaempfer bekommt seinen Befehl nach nachsehen Takten neu - einer, der zielt, nicht
+    #[test]
+    fn untaetiger_fernkaempfer_bekommt_den_befehl_neu_kern119() {
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let w = Werte::lesen(&(werte_text() + "fern 40\neigen 99\ngold 99 10\n")).unwrap();
+        let mut welt = Welt::neu();
+        let ich = Einheit { nr: 10, besitzer: 2, typ: 99, x: 100, y: 100, leben: 2500, zustand: 1, ..Default::default() };
+        let ziel = Einheit { nr: 20, besitzer: 1, typ: 22, x: 120, y: 100, leben: 2500, zustand: 1, ..Default::default() };
+        welt.einheiten = vec![ich, ziel];
+        let mut g = Gruppe::neu(w, 0, 99, 2, 5);
+        let (b1, l1) = g.takt(&welt, &karte, 1);
+        assert!(b1.iter().any(|x| x.0 == 10), "erster Befehl {:?}", l1);
+        let (b2, _) = g.takt(&welt, &karte, 5);
+        assert!(b2.is_empty(), "vor nachsehen Takten nichts neu");
+        let (b3, _) = g.takt(&welt, &karte, 21);
+        assert!(b3.iter().any(|x| x.0 == 10 && x.1.last() == Some(&Auftrag { art: ANGRIFF_EINHEIT, a: 20, b: 0 })), "untaetig: neu gegeben");
+        welt.einheiten[0].zieleinheit = 20; // zielt jetzt auf das Ziel
+        let (b4, _) = g.takt(&welt, &karte, 45);
+        assert!(b4.is_empty(), "wer zielt, bekommt nichts neu");
     }
 
     /// Kern 118 (Lauf 111: 20 von 56 Truppen gaben mit ihrem ersten eigenen Plan auf): der Verteiler bildet eine Truppe nur, wenn auch ihr
