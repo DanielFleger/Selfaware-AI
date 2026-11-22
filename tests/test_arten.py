@@ -21,6 +21,14 @@ def test_moench_bekommt_die_nahkampf_module():
     assert 37 in A.gruppe_arten()
 
 
+def test_tunnelgraeber_ist_nahkaempfer_mit_tunnel():
+    # Daniel 22.11.2026 16:45 "tunneler sind literllay ganau wie jede andere nahkampfeinheit nur dass sie zusätzlich noch einen tunnel bauen können"
+    m = namen(A.module(5))
+    assert any(x.startswith("Nahkampf") for x in m), m
+    assert any("Tunnel" in x for x in m), m
+    assert 5 in A.gruppe_arten()
+
+
 def test_jede_kampfart_hat_module_oder_eine_luecke_mit_grund():
     for t in A.alle():
         e = A.eigenschaften(t)

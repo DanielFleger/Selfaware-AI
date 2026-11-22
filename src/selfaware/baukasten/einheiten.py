@@ -22,6 +22,9 @@ class Art:
     waren: tuple  # Waffen und Ruestung fuer die Kaserne
     rollen: frozenset
     kampf: str  # nah, fern, geraet
+    # was die Art zusaetzlich kann (Daniel 22.11.2026 16:45 "tunneler sind literllay ganau wie jede andere nahkampfeinheit nur dass sie
+    # zusätzlich noch einen tunnel bauen können")
+    zusatz: tuple = ()
 
 
 ARTEN = {
@@ -47,7 +50,8 @@ ARTEN = {
         # sind wir eh noch zu frueh").
         Art(29, "Leitertraeger", "gilde", None, (), ALLE, "geraet"),
         Art(30, "Ingenieur", "gilde", None, (), ALLE, "geraet"),
-        Art(5, "Tunnelgraeber", "gilde", None, (), ALLE, "geraet"),
+        # Daniel 22.11.2026 16:45: Nahkaempfer wie jeder andere, dazu der Tunnel (vorher "geraet")
+        Art(5, "Tunnelgraeber", "gilde", None, (), ALLE, "nah", ("tunnel",)),
         Art(37, "Moench", "kathedrale", None, (), ALLE, "nah"),
         Art(70, "Arabischer Bogenschuetze", "soeldnerposten", 60, (), ALLE, "fern"),
         Art(71, "Sklave", "soeldnerposten", 5, (), ALLE, "nah"),

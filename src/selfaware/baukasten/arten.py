@@ -8,8 +8,9 @@ Jede Eigenschaft kommt aus ihrer Quelle, keine Art steht hier fest in einer List
   Name           data/research/enums_einheit_gebaeude.txt (aus dem Spiel exportiert)
   Kaempfer       sicht.WAEHLBAR - Arten, die ein Spieler auswaehlen und befehlen kann
   Fernkampf      spielwerte.ERFASSEN_FERN - gemessene Erfassen-Reichweite (S9, 08.11.2026)
-  Belagerung     Name UT_S_* oder ein Werkzeug-Name (Leiter, Ingenieur, Tunnelgraeber) - kein eigener Kampf
+  Belagerung     Kampfart "geraet" im Einheiten-Katalog (einheiten.ARTEN: Leiter, Ingenieur), sonst Name UT_S_* - kein eigener Kampf
   Nahkampf       Kaempfer ohne Fernkampf, ohne Belagerung, nicht der Lord (den fuehrt die Lordwache)
+  Zusatz         was eine Art dazu kann (einheiten.Art.zusatz, z. B. Tunnelgraeber: Tunnel - Daniel 22.11.2026 16:45)
   Sonderregeln   gruppenplan.ZUENDER (L132), gruppenplan.UNSICHTBAR (L75), gruppenplan.MIT (Kern 79, gleich schnell gemessen)
   Gold, Tempo    gruppenplan.GOLD (aus dem Spiel gelesen), spielwerte.takte_je_feld (gemessen oder Ersatz - steht dabei)
 Daraus: module(typ) - welche Module die Art im Kern hat -, gruppe_arten() - welche Arten der Kern als Gruppe fuehrt (raid.GRUPPE_ARTEN).
@@ -20,14 +21,15 @@ import os
 import re
 
 from selfaware import workspace
+from selfaware.baukasten import einheiten as EH
 from selfaware.baukasten import gruppenplan as GP
 from selfaware.services import sicht as SI
 from selfaware.services import spielwerte as SW
 
 ENUMS = os.path.join(workspace.DATA, "enums_einheit_gebaeude.txt")
-# Werkzeug-Arten ohne eigenen Kampf: der Name sagt es (Leiter traegt, Ingenieur baut, Tunnelgraeber graebt)
-WERKZEUG_NAMEN = ("UT_E_LADDER", "UT_E_ENGINEER", "UT_TUNNELER")
 LORD_NAME = "UT_LORD"
+# Zusatz-Faehigkeiten: Name im Blatt - einen eigenen Teil im Kern hat noch keine
+ZUSATZ = {"tunnel": "Zusatz: Tunnel graben (im Kern noch kein eigener Teil)"}
 
 # Module, die jede Kern-Gruppe hat (gruppe.rs), mit dem Kern, der sie gebaut hat
 GEMEINSAM = (
@@ -76,7 +78,9 @@ def eigenschaften(typ, namen=None):
     name = namen.get(typ, "unbekannt")
     kaempfer = typ in SI.WAEHLBAR
     reich = SW.ERFASSEN_FERN.get(typ)
-    belagerung = name.startswith("UT_S_") or name in WERKZEUG_NAMEN
+    # Daniel 22.11.2026 16:45: der Name entscheidet nicht (vorher galten Tunnelgraeber nach dem Namen als Werkzeug) - die Kampfart im Katalog
+    katalog = EH.ARTEN.get(typ)
+    belagerung = katalog.kampf == "geraet" if katalog is not None else name.startswith("UT_S_")
     ist_lord = name == LORD_NAME
     nah = kaempfer and reich is None and not belagerung and not ist_lord
     return {
@@ -87,6 +91,7 @@ def eigenschaften(typ, namen=None):
         "nah": nah,
         "belagerung": belagerung,
         "lord": ist_lord,
+        "zusatz": tuple(katalog.zusatz) if katalog is not None else (),
         "zuender": typ in GP.ZUENDER,
         "unsichtbar": typ in GP.UNSICHTBAR,
         "mit_in": mitlaeufer().get(typ),
@@ -108,6 +113,8 @@ def module(typ, e=None):
         m.append(("Unsichtbar bis ein bewaffneter Feind nah ist", "Kern 65"))
     if e["mit_in"] is not None:
         m.append(("Laeuft in der Welle der Art %d mit" % e["mit_in"], "Kern 79"))
+    for z in e["zusatz"]:
+        m.append((ZUSATZ.get(z, "Zusatz: %s" % z), "Daniel 22.11.2026 16:45"))
     return m
 
 
