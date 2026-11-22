@@ -145,3 +145,7 @@ Nicht angefasst: Lordwache, Belagerung. Kein Lauf ohne Daniels Ja.
 - 22.11. 17:33-17:38 Lauf 125 (Kern 125): bis Takt 10522 kein Sofort-Abbruch mehr (jede aufgegebene Truppe hatte >= 3 eigene Plaene). Halt Takt
   10522: Tod Bogenschuetze 195 im Nahkampf - Kern 117 gab in Gefahr jeden Takt einen neuen Befehl (222 in ~220 Takten), das Durchsetzen
   begann nie, die Vorhersage wuchs mit -> Kern 126 (29717441). Lauf 125 beendet (alter Kern).
+- 22.11. 17:40-17:47 Lauf 126 (Kern 126): Halt Takt 6664 - Assassine 224 von zwei Bogenschuetzen getroffen, Plan sagte 0 (unsichtbar). Bogenschuetze
+  189 stand bei genau 160 Feinmass (Spielformel), Luftlinie 20,1. Daniel 17:43 "sichtlinien messen nicht luftlinie ... jeden takt" -> Kern 127
+  (501247b2): abstand_fein, bleibt beschossen bis die Sichtlinie bricht, Neuplanung jeden Takt bei Aenderung. Offen: Backlog SRE P15 sagt
+  "Fussschuetzen decken nicht auf", sicht.py (17.10.) zaehlt sie als Aufdecker - Lauf 126 passt zu sicht.py, nicht geklaert (Frage an Daniel).
