@@ -136,3 +136,7 @@ Nicht angefasst: Lordwache, Belagerung. Kein Lauf ohne Daniels Ja.
 - 22.11. 17:2x Punkt 4, Ursache gefunden: in Lauf 121 gaben 26 von 41 Truppen auf, 19 mit dem ersten eigenen Plan - der Verteiler sah die
   Schuetzen nur des Takts (sie fehlen der Liste einzelne Takte), die Hauptgruppe merkt sie sich 2 Takte. Kern 123 (Verteiler + Truppe mit dem
   Gedaechtnis der Gruppe, eine Stelle truppe_aus). Damit ist auch erklaert, warum Kern 118 (Probe) in Lauf 121 nichts fand: die Probe war frisch.
+- 22.11. 17:19-17:27 Lauf 123 (Kern 123): bis Takt 9103 ohne Halt des Kerns bis auf einen - Speertraeger 217 bekam beim Rueckzug ohne Plan einen
+  Pfeil (3000), "der Plan [] sagte 0" -> Kern 124 (c2aa60c2): ohne Plan sagt der Weg-Schaden voraus. Wache: Tod nicht befehlbarer Einheiten
+  nur Hinweis (Daniel 17:21 "Ja, weiterlaufen"). 4 Zeilen "uneins" bei Takt 7356 (Einheit 215, Truppe "kein Plan") - Vermutung: 215 fehlte der
+  Liste in diesem Takt; nicht geprueft. Lauf 123 beendet (alter Kern).
