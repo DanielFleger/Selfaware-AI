@@ -29,7 +29,11 @@ from selfaware.services import spielwerte as SW
 ENUMS = os.path.join(workspace.DATA, "enums_einheit_gebaeude.txt")
 LORD_NAME = "UT_LORD"
 # Zusatz-Faehigkeiten: Name im Blatt - einen eigenen Teil im Kern hat noch keine
-ZUSATZ = {"tunnel": "Zusatz: Tunnel graben (im Kern noch kein eigener Teil)"}
+ZUSATZ = {
+    "tunnel": "Zusatz: Tunnel graben (im Kern noch kein eigener Teil)",
+    "leiter": "Zusatz: Leiter an Burgmauern anlegen (im Kern noch kein eigener Teil)",
+    "graben": "Zusatz: Burggraben ausheben (im Kern noch kein eigener Teil)",
+}
 
 # Module, die jede Kern-Gruppe hat (gruppe.rs), mit dem Kern, der sie gebaut hat
 GEMEINSAM = (
@@ -118,6 +122,12 @@ def module(typ, e=None):
     return m
 
 
+def zusatz(typ, e=None):
+    """[(Faehigkeit, Quelle)] einer Art, die der Kern nicht fuehrt - was sie trotzdem kann (Leiter, Graben)."""
+    e = e or eigenschaften(typ)
+    return [(ZUSATZ.get(z, "Zusatz: %s" % z), "Daniel 22.11.2026 16:45/16:50") for z in e["zusatz"]]
+
+
 def luecke(typ, e=None):
     """Warum der Kern die Art (noch) nicht fuehrt - None, wenn er sie fuehrt."""
     e = e or eigenschaften(typ)
@@ -126,7 +136,7 @@ def luecke(typ, e=None):
     if e["lord"]:
         return "der Lord - ihn fuehrt die Lordwache"
     if e["belagerung"]:
-        return "Belagerung/Werkzeug - noch kein eigener Teil im Kern"
+        return "kaempft nicht (Daniel 22.11.2026 16:50) - Belagerung/Werkzeug, noch kein eigener Teil im Kern"
     if not e["kaempfer"]:
         return "kein Kaempfer (nicht waehlbar)"
     return "keine Eigenschaft bekannt"

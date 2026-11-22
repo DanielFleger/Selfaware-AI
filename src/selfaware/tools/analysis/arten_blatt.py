@@ -71,6 +71,7 @@ def bericht(ordner, frage=None, rat=None):
         e = A.eigenschaften(t)
         sr = ", ".join(x for x, an in (("zündet an", e["zuender"]), ("unsichtbar", e["unsichtbar"]),
                                        ("läuft mit Art %s" % e["mit_in"], e["mit_in"] is not None), ("Lord", e["lord"])) if an)
+        sr = ", ".join(x for x in [sr] + [z for z, _ in A.zusatz(t, e)] if x)
         z2 += "<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>" % (
             _e(art_text(t)), "ja" if e["nah"] else "", _e(e["fern"] or ""), "ja" if e["belagerung"] else "", _e(sr),
             _e(e["gold"] if e["gold"] is not None else "nicht gemessen"),

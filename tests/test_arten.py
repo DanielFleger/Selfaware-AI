@@ -29,13 +29,22 @@ def test_tunnelgraeber_ist_nahkaempfer_mit_tunnel():
     assert 5 in A.gruppe_arten()
 
 
+def test_leitertraeger_und_ingenieur_kaempfen_nicht_haben_aber_ihren_zusatz():
+    # Daniel 22.11.2026 16:50 "leiternträger und ingenieur können nicht kämpfen ingenieur können aber noch burggraben ausheben und leiterträger
+    # [legen] leiter an burgmauern"
+    for t, wort in ((29, "Leiter"), (30, "Burggraben")):
+        assert A.module(t) == [] and t not in A.gruppe_arten()
+        assert A.luecke(t).startswith("kaempft nicht")
+        assert any(wort in x for x in namen(A.zusatz(t))), (t, A.zusatz(t))
+
+
 def test_jede_kampfart_hat_module_oder_eine_luecke_mit_grund():
     for t in A.alle():
         e = A.eigenschaften(t)
         if e["kaempfer"]:
             assert A.module(t) or A.luecke(t), t
     assert A.luecke(A.lord()).startswith("der Lord")
-    assert A.luecke(39).startswith("Belagerung")  # UT_S_CATAPULT
+    assert A.luecke(39).startswith("kaempft nicht")  # UT_S_CATAPULT
     g = A.gruppe_arten()
     assert 55 not in g and 71 not in g, "Lord fuehrt die Lordwache, Sklaven laufen mit den Speertraegern"
     assert {22, 24, 73, 74} <= set(g)
