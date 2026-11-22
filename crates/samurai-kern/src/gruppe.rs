@@ -1740,7 +1740,28 @@ impl Gruppe {
             while n <= pool.len() && planungen < budget {
                 planungen += 1;
                 let mut r = Rechner::neu(karte, &self.werte, &lage, self.spieler);
+                let weiter = |n: usize, len: usize| if n < 4 { n + 1 } else if n * 2 > len && n < len { len } else { n * 2 };
                 if let Some(p) = r.schafft_ohne_verlust(&pool[..n], Ziel::Gebaeude(nr)) {
+                    // Kern 118 (Lauf 111, 22.11.2026: 56 von 81 Truppen gaben auf, 20 davon mit ihrem allerersten eigenen Plan - Takt 2810 verteilte
+                    // Speertraeger 215 auf Ziel 88 mit Schaden 2832, Sammelpunkt (266, 274); die Truppe rechnete im Takt 2811 Schaden 19668,
+                    // Sammelpunkt (286, 274), tot): eine Rechnung auf beiden Seiten - die Truppe rechnet ihren ersten Plan hier schon, mit ihrem
+                    // eigenen Weg (takt); sagt er Tote, wird sie nicht gebildet. Beide Ergebnisse und beide Startorte stehen im Protokoll, damit der
+                    // naechste Lauf zeigt, woher der Unterschied kommt
+                    let ids: HashSet<i32> = pool[..n].iter().map(|m| m.0).collect();
+                    let mut probe = Gruppe::neu(self.werte.clone(), nr, self.typ, self.spieler, self.auftraggeber);
+                    probe.truppe = true;
+                    probe.nur = Some(ids.clone());
+                    let _ = probe.takt(welt, karte, tick);
+                    if probe.erledigt {
+                        let mut nrs: Vec<i32> = ids.iter().copied().collect();
+                        nrs.sort_unstable();
+                        let jetzt: Vec<(i32, i32)> = nrs.iter().filter_map(|nr| welt.einheiten.iter().find(|e| e.nr == *nr).map(|e| (e.x, e.y))).collect();
+                        log.push(format!("Verteiler und Truppe uneins - Ziel {} mit {:?}: Verteiler (Orte {:?}) {} | Truppe (Orte {:?}) {}", nr, nrs,
+                                         pool[..n].iter().map(|m| m.1).collect::<Vec<_>>(), p.text(), jetzt,
+                                         probe.plan.as_ref().map_or("kein Plan".to_string(), |q| q.text())));
+                        n = weiter(n, pool.len());
+                        continue;
+                    }
                     let truppe: Vec<_> = pool.drain(..n).collect();
                     log.push(format!("verteilt: Ziel {} (Schutz {} Schuetzen) - {} Mitglieder {:?}: {}", nr, schutz, n,
                                      truppe.iter().map(|m| m.0).collect::<Vec<_>>(), p.text()));
@@ -1748,7 +1769,7 @@ impl Gruppe {
                     geschafft = true;
                     break;
                 }
-                n = if n < 4 { n + 1 } else if n * 2 > pool.len() && n < pool.len() { pool.len() } else { n * 2 };
+                n = weiter(n, pool.len());
             }
             let _ = geschafft;
         }
@@ -4673,6 +4694,30 @@ sammel_abstand 25
         let frei = g.frei();
         let (neu, _, _, _) = g.verteilen(&welt, &karte, &frei, &HashSet::new(), 10, 4);
         assert!(neu.is_empty());
+    }
+
+    /// Kern 118 (Lauf 111: 20 von 56 Truppen gaben mit ihrem ersten eigenen Plan auf): der Verteiler bildet eine Truppe nur, wenn auch ihr
+    /// eigener erster Plan ohne Tote aufgeht. Beispiel einer Abweichung: der Verteiler kennt das Mitglied noch an seinem alten Ort (vor dem
+    /// Bogenschuetzen), im Spiel steht es schon dahinter - von dort fuehrt jeder Weg durchs Feuer
+    #[test]
+    fn verteiler_und_truppe_rechnen_gleich_kern118() {
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let mut welt = Welt::neu();
+        welt.gebaeude = vec![Gebaeude { nr: 32, besitzer: 1, typ: 32, x: 100, y: 40, leben: 100, ..Default::default() }];
+        welt.einheiten = vec![speer(10, 100, 60)];
+        let mut g = Gruppe::neu(werte(), 0, 24, 2, 5);
+        let _ = g.takt(&welt, &karte, 1); // die Hauptgruppe kennt 10 bei (100, 60), 20 Felder vor dem Ziel, kein Feuer
+        let frei = g.frei();
+        let (neu, _, _, _) = g.verteilen(&welt, &karte, &frei, &HashSet::new(), 10, 2);
+        assert_eq!(neu.len(), 1, "Vorbedingung: ohne Feuer wird die Truppe gebildet");
+        // jetzt steht 10 im Spiel 140 Felder weiter, zwischen ihm und dem Ziel ein dichter Ring Bogenschuetzen
+        welt.einheiten = vec![speer(10, 100, 200)];
+        for (i, x) in (60..=140).step_by(8).enumerate() {
+            welt.einheiten.push(bogen(50 + i as i32, x, 130));
+        }
+        let (neu2, log2, _, _) = g.verteilen(&welt, &karte, &frei, &HashSet::new(), 10, 3);
+        assert!(neu2.is_empty(), "die Truppe rechnet von ihrem echten Ort: Tote - keine Truppe {:?}", log2);
+        assert!(log2.iter().any(|l| l.contains("Verteiler und Truppe uneins")), "beide Rechnungen im Protokoll {:?}", log2);
     }
 
     /// Kern 95: der Arbeiter des Zielgebaeudes verteidigt es (auch ausser Reichweite), und der Standplatz meidet Nahkaempfer
