@@ -91,3 +91,13 @@ Gold, Eichung) kommen schon aus Quellen (`gruppenplan.werte_text`). Artenlisten 
 Nicht angefasst: Waechter/Rollen (Verteidigung) - gemessen Lauf 111: ROLLEN gab bis zu 3 von 19 Kandidaten "verteidigen", auch
 Kern-Arten (zwei Chefs möglich); das ist eine Frage an Daniel, kein stiller Umbau. Belagerung bekommt noch keinen Art-Teil (Lücke im Blatt).
 Risiken: Fernkämpfer im Kern statt im Vorstoß verlieren dessen Zickzack-Ausweichen (Schalter ausweichen, Standard aus) - im Blatt genannt.
+- 22.11. 16:4x: Punkt 5+3 gebaut - Kern 117 (ca59024a, Fernkampf-Teil je Mitglied, Test kern117 mit Dummy-Art 99), Steckbrief
+  baukasten/arten.py (a5493cc6: GRUPPE_ARTEN = 14 Arten statt 2, Vorstoss/Reiter geben Kern-Arten ab, tests/test_arten.py), Blatt
+  DD-Berichte/SAI/SAI_2026-11-22_module_je_art.html (6e97dd0a). Kleinkram: sicherer_ort entfernt (24deb1d4).
+- Punkt 4 gemessen (Lauf 111 Kern-Protokoll, Episoden je Truppe): 81 Truppen, 56 gaben auf, 19 fertig, 6 offen; 20 der 56 gaben mit ihrem
+  ersten eigenen Plan auf - der Verteiler rechnete fuer dasselbe Ziel 5-7 x weniger Schaden (Takt 2810/2811, Ziel 88: 2832 gegen 19668).
+  Gebaut: Kern 118 (7054e151) - der Verteiler bildet eine Truppe nur, wenn ihr eigener erster Plan ohne Tote aufgeht, und schreibt bei
+  Widerspruch beide Rechnungen samt Startorten ins Protokoll. Ursache des Unterschieds NICHT gefunden (Startort, Schuetzen, Werte im
+  Code gleich) - der naechste Lauf zeigt sie in den Zeilen "Verteiler und Truppe uneins". Die uebrigen 36 Abbrueche kommen nach
+  Lageaenderungen; seit Kern 116 gehen deren Mitglieder sofort an die Hauptgruppe.
+- Offen, Frage an Daniel: Verteidigung (Waechter-Rollen gegen Kern-Arten). Kein Lauf ohne Daniels Ja.
