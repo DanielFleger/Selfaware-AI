@@ -1,0 +1,72 @@
+SCHATTEN Huette Nord Schuetzen O15          Koepfe 1: | R4 Stand (98, 98) Feuer 0.0 Platz 21.3 Gruppe 0.0 Rest 12500 (5 ms) | R1 Stand (99, 100) Feuer 0.0 Platz 25.6 Gruppe 0.0 Rest 12500 (40 ms) | bestes Kantenfeld 0.0
+SCHATTEN Huette Nord Schuetzen O15          Koepfe 3: | R4 Stand (98, 98) Feuer 0.0 Platz 63.9 Gruppe 0.0 Rest 37500 (7 ms) | R1 Stand (99, 100) Feuer 0.0 Platz 76.7 Gruppe 0.0 Rest 37500 (36 ms) | bestes Kantenfeld 0.0
+SCHATTEN Huette Nord Schuetzen O15          Koepfe 7: | R4 Stand (98, 98) Feuer 0.0 Platz 149.1 Gruppe 0.0 Rest 87500 (5 ms) | R1 Stand (99, 101) Feuer 0.0 Platz 191.4 Gruppe 0.0 Rest 87500 (28 ms) | bestes Kantenfeld 0.0
+SCHATTEN Huette Nord Schuetzen O30          Koepfe 1: | R4 Stand (98, 98) Feuer 0.0 Platz 25.2 Gruppe 0.0 Rest 12500 (6 ms) | R1 Stand (99, 100) Feuer 0.0 Platz 28.8 Gruppe 0.0 Rest 12500 (34 ms) | bestes Kantenfeld 0.0
+SCHATTEN Huette Nord Schuetzen O30          Koepfe 3: | R4 Stand (98, 98) Feuer 0.0 Platz 75.6 Gruppe 0.0 Rest 37500 (6 ms) | R1 Stand (99, 100) Feuer 0.0 Platz 86.3 Gruppe 0.0 Rest 37500 (32 ms) | bestes Kantenfeld 0.0
+SCHATTEN Huette Nord Schuetzen O30          Koepfe 7: | R4 Stand (98, 102) Feuer 0.0 Platz 203.8 Gruppe 0.0 Rest 87500 (5 ms) | R1 Stand (99, 101) Feuer 0.0 Platz 206.3 Gruppe 0.0 Rest 87500 (30 ms) | bestes Kantenfeld 0.0
+SCHATTEN Huette Nord Schuetzen O15+N15      Koepfe 1: | R4 kein Plan | R1 Stand (99, 104) Feuer 0.0 Platz 71.0 Gruppe 0.0 Rest -9100 (76 ms) | bestes Kantenfeld 0.0
+SCHATTEN Huette Nord Schuetzen O15+N15      Koepfe 3: | R4 kein Plan | R1 Stand (99, 103) Feuer 0.0 Platz 207.7 Gruppe 0.0 Rest 15900 (64 ms) | bestes Kantenfeld 0.0
+SCHATTEN Huette Nord Schuetzen O15+N15      Koepfe 7: | R4 Stand (98, 98) Feuer 60.0 Platz 472.2 Gruppe 60.0 Rest 54260 (11 ms) | R1 Stand (104, 99) Feuer 120.0 Platz 616.3 Gruppe 120.0 Rest 39785 (63 ms) | bestes Kantenfeld 0.0
+SCHATTEN Huette Nord Schuetzen O15+W15      Koepfe 1: | R4 kein Plan | R1 kein Plan
+SCHATTEN Huette Nord Schuetzen O15+W15      Koepfe 3: | R4 Stand (98, 98) Feuer 60.0 Platz 199.2 Gruppe 60.0 Rest 10710 (15 ms) | R1 Stand (99, 100) Feuer 60.0 Platz 200.2 Gruppe 60.0 Rest 9990 (83 ms) | bestes Kantenfeld 60.0
+SCHATTEN Huette Nord Schuetzen O15+W15      Koepfe 7: | R4 Stand (98, 98) Feuer 60.0 Platz 464.7 Gruppe 60.0 Rest 61770 (14 ms) | R1 Stand (99, 101) Feuer 60.0 Platz 484.6 Gruppe 60.0 Rest 62130 (73 ms) | bestes Kantenfeld 60.0
+SCHATTEN Huette Nord Schuetzen NO20         Koepfe 1: | R4 Stand (98, 106) Feuer 0.0 Platz 15.6 Gruppe 0.0 Rest 12500 (5 ms) | R1 Stand (99, 101) Feuer 0.0 Platz 22.7 Gruppe 0.0 Rest 12500 (31 ms) | bestes Kantenfeld 0.0
+SCHATTEN Huette Nord Schuetzen NO20         Koepfe 3: | R4 Stand (98, 106) Feuer 0.0 Platz 46.9 Gruppe 0.0 Rest 37500 (4 ms) | R1 Stand (99, 102) Feuer 0.0 Platz 59.6 Gruppe 0.0 Rest 37500 (26 ms) | bestes Kantenfeld 0.0
+SCHATTEN Huette Nord Schuetzen NO20         Koepfe 7: | R4 Stand (98, 106) Feuer 0.0 Platz 109.3 Gruppe 0.0 Rest 87500 (4 ms) | R1 Stand (99, 104) Feuer 0.0 Platz 129.2 Gruppe 0.0 Rest 87500 (15 ms) | bestes Kantenfeld 0.0
+SCHATTEN Huette Nord Schuetzen O15+N15+W15  Koepfe 1: | R4 kein Plan | R1 kein Plan
+SCHATTEN Huette Nord Schuetzen O15+N15+W15  Koepfe 3: | R4 kein Plan | R1 kein Plan
+SCHATTEN Huette Nord Schuetzen O15+N15+W15  Koepfe 7: | R4 Stand (106, 102) Feuer 120.0 Platz 805.2 Gruppe 120.0 Rest 30350 (25 ms) | R1 Stand (99, 101) Feuer 60.0 Platz 760.5 Gruppe 120.0 Rest 20100 (147 ms) | bestes Kantenfeld 60.0
+SCHATTEN Huette Ost  Schuetzen O15          Koepfe 1: | R4 Stand (98, 102) Feuer 0.0 Platz 32.3 Gruppe 0.0 Rest 12500 (5 ms) | R1 Stand (99, 99) Feuer 0.0 Platz 34.1 Gruppe 0.0 Rest 12500 (32 ms) | bestes Kantenfeld 0.0
+SCHATTEN Huette Ost  Schuetzen O15          Koepfe 3: | R4 Stand (98, 102) Feuer 0.0 Platz 96.9 Gruppe 0.0 Rest 37500 (4 ms) | R1 Stand (99, 99) Feuer 0.0 Platz 102.2 Gruppe 0.0 Rest 37500 (28 ms) | bestes Kantenfeld 0.0
+SCHATTEN Huette Ost  Schuetzen O15          Koepfe 7: | R4 Stand (98, 102) Feuer 0.0 Platz 226.2 Gruppe 0.0 Rest 87500 (4 ms) | R1 Stand (99, 100) Feuer 0.0 Platz 238.6 Gruppe 0.0 Rest 87500 (24 ms) | bestes Kantenfeld 0.0
+SCHATTEN Huette Ost  Schuetzen O30          Koepfe 1: | R4 Stand (98, 102) Feuer 0.0 Platz 37.3 Gruppe 0.0 Rest 12500 (5 ms) | R1 Stand (99, 99) Feuer 0.0 Platz 38.3 Gruppe 0.0 Rest 12500 (34 ms) | bestes Kantenfeld 0.0
+SCHATTEN Huette Ost  Schuetzen O30          Koepfe 3: | R4 Stand (98, 102) Feuer 0.0 Platz 111.8 Gruppe 0.0 Rest 37500 (5 ms) | R1 Stand (99, 99) Feuer 0.0 Platz 115.0 Gruppe 0.0 Rest 37500 (32 ms) | bestes Kantenfeld 0.0
+SCHATTEN Huette Ost  Schuetzen O30          Koepfe 7: | R4 Stand (98, 102) Feuer 0.0 Platz 260.9 Gruppe 0.0 Rest 87500 (5 ms) | R1 Stand (99, 101) Feuer 0.0 Platz 268.4 Gruppe 0.0 Rest 87500 (30 ms) | bestes Kantenfeld 0.0
+SCHATTEN Huette Ost  Schuetzen O15+N15      Koepfe 1: | R4 kein Plan | R1 Stand (99, 104) Feuer 0.0 Platz 71.0 Gruppe 0.0 Rest -9820 (75 ms) | bestes Kantenfeld 0.0
+SCHATTEN Huette Ost  Schuetzen O15+N15      Koepfe 3: | R4 kein Plan | R1 kein Plan
+SCHATTEN Huette Ost  Schuetzen O15+N15      Koepfe 7: | R4 Stand (106, 106) Feuer 60.0 Platz 452.3 Gruppe 60.0 Rest 54260 (10 ms) | R1 Stand (104, 104) Feuer 60.0 Platz 459.8 Gruppe 60.0 Rest 49580 (63 ms) | bestes Kantenfeld 0.0
+SCHATTEN Huette Ost  Schuetzen O15+W15      Koepfe 1: | R4 kein Plan | R1 kein Plan
+SCHATTEN Huette Ost  Schuetzen O15+W15      Koepfe 3: | R4 Stand (98, 102) Feuer 60.0 Platz 253.5 Gruppe 60.0 Rest 10710 (15 ms) | R1 Stand (99, 99) Feuer 60.0 Platz 252.4 Gruppe 60.0 Rest 9990 (77 ms) | bestes Kantenfeld 0.0
+SCHATTEN Huette Ost  Schuetzen O15+W15      Koepfe 7: | R4 Stand (98, 102) Feuer 60.0 Platz 591.5 Gruppe 60.0 Rest 61770 (14 ms) | R1 Stand (99, 100) Feuer 60.0 Platz 589.0 Gruppe 60.0 Rest 62130 (69 ms) | bestes Kantenfeld 0.0
+SCHATTEN Huette Ost  Schuetzen NO20         Koepfe 1: | R4 Stand (98, 106) Feuer 0.0 Platz 11.7 Gruppe 0.0 Rest 12500 (5 ms) | R1 Stand (99, 101) Feuer 0.0 Platz 30.9 Gruppe 0.0 Rest 12500 (33 ms) | bestes Kantenfeld 0.0
+SCHATTEN Huette Ost  Schuetzen NO20         Koepfe 3: | R4 Stand (98, 106) Feuer 0.0 Platz 35.1 Gruppe 0.0 Rest 37500 (4 ms) | R1 Stand (99, 102) Feuer 0.0 Platz 79.9 Gruppe 0.0 Rest 37500 (28 ms) | bestes Kantenfeld 0.0
+SCHATTEN Huette Ost  Schuetzen NO20         Koepfe 7: | R4 Stand (98, 106) Feuer 0.0 Platz 82.0 Gruppe 0.0 Rest 87500 (4 ms) | R1 Stand (99, 104) Feuer 0.0 Platz 129.2 Gruppe 0.0 Rest 87500 (17 ms) | bestes Kantenfeld 0.0
+SCHATTEN Huette Ost  Schuetzen O15+N15+W15  Koepfe 1: | R4 kein Plan | R1 kein Plan
+SCHATTEN Huette Ost  Schuetzen O15+N15+W15  Koepfe 3: | R4 kein Plan | R1 kein Plan
+SCHATTEN Huette Ost  Schuetzen O15+N15+W15  Koepfe 7: | R4 Stand (106, 106) Feuer 120.0 Platz 713.3 Gruppe 120.0 Rest 18800 (25 ms) | R1 Stand (99, 100) Feuer 120.0 Platz 909.6 Gruppe 120.0 Rest 14340 (144 ms) | bestes Kantenfeld 60.0
+SCHATTEN Huette Sued Schuetzen O15          Koepfe 1: | R4 Stand (98, 102) Feuer 0.0 Platz 23.8 Gruppe 0.0 Rest 12500 (5 ms) | R1 Stand (99, 100) Feuer 0.0 Platz 33.7 Gruppe 0.0 Rest 12500 (33 ms) | bestes Kantenfeld 0.0
+SCHATTEN Huette Sued Schuetzen O15          Koepfe 3: | R4 Stand (98, 102) Feuer 0.0 Platz 71.4 Gruppe 0.0 Rest 37500 (4 ms) | R1 Stand (99, 100) Feuer 0.0 Platz 101.2 Gruppe 0.0 Rest 37500 (29 ms) | bestes Kantenfeld 0.0
+SCHATTEN Huette Sued Schuetzen O15          Koepfe 7: | R4 Stand (98, 102) Feuer 0.0 Platz 166.5 Gruppe 0.0 Rest 87500 (4 ms) | R1 Stand (99, 101) Feuer 0.0 Platz 211.2 Gruppe 0.0 Rest 87500 (24 ms) | bestes Kantenfeld 0.0
+SCHATTEN Huette Sued Schuetzen O30          Koepfe 1: | R4 Stand (98, 102) Feuer 0.0 Platz 26.3 Gruppe 0.0 Rest 12500 (6 ms) | R1 Stand (99, 100) Feuer 0.0 Platz 35.5 Gruppe 0.0 Rest 12500 (35 ms) | bestes Kantenfeld 0.0
+SCHATTEN Huette Sued Schuetzen O30          Koepfe 3: | R4 Stand (98, 102) Feuer 0.0 Platz 78.8 Gruppe 0.0 Rest 37500 (6 ms) | R1 Stand (99, 100) Feuer 0.0 Platz 106.5 Gruppe 0.0 Rest 37500 (33 ms) | bestes Kantenfeld 0.0
+SCHATTEN Huette Sued Schuetzen O30          Koepfe 7: | R4 Stand (98, 102) Feuer 0.0 Platz 183.9 Gruppe 0.0 Rest 87500 (5 ms) | R1 Stand (99, 101) Feuer 0.0 Platz 223.7 Gruppe 0.0 Rest 87500 (30 ms) | bestes Kantenfeld 0.0
+SCHATTEN Huette Sued Schuetzen O15+N15      Koepfe 1: | R4 kein Plan | R1 Stand (99, 104) Feuer 0.0 Platz 63.2 Gruppe 0.0 Rest -4780 (77 ms) | bestes Kantenfeld 0.0
+SCHATTEN Huette Sued Schuetzen O15+N15      Koepfe 3: | R4 kein Plan | R1 kein Plan
+SCHATTEN Huette Sued Schuetzen O15+N15      Koepfe 7: | R4 Stand (98, 102) Feuer 60.0 Platz 472.2 Gruppe 60.0 Rest 52340 (11 ms) | R1 Stand (99, 101) Feuer 60.0 Platz 531.8 Gruppe 60.0 Rest 54500 (63 ms) | bestes Kantenfeld 0.0
+SCHATTEN Huette Sued Schuetzen O15+W15      Koepfe 1: | R4 kein Plan | R1 kein Plan
+SCHATTEN Huette Sued Schuetzen O15+W15      Koepfe 3: | R4 Stand (106, 102) Feuer 60.0 Platz 209.8 Gruppe 60.0 Rest 13590 (15 ms) | R1 Stand (99, 100) Feuer 60.0 Platz 238.6 Gruppe 60.0 Rest 10710 (88 ms) | bestes Kantenfeld 60.0
+SCHATTEN Huette Sued Schuetzen O15+W15      Koepfe 7: | R4 Stand (98, 102) Feuer 60.0 Platz 484.6 Gruppe 60.0 Rest 61770 (15 ms) | R1 Stand (99, 101) Feuer 60.0 Platz 516.9 Gruppe 60.0 Rest 62850 (73 ms) | bestes Kantenfeld 60.0
+SCHATTEN Huette Sued Schuetzen NO20         Koepfe 1: | R4 Stand (98, 106) Feuer 0.0 Platz 20.9 Gruppe 0.0 Rest 12500 (5 ms) | R1 Stand (99, 101) Feuer 0.0 Platz 37.6 Gruppe 0.0 Rest 12500 (34 ms) | bestes Kantenfeld 0.0
+SCHATTEN Huette Sued Schuetzen NO20         Koepfe 3: | R4 Stand (98, 106) Feuer 0.0 Platz 62.8 Gruppe 0.0 Rest 37500 (5 ms) | R1 Stand (99, 102) Feuer 0.0 Platz 103.3 Gruppe 0.0 Rest 37500 (28 ms) | bestes Kantenfeld 0.0
+SCHATTEN Huette Sued Schuetzen NO20         Koepfe 7: | R4 Stand (98, 106) Feuer 0.0 Platz 146.6 Gruppe 0.0 Rest 87500 (4 ms) | R1 Stand (99, 104) Feuer 0.0 Platz 198.8 Gruppe 0.0 Rest 87500 (17 ms) | bestes Kantenfeld 0.0
+SCHATTEN Huette Sued Schuetzen O15+N15+W15  Koepfe 1: | R4 kein Plan | R1 kein Plan
+SCHATTEN Huette Sued Schuetzen O15+N15+W15  Koepfe 3: | R4 kein Plan | R1 kein Plan
+SCHATTEN Huette Sued Schuetzen O15+N15+W15  Koepfe 7: | R4 Stand (98, 102) Feuer 120.0 Platz 790.3 Gruppe 120.0 Rest 16080 (28 ms) | R1 Stand (99, 101) Feuer 120.0 Platz 837.5 Gruppe 120.0 Rest 14340 (146 ms) | bestes Kantenfeld 60.0
+SCHATTEN Huette West Schuetzen O15          Koepfe 1: | R4 kein Plan | R1 Stand (99, 100) Feuer 0.0 Platz 39.4 Gruppe 0.0 Rest 12500 (33 ms) | bestes Kantenfeld 0.0
+SCHATTEN Huette West Schuetzen O15          Koepfe 3: | R4 Stand (106, 98) Feuer 60.0 Platz 163.0 Gruppe 60.0 Rest 19350 (5 ms) | R1 Stand (99, 100) Feuer 0.0 Platz 118.2 Gruppe 0.0 Rest 37500 (30 ms) | bestes Kantenfeld 0.0
+SCHATTEN Huette West Schuetzen O15          Koepfe 7: | R4 Stand (106, 98) Feuer 60.0 Platz 380.2 Gruppe 60.0 Rest 71850 (5 ms) | R1 Stand (99, 102) Feuer 0.0 Platz 275.9 Gruppe 0.0 Rest 87500 (28 ms) | bestes Kantenfeld 0.0
+SCHATTEN Huette West Schuetzen O30          Koepfe 1: | R4 kein Plan | R1 Stand (99, 102) Feuer 0.0 Platz 42.2 Gruppe 0.0 Rest 12500 (35 ms) | bestes Kantenfeld 0.0
+SCHATTEN Huette West Schuetzen O30          Koepfe 3: | R4 Stand (106, 98) Feuer 60.0 Platz 163.0 Gruppe 60.0 Rest 13590 (7 ms) | R1 Stand (99, 102) Feuer 0.0 Platz 126.7 Gruppe 0.0 Rest 37500 (32 ms) | bestes Kantenfeld 0.0
+SCHATTEN Huette West Schuetzen O30          Koepfe 7: | R4 Stand (98, 98) Feuer 60.0 Platz 280.8 Gruppe 60.0 Rest 71763 (6 ms) | R1 Stand (99, 102) Feuer 0.0 Platz 295.7 Gruppe 60.0 Rest 74643 (34 ms) | bestes Kantenfeld 0.0
+SCHATTEN Huette West Schuetzen O15+N15      Koepfe 1: | R4 kein Plan | R1 Stand (99, 104) Feuer 0.0 Platz 61.1 Gruppe 0.0 Rest -4780 (81 ms) | bestes Kantenfeld 0.0
+SCHATTEN Huette West Schuetzen O15+N15      Koepfe 3: | R4 kein Plan | R1 Stand (99, 104) Feuer 0.0 Platz 183.2 Gruppe 0.0 Rest 20220 (67 ms) | bestes Kantenfeld 0.0
+SCHATTEN Huette West Schuetzen O15+N15      Koepfe 7: | R4 Stand (102, 106) Feuer 60.0 Platz 489.6 Gruppe 60.0 Rest 55220 (12 ms) | R1 Stand (99, 102) Feuer 60.0 Platz 484.6 Gruppe 60.0 Rest 54500 (62 ms) | bestes Kantenfeld 0.0
+SCHATTEN Huette West Schuetzen O15+W15      Koepfe 1: | R4 kein Plan | R1 kein Plan
+SCHATTEN Huette West Schuetzen O15+W15      Koepfe 3: | R4 Stand (106, 102) Feuer 60.0 Platz 254.6 Gruppe 60.0 Rest 10710 (16 ms) | R1 Stand (99, 100) Feuer 0.0 Platz 250.3 Gruppe 60.0 Rest 9990 (80 ms) | bestes Kantenfeld 0.0
+SCHATTEN Huette West Schuetzen O15+W15      Koepfe 7: | R4 Stand (106, 102) Feuer 60.0 Platz 594.0 Gruppe 60.0 Rest 61770 (15 ms) | R1 Stand (99, 102) Feuer 0.0 Platz 584.0 Gruppe 60.0 Rest 62130 (72 ms) | bestes Kantenfeld 0.0
+SCHATTEN Huette West Schuetzen NO20         Koepfe 1: | R4 Stand (98, 106) Feuer 0.0 Platz 17.0 Gruppe 0.0 Rest 12500 (5 ms) | R1 Stand (99, 102) Feuer 0.0 Platz 29.5 Gruppe 0.0 Rest 12500 (32 ms) | bestes Kantenfeld 0.0
+SCHATTEN Huette West Schuetzen NO20         Koepfe 3: | R4 Stand (98, 106) Feuer 0.0 Platz 51.1 Gruppe 0.0 Rest 37500 (5 ms) | R1 Stand (99, 102) Feuer 0.0 Platz 88.4 Gruppe 0.0 Rest 37500 (27 ms) | bestes Kantenfeld 0.0
+SCHATTEN Huette West Schuetzen NO20         Koepfe 7: | R4 Stand (98, 106) Feuer 0.0 Platz 119.3 Gruppe 0.0 Rest 87500 (4 ms) | R1 Stand (99, 104) Feuer 0.0 Platz 174.0 Gruppe 0.0 Rest 87500 (18 ms) | bestes Kantenfeld 0.0
+SCHATTEN Huette West Schuetzen O15+N15+W15  Koepfe 1: | R4 kein Plan | R1 kein Plan
+SCHATTEN Huette West Schuetzen O15+N15+W15  Koepfe 3: | R4 kein Plan | R1 kein Plan
+SCHATTEN Huette West Schuetzen O15+N15+W15  Koepfe 7: | R4 Stand (98, 98) Feuer 180.0 Platz 902.1 Gruppe 180.0 Rest 16710 (27 ms) | R1 Stand (99, 102) Feuer 60.0 Platz 792.8 Gruppe 120.0 Rest 19520 (157 ms) | bestes Kantenfeld 60.0

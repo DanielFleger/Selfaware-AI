@@ -1,0 +1,3 @@
+test gruppe::tests::platz_der_gruppe_reicht_ueber_die_schattenkante_kern134 ... FAILED
+test result: FAILED. 144 passed; 1 failed; 3 ignored; 0 measured; 0 filtered out; finished in 0.14s
+Zweiter Negativlauf (Platz = ganzes dicht_r-Quadrat statt der n naechsten Felder): gruppe_greift_von_der_seite_an_die_kein_schuetze_sieht FAILED (Stand (202, 198) Feuer 60)

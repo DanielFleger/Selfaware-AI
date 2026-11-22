@@ -188,3 +188,24 @@ DLL: ucp/modules/villagestudio-0.1.0/samurai_kern_129.dll (Instanz team-liga). K
   drumherum steht im Feuer (Pruefer-Fund 4 bestaetigt, Vorhersage 2 bestaetigt). Zeit je Plan: Raster 4 Mittel 4,1 / max 11 ms,
   Raster 1 Mittel 46,8 / max 146 ms (Vorhersage 3 bestaetigt).
   Folge: Raster 1 allein macht die Gruppe nicht sicherer; der Stand muss nach dem Feuer ueber den ganzen Platzbedarf gewaehlt werden.
+
+## Kern 134 - Feuer am Platz der Gruppe (22.11.2026, Daniel 19:54 "Ja, so bauen")
+
+Gebaut: `feuer_platz` (gruppe.rs) - der Stand kostet das Feuer aller Schuetzen, die eines der n naechsten begehbaren Felder um den Stand
+sehen (n = Koepfe, bei gleichem Abstand die weniger beschossenen). Gilt in der Wegsuche (Arbeit am Ziel) und in `simulieren`.
+Erster Versuch mit dem ganzen dicht_r-Quadrat brach `gruppe_greift_von_der_seite_an_die_kein_schuetze_sieht` (das Quadrat hat 2 Felder
+Sammel-Rand und reicht ueber die Schattenkante: jede Seite sah gleich viel Feuer) - verworfen.
+Annahme, UNGEMESSEN: die Koepfe stehen so dicht um ihren Stand. Im Sandkasten nachzumessen (offen).
+
+Tests: 145 gruen (`cargo test --release`), neu `platz_der_gruppe_reicht_ueber_die_schattenkante_kern134`; Negativlaeufe in
+`data/research/sichtformel_20261122/negativlauf_kern134.txt` (n = 1 -> neuer Test rot; Quadrat -> Seiten-Test rot).
+
+Schatten-Vergleich neu (`cargo test --release schatten_vergleich -- --ignored --nocapture`, 72 Lagen, Rechner ohne Spiel), Ergebnis
+`schatten_vergleich_ergebnis_kern134.txt`, gezaehlt mit `python auswerten_schatten.py <datei>`:
+- Feuer fuer die Gruppe nach Kern-134-Modell: Raster 1 besser in 4, schlechter in 1, gleich in 45 Lagen; Summe 1.320 gegen 1.500 (Raster 4).
+- Rest-Leben des besten Plans (das, was der Plan selbst optimiert): Raster 1 besser 10, schlechter 10, gleich 30; Summe +1,2 %.
+- Plaene gefunden: Raster 1 in 58, Raster 4 in 50 Lagen. Rechenzeit je Lage im Mittel 51,1 ms gegen 8,7 ms (etwa 6-fach).
+- Altes Mass (Feuer gemittelt ueber das dicht_r-Quadrat): Raster 1 schlechter in 40 von 50 - dieses Mass zaehlt den Sammel-Rand mit.
+- Raster 1 schlechter trotz feinerem Raster, z. B. Huette Nord, Schuetzen O15+N15, 7 Koepfe: Stand (104, 99) Feuer 120, Rest 39.785
+  gegen Raster 4 Stand (98, 98) Feuer 60, Rest 54.260. Ursache offen: die Wegsuche bewertet mit `kosten`, der Plan mit `simulieren` -
+  zwei verschiedene Rechnungen (Vermutung, nicht gemessen).

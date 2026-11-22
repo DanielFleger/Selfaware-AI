@@ -614,6 +614,38 @@ impl<'a, K: Karte> Rechner<'a, K> {
         s
     }
 
+    /// Kern 134 (Schatten-Vergleich 22.11.: der Stand war ein Schattenfeld, die Gruppe drumherum stand in 37 von 50 Lagen mehr im Feuer;
+    /// Daniel 19:54 "Ja, so bauen"): Feuer auf die Gruppe, die bei p ihren Platz braucht: so viele begehbare Felder, wie sie Koepfe
+    /// hat, die naechsten um p (bei gleichem Abstand die weniger beschossenen). Nicht der ganze dicht_r-Umkreis - der hat 2 Felder Rand
+    /// fuers Sammeln und reicht ueber die Schattenkante (Test gruppe_greift_von_der_seite_an_die_kein_schuetze_sieht: mit dem Quadrat
+    /// sah jede Seite gleich viel Feuer). Jeder Schuetze, der eines dieser Felder sieht, zaehlt einmal.
+    /// Annahme, UNGEMESSEN: die Koepfe stehen so dicht um ihren Stand (im Sandkasten nachzumessen)
+    fn feuer_platz(&mut self, tot: &[i32], p: (i32, i32)) -> f64 {
+        let n = self.koepfe.round().max(1.0) as usize;
+        let r = Self::dicht_r(self.w, n);
+        let mut felder: Vec<(f64, i32, (i32, i32))> = Vec::new();
+        for dy in -r..=r {
+            for dx in -r..=r {
+                let q = (p.0 + dx, p.1 + dy);
+                if self.karte.link(q.0, q.1) == 0 {
+                    continue;
+                }
+                felder.push((self.feuer_an(tot, q, None), dx.abs().max(dy.abs()), q));
+            }
+        }
+        felder.sort_by(|a, b| a.1.cmp(&b.1).then(a.0.total_cmp(&b.0)));
+        let mut je: HashMap<i32, f64> = HashMap::new();
+        for &(_, _, q) in felder.iter().take(n) {
+            for &(nr, d) in self.quellen_von(q).iter() {
+                if tot.binary_search(&nr).is_err() {
+                    let e = je.entry(nr).or_insert(0.0);
+                    *e = e.max(d);
+                }
+            }
+        }
+        je.values().fold(0.0, |a, b| a + b)
+    }
+
     /// Kern 65: Brand in der Zelle des Feldes p - Schaden je Takt an der ganzen Gruppe (jeder Kopf brennt). Die Zelle brennt, sobald ein
     /// Feld darin brennt: nur die Mitte zu pruefen liess den Weg die Ecke des Brandes anschneiden (Test brand_ist_feuer_je_feld_kern65)
     /// Kern 102: Brand nach dem eigenen Anzuenden eines Gebaeudeziels - jeder Kopf, FEUER_R Felder lang (0 ohne zuenden oder brand)
@@ -862,7 +894,7 @@ impl<'a, K: Karte> Rechner<'a, K> {
                     // am Ziel: die Gruppe steht auf c und arbeitet dort
                     let m = self.mitte(c);
                     // Kern 95: auch Nahkaempfer am Standplatz (vorher nur Feuer und Brand - die Gruppe stand auf der Seite der Arbeiter)
-                    d + (self.feuer_an(tot, m, None) * self.w.steht() + self.brand_an(m) + self.nah_an(tot, m)) * arbeit + self.zeitwert * tz + EPS
+                    d + (self.feuer_platz(tot, m) * self.w.steht() + self.brand_an(m) + self.nah_an(tot, m)) * arbeit + self.zeitwert * tz + EPS // Kern 134
                 } else {
                     d + (k + self.zeitwert) * tz + EPS
                 };
@@ -987,7 +1019,7 @@ impl<'a, K: Karte> Rechner<'a, K> {
                 .filter(|(nr, o)| !self.mitglieder_nr.contains(nr) && (o.0 - stand.0).abs().max((o.1 - stand.1).abs()) <= self.w.sammel_r)
                 .count() as f64;
             let anteil = self.koepfe / (self.koepfe + helfer);
-            schaden += (self.feuer_an(&tot, stand, None) * self.w.steht() * anteil + self.brand_an(stand)) * arbeit;
+            schaden += (self.feuer_platz(&tot, stand) * self.w.steht() * anteil + self.brand_an(stand)) * arbeit; // Kern 134: ganzer Platz
             // Kern 102: Sklaven zuenden das Gebaeude an - jeder Kopf am Stand brennt, bis er FEUER_R Felder weg ist
             let zuend = self.zuend_schaden(k);
             schaden += zuend;
@@ -3251,7 +3283,9 @@ mod tests {
                                 best = best.min(r.feuer_an(&[], (x, y), None));
                             }
                         }
-                        zeile += &format!(" | R{} Stand {:?} Feuer {:.1} Platz {:.1} ({:.0} ms)", z, stand, r.feuer_an(&[], stand, None), platz, ms);
+                        // Kern 134: dazu das Feuer, das der Kern selbst fuer die Gruppe am Stand rechnet (die n naechsten Felder)
+                        let gruppe = r.feuer_platz(&[], stand);
+                        zeile += &format!(" | R{} Stand {:?} Feuer {:.1} Platz {:.1} Gruppe {:.1} Rest {:.0} ({:.0} ms)", z, stand, r.feuer_an(&[], stand, None), platz, gruppe, p[0].rest, ms);
                         if z == 1 {
                             zeile += &format!(" | bestes Kantenfeld {:.1}", best);
                         }
@@ -3562,6 +3596,35 @@ mod tests {
         let n = p[0].folge.iter().filter(|z| matches!(z, Ziel::Einheit(_))).count();
         eprintln!("12 dichte Schuetzen: {} Folgen in {:.1} ms, bester mit {} Schuetzen zuerst: {}", p.len(), ms, n, p[0].text());
         assert!(p[0].fall.is_some(), "{}", p[0].text());
+    }
+
+    #[test]
+    fn platz_der_gruppe_reicht_ueber_die_schattenkante_kern134() {
+        // Kern 134 (Schatten-Vergleich 22.11.: der Stand war ein Schattenfeld, die Gruppe drumherum stand im Feuer): Aufbau wie
+        // gruppe_greift_von_der_seite_an_die_kein_schuetze_sieht - Schatten links des Speichers nur in den Reihen 200..203. Am Feld
+        // (198, 203) steht ein Kopf im Schatten; sieben Koepfe brauchen auch ein Feld der Reihe 204, und die sieht der Schuetze.
+        let text = werte_text().replace("schuetze 22 40", "schuetze 22 100").replace("band 22 45 60", "band 22 101 60");
+        let w = Werte::lesen(&text).unwrap();
+        let mut geb = HashMap::new();
+        let mut wand = HashSet::new();
+        for x in 200..204 {
+            for y in 200..204 {
+                geb.insert((x, y), 7);
+                wand.insert((x, y));
+            }
+        }
+        let karte = Test { geb, wand };
+        let mut welt = Welt::neu();
+        welt.einheiten = vec![speer(10, 150, 150), bogen(50, 260, 202)];
+        welt.gebaeude = vec![Gebaeude { nr: 7, besitzer: 1, typ: 19, x: 200, y: 200, leben: 300, ..Default::default() }];
+        let lage = Gruppe::lage_aus(&welt, &w, 2);
+        let mut r = Rechner::neu(&karte, &w, &lage, 2);
+        assert!(r.feuer_an(&[], (198, 203), None) == 0.0 && r.feuer_an(&[], (198, 204), None) > 0.0, "Aufbau: Schattenkante bei Reihe 204");
+        r.koepfe = 1.0;
+        assert_eq!(r.feuer_platz(&[], (198, 203)), 0.0, "ein Kopf steht im Schatten");
+        r.koepfe = 7.0;
+        assert!(r.feuer_platz(&[], (198, 203)) > 0.0, "sieben Koepfe stehen auch in Reihe 204");
+        assert_eq!(r.feuer_platz(&[], (198, 201)), 0.0, "mitten im Schatten passen sieben Koepfe");
     }
 
     #[test]
