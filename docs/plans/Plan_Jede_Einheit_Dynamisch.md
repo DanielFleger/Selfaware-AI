@@ -142,3 +142,6 @@ Nicht angefasst: Lordwache, Belagerung. Kein Lauf ohne Daniels Ja.
   Liste in diesem Takt; nicht geprueft. Lauf 123 beendet (alter Kern).
 - 22.11. 17:28-17:33 Lauf 124 (Kern 124): Halt Takt 5974 - Speertraeger 215 kam aus aufgegebener Truppe in die Reserve, stand zwischen drei
   zuschlagenden Arbeitern; die Reserve kannte keine Gefahr und keine Vorhersage -> Kern 125 (bb5ab153). Lauf 124 beendet (alter Kern).
+- 22.11. 17:33-17:38 Lauf 125 (Kern 125): bis Takt 10522 kein Sofort-Abbruch mehr (jede aufgegebene Truppe hatte >= 3 eigene Plaene). Halt Takt
+  10522: Tod Bogenschuetze 195 im Nahkampf - Kern 117 gab in Gefahr jeden Takt einen neuen Befehl (222 in ~220 Takten), das Durchsetzen
+  begann nie, die Vorhersage wuchs mit -> Kern 126 (29717441). Lauf 125 beendet (alter Kern).
