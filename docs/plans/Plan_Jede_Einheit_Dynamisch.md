@@ -140,3 +140,5 @@ Nicht angefasst: Lordwache, Belagerung. Kein Lauf ohne Daniels Ja.
   Pfeil (3000), "der Plan [] sagte 0" -> Kern 124 (c2aa60c2): ohne Plan sagt der Weg-Schaden voraus. Wache: Tod nicht befehlbarer Einheiten
   nur Hinweis (Daniel 17:21 "Ja, weiterlaufen"). 4 Zeilen "uneins" bei Takt 7356 (Einheit 215, Truppe "kein Plan") - Vermutung: 215 fehlte der
   Liste in diesem Takt; nicht geprueft. Lauf 123 beendet (alter Kern).
+- 22.11. 17:28-17:33 Lauf 124 (Kern 124): Halt Takt 5974 - Speertraeger 215 kam aus aufgegebener Truppe in die Reserve, stand zwischen drei
+  zuschlagenden Arbeitern; die Reserve kannte keine Gefahr und keine Vorhersage -> Kern 125 (bb5ab153). Lauf 124 beendet (alter Kern).
