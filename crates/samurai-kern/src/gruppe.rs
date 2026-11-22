@@ -499,7 +499,11 @@ impl<'a, K: Karte> Rechner<'a, K> {
                 || self.lage.melder.iter().any(|m| (((m.0 - p.0).pow(2) + (m.1 - p.1).pow(2)) as f64) <= s2);
             for i in 0..if gesehen { self.lage.schuetzen.len() } else { 0 } {
                 let sch = self.lage.schuetzen[i];
-                let Some(&(r, _)) = self.w.schuetze.get(&sch.typ) else { continue };
+                let Some((r, baender)) = self.w.schuetze.get(&sch.typ) else { continue };
+                // Kern 111 (Lauf 109 Takt 5864 und Lauf 110 Takt 8368: Speertraeger 213 bekam 3000 aus 42 bzw. 45 Feldern, der Plan rechnete
+                // bis 40; gemessen 22.11. in 4 Mio. Spurzeilen: 691 von 729 echten Pfeiltreffern bis 40 Felder, 21 aus 40-45, 17 weiter): die
+                // Gefahr reicht bis zum aeussersten Band (sicht.BAENDER, Bogen 45) - ein Schuetze, der schon zielt, schiesst dort weiter
+                let r = baender.iter().map(|b| b.0).fold(*r, f64::max);
                 let d2 = ((sch.ort.0 - p.0).pow(2) + (sch.ort.1 - p.1).pow(2)) as f64;
                 if d2 > r * r {
                     continue;
@@ -3437,7 +3441,8 @@ wild 45
     #[test]
     fn lernen_ausweichziel_und_sammelpunkt_pruefen_kern73() {
         let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
-        let w = || Werte::lesen(&(werte_text() + "sammel_abstand 25
+        // Kern 111: die Lage dieses Tests liegt an der alten Grenze von 40 Feldern - das Band bleibt hier bei 40 (es geht ums Lernen)
+        let w = || Werte::lesen(&(werte_text().replace("band 22 45 60", "band 22 40 60") + "sammel_abstand 25
 ")).unwrap();
         // (1) Lernen: zwei Speertraeger gehen los, der Plan sagt einen Rest voraus; beide sterben
         let mut welt = Welt::neu();
@@ -3755,7 +3760,8 @@ gefahr 22 44
     #[test]
     fn gelernte_eichung_gilt_in_der_naechsten_partie_kern82() {
         let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
-        let w = || Werte::lesen(&(werte_text() + "sammel_abstand 25
+        // Kern 111: die Lage dieses Tests liegt an der alten Grenze von 40 Feldern - das Band bleibt hier bei 40 (es geht ums Lernen)
+        let w = || Werte::lesen(&(werte_text().replace("band 22 45 60", "band 22 40 60") + "sammel_abstand 25
 ")).unwrap();
         let mut welt = Welt::neu();
         welt.einheiten = vec![speer(10, 100, 100), speer(11, 100, 101), bogen(50, 215, 215)];
@@ -4321,6 +4327,21 @@ nah_reichweite 25
             }
         }
         assert_eq!(erzwungen, Some(true), "der neue Weg geht erzwungen raus");
+    }
+
+    /// Kern 111 (Lauf 109/110: Treffer aus 42-45 Feldern, der Plan rechnete bis 40): Feuer zaehlt bis zum aeussersten Band
+    #[test]
+    fn schuetzengefahr_bis_zum_aeussersten_band_kern111() {
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let w = Werte::lesen(&(werte_text() + "schuetze 22 40
+band 22 45 9.3
+")).unwrap();
+        let mut welt = Welt::neu();
+        welt.einheiten = vec![Einheit { nr: 184, besitzer: 1, typ: 22, x: 100, y: 100, leben: 10000, zustand: 1, ..Default::default() }];
+        let lage = Gruppe::lage_aus(&welt, &w, 2);
+        let mut r = Rechner::neu(&karte, &w, &lage, 2);
+        assert!(r.feuer_an(&[], (143, 100), None) > 0.0, "43 Felder: im Band bis 45");
+        assert_eq!(r.feuer_an(&[], (146, 100), None), 0.0, "46 Felder: ausserhalb");
     }
 
     /// Kern 95: der Arbeiter des Zielgebaeudes verteidigt es (auch ausser Reichweite), und der Standplatz meidet Nahkaempfer
