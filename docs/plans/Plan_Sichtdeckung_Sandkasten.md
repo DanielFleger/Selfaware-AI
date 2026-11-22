@@ -34,3 +34,8 @@ computeLineOfSightDistance vergleicht Hoehen: `targetHeight + 0x36 < height`, re
 ## Grenzen / offen
 - Ob `setze` und Bauen im Editor fuer zwei Spieler gehen, ist vor dem ersten Versuch zu pruefen (shc.py editor/setze, bauen.py).
 - Kein echter Lauf ohne Daniels Ja; der Sandkasten ist der von Daniel verlangte Versuch (17:59 "teste das gerne aus").
+
+## Ergebnisse
+- 22.11. 18:0x Grundlinie (Sandkasten `shc editor`, Takt-Spur ab Zeile 9856965): 2 Bogenschuetzen (Spieler 1, Nr. 1/2 bei (201,201)) gegen
+  Speertraeger (Spieler 2, Nr. 3 bei (221,201)), 20 Felder, kein Gebaeude: beide zielen (Zustand 5) und schiessen (6), Treffer je 3000,
+  Speertraeger tot bei Takt 657 (gesetzt bei Takt 89). Die Grundlinie trifft also - Versuch 1 ist aussagekraeftig.
