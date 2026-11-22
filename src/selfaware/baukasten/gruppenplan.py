@@ -83,6 +83,10 @@ MIT_ANWESENDEN = True
 # Kern 102 (Lauf Rotkaeppchen Kern 101, Takt 7169): diese Arten zuenden ein angegriffenes Gebaeude an (A_SLAVE 71, L132: nach ~165 Takten) -
 # eine Gruppe mit ihnen (selbst oder in MIT) rechnet den Brand nach dem Anzuenden mit (Werte-Zeile zuenden 1)
 ZUENDER = (71,)
+# Kern 122 (Lauf 121, 22.11.2026 Takt 4110: Gebaeude 15 fing im Takt seines Falls Feuer, Speertraeger 218 daneben verlor 150 Leben):
+# Gebaeudearten, die beim Fall brennen - GEMESSEN in den Kern-Protokollen der Laeufe 111/120/121 (fall_brand_messen, 22.11. 17:11): BT_OXTETHER
+# (4) in 3 von 3 Faellen, alle 27 anderen gefallenen Ziele nie. Nur 3 Proben - weitere Arten kommen dazu, sobald eine Messung sie zeigt
+BRENNT_BEIM_FALL = (4,)
 # Kern 94 (Lauf Rotkaeppchen Kern 92, Takt 2516-2674: feindliche Steinmetze (Art 7) trafen vier Speertraeger mit 20-25 je Takt, aus 2 Feldern
 # Abstand - Takt-Spur Einheit 238 bei (256, 243), Speertraeger 217 bei (258, 242); Lauf Kern 90: Speertraeger 215 starb an Steinmetzen (7),
 # Apfelbauern (13) und Holzfaellern (3)): diese Arbeiter schlagen zurueck - Nahkampf-Gefahr mit dem Schaden aus dem Duell (wirkung.Wissen.dps:
@@ -553,6 +557,8 @@ def werte_text(typ=24, wissen=None):
         z.append("dps_gegen %d %g" % (st, w.dps(typ, st)[0]))
     z += ["nah_reichweite %g" % NAH_REICHWEITE, "dichte %g" % DICHTE, "aufgeben_nach %d" % AUFGEBEN_NACH, "halt %d" % HALT, "halt_spiel %g" % HALT_SPIEL, "mit_anwesenden %d" % MIT_ANWESENDEN]
     # Kern 103: die Arten der Gruppe, die anzuenden - der Kern rechnet den Brand nur, wenn ein Mitglied so eines ist
+    if BRENNT_BEIM_FALL:   # Kern 122
+        z.append("brennt_beim_fall " + " ".join(str(a) for a in BRENNT_BEIM_FALL))
     zt = [a for a in (typ,) + tuple(MIT.get(typ, ())) if a in ZUENDER]
     if zt:
         z.append("zuenden " + " ".join(str(a) for a in zt))

@@ -152,6 +152,10 @@ pub struct Werte {
     /// 12.10.). 0 = keine Verteidigung
     pub verteidigen_r: f64,
     pub verteidigen_ziel_r: f64,
+    /// Kern 122 (Lauf 121 Takt 4110: Gebaeude 15 (BT_OXTETHER 4) fing im Takt seines Falls Feuer, Speertraeger 218 daneben verlor 150 - der
+    /// Plan sagte 0): Gebaeudearten, die beim Fall brennen (gemessen Laeufe 120/121: Art 4 in 3 von 3 Faellen, alle 27 anderen gefallenen
+    /// Ziele nie) - ihr Brand gehoert in den Plan wie der Brand nach dem eigenen Anzuenden (Kern 102). Quelle: gruppenplan.BRENNT_BEIM_FALL
+    pub brennt_beim_fall: HashSet<i32>,
 }
 
 impl Werte {
@@ -264,6 +268,11 @@ impl Werte {
                 "fern" => w.fern = f(1)?,
                 "verteidigen_r" => w.verteidigen_r = f(1)?,
                 "verteidigen_ziel_r" => w.verteidigen_ziel_r = f(1)?,
+                "brennt_beim_fall" => {
+                    for j in 1..t.len() {
+                        w.brennt_beim_fall.insert(f(j)? as i32);
+                    }
+                }
                 "halt" => w.halt = f(1)? != 0.0,
                 "halt_spiel" => w.halt_spiel = f(1)?,
                 "mit_anwesenden" => w.mit_anwesenden = f(1)? != 0.0,
@@ -567,7 +576,9 @@ impl<'a, K: Karte> Rechner<'a, K> {
     /// Feld darin brennt: nur die Mitte zu pruefen liess den Weg die Ecke des Brandes anschneiden (Test brand_ist_feuer_je_feld_kern65)
     /// Kern 102: Brand nach dem eigenen Anzuenden eines Gebaeudeziels - jeder Kopf, FEUER_R Felder lang (0 ohne zuenden oder brand)
     pub(crate) fn zuend_schaden(&self, k: Ziel) -> f64 {
-        if self.zuendet && matches!(k, Ziel::Gebaeude(_)) {
+        // Kern 122: auch ein Gebaeude, das beim Fall selbst brennt - jeder Kopf am Stand muss FEUER_R Felder heraus
+        let faellt_brennend = matches!(k, Ziel::Gebaeude(nr) if self.w.brennt_beim_fall.contains(&self.haus_typ(nr)));
+        if (self.zuendet || faellt_brennend) && matches!(k, Ziel::Gebaeude(_)) {
             self.w.brand * self.koepfe * self.w.zuend_takte()
         } else {
             0.0
@@ -2016,13 +2027,26 @@ impl Gruppe {
         let vorhergesagt = Some(self.plan.as_ref().map_or(0.0, |p| p.schritte.iter().map(|s| (s.schaden - s.zuend).max(0.0)).sum::<f64>()));
         let zuend_erwartet = self.plan.as_ref().is_some_and(|p| p.schritte.iter().any(|s| s.zuend > 0.0));
         let frist = (2.0 * self.werte.zuend_takte()).ceil() as i32;
+        // Kern 122: Felder im Brand eines Gebaeudes, das beim Fall brennt (Art in brennt_beim_fall) - wer dort steht, wurde vom Fall ueberrascht,
+        // nicht vom Plan; erwartet wie der Brand nach dem eigenen Anzuenden, solange er binnen frist herauskommt
+        let fall_brand: HashSet<(i32, i32)> = welt
+            .gebaeude
+            .iter()
+            .filter(|g| g.feuer > 0 && self.werte.brennt_beim_fall.contains(&(g.typ as i32)))
+            .flat_map(|g| {
+                let b = self.werte.groesse.get(&(g.typ as i32)).copied().unwrap_or(1).max(1);
+                let r = crate::feuer::FEUER_R;
+                let (x0, y0) = (g.x as i32, g.y as i32);
+                (x0 - r..x0 + b + r).flat_map(move |x| (y0 - r..y0 + b + r).map(move |y| (x, y)))
+            })
+            .collect();
         self.brand_seit.retain(|nr, _| mitglieder.iter().any(|m| m.0 == *nr && lage.brand.contains(&m.1)));
         for m in &mitglieder {
             if let Some(&vorher) = self.leben_vorher.get(&m.0) {
                 if m.2 < vorher - 0.5 {
                     self.beschaedigt.insert(m.0); // Kern 93
                 }
-                if zuend_erwartet && m.2 < vorher - 0.5 && lage.brand.contains(&m.1) {
+                if (zuend_erwartet || fall_brand.contains(&m.1)) && m.2 < vorher - 0.5 && lage.brand.contains(&m.1) {
                     let neu = !self.brand_seit.contains_key(&m.0);
                     let seit = *self.brand_seit.entry(m.0).or_insert(tick);
                     if tick - seit <= frist {
@@ -4790,6 +4814,32 @@ sammel_abstand 25
         let frei = g.frei();
         let (neu, _, _, _) = g.verteilen(&welt, &karte, &frei, &HashSet::new(), 10, 4);
         assert!(neu.is_empty());
+    }
+
+    /// Kern 122 (Lauf 121 Takt 4110): ein Ochsengespann-Anbindeplatz (Art 4) brennt beim Fall - der Plan rechnet den Brand ein, und wer im
+    /// Takt des Falls daneben Leben verliert, ist erwartet (kein Halt); ohne die Werte-Zeile beides nicht (Gegenprobe im selben Test)
+    #[test]
+    fn brand_beim_fall_ist_erwartet_kern122() {
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let basis = werte_text() + "brand 75\ngroesse 4 2\narbeit 4 300\nleben_max 4 100\nwert_gebaeude 4 10\n";
+        for mit in [true, false] {
+            let w = Werte::lesen(&(basis.clone() + if mit { "brennt_beim_fall 4\n" } else { "" })).unwrap();
+            // Plan: der Brand beim Fall steht als zuend im Schritt
+            let mut welt = Welt::neu();
+            welt.einheiten = vec![speer(10, 100, 100)];
+            welt.gebaeude = vec![Gebaeude { nr: 7, besitzer: 1, typ: 4, x: 101, y: 103, leben: 100, ..Default::default() }];
+            let lage = Gruppe::lage_aus(&welt, &w, 2);
+            let mut r = Rechner::neu(&karte, &w, &lage, 2);
+            let p = r.schafft_ohne_verlust(&[(10, (100, 100), 12500.0)], Ziel::Gebaeude(7)).expect("ein Plan");
+            assert_eq!(p.schritte[0].zuend > 0.0, mit, "Brand beim Fall im Plan: {:?}", p.schritte[0]);
+            // Halt: das Gebaeude faellt brennend, das Mitglied daneben verliert 75
+            let mut g = Gruppe::neu(w, 0, 24, 2, 5);
+            let _ = g.takt(&welt, &karte, 1);
+            welt.gebaeude[0].feuer = 1;
+            welt.einheiten[0].leben = 12425;
+            let (_, l) = g.takt(&welt, &karte, 2);
+            assert_eq!(!l.iter().any(|z| z.contains("UNERWARTETER SCHADEN")), mit, "unerwartet nur ohne brennt_beim_fall: {:?}", l);
+        }
     }
 
     /// Kern 121: ein Plan, der 92 % des Lebens kostet, traegt den Spielraum des Halts nicht; einer mit genug Rest schon

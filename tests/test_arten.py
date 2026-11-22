@@ -106,3 +106,9 @@ def test_werte_tragen_die_verteidigung():
 
     t = GP.werte_text(24)
     assert "\nverteidigen_r %g\n" % RO.BEI_GEBAEUDE in t and "\nverteidigen_ziel_r %g\n" % RO.ZIEL_AM_GEBAEUDE in t
+
+
+def test_werte_tragen_brand_beim_fall():
+    # Kern 122 (Lauf 121 Takt 4110): BT_OXTETHER (4) brennt beim Fall - gemessen 3 von 3
+    assert 4 in GP.BRENNT_BEIM_FALL
+    assert "\nbrennt_beim_fall 4\n" in GP.werte_text(24)
