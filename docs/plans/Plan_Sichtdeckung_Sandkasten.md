@@ -143,3 +143,9 @@ DLL: ucp/modules/villagestudio-0.1.0/samurai_kern_129.dll (Instanz team-liga). K
   die neue Gruppe den freien Kopf uebernimmt; (3) der Kern rechnet Wegschaden als Durchschnitt (Schaden je Takt) - ein Kopf mit weniger
   Leben als ein Pfeil stirbt am ersten Treffer, das sieht der Durchschnitt nicht.
 - Offen vor dem naechsten Lauf: (2) und (3) im Code nachlesen, belegen, beheben; Spur soll den Tod mit dem letzten Zielenden festhalten.
+- Nachtrag 19:2x (gemessen): Takt 7255 Truppe 86 aufgeloest, im selben Takt plante die Hauptgruppe "1 Mitglieder ... [Gebaeude(15)]
+  Rest-Leben 10154, Schaden 2346" (= 12.500 Leben) und gab 218 (Spur: 2.860 Leben) die Kette LAUF_DURCHSETZEN (242,350) +17 Wegpunkte.
+  Der Plan galt also einem gesunden Kopf, die Kette bekam der verwundete - mit 2.860 reicht ein Pfeil (3000). Vermutung (2) aus der
+  Liste oben ist damit ersetzt: nicht die alte Wegkette, sondern die neue Kette der Hauptgruppe fuehrte ihn in die Reichweite.
+- Vorschlag Kern 132: jeder Kopf, der eine Kette bekommt, wird mit SEINEM Leben gegen den Schaden seines Wegs geprueft (laufkette_schaden je
+  Kopf); traegt er weniger Leben als ein Treffer der Schuetzen auf dem Weg, meidet er ihre Reichweite ganz - sonst wartet er sicher.
