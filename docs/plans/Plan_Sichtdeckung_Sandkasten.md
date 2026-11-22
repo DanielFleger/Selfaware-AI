@@ -523,3 +523,42 @@ Folge fuer Kern 146:
   Wechseln derselben Gruppe, A -> B -> A, und ob eine Einheit dabei sichtbar hin und her laeuft.
 - Offene Entscheidung (Daniel): wie eine wartende Gruppe mit der Sicht eines GEHENDEN Schuetzen umgeht. Sein Laufziel steht im Lagebild;
   eine Moeglichkeit waere, die Sicht auch von seinem Laufziel aus zu pruefen. Nicht gebaut.
+
+### Messlauf 137 (22.11. 23:11, Kern 146, Daniel 23:10 "Ja, Messlauf starten") - Halt Takt 2203, eingetragen 22.11. 23:15
+
+Gleiche Aufstellung wie Messlauf 136 (Rotkaeppchen, Tempo 100, Rechenzeit-Waechter schreibt nur mit). Im Spiel geprueft: geladen
+samurai_kern_146.dll Version 146; Werte zelle 1, korridor 4 1, sammel_r 6, dichte 1.4, halt 1, rechenzeit_nur_melden 1. Kern-Log ab Zeile
+1656571, Spur ab 10009147 (Ausschnitte: data/research/sichtformel_20261122/messlauf137_kernlog.txt, _spur.txt, _werte_24.txt).
+Halt Takt 2203: KEIN FORTSCHRITT Assassine 201 bei (166, 179) - derselbe Fehlalarm am Hang wie in Messlauf 136 (dort Takt 2134), offen.
+Bis Takt 417 lief noch Kern 145 (die DLL wird nach dem Partiestart geladen, "waechter tick 418 version 146") - von dort stammt die eine
+Zeile "plane neu".
+
+Vergleich bis Takt 2134, je ein Lauf (python .../messlauf_auswerten.py <ausschnitt> 2134, .../messlauf_befehle.py <ausschnitt> 2134,
+.../gefahr_ursache.py <kernlog> <spur> <werte>; Ausgaben messlauf136_*.txt und messlauf137_*.txt):
+
+| Groesse | Messlauf 136 (Kern 145) | Messlauf 137 (Kern 146) |
+|---|---|---|
+| Plaene (Zeilen "Plan neu") | 153 | 80 |
+| davon Grund "Sammelpunkt in Gefahr" | 71 | 0 |
+| Sammelpunkt-Wechsel | 48 in 8 Gruppen | 28 in 6 Gruppen |
+| Wechsel um 1 Feld | 15 | 13 |
+| Wechsel zurueck auf den vorigen Punkt | 1 | 0 |
+| Laufbefehle an Einheiten | 259 | 244 |
+| lange Aufrufe (ueber 10 ms) | 197, zusammen 8.296,9 ms | 127, zusammen 5.269,4 ms |
+| davon in Takten mit Plan | 127, 6.429,3 ms | 54, 3.569,2 ms |
+| davon in Takten ohne Plan | 70, 1.867,6 ms | 73, 1.700,2 ms |
+| Gefahrenmeldungen (Beginne) | 56: 20 Abstand, 32 Sicht, 4 Schuetze steht | 30: 7 Abstand, 22 Sicht, 1 Schuetze steht |
+
+Gegen die Vorhersage: Grund "Sammelpunkt in Gefahr" 0 - trifft zu. Plaene unter 153 - trifft zu (80). Lange Aufrufe mit Plan sinken, die
+ohne Plan bleiben - trifft zu. Wechsel: weniger (28), aber 13 davon nur 1 Feld weit und 9 im Abstand von hoechstens 14 Takten zum
+vorigen Wechsel derselben Gruppe (zweimal 2 Takte) - das sind die Sichtfaelle: das naechste Feld ohne Sicht liegt gleich nebenan, der
+Schuetze geht weiter, die Sicht wird wieder frei. Kein Halt wegen eines verlegten Punktes, kein unerwarteter Schaden.
+"kein sicherer Punkt" einmal (Takt 526, Truppe 21), der Aufruf blieb unter einem Takt; nach dem naechsten Plan (Takt 634) fand sie einen.
+14 der 20 Takte mit Wechsel hatten einen langen Aufruf (10,8 bis 109,7 ms; Messlauf 136: 38 von 39).
+
+Grenze der Messung: je ein Lauf, die Laeufe sind nicht taktgleich (Halt 2134 gegen 2203). Ob die Einheiten am Sammelpunkt sichtbar hin
+und her treten, habe ich am Bildschirm nicht gesehen - gezaehlt sind Befehle, nicht Schritte.
+
+Offen (Reihenfolge nach dem, was den naechsten Lauf aufhaelt): (1) Hang-Tempo - jeder Lauf haelt nach rund 21 s Spielzeit am selben Hang;
+(2) Sicht eines gehenden Schuetzen - 22 von 30 Gefahrenmeldungen; (3) lange Takte ohne Plan (73 Aufrufe, 1,7 s) und die restlichen Plaene
+(54 Aufrufe, 3,6 s) - eigener Rechen-Thread; (4) Pruefstand, Ton am Kern, Ursache 218, "kein Plan" je Takt (22 Plaene).

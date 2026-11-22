@@ -1,0 +1,6 @@
+Datei: data/research/sichtformel_20261122/messlauf137_kernlog.txt | gezaehlt bis 2134
+Laufbefehle an Einheiten (Zeilen 'Einheit N -> Auftrag'): 244
+   244  [ohne]
+Sammelpunkt-Wechsel: 28 | Abstand zum vorigen Wechsel derselben Gruppe in Takten: [2, 2, 12, 12, 12, 12, 13, 14, 14, 46, 46, 60, 61, 61, 120, 198, 201, 255, 463, 702, 763, 1417]
+Takte mit Wechsel: 20, davon mit langem Aufruf: 14 [(490, 39.9), (492, 38.2), (501, 25.1), (538, 15.4), (552, 16.0), (574, 109.7), (613, 65.7), (634, 18.3), (646, 12.1), (658, 12.2), (718, 10.8), (916, 13.3)]
+'kein sicherer Punkt' in Takt [526], Rechenzeit dort: ['unter einem Takt']
