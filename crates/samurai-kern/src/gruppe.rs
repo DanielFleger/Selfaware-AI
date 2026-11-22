@@ -317,6 +317,9 @@ pub struct Lage {
     pub platz: HashMap<i32, i32>,
     /// Kern 103: eigene Einheiten (Nummer), die anzuenden (Art in Werte.zuender)
     pub zuender: HashSet<i32>,
+    /// Kern 113 (Daniel 22.11.2026 16:07 "ODER unterstuetzung kommt dazu egal ob auf unserer oder der Seite des gegners"): eigene Kaempfer
+    /// (Arten mit Goldpreis in den Werten) - wer nicht zur Gruppe gehoert und am Stand steht, teilt das feindliche Feuer
+    pub eigene: Vec<(i32, (i32, i32))>,
 }
 
 #[derive(Clone, Debug)]
@@ -383,12 +386,14 @@ pub struct Rechner<'a, K: Karte> {
     koepfe: f64,
     /// Kern 103: unter den Koepfen ist ein Zuender (planen: Mitglieder in Lage.zuender, laufkette: nein)
     zuendet: bool,
+    /// Kern 113: die Nummern der planenden Gruppe - wer sonst am Stand steht, ist Unterstuetzung
+    mitglieder_nr: HashSet<i32>,
 }
 
 impl<'a, K: Karte> Rechner<'a, K> {
     pub fn neu(karte: &'a K, w: &'a Werte, lage: &'a Lage, spieler: i32) -> Self {
         Rechner { karte, w, lage, spieler, box_: (0, 0, 0, 0), frei: HashMap::new(), quellen: HashMap::new(), kosten_je: HashMap::new(), wege: HashMap::new(),
-                  linie: HashMap::new(), zaehler_feuer: 0, zeitwert: 0.0, koepfe: 1.0, zuendet: false }
+                  linie: HashMap::new(), zaehler_feuer: 0, zeitwert: 0.0, koepfe: 1.0, zuendet: false, mitglieder_nr: HashSet::new() }
     }
 
     pub fn mitte(&self, c: (i32, i32)) -> (i32, i32) {
@@ -868,7 +873,16 @@ impl<'a, K: Karte> Rechner<'a, K> {
             }
             // die Gruppe arbeitet von der Zelle vor dem Ziel aus (Kern 49) - nicht in der Mitte des Gebaeudes, wohin keiner sieht
             let stand = if zellen.len() >= 2 { self.mitte(zellen[zellen.len() - 2]) } else { zo };
-            schaden += (self.feuer_an(&tot, stand, None) * self.w.steht() + self.brand_an(stand)) * arbeit;
+            // Kern 113: eigene Kaempfer, die nicht zur Gruppe gehoeren und am Stand stehen (sammel_r), ziehen Schuesse auf sich - jeder
+            // Schuss trifft einen Kopf, die Gruppe traegt ihren Anteil
+            let helfer = self
+                .lage
+                .eigene
+                .iter()
+                .filter(|(nr, o)| !self.mitglieder_nr.contains(nr) && (o.0 - stand.0).abs().max((o.1 - stand.1).abs()) <= self.w.sammel_r)
+                .count() as f64;
+            let anteil = self.koepfe / (self.koepfe + helfer);
+            schaden += (self.feuer_an(&tot, stand, None) * self.w.steht() * anteil + self.brand_an(stand)) * arbeit;
             // Kern 102: Sklaven zuenden das Gebaeude an - jeder Kopf am Stand brennt, bis er FEUER_R Felder weg ist
             let zuend = self.zuend_schaden(k);
             schaden += zuend;
@@ -973,6 +987,7 @@ impl<'a, K: Karte> Rechner<'a, K> {
         }
         self.koepfe = mitglieder.len() as f64;
         self.zuendet = mitglieder.iter().any(|m| self.lage.zuender.contains(&m.0));
+        self.mitglieder_nr = mitglieder.iter().map(|m| m.0).collect();
         let n = mitglieder.len() as i32;
         let start = (mitglieder.iter().map(|m| m.1 .0).sum::<i32>() / n, mitglieder.iter().map(|m| m.1 .1).sum::<i32>() / n);
         let leben: f64 = mitglieder.iter().map(|m| m.2).sum();
@@ -1256,10 +1271,6 @@ pub struct Gruppe {
     pub erledigt: bool,
     /// Kern 97: die Truppe gab auf (ihr Plan sagte Tote) - der Verteiler soll ihr Ziel nicht gleich wieder vergeben
     pub aufgegeben: bool,
-    /// Kern 88 (Lauf Kern 87, Takt 7936: 9 frei, 40 Planungen, 0 Truppen - der Verteiler pruefte jedes Mal dieselben bewachten Ziele zuerst und
-    /// kam nie zu den weiteren): Ziel -> (mit so vielen freien nicht zu schaffen, Takt) - uebersprungen, bis mehr frei sind oder
-    /// 10 x neu_nach Takte vergangen sind
-    pub gescheitert: HashMap<i32, (usize, i32)>,
     /// Kern 92 (Daniel 18.11. 23:11 "eigentlich solltest du jedesmal wenn eine einheit unnoetig schaden aber auf jedenfall wenn sie getoetet
     /// wird das spiel stoppen und erklaeren und fixen"): Leben je Mitglied im letzten Takt und wer schon gemeldet ist (je Plan einmal)
     leben_vorher: HashMap<i32, f64>,
@@ -1325,7 +1336,7 @@ impl Gruppe {
         let basis = (werte.eichung, werte.eichung_steht);
         Gruppe { basis, werte, typ, spieler, auftraggeber, haupt, plan: None, signatur: Vec::new(), plan_orte: HashMap::new(), gesehen: HashMap::new(), sammel_fest: None, mitglieder_gesehen: HashMap::new(), naechst: None, phase: Phase::Sammeln,
                  gegeben: HashMap::new(), jagd: 0, heim: None, ruhe_bis: -1, welle: None, naeher: HashMap::new(), sammel_fuer: None, kandidaten: HashSet::new(),
-                 am_ziel: false, mitglieder_zahl: 0, vorgaenger_frei: true, wartet_gemeldet: false, welle_start: None, bereit: false, kann_angreifen: false, gelernt: false, testfehler: false, nur: None, ohne: HashSet::new(), truppe: false, erledigt: false, aufgegeben: false, gescheitert: HashMap::new(), leben_vorher: HashMap::new(), brand_seit: HashMap::new(), verlust_plan: 0.0, da_geprueft: None, neu_erzwingen: HashSet::new(), schaden_gemeldet: HashSet::new(), beschaedigt: HashSet::new(), halt_grund: None, naeher_t: 0, naeher_ort: (0, 0), sperre: HashSet::new() }
+                 am_ziel: false, mitglieder_zahl: 0, vorgaenger_frei: true, wartet_gemeldet: false, welle_start: None, bereit: false, kann_angreifen: false, gelernt: false, testfehler: false, nur: None, ohne: HashSet::new(), truppe: false, erledigt: false, aufgegeben: false, leben_vorher: HashMap::new(), brand_seit: HashMap::new(), verlust_plan: 0.0, da_geprueft: None, neu_erzwingen: HashSet::new(), schaden_gemeldet: HashSet::new(), beschaedigt: HashSet::new(), halt_grund: None, naeher_t: 0, naeher_ort: (0, 0), sperre: HashSet::new() }
     }
 
     pub fn lage_aus(welt: &Welt, w: &Werte, spieler: i32) -> Lage {
@@ -1424,7 +1435,13 @@ impl Gruppe {
             .filter(|e| e.besitzer as i32 == spieler && e.leben > 0 && w.zuender.contains(&(e.typ as i32)))
             .map(|e| e.nr)
             .collect();
-        Lage { schuetzen, haeuser, lord_wert, brand, melder, feinde, sperre: HashSet::new(), nah, platz, zuender }
+        let eigene = welt
+            .einheiten
+            .iter()
+            .filter(|e| e.besitzer as i32 == spieler && e.leben > 0 && w.gold.contains_key(&(e.typ as i32)))
+            .map(|e| (e.nr, (e.x, e.y)))
+            .collect();
+        Lage { schuetzen, haeuser, lord_wert, brand, melder, feinde, sperre: HashSet::new(), nah, platz, zuender, eigene }
     }
 
     /// Kern 73: die ganze Welle ist tot - verloren hat sie ihr ganzes Leben l0, vorhergesagt war l0 - rest; das Feuer der Gruppe wird ab jetzt
@@ -1534,13 +1551,10 @@ impl Gruppe {
             })
             .collect();
         ziele.sort_by_key(|(nr, o, schutz)| (*schutz, d2(*o, mitte), *nr));
-        // Kern 88: Ziele, die mit mindestens so vielen freien schon scheiterten, kommen erst wieder dran, wenn mehr frei sind oder die Zeit um ist
-        let frist = 10 * self.werte.neu_nach;
-        self.gescheitert.retain(|_, (_, t)| tick - *t < frist);
-        let n_frei = pool.len();
-        let gescheitert = &self.gescheitert;
-        ziele.retain(|(nr, _, _)| gescheitert.get(nr).is_none_or(|(n, _)| *n < n_frei));
-        let mut neu_gescheitert = Vec::new();
+        // Kern 112 (Daniel 22.11.2026 16:05 "Eigentlich sollte es niemals eine sperre geben"): keine Zielsperre mehr (Kern 88/97 sperrten ein
+        // gescheitertes Ziel 10 x neu_nach Takte). Gleiche Lage, gleiches Ergebnis - der Kern verteilt darum nur neu, wenn sich die Lage
+        // aendert (lib.rs verteil_lage), statt dieselben bewachten Ziele immer wieder zu rechnen
+        let _ = tick;
         let mut planungen = 0;
         let mut offen = 0;
         for (nr, o, schutz) in ziele {
@@ -1567,12 +1581,7 @@ impl Gruppe {
                 }
                 n = if n < 4 { n + 1 } else if n * 2 > pool.len() && n < pool.len() { pool.len() } else { n * 2 };
             }
-            if !geschafft && n > pool.len() {
-                neu_gescheitert.push((nr, pool.len())); // mit allen freien geprueft - nicht zu schaffen
-            }
-        }
-        for (nr, n) in neu_gescheitert {
-            self.gescheitert.insert(nr, (n, tick));
+            let _ = geschafft;
         }
         (aus, log, planungen, offen)
     }
@@ -1935,6 +1944,20 @@ impl Gruppe {
         nah_nr.sort_unstable();
         sig.push(-2);
         sig.extend(nah_nr);
+        // Kern 113 (Daniel 22.11.2026 16:07 "ODER unterstuetzung kommt dazu egal ob auf unserer oder der Seite des gegners"): eigene Kaempfer
+        // ausserhalb der Gruppe in nah_reichweite eines Mitglieds - kommt einer dazu oder geht er, plant die Gruppe neu (feindliche Schuetzen
+        // und Nahkaempfer stehen schon oben in der Signatur)
+        let r_hilfe = self.werte.nah_reichweite.max(self.werte.sammel_r as f64) as i32;
+        let eigen: HashSet<i32> = alle.iter().map(|m| m.0).collect(); // die eigene Reserve ist keine Unterstuetzung
+        let mut hilfe: Vec<i64> = lage
+            .eigene
+            .iter()
+            .filter(|(nr, o)| !eigen.contains(nr) && mitglieder.iter().any(|m| (m.1 .0 - o.0).abs().max((m.1 .1 - o.1).abs()) <= r_hilfe))
+            .map(|(nr, _)| *nr as i64)
+            .collect();
+        hilfe.sort_unstable();
+        sig.push(-3);
+        sig.extend(hilfe);
         let gezogen = lage.schuetzen.iter().chain(nah.iter()).find(|s| {
             self.plan_orte.get(&s.nr).is_some_and(|o| (o.0 - s.ort.0).abs().max((o.1 - s.ort.1).abs()) > self.werte.neu_ab_feldern)
         });
@@ -2490,7 +2513,7 @@ mod tests {
                 _ => {}
             }
         }
-        (Werte::lesen(&werte_text).unwrap(), Ausschnitt { x0, y0, link, geb }, Lage { schuetzen, haeuser, lord_wert: 0.0, brand: HashSet::new(), melder: Vec::new(), feinde: Vec::new(), sperre: HashSet::new(), nah: Vec::new(), platz: HashMap::new(), zuender: HashSet::new() }, m, haupt, python)
+        (Werte::lesen(&werte_text).unwrap(), Ausschnitt { x0, y0, link, geb }, Lage { schuetzen, haeuser, lord_wert: 0.0, brand: HashSet::new(), melder: Vec::new(), feinde: Vec::new(), sperre: HashSet::new(), nah: Vec::new(), platz: HashMap::new(), zuender: HashSet::new(), eigene: Vec::new() }, m, haupt, python)
     }
 
     /// Mess-Werkzeug (Probe 57, Daniel 23:28 "Ja, Seite festlegen"): plant auf einer echten Runde und zeigt je Seite des Hauptziels das
@@ -2987,6 +3010,7 @@ mod tests {
             nah: Vec::new(),
             platz: HashMap::new(),
             zuender: HashSet::new(),
+            eigene: Vec::new(),
         };
         let mut r = Rechner::neu(&karte, &w, &lage, 2);
         assert_eq!(r.feuer_an(&[], (200, 200), None), 0.0);
@@ -3883,15 +3907,12 @@ nah_reichweite 10
         assert!(neu.iter().all(|x| x.1.len() == 1), "je Apfelfarm einer reicht: {:?}", log);
         assert!(!ziele.contains(&7), "der bewachte Kornspeicher bekommt keine Truppe");
         assert!(planungen <= 40);
-        // Kern 88: die bewachte Apfelfarm 24 scheiterte mit allen uebrigen (2) - beim naechsten Aufruf mit denselben 2 kostet sie keine Planung
-        // mehr (der Kornspeicher hat in diesen Werten keinen Wert und ist gar kein Ziel)
-        assert_eq!(g.gescheitert.get(&24).map(|x| x.0), Some(2), "{:?} {:?}", g.gescheitert, log);
+        // Kern 112 (Daniel 22.11. 16:05 "niemals eine sperre"): die bewachte Apfelfarm 24 scheiterte mit den uebrigen (2) - beim naechsten
+        // Aufruf wird sie wieder gerechnet; ob der Aufruf kommt, entscheidet die Lage (lib.rs), nicht eine Sperre
         let rest: Vec<_> = frei.iter().copied().filter(|m| !neu.iter().any(|x| x.1.iter().any(|t| t.0 == m.0))).collect();
         let belegt: HashSet<i32> = ziele.iter().copied().collect();
         let (_n, _l, p2, _o) = g.verteilen(&welt, &karte, &rest, &belegt, 40, 2);
-        assert_eq!(p2, 0, "gescheiterte Ziele werden uebersprungen");
-        let (_n, _l, p3, _o) = g.verteilen(&welt, &karte, &rest, &belegt, 40, 2 + 10 * g.werte.neu_nach);
-        assert!(p3 > 0, "nach der Frist wieder gepruefen");
+        assert!(p2 > 0, "keine Sperre: das gescheiterte Ziel wird wieder gerechnet {:?}", log);
         // Kern 89: keiner frei - die drei unbewachten Apfelfarmen sind der Bedarf (die bewachte 24 zaehlt nicht)
         let (n4, _l, p4, offen4) = g.verteilen(&welt, &karte, &[], &HashSet::new(), 40, 3);
         assert!(n4.is_empty() && p4 == 0);
@@ -4342,6 +4363,47 @@ band 22 45 9.3
         let mut r = Rechner::neu(&karte, &w, &lage, 2);
         assert!(r.feuer_an(&[], (143, 100), None) > 0.0, "43 Felder: im Band bis 45");
         assert_eq!(r.feuer_an(&[], (146, 100), None), 0.0, "46 Felder: ausserhalb");
+    }
+
+    /// Kern 113 (Daniel 22.11.2026 16:07): eigene Unterstuetzung am Stand teilt das Feuer im Plan; kommt sie dazu, plant die Gruppe neu
+    #[test]
+    fn unterstuetzung_kommt_dazu_kern113() {
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let w = werte();
+        let mut welt = Welt::neu();
+        welt.einheiten = vec![speer(10, 100, 100), bogen(50, 215, 215)];
+        welt.gebaeude = vec![Gebaeude { nr: 7, besitzer: 1, typ: 19, x: 200, y: 200, leben: 300, ..Default::default() }];
+        let m: Vec<_> = welt.einheiten.iter().filter(|e| e.besitzer == 2).map(|e| (e.nr, (e.x, e.y), e.leben as f64)).collect();
+        let plane = |welt: &Welt| {
+            let lage = Gruppe::lage_aus(welt, &w, 2);
+            let mut r = Rechner::neu(&karte, &w, &lage, 2);
+            r.planen(&m, 7).into_iter().next().unwrap()
+        };
+        let allein = plane(&welt);
+        assert!(allein.schritte[0].schaden > 0.0, "Vorbedingung: Feuer am Stand {}", allein.text());
+        // drei eigene Speertraeger (keine Mitglieder) stehen am Ziel: sie ziehen Schuesse auf sich
+        let mut mit = Welt::neu();
+        mit.einheiten = welt.einheiten.clone();
+        mit.gebaeude = welt.gebaeude.clone();
+        for (i, p) in allein.schritte[0].zellen.iter().rev().take(1).enumerate() {
+            let c = (p.0 * w.zelle + w.zelle / 2, p.1 * w.zelle + w.zelle / 2);
+            for k in 0..3 {
+                mit.einheiten.push(speer(60 + i as i32 * 3 + k, c.0 + k, c.1));
+            }
+        }
+        let geteilt = plane(&mit);
+        assert!(geteilt.schritte[0].schaden < allein.schritte[0].schaden, "geteiltes Feuer: {} gegen {}", geteilt.text(), allein.text());
+        // die Gruppe selbst (ohne den Bogenschuetzen, damit sie einen Plan hat): ein eigener Kaempfer kommt in ihre Naehe - neuer Plan
+        welt.einheiten.retain(|e| e.besitzer == 2);
+        let mut g = Gruppe::neu(werte(), 7, 24, 2, 5);
+        g.ohne = [70].into_iter().collect();
+        let (_b, l1) = g.takt(&welt, &karte, 1);
+        assert!(l1.iter().any(|z| z.contains("Plan neu")));
+        let (_b, l2) = g.takt(&welt, &karte, 2);
+        assert!(!l2.iter().any(|z| z.contains("Plan neu")), "nichts geaendert: kein neuer Plan {:?}", l2);
+        welt.einheiten.push(speer(70, 104, 100));
+        let (_b, l3) = g.takt(&welt, &karte, 3);
+        assert!(l3.iter().any(|z| z.contains("Plan neu")), "Unterstuetzung kam dazu: neuer Plan {:?}", l3);
     }
 
     /// Kern 95: der Arbeiter des Zielgebaeudes verteidigt es (auch ausser Reichweite), und der Standplatz meidet Nahkaempfer
