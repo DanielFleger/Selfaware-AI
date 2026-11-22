@@ -26,6 +26,20 @@ Sandkasten = `shc editor` (Landschaftseditor, Zeit laeuft, keine KI, keine Arbei
   und kein Ziel.
 - Folge: gemessene Sperr-Liste ersetzt `sicht.FLACH` (Python) und `flach` im Kern - nur gemessene Arten, mit Datum.
 
+Daniel 18:04: "natuerlich musst du auch alle plantagen probieren sonst ist die liste nicht vollstaendig" - die Reihe nimmt jede
+Gebaeudeart aus gebaeude.json mit Bau-Nummer (61 Arten, darunter Getreide-, Hopfen-, Apfel-, Milchfarm 30-33).
+
+Umsetzung (editor_messen.py deckung, gebaeude=alle ziel=24 schuetzen=2 abstand=20 ticks=900):
+- Aufstellplaetze nur innerhalb der Karten-Raute (Zeilentabelle 0x023372F8 gelesen: Zeile y gilt fuer x |y-200| .. 399-|y-200|);
+  der erste Probelauf setzte Gebaeude ausserhalb - ok=true, aber nichts stand.
+- Jede Aufstellung auf eigenem Boden (Gebaeude bleiben im Sandkasten stehen), Abstand mindestens Gebaeudebreite + 10.
+- Farmen: die Sandkasten-Karte hat kein Gruenland (gruenland-Befehl 0 von 160.000 Feldern), placeBuilding setzt Farmen nur auf
+  Gruenland. Fuer Farmen setzt die Reihe vorher Bit 0x10 im Logic2Layer unter dem Grundriss (nur im Sandkasten, nie in einer Partie;
+  die Sichtlinie liest dieses Feld nicht). Probe 22.11.: Apfelplantage danach gesetzt (gebaeude.txt Typ 32 bei (180,150)).
+- Je Aufstellung festgehalten: steht das Gebaeude (gebaeude.txt), Treffer mit Ort des Ziels, ob ein Schuetze es als Ziel hat,
+  Ort des Speertraegers am Ende (laeuft er um das Gebaeude herum, ist ein spaeter Treffer kein Gegenbeweis).
+- Grenze: Gebaeude gehoert Spieler 2 (Seite der Schuetzen); ob der Besitzer zaehlt, ist nicht geprueft.
+
 ## Versuch 2: Hoehe (danach)
 Bogenschuetzen bzw. Speertraeger auf: Stufe 1-6 (Plattform/Hoehen), kleine und grosse Mauer, Zinnen, Bergfried, alle Tuerme, alle Torhaeuser,
 Gelaendeerhoehung. Je Aufstellung wie oben, zusaetzlich: schiesst der erhoehte Schuetze ueber ein Gebaeude hinweg (Spielcode
@@ -39,3 +53,25 @@ computeLineOfSightDistance vergleicht Hoehen: `targetHeight + 0x36 < height`, re
 - 22.11. 18:0x Grundlinie (Sandkasten `shc editor`, Takt-Spur ab Zeile 9856965): 2 Bogenschuetzen (Spieler 1, Nr. 1/2 bei (201,201)) gegen
   Speertraeger (Spieler 2, Nr. 3 bei (221,201)), 20 Felder, kein Gebaeude: beide zielen (Zustand 5) und schiessen (6), Treffer je 3000,
   Speertraeger tot bei Takt 657 (gesetzt bei Takt 89). Die Grundlinie trifft also - Versuch 1 ist aussagekraeftig.
+- 22.11. 18:09-18:13 Runde 1 (editor_messen deckung gebaeude=alle ziel=24 schuetzen=2 abstand=20 ticks=900; Ergebnis
+  data/research/editor_deckung_20261122_180930.jsonl, Ausgabe DD-Berichte/SAI/SAI_2026-11-15_bestand/messungen/deckung_gebaeude_20261122.txt):
+  Abstand Schuetzen-Ziel max(20, Breite + 10), Gebaeude mittig, Ziel also rund 5 Felder hinter dem Gebaeude.
+  - deckt (0 Treffer in 900 Takten, Grundlinie: tot nach 4 Treffern): 1, 3, 8, 9, 11-18, 22-26, 28, 34-38, 41, 45, 46, 70, 74-78
+  - deckt NICHT (getroffen wie die Grundlinie): 4 Ochsenkarren, 7 Jaegerhuette, 10 Lagerplatz, 27 Brunnen, 30-33 alle vier Farmen,
+    49 Zugbruecke, 62 Galgen, 63 Pranger, 65 Maibaum, 66 Garten, 67 Fallgrube, 91-104 Zierbauten (alle 14)
+  - nicht gesetzt (eigener Boden noetig oder Platz belegt): 5 Eisenmine, 6 Pechgraeber, 19 Kornspeicher (gelang 18:06 an anderer Stelle),
+    20 Steinbruch, 68 Pechgraben
+  - Grenze: nur EIN Abstand je Gebaeude, Linie durch die obere Zeile bei b=3 (gy = y - b//2) - darum Runde 2 (Raster, Daniel 18:10/18:12).
+- 22.11. 18:10/18:12 Daniel: "du solltest am besten die entfernung messen ... jede entfernung ... das naechste am gebaeude ist das
+  sicherste" / "geh ein gebaeude komplett durch, alle entfernungen ... fange mit nur der holzfaellerhuette an". Runde 2 = Raster
+  (editor_messen raster gebaeude=3 ticks=700): d = freie Felder Bogenschuetzen -> Vorderkante (1..36), g = freie Felder
+  Hinterkante -> Speertraeger (1..36), d + 3 + g <= 40, Linie durch die Mittelzeile, zwei Bogenschuetzen (Mittelzeile und eine darunter),
+  10 Plaetze gleichzeitig (mehr als 40 Felder auseinander); dazu Gegenprobe ohne Gebaeude je Spanne.
+  - 18:15 erster Lauf (editor_raster_20261122_181533.jsonl) UNGUELTIG: setzeEinheit stellt 1 Feld weiter in x und y (17.10. bekannt,
+    nicht ausgeglichen) - "g=1" stand IM Grundriss (Gebaeudefeld laut wegkarte), dort 7 von 17 Mal getroffen. Nicht verwerten.
+  - 18:19 Lauf mit Ausgleich (editor_raster_20261122_181911.jsonl, Ausgabe messungen/raster_holzfaeller_20261122_b.txt): echte
+    Stellen gelesen, 0 von 252 Einheiten nicht an der Sollstelle, kein Ziel gelaufen.
+    Holzfaellerhuette: 0 Treffer in allen 216 Aufstellungen (d 1..36, g 1..36) in 700 Takten.
+    Ohne Gebaeude: jede Spanne 4..36 Felder tot (1 bis 4 Treffer, erster nach 32 bis 359 Takten), 37..39 kein Treffer = Reichweite.
+  - Grenze: nur waagrecht (x-Achse) durch die Mittelzeile; Ziel schraeg oder seitlich versetzt hinter der Huette nicht gemessen;
+    Hoehe (Versuch 2) noch offen.
