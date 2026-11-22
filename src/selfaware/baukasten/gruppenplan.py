@@ -569,8 +569,7 @@ def werte_text(typ=24, wissen=None):
         g = SW.gefahr(st)
         if g is not None:
             z.append("gefahr %d %g" % (st, g))
-    z += ["erhoeht %d" % t for t in sorted(SI.ERHOEHT)]
-    z += ["flach %d" % t for t in sorted(SI.FLACH)]
+    # Kern 129 (22.11.2026): erhoeht/flach schreibt der Plan nicht mehr - der Kern rechnet die Sichtlinie des Spiels mit Hoehen je Feld
     z += ["gold %d %g" % (t, g) for t, g in sorted(GOLD.items())]
     for gt, b in sorted(SI.GROESSE.items()):
         z.append("groesse %d %d" % (gt, b))

@@ -187,12 +187,18 @@ def test_python_rechner_waehlt_wie_der_kern_ein_begehbares_feld_der_zelle():
 def test_pennerhof_und_ausbildungsplaetze_halten_keine_pfeile_auf():
     # Probe 57: mit dem Pennerhof (Art 55) als Wand sah der Kern an der Nordseite des Kornspeichers 4 statt 15 Schuetzen (21,9 statt 82,3 je
     # Takt), gemessen verlor die Gruppe dort 87,2 je Takt. Daniel 23:39: die Ausbildungsplaetze (56-59) sind ebenso flach
+    # Kern 129 (22.11.2026): der Kern rechnet die Sichtlinie des Spiels - Hoehe je Gebaeudeart aus der Tabelle des Spiels (0x5BB910,
+    # gelesen 22.11.); Lagerplatz, Pennerhof und Ausbildungsplaetze haben dort Hoehe 0, der Kern-Test
+    # ausbildungsplaetze_halten_keine_pfeile_auf_kern129 prueft die Linie ueber die Kaserne. Die alte flach-Liste geht nicht mehr an den Kern.
     from selfaware.services import sicht as SI
+    from selfaware.tools.analysis.sichtformel_pruefen import tabelle_lesen
 
-    assert {55, 56, 57, 58, 59} <= SI.FLACH
-    text = GP.werte_text(24)
+    assert {55, 56, 57, 58, 59} <= SI.FLACH  # Python-Seite (Wegfuehrung) unveraendert
+    tab = tabelle_lesen("data/research/sichtformel_20261122/hoehentabelle_speicher.txt")
     for art in (10, 55, 56, 57, 58, 59):
-        assert "flach %d" % art in text.splitlines(), art
+        assert tab.get(art, 0) == 0, art
+    assert tab[3] == 40  # nicht hohl: die Tabelle ist gelesen
+    assert not any(z.startswith("flach ") for z in GP.werte_text(24).splitlines())
 
 
 def test_gebaeudewerte_gehen_an_den_kern_und_der_pennerhof_ist_nie_ziel():

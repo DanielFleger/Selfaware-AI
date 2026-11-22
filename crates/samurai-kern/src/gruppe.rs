@@ -63,6 +63,26 @@ pub trait Karte {
     fn geb(&self, x: i32, y: i32) -> i32;
     /// kommt eine Einheit des Spielers von a nach b (Wegnetz des Spiels)?
     fn erreichbar(&self, spieler: i32, a: (i32, i32), b: (i32, i32)) -> bool;
+    /// Kern 129 (Sichtformel des Spiels, sicht.rs): LogicLayer des Feldes. Vorgabe ohne Spiel: Gebaeudefeld = L_GEBAEUDE
+    fn logik(&self, x: i32, y: i32) -> u32 {
+        if self.geb(x, y) != 0 { crate::sicht::L_GEBAEUDE } else { 0 }
+    }
+    /// Kern 129: Gelaendehoehe (HeightLayer); Vorgabe flacher Boden 8 (gemessen im Sandkasten 22.11.)
+    fn hoehe(&self, _x: i32, _y: i32) -> i32 {
+        8
+    }
+    /// Kern 129: Baumwert (treeTypeBasedValue1) auf dem Feld, None = kein Baum
+    fn baum(&self, _x: i32, _y: i32) -> Option<i32> {
+        None
+    }
+    /// Kern 129: Laufzeit-Art des Gebaeudes nr, -1 = unbekannt (dann aus der Lage)
+    fn geb_art(&self, _nr: i32) -> i32 {
+        -1
+    }
+    /// Kern 129: Gebaeudehoehe der Art (Tabelle des Spiels 0x5BB910); Vorgabe die am 22.11. aus dem Speicher gelesenen Werte
+    fn geb_hoehe(&self, art: i32) -> i32 {
+        crate::sicht::hoehe_gemessen(art)
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -84,8 +104,6 @@ pub struct Werte {
     pub horizont: f64,
     /// Schuetzen-Typ -> (Reichweite in Feldern, [(bis Feld, Schaden je Takt)])
     pub schuetze: HashMap<i32, (f64, Vec<(f64, f64)>)>,
-    pub erhoeht: HashSet<i32>,
-    pub flach: HashSet<i32>,
     pub groesse: HashMap<i32, i32>,
     /// Schaden je Takt eines Mitglieds gegen eine Art (0 = sonst)
     pub dps_gegen: HashMap<i32, f64>,
@@ -235,12 +253,9 @@ impl Werte {
                     let e = w.schuetze.get_mut(&typ).ok_or(format!("Zeile {}: band vor schuetze {}", i + 1, typ))?;
                     e.1.push((f(2)?, f(3)?));
                 }
-                "erhoeht" => {
-                    w.erhoeht.insert(f(1)? as i32);
-                }
-                "flach" => {
-                    w.flach.insert(f(1)? as i32);
-                }
+                // Kern 129: die Sicht rechnet die Formel des Spiels mit Hoehen je Feld (sicht.rs) - die Listen "erhoeht" und "flach"
+                // gelten nicht mehr; aeltere Werte-Dateien tragen sie noch
+                "erhoeht" | "flach" => {}
                 "groesse" => {
                     w.groesse.insert(f(1)? as i32, f(2)? as i32);
                 }
@@ -526,32 +541,12 @@ impl<'a, K: Karte> Rechner<'a, K> {
     }
 
     /// Kern 128: Sichtlinie ohne Zwischenspeicher (fuer Pruefungen, die den Rechner nur lesen) - dieselbe Bresenham-Linie wie linie_frei
-    fn linie_offen(&self, s: (i32, i32), steht: i32, z: (i32, i32)) -> bool {
-        let (mut x0, mut y0) = s;
-        let (x1, y1) = z;
-        let (dx, dy) = ((x1 - x0).abs(), -(y1 - y0).abs());
-        let (sx, sy) = (if x0 < x1 { 1 } else { -1 }, if y0 < y1 { 1 } else { -1 });
-        let mut err = dx + dy;
-        let mut frei = true;
-        while (x0, y0) != (x1, y1) {
-            let e2 = 2 * err;
-            if e2 >= dy {
-                err += dy;
-                x0 += sx;
-            }
-            if e2 <= dx {
-                err += dx;
-                y0 += sy;
-            }
-            if (x0, y0) != (x1, y1) {
-                let g = self.karte.geb(x0, y0);
-                if g != 0 && g != steht && !self.w.flach.contains(&self.haus_typ(g)) {
-                    frei = false;
-                    break;
-                }
-            }
-        }
-        frei
+    /// Kern 129 (Daniel 22.11.2026 18:49): die Sichtlinie des Spiels (sicht.rs) statt eigener Linie mit flach-Liste. Die Einheiten stehen
+    /// in der Feldmitte (Achtelfeld +4) - eine laufende Einheit steht irgendwo im Feld; gemessen ist nur die Ecke frisch gesetzter.
+    /// steht (Gebaeude unter dem Schuetzen) liest die Formel selbst aus der Karte
+    fn linie_offen(&self, s: (i32, i32), _steht: i32, z: (i32, i32)) -> bool {
+        let art_von = |nr: i32| self.haus_typ(nr); // nur wenn die Karte die Art nicht kennt (Tests)
+        crate::sicht::schuss_frei(self.karte, &art_von, (s.0 * 8 + 4, s.1 * 8 + 4), (z.0 * 8 + 4, z.1 * 8 + 4))
     }
 
     /// Feuer auf die Gruppe am Feld p ohne die getoeteten Schuetzen; quellen: je Schuetze sein Teil
@@ -581,9 +576,9 @@ impl<'a, K: Karte> Rechner<'a, K> {
                 if d2 > r * r {
                     continue;
                 }
+                // Kern 129: erhoehte Schuetzen rechnet die Sichtformel selbst (Standhoehe, Ueberspringen nahe Felder)
                 let steht = self.karte.geb(sch.ort.0, sch.ort.1);
-                let erh = steht != 0 && self.w.erhoeht.contains(&self.haus_typ(steht));
-                if erh || self.linie_frei(sch.ort, steht, p) {
+                if self.linie_frei(sch.ort, steht, p) {
                     q.push((sch.nr, self.w.dps(sch.typ, d2.sqrt()) * self.w.eichung));
                 }
             }
@@ -2860,6 +2855,14 @@ pub struct SpielKarte {
 
 const LINKS: usize = 0x01E1_E4F8;
 const GEB_EBENE: usize = 0x01C9_5BB8;
+// Kern 129: aus der Disassemblierung von returnSomeHeight 0x4FF990 (TileMapState 0x01A93208 + Versatz; LogicLayer +0x165160 =
+// 0x01BF8368 und BuildingLayer +0x2029B0 = GEB_EBENE stimmen mit den bekannten Konstanten ueberein)
+const LOGIK_EBENE: usize = 0x01BF_8368;
+const HOEHEN_EBENE: usize = 0x01D3_2C38;
+const PFLANZEN_EBENE: usize = 0x01C6_E798;
+const BAUM_TABELLE: usize = 0x00F7_8F40;
+const GEB_ART: usize = 0x00F9_8606;
+const GEB_HOEHE_TABELLE: usize = 0x005B_B910;
 
 impl SpielKarte {
     pub fn neu() -> Self {
@@ -2883,6 +2886,32 @@ impl Karte for SpielKarte {
     fn erreichbar(&self, spieler: i32, a: (i32, i32), b: (i32, i32)) -> bool {
         let (ga, gb) = (crate::wege::gebiet(a.0, a.1), crate::wege::gebiet(b.0, b.1));
         ga > 0 && gb > 0 && crate::wege::kann_hin(spieler, ga, gb)
+    }
+    fn logik(&self, x: i32, y: i32) -> u32 {
+        self.feld(x, y).map_or(0, |k| unsafe { std::ptr::read_volatile((LOGIK_EBENE + k * 4) as *const u32) })
+    }
+    fn hoehe(&self, x: i32, y: i32) -> i32 {
+        self.feld(x, y).map_or(0, |k| unsafe { std::ptr::read_volatile((HOEHEN_EBENE + k) as *const u8) } as i32)
+    }
+    fn baum(&self, x: i32, y: i32) -> Option<i32> {
+        let k = self.feld(x, y)?;
+        let org = unsafe { std::ptr::read_volatile((PFLANZEN_EBENE + k * 2) as *const i16) } as i32;
+        if org < 2000 {
+            return None;
+        }
+        Some(unsafe { std::ptr::read_volatile((BAUM_TABELLE + (org as usize - 2000) * 32) as *const u16) } as i32)
+    }
+    fn geb_art(&self, nr: i32) -> i32 {
+        if !(1..2000).contains(&nr) {
+            return -1;
+        }
+        unsafe { std::ptr::read_volatile((GEB_ART + nr as usize * 0x32C) as *const i16) as i32 }
+    }
+    fn geb_hoehe(&self, art: i32) -> i32 {
+        if !(0..110).contains(&art) {
+            return 0;
+        }
+        unsafe { std::ptr::read_volatile((GEB_HOEHE_TABELLE + art as usize * 4) as *const i32) }
     }
 }
 
@@ -3758,7 +3787,9 @@ mod tests {
         assert!(!Rechner::neu(&karte_m, &w, &lage, 2).sammel_gefahr(&[], (100, 100)), "hinter der Mauer: keine Sichtlinie - keine Gefahr");
         // Fernkaempfer: der Stand muss das Ziel sehen
         let wf = Werte::lesen(&(werte_text() + "fern 40\n")).unwrap();
-        let lage_f = Gruppe::lage_aus(&Welt::neu(), &wf, 2);
+        let mut lage_f = Gruppe::lage_aus(&Welt::neu(), &wf, 2);
+        // Kern 129: die Sichtformel braucht die Art der Mauer (Hoehe je Art); im Spiel liest die Karte sie aus dem Speicher
+        lage_f.haeuser.insert(99, Haus { typ: 25, ort: (115, 80), leben: 1000.0 });
         let mut r = Rechner::neu(&karte_m, &wf, &lage_f, 2);
         let mut sicher = HashMap::new();
         let st = Gruppe::fern_stand(&mut r, &mut sicher, (100, 100), false, (130, 100), 38.0).expect("ein Stand mit Sicht");

@@ -98,3 +98,22 @@ computeLineOfSightDistance vergleicht Hoehen: `targetHeight + 0x36 < height`, re
   Erster Lauf 18:45 brach nach 10 Faellen ab (keine freien Plaetze mehr) - die 10 stimmten alle, Datei
   gegenproben_ergebnis_abgebrochen_1845.jsonl; das Werkzeug behaelt jetzt je Platz sein Gebaeude.
 - Offen: Pfeilbogen (Flughoehe je Feld) fuer "wird getroffen"; Sichtformel in den Kern (ersetzt flach-Liste); Hoehe (echte Mauern).
+
+## Kern 129: Sichtformel in den Kern (Daniel 18:49 "gerne" auf "erst in den Kern")
+Dateien: crates/samurai-kern/src/sicht.rs (neu, Nachbau wie services/sichtlinie_spiel.py), gruppe.rs (Karte-Schnittstelle um
+logik/hoehe/geb_art/baum/geb_hoehe erweitert mit Vorgaben fuer Tests; SpielKarte liest sie aus dem Speicher: LogicLayer 0x1BF8368,
+HeightLayer 0x1D32C38, OrganismLayer 0x1C6E798, Baumtabelle 0xF78F40, Gebaeudeart 0xF98606 + nr*0x32C, Hoehentabelle 0x5BB910 -
+Adressen aus der Disassemblierung von returnSomeHeight, gegen die bekannten Kern-Konstanten LOGIK/GEB_EBENE gegengeprueft),
+Rechner::linie_offen ruft sicht::schuss_frei; die Abkuerzung "erhoeht = sieht alles" und die flach-Liste fallen fuer die Sicht weg.
+Reihenfolge: sicht.rs + Tests -> Karte -> Rechner -> Bauen -> DLL ablegen (cp -n, neue Nummer) -> Commit.
+Messung: Rust-Tests mit den im Sandkasten gemessenen Faellen (Gegenproben A/C/D, Huetten-Raster, Feldecke wie gemessen); Negativlauf:
+Hoehentabelle auf 0 -> Test rot. Grenze: im Kern stehen Einheiten in der Feldmitte (micro +4), weil eine laufende Einheit irgendwo im
+Feld steht; gemessen ist nur die Ecke frisch gesetzter Einheiten.
+Nicht angefasst: Python sicht.linie_frei/FLACH (andere Werkzeuge, Wegfuehrung) - eigener Folgepunkt; Pfeilbogen; Kern-Lauf (nur mit Daniels Ja).
+Stand 18:58: gebaut. cargo test 141 gruen (neu: sichtformel_trifft_die_gegenproben_kern129 = alle 34 gemessenen Gegenproben,
+huette_deckt_jeden_abstand_kern129 = Raster, ausbildungsplaetze_halten_keine_pfeile_auf_kern129). Negativlaeufe rot: Hoehentabelle 0,
+ohne Jaegerhuetten-Regel (2 falsch), nur eine Blickrichtung (1 falsch). Adressen: LOGIK/GEB_EBENE wie bisher, Hoehe 0x1D32C38 wie
+wegkarte, Art 0xF98520+0xE6 wie welt.rs, Tabelle 0x5BB910 per peek gelesen; Pflanzenebene/Baumtabelle UNGEPRUEFT (keine Baeume im
+Sandkasten). Python: gruppenplan schreibt erhoeht/flach nicht mehr; test_pennerhof... prueft jetzt die Hoehentabelle; Modulkarte
+nachgezogen (test_karte_laesst_nichts_aus war seit dem Commit von sichtlinie_spiel.py rot - eigener Fehler, behoben).
+DLL: ucp/modules/villagestudio-0.1.0/samurai_kern_129.dll (Instanz team-liga). Kein Lauf ohne Daniels Ja.

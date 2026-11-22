@@ -270,12 +270,13 @@ KARTE = {
         ),
         _m(
             "Weltbild des Kerns",
-            "kern/welt.rs kern/beschuss.rs kern/feuer.rs kern/waechter.rs kern/spur.rs kern/bereit.rs kern/gruppe.rs game/kern_leitung.py",
+            "kern/welt.rs kern/beschuss.rs kern/feuer.rs kern/waechter.rs kern/spur.rs kern/bereit.rs kern/gruppe.rs kern/sicht.rs "
+            "game/kern_leitung.py",
         ),
         _m(
             "Dienste",
             "services/bedrohung.py services/gefahrenzone.py services/gefecht.py services/schussfeld.py services/sicht.py "
-            "services/spielwerte.py services/uebersicht.py services/wegkarte.py services/balance.py",
+            "services/spielwerte.py services/uebersicht.py services/wegkarte.py services/balance.py services/sichtlinie_spiel.py",
         ),
         _m("Spiel lesen", "game/ucp/aufbau.py game/ucp/steuerkarte.py"),
     ),
