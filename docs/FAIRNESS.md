@@ -42,6 +42,7 @@ Das gilt für jede Partie, die zählt. In Testgefechten und Messläufen sind Aus
 | F11 | Weg- und Begehbarkeits-Ebenen der Engine | **Erlaubt.** Sie lassen sich aus der sichtbaren Karte ableiten. | Daniel 08.11. |
 | F12 | Gegnerische Holzfallen (Fallgruben, Typ 67) und Pech | **Verboten.** Im Spiel verborgen: „das einzige was verborgen ist sind holfallen und wo das pech ist“. Alles andere auf der Karte ist sichtbar: Türme, Gebäude, Einheiten und Arbeiter mit ihrer aktuellen Position, Gelände. | Daniel 11.11. |
 | F12 | Szenario-Ereignisse der Karte | Für Partien egal, im Gefecht gibt es keine. In Szenarien sind sie verborgene Auslöser und deshalb **verboten**. | Daniel 08.11. |
+| F13 | Laufziel und Arbeitsplatz fremder Arbeiter | **Erlaubt.** R3 meint Einheiten, und eine Einheit ist etwas Steuerbares: „das stimmt aber arbeiter sind ausdrücklich keine ienheiten nur weil sie schaden hinzufügen können. Eine einheit ist etwas steuerbares“ (Antwort auf die Frage, ob der Plan das Laufziel fremder Arbeiter lesen darf, obwohl R3 Laufziele fremder Einheiten verbietet). Für steuerbare fremde Einheiten (Truppen) bleibt das Laufziel verboten. | Daniel 23.11.2026 19:46 |
 
 Der „Wind“ im Spielzustand ist keine Spielmechanik. Er schaltet nach einer festen Tabelle die Bildfolge von Flaggen und Bäumen weiter (`updateWind`, `UpdateFlag3Entity`; gelesen aus dem Code, nicht im Spiel geprüft). Für Entscheidungen ist er bedeutungslos.
 

@@ -687,3 +687,17 @@ der Plan von Takt 2635 sagte 241. Offen: warum er an einem Sammelpunkt in Reichw
 
 Bis Takt 2134 (python .../messlauf_auswerten.py messlauf138_kernlog.txt 2134; anderer Spielstart, nur grob vergleichbar): 36 Plaene,
 77 lange Aufrufe mit zusammen 3.385,4 ms (mit Plan 23 / 2.240,8 ms, ohne Plan 54 / 1.144,6 ms), 11 Sammelpunkt-Wechsel, kein A -> B -> A.
+
+### Arbeiter auf dem Weg - Ursache Messlauf 138 und Messung (23.11. 19:47)
+
+Ursache Halt Takt 2701: Steinmetz 252 lief auf seinem Arbeitsweg (Laufziel (266, 231)) an Speertraeger 219 (Stand (262, 231)) vorbei. Der Plan
+zaehlt einen Arbeiter erst in seiner Reichweite 5; beim Plan von Takt 2635 stand er 6 Felder weg. Versuch "Ausloeser auf dieselbe Weite
+wie der Plan" verworfen (Test: neuer Plan rechnete denselben Schaden 960 -> 960; Stand der Datei: kern148_versuch_ausloeser_gruppe.rs.txt).
+Daniel 19:43: "der plan sollte nicht erst a b 5 felder zaehlen sondern sobald er weiss dass er im weg kommen kann. Aber eben mit steigender
+wertigkeit sodass er reichzeitig ausweicht aber frueh genug bescheid weiss". Daniel 19:46 (auf die Frage, ob der Plan das Laufziel fremder
+Arbeiter lesen darf, obwohl R3 Laufziele fremder Einheiten verbietet): "arbeiter sind ausdruecklich keine ienheiten nur weil sie schaden
+hinzufuegen koennen. Eine einheit ist etwas steuerbares" - eingetragen als F13 in docs/FAIRNESS.md.
+Messung (python data/research/sichtformel_20261122/arbeiter_weg_vorhersage.py messlauf138_spur.txt --karte <wegkarte>, Ausgabe arbeiter_weg_vorhersage.txt), 55 Laeufe von
+Arbeitern mit mindestens 5 Feldern: der wirkliche Weg bleibt hoechstens 2 Felder neben der geraden Linie zum Laufziel in 25 Laeufen, neben
+dem kuerzesten Weg ueber die Weg-Ebene in 22 Laeufen. Beide Vorhersagen reichen nicht. Offen: den wirklichen Weg des Arbeiters aus dem Spiel
+lesen (das Spiel haelt ihn je Einheit) oder einen breiten Streifen um die Linie nehmen.
