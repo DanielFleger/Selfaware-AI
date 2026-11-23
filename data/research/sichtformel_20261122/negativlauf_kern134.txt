@@ -153,3 +153,8 @@ wiederhergestellt, alle Tests: test result: ok. 174 passed; 0 failed; 4 ignored;
 N1 die Menge wird nicht gemerkt (jeder Plan nennt alle als neu) | Test neuer_plan_nennt_die_nahkaempfer_die_kamen_und_gingen_kern153 | gebaut: ja | test result: FAILED. 0 passed; 1 failed | ["gruppe tick 3: neu planen - Grund: Nahkaempfer in der Naehe", "gruppe tick 3: Plan neu (1 Mitglieder, 0 Schuetzen, 10 Feuerwerte, 10 us): [Gebaeude(15)] -> faellt nach 348 Takten, Rest-Leben 11540, 
 N2 Zeile ohne die Gegangenen | Test neuer_plan_nennt_die_nahkaempfer_die_kamen_und_gingen_kern153 | gebaut: ja | test result: FAILED. 0 passed; 1 failed | ["gruppe tick 3: neu planen - Grund: Nahkaempfer in der Naehe", "gruppe tick 3: Plan neu (1 Mitglieder, 0 Schuetzen, 10 Feuerwerte, 12 us): [Gebaeude(15)] -> faellt nach 348 Takten, Rest-Leben 11540, 
 wiederhergestellt, alle Tests: test result: ok. 175 passed; 0 failed; 4 ignored; 0 measured; 0 filtered out; finished in 0.40s
+
+=== Kern 155 (23.11.2026 21:57): Negativlaeufe, je eine Aenderung zurueckgenommen (kern155_negativ.py) ===
+N1 Zustand 0 wird nicht ueberbrueckt | Test zustand_null_fuer_einen_takt_traegt_den_zustand_davor_kern155 | gebaut: ja | test result: FAILED. 0 passed; 1 failed | assertion `left == right` failed: ein Takt 0 nach 1 - weiter 1
+N2 die 0 wird beliebig lange ueberbrueckt | Test zustand_null_fuer_einen_takt_traegt_den_zustand_davor_kern155 | gebaut: ja | test result: FAILED. 0 passed; 1 failed | assertion `left == right` failed: zwei Takte 0 - die 0 gilt
+wiederhergestellt, alle Tests: test result: ok. 177 passed; 0 failed; 4 ignored; 0 measured; 0 filtered out; finished in 0.40s

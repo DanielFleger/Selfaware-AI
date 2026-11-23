@@ -262,6 +262,18 @@ pub struct Blind {
     pub plaetze: i32,
 }
 
+/// Kern 155 (Messlauf 145: 1.202 von 1.210 ausgelassenen Einheiten lebten und hatten fuer genau einen Takt Zustand 0; 27 von 27 Meldungen
+/// "nicht mehr in der Lage" im Kern-Protokoll hatten so eine Zeile): Zustand 0 ist im Spiel US_DETERMINE_NEXT_STATE (types.json,
+/// UnitState) - die Einheit waehlt ihren naechsten Zustand, 286 Stellen im Spielcode setzen ihn. Kein "gibt es nicht". Elf Filter im
+/// Kern (zustand != 0) liessen sie deshalb einen Takt aus. Hier, an einer Stelle: ein Takt Zustand 0 nach einem anderen Zustand traegt den
+/// Zustand davor weiter; steht die 0 auch im naechsten Takt, gilt sie (roh = gelesener Wert, vorher_roh = gelesener Wert des Takts davor)
+pub fn zustand_lesen(roh: i16, vorher_roh: Option<i16>) -> i16 {
+    match vorher_roh {
+        Some(v) if roh == 0 && v != 0 => v,
+        _ => roh,
+    }
+}
+
 /// Kern 154: stand die Nummer beim letzten Lesen in der Liste? Dann ihre Art von damals
 pub fn war_da(vorher: &[(i32, i16)], nr: i32) -> Option<i16> {
     vorher.binary_search_by_key(&nr, |v| v.0).ok().map(|i| vorher[i].1)
@@ -285,6 +297,8 @@ pub struct Welt {
     vorher: Vec<(i32, i16)>,
     /// Kern 154: Nummer und Zustand (state.generic) der Einheiten des letzten Lesens (aufsteigend)
     vorher_zustand: Vec<(i32, i16)>,
+    /// Kern 155: Nummer und GELESENER Zustand (+704) des letzten Lesens - vorher_zustand haelt den weitergetragenen
+    vorher_roh: Vec<(i32, i16)>,
     /// je Feld: Bit 0 geplant, Bit 1 ausgehoben (Stand des letzten Takts); leer = noch keine Aufnahme in dieser Epoche
     graben: Vec<u8>,
     /// Kopie der ganzen Kartenschicht vom letzten Takt (Version 13: einziger Lesepfad der Grabenwache)
@@ -294,7 +308,7 @@ pub struct Welt {
 
 impl Welt {
     pub const fn neu() -> Self {
-        Welt { einheiten: Vec::new(), gebaeude: Vec::new(), trupps: Vec::new(), geschosse: Vec::new(), einheiten_max: 0, boden: Vec::new(), wege: Vec::new(), blind: Vec::new(), vorher: Vec::new(), vorher_zustand: Vec::new(),
+        Welt { einheiten: Vec::new(), gebaeude: Vec::new(), trupps: Vec::new(), geschosse: Vec::new(), einheiten_max: 0, boden: Vec::new(), wege: Vec::new(), blind: Vec::new(), vorher: Vec::new(), vorher_zustand: Vec::new(), vorher_roh: Vec::new(),
                graben: Vec::new(), roh: Vec::new(), roh_neu: Vec::new() }
     }
 
@@ -313,6 +327,7 @@ impl Welt {
         unsafe {
             self.einheiten_max = i32_bei(UNITS_STATE);
             self.blind.clear();
+            let mut roh_jetzt: Vec<(i32, i16)> = Vec::new();
             for i in 1..=self.einheiten_max.clamp(0, UNIT_LETZTER) {
                 let u = UNITS + i as usize * UNIT_GROESSE;
                 let typ = i16_bei(u + 0x8E);
@@ -340,7 +355,11 @@ impl Welt {
                     x: (i16_bei(u + 0xB6) as i32).div_euclid(8),
                     y: (i16_bei(u + 0xB8) as i32).div_euclid(8),
                     leben: i32_bei(u + 968),
-                    zustand: i16_bei(u + 704),
+                    zustand: {
+                        let roh = i16_bei(u + 704);
+                        roh_jetzt.push((i, roh));
+                        zustand_lesen(roh, war_da(&self.vorher_roh, i))
+                    },
                     zielart: i16_bei(u + 924),
                     zieleinheit: i16_bei(u + 926),
                     zieluid: i32_bei(u + 928),
@@ -411,6 +430,7 @@ impl Welt {
             }
             self.vorher = self.einheiten.iter().map(|e| (e.nr, e.typ)).collect();
             self.vorher_zustand = self.einheiten.iter().map(|e| (e.nr, e.zustand)).collect();
+            self.vorher_roh = roh_jetzt;
             let anz = i32_bei(GEBAEUDE + 8);
             if (2..=4000).contains(&anz) {
                 for i in 1..anz {
@@ -697,6 +717,16 @@ pub fn feld_xy_aus(zeilen: &[(i32, i32)], feld: usize) -> Option<(i32, i32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn zustand_null_fuer_einen_takt_traegt_den_zustand_davor_kern155() {
+        // Messlauf 145 Takt 2225: Assassine 252 las Zustand 0 (US_DETERMINE_NEXT_STATE), im Takt davor 1, im Takt danach wieder 1
+        assert_eq!(zustand_lesen(0, Some(1)), 1, "ein Takt 0 nach 1 - weiter 1");
+        assert_eq!(zustand_lesen(0, Some(0)), 0, "zwei Takte 0 - die 0 gilt");
+        assert_eq!(zustand_lesen(0, None), 0, "neue Einheit mit 0 - die 0 gilt");
+        assert_eq!(zustand_lesen(101, Some(0)), 101, "jeder andere Zustand gilt wie gelesen");
+        assert_eq!(zustand_lesen(3, Some(1)), 3);
+    }
 
     #[test]
     fn war_da_findet_nur_einheiten_des_letzten_lesens_kern154() {

@@ -896,3 +896,23 @@ Kein Verhalten geaendert. Test war_da_findet_nur_einheiten_des_letzten_lesens_ke
 Das Lesen selbst (unsafe, Spielspeicher) ist NICHT durch einen Test gedeckt - geprueft wird es erst im Messlauf.
 Totschlagtest vorab: Die Messung taugt nur, wenn samurai_auge.log fuer die Takte Zeilen hat, an denen "Menge Nahkaempfer ... nicht mehr
 in der Lage" im Kern-Protokoll steht. Steht dort nichts, liegt das Verschwinden nicht im Lesen, sondern dahinter (Lage / Planer).
+
+### Messlauf 145 (Kern 154, 23.11. 21:58) - blindes Auge gemessen; Kern 155 behebt es (nicht im Spiel gelaufen)
+
+Belege: data/research/sichtformel_20261122/messlauf145_{kernlog,spur,pfad,auge}.txt. Halt Takt 2926 PLAN FLATTERT (10 x Nahkaempfer in der Naehe).
+samurai_auge.log: 1.210 Zeilen bis Takt 2926 (awk ueber messlauf145_auge.txt):
+- 1.202: Einheit lebt, steht in der Liste, Zustand (+704) fuer genau EINEN Takt 0 (alle Folgen Laenge 1; 775 davon Bogenschuetzen Art 22,
+  70 Assassinen Art 73, 50 Speertraeger Art 24);
+- 5: dying gesetzt, 3: Art <= 0 und logicalState 0 (Leben <= 0 - echte Tode).
+Gegenprobe: 27 von 27 Meldungen "nicht mehr in der Lage" im Kern-Protokoll haben eine Auge-Zeile im selben oder vorigen Takt, alle Zustand 0.
+Ursache (types.json, UnitState): 0 = US_DETERMINE_NEXT_STATE - die Einheit waehlt ihren naechsten Zustand; der Spielcode setzt ihn an 286
+Stellen. Elf Filter im Kern (zustand != 0; gruppe.rs, bereit.rs, spur.rs) hielten 0 fuer "keine Einheit". Die Spur zeigt es nicht, weil
+sie denselben Filter hat und kurzes Fehlen erst nach WEG_NACH (50) Takten schreibt.
+Kern 155 (Daniel 21:48 "Ja, am Auge beheben"): an EINER Stelle (welt.rs zustand_lesen): ein Takt Zustand 0 nach einem anderen Zustand traegt
+den Zustand davor weiter; zwei Takte 0 gelten als 0. An den Daten nachgerechnet: alle 1.202 Faelle haben im Folgetakt keine 0 - alle gedeckt.
+Test zustand_null_fuer_einen_takt_traegt_den_zustand_davor_kern155, Negativlaeufe N1/N2 rot (kern155_negativ.py); cargo test 177 bestanden,
+4 uebersprungen; pytest 1317 bestanden. samurai_kern_155.dll im Modulordner.
+Alarm: samurai_auge.log schreibt weiter - nach Kern 155 duerfen dort nur noch echte Tode (dying / Art 0) und Zustand 0 laenger als einen Takt stehen.
+Vorhersage naechster Messlauf: keine Meldung "nicht mehr in der Lage" mehr fuer lebende Einheiten, kein PLAN FLATTERT aus kurz fehlenden
+Kaempfern. Widerlegt, wenn samurai_auge.log wieder lebende Einheiten mit Zustand 0 fuer einen Takt zeigt oder Kern-Protokoll und Auge
+weiter gemeinsam "weg und wieder da" melden.
