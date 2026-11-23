@@ -163,3 +163,8 @@ wiederhergestellt, alle Tests: test result: ok. 177 passed; 0 failed; 4 ignored;
 N1 Quelle des frueheren Laufziels wird nicht gemerkt | Test ziel_springt_nennt_beide_quellen_kern156 | gebaut: ja | test result: FAILED. 0 passed; 1 failed | ZIEL SPRINGT Einheit 213: (286, 278) <-> (288, 264) - (286, 278) von "Sammeln - neuer Weg zum Sammelpunkt", (288, 264) von "unbekannt"
 N2 Halt ohne Quellen | Test ziel_springt_nennt_beide_quellen_kern156 | gebaut: ja | test result: FAILED. 0 passed; 1 failed | ZIEL SPRINGT Einheit 213: (286, 278) <-> (288, 264)
 wiederhergestellt, alle Tests: test result: ok. 178 passed; 0 failed; 4 ignored; 0 measured; 0 filtered out; finished in 0.42s
+
+=== Kern 157 (23.11.2026 22:12): Negativlaeufe, je eine Aenderung zurueckgenommen (kern157_negativ.py) ===
+N1 Speicher wird nie benutzt (jeder Aufruf baut neu) | Test ein_plan_ein_weg_messlauf147_kern157 | gebaut: ja | test result: FAILED. 0 passed; 1 failed | assertion `left == right` failed: derselbe Plan - derselbe Weg
+N2 Plan-Nummer zaehlt nicht | Test ein_plan_ein_weg_messlauf147_kern157 | gebaut: ja | test result: FAILED. 0 passed; 1 failed | assertion `left == right` failed: neuer Plan - neu gebaut
+wiederhergestellt, alle Tests: test result: ok. 179 passed; 0 failed; 4 ignored; 0 measured; 0 filtered out; finished in 0.41s

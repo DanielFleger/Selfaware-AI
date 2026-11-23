@@ -1877,6 +1877,12 @@ pub struct Gruppe {
     /// Kern 156 (Messlauf 146 Takt 2425-2455: Speertraeger 213 bekam abwechselnd (288, 264) und (286, 278), die Befehlszeile nannte keine
     /// Quelle; Daniel 23.11.2026 22:01 "Ja, bauen und messen"): je Einheit und Laufziel die Stelle im Kern, die es zuletzt gab
     pub laufziel_quelle: HashMap<(i32, (i32, i32)), &'static str>,
+    /// Kern 157: Nummer des Plans - zaehlt bei jedem "Plan neu" hoch
+    pub plan_gen: u32,
+    /// Kern 157 (Messlauf 147 Takt 2768-2807: kein neuer Plan, trotzdem drei neue Befehle an Speertraeger 214, erster Wegpunkt abwechselnd
+    /// (173, 314) / (174, 315); die Kette wurde jeden Takt neu gebaut und ihre Wegpunkte hingen an Feuer und Nahkaempfern dieses Takts;
+    /// Daniel 23.11.2026 22:09 "Ja, bauen und messen"): die Wegpunkte des Plans (Plan-Nummer, Zellen, Wegpunkte) - ein Plan, ein Weg
+    pub kette_cache: Option<(u32, Vec<(i32, i32)>, Vec<(i32, i32)>)>,
     /// Kern 144: welche Stelle den naechsten Plan erzwungen hat (Signatur geloescht) - steht in der Grund-Zeile
     pub erzwungen: &'static str,
     /// Kern 144: kuerzester Restweg entlang der Wegpunkte je Mitglied (neben der Luftlinie in naeher)
@@ -1969,6 +1975,21 @@ pub fn sig_grund(alt: &[i64], neu: &[i64]) -> Vec<&'static str> {
 
 /// Die Kette ab dem ersten Wegpunkt, den die Einheit noch nicht hinter sich hat: ein Wegpunkt ist hinter ihr, wenn sie ihm bis auf r nahe
 /// ist oder dem naechsten Punkt (Wegpunkt oder Ziel) mindestens so nahe wie der Wegpunkt selbst. Der Angriff am Ende bleibt.
+/// Kern 157: die Wegpunkte zu den Zellen eines Plans - beim ersten Aufruf je Plan gebaut (bauen), danach aus dem Speicher, solange Plan-Nummer
+/// und Zellen gleich sind
+#[allow(clippy::type_complexity)]
+pub fn wegpunkte_je_plan(speicher: &mut Option<(u32, Vec<(i32, i32)>, Vec<(i32, i32)>)>, plan: u32, zellen: &[(i32, i32)],
+                         bauen: impl FnOnce(&[(i32, i32)]) -> Vec<(i32, i32)>) -> Vec<(i32, i32)> {
+    if let Some((p, z, w)) = speicher.as_ref() {
+        if *p == plan && z.as_slice() == zellen {
+            return w.clone();
+        }
+    }
+    let w = bauen(zellen);
+    *speicher = Some((plan, zellen.to_vec(), w.clone()));
+    w
+}
+
 pub fn ab_hier(kette: &[Auftrag], ort: (i32, i32), r: i32, ziel: Option<(i32, i32)>) -> Vec<Auftrag> {
     let d = |a: (i32, i32), b: (i32, i32)| (a.0 - b.0).abs().max((a.1 - b.1).abs());
     // Probe 50 / Test: bei dichten Wegpunkten ((114,98), (118,98), ...) griff "naechster naeher als der Wegpunkt" nicht - darum ab dem
@@ -1990,7 +2011,7 @@ impl Gruppe {
         let basis = (werte.eichung, werte.eichung_steht);
         Gruppe { basis, werte, typ, spieler, auftraggeber, haupt, plan: None, signatur: Vec::new(), plan_orte: HashMap::new(), gesehen: HashMap::new(), sammel_fest: None, mitglieder_gesehen: HashMap::new(), naechst: None, phase: Phase::Sammeln,
                  gegeben: HashMap::new(), jagd: 0, heim: None, ruhe_bis: -1, welle: None, naeher: HashMap::new(), sammel_fuer: None, kandidaten: HashSet::new(),
-                 am_ziel: false, mitglieder_zahl: 0, vorgaenger_frei: true, wartet_gemeldet: false, welle_start: None, bereit: false, kann_angreifen: false, gelernt: false, testfehler: false, nur: None, ohne: HashSet::new(), truppe: false, erledigt: false, aufgegeben: false, abwehr: false, leben_vorher: HashMap::new(), brand_seit: HashMap::new(), verlust_plan: 0.0, erwartet_wege: 0.0, da_geprueft: None, neu_erzwingen: HashSet::new(), fern_auftrag: HashMap::new(), schaden_gemeldet: HashSet::new(), beschaedigt: HashSet::new(), halt_grund: None, bild: HashMap::new(), laufziele: HashMap::new(), laufziel_quelle: HashMap::new(), erzwungen: "", naeher_weg: HashMap::new(), ort_zuletzt: HashMap::new(), naeher_fein: i32::MAX, plan_wege: HashMap::new(), plan_zeiten: Vec::new(), plan_nah: HashMap::new(), figur_seit: HashMap::new(), gefahr_gemeldet: None, gefahr_am_punkt: HashMap::new(), naeher_t: 0, naeher_ort: (0, 0), sperre: HashSet::new() }
+                 am_ziel: false, mitglieder_zahl: 0, vorgaenger_frei: true, wartet_gemeldet: false, welle_start: None, bereit: false, kann_angreifen: false, gelernt: false, testfehler: false, nur: None, ohne: HashSet::new(), truppe: false, erledigt: false, aufgegeben: false, abwehr: false, leben_vorher: HashMap::new(), brand_seit: HashMap::new(), verlust_plan: 0.0, erwartet_wege: 0.0, da_geprueft: None, neu_erzwingen: HashSet::new(), fern_auftrag: HashMap::new(), schaden_gemeldet: HashSet::new(), beschaedigt: HashSet::new(), halt_grund: None, bild: HashMap::new(), laufziele: HashMap::new(), laufziel_quelle: HashMap::new(), plan_gen: 0, kette_cache: None, erzwungen: "", naeher_weg: HashMap::new(), ort_zuletzt: HashMap::new(), naeher_fein: i32::MAX, plan_wege: HashMap::new(), plan_zeiten: Vec::new(), plan_nah: HashMap::new(), figur_seit: HashMap::new(), gefahr_gemeldet: None, gefahr_am_punkt: HashMap::new(), naeher_t: 0, naeher_ort: (0, 0), sperre: HashSet::new() }
     }
 
     /// Kern 140, Waechter 3: merkt das neue Laufziel der Einheit; springt es zurueck auf das vorletzte (A, B, A), zaehlt das und meldet es,
@@ -3198,6 +3219,7 @@ self.erzwungen = "Welle tot";
             let us = t0.elapsed().as_micros();
             self.signatur = sig;
             if let Some(best) = plaene.into_iter().next() {
+                self.plan_gen = self.plan_gen.wrapping_add(1); // Kern 157
                 log.push(format!("gruppe tick {}: Plan neu ({} Mitglieder, {} Schuetzen, {} Feuerwerte, {} us): {}", tick, mitglieder.len(),
                                  lage.schuetzen.len(), r.zaehler_feuer, us, best.text()));
                 let vorher = self.plan.as_ref().map(|p| p.folge.clone());
@@ -3569,7 +3591,9 @@ self.erzwungen = "Welle kommt nicht naeher";
                         }
                     }
                 }
-                let mut kette: Vec<Auftrag> = r.wegpunkte(&s.zellen).into_iter().map(|p| Auftrag { art: LAUF, a: p.0, b: p.1 }).collect();
+                // Kern 157: die Wegpunkte werden einmal je Plan gebaut; aendert sich die Gefahr, plant die Gruppe neu (Ausloeser oben)
+                let wp = wegpunkte_je_plan(&mut self.kette_cache, self.plan_gen, &s.zellen, |z| r.wegpunkte(z));
+                let mut kette: Vec<Auftrag> = wp.into_iter().map(|p| Auftrag { art: LAUF, a: p.0, b: p.1 }).collect();
                 // Kern 57 (Daniel 23:28 "Ja, Seite festlegen"): der letzte Wegpunkt liegt auf der Zelle, von der aus der Plan arbeitet - beim
                 // Gebaeudeangriff stellen sich die Einheiten an die Kante, die ihnen am naechsten ist (Probe 56: sie standen bei (223..225,
                 // 303..304), direkt neben dem letzten Wegpunkt); ohne ihn lief die Gruppe zur Kante auf ihrem Weg, nicht zur geplanten Seite
@@ -7639,5 +7663,20 @@ nah_reichweite 25
         let grund = g.halt_grund.clone().expect("zweiter Sprung haelt an");
         assert!(grund.contains("(286, 278) von \"Sammeln - neuer Weg zum Sammelpunkt\", (288, 264) von \"Angriff - Weg des Plans\""), "{}", grund);
         assert!(zeilen[0].contains("(288, 264) von \"Angriff - Weg des Plans\", (286, 278) von \"Sammeln - neuer Weg zum Sammelpunkt\""), "{:?}", zeilen);
+    }
+
+    /// Kern 157 (Messlauf 147 Takt 2768-2807): dieselben Zellen desselben Plans geben dieselben Wegpunkte, auch wenn der Bau jetzt anders
+    /// ausfiele (ein Feind ist ein Feld weiter); ein neuer Plan oder andere Zellen bauen neu
+    #[test]
+    fn ein_plan_ein_weg_messlauf147_kern157() {
+        let zellen = vec![(40, 72), (41, 73), (42, 74), (43, 78)];
+        let mut sp = None;
+        let a = wegpunkte_je_plan(&mut sp, 7, &zellen, |_| vec![(173, 314)]);
+        let b = wegpunkte_je_plan(&mut sp, 7, &zellen, |_| vec![(174, 315)]);
+        assert_eq!(a, b, "derselbe Plan - derselbe Weg");
+        let c = wegpunkte_je_plan(&mut sp, 8, &zellen, |_| vec![(174, 315)]);
+        assert_eq!(c, vec![(174, 315)], "neuer Plan - neu gebaut");
+        let d = wegpunkte_je_plan(&mut sp, 8, &zellen[1..], |_| vec![(175, 316)]);
+        assert_eq!(d, vec![(175, 316)], "andere Zellen - neu gebaut");
     }
 }

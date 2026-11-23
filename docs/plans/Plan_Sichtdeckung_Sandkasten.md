@@ -953,3 +953,11 @@ Feld, die Kette ist eine andere, die Einheit bekommt einen neuen Befehl.
 Weitere Zahlen: "nicht mehr in der Lage" 0 (Kern 155 haelt); 99 Plaene; Quellen der neuen Laufziele: 61 "Sammeln - neuer Weg zum
 Sammelpunkt", 18 "Angriff - Weg des Plans".
 Vorschlag: die Kette wird einmal beim Planen gebaut und bis zum naechsten Plan gehalten; aendert sich die Gefahr, plant die Gruppe ohnehin neu.
+
+### Kern 157 - ein Plan, ein Weg (23.11. 22:12); nicht im Spiel gelaufen
+
+Daniel 23.11.2026 22:09 "Ja, bauen und messen". Die Wegpunkte der Angriffskette werden einmal je Plan gebaut (wegpunkte_je_plan, Speicher
+kette_cache mit Plan-Nummer plan_gen, die bei jedem "Plan neu" hochzaehlt) statt jeden Takt mit Feuer und Nahkaempfern dieses Takts.
+Test ein_plan_ein_weg_messlauf147_kern157, Negativlaeufe N1/N2 rot (kern157_negativ.py); cargo test 179 bestanden, 4 uebersprungen; pytest 1317.
+GRENZE des Tests: er prueft nur die Hilfsfunktion - dass der Gruppen-Takt sie benutzt, zeigt erst der Messlauf (Gegenprobe dort: kein
+"Laufziel ... von \"Angriff - Weg des Plans\"" mit neuem Laufziel ohne vorangehendes "Plan neu" derselben Truppe).
