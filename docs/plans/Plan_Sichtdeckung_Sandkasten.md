@@ -974,3 +974,5 @@ etwas anders ((176, 319), (178, 324), (177, 322)) - das Laufziel sprang.
 Ursache: die Grenze der Naehe hat keinen Abstand zwischen "kommt dazu" und "geht weg" - wer genau am Rand steht oder an dem eine Einheit
 vorbeilaeuft, loest beim Ueberschreiten jedes Mal einen Plan aus, auch 50 Felder weit weg.
 Vorschlag: dazu bei <= 50 Feldern wie bisher, weg erst bei mehr als 50 + neu_ab_feldern (8) - dieselbe Weite, ab der "Feind gezogen" zaehlt.
+Gemessen (python ueber die 60 Zeilen "Menge Nahkaempfer", Abstand je genannter Einheit, 5er-Stufen): 60 von 95 Nennungen liegen bei 50-54
+Feldern, also genau am Rand; 0-14 Felder: 14, 30-49: 18, ab 60: 3.
