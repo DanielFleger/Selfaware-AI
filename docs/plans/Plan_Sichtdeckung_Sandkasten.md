@@ -1130,3 +1130,11 @@ Nachgerechnet an der 1v2-Partie (kernlog_ende.txt, spur_ende.txt, Spieler 3): lo
 (nur Rechenzeit-Zeilen - zaehlt nur langsame Takte, untere Grenze), befehl_alter_max 978 Takte, ziel_springt 515.
 Startwerte eigene Wahl: LORD_WEITE 60 Felder, LORD_FEINDE 5, TEMPO_SOLL 100. pytest 1326 bestanden.
 Noch nicht: diese Groessen als Regler auf der Wertungsseite (wertung.MESSGROESSEN ist je Einheit gebaut - Partie-Groessen brauchen eine eigene Zeile).
+
+### Fehlergroessen als Regler auf der Wertungsseite (23.11. 23:24; Daniel 23:22 "Ja, weiter so")
+
+wertung.py: 5 neue Messgroessen (lord_bedroht je 100 Takte, tod_unerwartet, tempo_falsch je 100 Zeilen, befehl_alter je 100 Takte, ziel_springt),
+Startgewicht -1 (eigene Wahl); regler_lesen ergaenzt jede Messgroesse, die in regler.json noch fehlt, mit ihrem Startwert (gesetzte bleiben);
+fehler_einheit() haengt je Partie eine Zeile "Partie (Fehler)" aus data/research/wertung/fehler_je_partie.json an (1v2-Partie eingetragen:
+lage_20261123_222552_i2_sp3). probe_1v2.py schreibt die Datei am Partieende. Test test_wertung_zeigt_neue_groessen_als_regler_und_partie_zeile
+(Gegenprobe ohne Ergaenzung rot); pytest 1327. NICHT am Bildschirm geprueft: wie die Wertungsseite die neue Zeile und die Regler anzeigt.

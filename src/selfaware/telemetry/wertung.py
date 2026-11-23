@@ -45,6 +45,14 @@ VERSION = 6  # aendert sich mit der Rechnung - die Seite rechnet ihren Zwischens
 # 1 = ein ganzes Gebaeude- oder Einheitenleben, ein Kill, 1.000 Takte, 10 Felder (erster Lauf auf Probe 7: "Absicht je 100 Takte"
 # ueberstimmte alles, oben standen die, die am laengsten lebten).
 MESSGROESSEN = {
+    # Daniel 23.11.2026 23:18 "die wertung ist alles", 23:19/23:22: jeder offene Fehler ist eine Groesse je Partie (telemetry/fehler_wertung.py,
+    # data/research/wertung/fehler_je_partie.json) - Zeile "Partie (Fehler)", Gewicht negativ, Startwerte eigene Wahl
+    "lord_bedroht": ("Lord bedroht", "unsere ki ist gestorben weil wir nicht gesehen haben dass einheiten auf unseren lord gehen",
+                     "je 100 Takte mit 5+ Feinden hoechstens 60 Felder vom Lord", -1),
+    "tod_unerwartet": ("Unerwartete Tote", "warum toetest du dich selbst unnoetig", "Waechter-Meldungen TOD / UNERWARTETER SCHADEN", -1),
+    "tempo_falsch": ("Falsches Tempo", "das ist nicht speed 100", "je 100 Rechenzeit-Zeilen mit Tempo ungleich 100", -1),
+    "befehl_alter": ("Befehle spaet", "ich will keinen spuerbaren lag", "je 100 Takte Alter des aeltesten Faden-Ergebnisses", -1),
+    "ziel_springt": ("Ziel springt", "Befehl wechselt ohne Grund", "Meldungen ZIEL SPRINGT / PLAN FLATTERT / KEIN FORTSCHRITT", -1),
     "gebaeude_schaden": (
         "Gebaeudeschaden",
         "auf ein ziel gehen es angreifen",
@@ -648,8 +656,10 @@ def messen(pfad, sp=None):
     if ergebnis == "gewonnen":
         for a in alle:
             a.zaehle("sieg", 1.0, kill_takt, "Partie gewonnen")
+    partie_name = os.path.basename(pfad).replace(".jsonl.gz", "")
+    fe = fehler_einheit(partie_name)
     return {
-        "partie": os.path.basename(pfad).replace(".jsonl.gz", ""),
+        "partie": partie_name,
         "spieler": sp,
         "kill_takt": kill_takt,
         "letzter_takt": t,
@@ -676,7 +686,8 @@ def messen(pfad, sp=None):
                 "ereignisse": a.ereignisse[-200:],
             }
             for a in alle
-        ],
+        ]
+        + ([fe] if fe else []),
     }
 
 
@@ -727,9 +738,32 @@ def regler_standard():
 def regler_lesen():
     try:
         with open(REGLER_DATEI, encoding="utf-8") as f:
-            return json.load(f)["regler"]
+            regler = json.load(f)["regler"]
     except (OSError, ValueError, KeyError):
         return regler_standard()
+    # Daniel 23.11.2026 22:57 "claude war bisher zu dumm zu checken dass neu werte hinzugefuegt werden koennen": jede Messgroesse, die es gibt,
+    # steht als Regler da - neue kommen mit ihrem Startwert dazu, gesetzte bleiben, wie sie sind
+    da = {r["messgroesse"] for r in regler}
+    return regler + [r for r in regler_standard() if r["messgroesse"] not in da]
+
+
+FEHLER_DATEI = os.path.join(os.path.dirname(REGLER_DATEI), "fehler_je_partie.json")
+FEHLER_SKALA = {"lord_bedroht_takte": ("lord_bedroht", 100.0), "tod_unerwartet": ("tod_unerwartet", 1.0), "tempo_falsch": ("tempo_falsch", 100.0),
+                "befehl_alter_max": ("befehl_alter", 100.0), "ziel_springt": ("ziel_springt", 1.0)}
+
+
+def fehler_einheit(partie, pfad=None):
+    """Die Zeile "Partie (Fehler)" einer Partie aus fehler_je_partie.json (None, wenn die Partie dort fehlt)."""
+    try:
+        with open(pfad or FEHLER_DATEI, encoding="utf-8") as f:
+            w = json.load(f).get(partie)
+    except (OSError, ValueError):
+        return None
+    if not w:
+        return None
+    menge = {FEHLER_SKALA[k][0]: round(v / FEHLER_SKALA[k][1], 4) for k, v in w.items() if k in FEHLER_SKALA and v}
+    return {"schluessel": "partie-fehler", "nr": 0, "typ": 0, "name": "Partie (Fehler)", "runden": 0, "von": None, "bis": None, "gestorben": False,
+            "menge": menge, "roh": dict(w), "ereignisse": []}
 
 
 def regler_schreiben(regler, wer, grund=""):

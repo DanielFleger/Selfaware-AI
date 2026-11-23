@@ -25,3 +25,21 @@ def test_lord_bedroht_zaehlt_takte_mit_feinden_am_lord():
     zeilen += ["150 999 2 22 10 10 1 0 0 0 0 0 0 0 1000 0 0 5 1 8"]
     assert FW.lord_bedroht_takte(zeilen, 3) == 20, "Gefahr von Takt 110 bis 130"
     assert FW.lord_bedroht_takte([z for z in zeilen if " 55 " not in z], 3) == 0, "ohne eigenen Lord keine Zaehlung"
+
+
+def test_wertung_zeigt_neue_groessen_als_regler_und_partie_zeile(tmp_path):
+    # Daniel 23:22 "Ja, weiter so"; 22:57 "neu werte hinzugefuegt werden koennen": jede Messgroesse steht als Regler da, die Fehler einer Partie
+    # kommen als Zeile "Partie (Fehler)" in die Wertung
+    import json
+
+    from selfaware.telemetry import wertung as W
+
+    ids = [r["messgroesse"] for r in W.regler_lesen()]
+    for k in ("lord_bedroht", "tod_unerwartet", "tempo_falsch", "befehl_alter", "ziel_springt"):
+        assert k in ids
+    p = tmp_path / "fehler.json"
+    p.write_text(json.dumps({"lage_x": {"lord_bedroht_takte": 3234, "tod_unerwartet": 166, "befehl_alter_max": 978}}), encoding="utf-8")
+    e = W.fehler_einheit("lage_x", str(p))
+    assert e["name"] == "Partie (Fehler)" and e["menge"] == {"lord_bedroht": 32.34, "tod_unerwartet": 166, "befehl_alter": 9.78}
+    assert W.punkte(e, [{"id": "a", "messgroesse": "lord_bedroht", "arten": "alle", "gewicht": -1.0}]) == {"a": -32.34}
+    assert W.fehler_einheit("fehlt", str(p)) is None
