@@ -10,6 +10,30 @@ use std::io::{BufWriter, Write};
 const UNITS_STATE: usize = 0x0138_7F38;
 const UNITS: usize = 0x0138_854C;
 const UNIT_GROESSE: usize = 1168;
+/// Kern 148 (Daniel 23.11.2026 19:46 "arbeiter sind ausdruecklich keine ienheiten ... Eine einheit ist etwas steuerbares", FAIRNESS F13):
+/// DAT_UNIT_MOVABLE 0x00B4E820, je Art ein i32 - 0 = der Spieler kann die Art nicht steuern (Arbeiter). Nur fuer sie liest der Kern den Weg
+const STEUERBAR: usize = 0x00B4_E820;
+/// Unit +254 pathPlanStart: 400 Byte, je Schritt ein Halbbyte (gerader Schritt: unteres, ungerader: oberes) mit der Richtung;
+/// +250 currentIndexInPathPlan, +252 totalSizeOfPathPlan (abgelesen processUnitMove 0x00578C40, tracePathFromLadderExitSetDestination)
+const WEGPLAN: usize = 254;
+/// clockwiseCardinalTranslationMatrix 0x00B49048 (aus der Spieldatei gelesen): Richtung 0 = Norden, dann im Uhrzeigersinn
+pub const WEG_RICHTUNG: [(i32, i32); 8] = [(0, -1), (1, -1), (1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1)];
+
+/// Kern 148: die Felder, die eine Einheit nach ihrem Wegplan noch betritt - vom Ort aus die Richtungen der Schritte index..laenge
+pub fn weg_aus_plan(ort: (i32, i32), index: i16, laenge: i16, plan: &[u8]) -> Vec<(i32, i32)> {
+    let mut aus = Vec::new();
+    let mut p = ort;
+    for i in index.max(0) as usize..(laenge.max(0) as usize).min(plan.len() * 2) {
+        let b = plan[i / 2];
+        let r = if i % 2 == 0 { b & 0xF } else { b >> 4 } as usize;
+        if r >= 8 {
+            break; // keine Richtung - der Plan ist hier zu Ende oder beschaedigt
+        }
+        p = (p.0 + WEG_RICHTUNG[r].0, p.1 + WEG_RICHTUNG[r].1);
+        aus.push(p);
+    }
+    aus
+}
 const UNIT_LETZTER: i32 = 2499;
 /// DAT_BuildingsState 0x00F98520: +8 Zahl der Plaetze; Datensatz je 0x32C Byte, Felder wie logik.lua (mit 0x14-Versatz)
 const GEBAEUDE: usize = 0x00F9_8520;
@@ -227,6 +251,8 @@ pub struct Welt {
     pub einheiten_max: i32,
     /// Kern 65: Felder mit Bodenfeuer (Welt::bodenfeuer), je Takt gesetzt von feuer_takt in lib.rs - fuer den Gruppenplaner
     pub boden: Vec<(i32, i32)>,
+    /// Kern 148: je nicht steuerbarer Einheit (Arbeiter) die Felder, die sie nach ihrem Wegplan noch betritt (Nummer, Felder)
+    pub wege: Vec<(i32, Vec<(i32, i32)>)>,
     /// je Feld: Bit 0 geplant, Bit 1 ausgehoben (Stand des letzten Takts); leer = noch keine Aufnahme in dieser Epoche
     graben: Vec<u8>,
     /// Kopie der ganzen Kartenschicht vom letzten Takt (Version 13: einziger Lesepfad der Grabenwache)
@@ -236,7 +262,7 @@ pub struct Welt {
 
 impl Welt {
     pub const fn neu() -> Self {
-        Welt { einheiten: Vec::new(), gebaeude: Vec::new(), trupps: Vec::new(), geschosse: Vec::new(), einheiten_max: 0, boden: Vec::new(),
+        Welt { einheiten: Vec::new(), gebaeude: Vec::new(), trupps: Vec::new(), geschosse: Vec::new(), einheiten_max: 0, boden: Vec::new(), wege: Vec::new(),
                graben: Vec::new(), roh: Vec::new(), roh_neu: Vec::new() }
     }
 
@@ -248,6 +274,7 @@ impl Welt {
 
     pub fn lesen(&mut self) {
         self.einheiten.clear();
+        self.wege.clear();
         self.gebaeude.clear();
         self.trupps.clear();
         self.geschosse.clear();
@@ -258,6 +285,15 @@ impl Welt {
                 let typ = i16_bei(u + 0x8E);
                 if typ <= 0 || i16_bei(u + 0x8C) == 0 || i16_bei(u + 672) != 0 {
                     continue;
+                }
+                if (0..80).contains(&typ) && i32_bei(STEUERBAR + typ as usize * 4) == 0 {
+                    let (index, laenge) = (i16_bei(u + 0xFA), i16_bei(u + 0xFC));
+                    if index >= 0 && laenge > index && laenge <= 800 {
+                        let mut plan = [0u8; 400];
+                        std::ptr::copy_nonoverlapping((u + WEGPLAN) as *const u8, plan.as_mut_ptr(), 400);
+                        let ort = ((i16_bei(u + 0xB6) as i32).div_euclid(8), (i16_bei(u + 0xB8) as i32).div_euclid(8));
+                        self.wege.push((i, weg_aus_plan(ort, index, laenge, &plan)));
+                    }
                 }
                 self.einheiten.push(Einheit {
                     nr: i,
@@ -607,6 +643,16 @@ pub fn feld_xy_aus(zeilen: &[(i32, i32)], feld: usize) -> Option<(i32, i32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn weg_aus_plan_liest_halbbytes_im_uhrzeigersinn_kern148() {
+        // Schritte: Osten (2), Suedosten (3), Sueden (4), Norden (0) -> Bytes 0x32, 0x04; ab Schritt 1, Laenge 4
+        let plan = [0x32u8, 0x04, 0xFF];
+        assert_eq!(weg_aus_plan((10, 10), 0, 4, &plan), vec![(11, 10), (12, 11), (12, 12), (12, 11)]);
+        assert_eq!(weg_aus_plan((11, 10), 1, 4, &plan), vec![(12, 11), (12, 12), (12, 11)], "ab dem laufenden Schritt");
+        assert_eq!(weg_aus_plan((10, 10), 4, 6, &plan), vec![], "0xF ist keine Richtung - Ende");
+        assert_eq!(weg_aus_plan((10, 10), 3, 2, &plan), vec![], "Plan abgelaufen");
+    }
 
     #[test]
     fn fuer_fremde_loescht_nur_was_die_sichtschranke_verbietet() {

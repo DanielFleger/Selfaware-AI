@@ -701,3 +701,15 @@ Messung (python data/research/sichtformel_20261122/arbeiter_weg_vorhersage.py me
 Arbeitern mit mindestens 5 Feldern: der wirkliche Weg bleibt hoechstens 2 Felder neben der geraden Linie zum Laufziel in 25 Laeufen, neben
 dem kuerzesten Weg ueber die Weg-Ebene in 22 Laeufen. Beide Vorhersagen reichen nicht. Offen: den wirklichen Weg des Arbeiters aus dem Spiel
 lesen (das Spiel haelt ihn je Einheit) oder einen breiten Streifen um die Linie nehmen.
+
+### Kern 148 - nur Messung: Wegplan der Arbeiter lesen (23.11. 19:52, Daniel 19:48 "Ja, so bauen")
+
+Abgelesen (Export 00578c40.json processUnitMove, 00533ca0.json): Unit +250 laufender Schritt, +252 Laenge, +254 Wegplan (400 Byte, je
+Schritt ein Halbbyte mit der Richtung 0-7, Norden zuerst im Uhrzeigersinn - Tabelle aus der Spieldatei gelesen). "Steuerbar" je Art:
+DAT_UNIT_MOVABLE 0x00B4E820 aus der Spieldatei - Arbeiter (1, 3, 6, 7, 8, 13, 21, 52, 57, 62-64 ...) 0, Truppen (22, 23, 24, 70, 71, 73 ...) 1.
+Gebaut: welt.rs liest fuer nicht steuerbare Arten die noch offenen Felder des Wegplans (Welt.wege, weg_aus_plan mit Test); spur.rs
+schreibt sie in ucp/villagestudio/samurai_pfad.log (eigene Datei), wenn sich das Laufziel aendert oder der Plan laenger wird. Der Plan
+der Gruppe benutzt sie NOCH NICHT. Nicht im Spiel geprueft: ob die Felder stimmen.
+Messung im naechsten Lauf: python data/research/sichtformel_20261122/arbeiter_pfad_pruefen.py <pfad> <spur> - Ziel: jeder Wegplan trifft
+den wirklichen Weg (heute gerade Linie 25 von 55, kuerzester Weg 22 von 55 auf 2 Felder). Widerlegt, wenn der gelesene Plan nicht besser
+trifft als die gerade Linie - dann ist das Halbbyte-Format oder der Startort falsch gelesen.

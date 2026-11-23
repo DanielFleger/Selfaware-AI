@@ -10,6 +10,9 @@ use std::fmt::Write as _;
 use crate::welt::{Einheit, Welt};
 
 pub const DATEI: &str = "ucp/villagestudio/samurai_spur.log";
+/// Kern 148: eigene Mitschrift der Wegplaene nicht steuerbarer Einheiten (Arbeiter) - Zeile "takt nr art besitzer anzahl x y x y ...",
+/// geschrieben, wenn sich das Laufziel aendert oder der Plan laenger wird. Eigene Datei, damit die Auswerter der Spur nichts davon sehen
+pub const PFAD_DATEI: &str = "ucp/villagestudio/samurai_pfad.log";
 /// 17.11.2026 (Kern 41, Daniel 19:51 "verschwinden ist kein akzeptabler status"): in Probe 33 fehlte eine Einheit 66.471-mal fuer genau
 /// einen Takt in der Weltliste und war im naechsten wieder da - "weg" erst, wenn sie so viele Takte am Stueck fehlt (Zeile "T nr weg seit S").
 pub const WEG_NACH: i32 = 50;
@@ -61,17 +64,40 @@ impl Stand {
 pub struct Spur {
     alt: HashMap<i32, Stand>,
     fehlt: HashMap<i32, i32>, // Einheit -> erster Takt, in dem sie fehlte
+    pfad: HashMap<i32, (i16, i16, usize)>, // Einheit -> Laufziel und Laenge des zuletzt geschriebenen Wegplans
 }
 
 impl Spur {
     pub fn neu() -> Spur {
-        Spur { alt: HashMap::new(), fehlt: HashMap::new() }
+        Spur { alt: HashMap::new(), fehlt: HashMap::new(), pfad: HashMap::new() }
     }
 
     /// New game: the old units say nothing about the new ones.
     pub fn leeren(&mut self) {
         self.alt.clear();
         self.fehlt.clear();
+        self.pfad.clear();
+    }
+
+    /// Kern 148: die Wegplaene dieses Takts, die neu sind (anderes Laufziel oder laengerer Plan als der zuletzt geschriebene)
+    pub fn pfad_takt(&mut self, welt: &Welt, tick: i32) -> String {
+        let mut text = String::new();
+        for (nr, weg) in &welt.wege {
+            let Some(e) = welt.einheiten.iter().find(|e| e.nr == *nr) else { continue };
+            let neu = (e.laufx, e.laufy, weg.len());
+            if self.pfad.get(nr).is_some_and(|alt| alt.0 == neu.0 && alt.1 == neu.1 && neu.2 <= alt.2) {
+                self.pfad.insert(*nr, neu);
+                continue;
+            }
+            self.pfad.insert(*nr, neu);
+            let _ = write!(text, "{} {} {} {} {}", tick, nr, e.typ, e.besitzer, weg.len());
+            for p in weg {
+                let _ = write!(text, " {} {}", p.0, p.1);
+            }
+            text.push(char::from(10u8));
+        }
+        self.pfad.retain(|nr, _| welt.wege.iter().any(|w| w.0 == *nr));
+        text
     }
 
     /// The lines of this tick (empty when nothing changed). Header of a line: tick, unit number; then the fields as in Stand.
