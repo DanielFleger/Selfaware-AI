@@ -842,3 +842,20 @@ Bis zum Halt: 83 Plaene, Gruende: 25 Feind gezogen, 19 Arbeiter auf dem Weg, 15 
 Takt 2795: 113) - die Regel aus Kern 151 fuer "Nahkaempfer in der Naehe" wirkt, soweit der Lauf kam.
 Offen: der errechnete Weg ist in der ersten Schritthaelfte einen Schritt zu kurz (welt.rs weg_aus_plan) - betrifft die Schadensrechnung
 aus Kern 149 um ein Feld; noch nicht behoben.
+
+### Messlauf 143 (Kern 152, 23.11. 21:15) - Halt Takt 2483: PLAN FLATTERT, 8 x "Nahkaempfer in der Naehe" - Ausloeser nicht benennbar
+
+Belege: data/research/sichtformel_20261122/messlauf143_{kernlog,spur,pfad}.txt (ab Byte 197333294 / 570782461 / 166606).
+Halt: "PLAN FLATTERT 10 Plaene in 100 Takten (seit Takt 2427): 8 x Nahkaempfer in der Naehe; 1 x Losgehen vom Sammelpunkt; 1 x eigene Hilfe am Stand".
+Truppe 75 (Einheit 213, bei (211..214, 224..225)). Die Plaene kommen in Paaren: Takt 2427/2428, 2433/2434, 2474/2475, 2482/2483.
+Kern 152 wirkt: "Arbeiter auf dem Weg" 0-mal unter den haeufigsten Gruenden (Messlauf 142: 19); ganzer Lauf bis 2483: 90 Plaene, davon
+29 Nahkaempfer in der Naehe, 28 Feind gezogen, 16 erzwungen.
+Ursache NICHT gefunden. Gemessen (Wiedergabe der Spur je Einheit, python ueber messlauf143_spur.txt):
+- im Umkreis 14 Felder um 213 hat von Takt 2420 bis 2483 keine fremde Einheit eine Spurzeile (kein Arbeiter in seiner Naehe-Weite 10);
+- im Umkreis 60 Felder hat nur ein feindlicher Kaempfer eine Zeile: Speertraeger 229 (Art 24) bei Takt 2483, 36 Felder weit (Naehe-Weite 50).
+Die Spur zeigt also keine Einheit, die an den acht Takten in die Menge kam oder sie verliess. Vermutung (ungeprueft): die Menge wechselt durch
+etwas, das die Spur nicht schreibt - Sichtschranke (Einheit sichtbar / nicht sichtbar) oder Wegplan da / nicht da (Kern 151 nimmt Arbeiter
+mit Wegplan aus der Menge; hat ein Arbeiter einen Takt lang keinen Wegplan, kommt er fuer einen Takt hinein - das wuerde die Paare erklaeren,
+aber in Weite 10 stand keiner).
+Es fehlt die Messung: der Grund nennt nicht, WELCHE Einheit dazukam oder ging. Vorschlag: jede Zeile "neu planen" nennt die Nummern, die
+in die Menge kamen oder sie verliessen (Art, Ort, Abstand, Wegplan ja/nein).
