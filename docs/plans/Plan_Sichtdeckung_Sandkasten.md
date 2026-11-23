@@ -713,3 +713,26 @@ der Gruppe benutzt sie NOCH NICHT. Nicht im Spiel geprueft: ob die Felder stimme
 Messung im naechsten Lauf: python data/research/sichtformel_20261122/arbeiter_pfad_pruefen.py <pfad> <spur> - Ziel: jeder Wegplan trifft
 den wirklichen Weg (heute gerade Linie 25 von 55, kuerzester Weg 22 von 55 auf 2 Felder). Widerlegt, wenn der gelesene Plan nicht besser
 trifft als die gerade Linie - dann ist das Halbbyte-Format oder der Startort falsch gelesen.
+
+### Messlauf 139 (23.11. 19:53, Kern 148, Daniel 19:53 "Ja, Messlauf starten") - Halt Takt 2548, eingetragen 23.11. 19:54
+
+Im Spiel geprueft: geladen samurai_kern_148.dll Version 148; samurai_pfad.log entsteht (263 Zeilen bis zum Halt). Ausschnitte:
+data/research/sichtformel_20261122/messlauf139_kernlog.txt, _spur.txt, _pfad.txt.
+Messung gelesener Wegplan gegen wirklichen Weg (python data/research/sichtformel_20261122/arbeiter_pfad_pruefen.py messlauf139_pfad.txt messlauf139_spur.txt, Ausgabe
+messlauf139_pfad_pruefung.txt): 153 Wegplaene mit mindestens 5 danach betretenen Feldern - groesster Abstand 0 Felder in 25, 1 Feld in 118,
+2 Felder in 4, 10 und mehr in 6. Hoechstens 2 Felder daneben: 147 von 153 (gerade Linie: 25 von 55). Der Plan stimmt also bis auf ein
+Feld; der Versatz von 1 Feld in 118 Faellen ist nicht geklaert (vermutlich Startfeld: die Einheit ist schon zum naechsten Feld
+unterwegs), die 6 Ausreisser auch nicht (vermutlich neuer Plan bei gleichem Laufziel).
+Halt Takt 2548: KEIN FORTSCHRITT Speertraeger 216 bei (279, 219), 3 Felder vor seinem Sammelpunkt (279, 216): seit Takt 2501 im
+Kampfzustand 106 ohne Lebensverlust ("kaempft gegen 308" Takt 2489) - wieder ein Arbeiter im Weg.
+
+Naechster Schritt (Daniel 19:48 "Ja, so bauen" gilt dafuer): der Plan rechnet den Arbeiterweg ein.
+- Lage: je feindlichem Arbeiter (Art mit eigener Reichweite nah_r, Weg aus Welt.wege) die Felder seines Weges mit Ankunftszeit
+  (Schritt x Takte je Feld der Art).
+- simulieren, Nahkampf-Teil: ein Arbeiter zaehlt nicht nur an seinem Ort, sondern auf jedem Feld seines Weges - Schaden = sein Schlag x
+  die Zeit, in der die Gruppe an Weg oder Stand in seiner Reichweite ist, NACHDEM er dort ankommt (Ueberlappung der Zeiten; je frueher er
+  da ist, desto mehr zaehlt es - Daniels "steigende Wertigkeit").
+- sammel_gefahr: ein Sammelpunkt in Reichweite eines Arbeiterweges gilt als Gefahr.
+- Ausloeser: neuer Wegplan eines Arbeiters, der die Reichweite eines Mitglieds, des Weges oder des Standes kreuzt -> neu planen.
+- Alarm: Halt, wenn ein Arbeiter auf 2 Felder an ein wartendes Mitglied herankommt und der Plan ihn nicht eingerechnet hat.
+- Tests aus Messlauf 138 (Takt 2635-2701, Steinmetz 252, Speertraeger 219) und 139 (Takt 2489-2548, Speertraeger 216), je mit Negativlauf.

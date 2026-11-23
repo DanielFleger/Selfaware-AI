@@ -1,0 +1,3 @@
+Pfad data/research/sichtformel_20261122/messlauf139_pfad.txt gegen Spur data/research/sichtformel_20261122/messlauf139_spur.txt: 153 Wegplaene mit mindestens 5 danach betretenen Feldern
+groesster Abstand des wirklichen Weges vom gelesenen Plan (Felder: Plaene; 10 = 10 und mehr): [(0, 25), (1, 118), (2, 4), (10, 6)]
+jedes betretene Feld auf dem Plan: 25 von 153 | hoechstens 2 Felder daneben: 147 von 153
