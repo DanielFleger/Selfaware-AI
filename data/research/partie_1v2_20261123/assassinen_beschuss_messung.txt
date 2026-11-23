@@ -1,0 +1,6 @@
+Fernkampf-Treffer auf eigene Assassinen (Spur, Spieler 3): 13776
+  mit sichtbarem eigenen Kaempfer <=20 Felder 673
+  OHNE sichtbaren eigenen Kaempfer (Regel sagt: kein Beschuss) 13103
+Abstand Schuetze-Assassine: min 0 Median 25 max 160 | <=10: 2781 11-20: 2189 21-30: 5337 >30: 3469
+Zustand der Assassine beim Treffer: [('106', 7263), ('101', 5313), ('1', 1071), ('107', 108), ('105', 10), ('126', 5)]
+Beispiele ohne Melder: [(16328, 428, (278, 178), 'Schuetze', 161, 23, 15, 'Zustand', '101'), (16328, 428, (278, 178), 'Schuetze', 163, 23, 38, 'Zustand', '101'), (16560, 465, (285, 180), 'Schuetze', 161, 23, 17, 'Zustand', '101'), (16578, 428, (287, 171), 'Schuetze', 163, 23, 31, 'Zustand', '101'), (17986, 432, (264, 179), 'Schuetze', 160, 23, 28, 'Zustand', '101')]

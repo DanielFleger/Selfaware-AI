@@ -53,7 +53,12 @@ BRAND = 7500 / 100
 # Kern 65 (Daniel 18.11.2026 19:19 "ausser wenn es fuer die einheit spezielle regeln gibt z.B. Unsichtbarkeit fuer assasinen"): Sonderregel
 # als Eigenschaft der Art - Assassinen werden erst gesehen, wenn ein waehlbarer Feind hoechstens sicht.SICHT Feinmass weg steht (L75;
 # 8 Feinmass je Feld, Naeherung des Spiels ~20 Felder). Andere Arten sind immer sichtbar
-UNSICHTBAR = {73: SI.SICHT / 8}
+# Kern 162 (Daniel 23.11.2026 23:27 "Ja, so bauen" auf "Assassinen-Sicht korrigieren"; gemessen ganze 1v2-Partie 23.11., Spur Spieler 3,
+# data/research/partie_1v2_20261123/assassinen_beschuss_messung.txt): 13.103 von 13.776 Fernkampf-Treffern auf eigene Assassinen (95 %) fielen,
+# ohne dass ein sichtbarer eigener Kaempfer hoechstens 20 Felder entfernt stand; Abstand Schuetze-Assassine Median 25 Felder. Der Plan rechnete
+# deshalb "0 Feuerwerte" und schickte 29 von 29 in den Tod. Ab jetzt: Assassinen sind fuer den Plan sichtbar wie jede andere Art.
+# Rueckweg: {73: SI.SICHT / 8} wieder eintragen, wenn eine Messung zeigt, wann die Unsichtbarkeit doch schuetzt.
+UNSICHTBAR = {}
 # Kern 68 (Daniel 18.11.2026 19:52 "gleiches bei den sklaven die sollten dann spaeter nachkommen", 20:21 "Ja, dann Laeufe" auf "die Sklaven
 # gehen los, sobald die Speertraeger am Kornspeicher stehen"): Art -> Art, deren Welle erst am Ziel stehen muss
 FOLGT_AUF = {}  # Kern 79: die Sklaven laufen in der Welle der Speertraeger mit (MIT) - frueher 71 -> 24 (Daniel 19:52)

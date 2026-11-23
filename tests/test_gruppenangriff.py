@@ -361,8 +361,9 @@ def test_assassinen_unsichtbar_als_eigenschaft_der_art_kern65():
     from selfaware.services import sicht as SI
 
     a = GP.werte_text(73).splitlines()
-    assert "sicht 20" in a and "waehlbar 24" in a and "waehlbar 9" not in a
-    assert sorted(int(z.split()[1]) for z in a if z.startswith("waehlbar ")) == sorted(SI.WAEHLBAR)
+    # Kern 162 (gemessen 1v2-Partie 23.11.: 95 % der Treffer ohne Melder): Assassinen sind fuer den Plan sichtbar
+    assert "sicht 0" in a and not any(z.startswith("waehlbar ") for z in a), "sichtbar wie jede Art - keine Melder-Liste"
+    assert SI.WAEHLBAR, "die Liste bleibt fuer den Rueckweg erhalten"
     s = GP.werte_text(24).splitlines()
     assert "sicht 0" in s and not any(z.startswith("waehlbar ") for z in s)
     assert 73 in RB.GRUPPE_ARTEN

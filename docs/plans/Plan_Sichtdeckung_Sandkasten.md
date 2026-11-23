@@ -1140,3 +1140,12 @@ lage_20261123_222552_i2_sp3). probe_1v2.py schreibt die Datei am Partieende. Tes
 (Gegenprobe ohne Ergaenzung rot); pytest 1327. NICHT am Bildschirm geprueft: wie die Wertungsseite die neue Zeile und die Regler anzeigt.
 
 ### Prioritaet (23.11. 23:26): Daniel 23:25 "lord verteidung ist nicht so wichtig fuers erste das ist ein anderes modul mir waere es wichtig mich auf das raiden zu fokussieren und den lord so frueh wie moeglich killen" - Lord-Verteidigung zurueckgestellt.
+
+### Assassinen-Sicht korrigiert (23.11. 23:30; Daniel 23:27 "Ja, so bauen")
+
+Gemessen (data/research/partie_1v2_20261123/assassinen_beschuss_messung.txt, python ueber spur_ende.txt): 13.776 Fernkampf-Treffer auf
+eigene Assassinen; 13.103 (95 %) ohne sichtbaren eigenen Kaempfer hoechstens 20 Felder entfernt (die Melder-Regel sagte: kein Beschuss);
+Abstand Schuetze-Assassine Median 25 Felder; Zustand beim Treffer 106: 7.263, 101 (laeuft): 5.313, 1: 1.071.
+Geaendert: gruppenplan.UNSICHTBAR = {} - Assassinen sind fuer den Plan sichtbar wie jede Art (vorher sicht 20, Daniel 18.11. 19:19). Rueckweg
+im Kommentar. Test kern65 umgeschrieben, Gegenprobe mit alter Regel rot; pytest 1327. Kein neuer Kern noetig (Werte-Zeile sicht 0).
+Nicht nachgerechnet: wie der Plan bei Takt 44.710 mit sichtbaren Assassinen entschieden haette (der Plan laesst sich ohne Spiel nicht neu rechnen).
