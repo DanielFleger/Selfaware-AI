@@ -663,3 +663,27 @@ Nachbau und sind jetzt drin (hang_folge), beide nur aus dem Code, nicht gemessen
 Endstand: cargo test --release 168 bestanden (4 ausgelassen), pytest 1316 bestanden; Negativlaeufe N1-N10 alle rot (letzter Block in
 data/research/hangtempo_20261122/negativlauf_kern147.txt). samurai_kern_147.dll im Modulordner ist der Endstand; der fruehere Bau heisst
 samurai_kern_147.dll.zwischenstand-20261123-1927 (nie gelaufen).
+
+### Messlauf 138 (23.11. 19:38, Kern 147, Daniel 19:36 "Ja, Messlauf starten") - Halt Takt 2701, eingetragen 23.11. 19:40
+
+Erster Startversuch 19:37 abgebrochen: das Spiel lief nicht (nach dem Neustart des Rechners), das Probeskript startet es nicht selbst.
+Spiel mit shc.start gestartet (Team-Liga, rechts), zweiter Versuch lief. Meine Ueberwachung meldete dazwischen einen Fehlalarm
+("KERN AUS") - sie las das alte Protokoll von vorn (Groessenvergleich um 1 Byte falsch), behoben.
+Im Spiel geprueft: geladen samurai_kern_147.dll Version 147 (vorher samurai_kern.dll Version 35); Werte Art 24 "hang 0", Art 73 "hang 1",
+zelle 1, korridor 4 1, halt 1, rechenzeit_nur_melden 1; Gruppen ab Takt 576 gesetzt. Ausschnitte: {messlauf138_kernlog.txt, _spur.txt,
+_werte_24.txt} in data/research/sichtformel_20261122. Einheitennummern sind nach dem Neustart andere als in Messlauf 136/137.
+
+Vorhersage "kein Halt mehr am Hang": trifft zu. Assassine 2 stieg von Takt 1750 bis 2606 ueber 23 Felder von Hoehe 11 auf 91, der
+laengste Schritt dauerte 56 Takte - kein KEIN FORTSCHRITT (0 Zeilen im Kern-Protokoll). Der Feinort aendert sich im Spiel also wie
+angenommen. Laufzeit: gemessen 856 Takte, Modell 848, eben waeren es 368 (hang_modell.weg_takte ueber die Felder der Spur). Je Feld
+weicht das Modell bis 12 Takte ab (schraeger Weg, die Anpassung faellt nicht auf die Feldgrenze): 4 von 19 Feldern auf 2 Takte genau.
+Neue Spalten der Spur: das berechnete Tempo traegt bei Assassinen, Speertraegern UND Bogenschuetzen dieselben Werte 2, 4, 5, 6
+(Grundwert 1 + Zuschlag 1, 3, 4, 5) - die Regel gilt also auch fuer sie; warum ihre Felder trotzdem kuerzer dauern als 12 + 8 x Zuschlag,
+ist damit noch nicht erklaert (Zustands-Tempo oder Verzoegerung, beide nicht in der Spur).
+
+Halt Takt 2701: UNERWARTETER SCHADEN Speertraeger 219 bei (262, 231), Truppe 16. Er stand auf seinem Sammelpunkt (262, 231) und wurde
+seit Takt 2698 von Steinmetz 252 (Art 7) mit 20 je Takt geschlagen (Spur: "treffer 20 von [252]"); die Gruppe verlor seit dem Plan 320,
+der Plan von Takt 2635 sagte 241. Offen: warum er an einem Sammelpunkt in Reichweite eines Arbeiters stehen blieb.
+
+Bis Takt 2134 (python .../messlauf_auswerten.py messlauf138_kernlog.txt 2134; anderer Spielstart, nur grob vergleichbar): 36 Plaene,
+77 lange Aufrufe mit zusammen 3.385,4 ms (mit Plan 23 / 2.240,8 ms, ohne Plan 54 / 1.144,6 ms), 11 Sammelpunkt-Wechsel, kein A -> B -> A.

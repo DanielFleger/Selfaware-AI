@@ -1,0 +1,363 @@
+# Kern 43 Gruppenangriff (docs/plans/Plan_Gruppenangriff.md) - geschrieben von baukasten/gruppenplan.werte_text
+eichung 1.064
+eichung_steht 0.719
+eigen 24
+brand 75
+sicht 0
+folgt_auf 0
+mit 71
+kein_schuetzenziel 1
+sammel_abstand 25
+lord 55
+tempo 12.04
+zelle 1
+korridor 4 1
+hang 0
+rand 30
+sammel_r 6
+neu_nach 50
+wegpunkt_abstand 24
+neu_ab_feldern 8
+weg_nach 2
+nachsehen 20
+rest_min 0.05
+horizont 5000
+verteidigen_r 8
+verteidigen_ziel_r 6
+schuetze 22 40
+band 22 45 9.3
+dps_gegen 22 20.2481
+treffer 22 3000
+gegenwehr 22 9.90097
+schuetze 23 40
+band 23 45 26.3
+dps_gegen 23 20.056
+gegenwehr 23 19.9894
+schuetze 70 40
+band 70 45 13.3
+dps_gegen 70 22.147
+gegenwehr 70 19.9006
+schuetze 72 18
+band 72 18 7.1
+dps_gegen 72 37.0377
+gegenwehr 72 20.0826
+schuetze 74 40
+band 74 45 15.4
+dps_gegen 74 26.7529
+treffer 74 30
+gegenwehr 74 20
+schuetze 76 11
+band 76 12 37
+dps_gegen 76 24.9391
+gegenwehr 76 29.9269
+dps_gegen 55 26.7529
+gegenwehr 55 150
+dps_gegen 0 20
+wild 45
+wild 47
+nahkampf 24 25.1005
+dps_gegen 24 25.1005
+nahkampf 25 25.0013
+dps_gegen 25 24.9764
+nahkampf 26 75.3258
+dps_gegen 26 25.0835
+nahkampf 27 264.715
+dps_gegen 27 14.4909
+nahkampf 28 242.741
+dps_gegen 28 33.3041
+nahkampf 37 20
+dps_gegen 37 26.7529
+nahkampf 55 150
+dps_gegen 55 26.7529
+nahkampf 71 9.92821
+dps_gegen 71 49.641
+nahkampf 73 121.835
+dps_gegen 73 25.3907
+nahkampf 75 182.569
+dps_gegen 75 25.3731
+nahkampf 3 20 5
+dps_gegen 3 26.7529
+nahkampf 6 20 5
+dps_gegen 6 26.7529
+nahkampf 7 20 5
+dps_gegen 7 26.7529
+nahkampf 13 20 5
+dps_gegen 13 26.7529
+nahkampf 21 20 5
+dps_gegen 21 26.7529
+nahkampf 52 20 5
+dps_gegen 52 26.7529
+nah_reichweite 25
+dichte 1.4
+dichte_stand 2.4
+stapel_max 9
+aufgeben_nach 3
+halt 1
+rechenzeit_nur_melden 1
+halt_spiel 0.25
+mit_anwesenden 1
+brennt_beim_fall 4
+zuenden 71
+bewaffnet 5
+bewaffnet 22
+bewaffnet 23
+bewaffnet 24
+bewaffnet 25
+bewaffnet 26
+bewaffnet 27
+bewaffnet 28
+bewaffnet 29
+bewaffnet 30
+bewaffnet 37
+bewaffnet 39
+bewaffnet 40
+bewaffnet 41
+bewaffnet 55
+bewaffnet 58
+bewaffnet 59
+bewaffnet 60
+bewaffnet 61
+bewaffnet 70
+bewaffnet 71
+bewaffnet 72
+bewaffnet 73
+bewaffnet 74
+bewaffnet 75
+bewaffnet 76
+bewaffnet 77
+gefahr 22 44
+gefahr 23 48.5625
+gefahr 70 44
+gefahr 72 22
+gefahr 74 44
+gefahr 76 15
+gold 22 10
+gold 23 30
+gold 24 10
+gold 25 40
+gold 26 20
+gold 27 60
+gold 28 120
+gold 70 60
+gold 71 10
+gold 72 15
+gold 73 70
+gold 74 75
+gold 75 100
+gold 76 125
+groesse 1 4
+arbeit 1 1455
+leben_max 1 200
+wert_gebaeude 1 20
+groesse 3 3
+arbeit 3 705
+leben_max 3 60
+wert_gebaeude 3 10
+groesse 4 2
+arbeit 4 652.5
+leben_max 4 100
+wert_gebaeude 4 10
+groesse 5 4
+arbeit 5 3615
+leben_max 5 550
+wert_gebaeude 5 10
+groesse 6 4
+arbeit 6 1515
+wert_gebaeude 6 10
+groesse 7 3
+arbeit 7 1515
+leben_max 7 175
+wert_gebaeude 7 10
+groesse 8 5
+arbeit 8 1515
+leben_max 8 350
+wert_gebaeude 8 10
+groesse 9 5
+arbeit 9 4995
+leben_max 9 350
+wert_gebaeude 9 10
+groesse 10 5
+arbeit 10 2962.5
+leben_max 10 500
+kein_folgeziel 10
+groesse 11 4
+arbeit 11 1515
+leben_max 11 300
+wert_gebaeude 11 10
+groesse 12 4
+arbeit 12 1515
+leben_max 12 400
+wert_gebaeude 12 10
+groesse 13 4
+arbeit 13 1515
+leben_max 13 400
+wert_gebaeude 13 10
+groesse 14 4
+arbeit 14 1515
+leben_max 14 300
+wert_gebaeude 14 10
+groesse 15 4
+arbeit 15 1515
+wert_gebaeude 15 10
+groesse 16 4
+arbeit 16 1515
+leben_max 16 400
+kein_folgeziel 16
+groesse 17 4
+arbeit 17 1515
+wert_gebaeude 17 10
+groesse 18 4
+arbeit 18 1515
+leben_max 18 200
+wert_gebaeude 18 10
+groesse 19 4
+arbeit 19 1515
+leben_max 19 300
+wert_gebaeude 19 100
+groesse 20 6
+arbeit 20 3870
+leben_max 20 350
+wert_gebaeude 20 10
+groesse 22 5
+arbeit 22 1515
+leben_max 22 400
+wert_gebaeude 22 10
+groesse 23 6
+arbeit 23 1515
+kein_folgeziel 23
+groesse 24 5
+arbeit 24 1515
+wert_gebaeude 24 10
+groesse 25 5
+arbeit 25 1515
+wert_gebaeude 25 10
+groesse 26 5
+arbeit 26 1207.5
+leben_max 26 20
+wert_gebaeude 26 50
+groesse 27 3
+arbeit 27 1515
+leben_max 27 200
+kein_folgeziel 27
+groesse 28 4
+arbeit 28 1515
+kein_folgeziel 28
+groesse 30 9
+arbeit 30 1515
+leben_max 30 200
+wert_gebaeude 30 10
+groesse 31 9
+arbeit 31 1515
+leben_max 31 250
+wert_gebaeude 31 10
+groesse 32 10
+arbeit 32 720
+leben_max 32 100
+wert_gebaeude 32 10
+groesse 33 10
+arbeit 33 1515
+leben_max 33 150
+wert_gebaeude 33 10
+groesse 34 3
+arbeit 34 1515
+wert_gebaeude 34 10
+groesse 35 6
+arbeit 35 1515
+wert_gebaeude 35 10
+groesse 36 6
+arbeit 36 1515
+wert_gebaeude 36 10
+groesse 37 9
+arbeit 37 1515
+wert_gebaeude 37 10
+groesse 38 13
+arbeit 38 1515
+wert_gebaeude 38 10
+groesse 41 7
+arbeit 41 1515
+kein_folgeziel 41
+groesse 45 7
+arbeit 45 1515
+kein_folgeziel 45
+groesse 46 5
+arbeit 46 1515
+leben_max 46 1500
+kein_folgeziel 46
+groesse 49 5
+arbeit 49 1515
+kein_folgeziel 49
+groesse 62 2
+arbeit 62 1515
+kein_folgeziel 62
+groesse 63 3
+arbeit 63 1515
+kein_folgeziel 63
+groesse 65 3
+arbeit 65 1515
+kein_folgeziel 65
+groesse 66 3
+arbeit 66 1515
+kein_folgeziel 66
+groesse 67 1
+arbeit 67 1515
+kein_folgeziel 67
+groesse 68 1
+arbeit 68 1515
+kein_folgeziel 68
+groesse 70 4
+arbeit 70 1515
+kein_folgeziel 70
+groesse 74 3
+arbeit 74 1515
+kein_folgeziel 74
+groesse 75 4
+arbeit 75 1515
+leben_max 75 1500
+kein_folgeziel 75
+groesse 76 5
+arbeit 76 1515
+kein_folgeziel 76
+groesse 77 6
+arbeit 77 1515
+leben_max 77 2500
+kein_folgeziel 77
+groesse 78 6
+arbeit 78 1515
+kein_folgeziel 78
+groesse 91 5
+arbeit 91 1515
+kein_folgeziel 91
+groesse 92 3
+arbeit 92 1515
+kein_folgeziel 92
+groesse 93 2
+arbeit 93 1515
+kein_folgeziel 93
+groesse 94 5
+arbeit 94 1515
+kein_folgeziel 94
+groesse 95 3
+arbeit 95 1515
+kein_folgeziel 95
+groesse 97 3
+arbeit 97 1515
+kein_folgeziel 97
+groesse 98 5
+arbeit 98 1515
+kein_folgeziel 98
+groesse 99 3
+arbeit 99 1515
+kein_folgeziel 99
+groesse 100 2
+arbeit 100 1515
+leben_max 100 75
+kein_folgeziel 100
+groesse 101 2
+arbeit 101 1515
+kein_folgeziel 101
+groesse 103 5
+arbeit 103 1515
+kein_folgeziel 103
+groesse 104 5
+arbeit 104 1515
+kein_folgeziel 104
