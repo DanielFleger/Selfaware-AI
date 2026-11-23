@@ -1060,3 +1060,21 @@ Vorschlag (noch nicht gebaut): Wert eines Ziels = (a) Ware, die es gerade traegt
 Wachstum der Wirtschaft (fruehe Ware zaehlt mehr). Eigene Verluste genauso: Preis der Einheit plus die Zeit, bis sie ersetzt ist.
 Angriff nur, wenn der Gegner mehr verliert als wir - und keiner, dessen Plan eigene Tote ohne diesen Gewinn sagt.
 Offene Fairness-Frage: Kornspeicher-Inhalt des Gegners lesen (ein Mensch sieht volle Kornspeicher am Bild) - vor dem Bau klaeren.
+
+### Plan Wertrechnung aus dem Arbeiter-Modell (23.11. 22:57; Daniel 22:53 "dafuer habe ich doch extra die wertewebseite erstellt", 22:57 "Arbeiter modell")
+
+Quelle: Documents/DD-Berichte/SAI/SAI_2026-11-17_arbeiter-modell.html (gemessen Probe 33-35b) + ablaufanalyse.py + data/research/arbeitsgang_*.json.
+Daraus je Arbeiterart: Takte je Feld (Apfelbauer 16, Steinbrecher 17,6, Eisentraeger 18,3, Jaeger 18,6, Holzfaeller 24), Menge je Gang
+(Holzfaeller 18, Apfelbauer 4/5, Jaeger 22/23, Ochse 12, Eisen 2), Abladen je Stueck (5 Takte; Eisen 11, Ochse 1), Zyklus
+(Holzfaeller = Wege x 24 + 5 je Stueck + ~2.126 Takte Arbeit; Apfelbaum 2.080 Takte).
+Schritte:
+1. wert.py (Python, eine Stelle): Wert eines feindlichen Arbeiters zum Zeitpunkt t = getragene Ware (Einheit.ladung x Warenwert) + Fluss, der
+   bis zum Ersatz ausfaellt (Menge je Gang / Zyklus x Ersatzzeit). Wert eines Gebaeudes = Vorrat darin + Fluss bis Neubau. Fruehe Ware zaehlt
+   mehr (Wachstumsfaktor - Grundwert eigene Wahl, als Regler einstellbar). Eigene Verluste gleich gerechnet.
+2. Bester Zeitpunkt je Arbeiter: auf dem Weg zum Lager/Kornspeicher mit voller Ladung, ausserhalb der Gefahrenweite der Schuetzen (Sichtformel).
+3. Diese Groessen gehen als Werte-Zeilen an den Kern (statt wert_gebaeude/gold fest) - Plan und Fernkampf vergleichen Gewinn gegen Verlust.
+4. Wertungsseite: jede neue Groesse (vernichtete Ladung, entgangene Nahrung, entgangener Fluss, eigene Verluste in Fluss) wird ein Regler mit
+   Gewicht, das Daniel setzt; die Seite rechnet fertige Partien damit.
+5. Nachrechnen an der verlorenen 1v2-Partie: welche Angriffe die neue Rechnung nicht geschickt haette (29 Assassinen an Gebaeude 312,
+   Pferdebogen am Lord), dann neue ganze Partie mit derselben Aufstellung.
+Offen fuer Daniel: Kornspeicher-Inhalt des Gegners lesen (Fairness), Warenwert (Marktpreis?) und Wachstumsfaktor als Startwerte.
