@@ -859,3 +859,10 @@ mit Wegplan aus der Menge; hat ein Arbeiter einen Takt lang keinen Wegplan, komm
 aber in Weite 10 stand keiner).
 Es fehlt die Messung: der Grund nennt nicht, WELCHE Einheit dazukam oder ging. Vorschlag: jede Zeile "neu planen" nennt die Nummern, die
 in die Menge kamen oder sie verliessen (Art, Ort, Abstand, Wegplan ja/nein).
+
+### Kern 153 - nur Messung: der neue Plan nennt, wer in die Menge der Nahkaempfer kam oder ging (23.11. 21:43)
+
+Daniel 23.11.2026 21:41 "Ja, bauen und messen". Zeile "gruppe tick T: Menge Nahkaempfer - dazu: [nr (Art, Ort, Felder, Wegplan ja/nein)];
+weg: [nr (Art, alt -> jetzt, Felder, Wegplan) | nicht mehr in der Lage]" bei jedem neuen Plan, wenn sich die Menge geaendert hat. Kein
+Verhalten geaendert. Test neuer_plan_nennt_die_nahkaempfer_die_kamen_und_gingen_kern153, Negativlaeufe N1/N2 (kern153_negativ.py);
+cargo test 175 bestanden, 4 uebersprungen. samurai_kern_153.dll im Modulordner.

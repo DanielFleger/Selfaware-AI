@@ -1886,6 +1886,8 @@ pub struct Gruppe {
     pub plan_wege: HashMap<i32, (i32, i32)>,
     /// Kern 151: Takt und Grund der letzten Plaene (Waechter PLAN FLATTERT)
     pub plan_zeiten: Vec<(i32, String)>,
+    /// Kern 153: die Nahkaempfer in der Naehe beim letzten Plan (Nummer -> Art, Ort) - fuer die Zeile "Menge Nahkaempfer"
+    pub plan_nah: HashMap<i32, (i32, (i32, i32))>,
     /// Kern 150: je feindlicher Figur ohne Waffe das Feld, auf dem sie steht, und seit welchem Takt
     pub figur_seit: HashMap<i32, ((i32, i32), i32)>,
     /// Kern 146: fuer diesen Sammelpunkt in Gefahr gab es keinen sicheren Punkt in der Suchweite - gemeldet, nicht jeden Takt neu gesucht
@@ -1985,7 +1987,7 @@ impl Gruppe {
         let basis = (werte.eichung, werte.eichung_steht);
         Gruppe { basis, werte, typ, spieler, auftraggeber, haupt, plan: None, signatur: Vec::new(), plan_orte: HashMap::new(), gesehen: HashMap::new(), sammel_fest: None, mitglieder_gesehen: HashMap::new(), naechst: None, phase: Phase::Sammeln,
                  gegeben: HashMap::new(), jagd: 0, heim: None, ruhe_bis: -1, welle: None, naeher: HashMap::new(), sammel_fuer: None, kandidaten: HashSet::new(),
-                 am_ziel: false, mitglieder_zahl: 0, vorgaenger_frei: true, wartet_gemeldet: false, welle_start: None, bereit: false, kann_angreifen: false, gelernt: false, testfehler: false, nur: None, ohne: HashSet::new(), truppe: false, erledigt: false, aufgegeben: false, abwehr: false, leben_vorher: HashMap::new(), brand_seit: HashMap::new(), verlust_plan: 0.0, erwartet_wege: 0.0, da_geprueft: None, neu_erzwingen: HashSet::new(), fern_auftrag: HashMap::new(), schaden_gemeldet: HashSet::new(), beschaedigt: HashSet::new(), halt_grund: None, bild: HashMap::new(), laufziele: HashMap::new(), erzwungen: "", naeher_weg: HashMap::new(), ort_zuletzt: HashMap::new(), naeher_fein: i32::MAX, plan_wege: HashMap::new(), plan_zeiten: Vec::new(), figur_seit: HashMap::new(), gefahr_gemeldet: None, gefahr_am_punkt: HashMap::new(), naeher_t: 0, naeher_ort: (0, 0), sperre: HashSet::new() }
+                 am_ziel: false, mitglieder_zahl: 0, vorgaenger_frei: true, wartet_gemeldet: false, welle_start: None, bereit: false, kann_angreifen: false, gelernt: false, testfehler: false, nur: None, ohne: HashSet::new(), truppe: false, erledigt: false, aufgegeben: false, abwehr: false, leben_vorher: HashMap::new(), brand_seit: HashMap::new(), verlust_plan: 0.0, erwartet_wege: 0.0, da_geprueft: None, neu_erzwingen: HashSet::new(), fern_auftrag: HashMap::new(), schaden_gemeldet: HashSet::new(), beschaedigt: HashSet::new(), halt_grund: None, bild: HashMap::new(), laufziele: HashMap::new(), erzwungen: "", naeher_weg: HashMap::new(), ort_zuletzt: HashMap::new(), naeher_fein: i32::MAX, plan_wege: HashMap::new(), plan_zeiten: Vec::new(), plan_nah: HashMap::new(), figur_seit: HashMap::new(), gefahr_gemeldet: None, gefahr_am_punkt: HashMap::new(), naeher_t: 0, naeher_ort: (0, 0), sperre: HashSet::new() }
     }
 
     /// Kern 140, Waechter 3: merkt das neue Laufziel der Einheit; springt es zurueck auf das vorletzte (A, B, A), zaehlt das und meldet es,
@@ -3135,6 +3137,32 @@ self.erzwungen = "Welle tot";
             }
             self.plan_wege = lage.nah.iter().filter_map(|e| weg_ende(e.nr).map(|z| (e.nr, z))).collect();
             log.push(format!("gruppe tick {}: neu planen - Grund: {}", tick, gruende.join(", ")));
+            // Kern 153, nur Messung (Messlauf 143 Takt 2427-2483: acht Plaene "Nahkaempfer in der Naehe" in Paaren, die Spur zeigte keine
+            // Einheit, die sich an diesen Takten aenderte; Daniel 23.11.2026 21:41 "Ja, bauen und messen"): wer kam in die Menge, wer
+            // verliess sie - mit Art, Ort, Abstand zum naechsten Mitglied und ob das Spiel ihm gerade einen Wegplan gibt
+            let abstand = |o: (i32, i32)| mitglieder.iter().map(|m| (m.1 .0 - o.0).abs().max((m.1 .1 - o.1).abs())).min().unwrap_or(-1);
+            let hat_weg = |nr: i32| if lage.wege.get(&nr).is_some_and(|f| !f.is_empty()) { "ja" } else { "nein" };
+            let jetzt: HashMap<i32, (i32, (i32, i32))> = nah.iter().map(|e| (e.nr, (e.typ, e.ort))).collect();
+            let mut dazu: Vec<String> = jetzt
+                .iter()
+                .filter(|(nr, _)| !self.plan_nah.contains_key(nr))
+                .map(|(nr, (typ, ort))| format!("{} (Art {}, {:?}, {} Felder, Wegplan {})", nr, typ, ort, abstand(*ort), hat_weg(*nr)))
+                .collect();
+            let mut weg: Vec<String> = self
+                .plan_nah
+                .iter()
+                .filter(|(nr, _)| !jetzt.contains_key(nr))
+                .map(|(nr, (typ, alt))| match lage.nah.iter().find(|e| e.nr == *nr) {
+                    Some(e) => format!("{} (Art {}, {:?} -> {:?}, {} Felder, Wegplan {})", nr, typ, alt, e.ort, abstand(e.ort), hat_weg(*nr)),
+                    None => format!("{} (Art {}, zuletzt {:?}, nicht mehr in der Lage - tot oder nicht sichtbar)", nr, typ, alt),
+                })
+                .collect();
+            dazu.sort();
+            weg.sort();
+            if !dazu.is_empty() || !weg.is_empty() {
+                log.push(format!("gruppe tick {}: Menge Nahkaempfer - dazu: [{}]; weg: [{}]", tick, dazu.join(", "), weg.join(", ")));
+            }
+            self.plan_nah = jetzt;
             // Kern 151, Waechter PLAN FLATTERT: zu viele Plaene derselben Gruppe in kurzer Zeit - Halt mit den letzten Gruenden
             let (fl_n, fl_t) = self.werte.flattern;
             if fl_n > 0 {
@@ -7559,5 +7587,32 @@ nah_reichweite 25
         let grund = lauf("flattern 4 100\n").expect("vier Plaene in 100 Takten halten an");
         assert!(grund.contains("PLAN FLATTERT 4 Plaene in 100 Takten") && grund.contains("Arbeiter auf dem Weg"), "{}", grund);
         assert_eq!(lauf("flattern 9 100\n"), None, "sechs Plaene liegen unter der Grenze 9");
+    }
+
+    /// Kern 153, nur Messung: ein neuer Plan wegen der Nahkaempfer nennt, wer dazukam und wer ging
+    #[test]
+    fn neuer_plan_nennt_die_nahkaempfer_die_kamen_und_gingen_kern153() {
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let mut welt = Welt::neu();
+        welt.einheiten = vec![speer(218, 100, 100)];
+        welt.gebaeude = vec![Gebaeude { nr: 15, besitzer: 1, typ: 32, x: 104, y: 100, leben: 200, ..Default::default() }];
+        let w = Werte::lesen(&(werte_text() + "nahkampf 7 20 5\nnah_reichweite 25\n")).unwrap();
+        let mut g = Gruppe::neu(w, 15, 24, 2, 5);
+        g.vorgaenger_frei = false;
+        g.takt(&welt, &karte, 1);
+        // ein Arbeiter ohne Wegplan steht 8 Felder neben dem Speertraeger (Naehe 10) - neuer Plan, die Zeile nennt ihn
+        welt.einheiten.push(Einheit { nr: 262, besitzer: 1, typ: 7, x: 100, y: 108, leben: 10000, zustand: 2, ..Default::default() });
+        let (_b, l2) = g.takt(&welt, &karte, 2);
+        assert!(l2.iter().any(|z| z.contains("Menge Nahkaempfer - dazu: [262 (Art 7, (100, 108), 8 Felder, Wegplan nein)]; weg: []")), "{:?}", l2);
+        // er bekommt einen Wegplan - Kern 151 nimmt ihn aus der Menge, die Zeile nennt ihn als gegangen, mit Wegplan ja
+        welt.wege = vec![(262, vec![(100, 109), (100, 110)])];
+        let (_b, l3) = g.takt(&welt, &karte, 3);
+        assert!(l3.iter().any(|z| z.contains("weg: [262 (Art 7, (100, 108) -> (100, 108), 8 Felder, Wegplan ja)]")), "{:?}", l3);
+        // er verschwindet aus der Lage, nachdem er wieder ohne Wegplan in der Menge war
+        welt.wege.clear();
+        g.takt(&welt, &karte, 4);
+        welt.einheiten.pop();
+        let (_b, l5) = g.takt(&welt, &karte, 5);
+        assert!(l5.iter().any(|z| z.contains("weg: [262 (Art 7, zuletzt (100, 108), nicht mehr in der Lage")), "{:?}", l5);
     }
 }

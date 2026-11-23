@@ -148,3 +148,8 @@ N3 das Ende wird nicht gemerkt (jeder Takt loest aus) | Test arbeiter_auf_bekann
 N4 PLAN FLATTERT haelt nicht an | Test plan_flattert_haelt_an_kern151 | gebaut: ja | test result: FAILED. 0 passed; 1 failed | vier Plaene in 100 Takten halten an
 N5 PLAN FLATTERT haelt schon beim ersten Plan an | Test plan_flattert_haelt_an_kern151 | gebaut: ja | test result: FAILED. 0 passed; 1 failed | PLAN FLATTERT 1 Plaene in 100 Takten (seit Takt 1): 1 x erzwungen (Signatur geloescht), kein Plan, Arbeiter auf dem Weg
 wiederhergestellt, alle Tests: test result: ok. 174 passed; 0 failed; 4 ignored; 0 measured; 0 filtered out; finished in 0.60s
+
+=== Kern 153 (23.11.2026 21:43): Negativlaeufe, je eine Aenderung zurueckgenommen (kern153_negativ.py) ===
+N1 die Menge wird nicht gemerkt (jeder Plan nennt alle als neu) | Test neuer_plan_nennt_die_nahkaempfer_die_kamen_und_gingen_kern153 | gebaut: ja | test result: FAILED. 0 passed; 1 failed | ["gruppe tick 3: neu planen - Grund: Nahkaempfer in der Naehe", "gruppe tick 3: Plan neu (1 Mitglieder, 0 Schuetzen, 10 Feuerwerte, 10 us): [Gebaeude(15)] -> faellt nach 348 Takten, Rest-Leben 11540, 
+N2 Zeile ohne die Gegangenen | Test neuer_plan_nennt_die_nahkaempfer_die_kamen_und_gingen_kern153 | gebaut: ja | test result: FAILED. 0 passed; 1 failed | ["gruppe tick 3: neu planen - Grund: Nahkaempfer in der Naehe", "gruppe tick 3: Plan neu (1 Mitglieder, 0 Schuetzen, 10 Feuerwerte, 12 us): [Gebaeude(15)] -> faellt nach 348 Takten, Rest-Leben 11540, 
+wiederhergestellt, alle Tests: test result: ok. 175 passed; 0 failed; 4 ignored; 0 measured; 0 filtered out; finished in 0.40s
