@@ -1114,3 +1114,10 @@ Wirkt ueberall, wo der Kern den Goldpreis eigener Einheiten nimmt (gold_eigen): 
 Startwerte 2000 / 2 / 500 eigene Wahl (wert.py ANLAUF_SKALA, KNAPP, KNAPP_SKALA) - Regler.
 Tests: eigener_wert_nach_anlauf_und_knappheit_kern161 (Gegenprobe rot), Python-Test um die Zeile erweitert; cargo test 184, pytest 1324.
 Grenze: dass die Gruppe den Faktor je Takt setzt, prueft kein Test - nur der Lauf (Zeilen "Plan neu" mit anderer Tausch-Entscheidung).
+
+### Fehlerliste mit Status (23.11. 23:19)
+
+Daniel 23:18 "ja. wie gesagt die wertung ist alles". Blatt: Documents/DD-Berichte/SAI/SAI_2026-11-23_fehlerliste.html - 10 heute gemessene Fehler
+mit Stand und alle 364 GitHub-Issues (142 offen, 222 geschlossen; gh issue list, data/research/fehlerliste_20261123/issues.json).
+"geschlossen" heisst nur im Backlog geschlossen, nicht in einer Partie nachgemessen. Naechster Schritt: je offenem Fehler eine Groesse in der
+Wertung (Waechter-Meldung oder Messgroesse der Wertungsseite), damit jede Partie zeigt, welcher Fehler noch auftritt.
