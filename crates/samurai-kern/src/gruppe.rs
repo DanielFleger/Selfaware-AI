@@ -244,6 +244,9 @@ pub struct Werte {
     /// Kern 143 (Daniel 22.11.2026 21:56 "Ja, Messlauf"): der Rechenzeit-Waechter schreibt nur eine Zeile statt anzuhalten - fuer einen
     /// Messlauf, der die Gruende und Zeiten ueber eine ganze Partie zaehlt. Vorgabe aus: er haelt an
     pub rechenzeit_nur_melden: bool,
+    /// Kern 158 (Daniel 23.11.2026 22:14 "du hast kein ganzes spiel gemacht", 22:17 ganze 1v2-Partie): die Waechter halten nicht an,
+    /// sie schreiben "MELDUNG tick T: <Grund>" - fuer ganze Partien, deren Meldungen danach nach Wirkung geordnet werden
+    pub halt_nur_melden: bool,
     /// Kern 147: Laufzeit am Hang nach der Spielregel (hang_stufe) in Wegkosten, Takten und Schaden - nur fuer Arten, bei denen die Regel
     /// an gemessenen Schritten belegt ist (Werte-Zeile "hang 1"; Python: spielwerte.HANG_BELEGT), und nur bei zelle 1
     pub hang: bool,
@@ -411,6 +414,7 @@ impl Werte {
                 }
                 "halt" => w.halt = f(1)? != 0.0,
                 "rechenzeit_nur_melden" => w.rechenzeit_nur_melden = f(1)? != 0.0,
+                "halt_nur_melden" => w.halt_nur_melden = f(1)? != 0.0,
                 "hang" => w.hang = f(1)? != 0.0,
                 "halt_spiel" => w.halt_spiel = f(1)?,
                 "mit_anwesenden" => w.mit_anwesenden = f(1)? != 0.0,
@@ -7678,5 +7682,13 @@ nah_reichweite 25
         assert_eq!(c, vec![(174, 315)], "neuer Plan - neu gebaut");
         let d = wegpunkte_je_plan(&mut sp, 8, &zellen[1..], |_| vec![(175, 316)]);
         assert_eq!(d, vec![(175, 316)], "andere Zellen - neu gebaut");
+    }
+
+    /// Kern 158: die Werte-Zeile halt_nur_melden wird gelesen (Vorgabe aus)
+    #[test]
+    fn werte_zeile_halt_nur_melden_kern158() {
+        assert!(!Werte::lesen(&werte_text()).unwrap().halt_nur_melden);
+        assert!(Werte::lesen(&(werte_text() + "halt_nur_melden 1
+")).unwrap().halt_nur_melden);
     }
 }

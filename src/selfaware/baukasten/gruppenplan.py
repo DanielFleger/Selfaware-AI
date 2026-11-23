@@ -85,6 +85,9 @@ HALT = True
 # ein Takt. Fuer einen Messlauf, der Gruende und Zeiten ueber die ganze Partie zaehlt, schreibt er nur mit - eingeschaltet allein ueber die
 # Umgebungsvariable SAMURAI_RECHENZEIT_NUR_MELDEN=1 des Laufs, nie als Vorgabe
 RECHENZEIT_NUR_MELDEN = os.environ.get("SAMURAI_RECHENZEIT_NUR_MELDEN", "") == "1"
+# Kern 158 (Daniel 23.11.2026 22:14/22:17, ganze 1v2-Partie): die Waechter melden nur, statt anzuhalten - nur mit der Umgebungsvariable
+# SAMURAI_HALT_NUR_MELDEN=1 des Laufs, nie als Vorgabe
+HALT_NUR_MELDEN = os.environ.get("SAMURAI_HALT_NUR_MELDEN", "") == "1"
 # Kern 108 (Lauf Rotkaeppchen Kern 107, Takt 3425: geplanter Kampf, vorhergesagt 224, verloren 240 - unser Schaden gerechnet 26,75 je Takt,
 # gemessen 25, also 7 % Abweichung): der Halt laesst ueber einer Vorhersage groesser 0 diesen Anteil Spielraum (selbst gesetzt, das Dreifache
 # der gemessenen Abweichung); eine Vorhersage von 0 haelt weiter beim ersten Verlust
@@ -614,7 +617,7 @@ def werte_text(typ=24, wissen=None):
         # Kern 149: Takte je Feld des Arbeiters - der Plan rechnet, wann er auf seinem Wegplan wo ankommt (ungemessene Arten: Ersatz 16)
         z.append("lauf_art %d %g" % (st, SW.takte_je_feld(st, "direkt")))
         z.append("dps_gegen %d %g" % (st, w.dps(typ, st)[0]))
-    z += ["nah_reichweite %g" % NAH_REICHWEITE, "dichte %g" % DICHTE, "dichte_stand %g" % DICHTE_STAND, "stapel_max %d" % STAPEL_MAX, "aufgeben_nach %d" % AUFGEBEN_NACH, "halt %d" % HALT, "rechenzeit_nur_melden %d" % RECHENZEIT_NUR_MELDEN, "halt_spiel %g" % HALT_SPIEL, "mit_anwesenden %d" % MIT_ANWESENDEN]
+    z += ["nah_reichweite %g" % NAH_REICHWEITE, "dichte %g" % DICHTE, "dichte_stand %g" % DICHTE_STAND, "stapel_max %d" % STAPEL_MAX, "aufgeben_nach %d" % AUFGEBEN_NACH, "halt %d" % HALT, "halt_nur_melden %d" % HALT_NUR_MELDEN, "rechenzeit_nur_melden %d" % RECHENZEIT_NUR_MELDEN, "halt_spiel %g" % HALT_SPIEL, "mit_anwesenden %d" % MIT_ANWESENDEN]
     # Kern 103: die Arten der Gruppe, die anzuenden - der Kern rechnet den Brand nur, wenn ein Mitglied so eines ist
     if BRENNT_BEIM_FALL:   # Kern 122
         z.append("brennt_beim_fall " + " ".join(str(a) for a in BRENNT_BEIM_FALL))

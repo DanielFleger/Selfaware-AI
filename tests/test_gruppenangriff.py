@@ -287,6 +287,20 @@ def test_rechenzeit_waechter_haelt_an_ausser_im_messlauf_kern143(monkeypatch):
     importlib.reload(GP)
 
 
+def test_halt_nur_melden_nur_mit_umgebungsvariable_kern158(monkeypatch):
+    # Kern 158 (Daniel 23.11.2026 22:14/22:17, ganze 1v2-Partie): ohne die Umgebungsvariable halten die Waechter an (Zeile 0); nur mit ihr melden sie
+    import importlib
+
+    monkeypatch.delenv("SAMURAI_HALT_NUR_MELDEN", raising=False)
+    importlib.reload(GP)
+    assert "halt_nur_melden 0" in GP.werte_text(24).splitlines()
+    monkeypatch.setenv("SAMURAI_HALT_NUR_MELDEN", "1")
+    importlib.reload(GP)
+    assert "halt_nur_melden 1" in GP.werte_text(24).splitlines()
+    monkeypatch.delenv("SAMURAI_HALT_NUR_MELDEN")
+    importlib.reload(GP)
+
+
 def test_der_lord_ist_ziel_der_gruppe():
     # Kern 61 (Daniel 18.11. 00:06 "schnellste killzeit"): die Werte-Datei nennt die Art des Lords (UT_LORD 55)
     from selfaware.baukasten import einheiten as EH
