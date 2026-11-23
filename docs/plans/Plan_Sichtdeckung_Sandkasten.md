@@ -1036,3 +1036,16 @@ Ursachen (Code gelesen):
 2. Der Plan nimmt vorhergesagte Tote in Kauf, wenn das Ziel mehr wert ist (Kern 59/61, Daniel 18.11. 00:15/00:17) - 6 bzw. 10 vorhergesagte
    Tote, Angriff trotzdem.
 3. Bogen- und Pferdebogenschuetzen: Zielwahl nur nach Wert je Weg, ohne eigenen Verlust (fern_takt).
+
+### Ganze 1v2-Partie - Ende (23.11. 22:46): Rattenfaenger tot, dann SamurAI verloren
+
+Gemessen (Spur, Zeilen "weg" der Lords Art 55): Lord Rattenfaenger (Spieler 2) weg bei Takt 41.995; unser Lord (Spieler 3, Nr 140 bei (227, 289))
+weg bei Takt 65.964 - Partie verloren (Endbildschirm). Gegnergold eingenommen (Untergrenze): Rotkaeppchen 7.167, Rattenfaenger 460 (bis zu seinem Tod).
+Lord-Tod: erster Treffer Takt 65.316, 576 Trefferzeilen, 149.680 Schaden. Angreifer nach fester Kennung: 26 Einheiten von Rotkaeppchen
+(24 Speertraeger, 2 Bogenschuetzen), alle aus ihrer Burg bei (150..199, 100..149). Erstmals hoechstens 60 Felder vom Lord: Takt 63.663 bis
+64.432; hoechstens 30 Felder: 64.143 bis 65.229. Eigene Kaempfer bei Takt 65.300: 98 Assassinen, 9 Sklaven, 8 berittene Bogenschuetzen -
+davon hoechstens 40 Felder vom Lord: 8 Assassinen.
+Ursache: der Kern verteidigt nur eigene GEBAEUDE (Kern 120 Lage.bedrohung: feindliche Kaempfer an eigenen Gebaeuden); einen Trupp, der auf
+den eigenen Lord zulaeuft, sieht keine Stelle. Hinweis Fairness: das Laufziel fremder Kaempfer (Takt 63.401 alle auf den Lord) darf der Kern
+nicht lesen (R3) - erkennbar ist der Anmarsch nur am Ort (ab ~63.700 innerhalb 60 Feldern, rund 16 s vor dem ersten Treffer bei Tempo 100).
+Lenker: KeyError 3 (erstes_spiel.py:2970) ab Takt 66.203 nach dem Tod - 52 Fehler-Runden, die Probe hielt an.
