@@ -21,6 +21,12 @@ MODELL = os.path.join(workspace.DATA, "arbeiter_modell_20261117.json")
 FRUEH = 2.0         # EIGENER STARTWERT: frueh zaehlt eine Ware bis zu (1 + FRUEH)-fach
 FRUEH_SKALA = 500.0  # EIGENER STARTWERT: bei so viel geschaetzter Gegner-Ersatzkraft (Gold) ist der Aufschlag auf die Haelfte gefallen
 ERSATZ_TAKTE = 1500.0  # EIGENER STARTWERT, UNGEMESSEN: Takte, bis ein getoeteter Arbeiter ersetzt ist (neuer Bauer vom Lagerfeuer + Weg)
+# Kern 161 (Daniel 23.11.2026 23:13 "einheiten die schon beim gegner sind sind natuerlich besonder wertvoll ... Spaeter wenn man mehr hat kann
+# man auch hoehere risk/rewards eingehen"): eigene Einheit = Goldpreis x (1 + Anlauf-Takte vom eigenen Lord / ANLAUF_SKALA)
+# x (1 + KNAPP / (1 + Armeewert / KNAPP_SKALA)). EIGENE STARTWERTE, nicht gemessen; Regler
+ANLAUF_SKALA = 2000.0
+KNAPP = 2.0
+KNAPP_SKALA = 500.0
 
 
 def _laden(pfad=MODELL):

@@ -657,4 +657,5 @@ def werte_text(typ=24, wissen=None):
     for at, a in sorted(WE.ARTEN.items()):
         z.append("arbeiter_wert %d %g %g" % (at, _PREIS.get(a["ware"], 0), WE.fluss_je_takt(at)))
     z += ["ersatz_takte %g" % WE.ERSATZ_TAKTE, "frueh %g %g" % (WE.FRUEH, WE.FRUEH_SKALA)]
+    z.append("eigen_wert %g %g %g" % (WE.ANLAUF_SKALA, WE.KNAPP, WE.KNAPP_SKALA))  # Kern 161
     return "\n".join(z) + "\n"

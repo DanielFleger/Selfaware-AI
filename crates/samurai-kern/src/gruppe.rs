@@ -191,6 +191,12 @@ pub struct Werte {
     /// Kern 160: Takte bis zum Ersatz eines getoeteten Arbeiters und Aufschlag frueher Ware (frueh, skala) - eigene Startwerte, Regler
     pub ersatz_takte: f64,
     pub frueh: (f64, f64),
+    /// Kern 161 (Daniel 23.11.2026 23:13 "einheiten die schon beim gegner sind sind natuerlich besonder wertvoll ... eigene einheiten bekommen
+    /// auch ein wertigkeitsbonus je nachdem wie viel einheiten wir haben/gold wir haben und wie nah sie am gegner sind ... Spaeter wenn man mehr
+    /// hat kann man auch hoehere risk/rewards eingehen"): (anlauf_skala, knapp, knapp_skala) aus der Werte-Zeile eigen_wert - eigene Startwerte
+    pub eigen_wert: (f64, f64, f64),
+    /// Kern 161: Faktor auf den Goldpreis eigener Einheiten, je Takt von der Gruppe gesetzt (0 = nicht gesetzt, gilt als 1)
+    pub eigen_faktor: f64,
     pub eigen: i32,
     /// Kern 60: Wert je Gebaeudeart in Gold (data/research/gebaeude_werte_gold.json, Vorschlag mit Daniels Freigabe 18.11. 00:06) - nur
     /// Arten mit Wert sind Ziele nach dem Hauptziel
@@ -303,7 +309,19 @@ impl Werte {
     }
 
     pub fn gold_eigen(&self) -> f64 {
-        self.gold.get(&self.eigen).copied().unwrap_or(0.0)
+        // Kern 161: mal dem Faktor fuer Anlauf und Knappheit (ohne Werte-Zeile eigen_wert bleibt es der Goldpreis)
+        let f = if self.eigen_faktor > 0.0 { self.eigen_faktor } else { 1.0 };
+        self.gold.get(&self.eigen).copied().unwrap_or(0.0) * f
+    }
+
+    /// Kern 161: Faktor auf den Goldpreis eigener Einheiten - (1 + Anlauf-Takte zum Gegner / anlauf_skala) x (1 + knapp / (1 + Armeewert /
+    /// knapp_skala)). Wer schon beim Gegner steht, ersetzt sich nur mit dem ganzen Weg; wer wenig hat, verliert mehr an einer Einheit
+    pub fn eigen_faktor_fuer(&self, anlauf_takte: f64, armeewert: f64) -> f64 {
+        let (skala, knapp, knapp_skala) = self.eigen_wert;
+        if skala <= 0.0 {
+            return 1.0;
+        }
+        (1.0 + anlauf_takte.max(0.0) / skala) * (1.0 + knapp / (1.0 + armeewert.max(0.0) / knapp_skala.max(1.0)))
     }
 
     /// Faktor fuer Feuer auf die stehende Gruppe gegenueber dem Feuer beim Laufen (feuer_an rechnet mit eichung)
@@ -375,6 +393,7 @@ impl Werte {
                 }
                 "ersatz_takte" => w.ersatz_takte = f(1)?,
                 "frueh" => w.frueh = (f(1)?, f(2)?),
+                "eigen_wert" => w.eigen_wert = (f(1)?, f(2)?, f(3)?),
                 "eigen" => w.eigen = f(1)? as i32,
                 "brand" => w.brand = f(1)?,
                 "sicht" => w.sicht = f(1)?,
@@ -2734,6 +2753,22 @@ self.erzwungen = "Mitglieder geaendert"; // die Menge der Mitglieder aendert sic
         let mut lage = Self::lage_aus(welt, &self.werte, self.spieler);
         lage.sperre = self.sperre.clone();
         self.figuren_stehend(&mut lage, tick, true);
+        // Kern 161: Wert eigener Einheiten fuer diesen Takt - Armeewert (Goldpreis aller eigenen Kaempfer) und Anlauf (mittlere Takte vom eigenen
+        // Lord bis zu den eigenen Einheiten dieser Gruppe, Schachabstand x Tempo)
+        {
+            let sp = self.spieler;
+            let eigene: Vec<&crate::welt::Einheit> = welt.einheiten.iter().filter(|e| e.besitzer as i32 == sp && e.leben > 0).collect();
+            let armee: f64 = eigene.iter().filter_map(|e| self.werte.gold.get(&(e.typ as i32))).sum();
+            let lord = eigene.iter().find(|e| self.werte.lord != 0 && e.typ as i32 == self.werte.lord).map(|e| (e.x, e.y));
+            let meine: Vec<(i32, i32)> = eigene.iter().filter(|e| e.typ as i32 == self.typ).map(|e| (e.x, e.y)).collect();
+            let anlauf = match lord {
+                Some(l) if !meine.is_empty() => {
+                    meine.iter().map(|p| (p.0 - l.0).abs().max((p.1 - l.1).abs()) as f64).sum::<f64>() / meine.len() as f64 * self.werte.tempo
+                }
+                _ => 0.0,
+            };
+            self.werte.eigen_faktor = self.werte.eigen_faktor_fuer(anlauf, armee);
+        }
         // Probe 43, Kern-Protokoll Takt 1105-1112: 17 und 18 Schuetzen im Wechsel, jeder Takt ein neuer Plan (6 ms). Ein Schuetze, der
         // weniger als weg_nach Takte fehlt, zaehlt weiter (wie spur.rs WEG_NACH: Einheiten fehlen der Liste fuer einen Takt)
         for sch in &lage.schuetzen {
@@ -7770,5 +7805,22 @@ nah_reichweite 25
         assert!(angriff, "ohne Schuetzen am Weg: Arbeiter beschiessen {:?}", l);
         let (angriff, l) = lauf(true);
         assert!(!angriff && l.iter().any(|z| z.contains("ausgelassen")), "Schuetze am Weg, Wert 0,0045: auslassen {:?}", l);
+    }
+
+    /// Kern 161 (Daniel 23:13): eine eigene Einheit weit beim Gegner ist mehr wert als eine an der Burg; wer wenig Armee hat, verliert mehr an
+    /// ihr; ohne Werte-Zeile bleibt es der Goldpreis
+    #[test]
+    fn eigener_wert_nach_anlauf_und_knappheit_kern161() {
+        let w = Werte::lesen(&(werte_text() + "eigen_wert 2000 2 500\n")).unwrap();
+        let burg = w.eigen_faktor_fuer(0.0, 0.0);
+        let beim_gegner = w.eigen_faktor_fuer(4000.0, 0.0);
+        assert!((burg - 3.0).abs() < 1e-9 && (beim_gegner - 9.0).abs() < 1e-9, "{} {}", burg, beim_gegner);
+        let reich = w.eigen_faktor_fuer(0.0, 100000.0);
+        assert!(reich < 1.02, "viel Armee: kaum Aufschlag ({})", reich);
+        let ohne = Werte::lesen(&werte_text()).unwrap();
+        assert_eq!(ohne.eigen_faktor_fuer(4000.0, 0.0), 1.0);
+        let mut w2 = Werte::lesen(&(werte_text() + "eigen 24\neigen_wert 2000 2 500\n")).unwrap();
+        w2.eigen_faktor = 3.0;
+        assert_eq!(w2.gold_eigen(), 30.0, "Goldpreis 10 x Faktor 3");
     }
 }

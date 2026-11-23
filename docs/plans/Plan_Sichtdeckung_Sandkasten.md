@@ -1102,3 +1102,15 @@ Wert im Median alt 10 -> neu 25,9 Gold - ohne Verlust-Seite waeren Arbeiter reiz
 Tests: arbeiter_wert_aus_ladung_und_fluss_kern160, fernkampf_laesst_ziel_aus_wenn_der_weg_mehr_kostet_kern160 (Gegenproben rot),
 test_werte_zeilen_fuer_den_kern_kern160; cargo test 183 bestanden, 4 uebersprungen; pytest 1324 bestanden.
 Noch nicht: Plan der Gruppen (Beute/Tote, Assassinen-Sicht), Lager-/Kornspeicherwert aus gesehenen Lieferungen im Kern, Regler auf der Wertungsseite.
+
+### Kern 161 - Wert eigener Einheiten (23.11. 23:16; Daniel 23:13); nicht im Spiel gelaufen
+
+Daniel 23:13 "einheiten die schon beim gegner sind sind natuerlich besonder wertvoll ... wertigkeitsbonus je nachdem wie viel einheiten wir haben/
+gold wir haben und wie nah sie am gegner sind ... moeglichst wenige sollten sterben ausser wenn es sich wirklich lohn. Spaeter wenn man mehr hat kann
+man auch hoehere risk/rewards eingehen".
+Gebaut: eigene Einheit = Goldpreis x (1 + Anlauf-Takte vom eigenen Lord / 2000) x (1 + 2 / (1 + Armeewert / 500)) - Werte-Zeile eigen_wert,
+je Takt von der Gruppe gesetzt (Armeewert = Goldpreis aller eigenen Kaempfer, Anlauf = mittlerer Schachabstand Lord -> Gruppe x Tempo).
+Wirkt ueberall, wo der Kern den Goldpreis eigener Einheiten nimmt (gold_eigen): Fernkampf-Verlust (Kern 160) und Tausch-Rechnung der Plaene.
+Startwerte 2000 / 2 / 500 eigene Wahl (wert.py ANLAUF_SKALA, KNAPP, KNAPP_SKALA) - Regler.
+Tests: eigener_wert_nach_anlauf_und_knappheit_kern161 (Gegenprobe rot), Python-Test um die Zeile erweitert; cargo test 184, pytest 1324.
+Grenze: dass die Gruppe den Faktor je Takt setzt, prueft kein Test - nur der Lauf (Zeilen "Plan neu" mit anderer Tausch-Entscheidung).
