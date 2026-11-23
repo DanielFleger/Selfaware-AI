@@ -961,3 +961,16 @@ kette_cache mit Plan-Nummer plan_gen, die bei jedem "Plan neu" hochzaehlt) statt
 Test ein_plan_ein_weg_messlauf147_kern157, Negativlaeufe N1/N2 rot (kern157_negativ.py); cargo test 179 bestanden, 4 uebersprungen; pytest 1317.
 GRENZE des Tests: er prueft nur die Hilfsfunktion - dass der Gruppen-Takt sie benutzt, zeigt erst der Messlauf (Gegenprobe dort: kein
 "Laufziel ... von \"Angriff - Weg des Plans\"" mit neuem Laufziel ohne vorangehendes "Plan neu" derselben Truppe).
+
+### Messlauf 148 (Kern 157, 23.11. 22:14) - Halt Takt 3209 ZIEL SPRINGT; jetzt je neuer Plan, Ausloeser am Rand der Naehe
+
+Belege: data/research/sichtformel_20261122/messlauf148_{kernlog,spur,pfad,auge}.txt (ab Byte 198644401 / 574138893 / 396217 / 41828).
+Kern 157 wirkt: jeder neue Befehl an Speertraeger 214 (Takt 3125, 3137, 3185, 3197, 3209) kommt im selben Takt wie ein "Plan neu" - keiner
+mehr ohne Plan. Der Lauf kam bis Takt 3209 (Messlauf 147: 2807). "nicht mehr in der Lage" 0.
+Neuer Ablauf: Truppe 53 plante bei 3137, 3185, 3197, 3209 neu, Grund "Nahkaempfer in der Naehe". Die Mengen-Zeilen: 3137 Lord 3 (Art 55)
+kam bei 50 Feldern dazu; 3185, 3197, 3209 verliessen die Assassinen 249, 246, 243 (Art 73) die Menge bei 51 Feldern - sie standen still bei
+(217..218, 263..265), 214 lief von ihnen weg. Die Naehe-Weite ist 2 x nah_reichweite = 50 Felder. Jeder Plan legte den ersten Wegpunkt
+etwas anders ((176, 319), (178, 324), (177, 322)) - das Laufziel sprang.
+Ursache: die Grenze der Naehe hat keinen Abstand zwischen "kommt dazu" und "geht weg" - wer genau am Rand steht oder an dem eine Einheit
+vorbeilaeuft, loest beim Ueberschreiten jedes Mal einen Plan aus, auch 50 Felder weit weg.
+Vorschlag: dazu bei <= 50 Feldern wie bisher, weg erst bei mehr als 50 + neu_ab_feldern (8) - dieselbe Weite, ab der "Feind gezogen" zaehlt.
