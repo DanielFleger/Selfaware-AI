@@ -1121,3 +1121,12 @@ Daniel 23:18 "ja. wie gesagt die wertung ist alles". Blatt: Documents/DD-Bericht
 mit Stand und alle 364 GitHub-Issues (142 offen, 222 geschlossen; gh issue list, data/research/fehlerliste_20261123/issues.json).
 "geschlossen" heisst nur im Backlog geschlossen, nicht in einer Partie nachgemessen. Naechster Schritt: je offenem Fehler eine Groesse in der
 Wertung (Waechter-Meldung oder Messgroesse der Wertungsseite), damit jede Partie zeigt, welcher Fehler noch auftritt.
+
+### Fehler als Messgroessen je Partie (23.11. 23:22; Daniel 23:19 "Ja, so bauen")
+
+Gebaut: src/selfaware/telemetry/fehler_wertung.py (Kern-Protokoll + Spur ab Partiestart) mit lord_bedroht_takte, tod_unerwartet, tempo_falsch,
+befehl_alter_max, ziel_springt; tests/test_fehler_wertung.py (Gegenprobe rot); probe_1v2.py schreibt am Partieende eine Zeile "fehler_wertung".
+Nachgerechnet an der 1v2-Partie (kernlog_ende.txt, spur_ende.txt, Spieler 3): lord_bedroht_takte 3.234, tod_unerwartet 166, tempo_falsch 5.621
+(nur Rechenzeit-Zeilen - zaehlt nur langsame Takte, untere Grenze), befehl_alter_max 978 Takte, ziel_springt 515.
+Startwerte eigene Wahl: LORD_WEITE 60 Felder, LORD_FEINDE 5, TEMPO_SOLL 100. pytest 1326 bestanden.
+Noch nicht: diese Groessen als Regler auf der Wertungsseite (wertung.MESSGROESSEN ist je Einheit gebaut - Partie-Groessen brauchen eine eigene Zeile).
