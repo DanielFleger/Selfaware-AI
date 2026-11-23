@@ -14,10 +14,10 @@ SPUR = os.path.join(crate, "src", "spur.rs")
 T_QUELLE = "ziel_springt_nennt_beide_quellen_kern156"
 
 FAELLE = [
-    ("N1 Quelle des fruehheren Laufziels wird nicht gemerkt", GRUPPE, "        self.laufziel_quelle.insert((nr, z), quelle);
+    ("N1 Quelle des frueheren Laufziels wird nicht gemerkt", GRUPPE, "        self.laufziel_quelle.insert((nr, z), quelle);
         liste.push(z);",
      "        liste.push(z);", T_QUELLE),
-    ("N2 Halt ohne Quellen", GRUPPE, "ZIEL SPRINGT Einheit {}: {:?} <-> {:?} - {}\", nr, z, vorher, woher)", "ZIEL SPRINGT Einheit {}: {:?} <-> {:?}\", nr, z, vorher)", T_QUELLE),
+    ("N2 Halt ohne Quellen", GRUPPE, 'ZIEL SPRINGT Einheit {}: {:?} <-> {:?} - {}", nr, z, vorher, woher)', 'ZIEL SPRINGT Einheit {}: {:?} <-> {:?}", nr, z, vorher)', T_QUELLE),
 ]
 if len(sys.argv) > 3:
     FAELLE = [f for f in FAELLE if f[0].split()[0] in sys.argv[3:]]
