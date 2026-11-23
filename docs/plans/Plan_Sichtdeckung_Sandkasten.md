@@ -1138,3 +1138,5 @@ Startgewicht -1 (eigene Wahl); regler_lesen ergaenzt jede Messgroesse, die in re
 fehler_einheit() haengt je Partie eine Zeile "Partie (Fehler)" aus data/research/wertung/fehler_je_partie.json an (1v2-Partie eingetragen:
 lage_20261123_222552_i2_sp3). probe_1v2.py schreibt die Datei am Partieende. Test test_wertung_zeigt_neue_groessen_als_regler_und_partie_zeile
 (Gegenprobe ohne Ergaenzung rot); pytest 1327. NICHT am Bildschirm geprueft: wie die Wertungsseite die neue Zeile und die Regler anzeigt.
+
+### Prioritaet (23.11. 23:26): Daniel 23:25 "lord verteidung ist nicht so wichtig fuers erste das ist ein anderes modul mir waere es wichtig mich auf das raiden zu fokussieren und den lord so frueh wie moeglich killen" - Lord-Verteidigung zurueckgestellt.
