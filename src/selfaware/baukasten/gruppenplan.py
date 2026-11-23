@@ -598,6 +598,8 @@ def werte_text(typ=24, wissen=None):
         z.append("dps_gegen %d %g" % (st, w.dps(typ, st)[0]))
     for st in ARBEITER_WEHREN:   # Kern 94
         z.append("nahkampf %d %g %g" % (st, w.dps(st, typ)[0], ARBEITER_R))
+        # Kern 149: Takte je Feld des Arbeiters - der Plan rechnet, wann er auf seinem Wegplan wo ankommt (ungemessene Arten: Ersatz 16)
+        z.append("lauf_art %d %g" % (st, SW.takte_je_feld(st, "direkt")))
         z.append("dps_gegen %d %g" % (st, w.dps(typ, st)[0]))
     z += ["nah_reichweite %g" % NAH_REICHWEITE, "dichte %g" % DICHTE, "dichte_stand %g" % DICHTE_STAND, "stapel_max %d" % STAPEL_MAX, "aufgeben_nach %d" % AUFGEBEN_NACH, "halt %d" % HALT, "rechenzeit_nur_melden %d" % RECHENZEIT_NUR_MELDEN, "halt_spiel %g" % HALT_SPIEL, "mit_anwesenden %d" % MIT_ANWESENDEN]
     # Kern 103: die Arten der Gruppe, die anzuenden - der Kern rechnet den Brand nur, wenn ein Mitglied so eines ist

@@ -211,6 +211,8 @@ pub struct Werte {
     /// Kern 94: eigene Reichweite je Nahkaempfer-Art (dritte Zahl der Zeile nahkampf), sonst nah_reichweite - Arbeiter schlagen nur zu, wer
     /// neben ihnen steht (Lauf Kern 92: Steinmetz 238 traf Speertraeger aus 2 Feldern)
     pub nah_r: HashMap<i32, f64>,
+    /// Kern 149: Takte je Feld einer feindlichen Art (Werte-Zeile lauf_art) - wann ein Arbeiter auf seinem Weg wo ankommt
+    pub lauf_art: HashMap<i32, f64>,
     pub nah_reichweite: f64,
     /// Kern 83 (Daniel 22:02 "bevor sie loslaufen muessen sie alle auf einem punkt sein"): Einheiten je Feld einer stehenden Menge (gemessen
     /// Kern 69: 236 von 380 Assassinen hoechstens 6 Felder vom Punkt = 1,4 je Feld; gruppenplan.DICHTE) - daraus der Umkreis, in dem eine Gruppe als "an einem Punkt" gilt; 0 = sammel_r
@@ -374,6 +376,9 @@ impl Werte {
                     }
                 }
                 "nah_reichweite" => w.nah_reichweite = f(1)?,
+                "lauf_art" => {
+                    w.lauf_art.insert(f(1)? as i32, f(2)?);
+                }
                 "dichte" => w.dichte = f(1)?,
                 "dichte_stand" => w.dichte_stand = f(1)?,
                 "stapel_max" => w.stapel_max = f(1)?,
@@ -467,6 +472,10 @@ pub struct Lage {
     pub bedrohung: HashMap<i32, f64>,
     /// Kern 127: feindliche Schuetzen, die gerade auf eine unserer Einheiten zielen (zieleinheit, jeden Takt aus dem Spiel gelesen)
     pub beschiesst: HashSet<i32>,
+    /// Kern 149 (Daniel 23.11.2026 19:43 "der plan sollte nicht erst a b 5 felder zaehlen sondern sobald er weiss dass er im weg kommen
+    /// kann. Aber eben mit steigender wertigkeit"; FAIRNESS F13): je feindlichem Arbeiter (Art mit eigener Reichweite) die Felder, die er
+    /// nach dem Wegplan des Spiels noch betritt
+    pub wege: HashMap<i32, Vec<(i32, i32)>>,
 }
 
 #[derive(Clone, Debug)]
@@ -1356,13 +1365,39 @@ impl<'a, K: Karte> Rechner<'a, K> {
                         continue;
                     }
                     let r = self.w.nah_r.get(&e.typ).copied().unwrap_or(self.w.nah_reichweite); // Kern 94
-                    let in_r = |p: (i32, i32)| in_fein(r, e.ort, p); // Kern 128
-                    let mut zeit = wege.iter().filter(|c| zelle_in_fein(self.w.zelle, r, **c, e.ort)).count() as f64 * tz;
+                    // Kern 149 (Messlauf 138 Takt 2635-2701: Steinmetz 252 lief auf seinem Arbeitsweg an den Stand von Speertraeger 219 heran,
+                    // der Plan zaehlte ihn nur an seinem Ort von damals; Messlauf 139: der gelesene Wegplan trifft in 147 von 153 Faellen auf
+                    // 2 Felder): ein Arbeiter mit Wegplan steht zur Zeit z dort, wo sein Plan ihn hinfuehrt - Feld j nach (j + 1) x seinen
+                    // Takten je Feld, am Ende des Plans bleibt er. Die Gruppe ist auf Wegzelle i zur Zeit t + i x tz und am Stand von
+                    // t + takte bis t + takte + arbeit. Gezaehlt wird die Zeit, in der beide in Reichweite sind - je frueher er da ist,
+                    // desto mehr (Daniels "steigende Wertigkeit")
+                    let plan_e = self.lage.wege.get(&e.nr).filter(|f| !f.is_empty());
+                    let tzw = self.w.lauf_art.get(&e.typ).copied().unwrap_or(self.w.tempo).max(1.0);
+                    let ort_um = |z: f64| -> (i32, i32) {
+                        match plan_e {
+                            Some(f) => {
+                                let j = (z / tzw).floor() as i64 - 1;
+                                if j < 0 { e.ort } else { f[(j as usize).min(f.len() - 1)] }
+                            }
+                            None => e.ort,
+                        }
+                    };
+                    let mut zeit = wege.iter().enumerate().filter(|(i, c)| zelle_in_fein(self.w.zelle, r, **c, ort_um(t + *i as f64 * tz))).count() as f64 * tz;
                     // Kern 95: wer am Zielgebaeude arbeitet, verteidigt es - er kommt an jeden Standplatz (gemessen: Holzfaeller 223 griff den
                     // Speertraeger an seiner Huette 66 an)
                     let verteidigt = matches!(k, Ziel::Gebaeude(g) if self.lage.platz.get(&e.nr) == Some(&g));
-                    if in_r(stand) || verteidigt {
+                    if verteidigt {
                         zeit += arbeit;
+                    } else {
+                        // am Stand: ab dem ersten Zeitpunkt der Arbeit, zu dem er in Reichweite steht, bis zu ihrem Ende
+                        let (von, bis) = (t + takte, t + takte + arbeit);
+                        let mut zeiten = vec![von];
+                        if let Some(f) = plan_e {
+                            zeiten.extend((0..f.len()).map(|j| (j + 1) as f64 * tzw).filter(|z| *z > von && *z < bis));
+                        }
+                        if let Some(z) = zeiten.into_iter().find(|z| in_fein(r, ort_um(*z), stand)) {
+                            zeit += bis - z;
+                        }
                     }
                     if zeit <= 0.0 {
                         continue;
@@ -1821,6 +1856,8 @@ pub struct Gruppe {
     pub ort_zuletzt: HashMap<i32, ((i32, i32), (i16, i16))>,
     /// Kern 147: kleinster Abstand der Welle zum Ziel in Achtelfeldern (Fortschritt am Hang, wo ein Feld ueber neu_nach Takte dauert)
     pub naeher_fein: i32,
+    /// Kern 149: Arbeiter, deren Wegplan beim letzten Plan durch die Reichweite eines Mitglieds fuehrte
+    pub plan_wege: HashSet<i32>,
     /// Kern 146: fuer diesen Sammelpunkt in Gefahr gab es keinen sicheren Punkt in der Suchweite - gemeldet, nicht jeden Takt neu gesucht
     pub gefahr_gemeldet: Option<(i32, i32)>,
     /// Kern 146: wer am Sammelpunkt steht, aber in Gefahr - mit dem Takt, in dem er zuletzt so stand (neu in Gefahr = Lauf auf den Punkt)
@@ -1918,7 +1955,7 @@ impl Gruppe {
         let basis = (werte.eichung, werte.eichung_steht);
         Gruppe { basis, werte, typ, spieler, auftraggeber, haupt, plan: None, signatur: Vec::new(), plan_orte: HashMap::new(), gesehen: HashMap::new(), sammel_fest: None, mitglieder_gesehen: HashMap::new(), naechst: None, phase: Phase::Sammeln,
                  gegeben: HashMap::new(), jagd: 0, heim: None, ruhe_bis: -1, welle: None, naeher: HashMap::new(), sammel_fuer: None, kandidaten: HashSet::new(),
-                 am_ziel: false, mitglieder_zahl: 0, vorgaenger_frei: true, wartet_gemeldet: false, welle_start: None, bereit: false, kann_angreifen: false, gelernt: false, testfehler: false, nur: None, ohne: HashSet::new(), truppe: false, erledigt: false, aufgegeben: false, abwehr: false, leben_vorher: HashMap::new(), brand_seit: HashMap::new(), verlust_plan: 0.0, erwartet_wege: 0.0, da_geprueft: None, neu_erzwingen: HashSet::new(), fern_auftrag: HashMap::new(), schaden_gemeldet: HashSet::new(), beschaedigt: HashSet::new(), halt_grund: None, bild: HashMap::new(), laufziele: HashMap::new(), erzwungen: "", naeher_weg: HashMap::new(), ort_zuletzt: HashMap::new(), naeher_fein: i32::MAX, gefahr_gemeldet: None, gefahr_am_punkt: HashMap::new(), naeher_t: 0, naeher_ort: (0, 0), sperre: HashSet::new() }
+                 am_ziel: false, mitglieder_zahl: 0, vorgaenger_frei: true, wartet_gemeldet: false, welle_start: None, bereit: false, kann_angreifen: false, gelernt: false, testfehler: false, nur: None, ohne: HashSet::new(), truppe: false, erledigt: false, aufgegeben: false, abwehr: false, leben_vorher: HashMap::new(), brand_seit: HashMap::new(), verlust_plan: 0.0, erwartet_wege: 0.0, da_geprueft: None, neu_erzwingen: HashSet::new(), fern_auftrag: HashMap::new(), schaden_gemeldet: HashSet::new(), beschaedigt: HashSet::new(), halt_grund: None, bild: HashMap::new(), laufziele: HashMap::new(), erzwungen: "", naeher_weg: HashMap::new(), ort_zuletzt: HashMap::new(), naeher_fein: i32::MAX, plan_wege: HashSet::new(), gefahr_gemeldet: None, gefahr_am_punkt: HashMap::new(), naeher_t: 0, naeher_ort: (0, 0), sperre: HashSet::new() }
     }
 
     /// Kern 140, Waechter 3: merkt das neue Laufziel der Einheit; springt es zurueck auf das vorletzte (A, B, A), zaehlt das und meldet es,
@@ -2020,6 +2057,12 @@ impl Gruppe {
             Vec::new()
         };
         // Kern 83: feindliche Nahkaempfer - laufen auf die Gruppe zu, wenn sie nah_reichweite nah kommt
+        let wege: HashMap<i32, Vec<(i32, i32)>> = welt
+            .wege
+            .iter()
+            .filter(|(nr, _)| welt.einheiten.iter().any(|e| e.nr == *nr && feind(e.besitzer as i32) && w.nah_r.contains_key(&(e.typ as i32))))
+            .map(|(nr, f)| (*nr, f.clone()))
+            .collect();
         let nah = welt
             .einheiten
             .iter()
@@ -2085,7 +2128,7 @@ impl Gruppe {
             .filter(|e| feind(e.besitzer as i32) && e.leben > 0 && w.schuetze.contains_key(&(e.typ as i32)) && unsere.contains(&(e.zieleinheit as i32)))
             .map(|e| e.nr)
             .collect();
-        Lage { schuetzen, haeuser, lord_wert, brand, melder, feinde, sperre: HashSet::new(), nah, platz, zuender, eigene, bedrohung, beschiesst }
+        Lage { schuetzen, haeuser, lord_wert, brand, melder, feinde, sperre: HashSet::new(), nah, platz, zuender, eigene, bedrohung, beschiesst, wege }
     }
 
     /// Kern 73: die ganze Welle ist tot - verloren hat sie ihr ganzes Leben l0, vorhergesagt war l0 - rest; das Feuer der Gruppe wird ab jetzt
@@ -2982,11 +3025,27 @@ self.erzwungen = "Welle tot";
             mitglieder.iter().any(|m| in_fein(r, o, m.1)) // Kern 128
         };
         let kommt = nah.iter().find(|e| self.plan_orte.get(&e.nr).is_some_and(|o| !in_r(*o, e) && in_r(e.ort, e)));
+        // Kern 149: ein Arbeiter, dessen Wegplan durch die Reichweite eines Mitglieds fuehrt und beim letzten Plan noch nicht dorthin
+        // fuehrte (neues Laufziel, neues Gebaeude des Gegners) - neu planen, bevor er da ist
+        let mut auf_weg: Vec<i32> = lage
+            .nah
+            .iter()
+            .filter(|e| {
+                let r = self.werte.nah_r.get(&e.typ).copied().unwrap_or(self.werte.nah_reichweite);
+                lage.wege.get(&e.nr).is_some_and(|f| f.iter().any(|p| mitglieder.iter().any(|m| in_fein(r, *p, m.1))))
+            })
+            .map(|e| e.nr)
+            .collect();
+        auf_weg.sort_unstable();
+        let weg_neu = auf_weg.iter().copied().find(|nr| !self.plan_wege.contains(nr));
+        if let Some(nr) = weg_neu {
+            log.push(format!("gruppe tick {}: Arbeiter {} ist auf dem Weg in die Reichweite eines Mitglieds", tick, nr));
+        }
         if let Some(e) = kommt {
             log.push(format!("gruppe tick {}: Nahkaempfer {} kommt in Reichweite ({:?} -> {:?})", tick, e.nr, self.plan_orte[&e.nr], e.ort));
         }
         let mut neu_geplant = false; // Kern 125: die Reserve rechnet ihren Restweg dann neu in die Vorhersage
-        if sig != self.signatur || self.plan.is_none() || gezogen.is_some() || kommt.is_some() {
+        if sig != self.signatur || self.plan.is_none() || gezogen.is_some() || kommt.is_some() || weg_neu.is_some() {
             // Kern 142: jeder neue Plan nennt seinen Grund (vorher blieb er im Protokoll unsichtbar)
             let mut gruende = sig_grund(&self.signatur, &sig);
             if self.signatur.is_empty() && !self.erzwungen.is_empty() {
@@ -3002,6 +3061,10 @@ self.erzwungen = "Welle tot";
             if kommt.is_some() {
                 gruende.push("Nahkaempfer in Reichweite");
             }
+            if weg_neu.is_some() {
+                gruende.push("Arbeiter auf dem Weg");
+            }
+            self.plan_wege = auf_weg.iter().copied().collect();
             log.push(format!("gruppe tick {}: neu planen - Grund: {}", tick, gruende.join(", ")));
             self.plan_orte = lage.schuetzen.iter().chain(nah.iter()).map(|s| (s.nr, s.ort)).collect();
             let t0 = std::time::Instant::now();
@@ -3728,7 +3791,7 @@ mod tests {
                 _ => {}
             }
         }
-        (Werte::lesen(&werte_text).unwrap(), Ausschnitt { x0, y0, link, geb, linien: None, feuer: None }, Lage { schuetzen, haeuser, lord_wert: 0.0, brand: HashSet::new(), melder: Vec::new(), feinde: Vec::new(), sperre: HashSet::new(), nah: Vec::new(), platz: HashMap::new(), zuender: HashSet::new(), eigene: Vec::new(), bedrohung: HashMap::new(), beschiesst: HashSet::new() }, m, haupt, python)
+        (Werte::lesen(&werte_text).unwrap(), Ausschnitt { x0, y0, link, geb, linien: None, feuer: None }, Lage { schuetzen, haeuser, lord_wert: 0.0, brand: HashSet::new(), melder: Vec::new(), feinde: Vec::new(), sperre: HashSet::new(), nah: Vec::new(), platz: HashMap::new(), zuender: HashSet::new(), eigene: Vec::new(), bedrohung: HashMap::new(), beschiesst: HashSet::new(), wege: HashMap::new() }, m, haupt, python)
     }
 
     /// Mess-Werkzeug (Probe 57, Daniel 23:28 "Ja, Seite festlegen"): plant auf einer echten Runde und zeigt je Seite des Hauptziels das
@@ -4776,7 +4839,7 @@ mod tests {
             zuender: HashSet::new(),
             eigene: Vec::new(),
             bedrohung: HashMap::new(),
-            beschiesst: HashSet::new(),
+            beschiesst: HashSet::new(), wege: HashMap::new(),
         };
         let mut r = Rechner::neu(&karte, &w, &lage, 2);
         assert_eq!(r.feuer_an(&[], (200, 200), None), 0.0);
@@ -7240,5 +7303,31 @@ nah_reichweite 25
             }
         }
         assert!(halt.as_ref().is_some_and(|h| h.contains("KEIN FORTSCHRITT Einheit 10")), "{:?}", halt);
+    }
+
+    /// Kern 149 (Messlauf 138 Takt 2635-2701: Steinmetz 252 lief auf seinem Arbeitsweg an Speertraeger 219 heran und schlug ihn, der Plan
+    /// sagte 241 Schaden, es wurden 320): ein Arbeiter steht 15 Felder weg (Reichweite 5), sein Wegplan fuehrt aber am Stand der Gruppe vorbei. Sobald der
+    /// Plan da ist, plant die Gruppe neu ("Arbeiter auf dem Weg") und der neue Plan rechnet seinen Schlag ein - lange bevor er in Reichweite ist
+    #[test]
+    fn arbeiter_auf_dem_weg_zaehlt_im_plan_messlauf138_kern149() {
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let mut welt = Welt::neu();
+        welt.einheiten = vec![speer(218, 100, 100), Einheit { nr: 262, besitzer: 1, typ: 7, x: 100, y: 115, leben: 10000, zustand: 2, ..Default::default() }];
+        welt.gebaeude = vec![Gebaeude { nr: 15, besitzer: 1, typ: 32, x: 104, y: 100, leben: 200, ..Default::default() }];
+        let w = Werte::lesen(&(werte_text() + "nahkampf 7 20 5\nnah_reichweite 25\nlauf_art 7 16\n")).unwrap();
+        let mut g = Gruppe::neu(w, 15, 24, 2, 5);
+        g.vorgaenger_frei = false;
+        let (_b, l1) = g.takt(&welt, &karte, 1);
+        assert!(l1.iter().any(|z| z.contains("Plan neu")), "{:?}", l1);
+        let ohne = g.plan.as_ref().unwrap().schritte[0].schaden;
+        // der Arbeiter bekommt einen Weg: von (100, 115) nach Norden bis (100, 102) - 2 Felder neben dem Speertraeger; er selbst steht noch
+        welt.wege = vec![(262, (102..115).rev().map(|y| (100, y)).collect())];
+        let (_b, l2) = g.takt(&welt, &karte, 2);
+        assert!(l2.iter().any(|z| z.contains("Arbeiter auf dem Weg")) && l2.iter().any(|z| z.contains("Plan neu")), "{:?}", l2);
+        let mit = g.plan.as_ref().unwrap().schritte[0].schaden;
+        assert!(mit > ohne, "der Plan rechnet den Arbeiter ein, obwohl er 15 Felder weg steht: {} -> {}", ohne, mit);
+        // derselbe Weg loest keinen weiteren Plan aus
+        let (_b, l3) = g.takt(&welt, &karte, 3);
+        assert!(!l3.iter().any(|z| z.contains("Plan neu")), "{:?}", l3);
     }
 }

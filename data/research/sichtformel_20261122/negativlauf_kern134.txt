@@ -111,3 +111,7 @@ N8b Verlegen: Rand nur sammel_r, nicht nach Gruppengroesse | Test sammelpunkt_ra
 N10 im Randstreifen: Plan legt den Punkt nach vorn auf die letzte sichere Zelle | Test im_randstreifen_bleibt_die_gruppe_stehen_kern146 | gebaut: ja | test result: FAILED. 0 passed; 1 failed | assertion `left == right` failed: sie bleibt, wo sie steht: ["gruppe tick 1: neu planen - Grund: erzwungen (Signatur geloescht), kein Plan", "gruppe tick 1: Plan neu (1 Mitglieder, 1 Schuetzen, 1584 Feuerwerte, 1865 us): [Gebaeude
 N9 wer am Punkt in Gefahr steht, gilt nicht als angekommen (erste Fassung) | Test wer_am_sammelpunkt_in_gefahr_steht_laeuft_auf_den_punkt_kern146 | gebaut: ja | test result: FAILED. 0 passed; 1 failed | sie zaehlt weiter als angekommen - die Gruppe bleibt bereit: []
 wiederhergestellt, alle Tests: test result: ok. 163 passed; 0 failed; 4 ignored; 0 measured; 0 filtered out; finished in 0.39s
+
+=== Kern 149 (23.11.2026 19:58): Negativlaeufe (kern149_negativ.py), Test arbeiter_auf_dem_weg_zaehlt_im_plan_messlauf138_kern149 ===
+N1 Plan ohne Wegplan des Arbeiters | gebaut: ja | test result: FAILED. 0 passed; 1 failed
+N2 Ausloeser 'Arbeiter auf dem Weg' aus | gebaut: ja | test result: FAILED. 0 passed; 1 failed

@@ -736,3 +736,20 @@ Naechster Schritt (Daniel 19:48 "Ja, so bauen" gilt dafuer): der Plan rechnet de
 - Ausloeser: neuer Wegplan eines Arbeiters, der die Reichweite eines Mitglieds, des Weges oder des Standes kreuzt -> neu planen.
 - Alarm: Halt, wenn ein Arbeiter auf 2 Felder an ein wartendes Mitglied herankommt und der Plan ihn nicht eingerechnet hat.
 - Tests aus Messlauf 138 (Takt 2635-2701, Steinmetz 252, Speertraeger 219) und 139 (Takt 2489-2548, Speertraeger 216), je mit Negativlauf.
+
+### Kern 149 - der Plan rechnet den Arbeiterweg ein (23.11. 20:00); nicht im Spiel gelaufen
+
+Gebaut (gruppe.rs, lib.rs VERSION 149, gruppenplan.py Zeile "lauf_art <art> <takte>"; samurai_kern_149.dll im Modulordner):
+- Lage.wege: je feindlichem Arbeiter (Art mit eigener Reichweite) die Felder seines Wegplans aus Welt.wege.
+- simulieren, Nahkampf-Teil: ein Arbeiter mit Wegplan steht zur Zeit z auf dem Feld, zu dem sein Plan ihn bis dahin gefuehrt hat
+  (Feld j nach (j + 1) x Takte je Feld, am Ende bleibt er). Gezaehlt wird sein Schlag fuer die Zeit, in der die Gruppe auf einer Wegzelle
+  oder am Stand in seiner Reichweite ist. Kommt er erst an, wenn die Gruppe fertig ist, zaehlt er nicht (im Test gesehen: 0 -> 0 bei 30 Feldern).
+- Ausloeser "Arbeiter auf dem Weg": neuer Plan, sobald der Wegplan eines Arbeiters neu durch die Reichweite eines Mitglieds fuehrt.
+Test arbeiter_auf_dem_weg_zaehlt_im_plan_messlauf138_kern149; Negativlaeufe N1 (Plan ohne Wegplan), N2 (Ausloeser aus) rot
+(data/research/sichtformel_20261122/kern149_negativ.py). cargo test 170 bestanden, pytest 1316 bestanden.
+NICHT gebaut (offen): Sammelpunkt meidet Arbeiterwege (sammel_gefahr), Alarm "Arbeiter 2 Felder an wartender Einheit, nicht eingerechnet",
+Ausloeser fuer Weg und Stand der Gruppe (heute nur Mitglieder), der Versatz von 1 Feld im gelesenen Wegplan, Takte je Feld der Arbeiter
+aus Messung (heute spielwerte, Ersatz 16).
+Vorhersage naechster Messlauf: kein Halt mehr durch einen Arbeiter, der auf seinem Weg an einer Einheit vorbeikommt (Messlauf 138 Takt
+2701, 139 Takt 2548); Zeilen "Arbeiter ... ist auf dem Weg" im Kern-Protokoll. Widerlegt, wenn wieder UNERWARTETER SCHADEN durch einen
+Arbeiter (Art 3, 6, 7, 13, 21, 52) haelt, dessen Wegplan an der Einheit vorbeifuehrte.
