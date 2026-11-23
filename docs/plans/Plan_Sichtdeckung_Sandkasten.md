@@ -1078,3 +1078,15 @@ Schritte:
 5. Nachrechnen an der verlorenen 1v2-Partie: welche Angriffe die neue Rechnung nicht geschickt haette (29 Assassinen an Gebaeude 312,
    Pferdebogen am Lord), dann neue ganze Partie mit derselben Aufstellung.
 Offen fuer Daniel: Kornspeicher-Inhalt des Gegners lesen (Fairness), Warenwert (Marktpreis?) und Wachstumsfaktor als Startwerte.
+
+### Wertrechnung Schritt 1 gebaut (23.11. 23:05); Daniel 23:00 zu den Startwerten
+
+Daniel 23:00: Lagerinhalt "nur das was er weiss also alle ressourcen die eindeutig rein oder rausgekommen sind"; Warenwert Marktpreis "kann sie
+natuerlich"; fruehe Ware "Am Anfang natuerlich viel mehr spaeter immer noch wichtig aber viel weniger ... wie viel gold der gegner ... um es zu
+ersetzen. Das muesste man kalibrieren". Echtes Gegnergold ist verborgen (FAIRNESS R3/F4) - Ersatzkraft wird aus Gesehenem geschaetzt.
+Gebaut: data/research/arbeiter_modell_20261117.json (aus arbeiter_alle_probe33.txt mit arbeiter_modell_bauen.py; 7 Arten: Holzfaeller 18 Holz
+je 3917 Takte, Apfelbauer 4,49 je 1037, Jaeger 22,2 Fleisch je 3857, Ochse 12 Stein je 4545, Eisentraeger 2 je 3426, Steinbrecher 1 je 281,
+Art 52 1 Fleisch je 7902); src/selfaware/baukasten/wert.py (fluss_je_takt, gewicht, wert_arbeiter, vorrat_geschaetzt, wert_lager; Preise aus
+strategy/bilanz.PREIS); tests/test_wert.py (4 Tests, Gegenproben "Ladung zaehlt nicht" und "Vorrat unter null" rot); Modulkarte nachgezogen.
+pytest 1323 bestanden. EIGENE STARTWERTE, nicht gemessen: FRUEH 2,0, FRUEH_SKALA 500 Gold, ERSATZ_TAKTE 1500 - werden Regler.
+Noch nicht: Kern anschliessen (Werte-Zeilen statt wert_gebaeude/gold), Regler auf der Wertungsseite, Nachrechnen an der 1v2-Partie.
