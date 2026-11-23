@@ -493,6 +493,10 @@ pub struct Lage {
     /// Kern 150: feindliche Figuren ohne Waffe (Nummer, Ort). lage_aus liefert alle; die Gruppe laesst vor dem Planen nur die stehenden
     /// uebrig (figuren_stehend)
     pub figuren: Vec<(i32, (i32, i32))>,
+    /// Kern 152 (Messlauf 142 Takt 2246-2308: "Arbeiter auf dem Weg" loeste fuer Arbeiter 223 alle 8 Takte aus, obwohl er keinen neuen
+    /// Wegplan bekam - das aus dem Plan errechnete Wegende wechselte zweimal je Feld): Laufziel des Spiels je feindlichem Arbeiter mit
+    /// Wegplan (FAIRNESS F13) - daran erkennt die Gruppe einen neuen Weg
+    pub wegziel: HashMap<i32, (i32, i32)>,
 }
 
 #[derive(Clone, Debug)]
@@ -1878,7 +1882,7 @@ pub struct Gruppe {
     pub ort_zuletzt: HashMap<i32, ((i32, i32), (i16, i16))>,
     /// Kern 147: kleinster Abstand der Welle zum Ziel in Achtelfeldern (Fortschritt am Hang, wo ein Feld ueber neu_nach Takte dauert)
     pub naeher_fein: i32,
-    /// Kern 149/151: je feindlichem Arbeiter das Ende seines Wegplans beim letzten Plan
+    /// Kern 149/151/152: je feindlichem Arbeiter mit Wegplan sein Laufziel beim letzten Plan
     pub plan_wege: HashMap<i32, (i32, i32)>,
     /// Kern 151: Takt und Grund der letzten Plaene (Waechter PLAN FLATTERT)
     pub plan_zeiten: Vec<(i32, String)>,
@@ -2163,7 +2167,9 @@ impl Gruppe {
             .filter(|e| feind(e.besitzer as i32) && e.leben > 0 && w.schuetze.contains_key(&(e.typ as i32)) && unsere.contains(&(e.zieleinheit as i32)))
             .map(|e| e.nr)
             .collect();
-        Lage { schuetzen, haeuser, lord_wert, brand, melder, feinde, sperre: HashSet::new(), nah, platz, zuender, eigene, bedrohung, beschiesst, wege, figuren }
+        let wegziel: HashMap<i32, (i32, i32)> =
+            welt.einheiten.iter().filter(|e| wege.get(&e.nr).is_some_and(|f| !f.is_empty())).map(|e| (e.nr, (e.laufx as i32, e.laufy as i32))).collect();
+        Lage { schuetzen, haeuser, lord_wert, brand, melder, feinde, sperre: HashSet::new(), nah, platz, zuender, eigene, bedrohung, beschiesst, wege, figuren, wegziel }
     }
 
     /// Kern 73: die ganze Welle ist tot - verloren hat sie ihr ganzes Leben l0, vorhergesagt war l0 - rest; das Feuer der Gruppe wird ab jetzt
@@ -3098,7 +3104,8 @@ self.erzwungen = "Welle tot";
             .map(|e| e.nr)
             .collect();
         auf_weg.sort_unstable();
-        let weg_ende = |nr: i32| lage.wege.get(&nr).and_then(|f| f.last().copied());
+        // Kern 152: ein neuer Weg ist ein anderes Laufziel des Spiels - nicht das errechnete Ende (das wechselte in Messlauf 142 zweimal je Feld)
+        let weg_ende = |nr: i32| lage.wegziel.get(&nr).copied();
         let weg_neu = auf_weg.iter().copied().find(|nr| self.plan_wege.get(nr).copied() != weg_ende(*nr));
         if let Some(nr) = weg_neu {
             log.push(format!("gruppe tick {}: Arbeiter {} ist auf dem Weg in die Reichweite eines Mitglieds", tick, nr));
@@ -3883,7 +3890,7 @@ mod tests {
                 _ => {}
             }
         }
-        (Werte::lesen(&werte_text).unwrap(), Ausschnitt { x0, y0, link, geb, linien: None, feuer: None }, Lage { schuetzen, haeuser, lord_wert: 0.0, brand: HashSet::new(), melder: Vec::new(), feinde: Vec::new(), sperre: HashSet::new(), nah: Vec::new(), platz: HashMap::new(), zuender: HashSet::new(), eigene: Vec::new(), bedrohung: HashMap::new(), beschiesst: HashSet::new(), wege: HashMap::new(), figuren: Vec::new() }, m, haupt, python)
+        (Werte::lesen(&werte_text).unwrap(), Ausschnitt { x0, y0, link, geb, linien: None, feuer: None }, Lage { schuetzen, haeuser, lord_wert: 0.0, brand: HashSet::new(), melder: Vec::new(), feinde: Vec::new(), sperre: HashSet::new(), nah: Vec::new(), platz: HashMap::new(), zuender: HashSet::new(), eigene: Vec::new(), bedrohung: HashMap::new(), beschiesst: HashSet::new(), wege: HashMap::new(), figuren: Vec::new(), wegziel: HashMap::new() }, m, haupt, python)
     }
 
     /// Mess-Werkzeug (Probe 57, Daniel 23:28 "Ja, Seite festlegen"): plant auf einer echten Runde und zeigt je Seite des Hauptziels das
@@ -4931,7 +4938,7 @@ mod tests {
             zuender: HashSet::new(),
             eigene: Vec::new(),
             bedrohung: HashMap::new(),
-            beschiesst: HashSet::new(), wege: HashMap::new(), figuren: Vec::new(),
+            beschiesst: HashSet::new(), wege: HashMap::new(), figuren: Vec::new(), wegziel: HashMap::new(),
         };
         let mut r = Rechner::neu(&karte, &w, &lage, 2);
         assert_eq!(r.feuer_an(&[], (200, 200), None), 0.0);
@@ -7518,10 +7525,15 @@ nah_reichweite 25
         assert!(!log.iter().any(|z| z.contains("Plan neu")), "Schritte auf dem bekannten Weg: {:?}", log);
         // sein Weg bekommt ein anderes Ende (neues Laufziel) - genau ein neuer Plan, im Takt danach keiner
         welt.wege = vec![(262, vec![(100, 103), (101, 102), (102, 101)])];
+        (welt.einheiten[1].laufx, welt.einheiten[1].laufy) = (102, 101);
         let (_b, l2) = g.takt(&welt, &karte, 40);
         assert!(l2.iter().any(|z| z.contains("Arbeiter auf dem Weg")) && l2.iter().any(|z| z.contains("Plan neu")), "{:?}", l2);
         let (_b, l3) = g.takt(&welt, &karte, 41);
         assert!(!l3.iter().any(|z| z.contains("Plan neu")), "{:?}", l3);
+        // Kern 152 (Messlauf 142 Takt 2246-2308): das errechnete Ende des Wegs wechselt, das Laufziel bleibt - kein neuer Plan
+        welt.wege = vec![(262, vec![(100, 103), (101, 102)])];
+        let (_b, l4) = g.takt(&welt, &karte, 42);
+        assert!(!l4.iter().any(|z| z.contains("Plan neu")), "{:?}", l4);
     }
 
     /// Kern 151, Waechter PLAN FLATTERT: so viele Plaene derselben Gruppe in so vielen Takten (Werte-Zeile flattern) halten das Spiel an und
@@ -7539,6 +7551,7 @@ nah_reichweite 25
             // der Weg des Arbeiters bekommt jeden Takt ein anderes Ende neben dem Speertraeger - jeden Takt ein neuer Plan
             for t in 1..=6 {
                 welt.wege = vec![(262, (102 + t % 2..130).rev().map(|y| (100, y)).collect())];
+                welt.einheiten[1].laufy = (102 + t % 2) as _;
                 g.takt(&welt, &karte, t);
             }
             g.halt_grund.clone()

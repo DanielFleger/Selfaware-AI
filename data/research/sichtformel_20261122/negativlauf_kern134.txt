@@ -130,3 +130,21 @@ N3 das Ende wird nicht gemerkt (jeder Takt loest aus) | Test arbeiter_auf_bekann
 N4 PLAN FLATTERT haelt nicht an | Test plan_flattert_haelt_an_kern151 | gebaut: ja | test result: FAILED. 0 passed; 1 failed | vier Plaene in 100 Takten halten an
 N5 PLAN FLATTERT haelt schon beim ersten Plan an | Test plan_flattert_haelt_an_kern151 | gebaut: ja | test result: FAILED. 0 passed; 1 failed | PLAN FLATTERT 1 Plaene in 100 Takten (seit Takt 1): 1 x erzwungen (Signatur geloescht), kein Plan, Arbeiter auf dem Weg
 wiederhergestellt, alle Tests: test result: ok. 174 passed; 0 failed; 4 ignored; 0 measured; 0 filtered out; finished in 0.45s
+
+=== Kern 151/152 (23.11.2026 20:49): Negativlaeufe, je eine Aenderung zurueckgenommen (kern151_negativ.py) ===
+N1 Arbeiter mit Wegplan zaehlt wieder als Nahkaempfer in der Naehe | Test arbeiter_auf_bekanntem_weg_loest_keinen_plan_aus_messlauf141_kern151 | gebaut: NEIN | kein Ergebnis | -
+N6 Kern 152: errechnetes Wegende statt Laufziel | Test arbeiter_auf_bekanntem_weg_loest_keinen_plan_aus_messlauf141_kern151 | gebaut: NEIN | kein Ergebnis | -
+N2 anderes Ende des Wegs loest nicht aus | Test arbeiter_auf_bekanntem_weg_loest_keinen_plan_aus_messlauf141_kern151 | gebaut: NEIN | kein Ergebnis | -
+N3 das Ende wird nicht gemerkt (jeder Takt loest aus) | Test arbeiter_auf_bekanntem_weg_loest_keinen_plan_aus_messlauf141_kern151 | gebaut: NEIN | kein Ergebnis | -
+N4 PLAN FLATTERT haelt nicht an | Test plan_flattert_haelt_an_kern151 | gebaut: NEIN | kein Ergebnis | -
+N5 PLAN FLATTERT haelt schon beim ersten Plan an | Test plan_flattert_haelt_an_kern151 | gebaut: NEIN | kein Ergebnis | -
+wiederhergestellt, alle Tests: kein Ergebnis
+
+=== Kern 151/152 (23.11.2026 20:51): Negativlaeufe, je eine Aenderung zurueckgenommen (kern151_negativ.py) ===
+N1 Arbeiter mit Wegplan zaehlt wieder als Nahkaempfer in der Naehe | Test arbeiter_auf_bekanntem_weg_loest_keinen_plan_aus_messlauf141_kern151 | gebaut: ja | test result: FAILED. 0 passed; 1 failed | Schritte auf dem bekannten Weg: ["gruppe tick 21: neu planen - Grund: Nahkaempfer in der Naehe", "gruppe tick 21: Plan neu (1 Mitglieder, 0 Schuetzen, 10 Feuerwerte, 13 us): [Gebaeude(15)] -> faellt n
+N6 Kern 152: errechnetes Wegende statt Laufziel | Test arbeiter_auf_bekanntem_weg_loest_keinen_plan_aus_messlauf141_kern151 | gebaut: ja | test result: FAILED. 0 passed; 1 failed | ["gruppe tick 42: Arbeiter 262 ist auf dem Weg in die Reichweite eines Mitglieds", "gruppe tick 42: neu planen - Grund: Arbeiter auf dem Weg", "gruppe tick 42: Plan neu (1 Mitglieder, 0 Schuetzen, 15 
+N2 anderes Ende des Wegs loest nicht aus | Test arbeiter_auf_bekanntem_weg_loest_keinen_plan_aus_messlauf141_kern151 | gebaut: ja | test result: FAILED. 0 passed; 1 failed | []
+N3 das Ende wird nicht gemerkt (jeder Takt loest aus) | Test arbeiter_auf_bekanntem_weg_loest_keinen_plan_aus_messlauf141_kern151 | gebaut: ja | test result: FAILED. 0 passed; 1 failed | Schritte auf dem bekannten Weg: ["gruppe tick 2: Arbeiter 262 ist auf dem Weg in die Reichweite eines Mitglieds", "gruppe tick 2: neu planen - Grund: Arbeiter auf dem Weg", "gruppe tick 2: Plan neu (1
+N4 PLAN FLATTERT haelt nicht an | Test plan_flattert_haelt_an_kern151 | gebaut: ja | test result: FAILED. 0 passed; 1 failed | vier Plaene in 100 Takten halten an
+N5 PLAN FLATTERT haelt schon beim ersten Plan an | Test plan_flattert_haelt_an_kern151 | gebaut: ja | test result: FAILED. 0 passed; 1 failed | PLAN FLATTERT 1 Plaene in 100 Takten (seit Takt 1): 1 x erzwungen (Signatur geloescht), kein Plan, Arbeiter auf dem Weg
+wiederhergestellt, alle Tests: test result: ok. 174 passed; 0 failed; 4 ignored; 0 measured; 0 filtered out; finished in 0.60s

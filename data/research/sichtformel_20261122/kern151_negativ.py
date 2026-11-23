@@ -17,6 +17,8 @@ T_FLATTERN = "plan_flattert_haelt_an_kern151"
 FAELLE = [
     ("N1 Arbeiter mit Wegplan zaehlt wieder als Nahkaempfer in der Naehe", GRUPPE, ".filter(|e| !lage.wege.get(&e.nr).is_some_and(|f| !f.is_empty()))",
      ".filter(|e| !lage.wege.get(&e.nr).is_some_and(|f| f.is_empty()))", T_WEG),
+    ("N6 Kern 152: errechnetes Wegende statt Laufziel", GRUPPE, "let weg_ende = |nr: i32| lage.wegziel.get(&nr).copied();",
+     "let weg_ende = |nr: i32| lage.wege.get(&nr).and_then(|f| f.last().copied());", T_WEG),
     ("N2 anderes Ende des Wegs loest nicht aus", GRUPPE, "find(|nr| self.plan_wege.get(nr).copied() != weg_ende(*nr));",
      "find(|nr| !self.plan_wege.contains_key(nr));", T_WEG),
     ("N3 das Ende wird nicht gemerkt (jeder Takt loest aus)", GRUPPE, "self.plan_wege = lage.nah.iter().filter_map(|e| weg_ende(e.nr).map(|z| (e.nr, z))).collect();",
@@ -54,5 +56,5 @@ zeilen.append("wiederhergestellt, alle Tests: %s" % (erg.group(0) if erg else "k
 print(zeilen[-1])
 zeit = subprocess.check_output(["date", "+%d.%m.%Y %H:%M"]).decode().strip()
 with open(ziel, "a", encoding="utf-8", newline="\n") as d:
-    d.write("\n=== Kern 151 (%s): Negativlaeufe, je eine Aenderung zurueckgenommen (kern151_negativ.py) ===\n" % zeit)
+    d.write("\n=== Kern 151/152 (%s): Negativlaeufe, je eine Aenderung zurueckgenommen (kern151_negativ.py) ===\n" % zeit)
     d.write("\n".join(zeilen) + "\n")

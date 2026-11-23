@@ -822,3 +822,23 @@ Grenzen: weicht ein Arbeiter von seinem gelesenen Weg ab (Messlauf 139: 6 von 15
 Halt UNERWARTETER SCHADEN. Die anderen Gruende ("Feind gezogen" 28-mal in Messlauf 141) sind nicht angefasst.
 Vorhersage naechster Messlauf: "Nahkaempfer in der Naehe" ist nicht mehr der haeufigste Grund; kein Halt ZIEL SPRINGT. Widerlegt, wenn
 "Nahkaempfer in der Naehe" wieder der haeufigste Grund ist oder PLAN FLATTERT mit Arbeiter-Gruenden haelt.
+
+### Messlauf 142 (Kern 151, 23.11. 20:53) - Halt Takt 2308: PLAN FLATTERT (der neue Waechter fing meinen eigenen Fehler) -> Kern 152
+
+Belege: data/research/sichtformel_20261122/messlauf142_{kernlog,spur,pfad}.txt (ab Byte 197109745 / 570245704 / 129440).
+Halt: "PLAN FLATTERT 10 Plaene in 100 Takten (seit Takt 2246): 9 x Arbeiter auf dem Weg; ..." [Art 24], Truppe 69.
+Gemessen: "Arbeiter 223 ist auf dem Weg" bei Takt 2246, 2252, 2256, 2260, 2268, 2276, 2284, 2292, 2300, 2308 - ab 2260 alle 8 Takte.
+Arbeiter 223 wechselte das Feld alle 16 Takte (2260, 2276, 2292, 2308; awk ueber messlauf142_spur.txt), sein Laufziel blieb (292, 249)
+(alle 6 Spurzeilen 2240-2308), in samurai_pfad.log steht in der Zeit kein neuer Wegplan fuer ihn.
+Ursache: Kern 151 nahm als "neuer Weg" das aus dem Wegplan ERRECHNETE Ende. Das wechselt zweimal je Feld: der Zeiger im Wegplan rueckt beim
+Beginn eines Schritts weiter (processUnitMove 0x00578C40, movementRelated == 8), der Ort (Feinort / 8) erst in der Mitte des Schritts - in
+der ersten Haelfte fehlt dem errechneten Weg ein Schritt. Das erklaert auch den Befund aus Messlauf 139 "118 von 153 um genau 1 Feld daneben".
+MEIN FEHLER: "Annahme an den Daten geprueft" (Kern-151-Eintrag oben) war falsch belegt - samurai_pfad.log schreibt nur bei neuem Laufziel,
+nicht bei neuem errechneten Ende (Gedaechtnis feedback_gemessen_a_geurteilt_b ergaenzt).
+Kern 152 (gebaut, nicht im Spiel gelaufen): Lage.wegziel = Laufziel des Spiels je feindlichem Arbeiter mit Wegplan (FAIRNESS F13);
+"Arbeiter auf dem Weg" loest aus, wenn dieses Laufziel ein anderes ist als beim letzten Plan. Test erweitert (errechnetes Ende wechselt,
+Laufziel bleibt -> kein Plan), Negativlauf N6 rot, N1-N5 weiter rot. cargo test 174 bestanden, 4 uebersprungen; pytest 1317 bestanden.
+Bis zum Halt: 83 Plaene, Gruende: 25 Feind gezogen, 19 Arbeiter auf dem Weg, 15 erzwungen, 9 Nahkaempfer in der Naehe (Messlauf 141 bis
+Takt 2795: 113) - die Regel aus Kern 151 fuer "Nahkaempfer in der Naehe" wirkt, soweit der Lauf kam.
+Offen: der errechnete Weg ist in der ersten Schritthaelfte einen Schritt zu kurz (welt.rs weg_aus_plan) - betrifft die Schadensrechnung
+aus Kern 149 um ein Feld; noch nicht behoben.
