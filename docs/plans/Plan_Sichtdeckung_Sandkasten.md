@@ -753,3 +753,18 @@ aus Messung (heute spielwerte, Ersatz 16).
 Vorhersage naechster Messlauf: kein Halt mehr durch einen Arbeiter, der auf seinem Weg an einer Einheit vorbeikommt (Messlauf 138 Takt
 2701, 139 Takt 2548); Zeilen "Arbeiter ... ist auf dem Weg" im Kern-Protokoll. Widerlegt, wenn wieder UNERWARTETER SCHADEN durch einen
 Arbeiter (Art 3, 6, 7, 13, 21, 52) haelt, dessen Wegplan an der Einheit vorbeifuehrte.
+
+### Messlauf 140 (Kern 149, 23.11. 20:06) - Halt Takt 2537: Speertraeger kaempft am Sammelpunkt gegen eine stehende Figur
+
+Belege: data/research/sichtformel_20261122/messlauf140_{kernlog,spur,pfad}.txt (Ausschnitte ab Byte 196541803 / 568907118 / 39868).
+Halt: "KEIN FORTSCHRITT Einheit 215 bei (280, 219) seit 50 Takten, Sammelpunkt (279, 216) [Art 24]".
+Gemessen (awk ueber messlauf140_spur.txt, Einheit 215 und 308):
+- Gegner 308, Art 9 (Spielname nicht nachgeschlagen), Besitzer 1, haengt an Gebaeude 88 (Spalte 14), steht ab Takt 2345 fest auf (280, 218) -
+  2 Felder neben dem Sammelpunkt (279, 216), den der Plan bei Takt 2246 gewaehlt hat (99 Takte bevor 308 erschien).
+- 215 (Art 24) greift 308 ab Takt 2473 von selbst an: 62 Trefferzeilen zu je 25, Leben 308 2500 -> 950 bei Takt 2537. 215 verliert nichts (Leben 12500).
+- Der Waechter zaehlt nur die Naehe zum Sammelpunkt: 50 Takte ohne naeher -> Halt. Der Kampf haette 100 Takte gebraucht (2500 / 25).
+- Messlauf 139 (Halt 2548, Einheit 216): dieselbe Figur 308, Art 9, (280, 218), Gebaeude 88 - gleiche Ursache, damals als "Arbeiter im Weg" notiert.
+Kern 149: 5 Zeilen "Arbeiter ... ist auf dem Weg" (251 viermal, 233 einmal). Die Vorhersage (kein Arbeiterschaden wie Takt 2701 in Messlauf 138)
+ist NICHT geprueft - der Lauf hielt vorher. Nebenbefund, offen: 136 Plaene bis Takt 2537, 210 lange Aufrufe; Arbeiter 251 loest viermal aus
+(2178, 2267, 2475, 2491) - pruefen, ob der Ausloeser pendelt.
+Offen (Daniels Entscheidung): was die Einheit tun soll, wenn eine feindliche Figur am Sammelpunkt steht.
