@@ -1090,3 +1090,15 @@ Art 52 1 Fleisch je 7902); src/selfaware/baukasten/wert.py (fluss_je_takt, gewic
 strategy/bilanz.PREIS); tests/test_wert.py (4 Tests, Gegenproben "Ladung zaehlt nicht" und "Vorrat unter null" rot); Modulkarte nachgezogen.
 pytest 1323 bestanden. EIGENE STARTWERTE, nicht gemessen: FRUEH 2,0, FRUEH_SKALA 500 Gold, ERSATZ_TAKTE 1500 - werden Regler.
 Noch nicht: Kern anschliessen (Werte-Zeilen statt wert_gebaeude/gold), Regler auf der Wertungsseite, Nachrechnen an der 1v2-Partie.
+
+### Kern 160 - Fernkampf mit Wertrechnung und Verlust-Seite (23.11. 23:11); nicht im Spiel gelaufen
+
+Daniel 23:05 "Ja, weiter so". Gebaut: Werte-Zeilen arbeiter_wert <art> <preis> <fluss>, ersatz_takte, frueh (gruppenplan.werte_text aus
+baukasten/wert.py); Werte::wert_arbeiter (wie wert.py); Fernkampf-Zielwahl nimmt fuer feindliche Arbeiter diesen Wert (Ersatzkraft = gesehener
+Fluss aller feindlichen Arbeiter x Takt); neu: ein Ziel wird ausgelassen, wenn der erwartete eigene Verlust auf dem Weg zum Stand
+(eigener Goldwert x Anteil Leben, den der Weg kostet) mindestens so gross ist wie sein Wert - Zeile "Fernkampf - Einheit N: Ziel ... ausgelassen".
+Nachgerechnet an der 1v2-Partie (kernlog_ende.txt, spur_ende.txt): 2541 Fernkampf-Wahlen, 340 auf gemessene Arbeiterarten, 42 davon trugen etwas;
+Wert im Median alt 10 -> neu 25,9 Gold - ohne Verlust-Seite waeren Arbeiter reizvoller geworden, darum die Verlust-Pruefung im selben Kern.
+Tests: arbeiter_wert_aus_ladung_und_fluss_kern160, fernkampf_laesst_ziel_aus_wenn_der_weg_mehr_kostet_kern160 (Gegenproben rot),
+test_werte_zeilen_fuer_den_kern_kern160; cargo test 183 bestanden, 4 uebersprungen; pytest 1324 bestanden.
+Noch nicht: Plan der Gruppen (Beute/Tote, Assassinen-Sicht), Lager-/Kornspeicherwert aus gesehenen Lieferungen im Kern, Regler auf der Wertungsseite.

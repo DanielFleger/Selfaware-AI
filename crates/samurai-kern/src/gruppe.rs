@@ -2408,8 +2408,19 @@ impl Gruppe {
             let wert_je_weg = |x: &(i32, i32, (i32, i32), f64)| x.3 / (1.0 + (luft(m.1, x.2) - reich).max(0.0) * werte.tempo);
             kand.sort_by(|a, b| wert_je_weg(b).partial_cmp(&wert_je_weg(a)).unwrap_or(Ordering::Equal).then(a.0.cmp(&b.0)));
             let mut wahl = None;
+            // Kern 160 (Daniel 23.11.2026 22:50 "Wenn nicht, warum toetest du dich selbst unnoetig?"; 1v2-Partie: Bogen- und Pferdebogenschuetzen
+            // starben auf dem Weg zum Lord): ein Ziel lohnt nur, wenn sein Wert groesser ist als der erwartete eigene Verlust auf dem Weg zum Stand -
+            // eigener Goldwert x Anteil des Lebens, den der Weg kostet (ab vollem Leben: die ganze Einheit)
+            let eigen = werte.gold_eigen();
             for x in kand {
                 if let Some(stand) = Self::fern_stand(&mut r, &mut sicher, m.1, gefahr, x.2, reich) {
+                    let s = if stand == m.1 { 0.0 } else { r.laufkette_schaden(m.1, stand).1 };
+                    let verlust = eigen * (s / m.2.max(1.0)).min(1.0);
+                    if eigen > 0.0 && verlust >= x.3 {
+                        log.push(format!("gruppe tick {}: Fernkampf - Einheit {}: Ziel {} (Art {}, Wert {:.0}) ausgelassen - der Weg kostet {:.0} Leben von {:.0}, Verlust {:.0}",
+                                         tick, m.0, x.0, x.1, x.3, s, m.2, verlust));
+                        continue;
+                    }
                     wahl = Some((*x, stand));
                     break;
                 }
@@ -7734,5 +7745,30 @@ nah_reichweite 25
         let spaet = w.wert_arbeiter(3, 18.0, 100000.0).unwrap();
         assert!(spaet < mit / 2.5, "spaet zaehlt viel weniger: {} vs {}", spaet, mit);
         assert!(w.wert_arbeiter(7, 0.0, 0.0).is_none(), "Art ohne Messung");
+    }
+
+    /// Kern 160 (Daniel 22:50 "warum toetest du dich selbst unnoetig"): ein Arbeiter, dessen Wert kleiner ist als der erwartete Verlust auf dem
+    /// Weg (Schuetze am Weg), wird ausgelassen; ohne Schuetzen am Weg wird er beschossen
+    #[test]
+    fn fernkampf_laesst_ziel_aus_wenn_der_weg_mehr_kostet_kern160() {
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let text = werte_text() + "fern 40\neigen 99\ngold 99 10\ngold 22 0\narbeiter_wert 3 1 0.000001\nersatz_takte 1500\nfrueh 2 500\n";
+        let lauf = |mit_schuetze: bool| {
+            let mut welt = Welt::neu();
+            welt.einheiten = vec![
+                Einheit { nr: 10, besitzer: 2, typ: 99, x: 100, y: 100, leben: 2500, zustand: 1, ..Default::default() },
+                Einheit { nr: 20, besitzer: 1, typ: 3, x: 175, y: 100, leben: 1000, zustand: 1, ..Default::default() },
+            ];
+            if mit_schuetze {
+                welt.einheiten.push(Einheit { nr: 30, besitzer: 1, typ: 22, x: 125, y: 104, leben: 2500, zustand: 1, ..Default::default() });
+            }
+            let mut g = Gruppe::neu(Werte::lesen(&text).unwrap(), 0, 99, 2, 5);
+            let (b, l) = g.takt(&welt, &karte, 1);
+            (b.iter().any(|x| x.0 == 10 && x.1.last() == Some(&Auftrag { art: ANGRIFF_EINHEIT, a: 20, b: 0 })), l)
+        };
+        let (angriff, l) = lauf(false);
+        assert!(angriff, "ohne Schuetzen am Weg: Arbeiter beschiessen {:?}", l);
+        let (angriff, l) = lauf(true);
+        assert!(!angriff && l.iter().any(|z| z.contains("ausgelassen")), "Schuetze am Weg, Wert 0,0045: auslassen {:?}", l);
     }
 }
