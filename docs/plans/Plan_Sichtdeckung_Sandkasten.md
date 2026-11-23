@@ -1018,3 +1018,21 @@ Waechter-Zeilen des Kerns danach: kern_us_mittel 984-1.063 us, kern_us_max 15.20
 OFFEN: faden_alter_max 131-170 Takte - ein Ergebnis kommt bis 1,7 s nach seinem Takt an (der Verteiler rechnet weiter bis 0,6 s je Aufruf);
 Spitzen bis 16 ms im Spieltakt (Quelle nicht gemessen).
 Tempo: Wer den Tempowert auf 200 setzte, ist weiter NICHT gefunden.
+
+### Ganze 1v2-Partie - Assassinen und berittene Bogenschuetzen (23.11. 22:43, Daniel 22:42/22:43 mit zwei Bildern)
+
+Bilder: data/research/partie_1v2_20261123/daniel_2242_assassinen_unter_mauer.webp, daniel_2243_assassinen_als_gruppe.webp.
+Gemessen (python ueber spur_stand.txt und kernlog_stand.txt dieser Partie, bis ~Takt 50.400):
+- Assassinen (Spieler 3, Art 73): 156, davon 59 tot. Bei 45 der Toten kamen Treffer von Bogenschuetzen (Art 22), 19 Speer (24), 9 Armbrust (23).
+  Tod-Orte vor allem (190-209, 110-129) = unter den Mauern. Angriff auf Gebaeude 312: Plan Takt 44710 "29 Mitglieder, 79 Schuetzen,
+  0 Feuerwerte ... Schaden 6925, danach 23"; Plan 45177 "23 Mitglieder, 83 Schuetzen, 9 Feuerwerte ... Schaden 19468, danach 13".
+  Wirklich tot zwischen Takt 44846 und 45998: 29 von 29.
+  Danach Plaene mit 82 Mitgliedern, 84-85 Schuetzen, 0 Feuerwerte, "Schaden 4" (Takt 46127, 46305, 46449) - der Plan haelt das fuer sicher.
+- Berittene Bogenschuetzen (Art 74): 19, davon 12 tot, getroffen von Armbrust (23), Lord (55), Assassinen (73), Speer (24); gefuehrt vom
+  Fernkampf-Teil (Beispiel Einheit 555: Ziel Lord 138, Wert 2505, Stand (282, 114), danach Feuerwerfer 239, Wert 125; tot Takt 22061).
+Ursachen (Code gelesen):
+1. Assassinen: der Plan rechnet sie als unsichtbar (Werte-Zeile sicht 20, Kern 65): feindliche Schuetzen schiessen nur, wenn ein sichtbarer
+   eigener Kaempfer hoechstens 20 Felder entfernt steht. Ohne ihn: 0 Feuerwerte. Im Spiel wurden sie trotzdem beschossen (45 von 59 Toten).
+2. Der Plan nimmt vorhergesagte Tote in Kauf, wenn das Ziel mehr wert ist (Kern 59/61, Daniel 18.11. 00:15/00:17) - 6 bzw. 10 vorhergesagte
+   Tote, Angriff trotzdem.
+3. Bogen- und Pferdebogenschuetzen: Zielwahl nur nach Wert je Weg, ohne eigenen Verlust (fern_takt).
