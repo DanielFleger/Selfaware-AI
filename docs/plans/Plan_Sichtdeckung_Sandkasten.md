@@ -930,3 +930,11 @@ Arbeiter 181 (Art 3, ohne Wegplan) bei (282, 264) in die Menge, 10 Felder von 21
 NICHT feststellbar: welche Stelle im Kern welchen der beiden Befehle gab - die Zeile "Einheit N -> Auftrag" (gruppe.rs Zeile 3741) nennt
 keine Quelle; im Sammeln geben vier Stellen Wege (befehle.push, gruppe.rs 3456, 3608, 3613, 3644), dazu der Plan selbst.
 Vorschlag: jede Befehlszeile nennt ihre Quelle (Plan, Sammeln-Weg, neuer Weg wegen Festhaengen, Gefahr am Punkt ...). Danach derselbe Messlauf.
+
+### Kern 156 - nur Messung: jeder Befehl der Gruppe nennt seine Quelle (23.11. 22:04)
+
+Daniel 23.11.2026 22:01 "Ja, bauen und messen". Neue Zeile je neuem Befehl: "gruppe tick T: Einheit N - Laufziel (x, y) von \"<Quelle>\"";
+Quellen: "Angriff - Weg des Plans", "Angriff - Verwundeter meidet das Feuer", "Sammeln - Weg wie gegeben", "Sammeln - neuer Weg zum
+Sammelpunkt", "Reserve - Weg zum Treffpunkt". "Laufziel springt" und der Halt ZIEL SPRINGT nennen beide Laufziele mit ihrer Quelle.
+Nicht erfasst: Befehle aus sicher_warten und dem Fernkampf-Teil (eigene Rueckgabe, laufen nicht durch den Waechter "Ziel springt").
+Test ziel_springt_nennt_beide_quellen_kern156, Negativlaeufe N1/N2 (kern156_negativ.py); cargo test 178 bestanden, 4 uebersprungen.

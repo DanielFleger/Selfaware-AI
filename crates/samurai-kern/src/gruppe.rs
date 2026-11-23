@@ -1874,6 +1874,9 @@ pub struct Gruppe {
     /// Kern 140, Waechter 3: die letzten Laufziele je Einheit (erstes Laufziel jeder neuen Kette) und wie oft sie auf das vorletzte
     /// zurueckgesprungen ist (A, B, A). Die Grenze 2 ist eine eigene Wahl (Daniel 21:24 vorgelegt), nicht gemessen
     pub laufziele: HashMap<i32, (Vec<(i32, i32)>, u32)>,
+    /// Kern 156 (Messlauf 146 Takt 2425-2455: Speertraeger 213 bekam abwechselnd (288, 264) und (286, 278), die Befehlszeile nannte keine
+    /// Quelle; Daniel 23.11.2026 22:01 "Ja, bauen und messen"): je Einheit und Laufziel die Stelle im Kern, die es zuletzt gab
+    pub laufziel_quelle: HashMap<(i32, (i32, i32)), &'static str>,
     /// Kern 144: welche Stelle den naechsten Plan erzwungen hat (Signatur geloescht) - steht in der Grund-Zeile
     pub erzwungen: &'static str,
     /// Kern 144: kuerzester Restweg entlang der Wegpunkte je Mitglied (neben der Luftlinie in naeher)
@@ -1987,25 +1990,30 @@ impl Gruppe {
         let basis = (werte.eichung, werte.eichung_steht);
         Gruppe { basis, werte, typ, spieler, auftraggeber, haupt, plan: None, signatur: Vec::new(), plan_orte: HashMap::new(), gesehen: HashMap::new(), sammel_fest: None, mitglieder_gesehen: HashMap::new(), naechst: None, phase: Phase::Sammeln,
                  gegeben: HashMap::new(), jagd: 0, heim: None, ruhe_bis: -1, welle: None, naeher: HashMap::new(), sammel_fuer: None, kandidaten: HashSet::new(),
-                 am_ziel: false, mitglieder_zahl: 0, vorgaenger_frei: true, wartet_gemeldet: false, welle_start: None, bereit: false, kann_angreifen: false, gelernt: false, testfehler: false, nur: None, ohne: HashSet::new(), truppe: false, erledigt: false, aufgegeben: false, abwehr: false, leben_vorher: HashMap::new(), brand_seit: HashMap::new(), verlust_plan: 0.0, erwartet_wege: 0.0, da_geprueft: None, neu_erzwingen: HashSet::new(), fern_auftrag: HashMap::new(), schaden_gemeldet: HashSet::new(), beschaedigt: HashSet::new(), halt_grund: None, bild: HashMap::new(), laufziele: HashMap::new(), erzwungen: "", naeher_weg: HashMap::new(), ort_zuletzt: HashMap::new(), naeher_fein: i32::MAX, plan_wege: HashMap::new(), plan_zeiten: Vec::new(), plan_nah: HashMap::new(), figur_seit: HashMap::new(), gefahr_gemeldet: None, gefahr_am_punkt: HashMap::new(), naeher_t: 0, naeher_ort: (0, 0), sperre: HashSet::new() }
+                 am_ziel: false, mitglieder_zahl: 0, vorgaenger_frei: true, wartet_gemeldet: false, welle_start: None, bereit: false, kann_angreifen: false, gelernt: false, testfehler: false, nur: None, ohne: HashSet::new(), truppe: false, erledigt: false, aufgegeben: false, abwehr: false, leben_vorher: HashMap::new(), brand_seit: HashMap::new(), verlust_plan: 0.0, erwartet_wege: 0.0, da_geprueft: None, neu_erzwingen: HashSet::new(), fern_auftrag: HashMap::new(), schaden_gemeldet: HashSet::new(), beschaedigt: HashSet::new(), halt_grund: None, bild: HashMap::new(), laufziele: HashMap::new(), laufziel_quelle: HashMap::new(), erzwungen: "", naeher_weg: HashMap::new(), ort_zuletzt: HashMap::new(), naeher_fein: i32::MAX, plan_wege: HashMap::new(), plan_zeiten: Vec::new(), plan_nah: HashMap::new(), figur_seit: HashMap::new(), gefahr_gemeldet: None, gefahr_am_punkt: HashMap::new(), naeher_t: 0, naeher_ort: (0, 0), sperre: HashSet::new() }
     }
 
     /// Kern 140, Waechter 3: merkt das neue Laufziel der Einheit; springt es zurueck auf das vorletzte (A, B, A), zaehlt das und meldet es,
     /// beim zweiten Mal haelt das Spiel an
-    pub fn laufziel_merken(&mut self, nr: i32, z: (i32, i32), tick: i32) -> Option<String> {
+    pub fn laufziel_merken(&mut self, nr: i32, z: (i32, i32), tick: i32, quelle: &'static str) -> Option<String> {
+        let vorher_quelle = |q: &HashMap<(i32, (i32, i32)), &'static str>, p: (i32, i32)| q.get(&(nr, p)).copied().unwrap_or("unbekannt");
         let (liste, zurueck) = self.laufziele.entry(nr).or_insert((Vec::new(), 0));
         if liste.last() == Some(&z) {
+            self.laufziel_quelle.insert((nr, z), quelle);
             return None;
         }
         let mut zeile = None;
         if liste.len() >= 2 && liste[liste.len() - 2] == z {
             *zurueck += 1;
             let vorher = liste[liste.len() - 1];
-            zeile = Some(format!("gruppe tick {}: Einheit {} - Laufziel springt zurueck auf {:?} (vorher {:?}), zum {}. Mal", tick, nr, z, vorher, zurueck));
+            // Kern 156: beide Laufziele mit der Stelle, die sie gab
+            let woher = format!("{:?} von \"{}\", {:?} von \"{}\"", z, quelle, vorher, vorher_quelle(&self.laufziel_quelle, vorher));
+            zeile = Some(format!("gruppe tick {}: Einheit {} - Laufziel springt zurueck auf {:?} (vorher {:?}), zum {}. Mal - {}", tick, nr, z, vorher, zurueck, woher));
             if *zurueck >= 2 && self.werte.halt && self.halt_grund.is_none() {
-                self.halt_grund = Some(format!("ZIEL SPRINGT Einheit {}: {:?} <-> {:?}", nr, z, vorher));
+                self.halt_grund = Some(format!("ZIEL SPRINGT Einheit {}: {:?} <-> {:?} - {}", nr, z, vorher, woher));
             }
         }
+        self.laufziel_quelle.insert((nr, z), quelle);
         liste.push(z);
         if liste.len() > 4 {
             liste.remove(0);
@@ -3449,11 +3457,11 @@ self.erzwungen = "Losgehen vom Sammelpunkt";
                             }
                         }
                         // Kern 64: der Weg zum Sammelpunkt um das Feuer herum, je Mitglied von seinem Ort - nicht mehr ein Laufbefehl auf geradem Weg
-                        let kette = match self.gegeben.get(&m.0) {
-                            Some((k, _)) if k.last() == Some(&Auftrag { art: LAUF, a: sammel.0, b: sammel.1 }) => k.clone(),
-                            _ => r.laufkette(m.1, sammel),
+                        let (kette, quelle) = match self.gegeben.get(&m.0) {
+                            Some((k, _)) if k.last() == Some(&Auftrag { art: LAUF, a: sammel.0, b: sammel.1 }) => (k.clone(), "Sammeln - Weg wie gegeben"),
+                            _ => (r.laufkette(m.1, sammel), "Sammeln - neuer Weg zum Sammelpunkt"),
                         };
-                        befehle.push((m.0, kette));
+                        befehle.push((m.0, kette, quelle));
                     }
                 }
             }
@@ -3605,12 +3613,12 @@ self.erzwungen = "Welle kommt nicht naeher";
                             log.push(format!("gruppe tick {}: Einheit {} mit {:.0} Leben - ein Treffer toetet sie: nicht in den Angriff durchs Feuer", tick,
                                              m.0, m.2));
                             if !k2.is_empty() {
-                                befehle.push((m.0, k2));
+                                befehle.push((m.0, k2, "Angriff - Verwundeter meidet das Feuer"));
                             }
                             continue;
                         }
                     }
-                    befehle.push((m.0, k));
+                    befehle.push((m.0, k, "Angriff - Weg des Plans"));
                 }
             }
             // Kern 67: wer nicht zur Welle gehoert, laeuft zum Sammelpunkt der Welle und wartet dort (Lauf Kriegsfuerst Kern 65: neue
@@ -3641,7 +3649,7 @@ self.erzwungen = "Welle kommt nicht naeher";
                                 k
                             }
                         };
-                        befehle.push((m.0, kette));
+                        befehle.push((m.0, kette, "Reserve - Weg zum Treffpunkt"));
                     }
                 }
             }
@@ -3649,7 +3657,7 @@ self.erzwungen = "Welle kommt nicht naeher";
         // wer eine andere Kette braucht - oder dieselbe, aber nachsehen Takte spaeter nicht danach laeuft (ein anderer Befehl kam dazwischen)
         // oder lange untaetig steht: dann noch einmal, und erzwungen (sonst haelt das Buch denselben Auftrag fuer doppelt)
         let mut aus = Vec::new();
-        for (nr, kette) in befehle {
+        for (nr, kette, quelle) in befehle {
             // Kern 85 (Lauf Rotkaeppchen Kern 83, Takt ~21906: "index out of bounds: the len is 0 but the index is 0" - der ganze Kern ging aus,
             // 184 Assassinen stauten sich): eine leere Kette (die Einheit steht hinter allen Wegpunkten) ist kein Befehl
             if kette.is_empty() {
@@ -3688,7 +3696,8 @@ self.erzwungen = "Welle kommt nicht naeher";
                 }
                 // Kern 140, Waechter 3: springt das Laufziel zurueck auf das vorletzte (A, B, A), zaehlt das; beim zweiten Mal Halt
                 if let Some(z) = kette.first().filter(|a| a.art == LAUF).map(|a| (a.a, a.b)) {
-                    if let Some(zeile) = self.laufziel_merken(nr, z, tick) {
+                    log.push(format!("gruppe tick {}: Einheit {} - Laufziel {:?} von \"{}\"", tick, nr, z, quelle)); // Kern 156
+                    if let Some(zeile) = self.laufziel_merken(nr, z, tick, quelle) {
                         log.push(zeile);
                     }
                 }
@@ -4392,7 +4401,7 @@ mod tests {
         let (a, b) = ((120, 100), (100, 120));
         let mut halt = None;
         for (i, k) in [a, b, a, b, a].iter().enumerate() {
-            g.laufziel_merken(10, *k, i as i32 + 1);
+            g.laufziel_merken(10, *k, i as i32 + 1, if i % 2 == 0 { "Quelle A" } else { "Quelle B" });
             if let Some(x) = g.halt_grund.take() {
                 halt = Some((i, x));
                 break;
@@ -7614,5 +7623,21 @@ nah_reichweite 25
         welt.einheiten.pop();
         let (_b, l5) = g.takt(&welt, &karte, 5);
         assert!(l5.iter().any(|z| z.contains("weg: [262 (Art 7, zuletzt (100, 108), nicht mehr in der Lage")), "{:?}", l5);
+    }
+
+    /// Kern 156, nur Messung: springt ein Laufziel hin und her, nennen Zeile und Halt beide Quellen
+    #[test]
+    fn ziel_springt_nennt_beide_quellen_kern156() {
+        let w = Werte::lesen(&(werte_text() + "halt 1\n")).unwrap();
+        let mut g = Gruppe::neu(w, 7, 24, 2, 5);
+        let (a, b) = ((288, 264), (286, 278));
+        let mut zeilen = Vec::new();
+        for (i, (z, q)) in [(a, "Angriff - Weg des Plans"), (b, "Sammeln - neuer Weg zum Sammelpunkt"), (a, "Angriff - Weg des Plans"),
+                            (b, "Sammeln - neuer Weg zum Sammelpunkt")].iter().enumerate() {
+            zeilen.extend(g.laufziel_merken(213, *z, 2425 + i as i32, q));
+        }
+        let grund = g.halt_grund.clone().expect("zweiter Sprung haelt an");
+        assert!(grund.contains("(286, 278) von \"Sammeln - neuer Weg zum Sammelpunkt\", (288, 264) von \"Angriff - Weg des Plans\""), "{}", grund);
+        assert!(zeilen[0].contains("(288, 264) von \"Angriff - Weg des Plans\", (286, 278) von \"Sammeln - neuer Weg zum Sammelpunkt\""), "{:?}", zeilen);
     }
 }
