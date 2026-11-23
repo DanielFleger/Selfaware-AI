@@ -709,6 +709,11 @@ def samurai_spieler(kis):
     ]
 
 
+def lenker_umgebung(umgebung):
+    """Kern 158: die set-Zeilen fuer den Lenker - alle Variablen SAMURAI_* des Aufrufers (WMI startet den Lenker mit frischer Umgebung)."""
+    return ["set %s=%s" % (k, v) for k, v in sorted(umgebung.items()) if k.startswith("SAMURAI_")]
+
+
 def partie(karte, kis, teams="", plaetze="", art="1", gold="3", aufstellung="lobby_wie_partie34"):
     """Ganzer Weg bis Takt 1: aufstellen, mit Daniels Freigabe starten, bei Takt 1 halten. Ohne Freigabe bleibt die Lobby stehen.
     Danach (nach Daniels Ja): shc losspielen."""
@@ -785,8 +790,9 @@ def _starte_lenker(sp, stempel, aufstellung):
         ]
         # Kern 143 (Messlauf 134, 22.11.2026 22:00: die Umgebungsvariable kam beim Lenker nicht an - WMI startet ihn mit frischer Umgebung,
         # nur was hier steht, gilt): der Messlauf-Schalter des Rechenzeit-Waechters wird durchgereicht, wenn der Aufrufer ihn gesetzt hat
-        if os.environ.get("SAMURAI_RECHENZEIT_NUR_MELDEN", "") == "1":
-            zeilen.append("set SAMURAI_RECHENZEIT_NUR_MELDEN=1")
+        # Kern 158 (23.11.2026 22:24: ganze 1v2-Partie hielt bei Takt 911, obwohl SAMURAI_HALT_NUR_MELDEN=1 gesetzt war - diese Liste kannte
+        # nur die Rechenzeit-Variable): JEDE Umgebungsvariable SAMURAI_* des Aufrufers geht an den Lenker, an einer Stelle
+        zeilen += lenker_umgebung(os.environ)
         zeilen += [
             '"%s" -u -m selfaware.runtime.live.erstes_spiel aufstellung=%s > "%s" 2>&1'
             % (sys.executable, aufstellung, aus),

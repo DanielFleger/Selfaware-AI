@@ -301,6 +301,14 @@ def test_halt_nur_melden_nur_mit_umgebungsvariable_kern158(monkeypatch):
     importlib.reload(GP)
 
 
+def test_lenker_bekommt_alle_samurai_schalter_kern158():
+    # Kern 158 (ganze 1v2-Partie 23.11.2026 22:24 hielt bei Takt 911: der Lenker bekam SAMURAI_HALT_NUR_MELDEN nicht)
+    from selfaware.game.ucp import shc
+
+    zeilen = shc.lenker_umgebung({"SAMURAI_HALT_NUR_MELDEN": "1", "SAMURAI_RECHENZEIT_NUR_MELDEN": "1", "PATH": "x"})
+    assert zeilen == ["set SAMURAI_HALT_NUR_MELDEN=1", "set SAMURAI_RECHENZEIT_NUR_MELDEN=1"]
+
+
 def test_der_lord_ist_ziel_der_gruppe():
     # Kern 61 (Daniel 18.11. 00:06 "schnellste killzeit"): die Werte-Datei nennt die Art des Lords (UT_LORD 55)
     from selfaware.baukasten import einheiten as EH
