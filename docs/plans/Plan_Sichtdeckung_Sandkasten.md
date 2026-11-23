@@ -938,3 +938,18 @@ Quellen: "Angriff - Weg des Plans", "Angriff - Verwundeter meidet das Feuer", "S
 Sammelpunkt", "Reserve - Weg zum Treffpunkt". "Laufziel springt" und der Halt ZIEL SPRINGT nennen beide Laufziele mit ihrer Quelle.
 Nicht erfasst: Befehle aus sicher_warten und dem Fernkampf-Teil (eigene Rueckgabe, laufen nicht durch den Waechter "Ziel springt").
 Test ziel_springt_nennt_beide_quellen_kern156, Negativlaeufe N1/N2 (kern156_negativ.py); cargo test 178 bestanden, 4 uebersprungen.
+
+### Messlauf 147 (Kern 156, 23.11. 22:07) - Halt Takt 2807 ZIEL SPRINGT; beide Befehle aus demselben Plan
+
+Belege: data/research/sichtformel_20261122/messlauf147_{kernlog,spur,pfad,auge}.txt (ab Byte 198360913 / 573399724 / 347174 / 39478).
+Halt: "ZIEL SPRINGT Einheit 214: (174, 315) <-> (173, 314) - (174, 315) von \"Angriff - Weg des Plans\", (173, 314) von \"Angriff - Weg des Plans\"".
+Truppe 53: letzter Plan bei Takt 2768 ("Losgehen vom Sammelpunkt"). Danach KEIN neuer Plan, trotzdem neue Befehle an 214 bei Takt 2775, 2791,
+2807, erster Wegpunkt abwechselnd (173, 314) / (174, 315), Kette abwechselnd 6 und 5 angehaengte Schritte. 214 lief dabei stetig von
+(168, 291) nach (171, 294) (Spur) - kein Pendeln der Einheit, nur des Befehls.
+Ursache laut Code (gelesen, nicht im Lauf gemessen): gruppe.rs baut die Angriffskette JEDEN Takt neu aus den Zellen des Plans
+(r.wegpunkte(&s.zellen)); wegpunkte() setzt einen Punkt nur, wo die gerade Linie nicht frei ist, und "frei" haengt an Feuer, Brand und
+Nahkaempfern dieses Takts (gerade_frei: feuer_an + brand_an + nah_an <= grenze). Bewegt sich ein Feind, verschiebt sich ein Wegpunkt um ein
+Feld, die Kette ist eine andere, die Einheit bekommt einen neuen Befehl.
+Weitere Zahlen: "nicht mehr in der Lage" 0 (Kern 155 haelt); 99 Plaene; Quellen der neuen Laufziele: 61 "Sammeln - neuer Weg zum
+Sammelpunkt", 18 "Angriff - Weg des Plans".
+Vorschlag: die Kette wird einmal beim Planen gebaut und bis zum naechsten Plan gehalten; aendert sich die Gefahr, plant die Gruppe ohnehin neu.
