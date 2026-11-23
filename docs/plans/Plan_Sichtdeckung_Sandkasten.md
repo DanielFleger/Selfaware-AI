@@ -916,3 +916,17 @@ Alarm: samurai_auge.log schreibt weiter - nach Kern 155 duerfen dort nur noch ec
 Vorhersage naechster Messlauf: keine Meldung "nicht mehr in der Lage" mehr fuer lebende Einheiten, kein PLAN FLATTERT aus kurz fehlenden
 Kaempfern. Widerlegt, wenn samurai_auge.log wieder lebende Einheiten mit Zustand 0 fuer einen Takt zeigt oder Kern-Protokoll und Auge
 weiter gemeinsam "weg und wieder da" melden.
+
+### Messlauf 146 (Kern 155, 23.11. 22:01) - blindes Auge behoben; Halt Takt 2455 ZIEL SPRINGT
+
+Belege: data/research/sichtformel_20261122/messlauf146_{kernlog,spur,pfad,auge}.txt (ab Byte 198139323 / 572815557 / 307435 / 36787).
+Wirkung Kern 155 (grep/awk): "nicht mehr in der Lage" im Kern-Protokoll 0-mal (Messlauf 145: 27-mal bis Takt 2926); samurai_auge.log 94 Zeilen
+(Messlauf 145: 1.210): 3 stirbt, 4 Art 0 (echte Tode), 87 Zustand 0 laenger als einen Takt bei 66 Einheiten - ueberwiegend Arbeiter beim
+Berufswechsel (Beispiel Einheit 199: Art 1 bis Takt 696, Zustand 0 ab Takt 729, ab Takt 762 Art 13). Plaene bis Halt: 77 (28 Feind gezogen,
+18 Nahkaempfer in der Naehe, 16 erzwungen).
+Neuer Halt: "ZIEL SPRINGT Einheit 213: (286, 278) <-> (288, 264)" (Truppe 19, Ziel Gebaeude 19, Sammelpunkt (284, 276)). Speertraeger 213
+ging von (284, 252) nach Sueden; Laufziel laut Spur: 2425 (288, 264), 2432 (286, 278), 2435 (288, 264), 2455 (286, 278). Bei Takt 2424 kam
+Arbeiter 181 (Art 3, ohne Wegplan) bei (282, 264) in die Menge, 10 Felder von 213 - danach der Wechsel.
+NICHT feststellbar: welche Stelle im Kern welchen der beiden Befehle gab - die Zeile "Einheit N -> Auftrag" (gruppe.rs Zeile 3741) nennt
+keine Quelle; im Sammeln geben vier Stellen Wege (befehle.push, gruppe.rs 3456, 3608, 3613, 3644), dazu der Plan selbst.
+Vorschlag: jede Befehlszeile nennt ihre Quelle (Plan, Sammeln-Weg, neuer Weg wegen Festhaengen, Gefahr am Punkt ...). Danach derselbe Messlauf.
