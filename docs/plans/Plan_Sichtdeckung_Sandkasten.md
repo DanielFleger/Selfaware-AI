@@ -804,3 +804,21 @@ Trotzdem schlug Speertraeger 215 auf Figuren ein: 284 (Takt 1874-1992, 98 Treffe
 2346-2444, 99 Trefferzeilen, stehend bei (279, 211)) - die bekannte Grenze (Figur am Weg / am Standplatz wird nicht gemieden). 215 verlor nichts.
 Kern 149: kein Halt UNERWARTETER SCHADEN; Einheit 216 verlor 600 Leben (12500 -> 11900), Ursache nicht untersucht.
 Offen (Vorschlag): fuer Arbeiter mit gelesenem Wegplan nur neu planen, wenn sich ihr Wegplan aendert - nicht bei jedem Schritt.
+
+### Kern 151 - Arbeiter mit gelesenem Weg loesen nur bei neuem Weg einen Plan aus; Waechter PLAN FLATTERT (23.11. 20:46); nicht im Spiel gelaufen
+
+Daniel 23.11.2026 20:41 "Ja, so bauen" auf "Soll bei Arbeitern nur noch neu geplant werden, wenn sich ihr gelesener Weg aendert?".
+Gebaut (gruppe.rs, lib.rs VERSION 151, gruppenplan.py; samurai_kern_151.dll im Modulordner):
+- Die Menge "Nahkaempfer in der Naehe" (Signatur, "Feind gezogen", "Nahkaempfer in Reichweite") enthaelt keinen Arbeiter mehr, der einen
+  gelesenen Wegplan hat - der Plan kennt seinen Weg (Kern 149). Steht er (kein Wegplan), gelten die alten Regeln.
+- "Arbeiter auf dem Weg": gemerkt wird je Arbeiter das ENDE seines Wegplans beim letzten Plan (plan_wege: Nummer -> Feld). Ausgeloest wird,
+  wenn ein Weg durch die Reichweite eines Mitglieds fuehrt und sein Ende ein anderes ist als gemerkt. Derselbe Weg loest nie zweimal aus.
+- Waechter PLAN FLATTERT (Werte-Zeile "flattern 10 100"): 10 Plaene derselben Gruppe in 100 Takten -> Halt mit den Gruenden und ihrer Zahl.
+  Grenze = eigene Wahl; gemessen (Plaene je Gruppe in 100 Takten, Kern-Protokolle): Messlauf 137 hoechstens 6, Messlauf 138-141 10 bis 15.
+Pruefung der Annahme an den Daten (messlauf141_pfad.txt): Arbeiter 240 wechselte das Ende seines Wegs im ganzen Lauf 6-mal, 241 4-mal.
+Tests: arbeiter_auf_bekanntem_weg_loest_keinen_plan_aus_messlauf141_kern151, plan_flattert_haelt_an_kern151, Python-Test um die Zeile
+flattern erweitert. Negativlaeufe N1-N5 rot (kern151_negativ.py, Ergebnis in negativlauf_kern134.txt). cargo test 174 bestanden, 4 uebersprungen.
+Grenzen: weicht ein Arbeiter von seinem gelesenen Weg ab (Messlauf 139: 6 von 153 Faellen um 10 Felder oder mehr), merkt das nur der
+Halt UNERWARTETER SCHADEN. Die anderen Gruende ("Feind gezogen" 28-mal in Messlauf 141) sind nicht angefasst.
+Vorhersage naechster Messlauf: "Nahkaempfer in der Naehe" ist nicht mehr der haeufigste Grund; kein Halt ZIEL SPRINGT. Widerlegt, wenn
+"Nahkaempfer in der Naehe" wieder der haeufigste Grund ist oder PLAN FLATTERT mit Arbeiter-Gruenden haelt.

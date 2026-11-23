@@ -120,6 +120,10 @@ ARBEITER_R = 5
 FIGUR_ABSTAND = ARBEITER_R
 # Kern 150: so viele Takte auf demselben Feld gilt eine Figur als stehend - eigene Wahl (gleich neu_nach), nicht gemessen
 FIGUR_STEHT = 50
+# Kern 151 (Messlauf 141 Takt 2795, Daniel 23.11.2026 20:41 "Ja, so bauen"): Waechter PLAN FLATTERT - so viele Plaene derselben Gruppe in so
+# vielen Takten halten an. Gemessen (Plaene je Gruppe in 100 Takten, Kern-Protokolle): Messlauf 137 ohne Halt hoechstens 6, Messlauf 138-141
+# 10 bis 15. Die Grenze 10 ist eine eigene Wahl: der kleinste Wert der Laeufe mit Flattern
+FLATTERN = (10, 100)
 DICHTE = 1.4
 # Kern 136 - STAPEL_MAX / DICHTE_STAND: wie dicht steht die Gruppe am Arbeitsplatz, GEMESSEN 22.11.2026 20:26-20:32 im Sandkasten
 # (tools/experiments/stapel_messen, data/research/stapel_20261122/ergebnis_einzeln*.jsonl + ergebnis_grenze.jsonl; Daniel 20:05 "stacken",
@@ -551,6 +555,7 @@ def werte_text(typ=24, wissen=None):
         "sammel_abstand %g" % SAMMEL_ABSTAND,
         "figur_abstand %g" % FIGUR_ABSTAND,
         "figur_steht %d" % FIGUR_STEHT,
+        "flattern %d %d" % FLATTERN,
         "lord %d"
         % _lord_art(),  # Kern 61: der Lord als Ziel der Gruppe (UT_LORD), Wert = alles, was mit ihm faellt
         "tempo %g" % SW.takte_je_feld(typ, "trupp"),

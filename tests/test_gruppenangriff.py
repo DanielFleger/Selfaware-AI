@@ -269,6 +269,8 @@ def test_stehende_figur_haelt_den_sammelpunkt_fern_kern150():
         zeilen = GP.werte_text(art).splitlines()
         assert "figur_abstand %g" % GP.FIGUR_ABSTAND in zeilen and GP.FIGUR_ABSTAND > 0
         assert "figur_steht %d" % GP.FIGUR_STEHT in zeilen
+        # Kern 151: Waechter PLAN FLATTERT ist an (ohne die Zeile ist er im Kern aus)
+        assert "flattern %d %d" % GP.FLATTERN in zeilen and GP.FLATTERN[0] > 0
 
 
 def test_rechenzeit_waechter_haelt_an_ausser_im_messlauf_kern143(monkeypatch):
