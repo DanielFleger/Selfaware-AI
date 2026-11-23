@@ -312,6 +312,13 @@ impl Welt {
                graben: Vec::new(), roh: Vec::new(), roh_neu: Vec::new() }
     }
 
+    /// Kern 159 (Rechenfaden): die Welt dieses Takts fuer die Planung auf einem eigenen Faden - Einheiten, Gebaeude, Trupps, Geschosse,
+    /// Bodenfeuer, Wegplaene; ohne Grabenkarte und ohne die Merklisten des Lesens (die braucht nur der Spieltakt)
+    pub fn kopie(&self) -> Welt {
+        Welt { einheiten: self.einheiten.clone(), gebaeude: self.gebaeude.clone(), trupps: self.trupps.clone(), geschosse: self.geschosse.clone(),
+               einheiten_max: self.einheiten_max, boden: self.boden.clone(), wege: self.wege.clone(), blind: self.blind.clone(), ..Welt::neu() }
+    }
+
     /// Neue Epoche (Laden, neue Partie): die Grabenwache nimmt im naechsten Takt neu auf, ohne Alarm.
     pub fn epoche(&mut self) {
         self.graben.clear();
@@ -717,6 +724,20 @@ pub fn feld_xy_aus(zeilen: &[(i32, i32)], feld: usize) -> Option<(i32, i32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn kopie_fuer_den_rechenfaden_kern159() {
+        let mut w = Welt::neu();
+        w.einheiten = vec![Einheit { nr: 5, typ: 24, x: 10, y: 11, ..Default::default() }];
+        w.gebaeude = vec![Gebaeude { nr: 7, ..Default::default() }];
+        w.wege = vec![(9, vec![(1, 2)])];
+        w.boden = vec![(3, 4)];
+        w.einheiten_max = 12;
+        w.roh = vec![1; 10];
+        let k = w.kopie();
+        assert_eq!((k.einheiten.len(), k.einheiten[0].x, k.gebaeude.len(), k.wege.len(), k.boden.len(), k.einheiten_max), (1, 10, 1, 1, 1, 12));
+        assert!(k.roh.is_empty() && k.graben.is_empty(), "die Grabenkarte bleibt im Spieltakt");
+    }
 
     #[test]
     fn zustand_null_fuer_einen_takt_traegt_den_zustand_davor_kern155() {

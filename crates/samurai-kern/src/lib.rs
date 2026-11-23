@@ -36,7 +36,7 @@ use haende::{Anspruch, Auftrag, Blick, Buch};
 use waechter::{Ereignis, Waechter};
 use welt::Welt;
 
-pub const VERSION: u32 = 158;   // 158 (23.11.2026): Werte-Zeile halt_nur_melden - die Waechter der Gruppen schreiben MELDUNG statt anzuhalten, fuer ganze Partien (Daniel 22:14 'du hast kein ganzes spiel gemacht', 22:17 ganze 1v2-Partie); 157 (23.11.2026): ein Plan, ein Weg - die Wegpunkte der Angriffskette werden einmal je Plan gebaut statt jeden Takt (Messlauf 147 Takt 2807: ZIEL SPRINGT ohne neuen Plan, Wegpunkt verschob sich um ein Feld; Daniel 22:09 'Ja, bauen und messen'); 156 (23.11.2026): nur Messung - jeder Befehl der Gruppe nennt seine Quelle (Angriff-Plan, Sammeln, Reserve ...), ZIEL SPRINGT nennt die Quellen beider Laufziele (Messlauf 146 Takt 2455; Daniel 22:01 'Ja, bauen und messen'); 155 (23.11.2026): blindes Auge behoben - Zustand 0 (US_DETERMINE_NEXT_STATE, das Spiel waehlt den naechsten Zustand) fuer einen Takt traegt den Zustand davor weiter; vorher liessen elf Filter die Einheit einen Takt aus (Messlauf 145: 1.202 Faelle, 27 von 27 'nicht mehr in der Lage'; Daniel 21:48 'Ja, am Auge beheben'); 154 (23.11.2026): nur Messung - was das Lesen der Einheiten auslaesst, obwohl es im Takt davor da war, mit den drei Merkmalen (Art, logicalState, dying) in samurai_auge.log (Messlauf 144: Assassine 241 fehlte einen Takt; Daniel 21:48 'Ja, am Auge beheben'); 153 (23.11.2026): nur Messung - jeder neue Plan nennt die Nahkaempfer, die in die Menge kamen oder sie verliessen (Messlauf 143 Takt 2483: PLAN FLATTERT, Ausloeser nicht benennbar; Daniel 21:41 'Ja, bauen und messen'); 152 (23.11.2026): 'Arbeiter auf dem Weg' erkennt einen neuen Weg am Laufziel des Spiels statt am errechneten Wegende (Messlauf 142 Takt 2308: PLAN FLATTERT, Arbeiter 223 loeste alle 8 Takte aus - das errechnete Ende wechselte zweimal je Feld); 151 (23.11.2026): ein Arbeiter mit gelesenem Wegplan loest mit seinen Schritten keinen neuen Plan mehr aus - nur ein anderes Ende seines Wegs, Stehenbleiben oder Losgehen; Waechter PLAN FLATTERT haelt an, wenn eine Gruppe zu oft neu plant (Messlauf 141 Takt 2795: ZIEL SPRINGT, 113 von 206 Plaenen 'Nahkaempfer in der Naehe'; Daniel 20:41 'Ja, so bauen'); 150 (23.11.2026): eine stehende feindliche Figur ohne Waffe haelt den Sammelpunkt figur_abstand Felder fern (figur_steht Takte auf demselben Feld), der Halt KEIN FORTSCHRITT nennt den Kampfgegner (Messlauf 139 Takt 2548, 140 Takt 2537: Speertraeger schlug vor dem Sammelpunkt auf Figur 308, Art 9; Daniel 20:22 'Ja, so bauen'); 149 (23.11.2026): der Plan rechnet den Wegplan feindlicher Arbeiter ein - Schaden fuer die Zeit, in der Gruppe und Arbeiter in Reichweite sind, sobald sein Weg dorthin fuehrt; neuer Plan, wenn ein Arbeiterweg neu durch die Reichweite eines Mitglieds fuehrt (Messlauf 138 Takt 2701, 139 Takt 2548; Daniel 19:43 'sobald er weiss dass er im weg kommen kann ... mit steigender wertigkeit', 19:48 'Ja, so bauen'); 148 (23.11.2026): nur Messung - der Kern liest den Wegplan nicht steuerbarer Einheiten (Arbeiter, Tabelle des Spiels DAT_UNIT_MOVABLE) und schreibt ihn in samurai_pfad.log (Messlauf 138 Takt 2701: Steinmetz 252 schlug Speertraeger 219 auf seinem Arbeitsweg; Daniel 19:46 'arbeiter sind ausdruecklich keine einheiten', 19:48 'Ja, so bauen'); 147 (23.11.2026): Hang - der Waechter 'kein Fortschritt' zaehlt den Ort in Achtelfeldern (Sammeln und Welle), die Laufzeit am Hang nach der Regel des Spiels in Wegsuche, Takten und Schaden fuer Arten mit der Werte-Zeile hang (belegt: Assassine), die Spur schreibt berechnetes Tempo und Hoehe der Einheit mit (Messlauf 136/137: Halt am Hang bei Takt 2134/2203; Daniel 22.11. 23:20 'Ja, so bauen'); 146 (22.11.2026): Sammelpunkt in Gefahr erzwingt keinen Plan mehr - die Gruppe verlegt ihn selbst auf das naechste erreichbare Feld hinter der Grenze (Rand sammel_r, bei grossen Gruppen ihr Platzbedarf), der Plan legt ihn gleich dorthin, wer am Punkt in Gefahr steht, laeuft auf den Punkt und zaehlt weiter als angekommen (Messlauf 136: 71 von 153 Plaenen, 22-mal derselbe Punkt wieder, 41-mal 1 bis 5 Felder daneben; Daniel 22:21 'Ja, Schleife zuerst'); 145 (22.11.2026): beim Sammeln haengt nur fest, wer neu_nach Takte auf demselben Feld steht - Ortswechsel ist Fortschritt (Messlauf 135 Takt 578: 214 lief waagerecht, die Schachdistanz blieb gleich); 144 (22.11.2026): Fortschritt beim Sammeln = Luftlinie ODER Restweg ueber die Wegpunkte wird kuerzer (Messlauf 134b Takt 456: drei Speertraeger auf einem Umweg galten als festhaengend); jede Stelle, die einen Plan erzwingt, nennt ihren Namen; 143 (22.11.2026): Werte-Zeile rechenzeit_nur_melden - im Messlauf schreibt der Rechenzeit-Waechter nur mit (Daniel 21:56 'Ja, Messlauf'); 142 (22.11.2026): neu geplant wird nur, wenn sich etwas aendert, das der Plan benutzt - Beschuss-Ausloeser nur fuer unsichtbare Gruppen, eigene Hilfe nur am Stand (vorher 25 Felder um jedes Mitglied); jeder neue Plan nennt seinen Grund (Lauf 133: 67 % der Plaene ergaben dasselbe; Daniel 21:49 'ja mach'); 141 (22.11.2026): Waechter 4 RECHENZEIT - ein Kern-Aufruf laenger als ein Takt beim Tempo des Spiels haelt an (Tempowert = Takte je Sekunde, gemessen; Lauf 133: bis 571 ms bei 10 ms je Takt; Daniel 21:41 'mach doch lieber 100'); 140 (22.11.2026): Waechter mit sofortigem Halt - Befehl ohne Wirkung (BEFEHL ABGELEHNT), kein Fortschritt (KEIN FORTSCHRITT), Laufziel springt (ZIEL SPRINGT); Zielfeld nie unbetretbar; Wegpunkte nur wo die gerade Linie nicht frei ist (Lauf 133: 219 stand 3.640 Takte, 218 4.000 Takte, 215 lief Zickzack; Daniel 21:24); 139 (22.11.2026): der Stand-Wegpunkt vor dem Angriff faellt nur weg, wenn die Einheit genau dort steht (Lauf 132 Takt 4829: Speertraeger 218 bekam am Sammelpunkt nur 'greif an' und landete neben Arbeiter 277); Arbeiter-Reichweite zurueck auf 5 (Python), Daniel 21:09 'Ja, bauen und messen'; 138 (22.11.2026): Raster 1 im Korridor - feine Wegsuche nur im Streifen um den groben Weg (Werte-Zeile korridor), Feuer je Feld fuer alle Plaene einer Gruppe im Takt geteilt (Daniel 20:53 'Ja, Korridor'; Probe 42: 29 ms je weiterem Plan, Planwert wie volles Raster 1 in 56 von 58 Lagen); 137 (22.11.2026): nur schneller, gleiche Plaene - Sichtlinien je Takt in der Karte geteilt, Platz Ring fuer Ring, Feldkosten und Zielzellen als Tabellen in der Wegsuche (Probe 42 Raster 1: 200 -> 91 ms je weiterem Plan, Daniel 20:44 'Ja, Raster 1'); 136 (22.11.2026): Platz der Gruppe nach der Stapel-Messung - bis stapel_max Koepfe auf einem Feld, darueber dichte_stand je Feld (Daniel 20:25 'gruppengroesse auf 1 ... alle auf dem selben ziel'); 135 (22.11.2026): Platz der Gruppe nach der Dichte der Werte (Einheiten je Feld, wie beim Sammeln) statt ein Feld je Kopf (Daniel 20:05 'stacken'); 134 (22.11.2026): Feuer am Stand fuer die ganze Gruppe - so viele Felder wie Koepfe, die naechsten um den Stand; ein Schatten, in den nur ein Kopf passt, gilt nicht mehr fuer sieben (Schatten-Vergleich, Daniel 19:54 'Ja, so bauen'); 133 nur Messtests; 132 (22.11.2026): ein Kopf, den ein Treffer toetet (Schaden je Treffer gemessen, Werte-Zeile treffer), laeuft nicht durchs Feuer - weder zum Rueckzugsort noch in den Angriff (Lauf 131 Takt 7356, Speertraeger 218); 131 (22.11.2026): Spur nennt einen Nahangreifer nur, wenn er als Feind hoechstens 3 Felder entfernt steht (Lauf 129: Brandschaden wurde Einheit 1 in 84 Feldern zugeschrieben); 130 (22.11.2026): Brand an einem Mitglied loest einen neuen Plan aus, wer im Brand am Ziel steht geht zuerst an die feuerfreie Seite, beim Aufgeben eines Ziels warten alle sofort sicher (Lauf 129 Takt 4232-4336); 129 (22.11.2026): Sichtlinie des Spiels (sicht.rs) - Hoehen je Feld und Gebaeudeart aus dem Speicher, frei in eine der beiden Richtungen, erhoehte Schuetzen nach der Formel; flach-Liste und 'erhoeht sieht alles' entfallen (Daniel 18:49); 128 (22.11.2026): Sichtfeld fuer jede Einheit - Nahkampf nach der Spielformel, Schuetzengefahr nur mit Sichtlinie, Fernkampf-Stand mit Sicht aufs Ziel (Daniel 17:48); 127 (22.11.2026): Sicht nach der Abstandsformel des Spiels, einmal beschossen bleibt beschossen bis die Sichtlinie bricht, jeden Takt neu (Daniel 17:43; Lauf 126 Takt 6664); 126 (22.11.2026): Fernkaempfer in Gefahr ohne Dauerbefehl, Vorhersage je Wahl einmal (Lauf 125 Takt 10522); 125 (22.11.2026): Reserve in Gefahr laeuft erzwungen, Weg-Schaden mit Nahkampf, Halt kennt die Reserve (Lauf 124 Takt 5974); 124 (22.11.2026): ohne Plan sagt der Schaden der gegebenen Wege (Rueckzug, Fernkampf-Stand) den Halt voraus (Lauf 123 Takt 9103); 123 (22.11.2026): Verteiler und neue Truppe kennen das Schuetzen-Gedaechtnis der Gruppe (Lauf 121 Takt 3895-3900); 122 (22.11.2026): Brand beim Fall (Ochsengespann-Anbindeplatz, Art 4) im Plan und im Halt erwartet (Lauf 121 Takt 4110); 121 (22.11.2026): Feuer/Brand am Startort im Plan, Truppe nur mit Spielraum des Halts (Lauf 120 Takt 3678/4361); 120 (22.11.2026): der Kern verteidigt - Feind an eigenen Gebaeuden ist ein Ziel mit Wert, Nahkaempfer schlagen im Plan zurueck (Daniel 16:50); 119 (22.11.2026): untaetiger Fernkaempfer bekommt seinen Befehl nach nachsehen Takten neu; 118 (22.11.2026): Verteiler bildet eine Truppe nur, wenn auch ihr eigener erster Plan ohne Tote aufgeht (Lauf 111: 20 Sofort-Abbrueche); 117 (22.11.2026): Fernkampf-Teil je Mitglied fuer jede Art mit Werte-Zeile fern (Daniel 16:07/16:17/16:18); 116 (22.11.2026): kein fester Rueckzug nach dem Aufgeben - die Hauptgruppe fuehrt sofort (Daniel 16:05); 115 (22.11.2026): jede Gruppe hat einen Plan - ohne Ziel sicher warten, in Gefahr hin (Daniel 16:17); 114 (22.11.2026): ohne Plan ist jeder Verlust unerwartet - Halt (Lauf 112 Takt 5158, Assassine 202); 113 (22.11.2026): eigene Unterstuetzung loest Neuplanung aus und teilt das Feuer am Stand (Daniel 16:07); 112 (22.11.2026): keine Zielsperre, Verteilen bei jeder Lageaenderung (Daniel 16:05/16:07); 111 (22.11.2026): Schuetzengefahr bis zum aeussersten Band (Lauf 110 Takt 8368, 3000 aus 45 Feldern); 110 (22.11.2026): neuer Weg fuer Festhaengende erzwungen (Fehler-Auge Lauf 109, Speertraeger 217); 109 (22.11.2026): Welle geht mit den Anwesenden, wenn deren Plan ohne Tote aufgeht (Fehler-Auge Lauf 88); 108 (19.11.2026): Halt mit Spielraum ueber einer Vorhersage groesser 0 (Lauf 108 Takt 3425); 107 (19.11.2026): neuer Plan, wenn ein Nahkaempfer in Reichweite kommt (Lauf 107 Takt 2622); 106 (19.11.2026): Verlust ab jedem neuen Plan gezaehlt (Lauf 105 Takt 3226 Fehlalarm); 105 (19.11.2026): Nahkaempfer an der Startzelle im Plan (Lauf 104 Takt 2716); 104 (19.11.2026): Halt auch bei mehr Schaden als vorhergesagt (Lauf 103 Assassine 203); 103 (18.11.2026): Nahkaempfer je ganzer Zelle statt Zellmitte, Brand nur mit Zuender in der Gruppe (Lauf 102 Takt 5455); 102 (18.11.2026): Brand nach dem eigenen Anzuenden im Plan, Halt erst bei laengerem Brand (Lauf 101 Takt 7169); 101 (18.11.2026): Sammelpunkt nicht in Reichweite zurueckschlagender Arbeiter (Lauf 100: Steinmetz am Sammelpunkt); 99 (18.11.2026): gelernte Eichung hoechstens das Doppelte der Basis (Lauf Kern 98: 7,53 statt 1,064, kein Ziel mehr machbar); 98 (18.11.2026): aufgeloeste Truppe - Mitglieder laufen sofort an ihren sicheren Ort, der alte Auftrag endet (Lauf Kern 96: Assassine 201); 97 (18.11.2026): aufgegebenes Ziel gilt als gescheitert (Lauf Kern 96: Ziele 21/24/59 im Kreis vergeben und aufgegeben); 96 (18.11.2026): Truppe gibt auf, sobald ihr Plan Tote vorhersagt (Lauf Kern 95: Speertraeger 217 starb in Truppe 22); 95 (18.11.2026): Arbeiter verteidigen ihr Gebaeude (im Plan), Standplatz meidet Nahkaempfer (Lauf Kern 94: Speertraeger 219 an Holzfaellerhuette 66); 94 (18.11.2026): Arbeiter, die zurueckschlagen, als Nahkaempfer mit eigener kleiner Reichweite (Lauf Kern 92: Steinmetze trafen Speertraeger); 93 (18.11.2026): Halt im selben Takt bei Tod oder unerwartetem Schaden eines Mitglieds (Pause-Schalter 0x1FEA054, Daniel 23:17 "1 tick"); 92 (18.11.2026): UNERWARTETER SCHADEN - Mitglied verliert Leben, obwohl der Plan keinen Schaden vorhersagt (Daniel 23:11); 91 (18.11.2026): kurz vor dem Ziel durch nur, wenn die Gruppe vorher mindestens die Haelfte der Arbeit schafft (Lauf Kern 90: Speertraeger starb 1 Feld vor dem Ziel); 90 (18.11.2026): neuer Plan, wenn feindliche Nahkaempfer dazukommen oder naeher ziehen (Daniel 23:07); 89 (18.11.2026): Bedarf je Art (offene unbewachte Ziele ohne freie Einheit) in gruppe_bedarf_<art>.txt fuer den Kauf (Daniel 22:59); 88 (18.11.2026): Verteiler merkt sich Ziele, die mit allen freien scheiterten (Lauf Kern 87: 40 Planungen, 0 Truppen); 87 (18.11.2026): Verteiler prueft die Erreichbarkeit am Rand des Gebaeudes, nicht an seiner Ecke (Lauf Kern 86: 17 frei, 0 Ziele); 86 (18.11.2026): Zielverteilung - je Ziel die kleinste Truppe, die es ohne Verlust schafft, das am wenigsten beschuetzte zuerst; der Rest buendelt in der Hauptgruppe (Daniel 22:32/22:34); 85 (18.11.2026): Fehler in einer Gruppe legt nur sie neu an statt den Kern abzuschalten; leere Kette ist kein Befehl (Lauf Kern 83: Kern aus ab Takt ~21906, Daniel 22:22 "failsafe"); 84 (18.11.2026): Umkreis "an einem Punkt" ein Feld weiter (Lauf Kern 83: Einheit 219 bei 3 Feldern zurueckgelassen); 83 (18.11.2026): Nahkampf-Gefahr im Plan und in den Wegkosten, dichtes Sammeln - los erst, wenn alle auf einem Punkt sind (Daniel 22:08 "Ja, alle drei bauen"); 82 (18.11.2026): gelernte Eichung ueber Partien hinweg (gruppe_eichung_<art>.txt) - Lauf 79/80 begannen wieder bei 1,064 und schickten 7 Speertraeger allein los; 81 (18.11.2026): Rueckzugsort weicht mit Abstand (sammel_r) aus, nicht Feld fuer Feld (Lauf Kern 80: 63 Wechsel an patrouillierenden Bogenschuetzen); 80 (18.11.2026): kein Warten im Brand - Sammelpunkt und Rueckzugsort im Brand gelten als Gefahr, Wartende im Feuer laufen heraus (Lauf Kern 79: 5 Sklaven verbrannt am heim neben dem selbst angezuendeten Haus 82; Daniel 21:49); 79 (18.11.2026): eine Welle aus Speertraegern und Sklaven (Werte-Zeile mit), Daniel 21:36-21:43; 78 (18.11.2026): festhaengend nur ohne Bewegung (Umweg um eine Mauer ist kein Festhaengen), Zaehlung neu nach dem Neuplanen; 77 (18.11.2026): Gruppen gehen gemeinsam los (Daniel 21:30, vier Laeufe Rotkaeppchen: 7 Speertraeger allein schaffen den Kornspeicher nicht); 76 (18.11.2026): Sperre nie auf der Zelle eines Mitglieds, Wegpruefung ab der zweiten Zelle (Lauf Kern 75: Assassinen standen still; Daniel 21:27); 75 (18.11.2026): Welle kommt neu_nach Takte nicht naeher -> Zellen vor ihr gesperrt, neu planen (Lauf Kern 74: Speertraeger fest bei (266, 266); Daniel 21:23); 74 (18.11.2026): Sammelpunkt nur gegen bewaffnete Feinde, kein Flackern; neue Mauer auf dem Weg = neu planen (Daniel 21:18); 73 (18.11.2026): lernt aus toter Welle (Eichung x verloren/vorhergesagt), Ausweichziel statt Warten, Sammelpunkt jeden Takt auf Gefahr geprueft (Daniel 21:10); 72 (18.11.2026): durchspammen - Schuetzen kein Ziel (nur Gebaeude, Lord); Sammelpunkt ausserhalb jeder Gefahrenweite und 25 Felder weg von Feinden und Wild (Daniel 21:00/21:01); 71 (18.11.2026): feste Kennung je Einheit (+0x98, gemessen) in Welt, Takt-Spur und Lageprotokoll; Treffer nennen Art und Kennung der Angreifer; neu vergebene Nummer = weg (Daniel 20:54); 70 (18.11.2026): wer neu_nach Takte nicht naeher zum Sammelpunkt kommt, bekommt einen neuen Weg (Lauf Kriegsfuerst Kern 69: 7 Speertraeger standen bis zum Ende am ersten Wegpunkt); 69 (18.11.2026): angekommen ist die ganze Menge am Punkt, Neue nach dem Festlegen blockieren nicht, brennendes Hauptziel gilt als gefallen (Lauf Kriegsfuerst Kern 68: 380 Assassinen gingen nie los; Daniel 20:32); 68 (18.11.2026): folgt_auf - die Sklaven gehen los, wenn die Speertraeger-Welle am Ziel steht (Daniel 19:52/20:21); 67 (18.11.2026): Sammeln ohne Frist - los erst, wenn alle Laufenden da sind; nur die Welle plant und greift an, Neue und Festhaengende warten am Sammelpunkt (Daniel 19:52/20:16); 66 nur Python (Eichung je Art); 65 (18.11.2026): Brand als Feuer je Feld (brennende Gebaeude + 3 Felder, Bodenfeuer), brennendes Gebaeude kein Ziel - 19 Assassinen verbrannt, Daniel 19:49/19:52; 64 (18.11.2026): Sammeln und Rueckzug um das Feuer herum (laufkette), nicht mehr ein Laufbefehl auf geradem Weg (Lauf Kriegsfuerst: 52 Sklaven tot, Daniel 19:38); 63 (18.11.2026): eine Gruppe je Einheitenart (Werte je Art in gruppe_werte_<art>.txt), Gruppe sucht auch mit Hauptziel 0 weiter (nach dem Rueckzug lag sie seit Kern 60 still) - Daniel 19:19/19:21; 62 (18.11.2026): Gegenwehr - ein Ziel schlaegt zurueck (Lord 150 je Takt), gemessener Schaden am Lord; keine Protokollflut ohne Mitglieder (Lauf Rotkaeppchen); 61 (18.11.2026): Lord als Ziel (Wert = alles, was mit ihm faellt), eine Folge lohnt, wenn ihre Beute die verlorenen Mitglieder uebersteigt - Warten zaehlt nicht mehr (Lauf Kriegsfuerst, Daniel 00:15/00:17); 60 (18.11.2026): nach dem Hauptziel die beste Folge aus Schuetzen und Gebaeuden mit Wert (wert_gebaeude), sonst Rueckzug an den Sammelpunkt (Daniel 00:04/00:06); 59 (17.11.2026): Tausch - Beute (Goldpreis getoeteter Schuetzen) zaehlt im Plan, Jagd nur wenn sie sich lohnt, je Stufe nur die beste Folge (Daniel 23:47); 58 (17.11.2026): Werte - Pennerhof und Ausbildungsplaetze flach, Eichung aus Probe 55-57 (Daniel 23:39); 57 (17.11.2026): Angriffsseite - jede Zelle des Gebaeudes ist Ziel, letzter Wegpunkt auf der Stand-Seite (Probe 56, Daniel 23:28); 56 (17.11.2026): eigene Eichung fuer Feuer auf die stehende Gruppe; nach dem Hauptziel den naechsten erreichbaren Schuetzen jagen (Daniel 23:17); 55 (17.11.2026): Gruppe spammt durch - jeder Laufbefehl wird durchgesetzt (Probe 54, Daniel 23:10); 54 (17.11.2026): Wegpunkt und Sammelpunkt auf ein begehbares Feld der Zelle, Wegpunkte nur vom Besitzer der Einheit (Probe 53); 53 (17.11.2026): beim Losgehen genau ein Befehl nach der Neuplanung, Laufziel auf dem Weg zaehlt als folgen (Probe 52); 52 (17.11.2026): Gruppe - Mitglieder flackern nicht mehr (weg_nach, Probe 51); 51 (17.11.2026): beim Losgehen neu planen, nie Wegpunkte hinter der Einheit, Meldung ENTFERNT SICH (Probe 50); 50 (17.11.2026): Sammelpunkt folgt dem neuen Weg, Nachzuegler-Frist aus dem Lauftempo statt sammel_max (P2.34); 49 (17.11.2026): Gruppe ohne feste Schuetzen-Grenze - Suche weiter, solange es den Plan verbessert (P2.34); Feuer bei der Arbeit an der Angriffsseite (Daniel 22:11); 48 (17.11.2026): Gruppe - Laufziel am Zielgebaeude zaehlt als folgt, Nachschieben nie zurueck an den Anfang (Probe 47); 47 (17.11.2026): Sammel-Wartezeit laeuft erst, wenn der Erste da ist (Probe 46); 46 (17.11.2026): Gruppe sieht nach, ob jedes Mitglied seiner Kette folgt, sonst noch einmal erzwungen (Probe 45); 45 (17.11.2026): Gruppe und Bereitschaft gehoeren zur Partie - beim Partiewechsel geloescht (Probe 44); 44 (17.11.2026): Gruppe - Schuetzen flackern nicht mehr (weg_nach), Sammelpunkt fest je Folge (Probe 43); 43 (17.11.2026): Gruppenangriff - Plan je Takt neu, wenn sich etwas aendert (gruppe.rs, Ring 28); 42 (17.11.2026): Bereitschaft - Startbefehl je Typ im selben Takt (bereit.rs, Ring 26/27); 41 (17.11.2026): Spur schreibt "weg" erst nach spur::WEG_NACH Takten Fehlen; 40 (17.11.2026): Spur aller Einheiten je Takt (spur.rs, samurai_spur.log); 39 (16.11.2026, #365): Angriff auf eine Einheit, den der Kern wiederholt (Art 25, Lord); 38 (16.11.2026, #362): ein Gebaeudeangriff an eine stehende Einheit ist kein Doppelt (Speertraeger stehen in Zustand 2); 37 (15.11.2026, #359): brennendes Gebaeude loest das Folgeziel aus; 36 (15.11.2026, #359): Folgeziel im Takt der Zerstoerung (Art 23/24); 35 (15.11.2026, B-184): Plaetze beim Partiewechsel leeren (2 SamurAIs); 34 (15.11.2026, B-184): Sperre und Schwaerzung nach SamurAIs Plaetzen statt dem Platz des Menschen; 33 (15.11.2026, S160): kaputter Auftragsring (Lese vor Schreib) wird geheilt; 32 (15.11.2026, S159): Wegpunktkette mit Angriff am Ende (Art 20-22); 31 (15.11.2026, S156): am Laufziel (AM_LAUFZIEL) nichts durchsetzen; 30 (15.11.2026, S155): Laufauftrag durchsetzen (Art 18) ausser gegen den erlaubten Gegner (Art 19); 29 (14.11.2026, S148): Gebiet des Wegnetzes je Einheit (Aufbau 8); 28 (14.11.2026, S143): field320_0x413 je eigener Einheit (Aufbau 7); 27 (14.11.2026, S139): Filterfelder des Marschbefehls je eigener Einheit (Aufbau 6); 26 (13.11.2026, S123): Gebaeudeangriff wirkt ueber das Ziel der Gruppe
+pub const VERSION: u32 = 159;   // 159 (23.11.2026): Rechenfaden - Truppen, Verteiler und Gruppen rechnen auf einem eigenen Faden mit einer Kopie der Welt, der Spieltakt wartet nie; Ergebnis wird angewandt, sobald der Faden fertig ist (Partie 1v2 22:27: Kern-Aufruf bis 1.232 ms, 18,9 Takte/s; Daniel 22:27 'ich will keinen spuerbaren lag', 22:32 'Ja, so bauen'); 158 (23.11.2026): Werte-Zeile halt_nur_melden - die Waechter der Gruppen schreiben MELDUNG statt anzuhalten, fuer ganze Partien (Daniel 22:14 'du hast kein ganzes spiel gemacht', 22:17 ganze 1v2-Partie); 157 (23.11.2026): ein Plan, ein Weg - die Wegpunkte der Angriffskette werden einmal je Plan gebaut statt jeden Takt (Messlauf 147 Takt 2807: ZIEL SPRINGT ohne neuen Plan, Wegpunkt verschob sich um ein Feld; Daniel 22:09 'Ja, bauen und messen'); 156 (23.11.2026): nur Messung - jeder Befehl der Gruppe nennt seine Quelle (Angriff-Plan, Sammeln, Reserve ...), ZIEL SPRINGT nennt die Quellen beider Laufziele (Messlauf 146 Takt 2455; Daniel 22:01 'Ja, bauen und messen'); 155 (23.11.2026): blindes Auge behoben - Zustand 0 (US_DETERMINE_NEXT_STATE, das Spiel waehlt den naechsten Zustand) fuer einen Takt traegt den Zustand davor weiter; vorher liessen elf Filter die Einheit einen Takt aus (Messlauf 145: 1.202 Faelle, 27 von 27 'nicht mehr in der Lage'; Daniel 21:48 'Ja, am Auge beheben'); 154 (23.11.2026): nur Messung - was das Lesen der Einheiten auslaesst, obwohl es im Takt davor da war, mit den drei Merkmalen (Art, logicalState, dying) in samurai_auge.log (Messlauf 144: Assassine 241 fehlte einen Takt; Daniel 21:48 'Ja, am Auge beheben'); 153 (23.11.2026): nur Messung - jeder neue Plan nennt die Nahkaempfer, die in die Menge kamen oder sie verliessen (Messlauf 143 Takt 2483: PLAN FLATTERT, Ausloeser nicht benennbar; Daniel 21:41 'Ja, bauen und messen'); 152 (23.11.2026): 'Arbeiter auf dem Weg' erkennt einen neuen Weg am Laufziel des Spiels statt am errechneten Wegende (Messlauf 142 Takt 2308: PLAN FLATTERT, Arbeiter 223 loeste alle 8 Takte aus - das errechnete Ende wechselte zweimal je Feld); 151 (23.11.2026): ein Arbeiter mit gelesenem Wegplan loest mit seinen Schritten keinen neuen Plan mehr aus - nur ein anderes Ende seines Wegs, Stehenbleiben oder Losgehen; Waechter PLAN FLATTERT haelt an, wenn eine Gruppe zu oft neu plant (Messlauf 141 Takt 2795: ZIEL SPRINGT, 113 von 206 Plaenen 'Nahkaempfer in der Naehe'; Daniel 20:41 'Ja, so bauen'); 150 (23.11.2026): eine stehende feindliche Figur ohne Waffe haelt den Sammelpunkt figur_abstand Felder fern (figur_steht Takte auf demselben Feld), der Halt KEIN FORTSCHRITT nennt den Kampfgegner (Messlauf 139 Takt 2548, 140 Takt 2537: Speertraeger schlug vor dem Sammelpunkt auf Figur 308, Art 9; Daniel 20:22 'Ja, so bauen'); 149 (23.11.2026): der Plan rechnet den Wegplan feindlicher Arbeiter ein - Schaden fuer die Zeit, in der Gruppe und Arbeiter in Reichweite sind, sobald sein Weg dorthin fuehrt; neuer Plan, wenn ein Arbeiterweg neu durch die Reichweite eines Mitglieds fuehrt (Messlauf 138 Takt 2701, 139 Takt 2548; Daniel 19:43 'sobald er weiss dass er im weg kommen kann ... mit steigender wertigkeit', 19:48 'Ja, so bauen'); 148 (23.11.2026): nur Messung - der Kern liest den Wegplan nicht steuerbarer Einheiten (Arbeiter, Tabelle des Spiels DAT_UNIT_MOVABLE) und schreibt ihn in samurai_pfad.log (Messlauf 138 Takt 2701: Steinmetz 252 schlug Speertraeger 219 auf seinem Arbeitsweg; Daniel 19:46 'arbeiter sind ausdruecklich keine einheiten', 19:48 'Ja, so bauen'); 147 (23.11.2026): Hang - der Waechter 'kein Fortschritt' zaehlt den Ort in Achtelfeldern (Sammeln und Welle), die Laufzeit am Hang nach der Regel des Spiels in Wegsuche, Takten und Schaden fuer Arten mit der Werte-Zeile hang (belegt: Assassine), die Spur schreibt berechnetes Tempo und Hoehe der Einheit mit (Messlauf 136/137: Halt am Hang bei Takt 2134/2203; Daniel 22.11. 23:20 'Ja, so bauen'); 146 (22.11.2026): Sammelpunkt in Gefahr erzwingt keinen Plan mehr - die Gruppe verlegt ihn selbst auf das naechste erreichbare Feld hinter der Grenze (Rand sammel_r, bei grossen Gruppen ihr Platzbedarf), der Plan legt ihn gleich dorthin, wer am Punkt in Gefahr steht, laeuft auf den Punkt und zaehlt weiter als angekommen (Messlauf 136: 71 von 153 Plaenen, 22-mal derselbe Punkt wieder, 41-mal 1 bis 5 Felder daneben; Daniel 22:21 'Ja, Schleife zuerst'); 145 (22.11.2026): beim Sammeln haengt nur fest, wer neu_nach Takte auf demselben Feld steht - Ortswechsel ist Fortschritt (Messlauf 135 Takt 578: 214 lief waagerecht, die Schachdistanz blieb gleich); 144 (22.11.2026): Fortschritt beim Sammeln = Luftlinie ODER Restweg ueber die Wegpunkte wird kuerzer (Messlauf 134b Takt 456: drei Speertraeger auf einem Umweg galten als festhaengend); jede Stelle, die einen Plan erzwingt, nennt ihren Namen; 143 (22.11.2026): Werte-Zeile rechenzeit_nur_melden - im Messlauf schreibt der Rechenzeit-Waechter nur mit (Daniel 21:56 'Ja, Messlauf'); 142 (22.11.2026): neu geplant wird nur, wenn sich etwas aendert, das der Plan benutzt - Beschuss-Ausloeser nur fuer unsichtbare Gruppen, eigene Hilfe nur am Stand (vorher 25 Felder um jedes Mitglied); jeder neue Plan nennt seinen Grund (Lauf 133: 67 % der Plaene ergaben dasselbe; Daniel 21:49 'ja mach'); 141 (22.11.2026): Waechter 4 RECHENZEIT - ein Kern-Aufruf laenger als ein Takt beim Tempo des Spiels haelt an (Tempowert = Takte je Sekunde, gemessen; Lauf 133: bis 571 ms bei 10 ms je Takt; Daniel 21:41 'mach doch lieber 100'); 140 (22.11.2026): Waechter mit sofortigem Halt - Befehl ohne Wirkung (BEFEHL ABGELEHNT), kein Fortschritt (KEIN FORTSCHRITT), Laufziel springt (ZIEL SPRINGT); Zielfeld nie unbetretbar; Wegpunkte nur wo die gerade Linie nicht frei ist (Lauf 133: 219 stand 3.640 Takte, 218 4.000 Takte, 215 lief Zickzack; Daniel 21:24); 139 (22.11.2026): der Stand-Wegpunkt vor dem Angriff faellt nur weg, wenn die Einheit genau dort steht (Lauf 132 Takt 4829: Speertraeger 218 bekam am Sammelpunkt nur 'greif an' und landete neben Arbeiter 277); Arbeiter-Reichweite zurueck auf 5 (Python), Daniel 21:09 'Ja, bauen und messen'; 138 (22.11.2026): Raster 1 im Korridor - feine Wegsuche nur im Streifen um den groben Weg (Werte-Zeile korridor), Feuer je Feld fuer alle Plaene einer Gruppe im Takt geteilt (Daniel 20:53 'Ja, Korridor'; Probe 42: 29 ms je weiterem Plan, Planwert wie volles Raster 1 in 56 von 58 Lagen); 137 (22.11.2026): nur schneller, gleiche Plaene - Sichtlinien je Takt in der Karte geteilt, Platz Ring fuer Ring, Feldkosten und Zielzellen als Tabellen in der Wegsuche (Probe 42 Raster 1: 200 -> 91 ms je weiterem Plan, Daniel 20:44 'Ja, Raster 1'); 136 (22.11.2026): Platz der Gruppe nach der Stapel-Messung - bis stapel_max Koepfe auf einem Feld, darueber dichte_stand je Feld (Daniel 20:25 'gruppengroesse auf 1 ... alle auf dem selben ziel'); 135 (22.11.2026): Platz der Gruppe nach der Dichte der Werte (Einheiten je Feld, wie beim Sammeln) statt ein Feld je Kopf (Daniel 20:05 'stacken'); 134 (22.11.2026): Feuer am Stand fuer die ganze Gruppe - so viele Felder wie Koepfe, die naechsten um den Stand; ein Schatten, in den nur ein Kopf passt, gilt nicht mehr fuer sieben (Schatten-Vergleich, Daniel 19:54 'Ja, so bauen'); 133 nur Messtests; 132 (22.11.2026): ein Kopf, den ein Treffer toetet (Schaden je Treffer gemessen, Werte-Zeile treffer), laeuft nicht durchs Feuer - weder zum Rueckzugsort noch in den Angriff (Lauf 131 Takt 7356, Speertraeger 218); 131 (22.11.2026): Spur nennt einen Nahangreifer nur, wenn er als Feind hoechstens 3 Felder entfernt steht (Lauf 129: Brandschaden wurde Einheit 1 in 84 Feldern zugeschrieben); 130 (22.11.2026): Brand an einem Mitglied loest einen neuen Plan aus, wer im Brand am Ziel steht geht zuerst an die feuerfreie Seite, beim Aufgeben eines Ziels warten alle sofort sicher (Lauf 129 Takt 4232-4336); 129 (22.11.2026): Sichtlinie des Spiels (sicht.rs) - Hoehen je Feld und Gebaeudeart aus dem Speicher, frei in eine der beiden Richtungen, erhoehte Schuetzen nach der Formel; flach-Liste und 'erhoeht sieht alles' entfallen (Daniel 18:49); 128 (22.11.2026): Sichtfeld fuer jede Einheit - Nahkampf nach der Spielformel, Schuetzengefahr nur mit Sichtlinie, Fernkampf-Stand mit Sicht aufs Ziel (Daniel 17:48); 127 (22.11.2026): Sicht nach der Abstandsformel des Spiels, einmal beschossen bleibt beschossen bis die Sichtlinie bricht, jeden Takt neu (Daniel 17:43; Lauf 126 Takt 6664); 126 (22.11.2026): Fernkaempfer in Gefahr ohne Dauerbefehl, Vorhersage je Wahl einmal (Lauf 125 Takt 10522); 125 (22.11.2026): Reserve in Gefahr laeuft erzwungen, Weg-Schaden mit Nahkampf, Halt kennt die Reserve (Lauf 124 Takt 5974); 124 (22.11.2026): ohne Plan sagt der Schaden der gegebenen Wege (Rueckzug, Fernkampf-Stand) den Halt voraus (Lauf 123 Takt 9103); 123 (22.11.2026): Verteiler und neue Truppe kennen das Schuetzen-Gedaechtnis der Gruppe (Lauf 121 Takt 3895-3900); 122 (22.11.2026): Brand beim Fall (Ochsengespann-Anbindeplatz, Art 4) im Plan und im Halt erwartet (Lauf 121 Takt 4110); 121 (22.11.2026): Feuer/Brand am Startort im Plan, Truppe nur mit Spielraum des Halts (Lauf 120 Takt 3678/4361); 120 (22.11.2026): der Kern verteidigt - Feind an eigenen Gebaeuden ist ein Ziel mit Wert, Nahkaempfer schlagen im Plan zurueck (Daniel 16:50); 119 (22.11.2026): untaetiger Fernkaempfer bekommt seinen Befehl nach nachsehen Takten neu; 118 (22.11.2026): Verteiler bildet eine Truppe nur, wenn auch ihr eigener erster Plan ohne Tote aufgeht (Lauf 111: 20 Sofort-Abbrueche); 117 (22.11.2026): Fernkampf-Teil je Mitglied fuer jede Art mit Werte-Zeile fern (Daniel 16:07/16:17/16:18); 116 (22.11.2026): kein fester Rueckzug nach dem Aufgeben - die Hauptgruppe fuehrt sofort (Daniel 16:05); 115 (22.11.2026): jede Gruppe hat einen Plan - ohne Ziel sicher warten, in Gefahr hin (Daniel 16:17); 114 (22.11.2026): ohne Plan ist jeder Verlust unerwartet - Halt (Lauf 112 Takt 5158, Assassine 202); 113 (22.11.2026): eigene Unterstuetzung loest Neuplanung aus und teilt das Feuer am Stand (Daniel 16:07); 112 (22.11.2026): keine Zielsperre, Verteilen bei jeder Lageaenderung (Daniel 16:05/16:07); 111 (22.11.2026): Schuetzengefahr bis zum aeussersten Band (Lauf 110 Takt 8368, 3000 aus 45 Feldern); 110 (22.11.2026): neuer Weg fuer Festhaengende erzwungen (Fehler-Auge Lauf 109, Speertraeger 217); 109 (22.11.2026): Welle geht mit den Anwesenden, wenn deren Plan ohne Tote aufgeht (Fehler-Auge Lauf 88); 108 (19.11.2026): Halt mit Spielraum ueber einer Vorhersage groesser 0 (Lauf 108 Takt 3425); 107 (19.11.2026): neuer Plan, wenn ein Nahkaempfer in Reichweite kommt (Lauf 107 Takt 2622); 106 (19.11.2026): Verlust ab jedem neuen Plan gezaehlt (Lauf 105 Takt 3226 Fehlalarm); 105 (19.11.2026): Nahkaempfer an der Startzelle im Plan (Lauf 104 Takt 2716); 104 (19.11.2026): Halt auch bei mehr Schaden als vorhergesagt (Lauf 103 Assassine 203); 103 (18.11.2026): Nahkaempfer je ganzer Zelle statt Zellmitte, Brand nur mit Zuender in der Gruppe (Lauf 102 Takt 5455); 102 (18.11.2026): Brand nach dem eigenen Anzuenden im Plan, Halt erst bei laengerem Brand (Lauf 101 Takt 7169); 101 (18.11.2026): Sammelpunkt nicht in Reichweite zurueckschlagender Arbeiter (Lauf 100: Steinmetz am Sammelpunkt); 99 (18.11.2026): gelernte Eichung hoechstens das Doppelte der Basis (Lauf Kern 98: 7,53 statt 1,064, kein Ziel mehr machbar); 98 (18.11.2026): aufgeloeste Truppe - Mitglieder laufen sofort an ihren sicheren Ort, der alte Auftrag endet (Lauf Kern 96: Assassine 201); 97 (18.11.2026): aufgegebenes Ziel gilt als gescheitert (Lauf Kern 96: Ziele 21/24/59 im Kreis vergeben und aufgegeben); 96 (18.11.2026): Truppe gibt auf, sobald ihr Plan Tote vorhersagt (Lauf Kern 95: Speertraeger 217 starb in Truppe 22); 95 (18.11.2026): Arbeiter verteidigen ihr Gebaeude (im Plan), Standplatz meidet Nahkaempfer (Lauf Kern 94: Speertraeger 219 an Holzfaellerhuette 66); 94 (18.11.2026): Arbeiter, die zurueckschlagen, als Nahkaempfer mit eigener kleiner Reichweite (Lauf Kern 92: Steinmetze trafen Speertraeger); 93 (18.11.2026): Halt im selben Takt bei Tod oder unerwartetem Schaden eines Mitglieds (Pause-Schalter 0x1FEA054, Daniel 23:17 "1 tick"); 92 (18.11.2026): UNERWARTETER SCHADEN - Mitglied verliert Leben, obwohl der Plan keinen Schaden vorhersagt (Daniel 23:11); 91 (18.11.2026): kurz vor dem Ziel durch nur, wenn die Gruppe vorher mindestens die Haelfte der Arbeit schafft (Lauf Kern 90: Speertraeger starb 1 Feld vor dem Ziel); 90 (18.11.2026): neuer Plan, wenn feindliche Nahkaempfer dazukommen oder naeher ziehen (Daniel 23:07); 89 (18.11.2026): Bedarf je Art (offene unbewachte Ziele ohne freie Einheit) in gruppe_bedarf_<art>.txt fuer den Kauf (Daniel 22:59); 88 (18.11.2026): Verteiler merkt sich Ziele, die mit allen freien scheiterten (Lauf Kern 87: 40 Planungen, 0 Truppen); 87 (18.11.2026): Verteiler prueft die Erreichbarkeit am Rand des Gebaeudes, nicht an seiner Ecke (Lauf Kern 86: 17 frei, 0 Ziele); 86 (18.11.2026): Zielverteilung - je Ziel die kleinste Truppe, die es ohne Verlust schafft, das am wenigsten beschuetzte zuerst; der Rest buendelt in der Hauptgruppe (Daniel 22:32/22:34); 85 (18.11.2026): Fehler in einer Gruppe legt nur sie neu an statt den Kern abzuschalten; leere Kette ist kein Befehl (Lauf Kern 83: Kern aus ab Takt ~21906, Daniel 22:22 "failsafe"); 84 (18.11.2026): Umkreis "an einem Punkt" ein Feld weiter (Lauf Kern 83: Einheit 219 bei 3 Feldern zurueckgelassen); 83 (18.11.2026): Nahkampf-Gefahr im Plan und in den Wegkosten, dichtes Sammeln - los erst, wenn alle auf einem Punkt sind (Daniel 22:08 "Ja, alle drei bauen"); 82 (18.11.2026): gelernte Eichung ueber Partien hinweg (gruppe_eichung_<art>.txt) - Lauf 79/80 begannen wieder bei 1,064 und schickten 7 Speertraeger allein los; 81 (18.11.2026): Rueckzugsort weicht mit Abstand (sammel_r) aus, nicht Feld fuer Feld (Lauf Kern 80: 63 Wechsel an patrouillierenden Bogenschuetzen); 80 (18.11.2026): kein Warten im Brand - Sammelpunkt und Rueckzugsort im Brand gelten als Gefahr, Wartende im Feuer laufen heraus (Lauf Kern 79: 5 Sklaven verbrannt am heim neben dem selbst angezuendeten Haus 82; Daniel 21:49); 79 (18.11.2026): eine Welle aus Speertraegern und Sklaven (Werte-Zeile mit), Daniel 21:36-21:43; 78 (18.11.2026): festhaengend nur ohne Bewegung (Umweg um eine Mauer ist kein Festhaengen), Zaehlung neu nach dem Neuplanen; 77 (18.11.2026): Gruppen gehen gemeinsam los (Daniel 21:30, vier Laeufe Rotkaeppchen: 7 Speertraeger allein schaffen den Kornspeicher nicht); 76 (18.11.2026): Sperre nie auf der Zelle eines Mitglieds, Wegpruefung ab der zweiten Zelle (Lauf Kern 75: Assassinen standen still; Daniel 21:27); 75 (18.11.2026): Welle kommt neu_nach Takte nicht naeher -> Zellen vor ihr gesperrt, neu planen (Lauf Kern 74: Speertraeger fest bei (266, 266); Daniel 21:23); 74 (18.11.2026): Sammelpunkt nur gegen bewaffnete Feinde, kein Flackern; neue Mauer auf dem Weg = neu planen (Daniel 21:18); 73 (18.11.2026): lernt aus toter Welle (Eichung x verloren/vorhergesagt), Ausweichziel statt Warten, Sammelpunkt jeden Takt auf Gefahr geprueft (Daniel 21:10); 72 (18.11.2026): durchspammen - Schuetzen kein Ziel (nur Gebaeude, Lord); Sammelpunkt ausserhalb jeder Gefahrenweite und 25 Felder weg von Feinden und Wild (Daniel 21:00/21:01); 71 (18.11.2026): feste Kennung je Einheit (+0x98, gemessen) in Welt, Takt-Spur und Lageprotokoll; Treffer nennen Art und Kennung der Angreifer; neu vergebene Nummer = weg (Daniel 20:54); 70 (18.11.2026): wer neu_nach Takte nicht naeher zum Sammelpunkt kommt, bekommt einen neuen Weg (Lauf Kriegsfuerst Kern 69: 7 Speertraeger standen bis zum Ende am ersten Wegpunkt); 69 (18.11.2026): angekommen ist die ganze Menge am Punkt, Neue nach dem Festlegen blockieren nicht, brennendes Hauptziel gilt als gefallen (Lauf Kriegsfuerst Kern 68: 380 Assassinen gingen nie los; Daniel 20:32); 68 (18.11.2026): folgt_auf - die Sklaven gehen los, wenn die Speertraeger-Welle am Ziel steht (Daniel 19:52/20:21); 67 (18.11.2026): Sammeln ohne Frist - los erst, wenn alle Laufenden da sind; nur die Welle plant und greift an, Neue und Festhaengende warten am Sammelpunkt (Daniel 19:52/20:16); 66 nur Python (Eichung je Art); 65 (18.11.2026): Brand als Feuer je Feld (brennende Gebaeude + 3 Felder, Bodenfeuer), brennendes Gebaeude kein Ziel - 19 Assassinen verbrannt, Daniel 19:49/19:52; 64 (18.11.2026): Sammeln und Rueckzug um das Feuer herum (laufkette), nicht mehr ein Laufbefehl auf geradem Weg (Lauf Kriegsfuerst: 52 Sklaven tot, Daniel 19:38); 63 (18.11.2026): eine Gruppe je Einheitenart (Werte je Art in gruppe_werte_<art>.txt), Gruppe sucht auch mit Hauptziel 0 weiter (nach dem Rueckzug lag sie seit Kern 60 still) - Daniel 19:19/19:21; 62 (18.11.2026): Gegenwehr - ein Ziel schlaegt zurueck (Lord 150 je Takt), gemessener Schaden am Lord; keine Protokollflut ohne Mitglieder (Lauf Rotkaeppchen); 61 (18.11.2026): Lord als Ziel (Wert = alles, was mit ihm faellt), eine Folge lohnt, wenn ihre Beute die verlorenen Mitglieder uebersteigt - Warten zaehlt nicht mehr (Lauf Kriegsfuerst, Daniel 00:15/00:17); 60 (18.11.2026): nach dem Hauptziel die beste Folge aus Schuetzen und Gebaeuden mit Wert (wert_gebaeude), sonst Rueckzug an den Sammelpunkt (Daniel 00:04/00:06); 59 (17.11.2026): Tausch - Beute (Goldpreis getoeteter Schuetzen) zaehlt im Plan, Jagd nur wenn sie sich lohnt, je Stufe nur die beste Folge (Daniel 23:47); 58 (17.11.2026): Werte - Pennerhof und Ausbildungsplaetze flach, Eichung aus Probe 55-57 (Daniel 23:39); 57 (17.11.2026): Angriffsseite - jede Zelle des Gebaeudes ist Ziel, letzter Wegpunkt auf der Stand-Seite (Probe 56, Daniel 23:28); 56 (17.11.2026): eigene Eichung fuer Feuer auf die stehende Gruppe; nach dem Hauptziel den naechsten erreichbaren Schuetzen jagen (Daniel 23:17); 55 (17.11.2026): Gruppe spammt durch - jeder Laufbefehl wird durchgesetzt (Probe 54, Daniel 23:10); 54 (17.11.2026): Wegpunkt und Sammelpunkt auf ein begehbares Feld der Zelle, Wegpunkte nur vom Besitzer der Einheit (Probe 53); 53 (17.11.2026): beim Losgehen genau ein Befehl nach der Neuplanung, Laufziel auf dem Weg zaehlt als folgen (Probe 52); 52 (17.11.2026): Gruppe - Mitglieder flackern nicht mehr (weg_nach, Probe 51); 51 (17.11.2026): beim Losgehen neu planen, nie Wegpunkte hinter der Einheit, Meldung ENTFERNT SICH (Probe 50); 50 (17.11.2026): Sammelpunkt folgt dem neuen Weg, Nachzuegler-Frist aus dem Lauftempo statt sammel_max (P2.34); 49 (17.11.2026): Gruppe ohne feste Schuetzen-Grenze - Suche weiter, solange es den Plan verbessert (P2.34); Feuer bei der Arbeit an der Angriffsseite (Daniel 22:11); 48 (17.11.2026): Gruppe - Laufziel am Zielgebaeude zaehlt als folgt, Nachschieben nie zurueck an den Anfang (Probe 47); 47 (17.11.2026): Sammel-Wartezeit laeuft erst, wenn der Erste da ist (Probe 46); 46 (17.11.2026): Gruppe sieht nach, ob jedes Mitglied seiner Kette folgt, sonst noch einmal erzwungen (Probe 45); 45 (17.11.2026): Gruppe und Bereitschaft gehoeren zur Partie - beim Partiewechsel geloescht (Probe 44); 44 (17.11.2026): Gruppe - Schuetzen flackern nicht mehr (weg_nach), Sammelpunkt fest je Folge (Probe 43); 43 (17.11.2026): Gruppenangriff - Plan je Takt neu, wenn sich etwas aendert (gruppe.rs, Ring 28); 42 (17.11.2026): Bereitschaft - Startbefehl je Typ im selben Takt (bereit.rs, Ring 26/27); 41 (17.11.2026): Spur schreibt "weg" erst nach spur::WEG_NACH Takten Fehlen; 40 (17.11.2026): Spur aller Einheiten je Takt (spur.rs, samurai_spur.log); 39 (16.11.2026, #365): Angriff auf eine Einheit, den der Kern wiederholt (Art 25, Lord); 38 (16.11.2026, #362): ein Gebaeudeangriff an eine stehende Einheit ist kein Doppelt (Speertraeger stehen in Zustand 2); 37 (15.11.2026, #359): brennendes Gebaeude loest das Folgeziel aus; 36 (15.11.2026, #359): Folgeziel im Takt der Zerstoerung (Art 23/24); 35 (15.11.2026, B-184): Plaetze beim Partiewechsel leeren (2 SamurAIs); 34 (15.11.2026, B-184): Sperre und Schwaerzung nach SamurAIs Plaetzen statt dem Platz des Menschen; 33 (15.11.2026, S160): kaputter Auftragsring (Lese vor Schreib) wird geheilt; 32 (15.11.2026, S159): Wegpunktkette mit Angriff am Ende (Art 20-22); 31 (15.11.2026, S156): am Laufziel (AM_LAUFZIEL) nichts durchsetzen; 30 (15.11.2026, S155): Laufauftrag durchsetzen (Art 18) ausser gegen den erlaubten Gegner (Art 19); 29 (14.11.2026, S148): Gebiet des Wegnetzes je Einheit (Aufbau 8); 28 (14.11.2026, S143): field320_0x413 je eigener Einheit (Aufbau 7); 27 (14.11.2026, S139): Filterfelder des Marschbefehls je eigener Einheit (Aufbau 6); 26 (13.11.2026, S123): Gebaeudeangriff wirkt ueber das Ziel der Gruppe
 
 /// DAT_UnitsState 0x01387F38: +0 maxUnitCount; Einheiten-Array ab +0x614 = 0x0138854C, je Einheit 1.168 Byte, 2.500 Plaetze
 const UNITS_STATE: usize = 0x0138_7F38;
@@ -99,11 +99,14 @@ struct Messung {
     takt_ns: u128,
     welt_ns: u128,
     karte_ns: u128,
+    /// Kern 159: Runden des Rechenfadens und groesstes Alter (Takte) eines Ergebnisses beim Anwenden
+    faden_runden: u64,
+    faden_alter_max: i32,
 }
 
 impl Messung {
     const fn neu() -> Self {
-        Messung { aufrufe: 0, kern_ns: 0, kern_ns_max: 0, takte: 0, takt_ns: 0, welt_ns: 0, karte_ns: 0 }
+        Messung { aufrufe: 0, kern_ns: 0, kern_ns_max: 0, takte: 0, takt_ns: 0, welt_ns: 0, karte_ns: 0, faden_runden: 0, faden_alter_max: 0 }
     }
 }
 
@@ -130,6 +133,12 @@ struct Zustand {
     /// Kern 112: Lage der letzten Verteilung je Art (freie Mitglieder, belegte Ziele, feindliche Kaempfer) - aendert sie sich, wird im selben
     /// Takt neu verteilt
     verteil_lage: std::collections::BTreeMap<i32, Vec<i32>>,
+    /// Kern 159 (Daniel 23.11.2026 22:27 "Das spiel lagged hart", 22:32 "Ja, so bauen"): der Rechenfaden der Gruppen (Epoche beim Start, Faden)
+    faden: Option<(u32, std::thread::JoinHandle<(GruppenStand, Ergebnis)>)>,
+    /// Kern 159: Gruppen-Befehle aus Python, die kamen, waehrend der Faden rechnete (haupt, typ, spieler, auftraggeber, tick)
+    gruppe_warte: Vec<(i32, i32, i32, i32, i32)>,
+    /// Kern 159: Schalter halt und rechenzeit_nur_melden der Gruppen beim letzten Zurueckkommen (waehrend des Fadens ist z.gruppen leer)
+    gruppen_schalter: (bool, bool),
     letzte_zeile: i32,
     letzter_takt: Option<Instant>,
     /// P5: Takt des letzten Gruppenbefehls vom Kern (logik.lua darf in diesem Takt keinen eigenen absetzen)
@@ -153,6 +162,9 @@ static ZUSTAND: Mutex<Zustand> = Mutex::new(Zustand {
     trupps: Vec::new(),
     verteilt: std::collections::BTreeMap::new(),
     verteil_lage: std::collections::BTreeMap::new(),
+    faden: None,
+    gruppe_warte: Vec::new(),
+    gruppen_schalter: (false, false),
     letzte_zeile: -1,
     letzter_takt: None,
     sendetakt: -1,
@@ -300,64 +312,157 @@ fn andere_bereit(gruppen: &std::collections::BTreeMap<i32, gruppe::Gruppe>, art:
     })
 }
 
+/// Kern 159: alles, was die Gruppen zwischen zwei Takten behalten - auf dem Rechenfaden gehoert es ihm, danach wieder dem Zustand
+#[derive(Default)]
+struct GruppenStand {
+    gruppen: std::collections::BTreeMap<i32, gruppe::Gruppe>,
+    trupps: Vec<gruppe::Gruppe>,
+    verteilt: std::collections::BTreeMap<i32, i32>,
+    verteil_lage: std::collections::BTreeMap<i32, Vec<i32>>,
+}
+
+/// Kern 159: was eine Gruppen-Rechnung dem Spieltakt hinterlaesst - Protokollzeilen, Halts (Grund, Art, nur melden), Befehle je Auftraggeber
+#[derive(Default)]
+struct Ergebnis {
+    tick: i32,
+    zeilen: Vec<String>,
+    halts: Vec<(String, i32, bool)>,
+    befehle: Vec<(gruppe::Befehle, i32)>,
+}
+
+fn stand_nehmen(z: &mut Zustand) -> GruppenStand {
+    GruppenStand { gruppen: std::mem::take(&mut z.gruppen), trupps: std::mem::take(&mut z.trupps), verteilt: std::mem::take(&mut z.verteilt),
+                   verteil_lage: std::mem::take(&mut z.verteil_lage) }
+}
+
+fn stand_geben(z: &mut Zustand, st: GruppenStand) {
+    z.gruppen = st.gruppen;
+    z.trupps = st.trupps;
+    z.verteilt = st.verteilt;
+    z.verteil_lage = st.verteil_lage;
+    z.gruppen_schalter = (z.gruppen.values().any(|g| g.werte.halt), z.gruppen.values().any(|g| g.werte.rechenzeit_nur_melden));
+    for (haupt, typ, spieler, wer, t) in std::mem::take(&mut z.gruppe_warte) {
+        gruppe_setzen(&mut z.gruppen, haupt, typ, spieler, wer, t);
+    }
+}
+
+/// Kern 159: das Ergebnis im Spieltakt anwenden - Zeilen ins Protokoll, Halts, Befehle ins Buch (mit der Welt dieses Takts)
+fn gruppe_anwenden(z: &mut Zustand, erg: Ergebnis, tick: i32) {
+    for zeile in erg.zeilen {
+        schreibe(&zeile);
+    }
+    for (grund, art, nur) in erg.halts {
+        halt_oder_melden(erg.tick, &grund, art, nur);
+    }
+    for (befehle, wer) in erg.befehle {
+        let buch = z.buch.get_or_insert_with(Buch::default);
+        for zeile in gruppe::absetzen(buch, &z.welt, &befehle, wer, tick) {
+            schreibe(&zeile);
+        }
+    }
+}
+
+/// Gruppen-Takt ohne Faden (Tests): rechnen und anwenden im selben Takt
+#[allow(dead_code)]
 fn gruppe_takt(z: &mut Zustand, tick: i32) {
+    let mut st = stand_nehmen(z);
+    let erg = gruppe_rechnen(&mut st, &z.welt, tick);
+    stand_geben(z, st);
+    gruppe_anwenden(z, erg, tick);
+}
+
+/// Kern 159: Gruppen-Takt im Spiel - ist der Faden fertig, kommt sein Stand zurueck und sein Ergebnis wird angewandt; ist keiner unterwegs,
+/// startet einer mit einer Kopie der Welt. Der Spieltakt wartet nie (Daniel 22:27 "ich will keinen spuerbaren lag")
+fn gruppe_faden(z: &mut Zustand, tick: i32) {
+    if z.faden.as_ref().is_some_and(|(_, h)| !h.is_finished()) {
+        return;
+    }
+    if let Some((epoche, h)) = z.faden.take() {
+        match h.join() {
+            Ok((st, erg)) if epoche == z.waechter.epoche => {
+                let alter = tick - erg.tick;
+                stand_geben(z, st);
+                gruppe_anwenden(z, erg, tick);
+                z.m.faden_alter_max = z.m.faden_alter_max.max(alter);
+                z.m.faden_runden += 1;
+            }
+            Ok(_) => schreibe(&format!("gruppe tick {}: Ergebnis des Rechenfadens aus Epoche {} verworfen (Partiewechsel)", tick, epoche)),
+            Err(_) => {
+                schreibe(&format!("gruppe tick {}: FEHLER Rechenfaden abgestuerzt - Gruppen der Partie verloren, Python setzt sie neu", tick));
+                for (haupt, typ, spieler, wer, t) in std::mem::take(&mut z.gruppe_warte) {
+                    gruppe_setzen(&mut z.gruppen, haupt, typ, spieler, wer, t);
+                }
+            }
+        }
+    }
     if z.gruppen.is_empty() {
         return;
+    }
+    let mut st = stand_nehmen(z);
+    let welt = z.welt.kopie();
+    let epoche = z.waechter.epoche;
+    z.faden = Some((epoche, std::thread::spawn(move || {
+        let erg = gruppe_rechnen(&mut st, &welt, tick);
+        (st, erg)
+    })));
+}
+
+fn gruppe_rechnen(st: &mut GruppenStand, welt: &Welt, tick: i32) -> Ergebnis {
+    let mut erg = Ergebnis { tick, ..Default::default() };
+    if st.gruppen.is_empty() {
+        return erg;
     }
     // Kern 63: jede Gruppe jeden Takt - auch mit Hauptziel 0. Vorher sprang der Takt bei Hauptziel 0 heraus; seit Kern 60 setzt der Rueckzug
     // es auf 0, die Gruppe suchte danach nie wieder (Lauf Kriegsfuerst: ab Takt 6576 kein Angriff mehr, Daniel 00:15)
     let karte = gruppe::SpielKarte::neu();
-    let arten: Vec<i32> = z.gruppen.keys().copied().collect();
+    let arten: Vec<i32> = st.gruppen.keys().copied().collect();
     // Kern 86: die Truppen zuerst - erledigte loesen sich auf, ihre Mitglieder fuehrt ab jetzt wieder die Hauptgruppe
     let mut i = 0;
-    while i < z.trupps.len() {
-        let t = &mut z.trupps[i];
+    while i < st.trupps.len() {
+        let t = &mut st.trupps[i];
         let art = t.typ;
-        if let Some((befehle, log)) = gruppe_geschuetzt(t, &z.welt, &karte, tick) {
+        if let Some((befehle, log)) = gruppe_geschuetzt(t, welt, &karte, tick) {
             for zeile in log {
-                schreibe(&format!("{} [Art {} Truppe {}]", zeile, art, t.ziel_nr()));
+                erg.zeilen.push(format!("{} [Art {} Truppe {}]", zeile, art, t.ziel_nr()));
             }
             if let Some(grund) = t.halt_grund.take() {
-                halt_oder_melden(tick, &grund, art, t.werte.halt_nur_melden);
+                erg.halts.push((grund, art, t.werte.halt_nur_melden));
             }
             let wer = t.auftraggeber;
             if !befehle.is_empty() {
-                let buch = z.buch.get_or_insert_with(Buch::default);
-                for zeile in gruppe::absetzen(buch, &z.welt, &befehle, wer, tick) {
-                    schreibe(&zeile);
-                }
+                erg.befehle.push((befehle, wer));
             }
         }
-        if z.trupps[i].erledigt {
-            let t = z.trupps.remove(i);
+        if st.trupps[i].erledigt {
+            let t = st.trupps.remove(i);
             // Kern 112 (Daniel 22.11.2026 16:05 "niemals eine sperre"): ein aufgegebenes Ziel wird nicht mehr gesperrt (vorher Kern 97) - die
             // Mitglieder sind sofort frei und werden im selben Takt von ihrem Standort aus neu verteilt
-            schreibe(&format!("gruppe tick {}: Truppe fuer Ziel {} aufgeloest ({} Mitglieder frei) [Art {}]", tick, t.ziel_nr(),
+            erg.zeilen.push(format!("gruppe tick {}: Truppe fuer Ziel {} aufgeloest ({} Mitglieder frei) [Art {}]", tick, t.ziel_nr(),
                               t.nur.as_ref().map_or(0, |n| n.len()), art));
             // Kern 116 (Daniel 22.11.2026 16:05 "warum sie nicht dynamisch beim zurueck zum sicheren ort gehen jeden takt neu berechnen"): kein
             // fester Lauf an den sicheren Ort mehr (Kern 98) - die Mitglieder gehoeren sofort wieder der Hauptgruppe; sie vergisst, was sie ihnen
             // frueher gab, und ihr Plan (Sammelpunkt, Reserve, sicher warten seit Kern 115) fuehrt sie noch in diesem Takt. Kern 98s Anlass (der
             // alte Angriffsbefehl lief weiter, die Hauptgruppe ohne Plan gab keinen) deckt Kern 115: ohne Plan wartet sie sicher
-            if let Some(g) = z.gruppen.get_mut(&art) {
+            if let Some(g) = st.gruppen.get_mut(&art) {
                 let nrs: Vec<i32> = t.nur.iter().flatten().copied().collect();
                 g.vergessen(&nrs);
             }
-            z.verteilt.remove(&art); // im selben Takt neu verteilen
+            st.verteilt.remove(&art); // im selben Takt neu verteilen
         } else {
             i += 1;
         }
     }
     for art in arten.iter().copied() {
-        let ohne: std::collections::HashSet<i32> = z.trupps.iter().filter(|t| t.typ == art).flat_map(|t| t.nur.iter().flatten().copied()).collect();
-        if let Some(g) = z.gruppen.get_mut(&art) {
+        let ohne: std::collections::HashSet<i32> = st.trupps.iter().filter(|t| t.typ == art).flat_map(|t| t.nur.iter().flatten().copied()).collect();
+        if let Some(g) = st.gruppen.get_mut(&art) {
             g.ohne = ohne;
         }
     }
     // Kern 86: freie Mitglieder der Hauptgruppe auf Ziele verteilen - jede Art hoechstens alle neu_nach Takte (oder sofort nach einer
     // aufgeloesten Truppe); je Aufruf hoechstens VERTEILEN_BUDGET Planungen
     for art in arten.iter().copied() {
-        let belegt: std::collections::HashSet<i32> = z.trupps.iter().map(|t| t.ziel_nr()).collect(); // Kern 120: Abwehr negativ
-        let Some(g) = z.gruppen.get_mut(&art) else { continue };
+        let belegt: std::collections::HashSet<i32> = st.trupps.iter().map(|t| t.ziel_nr()).collect(); // Kern 120: Abwehr negativ
+        let Some(g) = st.gruppen.get_mut(&art) else { continue };
         let frei = g.frei();
         // Kern 112 (Daniel 22.11.2026 16:07 "ein gegner kommt dazu (oder geht weg) - ODER unterstuetzung kommt dazu"): neu verteilt wird, sobald
         // sich die Lage aendert - wer frei ist, welche Ziele belegt sind, welche feindlichen Kaempfer es gibt -, sonst hoechstens alle
@@ -370,8 +475,7 @@ fn gruppe_takt(z: &mut Zustand, tick: i32) {
         lage.extend(b);
         lage.push(-2);
         let sp = g.spieler;
-        let mut feinde: Vec<i32> = z
-            .welt
+        let mut feinde: Vec<i32> = welt
             .einheiten
             .iter()
             .filter(|e| e.besitzer as i32 != sp && e.besitzer > 0 && e.leben > 0)
@@ -380,64 +484,62 @@ fn gruppe_takt(z: &mut Zustand, tick: i32) {
             .collect();
         feinde.sort_unstable();
         lage.extend(feinde);
-        let gleich = z.verteil_lage.get(&art) == Some(&lage);
-        if gleich && z.verteilt.get(&art).is_some_and(|t| tick - t < g.werte.neu_nach) {
+        let gleich = st.verteil_lage.get(&art) == Some(&lage);
+        if gleich && st.verteilt.get(&art).is_some_and(|t| tick - t < g.werte.neu_nach) {
             continue;
         }
-        z.verteilt.insert(art, tick);
-        z.verteil_lage.insert(art, lage);
+        st.verteilt.insert(art, tick);
+        st.verteil_lage.insert(art, lage);
         let t0 = Instant::now();
-        let (neu, log, planungen, offen) = g.verteilen(&z.welt, &karte, &frei, &belegt, VERTEILEN_BUDGET, tick);
+        let (neu, log, planungen, offen) = g.verteilen(welt, &karte, &frei, &belegt, VERTEILEN_BUDGET, tick);
         for zeile in log {
-            schreibe(&format!("gruppe tick {}: {} [Art {}]", tick, zeile, art));
+            erg.zeilen.push(format!("gruppe tick {}: {} [Art {}]", tick, zeile, art));
         }
         // Kern 89: der Bedarf geht jedes Mal in die Datei (auch ohne freie Mitglieder - dann ist er am groessten)
         if let Err(e) = std::fs::write(gruppe_bedarf_pfad(art), format!("offen {}\ntick {}\n", offen, tick)) {
-            schreibe(&format!("gruppe tick {}: FEHLER Bedarf nicht geschrieben: {} [Art {}]", tick, e, art));
+            erg.zeilen.push(format!("gruppe tick {}: FEHLER Bedarf nicht geschrieben: {} [Art {}]", tick, e, art));
         }
         if !frei.is_empty() || !neu.is_empty() || offen > 0 {
-            schreibe(&format!("gruppe tick {}: Verteilung - {} frei, {} Truppen neu, {} Planungen, offen {}, {} us [Art {}]", tick, frei.len(),
+            erg.zeilen.push(format!("gruppe tick {}: Verteilung - {} frei, {} Truppen neu, {} Planungen, offen {}, {} us [Art {}]", tick, frei.len(),
                               neu.len(), planungen, offen, t0.elapsed().as_micros(), art));
         }
         for (ziel, mitglieder, _) in neu {
             // Kern 123: dieselbe Stelle wie die Probe im Verteiler (Abwehr bei negativer Nummer, Kern 120; Schuetzen-Gedaechtnis der Gruppe)
             let t = g.truppe_aus(ziel, mitglieder.iter().map(|m| m.0).collect());
-            z.trupps.push(t);
+            st.trupps.push(t);
         }
-        let ohne: std::collections::HashSet<i32> = z.trupps.iter().filter(|t| t.typ == art).flat_map(|t| t.nur.iter().flatten().copied()).collect();
-        if let Some(g) = z.gruppen.get_mut(&art) {
+        let ohne: std::collections::HashSet<i32> = st.trupps.iter().filter(|t| t.typ == art).flat_map(|t| t.nur.iter().flatten().copied()).collect();
+        if let Some(g) = st.gruppen.get_mut(&art) {
             g.ohne = ohne;
         }
     }
     for art in arten {
-        let frei = vorgaenger_frei(&z.gruppen, art) && andere_bereit(&z.gruppen, art);
-        let Some(g) = z.gruppen.get_mut(&art) else { continue };
+        let frei = vorgaenger_frei(&st.gruppen, art) && andere_bereit(&st.gruppen, art);
+        let Some(g) = st.gruppen.get_mut(&art) else { continue };
         g.vorgaenger_frei = frei;
-        let Some((befehle, log)) = gruppe_geschuetzt(g, &z.welt, &karte, tick) else { continue };
+        let Some((befehle, log)) = gruppe_geschuetzt(g, welt, &karte, tick) else { continue };
         for zeile in log {
             // Kern 65: welche Gruppe - die Zeilen der Arten standen gemischt im Protokoll (Auswertung Lauf Rotkaeppchen 18.11.)
-            schreibe(&format!("{} [Art {}]", zeile, art));
+            erg.zeilen.push(format!("{} [Art {}]", zeile, art));
         }
         if let Some(grund) = g.halt_grund.take() {
-            halt_oder_melden(tick, &grund, art, g.werte.halt_nur_melden);
+            erg.halts.push((grund, art, g.werte.halt_nur_melden));
         }
         if g.gelernt {
             g.gelernt = false;
             let pfad = gruppe_eichung_pfad(art);
             match std::fs::write(&pfad, g.gelernt_text()) {
-                Ok(()) => schreibe(&format!("gruppe tick {}: gelernte Eichung fuer die naechste Partie nach {} [Art {}]", tick, pfad, art)),
-                Err(e) => schreibe(&format!("gruppe tick {}: FEHLER gelernte Eichung nicht geschrieben ({}): {} [Art {}]", tick, pfad, e, art)),
+                Ok(()) => erg.zeilen.push(format!("gruppe tick {}: gelernte Eichung fuer die naechste Partie nach {} [Art {}]", tick, pfad, art)),
+                Err(e) => erg.zeilen.push(format!("gruppe tick {}: FEHLER gelernte Eichung nicht geschrieben ({}): {} [Art {}]", tick, pfad, e, art)),
             }
         }
         if befehle.is_empty() {
             continue;
         }
         let wer = g.auftraggeber;
-        let buch = z.buch.get_or_insert_with(Buch::default);
-        for zeile in gruppe::absetzen(buch, &z.welt, &befehle, wer, tick) {
-            schreibe(&zeile);
-        }
+        erg.befehle.push((befehle, wer));
     }
+    erg
 }
 
 /// Kern 141, Waechter 4 (Daniel 22.11.2026 21:18 "ausserdem ruckelt das spiel", 21:24 "Ja, so bauen", 21:41 "mach doch lieber 100"): ein
@@ -746,6 +848,11 @@ fn ring_abarbeiten(z: &mut Zustand, tick: i32) {
             }
             haende::GEGNER_ERLAUBT => buch.erlauben(nr, a),
             bereit::BEREIT_GEBAEUDE | bereit::BEREIT_LAUF => z.bereit.get_or_insert_with(Default::default).setzen(art, nr, a, b, auftraggeber),
+            // Kern 159: rechnet der Faden, gehoeren ihm die Gruppen - der Befehl wartet und gilt, sobald er zurueck ist
+            gruppe::GRUPPE if z.faden.is_some() => {
+                z.gruppe_warte.push((nr, a, b, auftraggeber, tick));
+                1
+            }
             gruppe::GRUPPE => gruppe_setzen(&mut z.gruppen, nr, a, b, auftraggeber, tick),
             haende::WEGPUNKT | haende::DANACH_EINHEIT | haende::DANACH_GEBAEUDE => buch.anhaengen(nr, art, a, b, auftraggeber),
             haende::FOLGE_GEBAEUDE | haende::FOLGE_EINHEIT => buch.folge_setzen(nr, art, a, b),
@@ -881,7 +988,7 @@ fn takt(tick: i32, spieler: i32) -> i32 {
             ring_abarbeiten(&mut z, tick);
             ausweichen_takt(&mut z, tick);
             bereit_takt(&mut z, tick);
-            gruppe_takt(&mut z, tick);
+            gruppe_faden(&mut z, tick);
             haende_takt(&mut z, tick);
             leitung_schreiben(&mut z, tick);
             spur_takt(&mut z, tick);
@@ -901,6 +1008,8 @@ fn takt(tick: i32, spieler: i32) -> i32 {
             // Speertraeger an einen falschen Sammelpunkt): Gruppe und Bereitschaft gehoeren zur Partie wie Buch und Ring
             z.trupps.clear();
             z.verteilt.clear();
+            z.faden = None; // Kern 159: ein Ergebnis aus der alten Partie gilt nicht (der Faden endet von selbst)
+            z.gruppe_warte.clear();
             if !z.gruppen.is_empty() {
                 z.gruppen.clear();
                 schreibe(&format!("gruppe epoche {}: Gruppen der alten Partie geloescht", z.waechter.epoche));
@@ -948,11 +1057,11 @@ fn takt(tick: i32, spieler: i32) -> i32 {
         schreibe(&format!(
             "waechter tick {} version {} epoche {} neu {} pause {} wechsel {} keine_partie {} | aufrufe {} kern_us_mittel {:.1} \
              kern_us_max {:.1} | takte {} takt_ms_mittel {:.3} | welt_us {:.1} karte_us {:.1} einheiten {} gebaeude {} max {} | kern_einheiten {} \
-             auftraege_offen {}",
+             auftraege_offen {} | faden_runden {} faden_alter_max {}",
             tick, VERSION, w.epoche, w.neu, w.pause, w.wechsel, w.keine_partie, m.aufrufe, je_aufruf(m.kern_ns),
             m.kern_ns_max as f64 / 1000.0, m.takte, je_takt(m.takt_ns) / 1000.0, je_takt(m.welt_ns), je_takt(m.karte_ns),
             z.welt.einheiten.len(), z.welt.gebaeude.len(), z.welt.einheiten_max,
-            z.buch.as_ref().map_or(0, |b| b.eigene.len()), z.buch.as_ref().map_or(0, |b| b.offen_zahl())));
+            z.buch.as_ref().map_or(0, |b| b.eigene.len()), z.buch.as_ref().map_or(0, |b| b.offen_zahl()), m.faden_runden, m.faden_alter_max));
         if z.ausweichen.befehle > 0 || !z.ausweichen.leer() {
             schreibe(&format!("ausweichen tick {}: {} Trupps, Wegpunkte {}, am Ziel {}, festgelaufen {}", tick, z.ausweichen.zahl(),
                               z.ausweichen.befehle, z.ausweichen.fertig, z.ausweichen.fest));
@@ -964,12 +1073,12 @@ fn takt(tick: i32, spieler: i32) -> i32 {
     z.m.kern_ns += dauer;
     z.m.kern_ns_max = z.m.kern_ns_max.max(dauer);
     // Kern 141, Waechter 4: nur in einem laufenden Takt und nur, wenn eine Gruppe den Halt eingeschaltet hat (Werte-Zeile halt)
-    if neuer_takt && z.gruppen.values().any(|g| g.werte.halt) {
+    if neuer_takt && (z.gruppen.values().any(|g| g.werte.halt) || z.gruppen_schalter.0) {
         let tempo = unsafe { std::ptr::read_volatile(TEMPO_ADRESSE as *const i32) };
         if let Some(takt_ms) = rechenzeit_zu_lang(dauer, tempo) {
             let text = format!("RECHENZEIT {:.1} ms in einem Aufruf - ein Takt bei Tempo {} dauert {:.1} ms", dauer as f64 / 1.0e6, tempo, takt_ms);
             // Kern 143: im Messlauf (Werte-Zeile rechenzeit_nur_melden) nur die Zeile, kein Halt
-            if z.gruppen.values().any(|g| g.werte.rechenzeit_nur_melden) {
+            if z.gruppen.values().any(|g| g.werte.rechenzeit_nur_melden) || z.gruppen_schalter.1 {
                 schreibe(&format!("rechenzeit tick {}: {}", tick, text));
             } else {
                 anhalten(tick, &text, 0);

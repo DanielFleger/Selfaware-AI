@@ -991,3 +991,30 @@ Takt 3938 vom Fernkampf-Teil den Stand (207, 133) "in Gefahr, erzwungen", Ziel w
 getroffen ab 4297-4368 von Armbrust/Bogen (Art 23/22) und Arbeitern (Art 3); 166 war ab 4298 im Nahkampf mit Arbeiter 209 und der
 Laufbefehl zum Stand wurde jeden Takt durchgesetzt. Ursache (Code gelesen, fern_takt): Zielwahl nur nach Wert je Weg, ohne eigenen Verlust.
 Vorschlag Ruckeln: Rechenthread - Plaene und Verteiler auf einem eigenen Faden mit Kopie der Welt; der Spieltakt liest nur und setzt fertige Befehle.
+
+### Kern 159 - Plan: Rechenfaden (23.11. 22:33, Daniel 22:32 "Ja, so bauen")
+
+Ziel: der Spieltakt wartet nie auf Plaene. Messung danach: >= 95 Takte/s bei Tempo 100 (Takt-Zaehlung 10 s), kern_us_max < 10 ms.
+Aufbau (lib.rs, welt.rs):
+1. gruppe_takt wird geteilt: gruppe_rechnen(stand, welt, tick) -> Ergebnis {Zeilen, Halts, Befehle je Auftraggeber} rechnet Truppen, Verteiler
+   und Gruppen OHNE Buch und ohne Protokoll; gruppe_anwenden(z, ergebnis) schreibt Zeilen, haelt/meldet, setzt Befehle ins Buch (aktuelle Welt).
+2. Im Spiel: ist kein Faden unterwegs, nimmt der Takt den Gruppen-Stand (gruppen, trupps, verteilt, verteil_lage) aus dem Zustand, kopiert die
+   Welt (ohne Grabenkarte) und startet einen Faden; ist er fertig, kommt der Stand zurueck und das Ergebnis wird angewandt.
+3. Waehrend der Faden rechnet: Gruppen-Befehle aus Python (GRUPPE) warten in einer Liste und werden nach der Rueckkehr gesetzt; ein
+   Partiewechsel verwirft das Ergebnis (Epoche); die Schalter halt/rechenzeit_nur_melden werden gemerkt.
+4. Tests rufen weiter den gleichen Weg ohne Faden (gruppe_takt = rechnen + anwenden im selben Takt).
+Folgen (bewusst): Befehle und Halts kommen so viele Takte spaeter, wie der Faden rechnet (gemessen bisher 40-1.200 ms = 4-120 Takte bei Tempo 100);
+die Karte liest der Faden live aus dem Spielspeicher, waehrend das Spiel weiterlaeuft.
+Nicht angefasst: Python-Lenker, Buch/Haende, andere Kern-Teile (Beschuss, Feuer, Ausweichen, Bereit, Spur).
+
+### Kern 159 - Rechenfaden gebaut und in der laufenden 1v2-Partie geladen (23.11. 22:37)
+
+Gebaut wie im Plan oben (gruppe_rechnen / gruppe_anwenden / gruppe_faden, Welt::kopie, Warteliste fuer GRUPPE-Befehle, Epoche verwirft).
+Tests: cargo test 181 bestanden, 4 uebersprungen; kopie_fuer_den_rechenfaden_kern159 mit Gegenprobe (Kopie ohne Bodenfeuer -> rot). Der Faden
+selbst ist ohne Spiel nicht testbar (die Karte liest den Spielspeicher) - geprueft im Spiel:
+Gemessen in der laufenden Partie (Takt-Zaehlung ueber je 10 s, shc.zustand): Kern 158 17,8 Takte/s -> Kern 159 97,8 Takte/s bei Tempowert 100.
+Waechter-Zeilen des Kerns danach: kern_us_mittel 984-1.063 us, kern_us_max 15.207-16.310 us, takt_ms_mittel 10,1; im Faden 279 Plaene,
+151 Verteilungen, 640 Befehle, 0 FEHLER (Protokoll ab "KERN laden: geladen samurai_kern_159").
+OFFEN: faden_alter_max 131-170 Takte - ein Ergebnis kommt bis 1,7 s nach seinem Takt an (der Verteiler rechnet weiter bis 0,6 s je Aufruf);
+Spitzen bis 16 ms im Spieltakt (Quelle nicht gemessen).
+Tempo: Wer den Tempowert auf 200 setzte, ist weiter NICHT gefunden.
