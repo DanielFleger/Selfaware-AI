@@ -185,6 +185,12 @@ pub struct Werte {
     /// Kern 59 (Daniel 23:47 "Ja, bauen" - Tausch-Rechnung): Goldpreis je Einheitenart (aus dem Spiel gelesen, gruppenplan.werte_text) und
     /// die eigene Art der Gruppe; ohne beide zaehlen getoetete Gegner nichts
     pub gold: HashMap<i32, f64>,
+    /// Kern 160 (Daniel 23.11.2026 22:50 "hatte er holz zum tragen besonders early game ist das viel mehr wert", 23:05 "Ja, weiter so"): je
+    /// Arbeiterart Preis je getragenem Stueck und Fluss in Gold je Takt (baukasten/wert.py aus dem Arbeiter-Modell)
+    pub arbeiter_wert: HashMap<i32, (f64, f64)>,
+    /// Kern 160: Takte bis zum Ersatz eines getoeteten Arbeiters und Aufschlag frueher Ware (frueh, skala) - eigene Startwerte, Regler
+    pub ersatz_takte: f64,
+    pub frueh: (f64, f64),
     pub eigen: i32,
     /// Kern 60: Wert je Gebaeudeart in Gold (data/research/gebaeude_werte_gold.json, Vorschlag mit Daniels Freigabe 18.11. 00:06) - nur
     /// Arten mit Wert sind Ziele nach dem Hauptziel
@@ -287,6 +293,15 @@ pub struct Werte {
 
 impl Werte {
     /// Goldpreis eines Mitglieds der Gruppe (0 = unbekannt)
+    /// Kern 160 (wie baukasten/wert.py): Wert eines feindlichen Arbeiters jetzt - getragene Ware + Fluss bis zum Ersatz, mal Aufschlag fuer fruehe
+    /// Ware, der mit der geschaetzten Ersatzkraft des Gegners (Gold) faellt. None fuer Arten ohne Messung
+    pub fn wert_arbeiter(&self, typ: i32, ladung: f64, ersatzkraft: f64) -> Option<f64> {
+        let (preis, fluss) = *self.arbeiter_wert.get(&typ)?;
+        let (frueh, skala) = self.frueh;
+        let gewicht = 1.0 + frueh / (1.0 + ersatzkraft.max(0.0) / skala.max(1.0));
+        Some((ladung.max(0.0) * preis + fluss * self.ersatz_takte) * gewicht)
+    }
+
     pub fn gold_eigen(&self) -> f64 {
         self.gold.get(&self.eigen).copied().unwrap_or(0.0)
     }
@@ -355,6 +370,11 @@ impl Werte {
                 "gold" => {
                     w.gold.insert(f(1)? as i32, f(2)?);
                 }
+                "arbeiter_wert" => {
+                    w.arbeiter_wert.insert(f(1)? as i32, (f(2)?, f(3)?));
+                }
+                "ersatz_takte" => w.ersatz_takte = f(1)?,
+                "frueh" => w.frueh = (f(1)?, f(2)?),
                 "eigen" => w.eigen = f(1)? as i32,
                 "brand" => w.brand = f(1)?,
                 "sicht" => w.sicht = f(1)?,
@@ -2330,6 +2350,15 @@ impl Gruppe {
                            auftrag: &mut HashMap<i32, (i32, (i32, i32), i32)>, werte: &Werte, karte: &K, lage: &Lage, welt: &Welt, spieler: i32,
                            alle: &[(i32, (i32, i32), f64)], tick: i32, log: &mut Vec<String>) -> (Befehle, f64) {
         let mut r = Rechner::neu(karte, werte, lage, spieler);
+        // Kern 160: geschaetzte Ersatzkraft des Gegners - was seine gesehenen Arbeiter bis jetzt erwirtschaftet haben koennen (Fluss x Takt);
+        // echtes Gegnergold ist verborgen (FAIRNESS R3/F4)
+        let ersatzkraft: f64 = welt
+            .einheiten
+            .iter()
+            .filter(|e| e.besitzer as i32 != spieler && e.besitzer > 0 && e.leben > 0)
+            .filter_map(|e| werte.arbeiter_wert.get(&(e.typ as i32)).map(|w| w.1))
+            .sum::<f64>()
+            * tick.max(0) as f64;
         let mut erwartet = 0.0; // Kern 124: Schaden der Wege zum Stand
         let luft = |a: (i32, i32), b: (i32, i32)| (((a.0 - b.0).pow(2) + (a.1 - b.1).pow(2)) as f64).sqrt();
         let haus: HashMap<i32, i32> = welt.gebaeude.iter().map(|g| (g.nr, g.typ as i32)).collect();
@@ -2344,6 +2373,8 @@ impl Gruppe {
                 } else {
                     match werte.gold.get(&t) {
                         Some(&g) if g > 0.0 => g,
+                        // Kern 160: ein Arbeiter ist wert, was er traegt und bis zu seinem Ersatz liefern wuerde (Arbeiter-Modell)
+                        _ if werte.wert_arbeiter(t, e.ladung as f64, ersatzkraft).is_some() => werte.wert_arbeiter(t, e.ladung as f64, ersatzkraft).unwrap_or(0.0),
                         _ if e.arbeitsplatz > 0 => haus.get(&(e.arbeitsplatz as i32)).and_then(|ht| werte.wert_gebaeude.get(ht)).copied().unwrap_or(0.0),
                         _ => 0.0,
                     }
@@ -7690,5 +7721,18 @@ nah_reichweite 25
         assert!(!Werte::lesen(&werte_text()).unwrap().halt_nur_melden);
         assert!(Werte::lesen(&(werte_text() + "halt_nur_melden 1
 ")).unwrap().halt_nur_melden);
+    }
+
+    /// Kern 160: ein Holzfaeller mit 18 Holz ist mehr wert als ohne; frueh (Ersatzkraft 0) mehr als spaet; ohne Werte-Zeile kein Arbeiterwert
+    #[test]
+    fn arbeiter_wert_aus_ladung_und_fluss_kern160() {
+        let w = Werte::lesen(&(werte_text() + "arbeiter_wert 3 1 0.004595\nersatz_takte 1500\nfrueh 2 500\n")).unwrap();
+        let ohne = w.wert_arbeiter(3, 0.0, 0.0).unwrap();
+        let mit = w.wert_arbeiter(3, 18.0, 0.0).unwrap();
+        assert!((mit - ohne - 18.0 * 3.0).abs() < 1e-9, "18 Holz zu 1 Gold, Aufschlag 3 frueh: {} -> {}", ohne, mit);
+        assert!((ohne - 0.004595 * 1500.0 * 3.0).abs() < 1e-9);
+        let spaet = w.wert_arbeiter(3, 18.0, 100000.0).unwrap();
+        assert!(spaet < mit / 2.5, "spaet zaehlt viel weniger: {} vs {}", spaet, mit);
+        assert!(w.wert_arbeiter(7, 0.0, 0.0).is_none(), "Art ohne Messung");
     }
 }

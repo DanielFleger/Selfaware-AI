@@ -32,3 +32,12 @@ def test_kornspeicher_nur_aus_gesehenem():
     assert W.vorrat_geschaetzt(gesehen) == {"apfel": 6}
     assert W.wert_lager(gesehen) == pytest.approx(6 * 3 * W.gewicht(0))
     assert W.vorrat_geschaetzt([("apfel", -5)]) == {"apfel": 0}, "nie weniger als nichts"
+
+
+def test_werte_zeilen_fuer_den_kern_kern160():
+    # Kern 160: jede gemessene Arbeiterart geht mit Preis je Stueck und Fluss je Takt an den Kern, dazu Ersatzzeit und Aufschlag frueh
+    from selfaware.baukasten import gruppenplan as GP
+
+    zeilen = GP.werte_text(22).splitlines()
+    assert "arbeiter_wert 3 1 %g" % W.fluss_je_takt(3) in zeilen
+    assert "ersatz_takte %g" % W.ERSATZ_TAKTE in zeilen and "frueh %g %g" % (W.FRUEH, W.FRUEH_SKALA) in zeilen

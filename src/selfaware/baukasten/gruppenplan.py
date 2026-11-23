@@ -649,4 +649,12 @@ def werte_text(typ=24, wissen=None):
             z.append(
                 "wert_gebaeude %d %g" % (gt, gebaeude_wert(gt))
             )  # Kern 60: Tausch-Wert des Gebaeudes
+    # Kern 160 (Daniel 23.11.2026 22:50-23:05): Arbeiter nach dem Arbeiter-Modell (baukasten/wert.py) - Preis je Stueck, Fluss je Takt;
+    # Ersatzzeit und Aufschlag frueh sind eigene Startwerte (Regler)
+    from selfaware.baukasten import wert as WE
+    from selfaware.strategy.bilanz import PREIS as _PREIS
+
+    for at, a in sorted(WE.ARTEN.items()):
+        z.append("arbeiter_wert %d %g %g" % (at, _PREIS.get(a["ware"], 0), WE.fluss_je_takt(at)))
+    z += ["ersatz_takte %g" % WE.ERSATZ_TAKTE, "frueh %g %g" % (WE.FRUEH, WE.FRUEH_SKALA)]
     return "\n".join(z) + "\n"
