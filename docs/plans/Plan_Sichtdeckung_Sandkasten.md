@@ -866,3 +866,19 @@ Daniel 23.11.2026 21:41 "Ja, bauen und messen". Zeile "gruppe tick T: Menge Nahk
 weg: [nr (Art, alt -> jetzt, Felder, Wegplan) | nicht mehr in der Lage]" bei jedem neuen Plan, wenn sich die Menge geaendert hat. Kein
 Verhalten geaendert. Test neuer_plan_nennt_die_nahkaempfer_die_kamen_und_gingen_kern153, Negativlaeufe N1/N2 (kern153_negativ.py);
 cargo test 175 bestanden, 4 uebersprungen. samurai_kern_153.dll im Modulordner.
+
+### Messlauf 144 (Kern 153, 23.11. 21:45) - Halt Takt 2731 PLAN FLATTERT; der Ausloeser hat jetzt einen Namen
+
+Belege: data/research/sichtformel_20261122/messlauf144_{kernlog,spur,pfad}.txt (ab Byte 197579607 / 571416392 / 211511).
+Bis zum Halt 117 Plaene, 55 davon "Nahkaempfer in der Naehe"; 63 Zeilen "Menge Nahkaempfer". Gezaehlt je Zeile (python ueber die 63 Zeilen):
+- 20 Zeilen: eine Einheit "nicht mehr in der Lage - tot oder nicht sichtbar";
+- 18 Zeilen: dieselbe Einheit ist hoechstens 3 Takte spaeter wieder da (Beispiel Truppe 91: Assassine 241, Art 73, 44-46 Felder weit,
+  weg bei Takt 2709, wieder da bei Takt 2710);
+- 17 Zeilen: ein Kaempfer kommt in die Naehe; 5: ein Arbeiter bleibt stehen oder kommt in die Naehe; 3: ein Arbeiter geht los
+  (bekommt Wegplan, Kern 151 nimmt ihn heraus); 2: geht aus der Naehe.
+Also: 38 von 63 Zeilen sind Einheiten, die der Liste fuer 1 bis 3 Takte fehlen und wiederkommen - jedes Mal zwei Plaene (das Paar-Muster
+aus Messlauf 143). Fuer Schuetzen gibt es dagegen seit Kern 44/52 ein Gedaechtnis (gesehen, weg_nach Takte); fuer Nahkaempfer nicht.
+Nebenbefund: Arbeiter am Arbeitsplatz neben der Einheit (Art 7: 237, 249, 239, 5-7 Felder) loesen beim Stehenbleiben und beim Losgehen
+je einen Plan aus (8 Zeilen) - Folge von Kern 151.
+Vorschlag: Nahkaempfer bekommen dasselbe Gedaechtnis wie Schuetzen (fehlt einer weniger als weg_nach Takte, zaehlt er mit seinem letzten
+Stand weiter). Danach: Arbeiter loesen nur aus, wenn sie in Reichweite kommen (Ort oder Weg), nicht beim Stehenbleiben/Losgehen ausserhalb.
