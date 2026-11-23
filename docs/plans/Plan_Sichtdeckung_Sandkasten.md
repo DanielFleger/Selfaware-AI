@@ -787,3 +787,20 @@ Grenzen: eine Figur, die erst kurz vor der Ankunft erscheint, zaehlt erst nach 5
 wird nicht gemieden; der Stand am Zielgebaeude ist nicht geprueft.
 Vorhersage naechster Messlauf: kein Halt KEIN FORTSCHRITT am Sammelpunkt (279, 216) wegen Figur 308; Zeile "Sammelpunkt ... liegt jetzt in
 Gefahr - neu" fuer die Truppe an Gebaeude 88 nach Takt 2395. Widerlegt, wenn wieder eine Einheit am Sammelpunkt in einen Kampf geraet.
+
+### Messlauf 141 (Kern 150, 23.11. 20:41) - Halt Takt 2795: ZIEL SPRINGT, weil alle rund 10 Takte neu geplant wird
+
+Belege: data/research/sichtformel_20261122/messlauf141_{kernlog,spur,pfad}.txt (ab Byte 196801051 / 569540010 / 80883).
+Halt: "ZIEL SPRINGT Einheit 219: (286, 260) <-> (263, 237) [Art 24]".
+Gemessen (grep/awk ueber messlauf141_kernlog.txt und _spur.txt):
+- Truppe 91 (Einheit 219, Ziel Gebaeude 91) plante von Takt 2699 bis 2795 zehnmal neu: 7-mal "Nahkaempfer in der Naehe", 3-mal "Arbeiter
+  auf dem Weg" (240, 241, 240). Bei Takt 2729 stand im Umkreis nur Arbeiter 240 (Art 7, Arbeitsplatz 78) bei (268, 231).
+- Jeder Plan gab eine etwas andere Wegkette: erster Wegpunkt mal nah ((259..263, 237..239)), mal fern ((279..287, 257..261)). Die Einheit
+  ging dabei stetig weiter ((263, 229) -> (267, 236), ein Feld je 12 Takte) - sie pendelte nicht, nur ihr Laufziel wechselte.
+- Ganzer Lauf: 206 Plaene bis Takt 2795, davon 113 "Nahkaempfer in der Naehe", 28 "Feind gezogen", 14 "Arbeiter auf dem Weg"; 293 lange Aufrufe.
+Kern 150: die Regel griff einmal wie vorhergesagt - Figur 306 (Art 9) erschien Takt 2265 bei (280, 213), Takt 2315 "Sammelpunkt (280, 214)
+liegt jetzt in Gefahr - neu (272, 221)". Kein Halt KEIN FORTSCHRITT mehr; der Lauf kam 258 Takte weiter als Messlauf 140.
+Trotzdem schlug Speertraeger 215 auf Figuren ein: 284 (Takt 1874-1992, 98 Trefferzeilen, im Vorbeilaufen bei (278, 211)) und 306 (Takt
+2346-2444, 99 Trefferzeilen, stehend bei (279, 211)) - die bekannte Grenze (Figur am Weg / am Standplatz wird nicht gemieden). 215 verlor nichts.
+Kern 149: kein Halt UNERWARTETER SCHADEN; Einheit 216 verlor 600 Leben (12500 -> 11900), Ursache nicht untersucht.
+Offen (Vorschlag): fuer Arbeiter mit gelesenem Wegplan nur neu planen, wenn sich ihr Wegplan aendert - nicht bei jedem Schritt.
