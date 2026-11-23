@@ -882,3 +882,17 @@ Nebenbefund: Arbeiter am Arbeitsplatz neben der Einheit (Art 7: 237, 249, 239, 5
 je einen Plan aus (8 Zeilen) - Folge von Kern 151.
 Vorschlag: Nahkaempfer bekommen dasselbe Gedaechtnis wie Schuetzen (fehlt einer weniger als weg_nach Takte, zaehlt er mit seinem letzten
 Stand weiter). Danach: Arbeiter loesen nur aus, wenn sie in Reichweite kommen (Ort oder Weg), nicht beim Stehenbleiben/Losgehen ausserhalb.
+
+### Blindes Auge - Kern 154, nur Messung (23.11. 21:51); nicht im Spiel gelaufen
+
+Daniel 23.11.2026 21:46 "sind sie tot/werden neu rekrutiert oder geht es um ein blindes auge?", 21:48 "Ja, am Auge beheben".
+Belegt: Assassine 241 (Messlauf 144) steht laut Spur seit Takt 1452 unveraendert bei (217, 265), Leben 12500, Kennung 34279; zwischen Takt
+2660 und 2731 keine Spurzeile. Sie fehlte der Lage des Planers bei Takt 2709 und war bei 2710 wieder da. Nicht tot, nicht neu - blindes Auge.
+Welt.lesen ueberspringt einen Platz bei Art <= 0, logicalState (+0x8C) == 0 oder dying (+672) != 0; der Planer nimmt zusaetzlich nur
+Zustand (+704) != 0. Welches davon einen Takt umspringt, ist NICHT gemessen. Bekannt seit Kern 41 (17.11.: 66.471-mal in Probe 33).
+Kern 154 schreibt je ausgelassener Einheit, die im Takt davor da war, eine Zeile nach ucp/villagestudio/samurai_auge.log:
+"takt nr art_vorher art logik stirbt zustand leben plaetze" (auch: Platz oberhalb der Plaetze-Zahl; Zustand 0 bei Einheit in der Liste).
+Kein Verhalten geaendert. Test war_da_findet_nur_einheiten_des_letzten_lesens_kern154; cargo test 176 bestanden, 4 uebersprungen.
+Das Lesen selbst (unsafe, Spielspeicher) ist NICHT durch einen Test gedeckt - geprueft wird es erst im Messlauf.
+Totschlagtest vorab: Die Messung taugt nur, wenn samurai_auge.log fuer die Takte Zeilen hat, an denen "Menge Nahkaempfer ... nicht mehr
+in der Lage" im Kern-Protokoll steht. Steht dort nichts, liegt das Verschwinden nicht im Lesen, sondern dahinter (Lage / Planer).

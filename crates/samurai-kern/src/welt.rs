@@ -243,6 +243,30 @@ pub struct GrabenAenderung {
     pub ausgehoben: usize,
 }
 
+/// Kern 154: eine Einheit, die das Lesen in diesem Takt auslaesst, obwohl sie im Takt davor in der Liste stand
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Blind {
+    pub nr: i32,
+    /// Art beim letzten Lesen
+    pub art_vorher: i16,
+    /// unitType (+0x8E) jetzt - das Lesen ueberspringt bei <= 0
+    pub art: i16,
+    /// logicalState (+0x8C) jetzt - das Lesen ueberspringt bei 0
+    pub logik: i16,
+    /// dying (+672) jetzt - das Lesen ueberspringt bei != 0
+    pub stirbt: i16,
+    /// state.generic (+704) und Leben (+968) jetzt
+    pub zustand: i16,
+    pub leben: i32,
+    /// Zahl der Einheiten-Plaetze (UNITS_STATE) jetzt - liegt die Nummer darueber, hat das Lesen den Platz gar nicht angesehen
+    pub plaetze: i32,
+}
+
+/// Kern 154: stand die Nummer beim letzten Lesen in der Liste? Dann ihre Art von damals
+pub fn war_da(vorher: &[(i32, i16)], nr: i32) -> Option<i16> {
+    vorher.binary_search_by_key(&nr, |v| v.0).ok().map(|i| vorher[i].1)
+}
+
 pub struct Welt {
     pub einheiten: Vec<Einheit>,
     pub gebaeude: Vec<Gebaeude>,
@@ -253,6 +277,14 @@ pub struct Welt {
     pub boden: Vec<(i32, i32)>,
     /// Kern 148: je nicht steuerbarer Einheit (Arbeiter) die Felder, die sie nach ihrem Wegplan noch betritt (Nummer, Felder)
     pub wege: Vec<(i32, Vec<(i32, i32)>)>,
+    /// Kern 154, nur Messung (Messlauf 144: Assassine 241 fehlte der Liste bei Takt 2709 und war bei 2710 wieder da, im Spiel unveraendert;
+    /// Kern 41: 66.471-mal in Probe 33; Daniel 23.11.2026 21:48 "Ja, am Auge beheben"): Einheiten, die beim letzten Lesen in der Liste
+    /// standen und jetzt uebersprungen wurden - mit den drei Merkmalen, an denen das Lesen eine Einheit auslaesst, im Augenblick des Lesens
+    pub blind: Vec<Blind>,
+    /// Kern 154: Nummer und Art der Einheiten des letzten Lesens (aufsteigend)
+    vorher: Vec<(i32, i16)>,
+    /// Kern 154: Nummer und Zustand (state.generic) der Einheiten des letzten Lesens (aufsteigend)
+    vorher_zustand: Vec<(i32, i16)>,
     /// je Feld: Bit 0 geplant, Bit 1 ausgehoben (Stand des letzten Takts); leer = noch keine Aufnahme in dieser Epoche
     graben: Vec<u8>,
     /// Kopie der ganzen Kartenschicht vom letzten Takt (Version 13: einziger Lesepfad der Grabenwache)
@@ -262,7 +294,7 @@ pub struct Welt {
 
 impl Welt {
     pub const fn neu() -> Self {
-        Welt { einheiten: Vec::new(), gebaeude: Vec::new(), trupps: Vec::new(), geschosse: Vec::new(), einheiten_max: 0, boden: Vec::new(), wege: Vec::new(),
+        Welt { einheiten: Vec::new(), gebaeude: Vec::new(), trupps: Vec::new(), geschosse: Vec::new(), einheiten_max: 0, boden: Vec::new(), wege: Vec::new(), blind: Vec::new(), vorher: Vec::new(), vorher_zustand: Vec::new(),
                graben: Vec::new(), roh: Vec::new(), roh_neu: Vec::new() }
     }
 
@@ -280,10 +312,15 @@ impl Welt {
         self.geschosse.clear();
         unsafe {
             self.einheiten_max = i32_bei(UNITS_STATE);
+            self.blind.clear();
             for i in 1..=self.einheiten_max.clamp(0, UNIT_LETZTER) {
                 let u = UNITS + i as usize * UNIT_GROESSE;
                 let typ = i16_bei(u + 0x8E);
                 if typ <= 0 || i16_bei(u + 0x8C) == 0 || i16_bei(u + 672) != 0 {
+                    if let Some(art_vorher) = war_da(&self.vorher, i) {
+                        self.blind.push(Blind { nr: i, art_vorher, art: typ, logik: i16_bei(u + 0x8C), stirbt: i16_bei(u + 672), zustand: i16_bei(u + 704),
+                                                leben: i32_bei(u + 968), plaetze: self.einheiten_max });
+                    }
                     continue;
                 }
                 if (0..80).contains(&typ) && i32_bei(STEUERBAR + typ as usize * 4) == 0 {
@@ -357,6 +394,23 @@ impl Welt {
                     gebiet: crate::wege::gebiet(i16_bei(u + 0xB6) as i32 / 8, i16_bei(u + 0xB8) as i32 / 8) as i16,
                 });
             }
+            // Kern 154: Plaetze oberhalb der Zahl sieht die Schleife gar nicht an - auch die werden gemeldet
+            for &(nr, art_vorher) in self.vorher.iter().filter(|v| v.0 > self.einheiten_max.clamp(0, UNIT_LETZTER)) {
+                let u = UNITS + nr as usize * UNIT_GROESSE;
+                self.blind.push(Blind { nr, art_vorher, art: i16_bei(u + 0x8E), logik: i16_bei(u + 0x8C), stirbt: i16_bei(u + 672), zustand: i16_bei(u + 704),
+                                        leben: i32_bei(u + 968), plaetze: self.einheiten_max });
+            }
+            // zweiter Weg, auf dem eine Einheit der Lage des Planers fehlt: sie steht in der Liste, aber ihr Zustand ist 0 (der Planer nimmt
+            // nur Zustand != 0) - gemeldet, wenn er beim letzten Lesen nicht 0 war. Kennzeichen in der Zeile: logik != 0 und stirbt == 0
+            for e in self.einheiten.iter().filter(|e| e.zustand == 0) {
+                if war_da(&self.vorher_zustand, e.nr).is_some_and(|z| z != 0) {
+                    let u = UNITS + e.nr as usize * UNIT_GROESSE;
+                    self.blind.push(Blind { nr: e.nr, art_vorher: e.typ, art: e.typ, logik: i16_bei(u + 0x8C), stirbt: i16_bei(u + 672), zustand: 0, leben: e.leben,
+                                            plaetze: self.einheiten_max });
+                }
+            }
+            self.vorher = self.einheiten.iter().map(|e| (e.nr, e.typ)).collect();
+            self.vorher_zustand = self.einheiten.iter().map(|e| (e.nr, e.zustand)).collect();
             let anz = i32_bei(GEBAEUDE + 8);
             if (2..=4000).contains(&anz) {
                 for i in 1..anz {
@@ -643,6 +697,14 @@ pub fn feld_xy_aus(zeilen: &[(i32, i32)], feld: usize) -> Option<(i32, i32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn war_da_findet_nur_einheiten_des_letzten_lesens_kern154() {
+        let vorher = [(3, 24i16), (7, 73), (240, 7)];
+        assert_eq!(war_da(&vorher, 7), Some(73));
+        assert_eq!(war_da(&vorher, 240), Some(7));
+        assert_eq!(war_da(&vorher, 8), None, "stand nicht in der Liste - kein Eintrag (sonst meldete jede leere Nummer)");
+    }
 
     #[test]
     fn weg_aus_plan_liest_halbbytes_im_uhrzeigersinn_kern148() {
