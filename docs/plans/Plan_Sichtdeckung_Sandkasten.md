@@ -1049,3 +1049,14 @@ Ursache: der Kern verteidigt nur eigene GEBAEUDE (Kern 120 Lage.bedrohung: feind
 den eigenen Lord zulaeuft, sieht keine Stelle. Hinweis Fairness: das Laufziel fremder Kaempfer (Takt 63.401 alle auf den Lord) darf der Kern
 nicht lesen (R3) - erkennbar ist der Anmarsch nur am Ort (ab ~63.700 innerhalb 60 Feldern, rund 16 s vor dem ersten Treffer bei Tempo 100).
 Lenker: KeyError 3 (erstes_spiel.py:2970) ab Takt 66.203 nach dem Tod - 52 Fehler-Runden, die Probe hielt an.
+
+### Was "lohnt" heisst - Daniel 23.11.2026 22:50 (Wortlaut im Gedaechtnis project_samurai_lohnt_wirtschaft) - Vorschlag Wertrechnung
+
+Heute (gruppenplan.gebaeude_wert, Kern 59/61): Ziel = fester Goldwert je Gebaeudeart, Einheit = Goldpreis; Tausch gegen Goldpreis der eigenen
+Toten. Daniels Massstab: kuerzeste Zeit zum Lord-Kill ueber das Wirtschaftsrennen - ein Ziel ist so viel wert, wie der Gegnerwirtschaft dadurch
+an Fluss fehlt, frueh mehr als spaet.
+Vorschlag (noch nicht gebaut): Wert eines Ziels = (a) Ware, die es gerade traegt oder lagert (Einheit.ladung; Kornspeicher-Inhalt), plus
+(b) Fluss je Takt, der bis zum Ersatz ausfaellt (Produktion des Gebaeudes bzw. des Arbeiters x Zeit bis Neubau/Ersatz), (c) gewichtet mit dem
+Wachstum der Wirtschaft (fruehe Ware zaehlt mehr). Eigene Verluste genauso: Preis der Einheit plus die Zeit, bis sie ersetzt ist.
+Angriff nur, wenn der Gegner mehr verliert als wir - und keiner, dessen Plan eigene Tote ohne diesen Gewinn sagt.
+Offene Fairness-Frage: Kornspeicher-Inhalt des Gegners lesen (ein Mensch sieht volle Kornspeicher am Bild) - vor dem Bau klaeren.
