@@ -27,6 +27,9 @@ FAELLE = [
     ("N4 Welle: Feinort zaehlt nicht", GRUPPE, "} else if d_fein < self.naeher_fein {", "} else if false && d_fein < self.naeher_fein {", T_WELLE),
     ("N5 Stufe falsch (8-11: Zuschlag 3 statt 4)", GRUPPE, "8..=11 => (4, 4),", "8..=11 => (3, 4),", T_ZEIT),
     ("N6 ohne Werte-Zeile hang trotzdem an", GRUPPE, "self.w.hang && self.w.zelle == 1", "self.w.zelle == 1", T_ZEIT),
+    ("N9 leichtes Bergab setzt den Zuschlag auf 0", GRUPPE, "let z = if (-3..=-1).contains(&r) { z_alt } else { z };", "let z = if (-3..=-1).contains(&r) { z_alt * 0 } else { z };", T_ZEIT),
+    ("N10 Merker HANG_AUS wird uebergangen", GRUPPE, "if self.karte.logik(c.0, c.1) & HANG_AUS != 0 {",
+     "if self.karte.logik(c.0, c.1) & HANG_AUS != 0 && false {", T_ZEIT),
     ("N7 Spur: Spalten ohne Werte", SPUR, "s.uid, hang[&nr].0, hang[&nr].1", "s.uid, hang[&nr].0 * 0, hang[&nr].1 * 0", T_SPUR),
 ]
 if len(sys.argv) > 3:

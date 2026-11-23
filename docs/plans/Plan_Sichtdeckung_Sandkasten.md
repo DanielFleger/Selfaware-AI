@@ -651,3 +651,15 @@ Speertraeger und Bogenschuetzen nachgemessen.
 Nicht gemessen / offen: Feinort im Spiel (nur aus dem Code gelesen); ob eine festhaengende Einheit im Spiel zittert; Hang-Laufzeit fuer
 Speertraeger, Sklaven, Bogenschuetzen; Gelaende-Zuschlaege (Bits 0x200000, 0x20000000, 0x40000000); Nahkampf-Zeit am Hang
 (laufkette_schaden, Zeile 1255) rechnet weiter eben.
+
+### Kern 147 - Nachtrag nach der eigenen Pruefung (23.11. 19:35)
+
+Der Pruefer liess sich wieder nicht starten (Sperre: "Es laufen schon 6 Helfer", in dieser Sitzung laeuft keiner) - eigene Pruefung,
+nicht unabhaengig. hang_stufe Zeile fuer Zeile gegen den abgelesenen Code (0052f7e0.json) gehalten; zwei Stellen der Regel fehlten im
+Nachbau und sind jetzt drin (hang_folge), beide nur aus dem Code, nicht gemessen:
+- 1 bis 3 Stufen bergab (Einheit hoeher als ihr Feld): das Spiel senkt nur die Hoehe und setzt das Tempo nicht neu - der Zuschlag von
+  vorher gilt weiter.
+- Felder mit dem LogicLayer-Merker 0x800000 (HANG_AUS): Grundtempo, die Hoehe der Einheit bleibt. Welche Felder ihn tragen, ist offen.
+Endstand: cargo test --release 168 bestanden (4 ausgelassen), pytest 1316 bestanden; Negativlaeufe N1-N10 alle rot (letzter Block in
+data/research/hangtempo_20261122/negativlauf_kern147.txt). samurai_kern_147.dll im Modulordner ist der Endstand; der fruehere Bau heisst
+samurai_kern_147.dll.zwischenstand-20261123-1927 (nie gelaufen).

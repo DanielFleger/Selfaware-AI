@@ -19,3 +19,16 @@ N5 Stufe falsch (8-11: Zuschlag 3 statt 4) | Test laufzeit_am_hang_nach_der_spie
 N6 ohne Werte-Zeile hang trotzdem an | Test laufzeit_am_hang_nach_der_spielregel_messlauf137_kern147 | gebaut: ja | test result: FAILED. 0 passed; 1 failed | assertion `left == right` failed: ohne die Werte-Zeile hang: eben gerechnet
 N7 Spur: Spalten ohne Werte | Test kennung_in_zeile_angreifer_und_neu_vergebene_nummer_kern71 | gebaut: ja | test result: FAILED. 0 passed; 1 failed | assertion failed: spur.takt(&welt,
 wiederhergestellt, alle Tests: test result: ok. 168 passed; 0 failed; 4 ignored; 0 measured; 0 filtered out; finished in 0.39s
+
+=== Kern 147 (23.11.2026 19:34): Negativlaeufe, je eine Aenderung zurueckgenommen (kern147_negativ.py) ===
+N1 Sammeln: Feinort zaehlt nicht | Test hang_ist_kein_stillstand_feinort_zaehlt_messlauf137_kern147 | gebaut: ja | test result: FAILED. 0 passed; 1 failed | Takt 52 Feinort (811, 804): Some("KEIN FORTSCHRITT Einheit 10 bei (100, 100) seit 50 Takten, Sammelpunkt (130, 202)")
+N8 Zittern um ein Achtelfeld zaehlt als Fortschritt | Test zittern_auf_der_stelle_haelt_an_kern147 | gebaut: ja | test result: FAILED. 0 passed; 1 failed | None
+N2 Folge: Zusatztakte 0 | Test laufzeit_am_hang_nach_der_spielregel_messlauf137_kern147 | gebaut: ja | test result: FAILED. 0 passed; 1 failed | assertion `left == right` failed: Takte nach der Spielregel
+N3 Wegsuche: Hang-Schritt 0 | Test wegsuche_nimmt_den_ebenen_umweg_statt_des_hangs_kern147 | gebaut: ja | test result: FAILED. 0 passed; 1 failed | mit hang: der ebene Umweg, 144 Takte - [(100, 100), (101, 100), (102, 100), (103, 100), (104, 100), (105, 100), (106, 100), (107, 100)] 264
+N4 Welle: Feinort zaehlt nicht | Test welle_am_hang_haengt_nicht_fest_feinort_zaehlt_kern147 | gebaut: ja | test result: FAILED. 0 passed; 1 failed | ["gruppe tick 25: BEFEHL ABGELEHNT - Einheit 10 bei (150, 150) nahm Auftrag { art: 17, a: 174, b: 174 } nicht an (Laufziel weiter (0, 0), Zustand 1)", "gruppe tick 25: Einheit 10 laeuft nach (0, 0) st
+N5 Stufe falsch (8-11: Zuschlag 3 statt 4) | Test laufzeit_am_hang_nach_der_spielregel_messlauf137_kern147 | gebaut: ja | test result: FAILED. 0 passed; 1 failed | assertion `left == right` failed: Zuschlag je Rueckstand; ab 17 springt die Hoehe
+N6 ohne Werte-Zeile hang trotzdem an | Test laufzeit_am_hang_nach_der_spielregel_messlauf137_kern147 | gebaut: ja | test result: FAILED. 0 passed; 1 failed | assertion `left == right` failed: ohne die Werte-Zeile hang: eben gerechnet
+N9 leichtes Bergab setzt den Zuschlag auf 0 | Test laufzeit_am_hang_nach_der_spielregel_messlauf137_kern147 | gebaut: ja | test result: FAILED. 0 passed; 1 failed | assertion `left == right` failed: bergab 1 bis 3: das alte Tempo gilt weiter
+N10 Merker HANG_AUS wird uebergangen | Test laufzeit_am_hang_nach_der_spielregel_messlauf137_kern147 | gebaut: ja | test result: FAILED. 0 passed; 1 failed | assertion `left == right` failed: Merker 0x800000: kein Zuschlag
+N7 Spur: Spalten ohne Werte | Test kennung_in_zeile_angreifer_und_neu_vergebene_nummer_kern71 | gebaut: ja | test result: FAILED. 0 passed; 1 failed | assertion failed: spur.takt(&welt,
+wiederhergestellt, alle Tests: test result: ok. 168 passed; 0 failed; 4 ignored; 0 measured; 0 filtered out; finished in 0.39s

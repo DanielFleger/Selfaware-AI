@@ -63,6 +63,10 @@ pub fn hang_stufe(r: i32) -> (i32, i32) {
     }
 }
 
+/// Kern 147: Merker der LogicLayer, bei dem calculateUnitMovementSpeed die Hoehenregel ueberspringt (uVar6 & 0x800000) - dort gilt das
+/// Grundtempo. Welche Felder ihn tragen, ist nicht gemessen
+pub const HANG_AUS: u32 = 0x0080_0000;
+
 /// Kern 147: Bewegungsschritte je Feld (der Ort einer Einheit zaehlt in Achtelfeldern) - ein Zuschlag z kostet je Feld 8 x z Takte
 pub const SCHRITTE_JE_FELD: f64 = 8.0;
 
@@ -1087,6 +1091,9 @@ impl<'a, K: Karte> Rechner<'a, K> {
         if !self.hang_an() {
             return 0.0;
         }
+        if self.karte.logik(nach.0, nach.1) & HANG_AUS != 0 {
+            return 0.0;
+        }
         SCHRITTE_JE_FELD * hang_stufe(self.karte.hoehe(nach.0, nach.1) - self.karte.hoehe(von.0, von.1)).0 as f64
     }
 
@@ -1098,10 +1105,20 @@ impl<'a, K: Karte> Rechner<'a, K> {
             return aus;
         }
         let mut u = self.karte.hoehe(zellen[0].0, zellen[0].1);
+        let mut z_alt = 0;
         for (k, c) in zellen.iter().enumerate().skip(1) {
-            let (z, dh) = hang_stufe(self.karte.hoehe(c.0, c.1) - u);
+            // Felder mit dem Merker HANG_AUS: das Spiel setzt das Grundtempo und laesst die Hoehe der Einheit, wie sie ist
+            if self.karte.logik(c.0, c.1) & HANG_AUS != 0 {
+                z_alt = 0;
+                continue;
+            }
+            let r = self.karte.hoehe(c.0, c.1) - u;
+            let (z, dh) = hang_stufe(r);
+            // 1 bis 3 Stufen bergab: das Spiel senkt nur die Hoehe und fasst das Tempo nicht an - der Zuschlag von vorher gilt weiter
+            let z = if (-3..=-1).contains(&r) { z_alt } else { z };
             aus[k] = SCHRITTE_JE_FELD * z as f64;
             u += dh;
+            z_alt = z;
         }
         aus
     }
@@ -7063,6 +7080,9 @@ nah_reichweite 25
             fn hoehe(&self, x: i32, y: i32) -> i32 {
                 *self.h.get(&(x, y)).unwrap_or(&8)
             }
+            fn logik(&self, x: i32, _y: i32) -> u32 {
+                if (110..=112).contains(&x) { HANG_AUS } else { 0 }
+            }
         }
         // Stufen der Regel
         assert_eq!([1, 3, 5, 9, 12, 16, 17].map(|r| hang_stufe(r).0), [0, 1, 3, 4, 5, 5, 0], "Zuschlag je Rueckstand; ab 17 springt die Hoehe");
@@ -7094,6 +7114,17 @@ nah_reichweite 25
         let l = lage(&mit);
         let r = Rechner::neu(&karte, &mit, &l, 2);
         assert_eq!(r.hang_folge(&zellen), vec![0.0, 0.0, 24.0, 32.0, 24.0, 32.0, 40.0, 0.0], "Zusatztakte je Feld (8 x Zuschlag)");
+        // leichtes Bergab (1 bis 3 Stufen unter der Hoehe der Einheit): das Spiel fasst das Tempo nicht an, der Zuschlag von vorher gilt
+        // weiter. Hoehen 8, 16, 16, 14, 14: Rueckstand 8 (Zuschlag 4, Einheit auf 12), 4 (3, auf 15), -1 (bleibt 3, auf 14), 0 (kein Zuschlag)
+        let karte2 = Hang { h: [8, 16, 16, 14, 14].iter().enumerate().map(|(i, h)| ((100 + i as i32, 100), *h)).collect() };
+        let r2 = Rechner::neu(&karte2, &mit, &l, 2);
+        let weg2: Vec<(i32, i32)> = (100..=104).map(|x| (x, 100)).collect();
+        assert_eq!(r2.hang_folge(&weg2), vec![0.0, 32.0, 24.0, 24.0, 0.0], "bergab 1 bis 3: das alte Tempo gilt weiter");
+        // ein Feld mit dem Merker HANG_AUS (hier x = 110 bis 112): Grundtempo, die Hoehe der Einheit bleibt
+        let karte3 = Hang { h: [(109, 8), (110, 20), (111, 20), (112, 20)].iter().map(|(x, h)| ((*x, 100), *h)).collect() };
+        let r3 = Rechner::neu(&karte3, &mit, &l, 2);
+        let weg3: Vec<(i32, i32)> = (109..=112).map(|x| (x, 100)).collect();
+        assert_eq!(r3.hang_folge(&weg3), vec![0.0, 0.0, 0.0, 0.0], "Merker 0x800000: kein Zuschlag");
     }
 
     /// Kern 147: die Wegsuche rechnet den Hang mit. Zwei Wege zum selben Ziel: gerade ueber den Hang aus Messlauf 137 (7 Schritte, 264
