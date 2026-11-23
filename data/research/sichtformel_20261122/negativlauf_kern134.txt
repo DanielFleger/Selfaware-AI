@@ -158,3 +158,8 @@ wiederhergestellt, alle Tests: test result: ok. 175 passed; 0 failed; 4 ignored;
 N1 Zustand 0 wird nicht ueberbrueckt | Test zustand_null_fuer_einen_takt_traegt_den_zustand_davor_kern155 | gebaut: ja | test result: FAILED. 0 passed; 1 failed | assertion `left == right` failed: ein Takt 0 nach 1 - weiter 1
 N2 die 0 wird beliebig lange ueberbrueckt | Test zustand_null_fuer_einen_takt_traegt_den_zustand_davor_kern155 | gebaut: ja | test result: FAILED. 0 passed; 1 failed | assertion `left == right` failed: zwei Takte 0 - die 0 gilt
 wiederhergestellt, alle Tests: test result: ok. 177 passed; 0 failed; 4 ignored; 0 measured; 0 filtered out; finished in 0.40s
+
+=== Kern 156 (23.11.2026 22:05): Negativlaeufe, je eine Aenderung zurueckgenommen (kern156_negativ.py) ===
+N1 Quelle des frueheren Laufziels wird nicht gemerkt | Test ziel_springt_nennt_beide_quellen_kern156 | gebaut: ja | test result: FAILED. 0 passed; 1 failed | ZIEL SPRINGT Einheit 213: (286, 278) <-> (288, 264) - (286, 278) von "Sammeln - neuer Weg zum Sammelpunkt", (288, 264) von "unbekannt"
+N2 Halt ohne Quellen | Test ziel_springt_nennt_beide_quellen_kern156 | gebaut: ja | test result: FAILED. 0 passed; 1 failed | ZIEL SPRINGT Einheit 213: (286, 278) <-> (288, 264)
+wiederhergestellt, alle Tests: test result: ok. 178 passed; 0 failed; 4 ignored; 0 measured; 0 filtered out; finished in 0.42s
