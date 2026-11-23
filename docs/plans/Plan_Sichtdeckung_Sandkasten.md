@@ -976,3 +976,18 @@ vorbeilaeuft, loest beim Ueberschreiten jedes Mal einen Plan aus, auch 50 Felder
 Vorschlag: dazu bei <= 50 Feldern wie bisher, weg erst bei mehr als 50 + neu_ab_feldern (8) - dieselbe Weite, ab der "Feind gezogen" zaehlt.
 Gemessen (python ueber die 60 Zeilen "Menge Nahkaempfer", Abstand je genannter Einheit, 5er-Stufen): 60 von 95 Nennungen liegen bei 50-54
 Feldern, also genau am Rand; 0-14 Felder: 14, 30-49: 18, ab 60: 3.
+
+### Ganze 1v2-Partie (Grumpy Neighbors, Kern 158) - Zwischenstand 23.11. 22:30: Ruckeln, Tempo, Bogenschuetzen
+
+Daniel 22:27 "Das spiel lagged hart und das ist nicht speed 100 bitte fixe beides", 22:27 "warum bogenschuetzen sich in den tod stuerzen", 22:28
+"erklaere am besten jede einheit so wie es bugged".
+Gemessen (Kern-Protokoll ab Byte 199023006, data/research/partie_1v2_20261123/kernlog_stand.txt, python ueber "Plan neu"/"Verteilung"):
+- Kern-Aufruf im Mittel 14-43 ms, Spitze 1.232 ms; Takt im Mittel 18-49 ms. Echte Geschwindigkeit 18,9 Takte/s (10,2 s gemessen, Takt 8434->8626).
+- Rechenzeit nach Quelle bis Takt ~6400: Verteilung Speertraeger 41,0 s in 150 Aufrufen (273 ms je Aufruf, bis 40 Planungen mit je einer
+  Probe-Truppe), Plaene der Speertraeger-Gruppe 7,7 s (85 ms je Plan), Truppen 7,3 s (41 ms je Plan).
+- Tempowert im Speicher 200 (Lenker meldet "Tempo 100 durchgehend"); 22:31 von Hand auf 100 gesetzt ("TEMPO: 200 -> 100"). Wer 200 setzte: NICHT gefunden.
+Bogenschuetzen (Spieler 3, Art 22; Spur): 168 tot 5064, 165 tot 5316, 166 tot 5450; 167 und 169 leben (0 Treffer). Alle drei Toten bekamen ab
+Takt 3938 vom Fernkampf-Teil den Stand (207, 133) "in Gefahr, erzwungen", Ziel wechselnd Lord 4 (Wert 1990) / Arbeiter 177 / Assassine 230;
+getroffen ab 4297-4368 von Armbrust/Bogen (Art 23/22) und Arbeitern (Art 3); 166 war ab 4298 im Nahkampf mit Arbeiter 209 und der
+Laufbefehl zum Stand wurde jeden Takt durchgesetzt. Ursache (Code gelesen, fern_takt): Zielwahl nur nach Wert je Weg, ohne eigenen Verlust.
+Vorschlag Ruckeln: Rechenthread - Plaene und Verteiler auf einem eigenen Faden mit Kopie der Welt; der Spieltakt liest nur und setzt fertige Befehle.
