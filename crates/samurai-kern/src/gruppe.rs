@@ -40,6 +40,37 @@ pub fn abstand_fein(a: (i32, i32), b: (i32, i32)) -> i32 {
 /// Kern 128 (Daniel 22.11.2026 17:48 "Und dieses sichtfeld bekommt literally jede einheit ever im kompletten spiel? Falls nicht get cooking"):
 /// liegt b in r Feldern um a - gemessen wie das Spiel seine Feinde sucht (abstand_fein, r x 8 Feinmass), nicht als Luftlinie. Fuer jeden
 /// Nahkaempfer, Arbeiter und Feind, der auf eine Einheit zulaeuft oder sie schlaegt
+/// Kern 147 (Daniel 22.11.2026 21:11 "abhaengig davon wie schnell unsere einheit ist ... und dem terrain", 23:20 "Ja, so bauen"): die
+/// Regel des Spiels fuers Tempo am Hang (calculateUnitMovementSpeed 0x0052F7E0, gerufen einmal je Bewegungsschritt in updateUnits
+/// 0x00579300; alle 8 Aufrufe - ein Feld hat 8 Schritte, Ort in Achtelfeldern - gleicht das Spiel die Hoehe der Einheit an die ihres
+/// Feldes an). r = Hoehe des Feldes - Hoehe der Einheit; zurueck: (Zuschlag aufs Tempo fuer die naechsten 8 Schritte, Aenderung der
+/// Einheitenhoehe). Ab 17 springt die Hoehe ohne Zuschlag (Mauern, Treppen); bergab gibt es keinen Zuschlag.
+/// Belegt an Assassine 201, Messlauf 137: 16, 16, 40, 48, 40, 48 Takte auf den Hoehen 8, 9, 14, 21, 23, 27 (data/research/hangtempo_20261122)
+pub fn hang_stufe(r: i32) -> (i32, i32) {
+    match r {
+        17.. => (0, r),
+        12..=16 => (5, 4),
+        8..=11 => (4, 4),
+        4..=7 => (3, 3),
+        2..=3 => (1, 2),
+        1 => (0, 1),
+        0 => (0, 0),
+        -3..=-1 => (0, -1),
+        -7..=-4 => (0, -2),
+        -11..=-8 => (0, -3),
+        -16..=-12 => (0, -4),
+        _ => (0, r),
+    }
+}
+
+/// Kern 147: Bewegungsschritte je Feld (der Ort einer Einheit zaehlt in Achtelfeldern) - ein Zuschlag z kostet je Feld 8 x z Takte
+pub const SCHRITTE_JE_FELD: f64 = 8.0;
+
+/// Kern 147: so viele Achtelfelder muss sich der Feinort einer Einheit vom gemerkten entfernen, damit es als Fortschritt gilt. Eigene
+/// Wahl, nicht gemessen: 2 ist der kleinste Wert, bei dem ein Zittern um ein Achtelfeld nicht zaehlt; am steilsten Hang (Zuschlag 5)
+/// macht eine Assassine alle 7 Takte einen Schritt, also 2 Achtelfelder in 14 Takten - weit unter neu_nach
+pub const FEIN_FORTSCHRITT: i32 = 2;
+
 pub fn in_fein(r: f64, a: (i32, i32), b: (i32, i32)) -> bool {
     abstand_fein(a, b) as f64 <= r * 8.0
 }
@@ -196,6 +227,9 @@ pub struct Werte {
     /// Kern 143 (Daniel 22.11.2026 21:56 "Ja, Messlauf"): der Rechenzeit-Waechter schreibt nur eine Zeile statt anzuhalten - fuer einen
     /// Messlauf, der die Gruende und Zeiten ueber eine ganze Partie zaehlt. Vorgabe aus: er haelt an
     pub rechenzeit_nur_melden: bool,
+    /// Kern 147: Laufzeit am Hang nach der Spielregel (hang_stufe) in Wegkosten, Takten und Schaden - nur fuer Arten, bei denen die Regel
+    /// an gemessenen Schritten belegt ist (Werte-Zeile "hang 1"; Python: spielwerte.HANG_BELEGT), und nur bei zelle 1
+    pub hang: bool,
     /// Kern 108 (Lauf Rotkaeppchen Kern 107, Takt 3425: geplanter Kampf gegen Arbeiter 259, vorhergesagt 224, verloren 240 - das Modell
     /// rechnet unseren Schaden mit 26,75 je Takt, gemessen 25): Spielraum des Halts ueber einer Vorhersage groesser 0 (0,25 = 25 % mehr);
     /// eine Vorhersage von 0 haelt weiter beim ersten Verlust. Quelle: gruppenplan.HALT_SPIEL
@@ -354,6 +388,7 @@ impl Werte {
                 }
                 "halt" => w.halt = f(1)? != 0.0,
                 "rechenzeit_nur_melden" => w.rechenzeit_nur_melden = f(1)? != 0.0,
+                "hang" => w.hang = f(1)? != 0.0,
                 "halt_spiel" => w.halt_spiel = f(1)?,
                 "mit_anwesenden" => w.mit_anwesenden = f(1)? != 0.0,
                 "zuenden" => {
@@ -1040,6 +1075,37 @@ impl<'a, K: Karte> Rechner<'a, K> {
         Some(maske)
     }
 
+    /// Kern 147: gilt die Hang-Regel fuer diese Planung (Werte-Zeile hang, Raster 1 - bei groeberen Zellen liegen mehrere Felder zwischen
+    /// zwei Zellmitten, der Rueckstand liesse sich nicht je Feld rechnen)
+    fn hang_an(&self) -> bool {
+        self.w.hang && self.w.zelle == 1
+    }
+
+    /// Kern 147: Takte, die das Feld nach ueber die ebene Laufzeit hinaus kostet, wenn die Einheit vom Feld von kommt und dort schon auf
+    /// dessen Hoehe steht - fuer die Wegsuche (jeder Schritt kennt nur seine zwei Felder)
+    fn hang_schritt(&self, von: (i32, i32), nach: (i32, i32)) -> f64 {
+        if !self.hang_an() {
+            return 0.0;
+        }
+        SCHRITTE_JE_FELD * hang_stufe(self.karte.hoehe(nach.0, nach.1) - self.karte.hoehe(von.0, von.1)).0 as f64
+    }
+
+    /// Kern 147: Zusatztakte je Feld eines Weges, genau nach der Regel - die Hoehe der Einheit rueckt je Feld nur um ihre Stufe nach, auf
+    /// einem steilen Stueck waechst der Rueckstand. Feld 0 ist der Start (die Einheit steht dort auf seiner Hoehe)
+    pub(crate) fn hang_folge(&self, zellen: &[(i32, i32)]) -> Vec<f64> {
+        let mut aus = vec![0.0; zellen.len()];
+        if !self.hang_an() || zellen.is_empty() {
+            return aus;
+        }
+        let mut u = self.karte.hoehe(zellen[0].0, zellen[0].1);
+        for (k, c) in zellen.iter().enumerate().skip(1) {
+            let (z, dh) = hang_stufe(self.karte.hoehe(c.0, c.1) - u);
+            aus[k] = SCHRITTE_JE_FELD * z as f64;
+            u += dh;
+        }
+        aus
+    }
+
     fn weg_suche(&mut self, tot: &[i32], start: (i32, i32), s: (i32, i32), ziele: &[(i32, i32)], arbeit: f64, maske: Option<&[bool]>)
         -> Option<(Vec<(i32, i32)>, f64, f64)> {
         let tz = self.w.tempo * self.w.zelle as f64;
@@ -1106,7 +1172,8 @@ impl<'a, K: Karte> Rechner<'a, K> {
                     // Kern 95: auch Nahkaempfer am Standplatz (vorher nur Feuer und Brand - die Gruppe stand auf der Seite der Arbeiter)
                     d + (self.feuer_platz(tot, m) * self.w.steht() + self.brand_an(m) + self.nah_an(tot, m)) * arbeit + self.zeitwert * tz + EPS // Kern 134
                 } else {
-                    d + (k + self.zeitwert) * tz + EPS
+                    // Kern 147: am Hang steht die Einheit laenger auf dem Feld - Zeit und Feuer zaehlen so lange
+                    d + (k + self.zeitwert) * (tz + self.hang_schritt(c, nc)) + EPS
                 };
                 if nd < dist[ni] {
                     dist[ni] = nd;
@@ -1123,14 +1190,17 @@ impl<'a, K: Karte> Rechner<'a, K> {
             }
             ind.reverse();
             let zellen: Vec<(i32, i32)> = ind.iter().map(|&i| (self.box_.0 + i as i32 % bw, self.box_.1 + i as i32 / bw)).collect();
-            let takte = (zellen.len() - 1) as f64 * tz;
+            // Kern 147: die Folge genau - auf jedem Feld ausser dem Start und dem Ziel die Zusatztakte der Hang-Regel
+            let hang = self.hang_folge(&zellen);
+            let innen = 1..zellen.len().saturating_sub(1).max(1);
+            let takte = (zellen.len() - 1) as f64 * tz + hang[innen.clone()].iter().sum::<f64>();
             // Schaden unterwegs: alle Zellen ausser dem Ziel selbst (dort arbeitet die Gruppe von der Zelle davor aus)
             // Kern 121 (Lauf 120 Takt 4358-4361: Sklave 278 stand im Brand von Gebaeude 81, der Plan der Hauptgruppe sagte 131 - die Startzelle
             // zaehlte nie): auch der Ort, an dem die Gruppe steht, kostet Feuer und Brand - fuer die halbe Zelle, die sie braucht, um herauszukommen
             let mut schaden = (self.feuer_an(tot, start, None) + self.brand_an(start)) * tz / 2.0;
-            for &c in &zellen[1..zellen.len().saturating_sub(1).max(1)] {
-                let m = self.mitte(c);
-                schaden += (self.feuer_an(tot, m, None) + self.brand_an(m)) * tz;
+            for k in innen {
+                let m = self.mitte(zellen[k]);
+                schaden += (self.feuer_an(tot, m, None) + self.brand_an(m)) * (tz + hang[k]);
             }
             Some((zellen, takte, schaden))
         } else {
@@ -1731,7 +1801,9 @@ pub struct Gruppe {
     /// Kern 144: kuerzester Restweg entlang der Wegpunkte je Mitglied (neben der Luftlinie in naeher)
     pub naeher_weg: HashMap<i32, i32>,
     /// Kern 145: Ort je Mitglied im letzten Takt des Sammelns (Bewegung = Fortschritt)
-    pub ort_zuletzt: HashMap<i32, (i32, i32)>,
+    pub ort_zuletzt: HashMap<i32, ((i32, i32), (i16, i16))>,
+    /// Kern 147: kleinster Abstand der Welle zum Ziel in Achtelfeldern (Fortschritt am Hang, wo ein Feld ueber neu_nach Takte dauert)
+    pub naeher_fein: i32,
     /// Kern 146: fuer diesen Sammelpunkt in Gefahr gab es keinen sicheren Punkt in der Suchweite - gemeldet, nicht jeden Takt neu gesucht
     pub gefahr_gemeldet: Option<(i32, i32)>,
     /// Kern 146: wer am Sammelpunkt steht, aber in Gefahr - mit dem Takt, in dem er zuletzt so stand (neu in Gefahr = Lauf auf den Punkt)
@@ -1829,7 +1901,7 @@ impl Gruppe {
         let basis = (werte.eichung, werte.eichung_steht);
         Gruppe { basis, werte, typ, spieler, auftraggeber, haupt, plan: None, signatur: Vec::new(), plan_orte: HashMap::new(), gesehen: HashMap::new(), sammel_fest: None, mitglieder_gesehen: HashMap::new(), naechst: None, phase: Phase::Sammeln,
                  gegeben: HashMap::new(), jagd: 0, heim: None, ruhe_bis: -1, welle: None, naeher: HashMap::new(), sammel_fuer: None, kandidaten: HashSet::new(),
-                 am_ziel: false, mitglieder_zahl: 0, vorgaenger_frei: true, wartet_gemeldet: false, welle_start: None, bereit: false, kann_angreifen: false, gelernt: false, testfehler: false, nur: None, ohne: HashSet::new(), truppe: false, erledigt: false, aufgegeben: false, abwehr: false, leben_vorher: HashMap::new(), brand_seit: HashMap::new(), verlust_plan: 0.0, erwartet_wege: 0.0, da_geprueft: None, neu_erzwingen: HashSet::new(), fern_auftrag: HashMap::new(), schaden_gemeldet: HashSet::new(), beschaedigt: HashSet::new(), halt_grund: None, bild: HashMap::new(), laufziele: HashMap::new(), erzwungen: "", naeher_weg: HashMap::new(), ort_zuletzt: HashMap::new(), gefahr_gemeldet: None, gefahr_am_punkt: HashMap::new(), naeher_t: 0, naeher_ort: (0, 0), sperre: HashSet::new() }
+                 am_ziel: false, mitglieder_zahl: 0, vorgaenger_frei: true, wartet_gemeldet: false, welle_start: None, bereit: false, kann_angreifen: false, gelernt: false, testfehler: false, nur: None, ohne: HashSet::new(), truppe: false, erledigt: false, aufgegeben: false, abwehr: false, leben_vorher: HashMap::new(), brand_seit: HashMap::new(), verlust_plan: 0.0, erwartet_wege: 0.0, da_geprueft: None, neu_erzwingen: HashSet::new(), fern_auftrag: HashMap::new(), schaden_gemeldet: HashSet::new(), beschaedigt: HashSet::new(), halt_grund: None, bild: HashMap::new(), laufziele: HashMap::new(), erzwungen: "", naeher_weg: HashMap::new(), ort_zuletzt: HashMap::new(), naeher_fein: i32::MAX, gefahr_gemeldet: None, gefahr_am_punkt: HashMap::new(), naeher_t: 0, naeher_ort: (0, 0), sperre: HashSet::new() }
     }
 
     /// Kern 140, Waechter 3: merkt das neue Laufziel der Einheit; springt es zurueck auf das vorletzte (A, B, A), zaehlt das und meldet es,
@@ -2655,6 +2727,7 @@ self.erzwungen = "Welle tot";
                 self.naeher_weg.clear();
                 self.kandidaten = alle.iter().map(|m| m.0).collect();
             }
+            let feinorte: HashMap<i32, (i16, i16)> = welt.einheiten.iter().map(|e| (e.nr, (e.feinx, e.feiny))).collect(); // Kern 147
             for m in &alle {
                 // Kern 144 (Messlauf 134b Takt 456: die Speertraeger 215, 217 und 219 liefen ihren Weg - zuerst um ein Hindernis herum, weg
                 // vom Sammelpunkt - und galten nach 50 Takten als festhaengend, weil die Luftlinie nicht kuerzer wurde): Fortschritt ist der
@@ -2684,8 +2757,24 @@ self.erzwungen = "Welle tot";
                 // Kern 145 (Messlauf 135 Takt 578: Speertraeger 214 lief waagerecht von (170, 103) nach (175, 103), sein Wegpunkt lag schraeg
                 // unten - die Schachdistanz (groessere der beiden Richtungen) blieb 50 Takte gleich, Fehlalarm): wer seinen Ort aendert,
                 // haengt nicht fest. Festhaengend ist nur, wer neu_nach Takte auf demselben Feld steht und nicht am Punkt ist
-                if self.ort_zuletzt.insert(m.0, m.1).is_some_and(|alt| alt != m.1) {
-                    fortschritt = true;
+                // Kern 147 (Messlauf 136 Takt 2134 und 137 Takt 2203: Assassine 201 stieg einen Hang hinauf - 16, 40, 48, 40, 48 Takte je
+                // Feld, das naechste haette 56 gebraucht, der Waechter hielt nach 50 ohne Feldwechsel; Daniel 22.11.2026 23:20 "Ja, so
+                // bauen"): auch der Ort in Achtelfeldern (feinx/feiny des Spiels) zaehlt. Wer bergauf laeuft, aendert ihn alle paar Takte;
+                // wer festhaengt, gar nicht. Kein Zeitmodell noetig, gilt fuer jede Art und jedes Gelaende
+                // Gemerkt wird der Ort beim letzten Fortschritt; Fortschritt ist ein anderes Feld oder FEIN_FORTSCHRITT Achtelfelder Abstand
+                // vom gemerkten Feinort - ein Zittern um ein Achtelfeld auf der Stelle zaehlt nicht (eigene Pruefung vor dem Bericht)
+                let fein = feinorte.get(&m.0).copied().unwrap_or((0, 0));
+                match self.ort_zuletzt.get(&m.0).copied() {
+                    Some((feld, anker)) => {
+                        let weit = (fein.0 as i32 - anker.0 as i32).abs().max((fein.1 as i32 - anker.1 as i32).abs());
+                        if feld != m.1 || weit >= FEIN_FORTSCHRITT {
+                            fortschritt = true;
+                            self.ort_zuletzt.insert(m.0, (m.1, fein));
+                        }
+                    }
+                    None => {
+                        self.ort_zuletzt.insert(m.0, (m.1, fein));
+                    }
                 }
                 let seit = if fortschritt { tick } else { self.naeher.get(&m.0).map_or(tick, |x| x.1) };
                 self.naeher.insert(m.0, (best_luft, seit));
@@ -3193,6 +3282,13 @@ self.erzwungen = "Weg gesperrt";
                         Ziel::Gebaeude(n) => lage.haeuser.get(&n).map_or(1, |h| self.werte.groesse.get(&h.typ).copied().unwrap_or(1) / 2 + 1),
                         Ziel::Einheit(_) => 1,
                     };
+                    // Kern 147: Mitte der Welle in Achtelfeldern (ohne Feinort einer Einheit - Tests - ihre Feldmitte) und ihr Abstand zum Ziel
+                    let fein_summe = mitglieder.iter().fold((0i64, 0i64), |a, m| {
+                        let f = welt.einheiten.iter().find(|e| e.nr == m.0).map_or((0, 0), |e| (e.feinx as i64, e.feiny as i64));
+                        let f = if f == (0, 0) { (m.1 .0 as i64 * 8 + 4, m.1 .1 as i64 * 8 + 4) } else { f };
+                        (a.0 + f.0, a.1 + f.1)
+                    });
+                    let d_fein = ((fein_summe.0 / n as i64 - (zo.0 as i64 * 8 + 4)).abs().max((fein_summe.1 / n as i64 - (zo.1 as i64 * 8 + 4)).abs())) as i32;
                     match self.naechst {
                         Some((z, best, gemeldet)) if z == s.ziel => {
                             let bewegt = (mitte.0 - self.naeher_ort.0).abs().max((mitte.1 - self.naeher_ort.1).abs());
@@ -3200,11 +3296,18 @@ self.erzwungen = "Weg gesperrt";
                                 self.naechst = Some((z, d, false));
                                 self.naeher_t = tick;
                                 self.naeher_ort = mitte;
+                                self.naeher_fein = d_fein;
+                            } else if d_fein < self.naeher_fein {
+                                // Kern 147: naeher in Achtelfeldern - am Hang dauert ein Feld laenger als neu_nach Takte
+                                self.naeher_fein = d_fein;
+                                self.naeher_t = tick;
+                                self.naeher_ort = mitte;
                             } else if tick - self.naeher_t >= self.werte.neu_nach && bewegt >= 2 { // laufend ~4 Felder je 50 Takte (12 Takte je Feld), festhaengend hoechstens 1
                                 // Kern 78 (Lauf Kern 77: die Welle lief um eine Mauer herum, entfernte sich dabei vom Ziel, und Kern 75 sperrte alle 50
                                 // Takte weitere Zellen): sie bewegt sich - ein Umweg, kein Festhaengen; die Zaehlung beginnt neu
                                 self.naeher_t = tick;
                                 self.naeher_ort = mitte;
+                                self.naeher_fein = d_fein;
                             } else if tick - self.naeher_t >= self.werte.neu_nach && d > halb_ziel + self.werte.sammel_r {
                                 // Kern 75 (Lauf Rotkaeppchen Kern 74: die Speertraeger standen ab Takt ~2940 bei (266, 266) im Laufzustand und kamen
                                 // nicht weiter - eine Mauer, die die Wegkarte nicht als gesperrt zeigte; Daniel 21:18/21:23): die Welle kommt
@@ -3233,6 +3336,7 @@ self.erzwungen = "Weg gesperrt";
                                 }
                                 self.naeher_t = tick;
                                 self.naeher_ort = mitte;
+                                self.naeher_fein = d_fein;
                                 self.naechst = Some((z, d, false)); // Kern 78: nach dem Neuplanen zaehlt der Fortschritt ab hier
                                 self.signatur.clear();
 self.erzwungen = "Welle kommt nicht naeher";
@@ -3246,6 +3350,7 @@ self.erzwungen = "Welle kommt nicht naeher";
                             self.naechst = Some((s.ziel, d, false));
                             self.naeher_t = tick;
                             self.naeher_ort = mitte;
+                            self.naeher_fein = d_fein;
                         }
                     }
                 }
@@ -6898,5 +7003,211 @@ nah_reichweite 25
         let (b, l) = g2.takt(&welt, &karte, 1);
         assert_eq!(g2.sammel_fest, Some(ort), "sie bleibt, wo sie steht: {:?}", l);
         assert!(b.is_empty(), "kein Lauf nach vorn an die Grenze: {:?}", b);
+    }
+
+    /// Kern 147 (Messlauf 136 Takt 2134, Messlauf 137 Takt 2203: Assassine 201 stieg einen Hang hinauf, das naechste Feld haette 56 Takte
+    /// gebraucht - der Waechter hielt nach 50 Takten ohne Feldwechsel): wer seinen Ort in Achtelfeldern aendert, haengt nicht fest.
+    /// Hier bleibt die Einheit 120 Takte auf demselben Feld, ihr Feinort rueckt alle 7 Takte ein Achtelfeld - kein Halt. Steht auch der
+    /// Feinort, haelt der Waechter weiter an (kein_fortschritt_haelt_an_lauf133_kern140)
+    #[test]
+    fn hang_ist_kein_stillstand_feinort_zaehlt_messlauf137_kern147() {
+        let mut w = Werte::lesen(&(werte_text() + "halt 1\n")).unwrap();
+        w.nachsehen = 20;
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let mut welt = Welt::neu();
+        welt.einheiten = vec![speer(10, 100, 100)];
+        welt.einheiten[0].feinx = 804;
+        welt.einheiten[0].feiny = 804;
+        welt.gebaeude = vec![Gebaeude { nr: 7, besitzer: 1, typ: 19, x: 130, y: 200, leben: 300, ..Default::default() }];
+        let mut g = Gruppe::neu(w, 7, 24, 2, 5);
+        let mut kette: Vec<Auftrag> = Vec::new();
+        for t in 1..121 {
+            let (b, _) = g.takt(&welt, &karte, t);
+            if let Some((_, k, _)) = b.iter().find(|x| x.0 == 10) {
+                kette = k.clone();
+            }
+            let e = &mut welt.einheiten[0];
+            if let Some(a) = kette.first().filter(|a| a.art == LAUF) {
+                e.laufx = a.a as _;
+                e.laufy = a.b as _;
+                e.zustand = 101;
+                if t % 7 == 0 {
+                    e.feinx += 1; // ein Bewegungsschritt alle 7 Takte (Zuschlag 5 am steilen Hang), das Feld bleibt (100, 100)
+                }
+            }
+            assert!(g.halt_grund.is_none(), "Takt {} Feinort ({}, {}): {:?}", t, e.feinx, e.feiny, g.halt_grund);
+        }
+        assert_eq!((welt.einheiten[0].x, welt.einheiten[0].y), (100, 100), "Vorbedingung: das Feld hat sich nie geaendert");
+    }
+
+    /// Kern 147: die Regel des Spiels fuers Tempo am Hang in Takten und Schaden eines Weges. Assassine 201 im Messlauf 137 brauchte auf den
+    /// Feldern der Hoehe 8, 9, 14, 21, 23, 27 je 16, 16, 40, 48, 40, 48 Takte (data/research/hangtempo_20261122/hang_modell_pruefung.txt).
+    /// Derselbe Hang hier: mit der Werte-Zeile "hang 1" rechnet der Weg genau diese Takte, ohne sie 16 je Feld; das Feuer auf einem Hangfeld
+    /// zaehlt so lange, wie die Einheit dort steht
+    #[test]
+    fn laufzeit_am_hang_nach_der_spielregel_messlauf137_kern147() {
+        struct Hang {
+            h: HashMap<(i32, i32), i32>,
+        }
+        impl Karte for Hang {
+            fn link(&self, x: i32, y: i32) -> u8 {
+                // ein Gang von einem Feld Breite (y = 100): der Weg muss ueber den Hang
+                if y == 100 && (90..=120).contains(&x) { 0xFF } else { 0 }
+            }
+            fn geb(&self, _x: i32, _y: i32) -> i32 {
+                0
+            }
+            fn erreichbar(&self, _s: i32, _a: (i32, i32), _b: (i32, i32)) -> bool {
+                true
+            }
+            fn hoehe(&self, x: i32, y: i32) -> i32 {
+                *self.h.get(&(x, y)).unwrap_or(&8)
+            }
+        }
+        // Stufen der Regel
+        assert_eq!([1, 3, 5, 9, 12, 16, 17].map(|r| hang_stufe(r).0), [0, 1, 3, 4, 5, 5, 0], "Zuschlag je Rueckstand; ab 17 springt die Hoehe");
+        assert_eq!([-3, -9, -20].map(|r| hang_stufe(r).0), [0, 0, 0], "bergab kein Zuschlag");
+        // Felder (100..=106, 100) mit den Hoehen aus Messlauf 137; Start (100, 100) eben, Ziel dahinter
+        let hoehen = [8, 9, 14, 21, 23, 27, 39];
+        let karte = Hang { h: hoehen.iter().enumerate().map(|(i, h)| ((100 + i as i32, 100), *h)).collect() };
+        let text = werte_text().replace("zelle 4", "zelle 1").replace("tempo 12", "tempo 16");
+        let lage = |w: &Werte| {
+            let mut welt = Welt::neu();
+            welt.einheiten = vec![Einheit { nr: 10, besitzer: 2, typ: 73, x: 100, y: 100, leben: 12500, zustand: 1, ..Default::default() }];
+            Gruppe::lage_aus(&welt, w, 2)
+        };
+        let weg = |w: &Werte| {
+            let l = lage(w);
+            let mut r = Rechner::neu(&karte, w, &l, 2);
+            r.zeitwert = 12500.0 / w.horizont; // wie vorbereiten: Leben der Gruppe / Horizont
+            r.box_ = (90, 95, 120, 105);
+            r.weg_zu(&[], (100, 100), &[(107, 100)], 0.0).expect("Weg ueber den Hang")
+        };
+        let mit = Werte::lesen(&(text.clone() + "hang 1\n")).unwrap();
+        let ohne = Werte::lesen(&text).unwrap();
+        let (zellen, takte, _) = weg(&mit);
+        assert_eq!(zellen.len(), 8, "Start, sechs Hangfelder, Ziel: {:?}", zellen);
+        // auf dem Start 16, dann auf den Hoehen 9, 14, 21, 23, 27, 39: 16, 40, 48, 40, 48, 56 (das letzte Feld vor dem Ziel zaehlt mit)
+        assert_eq!(takte, 16.0 + 16.0 + 40.0 + 48.0 + 40.0 + 48.0 + 56.0, "Takte nach der Spielregel");
+        assert_eq!(weg(&ohne).1, 7.0 * 16.0, "ohne die Werte-Zeile hang: eben gerechnet");
+        // die Folge je Feld
+        let l = lage(&mit);
+        let r = Rechner::neu(&karte, &mit, &l, 2);
+        assert_eq!(r.hang_folge(&zellen), vec![0.0, 0.0, 24.0, 32.0, 24.0, 32.0, 40.0, 0.0], "Zusatztakte je Feld (8 x Zuschlag)");
+    }
+
+    /// Kern 147: die Wegsuche rechnet den Hang mit. Zwei Wege zum selben Ziel: gerade ueber den Hang aus Messlauf 137 (7 Schritte, 264
+    /// Takte) oder eben aussen herum (9 Schritte, 144 Takte). Mit "hang 1" nimmt sie den ebenen Umweg, ohne den geraden Weg
+    #[test]
+    fn wegsuche_nimmt_den_ebenen_umweg_statt_des_hangs_kern147() {
+        struct Zwei {
+            h: HashMap<(i32, i32), i32>,
+        }
+        impl Karte for Zwei {
+            fn link(&self, x: i32, y: i32) -> u8 {
+                let reihe = (y == 100 || y == 102) && (100..=107).contains(&x);
+                let quer = y == 101 && (x == 100 || x == 107);
+                if reihe || quer { 0xFF } else { 0 }
+            }
+            fn geb(&self, _x: i32, _y: i32) -> i32 {
+                0
+            }
+            fn erreichbar(&self, _s: i32, _a: (i32, i32), _b: (i32, i32)) -> bool {
+                true
+            }
+            fn hoehe(&self, x: i32, y: i32) -> i32 {
+                *self.h.get(&(x, y)).unwrap_or(&8)
+            }
+        }
+        let hoehen = [9, 14, 21, 23, 27, 39];
+        let karte = Zwei { h: hoehen.iter().enumerate().map(|(i, h)| ((101 + i as i32, 100), *h)).collect() };
+        let text = werte_text().replace("zelle 4", "zelle 1").replace("tempo 12", "tempo 16");
+        let weg = |w: &Werte| {
+            let mut welt = Welt::neu();
+            welt.einheiten = vec![Einheit { nr: 10, besitzer: 2, typ: 73, x: 100, y: 100, leben: 12500, zustand: 1, ..Default::default() }];
+            let l = Gruppe::lage_aus(&welt, w, 2);
+            let mut r = Rechner::neu(&karte, w, &l, 2);
+            r.zeitwert = 12500.0 / w.horizont; // wie vorbereiten: Leben der Gruppe / Horizont - Zeit kostet
+            r.box_ = (95, 95, 112, 107);
+            assert!(r.zeitwert > 0.0, "Vorbedingung: Zeit kostet");
+            r.weg_zu(&[], (100, 100), &[(107, 100)], 0.0).expect("Weg")
+        };
+        let (z_mit, t_mit, _) = weg(&Werte::lesen(&(text.clone() + "hang 1\n")).unwrap());
+        assert!(z_mit.contains(&(103, 102)) && t_mit == 9.0 * 16.0, "mit hang: der ebene Umweg, 144 Takte - {:?} {}", z_mit, t_mit);
+        let (z_ohne, t_ohne, _) = weg(&Werte::lesen(&text).unwrap());
+        assert!(z_ohne.contains(&(103, 100)) && t_ohne == 7.0 * 16.0, "ohne hang: gerade, 112 Takte - {:?} {}", z_ohne, t_ohne);
+    }
+
+    /// Kern 147: auch die Welle im Angriff. Sie bleibt 105 Takte auf demselben Feld, ihr Feinort rueckt alle 14 Takte ein Achtelfeld
+    /// aufs Ziel zu (steiler Hang) - kein "kommt seit ... nicht naeher", keine Sperre. Ohne Bewegung des Feinorts sperrt sie weiter
+    /// (welle_kommt_nicht_weiter_sperrt_und_plant_neu_kern75)
+    #[test]
+    fn welle_am_hang_haengt_nicht_fest_feinort_zaehlt_kern147() {
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let mut welt = Welt::neu();
+        welt.einheiten = vec![speer(10, 100, 100), speer(11, 100, 101)];
+        welt.gebaeude = vec![Gebaeude { nr: 7, besitzer: 1, typ: 19, x: 200, y: 200, leben: 300, ..Default::default() }];
+        let mut g = Gruppe::neu(werte(), 7, 24, 2, 5);
+        g.takt(&welt, &karte, 1);
+        let s = g.sammel_fest.unwrap();
+        for e in welt.einheiten.iter_mut() {
+            (e.x, e.y) = s;
+        }
+        for t in 2..5 {
+            g.takt(&welt, &karte, t);
+        }
+        assert_eq!(g.phase, Phase::Angriff);
+        for e in welt.einheiten.iter_mut() {
+            (e.x, e.y) = (150, 150);
+            (e.feinx, e.feiny) = (150 * 8, 150 * 8);
+        }
+        g.signatur.clear();
+        g.takt(&welt, &karte, 5);
+        let mut log = Vec::new();
+        for t in 6..6 + 2 * g.werte.neu_nach + 5 {
+            if t % 14 == 0 {
+                for e in welt.einheiten.iter_mut() {
+                    e.feinx += 1; // ein Bewegungsschritt aufs Ziel (200, 200) zu; das Feld bleibt (150, 150), solange feinx < 151 * 8
+                    e.feiny += 1;
+                }
+            }
+            log.extend(g.takt(&welt, &karte, t).1);
+        }
+        assert!(welt.einheiten.iter().all(|e| e.feinx < 151 * 8 && (e.x, e.y) == (150, 150)), "Vorbedingung: das Feld blieb (150, 150)");
+        assert!(!log.iter().any(|z| z.contains("kommt seit")), "{:?}", log);
+        assert!(g.sperre.is_empty(), "keine Sperre: {:?}", g.sperre);
+    }
+
+    /// Kern 147: ein Zittern um ein Achtelfeld auf der Stelle ist kein Fortschritt - der Waechter haelt wie bei vollem Stillstand
+    #[test]
+    fn zittern_auf_der_stelle_haelt_an_kern147() {
+        let mut w = Werte::lesen(&(werte_text() + "halt 1\n")).unwrap();
+        w.nachsehen = 20;
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let mut welt = Welt::neu();
+        welt.einheiten = vec![speer(10, 100, 100)];
+        (welt.einheiten[0].feinx, welt.einheiten[0].feiny) = (804, 804);
+        welt.gebaeude = vec![Gebaeude { nr: 7, besitzer: 1, typ: 19, x: 130, y: 200, leben: 300, ..Default::default() }];
+        let mut g = Gruppe::neu(w, 7, 24, 2, 5);
+        let mut kette: Vec<Auftrag> = Vec::new();
+        let mut halt = None;
+        for t in 1..200 {
+            let (b, _) = g.takt(&welt, &karte, t);
+            if let Some((_, k, _)) = b.iter().find(|x| x.0 == 10) {
+                kette = k.clone();
+            }
+            let e = &mut welt.einheiten[0];
+            if let Some(a) = kette.first().filter(|a| a.art == LAUF) {
+                e.laufx = a.a as _;
+                e.laufy = a.b as _;
+                e.zustand = 101;
+                e.feinx = 804 + (t % 2) as i16; // hin und her um ein Achtelfeld
+            }
+            if g.halt_grund.is_some() {
+                halt = g.halt_grund.clone();
+                break;
+            }
+        }
+        assert!(halt.as_ref().is_some_and(|h| h.contains("KEIN FORTSCHRITT Einheit 10")), "{:?}", halt);
     }
 }

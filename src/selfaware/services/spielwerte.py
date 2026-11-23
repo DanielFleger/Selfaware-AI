@@ -39,6 +39,12 @@ RAND_MIN = 4  # Felder ueber ERFASSEN hinaus mindestens (1018p: Bolzen aus 42 Fe
 FLIEHER_TEMPO = 16.0  # Takte je Feld einer fliehenden Assassine (S8)
 LORD_LEBEN_NACH_LADEN = 150000  # K1: gilt nur nach dem Laden eines Spielstands
 TEMPO_ERSATZ = {"direkt": 16.0, "trupp": 12.0}
+# Kern 147 (Daniel 22.11.2026 23:20 "Ja, so bauen"): Arten, bei denen die Hang-Regel des Spiels (calculateUnitMovementSpeed 0x0052F7E0:
+# Takte je Feld = Takte auf ebenem Boden + 8 x Zuschlag nach dem Rueckstand der Einheitenhoehe) an gemessenen Schritten belegt ist - nur
+# fuer sie rechnet der Kern die Laufzeit am Hang (Werte-Zeile "hang 1"). Assassine 73: 13 Hangfelder aus Messlauf 136/137, 10 auf 2 Takte
+# genau (data/research/hangtempo_20261122/hang_modell_pruefung.txt). Speertraeger 24 und Bogenschuetze 22 weichen vom Modell ab (2 von 55
+# bzw. 10 von 170 genau) - nicht belegt, sie rechnen weiter eben
+HANG_BELEGT = (73,)
 
 # Ersatz, falls die Messdatei fehlt (Werte aus Wissensregister S8, S9, S10 und schusstakt)
 _TEMPO_DIREKT = {5: 16, 22: 16, 24: 16, 26: 16, 28: 16, 29: 16, 30: 16, 70: 16, 71: 16, 72: 16}

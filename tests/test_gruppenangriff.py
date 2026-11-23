@@ -249,6 +249,19 @@ def test_kern_plant_feldgenau_im_korridor_kern138():
     assert any(z.startswith("nahkampf 3 ") and z.endswith(" 5") for z in zeilen)
 
 
+def test_hang_laufzeit_nur_fuer_belegte_arten_kern147():
+    # Kern 147 (Daniel 22.11.2026 23:20 "Ja, so bauen"): die Werte-Zeile hang schaltet die Laufzeit am Hang nur fuer Arten ein, bei denen die
+    # Regel des Spiels an gemessenen Schritten belegt ist (Assassine 73); Speertraeger 24 rechnen weiter eben, bis ihr Tempo gemessen ist
+    from selfaware.services import spielwerte as SW
+
+    assert SW.HANG_BELEGT == (73,)
+    assert "hang 1" in GP.werte_text(73).splitlines()
+    assert "hang 0" in GP.werte_text(24).splitlines()
+    # der Beleg liegt im Repo und nennt die Assassine mit ihren Hangfeldern
+    beleg = open("data/research/hangtempo_20261122/hang_modell_pruefung.txt", encoding="utf-8").read()
+    assert "Art 73:" in beleg and "Felder mit Zuschlag im Modell: 13, davon auf 2 Takte genau: 10" in beleg
+
+
 def test_rechenzeit_waechter_haelt_an_ausser_im_messlauf_kern143(monkeypatch):
     # Kern 143: ohne die Umgebungsvariable des Messlaufs haelt der Rechenzeit-Waechter an (Werte-Zeile 0); nur mit ihr schreibt er mit
     import importlib

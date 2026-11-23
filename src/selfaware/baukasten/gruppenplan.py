@@ -548,6 +548,8 @@ def werte_text(typ=24, wissen=None):
         "tempo %g" % SW.takte_je_feld(typ, "trupp"),
         "zelle %d" % KERN_ZELLE,
         "korridor %d %d" % KORRIDOR,
+        # Kern 147: Laufzeit am Hang nach der Spielregel - nur fuer Arten, bei denen sie an gemessenen Schritten belegt ist
+        "hang %d" % (1 if typ in SW.HANG_BELEGT else 0),
         "rand %d" % RAND,
         "sammel_r %d" % SAMMEL_R,
         "neu_nach %d" % NEU_NACH,

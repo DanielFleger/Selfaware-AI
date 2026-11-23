@@ -1,0 +1,40 @@
+Karte wegkarte_messlauf137_t2203.txt, Spuren ['../sichtformel_20261122/messlauf136_spur.txt', '../sichtformel_20261122/messlauf137_spur.txt']
+Art 3: eben 24 Takte je Feld (1706 Schritte) | Felder mit Zuschlag im Modell: 6, davon auf 2 Takte genau: 0, mittlerer Fehler 8 | langsam gemessen ohne Zuschlag im Modell: 9
+     groesste Abweichung: Einheit 199 Takt 2005 Rueckstand 6: gemessen 34, Modell 48
+     groesste Abweichung: Einheit 199 Takt 1991 Rueckstand 6: gemessen 34, Modell 48
+     groesste Abweichung: Einheit 199 Takt 2039 Rueckstand 3: gemessen 24, Modell 32
+     groesste Abweichung: Einheit 199 Takt 2025 Rueckstand 3: gemessen 24, Modell 32
+Art 6: eben 16 Takte je Feld (122 Schritte) | Felder mit Zuschlag im Modell: 6, davon auf 2 Takte genau: 0, mittlerer Fehler 8 | langsam gemessen ohne Zuschlag im Modell: 11
+     groesste Abweichung: Einheit 179 Takt 754 Rueckstand 6: gemessen 26, Modell 40
+     groesste Abweichung: Einheit 179 Takt 754 Rueckstand 6: gemessen 26, Modell 40
+     groesste Abweichung: Einheit 179 Takt 714 Rueckstand 10: gemessen 40, Modell 48
+     groesste Abweichung: Einheit 179 Takt 780 Rueckstand 3: gemessen 16, Modell 24
+Art 7: eben 16 Takte je Feld (237 Schritte) | Felder mit Zuschlag im Modell: 6, davon auf 2 Takte genau: 0, mittlerer Fehler 10 | langsam gemessen ohne Zuschlag im Modell: 0
+     groesste Abweichung: Einheit 240 Takt 1782 Rueckstand 6: gemessen 26, Modell 40
+     groesste Abweichung: Einheit 252 Takt 1729 Rueckstand 10: gemessen 37, Modell 48
+     groesste Abweichung: Einheit 252 Takt 1766 Rueckstand 6: gemessen 29, Modell 40
+     groesste Abweichung: Einheit 240 Takt 1742 Rueckstand 10: gemessen 40, Modell 48
+Art 8: eben 16 Takte je Feld (53 Schritte) | Felder mit Zuschlag im Modell: 6, davon auf 2 Takte genau: 2, mittlerer Fehler 8 | langsam gemessen ohne Zuschlag im Modell: 0
+     groesste Abweichung: Einheit 255 Takt 1976 Rueckstand 6: gemessen 20, Modell 40
+     groesste Abweichung: Einheit 255 Takt 1976 Rueckstand 6: gemessen 20, Modell 40
+     groesste Abweichung: Einheit 255 Takt 1996 Rueckstand 3: gemessen 16, Modell 24
+     groesste Abweichung: Einheit 255 Takt 1996 Rueckstand 3: gemessen 16, Modell 24
+Art 22: eben 12 Takte je Feld (1310 Schritte) | Felder mit Zuschlag im Modell: 170, davon auf 2 Takte genau: 10, mittlerer Fehler 16 | langsam gemessen ohne Zuschlag im Modell: 67
+     groesste Abweichung: Einheit 193 Takt 1524 Rueckstand 12: gemessen 6, Modell 52
+     groesste Abweichung: Einheit 195 Takt 1881 Rueckstand 13: gemessen 6, Modell 52
+     groesste Abweichung: Einheit 195 Takt 1905 Rueckstand 14: gemessen 6, Modell 52
+     groesste Abweichung: Einheit 196 Takt 1505 Rueckstand 12: gemessen 6, Modell 52
+Art 24: eben 12 Takte je Feld (2147 Schritte) | Felder mit Zuschlag im Modell: 55, davon auf 2 Takte genau: 2, mittlerer Fehler 24 | langsam gemessen ohne Zuschlag im Modell: 114
+     groesste Abweichung: Einheit 214 Takt 2006 Rueckstand 15: gemessen 7, Modell 52
+     groesste Abweichung: Einheit 214 Takt 2034 Rueckstand 15: gemessen 7, Modell 52
+     groesste Abweichung: Einheit 218 Takt 1707 Rueckstand 14: gemessen 12, Modell 52
+     groesste Abweichung: Einheit 219 Takt 1729 Rueckstand 13: gemessen 12, Modell 52
+Art 44: eben 12 Takte je Feld (84 Schritte) | Felder mit Zuschlag im Modell: 0, davon auf 2 Takte genau: 0, mittlerer Fehler - | langsam gemessen ohne Zuschlag im Modell: 10
+Art 52: eben 10 Takte je Feld (120 Schritte) | Felder mit Zuschlag im Modell: 0, davon auf 2 Takte genau: 0, mittlerer Fehler - | langsam gemessen ohne Zuschlag im Modell: 2
+Art 57: eben 18 Takte je Feld (120 Schritte) | Felder mit Zuschlag im Modell: 0, davon auf 2 Takte genau: 0, mittlerer Fehler - | langsam gemessen ohne Zuschlag im Modell: 43
+Art 64: eben 16 Takte je Feld (225 Schritte) | Felder mit Zuschlag im Modell: 0, davon auf 2 Takte genau: 0, mittlerer Fehler - | langsam gemessen ohne Zuschlag im Modell: 13
+Art 73: eben 16 Takte je Feld (760 Schritte) | Felder mit Zuschlag im Modell: 13, davon auf 2 Takte genau: 10, mittlerer Fehler 0 | langsam gemessen ohne Zuschlag im Modell: 43
+     groesste Abweichung: Einheit 205 Takt 2018 Rueckstand 5: gemessen 31, Modell 40
+     groesste Abweichung: Einheit 201 Takt 1912 Rueckstand 5: gemessen 37, Modell 40
+     groesste Abweichung: Einheit 205 Takt 2049 Rueckstand 9: gemessen 45, Modell 48
+     groesste Abweichung: Einheit 201 Takt 1949 Rueckstand 9: gemessen 47, Modell 48

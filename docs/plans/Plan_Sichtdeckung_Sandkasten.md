@@ -587,3 +587,67 @@ Vorschlag fuer den Bau (offen, Daniel entscheidet):
    an jedem Hang ohne eigenes Zeitmodell.
 2. Plan: Laufzeit je Feld nach der Spielregel (Nachbau der Stufen oben), geprueft an den gemessenen Schritten (Assassine 201:
    37, 41, 47, 47 Takte); erst danach in die Wegkosten.
+
+### Kern 147 - Plan (23.11. 19:14, Daniel 22.11. 23:20 "Ja, so bauen" auf "Soll ich den Waechter auf Feinposition umstellen und die Laufzeit am Hang nachbauen?")
+
+Nachgemessen seit dem Zwischenstand (data/research/hangtempo_20261122/, hang_modell.py, hang_modell_pruefen.py, hang_modell_pruefung.txt):
+- Berichtigung zum Zwischenstand: das Spiel gleicht die Hoehe der Einheit nicht alle 8 Takte an, sondern alle 8 AUFRUFE der
+  Tempo-Rechnung, und die wird einmal je Bewegungsschritt gerufen (updateUnits 00579300.json) - also einmal je Feld (8 Schritte je Feld,
+  Ort in Achtelfeldern). Mein erstes Modell (alle 8 Takte) lag bei Assassine 201 um den Faktor 4 zu niedrig.
+- Regel: Takte auf einem Feld = Takte auf ebenem Boden + 8 x Zuschlag(Feldhoehe - Hoehe der Einheit); die Hoehe der Einheit rueckt je Feld
+  um 1 bis 4 nach. Zuschlag 0/1/3/4/5 bei Rueckstand 1 / 2-3 / 4-7 / 8-11 / 12-16, ab 17 Sprung ohne Zuschlag; bergab keiner.
+  Grundwerte der Arten aus der Spieldatei gelesen (DAT_UNIT_MOVEMENT_SPEED_ARRAY, Dateiversatz 0x74e5a0): Assassine 1, Speertraeger 1,
+  Bogenschuetze 1, Holzfaeller 2 - Periode Grundwert + 1 Takte, 8 Schritte je Feld = 16 bzw. 24 Takte (gemessen 16 und 24).
+- Assassine 201, Messlauf 137: gemessen 16, 16, 40, 48, 40, 48 Takte auf den Feldern der Hoehe 8, 9, 14, 21, 23, 27 - das Modell rechnet
+  16, 16, 40, 48, 40, 48 und fuer das naechste Feld (Hoehe 39) 56 Takte; dort hielt der Waechter bei 50. Alle Assassinen beider Laeufe:
+  13 Felder mit Zuschlag, 10 auf 2 Takte genau, mittlerer Fehler 0.
+- NICHT belegt fuer Speertraeger (24) und Bogenschuetzen (22): 55 bzw. 170 Felder mit Zuschlag im Modell, 2 bzw. 10 auf 2 Takte genau.
+  Sie sind am Hang langsamer als eben (Speertraeger bis 32 statt 12), aber weniger als das Modell (36 bis 52). Ursache offen - die Spur
+  schreibt weder das berechnete Tempo noch die Hoehe der Einheit mit.
+
+Bau (crates/samurai-kern: gruppe.rs, spur.rs, lib.rs; Python: gruppenplan.py, spielwerte.py):
+1. Waechter "kein Fortschritt" im Sammeln: Fortschritt ist auch jede Aenderung des Ortes in Achtelfeldern (feinx/feiny, liest der Kern
+   schon). Gilt fuer jede Art, braucht kein Zeitmodell. Der Waechter der Welle im Angriff ebenso: Annaeherung in Achtelfeldern zaehlt.
+2. Laufzeit am Hang im Plan: Wegkosten, Takte und Schaden je Feld mit der Regel oben - nur bei zelle 1 und nur fuer Arten mit der
+   Werte-Zeile "hang 1". Python schreibt sie fuer die Arten in spielwerte.HANG_BELEGT (heute nur 73, Beleg hang_modell_pruefung.txt).
+3. Spur: zwei Spalten am Zeilenende (berechnetes Tempo, Hoehe der Einheit), ohne dass ihre Aenderung allein eine Zeile ausloest -
+   damit der naechste Lauf zeigt, warum Speertraeger und Bogenschuetzen vom Modell abweichen.
+
+Messung je Punkt (mit Negativlauf): (1) Test: Einheit bleibt 60 Takte auf demselben Feld, ihr Feinort aendert sich alle 7 Takte - kein
+Halt; ohne Feinort (Negativ) Halt. Stillstand ohne Feinort haelt weiter an (bestehender Test). (2) Test: Weg ueber die Hoehen
+8, 9, 14, 21, 23, 27, 39 mit Tempo 16 ergibt 16 + 16 + 40 + 48 + 40 + 48 Takte (Messlauf 137); ohne "hang 1" 6 x 16; Negativ: Zuschlag 0.
+(3) Test: Spur-Zeile traegt beide Spalten; alte Auswerter lesen nur die ersten 15 Spalten (geprueft: tempo_aus_spur, gefahr_ursache,
+hangtempo_aus_spur).
+Risiken / nicht angefasst: die A*-Suche rechnet den Rueckstand je Schritt nur aus den zwei Nachbarfeldern (die Einheit gilt am
+Vorfeld als angeglichen), Takte und Schaden des gefundenen Weges rechnen die Folge genau. Gelaende-Zuschlaege (Bits 0x200000,
+0x20000000, 0x40000000) nicht gebaut. Speertraeger, Sklaven, Bogenschuetzen ohne Hang-Laufzeit, bis ihr Tempo gemessen ist.
+
+### Kern 147 - gebaut (23.11. 19:28); nicht im Spiel gelaufen
+
+Gebaut wie im Plan, mit einer Verschaerfung aus der eigenen Pruefung:
+1. Waechter "kein Fortschritt" im Sammeln: Fortschritt ist ein anderes Feld ODER mindestens 2 Achtelfelder Abstand vom gemerkten Feinort
+   (FEIN_FORTSCHRITT, eigene Wahl: kleinster Wert, bei dem ein Zittern um ein Achtelfeld auf der Stelle nicht zaehlt). Waechter der Welle
+   im Angriff: naeher am Ziel in Achtelfeldern zaehlt als Fortschritt.
+2. Laufzeit am Hang (hang_stufe, hang_folge, hang_schritt): in der Wegsuche je Schritt aus den zwei Feldern, in Takten und Schaden des
+   gefundenen Weges als genaue Folge. Nur mit Werte-Zeile "hang 1" und zelle 1. Python: spielwerte.HANG_BELEGT = (73,), gruppenplan
+   schreibt "hang 1" fuer die Assassine, "hang 0" sonst. Ein Kern vor 147 kennt die Zeile nicht und lehnt die Werte ab.
+3. Spur: zwei Spalten am Zeilenende (berechnetes Tempo, Hoehe der Einheit), sie loesen allein keine Zeile aus. Auswerter lesen die
+   Spalten nach Stelle (geprueft: fehler_auge w[17], deckung_messen, vorhersage_gegen_verlust, lauf_wache_erwartung).
+
+Tests (cargo test --release: 168 bestanden, 4 ausgelassene Messtests; pytest: 1316 bestanden), neu:
+hang_ist_kein_stillstand_feinort_zaehlt_messlauf137_kern147, zittern_auf_der_stelle_haelt_an_kern147,
+laufzeit_am_hang_nach_der_spielregel_messlauf137_kern147 (16 + 16 + 40 + 48 + 40 + 48 + 56 Takte, die ersten sechs wie gemessen),
+wegsuche_nimmt_den_ebenen_umweg_statt_des_hangs_kern147, welle_am_hang_haengt_nicht_fest_feinort_zaehlt_kern147,
+test_hang_laufzeit_nur_fuer_belegte_arten_kern147 (Python); Spur-Test kern71 angepasst (Kennung steht jetzt in Spalte 18, nicht am Ende).
+Negativlaeufe N1-N8, je eine Aenderung zurueckgenommen, alle rot (python data/research/hangtempo_20261122/kern147_negativ.py
+crates/samurai-kern <datei>, Ergebnis negativlauf_kern147.txt, letzter Block). Planung Probe 42 unveraendert: weitere Plaene 28,6-28,8 ms.
+samurai_kern_147.dll liegt im Modulordner von Team-Liga.
+
+Vorhersage fuer den naechsten Messlauf (vor dem Lauf): kein Halt mehr am Hang bei Takt 2134-2203 (Assassine 201, Feld (166, 179)).
+Widerlegt, wenn sie dort wieder mit KEIN FORTSCHRITT haelt - dann aendert sich der Feinort im Spiel nicht so, wie der Code es erwarten
+laesst (nicht im Spiel gemessen). In der neuen Spur steht je Zeile Tempo und Hoehe der Einheit - damit wird das Modell fuer
+Speertraeger und Bogenschuetzen nachgemessen.
+
+Nicht gemessen / offen: Feinort im Spiel (nur aus dem Code gelesen); ob eine festhaengende Einheit im Spiel zittert; Hang-Laufzeit fuer
+Speertraeger, Sklaven, Bogenschuetzen; Gelaende-Zuschlaege (Bits 0x200000, 0x20000000, 0x40000000); Nahkampf-Zeit am Hang
+(laufkette_schaden, Zeile 1255) rechnet weiter eben.

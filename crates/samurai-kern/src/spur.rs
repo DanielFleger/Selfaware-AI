@@ -78,8 +78,14 @@ impl Spur {
     pub fn takt(&mut self, welt: &Welt, tick: i32) -> String {
         let mut text = String::new();
         let mut jetzt: HashMap<i32, Stand> = HashMap::with_capacity(welt.einheiten.len());
+        // Kern 147 (Hang-Tempo: Speertraeger und Bogenschuetzen liefen am Hang langsamer als eben, aber anders als die Regel des Spiels
+        // erwarten laesst - die Spur zeigte weder Tempo noch Hoehe der Einheit): zwei Spalten am Zeilenende, das berechnete Tempo
+        // (calculatedMovementSpeed) und die Hoehe der Einheit (terrainOrClimbHeight). Sie loesen allein keine Zeile aus - sonst schriebe
+        // jede laufende Einheit jeden Takt
+        let mut hang: HashMap<i32, (i16, i16)> = HashMap::with_capacity(welt.einheiten.len());
         for e in welt.einheiten.iter().filter(|e| e.typ > 0 && e.zustand != 0) {
             jetzt.insert(e.nr, Stand::von(e));
+            hang.insert(e.nr, (e.tempo, e.gelaendehoehe));
         }
         let mut nummern: Vec<i32> = jetzt.keys().copied().collect();
         nummern.sort_unstable();
@@ -96,9 +102,9 @@ impl Spur {
             }
             let _ = write!(
                 text,
-                "{} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}",
+                "{} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}",
                 tick, nr, s.besitzer, s.typ, s.x, s.y, s.zustand, s.zielart, s.zieleinheit, s.zielgebaeude, s.laufx, s.laufy,
-                s.ladung, s.arbeitsplatz, s.leben, s.nahziel, s.nahangreifer, s.uid
+                s.ladung, s.arbeitsplatz, s.leben, s.nahziel, s.nahangreifer, s.uid, hang[&nr].0, hang[&nr].1
             );
             if let Some(v) = vorher {
                 if s.leben < v.leben {
@@ -193,11 +199,17 @@ mod tests {
     fn kennung_in_zeile_angreifer_und_neu_vergebene_nummer_kern71() {
         let mut welt = Welt::neu();
         let mut spur = Spur::neu();
-        let mut opfer = Einheit { uid: 40001, ..einheit(5, 2, 10, 100) };
+        let mut opfer = Einheit { uid: 40001, tempo: 4, gelaendehoehe: 12, ..einheit(5, 2, 10, 100) };
         let mut steinmetz = Einheit { uid: 40500, typ: 7, nahziel: 5, ..einheit(9, 1, 11, 100) };
         steinmetz.zustand = 106;
         welt.einheiten = vec![opfer, steinmetz];
-        assert!(spur.takt(&welt, 1).lines().any(|z| z.starts_with("1 5 ") && z.ends_with(" 40001")));
+        // Kern 147: hinter der Kennung (Spalte 18) stehen das berechnete Tempo und die Hoehe der Einheit
+        assert!(spur.takt(&welt, 1).lines().any(|z| z.starts_with("1 5 ") && z.split(' ').nth(17) == Some("40001") && z.ends_with(" 40001 4 12")));
+        // ... und ihre Aenderung allein schreibt keine Zeile (sonst schriebe jede laufende Einheit jeden Takt)
+        opfer.tempo = 6;
+        opfer.gelaendehoehe = 16;
+        welt.einheiten = vec![opfer, steinmetz];
+        assert_eq!(spur.takt(&welt, 1), "", "Tempo und Hoehe loesen allein keine Zeile aus");
         opfer.leben = 80;
         welt.einheiten = vec![opfer, steinmetz];
         let t2 = spur.takt(&welt, 2);
@@ -208,7 +220,7 @@ mod tests {
         welt.einheiten = vec![neu, steinmetz];
         let t3 = spur.takt(&welt, 3);
         assert!(t3.lines().any(|z| z == "3 5 weg seit 3 uid 40001 (Nummer neu vergeben an uid 47718)"), "{}", t3);
-        assert!(t3.lines().any(|z| z.starts_with("3 5 ") && z.ends_with(" 47718")), "{}", t3);
+        assert!(t3.lines().any(|z| z.starts_with("3 5 ") && z.split(' ').nth(17) == Some("47718")), "{}", t3);
         assert!(!t3.contains("treffer"), "{}", t3);
     }
 
