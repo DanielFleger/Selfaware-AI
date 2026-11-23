@@ -115,3 +115,10 @@ wiederhergestellt, alle Tests: test result: ok. 163 passed; 0 failed; 4 ignored;
 === Kern 149 (23.11.2026 19:58): Negativlaeufe (kern149_negativ.py), Test arbeiter_auf_dem_weg_zaehlt_im_plan_messlauf138_kern149 ===
 N1 Plan ohne Wegplan des Arbeiters | gebaut: ja | test result: FAILED. 0 passed; 1 failed
 N2 Ausloeser 'Arbeiter auf dem Weg' aus | gebaut: ja | test result: FAILED. 0 passed; 1 failed
+
+=== Kern 150 (23.11.2026 20:27): Negativlaeufe, je eine Aenderung zurueckgenommen (kern150_negativ.py) ===
+N1 Figur zaehlt nicht fuer den Sammelpunkt | Test sammelpunkt_rueckt_von_stehender_figur_weg_messlauf140_kern150 | gebaut: ja | test result: FAILED. 0 passed; 1 failed | (215, 85) -> (215, 85): ["gruppe tick 21: BEFEHL ABGELEHNT - Einheit 300 bei (90, 100) nahm Auftrag { art: 17, a: 114, b: 76 } nicht an (Laufziel weiter (0, 0), Zustand 1)", "gruppe tick 21: Einheit 3
+N2 jede Figur gilt sofort als stehend | Test sammelpunkt_rueckt_von_stehender_figur_weg_messlauf140_kern150 | gebaut: ja | test result: FAILED. 0 passed; 1 failed | assertion `left == right` failed: nach 38 Takten steht die Figur noch nicht lange genug: ["gruppe tick 2: Sammelpunkt (215, 85) liegt jetzt in Gefahr - neu (208, 78)", "gruppe tick 22: BEFEHL ABGELEHN
+N3 wandernde Figur zaehlt wie stehende | Test sammelpunkt_rueckt_von_stehender_figur_weg_messlauf140_kern150 | gebaut: ja | test result: FAILED. 0 passed; 1 failed | assertion `left == right` failed: eine wandernde Figur verlegt den Sammelpunkt nicht: ["gruppe tick 21: BEFEHL ABGELEHNT - Einheit 300 bei (90, 100) nahm Auftrag { art: 17, a: 114, b: 76 } nicht an (L
+N4 Halt ohne Kampfgegner | Test halt_kein_fortschritt_nennt_den_kampfgegner_kern150 | gebaut: ja | test result: FAILED. 0 passed; 1 failed | KEIN FORTSCHRITT Einheit 300 bei (90, 100) seit 50 Takten, Sammelpunkt (215, 85)
+wiederhergestellt, alle Tests: test result: ok. 172 passed; 0 failed; 4 ignored; 0 measured; 0 filtered out; finished in 0.40s

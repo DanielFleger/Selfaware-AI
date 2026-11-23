@@ -262,6 +262,15 @@ def test_hang_laufzeit_nur_fuer_belegte_arten_kern147():
     assert "Art 73:" in beleg and "Felder mit Zuschlag im Modell: 13, davon auf 2 Takte genau: 10" in beleg
 
 
+def test_stehende_figur_haelt_den_sammelpunkt_fern_kern150():
+    # Kern 150 (Daniel 23.11.2026 20:22 "Ja, so bauen"; Messlauf 140 Takt 2537): die Werte nennen dem Kern Abstand und Stehzeit fuer
+    # feindliche Figuren ohne Waffe - ohne diese Zeilen ist die Regel im Kern aus (figur_abstand 0)
+    for art in (24, 73):
+        zeilen = GP.werte_text(art).splitlines()
+        assert "figur_abstand %g" % GP.FIGUR_ABSTAND in zeilen and GP.FIGUR_ABSTAND > 0
+        assert "figur_steht %d" % GP.FIGUR_STEHT in zeilen
+
+
 def test_rechenzeit_waechter_haelt_an_ausser_im_messlauf_kern143(monkeypatch):
     # Kern 143: ohne die Umgebungsvariable des Messlaufs haelt der Rechenzeit-Waechter an (Werte-Zeile 0); nur mit ihr schreibt er mit
     import importlib

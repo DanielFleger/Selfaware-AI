@@ -768,3 +768,22 @@ Kern 149: 5 Zeilen "Arbeiter ... ist auf dem Weg" (251 viermal, 233 einmal). Die
 ist NICHT geprueft - der Lauf hielt vorher. Nebenbefund, offen: 136 Plaene bis Takt 2537, 210 lange Aufrufe; Arbeiter 251 loest viermal aus
 (2178, 2267, 2475, 2491) - pruefen, ob der Ausloeser pendelt.
 Offen (Daniels Entscheidung): was die Einheit tun soll, wenn eine feindliche Figur am Sammelpunkt steht.
+
+### Kern 150 - eine stehende feindliche Figur haelt den Sammelpunkt fern (23.11. 20:29); nicht im Spiel gelaufen
+
+Daniel 23.11.2026 20:22 "Ja, so bauen" auf "Soll der Sammelpunkt von einer feindlichen Figur wegruecken, sobald eine daneben steht?".
+Gebaut (gruppe.rs, lib.rs VERSION 150, gruppenplan.py; samurai_kern_150.dll im Modulordner):
+- Lage.figuren: feindliche lebende Einheiten, deren Art nicht in der Liste bewaffnet steht. Die Gruppe merkt je Figur Feld und Takt
+  (figur_seit) und laesst nur die uebrig, die figur_steht Takte auf demselben Feld stehen (wandernde Arbeiter verlegten den Punkt im Lauf
+  Kern 73 zwoelfmal - Kern 74 - und zaehlen deshalb weiter nicht).
+- sammel_gefahr_rand: ein Punkt naeher als figur_abstand an einer stehenden Figur gilt als Gefahr - Plan und Verlegen benutzen dieselbe Pruefung.
+- Werte: figur_abstand 5 (ERSATZ, gleich ARBEITER_R - ab welchem Abstand eine Einheit von selbst zuschlaegt, ist NICHT gemessen; gesehen 2,2 Felder),
+  figur_steht 50 (eigene Wahl, gleich neu_nach).
+- Halt KEIN FORTSCHRITT nennt jetzt den Gegner, auf den die Einheit schlaegt (nahziel): "- kaempft gegen <nr> (Art, Ort)".
+Tests: sammelpunkt_rueckt_von_stehender_figur_weg_messlauf140_kern150, halt_kein_fortschritt_nennt_den_kampfgegner_kern150,
+test_stehende_figur_haelt_den_sammelpunkt_fern_kern150 (Python). Negativlaeufe N1-N4 rot (kern150_negativ.py, Ergebnis in negativlauf_kern134.txt),
+Python-Gegenprobe (figur_abstand 0 in der Werte-Zeile) rot. cargo test 172 bestanden, 4 uebersprungen; pytest 1317 bestanden.
+Grenzen: eine Figur, die erst kurz vor der Ankunft erscheint, zaehlt erst nach 50 Takten Stehen; eine Figur auf dem WEG (nicht am Sammelpunkt)
+wird nicht gemieden; der Stand am Zielgebaeude ist nicht geprueft.
+Vorhersage naechster Messlauf: kein Halt KEIN FORTSCHRITT am Sammelpunkt (279, 216) wegen Figur 308; Zeile "Sammelpunkt ... liegt jetzt in
+Gefahr - neu" fuer die Truppe an Gebaeude 88 nach Takt 2395. Widerlegt, wenn wieder eine Einheit am Sammelpunkt in einen Kampf geraet.

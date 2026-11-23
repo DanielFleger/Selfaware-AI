@@ -213,6 +213,13 @@ pub struct Werte {
     pub nah_r: HashMap<i32, f64>,
     /// Kern 149: Takte je Feld einer feindlichen Art (Werte-Zeile lauf_art) - wann ein Arbeiter auf seinem Weg wo ankommt
     pub lauf_art: HashMap<i32, f64>,
+    /// Kern 150 (Messlauf 139 Takt 2548 und 140 Takt 2537, Daniel 23.11.2026 20:22 "Ja, so bauen" auf "Soll der Sammelpunkt von einer
+    /// feindlichen Figur wegruecken, sobald eine daneben steht?"): so viele Felder haelt der Sammelpunkt von einer stehenden feindlichen
+    /// Figur ohne Waffe (Art nicht in bewaffnet). 0 = aus
+    pub figur_abstand: f64,
+    /// Kern 150: so viele Takte auf demselben Feld, dann gilt die Figur als stehend (wandernde Arbeiter liessen den Sammelpunkt im Lauf
+    /// Kern 73 zwoelfmal wechseln - Kern 74)
+    pub figur_steht: i32,
     pub nah_reichweite: f64,
     /// Kern 83 (Daniel 22:02 "bevor sie loslaufen muessen sie alle auf einem punkt sein"): Einheiten je Feld einer stehenden Menge (gemessen
     /// Kern 69: 236 von 380 Assassinen hoechstens 6 Felder vom Punkt = 1,4 je Feld; gruppenplan.DICHTE) - daraus der Umkreis, in dem eine Gruppe als "an einem Punkt" gilt; 0 = sammel_r
@@ -376,6 +383,8 @@ impl Werte {
                     }
                 }
                 "nah_reichweite" => w.nah_reichweite = f(1)?,
+                "figur_abstand" => w.figur_abstand = f(1)?,
+                "figur_steht" => w.figur_steht = f(1)? as i32,
                 "lauf_art" => {
                     w.lauf_art.insert(f(1)? as i32, f(2)?);
                 }
@@ -476,6 +485,9 @@ pub struct Lage {
     /// kann. Aber eben mit steigender wertigkeit"; FAIRNESS F13): je feindlichem Arbeiter (Art mit eigener Reichweite) die Felder, die er
     /// nach dem Wegplan des Spiels noch betritt
     pub wege: HashMap<i32, Vec<(i32, i32)>>,
+    /// Kern 150: feindliche Figuren ohne Waffe (Nummer, Ort). lage_aus liefert alle; die Gruppe laesst vor dem Planen nur die stehenden
+    /// uebrig (figuren_stehend)
+    pub figuren: Vec<(i32, (i32, i32))>,
 }
 
 #[derive(Clone, Debug)]
@@ -911,7 +923,12 @@ impl<'a, K: Karte> Rechner<'a, K> {
         // halten den Sammelpunkt in ihrer Reichweite fern
         let arbeiter = self.lage.nah.iter().any(|e| self.w.nah_r.get(&e.typ).is_some_and(|r| in_fein(*r + rand, e.ort, p)));
         // Kern 128: Feinde laufen nach der Abstandsformel des Spiels auf uns zu (findNearestEnemyAndHeadTowardsIt)
-        schuetze || (a > 0.0 && self.lage.feinde.iter().any(|f| in_fein(a + rand, *f, p))) || self.brand_an(p) > 0.0 || arbeiter
+        // Kern 150 (Messlauf 140 Takt 2473-2537: Speertraeger 215 schlug 2 Felder vor dem Sammelpunkt (279, 216) von selbst auf Figur 308,
+        // Art 9, die seit Takt 2345 auf (280, 218) stand - 62 Treffer, kein Schritt naeher, Halt): eine stehende Figur ohne Waffe haelt den
+        // Sammelpunkt figur_abstand Felder fern
+        let fa = self.w.figur_abstand;
+        let figur = fa > 0.0 && self.lage.figuren.iter().any(|(_, f)| in_fein(fa + rand, *f, p));
+        schuetze || (a > 0.0 && self.lage.feinde.iter().any(|f| in_fein(a + rand, *f, p))) || self.brand_an(p) > 0.0 || arbeiter || figur
     }
 
     /// Kern 81: begehbar, ohne Brand und ohne Gefahr
@@ -1858,6 +1875,8 @@ pub struct Gruppe {
     pub naeher_fein: i32,
     /// Kern 149: Arbeiter, deren Wegplan beim letzten Plan durch die Reichweite eines Mitglieds fuehrte
     pub plan_wege: HashSet<i32>,
+    /// Kern 150: je feindlicher Figur ohne Waffe das Feld, auf dem sie steht, und seit welchem Takt
+    pub figur_seit: HashMap<i32, ((i32, i32), i32)>,
     /// Kern 146: fuer diesen Sammelpunkt in Gefahr gab es keinen sicheren Punkt in der Suchweite - gemeldet, nicht jeden Takt neu gesucht
     pub gefahr_gemeldet: Option<(i32, i32)>,
     /// Kern 146: wer am Sammelpunkt steht, aber in Gefahr - mit dem Takt, in dem er zuletzt so stand (neu in Gefahr = Lauf auf den Punkt)
@@ -1955,7 +1974,7 @@ impl Gruppe {
         let basis = (werte.eichung, werte.eichung_steht);
         Gruppe { basis, werte, typ, spieler, auftraggeber, haupt, plan: None, signatur: Vec::new(), plan_orte: HashMap::new(), gesehen: HashMap::new(), sammel_fest: None, mitglieder_gesehen: HashMap::new(), naechst: None, phase: Phase::Sammeln,
                  gegeben: HashMap::new(), jagd: 0, heim: None, ruhe_bis: -1, welle: None, naeher: HashMap::new(), sammel_fuer: None, kandidaten: HashSet::new(),
-                 am_ziel: false, mitglieder_zahl: 0, vorgaenger_frei: true, wartet_gemeldet: false, welle_start: None, bereit: false, kann_angreifen: false, gelernt: false, testfehler: false, nur: None, ohne: HashSet::new(), truppe: false, erledigt: false, aufgegeben: false, abwehr: false, leben_vorher: HashMap::new(), brand_seit: HashMap::new(), verlust_plan: 0.0, erwartet_wege: 0.0, da_geprueft: None, neu_erzwingen: HashSet::new(), fern_auftrag: HashMap::new(), schaden_gemeldet: HashSet::new(), beschaedigt: HashSet::new(), halt_grund: None, bild: HashMap::new(), laufziele: HashMap::new(), erzwungen: "", naeher_weg: HashMap::new(), ort_zuletzt: HashMap::new(), naeher_fein: i32::MAX, plan_wege: HashSet::new(), gefahr_gemeldet: None, gefahr_am_punkt: HashMap::new(), naeher_t: 0, naeher_ort: (0, 0), sperre: HashSet::new() }
+                 am_ziel: false, mitglieder_zahl: 0, vorgaenger_frei: true, wartet_gemeldet: false, welle_start: None, bereit: false, kann_angreifen: false, gelernt: false, testfehler: false, nur: None, ohne: HashSet::new(), truppe: false, erledigt: false, aufgegeben: false, abwehr: false, leben_vorher: HashMap::new(), brand_seit: HashMap::new(), verlust_plan: 0.0, erwartet_wege: 0.0, da_geprueft: None, neu_erzwingen: HashSet::new(), fern_auftrag: HashMap::new(), schaden_gemeldet: HashSet::new(), beschaedigt: HashSet::new(), halt_grund: None, bild: HashMap::new(), laufziele: HashMap::new(), erzwungen: "", naeher_weg: HashMap::new(), ort_zuletzt: HashMap::new(), naeher_fein: i32::MAX, plan_wege: HashSet::new(), figur_seit: HashMap::new(), gefahr_gemeldet: None, gefahr_am_punkt: HashMap::new(), naeher_t: 0, naeher_ort: (0, 0), sperre: HashSet::new() }
     }
 
     /// Kern 140, Waechter 3: merkt das neue Laufziel der Einheit; springt es zurueck auf das vorletzte (A, B, A), zaehlt das und meldet es,
@@ -2056,6 +2075,15 @@ impl Gruppe {
         } else {
             Vec::new()
         };
+        let figuren: Vec<(i32, (i32, i32))> = if w.figur_abstand > 0.0 {
+            welt.einheiten
+                .iter()
+                .filter(|e| feind(e.besitzer as i32) && e.leben > 0 && e.zustand != 0 && !w.bewaffnet.contains(&(e.typ as i32)))
+                .map(|e| (e.nr, (e.x, e.y)))
+                .collect()
+        } else {
+            Vec::new()
+        };
         // Kern 83: feindliche Nahkaempfer - laufen auf die Gruppe zu, wenn sie nah_reichweite nah kommt
         let wege: HashMap<i32, Vec<(i32, i32)>> = welt
             .wege
@@ -2128,7 +2156,7 @@ impl Gruppe {
             .filter(|e| feind(e.besitzer as i32) && e.leben > 0 && w.schuetze.contains_key(&(e.typ as i32)) && unsere.contains(&(e.zieleinheit as i32)))
             .map(|e| e.nr)
             .collect();
-        Lage { schuetzen, haeuser, lord_wert, brand, melder, feinde, sperre: HashSet::new(), nah, platz, zuender, eigene, bedrohung, beschiesst, wege }
+        Lage { schuetzen, haeuser, lord_wert, brand, melder, feinde, sperre: HashSet::new(), nah, platz, zuender, eigene, bedrohung, beschiesst, wege, figuren }
     }
 
     /// Kern 73: die ganze Welle ist tot - verloren hat sie ihr ganzes Leben l0, vorhergesagt war l0 - rest; das Feuer der Gruppe wird ab jetzt
@@ -2407,6 +2435,7 @@ self.erzwungen = "Mitglieder geaendert"; // die Menge der Mitglieder aendert sic
         let mut aus = Vec::new();
         let mut lage = Self::lage_aus(welt, &self.werte, self.spieler);
         lage.sperre = self.sperre.clone();
+        self.figuren_stehend(&mut lage, tick, false);
         // Kern 123 (Lauf 121 Takt 3895-3900: der Verteiler bildete alle 2 Takte eine Truppe fuer Ziel 24 - Schaden 7398 -, die im naechsten Takt mit
         // 12927 aufgab; die Hauptgruppe kannte 15 Schuetzen, die frische Truppe 11, der Verteiler nur die des Takts): Schuetzen fehlen der
         // Einheitenliste einzelne Takte (Probe 43) - der Verteiler rechnet mit dem Gedaechtnis der Hauptgruppe (gesehen, bis weg_nach Takte)
@@ -2590,6 +2619,22 @@ self.erzwungen = "Mitglieder geaendert"; // die Menge der Mitglieder aendert sic
     }
 
     /// Ein Takt. Gibt die Befehle zurueck und Protokollzeilen.
+    /// Kern 150: merkt je Figur, seit wann sie auf ihrem Feld steht (nur mit merken), und laesst in der Lage nur die Figuren uebrig, die
+    /// seit figur_steht Takten auf demselben Feld stehen
+    fn figuren_stehend(&mut self, lage: &mut Lage, tick: i32, merken: bool) {
+        if merken {
+            let da: HashSet<i32> = lage.figuren.iter().map(|f| f.0).collect();
+            self.figur_seit.retain(|nr, _| da.contains(nr));
+            for (nr, ort) in &lage.figuren {
+                if self.figur_seit.get(nr).map(|v| v.0) != Some(*ort) {
+                    self.figur_seit.insert(*nr, (*ort, tick));
+                }
+            }
+        }
+        let (seit, lang) = (&self.figur_seit, self.werte.figur_steht);
+        lage.figuren.retain(|(nr, ort)| seit.get(nr).is_some_and(|(o, t)| o == ort && tick - t >= lang));
+    }
+
     pub fn takt<K: Karte>(&mut self, welt: &Welt, karte: &K, tick: i32) -> (Befehle, Vec<String>) {
         assert!(!self.testfehler, "Testfehler der Gruppe (Kern 85)");
         let mut log = Vec::new();
@@ -2598,6 +2643,7 @@ self.erzwungen = "Mitglieder geaendert"; // die Menge der Mitglieder aendert sic
         self.kann_angreifen = false;
         let mut lage = Self::lage_aus(welt, &self.werte, self.spieler);
         lage.sperre = self.sperre.clone();
+        self.figuren_stehend(&mut lage, tick, true);
         // Probe 43, Kern-Protokoll Takt 1105-1112: 17 und 18 Schuetzen im Wechsel, jeder Takt ein neuer Plan (6 ms). Ein Schuetze, der
         // weniger als weg_nach Takte fehlt, zaehlt weiter (wie spur.rs WEG_NACH: Einheiten fehlen der Liste fuer einen Takt)
         for sch in &lage.schuetzen {
@@ -3317,8 +3363,18 @@ self.erzwungen = "Losgehen vom Sammelpunkt";
                             // Lauf 133: 218 stand von Takt 2040 bis 6117 bei (274, 217), diese Zeile kam 80-mal, ein neuer Befehl nie):
                             // kein stiller neuer Weg mehr - Halt
                             if self.werte.halt && self.halt_grund.is_none() {
-                                self.halt_grund = Some(format!("KEIN FORTSCHRITT Einheit {} bei ({}, {}) seit {} Takten, Sammelpunkt {:?}", m.0, m.1 .0, m.1 .1,
-                                                               self.werte.neu_nach, sammel));
+                                // Kern 150: der Halt nennt den Gegner, auf den die Einheit gerade schlaegt (nahziel) - die Ursache steht im Halt
+                                let kampf = welt
+                                    .einheiten
+                                    .iter()
+                                    .find(|e| e.nr == m.0 && e.nahziel > 0)
+                                    .map(|e| {
+                                        let g = welt.einheiten.iter().find(|x| x.nr == e.nahziel as i32);
+                                        format!(" - kaempft gegen {} (Art {}, Ort {:?})", e.nahziel, g.map_or(-1, |x| x.typ as i32), g.map(|x| (x.x, x.y)))
+                                    })
+                                    .unwrap_or_default();
+                                self.halt_grund = Some(format!("KEIN FORTSCHRITT Einheit {} bei ({}, {}) seit {} Takten, Sammelpunkt {:?}{}", m.0, m.1 .0, m.1 .1,
+                                                               self.werte.neu_nach, sammel, kampf));
                             }
                         }
                         // Kern 64: der Weg zum Sammelpunkt um das Feuer herum, je Mitglied von seinem Ort - nicht mehr ein Laufbefehl auf geradem Weg
@@ -3791,7 +3847,7 @@ mod tests {
                 _ => {}
             }
         }
-        (Werte::lesen(&werte_text).unwrap(), Ausschnitt { x0, y0, link, geb, linien: None, feuer: None }, Lage { schuetzen, haeuser, lord_wert: 0.0, brand: HashSet::new(), melder: Vec::new(), feinde: Vec::new(), sperre: HashSet::new(), nah: Vec::new(), platz: HashMap::new(), zuender: HashSet::new(), eigene: Vec::new(), bedrohung: HashMap::new(), beschiesst: HashSet::new(), wege: HashMap::new() }, m, haupt, python)
+        (Werte::lesen(&werte_text).unwrap(), Ausschnitt { x0, y0, link, geb, linien: None, feuer: None }, Lage { schuetzen, haeuser, lord_wert: 0.0, brand: HashSet::new(), melder: Vec::new(), feinde: Vec::new(), sperre: HashSet::new(), nah: Vec::new(), platz: HashMap::new(), zuender: HashSet::new(), eigene: Vec::new(), bedrohung: HashMap::new(), beschiesst: HashSet::new(), wege: HashMap::new(), figuren: Vec::new() }, m, haupt, python)
     }
 
     /// Mess-Werkzeug (Probe 57, Daniel 23:28 "Ja, Seite festlegen"): plant auf einer echten Runde und zeigt je Seite des Hauptziels das
@@ -4839,7 +4895,7 @@ mod tests {
             zuender: HashSet::new(),
             eigene: Vec::new(),
             bedrohung: HashMap::new(),
-            beschiesst: HashSet::new(), wege: HashMap::new(),
+            beschiesst: HashSet::new(), wege: HashMap::new(), figuren: Vec::new(),
         };
         let mut r = Rechner::neu(&karte, &w, &lage, 2);
         assert_eq!(r.feuer_an(&[], (200, 200), None), 0.0);
@@ -7329,5 +7385,75 @@ nah_reichweite 25
         // derselbe Weg loest keinen weiteren Plan aus
         let (_b, l3) = g.takt(&welt, &karte, 3);
         assert!(!l3.iter().any(|z| z.contains("Plan neu")), "{:?}", l3);
+    }
+
+    /// Kern 150 (Messlauf 140 Takt 2345-2537: Figur 308, Art 9, erschien 2 Felder neben dem Sammelpunkt und blieb stehen; Speertraeger 215
+    /// schlug von selbst auf sie ein und kam nicht an): steht eine feindliche Figur ohne Waffe figur_steht Takte neben dem Sammelpunkt,
+    /// rueckt er weg - mindestens figur_abstand Felder. Eine Figur, die jeden Takt das Feld wechselt, verlegt ihn nicht (Kern 74)
+    #[test]
+    fn sammelpunkt_rueckt_von_stehender_figur_weg_messlauf140_kern150() {
+        let text = werte_text().replace("zelle 4", "zelle 1") + "korridor 4 1\nsammel_abstand 25\ngefahr 22 80\nbewaffnet 22\nfigur_abstand 5\nfigur_steht 50\n";
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let lauf = |wandert: bool| {
+            let mut welt = Welt::neu();
+            welt.einheiten = vec![speer(300, 90, 100), bogen(60, 230, 170)];
+            welt.gebaeude = vec![Gebaeude { nr: 7, besitzer: 1, typ: 19, x: 230, y: 100, leben: 300, ..Default::default() }];
+            let mut g = Gruppe::neu(Werte::lesen(&text).unwrap(), 7, 24, 2, 5);
+            g.vorgaenger_frei = false;
+            let (_b, l1) = g.takt(&welt, &karte, 1);
+            let s = g.sammel_fest.unwrap_or_else(|| panic!("Sammelpunkt: {:?}", l1));
+            let f = (s.0 + 1, s.1 + 2);
+            welt.einheiten.push(Einheit { nr: 308, besitzer: 1, typ: 9, x: f.0, y: f.1, leben: 2500, zustand: 4, ..Default::default() });
+            let mut log = Vec::new();
+            for t in 2..=60 {
+                if wandert {
+                    welt.einheiten[2].x = f.0 + t % 2;
+                }
+                log.extend(g.takt(&welt, &karte, t).1);
+                if t == 40 {
+                    assert_eq!(g.sammel_fest, Some(s), "nach 38 Takten steht die Figur noch nicht lange genug: {:?}", log);
+                }
+            }
+            (s, f, g.sammel_fest.unwrap(), log)
+        };
+        let (s, f, n, log) = lauf(false);
+        assert!(n != s && log.iter().any(|z| z.contains("liegt jetzt in Gefahr - neu")), "{:?} -> {:?}: {:?}", s, n, log);
+        assert!(!in_fein(5.0, f, n), "der neue Punkt {:?} liegt mehr als 5 Felder von der Figur {:?}", n, f);
+        let (s, _f, n, log) = lauf(true);
+        assert_eq!(n, s, "eine wandernde Figur verlegt den Sammelpunkt nicht: {:?}", log);
+    }
+
+    /// Kern 150: der Halt KEIN FORTSCHRITT nennt den Gegner, auf den die Einheit schlaegt
+    #[test]
+    fn halt_kein_fortschritt_nennt_den_kampfgegner_kern150() {
+        let text = werte_text().replace("zelle 4", "zelle 1") + "korridor 4 1\nsammel_abstand 25\ngefahr 22 80\nbewaffnet 22\nhalt 1\n";
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let mut welt = Welt::neu();
+        welt.einheiten = vec![speer(300, 90, 100), bogen(60, 230, 170)];
+        welt.gebaeude = vec![Gebaeude { nr: 7, besitzer: 1, typ: 19, x: 230, y: 100, leben: 300, ..Default::default() }];
+        let mut g = Gruppe::neu(Werte::lesen(&text).unwrap(), 7, 24, 2, 5);
+        g.vorgaenger_frei = false;
+        welt.einheiten.push(Einheit { nr: 308, besitzer: 1, typ: 9, x: 91, y: 101, leben: 2500, zustand: 4, ..Default::default() });
+        welt.einheiten[0].nahziel = 308;
+        let mut grund = None;
+        for t in 1..=400 {
+            let (b, _) = g.takt(&welt, &karte, t);
+            // die Einheit uebernimmt das Laufziel, tritt aber auf der Stelle (wie kein_fortschritt_haelt_an_lauf133_kern140)
+            for (nr, kette, _) in &b {
+                if let (Some(e), Some(a)) = (welt.einheiten.iter_mut().find(|e| e.nr == *nr), kette.first()) {
+                    if a.art == LAUF {
+                        e.laufx = a.a as _;
+                        e.laufy = a.b as _;
+                        e.zustand = 106;
+                    }
+                }
+            }
+            if let Some(h) = g.halt_grund.clone() {
+                grund = Some(h);
+                break;
+            }
+        }
+        let grund = grund.expect("Stillstand haelt an");
+        assert!(grund.contains("KEIN FORTSCHRITT") && grund.contains("kaempft gegen 308 (Art 9, Ort Some((91, 101)))"), "{}", grund);
     }
 }

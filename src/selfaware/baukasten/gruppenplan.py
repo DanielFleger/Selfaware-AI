@@ -114,6 +114,12 @@ ARBEITER_WEHREN = (3, 6, 7, 13, 21, 52)
 # Lauf 132 traf Arbeiter 277 aus 2 Feldern einen Speertraeger, den der Plan nicht erwartet hatte. Zurueck auf 5, bis die Sandkasten-Messung
 # (stapel_messen arbeiter) die Reichweite der Arbeiter belegt
 ARBEITER_R = 5
+# Kern 150 (Messlauf 139 Takt 2548, 140 Takt 2537: Speertraeger schlug 2 Felder vor dem Sammelpunkt von selbst auf die stehende Figur 308,
+# Art 9; Daniel 23.11.2026 20:22 "Ja, so bauen"): Abstand des Sammelpunkts von einer stehenden feindlichen Figur ohne Waffe. UNGEMESSEN -
+# ab welchem Abstand eine Einheit von selbst zuschlaegt, ist nicht gemessen (gesehen: 2,2 Felder). Ersatz: derselbe Wert wie ARBEITER_R.
+FIGUR_ABSTAND = ARBEITER_R
+# Kern 150: so viele Takte auf demselben Feld gilt eine Figur als stehend - eigene Wahl (gleich neu_nach), nicht gemessen
+FIGUR_STEHT = 50
 DICHTE = 1.4
 # Kern 136 - STAPEL_MAX / DICHTE_STAND: wie dicht steht die Gruppe am Arbeitsplatz, GEMESSEN 22.11.2026 20:26-20:32 im Sandkasten
 # (tools/experiments/stapel_messen, data/research/stapel_20261122/ergebnis_einzeln*.jsonl + ergebnis_grenze.jsonl; Daniel 20:05 "stacken",
@@ -543,6 +549,8 @@ def werte_text(typ=24, wissen=None):
         *["mit %d" % t for t in MIT.get(typ, ())],
         "kein_schuetzenziel 1",
         "sammel_abstand %g" % SAMMEL_ABSTAND,
+        "figur_abstand %g" % FIGUR_ABSTAND,
+        "figur_steht %d" % FIGUR_STEHT,
         "lord %d"
         % _lord_art(),  # Kern 61: der Lord als Ziel der Gruppe (UT_LORD), Wert = alles, was mit ihm faellt
         "tempo %g" % SW.takte_je_feld(typ, "trupp"),
