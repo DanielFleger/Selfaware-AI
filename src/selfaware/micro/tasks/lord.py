@@ -16,6 +16,13 @@ Je Runde:
 4. Jeder Befehl wird geprueft: laeuft der Lord nach PRUEF_TAKTEN nicht auf sein Ziel zu, Alarmzeile LORD-BEFEHL WIRKT NICHT und der
    naechste Befehlsweg aus BEFEHLSWEGE. Welcher Weg den kaempfenden Lord sicher bewegt, misst die Sandkasten-Probe (Plan L2/L3).
 Startwerte BRAND_R (L178: IM FEUER bis 3 Felder), sonst eigene Startwerte, als solche gekennzeichnet; Pruefung ohne Spiel: tests/test_lord.py.
+
+SANDKASTEN 24.11.2026 20:44-20:58 (tools/experiments/lord_befehl_messen.py, data/research/sandkasten_lord_20261124/): beide Befehlswege
+bewegen den angegriffenen Lord - 36 von 36 Versuchen (Nahkampf und Beschuss, "ich" 0 und 1, Lord Spieler 1 und 3): er laeuft nach 8-18
+Takten los, nach 400 Takten 13-17 Felder naeher am Ziel. URSACHE in Versuch 4: das Fluchtziel lag auf einem Gebaeude - das Spiel lehnt das
+ab (setDestinationForUnit: "Befehl angenommen 0"; Gegenprobe Holzfaellerhuette: Mitte und Ecke 0, freies Feld 3 daneben 1). Darum: Ziele
+nur auf freien Feldern NEBEN eigenen Gebaeuden (nie auf einer Grundflaeche), begehbar laut Karte, und jede Ablehnung sofort laut melden,
+das Ziel sperren und in derselben Runde das naechste nehmen.
 """
 
 from selfaware.micro.tasks import lordwache as LW
@@ -45,8 +52,10 @@ def befehl_fuer(weg, nr, ziel):
 
 
 class Lord:
-    def __init__(self, sp):
+    def __init__(self, sp, begehbar=None):
         self.sp = sp
+        self.begehbar = begehbar     # Funktion(punkte) -> Menge begehbarer Punkte (Lenker: pruefe_begehbar), None = ungeprueft
+        self.gesperrt = set()        # Ziele, die das Spiel abgelehnt hat
         self.nr = None
         self.heim = None
         self.leben_vorher = None
@@ -76,21 +85,52 @@ class Lord:
         nur_nahkampf = bool(angreifer) and not fern and not brand and not faellt
         return gruende, nur_nahkampf
 
+    @staticmethod
+    def _flaeche(g):
+        b = int(g.get("groesse") or 3)
+        return g["x"], g["y"], b
+
+    def kandidaten(self, G):
+        """Freie Felder neben eigenen Gebaeuden (je Seite eins, 2 Felder vor der Grundflaeche) und der Heimplatz - nie auf einer
+        Grundflaeche (Sandkasten 24.11.: Ziel auf einem Gebaeude -> 'Befehl angenommen 0')."""
+        flaechen = [self._flaeche(g) for g in (G or {}).values()]
+
+        def frei(p):
+            return not any(x <= p[0] < x + b and y <= p[1] < y + b for x, y, b in flaechen)
+
+        aus = []
+        for g in (G or {}).values():
+            if g.get("besitzer") != self.sp:
+                continue
+            x, y, b = self._flaeche(g)
+            aus += [(x - 2, y + b // 2), (x + b + 1, y + b // 2), (x + b // 2, y - 2), (x + b // 2, y + b + 1)]
+        aus = [p for p in dict.fromkeys(aus) if frei(p)] + ([self.heim] if self.heim else [])
+        aus = [p for p in aus if p not in self.gesperrt]
+        if self.begehbar is not None:
+            gut = self.begehbar(aus)
+            aus = [p for p in aus if p in gut or p == self.heim]
+        return aus
+
     def fluchtziel(self, L, G, lp):
-        """Sicherster eigener Ort bis FLUCHT_WEITE: am weitesten von jeder feindlichen Truppe, kein Feuer bis BRAND_R."""
+        """Sicherster freier Ort bis FLUCHT_WEITE: am weitesten von jeder feindlichen Truppe, kein Feuer bis BRAND_R."""
         feind = [(e["x"], e["y"]) for e in L.values() if e.get("besitzer") not in (0, self.sp) and e.get("typ") in TRUPPE]
         brand = [(g["x"], g["y"]) for g in (G or {}).values() if (g.get("feuer") or 0) > 0]
-        orte = [(g["x"], g["y"]) for g in (G or {}).values() if g.get("besitzer") == self.sp] + ([self.heim] if self.heim else [])
-        orte = [o for o in orte if schach(o, lp) <= FLUCHT_WEITE and all(schach(o, b) > BRAND_R for b in brand)]
+        orte = [o for o in self.kandidaten(G) if schach(o, lp) <= FLUCHT_WEITE and all(schach(o, b) > BRAND_R for b in brand)]
         if not orte:
             return None
         if not feind:
-            return self.heim
+            return self.heim if self.heim in orte else orte[0]
         return max(orte, key=lambda o: (min(schach(o, f) for f in feind), -schach(o, lp)))
 
     def _senden(self, befehl, ziel, le, t):
+        """True, wenn das Spiel den Befehl nicht abgelehnt hat. Ablehnung ('angenommen 0') sperrt das Ziel."""
         self.offen = (self.weg, ziel, t, schach((le["x"], le["y"]), ziel))
-        befehl(befehl_fuer(BEFEHLSWEGE[self.weg], self.nr, ziel))
+        antwort = befehl(befehl_fuer(BEFEHLSWEGE[self.weg], self.nr, ziel)) or []
+        if any("angenommen 0" in str(z) for z in antwort):
+            self.gesperrt.add(tuple(ziel))
+            self.offen = None
+            return False
+        return True
 
     def _pruefen(self, le, t):
         """Wirkt der letzte Befehl? Sonst Alarm und naechster Befehlsweg (None, wenn alles gut oder noch zu frueh)."""
@@ -130,11 +170,17 @@ class Lord:
         if gruende and not nur_nahkampf:
             self.ruhe = 0
             ziel = self.fluchtziel(L, G, lp)
-            if ziel and schach(ziel, lp) > 2 and (self.offen is None or tuple(self.offen[1]) != tuple(ziel)):
-                self._senden(befehl, ziel, le, t)
-                self.flieht = True
-                aus.append("LORD FLIEHT nach %s (%s) - Weg %s, Leben %d" % (tuple(ziel), "; ".join(gruende), BEFEHLSWEGE[self.weg], le["leben"]))
-            elif not ziel:
+            for _ in range(3):                      # abgelehntes Ziel: sofort das naechste, hoechstens 3 je Runde
+                if not ziel or schach(ziel, lp) <= 2 or (self.offen is not None and tuple(self.offen[1]) == tuple(ziel)):
+                    break
+                if self._senden(befehl, ziel, le, t):
+                    self.flieht = True
+                    aus.append("LORD FLIEHT nach %s (%s) - Weg %s, Leben %d" % (
+                        tuple(ziel), "; ".join(gruende), BEFEHLSWEGE[self.weg], le["leben"]))
+                    break
+                aus.append("LORD-ZIEL ABGELEHNT: %s (Befehl angenommen 0) - gesperrt, naechstes Ziel" % (tuple(ziel),))
+                ziel = self.fluchtziel(L, G, lp)
+            if not ziel:
                 aus.append("LORD IN GEFAHR, kein sicherer Ort bis %d Felder (%s)" % (FLUCHT_WEITE, "; ".join(gruende)))
         elif gruende:
             aus.append("LORD KAEMPFT mit (nur Nahkaempfer, Rechnung laesst ihn leben): %s" % "; ".join(gruende))

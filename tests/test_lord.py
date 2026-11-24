@@ -28,7 +28,8 @@ def test_beschossener_lord_flieht_sofort_nicht_erst_bei_35_prozent():
     aus = lm.schritt(L, G, 1000, gesendet.append)
     assert gesendet and "LORD FLIEHT" in aus[0] and "Schuetzen zielen" in aus[0]
     ziel = (gesendet[0]["halten"]["x"], gesendet[0]["halten"]["y"])
-    assert ziel == (228, 296), "eigenes Gebaeude am weitesten vom Schuetzen, nicht der brennende Platz daneben"
+    # Sandkasten 24.11.: ein Ziel AUF einem Gebaeude lehnt das Spiel ab - freies Feld unter Gebaeude 1 (228,296, 3x3), am weitesten vom Schuetzen
+    assert ziel == (229, 300)
     assert lm.frei is False, "der Waechter darf ihn dann nicht in den Kampf schicken"
 
 
@@ -53,7 +54,7 @@ def test_befehl_ohne_wirkung_meldet_alarm_und_wechselt_den_weg():
     L[140]["laufx"], L[140]["laufy"] = 232, 276
     aus = lm.schritt(L, G, 1000 + LM.PRUEF_TAKTE, gesendet.append)
     assert any("LORD-BEFEHL WIRKT NICHT" in z for z in aus)
-    assert "angriff" in gesendet[-1] and gesendet[-1]["angriff"]["lauf"] == [228, 296], "zweiter Weg: laufen mit Vorrang"
+    assert "angriff" in gesendet[-1] and gesendet[-1]["angriff"]["lauf"] == [229, 300], "zweiter Weg: laufen mit Vorrang"
 
 
 def test_gegenprobe_laufender_lord_kein_alarm():
@@ -70,8 +71,29 @@ def test_nach_ruhe_zurueck_an_den_heimplatz():
     L, G = lage(schuetze_zielt=True)
     lm.schritt(L, G, 1000, gesendet.append)
     L, G = lage()
-    L[140]["x"], L[140]["y"] = 228, 296                    # angekommen, keine Gefahr mehr
+    L[140]["x"], L[140]["y"] = 229, 300                    # angekommen, keine Gefahr mehr
     aus = []
     for r in range(LM.RUHE_RUNDEN):
         aus += lm.schritt(L, G, 2000 + 10 * r, gesendet.append)
     assert any("LORD ZURUECK" in z for z in aus) and gesendet[-1]["halten"]["x"] == 230
+
+
+def test_abgelehntes_ziel_wird_gesperrt_und_das_naechste_genommen():
+    # Versuch 4: "HALTEN Tick 32957: ... Befehl angenommen 0" - danach geschah nichts mehr
+    lm, gesendet = LM.Lord(SP), []
+
+    def befehl(c):
+        gesendet.append(c)
+        return ["HALTEN Tick 1: 1 Einheiten festgehalten, Befehl angenommen %d." % (0 if len(gesendet) == 1 else 1)]
+
+    L, G = lage(schuetze_zielt=True)
+    aus = lm.schritt(L, G, 1000, befehl)
+    assert any("LORD-ZIEL ABGELEHNT" in z for z in aus) and any("LORD FLIEHT" in z for z in aus)
+    assert len(gesendet) == 2 and gesendet[0] != gesendet[1] and (229, 300) in lm.gesperrt
+
+
+def test_kein_ziel_auf_einer_grundflaeche():
+    lm = LM.Lord(SP)
+    _, G = lage()
+    for p in lm.kandidaten(G):
+        assert not any(g["x"] <= p[0] < g["x"] + 3 and g["y"] <= p[1] < g["y"] + 3 for g in G.values()), p

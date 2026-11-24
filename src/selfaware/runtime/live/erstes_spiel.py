@@ -2515,7 +2515,7 @@ def phase2(plan, minuten, tempo, mit_waechter=False, bis_tick=None, assassinen=0
     w = STECK.klasse("waechter")(SP, posten=plan["lager_mitte"]) if mit_waechter else None
     # Daniel 24.11.2026 20:02/20:09/20:14 (Plan L1): EIN Lord-Modul fuehrt unseren Lord, jede Runde, an keine Einheitenart und keinen
     # Schalter gebunden (die alte Lord-Wache hing an streitkolben und lief seit Wochen nie - Versuch 4: Lord tot)
-    lord_steuer = STECK.klasse("lord")(SP)
+    lord_steuer = STECK.klasse("lord")(SP, begehbar=pruefe_begehbar)
     trupp = STECK.klasse("einzeln")(SP, pruefe_begehbar=pruefe_begehbar, wegtest=wegtest) if assassinen else None
     if trupp is not None and STOPP_TOTE == 0:
         trupp.RESERVE_PARKEN = False     # 19.10.: ohne Todesgrenze nehmen verletzte Assassinen sichere Ziele (assassinen.py)

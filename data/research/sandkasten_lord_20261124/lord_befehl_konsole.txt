@@ -1,0 +1,36 @@
+ich 1 nahkampf  halten  #1: naeher 17 Felder, erste Bewegung Takt 17, Laufziel (160, 200), tot False, -runtime]: HALTEN Tick 79491: 1 Einheiten festgehalten bei (160,200), Befehl angenommen 1.
+ich 1 nahkampf  halten  #2: naeher 17 Felder, erste Bewegung Takt 17, Laufziel (160, 200), tot False, -runtime]: HALTEN Tick 80093: 1 Einheiten festgehalten bei (160,200), Befehl angenommen 1.
+ich 1 nahkampf  halten  #3: naeher 17 Felder, erste Bewegung Takt 16, Laufziel (160, 200), tot False, -runtime]: HALTEN Tick 80698: 1 Einheiten festgehalten bei (160,200), Befehl angenommen 1.
+ich 1 nahkampf  laufen  #1: naeher 13 Felder, erste Bewegung Takt 8, Laufziel (160, 200), tot False, ick 81312: 1 Einheiten, Gruppe 1248, Art 17, Ziel 160 (uid 200) - Auswahl=true Befehl=true
+ich 1 nahkampf  laufen  #2: naeher 13 Felder, erste Bewegung Takt 17, Laufziel (160, 200), tot False, [selfaware-runtime]: ANGRIFF eingereiht Tick 81913: 1 Einheiten, Schlange 1 (VORRANG)
+ich 1 nahkampf  laufen  #3: naeher 13 Felder, erste Bewegung Takt 16, Laufziel (160, 200), tot False, ick 82522: 1 Einheiten, Gruppe 1248, Art 17, Ziel 160 (uid 200) - Auswahl=true Befehl=true
+ich 1 beschuss  halten  #1: naeher 17 Felder, erste Bewegung Takt 17, Laufziel (160, 200), tot False, -runtime]: HALTEN Tick 83126: 1 Einheiten festgehalten bei (160,200), Befehl angenommen 1.
+ich 1 beschuss  halten  #2: naeher 17 Felder, erste Bewegung Takt 17, Laufziel (160, 200), tot False, -runtime]: HALTEN Tick 83736: 1 Einheiten festgehalten bei (160,200), Befehl angenommen 1.
+ich 1 beschuss  halten  #3: naeher 17 Felder, erste Bewegung Takt 17, Laufziel (160, 200), tot False, -runtime]: HALTEN Tick 84348: 1 Einheiten festgehalten bei (160,200), Befehl angenommen 1.
+ich 1 beschuss  laufen  #1: naeher 17 Felder, erste Bewegung Takt 17, Laufziel (160, 200), tot False, [selfaware-runtime]: ANGRIFF eingereiht Tick 84953: 1 Einheiten, Schlange 1 (VORRANG)
+ich 1 beschuss  laufen  #2: naeher 17 Felder, erste Bewegung Takt 16, Laufziel (160, 200), tot False, ick 85563: 1 Einheiten, Gruppe 1248, Art 17, Ziel 160 (uid 200) - Auswahl=true Befehl=true
+ich 1 beschuss  laufen  #3: naeher 17 Felder, erste Bewegung Takt 16, Laufziel (160, 200), tot False, ick 86169: 1 Einheiten, Gruppe 1248, Art 17, Ziel 160 (uid 200) - Auswahl=true Befehl=true
+ich 0 nahkampf  halten  #1: naeher 17 Felder, erste Bewegung Takt 17, Laufziel (160, 200), tot False, -runtime]: HALTEN Tick 86780: 1 Einheiten festgehalten bei (160,200), Befehl angenommen 1.
+ich 0 nahkampf  halten  #2: naeher 17 Felder, erste Bewegung Takt 16, Laufziel (160, 200), tot False, -runtime]: HALTEN Tick 87382: 1 Einheiten festgehalten bei (160,200), Befehl angenommen 1.
+ich 0 nahkampf  halten  #3: naeher 17 Felder, erste Bewegung Takt 16, Laufziel (160, 200), tot False, -runtime]: HALTEN Tick 87992: 1 Einheiten festgehalten bei (160,200), Befehl angenommen 1.
+ich 0 nahkampf  laufen  #1: naeher 14 Felder, erste Bewegung Takt 8, Laufziel (160, 200), tot False, ick 88601: 1 Einheiten, Gruppe 1248, Art 17, Ziel 160 (uid 200) - Auswahl=true Befehl=true
+ich 0 nahkampf  laufen  #2: naeher 13 Felder, erste Bewegung Takt 17, Laufziel (160, 200), tot False, ick 89208: 1 Einheiten, Gruppe 1248, Art 17, Ziel 160 (uid 200) - Auswahl=true Befehl=true
+ich 0 nahkampf  laufen  #3: naeher 13 Felder, erste Bewegung Takt 17, Laufziel (160, 200), tot False, ick 89806: 1 Einheiten, Gruppe 1248, Art 17, Ziel 160 (uid 200) - Auswahl=true Befehl=true
+ich 0 beschuss  halten  #1: naeher 17 Felder, erste Bewegung Takt 17, Laufziel (160, 200), tot False, -runtime]: HALTEN Tick 90418: 1 Einheiten festgehalten bei (160,200), Befehl angenommen 1.
+ich 0 beschuss  halten  #2: naeher 17 Felder, erste Bewegung Takt 16, Laufziel (160, 200), tot False, -runtime]: HALTEN Tick 91021: 1 Einheiten festgehalten bei (160,200), Befehl angenommen 1.
+ich 0 beschuss  halten  #3: naeher 17 Felder, erste Bewegung Takt 16, Laufziel (160, 200), tot False, -runtime]: HALTEN Tick 91633: 1 Einheiten festgehalten bei (160,200), Befehl angenommen 1.
+ich 0 beschuss  laufen  #1: naeher 17 Felder, erste Bewegung Takt 16, Laufziel (160, 200), tot False, ick 92240: 1 Einheiten, Gruppe 1248, Art 17, Ziel 160 (uid 200) - Auswahl=true Befehl=true
+ich 0 beschuss  laufen  #2: naeher 17 Felder, erste Bewegung Takt 16, Laufziel (160, 200), tot False, ick 92841: 1 Einheiten, Gruppe 1248, Art 17, Ziel 160 (uid 200) - Auswahl=true Befehl=true
+ich 0 beschuss  laufen  #3: naeher 17 Felder, erste Bewegung Takt 18, Laufziel (160, 200), tot False, ick 93445: 1 Einheiten, Gruppe 1248, Art 17, Ziel 160 (uid 200) - Auswahl=true Befehl=true
+sp 3 ich 0 nahkampf  halten  #1: naeher 17 Felder, erste Bewegung Takt 17, Laufziel (160, 200), ck 96230: 1 Einheiten festgehalten bei (160,200), Befehl angenommen 1.
+sp 3 ich 0 nahkampf  halten  #2: naeher 17 Felder, erste Bewegung Takt 17, Laufziel (160, 200), ck 96834: 1 Einheiten festgehalten bei (160,200), Befehl angenommen 1.
+sp 3 ich 0 nahkampf  halten  #3: naeher 17 Felder, erste Bewegung Takt 17, Laufziel (160, 200), ck 97445: 1 Einheiten festgehalten bei (160,200), Befehl angenommen 1.
+sp 3 ich 0 nahkampf  laufen  #1: naeher 13 Felder, erste Bewegung Takt 17, Laufziel (160, 200), en, Gruppe 1248, Art 17, Ziel 160 (uid 200) - Auswahl=true Befehl=true
+sp 3 ich 0 nahkampf  laufen  #2: naeher 13 Felder, erste Bewegung Takt 18, Laufziel (160, 200), ime]: ANGRIFF eingereiht Tick 98660: 1 Einheiten, Schlange 1 (VORRANG)
+sp 3 ich 0 nahkampf  laufen  #3: naeher 14 Felder, erste Bewegung Takt 17, Laufziel (160, 200), en, Gruppe 1248, Art 17, Ziel 160 (uid 200) - Auswahl=true Befehl=true
+sp 3 ich 0 beschuss  halten  #1: naeher 17 Felder, erste Bewegung Takt 17, Laufziel (160, 200), ck 99874: 1 Einheiten festgehalten bei (160,200), Befehl angenommen 1.
+sp 3 ich 0 beschuss  halten  #2: naeher 17 Felder, erste Bewegung Takt 17, Laufziel (160, 200), k 100484: 1 Einheiten festgehalten bei (160,200), Befehl angenommen 1.
+sp 3 ich 0 beschuss  halten  #3: naeher 17 Felder, erste Bewegung Takt 17, Laufziel (160, 200), k 101092: 1 Einheiten festgehalten bei (160,200), Befehl angenommen 1.
+sp 3 ich 0 beschuss  laufen  #1: naeher 17 Felder, erste Bewegung Takt 8, Laufziel (160, 200), en, Gruppe 1248, Art 17, Ziel 160 (uid 200) - Auswahl=true Befehl=true
+sp 3 ich 0 beschuss  laufen  #2: naeher 17 Felder, erste Bewegung Takt 16, Laufziel (160, 200), en, Gruppe 1248, Art 17, Ziel 160 (uid 200) - Auswahl=true Befehl=true
+sp 3 ich 0 beschuss  laufen  #3: naeher 17 Felder, erste Bewegung Takt 17, Laufziel (160, 200), en, Gruppe 1248, Art 17, Ziel 160 (uid 200) - Auswahl=true Befehl=true

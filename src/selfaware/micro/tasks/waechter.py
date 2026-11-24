@@ -195,26 +195,13 @@ class Waechter:
         self._bereich = set(eigene)
         # B-182: wer tot ist oder jetzt einem anderen Modul gehoert, faellt aus der Wegfuehrung des Waechters
         self._loslassen([n for n in list(self.gefuehrt) if n not in eigene and n not in reserve])
-        # Lord
+        # Lord: 24.11.2026 (Plan L1, Daniel 20:14 "Ja, so bauen") - fliehen und zurueckkehren entscheidet allein micro/tasks/lord.py. Die
+        # Flucht hier (erst unter LORD_FLUCHT Leben, Ziel auf einem Gebaeudeplatz) lehnte das Spiel in Versuch 4 ab ("Befehl angenommen 0",
+        # Sandkasten 24.11.: Ziel auf einem Gebaeude -> 0) - der Lord starb. In Gefahr gibt das Lord-Modul ihn dem Waechter gar nicht;
+        # sonst darf der Waechter ihn als Schild in der Verteidigung fuehren (Daniel 11.10. 23:40, LORD_SELBST).
         lord = [n for n, e in eigene.items() if e["typ"] == LORD]
         if lord:
-            ln = lord[0]; le = eigene[ln]
-            self.lord_max = max(self.lord_max or 0, le["leben"])
-            anteil = le["leben"] / float(self.lord_max or 1)
-            heer, anzahl = hauptheer(L, gebaeude + [BERGFRIED_EINGANG], self.sp)
-            # 12.10. (Daniel 11.10. 23:40 "schuetze deine Bogenschuetzen mit dem Lord"): der Lord ist Schild - er weicht
-            # NICHT mehr vor einem Heer, nur noch bei wenig Leben (sein Tod verliert die Partie); LORD_FLUCHT ist Stellgroesse
-            if anteil < LORD_FLUCHT and not self.lord_zurueck:
-                ort = sicherster_ort(L, gebaeude + [BERGFRIED_EINGANG], self.sp)
-                self._loslassen([ln])
-                befehl({"halten": {"nr": [ln], "x": ort[0], "y": ort[1]}}, 1.0, bis="HALTEN")
-                self.lord_zurueck = True; self.auftrag.pop(ln, None)
-                self._merke([ln], Action.RETREAT, point(ort), "lord_low_health", share=int(100 * anteil))
-                ereignis.append("Lord in Sicherheit nach %s (Leben %.0f %%, Feinde nahe %d)" % (tuple(ort), 100 * anteil, anzahl))
-            elif self.lord_zurueck and anteil > LORD_FLUCHT + 0.15:
-                befehl({"halten": {"los": [ln]}}, 1.0, bis="HALTEN")
-                self.lord_zurueck = False
-                self._merke([ln], Action.HOLD_POST, None, "lord_recovered")
+            self.lord_max = max(self.lord_max or 0, eigene[lord[0]]["leben"])
         # 12.10. (Daniel 00:38 "die arabischen Schwertkaempfer reagieren nicht sofort auf die Assassinen, sonst haetten
         # sie die eigenen Bogenschuetzen verteidigt"): wer gerade eine unserer Einheiten angreift (nahangreifer), ist
         # sofort Ziel - auch ausserhalb des Gefahrenkreises, jede Runde neu geprueft

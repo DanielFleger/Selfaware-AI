@@ -606,6 +606,9 @@ def editor(groesse="4"):
         raise Fehler(
             "im Editor laeuft die Zeit nicht (Tick %d -> %d, %s)" % (t0, z["tick"], ", ".join(weg))
         )
+    # 24.11.2026 20:42: nach einer Partie mit ansicht_als(3) blieb "ich" auf 3 - das Modul schrieb das Lagebild nach abzug_sp3/, die
+    # Sandkasten-Werkzeuge lasen das alte abzug/lagebild.txt (Takt 38175 der Partie) und warteten ewig. Im Sandkasten ist "ich" Spieler 1.
+    weg.append(ansicht_als(1))
     return "Editor offen (Ansicht %d), Zeit laeuft (Tick %d -> %d); Weg: %s" % (
         z["ansicht"],
         t0,
