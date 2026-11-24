@@ -107,3 +107,39 @@ def test_ohne_gefahr_auf_den_bergfried():
     aus = lm.schritt(L, G, 1000, gesendet.append)
     assert gesendet and gesendet[0]["halten"]["x"] == 227 and gesendet[0]["halten"]["y"] == 285 and "Bergfried" in aus[0]
     assert all(not (224 <= p[0] < 231 and 282 <= p[1] < 289) or p == (227, 285) for p in lm.kandidaten(G)), "nur die Mitte als Bergfried-Ziel"
+
+
+# Flucht zur eigenen Armee (Daniel 24.11.2026 22:58 "so nah wie moeglich an unsere armee", 23:10 "unser lord war orthogonal zu unseren
+# einheiten", 23:11 "ja so bauen"). Versuch 6 Takt 128785: Lord floh nach Osten, 126 Assassinen standen bei etwa (150,210).
+def armee(L, n=10, x=150, y=210):
+    for i in range(n):
+        L[2000 + i] = einheit(SP, 73, x + i % 5, y + i // 5)
+    return L
+
+
+def test_bedrohter_lord_flieht_zur_eigenen_armee():
+    lm, gesendet = LM.Lord(SP), []
+    L, G = lage(schuetze_zielt=True)
+    armee(L)
+    aus = lm.schritt(L, G, 1000, gesendet.append)
+    ziel = (gesendet[0]["halten"]["x"], gesendet[0]["halten"]["y"])
+    assert LM.schach(ziel, (152, 210)) <= 4, "Ziel an der Armee, nicht weg von ihr: %s" % (ziel,)
+    assert "zur Armee: 10 eigene" in aus[0], aus
+
+
+def test_gegenprobe_feinde_auf_dem_weg_zur_armee():
+    lm, gesendet = LM.Lord(SP), []
+    L, G = lage(schuetze_zielt=True)
+    armee(L)
+    for i in range(5):
+        L[3000 + i] = einheit(1, 24, 190 + i, 243)          # Speertraeger mitten auf dem Weg zur Armee
+    aus = lm.schritt(L, G, 1000, gesendet.append)
+    ziel = (gesendet[0]["halten"]["x"], gesendet[0]["halten"]["y"])
+    assert "zur Armee" not in aus[0] and LM.schach(ziel, (230, 276)) <= LM.FLUCHT_WEITE, "nicht durch die Feinde: %s %s" % (ziel, aus)
+    assert LM.schach(ziel, (152, 210)) <= LM.schach((230, 276), (152, 210)), "aber nie weiter weg von der Armee als der Lord: %s" % (ziel,)
+
+
+def test_zu_wenige_eigene_sind_keine_armee():
+    L, _G = lage()
+    armee(L, n=LM.ARMEE_MIN - 1)
+    assert LM.Lord(SP).armee(L) is None

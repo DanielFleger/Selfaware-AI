@@ -42,6 +42,13 @@ FLUCHT_WEITE = 30          # eigener Startwert: so weit darf das Fluchtziel hoec
 RUHE_RUNDEN = 5            # eigener Startwert: so viele Runden ohne Gefahr, bevor er zurueckgeht
 PRUEF_TAKTE = 150          # eigener Startwert: Kettenpruefung meldete den toten Befehl nach 241 Takten - wir pruefen frueher
 BEFEHLSWEGE = ("halten", "laufen")   # Reihenfolge, bis die Sandkasten-Probe den sicheren Weg kennt
+# Flucht zur eigenen Armee (Daniel 24.11.2026 22:58 "macht es nicht mehr sinn den lord nicht nur so weit weg wie moeglich aber auch so nah
+# wie moeglich an unsere armee zu bringen?", 23:10 "unser lord war orthogonal zu unseren einheiten", 23:11 "ja so bauen"). Versuch 6 Takt
+# 128785: der Lord floh nach (301,253)/(325,257), 126 Assassinen standen bei etwa (150,210) - die Rechnung zaehlte "0 eigene", Lord tot 129329.
+ARMEE_R = 15               # eigener Startwert: eigene Kaempfer bis so viele Felder um einen Punkt zaehlen zu seiner Gruppe
+ARMEE_MIN = 5              # eigener Startwert: ab so vielen Kaempfern ist eine Gruppe eine Armee, zu der der Lord laeuft
+WEG_FEIND_R = 6            # eigener Startwert: ein Feind bis so viele Felder neben dem Weg sperrt den Weg zur Armee
+WEG_START = 5              # die ersten Felder des Wegs zaehlen nicht - dort stehen die Angreifer, vor denen er flieht
 
 
 def schach(a, b):
@@ -127,16 +134,57 @@ class Lord:
             aus = [p for p in aus if p in gut or p == self.heim]
         return aus
 
+    def armee(self, L):
+        """(Mitte, Anzahl) der groessten Gruppe eigener Kaempfer (je Kaempfer: wie viele eigene bis ARMEE_R um ihn) oder None."""
+        wir = [(e["x"], e["y"]) for e in L.values()
+               if e.get("besitzer") == self.sp and e.get("typ") in TRUPPE and e.get("typ") != LORD and e.get("leben", 1) > 0]
+        if len(wir) < ARMEE_MIN:
+            return None
+        best = max(wir, key=lambda p: (sum(1 for q in wir if schach(p, q) <= ARMEE_R), -p[0], -p[1]))
+        gruppe = [q for q in wir if schach(best, q) <= ARMEE_R]
+        if len(gruppe) < ARMEE_MIN:
+            return None
+        return (sum(q[0] for q in gruppe) // len(gruppe), sum(q[1] for q in gruppe) // len(gruppe)), len(gruppe)
+
+    @staticmethod
+    def weg_frei(lp, ziel, feind):
+        """Kein Feind bis WEG_FEIND_R neben der geraden Linie lp -> ziel (ab WEG_START Feldern; die Angreifer am Lord zaehlen nicht)."""
+        n = max(1, schach(lp, ziel))
+        punkte = [(lp[0] + (ziel[0] - lp[0]) * i // n, lp[1] + (ziel[1] - lp[1]) * i // n) for i in range(WEG_START, n + 1, 2)]
+        return not any(schach(p, f) <= WEG_FEIND_R for p in punkte for f in feind)
+
+    def _armee_feld(self, G, mitte):
+        """Freies, begehbares Feld an der Mitte der Armee (Mitte, dann Ringe 2 und 4) - nie auf einer Grundflaeche, nie gesperrt."""
+        flaechen = [self._flaeche(g) for g in (G or {}).values()]
+        ring = [mitte] + [(mitte[0] + dx * r, mitte[1] + dy * r) for r in (2, 4) for dx in (-1, 0, 1) for dy in (-1, 0, 1) if dx or dy]
+        ring = [p for p in ring if p not in self.gesperrt and not any(x <= p[0] < x + b and y <= p[1] < y + b for x, y, b in flaechen)]
+        if self.begehbar is not None:
+            gut = self.begehbar(ring)
+            ring = [p for p in ring if p in gut]
+        return ring[0] if ring else None
+
     def fluchtziel(self, L, G, lp):
-        """Sicherster freier Ort bis FLUCHT_WEITE: am weitesten von jeder feindlichen Truppe, kein Feuer bis BRAND_R."""
+        """Fluchtziel und Grund. Gibt es eine eigene Armee und fuehrt der Weg zu ihr an keinem Feind vorbei: zur Armee (auch weiter als
+        FLUCHT_WEITE). Sonst der sicherste freie Ort bis FLUCHT_WEITE (kein Feuer bis BRAND_R) - mit Armee nur Orte, die nicht weiter von ihr
+        weg sind als der Lord, und unter ihnen zuerst die mit den meisten eigenen Kaempfern bis ARMEE_R, dann am weitesten vom Feind."""
         feind = [(e["x"], e["y"]) for e in L.values() if e.get("besitzer") not in (0, self.sp) and e.get("typ") in TRUPPE]
         brand = [(g["x"], g["y"]) for g in (G or {}).values() if (g.get("feuer") or 0) > 0]
+        armee = self.armee(L)
+        if armee and schach(armee[0], lp) > ARMEE_R and self.weg_frei(lp, armee[0], feind):
+            feld = self._armee_feld(G, armee[0])
+            if feld and all(schach(feld, b) > BRAND_R for b in brand):
+                return feld, "zur Armee: %d eigene bei %s" % (armee[1], tuple(armee[0]))
         orte = [o for o in self.kandidaten(G) if schach(o, lp) <= FLUCHT_WEITE and all(schach(o, b) > BRAND_R for b in brand)]
+        if armee:
+            orte = [o for o in orte if schach(o, armee[0]) <= schach(lp, armee[0])] or orte
         if not orte:
-            return None
+            return None, ""
         if not feind:
-            return self.heim if self.heim in orte else orte[0]
-        return max(orte, key=lambda o: (min(schach(o, f) for f in feind), -schach(o, lp)))
+            return (self.heim if self.heim in orte else orte[0]), "kein Feind"
+        wir = [(e["x"], e["y"]) for e in L.values()
+               if e.get("besitzer") == self.sp and e.get("typ") in TRUPPE and e.get("typ") != LORD and e.get("leben", 1) > 0]
+        ziel = max(orte, key=lambda o: (sum(1 for q in wir if schach(o, q) <= ARMEE_R), min(schach(o, f) for f in feind), -schach(o, lp)))
+        return ziel, ("Richtung Armee bei %s" % (tuple(armee[0]),) if armee else "keine Armee")
 
     def _senden(self, befehl, ziel, le, t):
         """True, wenn das Spiel den Befehl nicht abgelehnt hat. Ablehnung ('angenommen 0') sperrt das Ziel."""
@@ -184,17 +232,17 @@ class Lord:
         self.frei = nur_nahkampf or not gruende
         if gruende and not nur_nahkampf:
             self.ruhe = 0
-            ziel = self.fluchtziel(L, G, lp)
+            ziel, wohin = self.fluchtziel(L, G, lp)
             for _ in range(3):                      # abgelehntes Ziel: sofort das naechste, hoechstens 3 je Runde
                 if not ziel or schach(ziel, lp) <= 2 or (self.offen is not None and tuple(self.offen[1]) == tuple(ziel)):
                     break
                 if self._senden(befehl, ziel, le, t):
                     self.flieht = True
-                    aus.append("LORD FLIEHT nach %s (%s) - Weg %s, Leben %d" % (
-                        tuple(ziel), "; ".join(gruende), BEFEHLSWEGE[self.weg], le["leben"]))
+                    aus.append("LORD FLIEHT nach %s, %s (%s) - Weg %s, Leben %d" % (
+                        tuple(ziel), wohin, "; ".join(gruende), BEFEHLSWEGE[self.weg], le["leben"]))
                     break
                 aus.append("LORD-ZIEL ABGELEHNT: %s (Befehl angenommen 0) - gesperrt, naechstes Ziel" % (tuple(ziel),))
-                ziel = self.fluchtziel(L, G, lp)
+                ziel, wohin = self.fluchtziel(L, G, lp)
             if not ziel:
                 aus.append("LORD IN GEFAHR, kein sicherer Ort bis %d Felder (%s)" % (FLUCHT_WEITE, "; ".join(gruende)))
         elif gruende:
