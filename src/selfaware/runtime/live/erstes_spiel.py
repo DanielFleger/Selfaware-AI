@@ -4072,9 +4072,10 @@ def phase2(plan, minuten, tempo, mit_waechter=False, bis_tick=None, assassinen=0
                     ereignis.append("RAIDS FEHLER %r - Partie laeuft weiter" % (ex_r,))
             # W1 Schlafwerbung (Daniel 24.11.2026 23:05 "Wir schlaefern einfach z.B. Eisenminen oder andere gebaeude ein rekrutieren und
             # lassen dann die bauern diese gebaeude wieder besetzen"): laeuft JEDE Runde - der Wecken-Waechter darf nie an einer Bedingung haengen;
-            # anwerben und schlafen legen nur mit Posten, voller Runde, ohne Hunger und mit Erlaubnis fuer Angriffe
+            # anwerben und schlafen legen nur mit Posten, voller Runde, ohne Hunger und mit dem Tor der Soeldner (raid). Versuch 7 23:32: mit
+            # dem Tor "angriff" lief sie nie - die Partie-Aufstellung hat bestellung=raid
             try:
-                darf_s = bool(voll and posten and not hunger_r and BESTELLUNG.darf("angriff"))
+                darf_s = bool(voll and posten and not hunger_r and BESTELLUNG.darf("raid"))     # Tor wie die Soeldner-Werbung (Partie: bestellung=raid)
                 schlaf_z = {a_s: peek(schlaf_adresse(SP, a_s))[0] & 0xFF for a_s in SCHLAF_ARTEN}
                 bef_s, txt_s = schlaf_w.schritt(st["t"], st["gold"] - wirt.ruecklage(G)["gold"] - HEER_GOLD_RAND, st.get("feuer", 0), schlaf_z,
                                                 posten[0] if darf_s else None)
