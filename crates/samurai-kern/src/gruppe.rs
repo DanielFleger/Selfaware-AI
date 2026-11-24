@@ -2692,18 +2692,25 @@ self.erzwungen = "Mitglieder geaendert"; // die Menge der Mitglieder aendert sic
             let ziel = if nr < 0 { Ziel::Einheit(-nr) } else { Ziel::Gebaeude(nr) };
             let lord_nah = nr < 0 && lord_feinde(welt, &self.werte, self.spieler).contains(&-nr);
             let weiter = |n: usize, len: usize| if n < 4 { n + 1 } else if n * 2 > len && n < len { len } else { n * 2 };
+            // Kern 169 (Versuch 6, Takt 119093: Kern 166 schickte alle 193 Assassinen gegen einen Speertraeger mit 120 Leben - der Verlust an
+            // Leben sinkt fast immer mit jedem weiteren Mitglied, also gewann immer die ganze Gruppe; als Rotkaeppchen mit 204 Kaempfern kam,
+            // war keiner frei. Daniel 23:05 "ja so bauen"): gewaehlt wird die Truppe mit den wenigsten Toten (Koepfe, nicht Leben), bei
+            // gleich vielen Toten die kleinste
             let mut bester: Option<(usize, Plan, f64)> = None;
+            let mut bester_tote = i32::MAX;
             // Kern 168: am Lord nicht die kleinste Truppe, sondern alle Freien ("egal ob alle einheiten sterben")
             let mut n = if lord_nah { pool.len() } else { 1 };
             while n <= pool.len() && planungen < budget {
                 planungen += 1;
                 let mut r = Rechner::neu(karte, &self.werte, &lage, self.spieler);
                 if let Some((p, verlust)) = r.schafft_mit_verlust(&pool[..n], ziel) {
-                    if bester.as_ref().is_none_or(|b| verlust < b.2) {
+                    let tote = n as i32 - p.schritte.last().map_or(n as i32, |s| s.n_danach.max(0));
+                    if tote < bester_tote {
+                        bester_tote = tote;
                         bester = Some((n, p, verlust));
                     }
-                    if verlust <= 0.0 {
-                        break;
+                    if tote <= 0 {
+                        break; // keiner stirbt: kleiner geht es nicht
                     }
                 }
                 if n >= pool.len() {
@@ -2742,8 +2749,9 @@ self.erzwungen = "Mitglieder geaendert"; // die Menge der Mitglieder aendert sic
                         continue;
                     }
                     let truppe: Vec<_> = pool.drain(..n).collect();
-                    log.push(format!("verteilt: Ziel {} (Schutz {} Schuetzen) - {} Mitglieder {:?}, Verlust {:.0}: {}", nr, schutz, n,
-                                     truppe.iter().map(|m| m.0).collect::<Vec<_>>(), if verlust == f64::MAX { -1.0 } else { verlust }, p.text()));
+                    log.push(format!("verteilt: Ziel {} (Schutz {} Schuetzen) - {} Mitglieder {:?}, Verlust {:.0}, Tote {}: {}", nr, schutz, n,
+                                     truppe.iter().map(|m| m.0).collect::<Vec<_>>(), if verlust == f64::MAX { -1.0 } else { verlust },
+                                     if bester_tote == i32::MAX { -1 } else { bester_tote }, p.text()));
                     aus.push((nr, truppe, p.text()));
                     geschafft = true;
                 }
@@ -3636,11 +3644,14 @@ self.erzwungen = "Ziel aufgegeben";
                         // faellt und die Gruppe lebt - einzelne Tote auf dem Weg sind in Kauf genommen. Andere Ziele: weiter ohne Tote.
                         let lord_ziel = self.jagd != 0 && self.werte.lord != 0
                             && lage.schuetzen.iter().any(|s| s.nr == self.jagd && s.typ == self.werte.lord);
-                        let ok = p.as_ref().is_some_and(|p| p.fall.is_some()
-                            && (p.schritte.iter().all(|s| s.n_danach >= da as i32) || (lord_ziel && p.rest > 0.0)));
+                        // Kern 169 (Versuch 6, Takt 121334: "191 von 192 am Sammelpunkt - der Plan nur mit ihnen reicht nicht: sie warten",
+                        // Einheit 910 hing fest; Daniel 22:30 Verluste erlaubt, 23:05 "ja so bauen"): fuer jedes Ziel gehen die Anwesenden los,
+                        // sobald es in ihrem Plan faellt und die Gruppe lebt - Tote sind in Kauf genommen
+                        let _ = lord_ziel;
+                        let ok = p.as_ref().is_some_and(|p| p.fall.is_some() && p.rest > 0.0);
                         let rest = p.as_ref().map_or(0.0, |p| p.rest);
                         log.push(format!("gruppe tick {}: {} von {} am Sammelpunkt - der Plan nur mit ihnen {}", tick, da, mitglieder.len(),
-                                         if ok { "geht ohne Tote auf: los ohne die anderen" } else { "reicht nicht: sie warten" }));
+                                         if ok { "geht auf: los ohne die anderen" } else { "reicht nicht: sie warten" }));
                         self.da_geprueft = Some((schluessel, ok, rest));
                         (ok, rest)
                     }
@@ -6736,9 +6747,80 @@ nah_reichweite 25
         let (t, welle, log) = lauf(true);
         assert!(t.is_some(), "mit Schalter: los ohne den Laufenden {:?}", log);
         assert_eq!(welle, Some([10].into_iter().collect()), "nur der Anwesende geht");
-        assert!(log.iter().any(|z| z.contains("1 von 2 am Sammelpunkt - der Plan nur mit ihnen geht ohne Tote auf")), "{:?}", log);
+        assert!(log.iter().any(|z| z.contains("1 von 2 am Sammelpunkt - der Plan nur mit ihnen geht auf")), "{:?}", log);
         let (t0, _w, _l) = lauf(false);
         assert!(t0.is_none(), "ohne Schalter wartet die Welle auf den, der noch laeuft (Kern 67)");
+    }
+
+    /// Kern 169 (Versuch 6, Takt 121334): drei von vier am Sammelpunkt, das Ziel unter einem Bogenschuetzen faellt mit ihnen, aber mit Toten -
+    /// sie gehen los (vorher: warten auf den vierten, der festhing)
+    #[test]
+    fn anwesende_gehen_auch_mit_toten_los_kern169() {
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let mut w = werte();
+        w.mit_anwesenden = true;
+        let mut welt = Welt::neu();
+        welt.einheiten = (0..4).map(|i| speer(10 + i, 100 + i, 100)).collect();
+        welt.einheiten.push(bogen(50, 166, 106));
+        welt.gebaeude = vec![Gebaeude { nr: 24, besitzer: 1, typ: 32, x: 160, y: 100, leben: 200, ..Default::default() }];
+        let mut g = Gruppe::neu(w.clone(), 24, 24, 2, 5);
+        g.takt(&welt, &karte, 1);
+        let s = g.sammel_fest.unwrap();
+        for i in 0..3 {
+            (welt.einheiten[i].x, welt.einheiten[i].y) = (s.0, s.1 + i as i32 - 1);
+        }
+        (welt.einheiten[3].x, welt.einheiten[3].y) = (s.0 - 40, s.1);
+        // Vorbedingung: mit den drei faellt das Ziel nur mit Toten
+        let lage = Gruppe::lage_aus(&welt, &w, 2);
+        let drei: Vec<_> = welt.einheiten[..3].iter().map(|e| (e.nr, (e.x, e.y), e.leben as f64)).collect();
+        let mut r = Rechner::neu(&karte, &w, &lage, 2);
+        let p = r.planen_ziel(&drei, Ziel::Gebaeude(24)).into_iter().next().unwrap();
+        assert!(p.fall.is_some() && p.schritte.iter().any(|x| x.n_danach < 3), "Vorbedingung: faellt, mit Toten {}", p.text());
+        let mut log = Vec::new();
+        let mut los = None;
+        for t in (100..300).step_by(20) {
+            welt.einheiten[3].x = s.0 - 40 + (t - 100) / 20;
+            log.extend(g.takt(&welt, &karte, t).1);
+            if g.phase == Phase::Angriff {
+                los = Some(t);
+                break;
+            }
+        }
+        assert!(los.is_some(), "die drei gehen los {:?}", log);
+        assert!(log.iter().any(|z| z.contains("3 von 4 am Sammelpunkt - der Plan nur mit ihnen geht auf")), "{:?}", log);
+    }
+
+    /// Kern 169: der Verteiler nimmt die Truppe mit den wenigsten Toten, bei gleich vielen Toten die kleinste - nicht die mit dem
+    /// kleinsten Verlust an Leben (der sinkt mit jedem weiteren Mitglied)
+    #[test]
+    fn verteiler_wenigste_tote_dann_kleinste_kern169() {
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let mut welt = Welt::neu();
+        welt.einheiten = (0..12).map(|i| speer(10 + i, 100 + i, 100)).collect();
+        welt.einheiten.push(bogen(50, 166, 106));
+        welt.gebaeude = vec![Gebaeude { nr: 24, besitzer: 1, typ: 32, x: 160, y: 100, leben: 200, ..Default::default() }];
+        let mut g = Gruppe::neu(werte(), 0, 24, 2, 5);
+        let _ = g.takt(&welt, &karte, 1);
+        let frei = g.frei();
+        // Erwartung aus derselben Rechnung, Groesse fuer Groesse wie der Verteiler (1, 2, 3, 4, 8, 12)
+        let lage = Gruppe::lage_aus(&welt, &werte(), 2);
+        let w = werte();
+        let mut je_n = Vec::new();
+        let mut pool = frei.clone();
+        pool.sort_by_key(|m| ((m.1 .0 - 160).pow(2) + (m.1 .1 - 100).pow(2), m.0));
+        for n in [1usize, 2, 3, 4, 8, 12] {
+            let mut r = Rechner::neu(&karte, &w, &lage, 2);
+            if let Some((p, v)) = r.schafft_mit_verlust(&pool[..n], Ziel::Gebaeude(24)) {
+                je_n.push((n, n as i32 - p.schritte.last().unwrap().n_danach, v));
+            }
+        }
+        let min_tote = je_n.iter().map(|x| x.1).min().unwrap();
+        let soll = je_n.iter().filter(|x| x.1 == min_tote).map(|x| x.0).min().unwrap();
+        let min_verlust_n = je_n.iter().min_by(|a, b| a.2.partial_cmp(&b.2).unwrap()).unwrap().0;
+        assert!(soll < min_verlust_n, "Vorbedingung: wenigste Tote schon mit weniger Koepfen als der kleinste Verlust {:?}", je_n);
+        let (neu, log, _, _) = g.verteilen(&welt, &karte, &frei, &HashSet::new(), 10, 2);
+        assert_eq!(neu.len(), 1, "{:?}", log);
+        assert_eq!(neu[0].1.len(), soll, "wenigste Tote ({}), dann kleinste: {:?} {:?}", min_tote, je_n, log);
     }
 
     /// Kern 110 (Lauf 109, Speertraeger 217): ein Nachzuegler, der im Zustand "laeuft" festhaengt, bekommt den neuen Weg erzwungen - sonst
@@ -7247,7 +7329,8 @@ bewaffnet 24
         }
         let (neu, log, _, _) = g.verteilen(&welt, &karte, &frei, &HashSet::new(), 10, 2);
         assert_eq!(neu.len(), 1, "mit Verlust: eine Truppe {:?}", log);
-        assert_eq!(neu[0].1.len(), 5, "die mit dem geringsten Verlust - alle 5 (3 verlieren mehr) {:?}", log);
+        // Kern 169: wenigste Tote (1), bei gleich vielen die kleinste - 4 (5 verlieren weniger Leben, aber ebenso einen Mann)
+        assert_eq!(neu[0].1.len(), 4, "wenigste Tote, dann kleinste {:?}", log);
         assert!(log.iter().any(|z| z.contains("Verlust")), "{:?}", log);
 
         // Lord-Schutz: ein uebermaechtiger Nahkaempfer steht an unserem Gebaeude, 6 Felder neben unserem Lord - kein Plan sieht ihn fallen
