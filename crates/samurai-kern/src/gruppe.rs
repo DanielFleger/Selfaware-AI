@@ -25,6 +25,27 @@ pub const GRUPPE: i32 = 28;
 pub const LORD_PRUEF: i32 = 100;
 /// Kern 166: ein angreifender Feind bis so viele Felder an unserem Lord bedroht ihn - dann verteidigen alle, Verluste egal (eigener Startwert)
 pub const LORD_SCHUTZ_R: i32 = 30;
+/// Kern 168: Bedrohungswert eines Feindes an unserem Lord - groesser als jedes Gebaeude, damit er in Verteiler und Fernkampf zuerst kommt
+pub const LORD_SCHUTZ_WERT: f64 = 1.0e6;
+
+/// Kern 168 (Daniel 24.11.2026 22:30 "wenn dieser bedroht wird dann ist es egal ob alle einheiten sterben hauptsache der lord ueberlebt", 22:55 "ja so umbauen"): bewaffnete Feinde bis LORD_SCHUTZ_R
+/// Felder an unserem lebenden Lord - auch weit weg von jedem Gebaeude (Versuch 6 Takt 82410: Lord bei (200, 370), Feind 964 am Lord, nur 1 Freier ging)
+pub fn lord_feinde(welt: &Welt, w: &Werte, spieler: i32) -> HashSet<i32> {
+    if w.lord == 0 {
+        return HashSet::new();
+    }
+    let lords: Vec<(i32, i32)> = welt.einheiten.iter()
+        .filter(|e| e.besitzer as i32 == spieler && e.typ as i32 == w.lord && e.leben > 0)
+        .map(|e| (e.x, e.y)).collect();
+    welt.einheiten.iter()
+        .filter(|e| {
+            let t = e.typ as i32;
+            e.besitzer as i32 != spieler && e.besitzer > 0 && e.leben > 0 && e.zustand != 0
+                && (w.schuetze.contains_key(&t) || w.nahkampf.contains_key(&t)) && (w.bewaffnet.is_empty() || w.bewaffnet.contains(&t))
+                && lords.iter().any(|l| (e.x - l.0).abs().max((e.y - l.1).abs()) <= LORD_SCHUTZ_R)
+        })
+        .map(|e| e.nr).collect()
+}
 const EPS: f64 = 0.001;
 
 /// Kern 127 (Daniel 22.11.2026 17:43 "wie oft habe ich gesagt dass wir sichtlinien messen muessen nicht luftlinie"): die Abstandsformel des Spiels
@@ -2262,6 +2283,10 @@ impl Gruppe {
                 }
             }
         }
+        // Kern 168: ein Feind an unserem Lord ist Bedrohung, ueberall auf der Karte, mit dem hoechsten Wert
+        for nr in lord_feinde(welt, w, spieler) {
+            bedrohung.insert(nr, LORD_SCHUTZ_WERT);
+        }
         // Kern 127: wer zielt auf eine unserer Einheiten - jeden Takt neu (sichtbar: der Schuetze dreht sich zum Ziel und schiesst)
         let unsere: HashSet<i32> = welt.einheiten.iter().filter(|e| e.besitzer as i32 == spieler && e.leben > 0).map(|e| e.nr).collect();
         let beschiesst = welt
@@ -2665,13 +2690,11 @@ self.erzwungen = "Mitglieder geaendert"; // die Menge der Mitglieder aendert sic
             // Lord tot bei Takt 64103): je Ziel die Truppe mit den geringsten eigenen Verlusten, mit denen das Ziel faellt; ohne Verlust: sofort.
             // Bedroht ein Angreifer unseren Lord (bis LORD_SCHUTZ_R Felder), gehen alle Freien - auch ohne Plan, in dem er faellt
             let ziel = if nr < 0 { Ziel::Einheit(-nr) } else { Ziel::Gebaeude(nr) };
-            let lord_nah = nr < 0 && self.werte.lord != 0 && welt.einheiten.iter().any(|e| {
-                e.besitzer as i32 == self.spieler && e.typ as i32 == self.werte.lord && e.leben > 0
-                    && (e.x - o.0).abs().max((e.y - o.1).abs()) <= LORD_SCHUTZ_R
-            });
+            let lord_nah = nr < 0 && lord_feinde(welt, &self.werte, self.spieler).contains(&-nr);
             let weiter = |n: usize, len: usize| if n < 4 { n + 1 } else if n * 2 > len && n < len { len } else { n * 2 };
             let mut bester: Option<(usize, Plan, f64)> = None;
-            let mut n = 1;
+            // Kern 168: am Lord nicht die kleinste Truppe, sondern alle Freien ("egal ob alle einheiten sterben")
+            let mut n = if lord_nah { pool.len() } else { 1 };
             while n <= pool.len() && planungen < budget {
                 planungen += 1;
                 let mut r = Rechner::neu(karte, &self.werte, &lage, self.spieler);
@@ -2691,9 +2714,11 @@ self.erzwungen = "Mitglieder geaendert"; // die Menge der Mitglieder aendert sic
             if lord_nah && bester.is_none() {
                 let mut r = Rechner::neu(karte, &self.werte, &lage, self.spieler);
                 if let Some(p) = r.planen_ziel(&pool[..], ziel).into_iter().next() {
-                    log.push(format!("LORD BEDROHT: alle {} Freien gegen Feind {} - Verluste egal (Kern 166)", pool.len(), -nr));
                     bester = Some((pool.len(), p, f64::MAX));
                 }
+            }
+            if lord_nah && bester.is_some() {
+                log.push(format!("LORD BEDROHT: alle {} Freien gegen Feind {} - Verluste egal (Kern 166/168)", pool.len(), -nr));
             }
             let mut geschafft = false;
             if let Some((n, p, verlust)) = bester {
@@ -8068,6 +8093,35 @@ verteidigen_ziel_r 6
         for p in r.planen_ziel(&m, Ziel::Einheit(40)) {
             assert!(!p.text().contains("Einheit(3)"), "kein Lord im Abwehr-Plan: {}", p.text());
         }
+    }
+
+    /// Kern 168 (Daniel 22:30/22:55): ein Feind am Lord ist Bedrohung, auch weit weg von jedem Gebaeude; der Verteiler schickt alle Freien
+    #[test]
+    fn lord_bedroht_alle_freien_kern168() {
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let text = werte_text() + "lord 55\nnahkampf 24 25\nbewaffnet 24\nverteidigen_r 8\nverteidigen_ziel_r 6\n";
+        let w = Werte::lesen(&text).unwrap();
+        let bau = |lord_x: i32| {
+            let mut welt = Welt::neu();
+            welt.einheiten = (0..6).map(|i| speer(10 + i, 100 + i, 100)).collect();
+            welt.einheiten.push(Einheit { nr: 40, besitzer: 1, typ: 24, x: 104, y: 300, leben: 1, zustand: 1, ..Default::default() }); // einer schafft ihn ohne Verlust
+            welt.einheiten.push(Einheit { nr: 3, besitzer: 2, typ: 55, x: lord_x, y: 300, leben: 20000, zustand: 1, ..Default::default() });
+            welt
+        };
+        // kein eigenes Gebaeude in der Naehe: nur der Lord macht 40 zur Bedrohung
+        let welt = bau(110);
+        assert_eq!(lord_feinde(&welt, &w, 2), [40].into_iter().collect::<HashSet<i32>>());
+        assert_eq!(Gruppe::lage_aus(&welt, &w, 2).bedrohung.get(&40), Some(&LORD_SCHUTZ_WERT));
+        let mut g = Gruppe::neu(w.clone(), 0, 24, 2, 5);
+        let _ = g.takt(&welt, &karte, 1);
+        let frei = g.frei();
+        assert_eq!(frei.len(), 6);
+        let (neu, log, _, _) = g.verteilen(&welt, &karte, &frei, &HashSet::new(), 2, 2); // Budget 2: die Suche ab 1 kaeme nur bis 2 - am Lord gehen alle mit der ersten Planung
+        assert!(neu.iter().any(|x| x.0 == -40 && x.1.len() == 6), "alle 6 gegen 40 (schon in der ersten Planung) {:?}", log);
+        // Gegenprobe: Lord 100 Felder weg - 40 ist keine Bedrohung
+        let welt = bau(210);
+        assert!(lord_feinde(&welt, &w, 2).is_empty());
+        assert!(!Gruppe::lage_aus(&welt, &w, 2).bedrohung.contains_key(&40));
     }
 
     /// Kern 161 (Daniel 23:13): eine eigene Einheit weit beim Gegner ist mehr wert als eine an der Burg; wer wenig Armee hat, verliert mehr an
