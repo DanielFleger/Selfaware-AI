@@ -107,6 +107,7 @@ ZUENDER = (71,)
 # Gebaeudearten, die beim Fall brennen - GEMESSEN in den Kern-Protokollen der Laeufe 111/120/121 (fall_brand_messen, 22.11. 17:11): BT_OXTETHER
 # (4) in 3 von 3 Faellen, alle 27 anderen gefallenen Ziele nie. Nur 3 Proben - weitere Arten kommen dazu, sobald eine Messung sie zeigt
 BRENNT_BEIM_FALL = (4,)
+ANMARSCH_R = 40   # Kern 164: eigener Startwert (Versuch 5: Laufziel 31 Felder vor dem Gebaeude) - Regler
 # Kern 94 (Lauf Rotkaeppchen Kern 92, Takt 2516-2674: feindliche Steinmetze (Art 7) trafen vier Speertraeger mit 20-25 je Takt, aus 2 Feldern
 # Abstand - Takt-Spur Einheit 238 bei (256, 243), Speertraeger 217 bei (258, 242); Lauf Kern 90: Speertraeger 215 starb an Steinmetzen (7),
 # Apfelbauern (13) und Holzfaellern (3)): diese Arbeiter schlagen zurueck - Nahkampf-Gefahr mit dem Schaden aus dem Duell (wirkung.Wissen.dps:
@@ -590,6 +591,9 @@ def werte_text(typ=24, wissen=None):
     from selfaware.micro import rollen as RO
 
     z += ["verteidigen_r %g" % RO.BEI_GEBAEUDE, "verteidigen_ziel_r %g" % RO.ZIEL_AM_GEBAEUDE]
+    # Kern 164 (Daniel 24.11.2026 22:20 "den einfallenden angriff ... im keim ersticken"): ein Feind, der auf ein eigenes Gebaeude zulaeuft
+    # (Laufziel bis ANMARSCH_R Felder davor), ist schon Bedrohung - Versuch 5: Laufziel 31 Felder vor der Eisenmine. Startwert eigene Wahl
+    z.append("anmarsch_r %g" % ANMARSCH_R)
     for st, r in sorted(SI.REICHWEITE.items()):
         art = SI.SCHUETZE_ART.get(st)
         if art is None:

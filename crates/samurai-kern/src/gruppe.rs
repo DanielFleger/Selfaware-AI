@@ -293,6 +293,10 @@ pub struct Werte {
     /// 12.10.). 0 = keine Verteidigung
     pub verteidigen_r: f64,
     pub verteidigen_ziel_r: f64,
+    /// Kern 164 (Daniel 24.11.2026 22:20 "hier muessen wir eigentlich sofort nach links um den einfallenden angriff des rotkaeppchen
+    /// abwehren ... im keim ersticken"): ein bewaffneter Feind, dessen Laufziel hoechstens anmarsch_r Felder an ein eigenes Gebaeude mit Wert
+    /// heranfuehrt und naeher ist als er selbst (er kommt), ist schon jetzt eine Bedrohung. 0 = aus
+    pub anmarsch_r: f64,
     /// Kern 122 (Lauf 121 Takt 4110: Gebaeude 15 (BT_OXTETHER 4) fing im Takt seines Falls Feuer, Speertraeger 218 daneben verlor 150 - der
     /// Plan sagte 0): Gebaeudearten, die beim Fall brennen (gemessen Laeufe 120/121: Art 4 in 3 von 3 Faellen, alle 27 anderen gefallenen
     /// Ziele nie) - ihr Brand gehoert in den Plan wie der Brand nach dem eigenen Anzuenden (Kern 102). Quelle: gruppenplan.BRENNT_BEIM_FALL
@@ -448,6 +452,7 @@ impl Werte {
                 "fern" => w.fern = f(1)?,
                 "verteidigen_r" => w.verteidigen_r = f(1)?,
                 "verteidigen_ziel_r" => w.verteidigen_ziel_r = f(1)?,
+                "anmarsch_r" => w.anmarsch_r = f(1)?,
                 "brennt_beim_fall" => {
                     for j in 1..t.len() {
                         w.brennt_beim_fall.insert(f(j)? as i32);
@@ -2229,7 +2234,13 @@ impl Gruppe {
                 let (ort, lauf) = ((e.x, e.y), (e.laufx as i32, e.laufy as i32));
                 let wert = eigene_geb
                     .iter()
-                    .filter(|(r, _)| abst(ort, r) <= w.verteidigen_r || (lauf.0 > 0 && abst(lauf, r) <= w.verteidigen_ziel_r))
+                    .filter(|(r, _)| {
+                        abst(ort, r) <= w.verteidigen_r
+                            || (lauf.0 > 0 && abst(lauf, r) <= w.verteidigen_ziel_r)
+                            // Kern 164: Anmarsch - Versuch 5 Takt 59617: 220 Truppen von Rotkaeppchen, Mitte 52 Felder vor der Eisenmine
+                            // (259,189), Laufziel 31 Felder davor - fuer Kern 120 unsichtbar, bis sie ankamen
+                            || (w.anmarsch_r > 0.0 && lauf.0 > 0 && abst(lauf, r) <= w.anmarsch_r && abst(lauf, r) < abst(ort, r))
+                    })
                     .map(|(_, v)| *v)
                     .fold(0.0, f64::max);
                 if wert > 0.0 {
@@ -7068,6 +7079,23 @@ bewaffnet 24
         welt.einheiten[1].y = 250;
         let _ = t.takt(&welt, &karte, 4);
         assert!(t.erledigt, "keine Bedrohung mehr: fertig");
+    }
+
+    #[test]
+    fn anmarsch_ist_bedrohung_kern164() {
+        // Versuch 5 (24.11.2026): Rotkaeppchens Heer 52 Felder vor unserem Gebaeude, Laufziel 31 Felder davor - erst Kern 164 erkennt es
+        let text = werte_text() + "nahkampf 24 25\nbewaffnet 24\nverteidigen_r 8\nverteidigen_ziel_r 6\nanmarsch_r 40\ndps_gegen 24 25\n";
+        let w = Werte::lesen(&text).unwrap();
+        let mut welt = Welt::neu();
+        welt.gebaeude = vec![Gebaeude { nr: 7, besitzer: 2, typ: 32, x: 100, y: 100, leben: 100, ..Default::default() }];
+        let kommt = Einheit { nr: 30, besitzer: 1, typ: 24, x: 150, y: 101, laufx: 125, laufy: 101, leben: 1000, zustand: 1, ..Default::default() };
+        let geht = Einheit { nr: 31, besitzer: 1, typ: 24, x: 125, y: 110, laufx: 138, laufy: 110, leben: 1000, zustand: 1, ..Default::default() };
+        welt.einheiten = vec![speer(10, 140, 101), kommt, geht];
+        let lage = Gruppe::lage_aus(&welt, &w, 2);
+        assert!(lage.bedrohung.contains_key(&30), "kommt: Laufziel 25 Felder vor dem Gebaeude, er 50 - Bedrohung");
+        assert!(!lage.bedrohung.contains_key(&31), "geht weg: Laufziel weiter weg als er - keine Bedrohung");
+        let ohne = Werte::lesen(&text.replace("anmarsch_r 40\n", "")).unwrap();
+        assert!(!Gruppe::lage_aus(&welt, &ohne, 2).bedrohung.contains_key(&30), "Gegenprobe: ohne anmarsch_r (Kern 120) unsichtbar");
     }
 
     /// Kern 119: ein untaetiger Fernkaempfer bekommt seinen Befehl nach nachsehen Takten neu - einer, der zielt, nicht
