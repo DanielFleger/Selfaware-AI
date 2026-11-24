@@ -28,6 +28,7 @@ from selfaware.micro.tasks import nahkampf as NK
 from selfaware.execution import kampfschutz  # B-182 S118
 from selfaware.baukasten.bestellung import Bestellung
 from selfaware.game.ucp.laden import lade_stand, befehl, peek
+from selfaware.macro.schlafwerbung import ARTEN as SCHLAF_ARTEN, BEFEHL_SCHLAF, schlaf_adresse
 from selfaware.game.ucp.steuerkarte import laufe, tick, spielzustand
 from selfaware.game.ucp.bauen import NACH_TYP, gebaeude_von, vorrat, baue_irgendwo
 from selfaware.micro.tasks.waechter import Waechter, lies_lagebild, lies_gebaeude
@@ -2519,6 +2520,8 @@ def phase2(plan, minuten, tempo, mit_waechter=False, bis_tick=None, assassinen=0
     lord_steuer = STECK.klasse("lord")(SP, begehbar=pruefe_begehbar, groesse=lambda typ: NACH_TYP.get(typ, {"b": 3})["b"])
     # Daniel 24.11.2026 19:56/21:47 (B1): brennt ein eigenes Gebaeude, wird es sofort abgerissen (macro/brandschutz.py)
     brand_steuer = STECK.klasse("brandschutz")(SP)
+    # Daniel 24.11.2026 23:05/23:20 (W1): Gebaeude schlafen legen, Bauern anwerben, wieder wecken (macro/schlafwerbung.py, W0 = L188)
+    schlaf_w = STECK.klasse("schlafwerbung")(SP)
     trupp = STECK.klasse("einzeln")(SP, pruefe_begehbar=pruefe_begehbar, wegtest=wegtest) if assassinen else None
     if trupp is not None and STOPP_TOTE == 0:
         trupp.RESERVE_PARKEN = False     # 19.10.: ohne Todesgrenze nehmen verletzte Assassinen sichere Ziele (assassinen.py)
@@ -4067,6 +4070,22 @@ def phase2(plan, minuten, tempo, mit_waechter=False, bis_tick=None, assassinen=0
                     ereignis += getattr(raid_b, "begruendung", [])
                 except Exception as ex_r:
                     ereignis.append("RAIDS FEHLER %r - Partie laeuft weiter" % (ex_r,))
+            # W1 Schlafwerbung (Daniel 24.11.2026 23:05 "Wir schlaefern einfach z.B. Eisenminen oder andere gebaeude ein rekrutieren und
+            # lassen dann die bauern diese gebaeude wieder besetzen"): laeuft JEDE Runde - der Wecken-Waechter darf nie an einer Bedingung haengen;
+            # anwerben und schlafen legen nur mit Posten, voller Runde, ohne Hunger und mit Erlaubnis fuer Angriffe
+            try:
+                darf_s = bool(voll and posten and not hunger_r and BESTELLUNG.darf("angriff"))
+                schlaf_z = {a_s: peek(schlaf_adresse(SP, a_s))[0] & 0xFF for a_s in SCHLAF_ARTEN}
+                bef_s, txt_s = schlaf_w.schritt(st["t"], st["gold"] - wirt.ruecklage(G)["gold"] - HEER_GOLD_RAND, st.get("feuer", 0), schlaf_z,
+                                                posten[0] if darf_s else None)
+                for b_s in bef_s:
+                    if b_s[0] == "schlaf":
+                        befehl({"spielbefehl": {"nr": BEFEHL_SCHLAF, "werte": [b_s[1]]}}, 0.8, bis="SPIELBEFEHL")
+                    else:
+                        befehl({"werbe": {"typ": b_s[1], "gebaeude": b_s[2]}}, 1.0, bis="WERBE")
+                ereignis += txt_s
+            except Exception as ex_s:
+                ereignis.append("SCHLAFWERBUNG FEHLER %r - Partie laeuft weiter" % (ex_s,))
             if voll and HEER_UEBERSCHUSS and BESTELLUNG.darf("raid") and trupp is not None and posten and not hunger_r:     # S165
                 frei_h = st.get("gold", 0) - wirt.ruecklage(G)["gold"] - HEER_GOLD_RAND
                 n_h = min(max(frei_h, 0) // EH.ARTEN[RB.ASSASSINE].gold, max(st.get("feuer", 0) - rohstoffe_arbeiter(), 0))   # S170

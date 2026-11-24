@@ -165,6 +165,7 @@ def test_karte_nennt_den_stand_ehrlich():
 
 
 HEUTIGE_KLASSEN = {
+    "schlafwerbung": ("selfaware.macro.schlafwerbung", "Schlafwerbung"),  # W1 24.11.2026
     "waechter": ("selfaware.micro.tasks.waechter", "Waechter"),
     "einzeln": ("selfaware.micro.tasks.assassinen", "Einzeln"),
     "wirtschaft": ("selfaware.macro.wirtschaft", "Wirtschaft"),
@@ -193,7 +194,7 @@ def test_ohne_aufstellung_baut_der_lenker_die_klassen_von_heute():
     s = AF.Steckplaetze()
     for name, (modul, klasse) in HEUTIGE_KLASSEN.items():
         assert s.standard[name] == f"{modul}:{klasse}"
-    assert len(s.standard) == 22  # dazu Ausbau und Angriffstrupp, die der Lenker nie baut
+    assert len(s.standard) == 23  # W1 Schlafwerbung (24.11.2026); dazu Ausbau und Angriffstrupp, die der Lenker nie baut
     assert s.klasse("brandtrupp").__name__ == "Brandtrupp"
 
 
@@ -480,9 +481,9 @@ def test_jede_rekrutierstelle_steht_hinter_dem_tor():
     """Eine neue Stelle ohne Tor wuerde bestellung=raid still aushebeln: Darum sind Stellen und Tore gezaehlt."""
     zeilen = LENKER.splitlines()
     stellen = _stellen()
-    # S165 (15.11.2026): + Heer aus dem Ueberschuss (Tor "raid")
-    assert len(stellen) == 10, [i + 1 for i, _ in stellen]
-    assert LENKER.count("BESTELLUNG.darf(") == 10  # davon einer als Pruefung beim Start
+    # S165 (15.11.2026): + Heer aus dem Ueberschuss (Tor "raid"); W1 24.11.2026: + Schlafwerbung (Tor "angriff")
+    assert len(stellen) == 11, [i + 1 for i, _ in stellen]
+    assert LENKER.count("BESTELLUNG.darf(") == 11  # davon einer als Pruefung beim Start
     for i, z in stellen:
         davor = "\n".join(zeilen[max(0, i - 50) : i + 1])
         assert "BESTELLUNG.darf(" in davor, (i + 1, z.strip())
@@ -491,5 +492,5 @@ def test_jede_rekrutierstelle_steht_hinter_dem_tor():
 def test_arten_der_tore():
     gezaehlt = re.findall(r'BESTELLUNG\.darf\("(\w+)"\)', LENKER)
     assert gezaehlt.count("raid") == 3
-    assert gezaehlt.count("angriff") == 6
+    assert gezaehlt.count("angriff") == 7  # W1 Schlafwerbung 24.11.2026
     assert gezaehlt.count("verteidigung") == 1

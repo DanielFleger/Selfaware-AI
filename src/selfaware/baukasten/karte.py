@@ -124,6 +124,7 @@ KARTE = {
         ),
         _m("Lagerplatz", "macro/standort.py", "umzug"),
         _m("Brandschutz: brennendes Gebaeude sofort abreissen (B1, 24.11.)", "macro/brandschutz.py:Brandschutz"),
+        _m("Schlafwerbung: Gebaeude schlafen legen, Bauern anwerben, wecken (W1, 24.11.)", "macro/schlafwerbung.py:Schlafwerbung"),
         _m(
             "Bauen und Platz",
             _l(

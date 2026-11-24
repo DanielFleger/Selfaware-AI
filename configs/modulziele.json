@@ -430,6 +430,11 @@
    "ziel": "dauerziel",
    "quelle": "Daniel 24.11.2026 19:56 \"zerstoere unsere eigenen gebaeude wenn diese zu lange brennen bzw. wenn es gerade moeglich ist zerstoere sie sofort damit das feuer sich nicht ausbreitet\"; Sandkasten 24.11. brand_messen.py",
    "von": "Daniel 24.11.2026 21:47 \"Ja, so bauen\" (B1)"
+  },
+  "Schlafwerbung: Gebaeude schlafen legen, Bauern anwerben, wecken (W1, 24.11.)": {
+   "ziel": "dauerziel",
+   "quelle": "Daniel 24.11.2026 23:05 \"Wir schlaefern einfach z.B. Eisenminen oder andere gebaeude ein rekrutieren und lassen dann die bauern diese gebaeude wieder besetzen indem wir das schlafen aufheben\"; Sandkasten W0 (Wissensregister L188)",
+   "von": "Daniel 24.11.2026 23:20 \"Ja, so starten\" (Plan Wirtschaft W0/W1)"
   }
  }
 }
