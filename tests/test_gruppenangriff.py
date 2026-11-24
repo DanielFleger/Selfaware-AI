@@ -332,6 +332,21 @@ def test_partie_setzt_tempo_100_und_prueft_die_quittung(monkeypatch):
             shc.tempo_setzen()
 
 
+def test_partie_zeigt_dem_menschen_samurai_als_eigenen_platz(monkeypatch):
+    # Daniel 24.11.2026 19:57 "ich kann nicht auf die krone klicken": "ich" stand im Lobby-Spiel auf 0 (kein Spieler)
+    import pytest
+
+    from selfaware.game.ucp import shc
+
+    speicher = {shc.ICH_ADRESSE: 0}
+    monkeypatch.setattr(shc, "senden", lambda liste, *a, **k: speicher.update({c["poke"]: c["wert"] for c in liste}))
+    monkeypatch.setattr(shc, "lesen", lambda stellen, *a, **k: {a_: [speicher[a_]] for a_, _ in stellen})
+    assert shc.ansicht_als(3) == "Ansicht als Spieler 3" and speicher[shc.ICH_ADRESSE] == 3
+    monkeypatch.setattr(shc, "senden", lambda *a, **k: None)          # Schreiben kommt nicht an
+    with pytest.raises(shc.Fehler):
+        shc.ansicht_als(2)
+
+
 def test_der_lord_ist_ziel_der_gruppe():
     # Kern 61 (Daniel 18.11. 00:06 "schnellste killzeit"): die Werte-Datei nennt die Art des Lords (UT_LORD 55)
     from selfaware.baukasten import einheiten as EH

@@ -882,6 +882,21 @@ def tempo_setzen(soll=None, spieler=1):
     return t
 
 
+# Daniel 24.11.2026 19:57 "ich kann nicht auf die krone klicken ... wuerde gerne sehen wie viel geld unsere ki hat bzw. wie als wuerde ich
+# sie spielen": im Lobby-Spiel ist der Mensch kein Spieler, "ich" (currentPlayerSlotID, Wissensstand 13i) steht auf 0 (gelesen 19:57).
+# Die Befehle der Lenker tragen ihren Absender selbst (ABSENDER beim Laden eingebaut), darum aendert "ich" nur die Ansicht des Menschen.
+ICH_ADRESSE = 0x01A275DC
+
+
+def ansicht_als(spieler):
+    """'ich' auf den Platz eines SamurAI stellen (Krone, Gold, Anzeigen wie beim Spielen) und zuruecklesen; Rueckweg: ansicht_als(0)."""
+    senden([{"poke": ICH_ADRESSE, "wert": int(spieler)}], 2.0)
+    ist = lesen([(ICH_ADRESSE, 1)]).get(ICH_ADRESSE, [None])[0]
+    if ist != int(spieler):
+        raise Fehler("Ansicht als Spieler %s nicht gesetzt (gelesen %s)" % (spieler, ist))
+    return "Ansicht als Spieler %d" % ist
+
+
 def losspielen(pruef_takt="410"):
     """Nach Daniels Ja: je SamurAI-Platz einen Lenker starten (Aufstellung aus partie), bis pruef_takt laufen lassen, die Starttruppen
     je SamurAI zaehlen; stimmen sie, weiterspielen - sonst anhalten und die Lenker beenden (Daniel 15.11. 20:23: vor dem Spiel messen)."""
@@ -925,6 +940,7 @@ def losspielen(pruef_takt="410"):
         )
     try:
         tempo_setzen(spieler=lauf["samurai"][0])
+        ansicht_als(lauf["samurai"][0])
     except Fehler:
         lenker_stoppen()
         raise
