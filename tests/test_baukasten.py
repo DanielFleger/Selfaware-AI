@@ -184,6 +184,7 @@ HEUTIGE_KLASSEN = {
     "raideinsatz": ("selfaware.baukasten.raid", "RaidEinsatz"),
     "nahkampfraid": ("selfaware.micro.tasks.nahkampf", "NahkampfRaid"),
     "lord": ("selfaware.micro.tasks.lord", "Lord"),           # 24.11.2026 Plan L1: ein Befehlsgeber fuer den Lord
+    "brandschutz": ("selfaware.macro.brandschutz", "Brandschutz"),   # 24.11.2026 B1: brennendes Gebaeude sofort abreissen
 }
 
 
@@ -192,7 +193,7 @@ def test_ohne_aufstellung_baut_der_lenker_die_klassen_von_heute():
     s = AF.Steckplaetze()
     for name, (modul, klasse) in HEUTIGE_KLASSEN.items():
         assert s.standard[name] == f"{modul}:{klasse}"
-    assert len(s.standard) == 21  # dazu Ausbau und Angriffstrupp, die der Lenker nie baut
+    assert len(s.standard) == 22  # dazu Ausbau und Angriffstrupp, die der Lenker nie baut
     assert s.klasse("brandtrupp").__name__ == "Brandtrupp"
 
 

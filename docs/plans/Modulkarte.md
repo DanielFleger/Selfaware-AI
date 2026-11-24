@@ -2,9 +2,9 @@
 
 Erzeugt mit `python -m selfaware.baukasten.karte --schreiben`, nicht von Hand ändern. Quelle: `src/selfaware/baukasten/karte.py`. Plan: [Plan_Baukasten.md](Plan_Baukasten.md).
 
-Gemessen: Der Lenker `runtime/live/erstes_spiel.py` hat 4559 Zeilen, `phase2` davon 1729. Er kennt 104 Schalter. 21 Klassen haben einen eigenen `schritt`, mit 17 verschiedenen Aufrufen.
+Gemessen: Der Lenker `runtime/live/erstes_spiel.py` hat 4569 Zeilen, `phase2` davon 1738. Er kennt 104 Schalter. 22 Klassen haben einen eigenen `schritt`, mit 18 verschiedenen Aufrufen.
 
-Bausteine je Stand: Kern 1, eigene Datei 45, im Lenker 15, nicht benutzt 2, steckbar 19. Eine Stelle mit zwei Rollen zählt einmal.
+Bausteine je Stand: Kern 1, eigene Datei 45, im Lenker 15, nicht benutzt 2, steckbar 20. Eine Stelle mit zwei Rollen zählt einmal.
 
 | Stand | Bedeutung |
 |---|---|
@@ -69,6 +69,7 @@ Ziel (Daniel 24.11.2026 20:11, `configs/modulziele.json`): dauerziel, zwischenzi
 | Aufbauplan | eigene Datei | dauerziel | an | `macro/aufbau_planer.py` | `v14` |
 | Haushalt | eigene Datei | zwischenziel | aus (KASSE == 'haushalt') | `macro/haushalt.py` | `haushalt_rand`, `steuer_runter`, `steuer_ende`, `stufe2_beliebt`, `gute_dinge` |
 | Lagerplatz | eigene Datei | dauerziel | im Spiel | `macro/standort.py` | `umzug` |
+| Brandschutz: brennendes Gebaeude sofort abreissen (B1, 24.11.) | steckbar | dauerziel | an | `macro/brandschutz.py:Brandschutz` |  |
 | Bauen und Platz | im Lenker | dauerziel | an | `Lenker freier_platz`, `Lenker haus_noetig`, `Lenker kosten_spiel`, `Lenker preis`, `Lenker platz_sauber`, `Lenker speicher_nachbauen`, `Lenker baue_schnell`, `Lenker baue_haus`, `Lenker lager_knapp`, `Lenker baue_lager`, `Lenker kosten_aller`, `Lenker wohnraum_fehlt`, `Lenker v14_sperrflaechen` | `abriss`, `huetten_voraus`, `neubau_sicher` |
 | Holz und Stein | im Lenker | dauerziel | im Spiel | `Lenker v16_holzfaeller`, `Lenker haufen_hat_stein`, `Lenker stein_joche`, `Lenker v14_steinpflicht`, `Lenker stein_pflicht` | `holzfaeller_max`, `holzfaeller_je_baum`, `holzfaeller_vorab`, `holz_kaufen`, `holz_spam`, `stein_max`, `stein_parallel`, `steinbruch_zuerst`, `steinbrueche_frueh`, `joch_nach_stein` |
 | Markt | im Lenker | dauerziel | im Spiel | `Lenker verkaufen`, `Lenker verkaufslose` |  |

@@ -36,6 +36,7 @@ from selfaware.game.ucp.befehl import sende, neue_id, ABZUG, INSTANZ, SPIELER, P
 from selfaware.macro.wirtschaft import Wirtschaft, apfel_gruppen
 from selfaware.macro.ertragsplaner import Ertragsplaner
 from selfaware.micro.tasks.lord import Lord  # noqa: F401 - Steckplatz "lord"; die Code-Kennung folgt den Importen (test_baukasten)
+from selfaware.macro.brandschutz import Brandschutz  # noqa: F401 - Steckplatz "brandschutz" (Code-Kennung)
 
 HIER = os.path.dirname(os.path.abspath(__file__))
 D = os.path.join(_workspace.DATA)
@@ -2516,6 +2517,8 @@ def phase2(plan, minuten, tempo, mit_waechter=False, bis_tick=None, assassinen=0
     # Daniel 24.11.2026 20:02/20:09/20:14 (Plan L1): EIN Lord-Modul fuehrt unseren Lord, jede Runde, an keine Einheitenart und keinen
     # Schalter gebunden (die alte Lord-Wache hing an streitkolben und lief seit Wochen nie - Versuch 4: Lord tot)
     lord_steuer = STECK.klasse("lord")(SP, begehbar=pruefe_begehbar, groesse=lambda typ: NACH_TYP.get(typ, {"b": 3})["b"])
+    # Daniel 24.11.2026 19:56/21:47 (B1): brennt ein eigenes Gebaeude, wird es sofort abgerissen (macro/brandschutz.py)
+    brand_steuer = STECK.klasse("brandschutz")(SP)
     trupp = STECK.klasse("einzeln")(SP, pruefe_begehbar=pruefe_begehbar, wegtest=wegtest) if assassinen else None
     if trupp is not None and STOPP_TOTE == 0:
         trupp.RESERVE_PARKEN = False     # 19.10.: ohne Todesgrenze nehmen verletzte Assassinen sichere Ziele (assassinen.py)
@@ -2604,7 +2607,7 @@ def phase2(plan, minuten, tempo, mit_waechter=False, bis_tick=None, assassinen=0
     kampfschutz.ERFUELLT[:] = [KETTE.from_guard]   # S142: was der Kampfschutz zurueckhaelt, tut die Einheit schon
     if NEUBAU_SICHER:
         import selfaware.services.gefahrenzone as gefahrenzone
-        GZ = gefahrenzone.Gefahrenzonen(SP)
+        GZ = gefahrenzone.Gefahrenzonen(SP, groesse=lambda typ: NACH_TYP.get(typ, {"b": 3})["b"])
     # 19.10. 18:25 Makro-Uebersicht (uebersicht.py) - der Waechter liest daraus, ob ein Feind steht oder laeuft
     import selfaware.services.uebersicht as UB_m
     UB = UB_m.Uebersicht(SP)
@@ -2914,8 +2917,15 @@ def phase2(plan, minuten, tempo, mit_waechter=False, bis_tick=None, assassinen=0
                     except Exception as ex_u:
                         print("UEBERSICHT FEHLER %r" % (ex_u,), flush=True)
                 if GZ is not None:
-                    GZ.runde(st.get("t"), G)
+                    # B3 (Daniel 21:47): Brand und Bodenfeuer sperren den Neubau in ihrem Umkreis (services/gefahrenzone.py)
+                    from selfaware.micro import wegfuehrung as WF_gz
+                    GZ.runde(st.get("t"), G, boden=WF_gz.bodenfeuer())
                     ausbau.gefahr = GZ.rechtecke()
+                try:
+                    for z_b in brand_steuer.schritt(G, st.get("t", 0), lambda nr: befehl({"abreissen": {"nr": nr}}, 0.8, bis="ABREISSEN")):
+                        print(z_b, flush=True)
+                except Exception as ex_b:                      # der Brandschutz beendet nie die Partie, meldet aber laut
+                    print("BRANDSCHUTZ FEHLER %r - Partie laeuft weiter" % (ex_b,), flush=True)
                 # 19.10. HUNGER-NOTKAUF (Regel 50; 1018l/1018m: Regelbruch bei Beliebtheit 48,5/48,75 - ab ~35.000-42.000 keine
                 # Nahrung, die Beliebtheit fiel 100 -> 92 -> 76 -> 49, Gold war zeitweise da (158-174), floss aber in Assassinen,
                 # Notwerbung und Holz; der Wochen-Notkauf im Haushalt verlangt 150 freies Gold ueber der Ruecklage): Nahrung 0 und

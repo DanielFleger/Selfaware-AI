@@ -425,6 +425,11 @@
    "ziel": "dauerziel",
    "quelle": "Daniel 24.11.2026 20:02 \"ein lord sollte auf dem keep bleiben aber kann auch fuer verteidigung eingesetzt werden, der lord sollte moeglichst schlau von einer gefahr weglaufen\"; 20:09 \"Das sollte ja nicht an einer gewissen einheitenart liegen\"",
    "von": "Daniel 24.11.2026 20:14 \"Ja, so bauen\" (Plan L1)"
+  },
+  "Brandschutz: brennendes Gebaeude sofort abreissen (B1, 24.11.)": {
+   "ziel": "dauerziel",
+   "quelle": "Daniel 24.11.2026 19:56 \"zerstoere unsere eigenen gebaeude wenn diese zu lange brennen bzw. wenn es gerade moeglich ist zerstoere sie sofort damit das feuer sich nicht ausbreitet\"; Sandkasten 24.11. brand_messen.py",
+   "von": "Daniel 24.11.2026 21:47 \"Ja, so bauen\" (B1)"
   }
  }
 }

@@ -123,6 +123,7 @@ KARTE = {
             "haushalt_rand steuer_runter steuer_ende stufe2_beliebt gute_dinge",
         ),
         _m("Lagerplatz", "macro/standort.py", "umzug"),
+        _m("Brandschutz: brennendes Gebaeude sofort abreissen (B1, 24.11.)", "macro/brandschutz.py:Brandschutz"),
         _m(
             "Bauen und Platz",
             _l(
