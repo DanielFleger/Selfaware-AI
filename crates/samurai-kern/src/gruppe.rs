@@ -2929,6 +2929,30 @@ self.erzwungen = "Mitglieder geaendert"; // die Menge der Mitglieder aendert sic
         let mut mitglieder: Vec<(i32, (i32, i32), f64)> = self.mitglieder_gesehen.values().map(|x| x.0).collect();
         mitglieder.sort_by_key(|m| m.0);
         self.mitglieder_zahl = mitglieder.len();
+        // Kern 171 (Versuch 7, Takt ~98.000: der Lord lief zu den Assassinen, die Hauptgruppe hielt ihren Sammelpunkt von der Gefahr fern
+        // und ging weg - Daniel 23:39 "der lord will zu den assassinen aber diese gehen weg weil sie eine gefahr sehen ... dabei sollten sie
+        // doch den lord beschuetzen", 23:40 "Ja, so umbauen"): steht ein Feind an unserem Lord (lord_feinde, Kern 168), weicht die Hauptgruppe
+        // nicht aus - jedes Mitglied greift den naechsten Feind am Lord an, Verluste egal; danach plant sie neu (ihr Ziel bleibt)
+        if !self.truppe && !mitglieder.is_empty() {
+            let feinde = lord_feinde(welt, &self.werte, self.spieler);
+            if !feinde.is_empty() {
+                let ziele: Vec<(i32, (i32, i32))> = welt.einheiten.iter().filter(|e| feinde.contains(&e.nr)).map(|e| (e.nr, (e.x, e.y))).collect();
+                let mut befehle: Befehle = Vec::new();
+                for m in &mitglieder {
+                    let Some(z) = ziele.iter().min_by_key(|z| ((z.1 .0 - m.1 .0).pow(2) + (z.1 .1 - m.1 .1).pow(2), z.0)) else { continue };
+                    let kette = vec![Auftrag { art: ANGRIFF_EINHEIT, a: z.0, b: 0 }];
+                    let schon = self.gegeben.get(&m.0).is_some_and(|(k, t)| *k == kette && tick - *t < self.werte.nachsehen);
+                    if !schon {
+                        self.gegeben.insert(m.0, (kette.clone(), tick));
+                        befehle.push((m.0, kette, false));
+                    }
+                }
+                self.signatur.clear();
+                log.push(format!("gruppe tick {}: LORD-SCHUTZ - {} Mitglieder greifen {} Feinde an unserem Lord an, {} neue Befehle (Kern 171)",
+                                 tick, mitglieder.len(), ziele.len(), befehle.len()));
+                return (befehle, log);
+            }
+        }
         // Kern 92: ein Mitglied verliert Leben, obwohl der laufende Plan keinen Schaden vorhersagt - "UNERWARTETER SCHADEN" (der Waechter haelt
         // das Spiel dann an). Je Mitglied und Plan einmal
         // Kern 102: der vorhergesagte Brand nach dem eigenen Anzuenden zaehlt nicht als Schaden des Plans - aber nur fuer ein Mitglied, das im
@@ -4997,8 +5021,9 @@ gegenwehr 55 150
         let mut g4 = Gruppe::neu(Werte::lesen(&text3).unwrap(), 7, 24, 2, 5);
         g4.jagd = 3;
         let (_, log4) = g4.takt(&welt, &karte, 1);
-        assert_ne!(g4.jagd, 3, "Feind am eigenen Lord: Jagd ruht {:?}", log4);
-        assert!(log4.iter().any(|z| z.contains("LORD-JAGD RUHT")), "{:?}", log4);
+        // Kern 171: die Hauptgruppe schuetzt dann zuerst den eigenen Lord (die Jagd geht danach weiter)
+        assert!(log4.iter().any(|z| z.contains("LORD-SCHUTZ")), "Feind am eigenen Lord: Lord-Schutz zuerst {:?}", log4);
+        assert!(!log4.iter().any(|z| z.contains("LORD ZUERST")), "keine Lord-Jagd, solange unser Lord bedroht ist {:?}", log4);
     }
 
     #[test]
@@ -8217,6 +8242,38 @@ verteidigen_ziel_r 6
         let welt = bau(210);
         assert!(lord_feinde(&welt, &w, 2).is_empty());
         assert!(!Gruppe::lage_aus(&welt, &w, 2).bedrohung.contains_key(&40));
+    }
+
+    /// Kern 171 (Daniel 23:39/23:40): steht ein Feind an unserem Lord, greift jedes Mitglied der Hauptgruppe den naechsten Feind am Lord an,
+    /// statt auszuweichen; derselbe Befehl wird nicht jeden Takt wiederholt; ohne Feind am Lord bleibt alles wie vorher
+    #[test]
+    fn hauptgruppe_schuetzt_den_lord_kern171() {
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let text = werte_text() + "lord 55\nnahkampf 24 25\nbewaffnet 24\n";
+        let w = Werte::lesen(&text).unwrap();
+        let bau = |lord_x: i32| {
+            let mut welt = Welt::neu();
+            welt.einheiten = (0..6).map(|i| speer(10 + i, 100 + i, 100)).collect();
+            welt.einheiten.push(Einheit { nr: 40, besitzer: 1, typ: 24, x: 104, y: 300, leben: 1000, zustand: 1, ..Default::default() });
+            welt.einheiten.push(Einheit { nr: 41, besitzer: 1, typ: 24, x: 96, y: 302, leben: 1000, zustand: 1, ..Default::default() });
+            welt.einheiten.push(Einheit { nr: 3, besitzer: 2, typ: 55, x: lord_x, y: 300, leben: 20000, zustand: 1, ..Default::default() });
+            welt.gebaeude = vec![Gebaeude { nr: 7, besitzer: 1, typ: 19, x: 200, y: 200, leben: 300, ..Default::default() }];
+            welt
+        };
+        let welt = bau(100);
+        let mut g = Gruppe::neu(w.clone(), 7, 24, 2, 5);
+        let (b, l) = g.takt(&welt, &karte, 1);
+        assert!(l.iter().any(|z| z.contains("LORD-SCHUTZ")), "{:?}", l);
+        assert_eq!(b.len(), 6, "jedes Mitglied bekommt einen Befehl {:?}", b);
+        assert!(b.iter().all(|x| x.1 == vec![Auftrag { art: ANGRIFF_EINHEIT, a: 41, b: 0 }] || x.1 == vec![Auftrag { art: ANGRIFF_EINHEIT, a: 40, b: 0 }]),
+                "Angriff auf einen Feind am Lord {:?}", b);
+        let (b2, _) = g.takt(&welt, &karte, 2);
+        assert!(b2.is_empty(), "derselbe Befehl nicht jeden Takt neu {:?}", b2);
+        // Gegenprobe: unser Lord steht 100 Felder weg - kein Lord-Schutz
+        let welt = bau(200);
+        let mut g = Gruppe::neu(w.clone(), 7, 24, 2, 5);
+        let (_b, l) = g.takt(&welt, &karte, 1);
+        assert!(!l.iter().any(|z| z.contains("LORD-SCHUTZ")), "{:?}", l);
     }
 
     /// Kern 161 (Daniel 23:13): eine eigene Einheit weit beim Gegner ist mehr wert als eine an der Burg; wer wenig Armee hat, verliert mehr an
