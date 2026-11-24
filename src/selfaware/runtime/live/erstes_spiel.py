@@ -104,12 +104,19 @@ def warte_bis(bedingung, text, sekunden=90, pflicht=True):
         return None
     raise SystemExit("ZEIT UM beim Warten auf: %s (Tick %s)" % (text, tick()))
 
-def spielende(getoetet, sp, lebende_lords):
+TEAM_ADRESSE = 0x01A275B5   # Team-Byte je Platz (Partie-starten.md 2b, gemessen 15.11.2026: Sitze 2+3 -> 00 01 01)
+
+
+def spielende(getoetet, sp, lebende_lords, team=None):
     """getoetet: Spieler -> wer seinen Lord toetete (0 = lebt oder Platz leer). ('niederlage', Toeter), ('sieg', [Gegner]) oder None.
-    Gegner = jeder andere Platz mit lebendem Lord oder getoetetem Lord (leere Plaetze zaehlen nicht); Verbuendete kennt die Pruefung nicht."""
+    Gegner = jeder andere Platz mit lebendem oder getoetetem Lord (leere Plaetze zaehlen nicht), ausser er sitzt im selben Team
+    (team: Platz -> Team-Byte, 0 = ohne Team). Daniel 24.11.2026 20:05: "dann ist es egal wie viele samurai im spiel sind und welche sonst da sind"."""
+    team = team or {}
     if getoetet.get(sp, 0) > 0:
         return ("niederlage", getoetet[sp])
-    feinde = sorted(({s for s, t in getoetet.items() if t > 0} | set(lebende_lords)) - {sp})
+    mein = team.get(sp, 0)
+    feinde = sorted(s for s in ({s for s, t in getoetet.items() if t > 0} | set(lebende_lords)) - {sp}
+                    if not (mein and team.get(s, 0) == mein))
     if feinde and all(getoetet.get(f, 0) > 0 for f in feinde):
         return ("sieg", feinde)
     return None
@@ -2979,7 +2986,8 @@ def phase2(plan, minuten, tempo, mit_waechter=False, bis_tick=None, assassinen=0
                     # 24.11.2026 (1v2-Partie Versuch 4: 60 Runden "KeyError: 3", SamurAI auf Platz 3, gelesen wurden nur Spieler 1-2):
                     # alle 8 Plaetze lesen, Gegner = wer einen lebenden Lord hat oder dessen Lord getoetet wurde
                     getoetet = {sp: s32(peek(0x0115BDF8 + sp * 0x39F4 + 8720)[0]) for sp in range(1, 9)}
-                    ende = spielende(getoetet, SP, {o for (o, _x, _y) in lords()})
+                    team = {s: peek(TEAM_ADRESSE + s)[0] & 0xFF for s in range(1, 9)}
+                    ende = spielende(getoetet, SP, {o for (o, _x, _y) in lords()}, team)
                     feinde = ende[1] if ende and ende[0] == "sieg" else []
                     if ende and ende[0] == "sieg":
                         ende_grund = ("sieg", "Lord des Gegners getoetet")
