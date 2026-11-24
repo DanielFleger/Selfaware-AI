@@ -3121,6 +3121,21 @@ self.erzwungen = "Welle tot";
         // geprueft wurde. Jetzt rechnet die Gruppe alle LORD_PRUEF Takte jeden erreichbaren feindlichen Lord mit der vollen Simulation (Weg mit
         // jedem Schuetzen und seinem Schussfeld, Gegenwehr, Ueberleben) - ohne den Lohnt-Vergleich von folge_danach. Faellt er und lebt die
         // Gruppe, jagt sie ihn sofort, vor jedem Hauptziel. Die Rechenzeit steht in der Zeile (Messung gegen Ruckeln).
+        // Kern 165 (Daniel 24.11.2026 22:24 "so schnell kann er sonst wahrscheinlich keine abwehr ausbilden und wenn unsere assassinen
+        // schon so nahe dran sind koennen sie wahrscheinlich schneller reagieren"): solange ein Feind auf uns zukommt oder an unseren
+        // Gebaeuden steht (lage.bedrohung, Kern 120/164), ruht die Lord-Jagd - die Mitglieder werden frei fuer die Abwehr-Truppen des
+        // Verteilers; ist die Bedrohung weg, prueft die naechste Lord-Pruefung wieder
+        let lord_gejagt = self.jagd != 0 && self.werte.lord != 0
+            && lage.schuetzen.iter().any(|s| s.nr == self.jagd && s.typ == self.werte.lord);
+        if !self.abwehr && !lage.bedrohung.is_empty() {
+            if lord_gejagt {
+                log.push(format!("gruppe tick {}: LORD-JAGD RUHT - {} Feinde kommen auf uns zu oder stehen an unseren Gebaeuden: Abwehr zuerst",
+                                 tick, lage.bedrohung.len()));
+                self.jagd = 0;
+                self.signatur.clear();
+            }
+            self.lord_pruef_ab = tick + LORD_PRUEF;
+        }
         if self.werte.lord != 0 && !self.abwehr && tick >= self.lord_pruef_ab && !mitglieder.is_empty() {
             self.lord_pruef_ab = tick + LORD_PRUEF;
             let lords: Vec<i32> = lage.schuetzen.iter().filter(|s| s.typ == self.werte.lord && s.erreichbar).map(|s| s.nr).collect();
@@ -4871,6 +4886,16 @@ gegenwehr 55 150
         let (_, log2) = g2.takt(&welt, &karte, 1);
         assert_ne!(g2.jagd, 3, "{:?}", log2);
         assert!(log2.iter().any(|z| z.contains("Lord-Pruefung")), "die Pruefung laeuft und sagt, warum nicht: {:?}", log2);
+        // Kern 165 (Daniel 22:24): kommt ein Feind auf ein eigenes Gebaeude zu, ruht die Lord-Jagd - Abwehr zuerst
+        let text3 = text.clone() + "nahkampf 24 25\nbewaffnet 24\nverteidigen_r 8\nverteidigen_ziel_r 6\nanmarsch_r 40\n";
+        welt.einheiten.last_mut().unwrap().leben = 2000;
+        welt.gebaeude.push(Gebaeude { nr: 8, besitzer: 2, typ: 32, x: 60, y: 100, leben: 100, ..Default::default() });
+        welt.einheiten.push(Einheit { nr: 40, besitzer: 1, typ: 24, x: 30, y: 100, laufx: 50, laufy: 100, leben: 1000, zustand: 1, ..Default::default() });
+        let mut g3 = Gruppe::neu(Werte::lesen(&text3).unwrap(), 7, 24, 2, 5);
+        g3.jagd = 3;
+        let (_, log3) = g3.takt(&welt, &karte, 1);
+        assert_ne!(g3.jagd, 3, "Bedrohung: Lord-Jagd ruht {:?}", log3);
+        assert!(log3.iter().any(|z| z.contains("LORD-JAGD RUHT")), "{:?}", log3);
     }
 
     #[test]
