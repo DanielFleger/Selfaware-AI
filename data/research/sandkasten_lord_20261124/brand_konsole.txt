@@ -1,0 +1,8 @@
+BEFEHL Tick 205818 angriff {"gebaeude":11} an 1 Einheiten: [1]
+lassen    (150, 130): zuenden 395 Takte, Nachbarn mit Feuer [] (ab {'A': 0}), steht {'A': False, 'N2': True, 'N6': True}, Bodenfeuer max 13, Abriss None
+BEFEHL Tick 207731 angriff {"gebaeude":11} an 1 Einheiten: [1]
+abreissen (150, 175): zuenden 400 Takte, Nachbarn mit Feuer [] (ab {'A': 0}), steht {'A': False, 'N2': True, 'N6': True}, Bodenfeuer max 13, Abriss ['[selfaware-runtime]: ABREISSEN Tick 208132: Nr 11 (Typ 3, uid 632885) - abgesetzt=true']
+BEFEHL Tick ? angriff {"gebaeude":11} an ? Einheiten: [1]
+lassen    (150, 220): zuenden 397 Takte, Nachbarn mit Feuer [] (ab {'A': 0}), steht {'A': False, 'N2': True, 'N6': True}, Bodenfeuer max 18, Abriss None
+BEFEHL Tick 211567 angriff {"gebaeude":11} an 1 Einheiten: [1]
+abreissen (150, 265): zuenden 398 Takte, Nachbarn mit Feuer [] (ab {'A': 0}), steht {'A': False, 'N2': True, 'N6': True}, Bodenfeuer max 17, Abriss ['[selfaware-runtime]: ABREISSEN Tick 211963: Nr 11 (Typ 3, uid 633297) - abgesetzt=true']
