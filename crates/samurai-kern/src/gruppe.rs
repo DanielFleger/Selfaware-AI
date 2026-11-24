@@ -3207,10 +3207,15 @@ self.erzwungen = "Welle tot";
         // Verteilers; ist die Bedrohung weg, prueft die naechste Lord-Pruefung wieder
         let lord_gejagt = self.jagd != 0 && self.werte.lord != 0
             && lage.schuetzen.iter().any(|s| s.nr == self.jagd && s.typ == self.werte.lord);
-        if !self.abwehr && !lage.bedrohung.is_empty() {
+        // Kern 170 (Versuch 6/7, 24.11.2026: Takt 59753-78345 KEINE einzige Lord-Pruefung - irgendein Gebaeude war immer bedroht, Kern 165
+        // verschob die Pruefung jedes Mal. Daniel 23:36 "Wenn erwartet wird dass wir gewinnen sollten SamurAI direkt auf den Lord gehen",
+        // 23:38 "Ja, so umbauen"): die Lord-Jagd ruht nur noch, wenn ein Feind an UNSEREM Lord steht (lord_feinde, Kern 168); eine Bedrohung
+        // unserer Gebaeude haelt sie nicht mehr auf
+        let am_eigenen_lord = lord_feinde(welt, &self.werte, self.spieler);
+        if !self.abwehr && !am_eigenen_lord.is_empty() {
             if lord_gejagt {
-                log.push(format!("gruppe tick {}: LORD-JAGD RUHT - {} Feinde kommen auf uns zu oder stehen an unseren Gebaeuden: Abwehr zuerst",
-                                 tick, lage.bedrohung.len()));
+                log.push(format!("gruppe tick {}: LORD-JAGD RUHT - {} Feinde an unserem Lord: Lord-Schutz zuerst (Kern 170)",
+                                 tick, am_eigenen_lord.len()));
                 self.jagd = 0;
                 self.signatur.clear();
             }
@@ -4977,7 +4982,7 @@ gegenwehr 55 150
         let (_, log2) = g2.takt(&welt, &karte, 1);
         assert_ne!(g2.jagd, 3, "{:?}", log2);
         assert!(log2.iter().any(|z| z.contains("Lord-Pruefung")), "die Pruefung laeuft und sagt, warum nicht: {:?}", log2);
-        // Kern 165 (Daniel 22:24): kommt ein Feind auf ein eigenes Gebaeude zu, ruht die Lord-Jagd - Abwehr zuerst
+        // Kern 170 (Daniel 23:36/23:38): kommt ein Feind auf ein eigenes Gebaeude zu, jagt die Gruppe den Lord WEITER (Kern 165 liess sie ruhen)
         let text3 = text.clone() + "nahkampf 24 25\nbewaffnet 24\nverteidigen_r 8\nverteidigen_ziel_r 6\nanmarsch_r 40\n";
         welt.einheiten.last_mut().unwrap().leben = 2000;
         welt.gebaeude.push(Gebaeude { nr: 8, besitzer: 2, typ: 32, x: 60, y: 100, leben: 100, ..Default::default() });
@@ -4985,8 +4990,15 @@ gegenwehr 55 150
         let mut g3 = Gruppe::neu(Werte::lesen(&text3).unwrap(), 7, 24, 2, 5);
         g3.jagd = 3;
         let (_, log3) = g3.takt(&welt, &karte, 1);
-        assert_ne!(g3.jagd, 3, "Bedrohung: Lord-Jagd ruht {:?}", log3);
-        assert!(log3.iter().any(|z| z.contains("LORD-JAGD RUHT")), "{:?}", log3);
+        assert_eq!(g3.jagd, 3, "nur Gebaeude bedroht: die Lord-Jagd laeuft weiter {:?}", log3);
+        assert!(!log3.iter().any(|z| z.contains("LORD-JAGD RUHT")), "{:?}", log3);
+        // Gegenprobe: steht der Feind an UNSEREM Lord, ruht die Jagd (Lord-Schutz zuerst, Kern 168)
+        welt.einheiten.push(Einheit { nr: 4, besitzer: 2, typ: 55, x: 34, y: 100, leben: 150000, zustand: 1, ..Default::default() });
+        let mut g4 = Gruppe::neu(Werte::lesen(&text3).unwrap(), 7, 24, 2, 5);
+        g4.jagd = 3;
+        let (_, log4) = g4.takt(&welt, &karte, 1);
+        assert_ne!(g4.jagd, 3, "Feind am eigenen Lord: Jagd ruht {:?}", log4);
+        assert!(log4.iter().any(|z| z.contains("LORD-JAGD RUHT")), "{:?}", log4);
     }
 
     #[test]
