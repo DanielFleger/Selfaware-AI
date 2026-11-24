@@ -1588,6 +1588,7 @@ impl<'a, K: Karte> Rechner<'a, K> {
 
     pub fn planen_ziel(&mut self, mitglieder: &[(i32, (i32, i32), f64)], haupt_z: Ziel) -> Vec<Plan> {
         let Some((start, leben, einzel)) = self.vorbereiten(mitglieder, haupt_z) else { return Vec::new() };
+        let abwehr_ziel = matches!(haupt_z, Ziel::Einheit(n) if self.lage.bedrohung.contains_key(&n));
         let kandidaten_alle: Vec<Schuetze> = self
             .lage
             .schuetzen
@@ -1595,6 +1596,9 @@ impl<'a, K: Karte> Rechner<'a, K> {
             .copied()
             .filter(|s| s.erreichbar && self.karte.erreichbar(self.spieler, start, s.ort) && haupt_z != Ziel::Einheit(s.nr))
             .filter(|s| !self.w.kein_schuetzenziel || s.typ == self.w.lord) // Kern 72: durchspammen, nur der Lord bleibt Ziel
+            // Kern 167 (Versuch 6, Takt 56144: die Abwehr-Truppe gegen Bogenschuetze 201 plante zuerst den Lord 138, 120 Felder abseits):
+            // ein Abwehr-Plan (Hauptziel ist ein Angreifer) nimmt keinen feindlichen Lord als Zwischenziel, ausser er greift selbst an
+            .filter(|s| !(abwehr_ziel && self.w.lord != 0 && s.typ == self.w.lord && !self.lage.bedrohung.contains_key(&s.nr)))
             .collect();
         // Kern 49 (Daniel 17.11.2026 22:05 "da steht jetzt nicht drinnen er bis zu x schützen hoffentlich oder?", 22:06 "Ja, ersetzen"):
         // keine feste Zahl (vorher hoechstens 6 Kandidaten, 3 davon zuerst; Grundgesetz P2.34). Jeder erreichbare Schuetze ist Kandidat;
@@ -2412,8 +2416,11 @@ impl Gruppe {
             .filter(|e| e.besitzer as i32 != spieler && e.besitzer > 0 && e.leben > 0 && e.zustand != 0)
             .filter_map(|e| {
                 let t = e.typ as i32;
+                // Kern 167 (Versuch 6, Takt 56327: 16 berittene Bogenschuetzen beschossen den Lord von Spieler 2 aus 32-38 Feldern, waehrend
+                // Feinde auf uns zukamen; Daniel 24.11.2026 22:44 "ich habe pausiert weil sie immer noch den lord angreifen", 22:46 "Ja, so
+                // umbauen"): solange lage.bedrohung besteht, ist ein feindlicher Lord kein Fernkampfziel (ausser er bedroht selbst)
                 let w = if werte.lord != 0 && t == werte.lord {
-                    lage.lord_wert
+                    if !lage.bedrohung.is_empty() && !lage.bedrohung.contains_key(&e.nr) { 0.0 } else { lage.lord_wert }
                 } else {
                     match werte.gold.get(&t) {
                         Some(&g) if g > 0.0 => g,
@@ -2450,7 +2457,10 @@ impl Gruppe {
             }
             let mut kand: Vec<&(i32, i32, (i32, i32), f64)> = ziele.iter().collect();
             let wert_je_weg = |x: &(i32, i32, (i32, i32), f64)| x.3 / (1.0 + (luft(m.1, x.2) - reich).max(0.0) * werte.tempo);
-            kand.sort_by(|a, b| wert_je_weg(b).partial_cmp(&wert_je_weg(a)).unwrap_or(Ordering::Equal).then(a.0.cmp(&b.0)));
+            // Kern 167: Angreifer (lage.bedrohung) vor jedem anderen Ziel - "den einfallenden angriff ... im keim ersticken" (Daniel 22:20)
+            let droht = |x: &(i32, i32, (i32, i32), f64)| lage.bedrohung.contains_key(&x.0);
+            kand.sort_by(|a, b| droht(b).cmp(&droht(a))
+                .then(wert_je_weg(b).partial_cmp(&wert_je_weg(a)).unwrap_or(Ordering::Equal)).then(a.0.cmp(&b.0)));
             let mut wahl = None;
             // Kern 160 (Daniel 23.11.2026 22:50 "Wenn nicht, warum toetest du dich selbst unnoetig?"; 1v2-Partie: Bogen- und Pferdebogenschuetzen
             // starben auf dem Weg zum Lord): ein Ziel lohnt nur, wenn sein Wert groesser ist als der erwartete eigene Verlust auf dem Weg zum Stand -
@@ -8006,6 +8016,58 @@ nah_reichweite 25
         assert!(angriff, "ohne Schuetzen am Weg: Arbeiter beschiessen {:?}", l);
         let (angriff, l) = lauf(true);
         assert!(!angriff && l.iter().any(|z| z.contains("ausgelassen")), "Schuetze am Weg, Wert 0,0045: auslassen {:?}", l);
+    }
+
+    /// Kern 167 (Daniel 24.11.2026 22:44/22:46): kommt ein Feind auf uns zu, beschiessen die Fernkaempfer ihn statt des feindlichen Lords;
+    /// ohne Angreifer wieder den Lord. Ein Abwehr-Plan nimmt den Lord nicht als Zwischenziel
+    #[test]
+    fn fernkampf_erst_angreifer_dann_lord_kern167() {
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let text = werte_text() + "fern 40
+eigen 99
+gold 99 10
+lord 55
+nahkampf 24 25
+bewaffnet 24
+verteidigen_r 8
+verteidigen_ziel_r 6
+";
+        let w = Werte::lesen(&text).unwrap();
+        let bau = |angreifer: bool| {
+            let mut welt = Welt::neu();
+            welt.einheiten = vec![
+                Einheit { nr: 10, besitzer: 2, typ: 99, x: 100, y: 100, leben: 2500, zustand: 1, ..Default::default() },
+                Einheit { nr: 3, besitzer: 1, typ: 55, x: 125, y: 100, leben: 20000, zustand: 1, ..Default::default() },
+            ];
+            if angreifer {
+                welt.einheiten.push(Einheit { nr: 40, besitzer: 1, typ: 24, x: 100, y: 128, leben: 1000, zustand: 1, ..Default::default() });
+            }
+            welt.gebaeude = vec![
+                Gebaeude { nr: 9, besitzer: 1, typ: 32, x: 140, y: 100, leben: 200, ..Default::default() },
+                Gebaeude { nr: 8, besitzer: 2, typ: 32, x: 98, y: 132, leben: 200, ..Default::default() },
+            ];
+            welt
+        };
+        let schiesst = |welt: &Welt| {
+            let mut g = Gruppe::neu(w.clone(), 0, 99, 2, 5);
+            let (b, l) = g.takt(welt, &karte, 1);
+            (b.iter().find(|x| x.0 == 10).and_then(|x| x.1.last().copied()), l)
+        };
+        let welt = bau(true);
+        assert!(Gruppe::lage_aus(&welt, &w, 2).bedrohung.contains_key(&40), "Vorbedingung: 40 bedroht Gebaeude 8");
+        let (a, l) = schiesst(&welt);
+        assert_eq!(a, Some(Auftrag { art: ANGRIFF_EINHEIT, a: 40, b: 0 }), "Angreifer zuerst {:?}", l);
+        // Gegenprobe: kein Angreifer - der Lord ist wieder Ziel
+        let (a, l) = schiesst(&bau(false));
+        assert_eq!(a, Some(Auftrag { art: ANGRIFF_EINHEIT, a: 3, b: 0 }), "ohne Angreifer: Lord {:?}", l);
+        // Abwehr-Plan gegen 40: der Lord steht nicht als Zwischenziel drin
+        let welt = bau(true);
+        let lage = Gruppe::lage_aus(&welt, &w, 2);
+        let m = vec![(10, (100, 100), 2500.0)];
+        let mut r = Rechner::neu(&karte, &w, &lage, 2);
+        for p in r.planen_ziel(&m, Ziel::Einheit(40)) {
+            assert!(!p.text().contains("Einheit(3)"), "kein Lord im Abwehr-Plan: {}", p.text());
+        }
     }
 
     /// Kern 161 (Daniel 23:13): eine eigene Einheit weit beim Gegner ist mehr wert als eine an der Burg; wer wenig Armee hat, verliert mehr an
