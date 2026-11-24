@@ -104,6 +104,17 @@ def warte_bis(bedingung, text, sekunden=90, pflicht=True):
         return None
     raise SystemExit("ZEIT UM beim Warten auf: %s (Tick %s)" % (text, tick()))
 
+def spielende(getoetet, sp, lebende_lords):
+    """getoetet: Spieler -> wer seinen Lord toetete (0 = lebt oder Platz leer). ('niederlage', Toeter), ('sieg', [Gegner]) oder None.
+    Gegner = jeder andere Platz mit lebendem Lord oder getoetetem Lord (leere Plaetze zaehlen nicht); Verbuendete kennt die Pruefung nicht."""
+    if getoetet.get(sp, 0) > 0:
+        return ("niederlage", getoetet[sp])
+    feinde = sorted(({s for s, t in getoetet.items() if t > 0} | set(lebende_lords)) - {sp})
+    if feinde and all(getoetet.get(f, 0) > 0 for f in feinde):
+        return ("sieg", feinde)
+    return None
+
+
 def lords():
     return [tuple(int(v) for v in m) for m in re.findall(r"LORD \d+: Spieler (\d+) bei \((\d+),(\d+)\)",
                                                           " ".join(befehl({"lords": True}, 1.0, bis="LORDS")))]
@@ -2965,9 +2976,12 @@ def phase2(plan, minuten, tempo, mit_waechter=False, bis_tick=None, assassinen=0
             if st.get("over") != 0 or st.get("ansicht") not in (14, 16):
                 # Spielende deutlich melden (Daniel 05.10. 00:44): wer hat wessen Lord getoetet? (PlayerData +8720)
                 if st.get("over") == 1:
-                    getoetet = {sp: s32(peek(0x0115BDF8 + sp * 0x39F4 + 8720)[0]) for sp in range(1, 2 + GEGNER_ZAHL)}
-                    feinde = [sp for sp in getoetet if sp != SP]
-                    if getoetet[SP] <= 0 and all(getoetet[sp] > 0 for sp in feinde):
+                    # 24.11.2026 (1v2-Partie Versuch 4: 60 Runden "KeyError: 3", SamurAI auf Platz 3, gelesen wurden nur Spieler 1-2):
+                    # alle 8 Plaetze lesen, Gegner = wer einen lebenden Lord hat oder dessen Lord getoetet wurde
+                    getoetet = {sp: s32(peek(0x0115BDF8 + sp * 0x39F4 + 8720)[0]) for sp in range(1, 9)}
+                    ende = spielende(getoetet, SP, {o for (o, _x, _y) in lords()})
+                    feinde = ende[1] if ende and ende[0] == "sieg" else []
+                    if ende and ende[0] == "sieg":
                         ende_grund = ("sieg", "Lord des Gegners getoetet")
                         schreib("SIEG bei Tick %d: %s" % (st["t"], ", ".join("Lord von Spieler %d getoetet durch Spieler %d" % (
                             sp, getoetet[sp]) for sp in feinde))); break

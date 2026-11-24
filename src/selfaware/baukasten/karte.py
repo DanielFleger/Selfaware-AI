@@ -109,6 +109,7 @@ KARTE = {
             "macro/joch.py runtime/live/erstes_spiel.py:baue_joch",
         ),
         _m("Startsperre: Gefecht nur mit Daniels Aufstellung (S169)", "execution/startsperre.py"),
+        _m("Spielende: Sieg oder Niederlage je Platz (1v2, 24.11.)", "runtime/live/erstes_spiel.py:spielende"),
         _m(
             "Alle Stein- und Eisenvorkommen nach Laufzeit (S170)",
             "macro/rohstoffe.py runtime/live/erstes_spiel.py:rohstoffe_bauen "

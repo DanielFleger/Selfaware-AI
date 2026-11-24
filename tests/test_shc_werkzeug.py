@@ -127,3 +127,14 @@ def test_lobby_aufstellung_ohne_assassinen_grenze():
 
     arg, _daten = aufstellung.anwenden({"aufstellung": "lobby_wie_partie34"})
     assert arg["assassinen"] == "-1"
+
+
+def test_spielende_im_1v2_mit_samurai_auf_platz_3():
+    """24.11.2026: Versuch 4 lief 60 Runden in "KeyError: 3" - die Pruefung las nur Spieler 1 und 2 (GEGNER_ZAHL 1)."""
+    from selfaware.runtime.live import erstes_spiel as E
+
+    leer = {s: 0 for s in range(1, 9)}
+    assert E.spielende({**leer, 3: 1}, 3, {1, 2}) == ("niederlage", 1), "unser Lord von Spieler 1 getoetet"
+    assert E.spielende({**leer, 1: 3}, 3, {2, 3}) is None, "Spieler 2 lebt noch"
+    assert E.spielende({**leer, 1: 3, 2: 3}, 3, {3}) == ("sieg", [1, 2])
+    assert E.spielende(leer, 3, {1, 2, 3}) is None

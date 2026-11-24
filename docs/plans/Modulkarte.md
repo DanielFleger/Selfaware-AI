@@ -2,9 +2,9 @@
 
 Erzeugt mit `python -m selfaware.baukasten.karte --schreiben`, nicht von Hand ändern. Quelle: `src/selfaware/baukasten/karte.py`. Plan: [Plan_Baukasten.md](Plan_Baukasten.md).
 
-Gemessen: Der Lenker `runtime/live/erstes_spiel.py` hat 4518 Zeilen, `phase2` davon 1714. Er kennt 103 Schalter. 20 Klassen haben einen eigenen `schritt`, mit 16 verschiedenen Aufrufen.
+Gemessen: Der Lenker `runtime/live/erstes_spiel.py` hat 4532 Zeilen, `phase2` davon 1717. Er kennt 103 Schalter. 20 Klassen haben einen eigenen `schritt`, mit 16 verschiedenen Aufrufen.
 
-Bausteine je Stand: Kern 1, eigene Datei 45, im Lenker 14, nicht benutzt 2, steckbar 18. Eine Stelle mit zwei Rollen zählt einmal.
+Bausteine je Stand: Kern 1, eigene Datei 45, im Lenker 15, nicht benutzt 2, steckbar 18. Eine Stelle mit zwei Rollen zählt einmal.
 
 | Stand | Bedeutung |
 |---|---|
@@ -62,6 +62,7 @@ Bausteine je Stand: Kern 1, eigene Datei 45, im Lenker 14, nicht benutzt 2, stec
 | Ertragsplaner | steckbar | `macro/ertragsplaner.py:Ertragsplaner` |  |
 | Ochsenjoch am Steinhaufen (S168) | eigene Datei | `macro/joch.py`, `Lenker baue_joch` |  |
 | Startsperre: Gefecht nur mit Daniels Aufstellung (S169) | eigene Datei | `execution/startsperre.py` |  |
+| Spielende: Sieg oder Niederlage je Platz (1v2, 24.11.) | im Lenker | `Lenker spielende` |  |
 | Alle Stein- und Eisenvorkommen nach Laufzeit (S170) | eigene Datei | `macro/rohstoffe.py`, `Lenker rohstoffe_bauen`, `Lenker rohstoffe_arbeiter` | `rohstoffe` |
 | Aufbauplan | eigene Datei | `macro/aufbau_planer.py` | `v14` |
 | Haushalt | eigene Datei | `macro/haushalt.py` | `haushalt_rand`, `steuer_runter`, `steuer_ende`, `stufe2_beliebt`, `gute_dinge` |
