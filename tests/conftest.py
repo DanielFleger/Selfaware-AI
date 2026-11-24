@@ -26,6 +26,18 @@ except RuntimeError:
     os.environ["SHC_SPIELORDNER"] = tempfile.mkdtemp(prefix="shc_spielordner_test_")
 
 
+@pytest.fixture(autouse=True)
+def _keine_echten_lenker(monkeypatch, tmp_path):
+    """24.11.2026 19:46: ein Testlauf waehrend der 1v2-Partie beendete den echten Lenker - test_partie_startet_nie_ohne_freigabe ruft
+    shc.partie, das zuerst lenker_stoppen() ruft, und das las die PIDs aus der echten data/research/partie_laufend.json (taskkill /T /F).
+    Jeder Test bekommt deshalb seine eigene Laufdatei; kein Test sieht die Lenker einer laufenden Partie."""
+    try:
+        from selfaware.game.ucp import shc
+    except Exception:  # ohne Spielordner (GitHub) laedt shc nicht - dann gibt es auch keine Lenker
+        return
+    monkeypatch.setattr(shc, "_laufend_datei", lambda: str(tmp_path / "partie_laufend.json"))
+
+
 @pytest.fixture
 def session():
     return Session(1, 1, "test-game")

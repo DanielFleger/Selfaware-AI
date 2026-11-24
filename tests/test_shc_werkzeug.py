@@ -88,6 +88,17 @@ def test_partie_startet_nie_ohne_freigabe(monkeypatch):
     assert "KEINE offene Freigabe" in shc.partie("Cyclades", "8,16,16") and not gerufen
 
 
+def test_kein_test_beendet_die_lenker_einer_laufenden_partie():
+    """24.11.2026 19:46: der Testlauf beendete den Lenker der laufenden 1v2-Partie (lenker_stoppen las die echte Laufdatei)."""
+    import os
+
+    from selfaware import workspace
+
+    echt = os.path.join(workspace.DATA, "partie_laufend.json")
+    assert os.path.abspath(shc._laufend_datei()) != os.path.abspath(echt)
+    assert shc.lenker_stoppen() == 0, "ohne eigene Laufdatei gibt es nichts zu beenden"
+
+
 def test_lenker_aufstellung_uebernimmt_den_platz():
     from selfaware.baukasten import aufstellung
 

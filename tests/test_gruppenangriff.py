@@ -309,6 +309,29 @@ def test_lenker_bekommt_alle_samurai_schalter_kern158():
     assert zeilen == ["set SAMURAI_HALT_NUR_MELDEN=1", "set SAMURAI_RECHENZEIT_NUR_MELDEN=1"]
 
 
+def test_partie_setzt_tempo_100_und_prueft_die_quittung(monkeypatch):
+    # Daniel 23.11.2026 22:27 "das ist nicht speed 100": das Spiel startet mit Tempo 200 (gemessen 24.11. 19:44, Takt 5,3 ms)
+    import pytest
+
+    from selfaware.game.ucp import shc
+
+    class Kanal:
+        def __init__(self, antwort):
+            self.antwort, self.gesendet = antwort, []
+
+        def sende(self, befehl, warte, bis=None):
+            self.gesendet.append(befehl)
+            return self.antwort
+
+    k = Kanal(["[selfaware-runtime]: TEMPO: 200 -> 100 (Ticks je Sekunde = Tempowert)."])
+    monkeypatch.setattr(shc, "_kanal", lambda: k)
+    assert "200 -> 100" in shc.tempo_setzen(spieler=3) and k.gesendet == [{"player": 3, "tempo": 100}]
+    for falsch in ([], ["[selfaware-runtime]: TEMPO: 100 -> 200"]):
+        monkeypatch.setattr(shc, "_kanal", lambda f=falsch: Kanal(f))
+        with pytest.raises(shc.Fehler):
+            shc.tempo_setzen()
+
+
 def test_der_lord_ist_ziel_der_gruppe():
     # Kern 61 (Daniel 18.11. 00:06 "schnellste killzeit"): die Werte-Datei nennt die Art des Lords (UT_LORD 55)
     from selfaware.baukasten import einheiten as EH

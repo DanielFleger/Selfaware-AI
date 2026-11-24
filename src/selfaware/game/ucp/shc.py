@@ -867,6 +867,21 @@ def einheiten_zaehlen():
     return zaehl
 
 
+# Daniel 23.11.2026 22:27 "das ist nicht speed 100 bitte fixe beides": das Spiel startet von selbst mit Tempo 200 (gemessen 24.11. 19:44:
+# kein TEMPO-Befehl vor dem eigenen im ucp3.log, Takt 5,3 ms) - jede Partie setzt es nach der Uebernahme und prueft die Quittung
+TEMPO_SOLL = int(os.environ.get("SAMURAI_TEMPO", "100"))
+
+
+def tempo_setzen(soll=None, spieler=1):
+    """Tempo setzen und die Modul-Zeile 'TEMPO: alt -> soll' (bzw. schon soll) abwarten; ohne sie: Fehler."""
+    soll = TEMPO_SOLL if soll is None else soll
+    zeilen = _kanal().sende({"player": spieler, "tempo": soll}, 3.0, "TEMPO %d" % soll)
+    t = " ".join(z for z in zeilen if "TEMPO" in z)
+    if not re.search(r"TEMPO: \d+ -> %d\b" % soll, t):
+        raise Fehler("Tempo %d nicht bestaetigt (Antwort: %s)" % (soll, t[:200] or "keine TEMPO-Zeile"))
+    return t
+
+
 def losspielen(pruef_takt="410"):
     """Nach Daniels Ja: je SamurAI-Platz einen Lenker starten (Aufstellung aus partie), bis pruef_takt laufen lassen, die Starttruppen
     je SamurAI zaehlen; stimmen sie, weiterspielen - sonst anhalten und die Lenker beenden (Daniel 15.11. 20:23: vor dem Spiel messen)."""
@@ -908,6 +923,11 @@ def losspielen(pruef_takt="410"):
             "Lenker haben nicht uebernommen (gemeldet %s) - Spiel bleibt angehalten, Lenker gestoppt"
             % uebernommen
         )
+    try:
+        tempo_setzen(spieler=lauf["samurai"][0])
+    except Fehler:
+        lenker_stoppen()
+        raise
     senden([{"pause": False}], 2.0)
     ende = time.time() + 180
     z = zustand()
