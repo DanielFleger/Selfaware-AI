@@ -3524,7 +3524,14 @@ self.erzwungen = "Ziel aufgegeben";
                     Some((k, ok, rest)) if *k == schluessel => (*ok, *rest),
                     _ => {
                         let p = r.planen_ziel(&da_m, haupt_z).into_iter().next();
-                        let ok = p.as_ref().is_some_and(|p| p.fall.is_some() && p.schritte.iter().all(|s| s.n_danach >= da as i32));
+                        // Kern 163 (Versuch 5, Takt 54089: "126 von 135 am Sammelpunkt - der Plan nur mit ihnen reicht nicht: sie warten" - der
+                        // Lord mit 36.481 Leben; neue Assassinen kamen laufend dazu, "alle da" trat nie ein. Daniel 22:09 "am ende ist den lord
+                        // killen das wichtigste im ganzen spiel"): ist das Ziel ein feindlicher Lord, gehen die Anwesenden, sobald er in ihrem Plan
+                        // faellt und die Gruppe lebt - einzelne Tote auf dem Weg sind in Kauf genommen. Andere Ziele: weiter ohne Tote.
+                        let lord_ziel = self.jagd != 0 && self.werte.lord != 0
+                            && lage.schuetzen.iter().any(|s| s.nr == self.jagd && s.typ == self.werte.lord);
+                        let ok = p.as_ref().is_some_and(|p| p.fall.is_some()
+                            && (p.schritte.iter().all(|s| s.n_danach >= da as i32) || (lord_ziel && p.rest > 0.0)));
                         let rest = p.as_ref().map_or(0.0, |p| p.rest);
                         log.push(format!("gruppe tick {}: {} von {} am Sammelpunkt - der Plan nur mit ihnen {}", tick, da, mitglieder.len(),
                                          if ok { "geht ohne Tote auf: los ohne die anderen" } else { "reicht nicht: sie warten" }));
