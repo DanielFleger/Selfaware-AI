@@ -20,6 +20,8 @@ Jede Partie wird Trainingsdaten (Daniel 19.10.2026 22:48): nach jeder Partie `uv
 (die SamurAI-Wache startet es am Partieende selbst) - eine Zeile je Partie in `data/research/lernen/partien.jsonl`; Lehren ins
 Wissensregister, offene Folgen ins Backlog.
 
+**Zwischenziele getrennt von Dauerzielen, keine Leichen (Daniel 24.11.2026 20:11):** "solche zwischenziele klar getrennt ... von "longterm zielen" ... archiviert und dann spaeter verallgemeinert ... wichtig ist das solche leichen nicht mehr unerkannt im code bleiben". Jedes Modul der Modulkarte hat in `configs/modulziele.json` seine Zielart (dauerziel, zwischenziel mit Datum und Satz, archiv mit Nachfolger, offen) mit Quelle und wer sie eingestuft hat. Ein neues Modul bekommt sie im selben Commit. Kein Modul haengt an einem Schalter, der ein Zwischenziel war (Beispiel: die Lord-Wache unter `if streitkolben:`). Pruefung: `python -m selfaware.baukasten.leichen` (jede Partie schreibt sie ins Lenker-Protokoll); Faenger: `tests/test_leichen.py` wird rot, wenn ein Dauerziel in der Partie-Aufstellung nicht laeuft.
+
 Read [AGENTS.md](AGENTS.md), [docs/HANDOFF.md](docs/HANDOFF.md), and
 [docs/ORGANIZATION.md](docs/ORGANIZATION.md). Direct user instructions determine
 the active task; register that task before changing focus.
