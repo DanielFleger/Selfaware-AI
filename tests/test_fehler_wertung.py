@@ -43,3 +43,20 @@ def test_wertung_zeigt_neue_groessen_als_regler_und_partie_zeile(tmp_path):
     assert e["name"] == "Partie (Fehler)" and e["menge"] == {"lord_bedroht": 32.34, "tod_unerwartet": 166, "befehl_alter": 9.78}
     assert W.punkte(e, [{"id": "a", "messgroesse": "lord_bedroht", "arten": "alle", "gewicht": -1.0}]) == {"a": -32.34}
     assert W.fehler_einheit("fehlt", str(p)) is None
+
+
+def test_lenkerlog_zaehlt_braende_je_gebaeude_und_lord_befehlsfehler():
+    # Daniel 24.11.2026 19:56 (Brand) und 20:02 (Lord): beides als Fehlergroesse je Partie auf der Wertungsseite
+    zeilen = [
+        "BRAND: Gebaeude Nr 25 (Art 8) bei (290,130) brennt (Brandzeit 3) - abgerissen: ABREISSEN ... abgesetzt=true",
+        "BRAND: Gebaeude Nr 25 (Art 8) bei (290,130) brennt (Brandzeit 90) - erneut abgerissen: keine Antwort",
+        "BRAND: Kornspeicher Nr 19 bei (210,210) brennt - nicht abgerissen (Kornspeicher (Inhalt ginge verloren))",
+        "LORD-ZIEL ABGELEHNT: (179, 375) (Befehl angenommen 0) - gesperrt, naechstes Ziel",
+        "LORD-BEFEHL WIRKT NICHT: halten nach (229, 300) seit 150 Takten",
+        "LORD FLIEHT nach (229, 300) (2 Schuetzen zielen auf ihn)",
+    ]
+    assert FW.aus_lenkerlog(zeilen) == {"eigene_braende": 2, "lord_befehl": 2}
+    from selfaware.telemetry import wertung as W
+
+    ids = [r["messgroesse"] for r in W.regler_lesen()]
+    assert "eigene_braende" in ids and "lord_befehl" in ids

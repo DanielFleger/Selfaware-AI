@@ -53,6 +53,10 @@ MESSGROESSEN = {
     "tempo_falsch": ("Falsches Tempo", "das ist nicht speed 100", "je 100 Rechenzeit-Zeilen mit Tempo ungleich 100", -1),
     "befehl_alter": ("Befehle spaet", "ich will keinen spuerbaren lag", "je 100 Takte Alter des aeltesten Faden-Ergebnisses", -1),
     "ziel_springt": ("Ziel springt", "Befehl wechselt ohne Grund", "Meldungen ZIEL SPRINGT / PLAN FLATTERT / KEIN FORTSCHRITT", -1),
+    # Daniel 24.11.2026 19:56 Brand, 20:02 Lord (macro/brandschutz.py, micro/tasks/lord.py)
+    "eigene_braende": ("Eigene Braende", "wir wurden angezuendet ... das soeldnerlager die ganze zeit durchbrennt", "eigene Gebaeude, die brannten", -1),
+    "lord_befehl": ("Lord-Befehl wirkt nicht", "der lord sollte moeglichst schlau von einer gefahr weglaufen",
+                    "abgelehnte oder wirkungslose Lord-Befehle", -1),
     "gebaeude_schaden": (
         "Gebaeudeschaden",
         "auf ein ziel gehen es angreifen",
@@ -749,7 +753,8 @@ def regler_lesen():
 
 FEHLER_DATEI = os.path.join(os.path.dirname(REGLER_DATEI), "fehler_je_partie.json")
 FEHLER_SKALA = {"lord_bedroht_takte": ("lord_bedroht", 100.0), "tod_unerwartet": ("tod_unerwartet", 1.0), "tempo_falsch": ("tempo_falsch", 100.0),
-                "befehl_alter_max": ("befehl_alter", 100.0), "ziel_springt": ("ziel_springt", 1.0)}
+                "befehl_alter_max": ("befehl_alter", 100.0), "ziel_springt": ("ziel_springt", 1.0),
+                "eigene_braende": ("eigene_braende", 1.0), "lord_befehl": ("lord_befehl", 1.0)}
 
 
 def fehler_einheit(partie, pfad=None):

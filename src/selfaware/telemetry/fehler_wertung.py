@@ -10,6 +10,9 @@ Kern-Protokoll (samurai_kern.log ab Partiestart) und der Spur (samurai_spur.log 
   tempo_falsch         Rechenzeit-Zeilen mit einem anderen Tempo als TEMPO_SOLL (Fehler "Tempo 200 statt 100")
   befehl_alter_max     groesstes Alter eines Faden-Ergebnisses in Takten (Waechter-Zeile faden_alter_max; Fehler "Befehle kommen spaet")
   ziel_springt         Kern-Meldungen ZIEL SPRINGT, PLAN FLATTERT, KEIN FORTSCHRITT (Fehlerfamilie "Befehl wechselt ohne Grund")
+  eigene_braende      eigene Gebaeude, die brannten (Lenker-Mitschrift "BRAND: ... Nr n"; Daniel 24.11. 19:56, macro/brandschutz.py)
+  lord_befehl         Lord-Befehle, die das Spiel ablehnte oder die nicht wirkten (Lenker "LORD-ZIEL ABGELEHNT", "LORD-BEFEHL WIRKT
+                      NICHT"; Versuch 4: Fluchtziel auf einem Gebaeude, micro/tasks/lord.py)
 
 LORD_WEITE, LORD_FEINDE und TEMPO_SOLL sind eigene Startwerte (Daniel 22:27 "speed 100"); sie werden Regler.
 Aufruf: python -m selfaware.telemetry.fehler_wertung <kern.log-Ausschnitt> <spur-Ausschnitt> [spieler=3]
@@ -76,9 +79,24 @@ def lord_bedroht_takte(spur_zeilen, spieler):
     return takte
 
 
-def messen(kernlog_pfad, spur_pfad, spieler=3):
+def aus_lenkerlog(zeilen):
+    """Brandschutz und Lord-Modul aus der Lenker-Mitschrift: je Gebaeude-Nummer ein Brand, je Zeile ein Lord-Befehlsfehler."""
+    braende, lord = set(), 0
+    for z in zeilen:
+        b = re.match(r"BRAND: .*?Nr (\d+)", z)
+        if b:
+            braende.add(int(b.group(1)))
+        if "LORD-ZIEL ABGELEHNT" in z or "LORD-BEFEHL WIRKT NICHT" in z:
+            lord += 1
+    return {"eigene_braende": len(braende), "lord_befehl": lord}
+
+
+def messen(kernlog_pfad, spur_pfad, spieler=3, lenker_pfad=None):
     with open(kernlog_pfad, encoding="utf-8", errors="replace") as f:
         m = aus_kernlog(f)
+    if lenker_pfad:
+        with open(lenker_pfad, encoding="utf-8", errors="replace") as f:
+            m.update(aus_lenkerlog(f))
     with open(spur_pfad, encoding="utf-8", errors="replace") as f:
         m["lord_bedroht_takte"] = lord_bedroht_takte(f, spieler)
     return m
