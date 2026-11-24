@@ -309,9 +309,28 @@ KARTE = {
             "Spielmechanik: Start, Lobby, Speichern/Laden, Sandkasten (Daniel 15.11.)",
             "game/ucp/shc.py",
         ),
-        _m("Baukasten", "baukasten/aufstellung.py baukasten/karte.py"),
+        _m("Baukasten", "baukasten/aufstellung.py baukasten/karte.py baukasten/leichen.py", "aufstellung"),
     ),
 }
+
+
+# Daniel 24.11.2026 20:11: "solche zwischenziele klar getrennt ... von "longterm zielen" ... archiviert und dann spaeter verallgemeinert
+# ... wichtig ist das solche leichen nicht mehr unerkannt im code bleiben". Je Modul: dauerziel, zwischenziel, archiv oder offen, mit
+# Quelle und wer es so eingestuft hat (configs/modulziele.json); baukasten/leichen.py zeigt, was davon in einer Aufstellung nicht laeuft.
+ZIELE_DATEI = PAKET.parents[1] / "configs" / "modulziele.json"
+ZIELARTEN = ("dauerziel", "zwischenziel", "archiv", "offen")
+
+
+@functools.lru_cache(maxsize=None)
+def ziele():
+    import json
+
+    return json.loads(ZIELE_DATEI.read_text(encoding="utf-8"))["module"]
+
+
+def ziel(modul):
+    """{"ziel", "quelle", "von"} eines Moduls; ohne Eintrag {} (der Test sperrt das)."""
+    return ziele().get(modul.name, {})
 
 
 def alle_module():
@@ -473,19 +492,30 @@ def markdown():
         "| eigene Datei | Steht für sich, ist aber noch kein austauschbarer Baustein. |",
         "| im Lenker | Steht noch in `erstes_spiel.py`. |",
         "| Kern | Teil des Rust-Kerns. |",
+        "",
+        "Ziel (Daniel 24.11.2026 20:11, `configs/modulziele.json`): dauerziel, zwischenziel, archiv oder offen. In der Partie: was"
+        " `baukasten/leichen.py` mit der Aufstellung lobby_wie_partie34 aus dem Lenker liest - an, aus (mit Grund), im Spiel (erst dort"
+        " entschieden), nicht im Lenker (ruft ein anderes Modul).",
     ]
+    from selfaware.baukasten import aufstellung as A
+    from selfaware.baukasten import leichen as Z
+
+    arg_partie, _ = A.anwenden({"aufstellung": "lobby_wie_partie34"})
+    ns_partie = Z._werte_in_main(arg_partie)
     for teil, name in SPIELTEILE.items():
         zeilen += [
             "",
             f"## {name}",
             "",
-            "| Modul | Stand | Stelle | Schalter |",
-            "|---|---|---|---|",
+            "| Modul | Stand | Ziel | In der Partie | Stelle | Schalter |",
+            "|---|---|---|---|---|---|",
         ]
         for m in KARTE[teil]:
             stellen = ", ".join("`" + s.replace(LENKER + ":", "Lenker ") + "`" for s in m.stellen)
             schalter = ", ".join(f"`{s}`" for s in m.schalter)
-            zeilen.append(f"| {m.name} | {stand(m)} | {stellen} | {schalter} |")
+            e = Z.pruefen(m, arg_partie, ns_partie)
+            partie = e["stand"] + (" (" + "; ".join(e["gruende"])[:120].replace("|", "/") + ")" if e["gruende"] else "")
+            zeilen.append(f"| {m.name} | {stand(m)} | {ziel(m).get('ziel', 'fehlt')} | {partie} | {stellen} | {schalter} |")
     return "\n".join(zeilen) + "\n"
 
 

@@ -1,0 +1,425 @@
+{
+ "_erklaerung": "Daniel 24.11.2026 20:11: Zwischenziele klar getrennt von Dauerzielen, archiviert und spaeter verallgemeinert; keine Leichen unerkannt im Code. ziel: dauerziel | zwischenziel | archiv | offen. von: wer es so eingestuft hat. Pruefung: python -m selfaware.baukasten.leichen",
+ "module": {
+  "Apfelplaetze": {
+   "ziel": "dauerziel",
+   "quelle": "laeuft in der Partie-Aufstellung lobby_wie_partie34 (an)",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Apfelgruppen": {
+   "ziel": "dauerziel",
+   "quelle": "laeuft in der Partie-Aufstellung lobby_wie_partie34 (an)",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Erste Plantagen": {
+   "ziel": "dauerziel",
+   "quelle": "laeuft in der Partie-Aufstellung lobby_wie_partie34 (im Spiel)",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Brotbau": {
+   "ziel": "dauerziel",
+   "quelle": "laeuft in der Partie-Aufstellung lobby_wie_partie34 (an)",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Bierkette": {
+   "ziel": "dauerziel",
+   "quelle": "laeuft in der Partie-Aufstellung lobby_wie_partie34 (im Spiel)",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Nahrungswahl": {
+   "ziel": "dauerziel",
+   "quelle": "laeuft in der Partie-Aufstellung lobby_wie_partie34 (an)",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Hoefe mischen": {
+   "ziel": "dauerziel",
+   "quelle": "laeuft in der Partie-Aufstellung lobby_wie_partie34 (im Spiel)",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Hoefe packen": {
+   "ziel": "offen",
+   "quelle": "der Lenker ruft es nicht selbst auf (nicht im Lenker) - Frage an Daniel",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Nahrungsmodell": {
+   "ziel": "offen",
+   "quelle": "der Lenker ruft es nicht selbst auf (nicht im Lenker) - Frage an Daniel",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Jagd": {
+   "ziel": "dauerziel",
+   "quelle": "laeuft in der Partie-Aufstellung lobby_wie_partie34 (an)",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Vorrat kaufen": {
+   "ziel": "dauerziel",
+   "quelle": "laeuft in der Partie-Aufstellung lobby_wie_partie34 (im Spiel)",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Produktion": {
+   "ziel": "dauerziel",
+   "quelle": "laeuft in der Partie-Aufstellung lobby_wie_partie34 (an)",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Lederkette": {
+   "ziel": "zwischenziel",
+   "quelle": "v14-Bewertungskette (Oktober): eigenes Leder statt 2 Lose; laeuft nur mit v14",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Waffenlager": {
+   "ziel": "dauerziel",
+   "quelle": "laeuft in der Partie-Aufstellung lobby_wie_partie34 (an)",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Wirtschaft": {
+   "ziel": "dauerziel",
+   "quelle": "laeuft in der Partie-Aufstellung lobby_wie_partie34 (an)",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Alter Ausbau": {
+   "ziel": "dauerziel",
+   "quelle": "laeuft in der Partie-Aufstellung lobby_wie_partie34 (an)",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Ertragsplaner": {
+   "ziel": "dauerziel",
+   "quelle": "laeuft in der Partie-Aufstellung lobby_wie_partie34 (an)",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Ochsenjoch am Steinhaufen (S168)": {
+   "ziel": "dauerziel",
+   "quelle": "laeuft in der Partie-Aufstellung lobby_wie_partie34 (im Spiel)",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Startsperre: Gefecht nur mit Daniels Aufstellung (S169)": {
+   "ziel": "offen",
+   "quelle": "der Lenker ruft es nicht selbst auf (nicht im Lenker) - Frage an Daniel",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Spielende: Sieg oder Niederlage je Platz (1v2, 24.11.)": {
+   "ziel": "dauerziel",
+   "quelle": "laeuft in der Partie-Aufstellung lobby_wie_partie34 (im Spiel)",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Alle Stein- und Eisenvorkommen nach Laufzeit (S170)": {
+   "ziel": "dauerziel",
+   "quelle": "laeuft in der Partie-Aufstellung lobby_wie_partie34 (im Spiel)",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Aufbauplan": {
+   "ziel": "dauerziel",
+   "quelle": "laeuft in der Partie-Aufstellung lobby_wie_partie34 (an)",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Haushalt": {
+   "ziel": "zwischenziel",
+   "quelle": "Daniel 07.10. 23:34: 25 Streitkolbenkaempfer, \"niemals unter 50 Beliebtheit\" - fuer den Streitkolben-Lauf",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Lagerplatz": {
+   "ziel": "dauerziel",
+   "quelle": "laeuft in der Partie-Aufstellung lobby_wie_partie34 (im Spiel)",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Bauen und Platz": {
+   "ziel": "dauerziel",
+   "quelle": "laeuft in der Partie-Aufstellung lobby_wie_partie34 (an)",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Holz und Stein": {
+   "ziel": "dauerziel",
+   "quelle": "laeuft in der Partie-Aufstellung lobby_wie_partie34 (im Spiel)",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Markt": {
+   "ziel": "dauerziel",
+   "quelle": "laeuft in der Partie-Aufstellung lobby_wie_partie34 (im Spiel)",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Raid-Werbung": {
+   "ziel": "dauerziel",
+   "quelle": "laeuft in der Partie-Aufstellung lobby_wie_partie34 (an)",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Assassinen werben": {
+   "ziel": "dauerziel",
+   "quelle": "laeuft in der Partie-Aufstellung lobby_wie_partie34 (an)",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Kauf nach Wirkung": {
+   "ziel": "dauerziel",
+   "quelle": "laeuft in der Partie-Aufstellung lobby_wie_partie34 (an)",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Obergrenze Kaempfer": {
+   "ziel": "zwischenziel",
+   "quelle": "Daniel 10.11. 23:16 \"unsere ki soll maximal 20 einheiten haben insgesamt ich will sehen ob sie sich dran haelt\"; 16.11. 23:49 \"das war nur einmal ein test und klar temporaer\"",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Streitkolben": {
+   "ziel": "dauerziel",
+   "quelle": "laeuft in der Partie-Aufstellung lobby_wie_partie34 (im Spiel)",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Bilanz": {
+   "ziel": "dauerziel",
+   "quelle": "laeuft in der Partie-Aufstellung lobby_wie_partie34 (im Spiel)",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Heer": {
+   "ziel": "dauerziel",
+   "quelle": "laeuft in der Partie-Aufstellung lobby_wie_partie34 (an)",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Endspurt": {
+   "ziel": "offen",
+   "quelle": "Idee allgemein (Daniel 19.10. 16:49 \"wenn eine KI merkt, ah ich bin down, ich investiere all mein Gold ... rushen\"), haengt aber unter `if streitkolben:` - verallgemeinern oder archivieren? Frage an Daniel",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Notwerbung": {
+   "ziel": "dauerziel",
+   "quelle": "laeuft in der Partie-Aufstellung lobby_wie_partie34 (an)",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Raid-Einsatz": {
+   "ziel": "dauerziel",
+   "quelle": "laeuft in der Partie-Aufstellung lobby_wie_partie34 (an)",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Zielvergabe": {
+   "ziel": "offen",
+   "quelle": "der Lenker ruft es nicht selbst auf (nicht im Lenker) - Frage an Daniel",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Wertrechnung (Wirtschaftsrennen, Arbeiter-Modell)": {
+   "ziel": "dauerziel",
+   "quelle": "laeuft in der Partie-Aufstellung lobby_wie_partie34 (an)",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Regler (Wertungsseite -> Handeln)": {
+   "ziel": "offen",
+   "quelle": "der Lenker ruft es nicht selbst auf (nicht im Lenker) - Frage an Daniel",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Nahkampf-Raid": {
+   "ziel": "dauerziel",
+   "quelle": "laeuft in der Partie-Aufstellung lobby_wie_partie34 (an)",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Brandtrupp": {
+   "ziel": "dauerziel",
+   "quelle": "laeuft in der Partie-Aufstellung lobby_wie_partie34 (an)",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Reiterjagd": {
+   "ziel": "dauerziel",
+   "quelle": "laeuft in der Partie-Aufstellung lobby_wie_partie34 (an)",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Deckung": {
+   "ziel": "dauerziel",
+   "quelle": "laeuft in der Partie-Aufstellung lobby_wie_partie34 (an)",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Vorstoss": {
+   "ziel": "dauerziel",
+   "quelle": "laeuft in der Partie-Aufstellung lobby_wie_partie34 (an)",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Assassinen einzeln": {
+   "ziel": "dauerziel",
+   "quelle": "laeuft in der Partie-Aufstellung lobby_wie_partie34 (an)",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Feldzug": {
+   "ziel": "dauerziel",
+   "quelle": "laeuft in der Partie-Aufstellung lobby_wie_partie34 (an)",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Alter Angriffstrupp": {
+   "ziel": "dauerziel",
+   "quelle": "laeuft in der Partie-Aufstellung lobby_wie_partie34 (an)",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Lord-Anlauf der Assassinen": {
+   "ziel": "dauerziel",
+   "quelle": "laeuft in der Partie-Aufstellung lobby_wie_partie34 (an)",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Waechter": {
+   "ziel": "dauerziel",
+   "quelle": "laeuft in der Partie-Aufstellung lobby_wie_partie34 (an)",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Lordwache": {
+   "ziel": "archiv",
+   "quelle": "hing im Lenker unter `if streitkolben:` (Oktober-Kaufziel) und rechnete seit streitkolben=0 nie; Versuch 4 24.11. verlor den Lord. Nachfolger: Lord-Regeln im Waechter, ab Plan L1 micro/tasks/lord.py",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Fallenwache": {
+   "ziel": "dauerziel",
+   "quelle": "laeuft in der Partie-Aufstellung lobby_wie_partie34 (im Spiel)",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Kornring": {
+   "ziel": "dauerziel",
+   "quelle": "laeuft in der Partie-Aufstellung lobby_wie_partie34 (im Spiel)",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Graben": {
+   "ziel": "dauerziel",
+   "quelle": "laeuft in der Partie-Aufstellung lobby_wie_partie34 (an)",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Graben und Mauer setzen": {
+   "ziel": "dauerziel",
+   "quelle": "laeuft in der Partie-Aufstellung lobby_wie_partie34 (im Spiel)",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Ausweichen": {
+   "ziel": "dauerziel",
+   "quelle": "laeuft in der Partie-Aufstellung lobby_wie_partie34 (im Spiel)",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Breite Aufstellung": {
+   "ziel": "offen",
+   "quelle": "der Lenker ruft es nicht selbst auf (nicht im Lenker) - Frage an Daniel",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Stapeln": {
+   "ziel": "dauerziel",
+   "quelle": "laeuft in der Partie-Aufstellung lobby_wie_partie34 (an)",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Zuweisung": {
+   "ziel": "offen",
+   "quelle": "der Lenker ruft es nicht selbst auf (nicht im Lenker) - Frage an Daniel",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Wegfuehrung": {
+   "ziel": "dauerziel",
+   "quelle": "laeuft in der Partie-Aufstellung lobby_wie_partie34 (im Spiel)",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Logbuch je Einheit": {
+   "ziel": "dauerziel",
+   "quelle": "laeuft in der Partie-Aufstellung lobby_wie_partie34 (an)",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Kettenpruefung je Befehl": {
+   "ziel": "dauerziel",
+   "quelle": "laeuft in der Partie-Aufstellung lobby_wie_partie34 (an)",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Laufmodell je Art und Gelaende": {
+   "ziel": "offen",
+   "quelle": "der Lenker ruft es nicht selbst auf (nicht im Lenker) - Frage an Daniel",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Raid-Sollzahlen": {
+   "ziel": "dauerziel",
+   "quelle": "laeuft in der Partie-Aufstellung lobby_wie_partie34 (an)",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Bevoelkerung und Kasse": {
+   "ziel": "dauerziel",
+   "quelle": "laeuft in der Partie-Aufstellung lobby_wie_partie34 (an)",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Eroeffnung": {
+   "ziel": "dauerziel",
+   "quelle": "laeuft in der Partie-Aufstellung lobby_wie_partie34 (im Spiel)",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Kausal-Entscheider": {
+   "ziel": "dauerziel",
+   "quelle": "laeuft in der Partie-Aufstellung lobby_wie_partie34 (im Spiel)",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Befehlsweg": {
+   "ziel": "dauerziel",
+   "quelle": "laeuft in der Partie-Aufstellung lobby_wie_partie34 (an)",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Auftragsbuch": {
+   "ziel": "dauerziel",
+   "quelle": "laeuft in der Partie-Aufstellung lobby_wie_partie34 (an)",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Lord-Sperre": {
+   "ziel": "dauerziel",
+   "quelle": "laeuft in der Partie-Aufstellung lobby_wie_partie34 (an)",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Kampfschutz": {
+   "ziel": "dauerziel",
+   "quelle": "laeuft in der Partie-Aufstellung lobby_wie_partie34 (an)",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Rollen je Einheit": {
+   "ziel": "dauerziel",
+   "quelle": "laeuft in der Partie-Aufstellung lobby_wie_partie34 (an)",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Steckbrief je Einheitenart": {
+   "ziel": "dauerziel",
+   "quelle": "laeuft in der Partie-Aufstellung lobby_wie_partie34 (im Spiel)",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Spielbefehle": {
+   "ziel": "dauerziel",
+   "quelle": "laeuft in der Partie-Aufstellung lobby_wie_partie34 (an)",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Lagebild": {
+   "ziel": "dauerziel",
+   "quelle": "laeuft in der Partie-Aufstellung lobby_wie_partie34 (an)",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Weltbild des Kerns": {
+   "ziel": "dauerziel",
+   "quelle": "laeuft in der Partie-Aufstellung lobby_wie_partie34 (an)",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Dienste": {
+   "ziel": "dauerziel",
+   "quelle": "laeuft in der Partie-Aufstellung lobby_wie_partie34 (an)",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Spiel lesen": {
+   "ziel": "offen",
+   "quelle": "der Lenker ruft es nicht selbst auf (nicht im Lenker) - Frage an Daniel",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Lernkreis": {
+   "ziel": "offen",
+   "quelle": "der Lenker ruft es nicht selbst auf (nicht im Lenker) - Frage an Daniel",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Start und Ablauf": {
+   "ziel": "dauerziel",
+   "quelle": "laeuft in der Partie-Aufstellung lobby_wie_partie34 (an)",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Wachen": {
+   "ziel": "dauerziel",
+   "quelle": "laeuft in der Partie-Aufstellung lobby_wie_partie34 (an)",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Laden und Speichern": {
+   "ziel": "dauerziel",
+   "quelle": "laeuft in der Partie-Aufstellung lobby_wie_partie34 (an)",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Spielmechanik: Start, Lobby, Speichern/Laden, Sandkasten (Daniel 15.11.)": {
+   "ziel": "offen",
+   "quelle": "der Lenker ruft es nicht selbst auf (nicht im Lenker) - Frage an Daniel",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Baukasten": {
+   "ziel": "dauerziel",
+   "quelle": "laeuft in der Partie-Aufstellung lobby_wie_partie34 (an)",
+   "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  }
+ }
+}

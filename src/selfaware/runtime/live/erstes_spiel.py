@@ -4244,6 +4244,13 @@ def main():
     # Daniel 17.10.: der Laptop musste den Startbefehl von 1017a-g raten (Karte, Gegner, Schalter) - jede Partie nennt ihn
     import subprocess
     schreib("START-BEFEHL Instanz %d: %s" % (INSTANZ, subprocess.list2cmdline(["uv", "run", "python", "-m", "selfaware.runtime.live.erstes_spiel"] + AF.startzeile(sys.argv[1:], arg, aufstellung_daten))))
+    # Daniel 24.11.2026 20:11 "wichtig ist das solche leichen nicht mehr unerkannt im code bleiben": jede Partie nennt zu Beginn,
+    # welche Module mit diesen Schaltern nicht laufen und woran es liegt (baukasten/leichen.py) - die Lord-Wache stand so 5 Wochen still
+    try:
+        from selfaware.baukasten import leichen as LEICHEN
+        schreib(LEICHEN.text(arg, arg.get("aufstellung", "")))
+    except Exception as ex_leichen:  # die Pruefung haelt nie eine Partie auf
+        schreib("LEICHEN-PRUEFUNG FEHLER %r" % (ex_leichen,))
     if aufstellung_daten:
         schreib("AUFSTELLUNG %s, Version %s: %s Module: %s" % (aufstellung_daten["name"], aufstellung_daten.get("version"), aufstellung_daten.get("beschreibung"), STECK))
     # Plan je Startstand (Daniel 05.10. 18:55: erst schauen, wo der Bergfried steht) - karten_holen.py + eroeffnung.py start=...
