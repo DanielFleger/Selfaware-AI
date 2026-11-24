@@ -23,6 +23,8 @@ use crate::welt::Welt;
 pub const GRUPPE: i32 = 28;
 /// Kern 162: so viele Takte zwischen zwei Lord-Pruefungen je Gruppe (eigener Startwert gegen Ruckeln; Rechenzeit je Pruefung im Protokoll)
 pub const LORD_PRUEF: i32 = 100;
+/// Kern 166: ein angreifender Feind bis so viele Felder an unserem Lord bedroht ihn - dann verteidigen alle, Verluste egal (eigener Startwert)
+pub const LORD_SCHUTZ_R: i32 = 30;
 const EPS: f64 = 0.001;
 
 /// Kern 127 (Daniel 22.11.2026 17:43 "wie oft habe ich gesagt dass wir sichtlinien messen muessen nicht luftlinie"): die Abstandsformel des Spiels
@@ -1567,6 +1569,14 @@ impl<'a, K: Karte> Rechner<'a, K> {
         Some((start, leben, einzel))
     }
 
+    /// Kern 166 (Daniel 24.11.2026 22:30 "der verteiler darf immer truppen au...): faellt das Ziel mit diesen Mitgliedern - (Plan, eigener Verlust an Leben); Tote erlaubt
+    pub fn schafft_mit_verlust(&mut self, mitglieder: &[(i32, (i32, i32), f64)], haupt_z: Ziel) -> Option<(Plan, f64)> {
+        let (start, leben, einzel) = self.vorbereiten(mitglieder, haupt_z)?;
+        let p = self.simulieren(start, leben, einzel, &[haupt_z]);
+        let verlust = leben - p.rest.max(0.0);
+        p.fall.is_some().then_some((p, verlust))
+    }
+
     /// Kern 86: schaffen diese Mitglieder das eine Ziel, ohne dass einer faellt? (nur das Ziel, keine Schuetzen unterwegs - durchspammen)
     pub fn schafft_ohne_verlust(&mut self, mitglieder: &[(i32, (i32, i32), f64)], haupt_z: Ziel) -> Option<Plan> {
         let (start, leben, einzel) = self.vorbereiten(mitglieder, haupt_z)?;
@@ -2641,14 +2651,43 @@ self.erzwungen = "Mitglieder geaendert"; // die Menge der Mitglieder aendert sic
                 break;
             }
             pool.sort_by_key(|m| (d2(m.1, o), m.0));
+            // Kern 166 (Versuch 5, 24.11.2026: 148 freie Assassinen, 40 Planungen, 0 Truppen gegen 168 Angreifer - nur "ohne Verlust" war erlaubt;
+            // Lord tot bei Takt 64103): je Ziel die Truppe mit den geringsten eigenen Verlusten, mit denen das Ziel faellt; ohne Verlust: sofort.
+            // Bedroht ein Angreifer unseren Lord (bis LORD_SCHUTZ_R Felder), gehen alle Freien - auch ohne Plan, in dem er faellt
+            let ziel = if nr < 0 { Ziel::Einheit(-nr) } else { Ziel::Gebaeude(nr) };
+            let lord_nah = nr < 0 && self.werte.lord != 0 && welt.einheiten.iter().any(|e| {
+                e.besitzer as i32 == self.spieler && e.typ as i32 == self.werte.lord && e.leben > 0
+                    && (e.x - o.0).abs().max((e.y - o.1).abs()) <= LORD_SCHUTZ_R
+            });
+            let weiter = |n: usize, len: usize| if n < 4 { n + 1 } else if n * 2 > len && n < len { len } else { n * 2 };
+            let mut bester: Option<(usize, Plan, f64)> = None;
             let mut n = 1;
-            let mut geschafft = false;
             while n <= pool.len() && planungen < budget {
                 planungen += 1;
                 let mut r = Rechner::neu(karte, &self.werte, &lage, self.spieler);
-                let weiter = |n: usize, len: usize| if n < 4 { n + 1 } else if n * 2 > len && n < len { len } else { n * 2 };
-                let ziel = if nr < 0 { Ziel::Einheit(-nr) } else { Ziel::Gebaeude(nr) };
-                if let Some(p) = r.schafft_ohne_verlust(&pool[..n], ziel) {
+                if let Some((p, verlust)) = r.schafft_mit_verlust(&pool[..n], ziel) {
+                    if bester.as_ref().is_none_or(|b| verlust < b.2) {
+                        bester = Some((n, p, verlust));
+                    }
+                    if verlust <= 0.0 {
+                        break;
+                    }
+                }
+                if n >= pool.len() {
+                    break;
+                }
+                n = weiter(n, pool.len());
+            }
+            if lord_nah && bester.is_none() {
+                let mut r = Rechner::neu(karte, &self.werte, &lage, self.spieler);
+                if let Some(p) = r.planen_ziel(&pool[..], ziel).into_iter().next() {
+                    log.push(format!("LORD BEDROHT: alle {} Freien gegen Feind {} - Verluste egal (Kern 166)", pool.len(), -nr));
+                    bester = Some((pool.len(), p, f64::MAX));
+                }
+            }
+            let mut geschafft = false;
+            if let Some((n, p, verlust)) = bester {
+                {
                     // Kern 118 (Lauf 111, 22.11.2026: 56 von 81 Truppen gaben auf, 20 davon mit ihrem allerersten eigenen Plan - Takt 2810 verteilte
                     // Speertraeger 215 auf Ziel 88 mit Schaden 2832, Sammelpunkt (266, 274); die Truppe rechnete im Takt 2811 Schaden 19668,
                     // Sammelpunkt (286, 274), tot): eine Rechnung auf beiden Seiten - die Truppe rechnet ihren ersten Plan hier schon, mit ihrem
@@ -2664,17 +2703,15 @@ self.erzwungen = "Mitglieder geaendert"; // die Menge der Mitglieder aendert sic
                         log.push(format!("Verteiler und Truppe uneins - Ziel {} mit {:?}: Verteiler (Orte {:?}) {} | Truppe (Orte {:?}) {}", nr, nrs,
                                          pool[..n].iter().map(|m| m.1).collect::<Vec<_>>(), p.text(), jetzt,
                                          probe.plan.as_ref().map_or("kein Plan".to_string(), |q| q.text())));
-                        n = weiter(n, pool.len());
+                        let _ = weiter;
                         continue;
                     }
                     let truppe: Vec<_> = pool.drain(..n).collect();
-                    log.push(format!("verteilt: Ziel {} (Schutz {} Schuetzen) - {} Mitglieder {:?}: {}", nr, schutz, n,
-                                     truppe.iter().map(|m| m.0).collect::<Vec<_>>(), p.text()));
+                    log.push(format!("verteilt: Ziel {} (Schutz {} Schuetzen) - {} Mitglieder {:?}, Verlust {:.0}: {}", nr, schutz, n,
+                                     truppe.iter().map(|m| m.0).collect::<Vec<_>>(), if verlust == f64::MAX { -1.0 } else { verlust }, p.text()));
                     aus.push((nr, truppe, p.text()));
                     geschafft = true;
-                    break;
                 }
-                n = weiter(n, pool.len());
             }
             let _ = geschafft;
         }
@@ -3376,7 +3413,15 @@ self.erzwungen = "Welle tot";
                 // vorhersagt - dieselbe Bedingung, unter der der Verteiler sie bildete. Ihre Mitglieder fuehrt wieder die Hauptgruppe (Sammeln)
                 let n_jetzt = mitglieder.len() as i32;
                 let danach = best.schritte.iter().map(|s| s.n_danach).min().unwrap_or(0);
-                if self.truppe && (best.fall.is_none() || danach < n_jetzt) {
+                // Kern 166 (Daniel 22:30 Verluste erlaubt): aufgeben nur, wenn das Ziel laut Plan nicht faellt - und nie, solange der Feind unseren
+                // Lord bedroht (bis LORD_SCHUTZ_R Felder): dann "egal ob alle einheiten sterben hauptsache der lord ueberlebt"
+                let ort_jagd = welt.einheiten.iter().find(|e| e.nr == self.jagd).map(|e| (e.x, e.y));
+                let lord_schutz = self.abwehr && self.werte.lord != 0 && ort_jagd.is_some_and(|o| welt.einheiten.iter().any(|e| {
+                    e.besitzer as i32 == self.spieler && e.typ as i32 == self.werte.lord && e.leben > 0
+                        && (e.x - o.0).abs().max((e.y - o.1).abs()) <= LORD_SCHUTZ_R
+                }));
+                let _ = danach;
+                if self.truppe && best.fall.is_none() && !lord_schutz {
                     log.push(format!("gruppe tick {}: Truppe gibt auf - der Plan sagt {} von {} tot: {}", tick, n_jetzt - danach.max(0), n_jetzt, best.text()));
                     self.erledigt = true;
                     self.aufgegeben = true;
@@ -7144,28 +7189,58 @@ bewaffnet 24
         assert!(b4.is_empty(), "wer zielt, bekommt nichts neu");
     }
 
-    /// Kern 118 (Lauf 111: 20 von 56 Truppen gaben mit ihrem ersten eigenen Plan auf): der Verteiler bildet eine Truppe nur, wenn auch ihr
-    /// eigener erster Plan ohne Tote aufgeht. Beispiel einer Abweichung: der Verteiler kennt das Mitglied noch an seinem alten Ort (vor dem
-    /// Bogenschuetzen), im Spiel steht es schon dahinter - von dort fuehrt jeder Weg durchs Feuer
+/// Kern 166 (Daniel 24.11.2026 22:30 "der verteiler darf immer truppen ausrechnen mit verlusten ... welche einheiten kann ich ausbilden
+    /// mit minimalen verlusten ... nummer 1 prio immer noch der lord"): ein Ziel unter einem Bogenschuetzen faellt nur mit Toten - frueher
+    /// keine Truppe (Versuch 5: 0 Abwehr-Truppen gegen 168 Angreifer), jetzt die Truppe mit dem geringsten Verlust. Bedroht ein Feind unseren
+    /// Lord, gehen alle Freien, auch wenn kein Plan ihn fallen sieht
     #[test]
-    fn verteiler_und_truppe_rechnen_gleich_kern118() {
+    fn verluste_erlaubt_lord_zuerst_kern166() {
         let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
         let mut welt = Welt::neu();
-        welt.gebaeude = vec![Gebaeude { nr: 32, besitzer: 1, typ: 32, x: 100, y: 40, leben: 100, ..Default::default() }];
-        welt.einheiten = vec![speer(10, 100, 60)];
+        welt.einheiten = (0..5).map(|i| speer(10 + i, 100 + i, 100)).collect();
+        welt.einheiten.push(bogen(50, 166, 106));
+        welt.gebaeude = vec![Gebaeude { nr: 24, besitzer: 1, typ: 32, x: 160, y: 100, leben: 200, ..Default::default() }];
         let mut g = Gruppe::neu(werte(), 0, 24, 2, 5);
-        let _ = g.takt(&welt, &karte, 1); // die Hauptgruppe kennt 10 bei (100, 60), 20 Felder vor dem Ziel, kein Feuer
+        let _ = g.takt(&welt, &karte, 1);
         let frei = g.frei();
-        let (neu, _, _, _) = g.verteilen(&welt, &karte, &frei, &HashSet::new(), 10, 2);
-        assert_eq!(neu.len(), 1, "Vorbedingung: ohne Feuer wird die Truppe gebildet");
-        // jetzt steht 10 im Spiel 140 Felder weiter, zwischen ihm und dem Ziel ein dichter Ring Bogenschuetzen
-        welt.einheiten = vec![speer(10, 100, 200)];
-        for (i, x) in (60..=140).step_by(8).enumerate() {
-            welt.einheiten.push(bogen(50 + i as i32, x, 130));
+        // Gegenprobe: nach der alten Regel (ohne einen Toten) schafft es keine Zahl
+        let lage = Gruppe::lage_aus(&welt, &werte(), 2);
+        for n in 1..=frei.len() {
+            let w = werte();
+            let mut r = Rechner::neu(&karte, &w, &lage, 2);
+            assert!(r.schafft_ohne_verlust(&frei[..n], Ziel::Gebaeude(24)).is_none(), "Vorbedingung: ohne Verlust geht es mit {} nicht", n);
         }
-        let (neu2, log2, _, _) = g.verteilen(&welt, &karte, &frei, &HashSet::new(), 10, 3);
-        assert!(neu2.is_empty(), "die Truppe rechnet von ihrem echten Ort: Tote - keine Truppe {:?}", log2);
-        assert!(log2.iter().any(|l| l.contains("Verteiler und Truppe uneins")), "beide Rechnungen im Protokoll {:?}", log2);
+        let (neu, log, _, _) = g.verteilen(&welt, &karte, &frei, &HashSet::new(), 10, 2);
+        assert_eq!(neu.len(), 1, "mit Verlust: eine Truppe {:?}", log);
+        assert_eq!(neu[0].1.len(), 5, "die mit dem geringsten Verlust - alle 5 (3 verlieren mehr) {:?}", log);
+        assert!(log.iter().any(|z| z.contains("Verlust")), "{:?}", log);
+
+        // Lord-Schutz: ein uebermaechtiger Nahkaempfer steht an unserem Gebaeude, 6 Felder neben unserem Lord - kein Plan sieht ihn fallen
+        let text = werte_text() + "lord 55\nnahkampf 24 25\nbewaffnet 24\nverteidigen_r 8\nverteidigen_ziel_r 6\n";
+        let w = Werte::lesen(&text).unwrap();
+        let bau = |lord_x: i32| {
+            let mut welt = Welt::neu();
+            welt.einheiten = (0..5).map(|i| speer(10 + i, 100 + i, 100)).collect();
+            welt.einheiten.push(Einheit { nr: 40, besitzer: 1, typ: 24, x: 104, y: 140, leben: 50_000_000, zustand: 1, ..Default::default() });
+            welt.einheiten.push(Einheit { nr: 3, besitzer: 2, typ: 55, x: lord_x, y: 140, leben: 20000, zustand: 1, ..Default::default() });
+            welt.gebaeude = vec![Gebaeude { nr: 8, besitzer: 2, typ: 32, x: 100, y: 144, leben: 200, ..Default::default() }];
+            welt
+        };
+        let welt = bau(110);
+        let mut g = Gruppe::neu(w.clone(), 0, 24, 2, 5);
+        let _ = g.takt(&welt, &karte, 1);
+        let frei = g.frei();
+        assert!(Gruppe::lage_aus(&welt, &w, 2).bedrohung.contains_key(&40), "Vorbedingung: Feind 40 ist Bedrohung");
+        let (neu, log, _, _) = g.verteilen(&welt, &karte, &frei, &HashSet::new(), 10, 2);
+        assert!(log.iter().any(|z| z.contains("LORD BEDROHT")), "{:?}", log);
+        assert!(neu.iter().any(|x| x.0 == -40 && x.1.len() == frei.len()), "alle Freien gegen Feind 40 {:?}", log);
+        // Gegenprobe: der Lord steht 60 Felder weg - dann keine Truppe in den sicheren Tod
+        let welt = bau(170);
+        let mut g = Gruppe::neu(w.clone(), 0, 24, 2, 5);
+        let _ = g.takt(&welt, &karte, 1);
+        let frei = g.frei();
+        let (neu, log, _, _) = g.verteilen(&welt, &karte, &frei, &HashSet::new(), 10, 2);
+        assert!(!neu.iter().any(|x| x.0 == -40), "Lord weit weg: keine Truppe gegen den Uebermaechtigen {:?}", log);
     }
 
     /// Kern 95: der Arbeiter des Zielgebaeudes verteidigt es (auch ausser Reichweite), und der Standplatz meidet Nahkaempfer
