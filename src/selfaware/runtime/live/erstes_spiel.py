@@ -35,6 +35,7 @@ from selfaware.micro.tasks.assassinen import Angriffstrupp, Einzeln
 from selfaware.game.ucp.befehl import sende, neue_id, ABZUG, INSTANZ, SPIELER, PARTNER
 from selfaware.macro.wirtschaft import Wirtschaft, apfel_gruppen
 from selfaware.macro.ertragsplaner import Ertragsplaner
+from selfaware.micro.tasks.lord import Lord  # noqa: F401 - Steckplatz "lord"; die Code-Kennung folgt den Importen (test_baukasten)
 
 HIER = os.path.dirname(os.path.abspath(__file__))
 D = os.path.join(_workspace.DATA)
@@ -2512,6 +2513,9 @@ def phase2(plan, minuten, tempo, mit_waechter=False, bis_tick=None, assassinen=0
     import selfaware.game.ucp.befehl as befehlskanal
     befehlskanal.STRENG = True     # ab hier bricht jeder Modulfehler den Lauf laut ab
     w = STECK.klasse("waechter")(SP, posten=plan["lager_mitte"]) if mit_waechter else None
+    # Daniel 24.11.2026 20:02/20:09/20:14 (Plan L1): EIN Lord-Modul fuehrt unseren Lord, jede Runde, an keine Einheitenart und keinen
+    # Schalter gebunden (die alte Lord-Wache hing an streitkolben und lief seit Wochen nie - Versuch 4: Lord tot)
+    lord_steuer = STECK.klasse("lord")(SP)
     trupp = STECK.klasse("einzeln")(SP, pruefe_begehbar=pruefe_begehbar, wegtest=wegtest) if assassinen else None
     if trupp is not None and STOPP_TOTE == 0:
         trupp.RESERVE_PARKEN = False     # 19.10.: ohne Todesgrenze nehmen verletzte Assassinen sichere Ziele (assassinen.py)
@@ -3090,7 +3094,15 @@ def phase2(plan, minuten, tempo, mit_waechter=False, bis_tick=None, assassinen=0
                 raid_neu = {n for n, r in rollen.items() if r == RO.RAID}
                 nk.zuteilen(raid_neu, set(rollen) - raid_neu)
                 ausgenommen_w = (ausgenommen_w - (set(rollen) - raid_neu)) | raid_neu
+            try:
+                lord_ereignis = lord_steuer.schritt(L, G, st.get("t", 0), lambda c: befehl(c, 1.0))
+            except Exception as ex_lord:                   # ein Fehler im Lord-Modul beendet nie die Partie, wird aber laut gemeldet
+                lord_ereignis = ["LORD-MODUL FEHLER %r - Partie laeuft weiter" % (ex_lord,)]
+                lord_steuer.frei = True
+            if lord_steuer.nr is not None and not lord_steuer.frei:
+                ausgenommen_w = set(ausgenommen_w) | {lord_steuer.nr}       # in Gefahr fuehrt ihn nur das Lord-Modul
             ereignis = w.schritt(L, gebs, ausgenommen=ausgenommen_w, reserve=reserve_w) if w is not None else []
+            ereignis += lord_ereignis
             if rollen_text and rollen_text != getattr(raid_e, "rollen_text", None):    # eine Zeile je Aenderung
                 ereignis.append("ROLLEN: " + rollen_text)
                 raid_e.rollen_text = rollen_text

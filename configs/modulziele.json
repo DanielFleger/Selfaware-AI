@@ -253,7 +253,7 @@
   },
   "Lordwache": {
    "ziel": "archiv",
-   "quelle": "hing im Lenker unter `if streitkolben:` (Oktober-Kaufziel) und rechnete seit streitkolben=0 nie; Versuch 4 24.11. verlor den Lord. Nachfolger: Lord-Regeln im Waechter, ab Plan L1 micro/tasks/lord.py",
+   "quelle": "hing im Lenker unter `if streitkolben:` (Oktober-Kaufziel) und rechnete seit streitkolben=0 nie; Versuch 4 24.11. verlor den Lord. Nachfolger: micro/tasks/lord.py (Lord-Steuerung, 24.11.); die Rechnung bedrohung() nutzt sie weiter",
    "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
   },
   "Fallenwache": {
@@ -420,6 +420,11 @@
    "ziel": "dauerziel",
    "quelle": "laeuft in der Partie-Aufstellung lobby_wie_partie34 (an)",
    "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
+  },
+  "Lord-Steuerung (ein Befehlsgeber fuer den Lord, 24.11.)": {
+   "ziel": "dauerziel",
+   "quelle": "Daniel 24.11.2026 20:02 \"ein lord sollte auf dem keep bleiben aber kann auch fuer verteidigung eingesetzt werden, der lord sollte moeglichst schlau von einer gefahr weglaufen\"; 20:09 \"Das sollte ja nicht an einer gewissen einheitenart liegen\"",
+   "von": "Daniel 24.11.2026 20:14 \"Ja, so bauen\" (Plan L1)"
   }
  }
 }

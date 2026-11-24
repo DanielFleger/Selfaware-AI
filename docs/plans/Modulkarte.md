@@ -2,9 +2,9 @@
 
 Erzeugt mit `python -m selfaware.baukasten.karte --schreiben`, nicht von Hand ändern. Quelle: `src/selfaware/baukasten/karte.py`. Plan: [Plan_Baukasten.md](Plan_Baukasten.md).
 
-Gemessen: Der Lenker `runtime/live/erstes_spiel.py` hat 4547 Zeilen, `phase2` davon 1718. Er kennt 104 Schalter. 20 Klassen haben einen eigenen `schritt`, mit 16 verschiedenen Aufrufen.
+Gemessen: Der Lenker `runtime/live/erstes_spiel.py` hat 4559 Zeilen, `phase2` davon 1729. Er kennt 104 Schalter. 21 Klassen haben einen eigenen `schritt`, mit 17 verschiedenen Aufrufen.
 
-Bausteine je Stand: Kern 1, eigene Datei 45, im Lenker 15, nicht benutzt 2, steckbar 18. Eine Stelle mit zwei Rollen zählt einmal.
+Bausteine je Stand: Kern 1, eigene Datei 45, im Lenker 15, nicht benutzt 2, steckbar 19. Eine Stelle mit zwei Rollen zählt einmal.
 
 | Stand | Bedeutung |
 |---|---|
@@ -125,6 +125,7 @@ Ziel (Daniel 24.11.2026 20:11, `configs/modulziele.json`): dauerziel, zwischenzi
 | Modul | Stand | Ziel | In der Partie | Stelle | Schalter |
 |---|---|---|---|---|---|
 | Waechter | steckbar | dauerziel | an | `micro/tasks/waechter.py:Waechter` | `waechter` |
+| Lord-Steuerung (ein Befehlsgeber fuer den Lord, 24.11.) | steckbar | dauerziel | an | `micro/tasks/lord.py:Lord` |  |
 | Lordwache | eigene Datei | archiv | aus (streitkolben) | `micro/tasks/lordwache.py` | `lord_feuer` |
 | Fallenwache | steckbar | dauerziel | im Spiel | `micro/tasks/fallenwache.py:Fallenwache` | `fallen` |
 | Kornring | steckbar | dauerziel | im Spiel | `macro/kornring.py:Kornring` | `kornring`, `gruben` |

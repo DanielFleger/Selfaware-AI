@@ -189,6 +189,7 @@ KARTE = {
     ),
     "einsatz_verteidigung": (
         _m("Waechter", "micro/tasks/waechter.py:Waechter", "waechter"),
+        _m("Lord-Steuerung (ein Befehlsgeber fuer den Lord, 24.11.)", "micro/tasks/lord.py:Lord"),
         _m("Lordwache", "micro/tasks/lordwache.py", "lord_feuer"),
         _m("Fallenwache", "micro/tasks/fallenwache.py:Fallenwache", "fallen"),
         _m("Kornring", "macro/kornring.py:Kornring", "kornring gruben"),
