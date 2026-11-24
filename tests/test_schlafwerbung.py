@@ -20,9 +20,11 @@ def test_viel_gold_wenig_bauern_legt_schlafen_dann_werben_und_wecken():
 
 def test_gegenprobe_genug_bauern_oder_wenig_gold_kein_schlaf():
     s = SW.Schlafwerbung(3)
-    assert s.schritt(1000, gold_frei=10000, feuer=130, schlaf=WACH, posten=81) == ([], []), "Feuer reicht fast: nicht schlafen"
-    assert s.schritt(1000, gold_frei=1000, feuer=0, schlaf=WACH, posten=81) == ([], []), "13 Koepfe < MIN_KOEPFE"
-    assert s.schritt(1000, gold_frei=10000, feuer=0, schlaf=WACH, posten=None) == ([], []), "ohne Posten nie"
+    assert s.schritt(1000, gold_frei=10000, feuer=133, schlaf=WACH, posten=81) == ([], []), "Feuer reicht fuer alles Gold: nicht schlafen"
+    assert s.schritt(1000, gold_frei=74, feuer=0, schlaf=WACH, posten=81) == ([], []), "kein Kopf bezahlbar"
+    b, _t = s.schritt(1000, gold_frei=75, feuer=0, schlaf=WACH, posten=81)
+    assert b == [("schlaf", 5), ("schlaf", 20)], "Daniel 23:35 nur Gold: ein bezahlbarer Kopf reicht"
+    assert SW.Schlafwerbung(3).schritt(1000, gold_frei=10000, feuer=0, schlaf=WACH, posten=None) == ([], []), "ohne Posten nie"
 
 
 def test_waechter_weckt_fremden_und_zu_langen_schlaf():

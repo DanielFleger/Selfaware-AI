@@ -27,7 +27,7 @@ SPIELER_SCHRITT = 0x39F4
 BEFEHL_SCHLAF = 43
 ARTEN = {5: "Eisenmine", 20: "Steinbruch"}   # gemessen W0 (L188); weitere Arten erst nach eigener Messung
 REITER = 74                    # berittener Bogenschuetze (W1: braucht keine Waffen), 75 Gold gemessen
-MIN_KOEPFE = 20                # eigener Startwert: erst ab so vielen fehlenden Koepfen lohnt das Schlafenlegen ganzer Arten
+MIN_KOEPFE = 1                 # Daniel 24.11.2026 23:35 "ja nur gold": schon ab einem bezahlbaren Kopf (vorher eigener Startwert 20)
 SCHLAF_MAX = 1000              # eigener Startwert: laenger schlaeft keine Art (W0: Bauern nach <50 Takten am Feuer, eine Runde ~380 Takte)
 
 

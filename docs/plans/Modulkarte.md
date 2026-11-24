@@ -2,7 +2,7 @@
 
 Erzeugt mit `python -m selfaware.baukasten.karte --schreiben`, nicht von Hand ändern. Quelle: `src/selfaware/baukasten/karte.py`. Plan: [Plan_Baukasten.md](Plan_Baukasten.md).
 
-Gemessen: Der Lenker `runtime/live/erstes_spiel.py` hat 4589 Zeilen, `phase2` davon 1757. Er kennt 104 Schalter. 23 Klassen haben einen eigenen `schritt`, mit 19 verschiedenen Aufrufen.
+Gemessen: Der Lenker `runtime/live/erstes_spiel.py` hat 4591 Zeilen, `phase2` davon 1759. Er kennt 104 Schalter. 23 Klassen haben einen eigenen `schritt`, mit 19 verschiedenen Aufrufen.
 
 Bausteine je Stand: Kern 1, eigene Datei 45, im Lenker 15, nicht benutzt 2, steckbar 21. Eine Stelle mit zwei Rollen zählt einmal.
 
