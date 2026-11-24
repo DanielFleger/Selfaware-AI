@@ -27,6 +27,33 @@ pub const LORD_PRUEF: i32 = 100;
 pub const LORD_SCHUTZ_R: i32 = 30;
 /// Kern 168: Bedrohungswert eines Feindes an unserem Lord - groesser als jedes Gebaeude, damit er in Verteiler und Fernkampf zuerst kommt
 pub const LORD_SCHUTZ_WERT: f64 = 1.0e6;
+/// Kern 172: so viele Felder darf ein feindliches Gebaeude neben der Linie Gruppe -> Lord liegen, um Durchbruch-Kandidat zu sein (eigener Startwert)
+pub const DURCHBRUCH_KORRIDOR: i32 = 8;
+/// Kern 172: die Zugbruecke ist nie ein Durchbruch (Oktober B-256: "ZUGBRUECKE = 49 ... fuer uns nie ein Weg und kein Abrissziel")
+pub const ZUGBRUECKE: i32 = 49;
+
+/// Kern 172 (Daniel 24.11.2026 23:46 "das ist eine luege wir haben das schon vor ueber einem monat geschafft z.B. mit den streitkolben ... da sollte auch das stacken um maximal schnell ein gebaeude/mauer zu zerstoeren und auch die wegberechnung mit minimalem schaden/minimaler weg/schnellste zeit zum lordkill drinne sein", 23:51 "Ja, so bauen" (Blatt SAI_2026-11-24_plan-durchbruch.html)):
+/// feindliche Gebaeude zwischen der Gruppe (start) und dem Lord (ziel) - Mitte hoechstens DURCHBRUCH_KORRIDOR Felder neben der Strecke und
+/// nicht weiter vom Lord als die Gruppe. Die Stufensuche (planen_ziel) prueft sie als Zwischenziel; ob einer gewaehlt wird, entscheidet die
+/// Rechnung (Beschuss, Zeit bis zum Lord-Kill). Vorbild: durchbruch.plane (B-170, 22.10., im Archiv 2026-11-15) - Gebaeude-Kosten
+/// Leben / (Schaden x Maenner) x Takte je Treffer; hier rechnet das simulieren mit arbeit je Art und den Koepfen der Gruppe
+pub fn durchbruch_kandidaten(welt: &Welt, spieler: i32, start: (i32, i32), ziel: (i32, i32)) -> Vec<i32> {
+    let schach = |a: (i32, i32), b: (i32, i32)| (a.0 - b.0).abs().max((a.1 - b.1).abs());
+    let n = schach(start, ziel).max(1);
+    let punkte: Vec<(i32, i32)> = (0..=n).map(|i| (start.0 + (ziel.0 - start.0) * i / n, start.1 + (ziel.1 - start.1) * i / n)).collect();
+    let mut aus: Vec<i32> = welt
+        .gebaeude
+        .iter()
+        .filter(|g| g.besitzer as i32 != spieler && g.besitzer > 0 && g.leben > 0 && g.typ > 0 && g.feuer <= 0 && g.typ as i32 != ZUGBRUECKE)
+        .filter(|g| {
+            let m = (g.x as i32, g.y as i32);
+            schach(m, ziel) <= n && punkte.iter().any(|p| schach(*p, m) <= DURCHBRUCH_KORRIDOR)
+        })
+        .map(|g| g.nr)
+        .collect();
+    aus.sort_unstable();
+    aus
+}
 
 /// Kern 168 (Daniel 24.11.2026 22:30 "wenn dieser bedroht wird dann ist es egal ob alle einheiten sterben hauptsache der lord ueberlebt", 22:55 "ja so umbauen"): bewaffnete Feinde bis LORD_SCHUTZ_R
 /// Felder an unserem lebenden Lord - auch weit weg von jedem Gebaeude (Versuch 6 Takt 82410: Lord bei (200, 370), Feind 964 am Lord, nur 1 Freier ging)
@@ -640,6 +667,8 @@ pub struct Rechner<'a, K: Karte> {
     zuendet: bool,
     /// Kern 113: die Nummern der planenden Gruppe - wer sonst am Stand steht, ist Unterstuetzung
     mitglieder_nr: HashSet<i32>,
+    /// Kern 172: Gebaeude, die planen_ziel als Durchbruch (Zwischenziel vor dem Hauptziel) prueft - setzt die Gruppe fuer Lord-Ziele
+    pub durchbruch: Vec<i32>,
     /// Kern 138: Schluessel fuer das geteilte Feuer der Karte (0 = Karte ohne Speicher)
     feuer_schl: u64,
 }
@@ -647,7 +676,7 @@ pub struct Rechner<'a, K: Karte> {
 impl<'a, K: Karte> Rechner<'a, K> {
     pub fn neu(karte: &'a K, w: &'a Werte, lage: &'a Lage, spieler: i32) -> Self {
         Rechner { karte, w, lage, spieler, box_: (0, 0, 0, 0), frei: HashMap::new(), quellen: HashMap::new(), kosten_je: HashMap::new(), platz: HashMap::new(), wege: HashMap::new(),
-                  linie: HashMap::new(), zaehler_feuer: 0, zeitwert: 0.0, koepfe: 1.0, zuendet: false, mitglieder_nr: HashSet::new(),
+                  linie: HashMap::new(), zaehler_feuer: 0, zeitwert: 0.0, koepfe: 1.0, zuendet: false, mitglieder_nr: HashSet::new(), durchbruch: Vec::new(),
                   feuer_schl: if karte.feuer().is_some() { Self::feuer_schluessel(w, lage) } else { 0 } }
     }
 
@@ -1099,8 +1128,25 @@ impl<'a, K: Karte> Rechner<'a, K> {
     /// Kosten einer Zelle fuer diese Menge Getoeteter: Feuer je Takt, -1 = unbegehbar (je Menge ein Feld, Wert erst bei Bedarf)
     /// Kosten einer Zelle (-1 = unbegehbar). Kern 137: ohne eigenen Speicher - die Wegsuche haelt die Tabelle je Menge Getoeteter
     /// (kosten_je) selbst und schlaegt sie direkt nach; vorher lief je Nachbarfeld ein Nachschlagen ueber die ganze Liste der Toten
+    /// Kern 172 P1: eine Zelle, die erst durch ein im Plan gefallenes Gebaeude begehbar wird - tot traegt gefallene Gebaeude als -nr
+    /// (simulieren), damit Wege- und Kosten-Ablage (Schluessel tot) sie unterscheiden
+    fn zelle_frei_offen(&self, tot: &[i32], c: (i32, i32)) -> bool {
+        if !tot.iter().any(|t| *t < 0) || self.lage.sperre.contains(&c) {
+            return false;
+        }
+        let z = self.w.zelle;
+        let mut gut = 0;
+        for y in c.1 * z..c.1 * z + z {
+            for x in c.0 * z..c.0 * z + z {
+                let g = self.karte.geb(x, y);
+                gut += (self.feld_betretbar(x, y) || (g != 0 && tot.contains(&-g))) as i32;
+            }
+        }
+        gut * 2 > z * z
+    }
+
     fn kosten_neu(&mut self, tot: &[i32], c: (i32, i32)) -> f64 {
-        if self.zelle_frei(c) {
+        if self.zelle_frei(c) || self.zelle_frei_offen(tot, c) {
             let m = self.mitte(c);
             self.feuer_an(tot, m, None) + self.brand_an(m) + self.nah_an_zelle(tot, c) // Kern 83/103: Nahkaempfern ausweichen (ganze Zelle)
         } else {
@@ -1531,6 +1577,9 @@ impl<'a, K: Karte> Rechner<'a, K> {
                 // Kern 60: das zerstoerte Gebaeude zaehlt mit seinem Wert
                 let typ = self.lage.haeuser.get(&nr).map_or(-1, |h| h.typ);
                 beute += self.w.wert_gebaeude.get(&typ).copied().unwrap_or(0.0);
+                // Kern 172 P1: seine Felder sind fuer den Rest des Plans begehbar (Durchbruch)
+                tot.push(-nr);
+                tot.sort_unstable();
             }
             ort = zo;
         }
@@ -1625,12 +1674,16 @@ impl<'a, K: Karte> Rechner<'a, K> {
         // keine feste Zahl (vorher hoechstens 6 Kandidaten, 3 davon zuerst; Grundgesetz P2.34). Jeder erreichbare Schuetze ist Kandidat;
         // Stufe fuer Stufe kommt ein Schuetze dazu. Weiter verfolgt wird jede Folge, die den besten Plan der Stufe davor schlaegt - eine
         // Folge, die nichts verbessert, wird nicht verlaengert. Ohne eine solche Folge ist die Suche zu Ende.
-        let kand: Vec<i32> = kandidaten_alle.iter().map(|s| s.nr).collect();
+        // Kern 172 P2: dazu die Durchbruch-Gebaeude (nur wenn die Gruppe sie gesetzt hat, fuer Lord-Ziele)
+        let kand: Vec<Ziel> = kandidaten_alle.iter().map(|s| Ziel::Einheit(s.nr))
+            .chain(self.durchbruch.iter().filter(|nr| self.lage.haeuser.contains_key(nr)).map(|&nr| Ziel::Gebaeude(nr)))
+            .filter(|z| *z != haupt_z)
+            .collect();
         let mut plaene: Vec<Plan> = vec![self.simulieren(start, leben, einzel, &[haupt_z])];
         let mut bester = self.wert(&plaene[0], einzel);
-        let mut stufe: Vec<Vec<i32>> = vec![vec![]];
+        let mut stufe: Vec<Vec<Ziel>> = vec![vec![]];
         while !stufe.is_empty() {
-            let mut neu: Vec<(f64, Vec<i32>)> = Vec::new();
+            let mut neu: Vec<(f64, Vec<Ziel>)> = Vec::new();
             for p in &stufe {
                 for &k in &kand {
                     if p.contains(&k) {
@@ -1638,7 +1691,7 @@ impl<'a, K: Karte> Rechner<'a, K> {
                     }
                     let mut q = p.clone();
                     q.push(k);
-                    let mut f: Vec<Ziel> = q.iter().map(|&k| Ziel::Einheit(k)).collect();
+                    let mut f: Vec<Ziel> = q.clone();
                     f.push(haupt_z);
                     let plan = self.simulieren(start, leben, einzel, &f);
                     let w = self.wert(&plan, einzel);
@@ -1867,6 +1920,10 @@ pub struct Gruppe {
     pub jagd: i32,
     /// Kern 162: ab diesem Takt prueft die Gruppe wieder, ob sie einen feindlichen Lord toeten kann
     lord_pruef_ab: i32,
+    /// Kern 172 P4: (Ziel-Schluessel, Sammelpunkt) - einmal je Ziel gewaehlt, bleibt bei jedem neuen Plan
+    sammel_merk: Option<(i32, (i32, i32))>,
+    /// Kern 172 P4: der Sammelpunkt dieses Ziels wurde wegen Gefahr schon einmal verlegt
+    sammel_verlegt: bool,
     /// Kern 60: Rueckzugsort (Sammelpunkt beim Losgehen, dort war kein Feuer) und bis wann die Gruppe dort ruht, bevor sie neu sucht
     heim: Option<(i32, i32)>,
     ruhe_bis: i32,
@@ -2097,7 +2154,7 @@ impl Gruppe {
     pub fn neu(werte: Werte, haupt: i32, typ: i32, spieler: i32, auftraggeber: i32) -> Self {
         let basis = (werte.eichung, werte.eichung_steht);
         Gruppe { basis, werte, typ, spieler, auftraggeber, haupt, plan: None, signatur: Vec::new(), plan_orte: HashMap::new(), gesehen: HashMap::new(), sammel_fest: None, mitglieder_gesehen: HashMap::new(), naechst: None, phase: Phase::Sammeln,
-                 gegeben: HashMap::new(), jagd: 0, lord_pruef_ab: 0, heim: None, ruhe_bis: -1, welle: None, naeher: HashMap::new(), sammel_fuer: None, kandidaten: HashSet::new(),
+                 gegeben: HashMap::new(), jagd: 0, lord_pruef_ab: 0, sammel_merk: None, sammel_verlegt: false, heim: None, ruhe_bis: -1, welle: None, naeher: HashMap::new(), sammel_fuer: None, kandidaten: HashSet::new(),
                  am_ziel: false, mitglieder_zahl: 0, vorgaenger_frei: true, wartet_gemeldet: false, welle_start: None, bereit: false, kann_angreifen: false, gelernt: false, testfehler: false, nur: None, ohne: HashSet::new(), truppe: false, erledigt: false, aufgegeben: false, abwehr: false, leben_vorher: HashMap::new(), brand_seit: HashMap::new(), verlust_plan: 0.0, erwartet_wege: 0.0, da_geprueft: None, neu_erzwingen: HashSet::new(), fern_auftrag: HashMap::new(), schaden_gemeldet: HashSet::new(), beschaedigt: HashSet::new(), halt_grund: None, bild: HashMap::new(), laufziele: HashMap::new(), laufziel_quelle: HashMap::new(), plan_gen: 0, kette_cache: None, erzwungen: "", naeher_weg: HashMap::new(), ort_zuletzt: HashMap::new(), naeher_fein: i32::MAX, plan_wege: HashMap::new(), plan_zeiten: Vec::new(), plan_nah: HashMap::new(), figur_seit: HashMap::new(), gefahr_gemeldet: None, gefahr_am_punkt: HashMap::new(), naeher_t: 0, naeher_ort: (0, 0), sperre: HashSet::new() }
     }
 
@@ -3254,6 +3311,12 @@ self.erzwungen = "Welle tot";
                 let mut r = Rechner::neu(karte, &self.werte, &lage, self.spieler);
                 let mut bester: Option<(i32, Plan)> = None;
                 for &nr in &lords {
+                    // Kern 172: Durchbruch-Gebaeude zwischen Gruppe und diesem Lord
+                    let n_m = mitglieder.len().max(1) as i32;
+                    let mitte = (mitglieder.iter().map(|m| m.1 .0).sum::<i32>() / n_m, mitglieder.iter().map(|m| m.1 .1).sum::<i32>() / n_m);
+                    if let Some(lo) = lage.schuetzen.iter().find(|s| s.nr == nr).map(|s| s.ort) {
+                        r.durchbruch = durchbruch_kandidaten(welt, self.spieler, mitte, lo);
+                    }
                     // der Planer, mit dem die Gruppe jedes Ziel plant: Weg mit Schuetzen und Schussfeldern, Gegenwehr am Ziel, Rest-Leben
                     if let Some(p) = r.planen_ziel(&mitglieder, Ziel::Einheit(nr)).into_iter().next() {
                         if p.fall.is_some() && p.rest > 0.0 && bester.as_ref().is_none_or(|(_, b)| p.fall < b.fall) {
@@ -3472,6 +3535,14 @@ self.erzwungen = "Welle tot";
             self.plan_orte = lage.schuetzen.iter().chain(nah.iter()).map(|s| (s.nr, s.ort)).collect();
             let t0 = std::time::Instant::now();
             let mut r = Rechner::neu(karte, &self.werte, &lage, self.spieler);
+            // Kern 172: gegen einen Lord prueft der Plan auch den Durchbruch durch Gebaeude
+            if let Ziel::Einheit(z_nr) = haupt_z {
+                if let Some(lo) = lage.schuetzen.iter().find(|s| s.nr == z_nr && self.werte.lord != 0 && s.typ == self.werte.lord).map(|s| s.ort) {
+                    let n_m = mitglieder.len().max(1) as i32;
+                    let mitte = (mitglieder.iter().map(|m| m.1 .0).sum::<i32>() / n_m, mitglieder.iter().map(|m| m.1 .1).sum::<i32>() / n_m);
+                    r.durchbruch = durchbruch_kandidaten(welt, self.spieler, mitte, lo);
+                }
+            }
             let plaene = r.planen_ziel(&mitglieder, haupt_z);
             let us = t0.elapsed().as_micros();
             self.signatur = sig;
@@ -3610,7 +3681,7 @@ self.erzwungen = "Ziel aufgegeben";
                     if self.gefahr_gemeldet == Some(sf) {
                         self.gefahr_gemeldet = None;
                     }
-                } else if self.gefahr_gemeldet != Some(sf) || neu_geplant {
+                } else if (self.gefahr_gemeldet != Some(sf) || neu_geplant) && !self.sammel_verlegt {
                     let weite = such_weite(self.werte.sammel_abstand);
                     let von = mitglieder.first().map(|m| m.1);
                     // der Rand: sammel_r, bei einer grossen Gruppe ihr Platzbedarf (dicht_r) - die ganze Menge soll hinter der Grenze stehen
@@ -3618,8 +3689,9 @@ self.erzwungen = "Ziel aufgegeben";
                     match r.sicherer_punkt_wo(sf, weite, rand, von) {
                         // wie beim Rueckzugsort: aus dem Brand immer heraus, sonst nur auf einen Punkt ohne Gefahr (Kern 74: kein Flackern)
                         Some(n) if r.brand_an(sf) > 0.0 || !r.sammel_gefahr(&[], n) => {
-                            log.push(format!("gruppe tick {}: Sammelpunkt {:?} liegt jetzt in Gefahr - neu {:?}", tick, sf, n));
+                            log.push(format!("gruppe tick {}: Sammelpunkt {:?} liegt jetzt in Gefahr - neu {:?} (einmal je Ziel, Kern 172)", tick, sf, n));
                             self.sammel_fest = Some(n);
+                            self.sammel_verlegt = true;
                             self.gegeben.clear();
                             self.gefahr_gemeldet = None;
                         }
@@ -3633,7 +3705,21 @@ self.erzwungen = "Ziel aufgegeben";
                     }
                 }
             }
+            // Kern 172 P4 (Daniel 23:46 "wir muessen einfach einmal einen sammelpunkt festlegen ... schlau gewaehlt aber er muss halt gewaehlt
+            // werden, sonst ist es kontraproduktiv"; Versuch 7 ab Takt 105076: sechs Sammelpunkte in 670 Takten, 122 Assassinen kamen nie an):
+            // der erste Sammelpunkt eines Ziels bleibt - jeder neue Plan (Feind gezogen, Nahkaempfer in der Naehe) aendert nur noch die Folge
+            let ziel_schl = if self.jagd != 0 { -self.jagd } else { self.haupt };
+            if self.sammel_merk.is_some_and(|(k, _)| k != ziel_schl) {
+                self.sammel_merk = None;
+                self.sammel_verlegt = false;
+            }
+            if self.sammel_fest.is_none() {
+                if let Some((_, p)) = self.sammel_merk {
+                    self.sammel_fest = Some(p);
+                }
+            }
             let sammel = *self.sammel_fest.get_or_insert(plan.sammel);
+            self.sammel_merk = Some((ziel_schl, sammel));
             let ab = |m: &(i32, (i32, i32), f64)| (m.1 .0 - sammel.0).abs().max((m.1 .1 - sammel.1).abs());
             // Kern 80: wer am Sammelpunkt im Brand steht, ist nicht da - er laeuft auf den Punkt selbst (der nicht brennt, sonst haette ihn die
             // Pruefung oben verworfen)
@@ -5795,7 +5881,7 @@ gegenwehr 55 150
         assert_eq!(b.len(), 2, "beide laufen zum Sammelpunkt");
         // beide bleiben 40 Felder vor dem Punkt stehen, ihr Laufziel ist ein Wegpunkt der Kette (sie "folgen")
         let s = g.sammel_fest.unwrap();
-        for (i, e) in welt.einheiten.iter_mut().enumerate() {
+        for (i, e) in welt.einheiten.iter_mut().filter(|e| e.besitzer == 2).enumerate() {
             (e.x, e.y) = (s.0 - 40, s.1 - 40 + i as i32);
             let w = b[i].1[0];
             (e.laufx, e.laufy) = (w.a as i16, w.b as i16);
@@ -8274,6 +8360,102 @@ verteidigen_ziel_r 6
         let mut g = Gruppe::neu(w.clone(), 7, 24, 2, 5);
         let (_b, l) = g.takt(&welt, &karte, 1);
         assert!(!l.iter().any(|z| z.contains("LORD-SCHUTZ")), "{:?}", l);
+    }
+
+    /// Kern 172 P1/P2: der Lord steht in einer Sackgasse aus Wand, der Eingang ist ein Gebaeude - ohne Durchbruch faellt er in keinem Plan,
+    /// mit Durchbruch lautet der Plan [Gebaeude, Lord]; Gegenprobe: ein freier Eingang braucht kein Gebaeude
+    #[test]
+    fn durchbruch_durch_ein_gebaeude_zum_lord_kern172() {
+        let text = werte_text() + "lord 55
+dps_gegen 55 26.75
+gegenwehr 55 150
+groesse 33 12
+arbeit 33 300
+leben_max 33 200
+";
+        let w = Werte::lesen(&text).unwrap();
+        // Sackgasse aus ganzen Zellen (zelle 4): oben y 88..91, unten 108..111, rechts x 136..139; links x 116..127 der Eingang:
+        // y 92..103 Gebaeude 9 (12x12, drei Zellen tief), y 104..107 Wand. Nach dem Fall steht die Gruppe in der Mitte des Gebaeudes
+        // (Zelle 30), innen beginnt es bei Zelle 32 - der Weg geht durch Zelle 31, ein Feld des gefallenen Gebaeudes: ohne P1 bleibt es Wand
+        let mut wand = HashSet::new();
+        for x in 116..=139 {
+            for y in (88..=91).chain(108..=111) {
+                wand.insert((x, y));
+            }
+        }
+        for y in 88..=111 {
+            for x in 136..=139 {
+                wand.insert((x, y));
+            }
+        }
+        let mit_tor = |offen: bool| {
+            let mut wand = wand.clone();
+            let mut geb: HashMap<(i32, i32), i32> = HashMap::new();
+            for y in 92..108 {
+                for x in 116..128 {
+                    let eingang = y < 104;
+                    if eingang && offen {
+                        continue;
+                    }
+                    if eingang {
+                        geb.insert((x, y), 9);
+                    }
+                    wand.insert((x, y));
+                }
+            }
+            Test { geb, wand }
+        };
+        let mut welt = Welt::neu();
+        welt.einheiten = (0..8).map(|i| speer(10 + i, 80 + i, 100)).collect();
+        welt.einheiten.push(Einheit { nr: 3, besitzer: 1, typ: 55, x: 132, y: 100, leben: 2000, zustand: 1, ..Default::default() });
+        welt.gebaeude = vec![Gebaeude { nr: 9, besitzer: 1, typ: 33, x: 116, y: 92, leben: 200, ..Default::default() }];
+        let lage = Gruppe::lage_aus(&welt, &w, 2);
+        let m: Vec<_> = welt.einheiten.iter().filter(|e| e.besitzer == 2).map(|e| (e.nr, (e.x, e.y), e.leben as f64)).collect();
+        assert_eq!(durchbruch_kandidaten(&welt, 2, (84, 100), (132, 100)), vec![9]);
+        let karte = mit_tor(false);
+        let mut r = Rechner::neu(&karte, &w, &lage, 2);
+        let ohne = r.planen_ziel(&m, Ziel::Einheit(3)).into_iter().next().unwrap();
+        assert!(ohne.fall.is_none(), "ohne Durchbruch kein Weg zum Lord: {}", ohne.text());
+        let mut r = Rechner::neu(&karte, &w, &lage, 2);
+        r.durchbruch = vec![9];
+        let mit = r.planen_ziel(&m, Ziel::Einheit(3)).into_iter().next().unwrap();
+        assert!(mit.fall.is_some() && mit.folge == vec![Ziel::Gebaeude(9), Ziel::Einheit(3)], "Durchbruch: {}", mit.text());
+        // Gegenprobe: der Eingang ist frei - der Plan nimmt kein Gebaeude
+        let karte2 = mit_tor(true);
+        let mut welt2 = welt.kopie();
+        welt2.gebaeude.clear();
+        let lage2 = Gruppe::lage_aus(&welt2, &w, 2);
+        let mut r = Rechner::neu(&karte2, &w, &lage2, 2);
+        r.durchbruch = vec![9];
+        let frei = r.planen_ziel(&m, Ziel::Einheit(3)).into_iter().next().unwrap();
+        assert!(frei.fall.is_some() && frei.folge == vec![Ziel::Einheit(3)], "freier Eingang: {}", frei.text());
+    }
+
+    /// Kern 172 P4: ein neuer Plan (anderer Sammelpunkt im Plan) verschiebt den festen Sammelpunkt nicht mehr; ein neues Ziel schon
+    #[test]
+    fn fester_sammelpunkt_je_ziel_kern172() {
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let mut welt = Welt::neu();
+        welt.einheiten = (0..5).map(|i| speer(10 + i, 100, 200 + i)).collect(); // westlich des Ziels
+        welt.einheiten.push(bogen(50, 205, 205)); // ein Schuetze am Ziel: der Sammelpunkt liegt vor seiner Reichweite, auf der Anmarschseite
+        welt.gebaeude = vec![Gebaeude { nr: 7, besitzer: 1, typ: 19, x: 200, y: 200, leben: 300, ..Default::default() }];
+        let mut g = Gruppe::neu(werte(), 7, 24, 2, 5);
+        g.takt(&welt, &karte, 1);
+        let s1 = g.sammel_fest.expect("Sammelpunkt gesetzt");
+        assert!(s1.0 < 200, "Vorbedingung: Sammelpunkt auf der Westseite {:?}", s1);
+        // ein neuer Plan wird erzwungen (wie "Feind gezogen") und der Sammelpunkt geloescht
+        g.signatur.clear();
+        g.sammel_fest = None;
+        for (i, e) in welt.einheiten.iter_mut().filter(|e| e.besitzer == 2).enumerate() {
+            (e.x, e.y) = (300, 200 + i as i32); // die Gruppe steht jetzt oestlich des Ziels - ohne P4 ein Punkt auf der Ostseite
+        }
+        g.takt(&welt, &karte, 2);
+        assert_eq!(g.sammel_fest, Some(s1), "derselbe Sammelpunkt nach neuem Plan");
+        // Gegenprobe: neues Ziel - neuer Sammelpunkt erlaubt
+        g.sammel_merk = Some((999, (1, 1)));
+        g.sammel_fest = None;
+        g.takt(&welt, &karte, 3);
+        assert_ne!(g.sammel_fest, Some((1, 1)), "Merk eines anderen Ziels gilt nicht");
     }
 
     /// Kern 161 (Daniel 23:13): eine eigene Einheit weit beim Gegner ist mehr wert als eine an der Burg; wer wenig Armee hat, verliert mehr an
