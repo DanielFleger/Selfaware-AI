@@ -97,3 +97,13 @@ def test_kein_ziel_auf_einer_grundflaeche():
     _, G = lage()
     for p in lm.kandidaten(G):
         assert not any(g["x"] <= p[0] < g["x"] + 3 and g["y"] <= p[1] < g["y"] + 3 for g in G.values()), p
+
+
+def test_ohne_gefahr_auf_den_bergfried():
+    # Sandkasten 24.11.: oben auf dem Bergfried 0 Verlust gegen 5 Speertraeger, am Boden 31.200; Daniel 20:02 "auf dem keep bleiben"
+    lm, gesendet = LM.Lord(SP, groesse=lambda typ: 7 if typ == LM.BERGFRIED else 3), []
+    L, G = lage()
+    G[9] = {"besitzer": SP, "typ": LM.BERGFRIED, "x": 224, "y": 282, "feuer": 0}       # wie Versuch 4: Bergfried (224,282)
+    aus = lm.schritt(L, G, 1000, gesendet.append)
+    assert gesendet and gesendet[0]["halten"]["x"] == 227 and gesendet[0]["halten"]["y"] == 285 and "Bergfried" in aus[0]
+    assert all(not (224 <= p[0] < 231 and 282 <= p[1] < 289) or p == (227, 285) for p in lm.kandidaten(G)), "nur die Mitte als Bergfried-Ziel"

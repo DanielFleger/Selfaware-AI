@@ -23,6 +23,11 @@ Takten los, nach 400 Takten 13-17 Felder naeher am Ziel. URSACHE in Versuch 4: d
 ab (setDestinationForUnit: "Befehl angenommen 0"; Gegenprobe Holzfaellerhuette: Mitte und Ecke 0, freies Feld 3 daneben 1). Darum: Ziele
 nur auf freien Feldern NEBEN eigenen Gebaeuden (nie auf einer Grundflaeche), begehbar laut Karte, und jede Ablehnung sofort laut melden,
 das Ziel sperren und in derselben Runde das naechste nehmen.
+
+SANDKASTEN 24.11.2026 21:02 (tools/experiments/bergfried_messen.py, 1 Lauf): alle 49 Felder des Bergfrieds (Bau 61, 7x7) nimmt das Spiel
+als Ziel an; der Lord oben in der Mitte verlor gegen 5 feindliche Speertraeger in 1.000 Takten 0 Leben, auf freiem Boden 31.200. Darum
+(Daniel 20:02 "ein lord sollte auf dem keep bleiben"): Heimplatz = Mitte des eigenen Bergfrieds, ohne Gefahr geht er dorthin; der
+Bergfried zaehlt als Fluchtort. Gegen Schuetzen ist der Schutz NICHT gemessen.
 """
 
 from selfaware.micro.tasks import lordwache as LW
@@ -30,6 +35,7 @@ from selfaware.micro.tasks import lordwache as LW
 LORD = 55
 FERNKAMPF = {22, 23, 70, 72, 74, 76}
 TRUPPE = LW.TRUPPE
+BERGFRIED = 41             # Laufzeit-Bauart BT_STONEKEEP (Bautabelle VillageStudio/lib/gebaeude.json, Bau 61, 7x7)
 BRAND_R = 3                # L178 (21.10.): eigene Einheiten bis 3 Felder neben einem brennenden Gebaeude verlieren Leben
 FLUCHT_WEITE = 30          # eigener Startwert: so weit darf das Fluchtziel hoechstens weg sein (sonst laeuft er durch Feinde)
 RUHE_RUNDEN = 5            # eigener Startwert: so viele Runden ohne Gefahr, bevor er zurueckgeht
@@ -52,9 +58,10 @@ def befehl_fuer(weg, nr, ziel):
 
 
 class Lord:
-    def __init__(self, sp, begehbar=None):
+    def __init__(self, sp, begehbar=None, groesse=None):
         self.sp = sp
         self.begehbar = begehbar     # Funktion(punkte) -> Menge begehbarer Punkte (Lenker: pruefe_begehbar), None = ungeprueft
+        self.groesse = groesse       # Funktion(Bauart) -> Kantenlaenge (Lenker: Bautabelle NACH_TYP); die Gebaeudeliste fuehrt keine Groesse
         self.gesperrt = set()        # Ziele, die das Spiel abgelehnt hat
         self.nr = None
         self.heim = None
@@ -85,15 +92,23 @@ class Lord:
         nur_nahkampf = bool(angreifer) and not fern and not brand and not faellt
         return gruende, nur_nahkampf
 
-    @staticmethod
-    def _flaeche(g):
-        b = int(g.get("groesse") or 3)
+    def _flaeche(self, g):
+        b = int(g.get("groesse") or (self.groesse(g["typ"]) if self.groesse else 3))
         return g["x"], g["y"], b
+
+    def bergfried(self, G):
+        """Mitte unseres Bergfrieds oder None."""
+        k = next((g for g in (G or {}).values() if g.get("besitzer") == self.sp and g.get("typ") == BERGFRIED), None)
+        if k is None:
+            return None
+        x, y, b = self._flaeche(k)
+        return (x + b // 2, y + b // 2)
 
     def kandidaten(self, G):
         """Freie Felder neben eigenen Gebaeuden (je Seite eins, 2 Felder vor der Grundflaeche) und der Heimplatz - nie auf einer
         Grundflaeche (Sandkasten 24.11.: Ziel auf einem Gebaeude -> 'Befehl angenommen 0')."""
-        flaechen = [self._flaeche(g) for g in (G or {}).values()]
+        flaechen = [self._flaeche(g) for g in (G or {}).values()
+                    if not (g.get("besitzer") == self.sp and g.get("typ") == BERGFRIED)]     # oben auf dem Bergfried ist ein Ziel
 
         def frei(p):
             return not any(x <= p[0] < x + b and y <= p[1] < y + b for x, y, b in flaechen)
@@ -158,8 +173,7 @@ class Lord:
             return []
         self.nr, le = lord
         lp = (le["x"], le["y"])
-        if self.heim is None:
-            self.heim = lp
+        self.heim = self.bergfried(G) or self.heim or lp
         aus = []
         alarm = self._pruefen(le, t)
         if alarm:
@@ -190,4 +204,10 @@ class Lord:
                 self._senden(befehl, self.heim, le, t)
                 self.flieht = False
                 aus.append("LORD ZURUECK an seinen Platz %s nach %d ruhigen Runden" % (tuple(self.heim), self.ruhe))
+        elif self.offen is None and schach(self.heim, lp) > 2:
+            # Daniel 20:02 "ein lord sollte auf dem keep bleiben": ohne Gefahr auf den Bergfried (Sandkasten: dort 0 Verlust gegen Nahkampf)
+            if self._senden(befehl, self.heim, le, t):
+                aus.append("LORD AUF SEINEN PLATZ %s (%s)" % (tuple(self.heim), "Bergfried" if self.bergfried(G) else "Startplatz"))
+            else:
+                aus.append("LORD-ZIEL ABGELEHNT: Heimplatz %s (Befehl angenommen 0)" % (tuple(self.heim),))
         return aus
