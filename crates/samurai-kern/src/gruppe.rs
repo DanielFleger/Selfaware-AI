@@ -21,6 +21,8 @@ use crate::haende::{self, Auftrag, Buch, ANGRIFF_EINHEIT, ANGRIFF_GEBAEUDE, DANA
 use crate::welt::Welt;
 
 pub const GRUPPE: i32 = 28;
+/// Kern 162: so viele Takte zwischen zwei Lord-Pruefungen je Gruppe (eigener Startwert gegen Ruckeln; Rechenzeit je Pruefung im Protokoll)
+pub const LORD_PRUEF: i32 = 100;
 const EPS: f64 = 0.001;
 
 /// Kern 127 (Daniel 22.11.2026 17:43 "wie oft habe ich gesagt dass wir sichtlinien messen muessen nicht luftlinie"): die Abstandsformel des Spiels
@@ -1823,6 +1825,8 @@ pub struct Gruppe {
     pub haupt: i32,
     /// Kern 56: nach dem Fall des Hauptziels der Schuetze, den die Gruppe jagt (0 = keiner)
     pub jagd: i32,
+    /// Kern 162: ab diesem Takt prueft die Gruppe wieder, ob sie einen feindlichen Lord toeten kann
+    lord_pruef_ab: i32,
     /// Kern 60: Rueckzugsort (Sammelpunkt beim Losgehen, dort war kein Feuer) und bis wann die Gruppe dort ruht, bevor sie neu sucht
     heim: Option<(i32, i32)>,
     ruhe_bis: i32,
@@ -2053,7 +2057,7 @@ impl Gruppe {
     pub fn neu(werte: Werte, haupt: i32, typ: i32, spieler: i32, auftraggeber: i32) -> Self {
         let basis = (werte.eichung, werte.eichung_steht);
         Gruppe { basis, werte, typ, spieler, auftraggeber, haupt, plan: None, signatur: Vec::new(), plan_orte: HashMap::new(), gesehen: HashMap::new(), sammel_fest: None, mitglieder_gesehen: HashMap::new(), naechst: None, phase: Phase::Sammeln,
-                 gegeben: HashMap::new(), jagd: 0, heim: None, ruhe_bis: -1, welle: None, naeher: HashMap::new(), sammel_fuer: None, kandidaten: HashSet::new(),
+                 gegeben: HashMap::new(), jagd: 0, lord_pruef_ab: 0, heim: None, ruhe_bis: -1, welle: None, naeher: HashMap::new(), sammel_fuer: None, kandidaten: HashSet::new(),
                  am_ziel: false, mitglieder_zahl: 0, vorgaenger_frei: true, wartet_gemeldet: false, welle_start: None, bereit: false, kann_angreifen: false, gelernt: false, testfehler: false, nur: None, ohne: HashSet::new(), truppe: false, erledigt: false, aufgegeben: false, abwehr: false, leben_vorher: HashMap::new(), brand_seit: HashMap::new(), verlust_plan: 0.0, erwartet_wege: 0.0, da_geprueft: None, neu_erzwingen: HashSet::new(), fern_auftrag: HashMap::new(), schaden_gemeldet: HashSet::new(), beschaedigt: HashSet::new(), halt_grund: None, bild: HashMap::new(), laufziele: HashMap::new(), laufziel_quelle: HashMap::new(), plan_gen: 0, kette_cache: None, erzwungen: "", naeher_weg: HashMap::new(), ort_zuletzt: HashMap::new(), naeher_fein: i32::MAX, plan_wege: HashMap::new(), plan_zeiten: Vec::new(), plan_nah: HashMap::new(), figur_seit: HashMap::new(), gefahr_gemeldet: None, gefahr_am_punkt: HashMap::new(), naeher_t: 0, naeher_ort: (0, 0), sperre: HashSet::new() }
     }
 
@@ -3096,6 +3100,43 @@ self.erzwungen = "Welle tot";
                     let (befehle, s) = Self::sicher_warten(&mut self.heim, &mut self.gegeben, &self.werte, &mut r, &alle, tick, &mut log);
                     self.erwartet_wege += s;
                     return (befehle, log);
+                }
+            }
+        }
+        // Kern 162 (Daniel 24.11.2026 22:08 "man kann den lord kille auch ohne den kornespiecher zu zerstören", 22:09 "am ende ist den lord
+        // killen das wichtigste im ganzen spiel weil wir uns dadurch auf die anderen lords konzentrieren und das spiel beenden", 22:13 "das
+        // regelmäßige abfragen kannst du gerne machen solange es nicht zu viel lagged"): Versuch 5 - 134 Assassinen sammelten fuer den
+        // Kornspeicher, der Lord (38.527 Leben, 1 Schleuderer in 25 Feldern) stand nie zur Wahl, weil er nur als Folge NACH dem Hauptziel
+        // geprueft wurde. Jetzt rechnet die Gruppe alle LORD_PRUEF Takte jeden erreichbaren feindlichen Lord mit der vollen Simulation (Weg mit
+        // jedem Schuetzen und seinem Schussfeld, Gegenwehr, Ueberleben) - ohne den Lohnt-Vergleich von folge_danach. Faellt er und lebt die
+        // Gruppe, jagt sie ihn sofort, vor jedem Hauptziel. Die Rechenzeit steht in der Zeile (Messung gegen Ruckeln).
+        if self.werte.lord != 0 && !self.abwehr && tick >= self.lord_pruef_ab && !mitglieder.is_empty() {
+            self.lord_pruef_ab = tick + LORD_PRUEF;
+            let lords: Vec<i32> = lage.schuetzen.iter().filter(|s| s.typ == self.werte.lord && s.erreichbar).map(|s| s.nr).collect();
+            if !lords.is_empty() && !lords.contains(&self.jagd) {
+                let t0 = std::time::Instant::now();
+                let leben: f64 = mitglieder.iter().map(|m| m.2).sum();
+                let mut r = Rechner::neu(karte, &self.werte, &lage, self.spieler);
+                let mut bester: Option<(i32, Plan)> = None;
+                for &nr in &lords {
+                    // der Planer, mit dem die Gruppe jedes Ziel plant: Weg mit Schuetzen und Schussfeldern, Gegenwehr am Ziel, Rest-Leben
+                    if let Some(p) = r.planen_ziel(&mitglieder, Ziel::Einheit(nr)).into_iter().next() {
+                        if p.fall.is_some() && p.rest > 0.0 && bester.as_ref().is_none_or(|(_, b)| p.fall < b.fall) {
+                            bester = Some((nr, p));
+                        }
+                    }
+                }
+                let us = t0.elapsed().as_micros();
+                match bester {
+                    Some((nr, p)) => {
+                        log.push(format!("gruppe tick {}: LORD ZUERST - Lord {} faellt nach {:.0} Takten, Gruppe behaelt {:.0} von {:.0} Leben ({} us)",
+                                         tick, nr, p.fall.unwrap_or(0.0), p.rest, leben, us));
+                        self.jagd = nr;
+                        self.ruhe_bis = -1;
+                        self.signatur.clear();
+                    }
+                    None => log.push(format!("gruppe tick {}: Lord-Pruefung: in keinem Plan faellt einer von {} Lords und die Gruppe lebt ({} Mitglieder, {} us)",
+                                             tick, lords.len(), mitglieder.len(), us)),
                 }
             }
         }
@@ -4787,6 +4828,31 @@ mod tests {
         };
         assert!(folge(&ohne).is_some(), "ohne Gegenwehr haette der Plan den Lord angegriffen (wie im Lauf)");
         assert_eq!(folge(&mit), None, "mit Gegenwehr ist das Selbstmord");
+    }
+
+    #[test]
+    fn lord_zuerst_vor_dem_kornspeicher_kern162() {
+        // Versuch 5 (24.11.2026): 134 Assassinen sammelten fuer den Kornspeicher, der Lord (38.527 Leben, 1 Schleuderer) stand nie zur Wahl;
+        // Daniel 22:08 "man kann den lord kille auch ohne den kornespiecher zu zerstören"
+        let text = werte_text() + "lord 55
+dps_gegen 55 26.75
+gegenwehr 55 150
+";
+        let karte = Test { geb: HashMap::new(), wand: HashSet::new() };
+        let mut welt = Welt::neu();
+        welt.einheiten = (0..7).map(|i| speer(10 + i, 100 + i, 100)).collect();
+        welt.einheiten.push(Einheit { nr: 3, besitzer: 1, typ: 55, x: 130, y: 100, leben: 2000, zustand: 1, ..Default::default() });
+        welt.gebaeude = vec![Gebaeude { nr: 7, besitzer: 1, typ: 19, x: 200, y: 200, leben: 300, ..Default::default() }];
+        let mut g = Gruppe::neu(Werte::lesen(&text).unwrap(), 7, 24, 2, 5);
+        let (_, log) = g.takt(&welt, &karte, 1);
+        assert_eq!(g.jagd, 3, "schwacher Lord: sofort jagen, vor dem Kornspeicher {:?}", log);
+        assert!(log.iter().any(|z| z.contains("LORD ZUERST")), "{:?}", log);
+        // Gegenprobe (Lauf Rotkaeppchen 18.11.): Lord mit 150.000 Leben und Gegenwehr 150 - die 7 Speertraeger fielen vorher -> kein Lord-Ziel
+        welt.einheiten.last_mut().unwrap().leben = 150000;
+        let mut g2 = Gruppe::neu(Werte::lesen(&text).unwrap(), 7, 24, 2, 5);
+        let (_, log2) = g2.takt(&welt, &karte, 1);
+        assert_ne!(g2.jagd, 3, "{:?}", log2);
+        assert!(log2.iter().any(|z| z.contains("Lord-Pruefung")), "die Pruefung laeuft und sagt, warum nicht: {:?}", log2);
     }
 
     #[test]

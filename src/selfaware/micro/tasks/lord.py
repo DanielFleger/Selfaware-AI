@@ -24,10 +24,11 @@ ab (setDestinationForUnit: "Befehl angenommen 0"; Gegenprobe Holzfaellerhuette: 
 nur auf freien Feldern NEBEN eigenen Gebaeuden (nie auf einer Grundflaeche), begehbar laut Karte, und jede Ablehnung sofort laut melden,
 das Ziel sperren und in derselben Runde das naechste nehmen.
 
-SANDKASTEN 24.11.2026 21:02 (tools/experiments/bergfried_messen.py, 1 Lauf): alle 49 Felder des Bergfrieds (Bau 61, 7x7) nimmt das Spiel
-als Ziel an; der Lord oben in der Mitte verlor gegen 5 feindliche Speertraeger in 1.000 Takten 0 Leben, auf freiem Boden 31.200. Darum
-(Daniel 20:02 "ein lord sollte auf dem keep bleiben"): Heimplatz = Mitte des eigenen Bergfrieds, ohne Gefahr geht er dorthin; der
-Bergfried zaehlt als Fluchtort. Gegen Schuetzen ist der Schutz NICHT gemessen.
+Daniel 20:02 "ein lord sollte auf dem keep bleiben": Heimplatz = Mitte des eigenen Bergfrieds, ohne Gefahr geht er dorthin.
+WIDERRUFEN 24.11.2026 22:07: die Sandkasten-Messung 21:02 (bergfried_messen.py: oben 0 Verlust gegen 5 Speertraeger, am Boden 31.200) war ein
+Messfehler - der per Befehl gesetzte Bergfried hatte keinen funktionierenden Zugang. Daniel 22:07: "der Keep ist aber IMMER erreichbar wenn
+man sich den weg dazu macht weil es einen extra eingang vorne hat"; Gegenprobe im Spiel 22:08: wegtest Assassine 27 -> Lord auf dem Bergfried
+(262,143) erreichbar (1111). Der Bergfried ist also KEIN gemessener Schutz; die Flucht entscheidet allein die Gefahrenrechnung.
 """
 
 from selfaware.micro.tasks import lordwache as LW
