@@ -80,6 +80,27 @@ def free_spots(typ, cx, cy, folder, radius=25):
     return sorted(spots, key=lambda q: (q[0] - cx) ** 2 + (q[1] - cy) ** 2)
 
 
+def free_tiles(mapper, cx, cy, folder, radius=20):
+    """Like free_spots, but for a placement without building type (pitch ditch, mapper 99): logik command platzkarte directly."""
+    from selfaware.game.ucp.befehl import LOG
+    target = os.path.join(folder, "platzkarte_mapper_%d.txt" % mapper)
+    size0 = os.path.getsize(LOG)
+    shc.senden([{"player": SP, "platzkarte": {"spieler": SP, "mapper": mapper, "groesse": 1,
+                                              "x0": cx - radius, "y0": cy - radius, "x1": cx + radius, "y1": cy + radius}}], 0.5)
+    for _ in range(300):
+        with io.open(LOG, encoding="utf-8", errors="replace") as f:
+            f.seek(size0)
+            if "PLATZKARTE" in f.read():
+                break
+        time.sleep(1.0)
+    shutil.copy(os.path.join(B.ABZUG, "platzkarte.txt"), target)
+    z = io.open(target, encoding="utf-8").read().splitlines()
+    head = dict(t.split("=") for t in z[0].split())
+    x0, y0 = int(head["x0"]), int(head["y0"])
+    spots = [(x0 + i, y0 + j) for j, row in enumerate(z[1:]) for i, c in enumerate(row) if c == "+"]
+    return sorted(spots, key=lambda q: (q[0] - cx) ** 2 + (q[1] - cy) ** 2)
+
+
 def build(typ, mapper, size, spots):
     soll = drehwert(mapper)  # B-144
     before = {g["nr"] for g in buildings() if g.get("besitzer") == SP and g["typ"] == typ}
@@ -119,7 +140,7 @@ def main(folder):
     shc.ansicht_als(SP)
     for adr, val in ((0x0191DE10 + SP * 4, 1), (0x0115BDF8 + SP * 0x39F4 + 0x2300, 0), (0x0191DE7C + SP * 4, 0)):
         shc.senden([{"poke": adr, "wert": val}], 1.0)
-    print(B.sende({"kern": {"laden": "samurai_kern_177.dll"}}, 3.0, "KERN"), flush=True)
+    print(B.sende({"kern": {"laden": "samurai_kern_178.dll"}}, 3.0, "KERN"), flush=True)
     time.sleep(1.0)
     log = io.open(B.LOG, encoding="utf-8", errors="replace").read()
     hooks = [z for z in log.splitlines() if "KERN goods:" in z]
@@ -148,10 +169,13 @@ def main(folder):
         bar_nr, bar_at = build(BARRACKS, 87, 5, free_spots(BARRACKS, keep["x"], keep["y"], folder))
         arm_nr, arm_at = build(ARMORY, 81, 4, free_spots(ARMORY, keep["x"], keep["y"], folder))
         command(38, [0, SPEAR])
-        run_ticks(10)
+        run_ticks(50)                                   # Lauf 1b: the spear was still there - give the barracks time
+        army_before = s32(shc.lesen([(PD + 0x53C, 1)])[PD + 0x53C][0])
         if bar_nr:
             shc.senden([{"player": SP, "werbe": {"typ": 24, "gebaeude": bar_nr}}], 1.0)
-        return {"barracks": [bar_nr, bar_at], "armory": [arm_nr, arm_at]}
+        run_ticks(30)
+        army_after = s32(shc.lesen([(PD + 0x53C, 1)])[PD + 0x53C][0])
+        return {"barracks": [bar_nr, bar_at], "armory": [arm_nr, arm_at], "army_before_after": [army_before, army_after]}
 
     step("barracks_weapons_spearman", 150, barracks_and_spear)
     hovels = [g for g in own if g["typ"] == HOVEL]
@@ -172,27 +196,36 @@ def main(folder):
     def wall_and_pitch():
         if not keep:
             return {"skipped": "no keep found"}
-        command(38, [0, PITCH])  # Lauf 1: no pitch in stock, the ditch was never built
+        command(38, [0, PITCH])  # Lauf 1: no pitch in stock
         run_ticks(10)
         x, y = keep["x"] + 20, keep["y"] + 20
+        before = stock()
         command(25, [x, y, x + 2, y, 25, 3])
         run_ticks(20)
-        command(25, [x, y + 3, x + 2, y + 3, 99, 3])
-        return {"wall_from": (x, y), "pitch_from": (x, y + 3), "pitch_stock": stock()[PITCH]}
+        after_wall = stock()
+        # Lauf 1b: a pitch ditch is placed tile by tile through the building placement (mapper 99, isBuildingPlacementAllowedAtTile),
+        # not through ClickPlaceWall - command 28 on three tiles the game itself checked
+        soll = drehwert(99)  # B-144
+        tiles = free_tiles(99, keep["x"], keep["y"] + 20, folder)[:3]
+        for tx, ty in tiles:
+            shc.senden([{"player": SP, "baue": {"mapper": 99, "x": tx, "y": ty, "groesse": 1, "richtung": soll}}], 1.0)
+            run_ticks(5)
+        after_pitch = stock()
+        return {"wall_from": (x, y), "wall_stone_partial": [before[STONE], after_wall[STONE], before[5], after_wall[5]],
+                "pitch_tiles": tiles, "pitch_partial": [after_wall[PITCH], after_pitch[PITCH], after_wall[8], after_pitch[8]]}
 
     step("build_wall_and_pitch", 60, wall_and_pitch)
 
-    def eraser():
-        if not keep:
-            return {"skipped": "no keep found"}
-        x, y = keep["x"] + 20, keep["y"] + 20
-        a, b = tile(x, y), tile(x, y + 3)
-        command(41, [a, 100])
+    def refund_path():
+        # DestroyWallOrPitch (76): P0 count, P1 amount (sent by the caller), P2 0 = stone, P3 3 wall / 4 pitch. The tile list is
+        # filled by the user interface while dragging - not known yet (Abreissen.md). With count 0 only the refund path runs:
+        # it tests the reason, not a real demolition (marked as such).
+        command(76, [0, 4, 0, 3])
         run_ticks(10)
-        command(41, [b, 100])
-        return {"tiles": [(x, y, a), (x, y + 3, b)]}
+        command(76, [0, 4, 0, 4])
+        return {"test": "refund path only, 0 tiles", "expect": "in_demolish_wall=4 stone, in_demolish_pitch=1 pitch"}
 
-    step("eraser_wall_and_pitch", 60, eraser)
+    step("refund_path_wall_and_pitch", 60, refund_path)
     def taxes():
         before = s32(shc.lesen([(TAXES, 1)])[TAXES][0])
         command(34, [min(11, max(before, 3) + 2)])

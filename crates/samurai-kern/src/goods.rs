@@ -36,6 +36,11 @@ pub const WOOD: usize = 2;
 pub const STONE: usize = 4;
 pub const IRON: usize = 6;
 pub const PITCH: usize = 7;
+/// Kern 178 (Daniel 14:58 "mit bruchsteinen oder bruchpechen"): RT_PARTIALSTONE / RT_PARTIALPITCH - the remainders of wall and
+/// pitch costs. They live in the player total like gold, so they are counted from there, not from the stores.
+pub const PARTIAL_STONE: usize = 5;
+pub const PARTIAL_PITCH: usize = 8;
+pub const FROM_TOTALS: [usize; 3] = [GOLD, PARTIAL_STONE, PARTIAL_PITCH];
 
 // Memory (same building fields as welt.rs: OpenSHC Building.hpp offset + 0x14 head)
 const BUILDINGS: usize = 0x00F9_8520;
@@ -242,6 +247,13 @@ pub struct Ledger {
     pub invalid_samples: Vec<Event>,
     /// Kern 177: a delivery hidden by a reported removal of the same ware in the same tick (Lauf 1: 6 apples)
     pub hidden_in: [[i64; WARES]; PLAYERS],
+    /// Kern 178: calls of the game that move nothing (ware 0 or amount 0, Lauf 1b: 135 from euroRecruit and the wall cost),
+    /// counted per player and caller instead of as invalid
+    pub empty_calls: BTreeMap<(usize, Reason), u64>,
+    /// Kern 178: previous player totals of the partial wares (stone, pitch)
+    prev_partial: [[i32; 2]; PLAYERS],
+    /// Kern 178: a store held a partial ware - then it would be counted twice; must stay false
+    pub partial_in_store: bool,
     pub events: u64,
     /// Kern 176: gold changes reported by the gold hooks this tick: (player, reason, signed change)
     gold_pending: Vec<(usize, Reason, i64)>,
@@ -278,6 +290,9 @@ impl Ledger {
             invalid_events: 0,
             invalid_samples: Vec::new(),
             hidden_in: [[0; WARES]; PLAYERS],
+            empty_calls: BTreeMap::new(),
+            prev_partial: [[0; 2]; PLAYERS],
+            partial_in_store: false,
             events: 0,
             gold_pending: Vec::new(),
             table_start: [Table::ZERO; PLAYERS],
@@ -302,9 +317,13 @@ impl Ledger {
     /// Kern 176: split one player's gold change of this tick: first the gold hooks (exact, signed), then the detour reports of
     /// processResourceGain/Loss with ware gold (e.g. a demolition refund), the rest is unknown. brought_in / taken_out are the
     /// sums of the positive and negative parts, so the stock stays start + in - out.
-    fn gold_tick(&mut self, p: usize, change: i64) {
-        let mut parts: Vec<(Reason, i64)> = self.gold_pending.iter().filter(|(q, _, _)| *q == p).map(|&(_, r, d)| (r, d)).collect();
-        for (e, r) in self.pending.iter().filter(|(e, _)| e.player as usize == p && e.ware as usize == GOLD) {
+    fn total_tick(&mut self, p: usize, w: usize, change: i64) {
+        let mut parts: Vec<(Reason, i64)> = if w == GOLD {
+            self.gold_pending.iter().filter(|(q, _, _)| *q == p).map(|&(_, r, d)| (r, d)).collect()
+        } else {
+            Vec::new()
+        };
+        for (e, r) in self.pending.iter().filter(|(e, _)| e.player as usize == p && e.ware as usize == w) {
             parts.push((*r, if e.into_store { e.amount as i64 } else { -(e.amount as i64) }));
         }
         let explained: i64 = parts.iter().map(|&(_, d)| d).sum();
@@ -312,12 +331,12 @@ impl Ledger {
             parts.push((Reason::Unknown, change - explained));
         }
         for (r, d) in parts {
-            let f = &mut self.flows[p][GOLD];
+            let f = &mut self.flows[p][w];
             if d > 0 {
-                self.in_by[p][GOLD][r as usize] += d;
+                self.in_by[p][w][r as usize] += d;
                 f.brought_in += d;
             } else if d < 0 {
-                self.out_by[p][GOLD][r as usize] += -d;
+                self.out_by[p][w][r as usize] += -d;
                 f.taken_out += -d;
             }
         }
@@ -326,6 +345,10 @@ impl Ledger {
     /// One detour report. Returns the reason index, -1 for impossible values, -2 for a probe call (counts nothing).
     pub fn event(&mut self, e: Event) -> i32 {
         self.events += 1;
+        if (0..PLAYERS as i32).contains(&e.player) && (e.ware == 0 || e.amount == 0) && (0..WARES as i32).contains(&e.ware) && e.amount >= 0 {
+            *self.empty_calls.entry((e.player as usize, reason_of(e.ret))).or_insert(0) += 1;
+            return -3;
+        }
         if !(0..PLAYERS as i32).contains(&e.player) || !(1..WARES as i32).contains(&e.ware) || !(1..=100_000).contains(&e.amount) {
             self.invalid_events += 1;
             if self.invalid_samples.len() < 20 {
@@ -404,6 +427,9 @@ impl Ledger {
         let mut current: BTreeMap<(i32, i32), Store> = BTreeMap::new();
         for s in stores.iter().filter(|s| is_store(s.kind) && in_mask(s.player, mask)) {
             current.insert((s.nr, s.uid), *s);
+            if s.goods[PARTIAL_STONE] != 0 || s.goods[PARTIAL_PITCH] != 0 {
+                self.partial_in_store = true;
+            }
         }
         // baseline for players counted for the first time: their current stock is the start, not "brought in"
         let newcomers = mask & !self.started & ((1u32 << PLAYERS) - 1);
@@ -416,6 +442,10 @@ impl Ledger {
                 }
                 self.start[p][GOLD] = totals[p][GOLD];
                 self.prev_gold[p] = totals[p][GOLD];
+                for (i, &w) in [PARTIAL_STONE, PARTIAL_PITCH].iter().enumerate() {
+                    self.start[p][w] = totals[p][w];
+                    self.prev_partial[p][i] = totals[p][w];
+                }
                 self.table_start[p] = table[p];
             }
         }
@@ -429,7 +459,7 @@ impl Ledger {
             match prev.get(key) {
                 Some(old) if old.player == s.player => {
                     if counted(s.player) {
-                        for w in 0..WARES {
+                        for w in (0..WARES).filter(|&w| w != PARTIAL_STONE && w != PARTIAL_PITCH) {
                             let d = s.goods[w] as i64 - old.goods[w] as i64;
                             self.add(s.player, w, d);
                             if d > 0 {
@@ -475,7 +505,12 @@ impl Ledger {
         for p in 0..PLAYERS {
             if self.started & (1u32 << p) != 0 && mask & (1u32 << p) != 0 {
                 let d = totals[p][GOLD] as i64 - self.prev_gold[p] as i64;
-                self.gold_tick(p, d);
+                self.total_tick(p, GOLD, d);
+                for (i, &w) in [PARTIAL_STONE, PARTIAL_PITCH].iter().enumerate() {
+                    let dp = totals[p][w] as i64 - self.prev_partial[p][i] as i64;
+                    self.total_tick(p, w, dp);
+                    self.prev_partial[p][i] = totals[p][w];
+                }
                 self.prev_gold[p] = totals[p][GOLD];
             }
         }
@@ -484,7 +519,7 @@ impl Ledger {
             if started & (1u32 << p) == 0 || mask & (1u32 << p) == 0 {
                 continue;
             }
-            for w in (1..WARES).filter(|&w| w != GOLD) {
+            for w in (1..WARES).filter(|&w| !FROM_TOTALS.contains(&w)) {
                 let before: i64 = prev.values().filter(|s| s.player as usize == p).map(|s| s.goods[w] as i64).sum();
                 self.attribute(p, w, true, tick_in[p][w], Reason::Worker, before);
                 self.attribute(p, w, false, tick_out[p][w], Reason::Worker, before);
@@ -497,7 +532,7 @@ impl Ledger {
             if mask & (1u32 << p) == 0 {
                 continue;
             }
-            for w in (1..WARES).filter(|&w| w != GOLD) {
+            for w in (1..WARES).filter(|&w| !FROM_TOTALS.contains(&w)) {
                 let sum: i32 = current.values().filter(|s| s.player as usize == p).map(|s| s.goods[w]).sum();
                 if sum != totals[p][w] {
                     self.mismatch_ticks[p] += 1;
@@ -568,6 +603,9 @@ impl Ledger {
         }
         let samples: Vec<String> = self.invalid_samples.iter()
             .map(|e| format!("{}:{}:{}:{}:0x{:08X}", if e.into_store { "in" } else { "out" }, e.player, e.ware, e.amount, e.ret)).collect();
+        let empty: Vec<String> = self.empty_calls.iter().map(|((p, r), n)| format!("{}:{}:{}", p, r.key(), n)).collect();
+        out.push_str(&format!("empty_calls tick={} {} partial_in_store={}\n", tick,
+                              if empty.is_empty() { "-".to_string() } else { empty.join(",") }, self.partial_in_store));
         out.push_str(&format!("invalid_samples tick={} {}\n", tick, if samples.is_empty() { "-".to_string() } else { samples.join(",") }));
         out.push_str(&format!("events tick={} total={} invalid={} unknown_callers={}\n", tick, self.events, self.invalid_events,
                               if self.unknown_callers.is_empty() { "-".to_string() } else {
@@ -864,6 +902,35 @@ mod tests {
     }
 
     #[test]
+    fn empty_calls_are_counted_apart_from_invalid_ones() {
+        let mut l = Ledger::new();
+        assert_eq!(l.event(ev(false, 1, 0, 1, 0x0052_EB9C)), -3); // euroRecruit, unit without armour
+        assert_eq!(l.event(ev(false, 2, 4, 0, 0x0041_C216)), -3); // wall cost 0
+        assert_eq!(l.event(ev(true, 1, 30, 2, 0x0046_5E90)), -1); // a real error stays invalid
+        assert_eq!(l.empty_calls.get(&(1, Reason::Recruit)), Some(&1));
+        assert_eq!(l.empty_calls.get(&(2, Reason::BuildWall)), Some(&1));
+        assert_eq!(l.invalid_events, 1);
+    }
+
+    #[test]
+    fn partial_stone_and_pitch_come_from_the_player_total() {
+        let mut l = Ledger::new();
+        let m = 1 << 1;
+        let s = [store(1, 5, 50, STOCKPILE, &[(STONE, 10)])];
+        let mut t = totals_of(&s, [0; PLAYERS]);
+        t[1][PARTIAL_STONE] = 1;
+        l.observe(1, m, &s, &t, &[Table::ZERO; PLAYERS]);
+        t[1][PARTIAL_STONE] = 3;
+        t[1][PARTIAL_PITCH] = 2;
+        l.observe(2, m, &s, &t, &[Table::ZERO; PLAYERS]);
+        assert_eq!(l.start[1][PARTIAL_STONE], 1);
+        assert_eq!(l.flows[1][PARTIAL_STONE].brought_in, 2);
+        assert_eq!(l.flows[1][PARTIAL_PITCH].brought_in, 2);
+        assert_eq!(l.mismatch_ticks[1], 0); // partial wares are not compared with the stores
+        assert!(!l.partial_in_store);
+    }
+
+    #[test]
     fn a_delivery_hidden_by_a_meal_in_the_same_tick_is_found() {
         // Kern 177 (Lauf 1: food 111 against 117): 1 apple delivered and 1 eaten in the same tick - the store does not change
         let mut l = Ledger::new();
@@ -898,12 +965,13 @@ mod tests {
         let s = [store(1, 5, 50, STOCKPILE, &[(WOOD, 3)])];
         let mut t = totals_of(&s, [0; PLAYERS]);
         t[1][0] = 1; // the game's counter in currentResources[0]
+        // (Kern 178: ware 0 with an amount is an empty call, not invalid - see empty_calls_are_counted_apart_from_invalid_ones)
         l.observe(1, m, &s, &t, &[Table::ZERO; PLAYERS]);
         l.observe(2, m, &s, &t, &[Table::ZERO; PLAYERS]);
         assert_eq!(l.mismatch_ticks[1], 0);
-        l.event(ev(true, 1, 0, 3, 0x0042_1D80));
+        l.event(ev(true, 1, 31, 3, 0x0042_1D80));
         assert_eq!(l.invalid_samples.len(), 1);
-        assert!(l.report(2, m).contains("invalid_samples tick=2 in:1:0:3:0x00421D80"));
+        assert!(l.report(2, m).contains("invalid_samples tick=2 in:1:31:3:0x00421D80"));
     }
 
     #[test]
