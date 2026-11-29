@@ -35,6 +35,12 @@ def sell_amount(stock):
     return 5 if stock < 50 else 10 if stock < 100 else 20 if stock < 200 else 50
 
 
+# Start delay of every new farmer. Tried 29.11.2026 23:5x on the runs kombiniert 507, 20 farms 614, 40 farms 768 (the game's first
+# harvests come later than food_model gives: food 21 vs 48 at tick 3200). It did NOT hold: the best fit (1600) put the 10-farm
+# run at 438 instead of 507. Kept at 0 until the first harvest is measured in the game.
+START_DELAY = 0  # time: 0 = rules of food_model only; the fit on the three economy runs sets the real value
+
+
 def arrivals(n, hovel_ticks, end=M.END):
     """Tick each of the first n peasants arrives: every ARRIVAL ticks while there is room; with no room the clock waits."""
     out, t = [], 0
@@ -43,7 +49,7 @@ def arrivals(n, hovel_ticks, end=M.END):
         room_from = 0 if k <= KEEP_ROOM else (hovel_ticks[(k - KEEP_ROOM - 1) // HOVEL_ROOM]
                                              if (k - KEEP_ROOM - 1) // HOVEL_ROOM < len(hovel_ticks) else end)
         t = max(t, room_from)
-        out.append(t)
+        out.append(t + START_DELAY)
     return out
 
 
