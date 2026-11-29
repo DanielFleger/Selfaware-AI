@@ -24,6 +24,7 @@ import time
 from selfaware.game.ucp import shc
 from selfaware.game.ucp.drehwert import drehwert
 from selfaware.tools.experiments import wall_rows_castle_builder as W
+from selfaware.tools.experiments.apple_tree_probe import trees
 
 SP = 1
 TEMPO_TOP = 1000
@@ -130,6 +131,9 @@ def main(folder, row="7"):
     note(step="result", ticks=ticks, wall_s=round(total, 1), running_s=round(running, 1),
          ticks_per_s_running=round(ticks / running, 1) if running else None, year0=year0,
          food_produced=shc.lesen([(FOOD_PRODUCED, 1)])[FOOD_PRODUCED][0])
+    # Plan step 1 (Daniel 20:55): every living tree at the end - rng1 is fixed at planting, so two runs of the same plan can be
+    # compared tree by tree (same rng1 = same random draw).
+    io.open(os.path.join(folder, "trees_end.json"), "w", encoding="utf-8").write(json.dumps(trees(), indent=1))
     return 0
 
 

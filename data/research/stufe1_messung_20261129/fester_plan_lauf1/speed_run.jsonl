@@ -1,0 +1,35 @@
+{"step": "start", "state": {"antwortet": true, "ansicht": 14, "text": "Partie laeuft (angehalten)", "gameover": 0, "pause": 1, "tick": 0}, "time": "20:56:31"}
+{"step": "tempo", "answer": "[selfaware-runtime]: TEMPO: 100 -> 1000 (Ticks je Sekunde = Tempowert).", "time": "20:56:31"}
+{"step": "ordered", "buildings": [["granary", [190, 336]], ["market", [200, 336]], ["apple_farm", [186, 322]], ["apple_farm", [198, 322]], ["apple_farm", [186, 310]], ["apple_farm", [174, 322]], ["apple_farm", [198, 310]], ["apple_farm", [210, 322]], ["apple_farm", [186, 298]], ["apple_farm", [174, 310]], ["apple_farm", [162, 322]], ["apple_farm", [198, 298]]], "time": "20:56:32"}
+{"step": "month", "tick": 800, "year": 1181, "month": 1, "food_produced": 0, "popularity": "10000", "people": "4", "apples": "20", "gold": "0", "farms": 10, "granaries": 1, "markets": 1, "time": "20:56:34"}
+{"step": "month", "tick": 1600, "year": 1181, "month": 2, "food_produced": 0, "popularity": "10000", "people": "8", "apples": "19", "gold": "0", "farms": 10, "granaries": 1, "markets": 1, "time": "20:56:36"}
+{"step": "month", "tick": 2400, "year": 1181, "month": 3, "food_produced": 9, "popularity": "10000", "people": "10", "apples": "27", "gold": "0", "farms": 10, "granaries": 1, "markets": 1, "time": "20:56:37"}
+{"step": "month", "tick": 3200, "year": 1181, "month": 4, "food_produced": 12, "popularity": "10000", "people": "10", "apples": "28", "gold": "0", "farms": 10, "granaries": 1, "markets": 1, "time": "20:56:39"}
+{"step": "month", "tick": 4000, "year": 1181, "month": 5, "food_produced": 24, "popularity": "10000", "people": "10", "apples": "39", "gold": "0", "farms": 10, "granaries": 1, "markets": 1, "time": "20:56:40"}
+{"step": "month", "tick": 4800, "year": 1181, "month": 6, "food_produced": 42, "popularity": "10000", "people": "10", "apples": "55", "gold": "0", "farms": 10, "granaries": 1, "markets": 1, "time": "20:56:42"}
+{"step": "month", "tick": 5600, "year": 1181, "month": 7, "food_produced": 42, "popularity": "10000", "people": "10", "apples": "54", "gold": "0", "farms": 10, "granaries": 1, "markets": 1, "time": "20:56:43"}
+{"step": "month", "tick": 6400, "year": 1181, "month": 8, "food_produced": 66, "popularity": "10000", "people": "10", "apples": "76", "gold": "0", "farms": 10, "granaries": 1, "markets": 1, "time": "20:56:45"}
+{"step": "month", "tick": 7200, "year": 1181, "month": 9, "food_produced": 72, "popularity": "10000", "people": "10", "apples": "80", "gold": "0", "farms": 10, "granaries": 1, "markets": 1, "time": "20:56:46"}
+{"step": "month", "tick": 8000, "year": 1181, "month": 10, "food_produced": 72, "popularity": "10000", "people": "10", "apples": "79", "gold": "0", "farms": 10, "granaries": 1, "markets": 1, "time": "20:56:48"}
+{"step": "month", "tick": 8800, "year": 1181, "month": 11, "food_produced": 102, "popularity": "10000", "people": "10", "apples": "107", "gold": "0", "farms": 10, "granaries": 1, "markets": 1, "time": "20:56:50"}
+{"step": "sell", "apples": 107, "clicks": 1, "expected_after": 87, "time": "20:56:50"}
+{"step": "month", "tick": 9600, "year": 1182, "month": 0, "food_produced": 102, "popularity": "10000", "people": "10", "apples": "86", "gold": "60", "farms": 10, "granaries": 1, "markets": 1, "time": "20:56:51"}
+{"step": "month", "tick": 10400, "year": 1182, "month": 1, "food_produced": 125, "popularity": "10000", "people": "10", "apples": "107", "gold": "60", "farms": 10, "granaries": 1, "markets": 1, "time": "20:56:53"}
+{"step": "sell", "apples": 107, "clicks": 1, "expected_after": 87, "time": "20:56:53"}
+{"step": "month", "tick": 11200, "year": 1182, "month": 2, "food_produced": 132, "popularity": "10000", "people": "10", "apples": "92", "gold": "120", "farms": 10, "granaries": 1, "markets": 1, "time": "20:56:55"}
+{"step": "month", "tick": 12000, "year": 1182, "month": 3, "food_produced": 132, "popularity": "10000", "people": "10", "apples": "91", "gold": "120", "farms": 10, "granaries": 1, "markets": 1, "time": "20:56:57"}
+{"step": "month", "tick": 12800, "year": 1182, "month": 4, "food_produced": 162, "popularity": "10000", "people": "10", "apples": "119", "gold": "120", "farms": 10, "granaries": 1, "markets": 1, "time": "20:56:58"}
+{"step": "sell", "apples": 119, "clicks": 1, "expected_after": 99, "time": "20:56:58"}
+{"step": "month", "tick": 13600, "year": 1182, "month": 5, "food_produced": 162, "popularity": "10000", "people": "10", "apples": "98", "gold": "180", "farms": 10, "granaries": 1, "markets": 1, "time": "20:57:00"}
+{"step": "month", "tick": 14400, "year": 1182, "month": 6, "food_produced": 174, "popularity": "10000", "people": "10", "apples": "108", "gold": "180", "farms": 10, "granaries": 1, "markets": 1, "time": "20:57:01"}
+{"step": "sell", "apples": 108, "clicks": 1, "expected_after": 88, "time": "20:57:01"}
+{"step": "month", "tick": 15200, "year": 1182, "month": 7, "food_produced": 192, "popularity": "10000", "people": "10", "apples": "104", "gold": "240", "farms": 10, "granaries": 1, "markets": 1, "time": "20:57:03"}
+{"step": "sell", "apples": 104, "clicks": 1, "expected_after": 84, "time": "20:57:03"}
+{"step": "month", "tick": 16000, "year": 1182, "month": 8, "food_produced": 192, "popularity": "10000", "people": "10", "apples": "83", "gold": "300", "farms": 10, "granaries": 1, "markets": 1, "time": "20:57:05"}
+{"step": "month", "tick": 16800, "year": 1182, "month": 9, "food_produced": 216, "popularity": "10000", "people": "10", "apples": "105", "gold": "300", "farms": 10, "granaries": 1, "markets": 1, "time": "20:57:06"}
+{"step": "sell", "apples": 105, "clicks": 1, "expected_after": 85, "time": "20:57:06"}
+{"step": "month", "tick": 17600, "year": 1182, "month": 10, "food_produced": 222, "popularity": "10000", "people": "10", "apples": "90", "gold": "360", "farms": 10, "granaries": 1, "markets": 1, "time": "20:57:08"}
+{"step": "month", "tick": 18400, "year": 1182, "month": 11, "food_produced": 225, "popularity": "10000", "people": "10", "apples": "91", "gold": "360", "farms": 10, "granaries": 1, "markets": 1, "time": "20:57:09"}
+{"step": "month", "tick": 19200, "year": 1183, "month": 0, "food_produced": 252, "popularity": "10000", "people": "10", "apples": "116", "gold": "360", "farms": 10, "granaries": 1, "markets": 1, "time": "20:57:11"}
+{"step": "sell", "apples": 116, "clicks": 1, "expected_after": 96, "time": "20:57:11"}
+{"step": "result", "ticks": 19200, "wall_s": 39.3, "running_s": 35.5, "ticks_per_s_running": 540.7, "year0": 1181, "food_produced": 252, "time": "20:57:11"}
