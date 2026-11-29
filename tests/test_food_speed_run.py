@@ -17,3 +17,20 @@ def test_ten_farm_spots_exist_inside_the_map():
     spots = F.farm_spots()
     assert len(spots) >= 10
     assert all(abs(y + 9 - 199) + 6 <= x <= 399 - abs(y - 200) - 16 for x, y in spots)
+
+
+def test_far_spots_are_inside_the_map_and_farthest_first():
+    # Daniel 21:01 "Ja, vier Pläne": the far extreme takes the 10 spots farthest from the granary (190, 336)
+    spots = F.far_farm_spots()
+    assert len(spots) >= 10
+    assert all(abs(y + 9 - 199) + 6 <= x <= 399 - abs(y - 200) - 16 for x, y in spots)
+    dist = [abs(x - 190) + abs(y - 336) for x, y in spots]
+    assert dist == sorted(dist, reverse=True)
+    near = [abs(x - 190) + abs(y - 336) for x, y in F.farm_spots()[:10]]
+    assert min(dist[:10]) > max(near)
+
+
+def test_far_spots_do_not_overlap():
+    # farms are 10 x 10; the grid step 12 keeps every pair apart
+    spots = F.far_farm_spots()[:10]
+    assert all(abs(a[0] - b[0]) >= 10 or abs(a[1] - b[1]) >= 10 for i, a in enumerate(spots) for b in spots[i + 1:])

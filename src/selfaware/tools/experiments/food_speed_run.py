@@ -12,7 +12,12 @@ Not the learning AI: a fixed simple plan (granary, market, 10 apple farms, all a
   above 100 (Daniel 19:37; command 38 [1, ware], market probe 29.11.).
 - Clock: wall time from the first unpause to the end, and ticks per second while running.
 
-Call: SHC_INSTANZ=team-liga PYTHONPATH=src python -m selfaware.tools.experiments.food_speed_run <folder> [map_row]
+Plan variants (Daniel 21:01 "Ja, vier Pläne" - the spread of the score between extreme plans):
+- order "near" (default, the 20:29 plan) or "far": the 10 farm spots farthest from the granary on the whole map.
+- stagger 0 (default): all farms ordered before the first tick; stagger 1: the first farm at tick 0, then one more farm at each
+  monthly hold (one calendar month = the game's own unit, 800 ticks measured) - an extreme probe, not a guess at the best plan.
+
+Call: SHC_INSTANZ=team-liga PYTHONPATH=src python -m selfaware.tools.experiments.food_speed_run <folder> [map_row] [order] [stagger]
 """
 
 import io
@@ -54,6 +59,17 @@ def farm_spots():
     return sorted(spots, key=lambda p: abs(p[0] - 190) + abs(p[1] - 336))
 
 
+def far_farm_spots():
+    """Grid spots over the whole map (same step and margins as farm_spots), farthest from the granary first."""
+    spots = []
+    for y in range(10, 390, 12):
+        for x in range(0, 400, 12):
+            lo, hi = abs(y + 9 - 199) + 6, 399 - abs(y - 200) - 16
+            if lo <= x <= hi:
+                spots.append((x, y))
+    return sorted(spots, key=lambda p: -(abs(p[0] - 190) + abs(p[1] - 336)))
+
+
 def sell_amount(stock):
     """One sell click (getSellResourceAmount 0x00458940, measured 82/82 at 16:58): 0-4 all, 5-49 -> 5, 50-99 -> 10,
     100-199 -> 20, 200+ -> 50."""
@@ -78,7 +94,7 @@ def wait_for_hold(log_size):
         time.sleep(0.05)  # time: log read rate only; the game holds itself, so this value changes no tick (rule 29.11. 19:53)
 
 
-def main(folder, row="7"):
+def main(folder, row="7", order="near", stagger="0"):
     os.makedirs(folder, exist_ok=True)
     journal = os.path.join(folder, "speed_run.jsonl")
 
@@ -90,14 +106,20 @@ def main(folder, row="7"):
     note(step="start", state=shc.castle_builder_start(int(row)))
     note(step="tempo", answer=shc.tempo_setzen(TEMPO_TOP))
     built = []
-    orders = [(name, mapper, at, size) for name, mapper, at, size in (GRANARY, MARKET)]
-    orders += [("apple_farm", FARM, xy, 10) for xy in farm_spots()[:10]]
-    for name, mapper, at, size in orders:
+
+    def build(name, mapper, at, size):
         soll = drehwert(mapper)  # B-144
         job = {"mapper": mapper, "x": at[0], "y": at[1], "groesse": size, "richtung": soll}
         shc.senden([{"player": SP, "baue": job}], 2.0)  # time: cap only, returns on the receipt
         built.append((name, at))
-    note(step="ordered", buildings=built)
+
+    spots = (far_farm_spots() if order == "far" else farm_spots())[:10]
+    later = spots[1:] if int(stagger) else []
+    for name, mapper, at, size in (GRANARY, MARKET):
+        build(name, mapper, at, size)
+    for xy in [p for p in spots if p not in later]:
+        build("apple_farm", FARM, xy, 10)
+    note(step="ordered", order=order, stagger=int(stagger), buildings=built, later=later)
     year0 = shc.lesen([(YEAR, 1)])[YEAR][0]
     shc.senden([{"tickpause": {"bei": MONTH_TICKS, "alle": MONTH_TICKS}}], 2.0)  # time: cap only, returns on the receipt
     t0, tick0 = time.time(), shc.zustand()["tick"]
@@ -123,6 +145,10 @@ def main(folder, row="7"):
         if clicks:
             shc.senden([{"player": SP, "spielbefehl": {"nr": 38, "werte": [1, APPLES]}} for _ in range(clicks)], 2.0)  # time: cap only
             note(step="sell", apples=apples, clicks=clicks, expected_after=stock)
+        if later:
+            xy = later.pop(0)
+            build("apple_farm", FARM, xy, 10)
+            note(step="build_later", at=xy, tick=tick)
         if r[YEAR][0] >= year0 + 2:
             break
     shc.senden([{"tickpause": "aus"}, {"pause": True}], 2.0)  # time: cap only, returns on the receipt
