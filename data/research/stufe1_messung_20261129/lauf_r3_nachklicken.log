@@ -1,0 +1,349 @@
+{"step": "start", "state": {"antwortet": true, "ansicht": 14, "text": "Partie laeuft (angehalten)", "gameover": 0, "pause": 1, "tick": 0}, "time": "22:02:56"}
+{"step": "tempo", "answer": "[selfaware-runtime]: TEMPO: 1000 -> 1000 (Ticks je Sekunde = Tempowert).", "time": "22:02:56"}
+{"step": "plan", "order": "data/research/stufe1_messung_20261129/suche2_seed1/top1.json", "stagger": "0", "farms": [[74, [174, 310]], [117, [186, 310]], [576, [162, 322]], [607, [210, 310]], [857, [198, 310]], [1783, [198, 322]], [1917, [162, 310]], [2442, [210, 322]], [2544, [186, 322]], [3444, [17
+{"step": "ordered", "buildings": [["granary", [190, 336]], ["market", [200, 336]]], "later": [[74, [174, 310]], [117, [186, 310]], [576, [162, 322]], [607, [210, 310]], [857, [198, 310]], [1783, [198, 322]], [1917, [162, 310]], [2442, [210, 322]], [2544, [186, 322]], [3444, [174, 322]]], "time": "22
+{"step": "build_later", "at": [174, 310], "planned": 74, "tick": 74, "time": "22:02:57"}
+{"step": "build_later", "at": [186, 310], "planned": 117, "tick": 117, "time": "22:02:57"}
+{"step": "build_later", "at": [162, 322], "planned": 576, "tick": 576, "time": "22:02:58"}
+{"step": "build_later", "at": [210, 310], "planned": 607, "tick": 607, "time": "22:02:59"}
+{"step": "month", "tick": 800, "year": 1181, "month": 1, "food_produced": 0, "popularity": "10000", "people": "4", "apples": "20", "gold": "90", "farms": 4, "granaries": 1, "markets": 1, "time": "22:02:59"}
+{"step": "build_later", "at": [198, 310], "planned": 857, "tick": 857, "time": "22:03:00"}
+{"step": "month", "tick": 1600, "year": 1181, "month": 2, "food_produced": 0, "popularity": "10000", "people": "8", "apples": "19", "gold": "75", "farms": 5, "granaries": 1, "markets": 1, "time": "22:03:01"}
+{"step": "build_later", "at": [198, 322], "planned": 1783, "tick": 1783, "time": "22:03:02"}
+{"step": "refused", "at": [198, 322], "planned": 1783, "sent": 1783, "checked": 1784, "attempt": 1, "time": "22:03:02"}
+{"step": "build_later", "at": [198, 322], "planned": 1784, "tick": 1784, "time": "22:03:02"}
+{"step": "refused", "at": [198, 322], "planned": 1784, "sent": 1784, "checked": 1785, "attempt": 2, "time": "22:03:02"}
+{"step": "build_later", "at": [198, 322], "planned": 1785, "tick": 1785, "time": "22:03:02"}
+{"step": "refused", "at": [198, 322], "planned": 1785, "sent": 1785, "checked": 1786, "attempt": 3, "time": "22:03:02"}
+{"step": "build_later", "at": [198, 322], "planned": 1786, "tick": 1786, "time": "22:03:02"}
+{"step": "refused", "at": [198, 322], "planned": 1786, "sent": 1786, "checked": 1787, "attempt": 4, "time": "22:03:03"}
+{"step": "build_later", "at": [198, 322], "planned": 1787, "tick": 1787, "time": "22:03:03"}
+{"step": "refused", "at": [198, 322], "planned": 1787, "sent": 1787, "checked": 1788, "attempt": 5, "time": "22:03:03"}
+{"step": "build_later", "at": [198, 322], "planned": 1788, "tick": 1788, "time": "22:03:03"}
+{"step": "refused", "at": [198, 322], "planned": 1788, "sent": 1788, "checked": 1789, "attempt": 6, "time": "22:03:03"}
+{"step": "build_later", "at": [198, 322], "planned": 1789, "tick": 1789, "time": "22:03:03"}
+{"step": "refused", "at": [198, 322], "planned": 1789, "sent": 1789, "checked": 1790, "attempt": 7, "time": "22:03:03"}
+{"step": "build_later", "at": [198, 322], "planned": 1790, "tick": 1790, "time": "22:03:03"}
+{"step": "refused", "at": [198, 322], "planned": 1790, "sent": 1790, "checked": 1791, "attempt": 8, "time": "22:03:03"}
+{"step": "build_later", "at": [198, 322], "planned": 1791, "tick": 1791, "time": "22:03:03"}
+{"step": "refused", "at": [198, 322], "planned": 1791, "sent": 1791, "checked": 1792, "attempt": 9, "time": "22:03:03"}
+{"step": "build_later", "at": [198, 322], "planned": 1792, "tick": 1792, "time": "22:03:03"}
+{"step": "refused", "at": [198, 322], "planned": 1792, "sent": 1792, "checked": 1793, "attempt": 10, "time": "22:03:04"}
+{"step": "build_later", "at": [198, 322], "planned": 1793, "tick": 1793, "time": "22:03:04"}
+{"step": "refused", "at": [198, 322], "planned": 1793, "sent": 1793, "checked": 1794, "attempt": 11, "time": "22:03:04"}
+{"step": "build_later", "at": [198, 322], "planned": 1794, "tick": 1794, "time": "22:03:04"}
+{"step": "refused", "at": [198, 322], "planned": 1794, "sent": 1794, "checked": 1795, "attempt": 12, "time": "22:03:04"}
+{"step": "build_later", "at": [198, 322], "planned": 1795, "tick": 1795, "time": "22:03:04"}
+{"step": "refused", "at": [198, 322], "planned": 1795, "sent": 1795, "checked": 1796, "attempt": 13, "time": "22:03:04"}
+{"step": "build_later", "at": [198, 322], "planned": 1796, "tick": 1796, "time": "22:03:04"}
+{"step": "placed_after_retry", "at": [198, 322], "planned": 1783, "stood_by": 1797, "attempts": 14, "time": "22:03:04"}
+{"step": "build_later", "at": [162, 310], "planned": 1917, "tick": 1917, "time": "22:03:05"}
+{"step": "month", "tick": 2400, "year": 1181, "month": 3, "food_produced": 6, "popularity": "10000", "people": "10", "apples": "24", "gold": "45", "farms": 7, "granaries": 1, "markets": 1, "time": "22:03:06"}
+{"step": "build_later", "at": [210, 322], "planned": 2442, "tick": 2442, "time": "22:03:06"}
+{"step": "build_later", "at": [186, 322], "planned": 2544, "tick": 2544, "time": "22:03:07"}
+{"step": "refused", "at": [186, 322], "planned": 2544, "sent": 2544, "checked": 2545, "attempt": 1, "time": "22:03:07"}
+{"step": "build_later", "at": [186, 322], "planned": 2545, "tick": 2545, "time": "22:03:07"}
+{"step": "refused", "at": [186, 322], "planned": 2545, "sent": 2545, "checked": 2546, "attempt": 2, "time": "22:03:07"}
+{"step": "build_later", "at": [186, 322], "planned": 2546, "tick": 2546, "time": "22:03:07"}
+{"step": "refused", "at": [186, 322], "planned": 2546, "sent": 2546, "checked": 2547, "attempt": 3, "time": "22:03:07"}
+{"step": "build_later", "at": [186, 322], "planned": 2547, "tick": 2547, "time": "22:03:07"}
+{"step": "refused", "at": [186, 322], "planned": 2547, "sent": 2547, "checked": 2548, "attempt": 4, "time": "22:03:07"}
+{"step": "build_later", "at": [186, 322], "planned": 2548, "tick": 2548, "time": "22:03:07"}
+{"step": "refused", "at": [186, 322], "planned": 2548, "sent": 2548, "checked": 2549, "attempt": 5, "time": "22:03:07"}
+{"step": "build_later", "at": [186, 322], "planned": 2549, "tick": 2549, "time": "22:03:07"}
+{"step": "refused", "at": [186, 322], "planned": 2549, "sent": 2549, "checked": 2550, "attempt": 6, "time": "22:03:08"}
+{"step": "build_later", "at": [186, 322], "planned": 2550, "tick": 2550, "time": "22:03:08"}
+{"step": "refused", "at": [186, 322], "planned": 2550, "sent": 2550, "checked": 2551, "attempt": 7, "time": "22:03:08"}
+{"step": "build_later", "at": [186, 322], "planned": 2551, "tick": 2551, "time": "22:03:08"}
+{"step": "refused", "at": [186, 322], "planned": 2551, "sent": 2551, "checked": 2552, "attempt": 8, "time": "22:03:08"}
+{"step": "build_later", "at": [186, 322], "planned": 2552, "tick": 2552, "time": "22:03:08"}
+{"step": "refused", "at": [186, 322], "planned": 2552, "sent": 2552, "checked": 2553, "attempt": 9, "time": "22:03:08"}
+{"step": "build_later", "at": [186, 322], "planned": 2553, "tick": 2553, "time": "22:03:08"}
+{"step": "refused", "at": [186, 322], "planned": 2553, "sent": 2553, "checked": 2554, "attempt": 10, "time": "22:03:08"}
+{"step": "build_later", "at": [186, 322], "planned": 2554, "tick": 2554, "time": "22:03:08"}
+{"step": "refused", "at": [186, 322], "planned": 2554, "sent": 2554, "checked": 2555, "attempt": 11, "time": "22:03:08"}
+{"step": "build_later", "at": [186, 322], "planned": 2555, "tick": 2555, "time": "22:03:08"}
+{"step": "refused", "at": [186, 322], "planned": 2555, "sent": 2555, "checked": 2556, "attempt": 12, "time": "22:03:09"}
+{"step": "build_later", "at": [186, 322], "planned": 2556, "tick": 2556, "time": "22:03:09"}
+{"step": "refused", "at": [186, 322], "planned": 2556, "sent": 2556, "checked": 2557, "attempt": 13, "time": "22:03:09"}
+{"step": "build_later", "at": [186, 322], "planned": 2557, "tick": 2557, "time": "22:03:09"}
+{"step": "refused", "at": [186, 322], "planned": 2557, "sent": 2557, "checked": 2558, "attempt": 14, "time": "22:03:09"}
+{"step": "build_later", "at": [186, 322], "planned": 2558, "tick": 2558, "time": "22:03:09"}
+{"step": "refused", "at": [186, 322], "planned": 2558, "sent": 2558, "checked": 2559, "attempt": 15, "time": "22:03:09"}
+{"step": "build_later", "at": [186, 322], "planned": 2559, "tick": 2559, "time": "22:03:09"}
+{"step": "refused", "at": [186, 322], "planned": 2559, "sent": 2559, "checked": 2560, "attempt": 16, "time": "22:03:09"}
+{"step": "build_later", "at": [186, 322], "planned": 2560, "tick": 2560, "time": "22:03:09"}
+{"step": "refused", "at": [186, 322], "planned": 2560, "sent": 2560, "checked": 2561, "attempt": 17, "time": "22:03:09"}
+{"step": "build_later", "at": [186, 322], "planned": 2561, "tick": 2561, "time": "22:03:09"}
+{"step": "refused", "at": [186, 322], "planned": 2561, "sent": 2561, "checked": 2562, "attempt": 18, "time": "22:03:10"}
+{"step": "build_later", "at": [186, 322], "planned": 2562, "tick": 2562, "time": "22:03:10"}
+{"step": "refused", "at": [186, 322], "planned": 2562, "sent": 2562, "checked": 2563, "attempt": 19, "time": "22:03:10"}
+{"step": "build_later", "at": [186, 322], "planned": 2563, "tick": 2563, "time": "22:03:10"}
+{"step": "refused", "at": [186, 322], "planned": 2563, "sent": 2563, "checked": 2564, "attempt": 20, "time": "22:03:10"}
+{"step": "build_later", "at": [186, 322], "planned": 2564, "tick": 2564, "time": "22:03:10"}
+{"step": "refused", "at": [186, 322], "planned": 2564, "sent": 2564, "checked": 2565, "attempt": 21, "time": "22:03:10"}
+{"step": "build_later", "at": [186, 322], "planned": 2565, "tick": 2565, "time": "22:03:10"}
+{"step": "refused", "at": [186, 322], "planned": 2565, "sent": 2565, "checked": 2566, "attempt": 22, "time": "22:03:10"}
+{"step": "build_later", "at": [186, 322], "planned": 2566, "tick": 2566, "time": "22:03:10"}
+{"step": "refused", "at": [186, 322], "planned": 2566, "sent": 2566, "checked": 2567, "attempt": 23, "time": "22:03:10"}
+{"step": "build_later", "at": [186, 322], "planned": 2567, "tick": 2567, "time": "22:03:10"}
+{"step": "refused", "at": [186, 322], "planned": 2567, "sent": 2567, "checked": 2568, "attempt": 24, "time": "22:03:11"}
+{"step": "build_later", "at": [186, 322], "planned": 2568, "tick": 2568, "time": "22:03:11"}
+{"step": "refused", "at": [186, 322], "planned": 2568, "sent": 2568, "checked": 2569, "attempt": 25, "time": "22:03:11"}
+{"step": "build_later", "at": [186, 322], "planned": 2569, "tick": 2569, "time": "22:03:11"}
+{"step": "refused", "at": [186, 322], "planned": 2569, "sent": 2569, "checked": 2570, "attempt": 26, "time": "22:03:11"}
+{"step": "build_later", "at": [186, 322], "planned": 2570, "tick": 2570, "time": "22:03:11"}
+{"step": "refused", "at": [186, 322], "planned": 2570, "sent": 2570, "checked": 2571, "attempt": 27, "time": "22:03:11"}
+{"step": "build_later", "at": [186, 322], "planned": 2571, "tick": 2571, "time": "22:03:11"}
+{"step": "refused", "at": [186, 322], "planned": 2571, "sent": 2571, "checked": 2572, "attempt": 28, "time": "22:03:11"}
+{"step": "build_later", "at": [186, 322], "planned": 2572, "tick": 2572, "time": "22:03:11"}
+{"step": "refused", "at": [186, 322], "planned": 2572, "sent": 2572, "checked": 2573, "attempt": 29, "time": "22:03:11"}
+{"step": "build_later", "at": [186, 322], "planned": 2573, "tick": 2573, "time": "22:03:11"}
+{"step": "refused", "at": [186, 322], "planned": 2573, "sent": 2573, "checked": 2574, "attempt": 30, "time": "22:03:12"}
+{"step": "build_later", "at": [186, 322], "planned": 2574, "tick": 2574, "time": "22:03:12"}
+{"step": "refused", "at": [186, 322], "planned": 2574, "sent": 2574, "checked": 2575, "attempt": 31, "time": "22:03:12"}
+{"step": "build_later", "at": [186, 322], "planned": 2575, "tick": 2575, "time": "22:03:12"}
+{"step": "refused", "at": [186, 322], "planned": 2575, "sent": 2575, "checked": 2576, "attempt": 32, "time": "22:03:12"}
+{"step": "build_later", "at": [186, 322], "planned": 2576, "tick": 2576, "time": "22:03:12"}
+{"step": "refused", "at": [186, 322], "planned": 2576, "sent": 2576, "checked": 2577, "attempt": 33, "time": "22:03:12"}
+{"step": "build_later", "at": [186, 322], "planned": 2577, "tick": 2577, "time": "22:03:12"}
+{"step": "refused", "at": [186, 322], "planned": 2577, "sent": 2577, "checked": 2578, "attempt": 34, "time": "22:03:12"}
+{"step": "build_later", "at": [186, 322], "planned": 2578, "tick": 2578, "time": "22:03:12"}
+{"step": "refused", "at": [186, 322], "planned": 2578, "sent": 2578, "checked": 2579, "attempt": 35, "time": "22:03:12"}
+{"step": "build_later", "at": [186, 322], "planned": 2579, "tick": 2579, "time": "22:03:12"}
+{"step": "refused", "at": [186, 322], "planned": 2579, "sent": 2579, "checked": 2580, "attempt": 36, "time": "22:03:13"}
+{"step": "build_later", "at": [186, 322], "planned": 2580, "tick": 2580, "time": "22:03:13"}
+{"step": "refused", "at": [186, 322], "planned": 2580, "sent": 2580, "checked": 2581, "attempt": 37, "time": "22:03:13"}
+{"step": "build_later", "at": [186, 322], "planned": 2581, "tick": 2581, "time": "22:03:13"}
+{"step": "refused", "at": [186, 322], "planned": 2581, "sent": 2581, "checked": 2582, "attempt": 38, "time": "22:03:13"}
+{"step": "build_later", "at": [186, 322], "planned": 2582, "tick": 2582, "time": "22:03:13"}
+{"step": "refused", "at": [186, 322], "planned": 2582, "sent": 2582, "checked": 2583, "attempt": 39, "time": "22:03:13"}
+{"step": "build_later", "at": [186, 322], "planned": 2583, "tick": 2583, "time": "22:03:13"}
+{"step": "refused", "at": [186, 322], "planned": 2583, "sent": 2583, "checked": 2584, "attempt": 40, "time": "22:03:13"}
+{"step": "build_later", "at": [186, 322], "planned": 2584, "tick": 2584, "time": "22:03:13"}
+{"step": "refused", "at": [186, 322], "planned": 2584, "sent": 2584, "checked": 2585, "attempt": 41, "time": "22:03:13"}
+{"step": "build_later", "at": [186, 322], "planned": 2585, "tick": 2585, "time": "22:03:13"}
+{"step": "refused", "at": [186, 322], "planned": 2585, "sent": 2585, "checked": 2586, "attempt": 42, "time": "22:03:14"}
+{"step": "build_later", "at": [186, 322], "planned": 2586, "tick": 2586, "time": "22:03:14"}
+{"step": "refused", "at": [186, 322], "planned": 2586, "sent": 2586, "checked": 2587, "attempt": 43, "time": "22:03:14"}
+{"step": "build_later", "at": [186, 322], "planned": 2587, "tick": 2587, "time": "22:03:14"}
+{"step": "refused", "at": [186, 322], "planned": 2587, "sent": 2587, "checked": 2588, "attempt": 44, "time": "22:03:14"}
+{"step": "build_later", "at": [186, 322], "planned": 2588, "tick": 2588, "time": "22:03:14"}
+{"step": "refused", "at": [186, 322], "planned": 2588, "sent": 2588, "checked": 2589, "attempt": 45, "time": "22:03:14"}
+{"step": "build_later", "at": [186, 322], "planned": 2589, "tick": 2589, "time": "22:03:14"}
+{"step": "refused", "at": [186, 322], "planned": 2589, "sent": 2589, "checked": 2590, "attempt": 46, "time": "22:03:14"}
+{"step": "build_later", "at": [186, 322], "planned": 2590, "tick": 2590, "time": "22:03:14"}
+{"step": "refused", "at": [186, 322], "planned": 2590, "sent": 2590, "checked": 2591, "attempt": 47, "time": "22:03:14"}
+{"step": "build_later", "at": [186, 322], "planned": 2591, "tick": 2591, "time": "22:03:14"}
+{"step": "refused", "at": [186, 322], "planned": 2591, "sent": 2591, "checked": 2592, "attempt": 48, "time": "22:03:15"}
+{"step": "build_later", "at": [186, 322], "planned": 2592, "tick": 2592, "time": "22:03:15"}
+{"step": "refused", "at": [186, 322], "planned": 2592, "sent": 2592, "checked": 2593, "attempt": 49, "time": "22:03:15"}
+{"step": "build_later", "at": [186, 322], "planned": 2593, "tick": 2593, "time": "22:03:15"}
+{"step": "refused", "at": [186, 322], "planned": 2593, "sent": 2593, "checked": 2594, "attempt": 50, "time": "22:03:15"}
+{"step": "build_later", "at": [186, 322], "planned": 2594, "tick": 2594, "time": "22:03:15"}
+{"step": "refused", "at": [186, 322], "planned": 2594, "sent": 2594, "checked": 2595, "attempt": 51, "time": "22:03:15"}
+{"step": "build_later", "at": [186, 322], "planned": 2595, "tick": 2595, "time": "22:03:15"}
+{"step": "refused", "at": [186, 322], "planned": 2595, "sent": 2595, "checked": 2596, "attempt": 52, "time": "22:03:15"}
+{"step": "build_later", "at": [186, 322], "planned": 2596, "tick": 2596, "time": "22:03:15"}
+{"step": "refused", "at": [186, 322], "planned": 2596, "sent": 2596, "checked": 2597, "attempt": 53, "time": "22:03:15"}
+{"step": "build_later", "at": [186, 322], "planned": 2597, "tick": 2597, "time": "22:03:15"}
+{"step": "refused", "at": [186, 322], "planned": 2597, "sent": 2597, "checked": 2598, "attempt": 54, "time": "22:03:16"}
+{"step": "build_later", "at": [186, 322], "planned": 2598, "tick": 2598, "time": "22:03:16"}
+{"step": "refused", "at": [186, 322], "planned": 2598, "sent": 2598, "checked": 2599, "attempt": 55, "time": "22:03:16"}
+{"step": "build_later", "at": [186, 322], "planned": 2599, "tick": 2599, "time": "22:03:16"}
+{"step": "refused", "at": [186, 322], "planned": 2599, "sent": 2599, "checked": 2600, "attempt": 56, "time": "22:03:16"}
+{"step": "build_later", "at": [186, 322], "planned": 2600, "tick": 2600, "time": "22:03:16"}
+{"step": "refused", "at": [186, 322], "planned": 2600, "sent": 2600, "checked": 2601, "attempt": 57, "time": "22:03:16"}
+{"step": "build_later", "at": [186, 322], "planned": 2601, "tick": 2601, "time": "22:03:16"}
+{"step": "refused", "at": [186, 322], "planned": 2601, "sent": 2601, "checked": 2602, "attempt": 58, "time": "22:03:16"}
+{"step": "build_later", "at": [186, 322], "planned": 2602, "tick": 2602, "time": "22:03:16"}
+{"step": "refused", "at": [186, 322], "planned": 2602, "sent": 2602, "checked": 2603, "attempt": 59, "time": "22:03:16"}
+{"step": "build_later", "at": [186, 322], "planned": 2603, "tick": 2603, "time": "22:03:16"}
+{"step": "refused", "at": [186, 322], "planned": 2603, "sent": 2603, "checked": 2604, "attempt": 60, "time": "22:03:17"}
+{"step": "build_later", "at": [186, 322], "planned": 2604, "tick": 2604, "time": "22:03:17"}
+{"step": "refused", "at": [186, 322], "planned": 2604, "sent": 2604, "checked": 2605, "attempt": 61, "time": "22:03:17"}
+{"step": "build_later", "at": [186, 322], "planned": 2605, "tick": 2605, "time": "22:03:17"}
+{"step": "refused", "at": [186, 322], "planned": 2605, "sent": 2605, "checked": 2606, "attempt": 62, "time": "22:03:17"}
+{"step": "build_later", "at": [186, 322], "planned": 2606, "tick": 2606, "time": "22:03:17"}
+{"step": "refused", "at": [186, 322], "planned": 2606, "sent": 2606, "checked": 2607, "attempt": 63, "time": "22:03:17"}
+{"step": "build_later", "at": [186, 322], "planned": 2607, "tick": 2607, "time": "22:03:17"}
+{"step": "refused", "at": [186, 322], "planned": 2607, "sent": 2607, "checked": 2608, "attempt": 64, "time": "22:03:17"}
+{"step": "build_later", "at": [186, 322], "planned": 2608, "tick": 2608, "time": "22:03:17"}
+{"step": "refused", "at": [186, 322], "planned": 2608, "sent": 2608, "checked": 2609, "attempt": 65, "time": "22:03:17"}
+{"step": "build_later", "at": [186, 322], "planned": 2609, "tick": 2609, "time": "22:03:17"}
+{"step": "refused", "at": [186, 322], "planned": 2609, "sent": 2609, "checked": 2610, "attempt": 66, "time": "22:03:18"}
+{"step": "build_later", "at": [186, 322], "planned": 2610, "tick": 2610, "time": "22:03:18"}
+{"step": "refused", "at": [186, 322], "planned": 2610, "sent": 2610, "checked": 2611, "attempt": 67, "time": "22:03:18"}
+{"step": "build_later", "at": [186, 322], "planned": 2611, "tick": 2611, "time": "22:03:18"}
+{"step": "refused", "at": [186, 322], "planned": 2611, "sent": 2611, "checked": 2612, "attempt": 68, "time": "22:03:18"}
+{"step": "build_later", "at": [186, 322], "planned": 2612, "tick": 2612, "time": "22:03:18"}
+{"step": "refused", "at": [186, 322], "planned": 2612, "sent": 2612, "checked": 2613, "attempt": 69, "time": "22:03:18"}
+{"step": "build_later", "at": [186, 322], "planned": 2613, "tick": 2613, "time": "22:03:18"}
+{"step": "refused", "at": [186, 322], "planned": 2613, "sent": 2613, "checked": 2614, "attempt": 70, "time": "22:03:18"}
+{"step": "build_later", "at": [186, 322], "planned": 2614, "tick": 2614, "time": "22:03:18"}
+{"step": "refused", "at": [186, 322], "planned": 2614, "sent": 2614, "checked": 2615, "attempt": 71, "time": "22:03:18"}
+{"step": "build_later", "at": [186, 322], "planned": 2615, "tick": 2615, "time": "22:03:18"}
+{"step": "refused", "at": [186, 322], "planned": 2615, "sent": 2615, "checked": 2616, "attempt": 72, "time": "22:03:19"}
+{"step": "build_later", "at": [186, 322], "planned": 2616, "tick": 2616, "time": "22:03:19"}
+{"step": "refused", "at": [186, 322], "planned": 2616, "sent": 2616, "checked": 2617, "attempt": 73, "time": "22:03:19"}
+{"step": "build_later", "at": [186, 322], "planned": 2617, "tick": 2617, "time": "22:03:19"}
+{"step": "refused", "at": [186, 322], "planned": 2617, "sent": 2617, "checked": 2618, "attempt": 74, "time": "22:03:19"}
+{"step": "build_later", "at": [186, 322], "planned": 2618, "tick": 2618, "time": "22:03:19"}
+{"step": "refused", "at": [186, 322], "planned": 2618, "sent": 2618, "checked": 2619, "attempt": 75, "time": "22:03:19"}
+{"step": "build_later", "at": [186, 322], "planned": 2619, "tick": 2619, "time": "22:03:19"}
+{"step": "refused", "at": [186, 322], "planned": 2619, "sent": 2619, "checked": 2620, "attempt": 76, "time": "22:03:19"}
+{"step": "build_later", "at": [186, 322], "planned": 2620, "tick": 2620, "time": "22:03:19"}
+{"step": "refused", "at": [186, 322], "planned": 2620, "sent": 2620, "checked": 2621, "attempt": 77, "time": "22:03:19"}
+{"step": "build_later", "at": [186, 322], "planned": 2621, "tick": 2621, "time": "22:03:19"}
+{"step": "refused", "at": [186, 322], "planned": 2621, "sent": 2621, "checked": 2622, "attempt": 78, "time": "22:03:20"}
+{"step": "build_later", "at": [186, 322], "planned": 2622, "tick": 2622, "time": "22:03:20"}
+{"step": "refused", "at": [186, 322], "planned": 2622, "sent": 2622, "checked": 2623, "attempt": 79, "time": "22:03:20"}
+{"step": "build_later", "at": [186, 322], "planned": 2623, "tick": 2623, "time": "22:03:20"}
+{"step": "refused", "at": [186, 322], "planned": 2623, "sent": 2623, "checked": 2624, "attempt": 80, "time": "22:03:20"}
+{"step": "build_later", "at": [186, 322], "planned": 2624, "tick": 2624, "time": "22:03:20"}
+{"step": "refused", "at": [186, 322], "planned": 2624, "sent": 2624, "checked": 2625, "attempt": 81, "time": "22:03:20"}
+{"step": "build_later", "at": [186, 322], "planned": 2625, "tick": 2625, "time": "22:03:20"}
+{"step": "refused", "at": [186, 322], "planned": 2625, "sent": 2625, "checked": 2626, "attempt": 82, "time": "22:03:20"}
+{"step": "build_later", "at": [186, 322], "planned": 2626, "tick": 2626, "time": "22:03:20"}
+{"step": "refused", "at": [186, 322], "planned": 2626, "sent": 2626, "checked": 2627, "attempt": 83, "time": "22:03:20"}
+{"step": "build_later", "at": [186, 322], "planned": 2627, "tick": 2627, "time": "22:03:20"}
+{"step": "refused", "at": [186, 322], "planned": 2627, "sent": 2627, "checked": 2628, "attempt": 84, "time": "22:03:21"}
+{"step": "build_later", "at": [186, 322], "planned": 2628, "tick": 2628, "time": "22:03:21"}
+{"step": "refused", "at": [186, 322], "planned": 2628, "sent": 2628, "checked": 2629, "attempt": 85, "time": "22:03:21"}
+{"step": "build_later", "at": [186, 322], "planned": 2629, "tick": 2629, "time": "22:03:21"}
+{"step": "refused", "at": [186, 322], "planned": 2629, "sent": 2629, "checked": 2630, "attempt": 86, "time": "22:03:21"}
+{"step": "build_later", "at": [186, 322], "planned": 2630, "tick": 2630, "time": "22:03:21"}
+{"step": "refused", "at": [186, 322], "planned": 2630, "sent": 2630, "checked": 2631, "attempt": 87, "time": "22:03:21"}
+{"step": "build_later", "at": [186, 322], "planned": 2631, "tick": 2631, "time": "22:03:21"}
+{"step": "refused", "at": [186, 322], "planned": 2631, "sent": 2631, "checked": 2632, "attempt": 88, "time": "22:03:21"}
+{"step": "build_later", "at": [186, 322], "planned": 2632, "tick": 2632, "time": "22:03:21"}
+{"step": "refused", "at": [186, 322], "planned": 2632, "sent": 2632, "checked": 2633, "attempt": 89, "time": "22:03:21"}
+{"step": "build_later", "at": [186, 322], "planned": 2633, "tick": 2633, "time": "22:03:21"}
+{"step": "refused", "at": [186, 322], "planned": 2633, "sent": 2633, "checked": 2634, "attempt": 90, "time": "22:03:22"}
+{"step": "build_later", "at": [186, 322], "planned": 2634, "tick": 2634, "time": "22:03:22"}
+{"step": "refused", "at": [186, 322], "planned": 2634, "sent": 2634, "checked": 2635, "attempt": 91, "time": "22:03:22"}
+{"step": "build_later", "at": [186, 322], "planned": 2635, "tick": 2635, "time": "22:03:22"}
+{"step": "refused", "at": [186, 322], "planned": 2635, "sent": 2635, "checked": 2636, "attempt": 92, "time": "22:03:22"}
+{"step": "build_later", "at": [186, 322], "planned": 2636, "tick": 2636, "time": "22:03:22"}
+{"step": "refused", "at": [186, 322], "planned": 2636, "sent": 2636, "checked": 2637, "attempt": 93, "time": "22:03:22"}
+{"step": "build_later", "at": [186, 322], "planned": 2637, "tick": 2637, "time": "22:03:22"}
+{"step": "refused", "at": [186, 322], "planned": 2637, "sent": 2637, "checked": 2638, "attempt": 94, "time": "22:03:22"}
+{"step": "build_later", "at": [186, 322], "planned": 2638, "tick": 2638, "time": "22:03:22"}
+{"step": "refused", "at": [186, 322], "planned": 2638, "sent": 2638, "checked": 2639, "attempt": 95, "time": "22:03:22"}
+{"step": "build_later", "at": [186, 322], "planned": 2639, "tick": 2639, "time": "22:03:22"}
+{"step": "refused", "at": [186, 322], "planned": 2639, "sent": 2639, "checked": 2640, "attempt": 96, "time": "22:03:23"}
+{"step": "build_later", "at": [186, 322], "planned": 2640, "tick": 2640, "time": "22:03:23"}
+{"step": "refused", "at": [186, 322], "planned": 2640, "sent": 2640, "checked": 2641, "attempt": 97, "time": "22:03:23"}
+{"step": "build_later", "at": [186, 322], "planned": 2641, "tick": 2641, "time": "22:03:23"}
+{"step": "refused", "at": [186, 322], "planned": 2641, "sent": 2641, "checked": 2642, "attempt": 98, "time": "22:03:23"}
+{"step": "build_later", "at": [186, 322], "planned": 2642, "tick": 2642, "time": "22:03:23"}
+{"step": "refused", "at": [186, 322], "planned": 2642, "sent": 2642, "checked": 2643, "attempt": 99, "time": "22:03:23"}
+{"step": "build_later", "at": [186, 322], "planned": 2643, "tick": 2643, "time": "22:03:23"}
+{"step": "refused", "at": [186, 322], "planned": 2643, "sent": 2643, "checked": 2644, "attempt": 100, "time": "22:03:23"}
+{"step": "build_later", "at": [186, 322], "planned": 2644, "tick": 2644, "time": "22:03:23"}
+{"step": "refused", "at": [186, 322], "planned": 2644, "sent": 2644, "checked": 2645, "attempt": 101, "time": "22:03:23"}
+{"step": "build_later", "at": [186, 322], "planned": 2645, "tick": 2645, "time": "22:03:23"}
+{"step": "refused", "at": [186, 322], "planned": 2645, "sent": 2645, "checked": 2646, "attempt": 102, "time": "22:03:24"}
+{"step": "build_later", "at": [186, 322], "planned": 2646, "tick": 2646, "time": "22:03:24"}
+{"step": "refused", "at": [186, 322], "planned": 2646, "sent": 2646, "checked": 2647, "attempt": 103, "time": "22:03:24"}
+{"step": "build_later", "at": [186, 322], "planned": 2647, "tick": 2647, "time": "22:03:24"}
+{"step": "refused", "at": [186, 322], "planned": 2647, "sent": 2647, "checked": 2648, "attempt": 104, "time": "22:03:24"}
+{"step": "build_later", "at": [186, 322], "planned": 2648, "tick": 2648, "time": "22:03:24"}
+{"step": "refused", "at": [186, 322], "planned": 2648, "sent": 2648, "checked": 2649, "attempt": 105, "time": "22:03:24"}
+{"step": "build_later", "at": [186, 322], "planned": 2649, "tick": 2649, "time": "22:03:24"}
+{"step": "refused", "at": [186, 322], "planned": 2649, "sent": 2649, "checked": 2650, "attempt": 106, "time": "22:03:24"}
+{"step": "build_later", "at": [186, 322], "planned": 2650, "tick": 2650, "time": "22:03:24"}
+{"step": "refused", "at": [186, 322], "planned": 2650, "sent": 2650, "checked": 2651, "attempt": 107, "time": "22:03:24"}
+{"step": "build_later", "at": [186, 322], "planned": 2651, "tick": 2651, "time": "22:03:24"}
+{"step": "refused", "at": [186, 322], "planned": 2651, "sent": 2651, "checked": 2652, "attempt": 108, "time": "22:03:25"}
+{"step": "build_later", "at": [186, 322], "planned": 2652, "tick": 2652, "time": "22:03:25"}
+{"step": "refused", "at": [186, 322], "planned": 2652, "sent": 2652, "checked": 2653, "attempt": 109, "time": "22:03:25"}
+{"step": "build_later", "at": [186, 322], "planned": 2653, "tick": 2653, "time": "22:03:25"}
+{"step": "refused", "at": [186, 322], "planned": 2653, "sent": 2653, "checked": 2654, "attempt": 110, "time": "22:03:25"}
+{"step": "build_later", "at": [186, 322], "planned": 2654, "tick": 2654, "time": "22:03:25"}
+{"step": "refused", "at": [186, 322], "planned": 2654, "sent": 2654, "checked": 2655, "attempt": 111, "time": "22:03:25"}
+{"step": "build_later", "at": [186, 322], "planned": 2655, "tick": 2655, "time": "22:03:25"}
+{"step": "refused", "at": [186, 322], "planned": 2655, "sent": 2655, "checked": 2656, "attempt": 112, "time": "22:03:25"}
+{"step": "build_later", "at": [186, 322], "planned": 2656, "tick": 2656, "time": "22:03:25"}
+{"step": "refused", "at": [186, 322], "planned": 2656, "sent": 2656, "checked": 2657, "attempt": 113, "time": "22:03:25"}
+{"step": "build_later", "at": [186, 322], "planned": 2657, "tick": 2657, "time": "22:03:25"}
+{"step": "refused", "at": [186, 322], "planned": 2657, "sent": 2657, "checked": 2658, "attempt": 114, "time": "22:03:26"}
+{"step": "build_later", "at": [186, 322], "planned": 2658, "tick": 2658, "time": "22:03:26"}
+{"step": "refused", "at": [186, 322], "planned": 2658, "sent": 2658, "checked": 2659, "attempt": 115, "time": "22:03:26"}
+{"step": "build_later", "at": [186, 322], "planned": 2659, "tick": 2659, "time": "22:03:26"}
+{"step": "refused", "at": [186, 322], "planned": 2659, "sent": 2659, "checked": 2660, "attempt": 116, "time": "22:03:26"}
+{"step": "build_later", "at": [186, 322], "planned": 2660, "tick": 2660, "time": "22:03:26"}
+{"step": "refused", "at": [186, 322], "planned": 2660, "sent": 2660, "checked": 2661, "attempt": 117, "time": "22:03:26"}
+{"step": "build_later", "at": [186, 322], "planned": 2661, "tick": 2661, "time": "22:03:26"}
+{"step": "refused", "at": [186, 322], "planned": 2661, "sent": 2661, "checked": 2662, "attempt": 118, "time": "22:03:26"}
+{"step": "build_later", "at": [186, 322], "planned": 2662, "tick": 2662, "time": "22:03:26"}
+{"step": "refused", "at": [186, 322], "planned": 2662, "sent": 2662, "checked": 2663, "attempt": 119, "time": "22:03:26"}
+{"step": "build_later", "at": [186, 322], "planned": 2663, "tick": 2663, "time": "22:03:26"}
+{"step": "refused", "at": [186, 322], "planned": 2663, "sent": 2663, "checked": 2664, "attempt": 120, "time": "22:03:27"}
+{"step": "build_later", "at": [186, 322], "planned": 2664, "tick": 2664, "time": "22:03:27"}
+{"step": "refused", "at": [186, 322], "planned": 2664, "sent": 2664, "checked": 2665, "attempt": 121, "time": "22:03:27"}
+{"step": "build_later", "at": [186, 322], "planned": 2665, "tick": 2665, "time": "22:03:27"}
+{"step": "refused", "at": [186, 322], "planned": 2665, "sent": 2665, "checked": 2666, "attempt": 122, "time": "22:03:27"}
+{"step": "build_later", "at": [186, 322], "planned": 2666, "tick": 2666, "time": "22:03:27"}
+{"step": "refused", "at": [186, 322], "planned": 2666, "sent": 2666, "checked": 2667, "attempt": 123, "time": "22:03:27"}
+{"step": "build_later", "at": [186, 322], "planned": 2667, "tick": 2667, "time": "22:03:27"}
+{"step": "refused", "at": [186, 322], "planned": 2667, "sent": 2667, "checked": 2668, "attempt": 124, "time": "22:03:27"}
+{"step": "build_later", "at": [186, 322], "planned": 2668, "tick": 2668, "time": "22:03:27"}
+{"step": "refused", "at": [186, 322], "planned": 2668, "sent": 2668, "checked": 2669, "attempt": 125, "time": "22:03:27"}
+{"step": "build_later", "at": [186, 322], "planned": 2669, "tick": 2669, "time": "22:03:27"}
+{"step": "refused", "at": [186, 322], "planned": 2669, "sent": 2669, "checked": 2670, "attempt": 126, "time": "22:03:28"}
+{"step": "build_later", "at": [186, 322], "planned": 2670, "tick": 2670, "time": "22:03:28"}
+{"step": "refused", "at": [186, 322], "planned": 2670, "sent": 2670, "checked": 2671, "attempt": 127, "time": "22:03:28"}
+{"step": "build_later", "at": [186, 322], "planned": 2671, "tick": 2671, "time": "22:03:28"}
+{"step": "refused", "at": [186, 322], "planned": 2671, "sent": 2671, "checked": 2672, "attempt": 128, "time": "22:03:28"}
+{"step": "build_later", "at": [186, 322], "planned": 2672, "tick": 2672, "time": "22:03:28"}
+{"step": "refused", "at": [186, 322], "planned": 2672, "sent": 2672, "checked": 2673, "attempt": 129, "time": "22:03:28"}
+{"step": "build_later", "at": [186, 322], "planned": 2673, "tick": 2673, "time": "22:03:28"}
+{"step": "refused", "at": [186, 322], "planned": 2673, "sent": 2673, "checked": 2674, "attempt": 130, "time": "22:03:28"}
+{"step": "build_later", "at": [186, 322], "planned": 2674, "tick": 2674, "time": "22:03:28"}
+{"step": "refused", "at": [186, 322], "planned": 2674, "sent": 2674, "checked": 2675, "attempt": 131, "time": "22:03:28"}
+{"step": "build_later", "at": [186, 322], "planned": 2675, "tick": 2675, "time": "22:03:28"}
+{"step": "refused", "at": [186, 322], "planned": 2675, "sent": 2675, "checked": 2676, "attempt": 132, "time": "22:03:29"}
+{"step": "build_later", "at": [186, 322], "planned": 2676, "tick": 2676, "time": "22:03:29"}
+{"step": "refused", "at": [186, 322], "planned": 2676, "sent": 2676, "checked": 2677, "attempt": 133, "time": "22:03:29"}
+{"step": "build_later", "at": [186, 322], "planned": 2677, "tick": 2677, "time": "22:03:29"}
+{"step": "refused", "at": [186, 322], "planned": 2677, "sent": 2677, "checked": 2678, "attempt": 134, "time": "22:03:29"}
+{"step": "build_later", "at": [186, 322], "planned": 2678, "tick": 2678, "time": "22:03:29"}
+{"step": "placed_after_retry", "at": [186, 322], "planned": 2544, "stood_by": 2679, "attempts": 135, "time": "22:03:29"}
+{"step": "month", "tick": 3200, "year": 1181, "month": 4, "food_produced": 15, "popularity": "10000", "people": "10", "apples": "31", "gold": "15", "farms": 9, "granaries": 1, "markets": 1, "time": "22:03:30"}
+{"step": "build_later", "at": [174, 322], "planned": 3444, "tick": 3444, "time": "22:03:31"}
+{"step": "month", "tick": 4000, "year": 1181, "month": 5, "food_produced": 24, "popularity": "10000", "people": "10", "apples": "39", "gold": "0", "farms": 10, "granaries": 1, "markets": 1, "time": "22:03:32"}
+{"step": "month", "tick": 4800, "year": 1181, "month": 6, "food_produced": 45, "popularity": "10000", "people": "10", "apples": "58", "gold": "0", "farms": 10, "granaries": 1, "markets": 1, "time": "22:03:33"}
+{"step": "month", "tick": 5600, "year": 1181, "month": 7, "food_produced": 60, "popularity": "10000", "people": "10", "apples": "72", "gold": "0", "farms": 10, "granaries": 1, "markets": 1, "time": "22:03:35"}
+{"step": "month", "tick": 6400, "year": 1181, "month": 8, "food_produced": 84, "popularity": "10000", "people": "10", "apples": "94", "gold": "0", "farms": 10, "granaries": 1, "markets": 1, "time": "22:03:37"}
+{"step": "month", "tick": 7200, "year": 1181, "month": 9, "food_produced": 105, "popularity": "10000", "people": "10", "apples": "113", "gold": "0", "farms": 10, "granaries": 1, "markets": 1, "time": "22:03:38"}
+{"step": "sell", "apples": 113, "clicks": 1, "expected_after": 93, "time": "22:03:38"}
+{"step": "month", "tick": 8000, "year": 1181, "month": 10, "food_produced": 117, "popularity": "10000", "people": "10", "apples": "104", "gold": "60", "farms": 10, "granaries": 1, "markets": 1, "time": "22:03:40"}
+{"step": "sell", "apples": 104, "clicks": 1, "expected_after": 84, "time": "22:03:40"}
+{"step": "month", "tick": 8800, "year": 1181, "month": 11, "food_produced": 144, "popularity": "10000", "people": "10", "apples": "109", "gold": "120", "farms": 10, "granaries": 1, "markets": 1, "time": "22:03:42"}
+{"step": "sell", "apples": 109, "clicks": 1, "expected_after": 89, "time": "22:03:42"}
+{"step": "month", "tick": 9600, "year": 1182, "month": 0, "food_produced": 159, "popularity": "10000", "people": "10", "apples": "103", "gold": "180", "farms": 10, "granaries": 1, "markets": 1, "time": "22:03:43"}
+{"step": "sell", "apples": 103, "clicks": 1, "expected_after": 83, "time": "22:03:43"}
+{"step": "month", "tick": 10400, "year": 1182, "month": 1, "food_produced": 183, "popularity": "10000", "people": "10", "apples": "105", "gold": "240", "farms": 10, "granaries": 1, "markets": 1, "time": "22:03:45"}
+{"step": "sell", "apples": 105, "clicks": 1, "expected_after": 85, "time": "22:03:45"}
+{"step": "month", "tick": 11200, "year": 1182, "month": 2, "food_produced": 198, "popularity": "10000", "people": "10", "apples": "98", "gold": "300", "farms": 10, "granaries": 1, "markets": 1, "time": "22:03:47"}
+{"step": "month", "tick": 12000, "year": 1182, "month": 3, "food_produced": 219, "popularity": "10000", "people": "10", "apples": "118", "gold": "300", "farms": 10, "granaries": 1, "markets": 1, "time": "22:03:48"}
+{"step": "sell", "apples": 118, "clicks": 1, "expected_after": 98, "time": "22:03:48"}
+{"step": "month", "tick": 12800, "year": 1182, "month": 4, "food_produced": 234, "popularity": "10000", "people": "10", "apples": "111", "gold": "360", "farms": 10, "granaries": 1, "markets": 1, "time": "22:03:50"}
+{"step": "sell", "apples": 111, "clicks": 1, "expected_after": 91, "time": "22:03:50"}
+{"step": "month", "tick": 13600, "year": 1182, "month": 5, "food_produced": 255, "popularity": "10000", "people": "10", "apples": "111", "gold": "420", "farms": 10, "granaries": 1, "markets": 1, "time": "22:03:51"}
+{"step": "sell", "apples": 111, "clicks": 1, "expected_after": 91, "time": "22:03:51"}
+{"step": "month", "tick": 14400, "year": 1182, "month": 6, "food_produced": 279, "popularity": "10000", "people": "10", "apples": "113", "gold": "480", "farms": 10, "granaries": 1, "markets": 1, "time": "22:03:53"}
+{"step": "sell", "apples": 113, "clicks": 1, "expected_after": 93, "time": "22:03:53"}
+{"step": "month", "tick": 15200, "year": 1182, "month": 7, "food_produced": 300, "popularity": "10000", "people": "10", "apples": "112", "gold": "540", "farms": 10, "granaries": 1, "markets": 1, "time": "22:03:55"}
+{"step": "sell", "apples": 112, "clicks": 1, "expected_after": 92, "time": "22:03:55"}
+{"step": "month", "tick": 16000, "year": 1182, "month": 8, "food_produced": 315, "popularity": "10000", "people": "10", "apples": "106", "gold": "600", "farms": 10, "granaries": 1, "markets": 1, "time": "22:03:57"}
+{"step": "sell", "apples": 106, "clicks": 1, "expected_after": 86, "time": "22:03:57"}
+{"step": "month", "tick": 16800, "year": 1182, "month": 9, "food_produced": 330, "popularity": "10000", "people": "10", "apples": "99", "gold": "660", "farms": 10, "granaries": 1, "markets": 1, "time": "22:03:58"}
+{"step": "month", "tick": 17600, "year": 1182, "month": 10, "food_produced": 351, "popularity": "10000", "people": "10", "apples": "119", "gold": "660", "farms": 10, "granaries": 1, "markets": 1, "time": "22:04:00"}
+{"step": "sell", "apples": 119, "clicks": 1, "expected_after": 99, "time": "22:04:00"}
+{"step": "month", "tick": 18400, "year": 1182, "month": 11, "food_produced": 372, "popularity": "10000", "people": "10", "apples": "118", "gold": "720", "farms": 10, "granaries": 1, "markets": 1, "time": "22:04:02"}
+{"step": "sell", "apples": 118, "clicks": 1, "expected_after": 98, "time": "22:04:02"}
+{"step": "month", "tick": 19200, "year": 1183, "month": 0, "food_produced": 387, "popularity": "10000", "people": "10", "apples": "111", "gold": "780", "farms": 10, "granaries": 1, "markets": 1, "time": "22:04:04"}
+{"step": "sell", "apples": 111, "clicks": 1, "expected_after": 91, "time": "22:04:04"}
+{"step": "result", "ticks": 19200, "wall_s": 67.1, "running_s": 40.3, "ticks_per_s_running": 476.6, "year0": 1181, "food_produced": 387, "refused": [{"at": [198, 322], "planned": 1783, "sent": 1783, "checked": 1784, "attempt": 1}, {"at": [198, 322], "planned": 1784, "sent": 1784, "checked": 1785, "a
