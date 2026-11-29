@@ -45,6 +45,9 @@ FOOD_CAP = 100
 GRANARY = ("granary", 80, (190, 336), 4)
 MARKET = ("market", 77, (200, 336), 5)
 FARM = 72
+# Retry guard, set by me (not a game rule): at most one game month of one-tick retries (800 ticks, measured 29.08.), so a spot
+# that stays blocked cannot hold the game at every tick until the end; giving up is written to the journal.
+RETRY_LIMIT = MONTH_TICKS  # time: one calendar month, Wissensstand.md:1170 (measured 29.08.)
 
 
 def farm_spots():
@@ -137,16 +140,19 @@ def place_check(xy):
     return io.open(os.path.join(W.B.ABZUG, "platzkarte.txt"), encoding="utf-8").read().splitlines()[1]
 
 
-def next_hold(tick, pending):
-    """The next tick the game holds itself at: the next month end, or an earlier build of the plan."""
+def next_hold(tick, pending, verify=False):
+    """The next tick the game holds itself at: the next month end, or an earlier build of the plan; with verify (a build was
+    just sent and retry is on) the very next tick, so a refused build is seen and sent again one tick later."""
     month = (tick // MONTH_TICKS + 1) * MONTH_TICKS
     later = [t for t, _ in pending if t > tick]
-    return min([month] + later)
+    return min([month] + later + ([tick + 1] if verify else []))
 
 
-def main(folder, row="7", order="near", stagger="0", probe="0"):
+def main(folder, row="7", order="near", stagger="0", probe="0", retry="0"):
     """order: near | far | a plan file {"farms": [[x, y, tick], ...]} (Daniel 21:11: test groups, intervals, random, two farms).
-    probe 1 (Daniel 21:51 "ja klären"): before every later build, the game's placement check and the units on the footprint."""
+    probe 1 (Daniel 21:51 "ja klären"): before every later build, the game's placement check and the units on the footprint.
+    retry 1 (Daniel 22:00 "ja nachklicken dann nochmal versuchen"): a refused build is sent again on the next tick, like a human
+    clicking again, until the farm stands; every attempt and the tick it finally stood go into the journal."""
     os.makedirs(folder, exist_ok=True)
     journal = os.path.join(folder, "speed_run.jsonl")
 
@@ -176,13 +182,28 @@ def main(folder, row="7", order="near", stagger="0", probe="0"):
     # A build command runs on the next game tick, so every order is checked at the NEXT hold, never in the tick it was sent
     unchecked = [(0, a, 0) for n, a in built if n == "apple_farm"]
 
+    attempts = {}
+    placed = []
+
     def check(now):
         standing = W.buildings(SP)
         for t, xy, sent in unchecked:
+            n = attempts.get(tuple(xy), 1)
             if not farm_standing(standing, xy):
-                refused.append({"at": xy, "planned": t, "sent": sent, "checked": now})
-                note(step="refused", at=xy, planned=t, sent=sent, checked=now)
+                refused.append({"at": xy, "planned": t, "sent": sent, "checked": now, "attempt": n})
+                note(step="refused", at=xy, planned=t, sent=sent, checked=now, attempt=n)
+                if int(retry) and n < RETRY_LIMIT:
+                    attempts[tuple(xy)] = n + 1
+                    pending.append((now, xy))         # due at once: sent again in this hold
+                    planned_of[tuple(xy)] = planned_of.get(tuple(xy), t)
+                elif int(retry):
+                    note(step="gave_up", at=xy, planned=planned_of.get(tuple(xy), t), attempts=n, tick=now)
+            elif n > 1:
+                placed.append({"at": xy, "planned": planned_of.get(tuple(xy), t), "stood_by": now, "attempts": n})
+                note(step="placed_after_retry", at=xy, planned=planned_of.get(tuple(xy), t), stood_by=now, attempts=n)
         unchecked.clear()
+
+    planned_of = {}
 
     note(step="ordered", buildings=built, later=pending)
     year0 = shc.lesen([(YEAR, 1)])[YEAR][0]
@@ -190,7 +211,7 @@ def main(folder, row="7", order="near", stagger="0", probe="0"):
     tick0 = tick
     running = 0.0
     while True:
-        hold = next_hold(tick, pending)
+        hold = next_hold(tick, pending, verify=bool(unchecked) and bool(int(retry)))
         shc.senden([{"tickpause": {"bei": hold}}], 2.0)  # time: cap only, returns on the receipt
         size = os.path.getsize(W.B.LOG)
         t_run = time.time()
@@ -200,6 +221,7 @@ def main(folder, row="7", order="near", stagger="0", probe="0"):
         tick = shc.zustand()["tick"]
         if unchecked:
             check(tick)
+            pending.sort()
         due = [e for e in pending if e[0] <= tick]
         if due and int(probe):
             W.buildings(SP)                      # writes lagebild.txt (units) as well
@@ -238,7 +260,7 @@ def main(folder, row="7", order="near", stagger="0", probe="0"):
     ticks = shc.zustand()["tick"] - tick0
     note(step="result", ticks=ticks, wall_s=round(total, 1), running_s=round(running, 1),
          ticks_per_s_running=round(ticks / running, 1) if running else None, year0=year0,
-         food_produced=shc.lesen([(FOOD_PRODUCED, 1)])[FOOD_PRODUCED][0], refused=refused)
+         food_produced=shc.lesen([(FOOD_PRODUCED, 1)])[FOOD_PRODUCED][0], refused=refused, placed_after_retry=placed)
     # Plan step 1 (Daniel 20:55): every living tree at the end - rng1 is fixed at planting, so two runs of the same plan can be
     # compared tree by tree (same rng1 = same random draw).
     io.open(os.path.join(folder, "trees_end.json"), "w", encoding="utf-8").write(json.dumps(trees(), indent=1))

@@ -71,3 +71,10 @@ def test_units_on_the_footprint_of_a_ten_tile_farm():
     # isBuildingPlacementAllowedAtTile: a unit on any of the 10 x 10 tiles blocks a human player's farm
     units = [{"x": 198, "y": 322}, {"x": 207, "y": 331}, {"x": 208, "y": 325}, {"x": 197, "y": 325}, {"x": 200, "y": 332}]
     assert F.units_on(units, (198, 322)) == units[:2]
+
+
+def test_retry_holds_on_the_next_tick_after_a_build():
+    # Daniel 22:00 "ja nachklicken": after a build is sent, the next hold is one tick later so a refusal is seen at once
+    assert F.next_hold(1783, [(2442, (210, 322))], verify=True) == 1784
+    assert F.next_hold(1783, [(2442, (210, 322))]) == 2400
+    assert F.next_hold(799, [], verify=True) == 800
