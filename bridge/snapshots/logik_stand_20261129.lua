@@ -1653,6 +1653,9 @@ local function einzelbefehl(cmd)
       MapEditorLandscaping_GeneralButtons = 0x004314E0,
       ScenarioDescription_Main = 0x004D8570,
       EditScenario_BaseMenuButtons = 0x004B8220,
+      -- 29.11.2026 (#367 Lauf 4, Daniel 17:13 "Ja, einbauen"): the hidden "Siege That" button (rest_068.txt). Nr 6 = Siege That on
+      -- the open editor map (gameMode_2 = 6, player 1); Nr 4 first loads mission22.map, which this game does not have.
+      UnusedCreateSiege_SiegeThat = 0x004437E0,
     }
     local adr = HANDLER[tostring(cmd.knopf)]
     local nr = tonumber(cmd.nr)
