@@ -1,0 +1,11 @@
+{"step": "start", "tick": 51635, "hooks": ["2026-11-29 14:51:20.567 ( 459.093s) [(main thread)   ]            logging.cpp:102   INFO| [selfaware-runtime]: KERN goods: gold hooks already installed", "2026-11-29 15:04:29.589 (1248.115s) [(main thread)   ]            logging.cpp:102   INFO| [selfaware-runtime]: KERN goods: detours already installed", "2026-11-29 15:04:29.589 (1248.115s) [(main thread)   ]            logging.cpp:102   INFO| [selfaware-runtime]: KERN goods: gold hooks already installed"], "keep": [224, 282], "other_players": [1, 2], "merc_post": [81], "barracks": []}
+{"step": "baseline_nothing", "tick": 51950, "until": 51950, "stock_change": {"3": 3, "4": 12, "6": 6, "12": 5, "13": 1}}
+{"step": "buy_wood_human", "tick": 52027, "until": 52027, "stock_change": {"0": -1, "2": 5, "6": 2, "12": -2, "13": 3, "15": -15}}
+{"step": "sell_stone_human", "tick": 52104, "until": 52104, "stock_change": {"6": 4, "12": -2, "13": -2, "15": 25}}
+{"step": "recruit_mercenary", "tick": 52214, "until": 52214, "stock_change": {"0": 1, "2": 8, "4": 7, "12": -2, "13": 1, "15": -75}, "post": [81]}
+{"step": "barracks_weapons_spearman", "tick": 52590, "until": 52590, "stock_change": {"2": 5, "6": 6, "12": -5, "13": 16, "15": -90, "19": 5}, "barracks": [419, [237, 284]], "armory": [423, [231, 283]], "army_before_after": [162, 162]}
+{"step": "demolish_hovel", "tick": 52665, "until": 52665, "stock_change": {"0": -1, "2": 2, "4": 24, "6": 2, "13": -4}, "hovel": 87}
+{"step": "gift_wood_to_player", "tick": 52740, "until": 52740, "stock_change": {"0": 1, "2": -5, "4": 12, "13": -3}, "to": 1}
+{"step": "build_wall_and_pitch", "tick": 53023, "until": 53023, "stock_change": {"0": -1, "4": 11, "6": 4, "13": -5}, "wall_from": [244, 302], "wall_stone_partial": [71, 70, 0, 0], "pitch_tiles": [[224, 307], [229, 301], [223, 307]], "pitch_partial": [0, 0, 0, 0]}
+{"step": "refund_path_wall_and_pitch", "tick": 53140, "until": 53140, "stock_change": {"0": 1, "2": 15, "4": 16, "6": 2, "13": -6}, "test": "refund path only, 0 tiles", "expect": "in_demolish_wall=4 stone, in_demolish_pitch=1 pitch"}
+{"step": "raise_taxes_long_stretch", "tick": 55206, "until": 55206, "stock_change": {"2": 42, "3": -1, "4": 10, "6": 36, "13": 7, "14": 2, "15": 306}, "tax_setting_before": 2, "tax_setting_after": 5}
