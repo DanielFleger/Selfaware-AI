@@ -4,7 +4,7 @@ Erzeugt mit `python -m selfaware.baukasten.karte --schreiben`, nicht von Hand ä
 
 Gemessen: Der Lenker `runtime/live/erstes_spiel.py` hat 4591 Zeilen, `phase2` davon 1759. Er kennt 104 Schalter. 23 Klassen haben einen eigenen `schritt`, mit 19 verschiedenen Aufrufen.
 
-Bausteine je Stand: Kern 1, eigene Datei 45, im Lenker 15, nicht benutzt 2, steckbar 21. Eine Stelle mit zwei Rollen zählt einmal.
+Bausteine je Stand: Kern 1, eigene Datei 46, im Lenker 15, nicht benutzt 2, steckbar 21. Eine Stelle mit zwei Rollen zählt einmal.
 
 | Stand | Bedeutung |
 |---|---|
@@ -187,6 +187,7 @@ Ziel (Daniel 24.11.2026 20:11, `configs/modulziele.json`): dauerziel, zwischenzi
 | Modul | Stand | Ziel | In der Partie | Stelle | Schalter |
 |---|---|---|---|---|---|
 | Lernkreis | eigene Datei | offen | nicht im Lenker | `learning/lernen.py`, `learning/lernen_1v1.py`, `learning/partie_lernen.py` | `trainingsstand`, `trainingsstand_ab` |
+| Gezielte Tests | eigene Datei | offen | nicht im Lenker | `learning/task_catalogue.py` |  |
 
 ## Rahmen
 

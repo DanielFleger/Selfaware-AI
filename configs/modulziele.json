@@ -396,6 +396,11 @@
    "quelle": "der Lenker ruft es nicht selbst auf (nicht im Lenker) - Frage an Daniel",
    "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
   },
+  "Gezielte Tests": {
+   "ziel": "offen",
+   "quelle": "Daniel 29.11.2026 12:39 'Gezeilete Tests definieren'; laeuft ausserhalb der Partie im Sandkasten, der Lenker ruft es nicht auf (#367)",
+   "von": "SAI 29.11.2026 (Daniel bestaetigt noch nicht)"
+  },
   "Start und Ablauf": {
    "ziel": "dauerziel",
    "quelle": "laeuft in der Partie-Aufstellung lobby_wie_partie34 (an)",

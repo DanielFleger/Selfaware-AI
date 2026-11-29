@@ -5,7 +5,7 @@ import json
 
 import pytest
 
-from selfaware.learning import tasks as T
+from selfaware.learning import task_catalogue as T
 
 
 def test_catalogue_loads_with_the_four_tasks():

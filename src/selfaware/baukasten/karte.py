@@ -291,6 +291,7 @@ KARTE = {
             "learning/lernen.py learning/lernen_1v1.py learning/partie_lernen.py",
             "trainingsstand trainingsstand_ab",
         ),
+        _m("Gezielte Tests", "learning/task_catalogue.py"),
     ),
     "rahmen": (
         _m(
