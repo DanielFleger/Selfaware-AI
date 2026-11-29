@@ -171,14 +171,31 @@ def survey(sp):
             "stone_needed": stone_needed(), **values(sp)}
 
 
+# Measured 29.11.2026 15:50: the play test wrote Documents\Stronghold Crusader\Maps\auto_backup_map.map (created 15:50:11), not
+# the game folder's maps\ - both places are checked.
+AUTO_MAPS = [os.path.join(os.path.expanduser("~"), "Documents", "Stronghold Crusader", "Maps", "auto_backup_map.map"),
+             os.path.join(B.SPIEL, "maps", "auto_backup_map.map")]
+
+
 def move_aside_auto_map(folder):
-    """The play test writes maps/auto_backup_map.map; an existing one goes into the run folder first (nothing is deleted)."""
-    src = os.path.join(B.SPIEL, "maps", "auto_backup_map.map")
-    if not os.path.exists(src):
-        return None
-    dst = os.path.join(folder, "auto_backup_map.vorher.map")
-    shutil.move(src, dst)
-    return dst
+    """The play test writes auto_backup_map.map; an existing one goes into the run folder first (nothing is deleted)."""
+    moved = []
+    for i, src in enumerate(AUTO_MAPS):
+        if os.path.exists(src):
+            dst = os.path.join(folder, "auto_backup_map.vorher%d.map" % i)
+            shutil.move(src, dst)
+            moved.append(dst)
+    return moved or None
+
+
+def keep_test_map(folder):
+    """Copy of the map the play test just wrote - the test map itself, as evidence and for reuse."""
+    for src in AUTO_MAPS:
+        if os.path.exists(src):
+            dst = os.path.join(folder, "testkarte_burgenbau.map")
+            shutil.copy2(src, dst)
+            return dst
+    return None
 
 
 def prepare(sp, folder, note):
@@ -197,8 +214,7 @@ def prepare(sp, folder, note):
     before = shc.zustand().get("ansicht")
     shc.senden([{"knopf": "MapEditorProperties_MainButtons", "nr": 0x1F}], 3.0)
     view = shc.warte_ansicht(lambda v: v != before, frist=30.0)["ansicht"]
-    note(step="play_test", view_before=before, view_after=view, auto_map=os.path.exists(os.path.join(B.SPIEL, "maps",
-                                                                                                 "auto_backup_map.map")))
+    note(step="play_test", view_before=before, view_after=view, test_map=keep_test_map(folder))
     trickle = []
     for _ in range(8):                                    # start stone arrives one piece per 4 ticks
         run_ticks(50)
