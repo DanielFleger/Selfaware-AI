@@ -103,9 +103,21 @@ def test_reload_finds_the_hook_and_installs_nothing():
     lua = runtime()
     lua.execute("bytes[0x0041C310] = 0xE8; bytes[0x0045BF50] = 0xE8; bytes[0x00421D70] = 0xE8")
     assert "OFF until the game restarts" in lua.eval("_install()")
-    assert "OFF until the game restarts" in lua.eval("_installGold()")
+    lua.execute("for _, a in ipairs({0x0052EC10, 0x0052E960, 0x00465E60, 0x004CBFA0, 0x004CC000, 0x004ADDD0, 0x004D2000,"
+                " 0x0045AF30}) do bytes[a] = 0xE8 end")
+    assert "NOT hooked until the game restarts" in lua.eval("_installGold()")
     assert "OFF until the game restarts" in lua.eval("_installGiveback()")
     assert lua.eval("#detours") == 0 and lua.eval("#hooks") == 0
+
+
+def test_one_changed_gold_entry_does_not_switch_off_the_others():
+    # 16:43 freshly started game: another module had changed cmp eax,1Eh to 46h in nonEuroRecruit - all nine stayed off
+    lua = runtime()
+    lua.execute("bytes[0x0052EC10 + 6] = 0x46; bytes[0x004CC000] = 0xE8")
+    text = lua.eval("_installGold()")
+    assert text.startswith("gold hooks installed (8)") and text.endswith("buyGoods"), text
+    assert lua.eval("#hooks") == 8
+    assert 0x0052EC10 in [lua.eval("hooks[%d].address" % i) for i in range(1, 9)]
 
 
 def test_a_changed_byte_further_in_also_stops_the_hook():

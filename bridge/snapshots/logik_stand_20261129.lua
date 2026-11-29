@@ -861,7 +861,8 @@ local ENTRY = {
   [0x0041BD70] = {0x83, 0xEC, 0x10, 0x8B, 0x54, 0x24, 0x18},        -- processResourceLoss
   [0x00421D70] = {0x83, 0xEC, 0x0C, 0x56, 0x8B, 0x74, 0x24, 0x1C},  -- giveBackResourceForDestroyedBuilding
   [0x0045BF50] = {0x53, 0x55, 0x56, 0x8B, 0xD9},
-  [0x0052EC10] = {0x8B, 0x44, 0x24, 0x04, 0x83, 0xF8, 0x1E},
+  -- cmp eax,1Eh: another module changes the number (16:43 freshly started game: 83 f8 46); same length -> -1 = any byte
+  [0x0052EC10] = {0x8B, 0x44, 0x24, 0x04, 0x83, 0xF8, -1},
   [0x0052E960] = {0x83, 0xEC, 0x14, 0x8B, 0x44, 0x24, 0x18},
   [0x00465E60] = {0x8B, 0x44, 0x24, 0x08, 0x85, 0xC0},
   [0x004CBFA0] = {0x53, 0x8B, 0x5C, 0x24, 0x0C},
@@ -874,7 +875,7 @@ local function entryIntact(address)
   local want = ENTRY[address]
   if want == nil then return false end
   for i, b in ipairs(want) do
-    if core.readByte(address + i - 1) ~= b then return false end
+    if b >= 0 and core.readByte(address + i - 1) ~= b then return false end
   end
   return true
 end
@@ -982,17 +983,17 @@ end
 
 local function goldHooksInstall()
   if SAI_GOODS_STATE.goldInstalled then return "gold hooks already installed" end
-  for _, h in ipairs(GOLD_HOOKS) do
-    if not entryIntact(h[1]) then
-      SAI_GOODS_STATE.goldInstalled = true
-      return "gold entry bytes changed at " .. h[6] .. " (hooked by an earlier load or another module) - gold reasons stay OFF until the game restarts"
-    end
-  end
-  local done, failed = 0, {}
+  -- each hook on its own: one changed entry (an earlier load, another module) must not switch off the other eight
+  local done, failed, skipped = 0, {}, {}
   for _, h in ipairs(GOLD_HOOKS) do
     local address, reason, argc, conv, size, name = h[1], h[2], h[3], h[4], h[5], h[6]
     local original
-    local ok, res = pcall(core.hookCode, function(...)
+    local ok, res = true, nil
+    if not entryIntact(address) then
+      skipped[#skipped + 1] = name
+      ok = nil
+    end
+    if ok then ok, res = pcall(core.hookCode, function(...)
       local st = SAI_GOODS_STATE
       st.goldDepth = st.goldDepth + 1
       local okb, before = pcall(goldOfAll)
@@ -1009,11 +1010,17 @@ local function goldHooksInstall()
       end
       return r
     end, address, argc, conv, size)
-    if ok then original = res; done = done + 1 else failed[#failed + 1] = name .. ": " .. tostring(res) end
+      if ok then original = res; done = done + 1 else failed[#failed + 1] = name .. ": " .. tostring(res) end
+    end
   end
   SAI_GOODS_STATE.goldInstalled = #failed == 0
-  if #failed == 0 then return "gold hooks installed (" .. done .. ")" end
-  return "gold hooks FAILED: " .. table.concat(failed, "; ")
+  local text = "gold hooks installed (" .. done .. ")"
+  if #skipped > 0 then
+    text = text .. "; entry bytes changed (hooked by an earlier load or another module), NOT hooked until the game restarts: "
+      .. table.concat(skipped, ", ")
+  end
+  if #failed > 0 then text = text .. "; FAILED: " .. table.concat(failed, "; ") end
+  return text
 end
 
 -- 20.10.2026 B-145 S0 (Plan_Kern.md): kernLaden(datei) laedt eine Kern-Fassung unter einem Namen samurai_kern*.dll aus dem
