@@ -1,0 +1,12 @@
+{"step": "piles", "piles": [6, 7, 8, 9]}
+{"step": "filled", "ware": 4, "target": 249, "stock": 192, "start_left": 57}
+{"step": "fill_failed", "ware": 4, "target": 249}
+{"step": "filled", "ware": 4, "target": 250, "stock": 192, "start_left": 115}
+{"step": "fill_failed", "ware": 4, "target": 250}
+{"step": "filled", "ware": 4, "target": 210, "stock": 192, "start_left": 133}
+{"step": "fill_failed", "ware": 4, "target": 210}
+{"step": "filled", "ware": 2, "target": 249, "stock": 0, "start_left": 249}
+{"step": "fill_failed", "ware": 2, "target": 249}
+{"step": "buy", "ware": 4, "stock": 192, "got": 0, "expected": 5, "match": false, "gold": 0}
+{"step": "buy", "ware": 2, "stock": 0, "got": 0, "expected": 5, "match": false, "gold": 0}
+{"step": "end", "all_match": false}
