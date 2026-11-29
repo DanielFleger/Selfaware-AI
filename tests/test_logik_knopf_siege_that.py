@@ -20,7 +20,7 @@ def handler_table():
 def test_siege_that_button_is_in_the_handler_table_with_the_checked_address():
     entries = dict(re.findall(r"^\s+(\w+) = (0x[0-9A-F]+),", handler_table(), re.M))
     assert entries["UnusedCreateSiege_SiegeThat"] == "0x004437E0"
-    assert len(entries) == 18
+    assert len(entries) == 21
     assert len(set(entries.values())) == len(entries)       # no address twice
 
 

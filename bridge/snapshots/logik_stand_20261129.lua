@@ -1656,6 +1656,13 @@ local function einzelbefehl(cmd)
       -- 29.11.2026 (#367 Lauf 4, Daniel 17:13 "Ja, einbauen"): the hidden "Siege That" button (rest_068.txt). Nr 6 = Siege That on
       -- the open editor map (gameMode_2 = 6, player 1); Nr 4 first loads mission22.map, which this game does not have.
       UnusedCreateSiege_SiegeThat = 0x004437E0,
+      -- 29.11.2026 (#367, Daniel 19:40 "lade die karte im Burgenbaumodus", 19:42 "Ja einbauen"): castle builder map choice
+      -- (main menu button 3, rest_048.txt; MenuView_SingleplayerMapChoice_Prepare 0x00448D40). MapTable Nr = row relative to
+      -- the scroll offset (0x00442C30), Scrollbar like the lobby's (5 arguments, 0x00442F40), ButtonsAndHands Nr 0x41 = start
+      -- (LaunchSinglePlayerGameUnk, 0x0042D640). Function starts checked in the running game 19:43.
+      SingleplayerMapChoice_MapTable = 0x00442C30,
+      SingleplayerMapChoice_Scrollbar = 0x00442F40,
+      SingleplayerMapChoice_ButtonsAndHands = 0x0042D640,
     }
     local adr = HANDLER[tostring(cmd.knopf)]
     local nr = tonumber(cmd.nr)
