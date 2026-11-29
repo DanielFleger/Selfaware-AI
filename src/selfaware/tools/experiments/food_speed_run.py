@@ -1,0 +1,130 @@
+# -*- coding: utf-8 -*-
+"""One measured run of the food scenario at top speed (#367). Daniel 29.11.2026 20:24: "je mehr runs desto besser ... ich würde
+sagen wir messen erstmal einen run und schauen wie lange es braucht auf höchsttempo".
+
+Not the learning AI: a fixed simple plan (granary, market, 10 apple farms, all at tick 0) only to measure how long one run takes.
+- Start: castle_builder_start(row) - held before the first tick.
+- Speed: tempo 1000. VillageStudio/doku/Wissensstand.md:2805-2808 (measured): tempo 800-1000 all give 825-827 ticks per second,
+  the game computes at most 11 ticks per frame.
+- End: two year changes of the game's own year counter 0x0117CAB8 (found 29.11.2026 20:27 in the code of RenderScribeFrame
+  0x00433260, read 1181 = the year on screen). The game is held by its own tick pause every month (800 ticks per month,
+  Wissensstand.md:1170, measured 29.08.); at each hold: tick, year, month, popularity, people, apples; the market sells apples
+  above 100 (Daniel 19:37; command 38 [1, ware], market probe 29.11.).
+- Clock: wall time from the first unpause to the end, and ticks per second while running.
+
+Call: SHC_INSTANZ=team-liga PYTHONPATH=src python -m selfaware.tools.experiments.food_speed_run <folder> [map_row]
+"""
+
+import io
+import json
+import os
+import sys
+import time
+
+from selfaware.game.ucp import shc
+from selfaware.game.ucp.drehwert import drehwert
+from selfaware.tools.experiments import wall_rows_castle_builder as W
+
+SP = 1
+TEMPO_TOP = 1000
+MONTH_TICKS = 800
+YEAR, MONTH = 0x0117CAB8, 0x0117CAB4
+APPLES = 13
+FOOD_CAP = 100
+GRANARY = ("granary", 80, (190, 336), 4)
+MARKET = ("market", 77, (200, 336), 5)
+FARM = 72
+
+
+def farm_spots():
+    """10x10 farms on a grid north of the keep (keep 175/345), nearest to the granary first; every spot stays inside the map
+    (row y holds x from |y-199| to 399-|y-200|, measured 29.11.2026 for the 400x400 map) with a margin."""
+    spots = []
+    for y in range(250, 330, 12):
+        for x in range(150, 262, 12):
+            lo, hi = abs(y + 9 - 199) + 6, 399 - abs(y - 200) - 16
+            if lo <= x <= hi:
+                spots.append((x, y))
+    return sorted(spots, key=lambda p: abs(p[0] - 190) + abs(p[1] - 336))
+
+
+def sell_amount(stock):
+    """One sell click (getSellResourceAmount 0x00458940, measured 82/82 at 16:58): 0-4 all, 5-49 -> 5, 50-99 -> 10,
+    100-199 -> 20, 200+ -> 50."""
+    if stock < 5:
+        return stock
+    return 5 if stock < 50 else 10 if stock < 100 else 20 if stock < 200 else 50
+
+
+def status():
+    z = [x for x in shc.senden([{"player": SP, "status": SP}], 3.0, bis="STATUS") if "STATUS" in x][-1]  # time: cap only, returns on the STATUS line
+    return dict(kv.split("=", 1) for kv in z.split("STATUS ", 1)[1].split() if "=" in kv)
+
+
+def wait_for_hold(log_size):
+    """The game holds itself (tick pause); this only reads the log for the hold line - the read rate changes no tick."""
+    while True:
+        with io.open(W.B.LOG, encoding="utf-8", errors="replace") as f:
+            f.seek(log_size)
+            text = f.read()
+        if "TICKPAUSE: angehalten" in text:
+            return
+        time.sleep(0.05)  # time: log read rate only; the game holds itself, so this value changes no tick (rule 29.11. 19:53)
+
+
+def main(folder, row="7"):
+    os.makedirs(folder, exist_ok=True)
+    journal = os.path.join(folder, "speed_run.jsonl")
+
+    def note(**k):
+        k["time"] = time.strftime("%H:%M:%S")
+        io.open(journal, "a", encoding="utf-8").write(json.dumps(k, ensure_ascii=False) + "\n")
+        print(json.dumps(k, ensure_ascii=False)[:300], flush=True)
+
+    note(step="start", state=shc.castle_builder_start(int(row)))
+    note(step="tempo", answer=shc.tempo_setzen(TEMPO_TOP))
+    built = []
+    orders = [(name, mapper, at, size) for name, mapper, at, size in (GRANARY, MARKET)]
+    orders += [("apple_farm", FARM, xy, 10) for xy in farm_spots()[:10]]
+    for name, mapper, at, size in orders:
+        soll = drehwert(mapper)  # B-144
+        job = {"mapper": mapper, "x": at[0], "y": at[1], "groesse": size, "richtung": soll}
+        shc.senden([{"player": SP, "baue": job}], 2.0)  # time: cap only, returns on the receipt
+        built.append((name, at))
+    note(step="ordered", buildings=built)
+    year0 = shc.lesen([(YEAR, 1)])[YEAR][0]
+    shc.senden([{"tickpause": {"bei": MONTH_TICKS, "alle": MONTH_TICKS}}], 2.0)  # time: cap only, returns on the receipt
+    t0, tick0 = time.time(), shc.zustand()["tick"]
+    running = 0.0
+    while True:
+        size = os.path.getsize(W.B.LOG)
+        t_run = time.time()
+        shc.senden([{"pause": False}], 2.0)  # time: cap only, returns on the receipt
+        wait_for_hold(size)
+        running += time.time() - t_run
+        r = shc.lesen([(YEAR, 1), (MONTH, 1)])
+        s = status()
+        tick = shc.zustand()["tick"]
+        own = [g["typ"] for g in W.buildings(SP) if g.get("besitzer") == SP]
+        note(step="month", tick=tick, year=r[YEAR][0], month=r[MONTH][0], popularity=s.get("beliebt"), people=s.get("leute"),
+             apples=s.get("apfel"), gold=s.get("gold"), farms=own.count(32), granaries=own.count(19), markets=own.count(26))
+        apples = int(s.get("apfel", 0))
+        clicks, stock = 0, apples
+        while stock > FOOD_CAP:
+            stock -= sell_amount(stock)
+            clicks += 1
+        if clicks:
+            shc.senden([{"player": SP, "spielbefehl": {"nr": 38, "werte": [1, APPLES]}} for _ in range(clicks)], 2.0)  # time: cap only
+            note(step="sell", apples=apples, clicks=clicks, expected_after=stock)
+        if r[YEAR][0] >= year0 + 2:
+            break
+    shc.senden([{"tickpause": "aus"}, {"pause": True}], 2.0)  # time: cap only, returns on the receipt
+    total = time.time() - t0
+    ticks = shc.zustand()["tick"] - tick0
+    note(step="result", ticks=ticks, wall_s=round(total, 1), running_s=round(running, 1),
+         ticks_per_s_running=round(ticks / running, 1) if running else None, year0=year0)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(*sys.argv[1:]))
