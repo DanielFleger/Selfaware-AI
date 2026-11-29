@@ -72,6 +72,15 @@ def runtime():
     return lua
 
 
+# Base lines a later, measured change replaced on purpose (each with its reason); everything else must stay.
+REPLACED = {
+    # #367 Daniel 29.11.2026 20:42 "Ja, einbauen": tree list gets reife + plantage appended (tests/test_logik_baeume_reife.py)
+    '    fb:write("nr art zustand x y stufe rest voll groesse" .. NL)',
+    '        fb:write(string.format("%d %d %d %d %d %d %d %d %d", i, core.readSmallInteger(t + 70) or -1, zust,',
+    '          core.readSmallInteger(t + 120) or -1, core.readSmallInteger(t + 122) or -1, core.readSmallInteger(t + 108) or -1) .. NL)',
+}
+
+
 def test_snapshot_compiles_and_keeps_the_active_base():
     lua = lupa.LuaRuntime(unpack_returned_tuples=True)
     lua.execute("function check(s) local f, e = load(s, 'logik.lua', 't'); return f ~= nil, tostring(e) end")
@@ -80,7 +89,8 @@ def test_snapshot_compiles_and_keeps_the_active_base():
     base = io.open(BASE, encoding="utf-8").read().splitlines()
     new = source().splitlines()
     assert len(new) > len(base)
-    assert set(base) <= set(new)             # only additions to the active logik.lua
+    assert set(base) - REPLACED <= set(new)  # only additions to the active logik.lua
+    assert not (REPLACED & set(new))          # the replaced lines are really gone, not doubled
 
 
 def test_new_code_runs_without_any_global_assignment():

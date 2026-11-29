@@ -2335,16 +2335,19 @@ local function einzelbefehl(cmd)
     local LS = 0x00F2CC38
     local anzahl = core.readInteger(LS + 16) or 0
     local fb = io.open(abzugPfad("baeume.txt"), "w")
-    fb:write("nr art zustand x y stufe rest voll groesse" .. NL)
+    -- 29.11.2026 (#367, Daniel 20:42 "Ja, einbauen"): two columns appended - reife = stageTracker (+0x84, ripeness counter,
+    -- = rng1 & 31 at planting, +1 per tick, measured 20:42) and plantage = appleFarmID (+0x8C), VillageStudio/lib/strukturen.txt Tree.
+    fb:write("nr art zustand x y stufe rest voll groesse reife plantage" .. NL)
     local lebend = 0
     for i = 1, math.min(anzahl, 1999) do
       local t = LS + 28 + i * 156
       local zust = core.readSmallInteger(t + 68) or 0
       if zust ~= 0 then
         lebend = lebend + 1
-        fb:write(string.format("%d %d %d %d %d %d %d %d %d", i, core.readSmallInteger(t + 70) or -1, zust,
+        fb:write(string.format("%d %d %d %d %d %d %d %d %d %d %d", i, core.readSmallInteger(t + 70) or -1, zust,
           core.readSmallInteger(t + 98) or -1, core.readSmallInteger(t + 100) or -1, core.readInteger(t + 128) or -1,
-          core.readSmallInteger(t + 120) or -1, core.readSmallInteger(t + 122) or -1, core.readSmallInteger(t + 108) or -1) .. NL)
+          core.readSmallInteger(t + 120) or -1, core.readSmallInteger(t + 122) or -1, core.readSmallInteger(t + 108) or -1,
+          core.readInteger(t + 132) or -1, core.readSmallInteger(t + 140) or -1) .. NL)
       end
     end
     fb:close()
