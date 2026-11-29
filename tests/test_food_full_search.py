@@ -41,3 +41,18 @@ def test_outside_the_map_is_refused():
     farms = [list(f) for f in FARMS]
     farms[0] = [10, 200, 0]
     assert not S.valid(plan(farms=farms))
+
+
+def test_search_stops_after_stall_generations_without_a_better_plan():
+    # Daniel 22:52 "8:19 gebraucht": a search that cannot improve any more stops instead of running all generations
+    import io as _io
+    import json as _json
+    out = _io.StringIO()
+    old = S.STALL
+    try:
+        S.STALL = 3
+        S.search([plan()], generations=200, seed=1, journal=out)
+    finally:
+        S.STALL = old
+    gens = [_json.loads(x)["generation"] for x in out.getvalue().splitlines()]
+    assert len(gens) < 200

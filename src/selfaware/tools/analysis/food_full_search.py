@@ -31,6 +31,10 @@ FARM, GRANARY_SIZE, MARKET_SIZE = 10, 4, 5
 KEEP_BOX = (174, 344, 189, 358)          # x0, y0, x1 (excl.), y1 (excl.): keep buildings at x 175..185, y 345..353 plus 1-4 tiles
 LATEST = 2 * M.CYCLE                     # time: build ticks searched in the first two tree cycles (TreeStageLevels[15])
 POP, CHILDREN = 24, 48
+# Stop after this many generations without a better plan. Set by me: on 29.11.2026 three searches of 150 generations reached
+# their final value at generation 65 / 69 / 86 and never improved after (Daniel 22:52 "8:19 gebraucht").
+# time: the three searches took 2:43 and 2:45 each, measured from the file times of suche.jsonl (22:46:03, 22:48:46, 22:51:31)
+STALL = 30
 
 
 def inside_map(x, y, size):
@@ -108,6 +112,7 @@ def search(seeds, generations=150, seed=1, journal=None):
         p = mutate(r.choice(seeds), r)
         if valid(p):
             pop.append((score(p), p))
+    best_mean, last_better = -1.0, 0
     for g in range(generations):
         kids = []
         while len(kids) < CHILDREN:
@@ -120,6 +125,10 @@ def search(seeds, generations=150, seed=1, journal=None):
         pop = sorted(uniq.values(), key=lambda e: -e[0][0])[:POP]
         if journal:
             journal.write(json.dumps({"generation": g + 1, "mean": pop[0][0][0], "settings": pop[0][0][1], "plan": pop[0][1]}) + "\n")
+        if pop[0][0][0] > best_mean:
+            best_mean, last_better = pop[0][0][0], g
+        elif g - last_better >= STALL:
+            break
     return pop
 
 
