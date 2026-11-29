@@ -1,8 +1,11 @@
 # -*- coding: utf-8 -*-
-"""Kern 174 (#367): the goods detours in bridge/snapshots/logik_stand_20261129.lua, run against a mock of UCP3's core.
+"""Kern 174/176 (#367): goods detours and gold hooks in bridge/snapshots/logik_stand_20261129.lua against a mock of UCP3.
 
-Checks without the game: the file compiles, the detours sit on the checked entry bytes (5 / 7), they read return address,
-player, ware and amount from the stack, give the registers back unchanged, install only once, and stay silent without a core.
+Checks without the game: the file compiles; the new code runs in an environment that forbids global assignments like UCP3
+("global assignment not permitted in module" - 29.11.2026: a global here would have stopped the whole logik.lua); the hooks
+sit on the checked entry bytes; they read return address, player, ware and amount from the stack; gold is measured before and
+after the call, reported once; nothing is installed twice, also not after a reload of logik.lua.
+The snapshot is based on the ACTIVE logik.lua (module zip selfaware-runtime-0.1.0, = logik_stand_20261117.lua).
 """
 
 import io
@@ -15,6 +18,7 @@ lupa = pytest.importorskip("lupa")
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 SNAPSHOT = os.path.join(REPO, "bridge", "snapshots", "logik_stand_20261129.lua")
+BASE = os.path.join(REPO, "bridge", "snapshots", "logik_stand_20261117.lua")
 
 
 def source():
@@ -24,31 +28,59 @@ def source():
 def block():
     s = source()
     a = s.index("local GOODS_GAIN, GOODS_GAIN_SIZE")
-    b = s.index("\nend", s.index("local function goodsDetoursInstall()")) + 4
+    b = s.index("\nend", s.index("local function goldHooksInstall()")) + 4
     return s[a:b]
+
+
+MOCK = """
+memory = {}
+bytes = {}
+detours = {}
+hooks = {}
+originals = {}
+reports = {}
+calls = {}
+core = {
+  readInteger = function(a) return memory[a] or 0 end,
+  readByte = function(a) return bytes[a] or 0x83 end,
+  detourCode = function(f, address, size) detours[#detours + 1] = {f = f, address = address, size = size} end,
+  hookCode = function(f, address, argc, conv, size)
+    hooks[#hooks + 1] = {f = f, address = address, argc = argc, conv = conv, size = size}
+    return function(...) return originals[address](...) end
+  end,
+}
+function gold(p) return 0x0115BDF8 + p * 0x39F4 + 0x4D0 + 60 end
+function strict_load(src)
+  local env = setmetatable({}, {__index = _G, __newindex = function(_, k)
+    error("global assignment not permitted in module: " .. tostring(k), 2) end})
+  local f, e = load(src, "goods block", "t", env)
+  if not f then error(e) end
+  return f()
+end
+"""
 
 
 def runtime():
     lua = lupa.LuaRuntime(unpack_returned_tuples=True)
-    lua.execute("""
-        detours = {}
-        memory = {}
-        core = {
-          readInteger = function(a) return memory[a] or 0 end,
-          detourCode = function(f, address, size) detours[#detours + 1] = {f = f, address = address, size = size} end,
-        }
-        calls = {}
-    """)
-    lua.execute(block() + "\nreturn nil")
-    lua.execute(block() + "\n_install = goodsDetoursInstall\n")
+    lua.execute(MOCK)
+    lua.execute("_install, _goodsReport, _installGold, state = strict_load(...)",
+                block() + "\nreturn goodsDetoursInstall, goodsReport, goldHooksInstall, SAI_GOODS_STATE")
     return lua
 
 
-def test_snapshot_compiles():
+def test_snapshot_compiles_and_keeps_the_active_base():
     lua = lupa.LuaRuntime(unpack_returned_tuples=True)
     lua.execute("function check(s) local f, e = load(s, 'logik.lua', 't'); return f ~= nil, tostring(e) end")
     ok, err = lua.globals().check(source())
     assert ok, err
+    base = io.open(BASE, encoding="utf-8").read().splitlines()
+    new = source().splitlines()
+    assert len(new) > len(base)
+    assert set(base) <= set(new)             # only additions to the active logik.lua
+
+
+def test_new_code_runs_without_any_global_assignment():
+    runtime()                                # strict_load raises on any global assignment
 
 
 def test_detours_sit_on_the_checked_entry_bytes_and_install_once():
@@ -61,11 +93,19 @@ def test_detours_sit_on_the_checked_entry_bytes_and_install_once():
     assert lua.eval("#detours") == 2
 
 
+def test_reload_finds_the_jump_and_installs_nothing():
+    lua = runtime()
+    lua.execute("bytes[0x0041C310] = 0xE9; bytes[0x0045BF50] = 0xE9")
+    assert "OFF until the game restarts" in lua.eval("_install()")
+    assert "OFF until the game restarts" in lua.eval("_installGold()")
+    assert lua.eval("#detours") == 0 and lua.eval("#hooks") == 0
+
+
 def test_detour_reports_stack_values_and_returns_registers():
     lua = runtime()
     lua.execute("""
         _install()
-        SAI_GOODS_STATE.sink = function(...) calls[#calls + 1] = {...} end
+        state.sink = function(...) calls[#calls + 1] = {...} end
         memory[1000] = 0x00465E90; memory[1004] = 1; memory[1008] = 13; memory[1012] = 5
         regs = {ESP = 1000, EAX = 7}
         back = detours[1].f(regs)
@@ -76,45 +116,19 @@ def test_detour_reports_stack_values_and_returns_registers():
     """)
     assert lua.eval("back == regs") and lua.eval("back.EAX") == 7
     got = [tuple(lua.eval("calls[%d]" % i).values()) for i in range(1, 4)]
-    assert got[0] == (1, 1, 13, 5, 0x00465E90, 0)   # into store, player 1, apples, 5, caller ProcessBuyOrSell, no probe
-    assert got[1] == (0, 1, 13, 1, 0x00458B00, 0)   # out of store, eaten
-    assert got[2][5] == 1                           # dry run flag passed on
+    assert got[0] == (1, 1, 13, 5, 0x00465E90, 0)
+    assert got[1] == (0, 1, 13, 1, 0x00458B00, 0)
+    assert got[2][5] == 1
 
 
 def test_without_a_core_nothing_is_reported_and_nothing_breaks():
     lua = runtime()
-    lua.execute("_install(); SAI_GOODS_STATE.sink = nil; r = detours[1].f({ESP = 1000})")
+    lua.execute("_install(); state.sink = nil; r = detours[1].f({ESP = 1000})")
     assert lua.eval("#calls") == 0 and lua.eval("r.ESP") == 1000
 
 
-def gold_runtime():
-    """Mock UCP3 with hookCode; returns a runtime where `hooks[i]` holds the wrapper, address, argc, convention and size."""
-    s = source()
-    a = s.index("local GOLD_HOOKS = {")
-    b = s.index("\nend", s.index("local function goldHooksInstall()")) + 4
-    lua = lupa.LuaRuntime(unpack_returned_tuples=True)
-    lua.execute("""
-        hooks = {}
-        memory = {}
-        reports = {}
-        originals = {}
-        core = {
-          readInteger = function(a) return memory[a] or 0 end,
-          hookCode = function(f, address, argc, conv, size)
-            hooks[#hooks + 1] = {f = f, address = address, argc = argc, conv = conv, size = size}
-            return function(...) return originals[address](...) end
-          end,
-        }
-        SAI_GOODS_STATE = { installed = false, sink = nil, errors = 0, goldDepth = 0 }
-        SAI_GOODS_STATE.goldSink = function(r, p, d) reports[#reports + 1] = {r, p, d} end
-        function gold(p) return 0x0115BDF8 + p * 0x39F4 + 0x4D0 + 60 end
-    """)
-    lua.execute(s[a:b] + "\n_installGold = goldHooksInstall\n")
-    return lua
-
-
 def test_gold_hooks_match_the_checked_signatures():
-    lua = gold_runtime()
+    lua = runtime()
     assert lua.eval("_installGold()") == "gold hooks installed (9)"
     got = [(lua.eval("hooks[%d].address" % i), lua.eval("hooks[%d].argc" % i), lua.eval("hooks[%d].conv" % i),
             lua.eval("hooks[%d].size" % i)) for i in range(1, 10)]
@@ -125,15 +139,16 @@ def test_gold_hooks_match_the_checked_signatures():
 
 
 def test_gold_wrapper_reports_the_change_and_passes_arguments():
-    lua = gold_runtime()
+    lua = runtime()
     lua.execute("""
         _installGold()
+        state.goldSink = function(r, p, d) reports[#reports + 1] = {r, p, d} end
         memory[gold(1)] = 500; memory[gold(2)] = 80
         seen = nil
         originals[0x0052EC10] = function(this, typ, bld, pl, x) seen = {this, typ, bld, pl, x}; memory[gold(1)] = 425; return 7 end
-        result = hooks[2].f(11, 29, 5, 1, 0)   -- nonEuroRecruit: a mercenary for 75 gold
+        result = hooks[2].f(11, 29, 5, 1, 0)
         originals[0x0045BF50] = function(this) return 0 end
-        hooks[1].f(3)                          -- updateTaxing without any change
+        hooks[1].f(3)
     """)
     assert lua.eval("result") == 7
     assert list(lua.eval("seen").values()) == [11, 29, 5, 1, 0]
@@ -142,33 +157,30 @@ def test_gold_wrapper_reports_the_change_and_passes_arguments():
 
 
 def test_nested_gold_functions_report_once_and_detours_skip_gold_inside():
-    lua = gold_runtime()
-    lua.execute(block() + "\n_goodsReport = goodsReport\n")
+    lua = runtime()
     lua.execute("""
         _installGold()
+        state.goldSink = function(r, p, d) reports[#reports + 1] = {r, p, d} end
+        state.sink = function(...) calls[#calls + 1] = {...} end
         memory[gold(1)] = 100
-        detourCalls = {}
-        SAI_GOODS_STATE.sink = function(...) detourCalls[#detourCalls + 1] = {...} end
-        originals[0x004CC000] = function() memory[gold(1)] = memory[gold(1)] - 20; return 1 end   -- buyGoods
-        originals[0x00465E60] = function()                                                  -- ProcessBuyOrSell
+        originals[0x004CC000] = function() memory[gold(1)] = memory[gold(1)] - 20; return 1 end
+        originals[0x00465E60] = function()
           memory[gold(1)] = memory[gold(1)] - 10
-          hooks[6].f(0, 1, 2, 5)                       -- a wrapped gold function inside another one
+          hooks[6].f(0, 1, 2, 5)
           memory[3000] = 0; memory[3004] = 1; memory[3008] = 15; memory[3012] = 4
-          _goodsReport(true, {ESP = 3000})              -- gold through processResourceGain inside: skipped
+          _goodsReport(true, {ESP = 3000})
           memory[3008] = 2
-          _goodsReport(true, {ESP = 3000})              -- wood inside: reported
+          _goodsReport(true, {ESP = 3000})
         end
         hooks[4].f(1, 0, 2)
     """)
     assert lua.eval("#reports") == 1
     assert list(lua.eval("reports[1]").values()) == [4, 1, -30]
-    assert lua.eval("#detourCalls") == 1 and lua.eval("detourCalls[1][3]") == 2
-    assert lua.eval("SAI_GOODS_STATE.goldDepth") == 0
+    assert lua.eval("#calls") == 1 and lua.eval("calls[1][3]") == 2
+    assert lua.eval("state.goldDepth") == 0
 
 
-def test_core_export_is_wired_in_kernladen():
+def test_core_exports_are_wired_in_kernladen():
     s = source()
-    assert re.search(r'adresse\("samurai_goods_event"\)', s)
-    assert "core.exposeCode(ag, 6, 0)" in s
-    assert re.search(r'adresse\("samurai_goods_gold"\)', s)
-    assert "core.exposeCode(agold, 3, 0)" in s
+    assert re.search(r'adresse\("samurai_goods_event"\)', s) and "core.exposeCode(ag, 6, 0)" in s
+    assert re.search(r'adresse\("samurai_goods_gold"\)', s) and "core.exposeCode(agold, 3, 0)" in s

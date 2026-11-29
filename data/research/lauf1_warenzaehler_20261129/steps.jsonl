@@ -1,0 +1,4 @@
+{"step": "start", "tick": 51635, "hooks": [], "keep": [224, 282], "other_players": [1, 2], "merc_post": [81], "barracks": []}
+{"step": "baseline_nothing", "tick": 51949, "until": 51949, "stock_change": {"3": 3, "4": 12, "6": 6, "12": 5, "13": 1}}
+{"step": "buy_wood_human", "tick": 52025, "until": 52025, "stock_change": {"2": 5, "6": 2, "12": -2, "13": 3, "15": -15}}
+{"step": "sell_stone_human", "tick": 52100, "until": 52100, "stock_change": {"0": -1, "4": -3, "6": 3, "12": -2, "13": -2, "15": 25}}

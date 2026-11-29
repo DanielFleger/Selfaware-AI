@@ -848,11 +848,13 @@ local KERN_ORDNER = "ucp/modules/villagestudio-0.1.0/"
 -- "sub esp,0x10; mov edx,[esp+0x18]" = 7 bytes - the detours end exactly on these instruction boundaries.
 -- Stack at the entry (thiscall, ECX = BuildingsState): [esp] return address, [esp+4] player, [esp+8] ware, [esp+12] amount,
 -- loss also [esp+16] = dry run flag. The core rejects impossible values (player 0-8, ware 1-24, amount 1-100000).
--- Installed once per game start: logik.lua is reloaded while the game runs, the state lives in the module environment.
+-- Installed once per game start. UCP3 forbids global variables in a module ("global assignment not permitted"), so the state
+-- is local. If logik.lua is reloaded while the game runs, the entry already starts with a jump (0xE9): nothing is installed
+-- twice, and the log says that the reasons stay off until the game restarts (the old hooks report to the old state).
 local GOODS_GAIN, GOODS_GAIN_SIZE = 0x0041C310, 5
 local GOODS_LOSS, GOODS_LOSS_SIZE = 0x0041BD70, 7
-SAI_GOODS_STATE = SAI_GOODS_STATE or { installed = false, sink = nil, errors = 0 }
-SAI_GOODS_STATE.goldDepth = SAI_GOODS_STATE.goldDepth or 0
+local JUMP = 0xE9
+local SAI_GOODS_STATE = { installed = false, sink = nil, goldSink = nil, errors = 0, goldDepth = 0, goldInstalled = false }
 
 local function goodsReport(intoStore, registers)
   local sink = SAI_GOODS_STATE.sink
@@ -868,6 +870,10 @@ end
 
 local function goodsDetoursInstall()
   if SAI_GOODS_STATE.installed then return "detours already installed" end
+  if core.readByte(GOODS_GAIN) == JUMP or core.readByte(GOODS_LOSS) == JUMP then
+    SAI_GOODS_STATE.installed = true
+    return "detours already in place from an earlier load of logik.lua - goods reasons stay OFF until the game restarts"
+  end
   local function detour(intoStore)
     return function(registers)
       local ok = pcall(goodsReport, intoStore, registers)
@@ -908,6 +914,12 @@ end
 
 local function goldHooksInstall()
   if SAI_GOODS_STATE.goldInstalled then return "gold hooks already installed" end
+  for _, h in ipairs(GOLD_HOOKS) do
+    if core.readByte(h[1]) == JUMP then
+      SAI_GOODS_STATE.goldInstalled = true
+      return "gold hooks already in place from an earlier load of logik.lua - gold reasons stay OFF until the game restarts"
+    end
+  end
   local done, failed = 0, {}
   for _, h in ipairs(GOLD_HOOKS) do
     local address, reason, argc, conv, size, name = h[1], h[2], h[3], h[4], h[5], h[6]
@@ -2576,6 +2588,23 @@ local function einzelbefehl(cmd)
       -- wartet, bis dessen Einheiten in ihrer Gruppe stehen (Einheit +728 tribeID), bevor der naechste kommt.
       -- 19.10. (Partie 1018u: der Fluchtbefehl fuer Assassine 207 lief erst ~100 Ticks spaeter - hinter 5 bis 15 Routine-
       -- Befehlen in der Schlange): "vorrang" (Flucht) kommt nach vorn
+      -- 17.11.2026 (Probe 49: Schlange mit 2523 Eintraegen, der Laufbefehl an 5 Bogenschuetzen kam nie dran; Daniel 22:08 "neue sind
+      -- immer vertrauenswuerdiger als aeltere"): ein neuer Befehl ersetzt aeltere, die nur dieselben Einheiten betreffen (derselbe Spieler)
+      local neueNr, ersetzt = {}, 0
+      for _, nr in ipairs(a.einheiten or {}) do neueNr[tonumber(nr) or 0] = true end
+      for i = #angriffSchlange, 1, -1 do
+        local alt = angriffSchlange[i]
+        local nur = alt._als == a._als and type(alt.einheiten) == "table" and #alt.einheiten > 0
+        if nur then
+          for _, nr in ipairs(alt.einheiten) do
+            if not neueNr[tonumber(nr) or 0] then nur = false; break end
+          end
+        end
+        if nur then table.remove(angriffSchlange, i); ersetzt = ersetzt + 1 end
+      end
+      if ersetzt > 0 then
+        log(INFO, string.format("ANGRIFF Tick %d: %d aeltere Befehle fuer dieselben Einheiten ersetzt", tick(), ersetzt))
+      end
       if a.vorrang then
         table.insert(angriffSchlange, 1, a)
       else
@@ -4207,9 +4236,19 @@ local function festhaltenTick()
   end
 end
 
+local schlangeTakt = nil     -- 17.11.2026: letzter Takt, den angriffSchlangeTick sah (faellt er, hat eine neue Partie begonnen)
+
 local function angriffSchlangeTick()
-  if (core.readInteger(PAUSE) or 1) ~= 0 then return end
   local t = tick()
+  -- 17.11.2026 (Probe 49: 2523 alte Befehle aus frueheren Partien in der Schlange, 819 davon verworfen mit "0 eigene Einheiten"):
+  -- die Schlange gehoert zur Partie - beginnt eine neue (der Takt faellt), wird sie geleert
+  if schlangeTakt ~= nil and t < schlangeTakt then
+    log(INFO, string.format("ANGRIFF-Schlange: neue Partie (Tick %d nach %d) - %d alte Befehle verworfen", t, schlangeTakt, #angriffSchlange))
+    angriffSchlange = {}
+    angriffWarten = nil
+  end
+  schlangeTakt = t
+  if (core.readInteger(PAUSE) or 1) ~= 0 then return end
   if kern ~= nil and kern.sendetakt ~= nil and kern.sendetakt() == t then return end   -- 08.11.2026 B-157 (S57): der Kern hat in diesem Takt schon gesendet
   local w = angriffWarten
   if w ~= nil then
