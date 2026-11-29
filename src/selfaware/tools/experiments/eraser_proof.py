@@ -124,7 +124,11 @@ def main(folder, sp="1"):
         after = tile_state(nr)
         got = q1 - q0
         predicted = refund_quarters(percent, before["height"]) if expected is None else expected
+        low_wall = kind == "wall" and before["height"] < 61   # steelman f: a single wall tile may stand lower than a row
+        if low_wall:
+            predicted = refund_quarters(percent, before["height"])
         note(step=name, at=(x, y), tile_nr=nr, percent=percent, tile_before=before, tile_after=after, expected=predicted,
+             low_wall_formula_used=low_wall,
              formula=refund_quarters(percent, before["height"]), got=got, match=got == predicted, before=v0, after=v1)
         ok &= got == predicted
     # stairs: how many does a row of 10 really place, how high, what does it cost
