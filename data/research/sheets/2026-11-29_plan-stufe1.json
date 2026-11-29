@@ -1,0 +1,60 @@
+{
+ "out": "~/Documents/DD-Berichte/SAI/SAI_2026-11-29_plan-stufe1.html",
+ "kennung": "SAI",
+ "bereich": "SamurAI",
+ "datum": "29.11.2026 20:57",
+ "titel": "Plan: lernende KI, Stufe 1 (Bauplan vor dem ersten Takt)",
+ "aufgabe": "Daniel 20:49: „Ja, Stufe 1“ – die KI schreibt ihren ganzen Plan vor Takt 1, der Lauf spielt ihn, die Punktzahl kommt zurück, sie lernt daraus.",
+ "speicher": "sai-plan-stufe1-2026-11-29",
+ "ergebnis": "Plan in fünf Schritten (0 bis 4) mit je einer Prüfung; zwei neue Befunde aus dem Original (Abriss, Holzkauf). Gebaut ist nichts, gelaufen ist nichts.",
+ "projekt": "Selfaware-AI #367",
+ "sitzung": "SAI",
+ "personen": "dfl",
+ "auftragsdatei": "docs/plans/Plan_Nahrung_Stufe1.md (Arbeitsdatei)",
+ "schlagwort": "nahrung",
+ "frage": {
+  "text": "Darf ich Schritt 0 und 1 laufen lassen: dreimal neu starten und die Zeit messen, dann denselben festen Plan (der von 20:29) zweimal spielen und die Punktzahlen vergleichen?",
+  "rat": "Ja, zuerst diese zwei Messungen; erst sie sagen, wie viele Läufe je Stunde gehen und ob ein Plan einmal oder mehrmals gespielt werden muss."
+ },
+ "punkte": [
+  {
+   "titel": "Wie ein Lauf in Stufe 1 abläuft",
+   "hint": "Deine Vorgaben 19:34–20:43; deine Korrektur 20:39 (Abriss erlaubt, Holz mit Äpfel-Gold) gilt, das Blatt „Ziel und Grenzen“ war dort noch alt.",
+   "html": "<ol><li>Karte „SAI Gruen 10 Farmen“ laden, Spiel steht vor Takt 1.</li><li>Die KI gibt ihren ganzen Plan ab: was sie wo und zu welchem Takt baut, abreißt oder an Holz kauft.</li><li>Das Spiel läuft auf Höchsttempo und hält sich selbst an jedem Planpunkt und jedem Monatsende an; dort führt das Werkzeug den Planpunkt aus und verkauft Äpfel über 100.</li><li>Nach zwei Jahreswechseln: Punktzahl <code>finalFoodProduced</code> zurück an die KI.</li></ol>",
+   "rat": "So; in Stufe 1 entscheidet die KI nur einmal, vor dem Start. Was sie unterwegs sieht, wird mitgeschrieben, aber erst in Stufe 2 benutzt."
+  },
+  {
+   "titel": "Neu im Original gelesen: Abriss und Holzkauf",
+   "hint": "Gelesen 20:50–20:56 im Dekompilat (data/research/funktionswissen/eingang), Fundstellen in der Arbeitsdatei.",
+   "html": "<ul><li><b>Abriss eines Gebäudes ist Befehl 29</b>, nicht 41 (41 räumt nur Mauerfelder). Wie viel zurückkommt, schickt der Absender im Befehl mit: das Abreiß-Werkzeug des Menschen schickt <b>50 %</b>. Kurz nach dem Setzen gibt es außerdem ein Rückgängig-Fenster mit <b>100 %</b> – nur außerhalb von Gefecht und Siege That, nur bei voller Gesundheit und leerem Lager. Wie lang das Fenster ist, habe ich im Dekompilat nicht gefunden.</li><li><b>Kaufen ist Befehl 38 mit [0, Ware]</b>: je Klick 5 Stück zum Kaufpreis. Das Spiel prüft dabei <b>nicht</b>, ob ein Markt steht – das macht nur die Oberfläche.</li></ul>",
+   "rat": "Der Wächter setzt für die KI den Abriss fest auf 50 % und lässt Kaufen nur zu, wenn ein Markt steht – sonst hätte sie einen Vorteil, den kein Mensch hat."
+  },
+  {
+   "titel": "Was in einem Plan steht",
+   "html": "<ul><li>Je Plantage (höchstens 10): ob sie gebaut wird, wo (x, y), zu welchem Takt, und ob und wann sie wieder abgerissen wird.</li><li>Wo Kornspeicher und Markt stehen.</li><li>Ob und wo eine Hütte gebaut wird.</li><li>Wann Holz gekauft wird.</li></ul><p>Nicht im Plan: andere Gebäude, andere Waren, die Verkäufe (macht das Werkzeug nach deiner Regel).</p>",
+   "rat": "Genau diese Bausteine; die Seasoning-Regel aus <code>wirtschaft.py</code> bekommt die KI nicht, sie soll sie selbst finden oder etwas Besseres."
+  },
+  {
+   "titel": "Wie die KI lernt",
+   "hint": "Eigener Vorschlag; Zahl 16 und 4 selbst gesetzt, nicht gemessen.",
+   "html": "<p>Ein Suchverfahren (Fachwort: <i>Cross-Entropy-Methode</i>): Die KI würfelt 16 Pläne aus einer Verteilung, spielt alle, nimmt die 4 besten und schiebt die Verteilung zu ihnen hin; dann die nächsten 16. Sie braucht dafür nur die Punktzahl, keine Regel über Äpfel. Nach jedem Lauf wird der Stand gesichert, ein Abbruch kostet höchstens den laufenden Lauf.</p>",
+   "rat": "Mit diesem Verfahren anfangen: Es ist einfach, braucht keine Spielregeln und kommt mit wenigen hundert Läufen aus; die Zahlen 16/4 nach Schritt 0 und 1 anpassen."
+  },
+  {
+   "titel": "Wie viele Läufe drin sind",
+   "hint": "Gemessen 20:29: data/research/messlauf_tempo_20261129/speed_run.jsonl, Zeile result: 19.200 Takte, 37,5 s Wandzeit, davon 33,8 s laufend (567,6 Takte/s).",
+   "html": "<p>Ein Lauf dauert 37,5 s; dazu kommt der Neustart über das Menü, der ist <b>nicht gemessen</b>. Damit sind es höchstens 96 Läufe je Stunde (3.600 s ÷ 37,5 s, ohne Neustart). Im Lauf kamen 567,6 Takte/s statt der möglichen 825, weil das Spiel jeden Monat anhält. Von „Millionen Läufen“ wie bei Slay the Spire sind wir weit weg; schneller rechnet das Spiel nicht (höchstens 11 Takte je Bild, Wissensstand.md:2805).</p>",
+   "rat": "Erst den Neustart messen (Schritt 0); reicht der Durchsatz nicht, ist der nächste Hebel ein Ersatzmodell, das aus den mitgeschriebenen Läufen lernt – das wäre ein eigener Plan."
+  },
+  {
+   "titel": "Die Schritte und ihre Prüfung",
+   "html": "<table><tr><th>Schritt</th><th>Was</th><th>Prüfung</th><th>Gegenprobe</th></tr><tr><td>0</td><td>Neustart dreimal messen</td><td>Wandzeit je Zyklus, steht bei Takt 0</td><td>Start, der nicht hält, bricht ab</td></tr><tr><td>1</td><td>fester Plan zweimal</td><td>Punktzahl und Startzähler jedes Baums gleich?</td><td>–</td></tr><tr><td>2</td><td>Plan-Ausführer mit Wächter</td><td>Tests: 11. Plantage, Abriss 100 %, Kauf ohne Markt werden abgelehnt</td><td>je Test rot sehen</td></tr><tr><td>3</td><td>Lerner</td><td>Test an einer Spielzeug-Punktzahl: findet das Beste; Neustart liest den Stand</td><td>Lerner ohne Elite lernt nicht</td></tr><tr><td>4</td><td>erste Lernrunde</td><td>Punktzahl je Generation steigt</td><td>Zufallspläne als Vergleich</td></tr></table><p>Schritt 0, 1 und 4 sind Läufe im Spiel und starten nur mit deinem Ja.</p>",
+   "rat": "In dieser Reihenfolge; 2 und 3 baue ich, während nichts läuft."
+  },
+  {
+   "titel": "Was gegen den Plan spricht (Steelman)",
+   "html": "<ul><li><b>Zufall:</b> Kommt beim selben Plan eine andere Zahl heraus, misst ein einzelner Lauf Glück statt Plan – Schritt 1 klärt das.</li><li><b>Platzierung:</b> Eine Plantage, die nicht passt, wird still verworfen und verschenkt den Lauf – der Ausführer liest jedes Gebäude zurück und schreibt Ablehnungen mit.</li><li><b>Durchsatz:</b> Mit höchstens 96 Läufen je Stunde kann das Suchverfahren in einer Stunde nur wenige Generationen schaffen.</li><li><b>Ein Ziel, eine Karte:</b> Was die KI hier lernt, gilt erst für diese Karte; ob es woanders trägt, ist offen (deine Sorge vom 26.11.).</li></ul>",
+   "rat": "Diese vier Punkte im Abschlussbericht jeder Lernrunde ausdrücklich beantworten."
+  }
+ ]
+}
