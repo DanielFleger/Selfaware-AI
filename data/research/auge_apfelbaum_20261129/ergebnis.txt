@@ -1,0 +1,8 @@
+Apfelbaum-Probe 29.11.2026 20:40-20:42 (Daniel 20:39 "Ja ins auge"), Team-Liga, Szenario SAI Gruen 10 Farmen.
+1 Apfelplantage (Gebaeude 10) bei 186/322: 8 neue Baeume, alle appleFarmID 10, Stufe 0.
+Takt 41: stageTracker = (rng1 & 31) + 40 bei allen 8 Baeumen.
+Takt 50: jeder stageTracker +9 (57->66, 60->69, 48->57, 45->54, 45->54, 65->74, 64->73, 53->62).
+Schluss: Reifezaehler waechst um 1 je Takt; beim Pflanzen (Takt ~1) = rng1 & 31 wie placeAppleTree 0x004F3560.
+Felder laut VillageStudio/lib/strukturen.txt (Tree, 156 Bytes): state +0x44, type +0x46, x +0x62, y +0x64, stage +0x80,
+stageTracker +0x84, rng1 +0x88, appleFarmID +0x8C; trees[0] = 0x00F2CC38 + 28.
+Nebenbefund: W.run_ticks(5) lief 9 Takte (41 -> 50) - es haelt von aussen an (alter Code, nicht der Halt im Spiel).
