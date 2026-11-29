@@ -573,14 +573,16 @@ def laden(name):
     return "'%s' geladen, haelt bei Takt %d: %s" % (name, z["tick"], z["text"])
 
 
-def editor(groesse="4"):
+def editor(groesse="4", kartentyp="3"):
     """Sandbox im Spiel: Eigene Szenarien -> Neue Karte -> Landschaftseditor; Zeit laeuft, keine KI, keine Arbeiter (Rezept aus
-    dem alten Werkzeug, gemessen 21.10. 19 s). groesse: Knopf der Kartengroesse (1 = 160x160, 4 = 400x400)."""
+    dem alten Werkzeug, gemessen 21.10. 19 s). groesse: Knopf der Kartengroesse (1 = 160x160, 4 = 400x400).
+    kartentyp: Knopf in NewMapMaptype_Buttons (Original rest_049/0x0042F2B0): 1 = MT_JUST_BUILD (nur bauen, Einzelspieler),
+    2 = MT_INVASION, 3 = Mehrspieler-Karte (Vorgabe wie bisher, U2_mapType_singleOrMulti = 1)."""
     menue()
     schritte = [
         ({"hauptmenue": 9}, 44, "Eigene Szenarien"),
         ({"knopf": "CustomScenarios_Main", "nr": 2}, 18, "Kartentyp"),
-        ({"knopf": "NewMapMaptype_Buttons", "nr": 3}, 31, "Kartengroesse"),
+        ({"knopf": "NewMapMaptype_Buttons", "nr": int(kartentyp)}, 31, "Kartengroesse"),
         ({"knopf": "NewMapMapsize_Buttons", "nr": int(groesse)}, 17, "Karteneigenschaften"),
         ({"menue": 12}, None, "Landschaftseditor"),
     ]

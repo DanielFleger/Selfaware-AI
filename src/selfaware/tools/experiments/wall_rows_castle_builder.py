@@ -11,12 +11,28 @@ Read in the original (data/research/funktionswissen/eingang):
 - eraser: stoneGainedFraction += 2*percent/100 quarters per tile, halved below height 61 (giveBackResourceForDestroyedBuilding).
 Expectation per row of 50 high tiles: 25 stone to build, 25 stone back on erase (100 quarters), unless the store is full.
 
-Two modes:
-  check  - reads only (mode, player, keep, stockpile, market, stone, gold, remainder fields); changes nothing.
-  run    - buys stone if needed (command 38, 5 pieces each), builds the three rows, erases them tile by tile and reads after
-           every tile. Nothing is saved.
+Own map instead of a shipped one (Daniel 15:38 "warum kannst du nicht einfach eine burgenbaukarte erstellen", 15:39 "Ja, so
+einbauen"). Read in the original:
+- map editor button 0x1F "play test" (0x00443070, rest_049.txt:831-1018) needs only field115_0x1d98 != 0 ("a map is open",
+  set by the map size button 0x0042F940), saves auto_backup_map.map, sets currentPlayerSlotID = 1, gameMode_2 = GM_BUILDERUnk,
+  copies SEC_StartingResources into mapAndTime.startGoods and switches to the build menu (= the game runs);
+- new map type button 1 = MT_JUST_BUILD (0x0042F2B0); our shc.editor used 3 (multiplayer map); MT_SIEGE = 0 is the default and
+  changes castle builder rules (no food use, popularity 10000), so the type is set explicitly;
+- start goods reach the stockpile through UpdateStockpile (0x00412360, spiel_041.txt): one piece every 4 ticks from
+  PlayerData.startResources into currentResources and the building, only while the stockpile has room. It writes the counters
+  directly, NOT through processResourceGain - the goods ledger does not see it (finding for #367).
+Addresses (OpenSHC reference, checked: GameCore+0x68 = 0x01FE7D78 is the gameMode_2 the logik already writes):
+MapPropertiesState 0x01653858: SEC_StartingResources +0x88, SEC_U3_MapType2_1 +0x13538; GameCore 0x01FE7D10:
+solitaryAllBuildingsAreFree +0xFC; PlayerData: startResources +0x46C, currentResources +0x4D0.
 
-Call: SHC_INSTANZ=team-liga PYTHONPATH=src python -m selfaware.tools.experiments.wall_rows_castle_builder check|run <folder> [player]
+Three modes:
+  prepare - new empty map (400x400, type "just build"), keep (mapper 61, 7x7) and stockpile (mapper 51, 3x3) for player 1,
+            start stone in the map properties, then "play test". An existing auto_backup_map.map is moved aside first.
+  check   - reads only (mode, map type, cheat flag, player, keep, stockpile, market, stone, start stone left, remainder fields).
+  run     - buys stone only if still needed (command 38, 5 pieces each), builds the three rows, erases them tile by tile and
+            reads after every tile. Nothing is saved.
+
+Call: SHC_INSTANZ=team-liga PYTHONPATH=src python -m selfaware.tools.experiments.wall_rows_castle_builder prepare|check|run <folder> [player]
 """
 
 import io
@@ -32,7 +48,15 @@ from selfaware.game.ucp import shc
 
 B.PARTNER = True
 GAME_MODE = 0x01FE7D78            # DAT_GameCore.gameMode_2 (logik writes 3 there for a skirmish)
-EDITOR, SIEGE_THAT = 1, 6         # Game::GameMode values used by 0x0041C190 (editor books no cost, siege that counts high tiles)
+ALL_FREE = 0x01FE7D10 + 0xFC      # DAT_GameCore.solitaryAllBuildingsAreFree (cheat key K)
+MAP_PROPS = 0x01653858            # DAT_MapPropertiesState
+START_GOODS = MAP_PROPS + 0x88    # SEC_StartingResources[25]
+MAP_TYPE = MAP_PROPS + 0x13538    # SEC_U3_MapType2_1: 0 siege, 1 invasion, 2 economic, 3 just build
+EDITOR, BUILDER, SIEGE_THAT = 1, 2, 6   # GameMode2 (OpenSHC GameMode2.hpp); 0x0041C190: editor books no cost, siege that differs
+JUST_BUILD = 3
+KEEP_AT, KEEP_MAPPER, KEEP_SIZE = (180, 180), 61, 7       # as in bergfried_messen (sandbox 24.11.)
+PILE_AT, PILE_MAPPER, PILE_SIZE = (180, 190), 51, 3       # stockpile mapper as in bauen.py
+START_STONE = 100                 # need 75 (stone_needed) plus margin; the stockpile takes what fits
 ROW_TABLE = 0x023372F8            # per row y: first x, number of the first tile (12 bytes, welt.rs ZEILEN)
 STONE, GOLD = 4, 15
 KEEPS = (40, 41, 42, 43, 44, 45)
@@ -49,7 +73,8 @@ def s32(w):
 def player_fields(sp):
     pd = 0x0115BDF8 + sp * 0x39F4
     stock = pd + 0x4D0
-    return {"stone": stock + STONE * 4, "gold": stock + GOLD * 4, "partial_stone": pd + 0x2150, "refund_frac": pd + 0x2218}
+    return {"stone": stock + STONE * 4, "gold": stock + GOLD * 4, "start_stone_left": pd + 0x46C + STONE * 4,
+            "partial_stone": pd + 0x2150, "refund_frac": pd + 0x2218}
 
 
 def values(sp):
@@ -75,12 +100,14 @@ def find_strip(spots, length=LENGTH, offsets=(-1, 0, 1)):
     return None
 
 
-def mode_problem(game_mode, keep_found):
+def mode_problem(game_mode, keep_found, all_free=0):
     """Why the run must not start, or None. Editor books no cost, siege that counts differently; without a keep the player is wrong."""
     if game_mode == EDITOR:
         return "gameMode_2 = 1 (Editor): Bauen kostet dort nichts"
     if game_mode == SIEGE_THAT:
         return "gameMode_2 = 6 (Siege That): Mauerkosten werden dort anders gezaehlt"
+    if all_free:
+        return "Cheat 'alle Gebaeude kostenlos' (Taste K) ist an"
     if not keep_found:
         return "keine Burg fuer diesen Spieler gefunden - falscher Spieler?"
     return None
@@ -135,11 +162,48 @@ def command(sp, nr, vals):
 
 
 def survey(sp):
-    mode = s32(shc.lesen([(GAME_MODE, 1)])[GAME_MODE][0])
+    r = shc.lesen([(GAME_MODE, 1), (ALL_FREE, 1), (MAP_TYPE, 1)])
     own = [g for g in buildings(sp) if g.get("besitzer") == sp]
     keep = next((g for g in own if g["typ"] in KEEPS), None)
-    return {"game_mode_2": mode, "player": sp, "keep": keep, "stockpiles": [g["nr"] for g in own if g["typ"] == STOCKPILE],
-            "markets": [g["nr"] for g in own if g["typ"] == MARKET], "stone_needed": stone_needed(), **values(sp)}
+    return {"game_mode_2": s32(r[GAME_MODE][0]), "all_free": s32(r[ALL_FREE][0]), "map_type": s32(r[MAP_TYPE][0]),
+            "player": sp, "keep": keep, "own_types": sorted({g["typ"] for g in own}),
+            "stockpiles": [g["nr"] for g in own if g["typ"] == STOCKPILE], "markets": [g["nr"] for g in own if g["typ"] == MARKET],
+            "stone_needed": stone_needed(), **values(sp)}
+
+
+def move_aside_auto_map(folder):
+    """The play test writes maps/auto_backup_map.map; an existing one goes into the run folder first (nothing is deleted)."""
+    src = os.path.join(B.SPIEL, "maps", "auto_backup_map.map")
+    if not os.path.exists(src):
+        return None
+    dst = os.path.join(folder, "auto_backup_map.vorher.map")
+    shutil.move(src, dst)
+    return dst
+
+
+def prepare(sp, folder, note):
+    """Own castle builder map: editor (type just build), keep + stockpile, start stone, play test."""
+    note(step="auto_map_moved", to=move_aside_auto_map(folder))
+    note(step="editor", result=shc.editor("4", "1"))
+    shc.senden([{"pause": True}], 2.0)
+    shc.senden([{"poke": START_GOODS + STONE * 4, "wert": START_STONE}], 1.0)
+    for at, mapper, size, name in ((KEEP_AT, KEEP_MAPPER, KEEP_SIZE, "keep"), (PILE_AT, PILE_MAPPER, PILE_SIZE, "stockpile")):
+        shc.senden([{"setzeGebaeude": {"spieler": sp, "x": at[0], "y": at[1], "mapper": mapper, "groesse": size}}], 2.0,
+                   bis="SETZE GEBAEUDE")
+        note(step="placed", what=name, at=at, mapper=mapper)
+    r = shc.lesen([(START_GOODS + STONE * 4, 1), (MAP_TYPE, 1), (GAME_MODE, 1)])
+    note(step="editor_ready", start_stone=s32(r[START_GOODS + STONE * 4][0]), map_type=s32(r[MAP_TYPE][0]),
+         game_mode_2=s32(r[GAME_MODE][0]), own_types=sorted({g["typ"] for g in buildings(sp) if g.get("besitzer") == sp}))
+    before = shc.zustand().get("ansicht")
+    shc.senden([{"knopf": "MapEditorProperties_MainButtons", "nr": 0x1F}], 3.0)
+    view = shc.warte_ansicht(lambda v: v != before, frist=30.0)["ansicht"]
+    note(step="play_test", view_before=before, view_after=view, auto_map=os.path.exists(os.path.join(B.SPIEL, "maps",
+                                                                                                 "auto_backup_map.map")))
+    trickle = []
+    for _ in range(8):                                    # start stone arrives one piece per 4 ticks
+        run_ticks(50)
+        trickle.append((tick(), values(sp)))
+    note(step="start_goods", trickle=trickle)
 
 
 def main(mode, folder, sp="1"):
@@ -151,12 +215,14 @@ def main(mode, folder, sp="1"):
         io.open(journal, "a", encoding="utf-8").write(json.dumps(k, ensure_ascii=False) + "\n")
         print(json.dumps(k, ensure_ascii=False)[:300], flush=True)
 
+    if mode == "prepare":
+        prepare(sp, folder, note)
     shc.senden([{"pause": True}], 2.0)
     s = survey(sp)
-    problem = mode_problem(s["game_mode_2"], s["keep"] is not None)
+    problem = mode_problem(s["game_mode_2"], s["keep"] is not None, s["all_free"])
     note(step="survey", problem=problem, **s)
-    if mode == "check" or problem:
-        return 0 if mode == "check" and not problem else 1
+    if mode != "run" or problem:
+        return 1 if problem else 0
     for _ in range(40):                                   # buy until the need is covered, 5 pieces per command
         if values(sp)["stone"] >= s["stone_needed"]:
             break

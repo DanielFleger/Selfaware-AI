@@ -28,4 +28,12 @@ def test_guard_stops_editor_siege_and_missing_keep():
     assert "Editor" in W.mode_problem(1, True)
     assert "Siege" in W.mode_problem(6, True)
     assert "Burg" in W.mode_problem(2, False)
+    assert "K" in W.mode_problem(2, True, all_free=1)
     assert W.mode_problem(2, True) is None
+
+
+def test_addresses_match_openshc_offsets():
+    # GameCore 0x01FE7D10 + 0x68 is the gameMode_2 the logik writes; MapPropertiesState 0x01653858 (OpenSHC Map/*.hpp)
+    assert W.GAME_MODE == 0x01FE7D10 + 0x68
+    assert W.START_GOODS == 0x016538E0 and W.MAP_TYPE == 0x01666D90
+    assert W.START_STONE >= W.stone_needed()
