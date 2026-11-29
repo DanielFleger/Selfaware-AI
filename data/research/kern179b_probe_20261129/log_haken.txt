@@ -1,0 +1,4 @@
+[selfaware-runtime]: KERN goods: detours installed (gain 0x0041C310, loss 0x0041BD70)
+[selfaware-runtime]: KERN goods: gold hooks installed (9)
+[selfaware-runtime]: KERN goods: refund detour installed (0x00421D70)
+[selfaware-runtime]: KERN laden: geladen samurai_kern_179.dll, Version 179 (vorher: samurai_kern.dll Version 35)

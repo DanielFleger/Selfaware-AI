@@ -1,0 +1,14 @@
+Spiel laeuft, Hauptmenue: Hauptmenue
+{'antwortet': True, 'ansicht': 41, 'text': 'Hauptmenue', 'gameover': 0, 'pause': 1, 'tick': 0}
+frisch 0x0041C310 83 ec 0c 53 55 8b 6c 24
+frisch 0x0041BD70 83 ec 10 8b 54 24 18 85
+frisch 0x00421D70 83 ec 0c 56 8b 74 24 1c
+frisch 0x0045BF50 53 55 56 8b d9 57 bf 01
+frisch 0x0052EC10 8b 44 24 04 83 f8 46 55
+frisch 0x0052E960 83 ec 14 8b 44 24 18 53
+frisch 0x00465E60 8b 44 24 08 85 c0 53 56
+frisch 0x004CBFA0 53 8b 5c 24 0c 56 8b 74
+frisch 0x004CC000 53 8b 5c 24 10 55 8b 6c
+frisch 0x004ADDD0 53 8b 5c 24 0c 83 fb 0f
+frisch 0x004D2000 83 ec 30 55 89 4c 24 14
+frisch 0x0045AF30 83 ec 14 53 55 56 57 8b
