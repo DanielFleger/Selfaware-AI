@@ -80,14 +80,19 @@ pub enum Reason {
     SpawnEntity,
     PlaceUnit,
     OwnerChange,
+    Taxes,
+    RecruitMercenary,
+    GoldDonation,
+    AiSiege,
     Unknown,
 }
 
-pub const REASONS: usize = 17;
+pub const REASONS: usize = 21;
 pub const ALL_REASONS: [Reason; REASONS] = [
     Reason::Worker, Reason::MarketHuman, Reason::MarketAi, Reason::Ally, Reason::DemolishBuilding, Reason::DemolishWall,
     Reason::DemolishPitch, Reason::Eaten, Reason::BuildBuilding, Reason::BuildWall, Reason::Recruit, Reason::TowerRepair,
-    Reason::Ammo, Reason::SpawnEntity, Reason::PlaceUnit, Reason::OwnerChange, Reason::Unknown,
+    Reason::Ammo, Reason::SpawnEntity, Reason::PlaceUnit, Reason::OwnerChange, Reason::Taxes, Reason::RecruitMercenary,
+    Reason::GoldDonation, Reason::AiSiege, Reason::Unknown,
 ];
 
 impl Reason {
@@ -109,6 +114,10 @@ impl Reason {
             Reason::SpawnEntity => "spawn_entity",
             Reason::PlaceUnit => "place_unit",
             Reason::OwnerChange => "owner_change",
+            Reason::Taxes => "taxes",
+            Reason::RecruitMercenary => "recruit_mercenary",
+            Reason::GoldDonation => "gold_donation",
+            Reason::AiSiege => "ai_siege",
             Reason::Unknown => "unknown",
         }
     }
@@ -139,6 +148,24 @@ pub const CALLERS: [(u32, u32, Reason); 17] = [
 /// Reason for a return address inside one of the callers; anything else is Unknown (and its address is kept).
 pub fn reason_of(ret: u32) -> Reason {
     CALLERS.iter().find(|&&(a, b, _)| ret >= a && ret < b).map_or(Reason::Unknown, |&(_, _, r)| r)
+}
+
+/// Kern 176: gold is written directly by these functions (no processResourceGain/Loss). The Lua hook wraps each one, reads the
+/// gold of all players before and after, and reports the change with this id. Signatures and entry bytes checked 29.11.2026
+/// (capstone, Stronghold Crusader.exe) - see bridge/snapshots/logik_stand_20261129.lua.
+pub fn gold_reason(id: i32) -> Option<Reason> {
+    match id {
+        1 => Some(Reason::Taxes),            // updateTaxing 0x0045BF50
+        2 => Some(Reason::RecruitMercenary), // nonEuroRecruit 0x0052EC10
+        3 => Some(Reason::Recruit),          // euroRecruit 0x0052E960
+        4 => Some(Reason::MarketHuman),      // ProcessBuyOrSell 0x00465E60
+        5 => Some(Reason::MarketAi),         // sellGoods 0x004CBFA0
+        6 => Some(Reason::MarketAi),         // buyGoods 0x004CC000
+        7 => Some(Reason::Ally),             // ProcessAllyGoodsRequest 0x004ADDD0
+        8 => Some(Reason::AiSiege),          // aiCreateSiegeUnits 0x004D2000
+        9 => Some(Reason::GoldDonation),     // computePopulationStatistics 0x0045AF30
+        _ => None,
+    }
 }
 
 /// One call of processResourceGain / processResourceLoss reported by the Lua detour.
@@ -183,6 +210,10 @@ pub struct Table {
     pub weapons: i32,
 }
 
+impl Table {
+    pub const ZERO: Table = Table { food: 0, wood: 0, stone: 0, iron: 0, pitch: 0, weapons: 0 };
+}
+
 pub struct Ledger {
     prev: BTreeMap<(i32, i32), Store>,
     prev_gold: [i32; PLAYERS],
@@ -208,6 +239,11 @@ pub struct Ledger {
     /// events with impossible values (player, ware, amount) - never attributed
     pub invalid_events: u64,
     pub events: u64,
+    /// Kern 176: gold changes reported by the gold hooks this tick: (player, reason, signed change)
+    gold_pending: Vec<(usize, Reason, i64)>,
+    /// Kern 175: end-screen table at the baseline and now - the cross-check compares the gain, not the total since game start
+    pub table_start: [Table; PLAYERS],
+    pub table_now: [Table; PLAYERS],
 }
 
 pub fn is_store(kind: i16) -> bool {
@@ -237,6 +273,47 @@ impl Ledger {
             unknown_callers: BTreeMap::new(),
             invalid_events: 0,
             events: 0,
+            gold_pending: Vec::new(),
+            table_start: [Table::ZERO; PLAYERS],
+            table_now: [Table::ZERO; PLAYERS],
+        }
+    }
+
+    /// Kern 176: one gold change measured around a gold-writing function. Returns 0, or -1 for impossible values.
+    pub fn gold_event(&mut self, reason_id: i32, player: i32, delta: i32) -> i32 {
+        self.events += 1;
+        let r = match gold_reason(reason_id) {
+            Some(r) if (0..PLAYERS as i32).contains(&player) && delta != 0 && delta.unsigned_abs() <= 10_000_000 => r,
+            _ => {
+                self.invalid_events += 1;
+                return -1;
+            }
+        };
+        self.gold_pending.push((player as usize, r, delta as i64));
+        0
+    }
+
+    /// Kern 176: split one player's gold change of this tick: first the gold hooks (exact, signed), then the detour reports of
+    /// processResourceGain/Loss with ware gold (e.g. a demolition refund), the rest is unknown. brought_in / taken_out are the
+    /// sums of the positive and negative parts, so the stock stays start + in - out.
+    fn gold_tick(&mut self, p: usize, change: i64) {
+        let mut parts: Vec<(Reason, i64)> = self.gold_pending.iter().filter(|(q, _, _)| *q == p).map(|&(_, r, d)| (r, d)).collect();
+        for (e, r) in self.pending.iter().filter(|(e, _)| e.player as usize == p && e.ware as usize == GOLD) {
+            parts.push((*r, if e.into_store { e.amount as i64 } else { -(e.amount as i64) }));
+        }
+        let explained: i64 = parts.iter().map(|&(_, d)| d).sum();
+        if change != explained {
+            parts.push((Reason::Unknown, change - explained));
+        }
+        for (r, d) in parts {
+            let f = &mut self.flows[p][GOLD];
+            if d > 0 {
+                self.in_by[p][GOLD][r as usize] += d;
+                f.brought_in += d;
+            } else if d < 0 {
+                self.out_by[p][GOLD][r as usize] += -d;
+                f.taken_out += -d;
+            }
         }
     }
 
@@ -299,7 +376,7 @@ impl Ledger {
     }
 
     /// One tick: `stores` = all stores in the game (filtered here by `mask`), `totals` = currentResources of every player.
-    pub fn observe(&mut self, tick: i32, mask: u32, stores: &[Store], totals: &[[i32; WARES]; PLAYERS]) {
+    pub fn observe(&mut self, tick: i32, mask: u32, stores: &[Store], totals: &[[i32; WARES]; PLAYERS], table: &[Table; PLAYERS]) {
         let mut current: BTreeMap<(i32, i32), Store> = BTreeMap::new();
         for s in stores.iter().filter(|s| is_store(s.kind) && in_mask(s.player, mask)) {
             current.insert((s.nr, s.uid), *s);
@@ -315,8 +392,10 @@ impl Ledger {
                 }
                 self.start[p][GOLD] = totals[p][GOLD];
                 self.prev_gold[p] = totals[p][GOLD];
+                self.table_start[p] = table[p];
             }
         }
+        self.table_now = *table;
         let started = self.started;
         let counted = |p: i16| p >= 0 && (p as usize) < PLAYERS && started & (1u32 << p) != 0;
         let prev = std::mem::take(&mut self.prev);
@@ -372,12 +451,7 @@ impl Ledger {
         for p in 0..PLAYERS {
             if self.started & (1u32 << p) != 0 && mask & (1u32 << p) != 0 {
                 let d = totals[p][GOLD] as i64 - self.prev_gold[p] as i64;
-                self.add(p as i16, GOLD, d);
-                if d > 0 {
-                    tick_in[p][GOLD] += d;
-                } else {
-                    tick_out[p][GOLD] -= d;
-                }
+                self.gold_tick(p, d);
                 self.prev_gold[p] = totals[p][GOLD];
             }
         }
@@ -386,13 +460,13 @@ impl Ledger {
             if started & (1u32 << p) == 0 || mask & (1u32 << p) == 0 {
                 continue;
             }
-            for w in 1..WARES {
-                let rest = if w == GOLD { Reason::Unknown } else { Reason::Worker };
-                self.attribute(p, w, true, tick_in[p][w], rest);
-                self.attribute(p, w, false, tick_out[p][w], rest);
+            for w in (1..WARES).filter(|&w| w != GOLD) {
+                self.attribute(p, w, true, tick_in[p][w], Reason::Worker);
+                self.attribute(p, w, false, tick_out[p][w], Reason::Worker);
             }
         }
         self.pending.clear();
+        self.gold_pending.clear();
         // cross-check 1: sum over own stores = player total (gold excluded)
         for p in 0..PLAYERS {
             if mask & (1u32 << p) == 0 {
@@ -422,7 +496,7 @@ impl Ledger {
     }
 
     /// Text for ucp/villagestudio/kern_goods.txt: one line per counted player and ware with activity, then the check line.
-    pub fn report(&self, tick: i32, mask: u32, table: &[Table; PLAYERS]) -> String {
+    pub fn report(&self, tick: i32, mask: u32) -> String {
         let mut out = String::new();
         for p in 0..PLAYERS {
             if mask & (1u32 << p) == 0 || self.started & (1u32 << p) == 0 {
@@ -452,13 +526,16 @@ impl Ledger {
                 out.push_str(&format!("tick={} player={} ware={} start={} in={} out={} lost={} stock={}{}\n",
                                       tick, p, w, self.start[p][w], f.brought_in, f.taken_out, f.lost_with_store, self.stock(p, w), reasons));
             }
-            let t = table[p];
+            // Kern 175: the end-screen table counts own production since game start; compared is its gain since our baseline
+            // with what workers delivered (bought or received goods are not production)
+            let (a, b) = (self.table_start[p], self.table_now[p]);
+            let w = |wares: &[usize]| -> i64 { wares.iter().map(|&x| self.in_by[p][x][Reason::Worker as usize]).sum() };
             out.push_str(&format!(
-                "check tick={} player={} ticks={} food_in={} food_table={} wood_in={} wood_table={} stone_in={} stone_table={} \
-                 iron_in={} iron_table={} pitch_in={} pitch_table={} weapons_in={} weapons_table={} store_vs_player_mismatch_ticks={} last_mismatch={}\n",
-                tick, p, self.ticks, self.brought_in_sum(p, &FOOD), t.food, self.flows[p][WOOD].brought_in, t.wood,
-                self.flows[p][STONE].brought_in, t.stone, self.flows[p][IRON].brought_in, t.iron, self.flows[p][PITCH].brought_in, t.pitch,
-                self.brought_in_sum(p, &WEAPONS), t.weapons, self.mismatch_ticks[p],
+                "check tick={} player={} ticks={} food_worker_in={} food_table_gain={} wood_worker_in={} wood_table_gain={} \
+                 stone_worker_in={} stone_table_gain={} iron_worker_in={} iron_table_gain={} pitch_worker_in={} pitch_table_gain={} \
+                 weapons_worker_in={} weapons_table_gain={} store_vs_player_mismatch_ticks={} last_mismatch={}\n",
+                tick, p, self.ticks, w(&FOOD), b.food - a.food, w(&[WOOD]), b.wood - a.wood, w(&[STONE]), b.stone - a.stone,
+                w(&[IRON]), b.iron - a.iron, w(&[PITCH]), b.pitch - a.pitch, w(&WEAPONS), b.weapons - a.weapons, self.mismatch_ticks[p],
                 self.last_mismatch[p].map_or("-".to_string(), |(tk, w, s, tot)| format!("{}:{}:{}:{}", tk, w, s, tot))));
         }
         out.push_str(&format!("events tick={} total={} invalid={} unknown_callers={}\n", tick, self.events, self.invalid_events,
@@ -550,7 +627,7 @@ mod tests {
     }
 
     fn step(l: &mut Ledger, tick: i32, mask: u32, stores: &[Store]) {
-        l.observe(tick, mask, stores, &totals_of(stores, [0; PLAYERS]));
+        l.observe(tick, mask, stores, &totals_of(stores, [0; PLAYERS]), &[Table::ZERO; PLAYERS]);
     }
 
     #[test]
@@ -602,11 +679,11 @@ mod tests {
         let m = 1 << 1;
         let mut gold = [0; PLAYERS];
         gold[1] = 100;
-        l.observe(1, m, &[], &totals_of(&[], gold));
+        l.observe(1, m, &[], &totals_of(&[], gold), &[Table::ZERO; PLAYERS]);
         gold[1] = 75;
-        l.observe(2, m, &[], &totals_of(&[], gold));
+        l.observe(2, m, &[], &totals_of(&[], gold), &[Table::ZERO; PLAYERS]);
         gold[1] = 130;
-        l.observe(3, m, &[], &totals_of(&[], gold));
+        l.observe(3, m, &[], &totals_of(&[], gold), &[Table::ZERO; PLAYERS]);
         assert_eq!(l.flows[1][GOLD], Flow { brought_in: 55, taken_out: 25, lost_with_store: 0 });
         assert_eq!(l.stock(1, GOLD), 130);
     }
@@ -617,26 +694,70 @@ mod tests {
         let m = 1 << 1;
         let s = [store(1, 5, 50, STOCKPILE, &[(WOOD, 10)])];
         let mut t = totals_of(&s, [0; PLAYERS]);
-        l.observe(1, m, &s, &t);
+        l.observe(1, m, &s, &t, &[Table::ZERO; PLAYERS]);
         assert_eq!(l.mismatch_ticks[1], 0);
         t[1][WOOD] = 12;
-        l.observe(2, m, &s, &t);
+        l.observe(2, m, &s, &t, &[Table::ZERO; PLAYERS]);
         assert_eq!(l.mismatch_ticks[1], 1);
         assert_eq!(l.last_mismatch[1], Some((2, WOOD, 10, 12)));
     }
 
     #[test]
-    fn report_puts_food_next_to_the_table() {
+    fn report_compares_worker_food_with_the_table_gain() {
+        // Kern 175: the table counts since game start (here 100 before our baseline); compared is its gain since the baseline
         let mut l = Ledger::new();
         let m = 1 << 1;
-        step(&mut l, 1, m, &[store(1, 5, 50, GRANARY, &[])]);
-        step(&mut l, 2, m, &[store(1, 5, 50, GRANARY, &[(APPLE, 3), (10, 2)])]);
-        let mut table = [Table::default(); PLAYERS];
-        table[1].food = 5;
-        let r = l.report(2, m, &table);
-        assert!(r.contains("tick=2 player=1 ware=13 start=0 in=3 out=0 lost=0 stock=3"));
-        assert!(r.contains("food_in=5 food_table=5"));
+        let mut table = [Table::ZERO; PLAYERS];
+        table[1].food = 100;
+        let s1 = [store(1, 5, 50, GRANARY, &[])];
+        l.observe(1, m, &s1, &totals_of(&s1, [0; PLAYERS]), &table);
+        l.event(ev(true, 1, APPLE, 5, IN_MARKET)); // bought apples are no production
+        table[1].food = 105;
+        let s2 = [store(1, 5, 50, GRANARY, &[(APPLE, 8), (10, 2)])];
+        l.observe(2, m, &s2, &totals_of(&s2, [0; PLAYERS]), &table);
+        let r = l.report(2, m);
+        assert!(r.contains("tick=2 player=1 ware=13 start=0 in=8 out=0 lost=0 stock=8 in_worker=3 in_market_human=5"), "{}", r);
+        assert!(r.contains("food_worker_in=5 food_table_gain=5"), "{}", r);
         assert!(!r.contains("player=2"));
+    }
+
+    #[test]
+    fn gold_hooks_split_one_tick_exactly() {
+        // Kern 176: taxes +30, a mercenary -75 and a demolition refund +4 (detour, ware gold) in the same tick: net -41
+        let mut l = Ledger::new();
+        let m = 1 << 1;
+        let mut gold = [0; PLAYERS];
+        gold[1] = 500;
+        l.observe(1, m, &[], &totals_of(&[], gold), &[Table::ZERO; PLAYERS]);
+        assert_eq!(l.gold_event(1, 1, 30), 0);
+        assert_eq!(l.gold_event(2, 1, -75), 0);
+        l.event(ev(true, 1, GOLD, 4, 0x0042_1D80));
+        gold[1] = 459;
+        l.observe(2, m, &[], &totals_of(&[], gold), &[Table::ZERO; PLAYERS]);
+        assert_eq!(by_in(&l, 1, GOLD, Reason::Taxes), 30);
+        assert_eq!(by_out(&l, 1, GOLD, Reason::RecruitMercenary), 75);
+        assert_eq!(by_in(&l, 1, GOLD, Reason::DemolishBuilding), 4);
+        assert_eq!(by_in(&l, 1, GOLD, Reason::Unknown) + by_out(&l, 1, GOLD, Reason::Unknown), 0);
+        assert_eq!(l.flows[1][GOLD], Flow { brought_in: 34, taken_out: 75, lost_with_store: 0 });
+        assert_eq!(l.stock(1, GOLD), 459);
+    }
+
+    #[test]
+    fn gold_without_a_hook_is_unknown_and_bad_reports_are_refused() {
+        let mut l = Ledger::new();
+        let m = 1 << 1;
+        let mut gold = [0; PLAYERS];
+        gold[1] = 100;
+        l.observe(1, m, &[], &totals_of(&[], gold), &[Table::ZERO; PLAYERS]);
+        assert_eq!(l.gold_event(99, 1, 5), -1); // unknown hook id
+        assert_eq!(l.gold_event(1, 9, 5), -1); // player 9 does not exist
+        assert_eq!(l.gold_event(1, 1, 0), -1); // no change is no report
+        l.gold_event(1, 1, 20);
+        gold[1] = 150; // 20 taxes + 30 from somewhere without a hook (e.g. the Alt+X cheat)
+        l.observe(2, m, &[], &totals_of(&[], gold), &[Table::ZERO; PLAYERS]);
+        assert_eq!(by_in(&l, 1, GOLD, Reason::Taxes), 20);
+        assert_eq!(by_in(&l, 1, GOLD, Reason::Unknown), 30);
+        assert_eq!(l.invalid_events, 3);
     }
 
     #[test]
@@ -735,9 +856,9 @@ mod tests {
         let m = 1 << 1;
         let mut gold = [0; PLAYERS];
         gold[1] = 100;
-        l.observe(1, m, &[], &totals_of(&[], gold));
+        l.observe(1, m, &[], &totals_of(&[], gold), &[Table::ZERO; PLAYERS]);
         gold[1] = 140;
-        l.observe(2, m, &[], &totals_of(&[], gold));
+        l.observe(2, m, &[], &totals_of(&[], gold), &[Table::ZERO; PLAYERS]);
         assert_eq!(by_in(&l, 1, GOLD, Reason::Unknown), 40);
         assert_eq!(by_in(&l, 1, GOLD, Reason::Worker), 0);
     }
@@ -759,7 +880,7 @@ mod tests {
         step(&mut l, 1, m, &[store(1, 5, 50, GRANARY, &[])]);
         l.event(ev(true, 1, APPLE, 5, IN_MARKET));
         step(&mut l, 2, m, &[store(1, 5, 50, GRANARY, &[(APPLE, 6)])]);
-        let r = l.report(2, m, &[Table::default(); PLAYERS]);
+        let r = l.report(2, m);
         assert!(r.contains(" in_worker=1 "), "{}", r);
         assert!(r.contains(" in_market_human=5"), "{}", r);
         assert!(r.contains("events tick=2 total=1 invalid=0 unknown_callers=-"), "{}", r);

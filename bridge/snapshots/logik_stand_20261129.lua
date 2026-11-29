@@ -852,11 +852,14 @@ local KERN_ORDNER = "ucp/modules/villagestudio-0.1.0/"
 local GOODS_GAIN, GOODS_GAIN_SIZE = 0x0041C310, 5
 local GOODS_LOSS, GOODS_LOSS_SIZE = 0x0041BD70, 7
 SAI_GOODS_STATE = SAI_GOODS_STATE or { installed = false, sink = nil, errors = 0 }
+SAI_GOODS_STATE.goldDepth = SAI_GOODS_STATE.goldDepth or 0
 
 local function goodsReport(intoStore, registers)
   local sink = SAI_GOODS_STATE.sink
   if sink == nil then return end
   local esp = registers.ESP
+  -- gold (ware 15) inside a wrapped gold function is already part of that function's measured change (Kern 176)
+  if SAI_GOODS_STATE.goldDepth > 0 and core.readInteger(esp + 8) == 15 then return end
   local probe = 0
   if not intoStore and core.readInteger(esp + 16) ~= 0 then probe = 1 end
   sink(intoStore and 1 or 0, core.readInteger(esp + 4), core.readInteger(esp + 8), core.readInteger(esp + 12),
@@ -877,6 +880,60 @@ local function goodsDetoursInstall()
   SAI_GOODS_STATE.installed = ok1 and ok2
   if ok1 and ok2 then return "detours installed (gain 0x0041C310, loss 0x0041BD70)" end
   return "detours FAILED: gain " .. tostring(ok1 and "ok" or e1) .. ", loss " .. tostring(ok2 and "ok" or e2)
+end
+
+-- 29.11.2026 Kern 176 (#367; Daniel 14:15 "ich will keine luecken", 14:18 "arbeiten sauber"): these nine functions write gold
+-- directly. Each is wrapped with core.hookCode: gold of all players before the call, call the original, gold after; every change
+-- goes to the core with the reason id (goods::gold_reason). Only the outermost wrapper reports (goldDepth), so nothing counts twice.
+-- {address, reason id, argument count incl. this, convention (0 cdecl, 1 thiscall), hook size, name} - convention from "ret N"
+-- and the signature, hook size = whole instructions at the entry (capstone, Stronghold Crusader.exe, 29.11.2026).
+local GOLD_HOOKS = {
+  {0x0045BF50, 1, 1, 1, 5, "updateTaxing"},                -- push ebx; push ebp; push esi; mov ebx,ecx
+  {0x0052EC10, 2, 5, 1, 7, "nonEuroRecruit"},              -- mov eax,[esp+4]; cmp eax,0x1e
+  {0x0052E960, 3, 5, 1, 7, "euroRecruit"},                 -- sub esp,0x14; mov eax,[esp+0x18]
+  {0x00465E60, 4, 3, 0, 6, "ProcessBuyOrSell"},            -- mov eax,[esp+8]; test eax,eax
+  {0x004CBFA0, 5, 4, 1, 5, "sellGoods"},                   -- push ebx; mov ebx,[esp+0xc]
+  {0x004CC000, 6, 4, 1, 5, "buyGoods"},                    -- push ebx; mov ebx,[esp+0x10]
+  {0x004ADDD0, 7, 4, 0, 5, "ProcessAllyGoodsRequest"},     -- push ebx; mov ebx,[esp+0xc]
+  {0x004D2000, 8, 2, 1, 8, "aiCreateSiegeUnits"},          -- sub esp,0x30; push ebp; mov [esp+0x14],ecx
+  {0x0045AF30, 9, 1, 1, 5, "computePopulationStatistics"}, -- sub esp,0x14; push ebx; push ebp
+}
+local GOLD_PLAYER_BASE, GOLD_PLAYER_STEP, GOLD_OFFSET = 0x0115BDF8, 0x39F4, 0x4D0 + 15 * 4
+
+local function goldOfAll()
+  local g = {}
+  for p = 0, 8 do g[p] = core.readInteger(GOLD_PLAYER_BASE + p * GOLD_PLAYER_STEP + GOLD_OFFSET) end
+  return g
+end
+
+local function goldHooksInstall()
+  if SAI_GOODS_STATE.goldInstalled then return "gold hooks already installed" end
+  local done, failed = 0, {}
+  for _, h in ipairs(GOLD_HOOKS) do
+    local address, reason, argc, conv, size, name = h[1], h[2], h[3], h[4], h[5], h[6]
+    local original
+    local ok, res = pcall(core.hookCode, function(...)
+      local st = SAI_GOODS_STATE
+      st.goldDepth = st.goldDepth + 1
+      local okb, before = pcall(goldOfAll)
+      local r = original(...)
+      st.goldDepth = st.goldDepth - 1
+      if okb and st.goldDepth == 0 and st.goldSink ~= nil then
+        local okr = pcall(function()
+          local after = goldOfAll()
+          for p = 0, 8 do
+            if after[p] ~= before[p] then st.goldSink(reason, p, after[p] - before[p]) end
+          end
+        end)
+        if not okr then st.errors = st.errors + 1 end
+      end
+      return r
+    end, address, argc, conv, size)
+    if ok then original = res; done = done + 1 else failed[#failed + 1] = name .. ": " .. tostring(res) end
+  end
+  SAI_GOODS_STATE.goldInstalled = #failed == 0
+  if #failed == 0 then return "gold hooks installed (" .. done .. ")" end
+  return "gold hooks FAILED: " .. table.concat(failed, "; ")
 end
 
 -- 20.10.2026 B-145 S0 (Plan_Kern.md): kernLaden(datei) laedt eine Kern-Fassung unter einem Namen samurai_kern*.dll aus dem
@@ -928,6 +985,14 @@ local function kernLaden(datei)
     log(INFO, "KERN goods: " .. goodsDetoursInstall())
   else
     SAI_GOODS_STATE.sink = nil   -- an older core without the export: detours stay, but report nothing
+  end
+  local agold = adresse("samurai_goods_gold")   -- ab Kern 176 (29.11.2026, #367): Gold-Gruende
+  if agold then
+    k.goodsGold = core.exposeCode(agold, 3, 0)
+    SAI_GOODS_STATE.goldSink = k.goodsGold
+    log(INFO, "KERN goods: " .. goldHooksInstall())
+  else
+    SAI_GOODS_STATE.goldSink = nil
   end
   local alt = kern and (kern.datei .. " Version " .. tostring(kern.version)) or "keine"
   kern = k
