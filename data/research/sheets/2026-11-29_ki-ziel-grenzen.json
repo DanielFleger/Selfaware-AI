@@ -1,0 +1,51 @@
+{
+ "out": "~/Documents/DD-Berichte/SAI/SAI_2026-11-29_ki-ziel-grenzen.html",
+ "kennung": "SAI",
+ "bereich": "SamurAI",
+ "datum": "29.11.2026 20:12",
+ "titel": "Ziel und Grenzen der lernenden KI festlegen",
+ "aufgabe": "Was die KI im Nahrungs-Szenario weiß: was „maximal viel Nahrung“ genau heißt und wo ihre Grenzen liegen (Daniel 19:53: „sie muss ja wissen was das üebrhaupt heißt und was die grenzen sind z.B: 10 Apfelfarmen max“).",
+ "speicher": "sai-ki-ziel-grenzen-2026-11-29",
+ "ergebnis": "Vorschlag für das Wissen der KI: Ziel, Messgröße, Grenzen, freie Entscheidungen, was sie sieht und was sie nicht vorgegeben bekommt. Gebaut ist nichts.",
+ "projekt": "Selfaware-AI #367",
+ "sitzung": "SAI",
+ "personen": "dfl",
+ "auftragsdatei": "– (Chat, 29.11.2026 19:53 und 20:11)",
+ "schlagwort": "nahrung",
+ "frage": {
+  "text": "Darf die KI weniger als 10 Apfelplantagen bauen, und darf sie eine Plantage abreißen und woanders neu setzen? Beides ändert, was sie lernen kann: Mit Abreißen kann sie das Timing einer Plantage später korrigieren.",
+  "rat": "Bis zu 10 Plantagen, weniger erlaubt; Abreißen nicht erlaubt. Dann zählt jede Entscheidung für Ort und Zeitpunkt, und sie kann sich nicht mit Abriss und Neubau aus einem Fehler retten."
+ },
+ "punkte": [
+  {
+   "titel": "Das Ziel in einem Satz",
+   "hint": "Aus deinen Antworten 18:59, 19:37 und 19:40; Messgröße im Original gelesen (Plan-Blatt 19:02, Punkt 6).",
+   "html": "<p>„Bringe in zwei Spieljahren so viele Äpfel wie möglich in den Kornspeicher.“ Gezählt wird der Spielzähler <code>finalFoodProduced</code>: Er steigt um 1, wenn ein Bauer ein Stück im Kornspeicher abliefert. Was am Ende noch auf dem Rücken eines Bauern liegt oder auf dem Markt verkauft wurde, ändert daran nichts; verkauft wird nur, was schon gezählt ist.</p>",
+   "rat": "Genau dieser Satz und diese Zahl sind das Einzige, was die KI als Belohnung bekommt."
+  },
+  {
+   "titel": "Die festen Grenzen",
+   "hint": "Deine Vorgaben 19:34–19:40; Preise gemessen 19:25 und 19:38.",
+   "html": "<ul><li>Karte „SAI Gruen 10 Farmen“, ganz grün, Burg unten links, Burgenbau-Modus.</li><li>Startgüter 40 Holz, 150 Gold, 20 Äpfel; Startbeliebtheit 100.</li><li>Höchstens 10 Apfelplantagen; keine andere Nahrungsquelle (kein Jäger, keine Milch- oder Weizenfarm).</li><li>Kein Kauf von Holz oder Gold, um mehr Plantagen zu bauen.</li><li>Der Markt verkauft von selbst alles über 100 Nahrung, damit der Kornspeicher nie voll wird; das macht nicht die KI.</li><li>Ende: wenn der Jahreszähler des Spiels zweimal gewechselt hat.</li></ul>",
+   "rat": "So festschreiben; die Grenzen prüft ein Wächter bei jedem Befehl, nicht die KI selbst."
+  },
+  {
+   "titel": "Was die KI selbst entscheidet",
+   "hint": "Das ist der Teil, den sie lernen soll (Seasoning, Daniel 26.11.).",
+   "html": "<ul><li><b>Wo</b> jede Plantage steht (Abstand zum Kornspeicher, Abstand untereinander).</li><li><b>Wann</b> sie jede Plantage baut (alle sofort oder versetzt).</li><li><b>Wo</b> Kornspeicher und Markt stehen.</li><li>Ob sie eine Hütte baut (die Burg hat genau 10 Plätze, gemessen 19:38).</li></ul>",
+   "rat": "Nur diese vier Entscheidungen; alles andere bleibt fest, damit man sieht, woran es lag."
+  },
+  {
+   "titel": "Was die KI sieht",
+   "hint": "Daniel 19:42: „das auge sollte alles sehen“. Nachgesehen 20:14 in logik_stand_20261129.lua:2298 (Befehl rohstoffkarte).",
+   "html": "<p>Belegt: Je Baum liest <code>logik.lua</code> Art, Zustand, Lage und Stufe. <b>Es fehlt</b> der Startzähler <code>stageTracker</code>, also wie weit ein Apfelbaum in seinem Reifen ist; genau davon hängt das Seasoning ab. Ob das Auge sieht, was ein Bauer gerade trägt, habe ich nicht geprüft. Eine fertige Regel bekommt die KI nicht, etwa „Apfelplantagen versetzt bauen“ aus <code>economy.py</code>.</p>",
+   "rat": "Vor dem ersten Lauf dem Auge den Reifezähler jedes Apfelbaums und die Last jedes Bauern hinzufügen und an einer Plantage im Spiel gegenprüfen; erst dann sieht die KI wirklich alles, was sie für Seasoning braucht."
+  },
+  {
+   "titel": "Wie gelernt und verglichen wird",
+   "hint": "Startzähler der Bäume: im Original gelesen (Plan-Blatt Punkt 2), ob er je Spiel gleich bleibt, ist nicht gemessen.",
+   "html": "<p>Jeder Lauf startet über <code>castle_builder_start</code> von derselben gespeicherten Karte, angehalten vor dem ersten Takt. Gleicher Plan, zweimal gespielt: Kommt dieselbe Zahl heraus, ist das Spiel wiederholbar, und ein Unterschied zwischen zwei Plänen liegt am Plan. Kommt eine andere heraus, braucht jeder Plan mehrere Läufe.</p>",
+   "rat": "Als ersten Lauf denselben einfachen Plan zweimal spielen und die Zahlen vergleichen; das klärt auch deine Frage nach der Zufallsebene."
+  }
+ ]
+}
