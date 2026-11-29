@@ -34,3 +34,24 @@ def test_far_spots_do_not_overlap():
     # farms are 10 x 10; the grid step 12 keeps every pair apart
     spots = F.far_farm_spots()[:10]
     assert all(abs(a[0] - b[0]) >= 10 or abs(a[1] - b[1]) >= 10 for i, a in enumerate(spots) for b in spots[i + 1:])
+
+
+def test_stagger_schedule_matches_the_measured_variants():
+    # B (20:29 harness, stagger 1) built farm k at the k-th month hold = tick 800 * k
+    assert [t for t, _ in F.schedule("near", "1")] == [800 * k for k in range(10)]
+    assert [t for t, _ in F.schedule("near", "0")] == [0] * 10
+    assert [xy for _, xy in F.schedule("far", "0")] == F.far_farm_spots()[:10]
+
+
+def test_plan_file_schedule_is_sorted_by_tick(tmp_path):
+    p = tmp_path / "plan.json"
+    p.write_text('{"farms": [[186, 322, 1040], [198, 322, 0]]}', encoding="utf-8")
+    assert F.schedule(str(p)) == [(0, (198, 322)), (1040, (186, 322))]
+
+
+def test_next_hold_takes_a_build_before_the_month_end():
+    assert F.next_hold(0, []) == 800
+    assert F.next_hold(0, [(208, (1, 1))]) == 208
+    assert F.next_hold(208, [(208, (1, 1)), (1040, (2, 2))]) == 800
+    assert F.next_hold(800, [(1040, (2, 2))]) == 1040
+    assert F.next_hold(1040, []) == 1600

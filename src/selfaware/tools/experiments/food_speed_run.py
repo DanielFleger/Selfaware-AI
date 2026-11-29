@@ -94,7 +94,24 @@ def wait_for_hold(log_size):
         time.sleep(0.05)  # time: log read rate only; the game holds itself, so this value changes no tick (rule 29.11. 19:53)
 
 
+def schedule(order="near", stagger="0"):
+    """Farm schedule [(tick, (x, y))] for the named variants; "stagger 1" = one more farm at each month hold (tick 800 * k)."""
+    if order.endswith(".json"):
+        plan = json.load(io.open(order, encoding="utf-8"))
+        return sorted((int(t), (int(x), int(y))) for x, y, t in plan["farms"])
+    spots = (far_farm_spots() if order == "far" else farm_spots())[:10]
+    return [(MONTH_TICKS * k if int(stagger) else 0, xy) for k, xy in enumerate(spots)]
+
+
+def next_hold(tick, pending):
+    """The next tick the game holds itself at: the next month end, or an earlier build of the plan."""
+    month = (tick // MONTH_TICKS + 1) * MONTH_TICKS
+    later = [t for t, _ in pending if t > tick]
+    return min([month] + later)
+
+
 def main(folder, row="7", order="near", stagger="0"):
+    """order: near | far | a plan file {"farms": [[x, y, tick], ...]} (Daniel 21:11: test groups, intervals, random, two farms)."""
     os.makedirs(folder, exist_ok=True)
     journal = os.path.join(folder, "speed_run.jsonl")
 
@@ -113,26 +130,35 @@ def main(folder, row="7", order="near", stagger="0"):
         shc.senden([{"player": SP, "baue": job}], 2.0)  # time: cap only, returns on the receipt
         built.append((name, at))
 
-    spots = (far_farm_spots() if order == "far" else farm_spots())[:10]
-    later = spots[1:] if int(stagger) else []
+    pending = schedule(order, stagger)
+    note(step="plan", order=order, stagger=stagger, farms=pending)
     for name, mapper, at, size in (GRANARY, MARKET):
         build(name, mapper, at, size)
-    for xy in [p for p in spots if p not in later]:
+    for _, xy in [e for e in pending if e[0] <= 0]:
         build("apple_farm", FARM, xy, 10)
-    note(step="ordered", order=order, stagger=int(stagger), buildings=built, later=later)
+    pending = [e for e in pending if e[0] > 0]
+    note(step="ordered", buildings=built, later=pending)
     year0 = shc.lesen([(YEAR, 1)])[YEAR][0]
-    shc.senden([{"tickpause": {"bei": MONTH_TICKS, "alle": MONTH_TICKS}}], 2.0)  # time: cap only, returns on the receipt
-    t0, tick0 = time.time(), shc.zustand()["tick"]
+    t0, tick = time.time(), shc.zustand()["tick"]
+    tick0 = tick
     running = 0.0
     while True:
+        hold = next_hold(tick, pending)
+        shc.senden([{"tickpause": {"bei": hold}}], 2.0)  # time: cap only, returns on the receipt
         size = os.path.getsize(W.B.LOG)
         t_run = time.time()
         shc.senden([{"pause": False}], 2.0)  # time: cap only, returns on the receipt
         wait_for_hold(size)
         running += time.time() - t_run
+        tick = shc.zustand()["tick"]
+        for t, xy in [e for e in pending if e[0] <= tick]:
+            build("apple_farm", FARM, xy, 10)
+            note(step="build_later", at=xy, planned=t, tick=tick)
+        pending = [e for e in pending if e[0] > tick]
+        if tick % MONTH_TICKS:
+            continue
         r = shc.lesen([(YEAR, 1), (MONTH, 1), (FOOD_PRODUCED, 1)])
         s = status()
-        tick = shc.zustand()["tick"]
         own = [g["typ"] for g in W.buildings(SP) if g.get("besitzer") == SP]
         note(step="month", tick=tick, year=r[YEAR][0], month=r[MONTH][0], food_produced=r[FOOD_PRODUCED][0],
              popularity=s.get("beliebt"), people=s.get("leute"), apples=s.get("apfel"), gold=s.get("gold"),
@@ -145,10 +171,6 @@ def main(folder, row="7", order="near", stagger="0"):
         if clicks:
             shc.senden([{"player": SP, "spielbefehl": {"nr": 38, "werte": [1, APPLES]}} for _ in range(clicks)], 2.0)  # time: cap only
             note(step="sell", apples=apples, clicks=clicks, expected_after=stock)
-        if later:
-            xy = later.pop(0)
-            build("apple_farm", FARM, xy, 10)
-            note(step="build_later", at=xy, tick=tick)
         if r[YEAR][0] >= year0 + 2:
             break
     shc.senden([{"tickpause": "aus"}, {"pause": True}], 2.0)  # time: cap only, returns on the receipt

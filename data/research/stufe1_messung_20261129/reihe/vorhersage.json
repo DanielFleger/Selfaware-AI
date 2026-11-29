@@ -1,0 +1,240 @@
+{
+ "interval_104": {
+  "farms": 10,
+  "expected": [
+   333,
+   348
+  ],
+  "settings": [
+   [
+    16,
+    100
+   ],
+   [
+    20,
+    50
+   ]
+  ]
+ },
+ "interval_208": {
+  "farms": 10,
+  "expected": [
+   387,
+   396
+  ],
+  "settings": [
+   [
+    16,
+    100
+   ],
+   [
+    20,
+    50
+   ]
+  ]
+ },
+ "interval_416": {
+  "farms": 10,
+  "expected": [
+   378,
+   378
+  ],
+  "settings": [
+   [
+    16,
+    100
+   ],
+   [
+    20,
+    50
+   ]
+  ]
+ },
+ "interval_1040": {
+  "farms": 10,
+  "expected": [
+   324,
+   324
+  ],
+  "settings": [
+   [
+    16,
+    100
+   ],
+   [
+    20,
+    50
+   ]
+  ]
+ },
+ "interval_1600": {
+  "farms": 10,
+  "expected": [
+   261,
+   264
+  ],
+  "settings": [
+   [
+    16,
+    100
+   ],
+   [
+    20,
+    50
+   ]
+  ]
+ },
+ "groups_2x5_half": {
+  "farms": 10,
+  "expected": [
+   393,
+   396
+  ],
+  "settings": [
+   [
+    16,
+    100
+   ],
+   [
+    20,
+    50
+   ]
+  ]
+ },
+ "groups_5x2_fifth": {
+  "farms": 10,
+  "expected": [
+   390,
+   387
+  ],
+  "settings": [
+   [
+    16,
+    100
+   ],
+   [
+    20,
+    50
+   ]
+  ]
+ },
+ "random_1": {
+  "farms": 10,
+  "expected": [
+   372,
+   381
+  ],
+  "settings": [
+   [
+    16,
+    100
+   ],
+   [
+    20,
+    50
+   ]
+  ]
+ },
+ "random_2": {
+  "farms": 10,
+  "expected": [
+   366,
+   363
+  ],
+  "settings": [
+   [
+    16,
+    100
+   ],
+   [
+    20,
+    50
+   ]
+  ]
+ },
+ "random_3": {
+  "farms": 10,
+  "expected": [
+   396,
+   390
+  ],
+  "settings": [
+   [
+    16,
+    100
+   ],
+   [
+    20,
+    50
+   ]
+  ]
+ },
+ "one_farm": {
+  "farms": 1,
+  "expected": [
+   27,
+   27
+  ],
+  "settings": [
+   [
+    16,
+    100
+   ],
+   [
+    20,
+    50
+   ]
+  ]
+ },
+ "two_adjacent_same": {
+  "farms": 2,
+  "expected": [
+   54,
+   54
+  ],
+  "settings": [
+   [
+    16,
+    100
+   ],
+   [
+    20,
+    50
+   ]
+  ]
+ },
+ "two_adjacent_half": {
+  "farms": 2,
+  "expected": [
+   102,
+   102
+  ],
+  "settings": [
+   [
+    16,
+    100
+   ],
+   [
+    20,
+    50
+   ]
+  ]
+ },
+ "two_apart_half": {
+  "farms": 2,
+  "expected": [
+   51,
+   51
+  ],
+  "settings": [
+   [
+    16,
+    100
+   ],
+   [
+    20,
+    50
+   ]
+  ]
+ }
+}

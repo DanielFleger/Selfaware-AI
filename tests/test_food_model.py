@@ -1,0 +1,39 @@
+# -*- coding: utf-8 -*-
+"""Food model (#367): the rules come from the original, the model must reproduce the four runs measured on 29.11.2026 21:03-21:05
+(A 252, B 330, C 30, D 30; data/research/stufe1_messung_20261129/spannweite)."""
+
+from selfaware.tools.analysis import food_model as M
+from selfaware.tools.experiments import food_speed_run as F
+
+NEAR, FAR = F.farm_spots()[:10], F.far_farm_spots()[:10]
+PLANS = {"A": [(x, y, 0) for x, y in NEAR], "B": [(x, y, 800 * k) for k, (x, y) in enumerate(NEAR)],
+         "C": [(x, y, 0) for x, y in FAR], "D": [(x, y, 800 * k) for k, (x, y) in enumerate(FAR)]}
+MEASURED = {"A": 252, "B": 330, "C": 30, "D": 30}
+
+
+def test_stage_table_read_from_memory():
+    assert M.STAGES == (500, 300, 200, 1000, 40, 40) and M.CYCLE == 2080 and M.RIPE_FROM == 1000
+
+
+def test_a_new_tree_is_ripe_only_in_stage_3():
+    tree = {"xy": (0, 0), "t0": 0}
+    assert not M.ripe(tree, 1000 - M.TRACKER0 - 1)
+    assert M.ripe(tree, 1000 - M.TRACKER0)
+    assert not M.ripe(tree, 2000 - M.TRACKER0)
+    assert M.ripe(tree, 1000 - M.TRACKER0 + M.CYCLE)
+
+
+def test_model_reproduces_the_four_measured_runs():
+    got = {k: M.simulate(v, 100) for k, v in PLANS.items()}
+    assert all(abs(got[k] - MEASURED[k]) <= 10 for k in MEASURED), got
+
+
+def test_neighbour_picking_is_what_makes_staggering_pay():
+    # selectClosestAppleTree takes any ripe tree within 30; without that rule (reach 0) staggering cannot beat all-at-once
+    old = M.REACH
+    try:
+        M.REACH = 1
+        assert M.simulate(PLANS["B"], 100) <= M.simulate(PLANS["A"], 100)
+    finally:
+        M.REACH = old
+    assert M.simulate(PLANS["B"], 100) > M.simulate(PLANS["A"], 100)

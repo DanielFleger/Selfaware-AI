@@ -1,0 +1,102 @@
+# -*- coding: utf-8 -*-
+"""Expected value for a food plan, derived from the game's own logic (#367).
+
+Daniel 29.11.2026 21:11: "einen erwartungswert ... aus dem was wir schon über das spiel WISSEN ... nach den laufwegen ... den
+abständen ... und der ingame logik wie z.B: wo der kornspeichereingang ist und wo die bäume stehen und wo sie hinlaufen".
+
+Rules taken from the original (decompile in data/research/funktionswissen/eingang):
+- UpdateAppleTree 0x004F26C0 (spiel_108.txt:983): an apple tree runs stages 0..5 in a loop; it leaves stage s when its counter
+  reaches TreeStageLevels[15][s+1]. The row, read from game memory at 0x00B484BC on 29.11.2026 21:16: 0,500,300,200,1000,40,40.
+- placeAppleTree 0x004F3560 (spiel_090.txt:1053): a new tree starts in stage 0 with counter rng1 & 31.
+- selectClosestAppleTree 0x004F3610 (spiel_090.txt:1081): ANY living apple tree in stage 3 (also of another farm), axis distance
+  below 30 from the farmer; the farmer stands 2 tiles beside it.
+- UpdateAppleFarmer 0x00553AE0 (spiel_060.txt:471): from his workplace he takes the closest ripe tree, picks, then the closest ripe
+  tree to where he stands, four trees in all; on arrival a tree that is no longer in stage 3 sends him home without apples; after
+  four he carries ComputeGoodsProduced(3) = 3 (no skirmish bonus in castle builder, all measured gains were multiples of 3) to the
+  granary entry, puts down one apple every 5 ticks (tracker > 4), walks back to his workplace and starts over.
+Positions read from the lagebild on 29.11.2026 21:2x: granary (190,336) entry (192,340); a farm at (x,y) has its entry at
+(x+1,y+3) and its 8 trees at (x+1+4i, y+1+4j), i,j in 0..2 without (0,0) (apple_trees.json, farm 186/322).
+
+NOT in the code read so far - stated as assumptions, each one a number the model takes from outside:
+- WALK: 16 ticks per tile, axis (max) distance. Wissensstand.md:2844 measured 8 x (tempo value + 1) = 16 for a direct
+  setDestinationForUnit command; for a farmer it is not measured.
+- PICK: ticks for one picking animation; fitted to run A (252) - B, C and D are the check.
+- Arrival: peasants 4/8/10 at the month holds 1/2/3 (speed_run.jsonl) -> worker n arrives at 200 * (n + 1); a worker starts when
+  both he and his farm exist. Workers walk from the keep (175,345).
+"""
+
+STAGES = (500, 300, 200, 1000, 40, 40)  # time: TreeStageLevels[15][1..6], read from memory 0x00B484BC on 29.11.2026 21:16
+CYCLE = sum(STAGES)
+RIPE_FROM = sum(STAGES[:3])  # time: start of stage 3 = 500 + 300 + 200 ticks of the same table
+REACH = 30                   # selectClosestAppleTree: _minimumDistance < 30
+GRANARY_ENTRY = (192, 340)
+KEEP = (175, 345)
+WALK = 16                    # time: assumption, Wissensstand.md:2844 direct command 8 x (1 + 1) ticks per tile
+DROP = 5                     # time: TAKE_RESOURCE_TO_GRANARY puts one apple down when updateTickTracker > 4
+ARRIVAL_STEP = 200           # time: derived from people 4/8/10 at month holds 1/2/3 (800 ticks each), speed_run.jsonl
+END = 19200                  # time: two year changes, measured 29.11.2026 20:29 (24 months x 800)
+TRACKER0 = 16                # rng1 & 31 at planting, mean of 0..31 (measured values 5..25 for the near plan)
+
+
+def dist(a, b):
+    return max(abs(a[0] - b[0]), abs(a[1] - b[1]))
+
+
+def ripe(tree, t):
+    """Stage 3 at tick t for a tree planted at tick tree['t0'] with counter TRACKER0."""
+    age = t - tree["t0"] + TRACKER0
+    if age < 0:
+        return False
+    k = age % CYCLE
+    return RIPE_FROM <= k < RIPE_FROM + STAGES[3]
+
+
+def farm_trees(x, y):
+    return [(x + 1 + 4 * i, y + 1 + 4 * j) for j in range(3) for i in range(3) if (i, j) != (0, 0)]
+
+
+def closest_ripe(trees, pos, t):
+    best = None
+    for tr in trees:
+        if tr["t0"] <= t and ripe(tr, t):
+            d = dist(pos, tr["xy"])
+            if d < REACH and (best is None or d < best[0]):
+                best = (d, tr)
+    return best[1] if best else None
+
+
+def simulate(farms, pick, walk=WALK, end=END):
+    """farms: list of (x, y, build_tick) in build order; worker n belongs to farm n. Returns apples delivered (finalFoodProduced)."""
+    trees = [{"xy": xy, "t0": t0} for x, y, t0 in farms for xy in farm_trees(x, y)]
+    food = 0
+    for n, (x, y, t0) in enumerate(farms):
+        home = (x + 1, y + 3)
+        t = max(ARRIVAL_STEP * (n + 1), t0) + dist(KEEP, home) * walk
+        pos = home
+        while t < end:
+            got = 0
+            tree = closest_ripe(trees, pos, t)
+            if tree is None:
+                t += 1                       # WAITING_1 -> WAITING_0: looks again
+                continue
+            while got < 4:
+                t += dist(pos, tree["xy"]) * walk
+                pos = tree["xy"]
+                if not ripe(tree, t):        # arrived, no longer stage 3 -> home without apples
+                    break
+                t += pick
+                got += 1
+                if got < 4:
+                    tree = closest_ripe(trees, pos, t)
+                    if tree is None:
+                        break
+            if got == 4:
+                t += dist(pos, GRANARY_ENTRY) * walk
+                if t + 3 * DROP > end:
+                    break
+                t += 3 * DROP
+                food += 3
+                pos = GRANARY_ENTRY
+            t += dist(pos, home) * walk
+            pos = home
+    return food
