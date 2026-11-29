@@ -21,6 +21,7 @@ Call: SHC_INSTANZ=team-liga PYTHONPATH=src python -m selfaware.tools.experiments
 import io
 import json
 import os
+import shutil
 import sys
 
 from selfaware.game.ucp import shc
@@ -138,6 +139,11 @@ def main(folder, sp="1"):
     q1, _ = quarters(sp)
     note(step="stairs", cost_quarters=q0 - q1, tiles=[tile_state(W.tile(X0 + i, STAIR_ROW)) for i in range(10)])
     note(step="end", all_match=ok, **W.values(sp))
+    # Kern 179: the core writes its ledger every 100 ticks - let it write once more, then keep a copy next to the proof
+    W.run_ticks(110)
+    goods = os.path.join(W.B.SPIEL, "ucp", "villagestudio", "kern_goods.txt")
+    if os.path.exists(goods):
+        shutil.copy2(goods, os.path.join(folder, "kern_goods.txt"))
     return 0 if ok else 2
 
 

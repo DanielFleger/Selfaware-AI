@@ -215,6 +215,11 @@ def prepare(sp, folder, note):
     shc.senden([{"knopf": "MapEditorProperties_MainButtons", "nr": 0x1F}], 3.0)
     view = shc.warte_ansicht(lambda v: v != before, frist=30.0)["ansicht"]
     note(step="play_test", view_before=before, view_after=view, test_map=keep_test_map(folder))
+    kern = os.environ.get("SAI_KERN")       # Kern 179: load the core before the first start goods arrive (they count from here)
+    if kern:
+        shc.senden([{"pause": True}], 2.0)
+        answer = shc.senden([{"kern": {"laden": kern}}], 3.0, bis="KERN")
+        note(step="kern_loaded", kern=kern, answer=[z for z in answer if "KERN" in z][-3:], at=values(sp))
     trickle = []
     for _ in range(8):                                    # start stone arrives one piece per 4 ticks
         run_ticks(50)
