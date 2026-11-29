@@ -59,6 +59,99 @@ const F_WOOD: usize = 0x56C;
 const F_PITCH: usize = 0x590;
 const F_WEAPONS: usize = 0x5C8;
 
+/// Why a ware entered or left a store (Kern 174, Daniel 13:30 "das sollte es aber zeigen ... von einem arbeiter von einem
+/// verbündeten, von einem Abriss eines gebäudes oder vom shop"; 13:47 "auf englisch"). Every way is listed in the sheet
+/// SAI_2026-11-29_warenwege.html (71 functions of the game).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Reason {
+    Worker,
+    MarketHuman,
+    MarketAi,
+    Ally,
+    DemolishBuilding,
+    DemolishWall,
+    DemolishPitch,
+    Eaten,
+    BuildBuilding,
+    BuildWall,
+    Recruit,
+    TowerRepair,
+    Ammo,
+    SpawnEntity,
+    PlaceUnit,
+    OwnerChange,
+    Unknown,
+}
+
+pub const REASONS: usize = 17;
+pub const ALL_REASONS: [Reason; REASONS] = [
+    Reason::Worker, Reason::MarketHuman, Reason::MarketAi, Reason::Ally, Reason::DemolishBuilding, Reason::DemolishWall,
+    Reason::DemolishPitch, Reason::Eaten, Reason::BuildBuilding, Reason::BuildWall, Reason::Recruit, Reason::TowerRepair,
+    Reason::Ammo, Reason::SpawnEntity, Reason::PlaceUnit, Reason::OwnerChange, Reason::Unknown,
+];
+
+impl Reason {
+    pub fn key(self) -> &'static str {
+        match self {
+            Reason::Worker => "worker",
+            Reason::MarketHuman => "market_human",
+            Reason::MarketAi => "market_ai",
+            Reason::Ally => "ally",
+            Reason::DemolishBuilding => "demolish_building",
+            Reason::DemolishWall => "demolish_wall",
+            Reason::DemolishPitch => "demolish_pitch",
+            Reason::Eaten => "eaten",
+            Reason::BuildBuilding => "build_building",
+            Reason::BuildWall => "build_wall",
+            Reason::Recruit => "recruit",
+            Reason::TowerRepair => "tower_repair",
+            Reason::Ammo => "ammo",
+            Reason::SpawnEntity => "spawn_entity",
+            Reason::PlaceUnit => "place_unit",
+            Reason::OwnerChange => "owner_change",
+            Reason::Unknown => "unknown",
+        }
+    }
+}
+
+/// Callers of processResourceGain (0x0041C310) and processResourceLoss (0x0041BD70): [start, end) = own start up to the start
+/// of the next function in VillageStudio/lib/funktionen.csv (4,581 functions), computed 29.11.2026.
+pub const CALLERS: [(u32, u32, Reason); 17] = [
+    (0x0041_BFD0, 0x0041_C190, Reason::BuildBuilding),     // processPlacementResourceLossForBuildingType
+    (0x0041_C190, 0x0041_C240, Reason::BuildWall),         // processWallBuildingLoss
+    (0x0042_1D70, 0x0042_2230, Reason::DemolishBuilding),  // giveBackResourceForDestroyedBuilding
+    (0x0043_81D0, 0x0043_87D0, Reason::PlaceUnit),         // PlaceUnit (Siege That)
+    (0x0045_8AD0, 0x0045_8D50, Reason::Eaten),             // processFoodConsumption
+    (0x0046_5E60, 0x0046_5F20, Reason::MarketHuman),       // ProcessBuyOrSell
+    (0x0046_5F20, 0x0046_5F90, Reason::Ammo),              // TryAcquireAmmunitionOrPlanToBuyStone
+    (0x0046_5F90, 0x0046_60B0, Reason::Ammo),              // SelectionReplenishAmmo
+    (0x0046_6260, 0x0046_6320, Reason::TowerRepair),       // ProcessTowerRepair
+    (0x0048_45B0, 0x0048_47B0, Reason::SpawnEntity),       // CommandSpawnEntity
+    (0x004A_D7C0, 0x004A_D920, Reason::Ally),              // ProcessAllyRequestingGoods
+    (0x004A_DDD0, 0x004A_E010, Reason::Ally),              // ProcessAllyGoodsRequest
+    (0x004C_BFA0, 0x004C_C000, Reason::MarketAi),          // sellGoods
+    (0x004C_C000, 0x004C_C070, Reason::MarketAi),          // buyGoods
+    (0x0050_0E20, 0x0050_0EE0, Reason::DemolishWall),      // destroyWall
+    (0x0050_0EE0, 0x0050_0F40, Reason::DemolishPitch),     // destroyPitch
+    (0x0052_E960, 0x0052_EC10, Reason::Recruit),           // euroRecruit
+];
+
+/// Reason for a return address inside one of the callers; anything else is Unknown (and its address is kept).
+pub fn reason_of(ret: u32) -> Reason {
+    CALLERS.iter().find(|&&(a, b, _)| ret >= a && ret < b).map_or(Reason::Unknown, |&(_, _, r)| r)
+}
+
+/// One call of processResourceGain / processResourceLoss reported by the Lua detour.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Event {
+    pub into_store: bool,
+    pub player: i32,
+    pub ware: i32,
+    pub amount: i32,
+    pub ret: u32,
+    pub probe: bool,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Store {
     pub player: i16,
@@ -102,6 +195,19 @@ pub struct Ledger {
     pub mismatch_ticks: [u64; PLAYERS],
     /// last difference seen: (tick, ware, sum over stores, player total)
     pub last_mismatch: [Option<(i32, usize, i32, i32)>; PLAYERS],
+    /// Kern 174: brought_in / taken_out split by reason
+    pub in_by: [[[i64; REASONS]; WARES]; PLAYERS],
+    pub out_by: [[[i64; REASONS]; WARES]; PLAYERS],
+    /// reported by a detour but not seen in the stores (e.g. a purchase without room)
+    pub in_reported_not_seen: [[i64; WARES]; PLAYERS],
+    pub out_reported_not_seen: [[i64; WARES]; PLAYERS],
+    /// events of the running tick, consumed by observe
+    pending: Vec<(Event, Reason)>,
+    /// return addresses outside every known caller: address -> count (a way we do not know yet)
+    pub unknown_callers: BTreeMap<u32, u64>,
+    /// events with impossible values (player, ware, amount) - never attributed
+    pub invalid_events: u64,
+    pub events: u64,
 }
 
 pub fn is_store(kind: i16) -> bool {
@@ -123,6 +229,58 @@ impl Ledger {
             ticks: 0,
             mismatch_ticks: [0; PLAYERS],
             last_mismatch: [None; PLAYERS],
+            in_by: [[[0; REASONS]; WARES]; PLAYERS],
+            out_by: [[[0; REASONS]; WARES]; PLAYERS],
+            in_reported_not_seen: [[0; WARES]; PLAYERS],
+            out_reported_not_seen: [[0; WARES]; PLAYERS],
+            pending: Vec::new(),
+            unknown_callers: BTreeMap::new(),
+            invalid_events: 0,
+            events: 0,
+        }
+    }
+
+    /// One detour report. Returns the reason index, -1 for impossible values, -2 for a probe call (counts nothing).
+    pub fn event(&mut self, e: Event) -> i32 {
+        self.events += 1;
+        if !(0..PLAYERS as i32).contains(&e.player) || !(1..WARES as i32).contains(&e.ware) || !(1..=100_000).contains(&e.amount) {
+            self.invalid_events += 1;
+            return -1;
+        }
+        if e.probe {
+            return -2;
+        }
+        let r = reason_of(e.ret);
+        if r == Reason::Unknown {
+            *self.unknown_callers.entry(e.ret).or_insert(0) += 1;
+        }
+        self.pending.push((e, r));
+        r as i32
+    }
+
+    /// Split this tick's change of one player and ware over the reported reasons; the rest goes to `rest`.
+    fn attribute(&mut self, p: usize, w: usize, into_store: bool, change: i64, rest: Reason) {
+        let mut left = change;
+        let mut reported_left = 0i64;
+        let mine: Vec<(i64, Reason)> = self.pending.iter()
+            .filter(|(e, _)| e.into_store == into_store && e.player as usize == p && e.ware as usize == w)
+            .map(|(e, r)| (e.amount as i64, *r)).collect();
+        for (amount, r) in mine {
+            let take = amount.min(left);
+            if into_store {
+                self.in_by[p][w][r as usize] += take;
+            } else {
+                self.out_by[p][w][r as usize] += take;
+            }
+            left -= take;
+            reported_left += amount - take;
+        }
+        if into_store {
+            self.in_by[p][w][rest as usize] += left;
+            self.in_reported_not_seen[p][w] += reported_left;
+        } else {
+            self.out_by[p][w][rest as usize] += left;
+            self.out_reported_not_seen[p][w] += reported_left;
         }
     }
 
@@ -162,12 +320,20 @@ impl Ledger {
         let started = self.started;
         let counted = |p: i16| p >= 0 && (p as usize) < PLAYERS && started & (1u32 << p) != 0;
         let prev = std::mem::take(&mut self.prev);
+        let mut tick_in = [[0i64; WARES]; PLAYERS];
+        let mut tick_out = [[0i64; WARES]; PLAYERS];
         for (key, s) in &current {
             match prev.get(key) {
                 Some(old) if old.player == s.player => {
                     if counted(s.player) {
                         for w in 0..WARES {
-                            self.add(s.player, w, s.goods[w] as i64 - old.goods[w] as i64);
+                            let d = s.goods[w] as i64 - old.goods[w] as i64;
+                            self.add(s.player, w, d);
+                            if d > 0 {
+                                tick_in[s.player as usize][w] += d;
+                            } else {
+                                tick_out[s.player as usize][w] -= d;
+                            }
                         }
                     }
                 }
@@ -181,13 +347,16 @@ impl Ledger {
                     if counted(s.player) {
                         for w in 0..WARES {
                             self.add(s.player, w, s.goods[w] as i64);
+                            self.in_by[s.player as usize][w][Reason::OwnerChange as usize] += s.goods[w] as i64;
                         }
                     }
                 }
                 None => {
+                    // a new store normally starts empty; content found in it has no known source
                     if counted(s.player) {
                         for w in 0..WARES {
                             self.add(s.player, w, s.goods[w] as i64);
+                            self.in_by[s.player as usize][w][Reason::Unknown as usize] += s.goods[w] as i64;
                         }
                     }
                 }
@@ -204,9 +373,26 @@ impl Ledger {
             if self.started & (1u32 << p) != 0 && mask & (1u32 << p) != 0 {
                 let d = totals[p][GOLD] as i64 - self.prev_gold[p] as i64;
                 self.add(p as i16, GOLD, d);
+                if d > 0 {
+                    tick_in[p][GOLD] += d;
+                } else {
+                    tick_out[p][GOLD] -= d;
+                }
                 self.prev_gold[p] = totals[p][GOLD];
             }
         }
+        // Kern 174: reasons - reported calls first, the rest of a store change is a worker; gold has no worker, its rest is unknown
+        for p in 0..PLAYERS {
+            if started & (1u32 << p) == 0 || mask & (1u32 << p) == 0 {
+                continue;
+            }
+            for w in 1..WARES {
+                let rest = if w == GOLD { Reason::Unknown } else { Reason::Worker };
+                self.attribute(p, w, true, tick_in[p][w], rest);
+                self.attribute(p, w, false, tick_out[p][w], rest);
+            }
+        }
+        self.pending.clear();
         // cross-check 1: sum over own stores = player total (gold excluded)
         for p in 0..PLAYERS {
             if mask & (1u32 << p) == 0 {
@@ -247,8 +433,24 @@ impl Ledger {
                 if f == Flow::ZERO && self.start[p][w] == 0 {
                     continue;
                 }
-                out.push_str(&format!("tick={} player={} ware={} start={} in={} out={} lost={} stock={}\n",
-                                      tick, p, w, self.start[p][w], f.brought_in, f.taken_out, f.lost_with_store, self.stock(p, w)));
+                let mut reasons = String::new();
+                for r in ALL_REASONS {
+                    let (i, o) = (self.in_by[p][w][r as usize], self.out_by[p][w][r as usize]);
+                    if i != 0 {
+                        reasons.push_str(&format!(" in_{}={}", r.key(), i));
+                    }
+                    if o != 0 {
+                        reasons.push_str(&format!(" out_{}={}", r.key(), o));
+                    }
+                }
+                if self.in_reported_not_seen[p][w] != 0 {
+                    reasons.push_str(&format!(" in_reported_not_seen={}", self.in_reported_not_seen[p][w]));
+                }
+                if self.out_reported_not_seen[p][w] != 0 {
+                    reasons.push_str(&format!(" out_reported_not_seen={}", self.out_reported_not_seen[p][w]));
+                }
+                out.push_str(&format!("tick={} player={} ware={} start={} in={} out={} lost={} stock={}{}\n",
+                                      tick, p, w, self.start[p][w], f.brought_in, f.taken_out, f.lost_with_store, self.stock(p, w), reasons));
             }
             let t = table[p];
             out.push_str(&format!(
@@ -259,6 +461,9 @@ impl Ledger {
                 self.brought_in_sum(p, &WEAPONS), t.weapons, self.mismatch_ticks[p],
                 self.last_mismatch[p].map_or("-".to_string(), |(tk, w, s, tot)| format!("{}:{}:{}:{}", tk, w, s, tot))));
         }
+        out.push_str(&format!("events tick={} total={} invalid={} unknown_callers={}\n", tick, self.events, self.invalid_events,
+                              if self.unknown_callers.is_empty() { "-".to_string() } else {
+                                  self.unknown_callers.iter().map(|(a, n)| format!("0x{:08X}:{}", a, n)).collect::<Vec<_>>().join(",") }));
         out
     }
 }
@@ -444,5 +649,119 @@ mod tests {
         step(&mut l, 1, m, &[store(1, 5, 50, GRANARY, &[(APPLE, 4)])]);
         assert_eq!(l.flows[1][APPLE], Flow::ZERO);
         assert_eq!(l.start[1][APPLE], 4);
+    }
+
+    // ---- Kern 174: reasons ----
+
+    fn ev(into_store: bool, player: i32, ware: usize, amount: i32, ret: u32) -> Event {
+        Event { into_store, player, ware: ware as i32, amount, ret, probe: false }
+    }
+
+    const IN_MARKET: u32 = 0x0046_5E90; // inside ProcessBuyOrSell
+    const IN_FOOD: u32 = 0x0045_8B00; // inside processFoodConsumption
+
+    fn by_in(l: &Ledger, p: usize, w: usize, r: Reason) -> i64 {
+        l.in_by[p][w][r as usize]
+    }
+
+    fn by_out(l: &Ledger, p: usize, w: usize, r: Reason) -> i64 {
+        l.out_by[p][w][r as usize]
+    }
+
+    #[test]
+    fn return_address_maps_to_its_caller() {
+        assert_eq!(reason_of(IN_MARKET), Reason::MarketHuman);
+        assert_eq!(reason_of(0x0046_5F20), Reason::Ammo); // end of ProcessBuyOrSell is exclusive
+        assert_eq!(reason_of(0x004C_C010), Reason::MarketAi);
+        assert_eq!(reason_of(0x0040_0000), Reason::Unknown);
+    }
+
+    #[test]
+    fn purchase_and_worker_are_told_apart() {
+        let mut l = Ledger::new();
+        let m = 1 << 1;
+        step(&mut l, 1, m, &[store(1, 5, 50, GRANARY, &[])]);
+        l.event(ev(true, 1, APPLE, 5, IN_MARKET));
+        step(&mut l, 2, m, &[store(1, 5, 50, GRANARY, &[(APPLE, 7)])]); // 5 bought + 2 delivered in the same tick
+        step(&mut l, 3, m, &[store(1, 5, 50, GRANARY, &[(APPLE, 8)])]); // 1 delivered
+        assert_eq!(by_in(&l, 1, APPLE, Reason::MarketHuman), 5);
+        assert_eq!(by_in(&l, 1, APPLE, Reason::Worker), 3);
+        assert_eq!(l.flows[1][APPLE].brought_in, 8);
+    }
+
+    #[test]
+    fn reported_but_not_arrived_is_kept_apart() {
+        let mut l = Ledger::new();
+        let m = 1 << 1;
+        step(&mut l, 1, m, &[store(1, 5, 50, GRANARY, &[])]);
+        l.event(ev(true, 1, APPLE, 5, IN_MARKET)); // no room: nothing booked
+        step(&mut l, 2, m, &[store(1, 5, 50, GRANARY, &[])]);
+        assert_eq!(by_in(&l, 1, APPLE, Reason::MarketHuman), 0);
+        assert_eq!(l.in_reported_not_seen[1][APPLE], 5);
+    }
+
+    #[test]
+    fn eaten_and_fetched_are_told_apart() {
+        let mut l = Ledger::new();
+        let m = 1 << 1;
+        step(&mut l, 1, m, &[store(1, 5, 50, GRANARY, &[(APPLE, 10)])]);
+        l.event(ev(false, 1, APPLE, 1, IN_FOOD));
+        step(&mut l, 2, m, &[store(1, 5, 50, GRANARY, &[(APPLE, 7)])]);
+        assert_eq!(by_out(&l, 1, APPLE, Reason::Eaten), 1);
+        assert_eq!(by_out(&l, 1, APPLE, Reason::Worker), 2);
+    }
+
+    #[test]
+    fn unknown_caller_invalid_values_and_probes() {
+        let mut l = Ledger::new();
+        let m = 1 << 1;
+        step(&mut l, 1, m, &[store(1, 5, 50, GRANARY, &[])]);
+        assert_eq!(l.event(ev(true, 1, APPLE, 2, 0x0040_1234)), Reason::Unknown as i32);
+        assert_eq!(l.event(ev(true, 1, 30, 2, IN_MARKET)), -1); // ware 30 does not exist
+        assert_eq!(l.event(ev(true, 12, APPLE, 2, IN_MARKET)), -1); // player 12 does not exist
+        let mut probe = ev(false, 1, APPLE, 3, IN_FOOD);
+        probe.probe = true;
+        assert_eq!(l.event(probe), -2);
+        step(&mut l, 2, m, &[store(1, 5, 50, GRANARY, &[(APPLE, 2)])]);
+        assert_eq!(by_in(&l, 1, APPLE, Reason::Unknown), 2);
+        assert_eq!(by_out(&l, 1, APPLE, Reason::Eaten), 0);
+        assert_eq!(l.invalid_events, 2);
+        assert_eq!(l.unknown_callers.get(&0x0040_1234), Some(&1));
+    }
+
+    #[test]
+    fn gold_rest_is_unknown_not_worker() {
+        let mut l = Ledger::new();
+        let m = 1 << 1;
+        let mut gold = [0; PLAYERS];
+        gold[1] = 100;
+        l.observe(1, m, &[], &totals_of(&[], gold));
+        gold[1] = 140;
+        l.observe(2, m, &[], &totals_of(&[], gold));
+        assert_eq!(by_in(&l, 1, GOLD, Reason::Unknown), 40);
+        assert_eq!(by_in(&l, 1, GOLD, Reason::Worker), 0);
+    }
+
+    #[test]
+    fn owner_change_has_its_own_reason() {
+        let mut l = Ledger::new();
+        let m = ALL_PLAYERS;
+        step(&mut l, 1, m, &[store(2, 5, 50, GRANARY, &[(APPLE, 4)])]);
+        step(&mut l, 2, m, &[store(1, 5, 50, GRANARY, &[(APPLE, 4)])]);
+        assert_eq!(by_in(&l, 1, APPLE, Reason::OwnerChange), 4);
+        assert_eq!(l.flows[2][APPLE].lost_with_store, 4);
+    }
+
+    #[test]
+    fn report_names_the_reasons() {
+        let mut l = Ledger::new();
+        let m = 1 << 1;
+        step(&mut l, 1, m, &[store(1, 5, 50, GRANARY, &[])]);
+        l.event(ev(true, 1, APPLE, 5, IN_MARKET));
+        step(&mut l, 2, m, &[store(1, 5, 50, GRANARY, &[(APPLE, 6)])]);
+        let r = l.report(2, m, &[Table::default(); PLAYERS]);
+        assert!(r.contains(" in_worker=1 "), "{}", r);
+        assert!(r.contains(" in_market_human=5"), "{}", r);
+        assert!(r.contains("events tick=2 total=1 invalid=0 unknown_callers=-"), "{}", r);
     }
 }
