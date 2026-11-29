@@ -110,7 +110,7 @@ def build(out_path, created):
     prow = "".join("<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>" % tuple(html.escape(x) for x in r) for r in PLAYERS)
     body = """
 <style>table.t{width:100%%;border-collapse:collapse;font-size:13.5px}table.t th,table.t td{border-bottom:1px solid var(--rand);padding:5px 7px;text-align:left;vertical-align:top}
-table.t tr:hover td{background:rgba(127,127,127,.08)}tr.r-off td{background:rgba(214,158,46,.12)}</style>
+table.t tr:hover td{background:rgba(127,127,127,.08)}tr.r-off td{background:rgba(214,158,46,.12)}.rolle{overflow-x:auto;max-width:100%%}table.t code{word-break:normal;white-space:nowrap}</style>
 </head>
 <body><main>
 <div class="leiste"><button id="kopieren" title="Klicken: Ampeln und Notizen als Text kopieren">Kopieren</button><button id="laden" title="Klicken: Ampeln und Notizen als Textdatei speichern">Herunterladen</button></div>
@@ -121,10 +121,10 @@ table.t tr:hover td{background:rgba(127,127,127,.08)}tr.r-off td{background:rgba
 <p>Deine Worte (13:42): „wenn ich was vergessen könnte schriebe ich es lieber nieder. in dem fall macht eine tabelle natürlich sehr viel sinn weil wir zeilen und spalten haben. Natürlich müssten wir auch noch wissen welcher spieler wie eingelesen wird“.
 „abgelesen“ heißt: aus dem Funktionswissen gelesen, im laufenden Spiel noch nicht gemessen. Gelb hinterlegt = offen.</p>
 <div class="punkt" data-id="w"><h3>Warenwege: jeder Weg, auf dem eine Ware in ein Lager kommt oder es verlässt (%d Zeilen)</h3>
-<table class="t"><tr><th>Richtung</th><th>Grund</th><th>Funktion im Spiel</th><th>Waren</th><th>Wie der Zähler es erkennt</th><th>Stand</th></tr>%s</table>
+<div class="rolle"><table class="t"><tr><th>Richtung</th><th>Grund</th><th>Funktion im Spiel</th><th>Waren</th><th>Wie der Zähler es erkennt</th><th>Stand</th></tr>%s</table></div>
 <div class="ampel"><button data-f="gruen">passt</button><button data-f="gelb">Frage</button><button data-f="rot">stimmt nicht</button></div><textarea placeholder="Notiz: was fehlt?"></textarea></div>
 <div class="punkt" data-id="s"><h3>Spieler-Kennung: woran jeder Spieler erkannt wird (%d Zeilen)</h3>
-<table class="t"><tr><th>Angabe</th><th>Wo im Speicher</th><th>Quelle</th><th>Stand</th></tr>%s</table>
+<div class="rolle"><table class="t"><tr><th>Angabe</th><th>Wo im Speicher</th><th>Quelle</th><th>Stand</th></tr>%s</table></div>
 <div class="ampel"><button data-f="gruen">passt</button><button data-f="gelb">Frage</button><button data-f="rot">stimmt nicht</button></div><textarea placeholder="Notiz: was fehlt?"></textarea></div>
 </main>
 """ % (created, len(ROWS), rows, len(PLAYERS), prow)
