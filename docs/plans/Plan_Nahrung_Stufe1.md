@@ -40,3 +40,16 @@ logik.lua, the Kern, macro/wirtschaft.py and ertragsplaner.py (the AI does not g
 - Same plan, different score (game RNG at load) -> each plan needs several runs; step 1 decides.
 - Throughput: 37.5 s per run measured at 20:29 plus the unmeasured restart; far from "millions of runs".
 - Failed placements waste a run -> the runner reads back every building and journals refusals.
+
+## Daniel's strategy (29.11.2026 22:09), wording kept
+"wir wissen jetzt wir können nachklicken (ob das was bringt wissen wir noch nicht) - wir wissen aber welche strategie am besten ist -
+möglichst früh möglichst die hälfte platzieren auf einmal danach mit besten abstand die andere hälfte - Dann sollte die erste hälfte den
+minimal abstand zum kornspeicher haben und die nächste hälfte "außenrum" sein, damit man nicht aus versehen arbeiter hätte die
+dazwischenläuft und den bau blockieren könnte. Dann selbst wenn dem so wäre müsste man wieder nachklicken und nachweislich gebaut werden."
+
+Status of each part (measured / not yet measured):
+- Half at once, then the other half at the best offset: measured - checkerboard 411 (21:50), rows 402-411 (21:41).
+- First half nearest the granary, second half around the outside: NOT measured yet (both 411 plans had late farms next to the
+  granary). Rationale: a farmer walking from an outer farm to the granary entry (192,340) then never crosses a later build spot.
+- Retry until the farm provably stands: built (food_speed_run retry=1, check one tick after each build, journal refused /
+  placed_after_retry); measured 387 for plan 3 with two blocked farms (14 and 135 attempts, 22:03-22:06).
