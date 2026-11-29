@@ -573,6 +573,37 @@ def laden(name):
     return "'%s' geladen, haelt bei Takt %d: %s" % (name, z["tick"], z["text"])
 
 
+MAP_CHOICE = 35          # view of the castle builder map choice (measured 29.11.2026 19:45)
+START_TICK = 1
+
+
+def castle_builder_start(row):
+    """Castle builder (main menu button 3) -> map choice row -> start (0x41), held at tick 1 by the game itself.
+
+    Daniel 29.11.2026 19:53: "Welche werte hast du genommen ... damit du das im naechsten mal nicht wieder machst ... Ich will
+    das am liebsten festschreiben". At 19:50 the start was polled from outside (state every 0.5 s, then pause): 689 ms between
+    start button and pause, the game stood at tick 44. The logik's tick pause, armed in the menu, stops the game inside the game
+    loop at tick 1 (tickPauseTick: "Im Menue gesetzt, greift es beim naechsten Gefecht ab Tick 1"). It is armed in the same
+    command list BEFORE the start button, and the result is checked: anything after tick 1 raises.
+    Measured 19:54:37 (game log): the pause fired WHILE the start button loaded the map (counter briefly 26, origin not
+    measured); the game then began at tick 0, already paused. So the check waits until the game view is there - reading the
+    state right after the button (still the map choice view, tick 0) proved nothing and reported success.
+    row: line in the map list (MapTable Nr, relative to the scroll offset)."""
+    menue()
+    senden([{"hauptmenue": 3}], 3.0)  # time: cap only, befehl.sende returns on the QUITTUNG receipt
+    warte_ansicht(MAP_CHOICE, frist=10.0)  # time: cap only, the map choice opened within 2 s at 19:50 (game log)
+    senden([{"knopf": "SingleplayerMapChoice_MapTable", "nr": int(row)}], 2.0)  # time: cap only, returns on the receipt
+    answer = senden([{"tickpause": {"bei": START_TICK}},
+                     {"knopf": "SingleplayerMapChoice_ButtonsAndHands", "nr": 0x41}],
+                    30.0, bis="TICKPAUSE: angehalten")  # time: cap only; start to pause took 63 ms at 19:54:37 (game log)
+    if not any("TICKPAUSE: angehalten" in z for z in answer):
+        raise Fehler("castle builder start: tick pause did not fire: %s" % zustand())
+    z = warte_ansicht(IN_PARTIE, frist=30.0)  # time: cap only; game view 14 stood 0.8 s after the start at 19:50 (STATUS line 19:50:27.589)
+    if z["pause"] != 1 or z["tick"] > START_TICK:
+        raise Fehler("castle builder start: not held at tick %d: %s" % (START_TICK, z))
+    return z
+
+
 def editor(groesse="4", kartentyp="3"):
     """Sandbox im Spiel: Eigene Szenarien -> Neue Karte -> Landschaftseditor; Zeit laeuft, keine KI, keine Arbeiter (Rezept aus
     dem alten Werkzeug, gemessen 21.10. 19 s). groesse: Knopf der Kartengroesse (1 = 160x160, 4 = 400x400).
