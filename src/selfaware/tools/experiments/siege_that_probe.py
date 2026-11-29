@@ -60,9 +60,9 @@ def main(folder):
     note(step="after_button", view=view, expected_game_mode_2=W.SIEGE_THAT, **state)
     if state["game_mode_2"] != W.SIEGE_THAT:
         return 1
-    kern = os.environ.get("SAI_KERN")
-    if kern:
-        answer = shc.senden([{"kern": {"laden": kern}}], 3.0, bis="KERN")
+    core_dll = os.environ.get("SAI_KERN")
+    if core_dll:
+        answer = shc.senden([{"kern": {"laden": core_dll}}], 3.0, bis="KERN")
         note(step="kern_loaded", answer=[z for z in answer if "KERN" in z][-3:])
     W.run_ticks(5)
     if read()["gold"] < 500:

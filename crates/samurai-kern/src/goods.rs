@@ -102,15 +102,19 @@ pub enum Reason {
     DemolishBuildingAi,
     Overbuild,
     TowerEngineRemoved,
+    /// Kern 181 (#367 Lauf 3): scenario event 0x1D takes food via applyFoodLossPercentageToPlayer (0x0041C240); the events
+    /// never give goods (processSingleplayerEvents 0x004C31A0 has no processResourceGain call)
+    ScenarioEvent,
 }
 
-pub const REASONS: usize = 28;
+pub const REASONS: usize = 29;
 pub const ALL_REASONS: [Reason; REASONS] = [
     Reason::Worker, Reason::MarketHuman, Reason::MarketAi, Reason::Ally, Reason::DemolishBuilding, Reason::DemolishWall,
     Reason::DemolishPitch, Reason::Eaten, Reason::BuildBuilding, Reason::BuildWall, Reason::Recruit, Reason::TowerRepair,
     Reason::Ammo, Reason::SpawnEntity, Reason::PlaceUnit, Reason::OwnerChange, Reason::Taxes, Reason::RecruitMercenary,
     Reason::GoldDonation, Reason::AiSiege, Reason::Unknown, Reason::StartGoods, Reason::EraserWall, Reason::EraserEmpty,
     Reason::DemolishBuildingHuman, Reason::DemolishBuildingAi, Reason::Overbuild, Reason::TowerEngineRemoved,
+    Reason::ScenarioEvent,
 ];
 
 impl Reason {
@@ -144,6 +148,7 @@ impl Reason {
             Reason::DemolishBuildingAi => "demolish_building_ai",
             Reason::Overbuild => "overbuild",
             Reason::TowerEngineRemoved => "tower_engine_removed",
+            Reason::ScenarioEvent => "scenario_event",
         }
     }
 }
@@ -203,7 +208,8 @@ pub fn refund_quarters(kind: i32, percent: i32) -> i64 {
 
 /// Callers of processResourceGain (0x0041C310) and processResourceLoss (0x0041BD70): [start, end) = own start up to the start
 /// of the next function in VillageStudio/lib/funktionen.csv (4,581 functions), computed 29.11.2026.
-pub const CALLERS: [(u32, u32, Reason); 17] = [
+pub const CALLERS: [(u32, u32, Reason); 18] = [
+    (0x0041_C240, 0x0041_C310, Reason::ScenarioEvent),     // applyFoodLossPercentageToPlayer (Kern 181)
     (0x0041_BFD0, 0x0041_C190, Reason::BuildBuilding),     // processPlacementResourceLossForBuildingType
     (0x0041_C190, 0x0041_C240, Reason::BuildWall),         // processWallBuildingLoss
     (0x0042_1D70, 0x0042_2230, Reason::DemolishBuilding),  // giveBackResourceForDestroyedBuilding
@@ -1228,6 +1234,20 @@ mod tests {
         assert!(r.contains(" in_worker=1 "), "{}", r);
         assert!(r.contains(" in_market_human=5"), "{}", r);
         assert!(r.contains("events tick=2 total=1 invalid=0 unknown_callers=-"), "{}", r);
+    }
+
+    // ---- Kern 181 ----
+    #[test]
+    fn scenario_food_loss_has_its_reason() {
+        assert_eq!(reason_of(0x0041_C2A0), Reason::ScenarioEvent);   // inside applyFoodLossPercentageToPlayer
+        assert_eq!(reason_of(0x0041_C190), Reason::BuildWall);       // the function before keeps its reason
+        let mut l = Ledger::new();
+        let m = 1 << 1;
+        step(&mut l, 1, m, &[store(1, 5, 50, GRANARY, &[(APPLE, 10)])]);
+        l.event(ev(false, 1, APPLE, 3, 0x0041_C2A0));
+        step(&mut l, 2, m, &[store(1, 5, 50, GRANARY, &[(APPLE, 7)])]);
+        assert_eq!(by_out(&l, 1, APPLE, Reason::ScenarioEvent), 3);
+        assert!(l.unknown_callers.is_empty());
     }
 
     // ---- Kern 179 ----
