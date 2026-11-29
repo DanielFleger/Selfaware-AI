@@ -14,6 +14,10 @@ import html
 import io
 import json
 import sys
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+STAMP = datetime.now(ZoneInfo("Europe/Berlin")).strftime("%d.%m.%Y %H:%M")
 
 # getBuildingCost 0x0040C5F0: fixed gold prices in Siege That (units and small things)
 FIXED = [
@@ -54,13 +58,32 @@ td.z{text-align:right;font-variant-numeric:tabular-nums}tr:hover td{background:v
     out = ["<!doctype html><html lang='de'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'>",
            "<title>Siege That Kosten</title><style>%s</style></head><body><main>" % css,
            "<h1>Siege That – was kostet was</h1>",
-           "<div class='kopf'>SAI · #367 · Erstellt 29.11.2026 17:54, Stand 18:01 (Berlin) · Team-Liga-Instanz · Kostentabelle aus dem laufenden Spiel gelesen</div>",
+           "<div class='kopf'>SAI · #367 · Erstellt 29.11.2026 17:54, Stand %s (Berlin) · Team-Liga-Instanz · Kostentabelle aus dem laufenden Spiel gelesen</div>" % STAMP,
            "<h2>Wie Siege That rechnet</h2><div class='karte'>",
            "<b>Es gibt nur zwei Währungen: Stein und Gold</b>, beide als Budget („Verfügbare Güter“), nicht im Lager. Das Baumenü fragt "
            "<code>getBuildingCost</code> nur nach Stein und Gold; Holz, Pech und Eisen setzt es auf 0 (0x004F4F60). "
            "Darum sind die Preise hier andere als im normalen Spiel: Ein Gebäude, das normal nur Holz kostet, hat in Siege That keinen Holzpreis.<br>"
            "<b>Gemessen heute:</b> Mauer 1 Stein je Feld (normal ½), Radieren gibt 1 Stein ins Budget zurück, Feuerkorb 5 Gold. "
-           "<b>Gemessen 18:00–18:01:</b> Hütte und Holzfällerhütte (Tabelle 0 Stein / 0 Gold) wurden in Siege That gebaut, das Budget blieb unverändert – kostenlos; viereckiger Turm 35 Stein aus dem Budget. Mange auf dem Turm: auf 5 Turmfeldern mit dem Baubefehl versucht, nie gesetzt (Weg für Turmgeräte noch nicht nachgelesen). <b>Nicht geklärt:</b> welche Gebäude das Siege-That-Menü anbietet – im Original noch nicht gefunden, wo das festgelegt wird; die Hütte ließ sich per Befehl trotzdem bauen.</div>",
+           "<b>Gemessen 18:00–18:01:</b> Hütte und Holzfällerhütte (Tabelle 0 Stein / 0 Gold) wurden in Siege That gebaut, das Budget blieb unverändert – kostenlos; viereckiger Turm 35 Stein aus dem Budget.</div>",
+           "<h2>Welche Gebäude das Menü anbietet</h2><div class='karte'>"
+           "<b>Im Original gelesen (29.11. bis 18:12):</b> Jeder Gebäudeknopf fragt <code>isMapperAvailable</code> (0x004BB010). "
+           "Außerhalb des Editors gibt das die Gebäudeliste der Karte zurück (im Editor „Verfügbare Gebäude“, übernommen von "
+           "<code>commitBuildingAvailability</code> 0x004BAEC0). Siege That hat dort <b>keine eigene Sperre</b>; es gibt nur Sonderfälle für "
+           "Hundezwinger und Jägerstand. Die gelesenen Reiter-Funktionen (0x00466920, 0x0046B320) prüfen den Modus auch nicht; 0x00434230 (Burg-Reiter) habe ich nicht gelesen.<br>"
+           "<b>Gemessen im laufenden Siege That (18:10:41, Spielmodus 6):</b> Auf dieser Testkarte ist jede der 78 bekannten Gebäudearten "
+           "freigegeben (Befehl: <code>siege_that_menu_offer</code>, Rohdaten <code>data/research/siegethat_menue_20261129/menu_offer.json</code>). "
+           "Wer in Siege That nur bestimmte Gebäude sehen soll, legt das also in der Karte fest, nicht im Modus.<br>"
+           "<b>Was Siege That sonst anders macht (im Original gelesen):</b> Gebäude dürfen beliebig nah am Feind stehen "
+           "(<code>checkBuildingCanBePlacedHere</code> 0x005037B0 überspringt die Abstandsprüfung), die Pause-Taste wirkt nicht, "
+           "Esc führt ins Siege-That-Menü (<code>WindowMsgProcessingFunc</code> 0x004B2AE0).</div>",
+           "<h2>Mange und Balliste auf dem Turm</h2><div class='karte'>"
+           "<b>Im Original gelesen (29.11. bis 18:12):</b> Turmgeräte gehen nicht über den Baubefehl, sondern über den Befehl "
+           "„Belagerungszelt“ (Nr. 42, <code>ClickPlaceSiegeTent</code> 0x004827E0). Sein Inhalt: Turmmitte (Turm-Ecke + 2 Felder) "
+           "als x·8+4 und y·8+4, die Höhe des Feldes und die Einheitenart 0x29 für die Mange bzw. 0x3D für die Balliste. "
+           "Erlaubt ist das nur auf <code>BT_TOWER4</code> und <code>BT_TOWER5</code>, wenn dem Spieler der Turm gehört und noch kein Gerät darauf steht "
+           "(Menü-Handler 0x004451C0). Bezahlt wird über <code>processPlacementResourceLossForBuildingType</code>. "
+           "Darum war mein früherer Versuch mit dem Baubefehl der falsche Weg. "
+           "<b>Im Spiel noch nicht probiert.</b></div>",
            "<h2>Einheiten und Kleinkram (feste Preise im Code)</h2><div class='karte tab'><table><tr><th>Was</th><th>Codename</th><th>Gold</th></tr>"]
     for code, name, gold in FIXED:
         out.append("<tr><td>%s</td><td><code>%s</code></td><td class='z'>%d</td></tr>" % (html.escape(name) or '–', code, gold))
@@ -84,8 +107,8 @@ td.z{text-align:right;font-variant-numeric:tabular-nums}tr:hover td{background:v
             r["type"], label, r["stone"], r["gold"], r["wood"], r["stone"], r["iron"], r["pitch"], r["gold"],
             ("<span class='ok'>✓</span> " + html.escape(seen)) if seen else ""))
     out.append("</table></div><small>Nur Einträge, bei denen die Tabelle irgendeinen Preis hat (gelesen aus dem Speicher, Befehl im Skript "
-               "<code>siege_that_costs_sheet.py</code>, Rohdaten <code>building_costs_memory.json</code>). Ob jedes Gebäude im "
-               "Siege-That-Menü überhaupt angeboten wird, habe ich nicht geprüft. Die Werte gelten für diese Team-Liga-Instanz.</small></div>")
+               "<code>siege_that_costs_sheet.py</code>, Rohdaten <code>building_costs_memory.json</code>). Ob ein Gebäude "
+               "angeboten wird, entscheidet die Gebäudeliste der Karte (siehe oben). Die Werte gelten für diese Team-Liga-Instanz.</small></div>")
     out.append("<script>document.getElementById('suche').addEventListener('input',e=>{const q=e.target.value.toLowerCase();"
                "document.querySelectorAll('#geb tr').forEach((tr,i)=>{if(i)tr.style.display=tr.textContent.toLowerCase().includes(q)?'':'none';});});</script>")
     out.append("</main></body></html>")

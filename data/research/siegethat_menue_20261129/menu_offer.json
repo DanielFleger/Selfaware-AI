@@ -1,0 +1,474 @@
+{
+ "game_mode_2": 6,
+ "offered": [
+  {
+   "mapper": 25,
+   "flag": 1,
+   "name": "Steinmauer",
+   "mapperName": "M_MAPPER_WALL"
+  },
+  {
+   "mapper": 26,
+   "flag": 1,
+   "name": "Zinnenmauer hoch",
+   "mapperName": "M_MAPPER_CRENAL"
+  },
+  {
+   "mapper": 35,
+   "flag": 1,
+   "name": "Zinnenmauer niedrig",
+   "mapperName": "M_MAPPER_CRENAL2"
+  },
+  {
+   "mapper": 46,
+   "flag": 1,
+   "name": "Niedrige Mauer",
+   "mapperName": "M_MAPPER_WOODWALL"
+  },
+  {
+   "mapper": 50,
+   "flag": 1,
+   "name": "Bogenmacher",
+   "mapperName": "M_MAPPER_FLETCHER"
+  },
+  {
+   "mapper": 51,
+   "flag": 1,
+   "name": "Holzfaellerhuette",
+   "mapperName": "M_MAPPER_WOODSMAN"
+  },
+  {
+   "mapper": 52,
+   "flag": 1,
+   "name": "Lagerplatz",
+   "mapperName": "M_MAPPER_STORES"
+  },
+  {
+   "mapper": 54,
+   "flag": 1,
+   "name": "Huette",
+   "mapperName": "M_MAPPER_HOVEL"
+  },
+  {
+   "mapper": 55,
+   "flag": 1,
+   "name": "Ochsenkarren",
+   "mapperName": "M_MAPPER_OXENBASE"
+  },
+  {
+   "mapper": 56,
+   "flag": 1,
+   "name": "Steinbruch",
+   "mapperName": "M_MAPPER_QUARRY"
+  },
+  {
+   "mapper": 61,
+   "flag": 1,
+   "name": "Bergfried",
+   "mapperName": "M_MAPPER_KEEP2"
+  },
+  {
+   "mapper": 65,
+   "flag": 1,
+   "name": "Stall",
+   "mapperName": "M_MAPPER_STABLES"
+  },
+  {
+   "mapper": 70,
+   "flag": 1,
+   "name": "Getreidefarm",
+   "mapperName": "M_MAPPER_WHEATFARM"
+  },
+  {
+   "mapper": 71,
+   "flag": 1,
+   "name": "Hopfenfarm",
+   "mapperName": "M_MAPPER_HOPSFARM"
+  },
+  {
+   "mapper": 72,
+   "flag": 1,
+   "name": "Apfelplantage",
+   "mapperName": "M_MAPPER_APPLEFARM"
+  },
+  {
+   "mapper": 73,
+   "flag": 1,
+   "name": "Milchviehhof",
+   "mapperName": "M_MAPPER_CATTLEFARM"
+  },
+  {
+   "mapper": 74,
+   "flag": 1,
+   "name": "Muehle",
+   "mapperName": "M_MAPPER_MILL"
+  },
+  {
+   "mapper": 75,
+   "flag": 1,
+   "name": "Baeckerei",
+   "mapperName": "M_MAPPER_BAKER"
+  },
+  {
+   "mapper": 76,
+   "flag": 1,
+   "name": "Brauerei",
+   "mapperName": "M_MAPPER_BREWER"
+  },
+  {
+   "mapper": 77,
+   "flag": 1,
+   "name": "Marktplatz",
+   "mapperName": "M_MAPPER_TRADEPOST"
+  },
+  {
+   "mapper": 78,
+   "flag": 1,
+   "name": "Jaegerhuette",
+   "mapperName": "M_MAPPER_HUNTER"
+  },
+  {
+   "mapper": 80,
+   "flag": 1,
+   "name": "Kornspeicher",
+   "mapperName": "M_MAPPER_GRANARY"
+  },
+  {
+   "mapper": 81,
+   "flag": 1,
+   "name": "Waffenlager",
+   "mapperName": "M_MAPPER_ARMOURY"
+  },
+  {
+   "mapper": 82,
+   "flag": 1,
+   "name": "Lanzenmacher",
+   "mapperName": "M_MAPPER_POLETURNER"
+  },
+  {
+   "mapper": 83,
+   "flag": 1,
+   "name": "Schmiede",
+   "mapperName": "M_MAPPER_BLACKSMITH"
+  },
+  {
+   "mapper": 84,
+   "flag": 1,
+   "name": "Ruestungsschmied",
+   "mapperName": "M_MAPPER_ARMOURER"
+  },
+  {
+   "mapper": 85,
+   "flag": 1,
+   "name": "Gerberei",
+   "mapperName": "M_MAPPER_TANNER"
+  },
+  {
+   "mapper": 86,
+   "flag": 1,
+   "name": "Soeldnerposten",
+   "mapperName": "M_MAPPER_BARRACKS_EURO"
+  },
+  {
+   "mapper": 87,
+   "flag": 1,
+   "name": "Kaserne",
+   "mapperName": "M_MAPPER_BARRACKS_ARAB"
+  },
+  {
+   "mapper": 88,
+   "flag": 1,
+   "name": "Ingenieursgilde",
+   "mapperName": "M_MAPPER_ENGINEERS_GUILD"
+  },
+  {
+   "mapper": 89,
+   "flag": 1,
+   "name": "Tunnelgraebergilde",
+   "mapperName": "M_MAPPER_TUNNELERS_GUILD"
+  },
+  {
+   "mapper": 90,
+   "flag": 1,
+   "name": "Eisenmine",
+   "mapperName": "M_MAPPER_IRON_MINE"
+  },
+  {
+   "mapper": 91,
+   "flag": 1,
+   "name": "Pechgraeber",
+   "mapperName": "M_MAPPER_PITCH_WORKINGS"
+  },
+  {
+   "mapper": 92,
+   "flag": 1,
+   "name": "Wirtshaus",
+   "mapperName": "M_MAPPER_INN"
+  },
+  {
+   "mapper": 93,
+   "flag": 1,
+   "name": "Apotheke",
+   "mapperName": "M_MAPPER_HEALER"
+  },
+  {
+   "mapper": 95,
+   "flag": 1,
+   "name": "Kapelle",
+   "mapperName": "M_MAPPER_CHURCH1"
+  },
+  {
+   "mapper": 96,
+   "flag": 1,
+   "name": "Kirche",
+   "mapperName": "M_MAPPER_CHURCH2"
+  },
+  {
+   "mapper": 97,
+   "flag": 1,
+   "name": "Kathedrale",
+   "mapperName": "M_MAPPER_CHURCH3"
+  },
+  {
+   "mapper": 98,
+   "flag": 1,
+   "name": "Fallgrube",
+   "mapperName": "M_MAPPER_KILLING_PIT"
+  },
+  {
+   "mapper": 99,
+   "flag": 1,
+   "name": "Pechgraben",
+   "mapperName": "M_MAPPER_PITCH_DITCH"
+  },
+  {
+   "mapper": 105,
+   "flag": 1,
+   "name": "Zugbruecke",
+   "mapperName": "M_MAPPER_DRAWBRIDGE"
+  },
+  {
+   "mapper": 106,
+   "flag": 1,
+   "name": "Wassergraben d",
+   "mapperName": "M_MAPPER_MOAT"
+  },
+  {
+   "mapper": 110,
+   "flag": 1,
+   "name": "Wachturm",
+   "mapperName": "M_MAPPER_TOWER1"
+  },
+  {
+   "mapper": 111,
+   "flag": 1,
+   "name": "Verteidigungsturm",
+   "mapperName": "M_MAPPER_TOWER2"
+  },
+  {
+   "mapper": 112,
+   "flag": 1,
+   "name": "Geschuetzturm",
+   "mapperName": "M_MAPPER_TOWER3"
+  },
+  {
+   "mapper": 113,
+   "flag": 1,
+   "name": "Eckiger Turm",
+   "mapperName": "M_MAPPER_TOWER4"
+  },
+  {
+   "mapper": 114,
+   "flag": 1,
+   "name": "Runder Turm",
+   "mapperName": "M_MAPPER_TOWER5"
+  },
+  {
+   "mapper": 144,
+   "flag": 1,
+   "name": "Kleines Torhaus (Durchfahrt N-S)",
+   "mapperName": "M_MAPPER_GATE_STONE1A"
+  },
+  {
+   "mapper": 145,
+   "flag": 1,
+   "name": "Kleines Torhaus (Durchfahrt O-W)",
+   "mapperName": "M_MAPPER_GATE_STONE1B"
+  },
+  {
+   "mapper": 146,
+   "flag": 1,
+   "name": "Grosses Torhaus (Durchfahrt N-S)",
+   "mapperName": "M_MAPPER_GATE_STONE2A"
+  },
+  {
+   "mapper": 147,
+   "flag": 1,
+   "name": "Grosses Torhaus (Durchfahrt O-W)",
+   "mapperName": "M_MAPPER_GATE_STONE2B"
+  },
+  {
+   "mapper": 166,
+   "flag": 1,
+   "name": "Garten",
+   "mapperName": "M_MAPPER_GARDEN7"
+  },
+  {
+   "mapper": 169,
+   "flag": 1,
+   "name": "Stadtgarten",
+   "mapperName": "M_MAPPER_GARDEN10"
+  },
+  {
+   "mapper": 175,
+   "flag": 1,
+   "name": "Maibaum",
+   "mapperName": "M_MAPPER_MAYPOLE"
+  },
+  {
+   "mapper": 176,
+   "flag": 1,
+   "name": "Galgen",
+   "mapperName": "M_MAPPER_GALLOWS"
+  },
+  {
+   "mapper": 177,
+   "flag": 1,
+   "name": "Pranger",
+   "mapperName": "M_MAPPER_STOCKS"
+  },
+  {
+   "mapper": 180,
+   "flag": 1,
+   "name": "Oelbrennerei",
+   "mapperName": "M_MAPPER_OIL_SMELTER"
+  },
+  {
+   "mapper": 181,
+   "flag": 1,
+   "name": "Treppe 1",
+   "mapperName": "M_MAPPER_STAIR1"
+  },
+  {
+   "mapper": 182,
+   "flag": 1,
+   "name": "Treppe 2",
+   "mapperName": "M_MAPPER_STAIR2"
+  },
+  {
+   "mapper": 183,
+   "flag": 1,
+   "name": "Treppe 3",
+   "mapperName": "M_MAPPER_STAIR3"
+  },
+  {
+   "mapper": 184,
+   "flag": 1,
+   "name": "Treppe 4",
+   "mapperName": "M_MAPPER_STAIR4"
+  },
+  {
+   "mapper": 185,
+   "flag": 1,
+   "name": "Treppe 5",
+   "mapperName": "M_MAPPER_STAIR5"
+  },
+  {
+   "mapper": 186,
+   "flag": 1,
+   "name": "Treppe 6",
+   "mapperName": "M_MAPPER_STAIR6"
+  },
+  {
+   "mapper": 301,
+   "flag": 1,
+   "name": "Jauchegrube",
+   "mapperName": "M_MAPPER_CESS_PIT1"
+  },
+  {
+   "mapper": 305,
+   "flag": 1,
+   "name": "Scheiterhaufen",
+   "mapperName": "M_MAPPER_BURNING_STAKE"
+  },
+  {
+   "mapper": 306,
+   "flag": 1,
+   "name": "Haengekaefig",
+   "mapperName": "M_MAPPER_GIBBET"
+  },
+  {
+   "mapper": 307,
+   "flag": 1,
+   "name": "Verlies",
+   "mapperName": "M_MAPPER_DUNGEON"
+  },
+  {
+   "mapper": 308,
+   "flag": 1,
+   "name": "Streckbank",
+   "mapperName": "M_MAPPER_RACK_STRETCHING"
+  },
+  {
+   "mapper": 310,
+   "flag": 1,
+   "name": "Richtblock",
+   "mapperName": "M_MAPPER_CHOPPING_BLOCK"
+  },
+  {
+   "mapper": 311,
+   "flag": 1,
+   "name": "Tauchstuhl",
+   "mapperName": "M_MAPPER_DUNKING_STOOL"
+  },
+  {
+   "mapper": 312,
+   "flag": 1,
+   "name": "Hundezwinger",
+   "mapperName": "M_MAPPER_DOG_CAGE"
+  },
+  {
+   "mapper": 313,
+   "flag": 1,
+   "name": "Statue",
+   "mapperName": "M_MAPPER_STATUE1"
+  },
+  {
+   "mapper": 318,
+   "flag": 1,
+   "name": "Schrein",
+   "mapperName": "M_MAPPER_SHRINE1"
+  },
+  {
+   "mapper": 324,
+   "flag": 1,
+   "name": "Tanzbaer",
+   "mapperName": "M_MAPPER_DANCING_BEAR"
+  },
+  {
+   "mapper": 325,
+   "flag": 1,
+   "name": "Teich",
+   "mapperName": "M_MAPPER_POND1"
+  },
+  {
+   "mapper": 327,
+   "flag": 1,
+   "name": "Grosser Teich",
+   "mapperName": "M_MAPPER_POND3_LARGE1"
+  },
+  {
+   "mapper": 330,
+   "flag": 1,
+   "name": "Brunnen",
+   "mapperName": "M_MAPPER_WELL"
+  },
+  {
+   "mapper": 342,
+   "flag": 1,
+   "name": "Wasserfass",
+   "mapperName": "M_MAPPER_WATERPOT"
+  }
+ ],
+ "not_offered": []
+}
