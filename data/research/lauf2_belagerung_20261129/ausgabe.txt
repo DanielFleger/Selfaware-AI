@@ -1,0 +1,14 @@
+{"step": "auto_map_moved", "to": ["data/research/lauf2_belagerung_20261129\\auto_backup_map.vorher0.map"]}
+{"step": "editor", "result": "Editor offen (Ansicht 12), Zeit laeuft (Tick 13 -> 16); Weg: Eigene Szenarien=44, Kartentyp=18, Kartengroesse=31, Karteneigenschaften=17, Landschaftseditor=12, Ansicht als Spieler 1"}
+{"step": "placed", "what": "keep", "at": [180, 180], "mapper": 61}
+{"step": "placed", "what": "stockpile", "at": [180, 190], "mapper": 52}
+{"step": "editor_ready", "start_stone": 100, "map_type": 3, "game_mode_2": 1, "own_types": [10, 41, 55, 71, 72, 73]}
+{"step": "play_test", "view_before": 12, "view_after": 14, "test_map": "data/research/lauf2_belagerung_20261129\\testkarte_burgenbau.map"}
+{"step": "kern_loaded", "kern": "samurai_kern_181.dll", "answer": ["[selfaware-runtime]: KERN laden: schon geladen (samurai_kern_181.dll, Version 181)"], "at": {"stone": 0, "gold": 0, "start_stone_left": 100, "partial_stone": 0, "refund_frac_stone": 0}}
+{"step": "start_goods", "trickle": [[76, {"stone": 19, "gold": 0, "start_stone_left": 81, "partial_stone": 0, "refund_frac_stone": 0}], [153, {"stone": 38, "gold": 0, "start_stone_left": 62, "partial_stone": 0, "refund_frac_stone": 0}], [230, {"stone": 58, "gold": 0, "start_stone_left": 42, "partial
+{"step": "gold_set_for_test", "wood": 0, "stone": 100, "gold": 2000}
+{"step": "siege_tent_catapult", "mapper": 190, "new_buildings": [[10, 80]], "paid": {"wood": 0, "stone": 10, "gold": 150}, "before": {"wood": 0, "stone": 100, "gold": 2000}, "after": {"wood": 0, "stone": 90, "gold": 1850}}
+{"step": "square_tower", "mapper": 113, "new_buildings": [[11, 77]], "paid": {"wood": 0, "stone": 35, "gold": 0}, "before": {"wood": 0, "stone": 90, "gold": 1850}, "after": {"wood": 0, "stone": 55, "gold": 1850}}
+{"step": "mangonel_on_tower", "mapper": 210, "new_buildings": [], "paid": {"wood": 0, "stone": 0, "gold": 0}, "before": {"wood": 0, "stone": 55, "gold": 1850}, "after": {"wood": 0, "stone": 55, "gold": 1850}}
+{"step": "brazier_normal_game", "expected_gold_paid": 0, "paid": {"wood": 0, "stone": 0, "gold": 0}}
+{"step": "ledger", "fresh": true}
