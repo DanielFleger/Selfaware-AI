@@ -104,7 +104,8 @@ def schedule(order="near", stagger="0"):
     """Farm schedule [(tick, (x, y))] for the named variants; "stagger 1" = one more farm at each month hold (tick 800 * k)."""
     if order.endswith(".json"):
         plan = json.load(io.open(order, encoding="utf-8"))
-        return sorted((int(t), (int(x), int(y))) for x, y, t in plan["farms"])
+        # by tick only, ties keep the plan order (29.11.2026 23:2x: sorting by x/y built extra farms before the outer half)
+        return sorted(((int(t), (int(x), int(y))) for x, y, t in plan["farms"]), key=lambda e: e[0])
     spots = (far_farm_spots() if order == "far" else farm_spots())[:10]
     return [(MONTH_TICKS * k if int(stagger) else 0, xy) for k, xy in enumerate(spots)]
 
@@ -291,7 +292,7 @@ def main(folder, row="7", order="near", stagger="0", probe="0", retry="0"):
                 return 2
         if unchecked:
             check(tick)
-            pending.sort()
+            pending.sort(key=lambda e: e[0])
         due = [e for e in pending if e[0] <= tick]
         if due and int(probe):
             W.buildings(SP)                      # writes lagebild.txt (units) as well

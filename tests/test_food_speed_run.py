@@ -92,3 +92,10 @@ def test_stores_come_from_the_plan_file_when_given(tmp_path):
 def test_standing_checks_type_owner_and_place():
     b = [{"typ": 19, "besitzer": 1, "x": 193, "y": 320}]
     assert F.standing(b, 19, (193, 320)) and not F.standing(b, 26, (193, 320)) and not F.standing(b, 19, (190, 336))
+
+
+def test_same_tick_keeps_the_plan_order(tmp_path):
+    # 29.11.2026 23:2x: farms with the same tick were sorted by x/y, so extra farms were built before the outer half
+    p = tmp_path / "plan.json"
+    p.write_text('{"farms": [[208, 322, 1036], [168, 326, 1036], [100, 300, 1036]]}', encoding="utf-8")
+    assert [xy for _, xy in F.schedule(str(p))] == [(208, 322), (168, 326), (100, 300)]

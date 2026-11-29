@@ -1,0 +1,115 @@
+{"step": "start", "state": {"antwortet": true, "ansicht": 14, "text": "Partie laeuft (angehalten)", "gameover": 0, "pause": 1, "tick": 0}, "time": "23:21:09"}
+{"step": "tempo", "answer": "[selfaware-runtime]: TEMPO: 1000 -> 1000 (Ticks je Sekunde = Tempowert).", "time": "23:21:09"}
+{"step": "plan", "order": "data/research/stufe1_messung_20261129/farmzahl/plan20.json", "stagger": "0", "farms": [[0, [178, 330]], [0, [186, 310]], [0, [188, 326]], [0, [197, 311]], [0, [198, 322]], [1036, [165, 294]], [1036, [165, 304]], [1036, [165, 314]], [1036, [168, 328]], [1036, [175, 294]], [1036, [176, 305]], [1036, [176, 315]], [1036, [189, 336]], [1036, [197, 300]], [1036, [199, 332]], [1036, [199, 342]], [1036, [207, 302]], [1036, [207, 312]], [1036, [208, 322]], [1036, [209, 332]]], "time": "23:21:09"}
+{"step": "ordered", "buildings": [["granary", [193, 320]], ["market", [214, 349]], ["apple_farm", [178, 330]], ["apple_farm", [186, 310]], ["apple_farm", [188, 326]], ["apple_farm", [197, 311]], ["apple_farm", [198, 322]]], "later": [[1036, [165, 294]], [1036, [165, 304]], [1036, [165, 314]], [1036, [168, 328]], [1036, [175, 294]], [1036, [176, 305]], [1036, [176, 315]], [1036, [189, 336]], [1036, [197, 300]], [1036, [199, 332]], [1036, [199, 342]], [1036, [207, 302]], [1036, [207, 312]], [1036, [208, 322]], [1036, [209, 332]]], "time": "23:21:09"}
+{"step": "month", "tick": 800, "year": 1181, "month": 1, "food_produced": 0, "popularity": "10000", "people": "4", "apples": "20", "gold": "75", "farms": 5, "granaries": 1, "markets": 1, "time": "23:21:11"}
+{"step": "build_econ", "at": [165, 294], "planned": 1036, "tick": 1036, "gold_left": 60, "wood_left": 37, "time": "23:21:11"}
+{"step": "build_econ", "at": [165, 304], "planned": 1036, "tick": 1036, "gold_left": 45, "wood_left": 34, "time": "23:21:11"}
+{"step": "build_econ", "at": [165, 314], "planned": 1036, "tick": 1036, "gold_left": 30, "wood_left": 31, "time": "23:21:11"}
+{"step": "build_econ", "at": [168, 328], "planned": 1036, "tick": 1036, "gold_left": 15, "wood_left": 28, "time": "23:21:11"}
+{"step": "build_econ", "at": [175, 294], "planned": 1036, "tick": 1036, "gold_left": 0, "wood_left": 25, "time": "23:21:11"}
+{"step": "month", "tick": 1600, "year": 1181, "month": 2, "food_produced": 0, "popularity": "10000", "people": "8", "apples": "19", "gold": "0", "farms": 10, "granaries": 1, "markets": 1, "time": "23:21:13"}
+{"step": "month", "tick": 2400, "year": 1181, "month": 3, "food_produced": 12, "popularity": "10000", "people": "10", "apples": "30", "gold": "0", "farms": 10, "granaries": 1, "markets": 1, "time": "23:21:14"}
+{"step": "month", "tick": 3200, "year": 1181, "month": 4, "food_produced": 12, "popularity": "10000", "people": "10", "apples": "28", "gold": "0", "farms": 10, "granaries": 1, "markets": 1, "time": "23:21:16"}
+{"step": "month", "tick": 4000, "year": 1181, "month": 5, "food_produced": 39, "popularity": "10000", "people": "10", "apples": "54", "gold": "0", "farms": 10, "granaries": 1, "markets": 1, "time": "23:21:17"}
+{"step": "month", "tick": 4800, "year": 1181, "month": 6, "food_produced": 48, "popularity": "10000", "people": "10", "apples": "61", "gold": "0", "farms": 10, "granaries": 1, "markets": 1, "time": "23:21:18"}
+{"step": "month", "tick": 5600, "year": 1181, "month": 7, "food_produced": 66, "popularity": "10000", "people": "10", "apples": "78", "gold": "0", "farms": 10, "granaries": 1, "markets": 1, "time": "23:21:20"}
+{"step": "month", "tick": 6400, "year": 1181, "month": 8, "food_produced": 93, "popularity": "10000", "people": "10", "apples": "103", "gold": "0", "farms": 10, "granaries": 1, "markets": 1, "time": "23:21:21"}
+{"step": "sell", "apples": 103, "clicks": 1, "expected_after": 83, "time": "23:21:21"}
+{"step": "hovel", "at": [193, 300], "tick": 6400, "time": "23:21:21"}
+{"step": "build_econ", "at": [176, 305], "planned": 1036, "tick": 6400, "gold_left": 45, "wood_left": 17, "time": "23:21:22"}
+{"step": "build_econ", "at": [176, 315], "planned": 1036, "tick": 6400, "gold_left": 30, "wood_left": 14, "time": "23:21:22"}
+{"step": "build_econ", "at": [189, 336], "planned": 1036, "tick": 6400, "gold_left": 15, "wood_left": 11, "time": "23:21:22"}
+{"step": "build_econ", "at": [197, 300], "planned": 1036, "tick": 6400, "gold_left": 0, "wood_left": 8, "time": "23:21:22"}
+{"step": "refused", "at": [176, 305], "planned": 1036, "sent": 6400, "checked": 6401, "attempt": 1, "time": "23:21:22"}
+{"step": "build_econ", "at": [199, 332], "planned": 1036, "tick": 6401, "gold_left": 0, "wood_left": 8, "time": "23:21:22"}
+{"step": "month", "tick": 7200, "year": 1181, "month": 9, "food_produced": 96, "popularity": "10000", "people": "14", "apples": "84", "gold": "0", "farms": 14, "granaries": 1, "markets": 1, "time": "23:21:23"}
+{"step": "month", "tick": 8000, "year": 1181, "month": 10, "food_produced": 119, "popularity": "10000", "people": "18", "apples": "104", "gold": "0", "farms": 14, "granaries": 1, "markets": 1, "time": "23:21:25"}
+{"step": "sell", "apples": 104, "clicks": 1, "expected_after": 84, "time": "23:21:25"}
+{"step": "build_econ", "at": [199, 342], "planned": 1036, "tick": 8000, "gold_left": 45, "wood_left": 5, "time": "23:21:25"}
+{"step": "build_econ", "at": [207, 302], "planned": 1036, "tick": 8000, "gold_left": 30, "wood_left": 2, "time": "23:21:25"}
+{"step": "buy_wood", "batches": 1, "tick": 8000, "time": "23:21:25"}
+{"step": "build_econ", "at": [207, 312], "planned": 1036, "tick": 8000, "gold_left": 0, "wood_left": 4, "time": "23:21:25"}
+{"step": "month", "tick": 8800, "year": 1181, "month": 11, "food_produced": 141, "popularity": "10000", "people": "18", "apples": "103", "gold": "0", "farms": 17, "granaries": 1, "markets": 1, "time": "23:21:27"}
+{"step": "sell", "apples": 103, "clicks": 1, "expected_after": 83, "time": "23:21:27"}
+{"step": "build_econ", "at": [208, 322], "planned": 1036, "tick": 8800, "gold_left": 45, "wood_left": 1, "time": "23:21:27"}
+{"step": "buy_wood", "batches": 2, "tick": 8800, "time": "23:21:27"}
+{"step": "hovel", "at": [217, 308], "tick": 8800, "time": "23:21:27"}
+{"step": "build_econ", "at": [209, 332], "planned": 1036, "tick": 8800, "gold_left": 0, "wood_left": 3, "time": "23:21:27"}
+{"step": "month", "tick": 9600, "year": 1182, "month": 0, "food_produced": 168, "popularity": "10000", "people": "22", "apples": "107", "gold": "0", "farms": 19, "granaries": 1, "markets": 1, "time": "23:21:28"}
+{"step": "sell", "apples": 107, "clicks": 1, "expected_after": 87, "time": "23:21:28"}
+{"step": "build_econ", "at": [176, 305], "planned": 6401, "tick": 9600, "gold_left": 45, "wood_left": 0, "time": "23:21:29"}
+{"step": "refused", "at": [176, 305], "planned": 6401, "sent": 9600, "checked": 9601, "attempt": 2, "time": "23:21:29"}
+{"step": "build_econ", "at": [176, 305], "planned": 9601, "tick": 9601, "gold_left": 45, "wood_left": 0, "time": "23:21:29"}
+{"step": "refused", "at": [176, 305], "planned": 9601, "sent": 9601, "checked": 9602, "attempt": 3, "time": "23:21:29"}
+{"step": "build_econ", "at": [176, 305], "planned": 9602, "tick": 9602, "gold_left": 45, "wood_left": 0, "time": "23:21:29"}
+{"step": "refused", "at": [176, 305], "planned": 9602, "sent": 9602, "checked": 9603, "attempt": 4, "time": "23:21:29"}
+{"step": "build_econ", "at": [176, 305], "planned": 9603, "tick": 9603, "gold_left": 45, "wood_left": 0, "time": "23:21:29"}
+{"step": "refused", "at": [176, 305], "planned": 9603, "sent": 9603, "checked": 9604, "attempt": 5, "time": "23:21:29"}
+{"step": "build_econ", "at": [176, 305], "planned": 9604, "tick": 9604, "gold_left": 45, "wood_left": 0, "time": "23:21:29"}
+{"step": "refused", "at": [176, 305], "planned": 9604, "sent": 9604, "checked": 9605, "attempt": 6, "time": "23:21:29"}
+{"step": "build_econ", "at": [176, 305], "planned": 9605, "tick": 9605, "gold_left": 45, "wood_left": 0, "time": "23:21:29"}
+{"step": "refused", "at": [176, 305], "planned": 9605, "sent": 9605, "checked": 9606, "attempt": 7, "time": "23:21:30"}
+{"step": "build_econ", "at": [176, 305], "planned": 9606, "tick": 9606, "gold_left": 45, "wood_left": 0, "time": "23:21:30"}
+{"step": "refused", "at": [176, 305], "planned": 9606, "sent": 9606, "checked": 9607, "attempt": 8, "time": "23:21:30"}
+{"step": "build_econ", "at": [176, 305], "planned": 9607, "tick": 9607, "gold_left": 45, "wood_left": 0, "time": "23:21:30"}
+{"step": "refused", "at": [176, 305], "planned": 9607, "sent": 9607, "checked": 9608, "attempt": 9, "time": "23:21:30"}
+{"step": "build_econ", "at": [176, 305], "planned": 9608, "tick": 9608, "gold_left": 45, "wood_left": 0, "time": "23:21:30"}
+{"step": "refused", "at": [176, 305], "planned": 9608, "sent": 9608, "checked": 9609, "attempt": 10, "time": "23:21:30"}
+{"step": "build_econ", "at": [176, 305], "planned": 9609, "tick": 9609, "gold_left": 45, "wood_left": 0, "time": "23:21:30"}
+{"step": "refused", "at": [176, 305], "planned": 9609, "sent": 9609, "checked": 9610, "attempt": 11, "time": "23:21:30"}
+{"step": "build_econ", "at": [176, 305], "planned": 9610, "tick": 9610, "gold_left": 45, "wood_left": 0, "time": "23:21:30"}
+{"step": "refused", "at": [176, 305], "planned": 9610, "sent": 9610, "checked": 9611, "attempt": 12, "time": "23:21:31"}
+{"step": "build_econ", "at": [176, 305], "planned": 9611, "tick": 9611, "gold_left": 45, "wood_left": 0, "time": "23:21:31"}
+{"step": "refused", "at": [176, 305], "planned": 9611, "sent": 9611, "checked": 9612, "attempt": 13, "time": "23:21:31"}
+{"step": "build_econ", "at": [176, 305], "planned": 9612, "tick": 9612, "gold_left": 45, "wood_left": 0, "time": "23:21:31"}
+{"step": "refused", "at": [176, 305], "planned": 9612, "sent": 9612, "checked": 9613, "attempt": 14, "time": "23:21:31"}
+{"step": "build_econ", "at": [176, 305], "planned": 9613, "tick": 9613, "gold_left": 45, "wood_left": 0, "time": "23:21:31"}
+{"step": "refused", "at": [176, 305], "planned": 9613, "sent": 9613, "checked": 9614, "attempt": 15, "time": "23:21:31"}
+{"step": "build_econ", "at": [176, 305], "planned": 9614, "tick": 9614, "gold_left": 45, "wood_left": 0, "time": "23:21:31"}
+{"step": "refused", "at": [176, 305], "planned": 9614, "sent": 9614, "checked": 9615, "attempt": 16, "time": "23:21:31"}
+{"step": "build_econ", "at": [176, 305], "planned": 9615, "tick": 9615, "gold_left": 45, "wood_left": 0, "time": "23:21:31"}
+{"step": "refused", "at": [176, 305], "planned": 9615, "sent": 9615, "checked": 9616, "attempt": 17, "time": "23:21:32"}
+{"step": "build_econ", "at": [176, 305], "planned": 9616, "tick": 9616, "gold_left": 45, "wood_left": 0, "time": "23:21:32"}
+{"step": "refused", "at": [176, 305], "planned": 9616, "sent": 9616, "checked": 9617, "attempt": 18, "time": "23:21:32"}
+{"step": "build_econ", "at": [176, 305], "planned": 9617, "tick": 9617, "gold_left": 45, "wood_left": 0, "time": "23:21:32"}
+{"step": "refused", "at": [176, 305], "planned": 9617, "sent": 9617, "checked": 9618, "attempt": 19, "time": "23:21:32"}
+{"step": "build_econ", "at": [176, 305], "planned": 9618, "tick": 9618, "gold_left": 45, "wood_left": 0, "time": "23:21:32"}
+{"step": "refused", "at": [176, 305], "planned": 9618, "sent": 9618, "checked": 9619, "attempt": 20, "time": "23:21:32"}
+{"step": "build_econ", "at": [176, 305], "planned": 9619, "tick": 9619, "gold_left": 45, "wood_left": 0, "time": "23:21:32"}
+{"step": "refused", "at": [176, 305], "planned": 9619, "sent": 9619, "checked": 9620, "attempt": 21, "time": "23:21:32"}
+{"step": "build_econ", "at": [176, 305], "planned": 9620, "tick": 9620, "gold_left": 45, "wood_left": 0, "time": "23:21:32"}
+{"step": "refused", "at": [176, 305], "planned": 9620, "sent": 9620, "checked": 9621, "attempt": 22, "time": "23:21:33"}
+{"step": "build_econ", "at": [176, 305], "planned": 9621, "tick": 9621, "gold_left": 45, "wood_left": 0, "time": "23:21:33"}
+{"step": "refused", "at": [176, 305], "planned": 9621, "sent": 9621, "checked": 9622, "attempt": 23, "time": "23:21:33"}
+{"step": "build_econ", "at": [176, 305], "planned": 9622, "tick": 9622, "gold_left": 45, "wood_left": 0, "time": "23:21:33"}
+{"step": "refused", "at": [176, 305], "planned": 9622, "sent": 9622, "checked": 9623, "attempt": 24, "time": "23:21:33"}
+{"step": "build_econ", "at": [176, 305], "planned": 9623, "tick": 9623, "gold_left": 45, "wood_left": 0, "time": "23:21:33"}
+{"step": "refused", "at": [176, 305], "planned": 9623, "sent": 9623, "checked": 9624, "attempt": 25, "time": "23:21:33"}
+{"step": "build_econ", "at": [176, 305], "planned": 9624, "tick": 9624, "gold_left": 45, "wood_left": 0, "time": "23:21:33"}
+{"step": "placed_after_retry", "at": [176, 305], "planned": 1036, "stood_by": 9625, "attempts": 26, "time": "23:21:33"}
+{"step": "month", "tick": 10400, "year": 1182, "month": 1, "food_produced": 222, "popularity": "10000", "people": "26", "apples": "137", "gold": "45", "farms": 20, "granaries": 1, "markets": 1, "time": "23:21:35"}
+{"step": "sell", "apples": 137, "clicks": 2, "expected_after": 97, "time": "23:21:35"}
+{"step": "month", "tick": 11200, "year": 1182, "month": 2, "food_produced": 240, "popularity": "10000", "people": "26", "apples": "111", "gold": "165", "farms": 20, "granaries": 1, "markets": 1, "time": "23:21:36"}
+{"step": "sell", "apples": 111, "clicks": 1, "expected_after": 91, "time": "23:21:36"}
+{"step": "month", "tick": 12000, "year": 1182, "month": 3, "food_produced": 279, "popularity": "10000", "people": "26", "apples": "126", "gold": "225", "farms": 20, "granaries": 1, "markets": 1, "time": "23:21:38"}
+{"step": "sell", "apples": 126, "clicks": 2, "expected_after": 86, "time": "23:21:38"}
+{"step": "month", "tick": 12800, "year": 1182, "month": 4, "food_produced": 324, "popularity": "10000", "people": "26", "apples": "127", "gold": "345", "farms": 20, "granaries": 1, "markets": 1, "time": "23:21:39"}
+{"step": "sell", "apples": 127, "clicks": 2, "expected_after": 87, "time": "23:21:39"}
+{"step": "month", "tick": 13600, "year": 1182, "month": 5, "food_produced": 348, "popularity": "10000", "people": "26", "apples": "107", "gold": "465", "farms": 20, "granaries": 1, "markets": 1, "time": "23:21:41"}
+{"step": "sell", "apples": 107, "clicks": 1, "expected_after": 87, "time": "23:21:41"}
+{"step": "month", "tick": 14400, "year": 1182, "month": 6, "food_produced": 387, "popularity": "10000", "people": "26", "apples": "122", "gold": "525", "farms": 20, "granaries": 1, "markets": 1, "time": "23:21:42"}
+{"step": "sell", "apples": 122, "clicks": 2, "expected_after": 82, "time": "23:21:42"}
+{"step": "month", "tick": 15200, "year": 1182, "month": 7, "food_produced": 423, "popularity": "10000", "people": "26", "apples": "113", "gold": "645", "farms": 20, "granaries": 1, "markets": 1, "time": "23:21:44"}
+{"step": "sell", "apples": 113, "clicks": 1, "expected_after": 93, "time": "23:21:44"}
+{"step": "month", "tick": 16000, "year": 1182, "month": 8, "food_produced": 450, "popularity": "10000", "people": "26", "apples": "116", "gold": "705", "farms": 20, "granaries": 1, "markets": 1, "time": "23:21:45"}
+{"step": "sell", "apples": 116, "clicks": 1, "expected_after": 96, "time": "23:21:45"}
+{"step": "month", "tick": 16800, "year": 1182, "month": 9, "food_produced": 499, "popularity": "10000", "people": "26", "apples": "141", "gold": "765", "farms": 20, "granaries": 1, "markets": 1, "time": "23:21:47"}
+{"step": "sell", "apples": 141, "clicks": 3, "expected_after": 81, "time": "23:21:47"}
+{"step": "month", "tick": 17600, "year": 1182, "month": 10, "food_produced": 525, "popularity": "10000", "people": "26", "apples": "103", "gold": "945", "farms": 20, "granaries": 1, "markets": 1, "time": "23:21:48"}
+{"step": "sell", "apples": 103, "clicks": 1, "expected_after": 83, "time": "23:21:48"}
+{"step": "month", "tick": 18400, "year": 1182, "month": 11, "food_produced": 573, "popularity": "10000", "people": "26", "apples": "127", "gold": "1005", "farms": 20, "granaries": 1, "markets": 1, "time": "23:21:50"}
+{"step": "sell", "apples": 127, "clicks": 2, "expected_after": 87, "time": "23:21:50"}
+{"step": "month", "tick": 19200, "year": 1183, "month": 0, "food_produced": 614, "popularity": "10000", "people": "26", "apples": "124", "gold": "1125", "farms": 20, "granaries": 1, "markets": 1, "time": "23:21:51"}
+{"step": "sell", "apples": 124, "clicks": 2, "expected_after": 84, "time": "23:21:51"}
+{"step": "result", "ticks": 19200, "wall_s": 42.5, "running_s": 31.3, "ticks_per_s_running": 612.6, "year0": 1181, "food_produced": 614, "refused": [{"at": [176, 305], "planned": 1036, "sent": 6400, "checked": 6401, "attempt": 1}, {"at": [176, 305], "planned": 6401, "sent": 9600, "checked": 9601, "attempt": 2}, {"at": [176, 305], "planned": 9601, "sent": 9601, "checked": 9602, "attempt": 3}, {"at": [176, 305], "planned": 9602, "sent": 9602, "checked": 9603, "attempt": 4}, {"at": [176, 305], "planned": 9603, "sent": 9603, "checked": 9604, "attempt": 5}, {"at": [176, 305], "planned": 9604, "sent": 9604, "checked": 9605, "attempt": 6}, {"at": [176, 305], "planned": 9605, "sent": 9605, "checked": 9606, "attempt": 7}, {"at": [176, 305], "planned": 9606, "sent": 9606, "checked": 9607, "attempt": 8}, {"at": [176, 305], "planned": 9607, "sent": 9607, "checked": 9608, "attempt": 9}, {"at": [176, 305], "planned": 9608, "sent": 9608, "checked": 9609, "attempt": 10}, {"at": [176, 305], "planned": 9609, "sent": 9609, "checked": 9610, "attempt": 11}, {"at": [176, 305], "planned": 9610, "sent": 9610, "checked": 9611, "attempt": 12}, {"at": [176, 305], "planned": 9611, "sent": 9611, "checked": 9612, "attempt": 13}, {"at": [176, 305], "planned": 9612, "sent": 9612, "checked": 9613, "attempt": 14}, {"at": [176, 305], "planned": 9613, "sent": 9613, "checked": 9614, "attempt": 15}, {"at": [176, 305], "planned": 9614, "sent": 9614, "checked": 9615, "attempt": 16}, {"at": [176, 305], "planned": 9615, "sent": 9615, "checked": 9616, "attempt": 17}, {"at": [176, 305], "planned": 9616, "sent": 9616, "checked": 9617, "attempt": 18}, {"at": [176, 305], "planned": 9617, "sent": 9617, "checked": 9618, "attempt": 19}, {"at": [176, 305], "planned": 9618, "sent": 9618, "checked": 9619, "attempt": 20}, {"at": [176, 305], "planned": 9619, "sent": 9619, "checked": 9620, "attempt": 21}, {"at": [176, 305], "planned": 9620, "sent": 9620, "checked": 9621, "attempt": 22}, {"at": [176, 305], "planned": 9621, "sent": 9621, "checked": 9622, "attempt": 23}, {"at": [176, 305], "planned": 9622, "sent": 9622, "checked": 9623, "attempt": 24}, {"at": [176, 305], "planned": 9623, "sent": 9623, "checked": 9624, "attempt": 25}], "placed_after_retry": [{"at": [176, 305], "planned": 1036, "stood_by": 9625, "attempts": 26}], "time": "23:21:51"}
