@@ -1,0 +1,33 @@
+{
+ "settings": [
+  [
+   16,
+   110
+  ],
+  [
+   17,
+   100
+  ]
+ ],
+ "played_507": [
+  549,
+  546
+ ],
+ "dicht": {
+  "file": "dicht.json",
+  "expected": [
+   546,
+   531
+  ],
+  "if_same_misfit_as_510_plan": 482
+ },
+ "block": {
+  "file": "block.json",
+  "expected": [
+   531,
+   537
+  ],
+  "if_same_misfit_as_510_plan": 478
+ },
+ "misfit_factor": "510 measured / 570 model mean of the 510 plan"
+}
