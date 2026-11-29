@@ -55,3 +55,13 @@ def test_next_hold_takes_a_build_before_the_month_end():
     assert F.next_hold(208, [(208, (1, 1)), (1040, (2, 2))]) == 800
     assert F.next_hold(800, [(1040, (2, 2))]) == 1040
     assert F.next_hold(1040, []) == 1600
+
+
+def test_farm_standing_needs_an_own_apple_farm_at_the_spot():
+    # 29.11.2026 21:42 lauf_r3: the log said abgesetzt=true for (198,322) and (186,322), the lagebild showed no farm there
+    b = [{"typ": 32, "besitzer": 1, "x": 198, "y": 310}, {"typ": 19, "besitzer": 1, "x": 190, "y": 336},
+         {"typ": 32, "besitzer": 2, "x": 186, "y": 322}]
+    assert F.farm_standing(b, (198, 310))
+    assert not F.farm_standing(b, (198, 322))
+    assert not F.farm_standing(b, (186, 322))   # another player's farm does not count
+    assert not F.farm_standing(b, (190, 336))   # a granary is no farm

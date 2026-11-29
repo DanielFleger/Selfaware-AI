@@ -103,6 +103,12 @@ def schedule(order="near", stagger="0"):
     return [(MONTH_TICKS * k if int(stagger) else 0, xy) for k, xy in enumerate(spots)]
 
 
+def farm_standing(buildings, xy):
+    """Is an apple farm (type 32) of player SP standing at xy? 'abgesetzt=true' in the log only means the command was sent - on
+    29.11.2026 21:42 two of ten farms were sent and never built (lauf_r3)."""
+    return any(g.get("typ") == 32 and g.get("besitzer") == SP and (g.get("x"), g.get("y")) == tuple(xy) for g in buildings)
+
+
 def next_hold(tick, pending):
     """The next tick the game holds itself at: the next month end, or an earlier build of the plan."""
     month = (tick // MONTH_TICKS + 1) * MONTH_TICKS
@@ -131,12 +137,24 @@ def main(folder, row="7", order="near", stagger="0"):
         built.append((name, at))
 
     pending = schedule(order, stagger)
+    refused = []
     note(step="plan", order=order, stagger=stagger, farms=pending)
     for name, mapper, at, size in (GRANARY, MARKET):
         build(name, mapper, at, size)
     for _, xy in [e for e in pending if e[0] <= 0]:
         build("apple_farm", FARM, xy, 10)
     pending = [e for e in pending if e[0] > 0]
+    # A build command runs on the next game tick, so every order is checked at the NEXT hold, never in the tick it was sent
+    unchecked = [(0, a, 0) for n, a in built if n == "apple_farm"]
+
+    def check(now):
+        standing = W.buildings(SP)
+        for t, xy, sent in unchecked:
+            if not farm_standing(standing, xy):
+                refused.append({"at": xy, "planned": t, "sent": sent, "checked": now})
+                note(step="refused", at=xy, planned=t, sent=sent, checked=now)
+        unchecked.clear()
+
     note(step="ordered", buildings=built, later=pending)
     year0 = shc.lesen([(YEAR, 1)])[YEAR][0]
     t0, tick = time.time(), shc.zustand()["tick"]
@@ -151,9 +169,13 @@ def main(folder, row="7", order="near", stagger="0"):
         wait_for_hold(size)
         running += time.time() - t_run
         tick = shc.zustand()["tick"]
-        for t, xy in [e for e in pending if e[0] <= tick]:
+        if unchecked:
+            check(tick)
+        due = [e for e in pending if e[0] <= tick]
+        for t, xy in due:
             build("apple_farm", FARM, xy, 10)
             note(step="build_later", at=xy, planned=t, tick=tick)
+            unchecked.append((t, xy, tick))
         pending = [e for e in pending if e[0] > tick]
         if tick % MONTH_TICKS:
             continue
@@ -174,11 +196,13 @@ def main(folder, row="7", order="near", stagger="0"):
         if r[YEAR][0] >= year0 + 2:
             break
     shc.senden([{"tickpause": "aus"}, {"pause": True}], 2.0)  # time: cap only, returns on the receipt
+    if unchecked:
+        check(shc.zustand()["tick"])
     total = time.time() - t0
     ticks = shc.zustand()["tick"] - tick0
     note(step="result", ticks=ticks, wall_s=round(total, 1), running_s=round(running, 1),
          ticks_per_s_running=round(ticks / running, 1) if running else None, year0=year0,
-         food_produced=shc.lesen([(FOOD_PRODUCED, 1)])[FOOD_PRODUCED][0])
+         food_produced=shc.lesen([(FOOD_PRODUCED, 1)])[FOOD_PRODUCED][0], refused=refused)
     # Plan step 1 (Daniel 20:55): every living tree at the end - rng1 is fixed at planting, so two runs of the same plan can be
     # compared tree by tree (same rng1 = same random draw).
     io.open(os.path.join(folder, "trees_end.json"), "w", encoding="utf-8").write(json.dumps(trees(), indent=1))
