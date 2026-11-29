@@ -99,7 +99,7 @@ def on_footprint(p, xy, size=FOOTPRINT):
     return xy[0] <= p[0] < xy[0] + size and xy[1] <= p[1] < xy[1] + size
 
 
-def run_farmers(farms, pick, walk, end, granary_entry, built):
+def run_farmers(farms, pick, walk, end, granary_entry, built, arrivals=None, deliveries=None):
     """One pass: farms [(x, y, planned)], built[n] = the tick farm n really stands. Returns food and every walk segment."""
     trees = [{"xy": xy, "t0": built[n]} for n, (x, y, _) in enumerate(farms) for xy in farm_trees(x, y)]
     food = 0
@@ -111,7 +111,8 @@ def run_farmers(farms, pick, walk, end, granary_entry, built):
 
     for n, (x, y, _) in enumerate(farms):
         home = (x + 1, y + 3)
-        t = go(max(ARRIVAL_STEP * (n + 1), built[n]), KEEP, home)
+        arrive = arrivals[n] if arrivals else ARRIVAL_STEP * (n + 1)
+        t = go(max(arrive, built[n]), KEEP, home)
         pos = home
         while t < end:
             got = 0
@@ -136,6 +137,8 @@ def run_farmers(farms, pick, walk, end, granary_entry, built):
                     break
                 t += 3 * DROP
                 food += 3
+                if deliveries is not None:
+                    deliveries.append(t)
                 pos = granary_entry
             t = go(t, pos, home)
             pos = home

@@ -45,6 +45,9 @@ FOOD_CAP = 100
 GRANARY = ("granary", 80, (190, 336), 4)
 MARKET = ("market", 77, (200, 336), 5)
 FARM = 72
+HOVEL = (54, 4)          # mapper, size (food_costs_probe: hovel 5 wood, measured 29.11.)
+WOOD, WOOD_BATCH, WOOD_BATCH_GOLD = 2, 5, 15  # buyAndSalesPriceArray[2] = (15, 5) per 5, read 29.11.2026 23:1x
+KEEP_ROOM, HOVEL_ROOM = 10, 8                 # measured 29.11. (keep 10, every hovel 8)
 # Retry guard, set by me (not a game rule): at most one game month of one-tick retries (800 ticks, measured 29.08.), so a spot
 # that stays blocked cannot hold the game at every tick until the end; giving up is written to the journal.
 RETRY_LIMIT = MONTH_TICKS  # time: one calendar month, Wissensstand.md:1170 (measured 29.08.)
@@ -191,6 +194,9 @@ def main(folder, row="7", order="near", stagger="0", probe="0", retry="0"):
 
     pending = schedule(order, stagger)
     refused = []
+    econ = order.endswith(".json") and bool(json.load(io.open(order, encoding="utf-8")).get("economy"))
+    hovel_spots = [tuple(h) for h in json.load(io.open(order, encoding="utf-8")).get("hovels", [])] if econ else []
+    farms_ordered, hovels_ordered = 0, []
     note(step="plan", order=order, stagger=stagger, farms=pending)
     granary, market = stores(order)
     for name, mapper, at, size in (granary, market):
@@ -198,18 +204,21 @@ def main(folder, row="7", order="near", stagger="0", probe="0", retry="0"):
     stores_unchecked = [(19, granary[2]), (26, market[2])]
     for _, xy in [e for e in pending if e[0] <= 0]:
         build("apple_farm", FARM, xy, 10)
+        farms_ordered += 1
     pending = [e for e in pending if e[0] > 0]
     # A build command runs on the next game tick, so every order is checked at the NEXT hold, never in the tick it was sent
     unchecked = [(0, a, 0) for n, a in built if n == "apple_farm"]
 
     attempts = {}
     placed = []
+    nonlocal_counts = {"farms": 0}
 
     def check(now):
         standing = W.buildings(SP)
         for t, xy, sent in unchecked:
             n = attempts.get(tuple(xy), 1)
             if not farm_standing(standing, xy):
+                nonlocal_counts["farms"] -= 1
                 refused.append({"at": xy, "planned": t, "sent": sent, "checked": now, "attempt": n})
                 note(step="refused", at=xy, planned=t, sent=sent, checked=now, attempt=n)
                 if int(retry) and n < RETRY_LIMIT:
@@ -224,6 +233,39 @@ def main(folder, row="7", order="near", stagger="0", probe="0", retry="0"):
         unchecked.clear()
 
     planned_of = {}
+
+    def econ_build(now):
+        """Daniel 23:10 "Farmzahl frei": build the due farms in plan order while gold and wood (status line) pay for them, buying
+        wood (command 38 [0, 2]) and setting a hovel when the next farm needs a worker beyond the room."""
+        nonlocal pending
+        st = status()
+        gold, wood = int(st.get("gold", 0)), int(st.get("holz", 0))
+        for t, xy in [e for e in pending if e[0] <= now]:
+            n_farms = farms_ordered + nonlocal_counts["farms"]
+            need_hovel = n_farms >= KEEP_ROOM + HOVEL_ROOM * len(hovels_ordered)
+            w = 3 + (5 if need_hovel else 0)
+            batches = max(0, -(-(w - wood) // WOOD_BATCH))
+            cost = 15 + batches * WOOD_BATCH_GOLD
+            if gold < cost or (need_hovel and not hovel_spots):
+                break
+            if batches:
+                shc.senden([{"player": SP, "spielbefehl": {"nr": 38, "werte": [0, WOOD]}} for _ in range(batches)], 2.0)  # time: cap only
+                note(step="buy_wood", batches=batches, tick=now)
+            wood += batches * WOOD_BATCH
+            gold -= batches * WOOD_BATCH_GOLD
+            if need_hovel:
+                h = hovel_spots.pop(0)
+                build("hovel", HOVEL[0], h, HOVEL[1])
+                hovels_ordered.append((h, now))
+                wood -= 5
+                note(step="hovel", at=h, tick=now)
+            build("apple_farm", FARM, xy, 10)
+            wood -= 3
+            gold -= 15
+            nonlocal_counts["farms"] += 1
+            note(step="build_econ", at=xy, planned=t, tick=now, gold_left=gold, wood_left=wood)
+            unchecked.append((t, xy, now))
+            pending.remove((t, xy))
 
     note(step="ordered", buildings=built, later=pending)
     year0 = shc.lesen([(YEAR, 1)])[YEAR][0]
@@ -258,12 +300,15 @@ def main(folder, row="7", order="near", stagger="0", probe="0", retry="0"):
                 on = units_on(units, xy)
                 note(step="probe", at=xy, tick=tick, check=place_check(xy),
                      units=[{k: u[k] for k in ("nr", "typ", "x", "y", "zustand")} for u in on])
-        for t, xy in due:
-            build("apple_farm", FARM, xy, 10)
-            note(step="build_later", at=xy, planned=t, tick=tick)
-            unchecked.append((t, xy, tick))
-        pending = [e for e in pending if e[0] > tick]
+        if not econ:
+            for t, xy in due:
+                build("apple_farm", FARM, xy, 10)
+                note(step="build_later", at=xy, planned=t, tick=tick)
+                unchecked.append((t, xy, tick))
+            pending = [e for e in pending if e[0] > tick]
         if tick % MONTH_TICKS:
+            if econ:
+                econ_build(tick)
             continue
         r = shc.lesen([(YEAR, 1), (MONTH, 1), (FOOD_PRODUCED, 1)])
         s = status()
@@ -281,6 +326,8 @@ def main(folder, row="7", order="near", stagger="0", probe="0", retry="0"):
             note(step="sell", apples=apples, clicks=clicks, expected_after=stock)
         if r[YEAR][0] >= year0 + 2:
             break
+        if econ:
+            econ_build(tick)                         # after the sale: the gold of this hold is there
     shc.senden([{"tickpause": "aus"}, {"pause": True}], 2.0)  # time: cap only, returns on the receipt
     if unchecked:
         check(shc.zustand()["tick"])

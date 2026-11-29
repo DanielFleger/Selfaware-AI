@@ -27,7 +27,7 @@ from selfaware.tools.analysis import food_model as M
 # refit 29.11.2026 22:4x on all 13 game runs: walk 16 (measured) / pick 110, walk 17 / pick 100 (sum of errors 141 / 180)
 SETTINGS = ((16, 110), (17, 100))
 
-FARM, GRANARY_SIZE, MARKET_SIZE = 10, 4, 5
+FARM, GRANARY_SIZE, MARKET_SIZE, HOVEL_SIZE = 10, 4, 5, 4  # hovel mapper 54 size 4 (food_costs_probe)
 KEEP_BOX = (174, 344, 189, 358)          # x0, y0, x1 (excl.), y1 (excl.): keep buildings at x 175..185, y 345..353 plus 1-4 tiles
 LATEST = 2 * M.CYCLE                     # time: build ticks searched in the first two tree cycles (TreeStageLevels[15])
 POP, CHILDREN = 24, 48
@@ -53,6 +53,7 @@ def valid(plan):
     gx, gy = plan["granary"]
     mx, my = plan["market"]
     boxes = [(gx, gy, GRANARY_SIZE), (mx, my, MARKET_SIZE)] + [(x, y, FARM) for x, y, _ in plan["farms"]]
+    boxes += [(x, y, HOVEL_SIZE) for x, y in plan.get("hovels", [])]
     keep = (KEEP_BOX[0], KEEP_BOX[1], KEEP_BOX[2] - KEEP_BOX[0], KEEP_BOX[3] - KEEP_BOX[1])
     for i, b in enumerate(boxes):
         if not inside_map(*b) or overlap(b, keep):
