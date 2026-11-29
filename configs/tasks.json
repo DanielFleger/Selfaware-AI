@@ -23,7 +23,7 @@
       "allowed": {"buildings": ["BT_APPLEFARM", "BT_GRANARY"], "start_gold": 2000},
       "duration_ticks": 10000,
       "repeats": 3,
-      "score": {"metric": "apples_delivered", "goal": "max"},
+      "score": {"metric": "apples_delivered", "goal": "max", "definition_de": "Daniel 29.11.2026 13:08: 'es geht wirklich um Aepfel die offiziell im Kornspeicher landen' - jede Ablieferung in irgendeinen eigenen Kornspeicher zaehlt (brutto), Rationen und Verkauf ziehen nichts ab. Noch offen: Messweg (heute rechnet apples_delivered Bestand Ende minus Anfang = netto, das ist falsch)."},
       "secondary": [{"metric": "idle_farmer_ticks", "goal": "min"}],
       "abort": {"own_lord_dead": true},
       "variants": [
