@@ -109,6 +109,34 @@ def farm_standing(buildings, xy):
     return any(g.get("typ") == 32 and g.get("besitzer") == SP and (g.get("x"), g.get("y")) == tuple(xy) for g in buildings)
 
 
+def units_on(units, xy, size=10):
+    """Units standing on the footprint of a building at xy (tiles x..x+size-1, y..y+size-1). isBuildingPlacementAllowedAtTile
+    0x004F9A60 (spiel_096.txt:1) refuses a human player's building on any tile with a unit that is not a chicken."""
+    x0, y0 = xy
+    return [u for u in units if x0 <= u["x"] < x0 + size and y0 <= u["y"] < y0 + size]
+
+
+def lagebild_units():
+    """All units of the last lagebild (abzug/lagebild.txt: line 1 'tick N', line 2 the header)."""
+    z = io.open(os.path.join(W.B.ABZUG, "lagebild.txt"), encoding="utf-8").read().splitlines()
+    head = z[1].split()
+    return [dict(zip(head, map(int, r.split()), strict=False)) for r in z[2:] if r.strip()]
+
+
+def place_check(xy):
+    """The game's own placement check for one apple farm spot (logik platzkarte, builds nothing): '+' = allowed."""
+    size0 = os.path.getsize(W.B.LOG)
+    shc.senden([{"player": SP, "platzkarte": {"spieler": SP, "mapper": FARM, "groesse": 10,
+                                              "x0": xy[0], "y0": xy[1], "x1": xy[0], "y1": xy[1]}}], 2.0)  # time: cap only
+    while True:
+        with io.open(W.B.LOG, encoding="utf-8", errors="replace") as f:
+            f.seek(size0)
+            if "PLATZKARTE" in f.read():
+                break
+        time.sleep(0.05)  # time: log read rate only, the game is held, so this value changes no tick (rule 29.11. 19:53)
+    return io.open(os.path.join(W.B.ABZUG, "platzkarte.txt"), encoding="utf-8").read().splitlines()[1]
+
+
 def next_hold(tick, pending):
     """The next tick the game holds itself at: the next month end, or an earlier build of the plan."""
     month = (tick // MONTH_TICKS + 1) * MONTH_TICKS
@@ -116,8 +144,9 @@ def next_hold(tick, pending):
     return min([month] + later)
 
 
-def main(folder, row="7", order="near", stagger="0"):
-    """order: near | far | a plan file {"farms": [[x, y, tick], ...]} (Daniel 21:11: test groups, intervals, random, two farms)."""
+def main(folder, row="7", order="near", stagger="0", probe="0"):
+    """order: near | far | a plan file {"farms": [[x, y, tick], ...]} (Daniel 21:11: test groups, intervals, random, two farms).
+    probe 1 (Daniel 21:51 "ja klären"): before every later build, the game's placement check and the units on the footprint."""
     os.makedirs(folder, exist_ok=True)
     journal = os.path.join(folder, "speed_run.jsonl")
 
@@ -172,6 +201,13 @@ def main(folder, row="7", order="near", stagger="0"):
         if unchecked:
             check(tick)
         due = [e for e in pending if e[0] <= tick]
+        if due and int(probe):
+            W.buildings(SP)                      # writes lagebild.txt (units) as well
+            units = lagebild_units()
+            for _, xy in due:
+                on = units_on(units, xy)
+                note(step="probe", at=xy, tick=tick, check=place_check(xy),
+                     units=[{k: u[k] for k in ("nr", "typ", "x", "y", "zustand")} for u in on])
         for t, xy in due:
             build("apple_farm", FARM, xy, 10)
             note(step="build_later", at=xy, planned=t, tick=tick)

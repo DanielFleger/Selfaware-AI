@@ -65,3 +65,9 @@ def test_farm_standing_needs_an_own_apple_farm_at_the_spot():
     assert not F.farm_standing(b, (198, 322))
     assert not F.farm_standing(b, (186, 322))   # another player's farm does not count
     assert not F.farm_standing(b, (190, 336))   # a granary is no farm
+
+
+def test_units_on_the_footprint_of_a_ten_tile_farm():
+    # isBuildingPlacementAllowedAtTile: a unit on any of the 10 x 10 tiles blocks a human player's farm
+    units = [{"x": 198, "y": 322}, {"x": 207, "y": 331}, {"x": 208, "y": 325}, {"x": 197, "y": 325}, {"x": 200, "y": 332}]
+    assert F.units_on(units, (198, 322)) == units[:2]
