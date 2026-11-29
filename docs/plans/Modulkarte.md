@@ -4,7 +4,7 @@ Erzeugt mit `python -m selfaware.baukasten.karte --schreiben`, nicht von Hand ä
 
 Gemessen: Der Lenker `runtime/live/erstes_spiel.py` hat 4591 Zeilen, `phase2` davon 1759. Er kennt 104 Schalter. 23 Klassen haben einen eigenen `schritt`, mit 19 verschiedenen Aufrufen.
 
-Bausteine je Stand: Kern 1, eigene Datei 46, im Lenker 15, nicht benutzt 2, steckbar 21. Eine Stelle mit zwei Rollen zählt einmal.
+Bausteine je Stand: Kern 1, eigene Datei 47, im Lenker 15, nicht benutzt 2, steckbar 21. Eine Stelle mit zwei Rollen zählt einmal.
 
 | Stand | Bedeutung |
 |---|---|
@@ -21,7 +21,7 @@ Ziel (Daniel 24.11.2026 20:11, `configs/modulziele.json`): dauerziel, zwischenzi
 | Modul | Stand | Ziel | In der Partie | Stelle | Schalter |
 |---|---|---|---|---|---|
 | Apfelplaetze | eigene Datei | dauerziel | an | `macro/nahrungswahl.py:apfel_plaetze`, `macro/nahrungswahl.py:apfel_rate` |  |
-| Apfelgruppen | eigene Datei | dauerziel | an | `macro/wirtschaft.py:apfel_gruppen` | `b_versatz` |
+| Apfelgruppen | eigene Datei | dauerziel | im Spiel | `macro/economy.py:apfel_gruppen` | `b_versatz` |
 | Erste Plantagen | eigene Datei | dauerziel | im Spiel | `macro/eroeffnung.py:plane_essen` |  |
 
 ## Brotwirtschaft
@@ -59,8 +59,9 @@ Ziel (Daniel 24.11.2026 20:11, `configs/modulziele.json`): dauerziel, zwischenzi
 
 | Modul | Stand | Ziel | In der Partie | Stelle | Schalter |
 |---|---|---|---|---|---|
-| Wirtschaft | steckbar | dauerziel | an | `macro/wirtschaft.py:Wirtschaft` | `je_arbeiter`, `vollbeschaeftigung`, `lager_max` |
-| Alter Ausbau | nicht benutzt | dauerziel | an | `macro/wirtschaft.py:Ausbau` |  |
+| Wirtschaft | steckbar | dauerziel | an | `macro/economy.py:Wirtschaft` | `je_arbeiter`, `vollbeschaeftigung`, `lager_max` |
+| Alter Ausbau | nicht benutzt | dauerziel | an | `macro/economy.py:Ausbau` |  |
+| Alter Modulname wirtschaft | eigene Datei | archiv | an | `macro/wirtschaft.py` |  |
 | Ertragsplaner | steckbar | dauerziel | an | `macro/ertragsplaner.py:Ertragsplaner` |  |
 | Ochsenjoch am Steinhaufen (S168) | eigene Datei | dauerziel | im Spiel | `macro/joch.py`, `Lenker baue_joch` |  |
 | Startsperre: Gefecht nur mit Daniels Aufstellung (S169) | eigene Datei | offen | nicht im Lenker | `execution/startsperre.py` |  |
@@ -152,7 +153,7 @@ Ziel (Daniel 24.11.2026 20:11, `configs/modulziele.json`): dauerziel, zwischenzi
 | Modul | Stand | Ziel | In der Partie | Stelle | Schalter |
 |---|---|---|---|---|---|
 | Raid-Sollzahlen | eigene Datei | dauerziel | an | `micro/tasks/raids.py:werbung` | `sklaven_soll`, `reiter_soll`, `deckung_soll` |
-| Bevoelkerung und Kasse | steckbar | dauerziel | an | `macro/wirtschaft.py:Wirtschaft` | `bevoelkerung_ziel`, `kasse`, `kasse_grenze`, `kasse_stufe`, `gold_ziel`, `wachstum_boden`, `penner` |
+| Bevoelkerung und Kasse | steckbar | dauerziel | an | `macro/economy.py:Wirtschaft` | `bevoelkerung_ziel`, `kasse`, `kasse_grenze`, `kasse_stufe`, `gold_ziel`, `wachstum_boden`, `penner` |
 
 ## Acceleration
 

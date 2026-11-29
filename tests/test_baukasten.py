@@ -168,7 +168,7 @@ HEUTIGE_KLASSEN = {
     "schlafwerbung": ("selfaware.macro.schlafwerbung", "Schlafwerbung"),  # W1 24.11.2026
     "waechter": ("selfaware.micro.tasks.waechter", "Waechter"),
     "einzeln": ("selfaware.micro.tasks.assassinen", "Einzeln"),
-    "wirtschaft": ("selfaware.macro.wirtschaft", "Wirtschaft"),
+    "wirtschaft": ("selfaware.macro.economy", "Wirtschaft"),
     "ertragsplaner": ("selfaware.macro.ertragsplaner", "Ertragsplaner"),
     "brandtrupp": ("selfaware.micro.tasks.raids", "Brandtrupp"),
     "reiterjagd": ("selfaware.micro.tasks.raids", "Reiterjagd"),

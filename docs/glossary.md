@@ -74,3 +74,13 @@ name was not looked up yet, not that it is missing.
 | Abwehr | defence | |
 | Verluste | losses | |
 | Freigabe | approval | Daniel's yes for a match (`partie_freigabe.json`) |
+
+## Progress
+
+- 29.11.2026 stage 2, first module: `macro/wirtschaft.py` -> `macro/economy.py`. `macro/wirtschaft.py` is only a forwarder
+  (the same module object), the CLI name `wirtschaft` points to `selfaware.macro.economy`, `docs/relocations.json` names the
+  new place. Classes and functions inside keep their names for now (`Wirtschaft`, `apfel_gruppen`) - renaming them is the
+  next step of this stage.
+- 29.11.2026 stage 3: `tests/test_english_progress.py` with `configs/english_progress.json` counts names that contain a German
+  word from a fixed list (measured start: 4,364 names, 130 module files). The numbers may only go down; a rename writes the
+  new numbers in the same commit.

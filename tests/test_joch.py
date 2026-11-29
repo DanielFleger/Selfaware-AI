@@ -46,7 +46,7 @@ def test_baue_schnell_nimmt_den_ersten_platz_ausserhalb_der_sperre(monkeypatch):
 def test_jeder_jochbau_im_spiel_haelt_abstand():
     # jede Stelle, die im laufenden Spiel ein Ochsenjoch (Typ 4) baut, geht ueber die eine Regel (macro/joch.py)
     stellen = []
-    for datei in ("runtime/live/erstes_spiel.py", "macro/ertragsplaner.py", "macro/wirtschaft.py"):
+    for datei in ("runtime/live/erstes_spiel.py", "macro/ertragsplaner.py", "macro/economy.py"):
         for i, z in enumerate((SRC / datei).read_text(encoding="utf-8").splitlines(), 1):
             if re.search(r"(baue_schnell|self\.baue|self\._bau)\(4,", z):
                 stellen.append((datei, i, "frei_von=" in z))

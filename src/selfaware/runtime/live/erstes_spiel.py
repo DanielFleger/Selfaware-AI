@@ -34,7 +34,7 @@ from selfaware.game.ucp.bauen import NACH_TYP, gebaeude_von, vorrat, baue_irgend
 from selfaware.micro.tasks.waechter import Waechter, lies_lagebild, lies_gebaeude
 from selfaware.micro.tasks.assassinen import Angriffstrupp, Einzeln
 from selfaware.game.ucp.befehl import sende, neue_id, ABZUG, INSTANZ, SPIELER, PARTNER
-from selfaware.macro.wirtschaft import Wirtschaft, apfel_gruppen
+from selfaware.macro.economy import Wirtschaft, apfel_gruppen
 from selfaware.macro.ertragsplaner import Ertragsplaner
 from selfaware.micro.tasks.lord import Lord  # noqa: F401 - Steckplatz "lord"; die Code-Kennung folgt den Importen (test_baukasten)
 from selfaware.macro.brandschutz import Brandschutz  # noqa: F401 - Steckplatz "brandschutz" (Code-Kennung)

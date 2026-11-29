@@ -179,7 +179,7 @@ MODULES = {
     "wegkarte": "selfaware.services.wegkarte",
     "werkstattplan_pruefen": "selfaware.tools.checks.werkstattplan_pruefen",
     "wirkung": "selfaware.tools.experiments.wirkung",
-    "wirtschaft": "selfaware.macro.wirtschaft",
+    "wirtschaft": "selfaware.macro.economy",   # old CLI name kept; module renamed (English stage 2, 29.11.2026)
     "zickzack": "selfaware.tools.experiments.zickzack",
     "zielfeld_suchen": "selfaware.tools.experiments.zielfeld_suchen",
     "zielwaechter": "selfaware.runtime.live.zielwaechter",

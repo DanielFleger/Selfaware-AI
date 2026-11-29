@@ -8028,7 +8028,7 @@
     },
     {
       "old": "werkzeug/wirtschaft.py",
-      "new": "src/selfaware/macro/wirtschaft.py",
+      "new": "src/selfaware/macro/economy.py",
       "sha256_before": "e9550d6c17094f2ea63a078d9d100082e7b99701e81e726e7e6a4f756591916a",
       "content_changed": true
     },

@@ -72,7 +72,7 @@ def _l(namen):
 KARTE = {
     "apfel": (
         _m("Apfelplaetze", "macro/nahrungswahl.py:apfel_plaetze macro/nahrungswahl.py:apfel_rate"),
-        _m("Apfelgruppen", "macro/wirtschaft.py:apfel_gruppen", "b_versatz"),
+        _m("Apfelgruppen", "macro/economy.py:apfel_gruppen", "b_versatz"),
         _m("Erste Plantagen", "macro/eroeffnung.py:plane_essen"),
     ),
     "brot": (_m("Brotbau", "macro/brotbau.py:BrotBau"),),
@@ -99,10 +99,11 @@ KARTE = {
     "grund": (
         _m(
             "Wirtschaft",
-            "macro/wirtschaft.py:Wirtschaft",
+            "macro/economy.py:Wirtschaft",
             "je_arbeiter vollbeschaeftigung lager_max",
         ),
-        _m("Alter Ausbau", "macro/wirtschaft.py:Ausbau"),
+        _m("Alter Ausbau", "macro/economy.py:Ausbau"),
+        _m("Alter Modulname wirtschaft", "macro/wirtschaft.py"),
         _m("Ertragsplaner", "macro/ertragsplaner.py:Ertragsplaner"),
         _m(
             "Ochsenjoch am Steinhaufen (S168)",
@@ -224,7 +225,7 @@ KARTE = {
         ),
         _m(
             "Bevoelkerung und Kasse",
-            "macro/wirtschaft.py:Wirtschaft",
+            "macro/economy.py:Wirtschaft",
             "bevoelkerung_ziel kasse kasse_grenze kasse_stufe gold_ziel wachstum_boden penner",
         ),
     ),

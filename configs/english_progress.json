@@ -1,0 +1,16 @@
+{
+  "_purpose": "English stage 3 (#367; Daniel 29.11.2026 12:39 \"kompletter Code/Bezeichnungen auf English mit tests\", 16:54 \"Liste fertig machen\"). The guard tests/test_english_progress.py counts names in src/selfaware (function, class, argument and assigned names, module file names) that contain one of the German words below as a part (split at _ and camelCase). The words come from measuring the most frequent name parts on 29.11.2026; words that are also English or ambiguous (art, ware, tempo, start, plan, name, text, rest, alt, am, an) are left out. The count is only as complete as this list - it is a progress meter, not a proof that the rest is English. The numbers may only go down; when a rename lowers them, the new numbers are written here in the same commit.",
+  "measured": "29.11.2026",
+  "german_names": 4364,
+  "german_module_files": 130,
+  "words": [
+    "ziel", "ziele", "aus", "ort", "orte", "frei", "erg", "neu", "zeile", "zeilen", "weg", "ende", "nah", "alle", "je",
+    "gebaeude", "karte", "vor", "vorher", "hier", "lauf", "stand", "lager", "schritt", "feld", "felder", "takt", "takte",
+    "wert", "werte", "einheit", "einheiten", "kern", "lage", "pruefen", "pruefe", "holz", "stein", "liste", "grund",
+    "befehl", "befehle", "leben", "nach", "abstand", "mitte", "wer", "roh", "mit", "soll", "fern", "von", "steht",
+    "feuer", "bis", "feind", "feinde", "teile", "grenze", "jetzt", "offen", "gruppe", "datei", "ohne", "plaetze",
+    "schuetzen", "nummern", "ereignis", "belegt", "arten", "auf", "arbeiter", "lesen", "bericht", "warte", "runde",
+    "groesse", "reihe", "namen", "daten", "fehler", "mauer", "kopf", "rand", "trupp", "anzahl", "eigene", "beste",
+    "quelle", "erster", "punkte", "wirtschaft", "spieler", "spiel", "messen", "bauen", "baue", "partie", "lenker"
+  ]
+}

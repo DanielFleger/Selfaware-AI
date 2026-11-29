@@ -13,7 +13,7 @@ Aufruf: uv run python -m selfaware.tools.checks.lagerrest_pruefen   (Rueckgabe 0
 import os, sys
 HIER = os.path.dirname(os.path.abspath(__file__))
 
-import selfaware.macro.wirtschaft as W
+import selfaware.macro.economy as W
 
 
 def lauf(bestand, verbauen=None):

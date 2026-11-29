@@ -81,6 +81,11 @@
    "quelle": "laeuft in der Partie-Aufstellung lobby_wie_partie34 (an)",
    "von": "Vorschlag SAI 24.11.2026 (Daniel bestaetigt noch nicht)"
   },
+  "Alter Modulname wirtschaft": {
+   "ziel": "archiv",
+   "quelle": "nur Weiterleitung: macro/wirtschaft.py ist dasselbe Modul wie der Nachfolger macro/economy.py (Englisch Stufe 2, 29.11.2026); alte Importe bleiben gueltig, neuer Code importiert economy",
+   "von": "SAI 29.11.2026 (Daniel 16:54 \"Liste fertig machen\")"
+  },
   "Ertragsplaner": {
    "ziel": "dauerziel",
    "quelle": "laeuft in der Partie-Aufstellung lobby_wie_partie34 (an)",

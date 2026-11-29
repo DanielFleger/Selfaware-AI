@@ -31,7 +31,7 @@
         {"plantations": [2, 4, 6, 8], "groups": 2, "offset_ticks": [0, 500, 1000, 1500]},
         {"plantations": [6], "groups": 3, "offset_ticks": 1000}
       ],
-      "prediction": {"claim": "two groups with offset 1000 deliver the most apples", "basis": "macro/wirtschaft.py: apple tree stages 500/300/200/1000/40/40 ticks, harvest only in stage 3", "refuted_if": "any other variant has a higher mean apples_delivered at the same plantation count"},
+      "prediction": {"claim": "two groups with offset 1000 deliver the most apples", "basis": "macro/economy.py: apple tree stages 500/300/200/1000/40/40 ticks, harvest only in stage 3", "refuted_if": "any other variant has a higher mean apples_delivered at the same plantation count"},
       "transfer": [{"map": "other"}, {"plantations": 12}]
     },
     {

@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """Gegenprobe: B-Plantagen gelten erst nach echtem Gebäude und blockieren nie durch Phantom-Aufträge."""
-import selfaware.macro.wirtschaft as W
+import selfaware.macro.economy as W
 
 
 def wirt(bauen):
