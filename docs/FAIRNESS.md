@@ -46,6 +46,12 @@ Das gilt für jede Partie, die zählt. In Testgefechten und Messläufen sind Aus
 
 Der „Wind“ im Spielzustand ist keine Spielmechanik. Er schaltet nach einer festen Tabelle die Bildfolge von Flaggen und Bäumen weiter (`updateWind`, `UpdateFlag3Entity`; gelesen aus dem Code, nicht im Spiel geprüft). Für Entscheidungen ist er bedeutungslos.
 
+## Messen ist nicht Lesen (Daniel 29.11.2026 13:25)
+
+„Wir müssen hier klar unterscheiden zwischen dass Wir als developer klar alle zahlen wissen müssen/auszählen müssen und was die KI liest – Weil wir sollten schon alles auslesen können müssen. Der KI können wir dann beliebige filter einbauen. Ich würde mich nur beim datensammeln NIEMALS einschränken auf so eine menschengemachte regel wie "fairness". … Ich würde mich erstmal ausschließlich auf das konzentrieren was das Spiel vorgibt. … Wir können später immer noch sagen – Fairness hat die und die filter für daten die die ki nicht lesen kann.“
+
+Folge: Messwerkzeuge für uns (zum Beispiel der Warenzähler im Kern, `goods.rs`, Kern 173) lesen alle Spieler ohne Einschränkung. Die Regeln dieser Datei gelten für das, was SamurAI für ihre Entscheidungen liest. Sie sind ein Filter zwischen Messung und KI, nicht vor der Messung.
+
 ## Was daraus für das Lesen folgt (Grundlage für P2)
 
 Jedes Feld des Spielzustands bekommt genau eine Marke:
