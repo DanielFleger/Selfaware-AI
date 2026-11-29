@@ -1,0 +1,66 @@
+{
+  "_about": "Task catalogue for targeted tests (#367). Daniel 29.11.2026 12:39: 'Gezeilete Tests definieren ... Seasoning wird getestet was ist optimales seasoning bei x farmen ... immer wenn learnings entstehen diese notieren und im echten Spiel testen damit es auch verallgembares wissen ist'. 26.11.2026 18:55: 'gezielte tests sowas wie mache mir am meisten nahrung hier hast du gruenflaeche und hier hast du kp 30k takte zeit'. Each task starts from a save, runs a fixed number of ticks, and produces one score per run. Every variant runs 'repeats' times (randomness as expected value). A lesson from a task stays 'sandbox' until a real game confirms it. Buildings and units carry the OpenSHC code names from data/research/enums_einheit_gebaeude.txt (Daniel 25.10.2026: no own translations). Read by src/selfaware/learning/tasks.py.",
+  "tasks": [
+    {
+      "id": "food_max",
+      "title_de": "Mache mir am meisten Nahrung",
+      "source": "Daniel 26.11.2026 18:55",
+      "start": {"save": null, "note_de": "Spielstand mit freier Gruenflaeche - waehlt Daniel"},
+      "allowed": {"buildings": ["BT_WHEATFARM", "BT_HOPFARM", "BT_APPLEFARM", "BT_DAIRYFARM", "BT_MILL", "BT_BAKERY", "BT_GRANARY", "BT_STOCKPILE", "BT_HOVEL"], "start_gold": 2000},
+      "duration_ticks": 30000,
+      "repeats": 3,
+      "score": {"metric": "food_end", "goal": "max"},
+      "secondary": [{"metric": "idle_farmer_ticks", "goal": "min"}],
+      "abort": {"own_lord_dead": true},
+      "variants": [],
+      "transfer": [{"map": "other"}, {"start_gold": 0}, {"start_gold": 10000}]
+    },
+    {
+      "id": "seasoning",
+      "title_de": "Bestes Seasoning bei x Apfelplantagen",
+      "source": "Daniel 29.11.2026 12:39",
+      "start": {"save": null, "note_de": "SAI V5 T51635 oder leere Karte - waehlt Daniel"},
+      "allowed": {"buildings": ["BT_APPLEFARM", "BT_GRANARY"], "start_gold": 2000},
+      "duration_ticks": 10000,
+      "repeats": 3,
+      "score": {"metric": "apples_delivered", "goal": "max"},
+      "secondary": [{"metric": "idle_farmer_ticks", "goal": "min"}],
+      "abort": {"own_lord_dead": true},
+      "variants": [
+        {"plantations": [2, 4, 6, 8], "groups": 1, "offset_ticks": 0},
+        {"plantations": [2, 4, 6, 8], "groups": 2, "offset_ticks": [0, 500, 1000, 1500]},
+        {"plantations": [6], "groups": 3, "offset_ticks": 1000}
+      ],
+      "prediction": {"claim": "two groups with offset 1000 deliver the most apples", "basis": "macro/wirtschaft.py: apple tree stages 500/300/200/1000/40/40 ticks, harvest only in stage 3", "refuted_if": "any other variant has a higher mean apples_delivered at the same plantation count"},
+      "transfer": [{"map": "other"}, {"plantations": 12}]
+    },
+    {
+      "id": "lord_kill",
+      "title_de": "Lord-Kill mit N Einheiten",
+      "source": "SamurAI-Erfolgsmass: je Probe niedrigstes Gegnergold (unter 500) bei fruehestem Lord-Kill",
+      "start": {"save": null, "note_de": "Spielstand vor einem Gegner-Bergfried - waehlt Daniel"},
+      "allowed": {"units": ["UT_A_ASSASSIN", "UT_E_MACE", "UT_A_HARCHER"], "start_gold": 0},
+      "duration_ticks": 20000,
+      "repeats": 3,
+      "score": {"metric": "lord_kill_tick", "goal": "min"},
+      "secondary": [{"metric": "own_losses", "goal": "min"}, {"metric": "enemy_gold_at_kill", "goal": "min"}],
+      "abort": {"own_lord_dead": true},
+      "variants": [],
+      "transfer": [{"map": "other"}, {"enemy": "other"}]
+    },
+    {
+      "id": "defend",
+      "title_de": "Abwehr eines festen Angriffs",
+      "source": "Kern 166-171: Lord ist Prio 1, Verluste erlaubt",
+      "start": {"save": null, "note_de": "Spielstand kurz vor einem Gegnerangriff - waehlt Daniel"},
+      "allowed": {"start_gold": 0},
+      "duration_ticks": 8000,
+      "repeats": 3,
+      "score": {"metric": "own_lord_alive", "goal": "max"},
+      "secondary": [{"metric": "own_losses", "goal": "min"}],
+      "abort": {},
+      "variants": [],
+      "transfer": [{"enemy": "other"}]
+    }
+  ]
+}
