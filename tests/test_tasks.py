@@ -12,7 +12,9 @@ def test_catalogue_loads_with_the_four_tasks():
     ts = T.load_tasks()
     assert set(ts) == {"food_max", "seasoning", "lord_kill", "defend"}
     assert ts["food_max"].duration_ticks == 30000          # Daniel 26.11.: "kp 30k takte zeit"
-    assert ts["seasoning"].score == {"metric": "apples_delivered", "goal": "max"}
+    s = ts["seasoning"].score
+    assert (s["metric"], s["goal"]) == ("apples_delivered", "max")
+    assert "offiziell im Kornspeicher" in s["definition_de"]       # Daniel 29.11. 13:08
 
 
 def test_game_names_come_from_the_enum_dump():
