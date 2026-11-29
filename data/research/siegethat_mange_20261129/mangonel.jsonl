@@ -1,0 +1,2 @@
+{"step": "before", "tower": {"nr": 12, "besitzer": 1, "typ": 77, "x": 220, "y": 210, "leben": 2500, "uid": 42, "erreichbar": 1, "vorrat": 0, "grenze": 0, "verbund": 0, "ware": 0, "feuer": 0, "ex": 222, "ey": 214}, "tile": 45078, "height": 8, "units": 0, "command": 42, "values": [1780, 1700, 8, 41], "gold": 0, "start_gold": 1500, "stone": 0, "start_stone": 965}
+{"step": "after", "units": 1, "new_units": 1, "paid": {"gold": 0, "start_gold": 80, "stone": 0, "start_stone": 0}, "gold": 0, "start_gold": 1420, "stone": 0, "start_stone": 965}

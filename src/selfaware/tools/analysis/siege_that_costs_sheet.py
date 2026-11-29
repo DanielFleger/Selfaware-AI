@@ -40,7 +40,7 @@ FROM_TABLE = [("M_MAPPER_PEOPLE_CATAPULTS", "Katapult", 80), ("M_MAPPER_PEOPLE_T
               ("M_MAPPER_PEOPLE_BATTERING_RAMS", "Sturmbock", 83), ("M_MAPPER_PEOPLE_ARAB_BALLISTA", "", 54)]
 # checked in the game today (screenshot Daniel 17:24, Lauf 2 17:47, Lauf 4 17:27)
 SEEN = {7: "dein Bild 17:24: 60 Gold", 30: "dein Bild: 15 Gold", 31: "dein Bild: 35 Gold", 32: "dein Bild: 15 Gold",
-        33: "dein Bild: 15 Gold", 80: "Lauf 2: Zelt kostete 150 Gold + 10 Stein (normales Spiel)",
+        33: "dein Bild: 15 Gold", 86: "Probe 18:16: 80 Gold aus dem Budget, Mange auf dem Turm", 80: "Lauf 2: Zelt kostete 150 Gold + 10 Stein (normales Spiel)",
         77: "Lauf 2: 35 Stein (normales Spiel)"}
 GERMAN = {7: "Jägerstand", 30: "Getreidefarm", 31: "Hopfenfarm", 32: "Obstgarten", 33: "Käserei"}
 
@@ -83,7 +83,10 @@ td.z{text-align:right;font-variant-numeric:tabular-nums}tr:hover td{background:v
            "Erlaubt ist das nur auf <code>BT_TOWER4</code> und <code>BT_TOWER5</code>, wenn dem Spieler der Turm gehört und noch kein Gerät darauf steht "
            "(Menü-Handler 0x004451C0). Bezahlt wird über <code>processPlacementResourceLossForBuildingType</code>. "
            "Darum war mein früherer Versuch mit dem Baubefehl der falsche Weg. "
-           "<b>Im Spiel noch nicht probiert.</b></div>",
+           "<b>Im Spiel geprobt (29.11. 18:16:17, Daniel: „Ja, Mange setzen“):</b> Befehl 42 mit [1780, 1700, 8, 0x29] auf den viereckigen Turm Nr. 12 "
+           "(220/210, Mitte 222/212): eine neue Mange-Einheit, Gold-Budget 1500 → 1420, also genau 80 wie in der Tabelle (Eintrag 86). "
+           "Der Warenzähler hat diese 80 Gold auch in der Datei von Takt 460 nicht gebucht (Probe lief bis Takt 369): Er sieht das Siege-That-Budget nicht. "
+           "Rohdaten <code>data/research/siegethat_mange_20261129/</code>, Skript <code>siege_that_mangonel_probe</code>.</div>",
            "<h2>Einheiten und Kleinkram (feste Preise im Code)</h2><div class='karte tab'><table><tr><th>Was</th><th>Codename</th><th>Gold</th></tr>"]
     for code, name, gold in FIXED:
         out.append("<tr><td>%s</td><td><code>%s</code></td><td class='z'>%d</td></tr>" % (html.escape(name) or '–', code, gold))
