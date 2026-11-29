@@ -1,0 +1,11 @@
+{"step": "auto_map_moved", "to": ["data/research/szenario_nahrung_20261129\\auto_backup_map.vorher0.map"], "time": "19:46:12"}
+{"step": "editor", "result": "Editor offen (Ansicht 12), Zeit laeuft (Tick 12 -> 15); Weg: Eigene Szenarien=44, Kartentyp=18, Kartengroesse=31, Karteneigenschaften=17, Landschaftseditor=12, Ansicht als Spieler 1", "time": "19:46:17"}
+{"step": "painted", "brush": 7, "strokes": 1275, "time": "19:46:22"}
+{"step": "painted", "brush": 1, "strokes": 66, "time": "19:46:24"}
+{"step": "green", "valid": 80400, "G": 78804, "s": 0, "#": 1596, "x": 0, ".": 0, "not_green": 0, "time": "19:46:26"}
+{"step": "start_goods", "wood": 40, "gold": 150, "apples": 20, "time": "19:46:26"}
+{"step": "placed", "what": "keep", "at": [110, 290], "mapper": 61, "time": "19:46:26"}
+{"step": "placed", "what": "stockpile", "at": [110, 300], "mapper": 52, "time": "19:46:26"}
+{"step": "own_buildings", "own": [[1, 41, 110, 290], [2, 71, 112, 297], [3, 73, 113, 297], [4, 72, 114, 297], [5, 55, 110, 298], [6, 10, 117, 292], [7, 10, 120, 292], [8, 10, 117, 295], [9, 10, 120, 295]], "time": "19:46:26"}
+{"step": "play_test_saved", "view_before": 12, "view_after": 14, "saved": ["C:\\Users\\danie\\Documents\\Stronghold Crusader\\Maps\\SAI Gruen 10 Farmen.map", "data/research/szenario_nahrung_20261129\\SAI Gruen 10 Farmen.map"], "time": "19:46:26"}
+{"step": "main_menu", "state": {"antwortet": true, "ansicht": 41, "text": "Hauptmenue", "gameover": 0, "pause": 1, "tick": 0}, "time": "19:46:27"}
