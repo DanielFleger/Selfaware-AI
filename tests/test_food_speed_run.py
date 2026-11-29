@@ -78,3 +78,17 @@ def test_retry_holds_on_the_next_tick_after_a_build():
     assert F.next_hold(1783, [(2442, (210, 322))], verify=True) == 1784
     assert F.next_hold(1783, [(2442, (210, 322))]) == 2400
     assert F.next_hold(799, [], verify=True) == 800
+
+
+def test_stores_come_from_the_plan_file_when_given(tmp_path):
+    p = tmp_path / "plan.json"
+    p.write_text('{"granary": [193, 320], "market": [203, 341], "farms": [[188, 326, 0]]}', encoding="utf-8")
+    g, m = F.stores(str(p))
+    assert (g[1], g[2], m[1], m[2]) == (80, (193, 320), 77, (203, 341))
+    g0, m0 = F.stores("near")
+    assert (g0[2], m0[2]) == ((190, 336), (200, 336))
+
+
+def test_standing_checks_type_owner_and_place():
+    b = [{"typ": 19, "besitzer": 1, "x": 193, "y": 320}]
+    assert F.standing(b, 19, (193, 320)) and not F.standing(b, 26, (193, 320)) and not F.standing(b, 19, (190, 336))

@@ -31,7 +31,9 @@ RIPE_FROM = sum(STAGES[:3])  # time: start of stage 3 = 500 + 300 + 200 ticks of
 REACH = 30                   # selectClosestAppleTree: _minimumDistance < 30
 GRANARY_ENTRY = (192, 340)
 KEEP = (175, 345)
-WALK = 16                    # time: assumption, Wissensstand.md:2844 direct command 8 x (1 + 1) ticks per tile
+WALK = 16                    # time: measured 29.11.2026 22:06 - apple farmer Nr. 5 tile by tile 16/16/16/16/16/16/16 ticks
+FOOTPRINT = 10               # apple farm 10 x 10 tiles (groesse 10 in every build order)
+GRANARY_ENTRY_OFFSET = (2, 4)  # granary at (190,336) has its entry at (192,340) (lagebild 29.11.2026); same offset assumed elsewhere
 DROP = 5                     # time: TAKE_RESOURCE_TO_GRANARY puts one apple down when updateTickTracker > 4
 ARRIVAL_STEP = 200           # time: derived from people 4/8/10 at month holds 1/2/3 (800 ticks each), speed_run.jsonl
 END = 19200                  # time: two year changes, measured 29.11.2026 20:29 (24 months x 800)
@@ -81,6 +83,90 @@ def next_ripe(trees, pos, t, end):
         if dist(pos, tr["xy"]) < REACH:
             best = min(best, max(ripe_start(tr, t + 1), t + 1))
     return best
+
+
+def pos_on_walk(seg, t, walk):
+    """Where a farmer walking seg = (t0, a, b) stands at tick t: one tile per `walk` ticks, both axes at once until one is done
+    (axis distance, as dist). The real path finder is not modelled."""
+    t0, a, b = seg
+    k = max(0, (t - t0) // walk)
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    sx, sy = (dx > 0) - (dx < 0), (dy > 0) - (dy < 0)
+    return (a[0] + sx * min(k, abs(dx)), a[1] + sy * min(k, abs(dy)))
+
+
+def on_footprint(p, xy, size=FOOTPRINT):
+    return xy[0] <= p[0] < xy[0] + size and xy[1] <= p[1] < xy[1] + size
+
+
+def run_farmers(farms, pick, walk, end, granary_entry, built):
+    """One pass: farms [(x, y, planned)], built[n] = the tick farm n really stands. Returns food and every walk segment."""
+    trees = [{"xy": xy, "t0": built[n]} for n, (x, y, _) in enumerate(farms) for xy in farm_trees(x, y)]
+    food = 0
+    segs = []
+
+    def go(t, a, b):
+        segs.append((t, a, b))
+        return t + dist(a, b) * walk
+
+    for n, (x, y, _) in enumerate(farms):
+        home = (x + 1, y + 3)
+        t = go(max(ARRIVAL_STEP * (n + 1), built[n]), KEEP, home)
+        pos = home
+        while t < end:
+            got = 0
+            tree = closest_ripe(trees, pos, t)
+            if tree is None:
+                t = next_ripe(trees, pos, t, end)
+                continue
+            while got < 4:
+                t = go(t, pos, tree["xy"])
+                pos = tree["xy"]
+                if not ripe(tree, t):
+                    break
+                t += pick
+                got += 1
+                if got < 4:
+                    tree = closest_ripe(trees, pos, t)
+                    if tree is None:
+                        break
+            if got == 4:
+                t = go(t, pos, granary_entry)
+                if t + 3 * DROP > end:
+                    break
+                t += 3 * DROP
+                food += 3
+                pos = granary_entry
+            t = go(t, pos, home)
+            pos = home
+    return food, segs
+
+
+def first_free(xy, t, segs, walk, end):
+    """First tick >= t at which no walking farmer stands on the footprint of a farm at xy (isBuildingPlacementAllowedAtTile)."""
+    while t < end:
+        busy = [s for s in segs if s[0] <= t < s[0] + dist(s[1], s[2]) * walk and on_footprint(pos_on_walk(s, t, walk), xy)]
+        if not busy:
+            return t
+        t += 1
+    return end
+
+
+def simulate_plan(farms, pick, walk=WALK, end=END, granary=(190, 336), blocking=True, rounds=6):
+    """Food for a plan with farms [(x, y, planned_tick)] and a granary at `granary`. With blocking, a farm is built at the first
+    tick its footprint is free of walking farmers (retry every tick, as food_speed_run retry=1). Returns (food, built ticks)."""
+    entry = (granary[0] + GRANARY_ENTRY_OFFSET[0], granary[1] + GRANARY_ENTRY_OFFSET[1])
+    built = [t for _, _, t in farms]
+    for _ in range(rounds):
+        food, segs = run_farmers(farms, pick, walk, end, entry, built)
+        if not blocking:
+            return food, built
+        new = [first_free((x, y), t, segs, walk, end) for x, y, t in farms]
+        if new == built:
+            return food, built
+        built = new
+    food, _ = run_farmers(farms, pick, walk, end, entry, built)
+    return food, built
 
 
 def simulate(farms, pick, walk=WALK, end=END):

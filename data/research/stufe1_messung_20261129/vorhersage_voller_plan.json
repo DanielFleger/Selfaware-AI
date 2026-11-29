@@ -1,0 +1,32 @@
+{
+ "settings": [
+  [
+   18,
+   80
+  ],
+  [
+   20,
+   60
+  ]
+ ],
+ "note": "model, not measured; full search places the granary between the farms - outside the layouts the model was checked on (all 11 game runs had the granary at 190/336)",
+ "plans": {
+  "volle_suche2_seed1": [
+   615,
+   648
+  ],
+  "volle_suche2_seed2": [
+   594,
+   612
+  ],
+  "volle_suche2_seed3": [
+   633,
+   657
+  ],
+  "daniel_innen_aussen": [
+   411,
+   408
+  ]
+ },
+ "measured_best_so_far": 411
+}

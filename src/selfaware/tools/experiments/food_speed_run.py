@@ -106,6 +106,24 @@ def schedule(order="near", stagger="0"):
     return [(MONTH_TICKS * k if int(stagger) else 0, xy) for k, xy in enumerate(spots)]
 
 
+def stores(order):
+    """Granary and market for a run: from the plan file ("granary": [x, y], "market": [x, y], Daniel 22:12 "mit allem
+    einberechnet"), else the places of every earlier run."""
+    g, m = GRANARY, MARKET
+    if order.endswith(".json"):
+        plan = json.load(io.open(order, encoding="utf-8"))
+        if "granary" in plan:
+            g = (g[0], g[1], tuple(plan["granary"]), g[3])
+        if "market" in plan:
+            m = (m[0], m[1], tuple(plan["market"]), m[3])
+    return g, m
+
+
+def standing(buildings, typ, xy):
+    """Is a building of type typ of player SP standing at xy (granary 19, market 26, apple farm 32)?"""
+    return any(g.get("typ") == typ and g.get("besitzer") == SP and (g.get("x"), g.get("y")) == tuple(xy) for g in buildings)
+
+
 def farm_standing(buildings, xy):
     """Is an apple farm (type 32) of player SP standing at xy? 'abgesetzt=true' in the log only means the command was sent - on
     29.11.2026 21:42 two of ten farms were sent and never built (lauf_r3)."""
@@ -174,8 +192,10 @@ def main(folder, row="7", order="near", stagger="0", probe="0", retry="0"):
     pending = schedule(order, stagger)
     refused = []
     note(step="plan", order=order, stagger=stagger, farms=pending)
-    for name, mapper, at, size in (GRANARY, MARKET):
+    granary, market = stores(order)
+    for name, mapper, at, size in (granary, market):
         build(name, mapper, at, size)
+    stores_unchecked = [(19, granary[2]), (26, market[2])]
     for _, xy in [e for e in pending if e[0] <= 0]:
         build("apple_farm", FARM, xy, 10)
     pending = [e for e in pending if e[0] > 0]
@@ -219,6 +239,14 @@ def main(folder, row="7", order="near", stagger="0", probe="0", retry="0"):
         wait_for_hold(size)
         running += time.time() - t_run
         tick = shc.zustand()["tick"]
+        if stores_unchecked:
+            present = W.buildings(SP)
+            missing = [xy for typ, xy in stores_unchecked if not standing(present, typ, xy)]
+            stores_unchecked = []
+            if missing:
+                note(step="abort", reason="granary or market not built", missing=missing, tick=tick)
+                shc.senden([{"tickpause": "aus"}, {"pause": True}], 2.0)  # time: cap only, returns on the receipt
+                return 2
         if unchecked:
             check(tick)
             pending.sort()

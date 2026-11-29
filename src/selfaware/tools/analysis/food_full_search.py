@@ -1,0 +1,126 @@
+# -*- coding: utf-8 -*-
+"""Search the best full food plan in the model: granary position, 10 apple farms (position and build tick) (#367).
+
+Daniel 29.11.2026 22:12: "wir reden hier wirklich vom maximal besten plan möglich mit allem einberechnet also auch keep und markt und
+haus und kornspeicher und alle plantagen etc".
+
+What each building does in the model (food_model.py, rules from the original):
+- keep: fixed by the map at (175,345); workers walk from there to their farm. Its buildings (keep, fire, stockpile...) are kept free
+  by the exclusion box KEEP_BOX (from the lagebild of 29.11.2026: types 10/41/55/71/72/73 between x 175..186, y 345..353).
+- granary: free position; its entry (granary + GRANARY_ENTRY_OFFSET) is where every apple goes.
+- market: only sells (the run harness sells above 100); not on any path of the model, so it only has to fit somewhere.
+- hovel: the keep houses 10 (measured), 10 farms need 10 workers - a hovel adds no worker in the model and is not built.
+Score = mean of the model over the walk/pick settings that fit all 11 game runs (food_series.SETTINGS); blocking by walking
+farmers is NOT in the score (the blocking model failed its check on 29.11.2026 22:2x), the run harness retries instead.
+
+Call: PYTHONPATH=src python -m selfaware.tools.analysis.food_full_search <folder> [generations] [seed]
+"""
+
+import io
+import json
+import os
+import random
+import sys
+
+from selfaware.tools.analysis import food_model as M
+from selfaware.tools.analysis.food_series import SETTINGS
+
+FARM, GRANARY_SIZE, MARKET_SIZE = 10, 4, 5
+KEEP_BOX = (174, 344, 189, 358)          # x0, y0, x1 (excl.), y1 (excl.): keep buildings at x 175..185, y 345..353 plus 1-4 tiles
+LATEST = 2 * M.CYCLE                     # time: build ticks searched in the first two tree cycles (TreeStageLevels[15])
+POP, CHILDREN = 24, 48
+
+
+def inside_map(x, y, size):
+    """Same margins as food_speed_run.farm_spots (measured for the 400 map), for any square size."""
+    return all(abs(yy - 199) + 6 <= x and x + size - 1 <= 399 - abs(yy - 200) - 7 for yy in (y, y + size - 1))
+
+
+def overlap(a, b):
+    """Squares (x, y, size) or rectangles (x, y, w, h)."""
+    ax, ay, aw, ah = a if len(a) == 4 else (a[0], a[1], a[2], a[2])
+    bx, by, bw, bh = b if len(b) == 4 else (b[0], b[1], b[2], b[2])
+    return ax < bx + bw and bx < ax + aw and ay < by + bh and by < ay + ah
+
+
+def valid(plan):
+    gx, gy = plan["granary"]
+    mx, my = plan["market"]
+    boxes = [(gx, gy, GRANARY_SIZE), (mx, my, MARKET_SIZE)] + [(x, y, FARM) for x, y, _ in plan["farms"]]
+    keep = (KEEP_BOX[0], KEEP_BOX[1], KEEP_BOX[2] - KEEP_BOX[0], KEEP_BOX[3] - KEEP_BOX[1])
+    for i, b in enumerate(boxes):
+        if not inside_map(*b) or overlap(b, keep):
+            return False
+        if any(overlap(b, c) for c in boxes[i + 1:]):
+            return False
+    # the granary entry (where every apple is put down) and the tile ring around it must be free of every other building;
+    # 29.11.2026 22:2x the search put a farm on the entry and scored 636 - in the game no farmer could reach it
+    ex, ey = gx + M.GRANARY_ENTRY_OFFSET[0], gy + M.GRANARY_ENTRY_OFFSET[1]
+    ring = (ex - 1, ey - 1, 3)
+    if overlap(ring, keep) or any(overlap(ring, c) for c in boxes[1:]):
+        return False
+    return True
+
+
+def score(plan):
+    farms = [tuple(f) for f in plan["farms"]]
+    got = [M.simulate_plan(farms, p, walk=w, granary=tuple(plan["granary"]), blocking=False)[0] for w, p in SETTINGS]
+    return sum(got) / len(got), got
+
+
+def mutate(plan, r):
+    p = json.loads(json.dumps(plan))
+    k = r.random()
+    if k < 0.2:
+        p["granary"] = [p["granary"][0] + r.randint(-6, 6), p["granary"][1] + r.randint(-6, 6)]
+    elif k < 0.3:
+        p["market"] = [p["market"][0] + r.randint(-8, 8), p["market"][1] + r.randint(-8, 8)]
+    elif k < 0.65:
+        i = r.randrange(len(p["farms"]))
+        x, y, t = p["farms"][i]
+        p["farms"][i] = [x + r.randint(-6, 6), y + r.randint(-6, 6), t]
+    else:
+        i = r.randrange(len(p["farms"]))
+        x, y, t = p["farms"][i]
+        p["farms"][i] = [x, y, min(LATEST, max(0, t + int(r.gauss(0, M.CYCLE / 8))))]
+    return p
+
+
+def search(seeds, generations=150, seed=1, journal=None):
+    r = random.Random(seed)
+    pop = [(score(p), p) for p in seeds if valid(p)]
+    while len(pop) < POP:
+        p = mutate(r.choice(seeds), r)
+        if valid(p):
+            pop.append((score(p), p))
+    for g in range(generations):
+        kids = []
+        while len(kids) < CHILDREN:
+            c = mutate(r.choice(pop)[1], r)
+            if valid(c):
+                kids.append((score(c), c))
+        uniq = {}
+        for s, p in pop + kids:
+            uniq[json.dumps(p, sort_keys=True)] = (s, p)
+        pop = sorted(uniq.values(), key=lambda e: -e[0][0])[:POP]
+        if journal:
+            journal.write(json.dumps({"generation": g + 1, "mean": pop[0][0][0], "settings": pop[0][0][1], "plan": pop[0][1]}) + "\n")
+    return pop
+
+
+def main(folder, generations="150", seed="1", *seed_files):
+    os.makedirs(folder, exist_ok=True)
+    seeds = []
+    for f in seed_files:
+        d = json.load(io.open(f, encoding="utf-8"))
+        seeds.append({"granary": d.get("granary", [190, 336]), "market": d.get("market", [200, 336]), "farms": d["farms"]})
+    with io.open(os.path.join(folder, "suche.jsonl"), "w", encoding="utf-8") as j:
+        pop = search(seeds, int(generations), int(seed), j)
+    (s, got), best = pop[0]
+    io.open(os.path.join(folder, "best.json"), "w", encoding="utf-8").write(json.dumps(dict(best, expected=got)))
+    print(json.dumps({"mean": s, "settings": got, "plan": best}), flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(*sys.argv[1:]))
