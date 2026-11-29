@@ -1,0 +1,10 @@
+{"step": "precondition", "game_mode_2": 1, "map_type": 3, "expected_game_mode_2": 1, "time": "19:25:43"}
+{"step": "auto_map_moved", "to": ["data/research/gruene_karte_20261129\\auto_backup_map.vorher0.map"], "time": "19:25:43"}
+{"step": "start_goods_set_for_test", "wood": 50, "gold": 100, "time": "19:25:43"}
+{"step": "placed", "what": "keep", "at": [180, 180], "mapper": 61, "time": "19:25:43"}
+{"step": "placed", "what": "stockpile", "at": [180, 190], "mapper": 52, "time": "19:25:43"}
+{"step": "play_test", "view_before": 12, "view_after": 14, "game_mode_2": 2, "map_saved": "data/research/gruene_karte_20261129\\gruene_karte.map", "time": "19:25:44"}
+{"step": "start_goods_arrived", "tick": 453, "wood": 50, "gold": 100, "start_wood_left": 0, "start_gold_left": 0, "time": "19:25:49"}
+{"step": "apple_farm", "mapper": 72, "at": [200, 176], "size": 10, "new_buildings": [[10, 32, 200, 176]], "paid": {"wood": 3, "gold": 15}, "before": {"wood": 50, "gold": 100, "start_wood_left": 0, "start_gold_left": 0}, "after": {"wood": 47, "gold": 85, "start_wood_left": 0, "start_gold_left": 0}, "time": "19:25:50"}
+{"step": "granary", "mapper": 80, "at": [190, 196], "size": 4, "new_buildings": [[11, 19, 190, 196]], "paid": {"wood": 5, "gold": 0}, "before": {"wood": 47, "gold": 85, "start_wood_left": 0, "start_gold_left": 0}, "after": {"wood": 42, "gold": 85, "start_wood_left": 0, "start_gold_left": 0}, "time": "19:25:51"}
+{"step": "hovel", "mapper": 54, "at": [198, 196], "size": 4, "new_buildings": [[12, 1, 198, 196]], "paid": {"wood": 5, "gold": 0}, "before": {"wood": 42, "gold": 85, "start_wood_left": 0, "start_gold_left": 0}, "after": {"wood": 37, "gold": 85, "start_wood_left": 0, "start_gold_left": 0}, "time": "19:25:51"}
