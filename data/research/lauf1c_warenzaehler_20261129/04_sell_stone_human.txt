@@ -1,0 +1,29 @@
+check tick=52036 player=0 ticks=401 food_worker_in=0 food_table_gain=0 wood_worker_in=0 wood_table_gain=0 stone_worker_in=0 stone_table_gain=0 iron_worker_in=0 iron_table_gain=0 pitch_worker_in=0 pitch_table_gain=0 weapons_worker_in=0 weapons_table_gain=0 store_vs_player_mismatch_ticks=0 last_mismatch=-
+tick=52036 player=1 ware=2 start=117 in=0 out=4 lost=0 stock=113 out_worker=4
+tick=52036 player=1 ware=4 start=28 in=0 out=0 lost=0 stock=28
+tick=52036 player=1 ware=6 start=8 in=0 out=0 lost=0 stock=8
+tick=52036 player=1 ware=7 start=8 in=2 out=4 lost=0 stock=6 in_worker=2 out_market_ai=4
+tick=52036 player=1 ware=12 start=49 in=0 out=4 lost=0 stock=45 out_eaten=4
+tick=52036 player=1 ware=13 start=49 in=19 out=18 lost=0 stock=50 in_worker=19 out_market_ai=14 out_eaten=4
+tick=52036 player=1 ware=15 start=842 in=171 out=172 lost=0 stock=841 in_market_ai=102 out_market_ai=72 out_build_building=30 out_recruit=70 in_taxes=69
+tick=52036 player=1 ware=17 start=45 in=0 out=1 lost=0 stock=44 out_recruit=1
+tick=52036 player=1 ware=19 start=2 in=4 out=6 lost=0 stock=0 in_market_ai=4 out_recruit=6
+check tick=52036 player=1 ticks=401 food_worker_in=19 food_table_gain=19 wood_worker_in=0 wood_table_gain=0 stone_worker_in=0 stone_table_gain=0 iron_worker_in=0 iron_table_gain=0 pitch_worker_in=2 pitch_table_gain=2 weapons_worker_in=0 weapons_table_gain=0 store_vs_player_mismatch_ticks=0 last_mismatch=-
+tick=52036 player=2 ware=15 start=67 in=2 out=0 lost=0 stock=69 in_taxes=2
+check tick=52036 player=2 ticks=401 food_worker_in=0 food_table_gain=0 wood_worker_in=0 wood_table_gain=0 stone_worker_in=0 stone_table_gain=0 iron_worker_in=0 iron_table_gain=0 pitch_worker_in=0 pitch_table_gain=0 weapons_worker_in=0 weapons_table_gain=0 store_vs_player_mismatch_ticks=0 last_mismatch=-
+tick=52036 player=3 ware=2 start=24 in=5 out=0 lost=0 stock=29 in_market_human=5
+tick=52036 player=3 ware=3 start=2 in=3 out=0 lost=0 stock=5 in_worker=3
+tick=52036 player=3 ware=4 start=4 in=12 out=5 lost=0 stock=11 in_worker=12 out_market_human=5
+tick=52036 player=3 ware=6 start=0 in=8 out=0 lost=0 stock=8 in_worker=8
+tick=52036 player=3 ware=12 start=6 in=16 out=13 lost=0 stock=9 in_worker=16 out_eaten=13
+tick=52036 player=3 ware=13 start=1 in=9 out=6 lost=0 stock=4 in_worker=9 out_eaten=6 hidden_in=1
+tick=52036 player=3 ware=14 start=7 in=0 out=0 lost=0 stock=7
+tick=52036 player=3 ware=15 start=6993 in=25 out=15 lost=0 stock=7003 in_market_human=25 out_market_human=15
+check tick=52036 player=3 ticks=401 food_worker_in=25 food_table_gain=25 wood_worker_in=0 wood_table_gain=0 stone_worker_in=12 stone_table_gain=12 iron_worker_in=8 iron_table_gain=8 pitch_worker_in=0 pitch_table_gain=0 weapons_worker_in=0 weapons_table_gain=0 store_vs_player_mismatch_ticks=0 last_mismatch=-
+check tick=52036 player=4 ticks=401 food_worker_in=0 food_table_gain=0 wood_worker_in=0 wood_table_gain=0 stone_worker_in=0 stone_table_gain=0 iron_worker_in=0 iron_table_gain=0 pitch_worker_in=0 pitch_table_gain=0 weapons_worker_in=0 weapons_table_gain=0 store_vs_player_mismatch_ticks=0 last_mismatch=-
+check tick=52036 player=5 ticks=401 food_worker_in=0 food_table_gain=0 wood_worker_in=0 wood_table_gain=0 stone_worker_in=0 stone_table_gain=0 iron_worker_in=0 iron_table_gain=0 pitch_worker_in=0 pitch_table_gain=0 weapons_worker_in=0 weapons_table_gain=0 store_vs_player_mismatch_ticks=0 last_mismatch=-
+check tick=52036 player=6 ticks=401 food_worker_in=0 food_table_gain=0 wood_worker_in=0 wood_table_gain=0 stone_worker_in=0 stone_table_gain=0 iron_worker_in=0 iron_table_gain=0 pitch_worker_in=0 pitch_table_gain=0 weapons_worker_in=0 weapons_table_gain=0 store_vs_player_mismatch_ticks=0 last_mismatch=-
+check tick=52036 player=7 ticks=401 food_worker_in=0 food_table_gain=0 wood_worker_in=0 wood_table_gain=0 stone_worker_in=0 stone_table_gain=0 iron_worker_in=0 iron_table_gain=0 pitch_worker_in=0 pitch_table_gain=0 weapons_worker_in=0 weapons_table_gain=0 store_vs_player_mismatch_ticks=0 last_mismatch=-
+check tick=52036 player=8 ticks=401 food_worker_in=0 food_table_gain=0 wood_worker_in=0 wood_table_gain=0 stone_worker_in=0 stone_table_gain=0 iron_worker_in=0 iron_table_gain=0 pitch_worker_in=0 pitch_table_gain=0 weapons_worker_in=0 weapons_table_gain=0 store_vs_player_mismatch_ticks=0 last_mismatch=-
+invalid_samples tick=52036 out:1:0:1:0x0052EB9C,out:1:0:1:0x0052EBB0,out:1:0:1:0x0052EB9C,out:1:0:1:0x0052EBB0,out:1:0:1:0x0052EB9C,out:1:0:1:0x0052EBB0,out:1:0:1:0x0052EB9C,out:1:0:1:0x0052EBB0,out:2:4:0:0x0041C216,out:1:0:1:0x0052EB9C,out:1:0:1:0x0052EBB0,out:1:0:1:0x0052EB9C,out:1:0:1:0x0052EBB0,out:1:0:1:0x0052EB9C,out:1:0:1:0x0052EBB0
+events tick=52036 total=71 invalid=15 unknown_callers=-

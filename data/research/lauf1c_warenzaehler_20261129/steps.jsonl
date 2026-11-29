@@ -1,0 +1,11 @@
+{"step": "start", "tick": 51635, "hooks": ["2026-11-29 14:43:53.029 (  11.554s) [(main thread)   ]            logging.cpp:102   INFO| [selfaware-runtime]: KERN goods: gold hooks installed (9)", "2026-11-29 14:51:20.567 ( 459.093s) [(main thread)   ]            logging.cpp:102   INFO| [selfaware-runtime]: KERN goods: detours already installed", "2026-11-29 14:51:20.567 ( 459.093s) [(main thread)   ]            logging.cpp:102   INFO| [selfaware-runtime]: KERN goods: gold hooks already installed"], "keep": [224, 282], "other_players": [1, 2], "merc_post": [81], "barracks": []}
+{"step": "baseline_nothing", "tick": 51950, "until": 51950, "stock_change": {"3": 3, "4": 12, "6": 6, "12": 5, "13": 1}}
+{"step": "buy_wood_human", "tick": 52025, "until": 52025, "stock_change": {"2": 5, "6": 2, "12": -2, "13": 3, "15": -15}}
+{"step": "sell_stone_human", "tick": 52101, "until": 52101, "stock_change": {"0": -1, "4": -3, "6": 3, "12": -2, "13": -2, "15": 25}}
+{"step": "recruit_mercenary", "tick": 52211, "until": 52211, "stock_change": {"0": 1, "2": 8, "4": 10, "6": 1, "12": -2, "13": 1, "15": -75}, "post": [81]}
+{"step": "barracks_weapons_spearman", "tick": 52512, "until": 52512, "stock_change": {"2": 5, "6": 4, "12": -5, "13": 12, "15": -90, "19": 5}, "barracks": [419, [237, 284]], "armory": [423, [231, 283]]}
+{"step": "demolish_hovel", "tick": 52589, "until": 52589, "stock_change": {"2": 2, "6": 2, "13": 4}, "hovel": 87}
+{"step": "gift_wood_to_player", "tick": 52664, "until": 52664, "stock_change": {"2": -5, "4": 24, "6": 2, "13": -4}, "to": 1}
+{"step": "build_wall_and_pitch", "tick": 52820, "until": 52820, "stock_change": {"0": -1, "4": 1, "6": 2, "7": 5, "13": 2, "15": -200}, "wall_from": [244, 302], "pitch_from": [244, 305], "pitch_stock": 5}
+{"step": "eraser_wall_and_pitch", "tick": 52936, "until": 52936, "stock_change": {"0": 1, "13": -6}, "tiles": [[244, 302, 70840], [244, 305, 71419]]}
+{"step": "raise_taxes_long_stretch", "tick": 55004, "until": 55004, "stock_change": {"2": 57, "3": -1, "6": 39, "13": 3, "14": 2, "15": 350}, "tax_setting_before": 2, "tax_setting_after": 5}
