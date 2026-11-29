@@ -1,0 +1,34 @@
+{
+ "settings": [
+  [
+   18,
+   80
+  ],
+  [
+   20,
+   60
+  ]
+ ],
+ "expected": {
+  "reihen_ganz_880": [
+   408,
+   408
+  ],
+  "reihen_versetzt_260_624": [
+   420,
+   414
+  ],
+  "suche2_seed1_top1": [
+   411,
+   408
+  ],
+  "suche2_seed2_top1": [
+   405,
+   402
+  ],
+  "suche_seed2_top1": [
+   405,
+   399
+  ]
+ }
+}

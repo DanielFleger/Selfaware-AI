@@ -19,7 +19,10 @@ import sys
 from selfaware.tools.analysis import food_model as M
 from selfaware.tools.experiments import food_speed_run as F
 
-SETTINGS = ((16, 100), (20, 50))  # (walk ticks per tile, pick ticks) - both fit runs A-D of 29.11.2026 21:03-21:05
+# (walk ticks per tile, pick ticks), neither measured: refit 29.11.2026 21:35 on all 7 game runs (A-D, s1-s3), total error 18 and 27.
+# The first fit (21:2x, runs A-D only) was ((16, 100), (20, 50)); reihe/vorhersage.json was written with it.
+SETTINGS = ((18, 80), (20, 60))
+FIRST_SETTINGS = ((16, 100), (20, 50))
 HALF = M.CYCLE // 2               # time: half the tree cycle 2080 (TreeStageLevels[15]) - ripe window of one farm fills the other's gap
 TENTH = M.CYCLE // 10             # time: the cycle spread evenly over 10 farms
 

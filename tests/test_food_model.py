@@ -50,4 +50,17 @@ def test_waiting_jump_keeps_the_registered_predictions():
     saved = json.load(open(path, encoding="utf-8"))
     for name in ("interval_208", "two_adjacent_half", "random_2"):
         farms = S.tests()[name]
-        assert [M.simulate(farms, p, walk=w) for w, p in S.SETTINGS] == saved[name]["expected"]
+        assert [M.simulate(farms, p, walk=w) for w, p in S.FIRST_SETTINGS] == saved[name]["expected"]
+
+
+def test_refit_settings_match_all_seven_game_runs():
+    # 29.11.2026 21:35: walk 18 / pick 80 on A-D and the three searched plans (measured 396/402/402 at 21:27-21:29)
+    import json
+    import os
+    d = os.path.join(os.path.dirname(__file__), "..", "data", "research", "stufe1_messung_20261129")
+    plans = dict(PLANS)
+    for n, f in (("s1", "suche"), ("s2", "suche_seed2"), ("s3", "suche_seed3")):
+        plans[n] = [tuple(e) for e in json.load(open(os.path.join(d, f, "top1.json"), encoding="utf-8"))["farms"]]
+    measured = dict(MEASURED, s1=396, s2=402, s3=402)
+    got = {k: M.simulate(v, 80, walk=18) for k, v in plans.items()}
+    assert sum(abs(got[k] - measured[k]) for k in measured) <= 20, got
