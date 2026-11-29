@@ -37,3 +37,15 @@ def test_neighbour_picking_is_what_makes_staggering_pay():
     finally:
         M.REACH = old
     assert M.simulate(PLANS["B"], 100) > M.simulate(PLANS["A"], 100)
+
+
+def test_waiting_jump_keeps_the_registered_predictions():
+    # the faster wait (jump to the next ripe tree) must give exactly the values saved before the runs (commit c28d4c9d)
+    import json
+    import os
+    from selfaware.tools.analysis import food_series as S
+    path = os.path.join(os.path.dirname(__file__), "..", "data", "research", "stufe1_messung_20261129", "reihe", "vorhersage.json")
+    saved = json.load(open(path, encoding="utf-8"))
+    for name in ("interval_208", "two_adjacent_half", "random_2"):
+        farms = S.tests()[name]
+        assert [M.simulate(farms, p, walk=w) for w, p in S.SETTINGS] == saved[name]["expected"]

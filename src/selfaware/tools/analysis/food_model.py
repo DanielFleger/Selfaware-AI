@@ -65,6 +65,24 @@ def closest_ripe(trees, pos, t):
     return best[1] if best else None
 
 
+def ripe_start(tree, t):
+    """First tick >= t at which the tree is in stage 3."""
+    first = tree["t0"] + RIPE_FROM - TRACKER0
+    if t <= first:
+        return first
+    k = (t - first) % CYCLE
+    return t if k < STAGES[3] else t + CYCLE - k
+
+
+def next_ripe(trees, pos, t, end):
+    """Next tick a tree within reach of pos is ripe (at least t + 1), or end."""
+    best = end
+    for tr in trees:
+        if dist(pos, tr["xy"]) < REACH:
+            best = min(best, max(ripe_start(tr, t + 1), t + 1))
+    return best
+
+
 def simulate(farms, pick, walk=WALK, end=END):
     """farms: list of (x, y, build_tick) in build order; worker n belongs to farm n. Returns apples delivered (finalFoodProduced)."""
     trees = [{"xy": xy, "t0": t0} for x, y, t0 in farms for xy in farm_trees(x, y)]
@@ -77,7 +95,9 @@ def simulate(farms, pick, walk=WALK, end=END):
             got = 0
             tree = closest_ripe(trees, pos, t)
             if tree is None:
-                t += 1                       # WAITING_1 -> WAITING_0: looks again
+                # WAITING_1 -> WAITING_0 looks again every tick; nothing changes until the next tree in reach turns ripe,
+                # so jump there (same result as stepping tick by tick, checked in tests/test_food_model.py)
+                t = next_ripe(trees, pos, t, end)
                 continue
             while got < 4:
                 t += dist(pos, tree["xy"]) * walk
