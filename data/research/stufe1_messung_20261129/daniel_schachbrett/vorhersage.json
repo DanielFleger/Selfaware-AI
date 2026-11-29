@@ -1,0 +1,21 @@
+{
+ "settings": [
+  [
+   18,
+   80
+  ],
+  [
+   20,
+   60
+  ]
+ ],
+ "expected": [
+  414,
+  420
+ ],
+ "plateau": "780-960 within 3 of the best",
+ "compare_measured": {
+  "reihen_versetzt_260_624": 411,
+  "reihen_ganz_880": 402
+ }
+}
