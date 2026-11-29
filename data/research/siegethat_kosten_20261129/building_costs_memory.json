@@ -1,0 +1,668 @@
+[
+ {
+  "type": 1,
+  "name": "BT_HOVEL",
+  "wood": 5,
+  "stone": 0,
+  "iron": 0,
+  "pitch": 0,
+  "gold": 0
+ },
+ {
+  "type": 2,
+  "name": "BT_HOUSE",
+  "wood": 6,
+  "stone": 0,
+  "iron": 0,
+  "pitch": 0,
+  "gold": 0
+ },
+ {
+  "type": 3,
+  "name": "BT_WOODCUTTERSHUT",
+  "wood": 5,
+  "stone": 0,
+  "iron": 0,
+  "pitch": 0,
+  "gold": 0
+ },
+ {
+  "type": 4,
+  "name": "BT_OXTETHER",
+  "wood": 5,
+  "stone": 0,
+  "iron": 0,
+  "pitch": 0,
+  "gold": 0
+ },
+ {
+  "type": 5,
+  "name": "BT_IRONMINE",
+  "wood": 20,
+  "stone": 6,
+  "iron": 0,
+  "pitch": 0,
+  "gold": 0
+ },
+ {
+  "type": 6,
+  "name": "BT_PITCHRIG",
+  "wood": 25,
+  "stone": 0,
+  "iron": 0,
+  "pitch": 0,
+  "gold": 0
+ },
+ {
+  "type": 7,
+  "name": "BT_HUNTERSHUT",
+  "wood": 3,
+  "stone": 0,
+  "iron": 0,
+  "pitch": 0,
+  "gold": 60
+ },
+ {
+  "type": 8,
+  "name": "BT_MERCENARYPOST",
+  "wood": 0,
+  "stone": 0,
+  "iron": 0,
+  "pitch": 0,
+  "gold": 120
+ },
+ {
+  "type": 9,
+  "name": "BT_BARRACKS",
+  "wood": 0,
+  "stone": 12,
+  "iron": 0,
+  "pitch": 0,
+  "gold": 0
+ },
+ {
+  "type": 11,
+  "name": "BT_ARMORY",
+  "wood": 5,
+  "stone": 0,
+  "iron": 0,
+  "pitch": 0,
+  "gold": 0
+ },
+ {
+  "type": 12,
+  "name": "BT_FLETCHER",
+  "wood": 18,
+  "stone": 0,
+  "iron": 0,
+  "pitch": 0,
+  "gold": 100
+ },
+ {
+  "type": 13,
+  "name": "BT_BLACKSMITH",
+  "wood": 20,
+  "stone": 8,
+  "iron": 0,
+  "pitch": 0,
+  "gold": 0
+ },
+ {
+  "type": 14,
+  "name": "BT_POLETURNER",
+  "wood": 10,
+  "stone": 3,
+  "iron": 0,
+  "pitch": 0,
+  "gold": 50
+ },
+ {
+  "type": 15,
+  "name": "BT_ARMOURER",
+  "wood": 20,
+  "stone": 12,
+  "iron": 6,
+  "pitch": 0,
+  "gold": 0
+ },
+ {
+  "type": 16,
+  "name": "BT_TANNER",
+  "wood": 15,
+  "stone": 3,
+  "iron": 0,
+  "pitch": 0,
+  "gold": 75
+ },
+ {
+  "type": 17,
+  "name": "BT_BAKERY",
+  "wood": 10,
+  "stone": 3,
+  "iron": 0,
+  "pitch": 0,
+  "gold": 0
+ },
+ {
+  "type": 18,
+  "name": "BT_BREWERY",
+  "wood": 16,
+  "stone": 0,
+  "iron": 0,
+  "pitch": 0,
+  "gold": 0
+ },
+ {
+  "type": 19,
+  "name": "BT_GRANARY",
+  "wood": 5,
+  "stone": 0,
+  "iron": 0,
+  "pitch": 0,
+  "gold": 0
+ },
+ {
+  "type": 20,
+  "name": "BT_QUARRY",
+  "wood": 25,
+  "stone": 0,
+  "iron": 0,
+  "pitch": 0,
+  "gold": 0
+ },
+ {
+  "type": 22,
+  "name": "BT_INN",
+  "wood": 16,
+  "stone": 12,
+  "iron": 0,
+  "pitch": 0,
+  "gold": 50
+ },
+ {
+  "type": 23,
+  "name": "BT_APOTHECARY",
+  "wood": 30,
+  "stone": 0,
+  "iron": 0,
+  "pitch": 0,
+  "gold": 100
+ },
+ {
+  "type": 24,
+  "name": "BT_ENGINEERSGUILD",
+  "wood": 10,
+  "stone": 0,
+  "iron": 0,
+  "pitch": 0,
+  "gold": 50
+ },
+ {
+  "type": 25,
+  "name": "BT_TUNNELERSGUILD",
+  "wood": 10,
+  "stone": 0,
+  "iron": 0,
+  "pitch": 0,
+  "gold": 30
+ },
+ {
+  "type": 27,
+  "name": "BT_WELL",
+  "wood": 0,
+  "stone": 3,
+  "iron": 0,
+  "pitch": 0,
+  "gold": 0
+ },
+ {
+  "type": 28,
+  "name": "BT_OILSMELTER",
+  "wood": 0,
+  "stone": 0,
+  "iron": 8,
+  "pitch": 0,
+  "gold": 100
+ },
+ {
+  "type": 29,
+  "name": "BT_SIEGETENT",
+  "wood": 10,
+  "stone": 0,
+  "iron": 0,
+  "pitch": 0,
+  "gold": 0
+ },
+ {
+  "type": 30,
+  "name": "BT_WHEATFARM",
+  "wood": 13,
+  "stone": 0,
+  "iron": 0,
+  "pitch": 0,
+  "gold": 15
+ },
+ {
+  "type": 31,
+  "name": "BT_HOPFARM",
+  "wood": 10,
+  "stone": 0,
+  "iron": 0,
+  "pitch": 0,
+  "gold": 35
+ },
+ {
+  "type": 32,
+  "name": "BT_APPLEFARM",
+  "wood": 3,
+  "stone": 0,
+  "iron": 0,
+  "pitch": 0,
+  "gold": 15
+ },
+ {
+  "type": 33,
+  "name": "BT_DAIRYFARM",
+  "wood": 7,
+  "stone": 0,
+  "iron": 0,
+  "pitch": 0,
+  "gold": 15
+ },
+ {
+  "type": 34,
+  "name": "BT_MILL",
+  "wood": 18,
+  "stone": 0,
+  "iron": 0,
+  "pitch": 0,
+  "gold": 0
+ },
+ {
+  "type": 35,
+  "name": "BT_STABLES",
+  "wood": 50,
+  "stone": 25,
+  "iron": 0,
+  "pitch": 0,
+  "gold": 500
+ },
+ {
+  "type": 36,
+  "name": "BT_CHAPEL",
+  "wood": 0,
+  "stone": 10,
+  "iron": 0,
+  "pitch": 0,
+  "gold": 75
+ },
+ {
+  "type": 37,
+  "name": "BT_CHURCH",
+  "wood": 0,
+  "stone": 25,
+  "iron": 0,
+  "pitch": 0,
+  "gold": 150
+ },
+ {
+  "type": 38,
+  "name": "BT_CATHEDRAL",
+  "wood": 0,
+  "stone": 50,
+  "iron": 0,
+  "pitch": 0,
+  "gold": 500
+ },
+ {
+  "type": 45,
+  "name": "BT_GATEHOUSELARGE",
+  "wood": 0,
+  "stone": 25,
+  "iron": 0,
+  "pitch": 0,
+  "gold": 0
+ },
+ {
+  "type": 46,
+  "name": "BT_GATEHOUSESMALL",
+  "wood": 0,
+  "stone": 15,
+  "iron": 0,
+  "pitch": 0,
+  "gold": 0
+ },
+ {
+  "type": 47,
+  "name": "BT_WOODGATE1",
+  "wood": 10,
+  "stone": 0,
+  "iron": 0,
+  "pitch": 0,
+  "gold": 0
+ },
+ {
+  "type": 49,
+  "name": "BT_DRAWBRIDGE",
+  "wood": 10,
+  "stone": 0,
+  "iron": 0,
+  "pitch": 0,
+  "gold": 0
+ },
+ {
+  "type": 54,
+  "name": "BT_FIREBALLISTA",
+  "wood": 0,
+  "stone": 0,
+  "iron": 0,
+  "pitch": 5,
+  "gold": 100
+ },
+ {
+  "type": 62,
+  "name": "BT_GALLOWS",
+  "wood": 0,
+  "stone": 0,
+  "iron": 0,
+  "pitch": 0,
+  "gold": 40
+ },
+ {
+  "type": 63,
+  "name": "BT_STOCKS",
+  "wood": 0,
+  "stone": 0,
+  "iron": 0,
+  "pitch": 0,
+  "gold": 40
+ },
+ {
+  "type": 64,
+  "name": "BT_WITCHHOIST",
+  "wood": 0,
+  "stone": 0,
+  "iron": 0,
+  "pitch": 0,
+  "gold": 40
+ },
+ {
+  "type": 65,
+  "name": "BT_MAYPOLE",
+  "wood": 0,
+  "stone": 0,
+  "iron": 0,
+  "pitch": 0,
+  "gold": 30
+ },
+ {
+  "type": 66,
+  "name": "BT_GARDEN",
+  "wood": 0,
+  "stone": 0,
+  "iron": 0,
+  "pitch": 0,
+  "gold": 30
+ },
+ {
+  "type": 67,
+  "name": "BT_KILLINGPIT",
+  "wood": 4,
+  "stone": 0,
+  "iron": 0,
+  "pitch": 0,
+  "gold": 0
+ },
+ {
+  "type": 68,
+  "name": "BT_PITCHDITCH",
+  "wood": 0,
+  "stone": 0,
+  "iron": 0,
+  "pitch": 1,
+  "gold": 0
+ },
+ {
+  "type": 70,
+  "name": "BT_WATERPOT",
+  "wood": 0,
+  "stone": 0,
+  "iron": 0,
+  "pitch": 0,
+  "gold": 60
+ },
+ {
+  "type": 74,
+  "name": "BT_TOWER1",
+  "wood": 0,
+  "stone": 12,
+  "iron": 0,
+  "pitch": 0,
+  "gold": 0
+ },
+ {
+  "type": 75,
+  "name": "BT_TOWER2",
+  "wood": 0,
+  "stone": 10,
+  "iron": 0,
+  "pitch": 0,
+  "gold": 0
+ },
+ {
+  "type": 76,
+  "name": "BT_TOWER3",
+  "wood": 0,
+  "stone": 16,
+  "iron": 0,
+  "pitch": 0,
+  "gold": 0
+ },
+ {
+  "type": 77,
+  "name": "BT_TOWER4",
+  "wood": 0,
+  "stone": 35,
+  "iron": 0,
+  "pitch": 0,
+  "gold": 0
+ },
+ {
+  "type": 78,
+  "name": "BT_TOWER5",
+  "wood": 0,
+  "stone": 50,
+  "iron": 0,
+  "pitch": 0,
+  "gold": 0
+ },
+ {
+  "type": 80,
+  "name": "BT_CATAPULT",
+  "wood": 0,
+  "stone": 10,
+  "iron": 0,
+  "pitch": 0,
+  "gold": 150
+ },
+ {
+  "type": 81,
+  "name": "BT_TREBUCHET",
+  "wood": 0,
+  "stone": 10,
+  "iron": 0,
+  "pitch": 0,
+  "gold": 200
+ },
+ {
+  "type": 82,
+  "name": "BT_BATTERINGRAM",
+  "wood": 30,
+  "stone": 0,
+  "iron": 0,
+  "pitch": 0,
+  "gold": 0
+ },
+ {
+  "type": 83,
+  "name": "BT_SIEGETOWER",
+  "wood": 20,
+  "stone": 0,
+  "iron": 1,
+  "pitch": 0,
+  "gold": 0
+ },
+ {
+  "type": 84,
+  "name": "BT_SHIELD",
+  "wood": 3,
+  "stone": 0,
+  "iron": 0,
+  "pitch": 0,
+  "gold": 0
+ },
+ {
+  "type": 86,
+  "name": "BT_MANGONEL",
+  "wood": 0,
+  "stone": 0,
+  "iron": 0,
+  "pitch": 0,
+  "gold": 80
+ },
+ {
+  "type": 87,
+  "name": "BT_BALLISTA",
+  "wood": 0,
+  "stone": 0,
+  "iron": 0,
+  "pitch": 0,
+  "gold": 80
+ },
+ {
+  "type": 91,
+  "name": "BT_CESSPIT",
+  "wood": 0,
+  "stone": 0,
+  "iron": 0,
+  "pitch": 0,
+  "gold": 30
+ },
+ {
+  "type": 92,
+  "name": "BT_BURNINGSTAKE",
+  "wood": 0,
+  "stone": 0,
+  "iron": 0,
+  "pitch": 0,
+  "gold": 40
+ },
+ {
+  "type": 93,
+  "name": "BT_GIBBET",
+  "wood": 0,
+  "stone": 0,
+  "iron": 0,
+  "pitch": 0,
+  "gold": 40
+ },
+ {
+  "type": 94,
+  "name": "BT_DUNGEON",
+  "wood": 0,
+  "stone": 0,
+  "iron": 0,
+  "pitch": 0,
+  "gold": 30
+ },
+ {
+  "type": 95,
+  "name": "BT_STRETCHINGRACK",
+  "wood": 0,
+  "stone": 0,
+  "iron": 0,
+  "pitch": 0,
+  "gold": 30
+ },
+ {
+  "type": 96,
+  "name": "BT_RACKFLOGGING",
+  "wood": 0,
+  "stone": 0,
+  "iron": 0,
+  "pitch": 0,
+  "gold": 50
+ },
+ {
+  "type": 97,
+  "name": "BT_CHOPPINGBLOCK",
+  "wood": 0,
+  "stone": 0,
+  "iron": 0,
+  "pitch": 0,
+  "gold": 40
+ },
+ {
+  "type": 98,
+  "name": "BT_DUNKINGSTOOL",
+  "wood": 0,
+  "stone": 0,
+  "iron": 0,
+  "pitch": 0,
+  "gold": 40
+ },
+ {
+  "type": 99,
+  "name": "BT_DOGCAGE",
+  "wood": 5,
+  "stone": 0,
+  "iron": 0,
+  "pitch": 0,
+  "gold": 75
+ },
+ {
+  "type": 100,
+  "name": "BT_STATUE",
+  "wood": 0,
+  "stone": 0,
+  "iron": 0,
+  "pitch": 0,
+  "gold": 40
+ },
+ {
+  "type": 101,
+  "name": "BT_SHRINE",
+  "wood": 0,
+  "stone": 0,
+  "iron": 0,
+  "pitch": 0,
+  "gold": 40
+ },
+ {
+  "type": 102,
+  "name": "BT_BEEHIVE",
+  "wood": 0,
+  "stone": 0,
+  "iron": 0,
+  "pitch": 0,
+  "gold": 30
+ },
+ {
+  "type": 103,
+  "name": "BT_DANCINGBEAR",
+  "wood": 0,
+  "stone": 0,
+  "iron": 0,
+  "pitch": 0,
+  "gold": 30
+ },
+ {
+  "type": 105,
+  "name": "BT_BEARCAVE",
+  "wood": 0,
+  "stone": 0,
+  "iron": 0,
+  "pitch": 0,
+  "gold": 30
+ }
+]
