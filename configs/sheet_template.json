@@ -1,0 +1,6 @@
+{
+  "_source": "Grundgesetz P1.21/P1.22/P1.26: every sheet for Daniel is built from the portal's BERICHT-VORLAGE.html and checked with blatt-pruefen.py. Daniel 29.11.2026 19:00: \"Deine ampelvorlage ist komplett random und entspricht nicht der vorlage aus dem grundgesetzt im portal bitte fixen\".",
+  "portal_repo": "~/Projekte/dd-portal-2026",
+  "template": "tools/master/vorlage/BERICHT-VORLAGE.html",
+  "checker": "tools/master/blatt-pruefen.py"
+}

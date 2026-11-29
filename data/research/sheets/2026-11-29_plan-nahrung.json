@@ -1,0 +1,63 @@
+{
+ "out": "~/Documents/DD-Berichte/SAI/SAI_2026-11-29_plan-nahrung.html",
+ "kennung": "SAI",
+ "bereich": "SamurAI",
+ "datum": "29.11.2026 19:02",
+ "titel": "Testbeispiel grüne Karte + Nahrung planen",
+ "aufgabe": "Testbeispiel „grüne Karte und Nahrung“ für das Selbstlernen vorbesprechen; deine Antworten aus der Vorbesprechung (18:59) eingearbeitet.",
+ "speicher": "sai-plan-nahrung-2026-11-29",
+ "ergebnis": "Deine Antworten sind übernommen. Der Weg zur grünen Karte steht im Original fest (Spielbefehl 21). Deine Frage zum Startzähler ist aus dem Original beantwortet, zwei Punkte sind dort offen geblieben. Gebaut ist nichts, kein Spiel gestartet.",
+ "projekt": "Selfaware-AI #367",
+ "sitzung": "SAI",
+ "personen": "dfl",
+ "auftragsdatei": "– (Chat, 29.11.2026 18:18 und 18:59)",
+ "schlagwort": "nahrung",
+ "frage": {
+  "text": "Zu F3 hast du geschrieben: „wir schauen uns an wie viel eben eine bestimmte anzahl an Plantagen kostet und rechnen dann hoch“. Wie viele Plantagen, und welche Art? Davon hängt der ganze Startvorrat ab.",
+  "rat": "Nur Apfelplantagen als Maß, denn laut Kostentabelle des Spiels ist sie die billigste Nahrungsquelle (Eintrag 32: 3 Holz, 15 Gold; Milchfarm 7 Holz + 15 Gold, Weizenfarm 13 Holz + 15 Gold plus Mühle und Bäcker, Jäger 3 Holz + 60 Gold). Die Anzahl nennst du. Ohne Angabe würde ich mit 10 rechnen; die Zahl ist nur rund gewählt, nicht gemessen."
+ },
+ "punkte": [
+  {
+   "titel": "Deine Antworten aus der Vorbesprechung",
+   "hint": "Wortlaut aus deiner Rückmeldung von 18:59.",
+   "html": "<p><b>Karte:</b> „wie gesagt du machst einfach eine karte die nur grünes land hat“. <b>Start:</b> „wie viel eben eine bestimmte anzahl an Plantagen kostet und rechnen dann hoch. Die KI darf auch gerne den Markt nutzten um sich mehr plantagen zu kaufen.“ <b>Erlaubt:</b> „ja genau“ (alles außer Militär, kein Gegner). <b>Zeit:</b> „Kp ich habe niemals 30k genannt das war nur ein beispiel wir können auch einfach sagen nach dem start 2 ingame jahre“. Du hast recht: Die 30k stammten aus deinem Beispiel, nicht als Vorgabe. <b>Vergleich:</b> „Ich würde mich überhaupt nicht vergleichen mit irgendwas es geht hier nur um die werte“. Damit fallen alle Vergleichsläufe weg. Zur Messgröße (F1) hast du nichts geschrieben; sie steht unten als eigener Punkt.</p>",
+   "rat": "So übernehmen; jeder weitere Schritt richtet sich nach diesen fünf Antworten."
+  },
+  {
+   "titel": "Deine Frage: Was heißt „Glück mit dem Startzähler“, und ist der zufällig?",
+   "hint": "Gelesen im Original: placeAppleTree 0x004F3560, createTree 0x004F1CE0, Baum-Takt 0x004F3960 (spiel_090.txt).",
+   "html": "<p>Jeder Apfelbaum einer Plantage bekommt beim Anlegen einen Startzähler zwischen 0 und 31 (<code>stageTracker = rng1 &amp; 0x1f</code>). Er legt fest, wie weit der Baum in seinem Reifen schon ist. „Glück“ meinte: Stehen zufällig viele Bäume kurz vor der Ernte, gibt es am Anfang mehr Äpfel, ohne dass die Bauweise besser war.</p><p><b>Zufällig ist er nicht beim Bauen gewürfelt.</b> <code>rng1</code> kommt aus der Zufallsebene des Feldes, auf dem der Baum steht (<code>RandomLayer[Feld] &amp; 0x7ff</code>). Dieselbe Plantage auf demselben Feld bekommt also denselben Startzähler, solange diese Ebene gleich bleibt. <b>Offen:</b> Wer die Zufallsebene füllt (fest mit der Karte oder neu in jedem Spiel), steht nicht im Dekompilat; es gibt dort keine Schreibstelle. Auch was der Apfelbaum danach mit dem Zähler macht, habe ich nicht gelesen. Der allgemeine Baum-Takt schließt die Baumarten 5 bis 0x13 aus, Apfelbäume laufen über ihre eigene Funktion.</p>",
+   "rat": "Einmal messen statt raten: dieselbe Plantage an dieselbe Stelle in zwei frisch geladenen Spielen setzen und die Startzähler ihrer Bäume vergleichen (Schritt 3 unten)."
+  },
+  {
+   "titel": "„2 Spieljahre“: am Jahreszähler des Spiels festmachen",
+   "hint": "Gelesen in updateDateAndTime (Original) und gemessen am 29.08.2026 (docs/research/Wissensstand.md: Tag 50, Woche 200, Monat 800 Takte).",
+   "html": "<p>Eine Woche dauert 200 Takte und ein Monat 4 Wochen, also 800 Takte. Ein Jahr wechselt laut Original aber erst, wenn der Monatszähler über 12 steigt (<code>if (12 &lt; month)</code>, danach <code>month = 0</code>). Ob ein Jahr damit 12 oder 13 Monate hat (9.600 oder 10.400 Takte), hängt davon ab, ob die Monate bei 0 oder 1 beginnen; das habe ich nicht nachgelesen. Außerdem zählen die Wochen erst, wenn Burg und Kornspeicher stehen.</p>",
+   "rat": "Den Lauf beenden, wenn der Jahreszähler des Spiels zweimal gewechselt hat, und die Takte dabei mitschreiben. So gilt deine Vorgabe genau, ohne dass ich eine Länge festlege."
+  },
+  {
+   "titel": "Grüne Karte: über den Bodenbefehl des Editors",
+   "hint": "Gelesen: ClickSetTerrain 0x004813C0 (Befehl 21 in data/research/befehlstabelle.txt), Bauprüfung 0x005037B0.",
+   "html": "<p>Der Landschaftseditor setzt Boden mit Spielbefehl 21 <code>ClickSetTerrain</code>: x, y, Pinselgröße und zwei Bodenwerte (<code>setTerrain</code>). Diesen Befehl kann ich wie Mauer (25) oder Radieren (41) schicken. Eine Farm braucht auf jedem Feld fruchtbaren Boden; die Bauprüfung zählt dafür das Gras-Bit 0x10, dichtes Gestrüpp und Gestrüpp. Welcher Bodenwert das Gras-Bit setzt, ist nicht gemessen; im Dekompilat stehen nur Namen wie <code>L2_OASIS_GRASS</code>, ohne Zahl.</p>",
+   "rat": "Neue Editor-Karte und jedes Feld mit Befehl 21 auf Gras setzen. Belegen, indem ich die Felder mit Gras-Bit zähle: Es müssen alle sein. Als Gegenprobe bleibt ein Streifen Sand, dann muss die Zahl um genau diesen Streifen kleiner sein. Dazu eine Apfelplantage auf dem originalen Weg setzen."
+  },
+  {
+   "titel": "Startvorrat = Kosten von N Plantagen",
+   "hint": "Kostentabelle aus dem laufenden Spiel (data/research/siegethat_kosten_20261129/building_costs_memory.json).",
+   "html": "<p>Laut Tabelle kostet eine Apfelplantage 3 Holz und 15 Gold. Die Spalte Gold habe ich heute nur in Siege That bestätigt (dein Bild 17:24: Obstgarten 15 Gold). Ob das normale Spiel das Gold auch abzieht, ist nicht gemessen; die Werte gelten für diese Team-Liga-Instanz. Dazu kommen Gebäude, ohne die keine Plantage arbeitet: Kornspeicher (5 Holz) und Hütten für Bauern (5 Holz). Wie viele Bauern N Plantagen brauchen, zeigt erst der Lauf.</p>",
+   "rat": "Vor dem eigentlichen Test einmal auf der grünen Karte je eine Apfelplantage, einen Kornspeicher und eine Hütte im Burgenbau-Modus bauen (der zieht Kosten ab) und Holz und Gold vorher und nachher lesen. Erst dann rechne ich N hoch."
+  },
+  {
+   "titel": "Messgröße: was als „Nahrung“ gezählt wird",
+   "hint": "Gelesen: finalFoodProduced, +1 je abgeliefertem Stück in UpdateAppleFarmer, UpdateDairyFarmer, UpdateHunter, UpdateBaker.",
+   "html": "<p>Dazu hast du nichts geschrieben. Das Spiel zählt selbst je Spieler alles, was im Kornspeicher ankommt (Apfel, Käse, Fleisch, Brot); gekaufte Nahrung zählt dort nicht mit. Was am Ende noch auf dem Rücken eines Bauern liegt, fehlt in dieser Zahl.</p>",
+   "rat": "Hauptwert ist der Spielzähler <code>finalFoodProduced</code>. Daneben schreibe ich je Art den Warenzähler und den Vorrat im Kornspeicher mit, als Gegenprobe."
+  },
+  {
+   "titel": "Reihenfolge der Schritte",
+   "hint": "Jeder Schritt läuft erst nach deinem Ja; vorher sage ich an, was ich erwarte.",
+   "html": "<ol><li><b>Grüne Karte</b> wie in Punkt 4, mit Zählung und Gegenprobe.</li><li><b>Kosten</b> wie in Punkt 5.</li><li><b>Startzähler:</b> dieselbe Plantage zweimal an dieselbe Stelle, in zwei frisch geladenen Spielen, Startzähler vergleichen.</li><li><b>Dauer:</b> ein Lauf bis zwei Jahreswechsel, ohne KI, nur um Takte und Minuten zu messen.</li><li><b>Danach</b> das eigentliche Selbstlernen: Dafür schreibe ich einen eigenen Plan, wenn 1 bis 4 stehen.</li></ol>",
+   "rat": "In dieser Reihenfolge, Schritt 1 zuerst; ohne grüne Karte hängt alles andere in der Luft."
+  }
+ ]
+}
