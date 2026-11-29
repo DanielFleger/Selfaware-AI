@@ -1,0 +1,10 @@
+Editor offen (Ansicht 12), Zeit laeuft (Tick 13 -> 17); Weg: Eigene Szenarien=44, Kartentyp=18, Kartengroesse=31, Karteneigenschaften=17, Landschaftseditor=12, Ansicht als Spieler 1
+Ansicht 14 {'gold': 0, 'stone': 0, 'start_stone': 0, 'start_gold': 0, 'partial_stone': 0, 'game_mode_2': 6}
+{"build": "hovel (Huette)", "new": [[10, 1]], "budget_stone": [1000, 1000], "budget_gold": [1500, 1500], "gold": [0, 0]}
+{"build": "woodcutter", "new": [[11, 3]], "budget_stone": [1000, 1000], "budget_gold": [1500, 1500], "gold": [0, 0]}
+{"build": "square tower", "new": [[12, 77, 220, 210]], "stone": [1000, 965], "gold": [1500, 1500]}
+{"mangonel_at": [220, 210], "new": [], "gold": [1500, 1500], "stone": [965, 965]}
+{"mangonel_at": [221, 211], "new": [], "gold": [1500, 1500], "stone": [965, 965]}
+{"mangonel_at": [222, 212], "new": [], "gold": [1500, 1500], "stone": [965, 965]}
+{"mangonel_at": [223, 213], "new": [], "gold": [1500, 1500], "stone": [965, 965]}
+{"mangonel_at": [221, 212], "new": [], "gold": [1500, 1500], "stone": [965, 965]}

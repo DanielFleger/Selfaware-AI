@@ -54,13 +54,13 @@ td.z{text-align:right;font-variant-numeric:tabular-nums}tr:hover td{background:v
     out = ["<!doctype html><html lang='de'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'>",
            "<title>Siege That Kosten</title><style>%s</style></head><body><main>" % css,
            "<h1>Siege That – was kostet was</h1>",
-           "<div class='kopf'>SAI · #367 · Erstellt 29.11.2026 17:54, Stand 18:02 (Berlin) · Team-Liga-Instanz · Kostentabelle aus dem laufenden Spiel gelesen</div>",
+           "<div class='kopf'>SAI · #367 · Erstellt 29.11.2026 17:54, Stand 18:01 (Berlin) · Team-Liga-Instanz · Kostentabelle aus dem laufenden Spiel gelesen</div>",
            "<h2>Wie Siege That rechnet</h2><div class='karte'>",
            "<b>Es gibt nur zwei Währungen: Stein und Gold</b>, beide als Budget („Verfügbare Güter“), nicht im Lager. Das Baumenü fragt "
            "<code>getBuildingCost</code> nur nach Stein und Gold; Holz, Pech und Eisen setzt es auf 0 (0x004F4F60). "
            "Darum sind die Preise hier andere als im normalen Spiel: Ein Gebäude, das normal nur Holz kostet, hat in Siege That keinen Holzpreis.<br>"
            "<b>Gemessen heute:</b> Mauer 1 Stein je Feld (normal ½), Radieren gibt 1 Stein ins Budget zurück, Feuerkorb 5 Gold. "
-           "<b>Nicht gemessen:</b> ob ein Gebäude mit Preis 0 / 0 in Siege That wirklich kostenlos gebaut wird.</div>",
+           "<b>Gemessen 18:00–18:01:</b> Hütte und Holzfällerhütte (Tabelle 0 Stein / 0 Gold) wurden in Siege That gebaut, das Budget blieb unverändert – kostenlos; viereckiger Turm 35 Stein aus dem Budget. Mange auf dem Turm: auf 5 Turmfeldern mit dem Baubefehl versucht, nie gesetzt (Weg für Turmgeräte noch nicht nachgelesen). <b>Nicht geklärt:</b> welche Gebäude das Siege-That-Menü anbietet – im Original noch nicht gefunden, wo das festgelegt wird; die Hütte ließ sich per Befehl trotzdem bauen.</div>",
            "<h2>Einheiten und Kleinkram (feste Preise im Code)</h2><div class='karte tab'><table><tr><th>Was</th><th>Codename</th><th>Gold</th></tr>"]
     for code, name, gold in FIXED:
         out.append("<tr><td>%s</td><td><code>%s</code></td><td class='z'>%d</td></tr>" % (html.escape(name) or '–', code, gold))
