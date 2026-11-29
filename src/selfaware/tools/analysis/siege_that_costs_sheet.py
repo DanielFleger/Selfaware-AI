@@ -17,20 +17,23 @@ import sys
 
 # getBuildingCost 0x0040C5F0: fixed gold prices in Siege That (units and small things)
 FIXED = [
-    ("M_MAPPER_PEOPLE_ARCHERS", "Bogenschützen", 12), ("M_MAPPER_PEOPLE_SPEARMEN", "Speerträger", 8),
-    ("M_MAPPER_PEOPLE_PIKEMEN", "Pikeniere", 20), ("M_MAPPER_PEOPLE_MACEMEN", "Streitkolbenkämpfer", 20),
-    ("M_MAPPER_PEOPLE_XBOWMEN", "Armbrustschützen", 20), ("M_MAPPER_PEOPLE_TUNNELERS", "Tunnelgräber", 20),
+    # German names: only from cr.tex (troop list "Lanzenträger ... Ritter", siege list "Mange, Katapult, Tribok,
+    # Belagerungsturm, Sturmbock, Tragbarer Schild"; matched by list order). "" = word not found in cr.tex (Daniel 17:57)
+    ("M_MAPPER_PEOPLE_ARCHERS", "Bogenschütze", 12), ("M_MAPPER_PEOPLE_SPEARMEN", "Lanzenträger", 8),
+    ("M_MAPPER_PEOPLE_PIKEMEN", "Pikenier", 20), ("M_MAPPER_PEOPLE_MACEMEN", "Streitkolbenkämpfer", 20),
+    ("M_MAPPER_PEOPLE_XBOWMEN", "Armbrustschütze", 20), ("M_MAPPER_PEOPLE_TUNNELERS", "Tunnelgräber", 20),
     ("M_MAPPER_PEOPLE_SWORDSMEN", "Schwertkämpfer", 40), ("M_MAPPER_PEOPLE_KNIGHTS", "Ritter", 40),
-    ("M_MAPPER_PEOPLE_LADDERMEN", "Leiterträger", 1), ("M_MAPPER_PEOPLE_ENGINEERS", "Ingenieure", 30),
+    ("M_MAPPER_PEOPLE_LADDERMEN", "Leiterträger", 1), ("M_MAPPER_PEOPLE_ENGINEERS", "", 30),
     ("M_MAPPER_PEOPLE_MONKS", "Mönche", 10), ("M_MAPPER_MOAT", "Burggraben (je Feld)", 1),
-    ("M_MAPPER_PITCH_DITCH", "Pechgraben (je Feld)", 2), ("M_MAPPER_KILLING_PIT", "Fallgrube", 5),
-    ("M_MAPPER_BRAZIER", "Feuerkorb", 5),
+    ("M_MAPPER_PITCH_DITCH", "Pechgraben (je Feld)", 2), ("M_MAPPER_KILLING_PIT", "", 5),
+    ("M_MAPPER_BRAZIER", "", 5),
 ]
-# same function: these read the gold column of the table (two entries look swapped, says the comment in the original)
-FROM_TABLE = [("M_MAPPER_PEOPLE_CATAPULTS", "Katapult", 80), ("M_MAPPER_PEOPLE_TREBUCHETS", "Trebuchet", 81),
-              ("M_MAPPER_MANGONEL", "Mangonel", 86), ("M_MAPPER_BALLISTA", "Ballista", 87),
-              ("M_MAPPER_PEOPLE_PORTABLE_SHIELDS", "Schutzschild", 84), ("M_MAPPER_PEOPLE_SIEGE_TOWERS", "Belagerungsturm", 82),
-              ("M_MAPPER_PEOPLE_BATTERING_RAMS", "Rammbock", 83), ("M_MAPPER_PEOPLE_ARAB_BALLISTA", "Feuerballista", 54)]
+# same function: these read the gold column of the table; checked in the exe's jump table 18:00 (ram reads entry 83,
+# siege tower 82)
+FROM_TABLE = [("M_MAPPER_PEOPLE_CATAPULTS", "Katapult", 80), ("M_MAPPER_PEOPLE_TREBUCHETS", "Tribok", 81),
+              ("M_MAPPER_MANGONEL", "Mange", 86), ("M_MAPPER_BALLISTA", "Balliste", 87),
+              ("M_MAPPER_PEOPLE_PORTABLE_SHIELDS", "Tragbarer Schild", 84), ("M_MAPPER_PEOPLE_SIEGE_TOWERS", "Belagerungsturm", 82),
+              ("M_MAPPER_PEOPLE_BATTERING_RAMS", "Sturmbock", 83), ("M_MAPPER_PEOPLE_ARAB_BALLISTA", "", 54)]
 # checked in the game today (screenshot Daniel 17:24, Lauf 2 17:47, Lauf 4 17:27)
 SEEN = {7: "dein Bild 17:24: 60 Gold", 30: "dein Bild: 15 Gold", 31: "dein Bild: 35 Gold", 32: "dein Bild: 15 Gold",
         33: "dein Bild: 15 Gold", 80: "Lauf 2: Zelt kostete 150 Gold + 10 Stein (normales Spiel)",
@@ -51,7 +54,7 @@ td.z{text-align:right;font-variant-numeric:tabular-nums}tr:hover td{background:v
     out = ["<!doctype html><html lang='de'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'>",
            "<title>Siege That Kosten</title><style>%s</style></head><body><main>" % css,
            "<h1>Siege That – was kostet was</h1>",
-           "<div class='kopf'>SAI · #367 · Erstellt 29.11.2026 17:54 (Berlin) · Team-Liga-Instanz · Kostentabelle aus dem laufenden Spiel gelesen</div>",
+           "<div class='kopf'>SAI · #367 · Erstellt 29.11.2026 17:54, Stand 18:02 (Berlin) · Team-Liga-Instanz · Kostentabelle aus dem laufenden Spiel gelesen</div>",
            "<h2>Wie Siege That rechnet</h2><div class='karte'>",
            "<b>Es gibt nur zwei Währungen: Stein und Gold</b>, beide als Budget („Verfügbare Güter“), nicht im Lager. Das Baumenü fragt "
            "<code>getBuildingCost</code> nur nach Stein und Gold; Holz, Pech und Eisen setzt es auf 0 (0x004F4F60). "
@@ -60,12 +63,16 @@ td.z{text-align:right;font-variant-numeric:tabular-nums}tr:hover td{background:v
            "<b>Nicht gemessen:</b> ob ein Gebäude mit Preis 0 / 0 in Siege That wirklich kostenlos gebaut wird.</div>",
            "<h2>Einheiten und Kleinkram (feste Preise im Code)</h2><div class='karte tab'><table><tr><th>Was</th><th>Codename</th><th>Gold</th></tr>"]
     for code, name, gold in FIXED:
-        out.append("<tr><td>%s</td><td><code>%s</code></td><td class='z'>%d</td></tr>" % (html.escape(name), code, gold))
+        out.append("<tr><td>%s</td><td><code>%s</code></td><td class='z'>%d</td></tr>" % (html.escape(name) or '–', code, gold))
     for code, name, t in FROM_TABLE:
         r = by_type.get(t, {})
-        out.append("<tr><td>%s</td><td><code>%s</code></td><td class='z'>%s</td></tr>" % (html.escape(name), code, r.get("gold", 0)))
-    out.append("</table><small>Die deutschen Namen der Einheiten sind die üblichen Spielnamen, nicht aus der Textdatei des Spiels geprüft. "
-               "Belagerungsturm und Rammbock lesen laut Kommentar im Original vermutlich vertauschte Einträge.</small></div>")
+        out.append("<tr><td>%s</td><td><code>%s</code></td><td class='z'>%s</td></tr>" % (html.escape(name) or '–', code, r.get("gold", 0)))
+    out.append("</table><small><b>Preise im Maschinencode der exe geprüft</b> (Sprungtabelle von getBuildingCost 0x0040C5F0, "
+               "29.11. 18:00): alle festen Preise wie oben; Sturmbock liest Tabelleneintrag 83, Belagerungsturm 82, Tragbarer Schild "
+               "84 – alle drei haben in dieser Instanz 0 Gold. <b>Namen nur aus der Textdatei des Spiels</b> (cr.tex: Truppenliste "
+               "„Lanzenträger … Ritter“, Belagerungsliste „Mange, Katapult, Tribok, Belagerungsturm, Sturmbock, Tragbarer Schild“; "
+               "zugeordnet über die Reihenfolge dieser Listen). – = in cr.tex nicht gefunden (gesucht nach Ingenieur, Fallgrube, "
+               "Feuerkorb, Kohlebecken); dort steht nur der Codename.</small></div>")
     out.append("<h2>Gebäude (Kostentabelle des Spiels)</h2><div class='karte'><input id='suche' placeholder='Suchen …'>"
                "<div class='tab'><table id='geb'><tr><th>Nr</th><th>Gebäude</th><th>Siege That: Stein</th><th>Siege That: Gold</th>"
                "<th>normal: Holz / Stein / Eisen / Pech / Gold</th><th>geprüft</th></tr>")
