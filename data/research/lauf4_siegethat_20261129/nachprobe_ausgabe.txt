@@ -1,0 +1,6 @@
+{"step": "kern_loaded", "answer": ["[selfaware-runtime]: KERN goods: refund detour already installed", "[selfaware-runtime]: KERN laden: geladen samurai_kern_180.dll, Version 180 (vorher: samurai_kern_179.dll Version 179)"]}
+{"step": "budget_set", "gold": 1000, "stone": 0, "start_stone": 1000, "start_gold": 1500, "partial_stone": 0, "game_mode_2": 6}
+{"step": "wall_4_tiles", "tiles": [{"height": 90, "building": 0}, {"height": 90, "building": 0}, {"height": 90, "building": 0}, {"height": 90, "building": 0}], "before": {"gold": 1000, "stone": 0, "start_stone": 1000, "start_gold": 1500, "partial_stone": 0, "game_mode_2": 6}, "after": {"gold": 1000,
+{"step": "brazier", "before": {"gold": 1000, "stone": 0, "start_stone": 996, "start_gold": 1500, "partial_stone": 0, "game_mode_2": 6}, "after": {"gold": 1000, "stone": 0, "start_stone": 996, "start_gold": 1500, "partial_stone": 0, "game_mode_2": 6}, "gold_used": 0, "budget_gold_used": 0}
+{"step": "erase_wall_tile", "tile_after": {"height": 0, "building": 0}, "before": {"gold": 1000, "stone": 0, "start_stone": 996, "start_gold": 1500, "partial_stone": 0, "game_mode_2": 6}, "after": {"gold": 1000, "stone": 0, "start_stone": 997, "start_gold": 1500, "partial_stone": 0, "game_mode_2": 6
+{"step": "ledger", "written_this_run": true, "ledger_tick": 475, "game_tick": 375}
