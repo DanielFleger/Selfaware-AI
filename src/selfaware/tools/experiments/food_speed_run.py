@@ -29,6 +29,11 @@ SP = 1
 TEMPO_TOP = 1000
 MONTH_TICKS = 800
 YEAR, MONTH = 0x0117CAB8, 0x0117CAB4
+# finalResults.finalFoodProduced[player] - the score. UpdateAppleFarmer, right after addResourceToStockpile (0x0055422F):
+# 'add [ecx*4 + 0x01A2722C], ebp' (bytes 01 2c 8d 2c 72 a2 01, read 29.11.2026 20:40); UpdateDairyFarmer holds the same address.
+# Measured: 252 after the 20:29 run (cross-check 252 + 20 start - 120 sold - 116 stock = 36 eaten, consumption rule ~38), 0 again
+# right after castle_builder_start.
+FOOD_PRODUCED = 0x01A2722C + 4 * SP
 APPLES = 13
 FOOD_CAP = 100
 GRANARY = ("granary", 80, (190, 336), 4)
@@ -102,12 +107,13 @@ def main(folder, row="7"):
         shc.senden([{"pause": False}], 2.0)  # time: cap only, returns on the receipt
         wait_for_hold(size)
         running += time.time() - t_run
-        r = shc.lesen([(YEAR, 1), (MONTH, 1)])
+        r = shc.lesen([(YEAR, 1), (MONTH, 1), (FOOD_PRODUCED, 1)])
         s = status()
         tick = shc.zustand()["tick"]
         own = [g["typ"] for g in W.buildings(SP) if g.get("besitzer") == SP]
-        note(step="month", tick=tick, year=r[YEAR][0], month=r[MONTH][0], popularity=s.get("beliebt"), people=s.get("leute"),
-             apples=s.get("apfel"), gold=s.get("gold"), farms=own.count(32), granaries=own.count(19), markets=own.count(26))
+        note(step="month", tick=tick, year=r[YEAR][0], month=r[MONTH][0], food_produced=r[FOOD_PRODUCED][0],
+             popularity=s.get("beliebt"), people=s.get("leute"), apples=s.get("apfel"), gold=s.get("gold"),
+             farms=own.count(32), granaries=own.count(19), markets=own.count(26))
         apples = int(s.get("apfel", 0))
         clicks, stock = 0, apples
         while stock > FOOD_CAP:
@@ -122,7 +128,8 @@ def main(folder, row="7"):
     total = time.time() - t0
     ticks = shc.zustand()["tick"] - tick0
     note(step="result", ticks=ticks, wall_s=round(total, 1), running_s=round(running, 1),
-         ticks_per_s_running=round(ticks / running, 1) if running else None, year0=year0)
+         ticks_per_s_running=round(ticks / running, 1) if running else None, year0=year0,
+         food_produced=shc.lesen([(FOOD_PRODUCED, 1)])[FOOD_PRODUCED][0])
     return 0
 
 
