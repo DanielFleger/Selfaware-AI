@@ -29,14 +29,16 @@ def test_model_reproduces_the_four_measured_runs():
 
 
 def test_neighbour_picking_is_what_makes_staggering_pay():
-    # selectClosestAppleTree takes any ripe tree within 30; without that rule (reach 0) staggering cannot beat all-at-once
-    old = M.REACH
-    try:
-        M.REACH = 1
-        assert M.simulate(PLANS["B"], 100) <= M.simulate(PLANS["A"], 100)
-    finally:
-        M.REACH = old
-    assert M.simulate(PLANS["B"], 100) > M.simulate(PLANS["A"], 100)
+    # selectClosestAppleTree takes any ripe tree within 30: two staggered farms side by side share their ripe windows, two
+    # staggered farms 48 tiles apart cannot - they only add up like two single farms
+    from selfaware.tools.analysis import food_series as S
+    t = S.tests()
+    one = M.simulate(t["one_farm"], 100)
+    apart = M.simulate(t["two_apart_half"], 100)
+    adjacent = M.simulate(t["two_adjacent_half"], 100)
+    assert one > 0
+    assert abs(apart - 2 * one) <= 3
+    assert adjacent >= 1.5 * apart
 
 
 def test_waiting_jump_keeps_the_registered_predictions():
