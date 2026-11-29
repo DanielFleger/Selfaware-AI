@@ -42,7 +42,8 @@ reports = {}
 calls = {}
 core = {
   readInteger = function(a) return memory[a] or 0 end,
-  readByte = function(a) return bytes[a] or 0x83 end,
+  readByte = function(a) return bytes[a] or 0 end,
+  readSmallInteger = function(a) return memory[a] or 0 end,
   detourCode = function(f, address, size) detours[#detours + 1] = {f = f, address = address, size = size} end,
   hookCode = function(f, address, argc, conv, size)
     hooks[#hooks + 1] = {f = f, address = address, argc = argc, conv = conv, size = size}
@@ -63,8 +64,11 @@ end
 def runtime():
     lua = lupa.LuaRuntime(unpack_returned_tuples=True)
     lua.execute(MOCK)
-    lua.execute("_install, _goodsReport, _installGold, state = strict_load(...)",
-                block() + "\nreturn goodsDetoursInstall, goodsReport, goldHooksInstall, SAI_GOODS_STATE")
+    lua.execute("_install, _goodsReport, _installGold, state, _installGiveback, _givebackReport, entry = strict_load(...)",
+                block() + "\nreturn goodsDetoursInstall, goodsReport, goldHooksInstall, SAI_GOODS_STATE, givebackDetourInstall,"
+                " givebackReport, ENTRY")
+    # the untouched game: the original entry bytes of the exe stand at every hooked address
+    lua.execute("for a, want in pairs(entry) do for i, b in ipairs(want) do bytes[a + i - 1] = b end end")
     return lua
 
 
@@ -93,12 +97,49 @@ def test_detours_sit_on_the_checked_entry_bytes_and_install_once():
     assert lua.eval("#detours") == 2
 
 
-def test_reload_finds_the_jump_and_installs_nothing():
+def test_reload_finds_the_hook_and_installs_nothing():
+    # Kern 179: UCP3 writes a CALL (0xE8) at the entry - measured 29.11.2026 at 0x0041C310 (e8 ab 04 d1 5a); the old check
+    # looked for 0xE9 and never saw it
     lua = runtime()
-    lua.execute("bytes[0x0041C310] = 0xE9; bytes[0x0045BF50] = 0xE9")
+    lua.execute("bytes[0x0041C310] = 0xE8; bytes[0x0045BF50] = 0xE8; bytes[0x00421D70] = 0xE8")
     assert "OFF until the game restarts" in lua.eval("_install()")
     assert "OFF until the game restarts" in lua.eval("_installGold()")
+    assert "OFF until the game restarts" in lua.eval("_installGiveback()")
     assert lua.eval("#detours") == 0 and lua.eval("#hooks") == 0
+
+
+def test_a_changed_byte_further_in_also_stops_the_hook():
+    lua = runtime()
+    lua.execute("bytes[0x00421D70 + 7] = 0x90")
+    assert "OFF" in lua.eval("_installGiveback()") and lua.eval("#detours") == 0
+
+
+def test_refund_detour_sits_on_eight_checked_bytes_and_installs_once():
+    lua = runtime()
+    assert lua.eval("_installGiveback()") == "refund detour installed (0x00421D70)"
+    assert (lua.eval("detours[1].address"), lua.eval("detours[1].size")) == (0x00421D70, 8)
+    assert list(lua.eval("entry[0x00421D70]").values()) == [0x83, 0xEC, 0x0C, 0x56, 0x8B, 0x74, 0x24, 0x1C]
+    assert lua.eval("_installGiveback()") == "refund detour already installed"
+    assert lua.eval("#detours") == 1
+
+
+def test_refund_detour_reads_the_erased_tile_only_for_the_eraser():
+    lua = runtime()
+    lua.execute("""
+        _installGiveback()
+        state.givebackSink = function(...) calls[#calls + 1] = {...} end
+        tile = 12345
+        memory[0x0191D768 + 0x7A850] = tile
+        bytes[0x01A93208 + 0x0029FA30 + tile] = 98; bytes[0x01A93208 + 0x002B3440 + tile] = 8
+        memory[0x01A93208 + 0x002029B0 + tile * 2] = 0
+        memory[4000] = 0x00482790; memory[4004] = -1; memory[4008] = 1; memory[4012] = 50
+        back = detours[1].f({ESP = 4000})
+        memory[5000] = 0x00482100; memory[5004] = 37; memory[5008] = 2; memory[5012] = 50
+        detours[1].f({ESP = 5000})
+    """)
+    assert lua.eval("back.ESP") == 4000
+    assert list(lua.eval("calls[1]").values()) == [0x00482790, -1, 1, 50, 90, 0]
+    assert list(lua.eval("calls[2]").values()) == [0x00482100, 37, 2, 50, -1, -1]
 
 
 def test_detour_reports_stack_values_and_returns_registers():
@@ -184,3 +225,5 @@ def test_core_exports_are_wired_in_kernladen():
     s = source()
     assert re.search(r'adresse\("samurai_goods_event"\)', s) and "core.exposeCode(ag, 6, 0)" in s
     assert re.search(r'adresse\("samurai_goods_gold"\)', s) and "core.exposeCode(agold, 3, 0)" in s
+    assert re.search(r'adresse\("samurai_goods_giveback"\)', s) and "core.exposeCode(agb, 6, 0)" in s
+    assert "JUMP" not in s                   # Kern 179: the 0xE9 check is gone everywhere

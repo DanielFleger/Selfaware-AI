@@ -853,8 +853,33 @@ local KERN_ORDNER = "ucp/modules/villagestudio-0.1.0/"
 -- twice, and the log says that the reasons stay off until the game restarts (the old hooks report to the old state).
 local GOODS_GAIN, GOODS_GAIN_SIZE = 0x0041C310, 5
 local GOODS_LOSS, GOODS_LOSS_SIZE = 0x0041BD70, 7
-local JUMP = 0xE9
-local SAI_GOODS_STATE = { installed = false, sink = nil, goldSink = nil, errors = 0, goldDepth = 0, goldInstalled = false }
+-- 29.11.2026 Kern 179: UCP3 detourCode and hookCode both write a CALL (0xE8) at the entry, never a JMP (0xE9) - measured in the
+-- running game (0x0041C310: e8 ab 04 d1 5a; Stronghold Crusader.exe: 83 ec 0c 53 55). The old check for 0xE9 never saw an
+-- existing hook. Now a hook is only set where exactly the original entry bytes of the exe stand (read from the exe 29.11.2026).
+local ENTRY = {
+  [0x0041C310] = {0x83, 0xEC, 0x0C, 0x53, 0x55},                    -- processResourceGain
+  [0x0041BD70] = {0x83, 0xEC, 0x10, 0x8B, 0x54, 0x24, 0x18},        -- processResourceLoss
+  [0x00421D70] = {0x83, 0xEC, 0x0C, 0x56, 0x8B, 0x74, 0x24, 0x1C},  -- giveBackResourceForDestroyedBuilding
+  [0x0045BF50] = {0x53, 0x55, 0x56, 0x8B, 0xD9},
+  [0x0052EC10] = {0x8B, 0x44, 0x24, 0x04, 0x83, 0xF8, 0x1E},
+  [0x0052E960] = {0x83, 0xEC, 0x14, 0x8B, 0x44, 0x24, 0x18},
+  [0x00465E60] = {0x8B, 0x44, 0x24, 0x08, 0x85, 0xC0},
+  [0x004CBFA0] = {0x53, 0x8B, 0x5C, 0x24, 0x0C},
+  [0x004CC000] = {0x53, 0x8B, 0x5C, 0x24, 0x10},
+  [0x004ADDD0] = {0x53, 0x8B, 0x5C, 0x24, 0x0C},
+  [0x004D2000] = {0x83, 0xEC, 0x30, 0x55, 0x89, 0x4C, 0x24, 0x14},
+  [0x0045AF30] = {0x83, 0xEC, 0x14, 0x53, 0x55},
+}
+local function entryIntact(address)
+  local want = ENTRY[address]
+  if want == nil then return false end
+  for i, b in ipairs(want) do
+    if core.readByte(address + i - 1) ~= b then return false end
+  end
+  return true
+end
+local SAI_GOODS_STATE = { installed = false, sink = nil, goldSink = nil, errors = 0, goldDepth = 0, goldInstalled = false,
+                          givebackSink = nil, givebackInstalled = false }
 
 local function goodsReport(intoStore, registers)
   local sink = SAI_GOODS_STATE.sink
@@ -870,9 +895,9 @@ end
 
 local function goodsDetoursInstall()
   if SAI_GOODS_STATE.installed then return "detours already installed" end
-  if core.readByte(GOODS_GAIN) == JUMP or core.readByte(GOODS_LOSS) == JUMP then
+  if not entryIntact(GOODS_GAIN) or not entryIntact(GOODS_LOSS) then
     SAI_GOODS_STATE.installed = true
-    return "detours already in place from an earlier load of logik.lua - goods reasons stay OFF until the game restarts"
+    return "entry bytes changed (hooked by an earlier load of logik.lua or another module) - goods reasons stay OFF until the game restarts"
   end
   local function detour(intoStore)
     return function(registers)
@@ -886,6 +911,49 @@ local function goodsDetoursInstall()
   SAI_GOODS_STATE.installed = ok1 and ok2
   if ok1 and ok2 then return "detours installed (gain 0x0041C310, loss 0x0041BD70)" end
   return "detours FAILED: gain " .. tostring(ok1 and "ok" or e1) .. ", loss " .. tostring(ok2 and "ok" or e2)
+end
+
+-- 29.11.2026 Kern 179 (#367; Daniel 16:28 "Warenzähler zuerst", 16:31 "Ja, so bauen"): a detour at the entry of
+-- giveBackResourceForDestroyedBuilding (0x00421D70, 8 bytes: sub esp,0Ch; push esi; mov esi,[esp+1Ch]) reports caller, kind
+-- (building id, -1 stone / -2 wood = eraser), player and percent. For the eraser (caller inside ClickDestroy 0x004826C0..
+-- 0x004827E0) it reads the erased tile (DAT_GameCommandParam0 = GameSynchronyState 0x0191D768 + 0x7A850) BEFORE the refund:
+-- height above ground and building layer (TileMapState 0x01A93208, OpenSHC TileMapState.hpp). The core gives every gain
+-- inside the refund the reason of this call (eraser wall / empty, demolish human / AI, overbuild, tower engine).
+local GOODS_GIVEBACK, GOODS_GIVEBACK_SIZE = 0x00421D70, 8
+local ERASER_FROM, ERASER_TO = 0x004826C0, 0x004827E0
+local CMD_PARAM0 = 0x0191D768 + 0x7A850
+local TILE_HEIGHT, TILE_GROUND, TILE_BUILDING = 0x01A93208 + 0x0029FA30, 0x01A93208 + 0x002B3440, 0x01A93208 + 0x002029B0
+
+local function givebackReport(registers)
+  local sink = SAI_GOODS_STATE.givebackSink
+  if sink == nil then return end
+  local esp = registers.ESP
+  local caller = core.readInteger(esp)
+  local height, building = -1, -1
+  if caller >= ERASER_FROM and caller < ERASER_TO then
+    local tile = core.readInteger(CMD_PARAM0)
+    if tile >= 0 and tile < 80400 then
+      height = core.readByte(TILE_HEIGHT + tile) - core.readByte(TILE_GROUND + tile)
+      building = core.readSmallInteger(TILE_BUILDING + tile * 2)
+    end
+  end
+  sink(caller, core.readInteger(esp + 4), core.readInteger(esp + 8), core.readInteger(esp + 12), height, building)
+end
+
+local function givebackDetourInstall()
+  if SAI_GOODS_STATE.givebackInstalled then return "refund detour already installed" end
+  if not entryIntact(GOODS_GIVEBACK) then
+    SAI_GOODS_STATE.givebackInstalled = true
+    return "refund entry bytes changed (hooked by an earlier load or another module) - refund reasons stay OFF until the game restarts"
+  end
+  local ok, e = pcall(core.detourCode, function(registers)
+    local okr = pcall(givebackReport, registers)
+    if not okr then SAI_GOODS_STATE.errors = SAI_GOODS_STATE.errors + 1 end
+    return registers
+  end, GOODS_GIVEBACK, GOODS_GIVEBACK_SIZE)
+  SAI_GOODS_STATE.givebackInstalled = ok
+  if ok then return "refund detour installed (0x00421D70)" end
+  return "refund detour FAILED: " .. tostring(e)
 end
 
 -- 29.11.2026 Kern 176 (#367; Daniel 14:15 "ich will keine luecken", 14:18 "arbeiten sauber"): these nine functions write gold
@@ -915,9 +983,9 @@ end
 local function goldHooksInstall()
   if SAI_GOODS_STATE.goldInstalled then return "gold hooks already installed" end
   for _, h in ipairs(GOLD_HOOKS) do
-    if core.readByte(h[1]) == JUMP then
+    if not entryIntact(h[1]) then
       SAI_GOODS_STATE.goldInstalled = true
-      return "gold hooks already in place from an earlier load of logik.lua - gold reasons stay OFF until the game restarts"
+      return "gold entry bytes changed at " .. h[6] .. " (hooked by an earlier load or another module) - gold reasons stay OFF until the game restarts"
     end
   end
   local done, failed = 0, {}
@@ -1005,6 +1073,14 @@ local function kernLaden(datei)
     log(INFO, "KERN goods: " .. goldHooksInstall())
   else
     SAI_GOODS_STATE.goldSink = nil
+  end
+  local agb = adresse("samurai_goods_giveback")   -- ab Kern 179 (29.11.2026, #367): Rueckgabe-Gruende, Viertel
+  if agb then
+    k.goodsGiveback = core.exposeCode(agb, 6, 0)
+    SAI_GOODS_STATE.givebackSink = k.goodsGiveback
+    log(INFO, "KERN goods: " .. givebackDetourInstall())
+  else
+    SAI_GOODS_STATE.givebackSink = nil
   end
   local alt = kern and (kern.datei .. " Version " .. tostring(kern.version)) or "keine"
   kern = k

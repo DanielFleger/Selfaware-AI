@@ -54,6 +54,8 @@ const B_GOODS: usize = 0x134;
 const PLAYER_DATA: usize = 0x0115_BDF8;
 const PLAYER_STEP: usize = 0x39F4;
 const P_GOODS: usize = 0x4D0;
+const P_START_LEFT: usize = 0x46C;
+const P_STONE_FRACTION: usize = 0x2218;
 // End-screen table: DAT_GameSynchronyState 0x0191D768 + finalResults 0x1095C4 (OpenSHC GameSynchronyState.hpp) - not yet
 // measured in a running game
 const FINAL_RESULTS: usize = 0x0191_D768 + 0x0010_95C4;
@@ -90,14 +92,25 @@ pub enum Reason {
     GoldDonation,
     AiSiege,
     Unknown,
+    /// Kern 179 (Daniel 16:28 "Warenzähler zuerst"): start goods, moved into the stockpile one piece per 4 ticks by
+    /// UpdateStockpile (0x00412360) without processResourceGain - seen as a drop of PlayerData.startResources
+    StartGoods,
+    /// Kern 179: refunds split by the caller of giveBackResourceForDestroyedBuilding (0x00421D70, 8 callers in the original)
+    EraserWall,
+    EraserEmpty,
+    DemolishBuildingHuman,
+    DemolishBuildingAi,
+    Overbuild,
+    TowerEngineRemoved,
 }
 
-pub const REASONS: usize = 21;
+pub const REASONS: usize = 28;
 pub const ALL_REASONS: [Reason; REASONS] = [
     Reason::Worker, Reason::MarketHuman, Reason::MarketAi, Reason::Ally, Reason::DemolishBuilding, Reason::DemolishWall,
     Reason::DemolishPitch, Reason::Eaten, Reason::BuildBuilding, Reason::BuildWall, Reason::Recruit, Reason::TowerRepair,
     Reason::Ammo, Reason::SpawnEntity, Reason::PlaceUnit, Reason::OwnerChange, Reason::Taxes, Reason::RecruitMercenary,
-    Reason::GoldDonation, Reason::AiSiege, Reason::Unknown,
+    Reason::GoldDonation, Reason::AiSiege, Reason::Unknown, Reason::StartGoods, Reason::EraserWall, Reason::EraserEmpty,
+    Reason::DemolishBuildingHuman, Reason::DemolishBuildingAi, Reason::Overbuild, Reason::TowerEngineRemoved,
 ];
 
 impl Reason {
@@ -124,8 +137,68 @@ impl Reason {
             Reason::GoldDonation => "gold_donation",
             Reason::AiSiege => "ai_siege",
             Reason::Unknown => "unknown",
+            Reason::StartGoods => "start_goods",
+            Reason::EraserWall => "eraser_wall",
+            Reason::EraserEmpty => "eraser_empty",
+            Reason::DemolishBuildingHuman => "demolish_building_human",
+            Reason::DemolishBuildingAi => "demolish_building_ai",
+            Reason::Overbuild => "overbuild",
+            Reason::TowerEngineRemoved => "tower_engine_removed",
         }
     }
+}
+
+/// Kern 179: giveBackResourceForDestroyedBuilding [start, end) - a gain from here takes the reason of the last refund call
+pub const GIVEBACK: (u32, u32) = (0x0042_1D70, 0x0042_2230);
+pub const ERASER: (u32, u32) = (0x0048_26C0, 0x0048_27E0);
+/// The callers of giveBackResourceForDestroyedBuilding (funktionswissen/eingang, bounds from VillageStudio/lib/funktionen.csv).
+/// ClickDestroy is split by the tile (EraserWall / EraserEmpty), see giveback_reason.
+pub const GIVEBACK_CALLERS: [(u32, u32, Reason); 7] = [
+    (0x0048_1F40, 0x0048_21E0, Reason::DemolishBuildingHuman), // ClickDestroyBuilding
+    (0x0048_4B10, 0x0048_4C40, Reason::TowerEngineRemoved),    // RemoveTowerSiegeEngine
+    (0x004C_B810, 0x004C_B890, Reason::DemolishBuildingAi),    // destroyHouse
+    (0x004C_B890, 0x004C_B940, Reason::DemolishBuildingAi),    // shouldDestroyWoodCutterUnk
+    (0x004C_B940, 0x004C_B9F0, Reason::DemolishBuildingAi),    // destroyBuildingIfNoWorker
+    (0x004D_0280, 0x004D_0520, Reason::DemolishBuildingAi),    // destroyAnyBuildingInCategory
+    (0x0051_60C0, 0x0051_62D0, Reason::Overbuild),             // prepareAreaForBuildingPlacement
+];
+
+/// One call of giveBackResourceForDestroyedBuilding reported by the Lua detour at its entry. kind: building id, or -1 stone /
+/// -2 wood (the eraser), -3.. other refunds. percent is what the function gets (ClickDestroy has already halved it below height
+/// 61). For the eraser the detour reads the tile it erases (DAT_GameCommandParam0) BEFORE the refund - the wall still stands:
+/// height above ground and the building layer; -1 when not read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GiveBack {
+    pub caller: u32,
+    pub kind: i32,
+    pub player: i32,
+    pub percent: i32,
+    pub tile_height: i32,
+    pub tile_building: i32,
+}
+
+/// Reports of the Lua detours in the order the game made them (a refund call comes before the gains it causes).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Msg {
+    Goods(Event),
+    GiveBack(GiveBack),
+}
+
+fn in_giveback(ret: u32) -> bool {
+    ret >= GIVEBACK.0 && ret < GIVEBACK.1
+}
+
+pub fn giveback_reason(g: &GiveBack) -> Reason {
+    if g.caller >= ERASER.0 && g.caller < ERASER.1 {
+        return if g.tile_height > 0 || g.tile_building > 0 { Reason::EraserWall } else { Reason::EraserEmpty };
+    }
+    GIVEBACK_CALLERS.iter().find(|&&(a, b, _)| g.caller >= a && g.caller < b).map_or(Reason::DemolishBuilding, |&(_, _, r)| r)
+}
+
+/// Quarters of a stone (or wood) one eraser refund adds to stoneGainedFraction: (2 * percent) / 100, integer division as in
+/// giveBackResourceForDestroyedBuilding (0x00421D70); 0 for building refunds (kind >= 0), they pay whole wares.
+pub fn refund_quarters(kind: i32, percent: i32) -> i64 {
+    if kind == -1 || kind == -2 { ((2 * percent) / 100) as i64 } else { 0 }
 }
 
 /// Callers of processResourceGain (0x0041C310) and processResourceLoss (0x0041BD70): [start, end) = own start up to the start
@@ -260,6 +333,19 @@ pub struct Ledger {
     /// Kern 175: end-screen table at the baseline and now - the cross-check compares the gain, not the total since game start
     pub table_start: [Table; PLAYERS],
     pub table_now: [Table; PLAYERS],
+    /// Kern 179: reason of the last refund call; gains from inside giveBackResourceForDestroyedBuilding take it
+    giveback_ctx: Option<(Reason, i32)>,
+    /// Kern 179: quarters of stone / wood given by eraser refunds, per player, ware and reason
+    pub quarters: [[[i64; REASONS]; WARES]; PLAYERS],
+    /// Kern 179: whole wares the eraser refunds reported (gain events inside a refund with kind -1 / -2)
+    pub eraser_whole: [[i64; WARES]; PLAYERS],
+    /// Kern 179: PlayerData.startResources of the tick before (start goods still to come) and who has a value yet
+    start_left_prev: [[i32; WARES]; PLAYERS],
+    start_left_seen: u32,
+    /// Kern 179: stoneGainedFraction / woodGainedFraction at the first look and now - cross-check of the quarters
+    pub frac_start: [[i32; 2]; PLAYERS],
+    pub frac_now: [[i32; 2]; PLAYERS],
+    frac_seen: u32,
 }
 
 pub fn is_store(kind: i16) -> bool {
@@ -297,6 +383,68 @@ impl Ledger {
             gold_pending: Vec::new(),
             table_start: [Table::ZERO; PLAYERS],
             table_now: [Table::ZERO; PLAYERS],
+            giveback_ctx: None,
+            quarters: [[[0; REASONS]; WARES]; PLAYERS],
+            eraser_whole: [[0; WARES]; PLAYERS],
+            start_left_prev: [[0; WARES]; PLAYERS],
+            start_left_seen: 0,
+            frac_start: [[0; 2]; PLAYERS],
+            frac_now: [[0; 2]; PLAYERS],
+            frac_seen: 0,
+        }
+    }
+
+    /// Kern 179: one refund call (giveBackResourceForDestroyedBuilding entry). Sets the reason for the gains it causes and
+    /// counts the quarters of an eraser refund. Returns the reason index, -1 for impossible values.
+    pub fn giveback(&mut self, g: GiveBack) -> i32 {
+        self.events += 1;
+        if !(0..PLAYERS as i32).contains(&g.player) || !(-128..=127).contains(&g.percent) {
+            self.invalid_events += 1;
+            self.giveback_ctx = None;
+            return -1;
+        }
+        let r = giveback_reason(&g);
+        self.giveback_ctx = Some((r, g.kind));
+        let q = refund_quarters(g.kind, g.percent);
+        let w = if g.kind == -2 { WOOD } else { STONE };
+        if g.kind == -1 || g.kind == -2 {
+            self.quarters[g.player as usize][w][r as usize] += q;
+        }
+        r as i32
+    }
+
+    /// Kern 179: start goods still to come (PlayerData.startResources) - a drop since the tick before is a delivery into the
+    /// stockpile; it is booked as reported StartGoods before the rest of a store change counts as a worker. Call before observe.
+    pub fn start_goods(&mut self, left: &[[i32; WARES]; PLAYERS], mask: u32) {
+        for p in 0..PLAYERS {
+            if mask & (1u32 << p) == 0 {
+                continue;
+            }
+            if self.start_left_seen & (1u32 << p) != 0 {
+                for w in 1..WARES {
+                    let d = self.start_left_prev[p][w] - left[p][w];
+                    if d > 0 {
+                        let e = Event { into_store: true, player: p as i32, ware: w as i32, amount: d, ret: 0, probe: false };
+                        self.pending.push((e, Reason::StartGoods));
+                    }
+                }
+            }
+            self.start_left_prev[p] = left[p];
+            self.start_left_seen |= 1u32 << p;
+        }
+    }
+
+    /// Kern 179: the game's own quarter remainders (stone, wood) for the cross-check of `quarters`
+    pub fn fractions(&mut self, frac: &[[i32; 2]; PLAYERS], mask: u32) {
+        for p in 0..PLAYERS {
+            if mask & (1u32 << p) == 0 {
+                continue;
+            }
+            if self.frac_seen & (1u32 << p) == 0 {
+                self.frac_start[p] = frac[p];
+                self.frac_seen |= 1u32 << p;
+            }
+            self.frac_now[p] = frac[p];
         }
     }
 
@@ -346,7 +494,7 @@ impl Ledger {
     pub fn event(&mut self, e: Event) -> i32 {
         self.events += 1;
         if (0..PLAYERS as i32).contains(&e.player) && (e.ware == 0 || e.amount == 0) && (0..WARES as i32).contains(&e.ware) && e.amount >= 0 {
-            *self.empty_calls.entry((e.player as usize, reason_of(e.ret))).or_insert(0) += 1;
+            *self.empty_calls.entry((e.player as usize, self.reason_for(e.ret))).or_insert(0) += 1;
             return -3;
         }
         if !(0..PLAYERS as i32).contains(&e.player) || !(1..WARES as i32).contains(&e.ware) || !(1..=100_000).contains(&e.amount) {
@@ -359,12 +507,25 @@ impl Ledger {
         if e.probe {
             return -2;
         }
-        let r = reason_of(e.ret);
+        let r = self.reason_for(e.ret);
         if r == Reason::Unknown {
             *self.unknown_callers.entry(e.ret).or_insert(0) += 1;
         }
+        if let Some((_, kind)) = self.giveback_ctx {
+            if in_giveback(e.ret) && e.into_store && (kind == -1 || kind == -2) {
+                self.eraser_whole[e.player as usize][e.ware as usize] += e.amount as i64;
+            }
+        }
         self.pending.push((e, r));
         r as i32
+    }
+
+    /// Kern 179: the caller gives the reason; a gain from inside a refund takes the reason of that refund call
+    fn reason_for(&self, ret: u32) -> Reason {
+        match self.giveback_ctx {
+            Some((r, _)) if in_giveback(ret) => r,
+            _ => reason_of(ret),
+        }
     }
 
     /// Split this tick's change of one player and ware over the reported reasons; the rest goes to `rest`.
@@ -527,6 +688,7 @@ impl Ledger {
         }
         self.pending.clear();
         self.gold_pending.clear();
+        self.giveback_ctx = None;
         // cross-check 1: sum over own stores = player total (gold excluded)
         for p in 0..PLAYERS {
             if mask & (1u32 << p) == 0 {
@@ -588,6 +750,25 @@ impl Ledger {
                 }
                 out.push_str(&format!("tick={} player={} ware={} start={} in={} out={} lost={} stock={}{}\n",
                                       tick, p, w, self.start[p][w], f.brought_in, f.taken_out, f.lost_with_store, self.stock(p, w), reasons));
+            }
+            // Kern 179: quarters from eraser refunds. Check: quarters = 4 x whole wares reported + change of the game's remainder
+            // (stoneGainedFraction / woodGainedFraction since the first look)
+            for (i, &w) in [STONE, WOOD].iter().enumerate() {
+                let total: i64 = self.quarters[p][w].iter().sum();
+                if total == 0 && self.eraser_whole[p][w] == 0 {
+                    continue;
+                }
+                let mut by = String::new();
+                for r in ALL_REASONS {
+                    if self.quarters[p][w][r as usize] != 0 {
+                        by.push_str(&format!(" {}={}", r.key(), self.quarters[p][w][r as usize]));
+                    }
+                }
+                let frac_change = (self.frac_now[p][i] - self.frac_start[p][i]) as i64;
+                let expected = 4 * self.eraser_whole[p][w] + frac_change;
+                out.push_str(&format!("quarters tick={} player={} ware={} total={}{} whole_in={} frac_start={} frac_now={} check={}\n",
+                                      tick, p, w, total, by, self.eraser_whole[p][w], self.frac_start[p][i], self.frac_now[p][i],
+                                      if expected == total { "ok".to_string() } else { format!("diff:{}", total - expected) }));
             }
             // Kern 175: the end-screen table counts own production since game start; compared is its gain since our baseline
             // with what workers delivered (bought or received goods are not production)
@@ -655,6 +836,27 @@ pub fn read_totals() -> [[i32; WARES]; PLAYERS] {
         for (w, v) in row.iter_mut().enumerate() {
             *v = unsafe { i32_at(PLAYER_DATA + p * PLAYER_STEP + P_GOODS + w * 4) };
         }
+    }
+    t
+}
+
+/// Kern 179: PlayerData.startResources[25] (+0x46C, OpenSHC PlayerData.hpp) - start goods still to come
+pub fn read_start_left() -> [[i32; WARES]; PLAYERS] {
+    let mut t = [[0i32; WARES]; PLAYERS];
+    for (p, row) in t.iter_mut().enumerate() {
+        for (w, v) in row.iter_mut().enumerate() {
+            *v = unsafe { i32_at(PLAYER_DATA + p * PLAYER_STEP + P_START_LEFT + w * 4) };
+        }
+    }
+    t
+}
+
+/// Kern 179: stoneGainedFraction (+0x2218) and woodGainedFraction (+0x221A), shorts (OpenSHC PlayerData.hpp)
+pub fn read_fractions() -> [[i32; 2]; PLAYERS] {
+    let mut t = [[0i32; 2]; PLAYERS];
+    for (p, row) in t.iter_mut().enumerate() {
+        let base = PLAYER_DATA + p * PLAYER_STEP;
+        *row = unsafe { [i16_at(base + P_STONE_FRACTION) as i32, i16_at(base + P_STONE_FRACTION + 2) as i32] };
     }
     t
 }
@@ -1026,5 +1228,94 @@ mod tests {
         assert!(r.contains(" in_worker=1 "), "{}", r);
         assert!(r.contains(" in_market_human=5"), "{}", r);
         assert!(r.contains("events tick=2 total=1 invalid=0 unknown_callers=-"), "{}", r);
+    }
+
+    // ---- Kern 179 ----
+    const IN_GIVEBACK: u32 = 0x0042_1E00;
+
+    fn gb(caller: u32, kind: i32, percent: i32, height: i32) -> GiveBack {
+        GiveBack { caller, kind, player: 1, percent, tile_height: height, tile_building: 0 }
+    }
+
+    #[test]
+    fn every_refund_caller_has_its_reason() {
+        assert_eq!(giveback_reason(&gb(0x0048_2700, -1, 50, 90)), Reason::EraserWall);
+        assert_eq!(giveback_reason(&gb(0x0048_2700, -1, 50, 0)), Reason::EraserEmpty);
+        assert_eq!(giveback_reason(&GiveBack { tile_building: 3, ..gb(0x0048_2700, -1, 50, 0) }), Reason::EraserWall);
+        assert_eq!(giveback_reason(&gb(0x0048_2000, 12, 50, -1)), Reason::DemolishBuildingHuman);
+        assert_eq!(giveback_reason(&gb(0x0048_4B50, 12, 100, -1)), Reason::TowerEngineRemoved);
+        for c in [0x004C_B850, 0x004C_B8A0, 0x004C_B990, 0x004D_0300] {
+            assert_eq!(giveback_reason(&gb(c, 12, 50, -1)), Reason::DemolishBuildingAi);
+        }
+        assert_eq!(giveback_reason(&gb(0x0051_6100, 12, 50, -1)), Reason::Overbuild);
+        assert_eq!(giveback_reason(&gb(0x0040_0000, 12, 50, -1)), Reason::DemolishBuilding); // unknown caller: old reason
+    }
+
+    #[test]
+    fn eraser_quarters_follow_the_original() {
+        // percent as passed to giveBack (ClickDestroy halved it below height 61 already); radierbeweis_20261129 14/14
+        assert_eq!(refund_quarters(-1, 50), 1);
+        assert_eq!(refund_quarters(-1, 100), 2);
+        assert_eq!(refund_quarters(-1, 49), 0);
+        assert_eq!(refund_quarters(-1, 63), 1);
+        assert_eq!(refund_quarters(-2, 50), 1);
+        assert_eq!(refund_quarters(7, 100), 0); // a building pays whole wares
+    }
+
+    #[test]
+    fn gain_inside_a_refund_takes_the_refund_reason_and_others_keep_theirs() {
+        let mut l = Ledger::new();
+        let m = 1 << 1;
+        step(&mut l, 1, m, &[store(1, 5, 50, STOCKPILE, &[])]);
+        l.giveback(gb(0x0048_2700, -1, 50, 0));
+        l.event(ev(true, 1, STONE, 1, IN_GIVEBACK));
+        l.event(ev(true, 1, STONE, 2, IN_MARKET)); // not from inside the refund
+        step(&mut l, 2, m, &[store(1, 5, 50, STOCKPILE, &[(STONE, 3)])]);
+        assert_eq!(by_in(&l, 1, STONE, Reason::EraserEmpty), 1);
+        assert_eq!(by_in(&l, 1, STONE, Reason::MarketHuman), 2);
+        assert_eq!(by_in(&l, 1, STONE, Reason::DemolishBuilding), 0);
+        // next tick: the context is gone, a gain from inside the refund without a new call is the old reason
+        l.event(ev(true, 1, STONE, 1, IN_GIVEBACK));
+        step(&mut l, 3, m, &[store(1, 5, 50, STOCKPILE, &[(STONE, 4)])]);
+        assert_eq!(by_in(&l, 1, STONE, Reason::DemolishBuilding), 1);
+    }
+
+    #[test]
+    fn quarters_are_counted_and_checked_against_the_game() {
+        let mut l = Ledger::new();
+        let m = 1 << 1;
+        let mut frac = [[0; 2]; PLAYERS];
+        frac[1][0] = 3;
+        l.fractions(&frac, m);
+        step(&mut l, 1, m, &[store(1, 5, 50, STOCKPILE, &[])]);
+        l.giveback(gb(0x0048_2700, -1, 100, 90)); // 2 quarters, 3 + 2 = 5 -> 1 stone, rest 1
+        l.event(ev(true, 1, STONE, 1, IN_GIVEBACK));
+        l.giveback(gb(0x0048_2700, -1, 50, 0)); // 1 quarter -> rest 2, amount 0 = empty call
+        assert_eq!(l.event(ev(true, 1, STONE, 0, IN_GIVEBACK)), -3);
+        frac[1][0] = 2;
+        l.fractions(&frac, m);
+        step(&mut l, 2, m, &[store(1, 5, 50, STOCKPILE, &[(STONE, 1)])]);
+        assert_eq!(l.quarters[1][STONE][Reason::EraserWall as usize], 2);
+        assert_eq!(l.quarters[1][STONE][Reason::EraserEmpty as usize], 1);
+        assert_eq!(by_in(&l, 1, STONE, Reason::EraserWall), 1);
+        assert_eq!(l.empty_calls.get(&(1, Reason::EraserEmpty)), Some(&1));
+        let r = l.report(2, m);
+        assert!(r.contains("quarters tick=2 player=1 ware=4 total=3 eraser_wall=2 eraser_empty=1 whole_in=1 frac_start=3 frac_now=2 check=ok"), "{}", r);
+    }
+
+    #[test]
+    fn start_goods_are_not_workers() {
+        let mut l = Ledger::new();
+        let m = 1 << 1;
+        let mut left = [[0; WARES]; PLAYERS];
+        left[1][STONE] = 100;
+        l.start_goods(&left, m);
+        step(&mut l, 1, m, &[store(1, 5, 50, STOCKPILE, &[])]);
+        left[1][STONE] = 98; // two pieces moved in by UpdateStockpile, a worker brought one more in the same tick
+        l.start_goods(&left, m);
+        step(&mut l, 2, m, &[store(1, 5, 50, STOCKPILE, &[(STONE, 3)])]);
+        assert_eq!(by_in(&l, 1, STONE, Reason::StartGoods), 2);
+        assert_eq!(by_in(&l, 1, STONE, Reason::Worker), 1);
+        assert!(l.report(2, m).contains(" in_start_goods=2"));
     }
 }
