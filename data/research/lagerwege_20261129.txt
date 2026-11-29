@@ -1,0 +1,72 @@
+0x00407190 processEntityHitBuildingOrUnit             | ruft                                          | schreibt playerDataArray[currentPlayerSlotID].startResources[15] (Gutschrift nur im Modus GM_SIEGE_THAT)
+0x0040c300 countPlayerResources                       | ruft                                          | schreibt playerDataArray[sp].currentResources[]
+0x0040c4b0 recomputePlayerDataStocksBasedOnStorageBuildings | ruft                                          | schreibt playerDataArray[1..8].currentResources[]
+0x0040c9f0 subtractPitchAndMoatFromStartingGoldInSiegeThatMode | ruft                                          | schreibt playerDataArray[sp].startResources[RT_GOLD]
+0x0040f750 updateAllBuildingsSnoozedState             | ruft                                          | schreibt resources[0..24]
+0x0040f8a0 applySnoozedStateBasedOnPlayerData         | ruft                                          | schreibt resources[0..24]
+0x00412360 UpdateStockpile                            | ruft                                          | schreibt playerDataArray[sp].currentResources[ware]+1; playerDataArray[sp].startResources[ware]-1; buildings[id].resour
+0x00412730 UpdateArmory                               | ruft                                          | schreibt playerDataArray[sp].currentResources[0x11..0x18]; playerDataArray[sp].startResources[0x11..0x18]; buildings[id
+0x00415110 UpdateGranary                              | ruft                                          | schreibt playerDataArray[sp].startResources[10..13] (-1); playerDataArray[sp].currentResources[10..13] (+1); buildings[
+0x00415e80 UpdateOilSmelter                           | ruft                                          | schreibt resources[7]
+0x004167e0 UpdateDairyFarm                            | ruft                                          | schreibt resources[11]
+0x004178e0 UpdateKeepManorHouse                       | ruft                                          | schreibt currentResources[0xf]; startResources[0xf]
+0x004179b0 UpdateKeepStoneKeep                        | ruft                                          | schreibt currentResources[0xf]; startResources[0xf]
+0x00417aa0 UpdateKeepStronghold                       | ruft                                          | schreibt currentResources[0xf]; startResources[0xf]
+0x0041bf50 subtractResourcesStoredInBuilding          | ruft                                          | schreibt playerDataArray[owner].currentResources[1..24]
+0x0041bfd0 processPlacementResourceLossForBuildingType | ruft processResourceLoss                      | schreibt 
+0x0041c190 processWallBuildingLoss                    | ruft processResourceLoss                      | schreibt 
+0x0041cc70 UpdateIronMine                             | ruft addResourceToStockpile                   | schreibt 
+0x0041d510 UpdateQuarry                               | ruft addResourceToStockpile                   | schreibt 
+0x00421d70 giveBackResourceForDestroyedBuilding       | ruft processResourceGain                      | schreibt Lagerbestände über processResourceGain (Stein, Holz, Eisen, Pech, Gold); playerDataArray[].startResources[4] u
+0x00423370 UpdateHuntersPost                          | ruft addResourceToStockpile                   | schreibt 
+0x0042c620 LaunchSinglePlayerGameUnk                  | ruft                                          | schreibt playerDataArray[].(jesterIDUnk, ladyIDUnk, someUnitIDSelfRef, someUnitIDSelfRef_2, currentResources[0xf], star
+0x004381d0 PlaceUnit                                  | ruft processResourceLoss                      | schreibt 
+0x00455d90 clearCurrentResourcesAndStrongWalls        | ruft                                          | schreibt playerDataArray[1..8].currentResources[0..24]
+0x00455e10 resetVariousCountsAndStatisticsAndStartGoodsAndResources | ruft                                          | schreibt startResources[0..24]; startResources[0xf] (nur außerhalb GM_SOLITARY); currentResources[0xf] (nur mit Szenari
+0x004560f0 resetCountsAndStatistics                   | ruft                                          | schreibt currentResources[0]
+0x00458ad0 processFoodConsumption                     | ruft processResourceLoss                      | schreibt 
+0x0045af30 computePopulationStatistics                | ruft                                          | schreibt currentResources[15]
+0x0045bf50 updateTaxing                               | ruft                                          | schreibt currentResources[0xf] (Gold)
+0x00465e60 ProcessBuyOrSell                           | ruft processResourceGain,processResourceLoss  | schreibt currentResources[GOLD]; über processResourceGain/Loss: Warenbestand
+0x00465f20 TryAcquireAmmunitionOrPlanToBuyStone       | ruft processResourceLoss                      | schreibt 
+0x00465f90 SelectionReplenishAmmo                     | ruft processResourceLoss                      | schreibt Steinbestand über processResourceLoss
+0x00466260 ProcessTowerRepair                         | ruft processResourceLoss                      | schreibt 
+0x004845b0 CommandSpawnEntity                         | ruft processResourceLoss                      | schreibt 
+0x004a2a90 spreadAlgorithmForFlagsAndBraziersUnk      | ruft                                          | schreibt playerDataArray[aktueller Platz].startResources[15] (Rückerstattung beim Feuerkorb)
+0x004ad7c0 ProcessAllyRequestingGoods                 | ruft processResourceGain,processResourceLoss  | schreibt über processResourceGain/Loss: Warenbestand beider
+0x004addd0 ProcessAllyGoodsRequest                    | ruft processResourceGain,processResourceLoss  | schreibt currentResources[GOLD] beider (nur bei Gold)
+0x004b2ae0 WindowMsgProcessingFunc                    | ruft                                          | schreibt Cheat Alt+X: playerDataArray[Slot].popularity und currentResources[15]
+0x004be590 setStartingYearAndStartingResources        | ruft                                          | schreibt SEC_StartingResources[0..24]
+0x004c31a0 processSingleplayerEvents                  | ruft applyFoodLossPercentageToPlayer          | schreibt 
+0x004cbfa0 sellGoods                                  | ruft processResourceLoss                      | schreibt currentResources[GOLD]
+0x004cc000 buyGoods                                   | ruft processResourceGain                      | schreibt currentResources[GOLD]
+0x004d2000 aiCreateSiegeUnits                         | ruft                                          | schreibt currentResources[0xf] (nur nach erfolgreichem placeBuilding)
+0x004ed410 aiPlaceAIVBuilding                         | ruft                                          | schreibt playerData.resourcesToAcquireArray[RT_STONE] = 5 (nur Mauern/Zinnen, Status built, wait = 0, Steinbestand <= 0
+0x00500e20 destroyWall                                | ruft processResourceGain                      | schreibt 
+0x00500ee0 destroyPitch                               | ruft processResourceGain                      | schreibt 
+0x005162d0 placeBuilding                              | ruft                                          | schreibt playerDataArray[playerID].startResources[4] +1 je Kachel mit Bit 0x100 (nur gameMode_2 == GM_SIEGE_THAT)
+0x00527c80 giveTribeAnInstruction                     | ruft                                          | schreibt playerDataArray[currentPlayerSlotID].startResources[15] (nur Auflösen im Modus GM_SIEGE_THAT)
+0x0052e960 euroRecruit                                | ruft processResourceLoss                      | schreibt currentResources[15] (Gold) minus Preis
+0x0052edc0 disbandUnit                                | ruft                                          | schreibt startResources[GOLD] des aktuellen Spielers (Siege That)
+0x0053f940 UpdateOx                                   | ruft addResourceToStockpile                   | schreibt 
+0x00540ec0 UpdateInnkeeper                            | ruft addResourceToStockpile                   | schreibt Lagerbestand von RT_ALE (-1 über addResourceToStockpile)
+0x0054c710 UpdateWoodcutter                           | ruft addResourceToStockpile                   | schreibt Posten-Bestand RT_LOGS (+1, -1) und RT_WOOD (+1, -3); Lagerbestand RT_WOOD (+1)
+0x0054d8f0 UpdateFletcher                             | ruft addResourceToStockpile                   | schreibt Lagerbestand RT_WOOD (-1) und Werkstatt RT_WOOD (+1); Waffenkammer-Bestand producedItemTypeNext (+1)
+0x0054f860 UpdateHunter                               | ruft addResourceToStockpile                   | schreibt Fleischbestand am Posten (RT_MEAT, -6) und im Lager (RT_MEAT, +1 je Stück)
+0x00550d70 UpdateQuarryWorker                         | ruft addResourceToStockpile                   | schreibt 
+0x00551980 UpdatePitchman                             | ruft addResourceToStockpile                   | schreibt Lagerbestand RT_PITCH (+1) über addResourceToStockpile
+0x005521d0 UpdateWheatFarmer                          | ruft addResourceToStockpile                   | schreibt Weizenbestand des Lagers über addResourceToStockpile
+0x00552f80 UpdateHopsFarmer                           | ruft addResourceToStockpile                   | schreibt Hopfenbestand des Lagers über addResourceToStockpile
+0x00553ae0 UpdateAppleFarmer                          | ruft addResourceToStockpile                   | schreibt Apfelbestand des Kornspeichers über addResourceToStockpile
+0x00554500 UpdateDairyFarmer                          | ruft addResourceToStockpile                   | schreibt 
+0x00554cc0 UpdateMiller                               | ruft addResourceToStockpile                   | schreibt 
+0x00555880 UpdateBaker                                | ruft addResourceToStockpile                   | schreibt 
+0x005565d0 UpdateBrewer                               | ruft addResourceToStockpile                   | schreibt 
+0x00557230 UpdatePoleTurner                           | ruft addResourceToStockpile                   | schreibt 
+0x00557f70 UpdateBlacksmith                           | ruft addResourceToStockpile                   | schreibt 
+0x00558cb0 UpdateArmorer                              | ruft addResourceToStockpile                   | schreibt 
+0x005598d0 UpdateTanner                               | ruft addResourceToStockpile                   | schreibt 
+0x00564250 UpdateEngineer                             | ruft addResourceToStockpile                   | schreibt Pechbestand RT_PITCH
+0x00566010 UpdateMinerIronFetcher                     | ruft addResourceToStockpile                   | schreibt Lagerbestand RT_IRON
+0x0056c560 UpdateLord                                 | ruft                                          | schreibt playerDataArray[Töter].currentResources[0xf]/startResources[]/someCount45/someCount47/textYOffset/someCountdow
+Anzahl 71

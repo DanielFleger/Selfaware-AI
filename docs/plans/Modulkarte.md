@@ -178,7 +178,7 @@ Ziel (Daniel 24.11.2026 20:11, `configs/modulziele.json`): dauerziel, zwischenzi
 | Modul | Stand | Ziel | In der Partie | Stelle | Schalter |
 |---|---|---|---|---|---|
 | Lagebild | im Lenker | dauerziel | an | `Lenker lords`, `Lenker lage`, `Lenker betriebe`, `Lenker karte_laden`, `Lenker pruefe_begehbar`, `Lenker wegtest`, `Lenker lies_mauer`, `Lenker lies_logik`, `Lenker lies_haltung`, `Lenker runde_lesen`, `Lenker eigene_gebaeude`, `Lenker steht_bei` |  |
-| Weltbild des Kerns | Kern | dauerziel | an | `kern/welt.rs`, `kern/beschuss.rs`, `kern/feuer.rs`, `kern/waechter.rs`, `kern/spur.rs`, `kern/bereit.rs`, `kern/gruppe.rs`, `kern/sicht.rs`, `game/kern_leitung.py` |  |
+| Weltbild des Kerns | Kern | dauerziel | an | `kern/welt.rs`, `kern/beschuss.rs`, `kern/feuer.rs`, `kern/waechter.rs`, `kern/spur.rs`, `kern/bereit.rs`, `kern/gruppe.rs`, `kern/sicht.rs`, `kern/goods.rs`, `game/kern_leitung.py` |  |
 | Dienste | eigene Datei | dauerziel | an | `services/bedrohung.py`, `services/gefahrenzone.py`, `services/gefecht.py`, `services/schussfeld.py`, `services/sicht.py`, `services/spielwerte.py`, `services/uebersicht.py`, `services/wegkarte.py`, `services/balance.py`, `services/sichtlinie_spiel.py` |  |
 | Spiel lesen | eigene Datei | offen | nicht im Lenker | `game/ucp/aufbau.py`, `game/ucp/steuerkarte.py` |  |
 
