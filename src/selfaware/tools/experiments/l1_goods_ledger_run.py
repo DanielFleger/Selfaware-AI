@@ -28,7 +28,9 @@ PD = 0x0115BDF8 + SP * 0x39F4
 STOCK = PD + 0x4D0
 GOODS_FILE = os.path.join(os.path.dirname(B.LOG), "ucp", "villagestudio", "kern_goods.txt")
 WOOD, STONE, PITCH, GOLD, SPEAR = 2, 4, 7, 15, 19
-MERC_POST, BARRACKS, HOVEL = 8, 9, 1
+MERC_POST, BARRACKS, HOVEL, ARMORY = 8, 9, 1, 11
+ROWS = 0x023372F8   # the game's row table: per row y (first x, number of the first tile), 12 bytes (welt.rs ZEILEN)
+TAXES = PD + 0x2188  # taxesSetting (OpenSHC PlayerData.hpp)
 
 
 def s32(w):
@@ -60,6 +62,36 @@ def buildings():
     return [dict(zip(head, map(int, r.split()), strict=False)) for r in z[1:] if r.strip()]
 
 
+def tile(x, y):
+    """Tile number the way the game counts (diamond rows, welt.rs feld_aus_xy) - Lauf 1 used y*400+x and missed the wall."""
+    r = shc.lesen([(ROWS + y * 12, 2)])[ROWS + y * 12]
+    return s32(r[1]) + x - s32(r[0])
+
+
+def free_spots(typ, cx, cy, folder, radius=25):
+    """The game itself checks every spot (logik command platzkarte); returns the buildable top-left corners, nearest first."""
+    from selfaware.game.ucp import bauen
+    target = os.path.join(folder, "platzkarte_%d.txt" % typ)
+    bauen.platzkarte(typ, cx - radius, cy - radius, cx + radius, cy + radius, target, sp=SP)
+    z = io.open(target, encoding="utf-8").read().splitlines()
+    head = dict(t.split("=") for t in z[0].split())
+    x0, y0 = int(head["x0"]), int(head["y0"])
+    spots = [(x0 + i, y0 + j) for j, row in enumerate(z[1:]) for i, c in enumerate(row) if c == "+"]
+    return sorted(spots, key=lambda q: (q[0] - cx) ** 2 + (q[1] - cy) ** 2)
+
+
+def build(typ, mapper, size, spots):
+    soll = drehwert(mapper)  # B-144
+    before = {g["nr"] for g in buildings() if g.get("besitzer") == SP and g["typ"] == typ}
+    for x, y in spots[:6]:
+        shc.senden([{"player": SP, "baue": {"mapper": mapper, "x": x, "y": y, "groesse": size, "richtung": soll}}], 1.0)
+        run_ticks(10)
+        new = [g["nr"] for g in buildings() if g.get("besitzer") == SP and g["typ"] == typ and g["nr"] not in before]
+        if new:
+            return new[0], (x, y)
+    return None, None
+
+
 def command(nr, values):
     shc.senden([{"player": SP, "spielbefehl": {"nr": nr, "werte": values}}], 1.0)
 
@@ -87,7 +119,7 @@ def main(folder):
     shc.ansicht_als(SP)
     for adr, val in ((0x0191DE10 + SP * 4, 1), (0x0115BDF8 + SP * 0x39F4 + 0x2300, 0), (0x0191DE7C + SP * 4, 0)):
         shc.senden([{"poke": adr, "wert": val}], 1.0)
-    print(B.sende({"kern": {"laden": "samurai_kern_176.dll"}}, 3.0, "KERN"), flush=True)
+    print(B.sende({"kern": {"laden": "samurai_kern_177.dll"}}, 3.0, "KERN"), flush=True)
     time.sleep(1.0)
     log = io.open(B.LOG, encoding="utf-8", errors="replace").read()
     hooks = [z for z in log.splitlines() if "KERN goods:" in z]
@@ -113,23 +145,13 @@ def main(folder):
     step("recruit_mercenary", 100, mercenary)
 
     def barracks_and_spear():
-        bar = [g["nr"] for g in buildings() if g.get("besitzer") == SP and g["typ"] == BARRACKS]
-        tried = []
-        soll = drehwert(87)  # B-144: the rotation the game itself uses for this building
-        if not bar and keep:
-            for dx, dy in ((12, 0), (-12, 0), (0, 12), (0, -12), (16, 8), (-16, -8), (8, 16), (-8, -16)):
-                s0 = stock()
-                shc.senden([{"player": SP, "baue": {"mapper": 87, "x": keep["x"] + dx, "y": keep["y"] + dy, "groesse": 5, "richtung": soll}}], 1.0)
-                run_ticks(10)
-                tried.append((dx, dy))
-                if stock()[STONE] < s0[STONE] or stock()[WOOD] < s0[WOOD]:
-                    break
-            bar = [g["nr"] for g in buildings() if g.get("besitzer") == SP and g["typ"] == BARRACKS]
+        bar_nr, bar_at = build(BARRACKS, 87, 5, free_spots(BARRACKS, keep["x"], keep["y"], folder))
+        arm_nr, arm_at = build(ARMORY, 81, 4, free_spots(ARMORY, keep["x"], keep["y"], folder))
         command(38, [0, SPEAR])
         run_ticks(10)
-        if bar:
-            shc.senden([{"player": SP, "werbe": {"typ": 24, "gebaeude": bar[0]}}], 1.0)
-        return {"barracks": bar[:1], "placement_tries": tried}
+        if bar_nr:
+            shc.senden([{"player": SP, "werbe": {"typ": 24, "gebaeude": bar_nr}}], 1.0)
+        return {"barracks": [bar_nr, bar_at], "armory": [arm_nr, arm_at]}
 
     step("barracks_weapons_spearman", 150, barracks_and_spear)
     hovels = [g for g in own if g["typ"] == HOVEL]
@@ -150,11 +172,13 @@ def main(folder):
     def wall_and_pitch():
         if not keep:
             return {"skipped": "no keep found"}
+        command(38, [0, PITCH])  # Lauf 1: no pitch in stock, the ditch was never built
+        run_ticks(10)
         x, y = keep["x"] + 20, keep["y"] + 20
         command(25, [x, y, x + 2, y, 25, 3])
         run_ticks(20)
         command(25, [x, y + 3, x + 2, y + 3, 99, 3])
-        return {"wall_from": (x, y), "pitch_from": (x, y + 3)}
+        return {"wall_from": (x, y), "pitch_from": (x, y + 3), "pitch_stock": stock()[PITCH]}
 
     step("build_wall_and_pitch", 60, wall_and_pitch)
 
@@ -162,13 +186,20 @@ def main(folder):
         if not keep:
             return {"skipped": "no keep found"}
         x, y = keep["x"] + 20, keep["y"] + 20
-        command(41, [y * 400 + x, 100])
+        a, b = tile(x, y), tile(x, y + 3)
+        command(41, [a, 100])
         run_ticks(10)
-        command(41, [(y + 3) * 400 + x, 100])
-        return {"tiles": [(x, y), (x, y + 3)]}
+        command(41, [b, 100])
+        return {"tiles": [(x, y, a), (x, y + 3, b)]}
 
     step("eraser_wall_and_pitch", 60, eraser)
-    step("long_stretch_taxes_rations", 1500, lambda: None)
+    def taxes():
+        before = s32(shc.lesen([(TAXES, 1)])[TAXES][0])
+        command(34, [min(11, max(before, 3) + 2)])
+        run_ticks(5)
+        return {"tax_setting_before": before, "tax_setting_after": s32(shc.lesen([(TAXES, 1)])[TAXES][0])}
+
+    step("raise_taxes_long_stretch", 2000, taxes)
 
 
 if __name__ == "__main__":

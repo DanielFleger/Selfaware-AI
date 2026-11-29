@@ -238,6 +238,10 @@ pub struct Ledger {
     pub unknown_callers: BTreeMap<u32, u64>,
     /// events with impossible values (player, ware, amount) - never attributed
     pub invalid_events: u64,
+    /// Kern 177: the first impossible reports, to find out what they are (Lauf 1, 29.11.: 97 of 438)
+    pub invalid_samples: Vec<Event>,
+    /// Kern 177: a delivery hidden by a reported removal of the same ware in the same tick (Lauf 1: 6 apples)
+    pub hidden_in: [[i64; WARES]; PLAYERS],
     pub events: u64,
     /// Kern 176: gold changes reported by the gold hooks this tick: (player, reason, signed change)
     gold_pending: Vec<(usize, Reason, i64)>,
@@ -272,6 +276,8 @@ impl Ledger {
             pending: Vec::new(),
             unknown_callers: BTreeMap::new(),
             invalid_events: 0,
+            invalid_samples: Vec::new(),
+            hidden_in: [[0; WARES]; PLAYERS],
             events: 0,
             gold_pending: Vec::new(),
             table_start: [Table::ZERO; PLAYERS],
@@ -322,6 +328,9 @@ impl Ledger {
         self.events += 1;
         if !(0..PLAYERS as i32).contains(&e.player) || !(1..WARES as i32).contains(&e.ware) || !(1..=100_000).contains(&e.amount) {
             self.invalid_events += 1;
+            if self.invalid_samples.len() < 20 {
+                self.invalid_samples.push(e);
+            }
             return -1;
         }
         if e.probe {
@@ -336,12 +345,27 @@ impl Ledger {
     }
 
     /// Split this tick's change of one player and ware over the reported reasons; the rest goes to `rest`.
-    fn attribute(&mut self, p: usize, w: usize, into_store: bool, change: i64, rest: Reason) {
+    fn attribute(&mut self, p: usize, w: usize, into_store: bool, change: i64, rest: Reason, stock_before: i64) {
         let mut left = change;
         let mut reported_left = 0i64;
         let mine: Vec<(i64, Reason)> = self.pending.iter()
             .filter(|(e, _)| e.into_store == into_store && e.player as usize == p && e.ware as usize == w)
             .map(|(e, r)| (e.amount as i64, *r)).collect();
+        // Kern 177: processResourceLoss takes the full amount when the stores hold it. If more was reported than the stores show
+        // although they held enough, a worker delivered the same ware in the same tick and the difference hid it (Lauf 1:
+        // 6 apples eaten while 6 were delivered). Then every reported removal counts in full and the hidden part is a delivery.
+        let reported: i64 = mine.iter().map(|&(a, _)| a).sum();
+        if !into_store && reported > change && stock_before >= reported {
+            for (amount, r) in &mine {
+                self.out_by[p][w][*r as usize] += amount;
+            }
+            let hidden = reported - change;
+            self.in_by[p][w][Reason::Worker as usize] += hidden;
+            self.hidden_in[p][w] += hidden;
+            self.flows[p][w].brought_in += hidden;
+            self.flows[p][w].taken_out += hidden;
+            return;
+        }
         for (amount, r) in mine {
             let take = amount.min(left);
             if into_store {
@@ -461,8 +485,9 @@ impl Ledger {
                 continue;
             }
             for w in (1..WARES).filter(|&w| w != GOLD) {
-                self.attribute(p, w, true, tick_in[p][w], Reason::Worker);
-                self.attribute(p, w, false, tick_out[p][w], Reason::Worker);
+                let before: i64 = prev.values().filter(|s| s.player as usize == p).map(|s| s.goods[w] as i64).sum();
+                self.attribute(p, w, true, tick_in[p][w], Reason::Worker, before);
+                self.attribute(p, w, false, tick_out[p][w], Reason::Worker, before);
             }
         }
         self.pending.clear();
@@ -472,7 +497,7 @@ impl Ledger {
             if mask & (1u32 << p) == 0 {
                 continue;
             }
-            for w in (0..WARES).filter(|&w| w != GOLD) {
+            for w in (1..WARES).filter(|&w| w != GOLD) {
                 let sum: i32 = current.values().filter(|s| s.player as usize == p).map(|s| s.goods[w]).sum();
                 if sum != totals[p][w] {
                     self.mismatch_ticks[p] += 1;
@@ -523,6 +548,9 @@ impl Ledger {
                 if self.out_reported_not_seen[p][w] != 0 {
                     reasons.push_str(&format!(" out_reported_not_seen={}", self.out_reported_not_seen[p][w]));
                 }
+                if self.hidden_in[p][w] != 0 {
+                    reasons.push_str(&format!(" hidden_in={}", self.hidden_in[p][w]));
+                }
                 out.push_str(&format!("tick={} player={} ware={} start={} in={} out={} lost={} stock={}{}\n",
                                       tick, p, w, self.start[p][w], f.brought_in, f.taken_out, f.lost_with_store, self.stock(p, w), reasons));
             }
@@ -538,6 +566,9 @@ impl Ledger {
                 w(&[IRON]), b.iron - a.iron, w(&[PITCH]), b.pitch - a.pitch, w(&WEAPONS), b.weapons - a.weapons, self.mismatch_ticks[p],
                 self.last_mismatch[p].map_or("-".to_string(), |(tk, w, s, tot)| format!("{}:{}:{}:{}", tk, w, s, tot))));
         }
+        let samples: Vec<String> = self.invalid_samples.iter()
+            .map(|e| format!("{}:{}:{}:{}:0x{:08X}", if e.into_store { "in" } else { "out" }, e.player, e.ware, e.amount, e.ret)).collect();
+        out.push_str(&format!("invalid_samples tick={} {}\n", tick, if samples.is_empty() { "-".to_string() } else { samples.join(",") }));
         out.push_str(&format!("events tick={} total={} invalid={} unknown_callers={}\n", tick, self.events, self.invalid_events,
                               if self.unknown_callers.is_empty() { "-".to_string() } else {
                                   self.unknown_callers.iter().map(|(a, n)| format!("0x{:08X}:{}", a, n)).collect::<Vec<_>>().join(",") }));
@@ -830,6 +861,49 @@ mod tests {
         step(&mut l, 2, m, &[store(1, 5, 50, GRANARY, &[(APPLE, 7)])]);
         assert_eq!(by_out(&l, 1, APPLE, Reason::Eaten), 1);
         assert_eq!(by_out(&l, 1, APPLE, Reason::Worker), 2);
+    }
+
+    #[test]
+    fn a_delivery_hidden_by_a_meal_in_the_same_tick_is_found() {
+        // Kern 177 (Lauf 1: food 111 against 117): 1 apple delivered and 1 eaten in the same tick - the store does not change
+        let mut l = Ledger::new();
+        let m = 1 << 1;
+        step(&mut l, 1, m, &[store(1, 5, 50, GRANARY, &[(APPLE, 10)])]);
+        l.event(ev(false, 1, APPLE, 1, IN_FOOD));
+        step(&mut l, 2, m, &[store(1, 5, 50, GRANARY, &[(APPLE, 10)])]);
+        assert_eq!(by_out(&l, 1, APPLE, Reason::Eaten), 1);
+        assert_eq!(by_in(&l, 1, APPLE, Reason::Worker), 1);
+        assert_eq!(l.hidden_in[1][APPLE], 1);
+        assert_eq!(l.out_reported_not_seen[1][APPLE], 0);
+        assert_eq!(l.stock(1, APPLE), 10);
+    }
+
+    #[test]
+    fn a_removal_larger_than_the_stock_is_not_a_hidden_delivery() {
+        // the game takes what is there when the stores hold less than asked
+        let mut l = Ledger::new();
+        let m = 1 << 1;
+        step(&mut l, 1, m, &[store(1, 5, 50, GRANARY, &[(APPLE, 2)])]);
+        l.event(ev(false, 1, APPLE, 5, IN_FOOD));
+        step(&mut l, 2, m, &[store(1, 5, 50, GRANARY, &[])]);
+        assert_eq!(by_out(&l, 1, APPLE, Reason::Eaten), 2);
+        assert_eq!(l.out_reported_not_seen[1][APPLE], 3);
+        assert_eq!(l.hidden_in[1][APPLE], 0);
+    }
+
+    #[test]
+    fn ware_zero_is_no_ware_and_bad_reports_are_kept_as_samples() {
+        let mut l = Ledger::new();
+        let m = 1 << 1;
+        let s = [store(1, 5, 50, STOCKPILE, &[(WOOD, 3)])];
+        let mut t = totals_of(&s, [0; PLAYERS]);
+        t[1][0] = 1; // the game's counter in currentResources[0]
+        l.observe(1, m, &s, &t, &[Table::ZERO; PLAYERS]);
+        l.observe(2, m, &s, &t, &[Table::ZERO; PLAYERS]);
+        assert_eq!(l.mismatch_ticks[1], 0);
+        l.event(ev(true, 1, 0, 3, 0x0042_1D80));
+        assert_eq!(l.invalid_samples.len(), 1);
+        assert!(l.report(2, m).contains("invalid_samples tick=2 in:1:0:3:0x00421D80"));
     }
 
     #[test]
