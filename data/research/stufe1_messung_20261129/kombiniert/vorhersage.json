@@ -1,0 +1,30 @@
+{
+ "settings": [
+  [
+   16,
+   110
+  ],
+  [
+   17,
+   100
+  ]
+ ],
+ "refit": "29.11.2026 22:4x on 13 game runs, walk 16 measured, sum of errors 141",
+ "candidate": "kombiniert/suche_seed3/best.json",
+ "expected": [
+  549,
+  546
+ ],
+ "misfit_of_the_510_plan": {
+  "model": [
+   561,
+   579
+  ],
+  "measured": 510
+ },
+ "expected_if_same_misfit": [
+  499,
+  481
+ ],
+ "measured_best_so_far": 510
+}

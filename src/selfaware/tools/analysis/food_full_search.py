@@ -23,7 +23,9 @@ import random
 import sys
 
 from selfaware.tools.analysis import food_model as M
-from selfaware.tools.analysis.food_series import SETTINGS
+
+# refit 29.11.2026 22:4x on all 13 game runs: walk 16 (measured) / pick 110, walk 17 / pick 100 (sum of errors 141 / 180)
+SETTINGS = ((16, 110), (17, 100))
 
 FARM, GRANARY_SIZE, MARKET_SIZE = 10, 4, 5
 KEEP_BOX = (174, 344, 189, 358)          # x0, y0, x1 (excl.), y1 (excl.): keep buildings at x 175..185, y 345..353 plus 1-4 tiles
@@ -62,7 +64,18 @@ def valid(plan):
     return True
 
 
+def two_groups(plan):
+    """Daniel 22:09/22:41: the half nearest the granary entry at tick 0, the other half "aussen herum" all at plan["delta"]."""
+    gx, gy = plan["granary"]
+    entry = (gx + M.GRANARY_ENTRY_OFFSET[0], gy + M.GRANARY_ENTRY_OFFSET[1])
+    xy = sorted(((f[0], f[1]) for f in plan["farms"]), key=lambda q: M.dist((q[0] + 5, q[1] + 5), entry))
+    half = len(xy) // 2
+    return [[x, y, 0] for x, y in xy[:half]] + [[x, y, plan["delta"]] for x, y in xy[half:]]
+
+
 def score(plan):
+    if "delta" in plan:
+        plan["farms"] = two_groups(plan)
     farms = [tuple(f) for f in plan["farms"]]
     got = [M.simulate_plan(farms, p, walk=w, granary=tuple(plan["granary"]), blocking=False)[0] for w, p in SETTINGS]
     return sum(got) / len(got), got
@@ -79,6 +92,8 @@ def mutate(plan, r):
         i = r.randrange(len(p["farms"]))
         x, y, t = p["farms"][i]
         p["farms"][i] = [x + r.randint(-6, 6), y + r.randint(-6, 6), t]
+    elif "delta" in p:
+        p["delta"] = min(LATEST, max(0, p["delta"] + int(r.gauss(0, M.CYCLE / 16))))
     else:
         i = r.randrange(len(p["farms"]))
         x, y, t = p["farms"][i]
@@ -113,7 +128,10 @@ def main(folder, generations="150", seed="1", *seed_files):
     seeds = []
     for f in seed_files:
         d = json.load(io.open(f, encoding="utf-8"))
-        seeds.append({"granary": d.get("granary", [190, 336]), "market": d.get("market", [200, 336]), "farms": d["farms"]})
+        start = {"granary": d.get("granary", [190, 336]), "market": d.get("market", [200, 336]), "farms": d["farms"]}
+        if os.environ.get("FOOD_TWO_GROUPS"):         # Daniel's form: 5 near at 0, 5 outside at one delta
+            start["delta"] = int(os.environ["FOOD_TWO_GROUPS"])
+        seeds.append(start)
     with io.open(os.path.join(folder, "suche.jsonl"), "w", encoding="utf-8") as j:
         pop = search(seeds, int(generations), int(seed), j)
     (s, got), best = pop[0]
