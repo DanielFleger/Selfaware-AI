@@ -1,0 +1,39 @@
+{
+  "_zweck": "Whitelist der Laufvorgaben im Nahrungsszenario (#367). Daniel 30.11.2026 17:45: nur uebernehmen, was nach dem Vermerk ausdruecklich fuer diesen Lauf erlaubt ist, alles andere fragen. gilt_fuer: Liste der Laufarten; 'fragen' = nicht verwenden, erst Daniel fragen.",
+  "laufarten": {
+    "zehn_farmen": "Nahrungsszenario mit hoechstens 10 Apfelfarmen (29.11.2026)",
+    "farmzahl_frei": "Nahrungsszenario mit freier Farmzahl, Zusatzfarmen aus Apfelgold (ab 29.11.2026 23:10)"
+  },
+  "vorgaben": {
+    "karte": {"wert": "SAI Gruen 10 Farmen, Burgenbau, Burg unten links",
+              "wortlaut": "Daniel 29.11.2026: einfach eine Burgebaukarte 400x400 Keep realstisch platziert z.B: unten links . dann lade die karte im Burgenbaumodus",
+              "gilt_fuer": ["zehn_farmen", "farmzahl_frei"]},
+    "startgueter": {"wert": "40 Holz, 150 Gold, 20 Aepfel, Beliebtheit 100",
+                    "wortlaut": "Daniel 29.11.2026: Einfach ein burgenbaukarte voll gründ du startest mit 100 beliebheit und genug um 10 farmen bauen zu können ... und halt genug noch für einen kornspeicher und markt / Du kannst gerne sagen wir 20 Äpfel startnahrung geben",
+                    "gilt_fuer": ["zehn_farmen", "farmzahl_frei"]},
+    "wertung": {"wert": "finalFoodProduced (netto aus den Farmen)",
+                "wortlaut": "Daniel 29.11.2026 19:37: Am ende juckt es nicht es geht ja nur um das netto was von den Farmen kam",
+                "gilt_fuer": ["zehn_farmen", "farmzahl_frei"]},
+    "dauer": {"wert": "zwei Spieljahre ab Start",
+              "wortlaut": "Daniel 29.11.2026: wir können auch einfach sagen nach dem start 2 ingame jahre",
+              "gilt_fuer": ["zehn_farmen", "farmzahl_frei"]},
+    "farmzahl": {"wert": {"zehn_farmen": "hoechstens 10", "farmzahl_frei": "frei"},
+                 "wortlaut": "Daniel 29.11.2026: Lass auf 10 farmen erstmal maxxen / dann auf weniger/mehr dann offen wie viele. / 23:10: Ja, Farmzahl frei",
+                 "gilt_fuer": ["zehn_farmen", "farmzahl_frei"]},
+    "verkauf": {"wert": {"zehn_farmen": "alles ueber 100 Nahrung", "farmzahl_frei": "so viel, dass die Beliebtheit bei 100 bleibt"},
+                "wortlaut": "Daniel 29.11.2026 19:37: der soll einfach auto sellen alles über 100 Nahrung / 30.11.2026 17:40: warum verkaufst du nicht einfach so viel äpfel dass deine beliebheit bei 100 bliebt niemand hat gesagt du sollst bei 100 erst verkaufen",
+                "gilt_fuer": ["zehn_farmen", "farmzahl_frei"]},
+    "holzkauf_abriss": {"wert": "Holz mit Apfelgold kaufen erlaubt; Abriss erlaubt mit 50 % zurueck wie beim Menschen",
+                        "wortlaut": "Daniel 29.11.2026 20:43: ja genau wie du verogeschlagen hast ... so machen",
+                        "gilt_fuer": ["zehn_farmen", "farmzahl_frei"]},
+    "nachklicken": {"wert": "abgelehnten Bau beim naechsten Takt erneut senden, bis er nachweislich steht",
+                    "wortlaut": "Daniel 29.11.2026 22:00: ja nachklicken dann nochmal versuchen / 22:09: Dann selbst wenn dem so wäre müsste man wieder nachklicken und nachweislich gebaut werden.",
+                    "gilt_fuer": ["zehn_farmen", "farmzahl_frei"]},
+    "strategie_haelfte": {"wert": "erste Haelfte nah am Kornspeicher auf einmal, zweite Haelfte aussen herum im besten Abstand",
+                          "wortlaut": "Daniel 29.11.2026 22:09: möglichst früh möglichst die hälfte platzieren auf einmal danach mit besten abstand die andere hälfte- Dann sollte die erste hälfte den minimal abstand zum kornspeicher haben und die nächste hälfte \"außenrum\" sein",
+                          "gilt_fuer": ["zehn_farmen"]},
+    "huetten": {"wert": "Huette bauen, wenn die naechste Farm keinen Bauern mehr haette",
+                "wortlaut": "fehlt - von mir am 29.11. 23:2x eingefuehrt, nicht von Daniel bestaetigt",
+                "gilt_fuer": ["fragen"]}
+  }
+}

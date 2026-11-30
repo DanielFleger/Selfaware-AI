@@ -99,3 +99,19 @@ def test_same_tick_keeps_the_plan_order(tmp_path):
     p = tmp_path / "plan.json"
     p.write_text('{"farms": [[208, 322, 1036], [168, 326, 1036], [100, 300, 1036]]}', encoding="utf-8")
     assert [xy for _, xy in F.schedule(str(p))] == [(208, 322), (168, 326), (100, 300)]
+
+
+def test_whitelist_stops_a_run_with_a_rule_not_allowed_for_it():
+    # Daniel 30.11.2026 17:45: only what is marked for this run; the hovel rule is mine, marked 'fragen'
+    base = ["karte", "startgueter", "wertung", "dauer", "farmzahl", "verkauf", "nachklicken"]
+    assert F.missing_vorgaben("zehn_farmen", base) == []
+    assert F.missing_vorgaben("farmzahl_frei", base + ["holzkauf_abriss", "huetten"]) == ["huetten"]
+    assert F.missing_vorgaben("zehn_farmen", ["strategie_haelfte"]) == []
+    assert F.missing_vorgaben("farmzahl_frei", ["strategie_haelfte"]) == ["strategie_haelfte"]
+
+
+def test_keep_what_the_people_eat_until_the_next_month_hold():
+    # Daniel 30.11.2026 17:40 "so viel äpfel dass deine beliebheit bei 100 bleibt": 26 people eat 26*3*800/15000 = 4.16 -> keep 5
+    assert F.keep_for_popularity(26) == 5
+    assert F.keep_for_popularity(10) == 2
+    assert F.keep_for_popularity(0) == 0

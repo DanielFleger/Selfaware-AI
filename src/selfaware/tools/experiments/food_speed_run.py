@@ -53,6 +53,12 @@ KEEP_ROOM, HOVEL_ROOM = 10, 8                 # measured 29.11. (keep 10, every 
 RETRY_LIMIT = MONTH_TICKS  # time: one calendar month, Wissensstand.md:1170 (measured 29.08.)
 
 
+VORGABEN = os.path.join(os.path.dirname(__file__), "..", "..", "..", "..", "configs", "nahrung_vorgaben.json")
+EAT_PER_TICK = 3        # source: Wissensstand 13ac consumption rule (people x 3 per tick), cross-check 38 vs 36 measured 29.11.
+EAT_UNIT = 15000        # source: same rule - one apple per 15000 of the counter
+FULL_POPULARITY = 10000  # source: popularity 100 is 10000 in the status line (measured 29.11., beliebt=10000)
+
+
 def farm_spots():
     """10x10 farms on a grid north of the keep (keep 175/345), nearest to the granary first; every spot stays inside the map
     (row y holds x from |y-199| to 399-|y-200|, measured 29.11.2026 for the 400x400 map) with a margin."""
@@ -162,6 +168,19 @@ def place_check(xy):
     return io.open(os.path.join(W.B.ABZUG, "platzkarte.txt"), encoding="utf-8").read().splitlines()[1]
 
 
+def missing_vorgaben(laufart, keys, path=VORGABEN):
+    """Whitelist (Daniel 30.11.2026 17:45): every rule a run uses must be marked as allowed for this kind of run in
+    configs/nahrung_vorgaben.json; a key without that mark is missing and the run does not start."""
+    d = json.load(io.open(path, encoding="utf-8"))["vorgaben"]
+    return [k for k in keys if laufart not in d.get(k, {}).get("gilt_fuer", [])]
+
+
+def keep_for_popularity(people):
+    """Daniel 30.11.2026 17:40 "so viel äpfel [verkaufen] dass deine beliebheit bei 100 bleibt": keep what the people eat until the
+    next month hold (consumption rule people x 3 per tick, one apple per 15000), sell the rest."""
+    return -(-people * EAT_PER_TICK * MONTH_TICKS // EAT_UNIT)
+
+
 def next_hold(tick, pending, verify=False):
     """The next tick the game holds itself at: the next month end, or an earlier build of the plan; with verify (a build was
     just sent and retry is on) the very next tick, so a refused build is seen and sent again one tick later."""
@@ -183,6 +202,16 @@ def main(folder, row="7", order="near", stagger="0", probe="0", retry="0"):
         io.open(journal, "a", encoding="utf-8").write(json.dumps(k, ensure_ascii=False) + "\n")
         print(json.dumps(k, ensure_ascii=False)[:300], flush=True)
 
+    plan_doc = json.load(io.open(order, encoding="utf-8")) if order.endswith(".json") else {}
+    laufart = plan_doc.get("laufart", "zehn_farmen")
+    used = ["karte", "startgueter", "wertung", "dauer", "farmzahl", "verkauf"] + (["nachklicken"] if int(retry) else [])
+    used += (["holzkauf_abriss"] if plan_doc.get("economy") else []) + (["huetten"] if plan_doc.get("hovels") else [])
+    gaps = missing_vorgaben(laufart, used)
+    if gaps:
+        note(step="abort", reason="Vorgabe nicht fuer diesen Lauf erlaubt - Daniel fragen", laufart=laufart, missing=gaps)
+        return 3
+    by_popularity = laufart == "farmzahl_frei"
+    note(step="vorgaben", laufart=laufart, used=used)
     note(step="start", state=shc.castle_builder_start(int(row)))
     note(step="tempo", answer=shc.tempo_setzen(TEMPO_TOP))
     built = []
@@ -318,8 +347,11 @@ def main(folder, row="7", order="near", stagger="0", probe="0", retry="0"):
              popularity=s.get("beliebt"), people=s.get("leute"), apples=s.get("apfel"), gold=s.get("gold"),
              farms=own.count(32), granaries=own.count(19), markets=own.count(26))
         apples = int(s.get("apfel", 0))
+        if int(s.get("beliebt", FULL_POPULARITY)) < FULL_POPULARITY:
+            note(step="popularity_below_100", tick=tick, popularity=s.get("beliebt"), apples=apples, people=s.get("leute"))
+        keep = keep_for_popularity(int(s.get("leute", 0))) if by_popularity else FOOD_CAP
         clicks, stock = 0, apples
-        while stock > FOOD_CAP:
+        while stock > keep and stock - sell_amount(stock) >= keep:
             stock -= sell_amount(stock)
             clicks += 1
         if clicks:
