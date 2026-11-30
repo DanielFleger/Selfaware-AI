@@ -1,0 +1,4 @@
+sell everything above 100 -> model 20 / 40 farms: [801, 1134]
+sell everything above 40 -> model 20 / 40 farms: [843, 1245]
+sell everything above 20 -> model 20 / 40 farms: [873, 1329]
+sell everything above 10 -> model 20 / 40 farms: [858, 1353]
