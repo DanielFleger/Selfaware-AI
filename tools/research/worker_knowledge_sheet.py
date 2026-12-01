@@ -130,7 +130,7 @@ def main(out, stamp):
     )
 
     sheet = {
-        "out": "~/Documents/DD-Berichte/SAI/SAI_2026-12-01_worker-knowledge-v3.html",
+        "out": "~/Documents/DD-Berichte/SAI/SAI_2026-12-01_worker-knowledge-v4.html",
         "kennung": "SAI",
         "bereich": "SamurAI",
         "datum": stamp,

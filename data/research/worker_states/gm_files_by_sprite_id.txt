@@ -1,0 +1,23 @@
+unit_type worker sprite_id gm_file exists_in_gm_folder size_bytes
+1 peasant 17 body_peasant.gm1 True 291324
+3 woodcutter 19 body_woodcutter.gm1 True 758812
+4 fletcher 20 body_fletcher.gm1 True 418040
+6 hunter 89 body_hunter.gm1 True 851972
+7 quarry mason 32 body_stonemason.gm1 True 298416
+8 quarry worker 32 body_stonemason.gm1 True 298416
+9 ox 21 body_ox.gm1 True 809384
+10 pitchman 73 body_pitch_worker.gm1 True 184896
+11 wheat farmer 33 body_farmer.gm1 True 1049484
+12 hops farmer 33 body_farmer.gm1 True 1049484
+13 apple farmer 33 body_farmer.gm1 True 1049484
+14 dairy farmer 33 body_farmer.gm1 True 1049484
+15 miller 37 body_miller.gm1 True 237316
+16 baker 36 body_baker.gm1 True 315500
+17 brewer 53 body_brewer.gm1 True 357780
+18 poleturner 74 body_poleturner.gm1 True 529620
+19 smith 59 body_blacksmith.gm1 True 494484
+20 armorer 102 body_armourer.gm1 True 323428
+21 tanner 75 body_tanner.gm1 True 370036
+31 iron miner 61 body_iron_miner.gm1 True 208168
+32 iron fetcher 61 body_iron_miner.gm1 True 208168
+36 innkeeper 147 body_innkeeper.gm1 True 276860
