@@ -46,22 +46,49 @@ def phase_of(state, info):
     c = " ".join(calls)
     if "SetRestingForUnit" in c:
         return "break", "SetRestingForUnit"
-    if any(n is not None and n > 0 and at_store for _, n, at_store in moves) or "canBuildingStoreTheAmount" in c:
-        return "deliver", "puts goods into the store it walked to (addResourceToStockpile > 0 at the target / canBuildingStoreTheAmount)"
-    if "getBuildingThatCanStoreThisResource" in c and ("ComputeGoodsProduced" in c or "PlayStockpileIsFullWarning" in c):
-        return "find_store", "goods ready: looks for a store with room (getBuildingThatCanStoreThisResource)"
-    if any(n is not None and n < 0 for _, n, _ in moves) and "setWorkplaceBuildingEntryAsTarget" in c:
+    if (
+        any(n is not None and n > 0 and at_store for _, n, at_store in moves)
+        or "canBuildingStoreTheAmount" in c
+    ):
+        return (
+            "deliver",
+            "puts goods into the store it walked to (addResourceToStockpile > 0 at the target / canBuildingStoreTheAmount)",
+        )
+    if "getBuildingThatCanStoreThisResource" in c and (
+        "ComputeGoodsProduced" in c or "PlayStockpileIsFullWarning" in c
+    ):
+        return (
+            "find_store",
+            "goods ready: looks for a store with room (getBuildingThatCanStoreThisResource)",
+        )
+    if (
+        any(n is not None and n < 0 for _, n, _ in moves)
+        and "setWorkplaceBuildingEntryAsTarget" in c
+    ):
         return "fetch", "takes the raw material out of the store and turns to the workplace"
-    if "ComputeGoodsProduced" in c or "updateBuildingSignpostCounter" in c or any(n is not None and n > 0 for _, n, _ in moves):
-        return "work", "produces at the workplace (ComputeGoodsProduced / addResourceToStockpile at the workplace)"
+    if (
+        "ComputeGoodsProduced" in c
+        or "updateBuildingSignpostCounter" in c
+        or any(n is not None and n > 0 for _, n, _ in moves)
+    ):
+        return (
+            "work",
+            "produces at the workplace (ComputeGoodsProduced / addResourceToStockpile at the workplace)",
+        )
     if "ConsiderTakingABreakUnk" in c or "ConsiderHavingABreakNowUnk" in c:
-        return "to_building", "walks to the workplace; may take a break first (ConsiderTakingABreak)"
+        return (
+            "to_building",
+            "walks to the workplace; may take a break first (ConsiderTakingABreak)",
+        )
     if "getBuildingThatCanStoreThisResource" in c or "getBuildingResourceAmountByUid" in c:
         return "fetch", "looks for / at the raw material"
     if any(k in c for k in ("findTree", "isFarmTile", "selectClosestTree", "find")):
         return "fetch", "looks for the raw material on the map (tree, field, rock)"
     if "setDestinationForUnit" in c or "hasUnitReachedDestination" in c:
-        return "walk", "walks (setDestinationForUnit / hasUnitReachedDestination) - purpose from the neighbours"
+        return (
+            "walk",
+            "walks (setDestinationForUnit / hasUnitReachedDestination) - purpose from the neighbours",
+        )
     if state == "0":
         return "decide", "US_DETERMINE_NEXT_STATE - decides the next step"
     return "other", "not decided by a call"
@@ -74,8 +101,15 @@ def main(src, out):
         rows = []
         for s, info in sorted(w["states"].items(), key=lambda kv: (len(kv[0]), kv[0])):
             ph, why = phase_of(s, info)
-            rows.append({"state": s, "phase": ph, "evidence": why, "next": info["next"],
-                         "moves": [list(m[:2]) for m in resource_moves(info["resources"])]})
+            rows.append(
+                {
+                    "state": s,
+                    "phase": ph,
+                    "evidence": why,
+                    "next": info["next"],
+                    "moves": [list(m[:2]) for m in resource_moves(info["resources"])],
+                }
+            )
         table[worker] = {"address": w["address"], "rows": rows}
     json.dump(table, open(out, "w", encoding="utf-8"), indent=1)
     for worker, t in table.items():

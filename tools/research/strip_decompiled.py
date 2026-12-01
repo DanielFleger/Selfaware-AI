@@ -8,10 +8,12 @@ Call: python tools/research/strip_decompiled.py <in.c> <out.c>
 import re
 import sys
 
-NOISE = re.compile(r"gfxNumber|animationFrame|animationSheetFrameOffset|field_0x30_animRelated|animationSpeed|playSFX|FX_|facingDirection"
-                   r"|DirectionAlgorithmState|calculateOrientation|animationCycleNumberHasJustIncremented|ANIM_Frames|^\s*/\*|WARNING|"
-                   r"decompilerscript|^\s*(?:undefined\d?|int|uint|short|ushort|byte|char|bool|BOOL|BOOLEnum|UnitStateShort|eSFX|"
-                   r"undefined6|longlong|ulonglong)\s+\*?\w+;\s*$")
+NOISE = re.compile(
+    r"gfxNumber|animationFrame|animationSheetFrameOffset|field_0x30_animRelated|animationSpeed|playSFX|FX_|facingDirection"
+    r"|DirectionAlgorithmState|calculateOrientation|animationCycleNumberHasJustIncremented|ANIM_Frames|^\s*/\*|WARNING|"
+    r"decompilerscript|^\s*(?:undefined\d?|int|uint|short|ushort|byte|char|bool|BOOL|BOOLEnum|UnitStateShort|eSFX|"
+    r"undefined6|longlong|ulonglong)\s+\*?\w+;\s*$"
+)
 STATE = re.compile(r"state\.generic\s*=|-0x54\)\s*=")
 
 

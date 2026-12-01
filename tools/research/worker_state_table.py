@@ -22,7 +22,18 @@ SET_STATE_RAW = re.compile(r"manningEngineerRef \+ \w+ \+ -0x54\) = (\w+);")
 CALL = re.compile(r"(?:\w+::)*(\w+)\s*\(")
 RESOURCE = re.compile(r"addResourceToStockpile\s*\(([^;]*?)\);", re.S)
 GOODS = re.compile(r"ComputeGoodsProduced\s*\(\s*\w+\s*,\s*(0x[0-9a-f]+|\d+)")
-SKIP_CALLS = {"if", "while", "for", "return", "switch", "sizeof", "CONCAT22", "CONCAT31", "SUB41", "SUB42"}
+SKIP_CALLS = {
+    "if",
+    "while",
+    "for",
+    "return",
+    "switch",
+    "sizeof",
+    "CONCAT22",
+    "CONCAT31",
+    "SUB41",
+    "SUB42",
+}
 
 
 def enum_values(path):
@@ -80,7 +91,7 @@ def state_blocks(body, enum):
         v = state_value(h.group(1), enum)
         key = v if v is not None else h.group(1)
         blocks.setdefault(key, "")
-        blocks[key] += body[h.start():end]
+        blocks[key] += body[h.start() : end]
     return var, blocks
 
 
@@ -91,11 +102,21 @@ def describe(block, enum):
         nxt.append(v if v is not None else e.strip())
     calls = []
     for c in CALL.findall(block):
-        if c not in SKIP_CALLS and c not in calls and not c.startswith("UVar") and not c.startswith("iVar"):
+        if (
+            c not in SKIP_CALLS
+            and c not in calls
+            and not c.startswith("UVar")
+            and not c.startswith("iVar")
+        ):
             calls.append(c)
     res = [" ".join(r.split()) for r in RESOURCE.findall(block)]
     goods = GOODS.findall(block)
-    return {"next": sorted(set(nxt), key=str), "calls": calls, "resources": res, "goods_base": goods}
+    return {
+        "next": sorted(set(nxt), key=str),
+        "calls": calls,
+        "resources": res,
+        "goods_base": goods,
+    }
 
 
 def main(dump, enum_path, out_path):
@@ -104,14 +125,25 @@ def main(dump, enum_path, out_path):
     table = {}
     for name, addr, body in functions(text):
         short = name.split("::")[-1]
-        if not short.startswith("Update") or short.endswith(("Hut", "Workshop", "Bakery", "Brewery", "Tether", "Post")):
+        if not short.startswith("Update") or short.endswith(
+            ("Hut", "Workshop", "Bakery", "Brewery", "Tether", "Post")
+        ):
             continue
         var, blocks = state_blocks(body, enum)
-        table[short] = {"address": addr, "state_var": var,
-                        "states": {str(k): describe(b, enum) for k, b in sorted(blocks.items(), key=lambda kv: str(kv[0]))}}
+        table[short] = {
+            "address": addr,
+            "state_var": var,
+            "states": {
+                str(k): describe(b, enum)
+                for k, b in sorted(blocks.items(), key=lambda kv: str(kv[0]))
+            },
+        }
     json.dump(table, open(out_path, "w", encoding="utf-8"), indent=1)
     for w, d in table.items():
-        print("%s @ %s: %d states %s" % (w, d["address"], len(d["states"]), ",".join(d["states"].keys())))
+        print(
+            "%s @ %s: %d states %s"
+            % (w, d["address"], len(d["states"]), ",".join(d["states"].keys()))
+        )
 
 
 if __name__ == "__main__":
