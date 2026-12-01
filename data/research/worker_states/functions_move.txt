@@ -1,0 +1,6 @@
+0052f070 _HoldStrong::Map::Units::UnitsState::makeUnitStopWalkingByClearingPathProgressState
+00533d50 _HoldStrong::Map::Units::UnitsState::updateUnitFadeAndVisibilityNearStructures
+00534030 _HoldStrong::Map::Units::UnitsState::updateMicroPosition
+0054bfc0 _HoldStrong::Map::Units::UnitsState::updateClimbing
+0054c610 _HoldStrong::Map::Units::UnitsState::moveToFreeTileNearby
+00579300 _HoldStrong::Map::Units::UnitsState::updateUnits

@@ -1,0 +1,109 @@
+{
+ "_about": "Worker state machines read from the decompiled base game (OpenSHC names), 01.12.2026, SAI. Read by 5 sucher helpers (Daniel 18:51 'Ja, so starten') plus by hand; every helper was spot-checked against the code (4-5 lines each, all matched). Line refs: W = workers_logic.c, H = helpers_logic.c. 'calls' = calls of the unit update function (one per unit per updateUnits pass). Timer 'N' means the state acts on the Nth call. 'anim' = length comes from an animation table (data, not in the code dump). 'mode' = depends on currentGameMode == GM_SOLITARY or not.",
+ "shared": {
+  "goods": "ComputeGoodsProduced H:4124-4148: P=max(P,100); if not solitary and boost: P+=50; x=(P-100)*base+carry; goods=base+x//100; carry=x%100",
+  "break": "ConsiderHavingABreakNow H:4082-4104: only if destinationNeeded==NEEDED, P<100, av>100: target=(100-P)*av/100 ticks; state 121 = SetRestingForUnit (walk to random good-fear building; none -> no break)",
+  "av": "IncrementAndOptionalUpdateAVValueRelated H:4041-4081: +1 per working call into one of 4 ring counters; at cycle end av = mean of the positive counters",
+  "productivity": "updateFearFactorProductivity H:3804-3846 base game: fear<=-5:150,-4:140,-3:130,-2:120,-1:110,0:100,1:90,2:80,3:70,4:60,>=5:50 (Liga file says 180..60 - read live)",
+  "walk": "updateUnits M:537-565 + processUnitMove: one move every (calcSpeed+stateBasedSpeed+moveDelay+1) calls, (stateBasedSpeed+extra+1) micro steps per move, 8 micro steps per tile (straight and diagonal)",
+  "fade": "state 109 = fade into/out of a building: 17 calls (H/W per worker); 110 = disappear: 33 calls then removed",
+  "peasant_to_worker": "processPeasantsForBuildings runs once per 200 ticks (gameTicksLoadBalancer==95); buildings needing workers sorted by idleTimerUnk, then getBuildingPriority (data table), then building id; first peasant by slot index (not distance) in a state other than 4,5,106,109; fade 33 calls, type change keeps slot and uid"
+ },
+ "workers": {
+  "Woodcutter": {"type": 3, "goods": "base 12, boost (12 solitary, 18 otherwise)", "states": {
+    "0": "decide: wait until anim counter 10 (after a log delivery it is preset to 10 = no wait); >=3 logs in hut -> 6; findTree -> 1; none -> 10",
+    "1": "walk to the tree's climb tile -> 2 (standing) / 3 (felled) / 0",
+    "2": "fell the tree (anim, repeats per damage step) -> 3",
+    "3": "chop 4 passes (anim each) -> 4 walk home",
+    "4": "carry 1 log to the hut, +1 log (cap 3) -> 0",
+    "6": "saw: 48 calls per log; log -1 -> 5; no logs left -> wood -3 in hut, -> 7",
+    "5": "wait for the hut's saw animation (anim), +1 wood in hut -> 6",
+    "7": "find stockpile every 21 calls; full -> warning, stay -> 8 with load = goods(12)",
+    "8": "unload 1 wood per 5 calls (stockpile tile cap 48), then break check -> 9",
+    "9": "walk home (break check first) -> 10",
+    "10": "idle/free-time animation at the hut (anim) -> 0; also 'no tree found'",
+    "121": "break"}},
+  "Fletcher": {"type": 4, "goods": "base 1, boost", "speed": "movementSpeed=2 if not solitary", "states": {
+    "0": "decide: needs 2 wood for bow, 3 for crossbow -> 1 (to stockpile) / 8",
+    "1": "at stockpile: take 1 wood -> 2", "2": "carry wood to workshop (+1 wood); enough wood -> 5 else 0",
+    "5": "work: 30 calls, then workshop wood = 0 -> 4", "4": "wait for the workshop animation (anim, 2 table passes solitary) -> 6 with load = goods(1)",
+    "6": "find armory every 11 calls -> 7", "7": "unload 1 weapon per 5 calls (armory cap 50) -> break check -> 3",
+    "3": "walk to workshop -> 0", "8": "idle animation (anim, speed 5) -> 0", "121": "break"}},
+  "PoleTurner": {"type": 18, "goods": "base 1, boost", "speed": "movementSpeed=2 if not solitary", "states": {
+    "1": "idle animation (anim), then find wood store -> 2", "2": "at stockpile take 1 wood -> 3",
+    "3": "carry wood to workshop; enough (1 spear / 2 pike) -> 109 fade (17) -> 6, else 1",
+    "6": "work 30 calls, wood = 0 -> 5", "5": "wait workshop animation (anim; 2 passes spear, 4 pike) -> 109 fade out (17) -> 7, load = goods(1)",
+    "7": "find armory every 11 calls -> 8", "8": "unload 1 per 5 calls -> break check -> 2 or 4",
+    "4": "walk to workshop (break check) -> 1", "121": "break"}},
+  "WheatFarmer": {"type": 11, "goods": "base 2, no boost", "states": {
+    "2": "walk to farm (break check) -> 1", "1": "idle anim, then ask farm for a tile job -> farm state 3/5/6/8",
+    "3": "walk to tile to hoe -> 4", "4": "hoe (anim) -> next hoe tile 3 or 2",
+    "5": "walk onto tiles and sow (tile=2) -> next tile 5 or 2", "6": "walk to ripe tile -> 7",
+    "7": "cut (anim); every 3rd cut makes a sheaf tile -> 6/8 or 2", "8": "walk to sheaf tile -> 9",
+    "9": "carry pause: find stockpile every 11 calls -> 10 with load = goods(2)", "10": "unload 1 per 5 calls (cap 32) -> next field job 6/8 or 2",
+    "121": "break"},
+   "field": "36 tiles; farm grows every 151st farm update (growWheat): tile 2..103 +1, cuttable 11..100 (from reconstructed source, to verify)"},
+  "HopsFarmer": {"type": 12, "goods": "base 1 solitary / 2 otherwise, boost", "states": {
+    "2": "walk to farm (break check) -> 1", "1": "idle anim, then tile job 3 (plant) / 5 (pick)",
+    "3": "walk next to tile -> 4", "4": "plant (anim) -> 3 or 2", "5": "walk to ripe tile -> 6",
+    "6": "pick (anim); after the 6th pick -> 7, else 5 or 2", "7": "find stockpile every 11 calls -> 8 with load = goods",
+    "8": "unload 1 per 5 calls (cap 16) -> 5 or 2", "121": "break"},
+   "field": "24 tiles; grows every 401st farm update (growHops)"},
+  "AppleFarmer": {"type": 13, "goods": "base 3, boost", "states": {
+    "0": "pick the closest ripe tree (<30) -> 2, none -> 1", "1": "idle anim -> 0",
+    "2": "walk to tree spot -> 3", "3": "pick (anim); 4 picks per tour (spots x-2,y+2,x+2,y-2) -> 8 next spot or store",
+    "8": "walk to next spot -> 3/4", "4": "walk home without break check -> 6", "6": "find granary every 11 calls -> 7",
+    "7": "unload 1 per 5 calls (granary 250) -> 5", "5": "walk to workplace (break check) -> 0", "121": "break"},
+   "measured_30_11": "picking 75 ticks, idle 395 when the first spot is blocked, 16 ticks per tile"},
+  "Miller": {"type": 15, "goods": "flour 1 per wheat (literal)", "states": {
+    "1": "idle anim, find wheat store -> 3", "3": "at stockpile take 1 wheat -> 4", "4": "walk to mill; mill free -> 5 else 6",
+    "6": "wait at mill entry until the single grinding place is free -> 5", "5": "grind (mill animation phase, anim) -> 7",
+    "7": "wait 20 anim steps (~20 calls), find flour store -> 8", "8": "unload 1 flour (cap 32) -> 3 (next wheat) or 2",
+    "2": "walk home (only break check of this worker) -> 1", "121": "break"},
+   "mill": "3 millers share one grinding place; mill logic runs every 2nd call"},
+  "Baker": {"type": 16, "goods": "base 8 bread per flour, no boost", "states": {
+    "1": "idle anim, find flour store -> 7", "7": "at stockpile take 1 flour -> 8", "8": "carry flour -> 109 fade in (17) -> 4",
+    "4": "1 call -> 3", "3": "bake (bakery animation, 2 phases, anim) -> 109 fade out (17) -> 5 with load = goods(8)",
+    "5": "find granary every 11 calls -> 6", "6": "unload 1 bread per 5 calls (granary 250) -> 7 (next flour) or 2",
+    "2": "walk home (only break check) -> 1", "121": "break"}},
+  "Brewer": {"type": 17, "goods": "base 1, boost (1 solitary, 1/2 alternating otherwise)", "speed": "movementSpeed=1 if not solitary", "states": {
+    "1": "idle anim, find hops store -> 2", "2": "at stockpile take 1 hops -> 3", "3": "carry hops into brewery -> 109 fade in (17) -> 6",
+    "6": "brew 30 calls: hops -1 -> 5; no hops -> 109 fade out (17) -> 7 with load = goods(1)", "5": "wait brewery animation (8 phases, anim), ale +1 -> 6",
+    "7": "find stockpile every 11 calls -> 8", "8": "unload 1 ale per 5 calls (cap 16), break check -> 2 or 4",
+    "4": "walk home (break check) -> 1", "121": "break"}},
+  "Innkeeper": {"type": 36, "goods": "+160 flagons per ale", "states": {
+    "1": "idle anim, find ale -> 2", "2": "walk to ale store, take 1 -> 3", "3": "carry to inn, +160 flagons -> 5 or next trip 2 while flagons<=399",
+    "5": "at the inn; flagons 0 -> 1", "4": "walk home -> 1"}},
+  "QuarryMason": {"type": 7, "states": {"0": "wait", "2": "walk to quarry -> 1", "1": "registered in the quarry, stands; the quarry building produces"}},
+  "Quarry": {"building": 20, "produce": "+1 stone to the quarry pile per finished mason animation (anim), only with all 3 masons; new cycle only while pile stone < 47; logic every 2nd call in solitary, every call otherwise"},
+  "QuarryWorker": {"type": 8, "goods": "ox load base 8, boost", "states": {
+    "1": "wait 20 calls; tether stone < 8 -> best pile 101; >= 8 -> load ox (goods(8)), tether = 0, walk to stockpile 3",
+    "101": "walk to pile (empty) -> 2 / back with stone -> tether +1 -> 1", "2": "at pile: wait 20 calls, take 1 stone -> 101",
+    "3": "walk to stockpile with the ox -> 4", "4": "walk back (break check) -> 1", "7": "idle anim -> 4",
+    "6": "hand unload from ox (5 calls) -> 102", "102": "carry 1 stone to stockpile -> 3", "121": "break"}},
+  "QuarryOx": {"type": 9, "states": {"4": "wait at tether until load >= 8 -> 0", "0": "find stockpile -> 1", "1": "walk (80-call slow start) -> 2",
+    "2": "unload 1 stone per call (cap 48) -> 3", "3": "walk back -> 4"}, "tether": "one ox per tether, respawn after 100 tether calls"},
+  "IronMiner": {"type": 31, "states": {"0": "wait", "2": "walk to mine -> 1", "1": "registered in the mine; the mine produces"}},
+  "IronMine": {"building": 5, "produce": "+1 iron to the mine's own stock (cap 8) per finished pour animation (4 coupled animation machines, anim); pauses while stock >= 7; logic every 2nd call"},
+  "IronFetcher": {"type": 32, "goods": "base 1, boost", "states": {
+    "1": "wait 20 calls; mine has iron -> 3, else 5", "3": "find store every 11 calls, mine iron -1 -> 4 with load = goods(1)",
+    "4": "unload 1 per 5 calls (cap 48) -> 2", "2": "walk back (break check) -> 1", "5": "idle anim -> 1", "121": "break"}},
+  "Blacksmith": {"type": 19, "goods": "base 1, boost", "speed": "movementSpeed=2 if not solitary", "states": {
+    "1": "find iron store -> 2, none -> 9", "2": "at stockpile take 1 iron -> 3", "3": "carry to workshop, +1 iron -> 6",
+    "6": "work 30 calls, iron -1 -> 5", "5": "wait workshop animation (anim) -> 7 with load = goods(1)",
+    "7": "find armory every 11 calls -> 8", "8": "unload 1 per 5 calls (armory 50), break check -> 2 or 4",
+    "4": "walk to workshop (break check) -> 1", "9": "idle anim -> 1", "121": "break"}},
+  "Armorer": {"type": 20, "goods": "base 1, boost", "states": {
+    "1": "wait 20 anim steps, find iron -> 2", "2": "take 1 iron -> 3", "3": "carry, +1 iron -> 109 fade in (17) -> 6",
+    "6": "work 30 calls; iron -> 5; none -> fade out (17) -> 7 with load = goods(1)", "5": "wait workshop animation (anim), armour +1 -> 6",
+    "7": "find armory every 11 calls -> 8", "8": "unload 1 per 5 calls, break check -> 2 or 4", "4": "walk to workshop -> 1",
+    "9": "idle anim -> 1", "121": "break"}},
+  "Peasant": {"type": 1, "states": {"0": "at the campfire: pick a seat -> 7 walk / 8 sit", "7": "walk to seat -> 8",
+    "8": "sit animations (anim) -> 0", "4": "walk in from the map edge -> 5", "5": "arrival animation -> 0", "109": "fade (33 calls) - also the step 'becomes a worker'"}}
+ },
+ "open": ["animation table lengths (unit and building tables in DAT_UnitPropertiesDefinedData / DAT_BuildingDefinedData) - data in the exe, not in the dump",
+          "unit type movementSpeed values (setUnitValues data) and the real P table of the Liga",
+          "whether castle builder counts as GM_SOLITARY (measured 30.11.: woodcutter carried 12 = solitary value)",
+          "getBuildingPriority table (worker assignment order), DAT_WorkerTypeForBuildingType",
+          "growWheat/growHops bodies (only reconstructed source)"]
+}

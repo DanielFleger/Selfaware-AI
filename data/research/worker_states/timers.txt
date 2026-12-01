@@ -1,0 +1,23 @@
+UpdatePeasant 109:ticks<33 110:ticks<33 113:anim<17
+UpdateOx 
+UpdateMiner 110:ticks<33
+UpdateInnkeeper 110:ticks<33
+UpdateWoodcutter 0:anim<10 3:count<4 6:ticks<48
+UpdateFletcher 5:ticks<30 6:ticks<11 7:ticks<5
+UpdateHunter 4:ticks<21 5:ticks<5 113:ticks<17/ticks<33
+UpdateQuarryMason 
+UpdateQuarryWorker 1:anim<20 6:anim<5 111:anim<20
+UpdatePitchman 
+UpdateWheatFarmer 9:ticks<11 111:ticks<5
+UpdateHopsFarmer 
+UpdateAppleFarmer 
+UpdateDairyFarmer 
+UpdateMiller 7:anim<20
+UpdateBaker 
+UpdateBrewer 6:ticks<30 7:ticks<11 8:ticks<5 109:ticks<17
+UpdatePoleTurner 6:ticks<30 7:ticks<11 109:ticks<17 113:ticks<5
+UpdateBlacksmith 6:ticks<30 7:ticks<11 111:ticks<5
+UpdateArmorer 1:anim<20 7:ticks<11 111:ticks<17/ticks<5
+UpdateTanner 6:ticks<30 7:ticks<11 8:ticks<5 109:ticks<17
+UpdateMinerIronFetcher 
+UpdateHunterDog 111:ticks<33

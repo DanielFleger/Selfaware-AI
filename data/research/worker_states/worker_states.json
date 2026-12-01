@@ -1,0 +1,3326 @@
+{
+ "UpdatePeasant": {
+  "address": "0053eaa0",
+  "state_var": "UVar5",
+  "states": {
+   "0": {
+    "next": [
+     109,
+     7,
+     8
+    ],
+    "calls": [
+     "moveUnitAroundCampfire",
+     "setDestinationForUnit"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "101": {
+    "next": [],
+    "calls": [
+     "hasUnitReachedDestination"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "108": {
+    "next": [],
+    "calls": [],
+    "resources": [],
+    "goods_base": []
+   },
+   "109": {
+    "next": [],
+    "calls": [
+     "prepareCampgroundCoords",
+     "setDestinationForUnit"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "110": {
+    "next": [],
+    "calls": [],
+    "resources": [],
+    "goods_base": []
+   },
+   "111": {
+    "next": [
+     110
+    ],
+    "calls": [],
+    "resources": [],
+    "goods_base": []
+   },
+   "113": {
+    "next": [
+     0,
+     110
+    ],
+    "calls": [
+     "checkIfCitizenUnitIsAliveBasedOnState",
+     "moveUnitAroundCampfire",
+     "getDestination2EqualsGivenCoordinates",
+     "setDestinationForUnit",
+     "hasUnitReachedDestination"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "4": {
+    "next": [
+     5
+    ],
+    "calls": [
+     "hasUnitReachedDestination"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "5": {
+    "next": [
+     0
+    ],
+    "calls": [],
+    "resources": [],
+    "goods_base": []
+   }
+  }
+ },
+ "UpdateOx": {
+  "address": "0053f940",
+  "state_var": "UVar5",
+  "states": {
+   "0": {
+    "next": [
+     1,
+     3
+    ],
+    "calls": [
+     "getBuildingThatCanStoreThisResource",
+     "buildingIsAccessible",
+     "setDestinationForUnit"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "1": {
+    "next": [
+     2
+    ],
+    "calls": [
+     "hasUnitReachedDestination"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "108": {
+    "next": [
+     0,
+     110
+    ],
+    "calls": [
+     "checkIfCitizenUnitIsAliveBasedOnState",
+     "makeUnitStopWalkingByClearingPathProgressState",
+     "playSFXAtLocation"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "2": {
+    "next": [
+     3
+    ],
+    "calls": [
+     "setWorkplaceBuildingEntryAsTarget",
+     "canBuildingStoreTheAmount",
+     "addResourceToStockpile",
+     "playSFXAtLocation",
+     "getBuildingThatCanStoreThisResource",
+     "buildingIsAccessible",
+     "setDestinationForUnit"
+    ],
+    "resources": [
+     "&DAT_BuildingsState, (int)DAT_UnitsState.units[DAT_CurrentUnitSlotID].targetID_OR_targetBuildingID, DAT_UnitsState.units[DAT_CurrentUnitSlotID].targetUID,RT_STONE,1,0x30,1"
+    ],
+    "goods_base": []
+   },
+   "3": {
+    "next": [
+     4
+    ],
+    "calls": [
+     "setDestinationForUnit",
+     "hasUnitReachedDestination"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "4": {
+    "next": [
+     0
+    ],
+    "calls": [
+     "calculateOrientation"
+    ],
+    "resources": [],
+    "goods_base": []
+   }
+  }
+ },
+ "UpdateMiner": {
+  "address": "005401d0",
+  "state_var": "UVar6",
+  "states": {
+   "0": {
+    "next": [
+     2
+    ],
+    "calls": [
+     "setDestinationForUnit"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "1": {
+    "next": [],
+    "calls": [],
+    "resources": [],
+    "goods_base": []
+   },
+   "108": {
+    "next": [],
+    "calls": [],
+    "resources": [],
+    "goods_base": []
+   },
+   "110": {
+    "next": [],
+    "calls": [
+     "setLastEncounteredTroopUnit"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "111": {
+    "next": [
+     110,
+     "UVar6"
+    ],
+    "calls": [
+     "checkIfCitizenUnitIsAliveBasedOnState",
+     "makeUnitStopWalkingByClearingPathProgressState"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "2": {
+    "next": [
+     1
+    ],
+    "calls": [
+     "hasUnitReachedDestination",
+     "commitUnitLocation"
+    ],
+    "resources": [],
+    "goods_base": []
+   }
+  }
+ },
+ "UpdateInnkeeper": {
+  "address": "00540ec0",
+  "state_var": "UVar4",
+  "states": {
+   "0": {
+    "next": [
+     4
+    ],
+    "calls": [
+     "setDestinationForUnit"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "108": {
+    "next": [],
+    "calls": [],
+    "resources": [],
+    "goods_base": []
+   },
+   "110": {
+    "next": [],
+    "calls": [],
+    "resources": [],
+    "goods_base": []
+   },
+   "111": {
+    "next": [],
+    "calls": [],
+    "resources": [],
+    "goods_base": []
+   },
+   "113": {
+    "next": [
+     1,
+     110,
+     2
+    ],
+    "calls": [
+     "checkIfCitizenUnitIsAliveBasedOnState",
+     "makeUnitStopWalkingByClearingPathProgressState",
+     "getStorageBuildingForResourceTypeAndAmount",
+     "buildingIsAccessible",
+     "setDestinationForUnit"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "2": {
+    "next": [
+     110,
+     3,
+     4
+    ],
+    "calls": [
+     "hasUnitReachedDestination",
+     "getBuildingResourceAmountByUid",
+     "getStorageBuildingForResourceTypeAndAmount",
+     "buildingIsAccessible",
+     "setDestinationForUnit",
+     "setWorkplaceBuildingEntryAsTarget",
+     "addResourceToStockpile"
+    ],
+    "resources": [
+     "&DAT_BuildingsState, (int)DAT_UnitsState.units[DAT_CurrentUnitSlotID].targetID_OR_targetBuildingID, DAT_UnitsState.units[DAT_CurrentUnitSlotID].targetUID,RT_ALE,-1,0x10,1"
+    ],
+    "goods_base": []
+   },
+   "3": {
+    "next": [
+     2,
+     5
+    ],
+    "calls": [
+     "hasUnitReachedDestination",
+     "commitUnitLocation",
+     "getStorageBuildingForResourceTypeAndAmount",
+     "buildingIsAccessible",
+     "setDestinationForUnit"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "4": {
+    "next": [
+     1
+    ],
+    "calls": [
+     "hasUnitReachedDestination"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "5": {
+    "next": [
+     1
+    ],
+    "calls": [
+     "resetUnitMovementState",
+     "getStorageBuildingForResourceTypeAndAmount",
+     "buildingIsAccessible"
+    ],
+    "resources": [],
+    "goods_base": []
+   }
+  }
+ },
+ "UpdateWoodcutter": {
+  "address": "0054c710",
+  "state_var": "UVar5",
+  "states": {
+   "0": {
+    "next": [
+     1,
+     10,
+     6,
+     9
+    ],
+    "calls": [
+     "getBuildingResourceAmountByUid",
+     "commitUnitLocation",
+     "findTree",
+     "findBestAdjacentClimbTileToTarget",
+     "makeUnitStopWalkingByClearingPathProgressState",
+     "setDestinationForUnit"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "1": {
+    "next": [
+     0,
+     1,
+     2,
+     3,
+     9
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "hasUnitReachedDestination",
+     "isTreeAliveAndMatchingUID",
+     "isTreeAdult",
+     "findNeighbourTileThatCanServeAsClimbPointClosestToXY",
+     "setDestinationForUnit"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "108": {
+    "next": [],
+    "calls": [],
+    "resources": [],
+    "goods_base": []
+   },
+   "111": {
+    "next": [
+     0,
+     110
+    ],
+    "calls": [
+     "checkIfCitizenUnitIsAliveBasedOnState",
+     "makeUnitStopWalkingByClearingPathProgressState",
+     "setLastEncounteredTroopUnit",
+     "playSFXAtLocation",
+     "resumeMovementIfNoAttackTarget",
+     "SetStateToFreetimeWalking"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "121": {
+    "next": [],
+    "calls": [
+     "SetRestingForUnit"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "2": {
+    "next": [
+     0,
+     3
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "calculateOrientation",
+     "playSFXAtLocation",
+     "isTreeAliveAndMatchingUID",
+     "isTreeAdult",
+     "damageTreeAndTriggerDeathIfDepleted"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "3": {
+    "next": [
+     0,
+     4
+    ],
+    "calls": [
+     "calculateOrientation",
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "playSFXAtLocation",
+     "isTreeAdult",
+     "advanceTreeDecayState",
+     "setWorkplaceBuildingEntryAsTarget",
+     "setDestinationForUnit"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "4": {
+    "next": [
+     0
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "hasUnitReachedDestination",
+     "addResourceToStockpile",
+     "playSFXAtLocation"
+    ],
+    "resources": [
+     "&DAT_BuildingsState,iVar14,DAT_BuildingsState.buildings[iVar14].uid,RT_LOGS,1,3,1"
+    ],
+    "goods_base": []
+   },
+   "5": {
+    "next": [
+     6
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "updateBuildingSignpostCounter",
+     "addResourceToStockpile"
+    ],
+    "resources": [
+     "&DAT_BuildingsState,iVar14,DAT_BuildingsState.buildings[iVar14].uid,RT_WOOD,1,3,1"
+    ],
+    "goods_base": []
+   },
+   "6": {
+    "next": [
+     5,
+     7
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "updateBuildingSignpostCounter",
+     "getBuildingResourceAmountByUid",
+     "addResourceToStockpile",
+     "resetUnitMovementState"
+    ],
+    "resources": [
+     "&DAT_BuildingsState,iVar16,iVar14,RT_WOOD,-3,0,1",
+     "&DAT_BuildingsState,iVar16,iVar14,RT_LOGS,-1,3,1"
+    ],
+    "goods_base": []
+   },
+   "7": {
+    "next": [
+     8
+    ],
+    "calls": [
+     "getBuildingThatCanStoreThisResource",
+     "PlayStockpileIsFullWarning",
+     "buildingIsAccessible",
+     "setDestinationForUnit",
+     "ComputeGoodsProduced"
+    ],
+    "resources": [],
+    "goods_base": [
+     "0xc"
+    ]
+   },
+   "8": {
+    "next": [
+     9
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "hasUnitReachedDestination",
+     "canBuildingStoreTheAmount",
+     "getBuildingThatCanStoreThisResource",
+     "buildingIsAccessible",
+     "setDestinationForUnit",
+     "addResourceToStockpile",
+     "playSFXAtLocation",
+     "setWorkplaceBuildingEntryAsTarget"
+    ],
+    "resources": [
+     "&DAT_BuildingsState, (int)DAT_UnitsState.units[DAT_CurrentUnitSlotID].targetID_OR_targetBuildingID, DAT_UnitsState.units[DAT_CurrentUnitSlotID].targetUID,RT_WOOD,1,0x30,1"
+    ],
+    "goods_base": []
+   },
+   "9": {
+    "next": [
+     10,
+     110
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "ConsiderTakingABreakUnk",
+     "setDestinationForUnit",
+     "hasUnitReachedDestination"
+    ],
+    "resources": [],
+    "goods_base": []
+   }
+  }
+ },
+ "UpdateFletcher": {
+  "address": "0054d8f0",
+  "state_var": "UVar4",
+  "states": {
+   "0": {
+    "next": [
+     "(UnitStateShort)iVar11",
+     1,
+     3,
+     8
+    ],
+    "calls": [
+     "getStorageBuildingForResourceTypeAndAmount",
+     "buildingIsAccessible",
+     "setDestinationForUnit"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "1": {
+    "next": [
+     2,
+     3
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "hasUnitReachedDestination",
+     "addResourceToStockpile",
+     "setWorkplaceBuildingEntryAsTarget",
+     "getStorageBuildingForResourceTypeAndAmount",
+     "buildingIsAccessible",
+     "setDestinationForUnit"
+    ],
+    "resources": [
+     "&DAT_BuildingsState,iVar7,iVar12,RT_WOOD,-1,0x30,1"
+    ],
+    "goods_base": []
+   },
+   "108": {
+    "next": [],
+    "calls": [],
+    "resources": [],
+    "goods_base": []
+   },
+   "111": {
+    "next": [
+     0,
+     110
+    ],
+    "calls": [
+     "checkIfCitizenUnitIsAliveBasedOnState",
+     "makeUnitStopWalkingByClearingPathProgressState",
+     "setLastEncounteredTroopUnit",
+     "SetStateToFreetimeWalking"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "121": {
+    "next": [],
+    "calls": [
+     "SetRestingForUnit"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "2": {
+    "next": [
+     110,
+     5
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "setDestinationForUnit",
+     "hasUnitReachedDestination",
+     "addResourceToStockpile",
+     "commitUnitLocation"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "3": {
+    "next": [
+     0
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "setDestinationForUnit",
+     "hasUnitReachedDestination"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "4": {
+    "next": [
+     6
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "updateBuildingSignpostCounter",
+     "resetUnitMovementState",
+     "ComputeGoodsProduced"
+    ],
+    "resources": [],
+    "goods_base": [
+     "1"
+    ]
+   },
+   "5": {
+    "next": [
+     0,
+     4
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "updateBuildingSignpostCounter",
+     "getBuildingResourceAmountByUid",
+     "resetUnitMovementState"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "6": {
+    "next": [
+     7
+    ],
+    "calls": [
+     "getArmoryWithSpaceLeft",
+     "PlayArmoryIsFullWarning",
+     "buildingIsAccessible",
+     "setDestinationForUnit"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "7": {
+    "next": [
+     1,
+     3
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "hasUnitReachedDestination",
+     "getArmoryWithSpaceLeft",
+     "buildingIsAccessible",
+     "setDestinationForUnit",
+     "addResourceToStockpile",
+     "playSFXAtLocation",
+     "ConsiderHavingABreakNowUnk",
+     "getStorageBuildingForResourceTypeAndAmount",
+     "setWorkplaceBuildingEntryAsTarget"
+    ],
+    "resources": [
+     "&DAT_BuildingsState, (int)DAT_UnitsState.units[DAT_CurrentUnitSlotID].targetID_OR_targetBuildingID, DAT_UnitsState.units[DAT_CurrentUnitSlotID].targetUID, (int)(short)DAT_BuildingsState.buildings [DAT_UnitsState.units[DAT_CurrentUnitSlotID].workplaceBuildingID_1]. producedItemTypeNext,1,0x32,1"
+    ],
+    "goods_base": []
+   }
+  }
+ },
+ "UpdateHunter": {
+  "address": "0054f860",
+  "state_var": "UVar4",
+  "states": {
+   "0": {
+    "next": [
+     1,
+     4,
+     6,
+     7,
+     8,
+     9
+    ],
+    "calls": [
+     "findNearestShootableDeer",
+     "setDestinationForUnit",
+     "FUN_0054b0d0",
+     "acquireShootTarget",
+     "addResourceToStockpile"
+    ],
+    "resources": [
+     "&DAT_BuildingsState,iVar9,iVar7,RT_MEAT,-6,0,1"
+    ],
+    "goods_base": []
+   },
+   "1": {
+    "next": [
+     0,
+     6,
+     9
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "setAxisBasedDistanceResult",
+     "hasUnitReachedDestination",
+     "acquireShootTarget",
+     "makeUnitStopWalkingByClearingPathProgressState",
+     "findNearestShootableDeer"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "10": {
+    "next": [
+     0,
+     11
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "arrowShootingRelated",
+     "findNearestShootableDeer",
+     "prepareProjectileTarget",
+     "shootProjectile",
+     "playSFXAtLocation",
+     "setDestinationForUnit"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "106": {
+    "next": [],
+    "calls": [
+     "resumeMovementIfNoAttackTarget"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "108": {
+    "next": [],
+    "calls": [],
+    "resources": [],
+    "goods_base": []
+   },
+   "11": {
+    "next": [
+     0,
+     2,
+     6
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "hasUnitReachedDestination",
+     "setDestinationForUnit",
+     "findNearestShootableDeer"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "111": {
+    "next": [
+     110
+    ],
+    "calls": [],
+    "resources": [],
+    "goods_base": []
+   },
+   "113": {
+    "next": [
+     0,
+     110
+    ],
+    "calls": [
+     "checkIfCitizenUnitIsAliveBasedOnState",
+     "commitUnitLocation",
+     "setBuildingToAppleFarm",
+     "updateBuildingSignpostCounter",
+     "makeUnitStopWalkingByClearingPathProgressState",
+     "setLastEncounteredTroopUnit"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "121": {
+    "next": [],
+    "calls": [
+     "SetRestingForUnit"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "2": {
+    "next": [
+     109
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "hasUnitReachedDestination"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "3": {
+    "next": [
+     109
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "updateBuildingSignpostCounter",
+     "resetUnitMovementState"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "4": {
+    "next": [
+     5
+    ],
+    "calls": [
+     "getBuildingThatCanStoreThisResource",
+     "WarnIfPlayersGranaryIsFull",
+     "buildingIsAccessible",
+     "setDestinationForUnit",
+     "ComputeGoodsProduced"
+    ],
+    "resources": [],
+    "goods_base": [
+     "6"
+    ]
+   },
+   "5": {
+    "next": [
+     6
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "hasUnitReachedDestination",
+     "getResourceCountThatCanBeDeposited",
+     "getBuildingThatCanStoreThisResource",
+     "buildingIsAccessible",
+     "setDestinationForUnit",
+     "addResourceToStockpile",
+     "playSFXAtLocation",
+     "setWorkplaceBuildingEntryAsTarget"
+    ],
+    "resources": [
+     "&DAT_BuildingsState, (int)DAT_UnitsState.units[DAT_CurrentUnitSlotID].targetID_OR_targetBuildingID, DAT_UnitsState.units[DAT_CurrentUnitSlotID].targetUID,RT_MEAT,1,0xfa,1"
+    ],
+    "goods_base": []
+   },
+   "6": {
+    "next": [
+     0,
+     110
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "ConsiderTakingABreakUnk",
+     "setDestinationForUnit",
+     "hasUnitReachedDestination"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "7": {
+    "next": [
+     0
+    ],
+    "calls": [
+     "SetStateToFreetimeWalking"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "9": {
+    "next": [
+     10
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "setUnitFacingDirectionTowardsTarget"
+    ],
+    "resources": [],
+    "goods_base": []
+   }
+  }
+ },
+ "UpdateQuarryMason": {
+  "address": "00550a50",
+  "state_var": "UVar4",
+  "states": {
+   "0": {
+    "next": [
+     2
+    ],
+    "calls": [
+     "setDestinationForUnit"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "1": {
+    "next": [],
+    "calls": [],
+    "resources": [],
+    "goods_base": []
+   },
+   "106": {
+    "next": [],
+    "calls": [
+     "resumeMovementIfNoAttackTarget"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "108": {
+    "next": [],
+    "calls": [],
+    "resources": [],
+    "goods_base": []
+   },
+   "111": {
+    "next": [
+     0,
+     110
+    ],
+    "calls": [
+     "checkIfCitizenUnitIsAliveBasedOnState",
+     "makeUnitStopWalkingByClearingPathProgressState",
+     "setLastEncounteredTroopUnit"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "2": {
+    "next": [
+     1
+    ],
+    "calls": [
+     "hasUnitReachedDestination",
+     "commitUnitLocation"
+    ],
+    "resources": [],
+    "goods_base": []
+   }
+  }
+ },
+ "UpdateQuarryWorker": {
+  "address": "00550d70",
+  "state_var": "UVar7",
+  "states": {
+   "0": {
+    "next": [
+     4
+    ],
+    "calls": [],
+    "resources": [],
+    "goods_base": []
+   },
+   "1": {
+    "next": [
+     101,
+     3
+    ],
+    "calls": [
+     "findQuarryPileThatIsCloseAndHasMostStone",
+     "buildingIsAccessible",
+     "setDestinationForUnit",
+     "getBuildingThatCanStoreThisResource",
+     "tracePathFromLadderExitSetDestination",
+     "ComputeGoodsProduced"
+    ],
+    "resources": [],
+    "goods_base": [
+     "8"
+    ]
+   },
+   "101": {
+    "next": [
+     1,
+     2
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "hasUnitReachedDestination"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "102": {
+    "next": [
+     3,
+     6
+    ],
+    "calls": [
+     "hasUnitReachedDestination",
+     "canBuildingStoreTheAmount",
+     "getBuildingThatCanStoreThisResource",
+     "buildingIsAccessible",
+     "setDestinationForUnit",
+     "addResourceToStockpile",
+     "playSFXAtLocation"
+    ],
+    "resources": [
+     "&DAT_BuildingsState, (int)DAT_UnitsState.units[DAT_CurrentUnitSlotID].targetID_OR_targetBuildingID, DAT_UnitsState.units[DAT_CurrentUnitSlotID].targetUID,RT_STONE,1,0x30,1"
+    ],
+    "goods_base": []
+   },
+   "106": {
+    "next": [],
+    "calls": [
+     "resumeMovementIfNoAttackTarget"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "108": {
+    "next": [],
+    "calls": [],
+    "resources": [],
+    "goods_base": []
+   },
+   "111": {
+    "next": [
+     1,
+     101,
+     110,
+     4
+    ],
+    "calls": [
+     "checkIfCitizenUnitIsAliveBasedOnState",
+     "setLastEncounteredTroopUnit",
+     "getBuildingResourceAmountByUid",
+     "buildingIsAccessible",
+     "addResourceToStockpile",
+     "setDestinationForUnit",
+     "SetStateToFreetimeWalking"
+    ],
+    "resources": [
+     "&DAT_BuildingsState, (int)DAT_UnitsState.units[DAT_CurrentUnitSlotID].targetID_OR_targetBuildingID, DAT_UnitsState.units[DAT_CurrentUnitSlotID].targetUID,RT_STONE,-1,0x30,1"
+    ],
+    "goods_base": []
+   },
+   "121": {
+    "next": [],
+    "calls": [
+     "SetRestingForUnit"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "3": {
+    "next": [
+     4
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "hasUnitReachedDestination"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "4": {
+    "next": [
+     1
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "ConsiderTakingABreakUnk",
+     "setDestinationForUnit",
+     "hasUnitReachedDestination"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "6": {
+    "next": [
+     102
+    ],
+    "calls": [
+     "getBuildingThatCanStoreThisResource",
+     "buildingIsAccessible",
+     "setDestinationForUnit"
+    ],
+    "resources": [],
+    "goods_base": []
+   }
+  }
+ },
+ "UpdatePitchman": {
+  "address": "00551980",
+  "state_var": "UVar4",
+  "states": {
+   "0": {
+    "next": [
+     4
+    ],
+    "calls": [
+     "setWorkplaceBuildingEntryAsTarget"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "1": {
+    "next": [
+     109
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "updateBuildingSignpostCounter",
+     "resetUnitMovementState"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "108": {
+    "next": [],
+    "calls": [],
+    "resources": [],
+    "goods_base": []
+   },
+   "109": {
+    "next": [],
+    "calls": [
+     "commitUnitLocation",
+     "updateBuildingSignpostCounter"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "111": {
+    "next": [
+     0,
+     110
+    ],
+    "calls": [
+     "checkIfCitizenUnitIsAliveBasedOnState",
+     "makeUnitStopWalkingByClearingPathProgressState",
+     "setLastEncounteredTroopUnit"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "121": {
+    "next": [],
+    "calls": [
+     "SetRestingForUnit"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "2": {
+    "next": [
+     3
+    ],
+    "calls": [
+     "getBuildingThatCanStoreThisResource",
+     "buildingIsAccessible",
+     "setDestinationForUnit",
+     "ComputeGoodsProduced"
+    ],
+    "resources": [],
+    "goods_base": [
+     "1"
+    ]
+   },
+   "3": {
+    "next": [
+     4
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "hasUnitReachedDestination",
+     "canBuildingStoreTheAmount",
+     "getBuildingThatCanStoreThisResource",
+     "buildingIsAccessible",
+     "setDestinationForUnit",
+     "addResourceToStockpile",
+     "playSFXAtLocation",
+     "setWorkplaceBuildingEntryAsTarget"
+    ],
+    "resources": [
+     "&DAT_BuildingsState, (int)DAT_UnitsState.units[DAT_CurrentUnitSlotID].targetID_OR_targetBuildingID, DAT_UnitsState.units[DAT_CurrentUnitSlotID].targetUID,RT_PITCH,1,0x10,1"
+    ],
+    "goods_base": []
+   },
+   "4": {
+    "next": [
+     109,
+     110
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "ConsiderTakingABreakUnk",
+     "setDestinationForUnit",
+     "hasUnitReachedDestination"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "5": {
+    "next": [
+     4
+    ],
+    "calls": [
+     "SetStateToFreetimeWalking"
+    ],
+    "resources": [],
+    "goods_base": []
+   }
+  }
+ },
+ "UpdateWheatFarmer": {
+  "address": "005521d0",
+  "state_var": "UVar4",
+  "states": {
+   "0": {
+    "next": [
+     2
+    ],
+    "calls": [],
+    "resources": [],
+    "goods_base": []
+   },
+   "1": {
+    "next": [
+     1
+    ],
+    "calls": [
+     "SetStateToFreetimeWalking",
+     "isFarmTileReadyForWheatStageChange",
+     "setDestinationForUnit"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "108": {
+    "next": [],
+    "calls": [],
+    "resources": [],
+    "goods_base": []
+   },
+   "111": {
+    "next": [
+     1,
+     110,
+     2,
+     "UVar4"
+    ],
+    "calls": [
+     "checkIfCitizenUnitIsAliveBasedOnState",
+     "makeUnitStopWalkingByClearingPathProgressState",
+     "setLastEncounteredTroopUnit",
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "hasUnitReachedDestination",
+     "canBuildingStoreTheAmount",
+     "getBuildingThatCanStoreThisResource",
+     "buildingIsAccessible",
+     "setDestinationForUnit",
+     "addResourceToStockpile",
+     "playSFXAtLocation",
+     "isFarmTileReadyForWheatStageChange",
+     "changeDestinationByAmount"
+    ],
+    "resources": [
+     "&DAT_BuildingsState, (int)DAT_UnitsState.units[DAT_CurrentUnitSlotID].targetID_OR_targetBuildingID, DAT_UnitsState.units[DAT_CurrentUnitSlotID].targetUID,RT_WHEAT,1,0x20,1"
+    ],
+    "goods_base": []
+   },
+   "121": {
+    "next": [],
+    "calls": [
+     "SetRestingForUnit"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "2": {
+    "next": [
+     1,
+     110
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "ConsiderTakingABreakUnk",
+     "setDestinationForUnit",
+     "hasUnitReachedDestination"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "3": {
+    "next": [
+     4
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "hasUnitReachedDestination",
+     "calculateOrientation"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "4": {
+    "next": [
+     2,
+     3
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "playSFXAtLocation",
+     "isFarmTileReadyForWheatStageChange",
+     "setDestinationForUnit"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "5": {
+    "next": [
+     2
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "hasUnitReachedDestination",
+     "isFarmTileReadyForWheatStageChange",
+     "setDestinationForUnit"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "6": {
+    "next": [
+     7
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "hasUnitReachedDestination",
+     "calculateOrientation",
+     "playSFXAtLocation"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "7": {
+    "next": [
+     2,
+     "UVar4"
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "isFarmTileReadyForWheatStageChange",
+     "setDestinationForUnit"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "8": {
+    "next": [
+     9
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "hasUnitReachedDestination"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "9": {
+    "next": [
+     10
+    ],
+    "calls": [
+     "getBuildingThatCanStoreThisResource",
+     "PlayStockpileIsFullWarning",
+     "buildingIsAccessible",
+     "setDestinationForUnit",
+     "ComputeGoodsProduced"
+    ],
+    "resources": [],
+    "goods_base": [
+     "2"
+    ]
+   }
+  }
+ },
+ "UpdateHopsFarmer": {
+  "address": "00552f80",
+  "state_var": "UVar4",
+  "states": {
+   "0": {
+    "next": [
+     2
+    ],
+    "calls": [],
+    "resources": [],
+    "goods_base": []
+   },
+   "1": {
+    "next": [
+     1
+    ],
+    "calls": [
+     "SetStateToFreetimeWalking",
+     "setNewOnFarmDestination",
+     "setDestinationForUnit"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "108": {
+    "next": [],
+    "calls": [],
+    "resources": [],
+    "goods_base": []
+   },
+   "111": {
+    "next": [
+     1,
+     110
+    ],
+    "calls": [
+     "checkIfCitizenUnitIsAliveBasedOnState",
+     "makeUnitStopWalkingByClearingPathProgressState",
+     "setLastEncounteredTroopUnit"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "121": {
+    "next": [],
+    "calls": [
+     "SetRestingForUnit"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "2": {
+    "next": [
+     1,
+     110
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "ConsiderTakingABreakUnk",
+     "setDestinationForUnit",
+     "hasUnitReachedDestination"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "3": {
+    "next": [
+     4
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "hasUnitReachedDestination",
+     "calculateOrientationFromTiles"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "4": {
+    "next": [
+     2,
+     3
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "setNewOnFarmDestination",
+     "setDestinationForUnit"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "5": {
+    "next": [
+     6
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "hasUnitReachedDestination"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "6": {
+    "next": [
+     2,
+     5,
+     7
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "setNewOnFarmDestination",
+     "setDestinationForUnit"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "7": {
+    "next": [
+     8
+    ],
+    "calls": [
+     "getBuildingThatCanStoreThisResource",
+     "PlayStockpileIsFullWarning",
+     "buildingIsAccessible",
+     "setDestinationForUnit",
+     "ComputeGoodsProduced"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "8": {
+    "next": [
+     2,
+     5
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "hasUnitReachedDestination",
+     "canBuildingStoreTheAmount",
+     "getBuildingThatCanStoreThisResource",
+     "buildingIsAccessible",
+     "setDestinationForUnit",
+     "addResourceToStockpile",
+     "playSFXAtLocation",
+     "setNewOnFarmDestination"
+    ],
+    "resources": [
+     "&DAT_BuildingsState, (int)DAT_UnitsState.units[DAT_CurrentUnitSlotID].targetID_OR_targetBuildingID ,DAT_UnitsState.units[DAT_CurrentUnitSlotID].targetUID,RT_HOPS,1,0x10,1"
+    ],
+    "goods_base": []
+   }
+  }
+ },
+ "UpdateAppleFarmer": {
+  "address": "00553ae0",
+  "state_var": "UVar5",
+  "states": {
+   "0": {
+    "next": [
+     1,
+     2,
+     5
+    ],
+    "calls": [
+     "selectClosestTree",
+     "setDestinationForUnit"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "1": {
+    "next": [
+     0
+    ],
+    "calls": [
+     "SetStateToFreetimeWalking"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "108": {
+    "next": [],
+    "calls": [],
+    "resources": [],
+    "goods_base": []
+   },
+   "111": {
+    "next": [
+     0,
+     110
+    ],
+    "calls": [
+     "checkIfCitizenUnitIsAliveBasedOnState",
+     "makeUnitStopWalkingByClearingPathProgressState",
+     "setLastEncounteredTroopUnit"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "121": {
+    "next": [],
+    "calls": [
+     "SetRestingForUnit"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "2": {
+    "next": [
+     3
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "hasUnitReachedDestination"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "3": {
+    "next": [
+     4,
+     7,
+     8
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "selectClosestTree",
+     "setDestinationForUnit",
+     "getBuildingThatCanStoreThisResource",
+     "WarnIfPlayersGranaryIsFull",
+     "buildingIsAccessible",
+     "ComputeGoodsProduced"
+    ],
+    "resources": [],
+    "goods_base": [
+     "3"
+    ]
+   },
+   "4": {
+    "next": [
+     6
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "setDestinationForUnit",
+     "hasUnitReachedDestination"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "5": {
+    "next": [
+     0,
+     110
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "ConsiderTakingABreakUnk",
+     "setDestinationForUnit",
+     "hasUnitReachedDestination"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "6": {
+    "next": [],
+    "calls": [
+     "getBuildingThatCanStoreThisResource",
+     "WarnIfPlayersGranaryIsFull",
+     "buildingIsAccessible",
+     "setDestinationForUnit"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "7": {
+    "next": [
+     5
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "hasUnitReachedDestination",
+     "getResourceCountThatCanBeDeposited",
+     "getBuildingThatCanStoreThisResource",
+     "buildingIsAccessible",
+     "setDestinationForUnit",
+     "addResourceToStockpile",
+     "playSFXAtLocation"
+    ],
+    "resources": [
+     "&DAT_BuildingsState, (int)DAT_UnitsState.units[DAT_CurrentUnitSlotID].targetID_OR_targetBuildingID, DAT_UnitsState.units[DAT_CurrentUnitSlotID].targetUID,RT_APPLE,1,0xfa,1"
+    ],
+    "goods_base": []
+   },
+   "8": {
+    "next": [
+     4
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "hasUnitReachedDestination"
+    ],
+    "resources": [],
+    "goods_base": []
+   }
+  }
+ },
+ "UpdateDairyFarmer": {
+  "address": "00554500",
+  "state_var": "UVar6",
+  "states": {
+   "0": {
+    "next": [
+     2
+    ],
+    "calls": [],
+    "resources": [],
+    "goods_base": []
+   },
+   "1": {
+    "next": [
+     2,
+     3,
+     4
+    ],
+    "calls": [
+     "SetStateToFreetimeWalking",
+     "commitUnitLocation"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "108": {
+    "next": [],
+    "calls": [],
+    "resources": [],
+    "goods_base": []
+   },
+   "111": {
+    "next": [
+     1,
+     110
+    ],
+    "calls": [
+     "checkIfCitizenUnitIsAliveBasedOnState",
+     "makeUnitStopWalkingByClearingPathProgressState",
+     "setLastEncounteredTroopUnit"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "121": {
+    "next": [],
+    "calls": [
+     "SetRestingForUnit"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "2": {
+    "next": [
+     1
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "ConsiderTakingABreakUnk",
+     "setDestinationForUnit",
+     "hasUnitReachedDestination"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "3": {
+    "next": [
+     1
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "resetUnitMovementState"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "4": {
+    "next": [
+     5
+    ],
+    "calls": [
+     "getBuildingThatCanStoreThisResource",
+     "WarnIfPlayersGranaryIsFull",
+     "buildingIsAccessible",
+     "setDestinationForUnit",
+     "ComputeGoodsProduced"
+    ],
+    "resources": [],
+    "goods_base": [
+     "3"
+    ]
+   },
+   "5": {
+    "next": [
+     2
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "hasUnitReachedDestination",
+     "getResourceCountThatCanBeDeposited",
+     "getBuildingThatCanStoreThisResource",
+     "buildingIsAccessible",
+     "setDestinationForUnit",
+     "addResourceToStockpile",
+     "playSFXAtLocation"
+    ],
+    "resources": [
+     "&DAT_BuildingsState, (int)DAT_UnitsState.units[DAT_CurrentUnitSlotID].targetID_OR_targetBuildingID, DAT_UnitsState.units[DAT_CurrentUnitSlotID].targetUID,RT_CHEESE,1,0xfa,1"
+    ],
+    "goods_base": []
+   }
+  }
+ },
+ "UpdateMiller": {
+  "address": "00554cc0",
+  "state_var": "UVar4",
+  "states": {
+   "0": {
+    "next": [
+     2
+    ],
+    "calls": [],
+    "resources": [],
+    "goods_base": []
+   },
+   "1": {
+    "next": [
+     3
+    ],
+    "calls": [
+     "sitDownIfStanding",
+     "SetStateToFreetimeWalking",
+     "getStorageBuildingForResourceTypeAndAmount",
+     "buildingIsAccessible",
+     "standUpIfSeated",
+     "setDestinationForUnit"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "108": {
+    "next": [],
+    "calls": [],
+    "resources": [],
+    "goods_base": []
+   },
+   "109": {
+    "next": [],
+    "calls": [
+     "commitUnitLocation",
+     "updateBuildingSignpostCounter"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "111": {
+    "next": [
+     1,
+     110
+    ],
+    "calls": [
+     "checkIfCitizenUnitIsAliveBasedOnState",
+     "makeUnitStopWalkingByClearingPathProgressState",
+     "setLastEncounteredTroopUnit"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "121": {
+    "next": [],
+    "calls": [
+     "SetRestingForUnit"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "2": {
+    "next": [
+     1,
+     110
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "ConsiderTakingABreakUnk",
+     "setDestinationForUnit",
+     "hasUnitReachedDestination"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "3": {
+    "next": [
+     2,
+     4
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "hasUnitReachedDestination",
+     "getBuildingResourceAmountByUid",
+     "addResourceToStockpile",
+     "ComputeGoodsProduced",
+     "setWorkplaceBuildingEntryAsTarget",
+     "setDestinationForUnit",
+     "getStorageBuildingForResourceTypeAndAmount",
+     "buildingIsAccessible"
+    ],
+    "resources": [
+     "&DAT_BuildingsState,buildingID,iVar8,RT_WHEAT,-1,0x20,1"
+    ],
+    "goods_base": [
+     "1"
+    ]
+   },
+   "4": {
+    "next": [
+     5,
+     6
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "hasUnitReachedDestination",
+     "commitUnitLocation"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "5": {
+    "next": [
+     7
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "resetUnitMovementState"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "6": {
+    "next": [],
+    "calls": [],
+    "resources": [],
+    "goods_base": []
+   },
+   "7": {
+    "next": [
+     8
+    ],
+    "calls": [
+     "getBuildingThatCanStoreThisResource",
+     "PlayStockpileIsFullWarning",
+     "buildingIsAccessible",
+     "setDestinationForUnit",
+     "ComputeGoodsProduced"
+    ],
+    "resources": [],
+    "goods_base": [
+     "0"
+    ]
+   },
+   "8": {
+    "next": [],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "hasUnitReachedDestination",
+     "canBuildingStoreTheAmount",
+     "getBuildingThatCanStoreThisResource",
+     "buildingIsAccessible",
+     "setDestinationForUnit",
+     "addResourceToStockpile",
+     "playSFXAtLocation",
+     "getStorageBuildingForResourceTypeAndAmount",
+     "setWorkplaceBuildingEntryAsTarget"
+    ],
+    "resources": [
+     "&DAT_BuildingsState, (int)DAT_UnitsState.units[DAT_CurrentUnitSlotID].targetID_OR_targetBuildingID, DAT_UnitsState.units[DAT_CurrentUnitSlotID].targetUID,RT_FLOUR,1,0x20,1"
+    ],
+    "goods_base": []
+   }
+  }
+ },
+ "UpdateBaker": {
+  "address": "00555880",
+  "state_var": "UVar5",
+  "states": {
+   "0": {
+    "next": [
+     2
+    ],
+    "calls": [],
+    "resources": [],
+    "goods_base": []
+   },
+   "1": {
+    "next": [
+     7
+    ],
+    "calls": [
+     "sitDownIfStanding",
+     "SetStateToFreetimeWalking",
+     "getStorageBuildingForResourceTypeAndAmount",
+     "buildingIsAccessible",
+     "standUpIfSeated",
+     "setDestinationForUnit"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "108": {
+    "next": [],
+    "calls": [],
+    "resources": [],
+    "goods_base": []
+   },
+   "109": {
+    "next": [],
+    "calls": [
+     "commitUnitLocation",
+     "updateBuildingSignpostCounter"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "110": {
+    "next": [],
+    "calls": [],
+    "resources": [],
+    "goods_base": []
+   },
+   "111": {
+    "next": [
+     1,
+     110
+    ],
+    "calls": [
+     "checkIfCitizenUnitIsAliveBasedOnState",
+     "makeUnitStopWalkingByClearingPathProgressState"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "121": {
+    "next": [],
+    "calls": [
+     "SetRestingForUnit"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "2": {
+    "next": [
+     1,
+     110
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "ConsiderTakingABreakUnk",
+     "setDestinationForUnit",
+     "hasUnitReachedDestination"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "3": {
+    "next": [
+     109
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "updateBuildingSignpostCounter",
+     "ComputeGoodsProduced",
+     "resetUnitMovementState"
+    ],
+    "resources": [],
+    "goods_base": [
+     "8"
+    ]
+   },
+   "4": {
+    "next": [
+     3
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "updateBuildingSignpostCounter"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "5": {
+    "next": [
+     6
+    ],
+    "calls": [
+     "getBuildingThatCanStoreThisResource",
+     "WarnIfPlayersGranaryIsFull",
+     "buildingIsAccessible",
+     "setDestinationForUnit"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "6": {
+    "next": [
+     2,
+     7
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "hasUnitReachedDestination",
+     "getResourceCountThatCanBeDeposited",
+     "getBuildingThatCanStoreThisResource",
+     "buildingIsAccessible",
+     "setDestinationForUnit",
+     "addResourceToStockpile",
+     "playSFXAtLocation",
+     "getStorageBuildingForResourceTypeAndAmount",
+     "setWorkplaceBuildingEntryAsTarget"
+    ],
+    "resources": [
+     "&DAT_BuildingsState, (int)DAT_UnitsState.units[DAT_CurrentUnitSlotID].targetID_OR_targetBuildingID, DAT_UnitsState.units[DAT_CurrentUnitSlotID].targetUID,RT_BREAD,1,0xfa,1"
+    ],
+    "goods_base": []
+   },
+   "7": {
+    "next": [
+     2,
+     8
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "hasUnitReachedDestination",
+     "getBuildingResourceAmountByUid",
+     "getStorageBuildingForResourceTypeAndAmount",
+     "buildingIsAccessible",
+     "setWorkplaceBuildingEntryAsTarget",
+     "setDestinationForUnit",
+     "addResourceToStockpile",
+     "ComputeGoodsProduced"
+    ],
+    "resources": [
+     "&DAT_BuildingsState,buildingID,iVar9,RT_FLOUR,-1,0x20,1"
+    ],
+    "goods_base": [
+     "0"
+    ]
+   },
+   "8": {
+    "next": [
+     109
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "setDestinationForUnit",
+     "hasUnitReachedDestination"
+    ],
+    "resources": [],
+    "goods_base": []
+   }
+  }
+ },
+ "UpdateBrewer": {
+  "address": "005565d0",
+  "state_var": "UVar3",
+  "states": {
+   "0": {
+    "next": [
+     4
+    ],
+    "calls": [],
+    "resources": [],
+    "goods_base": []
+   },
+   "1": {
+    "next": [
+     2
+    ],
+    "calls": [
+     "playSFXAtLocation",
+     "SetStateToFreetimeWalking",
+     "getStorageBuildingForResourceTypeAndAmount",
+     "buildingIsAccessible",
+     "setDestinationForUnit"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "108": {
+    "next": [],
+    "calls": [],
+    "resources": [],
+    "goods_base": []
+   },
+   "109": {
+    "next": [],
+    "calls": [
+     "commitUnitLocation",
+     "updateBuildingSignpostCounter"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "110": {
+    "next": [],
+    "calls": [],
+    "resources": [],
+    "goods_base": []
+   },
+   "111": {
+    "next": [
+     1,
+     110
+    ],
+    "calls": [
+     "checkIfCitizenUnitIsAliveBasedOnState",
+     "makeUnitStopWalkingByClearingPathProgressState"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "121": {
+    "next": [],
+    "calls": [
+     "SetRestingForUnit"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "2": {
+    "next": [
+     3,
+     4
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "hasUnitReachedDestination",
+     "getBuildingResourceAmountByUid",
+     "addResourceToStockpile",
+     "setWorkplaceBuildingEntryAsTarget",
+     "setDestinationForUnit",
+     "getStorageBuildingForResourceTypeAndAmount",
+     "buildingIsAccessible"
+    ],
+    "resources": [
+     "&DAT_BuildingsState,iVar8,iVar5,RT_HOPS,-1,0x10,1"
+    ],
+    "goods_base": []
+   },
+   "3": {
+    "next": [
+     109
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "hasUnitReachedDestination",
+     "addResourceToStockpile"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "4": {
+    "next": [
+     1,
+     110
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "ConsiderTakingABreakUnk",
+     "setDestinationForUnit",
+     "hasUnitReachedDestination"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "5": {
+    "next": [
+     6
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "updateBuildingSignpostCounter",
+     "addResourceToStockpile"
+    ],
+    "resources": [
+     "&DAT_BuildingsState,iVar5,DAT_BuildingsState.buildings[iVar5].uid,RT_ALE,1,0x10,1"
+    ],
+    "goods_base": []
+   },
+   "6": {
+    "next": [
+     109,
+     5
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "updateBuildingSignpostCounter",
+     "getBuildingResourceAmountByUid",
+     "addResourceToStockpile",
+     "ComputeGoodsProduced",
+     "resetUnitMovementState"
+    ],
+    "resources": [
+     "&DAT_BuildingsState,iVar8,iVar5,RT_HOPS,-1,0x10,1",
+     "&DAT_BuildingsState,iVar8,iVar5,RT_ALE,-1,0x10,1"
+    ],
+    "goods_base": [
+     "1"
+    ]
+   },
+   "7": {
+    "next": [
+     8
+    ],
+    "calls": [
+     "getBuildingThatCanStoreThisResource",
+     "PlayStockpileIsFullWarning",
+     "buildingIsAccessible",
+     "setDestinationForUnit"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "8": {
+    "next": [
+     4
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "hasUnitReachedDestination",
+     "canBuildingStoreTheAmount",
+     "getBuildingThatCanStoreThisResource",
+     "buildingIsAccessible",
+     "setDestinationForUnit",
+     "addResourceToStockpile",
+     "playSFXAtLocation",
+     "ConsiderHavingABreakNowUnk",
+     "getStorageBuildingForResourceTypeAndAmount",
+     "setWorkplaceBuildingEntryAsTarget"
+    ],
+    "resources": [
+     "&DAT_BuildingsState, (int)DAT_UnitsState.units[DAT_CurrentUnitSlotID].targetID_OR_targetBuildingID, DAT_UnitsState.units[DAT_CurrentUnitSlotID].targetUID,RT_ALE,1,0x10,1"
+    ],
+    "goods_base": []
+   }
+  }
+ },
+ "UpdatePoleTurner": {
+  "address": "00557230",
+  "state_var": "UVar4",
+  "states": {
+   "0": {
+    "next": [
+     4
+    ],
+    "calls": [],
+    "resources": [],
+    "goods_base": []
+   },
+   "1": {
+    "next": [],
+    "calls": [
+     "SetStateToFreetimeWalking",
+     "getStorageBuildingForResourceTypeAndAmount",
+     "buildingIsAccessible"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "108": {
+    "next": [],
+    "calls": [],
+    "resources": [],
+    "goods_base": []
+   },
+   "109": {
+    "next": [],
+    "calls": [
+     "commitUnitLocation",
+     "updateBuildingSignpostCounter"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "111": {
+    "next": [],
+    "calls": [],
+    "resources": [],
+    "goods_base": []
+   },
+   "113": {
+    "next": [
+     1,
+     2,
+     4
+    ],
+    "calls": [
+     "checkIfCitizenUnitIsAliveBasedOnState",
+     "makeUnitStopWalkingByClearingPathProgressState",
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "hasUnitReachedDestination",
+     "getArmoryWithSpaceLeft",
+     "buildingIsAccessible",
+     "setDestinationForUnit",
+     "addResourceToStockpile",
+     "playSFXAtLocation",
+     "ConsiderHavingABreakNowUnk",
+     "getStorageBuildingForResourceTypeAndAmount",
+     "setWorkplaceBuildingEntryAsTarget"
+    ],
+    "resources": [
+     "&DAT_BuildingsState, (int)DAT_UnitsState.units[DAT_CurrentUnitSlotID].targetID_OR_targetBuildingID, DAT_UnitsState.units[DAT_CurrentUnitSlotID].targetUID, (int)(short)DAT_BuildingsState.buildings [DAT_UnitsState.units[DAT_CurrentUnitSlotID].workplaceBuildingID_1] .producedItemTypeNext,1,0x32,1"
+    ],
+    "goods_base": []
+   },
+   "121": {
+    "next": [],
+    "calls": [
+     "SetRestingForUnit"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "2": {
+    "next": [
+     110,
+     3
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "hasUnitReachedDestination",
+     "getBuildingResourceAmountByUid",
+     "setWorkplaceBuildingEntryAsTarget",
+     "setDestinationForUnit",
+     "addResourceToStockpile"
+    ],
+    "resources": [
+     "&DAT_BuildingsState, (int)DAT_UnitsState.units[DAT_CurrentUnitSlotID].targetID_OR_targetBuildingID, DAT_UnitsState.units[DAT_CurrentUnitSlotID].targetUID,RT_WOOD,-1,0x30,1"
+    ],
+    "goods_base": []
+   },
+   "3": {
+    "next": [
+     1,
+     109
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "hasUnitReachedDestination",
+     "addResourceToStockpile"
+    ],
+    "resources": [
+     "&DAT_BuildingsState,iVar7,DAT_BuildingsState.buildings[iVar7].uid,RT_WOOD,1,0x30, 1"
+    ],
+    "goods_base": []
+   },
+   "4": {
+    "next": [
+     1
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "ConsiderTakingABreakUnk",
+     "setDestinationForUnit",
+     "hasUnitReachedDestination"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "5": {
+    "next": [
+     109
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "updateBuildingSignpostCounter",
+     "ComputeGoodsProduced",
+     "resetUnitMovementState"
+    ],
+    "resources": [],
+    "goods_base": [
+     "1"
+    ]
+   },
+   "6": {
+    "next": [
+     1,
+     5
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "updateBuildingSignpostCounter",
+     "getBuildingResourceAmountByUid"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "7": {
+    "next": [
+     8
+    ],
+    "calls": [
+     "getArmoryWithSpaceLeft",
+     "PlayArmoryIsFullWarning",
+     "buildingIsAccessible",
+     "setDestinationForUnit"
+    ],
+    "resources": [],
+    "goods_base": []
+   }
+  }
+ },
+ "UpdateBlacksmith": {
+  "address": "00557f70",
+  "state_var": "UVar4",
+  "states": {
+   "0": {
+    "next": [
+     4
+    ],
+    "calls": [],
+    "resources": [],
+    "goods_base": []
+   },
+   "1": {
+    "next": [
+     9
+    ],
+    "calls": [
+     "getStorageBuildingForResourceTypeAndAmount",
+     "buildingIsAccessible",
+     "setDestinationForUnit"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "106": {
+    "next": [],
+    "calls": [
+     "resumeMovementIfNoAttackTarget"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "108": {
+    "next": [],
+    "calls": [],
+    "resources": [],
+    "goods_base": []
+   },
+   "110": {
+    "next": [],
+    "calls": [],
+    "resources": [],
+    "goods_base": []
+   },
+   "111": {
+    "next": [
+     1,
+     110,
+     2,
+     4
+    ],
+    "calls": [
+     "checkIfCitizenUnitIsAliveBasedOnState",
+     "makeUnitStopWalkingByClearingPathProgressState",
+     "SetRestingForUnit",
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "hasUnitReachedDestination",
+     "getArmoryWithSpaceLeft",
+     "buildingIsAccessible",
+     "setDestinationForUnit",
+     "addResourceToStockpile",
+     "playSFXAtLocation",
+     "ConsiderHavingABreakNowUnk",
+     "getStorageBuildingForResourceTypeAndAmount",
+     "setWorkplaceBuildingEntryAsTarget"
+    ],
+    "resources": [
+     "&DAT_BuildingsState, (int)DAT_UnitsState.units[DAT_CurrentUnitSlotID].targetID_OR_targetBuildingID, DAT_UnitsState.units[DAT_CurrentUnitSlotID].targetUID, (int)(short)DAT_BuildingsState.buildings [DAT_UnitsState.units[DAT_CurrentUnitSlotID].workplaceBuildingID_1]. producedItemTypeNext,1,0x32,1"
+    ],
+    "goods_base": []
+   },
+   "2": {
+    "next": [
+     110,
+     3
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "hasUnitReachedDestination",
+     "getBuildingResourceAmountByUid",
+     "setWorkplaceBuildingEntryAsTarget",
+     "setDestinationForUnit",
+     "addResourceToStockpile",
+     "getStorageBuildingForResourceTypeAndAmount",
+     "buildingIsAccessible"
+    ],
+    "resources": [
+     "&DAT_BuildingsState, (int)DAT_UnitsState.units[DAT_CurrentUnitSlotID].targetID_OR_targetBuildingID ,DAT_UnitsState.units[DAT_CurrentUnitSlotID].targetUID,RT_IRON,-1,0x30,1"
+    ],
+    "goods_base": []
+   },
+   "3": {
+    "next": [
+     6
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "hasUnitReachedDestination",
+     "addResourceToStockpile",
+     "commitUnitLocation"
+    ],
+    "resources": [
+     "&DAT_BuildingsState,iVar6,DAT_BuildingsState.buildings[iVar6].uid,RT_IRON,1,0x30, 1"
+    ],
+    "goods_base": []
+   },
+   "4": {
+    "next": [
+     1
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "ConsiderTakingABreakUnk",
+     "setDestinationForUnit",
+     "hasUnitReachedDestination"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "5": {
+    "next": [
+     7
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "updateBuildingSignpostCounter",
+     "resetUnitMovementState",
+     "ComputeGoodsProduced"
+    ],
+    "resources": [],
+    "goods_base": [
+     "1"
+    ]
+   },
+   "6": {
+    "next": [
+     5,
+     7
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "updateBuildingSignpostCounter",
+     "getBuildingResourceAmountByUid",
+     "addResourceToStockpile",
+     "resetUnitMovementState",
+     "ComputeGoodsProduced"
+    ],
+    "resources": [
+     "&DAT_BuildingsState,buildingID,iVar6, (int)(short)DAT_BuildingsState.buildings[buildingID].producedItemTypeNext,-1, 0x30,1",
+     "&DAT_BuildingsState,buildingID,iVar6,RT_IRON,-1,0x30,1"
+    ],
+    "goods_base": [
+     "1"
+    ]
+   },
+   "7": {
+    "next": [
+     8
+    ],
+    "calls": [
+     "getArmoryWithSpaceLeft",
+     "PlayArmoryIsFullWarning",
+     "buildingIsAccessible",
+     "setDestinationForUnit"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "9": {
+    "next": [
+     1
+    ],
+    "calls": [
+     "SetStateToFreetimeWalking"
+    ],
+    "resources": [],
+    "goods_base": []
+   }
+  }
+ },
+ "UpdateArmorer": {
+  "address": "00558cb0",
+  "state_var": "UVar4",
+  "states": {
+   "0": {
+    "next": [
+     4
+    ],
+    "calls": [],
+    "resources": [],
+    "goods_base": []
+   },
+   "1": {
+    "next": [
+     9
+    ],
+    "calls": [
+     "getStorageBuildingForResourceTypeAndAmount",
+     "buildingIsAccessible",
+     "setDestinationForUnit"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "108": {
+    "next": [],
+    "calls": [],
+    "resources": [],
+    "goods_base": []
+   },
+   "111": {
+    "next": [
+     1,
+     2,
+     4
+    ],
+    "calls": [
+     "checkIfCitizenUnitIsAliveBasedOnState",
+     "makeUnitStopWalkingByClearingPathProgressState",
+     "commitUnitLocation",
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "hasUnitReachedDestination",
+     "getArmoryWithSpaceLeft",
+     "buildingIsAccessible",
+     "setDestinationForUnit",
+     "addResourceToStockpile",
+     "playSFXAtLocation",
+     "ConsiderHavingABreakNowUnk",
+     "getStorageBuildingForResourceTypeAndAmount",
+     "setWorkplaceBuildingEntryAsTarget"
+    ],
+    "resources": [
+     "&DAT_BuildingsState, (int)DAT_UnitsState.units[DAT_CurrentUnitSlotID].targetID_OR_targetBuildingID, DAT_UnitsState.units[DAT_CurrentUnitSlotID].targetUID,RT_IRONARMOR,1,0x32,1"
+    ],
+    "goods_base": []
+   },
+   "121": {
+    "next": [],
+    "calls": [
+     "SetRestingForUnit"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "2": {
+    "next": [
+     110,
+     3
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "hasUnitReachedDestination",
+     "getBuildingResourceAmountByUid",
+     "setWorkplaceBuildingEntryAsTarget",
+     "setDestinationForUnit",
+     "addResourceToStockpile",
+     "getStorageBuildingForResourceTypeAndAmount",
+     "buildingIsAccessible"
+    ],
+    "resources": [
+     "&DAT_BuildingsState, (int)DAT_UnitsState.units[DAT_CurrentUnitSlotID].targetID_OR_targetBuildingID ,DAT_UnitsState.units[DAT_CurrentUnitSlotID].targetUID,RT_IRON,-1,0x30,1"
+    ],
+    "goods_base": []
+   },
+   "3": {
+    "next": [
+     109
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "hasUnitReachedDestination",
+     "addResourceToStockpile"
+    ],
+    "resources": [
+     "&DAT_BuildingsState,iVar5,DAT_BuildingsState.buildings[iVar5].uid,RT_IRON,1,0x30, 1"
+    ],
+    "goods_base": []
+   },
+   "4": {
+    "next": [
+     1
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "ConsiderTakingABreakUnk",
+     "setDestinationForUnit",
+     "hasUnitReachedDestination"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "5": {
+    "next": [
+     6
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "updateBuildingSignpostCounter",
+     "addResourceToStockpile"
+    ],
+    "resources": [
+     "&DAT_BuildingsState,iVar5,DAT_BuildingsState.buildings[iVar5].uid,RT_IRONARMOR,1, 0x30,1"
+    ],
+    "goods_base": []
+   },
+   "6": {
+    "next": [
+     109,
+     5
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "getBuildingResourceAmountByUid",
+     "addResourceToStockpile",
+     "updateBuildingSignpostCounter",
+     "ComputeGoodsProduced",
+     "resetUnitMovementState"
+    ],
+    "resources": [
+     "&DAT_BuildingsState,buildingID,iVar5,RT_IRONARMOR,-1,0x30,1",
+     "&DAT_BuildingsState,buildingID,iVar5,RT_IRON,-1,0x30,1"
+    ],
+    "goods_base": [
+     "1"
+    ]
+   },
+   "7": {
+    "next": [
+     8
+    ],
+    "calls": [
+     "getArmoryWithSpaceLeft",
+     "PlayArmoryIsFullWarning",
+     "buildingIsAccessible",
+     "setDestinationForUnit"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "9": {
+    "next": [
+     1
+    ],
+    "calls": [
+     "SetStateToFreetimeWalking"
+    ],
+    "resources": [],
+    "goods_base": []
+   }
+  }
+ },
+ "UpdateTanner": {
+  "address": "005598d0",
+  "state_var": "UVar5",
+  "states": {
+   "0": {
+    "next": [
+     4
+    ],
+    "calls": [],
+    "resources": [],
+    "goods_base": []
+   },
+   "106": {
+    "next": [],
+    "calls": [
+     "resumeMovementIfNoAttackTarget"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "109": {
+    "next": [],
+    "calls": [
+     "commitUnitLocation"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "111": {
+    "next": [
+     1,
+     109,
+     2
+    ],
+    "calls": [
+     "checkIfCitizenUnitIsAliveBasedOnState",
+     "makeUnitStopWalkingByClearingPathProgressState",
+     "playSFXAtLocation",
+     "SetStateToFreetimeWalking",
+     "findNearestIdleCowForPlayer"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "121": {
+    "next": [],
+    "calls": [
+     "SetRestingForUnit"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "2": {
+    "next": [
+     0,
+     3,
+     4
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "setDestinationForUnit",
+     "changeDestinationByAmount",
+     "hasUnitReachedDestination",
+     "setWorkplaceBuildingEntryAsTarget",
+     "findNearestIdleCowForPlayer"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "3": {
+    "next": [
+     9
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "setWorkplaceBuildingEntryAsTarget",
+     "setDestinationForUnit",
+     "hasUnitReachedDestination",
+     "calculatePreferredRelativeOrientation"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "4": {
+    "next": [
+     1
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "ConsiderTakingABreakUnk",
+     "setDestinationForUnit",
+     "hasUnitReachedDestination"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "5": {
+    "next": [
+     109
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "updateBuildingSignpostCounter",
+     "resetUnitMovementState",
+     "ComputeGoodsProduced"
+    ],
+    "resources": [],
+    "goods_base": [
+     "1"
+    ]
+   },
+   "6": {
+    "next": [
+     5
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "updateBuildingSignpostCounter",
+     "getBuildingResourceAmountByUid",
+     "addResourceToStockpile"
+    ],
+    "resources": [
+     "&DAT_BuildingsState,buildingID,iVar11,RT_PARTIALSTONE,-1,0x30,1"
+    ],
+    "goods_base": []
+   },
+   "7": {
+    "next": [
+     8
+    ],
+    "calls": [
+     "getArmoryWithSpaceLeft",
+     "PlayArmoryIsFullWarning",
+     "buildingIsAccessible",
+     "setDestinationForUnit"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "8": {
+    "next": [
+     4
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "hasUnitReachedDestination",
+     "getArmoryWithSpaceLeft",
+     "buildingIsAccessible",
+     "setDestinationForUnit",
+     "addResourceToStockpile",
+     "playSFXAtLocation",
+     "ConsiderHavingABreakNowUnk",
+     "setWorkplaceBuildingEntryAsTarget"
+    ],
+    "resources": [
+     "&DAT_BuildingsState, (int)DAT_UnitsState.units[DAT_CurrentUnitSlotID].targetID_OR_targetBuildingID, DAT_UnitsState.units[DAT_CurrentUnitSlotID].targetUID,RT_LEATHERARMOR,1,0x32,1"
+    ],
+    "goods_base": []
+   },
+   "9": {
+    "next": [
+     109,
+     6
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "playSFXAtLocation",
+     "addResourceToStockpile"
+    ],
+    "resources": [
+     "&DAT_BuildingsState,iVar11,DAT_BuildingsState.buildings[iVar11].uid,RT_PARTIALSTONE ,3,3,1"
+    ],
+    "goods_base": []
+   }
+  }
+ },
+ "UpdateMinerIronFetcher": {
+  "address": "00566010",
+  "state_var": "UVar5",
+  "states": {
+   "0": {
+    "next": [
+     2
+    ],
+    "calls": [],
+    "resources": [],
+    "goods_base": []
+   },
+   "1": {
+    "next": [
+     2
+    ],
+    "calls": [
+     "isWorkplaceBuildingOnAdjacentTile",
+     "setWorkplaceBuildingEntryAsTarget"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "108": {
+    "next": [],
+    "calls": [],
+    "resources": [],
+    "goods_base": []
+   },
+   "110": {
+    "next": [],
+    "calls": [
+     "setLastEncounteredTroopUnit"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "111": {
+    "next": [
+     1,
+     110
+    ],
+    "calls": [
+     "checkIfCitizenUnitIsAliveBasedOnState",
+     "makeUnitStopWalkingByClearingPathProgressState"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "121": {
+    "next": [],
+    "calls": [
+     "SetRestingForUnit"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "2": {
+    "next": [
+     1,
+     110
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "ConsiderTakingABreakUnk",
+     "setDestinationForUnit",
+     "hasUnitReachedDestination"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "3": {
+    "next": [
+     4
+    ],
+    "calls": [
+     "getBuildingThatCanStoreThisResource",
+     "buildingIsAccessible",
+     "setDestinationForUnit",
+     "ComputeGoodsProduced"
+    ],
+    "resources": [],
+    "goods_base": [
+     "1"
+    ]
+   },
+   "4": {
+    "next": [
+     2
+    ],
+    "calls": [
+     "IncrementAndOptionalUpdateAVValueRelated",
+     "hasUnitReachedDestination",
+     "canBuildingStoreTheAmount",
+     "getBuildingThatCanStoreThisResource",
+     "buildingIsAccessible",
+     "setDestinationForUnit",
+     "addResourceToStockpile",
+     "playSFXAtLocation",
+     "setWorkplaceBuildingEntryAsTarget"
+    ],
+    "resources": [
+     "&DAT_BuildingsState, (int)DAT_UnitsState.units[DAT_CurrentUnitSlotID].targetID_OR_targetBuildingID, DAT_UnitsState.units[DAT_CurrentUnitSlotID].targetUID,RT_IRON,1,0x30,1"
+    ],
+    "goods_base": []
+   },
+   "5": {
+    "next": [
+     1
+    ],
+    "calls": [
+     "SetStateToFreetimeWalking"
+    ],
+    "resources": [],
+    "goods_base": []
+   }
+  }
+ },
+ "UpdateHunterDog": {
+  "address": "0056b970",
+  "state_var": "UVar6",
+  "states": {
+   "0": {
+    "next": [
+     "(0 < sVar5) + US_IDLEUnk",
+     1,
+     120
+    ],
+    "calls": [
+     "computeLadderClimbPath"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "1": {
+    "next": [
+     4,
+     5,
+     6
+    ],
+    "calls": [
+     "setDestinationForUnit",
+     "playSFXAtLocation"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "10": {
+    "next": [
+     9
+    ],
+    "calls": [
+     "setDestinationForUnit"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "106": {
+    "next": [],
+    "calls": [
+     "resumeMovementIfNoAttackTarget"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "11": {
+    "next": [
+     7,
+     9
+    ],
+    "calls": [
+     "setDestinationForUnit"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "111": {
+    "next": [
+     0,
+     110,
+     4
+    ],
+    "calls": [
+     "playSFXAtLocation",
+     "checkIfCitizenUnitIsAliveBasedOnState",
+     "makeUnitStopWalkingByClearingPathProgressState",
+     "setDestinationForUnit",
+     "changeDestinationByAmount"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "120": {
+    "next": [
+     0,
+     3
+    ],
+    "calls": [
+     "hasTunnelerNotFinishedDigging",
+     "makeUnitStopWalkingByClearingPathProgressState"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "3": {
+    "next": [],
+    "calls": [],
+    "resources": [],
+    "goods_base": []
+   },
+   "4": {
+    "next": [
+     3
+    ],
+    "calls": [
+     "hasUnitReachedDestination"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "5": {
+    "next": [],
+    "calls": [],
+    "resources": [],
+    "goods_base": []
+   },
+   "6": {
+    "next": [],
+    "calls": [],
+    "resources": [],
+    "goods_base": []
+   },
+   "7": {
+    "next": [
+     0,
+     8
+    ],
+    "calls": [
+     "hasUnitReachedDestination",
+     "computeLadderClimbPath",
+     "playSFXAtLocation"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "8": {
+    "next": [
+     10
+    ],
+    "calls": [
+     "hasTunnelerNotFinishedDigging",
+     "playSFXAtLocation"
+    ],
+    "resources": [],
+    "goods_base": []
+   },
+   "9": {
+    "next": [
+     0
+    ],
+    "calls": [
+     "hasUnitReachedDestination",
+     "playSFXAtLocation"
+    ],
+    "resources": [],
+    "goods_base": []
+   }
+  }
+ }
+}
