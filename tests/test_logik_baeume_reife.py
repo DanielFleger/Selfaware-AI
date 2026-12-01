@@ -5,13 +5,15 @@ and the apple farm (appleFarmID +0x8C = 140), appended after the old columns so 
 import io
 import os
 
-SNAPSHOT = os.path.join(os.path.dirname(__file__), "..", "bridge", "snapshots", "logik_stand_20261129.lua")
+SNAPSHOT = os.path.join(
+    os.path.dirname(__file__), "..", "bridge", "snapshots", "logik_stand_20261129.lua"
+)
 
 
 def block():
     s = io.open(SNAPSHOT, encoding="utf-8").read()
     a = s.index('abzugPfad("baeume.txt")')
-    return s[a:s.index("fb:close()", a)]
+    return s[a : s.index("fb:close()", a)]
 
 
 def test_header_keeps_old_columns_and_appends_two():

@@ -45,26 +45,38 @@ def bericht(ordner, runde1, raster, frage=None, rat=None):
     G = sorted({k[1] for k in mit})
     takte = max(r["ticks"] for r in R)
     getroffen_mit = sum(1 for r in mit.values() if r["treffer"])
-    tab = ['<table><tr><th>d \\ g</th>' + "".join("<th>%d</th>" % g for g in G) + "</tr>"]
+    tab = ["<table><tr><th>d \\ g</th>" + "".join("<th>%d</th>" % g for g in G) + "</tr>"]
     for d in D:
-        tab.append("<tr><th>%d</th>" % d + "".join(_zelle(mit[(d, g)]) if (d, g) in mit else "<td></td>" for g in G) + "</tr>")
+        tab.append(
+            "<tr><th>%d</th>" % d
+            + "".join(_zelle(mit[(d, g)]) if (d, g) in mit else "<td></td>" for g in G)
+            + "</tr>"
+        )
     tab.append("</table>")
-    p1 = _panel(1, "%s: jede Entfernung (%d Aufstellungen)" % (name_g, len(mit)),
-                "Zeilen d = freie Felder von den zwei Bogenschützen bis zur Vorderkante, Spalten g = freie Felder von der Hinterkante bis "
-                "zum Speerträger; Linie waagrecht durch die Mitte der Hütte. Zahl = Treffer in %d Takten, grün = kein Treffer." % takte,
-                "<p>Getroffen: <b>%d von %d</b>. Die echte Stelle jeder Einheit ist nach dem Setzen gelesen (Lagebild), keine stand "
-                "woanders, kein Speerträger ist gelaufen.</p>%s" % (getroffen_mit, len(mit), "".join(tab)),
-                "Die Holzfällerhütte deckt auf dieser Linie bei jedem Abstand ganz – direkt dahinter genauso wie 36 Felder dahinter."
-                if not getroffen_mit else "Die Hütte deckt nicht überall – die farbigen Felder zeigen wo.")
+    p1 = _panel(
+        1,
+        "%s: jede Entfernung (%d Aufstellungen)" % (name_g, len(mit)),
+        "Zeilen d = freie Felder von den zwei Bogenschützen bis zur Vorderkante, Spalten g = freie Felder von der Hinterkante bis "
+        "zum Speerträger; Linie waagrecht durch die Mitte der Hütte. Zahl = Treffer in %d Takten, grün = kein Treffer."
+        % takte,
+        "<p>Getroffen: <b>%d von %d</b>. Die echte Stelle jeder Einheit ist nach dem Setzen gelesen (Lagebild), keine stand "
+        "woanders, kein Speerträger ist gelaufen.</p>%s" % (getroffen_mit, len(mit), "".join(tab)),
+        "Die Holzfällerhütte deckt auf dieser Linie bei jedem Abstand ganz – direkt dahinter genauso wie 36 Felder dahinter."
+        if not getroffen_mit
+        else "Die Hütte deckt nicht überall – die farbigen Felder zeigen wo.",
+    )
     reich = [s for s in sorted(ohne) if ohne[s]["treffer"]]
     nie = [s for s in sorted(ohne) if not ohne[s]["treffer"]]
     zeile = "".join("<td>%d</td>" % s for s in sorted(ohne))
     zeile2 = "".join(_zelle(ohne[s]) for s in sorted(ohne))
-    p2 = _panel(2, "Gegenprobe: dieselben Abstände ohne Gebäude",
-                "Gleiche Bogenschützen und Speerträger, 8 Zeilen tiefer auf freiem Boden; Spanne = Felder vom Bogenschützen zum Speerträger.",
-                "<table><tr><th>Spanne</th>%s</tr><tr><th>Ergebnis</th>%s</tr></table><p>Getroffen bei Spanne %d bis %d, in %d Takten kein Treffer bei %s.</p>"
-                % (zeile, zeile2, min(reich), max(reich), takte, ", ".join(map(str, nie)) or "–"),
-                "Ohne Hütte trifft er bis 36 Felder – die grünen Felder oben kommen also von der Hütte, nicht von der Reichweite.")
+    p2 = _panel(
+        2,
+        "Gegenprobe: dieselben Abstände ohne Gebäude",
+        "Gleiche Bogenschützen und Speerträger, 8 Zeilen tiefer auf freiem Boden; Spanne = Felder vom Bogenschützen zum Speerträger.",
+        "<table><tr><th>Spanne</th>%s</tr><tr><th>Ergebnis</th>%s</tr></table><p>Getroffen bei Spanne %d bis %d, in %d Takten kein Treffer bei %s.</p>"
+        % (zeile, zeile2, min(reich), max(reich), takte, ", ".join(map(str, nie)) or "–"),
+        "Ohne Hütte trifft er bis 36 Felder – die grünen Felder oben kommen also von der Hütte, nicht von der Reichweite.",
+    )
     E = _lesen(runde1)
     deckt, nicht, fehlt = [], [], []
     for r in E:
@@ -74,44 +86,73 @@ def bericht(ordner, runde1, raster, frage=None, rat=None):
         n = "%s (%d)" % (NACH_TYP[t]["name"], t)
         tr = [x for x in r["treffer"] if x[1] != "tot"]
         (fehlt if not r["gebaeude_steht"] else (nicht if tr else deckt)).append(n)
-    p3 = _panel(3, "Alle Gebäude, aber nur ein Abstand (Runde 1)",
-                "Bogenschützen und Speerträger 20 Felder auseinander (bei großen Gebäuden Breite + 10), Gebäude in der Mitte, "
-                "Speerträger also rund 5 Felder dahinter; 900 Takte je Gebäude.",
-                "<p><b>Deckt (%d):</b> %s</p><p><b>Deckt nicht (%d):</b> %s</p><p><b>Ließ sich nicht setzen (%d):</b> %s</p>"
-                % (len(deckt), _e(", ".join(deckt)), len(nicht), _e(", ".join(nicht)), len(fehlt), _e(", ".join(fehlt))),
-                "Bei diesem einen Abstand decken alle vier Farmen nicht. Ob sie direkt dahinter decken, zeigt erst das Raster je Gebäude.")
-    p4 = _panel(4, "Was nicht gilt und was noch offen ist",
-                "Ehrliche Grenzen dieser Messung.",
-                "<ul><li>Der erste Raster-Lauf (18:15) ist ungültig: das Spiel setzt jede Einheit ein Feld weiter; „1 Feld dahinter“ stand "
-                "dort im Grundriss der Hütte. Ausgeglichen und neu gemessen (18:19).</li>"
-                "<li>Nur die waagrechte Linie durch die Mitte. Schräg oder seitlich versetzt hinter der Hütte ist nicht gemessen.</li>"
-                "<li>Höhe (Stufen, Mauern, Türme, Gelände) ist noch nicht gemessen.</li>"
-                "<li>Das Gebäude gehört der Seite der Bogenschützen; ob der Besitzer etwas ändert, ist nicht geprüft.</li>"
-                "<li>Farmen brauchen Grünland; der Sandkasten hat keines, darum ist es nur unter den Farmen per Speicher gesetzt.</li></ul>",
-                "Als Nächstes die Höhe an derselben Hütte, dann dasselbe Raster für jedes andere Gebäude.")
+    p3 = _panel(
+        3,
+        "Alle Gebäude, aber nur ein Abstand (Runde 1)",
+        "Bogenschützen und Speerträger 20 Felder auseinander (bei großen Gebäuden Breite + 10), Gebäude in der Mitte, "
+        "Speerträger also rund 5 Felder dahinter; 900 Takte je Gebäude.",
+        "<p><b>Deckt (%d):</b> %s</p><p><b>Deckt nicht (%d):</b> %s</p><p><b>Ließ sich nicht setzen (%d):</b> %s</p>"
+        % (
+            len(deckt),
+            _e(", ".join(deckt)),
+            len(nicht),
+            _e(", ".join(nicht)),
+            len(fehlt),
+            _e(", ".join(fehlt)),
+        ),
+        "Bei diesem einen Abstand decken alle vier Farmen nicht. Ob sie direkt dahinter decken, zeigt erst das Raster je Gebäude.",
+    )
+    p4 = _panel(
+        4,
+        "Was nicht gilt und was noch offen ist",
+        "Ehrliche Grenzen dieser Messung.",
+        "<ul><li>Der erste Raster-Lauf (18:15) ist ungültig: das Spiel setzt jede Einheit ein Feld weiter; „1 Feld dahinter“ stand "
+        "dort im Grundriss der Hütte. Ausgeglichen und neu gemessen (18:19).</li>"
+        "<li>Nur die waagrechte Linie durch die Mitte. Schräg oder seitlich versetzt hinter der Hütte ist nicht gemessen.</li>"
+        "<li>Höhe (Stufen, Mauern, Türme, Gelände) ist noch nicht gemessen.</li>"
+        "<li>Das Gebäude gehört der Seite der Bogenschützen; ob der Besitzer etwas ändert, ist nicht geprüft.</li>"
+        "<li>Farmen brauchen Grünland; der Sandkasten hat keines, darum ist es nur unter den Farmen per Speicher gesetzt.</li></ul>",
+        "Als Nächstes die Höhe an derselben Hütte, dann dasselbe Raster für jedes andere Gebäude.",
+    )
     s = open(VORLAGE, encoding="utf-8").read()
     marken = {
-        "XXX-KENNUNG": "SAI", "XXX-BEREICH": "SamurAI · Deckung hinter Gebäuden", "XXX-DATUM": datetime.now().strftime("%d.%m.%Y"),
+        "XXX-KENNUNG": "SAI",
+        "XXX-BEREICH": "SamurAI · Deckung hinter Gebäuden",
+        "XXX-DATUM": datetime.now().strftime("%d.%m.%Y"),
         "XXX-TITEL": "Deckung hinter Gebäuden",
         "XXX-AUFGABE": "Daniel 22.11.2026 18:12: „geh ein Gebäude komplett durch, also alle Entfernungen … vom nächsten Abstand der "
-                       "Einheit zum Gebäude zur maximalen, wo ein Bogenschütze es noch sehen kann, dann der Abstand von den "
-                       "Bogenschützen zum Gebäude … dann Höhe. Dies dann für alle Gebäude. Bitte fange einfach mal mit nur der "
-                       "Holzfällerhütte an“",
-        "XXX-PROJEKT": "Selfaware-AI (SamurAI)", "XXX-SITZUNG": "SAI", "XXX-PERSONEN": "Daniel, Claude",
-        "XXX-AUFTRAGSDATEI": "docs/plans/Plan_Sichtdeckung_Sandkasten.md", "XXX-SCHLAGWORT": "deckung-gebaeude",
+        "Einheit zum Gebäude zur maximalen, wo ein Bogenschütze es noch sehen kann, dann der Abstand von den "
+        "Bogenschützen zum Gebäude … dann Höhe. Dies dann für alle Gebäude. Bitte fange einfach mal mit nur der "
+        "Holzfällerhütte an“",
+        "XXX-PROJEKT": "Selfaware-AI (SamurAI)",
+        "XXX-SITZUNG": "SAI",
+        "XXX-PERSONEN": "Daniel, Claude",
+        "XXX-AUFTRAGSDATEI": "docs/plans/Plan_Sichtdeckung_Sandkasten.md",
+        "XXX-SCHLAGWORT": "deckung-gebaeude",
         "XXX-SPEICHER": "sai-deckung-gebaeude",
         "XXX-ERGEBNIS": "%s: %d von %d Aufstellungen getroffen (Bogenschützen 1–36 Felder davor, Speerträger 1–36 dahinter); ohne "
-                        "Gebäude trifft er bis 36 Felder. Runde 1 über alle Gebäude bei einem Abstand: %d decken, %d nicht, %d nicht setzbar."
-                        % (name_g, getroffen_mit, len(mit), len(deckt), len(nicht), len(fehlt)),
-        "XXX-FRAGE": frage or "", "XXX-RAT-ZUR-FRAGE": rat or "",
+        "Gebäude trifft er bis 36 Felder. Runde 1 über alle Gebäude bei einem Abstand: %d decken, %d nicht, %d nicht setzbar."
+        % (name_g, getroffen_mit, len(mit), len(deckt), len(nicht), len(fehlt)),
+        "XXX-FRAGE": frage or "",
+        "XXX-RAT-ZUR-FRAGE": rat or "",
     }
     for k, v in marken.items():
         s = s.replace(k, html.escape(v, quote=False))
     if not frage:
-        s = re.sub(r'<div class="panel" data-punkt="pfrage">.*?</div>\s*', "", s, count=1, flags=re.S)
+        s = re.sub(
+            r'<div class="panel" data-punkt="pfrage">.*?</div>\s*', "", s, count=1, flags=re.S
+        )
     a = s.index("<!-- ================= AB HIER DEINE PUNKTE ================= -->")
     b = s.index("<!-- ================= ENDE DEINER PUNKTE ================= -->")
-    s = s[:a] + "<!-- ================= AB HIER DEINE PUNKTE ================= -->\n" + p1 + p2 + p3 + p4 + s[b:]
+    s = (
+        s[:a]
+        + "<!-- ================= AB HIER DEINE PUNKTE ================= -->\n"
+        + p1
+        + p2
+        + p3
+        + p4
+        + s[b:]
+    )
     if "XXX-" in s:
         raise ValueError("Marke uebrig: %s" % re.findall(r"XXX-[A-Z-]+", s)[:3])
     stamm = os.path.join(ordner, "SAI_%s_deckung_gebaeude" % datetime.now().strftime("%Y-%m-%d"))

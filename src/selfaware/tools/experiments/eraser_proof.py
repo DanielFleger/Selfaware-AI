@@ -27,30 +27,47 @@ import sys
 from selfaware.game.ucp import shc
 from selfaware.tools.experiments import wall_rows_castle_builder as W
 
-TMS = 0x01A93208                        # DAT_TileMapState (OpenSHC Globals)
+TMS = 0x01A93208  # DAT_TileMapState (OpenSHC Globals)
 HEIGHT, GROUND = TMS + 0x0029FA30, TMS + 0x002B3440
-BUILDING_LAYER = TMS + 0x002029B0       # short per tile
-EMPTY_ROW, WALL_ROW, STAIR_ROW, X0 = 176, 180, 184, 120   # never built before (rows 170-172 were the wall study)
+BUILDING_LAYER = TMS + 0x002029B0  # short per tile
+EMPTY_ROW, WALL_ROW, STAIR_ROW, X0 = (
+    176,
+    180,
+    184,
+    120,
+)  # never built before (rows 170-172 were the wall study)
 
 
 def refund_quarters(percent, height_above_ground):
     """The original arithmetic of ClickDestroy + giveBackResourceForDestroyedBuilding, in quarters of a stone."""
     if percent == -1:
-        return 0                         # moat branch
+        return 0  # moat branch
     if height_above_ground < 61:
-        percent = int(percent / 2)       # C division truncates toward zero
+        percent = int(percent / 2)  # C division truncates toward zero
     return int(2 * percent / 100)
 
 
 # (step name, what, percent, tile kind) -> expected quarters; fixed before the run
 EXPECT = [
     ("idle_1", "idle", None, None, 0),
-    ("empty_p100_a", "erase", 100, "empty", 1), ("empty_p100_b", "erase", 100, "empty", 1), ("empty_p100_c", "erase", 100, "empty", 1),
-    ("empty_p99", "erase", 99, "empty", 0), ("empty_p127", "erase", 127, "empty", 1), ("empty_p50", "erase", 50, "empty", 0),
+    ("empty_p100_a", "erase", 100, "empty", 1),
+    ("empty_p100_b", "erase", 100, "empty", 1),
+    ("empty_p100_c", "erase", 100, "empty", 1),
+    ("empty_p99", "erase", 99, "empty", 0),
+    ("empty_p127", "erase", 127, "empty", 1),
+    ("empty_p50", "erase", 50, "empty", 0),
     ("empty_moat", "erase", -1, "empty", 0),
     ("idle_2", "idle", None, None, 0),
-    ("wall_p50_human", "erase", 50, "wall", 1), ("wall_p100", "erase", 100, "wall", 2), ("wall_p49", "erase", 49, "wall", 0),
-    ("wall_again_p100", "erase", 100, "erased_wall", None),   # depends on the height left behind - read, not predicted
+    ("wall_p50_human", "erase", 50, "wall", 1),
+    ("wall_p100", "erase", 100, "wall", 2),
+    ("wall_p49", "erase", 49, "wall", 0),
+    (
+        "wall_again_p100",
+        "erase",
+        100,
+        "erased_wall",
+        None,
+    ),  # depends on the height left behind - read, not predicted
     ("idle_3", "idle", None, None, 0),
 ]
 
@@ -68,7 +85,10 @@ def byte_at(base, nr):
 def tile_state(nr):
     adr = BUILDING_LAYER + 2 * nr
     w = shc.lesen([(adr & ~3, 1)])[adr & ~3][0]
-    return {"height": byte_at(HEIGHT, nr) - byte_at(GROUND, nr), "building": (w >> (8 * (adr & 3))) & 0xFFFF}
+    return {
+        "height": byte_at(HEIGHT, nr) - byte_at(GROUND, nr),
+        "building": (w >> (8 * (adr & 3))) & 0xFFFF,
+    }
 
 
 def quarters(sp):
@@ -100,9 +120,16 @@ def main(folder, sp="1"):
         W.run_ticks(5)
         q1, _ = quarters(sp)
         walls.append((x, y))
-        note(step="build_wall_tile", at=(x, y), cost_quarters=q0 - q1, tile=tile_state(W.tile(x, y)))
+        note(
+            step="build_wall_tile", at=(x, y), cost_quarters=q0 - q1, tile=tile_state(W.tile(x, y))
+        )
     empties = iter([(X0 + 2 * i, EMPTY_ROW) for i in range(10)])
-    wall_for = {"wall_p50_human": walls[0], "wall_p100": walls[1], "wall_p49": walls[2], "wall_again_p100": walls[1]}
+    wall_for = {
+        "wall_p50_human": walls[0],
+        "wall_p100": walls[1],
+        "wall_p49": walls[2],
+        "wall_again_p100": walls[1],
+    }
     ok = True
     for name, what, percent, kind, expected in EXPECT:
         q0, v0 = quarters(sp)
@@ -125,19 +152,37 @@ def main(folder, sp="1"):
         after = tile_state(nr)
         got = q1 - q0
         predicted = refund_quarters(percent, before["height"]) if expected is None else expected
-        low_wall = kind == "wall" and before["height"] < 61   # steelman f: a single wall tile may stand lower than a row
+        low_wall = (
+            kind == "wall" and before["height"] < 61
+        )  # steelman f: a single wall tile may stand lower than a row
         if low_wall:
             predicted = refund_quarters(percent, before["height"])
-        note(step=name, at=(x, y), tile_nr=nr, percent=percent, tile_before=before, tile_after=after, expected=predicted,
-             low_wall_formula_used=low_wall,
-             formula=refund_quarters(percent, before["height"]), got=got, match=got == predicted, before=v0, after=v1)
+        note(
+            step=name,
+            at=(x, y),
+            tile_nr=nr,
+            percent=percent,
+            tile_before=before,
+            tile_after=after,
+            expected=predicted,
+            low_wall_formula_used=low_wall,
+            formula=refund_quarters(percent, before["height"]),
+            got=got,
+            match=got == predicted,
+            before=v0,
+            after=v1,
+        )
         ok &= got == predicted
     # stairs: how many does a row of 10 really place, how high, what does it cost
     q0, _ = quarters(sp)
     W.command(sp, 25, [X0, STAIR_ROW, X0 + 9, STAIR_ROW, 27, 10])
     W.run_ticks(15)
     q1, _ = quarters(sp)
-    note(step="stairs", cost_quarters=q0 - q1, tiles=[tile_state(W.tile(X0 + i, STAIR_ROW)) for i in range(10)])
+    note(
+        step="stairs",
+        cost_quarters=q0 - q1,
+        tiles=[tile_state(W.tile(X0 + i, STAIR_ROW)) for i in range(10)],
+    )
     note(step="end", all_match=ok, **W.values(sp))
     # Kern 179: the core writes its ledger every 100 ticks - let it write once more, then keep a copy next to the proof
     W.run_ticks(110)

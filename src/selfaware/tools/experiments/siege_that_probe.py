@@ -26,13 +26,24 @@ from selfaware.tools.experiments import wall_rows_castle_builder as W
 
 SP = 1
 PD = 0x0115BDF8 + SP * 0x39F4
-GOLD_NOW, STONE_NOW, STONE_LEFT, GOLD_LEFT = PD + 0x4D0 + 15 * 4, PD + 0x4D0 + 4 * 4, PD + 0x46C + 4 * 4, PD + 0x46C + 15 * 4
+GOLD_NOW, STONE_NOW, STONE_LEFT, GOLD_LEFT = (
+    PD + 0x4D0 + 15 * 4,
+    PD + 0x4D0 + 4 * 4,
+    PD + 0x46C + 4 * 4,
+    PD + 0x46C + 15 * 4,
+)
 BRAZIER_AT, WALL_AT = (200, 200), (210, 200)
 
 
 def read():
-    addrs = {"gold": GOLD_NOW, "stone": STONE_NOW, "start_stone": STONE_LEFT, "start_gold": GOLD_LEFT,
-             "partial_stone": PD + 0x2150, "game_mode_2": W.GAME_MODE}
+    addrs = {
+        "gold": GOLD_NOW,
+        "stone": STONE_NOW,
+        "start_stone": STONE_LEFT,
+        "start_gold": GOLD_LEFT,
+        "partial_stone": PD + 0x2150,
+        "game_mode_2": W.GAME_MODE,
+    }
     r = shc.lesen([(a, 1) for a in addrs.values()])
     return {k: W.s32(r[a][0]) for k, a in addrs.items()}
 
@@ -47,14 +58,27 @@ def main(folder):
 
     note(step="editor", result=shc.editor("4", "1"))
     shc.senden([{"pause": True}], 2.0)
-    shc.senden([{"setzeGebaeude": {"spieler": SP, "x": W.KEEP_AT[0], "y": W.KEEP_AT[1], "mapper": W.KEEP_MAPPER,
-                                    "groesse": W.KEEP_SIZE}}], 2.0, bis="SETZE GEBAEUDE")
+    shc.senden(
+        [
+            {
+                "setzeGebaeude": {
+                    "spieler": SP,
+                    "x": W.KEEP_AT[0],
+                    "y": W.KEEP_AT[1],
+                    "mapper": W.KEEP_MAPPER,
+                    "groesse": W.KEEP_SIZE,
+                }
+            }
+        ],
+        2.0,
+        bis="SETZE GEBAEUDE",
+    )
     before = shc.zustand().get("ansicht")
     note(step="before_button", view=before, **read())
     shc.senden([{"knopf": "UnusedCreateSiege_SiegeThat", "nr": 6}], 3.0)
     try:
         view = shc.warte_ansicht(lambda v: v != before, frist=30.0)["ansicht"]
-    except Exception as e:      # the view may stay - the mode value decides
+    except Exception as e:  # the view may stay - the mode value decides
         view = "unchanged: %s" % e
     state = read()
     note(step="after_button", view=view, expected_game_mode_2=W.SIEGE_THAT, **state)
@@ -66,7 +90,9 @@ def main(folder):
         note(step="kern_loaded", answer=[z for z in answer if "KERN" in z][-3:])
     W.run_ticks(5)
     if read()["gold"] < 500:
-        shc.senden([{"poke": GOLD_NOW, "wert": 1000}], 1.0)     # test setup, marked: the ledger will see it as unknown gold
+        shc.senden(
+            [{"poke": GOLD_NOW, "wert": 1000}], 1.0
+        )  # test setup, marked: the ledger will see it as unknown gold
         W.run_ticks(3)
         note(step="gold_set_for_test", **read())
     b = read()

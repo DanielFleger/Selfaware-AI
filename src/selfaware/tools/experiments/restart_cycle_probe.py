@@ -27,8 +27,14 @@ def main(folder, row="7", cycles="3"):
         state = shc.castle_builder_start(int(row))
         wall = round(time.time() - t0, 2)
         walls.append(wall)
-        line = {"cycle": n + 1, "wall_s": wall, "view": state.get("ansicht"), "pause": state.get("pause"),
-                "tick": state.get("tick"), "time": time.strftime("%H:%M:%S")}
+        line = {
+            "cycle": n + 1,
+            "wall_s": wall,
+            "view": state.get("ansicht"),
+            "pause": state.get("pause"),
+            "tick": state.get("tick"),
+            "time": time.strftime("%H:%M:%S"),
+        }
         io.open(journal, "a", encoding="utf-8").write(json.dumps(line, ensure_ascii=False) + "\n")
         print(json.dumps(line, ensure_ascii=False), flush=True)
     print(json.dumps({"cycles": len(walls), "wall_s": walls, "max_s": max(walls)}), flush=True)

@@ -25,19 +25,31 @@ NOT in the code read so far - stated as assumptions, each one a number the model
   both he and his farm exist. Workers walk from the keep (175,345).
 """
 
-STAGES = (500, 300, 200, 1000, 40, 40)  # time: TreeStageLevels[15][1..6], read from memory 0x00B484BC on 29.11.2026 21:16
+STAGES = (
+    500,
+    300,
+    200,
+    1000,
+    40,
+    40,
+)  # time: TreeStageLevels[15][1..6], read from memory 0x00B484BC on 29.11.2026 21:16
 CYCLE = sum(STAGES)
 RIPE_FROM = sum(STAGES[:3])  # time: start of stage 3 = 500 + 300 + 200 ticks of the same table
-REACH = 30                   # selectClosestAppleTree: _minimumDistance < 30
+REACH = 30  # selectClosestAppleTree: _minimumDistance < 30
 GRANARY_ENTRY = (192, 340)
 KEEP = (175, 345)
-WALK = 16                    # time: measured 29.11.2026 22:06 - apple farmer Nr. 5 tile by tile 16/16/16/16/16/16/16 ticks
-FOOTPRINT = 10               # apple farm 10 x 10 tiles (groesse 10 in every build order)
-GRANARY_ENTRY_OFFSET = (2, 4)  # granary at (190,336) has its entry at (192,340) (lagebild 29.11.2026); same offset assumed elsewhere
-DROP = 5                     # time: TAKE_RESOURCE_TO_GRANARY puts one apple down when updateTickTracker > 4
-ARRIVAL_STEP = 200           # time: derived from people 4/8/10 at month holds 1/2/3 (800 ticks each), speed_run.jsonl
-END = 19200                  # time: two year changes, measured 29.11.2026 20:29 (24 months x 800)
-TRACKER0 = 16                # rng1 & 31 at planting, mean of 0..31 (measured values 5..25 for the near plan)
+WALK = 16  # time: measured 29.11.2026 22:06 - apple farmer Nr. 5 tile by tile 16/16/16/16/16/16/16 ticks
+FOOTPRINT = 10  # apple farm 10 x 10 tiles (groesse 10 in every build order)
+GRANARY_ENTRY_OFFSET = (
+    2,
+    4,
+)  # granary at (190,336) has its entry at (192,340) (lagebild 29.11.2026); same offset assumed elsewhere
+DROP = 5  # time: TAKE_RESOURCE_TO_GRANARY puts one apple down when updateTickTracker > 4
+ARRIVAL_STEP = (
+    200  # time: derived from people 4/8/10 at month holds 1/2/3 (800 ticks each), speed_run.jsonl
+)
+END = 19200  # time: two year changes, measured 29.11.2026 20:29 (24 months x 800)
+TRACKER0 = 16  # rng1 & 31 at planting, mean of 0..31 (measured values 5..25 for the near plan)
 
 
 def dist(a, b):
@@ -101,7 +113,9 @@ def on_footprint(p, xy, size=FOOTPRINT):
 
 def run_farmers(farms, pick, walk, end, granary_entry, built, arrivals=None, deliveries=None):
     """One pass: farms [(x, y, planned)], built[n] = the tick farm n really stands. Returns food and every walk segment."""
-    trees = [{"xy": xy, "t0": built[n]} for n, (x, y, _) in enumerate(farms) for xy in farm_trees(x, y)]
+    trees = [
+        {"xy": xy, "t0": built[n]} for n, (x, y, _) in enumerate(farms) for xy in farm_trees(x, y)
+    ]
     food = 0
     segs = []
 
@@ -148,7 +162,12 @@ def run_farmers(farms, pick, walk, end, granary_entry, built, arrivals=None, del
 def first_free(xy, t, segs, walk, end):
     """First tick >= t at which no walking farmer stands on the footprint of a farm at xy (isBuildingPlacementAllowedAtTile)."""
     while t < end:
-        busy = [s for s in segs if s[0] <= t < s[0] + dist(s[1], s[2]) * walk and on_footprint(pos_on_walk(s, t, walk), xy)]
+        busy = [
+            s
+            for s in segs
+            if s[0] <= t < s[0] + dist(s[1], s[2]) * walk
+            and on_footprint(pos_on_walk(s, t, walk), xy)
+        ]
         if not busy:
             return t
         t += 1
@@ -191,7 +210,7 @@ def simulate(farms, pick, walk=WALK, end=END):
             while got < 4:
                 t += dist(pos, tree["xy"]) * walk
                 pos = tree["xy"]
-                if not ripe(tree, t):        # arrived, no longer stage 3 -> home without apples
+                if not ripe(tree, t):  # arrived, no longer stage 3 -> home without apples
                     break
                 t += pick
                 got += 1

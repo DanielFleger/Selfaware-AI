@@ -61,7 +61,12 @@ ALT = {
 HOECHSTENS = 27  # Summe von ALT am 13.11.2026 23:05 (28 am 11.11. 19:50) - nur senken (Plan: "darf nur sinken, bis sie 0 ist")
 
 ERLAUBT = {
-    ("micro/tasks/lord.py", "befehl_fuer", "lauf+vorrang", "Flucht"): 1,     # 24.11.2026 Plan L1: Lord flieht vor Gefahr
+    (
+        "micro/tasks/lord.py",
+        "befehl_fuer",
+        "lauf+vorrang",
+        "Flucht",
+    ): 1,  # 24.11.2026 Plan L1: Lord flieht vor Gefahr
     ("micro/tasks/assassinen.py", "Einzeln.schritt", "lauf+vorrang", "Flucht"): 1,
     ("micro/tasks/raids.py", "Reiterjagd.schritt", "lauf", "Flucht"): 1,
     ("micro/tasks/vorstoss.py", "Vorstoss.schritt", "sende:weichen", "Flucht"): 1,

@@ -47,22 +47,37 @@ from selfaware.game.ucp import befehl as B
 from selfaware.game.ucp import shc
 
 B.PARTNER = True
-GAME_MODE = 0x01FE7D78            # DAT_GameCore.gameMode_2 (logik writes 3 there for a skirmish)
-ALL_FREE = 0x01FE7D10 + 0xFC      # DAT_GameCore.solitaryAllBuildingsAreFree (cheat key K)
-MAP_PROPS = 0x01653858            # DAT_MapPropertiesState
-START_GOODS = MAP_PROPS + 0x88    # SEC_StartingResources[25]
-MAP_TYPE = MAP_PROPS + 0x13538    # SEC_U3_MapType2_1: 0 siege, 1 invasion, 2 economic, 3 just build
-EDITOR, BUILDER, SIEGE_THAT = 1, 2, 6   # GameMode2 (OpenSHC GameMode2.hpp); 0x0041C190: editor books no cost, siege that differs
+GAME_MODE = 0x01FE7D78  # DAT_GameCore.gameMode_2 (logik writes 3 there for a skirmish)
+ALL_FREE = 0x01FE7D10 + 0xFC  # DAT_GameCore.solitaryAllBuildingsAreFree (cheat key K)
+MAP_PROPS = 0x01653858  # DAT_MapPropertiesState
+START_GOODS = MAP_PROPS + 0x88  # SEC_StartingResources[25]
+MAP_TYPE = MAP_PROPS + 0x13538  # SEC_U3_MapType2_1: 0 siege, 1 invasion, 2 economic, 3 just build
+EDITOR, BUILDER, SIEGE_THAT = (
+    1,
+    2,
+    6,
+)  # GameMode2 (OpenSHC GameMode2.hpp); 0x0041C190: editor books no cost, siege that differs
 JUST_BUILD = 3
-KEEP_AT, KEEP_MAPPER, KEEP_SIZE = (180, 180), 61, 7       # as in bergfried_messen (sandbox 24.11.)
-PILE_AT, PILE_MAPPER, PILE_SIZE = (180, 190), 52, 3       # M_MAPPER_STORES (OpenSHC MappersEnum); 51 was WOODSMAN - corrected 17:00, the keep brings its own 4-part stockpile anyway
-START_STONE = 100                 # need 75 (stone_needed) plus margin; the stockpile takes what fits
-ROW_TABLE = 0x023372F8            # per row y: first x, number of the first tile (12 bytes, welt.rs ZEILEN)
+KEEP_AT, KEEP_MAPPER, KEEP_SIZE = (180, 180), 61, 7  # as in bergfried_messen (sandbox 24.11.)
+PILE_AT, PILE_MAPPER, PILE_SIZE = (
+    (180, 190),
+    52,
+    3,
+)  # M_MAPPER_STORES (OpenSHC MappersEnum); 51 was WOODSMAN - corrected 17:00, the keep brings its own 4-part stockpile anyway
+START_STONE = 100  # need 75 (stone_needed) plus margin; the stockpile takes what fits
+ROW_TABLE = 0x023372F8  # per row y: first x, number of the first tile (12 bytes, welt.rs ZEILEN)
 STONE, GOLD = 4, 15
 KEEPS = (40, 41, 42, 43, 44, 45)
-STOCKPILE, MARKET = 10, 26        # building types from the lagebild (gebaeude.txt; arbeitsgang_auswerten.NAMEN)
+STOCKPILE, MARKET = (
+    10,
+    26,
+)  # building types from the lagebild (gebaeude.txt; arbeitsgang_auswerten.NAMEN)
 LENGTH = 50
-ROWS = [(25, "big wall", 0), (26, "crenel beside big wall", +1), (27, "stair beside big wall", -1)]   # mapper, name, y offset
+ROWS = [
+    (25, "big wall", 0),
+    (26, "crenel beside big wall", +1),
+    (27, "stair beside big wall", -1),
+]  # mapper, name, y offset
 HIGH_QUARTERS_PER_TILE = 2
 
 
@@ -73,15 +88,22 @@ def s32(w):
 def player_fields(sp):
     pd = 0x0115BDF8 + sp * 0x39F4
     stock = pd + 0x4D0
-    return {"stone": stock + STONE * 4, "gold": stock + GOLD * 4, "start_stone_left": pd + 0x46C + STONE * 4,
-            "partial_stone": pd + 0x2150, "refund_frac": pd + 0x2218}
+    return {
+        "stone": stock + STONE * 4,
+        "gold": stock + GOLD * 4,
+        "start_stone_left": pd + 0x46C + STONE * 4,
+        "partial_stone": pd + 0x2150,
+        "refund_frac": pd + 0x2218,
+    }
 
 
 def values(sp):
     f = player_fields(sp)
     r = shc.lesen([(a, 1) for a in f.values()])
     out = {k: s32(r[a][0]) for k, a in f.items()}
-    out["refund_frac_stone"] = out.pop("refund_frac") & 0xFFFF   # stoneGainedFraction is a short, wood follows at +2
+    out["refund_frac_stone"] = (
+        out.pop("refund_frac") & 0xFFFF
+    )  # stoneGainedFraction is a short, wood follows at +2
     return out
 
 
@@ -142,8 +164,23 @@ def free_wall_tiles(sp, cx, cy, folder, radius=40):
     """The game checks every tile itself (logik command platzkarte, mapper 25)."""
     target = os.path.join(folder, "platzkarte_mapper_25.txt")
     size0 = os.path.getsize(B.LOG)
-    shc.senden([{"player": sp, "platzkarte": {"spieler": sp, "mapper": 25, "groesse": 1,
-                                              "x0": cx - radius, "y0": cy - radius, "x1": cx + radius, "y1": cy + radius}}], 0.5)
+    shc.senden(
+        [
+            {
+                "player": sp,
+                "platzkarte": {
+                    "spieler": sp,
+                    "mapper": 25,
+                    "groesse": 1,
+                    "x0": cx - radius,
+                    "y0": cy - radius,
+                    "x1": cx + radius,
+                    "y1": cy + radius,
+                },
+            }
+        ],
+        0.5,
+    )
     for _ in range(300):
         with io.open(B.LOG, encoding="utf-8", errors="replace") as f:
             f.seek(size0)
@@ -165,16 +202,28 @@ def survey(sp):
     r = shc.lesen([(GAME_MODE, 1), (ALL_FREE, 1), (MAP_TYPE, 1)])
     own = [g for g in buildings(sp) if g.get("besitzer") == sp]
     keep = next((g for g in own if g["typ"] in KEEPS), None)
-    return {"game_mode_2": s32(r[GAME_MODE][0]), "all_free": s32(r[ALL_FREE][0]), "map_type": s32(r[MAP_TYPE][0]),
-            "player": sp, "keep": keep, "own_types": sorted({g["typ"] for g in own}),
-            "stockpiles": [g["nr"] for g in own if g["typ"] == STOCKPILE], "markets": [g["nr"] for g in own if g["typ"] == MARKET],
-            "stone_needed": stone_needed(), **values(sp)}
+    return {
+        "game_mode_2": s32(r[GAME_MODE][0]),
+        "all_free": s32(r[ALL_FREE][0]),
+        "map_type": s32(r[MAP_TYPE][0]),
+        "player": sp,
+        "keep": keep,
+        "own_types": sorted({g["typ"] for g in own}),
+        "stockpiles": [g["nr"] for g in own if g["typ"] == STOCKPILE],
+        "markets": [g["nr"] for g in own if g["typ"] == MARKET],
+        "stone_needed": stone_needed(),
+        **values(sp),
+    }
 
 
 # Measured 29.11.2026 15:50: the play test wrote Documents\Stronghold Crusader\Maps\auto_backup_map.map (created 15:50:11), not
 # the game folder's maps\ - both places are checked.
-AUTO_MAPS = [os.path.join(os.path.expanduser("~"), "Documents", "Stronghold Crusader", "Maps", "auto_backup_map.map"),
-             os.path.join(B.SPIEL, "maps", "auto_backup_map.map")]
+AUTO_MAPS = [
+    os.path.join(
+        os.path.expanduser("~"), "Documents", "Stronghold Crusader", "Maps", "auto_backup_map.map"
+    ),
+    os.path.join(B.SPIEL, "maps", "auto_backup_map.map"),
+]
 
 
 def move_aside_auto_map(folder):
@@ -204,24 +253,52 @@ def prepare(sp, folder, note):
     note(step="editor", result=shc.editor("4", "1"))
     shc.senden([{"pause": True}], 2.0)
     shc.senden([{"poke": START_GOODS + STONE * 4, "wert": START_STONE}], 1.0)
-    for at, mapper, size, name in ((KEEP_AT, KEEP_MAPPER, KEEP_SIZE, "keep"), (PILE_AT, PILE_MAPPER, PILE_SIZE, "stockpile")):
-        shc.senden([{"setzeGebaeude": {"spieler": sp, "x": at[0], "y": at[1], "mapper": mapper, "groesse": size}}], 2.0,
-                   bis="SETZE GEBAEUDE")
+    for at, mapper, size, name in (
+        (KEEP_AT, KEEP_MAPPER, KEEP_SIZE, "keep"),
+        (PILE_AT, PILE_MAPPER, PILE_SIZE, "stockpile"),
+    ):
+        shc.senden(
+            [
+                {
+                    "setzeGebaeude": {
+                        "spieler": sp,
+                        "x": at[0],
+                        "y": at[1],
+                        "mapper": mapper,
+                        "groesse": size,
+                    }
+                }
+            ],
+            2.0,
+            bis="SETZE GEBAEUDE",
+        )
         note(step="placed", what=name, at=at, mapper=mapper)
     r = shc.lesen([(START_GOODS + STONE * 4, 1), (MAP_TYPE, 1), (GAME_MODE, 1)])
-    note(step="editor_ready", start_stone=s32(r[START_GOODS + STONE * 4][0]), map_type=s32(r[MAP_TYPE][0]),
-         game_mode_2=s32(r[GAME_MODE][0]), own_types=sorted({g["typ"] for g in buildings(sp) if g.get("besitzer") == sp}))
+    note(
+        step="editor_ready",
+        start_stone=s32(r[START_GOODS + STONE * 4][0]),
+        map_type=s32(r[MAP_TYPE][0]),
+        game_mode_2=s32(r[GAME_MODE][0]),
+        own_types=sorted({g["typ"] for g in buildings(sp) if g.get("besitzer") == sp}),
+    )
     before = shc.zustand().get("ansicht")
     shc.senden([{"knopf": "MapEditorProperties_MainButtons", "nr": 0x1F}], 3.0)
     view = shc.warte_ansicht(lambda v: v != before, frist=30.0)["ansicht"]
     note(step="play_test", view_before=before, view_after=view, test_map=keep_test_map(folder))
-    kern = os.environ.get("SAI_KERN")       # Kern 179: load the core before the first start goods arrive (they count from here)
+    kern = os.environ.get(
+        "SAI_KERN"
+    )  # Kern 179: load the core before the first start goods arrive (they count from here)
     if kern:
         shc.senden([{"pause": True}], 2.0)
         answer = shc.senden([{"kern": {"laden": kern}}], 3.0, bis="KERN")
-        note(step="kern_loaded", kern=kern, answer=[z for z in answer if "KERN" in z][-3:], at=values(sp))
+        note(
+            step="kern_loaded",
+            kern=kern,
+            answer=[z for z in answer if "KERN" in z][-3:],
+            at=values(sp),
+        )
     trickle = []
-    for _ in range(8):                                    # start stone arrives one piece per 4 ticks
+    for _ in range(8):  # start stone arrives one piece per 4 ticks
         run_ticks(50)
         trickle.append((tick(), values(sp)))
     note(step="start_goods", trickle=trickle)
@@ -244,7 +321,7 @@ def main(mode, folder, sp="1"):
     note(step="survey", problem=problem, **s)
     if mode != "run" or problem:
         return 1 if problem else 0
-    for _ in range(40):                                   # buy until the need is covered, 5 pieces per command
+    for _ in range(40):  # buy until the need is covered, 5 pieces per command
         if values(sp)["stone"] >= s["stone_needed"]:
             break
         before = values(sp)["stone"]
@@ -265,8 +342,15 @@ def main(mode, folder, sp="1"):
         before = values(sp)
         command(sp, 25, [x0, y + dy, x0 + LENGTH - 1, y + dy, mapper, LENGTH])
         run_ticks(15)
-        note(step="build", type=name, mapper=mapper, at=(x0, y + dy), before=before, after=values(sp),
-             expected_stone=LENGTH * HIGH_QUARTERS_PER_TILE // 4)
+        note(
+            step="build",
+            type=name,
+            mapper=mapper,
+            at=(x0, y + dy),
+            before=before,
+            after=values(sp),
+            expected_stone=LENGTH * HIGH_QUARTERS_PER_TILE // 4,
+        )
         built.append((mapper, name, y + dy))
     for mapper, name, yy in reversed(built):
         before = values(sp)
@@ -276,7 +360,15 @@ def main(mode, folder, sp="1"):
             run_ticks(1)
             per_tile.append((i + 1, values(sp)))
         run_ticks(10)
-        note(step="erase", type=name, mapper=mapper, at=(x0, yy), before=before, after=values(sp), per_tile=per_tile)
+        note(
+            step="erase",
+            type=name,
+            mapper=mapper,
+            at=(x0, yy),
+            before=before,
+            after=values(sp),
+            per_tile=per_tile,
+        )
     note(step="end", **survey(sp))
     return 0
 

@@ -134,7 +134,9 @@ def test_spielende_im_1v2_mit_samurai_auf_platz_3():
     from selfaware.runtime.live import erstes_spiel as E
 
     leer = {s: 0 for s in range(1, 9)}
-    assert E.spielende({**leer, 3: 1}, 3, {1, 2}) == ("niederlage", 1), "unser Lord von Spieler 1 getoetet"
+    assert E.spielende({**leer, 3: 1}, 3, {1, 2}) == ("niederlage", 1), (
+        "unser Lord von Spieler 1 getoetet"
+    )
     assert E.spielende({**leer, 1: 3}, 3, {2, 3}) is None, "Spieler 2 lebt noch"
     assert E.spielende({**leer, 1: 3, 2: 3}, 3, {3}) == ("sieg", [1, 2])
     assert E.spielende(leer, 3, {1, 2, 3}) is None
@@ -145,7 +147,11 @@ def test_spielende_kennt_verbuendete_ueber_die_teams():
     from selfaware.runtime.live import erstes_spiel as E
 
     leer = {s: 0 for s in range(1, 9)}
-    team = {1: 1, 2: 1, 3: 2, 4: 2}                     # 1+2 gegen 3 (SamurAI) + 4 (zweiter SamurAI)
-    assert E.spielende({**leer, 1: 3, 2: 4}, 3, {3, 4}, team) == ("sieg", [1, 2]), "Verbuendeter 4 lebt - trotzdem Sieg"
+    team = {1: 1, 2: 1, 3: 2, 4: 2}  # 1+2 gegen 3 (SamurAI) + 4 (zweiter SamurAI)
+    assert E.spielende({**leer, 1: 3, 2: 4}, 3, {3, 4}, team) == ("sieg", [1, 2]), (
+        "Verbuendeter 4 lebt - trotzdem Sieg"
+    )
     assert E.spielende({**leer, 1: 3}, 3, {2, 3, 4}, team) is None
-    assert E.spielende({**leer, 4: 1}, 3, {1, 2, 3}, team) is None, "Lord des Verbuendeten tot ist keine Niederlage"
+    assert E.spielende({**leer, 4: 1}, 3, {1, 2, 3}, team) is None, (
+        "Lord des Verbuendeten tot ist keine Niederlage"
+    )

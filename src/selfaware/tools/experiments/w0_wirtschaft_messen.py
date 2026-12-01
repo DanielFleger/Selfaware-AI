@@ -31,8 +31,17 @@ PD = 0x0115BDF8 + SP * 0x39F4
 FEUER, LEUTE, HEER, BESTAND = PD + 0x88, PD + 8576, PD + 0x53C, PD + 0x4D0
 SCHLAF = 0x0115DF8C + SP * 0x39F4
 ARTEN = {5: "Eisenmine", 20: "Steinbruch"}
-ARBEITER_TABELLE = 0x005B8B58          # DAT_EmployeeCountPerBuildingType, 4 Bytes je Laufzeit-Art
-WAFFEN = {17: "Bogen", 18: "Armbrust", 19: "Speer", 20: "Pike", 21: "Keule", 22: "Schwert", 23: "Lederruestung", 24: "Metallruestung"}
+ARBEITER_TABELLE = 0x005B8B58  # DAT_EmployeeCountPerBuildingType, 4 Bytes je Laufzeit-Art
+WAFFEN = {
+    17: "Bogen",
+    18: "Armbrust",
+    19: "Speer",
+    20: "Pike",
+    21: "Keule",
+    22: "Schwert",
+    23: "Lederruestung",
+    24: "Metallruestung",
+}
 MESS = 600
 SOELDNERPOSTEN = 8
 
@@ -45,8 +54,15 @@ def stand():
     r = shc.lesen([(FEUER, 1), (LEUTE, 1), (HEER, 1), (BESTAND, 25), (SCHLAF, 24)])
     waren = [s32(w) for w in r[BESTAND]]
     schlaf_roh = struct.pack("<24I", *r[SCHLAF])
-    return {"tick": shc.zustand().get("tick"), "feuer": s32(r[FEUER][0]), "leute": s32(r[LEUTE][0]), "heer": s32(r[HEER][0]),
-            "gold": waren[15], "waffen": {n: waren[w] for w, n in WAFFEN.items()}, "schlaf": {n: schlaf_roh[a] for a, n in ARTEN.items()}}
+    return {
+        "tick": shc.zustand().get("tick"),
+        "feuer": s32(r[FEUER][0]),
+        "leute": s32(r[LEUTE][0]),
+        "heer": s32(r[HEER][0]),
+        "gold": waren[15],
+        "waffen": {n: waren[w] for w, n in WAFFEN.items()},
+        "schlaf": {n: schlaf_roh[a] for a, n in ARTEN.items()},
+    }
 
 
 def laufen(takte):
@@ -83,18 +99,35 @@ def eigene_gebaeude():
 
 def main(ziel):
     def schreib(schritt, **k):
-        io.open(ziel, "a", encoding="utf-8").write(json.dumps(dict(schritt=schritt, **k), ensure_ascii=False) + "\n")
+        io.open(ziel, "a", encoding="utf-8").write(
+            json.dumps(dict(schritt=schritt, **k), ensure_ascii=False) + "\n"
+        )
         print(schritt, json.dumps(k, ensure_ascii=False)[:600], flush=True)
 
     print(shc.laden(SPIEL), flush=True)
     shc.ansicht_als(SP)
     # eingebaute KI von Spieler 3 aus - dieselben drei Stellen wie der Lenker (uebernehmen_start), Mensch-Eintrag zuerst
-    for adr, wert in ((0x0191DE10 + SP * 4, 1), (0x0115BDF8 + SP * 0x39F4 + 0x2300, 0), (0x0191DE7C + SP * 4, 0)):
+    for adr, wert in (
+        (0x0191DE10 + SP * 4, 1),
+        (0x0115BDF8 + SP * 0x39F4 + 0x2300, 0),
+        (0x0191DE7C + SP * 4, 0),
+    ):
         shc.senden([{"poke": adr, "wert": wert}], 1.0)
-    arbeiter = {n: shc.lesen([(ARBEITER_TABELLE + a * 4, 1)])[ARBEITER_TABELLE + a * 4][0] & 0xFFFF for a, n in ARTEN.items()}
+    arbeiter = {
+        n: shc.lesen([(ARBEITER_TABELLE + a * 4, 1)])[ARBEITER_TABELLE + a * 4][0] & 0xFFFF
+        for a, n in ARTEN.items()
+    }
     geb = eigene_gebaeude()
-    schreib("start", stand=stand(), gebaeude={n: len(geb.get(a, [])) for a, n in ARTEN.items()}, arbeiter_je_gebaeude=arbeiter,
-            soeldnerposten=geb.get(SOELDNERPOSTEN, []), markt=geb.get(26, []), waffenlager=geb.get(11, []), kaserne=geb.get(9, []))
+    schreib(
+        "start",
+        stand=stand(),
+        gebaeude={n: len(geb.get(a, [])) for a, n in ARTEN.items()},
+        arbeiter_je_gebaeude=arbeiter,
+        soeldnerposten=geb.get(SOELDNERPOSTEN, []),
+        markt=geb.get(26, []),
+        waffenlager=geb.get(11, []),
+        kaserne=geb.get(9, []),
+    )
 
     a = laufen(MESS)
     schreib("A_nichts", feuer=[s["feuer"] for s in a], ende=a[-1])
@@ -110,18 +143,35 @@ def main(ziel):
     vor = stand()
     if posten and vor["feuer"] > 0:
         n = min(vor["feuer"], 5)
-        shc.senden([{"player": SP, "werbe": {"typ": 74, "gebaeude": posten[0]}} for _ in range(n)], 2.0)
+        shc.senden(
+            [{"player": SP, "werbe": {"typ": 74, "gebaeude": posten[0]}} for _ in range(n)], 2.0
+        )
         c = laufen(100)
-        schreib("C_anwerben", versucht=n, vorher=vor, nachher=c[-1], gold_je_kopf=(vor["gold"] - c[-1]["gold"]) / max(1, c[-1]["heer"] - vor["heer"]))
+        schreib(
+            "C_anwerben",
+            versucht=n,
+            vorher=vor,
+            nachher=c[-1],
+            gold_je_kopf=(vor["gold"] - c[-1]["gold"]) / max(1, c[-1]["heer"] - vor["heer"]),
+        )
     else:
-        schreib("C_anwerben", uebersprungen="kein Soeldnerposten" if not posten else "kein Bauer am Feuer", vorher=vor)
+        schreib(
+            "C_anwerben",
+            uebersprungen="kein Soeldnerposten" if not posten else "kein Bauer am Feuer",
+            vorher=vor,
+        )
 
     vor = stand()
     for w in WAFFEN:
         shc.senden([{"player": SP, "spielbefehl": {"nr": 38, "werte": [0, w]}}], 1.0)
     d = laufen(20)
-    schreib("D_waffen_kaufen", vorher=vor, nachher=d[-1], gold_differenz=vor["gold"] - d[-1]["gold"],
-            gekauft={k: d[-1]["waffen"][k] - vor["waffen"][k] for k in vor["waffen"]})
+    schreib(
+        "D_waffen_kaufen",
+        vorher=vor,
+        nachher=d[-1],
+        gold_differenz=vor["gold"] - d[-1]["gold"],
+        gekauft={k: d[-1]["waffen"][k] - vor["waffen"][k] for k in vor["waffen"]},
+    )
 
     for art in ARTEN:
         shc.senden([{"player": SP, "spielbefehl": {"nr": 43, "werte": [art]}}], 1.0)

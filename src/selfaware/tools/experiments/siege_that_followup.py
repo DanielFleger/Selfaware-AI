@@ -42,13 +42,24 @@ def main(folder):
     W.command(S.SP, 25, [WALL_AT[0], WALL_AT[1], WALL_AT[0] + 3, WALL_AT[1], 25, 4])
     W.run_ticks(10)
     a = S.read()
-    note(step="wall_4_tiles", tiles=[P.tile_state(W.tile(x, y)) for x, y in cells], before=b, after=a,
-         budget_stone_used=b["start_stone"] - a["start_stone"])
+    note(
+        step="wall_4_tiles",
+        tiles=[P.tile_state(W.tile(x, y)) for x, y in cells],
+        before=b,
+        after=a,
+        budget_stone_used=b["start_stone"] - a["start_stone"],
+    )
     b = S.read()
     W.command(S.SP, 69, [S.SP, 230 * 8, 200 * 8, 8, 14, 1])
     W.run_ticks(5)
     a = S.read()
-    note(step="brazier", before=b, after=a, gold_used=b["gold"] - a["gold"], budget_gold_used=b["start_gold"] - a["start_gold"])
+    note(
+        step="brazier",
+        before=b,
+        after=a,
+        gold_used=b["gold"] - a["gold"],
+        budget_gold_used=b["start_gold"] - a["start_gold"],
+    )
     b = S.read()
     W.command(S.SP, 41, [W.tile(*cells[0]), 100])
     W.run_ticks(5)
@@ -60,7 +71,12 @@ def main(folder):
     text = io.open(goods, encoding="utf-8").read() if os.path.exists(goods) else ""
     ticks = [int(t.split("=")[1]) for t in text.split() if t.startswith("tick=")]
     fresh = bool(ticks) and max(ticks) >= tick_now
-    note(step="ledger", written_this_run=fresh, ledger_tick=max(ticks) if ticks else None, game_tick=tick_now)
+    note(
+        step="ledger",
+        written_this_run=fresh,
+        ledger_tick=max(ticks) if ticks else None,
+        game_tick=tick_now,
+    )
     if fresh:
         shutil.copy2(goods, os.path.join(folder, "kern_goods.txt"))
     return 0

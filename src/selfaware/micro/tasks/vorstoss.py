@@ -185,7 +185,10 @@ class Vorstoss:
         return {
             n
             for n, e in L.items()
-            if e["besitzer"] == self.sp and e["typ"] in SCHUETZEN and e["typ"] not in _nk.KERN_GRUPPE and e.get("leben", 1) > 0
+            if e["besitzer"] == self.sp
+            and e["typ"] in SCHUETZEN
+            and e["typ"] not in _nk.KERN_GRUPPE
+            and e.get("leben", 1) > 0
         }
 
     def _feinde(self, L, arten):

@@ -19,12 +19,22 @@ ANKER = (0, 0)  # building anchor; the run shifts every case to its own free pla
 
 def frei(k, tab, schuetzen, ziel):
     z = (ziel[0] * 8 + STELLE, ziel[1] * 8 + STELLE, ziel)
-    return any(S.schuss_frei(k, tab, (s[0] * 8 + STELLE, s[1] * 8 + STELLE, s), z) for s in schuetzen)
+    return any(
+        S.schuss_frei(k, tab, (s[0] * 8 + STELLE, s[1] * 8 + STELLE, s), z) for s in schuetzen
+    )
 
 
 def fall(k, tab, gruppe, name, typ, schuetzen, ziel, warum):
-    return {"gruppe": gruppe, "name": name, "gebaeude": typ, "anker": ANKER, "schuetzen": schuetzen, "ziel": ziel,
-            "vorhersage": "frei" if frei(k, tab, schuetzen, ziel) else "gedeckt", "warum": warum}
+    return {
+        "gruppe": gruppe,
+        "name": name,
+        "gebaeude": typ,
+        "anker": ANKER,
+        "schuetzen": schuetzen,
+        "ziel": ziel,
+        "vorhersage": "frei" if frei(k, tab, schuetzen, ziel) else "gedeckt",
+        "warum": warum,
+    }
 
 
 def main(gpfad, tpfad, ziel_datei):
@@ -36,12 +46,32 @@ def main(gpfad, tpfad, ziel_datei):
     k = Karte()
     k.setze(g["3"], ANKER, 1)
     for dy in range(-4, 7):
-        aus.append(fall(k, tab, "A Schattenkante", "Holzfaeller, Ziel 3 links, Zeile %+d" % dy, 3, [(12, 1)], (-3, dy),
-                        "Wo endet der Schatten hinter der Huette? Ein Schuetze in der Mittelzeile, Ziel Zeile fuer Zeile versetzt."))
+        aus.append(
+            fall(
+                k,
+                tab,
+                "A Schattenkante",
+                "Holzfaeller, Ziel 3 links, Zeile %+d" % dy,
+                3,
+                [(12, 1)],
+                (-3, dy),
+                "Wo endet der Schatten hinter der Huette? Ein Schuetze in der Mittelzeile, Ziel Zeile fuer Zeile versetzt.",
+            )
+        )
     # B: diagonal past the hut corner, target 1..5 diagonal behind the corner
     for d in range(1, 6):
-        aus.append(fall(k, tab, "B Schraeg an der Ecke", "Holzfaeller, Schuetze schraeg rechts unten, Ziel %d schraeg links oben" % d, 3,
-                        [(2 + 6, 2 + 6)], (-d, -d), "Linie genau ueber die Diagonale der Huette."))
+        aus.append(
+            fall(
+                k,
+                tab,
+                "B Schraeg an der Ecke",
+                "Holzfaeller, Schuetze schraeg rechts unten, Ziel %d schraeg links oben" % d,
+                3,
+                [(2 + 6, 2 + 6)],
+                (-d, -d),
+                "Linie genau ueber die Diagonale der Huette.",
+            )
+        )
     # C: lines that only graze a corner tile (geometrically) - the game samples the line every 2 micro steps and can skip a grazed
     # corner. Found by search (random lines, fixed seed): every case where the port says "frei" although the straight segment touches
     # a building tile, plus the same number of grazing lines the port calls "gedeckt" as control. Range: span <= 34 tiles.
@@ -50,7 +80,10 @@ def main(gpfad, tpfad, ziel_datei):
 
     def felder(s_, z_):
         (x0, y0), (x1, y1) = s_, z_
-        return {(math.floor(x0 + (x1 - x0) * i / 600), math.floor(y0 + (y1 - y0) * i / 600)) for i in range(1, 600)}
+        return {
+            (math.floor(x0 + (x1 - x0) * i / 600), math.floor(y0 + (y1 - y0) * i / 600))
+            for i in range(1, 600)
+        }
 
     for t, n_frei in (("74", 4), ("3", 4)):
         k = Karte()
@@ -70,27 +103,70 @@ def main(gpfad, tpfad, ziel_datei):
                 continue
             (fr if frei(k, tab, [s_], z_) else ge).append((s_, z_, sorted(beruehrt)))
         for s_, z_, b_ in fr[:n_frei] + ge[:2]:
-            aus.append(fall(k, tab, "C Ecke gestreift", "%s, Linie streift nur Feld %s" % (g[t]["name"], b_[0]), int(t), [s_], z_,
-                            "Gerade Strecke beruehrt genau ein Gebaeudefeld; das Spiel prueft nur jeden 2. Feinschritt."))
+            aus.append(
+                fall(
+                    k,
+                    tab,
+                    "C Ecke gestreift",
+                    "%s, Linie streift nur Feld %s" % (g[t]["name"], b_[0]),
+                    int(t),
+                    [s_],
+                    z_,
+                    "Gerade Strecke beruehrt genau ein Gebaeudefeld; das Spiel prueft nur jeden 2. Feinschritt.",
+                )
+            )
         print(g[t]["name"], "gestreifte Linien: frei", len(fr), "gedeckt", len(ge))
     # D: apple farm: behind the farm house (3x3 corner) vs behind the field
     k = Karte()
     k.setze(g["32"], ANKER, 1)
-    for name, s, z in (("Apfelplantage, hinter dem Bauernhaus", (12, 1), (-2, 1)),
-                       ("Apfelplantage, hinter dem Acker (Mitte)", (14, 5), (-2, 5)),
-                       ("Apfelplantage, direkt am Acker (1 Feld)", (14, 6), (-1, 6))):
-        aus.append(fall(k, tab, "D Farm", name, 32, [s], z, "Nur das Bauernhaus hat Hoehe 40, der Acker zaehlt als Boden."))
+    for name, s, z in (
+        ("Apfelplantage, hinter dem Bauernhaus", (12, 1), (-2, 1)),
+        ("Apfelplantage, hinter dem Acker (Mitte)", (14, 5), (-2, 5)),
+        ("Apfelplantage, direkt am Acker (1 Feld)", (14, 6), (-1, 6)),
+    ):
+        aus.append(
+            fall(
+                k,
+                tab,
+                "D Farm",
+                name,
+                32,
+                [s],
+                z,
+                "Nur das Bauernhaus hat Hoehe 40, der Acker zaehlt als Boden.",
+            )
+        )
     # E: hunter's hut, target directly behind (Daniel: the closest is the safest)
     k = Karte()
     k.setze(g["7"], ANKER, 1)
     for gap in (1, 2):
-        aus.append(fall(k, tab, "E Jaegerhuette", "Jaegerhuette, Ziel %d Feld dahinter" % gap, 7, [(4, 1)], (-gap, 1),
-                        "Die Sichtlinie nimmt bei der Jaegerhuette keine Gebaeudehoehe (Fall 7 in returnSomeHeight)."))
+        aus.append(
+            fall(
+                k,
+                tab,
+                "E Jaegerhuette",
+                "Jaegerhuette, Ziel %d Feld dahinter" % gap,
+                7,
+                [(4, 1)],
+                (-gap, 1),
+                "Die Sichtlinie nimmt bei der Jaegerhuette keine Gebaeudehoehe (Fall 7 in returnSomeHeight).",
+            )
+        )
     # F: target inside the footprint - formula says free; measured 18:15: 6 of 17 hit. Watch the shooter state, not only hits.
     k = Karte()
     k.setze(g["3"], ANKER, 1)
-    aus.append(fall(k, tab, "F Im Grundriss", "Holzfaeller, Ziel auf einem Huettenfeld (0,2)", 3, [(10, 2)], (0, 2),
-                    "Sicht frei laut Formel - schiesst der Bogenschuetze (Zustand 6), auch wenn kein Treffer ankommt?"))
+    aus.append(
+        fall(
+            k,
+            tab,
+            "F Im Grundriss",
+            "Holzfaeller, Ziel auf einem Huettenfeld (0,2)",
+            3,
+            [(10, 2)],
+            (0, 2),
+            "Sicht frei laut Formel - schiesst der Bogenschuetze (Zustand 6), auch wenn kein Treffer ankommt?",
+        )
+    )
     json.dump(aus, open(ziel_datei, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     for a in aus:
         print("%-16s %-62s -> %s" % (a["gruppe"], a["name"], a["vorhersage"]))

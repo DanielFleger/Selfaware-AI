@@ -16,13 +16,20 @@ from selfaware.tools.experiments import editor_messen as E
 
 def plaetze(n, schritt=17):
     E.sende([{"lagebild": True}], bis="LAGEBILD", warte=3.0)
-    G = [tuple(map(int, r.split()[3:5])) for r in io.open(os.path.join(E.K.ABZUG, "gebaeude.txt"), encoding="utf-8").read().splitlines()[1:]
-         if r.strip()]
+    G = [
+        tuple(map(int, r.split()[3:5]))
+        for r in io.open(os.path.join(E.K.ABZUG, "gebaeude.txt"), encoding="utf-8")
+        .read()
+        .splitlines()[1:]
+        if r.strip()
+    ]
     aus = []
     for y in range(40, 360, schritt):
         rand = abs(y - 200) + 4
         for x in range(rand, 400 - rand - schritt, schritt):
-            if not any(x - 16 <= gx <= x + schritt + 2 and y - 16 <= gy <= y + schritt + 2 for gx, gy in G):
+            if not any(
+                x - 16 <= gx <= x + schritt + 2 and y - 16 <= gy <= y + schritt + 2 for gx, gy in G
+            ):
                 aus.append((x, y))
     if len(aus) < n:
         raise RuntimeError("nur %d Plaetze" % len(aus))
@@ -47,14 +54,33 @@ def main(ziel):
     for (t, mapper, b), (x, y) in zip(arten, orte, strict=False):
         if mapper in E.FARM_MAPPER:
             E.gruen_machen(x - 2, y - 2, x + b + 1, y + b + 1)
-        E.sende([{"setzeGebaeude": {"spieler": 2, "x": x, "y": y, "mapper": mapper, "groesse": b}}], bis="SETZE GEBAEUDE")
+        E.sende(
+            [{"setzeGebaeude": {"spieler": 2, "x": x, "y": y, "mapper": mapper, "groesse": b}}],
+            bis="SETZE GEBAEUDE",
+        )
         felder = wegkarte(x - 2, y - 2, x + b + 1, y + b + 1)
         boden = min(v[2] for v in felder.values())
         steht = any(v[3] == t for v in felder.values())
-        erg[t] = {"name": NACH_TYP[t]["name"], "b": b, "anker": (x, y), "steht": steht, "boden": boden,
-                  "felder": [[fx - x, fy - y, lg, gid, h - boden, ty] for (fx, fy), (lg, gid, h, ty) in sorted(felder.items())
-                             if lg & 0x10000F80 or gid or h != boden]}
-        print(t, NACH_TYP[t]["name"], "steht" if steht else "NICHT GESETZT", len(erg[t]["felder"]), "Felder", flush=True)
+        erg[t] = {
+            "name": NACH_TYP[t]["name"],
+            "b": b,
+            "anker": (x, y),
+            "steht": steht,
+            "boden": boden,
+            "felder": [
+                [fx - x, fy - y, lg, gid, h - boden, ty]
+                for (fx, fy), (lg, gid, h, ty) in sorted(felder.items())
+                if lg & 0x10000F80 or gid or h != boden
+            ],
+        }
+        print(
+            t,
+            NACH_TYP[t]["name"],
+            "steht" if steht else "NICHT GESETZT",
+            len(erg[t]["felder"]),
+            "Felder",
+            flush=True,
+        )
     json.dump(erg, open(ziel, "w", encoding="utf-8"), ensure_ascii=False)
     print("->", ziel)
 

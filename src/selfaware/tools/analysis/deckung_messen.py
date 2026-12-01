@@ -56,7 +56,12 @@ def messen(pfad, ab, sp=2):
                 if math.hypot(s["x"] - u["x"], s["y"] - u["y"]) > REICH:
                     continue
                 felder = linie((s["x"], s["y"]), (u["x"], u["y"]))
-                dazw = any((fx + dx, fy + dy) in andere for fx, fy in felder for dx in (-1, 0, 1) for dy in (-1, 0, 1))
+                dazw = any(
+                    (fx + dx, fy + dy) in andere
+                    for fx, fy in felder
+                    for dx in (-1, 0, 1)
+                    for dy in (-1, 0, 1)
+                )
                 k = (dazw, nah)
                 zaehler[k] += 1
                 if any(s["nr"] in treffer.get((t + d, u["nr"]), ()) for d in range(SCHRITT)):
@@ -77,7 +82,9 @@ def messen(pfad, ab, sp=2):
         except ValueError:
             continue
         rest = z.split("von [", 1)[1].split("]", 1)[0]
-        treffer[(tick, nr)] = {int(x) for x in rest.replace(",", " ").split() if x.strip().lstrip("-").isdigit()}
+        treffer[(tick, nr)] = {
+            int(x) for x in rest.replace(",", " ").split() if x.strip().lstrip("-").isdigit()
+        }
     for z in zeilen:
         t = z.split()
         if not t:
@@ -99,15 +106,29 @@ def messen(pfad, ab, sp=2):
             continue
         if len(t) < 17:
             continue
-        stand[t[1]] = dict(nr=int(t[1]), b=int(t[2]), typ=int(t[3]), x=int(t[4]), y=int(t[5]), nahziel=int(t[15]), nahangreifer=int(t[16]))
+        stand[t[1]] = dict(
+            nr=int(t[1]),
+            b=int(t[2]),
+            typ=int(t[3]),
+            x=int(t[4]),
+            y=int(t[5]),
+            nahziel=int(t[15]),
+            nahangreifer=int(t[16]),
+        )
     return zaehler, getroffen
 
 
 if __name__ == "__main__":
     z, g = messen(sys.argv[1], int(sys.argv[2]), int(sys.argv[3]) if len(sys.argv) > 3 else 2)
-    print("Paare (Fussschuetze, eigene Einheit bis %d Felder), alle %d Takte; Treffer = genau dieser Schuetze traf in den %d Takten" % (REICH, SCHRITT, SCHRITT))
+    print(
+        "Paare (Fussschuetze, eigene Einheit bis %d Felder), alle %d Takte; Treffer = genau dieser Schuetze traf in den %d Takten"
+        % (REICH, SCHRITT, SCHRITT)
+    )
     for dazw in (False, True):
         for nah in (False, True):
             k = (dazw, nah)
             n, h = z[k], g[k]
-            print("  Einheit dazwischen %-5s | im Nahkampf %-5s | Paare %7d | getroffen %6d | Quote %.3f %%" % (dazw, nah, n, h, 100.0 * h / n if n else 0))
+            print(
+                "  Einheit dazwischen %-5s | im Nahkampf %-5s | Paare %7d | getroffen %6d | Quote %.3f %%"
+                % (dazw, nah, n, h, 100.0 * h / n if n else 0)
+            )

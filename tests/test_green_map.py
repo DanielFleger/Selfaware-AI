@@ -12,12 +12,14 @@ def test_valid_ranges_diamond():
     assert list(r[0]) == [199, 200]
     assert list(r[1]) == [198, 199, 200, 201]
     assert len(r[2]) == 6
-    assert list(r[4]) == [199, 200]          # last row: same length as row 0
+    assert list(r[4]) == [199, 200]  # last row: same length as row 0
 
 
 def test_grass_command_matches_editor_button():
     # editor grass button M_MAPPER_GRASS: GCT_SET_TERRAIN (Nr 21) with Logic1 0, Logic2 0x10 (handler 0x00443A30)
     assert G.SET_TERRAIN == 21
     assert G.GRASS == 0x10
-    assert G.BRUSH_BIG == 7 and G.STEP == 8   # brush 7 = 145 tiles (BrushSizeArray read in the game); a diamond of radius 8
-                                              # covers the 8x8 square around its centre (|dx|, |dy| <= 4)
+    assert (
+        G.BRUSH_BIG == 7 and G.STEP == 8
+    )  # brush 7 = 145 tiles (BrushSizeArray read in the game); a diamond of radius 8
+    # covers the 8x8 square around its centre (|dx|, |dy| <= 4)

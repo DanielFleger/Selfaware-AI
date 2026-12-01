@@ -33,7 +33,11 @@ def test_far_spots_are_inside_the_map_and_farthest_first():
 def test_far_spots_do_not_overlap():
     # farms are 10 x 10; the grid step 12 keeps every pair apart
     spots = F.far_farm_spots()[:10]
-    assert all(abs(a[0] - b[0]) >= 10 or abs(a[1] - b[1]) >= 10 for i, a in enumerate(spots) for b in spots[i + 1:])
+    assert all(
+        abs(a[0] - b[0]) >= 10 or abs(a[1] - b[1]) >= 10
+        for i, a in enumerate(spots)
+        for b in spots[i + 1 :]
+    )
 
 
 def test_stagger_schedule_matches_the_measured_variants():
@@ -59,17 +63,26 @@ def test_next_hold_takes_a_build_before_the_month_end():
 
 def test_farm_standing_needs_an_own_apple_farm_at_the_spot():
     # 29.11.2026 21:42 lauf_r3: the log said abgesetzt=true for (198,322) and (186,322), the lagebild showed no farm there
-    b = [{"typ": 32, "besitzer": 1, "x": 198, "y": 310}, {"typ": 19, "besitzer": 1, "x": 190, "y": 336},
-         {"typ": 32, "besitzer": 2, "x": 186, "y": 322}]
+    b = [
+        {"typ": 32, "besitzer": 1, "x": 198, "y": 310},
+        {"typ": 19, "besitzer": 1, "x": 190, "y": 336},
+        {"typ": 32, "besitzer": 2, "x": 186, "y": 322},
+    ]
     assert F.farm_standing(b, (198, 310))
     assert not F.farm_standing(b, (198, 322))
-    assert not F.farm_standing(b, (186, 322))   # another player's farm does not count
-    assert not F.farm_standing(b, (190, 336))   # a granary is no farm
+    assert not F.farm_standing(b, (186, 322))  # another player's farm does not count
+    assert not F.farm_standing(b, (190, 336))  # a granary is no farm
 
 
 def test_units_on_the_footprint_of_a_ten_tile_farm():
     # isBuildingPlacementAllowedAtTile: a unit on any of the 10 x 10 tiles blocks a human player's farm
-    units = [{"x": 198, "y": 322}, {"x": 207, "y": 331}, {"x": 208, "y": 325}, {"x": 197, "y": 325}, {"x": 200, "y": 332}]
+    units = [
+        {"x": 198, "y": 322},
+        {"x": 207, "y": 331},
+        {"x": 208, "y": 325},
+        {"x": 197, "y": 325},
+        {"x": 200, "y": 332},
+    ]
     assert F.units_on(units, (198, 322)) == units[:2]
 
 
@@ -82,7 +95,9 @@ def test_retry_holds_on_the_next_tick_after_a_build():
 
 def test_stores_come_from_the_plan_file_when_given(tmp_path):
     p = tmp_path / "plan.json"
-    p.write_text('{"granary": [193, 320], "market": [203, 341], "farms": [[188, 326, 0]]}', encoding="utf-8")
+    p.write_text(
+        '{"granary": [193, 320], "market": [203, 341], "farms": [[188, 326, 0]]}', encoding="utf-8"
+    )
     g, m = F.stores(str(p))
     assert (g[1], g[2], m[1], m[2]) == (80, (193, 320), 77, (203, 341))
     g0, m0 = F.stores("near")
@@ -91,13 +106,19 @@ def test_stores_come_from_the_plan_file_when_given(tmp_path):
 
 def test_standing_checks_type_owner_and_place():
     b = [{"typ": 19, "besitzer": 1, "x": 193, "y": 320}]
-    assert F.standing(b, 19, (193, 320)) and not F.standing(b, 26, (193, 320)) and not F.standing(b, 19, (190, 336))
+    assert (
+        F.standing(b, 19, (193, 320))
+        and not F.standing(b, 26, (193, 320))
+        and not F.standing(b, 19, (190, 336))
+    )
 
 
 def test_same_tick_keeps_the_plan_order(tmp_path):
     # 29.11.2026 23:2x: farms with the same tick were sorted by x/y, so extra farms were built before the outer half
     p = tmp_path / "plan.json"
-    p.write_text('{"farms": [[208, 322, 1036], [168, 326, 1036], [100, 300, 1036]]}', encoding="utf-8")
+    p.write_text(
+        '{"farms": [[208, 322, 1036], [168, 326, 1036], [100, 300, 1036]]}', encoding="utf-8"
+    )
     assert [xy for _, xy in F.schedule(str(p))] == [(208, 322), (168, 326), (100, 300)]
 
 

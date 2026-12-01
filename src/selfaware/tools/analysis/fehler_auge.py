@@ -41,12 +41,15 @@ RX_TAG = re.compile(r"\[(Art \d+(?: Truppe -?\d+)?)\]\s*$")  # Kern 120: Abwehr-
 RX_EINHEIT = re.compile(r"Einheit (\d+)")
 RX_LISTE = re.compile(r"(?:Einheiten|Mitglieder) \[([\d, ]*)\]")
 RX_AUFTRAG = re.compile(r"Einheit (\d+) -> Auftrag \{ art: (\d+), a: (-?\d+), b: (-?\d+) \}")
-RX_VERTEILT = re.compile(r"^verteilt: Ziel (-?\d+) \(Schutz (\d+) Schuetzen\) - (\d+) Mitglieder \[([\d, ]*)\]: (.*) \[Art (\d+)\]$")
+RX_VERTEILT = re.compile(
+    r"^verteilt: Ziel (-?\d+) \(Schutz (\d+) Schuetzen\) - (\d+) Mitglieder \[([\d, ]*)\]: (.*) \[Art (\d+)\]$"
+)
 RX_FAELLT = re.compile(r"faellt (?:nach (\d+) Takten|NIE \(Gruppe tot\)), Rest-Leben (-?\d+)")
 RX_SCHADEN = re.compile(r"Schaden (\d+), danach")
 
 
 # ---------------------------------------------------------------------------------------------------------------- reading the records
+
 
 def spur_lesen(zeilen, spieler=2):
     """Rows of the game section (after the last epoch line): {uid: [row]} for own fighters, {uid: weg_takt}, {nr: [(takt, uid)]}, end tick.
@@ -83,8 +86,20 @@ def spur_lesen(zeilen, spieler=2):
             continue
         if not nummern[nr] or nummern[nr][-1][1] != uid:
             nummern[nr].append((takt, uid))
-        reihen[uid].append({"t": takt, "nr": nr, "typ": typ, "x": w[4], "y": w[5], "zustand": w[6], "zieleinheit": w[8],
-                            "zielgebaeude": w[9], "leben": w[14], "nahziel": w[15]})
+        reihen[uid].append(
+            {
+                "t": takt,
+                "nr": nr,
+                "typ": typ,
+                "x": w[4],
+                "y": w[5],
+                "zustand": w[6],
+                "zieleinheit": w[8],
+                "zielgebaeude": w[9],
+                "leben": w[14],
+                "nahziel": w[15],
+            }
+        )
     return reihen, weg, nummern, ende
 
 
@@ -92,11 +107,13 @@ class KernProtokoll:
     """Core log lines indexed per unit number and per group tag ("Art 24" or "Art 24 Truppe 53")."""
 
     def __init__(self, zeilen):
-        self.je_einheit = collections.defaultdict(list)   # nr -> [(takt, tag, text)]
-        self.auftraege = collections.defaultdict(list)    # nr -> [(takt, text)]
-        self.je_gruppe = collections.defaultdict(list)    # tag -> [(takt, text, named units)] without order lines
-        self.zeilen = []                                  # [(takt, quelle, text)] of the group module
-        kontext = (None, None)                            # (tick, tag) of the last tagged group line
+        self.je_einheit = collections.defaultdict(list)  # nr -> [(takt, tag, text)]
+        self.auftraege = collections.defaultdict(list)  # nr -> [(takt, text)]
+        self.je_gruppe = collections.defaultdict(
+            list
+        )  # tag -> [(takt, text, named units)] without order lines
+        self.zeilen = []  # [(takt, quelle, text)] of the group module
+        kontext = (None, None)  # (tick, tag) of the last tagged group line
         for z in zeilen:
             m = RX_KERN.match(z.rstrip("\n"))
             if not m:
@@ -179,7 +196,16 @@ def gebaeude_arten(lage):
                 zeilen = r["gebaeude"].splitlines()
                 kopf = zeilen[0].split()
                 i_nr, i_typ = kopf.index("nr"), kopf.index("typ")
-                runden.append((r["t"], {int(w[i_nr]): int(w[i_typ]) for w in (x.split() for x in zeilen[1:]) if len(w) == len(kopf)}))
+                runden.append(
+                    (
+                        r["t"],
+                        {
+                            int(w[i_nr]): int(w[i_typ])
+                            for w in (x.split() for x in zeilen[1:])
+                            if len(w) == len(kopf)
+                        },
+                    )
+                )
     return runden
 
 
@@ -194,6 +220,7 @@ def art_bei(runden, nr, takt):
 
 
 # ---------------------------------------------------------------------------------------------------------------- 1. waiting times
+
 
 def _klasse(r):
     if r["zustand"] in (KAMPF_EINHEIT, KAMPF_GEBAEUDE) or r["nahziel"]:
@@ -228,8 +255,18 @@ def wartezeiten(reihen, weg, ende, kern):
                 aus.append(lauf)
             lauf = None
             if sorte:
-                lauf = {"uid": uid, "nr": r["nr"], "typ": r["typ"], "x": r["x"], "y": r["y"], "von": r["t"], "bis": bis, "sorte": sorte,
-                        "zustaende": {r["zustand"]}, "zeilen": 1}
+                lauf = {
+                    "uid": uid,
+                    "nr": r["nr"],
+                    "typ": r["typ"],
+                    "x": r["x"],
+                    "y": r["y"],
+                    "von": r["t"],
+                    "bis": bis,
+                    "sorte": sorte,
+                    "zustaende": {r["zustand"]},
+                    "zeilen": 1,
+                }
         if lauf:
             aus.append(lauf)
     for w in aus:
@@ -264,7 +301,7 @@ def grund_art(text):
     """The kind of a reason line: the text before the first number or colon, numbers replaced - so equal reasons count together."""
     t = re.sub(r"\[Art[^\]]*\]\s*$", "", text)
     vorher = None
-    while vorher != t:   # nested brackets "Some((1, 2))" go from the inside out
+    while vorher != t:  # nested brackets "Some((1, 2))" go from the inside out
         vorher, t = t, re.sub(r"\([^()]*\)", "", t)
     t = re.split(r":|->|\|", t)[0]
     t = re.sub(r"-?\d+", "#", t)
@@ -272,6 +309,7 @@ def grund_art(text):
 
 
 # ---------------------------------------------------------------------------------------------------------------- 2. troops
+
 
 def truppen(kern_zeilen, reihen, weg, nummern, gold, wert, runden):
     """Per troop of the distributor: from its "verteilt" line to "Truppe fertig", "Truppe gibt auf" or its dissolution."""
@@ -309,13 +347,17 @@ def truppen(kern_zeilen, reihen, weg, nummern, gold, wert, runden):
         schaden_vor = sum(int(x) for x in RX_SCHADEN.findall(plan))
         tag = "Art %d Truppe %d" % (art, ziel)
         t1, wie, gefallen = None, "offen bis zum Ende", False
-        for t, x in zeilen[i + 1:]:
+        for t, x in zeilen[i + 1 :]:
             if x.endswith("[%s]" % tag) and x.startswith("Hauptziel %d gefallen" % ziel):
                 gefallen = True
-            if x.endswith("[%s]" % tag) and (x.startswith("Truppe fertig") or x.startswith("Truppe gibt auf")):
+            if x.endswith("[%s]" % tag) and (
+                x.startswith("Truppe fertig") or x.startswith("Truppe gibt auf")
+            ):
                 t1, wie = t, ("fertig" if x.startswith("Truppe fertig") else "gibt auf")
                 break
-            if x.startswith("Truppe fuer Ziel %d aufgeloest" % ziel) and x.endswith("[Art %d]" % art):
+            if x.startswith("Truppe fuer Ziel %d aufgeloest" % ziel) and x.endswith(
+                "[Art %d]" % art
+            ):
                 t1, wie = t, "aufgeloest"
                 break
         if t1 is None:
@@ -334,14 +376,31 @@ def truppen(kern_zeilen, reihen, weg, nummern, gold, wert, runden):
                 tote += 1
                 gold_weg += gold.get(typ, 0.0)
         gtyp = art_bei(runden, ziel, t0)
-        aus.append({"start": t0, "ende": t1, "art": art, "ziel": ziel, "ziel_typ": gtyp, "planwert": wert.get(gtyp) if gtyp else None,
-                    "schutz": schutz, "mitglieder": len(mitglieder), "ausgang": wie, "gefallen": gefallen,
-                    "schaden_vorhergesagt": schaden_vor, "verlust_gemessen": leben0 - leben1, "takte_vorhergesagt": takte_vor,
-                    "takte_gemessen": t1 - t0, "tote": tote, "gold_verloren": gold_weg})
+        aus.append(
+            {
+                "start": t0,
+                "ende": t1,
+                "art": art,
+                "ziel": ziel,
+                "ziel_typ": gtyp,
+                "planwert": wert.get(gtyp) if gtyp else None,
+                "schutz": schutz,
+                "mitglieder": len(mitglieder),
+                "ausgang": wie,
+                "gefallen": gefallen,
+                "schaden_vorhergesagt": schaden_vor,
+                "verlust_gemessen": leben0 - leben1,
+                "takte_vorhergesagt": takte_vor,
+                "takte_gemessen": t1 - t0,
+                "tote": tote,
+                "gold_verloren": gold_weg,
+            }
+        )
     return aus
 
 
 # ---------------------------------------------------------------------------------------------------------------- 3. error kinds
+
 
 def fehlerarten(warten, trupps):
     """Counts for the report: waiting ticks per (art, kind, reason kind), and the troop results."""
@@ -350,16 +409,25 @@ def fehlerarten(warten, trupps):
         k = (w["typ"], w["sorte"], w["grund_art"])
         je[k]["anzahl"] += 1
         je[k]["takte"] += w["dauer"]
-    warte_liste = sorted(({"typ": k[0], "sorte": k[1], "grund_art": k[2], **v} for k, v in je.items()), key=lambda x: -x["takte"])
-    t = {"truppen": len(trupps), "gefallen": sum(1 for x in trupps if x["gefallen"]),
-         "aufgegeben": sum(1 for x in trupps if x["ausgang"] == "gibt auf"),
-         "mehr_verlust_als_vorhergesagt": sum(1 for x in trupps if x["verlust_gemessen"] > x["schaden_vorhergesagt"]),
-         "tote": sum(x["tote"] for x in trupps), "gold_verloren": sum(x["gold_verloren"] for x in trupps),
-         "planwert_gefallen": sum(x["planwert"] or 0 for x in trupps if x["gefallen"])}
+    warte_liste = sorted(
+        ({"typ": k[0], "sorte": k[1], "grund_art": k[2], **v} for k, v in je.items()),
+        key=lambda x: -x["takte"],
+    )
+    t = {
+        "truppen": len(trupps),
+        "gefallen": sum(1 for x in trupps if x["gefallen"]),
+        "aufgegeben": sum(1 for x in trupps if x["ausgang"] == "gibt auf"),
+        "mehr_verlust_als_vorhergesagt": sum(
+            1 for x in trupps if x["verlust_gemessen"] > x["schaden_vorhergesagt"]
+        ),
+        "tote": sum(x["tote"] for x in trupps),
+        "gold_verloren": sum(x["gold_verloren"] for x in trupps),
+        "planwert_gefallen": sum(x["planwert"] or 0 for x in trupps if x["gefallen"]),
+    }
     return warte_liste, t
 
 
-def verteilung(warten, grenzen=(1, 10, 25, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 10 ** 9)):
+def verteilung(warten, grenzen=(1, 10, 25, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 10**9)):
     """How many waiting stretches and ticks fall into each length band, per kind - the overview Daniel draws his line on."""
     aus = collections.defaultdict(lambda: [[0, 0] for _ in grenzen])
     for w in warten:
@@ -373,6 +441,7 @@ def verteilung(warten, grenzen=(1, 10, 25, 50, 100, 200, 500, 1000, 2000, 5000, 
 
 # ---------------------------------------------------------------------------------------------------------------- main
 
+
 def auswerten(spur_zeilen, kern_zeilen, lage=None, werte=None, spieler=2, bis=None):
     """bis: last tick of the game (game over) - the record goes on into the end screen, where standing is no error (Lauf 88: 31.993
     game over, the record ran to 32.852)."""
@@ -384,8 +453,15 @@ def auswerten(spur_zeilen, kern_zeilen, lage=None, werte=None, spieler=2, bis=No
     warten = wartezeiten(reihen, weg, ende, kern)
     trupps = truppen(kern_zeilen, reihen, weg, nummern, gold, wert, gebaeude_arten(lage))
     warte_liste, t = fehlerarten(warten, trupps)
-    return {"ende": ende, "einheiten": len(reihen), "wartezeiten": warten, "truppen": trupps, "warte_arten": warte_liste, "truppen_summe": t,
-            "verteilung": verteilung(warten)}
+    return {
+        "ende": ende,
+        "einheiten": len(reihen),
+        "wartezeiten": warten,
+        "truppen": trupps,
+        "warte_arten": warte_liste,
+        "truppen_summe": t,
+        "verteilung": verteilung(warten),
+    }
 
 
 def _frei(pfad):
@@ -399,8 +475,23 @@ def _frei(pfad):
 
 def schreiben(erg, ordner, name):
     os.makedirs(ordner, exist_ok=True)
-    felder = ["dauer", "sorte", "typ", "nr", "uid", "x", "y", "von", "bis", "zustaende", "gruppe", "grund_art", "zeilen_waehrend", "grund",
-              "letzter_befehl"]
+    felder = [
+        "dauer",
+        "sorte",
+        "typ",
+        "nr",
+        "uid",
+        "x",
+        "y",
+        "von",
+        "bis",
+        "zustaende",
+        "gruppe",
+        "grund_art",
+        "zeilen_waehrend",
+        "grund",
+        "letzter_befehl",
+    ]
     p_csv = _frei(os.path.join(ordner, "%s_wartezeiten.csv" % name))
     with open(p_csv, "w", encoding="utf-8-sig", newline="") as f:
         w = csv.DictWriter(f, fieldnames=felder, delimiter=";", extrasaction="ignore")
@@ -421,17 +512,46 @@ def main(argv):
     opt = dict(a.split("=", 1) for a in argv[2:] if "=" in a)
     spur = open(argv[0], encoding="utf-8", errors="replace").read().splitlines()
     kern = open(argv[1], encoding="utf-8", errors="replace").read().splitlines()
-    erg = auswerten(spur, kern, opt.get("lage"), opt.get("werte"), int(opt.get("spieler", 2)), int(opt["bis"]) if "bis" in opt else None)
+    erg = auswerten(
+        spur,
+        kern,
+        opt.get("lage"),
+        opt.get("werte"),
+        int(opt.get("spieler", 2)),
+        int(opt["bis"]) if "bis" in opt else None,
+    )
     name = opt.get("name", "lauf")
     ordner = opt.get("aus", os.path.dirname(os.path.abspath(argv[0])))
     p_csv, p_json = schreiben(erg, ordner, name)
     from selfaware.tools.analysis import fehler_auge_bericht as FB
-    p_html = FB.bericht(erg, ordner, name, quellen={"spur": argv[0], "kern": argv[1], "lage": opt.get("lage", "-"),
-                                                     "werte": opt.get("werte", "-"), "csv": p_csv, "json": p_json})
+
+    p_html = FB.bericht(
+        erg,
+        ordner,
+        name,
+        quellen={
+            "spur": argv[0],
+            "kern": argv[1],
+            "lage": opt.get("lage", "-"),
+            "werte": opt.get("werte", "-"),
+            "csv": p_csv,
+            "json": p_json,
+        },
+    )
     t = erg["truppen_summe"]
-    print("%s: %d Wartezeiten (%d Takte), %d Truppen (%d gefallen, %d aufgegeben, %d Tote) -> %s" % (
-        name, len(erg["wartezeiten"]), sum(w["dauer"] for w in erg["wartezeiten"]), t["truppen"], t["gefallen"], t["aufgegeben"],
-        t["tote"], p_html))
+    print(
+        "%s: %d Wartezeiten (%d Takte), %d Truppen (%d gefallen, %d aufgegeben, %d Tote) -> %s"
+        % (
+            name,
+            len(erg["wartezeiten"]),
+            sum(w["dauer"] for w in erg["wartezeiten"]),
+            t["truppen"],
+            t["gefallen"],
+            t["aufgegeben"],
+            t["tote"],
+            p_html,
+        )
+    )
     return 0
 
 

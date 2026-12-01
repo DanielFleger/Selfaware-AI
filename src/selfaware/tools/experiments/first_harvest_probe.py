@@ -20,8 +20,8 @@ from selfaware.tools.experiments import food_speed_run as F
 from selfaware.tools.experiments import wall_rows_castle_builder as W
 from selfaware.tools.experiments.apple_tree_probe import trees
 
-HOLD = 40      # time: the shortest apple tree stage (TreeStageLevels[15] = 500/300/200/1000/40/40, read 0x00B484BC 21:16)
-UNTIL = 4000   # time: the game had food 21 at tick 3200 against the model's 48 - the gap opens before 4000 (run 22:58)
+HOLD = 40  # time: the shortest apple tree stage (TreeStageLevels[15] = 500/300/200/1000/40/40, read 0x00B484BC 21:16)
+UNTIL = 4000  # time: the game had food 21 at tick 3200 against the model's 48 - the gap opens before 4000 (run 22:58)
 
 
 def main(folder, plan_file, row="7"):
@@ -40,8 +40,21 @@ def main(folder, plan_file, row="7"):
 
     def build(mapper, at, size):
         soll = drehwert(mapper)  # B-144
-        shc.senden([{"player": F.SP, "baue": {"mapper": mapper, "x": at[0], "y": at[1], "groesse": size, "richtung": soll}}],
-                   2.0)  # time: cap only, returns on the receipt
+        shc.senden(
+            [
+                {
+                    "player": F.SP,
+                    "baue": {
+                        "mapper": mapper,
+                        "x": at[0],
+                        "y": at[1],
+                        "groesse": size,
+                        "richtung": soll,
+                    },
+                }
+            ],
+            2.0,
+        )  # time: cap only, returns on the receipt
 
     for _, mapper, at, size in (granary, market):
         build(mapper, at, size)
@@ -58,21 +71,48 @@ def main(folder, plan_file, row="7"):
         F.wait_for_hold(size)
         tick = shc.zustand()["tick"]
         food = shc.lesen([(F.FOOD_PRODUCED, 1)])[F.FOOD_PRODUCED][0]
-        W.buildings(F.SP)                      # also writes lagebild.txt (units)
+        W.buildings(F.SP)  # also writes lagebild.txt (units)
         units = [u for u in F.lagebild_units() if u.get("besitzer") == F.SP]
-        tr = [{k: t[k] for k in ("i", "x", "y", "stage", "stageTracker", "farm")} for t in trees() if t["type"] == trees_type()]
-        note(step="hold", tick=tick, food=food,
-             units=[{k: u.get(k) for k in ("nr", "typ", "x", "y", "zustand", "ladung", "arbeitsplatz")} for u in units],
-             trees=tr)
-    shc.senden([{"tickpause": "aus"}, {"pause": True}], 2.0)  # time: cap only, returns on the receipt
+        tr = [
+            {k: t[k] for k in ("i", "x", "y", "stage", "stageTracker", "farm")}
+            for t in trees()
+            if t["type"] == trees_type()
+        ]
+        note(
+            step="hold",
+            tick=tick,
+            food=food,
+            units=[
+                {k: u.get(k) for k in ("nr", "typ", "x", "y", "zustand", "ladung", "arbeitsplatz")}
+                for u in units
+            ],
+            trees=tr,
+        )
+    shc.senden(
+        [{"tickpause": "aus"}, {"pause": True}], 2.0
+    )  # time: cap only, returns on the receipt
     note(step="end", tick=tick)
     return 0
 
 
 def trees_type():
     """The apple tree type as the trees of a farm carry it (apple_trees.json, 29.11.2026: every new tree of a farm)."""
-    d = json.load(io.open(os.path.join(os.path.dirname(__file__), "..", "..", "..", "..", "data", "research",
-                                       "auge_apfelbaum_20261129", "apple_trees.json"), encoding="utf-8"))
+    d = json.load(
+        io.open(
+            os.path.join(
+                os.path.dirname(__file__),
+                "..",
+                "..",
+                "..",
+                "..",
+                "data",
+                "research",
+                "auge_apfelbaum_20261129",
+                "apple_trees.json",
+            ),
+            encoding="utf-8",
+        )
+    )
     return d["trees"][0]["type"]
 
 

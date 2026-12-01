@@ -47,16 +47,49 @@ VERSION = 6  # aendert sich mit der Rechnung - die Seite rechnet ihren Zwischens
 MESSGROESSEN = {
     # Daniel 23.11.2026 23:18 "die wertung ist alles", 23:19/23:22: jeder offene Fehler ist eine Groesse je Partie (telemetry/fehler_wertung.py,
     # data/research/wertung/fehler_je_partie.json) - Zeile "Partie (Fehler)", Gewicht negativ, Startwerte eigene Wahl
-    "lord_bedroht": ("Lord bedroht", "unsere ki ist gestorben weil wir nicht gesehen haben dass einheiten auf unseren lord gehen",
-                     "je 100 Takte mit 5+ Feinden hoechstens 60 Felder vom Lord", -1),
-    "tod_unerwartet": ("Unerwartete Tote", "warum toetest du dich selbst unnoetig", "Waechter-Meldungen TOD / UNERWARTETER SCHADEN", -1),
-    "tempo_falsch": ("Falsches Tempo", "das ist nicht speed 100", "je 100 Rechenzeit-Zeilen mit Tempo ungleich 100", -1),
-    "befehl_alter": ("Befehle spaet", "ich will keinen spuerbaren lag", "je 100 Takte Alter des aeltesten Faden-Ergebnisses", -1),
-    "ziel_springt": ("Ziel springt", "Befehl wechselt ohne Grund", "Meldungen ZIEL SPRINGT / PLAN FLATTERT / KEIN FORTSCHRITT", -1),
+    "lord_bedroht": (
+        "Lord bedroht",
+        "unsere ki ist gestorben weil wir nicht gesehen haben dass einheiten auf unseren lord gehen",
+        "je 100 Takte mit 5+ Feinden hoechstens 60 Felder vom Lord",
+        -1,
+    ),
+    "tod_unerwartet": (
+        "Unerwartete Tote",
+        "warum toetest du dich selbst unnoetig",
+        "Waechter-Meldungen TOD / UNERWARTETER SCHADEN",
+        -1,
+    ),
+    "tempo_falsch": (
+        "Falsches Tempo",
+        "das ist nicht speed 100",
+        "je 100 Rechenzeit-Zeilen mit Tempo ungleich 100",
+        -1,
+    ),
+    "befehl_alter": (
+        "Befehle spaet",
+        "ich will keinen spuerbaren lag",
+        "je 100 Takte Alter des aeltesten Faden-Ergebnisses",
+        -1,
+    ),
+    "ziel_springt": (
+        "Ziel springt",
+        "Befehl wechselt ohne Grund",
+        "Meldungen ZIEL SPRINGT / PLAN FLATTERT / KEIN FORTSCHRITT",
+        -1,
+    ),
     # Daniel 24.11.2026 19:56 Brand, 20:02 Lord (macro/brandschutz.py, micro/tasks/lord.py)
-    "eigene_braende": ("Eigene Braende", "wir wurden angezuendet ... das soeldnerlager die ganze zeit durchbrennt", "eigene Gebaeude, die brannten", -1),
-    "lord_befehl": ("Lord-Befehl wirkt nicht", "der lord sollte moeglichst schlau von einer gefahr weglaufen",
-                    "abgelehnte oder wirkungslose Lord-Befehle", -1),
+    "eigene_braende": (
+        "Eigene Braende",
+        "wir wurden angezuendet ... das soeldnerlager die ganze zeit durchbrennt",
+        "eigene Gebaeude, die brannten",
+        -1,
+    ),
+    "lord_befehl": (
+        "Lord-Befehl wirkt nicht",
+        "der lord sollte moeglichst schlau von einer gefahr weglaufen",
+        "abgelehnte oder wirkungslose Lord-Befehle",
+        -1,
+    ),
     "gebaeude_schaden": (
         "Gebaeudeschaden",
         "auf ein ziel gehen es angreifen",
@@ -752,9 +785,15 @@ def regler_lesen():
 
 
 FEHLER_DATEI = os.path.join(os.path.dirname(REGLER_DATEI), "fehler_je_partie.json")
-FEHLER_SKALA = {"lord_bedroht_takte": ("lord_bedroht", 100.0), "tod_unerwartet": ("tod_unerwartet", 1.0), "tempo_falsch": ("tempo_falsch", 100.0),
-                "befehl_alter_max": ("befehl_alter", 100.0), "ziel_springt": ("ziel_springt", 1.0),
-                "eigene_braende": ("eigene_braende", 1.0), "lord_befehl": ("lord_befehl", 1.0)}
+FEHLER_SKALA = {
+    "lord_bedroht_takte": ("lord_bedroht", 100.0),
+    "tod_unerwartet": ("tod_unerwartet", 1.0),
+    "tempo_falsch": ("tempo_falsch", 100.0),
+    "befehl_alter_max": ("befehl_alter", 100.0),
+    "ziel_springt": ("ziel_springt", 1.0),
+    "eigene_braende": ("eigene_braende", 1.0),
+    "lord_befehl": ("lord_befehl", 1.0),
+}
 
 
 def fehler_einheit(partie, pfad=None):
@@ -766,9 +805,24 @@ def fehler_einheit(partie, pfad=None):
         return None
     if not w:
         return None
-    menge = {FEHLER_SKALA[k][0]: round(v / FEHLER_SKALA[k][1], 4) for k, v in w.items() if k in FEHLER_SKALA and v}
-    return {"schluessel": "partie-fehler", "nr": 0, "typ": 0, "name": "Partie (Fehler)", "runden": 0, "von": None, "bis": None, "gestorben": False,
-            "menge": menge, "roh": dict(w), "ereignisse": []}
+    menge = {
+        FEHLER_SKALA[k][0]: round(v / FEHLER_SKALA[k][1], 4)
+        for k, v in w.items()
+        if k in FEHLER_SKALA and v
+    }
+    return {
+        "schluessel": "partie-fehler",
+        "nr": 0,
+        "typ": 0,
+        "name": "Partie (Fehler)",
+        "runden": 0,
+        "von": None,
+        "bis": None,
+        "gestorben": False,
+        "menge": menge,
+        "roh": dict(w),
+        "ereignisse": [],
+    }
 
 
 def regler_schreiben(regler, wer, grund=""):

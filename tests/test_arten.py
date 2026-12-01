@@ -46,7 +46,9 @@ def test_jede_kampfart_hat_module_oder_eine_luecke_mit_grund():
     assert A.luecke(A.lord()).startswith("der Lord")
     assert A.luecke(39).startswith("kaempft nicht")  # UT_S_CATAPULT
     g = A.gruppe_arten()
-    assert 55 not in g and 71 not in g, "Lord fuehrt die Lordwache, Sklaven laufen mit den Speertraegern"
+    assert 55 not in g and 71 not in g, (
+        "Lord fuehrt die Lordwache, Sklaven laufen mit den Speertraegern"
+    )
     assert {22, 24, 73, 74} <= set(g)
 
 
@@ -65,14 +67,20 @@ def test_dummy_art_bekommt_ihre_module_aus_den_eigenschaften(monkeypatch):
     e = A.eigenschaften(99, namen_dummy)
     m = namen(A.module(99, e))
     assert e["fern"] == 30 and not e["nah"]
-    assert any(x.startswith("Fernkampf") for x in m) and not any(x.startswith("Nahkampf") for x in m)
+    assert any(x.startswith("Fernkampf") for x in m) and not any(
+        x.startswith("Nahkampf") for x in m
+    )
     assert "\nfern 30\n" in GP.werte_text(99)
 
 
 def test_kein_kaempfer_keine_module(monkeypatch):
     namen_dummy = {98: "UT_E_DUMMY2"}
     e = A.eigenschaften(98, namen_dummy)
-    assert not e["kaempfer"] and A.module(98, e) == [] and A.luecke(98, e) == "kein Kaempfer (nicht waehlbar)"
+    assert (
+        not e["kaempfer"]
+        and A.module(98, e) == []
+        and A.luecke(98, e) == "kein Kaempfer (nicht waehlbar)"
+    )
 
 
 def test_fernkaempfer_im_kern_fuehrt_weder_vorstoss_noch_reiter(monkeypatch):
@@ -96,8 +104,14 @@ def test_waechter_gibt_kern_arten_ab():
     # Kern 120 (Daniel 22.11.2026 16:50 "Deine räte"): ein Chef je Einheit
     from selfaware.micro import rollen as RO
 
-    L = {1: dict(besitzer=2, typ=24, leben=10), 2: dict(besitzer=2, typ=55, leben=10), 3: dict(besitzer=1, typ=24, leben=10)}
-    assert RO.kern_einheiten(L, 2, {24, 73}) == {1}, "nur eigene Einheiten der Kern-Arten - der Lord bleibt beim Waechter"
+    L = {
+        1: dict(besitzer=2, typ=24, leben=10),
+        2: dict(besitzer=2, typ=55, leben=10),
+        3: dict(besitzer=1, typ=24, leben=10),
+    }
+    assert RO.kern_einheiten(L, 2, {24, 73}) == {1}, (
+        "nur eigene Einheiten der Kern-Arten - der Lord bleibt beim Waechter"
+    )
     assert RO.kern_einheiten(L, 2, set()) == set()
 
 
@@ -105,7 +119,10 @@ def test_werte_tragen_die_verteidigung():
     from selfaware.micro import rollen as RO
 
     t = GP.werte_text(24)
-    assert "\nverteidigen_r %g\n" % RO.BEI_GEBAEUDE in t and "\nverteidigen_ziel_r %g\n" % RO.ZIEL_AM_GEBAEUDE in t
+    assert (
+        "\nverteidigen_r %g\n" % RO.BEI_GEBAEUDE in t
+        and "\nverteidigen_ziel_r %g\n" % RO.ZIEL_AM_GEBAEUDE in t
+    )
 
 
 def test_werte_tragen_brand_beim_fall():

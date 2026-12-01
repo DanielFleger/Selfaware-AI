@@ -26,8 +26,26 @@ import sys
 from selfaware.baukasten import karte as K
 
 TIEFE = 3
-EINGEBAUT = {"int": int, "float": float, "str": str, "bool": bool, "len": len, "sorted": sorted, "set": set, "list": list, "dict": dict,
-             "max": max, "min": min, "tuple": tuple, "abs": abs, "any": any, "all": all, "None": None, "True": True, "False": False}
+EINGEBAUT = {
+    "int": int,
+    "float": float,
+    "str": str,
+    "bool": bool,
+    "len": len,
+    "sorted": sorted,
+    "set": set,
+    "list": list,
+    "dict": dict,
+    "max": max,
+    "min": min,
+    "tuple": tuple,
+    "abs": abs,
+    "any": any,
+    "all": all,
+    "None": None,
+    "True": True,
+    "False": False,
+}
 
 
 @functools.lru_cache(maxsize=None)
@@ -53,7 +71,10 @@ def _namen(modul):
         if datei != K.LENKER:
             namen.add(datei.rsplit("/", 1)[-1][:-3])
         if name:
-            namen |= {name, name.lower()}             # steckbare Klassen holt der Lenker mit STECK.klasse("name")
+            namen |= {
+                name,
+                name.lower(),
+            }  # steckbare Klassen holt der Lenker mit STECK.klasse("name")
     return namen
 
 
@@ -86,11 +107,16 @@ def _verzeichnis():
             schluessel = [knoten.id]
         elif isinstance(knoten, ast.Attribute):
             schluessel = [knoten.attr]
-        elif isinstance(knoten, ast.Constant) and isinstance(knoten.value, str) and knoten.value.isidentifier():
+        elif (
+            isinstance(knoten, ast.Constant)
+            and isinstance(knoten.value, str)
+            and knoten.value.isidentifier()
+        ):
             schluessel = [knoten.value]
         elif isinstance(knoten, ast.Import | ast.ImportFrom):
             schluessel = [a.name.rsplit(".", 1)[-1] for a in knoten.names] + (
-                [knoten.module.rsplit(".", 1)[-1]] if getattr(knoten, "module", None) else [])
+                [knoten.module.rsplit(".", 1)[-1]] if getattr(knoten, "module", None) else []
+            )
         else:
             continue
         for s in set(schluessel):
@@ -105,9 +131,15 @@ def _treffer(knoten, namen):
         return knoten.attr in namen
     if isinstance(knoten, ast.Constant):
         p = getattr(knoten, "_eltern", None)
-        return knoten.value in namen and isinstance(p, ast.Call) and getattr(p.func, "attr", "") == "klasse"
+        return (
+            knoten.value in namen
+            and isinstance(p, ast.Call)
+            and getattr(p.func, "attr", "") == "klasse"
+        )
     if isinstance(knoten, ast.Import | ast.ImportFrom):
-        teile = [a.name.rsplit(".", 1)[-1] for a in knoten.names] + ([knoten.module.rsplit(".", 1)[-1]] if getattr(knoten, "module", None) else [])
+        teile = [a.name.rsplit(".", 1)[-1] for a in knoten.names] + (
+            [knoten.module.rsplit(".", 1)[-1]] if getattr(knoten, "module", None) else []
+        )
         return any(t in namen for t in teile)
     return False
 
@@ -123,20 +155,22 @@ def _stellen_von(namen, tiefe=TIEFE):
         gesehen.add(id(knoten))
         f = _funktion(knoten)
         if f is None or f.name in namen:
-            continue                                    # Kopf-Import oder die eigene Definition
+            continue  # Kopf-Import oder die eigene Definition
         bed = _bedingungen(knoten)
         if f.name in ("main", "phase2") or tiefe <= 0:
             pfade.append(bed)
             continue
         oben = _stellen_von(frozenset({f.name}), tiefe - 1)
-        pfade += [o + bed for o in oben] if oben else [bed + [ast.Name(id="NIE_AUFGERUFEN_" + f.name)]]
+        pfade += (
+            [o + bed for o in oben] if oben else [bed + [ast.Name(id="NIE_AUFGERUFEN_" + f.name)]]
+        )
     return pfade
 
 
 def _werte_in_main(arg):
     """Globale Werte, die main() aus den Schaltern rechnet, und die Parameter von phase2 - mit denselben Ausdruecken wie im Lenker."""
     ns = dict(EINGEBAUT)
-    for k in _baum().body:                              # Kopf: feste Werte (LORD_FEUER = False ...)
+    for k in _baum().body:  # Kopf: feste Werte (LORD_FEUER = False ...)
         if isinstance(k, ast.Assign) and len(k.targets) == 1 and isinstance(k.targets[0], ast.Name):
             try:
                 ns[k.targets[0].id] = ast.literal_eval(k.value)
@@ -145,17 +179,33 @@ def _werte_in_main(arg):
     ns["arg"] = dict(arg)
     main = next(k for k in _baum().body if isinstance(k, ast.FunctionDef) and k.name == "main")
     for k in ast.walk(main):
-        if isinstance(k, ast.Assign) and len(k.targets) == 1 and isinstance(k.targets[0], ast.Name) and "arg" in _quelle(k.value):
+        if (
+            isinstance(k, ast.Assign)
+            and len(k.targets) == 1
+            and isinstance(k.targets[0], ast.Name)
+            and "arg" in _quelle(k.value)
+        ):
             try:
-                ns[k.targets[0].id] = eval(compile(ast.Expression(k.value), "<lenker>", "eval"), {"__builtins__": {}, **ns})  # noqa: S307
+                ns[k.targets[0].id] = eval(
+                    compile(ast.Expression(k.value), "<lenker>", "eval"), {"__builtins__": {}, **ns}
+                )  # noqa: S307
             except Exception:  # Ausdruck braucht, was erst im Spiel entsteht - bleibt offen
                 pass
     p2 = next(k for k in _baum().body if isinstance(k, ast.FunctionDef) and k.name == "phase2")
-    aufruf = next(k for k in ast.walk(main) if isinstance(k, ast.Call) and getattr(k.func, "id", "") == "phase2")
+    aufruf = next(
+        k
+        for k in ast.walk(main)
+        if isinstance(k, ast.Call) and getattr(k.func, "id", "") == "phase2"
+    )
     params = [a.arg for a in p2.args.args]
-    for name, ausdruck in [*zip(params, aufruf.args, strict=False), *((kw.arg, kw.value) for kw in aufruf.keywords)]:
+    for name, ausdruck in [
+        *zip(params, aufruf.args, strict=False),
+        *((kw.arg, kw.value) for kw in aufruf.keywords),
+    ]:
         try:
-            ns[name] = eval(compile(ast.Expression(ausdruck), "<lenker>", "eval"), {"__builtins__": {}, **ns})  # noqa: S307
+            ns[name] = eval(
+                compile(ast.Expression(ausdruck), "<lenker>", "eval"), {"__builtins__": {}, **ns}
+            )  # noqa: S307
         except Exception:
             pass
     return ns
@@ -164,7 +214,9 @@ def _werte_in_main(arg):
 def _wahr(bedingung, ns):
     """True, False oder None (haengt an Werten, die erst im Spiel entstehen)."""
     try:
-        return bool(eval(compile(ast.Expression(bedingung), "<lenker>", "eval"), {"__builtins__": {}, **ns}))  # noqa: S307
+        return bool(
+            eval(compile(ast.Expression(bedingung), "<lenker>", "eval"), {"__builtins__": {}, **ns})
+        )  # noqa: S307
     except Exception:
         return None
 
@@ -201,9 +253,14 @@ def dauerziele_aus(arg):
 
 def text(arg, name=""):
     aus = leichen(arg)
-    zeilen = ["LEICHEN-PRUEFUNG %s: %d Module laufen in dieser Aufstellung nicht" % (name, len(aus))]
+    zeilen = [
+        "LEICHEN-PRUEFUNG %s: %d Module laufen in dieser Aufstellung nicht" % (name, len(aus))
+    ]
     for m, e in aus:
-        zeilen.append("  AUS %s (%s): %s" % (m.name, K.ziel(m).get("ziel", "Ziel fehlt"), "; ".join(e["gruende"])[:240]))
+        zeilen.append(
+            "  AUS %s (%s): %s"
+            % (m.name, K.ziel(m).get("ziel", "Ziel fehlt"), "; ".join(e["gruende"])[:240])
+        )
     return "\n".join(zeilen)
 
 

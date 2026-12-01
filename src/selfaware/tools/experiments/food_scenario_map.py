@@ -49,7 +49,12 @@ def main(folder, keep_x, keep_y):
     note(step="editor", result=shc.editor("4", "1"))
     shc.senden([{"pause": True}], 2.0)
     valid_rows = G.rows()
-    centres = [(x, y) for y in range(G.STEP // 2, G.SIZE, G.STEP) for x in range(G.STEP // 2, G.SIZE, G.STEP) if x in valid_rows[y]]
+    centres = [
+        (x, y)
+        for y in range(G.STEP // 2, G.SIZE, G.STEP)
+        for x in range(G.STEP // 2, G.SIZE, G.STEP)
+        if x in valid_rows[y]
+    ]
     G.paint(centres, G.BRUSH_BIG, note)
     time.sleep(2.0)
     counts, missing = G.survey(valid_rows, folder, "after_grid")
@@ -62,20 +67,48 @@ def main(folder, keep_x, keep_y):
         return 1
     shc.senden([{"poke": W.START_GOODS + k * 4, "wert": v} for k, v in START.items()], 1.0)
     r = shc.lesen([(W.START_GOODS + k * 4, 1) for k in START])
-    note(step="start_goods", wood=W.s32(r[W.START_GOODS + WOOD * 4][0]), gold=W.s32(r[W.START_GOODS + GOLD * 4][0]),
-         apples=W.s32(r[W.START_GOODS + APPLES * 4][0]))
-    for at, mapper, size, name in ((keep, W.KEEP_MAPPER, W.KEEP_SIZE, "keep"), (pile, W.PILE_MAPPER, W.PILE_SIZE, "stockpile")):
-        shc.senden([{"setzeGebaeude": {"spieler": SP, "x": at[0], "y": at[1], "mapper": mapper, "groesse": size}}], 2.0,
-                   bis="SETZE GEBAEUDE")
+    note(
+        step="start_goods",
+        wood=W.s32(r[W.START_GOODS + WOOD * 4][0]),
+        gold=W.s32(r[W.START_GOODS + GOLD * 4][0]),
+        apples=W.s32(r[W.START_GOODS + APPLES * 4][0]),
+    )
+    for at, mapper, size, name in (
+        (keep, W.KEEP_MAPPER, W.KEEP_SIZE, "keep"),
+        (pile, W.PILE_MAPPER, W.PILE_SIZE, "stockpile"),
+    ):
+        shc.senden(
+            [
+                {
+                    "setzeGebaeude": {
+                        "spieler": SP,
+                        "x": at[0],
+                        "y": at[1],
+                        "mapper": mapper,
+                        "groesse": size,
+                    }
+                }
+            ],
+            2.0,
+            bis="SETZE GEBAEUDE",
+        )
         note(step="placed", what=name, at=list(at), mapper=mapper)
-    note(step="own_buildings", own=[(g["nr"], g["typ"], g["x"], g["y"]) for g in W.buildings(SP) if g.get("besitzer") == SP])
+    note(
+        step="own_buildings",
+        own=[
+            (g["nr"], g["typ"], g["x"], g["y"]) for g in W.buildings(SP) if g.get("besitzer") == SP
+        ],
+    )
     before = shc.zustand().get("ansicht")
     shc.senden([{"knopf": "MapEditorProperties_MainButtons", "nr": 0x1F}], 3.0)
     view = shc.warte_ansicht(lambda v: v != before, frist=30.0)["ansicht"]
     saved = []
     for src in W.AUTO_MAPS:
         if os.path.exists(src):
-            for dst in (os.path.join(os.path.dirname(src), NAME + ".map"), os.path.join(folder, NAME + ".map")):
+            for dst in (
+                os.path.join(os.path.dirname(src), NAME + ".map"),
+                os.path.join(folder, NAME + ".map"),
+            ):
                 if os.path.exists(dst):
                     raise SystemExit("exists, nothing overwritten: %s" % dst)
                 shutil.copy2(src, dst)

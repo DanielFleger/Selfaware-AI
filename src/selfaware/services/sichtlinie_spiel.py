@@ -18,24 +18,50 @@ The map is a small interface (Karte): logik(tile), geb(tile) -> building id, hoe
 baum(tile) -> tree value (treeTypeBasedValue1) or None. Tiles are (x, y) in tiles; positions are in micro units (tile * 8 + 4 = middle).
 """
 
-L_BAUM_ODER_SPERRE = 0x80        # (char)LogicLayer < 0
+L_BAUM_ODER_SPERRE = 0x80  # (char)LogicLayer < 0
 L_MAUER = 0x100
 L_ZINNE = 0x200
 L_GEBAEUDE = 0x400
 L_TREPPE = 0x800
-L_TURM = 0x10000000              # keep / tower tiles: height from getBuildingHeightForBuildingID
-EIGENES_BAUWERK = 0x400300       # wall, crenel, building, 0x400000: the shooter's own structure does not block at the start
+L_TURM = 0x10000000  # keep / tower tiles: height from getBuildingHeightForBuildingID
+EIGENES_BAUWERK = 0x400300  # wall, crenel, building, 0x400000: the shooter's own structure does not block at the start
 DURCHSCHAUBAR_AM_START = 0x400200
 
 # getBuildingHeightForBuildingID 0x00409DB0 (code switch, runtime building types)
-TURM_HOEHE = {40: 0x40, 41: 0x5C, 42: 0xBE, 45: 0x80, 46: 0x80, 74: 0x128, 75: 0x94, 76: 0xB4, 77: 0xC0, 78: 0xC0}
-SIEGETOWER_PLACED = None         # 0x76 - type number not needed yet
-MIT_ZUSCHLAG = {45, 46, 61, 74, 75, 76, 77, 78}  # returnSomeHeight cases 0x2d,0x2e,0x3d,0x4a-0x4e: + 10
-TURM_ARTEN = {40, 41, 42, 43, 44}                # cases 0x28-0x2c: height from getBuildingHeightForBuildingID, no + 10
-JAEGERHUETTE = 7                 # case 7 with param_2 != 0 (the line of sight passes 1): no building height
-SCHUETZE_PLUS = 0x1E             # acquireShootTarget: shooter height + 30
-ZIEL_PLUS = 0x1A                 # target height + 26
-HOCH = 0x36                      # target + 54 < shooter: elevated shooter skips the first tiles
+TURM_HOEHE = {
+    40: 0x40,
+    41: 0x5C,
+    42: 0xBE,
+    45: 0x80,
+    46: 0x80,
+    74: 0x128,
+    75: 0x94,
+    76: 0xB4,
+    77: 0xC0,
+    78: 0xC0,
+}
+SIEGETOWER_PLACED = None  # 0x76 - type number not needed yet
+MIT_ZUSCHLAG = {
+    45,
+    46,
+    61,
+    74,
+    75,
+    76,
+    77,
+    78,
+}  # returnSomeHeight cases 0x2d,0x2e,0x3d,0x4a-0x4e: + 10
+TURM_ARTEN = {
+    40,
+    41,
+    42,
+    43,
+    44,
+}  # cases 0x28-0x2c: height from getBuildingHeightForBuildingID, no + 10
+JAEGERHUETTE = 7  # case 7 with param_2 != 0 (the line of sight passes 1): no building height
+SCHUETZE_PLUS = 0x1E  # acquireShootTarget: shooter height + 30
+ZIEL_PLUS = 0x1A  # target height + 26
+HOCH = 0x36  # target + 54 < shooter: elevated shooter skips the first tiles
 
 
 def feld_hoehe(k, tile, tabelle):
@@ -76,7 +102,9 @@ def stand_hoehe(k, tile, tabelle=None):
     if lg & L_GEBAEUDE:
         return 2, k.hoehe(tile)
     if lg & L_TURM:
-        return TURM_HOEHE.get(k.typ(g), 0), k.hoehe(tile)  # terrainOrClimbHeight = building terrainHeightUnk (ungemessen: = Feld)
+        return TURM_HOEHE.get(k.typ(g), 0), k.hoehe(
+            tile
+        )  # terrainOrClimbHeight = building terrainHeightUnk (ungemessen: = Feld)
     return 0, k.hoehe(tile)
 
 
@@ -99,9 +127,9 @@ def linie(k, tabelle, x, y, h, tx, ty, th):
     dx = abs(tx - x)
     sx = 1 if x <= tx else -1
     sy = 1 if y <= ty else -1
-    am_start = True          # bVar4
-    getroffen = False        # bVar5
-    hoehe_feld = 0           # local_30 / uVar8
+    am_start = True  # bVar4
+    getroffen = False  # bVar5
+    hoehe_feld = 0  # local_30 / uVar8
     vorher = -1
 
     def pruefe(feld, weg, gesamt):
@@ -114,7 +142,9 @@ def linie(k, tabelle, x, y, h, tx, ty, th):
                 return True
             return False
         getroffen = False
-        if (lg & L_BAUM_ODER_SPERRE) or (eigen != k.geb(feld) and (not am_start or not lg & DURCHSCHAUBAR_AM_START)):
+        if (lg & L_BAUM_ODER_SPERRE) or (
+            eigen != k.geb(feld) and (not am_start or not lg & DURCHSCHAUBAR_AM_START)
+        ):
             getroffen = True
             hoehe_feld = feld_hoehe(k, feld, tabelle)
             if _div(weg * (th - h), gesamt) + h < hoehe_feld:

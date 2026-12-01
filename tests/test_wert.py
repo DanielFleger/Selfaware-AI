@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """Wertrechnung ueber das Wirtschaftsrennen (baukasten/wert.py; Daniel 23.11.2026 22:50-23:00)."""
+
 import pytest
 
 from selfaware.baukasten import wert as W
@@ -40,6 +41,9 @@ def test_werte_zeilen_fuer_den_kern_kern160():
 
     zeilen = GP.werte_text(22).splitlines()
     assert "arbeiter_wert 3 1 %g" % W.fluss_je_takt(3) in zeilen
-    assert "ersatz_takte %g" % W.ERSATZ_TAKTE in zeilen and "frueh %g %g" % (W.FRUEH, W.FRUEH_SKALA) in zeilen
+    assert (
+        "ersatz_takte %g" % W.ERSATZ_TAKTE in zeilen
+        and "frueh %g %g" % (W.FRUEH, W.FRUEH_SKALA) in zeilen
+    )
     # Kern 161: Wert eigener Einheiten (Anlauf, Knappheit)
     assert "eigen_wert %g %g %g" % (W.ANLAUF_SKALA, W.KNAPP, W.KNAPP_SKALA) in zeilen

@@ -27,8 +27,11 @@ from selfaware.tools.experiments import wall_rows_castle_builder as W
 SP = 1
 PD = 0x0115BDF8 + SP * 0x39F4
 WARES = {"wood": 2, "stone": 4, "gold": 15}
-BUILDS = [("siege_tent_catapult", 190, (200, 200), 3), ("square_tower", 113, (210, 200), 4),
-          ("mangonel_on_tower", 210, (211, 201), 1)]
+BUILDS = [
+    ("siege_tent_catapult", 190, (200, 200), 3),
+    ("square_tower", 113, (210, 200), 4),
+    ("mangonel_on_tower", 210, (211, 201), 1),
+]
 
 
 def wares():
@@ -50,17 +53,31 @@ def main(folder):
 
     W.prepare(SP, folder, note)
     shc.senden([{"pause": True}], 2.0)
-    shc.senden([{"poke": PD + 0x4D0 + 15 * 4, "wert": 2000}], 1.0)   # test setup, marked
+    shc.senden([{"poke": PD + 0x4D0 + 15 * 4, "wert": 2000}], 1.0)  # test setup, marked
     W.run_ticks(3)
     note(step="gold_set_for_test", **wares())
     for name, mapper, (x, y), size in BUILDS:
         b, before = wares(), own()
         soll = drehwert(mapper)  # B-144
-        shc.senden([{"player": SP, "baue": {"mapper": mapper, "x": x, "y": y, "groesse": size, "richtung": soll}}], 1.0)
+        shc.senden(
+            [
+                {
+                    "player": SP,
+                    "baue": {"mapper": mapper, "x": x, "y": y, "groesse": size, "richtung": soll},
+                }
+            ],
+            1.0,
+        )
         W.run_ticks(10)
         a, after = wares(), own()
-        note(step=name, mapper=mapper, new_buildings=sorted(after - before),
-             paid={k: b[k] - a[k] for k in b}, before=b, after=a)
+        note(
+            step=name,
+            mapper=mapper,
+            new_buildings=sorted(after - before),
+            paid={k: b[k] - a[k] for k in b},
+            before=b,
+            after=a,
+        )
     b = wares()
     W.command(SP, 69, [SP, 205 * 8, 210 * 8, 8, 14, 1])
     W.run_ticks(5)
