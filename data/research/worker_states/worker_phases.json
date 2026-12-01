@@ -1,0 +1,2629 @@
+{
+ "UpdatePeasant": {
+  "address": "0053eaa0",
+  "rows": [
+   {
+    "state": "0",
+    "phase": "walk",
+    "evidence": "walks (setDestinationForUnit / hasUnitReachedDestination) - purpose from the neighbours",
+    "next": [
+     109,
+     7,
+     8
+    ],
+    "moves": []
+   },
+   {
+    "state": "4",
+    "phase": "walk",
+    "evidence": "walks (setDestinationForUnit / hasUnitReachedDestination) - purpose from the neighbours",
+    "next": [
+     5
+    ],
+    "moves": []
+   },
+   {
+    "state": "5",
+    "phase": "other",
+    "evidence": "not decided by a call",
+    "next": [
+     0
+    ],
+    "moves": []
+   },
+   {
+    "state": "101",
+    "phase": "walk",
+    "evidence": "walks (setDestinationForUnit / hasUnitReachedDestination) - purpose from the neighbours",
+    "next": [],
+    "moves": []
+   },
+   {
+    "state": "108",
+    "phase": "other",
+    "evidence": "0x6c - common handler (not read)",
+    "next": [],
+    "moves": []
+   },
+   {
+    "state": "109",
+    "phase": "work",
+    "evidence": "US_JESTER_ROAM_TO reused as 'at the workplace, working'",
+    "next": [],
+    "moves": []
+   },
+   {
+    "state": "110",
+    "phase": "gone",
+    "evidence": "US_DISAPPEAR - leaves the map",
+    "next": [],
+    "moves": []
+   },
+   {
+    "state": "111",
+    "phase": "gone",
+    "evidence": "US_DEATH_01",
+    "next": [
+     110
+    ],
+    "moves": []
+   },
+   {
+    "state": "113",
+    "phase": "gone",
+    "evidence": "US_DEATH_03",
+    "next": [
+     0,
+     110
+    ],
+    "moves": []
+   }
+  ]
+ },
+ "UpdateOx": {
+  "address": "0053f940",
+  "rows": [
+   {
+    "state": "0",
+    "phase": "fetch",
+    "evidence": "looks for / at the raw material",
+    "next": [
+     1,
+     3
+    ],
+    "moves": []
+   },
+   {
+    "state": "1",
+    "phase": "walk",
+    "evidence": "walks (setDestinationForUnit / hasUnitReachedDestination) - purpose from the neighbours",
+    "next": [
+     2
+    ],
+    "moves": []
+   },
+   {
+    "state": "2",
+    "phase": "deliver",
+    "evidence": "puts goods into the store it walked to (addResourceToStockpile > 0 at the target / canBuildingStoreTheAmount)",
+    "next": [
+     3
+    ],
+    "moves": [
+     [
+      "RT_STONE",
+      1
+     ]
+    ]
+   },
+   {
+    "state": "3",
+    "phase": "walk",
+    "evidence": "walks (setDestinationForUnit / hasUnitReachedDestination) - purpose from the neighbours",
+    "next": [
+     4
+    ],
+    "moves": []
+   },
+   {
+    "state": "4",
+    "phase": "other",
+    "evidence": "not decided by a call",
+    "next": [
+     0
+    ],
+    "moves": []
+   },
+   {
+    "state": "108",
+    "phase": "other",
+    "evidence": "0x6c - common handler (not read)",
+    "next": [
+     0,
+     110
+    ],
+    "moves": []
+   }
+  ]
+ },
+ "UpdateMiner": {
+  "address": "005401d0",
+  "rows": [
+   {
+    "state": "0",
+    "phase": "walk",
+    "evidence": "walks (setDestinationForUnit / hasUnitReachedDestination) - purpose from the neighbours",
+    "next": [
+     2
+    ],
+    "moves": []
+   },
+   {
+    "state": "1",
+    "phase": "other",
+    "evidence": "not decided by a call",
+    "next": [],
+    "moves": []
+   },
+   {
+    "state": "2",
+    "phase": "walk",
+    "evidence": "walks (setDestinationForUnit / hasUnitReachedDestination) - purpose from the neighbours",
+    "next": [
+     1
+    ],
+    "moves": []
+   },
+   {
+    "state": "108",
+    "phase": "other",
+    "evidence": "0x6c - common handler (not read)",
+    "next": [],
+    "moves": []
+   },
+   {
+    "state": "110",
+    "phase": "gone",
+    "evidence": "US_DISAPPEAR - leaves the map",
+    "next": [],
+    "moves": []
+   },
+   {
+    "state": "111",
+    "phase": "gone",
+    "evidence": "US_DEATH_01",
+    "next": [
+     110,
+     "UVar6"
+    ],
+    "moves": []
+   }
+  ]
+ },
+ "UpdateInnkeeper": {
+  "address": "00540ec0",
+  "rows": [
+   {
+    "state": "0",
+    "phase": "walk",
+    "evidence": "walks (setDestinationForUnit / hasUnitReachedDestination) - purpose from the neighbours",
+    "next": [
+     4
+    ],
+    "moves": []
+   },
+   {
+    "state": "2",
+    "phase": "fetch",
+    "evidence": "takes the raw material out of the store and turns to the workplace",
+    "next": [
+     110,
+     3,
+     4
+    ],
+    "moves": [
+     [
+      "RT_ALE",
+      -1
+     ]
+    ]
+   },
+   {
+    "state": "3",
+    "phase": "walk",
+    "evidence": "walks (setDestinationForUnit / hasUnitReachedDestination) - purpose from the neighbours",
+    "next": [
+     2,
+     5
+    ],
+    "moves": []
+   },
+   {
+    "state": "4",
+    "phase": "walk",
+    "evidence": "walks (setDestinationForUnit / hasUnitReachedDestination) - purpose from the neighbours",
+    "next": [
+     1
+    ],
+    "moves": []
+   },
+   {
+    "state": "5",
+    "phase": "other",
+    "evidence": "not decided by a call",
+    "next": [
+     1
+    ],
+    "moves": []
+   },
+   {
+    "state": "108",
+    "phase": "other",
+    "evidence": "0x6c - common handler (not read)",
+    "next": [],
+    "moves": []
+   },
+   {
+    "state": "110",
+    "phase": "gone",
+    "evidence": "US_DISAPPEAR - leaves the map",
+    "next": [],
+    "moves": []
+   },
+   {
+    "state": "111",
+    "phase": "gone",
+    "evidence": "US_DEATH_01",
+    "next": [],
+    "moves": []
+   },
+   {
+    "state": "113",
+    "phase": "gone",
+    "evidence": "US_DEATH_03",
+    "next": [
+     1,
+     110,
+     2
+    ],
+    "moves": []
+   }
+  ]
+ },
+ "UpdateWoodcutter": {
+  "address": "0054c710",
+  "rows": [
+   {
+    "state": "0",
+    "phase": "fetch",
+    "evidence": "looks for / at the raw material",
+    "next": [
+     1,
+     10,
+     6,
+     9
+    ],
+    "moves": []
+   },
+   {
+    "state": "1",
+    "phase": "fetch",
+    "evidence": "looks for the raw material on the map (tree, field, rock)",
+    "next": [
+     0,
+     1,
+     2,
+     3,
+     9
+    ],
+    "moves": []
+   },
+   {
+    "state": "2",
+    "phase": "other",
+    "evidence": "not decided by a call",
+    "next": [
+     0,
+     3
+    ],
+    "moves": []
+   },
+   {
+    "state": "3",
+    "phase": "walk",
+    "evidence": "walks (setDestinationForUnit / hasUnitReachedDestination) - purpose from the neighbours",
+    "next": [
+     0,
+     4
+    ],
+    "moves": []
+   },
+   {
+    "state": "4",
+    "phase": "work",
+    "evidence": "produces at the workplace (ComputeGoodsProduced / addResourceToStockpile at the workplace)",
+    "next": [
+     0
+    ],
+    "moves": [
+     [
+      "RT_LOGS",
+      1
+     ]
+    ]
+   },
+   {
+    "state": "5",
+    "phase": "work",
+    "evidence": "produces at the workplace (ComputeGoodsProduced / addResourceToStockpile at the workplace)",
+    "next": [
+     6
+    ],
+    "moves": [
+     [
+      "RT_WOOD",
+      1
+     ]
+    ]
+   },
+   {
+    "state": "6",
+    "phase": "work",
+    "evidence": "produces at the workplace (ComputeGoodsProduced / addResourceToStockpile at the workplace)",
+    "next": [
+     5,
+     7
+    ],
+    "moves": [
+     [
+      "RT_WOOD",
+      -3
+     ],
+     [
+      "RT_LOGS",
+      -1
+     ]
+    ]
+   },
+   {
+    "state": "7",
+    "phase": "find_store",
+    "evidence": "goods ready: looks for a store with room (getBuildingThatCanStoreThisResource)",
+    "next": [
+     8
+    ],
+    "moves": []
+   },
+   {
+    "state": "8",
+    "phase": "deliver",
+    "evidence": "puts goods into the store it walked to (addResourceToStockpile > 0 at the target / canBuildingStoreTheAmount)",
+    "next": [
+     9
+    ],
+    "moves": [
+     [
+      "RT_WOOD",
+      1
+     ]
+    ]
+   },
+   {
+    "state": "9",
+    "phase": "to_building",
+    "evidence": "walks to the workplace; may take a break first (ConsiderTakingABreak)",
+    "next": [
+     10,
+     110
+    ],
+    "moves": []
+   },
+   {
+    "state": "108",
+    "phase": "other",
+    "evidence": "0x6c - common handler (not read)",
+    "next": [],
+    "moves": []
+   },
+   {
+    "state": "111",
+    "phase": "gone",
+    "evidence": "US_DEATH_01",
+    "next": [
+     0,
+     110
+    ],
+    "moves": []
+   },
+   {
+    "state": "121",
+    "phase": "break",
+    "evidence": "SetRestingForUnit - break",
+    "next": [],
+    "moves": []
+   }
+  ]
+ },
+ "UpdateFletcher": {
+  "address": "0054d8f0",
+  "rows": [
+   {
+    "state": "0",
+    "phase": "walk",
+    "evidence": "walks (setDestinationForUnit / hasUnitReachedDestination) - purpose from the neighbours",
+    "next": [
+     "(UnitStateShort)iVar11",
+     1,
+     3,
+     8
+    ],
+    "moves": []
+   },
+   {
+    "state": "1",
+    "phase": "fetch",
+    "evidence": "takes the raw material out of the store and turns to the workplace",
+    "next": [
+     2,
+     3
+    ],
+    "moves": [
+     [
+      "RT_WOOD",
+      -1
+     ]
+    ]
+   },
+   {
+    "state": "2",
+    "phase": "walk",
+    "evidence": "walks (setDestinationForUnit / hasUnitReachedDestination) - purpose from the neighbours",
+    "next": [
+     110,
+     5
+    ],
+    "moves": []
+   },
+   {
+    "state": "3",
+    "phase": "walk",
+    "evidence": "walks (setDestinationForUnit / hasUnitReachedDestination) - purpose from the neighbours",
+    "next": [
+     0
+    ],
+    "moves": []
+   },
+   {
+    "state": "4",
+    "phase": "work",
+    "evidence": "produces at the workplace (ComputeGoodsProduced / addResourceToStockpile at the workplace)",
+    "next": [
+     6
+    ],
+    "moves": []
+   },
+   {
+    "state": "5",
+    "phase": "work",
+    "evidence": "produces at the workplace (ComputeGoodsProduced / addResourceToStockpile at the workplace)",
+    "next": [
+     0,
+     4
+    ],
+    "moves": []
+   },
+   {
+    "state": "6",
+    "phase": "walk",
+    "evidence": "walks (setDestinationForUnit / hasUnitReachedDestination) - purpose from the neighbours",
+    "next": [
+     7
+    ],
+    "moves": []
+   },
+   {
+    "state": "7",
+    "phase": "to_building",
+    "evidence": "walks to the workplace; may take a break first (ConsiderTakingABreak)",
+    "next": [
+     1,
+     3
+    ],
+    "moves": []
+   },
+   {
+    "state": "108",
+    "phase": "other",
+    "evidence": "0x6c - common handler (not read)",
+    "next": [],
+    "moves": []
+   },
+   {
+    "state": "111",
+    "phase": "gone",
+    "evidence": "US_DEATH_01",
+    "next": [
+     0,
+     110
+    ],
+    "moves": []
+   },
+   {
+    "state": "121",
+    "phase": "break",
+    "evidence": "SetRestingForUnit - break",
+    "next": [],
+    "moves": []
+   }
+  ]
+ },
+ "UpdateHunter": {
+  "address": "0054f860",
+  "rows": [
+   {
+    "state": "0",
+    "phase": "fetch",
+    "evidence": "looks for the raw material on the map (tree, field, rock)",
+    "next": [
+     1,
+     4,
+     6,
+     7,
+     8,
+     9
+    ],
+    "moves": [
+     [
+      "RT_MEAT",
+      -6
+     ]
+    ]
+   },
+   {
+    "state": "1",
+    "phase": "fetch",
+    "evidence": "looks for the raw material on the map (tree, field, rock)",
+    "next": [
+     0,
+     6,
+     9
+    ],
+    "moves": []
+   },
+   {
+    "state": "2",
+    "phase": "walk",
+    "evidence": "walks (setDestinationForUnit / hasUnitReachedDestination) - purpose from the neighbours",
+    "next": [
+     109
+    ],
+    "moves": []
+   },
+   {
+    "state": "3",
+    "phase": "work",
+    "evidence": "produces at the workplace (ComputeGoodsProduced / addResourceToStockpile at the workplace)",
+    "next": [
+     109
+    ],
+    "moves": []
+   },
+   {
+    "state": "4",
+    "phase": "find_store",
+    "evidence": "goods ready: looks for a store with room (getBuildingThatCanStoreThisResource)",
+    "next": [
+     5
+    ],
+    "moves": []
+   },
+   {
+    "state": "5",
+    "phase": "deliver",
+    "evidence": "puts goods into the store it walked to (addResourceToStockpile > 0 at the target / canBuildingStoreTheAmount)",
+    "next": [
+     6
+    ],
+    "moves": [
+     [
+      "RT_MEAT",
+      1
+     ]
+    ]
+   },
+   {
+    "state": "6",
+    "phase": "to_building",
+    "evidence": "walks to the workplace; may take a break first (ConsiderTakingABreak)",
+    "next": [
+     0,
+     110
+    ],
+    "moves": []
+   },
+   {
+    "state": "7",
+    "phase": "other",
+    "evidence": "not decided by a call",
+    "next": [
+     0
+    ],
+    "moves": []
+   },
+   {
+    "state": "9",
+    "phase": "other",
+    "evidence": "not decided by a call",
+    "next": [
+     10
+    ],
+    "moves": []
+   },
+   {
+    "state": "10",
+    "phase": "fetch",
+    "evidence": "looks for the raw material on the map (tree, field, rock)",
+    "next": [
+     0,
+     11
+    ],
+    "moves": []
+   },
+   {
+    "state": "11",
+    "phase": "fetch",
+    "evidence": "looks for the raw material on the map (tree, field, rock)",
+    "next": [
+     0,
+     2,
+     6
+    ],
+    "moves": []
+   },
+   {
+    "state": "106",
+    "phase": "other",
+    "evidence": "not decided by a call",
+    "next": [],
+    "moves": []
+   },
+   {
+    "state": "108",
+    "phase": "other",
+    "evidence": "0x6c - common handler (not read)",
+    "next": [],
+    "moves": []
+   },
+   {
+    "state": "111",
+    "phase": "gone",
+    "evidence": "US_DEATH_01",
+    "next": [
+     110
+    ],
+    "moves": []
+   },
+   {
+    "state": "113",
+    "phase": "gone",
+    "evidence": "US_DEATH_03",
+    "next": [
+     0,
+     110
+    ],
+    "moves": []
+   },
+   {
+    "state": "121",
+    "phase": "break",
+    "evidence": "SetRestingForUnit - break",
+    "next": [],
+    "moves": []
+   }
+  ]
+ },
+ "UpdateQuarryMason": {
+  "address": "00550a50",
+  "rows": [
+   {
+    "state": "0",
+    "phase": "walk",
+    "evidence": "walks (setDestinationForUnit / hasUnitReachedDestination) - purpose from the neighbours",
+    "next": [
+     2
+    ],
+    "moves": []
+   },
+   {
+    "state": "1",
+    "phase": "other",
+    "evidence": "not decided by a call",
+    "next": [],
+    "moves": []
+   },
+   {
+    "state": "2",
+    "phase": "walk",
+    "evidence": "walks (setDestinationForUnit / hasUnitReachedDestination) - purpose from the neighbours",
+    "next": [
+     1
+    ],
+    "moves": []
+   },
+   {
+    "state": "106",
+    "phase": "other",
+    "evidence": "not decided by a call",
+    "next": [],
+    "moves": []
+   },
+   {
+    "state": "108",
+    "phase": "other",
+    "evidence": "0x6c - common handler (not read)",
+    "next": [],
+    "moves": []
+   },
+   {
+    "state": "111",
+    "phase": "gone",
+    "evidence": "US_DEATH_01",
+    "next": [
+     0,
+     110
+    ],
+    "moves": []
+   }
+  ]
+ },
+ "UpdateQuarryWorker": {
+  "address": "00550d70",
+  "rows": [
+   {
+    "state": "0",
+    "phase": "decide",
+    "evidence": "US_DETERMINE_NEXT_STATE - decides the next step",
+    "next": [
+     4
+    ],
+    "moves": []
+   },
+   {
+    "state": "1",
+    "phase": "find_store",
+    "evidence": "goods ready: looks for a store with room (getBuildingThatCanStoreThisResource)",
+    "next": [
+     101,
+     3
+    ],
+    "moves": []
+   },
+   {
+    "state": "3",
+    "phase": "walk",
+    "evidence": "walks (setDestinationForUnit / hasUnitReachedDestination) - purpose from the neighbours",
+    "next": [
+     4
+    ],
+    "moves": []
+   },
+   {
+    "state": "4",
+    "phase": "to_building",
+    "evidence": "walks to the workplace; may take a break first (ConsiderTakingABreak)",
+    "next": [
+     1
+    ],
+    "moves": []
+   },
+   {
+    "state": "6",
+    "phase": "fetch",
+    "evidence": "looks for / at the raw material",
+    "next": [
+     102
+    ],
+    "moves": []
+   },
+   {
+    "state": "101",
+    "phase": "walk",
+    "evidence": "walks (setDestinationForUnit / hasUnitReachedDestination) - purpose from the neighbours",
+    "next": [
+     1,
+     2
+    ],
+    "moves": []
+   },
+   {
+    "state": "102",
+    "phase": "deliver",
+    "evidence": "puts goods into the store it walked to (addResourceToStockpile > 0 at the target / canBuildingStoreTheAmount)",
+    "next": [
+     3,
+     6
+    ],
+    "moves": [
+     [
+      "RT_STONE",
+      1
+     ]
+    ]
+   },
+   {
+    "state": "106",
+    "phase": "other",
+    "evidence": "not decided by a call",
+    "next": [],
+    "moves": []
+   },
+   {
+    "state": "108",
+    "phase": "other",
+    "evidence": "0x6c - common handler (not read)",
+    "next": [],
+    "moves": []
+   },
+   {
+    "state": "111",
+    "phase": "gone",
+    "evidence": "US_DEATH_01",
+    "next": [
+     1,
+     101,
+     110,
+     4
+    ],
+    "moves": [
+     [
+      "RT_STONE",
+      -1
+     ]
+    ]
+   },
+   {
+    "state": "121",
+    "phase": "break",
+    "evidence": "SetRestingForUnit - break",
+    "next": [],
+    "moves": []
+   }
+  ]
+ },
+ "UpdatePitchman": {
+  "address": "00551980",
+  "rows": [
+   {
+    "state": "0",
+    "phase": "decide",
+    "evidence": "US_DETERMINE_NEXT_STATE - decides the next step",
+    "next": [
+     4
+    ],
+    "moves": []
+   },
+   {
+    "state": "1",
+    "phase": "work",
+    "evidence": "produces at the workplace (ComputeGoodsProduced / addResourceToStockpile at the workplace)",
+    "next": [
+     109
+    ],
+    "moves": []
+   },
+   {
+    "state": "2",
+    "phase": "find_store",
+    "evidence": "goods ready: looks for a store with room (getBuildingThatCanStoreThisResource)",
+    "next": [
+     3
+    ],
+    "moves": []
+   },
+   {
+    "state": "3",
+    "phase": "deliver",
+    "evidence": "puts goods into the store it walked to (addResourceToStockpile > 0 at the target / canBuildingStoreTheAmount)",
+    "next": [
+     4
+    ],
+    "moves": [
+     [
+      "RT_PITCH",
+      1
+     ]
+    ]
+   },
+   {
+    "state": "4",
+    "phase": "to_building",
+    "evidence": "walks to the workplace; may take a break first (ConsiderTakingABreak)",
+    "next": [
+     109,
+     110
+    ],
+    "moves": []
+   },
+   {
+    "state": "5",
+    "phase": "other",
+    "evidence": "not decided by a call",
+    "next": [
+     4
+    ],
+    "moves": []
+   },
+   {
+    "state": "108",
+    "phase": "other",
+    "evidence": "0x6c - common handler (not read)",
+    "next": [],
+    "moves": []
+   },
+   {
+    "state": "109",
+    "phase": "work",
+    "evidence": "US_JESTER_ROAM_TO reused as 'at the workplace, working'",
+    "next": [],
+    "moves": []
+   },
+   {
+    "state": "111",
+    "phase": "gone",
+    "evidence": "US_DEATH_01",
+    "next": [
+     0,
+     110
+    ],
+    "moves": []
+   },
+   {
+    "state": "121",
+    "phase": "break",
+    "evidence": "SetRestingForUnit - break",
+    "next": [],
+    "moves": []
+   }
+  ]
+ },
+ "UpdateWheatFarmer": {
+  "address": "005521d0",
+  "rows": [
+   {
+    "state": "0",
+    "phase": "decide",
+    "evidence": "US_DETERMINE_NEXT_STATE - decides the next step",
+    "next": [
+     2
+    ],
+    "moves": []
+   },
+   {
+    "state": "1",
+    "phase": "fetch",
+    "evidence": "looks for the raw material on the map (tree, field, rock)",
+    "next": [
+     1
+    ],
+    "moves": []
+   },
+   {
+    "state": "2",
+    "phase": "to_building",
+    "evidence": "walks to the workplace; may take a break first (ConsiderTakingABreak)",
+    "next": [
+     1,
+     110
+    ],
+    "moves": []
+   },
+   {
+    "state": "3",
+    "phase": "walk",
+    "evidence": "walks (setDestinationForUnit / hasUnitReachedDestination) - purpose from the neighbours",
+    "next": [
+     4
+    ],
+    "moves": []
+   },
+   {
+    "state": "4",
+    "phase": "fetch",
+    "evidence": "looks for the raw material on the map (tree, field, rock)",
+    "next": [
+     2,
+     3
+    ],
+    "moves": []
+   },
+   {
+    "state": "5",
+    "phase": "fetch",
+    "evidence": "looks for the raw material on the map (tree, field, rock)",
+    "next": [
+     2
+    ],
+    "moves": []
+   },
+   {
+    "state": "6",
+    "phase": "walk",
+    "evidence": "walks (setDestinationForUnit / hasUnitReachedDestination) - purpose from the neighbours",
+    "next": [
+     7
+    ],
+    "moves": []
+   },
+   {
+    "state": "7",
+    "phase": "fetch",
+    "evidence": "looks for the raw material on the map (tree, field, rock)",
+    "next": [
+     2,
+     "UVar4"
+    ],
+    "moves": []
+   },
+   {
+    "state": "8",
+    "phase": "walk",
+    "evidence": "walks (setDestinationForUnit / hasUnitReachedDestination) - purpose from the neighbours",
+    "next": [
+     9
+    ],
+    "moves": []
+   },
+   {
+    "state": "9",
+    "phase": "find_store",
+    "evidence": "goods ready: looks for a store with room (getBuildingThatCanStoreThisResource)",
+    "next": [
+     10
+    ],
+    "moves": []
+   },
+   {
+    "state": "108",
+    "phase": "other",
+    "evidence": "0x6c - common handler (not read)",
+    "next": [],
+    "moves": []
+   },
+   {
+    "state": "111",
+    "phase": "gone",
+    "evidence": "US_DEATH_01",
+    "next": [
+     1,
+     110,
+     2,
+     "UVar4"
+    ],
+    "moves": [
+     [
+      "RT_WHEAT",
+      1
+     ]
+    ]
+   },
+   {
+    "state": "121",
+    "phase": "break",
+    "evidence": "SetRestingForUnit - break",
+    "next": [],
+    "moves": []
+   }
+  ]
+ },
+ "UpdateHopsFarmer": {
+  "address": "00552f80",
+  "rows": [
+   {
+    "state": "0",
+    "phase": "decide",
+    "evidence": "US_DETERMINE_NEXT_STATE - decides the next step",
+    "next": [
+     2
+    ],
+    "moves": []
+   },
+   {
+    "state": "1",
+    "phase": "walk",
+    "evidence": "walks (setDestinationForUnit / hasUnitReachedDestination) - purpose from the neighbours",
+    "next": [
+     1
+    ],
+    "moves": []
+   },
+   {
+    "state": "2",
+    "phase": "to_building",
+    "evidence": "walks to the workplace; may take a break first (ConsiderTakingABreak)",
+    "next": [
+     1,
+     110
+    ],
+    "moves": []
+   },
+   {
+    "state": "3",
+    "phase": "walk",
+    "evidence": "walks (setDestinationForUnit / hasUnitReachedDestination) - purpose from the neighbours",
+    "next": [
+     4
+    ],
+    "moves": []
+   },
+   {
+    "state": "4",
+    "phase": "walk",
+    "evidence": "walks (setDestinationForUnit / hasUnitReachedDestination) - purpose from the neighbours",
+    "next": [
+     2,
+     3
+    ],
+    "moves": []
+   },
+   {
+    "state": "5",
+    "phase": "walk",
+    "evidence": "walks (setDestinationForUnit / hasUnitReachedDestination) - purpose from the neighbours",
+    "next": [
+     6
+    ],
+    "moves": []
+   },
+   {
+    "state": "6",
+    "phase": "walk",
+    "evidence": "walks (setDestinationForUnit / hasUnitReachedDestination) - purpose from the neighbours",
+    "next": [
+     2,
+     5,
+     7
+    ],
+    "moves": []
+   },
+   {
+    "state": "7",
+    "phase": "find_store",
+    "evidence": "goods ready: looks for a store with room (getBuildingThatCanStoreThisResource)",
+    "next": [
+     8
+    ],
+    "moves": []
+   },
+   {
+    "state": "8",
+    "phase": "deliver",
+    "evidence": "puts goods into the store it walked to (addResourceToStockpile > 0 at the target / canBuildingStoreTheAmount)",
+    "next": [
+     2,
+     5
+    ],
+    "moves": [
+     [
+      "RT_HOPS",
+      1
+     ]
+    ]
+   },
+   {
+    "state": "108",
+    "phase": "other",
+    "evidence": "0x6c - common handler (not read)",
+    "next": [],
+    "moves": []
+   },
+   {
+    "state": "111",
+    "phase": "gone",
+    "evidence": "US_DEATH_01",
+    "next": [
+     1,
+     110
+    ],
+    "moves": []
+   },
+   {
+    "state": "121",
+    "phase": "break",
+    "evidence": "SetRestingForUnit - break",
+    "next": [],
+    "moves": []
+   }
+  ]
+ },
+ "UpdateAppleFarmer": {
+  "address": "00553ae0",
+  "rows": [
+   {
+    "state": "0",
+    "phase": "fetch",
+    "evidence": "looks for the raw material on the map (tree, field, rock)",
+    "next": [
+     1,
+     2,
+     5
+    ],
+    "moves": []
+   },
+   {
+    "state": "1",
+    "phase": "other",
+    "evidence": "not decided by a call",
+    "next": [
+     0
+    ],
+    "moves": []
+   },
+   {
+    "state": "2",
+    "phase": "walk",
+    "evidence": "walks (setDestinationForUnit / hasUnitReachedDestination) - purpose from the neighbours",
+    "next": [
+     3
+    ],
+    "moves": []
+   },
+   {
+    "state": "3",
+    "phase": "find_store",
+    "evidence": "goods ready: looks for a store with room (getBuildingThatCanStoreThisResource)",
+    "next": [
+     4,
+     7,
+     8
+    ],
+    "moves": []
+   },
+   {
+    "state": "4",
+    "phase": "walk",
+    "evidence": "walks (setDestinationForUnit / hasUnitReachedDestination) - purpose from the neighbours",
+    "next": [
+     6
+    ],
+    "moves": []
+   },
+   {
+    "state": "5",
+    "phase": "to_building",
+    "evidence": "walks to the workplace; may take a break first (ConsiderTakingABreak)",
+    "next": [
+     0,
+     110
+    ],
+    "moves": []
+   },
+   {
+    "state": "6",
+    "phase": "fetch",
+    "evidence": "looks for / at the raw material",
+    "next": [],
+    "moves": []
+   },
+   {
+    "state": "7",
+    "phase": "deliver",
+    "evidence": "puts goods into the store it walked to (addResourceToStockpile > 0 at the target / canBuildingStoreTheAmount)",
+    "next": [
+     5
+    ],
+    "moves": [
+     [
+      "RT_APPLE",
+      1
+     ]
+    ]
+   },
+   {
+    "state": "8",
+    "phase": "walk",
+    "evidence": "walks (setDestinationForUnit / hasUnitReachedDestination) - purpose from the neighbours",
+    "next": [
+     4
+    ],
+    "moves": []
+   },
+   {
+    "state": "108",
+    "phase": "other",
+    "evidence": "0x6c - common handler (not read)",
+    "next": [],
+    "moves": []
+   },
+   {
+    "state": "111",
+    "phase": "gone",
+    "evidence": "US_DEATH_01",
+    "next": [
+     0,
+     110
+    ],
+    "moves": []
+   },
+   {
+    "state": "121",
+    "phase": "break",
+    "evidence": "SetRestingForUnit - break",
+    "next": [],
+    "moves": []
+   }
+  ]
+ },
+ "UpdateDairyFarmer": {
+  "address": "00554500",
+  "rows": [
+   {
+    "state": "0",
+    "phase": "decide",
+    "evidence": "US_DETERMINE_NEXT_STATE - decides the next step",
+    "next": [
+     2
+    ],
+    "moves": []
+   },
+   {
+    "state": "1",
+    "phase": "other",
+    "evidence": "not decided by a call",
+    "next": [
+     2,
+     3,
+     4
+    ],
+    "moves": []
+   },
+   {
+    "state": "2",
+    "phase": "to_building",
+    "evidence": "walks to the workplace; may take a break first (ConsiderTakingABreak)",
+    "next": [
+     1
+    ],
+    "moves": []
+   },
+   {
+    "state": "3",
+    "phase": "other",
+    "evidence": "not decided by a call",
+    "next": [
+     1
+    ],
+    "moves": []
+   },
+   {
+    "state": "4",
+    "phase": "find_store",
+    "evidence": "goods ready: looks for a store with room (getBuildingThatCanStoreThisResource)",
+    "next": [
+     5
+    ],
+    "moves": []
+   },
+   {
+    "state": "5",
+    "phase": "deliver",
+    "evidence": "puts goods into the store it walked to (addResourceToStockpile > 0 at the target / canBuildingStoreTheAmount)",
+    "next": [
+     2
+    ],
+    "moves": [
+     [
+      "RT_CHEESE",
+      1
+     ]
+    ]
+   },
+   {
+    "state": "108",
+    "phase": "other",
+    "evidence": "0x6c - common handler (not read)",
+    "next": [],
+    "moves": []
+   },
+   {
+    "state": "111",
+    "phase": "gone",
+    "evidence": "US_DEATH_01",
+    "next": [
+     1,
+     110
+    ],
+    "moves": []
+   },
+   {
+    "state": "121",
+    "phase": "break",
+    "evidence": "SetRestingForUnit - break",
+    "next": [],
+    "moves": []
+   }
+  ]
+ },
+ "UpdateMiller": {
+  "address": "00554cc0",
+  "rows": [
+   {
+    "state": "0",
+    "phase": "decide",
+    "evidence": "US_DETERMINE_NEXT_STATE - decides the next step",
+    "next": [
+     2
+    ],
+    "moves": []
+   },
+   {
+    "state": "1",
+    "phase": "walk",
+    "evidence": "walks (setDestinationForUnit / hasUnitReachedDestination) - purpose from the neighbours",
+    "next": [
+     3
+    ],
+    "moves": []
+   },
+   {
+    "state": "2",
+    "phase": "to_building",
+    "evidence": "walks to the workplace; may take a break first (ConsiderTakingABreak)",
+    "next": [
+     1,
+     110
+    ],
+    "moves": []
+   },
+   {
+    "state": "3",
+    "phase": "fetch",
+    "evidence": "takes the raw material out of the store and turns to the workplace",
+    "next": [
+     2,
+     4
+    ],
+    "moves": [
+     [
+      "RT_WHEAT",
+      -1
+     ]
+    ]
+   },
+   {
+    "state": "4",
+    "phase": "walk",
+    "evidence": "walks (setDestinationForUnit / hasUnitReachedDestination) - purpose from the neighbours",
+    "next": [
+     5,
+     6
+    ],
+    "moves": []
+   },
+   {
+    "state": "5",
+    "phase": "other",
+    "evidence": "not decided by a call",
+    "next": [
+     7
+    ],
+    "moves": []
+   },
+   {
+    "state": "6",
+    "phase": "other",
+    "evidence": "not decided by a call",
+    "next": [],
+    "moves": []
+   },
+   {
+    "state": "7",
+    "phase": "find_store",
+    "evidence": "goods ready: looks for a store with room (getBuildingThatCanStoreThisResource)",
+    "next": [
+     8
+    ],
+    "moves": []
+   },
+   {
+    "state": "8",
+    "phase": "deliver",
+    "evidence": "puts goods into the store it walked to (addResourceToStockpile > 0 at the target / canBuildingStoreTheAmount)",
+    "next": [],
+    "moves": [
+     [
+      "RT_FLOUR",
+      1
+     ]
+    ]
+   },
+   {
+    "state": "108",
+    "phase": "other",
+    "evidence": "0x6c - common handler (not read)",
+    "next": [],
+    "moves": []
+   },
+   {
+    "state": "109",
+    "phase": "work",
+    "evidence": "US_JESTER_ROAM_TO reused as 'at the workplace, working'",
+    "next": [],
+    "moves": []
+   },
+   {
+    "state": "111",
+    "phase": "gone",
+    "evidence": "US_DEATH_01",
+    "next": [
+     1,
+     110
+    ],
+    "moves": []
+   },
+   {
+    "state": "121",
+    "phase": "break",
+    "evidence": "SetRestingForUnit - break",
+    "next": [],
+    "moves": []
+   }
+  ]
+ },
+ "UpdateBaker": {
+  "address": "00555880",
+  "rows": [
+   {
+    "state": "0",
+    "phase": "decide",
+    "evidence": "US_DETERMINE_NEXT_STATE - decides the next step",
+    "next": [
+     2
+    ],
+    "moves": []
+   },
+   {
+    "state": "1",
+    "phase": "walk",
+    "evidence": "walks (setDestinationForUnit / hasUnitReachedDestination) - purpose from the neighbours",
+    "next": [
+     7
+    ],
+    "moves": []
+   },
+   {
+    "state": "2",
+    "phase": "to_building",
+    "evidence": "walks to the workplace; may take a break first (ConsiderTakingABreak)",
+    "next": [
+     1,
+     110
+    ],
+    "moves": []
+   },
+   {
+    "state": "3",
+    "phase": "work",
+    "evidence": "produces at the workplace (ComputeGoodsProduced / addResourceToStockpile at the workplace)",
+    "next": [
+     109
+    ],
+    "moves": []
+   },
+   {
+    "state": "4",
+    "phase": "work",
+    "evidence": "produces at the workplace (ComputeGoodsProduced / addResourceToStockpile at the workplace)",
+    "next": [
+     3
+    ],
+    "moves": []
+   },
+   {
+    "state": "5",
+    "phase": "fetch",
+    "evidence": "looks for / at the raw material",
+    "next": [
+     6
+    ],
+    "moves": []
+   },
+   {
+    "state": "6",
+    "phase": "deliver",
+    "evidence": "puts goods into the store it walked to (addResourceToStockpile > 0 at the target / canBuildingStoreTheAmount)",
+    "next": [
+     2,
+     7
+    ],
+    "moves": [
+     [
+      "RT_BREAD",
+      1
+     ]
+    ]
+   },
+   {
+    "state": "7",
+    "phase": "fetch",
+    "evidence": "takes the raw material out of the store and turns to the workplace",
+    "next": [
+     2,
+     8
+    ],
+    "moves": [
+     [
+      "RT_FLOUR",
+      -1
+     ]
+    ]
+   },
+   {
+    "state": "8",
+    "phase": "walk",
+    "evidence": "walks (setDestinationForUnit / hasUnitReachedDestination) - purpose from the neighbours",
+    "next": [
+     109
+    ],
+    "moves": []
+   },
+   {
+    "state": "108",
+    "phase": "other",
+    "evidence": "0x6c - common handler (not read)",
+    "next": [],
+    "moves": []
+   },
+   {
+    "state": "109",
+    "phase": "work",
+    "evidence": "US_JESTER_ROAM_TO reused as 'at the workplace, working'",
+    "next": [],
+    "moves": []
+   },
+   {
+    "state": "110",
+    "phase": "gone",
+    "evidence": "US_DISAPPEAR - leaves the map",
+    "next": [],
+    "moves": []
+   },
+   {
+    "state": "111",
+    "phase": "gone",
+    "evidence": "US_DEATH_01",
+    "next": [
+     1,
+     110
+    ],
+    "moves": []
+   },
+   {
+    "state": "121",
+    "phase": "break",
+    "evidence": "SetRestingForUnit - break",
+    "next": [],
+    "moves": []
+   }
+  ]
+ },
+ "UpdateBrewer": {
+  "address": "005565d0",
+  "rows": [
+   {
+    "state": "0",
+    "phase": "decide",
+    "evidence": "US_DETERMINE_NEXT_STATE - decides the next step",
+    "next": [
+     4
+    ],
+    "moves": []
+   },
+   {
+    "state": "1",
+    "phase": "walk",
+    "evidence": "walks (setDestinationForUnit / hasUnitReachedDestination) - purpose from the neighbours",
+    "next": [
+     2
+    ],
+    "moves": []
+   },
+   {
+    "state": "2",
+    "phase": "fetch",
+    "evidence": "takes the raw material out of the store and turns to the workplace",
+    "next": [
+     3,
+     4
+    ],
+    "moves": [
+     [
+      "RT_HOPS",
+      -1
+     ]
+    ]
+   },
+   {
+    "state": "3",
+    "phase": "walk",
+    "evidence": "walks (setDestinationForUnit / hasUnitReachedDestination) - purpose from the neighbours",
+    "next": [
+     109
+    ],
+    "moves": []
+   },
+   {
+    "state": "4",
+    "phase": "to_building",
+    "evidence": "walks to the workplace; may take a break first (ConsiderTakingABreak)",
+    "next": [
+     1,
+     110
+    ],
+    "moves": []
+   },
+   {
+    "state": "5",
+    "phase": "work",
+    "evidence": "produces at the workplace (ComputeGoodsProduced / addResourceToStockpile at the workplace)",
+    "next": [
+     6
+    ],
+    "moves": [
+     [
+      "RT_ALE",
+      1
+     ]
+    ]
+   },
+   {
+    "state": "6",
+    "phase": "work",
+    "evidence": "produces at the workplace (ComputeGoodsProduced / addResourceToStockpile at the workplace)",
+    "next": [
+     109,
+     5
+    ],
+    "moves": [
+     [
+      "RT_HOPS",
+      -1
+     ],
+     [
+      "RT_ALE",
+      -1
+     ]
+    ]
+   },
+   {
+    "state": "7",
+    "phase": "find_store",
+    "evidence": "goods ready: looks for a store with room (getBuildingThatCanStoreThisResource)",
+    "next": [
+     8
+    ],
+    "moves": []
+   },
+   {
+    "state": "8",
+    "phase": "deliver",
+    "evidence": "puts goods into the store it walked to (addResourceToStockpile > 0 at the target / canBuildingStoreTheAmount)",
+    "next": [
+     4
+    ],
+    "moves": [
+     [
+      "RT_ALE",
+      1
+     ]
+    ]
+   },
+   {
+    "state": "108",
+    "phase": "other",
+    "evidence": "0x6c - common handler (not read)",
+    "next": [],
+    "moves": []
+   },
+   {
+    "state": "109",
+    "phase": "work",
+    "evidence": "US_JESTER_ROAM_TO reused as 'at the workplace, working'",
+    "next": [],
+    "moves": []
+   },
+   {
+    "state": "110",
+    "phase": "gone",
+    "evidence": "US_DISAPPEAR - leaves the map",
+    "next": [],
+    "moves": []
+   },
+   {
+    "state": "111",
+    "phase": "gone",
+    "evidence": "US_DEATH_01",
+    "next": [
+     1,
+     110
+    ],
+    "moves": []
+   },
+   {
+    "state": "121",
+    "phase": "break",
+    "evidence": "SetRestingForUnit - break",
+    "next": [],
+    "moves": []
+   }
+  ]
+ },
+ "UpdatePoleTurner": {
+  "address": "00557230",
+  "rows": [
+   {
+    "state": "0",
+    "phase": "decide",
+    "evidence": "US_DETERMINE_NEXT_STATE - decides the next step",
+    "next": [
+     4
+    ],
+    "moves": []
+   },
+   {
+    "state": "1",
+    "phase": "other",
+    "evidence": "not decided by a call",
+    "next": [],
+    "moves": []
+   },
+   {
+    "state": "2",
+    "phase": "fetch",
+    "evidence": "takes the raw material out of the store and turns to the workplace",
+    "next": [
+     110,
+     3
+    ],
+    "moves": [
+     [
+      "RT_WOOD",
+      -1
+     ]
+    ]
+   },
+   {
+    "state": "3",
+    "phase": "work",
+    "evidence": "produces at the workplace (ComputeGoodsProduced / addResourceToStockpile at the workplace)",
+    "next": [
+     1,
+     109
+    ],
+    "moves": [
+     [
+      "RT_WOOD",
+      1
+     ]
+    ]
+   },
+   {
+    "state": "4",
+    "phase": "to_building",
+    "evidence": "walks to the workplace; may take a break first (ConsiderTakingABreak)",
+    "next": [
+     1
+    ],
+    "moves": []
+   },
+   {
+    "state": "5",
+    "phase": "work",
+    "evidence": "produces at the workplace (ComputeGoodsProduced / addResourceToStockpile at the workplace)",
+    "next": [
+     109
+    ],
+    "moves": []
+   },
+   {
+    "state": "6",
+    "phase": "work",
+    "evidence": "produces at the workplace (ComputeGoodsProduced / addResourceToStockpile at the workplace)",
+    "next": [
+     1,
+     5
+    ],
+    "moves": []
+   },
+   {
+    "state": "7",
+    "phase": "walk",
+    "evidence": "walks (setDestinationForUnit / hasUnitReachedDestination) - purpose from the neighbours",
+    "next": [
+     8
+    ],
+    "moves": []
+   },
+   {
+    "state": "108",
+    "phase": "other",
+    "evidence": "0x6c - common handler (not read)",
+    "next": [],
+    "moves": []
+   },
+   {
+    "state": "109",
+    "phase": "work",
+    "evidence": "US_JESTER_ROAM_TO reused as 'at the workplace, working'",
+    "next": [],
+    "moves": []
+   },
+   {
+    "state": "111",
+    "phase": "gone",
+    "evidence": "US_DEATH_01",
+    "next": [],
+    "moves": []
+   },
+   {
+    "state": "113",
+    "phase": "gone",
+    "evidence": "US_DEATH_03",
+    "next": [
+     1,
+     2,
+     4
+    ],
+    "moves": []
+   },
+   {
+    "state": "121",
+    "phase": "break",
+    "evidence": "SetRestingForUnit - break",
+    "next": [],
+    "moves": []
+   }
+  ]
+ },
+ "UpdateBlacksmith": {
+  "address": "00557f70",
+  "rows": [
+   {
+    "state": "0",
+    "phase": "decide",
+    "evidence": "US_DETERMINE_NEXT_STATE - decides the next step",
+    "next": [
+     4
+    ],
+    "moves": []
+   },
+   {
+    "state": "1",
+    "phase": "walk",
+    "evidence": "walks (setDestinationForUnit / hasUnitReachedDestination) - purpose from the neighbours",
+    "next": [
+     9
+    ],
+    "moves": []
+   },
+   {
+    "state": "2",
+    "phase": "fetch",
+    "evidence": "takes the raw material out of the store and turns to the workplace",
+    "next": [
+     110,
+     3
+    ],
+    "moves": [
+     [
+      "RT_IRON",
+      -1
+     ]
+    ]
+   },
+   {
+    "state": "3",
+    "phase": "work",
+    "evidence": "produces at the workplace (ComputeGoodsProduced / addResourceToStockpile at the workplace)",
+    "next": [
+     6
+    ],
+    "moves": [
+     [
+      "RT_IRON",
+      1
+     ]
+    ]
+   },
+   {
+    "state": "4",
+    "phase": "to_building",
+    "evidence": "walks to the workplace; may take a break first (ConsiderTakingABreak)",
+    "next": [
+     1
+    ],
+    "moves": []
+   },
+   {
+    "state": "5",
+    "phase": "work",
+    "evidence": "produces at the workplace (ComputeGoodsProduced / addResourceToStockpile at the workplace)",
+    "next": [
+     7
+    ],
+    "moves": []
+   },
+   {
+    "state": "6",
+    "phase": "work",
+    "evidence": "produces at the workplace (ComputeGoodsProduced / addResourceToStockpile at the workplace)",
+    "next": [
+     5,
+     7
+    ],
+    "moves": [
+     [
+      "RT_IRON",
+      -1
+     ]
+    ]
+   },
+   {
+    "state": "7",
+    "phase": "walk",
+    "evidence": "walks (setDestinationForUnit / hasUnitReachedDestination) - purpose from the neighbours",
+    "next": [
+     8
+    ],
+    "moves": []
+   },
+   {
+    "state": "9",
+    "phase": "other",
+    "evidence": "not decided by a call",
+    "next": [
+     1
+    ],
+    "moves": []
+   },
+   {
+    "state": "106",
+    "phase": "other",
+    "evidence": "not decided by a call",
+    "next": [],
+    "moves": []
+   },
+   {
+    "state": "108",
+    "phase": "other",
+    "evidence": "0x6c - common handler (not read)",
+    "next": [],
+    "moves": []
+   },
+   {
+    "state": "110",
+    "phase": "gone",
+    "evidence": "US_DISAPPEAR - leaves the map",
+    "next": [],
+    "moves": []
+   },
+   {
+    "state": "111",
+    "phase": "gone",
+    "evidence": "US_DEATH_01",
+    "next": [
+     1,
+     110,
+     2,
+     4
+    ],
+    "moves": []
+   }
+  ]
+ },
+ "UpdateArmorer": {
+  "address": "00558cb0",
+  "rows": [
+   {
+    "state": "0",
+    "phase": "decide",
+    "evidence": "US_DETERMINE_NEXT_STATE - decides the next step",
+    "next": [
+     4
+    ],
+    "moves": []
+   },
+   {
+    "state": "1",
+    "phase": "walk",
+    "evidence": "walks (setDestinationForUnit / hasUnitReachedDestination) - purpose from the neighbours",
+    "next": [
+     9
+    ],
+    "moves": []
+   },
+   {
+    "state": "2",
+    "phase": "fetch",
+    "evidence": "takes the raw material out of the store and turns to the workplace",
+    "next": [
+     110,
+     3
+    ],
+    "moves": [
+     [
+      "RT_IRON",
+      -1
+     ]
+    ]
+   },
+   {
+    "state": "3",
+    "phase": "work",
+    "evidence": "produces at the workplace (ComputeGoodsProduced / addResourceToStockpile at the workplace)",
+    "next": [
+     109
+    ],
+    "moves": [
+     [
+      "RT_IRON",
+      1
+     ]
+    ]
+   },
+   {
+    "state": "4",
+    "phase": "to_building",
+    "evidence": "walks to the workplace; may take a break first (ConsiderTakingABreak)",
+    "next": [
+     1
+    ],
+    "moves": []
+   },
+   {
+    "state": "5",
+    "phase": "work",
+    "evidence": "produces at the workplace (ComputeGoodsProduced / addResourceToStockpile at the workplace)",
+    "next": [
+     6
+    ],
+    "moves": [
+     [
+      "RT_IRONARMOR",
+      1
+     ]
+    ]
+   },
+   {
+    "state": "6",
+    "phase": "work",
+    "evidence": "produces at the workplace (ComputeGoodsProduced / addResourceToStockpile at the workplace)",
+    "next": [
+     109,
+     5
+    ],
+    "moves": [
+     [
+      "RT_IRONARMOR",
+      -1
+     ],
+     [
+      "RT_IRON",
+      -1
+     ]
+    ]
+   },
+   {
+    "state": "7",
+    "phase": "walk",
+    "evidence": "walks (setDestinationForUnit / hasUnitReachedDestination) - purpose from the neighbours",
+    "next": [
+     8
+    ],
+    "moves": []
+   },
+   {
+    "state": "9",
+    "phase": "other",
+    "evidence": "not decided by a call",
+    "next": [
+     1
+    ],
+    "moves": []
+   },
+   {
+    "state": "108",
+    "phase": "other",
+    "evidence": "0x6c - common handler (not read)",
+    "next": [],
+    "moves": []
+   },
+   {
+    "state": "111",
+    "phase": "gone",
+    "evidence": "US_DEATH_01",
+    "next": [
+     1,
+     2,
+     4
+    ],
+    "moves": [
+     [
+      "RT_IRONARMOR",
+      1
+     ]
+    ]
+   },
+   {
+    "state": "121",
+    "phase": "break",
+    "evidence": "SetRestingForUnit - break",
+    "next": [],
+    "moves": []
+   }
+  ]
+ },
+ "UpdateTanner": {
+  "address": "005598d0",
+  "rows": [
+   {
+    "state": "0",
+    "phase": "decide",
+    "evidence": "US_DETERMINE_NEXT_STATE - decides the next step",
+    "next": [
+     4
+    ],
+    "moves": []
+   },
+   {
+    "state": "2",
+    "phase": "fetch",
+    "evidence": "looks for the raw material on the map (tree, field, rock)",
+    "next": [
+     0,
+     3,
+     4
+    ],
+    "moves": []
+   },
+   {
+    "state": "3",
+    "phase": "walk",
+    "evidence": "walks (setDestinationForUnit / hasUnitReachedDestination) - purpose from the neighbours",
+    "next": [
+     9
+    ],
+    "moves": []
+   },
+   {
+    "state": "4",
+    "phase": "to_building",
+    "evidence": "walks to the workplace; may take a break first (ConsiderTakingABreak)",
+    "next": [
+     1
+    ],
+    "moves": []
+   },
+   {
+    "state": "5",
+    "phase": "work",
+    "evidence": "produces at the workplace (ComputeGoodsProduced / addResourceToStockpile at the workplace)",
+    "next": [
+     109
+    ],
+    "moves": []
+   },
+   {
+    "state": "6",
+    "phase": "work",
+    "evidence": "produces at the workplace (ComputeGoodsProduced / addResourceToStockpile at the workplace)",
+    "next": [
+     5
+    ],
+    "moves": [
+     [
+      "RT_PARTIALSTONE",
+      -1
+     ]
+    ]
+   },
+   {
+    "state": "7",
+    "phase": "walk",
+    "evidence": "walks (setDestinationForUnit / hasUnitReachedDestination) - purpose from the neighbours",
+    "next": [
+     8
+    ],
+    "moves": []
+   },
+   {
+    "state": "8",
+    "phase": "deliver",
+    "evidence": "puts goods into the store it walked to (addResourceToStockpile > 0 at the target / canBuildingStoreTheAmount)",
+    "next": [
+     4
+    ],
+    "moves": [
+     [
+      "RT_LEATHERARMOR",
+      1
+     ]
+    ]
+   },
+   {
+    "state": "9",
+    "phase": "work",
+    "evidence": "produces at the workplace (ComputeGoodsProduced / addResourceToStockpile at the workplace)",
+    "next": [
+     109,
+     6
+    ],
+    "moves": [
+     [
+      "RT_PARTIALSTONE",
+      3
+     ]
+    ]
+   },
+   {
+    "state": "106",
+    "phase": "other",
+    "evidence": "not decided by a call",
+    "next": [],
+    "moves": []
+   },
+   {
+    "state": "109",
+    "phase": "work",
+    "evidence": "US_JESTER_ROAM_TO reused as 'at the workplace, working'",
+    "next": [],
+    "moves": []
+   },
+   {
+    "state": "111",
+    "phase": "gone",
+    "evidence": "US_DEATH_01",
+    "next": [
+     1,
+     109,
+     2
+    ],
+    "moves": []
+   },
+   {
+    "state": "121",
+    "phase": "break",
+    "evidence": "SetRestingForUnit - break",
+    "next": [],
+    "moves": []
+   }
+  ]
+ },
+ "UpdateMinerIronFetcher": {
+  "address": "00566010",
+  "rows": [
+   {
+    "state": "0",
+    "phase": "decide",
+    "evidence": "US_DETERMINE_NEXT_STATE - decides the next step",
+    "next": [
+     2
+    ],
+    "moves": []
+   },
+   {
+    "state": "1",
+    "phase": "other",
+    "evidence": "not decided by a call",
+    "next": [
+     2
+    ],
+    "moves": []
+   },
+   {
+    "state": "2",
+    "phase": "to_building",
+    "evidence": "walks to the workplace; may take a break first (ConsiderTakingABreak)",
+    "next": [
+     1,
+     110
+    ],
+    "moves": []
+   },
+   {
+    "state": "3",
+    "phase": "find_store",
+    "evidence": "goods ready: looks for a store with room (getBuildingThatCanStoreThisResource)",
+    "next": [
+     4
+    ],
+    "moves": []
+   },
+   {
+    "state": "4",
+    "phase": "deliver",
+    "evidence": "puts goods into the store it walked to (addResourceToStockpile > 0 at the target / canBuildingStoreTheAmount)",
+    "next": [
+     2
+    ],
+    "moves": [
+     [
+      "RT_IRON",
+      1
+     ]
+    ]
+   },
+   {
+    "state": "5",
+    "phase": "other",
+    "evidence": "not decided by a call",
+    "next": [
+     1
+    ],
+    "moves": []
+   },
+   {
+    "state": "108",
+    "phase": "other",
+    "evidence": "0x6c - common handler (not read)",
+    "next": [],
+    "moves": []
+   },
+   {
+    "state": "110",
+    "phase": "gone",
+    "evidence": "US_DISAPPEAR - leaves the map",
+    "next": [],
+    "moves": []
+   },
+   {
+    "state": "111",
+    "phase": "gone",
+    "evidence": "US_DEATH_01",
+    "next": [
+     1,
+     110
+    ],
+    "moves": []
+   },
+   {
+    "state": "121",
+    "phase": "break",
+    "evidence": "SetRestingForUnit - break",
+    "next": [],
+    "moves": []
+   }
+  ]
+ },
+ "UpdateHunterDog": {
+  "address": "0056b970",
+  "rows": [
+   {
+    "state": "0",
+    "phase": "decide",
+    "evidence": "US_DETERMINE_NEXT_STATE - decides the next step",
+    "next": [
+     "(0 < sVar5) + US_IDLEUnk",
+     1,
+     120
+    ],
+    "moves": []
+   },
+   {
+    "state": "1",
+    "phase": "walk",
+    "evidence": "walks (setDestinationForUnit / hasUnitReachedDestination) - purpose from the neighbours",
+    "next": [
+     4,
+     5,
+     6
+    ],
+    "moves": []
+   },
+   {
+    "state": "3",
+    "phase": "other",
+    "evidence": "not decided by a call",
+    "next": [],
+    "moves": []
+   },
+   {
+    "state": "4",
+    "phase": "walk",
+    "evidence": "walks (setDestinationForUnit / hasUnitReachedDestination) - purpose from the neighbours",
+    "next": [
+     3
+    ],
+    "moves": []
+   },
+   {
+    "state": "5",
+    "phase": "other",
+    "evidence": "not decided by a call",
+    "next": [],
+    "moves": []
+   },
+   {
+    "state": "6",
+    "phase": "other",
+    "evidence": "not decided by a call",
+    "next": [],
+    "moves": []
+   },
+   {
+    "state": "7",
+    "phase": "walk",
+    "evidence": "walks (setDestinationForUnit / hasUnitReachedDestination) - purpose from the neighbours",
+    "next": [
+     0,
+     8
+    ],
+    "moves": []
+   },
+   {
+    "state": "8",
+    "phase": "other",
+    "evidence": "not decided by a call",
+    "next": [
+     10
+    ],
+    "moves": []
+   },
+   {
+    "state": "9",
+    "phase": "walk",
+    "evidence": "walks (setDestinationForUnit / hasUnitReachedDestination) - purpose from the neighbours",
+    "next": [
+     0
+    ],
+    "moves": []
+   },
+   {
+    "state": "10",
+    "phase": "walk",
+    "evidence": "walks (setDestinationForUnit / hasUnitReachedDestination) - purpose from the neighbours",
+    "next": [
+     9
+    ],
+    "moves": []
+   },
+   {
+    "state": "11",
+    "phase": "walk",
+    "evidence": "walks (setDestinationForUnit / hasUnitReachedDestination) - purpose from the neighbours",
+    "next": [
+     7,
+     9
+    ],
+    "moves": []
+   },
+   {
+    "state": "106",
+    "phase": "other",
+    "evidence": "not decided by a call",
+    "next": [],
+    "moves": []
+   },
+   {
+    "state": "111",
+    "phase": "gone",
+    "evidence": "US_DEATH_01",
+    "next": [
+     0,
+     110,
+     4
+    ],
+    "moves": []
+   },
+   {
+    "state": "120",
+    "phase": "other",
+    "evidence": "not decided by a call",
+    "next": [
+     0,
+     3
+    ],
+    "moves": []
+   }
+  ]
+ }
+}

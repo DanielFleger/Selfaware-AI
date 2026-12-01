@@ -1,0 +1,242 @@
+{
+ "_about": "Data read from the game file (base StrongholdCrusader.exe in Ghidra project OpenSHC-ref, .data section, initialized) on 01.12.2026 19:2x with tools/research/ghidra/WorkerDataDump.java -> data_dump.txt, data_dump_tables.txt, anim_lengths.txt. No game run. Animation length = entries before the first value < 1 (the code's end test). The Team-Liga exe and the UCP may differ - unverified.",
+ "movement_speed_by_unit_type": {
+  "source": "DAT_UnitPropertiesDefinedData.DAT_UNIT_MOVEMENT_SPEED_ARRAY @0x654 int[80], index = UnitType",
+  "values": {
+   "1 peasant": 1,
+   "3 woodcutter": 2,
+   "4 fletcher": 3,
+   "6 hunter": 1,
+   "7 quarry mason": 2,
+   "8 quarry worker": 2,
+   "9 ox": 3,
+   "10 pitchman": 1,
+   "11 wheat": 1,
+   "12 hops": 1,
+   "13 apple": 1,
+   "14 dairy": 1,
+   "15 miller": 1,
+   "16 baker": 2,
+   "17 brewer": 3,
+   "18 poleturner": 3,
+   "19 smith": 3,
+   "20 armorer": 3,
+   "21 tanner": 3,
+   "31 miner": 2,
+   "32 transport miner": 2,
+   "36 innkeeper": 3
+  },
+  "code_overrides": "outside GM_SOLITARY: brewer, quarry mason, ox, iron fetcher 1; fletcher, poleturner, smith 2; quarry worker always 1 (3 while carrying); innkeeper always 3",
+  "ticks_per_tile_plain": "8 * (speed + 1): speed 1 -> 16, 2 -> 24, 3 -> 32",
+  "check": "apple farmer speed 1 -> 16 ticks/tile = measured 30.11.; woodcutter speed 2 -> 24, 30.11. journal positions moved about 8-9 tiles per 200 ticks"
+ },
+ "unit_animation_frames": {
+  "source": "DAT_UnitPropertiesDefinedData.ANIM_Frames_Shared_UnitClimbingUp.*",
+  "ticks_per_frame": "animationSpeed + 1 = 3 where the code sets animationSpeed 2",
+  "values": {
+   "woodcutter fell (field213)": 20,
+   "woodcutter chop first pass (field214)": 20,
+   "woodcutter chop passes 2-4 (field215)": 15,
+   "wheat idle (field252/253)": [
+    144,
+    52
+   ],
+   "wheat hoe (field254)": 16,
+   "wheat cut (field255)": 16,
+   "hops idle (field256/257)": [
+    144,
+    52
+   ],
+   "hops plant (field258)": 32,
+   "hops pick (field259)": 32,
+   "apple pick (field261)": 24,
+   "apple idle (DAT_AnimationAppleFarm)": 132
+  },
+  "check": "apple pick 24 frames x 3 = 72 ticks vs 75 measured (median, 30.11.); apple idle 132 x 3 = 396 vs 395 measured"
+ },
+ "building_animation_frames": {
+  "source": "DAT_BuildingDefinedData.*",
+  "advance": "animationIndex += animationIncrement every animAdvanceThrottles[type] building updates (updateBuildings 0x00422E20, DAT_BuildingDefinedData.animAdvanceThrottles @0x3de4): hut 4, fletcher 4, smith 4, poleturner 3, armourer 4, bakery 4, brewery 4, inn 6, market 10, iron mine 40; mill, quarry and iron mine machines use their own counters",
+  "values": {
+   "woodcutter hut saw (field54)": 96,
+   "fletcher bow solitary (field43 + field0)": [
+    297,
+    33
+   ],
+   "fletcher bow other (FletcherWorkshopAnimationCycle)": 144,
+   "fletcher crossbow solitary (field45 + field47)": [
+    382,
+    33
+   ],
+   "fletcher crossbow other (field46)": 127,
+   "poleturner spear solitary (field78 + field80)": [
+    137,
+    26
+   ],
+   "poleturner spear other (field79 + field80)": [
+    71,
+    26
+   ],
+   "poleturner pike (field74, field75 x2 or field76 x2 other, field77)": [
+    80,
+    198,
+    33,
+    35
+   ],
+   "bakery (field55 + field56)": [
+    392,
+    16
+   ],
+   "brewery stages 0..7 (field57, 60, 58, 60, 58, 60, 61, 59)": [
+    416,
+    32,
+    40,
+    32,
+    40,
+    32,
+    32,
+    44
+   ],
+   "mill grind (field137)": 135,
+   "mill pause (field134/135)": [
+    15,
+    15
+   ],
+   "quarry mason cut, +1 stone (field115)": 161,
+   "iron mine A0..A6 (field119, 121, 120, 122, -, 123, 124)": [
+    80,
+    464,
+    76,
+    106,
+    1,
+    98,
+    182
+   ],
+   "iron mine C (125, 126)": [
+    23,
+    11
+   ],
+   "iron mine B (127, 128, 129)": [
+    53,
+    448,
+    28
+   ],
+   "iron mine pour, +1 iron (field130)": 82
+  }
+ },
+ "worker_type_for_building": {
+  "source": "DAT_WorkerTypeForBuildingType @005b7be0 int32[], index = BuildingType",
+  "values": {
+   "3 woodcutter hut": 3,
+   "4 ox tether": "8 quarry worker",
+   "5 iron mine": "31 miner (+32 transport miner by code)",
+   "6 pitch": 10,
+   "7 hunter": 6,
+   "12 fletcher": 4,
+   "13 blacksmith": 19,
+   "14 poleturner": 18,
+   "15 armourer": 20,
+   "16 tanner": 21,
+   "17 bakery": 16,
+   "18 brewery": 17,
+   "20 quarry": "7 mason x3",
+   "22 inn": 36,
+   "23 apothecary": 34,
+   "27 well": 53,
+   "30 wheat": 11,
+   "31 hops": 12,
+   "32 apple": 13,
+   "33 dairy": 14,
+   "34 mill": "15 miller x3",
+   "36-38 church": 33
+  }
+ },
+ "worker_priority": {
+  "source": "DAT_BuildingPrioritiesWhenNoFire @005b7b60 int16[], earlier = gets workers first (after equal waiting time)",
+  "no_fire": [
+   32,
+   7,
+   33,
+   30,
+   17,
+   34,
+   3,
+   20,
+   4,
+   5,
+   6,
+   12,
+   13,
+   14,
+   15,
+   16,
+   70,
+   27,
+   31,
+   18,
+   22
+  ],
+  "no_fire_names": [
+   "apple",
+   "hunter",
+   "dairy",
+   "wheat",
+   "bakery",
+   "mill",
+   "woodcutter",
+   "quarry",
+   "ox tether",
+   "iron mine",
+   "pitch",
+   "fletcher",
+   "blacksmith",
+   "poleturner",
+   "armourer",
+   "tanner",
+   "water pot",
+   "well",
+   "hops",
+   "brewery",
+   "inn"
+  ],
+  "fire": "water pot, well first, then the same order (DAT_BuildingPrioritiesWhenFire @005b7ba0)"
+ },
+ "trees": {
+  "source": "DAT_OrganismDefinedData.DAT_TreeRelated1/2 [treeType][stage] (setTreeStageRelatedValues 0x004F2020)",
+  "logs_per_tree_by_stage_0_6": [
+   0,
+   1,
+   2,
+   4,
+   9,
+   9,
+   0
+  ],
+  "fell_hits_by_stage_0_6": [
+   0,
+   2,
+   3,
+   4,
+   5,
+   5,
+   0
+  ],
+  "rule": "damageTreeAndTriggerDeathIfDepleted -1 per fell pass (W:3422), falls at 0; advanceTreeDecayState -1 log per 4 chop passes, tree gone at 0"
+ },
+ "growth": {
+  "source": "growWheat 0x0040CC30, growHops 0x0040EBF0 (real decompile, 01.12.)",
+  "wheat": "36 tiles; per grow call tile 2..102 +1; job: >=4 sheaf tiles(121) -> 8, >=12 ripe(11..100) or ripe+cut(120) -> 6, sheaf -> 8, empty/120/102/103-119 -> 3, else seeded -> 5 else 2; grow every 151st farm update",
+  "hops": "24 tiles; tile >=2: 85+ -> 0, 32..79 -> 0, else +1; ripe 14..27; >=6 ripe or ripe+picked(>80) -> 5 pick, empty(<2) -> 3 plant, else 2; grow every 401st farm update",
+  "check": "matches the reconstructed source the farmer helper read (S50/S51)"
+ },
+ "liga_runtime_patches": {
+  "source": "rebalancer-1.1.3 init.lua + liga_ai.json (Mod-KI-Team-Liga-2.0.2), patch sites located in the Liga exe 01.12.",
+  "productivity": "fear -5..+5 -> 180,164,148,132,116,100,92,84,76,68,60 written into updateFearFactorProductivity (patch at 0x458ECD)",
+  "resting_factor": "2: SetRestingForUnit idle += 2 instead of 1 (patch at 0x549B3A) -> breaks end in half the ticks",
+  "coverage": "4: fear-factor building coverage rewritten (dec, sar 4, inc)",
+  "popularity_table": "-175..175 per fear level",
+  "unit_speed": "speedLevel only for Priest and Pitch worker (1) - no production worker changed",
+  "ucp2_legacy": "o_fix_fletcher_bug: fletcher goes to the wood store (state 1) after unloading instead of home (3); o_xtreme: only the Extreme mana bar UI; fix_apple_orchard_build_size: build size only",
+  "exe_identity": "all 729 non-zero data fields of the dump found byte-identical in the Liga 'Stronghold Crusader.exe' and 'Stronghold_Crusader_Extreme.exe' (exe_compare 01.12.)"
+ }
+}

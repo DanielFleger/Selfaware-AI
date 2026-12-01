@@ -1,0 +1,15 @@
+0040cc30 _HoldStrong::Map::Buildings::BuildingsState::growWheat
+0040ebf0 _HoldStrong::Map::Buildings::BuildingsState::growHops
+0040f360 _HoldStrong::Map::Buildings::BuildingsState::updateBuildingSignpostCounter
+00417740 _HoldStrong::Global::UpdateBuildingShared2
+004180e0 _HoldStrong::Global::UpdateBuildingShared1
+00422e20 _HoldStrong::Map::Buildings::BuildingsState::updateBuildings
+004e3870 _HoldStrong::Rendering::ViewportRenderState::renderBuildingAnimation
+004f1860 _HoldStrong::AI::AIVState::updateBuildingsStateAndUpdateAIBuildingDecisions
+004f3010 _HoldStrong::Map::LandscapeState::damageTreeAndTriggerDeathIfDepleted
+004f3080 _HoldStrong::Map::LandscapeState::advanceTreeDecayState
+004f3730 _HoldStrong::Map::LandscapeState::updateWind
+004f3960 _HoldStrong::Map::LandscapeState::updateTreeStage
+004f3b90 _HoldStrong::Map::LandscapeState::findTree
+004f3d60 _HoldStrong::Map::LandscapeState::updateTrees
+00515da0 _HoldStrong::Map::TileMapState::placeTree

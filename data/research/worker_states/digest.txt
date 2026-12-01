@@ -1,0 +1,1559 @@
+##### UpdatePeasant @ 0053eaa0
+  -- state 0
+     piVar1 = &DAT_GameState.playerDataArray[playerID].availablePeasantsAtFire;
+     DAT_UnitsState.units[uVar10].state.generic = US_JESTER_ROAM_TO;
+     iVar7 = Game::GameStateStructures::moveUnitAroundCampfire
+     (&DAT_GameState,uVar10, DAT_GameState.playerDataArray[playerID].availablePeasantsOrHousedPeasants);
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].logicalState = ULS_REMOVE;
+     iVar7 = Game::GameStateStructures::moveUnitAroundCampfire
+     (&DAT_GameState,DAT_CurrentUnitSlotID, DAT_GameState.playerDataArray[playerID].availablePeasantsOrHousedPeasants);
+     if (0 < iVar7) {
+     (short)DAT_GameState.playerDataArray[playerID].availablePeasantsOrHousedPeasants;
+     Map::Units::UnitsState::setDestinationForUnit
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_LOOK_AROUNDUnk;
+     DAT_UnitsState.units[uVar10].state.generic = US_STAND_UPUnk;
+  -- state 4
+     DAT_UnitsState.units[uVar10].state.generic = US_AIM_WEAPONUnk;
+  -- state 5
+     if (iVar11 < 1) {
+     DAT_UnitsState.units[uVar10].state.generic = US_DETERMINE_NEXT_STATEUnk;
+     if ((int)uVar9 < 0) {
+     if ((int)uVar9 < 0) {
+     if ((int)uVar9 < 0) {
+     DAT_UnitsState.units[uVar10].state.generic = US_DETERMINE_NEXT_STATEUnk;
+  -- state 101
+     if (0x46 < DAT_UnitsState.units[uVar10].moveInstructionSpeedDelayTracker) {
+  -- state 108
+  -- state 109
+     if ((char)*pbVar2 < '\0') {
+     else if ('\x1f' < (char)DAT_UnitsState.units[uVar10].disappearFadeAlphaCountdown) {
+     if (('\0' < (char)DAT_UnitsState.units[uVar10].engineerManningSiegeStateRef_checkType) &&
+     if (DAT_UnitsState.units[uVar10].updateTickTracker < 0x21) {
+     if ((char)bVar4 < '\0') {
+     Map::Buildings::BuildingsState::prepareCampgroundCoords(&DAT_BuildingsState,playerID);
+     Map::Units::UnitsState::setDestinationForUnit
+     if ((char)bVar4 < '\x01') {
+     DAT_UnitsState.units[uVar10].logicalState = ULS_TRANSITIONING;
+  -- state 110
+     if (' ' < (char)DAT_UnitsState.units[uVar10].disappearFadeAlphaCountdown) {
+     if (DAT_UnitsState.units[uVar10].updateTickTracker < 0x21) {
+     DAT_UnitsState.units[uVar10].logicalState = ULS_REMOVE;
+  -- state 111
+     if (iVar7 < 1) {
+     DAT_UnitsState.units[uVar10].state.generic = US_DISAPPEAR;
+     DAT_UnitsState.units[uVar10].state.generic = US_DISAPPEAR;
+  -- state 113
+     if (iVar7 < 1) {
+     DAT_UnitsState.units[uVar10].state.generic = US_DISAPPEAR;
+     sVar6 = (short)((uint6)uVar14 >> 0x20);
+     if (iVar7 < 1) {
+     DAT_UnitsState.units[uVar10].state.generic = US_DISAPPEAR;
+     piVar1 = &DAT_GameState.playerDataArray[playerID].idlePeasantsCount;
+     piVar1 = &DAT_GameState.playerDataArray[playerID].availablePeasantsAtFire;
+     iVar7 = DAT_GameState.playerDataArray[playerID].availablePeasantsOrHousedPeasants;
+     iVar7 = Game::GameStateStructures::moveUnitAroundCampfire(&DAT_GameState,uVar10,iVar7);
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].logicalState = ULS_REMOVE;
+     (short)DAT_GameState.playerDataArray[playerID].availablePeasantsOrHousedPeasants;
+     Map::Units::UnitsState::setDestinationForUnit
+     piVar1 = &DAT_GameState.playerDataArray[playerID].idlePeasantsCount;
+     piVar1 = &DAT_GameState.playerDataArray[playerID].availablePeasantsAtFire;
+     if (0 < iVar12) {
+     if (0 < iVar12) {
+     if (0 < iVar12) {
+     if (0 < iVar12) goto LAB_0053f484;
+     if (0 < iVar12) goto LAB_0053f4d3;
+     if (0 < iVar12) goto LAB_0053f435;
+     if (0 < iVar12) goto LAB_0053f484;
+     if (0 < iVar12) goto LAB_0053f4d3;
+     if (0 < iVar12) {
+     if (0 < iVar12) {
+     if (0 < iVar12) {
+     if (0 < iVar12) goto LAB_0053f60a;
+     if (3 < iVar11) {
+     if (iVar12 < 1) {
+     if (3 < iVar11) {
+     if (0 < iVar12) {
+     else if (DAT_UnitsState.units[uVar10].animationCycleNumber < 0x11) goto LAB_0053f71c;
+     DAT_UnitsState.units[uVar10].state.generic = US_DETERMINE_NEXT_STATEUnk;
+     DAT_GameState.playerDataArray[playerID].availablePeasantsOrHousedPeasants) {
+     DAT_UnitsState.units[uVar10].state.generic = US_DETERMINE_NEXT_STATEUnk;
+     DAT_UnitsState.units[uVar10].state.generic = US_DISAPPEAR;
+##### UpdateOx @ 0053f940
+  -- state 0
+     if (DAT_UnitsState.units[uVar9].resourceToDeposit < 8) {
+     DAT_UnitsState.units[uVar9].state.generic = 3;
+     iVar11 = Map::Buildings::BuildingsState::getBuildingThatCanStoreThisResource
+     BVar12 = Map::Units::UnitsState::setDestinationForUnit
+     DAT_UnitsState.units[uVar9].state.generic = 3;
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_IDLEUnk;
+  -- state 1
+     DAT_UnitsState.units[uVar9].state.generic = 2;
+  -- state 2
+     if (DAT_UnitsState.units[uVar9].resourceToDeposit < 1) {
+     iVar11 = Map::Units::UnitsState::setWorkplaceBuildingEntryAsTarget
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].logicalState = ULS_REMOVE;
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = 3;
+     iVar11 = Map::Buildings::BuildingsState::canBuildingStoreTheAmount
+     Map::Buildings::BuildingsState::addResourceToStockpile
+     iVar11 = Map::Buildings::BuildingsState::getBuildingThatCanStoreThisResource
+     BVar12 = Map::Units::UnitsState::setDestinationForUnit
+  -- state 3
+     BVar12 = Map::Units::UnitsState::setDestinationForUnit
+     DNE_OX_SPECIFIC_COUNTDOWN;
+     else if (1 < (short)DVar8) {
+     *(undefined2 *)((int)DAT_UnitsState.units[0].manningEngineerRef + iVar13 + -0x54) = 4;
+  -- state 4
+     if (iVar11 < 1) {
+     if (DAT_UnitsState.units[uVar9].resourceToDeposit < 8) {
+     DAT_UnitsState.units[uVar9].state.generic = US_DETERMINE_NEXT_STATEUnk;
+     DAT_UnitsState.units[uVar9].state.generic = US_DETERMINE_NEXT_STATEUnk;
+  -- state 108
+     if ((short)((uint6)uVar16 >> 0x20) == 0x6e) {
+     if (' ' < (char)DAT_UnitsState.units[uVar9].disappearFadeAlphaCountdown) {
+     if (0x20 < DAT_UnitsState.units[uVar9].updateTickTracker) {
+     DAT_UnitsState.units[uVar9].logicalState = ULS_REMOVE;
+     DAT_UnitsState.units[uVar9].state.generic = US_DETERMINE_NEXT_STATEUnk;
+     (&DAT_SFXState,(int)DAT_UnitsState.units[uVar9].x, (int)DAT_UnitsState.units[uVar9].y,FX_OX_DIE);
+     if (iVar11 < 1) {
+     DAT_UnitsState.units[uVar14].state.generic = US_DISAPPEAR;
+##### UpdateMiner @ 005401d0
+  -- state 0
+     DAT_UnitsState.units[unitID].state.generic = 2;
+     Map::Units::UnitsState::setDestinationForUnit
+     if ((char)*pbVar1 < '\0') {
+  -- state 1
+  -- state 2
+     DAT_UnitsState.units[unitID].state.generic = US_IDLEUnk;
+  -- state 108
+  -- state 110
+     if (' ' < (char)DAT_UnitsState.units[unitID].disappearFadeAlphaCountdown) {
+     if (DAT_UnitsState.units[unitID].updateTickTracker < 0x21) {
+     DAT_UnitsState.units[unitID].logicalState = ULS_REMOVE;
+  -- state 111
+     if (iVar5 < 1) {
+     iVar7 = (int)((ulonglong)uVar9 >> 0x20);
+     UVar6 = (UnitStateShort)((ulonglong)uVar9 >> 0x20);
+     DAT_UnitsState.units[unitID].state.generic = UVar6;
+     if (iVar5 <= iVar7) {
+     DAT_UnitsState.units[unitID].state.generic = US_DISAPPEAR;
+##### UpdateInnkeeper @ 00540ec0
+  -- state 0
+     DAT_UnitsState.units[uVar7].state.generic = US_RELOAD_WEAPONUnk;
+     Map::Units::UnitsState::setDestinationForUnit
+     if (-1 < (char)*pbVar1) {
+  -- state 2
+     flagonsOfAleOrCheeseOrReleaseDogs < 0xc9) {
+     iVar8 = Map::Buildings::BuildingsState::getBuildingResourceAmountByUid
+     if (iVar8 < 1) {
+     Map::Units::UnitsState::setDestinationForUnit
+     iVar8 = Map::Units::UnitsState::setWorkplaceBuildingEntryAsTarget
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_RELOAD_WEAPONUnk;
+     Map::Units::UnitsState::setDestinationForUnit
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].logicalState = ULS_REMOVE;
+     iVar8 = Map::Units::UnitsState::setWorkplaceBuildingEntryAsTarget(&DAT_UnitsState,uVar7,1);
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].logicalState = ULS_REMOVE;
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = 3;
+     BVar10 = Map::Units::UnitsState::setDestinationForUnit
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_DISAPPEAR;
+     Map::Buildings::BuildingsState::addResourceToStockpile
+  -- state 3
+     flagonsOfAleOrCheeseOrReleaseDogs < 0x97) {
+     DAT_UnitsState.units[uVar7].state.generic = US_AIM_WEAPONUnk;
+     if (399 < DAT_BuildingsState.buildings[sVar5].flagonsOfAleOrCheeseOrReleaseDogs) {
+     Map::Units::UnitsState::setDestinationForUnit
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = 2;
+  -- state 4
+     DAT_UnitsState.units[uVar7].state.generic = US_IDLEUnk;
+  -- state 5
+     if (sVar5 < 1) {
+     DAT_UnitsState.units[uVar7].state.generic = US_IDLEUnk;
+     if (399 < sVar5) {
+  -- state 108
+  -- state 110
+     if (' ' < (char)DAT_UnitsState.units[uVar7].disappearFadeAlphaCountdown) {
+     if (DAT_UnitsState.units[uVar7].updateTickTracker < 0x21) {
+     DAT_UnitsState.units[uVar7].logicalState = ULS_REMOVE;
+  -- state 111
+     if (iVar8 < 1) {
+  -- state 113
+     if (iVar8 < 1) {
+     DAT_UnitsState.units[uVar7].state.generic = US_IDLEUnk;
+     DAT_UnitsState.units[uVar7].animationSpeed = (int)((ulonglong)uVar12 >> 0x20);
+     if (iVar8 < 1) {
+     DAT_UnitsState.units[uVar7].state.generic = US_DISAPPEAR;
+     if (iVar8 < 1) {
+     if (3 < DAT_UnitsState.units[uVar7].substate) {
+     BVar10 = Map::Units::UnitsState::setDestinationForUnit
+     DAT_UnitsState.units[uVar7].state.generic = 2;
+##### UpdateWoodcutter @ 0054c710
+  -- state 0
+     if (-1 < (char)*pbVar1) {
+     DAT_UnitsState.units[uVar11].state.generic = US_STAND_UPUnk|US_IDLEUnk;
+     if (DAT_UnitsState.units[uVar11].animationCycleNumber < 10) {
+     iVar14 = Map::Buildings::BuildingsState::getBuildingResourceAmountByUid
+     if (2 < iVar14) {
+     DAT_UnitsState.units[uVar11].state.generic = US_FIRE_WEAPONUnk;
+     iVar14 = Map::LandscapeState::findTree
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = 10;
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_IDLEUnk;
+     BVar8 = Map::Units::UnitsState::setDestinationForUnit
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = 10;
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_IDLEUnk;
+     return CONCAT22((short)((uint)iVar14 >> 0x10),sVar13);
+  -- state 1
+     BVar8 = Map::LandscapeState::isTreeAliveAndMatchingUID
+     BVar8 = Map::LandscapeState::isTreeAdult
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_DETERMINE_NEXT_STATEUnk;
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = 3;
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = 2;
+     findNeighbourTileThatCanServeAsClimbPointClosestToXY
+     BVar8 = Map::Units::UnitsState::setDestinationForUnit
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_IDLEUnk;
+     *(undefined2 *)((int)DAT_UnitsState.units[0].manningEngineerRef + iVar16 + -0x54) = 9;
+  -- state 2
+     if (7 < iVar14) {
+     if (iVar14 < 1) {
+     uVar11 = Map::LandscapeState::isTreeAliveAndMatchingUID
+     BVar8 = Map::LandscapeState::isTreeAdult
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_DETERMINE_NEXT_STATEUnk;
+     if (DAT_LandscapeState.trees[iVar15].stage < 2) {
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = 3;
+  -- state 3
+     if (0 < iVar14) {
+     BVar8 = Map::LandscapeState::isTreeAdult
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_DETERMINE_NEXT_STATEUnk;
+     if (*(int *)&DAT_UnitsState.units[uVar11].field_0x4c < 4) {
+     iVar14 = Map::Units::UnitsState::setWorkplaceBuildingEntryAsTarget
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].logicalState = ULS_REMOVE;
+     BVar8 = Map::Units::UnitsState::setDestinationForUnit
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_RELOAD_WEAPONUnk;
+  -- state 4
+     DAT_UnitsState.units[uVar11].state.generic = US_DETERMINE_NEXT_STATEUnk;
+     Map::Buildings::BuildingsState::addResourceToStockpile
+  -- state 5
+     iVar14 = Map::Buildings::BuildingsState::updateBuildingSignpostCounter
+     Map::Buildings::BuildingsState::addResourceToStockpile
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_FIRE_WEAPONUnk;
+  -- state 6
+     if (DAT_UnitsState.units[uVar11].updateTickTracker < 0x30) {
+     BVar8 = Map::Buildings::BuildingsState::updateBuildingSignpostCounter
+     iVar15 = Map::Buildings::BuildingsState::getBuildingResourceAmountByUid
+     if (iVar15 < 1) {
+     Map::Buildings::BuildingsState::addResourceToStockpile
+     Map::Buildings::BuildingsState::updateBuildingSignpostCounter
+     DAT_UnitsState.units[uVar11].state.generic = US_LOOK_AROUNDUnk;
+     Map::Buildings::BuildingsState::addResourceToStockpile
+     Map::Buildings::BuildingsState::updateBuildingSignpostCounter
+     DAT_UnitsState.units[uVar11].state.generic = US_AIM_WEAPONUnk;
+  -- state 7
+     if ((short)uVar12 < 0x15) {
+     iVar14 = Map::Buildings::BuildingsState::getBuildingThatCanStoreThisResource
+     PlayStockpileIsFullWarning();
+     BVar8 = Map::Units::UnitsState::setDestinationForUnit
+     DAT_UnitsState.units[uVar11].state.generic = US_STAND_UPUnk;
+     BVar8 = ComputeGoodsProduced(uVar11,0xc,TRUE);
+  -- state 8
+     if ((short)uVar12 < 5) {
+     iVar14 = Map::Buildings::BuildingsState::canBuildingStoreTheAmount
+     iVar14 = Map::Buildings::BuildingsState::getBuildingThatCanStoreThisResource
+     BVar8 = Map::Units::UnitsState::setDestinationForUnit
+     Map::Buildings::BuildingsState::addResourceToStockpile
+     if (0 < DAT_UnitsState.units[uVar11].resourceToDeposit) {
+     iVar14 = Map::Units::UnitsState::setWorkplaceBuildingEntryAsTarget(&DAT_UnitsState,uVar11,1);
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].logicalState = ULS_REMOVE;
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_STAND_UPUnk|US_IDLEUnk;
+  -- state 9
+     BVar8 = ConsiderTakingABreakUnk(uVar11);
+     BVar8 = Map::Units::UnitsState::setDestinationForUnit
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_DISAPPEAR;
+     *(undefined2 *)((int)DAT_UnitsState.units[0].manningEngineerRef + iVar16 + -0x54) = 10;
+  -- state 108
+  -- state 111
+     if ((int)BVar8 < 1) {
+     DAT_UnitsState.units[uVar11].state.generic = US_DISAPPEAR;
+     DAT_UnitsState.units[uVar11].state.generic = US_DISAPPEAR;
+     sVar13 = (short)((uint6)uVar18 >> 0x20);
+     DAT_UnitsState.units[uVar11].state.generic = US_DETERMINE_NEXT_STATEUnk;
+     if (' ' < (char)DAT_UnitsState.units[uVar11].disappearFadeAlphaCountdown) {
+     if (0x20 < (short)uVar12) {
+     DAT_UnitsState.units[uVar11].logicalState = ULS_REMOVE;
+     if ((int)BVar8 < 1) {
+     if ((int)BVar8 < 1) {
+     DAT_UnitsState.units[uVar11].state.generic = US_DISAPPEAR;
+     DAT_UnitsState.units[uVar11].state.generic = US_DISAPPEAR;
+     if (iVar14 < 1) {
+     if (6 < (short)uVar12) {
+     DAT_UnitsState.units[uVar11].state.generic = US_DETERMINE_NEXT_STATEUnk;
+  -- state 121
+     BVar8 = SetRestingForUnit(uVar11);
+##### UpdateFletcher @ 0054d8f0
+  -- state 0
+     if (-1 < (char)*pbVar1) {
+     DAT_UnitsState.units[uVar9].state.generic = 3;
+     BVar8 = Map::Units::UnitsState::setDestinationForUnit
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_STAND_UPUnk;
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_IDLEUnk;
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = (UnitStateShort)iVar11;
+  -- state 1
+     (0 < DAT_BuildingsState.buildings[iVar7].resourceWood)) {
+     Map::Buildings::BuildingsState::addResourceToStockpile
+     iVar11 = Map::Units::UnitsState::setWorkplaceBuildingEntryAsTarget(&DAT_UnitsState,uVar9,1);
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = 2;
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].logicalState = ULS_REMOVE;
+     iVar11 = Map::Units::UnitsState::setWorkplaceBuildingEntryAsTarget
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].logicalState = ULS_REMOVE;
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = 3;
+     BVar8 = Map::Units::UnitsState::setDestinationForUnit
+  -- state 2
+     BVar8 = Map::Units::UnitsState::setDestinationForUnit
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_DISAPPEAR;
+     Map::Buildings::BuildingsState::addResourceToStockpile
+     if ((int)(char)DAT_UnitsState.units[uVar9].poleturner_spearOrPike <=
+     DAT_UnitsState.units[uVar9].state.generic = US_AIM_WEAPONUnk;
+  -- state 3
+     BVar8 = Map::Units::UnitsState::setDestinationForUnit
+     else if (1 < (short)DVar6) {
+     *(undefined2 *)((int)DAT_UnitsState.units[0].manningEngineerRef + iVar12 + -0x54) = 0;
+  -- state 4
+     iVar11 = Map::Buildings::BuildingsState::updateBuildingSignpostCounter
+     Map::Buildings::BuildingsState::updateBuildingSignpostCounter
+     DAT_UnitsState.units[uVar9].state.generic = US_FIRE_WEAPONUnk;
+     iVar11 = ComputeGoodsProduced(uVar9,1,TRUE);
+  -- state 5
+     if (DAT_UnitsState.units[uVar9].updateTickTracker < 0x1e) {
+     Map::Buildings::BuildingsState::updateBuildingSignpostCounter
+     iVar11 = Map::Buildings::BuildingsState::getBuildingResourceAmountByUid
+     if (iVar11 < 1) {
+     DAT_UnitsState.units[uVar9].state.generic = US_DETERMINE_NEXT_STATEUnk;
+     Map::Buildings::BuildingsState::updateBuildingSignpostCounter(&DAT_BuildingsState,iVar12,2);
+     DAT_UnitsState.units[uVar9].state.generic = US_RELOAD_WEAPONUnk;
+  -- state 6
+     if (DAT_UnitsState.units[uVar9].updateTickTracker < 0xb) {
+     BVar8 = Map::Units::UnitsState::setDestinationForUnit
+     DAT_UnitsState.units[uVar10].state.generic = US_LOOK_AROUNDUnk;
+  -- state 7
+     if (DAT_UnitsState.units[uVar9].updateTickTracker < 5) {
+     Map::Units::UnitsState::setDestinationForUnit
+     Map::Buildings::BuildingsState::addResourceToStockpile
+     if (0 < DAT_UnitsState.units[uVar9].resourceToDeposit) {
+     BVar8 = ConsiderHavingABreakNowUnk(uVar9,3);
+     BVar8 = Map::Units::UnitsState::setDestinationForUnit
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_IDLEUnk;
+     iVar11 = Map::Units::UnitsState::setWorkplaceBuildingEntryAsTarget
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = 3;
+  -- state 108
+  -- state 111
+     if (iVar11 < 1) {
+     DAT_UnitsState.units[uVar9].state.generic = US_DISAPPEAR;
+     if ((short)((uint6)uVar14 >> 0x20) != 0x6e) {
+     DAT_UnitsState.units[uVar9].state.generic = US_DETERMINE_NEXT_STATEUnk;
+     if (' ' < (char)DAT_UnitsState.units[uVar9].disappearFadeAlphaCountdown) {
+     if ((0x20 < DAT_UnitsState.units[uVar9].updateTickTracker) &&
+     (DAT_UnitsState.units[uVar9].logicalState = ULS_REMOVE, DAT_UnitsState.units[uVar9].killedFlagUnk == 0)) {
+     if (iVar11 < 1) {
+     DAT_UnitsState.units[uVar9].state.generic = US_DISAPPEAR;
+     DAT_UnitsState.units[uVar9].state.generic = US_DISAPPEAR;
+     if (iVar7 < 1) {
+     *(undefined2 *)((int)DAT_UnitsState.units[0].manningEngineerRef + iVar12 + -0x54) = 0;
+  -- state 121
+     SetRestingForUnit(uVar9);
+##### UpdateHunter @ 0054f860
+  -- state 0
+     if (-1 < (char)*pbVar1) {
+     DAT_UnitsState.units[uVar10].state.generic = US_FIRE_WEAPONUnk;
+     BVar6 = Map::Units::UnitsState::setDestinationForUnit
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_IDLEUnk;
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_LOOK_AROUNDUnk;
+     if (DAT_UnitsState.units[DAT_CurrentUnitSlotID].closestEnemyMicroDistance < 0x191) {
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_STAND_UPUnk|US_IDLEUnk;
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_STAND_UPUnk;
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_LOOK_AROUNDUnk;
+     DAT_UnitsState.units[uVar10].state.generic = US_RELOAD_WEAPONUnk;
+     Map::Buildings::BuildingsState::addResourceToStockpile
+  -- state 1
+     (&DAT_DirectionAlgorithmState, (int)DAT_UnitsState.units[DAT_CurrentUnitSlotID].microXPosition, (int)DAT_UnitsState.units[DAT_CurrentUnitSlotID].microYPosition, (int)DAT_UnitsState.units[sVar8].microXPosition, (int)DAT_UnitsState.units[sVar8].microYPosition);
+     if (0x14 < DAT_DirectionAlgorithmState.distanceHigh) {
+     if ((0x1e < iVar9) &&
+     DAT_UnitsState.units[uVar10].state.generic = US_DETERMINE_NEXT_STATEUnk;
+     if (0x28 < iVar9) {
+     if (0x24 < iVar9) {
+     if (0x22 < iVar9) {
+     if (0x20 < iVar9) {
+     if (0x1e < iVar9) {
+     if (0x1c < iVar9) {
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_STAND_UPUnk|US_IDLEUnk;
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_DETERMINE_NEXT_STATEUnk;
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_FIRE_WEAPONUnk;
+  -- state 2
+     DAT_UnitsState.units[uVar10].state.generic = US_JESTER_ROAM_TO;
+  -- state 3
+     iVar9 = Map::Buildings::BuildingsState::updateBuildingSignpostCounter
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_JESTER_ROAM_TO;
+  -- state 4
+     if (DAT_UnitsState.units[uVar10].updateTickTracker < 0x15) {
+     iVar9 = Map::Buildings::BuildingsState::getBuildingThatCanStoreThisResource
+     BVar6 = Map::Units::UnitsState::setDestinationForUnit
+     DAT_UnitsState.units[uVar10].state.generic = US_AIM_WEAPONUnk;
+     iVar9 = ComputeGoodsProduced(uVar10,6,TRUE);
+  -- state 5
+     if (DAT_UnitsState.units[uVar10].updateTickTracker < 5) {
+     iVar9 = Map::Buildings::BuildingsState::getBuildingThatCanStoreThisResource
+     Map::Units::UnitsState::setDestinationForUnit
+     Map::Buildings::BuildingsState::addResourceToStockpile
+     if (0 < DAT_UnitsState.units[uVar10].resourceToDeposit) {
+     iVar9 = Map::Units::UnitsState::setWorkplaceBuildingEntryAsTarget(&DAT_UnitsState,uVar10,1);
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_FIRE_WEAPONUnk;
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].logicalState = ULS_REMOVE;
+  -- state 6
+     BVar6 = ConsiderTakingABreakUnk(uVar10);
+     BVar6 = Map::Units::UnitsState::setDestinationForUnit
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_DISAPPEAR;
+     DAT_UnitsState.units[uVar10].state.generic = US_DETERMINE_NEXT_STATEUnk;
+  -- state 7
+     if (iVar9 < 1) {
+     if (1 < DAT_UnitsState.units[uVar10].substate) {
+     DAT_UnitsState.units[uVar10].state.generic = US_DETERMINE_NEXT_STATEUnk;
+  -- state 9
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = 10;
+  -- state 10
+     if (0 < iVar9) {
+     if ((iVar9 < 1) ||
+     (&DAT_EntityState,(int)DAT_UnitsState.units[uVar10].microXPosition, (int)DAT_UnitsState.units[uVar10].microYPosition, DAT_UnitsState.units[uVar10].buildingHeight + 0x1e +
+     (int)DAT_UnitsState.units[uVar10].terrainOrClimbHeight, (int)DAT_UnitsState.units[iVar9].microXPosition, (int)DAT_UnitsState.units[iVar9].microYPosition, DAT_UnitsState.units[iVar9].buildingHeight + 0x1a +
+     (int)DAT_UnitsState.units[iVar9].terrainOrClimbHeight), uVar10 = DAT_CurrentUnitSlotID, iVar7 < 1 ||
+     )) || (DAT_UnitsState.units[iVar9].logicalState != ULS_NORMAL)))) {
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_DETERMINE_NEXT_STATEUnk;
+     if (0 < DAT_UnitsState.units[uVar10].animationFrame) {
+     DAT_UnitsState.units[uVar10].state.generic = US_SIT_DOWNUnk;
+     Map::Units::UnitsState::setDestinationForUnit
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_DETERMINE_NEXT_STATEUnk;
+  -- state 11
+     Map::Units::UnitsState::setDestinationForUnit
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = 2;
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_DETERMINE_NEXT_STATEUnk;
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_FIRE_WEAPONUnk;
+  -- state 106
+     if (iVar9 < 1) {
+  -- state 108
+  -- state 111
+     if (iVar9 < 1) {
+     DAT_UnitsState.units[uVar10].state.generic = US_DISAPPEAR;
+  -- state 113
+     if (iVar9 < 1) {
+     DAT_UnitsState.units[uVar10].state.generic = US_DISAPPEAR;
+     sVar8 = (short)((uint6)uVar12 >> 0x20);
+     if ((char)*pbVar1 < '\0') {
+     else if ('\x1f' < (char)DAT_UnitsState.units[uVar10].disappearFadeAlphaCountdown) {
+     if (DAT_UnitsState.units[uVar10].updateTickTracker < 0x11) {
+     if ('\0' < (char)DAT_UnitsState.units[uVar10].engineerManningSiegeStateRef_checkType) {
+     Map::Buildings::BuildingsState::setBuildingToAppleFarm
+     Map::Buildings::BuildingsState::updateBuildingSignpostCounter
+     DAT_UnitsState.units[uVar10].state.generic = US_DETERMINE_NEXT_STATEUnk;
+     if (' ' < (char)DAT_UnitsState.units[uVar10].disappearFadeAlphaCountdown) {
+     if (DAT_UnitsState.units[uVar10].updateTickTracker < 0x21) {
+     DAT_UnitsState.units[uVar10].logicalState = ULS_REMOVE;
+     if (iVar9 < 1) {
+     DAT_UnitsState.units[uVar10].state.generic = US_DISAPPEAR;
+     DAT_UnitsState.units[uVar10].state.generic = US_DISAPPEAR;
+     if (1 < DAT_UnitsState.units[uVar10].substate) {
+     if (iVar9 < 1) {
+     if (0 < iVar9) {
+     if (1 < DAT_UnitsState.units[uVar10].substate) {
+     DAT_UnitsState.units[uVar10].state.generic = US_DETERMINE_NEXT_STATEUnk;
+  -- state 121
+     SetRestingForUnit(uVar10);
+##### UpdateQuarryMason @ 00550a50
+  -- state 0
+     DAT_UnitsState.units[unitID].state.generic = 2;
+     Map::Units::UnitsState::setDestinationForUnit
+     if ((char)*pbVar1 < '\0') {
+  -- state 1
+  -- state 2
+     DAT_UnitsState.units[unitID].state.generic = US_IDLEUnk;
+  -- state 106
+     if (iVar6 < 1) {
+  -- state 108
+  -- state 111
+     if (iVar6 < 1) {
+     DAT_UnitsState.units[unitID].state.generic = US_DISAPPEAR;
+     if ((short)((uint6)uVar8 >> 0x20) != 0x6e) {
+     DAT_UnitsState.units[unitID].state.generic = US_DETERMINE_NEXT_STATEUnk;
+     if (' ' < (char)DAT_UnitsState.units[unitID].disappearFadeAlphaCountdown) {
+     if ((0x20 < DAT_UnitsState.units[unitID].updateTickTracker) &&
+     (DAT_UnitsState.units[unitID].logicalState = ULS_REMOVE, DAT_UnitsState.units[unitID].killedFlagUnk == 0)) {
+     if (iVar6 < 1) {
+     DAT_UnitsState.units[unitID].state.generic = US_DISAPPEAR;
+     DAT_UnitsState.units[unitID].state.generic = US_DISAPPEAR;
+##### UpdateQuarryWorker @ 00550d70
+  -- state 0
+     DAT_UnitsState.units[uVar10].state.generic = US_RELOAD_WEAPONUnk;
+     if (-1 < (char)*pbVar1) {
+  -- state 1
+     if (DAT_UnitsState.units[uVar10].animationCycleNumber < 0x14) {
+     if (DAT_BuildingsState.buildings[iVar11].resourceStone < 8) {
+     iVar11 = Map::Buildings::BuildingsState::findQuarryPileThatIsCloseAndHasMostStone
+     Map::Units::UnitsState::setDestinationForUnit
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_MOVE_TO_DESTINATION;
+     iVar11 = Map::Buildings::BuildingsState::getBuildingThatCanStoreThisResource
+     BVar9 = Map::Units::UnitsState::setDestinationForUnit
+     DAT_UnitsState.units[uVar10].state.generic = 3;
+     iVar11 = ComputeGoodsProduced(iVar12,8,TRUE);
+  -- state 3
+     DAT_UnitsState.units[uVar10].state.generic = US_RELOAD_WEAPONUnk;
+  -- state 4
+     (ushort)(7 < DAT_UnitsState.units[uVar10].currentIndexInPathPlan) * 2 + 1;
+     BVar9 = ConsiderTakingABreakUnk(uVar13);
+     BVar9 = Map::Units::UnitsState::setDestinationForUnit
+     DAT_UnitsState.units[uVar10].state.generic = US_IDLEUnk;
+  -- state 6
+     if (DAT_UnitsState.units[uVar10].animationCycleNumber < 5) {
+     if (sVar5 < 0) {
+     iVar11 = Map::Buildings::BuildingsState::getBuildingThatCanStoreThisResource
+     Map::Units::UnitsState::setDestinationForUnit
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = 0x66;
+  -- state 101
+     DAT_UnitsState.units[uVar10].state.generic = 2;
+     DAT_UnitsState.units[uVar10].state.generic = US_IDLEUnk;
+  -- state 102
+     DAT_UnitsState.units[uVar10].state.generic = US_FIRE_WEAPONUnk;
+     iVar11 = Map::Buildings::BuildingsState::canBuildingStoreTheAmount
+     iVar11 = Map::Buildings::BuildingsState::getBuildingThatCanStoreThisResource
+     BVar9 = Map::Units::UnitsState::setDestinationForUnit
+     DAT_UnitsState.units[uVar10].state.generic = 3;
+     Map::Buildings::BuildingsState::addResourceToStockpile
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = 3;
+  -- state 106
+     if (iVar11 < 1) {
+  -- state 108
+  -- state 111
+     if (iVar11 < 1) {
+     DAT_UnitsState.units[uVar10].state.generic = US_DISAPPEAR;
+     DAT_UnitsState.units[uVar10].state.generic = US_DISAPPEAR;
+     if ((short)((uint6)uVar15 >> 0x20) != 0x6e) {
+     if (' ' < (char)DAT_UnitsState.units[uVar10].disappearFadeAlphaCountdown) {
+     if ((0x20 < DAT_UnitsState.units[uVar10].updateTickTracker) &&
+     (DAT_UnitsState.units[uVar10].logicalState = ULS_REMOVE, DAT_UnitsState.units[uVar10].killedFlagUnk == 0)) {
+     if (0 < iVar11) {
+     DAT_UnitsState.units[uVar10].state.generic = US_DISAPPEAR;
+     DAT_UnitsState.units[uVar10].state.generic = US_DISAPPEAR;
+     if (DAT_UnitsState.units[uVar10].animationCycleNumber < 0x14) {
+     iVar12 = Map::Buildings::BuildingsState::getBuildingResourceAmountByUid
+     if (0 < iVar12) {
+     Map::Buildings::BuildingsState::addResourceToStockpile
+     BVar9 = Map::Units::UnitsState::setDestinationForUnit
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_MOVE_TO_DESTINATION;
+     if ('\0' < (char)bVar4) {
+     DAT_UnitsState.units[uVar10].state.generic = US_IDLEUnk;
+     if (iVar12 < 1) {
+     if (6 < DAT_UnitsState.units[uVar10].substate) {
+     DAT_UnitsState.units[uVar10].state.generic = US_RELOAD_WEAPONUnk;
+  -- state 121
+     SetRestingForUnit(uVar13);
+##### UpdatePitchman @ 00551980
+  -- state 0
+     DAT_UnitsState.units[uVar8].state.generic = US_RELOAD_WEAPONUnk;
+     if (9 < DAT_UnitsState.units[uVar8].animationCycleNumber) {
+     iVar5 = Map::Units::UnitsState::setWorkplaceBuildingEntryAsTarget(&DAT_UnitsState,uVar8,1);
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].logicalState = ULS_REMOVE;
+     DAT_UnitsState.units[uVar8].state.generic = US_RELOAD_WEAPONUnk;
+     if ((char)*pbVar1 < '\0') {
+  -- state 1
+     iVar5 = Map::Buildings::BuildingsState::updateBuildingSignpostCounter
+     Map::Buildings::BuildingsState::updateBuildingSignpostCounter
+     DAT_UnitsState.units[uVar8].state.generic = US_JESTER_ROAM_TO;
+  -- state 2
+     if (0x14 < DAT_UnitsState.units[uVar8].updateTickTracker) {
+     iVar5 = Map::Buildings::BuildingsState::getBuildingThatCanStoreThisResource
+     BVar7 = Map::Units::UnitsState::setDestinationForUnit
+     DAT_UnitsState.units[uVar8].state.generic = 3;
+     iVar5 = ComputeGoodsProduced(uVar8,1,TRUE);
+  -- state 3
+     if ((4 < DAT_UnitsState.units[uVar8].updateTickTracker) &&
+     iVar5 = Map::Buildings::BuildingsState::canBuildingStoreTheAmount
+     iVar5 = Map::Buildings::BuildingsState::getBuildingThatCanStoreThisResource
+     Map::Units::UnitsState::setDestinationForUnit
+     Map::Buildings::BuildingsState::addResourceToStockpile
+     if (DAT_UnitsState.units[uVar8].resourceToDeposit < 1) {
+     iVar5 = Map::Units::UnitsState::setWorkplaceBuildingEntryAsTarget(&DAT_UnitsState,uVar8,1);
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].logicalState = ULS_REMOVE;
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_RELOAD_WEAPONUnk;
+  -- state 4
+     BVar7 = ConsiderTakingABreakUnk(uVar8);
+     BVar7 = Map::Units::UnitsState::setDestinationForUnit
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_DISAPPEAR;
+     DAT_UnitsState.units[uVar8].state.generic = US_JESTER_ROAM_TO;
+  -- state 5
+     if (iVar6 < 1) {
+     DAT_UnitsState.units[uVar8].state.generic = US_RELOAD_WEAPONUnk;
+  -- state 108
+  -- state 109
+     if ((char)*pbVar1 < '\0') {
+     else if ('\x1f' < (char)DAT_UnitsState.units[uVar8].disappearFadeAlphaCountdown) {
+     if (0x10 < DAT_UnitsState.units[uVar8].updateTickTracker) {
+     if ('\0' < (char)DAT_UnitsState.units[uVar8].engineerManningSiegeStateRef_checkType) {
+     Map::Buildings::BuildingsState::updateBuildingSignpostCounter
+  -- state 111
+     if (iVar5 < 1) {
+     DAT_UnitsState.units[uVar8].state.generic = US_DISAPPEAR;
+     if ((short)((uint6)uVar10 >> 0x20) != 0x6e) {
+     DAT_UnitsState.units[uVar8].state.generic = US_DETERMINE_NEXT_STATEUnk;
+     if (' ' < (char)DAT_UnitsState.units[uVar8].disappearFadeAlphaCountdown) {
+     if ((0x20 < DAT_UnitsState.units[uVar8].updateTickTracker) &&
+     (DAT_UnitsState.units[uVar8].logicalState = ULS_REMOVE, DAT_UnitsState.units[uVar8].killedFlagUnk == 0)) {
+     if (iVar5 < 1) {
+     DAT_UnitsState.units[uVar8].state.generic = US_DISAPPEAR;
+     DAT_UnitsState.units[uVar8].state.generic = US_DISAPPEAR;
+  -- state 121
+     SetRestingForUnit(uVar8);
+##### UpdateWheatFarmer @ 005521d0
+  -- state 0
+     DAT_UnitsState.units[uVar7].state.generic = 2;
+     if (-1 < (char)*pbVar1) {
+  -- state 1
+     if (iVar9 < 1) {
+     iVar10 = Map::Buildings::BuildingsState::isFarmTileReadyForWheatStageChange
+     uVar5 = DAT_BuildingsState.farmerDestinationTile;
+     [DAT_BuildingsState.farmerDestinationTile];
+     BVar6 = Map::Units::UnitsState::setDestinationForUnit
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_IDLEUnk;
+  -- state 2
+     BVar6 = ConsiderTakingABreakUnk(uVar7);
+     BVar6 = Map::Units::UnitsState::setDestinationForUnit
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_DISAPPEAR;
+     DAT_UnitsState.units[uVar7].state.generic = US_IDLEUnk;
+  -- state 3
+     ((DAT_UnitsState.units[uVar7].totalSizeOfPathPlan <=
+     DAT_UnitsState.units[uVar7].state.generic = US_RELOAD_WEAPONUnk;
+  -- state 4
+     if (iVar10 < 1) {
+     iVar10 = Map::Buildings::BuildingsState::isFarmTileReadyForWheatStageChange
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = 2;
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = 3;
+     uVar5 = DAT_BuildingsState.farmerDestinationTile;
+     [DAT_BuildingsState.farmerDestinationTile];
+     Map::Units::UnitsState::setDestinationForUnit
+  -- state 5
+     iVar10 = Map::Buildings::BuildingsState::isFarmTileReadyForWheatStageChange
+     uVar5 = DAT_BuildingsState.farmerDestinationTile;
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = 2;
+     [DAT_BuildingsState.farmerDestinationTile];
+     Map::Units::UnitsState::setDestinationForUnit
+  -- state 6
+     ((DAT_UnitsState.units[uVar7].totalSizeOfPathPlan <=
+     DAT_UnitsState.units[uVar7].state.generic = US_LOOK_AROUNDUnk;
+  -- state 7
+     if (iVar10 < 1) {
+     < 'x')) {
+     if (DAT_UnitsState.units[uVar7].resourcesGatheredCount < 3) {
+     iVar10 = Map::Buildings::BuildingsState::isFarmTileReadyForWheatStageChange
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = 2;
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = UVar4;
+     uVar5 = DAT_BuildingsState.farmerDestinationTile;
+     [DAT_BuildingsState.farmerDestinationTile];
+     Map::Units::UnitsState::setDestinationForUnit
+  -- state 8
+     DAT_UnitsState.units[uVar7].state.generic = US_STAND_UPUnk|US_IDLEUnk;
+  -- state 9
+     if (DAT_UnitsState.units[uVar7].updateTickTracker < 0xb) {
+     iVar11 = Map::Buildings::BuildingsState::getBuildingThatCanStoreThisResource
+     PlayStockpileIsFullWarning();
+     BVar6 = Map::Units::UnitsState::setDestinationForUnit
+     DAT_UnitsState.units[uVar7].state.generic = 10;
+     iVar11 = ComputeGoodsProduced(uVar7,2,FALSE);
+  -- state 108
+  -- state 111
+     if (iVar11 < 1) {
+     DAT_UnitsState.units[uVar7].state.generic = US_DISAPPEAR;
+     if ((short)((uint6)uVar13 >> 0x20) != 0x6e) {
+     DAT_UnitsState.units[uVar7].state.generic = US_IDLEUnk;
+     if (' ' < (char)DAT_UnitsState.units[uVar7].disappearFadeAlphaCountdown) {
+     if ((0x20 < DAT_UnitsState.units[uVar7].updateTickTracker) &&
+     (DAT_UnitsState.units[uVar7].logicalState = ULS_REMOVE, DAT_UnitsState.units[uVar7].killedFlagUnk == 0)) {
+     if (iVar11 < 1) {
+     DAT_UnitsState.units[uVar7].state.generic = US_DISAPPEAR;
+     DAT_UnitsState.units[uVar7].state.generic = US_DISAPPEAR;
+     if (DAT_UnitsState.units[uVar7].updateTickTracker < 5) {
+     iVar11 = Map::Buildings::BuildingsState::canBuildingStoreTheAmount
+     iVar11 = Map::Buildings::BuildingsState::getBuildingThatCanStoreThisResource
+     BVar6 = Map::Units::UnitsState::setDestinationForUnit
+     Map::Buildings::BuildingsState::addResourceToStockpile
+     if (0 < DAT_UnitsState.units[DAT_CurrentUnitSlotID].resourceToDeposit) {
+     iVar11 = Map::Buildings::BuildingsState::isFarmTileReadyForWheatStageChange
+     DAT_UnitsState.units[uVar7].state.generic = 2;
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = UVar4;
+     uVar5 = DAT_BuildingsState.farmerDestinationTile;
+     [DAT_BuildingsState.farmerDestinationTile];
+     BVar6 = Map::Units::UnitsState::setDestinationForUnit
+     uVar5 = DAT_BuildingsState.farmerDestinationTile;
+     DAT_UnitsState.units[uVar7].destinationTilePosition = DAT_BuildingsState.farmerDestinationTile;
+  -- state 121
+     SetRestingForUnit(uVar7);
+##### UpdateHopsFarmer @ 00552f80
+  -- state 0
+     DAT_UnitsState.units[uVar11].state.generic = 2;
+     if ((char)*pbVar1 < '\0') {
+  -- state 1
+     if (iVar9 < 1) {
+     iVar9 = Map::Buildings::BuildingsState::setNewOnFarmDestination(&DAT_BuildingsState,iVar10);
+     uVar5 = DAT_BuildingsState.farmerDestinationTile;
+     [DAT_BuildingsState.farmerDestinationTile];
+     BVar6 = Map::Units::UnitsState::setDestinationForUnit
+     (&DAT_UnitsState,uVar11, sVar7 + DAT_BuildingsState.hopFarmerDestinationOffsetX, DAT_UnitsState.units[uVar11].destinationYPosition +
+     DAT_BuildingsState.hopFarmerDestinationOffsetY,0);
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_IDLEUnk;
+     uVar5 = DAT_BuildingsState.farmerDestinationTile;
+     DAT_BuildingsState.farmerDestinationTile;
+  -- state 2
+     BVar6 = ConsiderTakingABreakUnk(uVar11);
+     BVar6 = Map::Units::UnitsState::setDestinationForUnit
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_DISAPPEAR;
+     DAT_UnitsState.units[uVar11].state.generic = US_IDLEUnk;
+  -- state 3
+     DAT_UnitsState.units[uVar11].state.generic = US_RELOAD_WEAPONUnk;
+  -- state 4
+     if (iVar8 < 1) {
+     iVar9 = Map::Buildings::BuildingsState::setNewOnFarmDestination(&DAT_BuildingsState,iVar10);
+     uVar5 = DAT_BuildingsState.farmerDestinationTile;
+     [DAT_BuildingsState.farmerDestinationTile];
+     Map::Units::UnitsState::setDestinationForUnit
+     (&DAT_UnitsState,uVar11,sVar7 + DAT_BuildingsState.hopFarmerDestinationOffsetX, DAT_UnitsState.units[uVar11].destinationYPosition +
+     DAT_BuildingsState.hopFarmerDestinationOffsetY,0);
+     uVar5 = DAT_BuildingsState.farmerDestinationTile;
+     DAT_BuildingsState.farmerDestinationTile;
+     DAT_UnitsState.units[uVar11].state.generic = 3;
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = 2;
+  -- state 5
+     DAT_UnitsState.units[uVar11].state.generic = US_FIRE_WEAPONUnk;
+  -- state 6
+     if (iVar8 < 1) {
+     iVar9 = Map::Buildings::BuildingsState::setNewOnFarmDestination(&DAT_BuildingsState,iVar10);
+     if (5 < DAT_UnitsState.units[DAT_CurrentUnitSlotID].resourceToDeposit) {
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_LOOK_AROUNDUnk;
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = 2;
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_AIM_WEAPONUnk;
+     uVar5 = DAT_BuildingsState.farmerDestinationTile;
+     [DAT_BuildingsState.farmerDestinationTile];
+     Map::Units::UnitsState::setDestinationForUnit
+     (&DAT_UnitsState,uVar11,sVar7 + DAT_BuildingsState.hopFarmerDestinationOffsetX, DAT_UnitsState.units[uVar11].destinationYPosition +
+     DAT_BuildingsState.hopFarmerDestinationOffsetY,0);
+  -- state 7
+     if (10 < DAT_UnitsState.units[uVar11].updateTickTracker) {
+     iVar10 = Map::Buildings::BuildingsState::getBuildingThatCanStoreThisResource
+     PlayStockpileIsFullWarning();
+     (BVar6 = Map::Units::UnitsState::setDestinationForUnit
+     DAT_UnitsState.units[uVar11].state.generic = US_STAND_UPUnk;
+     iVar10 = ComputeGoodsProduced(uVar11,iVar10,TRUE);
+  -- state 8
+     if ((4 < DAT_UnitsState.units[uVar11].updateTickTracker) &&
+     iVar10 = Map::Buildings::BuildingsState::canBuildingStoreTheAmount
+     iVar10 = Map::Buildings::BuildingsState::getBuildingThatCanStoreThisResource
+     BVar6 = Map::Units::UnitsState::setDestinationForUnit
+     Map::Buildings::BuildingsState::addResourceToStockpile
+     if (DAT_UnitsState.units[DAT_CurrentUnitSlotID].resourceToDeposit < 1) {
+     iVar10 = Map::Buildings::BuildingsState::setNewOnFarmDestination
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_AIM_WEAPONUnk;
+     uVar5 = DAT_BuildingsState.farmerDestinationTile;
+     [DAT_BuildingsState.farmerDestinationTile];
+     BVar6 = Map::Units::UnitsState::setDestinationForUnit
+     (&DAT_UnitsState,uVar11, sVar7 + DAT_BuildingsState.hopFarmerDestinationOffsetX, DAT_UnitsState.units[uVar11].destinationYPosition +
+     DAT_BuildingsState.hopFarmerDestinationOffsetY,0);
+     DAT_UnitsState.units[uVar11].state.generic = 2;
+  -- state 108
+  -- state 111
+     if (iVar10 < 1) {
+     DAT_UnitsState.units[uVar11].state.generic = US_DISAPPEAR;
+     if ((short)((uint6)uVar13 >> 0x20) != 0x6e) {
+     DAT_UnitsState.units[uVar11].state.generic = US_IDLEUnk;
+     if (' ' < (char)DAT_UnitsState.units[uVar11].disappearFadeAlphaCountdown) {
+     if ((0x20 < DAT_UnitsState.units[uVar11].updateTickTracker) &&
+     (DAT_UnitsState.units[uVar11].logicalState = ULS_REMOVE, DAT_UnitsState.units[uVar11].killedFlagUnk == 0)) {
+     if (iVar10 < 1) {
+     DAT_UnitsState.units[uVar11].state.generic = US_DISAPPEAR;
+     DAT_UnitsState.units[uVar11].state.generic = US_DISAPPEAR;
+  -- state 121
+     SetRestingForUnit(uVar11);
+##### UpdateAppleFarmer @ 00553ae0
+  -- state 0
+     DAT_UnitsState.units[uVar9].state.generic = US_AIM_WEAPONUnk;
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_IDLEUnk;
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = 2;
+     BVar7 = Map::Units::UnitsState::setDestinationForUnit
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_IDLEUnk;
+     if ((char)*pbVar1 < '\0') {
+  -- state 1
+     DAT_AnimationAppleFarm[DAT_UnitsState.units[uVar9].animationCycleNumber];
+     if (iVar8 < 1) {
+     DAT_UnitsState.units[uVar9].state.generic = US_DETERMINE_NEXT_STATEUnk;
+  -- state 2
+     DAT_UnitsState.units[uVar9].state.generic = 3;
+  -- state 3
+     if (iVar10 < 1) {
+     if (sVar4 < 4) {
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_STAND_UPUnk;
+     Map::Units::UnitsState::setDestinationForUnit
+     iVar10 = Map::Buildings::BuildingsState::getBuildingThatCanStoreThisResource
+     BVar7 = Map::Units::UnitsState::setDestinationForUnit
+     DAT_UnitsState.units[uVar9].state.generic = US_LOOK_AROUNDUnk;
+     iVar10 = ComputeGoodsProduced(uVar9,3,TRUE);
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_RELOAD_WEAPONUnk;
+  -- state 4
+     Map::Units::UnitsState::setDestinationForUnit
+     *(undefined2 *)((int)DAT_UnitsState.units[0].manningEngineerRef + iVar10 + -0x54) = 6;
+  -- state 5
+     BVar7 = ConsiderTakingABreakUnk(uVar9);
+     BVar7 = Map::Units::UnitsState::setDestinationForUnit
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_DISAPPEAR;
+     *(undefined2 *)((int)DAT_UnitsState.units[0].manningEngineerRef + iVar10 + -0x54) = 0;
+  -- state 6
+     if (10 < DAT_UnitsState.units[uVar9].updateTickTracker) {
+     iVar10 = Map::Buildings::BuildingsState::getBuildingThatCanStoreThisResource
+     (BVar7 = Map::Units::UnitsState::setDestinationForUnit
+  -- state 7
+     if ((4 < DAT_UnitsState.units[uVar9].updateTickTracker) &&
+     iVar10 = Map::Buildings::BuildingsState::getBuildingThatCanStoreThisResource
+     BVar7 = Map::Units::UnitsState::setDestinationForUnit
+     Map::Buildings::BuildingsState::addResourceToStockpile
+     if (DAT_UnitsState.units[DAT_CurrentUnitSlotID].resourceToDeposit < 1) {
+     DAT_UnitsState.units[uVar9].state.generic = US_AIM_WEAPONUnk;
+  -- state 8
+     /* Do not gather fruits if the apple farm's season state is not 3 */
+     DAT_UnitsState.units[uVar9].state.generic = US_RELOAD_WEAPONUnk;
+  -- state 108
+  -- state 111
+     if (iVar10 < 1) {
+     DAT_UnitsState.units[uVar9].state.generic = US_DISAPPEAR;
+     if ((short)((uint6)uVar12 >> 0x20) != 0x6e) {
+     DAT_UnitsState.units[uVar9].state.generic = US_DETERMINE_NEXT_STATEUnk;
+     if (' ' < (char)DAT_UnitsState.units[uVar9].disappearFadeAlphaCountdown) {
+     if ((0x20 < DAT_UnitsState.units[uVar9].updateTickTracker) &&
+     (DAT_UnitsState.units[uVar9].logicalState = ULS_REMOVE, DAT_UnitsState.units[uVar9].killedFlagUnk == 0)) {
+     if (iVar10 < 1) {
+     DAT_UnitsState.units[uVar9].state.generic = US_DISAPPEAR;
+     DAT_UnitsState.units[uVar9].state.generic = US_DISAPPEAR;
+  -- state 121
+     SetRestingForUnit(uVar9);
+##### UpdateDairyFarmer @ 00554500
+  -- state 0
+     DAT_UnitsState.units[uVar12].state.generic = 2;
+     if ((char)*pbVar1 < '\0') {
+  -- state 1
+     if (iVar8 < 1) {
+     DAT_UnitsState.units[uVar12].state.generic = 2;
+     DAT_UnitsState.units[uVar12].state.generic = US_RELOAD_WEAPONUnk;
+     if ((('\x02' < (char)bVar4) && ((char)bVar4 < '\x05')) &&
+     (pbVar1 = &DAT_UnitsState.units[uVar12].disappearFadeAlphaCountdown, *pbVar1 = *pbVar1 + 1, ' ' < (char)DAT_UnitsState.units[uVar12].disappearFadeAlphaCountdown)) {
+     DAT_UnitsState.units[uVar12].state.generic = 3;
+  -- state 2
+     BVar9 = ConsiderTakingABreakUnk(uVar12);
+     BVar9 = Map::Units::UnitsState::setDestinationForUnit
+     DAT_UnitsState.units[uVar12].state.generic = US_IDLEUnk;
+     DAT_UnitsState.units[uVar12].state.generic = US_IDLEUnk;
+  -- state 3
+     if (((char)bVar4 < '\x03') || ('\x04' < (char)bVar4)) {
+     if ((char)DAT_UnitsState.units[uVar12].disappearFadeAlphaCountdown < '\x01') {
+     DAT_UnitsState.units[uVar12].state.generic = US_IDLEUnk;
+  -- state 4
+     if (10 < DAT_UnitsState.units[uVar12].updateTickTracker) {
+     iVar8 = Map::Buildings::BuildingsState::getBuildingThatCanStoreThisResource
+     BVar9 = Map::Units::UnitsState::setDestinationForUnit
+     DAT_UnitsState.units[uVar12].state.generic = US_AIM_WEAPONUnk;
+     iVar8 = ComputeGoodsProduced(uVar12,3,TRUE);
+  -- state 5
+     if ((4 < DAT_UnitsState.units[uVar12].updateTickTracker) &&
+     iVar8 = Map::Buildings::BuildingsState::getBuildingThatCanStoreThisResource
+     BVar9 = Map::Units::UnitsState::setDestinationForUnit
+     Map::Buildings::BuildingsState::addResourceToStockpile
+     if (DAT_UnitsState.units[DAT_CurrentUnitSlotID].resourceToDeposit < 1) {
+     DAT_UnitsState.units[uVar12].state.generic = 2;
+  -- state 108
+  -- state 111
+     if (iVar8 < 1) {
+     DAT_UnitsState.units[uVar12].state.generic = US_DISAPPEAR;
+     if ((short)((uint6)uVar14 >> 0x20) != 0x6e) {
+     DAT_UnitsState.units[uVar12].state.generic = US_IDLEUnk;
+     if (' ' < (char)DAT_UnitsState.units[uVar12].disappearFadeAlphaCountdown) {
+     if ((0x20 < DAT_UnitsState.units[uVar12].updateTickTracker) &&
+     (DAT_UnitsState.units[uVar12].logicalState = ULS_REMOVE, DAT_UnitsState.units[uVar12].killedFlagUnk == 0)) {
+     if (iVar8 < 1) {
+     DAT_UnitsState.units[uVar12].state.generic = US_DISAPPEAR;
+     DAT_UnitsState.units[uVar12].state.generic = US_DISAPPEAR;
+  -- state 121
+     SetRestingForUnit(uVar12);
+##### UpdateMiller @ 00554cc0
+  -- state 0
+     DAT_UnitsState.units[uVar7].state.generic = 2;
+     if ((char)*pbVar1 < '\0') {
+  -- state 1
+     if (iVar8 < 1) {
+     if (0x6b < (short)(sVar3 + 1)) {
+     Map::Units::UnitsState::setDestinationForUnit
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = 3;
+  -- state 2
+     BVar6 = ConsiderTakingABreakUnk(uVar7);
+     BVar6 = Map::Units::UnitsState::setDestinationForUnit
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_DISAPPEAR;
+     DAT_UnitsState.units[uVar7].state.generic = US_IDLEUnk;
+  -- state 3
+     iVar9 = Map::Buildings::BuildingsState::getBuildingResourceAmountByUid
+     if (0 < iVar9) {
+     Map::Buildings::BuildingsState::addResourceToStockpile
+     iVar8 = ComputeGoodsProduced(DAT_CurrentUnitSlotID,1,FALSE);
+     iVar8 = Map::Units::UnitsState::setWorkplaceBuildingEntryAsTarget
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_RELOAD_WEAPONUnk;
+     Map::Units::UnitsState::setDestinationForUnit
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].logicalState = ULS_REMOVE;
+     Map::Units::UnitsState::setDestinationForUnit
+     iVar8 = Map::Units::UnitsState::setWorkplaceBuildingEntryAsTarget
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].logicalState = ULS_REMOVE;
+     DAT_UnitsState.units[uVar7].state.generic = 2;
+  -- state 4
+     DAT_UnitsState.units[uVar7].state.generic = US_FIRE_WEAPONUnk;
+     DAT_UnitsState.units[uVar7].state.generic = US_AIM_WEAPONUnk;
+  -- state 5
+     DAT_UnitsState.units[uVar7].state.generic = US_LOOK_AROUNDUnk;
+  -- state 6
+  -- state 7
+     if (DAT_UnitsState.units[uVar7].animationCycleNumber < 0x14) {
+     iVar8 = Map::Buildings::BuildingsState::getBuildingThatCanStoreThisResource
+     PlayStockpileIsFullWarning();
+     (BVar6 = Map::Units::UnitsState::setDestinationForUnit
+     DAT_UnitsState.units[uVar7].state.generic = US_STAND_UPUnk;
+     iVar8 = ComputeGoodsProduced(uVar7,0,TRUE);
+  -- state 8
+     iVar8 = Map::Buildings::BuildingsState::canBuildingStoreTheAmount
+     iVar8 = Map::Buildings::BuildingsState::getBuildingThatCanStoreThisResource
+     Map::Units::UnitsState::setDestinationForUnit
+     Map::Buildings::BuildingsState::addResourceToStockpile
+     if (DAT_UnitsState.units[DAT_CurrentUnitSlotID].resourceToDeposit < 1) {
+     iVar8 = Map::Units::UnitsState::setWorkplaceBuildingEntryAsTarget
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].logicalState = ULS_REMOVE;
+  -- state 108
+  -- state 109
+     if ((char)*pbVar1 < '\0') {
+     else if ('\x1f' < (char)DAT_UnitsState.units[uVar7].disappearFadeAlphaCountdown) {
+     if (0x10 < DAT_UnitsState.units[uVar7].updateTickTracker) {
+     if ('\0' < (char)DAT_UnitsState.units[uVar7].engineerManningSiegeStateRef_checkType) {
+     Map::Buildings::BuildingsState::updateBuildingSignpostCounter
+  -- state 111
+     if (iVar8 < 1) {
+     DAT_UnitsState.units[uVar7].state.generic = US_DISAPPEAR;
+     if ((short)((uint6)uVar12 >> 0x20) != 0x6e) {
+     DAT_UnitsState.units[uVar7].state.generic = US_IDLEUnk;
+     if (' ' < (char)DAT_UnitsState.units[uVar7].disappearFadeAlphaCountdown) {
+     if ((0x20 < DAT_UnitsState.units[uVar7].updateTickTracker) &&
+     (DAT_UnitsState.units[uVar7].logicalState = ULS_REMOVE, DAT_UnitsState.units[uVar7].killedFlagUnk == 0)) {
+     if (iVar8 < 1) {
+     DAT_UnitsState.units[uVar7].state.generic = US_DISAPPEAR;
+     DAT_UnitsState.units[uVar7].state.generic = US_DISAPPEAR;
+  -- state 121
+     iVar8 = SetRestingForUnit(uVar7);
+##### UpdateBaker @ 00555880
+  -- state 0
+     DAT_UnitsState.units[uVar10].state.generic = 2;
+     if ((char)*pbVar1 < '\0') {
+  -- state 1
+     if (iVar9 < 1) {
+     if (0x6d < (short)(sVar4 + 1)) {
+     BVar7 = Map::Units::UnitsState::setDestinationForUnit
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_LOOK_AROUNDUnk;
+  -- state 2
+     BVar7 = ConsiderTakingABreakUnk(uVar10);
+     BVar7 = Map::Units::UnitsState::setDestinationForUnit
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_DISAPPEAR;
+     *(undefined2 *)((int)DAT_UnitsState.units[0].manningEngineerRef + iVar9 + -0x54) = 1;
+  -- state 3
+     iVar9 = Map::Buildings::BuildingsState::updateBuildingSignpostCounter
+     Map::Buildings::BuildingsState::updateBuildingSignpostCounter
+     DAT_UnitsState.units[uVar10].state.generic = US_JESTER_ROAM_TO;
+     iVar9 = ComputeGoodsProduced(uVar10,8,FALSE);
+  -- state 4
+     Map::Buildings::BuildingsState::updateBuildingSignpostCounter
+     DAT_UnitsState.units[uVar10].state.generic = 3;
+  -- state 5
+     if (10 < DAT_UnitsState.units[uVar10].updateTickTracker) {
+     iVar9 = Map::Buildings::BuildingsState::getBuildingThatCanStoreThisResource
+     (BVar7 = Map::Units::UnitsState::setDestinationForUnit
+     DAT_UnitsState.units[uVar10].state.generic = US_FIRE_WEAPONUnk;
+  -- state 6
+     if ((4 < DAT_UnitsState.units[uVar10].updateTickTracker) &&
+     iVar9 = Map::Buildings::BuildingsState::getBuildingThatCanStoreThisResource
+     BVar7 = Map::Units::UnitsState::setDestinationForUnit
+     Map::Buildings::BuildingsState::addResourceToStockpile
+     if (DAT_UnitsState.units[DAT_CurrentUnitSlotID].resourceToDeposit < 1) {
+     iVar9 = Map::Units::UnitsState::setWorkplaceBuildingEntryAsTarget
+     BVar7 = Map::Units::UnitsState::setDestinationForUnit
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_LOOK_AROUNDUnk;
+     iVar9 = Map::Units::UnitsState::setWorkplaceBuildingEntryAsTarget
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = 2;
+  -- state 7
+     iVar8 = Map::Buildings::BuildingsState::getBuildingResourceAmountByUid
+     if (iVar8 < 1) {
+     iVar9 = Map::Units::UnitsState::setWorkplaceBuildingEntryAsTarget
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].logicalState = ULS_REMOVE;
+     BVar7 = Map::Units::UnitsState::setDestinationForUnit
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].logicalState = ULS_REMOVE;
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = 2;
+     Map::Buildings::BuildingsState::addResourceToStockpile
+     iVar9 = ComputeGoodsProduced(DAT_CurrentUnitSlotID,0,TRUE);
+     iVar9 = Map::Units::UnitsState::setWorkplaceBuildingEntryAsTarget(&DAT_UnitsState,uVar10,1);
+     BVar7 = Map::Units::UnitsState::setDestinationForUnit
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_STAND_UPUnk;
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].logicalState = ULS_REMOVE;
+  -- state 8
+     BVar7 = Map::Units::UnitsState::setDestinationForUnit
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].logicalState = ULS_REMOVE;
+     *(undefined2 *)((int)DAT_UnitsState.units[0].manningEngineerRef + iVar9 + -0x54) = 0x6d;
+  -- state 108
+  -- state 109
+     if ((char)*pbVar1 < '\0') {
+     else if ('\x1f' < (char)DAT_UnitsState.units[uVar10].disappearFadeAlphaCountdown) {
+     if (0x10 < DAT_UnitsState.units[uVar10].updateTickTracker) {
+     if ('\0' < (char)DAT_UnitsState.units[uVar10].engineerManningSiegeStateRef_checkType) {
+     Map::Buildings::BuildingsState::updateBuildingSignpostCounter
+  -- state 110
+     if (' ' < (char)DAT_UnitsState.units[uVar10].disappearFadeAlphaCountdown) {
+     if (0x20 < DAT_UnitsState.units[uVar10].updateTickTracker) {
+     DAT_UnitsState.units[uVar10].logicalState = ULS_REMOVE;
+  -- state 111
+     if (iVar9 < 1) {
+     DAT_UnitsState.units[uVar10].state.generic = US_DISAPPEAR;
+     DAT_UnitsState.units[uVar10].state.generic = US_IDLEUnk;
+     DAT_UnitsState.units[uVar10].animationSpeed = (int)((ulonglong)uVar12 >> 0x20);
+     if (iVar9 < 1) {
+     DAT_UnitsState.units[uVar10].state.generic = US_DISAPPEAR;
+     DAT_UnitsState.units[uVar10].state.generic = US_DISAPPEAR;
+  -- state 121
+     SetRestingForUnit(uVar10);
+##### UpdateBrewer @ 005565d0
+  -- state 0
+     DAT_UnitsState.units[uVar9].state.generic = US_RELOAD_WEAPONUnk;
+     if ((char)*pbVar1 < '\0') {
+  -- state 1
+     if (iVar5 < 1) {
+     Map::Units::UnitsState::setDestinationForUnit
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = 2;
+  -- state 2
+     iVar6 = Map::Buildings::BuildingsState::getBuildingResourceAmountByUid
+     if (0 < iVar6) {
+     Map::Buildings::BuildingsState::addResourceToStockpile
+     iVar5 = Map::Units::UnitsState::setWorkplaceBuildingEntryAsTarget(&DAT_UnitsState,uVar9,1);
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = 3;
+     Map::Units::UnitsState::setDestinationForUnit
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].logicalState = ULS_REMOVE;
+     Map::Units::UnitsState::setDestinationForUnit
+     iVar5 = Map::Units::UnitsState::setWorkplaceBuildingEntryAsTarget
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_RELOAD_WEAPONUnk;
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].logicalState = ULS_REMOVE;
+  -- state 3
+     Map::Buildings::BuildingsState::addResourceToStockpile
+     DAT_UnitsState.units[uVar9].state.generic = US_JESTER_ROAM_TO;
+  -- state 4
+     BVar7 = ConsiderTakingABreakUnk(uVar9);
+     BVar7 = Map::Units::UnitsState::setDestinationForUnit
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_DISAPPEAR;
+     DAT_UnitsState.units[uVar9].state.generic = US_IDLEUnk;
+  -- state 5
+     iVar5 = Map::Buildings::BuildingsState::updateBuildingSignpostCounter
+     Map::Buildings::BuildingsState::addResourceToStockpile
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_FIRE_WEAPONUnk;
+  -- state 6
+     if (DAT_UnitsState.units[uVar9].updateTickTracker < 0x1e) {
+     Map::Buildings::BuildingsState::updateBuildingSignpostCounter
+     iVar6 = Map::Buildings::BuildingsState::getBuildingResourceAmountByUid
+     if (0 < iVar6) {
+     Map::Buildings::BuildingsState::addResourceToStockpile
+     Map::Buildings::BuildingsState::updateBuildingSignpostCounter
+     DAT_UnitsState.units[uVar9].state.generic = US_AIM_WEAPONUnk;
+     Map::Buildings::BuildingsState::addResourceToStockpile
+     Map::Buildings::BuildingsState::updateBuildingSignpostCounter
+     DAT_UnitsState.units[uVar9].state.generic = US_JESTER_ROAM_TO;
+     iVar5 = ComputeGoodsProduced(uVar9,1,TRUE);
+  -- state 7
+     if (DAT_UnitsState.units[uVar9].updateTickTracker < 0xb) {
+     iVar5 = Map::Buildings::BuildingsState::getBuildingThatCanStoreThisResource
+     PlayStockpileIsFullWarning();
+     BVar7 = Map::Units::UnitsState::setDestinationForUnit
+     DAT_UnitsState.units[uVar9].state.generic = US_STAND_UPUnk;
+  -- state 8
+     if (DAT_UnitsState.units[uVar9].updateTickTracker < 5) {
+     iVar5 = Map::Buildings::BuildingsState::canBuildingStoreTheAmount
+     iVar5 = Map::Buildings::BuildingsState::getBuildingThatCanStoreThisResource
+     Map::Units::UnitsState::setDestinationForUnit
+     Map::Buildings::BuildingsState::addResourceToStockpile
+     if (0 < DAT_UnitsState.units[uVar9].resourceToDeposit) {
+     BVar7 = ConsiderHavingABreakNowUnk(uVar9,US_RELOAD_WEAPONUnk);
+     iVar5 = Map::Units::UnitsState::setWorkplaceBuildingEntryAsTarget
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_RELOAD_WEAPONUnk;
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].logicalState = ULS_REMOVE;
+  -- state 108
+  -- state 109
+     if ((char)*pbVar1 < '\0') {
+     else if ('\x1f' < (char)DAT_UnitsState.units[uVar9].disappearFadeAlphaCountdown) {
+     if (DAT_UnitsState.units[uVar9].updateTickTracker < 0x11) {
+     if ('\0' < (char)DAT_UnitsState.units[uVar9].engineerManningSiegeStateRef_checkType) {
+     Map::Buildings::BuildingsState::updateBuildingSignpostCounter
+  -- state 110
+     if (' ' < (char)DAT_UnitsState.units[uVar9].disappearFadeAlphaCountdown) {
+     if (0x20 < DAT_UnitsState.units[uVar9].updateTickTracker) {
+     DAT_UnitsState.units[uVar9].logicalState = ULS_REMOVE;
+  -- state 111
+     if (iVar5 < 1) {
+     DAT_UnitsState.units[uVar9].state.generic = US_IDLEUnk;
+     DAT_UnitsState.units[uVar9].animationSpeed = (int)((ulonglong)uVar11 >> 0x20);
+     if (iVar5 < 1) {
+     DAT_UnitsState.units[uVar9].state.generic = US_DISAPPEAR;
+  -- state 121
+     SetRestingForUnit(uVar9);
+##### UpdatePoleTurner @ 00557230
+  -- state 0
+     DAT_UnitsState.units[uVar9].state.generic = US_RELOAD_WEAPONUnk;
+     if (-1 < (char)*pbVar1) {
+  -- state 1
+     if (iVar7 < 1) {
+  -- state 2
+     iVar7 = Map::Buildings::BuildingsState::getBuildingResourceAmountByUid
+     if (0 < iVar7) {
+     iVar7 = Map::Units::UnitsState::setWorkplaceBuildingEntryAsTarget(&DAT_UnitsState,uVar9,1);
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = 3;
+     BVar8 = Map::Units::UnitsState::setDestinationForUnit
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_DISAPPEAR;
+     Map::Buildings::BuildingsState::addResourceToStockpile
+  -- state 3
+     Map::Buildings::BuildingsState::addResourceToStockpile
+     if ((int)(char)DAT_UnitsState.units[uVar9].poleturner_spearOrPike <=
+     DAT_UnitsState.units[uVar9].state.generic = US_JESTER_ROAM_TO;
+     DAT_UnitsState.units[uVar9].state.generic = US_IDLEUnk;
+  -- state 4
+     BVar8 = ConsiderTakingABreakUnk(uVar9);
+     BVar8 = Map::Units::UnitsState::setDestinationForUnit
+     DAT_UnitsState.units[uVar9].state.generic = US_IDLEUnk;
+  -- state 5
+     iVar7 = Map::Buildings::BuildingsState::updateBuildingSignpostCounter
+     Map::Buildings::BuildingsState::updateBuildingSignpostCounter
+     DAT_UnitsState.units[uVar9].state.generic = US_JESTER_ROAM_TO;
+     iVar7 = ComputeGoodsProduced(uVar9,1,TRUE);
+  -- state 6
+     if (DAT_UnitsState.units[uVar9].updateTickTracker < 0x1e) {
+     Map::Buildings::BuildingsState::updateBuildingSignpostCounter(&DAT_BuildingsState,iVar7,3)
+     iVar11 = Map::Buildings::BuildingsState::getBuildingResourceAmountByUid
+     if (0 < iVar11) {
+     Map::Buildings::BuildingsState::updateBuildingSignpostCounter(&DAT_BuildingsState,iVar7,2)
+     DAT_UnitsState.units[uVar9].state.generic = US_AIM_WEAPONUnk;
+     DAT_UnitsState.units[uVar9].state.generic = US_IDLEUnk;
+  -- state 7
+     if (DAT_UnitsState.units[uVar9].updateTickTracker < 0xb) {
+     BVar8 = Map::Units::UnitsState::setDestinationForUnit
+     DAT_UnitsState.units[uVar10].state.generic = US_STAND_UPUnk;
+  -- state 108
+  -- state 109
+     if ((char)*pbVar1 < '\0') {
+     else if ('\x1f' < (char)DAT_UnitsState.units[uVar9].disappearFadeAlphaCountdown) {
+     if (DAT_UnitsState.units[uVar9].updateTickTracker < 0x11) {
+     if ('\0' < (char)DAT_UnitsState.units[uVar9].engineerManningSiegeStateRef_checkType) {
+     Map::Buildings::BuildingsState::updateBuildingSignpostCounter
+  -- state 111
+     if (iVar7 < 1) {
+     DAT_UnitsState.units[uVar9].logicalState = ULS_REMOVE;
+  -- state 113
+     if (iVar7 < 1) {
+     DAT_UnitsState.units[uVar9].logicalState = ULS_REMOVE;
+     if ((short)((uint6)uVar13 >> 0x20) != 0x6e) {
+     DAT_UnitsState.units[uVar9].state.generic = US_IDLEUnk;
+     if (' ' < (char)DAT_UnitsState.units[uVar9].disappearFadeAlphaCountdown) {
+     if (0x20 < DAT_UnitsState.units[uVar9].updateTickTracker) {
+     DAT_UnitsState.units[uVar9].logicalState = ULS_REMOVE;
+     if (iVar7 < 1) {
+     DAT_UnitsState.units[uVar9].logicalState = ULS_REMOVE;
+     DAT_UnitsState.units[uVar9].logicalState = ULS_REMOVE;
+     if (DAT_UnitsState.units[uVar9].updateTickTracker < 5) {
+     BVar8 = Map::Units::UnitsState::setDestinationForUnit
+     Map::Buildings::BuildingsState::addResourceToStockpile
+     if (0 < DAT_UnitsState.units[uVar9].resourceToDeposit) {
+     BVar8 = ConsiderHavingABreakNowUnk(uVar9,US_RELOAD_WEAPONUnk);
+     iVar7 = Map::Units::UnitsState::setWorkplaceBuildingEntryAsTarget
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_RELOAD_WEAPONUnk;
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].logicalState = ULS_REMOVE;
+     BVar8 = Map::Units::UnitsState::setDestinationForUnit
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = 2;
+  -- state 121
+     SetRestingForUnit(uVar9);
+##### UpdateBlacksmith @ 00557f70
+  -- state 0
+     DAT_UnitsState.units[uVar9].state.generic = US_RELOAD_WEAPONUnk;
+     if (-1 < (char)*pbVar1) {
+  -- state 1
+     (&DAT_BuildingsState,RT_IRON,1,(int)DAT_UnitsState.units[uVar9].owner);
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_STAND_UPUnk|US_IDLEUnk;
+     BVar8 = Map::Units::UnitsState::setDestinationForUnit
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_STAND_UPUnk|US_IDLEUnk;
+  -- state 2
+     iVar6 = Map::Buildings::BuildingsState::getBuildingResourceAmountByUid
+     (&DAT_BuildingsState, (int)DAT_UnitsState.units[uVar9].targetID_OR_targetBuildingID, DAT_UnitsState.units[uVar9].targetUID,RT_IRON);
+     if (0 < iVar6) {
+     iVar6 = Map::Units::UnitsState::setWorkplaceBuildingEntryAsTarget(&DAT_UnitsState,uVar9,1);
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = 3;
+     BVar8 = Map::Units::UnitsState::setDestinationForUnit
+     Map::Buildings::BuildingsState::addResourceToStockpile
+     ,DAT_UnitsState.units[DAT_CurrentUnitSlotID].targetUID,RT_IRON,-1,0x30,1);
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_DISAPPEAR;
+     (&DAT_BuildingsState,RT_IRON,1,(int)DAT_UnitsState.units[uVar9].owner);
+  -- state 3
+     DAT_UnitsState.units[uVar9].state.generic = US_FIRE_WEAPONUnk;
+     Map::Buildings::BuildingsState::addResourceToStockpile
+     (&DAT_BuildingsState,iVar6,DAT_BuildingsState.buildings[iVar6].uid,RT_IRON,1,0x30, 1);
+  -- state 4
+     BVar8 = ConsiderTakingABreakUnk(uVar9);
+     Map::Units::UnitsState::setDestinationForUnit
+     DAT_UnitsState.units[uVar9].state.generic = US_IDLEUnk;
+  -- state 5
+     iVar6 = Map::Buildings::BuildingsState::updateBuildingSignpostCounter
+     Map::Buildings::BuildingsState::updateBuildingSignpostCounter
+     DAT_UnitsState.units[uVar9].state.generic = US_LOOK_AROUNDUnk;
+     iVar6 = ComputeGoodsProduced(uVar9,1,TRUE);
+  -- state 6
+     if (DAT_UnitsState.units[uVar9].updateTickTracker < 0x1e) {
+     Map::Buildings::BuildingsState::updateBuildingSignpostCounter
+     iVar7 = Map::Buildings::BuildingsState::getBuildingResourceAmountByUid
+     (&DAT_BuildingsState,buildingID,iVar6,RT_IRON);
+     if (iVar7 < 1) {
+     Map::Buildings::BuildingsState::addResourceToStockpile
+     Map::Buildings::BuildingsState::updateBuildingSignpostCounter
+     DAT_UnitsState.units[uVar9].state.generic = US_LOOK_AROUNDUnk;
+     iVar6 = ComputeGoodsProduced(uVar9,1,TRUE);
+     Map::Buildings::BuildingsState::addResourceToStockpile
+     (&DAT_BuildingsState,buildingID,iVar6,RT_IRON,-1,0x30,1);
+     Map::Buildings::BuildingsState::updateBuildingSignpostCounter
+     DAT_UnitsState.units[uVar9].state.generic = US_AIM_WEAPONUnk;
+  -- state 7
+     if (DAT_UnitsState.units[uVar9].updateTickTracker < 0xb) {
+     BVar8 = Map::Units::UnitsState::setDestinationForUnit
+     DAT_UnitsState.units[uVar10].state.generic = US_STAND_UPUnk;
+  -- state 9
+     if (iVar6 < 1) {
+     if (1 < DAT_UnitsState.units[uVar9].substate) {
+     DAT_UnitsState.units[uVar9].state.generic = US_IDLEUnk;
+  -- state 106
+     if (iVar6 < 1) {
+  -- state 108
+  -- state 110
+     if (' ' < (char)DAT_UnitsState.units[uVar9].disappearFadeAlphaCountdown) {
+     if (0x20 < DAT_UnitsState.units[uVar9].updateTickTracker) {
+     DAT_UnitsState.units[uVar9].logicalState = ULS_REMOVE;
+  -- state 111
+     if (iVar6 < 1) {
+     DAT_UnitsState.units[uVar9].state.generic = US_DISAPPEAR;
+     DAT_UnitsState.units[uVar9].state.generic = US_IDLEUnk;
+     DAT_UnitsState.units[uVar9].animationSpeed = (int)((ulonglong)uVar12 >> 0x20);
+     if (iVar6 < 1) {
+     DAT_UnitsState.units[uVar9].state.generic = US_DISAPPEAR;
+     if (iVar6 < 1) {
+     DAT_UnitsState.units[uVar9].state.generic = US_DISAPPEAR;
+     DAT_UnitsState.units[uVar9].state.generic = US_DISAPPEAR;
+     SetRestingForUnit(uVar9);
+     if (DAT_UnitsState.units[uVar9].updateTickTracker < 5) {
+     Map::Units::UnitsState::setDestinationForUnit
+     Map::Buildings::BuildingsState::addResourceToStockpile
+     if (0 < DAT_UnitsState.units[uVar9].resourceToDeposit) {
+     BVar8 = ConsiderHavingABreakNowUnk(uVar9,US_RELOAD_WEAPONUnk);
+     (&DAT_BuildingsState,RT_IRON,1,(int)DAT_UnitsState.units[uVar9].owner);
+     iVar6 = Map::Units::UnitsState::setWorkplaceBuildingEntryAsTarget(&DAT_UnitsState,uVar9,1);
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_RELOAD_WEAPONUnk;
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].logicalState = ULS_REMOVE;
+     Map::Units::UnitsState::setDestinationForUnit
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = 2;
+##### UpdateArmorer @ 00558cb0
+  -- state 0
+     DAT_UnitsState.units[uVar8].state.generic = US_RELOAD_WEAPONUnk;
+     if (-1 < (char)*pbVar1) {
+  -- state 1
+     if (DAT_UnitsState.units[uVar8].animationCycleNumber < 0x14) {
+     (&DAT_BuildingsState,RT_IRON,1,(int)DAT_UnitsState.units[uVar8].owner);
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_STAND_UPUnk|US_IDLEUnk;
+     BVar7 = Map::Units::UnitsState::setDestinationForUnit
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_STAND_UPUnk|US_IDLEUnk;
+  -- state 2
+     iVar5 = Map::Buildings::BuildingsState::getBuildingResourceAmountByUid
+     (&DAT_BuildingsState, (int)DAT_UnitsState.units[uVar8].targetID_OR_targetBuildingID, DAT_UnitsState.units[uVar8].targetUID,RT_IRON);
+     if (0 < iVar5) {
+     iVar5 = Map::Units::UnitsState::setWorkplaceBuildingEntryAsTarget(&DAT_UnitsState,uVar8,1);
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = 3;
+     BVar7 = Map::Units::UnitsState::setDestinationForUnit
+     Map::Buildings::BuildingsState::addResourceToStockpile
+     ,DAT_UnitsState.units[DAT_CurrentUnitSlotID].targetUID,RT_IRON,-1,0x30,1);
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_DISAPPEAR;
+     (&DAT_BuildingsState,RT_IRON,1,(int)DAT_UnitsState.units[uVar8].owner);
+  -- state 3
+     DAT_UnitsState.units[uVar8].state.generic = US_JESTER_ROAM_TO;
+     Map::Buildings::BuildingsState::addResourceToStockpile
+     (&DAT_BuildingsState,iVar5,DAT_BuildingsState.buildings[iVar5].uid,RT_IRON,1,0x30, 1);
+  -- state 4
+     BVar7 = ConsiderTakingABreakUnk(uVar8);
+     Map::Units::UnitsState::setDestinationForUnit
+     DAT_UnitsState.units[uVar8].state.generic = US_IDLEUnk;
+  -- state 5
+     iVar5 = Map::Buildings::BuildingsState::updateBuildingSignpostCounter
+     Map::Buildings::BuildingsState::addResourceToStockpile
+     (&DAT_BuildingsState,iVar5,DAT_BuildingsState.buildings[iVar5].uid,RT_IRONARMOR,1, 0x30,1);
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_FIRE_WEAPONUnk;
+  -- state 6
+     if (0x1d < DAT_UnitsState.units[uVar8].updateTickTracker) {
+     iVar6 = Map::Buildings::BuildingsState::getBuildingResourceAmountByUid
+     (&DAT_BuildingsState,buildingID,iVar5,RT_IRON);
+     if (iVar6 < 1) {
+     Map::Buildings::BuildingsState::addResourceToStockpile
+     (&DAT_BuildingsState,buildingID,iVar5,RT_IRONARMOR,-1,0x30,1);
+     Map::Buildings::BuildingsState::updateBuildingSignpostCounter
+     DAT_UnitsState.units[uVar8].state.generic = US_JESTER_ROAM_TO;
+     iVar5 = ComputeGoodsProduced(uVar8,1,TRUE);
+     Map::Buildings::BuildingsState::addResourceToStockpile
+     (&DAT_BuildingsState,buildingID,iVar5,RT_IRON,-1,0x30,1);
+     Map::Buildings::BuildingsState::updateBuildingSignpostCounter
+     DAT_UnitsState.units[uVar8].state.generic = US_AIM_WEAPONUnk;
+     Map::Buildings::BuildingsState::updateBuildingSignpostCounter
+  -- state 7
+     if (DAT_UnitsState.units[uVar8].updateTickTracker < 0xb) {
+     BVar7 = Map::Units::UnitsState::setDestinationForUnit
+     DAT_UnitsState.units[uVar9].state.generic = US_STAND_UPUnk;
+  -- state 9
+     if (iVar5 < 1) {
+     if (1 < DAT_UnitsState.units[uVar8].substate) {
+     DAT_UnitsState.units[uVar8].state.generic = US_IDLEUnk;
+  -- state 108
+  -- state 111
+     if (iVar5 < 1) {
+     DAT_UnitsState.units[uVar8].logicalState = ULS_REMOVE;
+     if ((short)((uint6)uVar11 >> 0x20) != 0x6e) {
+     DAT_UnitsState.units[uVar8].state.generic = US_IDLEUnk;
+     if (' ' < (char)DAT_UnitsState.units[uVar8].disappearFadeAlphaCountdown) {
+     if (0x20 < DAT_UnitsState.units[uVar8].updateTickTracker) {
+     DAT_UnitsState.units[uVar8].logicalState = ULS_REMOVE;
+     if (iVar5 < 1) {
+     DAT_UnitsState.units[uVar8].logicalState = ULS_REMOVE;
+     DAT_UnitsState.units[uVar8].logicalState = ULS_REMOVE;
+     if ((char)*pbVar1 < '\0') {
+     else if ('\x1f' < (char)DAT_UnitsState.units[uVar8].disappearFadeAlphaCountdown) {
+     if (DAT_UnitsState.units[uVar8].updateTickTracker < 0x11) {
+     if ('\0' < (char)DAT_UnitsState.units[uVar8].engineerManningSiegeStateRef_checkType) {
+     if (DAT_UnitsState.units[uVar8].updateTickTracker < 5) {
+     Map::Units::UnitsState::setDestinationForUnit
+     Map::Buildings::BuildingsState::addResourceToStockpile
+     (&DAT_BuildingsState, (int)DAT_UnitsState.units[DAT_CurrentUnitSlotID].targetID_OR_targetBuildingID, DAT_UnitsState.units[DAT_CurrentUnitSlotID].targetUID,RT_IRONARMOR,1,0x32,1);
+     if (0 < DAT_UnitsState.units[uVar8].resourceToDeposit) {
+     BVar7 = ConsiderHavingABreakNowUnk(uVar8,US_RELOAD_WEAPONUnk);
+     (&DAT_BuildingsState,RT_IRON,1,(int)DAT_UnitsState.units[uVar8].owner);
+     iVar5 = Map::Units::UnitsState::setWorkplaceBuildingEntryAsTarget(&DAT_UnitsState,uVar8,1);
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_RELOAD_WEAPONUnk;
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].logicalState = ULS_REMOVE;
+     Map::Units::UnitsState::setDestinationForUnit
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = 2;
+  -- state 121
+     SetRestingForUnit(uVar8);
+##### UpdateTanner @ 005598d0
+  -- state 0
+     DAT_UnitsState.units[uVar9].state.generic = US_RELOAD_WEAPONUnk;
+     DAT_UnitsState.units[uVar9].state.generic = US_RELOAD_WEAPONUnk;
+     if (-1 < (char)*pbVar1) {
+  -- state 2
+     DAT_UnitsState.units[uVar9].state.generic = US_DETERMINE_NEXT_STATEUnk;
+     Map::Units::UnitsState::setDestinationForUnit
+     (DAT_UnitsState.units[iVar7].state.generic == US_DETERMINE_NEXT_STATEUnk)) {
+     iVar11 = Map::Units::UnitsState::setWorkplaceBuildingEntryAsTarget(&DAT_UnitsState,uVar9,1);
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].logicalState = ULS_REMOVE;
+     Map::Units::UnitsState::setDestinationForUnit
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = 3;
+     DAT_UnitsState.units[iVar7].state.generic = US_RELOAD_WEAPONUnk;
+     Map::Units::UnitsState::setDestinationForUnit
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_DETERMINE_NEXT_STATEUnk;
+  -- state 3
+     iVar11 = Map::Units::UnitsState::setWorkplaceBuildingEntryAsTarget(&DAT_UnitsState,uVar9,1);
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].logicalState = ULS_REMOVE;
+     Map::Units::UnitsState::setDestinationForUnit
+     *(undefined2 *)((int)DAT_UnitsState.units[0].manningEngineerRef + iVar11 + -0x54) = 9;
+     if (*psVar2 < 8) {
+  -- state 4
+     BVar8 = ConsiderTakingABreakUnk(uVar9);
+     Map::Units::UnitsState::setDestinationForUnit
+     *(undefined2 *)((int)DAT_UnitsState.units[0].manningEngineerRef + iVar11 + -0x54) = 1;
+  -- state 5
+     iVar11 = Map::Buildings::BuildingsState::updateBuildingSignpostCounter
+     Map::Buildings::BuildingsState::updateBuildingSignpostCounter
+     iVar11 = ComputeGoodsProduced(uVar9,1,TRUE);
+     DAT_UnitsState.units[uVar9].state.generic = US_JESTER_ROAM_TO;
+  -- state 6
+     if (DAT_UnitsState.units[uVar9].updateTickTracker < 0x1e) {
+     Map::Buildings::BuildingsState::updateBuildingSignpostCounter
+     iVar7 = Map::Buildings::BuildingsState::getBuildingResourceAmountByUid
+     if (iVar7 < 1) {
+     Map::Buildings::BuildingsState::addResourceToStockpile
+     Map::Buildings::BuildingsState::updateBuildingSignpostCounter
+     DAT_UnitsState.units[uVar9].state.generic = US_AIM_WEAPONUnk;
+  -- state 7
+     if (DAT_UnitsState.units[uVar9].updateTickTracker < 0xb) {
+     BVar8 = Map::Units::UnitsState::setDestinationForUnit
+     DAT_UnitsState.units[uVar10].state.generic = US_STAND_UPUnk;
+  -- state 8
+     if (DAT_UnitsState.units[uVar9].updateTickTracker < 5) {
+     Map::Units::UnitsState::setDestinationForUnit
+     Map::Buildings::BuildingsState::addResourceToStockpile
+     if (0 < DAT_UnitsState.units[uVar9].resourceToDeposit) {
+     BVar8 = ConsiderHavingABreakNowUnk(uVar9,US_RELOAD_WEAPONUnk);
+     iVar11 = Map::Units::UnitsState::setWorkplaceBuildingEntryAsTarget(&DAT_UnitsState,uVar9,1);
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].logicalState = ULS_REMOVE;
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_RELOAD_WEAPONUnk;
+  -- state 9
+     if (iVar11 < 1) {
+     DAT_UnitsState.units[iVar11].state.generic = US_FIRE_WEAPONUnk;
+     Map::Buildings::BuildingsState::addResourceToStockpile
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_JESTER_ROAM_TO;
+  -- state 106
+     if (iVar11 < 1) {
+  -- state 109
+     if ((char)*pbVar1 < '\0') {
+     else if ('\x1f' < (char)DAT_UnitsState.units[uVar9].disappearFadeAlphaCountdown) {
+     if (DAT_UnitsState.units[uVar9].updateTickTracker < 0x11) {
+     if ((char)DAT_UnitsState.units[uVar9].engineerManningSiegeStateRef_checkType < '\x01') {
+  -- state 111
+     if (iVar11 < 1) {
+     DAT_UnitsState.units[uVar9].logicalState = ULS_REMOVE;
+     if ((short)((uint6)uVar13 >> 0x20) != 0x6e) {
+     DAT_UnitsState.units[uVar9].state.generic = US_IDLEUnk;
+     if (' ' < (char)DAT_UnitsState.units[uVar9].disappearFadeAlphaCountdown) {
+     if (0x20 < DAT_UnitsState.units[uVar9].updateTickTracker) {
+     DAT_UnitsState.units[uVar9].logicalState = ULS_REMOVE;
+     if (0 < iVar11) {
+     DAT_UnitsState.units[uVar9].logicalState = ULS_REMOVE;
+     DAT_UnitsState.units[uVar9].logicalState = ULS_REMOVE;
+     if (iVar11 < 1) {
+     DAT_UnitsState.units[uVar9].logicalState = ULS_REMOVE;
+     DAT_UnitsState.units[uVar9].logicalState = ULS_REMOVE;
+     if (iVar11 < 1) {
+     if (0 < DAT_BuildingsState.buildings[DAT_UnitsState.units[uVar9].workplaceBuildingID_1].
+     DAT_UnitsState.units[uVar9].state.generic = US_JESTER_ROAM_TO;
+     DAT_UnitsState.units[uVar9].state.generic = 2;
+  -- state 121
+     SetRestingForUnit(uVar9);
+##### UpdateMinerIronFetcher @ 00566010
+  -- state 0
+     DAT_UnitsState.units[uVar9].state.generic = 2;
+     if ((char)*pbVar1 < '\0') {
+  -- state 1
+     if (0x13 < DAT_UnitsState.units[uVar9].animationCycleNumber) {
+     iVar8 = Map::Units::UnitsState::setWorkplaceBuildingEntryAsTarget(&DAT_UnitsState,uVar9,1)
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].logicalState = ULS_REMOVE;
+     DAT_UnitsState.units[uVar9].state.generic = 2;
+     DAT_UnitsState.units[uVar9].state.generic =
+     (ushort)(DAT_BuildingsState.buildings[sVar7].resourceIron == 0) * 2 + 3;
+  -- state 2
+     BVar6 = ConsiderTakingABreakUnk(uVar9);
+     BVar6 = Map::Units::UnitsState::setDestinationForUnit
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_DISAPPEAR;
+     *(undefined2 *)((int)DAT_UnitsState.units[0].manningEngineerRef + iVar10 + -0x54) = 1;
+  -- state 3
+     if (10 < DAT_UnitsState.units[uVar9].updateTickTracker) {
+     iVar8 = Map::Buildings::BuildingsState::getBuildingThatCanStoreThisResource
+     (&DAT_BuildingsState,RT_IRON,1,(int)DAT_UnitsState.units[uVar9].owner);
+     BVar6 = Map::Units::UnitsState::setDestinationForUnit
+     DAT_UnitsState.units[uVar9].state.generic = US_RELOAD_WEAPONUnk;
+     [DAT_UnitsState.units[uVar9].workplaceBuildingID_1].resourceIron;
+     iVar8 = ComputeGoodsProduced(uVar9,1,TRUE);
+  -- state 4
+     if ((4 < DAT_UnitsState.units[uVar9].updateTickTracker) &&
+     iVar8 = Map::Buildings::BuildingsState::canBuildingStoreTheAmount
+     (&DAT_BuildingsState, (int)DAT_UnitsState.units[uVar9].targetID_OR_targetBuildingID,RT_IRON, 0x30);
+     iVar8 = Map::Buildings::BuildingsState::getBuildingThatCanStoreThisResource
+     (&DAT_BuildingsState,RT_IRON,1, (int)DAT_UnitsState.units[DAT_CurrentUnitSlotID].owner);
+     Map::Units::UnitsState::setDestinationForUnit
+     Map::Buildings::BuildingsState::addResourceToStockpile
+     (&DAT_BuildingsState, (int)DAT_UnitsState.units[DAT_CurrentUnitSlotID].targetID_OR_targetBuildingID, DAT_UnitsState.units[DAT_CurrentUnitSlotID].targetUID,RT_IRON,1,0x30,1);
+     piVar2 = DAT_GameSynchronyState.finalResults.finalIronProduced +
+     (&DAT_SFXState,(int)DAT_UnitsState.units[uVar9].x, (int)DAT_UnitsState.units[uVar9].y,FX_STOCK_IRON);
+     if (DAT_UnitsState.units[uVar9].resourceToDeposit < 1) {
+     iVar8 = Map::Units::UnitsState::setWorkplaceBuildingEntryAsTarget(&DAT_UnitsState,uVar9,1)
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].logicalState = ULS_REMOVE;
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = 2;
+  -- state 5
+     if (iVar10 < 1) {
+     DAT_UnitsState.units[uVar9].state.generic = US_IDLEUnk;
+  -- state 108
+  -- state 110
+     if (' ' < (char)DAT_UnitsState.units[uVar9].disappearFadeAlphaCountdown) {
+     if ((0x20 < DAT_UnitsState.units[uVar9].updateTickTracker) &&
+     (DAT_UnitsState.units[uVar9].logicalState = ULS_REMOVE, DAT_UnitsState.units[uVar9].killedFlagUnk == 0)) {
+  -- state 111
+     if (iVar10 < 1) {
+     DAT_UnitsState.units[uVar9].state.generic = US_DISAPPEAR;
+     iVar8 = (int)((ulonglong)uVar12 >> 0x20);
+     DAT_UnitsState.units[uVar9].state.generic = US_IDLEUnk;
+     sVar7 = (short)((ulonglong)uVar12 >> 0x20);
+     if (iVar10 <= iVar8) {
+     DAT_UnitsState.units[uVar9].state.generic = US_DISAPPEAR;
+     DAT_UnitsState.units[uVar9].state.generic = US_DISAPPEAR;
+  -- state 121
+     SetRestingForUnit(uVar9);
+##### UpdateHunterDog @ 0056b970
+  -- state 0
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_DEATH_02|US_STAND_UPUnk;
+     if (sVar5 < 0xc9) {
+     DAT_UnitsState.units[uVar10].state.generic = (0 < sVar5) + US_IDLEUnk;
+     DAT_UnitsState.units[uVar10].state.generic = US_IDLEUnk;
+  -- state 1
+     Map::Units::UnitsState::setDestinationForUnit
+     if (DAT_UnitsState.units[DAT_CurrentUnitSlotID].totalSizeOfPathPlan < 9) {
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_RELOAD_WEAPONUnk;
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_AIM_WEAPONUnk;
+     DAT_UnitsState.units[uVar10].state.generic = US_FIRE_WEAPONUnk;
+  -- state 3
+     if (iVar9 < 1) {
+     if (4 < DAT_UnitsState.units[uVar10].substate) {
+  -- state 4
+     DAT_UnitsState.units[uVar10].state.generic = 3;
+  -- state 5
+  -- state 6
+     if (iVar9 < 1) {
+  -- state 7
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_DETERMINE_NEXT_STATEUnk;
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_STAND_UPUnk;
+  -- state 8
+     if (1 < DAT_UnitsState.units[uVar10].resourceToDeposit) {
+     DAT_UnitsState.units[uVar10].state.generic = 10;
+  -- state 9
+     DAT_UnitsState.units[uVar10].state.generic = US_DETERMINE_NEXT_STATEUnk;
+  -- state 10
+     if (iVar9 < 1) {
+     Map::Units::UnitsState::setDestinationForUnit
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_STAND_UPUnk|US_IDLEUnk;
+  -- state 11
+     Map::Units::UnitsState::setDestinationForUnit
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_LOOK_AROUNDUnk;
+     Map::Units::UnitsState::setDestinationForUnit
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_STAND_UPUnk|US_IDLEUnk;
+     Map::Units::UnitsState::setDestinationForUnit
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_LOOK_AROUNDUnk;
+     Map::Units::UnitsState::setDestinationForUnit
+     DAT_UnitsState.units[DAT_CurrentUnitSlotID].state.generic = US_STAND_UPUnk|US_IDLEUnk;
+  -- state 106
+     if (iVar9 < 1) {
+  -- state 111
+     if (iVar9 < 1) {
+     DAT_UnitsState.units[uVar10].logicalState = ULS_REMOVE;
+     DAT_UnitsState.units[uVar10].state.generic = US_DISAPPEAR;
+     if (iVar9 < 1) {
+     DAT_UnitsState.units[uVar10].logicalState = ULS_REMOVE;
+     DAT_UnitsState.units[uVar10].state.generic = US_DISAPPEAR;
+     if ((short)((uint6)uVar12 >> 0x20) != 0x6e) {
+     DAT_UnitsState.units[uVar10].state.generic = US_DETERMINE_NEXT_STATEUnk;
+     if (' ' < (char)DAT_UnitsState.units[uVar10].disappearFadeAlphaCountdown) {
+     if (DAT_UnitsState.units[uVar10].updateTickTracker < 0x21) {
+     DAT_UnitsState.units[uVar10].logicalState = ULS_REMOVE;
+     if (iVar9 < 1) {
+     DAT_UnitsState.units[uVar10].state.generic = US_DETERMINE_NEXT_STATEUnk;
+     DAT_UnitsState.units[uVar10].state.generic = US_DETERMINE_NEXT_STATEUnk;
+     if (iVar9 < 1) {
+     if (4 < DAT_UnitsState.units[uVar10].substate) {
+     DAT_UnitsState.units[uVar10].state.generic = US_DETERMINE_NEXT_STATEUnk;
+     DAT_UnitsState.units[uVar10].state.generic = US_RELOAD_WEAPONUnk;
+     Map::Units::UnitsState::setDestinationForUnit
+  -- state 120
+     DAT_UnitsState.units[uVar10].state.generic = US_DETERMINE_NEXT_STATEUnk;
+     if (DAT_UnitsState.units[uVar10].movementRelated < 8) {
+     DAT_UnitsState.units[uVar10].state.generic = 3;

@@ -1,0 +1,214 @@
+## UpdatePeasant
+ 0 -> 109,7,8 | moveUnitAroundCampfire dest |  
+ 4 -> 5 | arrived? |  
+ 5 -> 0 |  |  
+ 101 ->  | arrived? |  
+ 109 ->  | prepareCampgroundCoords dest |  
+## UpdateOx
+ 0 -> 1,3 | findStore dest |  
+ 1 -> 2 | arrived? |  
+ 2 -> 3 | toWorkplace storeFits? add findStore dest | @store STONE1 
+ 3 -> 4 | dest arrived? |  
+ 4 -> 0 |  |  
+## UpdateMiner
+ 0 -> 2 | dest |  
+ 1 ->  |  |  
+ 2 -> 1 | arrived? |  
+## UpdateInnkeeper
+ 0 -> 4 | dest |  
+ 2 -> 110,3,4 | arrived? stockAt dest toWorkplace add | @store ALE-1 
+ 3 -> 2,5 | arrived? dest |  
+ 4 -> 1 | arrived? |  
+ 5 -> 1 |  |  
+## UpdateWoodcutter
+ 0 -> 1,10,6,9 | stockAt findTree findBestAdjacentClimbTileToTarget dest |  
+ 1 -> 0,1,2,3,9 | arrived? treeAlive? treeAdult? findNeighbourTileThatCanServeAsClimbPointClosestToXY dest |  
+ 2 -> 0,3 | treeAlive? treeAdult? damageTreeAndTriggerDeathIfDepleted |  
+ 3 -> 0,4 | treeAdult? advanceTreeDecayState toWorkplace dest |  
+ 4 -> 0 | arrived? add | @work LOGS1 
+ 5 -> 6 | sign add | @work WOOD1 
+ 6 -> 5,7 | sign stockAt add | @work WOOD-3 @work LOGS-1 
+ 7 -> 8 | findStore FULL! dest goods |  goods['0xc']
+ 8 -> 9 | arrived? storeFits? findStore dest add toWorkplace | @store WOOD1 
+ 9 -> 10,110 | break? dest arrived? |  
+ 121 ->  | REST |  
+## UpdateFletcher
+ 0 -> (UnitStateShort)iVar11,1,3,8 | dest |  
+ 1 -> 2,3 | arrived? add toWorkplace dest | @work WOOD-1 
+ 2 -> 110,5 | dest arrived? add |  
+ 3 -> 0 | dest arrived? |  
+ 4 -> 6 | sign goods |  goods['1']
+ 5 -> 0,4 | sign stockAt |  
+ 6 -> 7 | dest |  
+ 7 -> 1,3 | arrived? dest add breakNow? toWorkplace |  
+ 121 ->  | REST |  
+## UpdateHunter
+ 0 -> 1,4,6,7,8,9 | findNearestShootableDeer dest add | @work MEAT-6 
+ 1 -> 0,6,9 | arrived? findNearestShootableDeer |  
+ 2 -> 109 | arrived? |  
+ 3 -> 109 | sign |  
+ 4 -> 5 | findStore WarnIfPlayersGranaryIsFull dest goods |  goods['6']
+ 5 -> 6 | arrived? findStore dest add toWorkplace | @store MEAT1 
+ 6 -> 0,110 | break? dest arrived? |  
+ 7 -> 0 |  |  
+ 9 -> 10 |  |  
+ 10 -> 0,11 | findNearestShootableDeer dest |  
+ 11 -> 0,2,6 | arrived? dest findNearestShootableDeer |  
+ 106 ->  |  |  
+ 121 ->  | REST |  
+## UpdateQuarryMason
+ 0 -> 2 | dest |  
+ 1 ->  |  |  
+ 2 -> 1 | arrived? |  
+ 106 ->  |  |  
+## UpdateQuarryWorker
+ 0 -> 4 |  |  
+ 1 -> 101,3 | findQuarryPileThatIsCloseAndHasMostStone dest findStore goods |  goods['8']
+ 3 -> 4 | arrived? |  
+ 4 -> 1 | break? dest arrived? |  
+ 6 -> 102 | findStore dest |  
+ 101 -> 1,2 | arrived? |  
+ 102 -> 3,6 | arrived? storeFits? findStore dest add | @store STONE1 
+ 106 ->  |  |  
+ 121 ->  | REST |  
+## UpdatePitchman
+ 0 -> 4 | toWorkplace |  
+ 1 -> 109 | sign |  
+ 2 -> 3 | findStore dest goods |  goods['1']
+ 3 -> 4 | arrived? storeFits? findStore dest add toWorkplace | @store PITCH1 
+ 4 -> 109,110 | break? dest arrived? |  
+ 5 -> 4 |  |  
+ 109 ->  | sign |  
+ 121 ->  | REST |  
+## UpdateWheatFarmer
+ 0 -> 2 |  |  
+ 1 -> 1 | isFarmTileReadyForWheatStageChange dest |  
+ 2 -> 1,110 | break? dest arrived? |  
+ 3 -> 4 | arrived? |  
+ 4 -> 2,3 | isFarmTileReadyForWheatStageChange dest |  
+ 5 -> 2 | arrived? isFarmTileReadyForWheatStageChange dest |  
+ 6 -> 7 | arrived? |  
+ 7 -> 2,UVar4 | isFarmTileReadyForWheatStageChange dest |  
+ 8 -> 9 | arrived? |  
+ 9 -> 10 | findStore FULL! dest goods |  goods['2']
+ 121 ->  | REST |  
+## UpdateHopsFarmer
+ 0 -> 2 |  |  
+ 1 -> 1 | setNewOnFarmDestination dest |  
+ 2 -> 1,110 | break? dest arrived? |  
+ 3 -> 4 | arrived? |  
+ 4 -> 2,3 | setNewOnFarmDestination dest |  
+ 5 -> 6 | arrived? |  
+ 6 -> 2,5,7 | setNewOnFarmDestination dest |  
+ 7 -> 8 | findStore FULL! dest goods |  
+ 8 -> 2,5 | arrived? storeFits? findStore dest add setNewOnFarmDestination | @store HOPS1 
+ 121 ->  | REST |  
+## UpdateAppleFarmer
+ 0 -> 1,2,5 | selectClosestTree dest |  
+ 1 -> 0 |  |  
+ 2 -> 3 | arrived? |  
+ 3 -> 4,7,8 | selectClosestTree dest findStore WarnIfPlayersGranaryIsFull goods |  goods['3']
+ 4 -> 6 | dest arrived? |  
+ 5 -> 0,110 | break? dest arrived? |  
+ 6 ->  | findStore WarnIfPlayersGranaryIsFull dest |  
+ 7 -> 5 | arrived? findStore dest add | @store APPLE1 
+ 8 -> 4 | arrived? |  
+ 121 ->  | REST |  
+## UpdateDairyFarmer
+ 0 -> 2 |  |  
+ 1 -> 2,3,4 |  |  
+ 2 -> 1 | break? dest arrived? |  
+ 3 -> 1 |  |  
+ 4 -> 5 | findStore WarnIfPlayersGranaryIsFull dest goods |  goods['3']
+ 5 -> 2 | arrived? findStore dest add | @store CHEESE1 
+ 121 ->  | REST |  
+## UpdateMiller
+ 0 -> 2 |  |  
+ 1 -> 3 | dest |  
+ 2 -> 1,110 | break? dest arrived? |  
+ 3 -> 2,4 | arrived? stockAt add goods toWorkplace dest | @work WHEAT-1 goods['1']
+ 4 -> 5,6 | arrived? |  
+ 5 -> 7 |  |  
+ 6 ->  |  |  
+ 7 -> 8 | findStore FULL! dest goods |  goods['0']
+ 8 ->  | arrived? storeFits? findStore dest add toWorkplace | @store FLOUR1 
+ 109 ->  | sign |  
+ 121 ->  | REST |  
+## UpdateBaker
+ 0 -> 2 |  |  
+ 1 -> 7 | dest |  
+ 2 -> 1,110 | break? dest arrived? |  
+ 3 -> 109 | sign goods |  goods['8']
+ 4 -> 3 | sign |  
+ 5 -> 6 | findStore WarnIfPlayersGranaryIsFull dest |  
+ 6 -> 2,7 | arrived? findStore dest add toWorkplace | @store BREAD1 
+ 7 -> 2,8 | arrived? stockAt toWorkplace dest add goods | @work FLOUR-1 goods['0']
+ 8 -> 109 | dest arrived? |  
+ 109 ->  | sign |  
+ 121 ->  | REST |  
+## UpdateBrewer
+ 0 -> 4 |  |  
+ 1 -> 2 | dest |  
+ 2 -> 3,4 | arrived? stockAt add toWorkplace dest | @work HOPS-1 
+ 3 -> 109 | arrived? add |  
+ 4 -> 1,110 | break? dest arrived? |  
+ 5 -> 6 | sign add | @work ALE1 
+ 6 -> 109,5 | sign stockAt add goods | @work HOPS-1 @work ALE-1 goods['1']
+ 7 -> 8 | findStore FULL! dest |  
+ 8 -> 4 | arrived? storeFits? findStore dest add breakNow? toWorkplace | @store ALE1 
+ 109 ->  | sign |  
+ 121 ->  | REST |  
+## UpdatePoleTurner
+ 0 -> 4 |  |  
+ 1 ->  |  |  
+ 2 -> 110,3 | arrived? stockAt toWorkplace dest add | @store WOOD-1 
+ 3 -> 1,109 | arrived? add | @work WOOD1 
+ 4 -> 1 | break? dest arrived? |  
+ 5 -> 109 | sign goods |  goods['1']
+ 6 -> 1,5 | sign stockAt |  
+ 7 -> 8 | dest |  
+ 109 ->  | sign |  
+ 121 ->  | REST |  
+## UpdateBlacksmith
+ 0 -> 4 |  |  
+ 1 -> 9 | dest |  
+ 2 -> 110,3 | arrived? stockAt toWorkplace dest add | @store IRON-1 
+ 3 -> 6 | arrived? add | @work IRON1 
+ 4 -> 1 | break? dest arrived? |  
+ 5 -> 7 | sign goods |  goods['1']
+ 6 -> 5,7 | sign stockAt add goods | @work IRON-1 goods['1']
+ 7 -> 8 | dest |  
+ 9 -> 1 |  |  
+ 106 ->  |  |  
+## UpdateArmorer
+ 0 -> 4 |  |  
+ 1 -> 9 | dest |  
+ 2 -> 110,3 | arrived? stockAt toWorkplace dest add | @store IRON-1 
+ 3 -> 109 | arrived? add | @work IRON1 
+ 4 -> 1 | break? dest arrived? |  
+ 5 -> 6 | sign add | @work IRONARMOR1 
+ 6 -> 109,5 | stockAt add sign goods | @work IRONARMOR-1 @work IRON-1 goods['1']
+ 7 -> 8 | dest |  
+ 9 -> 1 |  |  
+ 121 ->  | REST |  
+## UpdateTanner
+ 0 -> 4 |  |  
+ 2 -> 0,3,4 | dest arrived? toWorkplace findNearestIdleCowForPlayer |  
+ 3 -> 9 | toWorkplace dest arrived? |  
+ 4 -> 1 | break? dest arrived? |  
+ 5 -> 109 | sign goods |  goods['1']
+ 6 -> 5 | sign stockAt add | @work PARTIALSTONE-1 
+ 7 -> 8 | dest |  
+ 8 -> 4 | arrived? dest add breakNow? toWorkplace | @store LEATHERARMOR1 
+ 9 -> 109,6 | add | @work PARTIALSTONE3 
+ 106 ->  |  |  
+ 109 ->  |  |  
+ 121 ->  | REST |  
+## UpdateMinerIronFetcher
+ 0 -> 2 |  |  
+ 1 -> 2 | toWorkplace |  
+ 2 -> 1,110 | break? dest arrived? |  
+ 3 -> 4 | findStore dest goods |  goods['1']
+ 4 -> 2 | arrived? storeFits? findStore dest add toWorkplace | @store IRON1 
+ 5 -> 1 |  |  
+ 121 ->  | REST |  

@@ -686,6 +686,12 @@ td.z { text-align: right; white-space: nowrap; }
   <p><b>Als Nächstes:</b> Die Reste aus „Noch offen“ im Ergebnis von Lauf S. Lauf F steht jetzt bei 151 bestätigt, 15 widerlegt, 75 gemessen, 0 gesehen, 0 Lage fehlt, 0 offen.</p>
 </section>
 
+<section id="arbeiter">
+  <h2><small>13</small>Arbeiter: jeder Zustand, jede Zeit (englisch)</h2>
+  <p><span class="status gemessen">abgelesen</span> Stand 01.12.2026 (SAI): Alle Produktions-Arbeiter Zustand f&uuml;r Zustand aus dem Spielcode, alle Zeiten und Mengen aus der Spieldatei, die &Auml;nderungen der Liga (Rebalancer, liga_ai.json, UCP-Schalter). Gepr&uuml;ft: 729 von 729 Datenfeldern und 88 von 88 Arbeiter-Funktionen gleich in der Liga-Spieldatei; Apfelbauer Pfl&uuml;cken 72 statt gemessen 75 Takte, Ruhe 396 statt 395, 16 Takte je Feld (30.11.).</p>
+  <p>Das ganze Wissen steht englisch in <a href="Worker_Knowledge.html"><code>docs/research/Worker_Knowledge.html</code></a> (gebaut von <code>tools/research/worker_knowledge_sheet.py</code> aus <code>data/research/worker_states/</code>); die Formeln als Code in <code>crates/samurai-kern/src/worker_model.rs</code>; Mitschreiben im Spiel: Kern 191 <code>worker_watch.rs</code>. Register: L189.</p>
+</section>
+
 <section id="offen">
   <h2><small>10</small>Offen</h2>
   <ul>
