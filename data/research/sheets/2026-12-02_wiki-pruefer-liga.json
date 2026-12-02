@@ -1,0 +1,45 @@
+{
+ "out": "~/Documents/DD-Berichte/SAI/SAI_2026-12-02_wiki-pruefer-liga-v2.html",
+ "kennung": "SAI",
+ "bereich": "SamurAI",
+ "datum": "02.12.2026 21:51",
+ "titel": "SHC-Wiki: offene Stellen im Code erklärt, Prüferrunde 3, Liga-Abweichungen, Commit",
+ "aufgabe": "Daniel 02.12.2026 21:32 „Ja, Prüfer + Commit“; 21:34 „erkläre warum das noch offen ist und was das hier zu tun hat ? und am besten im code erklären danke.“ (drei Bilder mit „still open“)",
+ "speicher": "sai-wiki-pruefer-liga-2026-12-02",
+ "ergebnis": "Die drei offenen Stellen deiner Bilder sind aus dem Code geklärt: eine war ein Zuordnungsfehler der Seite, changeDestinationByAmount ist ganz gelesen, Steinbruch 6/102 ist ungenutzter Code. Der Prüfer fand vor allem, dass die Liga zur Laufzeit anders rechnet als die Grundspiel-exe; das steht jetzt an Religion, Waren je Gang (mit Balance-Umschalter), Heiler, Pfeilmacher und Tempo. Committet als 7ecc21c7 (181 Dateien, nicht gepusht). Die drei Ordner mit Spieldateien (Bilder, Töne, Videos) sind nicht im Commit.",
+ "projekt": "Selfaware-AI (Wissensseite SHC)",
+ "sitzung": "SAI",
+ "personen": "dfl",
+ "auftragsdatei": "Seite: Selfaware-AI/docs/research/Worker_Knowledge.html · Plan: Selfaware-AI/docs/plans/Plan_SHC_Wiki_Gebaeude_Navigation.md · Prüfer: Dokumente/DD-Berichte/SAI/pruefer_2026-12-02_wiki_runde3.md",
+ "schlagwort": "wiki",
+ "frage": {
+  "text": "Sollen die drei Ordner mit aus dem Spiel gezogenen Dateien (docs/research/shc_wiki 83 MB, docs/research/worker_frames 14 MB, docs/research/building_videos 0,4 MB) in die .gitignore?",
+  "rat": "Ja, in die .gitignore: Es sind Bilder, Töne und Videos des Spiels, die die Werkzeuge jederzeit aus der Spiel-Installation neu erzeugen; im Repo kosten sie Platz und gehören uns nicht. Die Seite selbst, alle Daten und Werkzeuge sind committet."
+ },
+ "punkte": [
+  {
+   "titel": "Die drei offenen Stellen aus deinen Bildern",
+   "hint": "Gelesen 02.12.2026 21:35-21:45 im Code-Export (engine-knowledge/exports/reference/functions) und in data/research/worker_states/decompiled_workers.c",
+   "html": "<table><tr><th>Stelle</th><th>Warum offen</th><th>Jetzt</th></tr><tr><td>movementSpeed / P-Tabelle der Liga</td><td>War beantwortet, aber der Text der Antwort wich vom Punkt ab („(setUnitValues data)“ fehlte), die Seite ordnete nur über den Textanfang zu</td><td>Behoben; jeder Punkt braucht jetzt eine Antwort mit genau gleichem Text, sonst bricht der Bau ab (zwei weitere Fälle gefunden und behoben)</td></tr><tr><td>changeDestinationByAmount nach S31:605</td><td>Der Helfer hatte nur bis Zeile 605 einer Nachbau-Datei gelesen</td><td>Ganz gelesen (Export 00533b30): Weg länger als der Abzug → hinten kürzen, Ziel neu; sonst Weg löschen, Einheit bleibt stehen; beim Klettern nur merken</td></tr><tr><td>Steinbruch Zustand 6 / 102</td><td>Kein Weg hinein gefunden</td><td>Ungenutzter Code: 6 und 102 setzen sich nur gegenseitig (decompiled_workers.c:6169-6195, 6266-6287); der normale Ablauf ist 1 → 101/3, 3 → 4, 4 → 1, 101 → 2/1; alle Zustands-Zuweisungen aus Variablen im ganzen Export aufgelistet, keine gibt 6 oder 102</td></tr></table><p>Eigener Fehler, berichtigt: Ich hatte 4 und 101 zuerst als 5 und 2 gelesen; die Namen stehen jetzt aus types.json im Text.</p>",
+   "rat": "Ansehen: auf der Seite Anhang „4. Open points“ und die Kästen über den Helferberichten; „still open“ steht nur noch bei echt Offenem."
+  },
+  {
+   "titel": "Prüferrunde 3 und was behoben ist",
+   "hint": "Bericht: Dokumente/DD-Berichte/SAI/pruefer_2026-12-02_wiki_runde3.md; Liga-Werte selbst nachgelesen 02.12.2026 21:45-21:50 in liga_ai.json, ucp-config.yml, ucp3.log (30.11.), rebalancer-1.1.3.zip init.lua und templates.lua, ucp2-legacy-2.15.1.zip locale/en.yml",
+   "html": "<table><tr><th>Fund</th><th>Behoben</th></tr><tr><td>Religion gilt nur fürs Grundspiel</td><td>Liga-Satz an der Kapelle: 2/2/3/4 Punkte je Prozent bis 20/56/61/92 %, auf 25 abgerundet, Kirche +30, Kathedrale +45</td></tr><tr><td>Tempo 20 bis 90 nur Grundspiel</td><td>Liga: 10 bis 1000 (o_gamespeed) an Seite, Abspieler und Holzfäller-Zeile</td></tr><tr><td>Waren je Gang der Liga fehlten</td><td>Neue Zeile mit Balance-Umschalter an 6 Gebäuden (Stein 12 ohne Zuschlag, Eisen 2 ohne Zuschlag, Fleisch 15, Käse 4, Leder 2, Brot 8), Zuordnung in liga_delivery_map.json; im Browser geprüft</td></tr><tr><td>Heiler, Pfeilmacher</td><td>Liga-Sätze zu o_healer und o_fix_fletcher_bug</td></tr><tr><td>„beantwortet“ trotz offenem Rest</td><td>3 Antworten jetzt „teilweise beantwortet“</td></tr><tr><td>„x 1 building updates“</td><td>Einzahl</td></tr><tr><td>Spieltakt, Bildschirmrichtung, 6/102/108, Codezeilen, Videos, Markt</td><td>hält laut Prüfer</td></tr></table>",
+   "rat": "Ansehen: Ochsenanbindung, Abschnitt „Production at a glance“, oben rechts Balance auf „Team-Liga“ stellen - die Zeile zeigt dann Grundmenge 12, kein Zuschlag."
+  },
+  {
+   "titel": "Was offen bleibt",
+   "hint": "Stand 02.12.2026 21:55",
+   "html": "<ul><li>Wer bei einem Bauern Zustand 101 setzt: eingegrenzt auf findNearestEnemyAndHeadTowardsIt mit Truppen-Haltung; ob ein Bauer je eine Truppe hat, nicht gelesen</li><li>Hof-Feld field_0x26e ohne Namen; vier kleine Hilfsfunktionen nicht gelesen; Heiler-Farben nicht verglichen</li><li>Code der UCP-Option o_healer nicht gelesen (nur ihre Beschreibung)</li><li>Nicht im Spiel geprüft: alles hier ist aus Code und Dateien gelesen</li></ul>",
+   "rat": "Als Nächstes am meisten wert: Zustand 101 beim Bauern zu Ende lesen (tribeID der Bauern), dann ist der Bauer vollständig."
+  },
+  {
+   "titel": "Commit",
+   "hint": "git log -1 → 7ecc21c7; git show --stat HEAD → 181 files changed",
+   "html": "<p>7ecc21c7 „#367 SHC-Wiki …“: Seite, 29 Werkzeuge, Daten, Code-Auszüge, Pläne und Blätter, jede Datei einzeln gestaged. Nicht gepusht. Fremde Änderungen im Repo (samurai-kern, Nahrung) sind nicht dabei. Nicht dabei: die drei Ordner mit Spieldateien (siehe Frage).</p>",
+   "rat": "Pushen nur auf dein Wort; vorher die Frage zu den Spieldatei-Ordnern klären."
+  }
+ ]
+}
