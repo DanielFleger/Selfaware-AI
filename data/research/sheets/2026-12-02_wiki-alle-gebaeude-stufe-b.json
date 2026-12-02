@@ -1,0 +1,51 @@
+{
+ "out": "~/Documents/DD-Berichte/SAI/SAI_2026-12-02_wiki-alle-gebaeude-stufe-b.html",
+ "kennung": "SAI",
+ "bereich": "SamurAI",
+ "datum": "02.12.2026 01:05",
+ "titel": "SHC-Wiki: alle 29 Gebäude in Stufe B",
+ "aufgabe": "Daniel 01.12.2026 23:44: „sieht gut aus jetzt mit allen gebäuden weitermachen ohne lücke danke“",
+ "speicher": "sai-wiki-alle-gebaeude-stufe-b-2026-12-02",
+ "ergebnis": "Alle 29 Gebäude im Baumenü haben jetzt ihre Arbeiter mit Zuständen aus dem Spielcode (jede Zeile mit Codestelle), Animationen mit Exporten und eine vollständige deutsche Fassung: 0 fehlende deutsche Texte in jedem der 29 Gebäude-Abschnitte. Der Prüfer fand 12 Punkte; alle sind am Code nachgeprüft und behoben. Offen bleiben die Gebäude-Animationen der Werkstätten und Höfe, der Jagdhund und die Spielstimmen und Fenstertexte.",
+ "projekt": "Selfaware-AI (Wissensseite SHC)",
+ "sitzung": "SAI",
+ "personen": "dfl",
+ "auftragsdatei": "Seite: Selfaware-AI/docs/research/Worker_Knowledge.html · Plan: Selfaware-AI/docs/plans/Plan_SHC_Wiki_Gebaeude_Navigation.md · Prüferbericht: Documents/DD-Berichte/SAI/pruefer_2026-12-02_wiki_stufe_b.md",
+ "schlagwort": "wiki",
+ "frage": {
+  "text": "Soll ich die Wiki-Arbeit dieser Sitzung jetzt committen (nur meine Dateien, einzeln gestaged; die Liste zeige ich vorher)?",
+  "rat": "Ja – mehrere neue Dateien sind noch nicht in git (z. B. decompiled_town.c, frames_spec.json, wiki_de.py, wiki_viewer.py); ohne sie bricht eine frische Kopie der Seite. Fremde Änderungen anderer Sitzungen im Repo lasse ich draußen."
+ },
+ "punkte": [
+  {
+   "titel": "Was jetzt auf der Seite steht: 22 Arbeiter in 29 Gebäuden",
+   "hint": "gelesen in decompiled_workers.c und der neuen decompiled_town.c; Bildstreifen stichprobenweise mit eigenen Augen geprüft",
+   "html": "<ul><li><b>Jägerstand:</b> Jäger mit 17 Animationen, dazu die Hüttenanimation (Zerlegen, 1 Fleisch je Durchlauf, höchstens 6). Neu entdeckt: Der Jäger jagt nur, solange der Jagdhund der Hütte lebt.</li><li><b>Höfe:</b> Weizen-, Hopfen-, Apfel- und Milchbauer. Der Hopfenbauer zeichnet Pflanzen und Pflücken nur in 4 Richtungen; Bildwerkzeug, Seite und Betrachter können das jetzt.</li><li><b>Stadt:</b> Heiler (Apotheke mit Gebäudeanimation), Priester (Kapelle; Kirche und Kathedrale verweisen darauf, nur die Glocke ist anders), Feuerwache (Brunnen; Wassertrog verweist darauf). Hütte ohne Arbeiter.</li><li><b>Waffen:</b> Schmied, Rüstungsschmied, Gerber (holt und schlachtet eine Kuh, 3 Häute), Pfeilmacher, Pikenmacher.</li><li><b>Nahrung:</b> Müller, Bäcker (8 Brot je Ofengang), Brauer, Wirt (+160 Krüge je Bier, ab 400 Pause). Kornspeicher ohne Arbeiter.</li><li><b>Beleg Bilder:</b> Die Bilddatei jedes Arbeiters endet genau beim letzten Todesbild aus dem Code (z. B. Heiler 304 = 0x130, Schmied 712 = 0x2c8, Pfeilmacher 576 = 0x240; Zahlen aus frames_by_state.json).</li></ul>",
+   "rat": "So lassen; jeder neue Fund im Spiel kommt mit Codezeile dazu."
+  },
+  {
+   "titel": "Deutsch: 0 fehlende Texte in allen 29 Gebäude-Abschnitten",
+   "hint": "python tools/research/wiki_de_sections.py, 02.12.2026 01:00, Rückgabe 0",
+   "html": "<ul><li>Neues Prüfwerkzeug <b>tools/research/wiki_de_sections.py</b>: zählt je Gebäude-Abschnitt die Texte, die nur englisch dastehen, und zeigt die Länge des Abschnitts – ein abgeschnittener Abschnitt fällt so auf. Meine erste Fassung hatte genau diesen Fehler (überall 0/0, weil jeder Abschnitt an seinem eigenen Anker endete); bemerkt, behoben, die Längenspalte ist die Sicherung dagegen.</li><li>Die Quellenangabe am Satzende (Funktion, Adresse, Codezeilen) bleibt jetzt automatisch stehen, nur der Satz davor wird übersetzt.</li><li>Gebäudenamen und Arbeiternamen kommen jetzt getrennt aus dem Spiel (cr.tex): „Gebäude: Schmiede“, „Arbeiter: Schmied“ – vorher stand beim Gebäude der Arbeitername.</li><li>Noch englisch: 217 Texte außerhalb der Gebäude (Bauer, Anhang „Spieldatei / Liga“, „Offene Punkte“, Berichte). Gezählt vom Seitenbau („German: 217 texts of ours still only in English“).</li></ul>",
+   "rat": "So lassen; die 217 Anhang-Texte übersetze ich, wenn du den Anhang behalten willst."
+  },
+  {
+   "titel": "Prüfer: 12 Punkte, alle nachgeprüft und behoben",
+   "hint": "Prüferbericht pruefer_2026-12-02_wiki_stufe_b.md; jeden Punkt selbst im Code nachgelesen",
+   "html": "<ul><li><b>Vier falsche Übergänge:</b> Heiler (eine Seuchenwolke wird drinnen nur vorgemerkt, er geht erst beim 301. Durchlauf), Gerber (ohne Häute bleibt er in 6), Müller (bei vollem Lager ist das Mehl sofort verloren), Jäger (leert das Fleisch der Hütte, statt 6 zu nehmen).</li><li><b>Zähler:</b> Priester 300/200/500 heißt jetzt „bis zum 301./201./501. Durchlauf“, so wie der Code vergleicht.</li><li><b>Jäger:</b> Bilder mit Bogen im Anschlag ab Abstand 40, nicht 36.</li><li><b>Deutsche Namen</b> (siehe oben) und der <b>Popup-Betrachter</b> bei 4-Richtungs-Bildern: im Browser nachgemessen, Richtung 6 zeigt Reihe 3.</li><li><b>Kornspeicher:</b> 250 gelten für alles Essen zusammen (getResourceCountThatCanBeDeposited vergleicht die Summe); der Bäcker liefert auch dorthin.</li><li><b>Aus Namen gelesen</b> ist jetzt so gekennzeichnet: „Seuchenwolke“, „bepflanzt/gepflückt/gehackt“.</li><li><b>Kleineres:</b> Besitzerfahne an Kathedrale und Brunnen, Kirche ohne Funktionsangabe ehrlich benannt, fehlende Töne FX_COW_SLAUGHTER und FX_STOCK_HOPS ergänzt.</li></ul>",
+   "rat": "Erledigt; der Prüferbericht liegt zum Nachlesen daneben."
+  },
+  {
+   "titel": "Offen – bewusst nicht gebaut",
+   "hint": "steht auch in der Notiz jedes Gebäudes auf der Seite",
+   "html": "<ul><li><b>Gebäude-Animationen</b> der Werkstätten und Höfe (Schmiede, Rüstungsschmiede, Gerberei, Pfeilmacherei, Pikenmacherei, Mühle, Bäckerei, Brauerei, Gasthaus, Kornspeicher, Wachstum der Felder): mehrstufige Tabellen je Ware, eigener Arbeitsgang.</li><li><b>Jagdhund</b> (eigene Einheit, UpdateHunterDog).</li><li><b>Spielstimmen, Fenstertexte, Geräusche</b> bei allen Gebäuden außer dem Holzfäller.</li><li><b>Farben</b> der Apotheken-Animation: mit Farbpalette 2 wie die Einheiten, nicht mit dem Spiel verglichen.</li></ul>",
+   "rat": "Als Nächstes die Gebäude-Animationen der Werkstätten, weil sie auf der Seite am meisten fehlen; dann den Jagdhund."
+  },
+  {
+   "titel": "Nicht geprüft",
+   "hint": "ehrlich offen",
+   "html": "<ul><li>Der Prüfer hat 6 der 22 Arbeiter Zeile für Zeile gelesen (Jäger, Hopfenbauer, Priester, Gerber, Müller, Heiler), die anderen 16 stichprobenweise; ich habe jeden Arbeiter beim Schreiben selbst gelesen.</li><li>Nichts davon ist im laufenden Spiel nachgemessen – alles stammt aus dem Code.</li><li>Am Bildschirm angesehen: Jäger, Hopfenbauer (Richtungen), Priester englisch und deutsch, Kapelle. Nicht jeder Abschnitt einzeln.</li><li>Der laufende Seitenserver hat die neuere Fassung von „Im Ordner öffnen“ (Explorer vorne) noch nicht geladen; dafür muss er neu starten.</li></ul>",
+   "rat": "Einmal im Spiel nachsehen, wenn du eine Partie spielst; bis dahin gilt „aus dem Code“."
+  }
+ ]
+}

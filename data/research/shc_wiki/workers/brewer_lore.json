@@ -1,0 +1,392 @@
+{
+ "worker": "Brewer",
+ "_source": "tools/research/worker_lore.py from data/research/shc_wiki/lore_spec.json (cr.tex = German text of this install)",
+ "names": {
+  "first_names_en": [
+   "Mary",
+   "Joan",
+   "Megan",
+   "Eve",
+   "Matilda",
+   "Anne",
+   "Elizabeth",
+   "Marcia",
+   "Isabella",
+   "Ivy",
+   "Susan",
+   "Rhiannon",
+   "Emma",
+   "Anna",
+   "Ava",
+   "Charity",
+   "Rose",
+   "Daisy",
+   "Catherine",
+   "Florence"
+  ],
+  "surnames_en": [
+   "Mopplehead",
+   "Flemming",
+   "Butterley",
+   "Pintswiller",
+   "Dongle",
+   "Chiselwork",
+   "Twospades",
+   "Wistbucket",
+   "Wortbottom",
+   "Smith",
+   "Becket",
+   "Spears",
+   "Ironsword",
+   "Strange",
+   "Ramsbottom",
+   "Miller",
+   "Longfellow",
+   "Shortsword",
+   "Goodworthy",
+   "Sprinkle",
+   "Windsor",
+   "Pignose",
+   "Ramsbottom",
+   "Roundtree",
+   "Redbeard",
+   "Horselover",
+   "Peck",
+   "Peebucket",
+   "Thornley",
+   "Sedgeworth",
+   "Mistlethwaite",
+   "Frinckly",
+   "Glum",
+   "Porkslake",
+   "Chipslop",
+   "Dalehead",
+   "Tring",
+   "Waterman",
+   "White",
+   "Jiggleston",
+   "Best",
+   "Witchwood",
+   "Appleblossom",
+   "Oileate",
+   "Badbread",
+   "Primate",
+   "Thompson",
+   "Camon",
+   "Bugatil",
+   "McNibble",
+   "Ironfist",
+   "Greenleaf",
+   "Merrydown",
+   "Rotherbeast",
+   "Luckless",
+   "Bratsack",
+   "Shoemaker",
+   "Jones",
+   "Brown",
+   "Shovelface",
+   "Hobson",
+   "Grace",
+   "Mason",
+   "Hewitt",
+   "Emeny",
+   "Lloyd",
+   "Nulty",
+   "Rush",
+   "Pritchard",
+   "Bell"
+  ],
+  "occupation_en": "Brewer",
+  "first_names_de": [
+   "Maria",
+   "Johanna",
+   "Mechthild",
+   "Eva",
+   "Mathilde",
+   "Anna",
+   "Elisabeth",
+   "Brunhilde",
+   "Imelda",
+   "Ingeborg",
+   "Susanne",
+   "Radegunde",
+   "Emilie",
+   "Adelheid",
+   "Agathe",
+   "Notburga",
+   "Walburga",
+   "Dietlinde",
+   "Katharina",
+   "Florentine"
+  ],
+  "surnames_de": [
+   "Stoppelkopf",
+   "Flachmann",
+   "Butterbauch",
+   "Bierheber",
+   "Schlendrian",
+   "Zwiesler",
+   "Zweistich",
+   "Pichelheimer",
+   "Wieselfink",
+   "Schmidt",
+   "Beckmann",
+   "Lanzhaber",
+   "Eisenmann",
+   "Friedmann",
+   "Riemenschneider",
+   "Kesselflicker",
+   "Langarm",
+   "Kurzschwert",
+   "Gutgott",
+   "Springinsfeld",
+   "Winzerer",
+   "Schweiners",
+   "Feistwanst",
+   "Rundbaum",
+   "Rotbart",
+   "Rosshirt",
+   "Scheffler",
+   "Beutelschneider",
+   "Dorn",
+   "Säckelbinder",
+   "Mistelzweig",
+   "Buchwald",
+   "Schläger",
+   "Gruber",
+   "Eichborn",
+   "Kugelkopf",
+   "Fischer",
+   "Wassermann",
+   "Weiß",
+   "Bimsstein",
+   "Baader",
+   "Hexenholzer",
+   "Apfelbrot",
+   "Ölbinder",
+   "Breitbart",
+   "Kirchmann",
+   "Wildmann",
+   "Schneider",
+   "Bocksbeutler",
+   "Gottwald",
+   "Eisenfaust",
+   "Grünblatt",
+   "Liebermann",
+   "Kirchhof",
+   "Glücklos",
+   "Sturm",
+   "Schuhmacher",
+   "Jungmann",
+   "Braun",
+   "Kellerer",
+   "Hoppala",
+   "Schönborn",
+   "Steiner",
+   "Zimmermann",
+   "Richter",
+   "Bucher",
+   "Vogelweide",
+   "Traugott",
+   "Schneider",
+   "Glöckner"
+  ],
+  "occupation_de": "Brauerin",
+  "first_range": [
+   52,
+   71
+  ],
+  "source": "assignNameToUnit 0x0052EED0 (spiel_028.txt:961-997, reconstructed export) lines 983-987; assignNameToUnit 0x0052EED0 (spiel_028.txt:961-997, reconstructed export): rng % 70 + 1 for every person but animals (line 993); RenderStatusMenu_Chimp: TEXT_CHIMP_NAMES[unitType]"
+ },
+ "own_voice_lines": [
+  {
+   "text_en": "\"No Hops M'Lord\"",
+   "audio_en": "shc_wiki/audio/brewer/en/Peasant_Female55.wav",
+   "id": 55,
+   "text_de": "\"Kein Hopfen, Mylord.\"",
+   "speech_file": "fx/speech/Peasant_Female55.wav",
+   "audio": "shc_wiki/audio/brewer/Peasant_Female55.wav",
+   "when": "state 1 when no stockpile has hops",
+   "source": "getWorkerBlockingStateIfStuck 0x0053A150, spiel_034.txt:1277-1282",
+   "when_de": "Zustand 1, wenn kein Lager Hopfen hat"
+  },
+  {
+   "text_en": "\"No Stockpile space M'Lord\"",
+   "audio_en": "shc_wiki/audio/brewer/en/Peasant_Female47.wav",
+   "id": 47,
+   "text_de": "\"Kein Platz im Vorratslager, Mylord.\"",
+   "speech_file": "fx/speech/Peasant_Female47.wav",
+   "audio": "shc_wiki/audio/brewer/Peasant_Female47.wav",
+   "when": "state 7",
+   "source": "getWorkerBlockingStateIfStuck 0x0053A150, spiel_034.txt:1283-1286",
+   "when_de": "Zustand 7"
+  }
+ ],
+ "voice_rule": "Clicking a worker: line id = selectWorkerSpeechOrMoraleStateID (0x0053DDD0) - first the worker's own 'stuck' line, else a line for the situation (events, rations, taxes, ...), shared by all workers; text TEXT_CHIMP_COMMENT (group 89)[id], sound fx/speech/ MalePeasantSFXNames[id] (female list for unit types 0x11, 0x15, 0x3F) - RenderStatusMenu_Chimp",
+ "panel_texts": {
+  "dying": {
+   "entry": 12,
+   "text_de": "Liegt im Sterben",
+   "text_en": "Dying"
+  },
+  "0": {
+   "entry": 1,
+   "text_de": "Wartet",
+   "text_en": "Waiting"
+  },
+  "1": {
+   "entry": 1,
+   "text_de": "Wartet",
+   "text_en": "Waiting"
+  },
+  "2": {
+   "line": 508,
+   "rt": "RT_HOPS",
+   "entry": 9,
+   "text_de": "Holt Vorräte",
+   "text_en": "Going to get supplies"
+  },
+  "3": {
+   "line": 511,
+   "rt": "RT_HOPS",
+   "entry": 6,
+   "text_de": "Kehrt mit Vorräten zurück",
+   "text_en": "Returning with supplies"
+  },
+  "4": {
+   "entry": 5,
+   "text_de": "Geht zur Arbeit",
+   "text_en": "Going to workplace"
+  },
+  "7": {
+   "entry": 2,
+   "text_de": "Wartet auf Lagerraum",
+   "text_en": "Awaiting store space"
+  },
+  "8": {
+   "line": 520,
+   "rt": "RT_ALE",
+   "entry": 10,
+   "text_de": "Bringt Güter ins Lager",
+   "text_en": "Taking goods to store"
+  },
+  "9": {
+   "entry": 4,
+   "text_de": "Ruht sich aus",
+   "text_en": "Resting"
+  },
+  "106": {
+   "entry": 115,
+   "text_de": "Kämpft",
+   "text_en": "Fighting"
+  },
+  "other": {
+   "entry": 7,
+   "text_de": "Arbeitet",
+   "text_en": "Working"
+  }
+ },
+ "panel_source": "getUnitStateTextParameterAndResourceType 0x00537F60, spiel_034.txt:501 (case UT_BREWER); dying 0xc, state 121 (break) or production paused a random entry 92-98, state 106 entry 115 before the unit switch (lines 104-141); category 10 adds 'Taking' + good, 6 'Returning with' + good, 9 'Going to get' + good (RenderPeasantMenu_CurrentActionUnk 0x0043CC30); read by tools/research/lore_spec_all.py",
+ "sounds": [
+  {
+   "fx": "FX_BROOM",
+   "id": 82,
+   "states": [
+    "1"
+   ],
+   "where": "UpdateBrewer @ 005565d0, decompiled_workers.c:9685",
+   "when": "state 1 - UpdateBrewer @ 005565d0, decompiled_workers.c:9685",
+   "files": [
+    "fx/broom_1.wav",
+    "fx/broom_2.wav",
+    "fx/broom_3.wav",
+    "fx/broom_4.wav",
+    "fx/broom_5.wav"
+   ],
+   "audio": [
+    "shc_wiki/audio/brewer/broom_1.wav",
+    "shc_wiki/audio/brewer/broom_2.wav",
+    "shc_wiki/audio/brewer/broom_3.wav",
+    "shc_wiki/audio/brewer/broom_4.wav",
+    "shc_wiki/audio/brewer/broom_5.wav"
+   ],
+   "missing": []
+  },
+  {
+   "fx": "FX_STOCK_ALE",
+   "id": 34,
+   "states": [
+    "8"
+   ],
+   "where": "UpdateBrewer @ 005565d0, decompiled_workers.c:9977",
+   "when": "state 8 - UpdateBrewer @ 005565d0, decompiled_workers.c:9977",
+   "files": [
+    "fx/stckale1.wav"
+   ],
+   "audio": [
+    "shc_wiki/audio/brewer/stckale1.wav"
+   ],
+   "missing": []
+  },
+  {
+   "fx": "FX_STIR",
+   "id": 62,
+   "states": [],
+   "where": "UpdateBrewery @ 00414b60, decompiled_workers.c:1585, 1611, 1638, 1661",
+   "when": "UpdateBrewery @ 00414b60, decompiled_workers.c:1585, 1611, 1638, 1661",
+   "files": [
+    "fx/stir1.wav",
+    "fx/stir2.wav",
+    "fx/stir3.wav",
+    "fx/stir4.wav",
+    "fx/stir5.wav",
+    "fx/stir6.wav"
+   ],
+   "audio": [
+    "shc_wiki/audio/brewer/stir1.wav",
+    "shc_wiki/audio/brewer/stir2.wav",
+    "shc_wiki/audio/brewer/stir3.wav",
+    "shc_wiki/audio/brewer/stir4.wav",
+    "shc_wiki/audio/brewer/stir5.wav",
+    "shc_wiki/audio/brewer/stir6.wav"
+   ],
+   "missing": []
+  }
+ ],
+ "events": [],
+ "game_texts": [],
+ "gold": {
+  "goods": [
+   {
+    "rt": 3,
+    "good_en": "Hops",
+    "good_de": "Hopfen",
+    "buy_game": 75,
+    "sell_game": 40,
+    "buy_liga": 180,
+    "sell_liga": 90,
+    "liga_key": "Hop"
+   },
+   {
+    "rt": 14,
+    "good_en": "Ale",
+    "good_de": "Bier",
+    "buy_game": 100,
+    "sell_game": 50,
+    "buy_liga": 240,
+    "sell_liga": 120,
+    "liga_key": "Beer"
+   }
+  ],
+  "goods_source": "the goods the panel function names for UT_BREWER (spiel_034.txt), buildings_spec.json goods",
+  "source": "RenderingDefinedData +0x54754 DAT_BuyPricePerResource int[26] / RenderingDefinedData +0x547BC DAT_SalesPricePerResource int[25] [RT]; liga_ai.json resources[key from data/research/shc_wiki/goods_liga.json]",
+  "buildings": [
+   {
+    "name": "Brewery",
+    "gold_game": 0,
+    "gold_liga": 0,
+    "source": "DAT_BUILDING_COST[18] (exe); liga_ai.json buildings['Brewery'].cost (data/research/shc_wiki/buildings/brewery.json)"
+   }
+  ]
+ }
+}

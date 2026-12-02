@@ -1,0 +1,235 @@
+"""Pictures per worker state for the worker wiki (Daniel 01.12.2026 19:57: "pro state direkt die animationsframe/die animation absielne
+und zeigen wo diese im spiel gespeichert ist").
+
+Reads data/research/worker_states/frames_spec.json (which picture formula each state uses, with code lines) and data_dump.txt (the
+animation tables), exports one PNG strip per animation with tools/research/gm1_frames.js (AI-Toolkit GM1 reader) and writes
+frames_by_state.json: per worker and animation the .gm1 file, the picture indices, the play order and the ticks per step.
+
+Call: python tools/research/worker_frames.py <game dir with gm/> <AI-Toolkit dir> <strip dir> [Worker,Worker]
+"""
+
+import io
+import json
+import os
+import re
+import subprocess
+import sys
+
+ORT = os.path.join("data", "research", "worker_states")
+MOVE_DELAY = (
+    "moveDelay 0 while the worker is alone on his tile - only when units share a tile does setMoveDelayForUnitsOnSameTiles give "
+    "all but the first fastest one a delay that each move lowers by 2 (decompiled_screen.c:535-700)"
+)
+HERE = os.path.dirname(os.path.abspath(__file__))
+WALK_PICTURES = 16  # source: M:613-617 field234 wraps after 15 -> 16 walk pictures per direction
+FACINGS = 8  # source: W:4134 / M:692-697 picture = base + facing + frame * 8
+
+
+def anim_tables(dump_path):
+    """name -> list of values from data_dump.txt (all int fields of DAT_UnitPropertiesDefinedData and the ANIM struct)."""
+    out = {}
+    for line in io.open(dump_path, encoding="utf-8"):
+        m = re.match(
+            r"DAT_(?:UnitPropertiesDefinedData|BuildingDefinedData)\.(?:\w+\.)*?(\w+) @\S+ \S+ len=\d+ : (.*)$",
+            line.strip(),
+        )
+        if m and re.fullmatch(r"[-\d ]+", m.group(2)):  # skip non-number dumps (ALLZERO, structs)
+            out[m.group(1)] = [int(v) for v in m.group(2).split()]
+    return out
+
+
+def run_of(values, stop=None):
+    """An ANIM table ends at its first value < 1 (helper_1 line 141, W:4087 / 4451); a few building tables end at their own
+    stop value instead (frames_spec "stop_value", e.g. the dairy's field143 ends at 0x18, decompiled_town.c:933-934)."""
+    seq = []
+    for v in values:
+        if v < 1 or (stop is not None and v == stop):
+            break
+        seq.append(v)
+    return seq
+
+
+def strip(toolkit, gm1, out_png, facing_rows, palette):
+    cmd = [
+        "node",
+        os.path.join(HERE, "gm1_frames.js"),
+        toolkit,
+        gm1,
+        out_png,
+        "/".join(",".join(map(str, r)) for r in facing_rows),
+        str(palette),
+    ]
+    res = subprocess.run(cmd, capture_output=True, text=True)
+    if res.returncode != 0:
+        raise SystemExit("gm1_frames.js failed for %s: %s" % (out_png, res.stderr.strip()))
+    return json.loads(res.stdout.strip().splitlines()[-1])
+
+
+def build(worker, w, tables, speeds, game, toolkit, strip_dir):
+    rows = []
+    for a in w["anims"]:
+        row = {k: a[k] for k in ("key", "states", "what", "kind", "source")}
+        if a.get("title"):
+            row["title"] = a["title"]
+        row["gm1"] = a.get("gm1", w["gm1"])
+        gm1 = os.path.join(game, *row["gm1"].split("/"))
+        if a["kind"] == "none":
+            rows.append(row)
+            continue
+        if a["kind"] == "set":
+            # several still pictures shown side by side (no animation)
+            row.update(
+                pictures=a["pictures"], sequences=[[0]], ticks_per_step=None, formula=a["formula"]
+            )
+        elif a["kind"] == "static":
+            pics = [int(a["gfx"], 16) - 1]
+            row.update(
+                pictures=pics,
+                sequences=[[0]],
+                ticks_per_step=None,
+                formula="gfxNumber %s" % a["gfx"],
+            )
+        elif a["kind"] == "walk":
+            off = int(a["offset"], 16)
+            # frames_spec "walk_counter": the counter values of another walk mode (field_0x30_animRelated 8: field231 0,2..14;
+            # 0xe: field233 0,2..12 - decompiled_move.c:617-627, 653-686); default mode 0x10: field234 0..15
+            counter = a.get("walk_counter", list(range(WALK_PICTURES)))
+            pics = [off - 1 + k * FACINGS for k in counter]
+            speed = speeds[w["unit_type"]]
+            formula = "gfxNumber = %s + facing + step * 8, step %s" % (
+                a["offset"],
+                "0..15" if "walk_counter" not in a else ", ".join(map(str, counter)),
+            )
+            if a.get("still"):
+                # no move in this state: the walk counter stays, one picture stands (frames_spec "still")
+                row.update(
+                    pictures=pics,
+                    sequences=[[0]],
+                    ticks_per_step=None,
+                    ticks_note="no move in this state - the picture of the last walk step stays",
+                    formula=formula + " (step frozen)",
+                )
+            elif "move_speed" in a:
+                # the state itself sets movementSpeed and stateBasedSpeed (frames_spec "move_speed", "state_speed"), e.g. the
+                # hunting dog; on plain ground calculatedMovementSpeed = movementSpeed (decompiled_helpers.c:4470-4472)
+                ms, ss = a["move_speed"], a.get("state_speed", 0)
+                row.update(
+                    pictures=pics,
+                    sequences=[list(range(len(counter)))],
+                    ticks_per_step=ms + ss + 1,
+                    ticks_note=(
+                        "one picture per move; a move every calculatedMovementSpeed + stateBasedSpeed + moveDelay + 1 ticks "
+                        "(decompiled_move.c:591-595) = %d on plain ground: this state sets movementSpeed %d and stateBasedSpeed %d "
+                        "(%s); " % (ms + ss + 1, ms, ss, a["speed_source"])
+                    )
+                    + MOVE_DELAY,
+                    formula=formula,
+                )
+            else:
+                add = a.get("speed_add")
+                row.update(
+                    pictures=pics,
+                    sequences=[list(range(len(counter)))],
+                    ticks_per_step=None if add else speed + 1,
+                    ticks_note=(
+                        "one picture per move; a move every calculatedMovementSpeed + stateBasedSpeed + moveDelay + 1 ticks "
+                        "(decompiled_move.c:591-595); on steep ground calculatedMovementSpeed = movementSpeed (%d) + %s; the page plays it with + 4"
+                        % (speed, add)
+                    )
+                    if add
+                    else (
+                        "one picture per move; a move every calculatedMovementSpeed + stateBasedSpeed + moveDelay + 1 ticks "
+                        "(decompiled_move.c:591-595) = %d on plain ground with DAT_UNIT_MOVEMENT_SPEED_ARRAY[%d] = %d and "
+                        "stateBasedSpeed, " % (speed + 1, w["unit_type"], speed)
+                    )
+                    + MOVE_DELAY
+                    + "; 8 moves per tile",
+                    formula=formula,
+                )
+                if add:
+                    # the page needs a playback rate: plain-ground speed + the smaller uphill add (4) as the example
+                    row["ticks_per_step"] = speed + int(add.split()[0]) + 1
+        else:  # table
+            names = a.get("tables") or [a["table"]]
+            seqs_raw = [run_of(tables[n], int(a["stop_value"], 16) if "stop_value" in a else None) for n in names]
+            if "play_steps" in a:
+                # frames_spec "play_steps": the code stops reading this table earlier, at the end of another one (e.g. the dairy's
+                # field144 runs only as long as field145, decompiled_town.c:864-865)
+                seqs_raw = [s[: a["play_steps"]] for s in seqs_raw]
+            frames = sorted({v for s in seqs_raw for v in s})
+            step = a.get("step", FACINGS)
+            base = int(a["gfx_base"], 16) - 1
+            pics = [base + f * step for f in frames]
+            row.update(
+                pictures=pics,
+                frames=frames,
+                tables=names,
+                sequences=[[frames.index(v) for v in s] for s in seqs_raw],
+                table_values=seqs_raw,
+                ticks_per_step=a["building_steps"]
+                if "building_steps" in a
+                else a["anim_speed"] + 1,
+                ticks_note=(
+                    "building animation: one table step every %d building updates (%s); one building update per game tick (processGameTick -> "
+                    "updateBuildings, decompiled_tick.c:2-195, 325)"
+                    % (
+                        a["building_steps"],
+                        # frames_spec "steps_source": where the step count comes from when it is not animAdvanceThrottles
+                        a.get("steps_source", "animAdvanceThrottles, exe_data.json building_animation_frames"),
+                    )
+                )
+                if "building_steps" in a
+                else "one table step every animationSpeed + 1 = %d ticks (animationSpeed %d)"
+                % (a["anim_speed"] + 1, a["anim_speed"]),
+                formula="gfxNumber = %s%s + frame%s, frame from %s"
+                % (
+                    a["gfx_base"],
+                    (" + facing / 2" if a.get("facings") == 4 else " + facing") if a.get("facing", True) else "",
+                    " * %d" % step if step > 1 else "",
+                    " / ".join(names),
+                ),
+            )
+            for k in ("sound", "end_gfx"):
+                if k in a:
+                    row[k] = a[k]
+        # one sheet row per facing (0..7) where the code adds the facing, else one row (W:4134 / 3928 / 4458)
+        turns = a["kind"] == "walk" or (a["kind"] == "table" and a.get("facing", True))
+        if a["kind"] == "set":
+            turns = False
+        # 4 rows where the code adds facing / 2 (frames_spec "facings": 4), else 8
+        row["facings"] = a.get("facings", FACINGS) if turns else 1
+        row["facing_rows"] = [[n + f for n in row["pictures"]] for f in range(row["facings"])]
+        png = os.path.join(strip_dir, worker.lower(), "%s.png" % a["key"])
+        meta = strip(toolkit, gm1, png, row["facing_rows"], w["palette"])
+        row.update(
+            strip=os.path.relpath(png, os.path.join("docs", "research")).replace("\\", "/"),
+            cell_w=meta["cell_w"],
+            cell_h=meta["cell_h"],
+            pictures_in_file=meta["count_in_file"],
+        )
+        rows.append(row)
+    return rows
+
+
+def main(game, toolkit, strip_dir, only=""):
+    spec = json.load(io.open(os.path.join(ORT, "frames_spec.json"), encoding="utf-8"))
+    tables = anim_tables(os.path.join(ORT, "data_dump.txt"))
+    speeds = tables["DAT_UNIT_MOVEMENT_SPEED_ARRAY"]
+    want = {x for x in only.split(",") if x}
+    out_path = os.path.join(ORT, "frames_by_state.json")
+    result = json.load(io.open(out_path, encoding="utf-8")) if os.path.exists(out_path) else {}
+    result["_rules"] = spec["_rules"]
+    for worker, w in spec["workers"].items():
+        if want and worker not in want:
+            continue
+        result[worker] = build(worker, w, tables, speeds, game, toolkit, strip_dir)
+        print(
+            worker,
+            ", ".join("%s:%d" % (r["key"], len(r.get("pictures", []))) for r in result[worker]),
+        )
+    io.open(out_path, "w", encoding="utf-8").write(json.dumps(result, ensure_ascii=False, indent=1))
+    print(out_path)
+
+
+if __name__ == "__main__":
+    main(*sys.argv[1:])

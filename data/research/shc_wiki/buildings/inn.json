@@ -1,0 +1,106 @@
+{
+ "name": "Inn",
+ "_sources": {
+  "exe": "data/research/worker_states/data_dump.txt (DAT_BuildingDefinedData, DAT_UnitPropertiesDefinedData)",
+  "liga": "Stronghold Crusader Extreme Team-Liga/ucp/plugins/Mod-KI-Team-Liga-2.0.2/resources/balance/liga_ai.json",
+  "villagestudio": "VillageStudio/lib/gebaeude.json"
+ },
+ "code": {
+  "building_type": 22,
+  "building_type_name": "BT_INN",
+  "aiv_number": 79,
+  "menu_mapper": "M_MAPPER_INN",
+  "size_tiles": "5x5"
+ },
+ "cost": {
+  "order": [
+   "wood",
+   "stone",
+   "iron",
+   "pitch",
+   "gold"
+  ],
+  "game": [
+   20,
+   0,
+   0,
+   0,
+   100
+  ],
+  "liga": [
+   16,
+   12,
+   0,
+   0,
+   50
+  ],
+  "source": "DAT_BUILDING_COST[22] (exe); liga_ai.json buildings['Inn'].cost"
+ },
+ "health": {
+  "has_health": true,
+  "game": 300,
+  "liga": 400,
+  "source": "DAT_BuildingTypeHasHealth / DAT_BUILDING_HP[22] (exe); liga_ai.json health"
+ },
+ "population_provided": {
+  "game": 0,
+  "source": "DAT_BUILDING_NumberOfPopulationProvided[22]"
+ },
+ "employees": {
+  "game": 1,
+  "source": "DAT_EmployeeCountPerBuildingType[22] (exe, data_dump.txt:15); processBuildingIDsNeedPeasantsQueue 0x0040F9D0 (spiel_051.txt:1069-1160): 1 = one worker, quarry 3 masons, iron mine miner + iron fetcher, mill and water pot 3"
+ },
+ "workers": {
+  "unit_type": 36,
+  "names": [
+   "Innkeeper"
+  ],
+  "unit_hp_game": 2500,
+  "unit_liga": {},
+  "source": "DAT_WorkerTypeForBuildingType[22], DAT_BASE_HP[36] (exe); liga_ai.json units"
+ },
+ "goods": [],
+ "menu_button": {
+  "menu_record": "0x005F92E8",
+  "mapper": 92,
+  "mapper_name": "M_MAPPER_INN",
+  "position": {
+   "x": 420,
+   "y": 484,
+   "uc_slot": 59,
+   "uc_label": "UC_BLD_INN"
+  },
+  "gdi": 33,
+  "picture": {
+   "gm1": "gm/icons_placeholders.gm1",
+   "picture_1based": 33,
+   "index": 32,
+   "extra_states": 1
+  },
+  "text_id": "0x10040",
+  "tab_group": "25"
+ },
+ "pictures": [
+  {
+   "file": "inn/map.png",
+   "what": "on the map",
+   "source": "gm/tile_buildings2.gm1 #426",
+   "w": 158,
+   "h": 186
+  },
+  {
+   "file": "inn/ST22_Inn.png",
+   "what": "help / sketch picture",
+   "source": "gfx/ST22_Inn.tgx",
+   "w": 128,
+   "h": 128
+  }
+ ],
+ "anim_gm1": null,
+ "note": "The innkeeper's states and pictures come from the game code (UpdateInnkeeper): every ale he brings adds 160 flagons, he stops fetching at 400. The inn's own update (UpdateInn @ 004156f0, decompiled_town.c:337-514) - the pictures for it are shown below, at the worker's states. Voice lines, panel texts and sounds: at each worker below.",
+ "production": [],
+ "liga_delivery": [],
+ "blocks": [],
+ "store_rts": [],
+ "stage": "B partly: innkeeper states and animations from UpdateInnkeeper; the inn's own update and lore read"
+}

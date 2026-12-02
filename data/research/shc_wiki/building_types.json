@@ -1,0 +1,453 @@
+{
+ "_source": "read from Stronghold Crusader.exe by tools/research/building_mapper_read.py: convertBuildingTypeToCommandBuildingType 0x00409930, jump table 0x00409C04, 107 cases (building type = case + 1)",
+ "by_building_type": {
+  "1": {
+   "mapper": 54,
+   "mapper_name": "M_MAPPER_HOVEL"
+  },
+  "2": {
+   "mapper": 53,
+   "mapper_name": "M_MAPPER_OUTPOST_BEDOUIN"
+  },
+  "3": {
+   "mapper": 51,
+   "mapper_name": "M_MAPPER_WOODSMAN"
+  },
+  "4": {
+   "mapper": 55,
+   "mapper_name": "M_MAPPER_OXENBASE"
+  },
+  "5": {
+   "mapper": 90,
+   "mapper_name": "M_MAPPER_IRON_MINE"
+  },
+  "6": {
+   "mapper": 91,
+   "mapper_name": "M_MAPPER_PITCH_WORKINGS"
+  },
+  "7": {
+   "mapper": 78,
+   "mapper_name": "M_MAPPER_HUNTER"
+  },
+  "8": {
+   "mapper": 86,
+   "mapper_name": "M_MAPPER_BARRACKS_EURO"
+  },
+  "9": {
+   "mapper": 87,
+   "mapper_name": "M_MAPPER_BARRACKS_ARAB"
+  },
+  "10": {
+   "mapper": 52,
+   "mapper_name": "M_MAPPER_STORES"
+  },
+  "11": {
+   "mapper": 81,
+   "mapper_name": "M_MAPPER_ARMOURY"
+  },
+  "12": {
+   "mapper": 50,
+   "mapper_name": "M_MAPPER_FLETCHER"
+  },
+  "13": {
+   "mapper": 83,
+   "mapper_name": "M_MAPPER_BLACKSMITH"
+  },
+  "14": {
+   "mapper": 82,
+   "mapper_name": "M_MAPPER_POLETURNER"
+  },
+  "15": {
+   "mapper": 84,
+   "mapper_name": "M_MAPPER_ARMOURER"
+  },
+  "16": {
+   "mapper": 85,
+   "mapper_name": "M_MAPPER_TANNER"
+  },
+  "17": {
+   "mapper": 75,
+   "mapper_name": "M_MAPPER_BAKER"
+  },
+  "18": {
+   "mapper": 76,
+   "mapper_name": "M_MAPPER_BREWER"
+  },
+  "19": {
+   "mapper": 80,
+   "mapper_name": "M_MAPPER_GRANARY"
+  },
+  "20": {
+   "mapper": 56,
+   "mapper_name": "M_MAPPER_QUARRY"
+  },
+  "21": {
+   "mapper": null,
+   "mapper_name": "",
+   "note": "case target is not MOV EAX,imm; RET 4 (default branch)"
+  },
+  "22": {
+   "mapper": 92,
+   "mapper_name": "M_MAPPER_INN"
+  },
+  "23": {
+   "mapper": 93,
+   "mapper_name": "M_MAPPER_HEALER"
+  },
+  "24": {
+   "mapper": 88,
+   "mapper_name": "M_MAPPER_ENGINEERS_GUILD"
+  },
+  "25": {
+   "mapper": 89,
+   "mapper_name": "M_MAPPER_TUNNELERS_GUILD"
+  },
+  "26": {
+   "mapper": 77,
+   "mapper_name": "M_MAPPER_TRADEPOST"
+  },
+  "27": {
+   "mapper": 330,
+   "mapper_name": "M_MAPPER_WELL"
+  },
+  "28": {
+   "mapper": 180,
+   "mapper_name": "M_MAPPER_OIL_SMELTER"
+  },
+  "29": {
+   "mapper": null,
+   "mapper_name": "",
+   "note": "case target is not MOV EAX,imm; RET 4 (default branch)"
+  },
+  "30": {
+   "mapper": 70,
+   "mapper_name": "M_MAPPER_WHEATFARM"
+  },
+  "31": {
+   "mapper": 71,
+   "mapper_name": "M_MAPPER_HOPSFARM"
+  },
+  "32": {
+   "mapper": 72,
+   "mapper_name": "M_MAPPER_APPLEFARM"
+  },
+  "33": {
+   "mapper": 73,
+   "mapper_name": "M_MAPPER_CATTLEFARM"
+  },
+  "34": {
+   "mapper": 74,
+   "mapper_name": "M_MAPPER_MILL"
+  },
+  "35": {
+   "mapper": 65,
+   "mapper_name": "M_MAPPER_STABLES"
+  },
+  "36": {
+   "mapper": 95,
+   "mapper_name": "M_MAPPER_CHURCH1"
+  },
+  "37": {
+   "mapper": 96,
+   "mapper_name": "M_MAPPER_CHURCH2"
+  },
+  "38": {
+   "mapper": 97,
+   "mapper_name": "M_MAPPER_CHURCH3"
+  },
+  "39": {
+   "mapper": 248,
+   "mapper_name": ""
+  },
+  "40": {
+   "mapper": 60,
+   "mapper_name": "M_MAPPER_KEEP1"
+  },
+  "41": {
+   "mapper": 61,
+   "mapper_name": "M_MAPPER_KEEP2"
+  },
+  "42": {
+   "mapper": 62,
+   "mapper_name": "M_MAPPER_KEEP3"
+  },
+  "43": {
+   "mapper": null,
+   "mapper_name": "",
+   "note": "case target is not MOV EAX,imm; RET 4 (default branch)"
+  },
+  "44": {
+   "mapper": null,
+   "mapper_name": "",
+   "note": "case target is not MOV EAX,imm; RET 4 (default branch)"
+  },
+  "45": {
+   "mapper": 101,
+   "mapper_name": "M_MAPPER_GATE_MAIN"
+  },
+  "46": {
+   "mapper": 102,
+   "mapper_name": "M_MAPPER_GATE_INNER"
+  },
+  "47": {
+   "mapper": null,
+   "mapper_name": "",
+   "note": "case target is not MOV EAX,imm; RET 4 (default branch)"
+  },
+  "48": {
+   "mapper": null,
+   "mapper_name": "",
+   "note": "case target is not MOV EAX,imm; RET 4 (default branch)"
+  },
+  "49": {
+   "mapper": 105,
+   "mapper_name": "M_MAPPER_DRAWBRIDGE"
+  },
+  "50": {
+   "mapper": 57,
+   "mapper_name": "M_MAPPER_TUNNEL"
+  },
+  "51": {
+   "mapper": null,
+   "mapper_name": "",
+   "note": "case target is not MOV EAX,imm; RET 4 (default branch)"
+  },
+  "52": {
+   "mapper": 59,
+   "mapper_name": "M_MAPPER_SIGNPOST"
+  },
+  "53": {
+   "mapper": null,
+   "mapper_name": "",
+   "note": "case target is not MOV EAX,imm; RET 4 (default branch)"
+  },
+  "54": {
+   "mapper": 358,
+   "mapper_name": "M_MAPPER_ARAB_BALLISTA"
+  },
+  "55": {
+   "mapper": null,
+   "mapper_name": "",
+   "note": "case target is not MOV EAX,imm; RET 4 (default branch)"
+  },
+  "56": {
+   "mapper": null,
+   "mapper_name": "",
+   "note": "case target is not MOV EAX,imm; RET 4 (default branch)"
+  },
+  "57": {
+   "mapper": null,
+   "mapper_name": "",
+   "note": "case target is not MOV EAX,imm; RET 4 (default branch)"
+  },
+  "58": {
+   "mapper": null,
+   "mapper_name": "",
+   "note": "case target is not MOV EAX,imm; RET 4 (default branch)"
+  },
+  "59": {
+   "mapper": null,
+   "mapper_name": "",
+   "note": "case target is not MOV EAX,imm; RET 4 (default branch)"
+  },
+  "60": {
+   "mapper": null,
+   "mapper_name": "",
+   "note": "case target is not MOV EAX,imm; RET 4 (default branch)"
+  },
+  "61": {
+   "mapper": 28,
+   "mapper_name": "M_MAPPER_TOWER"
+  },
+  "62": {
+   "mapper": 176,
+   "mapper_name": "M_MAPPER_GALLOWS"
+  },
+  "63": {
+   "mapper": 177,
+   "mapper_name": "M_MAPPER_STOCKS"
+  },
+  "64": {
+   "mapper": null,
+   "mapper_name": "",
+   "note": "case target is not MOV EAX,imm; RET 4 (default branch)"
+  },
+  "65": {
+   "mapper": 175,
+   "mapper_name": "M_MAPPER_MAYPOLE"
+  },
+  "66": {
+   "mapper": 160,
+   "mapper_name": "M_MAPPER_GARDEN1"
+  },
+  "67": {
+   "mapper": 98,
+   "mapper_name": "M_MAPPER_KILLING_PIT"
+  },
+  "68": {
+   "mapper": 99,
+   "mapper_name": "M_MAPPER_PITCH_DITCH"
+  },
+  "69": {
+   "mapper": 94,
+   "mapper_name": "M_MAPPER_SIEGE_TOWER_BASE"
+  },
+  "70": {
+   "mapper": 342,
+   "mapper_name": "M_MAPPER_WATERPOT"
+  },
+  "71": {
+   "mapper": null,
+   "mapper_name": "",
+   "note": "case target is not MOV EAX,imm; RET 4 (default branch)"
+  },
+  "72": {
+   "mapper": null,
+   "mapper_name": "",
+   "note": "case target is not MOV EAX,imm; RET 4 (default branch)"
+  },
+  "73": {
+   "mapper": null,
+   "mapper_name": "",
+   "note": "case target is not MOV EAX,imm; RET 4 (default branch)"
+  },
+  "74": {
+   "mapper": 110,
+   "mapper_name": "M_MAPPER_TOWER1"
+  },
+  "75": {
+   "mapper": 111,
+   "mapper_name": "M_MAPPER_TOWER2"
+  },
+  "76": {
+   "mapper": 112,
+   "mapper_name": "M_MAPPER_TOWER3"
+  },
+  "77": {
+   "mapper": 113,
+   "mapper_name": "M_MAPPER_TOWER4"
+  },
+  "78": {
+   "mapper": 114,
+   "mapper_name": "M_MAPPER_TOWER5"
+  },
+  "79": {
+   "mapper": 119,
+   "mapper_name": "M_MAPPER_TOWER5_DESTROYED"
+  },
+  "80": {
+   "mapper": 190,
+   "mapper_name": "M_MAPPER_CATAPULT"
+  },
+  "81": {
+   "mapper": 191,
+   "mapper_name": "M_MAPPER_TREBUCHET"
+  },
+  "82": {
+   "mapper": 192,
+   "mapper_name": "M_MAPPER_SIEGE_TOWER"
+  },
+  "83": {
+   "mapper": 193,
+   "mapper_name": "M_MAPPER_BATTERING_RAM"
+  },
+  "84": {
+   "mapper": 194,
+   "mapper_name": "M_MAPPER_PORTABLE_SHIELD"
+  },
+  "85": {
+   "mapper": 66,
+   "mapper_name": "M_MAPPER_TUNNEL_CONSTRUCTION"
+  },
+  "86": {
+   "mapper": 115,
+   "mapper_name": "M_MAPPER_TOWER1_DESTROYED"
+  },
+  "87": {
+   "mapper": 116,
+   "mapper_name": "M_MAPPER_TOWER2_DESTROYED"
+  },
+  "88": {
+   "mapper": 117,
+   "mapper_name": "M_MAPPER_TOWER3_DESTROYED"
+  },
+  "89": {
+   "mapper": 118,
+   "mapper_name": "M_MAPPER_TOWER4_DESTROYED"
+  },
+  "90": {
+   "mapper": null,
+   "mapper_name": "",
+   "note": "case target is not MOV EAX,imm; RET 4 (default branch)"
+  },
+  "91": {
+   "mapper": 304,
+   "mapper_name": "M_MAPPER_CESS_PIT4"
+  },
+  "92": {
+   "mapper": 305,
+   "mapper_name": "M_MAPPER_BURNING_STAKE"
+  },
+  "93": {
+   "mapper": 306,
+   "mapper_name": "M_MAPPER_GIBBET"
+  },
+  "94": {
+   "mapper": 307,
+   "mapper_name": "M_MAPPER_DUNGEON"
+  },
+  "95": {
+   "mapper": 308,
+   "mapper_name": "M_MAPPER_RACK_STRETCHING"
+  },
+  "96": {
+   "mapper": 309,
+   "mapper_name": "M_MAPPER_RACK_FLOGGING"
+  },
+  "97": {
+   "mapper": 310,
+   "mapper_name": "M_MAPPER_CHOPPING_BLOCK"
+  },
+  "98": {
+   "mapper": 311,
+   "mapper_name": "M_MAPPER_DUNKING_STOOL"
+  },
+  "99": {
+   "mapper": 312,
+   "mapper_name": "M_MAPPER_DOG_CAGE"
+  },
+  "100": {
+   "mapper": 317,
+   "mapper_name": "M_MAPPER_STATUE5"
+  },
+  "101": {
+   "mapper": 322,
+   "mapper_name": "M_MAPPER_SHRINE5"
+  },
+  "102": {
+   "mapper": null,
+   "mapper_name": "",
+   "note": "case target is not MOV EAX,imm; RET 4 (default branch)"
+  },
+  "103": {
+   "mapper": 324,
+   "mapper_name": "M_MAPPER_DANCING_BEAR"
+  },
+  "104": {
+   "mapper": 328,
+   "mapper_name": "M_MAPPER_POND4_LARGE2"
+  },
+  "105": {
+   "mapper": 329,
+   "mapper_name": "M_MAPPER_BEAR_CAVE"
+  },
+  "106": {
+   "mapper": 178,
+   "mapper_name": "M_MAPPER_OUTPOST_EURO"
+  },
+  "107": {
+   "mapper": 179,
+   "mapper_name": "M_MAPPER_OUTPOST_ARAB"
+  }
+ }
+}

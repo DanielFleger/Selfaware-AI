@@ -1,0 +1,51 @@
+{
+ "out": "~/Documents/DD-Berichte/SAI/SAI_2026-12-01_arbeiter-100-prozent.html",
+ "kennung": "SAI",
+ "bereich": "SamurAI",
+ "datum": "01.12.2026 19:26",
+ "titel": "Arbeiter zu 100 % aus Code, Spieldatei und Liga-Mod – bereit zum Bestätigen im Spiel",
+ "aufgabe": "Daniel 01.12. 19:21: „Ja das noch alles ich verlange 100% sonst kannst du das echte spiel vergessen. Das echte spiel soll nur bestätigen und bei jedem unterschied kennen wir eine außnahme. Was meisnt du eigentlich mit \"die steht nur im laufenden spiel\"??? … einfach im mod sheet da stehen alle balances also einfach im ucp bzw. in github dann nachlesen …“",
+ "speicher": "sai-arbeiter-100-2026-12-01",
+ "ergebnis": "Alle fünf offenen Punkte sind geschlossen: Animationslängen samt Gebäude-Takt, Laufgeschwindigkeit, Zuteilungs-Reihenfolge, die Liga-Werte (aus dem Liga-Mod, nicht aus dem laufenden Spiel – das war falsch von mir) und das echte Wachstum von Getreide und Hopfen. Eure Spieldatei hat dieselben Daten (729 von 729) und denselben Arbeiter-Code (88 von 88 Funktionen) wie die gelesene. Gegen die Messungen vom 30.11. stimmen Holzfäller (~2.600 Takte für 3 Scheite samt Sägen) und Apfelbauer (72/75, 396/395).",
+ "projekt": "Selfaware-AI (Gold-Lauf Oase)",
+ "sitzung": "SAI",
+ "personen": "dfl",
+ "auftragsdatei": "Daten: Selfaware-AI/data/research/worker_states/exe_data.json, worker_states_from_code.json · Formeln: crates/samurai-kern/src/worker_model.rs (6 Tests grün, Gegenprobe rot)",
+ "schlagwort": "zustaende",
+ "frage": {
+  "text": "Darf ich jetzt die Bestätigungs-Partie starten (Burgenbau Oase, Kern 191 schreibt jeden Zustandswechsel mit, je Kette ein Gebäude, Probe-Gold) und jede Abweichung von der Formel als Ausnahme-Liste zeigen?",
+  "rat": "Ja – das Spiel bestätigt nur noch; jede Abweichung ist eine benannte Ausnahme."
+ },
+ "punkte": [
+  {
+   "titel": "1. Mein Fehler mit der Liga-Tabelle",
+   "hint": "",
+   "html": "<p>Ich hatte geschrieben, die Arbeitsleistungs-Tabelle der Liga stehe nur im laufenden Spiel. Falsch: Sie steht im Liga-Mod (liga_ai.json), und der Rebalancer schreibt sie beim Start in den Spielcode. Ich habe beide Stellen in eurer Spieldatei gefunden und die Werte übernommen.</p>",
+   "rat": ""
+  },
+  {
+   "titel": "2. Was die Liga an den Arbeitern ändert (Liga-Mod + UCP)",
+   "hint": "rebalancer-1.1.3 init.lua, liga_ai.json, ucp2-legacy.",
+   "html": "<ul><li><b>Arbeitsleistung</b> je Angstfaktor −5 … +5: 180, 164, 148, 132, 116, 100, 92, 84, 76, 68, 60.</li><li><b>Pausen</b> laufen doppelt so schnell ab (resting_factor 2): eine Pause dauert halb so lang wie im Grundspiel.</li><li>Reichweite der Angst-Gebäude neu geschrieben (coverage 4); Beliebtheit je Angststufe −175 … +175.</li><li>Laufgeschwindigkeit: nur Priester und Pechsieder geändert – kein Arbeiter unserer Ketten.</li><li>UCP-Fix Bogenmacher: nach dem Abliefern geht er direkt Holz holen statt erst heim. Extreme-Schalter ändert nur die Mana-Leiste.</li><li>Kosten der Angst-Gebäude laut Liga: Galgen, Pranger, Scheiterhaufen, Käfig, Richtblock, Tauchstuhl 40 Gold; Verlies, Streckbank, Garten, Maibaum, Tanzbär 30 Gold; Hundezwinger 5 Holz + 75 Gold.</li></ul>",
+   "rat": ""
+  },
+  {
+   "titel": "3. Wie lange jede Arbeit dauert (Code + Spieldatei)",
+   "hint": "Arbeiter 3 Takte je Bild; Gebäude je nach Typ alle 3–4 Takte ein Bild (Mine 40) – beides aus der Spieldatei.",
+   "html": "<table border='1' cellpadding='4' style='border-collapse:collapse;font-size:13px'><tr><th>Kette</th><th>Dauer</th></tr><tr><td>Holzfäller</td><td>Baum: 5 Schläge × 20 Bilder × 3 Takte = 300 Takte, einmal je Baum · ein Baum gibt 9 Scheite · je Scheit hacken 195 Takte · Sägen je Brett 48 Takte Arbeit + 96 Bilder × 4 Takte = 384 Takte</td></tr><tr><td>Apfelbauer</td><td>Pflücken 24 × 3 = 72 Takte (gemessen 75) · Ruhe 132 × 3 = 396 (gemessen 395)</td></tr><tr><td>Getreide</td><td>Hacken / Mähen je 16 Bilder; Feld wächst bei jedem 151. Farm-Takt um 1, mähbar von Stufe 11 bis 100; jedes 3. gemähte Stück wird eine Garbe = 2 Weizen</td></tr><tr><td>Hopfen</td><td>Pflanzen / Pflücken je 32 Bilder; wächst bei jedem 401. Farm-Takt, pflückbar 14 bis 27; 6 Pflücken je Gang</td></tr><tr><td>Müller</td><td>Mahlen 135 Bilder je Mehl, Mühle rechnet jeden 2. Takt; ein Mahlplatz für 3 Müller</td></tr><tr><td>Bäcker</td><td>Backen (392 + 16) × 4 = 1.632 Takte je 8 Brot</td></tr><tr><td>Brauer</td><td>Brauen 668 Bilder × 4 = 2.672 Takte + 30 Takte Arbeit je Schritt, je Bier</td></tr><tr><td>Bogenmacher</td><td>Bogen (297 + 33) × 4 = 1.320 Takte · Armbrust (382 + 33) × 4 = 1.660 (Einzelspiel)</td></tr><tr><td>Lanzenmacher</td><td>Speer (137 + 26) × 3 = 489 Takte · Pike (80 + 2×198 + 35) × 3 = 1.533</td></tr><tr><td>Steinbruch</td><td>+1 Stein je 161 Bilder Steinmetz-Animation, nur mit 3 Steinmetzen; Ochse trägt 8 je Fahrt</td></tr><tr><td>Eisen</td><td>+1 Eisen je 82 Bilder Gieß-Animation nach einem Zyklus aus Hauen und Tragen; Vorrat der Mine höchstens 8</td></tr></table>",
+   "rat": ""
+  },
+  {
+   "titel": "4. Laufen und Zuteilung",
+   "hint": "",
+   "html": "<ul><li>Takte je Feld = 8 × (Geschwindigkeit + 1): Bauern, Müller 16 · Holzfäller, Bäcker, Eisen 24 · Bogen-, Lanzenmacher, Schmied, Rüstung, Brauer, Ochse 32 (außerhalb des Einzelspiels teils schneller).</li><li>Zuteilung alle 200 Takte: Apfel → Jäger → Milch → Getreide → Bäckerei → Mühle → Holzfäller → Steinbruch → Ochsenkarren → Eisenmine → … → Hopfen → Brauerei → Wirtshaus.</li></ul>",
+   "rat": ""
+  },
+  {
+   "titel": "5. Was im Spiel nur noch zu bestätigen ist",
+   "hint": "Keine offene Zahl mehr – nur Annahmen über die Spielart und das Ende der Prüfung.",
+   "html": "<ul><li>Ob Burgenbau als Einzelspiel zählt (12 Holz am 30.11. sagt ja).</li><li>Verglichen wurden je Funktion die ersten 256 Bytes Code – nicht jede Zeile.</li></ul>",
+   "rat": ""
+  }
+ ]
+}

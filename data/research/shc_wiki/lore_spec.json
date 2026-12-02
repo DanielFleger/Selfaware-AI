@@ -1,0 +1,2678 @@
+{
+ "_about": "Everything around a worker besides states and pictures (Daniel 01.12.2026 21:06: 'die namen der holzfaeller - deren voicelines - Alles andere was man zum Thema holzfaeller finden kann z.B. einen verweis auf das Event der Waldsterbens. Und natuerlich alles was man mit Gold machen kann als querverweis'). Each entry says where it was found; tools/research/worker_lore.py reads the values from cr.tex and the exe. cr.tex: German text of this install, group = text section (types.json enum eTextSections), entry 0 = the section's own heading.",
+ "cr_tex": {
+  "text_start_byte": 1040,
+  "group_table": "250 x uint32 at byte 0 = first character (UTF-16 units from text_start) of each group; entries separated by two zero characters"
+ },
+ "workers": {
+  "Woodcutter": {
+   "unit_type": 3,
+   "names": {
+    "first_names": {
+     "group": 84,
+     "source": "RenderStatusMenu_Chimp 0x00447A50: TEXT_PEASANT_NAMES[unit.firstNameIndex]; assignNameToUnit 0x0052EED0: men (also unit type 3) get rng % 50 + 1 = entries 1-50 (read in the exe bytes by the checker 01.12.2026)",
+     "range": [
+      1,
+      50
+     ]
+    },
+    "surnames": {
+     "group": 85,
+     "source": "TEXT_PEASANT_SURNAMES[unit.rng1_to_70]; assignNameToUnit: rng % 70 + 1 for every person, so a woodcutter always has a surname"
+    },
+    "occupation": {
+     "group": 88,
+     "entry": 3,
+     "source": "same function: TEXT_CHIMP_NAMES[unitType]"
+    }
+   },
+   "own_voice_lines": [
+    {
+     "id": 47,
+     "when": "state 7 (looking for a stockpile with room)",
+     "source": "getWorkerBlockingStateIfStuck 0x0053A150"
+    },
+    {
+     "id": 50,
+     "when": "state 10 when findTree finds no tree",
+     "source": "getWorkerBlockingStateIfStuck 0x0053A150"
+    }
+   ],
+   "voice_rule": "Clicking a worker: line id = selectWorkerSpeechOrMoraleStateID (0x0053DDD0) - first the worker's own 'stuck' line, else a line for the situation (events, rations, taxes, ...), shared by all workers; text TEXT_CHIMP_COMMENT (group 89)[id], sound fx/speech/ MalePeasantSFXNames[id] (female list for unit types 0x11, 0x15, 0x3F) - RenderStatusMenu_Chimp",
+   "panel_texts": {
+    "group": 86,
+    "by_state": {
+     "0": 1,
+     "1": 107,
+     "2": 108,
+     "3": 109,
+     "4": 110,
+     "5": 7,
+     "6": 7,
+     "7": 2,
+     "8": 10,
+     "9": 5,
+     "10": 4,
+     "106": 115,
+     "dying": 12
+    },
+    "source": "getUnitStateTextParameterAndResourceType 0x00537F60 (case UT_WOODCUTTER, resource RT_WOOD); category 10 adds 'Taking' + good, 6 'Returning with' + good, 9 'Going to get' + good (RenderPeasantMenu_CurrentActionUnk 0x0043CC30) - state 106 (0x6A) returns 0x73 = entry 115 before the unit-type switch (exe 0x537FB3, checker 01.12.2026); state 121 (break) / production paused: a random entry 92-98"
+   },
+   "sounds": [
+    {
+     "fx": "FX_CHOP",
+     "id": 2,
+     "when": "state 2 at fell table value 12, state 3 at chop table value 7"
+    },
+    {
+     "fx": "FX_SAW",
+     "id": 3,
+     "when": "hut animation value 16 - the saw runs whenever the hut has a worker, also while he is away; it stands still only in state 6"
+    },
+    {
+     "fx": "FX_DROP_LOG",
+     "id": 161,
+     "when": "state 4: log put into the hut"
+    },
+    {
+     "fx": "FX_TREE_FALL",
+     "id": 42,
+     "when": "state 2, tree felled: tree stage 2 or higher (decompiled_workers.c:4114-4123)"
+    },
+    {
+     "fx": "FX_LILTREE_FALL",
+     "id": 43,
+     "when": "state 2, tree felled: tree stage below 2 (decompiled_workers.c:4114-4123)"
+    },
+    {
+     "fx": "FX_SWISH",
+     "id": 145,
+     "when": "state 106: attack swing, table step 5"
+    },
+    {
+     "fx": "FX_STOCK_WOOD",
+     "id": 41,
+     "when": "state 8: each wood put on the stockpile (decompiled_workers.c:4376-4378); id 41 from types.json enum"
+    }
+   ],
+   "sound_table": {
+    "first_name_va": "0x0061C0DB",
+    "fx_of_first_name": 2,
+    "record_bytes": 8000,
+    "source": "exe: sawpull1 (FX_SAW 3) - chop1 (FX_CHOP 2) = 8000 bytes; chop1 + 40 x 8000 = bigtreefall1 (FX_TREE_FALL 42)"
+   },
+   "events": [
+    {
+     "name": "drought kills trees (scenario editor event)",
+     "event_case": 15,
+     "code": "processSingleplayerEvents 0x004C31A0 case 0xF: killEveryFifthTree(), playEventVideoBik(TEXT_ACTION[6], ..., 'Random_Events6.wav')",
+     "text": {
+      "group": 201,
+      "entry": 6
+     },
+     "editor_name": {
+      "group": 199,
+      "entry": 143
+     },
+     "speech": "Random_Events6.wav",
+     "english_in_code": "Sire, woodcutters report that the recent drought has killed off many trees."
+    },
+    {
+     "name": "worker comment after the event",
+     "text": {
+      "group": 89,
+      "entry": 120
+     },
+     "speech_id": 120,
+     "code": "selectWorkerSpeechOrMoraleStateID (event lines, shared by all workers)"
+    }
+   ],
+   "game_texts": [
+    {
+     "what": "build-menu help",
+     "group": 8,
+     "entry": 42
+    },
+    {
+     "what": "building panel title",
+     "group": 25,
+     "entry": 0
+    },
+    {
+     "what": "button: stop the hut",
+     "group": 25,
+     "entry": 1
+    },
+    {
+     "what": "button: start the hut",
+     "group": 25,
+     "entry": 2
+    },
+    {
+     "what": "ruin text",
+     "group": 78,
+     "entry": 3
+    },
+    {
+     "what": "goods name: logs",
+     "group": 2,
+     "entry": 1
+    },
+    {
+     "what": "goods name: wood",
+     "group": 2,
+     "entry": 2
+    },
+    {
+     "what": "AI ally message",
+     "group": 239,
+     "entry": 11
+    },
+    {
+     "what": "player feedback",
+     "group": 10,
+     "entry": 9
+    },
+    {
+     "what": "tutorial: build four woodcutter huts",
+     "group": 95,
+     "entry": 66
+    },
+    {
+     "what": "tutorial: peasants become woodcutters",
+     "group": 95,
+     "entry": 69
+    },
+    {
+     "what": "demo briefing",
+     "group": 189,
+     "entry": 11
+    },
+    {
+     "what": "economy hint mission 1",
+     "group": 191,
+     "entry": 1
+    },
+    {
+     "what": "economy hint mission 3",
+     "group": 193,
+     "entry": 1
+    }
+   ],
+   "gold": {
+    "good_rt": 2,
+    "buy_table": "RenderingDefinedData +0x54754 DAT_BuyPricePerResource int[26]",
+    "sell_table": "RenderingDefinedData +0x547BC DAT_SalesPricePerResource int[25]",
+    "rendering_data_va": "0x005C2A6C",
+    "rendering_data_check": "MenuItems_BuildMenu 0x005F48D8 - 0x31E6C; MalePeasantSFXNames at +0xC reads 'Null.wav'",
+    "liga_key": "Wood",
+    "building_cost_gold": "the hut costs no gold (DAT_BUILDING_COST gold column)",
+    "goods": [
+     1,
+     2
+    ],
+    "goods_source": "the goods the panel function names for UT_WOODCUTTER (spiel_034.txt), buildings_spec.json goods"
+   }
+  },
+  "Fletcher": {
+   "unit_type": 4,
+   "names": {
+    "first_names": {
+     "group": 84,
+     "source": "assignNameToUnit 0x0052EED0 (spiel_028.txt:961-997, reconstructed export) lines 988-990",
+     "range": [
+      1,
+      50
+     ]
+    },
+    "surnames": {
+     "group": 85,
+     "source": "assignNameToUnit 0x0052EED0 (spiel_028.txt:961-997, reconstructed export): rng % 70 + 1 for every person but animals (line 993)"
+    },
+    "occupation": {
+     "group": 88,
+     "entry": 4,
+     "source": "RenderStatusMenu_Chimp: TEXT_CHIMP_NAMES[unitType]"
+    }
+   },
+   "own_voice_lines": [
+    {
+     "id": 49,
+     "when": "state 6",
+     "when_de": "Zustand 6",
+     "source": "getWorkerBlockingStateIfStuck 0x0053A150, spiel_034.txt:1211-1213"
+    },
+    {
+     "id": 51,
+     "when": "state 8 when no stockpile has wood",
+     "when_de": "Zustand 8, wenn kein Lager Holz hat",
+     "source": "getWorkerBlockingStateIfStuck 0x0053A150, spiel_034.txt:1214-1220"
+    }
+   ],
+   "voice_rule": "Clicking a worker: line id = selectWorkerSpeechOrMoraleStateID (0x0053DDD0) - first the worker's own 'stuck' line, else a line for the situation (events, rations, taxes, ...), shared by all workers; text TEXT_CHIMP_COMMENT (group 89)[id], sound fx/speech/ MalePeasantSFXNames[id] (female list for unit types 0x11, 0x15, 0x3F) - RenderStatusMenu_Chimp",
+   "panel_texts": {
+    "group": 86,
+    "by_state": {
+     "dying": 12,
+     "0": 1,
+     "1": 9,
+     "2": 6,
+     "3": 5,
+     "4": 7,
+     "5": 7,
+     "6": 2,
+     "7": {
+      "entry": 10,
+      "line": 243,
+      "rt": "RT_BOW",
+      "conds": []
+     },
+     "8": {
+      "entry": null,
+      "line": 247,
+      "rt": "RT_WOOD",
+      "conds": [],
+      "expr": "(-(uint)(_buildingID != 0) & 3) + 1",
+      "pre": [
+       "_buildingID = getStorageBuildingForResourceTypeAndAmount( RT_WOOD, 1, this->units[unitIndex].owner);"
+      ]
+     },
+     "106": 115,
+     "other": 0
+    },
+    "source": "getUnitStateTextParameterAndResourceType 0x00537F60, spiel_034.txt:223 (case UT_FLETCHER, resource RT_WOOD); dying 0xc, state 121 (break) or production paused a random entry 92-98, state 106 entry 115 before the unit switch (lines 104-141); category 10 adds 'Taking' + good, 6 'Returning with' + good, 9 'Going to get' + good (RenderPeasantMenu_CurrentActionUnk 0x0043CC30); read by tools/research/lore_spec_all.py"
+   },
+   "sounds": [
+    {
+     "fx": "FX_STOCK_WEAPON",
+     "id": 39,
+     "states": [
+      "7"
+     ],
+     "where": "UpdateFletcher @ 0054d8f0, decompiled_workers.c:4986",
+     "when": "state 7 - UpdateFletcher @ 0054d8f0, decompiled_workers.c:4986"
+    },
+    {
+     "fx": "FX_FLETCH_LONG",
+     "id": 59,
+     "states": [],
+     "where": "UpdateFletchersWorkshop @ 00412d50, decompiled_workers.c:268",
+     "when": "UpdateFletchersWorkshop @ 00412d50, decompiled_workers.c:268"
+    }
+   ],
+   "sound_table": {
+    "first_name_va": "0x0061C0DB",
+    "fx_of_first_name": 2,
+    "record_bytes": 8000,
+    "source": "exe: sawpull1 (FX_SAW 3) - chop1 (FX_CHOP 2) = 8000 bytes; chop1 + 40 x 8000 = bigtreefall1 (FX_TREE_FALL 42)"
+   },
+   "events": [],
+   "game_texts": [],
+   "gold": {
+    "buy_table": "RenderingDefinedData +0x54754 DAT_BuyPricePerResource int[26]",
+    "sell_table": "RenderingDefinedData +0x547BC DAT_SalesPricePerResource int[25]",
+    "rendering_data_va": "0x005C2A6C",
+    "rendering_data_check": "MenuItems_BuildMenu 0x005F48D8 - 0x31E6C; MalePeasantSFXNames at +0xC reads 'Null.wav'",
+    "goods": [
+     2,
+     17,
+     18
+    ],
+    "goods_source": "the goods the panel function names for UT_FLETCHER (spiel_034.txt), buildings_spec.json goods and the goods line in worker_states_from_code.json"
+   }
+  },
+  "PoleTurner": {
+   "unit_type": 18,
+   "names": {
+    "first_names": {
+     "group": 84,
+     "source": "assignNameToUnit 0x0052EED0 (spiel_028.txt:961-997, reconstructed export) lines 988-990",
+     "range": [
+      1,
+      50
+     ]
+    },
+    "surnames": {
+     "group": 85,
+     "source": "assignNameToUnit 0x0052EED0 (spiel_028.txt:961-997, reconstructed export): rng % 70 + 1 for every person but animals (line 993)"
+    },
+    "occupation": {
+     "group": 88,
+     "entry": 18,
+     "source": "RenderStatusMenu_Chimp: TEXT_CHIMP_NAMES[unitType]"
+    }
+   },
+   "own_voice_lines": [
+    {
+     "id": 51,
+     "when": "state 1 when no stockpile has wood",
+     "when_de": "Zustand 1, wenn kein Lager Holz hat",
+     "source": "getWorkerBlockingStateIfStuck 0x0053A150, spiel_034.txt:1288-1292, 1218-1220"
+    },
+    {
+     "id": 49,
+     "when": "state 7",
+     "when_de": "Zustand 7",
+     "source": "getWorkerBlockingStateIfStuck 0x0053A150, spiel_034.txt:1293, 1327-1330"
+    }
+   ],
+   "voice_rule": "Clicking a worker: line id = selectWorkerSpeechOrMoraleStateID (0x0053DDD0) - first the worker's own 'stuck' line, else a line for the situation (events, rations, taxes, ...), shared by all workers; text TEXT_CHIMP_COMMENT (group 89)[id], sound fx/speech/ MalePeasantSFXNames[id] (female list for unit types 0x11, 0x15, 0x3F) - RenderStatusMenu_Chimp",
+   "panel_texts": {
+    "group": 86,
+    "by_state": {
+     "dying": 12,
+     "0": 1,
+     "1": 1,
+     "2": {
+      "entry": 9,
+      "line": 533,
+      "rt": "RT_WOOD",
+      "conds": []
+     },
+     "3": {
+      "entry": 6,
+      "line": 536,
+      "rt": "RT_WOOD",
+      "conds": []
+     },
+     "4": 5,
+     "5": 7,
+     "6": 7,
+     "7": 2,
+     "8": {
+      "entry": 10,
+      "line": 549,
+      "rt": "(int)(short)DAT_BuildingsState .buildings[this->units[unitIndex].workplaceBuildingID_1] .producedItemTypeNext",
+      "conds": []
+     },
+     "106": 115,
+     "other": 0
+    },
+    "source": "getUnitStateTextParameterAndResourceType 0x00537F60, spiel_034.txt:526 (case UT_POLETURNER); dying 0xc, state 121 (break) or production paused a random entry 92-98, state 106 entry 115 before the unit switch (lines 104-141); category 10 adds 'Taking' + good, 6 'Returning with' + good, 9 'Going to get' + good (RenderPeasantMenu_CurrentActionUnk 0x0043CC30); read by tools/research/lore_spec_all.py"
+   },
+   "sounds": [
+    {
+     "fx": "FX_STOCK_WEAPON",
+     "id": 39,
+     "states": [
+      "8"
+     ],
+     "where": "UpdatePoleTurner @ 00557230, decompiled_workers.c:10592",
+     "when": "state 8 - UpdatePoleTurner @ 00557230, decompiled_workers.c:10592"
+    },
+    {
+     "fx": "FX_POLE_TURN",
+     "id": 67,
+     "states": [],
+     "where": "UpdatePoleturnersWorkshop @ 004138d0, decompiled_helpers.c:1407",
+     "when": "UpdatePoleturnersWorkshop @ 004138d0, decompiled_helpers.c:1407"
+    },
+    {
+     "fx": "FX_POLE_GRIND",
+     "id": 68,
+     "states": [],
+     "where": "UpdatePoleturnersWorkshop @ 004138d0, decompiled_helpers.c:1497",
+     "when": "UpdatePoleturnersWorkshop @ 004138d0, decompiled_helpers.c:1497"
+    }
+   ],
+   "sound_table": {
+    "first_name_va": "0x0061C0DB",
+    "fx_of_first_name": 2,
+    "record_bytes": 8000,
+    "source": "exe: sawpull1 (FX_SAW 3) - chop1 (FX_CHOP 2) = 8000 bytes; chop1 + 40 x 8000 = bigtreefall1 (FX_TREE_FALL 42)"
+   },
+   "events": [],
+   "game_texts": [],
+   "gold": {
+    "buy_table": "RenderingDefinedData +0x54754 DAT_BuyPricePerResource int[26]",
+    "sell_table": "RenderingDefinedData +0x547BC DAT_SalesPricePerResource int[25]",
+    "rendering_data_va": "0x005C2A6C",
+    "rendering_data_check": "MenuItems_BuildMenu 0x005F48D8 - 0x31E6C; MalePeasantSFXNames at +0xC reads 'Null.wav'",
+    "goods": [
+     2,
+     19,
+     20
+    ],
+    "goods_source": "the goods the panel function names for UT_POLETURNER (spiel_034.txt), buildings_spec.json goods and the goods line in worker_states_from_code.json"
+   }
+  },
+  "WheatFarmer": {
+   "unit_type": 11,
+   "names": {
+    "first_names": {
+     "group": 84,
+     "source": "assignNameToUnit 0x0052EED0 (spiel_028.txt:961-997, reconstructed export) lines 988-990",
+     "range": [
+      1,
+      50
+     ]
+    },
+    "surnames": {
+     "group": 85,
+     "source": "assignNameToUnit 0x0052EED0 (spiel_028.txt:961-997, reconstructed export): rng % 70 + 1 for every person but animals (line 993)"
+    },
+    "occupation": {
+     "group": 88,
+     "entry": 11,
+     "source": "RenderStatusMenu_Chimp: TEXT_CHIMP_NAMES[unitType]"
+    }
+   },
+   "own_voice_lines": [
+    {
+     "id": 47,
+     "when": "state 9 (US_STAND_UP | US_IDLE)",
+     "when_de": "Zustand 9 (US_STAND_UP | US_IDLE)",
+     "source": "getWorkerBlockingStateIfStuck 0x0053A150, spiel_034.txt:1237-1240"
+    }
+   ],
+   "voice_rule": "Clicking a worker: line id = selectWorkerSpeechOrMoraleStateID (0x0053DDD0) - first the worker's own 'stuck' line, else a line for the situation (events, rations, taxes, ...), shared by all workers; text TEXT_CHIMP_COMMENT (group 89)[id], sound fx/speech/ MalePeasantSFXNames[id] (female list for unit types 0x11, 0x15, 0x3F) - RenderStatusMenu_Chimp",
+   "panel_texts": {
+    "group": 86,
+    "by_state": {
+     "dying": 12,
+     "0": 1,
+     "1": 1,
+     "2": 5,
+     "3": 7,
+     "4": 7,
+     "5": 7,
+     "6": 7,
+     "7": 7,
+     "8": 7,
+     "9": 2,
+     "10": 10,
+     "106": 115,
+     "other": 0
+    },
+    "source": "getUnitStateTextParameterAndResourceType 0x00537F60, spiel_034.txt:371 (case UT_WHEATFARMER, resource RT_WHEAT); dying 0xc, state 121 (break) or production paused a random entry 92-98, state 106 entry 115 before the unit switch (lines 104-141); category 10 adds 'Taking' + good, 6 'Returning with' + good, 9 'Going to get' + good (RenderPeasantMenu_CurrentActionUnk 0x0043CC30); read by tools/research/lore_spec_all.py"
+   },
+   "sounds": [
+    {
+     "fx": "FX_HOE",
+     "id": 191,
+     "states": [
+      "4"
+     ],
+     "where": "UpdateWheatFarmer @ 005521d0, decompiled_workers.c:7044",
+     "when": "state 4 - UpdateWheatFarmer @ 005521d0, decompiled_workers.c:7044"
+    },
+    {
+     "fx": "FX_HARVEST",
+     "id": 190,
+     "states": [
+      "6"
+     ],
+     "where": "UpdateWheatFarmer @ 005521d0, decompiled_workers.c:7134",
+     "when": "state 6 - UpdateWheatFarmer @ 005521d0, decompiled_workers.c:7134"
+    },
+    {
+     "fx": "FX_STOCK_WHEAT",
+     "id": 40,
+     "states": [
+      "10"
+     ],
+     "where": "UpdateWheatFarmer @ 005521d0, decompiled_workers.c:7376",
+     "when": "state 10 - UpdateWheatFarmer @ 005521d0, decompiled_workers.c:7376"
+    }
+   ],
+   "sound_table": {
+    "first_name_va": "0x0061C0DB",
+    "fx_of_first_name": 2,
+    "record_bytes": 8000,
+    "source": "exe: sawpull1 (FX_SAW 3) - chop1 (FX_CHOP 2) = 8000 bytes; chop1 + 40 x 8000 = bigtreefall1 (FX_TREE_FALL 42)"
+   },
+   "events": [],
+   "game_texts": [],
+   "gold": {
+    "buy_table": "RenderingDefinedData +0x54754 DAT_BuyPricePerResource int[26]",
+    "sell_table": "RenderingDefinedData +0x547BC DAT_SalesPricePerResource int[25]",
+    "rendering_data_va": "0x005C2A6C",
+    "rendering_data_check": "MenuItems_BuildMenu 0x005F48D8 - 0x31E6C; MalePeasantSFXNames at +0xC reads 'Null.wav'",
+    "goods": [
+     9
+    ],
+    "goods_source": "the goods the panel function names for UT_WHEATFARMER (spiel_034.txt), buildings_spec.json goods"
+   }
+  },
+  "HopsFarmer": {
+   "unit_type": 12,
+   "names": {
+    "first_names": {
+     "group": 84,
+     "source": "assignNameToUnit 0x0052EED0 (spiel_028.txt:961-997, reconstructed export) lines 988-990",
+     "range": [
+      1,
+      50
+     ]
+    },
+    "surnames": {
+     "group": 85,
+     "source": "assignNameToUnit 0x0052EED0 (spiel_028.txt:961-997, reconstructed export): rng % 70 + 1 for every person but animals (line 993)"
+    },
+    "occupation": {
+     "group": 88,
+     "entry": 12,
+     "source": "RenderStatusMenu_Chimp: TEXT_CHIMP_NAMES[unitType]"
+    }
+   },
+   "own_voice_lines": [
+    {
+     "id": 47,
+     "when": "state 7",
+     "when_de": "Zustand 7",
+     "source": "getWorkerBlockingStateIfStuck 0x0053A150, spiel_034.txt:1242-1245"
+    }
+   ],
+   "voice_rule": "Clicking a worker: line id = selectWorkerSpeechOrMoraleStateID (0x0053DDD0) - first the worker's own 'stuck' line, else a line for the situation (events, rations, taxes, ...), shared by all workers; text TEXT_CHIMP_COMMENT (group 89)[id], sound fx/speech/ MalePeasantSFXNames[id] (female list for unit types 0x11, 0x15, 0x3F) - RenderStatusMenu_Chimp",
+   "panel_texts": {
+    "group": 86,
+    "by_state": {
+     "dying": 12,
+     "0": 1,
+     "1": 1,
+     "2": 5,
+     "3": 7,
+     "4": 7,
+     "5": 7,
+     "6": 7,
+     "7": 2,
+     "8": 10,
+     "106": 115,
+     "other": 0
+    },
+    "source": "getUnitStateTextParameterAndResourceType 0x00537F60, spiel_034.txt:394 (case UT_HOPSFARMER, resource RT_HOPS); dying 0xc, state 121 (break) or production paused a random entry 92-98, state 106 entry 115 before the unit switch (lines 104-141); category 10 adds 'Taking' + good, 6 'Returning with' + good, 9 'Going to get' + good (RenderPeasantMenu_CurrentActionUnk 0x0043CC30); read by tools/research/lore_spec_all.py"
+   },
+   "sounds": [
+    {
+     "fx": "FX_STOCK_HOPS",
+     "id": 35,
+     "states": [
+      "8"
+     ],
+     "where": "UpdateHopsFarmer @ 00552f80, decompiled_workers.c:7772",
+     "when": "state 8 - UpdateHopsFarmer @ 00552f80, decompiled_workers.c:7772"
+    }
+   ],
+   "sound_table": {
+    "first_name_va": "0x0061C0DB",
+    "fx_of_first_name": 2,
+    "record_bytes": 8000,
+    "source": "exe: sawpull1 (FX_SAW 3) - chop1 (FX_CHOP 2) = 8000 bytes; chop1 + 40 x 8000 = bigtreefall1 (FX_TREE_FALL 42)"
+   },
+   "events": [],
+   "game_texts": [],
+   "gold": {
+    "buy_table": "RenderingDefinedData +0x54754 DAT_BuyPricePerResource int[26]",
+    "sell_table": "RenderingDefinedData +0x547BC DAT_SalesPricePerResource int[25]",
+    "rendering_data_va": "0x005C2A6C",
+    "rendering_data_check": "MenuItems_BuildMenu 0x005F48D8 - 0x31E6C; MalePeasantSFXNames at +0xC reads 'Null.wav'",
+    "goods": [
+     3
+    ],
+    "goods_source": "the goods the panel function names for UT_HOPSFARMER (spiel_034.txt), buildings_spec.json goods"
+   }
+  },
+  "AppleFarmer": {
+   "unit_type": 13,
+   "names": {
+    "first_names": {
+     "group": 84,
+     "source": "assignNameToUnit 0x0052EED0 (spiel_028.txt:961-997, reconstructed export) lines 988-990",
+     "range": [
+      1,
+      50
+     ]
+    },
+    "surnames": {
+     "group": 85,
+     "source": "assignNameToUnit 0x0052EED0 (spiel_028.txt:961-997, reconstructed export): rng % 70 + 1 for every person but animals (line 993)"
+    },
+    "occupation": {
+     "group": 88,
+     "entry": 13,
+     "source": "RenderStatusMenu_Chimp: TEXT_CHIMP_NAMES[unitType]"
+    }
+   },
+   "own_voice_lines": [
+    {
+     "id": 48,
+     "when": "state 6",
+     "when_de": "Zustand 6",
+     "source": "getWorkerBlockingStateIfStuck 0x0053A150, spiel_034.txt:1247-1250"
+    }
+   ],
+   "voice_rule": "Clicking a worker: line id = selectWorkerSpeechOrMoraleStateID (0x0053DDD0) - first the worker's own 'stuck' line, else a line for the situation (events, rations, taxes, ...), shared by all workers; text TEXT_CHIMP_COMMENT (group 89)[id], sound fx/speech/ MalePeasantSFXNames[id] (female list for unit types 0x11, 0x15, 0x3F) - RenderStatusMenu_Chimp",
+   "panel_texts": {
+    "group": 86,
+    "by_state": {
+     "dying": 12,
+     "0": 1,
+     "1": 1,
+     "2": 7,
+     "3": 7,
+     "4": 7,
+     "8": 7,
+     "5": 5,
+     "6": 2,
+     "7": 10,
+     "106": 115,
+     "other": 0
+    },
+    "source": "getUnitStateTextParameterAndResourceType 0x00537F60, spiel_034.txt:415 (case UT_APPLEFARMER, resource RT_APPLE); dying 0xc, state 121 (break) or production paused a random entry 92-98, state 106 entry 115 before the unit switch (lines 104-141); category 10 adds 'Taking' + good, 6 'Returning with' + good, 9 'Going to get' + good (RenderPeasantMenu_CurrentActionUnk 0x0043CC30); read by tools/research/lore_spec_all.py"
+   },
+   "sounds": [
+    {
+     "fx": "FX_STOCK_FOOD",
+     "id": 33,
+     "states": [
+      "7"
+     ],
+     "where": "UpdateAppleFarmer @ 00553ae0, decompiled_workers.c:8217",
+     "when": "state 7 - UpdateAppleFarmer @ 00553ae0, decompiled_workers.c:8217"
+    }
+   ],
+   "sound_table": {
+    "first_name_va": "0x0061C0DB",
+    "fx_of_first_name": 2,
+    "record_bytes": 8000,
+    "source": "exe: sawpull1 (FX_SAW 3) - chop1 (FX_CHOP 2) = 8000 bytes; chop1 + 40 x 8000 = bigtreefall1 (FX_TREE_FALL 42)"
+   },
+   "events": [],
+   "game_texts": [],
+   "gold": {
+    "buy_table": "RenderingDefinedData +0x54754 DAT_BuyPricePerResource int[26]",
+    "sell_table": "RenderingDefinedData +0x547BC DAT_SalesPricePerResource int[25]",
+    "rendering_data_va": "0x005C2A6C",
+    "rendering_data_check": "MenuItems_BuildMenu 0x005F48D8 - 0x31E6C; MalePeasantSFXNames at +0xC reads 'Null.wav'",
+    "goods": [
+     13
+    ],
+    "goods_source": "the goods the panel function names for UT_APPLEFARMER (spiel_034.txt), buildings_spec.json goods"
+   }
+  },
+  "Miller": {
+   "unit_type": 15,
+   "names": {
+    "first_names": {
+     "group": 84,
+     "source": "assignNameToUnit 0x0052EED0 (spiel_028.txt:961-997, reconstructed export) lines 988-990",
+     "range": [
+      1,
+      50
+     ]
+    },
+    "surnames": {
+     "group": 85,
+     "source": "assignNameToUnit 0x0052EED0 (spiel_028.txt:961-997, reconstructed export): rng % 70 + 1 for every person but animals (line 993)"
+    },
+    "occupation": {
+     "group": 88,
+     "entry": 15,
+     "source": "RenderStatusMenu_Chimp: TEXT_CHIMP_NAMES[unitType]"
+    }
+   },
+   "own_voice_lines": [
+    {
+     "id": 53,
+     "when": "state 1 when no stockpile has wheat",
+     "when_de": "Zustand 1, wenn kein Lager Weizen hat",
+     "source": "getWorkerBlockingStateIfStuck 0x0053A150, spiel_034.txt:1257-1262"
+    },
+    {
+     "id": 47,
+     "when": "state 7",
+     "when_de": "Zustand 7",
+     "source": "getWorkerBlockingStateIfStuck 0x0053A150, spiel_034.txt:1263, 1283-1286"
+    }
+   ],
+   "voice_rule": "Clicking a worker: line id = selectWorkerSpeechOrMoraleStateID (0x0053DDD0) - first the worker's own 'stuck' line, else a line for the situation (events, rations, taxes, ...), shared by all workers; text TEXT_CHIMP_COMMENT (group 89)[id], sound fx/speech/ MalePeasantSFXNames[id] (female list for unit types 0x11, 0x15, 0x3F) - RenderStatusMenu_Chimp",
+   "panel_texts": {
+    "group": 86,
+    "by_state": {
+     "dying": 12,
+     "0": 1,
+     "1": 1,
+     "6": 1,
+     "2": 5,
+     "3": 9,
+     "4": {
+      "entry": 6,
+      "line": 466,
+      "rt": "RT_WHEAT",
+      "conds": []
+     },
+     "5": 7,
+     "7": 2,
+     "8": {
+      "entry": 10,
+      "line": 473,
+      "rt": "RT_FLOUR",
+      "conds": []
+     },
+     "106": 115,
+     "other": 0
+    },
+    "source": "getUnitStateTextParameterAndResourceType 0x00537F60, spiel_034.txt:454 (case UT_MILLER); dying 0xc, state 121 (break) or production paused a random entry 92-98, state 106 entry 115 before the unit switch (lines 104-141); category 10 adds 'Taking' + good, 6 'Returning with' + good, 9 'Going to get' + good (RenderPeasantMenu_CurrentActionUnk 0x0043CC30); read by tools/research/lore_spec_all.py"
+   },
+   "sounds": [
+    {
+     "fx": "FX_STOCK_HOPS",
+     "id": 35,
+     "states": [
+      "8"
+     ],
+     "where": "UpdateMiller @ 00554cc0, decompiled_workers.c:8944",
+     "when": "state 8 - UpdateMiller @ 00554cc0, decompiled_workers.c:8944"
+    }
+   ],
+   "sound_table": {
+    "first_name_va": "0x0061C0DB",
+    "fx_of_first_name": 2,
+    "record_bytes": 8000,
+    "source": "exe: sawpull1 (FX_SAW 3) - chop1 (FX_CHOP 2) = 8000 bytes; chop1 + 40 x 8000 = bigtreefall1 (FX_TREE_FALL 42)"
+   },
+   "events": [],
+   "game_texts": [],
+   "gold": {
+    "buy_table": "RenderingDefinedData +0x54754 DAT_BuyPricePerResource int[26]",
+    "sell_table": "RenderingDefinedData +0x547BC DAT_SalesPricePerResource int[25]",
+    "rendering_data_va": "0x005C2A6C",
+    "rendering_data_check": "MenuItems_BuildMenu 0x005F48D8 - 0x31E6C; MalePeasantSFXNames at +0xC reads 'Null.wav'",
+    "goods": [
+     9,
+     16
+    ],
+    "goods_source": "the goods the panel function names for UT_MILLER (spiel_034.txt), buildings_spec.json goods"
+   }
+  },
+  "Baker": {
+   "unit_type": 16,
+   "names": {
+    "first_names": {
+     "group": 84,
+     "source": "assignNameToUnit 0x0052EED0 (spiel_028.txt:961-997, reconstructed export) lines 988-990",
+     "range": [
+      1,
+      50
+     ]
+    },
+    "surnames": {
+     "group": 85,
+     "source": "assignNameToUnit 0x0052EED0 (spiel_028.txt:961-997, reconstructed export): rng % 70 + 1 for every person but animals (line 993)"
+    },
+    "occupation": {
+     "group": 88,
+     "entry": 16,
+     "source": "RenderStatusMenu_Chimp: TEXT_CHIMP_NAMES[unitType]"
+    }
+   },
+   "own_voice_lines": [
+    {
+     "id": 54,
+     "when": "states 0-1 when his bakery holds no flour",
+     "when_de": "Zustände 0-1, wenn seine Bäckerei kein Mehl hat",
+     "source": "getWorkerBlockingStateIfStuck 0x0053A150, spiel_034.txt:1265-1271"
+    },
+    {
+     "id": 48,
+     "when": "state 5",
+     "when_de": "Zustand 5",
+     "source": "getWorkerBlockingStateIfStuck 0x0053A150, spiel_034.txt:1272-1274"
+    }
+   ],
+   "voice_rule": "Clicking a worker: line id = selectWorkerSpeechOrMoraleStateID (0x0053DDD0) - first the worker's own 'stuck' line, else a line for the situation (events, rations, taxes, ...), shared by all workers; text TEXT_CHIMP_COMMENT (group 89)[id], sound fx/speech/ MalePeasantSFXNames[id] (female list for unit types 0x11, 0x15, 0x3F) - RenderStatusMenu_Chimp",
+   "panel_texts": {
+    "group": 86,
+    "by_state": {
+     "dying": 12,
+     "0": 1,
+     "1": 1,
+     "2": 5,
+     "5": 2,
+     "6": 10,
+     "7": {
+      "entry": 9,
+      "line": 494,
+      "rt": "RT_FLOUR",
+      "conds": []
+     },
+     "8": {
+      "entry": 6,
+      "line": 497,
+      "rt": "RT_FLOUR",
+      "conds": []
+     },
+     "106": 115,
+     "other": 7
+    },
+    "source": "getUnitStateTextParameterAndResourceType 0x00537F60, spiel_034.txt:478 (case UT_BAKER, resource RT_BREAD); dying 0xc, state 121 (break) or production paused a random entry 92-98, state 106 entry 115 before the unit switch (lines 104-141); category 10 adds 'Taking' + good, 6 'Returning with' + good, 9 'Going to get' + good (RenderPeasantMenu_CurrentActionUnk 0x0043CC30); read by tools/research/lore_spec_all.py"
+   },
+   "sounds": [
+    {
+     "fx": "FX_STOCK_FOOD",
+     "id": 33,
+     "states": [
+      "6"
+     ],
+     "where": "UpdateBaker @ 00555880, decompiled_workers.c:9459",
+     "when": "state 6 - UpdateBaker @ 00555880, decompiled_workers.c:9459"
+    },
+    {
+     "fx": "FX_BAKE2",
+     "id": 51,
+     "states": [],
+     "where": "UpdateBakery @ 00414720, decompiled_workers.c:1347",
+     "when": "UpdateBakery @ 00414720, decompiled_workers.c:1347"
+    },
+    {
+     "fx": "FX_BAKE",
+     "id": 50,
+     "states": [],
+     "where": "UpdateBakery @ 00414720, decompiled_workers.c:1354",
+     "when": "UpdateBakery @ 00414720, decompiled_workers.c:1354"
+    }
+   ],
+   "sound_table": {
+    "first_name_va": "0x0061C0DB",
+    "fx_of_first_name": 2,
+    "record_bytes": 8000,
+    "source": "exe: sawpull1 (FX_SAW 3) - chop1 (FX_CHOP 2) = 8000 bytes; chop1 + 40 x 8000 = bigtreefall1 (FX_TREE_FALL 42)"
+   },
+   "events": [],
+   "game_texts": [],
+   "gold": {
+    "buy_table": "RenderingDefinedData +0x54754 DAT_BuyPricePerResource int[26]",
+    "sell_table": "RenderingDefinedData +0x547BC DAT_SalesPricePerResource int[25]",
+    "rendering_data_va": "0x005C2A6C",
+    "rendering_data_check": "MenuItems_BuildMenu 0x005F48D8 - 0x31E6C; MalePeasantSFXNames at +0xC reads 'Null.wav'",
+    "goods": [
+     10,
+     16
+    ],
+    "goods_source": "the goods the panel function names for UT_BAKER (spiel_034.txt), buildings_spec.json goods"
+   }
+  },
+  "Brewer": {
+   "unit_type": 17,
+   "names": {
+    "first_names": {
+     "group": 84,
+     "source": "assignNameToUnit 0x0052EED0 (spiel_028.txt:961-997, reconstructed export) lines 983-987",
+     "range": [
+      52,
+      71
+     ]
+    },
+    "surnames": {
+     "group": 85,
+     "source": "assignNameToUnit 0x0052EED0 (spiel_028.txt:961-997, reconstructed export): rng % 70 + 1 for every person but animals (line 993)"
+    },
+    "occupation": {
+     "group": 88,
+     "entry": 17,
+     "source": "RenderStatusMenu_Chimp: TEXT_CHIMP_NAMES[unitType]"
+    }
+   },
+   "own_voice_lines": [
+    {
+     "id": 55,
+     "when": "state 1 when no stockpile has hops",
+     "when_de": "Zustand 1, wenn kein Lager Hopfen hat",
+     "source": "getWorkerBlockingStateIfStuck 0x0053A150, spiel_034.txt:1277-1282"
+    },
+    {
+     "id": 47,
+     "when": "state 7",
+     "when_de": "Zustand 7",
+     "source": "getWorkerBlockingStateIfStuck 0x0053A150, spiel_034.txt:1283-1286"
+    }
+   ],
+   "voice_rule": "Clicking a worker: line id = selectWorkerSpeechOrMoraleStateID (0x0053DDD0) - first the worker's own 'stuck' line, else a line for the situation (events, rations, taxes, ...), shared by all workers; text TEXT_CHIMP_COMMENT (group 89)[id], sound fx/speech/ MalePeasantSFXNames[id] (female list for unit types 0x11, 0x15, 0x3F) - RenderStatusMenu_Chimp",
+   "panel_texts": {
+    "group": 86,
+    "by_state": {
+     "dying": 12,
+     "0": 1,
+     "1": 1,
+     "2": {
+      "entry": 9,
+      "line": 508,
+      "rt": "RT_HOPS",
+      "conds": []
+     },
+     "3": {
+      "entry": 6,
+      "line": 511,
+      "rt": "RT_HOPS",
+      "conds": []
+     },
+     "4": 5,
+     "7": 2,
+     "8": {
+      "entry": 10,
+      "line": 520,
+      "rt": "RT_ALE",
+      "conds": []
+     },
+     "9": 4,
+     "106": 115,
+     "other": 7
+    },
+    "source": "getUnitStateTextParameterAndResourceType 0x00537F60, spiel_034.txt:501 (case UT_BREWER); dying 0xc, state 121 (break) or production paused a random entry 92-98, state 106 entry 115 before the unit switch (lines 104-141); category 10 adds 'Taking' + good, 6 'Returning with' + good, 9 'Going to get' + good (RenderPeasantMenu_CurrentActionUnk 0x0043CC30); read by tools/research/lore_spec_all.py"
+   },
+   "sounds": [
+    {
+     "fx": "FX_BROOM",
+     "id": 82,
+     "states": [
+      "1"
+     ],
+     "where": "UpdateBrewer @ 005565d0, decompiled_workers.c:9685",
+     "when": "state 1 - UpdateBrewer @ 005565d0, decompiled_workers.c:9685"
+    },
+    {
+     "fx": "FX_STOCK_ALE",
+     "id": 34,
+     "states": [
+      "8"
+     ],
+     "where": "UpdateBrewer @ 005565d0, decompiled_workers.c:9977",
+     "when": "state 8 - UpdateBrewer @ 005565d0, decompiled_workers.c:9977"
+    },
+    {
+     "fx": "FX_STIR",
+     "id": 62,
+     "states": [],
+     "where": "UpdateBrewery @ 00414b60, decompiled_workers.c:1585, 1611, 1638, 1661",
+     "when": "UpdateBrewery @ 00414b60, decompiled_workers.c:1585, 1611, 1638, 1661"
+    }
+   ],
+   "sound_table": {
+    "first_name_va": "0x0061C0DB",
+    "fx_of_first_name": 2,
+    "record_bytes": 8000,
+    "source": "exe: sawpull1 (FX_SAW 3) - chop1 (FX_CHOP 2) = 8000 bytes; chop1 + 40 x 8000 = bigtreefall1 (FX_TREE_FALL 42)"
+   },
+   "events": [],
+   "game_texts": [],
+   "gold": {
+    "buy_table": "RenderingDefinedData +0x54754 DAT_BuyPricePerResource int[26]",
+    "sell_table": "RenderingDefinedData +0x547BC DAT_SalesPricePerResource int[25]",
+    "rendering_data_va": "0x005C2A6C",
+    "rendering_data_check": "MenuItems_BuildMenu 0x005F48D8 - 0x31E6C; MalePeasantSFXNames at +0xC reads 'Null.wav'",
+    "goods": [
+     3,
+     14
+    ],
+    "goods_source": "the goods the panel function names for UT_BREWER (spiel_034.txt), buildings_spec.json goods"
+   }
+  },
+  "Innkeeper": {
+   "unit_type": 36,
+   "names": {
+    "first_names": {
+     "group": 84,
+     "source": "assignNameToUnit 0x0052EED0 (spiel_028.txt:961-997, reconstructed export) lines 988-990",
+     "range": [
+      1,
+      50
+     ]
+    },
+    "surnames": {
+     "group": 85,
+     "source": "assignNameToUnit 0x0052EED0 (spiel_028.txt:961-997, reconstructed export): rng % 70 + 1 for every person but animals (line 993)"
+    },
+    "occupation": {
+     "group": 88,
+     "entry": 36,
+     "source": "RenderStatusMenu_Chimp: TEXT_CHIMP_NAMES[unitType]"
+    }
+   },
+   "own_voice_lines": [
+    {
+     "id": 58,
+     "when": "state 1 when no stockpile has ale",
+     "when_de": "Zustand 1, wenn kein Lager Bier hat",
+     "source": "getWorkerBlockingStateIfStuck 0x0053A150, spiel_034.txt:1337-1342"
+    }
+   ],
+   "voice_rule": "Clicking a worker: line id = selectWorkerSpeechOrMoraleStateID (0x0053DDD0) - first the worker's own 'stuck' line, else a line for the situation (events, rations, taxes, ...), shared by all workers; text TEXT_CHIMP_COMMENT (group 89)[id], sound fx/speech/ MalePeasantSFXNames[id] (female list for unit types 0x11, 0x15, 0x3F) - RenderStatusMenu_Chimp",
+   "panel_texts": {
+    "group": 86,
+    "by_state": {
+     "dying": 12,
+     "0": 1,
+     "1": 1,
+     "2": 9,
+     "3": 6,
+     "4": 5,
+     "5": 7,
+     "106": 115,
+     "other": 0
+    },
+    "source": "getUnitStateTextParameterAndResourceType 0x00537F60, spiel_034.txt:706 (case UT_INNKEEPER, resource RT_ALE); dying 0xc, state 121 (break) or production paused a random entry 92-98, state 106 entry 115 before the unit switch (lines 104-141); category 10 adds 'Taking' + good, 6 'Returning with' + good, 9 'Going to get' + good (RenderPeasantMenu_CurrentActionUnk 0x0043CC30); read by tools/research/lore_spec_all.py"
+   },
+   "sounds": [],
+   "sound_table": {
+    "first_name_va": "0x0061C0DB",
+    "fx_of_first_name": 2,
+    "record_bytes": 8000,
+    "source": "exe: sawpull1 (FX_SAW 3) - chop1 (FX_CHOP 2) = 8000 bytes; chop1 + 40 x 8000 = bigtreefall1 (FX_TREE_FALL 42)"
+   },
+   "events": [],
+   "game_texts": [],
+   "gold": {
+    "buy_table": "RenderingDefinedData +0x54754 DAT_BuyPricePerResource int[26]",
+    "sell_table": "RenderingDefinedData +0x547BC DAT_SalesPricePerResource int[25]",
+    "rendering_data_va": "0x005C2A6C",
+    "rendering_data_check": "MenuItems_BuildMenu 0x005F48D8 - 0x31E6C; MalePeasantSFXNames at +0xC reads 'Null.wav'",
+    "goods": [
+     14
+    ],
+    "goods_source": "the goods the panel function names for UT_INNKEEPER (spiel_034.txt), buildings_spec.json goods"
+   }
+  },
+  "QuarryMason": {
+   "unit_type": 7,
+   "names": {
+    "first_names": {
+     "group": 84,
+     "source": "assignNameToUnit 0x0052EED0 (spiel_028.txt:961-997, reconstructed export) lines 988-990",
+     "range": [
+      1,
+      50
+     ]
+    },
+    "surnames": {
+     "group": 85,
+     "source": "assignNameToUnit 0x0052EED0 (spiel_028.txt:961-997, reconstructed export): rng % 70 + 1 for every person but animals (line 993)"
+    },
+    "occupation": {
+     "group": 88,
+     "entry": 7,
+     "source": "RenderStatusMenu_Chimp: TEXT_CHIMP_NAMES[unitType]"
+    }
+   },
+   "own_voice_lines": [],
+   "voice_rule": "Clicking a worker: line id = selectWorkerSpeechOrMoraleStateID (0x0053DDD0) - first the worker's own 'stuck' line, else a line for the situation (events, rations, taxes, ...), shared by all workers; text TEXT_CHIMP_COMMENT (group 89)[id], sound fx/speech/ MalePeasantSFXNames[id] (female list for unit types 0x11, 0x15, 0x3F) - RenderStatusMenu_Chimp",
+   "panel_texts": {
+    "group": 86,
+    "by_state": {
+     "dying": 12,
+     "0": 1,
+     "2": 5,
+     "106": 115,
+     "other": 7
+    },
+    "source": "getUnitStateTextParameterAndResourceType 0x00537F60, spiel_034.txt:309 (case UT_QUARRYMASON); dying 0xc, state 121 (break) or production paused a random entry 92-98, state 106 entry 115 before the unit switch (lines 104-141); category 10 adds 'Taking' + good, 6 'Returning with' + good, 9 'Going to get' + good (RenderPeasantMenu_CurrentActionUnk 0x0043CC30); read by tools/research/lore_spec_all.py"
+   },
+   "sounds": [
+    {
+     "fx": "FX_PULLER_LOWER",
+     "id": 15,
+     "states": [],
+     "where": "UpdateQuarry @ 0041d510, decompiled_helpers.c:3617",
+     "when": "UpdateQuarry @ 0041d510, decompiled_helpers.c:3617"
+    },
+    {
+     "fx": "FX_PULLER_STRAIN",
+     "id": 16,
+     "states": [],
+     "where": "UpdateQuarry @ 0041d510, decompiled_helpers.c:3642",
+     "when": "UpdateQuarry @ 0041d510, decompiled_helpers.c:3642"
+    },
+    {
+     "fx": "FX_PULLER_IMPACT",
+     "id": 18,
+     "states": [],
+     "where": "UpdateQuarry @ 0041d510, decompiled_helpers.c:3647",
+     "when": "UpdateQuarry @ 0041d510, decompiled_helpers.c:3647"
+    },
+    {
+     "fx": "FX_PULLER_ROCK",
+     "id": 17,
+     "states": [],
+     "where": "UpdateQuarry @ 0041d510, decompiled_helpers.c:3672",
+     "when": "UpdateQuarry @ 0041d510, decompiled_helpers.c:3672"
+    },
+    {
+     "fx": "FX_PULLER_RETURN",
+     "id": 19,
+     "states": [],
+     "where": "UpdateQuarry @ 0041d510, decompiled_helpers.c:3693",
+     "when": "UpdateQuarry @ 0041d510, decompiled_helpers.c:3693"
+    },
+    {
+     "fx": "FX_PRYER_LEVER",
+     "id": 21,
+     "states": [],
+     "where": "UpdateQuarry @ 0041d510, decompiled_helpers.c:3893, 3912, 3933, 3940, 3961",
+     "when": "UpdateQuarry @ 0041d510, decompiled_helpers.c:3893, 3912, 3933, 3940, 3961"
+    },
+    {
+     "fx": "FX_MASON_CHIP",
+     "id": 13,
+     "states": [],
+     "where": "UpdateQuarry @ 0041d510, decompiled_helpers.c:4096, 4102, 4114, 4126",
+     "when": "UpdateQuarry @ 0041d510, decompiled_helpers.c:4096, 4102, 4114, 4126"
+    },
+    {
+     "fx": "FX_MASON_CRUMBLE",
+     "id": 14,
+     "states": [],
+     "where": "UpdateQuarry @ 0041d510, decompiled_helpers.c:4108, 4120, 4132",
+     "when": "UpdateQuarry @ 0041d510, decompiled_helpers.c:4108, 4120, 4132"
+    }
+   ],
+   "sound_table": {
+    "first_name_va": "0x0061C0DB",
+    "fx_of_first_name": 2,
+    "record_bytes": 8000,
+    "source": "exe: sawpull1 (FX_SAW 3) - chop1 (FX_CHOP 2) = 8000 bytes; chop1 + 40 x 8000 = bigtreefall1 (FX_TREE_FALL 42)"
+   },
+   "events": [],
+   "game_texts": [],
+   "gold": {
+    "buy_table": "RenderingDefinedData +0x54754 DAT_BuyPricePerResource int[26]",
+    "sell_table": "RenderingDefinedData +0x547BC DAT_SalesPricePerResource int[25]",
+    "rendering_data_va": "0x005C2A6C",
+    "rendering_data_check": "MenuItems_BuildMenu 0x005F48D8 - 0x31E6C; MalePeasantSFXNames at +0xC reads 'Null.wav'",
+    "goods": [],
+    "goods_source": "the goods the panel function names for UT_QUARRYMASON (spiel_034.txt), buildings_spec.json goods"
+   }
+  },
+  "QuarryWorker": {
+   "unit_type": 8,
+   "names": {
+    "first_names": {
+     "group": 84,
+     "source": "assignNameToUnit 0x0052EED0 (spiel_028.txt:961-997, reconstructed export) lines 988-990",
+     "range": [
+      1,
+      50
+     ]
+    },
+    "surnames": {
+     "group": 85,
+     "source": "assignNameToUnit 0x0052EED0 (spiel_028.txt:961-997, reconstructed export): rng % 70 + 1 for every person but animals (line 993)"
+    },
+    "occupation": {
+     "group": 88,
+     "entry": 8,
+     "source": "RenderStatusMenu_Chimp: TEXT_CHIMP_NAMES[unitType]"
+    }
+   },
+   "own_voice_lines": [
+    {
+     "id": 47,
+     "when": "state 2",
+     "when_de": "Zustand 2",
+     "source": "getWorkerBlockingStateIfStuck 0x0053A150, spiel_034.txt:1231-1235"
+    }
+   ],
+   "voice_rule": "Clicking a worker: line id = selectWorkerSpeechOrMoraleStateID (0x0053DDD0) - first the worker's own 'stuck' line, else a line for the situation (events, rations, taxes, ...), shared by all workers; text TEXT_CHIMP_COMMENT (group 89)[id], sound fx/speech/ MalePeasantSFXNames[id] (female list for unit types 0x11, 0x15, 0x3F) - RenderStatusMenu_Chimp",
+   "panel_texts": {
+    "group": 86,
+    "by_state": {
+     "dying": 12,
+     "1": 1,
+     "6": 1,
+     "2": 2,
+     "3": 10,
+     "4": 5,
+     "5": 4,
+     "106": 115,
+     "other": 7
+    },
+    "source": "getUnitStateTextParameterAndResourceType 0x00537F60, spiel_034.txt:320 (case UT_QUARRYWORKER, resource RT_STONE); dying 0xc, state 121 (break) or production paused a random entry 92-98, state 106 entry 115 before the unit switch (lines 104-141); category 10 adds 'Taking' + good, 6 'Returning with' + good, 9 'Going to get' + good (RenderPeasantMenu_CurrentActionUnk 0x0043CC30); read by tools/research/lore_spec_all.py"
+   },
+   "sounds": [
+    {
+     "fx": "FX_DROP_PLANK",
+     "id": 10,
+     "states": [
+      "102"
+     ],
+     "where": "UpdateQuarryWorker @ 00550d70, decompiled_workers.c:6326",
+     "when": "state 102 - UpdateQuarryWorker @ 00550d70, decompiled_workers.c:6326"
+    }
+   ],
+   "sound_table": {
+    "first_name_va": "0x0061C0DB",
+    "fx_of_first_name": 2,
+    "record_bytes": 8000,
+    "source": "exe: sawpull1 (FX_SAW 3) - chop1 (FX_CHOP 2) = 8000 bytes; chop1 + 40 x 8000 = bigtreefall1 (FX_TREE_FALL 42)"
+   },
+   "events": [],
+   "game_texts": [],
+   "gold": {
+    "buy_table": "RenderingDefinedData +0x54754 DAT_BuyPricePerResource int[26]",
+    "sell_table": "RenderingDefinedData +0x547BC DAT_SalesPricePerResource int[25]",
+    "rendering_data_va": "0x005C2A6C",
+    "rendering_data_check": "MenuItems_BuildMenu 0x005F48D8 - 0x31E6C; MalePeasantSFXNames at +0xC reads 'Null.wav'",
+    "goods": [
+     4
+    ],
+    "goods_source": "the goods the panel function names for UT_QUARRYWORKER (spiel_034.txt), buildings_spec.json goods"
+   }
+  },
+  "QuarryOx": {
+   "unit_type": 9,
+   "names": {
+    "first_names": {
+     "group": 84,
+     "source": "assignNameToUnit 0x0052EED0 (spiel_028.txt:961-997, reconstructed export) lines 979-981",
+     "range": [
+      85,
+      88
+     ]
+    },
+    "surnames": null,
+    "occupation": {
+     "group": 88,
+     "entry": 9,
+     "source": "RenderStatusMenu_Chimp: TEXT_CHIMP_NAMES[unitType]"
+    }
+   },
+   "own_voice_lines": [],
+   "voice_rule": "No voice line: clicking this unit shows no comment and plays no speech - RenderStatusMenu_Chimp 0x00447A50 skips unit types 0x38, 0x37, 0x33 (cow), 0x3E, 0x34 (hunting dog), 9 (ox), 0x2B, 0x43, 0x42, 0x41, 0x23, 0x36, 0x40 (funktionswissen/eingang/rest_062.txt:798-803)",
+   "panel_texts": {
+    "group": 86,
+    "by_state": {
+     "dying": 12,
+     "1": 10,
+     "2": 1,
+     "3": 5,
+     "4": 40,
+     "106": 115,
+     "other": 0
+    },
+    "source": "getUnitStateTextParameterAndResourceType 0x00537F60, spiel_034.txt:339 (case UT_QUARRYOX, resource RT_STONE); dying 0xc, state 121 (break) or production paused a random entry 92-98, state 106 entry 115 before the unit switch (lines 104-141); category 10 adds 'Taking' + good, 6 'Returning with' + good, 9 'Going to get' + good (RenderPeasantMenu_CurrentActionUnk 0x0043CC30); read by tools/research/lore_spec_all.py"
+   },
+   "sounds": [
+    {
+     "fx": "FX_STOCK_STONE",
+     "id": 38,
+     "states": [
+      "2"
+     ],
+     "where": "UpdateOx @ 0053f940, decompiled_workers.c:3268",
+     "when": "state 2 - UpdateOx @ 0053f940, decompiled_workers.c:3268"
+    },
+    {
+     "fx": "FX_OX_DIE",
+     "id": 194,
+     "states": [
+      "death"
+     ],
+     "where": "UpdateOx @ 0053f940, decompiled_workers.c:3380",
+     "when": "state death - UpdateOx @ 0053f940, decompiled_workers.c:3380"
+    }
+   ],
+   "sound_table": {
+    "first_name_va": "0x0061C0DB",
+    "fx_of_first_name": 2,
+    "record_bytes": 8000,
+    "source": "exe: sawpull1 (FX_SAW 3) - chop1 (FX_CHOP 2) = 8000 bytes; chop1 + 40 x 8000 = bigtreefall1 (FX_TREE_FALL 42)"
+   },
+   "events": [],
+   "game_texts": [],
+   "gold": {
+    "buy_table": "RenderingDefinedData +0x54754 DAT_BuyPricePerResource int[26]",
+    "sell_table": "RenderingDefinedData +0x547BC DAT_SalesPricePerResource int[25]",
+    "rendering_data_va": "0x005C2A6C",
+    "rendering_data_check": "MenuItems_BuildMenu 0x005F48D8 - 0x31E6C; MalePeasantSFXNames at +0xC reads 'Null.wav'",
+    "goods": [
+     4
+    ],
+    "goods_source": "the goods the panel function names for UT_QUARRYOX (spiel_034.txt), buildings_spec.json goods"
+   }
+  },
+  "IronMiner": {
+   "unit_type": 31,
+   "names": {
+    "first_names": {
+     "group": 84,
+     "source": "assignNameToUnit 0x0052EED0 (spiel_028.txt:961-997, reconstructed export) lines 988-990",
+     "range": [
+      1,
+      50
+     ]
+    },
+    "surnames": {
+     "group": 85,
+     "source": "assignNameToUnit 0x0052EED0 (spiel_028.txt:961-997, reconstructed export): rng % 70 + 1 for every person but animals (line 993)"
+    },
+    "occupation": {
+     "group": 88,
+     "entry": 31,
+     "source": "RenderStatusMenu_Chimp: TEXT_CHIMP_NAMES[unitType]"
+    }
+   },
+   "own_voice_lines": [],
+   "voice_rule": "Clicking a worker: line id = selectWorkerSpeechOrMoraleStateID (0x0053DDD0) - first the worker's own 'stuck' line, else a line for the situation (events, rations, taxes, ...), shared by all workers; text TEXT_CHIMP_COMMENT (group 89)[id], sound fx/speech/ MalePeasantSFXNames[id] (female list for unit types 0x11, 0x15, 0x3F) - RenderStatusMenu_Chimp",
+   "panel_texts": {
+    "group": 86,
+    "by_state": {
+     "dying": 12,
+     "1": 7,
+     "0": 1,
+     "5": 1,
+     "2": 5,
+     "3": 2,
+     "4": 10,
+     "106": 115,
+     "other": 7
+    },
+    "source": "getUnitStateTextParameterAndResourceType 0x00537F60, spiel_034.txt:633 (case UT_MINER); dying 0xc, state 121 (break) or production paused a random entry 92-98, state 106 entry 115 before the unit switch (lines 104-141); category 10 adds 'Taking' + good, 6 'Returning with' + good, 9 'Going to get' + good (RenderPeasantMenu_CurrentActionUnk 0x0043CC30); read by tools/research/lore_spec_all.py"
+   },
+   "sounds": [
+    {
+     "fx": "FX_IRON_PULL",
+     "id": 31,
+     "states": [],
+     "where": "UpdateIronMine @ 0041cc70, decompiled_helpers.c:3135",
+     "when": "UpdateIronMine @ 0041cc70, decompiled_helpers.c:3135"
+    },
+    {
+     "fx": "FX_IRON_STRAIN",
+     "id": 32,
+     "states": [],
+     "where": "UpdateIronMine @ 0041cc70, decompiled_helpers.c:3329",
+     "when": "UpdateIronMine @ 0041cc70, decompiled_helpers.c:3329"
+    },
+    {
+     "fx": "FX_IRON_DUMP",
+     "id": 27,
+     "states": [],
+     "where": "UpdateIronMine @ 0041cc70, decompiled_helpers.c:3334",
+     "when": "UpdateIronMine @ 0041cc70, decompiled_helpers.c:3334"
+    },
+    {
+     "fx": "FX_IRON_LDUMP",
+     "id": 28,
+     "states": [],
+     "where": "UpdateIronMine @ 0041cc70, decompiled_helpers.c:3341",
+     "when": "UpdateIronMine @ 0041cc70, decompiled_helpers.c:3341"
+    },
+    {
+     "fx": "FX_IRON_BOIL",
+     "id": 29,
+     "states": [],
+     "where": "UpdateIronMine @ 0041cc70, decompiled_helpers.c:3347",
+     "when": "UpdateIronMine @ 0041cc70, decompiled_helpers.c:3347"
+    },
+    {
+     "fx": "FX_IRON_POUR",
+     "id": 30,
+     "states": [],
+     "where": "UpdateIronMine @ 0041cc70, decompiled_helpers.c:3484",
+     "when": "UpdateIronMine @ 0041cc70, decompiled_helpers.c:3484"
+    }
+   ],
+   "sound_table": {
+    "first_name_va": "0x0061C0DB",
+    "fx_of_first_name": 2,
+    "record_bytes": 8000,
+    "source": "exe: sawpull1 (FX_SAW 3) - chop1 (FX_CHOP 2) = 8000 bytes; chop1 + 40 x 8000 = bigtreefall1 (FX_TREE_FALL 42)"
+   },
+   "events": [],
+   "game_texts": [],
+   "gold": {
+    "buy_table": "RenderingDefinedData +0x54754 DAT_BuyPricePerResource int[26]",
+    "sell_table": "RenderingDefinedData +0x547BC DAT_SalesPricePerResource int[25]",
+    "rendering_data_va": "0x005C2A6C",
+    "rendering_data_check": "MenuItems_BuildMenu 0x005F48D8 - 0x31E6C; MalePeasantSFXNames at +0xC reads 'Null.wav'",
+    "goods": [],
+    "goods_source": "the goods the panel function names for UT_MINER (spiel_034.txt), buildings_spec.json goods"
+   }
+  },
+  "IronFetcher": {
+   "unit_type": 32,
+   "names": {
+    "first_names": {
+     "group": 84,
+     "source": "assignNameToUnit 0x0052EED0 (spiel_028.txt:961-997, reconstructed export) lines 988-990",
+     "range": [
+      1,
+      50
+     ]
+    },
+    "surnames": {
+     "group": 85,
+     "source": "assignNameToUnit 0x0052EED0 (spiel_028.txt:961-997, reconstructed export): rng % 70 + 1 for every person but animals (line 993)"
+    },
+    "occupation": {
+     "group": 88,
+     "entry": 32,
+     "source": "RenderStatusMenu_Chimp: TEXT_CHIMP_NAMES[unitType]"
+    }
+   },
+   "own_voice_lines": [
+    {
+     "id": 47,
+     "when": "state 3",
+     "when_de": "Zustand 3",
+     "source": "getWorkerBlockingStateIfStuck 0x0053A150, spiel_034.txt:1332-1335"
+    }
+   ],
+   "voice_rule": "Clicking a worker: line id = selectWorkerSpeechOrMoraleStateID (0x0053DDD0) - first the worker's own 'stuck' line, else a line for the situation (events, rations, taxes, ...), shared by all workers; text TEXT_CHIMP_COMMENT (group 89)[id], sound fx/speech/ MalePeasantSFXNames[id] (female list for unit types 0x11, 0x15, 0x3F) - RenderStatusMenu_Chimp",
+   "panel_texts": {
+    "group": 86,
+    "by_state": {
+     "dying": 12,
+     "0": 1,
+     "1": 1,
+     "5": 1,
+     "2": 5,
+     "3": 2,
+     "4": 10,
+     "106": 115,
+     "other": 7
+    },
+    "source": "getUnitStateTextParameterAndResourceType 0x00537F60, spiel_034.txt:659 (case UT_TRANSPORTMINER); dying 0xc, state 121 (break) or production paused a random entry 92-98, state 106 entry 115 before the unit switch (lines 104-141); category 10 adds 'Taking' + good, 6 'Returning with' + good, 9 'Going to get' + good (RenderPeasantMenu_CurrentActionUnk 0x0043CC30); read by tools/research/lore_spec_all.py"
+   },
+   "sounds": [
+    {
+     "fx": "FX_STOCK_IRON",
+     "id": 36,
+     "states": [
+      "4"
+     ],
+     "where": "UpdateMinerIronFetcher @ 00566010, decompiled_workers.c:12485",
+     "when": "state 4 - UpdateMinerIronFetcher @ 00566010, decompiled_workers.c:12485"
+    }
+   ],
+   "sound_table": {
+    "first_name_va": "0x0061C0DB",
+    "fx_of_first_name": 2,
+    "record_bytes": 8000,
+    "source": "exe: sawpull1 (FX_SAW 3) - chop1 (FX_CHOP 2) = 8000 bytes; chop1 + 40 x 8000 = bigtreefall1 (FX_TREE_FALL 42)"
+   },
+   "events": [],
+   "game_texts": [],
+   "gold": {
+    "buy_table": "RenderingDefinedData +0x54754 DAT_BuyPricePerResource int[26]",
+    "sell_table": "RenderingDefinedData +0x547BC DAT_SalesPricePerResource int[25]",
+    "rendering_data_va": "0x005C2A6C",
+    "rendering_data_check": "MenuItems_BuildMenu 0x005F48D8 - 0x31E6C; MalePeasantSFXNames at +0xC reads 'Null.wav'",
+    "goods": [
+     6
+    ],
+    "goods_source": "the goods the panel function names for UT_TRANSPORTMINER (spiel_034.txt), buildings_spec.json goods and the goods line in worker_states_from_code.json"
+   }
+  },
+  "Blacksmith": {
+   "unit_type": 19,
+   "names": {
+    "first_names": {
+     "group": 84,
+     "source": "assignNameToUnit 0x0052EED0 (spiel_028.txt:961-997, reconstructed export) lines 988-990",
+     "range": [
+      1,
+      50
+     ]
+    },
+    "surnames": {
+     "group": 85,
+     "source": "assignNameToUnit 0x0052EED0 (spiel_028.txt:961-997, reconstructed export): rng % 70 + 1 for every person but animals (line 993)"
+    },
+    "occupation": {
+     "group": 88,
+     "entry": 19,
+     "source": "RenderStatusMenu_Chimp: TEXT_CHIMP_NAMES[unitType]"
+    }
+   },
+   "own_voice_lines": [
+    {
+     "id": 56,
+     "when": "states 1 and 9 when no stockpile has iron",
+     "when_de": "Zustände 1 und 9, wenn kein Lager Eisen hat",
+     "source": "getWorkerBlockingStateIfStuck 0x0053A150, spiel_034.txt:1294-1305, 1317-1319"
+    },
+    {
+     "id": 49,
+     "when": "state 7",
+     "when_de": "Zustand 7",
+     "source": "getWorkerBlockingStateIfStuck 0x0053A150, spiel_034.txt:1296-1298"
+    }
+   ],
+   "voice_rule": "Clicking a worker: line id = selectWorkerSpeechOrMoraleStateID (0x0053DDD0) - first the worker's own 'stuck' line, else a line for the situation (events, rations, taxes, ...), shared by all workers; text TEXT_CHIMP_COMMENT (group 89)[id], sound fx/speech/ MalePeasantSFXNames[id] (female list for unit types 0x11, 0x15, 0x3F) - RenderStatusMenu_Chimp",
+   "panel_texts": {
+    "group": 86,
+    "by_state": {
+     "dying": 12,
+     "0": 1,
+     "1": 1,
+     "2": {
+      "entry": 9,
+      "line": 562,
+      "rt": "RT_IRON",
+      "conds": []
+     },
+     "3": {
+      "entry": 6,
+      "line": 566,
+      "rt": "RT_IRON",
+      "conds": []
+     },
+     "4": 5,
+     "5": 7,
+     "6": 7,
+     "7": 2,
+     "8": {
+      "entry": 10,
+      "line": 549,
+      "rt": "(int)(short)DAT_BuildingsState .buildings[this->units[unitIndex].workplaceBuildingID_1] .producedItemTypeNext",
+      "conds": []
+     },
+     "9": {
+      "entry": null,
+      "line": 580,
+      "rt": null,
+      "conds": [],
+      "expr": "(-(uint)(iVar4 != 0) & 3) + 1",
+      "pre": [
+       "sVar1 = this->units[unitIndex].owner;",
+       "iVar4 = getStorageBuildingForResourceTypeAndAmount(RT_IRON, 1, sVar1);"
+      ]
+     },
+     "106": 115,
+     "other": 0
+    },
+    "source": "getUnitStateTextParameterAndResourceType 0x00537F60, spiel_034.txt:554 (case UT_SMITH); dying 0xc, state 121 (break) or production paused a random entry 92-98, state 106 entry 115 before the unit switch (lines 104-141); category 10 adds 'Taking' + good, 6 'Returning with' + good, 9 'Going to get' + good (RenderPeasantMenu_CurrentActionUnk 0x0043CC30); read by tools/research/lore_spec_all.py"
+   },
+   "sounds": [
+    {
+     "fx": "FX_STOCK_WEAPON",
+     "id": 39,
+     "states": [
+      "8"
+     ],
+     "where": "UpdateBlacksmith @ 00557f70, decompiled_workers.c:11134",
+     "when": "state 8 - UpdateBlacksmith @ 00557f70, decompiled_workers.c:11134"
+    },
+    {
+     "fx": "FX_BS_ANVIL",
+     "id": 44,
+     "states": [],
+     "where": "UpdateBlacksmithsWorkshop @ 004130d0, decompiled_workers.c:483, 557",
+     "when": "UpdateBlacksmithsWorkshop @ 004130d0, decompiled_workers.c:483, 557"
+    },
+    {
+     "fx": "FX_BS_COOL",
+     "id": 46,
+     "states": [],
+     "where": "UpdateBlacksmithsWorkshop @ 004130d0, decompiled_workers.c:572",
+     "when": "UpdateBlacksmithsWorkshop @ 004130d0, decompiled_workers.c:572"
+    },
+    {
+     "fx": "FX_BS_POUR",
+     "id": 47,
+     "states": [],
+     "where": "UpdateBlacksmithsWorkshop @ 004130d0, decompiled_workers.c:636",
+     "when": "UpdateBlacksmithsWorkshop @ 004130d0, decompiled_workers.c:636"
+    },
+    {
+     "fx": "FX_BS_OPEN",
+     "id": 48,
+     "states": [],
+     "where": "UpdateBlacksmithsWorkshop @ 004130d0, decompiled_workers.c:643",
+     "when": "UpdateBlacksmithsWorkshop @ 004130d0, decompiled_workers.c:643"
+    },
+    {
+     "fx": "FX_BS_FILE",
+     "id": 49,
+     "states": [],
+     "where": "UpdateBlacksmithsWorkshop @ 004130d0, decompiled_workers.c:659",
+     "when": "UpdateBlacksmithsWorkshop @ 004130d0, decompiled_workers.c:659"
+    },
+    {
+     "fx": "FX_BS_BELLOW",
+     "id": 45,
+     "states": [],
+     "where": "UpdateBlacksmithsWorkshop @ 004130d0, decompiled_workers.c:753",
+     "when": "UpdateBlacksmithsWorkshop @ 004130d0, decompiled_workers.c:753"
+    }
+   ],
+   "sound_table": {
+    "first_name_va": "0x0061C0DB",
+    "fx_of_first_name": 2,
+    "record_bytes": 8000,
+    "source": "exe: sawpull1 (FX_SAW 3) - chop1 (FX_CHOP 2) = 8000 bytes; chop1 + 40 x 8000 = bigtreefall1 (FX_TREE_FALL 42)"
+   },
+   "events": [],
+   "game_texts": [],
+   "gold": {
+    "buy_table": "RenderingDefinedData +0x54754 DAT_BuyPricePerResource int[26]",
+    "sell_table": "RenderingDefinedData +0x547BC DAT_SalesPricePerResource int[25]",
+    "rendering_data_va": "0x005C2A6C",
+    "rendering_data_check": "MenuItems_BuildMenu 0x005F48D8 - 0x31E6C; MalePeasantSFXNames at +0xC reads 'Null.wav'",
+    "goods": [
+     6,
+     21,
+     22
+    ],
+    "goods_source": "the goods the panel function names for UT_SMITH (spiel_034.txt), buildings_spec.json goods and the goods line in worker_states_from_code.json"
+   }
+  },
+  "Armorer": {
+   "unit_type": 20,
+   "names": {
+    "first_names": {
+     "group": 84,
+     "source": "assignNameToUnit 0x0052EED0 (spiel_028.txt:961-997, reconstructed export) lines 988-990",
+     "range": [
+      1,
+      50
+     ]
+    },
+    "surnames": {
+     "group": 85,
+     "source": "assignNameToUnit 0x0052EED0 (spiel_028.txt:961-997, reconstructed export): rng % 70 + 1 for every person but animals (line 993)"
+    },
+    "occupation": {
+     "group": 88,
+     "entry": 20,
+     "source": "RenderStatusMenu_Chimp: TEXT_CHIMP_NAMES[unitType]"
+    }
+   },
+   "own_voice_lines": [
+    {
+     "id": 56,
+     "when": "states 1 and 9 when no stockpile has iron",
+     "when_de": "Zustände 1 und 9, wenn kein Lager Eisen hat",
+     "source": "getWorkerBlockingStateIfStuck 0x0053A150, spiel_034.txt:1306-1319"
+    },
+    {
+     "id": 49,
+     "when": "state 7",
+     "when_de": "Zustand 7",
+     "source": "getWorkerBlockingStateIfStuck 0x0053A150, spiel_034.txt:1308-1310"
+    }
+   ],
+   "voice_rule": "Clicking a worker: line id = selectWorkerSpeechOrMoraleStateID (0x0053DDD0) - first the worker's own 'stuck' line, else a line for the situation (events, rations, taxes, ...), shared by all workers; text TEXT_CHIMP_COMMENT (group 89)[id], sound fx/speech/ MalePeasantSFXNames[id] (female list for unit types 0x11, 0x15, 0x3F) - RenderStatusMenu_Chimp",
+   "panel_texts": {
+    "group": 86,
+    "by_state": {
+     "dying": 12,
+     "0": 1,
+     "1": 1,
+     "2": {
+      "entry": 9,
+      "line": 562,
+      "rt": "RT_IRON",
+      "conds": []
+     },
+     "3": {
+      "entry": 6,
+      "line": 566,
+      "rt": "RT_IRON",
+      "conds": []
+     },
+     "4": 5,
+     "5": 7,
+     "6": 7,
+     "7": 2,
+     "8": {
+      "entry": 10,
+      "line": 603,
+      "rt": "RT_IRONARMOR",
+      "conds": []
+     },
+     "9": {
+      "entry": null,
+      "line": 580,
+      "rt": null,
+      "conds": [],
+      "expr": "(-(uint)(iVar4 != 0) & 3) + 1",
+      "pre": [
+       "iVar4 = getStorageBuildingForResourceTypeAndAmount(RT_IRON, 1, sVar1);"
+      ]
+     },
+     "106": 115,
+     "other": 0
+    },
+    "source": "getUnitStateTextParameterAndResourceType 0x00537F60, spiel_034.txt:585 (case UT_ARMORER); dying 0xc, state 121 (break) or production paused a random entry 92-98, state 106 entry 115 before the unit switch (lines 104-141); category 10 adds 'Taking' + good, 6 'Returning with' + good, 9 'Going to get' + good (RenderPeasantMenu_CurrentActionUnk 0x0043CC30); read by tools/research/lore_spec_all.py"
+   },
+   "sounds": [
+    {
+     "fx": "FX_STOCK_WEAPON",
+     "id": 39,
+     "states": [
+      "8"
+     ],
+     "where": "UpdateArmorer @ 00558cb0, decompiled_workers.c:11625",
+     "when": "state 8 - UpdateArmorer @ 00558cb0, decompiled_workers.c:11625"
+    },
+    {
+     "fx": "FX_ARMOUR_HIT",
+     "id": 96,
+     "states": [],
+     "where": "UpdateArmorersWorkshop @ 00413dc0, decompiled_workers.c:863",
+     "when": "UpdateArmorersWorkshop @ 00413dc0, decompiled_workers.c:863"
+    }
+   ],
+   "sound_table": {
+    "first_name_va": "0x0061C0DB",
+    "fx_of_first_name": 2,
+    "record_bytes": 8000,
+    "source": "exe: sawpull1 (FX_SAW 3) - chop1 (FX_CHOP 2) = 8000 bytes; chop1 + 40 x 8000 = bigtreefall1 (FX_TREE_FALL 42)"
+   },
+   "events": [],
+   "game_texts": [],
+   "gold": {
+    "buy_table": "RenderingDefinedData +0x54754 DAT_BuyPricePerResource int[26]",
+    "sell_table": "RenderingDefinedData +0x547BC DAT_SalesPricePerResource int[25]",
+    "rendering_data_va": "0x005C2A6C",
+    "rendering_data_check": "MenuItems_BuildMenu 0x005F48D8 - 0x31E6C; MalePeasantSFXNames at +0xC reads 'Null.wav'",
+    "goods": [
+     6,
+     24
+    ],
+    "goods_source": "the goods the panel function names for UT_ARMORER (spiel_034.txt), buildings_spec.json goods"
+   }
+  },
+  "Peasant": {
+   "unit_type": 1,
+   "names": {
+    "first_names": {
+     "group": 84,
+     "source": "assignNameToUnit 0x0052EED0 (spiel_028.txt:961-997, reconstructed export) lines 988-990",
+     "range": [
+      1,
+      50
+     ]
+    },
+    "surnames": {
+     "group": 85,
+     "source": "assignNameToUnit 0x0052EED0 (spiel_028.txt:961-997, reconstructed export): rng % 70 + 1 for every person but animals (line 993)"
+    },
+    "occupation": {
+     "group": 88,
+     "entry": 1,
+     "source": "RenderStatusMenu_Chimp: TEXT_CHIMP_NAMES[unitType]"
+    }
+   },
+   "own_voice_lines": [],
+   "voice_rule": "Clicking a worker: line id = selectWorkerSpeechOrMoraleStateID (0x0053DDD0) - first the worker's own 'stuck' line, else a line for the situation (events, rations, taxes, ...), shared by all workers; text TEXT_CHIMP_COMMENT (group 89)[id], sound fx/speech/ MalePeasantSFXNames[id] (female list for unit types 0x11, 0x15, 0x3F) - RenderStatusMenu_Chimp",
+   "panel_texts": {
+    "group": 86,
+    "by_state": {
+     "dying": 12,
+     "5": 38,
+     "8": {
+      "by": "this->units[unitIndex].substate",
+      "line": 150,
+      "cases": {
+       "0x6a": {
+        "entry": 30,
+        "line": 152,
+        "rt": null,
+        "conds": []
+       },
+       "0x6b": {
+        "entry": 31,
+        "line": 154,
+        "rt": null,
+        "conds": []
+       },
+       "0x6e": {
+        "entry": 32,
+        "line": 156,
+        "rt": null,
+        "conds": []
+       },
+       "0x6f": {
+        "entry": 33,
+        "line": 158,
+        "rt": null,
+        "conds": []
+       },
+       "0x72": {
+        "entry": 34,
+        "line": 160,
+        "rt": null,
+        "conds": []
+       },
+       "0x73": {
+        "entry": 35,
+        "line": 162,
+        "rt": null,
+        "conds": []
+       },
+       "0x74": {
+        "entry": 36,
+        "line": 164,
+        "rt": null,
+        "conds": []
+       },
+       "0x75": {
+        "entry": 37,
+        "line": 166,
+        "rt": null,
+        "conds": []
+       }
+      },
+      "else": {
+       "entry": 29,
+       "line": 172,
+       "rt": null,
+       "conds": []
+      },
+      "conds": []
+     },
+     "other": 29,
+     "106": 115
+    },
+    "source": "getUnitStateTextParameterAndResourceType 0x00537F60, spiel_034.txt:135 (case UT_PEASANT); dying 0xc, state 121 (break) or production paused a random entry 92-98, state 106 entry 115 before the unit switch (lines 104-141); category 10 adds 'Taking' + good, 6 'Returning with' + good, 9 'Going to get' + good (RenderPeasantMenu_CurrentActionUnk 0x0043CC30); read by tools/research/lore_spec_all.py"
+   },
+   "sounds": [],
+   "sound_table": {
+    "first_name_va": "0x0061C0DB",
+    "fx_of_first_name": 2,
+    "record_bytes": 8000,
+    "source": "exe: sawpull1 (FX_SAW 3) - chop1 (FX_CHOP 2) = 8000 bytes; chop1 + 40 x 8000 = bigtreefall1 (FX_TREE_FALL 42)"
+   },
+   "events": [],
+   "game_texts": [],
+   "gold": {
+    "buy_table": "RenderingDefinedData +0x54754 DAT_BuyPricePerResource int[26]",
+    "sell_table": "RenderingDefinedData +0x547BC DAT_SalesPricePerResource int[25]",
+    "rendering_data_va": "0x005C2A6C",
+    "rendering_data_check": "MenuItems_BuildMenu 0x005F48D8 - 0x31E6C; MalePeasantSFXNames at +0xC reads 'Null.wav'",
+    "goods": [],
+    "goods_source": "the goods the panel function names for UT_PEASANT (spiel_034.txt), buildings_spec.json goods"
+   }
+  },
+  "Pitchman": {
+   "unit_type": 10,
+   "names": {
+    "first_names": {
+     "group": 84,
+     "source": "assignNameToUnit 0x0052EED0 (spiel_028.txt:961-997, reconstructed export) lines 988-990",
+     "range": [
+      1,
+      50
+     ]
+    },
+    "surnames": {
+     "group": 85,
+     "source": "assignNameToUnit 0x0052EED0 (spiel_028.txt:961-997, reconstructed export): rng % 70 + 1 for every person but animals (line 993)"
+    },
+    "occupation": {
+     "group": 88,
+     "entry": 10,
+     "source": "RenderStatusMenu_Chimp: TEXT_CHIMP_NAMES[unitType]"
+    }
+   },
+   "own_voice_lines": [
+    {
+     "id": 47,
+     "when": "state 2",
+     "when_de": "Zustand 2",
+     "source": "getWorkerBlockingStateIfStuck 0x0053A150, spiel_034.txt:1231-1235"
+    }
+   ],
+   "voice_rule": "Clicking a worker: line id = selectWorkerSpeechOrMoraleStateID (0x0053DDD0) - first the worker's own 'stuck' line, else a line for the situation (events, rations, taxes, ...), shared by all workers; text TEXT_CHIMP_COMMENT (group 89)[id], sound fx/speech/ MalePeasantSFXNames[id] (female list for unit types 0x11, 0x15, 0x3F) - RenderStatusMenu_Chimp",
+   "panel_texts": {
+    "group": 86,
+    "by_state": {
+     "dying": 12,
+     "0": 1,
+     "1": 7,
+     "2": 2,
+     "3": 10,
+     "4": 5,
+     "106": 115,
+     "other": 0
+    },
+    "source": "getUnitStateTextParameterAndResourceType 0x00537F60, spiel_034.txt:354 (case UT_PITCHMAN, resource RT_PARTIALPITCH); dying 0xc, state 121 (break) or production paused a random entry 92-98, state 106 entry 115 before the unit switch (lines 104-141); category 10 adds 'Taking' + good, 6 'Returning with' + good, 9 'Going to get' + good (RenderPeasantMenu_CurrentActionUnk 0x0043CC30); read by tools/research/lore_spec_all.py"
+   },
+   "sounds": [
+    {
+     "fx": "FX_STOCK_PITCH",
+     "id": 37,
+     "states": [
+      "3"
+     ],
+     "where": "UpdatePitchman @ 00551980, decompiled_workers.c:6739",
+     "when": "state 3 - UpdatePitchman @ 00551980, decompiled_workers.c:6739"
+    }
+   ],
+   "sound_table": {
+    "first_name_va": "0x0061C0DB",
+    "fx_of_first_name": 2,
+    "record_bytes": 8000,
+    "source": "exe: sawpull1 (FX_SAW 3) - chop1 (FX_CHOP 2) = 8000 bytes; chop1 + 40 x 8000 = bigtreefall1 (FX_TREE_FALL 42)"
+   },
+   "events": [],
+   "game_texts": [],
+   "gold": {
+    "buy_table": "RenderingDefinedData +0x54754 DAT_BuyPricePerResource int[26]",
+    "sell_table": "RenderingDefinedData +0x547BC DAT_SalesPricePerResource int[25]",
+    "rendering_data_va": "0x005C2A6C",
+    "rendering_data_check": "MenuItems_BuildMenu 0x005F48D8 - 0x31E6C; MalePeasantSFXNames at +0xC reads 'Null.wav'",
+    "goods": [
+     8
+    ],
+    "goods_source": "the goods the panel function names for UT_PITCHMAN (spiel_034.txt), buildings_spec.json goods"
+   }
+  },
+  "Hunter": {
+   "unit_type": 6,
+   "names": {
+    "first_names": {
+     "group": 84,
+     "source": "assignNameToUnit 0x0052EED0 (spiel_028.txt:961-997, reconstructed export) lines 988-990",
+     "range": [
+      1,
+      50
+     ]
+    },
+    "surnames": {
+     "group": 85,
+     "source": "assignNameToUnit 0x0052EED0 (spiel_028.txt:961-997, reconstructed export): rng % 70 + 1 for every person but animals (line 993)"
+    },
+    "occupation": {
+     "group": 88,
+     "entry": 6,
+     "source": "RenderStatusMenu_Chimp: TEXT_CHIMP_NAMES[unitType]"
+    }
+   },
+   "own_voice_lines": [
+    {
+     "id": 48,
+     "when": "state 4",
+     "when_de": "Zustand 4",
+     "source": "getWorkerBlockingStateIfStuck 0x0053A150, spiel_034.txt:1222-1224"
+    },
+    {
+     "id": 52,
+     "when": "state 7 when findNearestShootableDeer finds no deer",
+     "when_de": "Zustand 7, wenn findNearestShootableDeer kein Wild findet",
+     "source": "getWorkerBlockingStateIfStuck 0x0053A150, spiel_034.txt:1225-1229"
+    }
+   ],
+   "voice_rule": "Clicking a worker: line id = selectWorkerSpeechOrMoraleStateID (0x0053DDD0) - first the worker's own 'stuck' line, else a line for the situation (events, rations, taxes, ...), shared by all workers; text TEXT_CHIMP_COMMENT (group 89)[id], sound fx/speech/ MalePeasantSFXNames[id] (female list for unit types 0x11, 0x15, 0x3F) - RenderStatusMenu_Chimp",
+   "panel_texts": {
+    "group": 86,
+    "by_state": {
+     "dying": 12,
+     "0": 1,
+     "8": 1,
+     "1": 113,
+     "11": 113,
+     "2": 114,
+     "3": 7,
+     "4": 2,
+     "5": 10,
+     "6": 5,
+     "7": 4,
+     "9": {
+      "entry": null,
+      "line": 301,
+      "rt": "RT_MEAT",
+      "conds": [],
+      "expr": "(-(uint)(this->units[this->units[unitIndex].shootTargetedUnit].isStalked != 0) & 0xfffffffd) + 0x73",
+      "pre": []
+     },
+     "10": {
+      "entry": null,
+      "line": 304,
+      "rt": "RT_MEAT",
+      "conds": [],
+      "expr": "(uint)(this->units[this->units[unitIndex].shootTargetedUnit].isStalked == 0) * 2 + 0x71",
+      "pre": []
+     },
+     "106": 115,
+     "other": 0
+    },
+    "source": "getUnitStateTextParameterAndResourceType 0x00537F60, spiel_034.txt:271 (case UT_HUNTER, resource RT_MEAT); dying 0xc, state 121 (break) or production paused a random entry 92-98, state 106 entry 115 before the unit switch (lines 104-141); category 10 adds 'Taking' + good, 6 'Returning with' + good, 9 'Going to get' + good (RenderPeasantMenu_CurrentActionUnk 0x0043CC30); read by tools/research/lore_spec_all.py"
+   },
+   "sounds": [
+    {
+     "fx": "FX_ARROW_FIRE",
+     "id": 5,
+     "states": [
+      "10"
+     ],
+     "where": "UpdateHunter @ 0054f860, decompiled_workers.c:5411",
+     "when": "state 10 - UpdateHunter @ 0054f860, decompiled_workers.c:5411"
+    },
+    {
+     "fx": "FX_STOCK_FOOD",
+     "id": 33,
+     "states": [
+      "5"
+     ],
+     "where": "UpdateHunter @ 0054f860, decompiled_workers.c:5588",
+     "when": "state 5 - UpdateHunter @ 0054f860, decompiled_workers.c:5588"
+    },
+    {
+     "fx": "FX_HUNTER_CUT",
+     "id": 85,
+     "states": [],
+     "where": "UpdateHuntersPost @ 00423370, decompiled_workers.c:2120",
+     "when": "UpdateHuntersPost @ 00423370, decompiled_workers.c:2120"
+    }
+   ],
+   "sound_table": {
+    "first_name_va": "0x0061C0DB",
+    "fx_of_first_name": 2,
+    "record_bytes": 8000,
+    "source": "exe: sawpull1 (FX_SAW 3) - chop1 (FX_CHOP 2) = 8000 bytes; chop1 + 40 x 8000 = bigtreefall1 (FX_TREE_FALL 42)"
+   },
+   "events": [],
+   "game_texts": [],
+   "gold": {
+    "buy_table": "RenderingDefinedData +0x54754 DAT_BuyPricePerResource int[26]",
+    "sell_table": "RenderingDefinedData +0x547BC DAT_SalesPricePerResource int[25]",
+    "rendering_data_va": "0x005C2A6C",
+    "rendering_data_check": "MenuItems_BuildMenu 0x005F48D8 - 0x31E6C; MalePeasantSFXNames at +0xC reads 'Null.wav'",
+    "goods": [
+     12
+    ],
+    "goods_source": "the goods the panel function names for UT_HUNTER (spiel_034.txt), buildings_spec.json goods"
+   }
+  },
+  "DairyFarmer": {
+   "unit_type": 14,
+   "names": {
+    "first_names": {
+     "group": 84,
+     "source": "assignNameToUnit 0x0052EED0 (spiel_028.txt:961-997, reconstructed export) lines 988-990",
+     "range": [
+      1,
+      50
+     ]
+    },
+    "surnames": {
+     "group": 85,
+     "source": "assignNameToUnit 0x0052EED0 (spiel_028.txt:961-997, reconstructed export): rng % 70 + 1 for every person but animals (line 993)"
+    },
+    "occupation": {
+     "group": 88,
+     "entry": 14,
+     "source": "RenderStatusMenu_Chimp: TEXT_CHIMP_NAMES[unitType]"
+    }
+   },
+   "own_voice_lines": [
+    {
+     "id": 48,
+     "when": "state 4",
+     "when_de": "Zustand 4",
+     "source": "getWorkerBlockingStateIfStuck 0x0053A150, spiel_034.txt:1252-1255"
+    }
+   ],
+   "voice_rule": "Clicking a worker: line id = selectWorkerSpeechOrMoraleStateID (0x0053DDD0) - first the worker's own 'stuck' line, else a line for the situation (events, rations, taxes, ...), shared by all workers; text TEXT_CHIMP_COMMENT (group 89)[id], sound fx/speech/ MalePeasantSFXNames[id] (female list for unit types 0x11, 0x15, 0x3F) - RenderStatusMenu_Chimp",
+   "panel_texts": {
+    "group": 86,
+    "by_state": {
+     "dying": 12,
+     "0": 1,
+     "1": 1,
+     "2": 5,
+     "3": 7,
+     "4": 2,
+     "5": 10,
+     "106": 115,
+     "other": 0
+    },
+    "source": "getUnitStateTextParameterAndResourceType 0x00537F60, spiel_034.txt:436 (case UT_DAIRYFARMER, resource RT_CHEESE); dying 0xc, state 121 (break) or production paused a random entry 92-98, state 106 entry 115 before the unit switch (lines 104-141); category 10 adds 'Taking' + good, 6 'Returning with' + good, 9 'Going to get' + good (RenderPeasantMenu_CurrentActionUnk 0x0043CC30); read by tools/research/lore_spec_all.py"
+   },
+   "sounds": [
+    {
+     "fx": "FX_STOCK_FOOD",
+     "id": 33,
+     "states": [
+      "5"
+     ],
+     "where": "UpdateDairyFarmer @ 00554500, decompiled_workers.c:8530",
+     "when": "state 5 - UpdateDairyFarmer @ 00554500, decompiled_workers.c:8530"
+    },
+    {
+     "fx": "FX_COW_MILK",
+     "id": 75,
+     "states": [],
+     "where": "UpdateDairyFarm @ 004167e0, decompiled_town.c:892",
+     "when": "UpdateDairyFarm @ 004167e0, decompiled_town.c:892"
+    },
+    {
+     "fx": "FX_MILK_POUR",
+     "id": 77,
+     "states": [],
+     "where": "UpdateDairyFarm @ 004167e0, decompiled_town.c:899",
+     "when": "UpdateDairyFarm @ 004167e0, decompiled_town.c:899"
+    }
+   ],
+   "sound_table": {
+    "first_name_va": "0x0061C0DB",
+    "fx_of_first_name": 2,
+    "record_bytes": 8000,
+    "source": "exe: sawpull1 (FX_SAW 3) - chop1 (FX_CHOP 2) = 8000 bytes; chop1 + 40 x 8000 = bigtreefall1 (FX_TREE_FALL 42)"
+   },
+   "events": [],
+   "game_texts": [],
+   "gold": {
+    "buy_table": "RenderingDefinedData +0x54754 DAT_BuyPricePerResource int[26]",
+    "sell_table": "RenderingDefinedData +0x547BC DAT_SalesPricePerResource int[25]",
+    "rendering_data_va": "0x005C2A6C",
+    "rendering_data_check": "MenuItems_BuildMenu 0x005F48D8 - 0x31E6C; MalePeasantSFXNames at +0xC reads 'Null.wav'",
+    "goods": [
+     11
+    ],
+    "goods_source": "the goods the panel function names for UT_DAIRYFARMER (spiel_034.txt), buildings_spec.json goods"
+   }
+  },
+  "Healer": {
+   "unit_type": 34,
+   "names": {
+    "first_names": {
+     "group": 84,
+     "source": "assignNameToUnit 0x0052EED0 (spiel_028.txt:961-997, reconstructed export) lines 988-990",
+     "range": [
+      1,
+      50
+     ]
+    },
+    "surnames": {
+     "group": 85,
+     "source": "assignNameToUnit 0x0052EED0 (spiel_028.txt:961-997, reconstructed export): rng % 70 + 1 for every person but animals (line 993)"
+    },
+    "occupation": {
+     "group": 88,
+     "entry": 34,
+     "source": "RenderStatusMenu_Chimp: TEXT_CHIMP_NAMES[unitType]"
+    }
+   },
+   "own_voice_lines": [],
+   "voice_rule": "Clicking a worker: line id = selectWorkerSpeechOrMoraleStateID (0x0053DDD0) - first the worker's own 'stuck' line, else a line for the situation (events, rations, taxes, ...), shared by all workers; text TEXT_CHIMP_COMMENT (group 89)[id], sound fx/speech/ MalePeasantSFXNames[id] (female list for unit types 0x11, 0x15, 0x3F) - RenderStatusMenu_Chimp",
+   "panel_texts": {
+    "group": 86,
+    "by_state": {
+     "dying": 12,
+     "0": 1,
+     "1": 5,
+     "3": 45,
+     "4": 46,
+     "5": 47,
+     "6": 48,
+     "106": 115,
+     "other": 7
+    },
+    "source": "getUnitStateTextParameterAndResourceType 0x00537F60, spiel_034.txt:685 (case UT_HEALER); dying 0xc, state 121 (break) or production paused a random entry 92-98, state 106 entry 115 before the unit switch (lines 104-141); category 10 adds 'Taking' + good, 6 'Returning with' + good, 9 'Going to get' + good (RenderPeasantMenu_CurrentActionUnk 0x0043CC30); read by tools/research/lore_spec_all.py"
+   },
+   "sounds": [],
+   "sound_table": {
+    "first_name_va": "0x0061C0DB",
+    "fx_of_first_name": 2,
+    "record_bytes": 8000,
+    "source": "exe: sawpull1 (FX_SAW 3) - chop1 (FX_CHOP 2) = 8000 bytes; chop1 + 40 x 8000 = bigtreefall1 (FX_TREE_FALL 42)"
+   },
+   "events": [],
+   "game_texts": [],
+   "gold": {
+    "buy_table": "RenderingDefinedData +0x54754 DAT_BuyPricePerResource int[26]",
+    "sell_table": "RenderingDefinedData +0x547BC DAT_SalesPricePerResource int[25]",
+    "rendering_data_va": "0x005C2A6C",
+    "rendering_data_check": "MenuItems_BuildMenu 0x005F48D8 - 0x31E6C; MalePeasantSFXNames at +0xC reads 'Null.wav'",
+    "goods": [],
+    "goods_source": "the goods the panel function names for UT_HEALER (spiel_034.txt), buildings_spec.json goods"
+   }
+  },
+  "Priest": {
+   "unit_type": 33,
+   "names": {
+    "first_names": {
+     "group": 84,
+     "source": "assignNameToUnit 0x0052EED0 (spiel_028.txt:961-997, reconstructed export) lines 988-990",
+     "range": [
+      1,
+      50
+     ]
+    },
+    "surnames": {
+     "group": 85,
+     "source": "assignNameToUnit 0x0052EED0 (spiel_028.txt:961-997, reconstructed export): rng % 70 + 1 for every person but animals (line 993)"
+    },
+    "occupation": {
+     "group": 88,
+     "entry": 33,
+     "source": "RenderStatusMenu_Chimp: TEXT_CHIMP_NAMES[unitType]"
+    }
+   },
+   "own_voice_lines": [],
+   "voice_rule": "Clicking a worker: line id = selectWorkerSpeechOrMoraleStateID (0x0053DDD0) - first the worker's own 'stuck' line, else a line for the situation (events, rations, taxes, ...), shared by all workers; text TEXT_CHIMP_COMMENT (group 89)[id], sound fx/speech/ MalePeasantSFXNames[id] (female list for unit types 0x11, 0x15, 0x3F) - RenderStatusMenu_Chimp",
+   "panel_texts": {
+    "group": 86,
+    "by_state": {
+     "dying": 12,
+     "0": 1,
+     "1": 5,
+     "2": 7,
+     "4": 7,
+     "6": 7,
+     "7": 7,
+     "8": 7,
+     "10": 7,
+     "11": 7,
+     "3": 43,
+     "5": 42,
+     "9": {
+      "entry": null,
+      "line": 680,
+      "rt": null,
+      "conds": [],
+      "expr": "this->units[unitIndex].substate + 0x18",
+      "pre": []
+     },
+     "106": 115,
+     "other": 0
+    },
+    "source": "getUnitStateTextParameterAndResourceType 0x00537F60, spiel_034.txt:661 (case UT_PRIEST); dying 0xc, state 121 (break) or production paused a random entry 92-98, state 106 entry 115 before the unit switch (lines 104-141); category 10 adds 'Taking' + good, 6 'Returning with' + good, 9 'Going to get' + good (RenderPeasantMenu_CurrentActionUnk 0x0043CC30); read by tools/research/lore_spec_all.py"
+   },
+   "sounds": [],
+   "sound_table": {
+    "first_name_va": "0x0061C0DB",
+    "fx_of_first_name": 2,
+    "record_bytes": 8000,
+    "source": "exe: sawpull1 (FX_SAW 3) - chop1 (FX_CHOP 2) = 8000 bytes; chop1 + 40 x 8000 = bigtreefall1 (FX_TREE_FALL 42)"
+   },
+   "events": [],
+   "game_texts": [],
+   "gold": {
+    "buy_table": "RenderingDefinedData +0x54754 DAT_BuyPricePerResource int[26]",
+    "sell_table": "RenderingDefinedData +0x547BC DAT_SalesPricePerResource int[25]",
+    "rendering_data_va": "0x005C2A6C",
+    "rendering_data_check": "MenuItems_BuildMenu 0x005F48D8 - 0x31E6C; MalePeasantSFXNames at +0xC reads 'Null.wav'",
+    "goods": [],
+    "goods_source": "the goods the panel function names for UT_PRIEST (spiel_034.txt), buildings_spec.json goods"
+   }
+  },
+  "Fireman": {
+   "unit_type": 53,
+   "names": {
+    "first_names": {
+     "group": 84,
+     "source": "assignNameToUnit 0x0052EED0 (spiel_028.txt:961-997, reconstructed export) lines 988-990",
+     "range": [
+      1,
+      50
+     ]
+    },
+    "surnames": {
+     "group": 85,
+     "source": "assignNameToUnit 0x0052EED0 (spiel_028.txt:961-997, reconstructed export): rng % 70 + 1 for every person but animals (line 993)"
+    },
+    "occupation": {
+     "group": 88,
+     "entry": 53,
+     "source": "RenderStatusMenu_Chimp: TEXT_CHIMP_NAMES[unitType]"
+    }
+   },
+   "own_voice_lines": [],
+   "voice_rule": "Clicking a worker: line id = selectWorkerSpeechOrMoraleStateID (0x0053DDD0) - first the worker's own 'stuck' line, else a line for the situation (events, rations, taxes, ...), shared by all workers; text TEXT_CHIMP_COMMENT (group 89)[id], sound fx/speech/ MalePeasantSFXNames[id] (female list for unit types 0x11, 0x15, 0x3F) - RenderStatusMenu_Chimp",
+   "panel_texts": {
+    "group": 86,
+    "by_state": {
+     "dying": 12,
+     "0": 4,
+     "2": 4,
+     "1": 151,
+     "3": 150,
+     "4": 152,
+     "106": 115,
+     "other": 0
+    },
+    "source": "getUnitStateTextParameterAndResourceType 0x00537F60, spiel_034.txt:785 (case UT_FIREFIGHTER); dying 0xc, state 121 (break) or production paused a random entry 92-98, state 106 entry 115 before the unit switch (lines 104-141); category 10 adds 'Taking' + good, 6 'Returning with' + good, 9 'Going to get' + good (RenderPeasantMenu_CurrentActionUnk 0x0043CC30); read by tools/research/lore_spec_all.py"
+   },
+   "sounds": [
+    {
+     "fx": "FX_THROW_WATER",
+     "id": 222,
+     "states": [
+      "4"
+     ],
+     "where": "UpdateFireWatch @ 00543340, decompiled_town.c:2440",
+     "when": "state 4 - UpdateFireWatch @ 00543340, decompiled_town.c:2440"
+    },
+    {
+     "fx": "FX_FIRE_OUT",
+     "id": 220,
+     "states": [
+      "4"
+     ],
+     "where": "UpdateFireWatch @ 00543340, decompiled_town.c:2462",
+     "when": "state 4 - UpdateFireWatch @ 00543340, decompiled_town.c:2462"
+    }
+   ],
+   "sound_table": {
+    "first_name_va": "0x0061C0DB",
+    "fx_of_first_name": 2,
+    "record_bytes": 8000,
+    "source": "exe: sawpull1 (FX_SAW 3) - chop1 (FX_CHOP 2) = 8000 bytes; chop1 + 40 x 8000 = bigtreefall1 (FX_TREE_FALL 42)"
+   },
+   "events": [],
+   "game_texts": [],
+   "gold": {
+    "buy_table": "RenderingDefinedData +0x54754 DAT_BuyPricePerResource int[26]",
+    "sell_table": "RenderingDefinedData +0x547BC DAT_SalesPricePerResource int[25]",
+    "rendering_data_va": "0x005C2A6C",
+    "rendering_data_check": "MenuItems_BuildMenu 0x005F48D8 - 0x31E6C; MalePeasantSFXNames at +0xC reads 'Null.wav'",
+    "goods": [],
+    "goods_source": "the goods the panel function names for UT_FIREFIGHTER (spiel_034.txt), buildings_spec.json goods"
+   }
+  },
+  "Tanner": {
+   "unit_type": 21,
+   "names": {
+    "first_names": {
+     "group": 84,
+     "source": "assignNameToUnit 0x0052EED0 (spiel_028.txt:961-997, reconstructed export) lines 983-987",
+     "range": [
+      52,
+      71
+     ]
+    },
+    "surnames": {
+     "group": 85,
+     "source": "assignNameToUnit 0x0052EED0 (spiel_028.txt:961-997, reconstructed export): rng % 70 + 1 for every person but animals (line 993)"
+    },
+    "occupation": {
+     "group": 88,
+     "entry": 21,
+     "source": "RenderStatusMenu_Chimp: TEXT_CHIMP_NAMES[unitType]"
+    }
+   },
+   "own_voice_lines": [
+    {
+     "id": 57,
+     "when": "state 1 when findNearestIdleCowForPlayer finds no idle cow",
+     "when_de": "Zustand 1, wenn findNearestIdleCowForPlayer keine freie Kuh findet",
+     "source": "getWorkerBlockingStateIfStuck 0x0053A150, spiel_034.txt:1320-1326"
+    },
+    {
+     "id": 49,
+     "when": "state 7",
+     "when_de": "Zustand 7",
+     "source": "getWorkerBlockingStateIfStuck 0x0053A150, spiel_034.txt:1327-1330"
+    }
+   ],
+   "voice_rule": "Clicking a worker: line id = selectWorkerSpeechOrMoraleStateID (0x0053DDD0) - first the worker's own 'stuck' line, else a line for the situation (events, rations, taxes, ...), shared by all workers; text TEXT_CHIMP_COMMENT (group 89)[id], sound fx/speech/ MalePeasantSFXNames[id] (female list for unit types 0x11, 0x15, 0x3F) - RenderStatusMenu_Chimp",
+   "panel_texts": {
+    "group": 86,
+    "by_state": {
+     "dying": 12,
+     "0": 1,
+     "1": 1,
+     "2": 104,
+     "3": 105,
+     "4": 5,
+     "7": 2,
+     "8": {
+      "entry": 10,
+      "line": 628,
+      "rt": "RT_LEATHERARMOR",
+      "conds": []
+     },
+     "106": 115,
+     "other": 7
+    },
+    "source": "getUnitStateTextParameterAndResourceType 0x00537F60, spiel_034.txt:611 (case UT_TANNER); dying 0xc, state 121 (break) or production paused a random entry 92-98, state 106 entry 115 before the unit switch (lines 104-141); category 10 adds 'Taking' + good, 6 'Returning with' + good, 9 'Going to get' + good (RenderPeasantMenu_CurrentActionUnk 0x0043CC30); read by tools/research/lore_spec_all.py"
+   },
+   "sounds": [
+    {
+     "fx": "FX_COW_SLAUGHTER",
+     "id": 74,
+     "states": [
+      "9"
+     ],
+     "where": "UpdateTanner @ 005598d0, decompiled_workers.c:11860",
+     "when": "state 9 - UpdateTanner @ 005598d0, decompiled_workers.c:11860"
+    },
+    {
+     "fx": "FX_STOCK_WEAPON",
+     "id": 39,
+     "states": [
+      "8"
+     ],
+     "where": "UpdateTanner @ 005598d0, decompiled_workers.c:12041",
+     "when": "state 8 - UpdateTanner @ 005598d0, decompiled_workers.c:12041"
+    },
+    {
+     "fx": "FX_SHARPEN",
+     "id": 83,
+     "states": [
+      "1"
+     ],
+     "where": "UpdateTanner @ 005598d0, decompiled_workers.c:12239",
+     "when": "state 1 - UpdateTanner @ 005598d0, decompiled_workers.c:12239"
+    },
+    {
+     "fx": "FX_TANNER_BRUSH1",
+     "id": 57,
+     "states": [],
+     "where": "UpdateTannersWorkshop @ 004140b0, decompiled_workers.c:1051",
+     "when": "UpdateTannersWorkshop @ 004140b0, decompiled_workers.c:1051"
+    },
+    {
+     "fx": "FX_TANNER_BRUSH2",
+     "id": 58,
+     "states": [],
+     "where": "UpdateTannersWorkshop @ 004140b0, decompiled_workers.c:1058",
+     "when": "UpdateTannersWorkshop @ 004140b0, decompiled_workers.c:1058"
+    },
+    {
+     "fx": "FX_TANNER_CUT",
+     "id": 56,
+     "states": [],
+     "where": "UpdateTannersWorkshop @ 004140b0, decompiled_workers.c:1150",
+     "when": "UpdateTannersWorkshop @ 004140b0, decompiled_workers.c:1150"
+    }
+   ],
+   "sound_table": {
+    "first_name_va": "0x0061C0DB",
+    "fx_of_first_name": 2,
+    "record_bytes": 8000,
+    "source": "exe: sawpull1 (FX_SAW 3) - chop1 (FX_CHOP 2) = 8000 bytes; chop1 + 40 x 8000 = bigtreefall1 (FX_TREE_FALL 42)"
+   },
+   "events": [],
+   "game_texts": [],
+   "gold": {
+    "buy_table": "RenderingDefinedData +0x54754 DAT_BuyPricePerResource int[26]",
+    "sell_table": "RenderingDefinedData +0x547BC DAT_SalesPricePerResource int[25]",
+    "rendering_data_va": "0x005C2A6C",
+    "rendering_data_check": "MenuItems_BuildMenu 0x005F48D8 - 0x31E6C; MalePeasantSFXNames at +0xC reads 'Null.wav'",
+    "goods": [
+     23
+    ],
+    "goods_source": "the goods the panel function names for UT_TANNER (spiel_034.txt), buildings_spec.json goods"
+   }
+  },
+  "HunterDog": {
+   "unit_type": 52,
+   "names": {
+    "first_names": {
+     "group": 84,
+     "source": "assignNameToUnit 0x0052EED0 (spiel_028.txt:961-997, reconstructed export) lines 975-977",
+     "range": [
+      81,
+      84
+     ]
+    },
+    "surnames": null,
+    "occupation": {
+     "group": 88,
+     "entry": 52,
+     "source": "RenderStatusMenu_Chimp: TEXT_CHIMP_NAMES[unitType]"
+    }
+   },
+   "own_voice_lines": [],
+   "voice_rule": "No voice line: clicking this unit shows no comment and plays no speech - RenderStatusMenu_Chimp 0x00447A50 skips unit types 0x38, 0x37, 0x33 (cow), 0x3E, 0x34 (hunting dog), 9 (ox), 0x2B, 0x43, 0x42, 0x41, 0x23, 0x36, 0x40 (funktionswissen/eingang/rest_062.txt:798-803)",
+   "panel_texts": {
+    "group": 86,
+    "by_state": {
+     "dying": 12,
+     "3": 63,
+     "4": 64,
+     "5": 64,
+     "7": 65,
+     "8": 65,
+     "9": 66,
+     "120": 67,
+     "other": 1,
+     "106": 115
+    },
+    "source": "getUnitStateTextParameterAndResourceType 0x00537F60, spiel_034.txt:768 (case UT_HUNTERDOG); dying 0xc, state 121 (break) or production paused a random entry 92-98, state 106 entry 115 before the unit switch (lines 104-141); category 10 adds 'Taking' + good, 6 'Returning with' + good, 9 'Going to get' + good (RenderPeasantMenu_CurrentActionUnk 0x0043CC30); read by tools/research/lore_spec_all.py"
+   },
+   "sounds": [
+    {
+     "fx": "FX_DOG_BARK",
+     "id": 78,
+     "states": [
+      "3",
+      "7"
+     ],
+     "where": "UpdateHunterDog @ 0056b970, decompiled_workers.c:12766, 12871",
+     "when": "state 3, 7 - UpdateHunterDog @ 0056b970, decompiled_workers.c:12766, 12871"
+    },
+    {
+     "fx": "FX_DOG_WHIMPER",
+     "id": 81,
+     "states": [
+      "8"
+     ],
+     "where": "UpdateHunterDog @ 0056b970, decompiled_workers.c:12786",
+     "when": "state 8 - UpdateHunterDog @ 0056b970, decompiled_workers.c:12786"
+    },
+    {
+     "fx": "FX_DOG_PANT",
+     "id": 80,
+     "states": [
+      "9"
+     ],
+     "where": "UpdateHunterDog @ 0056b970, decompiled_workers.c:12804",
+     "when": "state 9 - UpdateHunterDog @ 0056b970, decompiled_workers.c:12804"
+    },
+    {
+     "fx": "FX_DOG_DIE",
+     "id": 79,
+     "states": [
+      "111"
+     ],
+     "where": "UpdateHunterDog @ 0056b970, decompiled_workers.c:12999",
+     "when": "state 111 - UpdateHunterDog @ 0056b970, decompiled_workers.c:12999"
+    }
+   ],
+   "sound_table": {
+    "first_name_va": "0x0061C0DB",
+    "fx_of_first_name": 2,
+    "record_bytes": 8000,
+    "source": "exe: sawpull1 (FX_SAW 3) - chop1 (FX_CHOP 2) = 8000 bytes; chop1 + 40 x 8000 = bigtreefall1 (FX_TREE_FALL 42)"
+   },
+   "events": [],
+   "game_texts": [],
+   "gold": {
+    "buy_table": "RenderingDefinedData +0x54754 DAT_BuyPricePerResource int[26]",
+    "sell_table": "RenderingDefinedData +0x547BC DAT_SalesPricePerResource int[25]",
+    "rendering_data_va": "0x005C2A6C",
+    "rendering_data_check": "MenuItems_BuildMenu 0x005F48D8 - 0x31E6C; MalePeasantSFXNames at +0xC reads 'Null.wav'",
+    "goods": [],
+    "goods_source": "the goods the panel function names for UT_HUNTERDOG (spiel_034.txt), buildings_spec.json goods"
+   }
+  },
+  "Cow": {
+   "unit_type": 51,
+   "names": {
+    "first_names": {
+     "group": 84,
+     "source": "assignNameToUnit 0x0052EED0 (spiel_028.txt:961-997, reconstructed export) lines 967-969",
+     "range": [
+      73,
+      76
+     ]
+    },
+    "surnames": null,
+    "occupation": {
+     "group": 88,
+     "entry": 51,
+     "source": "RenderStatusMenu_Chimp: TEXT_CHIMP_NAMES[unitType]"
+    }
+   },
+   "own_voice_lines": [],
+   "voice_rule": "No voice line: clicking this unit shows no comment and plays no speech - RenderStatusMenu_Chimp 0x00447A50 skips unit types 0x38, 0x37, 0x33 (cow), 0x3E, 0x34 (hunting dog), 9 (ox), 0x2B, 0x43, 0x42, 0x41, 0x23, 0x36, 0x40 (funktionswissen/eingang/rest_062.txt:798-803)",
+   "panel_texts": {
+    "group": 86,
+    "by_state": {
+     "dying": 12,
+     "0": {
+      "entry": 61,
+      "line": 757,
+      "rt": null,
+      "conds": [
+       {
+        "if": "((sVar1 == 0x66) || (sVar1 == 0x67))",
+        "line": 753,
+        "then": {
+         "entry": 60,
+         "line": 754,
+         "rt": null,
+         "conds": []
+        }
+       }
+      ]
+     },
+     "2": 58,
+     "4": 58,
+     "5": 58,
+     "3": 59,
+     "6": 12,
+     "110": 12,
+     "other": 61,
+     "106": 115
+    },
+    "source": "getUnitStateTextParameterAndResourceType 0x00537F60, spiel_034.txt:749 (case UT_COW); dying 0xc, state 121 (break) or production paused a random entry 92-98, state 106 entry 115 before the unit switch (lines 104-141); category 10 adds 'Taking' + good, 6 'Returning with' + good, 9 'Going to get' + good (RenderPeasantMenu_CurrentActionUnk 0x0043CC30); read by tools/research/lore_spec_all.py"
+   },
+   "sounds": [
+    {
+     "fx": "FX_COW_MOO",
+     "id": 76,
+     "states": [
+      "0",
+      "6",
+      "death"
+     ],
+     "where": "UpdateCow @ 00542d10, decompiled_town.c:2046, 2127",
+     "when": "state 0, 6, death - UpdateCow @ 00542d10, decompiled_town.c:2046, 2127"
+    },
+    {
+     "fx": "FX_HORSE_FALL",
+     "id": 91,
+     "states": [
+      "6",
+      "death"
+     ],
+     "where": "UpdateCow @ 00542d10, decompiled_town.c:2052",
+     "when": "state 6, death - UpdateCow @ 00542d10, decompiled_town.c:2052"
+    }
+   ],
+   "sound_table": {
+    "first_name_va": "0x0061C0DB",
+    "fx_of_first_name": 2,
+    "record_bytes": 8000,
+    "source": "exe: sawpull1 (FX_SAW 3) - chop1 (FX_CHOP 2) = 8000 bytes; chop1 + 40 x 8000 = bigtreefall1 (FX_TREE_FALL 42)"
+   },
+   "events": [],
+   "game_texts": [],
+   "gold": {
+    "buy_table": "RenderingDefinedData +0x54754 DAT_BuyPricePerResource int[26]",
+    "sell_table": "RenderingDefinedData +0x547BC DAT_SalesPricePerResource int[25]",
+    "rendering_data_va": "0x005C2A6C",
+    "rendering_data_check": "MenuItems_BuildMenu 0x005F48D8 - 0x31E6C; MalePeasantSFXNames at +0xC reads 'Null.wav'",
+    "goods": [],
+    "goods_source": "the goods the panel function names for UT_COW (spiel_034.txt), buildings_spec.json goods"
+   }
+  }
+ }
+}

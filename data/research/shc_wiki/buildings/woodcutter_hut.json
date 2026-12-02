@@ -1,0 +1,226 @@
+{
+ "name": "Woodcutter hut",
+ "_sources": {
+  "exe": "data/research/worker_states/data_dump.txt (DAT_BuildingDefinedData, DAT_UnitPropertiesDefinedData)",
+  "liga": "Stronghold Crusader Extreme Team-Liga/ucp/plugins/Mod-KI-Team-Liga-2.0.2/resources/balance/liga_ai.json",
+  "villagestudio": "VillageStudio/lib/gebaeude.json"
+ },
+ "code": {
+  "building_type": 3,
+  "building_type_name": "BT_WOODCUTTERSHUT",
+  "aiv_number": 61,
+  "menu_mapper": "M_MAPPER_WOODSMAN",
+  "size_tiles": "3x3"
+ },
+ "cost": {
+  "order": [
+   "wood",
+   "stone",
+   "iron",
+   "pitch",
+   "gold"
+  ],
+  "game": [
+   3,
+   0,
+   0,
+   0,
+   0
+  ],
+  "liga": [
+   5,
+   0,
+   0,
+   0,
+   0
+  ],
+  "source": "DAT_BUILDING_COST[3] (exe); liga_ai.json buildings['Woodcutter hut'].cost"
+ },
+ "health": {
+  "has_health": true,
+  "game": 100,
+  "liga": 60,
+  "source": "DAT_BuildingTypeHasHealth / DAT_BUILDING_HP[3] (exe); liga_ai.json health"
+ },
+ "population_provided": {
+  "game": 0,
+  "source": "DAT_BUILDING_NumberOfPopulationProvided[3]"
+ },
+ "employees": {
+  "game": 1,
+  "source": "DAT_EmployeeCountPerBuildingType[3] (exe, data_dump.txt:15); processBuildingIDsNeedPeasantsQueue 0x0040F9D0 (spiel_051.txt:1069-1160): 1 = one worker, quarry 3 masons, iron mine miner + iron fetcher, mill and water pot 3"
+ },
+ "workers": {
+  "unit_type": 3,
+  "names": [
+   "Woodcutter"
+  ],
+  "unit_hp_game": 10000,
+  "unit_liga": {
+   "Woodcutter": {
+    "meleeDamageVs": {
+     "Arabian slave": 20,
+     "Arabian slinger": 20,
+     "Arabian assassin": 10
+    }
+   }
+  },
+  "source": "DAT_WorkerTypeForBuildingType[3], DAT_BASE_HP[3] (exe); liga_ai.json units"
+ },
+ "goods": [
+  {
+   "good": "logs",
+   "rt": "RT_LOGS",
+   "role": "brought in by the woodcutter (state 4), at most 3 in the hut",
+   "liga_key": null,
+   "liga": null
+  },
+  {
+   "good": "wood",
+   "rt": "RT_WOOD",
+   "role": "made in the hut (state 5), carried to the stockpile (states 7-8)",
+   "liga_key": "Wood",
+   "liga": {
+    "buy": 15
+   }
+  }
+ ],
+ "menu_button": {
+  "menu_record": "0x005F82F8",
+  "mapper": 51,
+  "mapper_name": "M_MAPPER_WOODSMAN",
+  "position": {
+   "x": 80,
+   "y": 488,
+   "uc_slot": 38,
+   "uc_label": "UC_BLD_WOODCUTTER"
+  },
+  "gdi": 2,
+  "picture": {
+   "gm1": "gm/icons_placeholders.gm1",
+   "picture_1based": 37,
+   "index": 36,
+   "extra_states": 1
+  },
+  "text_id": "0x1002A",
+  "tab_group": "20"
+ },
+ "pictures": [
+  {
+   "file": "woodcutter_hut/map.png",
+   "what": "on the map",
+   "source": "gm/tile_buildings2.gm1 #0",
+   "w": 94,
+   "h": 84
+  },
+  {
+   "file": "woodcutter_hut/ST03_Woodcutters_Hut.png",
+   "what": "help / sketch picture",
+   "source": "gfx/ST03_Woodcutters_Hut.tgx",
+   "w": 128,
+   "h": 128
+  },
+  {
+   "file": "woodcutter_hut/woodcutter_hut_sketch.png",
+   "what": "help / sketch picture",
+   "source": "gfx/woodcutter_hut_sketch.tgx",
+   "w": 123,
+   "h": 109
+  },
+  {
+   "file": "woodcutter_hut/woodcutter_sketch.png",
+   "what": "worker sketch picture",
+   "source": "gfx/woodcutter_sketch.tgx",
+   "w": 123,
+   "h": 109
+  }
+ ],
+ "anim_gm1": "gm/anim_woodcutter.gm1",
+ "note": "gfx/st03-woodcutters.tgx is byte-identical to ST03_Woodcutters_Hut.tgx and not named in the exe. The exe names three woodcutter files that no install ships: gfx/chimp03_woodcutter.tgx, binks/chimp03_woodcutter.bik and the sound fx/chop4 22k.wav (searched 01.12.2026: all installs on this PC and a fresh, complete Steam download of Stronghold Crusader Extreme, English). This is not special to the woodcutter: of 66 chimp*.tgx names in the exe 46 are missing, of 63 chimp*.bik names all 63. The building video binks/st03_woodcutters_hut.bik is there (shown above as the panel video). The exe also names chimp03_woodcutter.hlp - .hlp names (130 in the exe) look like help topics, only 2 .hlp files ship; they are section names of the game's help: help/crusader_help.hlp holds 143 sections (readCrusaderHelpHlp @ 0045f470), st03_woodcutters_hut.hlp is the hut's help page there, chimp03_woodcutter.hlp is not - the woodcutter has no help page of his own",
+ "production": [
+  {
+   "what": "takes",
+   "value": "trees: the nearest adult tree (axis distance) with a free neighbour tile at most 16 height away that the player's units can reach, searched over the whole map (no radius), from the worker's position (at the hut after a delivery, at the tree when the tree is gone)",
+   "source": "findTree 0x004F3B90 (funktionswissen/eingang/spiel_090.txt:1274-1330), called with the worker's x, y at decompiled_workers.c:3961-3963"
+  },
+  {
+   "what": "gives",
+   "value": "wood per load: 18 at productivity 100 in a skirmish (also alone against the AI), 12 only in game mode GM_SOLITARY, up to 24 in the base game (formula in the worker table, field goods)",
+   "source": "ComputeGoodsProduced(unit, 12, TRUE) at decompiled_workers.c:4319; decompiled_helpers.c:4688-4715",
+   "numbers": {
+    "goods_base": 12,
+    "goods_at_productivity_100_skirmish": 18,
+    "goods_max_base_game": 24
+   }
+  },
+  {
+   "what": "logs per load",
+   "value": "3 - the worker saws when the hut holds 3 logs, the hut holds at most 3",
+   "source": "worker table states 0 and 4 (decompiled_workers.c)",
+   "numbers": {
+    "logs_per_load": 3
+   }
+  },
+  {
+   "what": "logs per tree, by tree stage 0-6",
+   "from": "trees.logs_per_tree_by_stage_0_6",
+   "source": "exe_data.json trees (DAT_TreeRelated1/2, setTreeStageRelatedValues 0x004F2020); tree types 1-4 only, the others are 0",
+   "value": "0, 1, 2, 4, 9, 9, 0"
+  },
+  {
+   "what": "fell passes per tree, by tree stage 0-6",
+   "from": "trees.fell_hits_by_stage_0_6",
+   "source": "exe_data.json trees (DAT_TreeRelated1/2); tree types 1-4 only",
+   "value": "0, 2, 3, 4, 5, 5, 0"
+  },
+  {
+   "what": "workers per hut",
+   "value": "1",
+   "source": "data_dump.txt:15 DAT_EmployeeCountPerBuildingType[3] = 1",
+   "numbers": {
+    "workers": 1
+   }
+  },
+  {
+   "what": "time per log",
+   "value": "walk there and back: 2 x tiles x 24 ticks on plain ground (tiles = path length; 8 moves per tile, 3 ticks per move) + chopping 195 ticks (60 + 3 x 45); at a standing tree first + 60 ticks per fell pass",
+   "source": "animation cards of states 1, 2, 3, 4 on this page (tables x ticks per step)",
+   "numbers": {
+    "ticks_per_tile_plain": 24,
+    "chop_ticks_per_log": 195,
+    "fell_ticks_per_pass": 60
+   }
+  },
+  {
+   "what": "time per load",
+   "value": "3 logs + sawing 4 x 48 calls + 3 runs of the hut animation (96 steps, one step every 4 building updates; one building update per game tick: processGameTick calls updateBuildings once per tick and updateBuildings runs every building once (decompiled_tick.c:2-195, 325)) + searching a stockpile at least 21 calls + walk to the stockpile and back 2 x tiles x 24 ticks + unloading 5 calls per good + free time after the delivery (variant 2 or 3 from step 10: 57 or 42 ticks) + waiting in state 0 until its counter reaches 10; breaks below productivity 100 come on top",
+   "source": "worker table states 0 and 5-10; decompiled_workers.c:4246-4296, 4425-4428, 3946-3950; building_animation_frames in exe_data.json",
+   "numbers": {
+    "saw_calls_per_load": 192,
+    "hut_runs_per_load": 3,
+    "hut_run_steps": 96,
+    "building_updates_per_hut_step": 4,
+    "stockpile_search_min_calls": 21,
+    "unload_calls_per_good": 5,
+    "free_time_after_delivery_ticks": [
+     57,
+     42
+    ]
+   }
+  },
+  {
+   "what": "call",
+   "value": "one run of the worker's update in the code; counted here as one game tick. Read from the code: updateUnits runs every unit's update once per tick (decompiled_tick.c:1165) and processGameTick calls updateUnits once per tick (decompiled_tick.c:332); it also fits the apple-farmer check of 30.11.2026 (72 vs 75, 396 vs 395)",
+   "source": "Worker_Knowledge summary of the 30.11.2026 apple-farmer check"
+  },
+  {
+   "what": "game ticks per second",
+   "value": "a tick lasts 1000 / game speed ms: 40 ticks per second at the default speed 40, 20 to 90 with the + / - keys in single player (determineGameTicksToPerform @ 00487a30, decompiled_tick.c:379-489; keys: WindowMsgProcessingFunc @ 004b2ae0, export lines 1381-1405); in the Team-Liga the UCP option o_gamespeed is on: 10 to 1000 with + / - (ucp-config.yml; ucp/modules/ucp2-legacy-2.15.1.zip, locale/en.yml o_gamespeed_descr)",
+   "source": "determineGameTicksToPerform @ 00487a30 (decompiled_tick.c:379-489)"
+  }
+ ],
+ "liga_delivery": [],
+ "blocks": [],
+ "store_rts": [],
+ "stage": "B"
+}

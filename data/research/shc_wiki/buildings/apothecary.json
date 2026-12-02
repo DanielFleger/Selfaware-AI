@@ -1,0 +1,106 @@
+{
+ "name": "Apothecary",
+ "_sources": {
+  "exe": "data/research/worker_states/data_dump.txt (DAT_BuildingDefinedData, DAT_UnitPropertiesDefinedData)",
+  "liga": "Stronghold Crusader Extreme Team-Liga/ucp/plugins/Mod-KI-Team-Liga-2.0.2/resources/balance/liga_ai.json",
+  "villagestudio": "VillageStudio/lib/gebaeude.json"
+ },
+ "code": {
+  "building_type": 23,
+  "building_type_name": "BT_APOTHECARY",
+  "aiv_number": 84,
+  "menu_mapper": "M_MAPPER_HEALER",
+  "size_tiles": "6x6"
+ },
+ "cost": {
+  "order": [
+   "wood",
+   "stone",
+   "iron",
+   "pitch",
+   "gold"
+  ],
+  "game": [
+   20,
+   0,
+   0,
+   0,
+   150
+  ],
+  "liga": [
+   30,
+   0,
+   0,
+   0,
+   100
+  ],
+  "source": "DAT_BUILDING_COST[23] (exe); liga_ai.json buildings['Apothecary'].cost"
+ },
+ "health": {
+  "has_health": true,
+  "game": 300,
+  "liga": 500,
+  "source": "DAT_BuildingTypeHasHealth / DAT_BUILDING_HP[23] (exe); liga_ai.json health"
+ },
+ "population_provided": {
+  "game": 0,
+  "source": "DAT_BUILDING_NumberOfPopulationProvided[23]"
+ },
+ "employees": {
+  "game": 1,
+  "source": "DAT_EmployeeCountPerBuildingType[23] (exe, data_dump.txt:15); processBuildingIDsNeedPeasantsQueue 0x0040F9D0 (spiel_051.txt:1069-1160): 1 = one worker, quarry 3 masons, iron mine miner + iron fetcher, mill and water pot 3"
+ },
+ "workers": {
+  "unit_type": 34,
+  "names": [
+   "Healer"
+  ],
+  "unit_hp_game": 2500,
+  "unit_liga": {},
+  "source": "DAT_WorkerTypeForBuildingType[23], DAT_BASE_HP[34] (exe); liga_ai.json units"
+ },
+ "goods": [],
+ "menu_button": {
+  "menu_record": "0x005F86B8",
+  "mapper": 93,
+  "mapper_name": "M_MAPPER_HEALER",
+  "position": {
+   "x": 308,
+   "y": 482,
+   "uc_slot": 60,
+   "uc_label": "UC_BLD_HEALER"
+  },
+  "gdi": 34,
+  "picture": {
+   "gm1": "gm/icons_placeholders.gm1",
+   "picture_1based": 155,
+   "index": 154,
+   "extra_states": 1
+  },
+  "text_id": "0x10041",
+  "tab_group": "30"
+ },
+ "pictures": [
+  {
+   "file": "apothecary/map.png",
+   "what": "on the map",
+   "source": "gm/tile_buildings2.gm1 #663",
+   "w": 190,
+   "h": 184
+  },
+  {
+   "file": "apothecary/ST23_Healer.png",
+   "what": "help / sketch picture",
+   "source": "gfx/ST23_Healer.tgx",
+   "w": 128,
+   "h": 128
+  }
+ ],
+ "anim_gm1": null,
+ "note": "The healer's states and pictures come from the game code (UpdateHealer, UpdateApothecary). He produces no goods: he walks to disease clouds and heals them ('disease cloud' is read from the names of the functions the code uses with them). Disease clouds (entity ET_COW_POISON_CLOUD) come from three places in the code: (1) a cow thrown by a catapult makes 6 to 10 clouds where it lands, if the landing tile is plain ground (LogicLayer & 0x401000b1 == 0, spiel_012.txt:573), with the sounds FX_COW_SPLAT and FX_FLIES (processEntityHitBuildingOrUnit @ 00407190, data/research/funktionswissen/eingang/spiel_012.txt:565-590); (2) placing a cesspit puts one cloud in its middle (setupBuildingData @ 00420d20, spiel_054.txt:578-590); (3) the plague event of a scenario lowers popularity above 6000 (new value = (popularity - 6000) / 2 + 6000), plays Random_Events2.wav and - only if the player has a campground - puts clouds around the campground and around random buildings of these types: mercenary post, barracks, stockpile, armoury, granary, engineers guild, tunnelers guild (spiel_093.txt:1355-1368, rest_037.txt:236-246; condition spiel_117.txt:491-496; spawnPoisonCloudsAtRandomStorageOrArmyBuilding, spiel_117.txt:481-547). Around a building the game tries 20 times to find a free tile within 15 tiles and places 6 to 10 clouds (8 - (random % 5 - 2)) with FX_FLIES (spawnPoisonCloudsAroundBuilding, spiel_116.txt:88-130). In the Team-Liga the UCP option o_healer is on (ucp-config.yml, ucp3.log of 30.11.2026): the healer also seeks out injured soldiers, siege engines, civilians and animals nearby, nearest first, and heals about a third of a spearman's health per healing animation; the walks through gardens and to disease clouds stay (the option's own description, ucp/modules/ucp2-legacy-2.15.1.zip, locale/en.yml o_healer_descr; its code is not read here). Voice lines, panel texts and sounds: at each worker below.",
+ "production": [],
+ "liga_delivery": [],
+ "blocks": [],
+ "store_rts": [],
+ "stage": "B partly: healer states and animations from UpdateHealer, building animation from UpdateApothecary; lore read"
+}

@@ -1,0 +1,117 @@
+{
+ "name": "Marketplace",
+ "_sources": {
+  "exe": "data/research/worker_states/data_dump.txt (DAT_BuildingDefinedData, DAT_UnitPropertiesDefinedData)",
+  "liga": "Stronghold Crusader Extreme Team-Liga/ucp/plugins/Mod-KI-Team-Liga-2.0.2/resources/balance/liga_ai.json",
+  "villagestudio": "VillageStudio/lib/gebaeude.json"
+ },
+ "code": {
+  "building_type": 26,
+  "building_type_name": "BT_MARKETPLACE",
+  "aiv_number": 66,
+  "menu_mapper": "M_MAPPER_TRADEPOST",
+  "size_tiles": "5x5"
+ },
+ "cost": {
+  "order": [
+   "wood",
+   "stone",
+   "iron",
+   "pitch",
+   "gold"
+  ],
+  "game": [
+   5,
+   0,
+   0,
+   0,
+   0
+  ],
+  "liga": [
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "source": "DAT_BUILDING_COST[26] (exe); liga_ai.json buildings['Marketplace'].cost"
+ },
+ "health": {
+  "has_health": true,
+  "game": 300,
+  "liga": 20,
+  "source": "DAT_BuildingTypeHasHealth / DAT_BUILDING_HP[26] (exe); liga_ai.json health"
+ },
+ "population_provided": {
+  "game": 0,
+  "source": "DAT_BUILDING_NumberOfPopulationProvided[26]"
+ },
+ "employees": {
+  "game": 0,
+  "source": "DAT_EmployeeCountPerBuildingType[26] (exe, data_dump.txt:15); processBuildingIDsNeedPeasantsQueue 0x0040F9D0 (spiel_051.txt:1069-1160): 1 = one worker, quarry 3 masons, iron mine miner + iron fetcher, mill and water pot 3"
+ },
+ "workers": {
+  "unit_type": 0,
+  "names": [],
+  "unit_hp_game": null,
+  "unit_liga": {},
+  "source": "DAT_WorkerTypeForBuildingType[26], DAT_BASE_HP[0] (exe); liga_ai.json units"
+ },
+ "goods": [],
+ "menu_button": {
+  "menu_record": "0x005F82A8",
+  "mapper": 77,
+  "mapper_name": "M_MAPPER_TRADEPOST",
+  "position": {
+   "x": 441,
+   "y": 490,
+   "uc_slot": 44,
+   "uc_label": "UC_BLD_TRADEPOST"
+  },
+  "gdi": 30,
+  "picture": {
+   "gm1": "gm/icons_placeholders.gm1",
+   "picture_1based": 35,
+   "index": 34,
+   "extra_states": 1
+  },
+  "text_id": "0x10031",
+  "tab_group": "20"
+ },
+ "pictures": [
+  {
+   "file": "marketplace/map.png",
+   "what": "on the map",
+   "source": "gm/tile_buildings2.gm1 #509",
+   "w": 158,
+   "h": 149
+  },
+  {
+   "file": "marketplace/ST26_Tradepost.png",
+   "what": "help / sketch picture",
+   "source": "gfx/ST26_Tradepost.tgx",
+   "w": 128,
+   "h": 128
+  }
+ ],
+ "anim_gm1": null,
+ "note": "Prices come from the exe and the Liga file. How a trade works (ProcessBuyOrSell @ 00465e60, data/research/funktionswissen/eingang/spiel_159.txt:484-525): buying always takes 5 pieces for the stored buy price (getBatchBuyPrice, spiel_115.txt:583-588) - only when the gold is there and the storage has room for all 5; the goods go straight into the stockpile, granary or armoury (processResourceGain, spiel_053.txt:1072-) - there is no trader unit that carries them. Selling takes an amount that depends on the stock (getSellResourceAmount, spiel_160.txt:555-570): 1 to 4 in stock -> all of it, 5 to 49 -> 5, 50 to 99 -> 10, 100 to 199 -> 20, 200 or more -> 50; the gold is sale price / 5 per piece (getSalesPrice, spiel_116.txt:899-905) and the goods leave the storage at once (processResourceLoss). The price tables hold the price for 5 pieces; the per-piece prices are those divided by 5 (getBuyPriceForOneUnit, getSalePriceOfGood, spiel_115.txt:597-610). The menu checks first: 'Not enough gold', 'No stockpile built', room for fewer than 5 pieces (getResourceSpace counts pieces) -> 'No space in the stockpile' (rest_024.txt:1178-1290).",
+ "production": [
+  {
+   "what": "takes",
+   "value": "gold for a good bought, the good for gold when sold - prices in the table below",
+   "source": "DAT_BuyPricePerResource / DAT_SalesPricePerResource (goods.json)"
+  },
+  {
+   "what": "workers per building",
+   "value": "0 - the marketplace has no worker",
+   "source": "data_dump.txt:15 DAT_EmployeeCountPerBuildingType[26] = 0"
+  }
+ ],
+ "liga_delivery": [],
+ "blocks": [
+  "prices"
+ ],
+ "store_rts": [],
+ "stage": "B: prices, trade amounts and delivery read from the code"
+}

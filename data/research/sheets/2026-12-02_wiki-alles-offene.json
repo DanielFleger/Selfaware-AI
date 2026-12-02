@@ -1,0 +1,51 @@
+{
+ "out": "~/Documents/DD-Berichte/SAI/SAI_2026-12-02_wiki-alles-offene.html",
+ "kennung": "SAI",
+ "bereich": "SamurAI",
+ "datum": "02.12.2026 20:45",
+ "titel": "SHC-Wiki: alles Offene bei Gebäuden und Arbeitern abgearbeitet",
+ "aufgabe": "Daniel 02.12.2026 19:13: „Gut dann mache von allen gebäuden und arbeitern alles was offen ist danke. Btw wo ist die ansicht wo der eingang der gebäude ist? der fehlt noch damit man genau weiß wo der eingang ist und in welcher reihenfolge wenn dieser nicht zugänglich ist danke“",
+ "speicher": "sai-wiki-alles-offene-2026-12-02",
+ "ergebnis": "Die Eingangs-Ansicht steht an allen 29 Gebäuden (Ring mit Reihenfolge, Startfeld grün). Alle 27 Arbeiter haben Sprüche, Fenstertexte, Töne, Namen und Gold. 56 Gebäude-Animationen stehen auf der Seite, neu in dieser Runde Steinbruch, Eisenmine und Pechgrube. Die offenen Fragen aus den Notizen sind aus dem Spielcode beantwortet (Mauer am Eingang, Hütte, Feuerwachen, Seuche, Segen, Lager, Markt, Kirche, Lagerfeuer, Milchhof, Apfelbaum). Alle Gebäudeabschnitte sind vollständig deutsch. Nicht committet.",
+ "projekt": "Selfaware-AI (Wissensseite SHC)",
+ "sitzung": "SAI",
+ "personen": "dfl",
+ "auftragsdatei": "Seite: Selfaware-AI/docs/research/Worker_Knowledge.html · Plan: Selfaware-AI/docs/plans/Plan_SHC_Wiki_Gebaeude_Navigation.md · Prüfer: Dokumente/DD-Berichte/SAI/pruefer_2026-12-02_wiki_runde2.md",
+ "schlagwort": "wiki",
+ "frage": {
+  "text": "Soll ich den Stand der Wiki-Seite jetzt committen (Seite, Daten, neue Werkzeuge, Bildstreifen)?",
+  "rat": "Ja, jetzt committen und pushen: es sind viele neue, noch nicht erfasste Dateien (lore_spec_all.py, decompiled_pitch.c, decompiled_campground.c, Bildstreifen); nur meine Dateien einzeln, die fremden Änderungen im Repo (samurai-kern, Nahrung) bleiben draußen."
+ },
+ "punkte": [
+  {
+   "titel": "Was jetzt auf der Seite steht",
+   "hint": "Zahlen gemessen 02.12.2026 20:32: ls data/research/shc_wiki/workers/*_lore.json | wc -l = 27; frames_spec.json Animationen mit Schlüssel shop_* = 56; buildings_spec.json Gebäude = 29",
+   "html": "<table><tr><th>Bereich</th><th>Stand</th></tr><tr><td>Eingänge</td><td>Ansicht an allen 29 Gebäuden: Ring um das Gebäude, Startfeld, Reihenfolge, wenn ein Feld verdeckt ist</td></tr><tr><td>Arbeiter</td><td>27 mit Namen, Sprüchen (wann), Fenstertext je Zustand, Tönen je Zustand, Gold</td></tr><tr><td>Gebäude-Animationen</td><td>56, neu: Steinbruch (12 Spuren), Eisenmine (9), Pechgrube (1)</td></tr><tr><td>Notizen</td><td>Hütte 8 Leute · Brunnen 1, Wassertrog 3 Feuerwachen · Seuchenwolken: 3 Ursachen · Segen und Beliebtheit · Steinbruch: 1 Stein je Block, nur mit 3 Arbeitern, Haufen unter 47 · Eisenmine: 1 Eisen je Guss, Pause ab 7 · Pechgräber geht zum Eingang der Grube · Kirche = gleicher Ablauf wie Kapelle · Lager: neues Feld muss angrenzen, höchstens 32 leere · Markt · Lagerfeuer · Milchhof · Apfelbaum</td></tr><tr><td>Deutsch</td><td>0 fehlende Texte in allen Gebäudeabschnitten (tools/research/wiki_de_sections.py)</td></tr></table>",
+   "rat": "So lassen."
+  },
+  {
+   "titel": "Mauer vor dem Eingang: die Regel aus dem Code",
+   "hint": "validateWallBuildPath, spiel_099.txt:1319-1569; vom Prüfer korrigiert",
+   "html": "<p>Eine Eingangskachel liegt außerhalb des Gebäudes; dort darf eine Mauer stehen wie überall. <b>Wichtig:</b> Scheitert eine einzige Kachel der gezogenen Mauerlinie, verwirft das Spiel die <b>ganze</b> Linie. Ausnahmen, wo keine Mauer geht: Ackerland, Kartenrand, Meer, Sumpf, Graben, Fluss, Furt, Fels, manche Bäume, eine Einheit auf der Kachel (außer Huhn – auch der eigene Arbeiter auf seinem Eingang), fremdes Gebäude oder fremde Mauer direkt daneben, feindliche Einheit zu nah (15 Kacheln, im Spielmodus GM_SOLITARY 30), Wegweiser, außerhalb der Bau-Reichweite der Burg.</p><p>Steht die Mauer, wandert der Eingang zum nächsten freien Feld des Rings (Reihenfolge in der Ansicht).</p>",
+   "rat": "So lassen; ob das Spiel die Eingangskacheln als Gebäude markiert, ist nicht gemessen und steht so auf der Seite."
+  },
+  {
+   "titel": "Nebenbei geändert: Marktpreise gelten für 5 Stück",
+   "hint": "ProcessBuyOrSell spiel_159.txt:484-525, importTradingCosts spiel_091.txt:1-37",
+   "html": "<p>Ein Kauf gibt immer 5 Stück zum Tabellenpreis; Verkaufen nimmt je nach Vorrat 1–4 (alles), 5, 10, 20 oder 50 Stück, Gold = Preis / 5 je Stück. Darum heißen die Spalten jetzt „kaufen (5 Stück)“ und „verkaufen (5 Stück)“, und die Goldzeilen beim Arbeiter „5 Holz kaufen“. Dass die Liga-Werte in dieselbe Tabelle gehen, ist nicht geprüft.</p>",
+   "rat": "So lassen."
+  },
+  {
+   "titel": "Prüfer: 20 Funde",
+   "hint": "Dokumente/DD-Berichte/SAI/pruefer_2026-12-02_wiki_runde2.md",
+   "html": "<p>3 rot (alle bei der Mauer-Regel), 8 gelb, 6 grau, 3 ohne Fehler bestätigt; alle roten und gelben selbst nachgelesen und behoben, Seite neu gebaut. Nicht eingetragen: ein Nebenbefund zur zweiten Steinbruch-Spur.</p>",
+   "rat": "So lassen."
+  },
+  {
+   "titel": "Was offen bleibt",
+   "hint": "Liste aus dem Plan, Eintrag 02.12.2026 20:3x",
+   "html": "<ul><li>Steinbrucharbeiter Zustand 6/102: nur gegenseitig gesetzt, Einstieg nicht gefunden (alle 4581 Funktionen des Exports durchsucht)</li><li>Durchläufe je Spieltakt (Gebäude, Bäume, Höfe) und Takte je Sekunde – nur im laufenden Spiel messbar</li><li>Bildschirmrichtung des Eingangs im Spiel nachsehen</li><li>Farbpalette je Spieler, wie ein Bauer für einen Beruf gewählt wird, Holzfäller-Video, Bildstreifen des Bauern</li></ul>",
+   "rat": "Die Spiel-Messungen in einem Lauf zusammen machen, wenn du ohnehin eine Partie startest – vorher frage ich dich wie immer nach Karte und Gegnern."
+  }
+ ]
+}

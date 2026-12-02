@@ -1,0 +1,118 @@
+{
+ "name": "Granary",
+ "_sources": {
+  "exe": "data/research/worker_states/data_dump.txt (DAT_BuildingDefinedData, DAT_UnitPropertiesDefinedData)",
+  "liga": "Stronghold Crusader Extreme Team-Liga/ucp/plugins/Mod-KI-Team-Liga-2.0.2/resources/balance/liga_ai.json",
+  "villagestudio": "VillageStudio/lib/gebaeude.json"
+ },
+ "code": {
+  "building_type": 19,
+  "building_type_name": "BT_GRANARY",
+  "aiv_number": 70,
+  "menu_mapper": "M_MAPPER_GRANARY",
+  "size_tiles": "4x4"
+ },
+ "cost": {
+  "order": [
+   "wood",
+   "stone",
+   "iron",
+   "pitch",
+   "gold"
+  ],
+  "game": [
+   5,
+   0,
+   0,
+   0,
+   0
+  ],
+  "liga": null,
+  "source": "DAT_BUILDING_COST[19] (exe); the Liga file has no entry"
+ },
+ "health": {
+  "has_health": true,
+  "game": 300,
+  "liga": null,
+  "source": "DAT_BuildingTypeHasHealth / DAT_BUILDING_HP[19] (exe); the Liga file has no entry"
+ },
+ "population_provided": {
+  "game": 0,
+  "source": "DAT_BUILDING_NumberOfPopulationProvided[19]"
+ },
+ "employees": {
+  "game": 0,
+  "source": "DAT_EmployeeCountPerBuildingType[19] (exe, data_dump.txt:15); processBuildingIDsNeedPeasantsQueue 0x0040F9D0 (spiel_051.txt:1069-1160): 1 = one worker, quarry 3 masons, iron mine miner + iron fetcher, mill and water pot 3"
+ },
+ "workers": {
+  "unit_type": 0,
+  "names": [],
+  "unit_hp_game": null,
+  "unit_liga": {},
+  "source": "DAT_WorkerTypeForBuildingType[19], DAT_BASE_HP[0] (exe); liga_ai.json units"
+ },
+ "goods": [],
+ "menu_button": {
+  "menu_record": "0x005F6638",
+  "mapper": 80,
+  "mapper_name": "M_MAPPER_GRANARY",
+  "position": {
+   "x": 45,
+   "y": 484,
+   "uc_slot": 234,
+   "uc_label": "UC_BLD_GRANARY_KEEPS_ONLY"
+  },
+  "gdi": 4,
+  "picture": {
+   "gm1": "gm/icons_placeholders.gm1",
+   "picture_1based": 25,
+   "index": 24,
+   "extra_states": 1
+  },
+  "text_id": "0x1002E",
+  "tab_group": "49"
+ },
+ "pictures": [
+  {
+   "file": "granary/map.png",
+   "what": "on the map",
+   "source": "gm/tile_buildings2.gm1 #277",
+   "w": 126,
+   "h": 138
+  },
+  {
+   "file": "granary/ST19_Granary.png",
+   "what": "help / sketch picture",
+   "source": "gfx/ST19_Granary.tgx",
+   "w": 128,
+   "h": 128
+  },
+  {
+   "file": "granary/food_bread.png",
+   "what": "food pile: bread, 1 to 32 in one slot (gfxNumber = amount)",
+   "source": "gm/anim_goods.gm1 #0-#31; UpdateGranary @ 00415110, decompiled_town.c:151-331"
+  },
+  {
+   "file": "granary/food_apples.png",
+   "what": "food pile: apples, 1 to 8 in one slot (gfxNumber = amount + 0x98)",
+   "source": "gm/anim_goods.gm1 #152-#159; UpdateGranary @ 00415110, decompiled_town.c:151-331"
+  },
+  {
+   "file": "granary/food_cheese.png",
+   "what": "food pile: cheese, 1 to 16 in one slot (gfxNumber = amount + 0xa0)",
+   "source": "gm/anim_goods.gm1 #160-#175; UpdateGranary @ 00415110, decompiled_town.c:151-331"
+  },
+  {
+   "file": "granary/food_meat.png",
+   "what": "food pile: meat, 1 to 16 in one slot (gfxNumber = amount + 0xb0)",
+   "source": "gm/anim_goods.gm1 #176-#191; UpdateGranary @ 00415110, decompiled_town.c:151-331"
+  }
+ ],
+ "anim_gm1": null,
+ "note": "The granary has no worker of its own: hunters, apple farmers, dairy farmers and bakers bring their food there; one granary holds up to 250 food in total (getResourceCountThatCanBeDeposited compares the sum of all its goods with 250, e.g. UpdateHunter @ 0054f860, decompiled_workers.c:5556). How the food shows (UpdateGranary @ 00415110, decompiled_town.c:151-331): the granary has 16 picture slots. Slot by slot it takes the food with the most left (bread before cheese before meat before apples when equal) and puts a pile there - a full slot holds 32 bread, 16 cheese, 16 meat or 8 apples; what is left goes on in the next slot. Food the lord has switched off in the granary panel (isFoodTypeBanned) still lies there and is drawn, but is not added to the player's food counts (totalFood, breadCount, ...) in this update. Picture = gfxNumber - 1 in anim_goods.gm1 (192 pictures: exactly the largest number the code can write, 0xb0 + 16)",
+ "production": [],
+ "liga_delivery": [],
+ "blocks": [],
+ "store_rts": [],
+ "stage": "B: no worker; food piles from UpdateGranary"
+}

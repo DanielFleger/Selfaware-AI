@@ -1,0 +1,656 @@
+{
+ "worker": "Woodcutter",
+ "_source": "tools/research/worker_lore.py from data/research/shc_wiki/lore_spec.json (cr.tex = German text of this install)",
+ "names": {
+  "first_names_en": [
+   "Harry",
+   "Bob",
+   "Alf",
+   "Charley",
+   "Reg",
+   "Barley",
+   "Jim",
+   "Sam",
+   "John",
+   "Billy",
+   "Roger",
+   "David",
+   "Thomas",
+   "Philip",
+   "Edward",
+   "Hairy",
+   "Adam",
+   "Billy",
+   "Little",
+   "James",
+   "Keith",
+   "George",
+   "William",
+   "Peter",
+   "Barry",
+   "Matt",
+   "Jake",
+   "Carl",
+   "Geoffrey",
+   "Cas",
+   "Ethlered",
+   "Andrew",
+   "Tom",
+   "Mike",
+   "Eric",
+   "Simon",
+   "Rob",
+   "Darren",
+   "Jorge",
+   "Philip",
+   "Kevin",
+   "Denby",
+   "Mark",
+   "Dave",
+   "Jamie",
+   "Declan",
+   "Josh",
+   "Peter",
+   "Tony",
+   "Seamus"
+  ],
+  "surnames_en": [
+   "Mopplehead",
+   "Flemming",
+   "Butterley",
+   "Pintswiller",
+   "Dongle",
+   "Chiselwork",
+   "Twospades",
+   "Wistbucket",
+   "Wortbottom",
+   "Smith",
+   "Becket",
+   "Spears",
+   "Ironsword",
+   "Strange",
+   "Ramsbottom",
+   "Miller",
+   "Longfellow",
+   "Shortsword",
+   "Goodworthy",
+   "Sprinkle",
+   "Windsor",
+   "Pignose",
+   "Ramsbottom",
+   "Roundtree",
+   "Redbeard",
+   "Horselover",
+   "Peck",
+   "Peebucket",
+   "Thornley",
+   "Sedgeworth",
+   "Mistlethwaite",
+   "Frinckly",
+   "Glum",
+   "Porkslake",
+   "Chipslop",
+   "Dalehead",
+   "Tring",
+   "Waterman",
+   "White",
+   "Jiggleston",
+   "Best",
+   "Witchwood",
+   "Appleblossom",
+   "Oileate",
+   "Badbread",
+   "Primate",
+   "Thompson",
+   "Camon",
+   "Bugatil",
+   "McNibble",
+   "Ironfist",
+   "Greenleaf",
+   "Merrydown",
+   "Rotherbeast",
+   "Luckless",
+   "Bratsack",
+   "Shoemaker",
+   "Jones",
+   "Brown",
+   "Shovelface",
+   "Hobson",
+   "Grace",
+   "Mason",
+   "Hewitt",
+   "Emeny",
+   "Lloyd",
+   "Nulty",
+   "Rush",
+   "Pritchard",
+   "Bell"
+  ],
+  "occupation_en": "Woodcutter",
+  "first_names_de": [
+   "Harald",
+   "Robert",
+   "Alfred",
+   "Kaspar",
+   "Ludwig",
+   "Walter",
+   "Jonas",
+   "Giselbrecht",
+   "Johannes",
+   "Engelbrecht",
+   "Sigismund",
+   "David",
+   "Thomas",
+   "Philipp",
+   "Balthasar",
+   "Hubert",
+   "Adam",
+   "Berthold",
+   "Kunibert",
+   "Balduin",
+   "Degenhard",
+   "Georg",
+   "Wilhelm",
+   "Peter",
+   "Edelbert",
+   "Matthias",
+   "Jakob",
+   "Chlodwig",
+   "Gerfried",
+   "Konstantin",
+   "Ethelred",
+   "Heinrich",
+   "Frederik",
+   "Michael",
+   "Erich",
+   "Simon",
+   "Bartholomäus",
+   "Roderich",
+   "Ferdinand",
+   "Severin",
+   "Egmund",
+   "Gabriel",
+   "Markus",
+   "David",
+   "Bernhard",
+   "Eckehard",
+   "Josuah",
+   "Peter",
+   "Anton",
+   "Sebastian"
+  ],
+  "surnames_de": [
+   "Stoppelkopf",
+   "Flachmann",
+   "Butterbauch",
+   "Bierheber",
+   "Schlendrian",
+   "Zwiesler",
+   "Zweistich",
+   "Pichelheimer",
+   "Wieselfink",
+   "Schmidt",
+   "Beckmann",
+   "Lanzhaber",
+   "Eisenmann",
+   "Friedmann",
+   "Riemenschneider",
+   "Kesselflicker",
+   "Langarm",
+   "Kurzschwert",
+   "Gutgott",
+   "Springinsfeld",
+   "Winzerer",
+   "Schweiners",
+   "Feistwanst",
+   "Rundbaum",
+   "Rotbart",
+   "Rosshirt",
+   "Scheffler",
+   "Beutelschneider",
+   "Dorn",
+   "Säckelbinder",
+   "Mistelzweig",
+   "Buchwald",
+   "Schläger",
+   "Gruber",
+   "Eichborn",
+   "Kugelkopf",
+   "Fischer",
+   "Wassermann",
+   "Weiß",
+   "Bimsstein",
+   "Baader",
+   "Hexenholzer",
+   "Apfelbrot",
+   "Ölbinder",
+   "Breitbart",
+   "Kirchmann",
+   "Wildmann",
+   "Schneider",
+   "Bocksbeutler",
+   "Gottwald",
+   "Eisenfaust",
+   "Grünblatt",
+   "Liebermann",
+   "Kirchhof",
+   "Glücklos",
+   "Sturm",
+   "Schuhmacher",
+   "Jungmann",
+   "Braun",
+   "Kellerer",
+   "Hoppala",
+   "Schönborn",
+   "Steiner",
+   "Zimmermann",
+   "Richter",
+   "Bucher",
+   "Vogelweide",
+   "Traugott",
+   "Schneider",
+   "Glöckner"
+  ],
+  "occupation_de": "Holzfäller",
+  "first_range": [
+   1,
+   50
+  ],
+  "source": "RenderStatusMenu_Chimp 0x00447A50: TEXT_PEASANT_NAMES[unit.firstNameIndex]; assignNameToUnit 0x0052EED0: men (also unit type 3) get rng % 50 + 1 = entries 1-50 (read in the exe bytes by the checker 01.12.2026); TEXT_PEASANT_SURNAMES[unit.rng1_to_70]; assignNameToUnit: rng % 70 + 1 for every person, so a woodcutter always has a surname; same function: TEXT_CHIMP_NAMES[unitType]"
+ },
+ "own_voice_lines": [
+  {
+   "text_en": "\"No Stockpile space M'Lord\"",
+   "audio_en": "shc_wiki/audio/woodcutter/en/Peasant_Male47.wav",
+   "id": 47,
+   "text_de": "\"Kein Platz im Vorratslager, Mylord.\"",
+   "speech_file": "fx/speech/Peasant_Male47.wav",
+   "audio": "shc_wiki/audio/woodcutter/Peasant_Male47.wav",
+   "when": "state 7 (looking for a stockpile with room)",
+   "source": "getWorkerBlockingStateIfStuck 0x0053A150",
+   "when_de": null
+  },
+  {
+   "text_en": "\"Can't find a tree M'Lord\"",
+   "audio_en": "shc_wiki/audio/woodcutter/en/Peasant_Male50.wav",
+   "id": 50,
+   "text_de": "\"Kann keinen Baum finden, Mylord.\"",
+   "speech_file": "fx/speech/Peasant_Male50.wav",
+   "audio": "shc_wiki/audio/woodcutter/Peasant_Male50.wav",
+   "when": "state 10 when findTree finds no tree",
+   "source": "getWorkerBlockingStateIfStuck 0x0053A150",
+   "when_de": null
+  }
+ ],
+ "voice_rule": "Clicking a worker: line id = selectWorkerSpeechOrMoraleStateID (0x0053DDD0) - first the worker's own 'stuck' line, else a line for the situation (events, rations, taxes, ...), shared by all workers; text TEXT_CHIMP_COMMENT (group 89)[id], sound fx/speech/ MalePeasantSFXNames[id] (female list for unit types 0x11, 0x15, 0x3F) - RenderStatusMenu_Chimp",
+ "panel_texts": {
+  "0": {
+   "entry": 1,
+   "text_de": "Wartet",
+   "text_en": "Waiting"
+  },
+  "1": {
+   "entry": 107,
+   "text_de": "Geht Holzhacken",
+   "text_en": "Going to chop wood"
+  },
+  "2": {
+   "entry": 108,
+   "text_de": "Fällt einen Baum",
+   "text_en": "Felling a tree"
+  },
+  "3": {
+   "entry": 109,
+   "text_de": "Zerhackt einen Baum",
+   "text_en": "Chopping a tree"
+  },
+  "4": {
+   "entry": 110,
+   "text_de": "Kehrt mit einem Baumstamm zurück",
+   "text_en": "Returning with log"
+  },
+  "5": {
+   "entry": 7,
+   "text_de": "Arbeitet",
+   "text_en": "Working"
+  },
+  "6": {
+   "entry": 7,
+   "text_de": "Arbeitet",
+   "text_en": "Working"
+  },
+  "7": {
+   "entry": 2,
+   "text_de": "Wartet auf Lagerraum",
+   "text_en": "Awaiting store space"
+  },
+  "8": {
+   "entry": 10,
+   "text_de": "Bringt Güter ins Lager",
+   "text_en": "Taking goods to store"
+  },
+  "9": {
+   "entry": 5,
+   "text_de": "Geht zur Arbeit",
+   "text_en": "Going to workplace"
+  },
+  "10": {
+   "entry": 4,
+   "text_de": "Ruht sich aus",
+   "text_en": "Resting"
+  },
+  "106": {
+   "entry": 115,
+   "text_de": "Kämpft",
+   "text_en": "Fighting"
+  },
+  "dying": {
+   "entry": 12,
+   "text_de": "Liegt im Sterben",
+   "text_en": "Dying"
+  }
+ },
+ "panel_source": "getUnitStateTextParameterAndResourceType 0x00537F60 (case UT_WOODCUTTER, resource RT_WOOD); category 10 adds 'Taking' + good, 6 'Returning with' + good, 9 'Going to get' + good (RenderPeasantMenu_CurrentActionUnk 0x0043CC30) - state 106 (0x6A) returns 0x73 = entry 115 before the unit-type switch (exe 0x537FB3, checker 01.12.2026); state 121 (break) / production paused: a random entry 92-98",
+ "sounds": [
+  {
+   "fx": "FX_CHOP",
+   "id": 2,
+   "when": "state 2 at fell table value 12, state 3 at chop table value 7",
+   "files": [
+    "fx/chop1 22k.wav",
+    "fx/chop2 22k.wav",
+    "fx/chop3 22k.wav",
+    "fx/chop4 22k.wav"
+   ],
+   "audio": [
+    "shc_wiki/audio/woodcutter/chop1_22k.wav",
+    "shc_wiki/audio/woodcutter/chop2_22k.wav",
+    "shc_wiki/audio/woodcutter/chop3_22k.wav",
+    null
+   ],
+   "missing": [
+    "chop4 22k.wav"
+   ]
+  },
+  {
+   "fx": "FX_SAW",
+   "id": 3,
+   "when": "hut animation value 16 - the saw runs whenever the hut has a worker, also while he is away; it stands still only in state 6",
+   "files": [
+    "fx/sawpull1 22k.wav",
+    "fx/sawpush1 22k.wav",
+    "fx/sawpull2 22k.wav",
+    "fx/sawpush2 22k.wav",
+    "fx/sawpull3 22k.wav",
+    "fx/sawpush3 22k.wav"
+   ],
+   "audio": [
+    "shc_wiki/audio/woodcutter/sawpull1_22k.wav",
+    "shc_wiki/audio/woodcutter/sawpush1_22k.wav",
+    "shc_wiki/audio/woodcutter/sawpull2_22k.wav",
+    "shc_wiki/audio/woodcutter/sawpush2_22k.wav",
+    "shc_wiki/audio/woodcutter/sawpull3_22k.wav",
+    "shc_wiki/audio/woodcutter/sawpush3_22k.wav"
+   ],
+   "missing": []
+  },
+  {
+   "fx": "FX_DROP_LOG",
+   "id": 161,
+   "when": "state 4: log put into the hut",
+   "files": [
+    "fx/droplog.wav"
+   ],
+   "audio": [
+    "shc_wiki/audio/woodcutter/droplog.wav"
+   ],
+   "missing": []
+  },
+  {
+   "fx": "FX_TREE_FALL",
+   "id": 42,
+   "when": "state 2, tree felled: tree stage 2 or higher (decompiled_workers.c:4114-4123)",
+   "files": [
+    "fx/bigtreefall1.wav",
+    "fx/bigtreefall2.wav"
+   ],
+   "audio": [
+    "shc_wiki/audio/woodcutter/bigtreefall1.wav",
+    "shc_wiki/audio/woodcutter/bigtreefall2.wav"
+   ],
+   "missing": []
+  },
+  {
+   "fx": "FX_LILTREE_FALL",
+   "id": 43,
+   "when": "state 2, tree felled: tree stage below 2 (decompiled_workers.c:4114-4123)",
+   "files": [
+    "fx/liltreefall.wav"
+   ],
+   "audio": [
+    "shc_wiki/audio/woodcutter/liltreefall.wav"
+   ],
+   "missing": []
+  },
+  {
+   "fx": "FX_SWISH",
+   "id": 145,
+   "when": "state 106: attack swing, table step 5",
+   "files": [
+    "fx/swish1.wav",
+    "fx/swish4.wav",
+    "fx/swish5.wav",
+    "fx/swish7.wav",
+    "fx/swish8.wav",
+    "fx/swish9.wav",
+    "fx/swish13.wav",
+    "fx/swish14.wav"
+   ],
+   "audio": [
+    "shc_wiki/audio/woodcutter/swish1.wav",
+    "shc_wiki/audio/woodcutter/swish4.wav",
+    "shc_wiki/audio/woodcutter/swish5.wav",
+    "shc_wiki/audio/woodcutter/swish7.wav",
+    "shc_wiki/audio/woodcutter/swish8.wav",
+    "shc_wiki/audio/woodcutter/swish9.wav",
+    "shc_wiki/audio/woodcutter/swish13.wav",
+    "shc_wiki/audio/woodcutter/swish14.wav"
+   ],
+   "missing": []
+  },
+  {
+   "fx": "FX_STOCK_WOOD",
+   "id": 41,
+   "when": "state 8: each wood put on the stockpile (decompiled_workers.c:4376-4378); id 41 from types.json enum",
+   "files": [
+    "fx/plank1.wav",
+    "fx/plank2.wav",
+    "fx/plank3.wav"
+   ],
+   "audio": [
+    "shc_wiki/audio/woodcutter/plank1.wav",
+    "shc_wiki/audio/woodcutter/plank2.wav",
+    "shc_wiki/audio/woodcutter/plank3.wav"
+   ],
+   "missing": []
+  }
+ ],
+ "events": [
+  {
+   "name": "drought kills trees (scenario editor event)",
+   "event_case": 15,
+   "code": "processSingleplayerEvents 0x004C31A0 case 0xF: killEveryFifthTree(), playEventVideoBik(TEXT_ACTION[6], ..., 'Random_Events6.wav')",
+   "text": {
+    "group": 201,
+    "entry": 6
+   },
+   "editor_name": {
+    "group": 199,
+    "entry": 143
+   },
+   "speech": "Random_Events6.wav",
+   "english_in_code": "Sire, woodcutters report that the recent drought has killed off many trees.",
+   "text_de": "Sire, Holzfäller berichten, dass der kürzlichen Dürre viele Bäume zum Opfer gefallen sind.",
+   "text_en": "Sire, woodcutters report that the recent drought has killed off many trees.",
+   "editor_name_de": "Baumschimmel",
+   "editor_name_en": "Tree Fungus",
+   "audio": "shc_wiki/audio/woodcutter/Random_Events6.wav",
+   "audio_en": "shc_wiki/audio/woodcutter/en/Random_Events6.wav"
+  },
+  {
+   "name": "worker comment after the event",
+   "text": {
+    "group": 89,
+    "entry": 120
+   },
+   "speech_id": 120,
+   "code": "selectWorkerSpeechOrMoraleStateID (event lines, shared by all workers)",
+   "text_de": "\"Seht, die Bäume haben ihre Blätter verloren.\"",
+   "text_en": "\"Look the trees have lost their leaves.\"",
+   "line": {
+    "text_en": "\"Look the trees have lost their leaves.\"",
+    "audio_en": "shc_wiki/audio/woodcutter/en/Peasant_Male116.wav",
+    "id": 120,
+    "text_de": "\"Seht, die Bäume haben ihre Blätter verloren.\"",
+    "speech_file": "fx/speech/Peasant_Male116.wav",
+    "audio": "shc_wiki/audio/woodcutter/Peasant_Male116.wav",
+    "when": "worker comment",
+    "source": "selectWorkerSpeechOrMoraleStateID (event lines, shared by all workers)"
+   }
+  }
+ ],
+ "game_texts": [
+  {
+   "what": "build-menu help",
+   "group": 8,
+   "entry": 42,
+   "text_de": "Holzfällerhütte",
+   "text_en": "Woodcutter"
+  },
+  {
+   "what": "building panel title",
+   "group": 25,
+   "entry": 0,
+   "text_de": "Holzfällerhütte",
+   "text_en": "Woodcutter's hut"
+  },
+  {
+   "what": "button: stop the hut",
+   "group": 25,
+   "entry": 1,
+   "text_de": "Holzfällerei stilllegen",
+   "text_en": "Turn off woodcutting"
+  },
+  {
+   "what": "button: start the hut",
+   "group": 25,
+   "entry": 2,
+   "text_de": "Holzfällerei in Betrieb nehmen",
+   "text_en": "Turn on woodcutting"
+  },
+  {
+   "what": "ruin text",
+   "group": 78,
+   "entry": 3,
+   "text_de": "Dies war eine Holzfällerhütte.",
+   "text_en": "This was a Woodcutter's Hut"
+  },
+  {
+   "what": "goods name: logs",
+   "group": 2,
+   "entry": 1,
+   "text_de": "Baumstämme",
+   "text_en": "Logs"
+  },
+  {
+   "what": "goods name: wood",
+   "group": 2,
+   "entry": 2,
+   "text_de": "Holz",
+   "text_en": "Wood"
+  },
+  {
+   "what": "AI ally message",
+   "group": 239,
+   "entry": 11,
+   "text_de": "Der Feind setzt unsere Holzfällerhütten in Flammen!",
+   "text_en": "The enemy is burning our woodcutters"
+  },
+  {
+   "what": "player feedback",
+   "group": 10,
+   "entry": 9,
+   "text_de": "Eure Holzfäller haben sich ihnen angeschlossen.",
+   "text_en": "Your woodsmen have joined them"
+  },
+  {
+   "what": "tutorial: build four woodcutter huts",
+   "group": 95,
+   "entry": 66,
+   "text_de": "Klickt mit der linken Maustaste auf das Hammer-Symbol. Klickt in der Gebäudeauswahl auf die Hütte des Holzfällers und baut vier Holzfällerhütten in der Nähe der Bäume. Klickt dann mit der rechten Maustaste, um den Bau abzuschließen.",
+   "text_en": "Left click on the Industry-Building category (hammer).  Click on the woodcutter's hut in the building selection scroll and build four woodcutter's huts close to the trees.  Finally, right click to stop building."
+  },
+  {
+   "what": "tutorial: peasants become woodcutters",
+   "group": 95,
+   "entry": 69,
+   "text_de": "Nun seht Ihr, dass vier Bauern an Eurem Lagerfeuer sich in Holzfäller verwandelt haben und nun Bäume fällen. Das Holz wird bald in Eurem Vorratslager auftauchen.",
+   "text_en": "Now you see that four of the peasants around your campfire have turned into woodcutters and are working cutting down trees. Wood will soon begin to arrive in your stockpile"
+  },
+  {
+   "what": "demo briefing",
+   "group": 189,
+   "entry": 11,
+   "text_de": "Beginnt damit, einige Holzfällerhütten zu errichten. Am effektivsten sind sie, wenn sie in der Nähe von Bäumen platziert werden. Errichtet dann Obstfarmen und Käsereien, um für genügend Nahrung zu sorgen. Danach könnt Ihr Euch auf die Waffenproduktion konzentrieren.",
+   "text_en": "Start by building a few woodcutter huts, placing them near trees will speed up wood production.  Next place apple & dairy farms to get food production up and running. Lastly concentrate on weapons production."
+  },
+  {
+   "what": "economy hint mission 1",
+   "group": 191,
+   "entry": 1,
+   "text_de": "Platziert ein paar Holzfällerhütten und Jägerstände, um Eure Nahrungs- und Holzvorräte aufzustocken. Baut als nächstes Käsereien, wenn Ihr Holz gesammelt habt. Darauf sollten Hopfenfarmen folgen und dann ein paar Brauereien und schließlich die zwei Schenken.",
+   "text_en": "Place a few woodcutter's huts and hunter's posts, to start building up your food and wood stocks.  Next start to place the dairy farms as you acquire wood.  Hops farms should follow and then a couple of breweries and finally the two Inns."
+  },
+  {
+   "what": "economy hint mission 3",
+   "group": 193,
+   "entry": 1,
+   "text_de": "Platziert ein paar Holzfällerhütten und Getreidefarmen und startet die Produktion, baut dann eine Mühle und ein oder zwei Bäckereien, um die Brotproduktion zu starten. Sobald regelmäßiger Nahrungsvorrat in Euer Lager fließt, müsst Ihr die Produktionskette schützen. Baut ein paar Bögen und errichtet dann eine Unterkunft, um Bogenschützen auszubilden. Diese werden Euch zu Hilfe eilen, wenn Hasen über Eure Ernte herfallen.",
+   "text_en": "Place some woodcutter's huts and a few wheat farms to get going and then build a mill and a bakery or two to start bread production.  Once you have a steady supply of food coming in you will need to protect the production chain.  Create some bows and then build a barracks to train a few archers, as these will help you should you experience problems with rabbits eating your crops."
+  }
+ ],
+ "gold": {
+  "goods": [
+   {
+    "rt": 1,
+    "good_en": "Logs",
+    "good_de": "Baumstämme",
+    "buy_game": 0,
+    "sell_game": 0,
+    "buy_liga": null,
+    "sell_liga": null,
+    "liga_key": null
+   },
+   {
+    "rt": 2,
+    "good_en": "Wood",
+    "good_de": "Holz",
+    "buy_game": 20,
+    "sell_game": 5,
+    "buy_liga": 15,
+    "sell_liga": null,
+    "liga_key": "Wood"
+   }
+  ],
+  "goods_source": "the goods the panel function names for UT_WOODCUTTER (spiel_034.txt), buildings_spec.json goods",
+  "source": "RenderingDefinedData +0x54754 DAT_BuyPricePerResource int[26] / RenderingDefinedData +0x547BC DAT_SalesPricePerResource int[25] [RT]; liga_ai.json resources[key from data/research/shc_wiki/goods_liga.json]",
+  "buildings": [
+   {
+    "name": "Woodcutter hut",
+    "gold_game": 0,
+    "gold_liga": 0,
+    "source": "DAT_BUILDING_COST[3] (exe); liga_ai.json buildings['Woodcutter hut'].cost (data/research/shc_wiki/buildings/woodcutter_hut.json)"
+   }
+  ]
+ }
+}

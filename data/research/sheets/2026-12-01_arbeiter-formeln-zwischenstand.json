@@ -1,0 +1,51 @@
+{
+ "out": "~/Documents/DD-Berichte/SAI/SAI_2026-12-01_arbeiter-formeln-zwischenstand.html",
+ "kennung": "SAI",
+ "bereich": "SamurAI",
+ "datum": "01.12.2026 18:50",
+ "titel": "Arbeiter aus dem Code – Zwischenstand: drei Formeln gelesen, der Rest braucht Helfer",
+ "aufgabe": "Daniel 01.12. 18:48: „Gut dann bitte alle aus dem code lesen und dann alle im spiel sehen. Deine vorschläge zur formel sind gut. Ja formeln bauen nachdem du alles im code gelesen hat und danach erst messen im spiel. Gib mir erstmal die 100% aus dem code gelsenen daten und formeln und dann entscheiden wir wie wir das im spiel am besten sehen“",
+ "speicher": "sai-arbeiter-formeln-2026-12-01",
+ "ergebnis": "Aus dem Code geholt sind 21 Arbeiter-Funktionen, 18 Gebäude- und Hilfsfunktionen: nach Abzug von Grafik und Ton rund 785 KB Spielcode (ohne Kommentarzeilen gezählt mit strip_decompiled.py). Drei Formeln, die für jeden Arbeiter gelten, sind von Hand gelesen (Punkt 1–3). Die 18 Arbeiter Zustand für Zustand vollständig zu lesen, schaffe ich allein nicht in guter Qualität – dafür schlage ich 5 Such-Helfer vor, deren Ergebnisse ich danach am Code nachprüfe.",
+ "projekt": "Selfaware-AI (Gold-Lauf Oase)",
+ "sitzung": "SAI",
+ "personen": "dfl",
+ "auftragsdatei": "Code: Selfaware-AI/data/research/worker_states/workers_logic.c, helpers_logic.c (ohne Grafik/Ton) · Grundspiel-Code mit Namen vom OpenSHC-Team",
+ "schlagwort": "zustaende",
+ "frage": {
+  "text": "Darf ich 5 Such-Helfer starten (sucher · Sonnet · max), die je 3–4 Arbeiter samt Gebäude Zustand für Zustand aus dem Code lesen (Bedeutung, Bedingung, nächster Zustand, Wartezeit in Takten, Ware rein/raus)? Ich prüfe jedes Ergebnis danach selbst am Code nach.",
+  "rat": "Ja – sonst dauert es mehrere Runden und wird ungenauer."
+ },
+ "punkte": [
+  {
+   "titel": "1. Ware je Gang (ComputeGoodsProduced 0x00530D70) – gelesen",
+   "hint": "Gilt für jeden Arbeiter.",
+   "html": "<p><b>Ware = Grundwert + ganzzahliger Teil von ((P − 100) × Grundwert + Rest) / 100</b>, der Rest wird zum nächsten Gang mitgenommen.</p><ul><li>P = Arbeitsleistung des Spielers aus dem Angstfaktor. Liegt P unter 101, rechnet das Spiel mit 100 – <b>gute Dinge senken nie die Ware je Gang</b>, sie geben stattdessen Pausen (Punkt 2).</li><li>Beispiel aus dem Kommentar im Code: Grundwert 1, P 150 → abwechselnd 1, 2, 1, 2 Stück.</li><li>Außerhalb des Einzelspiels (z. B. Eigenes Gefecht) kommen bei manchen Arbeitern +50 auf P („boost“, beim Holzfäller und Brauer an). Ob Burgenbau als Einzelspiel zählt, ist im Code der Spielart zu prüfen – nicht gelesen.</li></ul>",
+   "rat": ""
+  },
+  {
+   "titel": "2. Pausen (ConsiderHavingABreakNow 0x00530C40, SetRestingForUnit 0x00549B30) – gelesen",
+   "hint": "",
+   "html": "<ul><li>Pause nur, wenn P unter 100 liegt (gute Dinge) und der Arbeiter seit der letzten Abrechnung mehr als 100 Takte gearbeitet hat.</li><li><b>Pausenlänge = (100 − P) × gearbeitete Takte / 100</b>, minus angesparte Pause.</li><li>Er geht dafür zu einem zufälligen Gebäude mit gutem Angstfaktor (Garten, Maibaum …); gibt es keins, macht er keine Pause.</li><li>Gefragt wird beim Losgehen zum Gebäude und nach dem Abliefern.</li></ul><p>Mit bösen Dingen (P über 100) also: keine Pausen und mehr Ware je Gang.</p>",
+   "rat": ""
+  },
+  {
+   "titel": "3. Arbeitsleistung P aus dem Angstfaktor (updateFearFactorProductivity 0x00458EC0) – gelesen",
+   "hint": "",
+   "html": "<p>Im Code des Grundspiels: Angstfaktor −5 … −1 → P 150, 140, 130, 120, 110; 0 → 100; +1 … +5 → 90, 80, 70, 60, 50.</p><p>Eure Liga-Datei sagt 180, 164, 148, 132, 116, 100, 92, 84, 76, 68, 60. Der Rebalancer schreibt also andere Zahlen in genau diese Tabelle – welche wirklich gelten, lese ich aus dem laufenden Spiel (Speicher), nicht aus der Datei.</p>",
+   "rat": ""
+  },
+  {
+   "titel": "4. Laufen – noch nicht fertig gelesen",
+   "hint": "calculateUnitMovementSpeed 0x0052F7E0",
+   "html": "<p>Gelesen: Die Geschwindigkeit ist die des Arbeitertyps (aus einer Datentabelle), bergauf +1 bis +5, auf manchen Böden +2 bis +6. Noch nicht gefunden: die Stelle, die diese Zahl in Takte je Feld umrechnet. Bisher habe ich dafür nur die Messung vom Apfelbauern, 16 Takte je Feld (30.11., lauf10q/40o).</p>",
+   "rat": ""
+  },
+  {
+   "titel": "5. Vorschlag: so wird der Rest gelesen",
+   "hint": "Helfer nur mit deinem Ja.",
+   "html": "<pre>HELFER-VORSCHLAG\n5 × sucher · Sonnet · max · je 3–4 Arbeiter samt Gebäude Zustand für Zustand aus workers_logic.c / helpers_logic.c lesen\n</pre><ol><li>Holzfäller + Hütte, Bogenmacher, Lanzenmacher (+ Werkstätten)</li><li>Getreide-, Hopfen-, Apfelbauer (+ Farmen, Feldsuche)</li><li>Müller, Bäcker, Brauer, Wirt (+ Mühle, Bäckerei, Brauerei)</li><li>Steinmetz, Steinbrucharbeiter, Ochse, Eisenhauer, Eisenträger (+ Steinbruch, Mine, Ochsenkarren)</li><li>Schmied, Rüstungsschmied, freier Bauer + wer wann welcher Arbeiter wird (Reihenfolge)</li></ol><p>Jeder liefert je Zustand: Bedeutung, Bedingung, nächster Zustand, Wartezeit in Takten, Ware rein/raus – mit Zeilenangabe. Ich selbst: Laufen (Punkt 4) zu Ende lesen, jedes Helfer-Ergebnis am Code nachprüfen, dann die Formeln als Code mit Tests.</p>",
+   "rat": ""
+  }
+ ]
+}

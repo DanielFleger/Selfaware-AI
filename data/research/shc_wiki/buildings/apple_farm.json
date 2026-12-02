@@ -1,0 +1,105 @@
+{
+ "name": "Apple farm",
+ "_sources": {
+  "exe": "data/research/worker_states/data_dump.txt (DAT_BuildingDefinedData, DAT_UnitPropertiesDefinedData)",
+  "liga": "Stronghold Crusader Extreme Team-Liga/ucp/plugins/Mod-KI-Team-Liga-2.0.2/resources/balance/liga_ai.json",
+  "villagestudio": "VillageStudio/lib/gebaeude.json"
+ },
+ "code": {
+  "building_type": 32,
+  "building_type_name": "BT_APPLEFARM",
+  "aiv_number": 71,
+  "menu_mapper": "M_MAPPER_APPLEFARM",
+  "size_tiles": "10x10"
+ },
+ "cost": {
+  "order": [
+   "wood",
+   "stone",
+   "iron",
+   "pitch",
+   "gold"
+  ],
+  "game": [
+   5,
+   0,
+   0,
+   0,
+   0
+  ],
+  "liga": [
+   3,
+   0,
+   0,
+   0,
+   15
+  ],
+  "source": "DAT_BUILDING_COST[32] (exe); liga_ai.json buildings['Apple farm'].cost"
+ },
+ "health": {
+  "has_health": true,
+  "game": 100,
+  "liga": 100,
+  "source": "DAT_BuildingTypeHasHealth / DAT_BUILDING_HP[32] (exe); liga_ai.json health"
+ },
+ "population_provided": {
+  "game": 0,
+  "source": "DAT_BUILDING_NumberOfPopulationProvided[32]"
+ },
+ "employees": {
+  "game": 1,
+  "source": "DAT_EmployeeCountPerBuildingType[32] (exe, data_dump.txt:15); processBuildingIDsNeedPeasantsQueue 0x0040F9D0 (spiel_051.txt:1069-1160): 1 = one worker, quarry 3 masons, iron mine miner + iron fetcher, mill and water pot 3"
+ },
+ "workers": {
+  "unit_type": 13,
+  "names": [
+   "AppleFarmer"
+  ],
+  "unit_hp_game": 2500,
+  "unit_liga": {},
+  "source": "DAT_WorkerTypeForBuildingType[32], DAT_BASE_HP[13] (exe); liga_ai.json units"
+ },
+ "goods": [],
+ "menu_button": {
+  "menu_record": "0x005F8FC8",
+  "mapper": 72,
+  "mapper_name": "M_MAPPER_APPLEFARM",
+  "position": {
+   "x": 232,
+   "y": 490,
+   "uc_slot": 53,
+   "uc_label": "UC_BLD_FARM_APPLE"
+  },
+  "gdi": 19,
+  "picture": {
+   "gm1": "gm/icons_placeholders.gm1",
+   "picture_1based": 113,
+   "index": 112,
+   "extra_states": 1
+  },
+  "text_id": "0x1003B",
+  "tab_group": "40"
+ },
+ "pictures": [
+  {
+   "file": "apple_farm/ST32_Applefarm.png",
+   "what": "help / sketch picture",
+   "source": "gfx/ST32_Applefarm.tgx",
+   "w": 128,
+   "h": 128
+  }
+ ],
+ "anim_gm1": null,
+ "note": "The apple farmer's states and pictures come from the game code (UpdateAppleFarmer). How the apple trees ripen: the farm itself (UpdateAppleFarm @ 00416720, decompiled_town.c:687-731) has no growth code - each apple tree runs its own season cycle (UpdateAppleTree @ 004f26c0, data/research/funktionswissen/eingang/spiel_108.txt:983-1106, OpenSHC Ghidra export of the base game). Each tree update adds 1 to the tree's stageTracker; when it reaches the value for the next stage in TreeStageLevels row 15 (data_dump_trees.txt:6: 500, 300, 200, 1000, 40, 40), the tree moves on one stage and the tracker starts at 0 again; after stage 5 it starts over at 0 (UpdateAppleTree @ 004f26c0, data/research/funktionswissen/eingang/spiel_108.txt:994-1010). So the stages last 500 (0), 300 (1), 200 (2), 1000 (3), 40 (4) and 40 (5) tree updates - 2080 for one round. Only stage 3 has apples to pick: the farmer looks for the closest living apple tree in stage 3 (selectClosestTree @ 004f3610, spiel_090.txt:1081-1172) and checks the stage again when he arrives (decompiled_workers.c:7992-7993, 8003-8006); picking does not change the stage. Pictures: stage 0 and 6 use the tree's frame table as is, stage 1 + 25, stage 3 + 50, stages 2, 4 and 5 + 75 (UpdateAppleTree @ 004f26c0, data/research/funktionswissen/eingang/spiel_108.txt:1057-1096). A newly planted tree starts with a tracker of 0 to 31 (rng1 & 0x1f, placeAppleTree @ 004f3560, spiel_090.txt:1053-1078), so trees planted together drift up to 31 updates apart. A burning tree is set to stage 6 (lightUpTree @ 004f2280, spiel_090.txt:549-609); there it never ripens again and after more than 1200 further updates its tree state is set to 3 (UpdateAppleTree @ 004f26c0, data/research/funktionswissen/eingang/spiel_108.txt:1038-1044; tree state 3 means the next tree update removes the tree: updateTrees @ 004f3d60, data/research/funktionswissen/eingang/spiel_090.txt:1460-1461). One tree update per game tick: updateTrees runs every living tree once per tick (decompiled_tick.c:327, 519-631). Voice lines, panel texts and sounds: at each worker below.",
+ "production": [
+  {
+   "what": "goods per trip (from the code)",
+   "value": "base 3, +50 productivity outside game mode GM_SOLITARY",
+   "source": "ComputeGoodsProduced in UpdateAppleFarmer at decompiled_workers.c:8076 (formula: decompiled_helpers.c:4688-4715)"
+  }
+ ],
+ "liga_delivery": [],
+ "blocks": [],
+ "store_rts": [],
+ "stage": "B partly: worker states, animations and tree seasons from the code; lore read"
+}

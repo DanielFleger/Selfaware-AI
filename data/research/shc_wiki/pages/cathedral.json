@@ -1,0 +1,101 @@
+{
+ "_about": "All data of the SHC wiki page for this building in one file, written by tools/research/worker_knowledge_sheet.py from buildings/<building>.json (tools/research/building_record.py), worker_states_from_code.json, frames_by_state.json and workers/<worker>_lore.json. Every value carries its source next to it. Times: 'ticks' are game ticks, one worker 'call' is counted as one tick (see building.production); one worker call and one building update happen once per game tick, and the game runs 40 ticks per second at its default speed (decompiled_tick.c). Production rows with 'numbers' hold the values to compute with. A building in stage A has no researched workers yet.",
+ "building": {
+  "name": "Cathedral",
+  "_sources": {
+   "exe": "data/research/worker_states/data_dump.txt (DAT_BuildingDefinedData, DAT_UnitPropertiesDefinedData)",
+   "liga": "Stronghold Crusader Extreme Team-Liga/ucp/plugins/Mod-KI-Team-Liga-2.0.2/resources/balance/liga_ai.json",
+   "villagestudio": "VillageStudio/lib/gebaeude.json"
+  },
+  "code": {
+   "building_type": 38,
+   "building_type_name": "BT_CATHEDRAL",
+   "aiv_number": 83,
+   "menu_mapper": "M_MAPPER_CHURCH3",
+   "size_tiles": "13x13"
+  },
+  "cost": {
+   "order": [
+    "wood",
+    "stone",
+    "iron",
+    "pitch",
+    "gold"
+   ],
+   "game": [
+    0,
+    0,
+    0,
+    0,
+    1000
+   ],
+   "liga": [
+    0,
+    50,
+    0,
+    0,
+    500
+   ],
+   "source": "DAT_BUILDING_COST[38] (exe); liga_ai.json buildings['Cathedral'].cost"
+  },
+  "health": {
+   "has_health": true,
+   "game": 1200,
+   "liga": 2000,
+   "source": "DAT_BuildingTypeHasHealth / DAT_BUILDING_HP[38] (exe); liga_ai.json health"
+  },
+  "population_provided": {
+   "game": 0,
+   "source": "DAT_BUILDING_NumberOfPopulationProvided[38]"
+  },
+  "employees": {
+   "game": 1,
+   "source": "DAT_EmployeeCountPerBuildingType[38] (exe, data_dump.txt:15); processBuildingIDsNeedPeasantsQueue 0x0040F9D0 (spiel_051.txt:1069-1160): 1 = one worker, quarry 3 masons, iron mine miner + iron fetcher, mill and water pot 3"
+  },
+  "workers": {
+   "unit_type": 33,
+   "names": [],
+   "unit_hp_game": 2500,
+   "unit_liga": {},
+   "source": "DAT_WorkerTypeForBuildingType[38], DAT_BASE_HP[33] (exe); liga_ai.json units"
+  },
+  "goods": [],
+  "menu_button": {
+   "menu_record": "0x005F87A8",
+   "mapper": 97,
+   "mapper_name": "M_MAPPER_CHURCH3",
+   "position": {
+    "x": 213,
+    "y": 477,
+    "uc_slot": 88,
+    "uc_label": "UC_BLD_CHURCH_3"
+   },
+   "gdi": 89,
+   "picture": {
+    "gm1": "gm/icons_placeholders.gm1",
+    "picture_1based": 131,
+    "index": 130,
+    "extra_states": 1
+   },
+   "text_id": "0x10067",
+   "tab_group": "30"
+  },
+  "pictures": [
+   {
+    "file": "cathedral/map.png",
+    "what": "on the map",
+    "source": "gm/tile_churches.gm1 #0",
+    "w": 414,
+    "h": 390
+   }
+  ],
+  "anim_gm1": null,
+  "note": "The priest of this building works exactly like the one at the chapel (the same UpdatePriest, see the chapel); only the bell that rings when he comes home differs: SEID_CATHEDRAL_BELL (UpdatePriest @ 00566750, decompiled_town.c:2673-2687). The building itself has no building animation (renderAnimation 0); outside GM_SOLITARY it shows an animated owner flag (UpdateCathedral @ 004177e0, decompiled_town.c:1362, 1365-1375). Voice lines, panel texts and sounds: at each worker below.",
+  "production": [],
+  "liga_delivery": [],
+  "blocks": [],
+  "store_rts": [],
+  "stage": "B partly: the priest is described at the chapel (link in the worker row); lore read"
+ },
+ "workers": []
+}

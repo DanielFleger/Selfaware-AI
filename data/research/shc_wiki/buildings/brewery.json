@@ -1,0 +1,112 @@
+{
+ "name": "Brewery",
+ "_sources": {
+  "exe": "data/research/worker_states/data_dump.txt (DAT_BuildingDefinedData, DAT_UnitPropertiesDefinedData)",
+  "liga": "Stronghold Crusader Extreme Team-Liga/ucp/plugins/Mod-KI-Team-Liga-2.0.2/resources/balance/liga_ai.json",
+  "villagestudio": "VillageStudio/lib/gebaeude.json"
+ },
+ "code": {
+  "building_type": 18,
+  "building_type_name": "BT_BREWERY",
+  "aiv_number": 78,
+  "menu_mapper": "M_MAPPER_BREWER",
+  "size_tiles": "4x4"
+ },
+ "cost": {
+  "order": [
+   "wood",
+   "stone",
+   "iron",
+   "pitch",
+   "gold"
+  ],
+  "game": [
+   10,
+   0,
+   0,
+   0,
+   0
+  ],
+  "liga": [
+   16,
+   0,
+   0,
+   0,
+   0
+  ],
+  "source": "DAT_BUILDING_COST[18] (exe); liga_ai.json buildings['Brewery'].cost"
+ },
+ "health": {
+  "has_health": true,
+  "game": 300,
+  "liga": 200,
+  "source": "DAT_BuildingTypeHasHealth / DAT_BUILDING_HP[18] (exe); liga_ai.json health"
+ },
+ "population_provided": {
+  "game": 0,
+  "source": "DAT_BUILDING_NumberOfPopulationProvided[18]"
+ },
+ "employees": {
+  "game": 1,
+  "source": "DAT_EmployeeCountPerBuildingType[18] (exe, data_dump.txt:15); processBuildingIDsNeedPeasantsQueue 0x0040F9D0 (spiel_051.txt:1069-1160): 1 = one worker, quarry 3 masons, iron mine miner + iron fetcher, mill and water pot 3"
+ },
+ "workers": {
+  "unit_type": 17,
+  "names": [
+   "Brewer"
+  ],
+  "unit_hp_game": 2500,
+  "unit_liga": {},
+  "source": "DAT_WorkerTypeForBuildingType[18], DAT_BASE_HP[17] (exe); liga_ai.json units"
+ },
+ "goods": [],
+ "menu_button": {
+  "menu_record": "0x005F9298",
+  "mapper": 76,
+  "mapper_name": "M_MAPPER_BREWER",
+  "position": {
+   "x": 246,
+   "y": 486,
+   "uc_slot": 51,
+   "uc_label": "UC_BLD_BREWER"
+  },
+  "gdi": 16,
+  "picture": {
+   "gm1": "gm/icons_placeholders.gm1",
+   "picture_1based": 31,
+   "index": 30,
+   "extra_states": 1
+  },
+  "text_id": "0x10039",
+  "tab_group": "25"
+ },
+ "pictures": [
+  {
+   "file": "brewery/map.png",
+   "what": "on the map",
+   "source": "gm/tile_workshops.gm1 #992",
+   "w": 126,
+   "h": 165
+  },
+  {
+   "file": "brewery/ST18_Brewers_Workshop.png",
+   "what": "help / sketch picture",
+   "source": "gfx/ST18_Brewers_Workshop.tgx",
+   "w": 128,
+   "h": 128
+  }
+ ],
+ "anim_gm1": null,
+ "note": "The brewer's states and pictures come from the game code (UpdateBrewer). The brewery draws the brewing itself (UpdateBrewery @ 00414b60, decompiled_workers.c:1504-1772) - the pictures for it are shown below, at the worker's states. Voice lines, panel texts and sounds: at each worker below.",
+ "production": [
+  {
+   "what": "goods per trip (from the code)",
+   "value": "base 1, +50 productivity outside game mode GM_SOLITARY",
+   "source": "ComputeGoodsProduced in UpdateBrewer at decompiled_workers.c:9888 (formula: decompiled_helpers.c:4688-4715)"
+  }
+ ],
+ "liga_delivery": [],
+ "blocks": [],
+ "store_rts": [],
+ "stage": "B partly: brewer states and animations from UpdateBrewer; the brewery animation and lore read"
+}

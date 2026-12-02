@@ -1,0 +1,120 @@
+{
+ "name": "Ox tether",
+ "_sources": {
+  "exe": "data/research/worker_states/data_dump.txt (DAT_BuildingDefinedData, DAT_UnitPropertiesDefinedData)",
+  "liga": "Stronghold Crusader Extreme Team-Liga/ucp/plugins/Mod-KI-Team-Liga-2.0.2/resources/balance/liga_ai.json",
+  "villagestudio": "VillageStudio/lib/gebaeude.json"
+ },
+ "code": {
+  "building_type": 4,
+  "building_type_name": "BT_OXTETHER",
+  "aiv_number": 63,
+  "menu_mapper": "M_MAPPER_OXENBASE",
+  "size_tiles": "2x2"
+ },
+ "cost": {
+  "order": [
+   "wood",
+   "stone",
+   "iron",
+   "pitch",
+   "gold"
+  ],
+  "game": [
+   5,
+   0,
+   0,
+   0,
+   0
+  ],
+  "liga": [
+   5,
+   0,
+   0,
+   0,
+   0
+  ],
+  "source": "DAT_BUILDING_COST[4] (exe); liga_ai.json buildings['Ox tether'].cost"
+ },
+ "health": {
+  "has_health": true,
+  "game": 100,
+  "liga": 100,
+  "source": "DAT_BuildingTypeHasHealth / DAT_BUILDING_HP[4] (exe); liga_ai.json health"
+ },
+ "population_provided": {
+  "game": 0,
+  "source": "DAT_BUILDING_NumberOfPopulationProvided[4]"
+ },
+ "employees": {
+  "game": 1,
+  "source": "DAT_EmployeeCountPerBuildingType[4] (exe, data_dump.txt:15); processBuildingIDsNeedPeasantsQueue 0x0040F9D0 (spiel_051.txt:1069-1160): 1 = one worker, quarry 3 masons, iron mine miner + iron fetcher, mill and water pot 3"
+ },
+ "workers": {
+  "unit_type": 8,
+  "names": [
+   "QuarryWorker",
+   "QuarryOx"
+  ],
+  "unit_hp_game": 10000,
+  "unit_liga": {},
+  "source": "DAT_WorkerTypeForBuildingType[4], DAT_BASE_HP[8] (exe); liga_ai.json units"
+ },
+ "goods": [],
+ "menu_button": {
+  "menu_record": "0x005F83E8",
+  "mapper": 55,
+  "mapper_name": "M_MAPPER_OXENBASE",
+  "position": {
+   "x": 225,
+   "y": 483,
+   "uc_slot": 57,
+   "uc_label": "UC_BLD_OX_TETHER"
+  },
+  "gdi": 25,
+  "picture": {
+   "gm1": "gm/icons_placeholders.gm1",
+   "picture_1based": 43,
+   "index": 42,
+   "extra_states": 1
+  },
+  "text_id": "0x10032",
+  "tab_group": "20"
+ },
+ "pictures": [
+  {
+   "file": "ox_tether/map.png",
+   "what": "on the map",
+   "source": "gm/tile_buildings2.gm1 #354",
+   "w": 62,
+   "h": 59
+  },
+  {
+   "file": "ox_tether/ST04_Oxen_Base.png",
+   "what": "help / sketch picture",
+   "source": "gfx/ST04_Oxen_Base.tgx",
+   "w": 128,
+   "h": 128
+  }
+ ],
+ "anim_gm1": null,
+ "note": "The ox tether has a quarry worker (UpdateQuarryWorker) who carries stone from the quarry's pile to the tether and loads the ox, and an ox (UpdateOx) that takes the load to a stockpile; the tether spawns the ox itself (UpdateOxTether @ 0041ca00, decompiled_workers.c:1838-1940, see the ox below). Voice lines, panel texts and sounds: at each worker below.",
+ "production": [
+  {
+   "what": "goods per trip (from the code)",
+   "value": "base 8, +50 productivity outside game mode GM_SOLITARY",
+   "source": "ComputeGoodsProduced in UpdateQuarryWorker at decompiled_workers.c:6139 (formula: decompiled_helpers.c:4688-4715)"
+  }
+ ],
+ "liga_delivery": [
+  {
+   "resource": "Stone",
+   "function": "UpdateQuarryWorker",
+   "baseDelivery": 12,
+   "skirmishBonus": false
+  }
+ ],
+ "blocks": [],
+ "store_rts": [],
+ "stage": "B partly: quarry worker and ox states and animations from UpdateQuarryWorker, UpdateOx, UpdateOxTether; lore read"
+}

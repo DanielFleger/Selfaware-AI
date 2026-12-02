@@ -1,0 +1,121 @@
+{
+ "name": "Iron mine",
+ "_sources": {
+  "exe": "data/research/worker_states/data_dump.txt (DAT_BuildingDefinedData, DAT_UnitPropertiesDefinedData)",
+  "liga": "Stronghold Crusader Extreme Team-Liga/ucp/plugins/Mod-KI-Team-Liga-2.0.2/resources/balance/liga_ai.json",
+  "villagestudio": "VillageStudio/lib/gebaeude.json"
+ },
+ "code": {
+  "building_type": 5,
+  "building_type_name": "BT_IRONMINE",
+  "aiv_number": 64,
+  "menu_mapper": "M_MAPPER_IRON_MINE",
+  "size_tiles": "4x4"
+ },
+ "cost": {
+  "order": [
+   "wood",
+   "stone",
+   "iron",
+   "pitch",
+   "gold"
+  ],
+  "game": [
+   20,
+   0,
+   0,
+   0,
+   0
+  ],
+  "liga": [
+   20,
+   6,
+   0,
+   0,
+   0
+  ],
+  "source": "DAT_BUILDING_COST[5] (exe); liga_ai.json buildings['Iron mine'].cost"
+ },
+ "health": {
+  "has_health": true,
+  "game": 100,
+  "liga": 550,
+  "source": "DAT_BuildingTypeHasHealth / DAT_BUILDING_HP[5] (exe); liga_ai.json health"
+ },
+ "population_provided": {
+  "game": 0,
+  "source": "DAT_BUILDING_NumberOfPopulationProvided[5]"
+ },
+ "employees": {
+  "game": 2,
+  "source": "DAT_EmployeeCountPerBuildingType[5] (exe, data_dump.txt:15); processBuildingIDsNeedPeasantsQueue 0x0040F9D0 (spiel_051.txt:1069-1160): 1 = one worker, quarry 3 masons, iron mine miner + iron fetcher, mill and water pot 3"
+ },
+ "workers": {
+  "unit_type": 31,
+  "names": [
+   "IronMiner",
+   "IronMine",
+   "IronFetcher"
+  ],
+  "unit_hp_game": 2500,
+  "unit_liga": {},
+  "source": "DAT_WorkerTypeForBuildingType[5], DAT_BASE_HP[31] (exe); liga_ai.json units"
+ },
+ "goods": [],
+ "menu_button": {
+  "menu_record": "0x005F8438",
+  "mapper": 90,
+  "mapper_name": "M_MAPPER_IRON_MINE",
+  "position": {
+   "x": 268,
+   "y": 492,
+   "uc_slot": 71,
+   "uc_label": "UC_BLD_IRONMINE"
+  },
+  "gdi": 26,
+  "picture": {
+   "gm1": "gm/icons_placeholders.gm1",
+   "picture_1based": 47,
+   "index": 46,
+   "extra_states": 1
+  },
+  "text_id": "0x1002B",
+  "tab_group": "20"
+ },
+ "pictures": [
+  {
+   "file": "iron_mine/map.png",
+   "what": "on the map",
+   "source": "gm/tile_buildings2.gm1 #476",
+   "w": 126,
+   "h": 108
+  },
+  {
+   "file": "iron_mine/ST05_Iron_Mine.png",
+   "what": "help / sketch picture",
+   "source": "gfx/ST05_Iron_Mine.tgx",
+   "w": 128,
+   "h": 128
+  }
+ ],
+ "anim_gm1": null,
+ "note": "The mine's own rule (UpdateIronMine @ 0041cc70, decompiled_helpers.c:3015-3533): it works on every second building update (field28, lines 3043-3047) and runs four picture tracks that wait for each other; with no worker in workers[0] every track rests. Each time the pouring track ends, the mine adds 1 iron to its own store (addResourceToStockpile ..., RT_IRON, 1, 8, lines 3466-3474); the iron fetcher carries it to the stockpile. When the first track finishes state 5 or 6 and the mine holds 7 iron or more, it stays in state 6 instead of starting again (lines 3097-3107). The pile picture on the building follows the iron count (field29: none 0, 1 to 7 count + 0xa2, 8 or more 0xaa, lines 3505-3515). The four tracks are shown below at the miner (state 1). Voice lines, panel texts and sounds: at each worker below.",
+ "production": [
+  {
+   "what": "goods per trip (from the code)",
+   "value": "base 1, +50 productivity outside game mode GM_SOLITARY",
+   "source": "ComputeGoodsProduced in UpdateMinerIronFetcher at decompiled_workers.c:12432 (formula: decompiled_helpers.c:4688-4715)"
+  }
+ ],
+ "liga_delivery": [
+  {
+   "resource": "Iron",
+   "function": "UpdateMinerIronFetcher",
+   "baseDelivery": 2,
+   "skirmishBonus": false
+  }
+ ],
+ "blocks": [],
+ "store_rts": [],
+ "stage": "B: miner and fetcher states and animations from the code; mine production and building animation from UpdateIronMine; voice, panel texts, sounds read"
+}

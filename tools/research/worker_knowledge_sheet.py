@@ -12,6 +12,7 @@ import html
 import io
 import json
 import os
+import re
 import sys
 
 ORT = os.path.join("data", "research", "worker_states")
@@ -22,7 +23,7 @@ def esc(s):
 
 
 def table(head, rows):
-    h = "".join("<th>%s</th>" % esc(x) for x in head)
+    h = "".join("<th>%s</th>" % ui(x) for x in head)
     b = "".join("<tr>%s</tr>" % "".join("<td>%s</td>" % esc(c) for c in r) for r in rows)
     return (
         "<div style='overflow-x:auto'><table border='1' cellpadding='4' style='border-collapse:collapse;font-size:13px'><tr>%s</tr>%s</table></div>"
@@ -30,12 +31,965 @@ def table(head, rows):
     )
 
 
+def compact(nums):
+    """[768, 776, 784] -> '768-784 step 8' when evenly spaced, else the list."""
+    if len(nums) > 2 and len({b - a for a, b in zip(nums, nums[1:], strict=False)}) == 1:
+        return "%d-%d step %d" % (nums[0], nums[-1], nums[1] - nums[0])
+    return ", ".join(map(str, nums))
+
+
+def anim_rows(rows, prefix="w"):
+    """Animations of one worker (frames_by_state.json), one block per state (no wide table - Daniel 01.12.2026 20:18 "die tabelle
+    wird zu breit ... die animationen standardmaessig ausklappen"): heading, a player per facing (all 8 where the code turns the
+    worker), the full picture sheet folded, and where it is stored in the game."""
+    out, toc = [], []
+
+    def first_state(r):
+        # cards in the order of the state numbers (Daniel 01.12.2026 22:29 review: 108 stood between 8 and 10); named states last
+        n = r["states"][0]
+        return int(n) if n.isdigit() else 10**6
+
+    def short(r):
+        # contents entry: the spec's title, else the description up to its first explanation - never cut inside a word or bracket
+        if r.get("title"):
+            return r["title"]
+        t = re.split(r" \(|: |; |\. | - ", r["what"])[0]
+        return t + (" (uphill)" if "uphill" in r["key"] else "")
+
+    for r in sorted(rows, key=first_state):
+        bid = "%s-st-%s" % (prefix, r["key"])
+        toc.append((bid, "State %s" % ", ".join(r["states"]), short(r), 2))
+        # short head like the contents entry, the explanation below it (review 01.12.2026: a whole paragraph stood in the bold head)
+        st_en = "State %s" % ", ".join(r["states"])
+        head = "<div class='sthead' id='%s'><b>%s</b></div>%s" % (
+            bid,
+            heading(st_en, short(r), " · "),
+            "<p class='stwhat'>%s</p>" % esc(r["what"]) if r["what"] != short(r) else "",
+        )
+        if "pictures" not in r:
+            out.append(
+                "<div class='st'>%s<p><i>no picture of its own</i></p><p class='src'>code: %s</p></div>"
+                % (head, esc(r["source"]))
+            )
+            continue
+        seqs = r["sequences"]
+        tps = r.get("ticks_per_step")
+        steps = sum(len(q) for q in seqs)
+        # a building animation steps per building update, not per tick (checker 01.12.2026: "96 x 4 ticks" was wrong)
+        unit = "building updates" if r["gm1"].startswith("gm/anim_") else "ticks"
+        length = (
+            # "x 1 building update", not "x 1 building updates" (checker 02.12.2026)
+            "%d steps x %d %s = %d %s" % (steps, tps, unit[:-1] if tps == 1 else unit, steps * tps, unit)
+            if tps
+            else "one still picture"
+        )
+        if len(seqs) > 1:
+            length += " (%d variants: %s steps)" % (len(seqs), ", ".join(str(len(q)) for q in seqs))
+        # one player; the page-wide direction choice (speedbar) picks its sheet row (Daniel 01.12.2026 20:20: "global auswaehlen in
+        # welcher rotations richtung man das asset/die animation sehen will ... damit die tabelle nicht zu crowded ist")
+        players = (
+            "<figure><div class='anim' style='width:%dpx;height:%dpx;background-image:url(%s)' data-cw='%d' data-ch='%d' "
+            "data-facings='%d' data-seqs='%s' data-tps='%s' data-exp='%s'></div><figcaption>%s</figcaption></figure>"
+            % (
+                r["cell_w"],
+                r["cell_h"],
+                esc(r["strip"]),
+                r["cell_w"],
+                r["cell_h"],
+                r["facings"],
+                esc(json.dumps(seqs)),
+                tps or 0,
+                esc("%s/%s" % (prefix, r["key"])),
+                "<span class='dirlabel'>direction 0</span>"
+                if r["facings"] > 1
+                else "no direction (the code adds none)",
+            )
+        )
+        if r["kind"] == "set":
+            # still pictures shown side by side, no player
+            players = "<div class='stripbox'><img src='%s' alt='%s'></div>" % (
+                esc(r["strip"]),
+                esc(r["key"]),
+            )
+        # a set of still pictures is already shown whole - no second copy of the same sheet (review 01.12.2026)
+        sheet = (
+            ""
+            if r["kind"] == "set"
+            else (
+                "<details class='allpics'><summary>all single pictures (%d direction%s x %d)</summary>"
+                "<div class='stripbox'><img src='%s' alt='all pictures of %s' loading='lazy'></div></details>"
+                % (
+                    r["facings"],
+                    "s" if r["facings"] > 1 else "",
+                    len(r["pictures"]),
+                    esc(r["strip"]),
+                    esc(r["key"]),
+                )
+            )
+        )
+        extra = [r["formula"]]
+        for k in ("sound", "end_gfx"):
+            if k in r:
+                label = (
+                    "end picture (gfxNumber; picture index = value - 1)" if k == "end_gfx" else k
+                )
+                extra.append("%s: %s" % (label, r[k]))
+        if "tables" in r:
+            extra.append(
+                "table values: "
+                + " | ".join(
+                    "%s = %s" % (n, " ".join(map(str, v)))
+                    for n, v in zip(r["tables"], r["table_values"], strict=True)
+                )
+            )
+        rng = compact(r["pictures"])
+        if r["facings"] > 1:
+            rng += " (direction 0; direction d = index + d)"
+        # where it is stored stays visible; formulas, table values and code lines fold away (review 01.12.2026: number walls)
+        stored = (
+            "<p class='where'>Stored in the game: <b>%s</b>, picture index %s, of %d pictures in the file</p>"
+            "<details class='code'><summary>code details</summary><p class='where'>%s<br><span class='src'>code: %s &middot; %s</span>"
+            "</p></details>"
+            % (
+                esc(r["gm1"]),
+                esc(rng),
+                r["pictures_in_file"],
+                "<br>".join(esc(x) for x in extra),
+                esc(r["source"]),
+                esc(r.get("ticks_note", "")),
+            )
+        )
+        out.append(
+            "<div class='st'>%s<details class='ani' open><summary>animation &middot; %s</summary><div class='dirs'>%s</div>%s"
+            "</details>%s</div>" % (head, esc(length), players, sheet, stored)
+        )
+    return "<h3 id='%s-states'>%s</h3>%s" % (
+        prefix,
+        ui("States: animations (pictures from the game file)"),
+        "".join(out),
+    ), toc
+
+
+UI = "shc_wiki/ui"  # build-menu button pictures, relative to docs/research/
+BLD = "shc_wiki/buildings"  # building pictures, relative to docs/research/
+
+
+def _answers():
+    p = os.path.join(ORT, "open_points_answers.json")
+    return json.load(io.open(p, encoding="utf-8")) if os.path.exists(p) else {"open": [], "reports": {}}
+
+
+STATUS = {
+    "answered": ("answered", "beantwortet"),
+    "partly": ("partly answered", "teilweise beantwortet"),
+    "as coded": ("as coded", "so im Code"),
+    "open": ("still open", "weiter offen"),
+}
+
+
+def open_points_table(points):
+    """The 'open' list of worker_states_from_code.json with the answer found later (Daniel 02.12.2026 21:06)."""
+    ans = {a["point"]: a for a in _answers()["open"]}
+    rows = []
+    for o in points:
+        a = ans.get(o)
+        if a is None:
+            # every open point needs its own entry (status "open" if still open) - a missing or reworded entry would silently
+            # show "still open" (Daniel 02.12.2026 21:34: the movementSpeed point was answered but shown open)
+            raise SystemExit("open point without exact entry in open_points_answers.json: %r" % o)
+        st = STATUS.get(a["status"], (a["status"], a["status"])) if a else ("still open", "weiter offen")
+        rows.append([esc(o), ui(*st), ui(a["en"], a["de"]) if a else ""])
+    return rtable(["point", "status", "answer"], rows)
+
+
+def answers_box(report):
+    """Above a verbatim helper report: what became of its open points (open_points_answers.json)."""
+    items = _answers()["reports"].get(report, [])
+    if not items:
+        return ""
+    rows = [[esc(x["n"]), ui(*STATUS.get(x["status"], (x["status"], x["status"]))), ui(x["en"], x["de"])] for x in items]
+    return "<div class='openbox'><b>%s</b>%s</div>" % (
+        ui("The open points of this report, answered later", "Die offenen Punkte dieses Berichts, später beantwortet"),
+        rtable(["open point", "status", "answer"], rows),
+    )
+
+
+_VIDEOS = {}
+
+
+def building_videos():
+    """building type (str) -> {bik, mp4} from data/research/shc_wiki/building_videos.json (empty if the file is missing)."""
+    if not _VIDEOS:
+        p = os.path.join("data", "research", "shc_wiki", "building_videos.json")
+        if os.path.exists(p):
+            _VIDEOS.update(json.load(io.open(p, encoding="utf-8"))["by_building_type"])
+    return _VIDEOS
+
+
+def building_html(rec, bid, link=None):
+    """The building part on top (Daniel 01.12.2026 21:03: "oben Gebaeude - Aussehen - kosten - leben und eben alles programmtechnische
+    wie type goods aussehen der goods"), from data/research/shc_wiki/buildings/<slug>.json."""
+    figs = "".join(
+        "<figure><img src='%s/%s' alt='%s'><figcaption>%s<br><span class='src'>%s</span></figcaption></figure>"
+        % (BLD, esc(p["file"]), esc(p["what"]), esc(p["what"]), esc(p["source"]))
+        for p in rec["pictures"]
+        if p["what"] != "worker sketch picture"
+    )
+    btn = rec.get("menu_button") or {}
+    if btn.get("picture"):
+        idx = btn["picture"]["index"]
+        gm = os.path.basename(btn["picture"]["gm1"])[:-4]
+        figs += (
+            "<figure><img src='%s/%s_%d.png' alt='menu button'> <img src='%s/%s_%d.png' alt='menu button hover'>"
+            "<figcaption>build-menu button, normal and hover<br><span class='src'>%s #%d, #%d; menu group %s at x %s, y %s</span>"
+            "</figcaption></figure>"
+            % (
+                UI,
+                gm,
+                idx,
+                UI,
+                gm,
+                idx + 1,
+                btn["picture"]["gm1"],
+                idx,
+                idx + 1,
+                btn["tab_group"],
+                btn["position"]["x"],
+                btn["position"]["y"],
+            )
+        )
+    # the panel video the game plays when this building's panel opens (tools/research/building_videos.py, Daniel 02.12.2026 21:06)
+    vid = building_videos().get(str((rec.get("code") or {}).get("building_type")))
+    if vid and vid.get("mp4"):
+        figs += (
+            "<figure><video src='%s' controls loop muted playsinline preload='metadata'></video><figcaption>%s<br>"
+            "<span class='src'>binks/%s; DAT_BuildingBikArray[%s], MenuView_BuildingAndStatusMenu_Prepare @ 00446c00</span>"
+            "</figcaption></figure>"
+            % (
+                esc(vid["mp4"]),
+                ui("panel video - the game plays it when the building's panel opens",
+                   "Fenstervideo - das Spiel spielt es, wenn sich das Fenster des Gebäudes öffnet"),
+                esc(vid["bik"]),
+                (rec.get("code") or {}).get("building_type"),
+            )
+        )
+    figs += entrance_view(rec)
+    c, h, w = rec["cost"], rec["health"], rec["workers"]
+    # the same worker as at another building (priest: chapel; fireman: well) - one click jumps to him there instead of a
+    # second copy (Daniel 02.12.2026 08:25: "der verweis einfach besser sein man klickt drauf und kommt zum priester")
+    goto = ""
+    if link and not w["names"]:
+        goto = "<a class='wlink' href='#%s-worker'>%s</a> " % (
+            link["worker"].lower(),
+            ui(
+                "%s - see %s" % (link["worker"], link["at"].lower()),
+                "%s - siehe %s" % (worker_de(link["worker"]), german().names.get(link["at"]) or de_of(link["at"])),
+            ),
+        )
+
+    def cost_text(v):
+        # every resource with its number, also 0 - another balance may charge gold (Daniel 01.12.2026 21:19)
+        return ", ".join("%d %s" % (n, k) for n, k in zip(v, c["order"], strict=True))
+
+    def cost_text_de(v):
+        return ", ".join(
+            "%d %s" % (n, german().good(k)) for n, k in zip(v, c["order"], strict=True)
+        )
+
+    rows = [
+        [
+            "building type (code)",
+            esc("%s = %s" % (rec["code"]["building_type_name"], rec["code"]["building_type"])),
+        ],
+        [
+            "AIV number, build-menu mapper",
+            esc("%s, %s" % (rec["code"]["aiv_number"], rec["code"]["menu_mapper"])),
+        ],
+        [
+            "size",
+            esc(rec["code"]["size_tiles"] + " tiles")
+            + src("VillageStudio/lib/gebaeude.json (own project table, AIV number and size)"),
+        ],
+        [
+            "cost",
+            mv(
+                cost_text(c["game"]),
+                cost_text(c["liga"]) if c["liga"] else None,
+                "",
+                cost_text_de(c["game"]),
+                cost_text_de(c["liga"]) if c["liga"] else None,
+            )
+            + src(c["source"]),
+        ],
+        ["health", mv(h["game"], h["liga"]) + src(h["source"])],
+        [
+            "population provided",
+            esc(rec["population_provided"]["game"]) + src(rec["population_provided"]["source"]),
+        ],
+        [
+            "workers employed",
+            esc(rec["employees"]["game"]) + src(rec["employees"]["source"]),
+        ],
+        [
+            "worker",
+            goto
+            + ui(
+                "no worker (DAT_WorkerTypeForBuildingType = 0)"
+                if not w["unit_type"]
+                else "%s (unit type %s, %s hit points)"
+                % (
+                    ", ".join(w["names"]) or ("same worker" if goto else "worker not researched yet"),
+                    w["unit_type"],
+                    w["unit_hp_game"],
+                ),
+                # German from the game names of the workers (cr.tex), never translated by us
+                "kein Arbeiter (DAT_WorkerTypeForBuildingType = 0)"
+                if not w["unit_type"]
+                else "%s (Einheitentyp %s, %s Lebenspunkte)"
+                % (
+                    ", ".join(german().workers.get(n) or german().text(n) or n for n in w["names"])
+                    or ("derselbe Arbeiter" if goto else "Arbeiter noch nicht erforscht"),
+                    w["unit_type"],
+                    w["unit_hp_game"],
+                ),
+            )
+            + "<br>extra values of the balance: "
+            + mv("none", liga_values(w["unit_liga"]) if w["unit_liga"] else None, "", "keine")
+            + src(w["source"]),
+        ],
+        # where the entrance is and how it moves (Daniel 02.12.2026 08:27) - one rule for all buildings, explained once
+        [
+            "entrance",
+            "<a href='#entrances'>%s</a>"
+            % ui("a tile of the ring around the building; moves on along the ring when that tile is blocked - see building entrances"),
+        ],
+    ]
+    for g in rec["goods"]:
+        rows.append(["goods: " + esc(g["good"]), esc("%s - %s" % (g["rt"], g["role"]))])
+    # production at a glance - what goes in and out, how long (review 01.12.2026 for people and an AI)
+    prod = ""
+    if rec.get("production") or rec.get("liga_delivery"):
+        prod_rows = [[esc(p["what"]), esc(p["value"]) + src(p["source"])] for p in rec.get("production", [])]
+        # the Liga's own goods per trip, shown by the page-wide balance switch (checker 02.12.2026: only the base game was shown)
+        for d in rec.get("liga_delivery", []):
+            bonus = {
+                None: ("bonus rule as in the base game (rows above)", "Zuschlag wie im Grundspiel (Zeilen darüber)"),
+                True: ("+50 bonus outside GM_SOLITARY", "+50 Zuschlag außerhalb GM_SOLITARY"),
+                False: ("no +50 bonus in any game mode", "kein +50 Zuschlag in keinem Spielmodus"),
+            }[d["skirmishBonus"]]
+            base = d["baseDelivery"]
+            liga_en = "Team-Liga: %s%s" % ("base %d, " % base if base is not None else "", bonus[0])
+            liga_de = "Team-Liga: %s%s" % ("Grundmenge %d, " % base if base is not None else "", bonus[1])
+            prod_rows.append(
+                [
+                    ui("goods per trip (%s) with the balance switch" % d["resource"], "Waren je Gang (%s) mit dem Balance-Umschalter" % d["resource"]),
+                    mv("base game: as in the rows above", liga_en, game_de="Grundspiel: wie in den Zeilen darüber", liga_de=liga_de)
+                    + src(
+                        "rebalancer 1.1.3 writes liga_ai.json resources.%s into %s at runtime (ucp/modules/rebalancer-1.1.3.zip init.lua:122-142, "
+                        "455-474, 878-915; data/research/shc_wiki/liga_delivery_map.json)" % (d["resource"], d["function"])
+                    ),
+                ]
+            )
+        prod = "<h4 id='%s-prod'>%s</h4>%s" % (bid, ui("Production at a glance"), rtable(["what", "value"], prod_rows))
+    # extra blocks of a building (marketplace: the market prices of all goods, from goods.json)
+    for blk in rec.get("blocks", []):
+        if blk == "prices":
+            gd = json.load(
+                io.open(
+                    os.path.join("data", "research", "shc_wiki", "goods.json"), encoding="utf-8"
+                )
+            )
+            prod += "<h4 id='%s-prices'>%s</h4>%s%s" % (
+                bid,
+                ui("Market prices (switch: Balance above)"),
+                rtable(
+                    ["good", "buy (5 pieces)", "sell (5 pieces)"],
+                    [
+                        [
+                            ui(g["name_en"], g["name_de"]),
+                            mv(g["buy_game"], g["buy_liga"]),
+                            mv(g["sell_game"], g["sell_liga"])
+                            if g["sell_game"] is not None
+                            else "-",
+                        ]
+                        for g in gd["goods"]
+                    ],
+                ),
+                src(gd["_source"]),
+            )
+    if "storage" in rec.get("blocks", []):
+        gd = json.load(
+            io.open(os.path.join("data", "research", "shc_wiki", "goods.json"), encoding="utf-8")
+        )
+        rows_s = [g for g in gd["goods"] if g["rt"] in rec.get("store_rts", [])]
+        prod += "<h4 id='%s-storage'>%s</h4>%s%s" % (
+            bid,
+            ui("What one storage place holds"),
+            rtable(
+                ["good", "pieces per place"],
+                [[ui(g["name_en"], g["name_de"]), str(g["storage_limit"])] for g in rows_s],
+            ),
+            src(
+                "DAT_StorageLimitResourceTypeArray (data_dump.txt:16) via goods.json; buildingHasSpaceForResource 0x0040BE70: a place "
+                "that already holds a good takes no other good"
+            ),
+        )
+    # what is not known or not in the game - its own box instead of a wall of text in the table
+    open_box = (
+        "<div class='openbox'><b>%s</b><p>%s</p></div>" % (ui("Notes from the code", "Aus dem Code"), esc(rec["note"]))
+        if rec.get("note")
+        else ""
+    )
+    return "<h3 id='%s'>%s</h3><div class='dirs bld'>%s</div>%s%s%s" % (
+        bid,
+        heading("Building", rec["name"]),
+        figs,
+        prod,
+        rtable(["what", "value (switch: Balance above)"], rows),
+        open_box,
+    )
+
+
+def liga_values(d):
+    """Balance values as 'name: key value, ...' instead of raw JSON (review 01.12.2026)."""
+
+    def flat(v):
+        if isinstance(v, dict):
+            return ", ".join("%s %s" % (k, flat(x)) for k, x in v.items())
+        return str(v)
+
+    return "; ".join("%s: %s" % (k, flat(v)) for k, v in d.items())
+
+
+# ring tile tables per building edge length (setupBuildingEntrancesOffset @ 0040ba10, decompiled_entrance.c:78-162): size -> field
+RING_FIELDS = {1: "field193_0x8da8", 2: "field198_0x8dcc", 3: "field199_0x8e0c", 4: "field200_0x8e6c", 5: "field201_0x8eec",
+               6: "field202_0x8f8c", 7: "field203_0x904c", 8: "field204_0x912c", 9: "field205_0x922c", 10: "field206_0x934c",
+               11: "field207_0x948c", 12: "field208_0x95ec", 13: "field209_0x976c"}
+
+
+def ring_tiles(size):
+    """The ring around a size x size building in the game's search order: (dx, dy) from the building corner; 4 x size tiles
+    (DAT_BuildingAccessibleTilesCount, data_dump.txt:194). The jump table after the table read only shifts by the 4th argument,
+    which is 0 in the entrance search (bytes at 0x0040bb7e-0x0040bbab, read 02.12.2026)."""
+    name = RING_FIELDS.get(size)
+    if not name:
+        return []
+    for line in io.open(os.path.join(ORT, "data_dump.txt"), encoding="utf-8"):
+        if ".%s @" % name in line:
+            v = [int(x) for x in line.split(" : ", 1)[1].split()]
+            return [(v[i], v[i + 1]) for i in range(0, 2 * 4 * size, 2)]
+    return []
+
+
+def entrance_view(rec):
+    """Iso sketch of the building and its ring: 1 = entrance without rotation, 2, 3 ... = the next tiles the game tries when the
+    tile before is blocked (Daniel 02.12.2026 19:13: "wo der eingang ist und in welcher reihenfolge wenn dieser nicht
+    zugaenglich ist")."""
+    m = re.match(r"(\d+)x(\d+)", rec["code"].get("size_tiles") or "")
+    if not m or m.group(1) != m.group(2):
+        return ""
+    n = int(m.group(1))
+    ring = ring_tiles(n)
+    if not ring:
+        return ""
+    # start tile: (rotation + 4) / 2 * size, no rotation (15) -> 2 * size; ox tether always 9 (decompiled_entrance.c:2-44)
+    start = 9 if rec["code"]["building_type_name"] == "BT_OXTETHER" else 2 * n
+    order = {ring[(start + k) % len(ring)]: k + 1 for k in range(len(ring))}
+    # tile width: readable numbers for small huts (48 px), the 13 x 13 cathedral still fits in about 360 px
+    w = max(18, min(48, 360 // (n + 2)))
+    h = w // 2
+
+    def poly(x, y):
+        cx, cy = (x - y) * w / 2, (x + y) * h / 2
+        return "%.1f,%.1f %.1f,%.1f %.1f,%.1f %.1f,%.1f" % (cx, cy - h / 2, cx + w / 2, cy, cx, cy + h / 2, cx - w / 2, cy)
+
+    parts = []
+    for x in range(n):
+        for y in range(n):
+            parts.append("<polygon points='%s' fill='#b9b0a0' stroke='#8a8070' stroke-width='0.5'/>" % poly(x, y))
+    for (x, y), k in order.items():
+        fill = "#3a9a3a" if k == 1 else ("#e8d48a" if k <= 4 else "#f4f0e6")
+        parts.append("<polygon points='%s' fill='%s' stroke='#777' stroke-width='0.5'/>" % (poly(x, y), fill))
+        cx, cy = (x - y) * w / 2, (x + y) * h / 2
+        parts.append(
+            "<text x='%.1f' y='%.1f' font-size='%d' text-anchor='middle' dominant-baseline='central'%s>%d</text>"
+            % (cx, cy, max(6, h - 3), " fill='#fff' font-weight='bold'" if k == 1 else "", k)
+        )
+    minx, maxx = (-1 - n) * w / 2 - w / 2, (n + 1) * w / 2 + w / 2
+    miny, maxy = -h, (2 * n) * h / 2 + h
+    svg = "<svg class='entr' viewBox='%.0f %.0f %.0f %.0f' width='%.0f'>%s</svg>" % (
+        minx, miny, maxx - minx, maxy - miny, maxx - minx, "".join(parts))
+    return "<figure>%s<figcaption><a href='#entrances'>%s</a></figcaption></figure>" % (
+        svg,
+        ui("entrance view: 1 = entrance (green), 2, 3 ... = next tile when the one before is blocked; worker N takes the Nth free tile"),
+    )
+
+
+def entrances():
+    """data/research/shc_wiki/entrances.json: the entrance rule (list of sentences) and per worker the states in which he leaves
+    the map when his entrance cannot be reached."""
+    return json.load(io.open(os.path.join("data", "research", "shc_wiki", "entrances.json"), encoding="utf-8"))
+
+
+def src(text):
+    return "<br><span class='src'>%s</span>" % esc(text)
+
+
+def mv(game, liga, label="", game_de=None, liga_de=None):
+    """A value that follows the page-wide balance switch (Daniel 01.12.2026 21:19: "einen globalen umschalter fuer mods ... spaeter
+    nicht nur liga sondern auch ascension"); a mod without its own value shows the game value. Both languages stacked like ui()."""
+    liga = game if liga is None else liga
+    game_de = game if game_de is None else game_de
+    liga_de = (game_de if liga == game else liga) if liga_de is None else liga_de
+    return (
+        "%s<span class='mv' data-game='%s' data-liga='%s' data-game-de='%s' data-liga-de='%s'><span class='lt2'>"
+        "<span class='en'>%s</span><span class='de'>%s</span></span></span>"
+        % (
+            label if label and liga != game else "",
+            esc(game),
+            esc(liga),
+            esc(game_de),
+            esc(liga_de),
+            esc(game),
+            esc(game_de),
+        )
+    )
+
+
+def rtable(head, rows):
+    """Like table(), but the cells are ready HTML."""
+    h = "".join("<th>%s</th>" % ui(x) for x in head)
+    b = "".join("<tr>%s</tr>" % "".join("<td>%s</td>" % c for c in r) for r in rows)
+    return (
+        "<div style='overflow-x:auto'><table border='1' cellpadding='4' style='border-collapse:collapse;font-size:13px'>"
+        "<tr>%s</tr>%s</table></div>" % (h, b)
+    )
+
+
+def audio(path, lang=""):
+    if not path:
+        return "<i>file missing in the game</i>"
+    return (
+        "<span class='aud'>%s<audio controls preload='none' src='%s'></audio> <span class='src'>%s</span></span>"
+        % (
+            "<b>%s</b> " % lang if lang else "",
+            esc(path),
+            esc(os.path.basename(path)),
+        )
+    )
+
+
+_GERMAN = []
+
+
+def german():
+    """The one German layer of the page (tools/research/wiki_de.py, words in data/research/shc_wiki/de.json)."""
+    if not _GERMAN:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        from wiki_de import German
+
+        _GERMAN.append(German())
+    return _GERMAN[0]
+
+
+def de_of(en):
+    """German of one of our texts, the English where none is known (and noted as missing)."""
+    de = german().text(en)
+    if de is None:
+        german().missing.append(en)
+        return en
+    return de
+
+
+def worker_de(name):
+    """German name of a worker key: the occupation from cr.tex (group 88), else the German layer's text."""
+    return german().workers.get(name) or de_of(name)
+
+
+def heading(label, rest, sep=": "):
+    """'Building: Woodcutter hut' as ONE two-language span - two spans side by side left a gap after the shorter word."""
+    return ui(label + sep + rest, de_of(label) + sep + de_of(rest))
+
+
+def ui(en, de=None):
+    """Both languages stacked in the same place, only the chosen one visible - the page never moves when the language changes
+    (Daniel 01.12.2026 21:59: "die seite sollte niemals springen nur weil man die sprache umstellt")."""
+    if de is None:
+        de = german().text(en)
+        if de is None:
+            german().missing.append(en)
+            de = en
+    return "<span class='lt2'><span class='en'>%s</span><span class='de'>%s</span></span>" % (
+        esc(en),
+        esc(de),
+    )
+
+
+def both(en, de):
+    """Game text in the page-wide language: English install text and the German text of the Liga install (nothing translated by us)."""
+    return ui(en, de)
+
+
+def lang_audio(en_path, de_path):
+    """The recording of the chosen language only."""
+    return "<span class='only-en'>%s</span><span class='only-de'>%s</span>" % (
+        audio(en_path),
+        audio(de_path),
+    )
+
+
+def panel_cell(v):
+    """One panel entry of lore JSON: the game text, or how the code picks it (worker_lore.py panel())."""
+    out = ""
+    for c in v.get("conds", []):
+        out += "%s %s<br>" % (
+            ui("if", "wenn") + src("%s (spiel_034.txt:%d)" % (c["if"], c["line"])),
+            panel_cell(c["then"]),
+        )
+        out += ui("otherwise:", "sonst:") + " "
+    if "cases" in v:
+        out += ui("by", "nach") + src("%s (spiel_034.txt:%d)" % (v["by"], v["line"]))
+        out += "<br>".join("%s: %s" % (esc(k), panel_cell(x)) for k, x in v["cases"].items())
+        out += "<br>" + ui("other values:", "andere Werte:") + " " + panel_cell(v["else"])
+        return out
+    if "entry" in v:
+        out += both(v["text_en"], v["text_de"])
+    elif "expr" in v:
+        out += ui("computed by the code", "vom Code berechnet") + src(
+            "; ".join(v.get("pre", []) + ["return " + v["expr"]])
+        )
+    if v.get("rt"):
+        out += src("resource: %s" % v["rt"])
+    if v.get("line") and "expr" not in v:
+        out += src("spiel_034.txt:%d" % v["line"])
+    return out
+
+
+def lore_html(lo, prefix):
+    """Everything around the worker (data/research/shc_wiki/workers/<worker>_lore.json, tools/research/worker_lore.py) as blocks
+    with ids for the contents list - Daniel 01.12.2026 21:06/21:07/21:19. Texts: English game text (English install) and the German
+    game text of the Liga install; nothing translated by us. Blocks without content are left out (events, game texts)."""
+    blocks, toc = [], []
+
+    def add(key, title, html):
+        bid = "%s-%s" % (prefix, key)
+        blocks.append("<h3 id='%s'>%s</h3>%s" % (bid, ui(title), html))
+        toc.append((bid, title, "", 1))
+
+    n = lo["names"]
+    a, z = n["first_range"]
+    has_surname = bool(n["surnames_en"])
+    add(
+        "names",
+        "Names",
+        "<p>Occupation shown: %s</p><p>%s</p>"
+        "<p><b>First names (%d):</b> %s</p>%s<p class='src'>%s</p>%s"
+        % (
+            both(n["occupation_en"], n["occupation_de"]),
+            ui(
+                "Gets one of the first names %d-%d and always one surname." % (a, z),
+                "Bekommt einen der Vornamen %d-%d und immer einen Nachnamen." % (a, z),
+            )
+            if has_surname
+            else ui(
+                "Gets one of the names %d-%d and no surname." % (a, z),
+                "Bekommt einen der Namen %d-%d und keinen Nachnamen." % (a, z),
+            ),
+            len(n["first_names_en"]),
+            both(", ".join(n["first_names_en"]), ", ".join(n["first_names_de"])),
+            "<p><b>%s (%d):</b> %s</p>"
+            % (
+                ui("Surnames", "Nachnamen"),
+                len(n["surnames_en"]),
+                both(", ".join(n["surnames_en"]), ", ".join(n["surnames_de"])),
+            )
+            if has_surname
+            else "",
+            ui(
+                "Lists as in the game, names that appear twice included.",
+                "Listen wie im Spiel, doppelte Namen eingeschlossen.",
+            ),
+            src(n["source"]),
+        ),
+    )
+    voice = lo["own_voice_lines"]
+    add(
+        "voice",
+        "Voice lines",
+        (
+            rtable(
+                ["id", "text (game)", "sound", "when"],
+                [
+                    [
+                        str(v["id"]),
+                        both(v["text_en"], v["text_de"]),
+                        lang_audio(v["audio_en"], v["audio"]),
+                        (ui(v["when"], v["when_de"]) if v.get("when_de") else ui(v["when"]))
+                        + src("%s - %s" % (v["speech_file"], v["source"])),
+                    ]
+                    for v in voice
+                ],
+            )
+            if voice
+            else "<p>%s</p>"
+            % ui(
+                "No line of its own - getWorkerBlockingStateIfStuck has no case for this unit type.",
+                "Kein eigener Spruch - getWorkerBlockingStateIfStuck hat keinen Fall für diesen Einheitentyp.",
+            )
+        )
+        + src(lo["voice_rule"]),
+    )
+
+    def state_label(k):
+        if k == "dying":
+            return ui("dying", "stirbt")
+        if k == "other":
+            return ui("every other state", "jeder andere Zustand")
+        return esc(k)
+
+    add(
+        "panel",
+        "Panel text per state",
+        rtable(
+            ["state", "text in the worker panel (game)"],
+            [[state_label(k), panel_cell(v)] for k, v in lo["panel_texts"].items()],
+        )
+        + src(lo["panel_source"]),
+    )
+    sounds = lo["sounds"]
+
+    def sound_when(x):
+        if "where" not in x:  # hand-made entry (Woodcutter)
+            return ui(x["when"])
+        st = x.get("states") or []
+        if not st:
+            return ui("building or helper code", "Gebäude- oder Hilfscode") + src(x["where"])
+        en = ("states " if len(st) > 1 else "state ") + ", ".join(st)
+        de = ("Zustände " if len(st) > 1 else "Zustand ") + ", ".join(st)
+        return ui(en.replace("death", "death"), de.replace("death", "Tod")) + src(x["where"])
+
+    add(
+        "sounds",
+        "Sounds",
+        rtable(
+            ["sound", "when", "files (fx/)"],
+            [
+                [
+                    esc("%s (%d)" % (x["fx"], x["id"])),
+                    sound_when(x),
+                    "".join(audio(a) for a in x["audio"] if a)
+                    + (
+                        "<i>missing in the game: %s</i>" % esc(", ".join(x["missing"]))
+                        if x["missing"]
+                        else ""
+                    ),
+                ]
+                for x in sounds
+            ],
+        )
+        if sounds
+        else "<p>%s</p>"
+        % ui(
+            "No FX_ call in the update functions read for this worker.",
+            "Kein FX_-Aufruf in den gelesenen Update-Funktionen dieses Arbeiters.",
+        ),
+    )
+    ev = ""
+    for e in lo["events"]:
+        # an event that is only a voice line shows its text once, with the recording (doubled before - review 01.12.2026 22:29)
+        own_text = not (e.get("line") and e["line"]["text_de"] == e["text_de"])
+        ev += "<div class='st'><b>%s</b>%s" % (
+            esc(e["name"]),
+            "<p>%s</p>" % both(e.get("text_en", ""), e["text_de"]) if own_text else "",
+        )
+        if e.get("editor_name_de"):
+            ev += "<p>Scenario editor name: %s</p>" % both(
+                e.get("editor_name_en", ""), e["editor_name_de"]
+            )
+        if e.get("audio"):
+            ev += lang_audio(e.get("audio_en"), e["audio"])
+        if e.get("line"):
+            ev += "<p>%s</p>%s" % (
+                both(e["line"]["text_en"], e["line"]["text_de"]),
+                lang_audio(e["line"]["audio_en"], e["line"]["audio"]),
+            )
+        ev += src(e.get("code", "")) + "</div>"
+    if ev:
+        add("events", "Events", ev)
+    g = lo["gold"]
+    rows = []
+    for x in g["goods"]:
+        if not (x["buy_game"] or x["sell_game"] or x["buy_liga"] or x["sell_liga"]):
+            continue  # a good without a price (logs, animal skins) - nothing to do with gold
+        rows.append(
+            [ui("buy 5 " + x["good_en"].lower(), "5 " + x["good_de"] + " kaufen"), mv(x["buy_game"], x["buy_liga"])]
+        )
+        rows.append(
+            [ui("sell 5 " + x["good_en"].lower(), "5 " + x["good_de"] + " verkaufen"), mv(x["sell_game"], x["sell_liga"])]
+        )
+    for b in g["buildings"]:
+        rows.append(
+            [
+                ui("build: %s" % b["name"], "bauen: %s" % (german().text(b["name"]) or b["name"])),
+                mv(b["gold_game"], b["gold_liga"]) + src(b["source"]),
+            ]
+        )
+    if rows:
+        add(
+            "gold",
+            "Gold",
+            rtable(["what", "gold (switch: Balance above)"], rows)
+            + src(g["source"] + "; goods: " + g["goods_source"]),
+        )
+    if lo["game_texts"]:
+        add(
+            "texts",
+            "Game texts",
+            rtable(
+                ["what", "text (game)", "cr.tex group / entry"],
+                [
+                    [
+                        esc(x["what"]),
+                        both(x["text_en"], x["text_de"]),
+                        "%d / %d" % (x["group"], x["entry"]),
+                    ]
+                    for x in lo["game_texts"]
+                ],
+            ),
+        )
+    return "".join(blocks), toc
+
+
+def write_ai_file(rec, workers, frames):
+    """data/research/shc_wiki/pages/<building>.json: building, all its workers with states, animations and lore in one file;
+    returns the link relative to docs/research/ (where the page lies)."""
+    slug = os.path.basename(rec.get("_file", "")) or rec["name"].lower().replace(" ", "_") + ".json"
+    parts = []
+    for name, w in workers:
+        lp = os.path.join("data", "research", "shc_wiki", "workers", "%s_lore.json" % name.lower())
+        parts.append(
+            {
+                "name": name,
+                "worker": w,
+                "animations": [
+                    dict(
+                        a,
+                        step_unit="building updates"
+                        if a.get("gm1", "").startswith("gm/anim_")
+                        else "ticks",
+                    )
+                    for a in (frames.get(name) or [])
+                ],
+                "lore": json.load(io.open(lp, encoding="utf-8")) if os.path.exists(lp) else None,
+            }
+        )
+    out = {
+        "_about": "All data of the SHC wiki page for this building in one file, written by tools/research/worker_knowledge_sheet.py "
+        "from buildings/<building>.json (tools/research/building_record.py), worker_states_from_code.json, frames_by_state.json and "
+        "workers/<worker>_lore.json. Every value carries its source next to it. Times: 'ticks' are game ticks, one worker 'call' is "
+        "counted as one tick (see building.production); one worker call and one building update happen once per game tick, and the game "
+        "runs 40 ticks per second at its default speed (decompiled_tick.c). "
+        "Production rows with 'numbers' hold the values to compute with. A building in stage A has no researched workers yet.",
+        "building": {k: v for k, v in rec.items() if k != "_file"},
+        "workers": parts,
+    }
+    d = os.path.join("data", "research", "shc_wiki", "pages")
+    os.makedirs(d, exist_ok=True)
+    io.open(os.path.join(d, slug), "w", encoding="utf-8").write(
+        json.dumps(out, ensure_ascii=False, indent=1)
+    )
+    return "../../data/research/shc_wiki/pages/" + slug
+
+
+def worker_part(name, w, prefix, rec, frames):
+    """One worker inside a building section: sketch, field table, states table, animations, lore - returns (html, toc)."""
+    toc = []
+    meta = [[k, w[k]] for k in w if k not in ("states", "order_note")]
+    # the worker's German name from the occupations (cr.tex group 88), not the building of the same spelling
+    body = "<h3 id='%s-worker'>%s</h3>" % (prefix, ui("Worker: " + name, de_of("Worker") + ": " + worker_de(name)))
+    if rec:
+        body += "".join(
+            "<figure class='bld'><img src='%s/%s' alt='worker sketch'><figcaption><span class='src'>%s</span>"
+            "</figcaption></figure>" % (BLD, esc(p["file"]), esc(p["source"]))
+            for p in rec["pictures"]
+            if p["what"] == "worker sketch picture"
+        )
+    body += table(["field", "value"], meta)
+    toc.append((prefix + "-worker", "Worker", name))
+    if "states" in w:
+        body += table(
+            ["state", "what the worker does, timers, next states (from the code)"],
+            [[s, t] for s, t in w["states"].items()],
+        )
+        gone = entrances()["workers"].get(name)
+        if gone:
+            body += "<p class='note'><a href='#entrances'>%s</a>: %s</p>" % (
+                ui("Entrance not reachable"),
+                esc(gone),
+            )
+        if w.get("order_note"):
+            body += "<p class='note'>%s</p>" % esc(w["order_note"])
+    if name in frames:
+        html_a, toc_a = anim_rows(frames[name], prefix)
+        body += html_a
+        toc += [(prefix + "-states", "States", "", 1)] + toc_a
+    lpath = os.path.join("data", "research", "shc_wiki", "workers", "%s_lore.json" % name.lower())
+    if os.path.exists(lpath):
+        html_l, toc_l = lore_html(json.load(io.open(lpath, encoding="utf-8")), prefix)
+        body += html_l
+        toc += toc_l
+    return body, toc
+
+
+def with_toc(body, toc):
+    """Content left, a sticky, nested table of contents on the right that stays with this building / unit (Daniel 01.12.2026
+    21:02, 21:19: "verschachtelte contents ... gerade bei den states, gehts ja um den Woodcutter")."""
+    items = []
+    for entry in toc:
+        i, t, d = entry[:3]
+        level = entry[3] if len(entry) > 3 else 0
+        items.append(
+            "<li class='l%d'><a href='#%s'><b>%s</b>%s%s</a></li>"
+            % (
+                level,
+                i,
+                esc(t),
+                "<span class='td'>" if level >= 2 else " ",
+                (ui(d, worker_de(d)) if t == "Worker" else esc(d)) + ("</span>" if level >= 2 else ""),
+            )
+        )
+    return (
+        "<div class='wl'><div class='wm'>%s</div><aside class='toc'><b>%s</b><ul>%s</ul></aside></div>"
+        % (body, ui("Contents"), "".join(items))
+    )
+
+
 def main(out, stamp):
     st = json.load(io.open(os.path.join(ORT, "worker_states_from_code.json"), encoding="utf-8"))
     ex = json.load(io.open(os.path.join(ORT, "exe_data.json"), encoding="utf-8"))
     formulas = io.open(os.path.join(ORT, "shared_formulas.md"), encoding="utf-8").read()
+    fpath = os.path.join(ORT, "frames_by_state.json")
+    frames = json.load(io.open(fpath, encoding="utf-8")) if os.path.exists(fpath) else {}
 
     points = []
+    # 0 where the game keeps its graphics (data/research/shc_wiki/graphics_locations.json)
+    gl = json.load(
+        io.open(
+            os.path.join("data", "research", "shc_wiki", "graphics_locations.json"),
+            encoding="utf-8",
+        )
+    )
+    points.append(
+        {
+            "titel": "0. Where the game keeps its graphics",
+            "hint": "data/research/shc_wiki/graphics_locations.json - " + gl["_about"],
+            "html": table(
+                ["what", "where", "how it was found"],
+                [[r["what"], r["where"], r["how"]] for r in gl["rows"]],
+            ),
+            "rat": "",
+        }
+    )
     # 1 shared formulas (verbatim file, it is English already)
     points.append(
         {
@@ -46,15 +1000,82 @@ def main(out, stamp):
             "rat": "",
         }
     )
-    # 2 one block per worker
-    for name, w in st["workers"].items():
-        meta = [[k, w[k]] for k in w if k not in ("states",)]
-        body = table(["field", "value"], meta)
-        if "states" in w:
-            body += table(
-                ["state", "what the worker does, timers, next states (from the code)"],
-                [[s, t] for s, t in w["states"].items()],
+    # 2 one section per building in build-menu order (Daniel 01.12.2026 23:16: "ja mache direkt alle gebaeude nacheinander"):
+    # building on top, then each of its workers (Gebaeude -> Arbeiter -> Zustaende); workers without a building follow after
+    bdir = os.path.join("data", "research", "shc_wiki", "buildings")
+    spec = json.load(
+        io.open(
+            os.path.join("data", "research", "shc_wiki", "buildings_spec.json"), encoding="utf-8"
+        )
+    )
+    records = {}
+    for f in sorted(os.listdir(bdir)) if os.path.isdir(bdir) else []:
+        rec = json.load(io.open(os.path.join(bdir, f), encoding="utf-8"))
+        rec["_file"] = f
+        records[rec["name"]] = rec
+    order = spec.get("order") or sorted(records)
+    used = set()
+    pages = {}
+    # building entrances: one section for every building, linked from each building's 'entrance' row (Daniel 02.12.2026 08:34)
+    points.append(
+        {
+            "titel": "2. Building entrances (all buildings)",
+            "hint": "shc_wiki/entrances.json + decompiled_entrance.c + removal_sites.json",
+            "html": "<h3 id='entrances'>%s</h3><ul>%s</ul>"
+            % (ui("Building entrances"), "".join("<li>%s</li>" % esc(t) for t in entrances()["rule"])),
+            "rat": "",
+        }
+    )
+    for bname in order:
+        rec = records.get(bname)
+        if not rec:
+            continue
+        ws = [n for n in rec["workers"]["names"] if n in st["workers"]]
+        # the woodcutter keeps its anchors (prefix = first worker), a building without researched worker gets its own
+        slug = re.sub(r"[^a-z0-9]+", "_", bname.lower())
+        # a worker shown at a second building (priest: chapel, church, cathedral; fireman: well, water pot - Daniel 02.12.2026:
+        # "Cathedral hat ja einen priester") gets anchors of that building, so no id appears twice on the page
+        prefix = ws[0].lower() if ws and ws[0] not in used else slug
+        toc = []
+        body = building_html(rec, prefix + "-building", spec["buildings"].get(bname, {}).get("worker_link"))
+        toc.append((prefix + "-building", "Building", rec["name"]))
+        if rec.get("production") or rec.get("liga_delivery"):
+            toc.append((prefix + "-building-prod", "Production at a glance", "", 1))
+        for n in ws:
+            wprefix = n.lower() if n not in used else "%s-%s" % (slug, n.lower())
+            used.add(n)
+            b, t = worker_part(n, st["workers"][n], wprefix, rec, frames)
+            body += b
+            toc += t
+        page_file = write_ai_file(rec, [(n, st["workers"][n]) for n in ws], frames)
+        body = (
+            "<p class='src'>%s <a href='%s'>%s</a></p>"
+            % (
+                ui("All data of this page as one file (for an AI):"),
+                esc(page_file),
+                esc(os.path.basename(page_file)),
             )
+            + body
+        )
+        if len(toc) > 2:
+            body = with_toc(body, toc)
+        title = "2. %s" % ("%s - %s" % (bname, ", ".join(ws)) if ws else bname)
+        pages[rec["code"]["menu_mapper"]] = title
+        points.append(
+            {
+                "titel": title,
+                "hint": "buildings/%s + worker_states_from_code.json" % rec["_file"]
+                + (" + frames_by_state.json (pictures)" if any(n in frames for n in ws) else ""),
+                "html": body,
+                "rat": "",
+            }
+        )
+    for name, w in st["workers"].items():
+        if name in used:
+            continue
+        body, toc = worker_part(name, w, name.lower(), None, frames)
+        if len(toc) > 2:
+            body = with_toc(body, toc)
         points.append(
             {
                 "titel": "2. %s" % name,
@@ -63,6 +1084,22 @@ def main(out, stamp):
                 "rat": "",
             }
         )
+    # the build-menu buttons lead to these sections (written here, so the menu and the page never disagree)
+    io.open(
+        os.path.join("data", "research", "shc_wiki", "pages.json"), "w", encoding="utf-8"
+    ).write(
+        json.dumps(
+            dict(
+                {
+                    "_about": "Which build-menu button leads to which wiki section - written by worker_knowledge_sheet.py from the "
+                    "building records (buildings_spec.json order). Buttons without an entry show 'page not built yet'."
+                },
+                **pages,
+            ),
+            ensure_ascii=False,
+            indent=1,
+        )
+    )
     # 3 data from the game file and the Liga
     for key, val in ex.items():
         if key.startswith("_"):
@@ -97,8 +1134,8 @@ def main(out, stamp):
     points.append(
         {
             "titel": "4. Open points",
-            "hint": "worker_states_from_code.json 'open' (some closed later in exe_data.json)",
-            "html": "<ul>%s</ul>" % "".join("<li>%s</li>" % esc(o) for o in st.get("open", [])),
+            "hint": "worker_states_from_code.json 'open', answered later: data/research/worker_states/open_points_answers.json",
+            "html": open_points_table(st.get("open", [])),
             "rat": "",
         }
     )
@@ -111,7 +1148,7 @@ def main(out, stamp):
                 "titel": "5. Full report: %s" % f[:-3],
                 "hint": "data/research/worker_states/%s (code reading with line references, spot-checked)"
                 % f,
-                "html": "<pre style='white-space:pre-wrap;font-size:12px'>%s</pre>" % esc(text),
+                "html": answers_box(f[:-3]) + "<pre style='white-space:pre-wrap;font-size:12px'>%s</pre>" % esc(text),
                 "rat": "",
             }
         )
@@ -130,11 +1167,11 @@ def main(out, stamp):
     )
 
     sheet = {
-        "out": "~/Documents/DD-Berichte/SAI/SAI_2026-12-01_worker-knowledge-v3.html",
+        "out": "~/Documents/DD-Berichte/SAI/SAI_2026-12-01_worker-knowledge-v5.html",
         "kennung": "SAI",
         "bereich": "SamurAI",
         "datum": stamp,
-        "titel": "Worker knowledge: every worker, every state, every time - Stronghold Crusader (Team-Liga)",
+        "titel": "Stronghold Crusader Wiki (mostly everything)",
         "aufgabe": 'Daniel 01.12.2026 19:29: "erstmal zeigst du mir das wissensblatt mit allen arbeitern allen status allen zeiten allem was wir wissen in englisch danke ich will nicht dass das wissen jemals vergessen/verloren wird"',
         "speicher": "sai-worker-knowledge-2026-12-01",
         "ergebnis": "Complete state machine of every production worker read from the game code (OpenSHC-named decompile, 88 functions identical in the Liga exe), every time and amount from the game file (729 data fields identical in the Liga exe), the Liga's runtime changes (rebalancer + liga_ai.json + UCP options), and the checks against measurements (apple farmer 30.11.2026: picking 72 vs 75 measured, idle 396 vs 395, 16 ticks per tile). Formulas as code: crates/samurai-kern/src/worker_model.rs (6 tests).",
@@ -153,10 +1190,102 @@ def main(out, stamp):
     print(out, "points", len(points))
 
 
+# Plays every open animation: steps through its strip in the game's table order, one step per (ticks per step / ticks per second).
+# The ticks-per-second box is a viewer setting (time: playback only, not a game value); 20 is just a start value.
+PLAYER_JS = """<script>
+(function () {
+  var box = document.getElementById('tps');
+  var anims = [].slice.call(document.querySelectorAll('.anim')).map(function (el) {
+    var seqs = JSON.parse(el.getAttribute('data-seqs'));
+    return { el: el, cw: +el.getAttribute('data-cw'), tps: +el.getAttribute('data-tps'),
+             ch: +el.getAttribute('data-ch'), facings: +el.getAttribute('data-facings'),
+             label: el.parentNode.querySelector('.dirlabel'),
+             seq: [].concat.apply([], seqs), i: 0, acc: 0 };
+  });
+  var dirBox = document.getElementById('dir');
+  var dir = 0;
+  try { dir = +(localStorage.getItem('workerWikiDir') || 0); } catch (e) { dir = 0; }
+  dirBox.value = String(dir);
+  // 8 rows: the facing itself; 4 rows: the game uses facing / 2 (hops farmer: decompiled_workers.c:7580, 7642)
+  function row(a) { return a.facings > 1 ? Math.floor(dir * a.facings / 8) : 0; }
+  function show(a) { a.el.style.backgroundPosition = (-a.seq[a.i] * a.cw) + 'px ' + (-row(a) * a.ch) + 'px'; }
+  dirBox.onchange = function () {
+    dir = +dirBox.value;
+    try { localStorage.setItem('workerWikiDir', String(dir)); } catch (e) { /* the page works without it */ }
+    anims.forEach(function (a) { if (a.label) a.label.textContent = 'direction ' + dir; show(a); });
+  };
+  anims.forEach(function (a) { if (a.label) a.label.textContent = 'direction ' + dir; });
+  function setAll(open) {
+    [].forEach.call(document.querySelectorAll('details.ani'), function (d) { d.open = open; });
+  }
+  document.getElementById('openall').onclick = function () { setAll(true); };
+  document.getElementById('closeall').onclick = function () { setAll(false); };
+  anims.forEach(show);
+  var last = null;
+  function frame(t) {
+    var dt = last === null ? 0 : (t - last) / 1000;
+    last = t;
+    var perSecond = Math.max(1, +box.value || 1);
+    anims.forEach(function (a) {
+      if (!a.tps || a.seq.length < 2 || !a.el.closest('details').open) return;
+      a.acc += dt * perSecond;
+      while (a.acc >= a.tps) { a.acc -= a.tps; a.i = (a.i + 1) % a.seq.length; }
+      show(a);
+    });
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+  // page-wide balance switch: every value with a mod variant follows it; remembered per viewer
+  var modBox = document.getElementById('mod');
+  var mod = 'game';
+  try { mod = localStorage.getItem('shcWikiMod') || 'game'; } catch (e) { mod = 'game'; }
+  function applyMod() {
+    [].forEach.call(document.querySelectorAll('.mv'), function (el) {
+      el.querySelector('.en').textContent = el.getAttribute('data-' + mod);
+      el.querySelector('.de').textContent = el.getAttribute('data-' + mod + '-de') || el.getAttribute('data-' + mod);
+    });
+  }
+  modBox.value = mod;
+  modBox.onchange = function () {
+    mod = modBox.value;
+    try { localStorage.setItem('shcWikiMod', mod); } catch (e) { /* works without it */ }
+    applyMod();
+  };
+  applyMod();
+  // page-wide language of the game texts (flags); remembered per viewer
+  var lang = 'en';
+  try { lang = localStorage.getItem('shcWikiLang') || 'en'; } catch (e) { lang = 'en'; }
+  function applyLang() {
+    document.body.classList.toggle('lang-de', lang === 'de');
+    [].forEach.call(document.querySelectorAll('.flag'), function (f) { f.classList.toggle('on', f.getAttribute('data-lang') === lang); });
+  }
+  [].forEach.call(document.querySelectorAll('.flag'), function (f) {
+    f.onclick = function () {
+      lang = f.getAttribute('data-lang');
+      try { localStorage.setItem('shcWikiLang', lang); } catch (e) { /* works without it */ }
+      applyLang();
+    };
+  });
+  applyLang();
+})();
+</script>"""
+
+
 def render_page(sheet_json, out_html):
     """Plain English knowledge page (no plan/decision boxes - Daniel 01.12.2026 19:33: "das ist eigentlich nur wichtig fuer plaene in dem
     fall ist es ja wissen ... ins handbuch bzw. in die wissendatenbank"): title, sources, table of contents, one section per point."""
     d = json.load(io.open(sheet_json, encoding="utf-8"))
+    # the sticky build-menu navigation on top (tools/research/wiki_nav.py, Daniel 01.12.2026 20:34)
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from wiki_nav import nav_html
+    from wiki_viewer import viewer
+
+    vw_css, vw_html, vw_js = viewer()
+
+    sections = {p["titel"]: "s%d" % i for i, p in enumerate(d["punkte"])}
+    nav_css, nav_body, nav_js = nav_html(
+        os.path.join(os.path.dirname(os.path.abspath(out_html)), "shc_wiki", "ui"), sections
+    )
     toc = "".join(
         "<li><a href='#s%d'>%s</a></li>" % (i, esc(p["titel"])) for i, p in enumerate(d["punkte"])
     )
@@ -165,14 +1294,101 @@ def render_page(sheet_json, out_html):
         % (i, esc(p["titel"]), esc(p["hint"]), p["html"])
         for i, p in enumerate(d["punkte"])
     )
-    page = (
-        "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
-        "<title>Worker knowledge</title><style>body{font-family:Segoe UI,Arial,sans-serif;max-width:1200px;margin:0 auto;padding:16px;"
+    # built from separate pieces: one %-format over strings joined with + only formats the last piece (bug 01.12.2026 20:5x:
+    # "100%%" stayed literal in the CSS once the nav CSS was joined in)
+    style = (
+        "body{font-family:Segoe UI,Arial,sans-serif;max-width:1200px;margin:0 auto;padding:16px;"
         "background:#fff;color:#111}h1{font-size:22px}h2{font-size:17px;margin-top:28px;border-bottom:1px solid #ccc}.src{color:#555;font-size:12px}"
-        "table td,table th{vertical-align:top;text-align:left}pre{background:#f6f6f6;padding:8px}</style></head><body>"
-        "<h1>%s</h1><p><b>SAI</b> &middot; %s &middot; built by tools/research/worker_knowledge_sheet.py from data/research/worker_states/</p>"
-        "<p>%s</p><p class='src'>Request: %s</p><h2>Contents</h2><ol>%s</ol>%s</body></html>"
-        % (esc(d["titel"]), esc(d["datum"]), esc(d["ergebnis"]), esc(d["aufgabe"]), toc, secs)
+        "table td,table th{vertical-align:top;text-align:left}pre{background:#f6f6f6;padding:8px}"
+        "summary{cursor:pointer;color:#0645ad}summary:hover{text-decoration:underline}"
+        ".anim{background-repeat:no-repeat;border:1px solid #ddd;image-rendering:pixelated}"
+        ".st{border:1px solid #ccc;border-radius:6px;padding:8px 10px;margin:10px 0}.sthead{margin-bottom:4px}"
+        ".dirs{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.dirs figure{margin:0;text-align:center;font-size:11px;color:#555}"
+        ".where{font-size:13px;margin:6px 0 0}.allpics{margin:4px 0}"
+        ".stripbox{max-width:100%;overflow-x:auto;border:1px solid #eee}.stripbox img{display:block}"
+        "#top{position:fixed;left:0;right:0;bottom:0;z-index:5;background:#1b1712}"
+        ".note{font-size:12px;color:#555}.stwhat{margin:2px 0 4px;font-size:13px}details.code summary{font-size:12px;color:#555}"
+        ".openbox{border:1px solid #c9a227;background:#fff8e1;border-radius:6px;padding:6px 10px;margin:10px 0;font-size:13px}"
+        ".lt2{display:inline-grid}.lt2>span{grid-area:1/1}body:not(.lang-de) .lt2>.de,body.lang-de .lt2>.en{visibility:hidden}"
+        "#pops{width:min(640px,calc(100vw - 32px));box-sizing:border-box}"
+        ".srow{display:grid;grid-template-columns:150px 1fr;align-items:center;gap:8px;margin:5px 0}.sl{font-weight:600}"
+        "#pops{position:fixed;right:16px;bottom:240px;z-index:7;display:flex;flex-direction:column;gap:8px;max-width:640px}"
+        ".pop{display:none;position:relative;background:#f4ead2;color:#2b1a0c;"
+        "border:3px ridge #8a6a3a;border-radius:6px;padding:10px 14px;font-size:13px;box-shadow:0 4px 18px #0008}.pop.open{display:block}"
+        ".pop label{display:block;margin:6px 0}.popx{position:absolute;right:8px;top:4px;cursor:pointer;font-weight:bold}"
+        "#speedbar{color:#e8dcc0;padding:6px 16px;font-size:13px;text-align:center}#speedbar input,#speedbar select{background:#fff}"
+        "section{scroll-margin-top:12px}.sthead,h3{scroll-margin-top:12px}"
+        ".wl{display:flex;gap:16px;align-items:flex-start}.wm{flex:1;min-width:0}"
+        ".toc{position:sticky;top:8px;width:230px;flex:0 0 230px;max-height:calc(100vh - 300px);overflow:auto;font-size:12px;"
+        "border:1px solid #ccc;border-radius:6px;padding:6px 8px;background:#fafafa}.toc ul{list-style:none;margin:4px 0;padding:0}"
+        "body.lang-de .only-en,body:not(.lang-de) .only-de{display:none}.flag{cursor:pointer;border:2px solid transparent;"
+        "border-radius:3px;vertical-align:middle;margin:0 2px}.flag{opacity:.35;transition:opacity .1s}.flag:hover{opacity:.8;filter:brightness(1.25)}.flag.on{opacity:1;border-color:#2b1a0c;box-shadow:0 0 0 2px #e0b040}"
+        ".toc li.l1{margin-left:10px}.toc li.l2{margin-left:22px;font-size:11px}.toc .td{display:block;font-weight:normal}"
+        ".aud{display:inline-flex;align-items:center;gap:4px;margin:2px 8px 2px 0}.aud audio{height:28px}"
+        ".toc li{margin:2px 0}.toc a{text-decoration:none;color:#0645ad;display:block}.toc a:hover{background:#eef}"
+        # a figure as wide as its picture, the next one flows to its right or into the next row - a fixed max width let the
+        # cathedral picture spill over the menu buttons (Daniel 02.12.2026 08:2x: "zu gross und verdraengt ... mach es fliessend")
+        ".wlink{font-weight:bold}.wlink::before{content:'→ '}.bld{align-items:flex-end;gap:12px 18px}.bld figure{max-width:none;flex:0 0 auto}"
+        ".bld figcaption{max-width:260px;margin:0 auto}.bld img{image-rendering:pixelated;max-width:100%}"
+        "@media (max-width:900px){.wl{display:block}.toc{position:static;width:auto}}" + nav_css
+    )
+    options = "".join("<option value='%d'>%d</option>" % (i, i) for i in range(8))
+    speedbar = (
+        "<div id='settings' class='pop'><div class='popx' data-close='settings'>&#10005;</div><b>Settings</b>"
+        "<div class='srow'><span class='sl'>Language:</span><span>"
+        "<svg class='flag' data-lang='en' width='24' height='16' viewBox='0 0 60 40'><title>English</title><rect width='60' height='40' fill='#012169'/><path d='M0 0L60 40M60 0L0 40' stroke='#fff' stroke-width='8'/><path d='M0 0L60 40M60 0L0 40' stroke='#C8102E' stroke-width='3'/><path d='M30 0V40M0 20H60' stroke='#fff' stroke-width='12'/><path d='M30 0V40M0 20H60' stroke='#C8102E' stroke-width='7'/></svg><svg class='flag' data-lang='de' width='24' height='16' viewBox='0 0 5 3'><title>Deutsch</title><rect width='5' height='1' fill='#000'/><rect y='1' width='5' height='1' fill='#D00'/><rect y='2' width='5' height='1' fill='#FFCE00'/></svg></span></div>"
+        "<div class='srow'><span class='sl'>Balance:</span><select id='mod'><option value='game'>Base game (exe)</option>"
+        "<option value='liga'>Team-Liga 2.0.2 (liga_ai.json)</option></select></div>"
+        "<div class='srow'><span class='sl'>Animation playback:</span><span><input id='tps' type='number' min='1' max='200' value='20' "
+        "style='width:60px'> <span class='st2'>game ticks per second</span></span></div>"
+        "<div class='srow'><span class='sl'>Direction:</span><span><select id='dir'>"
+        + options
+        + "</select> <span class='st2'>(0-7)</span></span></div>"
+        "<div class='srow'><span class='sl' data-de='Spielordner:'>Game folder:</span><span><input id='gamedir' type='text' "
+        "style='width:100%;box-sizing:border-box' title='Where the game is installed - used by the picture viewer to show and open "
+        "the game files'></span></div>"
+        "<div class='srow'><span class='sl'>Animations:</span><span><button type='button' id='openall'>Expand all animations</button> "
+        "<button type='button' id='closeall'>Collapse all animations</button></span></div>"
+        "<p class='src'><span class='st2'>Playback speed is a viewer setting - the game itself runs 40 ticks per second at its default speed (20 to 90 with + / - in the base game, determineGameTicksToPerform; 10 to 1000 in the Team-Liga, UCP option o_gamespeed); frame order and ticks per picture come from the game code.</span></p></div>"
+    )
+    head = (
+        "<h1>%s</h1><p><b>SAI</b> &middot; %s &middot; built by tools/research/worker_knowledge_sheet.py from "
+        "data/research/worker_states/</p><p>%s</p><p class='src'>Request: %s</p><h2>Contents</h2><ol>%s</ol>"
+        % (esc(d["titel"]), esc(d["datum"]), esc(d["ergebnis"]), esc(d["aufgabe"]), toc)
+    )
+    g = german()
+    head, secs = g.page(head), g.page(secs)
+    # Faenger (review 01.12.2026: "Production at a glance" stood English on the German page while the check said 0): a stacked pair
+    # whose German equals the English is a gap too, unless the text needs no German (code names, file paths)
+    for en_t, de_t in re.findall(
+        r"<span class='en'>([^<]*)</span><span class='de'>([^<]*)</span>", head + secs
+    ):
+        if (
+            en_t == de_t
+            and re.search("[A-Za-z]{3}", en_t)
+            and g.text(html.unescape(en_t)) != html.unescape(en_t)
+        ):
+            g.missing.append(html.unescape(en_t) + "  [German = English]")
+    print("German: %d texts of ours still only in English" % len(g.missing))
+    io.open(
+        os.path.join("data", "research", "shc_wiki", "de_missing.json"), "w", encoding="utf-8"
+    ).write(json.dumps(sorted(set(g.missing)), ensure_ascii=False, indent=0))
+    page = (
+        "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,"
+        "initial-scale=1'><title>Stronghold Crusader Wiki</title><style>"
+        + style
+        + vw_css
+        + "</style></head><body><div id='top'>"
+        + speedbar
+        + nav_body
+        + "</div>"
+        + head
+        + secs
+        + vw_html
+        + PLAYER_JS
+        + nav_js
+        + vw_js
+        + "</body></html>"
     )
     io.open(out_html, "w", encoding="utf-8").write(page)
     print(out_html, len(page))

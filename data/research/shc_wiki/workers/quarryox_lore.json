@@ -1,0 +1,120 @@
+{
+ "worker": "QuarryOx",
+ "_source": "tools/research/worker_lore.py from data/research/shc_wiki/lore_spec.json (cr.tex = German text of this install)",
+ "names": {
+  "first_names_en": [
+   "Old Beefy",
+   "Big Jim",
+   "Churchill",
+   "Tiny"
+  ],
+  "surnames_en": [],
+  "occupation_en": "Quarry Ox",
+  "first_names_de": [
+   "Alter Bulle",
+   "Dicker Jockel",
+   "Bummelchen",
+   "Paulchen"
+  ],
+  "surnames_de": [],
+  "occupation_de": "Arbeitsochse",
+  "first_range": [
+   85,
+   88
+  ],
+  "source": "assignNameToUnit 0x0052EED0 (spiel_028.txt:961-997, reconstructed export) lines 979-981; no surname; RenderStatusMenu_Chimp: TEXT_CHIMP_NAMES[unitType]"
+ },
+ "own_voice_lines": [],
+ "voice_rule": "No voice line: clicking this unit shows no comment and plays no speech - RenderStatusMenu_Chimp 0x00447A50 skips unit types 0x38, 0x37, 0x33 (cow), 0x3E, 0x34 (hunting dog), 9 (ox), 0x2B, 0x43, 0x42, 0x41, 0x23, 0x36, 0x40 (funktionswissen/eingang/rest_062.txt:798-803)",
+ "panel_texts": {
+  "dying": {
+   "entry": 12,
+   "text_de": "Liegt im Sterben",
+   "text_en": "Dying"
+  },
+  "1": {
+   "entry": 10,
+   "text_de": "Bringt Güter ins Lager",
+   "text_en": "Taking goods to store"
+  },
+  "2": {
+   "entry": 1,
+   "text_de": "Wartet",
+   "text_en": "Waiting"
+  },
+  "3": {
+   "entry": 5,
+   "text_de": "Geht zur Arbeit",
+   "text_en": "Going to workplace"
+  },
+  "4": {
+   "entry": 40,
+   "text_de": "Frisst Gras",
+   "text_en": "Eating grass"
+  },
+  "106": {
+   "entry": 115,
+   "text_de": "Kämpft",
+   "text_en": "Fighting"
+  },
+  "other": {
+   "entry": 0,
+   "text_de": "(Unit actions) -",
+   "text_en": "(Unit actions) -"
+  }
+ },
+ "panel_source": "getUnitStateTextParameterAndResourceType 0x00537F60, spiel_034.txt:339 (case UT_QUARRYOX, resource RT_STONE); dying 0xc, state 121 (break) or production paused a random entry 92-98, state 106 entry 115 before the unit switch (lines 104-141); category 10 adds 'Taking' + good, 6 'Returning with' + good, 9 'Going to get' + good (RenderPeasantMenu_CurrentActionUnk 0x0043CC30); read by tools/research/lore_spec_all.py",
+ "sounds": [
+  {
+   "fx": "FX_STOCK_STONE",
+   "id": 38,
+   "states": [
+    "2"
+   ],
+   "where": "UpdateOx @ 0053f940, decompiled_workers.c:3268",
+   "when": "state 2 - UpdateOx @ 0053f940, decompiled_workers.c:3268",
+   "files": [
+    "fx/stckstone1.wav"
+   ],
+   "audio": [
+    "shc_wiki/audio/quarryox/stckstone1.wav"
+   ],
+   "missing": []
+  },
+  {
+   "fx": "FX_OX_DIE",
+   "id": 194,
+   "states": [
+    "death"
+   ],
+   "where": "UpdateOx @ 0053f940, decompiled_workers.c:3380",
+   "when": "state death - UpdateOx @ 0053f940, decompiled_workers.c:3380",
+   "files": [
+    "fx/oxdeath.wav"
+   ],
+   "audio": [
+    "shc_wiki/audio/quarryox/oxdeath.wav"
+   ],
+   "missing": []
+  }
+ ],
+ "events": [],
+ "game_texts": [],
+ "gold": {
+  "goods": [
+   {
+    "rt": 4,
+    "good_en": "Stone",
+    "good_de": "Steine",
+    "buy_game": 70,
+    "sell_game": 35,
+    "buy_liga": 50,
+    "sell_liga": 25,
+    "liga_key": "Stone"
+   }
+  ],
+  "goods_source": "the goods the panel function names for UT_QUARRYOX (spiel_034.txt), buildings_spec.json goods",
+  "source": "RenderingDefinedData +0x54754 DAT_BuyPricePerResource int[26] / RenderingDefinedData +0x547BC DAT_SalesPricePerResource int[25] [RT]; liga_ai.json resources[key from data/research/shc_wiki/goods_liga.json]",
+  "buildings": []
+ }
+}

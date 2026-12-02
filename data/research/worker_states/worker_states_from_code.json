@@ -1,5 +1,5 @@
 {
- "_about": "Worker state machines read from the decompiled base game (OpenSHC names), 01.12.2026, SAI. Read by 5 sucher helpers (Daniel 18:51 'Ja, so starten') plus by hand; every helper was spot-checked against the code (4-5 lines each, all matched). Line refs: W = workers_logic.c, H = helpers_logic.c. 'calls' = calls of the unit update function (one per unit per updateUnits pass). Timer 'N' means the state acts on the Nth call. 'anim' = length comes from an animation table (data, not in the code dump). 'mode' = depends on currentGameMode == GM_SOLITARY or not.",
+ "_about": "Worker state machines read from the decompiled base game (OpenSHC names), 01.12.2026, SAI. Read by 5 sucher helpers (Daniel 18:51 'Ja, so starten') plus by hand; every helper was spot-checked against the code (4-5 lines each, all matched). Line refs: W = workers_logic.c, H = helpers_logic.c. 'calls' = calls of the unit update function (one per unit per updateUnits pass). Timer 'N' means the state acts on the Nth call. 'anim' = length comes from an animation table (data, not in the code dump). 'mode' = depends on currentGameMode == GM_SOLITARY or not. Workers rewritten 01./02.12.2026 cite decompiled_workers.c and decompiled_town.c in data/research/worker_states/ (unstripped dumps; decompiled_town.c written 02.12.2026 by tools/research/function_dump.py from the Ghidra export). Timers: 'N calls/updates' means the handler acts on the Nth call; where the code compares '< N+1' the text says 'until the (N+1)th update'.",
  "shared": {
   "goods": "ComputeGoodsProduced H:4124-4148: P=max(P,100); if not solitary and boost: P+=50; x=(P-100)*base+carry; goods=base+x//100; carry=x%100",
   "break": "ConsiderHavingABreakNow H:4082-4104: only if destinationNeeded==NEEDED, P<100, av>100: target=(100-P)*av/100 ticks; state 121 = SetRestingForUnit (walk to random good-fear building; none -> no break)",
@@ -10,100 +10,525 @@
   "peasant_to_worker": "processPeasantsForBuildings runs once per 200 ticks (gameTicksLoadBalancer==95); buildings needing workers sorted by idleTimerUnk, then getBuildingPriority (data table), then building id; first peasant by slot index (not distance) in a state other than 4,5,106,109; fade 33 calls, type change keeps slot and uid"
  },
  "workers": {
-  "Woodcutter": {"type": 3, "goods": "base 12, boost (12 solitary, 18 otherwise)", "states": {
-    "0": "decide: wait until anim counter 10 (after a log delivery it is preset to 10 = no wait); >=3 logs in hut -> 6; findTree -> 1; none -> 10",
-    "1": "walk to the tree's climb tile -> 2 (standing) / 3 (felled) / 0",
+  "Woodcutter": {
+   "type": 3,
+   "goods": "ComputeGoodsProduced(unit, 12, boost TRUE): goods = 12 + (P - 100) x 12 / 100 with P = max(fear-factor productivity, 100) + 50 in every game mode except GM_SOLITARY - so 18 wood per load at productivity 100 in a skirmish (also alone against the AI), 12 only in GM_SOLITARY; base game up to 24; the remainder carries over (decompiled_helpers.c:4688-4715, decompiled_workers.c:4319)",
+   "states": {
+    "0": "decide: wait until anim counter 10 (after a log delivery it is preset to 10 = no wait); >=3 logs in hut -> 6; findTree -> 1; none -> 10; rally point set -> 9 (decompiled_workers.c:3940-3944)",
+    "1": "walk to the tree's climb tile -> 2 (standing) / 3 (felled) / 0; no climb tile or no path -> 9 (decompiled_workers.c:4037-4051)",
     "2": "fell the tree (anim, repeats per damage step) -> 3",
     "3": "chop 4 passes (anim each) -> 4 walk home",
-    "4": "carry 1 log to the hut, +1 log (cap 3) -> 0",
-    "6": "saw: 48 calls per log; log -1 -> 5; no logs left -> wood -3 in hut, -> 7",
+    "4": "carry 1 log to the hut, +1 log (cap 3) -> 0; hut not reachable -> worker removed (decompiled_workers.c:4196-4201)",
+    "6": "saw: count 48 calls (hut animation stands still), then take a log: log -1 -> 5; no log left -> wood -3 in hut, -> 7 - with 3 logs that is 4 x 48 calls and 3 runs of state 5 (decompiled_workers.c:4246-4284)",
     "5": "wait for the hut's saw animation (anim), +1 wood in hut -> 6",
     "7": "find stockpile every 21 calls; full -> warning, stay -> 8 with load = goods(12)",
-    "8": "unload 1 wood per 5 calls (stockpile tile cap 48), then break check -> 9",
-    "9": "walk home (break check first) -> 10",
-    "10": "idle/free-time animation at the hut (anim) -> 0; also 'no tree found'",
-    "121": "break"}},
-  "Fletcher": {"type": 4, "goods": "base 1, boost", "speed": "movementSpeed=2 if not solitary", "states": {
-    "0": "decide: needs 2 wood for bow, 3 for crossbow -> 1 (to stockpile) / 8",
-    "1": "at stockpile: take 1 wood -> 2", "2": "carry wood to workshop (+1 wood); enough wood -> 5 else 0",
-    "5": "work: 30 calls, then workshop wood = 0 -> 4", "4": "wait for the workshop animation (anim, 2 table passes solitary) -> 6 with load = goods(1)",
-    "6": "find armory every 11 calls -> 7", "7": "unload 1 weapon per 5 calls (armory cap 50) -> break check -> 3",
-    "3": "walk to workshop -> 0", "8": "idle animation (anim, speed 5) -> 0", "121": "break"}},
-  "PoleTurner": {"type": 18, "goods": "base 1, boost", "speed": "movementSpeed=2 if not solitary", "states": {
-    "1": "idle animation (anim), then find wood store -> 2", "2": "at stockpile take 1 wood -> 3",
-    "3": "carry wood to workshop; enough (1 spear / 2 pike) -> 109 fade (17) -> 6, else 1",
-    "6": "work 30 calls, wood = 0 -> 5", "5": "wait workshop animation (anim; 2 passes spear, 4 pike) -> 109 fade out (17) -> 7, load = goods(1)",
-    "7": "find armory every 11 calls -> 8", "8": "unload 1 per 5 calls -> break check -> 2 or 4",
-    "4": "walk to workshop (break check) -> 1", "121": "break"}},
-  "WheatFarmer": {"type": 11, "goods": "base 2, no boost", "states": {
-    "2": "walk to farm (break check) -> 1", "1": "idle anim, then ask farm for a tile job -> farm state 3/5/6/8",
-    "3": "walk to tile to hoe -> 4", "4": "hoe (anim) -> next hoe tile 3 or 2",
-    "5": "walk onto tiles and sow (tile=2) -> next tile 5 or 2", "6": "walk to ripe tile -> 7",
-    "7": "cut (anim); every 3rd cut makes a sheaf tile -> 6/8 or 2", "8": "walk to sheaf tile -> 9",
-    "9": "carry pause: find stockpile every 11 calls -> 10 with load = goods(2)", "10": "unload 1 per 5 calls (cap 32) -> next field job 6/8 or 2",
-    "121": "break"},
-   "field": "36 tiles; farm grows every 151st farm update (growWheat): tile 2..103 +1, cuttable 11..100 (from reconstructed source, to verify)"},
-  "HopsFarmer": {"type": 12, "goods": "base 1 solitary / 2 otherwise, boost", "states": {
-    "2": "walk to farm (break check) -> 1", "1": "idle anim, then tile job 3 (plant) / 5 (pick)",
-    "3": "walk next to tile -> 4", "4": "plant (anim) -> 3 or 2", "5": "walk to ripe tile -> 6",
-    "6": "pick (anim); after the 6th pick -> 7, else 5 or 2", "7": "find stockpile every 11 calls -> 8 with load = goods",
-    "8": "unload 1 per 5 calls (cap 16) -> 5 or 2", "121": "break"},
-   "field": "24 tiles; grows every 401st farm update (growHops)"},
-  "AppleFarmer": {"type": 13, "goods": "base 3, boost", "states": {
-    "0": "pick the closest ripe tree (<30) -> 2, none -> 1", "1": "idle anim -> 0",
-    "2": "walk to tree spot -> 3", "3": "pick (anim); 4 picks per tour (spots x-2,y+2,x+2,y-2) -> 8 next spot or store",
-    "8": "walk to next spot -> 3/4", "4": "walk home without break check -> 6", "6": "find granary every 11 calls -> 7",
-    "7": "unload 1 per 5 calls (granary 250) -> 5", "5": "walk to workplace (break check) -> 0", "121": "break"},
-   "measured_30_11": "picking 75 ticks, idle 395 when the first spot is blocked, 16 ticks per tile"},
-  "Miller": {"type": 15, "goods": "flour 1 per wheat (literal)", "states": {
-    "1": "idle anim, find wheat store -> 3", "3": "at stockpile take 1 wheat -> 4", "4": "walk to mill; mill free -> 5 else 6",
-    "6": "wait at mill entry until the single grinding place is free -> 5", "5": "grind (mill animation phase, anim) -> 7",
-    "7": "wait 20 anim steps (~20 calls), find flour store -> 8", "8": "unload 1 flour (cap 32) -> 3 (next wheat) or 2",
-    "2": "walk home (only break check of this worker) -> 1", "121": "break"},
-   "mill": "3 millers share one grinding place; mill logic runs every 2nd call"},
-  "Baker": {"type": 16, "goods": "base 8 bread per flour, no boost", "states": {
-    "1": "idle anim, find flour store -> 7", "7": "at stockpile take 1 flour -> 8", "8": "carry flour -> 109 fade in (17) -> 4",
-    "4": "1 call -> 3", "3": "bake (bakery animation, 2 phases, anim) -> 109 fade out (17) -> 5 with load = goods(8)",
-    "5": "find granary every 11 calls -> 6", "6": "unload 1 bread per 5 calls (granary 250) -> 7 (next flour) or 2",
-    "2": "walk home (only break check) -> 1", "121": "break"}},
-  "Brewer": {"type": 17, "goods": "base 1, boost (1 solitary, 1/2 alternating otherwise)", "speed": "movementSpeed=1 if not solitary", "states": {
-    "1": "idle anim, find hops store -> 2", "2": "at stockpile take 1 hops -> 3", "3": "carry hops into brewery -> 109 fade in (17) -> 6",
-    "6": "brew 30 calls: hops -1 -> 5; no hops -> 109 fade out (17) -> 7 with load = goods(1)", "5": "wait brewery animation (8 phases, anim), ale +1 -> 6",
-    "7": "find stockpile every 11 calls -> 8", "8": "unload 1 ale per 5 calls (cap 16), break check -> 2 or 4",
-    "4": "walk home (break check) -> 1", "121": "break"}},
-  "Innkeeper": {"type": 36, "goods": "+160 flagons per ale", "states": {
-    "1": "idle anim, find ale -> 2", "2": "walk to ale store, take 1 -> 3", "3": "carry to inn, +160 flagons -> 5 or next trip 2 while flagons<=399",
-    "5": "at the inn; flagons 0 -> 1", "4": "walk home -> 1"}},
-  "QuarryMason": {"type": 7, "states": {"0": "wait", "2": "walk to quarry -> 1", "1": "registered in the quarry, stands; the quarry building produces"}},
-  "Quarry": {"building": 20, "produce": "+1 stone to the quarry pile per finished mason animation (anim), only with all 3 masons; new cycle only while pile stone < 47; logic every 2nd call in solitary, every call otherwise"},
-  "QuarryWorker": {"type": 8, "goods": "ox load base 8, boost", "states": {
-    "1": "wait 20 calls; tether stone < 8 -> best pile 101; >= 8 -> load ox (goods(8)), tether = 0, walk to stockpile 3",
-    "101": "walk to pile (empty) -> 2 / back with stone -> tether +1 -> 1", "2": "at pile: wait 20 calls, take 1 stone -> 101",
-    "3": "walk to stockpile with the ox -> 4", "4": "walk back (break check) -> 1", "7": "idle anim -> 4",
-    "6": "hand unload from ox (5 calls) -> 102", "102": "carry 1 stone to stockpile -> 3", "121": "break"}},
-  "QuarryOx": {"type": 9, "states": {"4": "wait at tether until load >= 8 -> 0", "0": "find stockpile -> 1", "1": "walk (80-call slow start) -> 2",
-    "2": "unload 1 stone per call (cap 48) -> 3", "3": "walk back -> 4"}, "tether": "one ox per tether, respawn after 100 tether calls"},
-  "IronMiner": {"type": 31, "states": {"0": "wait", "2": "walk to mine -> 1", "1": "registered in the mine; the mine produces"}},
-  "IronMine": {"building": 5, "produce": "+1 iron to the mine's own stock (cap 8) per finished pour animation (4 coupled animation machines, anim); pauses while stock >= 7; logic every 2nd call"},
-  "IronFetcher": {"type": 32, "goods": "base 1, boost", "states": {
-    "1": "wait 20 calls; mine has iron -> 3, else 5", "3": "find store every 11 calls, mine iron -1 -> 4 with load = goods(1)",
-    "4": "unload 1 per 5 calls (cap 48) -> 2", "2": "walk back (break check) -> 1", "5": "idle anim -> 1", "121": "break"}},
-  "Blacksmith": {"type": 19, "goods": "base 1, boost", "speed": "movementSpeed=2 if not solitary", "states": {
-    "1": "find iron store -> 2, none -> 9", "2": "at stockpile take 1 iron -> 3", "3": "carry to workshop, +1 iron -> 6",
-    "6": "work 30 calls, iron -1 -> 5", "5": "wait workshop animation (anim) -> 7 with load = goods(1)",
-    "7": "find armory every 11 calls -> 8", "8": "unload 1 per 5 calls (armory 50), break check -> 2 or 4",
-    "4": "walk to workshop (break check) -> 1", "9": "idle anim -> 1", "121": "break"}},
-  "Armorer": {"type": 20, "goods": "base 1, boost", "states": {
-    "1": "wait 20 anim steps, find iron -> 2", "2": "take 1 iron -> 3", "3": "carry, +1 iron -> 109 fade in (17) -> 6",
-    "6": "work 30 calls; iron -> 5; none -> fade out (17) -> 7 with load = goods(1)", "5": "wait workshop animation (anim), armour +1 -> 6",
-    "7": "find armory every 11 calls -> 8", "8": "unload 1 per 5 calls, break check -> 2 or 4", "4": "walk to workshop -> 1",
-    "9": "idle anim -> 1", "121": "break"}},
-  "Peasant": {"type": 1, "states": {"0": "at the campfire: pick a seat -> 7 walk / 8 sit", "7": "walk to seat -> 8",
-    "8": "sit animations (anim) -> 0", "4": "walk in from the map edge -> 5", "5": "arrival animation -> 0", "109": "fade (33 calls) - also the step 'becomes a worker'"}}
+    "8": "unload 1 wood per 5 calls (each: sound FX_STOCK_WOOD, +1 to the player's wood-produced count; a stockpile tile takes up to 48); no reachable stockpile -> the rest of the load is lost; then work time recorded (av) -> 9; hut not reachable -> worker removed (decompiled_workers.c:4346-4392)",
+    "9": "walk home (break check first, ConsiderTakingABreakUnk) -> 10 with free-time variant 2 or 3 from step 10; no path home -> 110 (decompiled_workers.c:4400-4428)",
+    "10": "idle/free-time animation at the hut (anim) -> 0; also 'no tree found'; field170 == 1 -> 121 break walk (SetStateToFreetimeWalking, decompiled_helpers.c:4653-4677, called at decompiled_workers.c:4601)",
+    "110": "disappear: fades out and is removed on the 33rd update (decompiled_workers.c:4464-4492)",
+    "121": "break"
+   },
+   "order_note": "6 comes before 5 because the worker runs 0 -> 6 -> 5 -> 6 (saw a log, wait for the hut, saw the next)"
+  },
+  "Fletcher": {
+   "type": 4,
+   "goods": "ComputeGoodsProduced(unit, 1, boost TRUE): 1 bow or crossbow per trip at productivity 100 in GM_SOLITARY, more otherwise (UpdateFletcher @ 0054d8f0, decompiled_workers.c:4851)",
+   "speed": "movementSpeed 2 in every game mode except GM_SOLITARY (UpdateFletcher @ 0054d8f0, decompiled_workers.c:4643-4645)",
+   "states": {
+    "0": "decide: rally point set -> 3; he needs 2 wood for a bow, 3 for a crossbow; a stockpile with wood in reach -> 1 (no path -> 8); none -> 8 (UpdateFletcher @ 0054d8f0, decompiled_workers.c:4650-4697)",
+    "1": "walk to the stockpile; it has wood: takes 1 -> 2 (no workshop -> removed); no wood there: the next stockpile (1), else home (3) (UpdateFletcher @ 0054d8f0, decompiled_workers.c:4699-4754)",
+    "2": "carry the wood home (no path -> 110), +1 wood in the workshop; enough wood for the weapon -> 5 inside, else -> 0 (UpdateFletcher @ 0054d8f0, decompiled_workers.c:4755-4795, 5163-5164)",
+    "3": "walk to the workshop (break check first) -> 0 (UpdateFletcher @ 0054d8f0, decompiled_workers.c:4796-4833)",
+    "5": "work 30 updates; then the workshop's wood is used up (set to 0) and its animation starts -> 4; no wood -> 0 (UpdateFletcher @ 0054d8f0, decompiled_workers.c:4856-4883)",
+    "4": "wait until the workshop animation ends -> 6 with load = goods(1) (UpdateFletcher @ 0054d8f0, decompiled_workers.c:4834-4855)",
+    "6": "wait 11 calls with the weapon, find an armory with space (none: warning 'armory full') -> 7 (UpdateFletcher @ 0054d8f0, decompiled_workers.c:4884-4924)",
+    "7": "walk to the armory and unload 1 weapon per 5 calls (each: +1 to the player's weapons-produced count; an armory place takes up to 50); full -> next armory or the rest is lost; then break check -> wood again (1), else home (3) (UpdateFletcher @ 0054d8f0, decompiled_workers.c:4925-5024)",
+    "8": "idle animation (one of 4 tables, picked at random); break due -> 121; then -> 0 (UpdateFletcher @ 0054d8f0, decompiled_workers.c:5102-5165)",
+    "110": "disappear: fades out and is removed; the workshop's idle timer is set to 4000 (UpdateFletcher @ 0054d8f0, decompiled_workers.c:5054-5079)",
+    "121": "break (UpdateFletcher @ 0054d8f0, decompiled_workers.c:5025-5031)",
+    "108": "no picture (UpdateFletcher @ 0054d8f0, decompiled_workers.c:5033-5038)"
+   },
+   "order_note": "states in the order of one weapon: 0, 1, 2, (0, 1, 2 until enough wood), 5, 4, 6, 7"
+  },
+  "PoleTurner": {
+   "type": 18,
+   "goods": "ComputeGoodsProduced(unit, 1, boost TRUE): 1 spear or pike per trip at productivity 100 in GM_SOLITARY, more otherwise (UpdatePoleTurner @ 00557230, decompiled_workers.c:10333)",
+   "speed": "movementSpeed 2 in every game mode except GM_SOLITARY (UpdatePoleTurner @ 00557230, decompiled_workers.c:10128-10130)",
+   "states": {
+    "0": "only reacts to a set rally point -> 4 (UpdatePoleTurner @ 00557230, decompiled_workers.c:10133-10151)",
+    "1": "idle animation (4 variants in turn); break due -> 121; then: he needs 1 wood for a spear, 2 for a pike; a stockpile with wood in reach -> 2; none -> home (4), no workshop -> removed (UpdatePoleTurner @ 00557230, decompiled_workers.c:10152-10218, 10610-10636)",
+    "2": "walk to the stockpile; it has wood: takes 1 -> 3 (no path home -> 110); no wood there: the next stockpile (2), else home (4) (UpdatePoleTurner @ 00557230, decompiled_workers.c:10219-10257)",
+    "3": "carry the wood home, +1 wood in the workshop; enough wood for the weapon -> fades in -> 6, else -> 1 (UpdatePoleTurner @ 00557230, decompiled_workers.c:10258-10287)",
+    "4": "walk to the workshop (break check first) -> 1 (UpdatePoleTurner @ 00557230, decompiled_workers.c:10288-10313)",
+    "6": "work 30 updates; then the workshop has wood: its wood is used up (set to 0) and its animation starts -> 5; no wood -> 1 (UpdatePoleTurner @ 00557230, decompiled_workers.c:10343-10370)",
+    "5": "wait until the workshop animation ends -> fades out -> 7 with load = goods(1) (UpdatePoleTurner @ 00557230, decompiled_workers.c:10314-10342)",
+    "7": "wait 11 calls with the weapon, find an armory with space (none: warning 'armory full') -> 8 (UpdatePoleTurner @ 00557230, decompiled_workers.c:10371-10412)",
+    "8": "walk to the armory and unload 1 weapon per 5 calls (each: +1 to the player's weapons-produced count; an armory place takes up to 50); full -> next armory or the rest is lost; then break check -> wood again (2), else home (4) (UpdatePoleTurner @ 00557230, decompiled_workers.c:10524-10609)",
+    "109": "fade into / out of the workshop (enum name US_JESTER_ROAM_TO, types.json) (UpdatePoleTurner @ 00557230, decompiled_workers.c:10426-10450)",
+    "110": "disappear: fades out and is removed; the workshop's idle timer is set to 4000 (UpdatePoleTurner @ 00557230, decompiled_workers.c:10481-10501)",
+    "121": "break (UpdatePoleTurner @ 00557230, decompiled_workers.c:10414-10419)",
+    "108": "no picture (UpdatePoleTurner @ 00557230, decompiled_workers.c:10420-10425)"
+   },
+   "order_note": "states in the order of one weapon: 4, 1, 2, 3, (1, 2, 3 until enough wood), 6, 5, 7, 8"
+  },
+  "WheatFarmer": {
+   "type": 11,
+   "goods": "ComputeGoodsProduced(unit, 2, boost FALSE): 2 wheat per trip at productivity 100 (UpdateWheatFarmer @ 005521d0, decompiled_workers.c:7244)",
+   "states": {
+    "0": "only reacts to a set rally point -> 2 (UpdateWheatFarmer @ 005521d0, decompiled_workers.c:6889-6907)",
+    "2": "walk to the farm (break check first; no path -> 110) -> 1 (UpdateWheatFarmer @ 005521d0, decompiled_workers.c:6961-6988)",
+    "1": "idle animation at the farm (2 variants); break due -> 121; then the farm picks the next job and tile (isFarmTileReadyForWheatStageChange, the farm's wheatGrowStateRelated): 3 hoe, 5 sow, 6 cut, 8 fetch a sheaf; no path -> stays 1 (UpdateWheatFarmer @ 005521d0, decompiled_workers.c:6908-6958)",
+    "3": "walk to the tile to hoe -> 4 (UpdateWheatFarmer @ 005521d0, decompiled_workers.c:6990-7016)",
+    "4": "hoe (anim), at table step 8 the tile is marked (DamageLayer 1, read as 'hoed') -> next tile to hoe (3), else 2 (UpdateWheatFarmer @ 005521d0, decompiled_workers.c:7018-7069)",
+    "5": "walk onto the tile and sow it -> next tile to sow (5), else 2 (UpdateWheatFarmer @ 005521d0, decompiled_workers.c:7071-7103)",
+    "6": "walk to a ripe tile -> 7 (UpdateWheatFarmer @ 005521d0, decompiled_workers.c:7104-7136)",
+    "7": "cut (anim): every cut tile counts, every 3rd becomes a sheaf tile -> next job cut (6) or fetch a sheaf (8), else 2 (UpdateWheatFarmer @ 005521d0, decompiled_workers.c:7137-7193)",
+    "8": "walk to a sheaf tile and pick it up -> 9 (UpdateWheatFarmer @ 005521d0, decompiled_workers.c:7195-7208)",
+    "9": "wait 11 calls with the sheaf, find a stockpile that takes wheat (none: warning 'stockpile full') -> 10 with load = goods(2) (UpdateWheatFarmer @ 005521d0, decompiled_workers.c:7209-7246)",
+    "10": "walk to the stockpile and unload 1 wheat per 5 calls (each: sound FX_STOCK_WHEAT; a stockpile place takes up to 32); full -> next stockpile or the rest is lost; then next job cut (6) or sheaf (8), else work time recorded -> 2 (UpdateWheatFarmer @ 005521d0, decompiled_workers.c:7326-7407)",
+    "110": "disappear: fades out and is removed; the farm's idle timer is set to 4000 (UpdateWheatFarmer @ 005521d0, decompiled_workers.c:7284-7300)",
+    "121": "break (UpdateWheatFarmer @ 005521d0, decompiled_workers.c:7249-7253)",
+    "108": "no picture (UpdateWheatFarmer @ 005521d0, decompiled_workers.c:7255-7259)"
+   },
+   "order_note": "states in the order of the farm jobs: 2, 1, then hoe 3-4, sow 5, cut 6-7, carry 8-10"
+  },
+  "HopsFarmer": {
+   "type": 12,
+   "goods": "ComputeGoodsProduced(unit, 1 in GM_SOLITARY / 2 otherwise, boost TRUE): per trip 1 hops in GM_SOLITARY, 3 otherwise at productivity 100 (UpdateHopsFarmer @ 00552f80, decompiled_workers.c:7708-7719)",
+   "states": {
+    "0": "only reacts to a set rally point -> 2 (UpdateHopsFarmer @ 00552f80, decompiled_workers.c:7447-7465)",
+    "2": "walk to the farm (break check first; no path -> 110) -> 1 (UpdateHopsFarmer @ 00552f80, decompiled_workers.c:7522-7547)",
+    "1": "idle animation at the farm (2 variants); break due -> 121; then the farm picks the next job and tile (setNewOnFarmDestination): 3 plant, 5 pick; he walks next to the tile (hopFarmerDestinationOffset); no path -> stays 1 (UpdateHopsFarmer @ 00552f80, decompiled_workers.c:7466-7520)",
+    "3": "walk next to the tile to plant -> 4 (UpdateHopsFarmer @ 00552f80, decompiled_workers.c:7549-7570)",
+    "4": "plant (anim), the tile is marked (DamageLayer 2, read as 'planted') -> next tile to plant (3), else 2 (UpdateHopsFarmer @ 00552f80, decompiled_workers.c:7572-7618)",
+    "5": "walk to a ripe plant -> 6 (UpdateHopsFarmer @ 00552f80, decompiled_workers.c:7620-7632)",
+    "6": "pick (anim), the tile is marked (DamageLayer 0x50, read as 'picked'); after the 6th pick -> 7; else next ripe plant (5), else 2 (UpdateHopsFarmer @ 00552f80, decompiled_workers.c:7634-7682)",
+    "7": "wait 11 calls with the hops, find a stockpile that takes hops (none: warning 'stockpile full') -> 8 with load = goods (UpdateHopsFarmer @ 00552f80, decompiled_workers.c:7683-7724)",
+    "8": "walk to the stockpile and unload 1 hops per 5 calls (each: sound FX_STOCK_HOPS; a stockpile place takes up to 16); full -> next stockpile or the rest is lost; then more picking (5), else work time recorded -> 2 (UpdateHopsFarmer @ 00552f80, decompiled_workers.c:7725-7803)",
+    "110": "disappear: fades out and is removed; the farm's idle timer is set to 4000 (UpdateHopsFarmer @ 00552f80, decompiled_workers.c:7833-7857)",
+    "121": "break (UpdateHopsFarmer @ 00552f80, decompiled_workers.c:7805-7810)",
+    "108": "no picture (UpdateHopsFarmer @ 00552f80, decompiled_workers.c:7811-7816)"
+   },
+   "order_note": "states in the order of the farm jobs: 2, 1, then plant 3-4, pick 5-6, carry 7-8"
+  },
+  "AppleFarmer": {
+   "type": 13,
+   "goods": "ComputeGoodsProduced(unit, 3, boost TRUE): 3 apples per trip at productivity 100 in GM_SOLITARY, more otherwise (UpdateAppleFarmer @ 00553ae0, decompiled_workers.c:8076)",
+   "states": {
+    "0": "decide: pick count back to 0; rally point set -> 5; the closest ripe apple tree (selectClosestTree) -> 2; none or no path -> 1 (UpdateAppleFarmer @ 00553ae0, decompiled_workers.c:7914-7956)",
+    "1": "idle animation at the farm; break due -> 121; then -> 0 (UpdateAppleFarmer @ 00553ae0, decompiled_workers.c:7957-7982)",
+    "2": "walk to the tree -> 3 when it is ripe (tree stage 3), else -> 5 (UpdateAppleFarmer @ 00553ae0, decompiled_workers.c:7983-7996, 7925-7927)",
+    "3": "pick (anim), +1 pick; after picks 1 to 3 the next ripe tree near by -> 8 (none -> 4); after the 4th pick: a granary that takes apples -> 7 with load = goods(3) (none: warning 'granary full'), else -> 4 (UpdateAppleFarmer @ 00553ae0, decompiled_workers.c:8016-8087, 8073-8078)",
+    "8": "walk to the next tree with the apples -> 3 when it is ripe, else -> 4 (UpdateAppleFarmer @ 00553ae0, decompiled_workers.c:7997-8014, 7992-7993)",
+    "4": "walk home with the apples -> 6 (UpdateAppleFarmer @ 00553ae0, decompiled_workers.c:8088-8107)",
+    "6": "wait 11 calls with the apples, find a granary that takes apples (none: warning 'granary full') -> 7 with load = goods(3) (UpdateAppleFarmer @ 00553ae0, decompiled_workers.c:8138-8166)",
+    "7": "walk to the granary and unload 1 apple per 5 calls (each: sound FX_STOCK_FOOD, +1 to the player's food-produced count; a granary holds up to 250 food in total); full -> next granary or the rest is lost -> 5 (UpdateAppleFarmer @ 00553ae0, decompiled_workers.c:8167-8227)",
+    "5": "walk to the farm (break check first; no path -> 110) -> 0 (UpdateAppleFarmer @ 00553ae0, decompiled_workers.c:8108-8137)",
+    "110": "disappear: fades out and is removed; the farm's idle timer is set to 4000 (UpdateAppleFarmer @ 00553ae0, decompiled_workers.c:8256-8280)",
+    "121": "break (UpdateAppleFarmer @ 00553ae0, decompiled_workers.c:8229-8234)",
+    "108": "no picture (UpdateAppleFarmer @ 00553ae0, decompiled_workers.c:8235-8240)"
+   },
+   "order_note": "states in the order of one tour: 0, 2, 3, 8, 3, 8, 3, 8, 3, then 7 (or 4, 6, 7), 5"
+  },
+  "Miller": {
+   "type": 15,
+   "goods": "two calls: ComputeGoodsProduced(unit, 1, boost FALSE) when he takes the wheat (UpdateMiller @ 00554cc0, decompiled_workers.c:8788) and ComputeGoodsProduced(unit, 0, boost TRUE) = 0 when he leaves with the flour (UpdateMiller @ 00554cc0, decompiled_workers.c:8902, the decompiler's comment: millers carry no goods); at the stockpile he unloads 1 flour per trip (UpdateMiller @ 00554cc0, decompiled_workers.c:8936-8939)",
+   "states": {
+    "0": "only reacts to a set rally point -> 2 (UpdateMiller @ 00554cc0, decompiled_workers.c:8650-8668)",
+    "1": "idle animation at the mill, sitting or standing (4 tables by substate); break due -> 121; then a stockpile with wheat in reach -> stands up -> 3 (UpdateMiller @ 00554cc0, decompiled_workers.c:8669-8740)",
+    "2": "walk to the mill (break check first; no path -> 110; slower: stateBasedSpeed 1) -> 1, sits down (UpdateMiller @ 00554cc0, decompiled_workers.c:8741-8770)",
+    "3": "walk to the stockpile (stateBasedSpeed 1); it has wheat: takes 1 -> 4 (no mill -> removed); no wheat there: the next stockpile with wheat (3), else back to the mill (2) (UpdateMiller @ 00554cc0, decompiled_workers.c:8771-8828)",
+    "4": "carry the wheat to the mill; the mill is free (no miller inside, mill state 0) -> goes in, grinding timer 300 -> 5; else -> 6 (UpdateMiller @ 00554cc0, decompiled_workers.c:8829-8848)",
+    "6": "wait at the mill with the wheat until it is free -> 5 (UpdateMiller @ 00554cc0, decompiled_workers.c:8862-8869)",
+    "5": "inside the mill until the mill's state reaches 3 -> 7 with the flour (UpdateMiller @ 00554cc0, decompiled_workers.c:8849-8861)",
+    "7": "wait 20 calls with the flour, find a stockpile that takes flour (none: warning 'stockpile full') -> 8 (UpdateMiller @ 00554cc0, decompiled_workers.c:8870-8906)",
+    "8": "walk to the stockpile and unload 1 flour (sound FX_STOCK_HOPS, as the code calls it; a stockpile place takes up to 32); his load counter is already 0 (goods(0)), so a full stockpile only gets a new target picked while he turns back for wheat in the same call - the flour is lost; then wheat again (3) or back to the mill (2); no mill -> removed (UpdateMiller @ 00554cc0, decompiled_workers.c:8907-8965)",
+    "109": "fade into / out of the mill (enum name US_JESTER_ROAM_TO, types.json) (UpdateMiller @ 00554cc0, decompiled_workers.c:8982-9004)",
+    "110": "disappear: fades out and is removed; the mill's idle timer is set to 4000 (UpdateMiller @ 00554cc0, decompiled_workers.c:9021-9045)",
+    "121": "break (UpdateMiller @ 00554cc0, decompiled_workers.c:8966-8974)",
+    "108": "no picture (UpdateMiller @ 00554cc0, decompiled_workers.c:8976-8981)"
+   },
+   "order_note": "states in the order of one sack: 2, 1, 3, 4, (6), 5, 7, 8"
+  },
+  "Baker": {
+   "type": 16,
+   "goods": "ComputeGoodsProduced(unit, 8, boost FALSE): 8 bread per oven run at productivity 100 (UpdateBaker @ 00555880, decompiled_workers.c:9361); a first call ComputeGoodsProduced(unit, 0, boost TRUE) when he takes the flour gives 0 (UpdateBaker @ 00555880, decompiled_workers.c:9300, the decompiler's comment: bakers produce 0 goods)",
+   "states": {
+    "0": "only reacts to a set rally point -> 2 (UpdateBaker @ 00555880, decompiled_workers.c:9104-9122)",
+    "1": "idle animation at the bakery, sitting or standing (tables by substate); break due -> 121; then a stockpile with flour in reach -> stands up -> 7 (UpdateBaker @ 00555880, decompiled_workers.c:9123-9223)",
+    "2": "walk to the bakery (break check first; no path -> 110) -> 1, sits down (UpdateBaker @ 00555880, decompiled_workers.c:9224-9252)",
+    "7": "walk to the stockpile; it has flour: takes 1 -> 8; no flour there: the next stockpile with flour (7), else back to the bakery (2); no bakery -> removed (UpdateBaker @ 00555880, decompiled_workers.c:9253-9317)",
+    "8": "carry the flour home -> fades into the bakery -> 4 (UpdateBaker @ 00555880, decompiled_workers.c:9318-9343)",
+    "4": "in the bakery: starts the oven animation -> 3 (UpdateBaker @ 00555880, decompiled_workers.c:9372-9382)",
+    "3": "wait until the oven animation ends -> fades out -> 5 with load = goods(8) (UpdateBaker @ 00555880, decompiled_workers.c:9344-9370)",
+    "5": "wait 11 calls with the bread, find a granary that takes bread (none: warning 'granary full') -> 6 (UpdateBaker @ 00555880, decompiled_workers.c:9383-9412)",
+    "6": "walk to the granary and unload 1 bread per 5 calls (each: +1 to the player's food-produced count; a granary holds up to 250 food in total); full -> next granary or the rest is lost; then flour again (7) or back to the bakery (2) (UpdateBaker @ 00555880, decompiled_workers.c:9413-9498)",
+    "109": "fade into / out of the bakery (enum name US_JESTER_ROAM_TO, types.json) (UpdateBaker @ 00555880, decompiled_workers.c:9512-9535)",
+    "110": "disappear: fades out and is removed; the bakery's idle timer is set to 4000 (UpdateBaker @ 00555880, decompiled_workers.c:9536-9550)",
+    "121": "break (UpdateBaker @ 00555880, decompiled_workers.c:9500-9505)",
+    "108": "no picture (UpdateBaker @ 00555880, decompiled_workers.c:9506-9511)"
+   },
+   "order_note": "states in the order of one oven run: 2, 1, 7, 8, 4, 3, 5, 6"
+  },
+  "Brewer": {
+   "type": 17,
+   "goods": "ComputeGoodsProduced(unit, 1, boost TRUE): 1 ale per trip at productivity 100 in GM_SOLITARY, more otherwise (UpdateBrewer @ 005565d0, decompiled_workers.c:9888)",
+   "speed": "movementSpeed 1 in every game mode except GM_SOLITARY (UpdateBrewer @ 005565d0, decompiled_workers.c:9628-9633)",
+   "states": {
+    "0": "only reacts to a set rally point -> 4 (UpdateBrewer @ 005565d0, decompiled_workers.c:9636-9654)",
+    "1": "idle animation (4 variants in turn, sound FX_BROOM at picture 2); break due -> 121; then a stockpile with hops in reach -> 2 (UpdateBrewer @ 005565d0, decompiled_workers.c:9656-9731)",
+    "2": "walk to the stockpile; it has hops: takes 1 -> 3; no hops there: the next stockpile with hops (2), else home (4); no brewery -> removed (UpdateBrewer @ 005565d0, decompiled_workers.c:9732-9784)",
+    "3": "carry the hops home, +1 hops in the brewery -> fades in -> 6 (UpdateBrewer @ 005565d0, decompiled_workers.c:9785-9806)",
+    "4": "walk to the brewery (break check first; no path -> 110) -> 1 (UpdateBrewer @ 005565d0, decompiled_workers.c:9807-9835)",
+    "6": "work 30 updates; then the brewery has hops: hops -1, the brewery starts its animation -> 5; no hops: takes 1 ale out of the brewery, fades out -> 7 with load = goods(1) (UpdateBrewer @ 005565d0, decompiled_workers.c:9851-9896)",
+    "5": "wait until the brewery animation ends, +1 ale in the brewery -> 6 (UpdateBrewer @ 005565d0, decompiled_workers.c:9836-9850)",
+    "7": "wait 11 calls with the ale, find a stockpile that takes ale (none: warning 'stockpile full') -> 8 (UpdateBrewer @ 005565d0, decompiled_workers.c:9897-9931)",
+    "8": "walk to the stockpile and unload 1 ale per 5 calls (a stockpile place takes up to 16); full -> next stockpile or the rest is lost; then break check -> hops again (2), else home (4) (UpdateBrewer @ 005565d0, decompiled_workers.c:9932-10005)",
+    "109": "fade into / out of the brewery (enum name US_JESTER_ROAM_TO, types.json) (UpdateBrewer @ 005565d0, decompiled_workers.c:10018-10041)",
+    "110": "disappear: fades out and is removed; the brewery's idle timer is set to 4000 (UpdateBrewer @ 005565d0, decompiled_workers.c:10042-10056)",
+    "121": "break (UpdateBrewer @ 005565d0, decompiled_workers.c:10006-10011)",
+    "108": "no picture (UpdateBrewer @ 005565d0, decompiled_workers.c:10012-10017)"
+   },
+   "order_note": "states in the order of one ale: 4, 1, 2, 3, 6, 5, 6, 7, 8"
+  },
+  "Innkeeper": {
+   "type": 36,
+   "goods": "no ComputeGoodsProduced call: every ale he brings adds 160 flagons to the inn (UpdateInnkeeper @ 00540ec0, decompiled_workers.c:3677-3679)",
+   "speed": "movementSpeed 3 (slow); 1 on the way to the stockpile while the inn has fewer than 201 flagons, and on the way back while it has fewer than 151 (UpdateInnkeeper @ 00540ec0, decompiled_workers.c:3571, 3601-3603, 3666-3669)",
+   "states": {
+    "0": "stands (picture 1); rally point set -> 4 (UpdateInnkeeper @ 00540ec0, decompiled_workers.c:3574-3596)",
+    "1": "idle animation at the inn (4 variants in turn); then a stockpile with ale in reach -> 2 (UpdateInnkeeper @ 00540ec0, decompiled_workers.c:3820-3884)",
+    "2": "walk to the stockpile; it has ale: takes 1 -> 3 (no path home -> 110); no ale there: the next stockpile with ale (2), else home (4); no inn -> removed (UpdateInnkeeper @ 00540ec0, decompiled_workers.c:3598-3662)",
+    "3": "carry the ale to the inn: +160 flagons; 400 flagons or more -> stays inside (5); else at once to the next stockpile with ale (2), none -> stays inside (5) (UpdateInnkeeper @ 00540ec0, decompiled_workers.c:3663-3705)",
+    "4": "walk to the inn -> 1 (UpdateInnkeeper @ 00540ec0, decompiled_workers.c:3706-3716)",
+    "5": "inside the inn: no flagons left -> 1; 400 or more -> waits; else a stockpile with ale in reach -> 2 (UpdateInnkeeper @ 00540ec0, decompiled_workers.c:3717-3741)",
+    "110": "disappear: fades out and is removed (UpdateInnkeeper @ 00540ec0, decompiled_workers.c:3748-3760)",
+    "108": "no picture (UpdateInnkeeper @ 00540ec0, decompiled_workers.c:3742-3747)"
+   },
+   "order_note": "states in the order of one ale: 4, 1, 2, 3, 5 (or straight 2 again)"
+  },
+  "QuarryMason": {
+   "type": 7,
+   "states": {
+    "0": "decide: only reacts to a set rally point -> walk to the quarry (2), to his stored home point (targetX_2 / targetY_2); while he fades back in (isDisappearingUnk) only the fade counter runs down (UpdateQuarryMason @ 00550a50, decompiled_workers.c:5902-5924)",
+    "2": "walk to the quarry; arrived -> registered (1) (UpdateQuarryMason @ 00550a50, decompiled_workers.c:5925-5935)",
+    "1": "registered in the quarry: writes himself into the quarry's worker list (workers[workerIndex]) every update and stands still - the work and its animation are done by the quarry building itself (UpdateQuarry @ 0041d510, decompiled_helpers.c:3534) (UpdateQuarryMason @ 00550a50, decompiled_workers.c:5936-5941)",
+    "108": "no picture: stands still, no speed bonus (UpdateQuarryMason @ 00550a50, decompiled_workers.c:5942-5947)",
+    "106": "strike an enemy (US_MELEE_ATTACK, table field220, animationSpeed 3); at the end he walks on if no target is left (UpdateQuarryMason @ 00550a50, decompiled_workers.c:5948-5971)",
+    "111": "death (US_DEATH_01, table field248, animationSpeed 3) -> fade out (110) (UpdateQuarryMason @ 00550a50, decompiled_workers.c:5972-5987)",
+    "death (other)": "every other death state (checkIfCitizenUnitIsAliveBasedOnState): death pictures from gfxNumber 0x118 -> fade out (110); a state that is no death state and not 110 sends him back to 0 (UpdateQuarryMason @ 00550a50, decompiled_workers.c:5988-5993, 6012-6031)",
+    "110": "fade out (US_DISAPPEAR): removed after 33 updates; the quarry's idle timer is set to 4000 (UpdateQuarryMason @ 00550a50, decompiled_workers.c:5990-6011)"
+   },
+   "order_note": "A quarry mason only walks in and then stands registered in the quarry (states 0, 2, 1); speed: movementSpeed 1 in every game mode except GM_SOLITARY (UpdateQuarryMason @ 00550a50, decompiled_workers.c:5898-5900)"
+  },
+  "Quarry": {
+   "building": 20,
+   "produce": "+1 stone to the quarry pile per finished mason animation (anim), only with all 3 masons; new cycle only while pile stone < 47; logic every 2nd call in solitary, every call otherwise"
+  },
+  "QuarryWorker": {
+   "type": 8,
+   "goods": "stone: carries 1 stone per trip from the pile to the tether; at 8 stone on the tether the ox gets ComputeGoodsProduced base 8 (UpdateQuarryWorker @ 00550d70, decompiled_workers.c:6136-6140)",
+   "states": {
+    "0": "decide: only reacts to a set rally point -> walk back to the tether (4) (UpdateQuarryWorker @ 00550d70, decompiled_workers.c:6072-6092)",
+    "1": "wait at the tether 20 updates; the tether holds less than 8 stone -> the close quarry pile with the most stone (findQuarryPileThatIsCloseAndHasMostStone), if reachable -> walk there empty (101); 8 or more -> a reachable stockpile for stone with a path: the tether's stone goes back to 0, the ox gets its load (ComputeGoodsProduced base 8) and he walks along to the stockpile (3); nothing found -> wait again (UpdateQuarryWorker @ 00550d70, decompiled_workers.c:6093-6145)",
+    "101": "walk: empty to the pile -> take stone (2); with 1 stone back to the tether -> the tether's stone + 1 -> 1; loaded he walks with movementSpeed 3 in GM_SOLITARY, else 1 (UpdateQuarryWorker @ 00550d70, decompiled_workers.c:6237-6265)",
+    "2": "at the pile: wait 20 updates, then take 1 stone from the pile and walk to the tether with it (101); pile empty or unreachable -> 1; pile gone (its uid changed) -> walk back (4) (UpdateQuarryWorker @ 00550d70, decompiled_workers.c:6432-6486)",
+    "3": "walk with the ox to the stockpile (movementSpeed 3 in GM_SOLITARY, else 1); arrived -> walk back (4) (UpdateQuarryWorker @ 00550d70, decompiled_workers.c:6148-6168)",
+    "4": "walk back to the tether entrance stored at spawn (targetX_2 / targetY_2), break check first (ConsiderTakingABreakUnk); movementSpeed 3 after the first 8 path steps in GM_SOLITARY, else 1; no path -> idle animation (7, field171_0x300 = 7); arrived -> 1 (UpdateQuarryWorker @ 00550d70, decompiled_workers.c:6069, 6200-6236)",
+    "7": "idle animation (table field249: 46 steps on picture gfxNumber 1, then 0x18); freetime walk check (SetStateToFreetimeWalking), then walk back (4) (UpdateQuarryWorker @ 00550d70, decompiled_workers.c:6487-6520)",
+    "6": "unload the ox by hand: after 5 updates take 1 stone from the ox, find a reachable stockpile -> carry it there (102) (UpdateQuarryWorker @ 00550d70, decompiled_workers.c:6169-6199)",
+    "102": "carry 1 stone to the stockpile: arrived empty -> 6; loaded -> into the stockpile (place limit 0x30 = 48, sound FX_DROP_PLANK) -> 3; stockpile full -> the next reachable one, none -> the stone is dropped -> 3 (UpdateQuarryWorker @ 00550d70, decompiled_workers.c:6266-6329)",
+    "121": "break (SetRestingForUnit) (UpdateQuarryWorker @ 00550d70, decompiled_workers.c:6330-6336)",
+    "108": "no picture: stands still, no speed bonus (UpdateQuarryWorker @ 00550d70, decompiled_workers.c:6337-6342)",
+    "106": "strike an enemy (US_MELEE_ATTACK, table field220, animationSpeed 3) (UpdateQuarryWorker @ 00550d70, decompiled_workers.c:6343-6367)",
+    "111": "death (US_DEATH_01, table field248, animationSpeed 3) -> fade out (110) (UpdateQuarryWorker @ 00550d70, decompiled_workers.c:6368-6388)",
+    "death (other)": "every other death state: death pictures from gfxNumber 0x118 -> fade out (110) (UpdateQuarryWorker @ 00550d70, decompiled_workers.c:6389-6392, 6410-6430)",
+    "110": "fade out (US_DISAPPEAR): removed after 33 updates; the tether's idle timer is set to 4000 (UpdateQuarryWorker @ 00550d70, decompiled_workers.c:6389-6409)"
+   },
+   "order_note": "His workplace is the ox tether, not the quarry: one round is 1, 101, 2, 101, 1 ... until the tether holds 8 stone, then 3 (with the ox), 4, 1. States 6 and 102 (unloading the ox by hand) only lead into each other and to 3 - no line in the 4581 functions of the code export sets a quarry worker to 6 or 102 from outside this loop, also not through the remembered fade state cachedState (searched 02.12.2026) - no way in was found. Speed: movementSpeed 1 at the start of every update (UpdateQuarryWorker @ 00550d70, decompiled_workers.c:6068), raised per state as written there"
+  },
+  "QuarryOx": {
+   "type": 9,
+   "goods": "stone: takes the load the quarry worker gives (ComputeGoodsProduced base 8), leaves at 8 or more and unloads 1 per update",
+   "states": {
+    "0": "decide: carrying less than 8 stone (resourceToDeposit) -> back to the tether (3); else find a stockpile that takes stone and is reachable -> walk there (1) with a start delay of 80 updates (moveInstructionSpeedDelayTracker 0x50); no path -> back (3) (UpdateOx @ 0053f940, decompiled_workers.c:3132-3161)",
+    "4": "stand at the tether, turned towards it, while the quarry worker loads him (table field250); as soon as he carries 8 or more stone -> decide (0) at once, else at the end of each table round (UpdateOx @ 0053f940, decompiled_workers.c:3163-3206)",
+    "1": "walk loaded to the stockpile; for the first 80 updates movementSpeed + 5, stateBasedSpeed -1 and no walk-picture counter; arrived -> unload (2) (UpdateOx @ 0053f940, decompiled_workers.c:3207-3231)",
+    "2": "unload: 1 stone per update into the stockpile (addResourceToStockpile with place limit 0x30 = 48, FX_STOCK_STONE, counted in finalStoneProduced); stockpile full -> the next reachable stockpile; none reachable -> the rest of the load is dropped (resourceToDeposit = 0); empty -> back to the tether (3), no path to the tether -> removed (UpdateOx @ 0053f940, decompiled_workers.c:3233-3291)",
+    "3": "walk empty back to the tether entrance stored at spawn (targetX_2 / targetY_2); no path -> it tries again after a countdown (DNE_OX_SPECIFIC_COUNTDOWN); arrived -> be loaded (4) (UpdateOx @ 0053f940, decompiled_workers.c:3293-3340)",
+    "108": "stands with the empty walk pictures, no speed bonus (UpdateOx @ 0053f940, decompiled_workers.c:3342-3347)",
+    "death": "death - every death state (checkIfCitizenUnitIsAliveBasedOnState) (table field251, one direction only); loaded oxen use their own death pictures (gfxNumber + 12); FX_OX_DIE, then fade out (110) (UpdateOx @ 0053f940, decompiled_workers.c:3369-3398)",
+    "110": "fade out (US_DISAPPEAR) - also at once when its tether is gone or replaced; removed after 33 updates (UpdateOx @ 0053f940, decompiled_workers.c:3118-3122, 3351-3362)"
+   },
+   "order_note": "The tether spawns its ox (UT_QUARRYOX, unit type 9) when it has none, has a quarry worker (workerID[0]) and its counter field28 passes 99 - one ox every 100 tether updates at most; the ox appears at the tether entrance and keeps it as its home point (UpdateOxTether @ 0041ca00, decompiled_workers.c:1890-1928). A burning ox (UT_BURNING_ANIMAL_BIG) blocks the tether for 300 updates (outpostRelatedUnk4) (UpdateOxTether @ 0041ca00, decompiled_workers.c:1885-1889, 1935-1937). The tether's picture changes with the stone it holds: sprite = base + resourceStone * 4 (UpdateOxTether @ 0041ca00, decompiled_workers.c:1857-1866). Speed: movementSpeed 3 in game mode GM_SOLITARY, 1 in every other mode (UpdateOx @ 0053f940, decompiled_workers.c:3123-3126, 3210-3213, 3296-3299). The ox is never removed for an unreachable stockpile; only a missing path back to the tether removes it (state 2)."
+  },
+  "IronMiner": {
+   "type": 31,
+   "states": {
+    "0": "decide: only reacts to a set rally point -> walk to the iron mine (2), to his stored home point (targetX_2 / targetY_2); while he fades back in only the fade counter runs down (UpdateMiner @ 005401d0, decompiled_workers.c:3434-3456)",
+    "1": "registered in the mine: writes himself into the mine's worker list every update and stands still - the work and its animation are done by the mine building itself (UpdateIronMine @ 0041cc70, decompiled_helpers.c:3015) (UpdateMiner @ 005401d0, decompiled_workers.c:3458-3463)",
+    "2": "walk to the mine; arrived -> registered (1) (UpdateMiner @ 005401d0, decompiled_workers.c:3464-3474)",
+    "108": "no picture: stands still, no speed bonus (UpdateMiner @ 005401d0, decompiled_workers.c:3475-3480)",
+    "110": "fade out (US_DISAPPEAR): removed after 33 updates; unlike the quarry mason no idle timer is set (UpdateMiner @ 005401d0, decompiled_workers.c:3481-3499)",
+    "111": "death (US_DEATH_01, table ANIM_Frames_UnitDeath, animationSpeed 2) -> fade out (110) (UpdateMiner @ 005401d0, decompiled_workers.c:3500-3512)",
+    "death (other)": "every other death state: death pictures from gfxNumber 0x118 -> fade out (110); a state that is no death state gets the state checkIfCitizenUnitIsAliveBasedOnState returns (UpdateMiner @ 005401d0, decompiled_workers.c:3513-3545)"
+   },
+   "order_note": "An iron miner only walks in and then stands registered in the mine (states 0, 2, 1); he has no fight state; speed: movementSpeed 1 in every game mode except GM_SOLITARY (UpdateMiner @ 005401d0, decompiled_workers.c:3430-3432)"
+  },
+  "IronMine": {
+   "building": 5,
+   "produce": "+1 iron to the mine's own stock (cap 8) per finished pour animation (4 coupled animation machines, anim); pauses while stock >= 7; logic every 2nd call"
+  },
+  "IronFetcher": {
+   "type": 32,
+   "goods": "iron: takes 1 from the mine's stock per trip, load = ComputeGoodsProduced base 1, unloads 1 per arrival step (UpdateMinerIronFetcher @ 00566010, decompiled_workers.c:12408-12502)",
+   "states": {
+    "0": "decide: only reacts to a set rally point -> walk back to the mine (2) (UpdateMinerIronFetcher @ 00566010, decompiled_workers.c:12328-12349)",
+    "1": "wait 20 updates, registered in the mine's worker list every update; not next to the mine -> walk to its entrance (2), no path -> removed at once; next to it: the mine has iron -> 3, else 5 (UpdateMinerIronFetcher @ 00566010, decompiled_workers.c:12350-12378)",
+    "3": "wait 11 updates, then a reachable stockpile for iron with a path -> the mine's iron - 1, load = ComputeGoodsProduced base 1 -> 4; nothing found -> try again (UpdateMinerIronFetcher @ 00566010, decompiled_workers.c:12408-12438)",
+    "4": "walk to the stockpile; after more than 4 updates and on arrival: 1 iron into the stockpile (place limit 0x30 = 48, counted in finalIronProduced, sound FX_STOCK_IRON); full -> the next reachable one, none -> the load is dropped; load empty -> walk back (2), no path -> removed at once (UpdateMinerIronFetcher @ 00566010, decompiled_workers.c:12439-12502)",
+    "2": "walk back to the mine (targetX_2 / targetY_2), break check first; no path -> fade out (110); arrived -> 1 (the decompiler shows the two fields written here as raw offsets; read as animationCycleNumber 0 and state 1) (UpdateMinerIronFetcher @ 00566010, decompiled_workers.c:12379-12407)",
+    "5": "wait at the mine: the table (field294 or field295 by even or odd unit slot, animationSpeed 5) runs, but the code then overwrites the picture with the plain standing picture (gfxNumber = facing + 1); freetime walk check, then -> 1 (UpdateMinerIronFetcher @ 00566010, decompiled_workers.c:12503-12535)",
+    "121": "break (SetRestingForUnit) (UpdateMinerIronFetcher @ 00566010, decompiled_workers.c:12536-12541)",
+    "108": "no picture: stands still, no speed bonus (UpdateMinerIronFetcher @ 00566010, decompiled_workers.c:12542-12547)",
+    "110": "fade out (US_DISAPPEAR): removed after 33 updates (UpdateMinerIronFetcher @ 00566010, decompiled_workers.c:12548-12564)",
+    "111": "death (US_DEATH_01, table ANIM_Frames_UnitDeath) -> fade out (110) (UpdateMinerIronFetcher @ 00566010, decompiled_workers.c:12565-12582)",
+    "death (other)": "every other death state: death pictures from gfxNumber 0x118 -> fade out (110); a state that is no death state sends him to 1 (UpdateMinerIronFetcher @ 00566010, decompiled_workers.c:12583-12612)"
+   },
+   "order_note": "One round: 1, 3, 4, 2, 1; without iron in the mine 1, 5, 1. A missing path removes him at once in states 1 and 4 and fades him out in state 2. Speed: movementSpeed 1 in every game mode except GM_SOLITARY (UpdateMinerIronFetcher @ 00566010, decompiled_workers.c:12321-12326)"
+  },
+  "Blacksmith": {
+   "type": 19,
+   "goods": "ComputeGoodsProduced(unit, 1, boost TRUE): 1 sword or mace per trip at productivity 100 in GM_SOLITARY, more otherwise (UpdateBlacksmith @ 00557f70, decompiled_workers.c:10824, 10855)",
+   "speed": "movementSpeed 2 in every game mode except GM_SOLITARY (UpdateBlacksmith @ 00557f70, decompiled_workers.c:10665-10669)",
+   "states": {
+    "0": "only reacts to a set rally point -> 4 (UpdateBlacksmith @ 00557f70, decompiled_workers.c:10672-10690)",
+    "1": "find a stockpile with iron and a path to it -> 2; none -> 9 (UpdateBlacksmith @ 00557f70, decompiled_workers.c:10691-10715, 11160-11170)",
+    "2": "walk to the stockpile; it has iron: takes 1 -> 3 (no path home -> 110); no iron there: the next stockpile with iron (2), else home (4) (UpdateBlacksmith @ 00557f70, decompiled_workers.c:10717-10757, 11146-11170)",
+    "3": "carry the iron home, +1 iron in the workshop -> 6 inside (UpdateBlacksmith @ 00557f70, decompiled_workers.c:10759-10781)",
+    "6": "work 30 updates; then the workshop has iron: iron -1, the workshop starts its animation -> 5; no iron: takes 1 finished weapon out of the workshop -> 7 with load = goods(1) (UpdateBlacksmith @ 00557f70, decompiled_workers.c:10829-10869)",
+    "5": "wait until the workshop animation ends -> 7 with load = goods(1) (UpdateBlacksmith @ 00557f70, decompiled_workers.c:10808-10828)",
+    "7": "wait 11 calls with the weapon, find an armory with space (none: warning 'armory full') -> 8 (UpdateBlacksmith @ 00557f70, decompiled_workers.c:10870-10911)",
+    "8": "walk to the armory and unload 1 weapon per 5 calls (each: sound FX_STOCK_WEAPON, +1 to the player's weapons-produced count; an armory place takes up to 50); full -> next armory or the rest is lost; then break check -> the next iron (2) or home (4); no workshop -> removed (UpdateBlacksmith @ 00557f70, decompiled_workers.c:11074-11159)",
+    "4": "walk to the workshop (break check first) -> 1 (UpdateBlacksmith @ 00557f70, decompiled_workers.c:10782-10807)",
+    "9": "idle animation (2 variants); break due -> 121; then -> 1 (UpdateBlacksmith @ 00557f70, decompiled_workers.c:10913-10951)",
+    "106": "fight an enemy (anim) (UpdateBlacksmith @ 00557f70, decompiled_workers.c:10952-10975)",
+    "110": "disappear: fades out and is removed; the workshop's idle timer is set to 4000 (UpdateBlacksmith @ 00557f70, decompiled_workers.c:10983-10997)",
+    "121": "break (UpdateBlacksmith @ 00557f70, decompiled_workers.c:11070-11072)",
+    "108": "no picture (UpdateBlacksmith @ 00557f70, decompiled_workers.c:10977-10982)"
+   },
+   "order_note": "states in the order of one weapon: 4, 1, 2, 3, 6, 5, 7, 8"
+  },
+  "Armorer": {
+   "type": 20,
+   "goods": "ComputeGoodsProduced(unit, 1, boost TRUE): 1 armour per trip at productivity 100 in GM_SOLITARY, more otherwise (UpdateArmorer @ 00558cb0, decompiled_workers.c:11378)",
+   "speed": "movementSpeed 2 in every game mode except GM_SOLITARY (UpdateArmorer @ 00558cb0, decompiled_workers.c:11198-11200)",
+   "states": {
+    "0": "only reacts to a set rally point -> 4 (UpdateArmorer @ 00558cb0, decompiled_workers.c:11203-11221)",
+    "1": "wait 20 calls, then find a stockpile with iron and a path to it -> 2; none -> 9 (UpdateArmorer @ 00558cb0, decompiled_workers.c:11222-11249, 11655-11661)",
+    "2": "walk to the stockpile; it has iron: takes 1 -> 3 (no path home -> 110); no iron there: the next stockpile with iron (2), else home (4) (UpdateArmorer @ 00558cb0, decompiled_workers.c:11251-11291, 11637-11661)",
+    "3": "carry the iron home, +1 iron in the workshop -> fades into the workshop -> 6 (UpdateArmorer @ 00558cb0, decompiled_workers.c:11293-11314)",
+    "6": "work 30 updates; then the workshop has iron: iron -1, the workshop starts its animation -> 5; no iron: takes 1 finished armour out of the workshop, fades out -> 7 with load = goods(1) (UpdateArmorer @ 00558cb0, decompiled_workers.c:11355-11403)",
+    "5": "wait until the workshop animation ends, +1 armour in the workshop -> 6 (UpdateArmorer @ 00558cb0, decompiled_workers.c:11339-11354)",
+    "7": "wait 11 calls with the armour, find an armory with space (none: warning 'armory full') -> 8 (UpdateArmorer @ 00558cb0, decompiled_workers.c:11404-11439)",
+    "8": "walk to the armory and unload 1 armour per 5 calls (each: sound, +1 to the player's weapons-produced count; an armory place takes up to 50); full -> next armory or the rest is lost; then break check -> the next iron (2) or home (4); no workshop -> removed (UpdateArmorer @ 00558cb0, decompiled_workers.c:11575-11654)",
+    "4": "walk to the workshop (break check first) -> 1 (UpdateArmorer @ 00558cb0, decompiled_workers.c:11315-11338)",
+    "9": "idle animation (2 variants); break due -> 121; then -> 1 (UpdateArmorer @ 00558cb0, decompiled_workers.c:11441-11481)",
+    "109": "fade into / out of the workshop (enum name US_JESTER_ROAM_TO, types.json) (UpdateArmorer @ 00558cb0, decompiled_workers.c:11554-11574)",
+    "110": "disappear: fades out and is removed; the workshop's idle timer is set to 4000 (UpdateArmorer @ 00558cb0, decompiled_workers.c:11510-11530)",
+    "121": "break (UpdateArmorer @ 00558cb0, decompiled_workers.c:11482-11487)",
+    "108": "no picture (UpdateArmorer @ 00558cb0, decompiled_workers.c:11488-11493)"
+   },
+   "order_note": "states in the order of one armour: 4, 1, 2, 3, 6, 5, 6, 7, 8"
+  },
+  "Peasant": {
+   "type": 1,
+   "states": {
+    "0": "at the campfire (the player's campground): counts as a peasant at the fire; fading in (isDisappearingUnk) -> 109 (fade in, then walk in = 4); else asks the campfire for a place (moveUnitAroundCampfire): no place (-1) -> removed at once; a new place -> walk there (7); else sit (8) (UpdatePeasant @ 0053eaa0, decompiled_workers.c:2483-2526)",
+    "4": "walk in to the campfire (counts as a peasant); arrived -> arrival animation (5) (UpdatePeasant @ 0053eaa0, decompiled_workers.c:2527-2542)",
+    "5": "arrival animation (table useWeapon, animationSpeed 2, pictures 0x155 + facing / 2 + frame * 4, turned by the campfire's orientation) -> 0 (UpdatePeasant @ 0053eaa0, decompiled_workers.c:2543-2593)",
+    "7": "walk to his place at the fire (counts as an idle peasant); no campfire place -> removed; arrived -> sit (8) (UpdatePeasant @ 0053eaa0, decompiled_workers.c:2777-2808)",
+    "8": "at his place at the fire (counts as an idle peasant): one of 15 sub-animations (substate 100 to 120), picked by the campfire's value field221_0x274 (1 to 6, set by the campground: UpdateCampGround @ 00418100, decompiled_campground.c:103-186 - every peasant at the fire (state 8, seated or not) adds 1 to a count per update (decompiled_workers.c:2809-2818); fewer than 2 -> 1, 2 to 4 -> 3, from 5 a cycle that switches on the 1001st update in 3, 6 x the 301st in 5, 13 x the 81st in 6, the 201st in 2 and the 601st in 4, then 3 again; timeAlive grows by 1 on every building update, decompiled_tick.c:91-92) and by whether he is seated; after each animation: campfire replaced or place number changed -> 0; standing on a tile without path link (PathConnectionLayer 0) -> fade out (110) (UpdatePeasant @ 0053eaa0, decompiled_workers.c:2809-3083)",
+    "101": "walk (US_MOVE_TO_DESTINATION); after more than 70 updates of start delay stateBasedSpeed -1; arrived -> the stored state (cachedState) (UpdatePeasant @ 0053eaa0, decompiled_workers.c:2594-2617)",
+    "109": "fade for 33 updates: fading in -> then the stored state (walk in, 4), and if he just appeared, the walk to the campground; fading out to become another unit (unitTypeToChangeInto) -> after 33 updates he is handed over (ULS_TRANSITIONING); military types are counted in count_2 meanwhile (UpdatePeasant @ 0053eaa0, decompiled_workers.c:2624-2696)",
+    "108": "no picture: stands still, no speed bonus (UpdatePeasant @ 0053eaa0, decompiled_workers.c:2618-2623)",
+    "110": "fade out (US_DISAPPEAR): removed after 33 updates (UpdatePeasant @ 0053eaa0, decompiled_workers.c:2697-2710)",
+    "111": "death (US_DEATH_01) -> fade out (110) (UpdatePeasant @ 0053eaa0, decompiled_workers.c:2711-2735)",
+    "113": "death (US_DEATH_03) -> fade out (110) (UpdatePeasant @ 0053eaa0, decompiled_workers.c:2736-2752)",
+    "death (other)": "every other death state -> fade out (110) (UpdatePeasant @ 0053eaa0, decompiled_workers.c:2753-2776)"
+   },
+   "order_note": "A peasant waits at the campfire (0, 7, 8) until another part of the game picks him for a job and starts the fade (109) with unitTypeToChangeInto - assignPeasantToBuilding takes the player's peasant with the lowest unit number that is not dying, in normal state and not in states 4, 5, 106 or 109, gives him the workplace, the entrance as target and the new unit type, and starts the fade (processBuildingIDsNeedPeasantsQueue @ 0040f9d0 and assignPeasantToBuilding @ 0052e830, data/research/funktionswissen/eingang/spiel_051.txt:1069-1160, spiel_028.txt:635-680; reconstructed OpenSHC code). Without a free place at the campfire he is removed (states 0 and 7). The update sets no movementSpeed"
+  },
+  "Pitchman": {
+   "type": 10,
+   "goods": "ComputeGoodsProduced(unit, 1, boost TRUE): 1 pitch per trip at productivity 100 in GM_SOLITARY, more otherwise (UpdatePitchman @ 00551980, decompiled_workers.c:6687)",
+   "states": {
+    "0": "decide -> 4 (UpdatePitchman @ 00551980, decompiled_workers.c:6547-6571)",
+    "5": "dig pitch (animation table field247_0x4a34) -> 4 when the table ends (UpdatePitchman @ 00551980, decompiled_workers.c:6586-6606)",
+    "4": "walk (US_RELOAD_WEAPONUnk) -> fade into the rig, or removed when it cannot be reached (UpdatePitchman @ 00551980, decompiled_workers.c:6610-6633)",
+    "1": "in the rig (US_IDLEUnk) -> fade, then carrying pitch (UpdatePitchman @ 00551980, decompiled_workers.c:6641-6661)",
+    "2": "carrying pitch: find a stockpile that takes pitch -> 3 with load = goods(1) (UpdatePitchman @ 00551980, decompiled_workers.c:6666-6687)",
+    "3": "walk to the stockpile and unload pitch (a place takes up to 16) -> 4 (UpdatePitchman @ 00551980, decompiled_workers.c:6694-6752)",
+    "109": "fade into / out of the rig (enum name US_JESTER_ROAM_TO, types.json) (UpdatePitchman @ 00551980, decompiled_workers.c:6770)",
+    "121": "break walk (UpdatePitchman @ 00551980, decompiled_workers.c:6758-6763)",
+    "108": "no picture (UpdatePitchman @ 00551980, decompiled_workers.c:6764-6769)"
+   }
+  },
+  "Hunter": {
+   "type": 6,
+   "goods": "ComputeGoodsProduced(unit, 6, boost TRUE): 6 meat per trip at productivity 100 in GM_SOLITARY, more otherwise (UpdateHunter @ 0054f860, decompiled_workers.c:5537)",
+   "states": {
+    "0": "decide: the hut has meat -> empties the hut's meat (addResourceToStockpile -6 with capacity 0 sets the stock to 0; the hut holds at most 6) and -> 4; otherwise, while the hunting dog lives: deer found -> 1 (no path -> 7); enemy nearer than 401 -> 9 (only in GM_SOLITARY with a shoot target) or 8; else -> 7; rally point set -> 6 (UpdateHunter @ 0054f860, decompiled_workers.c:5201-5263)",
+    "1": "walk towards the deer, slower the nearer (walk pictures far away, bow-ready pictures at distance 40 or less); close enough and a shot is possible -> 9; deer gone -> next deer (0) or home (6) (UpdateHunter @ 0054f860, decompiled_workers.c:5265-5347)",
+    "9": "turn towards the target -> 10 (UpdateHunter @ 0054f860, decompiled_workers.c:5349-5365)",
+    "10": "shoot (anim): the arrow leaves at table value 22 -> deer dying: 11; else next deer (0) or home (6) (UpdateHunter @ 0054f860, decompiled_workers.c:5367-5434)",
+    "11": "walk to the shot deer -> 2 with the carcass (UpdateHunter @ 0054f860, decompiled_workers.c:5436-5466)",
+    "2": "carry the carcass home -> fade into the hut (UpdateHunter @ 0054f860, decompiled_workers.c:5468-5482)",
+    "3": "in the hut: hands the carcass over, waits for the hut -> fade out, then 0 (UpdateHunter @ 0054f860, decompiled_workers.c:5484-5501)",
+    "4": "wait 21 calls with the meat, find a granary that takes meat (none: warning 'granary full') -> 5 with load = goods(6) (UpdateHunter @ 0054f860, decompiled_workers.c:5503-5539)",
+    "5": "walk to the granary and unload 1 meat per 5 calls (each: sound FX_STOCK_FOOD, +1 to the player's food-produced count); granary full -> next granary or the rest is lost -> 6; hut not reachable -> worker removed (UpdateHunter @ 0054f860, decompiled_workers.c:5541-5604)",
+    "6": "walk home (break check first) -> 0; no path -> 110 (UpdateHunter @ 0054f860, decompiled_workers.c:5606-5635)",
+    "7": "look around at the hut (anim, 4 variants) -> 0; break due -> 121 (UpdateHunter @ 0054f860, decompiled_workers.c:5637-5686)",
+    "8": "idle animation at the hut (2 variants) -> 0 (UpdateHunter @ 0054f860, decompiled_workers.c:5829-5873)",
+    "109": "fade into / out of the hut (enum name US_JESTER_ROAM_TO, types.json) (UpdateHunter @ 0054f860, decompiled_workers.c:5756-5783)",
+    "110": "disappear: fades out and is removed (UpdateHunter @ 0054f860, decompiled_workers.c:5784-5805)",
+    "121": "break (UpdateHunter @ 0054f860, decompiled_workers.c:5688-5692)",
+    "108": "no picture (UpdateHunter @ 0054f860, decompiled_workers.c:5694-5698)",
+    "106": "fight an enemy (anim) (UpdateHunter @ 0054f860, decompiled_workers.c:5700-5720)"
+   },
+   "order_note": "states in the order of one hunt: 0, 1, 9, 10, 11, 2, 3, then 0 again, 4, 5, 6"
+  },
+  "DairyFarmer": {
+   "type": 14,
+   "goods": "ComputeGoodsProduced(unit, 3, boost TRUE): 3 cheese per trip at productivity 100 in GM_SOLITARY, more otherwise (UpdateDairyFarmer @ 00554500, decompiled_workers.c:8477)",
+   "states": {
+    "0": "only reacts to a set rally point -> 2 (UpdateDairyFarmer @ 00554500, decompiled_workers.c:8338-8358)",
+    "1": "idle animation at the farm; break due -> 121; not at the farm yet -> 2; the farm has cheese -> takes it all from the farm -> 4; while the farm's field241_0x298 is 3 or 4 he fades out and -> 3 (field241 is the farm's own stage: 3 = a cow goes in, 4 = milking; UpdateDairyFarm, decompiled_town.c:829-905 - see 'the farm: milking' below) (UpdateDairyFarmer @ 00554500, decompiled_workers.c:8359-8401)",
+    "2": "walk to the farm (break check first; no path -> 1) -> 1 (UpdateDairyFarmer @ 00554500, decompiled_workers.c:8402-8430)",
+    "3": "inside the farm (faded out) until the farm's field241_0x298 leaves 3..4, then fades in -> 1 (UpdateDairyFarmer @ 00554500, decompiled_workers.c:8431-8449)",
+    "4": "wait 11 calls with the cheese, find a granary that takes cheese (none: warning 'granary full') -> 5 with load = goods(3) (UpdateDairyFarmer @ 00554500, decompiled_workers.c:8450-8483)",
+    "5": "walk to the granary and unload 1 cheese per 5 calls (each: sound FX_STOCK_FOOD, +1 to the player's food-produced count; a granary holds up to 250 food in total); full -> next granary or the rest is lost -> 2 (UpdateDairyFarmer @ 00554500, decompiled_workers.c:8484-8540)",
+    "110": "disappear: fades out and is removed; the farm's idle timer is set to 4000 (UpdateDairyFarmer @ 00554500, decompiled_workers.c:8569-8593)",
+    "121": "break (UpdateDairyFarmer @ 00554500, decompiled_workers.c:8542-8547)",
+    "108": "no picture (UpdateDairyFarmer @ 00554500, decompiled_workers.c:8548-8553)"
+   },
+   "order_note": "states in the order of one tour: 2, 1, (3), 4, 5"
+  },
+  "Healer": {
+   "type": 34,
+   "states": {
+    "0": "stands; rally point set -> 1 (UpdateHealer @ 00540440, decompiled_town.c:1476-1496)",
+    "1": "walk home to the apothecary; finds a disease cloud on the way -> 5; at home -> fades into the apothecary -> 2 (UpdateHealer @ 00540440, decompiled_town.c:1497-1562)",
+    "2": "inside the apothecary (the building animates) until the 301st update; every 10th update a disease cloud found (an entity found by somethingWithSeparateAreas1; 'disease cloud' is read from the names of the functions used with it, assignPoisonCloudTargetEntity and refreshPoisonCloudNearUnit) is only noted (cachedState 5, the cloud reserved), he stays inside; on the 301st he comes out: a disease cloud (somethingWithSeparateAreas1) -> 5, else by chance a garden walk (3) or a short walk of 1 to 8 legs (4) (UpdateHealer @ 00540440, decompiled_town.c:1832-1891)",
+    "3": "walk from garden to garden (findNextBuildingIDForOwnerAndType 0x42); disease cloud found -> 5; no next garden -> 1 (UpdateHealer @ 00540440, decompiled_town.c:1772-1829)",
+    "4": "short walk of 1 to 8 legs (target from computeLadderClimbPath); disease cloud found -> 5; legs used up or no target -> 1 (UpdateHealer @ 00540440, decompiled_town.c:1564-1602)",
+    "5": "walk to the disease cloud -> 6; cloud gone -> 1 (UpdateHealer @ 00540440, decompiled_town.c:1605-1636)",
+    "6": "heal (anim): at the end the cloud's unknownAnimationFrameRelated is set to 1016 (read as: the cloud ends) and nearby clouds refreshed; next cloud -> 5, else -> 1 (UpdateHealer @ 00540440, decompiled_town.c:1637-1684)",
+    "109": "fade into / out of the apothecary (enum name US_JESTER_ROAM_TO, types.json) (UpdateHealer @ 00540440, decompiled_town.c:1691-1714)",
+    "110": "disappear (also when field297_0x3f4 > 1) (UpdateHealer @ 00540440, decompiled_town.c:1472-1474)",
+    "108": "no picture (UpdateHealer @ 00540440, decompiled_town.c:1685-1690)"
+   },
+   "order_note": "states in the order of a day: 1, 2, then 3 or 4, back to 1; a disease cloud always wins: 5, 6"
+  },
+  "Priest": {
+   "type": 33,
+   "states": {
+    "0": "stands; rally point set -> 1 (UpdatePriest @ 00566750, decompiled_town.c:2626-2644)",
+    "1": "walk home to his church -> fades in -> 2; on arrival the bell rings (chapel, church or cathedral bell) (UpdatePriest @ 00566750, decompiled_town.c:2645-2689)",
+    "2": "inside the church until the 301st update, then he comes out and picks with a chance value 0-7 (SEC_RNG & 7): someone to bless -> 8, but at 0 with an inn -> 5; nobody to bless: 0-1 with an inn -> 5, 2-4 (or 0-1 without an inn) -> 3 the camp, 5-7 -> 11 (UpdatePriest @ 00566750, decompiled_town.c:3098-3143)",
+    "3": "walk to the camp in front of the keep -> fades into it -> 4 (UpdatePriest @ 00566750, decompiled_town.c:2734-2765)",
+    "4": "inside the camp until the 201st update -> fades out -> 1 (UpdatePriest @ 00566750, decompiled_town.c:2766-2785)",
+    "5": "walk to the closest inn (none -> 11) -> fades into it -> 6 (UpdatePriest @ 00566750, decompiled_town.c:2922-2963)",
+    "6": "inside the inn until the 501st update -> fades out -> 7 (UpdatePriest @ 00566750, decompiled_town.c:2964-2982)",
+    "7": "animation after the inn -> 1 (UpdatePriest @ 00566750, decompiled_town.c:2983-3004)",
+    "8": "walk towards the person to bless; the person gone -> 1; nearer than 5 -> 9 and the person's blessedAmount is set to 8000 (UpdatePriest @ 00566750, decompiled_town.c:2786-2846)",
+    "9": "bless (anim, 4 variants in turn): after a blessing the next person (up to 4 per round) -> 8, else -> 1 (UpdatePriest @ 00566750, decompiled_town.c:2847-2921)",
+    "11": "animation (4 variants by substate), then fades into the church -> 2 (UpdatePriest @ 00566750, decompiled_town.c:2691-2733)",
+    "109": "fade into / out of a building (enum name US_JESTER_ROAM_TO, types.json) (UpdatePriest @ 00566750, decompiled_town.c:3017-3040)",
+    "110": "disappear: fades out and is removed (also when field297_0x3f4 > 1) (UpdatePriest @ 00566750, decompiled_town.c:3041-3054, 2622-2624)",
+    "121": "break (UpdatePriest @ 00566750, decompiled_town.c:3005-3010)",
+    "108": "no picture (UpdatePriest @ 00566750, decompiled_town.c:3011-3016)"
+   },
+   "order_note": "states in the order of a day: 1, 2, then 8-9 blessing, 3-4 camp, 5-6-7 inn or 11, back to 1 or 2"
+  },
+  "Fireman": {
+   "type": 53,
+   "states": {
+    "0": "stands; rally point set -> 1 (UpdateFireWatch @ 00543340, decompiled_town.c:2224-2245)",
+    "1": "walk home to the well or water pot (no path -> 110); there: a burning building of his own side in reach (findClosestReachableAlliedBuilding) -> 3, else -> 2 (UpdateFireWatch @ 00543340, decompiled_town.c:2246-2292)",
+    "2": "waits at the well (anim, 4 variants in turn); after each run: a burning building -> 3 (UpdateFireWatch @ 00543340, decompiled_town.c:2293-2348)",
+    "3": "walk to the burning building; fire out or no path -> the next burning building (3) or home (1); arrived while it burns -> 4 (UpdateFireWatch @ 00543340, decompiled_town.c:2349-2419)",
+    "4": "throw water (anim): at the end the fire is put out (extinguishBuildingFire, sound FX_FIRE_OUT) - also on every building with the same uidWhenPlaced -> 1 (UpdateFireWatch @ 00543340, decompiled_town.c:2421-2479)",
+    "109": "fade into / out of a building (enum name US_JESTER_ROAM_TO, types.json) (UpdateFireWatch @ 00543340, decompiled_town.c:2486-2508)",
+    "110": "disappear: fades out and is removed (UpdateFireWatch @ 00543340, decompiled_town.c:2547-2559)",
+    "108": "no picture (UpdateFireWatch @ 00543340, decompiled_town.c:2480-2485)"
+   },
+   "order_note": "states in the order of one fire: 2 waiting, 3, 4, then 1 home and 2 again"
+  },
+  "Tanner": {
+   "type": 21,
+   "goods": "ComputeGoodsProduced(unit, 1, boost TRUE): 1 leather armour per trip at productivity 100 in GM_SOLITARY, more otherwise (UpdateTanner @ 005598d0, decompiled_workers.c:11918)",
+   "states": {
+    "0": "-> 4 (rally point or not) (UpdateTanner @ 005598d0, decompiled_workers.c:11697-11717)",
+    "1": "idle animation at the workshop (5 variants in turn, sound FX_SHARPEN at pictures 3 and 11); break due -> 121; then: the workshop still has hides (the code calls the good RT_PARTIALSTONE and the workshop field resourcePartialStone; the game itself names good 5 'Animal skins' / 'Tierhäute' (cr.tex group 2, data/research/shc_wiki/goods.json)) -> fades in -> 6; else the nearest idle cow -> 2; none -> stays 1 (UpdateTanner @ 005598d0, decompiled_workers.c:12200-12296)",
+    "2": "walk to the cow (following it); cow gone -> 0; reached: the cow is told to follow him -> 3; no workshop -> removed (UpdateTanner @ 005598d0, decompiled_workers.c:11719-11787)",
+    "3": "lead the cow home -> 9, turned towards the cow (UpdateTanner @ 005598d0, decompiled_workers.c:11788-11833)",
+    "9": "slaughter the cow (anim); at picture 8 the cow's state is changed and FX_COW_SLAUGHTER plays; at the end the workshop gets 3 hides -> fades in -> 6 (UpdateTanner @ 005598d0, decompiled_workers.c:11834-11877)",
+    "4": "walk to the workshop (break check first) -> 1 (UpdateTanner @ 005598d0, decompiled_workers.c:11878-11902)",
+    "6": "work 30 updates; then the workshop has hides: hides -1, the workshop starts its animation -> 5; no hides: the counter restarts and he stays in 6 (only cachedState is set to 0) (UpdateTanner @ 005598d0, decompiled_workers.c:11927-11955)",
+    "5": "wait until the workshop animation ends -> fades out -> 7 with load = goods(1) (UpdateTanner @ 005598d0, decompiled_workers.c:11903-11926)",
+    "7": "wait 11 calls with the leather armour, find an armory with space (none: warning 'armory full') -> 8 (UpdateTanner @ 005598d0, decompiled_workers.c:11956-11990)",
+    "8": "walk to the armory and unload 1 leather armour per 5 calls (each: +1 to the player's weapons-produced count; an armory place takes up to 50); full -> next armory or the rest is lost; then break check -> home (4); no workshop -> removed (UpdateTanner @ 005598d0, decompiled_workers.c:11991-12062)",
+    "106": "fight an enemy (anim) (UpdateTanner @ 005598d0, decompiled_workers.c:12093-12115)",
+    "109": "fade into / out of the workshop (enum name US_JESTER_ROAM_TO, types.json) (UpdateTanner @ 005598d0, decompiled_workers.c:12063-12085)",
+    "110": "disappear: fades out and is removed; the workshop's idle timer is set to 4000 (UpdateTanner @ 005598d0, decompiled_workers.c:12133-12152)",
+    "121": "break (UpdateTanner @ 005598d0, decompiled_workers.c:12086-12091)",
+    "108": "no picture (UpdateTanner @ 005598d0, decompiled_workers.c:12196-12199)"
+   },
+   "order_note": "states in the order of one cow: 4, 1, 2, 3, 9, then 6, 5, 7, 8 three times"
+  },
+  "HunterDog": {
+   "type": 52,
+   "goods": "none - the dog follows the hunter and carries nothing",
+   "states": {
+    "0": "decide: 1 in 4 updates (random number & 3 == 0) the dog picks a path around (computeLadderClimbPath mode 3) and runs it (120); else, with an enemy at micro distance 1 to 200 -> bark (2), otherwise sit (1) (UpdateHunterDog @ 0056b970, decompiled_workers.c:12681-12699)",
+    "1": "sit (5 sitting tables in turn, substate 0 to 4); when the table ends -> next substate and decide (0); while the hunter walks towards a deer (hunter state 1) the dog walks to him (4) (UpdateHunterDog @ 0056b970, decompiled_workers.c:13077-13141)",
+    "2": "bark at an enemy nearby (table field378) -> decide (0) (UpdateHunterDog @ 0056b970, decompiled_workers.c:13055-13076)",
+    "3": "play / stand by the hunter (3 tables: substate 0 and 4 field375, 1 and 3 field376, 2 field377); when the table ends it looks at the hunter: walking to a deer (1) -> walk (4) if the path is shorter than 9, else run (5) with a bark; turning or shooting (9, 10) -> bark (6); walking to the shot deer (11) -> run to the dying deer (7), or home (9) if the target is not dying (UpdateHunterDog @ 0056b970, decompiled_workers.c:12808-12900)",
+    "4": "walk to the hunter -> play (3) on arrival (UpdateHunterDog @ 0056b970, decompiled_workers.c:12727-12739)",
+    "5": "run to the hunter (he is 9 or more path steps away) -> play (3) on arrival (UpdateHunterDog @ 0056b970, decompiled_workers.c:12740-12746)",
+    "6": "bark while the hunter turns and shoots (table field378); at the end it looks at the hunter again like state 3 (UpdateHunterDog @ 0056b970, decompiled_workers.c:12925-12967)",
+    "7": "run to the dying deer; on arrival it picks a path around it (computeLadderClimbPath mode 2) -> 8 with FX_DOG_BARK, no path -> decide (0) (UpdateHunterDog @ 0056b970, decompiled_workers.c:12747-12768)",
+    "8": "run that path; at its end a counter (resourceToDeposit) goes up by 1 - the second time it is set back to 0 and the dog whimpers (10, FX_DOG_WHIMPER), otherwise it runs home (9) (UpdateHunterDog @ 0056b970, decompiled_workers.c:12769-12790)",
+    "9": "run home to the hut entrance stored at spawn (targetX_2 / targetY_2) -> decide (0) with FX_DOG_PANT (UpdateHunterDog @ 0056b970, decompiled_workers.c:12791-12806)",
+    "10": "whimper (table field379, one direction only) -> run home (9) (UpdateHunterDog @ 0056b970, decompiled_workers.c:12901-12924)",
+    "120": "run the path picked in state 0; it stops as soon as the hunter is walking to a deer, turning, shooting or walking to the shot deer (hunter states 1, 9, 10, 11) and plays by him (3); path done -> decide (0) (UpdateHunterDog @ 0056b970, decompiled_workers.c:12702-12726)",
+    "106": "bite (melee attack, table field380) (UpdateHunterDog @ 0056b970, decompiled_workers.c:12969-12990)",
+    "111": "death (US_DEATH_01, table field381), FX_DOG_DIE, then removed (UpdateHunterDog @ 0056b970, decompiled_workers.c:12991-13017)",
+    "110": "fade out (US_DISAPPEAR, when field297 is above 1), removed after 33 updates (UpdateHunterDog @ 0056b970, decompiled_workers.c:12646-12648, 13036-13054)"
+   },
+   "order_note": "The hut keeps a hunting dog as its second unit (workerID[1]). Each update the living dog adds 1 to the hut's numberOfAnimals (UpdateHunterDog @ 0056b970, decompiled_workers.c:12659-12660); when the hut's pass finds numberOfAnimals 0, a hunter in slot 0 and its timer field212 at 0, it spawns a new dog (UT_HUNTERDOG, unit type 52) at its entrance (UpdateHuntersPost @ 00423370, decompiled_workers.c:2040-2075). When slot 1 holds a burning man or burning animal, the timer is set to 400 and counts down by 1 per hut update, so the next dog comes 400 updates later (UpdateHuntersPost @ 00423370, decompiled_workers.c:2026-2036). The dog's picture strips use palette 0 of body_dog.gm1: with palette 2 (the one used for the people) the fur turns cyan (looked at 02.12.2026); the game draws the dog with palette slot 0: the hut spawns it with display colour 0 (decompiled_workers.c:2049-2053), spawnUnit keeps that as calculatedOwnerPlayerIndex (decompiled_render.c:4213-4329) and renderUnitAnimationUnk takes the palette SEC_PlayerSlotUnitColor[0] (decompiled_render.c:2-60), which is 0 (exe default table 0, 1, 3, 4, 2, 6, 5, 7, 8 at 0x00AB7E30, read with tools/research/read_exe_ints.py) - palette 0, as on this page."
+  },
+  "Cow": {
+   "type": 51,
+   "goods": "none - the farm milks it; a tanner can take it for hides",
+   "states": {
+    "0": "graze / stand on the farm: five picture tables in turn (picture set 100 -> 102 -> 103 -> 101 -> 106 -> 100, one table each); FX_COW_MOO at step 8 of set 100. The cow stays here until the farm or a tanner changes its state (UpdateCow @ 00542d10, decompiled_town.c:2114-2194)",
+    "109": "fade in or out (US_JESTER_ROAM_TO): the alpha moves by 1 per update for 33 updates; fading in -> graze (0), fading out -> inside the farm (3). The farm sends a cow inside for milking (UpdateDairyFarm @ 004167e0, decompiled_town.c:833-835) and every new cow fades in (UpdateDairyFarm @ 004167e0, decompiled_town.c:989-995) (UpdateCow @ 00542d10, decompiled_town.c:2084-2112)",
+    "3": "inside the farm, invisible, while the farm milks (farm stage 3 or 4); afterwards it fades in (109) and grazes again (UpdateCow @ 00542d10, decompiled_town.c:1977-1988)",
+    "4": "follow the tanner who has picked it (UpdateTanner @ 005598d0, decompiled_workers.c:11763-11769); he is gone or dying -> it fades out (110); arrived -> wait (5) (UpdateCow @ 00542d10, decompiled_town.c:1989-2013)",
+    "5": "wait at the tanner's workshop up to 1000 updates; the tanner slaughters it before (6, UpdateTanner @ 005598d0, decompiled_workers.c:11856), else it falls down on its own after that time (UpdateCow @ 00542d10, decompiled_town.c:2014-2025)",
+    "6": "slaughtered: falls down (table field330), then fades out (110) (UpdateCow @ 00542d10, decompiled_town.c:2026-2064)",
+    "death": "killed (US_DEATH_01, US_DEATH_03, US_STONE_DEATH_01): the same falling pictures, with FX_COW_MOO at picture 2 and FX_HORSE_FALL at picture 10 (UpdateCow @ 00542d10, decompiled_town.c:2026-2064)",
+    "110": "fade out (US_DISAPPEAR), removed after 33 updates (UpdateCow @ 00542d10, decompiled_town.c:2066-2082)"
+   },
+   "order_note": "The dairy farm keeps up to 3 cows (worker slots 1 to 3; slot 0 is the dairy farmer). Each update a living cow adds 1 to the farm's numberOfAnimals, except while a tanner leads it away (states 4, 5, 6, 110: then it frees its slot) (UpdateCow @ 00542d10, decompiled_town.c:1943-1954). A cow is removed at once when its farm is gone or replaced, the farm is asleep or the farm has no dairy farmer (UpdateCow @ 00542d10, decompiled_town.c:1933-1963). Each cow also carries a countdown (field digTileX__OR__countCurrentlyManningEnginers__OR__forCowsRandomBelow300); when it runs out the cow fades out (UpdateCow @ 00542d10, decompiled_town.c:1964-1974) - only the scenario event type 0x13 sets it, to a random value below 300 for every cow of the player (setRandomNumberOnCows, decompiled_render.c:4185-4212; called from processSingleplayerEvents @ 004c31a0, export lines 1531-1539); otherwise it stays 0 and does not run. Speed: movementSpeed 2 outside game mode GM_SOLITARY (UpdateCow @ 00542d10, decompiled_town.c:1926-1932). The cow's picture strips use palette 0 of body_cow.gm1."
+  }
  },
- "open": ["animation table lengths (unit and building tables in DAT_UnitPropertiesDefinedData / DAT_BuildingDefinedData) - data in the exe, not in the dump",
-          "unit type movementSpeed values (setUnitValues data) and the real P table of the Liga",
-          "whether castle builder counts as GM_SOLITARY (measured 30.11.: woodcutter carried 12 = solitary value)",
-          "getBuildingPriority table (worker assignment order), DAT_WorkerTypeForBuildingType",
-          "growWheat/growHops bodies (only reconstructed source)"]
+ "open": [
+  "animation table lengths (unit and building tables in DAT_UnitPropertiesDefinedData / DAT_BuildingDefinedData) - data in the exe, not in the dump",
+  "unit type movementSpeed values (setUnitValues data) and the real P table of the Liga",
+  "whether castle builder counts as GM_SOLITARY (measured 30.11.: woodcutter carried 12 = solitary value)",
+  "getBuildingPriority table (worker assignment order), DAT_WorkerTypeForBuildingType"
+ ]
 }

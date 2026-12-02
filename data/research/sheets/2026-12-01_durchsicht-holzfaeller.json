@@ -1,0 +1,51 @@
+{
+ "out": "~/Documents/DD-Berichte/SAI/SAI_2026-12-01_durchsicht-holzfaeller.html",
+ "kennung": "SAI",
+ "bereich": "SamurAI",
+ "datum": "01.12.2026 22:58",
+ "titel": "Durchsicht Holzfällerhütte: Datenforscher, KI, Designer",
+ "aufgabe": "Daniel 01.12.2026 22:29: „schaue bitte nochmal über die woodcutter hut drüber ob alles soweit passt. Ich hätte gesagt wenn alle informationen drinnen sind dann könnten wir das für alle gebäude machen fürs erste. Aber erstmal noch drüberschauen mit dem auge eines datenforschers einer ki und eines designers“",
+ "speicher": "sai-durchsicht-holzfaeller-2026-12-01",
+ "ergebnis": "Sechs falsche Aussagen auf der Holzfäller-Seite sind behoben (der Prüfer fand sie, ich habe jede im Code nachgelesen), dazu elf kleinere Punkte. Für „alle Gebäude“ fehlen der Seite noch drei Dinge, die jedes Gebäude braucht: eine Kurzfassung der Produktion mit Zahlen, kurze Kartenköpfe mit eingeklappten Code-Einzelheiten und ein paar Sätze, die noch fest auf den Holzfäller geschrieben sind.",
+ "projekt": "Selfaware-AI (Wissensseite SHC)",
+ "sitzung": "SAI",
+ "personen": "dfl",
+ "auftragsdatei": "Seite: Selfaware-AI/docs/research/Worker_Knowledge.html · Prüferbericht: Sitzungs-Notizordner pruefer_woodcutter.md · Plan: Selfaware-AI/docs/plans/Plan_SHC_Wiki_Gebaeude_Navigation.md",
+ "schlagwort": "durchsicht",
+ "frage": {
+  "text": "Soll ich vor dem Ausrollen auf alle Gebäude erst die drei Muster-Verbesserungen aus Punkt 5 bauen?",
+  "rat": "Ja – was jetzt im Muster fehlt, fehlt sonst bei jedem der 22 Gebäude und muss zweimal angefasst werden."
+ },
+ "punkte": [
+  {
+   "titel": "Datenforscher: sechs falsche Aussagen behoben",
+   "hint": "Prüfer 22:42, danach jede Stelle selbst im Code gelesen (decompiled_workers.c = W, decompiled_helpers.c = H)",
+   "html": "<ul><li><b>Holz je Gang:</b> stand „12 allein, sonst 18“. Richtig: 12 bei Arbeitstempo 100, mehr bei höherem Tempo (Angstwert), im Grundspiel bis 24 (H:4688-4715). „Solitary“ ist ein Spielmodus im Code (GM_SOLITARY), nicht „allein spielen“ – die alte deutsche Fassung hat das falsch übersetzt.</li><li><b>Zustand 1:</b> geht auch nach 9, wenn kein Feld am Baum oder kein Weg da ist (W:4037-4051); Zustand 0 geht nach 9, wenn ein Sammelpunkt gesetzt ist (W:3940-3944).</li><li><b>Zustand 10:</b> geht auch nach 121, zur Pause (H:4653-4677).</li><li><b>Fehlende Dateien:</b> nicht zwei, sondern drei: Skizzenbild, Video chimp03_woodcutter.bik und Ton chop4. Gemessen über alle Arbeiter: von 66 Skizzenbild-Namen in der exe fehlen 46, von 63 Arbeiter-Videos alle 63.</li><li><b>Säge der Hütte:</b> stand „läuft immer, wenn ein Arbeiter da ist“. Richtig: Sie wird dann gezeichnet, bewegt sich aber nur in Zustand 5; in Zustand 6 steht sie still und macht keinen Ton (spiel_051.txt:770-782).</li><li><b>Kleiner:</b> Baumfall-Ton (kleiner Baum unter Stufe 2, sonst großer), zweiter Tod (Zustände 111-116), Zustand 110 „verschwinden“ neu, Abladen mit Ton und Holz-Zähler, Ladung geht verloren ohne erreichbares Lager, Pausenprüfung erst in 9, Ereignisname, Warenname „Holz“ ergänzt, Zuordnung Fällen/Hacken beim Ton gedreht, Karten in Zahlenreihenfolge, Inhaltsverzeichnis nicht mehr abgeschnitten, doppelter Arbeiterkommentar weg.</li></ul><p>Nachgemessen nach dem Neubau: deutsche Fassung der Holzfäller-Seite 0 englische Stellen (wiki_de über die fertige Seite), Seitenskript fehlerfrei (node --check). Im Browser nicht angesehen.</p>",
+   "rat": "Nichts zu tun – zum Gegenlesen: Seite öffnen, Abschnitt Arbeiter und Geräusche."
+  },
+  {
+   "titel": "Datenforscher: was noch fehlt (Prüfer-Hinweise, von mir noch nicht nachgelesen)",
+   "hint": "nach Nutzen geordnet; „ungeprüft übernommen“ bis ich sie im Code gelesen habe",
+   "html": "<ol><li><b>Stämme je Baum und Fäll-Durchgänge</b> je Baumstufe (0, 1, 2, 4, 9, 9, 0) – liegt in exe_data.json. Nutzen: daraus folgt, wie viel Holz ein Baum gibt.</li><li><b>Baumsuche:</b> ganze Karte, kein Umkreis, nächster Baum vom Arbeiter aus gemessen (spiel_090.txt). Nutzen: erklärt lange Wege.</li><li><b>Zeit je Gang</b> als Formel aus den Zuständen (fällen + hacken + 3 Wege + sägen + Lagerweg).</li><li><b>Kampf:</b> Nahkampfschaden 20, Sichtweite 255; Holzfäller und eine Kamel-Einheit kämpfen nie gegeneinander.</li><li><b>Was die Liga im Spiel ändert:</b> laut Abgleich vom 04.11. sind Arbeitstempo, Pausenlänge, Laufen und Baumsuche verändert – die Zeiten auf der Seite stammen aus dem Grundspiel.</li><li><b>Kleiner:</b> Gold 20/5 ohne Einheit (je Stück?), Bergauf-Bilder laufen nach dem Hang noch 8-12 Züge weiter, „Zähler 1/3“ meint die Schrittweite, Größe 3x3 kommt aus unserer Tabelle statt aus dem Spiel, 1 Arbeiter je Hütte nirgends genannt, Bildnummer #36/#37 ohne „ab 0“.</li></ol>",
+   "rat": "Punkte 1-3 gehören ins Muster (siehe Punkt 5), 4 und 5 auf die Einheitenseite und in den Balance-Schalter."
+  },
+  {
+   "titel": "KI-Blick: kann eine KI alles daraus nutzen?",
+   "hint": "gemessen an der Seite selbst und den Datendateien dahinter",
+   "html": "<ul><li><b>Gut:</b> jede Zahl hat ihre Quelle, die Daten liegen schon als JSON (Zustände, Bilder, Texte, Gebäude).</li><li><b>Fehlt 1 – eine Datei je Gebäude:</b> eine KI muss heute fünf Dateien zusammensuchen. Vorschlag: der Seitenbauer schreibt je Gebäude eine Datei mit allem (data/research/shc_wiki/pages/woodcutter_hut.json), die Seite verlinkt sie.</li><li><b>Fehlt 2 – Einheiten:</b> in der Zustandstabelle steht „48 calls“, „alle 21 calls“ – wie viele Spieltakte ein „call“ ist, steht nirgends. Eine KI würde Aufrufe mit Takten verwechseln.</li><li><b>Fehlt 3 – Kurzfassung:</b> rein (Bäume), raus (Holz je Gang), Zeit je Gang, Arbeiter je Hütte – heute über Tabellen verstreut.</li><li><b>Liga-Feld:</b> „zusätzliche Werte der Balance“ zeigt im Liga-Modus rohes JSON, auch auf Deutsch.</li></ul>",
+   "rat": "Kurzfassung und „call“-Erklärung ins Muster; die Datei je Gebäude gleich mitbauen, sie kostet wenig und hilft der KI am meisten."
+  },
+  {
+   "titel": "Designer-Blick: Aufbau und Lesbarkeit",
+   "hint": "aus dem Seitentext und deinen Bildschirmfotos von heute; selbst im Browser nicht angesehen",
+   "html": "<ul><li><b>Kartenköpfe zu lang:</b> bei Zustand 5/6 und 108 steht ein ganzer Absatz in der fetten Kopfzeile. Besser: Kopf = kurzer Titel (wie im Inhaltsverzeichnis), Erklärung darunter.</li><li><b>Zahlenwände:</b> „Tabellenwerte“ und Formeln sind lange Zahlenreihen mitten im Text. Besser: eingeklappt unter „Code-Einzelheiten“.</li><li><b>Doppeltes Bild:</b> beim Vorrat der Hütte steht dasselbe Bild zweimal (Animation und „alle Einzelbilder“).</li><li><b>Dateien-Zeile:</b> eine Textwand in der Gebäudetabelle. Besser: ein eigener Kasten „Offen“ am Ende.</li><li><b>Namen:</b> Doppelte wie Billy, Philip, Peter, Ramsbottom kommen so aus dem Spiel – ein Hinweis „wie im Spiel, mit Doppelten“ verhindert, dass es wie ein Fehler aussieht.</li><li><b>Gut:</b> Inhaltsverzeichnis, Sprache ohne Springen, Leiste unten wie im Spiel.</li></ul>",
+   "rat": "Kartenkopf kürzen und Code-Einzelheiten einklappen – das ändert jede der rund 17 Karten je Arbeiter, darum vor dem Ausrollen."
+  },
+  {
+   "titel": "Für alle Gebäude: was ist fertig, was fehlt",
+   "hint": "gemessen im Seitenbauer und in den drei Beschreibungsdateien",
+   "html": "<ul><li><b>Seitenbauer:</b> nur 3 Stellen fest auf den Holzfäller geschrieben (Namenssatz, „Holz kaufen/verkaufen“) – leicht aus Daten zu holen.</li><li><b>Beschreibungsdateien</b> (Gebäude, Arbeiterwissen, Animationen): enthalten bisher nur den Holzfäller. Je Gebäude müssen Zustände mit Bildern, Töne, Texte, Gold und Ereignisse aus dem Code gesucht werden – so wie heute beim Holzfäller, mit Prüfer danach.</li><li><b>Altbestand:</b> der falsche „solitary“-Satz steht auch bei Hopfenbauer und Brauer (2 Stellen, im Rohdatenteil) – wird beim jeweiligen Gebäude mit berichtigt.</li><li><b>Reihenfolge wie besprochen:</b> erst alle Wirtschaftsgebäude in der Reihenfolge des Baumenüs, dann Einheiten, dann Militär.</li></ul><p><b>Die drei Muster-Verbesserungen vor dem Ausrollen:</b> (1) Kurzfassung der Produktion mit Zahlen + Stämme je Baum + Baumsuche + „call“ erklärt, (2) kurzer Kartenkopf + Code-Einzelheiten eingeklappt + Kasten „Offen“, (3) die 3 festen Holzfäller-Stellen aus Daten, dazu eine Datei je Gebäude für die KI.</p>",
+   "rat": "Erst die drei Muster-Verbesserungen am Holzfäller, du schaust sie an, dann das nächste Gebäude im Baumenü."
+  }
+ ]
+}

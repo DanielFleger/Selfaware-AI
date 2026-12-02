@@ -1,0 +1,105 @@
+{
+ "name": "Hop farm",
+ "_sources": {
+  "exe": "data/research/worker_states/data_dump.txt (DAT_BuildingDefinedData, DAT_UnitPropertiesDefinedData)",
+  "liga": "Stronghold Crusader Extreme Team-Liga/ucp/plugins/Mod-KI-Team-Liga-2.0.2/resources/balance/liga_ai.json",
+  "villagestudio": "VillageStudio/lib/gebaeude.json"
+ },
+ "code": {
+  "building_type": 31,
+  "building_type_name": "BT_HOPFARM",
+  "aiv_number": 75,
+  "menu_mapper": "M_MAPPER_HOPSFARM",
+  "size_tiles": "9x9"
+ },
+ "cost": {
+  "order": [
+   "wood",
+   "stone",
+   "iron",
+   "pitch",
+   "gold"
+  ],
+  "game": [
+   15,
+   0,
+   0,
+   0,
+   0
+  ],
+  "liga": [
+   10,
+   0,
+   0,
+   0,
+   35
+  ],
+  "source": "DAT_BUILDING_COST[31] (exe); liga_ai.json buildings['Hop farm'].cost"
+ },
+ "health": {
+  "has_health": true,
+  "game": 100,
+  "liga": 250,
+  "source": "DAT_BuildingTypeHasHealth / DAT_BUILDING_HP[31] (exe); liga_ai.json health"
+ },
+ "population_provided": {
+  "game": 0,
+  "source": "DAT_BUILDING_NumberOfPopulationProvided[31]"
+ },
+ "employees": {
+  "game": 1,
+  "source": "DAT_EmployeeCountPerBuildingType[31] (exe, data_dump.txt:15); processBuildingIDsNeedPeasantsQueue 0x0040F9D0 (spiel_051.txt:1069-1160): 1 = one worker, quarry 3 masons, iron mine miner + iron fetcher, mill and water pot 3"
+ },
+ "workers": {
+  "unit_type": 12,
+  "names": [
+   "HopsFarmer"
+  ],
+  "unit_hp_game": 2500,
+  "unit_liga": {},
+  "source": "DAT_WorkerTypeForBuildingType[31], DAT_BASE_HP[12] (exe); liga_ai.json units"
+ },
+ "goods": [],
+ "menu_button": {
+  "menu_record": "0x005F9018",
+  "mapper": 71,
+  "mapper_name": "M_MAPPER_HOPSFARM",
+  "position": {
+   "x": 424,
+   "y": 492,
+   "uc_slot": 54,
+   "uc_label": "UC_BLD_FARM_HOPS"
+  },
+  "gdi": 20,
+  "picture": {
+   "gm1": "gm/icons_placeholders.gm1",
+   "picture_1based": 109,
+   "index": 108,
+   "extra_states": 1
+  },
+  "text_id": "0x1003C",
+  "tab_group": "40"
+ },
+ "pictures": [
+  {
+   "file": "hop_farm/ST31_Hopsfarm.png",
+   "what": "help / sketch picture",
+   "source": "gfx/ST31_Hopsfarm.tgx",
+   "w": 128,
+   "h": 128
+  }
+ ],
+ "anim_gm1": null,
+ "note": "The hops farmer's states and pictures come from the game code (UpdateHopsFarmer). How the hops grow (UpdateHopsFarm @ 00416630, decompiled_town.c:659-668; growHops @ 0040ebf0, decompiled_rest.c:191-335): the farm calls growHops at every 401st update (growCounter > 400). The field has 24 tiles (6 rows of 4). Each call: a tile above 1 grows by 1; a tile at 32 to 79 is set back to 0 (the plant was not picked in time and is gone); a picked tile (the farmer writes 80, decompiled_workers.c:7657) grows from 80 to 84 and is cleared to 0 at 85 (growHops @ 0040ebf0, decompiled_rest.c:212-324). Planting writes 2 (7592). The farm then counts empty tiles (below 2), pickable plants (14 to 27) and picked tiles (above 80) and sets the next job (growHops @ 0040ebf0, decompiled_rest.c:325-334): more than 5 pickable, or pickable plants and picked tiles -> pick (5); else plant (3) if a tile is empty, else nothing to do (2). Tile choice (setNewOnFarmDestination @ 0040ea00, decompiled_helpers.c:71-172): pick takes a plant at 14 to 27, plant takes a tile at 0 or 1; the farmer stands on a neighbouring tile in the same path area with less than 16 height difference. So a plant can be picked from 12 growth steps after planting (12 x 401 = 4812 farm updates) up to 25 steps; at 30 steps (value 32) it is lost. One farm update per game tick: processGameTick calls updateBuildings once per tick and that runs every building once (decompiled_tick.c:2-195, 325). Voice lines, panel texts and sounds: at each worker below.",
+ "production": [
+  {
+   "what": "goods per trip (from the code)",
+   "value": "base from the variable iVar10, +50 productivity outside game mode GM_SOLITARY",
+   "source": "ComputeGoodsProduced in UpdateHopsFarmer at decompiled_workers.c:7719 (formula: decompiled_helpers.c:4688-4715)"
+  }
+ ],
+ "liga_delivery": [],
+ "blocks": [],
+ "store_rts": [],
+ "stage": "B partly: worker states, animations and hops growth from the code; lore read"
+}

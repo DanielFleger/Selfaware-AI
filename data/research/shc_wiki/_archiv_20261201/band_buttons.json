@@ -1,0 +1,10 @@
+{
+ "_about": "The four buttons on the red cloth left of the scroll, top to bottom, as the game draws them into the four holes of gm/face800-blank.gm1 picture 0 (Daniel 01.12.2026 22:05: 'bitte exakt so wie im spiel'; 22:12: 'mach x und zurueck auch rein aber sie haben einfach nur ein hover effekt aber keinen effekt beim klicken'). Picture = 0-based index in gm/interface_buttons.gm1, hover = picture + 1. Source: DAT_ButtonGmDataArray (VA 0x00B333E0) entries 164 (picture 26 counted from 1), 197 (28), 167 (30), 166 (69), each with 1 extra state = hover; read in the exe 01.12.2026. Their heights 36, 28, 21, 22 match the holes; the position is measured on the panel picture by tools/research/build_menu_assets.js.",
+ "gm1": "gm/interface_buttons.gm1",
+ "buttons": [
+  {"id": "navkey", "what": "key", "picture": 25, "wiki": "settings"},
+  {"id": "navinfo", "what": "i", "picture": 27, "wiki": "info"},
+  {"id": "navx", "what": "x", "picture": 29, "wiki": null},
+  {"id": "navundo", "what": "undo arrow", "picture": 68, "wiki": null}
+ ]
+}

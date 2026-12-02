@@ -1,0 +1,531 @@
+{
+ "worker": "Blacksmith",
+ "_source": "tools/research/worker_lore.py from data/research/shc_wiki/lore_spec.json (cr.tex = German text of this install)",
+ "names": {
+  "first_names_en": [
+   "Harry",
+   "Bob",
+   "Alf",
+   "Charley",
+   "Reg",
+   "Barley",
+   "Jim",
+   "Sam",
+   "John",
+   "Billy",
+   "Roger",
+   "David",
+   "Thomas",
+   "Philip",
+   "Edward",
+   "Hairy",
+   "Adam",
+   "Billy",
+   "Little",
+   "James",
+   "Keith",
+   "George",
+   "William",
+   "Peter",
+   "Barry",
+   "Matt",
+   "Jake",
+   "Carl",
+   "Geoffrey",
+   "Cas",
+   "Ethlered",
+   "Andrew",
+   "Tom",
+   "Mike",
+   "Eric",
+   "Simon",
+   "Rob",
+   "Darren",
+   "Jorge",
+   "Philip",
+   "Kevin",
+   "Denby",
+   "Mark",
+   "Dave",
+   "Jamie",
+   "Declan",
+   "Josh",
+   "Peter",
+   "Tony",
+   "Seamus"
+  ],
+  "surnames_en": [
+   "Mopplehead",
+   "Flemming",
+   "Butterley",
+   "Pintswiller",
+   "Dongle",
+   "Chiselwork",
+   "Twospades",
+   "Wistbucket",
+   "Wortbottom",
+   "Smith",
+   "Becket",
+   "Spears",
+   "Ironsword",
+   "Strange",
+   "Ramsbottom",
+   "Miller",
+   "Longfellow",
+   "Shortsword",
+   "Goodworthy",
+   "Sprinkle",
+   "Windsor",
+   "Pignose",
+   "Ramsbottom",
+   "Roundtree",
+   "Redbeard",
+   "Horselover",
+   "Peck",
+   "Peebucket",
+   "Thornley",
+   "Sedgeworth",
+   "Mistlethwaite",
+   "Frinckly",
+   "Glum",
+   "Porkslake",
+   "Chipslop",
+   "Dalehead",
+   "Tring",
+   "Waterman",
+   "White",
+   "Jiggleston",
+   "Best",
+   "Witchwood",
+   "Appleblossom",
+   "Oileate",
+   "Badbread",
+   "Primate",
+   "Thompson",
+   "Camon",
+   "Bugatil",
+   "McNibble",
+   "Ironfist",
+   "Greenleaf",
+   "Merrydown",
+   "Rotherbeast",
+   "Luckless",
+   "Bratsack",
+   "Shoemaker",
+   "Jones",
+   "Brown",
+   "Shovelface",
+   "Hobson",
+   "Grace",
+   "Mason",
+   "Hewitt",
+   "Emeny",
+   "Lloyd",
+   "Nulty",
+   "Rush",
+   "Pritchard",
+   "Bell"
+  ],
+  "occupation_en": "Blacksmith",
+  "first_names_de": [
+   "Harald",
+   "Robert",
+   "Alfred",
+   "Kaspar",
+   "Ludwig",
+   "Walter",
+   "Jonas",
+   "Giselbrecht",
+   "Johannes",
+   "Engelbrecht",
+   "Sigismund",
+   "David",
+   "Thomas",
+   "Philipp",
+   "Balthasar",
+   "Hubert",
+   "Adam",
+   "Berthold",
+   "Kunibert",
+   "Balduin",
+   "Degenhard",
+   "Georg",
+   "Wilhelm",
+   "Peter",
+   "Edelbert",
+   "Matthias",
+   "Jakob",
+   "Chlodwig",
+   "Gerfried",
+   "Konstantin",
+   "Ethelred",
+   "Heinrich",
+   "Frederik",
+   "Michael",
+   "Erich",
+   "Simon",
+   "Bartholomäus",
+   "Roderich",
+   "Ferdinand",
+   "Severin",
+   "Egmund",
+   "Gabriel",
+   "Markus",
+   "David",
+   "Bernhard",
+   "Eckehard",
+   "Josuah",
+   "Peter",
+   "Anton",
+   "Sebastian"
+  ],
+  "surnames_de": [
+   "Stoppelkopf",
+   "Flachmann",
+   "Butterbauch",
+   "Bierheber",
+   "Schlendrian",
+   "Zwiesler",
+   "Zweistich",
+   "Pichelheimer",
+   "Wieselfink",
+   "Schmidt",
+   "Beckmann",
+   "Lanzhaber",
+   "Eisenmann",
+   "Friedmann",
+   "Riemenschneider",
+   "Kesselflicker",
+   "Langarm",
+   "Kurzschwert",
+   "Gutgott",
+   "Springinsfeld",
+   "Winzerer",
+   "Schweiners",
+   "Feistwanst",
+   "Rundbaum",
+   "Rotbart",
+   "Rosshirt",
+   "Scheffler",
+   "Beutelschneider",
+   "Dorn",
+   "Säckelbinder",
+   "Mistelzweig",
+   "Buchwald",
+   "Schläger",
+   "Gruber",
+   "Eichborn",
+   "Kugelkopf",
+   "Fischer",
+   "Wassermann",
+   "Weiß",
+   "Bimsstein",
+   "Baader",
+   "Hexenholzer",
+   "Apfelbrot",
+   "Ölbinder",
+   "Breitbart",
+   "Kirchmann",
+   "Wildmann",
+   "Schneider",
+   "Bocksbeutler",
+   "Gottwald",
+   "Eisenfaust",
+   "Grünblatt",
+   "Liebermann",
+   "Kirchhof",
+   "Glücklos",
+   "Sturm",
+   "Schuhmacher",
+   "Jungmann",
+   "Braun",
+   "Kellerer",
+   "Hoppala",
+   "Schönborn",
+   "Steiner",
+   "Zimmermann",
+   "Richter",
+   "Bucher",
+   "Vogelweide",
+   "Traugott",
+   "Schneider",
+   "Glöckner"
+  ],
+  "occupation_de": "Schmied",
+  "first_range": [
+   1,
+   50
+  ],
+  "source": "assignNameToUnit 0x0052EED0 (spiel_028.txt:961-997, reconstructed export) lines 988-990; assignNameToUnit 0x0052EED0 (spiel_028.txt:961-997, reconstructed export): rng % 70 + 1 for every person but animals (line 993); RenderStatusMenu_Chimp: TEXT_CHIMP_NAMES[unitType]"
+ },
+ "own_voice_lines": [
+  {
+   "text_en": "\"No Iron M'Lord\"",
+   "audio_en": "shc_wiki/audio/blacksmith/en/Peasant_Male56.wav",
+   "id": 56,
+   "text_de": "\"Kein Eisen, Mylord.\"",
+   "speech_file": "fx/speech/Peasant_Male56.wav",
+   "audio": "shc_wiki/audio/blacksmith/Peasant_Male56.wav",
+   "when": "states 1 and 9 when no stockpile has iron",
+   "source": "getWorkerBlockingStateIfStuck 0x0053A150, spiel_034.txt:1294-1305, 1317-1319",
+   "when_de": "Zustände 1 und 9, wenn kein Lager Eisen hat"
+  },
+  {
+   "text_en": "\"No Armory space M'Lord\"",
+   "audio_en": "shc_wiki/audio/blacksmith/en/Peasant_Male49.wav",
+   "id": 49,
+   "text_de": "\"Kein Platz in der Waffenkammer, Mylord.\"",
+   "speech_file": "fx/speech/Peasant_Male49.wav",
+   "audio": "shc_wiki/audio/blacksmith/Peasant_Male49.wav",
+   "when": "state 7",
+   "source": "getWorkerBlockingStateIfStuck 0x0053A150, spiel_034.txt:1296-1298",
+   "when_de": "Zustand 7"
+  }
+ ],
+ "voice_rule": "Clicking a worker: line id = selectWorkerSpeechOrMoraleStateID (0x0053DDD0) - first the worker's own 'stuck' line, else a line for the situation (events, rations, taxes, ...), shared by all workers; text TEXT_CHIMP_COMMENT (group 89)[id], sound fx/speech/ MalePeasantSFXNames[id] (female list for unit types 0x11, 0x15, 0x3F) - RenderStatusMenu_Chimp",
+ "panel_texts": {
+  "dying": {
+   "entry": 12,
+   "text_de": "Liegt im Sterben",
+   "text_en": "Dying"
+  },
+  "0": {
+   "entry": 1,
+   "text_de": "Wartet",
+   "text_en": "Waiting"
+  },
+  "1": {
+   "entry": 1,
+   "text_de": "Wartet",
+   "text_en": "Waiting"
+  },
+  "2": {
+   "line": 562,
+   "rt": "RT_IRON",
+   "entry": 9,
+   "text_de": "Holt Vorräte",
+   "text_en": "Going to get supplies"
+  },
+  "3": {
+   "line": 566,
+   "rt": "RT_IRON",
+   "entry": 6,
+   "text_de": "Kehrt mit Vorräten zurück",
+   "text_en": "Returning with supplies"
+  },
+  "4": {
+   "entry": 5,
+   "text_de": "Geht zur Arbeit",
+   "text_en": "Going to workplace"
+  },
+  "5": {
+   "entry": 7,
+   "text_de": "Arbeitet",
+   "text_en": "Working"
+  },
+  "6": {
+   "entry": 7,
+   "text_de": "Arbeitet",
+   "text_en": "Working"
+  },
+  "7": {
+   "entry": 2,
+   "text_de": "Wartet auf Lagerraum",
+   "text_en": "Awaiting store space"
+  },
+  "8": {
+   "line": 549,
+   "rt": "(int)(short)DAT_BuildingsState .buildings[this->units[unitIndex].workplaceBuildingID_1] .producedItemTypeNext",
+   "entry": 10,
+   "text_de": "Bringt Güter ins Lager",
+   "text_en": "Taking goods to store"
+  },
+  "9": {
+   "line": 580,
+   "expr": "(-(uint)(iVar4 != 0) & 3) + 1",
+   "pre": [
+    "sVar1 = this->units[unitIndex].owner;",
+    "iVar4 = getStorageBuildingForResourceTypeAndAmount(RT_IRON, 1, sVar1);"
+   ]
+  },
+  "106": {
+   "entry": 115,
+   "text_de": "Kämpft",
+   "text_en": "Fighting"
+  },
+  "other": {
+   "entry": 0,
+   "text_de": "(Unit actions) -",
+   "text_en": "(Unit actions) -"
+  }
+ },
+ "panel_source": "getUnitStateTextParameterAndResourceType 0x00537F60, spiel_034.txt:554 (case UT_SMITH); dying 0xc, state 121 (break) or production paused a random entry 92-98, state 106 entry 115 before the unit switch (lines 104-141); category 10 adds 'Taking' + good, 6 'Returning with' + good, 9 'Going to get' + good (RenderPeasantMenu_CurrentActionUnk 0x0043CC30); read by tools/research/lore_spec_all.py",
+ "sounds": [
+  {
+   "fx": "FX_STOCK_WEAPON",
+   "id": 39,
+   "states": [
+    "8"
+   ],
+   "where": "UpdateBlacksmith @ 00557f70, decompiled_workers.c:11134",
+   "when": "state 8 - UpdateBlacksmith @ 00557f70, decompiled_workers.c:11134",
+   "files": [
+    "fx/stckweap2.wav"
+   ],
+   "audio": [
+    "shc_wiki/audio/blacksmith/stckweap2.wav"
+   ],
+   "missing": []
+  },
+  {
+   "fx": "FX_BS_ANVIL",
+   "id": 44,
+   "states": [],
+   "where": "UpdateBlacksmithsWorkshop @ 004130d0, decompiled_workers.c:483, 557",
+   "when": "UpdateBlacksmithsWorkshop @ 004130d0, decompiled_workers.c:483, 557",
+   "files": [
+    "fx/bs_anvil4.wav",
+    "fx/bs_anvil2.wav",
+    "fx/bs_anvil3.wav",
+    "fx/bs_anvil1.wav",
+    "fx/bs_anvil5.wav"
+   ],
+   "audio": [
+    "shc_wiki/audio/blacksmith/bs_anvil4.wav",
+    "shc_wiki/audio/blacksmith/bs_anvil2.wav",
+    "shc_wiki/audio/blacksmith/bs_anvil3.wav",
+    "shc_wiki/audio/blacksmith/bs_anvil1.wav",
+    "shc_wiki/audio/blacksmith/bs_anvil5.wav"
+   ],
+   "missing": []
+  },
+  {
+   "fx": "FX_BS_COOL",
+   "id": 46,
+   "states": [],
+   "where": "UpdateBlacksmithsWorkshop @ 004130d0, decompiled_workers.c:572",
+   "when": "UpdateBlacksmithsWorkshop @ 004130d0, decompiled_workers.c:572",
+   "files": [
+    "fx/bs_cooling2.wav",
+    "fx/bs_cooling3.wav"
+   ],
+   "audio": [
+    "shc_wiki/audio/blacksmith/bs_cooling2.wav",
+    "shc_wiki/audio/blacksmith/bs_cooling3.wav"
+   ],
+   "missing": []
+  },
+  {
+   "fx": "FX_BS_POUR",
+   "id": 47,
+   "states": [],
+   "where": "UpdateBlacksmithsWorkshop @ 004130d0, decompiled_workers.c:636",
+   "when": "UpdateBlacksmithsWorkshop @ 004130d0, decompiled_workers.c:636",
+   "files": [
+    "fx/bs_pour3.wav"
+   ],
+   "audio": [
+    "shc_wiki/audio/blacksmith/bs_pour3.wav"
+   ],
+   "missing": []
+  },
+  {
+   "fx": "FX_BS_OPEN",
+   "id": 48,
+   "states": [],
+   "where": "UpdateBlacksmithsWorkshop @ 004130d0, decompiled_workers.c:643",
+   "when": "UpdateBlacksmithsWorkshop @ 004130d0, decompiled_workers.c:643",
+   "files": [
+    "fx/bs_open4.wav"
+   ],
+   "audio": [
+    "shc_wiki/audio/blacksmith/bs_open4.wav"
+   ],
+   "missing": []
+  },
+  {
+   "fx": "FX_BS_FILE",
+   "id": 49,
+   "states": [],
+   "where": "UpdateBlacksmithsWorkshop @ 004130d0, decompiled_workers.c:659",
+   "when": "UpdateBlacksmithsWorkshop @ 004130d0, decompiled_workers.c:659",
+   "files": [
+    "fx/bs_file10.wav",
+    "fx/bs_file12.wav",
+    "fx/bs_file13.wav",
+    "fx/bs_file9.wav"
+   ],
+   "audio": [
+    "shc_wiki/audio/blacksmith/bs_file10.wav",
+    "shc_wiki/audio/blacksmith/bs_file12.wav",
+    "shc_wiki/audio/blacksmith/bs_file13.wav",
+    "shc_wiki/audio/blacksmith/bs_file9.wav"
+   ],
+   "missing": []
+  },
+  {
+   "fx": "FX_BS_BELLOW",
+   "id": 45,
+   "states": [],
+   "where": "UpdateBlacksmithsWorkshop @ 004130d0, decompiled_workers.c:753",
+   "when": "UpdateBlacksmithsWorkshop @ 004130d0, decompiled_workers.c:753",
+   "files": [
+    "fx/bs_bellow1.wav",
+    "fx/bs_bellow3.wav",
+    "fx/bs_bellow4.wav"
+   ],
+   "audio": [
+    "shc_wiki/audio/blacksmith/bs_bellow1.wav",
+    "shc_wiki/audio/blacksmith/bs_bellow3.wav",
+    "shc_wiki/audio/blacksmith/bs_bellow4.wav"
+   ],
+   "missing": []
+  }
+ ],
+ "events": [],
+ "game_texts": [],
+ "gold": {
+  "goods": [
+   {
+    "rt": 6,
+    "good_en": "Iron",
+    "good_de": "Eisen",
+    "buy_game": 225,
+    "sell_game": 115,
+    "buy_liga": 270,
+    "sell_liga": 135,
+    "liga_key": "Iron"
+   },
+   {
+    "rt": 21,
+    "good_en": "Maces",
+    "good_de": "Streitkolben",
+    "buy_game": 290,
+    "sell_game": 150,
+    "buy_liga": 300,
+    "sell_liga": 150,
+    "liga_key": "Mace"
+   },
+   {
+    "rt": 22,
+    "good_en": "Swords",
+    "good_de": "Schwerter",
+    "buy_game": 290,
+    "sell_game": 150,
+    "buy_liga": 350,
+    "sell_liga": 155,
+    "liga_key": "Sword"
+   }
+  ],
+  "goods_source": "the goods the panel function names for UT_SMITH (spiel_034.txt), buildings_spec.json goods and the goods line in worker_states_from_code.json",
+  "source": "RenderingDefinedData +0x54754 DAT_BuyPricePerResource int[26] / RenderingDefinedData +0x547BC DAT_SalesPricePerResource int[25] [RT]; liga_ai.json resources[key from data/research/shc_wiki/goods_liga.json]",
+  "buildings": [
+   {
+    "name": "Blacksmith",
+    "gold_game": 200,
+    "gold_liga": 0,
+    "source": "DAT_BUILDING_COST[13] (exe); liga_ai.json buildings['Blacksmith'].cost (data/research/shc_wiki/buildings/blacksmith.json)"
+   }
+  ]
+ }
+}

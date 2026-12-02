@@ -1,0 +1,119 @@
+{
+ "name": "Bakery",
+ "_sources": {
+  "exe": "data/research/worker_states/data_dump.txt (DAT_BuildingDefinedData, DAT_UnitPropertiesDefinedData)",
+  "liga": "Stronghold Crusader Extreme Team-Liga/ucp/plugins/Mod-KI-Team-Liga-2.0.2/resources/balance/liga_ai.json",
+  "villagestudio": "VillageStudio/lib/gebaeude.json"
+ },
+ "code": {
+  "building_type": 17,
+  "building_type_name": "BT_BAKERY",
+  "aiv_number": 77,
+  "menu_mapper": "M_MAPPER_BAKER",
+  "size_tiles": "4x4"
+ },
+ "cost": {
+  "order": [
+   "wood",
+   "stone",
+   "iron",
+   "pitch",
+   "gold"
+  ],
+  "game": [
+   10,
+   0,
+   0,
+   0,
+   0
+  ],
+  "liga": [
+   10,
+   3,
+   0,
+   0,
+   0
+  ],
+  "source": "DAT_BUILDING_COST[17] (exe); liga_ai.json buildings['Bakery'].cost"
+ },
+ "health": {
+  "has_health": true,
+  "game": 300,
+  "liga": 200,
+  "source": "DAT_BuildingTypeHasHealth / DAT_BUILDING_HP[17] (exe); liga_ai.json health"
+ },
+ "population_provided": {
+  "game": 0,
+  "source": "DAT_BUILDING_NumberOfPopulationProvided[17]"
+ },
+ "employees": {
+  "game": 1,
+  "source": "DAT_EmployeeCountPerBuildingType[17] (exe, data_dump.txt:15); processBuildingIDsNeedPeasantsQueue 0x0040F9D0 (spiel_051.txt:1069-1160): 1 = one worker, quarry 3 masons, iron mine miner + iron fetcher, mill and water pot 3"
+ },
+ "workers": {
+  "unit_type": 16,
+  "names": [
+   "Baker"
+  ],
+  "unit_hp_game": 2500,
+  "unit_liga": {},
+  "source": "DAT_WorkerTypeForBuildingType[17], DAT_BASE_HP[16] (exe); liga_ai.json units"
+ },
+ "goods": [],
+ "menu_button": {
+  "menu_record": "0x005F9248",
+  "mapper": 75,
+  "mapper_name": "M_MAPPER_BAKER",
+  "position": {
+   "x": 149,
+   "y": 490,
+   "uc_slot": 50,
+   "uc_label": "UC_BLD_BAKER"
+  },
+  "gdi": 15,
+  "picture": {
+   "gm1": "gm/icons_placeholders.gm1",
+   "picture_1based": 29,
+   "index": 28,
+   "extra_states": 1
+  },
+  "text_id": "0x10038",
+  "tab_group": "25"
+ },
+ "pictures": [
+  {
+   "file": "bakery/map.png",
+   "what": "on the map",
+   "source": "gm/tile_workshops.gm1 #416",
+   "w": 126,
+   "h": 143
+  },
+  {
+   "file": "bakery/ST17_Bakers_Workshop.png",
+   "what": "help / sketch picture",
+   "source": "gfx/ST17_Bakers_Workshop.tgx",
+   "w": 128,
+   "h": 128
+  }
+ ],
+ "anim_gm1": null,
+ "note": "The baker's states and pictures come from the game code (UpdateBaker): 1 flour gives one oven run and 8 bread at productivity 100. The bakery draws the oven itself (UpdateBakery @ 00414720, decompiled_workers.c:1294-1503) - the pictures for it are shown below, at the worker's states. Voice lines, panel texts and sounds: at each worker below.",
+ "production": [
+  {
+   "what": "goods per trip (from the code)",
+   "value": "base 0, +50 productivity outside game mode GM_SOLITARY; base 8, no boost - 2 calls in this worker, read the lines",
+   "source": "ComputeGoodsProduced in UpdateBaker at decompiled_workers.c:9300, 9361 (formula: decompiled_helpers.c:4688-4715)"
+  }
+ ],
+ "liga_delivery": [
+  {
+   "resource": "Bread",
+   "function": "UpdateBaker",
+   "baseDelivery": 8,
+   "skirmishBonus": null
+  }
+ ],
+ "blocks": [],
+ "store_rts": [],
+ "stage": "B partly: baker states and animations from UpdateBaker; the bakery animation and lore read"
+}

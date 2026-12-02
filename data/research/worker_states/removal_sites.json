@@ -1,0 +1,1225 @@
+{
+ "UpdateHuntersPost": [
+  {
+   "line": "decompiled_workers.c:2288",
+   "state_test_above": "UT_BURNING_ANIMAL_SMALL",
+   "what": "-> 110 disappear",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:2386",
+   "state_test_above": "UT_BURNING_ANIMAL_SMALL",
+   "what": "-> 110 disappear",
+   "calls_just_before": []
+  }
+ ],
+ "UpdatePeasant": [
+  {
+   "line": "decompiled_workers.c:2505",
+   "state_test_above": 0,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:2708",
+   "state_test_above": 110,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:2720",
+   "state_test_above": 111,
+   "what": "-> 110 disappear",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:2732",
+   "state_test_above": 111,
+   "what": "-> 110 disappear",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:2745",
+   "state_test_above": 113,
+   "what": "-> 110 disappear",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:2773",
+   "state_test_above": 113,
+   "what": "-> 110 disappear",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:2790",
+   "state_test_above": 113,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:3081",
+   "state_test_above": 113,
+   "what": "-> 110 disappear",
+   "calls_just_before": []
+  }
+ ],
+ "UpdateOx": [
+  {
+   "line": "decompiled_workers.c:3121",
+   "state_test_above": null,
+   "what": "-> 110 disappear",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:3242",
+   "state_test_above": 2,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": [
+    "setWorkplaceBuildingEntryAsTarget"
+   ]
+  },
+  {
+   "line": "decompiled_workers.c:3360",
+   "state_test_above": 108,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:3396",
+   "state_test_above": 108,
+   "what": "-> 110 disappear",
+   "calls_just_before": []
+  }
+ ],
+ "UpdateMiner": [
+  {
+   "line": "decompiled_workers.c:3492",
+   "state_test_above": 110,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:3540",
+   "state_test_above": 111,
+   "what": "-> 110 disappear",
+   "calls_just_before": []
+  }
+ ],
+ "UpdateInnkeeper": [
+  {
+   "line": "decompiled_workers.c:3637",
+   "state_test_above": 2,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": [
+    "setWorkplaceBuildingEntryAsTarget",
+    "setDestinationForUnit"
+   ]
+  },
+  {
+   "line": "decompiled_workers.c:3644",
+   "state_test_above": 2,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": [
+    "setWorkplaceBuildingEntryAsTarget"
+   ]
+  },
+  {
+   "line": "decompiled_workers.c:3653",
+   "state_test_above": 2,
+   "what": "-> 110 disappear",
+   "calls_just_before": [
+    "setDestinationForUnit"
+   ]
+  },
+  {
+   "line": "decompiled_workers.c:3759",
+   "state_test_above": 110,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:3816",
+   "state_test_above": 113,
+   "what": "-> 110 disappear",
+   "calls_just_before": []
+  }
+ ],
+ "UpdateWoodcutter": [
+  {
+   "line": "decompiled_workers.c:4199",
+   "state_test_above": 3,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": [
+    "setWorkplaceBuildingEntryAsTarget"
+   ]
+  },
+  {
+   "line": "decompiled_workers.c:4390",
+   "state_test_above": 8,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": [
+    "setWorkplaceBuildingEntryAsTarget"
+   ]
+  },
+  {
+   "line": "decompiled_workers.c:4414",
+   "state_test_above": 9,
+   "what": "-> 110 disappear",
+   "calls_just_before": [
+    "setDestinationForUnit"
+   ]
+  },
+  {
+   "line": "decompiled_workers.c:4454",
+   "state_test_above": 111,
+   "what": "-> 110 disappear",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:4464",
+   "state_test_above": 111,
+   "what": "-> 110 disappear",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:4489",
+   "state_test_above": 111,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:4541",
+   "state_test_above": 111,
+   "what": "-> 110 disappear",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:4551",
+   "state_test_above": 111,
+   "what": "-> 110 disappear",
+   "calls_just_before": []
+  }
+ ],
+ "UpdateFletcher": [
+  {
+   "line": "decompiled_workers.c:4725",
+   "state_test_above": 1,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": [
+    "setWorkplaceBuildingEntryAsTarget"
+   ]
+  },
+  {
+   "line": "decompiled_workers.c:4737",
+   "state_test_above": 1,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": [
+    "setWorkplaceBuildingEntryAsTarget",
+    "buildingIsAccessible"
+   ]
+  },
+  {
+   "line": "decompiled_workers.c:4765",
+   "state_test_above": 2,
+   "what": "-> 110 disappear",
+   "calls_just_before": [
+    "setDestinationForUnit"
+   ]
+  },
+  {
+   "line": "decompiled_workers.c:5048",
+   "state_test_above": 111,
+   "what": "-> 110 disappear",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:5070",
+   "state_test_above": 111,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:5088",
+   "state_test_above": 111,
+   "what": "-> 110 disappear",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:5099",
+   "state_test_above": 111,
+   "what": "-> 110 disappear",
+   "calls_just_before": []
+  }
+ ],
+ "UpdateHunter": [
+  {
+   "line": "decompiled_workers.c:5603",
+   "state_test_above": 5,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": [
+    "setWorkplaceBuildingEntryAsTarget"
+   ]
+  },
+  {
+   "line": "decompiled_workers.c:5619",
+   "state_test_above": 6,
+   "what": "-> 110 disappear",
+   "calls_just_before": [
+    "setDestinationForUnit"
+   ]
+  },
+  {
+   "line": "decompiled_workers.c:5731",
+   "state_test_above": 111,
+   "what": "-> 110 disappear",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:5746",
+   "state_test_above": 113,
+   "what": "-> 110 disappear",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:5799",
+   "state_test_above": 113,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:5815",
+   "state_test_above": 113,
+   "what": "-> 110 disappear",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:5826",
+   "state_test_above": 113,
+   "what": "-> 110 disappear",
+   "calls_just_before": []
+  }
+ ],
+ "UpdateQuarryMason": [
+  {
+   "line": "decompiled_workers.c:5981",
+   "state_test_above": 111,
+   "what": "-> 110 disappear",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:6003",
+   "state_test_above": 111,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:6021",
+   "state_test_above": 111,
+   "what": "-> 110 disappear",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:6030",
+   "state_test_above": 111,
+   "what": "-> 110 disappear",
+   "calls_just_before": []
+  }
+ ],
+ "UpdateQuarryWorker": [
+  {
+   "line": "decompiled_workers.c:6377",
+   "state_test_above": 111,
+   "what": "-> 110 disappear",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:6386",
+   "state_test_above": 111,
+   "what": "-> 110 disappear",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:6402",
+   "state_test_above": 111,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:6424",
+   "state_test_above": 111,
+   "what": "-> 110 disappear",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:6428",
+   "state_test_above": 111,
+   "what": "-> 110 disappear",
+   "calls_just_before": []
+  }
+ ],
+ "UpdatePitchman": [
+  {
+   "line": "decompiled_workers.c:6564",
+   "state_test_above": 0,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": [
+    "setWorkplaceBuildingEntryAsTarget"
+   ]
+  },
+  {
+   "line": "decompiled_workers.c:6624",
+   "state_test_above": 4,
+   "what": "-> 110 disappear",
+   "calls_just_before": [
+    "setDestinationForUnit"
+   ]
+  },
+  {
+   "line": "decompiled_workers.c:6747",
+   "state_test_above": 3,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": [
+    "setWorkplaceBuildingEntryAsTarget"
+   ]
+  },
+  {
+   "line": "decompiled_workers.c:6803",
+   "state_test_above": 111,
+   "what": "-> 110 disappear",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:6825",
+   "state_test_above": 111,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:6843",
+   "state_test_above": 111,
+   "what": "-> 110 disappear",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:6852",
+   "state_test_above": 111,
+   "what": "-> 110 disappear",
+   "calls_just_before": []
+  }
+ ],
+ "UpdateWheatFarmer": [
+  {
+   "line": "decompiled_workers.c:6973",
+   "state_test_above": 2,
+   "what": "-> 110 disappear",
+   "calls_just_before": [
+    "setDestinationForUnit"
+   ]
+  },
+  {
+   "line": "decompiled_workers.c:7271",
+   "state_test_above": 111,
+   "what": "-> 110 disappear",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:7293",
+   "state_test_above": 111,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:7312",
+   "state_test_above": 111,
+   "what": "-> 110 disappear",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:7323",
+   "state_test_above": 111,
+   "what": "-> 110 disappear",
+   "calls_just_before": []
+  }
+ ],
+ "UpdateHopsFarmer": [
+  {
+   "line": "decompiled_workers.c:7534",
+   "state_test_above": 2,
+   "what": "-> 110 disappear",
+   "calls_just_before": [
+    "setDestinationForUnit"
+   ]
+  },
+  {
+   "line": "decompiled_workers.c:7827",
+   "state_test_above": 111,
+   "what": "-> 110 disappear",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:7849",
+   "state_test_above": 111,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:7868",
+   "state_test_above": 111,
+   "what": "-> 110 disappear",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:7877",
+   "state_test_above": 111,
+   "what": "-> 110 disappear",
+   "calls_just_before": []
+  }
+ ],
+ "UpdateAppleFarmer": [
+  {
+   "line": "decompiled_workers.c:8121",
+   "state_test_above": 5,
+   "what": "-> 110 disappear",
+   "calls_just_before": [
+    "setDestinationForUnit"
+   ]
+  },
+  {
+   "line": "decompiled_workers.c:8250",
+   "state_test_above": 111,
+   "what": "-> 110 disappear",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:8272",
+   "state_test_above": 111,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:8290",
+   "state_test_above": 111,
+   "what": "-> 110 disappear",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:8299",
+   "state_test_above": 111,
+   "what": "-> 110 disappear",
+   "calls_just_before": []
+  }
+ ],
+ "UpdateDairyFarmer": [
+  {
+   "line": "decompiled_workers.c:8563",
+   "state_test_above": 111,
+   "what": "-> 110 disappear",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:8585",
+   "state_test_above": 111,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:8603",
+   "state_test_above": 111,
+   "what": "-> 110 disappear",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:8612",
+   "state_test_above": 111,
+   "what": "-> 110 disappear",
+   "calls_just_before": []
+  }
+ ],
+ "UpdateMiller": [
+  {
+   "line": "decompiled_workers.c:8753",
+   "state_test_above": 2,
+   "what": "-> 110 disappear",
+   "calls_just_before": [
+    "setDestinationForUnit"
+   ]
+  },
+  {
+   "line": "decompiled_workers.c:8800",
+   "state_test_above": 3,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": [
+    "setWorkplaceBuildingEntryAsTarget",
+    "setDestinationForUnit"
+   ]
+  },
+  {
+   "line": "decompiled_workers.c:8820",
+   "state_test_above": 3,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": [
+    "setWorkplaceBuildingEntryAsTarget",
+    "setDestinationForUnit"
+   ]
+  },
+  {
+   "line": "decompiled_workers.c:8958",
+   "state_test_above": 8,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": [
+    "setWorkplaceBuildingEntryAsTarget",
+    "buildingIsAccessible"
+   ]
+  },
+  {
+   "line": "decompiled_workers.c:9015",
+   "state_test_above": 111,
+   "what": "-> 110 disappear",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:9037",
+   "state_test_above": 111,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:9055",
+   "state_test_above": 111,
+   "what": "-> 110 disappear",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:9064",
+   "state_test_above": 111,
+   "what": "-> 110 disappear",
+   "calls_just_before": []
+  }
+ ],
+ "UpdateBaker": [
+  {
+   "line": "decompiled_workers.c:9238",
+   "state_test_above": 2,
+   "what": "-> 110 disappear",
+   "calls_just_before": [
+    "setDestinationForUnit"
+   ]
+  },
+  {
+   "line": "decompiled_workers.c:9275",
+   "state_test_above": 7,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": [
+    "setWorkplaceBuildingEntryAsTarget",
+    "buildingIsAccessible"
+   ]
+  },
+  {
+   "line": "decompiled_workers.c:9287",
+   "state_test_above": 7,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": [
+    "setDestinationForUnit"
+   ]
+  },
+  {
+   "line": "decompiled_workers.c:9313",
+   "state_test_above": 7,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": [
+    "setWorkplaceBuildingEntryAsTarget",
+    "setDestinationForUnit"
+   ]
+  },
+  {
+   "line": "decompiled_workers.c:9328",
+   "state_test_above": 8,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": [
+    "setDestinationForUnit"
+   ]
+  },
+  {
+   "line": "decompiled_workers.c:9546",
+   "state_test_above": 110,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:9562",
+   "state_test_above": 111,
+   "what": "-> 110 disappear",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:9585",
+   "state_test_above": 111,
+   "what": "-> 110 disappear",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:9595",
+   "state_test_above": 111,
+   "what": "-> 110 disappear",
+   "calls_just_before": []
+  }
+ ],
+ "UpdateBrewer": [
+  {
+   "line": "decompiled_workers.c:9759",
+   "state_test_above": 2,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": [
+    "setWorkplaceBuildingEntryAsTarget",
+    "setDestinationForUnit"
+   ]
+  },
+  {
+   "line": "decompiled_workers.c:9782",
+   "state_test_above": 2,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": [
+    "setWorkplaceBuildingEntryAsTarget"
+   ]
+  },
+  {
+   "line": "decompiled_workers.c:9821",
+   "state_test_above": 4,
+   "what": "-> 110 disappear",
+   "calls_just_before": [
+    "setDestinationForUnit"
+   ]
+  },
+  {
+   "line": "decompiled_workers.c:10001",
+   "state_test_above": 8,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": [
+    "setWorkplaceBuildingEntryAsTarget",
+    "buildingIsAccessible"
+   ]
+  },
+  {
+   "line": "decompiled_workers.c:10051",
+   "state_test_above": 110,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:10095",
+   "state_test_above": 111,
+   "what": "-> 110 disappear",
+   "calls_just_before": []
+  }
+ ],
+ "UpdatePoleTurner": [
+  {
+   "line": "decompiled_workers.c:10243",
+   "state_test_above": 2,
+   "what": "-> 110 disappear",
+   "calls_just_before": [
+    "setWorkplaceBuildingEntryAsTarget",
+    "setDestinationForUnit"
+   ]
+  },
+  {
+   "line": "decompiled_workers.c:10460",
+   "state_test_above": 111,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:10475",
+   "state_test_above": 113,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:10497",
+   "state_test_above": 113,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:10511",
+   "state_test_above": 113,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:10522",
+   "state_test_above": 113,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:10623",
+   "state_test_above": 113,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": [
+    "setWorkplaceBuildingEntryAsTarget",
+    "buildingIsAccessible"
+   ]
+  }
+ ],
+ "UpdateBlacksmith": [
+  {
+   "line": "decompiled_workers.c:10747",
+   "state_test_above": 2,
+   "what": "-> 110 disappear",
+   "calls_just_before": [
+    "setDestinationForUnit"
+   ]
+  },
+  {
+   "line": "decompiled_workers.c:10992",
+   "state_test_above": 110,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:11009",
+   "state_test_above": 111,
+   "what": "-> 110 disappear",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:11041",
+   "state_test_above": 113,
+   "what": "-> 110 disappear",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:11055",
+   "state_test_above": 113,
+   "what": "-> 110 disappear",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:11066",
+   "state_test_above": 113,
+   "what": "-> 110 disappear",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:11161",
+   "state_test_above": 113,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": [
+    "setWorkplaceBuildingEntryAsTarget"
+   ]
+  }
+ ],
+ "UpdateArmorer": [
+  {
+   "line": "decompiled_workers.c:11281",
+   "state_test_above": 2,
+   "what": "-> 110 disappear",
+   "calls_just_before": [
+    "setDestinationForUnit"
+   ]
+  },
+  {
+   "line": "decompiled_workers.c:11505",
+   "state_test_above": 111,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:11526",
+   "state_test_above": 111,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:11541",
+   "state_test_above": 111,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:11551",
+   "state_test_above": 111,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:11652",
+   "state_test_above": 111,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": [
+    "setWorkplaceBuildingEntryAsTarget"
+   ]
+  }
+ ],
+ "UpdateTanner": [
+  {
+   "line": "decompiled_workers.c:11755",
+   "state_test_above": 2,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": [
+    "setWorkplaceBuildingEntryAsTarget"
+   ]
+  },
+  {
+   "line": "decompiled_workers.c:11796",
+   "state_test_above": 3,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": [
+    "setWorkplaceBuildingEntryAsTarget"
+   ]
+  },
+  {
+   "line": "decompiled_workers.c:12056",
+   "state_test_above": 8,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": [
+    "setWorkplaceBuildingEntryAsTarget"
+   ]
+  },
+  {
+   "line": "decompiled_workers.c:12125",
+   "state_test_above": 111,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:12148",
+   "state_test_above": 113,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:12166",
+   "state_test_above": 113,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:12170",
+   "state_test_above": 113,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:12182",
+   "state_test_above": 113,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:12193",
+   "state_test_above": 113,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": []
+  }
+ ],
+ "UpdateMinerIronFetcher": [
+  {
+   "line": "decompiled_workers.c:12363",
+   "state_test_above": 1,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": [
+    "setWorkplaceBuildingEntryAsTarget"
+   ]
+  },
+  {
+   "line": "decompiled_workers.c:12393",
+   "state_test_above": 2,
+   "what": "-> 110 disappear",
+   "calls_just_before": [
+    "setDestinationForUnit"
+   ]
+  },
+  {
+   "line": "decompiled_workers.c:12494",
+   "state_test_above": 4,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": [
+    "setWorkplaceBuildingEntryAsTarget"
+   ]
+  },
+  {
+   "line": "decompiled_workers.c:12557",
+   "state_test_above": 110,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:12575",
+   "state_test_above": 111,
+   "what": "-> 110 disappear",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:12600",
+   "state_test_above": 111,
+   "what": "-> 110 disappear",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:12610",
+   "state_test_above": 111,
+   "what": "-> 110 disappear",
+   "calls_just_before": []
+  }
+ ],
+ "UpdateHunterDog": [
+  {
+   "line": "decompiled_workers.c:12647",
+   "state_test_above": null,
+   "what": "-> 110 disappear",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:12650",
+   "state_test_above": null,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:12656",
+   "state_test_above": null,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:12664",
+   "state_test_above": null,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:12668",
+   "state_test_above": null,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:12672",
+   "state_test_above": null,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:13007",
+   "state_test_above": 111,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:13015",
+   "state_test_above": 111,
+   "what": "-> 110 disappear",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:13028",
+   "state_test_above": 111,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": [
+    "checkIfCitizenUnitIsAliveBasedOnState"
+   ]
+  },
+  {
+   "line": "decompiled_workers.c:13036",
+   "state_test_above": 111,
+   "what": "-> 110 disappear",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_workers.c:13054",
+   "state_test_above": 111,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": []
+  }
+ ],
+ "UpdateHealer": [
+  {
+   "line": "decompiled_town.c:1473",
+   "state_test_above": null,
+   "what": "-> 110 disappear",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_town.c:1723",
+   "state_test_above": 111,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_town.c:1748",
+   "state_test_above": 111,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_town.c:1759",
+   "state_test_above": 111,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_town.c:1770",
+   "state_test_above": 111,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": []
+  }
+ ],
+ "UpdateCow": [
+  {
+   "line": "decompiled_town.c:1934",
+   "state_test_above": null,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_town.c:1940",
+   "state_test_above": null,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_town.c:1958",
+   "state_test_above": 6,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_town.c:1962",
+   "state_test_above": 6,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_town.c:1973",
+   "state_test_above": 6,
+   "what": "-> 110 disappear",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_town.c:2011",
+   "state_test_above": 4,
+   "what": "-> 110 disappear",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_town.c:2063",
+   "state_test_above": 111,
+   "what": "-> 110 disappear",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_town.c:2081",
+   "state_test_above": 110,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": []
+  }
+ ],
+ "UpdateFireWatch": [
+  {
+   "line": "decompiled_town.c:2256",
+   "state_test_above": 1,
+   "what": "-> 110 disappear",
+   "calls_just_before": [
+    "setDestinationForUnit"
+   ]
+  },
+  {
+   "line": "decompiled_town.c:2517",
+   "state_test_above": 111,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_town.c:2535",
+   "state_test_above": 113,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": [
+    "checkIfCitizenUnitIsAliveBasedOnState"
+   ]
+  },
+  {
+   "line": "decompiled_town.c:2544",
+   "state_test_above": 113,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_town.c:2558",
+   "state_test_above": 113,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_town.c:2573",
+   "state_test_above": 113,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_town.c:2582",
+   "state_test_above": 113,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": []
+  }
+ ],
+ "UpdatePriest": [
+  {
+   "line": "decompiled_town.c:2623",
+   "state_test_above": null,
+   "what": "-> 110 disappear",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_town.c:3052",
+   "state_test_above": 110,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_town.c:3095",
+   "state_test_above": 111,
+   "what": "-> 110 disappear",
+   "calls_just_before": []
+  }
+ ],
+ "UpdateMonk": [
+  {
+   "line": "decompiled_town.c:3332",
+   "state_test_above": null,
+   "what": "-> 110 disappear",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_town.c:3587",
+   "state_test_above": null,
+   "what": "removed at once (ULS_REMOVE)",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_town.c:3614",
+   "state_test_above": null,
+   "what": "-> 110 disappear",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_town.c:3632",
+   "state_test_above": null,
+   "what": "-> 110 disappear",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_town.c:3647",
+   "state_test_above": null,
+   "what": "-> 110 disappear",
+   "calls_just_before": []
+  },
+  {
+   "line": "decompiled_town.c:3656",
+   "state_test_above": null,
+   "what": "-> 110 disappear",
+   "calls_just_before": []
+  }
+ ]
+}

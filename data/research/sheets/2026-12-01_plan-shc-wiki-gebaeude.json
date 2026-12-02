@@ -1,0 +1,51 @@
+{
+ "out": "~/Documents/DD-Berichte/SAI/SAI_2026-12-01_plan-shc-wiki-gebaeude.html",
+ "kennung": "SAI",
+ "bereich": "SamurAI",
+ "datum": "01.12.2026 20:23",
+ "titel": "Plan: Wissensseite mit Gebäuden und Navigation wie das Baumenü im Spiel",
+ "aufgabe": "Daniel 01.12.2026 20:18: „… es fehlen überall auch die gebäude … welches gebäude welchen arbeiter rekrutiert und dann eben noch das gebäude in arbeit auch wieder als animation und einzelbilder. Und grafisch würde ich mich tatsächlich auch von der navigation an den ingame gebäude auswahlen orientieren … man sieht ganz oben sticky dieses menü … und dann kann man ein gebäude auswählen und sieht alles dazu … damit man ein gebäude nicht nur versteht sondern eine ki auch alle informationen über das jeweilige gebäude/einheit/arbeiter bekommt.“",
+ "speicher": "sai-plan-shc-wiki-gebaeude-2026-12-01",
+ "ergebnis": "Fünf Schritte: Baumenü aus dem Code lesen, je Gebäude/Arbeiter/Einheit eine Wissensdatei, die Holzfällerhütte komplett als Muster, ein Seiten-Bauer mit fester Menüleiste wie im Spiel, danach Wirtschaft → Einheiten → Militär. Vorhandenes aus VillageStudio (Gebäudebilder, von dir geprüft) wird wiederverwendet.",
+ "projekt": "Selfaware-AI (Wissensseite SHC)",
+ "sitzung": "SAI",
+ "personen": "dfl",
+ "auftragsdatei": "Plan-Datei: Selfaware-AI/docs/plans/Plan_SHC_Wiki_Gebaeude_Navigation.md · Bilder: Selfaware-AI/docs/plans/bilder/2026-12-01_ingame_baumenue_*.webp",
+ "schlagwort": "plan",
+ "frage": {
+  "text": "Soll ich mit Schritt 1 (Baumenü aus dem Code lesen) und Schritt 3 (Holzfällerhütte komplett als Muster) anfangen?",
+  "rat": "Ja – Menü und eine fertige Gebäudeseite zeigen früh, ob der Aufbau trägt, bevor alle Gebäude folgen."
+ },
+ "punkte": [
+  {
+   "titel": "Ziel: eine Wissensseite für ganz Stronghold Crusader, bedient wie das Baumenü im Spiel",
+   "hint": "Dein Wortlaut 01.12. 20:18 und 20:20, deine Bilder liegen in Selfaware-AI/docs/plans/bilder/",
+   "html": "<p>Oben steht immer eine feste Leiste wie im Spiel: die Kategorie-Schilde (Burg, Werkstätten, Bauernhöfe …) und darin die Gebäude in der Reihenfolge des Spiels, alles englisch beschriftet. Ein Klick auf ein Gebäude öffnet seine Seite mit allem: Bilder in allen Drehungen, die Arbeitsanimation, welchen Arbeiter es holt, dessen Zustände mit Animationen, was rein- und rausgeht, Kosten, Zeiten, Besonderheiten – überall mit Quelle im Spiel. Vom Holzfäller kommt man eine Stufe hoch zur Hütte und zur Kategorie, und zurück.</p><p>Die Richtungswahl und das Abspieltempo bleiben wie jetzt für die ganze Seite einstellbar.</p>",
+   "rat": "So bauen – genau das hast du beschrieben."
+  },
+  {
+   "titel": "Was schon da ist und wiederverwendet wird (nichts doppelt bauen)",
+   "hint": "nachgesehen 01.12. 20:2x in VillageStudio/lib und Selfaware-AI/data/research/worker_states",
+   "html": "<ul><li><b>Gebäudebilder:</b> VillageStudio/lib/gebaeude_bilder.json – welche Bildgruppe zu welcher Baunummer gehört, alle 74 Nummern von dir am 05.09. geprüft; dazu der Bildleser lib/gm1.js, der ein Gebäude aus seinen Kacheln zusammensetzt.</li><li><b>Arbeitsanimation der Gebäude:</b> liegt in gm/anim_*.gm1 (z. B. anim_woodcutter.gm1); die Länge steht schon in exe_data.json (Säge der Holzfällerhütte: 96 Schritte, ein Schritt alle 4 Gebäude-Durchläufe).</li><li><b>Welches Gebäude welchen Arbeiter holt:</b> Tabelle DAT_WorkerTypeForBuildingType aus der Spieldatei, 23 Einträge, liegt in exe_data.json.</li><li><b>Baumenü im Code:</b> die Funktionen, die das Menü bauen und die Knöpfe zeichnen, sind benannt (Constructor_MenuView_BuildMenu, …_BuildingIcons, …_BuildingSubcategoryButton) – gelesen habe ich sie noch nicht.</li></ul>",
+   "rat": "Diese vier Quellen nehmen statt etwas Neues anzulegen."
+  },
+  {
+   "titel": "Reihenfolge",
+   "hint": "Plan-Datei: Selfaware-AI/docs/plans/Plan_SHC_Wiki_Gebaeude_Navigation.md",
+   "html": "<ol><li><b>Baumenü aus dem Code lesen:</b> die 9 Kategorie-Schilde, die Gebäude je Kategorie in Spielreihenfolge und welches Bild jeder Knopf zeigt. Prüfung: Reihenfolge gegen deine zwei Bilder (Burg-Reiter, Werkstätten-Reiter).</li><li><b>Je Gebäude, Arbeiter und Einheit eine Wissensdatei</b> (JSON, englisch) mit jedem Wert und seiner Quelle – die liest auch eine KI. Die Seite zeigt nur diese Dateien an.</li><li><b>Holzfällerhütte komplett als Muster:</b> Gebäudebilder in allen Drehungen und Zuständen, Säge-Animation mit Einzelbildern, Verbindung Hütte ↔ Holzfäller in beide Richtungen, Waren, Kosten, Zeiten. Du siehst sie dir an, bevor der Rest kommt.</li><li><b>Seiten-Bauer:</b> eine Seite je Gebäude/Einheit, alle mit derselben festen Menüleiste oben; die Adresse trägt das Gebäude, Zurück und Vor im Browser funktionieren.</li><li>Dann alle Wirtschaftsgebäude, danach Einheiten, danach Militärgebäude – deine Reihenfolge.</li></ol>",
+   "rat": "Mit Schritt 1 und 3 anfangen: Menü lesen und die Hütte als Muster – daran siehst du früh, ob es so passt."
+  },
+  {
+   "titel": "Woran du merkst, dass es stimmt – und was ich vorher prüfe",
+   "hint": "je Schritt eine Messung mit Gegenprobe (P3.8)",
+   "html": "<ul><li>Menü: dieselben Gebäude in derselben Reihenfolge wie im Spiel; Gegenprobe: eine falsche Kategorienummer muss eine andere Liste liefern.</li><li>Bilder: jede Bildnummer liegt in ihrer Datei – das Ausleseprogramm bricht laut ab, wenn nicht (schon eingebaut).</li><li>Animation der Hütte: Formel aus dem Gebäude-Code gelesen wie beim Holzfäller, nicht geraten.</li><li>Seiten: jeder Verweis zeigt auf eine vorhandene Seite, jedes Bild ist da; ich sehe jede Ansicht selbst im Browser an.</li></ul><p><b>Nicht angefasst:</b> das Spiel, die Liga-Installation, die VillageStudio-Dateien (nur gelesen), der Kern.</p>",
+   "rat": "So prüfen."
+  },
+  {
+   "titel": "Risiken",
+   "hint": "",
+   "html": "<ul><li>Die Menüknöpfe können in mehreren Bilddateien liegen (interface_icons2/3, icons_front_end_*) – das lese ich aus dem Code, nicht durch Raten.</li><li>Mühle, Steinbruch und Eisenmine zählen ihre Animation anders als die Werkstätten (eigene Zähler) – je Gebäude eigene Formel.</li><li>In gebaeude_bilder.json sind einige Gruppen als „vermutet“ oder „fehlt“ markiert – die bleiben auf der Seite so markiert.</li></ul>",
+   "rat": "Kein Grund dagegen, nur Aufwand."
+  }
+ ]
+}

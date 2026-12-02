@@ -1,0 +1,112 @@
+{
+ "name": "Pitch rig",
+ "_sources": {
+  "exe": "data/research/worker_states/data_dump.txt (DAT_BuildingDefinedData, DAT_UnitPropertiesDefinedData)",
+  "liga": "Stronghold Crusader Extreme Team-Liga/ucp/plugins/Mod-KI-Team-Liga-2.0.2/resources/balance/liga_ai.json",
+  "villagestudio": "VillageStudio/lib/gebaeude.json"
+ },
+ "code": {
+  "building_type": 6,
+  "building_type_name": "BT_PITCHRIG",
+  "aiv_number": 65,
+  "menu_mapper": "M_MAPPER_PITCH_WORKINGS",
+  "size_tiles": "4x4"
+ },
+ "cost": {
+  "order": [
+   "wood",
+   "stone",
+   "iron",
+   "pitch",
+   "gold"
+  ],
+  "game": [
+   20,
+   0,
+   0,
+   0,
+   0
+  ],
+  "liga": [
+   25,
+   0,
+   0,
+   0,
+   0
+  ],
+  "source": "DAT_BUILDING_COST[6] (exe); liga_ai.json buildings['Pitch rig'].cost"
+ },
+ "health": {
+  "has_health": true,
+  "game": 100,
+  "liga": 200,
+  "source": "DAT_BuildingTypeHasHealth / DAT_BUILDING_HP[6] (exe); liga_ai.json health"
+ },
+ "population_provided": {
+  "game": 0,
+  "source": "DAT_BUILDING_NumberOfPopulationProvided[6]"
+ },
+ "employees": {
+  "game": 1,
+  "source": "DAT_EmployeeCountPerBuildingType[6] (exe, data_dump.txt:15); processBuildingIDsNeedPeasantsQueue 0x0040F9D0 (spiel_051.txt:1069-1160): 1 = one worker, quarry 3 masons, iron mine miner + iron fetcher, mill and water pot 3"
+ },
+ "workers": {
+  "unit_type": 10,
+  "names": [
+   "Pitchman"
+  ],
+  "unit_hp_game": 2500,
+  "unit_liga": {},
+  "source": "DAT_WorkerTypeForBuildingType[6], DAT_BASE_HP[10] (exe); liga_ai.json units"
+ },
+ "goods": [],
+ "menu_button": {
+  "menu_record": "0x005F8488",
+  "mapper": 91,
+  "mapper_name": "M_MAPPER_PITCH_WORKINGS",
+  "position": {
+   "x": 353,
+   "y": 502,
+   "uc_slot": 39,
+   "uc_label": "UC_BLD_PITCH_DUGOUT"
+  },
+  "gdi": 28,
+  "picture": {
+   "gm1": "gm/icons_placeholders.gm1",
+   "picture_1based": 45,
+   "index": 44,
+   "extra_states": 1
+  },
+  "text_id": "0x1002C",
+  "tab_group": "20"
+ },
+ "pictures": [
+  {
+   "file": "pitch_rig/map.png",
+   "what": "on the map",
+   "source": "gm/tile_buildings2.gm1 #493",
+   "w": 126,
+   "h": 75
+  },
+  {
+   "file": "pitch_rig/ST06_Pitch_Digger.png",
+   "what": "help / sketch picture",
+   "source": "gfx/ST06_Pitch_Digger.tgx",
+   "w": 128,
+   "h": 128
+  }
+ ],
+ "anim_gm1": null,
+ "note": "The pitchman's states and pictures come from the game code (UpdatePitchman). The pitchman has no pitch spot of his own: he walks to the entrance of his pitch rig (setWorkplaceBuildingEntryAsTarget sets targetX_2 / targetY_2 to buildingEntryX / buildingEntryY, decompiled_entrance.c:745-772; UpdatePitchman @ 00551980, decompiled_workers.c:6563-6573, 6610-6640), fades into the rig and waits inside (state 1) until updateBuildingSignpostCounter(rig, 1) returns non-zero, then comes out carrying pitch (lines 6641-6661). The rig draws the work itself (UpdatePitchRig, shown below at the pitchman's state 1). Voice lines, panel texts and sounds: at each worker below.",
+ "production": [
+  {
+   "what": "goods per trip (from the code)",
+   "value": "base 1, +50 productivity outside game mode GM_SOLITARY",
+   "source": "ComputeGoodsProduced in UpdatePitchman at decompiled_workers.c:6687 (formula: decompiled_helpers.c:4688-4715)"
+  }
+ ],
+ "liga_delivery": [],
+ "blocks": [],
+ "store_rts": [],
+ "stage": "B: pitchman states and animations from UpdatePitchman, pit animation from UpdatePitchRig; voice, panel texts, sounds read"
+}

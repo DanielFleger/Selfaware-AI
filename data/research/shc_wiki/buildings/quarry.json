@@ -1,0 +1,113 @@
+{
+ "name": "Quarry",
+ "_sources": {
+  "exe": "data/research/worker_states/data_dump.txt (DAT_BuildingDefinedData, DAT_UnitPropertiesDefinedData)",
+  "liga": "Stronghold Crusader Extreme Team-Liga/ucp/plugins/Mod-KI-Team-Liga-2.0.2/resources/balance/liga_ai.json",
+  "villagestudio": "VillageStudio/lib/gebaeude.json"
+ },
+ "code": {
+  "building_type": 20,
+  "building_type_name": "BT_QUARRY",
+  "aiv_number": 62,
+  "menu_mapper": "M_MAPPER_QUARRY",
+  "size_tiles": "6x6"
+ },
+ "cost": {
+  "order": [
+   "wood",
+   "stone",
+   "iron",
+   "pitch",
+   "gold"
+  ],
+  "game": [
+   20,
+   0,
+   0,
+   0,
+   0
+  ],
+  "liga": [
+   25,
+   0,
+   0,
+   0,
+   0
+  ],
+  "source": "DAT_BUILDING_COST[20] (exe); liga_ai.json buildings['Quarry'].cost"
+ },
+ "health": {
+  "has_health": true,
+  "game": 300,
+  "liga": 350,
+  "source": "DAT_BuildingTypeHasHealth / DAT_BUILDING_HP[20] (exe); liga_ai.json health"
+ },
+ "population_provided": {
+  "game": 0,
+  "source": "DAT_BUILDING_NumberOfPopulationProvided[20]"
+ },
+ "employees": {
+  "game": 3,
+  "source": "DAT_EmployeeCountPerBuildingType[20] (exe, data_dump.txt:15); processBuildingIDsNeedPeasantsQueue 0x0040F9D0 (spiel_051.txt:1069-1160): 1 = one worker, quarry 3 masons, iron mine miner + iron fetcher, mill and water pot 3"
+ },
+ "workers": {
+  "unit_type": 7,
+  "names": [
+   "QuarryMason",
+   "Quarry"
+  ],
+  "unit_hp_game": 10000,
+  "unit_liga": {},
+  "source": "DAT_WorkerTypeForBuildingType[20], DAT_BASE_HP[7] (exe); liga_ai.json units"
+ },
+ "goods": [],
+ "menu_button": {
+  "menu_record": "0x005F8398",
+  "mapper": 56,
+  "mapper_name": "M_MAPPER_QUARRY",
+  "position": {
+   "x": 157,
+   "y": 482,
+   "uc_slot": 37,
+   "uc_label": "UC_BLD_QUARRY"
+  },
+  "gdi": 24,
+  "picture": {
+   "gm1": "gm/icons_placeholders.gm1",
+   "picture_1based": 41,
+   "index": 40,
+   "extra_states": 1
+  },
+  "text_id": "0x10029",
+  "tab_group": "20"
+ },
+ "pictures": [
+  {
+   "file": "quarry/map.png",
+   "what": "on the map",
+   "source": "gm/tile_buildings2.gm1 #173",
+   "w": 190,
+   "h": 214
+  },
+  {
+   "file": "quarry/ST20_Quarry.png",
+   "what": "help / sketch picture",
+   "source": "gfx/ST20_Quarry.tgx",
+   "w": 128,
+   "h": 128
+  }
+ ],
+ "anim_gm1": null,
+ "note": "The masons' pictures and states come from the game code (UpdateQuarryMason). The quarry's own rule (UpdateQuarry @ 0041d510, decompiled_helpers.c:3534-4196): it counts its workers (workers[0], workers[1] and the slot at 0x1bc); with fewer than 3 every picture track rests (lines 3579-3600, 3824-3833, 4063-4076). With 3 it runs four picture tracks that wait for each other (lines 3700-3765, 4020-4060, 4166-4170). Each time the mason track finishes cutting a block, the quarry adds 1 stone to its pile (addResourceToStockpile ..., RT_STONE, 1, lines 4172-4176). A new block is only started while the pile holds fewer than 47 stones (getBuildingResourceAmountByUid < 0x2f, lines 4046-4058). In GM_SOLITARY the quarry works on every second update only (field28, lines 3570-3577). The four tracks are shown below at the mason (state 1). Voice lines, panel texts and sounds: at each worker below.",
+ "production": [
+  {
+   "what": "workers per building",
+   "value": "3 masons",
+   "source": "data_dump.txt:15 DAT_EmployeeCountPerBuildingType[20] = 3"
+  }
+ ],
+ "liga_delivery": [],
+ "blocks": [],
+ "store_rts": [],
+ "stage": "B: mason animations from UpdateQuarryMason; quarry production rule and building animation from UpdateQuarry; voice, panel texts, sounds read"
+}

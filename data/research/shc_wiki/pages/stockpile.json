@@ -1,0 +1,134 @@
+{
+ "_about": "All data of the SHC wiki page for this building in one file, written by tools/research/worker_knowledge_sheet.py from buildings/<building>.json (tools/research/building_record.py), worker_states_from_code.json, frames_by_state.json and workers/<worker>_lore.json. Every value carries its source next to it. Times: 'ticks' are game ticks, one worker 'call' is counted as one tick (see building.production); one worker call and one building update happen once per game tick, and the game runs 40 ticks per second at its default speed (decompiled_tick.c). Production rows with 'numbers' hold the values to compute with. A building in stage A has no researched workers yet.",
+ "building": {
+  "name": "Stockpile",
+  "_sources": {
+   "exe": "data/research/worker_states/data_dump.txt (DAT_BuildingDefinedData, DAT_UnitPropertiesDefinedData)",
+   "liga": "Stronghold Crusader Extreme Team-Liga/ucp/plugins/Mod-KI-Team-Liga-2.0.2/resources/balance/liga_ai.json",
+   "villagestudio": "VillageStudio/lib/gebaeude.json"
+  },
+  "code": {
+   "building_type": 10,
+   "building_type_name": "BT_STOCKPILE",
+   "aiv_number": 60,
+   "menu_mapper": "M_MAPPER_STORES",
+   "size_tiles": "5x5"
+  },
+  "cost": {
+   "order": [
+    "wood",
+    "stone",
+    "iron",
+    "pitch",
+    "gold"
+   ],
+   "game": [
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "liga": null,
+   "source": "DAT_BUILDING_COST[10] (exe); the Liga file has no entry"
+  },
+  "health": {
+   "has_health": false,
+   "game": 500,
+   "liga": null,
+   "source": "DAT_BuildingTypeHasHealth / DAT_BUILDING_HP[10] (exe); the Liga file has no entry"
+  },
+  "population_provided": {
+   "game": 0,
+   "source": "DAT_BUILDING_NumberOfPopulationProvided[10]"
+  },
+  "employees": {
+   "game": 0,
+   "source": "DAT_EmployeeCountPerBuildingType[10] (exe, data_dump.txt:15); processBuildingIDsNeedPeasantsQueue 0x0040F9D0 (spiel_051.txt:1069-1160): 1 = one worker, quarry 3 masons, iron mine miner + iron fetcher, mill and water pot 3"
+  },
+  "workers": {
+   "unit_type": 0,
+   "names": [],
+   "unit_hp_game": null,
+   "unit_liga": {},
+   "source": "DAT_WorkerTypeForBuildingType[10], DAT_BASE_HP[0] (exe); liga_ai.json units"
+  },
+  "goods": [],
+  "menu_button": {
+   "menu_record": "0x005F8348",
+   "mapper": 52,
+   "mapper_name": "M_MAPPER_STORES",
+   "position": {
+    "x": 20,
+    "y": 489,
+    "uc_slot": 40,
+    "uc_label": "UC_BLD_STOCKPILE"
+   },
+   "gdi": 3,
+   "picture": {
+    "gm1": "gm/icons_placeholders.gm1",
+    "picture_1based": 39,
+    "index": 38,
+    "extra_states": 1
+   },
+   "text_id": "0x1002D",
+   "tab_group": "20"
+  },
+  "pictures": [
+   {
+    "file": "stockpile/map.png",
+    "what": "on the map",
+    "source": "gm/tile_buildings2.gm1 #25",
+    "w": 158,
+    "h": 92
+   },
+   {
+    "file": "stockpile/ST10_Goods_Yard.png",
+    "what": "help / sketch picture",
+    "source": "gfx/ST10_Goods_Yard.tgx",
+    "w": 128,
+    "h": 128
+   }
+  ],
+  "anim_gm1": null,
+  "note": "Storage rules come from the game code. Placing a new stockpile place (checkBuildingCanBePlacedHere @ 005037b0; hasBuildingAsNeighbour, getEmptyBuildingCount and getStorageBuildingForResourceTypeAndAmount are read from the reconstructed OpenSHC code, not the Ghidra export; data/research/funktionswissen/eingang/spiel_100.txt:835-851): the first place may stand anywhere; every further place must touch an own stockpile place on one of the ring tiles around it (hasBuildingAsNeighbour, the same ring as the entrance search, spiel_053.txt:649-671), else the game refuses with BFRE_NOT_ADJ_STOCKPILE; it is also refused when the player already has 32 or more empty stockpile places (getEmptyBuildingCount counts places with no goods, spiel_049.txt:226-240). The granary and the armoury follow the same rule with 8 empty places (spiel_100.txt:852-885). Taking goods out (workshops; example UpdateFletcher @ 0054d8f0): the worker asks getStorageBuildingForResourceTypeAndAmount for a place of his owner that holds at least 1 of the good - it searches from the highest building number down and takes the first that fits (spiel_050.txt:151-168) - walks there and takes 1 piece (addResourceToStockpile ..., RT_WOOD, -1, decompiled_workers.c:4712-4713). The market takes and gives goods without a carrier (see the marketplace).",
+  "production": [
+   {
+    "what": "takes",
+    "value": "wood, hops, stone, iron, pitch, wheat, ale, flour - the goods that UpdateStockpile hands out as start goods",
+    "source": "UpdateStockpile 0x00412360 (funktionswissen/eingang/spiel_041.txt:1-79): buildingHasSpaceForResource checks for RT_WOOD, RT_HOPS, RT_STONE, RT_IRON, RT_PITCH, RT_WHEAT, RT_ALE, RT_FLOUR"
+   },
+   {
+    "what": "one place",
+    "value": "holds one kind of good only; how many: table below",
+    "source": "buildingHasSpaceForResource 0x0040BE70 (spiel_050.txt:86-100)"
+   },
+   {
+    "what": "start goods",
+    "value": "on every 4th game tick one piece of each start good still owed moves into a stockpile place with room (not in the editor and not in Siege That)",
+    "source": "UpdateStockpile: (mapTimeInTicks & 3) == 0, startResources[rt] > 0, gameMode_2 != GM_EDITOR / GM_SIEGE_THAT (spiel_041.txt:13-79)"
+   },
+   {
+    "what": "workers per building",
+    "value": "0",
+    "source": "data_dump.txt:15 DAT_EmployeeCountPerBuildingType[10] = 0"
+   }
+  ],
+  "liga_delivery": [],
+  "blocks": [
+   "storage"
+  ],
+  "store_rts": [
+   2,
+   3,
+   4,
+   6,
+   7,
+   9,
+   14,
+   16
+  ],
+  "stage": "B: storage, placement next to the first place and taking goods out read"
+ },
+ "workers": []
+}

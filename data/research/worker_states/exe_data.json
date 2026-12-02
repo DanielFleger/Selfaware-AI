@@ -238,5 +238,153 @@
   "unit_speed": "speedLevel only for Priest and Pitch worker (1) - no production worker changed",
   "ucp2_legacy": "o_fix_fletcher_bug: fletcher goes to the wood store (state 1) after unloading instead of home (3); o_xtreme: only the Extreme mana bar UI; fix_apple_orchard_build_size: build size only",
   "exe_identity": "all 729 non-zero data fields of the dump found byte-identical in the Liga 'Stronghold Crusader.exe' and 'Stronghold_Crusader_Extreme.exe' (exe_compare 01.12.)"
+ },
+ "graphics_by_worker": {
+  "source": "DAT_UnitPropertiesDefinedData.DAT_SPRITE_ID (index = UnitType) -> gm file name table in the exe (1000-byte records, body_peasant = id 17 at file offset 7749696); every name found in <game>/gm/ (gm_files_by_sprite_id.txt)",
+  "files": {
+   "peasant": {
+    "unit_type": "1",
+    "sprite_id": "17",
+    "gm1": "body_peasant.gm1",
+    "bytes": "291324"
+   },
+   "woodcutter": {
+    "unit_type": "3",
+    "sprite_id": "19",
+    "gm1": "body_woodcutter.gm1",
+    "bytes": "758812"
+   },
+   "fletcher": {
+    "unit_type": "4",
+    "sprite_id": "20",
+    "gm1": "body_fletcher.gm1",
+    "bytes": "418040"
+   },
+   "hunter": {
+    "unit_type": "6",
+    "sprite_id": "89",
+    "gm1": "body_hunter.gm1",
+    "bytes": "851972"
+   },
+   "quarry mason": {
+    "unit_type": "7",
+    "sprite_id": "32",
+    "gm1": "body_stonemason.gm1",
+    "bytes": "298416"
+   },
+   "quarry worker": {
+    "unit_type": "8",
+    "sprite_id": "32",
+    "gm1": "body_stonemason.gm1",
+    "bytes": "298416"
+   },
+   "ox": {
+    "unit_type": "9",
+    "sprite_id": "21",
+    "gm1": "body_ox.gm1",
+    "bytes": "809384"
+   },
+   "pitchman": {
+    "unit_type": "10",
+    "sprite_id": "73",
+    "gm1": "body_pitch_worker.gm1",
+    "bytes": "184896"
+   },
+   "wheat farmer": {
+    "unit_type": "11",
+    "sprite_id": "33",
+    "gm1": "body_farmer.gm1",
+    "bytes": "1049484"
+   },
+   "hops farmer": {
+    "unit_type": "12",
+    "sprite_id": "33",
+    "gm1": "body_farmer.gm1",
+    "bytes": "1049484"
+   },
+   "apple farmer": {
+    "unit_type": "13",
+    "sprite_id": "33",
+    "gm1": "body_farmer.gm1",
+    "bytes": "1049484"
+   },
+   "dairy farmer": {
+    "unit_type": "14",
+    "sprite_id": "33",
+    "gm1": "body_farmer.gm1",
+    "bytes": "1049484"
+   },
+   "miller": {
+    "unit_type": "15",
+    "sprite_id": "37",
+    "gm1": "body_miller.gm1",
+    "bytes": "237316"
+   },
+   "baker": {
+    "unit_type": "16",
+    "sprite_id": "36",
+    "gm1": "body_baker.gm1",
+    "bytes": "315500"
+   },
+   "brewer": {
+    "unit_type": "17",
+    "sprite_id": "53",
+    "gm1": "body_brewer.gm1",
+    "bytes": "357780"
+   },
+   "poleturner": {
+    "unit_type": "18",
+    "sprite_id": "74",
+    "gm1": "body_poleturner.gm1",
+    "bytes": "529620"
+   },
+   "smith": {
+    "unit_type": "19",
+    "sprite_id": "59",
+    "gm1": "body_blacksmith.gm1",
+    "bytes": "494484"
+   },
+   "armorer": {
+    "unit_type": "20",
+    "sprite_id": "102",
+    "gm1": "body_armourer.gm1",
+    "bytes": "323428"
+   },
+   "tanner": {
+    "unit_type": "21",
+    "sprite_id": "75",
+    "gm1": "body_tanner.gm1",
+    "bytes": "370036"
+   },
+   "iron miner": {
+    "unit_type": "31",
+    "sprite_id": "61",
+    "gm1": "body_iron_miner.gm1",
+    "bytes": "208168"
+   },
+   "iron fetcher": {
+    "unit_type": "32",
+    "sprite_id": "61",
+    "gm1": "body_iron_miner.gm1",
+    "bytes": "208168"
+   },
+   "innkeeper": {
+    "unit_type": "36",
+    "sprite_id": "147",
+    "gm1": "body_innkeeper.gm1",
+    "bytes": "276860"
+   }
+  },
+  "frames": "each state picks frames inside the gm1 by gfxNumber = base + facing (8 directions) + frame*8 (e.g. woodcutter fell 0x2F9+frame*8, chop 0x359+frame*8, decompiled_workers.c unstripped); shared death animation ANIM_Worker_Shared1 (104 frames) and ANIM_Frames_UnitDeath (52 frames) in DAT_UnitPropertiesDefinedData"
+ },
+ "unit_values_by_worker": {
+  "source": "DAT_UnitPropertiesDefinedData int[80] arrays, index = UnitType (unit_values_by_worker.txt); Liga overrides from liga_ai.json units",
+  "base_hp": "10000: woodcutter, quarry mason, quarry worker, smith; 5000: hunter, armorer; 2500: all other workers and the peasant",
+  "damage_taken_arrow_bolt_stone": "every worker: arrow 15000, bolt 15000, stone 5000 (same as most units)",
+  "melee_damage_dealt": "woodcutter 20, quarry mason 20, quarry worker 20, smith 20, hunter 10, every other worker and the peasant 2 (DAT_MELEE_DAMAGE row = attacker, same value against all targets in the first 40 types)",
+  "can_melee": "woodcutter, hunter, quarry mason, smith yes; others no (DAT_UNIT_CAN_MELEE)",
+  "enemy_notice_range": "woodcutter, quarry mason, quarry worker, smith 255; hunter 127; others 0",
+  "liga_overrides": "Woodcutter vs Arabian slave 20, slinger 20, assassin 10; Hunter vs Tunneler 5, assassin 5; Quarry mason vs assassin 10; Quarry grunt (worker) vs Tunneler 40; Blacksmith vs assassin 10; Pitch worker speedLevel 1, Priest speedLevel 1",
+  "attack_rate": "NOT YET READ: how often a worker strikes in melee (state 106 handler and the shared melee code) - next step"
  }
 }

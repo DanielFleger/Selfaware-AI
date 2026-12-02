@@ -1,0 +1,45 @@
+{
+ "out": "~/Documents/DD-Berichte/SAI/SAI_2026-12-02_wiki-status-arbeiter-eingaenge.html",
+ "kennung": "SAI",
+ "bereich": "SamurAI",
+ "datum": "02.12.2026 08:40",
+ "titel": "SHC-Wiki: Stand aller Arbeiter und die Gebäude-Eingänge",
+ "aufgabe": "Daniel 02.12.2026 08:23: „Was ist dein status? Und das für alle arbeiter.“ · 08:27: „Hast du schon erklärt wo die Eingänge aller gebäude sind? Und wie sich die eingänge ändern je nachdem welche felder verdeckt sind … in welchen states ein arbeiter despawned wenn sein erwartetetr eingang nicht (mehr) zugänglich ist“",
+ "speicher": "sai-wiki-status-eingaenge-2026-12-02",
+ "ergebnis": "Alle 23 Arbeiter haben Zustände aus dem Code, Animationen und eine vollständige deutsche Fassung; Kirche, Kathedrale und Wassertrog springen jetzt per Link zu Priester bzw. Feuerwache, die Gebäudebilder fließen nebeneinander. Die Eingänge waren noch nicht erklärt: jetzt aus dem Code gelesen (Ring um das Gebäude, Start nach Drehung, Wandern zum nächsten freien Feld) und je Arbeiter, in welchen Zuständen er entfernt wird, wenn kein Eingang mehr erreichbar ist. Auf der Wiki-Seite steht das noch nicht.",
+ "projekt": "Selfaware-AI (Wissensseite SHC)",
+ "sitzung": "SAI",
+ "personen": "dfl",
+ "auftragsdatei": "Seite: Selfaware-AI/docs/research/Worker_Knowledge.html · Eingangs-Code: Selfaware-AI/data/research/worker_states/decompiled_entrance.c · Fundstellen: Selfaware-AI/data/research/worker_states/removal_sites.json (tools/research/worker_removal_sites.py)",
+ "schlagwort": "wiki",
+ "frage": {
+  "text": "Soll ich die Eingänge als eigenen Abschnitt auf die Wiki-Seite bringen (Regel einmal oben, je Gebäude ein Kasten, je Arbeiter die Zeile „verschwindet, wenn der Eingang nicht erreichbar ist“)?",
+  "rat": "Ja – dann steht es dort, wo du beim Gebäude nachschaust, und die Zustände verlinken auf die Zustandstabelle. Vorher lese ich noch die Ring-Tabellen, damit auf der Seite die Himmelsrichtung steht statt nur „Seite 2“."
+ },
+ "punkte": [
+  {
+   "titel": "Stand je Arbeiter (23 Arbeiter, 29 Gebäude)",
+   "hint": "Zahlen aus frames_spec.json und worker_states_from_code.json, gezählt 02.12.2026 08:35",
+   "html": "<table><tr><th>Arbeiter</th><th>Gebäude</th><th>Zustände</th><th>Animationen</th><th>Deutsch</th><th>offen</th></tr><tr><td>Holzfäller</td><td>Holzfällerhütte</td><td>13</td><td>17</td><td>0 fehlend</td><td>–</td></tr><tr><td>Steinmetz, Steinträger</td><td>Steinbruch, Ochsenanbindestelle</td><td>3, 9</td><td>6, 5</td><td>0</td><td>Ochsen-Animation, Steinbruch-Ertrag</td></tr><tr><td>Bergmann, Eisenträger</td><td>Eisenmine</td><td>3, 6</td><td>5, 6</td><td>0</td><td>–</td></tr><tr><td>Pechgräber</td><td>Pechgrube</td><td>9</td><td>6</td><td>0</td><td>Pechstelle</td></tr><tr><td>Jäger</td><td>Jägerstand</td><td>17</td><td>17</td><td>0</td><td>Jagdhund</td></tr><tr><td>Weizen-, Hopfen-, Apfel-, Milchbauer</td><td>die 4 Höfe</td><td>14, 12, 12, 9</td><td>11, 10, 8, 7</td><td>0</td><td>Wachstum, Kühe</td></tr><tr><td>Heiler</td><td>Apotheke</td><td>10</td><td>6</td><td>0</td><td>wie Seuchen entstehen</td></tr><tr><td>Priester</td><td>Kapelle (Kirche, Kathedrale: Link)</td><td>15</td><td>7</td><td>0</td><td>Wirkung des Segens</td></tr><tr><td>Feuerwache</td><td>Brunnen (Wassertrog: Link)</td><td>8</td><td>9</td><td>0</td><td>Anzahl je Brunnen</td></tr><tr><td>Schmied, Rüstungsschmied, Gerber, Pfeilmacher, Pikenmacher</td><td>die 5 Werkstätten</td><td>14, 14, 15, 12, 13</td><td>12, 9, 10, 9, 10</td><td>0</td><td>Werkstatt-Animationen</td></tr><tr><td>Müller, Bäcker, Brauer, Wirt</td><td>Mühle, Bäckerei, Brauerei, Gasthaus</td><td>13, 13, 13, 8</td><td>9, 9, 8, 7</td><td>0</td><td>Mühle, Ofen, Brauen, Gasthaus selbst</td></tr></table><p>Ohne Arbeiter: Marktplatz, Lager, Hütte, Kornspeicher. Spielstimmen, Fenstertexte und Geräusche gibt es bisher nur beim Holzfäller. „Deutsch 0“ = tools/research/wiki_de_sections.py, 08:29, Rückgabe 0.</p>",
+   "rat": "Als Nächstes die Werkstatt-Animationen, sie fehlen auf der Seite am meisten."
+  },
+  {
+   "titel": "Wo der Eingang liegt und wie er wandert",
+   "hint": "decompiled_entrance.c (neu, aus dem Ghidra-Export), selbst gelesen",
+   "html": "<ul><li><b>Ring:</b> Der Eingang ist ein Feld auf dem Feldring direkt um das Gebäude (Liste der Ringfelder je Größe aus Tabellen im Spiel, setupBuildingEntrancesOffset, Zeilen 78-162).</li><li><b>Startfeld:</b> hängt von der Drehung des Gebäudes ab: (Drehung + 4) / 2 × Kantenlänge; ohne Drehung Seite 2; die Ochsenanbindestelle immer Feld 9 (setBuildingInitialEntryTileTry, 2-44). Welche Himmelsrichtung „Seite 2“ ist (dein „südwestlich“), steht in den Ring-Tabellen – <b>noch nicht nachgesehen</b>.</li><li><b>Wandern:</b> Von dort geht das Spiel den Ring entlang und nimmt das erste Feld, das frei ist (kein Hindernis-Bit in LogicLayer & 0x50501481), höchstens 16 Höhenstufen vom Gebäude abweicht (Steinbruch 32) und vom Lager vor der Burg aus erreichbar ist. Steht dort eine Mauer, wandert der Eingang zum nächsten passenden Ringfeld (determineBuildingEntranceFromKeepArea, 163-347).</li><li><b>Wenn der Ring zu ist:</b> ein Ring weiter außen; dann Ringfelder, die nicht vom Lager aus erreichbar sind (Rückgabe 2). Findet sich nichts: kein Eingang.</li><li><b>Wann neu gesucht wird:</b> erst wenn ein Arbeiter (oder Träger) zum Gebäude will und das gespeicherte Eingangsfeld nicht mehr taugt (buildingIsAccessible, 608-677). Ein noch gültiger Eingang springt nicht zurück.</li><li><b>Jeder Arbeiter seinen Eingang:</b> Der N-te Arbeiter eines Gebäudes bekommt das N-te passende Ringfeld (Parameter workerIndexPlus1) – z. B. der Jagdhund das zweite.</li><li><b>Ausnahmen „Mauer nicht möglich“:</b> wo man eine Mauer setzen darf, regelt der Bau-Code, nicht diese Funktionen – <b>noch nicht gelesen</b>.</li></ul>",
+   "rat": "Ring-Tabellen lesen, damit die Himmelsrichtung feststeht; dann auf die Seite."
+  },
+  {
+   "titel": "In welchen Zuständen ein Arbeiter verschwindet, wenn sein Eingang nicht erreichbar ist",
+   "hint": "removal_sites.json, jede Fundstelle über die Zeilenbereiche der Zustände zugeordnet",
+   "html": "<p><b>entfernt</b> = sofort weg: setWorkplaceBuildingEntryAsTarget findet keinen Eingang (oben). <b>110</b> = blendet aus und verschwindet: kein Weg zum Eingang (setDestinationForUnit scheitert).</p><ul><li>Holzfäller: entfernt in 4 (Stamm heim) und 8 (nach dem Abladen); 110 in 9 (heimgehen)</li><li>Eisenträger: entfernt in 1 und 4; 110 in 2 · Pechgräber: entfernt in 0 und 3; 110 in 4</li><li>Jäger: entfernt in 5 (nach dem Kornspeicher); 110 in 6 (heimgehen)</li><li>Weizen- und Hopfenbauer: 110 in 2 · Apfelbauer: 110 in 5 · Milchbauer: nie (bleibt stehen)</li><li>Feuerwache: 110 in 1 · Heiler, Priester: nie über den Eingang</li><li>Schmied, Rüstungsschmied: 110 in 2; entfernt nach dem Abladen (8) oder bei der Eisensuche (2)</li><li>Gerber: entfernt in 2, 3 und 8 · Pfeilmacher: entfernt in 1; 110 in 2 · Pikenmacher: 110 in 2; entfernt in 1</li><li>Müller: 110 in 2; entfernt in 3 und 8 · Bäcker: 110 in 2; entfernt in 7 und 8 · Brauer: entfernt in 2 und 8; 110 in 4 · Wirt: entfernt und 110 in 2</li><li>Steinmetz, Steinträger, Bergmann: keine solche Stelle in ihrem Ablauf (nur Tod)</li></ul><p>Die Zuordnung Zeile → Zustand ist über meine eigenen Zeilenbereiche gemacht; beim Schmied und Rüstungsschmied teilen sich 2 und 8 denselben Schlussteil.</p>",
+   "rat": "Auf die Seite bringen, beim Arbeiter direkt unter der Zustandstabelle."
+  },
+  {
+   "titel": "Heute früh außerdem erledigt",
+   "hint": "am Bildschirm und mit Zählung geprüft",
+   "html": "<ul><li><b>Bilder fließend:</b> jedes Bild so breit wie es ist, das nächste rechts daneben oder in der nächsten Reihe – die Kathedrale überdeckt die Menüknöpfe nicht mehr.</li><li><b>Link statt Verweis:</b> Kirche und Kathedrale: Zeile Arbeiter „→ Priester – siehe Kapelle“, Wassertrog „→ Feuerwache – siehe Brunnen“, ein Klick springt hin (2 + 1 Links gezählt, 0 doppelte Sprungmarken).</li><li><b>Mein Fehler:</b> ein Hilfsskript hat worker_knowledge_sheet.py kurz geleert; aus dem Sitzungsverlauf vollständig zurückgeholt (51 628 Bytes, alle Änderungen drin). Neue Regel: Hilfsskripte schreiben erst in eine Zwischendatei.</li></ul>",
+   "rat": "So lassen."
+  }
+ ]
+}

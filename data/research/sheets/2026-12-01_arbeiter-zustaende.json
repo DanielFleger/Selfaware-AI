@@ -1,0 +1,51 @@
+{
+ "out": "~/Documents/DD-Berichte/SAI/SAI_2026-12-01_arbeiter-zustaende.html",
+ "kennung": "SAI",
+ "bereich": "SamurAI",
+ "datum": "01.12.2026 18:41",
+ "titel": "Arbeiter-Zustände für alle Arbeiter – Tabelle aus dem Spielcode und Kern 191 zum Mitschreiben",
+ "aufgabe": "Daniel 01.12. 18:34: „Aber ja baue das für alle mit allen status überhaupt für alle bauern. Am besten tabellenartig für jeden arbeiter weil sich viele abläufe ähneln einfach nur mit andere bezeichnung es gibt bestimmt ganz grob immer -Bauer -> Wird zu arbeiter (Reihenfolge schreibst du danach auf) -> Zu Gebäude -> Holz ressourcen -> Arbeitet -> Läd ressourcen ab.“ · 18:34: „natürlich wieder alles auf englisch nichts deutsches“ (Code und Dateien englisch).",
+ "speicher": "sai-arbeiter-zustaende-2026-12-01",
+ "ergebnis": "18 Arbeiterarten mit allen Zuständen, die der Spielcode für sie setzt, in deine Grobphasen sortiert. Die Werkstatt-Arbeiter folgen fast alle demselben Ablauf. Kern 191 schreibt im Spiel jeden Zustandswechsel jedes Arbeiters mit (auch Bauer → Arbeiter und Verschwinden). Im Spiel gesehen ist davon noch nichts – das Spiel läuft nicht.",
+ "projekt": "Selfaware-AI (Gold-Lauf Oase)",
+ "sitzung": "SAI",
+ "personen": "dfl",
+ "auftragsdatei": "Daten: Selfaware-AI/data/research/worker_states/ (decompiled_workers.c, worker_states.json, worker_phases_manual.json) · Werkzeuge: tools/research/worker_state_table.py, worker_state_digest.py · Kern: crates/samurai-kern/src/worker_watch.rs",
+ "schlagwort": "zustaende",
+ "frage": {
+  "text": "Darf ich das Spiel starten (Burgenbau, Eine prächtige Oase) und die Ketten-Probe mit Kern 191 laufen lassen – Probe-Bergfried, 20.000 Gold nur für die Probe, je Kette ein Gebäude, bis Takt 16.000? Danach steht neben jeder Zahl der Tabelle, wie lange der Zustand im Spiel wirklich dauert.",
+  "rat": "Ja – erst die Messung zeigt, ob meine Lesart stimmt, und sie füllt die Lücken (Zustände ohne eigenen Block)."
+ },
+ "punkte": [
+  {
+   "titel": "1. Die Tabelle: jeder Arbeiter in deinen Grobphasen",
+   "hint": "Zahl = Zustand im Spiel (Unit +0x2C0). Abgelesen aus dem Spielcode, im Spiel noch nicht gesehen.",
+   "html": "<div style='overflow-x:auto'><table border='1' cellpadding='4' style='border-collapse:collapse;font-size:13px'><tr><th>Arbeiter</th><th>Zum Gebäude</th><th>Rohstoff holen</th><th>Rohstoff in die Werkstatt</th><th>Arbeiten</th><th>Lager suchen</th><th>Abliefern</th><th>Rückweg</th><th>Entscheiden / warten</th><th>Pause</th><th>Sonst</th><th>Ware je Gang (Grundwert)</th><th>liefert nach</th></tr><tr><td><b>Holzfäller</b> (Typ 3)</td><td>9</td><td>1,2,3</td><td>4</td><td>6,5</td><td>7</td><td>8</td><td></td><td>0,10</td><td>121</td><td></td><td>12</td><td>Lager</td></tr><tr><td><b>Getreidebauer</b> (Typ 11) <i>(10 im Spiel noch zu sehen)</i></td><td>2</td><td></td><td></td><td>1,3,4,5,6,7,8</td><td>9</td><td>10</td><td></td><td>0</td><td>121</td><td></td><td>2</td><td>Lager</td></tr><tr><td><b>Hopfenbauer</b> (Typ 12)</td><td>2</td><td></td><td></td><td>1,3,4,5,6</td><td>7</td><td>8</td><td></td><td>0</td><td>121</td><td></td><td></td><td>Lager</td></tr><tr><td><b>Apfelbauer</b> (Typ 13)</td><td></td><td>2,3</td><td></td><td>3</td><td></td><td>7</td><td>4,5,6,8</td><td>0</td><td>121</td><td>1</td><td>3</td><td>Kornspeicher</td></tr><tr><td><b>Müller</b> (Typ 15)</td><td>2</td><td>1,3</td><td>4</td><td>109,5,6</td><td>7</td><td>8</td><td></td><td>0</td><td>121</td><td></td><td>1</td><td>Lager</td></tr><tr><td><b>Bäcker</b> (Typ 16)</td><td>2</td><td>1,7</td><td>8</td><td>109,4,3</td><td>5</td><td>6</td><td></td><td>0</td><td>121</td><td></td><td>8</td><td>Kornspeicher</td></tr><tr><td><b>Brauer</b> (Typ 17)</td><td>4</td><td>1,2</td><td>3</td><td>109,6,5</td><td>7</td><td>8</td><td></td><td>0</td><td>121</td><td></td><td>1</td><td>Lager</td></tr><tr><td><b>Bogenmacher</b> (Typ 4) <i>(8 im Spiel noch zu sehen)</i></td><td>3</td><td>1</td><td>2</td><td>5,4</td><td></td><td>6,7</td><td></td><td>0</td><td>121</td><td></td><td>1</td><td>Waffenlager</td></tr><tr><td><b>Lanzenmacher</b> (Typ 18) <i>(8 im Spiel noch zu sehen)</i></td><td>4</td><td>1,2</td><td>3</td><td>109,6,5</td><td></td><td>7,8</td><td></td><td>0</td><td>121</td><td></td><td>1</td><td>Waffenlager</td></tr><tr><td><b>Schmied</b> (Typ 19) <i>(8 im Spiel noch zu sehen)</i></td><td>4</td><td>1,9,2</td><td>3</td><td>6,5</td><td></td><td>7,8</td><td></td><td>0</td><td></td><td></td><td>1</td><td>Waffenlager</td></tr><tr><td><b>Rüstungsschmied</b> (Typ 20) <i>(8 im Spiel noch zu sehen)</i></td><td>4</td><td>1,9,2</td><td>3</td><td>109,6,5</td><td></td><td>7,8</td><td></td><td>0</td><td>121</td><td></td><td>1</td><td>Waffenlager</td></tr><tr><td><b>Steinmetz</b> (Typ 7)</td><td>2</td><td></td><td></td><td>1</td><td></td><td></td><td></td><td>0</td><td></td><td></td><td></td><td>Steinbruch</td></tr><tr><td><b>Steinbrucharbeiter</b> (Typ 8)</td><td>4</td><td>1,101</td><td></td><td></td><td>6</td><td>102</td><td></td><td>0,3</td><td>121</td><td></td><td>8</td><td>Steinhaufen</td></tr><tr><td><b>Ochse</b> (Typ 9)</td><td></td><td>0,1</td><td></td><td></td><td></td><td>2</td><td>3,4</td><td></td><td></td><td></td><td></td><td>Lager</td></tr><tr><td><b>Eisenhauer</b> (Typ 31)</td><td>2</td><td></td><td></td><td>1</td><td></td><td></td><td></td><td>0</td><td></td><td></td><td></td><td>Eisenmine</td></tr><tr><td><b>Eisenträger</b> (Typ 32)</td><td>2</td><td>1</td><td></td><td></td><td>3</td><td>4</td><td></td><td>0,5</td><td>121</td><td></td><td>1</td><td>Lager</td></tr><tr><td><b>Wirt</b> (Typ 36)</td><td>4</td><td>2</td><td>3</td><td>5,1</td><td></td><td></td><td></td><td>0</td><td></td><td></td><td></td><td>Wirtshaus</td></tr><tr><td><b>Bauer (frei, am Lagerfeuer)</b> (Typ 1)</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td>0,4,5,101,109</td><td></td><td>–</td></tr></table></div><p>Ware je Gang = Grundwert im Code (zweiter Wert von ComputeGoodsProduced). Du hast recht: Das Spiel rechnet ihn mit der Arbeitsleistung um, also mit dem Angstfaktor – laut Liga-Datei 180 % bei ganz böse bis 60 % bei ganz gut. Wie viel ein Holzfäller dann wirklich bringt, misst die Probe.</p>",
+   "rat": ""
+  },
+  {
+   "titel": "2. Der gemeinsame Ablauf der Werkstatt-Arbeiter",
+   "hint": "Müller, Bäcker, Brauer, Bogenmacher, Lanzenmacher, Schmied, Rüstungsschmied, Holzfäller.",
+   "html": "<ol><li>Entscheiden (Zustand 0, kurz warten)</li><li>Zum Gebäude laufen – dabei fragt das Spiel, ob er Pause macht</li><li>Zum Lager laufen und 1 Stück Rohstoff nehmen (Weizen, Mehl, Hopfen, Holz, Eisen)</li><li>Rohstoff in die Werkstatt tragen</li><li>Arbeiten (in der Werkstatt, oft Zustand 109)</li><li>Lager mit Platz suchen – ist keins frei, kommt die „Lager voll“-Warnung und er wartet</li><li>Hintragen und Stück für Stück abladen, dann zurück zu 2</li></ol><p>Bauern (Getreide, Hopfen, Apfel) haben statt „Rohstoff holen“ die Feldarbeit; Steinbruch und Eisen sind auf zwei bis drei Leute verteilt (Steinmetz/Eisenhauer arbeiten, Träger und Ochse bringen es zum Lager).</p>",
+   "rat": ""
+  },
+  {
+   "titel": "3. Bauer → Arbeiter",
+   "hint": "Deine nächste Frage: die Reihenfolge.",
+   "html": "<p>Der freie Bauer sitzt am Lagerfeuer (Zustände 0, 4, 5, 101, 109). Wer welcher Arbeiter wird, steht nicht im Bauern selbst, sondern in vier Spielfunktionen, die schon mit herausgeholt sind: processBuildingIDsNeedPeasantsQueue, sortBuildingIDsNeedPeasantsQueue, checkBuildingsNeedPeasants, assignPeasantToBuilding. Ein Bauer behält beim Wechsel seine Kennung – Kern 191 zeigt ihn deshalb als Wechsel „Typ 1 → Typ 3“ usw.</p>",
+   "rat": ""
+  },
+  {
+   "titel": "4. Mitschreiben im Spiel: Kern 191",
+   "hint": "Gebaut, getestet, noch nicht im Spiel gelaufen.",
+   "html": "<ul><li>Neu im Kern: worker_watch.rs. An, solange die Datei ucp/villagestudio/worker_watch.txt mit „player 1“ da ist.</li><li>Je Wechsel eine Zeile: Takt, Kennung, Arbeiterart, Zustand, Ort, Ladung, Arbeitsplatz; verschwindet einer (getötet, weg), eine Zeile „gone“.</li><li>Tests: 4 grün; Gegenprobe – absichtlich kaputt gemacht, 3 von 4 wurden rot, zurückgenommen wieder 4 grün.</li><li>Die Ketten-Probe lädt Kern 191 und schaltet die Mitschrift ein.</li></ul>",
+   "rat": ""
+  },
+  {
+   "titel": "5. Was die Tabelle noch nicht kann",
+   "hint": "",
+   "html": "<ul><li>Einige Zustände setzt der Code, aber mein Leseskript hat ihren eigenen Teil nicht gefunden (in der Tabelle vermerkt) – das zeigt die Mitschrift.</li><li>Der Code ist der des Grundspiels (Namen vom OpenSHC-Team); eure Liga ändert Werte, nicht den Ablauf – auch das prüft die Messung.</li></ul>",
+   "rat": ""
+  }
+ ]
+}

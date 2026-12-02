@@ -1,0 +1,24 @@
+{
+ "_about": "Which key of liga_ai.json 'resources' belongs to which resource type (RT = entry in cr.tex group 2). Paired by name by SAI 01.12.2026 (English cr.tex name vs Liga key); RTs without a Liga key are left out (logs, animal skins, the second pitch, gold, pikes - the Liga file has no 'Pike').",
+ "rt_to_liga_key": {
+  "2": "Wood",
+  "3": "Hop",
+  "4": "Stone",
+  "6": "Iron",
+  "7": "Pitch",
+  "9": "Wheat",
+  "10": "Bread",
+  "11": "Cheese",
+  "12": "Meat",
+  "13": "Fruit",
+  "14": "Beer",
+  "16": "Flour",
+  "17": "Bow",
+  "18": "Xbow",
+  "19": "Spear",
+  "21": "Mace",
+  "22": "Sword",
+  "23": "Leather",
+  "24": "Armor"
+ }
+}

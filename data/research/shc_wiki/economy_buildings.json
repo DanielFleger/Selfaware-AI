@@ -1,0 +1,177 @@
+{
+ "_about": "The economy buildings of the SHC wiki in build-menu order (Daniel 01.12.2026 23:16: 'ja mache direkt alle gebaeude nacheinander'). Order and mappers: build_menu.json groups 20 (industry), 40 (farm), 30 (town), 28 (weapons), 25 (food), read from the exe. 'name' = English page title (the Liga file's name where it has one, else the build-menu help text of the English cr.tex group 8); 'liga_key' = the key in liga_ai.json buildings, paired by name by SAI 01.12.2026 (null = the Liga file has no entry). Everything else comes from the game data via tools/research/building_spec_auto.py. 'also' = building-side sections of worker_states_from_code.json that belong to this building (named there Quarry, IronMine, IronFetcher, QuarryOx). 'update_fn' = the worker function in data/research/worker_states/decompiled_workers.c whose ComputeGoodsProduced call gives the goods per trip (function headers of that file, paired by name by SAI 01.12.2026).",
+ "buildings": [
+  {
+   "mapper": "M_MAPPER_TRADEPOST",
+   "name": "Marketplace",
+   "liga_key": "Marketplace"
+  },
+  {
+   "mapper": "M_MAPPER_WOODSMAN",
+   "name": "Woodcutter hut",
+   "liga_key": "Woodcutter hut",
+   "update_fn": "UpdateWoodcutter"
+  },
+  {
+   "mapper": "M_MAPPER_STORES",
+   "name": "Stockpile",
+   "liga_key": null
+  },
+  {
+   "mapper": "M_MAPPER_QUARRY",
+   "name": "Quarry",
+   "liga_key": "Quarry",
+   "also": [
+    "Quarry"
+   ]
+  },
+  {
+   "mapper": "M_MAPPER_OXENBASE",
+   "name": "Ox tether",
+   "liga_key": "Ox tether",
+   "also": [
+    "QuarryOx"
+   ],
+   "update_fn": "UpdateQuarryWorker"
+  },
+  {
+   "mapper": "M_MAPPER_IRON_MINE",
+   "name": "Iron mine",
+   "liga_key": "Iron mine",
+   "also": [
+    "IronMine",
+    "IronFetcher"
+   ],
+   "update_fn": "UpdateMinerIronFetcher"
+  },
+  {
+   "mapper": "M_MAPPER_PITCH_WORKINGS",
+   "name": "Pitch rig",
+   "liga_key": "Pitch rig",
+   "update_fn": "UpdatePitchman"
+  },
+  {
+   "mapper": "M_MAPPER_HUNTER",
+   "name": "Hunters hut",
+   "liga_key": "Hunters hut",
+   "update_fn": "UpdateHunter"
+  },
+  {
+   "mapper": "M_MAPPER_WHEATFARM",
+   "name": "Wheat farm",
+   "liga_key": "Wheat farm",
+   "update_fn": "UpdateWheatFarmer"
+  },
+  {
+   "mapper": "M_MAPPER_APPLEFARM",
+   "name": "Apple farm",
+   "liga_key": "Apple farm",
+   "update_fn": "UpdateAppleFarmer"
+  },
+  {
+   "mapper": "M_MAPPER_HOPSFARM",
+   "name": "Hop farm",
+   "liga_key": "Hop farm",
+   "update_fn": "UpdateHopsFarmer"
+  },
+  {
+   "mapper": "M_MAPPER_CATTLEFARM",
+   "name": "Dairy farm",
+   "liga_key": "Dairy farm",
+   "update_fn": "UpdateDairyFarmer"
+  },
+  {
+   "mapper": "M_MAPPER_HOVEL",
+   "name": "Hovel",
+   "liga_key": "Hovel"
+  },
+  {
+   "mapper": "M_MAPPER_HEALER",
+   "name": "Apothecary",
+   "liga_key": "Apothecary"
+  },
+  {
+   "mapper": "M_MAPPER_CHURCH1",
+   "name": "Chapel",
+   "liga_key": "Chapel"
+  },
+  {
+   "mapper": "M_MAPPER_CHURCH2",
+   "name": "Church",
+   "liga_key": "Church"
+  },
+  {
+   "mapper": "M_MAPPER_CHURCH3",
+   "name": "Cathedral",
+   "liga_key": "Cathedral"
+  },
+  {
+   "mapper": "M_MAPPER_WELL",
+   "name": "Well",
+   "liga_key": "Well"
+  },
+  {
+   "mapper": "M_MAPPER_WATERPOT",
+   "name": "Water pot",
+   "liga_key": "Water pot"
+  },
+  {
+   "mapper": "M_MAPPER_BLACKSMITH",
+   "name": "Blacksmith",
+   "liga_key": "Blacksmith",
+   "update_fn": "UpdateBlacksmith"
+  },
+  {
+   "mapper": "M_MAPPER_ARMOURER",
+   "name": "Armourer",
+   "liga_key": "Armourer",
+   "update_fn": "UpdateArmorer"
+  },
+  {
+   "mapper": "M_MAPPER_TANNER",
+   "name": "Tanner",
+   "liga_key": "Tanner",
+   "update_fn": "UpdateTanner"
+  },
+  {
+   "mapper": "M_MAPPER_FLETCHER",
+   "name": "Fletcher",
+   "liga_key": "Fletcher",
+   "update_fn": "UpdateFletcher"
+  },
+  {
+   "mapper": "M_MAPPER_POLETURNER",
+   "name": "Poleturner",
+   "liga_key": "Poleturner",
+   "update_fn": "UpdatePoleTurner"
+  },
+  {
+   "mapper": "M_MAPPER_GRANARY",
+   "name": "Granary",
+   "liga_key": null
+  },
+  {
+   "mapper": "M_MAPPER_MILL",
+   "name": "Mill",
+   "liga_key": "Mill",
+   "update_fn": "UpdateMiller"
+  },
+  {
+   "mapper": "M_MAPPER_BAKER",
+   "name": "Bakery",
+   "liga_key": "Bakery",
+   "update_fn": "UpdateBaker"
+  },
+  {
+   "mapper": "M_MAPPER_BREWER",
+   "name": "Brewery",
+   "liga_key": "Brewery",
+   "update_fn": "UpdateBrewer"
+  },
+  {
+   "mapper": "M_MAPPER_INN",
+   "name": "Inn",
+   "liga_key": "Inn"
+  }
+ ]
+}

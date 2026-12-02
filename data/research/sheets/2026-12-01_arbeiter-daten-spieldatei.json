@@ -1,0 +1,51 @@
+{
+ "out": "~/Documents/DD-Berichte/SAI/SAI_2026-12-01_arbeiter-daten-spieldatei.html",
+ "kennung": "SAI",
+ "bereich": "SamurAI",
+ "datum": "01.12.2026 19:21",
+ "titel": "Arbeiter-Daten aus der Spieldatei: Laufgeschwindigkeit, Animationszeiten, Reihenfolge",
+ "aufgabe": "Daniel 01.12. 19:18: „Ja, Daten lesen“ – die fehlenden Daten (Animationslängen, Laufgeschwindigkeit je Arbeiter, Rangliste der Zuteilung) aus der Spieldatei, ohne Spielstart.",
+ "speicher": "sai-arbeiter-daten-2026-12-01",
+ "ergebnis": "Gelesen aus der Spieldatei (Grundspiel, ohne Spielstart): Laufgeschwindigkeit je Arbeitertyp, die Länge jeder Arbeits-Animation und die Reihenfolge, in der Gebäude Arbeiter bekommen. Zwei Werte passen genau zu früheren Messungen am Apfelbauern (Pflücken 72 statt gemessen 75 Takte, Ruhe 396 statt 395). Die Formeln im Kern haben die Daten jetzt, Tests grün.",
+ "projekt": "Selfaware-AI (Gold-Lauf Oase)",
+ "sitzung": "SAI",
+ "personen": "dfl",
+ "auftragsdatei": "Daten: Selfaware-AI/data/research/worker_states/exe_data.json (+ data_dump.txt, anim_lengths.txt) · Formeln: crates/samurai-kern/src/worker_model.rs · Vorher: SAI_2026-12-01_arbeiter-aus-dem-code.html",
+ "schlagwort": "zustaende",
+ "frage": {
+  "text": "Wie sollen wir es im Spiel sehen? Mein Vorschlag: eine Messpartie Burgenbau Oase mit Kern 191 (schreibt jeden Zustandswechsel jedes Arbeiters mit) und je Kette ein Gebäude; danach vergleiche ich jede Zustandsdauer mit der Formel und zeige dir die Abweichungen als Tabelle. Passt das so?",
+  "rat": "Ja – ein Lauf deckt alle Ketten ab, und jede Abweichung zeigt genau, welcher Zustand nicht stimmt."
+ },
+ "punkte": [
+  {
+   "titel": "1. Laufgeschwindigkeit je Arbeiter",
+   "hint": "Tabelle DAT_UNIT_MOVEMENT_SPEED_ARRAY; Takte je Feld = 8 × (Geschwindigkeit + 1) auf ebenem Boden, bergauf mehr.",
+   "html": "<table border='1' cellpadding='4' style='border-collapse:collapse;font-size:13px'><tr><th>Arbeiter</th><th>Geschwindigkeit</th><th>Takte je Feld</th><th>Abweichung laut Code</th></tr><tr><td>Holzfäller</td><td>2</td><td>24</td><td></td></tr><tr><td>Bogenmacher</td><td>3</td><td>32</td><td>16 außerhalb des Einzelspiels? nein: 24 (Code setzt 2)</td></tr><tr><td>Steinmetz</td><td>2</td><td>24</td><td>16 außerhalb des Einzelspiels</td></tr><tr><td>Steinbrucharbeiter</td><td>2</td><td>16 (Code setzt immer 1), 32 beim Tragen</td><td>—</td></tr><tr><td>Ochse</td><td>3</td><td>32</td><td>16 außerhalb des Einzelspiels</td></tr><tr><td>Getreide-, Hopfen-, Apfelbauer</td><td>1</td><td>16</td><td></td></tr><tr><td>Müller</td><td>1</td><td>16</td><td></td></tr><tr><td>Bäcker</td><td>2</td><td>24</td><td></td></tr><tr><td>Brauer</td><td>3</td><td>32</td><td>16 außerhalb des Einzelspiels</td></tr><tr><td>Lanzenmacher, Schmied, Rüstungsschmied</td><td>3</td><td>32</td><td>24 außerhalb des Einzelspiels</td></tr><tr><td>Eisenhauer / Eisenträger</td><td>2</td><td>24</td><td>Träger 16 außerhalb des Einzelspiels</td></tr><tr><td>Wirt</td><td>3</td><td>32 (Code setzt 3)</td><td></td></tr><tr><td>Freier Bauer</td><td>1</td><td>16</td><td></td></tr></table><p>Apfelbauer 16 Takte je Feld = am 30.11. gemessen.</p>",
+   "rat": ""
+  },
+  {
+   "titel": "2. Wie lange die Arbeit dauert",
+   "hint": "Länge der Animations-Tabellen. Bei Arbeitern 3 Takte je Bild (am Apfelbauern bestätigt); bei Gebäuden ist 1 Takt je Bild angenommen – im Spiel zu prüfen.",
+   "html": "<table border='1' cellpadding='4' style='border-collapse:collapse;font-size:13px'><tr><th>Kette</th><th>Aus der Spieldatei</th></tr><tr><td>Holzfäller</td><td>Baum fällen 20 Bilder = 60 Takte je Durchgang (wie viele Durchgänge, hängt von den Lebenspunkten des Baums ab – noch nicht gelesen) · Stamm hacken 20 + 3×15 Bilder = 195 Takte · Sägen in der Hütte 96 Bilder je Brett + 48 Takte Arbeit</td></tr><tr><td>Apfelbauer</td><td>Pflücken 24 Bilder = 72 Takte (gemessen 75) · Ruhe 132 Bilder = 396 Takte (gemessen 395)</td></tr><tr><td>Getreidebauer</td><td>Hacken 16 Bilder · Mähen 16 Bilder · Ruhe 144 / 52 Bilder</td></tr><tr><td>Hopfenbauer</td><td>Pflanzen 32 · Pflücken 32 Bilder · Ruhe 144 / 52</td></tr><tr><td>Müller</td><td>Mahlen 135 Bilder je Mehl, die Mühle rechnet nur jeden 2. Takt; 3 Müller teilen einen Mahlplatz</td></tr><tr><td>Bäcker</td><td>Backen 392 + 16 = 408 Bilder je 8 Brot</td></tr><tr><td>Brauer</td><td>Brauen 416 + 32 + 40 + 32 + 40 + 32 + 32 + 44 = 668 Bilder je Bier, dazu 30 Takte Arbeit je Schritt</td></tr><tr><td>Bogenmacher</td><td>Bogen 297 + 33 Bilder (Einzelspiel) bzw. 144 sonst · Armbrust 382 + 33 bzw. 127 sonst</td></tr><tr><td>Lanzenmacher</td><td>Speer 137 + 26 (Einzelspiel) bzw. 71 + 26 · Pike 80 + 2×198 + 35</td></tr><tr><td>Steinbruch</td><td>+1 Stein je Steinmetz-Animation 161 Bilder, nur mit 3 Steinmetzen; Rechnung nur jeden 2. Takt im Einzelspiel</td></tr><tr><td>Eisenmine</td><td>+1 Eisen je Gieß-Animation 82 Bilder, davor ein Zyklus aus 80 + 464 + 76 + 106 (Hauen) und 53 + 448 + 28 (Tragen); Rechnung jeden 2. Takt</td></tr></table>",
+   "rat": ""
+  },
+  {
+   "titel": "3. Wer zuerst Arbeiter bekommt",
+   "hint": "Alle 200 Takte; erst Gebäude, die schon länger warten, dann diese Reihenfolge, dann die Gebäudenummer.",
+   "html": "<p>Apfelfarm → Jäger → Milchhof → Getreidefarm → Bäckerei → Mühle → Holzfäller → Steinbruch → Ochsenkarren → Eisenmine → Pech → Bogenmacher → Schmied → Lanzenmacher → Rüstungsschmied → Gerber → Wasserfass → Brunnen → Hopfenfarm → Brauerei → Wirtshaus. Bei Feuer kommen Wasserfass und Brunnen zuerst.</p><p>Genommen wird der erste freie Bauer nach Einheiten-Nummer, nicht der nächste.</p><p><b>Für den Gold-Lauf:</b> Hopfen und Brauerei stehen ganz hinten – bei knappen Leuten bekommen sie zuletzt Arbeiter.</p>",
+   "rat": ""
+  },
+  {
+   "titel": "4. Welcher Arbeiter zu welchem Gebäude",
+   "hint": "DAT_WorkerTypeForBuildingType.",
+   "html": "<p>Ochsenkarren → Steinbrucharbeiter (der Ochse kommt von selbst), Steinbruch → 3 Steinmetze, Eisenmine → Eisenhauer + Eisenträger, Mühle → 3 Müller, alle anderen 1 Arbeiter.</p>",
+   "rat": ""
+  },
+  {
+   "titel": "5. Was noch offen ist",
+   "hint": "",
+   "html": "<ul><li>Wie viele Fäll-Durchgänge ein Baum braucht (Lebenspunkte der Bäume) – nicht gelesen.</li><li>Ob Gebäude-Animationen 1 Bild je Takt laufen – angenommen, im Spiel zu prüfen.</li><li>Die Liga-Tabelle der Arbeitsleistung (eure Datei: 180 … 60) – nur im laufenden Spiel.</li><li>Gelesen ist die Datei des Grundspiels; ob eure Extreme-/Liga-Datei andere Animationen hat – nicht geprüft.</li><li>Ob Burgenbau als Einzelspiel zählt – aus den 12 Holz vom 30.11. geschlossen.</li></ul>",
+   "rat": ""
+  }
+ ]
+}

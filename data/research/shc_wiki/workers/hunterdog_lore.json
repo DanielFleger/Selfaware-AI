@@ -1,0 +1,173 @@
+{
+ "worker": "HunterDog",
+ "_source": "tools/research/worker_lore.py from data/research/shc_wiki/lore_spec.json (cr.tex = German text of this install)",
+ "names": {
+  "first_names_en": [
+   "Sir Barkalot",
+   "Rover",
+   "Tiddles",
+   "Snowy"
+  ],
+  "surnames_en": [],
+  "occupation_en": "Dog",
+  "first_names_de": [
+   "Lord Bellheim",
+   "Hasso",
+   "Bello",
+   "Schnuffel"
+  ],
+  "surnames_de": [],
+  "occupation_de": "Hund",
+  "first_range": [
+   81,
+   84
+  ],
+  "source": "assignNameToUnit 0x0052EED0 (spiel_028.txt:961-997, reconstructed export) lines 975-977; no surname; RenderStatusMenu_Chimp: TEXT_CHIMP_NAMES[unitType]"
+ },
+ "own_voice_lines": [],
+ "voice_rule": "No voice line: clicking this unit shows no comment and plays no speech - RenderStatusMenu_Chimp 0x00447A50 skips unit types 0x38, 0x37, 0x33 (cow), 0x3E, 0x34 (hunting dog), 9 (ox), 0x2B, 0x43, 0x42, 0x41, 0x23, 0x36, 0x40 (funktionswissen/eingang/rest_062.txt:798-803)",
+ "panel_texts": {
+  "dying": {
+   "entry": 12,
+   "text_de": "Liegt im Sterben",
+   "text_en": "Dying"
+  },
+  "3": {
+   "entry": 63,
+   "text_de": "Schnüffelt",
+   "text_en": "Sniffing"
+  },
+  "4": {
+   "entry": 64,
+   "text_de": "Folgt dem Jäger",
+   "text_en": "Following hunter"
+  },
+  "5": {
+   "entry": 64,
+   "text_de": "Folgt dem Jäger",
+   "text_en": "Following hunter"
+  },
+  "7": {
+   "entry": 65,
+   "text_de": "Findet Beute",
+   "text_en": "Getting kill"
+  },
+  "8": {
+   "entry": 65,
+   "text_de": "Findet Beute",
+   "text_en": "Getting kill"
+  },
+  "9": {
+   "entry": 66,
+   "text_de": "Läuft nach Hause",
+   "text_en": "Returning home"
+  },
+  "120": {
+   "entry": 67,
+   "text_de": "Rennt umher",
+   "text_en": "Running around"
+  },
+  "other": {
+   "entry": 1,
+   "text_de": "Wartet",
+   "text_en": "Waiting"
+  },
+  "106": {
+   "entry": 115,
+   "text_de": "Kämpft",
+   "text_en": "Fighting"
+  }
+ },
+ "panel_source": "getUnitStateTextParameterAndResourceType 0x00537F60, spiel_034.txt:768 (case UT_HUNTERDOG); dying 0xc, state 121 (break) or production paused a random entry 92-98, state 106 entry 115 before the unit switch (lines 104-141); category 10 adds 'Taking' + good, 6 'Returning with' + good, 9 'Going to get' + good (RenderPeasantMenu_CurrentActionUnk 0x0043CC30); read by tools/research/lore_spec_all.py",
+ "sounds": [
+  {
+   "fx": "FX_DOG_BARK",
+   "id": 78,
+   "states": [
+    "3",
+    "7"
+   ],
+   "where": "UpdateHunterDog @ 0056b970, decompiled_workers.c:12766, 12871",
+   "when": "state 3, 7 - UpdateHunterDog @ 0056b970, decompiled_workers.c:12766, 12871",
+   "files": [
+    "fx/dogdblbark_1.wav",
+    "fx/dogdblbark_2.wav",
+    "fx/dogtalk_1.wav",
+    "fx/dogtalk_4.wav",
+    "fx/dogsingbark_1.wav",
+    "fx/dogsingbark_2.wav",
+    "fx/dogsingbark_3.wav",
+    "fx/dogtalk_5.wav"
+   ],
+   "audio": [
+    "shc_wiki/audio/hunterdog/dogdblbark_1.wav",
+    "shc_wiki/audio/hunterdog/dogdblbark_2.wav",
+    "shc_wiki/audio/hunterdog/dogtalk_1.wav",
+    "shc_wiki/audio/hunterdog/dogtalk_4.wav",
+    "shc_wiki/audio/hunterdog/dogsingbark_1.wav",
+    "shc_wiki/audio/hunterdog/dogsingbark_2.wav",
+    "shc_wiki/audio/hunterdog/dogsingbark_3.wav",
+    "shc_wiki/audio/hunterdog/dogtalk_5.wav"
+   ],
+   "missing": []
+  },
+  {
+   "fx": "FX_DOG_WHIMPER",
+   "id": 81,
+   "states": [
+    "8"
+   ],
+   "where": "UpdateHunterDog @ 0056b970, decompiled_workers.c:12786",
+   "when": "state 8 - UpdateHunterDog @ 0056b970, decompiled_workers.c:12786",
+   "files": [
+    "fx/dogtalk_6.wav"
+   ],
+   "audio": [
+    "shc_wiki/audio/hunterdog/dogtalk_6.wav"
+   ],
+   "missing": []
+  },
+  {
+   "fx": "FX_DOG_PANT",
+   "id": 80,
+   "states": [
+    "9"
+   ],
+   "where": "UpdateHunterDog @ 0056b970, decompiled_workers.c:12804",
+   "when": "state 9 - UpdateHunterDog @ 0056b970, decompiled_workers.c:12804",
+   "files": [
+    "fx/dogpant.wav"
+   ],
+   "audio": [
+    "shc_wiki/audio/hunterdog/dogpant.wav"
+   ],
+   "missing": []
+  },
+  {
+   "fx": "FX_DOG_DIE",
+   "id": 79,
+   "states": [
+    "111"
+   ],
+   "where": "UpdateHunterDog @ 0056b970, decompiled_workers.c:12999",
+   "when": "state 111 - UpdateHunterDog @ 0056b970, decompiled_workers.c:12999",
+   "files": [
+    "fx/dogdies_1.wav",
+    "fx/dogdies_2.wav"
+   ],
+   "audio": [
+    "shc_wiki/audio/hunterdog/dogdies_1.wav",
+    "shc_wiki/audio/hunterdog/dogdies_2.wav"
+   ],
+   "missing": []
+  }
+ ],
+ "events": [],
+ "game_texts": [],
+ "gold": {
+  "goods": [],
+  "goods_source": "the goods the panel function names for UT_HUNTERDOG (spiel_034.txt), buildings_spec.json goods",
+  "source": "RenderingDefinedData +0x54754 DAT_BuyPricePerResource int[26] / RenderingDefinedData +0x547BC DAT_SalesPricePerResource int[25] [RT]; liga_ai.json resources[key from data/research/shc_wiki/goods_liga.json]",
+  "buildings": []
+ }
+}

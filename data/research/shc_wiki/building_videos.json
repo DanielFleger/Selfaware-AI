@@ -1,0 +1,390 @@
+{
+ "_about": "Building panel videos: the game plays DAT_BuildingBikArray[building type] when the panel of that building opens and the file exists (MenuView_BuildingAndStatusMenu_Prepare @ 00446c00, export lines 64-76). Table read from the exe at 0x00617B70 by tools/research/building_videos.py; videos converted from binks/*.bik with ffmpeg (Bink decoder).",
+ "by_building_type": {
+  "1": {
+   "bik": "st02_house.bik",
+   "exists": false
+  },
+  "2": {
+   "bik": "st02_house.bik",
+   "exists": false
+  },
+  "3": {
+   "bik": "st03_woodcutters_hut.bik",
+   "exists": true,
+   "mp4": "building_videos/st03_woodcutters_hut.mp4"
+  },
+  "4": {
+   "bik": "st04_oxen_base.bik",
+   "exists": false
+  },
+  "5": {
+   "bik": "st05_iron_mine.bik",
+   "exists": false
+  },
+  "6": {
+   "bik": "st06_pitch_digger.bik",
+   "exists": false
+  },
+  "7": {
+   "bik": "st07_hunters_hut.bik",
+   "exists": true,
+   "mp4": "building_videos/st07_hunters_hut.mp4"
+  },
+  "8": {
+   "bik": "st08_barracks.bik",
+   "exists": false
+  },
+  "9": {
+   "bik": "st08_barracks.bik",
+   "exists": false
+  },
+  "10": {
+   "bik": "st10_goods_yard.bik",
+   "exists": false
+  },
+  "11": {
+   "bik": "st11_armoury.bik",
+   "exists": false
+  },
+  "12": {
+   "bik": "st12_fletchers_workshop.bik",
+   "exists": true,
+   "mp4": "building_videos/st12_fletchers_workshop.mp4"
+  },
+  "13": {
+   "bik": "st13_blacksmiths_workshop.bik",
+   "exists": true,
+   "mp4": "building_videos/st13_blacksmiths_workshop.mp4"
+  },
+  "14": {
+   "bik": "st14_poleturners_workshop.bik",
+   "exists": true,
+   "mp4": "building_videos/st14_poleturners_workshop.mp4"
+  },
+  "15": {
+   "bik": "st15_armourers_workshop.bik",
+   "exists": true,
+   "mp4": "building_videos/st15_armourers_workshop.mp4"
+  },
+  "16": {
+   "bik": "st16_tanners_workshop.bik",
+   "exists": true,
+   "mp4": "building_videos/st16_tanners_workshop.mp4"
+  },
+  "17": {
+   "bik": "st17_bakers_workshop.bik",
+   "exists": true,
+   "mp4": "building_videos/st17_bakers_workshop.mp4"
+  },
+  "18": {
+   "bik": "st18_brewers_workshop.bik",
+   "exists": false
+  },
+  "19": {
+   "bik": "st19_granary.bik",
+   "exists": false
+  },
+  "20": {
+   "bik": "st20_quarry.bik",
+   "exists": false
+  },
+  "21": {
+   "bik": "st21_quarrypile.bik",
+   "exists": false
+  },
+  "22": {
+   "bik": "st22_inn.bik",
+   "exists": true,
+   "mp4": "building_videos/st22_inn.mp4"
+  },
+  "23": {
+   "bik": "st23_healer.bik",
+   "exists": false
+  },
+  "24": {
+   "bik": "st24_engineers_guild.bik",
+   "exists": false
+  },
+  "25": {
+   "bik": "st25_tunnellers_guild.bik",
+   "exists": false
+  },
+  "26": {
+   "bik": "st26_tradepost.bik",
+   "exists": true,
+   "mp4": "building_videos/st26_tradepost.mp4"
+  },
+  "28": {
+   "bik": "st28_oil_smelter.bik",
+   "exists": false
+  },
+  "30": {
+   "bik": "st30_wheatfarm.bik",
+   "exists": true,
+   "mp4": "building_videos/st30_wheatfarm.mp4"
+  },
+  "31": {
+   "bik": "st31_hopsfarm.bik",
+   "exists": false
+  },
+  "32": {
+   "bik": "st32_applefarm.bik",
+   "exists": true,
+   "mp4": "building_videos/st32_applefarm.mp4"
+  },
+  "33": {
+   "bik": "st33_cattlefarm.bik",
+   "exists": true,
+   "mp4": "building_videos/st33_cattlefarm.mp4"
+  },
+  "34": {
+   "bik": "st34_mill.bik",
+   "exists": true,
+   "mp4": "building_videos/st34_mill.mp4"
+  },
+  "35": {
+   "bik": "st35_stables.bik",
+   "exists": false
+  },
+  "36": {
+   "bik": "st36_church1.bik",
+   "exists": true,
+   "mp4": "building_videos/st36_church1.mp4"
+  },
+  "37": {
+   "bik": "st36_church1.bik",
+   "exists": true,
+   "mp4": "building_videos/st36_church1.mp4"
+  },
+  "38": {
+   "bik": "st36_church1.bik",
+   "exists": true,
+   "mp4": "building_videos/st36_church1.mp4"
+  },
+  "40": {
+   "bik": "st40_keep1.bik",
+   "exists": false
+  },
+  "41": {
+   "bik": "st41_keep2.bik",
+   "exists": false
+  },
+  "42": {
+   "bik": "st42_keep3.bik",
+   "exists": false
+  },
+  "43": {
+   "bik": "st43_keep4.bik",
+   "exists": false
+  },
+  "44": {
+   "bik": "st44_keep5.bik",
+   "exists": false
+  },
+  "45": {
+   "bik": "st45_gate_main.bik",
+   "exists": false
+  },
+  "46": {
+   "bik": "st46_gate_inner.bik",
+   "exists": false
+  },
+  "47": {
+   "bik": "st47_gate_wood.bik",
+   "exists": false
+  },
+  "48": {
+   "bik": "st48_gate_postern.bik",
+   "exists": false
+  },
+  "49": {
+   "bik": "st49_drawbridge.bik",
+   "exists": false
+  },
+  "50": {
+   "bik": "st50_tunnel_entrance.bik",
+   "exists": false
+  },
+  "51": {
+   "bik": "st51_paradeground_oil.bik",
+   "exists": false
+  },
+  "52": {
+   "bik": "st52_signpost.bik",
+   "exists": false
+  },
+  "53": {
+   "bik": "st53_paradeground_eng.bik",
+   "exists": false
+  },
+  "55": {
+   "bik": "st55_campground.bik",
+   "exists": false
+  },
+  "56": {
+   "bik": "st56_paradeground_miss.bik",
+   "exists": false
+  },
+  "57": {
+   "bik": "st57_paradeground_lgt.bik",
+   "exists": false
+  },
+  "58": {
+   "bik": "st58_paradeground_hvy.bik",
+   "exists": false
+  },
+  "59": {
+   "bik": "st59_paradeground_tun.bik",
+   "exists": false
+  },
+  "60": {
+   "bik": "st60_gatehouse.bik",
+   "exists": false
+  },
+  "61": {
+   "bik": "st61_tower.bik",
+   "exists": false
+  },
+  "62": {
+   "bik": "st62_gallows.bik",
+   "exists": false
+  },
+  "63": {
+   "bik": "st63_stocks.bik",
+   "exists": false
+  },
+  "65": {
+   "bik": "st65_maypole.bik",
+   "exists": false
+  },
+  "66": {
+   "bik": "st66_garden.bik",
+   "exists": false
+  },
+  "67": {
+   "bik": "st67_killing_pit.bik",
+   "exists": false
+  },
+  "68": {
+   "bik": "st68_pitch_ditch.bik",
+   "exists": false
+  },
+  "71": {
+   "bik": "st71_keepdoor_left.bik",
+   "exists": false
+  },
+  "72": {
+   "bik": "st72_keepdoor_right.bik",
+   "exists": false
+  },
+  "73": {
+   "bik": "st73_keepdoor.bik",
+   "exists": false
+  },
+  "74": {
+   "bik": "st74_tower1.bik",
+   "exists": false
+  },
+  "75": {
+   "bik": "st75_tower2.bik",
+   "exists": false
+  },
+  "76": {
+   "bik": "st76_tower3.bik",
+   "exists": false
+  },
+  "77": {
+   "bik": "st77_tower4.bik",
+   "exists": false
+  },
+  "78": {
+   "bik": "st78_tower5.bik",
+   "exists": false
+  },
+  "80": {
+   "bik": "st80_catapult.bik",
+   "exists": false
+  },
+  "81": {
+   "bik": "st81_trebuchet.bik",
+   "exists": false
+  },
+  "82": {
+   "bik": "st82_siege_tower.bik",
+   "exists": false
+  },
+  "83": {
+   "bik": "st83_battering_ram.bik",
+   "exists": false
+  },
+  "84": {
+   "bik": "st84_portable_shield.bik",
+   "exists": false
+  },
+  "85": {
+   "bik": "st85_tunnel_construction.bik",
+   "exists": false
+  },
+  "91": {
+   "bik": "st91_cess_pit.bik",
+   "exists": false
+  },
+  "92": {
+   "bik": "st92_burning_stake.bik",
+   "exists": false
+  },
+  "93": {
+   "bik": "st93_gibbet.bik",
+   "exists": false
+  },
+  "94": {
+   "bik": "st94_dungeon.bik",
+   "exists": false
+  },
+  "95": {
+   "bik": "st95_rack_stretching.bik",
+   "exists": false
+  },
+  "96": {
+   "bik": "st96_rack_flogging.bik",
+   "exists": false
+  },
+  "97": {
+   "bik": "st97_chopping_block.bik",
+   "exists": false
+  },
+  "98": {
+   "bik": "st98_dunking_stool.bik",
+   "exists": false
+  },
+  "99": {
+   "bik": "st99_dog_cage.bik",
+   "exists": false
+  },
+  "100": {
+   "bik": "st100_statue.bik",
+   "exists": false
+  },
+  "101": {
+   "bik": "st101_shrine.bik",
+   "exists": false
+  },
+  "102": {
+   "bik": "st102_bee_hive.bik",
+   "exists": false
+  },
+  "103": {
+   "bik": "st103_dancing_bear.bik",
+   "exists": false
+  },
+  "104": {
+   "bik": "st104_pond.bik",
+   "exists": false
+  },
+  "105": {
+   "bik": "st105_bear_cave.bik",
+   "exists": false
+  }
+ }
+}

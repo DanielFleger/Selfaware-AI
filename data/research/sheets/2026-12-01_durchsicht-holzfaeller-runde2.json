@@ -1,0 +1,45 @@
+{
+ "out": "~/Documents/DD-Berichte/SAI/SAI_2026-12-01_durchsicht-holzfaeller-runde2.html",
+ "kennung": "SAI",
+ "bereich": "SamurAI",
+ "datum": "01.12.2026 23:20",
+ "titel": "Durchsicht Holzfäller, Runde 2: Muster mit Datenforscher-, KI- und Designer-Auge",
+ "aufgabe": "Daniel 01.12.2026 22:56: „Aber erstmal noch drüberschauen mit dem auge eines datenforschers einer ki und eines designers hast du das schon bitte machen“",
+ "speicher": "sai-durchsicht-holzfaeller-runde2-2026-12-01",
+ "ergebnis": "Das neue Muster ist mit allen drei Augen durchgesehen: Prüfer für Daten und KI-Datei, ich am Bildschirm (schmal und breit, Englisch und Deutsch). 3 falsche Werte in der Kurzfassung und 9 kleinere Punkte sind behoben, dazu 4 Fehler am Bildschirm. Drei davon waren meine eigenen Fehler aus Runde 1; für zwei davon gibt es jetzt eine Prüfung im Seitenbau, die anhält.",
+ "projekt": "Selfaware-AI (Wissensseite SHC)",
+ "sitzung": "SAI",
+ "personen": "dfl",
+ "auftragsdatei": "Seite: Selfaware-AI/docs/research/Worker_Knowledge.html · KI-Datei: Selfaware-AI/data/research/shc_wiki/pages/woodcutter_hut.json · Prüferbericht: Notizordner pruefer_woodcutter_2.md",
+ "schlagwort": "durchsicht",
+ "frage": {
+  "text": "Soll ich jetzt mit dem nächsten Gebäude im Baumenü anfangen?",
+  "rat": "Ja – das Muster ist zweimal geprüft; jedes weitere Gebäude bekommt dieselbe Prüferrunde und einen Blick am Bildschirm."
+ },
+ "punkte": [
+  {
+   "titel": "Datenforscher: drei falsche Werte in der Kurzfassung",
+   "hint": "Prüfer 23:05, jede Stelle von mir im Code nachgelesen",
+   "html": "<ul><li><b>Holz je Ladung:</b> stand „12 bei Produktivität 100“. Richtig: 18 im Gefecht (auch allein gegen die KI), weil der Code außerhalb des Spielmodus GM_SOLITARY immer +50 rechnet; 12 nur in GM_SOLITARY (decompiled_helpers.c:4688-4715).</li><li><b>Sägen:</b> nicht 3 x 48, sondern 4 x 48 Aufrufe und 3 Hüttenläufe – der Arbeiter zählt erst und schaut dann nach Stämmen (decompiled_workers.c:4246-4284).</li><li><b>Zeit je Ladung:</b> es fehlten Lagersuche (mindestens 21 Aufrufe), die Freizeit nach jedem Abliefern und das Warten in Zustand 0. Die Freizeit ist aus dem Code berechnet, nicht gemessen: Variante 2 oder 3 ab Schritt 10 (decompiled_workers.c:4425-4428), 29 bzw. 24 Schritte (frames_by_state.json) x 3 Takte = 57 bzw. 42 Takte.</li><li><b>Kleiner:</b> Baumsuche mit allen Bedingungen, Arbeiter je Hütte jetzt aus DAT_EmployeeCountPerBuildingType[3] = 1, Zustand 110 entfernt beim 33. Durchlauf, 110 vor 121, Baumtabellen nur für Baumarten 1-4, „productivity“ heißt Produktivität (nicht „Arbeitstempo“ – sie macht nicht schneller, sie gibt mehr Holz je Gang), Abschnitt 1 ohne „allein“.</li></ul>",
+   "rat": "Nichts zu tun."
+  },
+  {
+   "titel": "Meine eigenen Fehler aus Runde 1",
+   "hint": "zugegeben und mit einer Prüfung verbunden, damit sie nicht wiederkommen",
+   "html": "<ul><li><b>Säge:</b> ich hatte „läuft immer“ in „läuft nur in Zustand 5“ berichtigt – falsch. Richtig: sie läuft, sobald die Hütte einen Arbeiter hat, auch während er unterwegs ist, und steht nur in Zustand 6 still (spiel_051.txt:772-795).</li><li><b>„0 englische Stellen“:</b> falsch gemeldet – „Produktion auf einen Blick“ und „Offen“ standen auf der deutschen Seite englisch, weil meine Prüfung Paare übersah, deren Deutsch gleich dem Englisch war. <b>Neue Prüfung im Seitenbau:</b> solche Paare zählen jetzt als fehlend. Sie fand sofort 4 weitere (Tabellenköpfe), alle übersetzt; Holzfäller-Teil jetzt 0.</li><li><b>Kästchen statt Zahlen</b> auf der deutschen Säge-Karte: ich hatte Python mit Backslashes in die Befehlszeile geschrieben, obwohl meine eigene Gedächtnisregel das verbietet. <b>Neue Prüfung:</b> die Übersetzungsstufe hält an, wenn ein Muster Steuerzeichen enthält (Gegenprobe gemacht: hält an); die Seite hat 0 Steuerzeichen.</li></ul>",
+   "rat": "Nichts zu tun – die zwei neuen Prüfungen laufen bei jedem Seitenbau mit."
+  },
+  {
+   "titel": "KI-Blick: die Datei für eine KI",
+   "hint": "data/research/shc_wiki/pages/woodcutter_hut.json",
+   "html": "<ul><li><b>Neu:</b> jede Zeile der Kurzfassung hat Zahlenfelder zum Rechnen (z. B. 24 Takte je Feld, 195 Takte hacken, 192 Sägeaufrufe je Ladung); jede Animation sagt, ob ihre Schritte in Takten oder in Gebäude-Durchläufen zählen; ein Überbleibsel (_file) ist weg.</li><li><b>Ehrlich offen:</b> Spieltakte je Sekunde sind nicht gemessen – „Holz je Minute“ lässt sich bis dahin nur in Takten angeben; das steht so in der Datei. Ebenso nicht gemessen: Gebäude-Durchläufe je Takt, und ob ein Aufruf wirklich ein Takt ist (bisher nur mittelbar beim Apfelbauer).</li></ul>",
+   "rat": "Takte je Sekunde einmal im Spiel messen, dann kann eine KI Holz je Minute ausrechnen – das gilt für alle Gebäude."
+  },
+  {
+   "titel": "Designer-Blick am Bildschirm",
+   "hint": "lokaler Webserver auf deine Freigabe 23:08, angesehen in 790 und 1440 Breite, Englisch und Deutsch",
+   "html": "<p><b>Behoben (zweite Runde angesehen):</b></p><ul><li>Lücke vor dem Doppelpunkt („Building : …“, „State 0    · …“): die ganze Überschrift ist jetzt ein Stück, ohne Lücke.</li><li>Geräusche: neben jedem Abspieler steht jetzt der Dateiname (vorher sah man nicht, was man hört).</li><li>Säge-Karte zählt in Gebäude-Durchläufen statt Takten.</li><li>Kästchen auf der deutschen Säge-Karte (siehe Punkt 2).</li></ul><p><b>Hält:</b> Umschalten Englisch/Deutsch verschiebt nichts; Leiste unten wie im Spiel; Code-Einzelheiten eingeklappt; Kasten „Offen“ gut sichtbar.</p><p><b>Vorschläge, nicht gebaut:</b></p><ol><li><b>Leiste auf niedrigen Bildschirmen:</b> bei 1440 x 900 nimmt sie gut ein Drittel der Höhe ein (Vergrößerung 1,4). Vorschlag: bei Fensterhöhe unter 1000 Pixel Vergrößerung 1,0.</li><li><b>Inhaltsverzeichnis zeigt nicht, wo man ist:</b> beim Lesen von „Geräusche“ steht es weiter oben. Vorschlag: der aktuelle Abschnitt wird hervorgehoben und ins Bild gerollt.</li><li><b>Leerzeilen im Inhaltsverzeichnis:</b> kommen daher, dass beide Sprachen Platz halten (damit nichts springt). Vorschlag: Verzeichnis etwas breiter, dann brechen weniger Zeilen um.</li></ol>",
+   "rat": "Vorschlag 2 zuerst (größter Nutzen beim Lesen langer Seiten), 1 und 3 sind klein."
+  }
+ ]
+}
