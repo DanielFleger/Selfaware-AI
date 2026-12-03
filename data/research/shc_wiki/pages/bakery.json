@@ -12,6 +12,7 @@
    "building_type_name": "BT_BAKERY",
    "aiv_number": 77,
    "menu_mapper": "M_MAPPER_BAKER",
+   "menu_mappers_also": [],
    "size_tiles": "4x4"
   },
   "cost": {
@@ -116,6 +117,7 @@
    }
   ],
   "blocks": [],
+  "fear_liga": null,
   "store_rts": [],
   "stage": "B partly: baker states and animations from UpdateBaker; the bakery animation and lore read"
  },

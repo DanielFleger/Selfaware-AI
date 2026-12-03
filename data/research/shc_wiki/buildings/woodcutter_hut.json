@@ -10,6 +10,7 @@
   "building_type_name": "BT_WOODCUTTERSHUT",
   "aiv_number": 61,
   "menu_mapper": "M_MAPPER_WOODSMAN",
+  "menu_mappers_also": [],
   "size_tiles": "3x3"
  },
  "cost": {
@@ -221,6 +222,7 @@
  ],
  "liga_delivery": [],
  "blocks": [],
+ "fear_liga": null,
  "store_rts": [],
  "stage": "B"
 }

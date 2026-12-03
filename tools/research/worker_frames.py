@@ -69,8 +69,9 @@ def build(worker, w, tables, speeds, game, toolkit, strip_dir):
     rows = []
     for a in w["anims"]:
         row = {k: a[k] for k in ("key", "states", "what", "kind", "source")}
-        if a.get("title"):
-            row["title"] = a["title"]
+        for k in ("title", "head"):
+            if a.get(k):
+                row[k] = a[k]
         row["gm1"] = a.get("gm1", w["gm1"])
         gm1 = os.path.join(game, *row["gm1"].split("/"))
         if a["kind"] == "none":

@@ -10,6 +10,7 @@
   "building_type_name": "BT_WELL",
   "aiv_number": 85,
   "menu_mapper": "M_MAPPER_WELL",
+  "menu_mappers_also": [],
   "size_tiles": "3x3"
  },
  "cost": {
@@ -101,6 +102,7 @@
  "production": [],
  "liga_delivery": [],
  "blocks": [],
+ "fear_liga": null,
  "store_rts": [],
  "stage": "B partly: fireman states and animations from UpdateFireWatch; lore read"
 }

@@ -12,6 +12,7 @@
    "building_type_name": "BT_DAIRYFARM",
    "aiv_number": 72,
    "menu_mapper": "M_MAPPER_CATTLEFARM",
+   "menu_mappers_also": [],
    "size_tiles": "10x10"
   },
   "cost": {
@@ -110,6 +111,7 @@
    }
   ],
   "blocks": [],
+  "fear_liga": null,
   "store_rts": [],
   "stage": "B partly: dairy farmer, cows and the farm's own stages from UpdateDairyFarmer, UpdateCow, UpdateDairyFarm; lore read"
  },

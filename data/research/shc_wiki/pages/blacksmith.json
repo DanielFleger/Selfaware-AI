@@ -12,6 +12,7 @@
    "building_type_name": "BT_BLACKSMITH",
    "aiv_number": 52,
    "menu_mapper": "M_MAPPER_BLACKSMITH",
+   "menu_mappers_also": [],
    "size_tiles": "4x4"
   },
   "cost": {
@@ -115,6 +116,7 @@
   ],
   "liga_delivery": [],
   "blocks": [],
+  "fear_liga": null,
   "store_rts": [],
   "stage": "B partly: worker states and animations from UpdateBlacksmith; workshop animation and lore read"
  },

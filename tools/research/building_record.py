@@ -142,6 +142,7 @@ def main(liga_path):
                 "building_type_name": b["bt_name"],
                 "aiv_number": b["aiv"],
                 "menu_mapper": b["menu_mapper"],
+                "menu_mappers_also": b.get("menu_mappers_also", []),
                 "size_tiles": "%dx%d" % (v["b"], v["h"]),
             },
             "cost": {
@@ -196,6 +197,8 @@ def main(liga_path):
             + auto_rows(name, b, gpt, eco),
             "liga_delivery": liga_delivery(name, eco, liga, dmap),
             "blocks": b.get("blocks", []),
+            # Liga values of the fear factor for the balance switch (only for good / bad things, 03.12.2026)
+            "fear_liga": liga.get("fear_factor") if "fear_factor" in b.get("blocks", []) else None,
             "store_rts": b.get("store_rts", []),
             "stage": b.get("stage", "B"),
         }

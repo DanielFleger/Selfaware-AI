@@ -1,0 +1,143 @@
+{
+ "name": "Stretching rack",
+ "_sources": {
+  "exe": "data/research/worker_states/data_dump.txt (DAT_BuildingDefinedData, DAT_UnitPropertiesDefinedData)",
+  "liga": "Stronghold Crusader Extreme Team-Liga/ucp/plugins/Mod-KI-Team-Liga-2.0.2/resources/balance/liga_ai.json",
+  "villagestudio": "VillageStudio/lib/gebaeude.json"
+ },
+ "code": {
+  "building_type": 95,
+  "building_type_name": "BT_STRETCHINGRACK",
+  "aiv_number": 105,
+  "menu_mapper": "M_MAPPER_RACK_STRETCHING",
+  "menu_mappers_also": [],
+  "size_tiles": "3x3"
+ },
+ "cost": {
+  "order": [
+   "wood",
+   "stone",
+   "iron",
+   "pitch",
+   "gold"
+  ],
+  "game": [
+   0,
+   0,
+   0,
+   0,
+   45
+  ],
+  "liga": [
+   0,
+   0,
+   0,
+   0,
+   30
+  ],
+  "source": "DAT_BUILDING_COST[95] (exe); liga_ai.json buildings['Stretching rack'].cost"
+ },
+ "health": {
+  "has_health": true,
+  "game": 100,
+  "liga": 75,
+  "source": "DAT_BuildingTypeHasHealth / DAT_BUILDING_HP[95] (exe); liga_ai.json health"
+ },
+ "population_provided": {
+  "game": 0,
+  "source": "DAT_BUILDING_NumberOfPopulationProvided[95]"
+ },
+ "employees": {
+  "game": 0,
+  "source": "DAT_EmployeeCountPerBuildingType[95] (exe, data_dump.txt:15); processBuildingIDsNeedPeasantsQueue 0x0040F9D0 (spiel_051.txt:1069-1160): 1 = one worker, quarry 3 masons, iron mine miner + iron fetcher, mill and water pot 3"
+ },
+ "workers": {
+  "unit_type": 0,
+  "names": [],
+  "unit_hp_game": null,
+  "unit_liga": {},
+  "source": "DAT_WorkerTypeForBuildingType[95], DAT_BASE_HP[0] (exe); liga_ai.json units"
+ },
+ "goods": [],
+ "menu_button": {
+  "menu_record": "0x005F8CF8",
+  "mapper": 308,
+  "mapper_name": "M_MAPPER_RACK_STRETCHING",
+  "position": {
+   "x": 301,
+   "y": 515,
+   "uc_slot": 273,
+   "uc_label": "UC_RACK_STRETCHING"
+  },
+  "gdi": 404,
+  "picture": {
+   "gm1": "gm/icons_placeholders.gm1",
+   "picture_1based": 183,
+   "index": 182,
+   "extra_states": 1
+  },
+  "text_id": "0x10121",
+  "tab_group": "33"
+ },
+ "pictures": [
+  {
+   "file": "stretching_rack/map.png",
+   "what": "on the map",
+   "source": "gm/tile_buildings2.gm1 #991",
+   "w": 94,
+   "h": 71
+  }
+ ],
+ "anim_gm1": null,
+ "note": "A bad thing for the fear factor: it counts -1 (recomputeAllFearFactors @ 0040b260). How the level works, what it changes (popularity, work, combat) and this building's animation: in the block 'Fear factor' on this page.",
+ "production": [],
+ "liga_delivery": [],
+ "blocks": [
+  "fear_factor"
+ ],
+ "fear_liga": {
+  "popularity_table": [
+   -175,
+   -125,
+   -75,
+   -50,
+   -25,
+   0,
+   50,
+   100,
+   125,
+   150,
+   175
+  ],
+  "productivity": [
+   180,
+   164,
+   148,
+   132,
+   116,
+   100,
+   92,
+   84,
+   76,
+   68,
+   60
+  ],
+  "combat_bonus": [
+   80,
+   84,
+   88,
+   92,
+   96,
+   100,
+   108,
+   116,
+   124,
+   132,
+   140
+  ],
+  "coverage": 4,
+  "resting_factor": 2
+ },
+ "store_rts": [],
+ "stage": "B: fear factor, update function and animation read from the code (03.12.2026)"
+}

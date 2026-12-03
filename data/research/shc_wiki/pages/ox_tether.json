@@ -12,6 +12,7 @@
    "building_type_name": "BT_OXTETHER",
    "aiv_number": 63,
    "menu_mapper": "M_MAPPER_OXENBASE",
+   "menu_mappers_also": [],
    "size_tiles": "2x2"
   },
   "cost": {
@@ -117,6 +118,7 @@
    }
   ],
   "blocks": [],
+  "fear_liga": null,
   "store_rts": [],
   "stage": "B partly: quarry worker and ox states and animations from UpdateQuarryWorker, UpdateOx, UpdateOxTether; lore read"
  },

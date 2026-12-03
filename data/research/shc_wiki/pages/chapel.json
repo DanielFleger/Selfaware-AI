@@ -12,6 +12,7 @@
    "building_type_name": "BT_CHAPEL",
    "aiv_number": 81,
    "menu_mapper": "M_MAPPER_CHURCH1",
+   "menu_mappers_also": [],
    "size_tiles": "6x6"
   },
   "cost": {
@@ -107,6 +108,7 @@
   "production": [],
   "liga_delivery": [],
   "blocks": [],
+  "fear_liga": null,
   "store_rts": [],
   "stage": "B partly: priest states and animations from UpdatePriest; lore read"
  },

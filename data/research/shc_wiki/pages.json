@@ -28,5 +28,21 @@
  "M_MAPPER_MILL": "2. Mill - Miller",
  "M_MAPPER_BAKER": "2. Bakery - Baker",
  "M_MAPPER_BREWER": "2. Brewery - Brewer",
- "M_MAPPER_INN": "2. Inn - Innkeeper"
+ "M_MAPPER_INN": "2. Inn - Innkeeper",
+ "M_MAPPER_MAYPOLE": "2. Maypole",
+ "M_MAPPER_GARDEN7": "2. Garden",
+ "M_MAPPER_GARDEN1": "2. Garden",
+ "M_MAPPER_GARDEN10": "2. Garden",
+ "M_MAPPER_STATUE1": "2. Statue",
+ "M_MAPPER_SHRINE1": "2. Shrine",
+ "M_MAPPER_DANCING_BEAR": "2. Dancing bear",
+ "M_MAPPER_STOCKS": "2. Stocks",
+ "M_MAPPER_GALLOWS": "2. Gallows",
+ "M_MAPPER_CESS_PIT1": "2. Cesspit",
+ "M_MAPPER_BURNING_STAKE": "2. Burning stake",
+ "M_MAPPER_GIBBET": "2. Gibbet",
+ "M_MAPPER_DUNGEON": "2. Dungeon",
+ "M_MAPPER_RACK_STRETCHING": "2. Stretching rack",
+ "M_MAPPER_CHOPPING_BLOCK": "2. Chopping block",
+ "M_MAPPER_DUNKING_STOOL": "2. Dunking stool"
 }

@@ -12,6 +12,7 @@
    "building_type_name": "BT_IRONMINE",
    "aiv_number": 64,
    "menu_mapper": "M_MAPPER_IRON_MINE",
+   "menu_mappers_also": [],
    "size_tiles": "4x4"
   },
   "cost": {
@@ -118,6 +119,7 @@
    }
   ],
   "blocks": [],
+  "fear_liga": null,
   "store_rts": [],
   "stage": "B: miner and fetcher states and animations from the code; mine production and building animation from UpdateIronMine; voice, panel texts, sounds read"
  },

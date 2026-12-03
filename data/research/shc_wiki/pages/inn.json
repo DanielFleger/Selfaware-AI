@@ -12,6 +12,7 @@
    "building_type_name": "BT_INN",
    "aiv_number": 79,
    "menu_mapper": "M_MAPPER_INN",
+   "menu_mappers_also": [],
    "size_tiles": "5x5"
   },
   "cost": {
@@ -103,6 +104,7 @@
   "production": [],
   "liga_delivery": [],
   "blocks": [],
+  "fear_liga": null,
   "store_rts": [],
   "stage": "B partly: innkeeper states and animations from UpdateInnkeeper; the inn's own update and lore read"
  },

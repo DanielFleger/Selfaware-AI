@@ -12,6 +12,7 @@
    "building_type_name": "BT_GRANARY",
    "aiv_number": 70,
    "menu_mapper": "M_MAPPER_GRANARY",
+   "menu_mappers_also": [],
    "size_tiles": "4x4"
   },
   "cost": {
@@ -115,6 +116,7 @@
   "production": [],
   "liga_delivery": [],
   "blocks": [],
+  "fear_liga": null,
   "store_rts": [],
   "stage": "B: no worker; food piles from UpdateGranary"
  },

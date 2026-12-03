@@ -1,0 +1,42 @@
+{
+ "out": "~/Documents/DD-Berichte/SAI/SAI_2026-12-03_wiki-angstfaktor.html",
+ "kennung": "SAI",
+ "bereich": "SamurAI",
+ "datum": "03.12.2026 08:26",
+ "titel": "SHC-Wiki: Angstfaktor-Gebäude, Varianten, Menü-Namen",
+ "aufgabe": "Daniel 03.12.2026 07:53 „kannst du jetzt mit allen positiven/negataivem angstfaktor weitermachen? danke“; 08:07 „wenn man über pitch geht kommt player 2s keept bitte fixen genauso wenn man über outpost geht kommt etwas anderes und bei dem sölnderposten darüber gar nichts ... Du darfst den server starten“; 08:08 „hiersteht noch bei einheiten cannot be... was steht da und bitte bei allen fixen danke“; 08:11 „du scheinst auch bei garden shrub garden und bei den biulder garden 7 und 10 zu vergessen, außerdem wenn sie schon solche namen haben wharshcienlich auch alle varianten, gleiches bei den schreinen/gräobern“",
+ "speicher": "sai-wiki-angstfaktor-2026-12-03",
+ "ergebnis": "14 Angstfaktor-Gebäude stehen mit Regeln, Liga-Stufentabelle und 10 Animationen im Wiki, dazu alle 26 Fassungen von Garten, Statue, Gebetsstelle und Senkgrube mit Bild. Die Menüleiste zeigt die Spielnamen jetzt über die Nachschlagetabelle des Spiels (Pech, Außenposten, Söldnerposten stimmen), der Hinweis „noch keine Wiki-Seite“ ist lesbar. Prüferrunde: 3 rote, 6 gelbe, 4 graue Funde, alle behoben.",
+ "projekt": "Selfaware-AI (Wissensseite SHC)",
+ "sitzung": "SAI",
+ "personen": "dfl",
+ "auftragsdatei": "Seite: Selfaware-AI/docs/research/Worker_Knowledge.html · Plan: Selfaware-AI/docs/plans/Plan_SHC_Wiki_Gebaeude_Navigation.md · Prüfer: Dokumente/DD-Berichte/SAI/pruefer_2026-12-03_wiki_angstfaktor.md",
+ "schlagwort": "wiki",
+ "frage": null,
+ "punkte": [
+  {
+   "titel": "Angstfaktor aus dem Spielcode",
+   "hint": "Gelesen 03.12.2026 im Code-Export (recomputeAllFearFactors 0x0040B260, updateFearFactorProductivity 0x00458EC0, ComputeDamageFearFactorBonus 0x005311F0, ConsiderHavingABreakNowUnk 0x00530C40) und in liga_ai.json / rebalancer-1.1.3",
+   "html": "<table><tr><th>Regel</th><th>Inhalt</th></tr><tr><td>Zählen</td><td>Maibaum, Gärten, Statue, Gebetsstelle, Tanzbär +1; Galgen, Pranger, Senkgrube, Scheiterhaufen, Hängekäfig, Verlies, Streckbank, Hackblock, Hexenstuhl -1</td></tr><tr><td>Stufe</td><td>(gut - böse) / (Einwohner/16 abgerundet + 1), -5 bis +5; Liga: Einwohner/16 aufgerundet</td></tr><tr><td>Beliebtheit</td><td>Stufe x 25 je Durchlauf (Liga: -175 bis 175)</td></tr><tr><td>Arbeit</td><td>gute Dinge: Pausen; böse Dinge: mehr Waren je Gang (150 % bei -5; Liga 180 %)</td></tr><tr><td>Kampf</td><td>Nahkampf, Pfeile, Schleudersteine, Bolzen: 75 % bei -5 bis 125 % bei +5 (Liga 80-140 %); Belagerungsgerät und Gebäude ohne Bonus</td></tr><tr><td>Animationen</td><td>Pranger ab -2, Galgen und Streckbank ab -3, Hängekäfig, Verlies, Hackblock ab -4, Scheiterhaufen und Hexenstuhl ab -5, Maibaum ab +1, Tanzbär ab +3</td></tr></table>",
+   "rat": "Ansehen: auf der Seite z. B. den Galgen, Block „Angstfaktor“, oben rechts Balance auf Team-Liga stellen - die Stufentabelle springt auf die Liga-Werte."
+  },
+  {
+   "titel": "Alle Fassungen",
+   "hint": "fear_variants.py: Fassung = Knopf - erster Knopf (placeBuilding 005162d0), Bild = Grundbild + gardenVariations / statueVariations / shrineVariations / cesspitVariations (setupBuildingData 00420d20); 26 Bilder im Browser geladen, 0 kaputt",
+   "html": "<p>12 Gärten (1-6 klein, 7-9 mittel, 10-12 groß; Namen Shrub, Vegetable, Town, Large, Communal Garden, Garden 6-12 aus den Spieltexten - welcher Name zu welcher Fassung gehört, ist nur aus der Reihenfolge geschlossen), 5 Statuen, 5 Gebetsstellen, 4 Senkgruben. Gebetsstelle 3-5 sind im Spiel nur grüne Platzhalter-Kacheln; das Setz-Werkzeug nimmt nur 1 und 2. Das bisherige Schrein-Bild (#1056) ist laut Code die Statue 2 - die Zuordnung in VillageStudio ist dort falsch (VillageStudio nicht geändert).</p>",
+   "rat": "Ansehen: Garten und Gebetsstelle auf der Seite; ob die Gartennamen zur richtigen Fassung passen, siehst nur du im Spiel."
+  },
+  {
+   "titel": "Menüleiste",
+   "hint": "text_lookup_read.py liest DAT_TextMessageLookupTable (0x006135B0, 422 Zeilen); 136 Knöpfe, 0 ohne Namen (gezählt in der gebauten Seite)",
+   "html": "<p>Die Knopfnamen kommen jetzt wie im Spiel über die Nachschlagetabelle: Pitch Ditch, Outpost, Outpost Arab, Dungeon, Heads on Spikes stimmen. Die zweite Zeile hieß „page not built yet“ = für diesen Knopf gibt es noch keine Wiki-Seite; sie steht jetzt lesbar neben dem Namen, deutsch „(noch keine Wiki-Seite)“. Die deutschen Gebäudetitel kommen über dieselbe Tabelle.</p>",
+   "rat": "Ansehen: in der Leiste unten über Pech, Außenposten und Söldnerposten fahren."
+  },
+  {
+   "titel": "Offen und nächster Schritt",
+   "hint": "Stand 03.12.2026 08:26",
+   "html": "<ul><li>Bildbeschreibungen der Animationen (z. B. „jemand sitzt im Pranger“) nicht an den Bildern geprüft</li><li>In welcher Menü-Ansicht der Hovertext im Spiel erscheint, nicht geprüft</li><li>Nicht im Spiel geprüft: alles hier ist aus Code und Dateien gelesen</li><li>Nächster Schritt: alle Burggebäude (22 Gebäude, Funktionen schon aus dem Code gezogen)</li></ul>",
+   "rat": "Als Nächstes die Burggebäude, wie besprochen."
+  }
+ ]
+}

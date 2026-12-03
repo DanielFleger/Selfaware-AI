@@ -10,6 +10,7 @@
   "building_type_name": "BT_HUNTERSHUT",
   "aiv_number": 74,
   "menu_mapper": "M_MAPPER_HUNTER",
+  "menu_mappers_also": [],
   "size_tiles": "3x3"
  },
  "cost": {
@@ -122,6 +123,7 @@
   }
  ],
  "blocks": [],
+ "fear_liga": null,
  "store_rts": [],
  "stage": "B partly: hunter and dog states and animations from UpdateHunter, UpdateHunterDog, hut from UpdateHuntersPost; lore read"
 }

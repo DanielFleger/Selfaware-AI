@@ -85,12 +85,19 @@ def main(game):
         if e["name"] in spec["buildings"]:
             kept.append(e["name"])
             continue
-        bt = mapper_bt.get(e["mapper"])
-        if bt is None:
-            raise SystemExit("%s: mapper %s not in building_types.json" % (e["name"], e["mapper"]))
         aiv, v = next(
             ((a, x) for a, x in gb.items() if x.get("mapperName") == e["mapper"]), (None, None)
         )
+        bt = mapper_bt.get(e["mapper"])
+        if bt is None and v:
+            # the exe switch names one mapper per building type (gardens: GARDEN1, statues: STATUE5); a variant button of the same
+            # family takes VillageStudio's runtime type, accepted only when the switch's mapper is of the same family (03.12.2026)
+            fam = lambda m: m.rstrip("0123456789")
+            cand = v.get("laufzeit")
+            if cand is not None and fam(bts.get(str(cand), {}).get("mapper_name", "")) == fam(e["mapper"]):
+                bt = cand
+        if bt is None:
+            raise SystemExit("%s: mapper %s not in building_types.json" % (e["name"], e["mapper"]))
         if v and v.get("laufzeit") != bt:
             raise SystemExit(
                 "%s: VillageStudio says BT %s, the exe switch says %s"
@@ -105,6 +112,7 @@ def main(game):
             "bt_name": v.get("laufzeitName") if v else None,
             "aiv": int(aiv) if aiv else None,
             "menu_mapper": e["mapper"],
+            "menu_mappers_also": e.get("menu_mappers_also", []),
             "liga_key": e["liga_key"],
             "workers": names,
             "worker_unit_type": wt,

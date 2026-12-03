@@ -10,6 +10,7 @@
   "building_type_name": "BT_STOCKPILE",
   "aiv_number": 60,
   "menu_mapper": "M_MAPPER_STORES",
+  "menu_mappers_also": [],
   "size_tiles": "5x5"
  },
  "cost": {
@@ -116,6 +117,7 @@
  "blocks": [
   "storage"
  ],
+ "fear_liga": null,
  "store_rts": [
   2,
   3,

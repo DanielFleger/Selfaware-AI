@@ -12,6 +12,7 @@
    "building_type_name": "BT_MARKETPLACE",
    "aiv_number": 66,
    "menu_mapper": "M_MAPPER_TRADEPOST",
+   "menu_mappers_also": [],
    "size_tiles": "5x5"
   },
   "cost": {
@@ -114,6 +115,7 @@
   "blocks": [
    "prices"
   ],
+  "fear_liga": null,
   "store_rts": [],
   "stage": "B: prices, trade amounts and delivery read from the code"
  },

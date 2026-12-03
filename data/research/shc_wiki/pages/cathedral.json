@@ -12,6 +12,7 @@
    "building_type_name": "BT_CATHEDRAL",
    "aiv_number": 83,
    "menu_mapper": "M_MAPPER_CHURCH3",
+   "menu_mappers_also": [],
    "size_tiles": "13x13"
   },
   "cost": {
@@ -94,6 +95,7 @@
   "production": [],
   "liga_delivery": [],
   "blocks": [],
+  "fear_liga": null,
   "store_rts": [],
   "stage": "B partly: the priest is described at the chapel (link in the worker row); lore read"
  },

@@ -1,0 +1,154 @@
+{
+ "_about": "All data of the SHC wiki page for this building in one file, written by tools/research/worker_knowledge_sheet.py from buildings/<building>.json (tools/research/building_record.py), worker_states_from_code.json, frames_by_state.json and workers/<worker>_lore.json. Every value carries its source next to it. Times: 'ticks' are game ticks, one worker 'call' is counted as one tick (see building.production); one worker call and one building update happen once per game tick, and the game runs 40 ticks per second at its default speed (decompiled_tick.c). Production rows with 'numbers' hold the values to compute with. A building in stage A has no researched workers yet.",
+ "building": {
+  "name": "Gallows",
+  "_sources": {
+   "exe": "data/research/worker_states/data_dump.txt (DAT_BuildingDefinedData, DAT_UnitPropertiesDefinedData)",
+   "liga": "Stronghold Crusader Extreme Team-Liga/ucp/plugins/Mod-KI-Team-Liga-2.0.2/resources/balance/liga_ai.json",
+   "villagestudio": "VillageStudio/lib/gebaeude.json"
+  },
+  "code": {
+   "building_type": 62,
+   "building_type_name": "BT_GALLOWS",
+   "aiv_number": 100,
+   "menu_mapper": "M_MAPPER_GALLOWS",
+   "menu_mappers_also": [],
+   "size_tiles": "2x2"
+  },
+  "cost": {
+   "order": [
+    "wood",
+    "stone",
+    "iron",
+    "pitch",
+    "gold"
+   ],
+   "game": [
+    0,
+    0,
+    0,
+    0,
+    50
+   ],
+   "liga": [
+    0,
+    0,
+    0,
+    0,
+    40
+   ],
+   "source": "DAT_BUILDING_COST[62] (exe); liga_ai.json buildings['Gallows'].cost"
+  },
+  "health": {
+   "has_health": true,
+   "game": 100,
+   "liga": 75,
+   "source": "DAT_BuildingTypeHasHealth / DAT_BUILDING_HP[62] (exe); liga_ai.json health"
+  },
+  "population_provided": {
+   "game": 0,
+   "source": "DAT_BUILDING_NumberOfPopulationProvided[62]"
+  },
+  "employees": {
+   "game": 0,
+   "source": "DAT_EmployeeCountPerBuildingType[62] (exe, data_dump.txt:15); processBuildingIDsNeedPeasantsQueue 0x0040F9D0 (spiel_051.txt:1069-1160): 1 = one worker, quarry 3 masons, iron mine miner + iron fetcher, mill and water pot 3"
+  },
+  "workers": {
+   "unit_type": 0,
+   "names": [],
+   "unit_hp_game": null,
+   "unit_liga": {},
+   "source": "DAT_WorkerTypeForBuildingType[62], DAT_BASE_HP[0] (exe); liga_ai.json units"
+  },
+  "goods": [],
+  "menu_button": {
+   "menu_record": "0x005F8B68",
+   "mapper": 176,
+   "mapper_name": "M_MAPPER_GALLOWS",
+   "position": {
+    "x": 63,
+    "y": 487,
+    "uc_slot": 66,
+    "uc_label": "UC_BLD_GALLOWS"
+   },
+   "gdi": 40,
+   "picture": {
+    "gm1": "gm/icons_placeholders.gm1",
+    "picture_1based": 141,
+    "index": 140,
+    "extra_states": 1
+   },
+   "text_id": "0x10047",
+   "tab_group": "33"
+  },
+  "pictures": [
+   {
+    "file": "gallows/map.png",
+    "what": "on the map",
+    "source": "gm/tile_buildings2.gm1 #703",
+    "w": 62,
+    "h": 134
+   },
+   {
+    "file": "gallows/ST62_Gallows.png",
+    "what": "help / sketch picture",
+    "source": "gfx/ST62_Gallows.tgx",
+    "w": 128,
+    "h": 128
+   }
+  ],
+  "anim_gm1": null,
+  "note": "A bad thing for the fear factor: it counts -1 (recomputeAllFearFactors @ 0040b260). How the level works, what it changes (popularity, work, combat) and this building's animation: in the block 'Fear factor' on this page.",
+  "production": [],
+  "liga_delivery": [],
+  "blocks": [
+   "fear_factor"
+  ],
+  "fear_liga": {
+   "popularity_table": [
+    -175,
+    -125,
+    -75,
+    -50,
+    -25,
+    0,
+    50,
+    100,
+    125,
+    150,
+    175
+   ],
+   "productivity": [
+    180,
+    164,
+    148,
+    132,
+    116,
+    100,
+    92,
+    84,
+    76,
+    68,
+    60
+   ],
+   "combat_bonus": [
+    80,
+    84,
+    88,
+    92,
+    96,
+    100,
+    108,
+    116,
+    124,
+    132,
+    140
+   ],
+   "coverage": 4,
+   "resting_factor": 2
+  },
+  "store_rts": [],
+  "stage": "B: fear factor, update function and animation read from the code (03.12.2026)"
+ },
+ "workers": []
+}

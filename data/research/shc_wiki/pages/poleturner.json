@@ -12,6 +12,7 @@
    "building_type_name": "BT_POLETURNER",
    "aiv_number": 50,
    "menu_mapper": "M_MAPPER_POLETURNER",
+   "menu_mappers_also": [],
    "size_tiles": "4x4"
   },
   "cost": {
@@ -109,6 +110,7 @@
   ],
   "liga_delivery": [],
   "blocks": [],
+  "fear_liga": null,
   "store_rts": [],
   "stage": "B partly: worker states and animations from UpdatePoleTurner; workshop animation and lore read"
  },

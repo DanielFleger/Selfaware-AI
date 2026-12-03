@@ -1,5 +1,5 @@
 {
- "_about": "The economy buildings of the SHC wiki in build-menu order (Daniel 01.12.2026 23:16: 'ja mache direkt alle gebaeude nacheinander'). Order and mappers: build_menu.json groups 20 (industry), 40 (farm), 30 (town), 28 (weapons), 25 (food), read from the exe. 'name' = English page title (the Liga file's name where it has one, else the build-menu help text of the English cr.tex group 8); 'liga_key' = the key in liga_ai.json buildings, paired by name by SAI 01.12.2026 (null = the Liga file has no entry). Everything else comes from the game data via tools/research/building_spec_auto.py. 'also' = building-side sections of worker_states_from_code.json that belong to this building (named there Quarry, IronMine, IronFetcher, QuarryOx). 'update_fn' = the worker function in data/research/worker_states/decompiled_workers.c whose ComputeGoodsProduced call gives the goods per trip (function headers of that file, paired by name by SAI 01.12.2026).",
+ "_about": "The economy buildings of the SHC wiki in build-menu order (Daniel 01.12.2026 23:16: 'ja mache direkt alle gebaeude nacheinander'). Order and mappers: build_menu.json groups 20 (industry), 40 (farm), 30 (town), 28 (weapons), 25 (food), read from the exe. 'name' = English page title (the Liga file's name where it has one, else the build-menu help text of the English cr.tex group 8); 'liga_key' = the key in liga_ai.json buildings, paired by name by SAI 01.12.2026 (null = the Liga file has no entry). Everything else comes from the game data via tools/research/building_spec_auto.py. 'also' = building-side sections of worker_states_from_code.json that belong to this building (named there Quarry, IronMine, IronFetcher, QuarryOx). 'update_fn' = the worker function in data/research/worker_states/decompiled_workers.c whose ComputeGoodsProduced call gives the goods per trip (function headers of that file, paired by name by SAI 01.12.2026). Added 03.12.2026 (Daniel 07:53 'mit allen positiven/negativem angstfaktor weitermachen'): build_menu.json groups 15 (good things) and 33 (bad things), names = liga_ai.json building keys; 'fear' = good/bad as counted by recomputeAllFearFactors 0x0040B260; the three garden buttons are one building type (BT_GARDEN 66) and share one section ('menu_mappers_also'). Flags and heads on spikes of the same groups are map entities, not buildings.",
  "buildings": [
   {
    "mapper": "M_MAPPER_TRADEPOST",
@@ -172,6 +172,108 @@
    "mapper": "M_MAPPER_INN",
    "name": "Inn",
    "liga_key": "Inn"
+  },
+  {
+   "mapper": "M_MAPPER_MAYPOLE",
+   "name": "Maypole",
+   "liga_key": "Maypole",
+   "update_fn": null,
+   "fear": "good"
+  },
+  {
+   "mapper": "M_MAPPER_GARDEN7",
+   "name": "Garden",
+   "liga_key": "Garden",
+   "update_fn": null,
+   "fear": "good",
+   "menu_mappers_also": [
+    "M_MAPPER_GARDEN1",
+    "M_MAPPER_GARDEN10"
+   ]
+  },
+  {
+   "mapper": "M_MAPPER_STATUE1",
+   "name": "Statue",
+   "liga_key": "Statue",
+   "update_fn": null,
+   "fear": "good"
+  },
+  {
+   "mapper": "M_MAPPER_SHRINE1",
+   "name": "Shrine",
+   "liga_key": "Shrine",
+   "update_fn": null,
+   "fear": "good"
+  },
+  {
+   "mapper": "M_MAPPER_DANCING_BEAR",
+   "name": "Dancing bear",
+   "liga_key": "Dancing bear",
+   "update_fn": null,
+   "fear": "good"
+  },
+  {
+   "mapper": "M_MAPPER_STOCKS",
+   "name": "Stocks",
+   "liga_key": "Stocks",
+   "update_fn": null,
+   "fear": "bad"
+  },
+  {
+   "mapper": "M_MAPPER_GALLOWS",
+   "name": "Gallows",
+   "liga_key": "Gallows",
+   "update_fn": null,
+   "fear": "bad"
+  },
+  {
+   "mapper": "M_MAPPER_CESS_PIT1",
+   "name": "Cesspit",
+   "liga_key": "Cesspit",
+   "update_fn": null,
+   "fear": "bad"
+  },
+  {
+   "mapper": "M_MAPPER_BURNING_STAKE",
+   "name": "Burning stake",
+   "liga_key": "Burning stake",
+   "update_fn": null,
+   "fear": "bad"
+  },
+  {
+   "mapper": "M_MAPPER_GIBBET",
+   "name": "Gibbet",
+   "liga_key": "Gibbet",
+   "update_fn": null,
+   "fear": "bad"
+  },
+  {
+   "mapper": "M_MAPPER_DUNGEON",
+   "name": "Dungeon",
+   "liga_key": "Dungeon",
+   "update_fn": null,
+   "fear": "bad"
+  },
+  {
+   "mapper": "M_MAPPER_RACK_STRETCHING",
+   "name": "Stretching rack",
+   "liga_key": "Stretching rack",
+   "update_fn": null,
+   "fear": "bad"
+  },
+  {
+   "mapper": "M_MAPPER_CHOPPING_BLOCK",
+   "name": "Chopping block",
+   "liga_key": "Chopping block",
+   "update_fn": null,
+   "fear": "bad"
+  },
+  {
+   "mapper": "M_MAPPER_DUNKING_STOOL",
+   "name": "Dunking stool",
+   "liga_key": "Dunking stool",
+   "update_fn": null,
+   "fear": "bad"
   }
  ]
 }

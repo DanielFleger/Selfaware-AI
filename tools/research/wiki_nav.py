@@ -29,16 +29,20 @@ def cr_tex(path, start):
 
 
 def game_name(item, texts):
-    """The name the game shows on hover, in both languages (menu text id low 16 bits -> cr.tex group 8)."""
-    full = int(item.get("text_id") or "0", 16)
-    tid = full & 0xFFFF
-    # checked only for high words 1-5 (buildings, tabs 1-4); tabs 5-9 (0x6xxxx, 0x7xxxx) go through DAT_TextMessageLookupTable - open
-    if not tid or (full >> 16) > 5:
-        return None
-    return {
-        k: (texts[k](texts["group"])[tid] if tid < len(texts[k](texts["group"])) else "")
-        for k in ("en", "de")
-    }
+    """The name the game shows on hover, in both languages. The game takes the text id's low 16 bits as index into
+    DAT_TextMessageLookupTable and shows cr.tex group / entry of that row (renderConstructionMenu @ 004f64a0; table read by
+    tools/research/text_lookup_read.py). Daniel 03.12.2026 08:07: 'low 16 bits = entry of group 8' showed "Player 2's Keep" on the
+    pitch ditch - it holds only where the table row says so."""
+    tid = int(item.get("text_id") or "0", 16) & 0xFFFF
+    rows = texts["lookup"]
+    if not tid or tid >= len(rows) or rows[tid]["type"] == 0 or rows[tid]["group"] < 0:
+        return None  # messageType 0: the game shows no hover text (004f64a0, switch case 0)
+    g, n = rows[tid]["group"], rows[tid]["index"]
+    out = {}
+    for k in ("en", "de"):
+        entries = texts[k](g)
+        out[k] = entries[n] if n < len(entries) else ""
+    return out
 
 
 def english(item):
@@ -82,7 +86,9 @@ def nav_html(ui_root, page_sections):
         io.open(os.path.join("data", "research", "shc_wiki", "texts.json"), encoding="utf-8")
     )
     texts = {k: cr_tex(tx[k], tx["text_start_byte"]) for k in ("en", "de")}
-    texts["group"] = tx["menu_group"]
+    texts["lookup"] = json.load(
+        io.open(os.path.join("data", "research", "shc_wiki", "text_message_lookup.json"), encoding="utf-8")
+    )["rows"]
     data = {"tabs": [], "groups": {}, "back": assets.get("background_opens", {}), "root": {}}
     for t in assets["tabs"]:
         if not t.get("png"):
@@ -143,7 +149,10 @@ def nav_html(ui_root, page_sections):
         "#shcnav .panel img.lit{filter:brightness(1.25)}#shcnav .panel .bg{position:absolute;left:17px;top:25px;width:500px;height:102px}"
         "#shcnav .title{position:absolute;left:24px;top:3px;font:bold 15px 'Palatino Linotype',Georgia,serif;color:#3b2412;"
         "text-shadow:0 1px 0 #e8d3a0;pointer-events:none}"
-        "#shcnav .hint{position:absolute;left:24px;top:20px;font:11px Georgia,serif;color:#5a3a1c;pointer-events:none}"
+        # the hint sits on the title line, right of the name and above the pictures (Daniel 03.12.2026 08:08: "cannot be... was steht da"
+        # - the small second line was hidden behind the unit pictures)
+        "#shcnav .title{display:flex;gap:10px;align-items:baseline;z-index:5}"
+        "#shcnav .hint{position:static;font:italic 13px Georgia,serif;color:#5a3a1c;text-shadow:0 1px 0 #e8d3a0}"
         "@media (max-width:820px){#shcnav{--navzoom:0.6}}"
         % (
             edge["height"],
@@ -158,7 +167,7 @@ def nav_html(ui_root, page_sections):
     js = """<script>
 (function () {
   var D = %s, UI = '%s';
-  var panel = document.querySelector('#shcnav .panel'), title = panel.querySelector('.title'), hint = panel.querySelector('.hint');
+  var panel = document.querySelector('#shcnav .panel'), name = panel.querySelector('.title .nm'), hint = panel.querySelector('.title .hint');
   var group = null;
   try { group = localStorage.getItem('shcNavGroup'); } catch (e) { group = null; }
   if (!D.groups[group]) group = String(D.tabs[0].open);
@@ -168,10 +177,10 @@ def nav_html(ui_root, page_sections):
     el.onmouseenter = function () {
       if (it.h) el.src = UI + '/' + it.h; else el.classList.add('lit');
       var de = document.body.classList.contains('lang-de');
-      title.textContent = it.gn ? (de ? it.gn.de : it.gn.en) : (it.name || '');
-      hint.textContent = it.name ? (it.href ? 'click: open its page' : 'page not built yet') : '';
+      name.textContent = it.gn ? (de ? it.gn.de : it.gn.en) : (it.name || '');
+      hint.textContent = it.name ? (it.href ? (de ? 'Klick: Seite öffnen' : 'click: open its page') : (de ? '(noch keine Wiki-Seite)' : '(no wiki page yet)')) : '';
     };
-    el.onmouseleave = function () { el.src = UI + '/' + it.n; el.classList.remove('lit'); title.textContent = ''; hint.textContent = ''; };
+    el.onmouseleave = function () { el.src = UI + '/' + it.n; el.classList.remove('lit'); name.textContent = ''; hint.textContent = ''; };
     el.title = (it.name ? it.name + ' - ' : '') + (it.code || '') + (it.src ? ' (' + it.src + ')' : '');
     return el;
   }
@@ -259,7 +268,7 @@ def nav_html(ui_root, page_sections):
 })();
 </script>""" % (json.dumps(data), UI_DIR)
     body = (
-        "<div id='shcnav'><div class='side l'></div><div class='panel'><div class='title'></div><div class='hint'></div>"
+        "<div id='shcnav'><div class='side l'></div><div class='panel'><div class='title'><span class='nm'></span><span class='hint'></span></div>"
         # the fixed pictures of the bar at the game's own place and size (nav_assets.json fixed, from the exe records): key = settings,
         # i = how to use the wiki, x and undo only light up (Daniel 01.12.2026 21:50, 22:12), slate / shield / map buttons only shown
         + "".join(

@@ -12,6 +12,7 @@
    "building_type_name": "BT_WATERPOT",
    "aiv_number": 86,
    "menu_mapper": "M_MAPPER_WATERPOT",
+   "menu_mappers_also": [],
    "size_tiles": "4x4"
   },
   "cost": {
@@ -95,6 +96,7 @@
   "production": [],
   "liga_delivery": [],
   "blocks": [],
+  "fear_liga": null,
   "store_rts": [],
   "stage": "B partly: the fireman is described at the well (link in the worker row); lore read"
  },

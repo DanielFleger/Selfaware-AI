@@ -58,9 +58,10 @@ def anim_rows(rows, prefix="w"):
 
     for r in sorted(rows, key=first_state):
         bid = "%s-st-%s" % (prefix, r["key"])
-        toc.append((bid, "State %s" % ", ".join(r["states"]), short(r), 2))
+        # a building animation of a fear-factor building names its fear level instead of a state (frames_spec "head", 03.12.2026)
+        st_en = r.get("head") or "State %s" % ", ".join(r["states"])
+        toc.append((bid, st_en, short(r), 2))
         # short head like the contents entry, the explanation below it (review 01.12.2026: a whole paragraph stood in the bold head)
-        st_en = "State %s" % ", ".join(r["states"])
         head = "<div class='sthead' id='%s'><b>%s</b></div>%s" % (
             bid,
             heading(st_en, short(r), " · "),
@@ -226,12 +227,64 @@ def building_videos():
     return _VIDEOS
 
 
+def fear_block(rec, bid):
+    """Fear factor of a good / bad thing (Daniel 03.12.2026 07:53): how it counts, its update function and animation rule, the shared
+    rules, the level table with the Liga values behind the balance switch, and the animation strips (frames_by_state.json under the
+    building's name). Everything from data/research/shc_wiki/fear_factor.json."""
+    ff = json.load(io.open(os.path.join("data", "research", "shc_wiki", "fear_factor.json"), encoding="utf-8"))
+    b = ff["buildings"][rec["name"]]
+    liga = rec.get("fear_liga") or {}
+    counts = (
+        ui("good thing: counts +1", "gutes Ding: zählt +1")
+        if b["fear"] > 0
+        else ui("bad thing: counts -1", "böses Ding: zählt -1")
+    )
+    rows = [
+        [ui("counts as", "zählt als"), counts + src("recomputeAllFearFactors @ 0040b260, decompiled_fear.c:124-180")],
+        [ui("update function", "Gebäudefunktion"), "<code>%s</code>" % esc(b["fn"]) + src("decompiled_fearbuildings.c:" + b["lines"][2:])],
+        [ui("animation", "Animation"), ui(b["anim_en"], b["anim_de"])],
+    ]
+    html = "<h4 id='%s-fear'>%s</h4>%s" % (bid, ui("Fear factor", "Angstfaktor"), rtable(["what", "value"], rows))
+    html += "<ul class='ffrules'>%s</ul>" % "".join(
+        "<li>%s%s</li>" % (ui(r["en"], r["de"]), src(r["source"])) for r in ff["rules"]
+    )
+    lv = ff["levels"]
+
+    def cell(k, i):
+        lg = liga.get(lv[k]["liga_key"])
+        return mv(str(lv[k]["game"][i]), str(lg[i]) if lg else None)
+
+    table_rows = [
+        ["%+d" % lvl if lvl else "0", cell("popularity", i), cell("productivity", i), cell("combat", i)]
+        for i, lvl in enumerate(lv["order"])
+    ]
+    d = lv["divisor"]
+    html += "<h4 id='%s-fearlevels'>%s</h4>%s%s<p>%s: %s%s</p>" % (
+        bid,
+        ui("Fear levels (switch: Balance above)", "Angststufen (Umschalter: Balance oben)"),
+        rtable(["fear level", "popularity per update", "work speed %", "combat damage %"], table_rows),
+        src(
+            "game: %s, %s, %s; Liga: liga_ai.json fear_factor via rebalancer-1.1.3 edit_fear_factor (init.lua:1283-1378)"
+            % (lv["popularity"]["source"], lv["productivity"]["source"], lv["combat"]["source"])
+        ),
+        ui("divided by", "geteilt durch"),
+        mv(d["game_en"], d["liga_en"] if liga.get("coverage") is not None else None, game_de=d["game_de"], liga_de=d["liga_de"]),
+        src(d["source"]),
+    )
+    html += "<p class='note'>%s</p>" % ui(ff["common_en"], ff["common_de"])
+    fpath = os.path.join(ORT, "frames_by_state.json")
+    frames = json.load(io.open(fpath, encoding="utf-8")) if os.path.exists(fpath) else {}
+    if rec["name"] in frames:
+        html += anim_rows(frames[rec["name"]], bid + "-ff")[0]
+    return html
+
+
 def building_html(rec, bid, link=None):
     """The building part on top (Daniel 01.12.2026 21:03: "oben Gebaeude - Aussehen - kosten - leben und eben alles programmtechnische
     wie type goods aussehen der goods"), from data/research/shc_wiki/buildings/<slug>.json."""
     figs = "".join(
         "<figure><img src='%s/%s' alt='%s'><figcaption>%s<br><span class='src'>%s</span></figcaption></figure>"
-        % (BLD, esc(p["file"]), esc(p["what"]), esc(p["what"]), esc(p["source"]))
+        % (BLD, esc(p["file"]), esc(p["what"]), ui(p["what"], p["what_de"]) if p.get("what_de") else esc(p["what"]), esc(p["source"]))
         for p in rec["pictures"]
         if p["what"] != "worker sketch picture"
     )
@@ -417,6 +470,8 @@ def building_html(rec, bid, link=None):
                 ),
                 src(gd["_source"]),
             )
+    if "fear_factor" in rec.get("blocks", []):
+        prod += fear_block(rec, bid)
     if "storage" in rec.get("blocks", []):
         gd = json.load(
             io.open(os.path.join("data", "research", "shc_wiki", "goods.json"), encoding="utf-8")
@@ -1041,6 +1096,8 @@ def main(out, stamp):
         toc.append((prefix + "-building", "Building", rec["name"]))
         if rec.get("production") or rec.get("liga_delivery"):
             toc.append((prefix + "-building-prod", "Production at a glance", "", 1))
+        if "fear_factor" in rec.get("blocks", []):
+            toc.append((prefix + "-building-fear", "Fear factor", "", 1))
         for n in ws:
             wprefix = n.lower() if n not in used else "%s-%s" % (slug, n.lower())
             used.add(n)
@@ -1061,6 +1118,9 @@ def main(out, stamp):
             body = with_toc(body, toc)
         title = "2. %s" % ("%s - %s" % (bname, ", ".join(ws)) if ws else bname)
         pages[rec["code"]["menu_mapper"]] = title
+        # variant buttons of the same building type jump to the same section (the three garden buttons, 03.12.2026)
+        for m in rec["code"].get("menu_mappers_also", []):
+            pages[m] = title
         points.append(
             {
                 "titel": title,

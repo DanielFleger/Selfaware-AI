@@ -279,3 +279,25 @@ lore_spec.json (voice/panel/sounds/texts/gold) -> worker_lore.py; German (de.jso
   NEW: tools/research/building_videos.py (DAT_BuildingBikArray 0x00617B70, 15 panel videos -> docs/research/building_videos/*.mp4, shown in building section; added to scratchpad build.sh), openbox title "Open" -> "Notes from the code / Aus dem Code", code dumps decompiled_tick.c, decompiled_screen.c, decompiled_render.c, decompiled_popularity.c, decompiled_pitch.c, decompiled_campground.c; tools read_update_table.py, read_exe_ints.py.
   NEXT (not done yet): 1) data/research/worker_states/open_points_answers.json is written (answers for section "4. Open points" and the 5 helper reports' open points) but worker_knowledge_sheet.py does NOT render it yet -> add: section 4 as table point|status|answer, and above each "5. Full report" a box "answered later" from reports[<helper>]; German via ui(en,de) with the json's de. 2) rebuild page only (sheet + page), wiki_de_sections 0 missing, browser check (videos play, "Aus dem Code" title, chapel 25 %). 3) pruefer round, sheet, commit question, wrap_up. Last full build 21:27 ran OK (build_out.txt) - check it before rebuilding.
 - 02.12.2026 21:50 NEXT items of 21:3x done: open_points_answers.json is rendered (section 4 table, answer box above each helper report; every open point needs an exact entry or the build stops). Daniel 21:34 "erkläre warum das noch offen ist ... am besten im code erklären": movementSpeed point was answered but shown open (prefix match) -> fixed; changeDestinationByAmount read in full (export 00533b30); QuarryWorker 6/102 = unused code (6<->102 only set by each other, normal cycle 1->101/3, 3->4, 4->1, 101->2/1; all variable state writes of the export listed); peasant 101 narrowed (only findNearestEnemyAndHeadTowardsIt with a tribe stance remains, open). Own error fixed: enum numbers (4 = RELOAD, 101 = MOVE_TO_DESTINATION from types.json). Checker round 3 (Documents/DD-Berichte/SAI/pruefer_2026-12-02_wiki_runde3.md): Liga runtime changes added - religion (rebalancer edit_religion + templates.lua scaling, church 30, cathedral 45), goods per trip with the balance switch (new data/research/shc_wiki/liga_delivery_map.json, building_record.py liga_delivery, 6 buildings), o_healer, o_fix_fletcher_bug, o_gamespeed 10-1000; 'partly' status for answers with an open rest; "x 1 building update". STILL OPEN: peasant state 101 (does a peasant ever have a tribe), field_0x26e, 4 callee bodies, healer anim colours; game asset folders (docs/research/shc_wiki 83M, worker_frames 14M, building_videos) not committed - ask Daniel whether to .gitignore them (regenerated from the game install).
+
+## Fear factor buildings (Daniel 03.12.2026 07:53: "kannst du jetzt mit allen positiven/negataivem angstfaktor weitermachen? danke")
+Read first (03.12.2026, code export + data_dump): recomputeAllFearFactors 0x0040B260 (good +1: maypole, garden, statue, shrine, dancing
+bear; bad -1: gallows, stocks, witch hoist, cesspit, burning stake, gibbet, dungeon, stretching rack, flogging rack, chopping block,
+dunking stool; level = (good - bad) / (population / 16 + 1), clamped -5..5), updateFearFactorProductivity 0x00458EC0 (150..50 %),
+updatePopularity (level x 25), ComputeDamageFearFactorBonus 0x005311F0 ((level + 20) x 5 %, melee + missiles, not the lord), one
+Update<Good|Bad>Building* function per type (animation only from a fear level on), spriteIDs2 -> anim_*.gm1, Liga: liga_ai.json
+fear_factor + rebalancer edit_fear_factor (init.lua:1283-1378). Dumps: data/research/worker_states/decompiled_fear.c,
+decompiled_fearbuildings.c, decompiled_fearmenus.c. Flags and heads on spikes are map entities, not buildings (UpdateFlag*Entity,
+UpdateHeadsOnSpikesEntity) and do not count.
+Steps:
+1. economy_buildings.json: append the 14 buildings of menu groups 15 (good) and 33 (bad), Liga names; garden = one section for the 3
+   garden buttons (spec 'menu_mappers_also' so all three buttons jump). Check: building_spec_auto.py adds 14, keeps 29.
+2. building_record.py + page: 14 new sections with cost, health, map picture, menu button. Check: 43 sections, buttons jump.
+3. Stage B per building: note (fear value, animation rule, sounds, panel), a 'fear_factor' block (level table: popularity, productivity,
+   combat, base game vs Liga via the balance switch), building-side animation sections for the 10 animated ones (frames_spec +
+   worker_states_from_code.json like Quarry). Check: strips exported, wiki_de_sections 0 missing.
+4. Flags / heads: a short note in the group (entities, no fear factor, flags show the AI's mood) - in the maypole/stocks notes.
+5. Browser check, checker, sheet, commit.
+Not touched: game, Liga install, VillageStudio (read only), the Kern.
+Risks: menu text ids above 0x100 are not in cr.tex group 8 (names from the Liga file instead); chopping block draws via field20_0x38 +
+displayOwnerFlag, not renderAnimation (own render case BT_CHOPPINGBLOCK, decompiled_render.c:1624-1633).

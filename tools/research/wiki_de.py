@@ -62,7 +62,7 @@ class German:
 
     def game_names(self, t, cr_tex):
         """German names of the buildings and workers from the German cr.tex (never translated by us): a building's page name
-        -> its build-menu help text (group 8, entry = text id low 16 bits; only high words up to 5 are checked), a worker key ->
+        -> its build-menu help text (text id low 16 bits -> DAT_TextMessageLookupTable row -> cr.tex group / entry), a worker key ->
         its occupation (group 88, entry = unit type). A help text 'Menu' (water pot) is not a name and is left out."""
         names, workers = {}, {}
         eco_path = os.path.join(DATA, "economy_buildings.json")
@@ -71,13 +71,18 @@ class German:
             eco = json.load(io.open(eco_path, encoding="utf-8"))["buildings"]
             menu = json.load(io.open(menu_path, encoding="utf-8"))
             btn = {i["mapper_name"]: i for g in menu["groups"].values() for i in g}
-            g8 = self.cr_de(8)
-            en8 = cr_tex(t["en"], t["text_start_byte"])(8)
+            # the game shows a button's name through DAT_TextMessageLookupTable (renderConstructionMenu @ 004f64a0): text id low 16 bits
+            # -> row -> cr.tex group / entry (checker 03.12.2026: 'entry of group 8' gave the statue "Triboke an/abwählen")
+            rows = json.load(io.open(os.path.join(DATA, "text_message_lookup.json"), encoding="utf-8"))["rows"]
+            en_tex = cr_tex(t["en"], t["text_start_byte"])
             for e in eco:
-                full = int((btn.get(e["mapper"]) or {}).get("text_id") or "0", 16)
-                tid = full & 0xFFFF
-                if tid and (full >> 16) <= 5 and tid < len(g8) and en8[tid] != "Menu":
-                    names[e["name"]] = g8[tid]
+                tid = int((btn.get(e["mapper"]) or {}).get("text_id") or "0", 16) & 0xFFFF
+                if not tid or tid >= len(rows) or rows[tid]["type"] == 0 or rows[tid]["group"] < 0:
+                    continue
+                g, n = rows[tid]["group"], rows[tid]["index"]
+                gde, gen = self.cr_de(g), en_tex(g)
+                if n < len(gde) and gen[n] != "Menu":
+                    names[e["name"]] = gde[n]
         st_path = os.path.join(DATA, "..", "worker_states", "worker_states_from_code.json")
         if os.path.exists(st_path):
             g88 = self.cr_de(88)

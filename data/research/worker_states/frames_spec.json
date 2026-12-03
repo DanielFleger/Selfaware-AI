@@ -4523,6 +4523,274 @@
      "anim_speed": 4
     }
    ]
+  },
+  "Maypole": {
+   "gm1": "gm/anim_maypole.gm1",
+   "palette": 0,
+   "anims": [
+    {
+     "key": "fear_dance",
+     "states": [
+      "fear"
+     ],
+     "head": "Fear level 1 and higher",
+     "kind": "table",
+     "gm1": "gm/anim_maypole.gm1",
+     "gfx_base": "0x0",
+     "facing": false,
+     "step": 1,
+     "table": "field167_0x7974",
+     "title": "maypole dance (popularity at least 5000 + random 0-255)",
+     "what": "dances while the level is above 0: with popularity at least 5000 (50 on screen) + a value 0-255 fixed per building (fireRelatedRNG1, set once by setupBuildingData) it plays table field167 (32 steps) and plays FX_MAYPOLE every 8th run; below that it plays table field168 on the pictures from 33 on",
+     "source": "UpdateGoodBuildingMaypole @ 00418740, decompiled_fearbuildings.c:281-294; picture = table value - 1 (renderBuildingAnimation 0x004E3870, renderGM counts from 1)",
+     "building_steps": 2,
+     "steps_source": "animAdvanceThrottles[65] = 2 (data_dump.txt:42; updateBuildings, decompiled_tick.c:68-85)"
+    },
+    {
+     "key": "fear_dance_low",
+     "states": [
+      "fear"
+     ],
+     "head": "Fear level 1 and higher",
+     "kind": "table",
+     "gm1": "gm/anim_maypole.gm1",
+     "gfx_base": "0x20",
+     "facing": false,
+     "step": 1,
+     "table": "field168_0x79c4",
+     "title": "maypole: pictures from 33 on (popularity below that)",
+     "what": "dances while the level is above 0: with popularity at least 5000 (50 on screen) + a value 0-255 fixed per building (fireRelatedRNG1, set once by setupBuildingData) it plays table field167 (32 steps) and plays FX_MAYPOLE every 8th run; below that it plays table field168 on the pictures from 33 on",
+     "source": "UpdateGoodBuildingMaypole @ 00418740, decompiled_fearbuildings.c:269-279; picture = table value - 1 (renderBuildingAnimation 0x004E3870, renderGM counts from 1)",
+     "building_steps": 2,
+     "steps_source": "animAdvanceThrottles[65] = 2 (data_dump.txt:42; updateBuildings, decompiled_tick.c:68-85)"
+    }
+   ],
+   "_note": "building animation of a fear-factor building, not a worker; palette 0 = the colour the code passes for most of them (playerColorUnk 0; gibbet and maypole: fireRelatedRNG1 % 9)"
+  },
+  "Dancing bear": {
+   "gm1": "gm/anim_dancing_bear.gm1",
+   "palette": 0,
+   "anims": [
+    {
+     "key": "fear_bear",
+     "states": [
+      "fear"
+     ],
+     "head": "Fear level 3 and higher",
+     "kind": "table",
+     "gm1": "gm/anim_dancing_bear.gm1",
+     "gfx_base": "0x0",
+     "facing": false,
+     "step": 1,
+     "table": "field169_0x7a14",
+     "title": "the dancing bear",
+     "what": "the bear dances while the level is 3 or more (table field169)",
+     "source": "UpdateDancingBear @ 004196d0, decompiled_fearbuildings.c:690-698; picture = table value - 1 (renderBuildingAnimation 0x004E3870, renderGM counts from 1)",
+     "building_steps": 5,
+     "steps_source": "animAdvanceThrottles[103] = 5 (data_dump.txt:42; updateBuildings, decompiled_tick.c:68-85)"
+    }
+   ],
+   "_note": "building animation of a fear-factor building, not a worker; palette 0 = the colour the code passes for most of them (playerColorUnk 0; gibbet and maypole: fireRelatedRNG1 % 9)"
+  },
+  "Stocks": {
+   "gm1": "gm/anim_stocks.gm1",
+   "palette": 0,
+   "anims": [
+    {
+     "key": "fear_stocks",
+     "states": [
+      "fear"
+     ],
+     "head": "Fear level -2 and lower",
+     "kind": "table",
+     "gm1": "gm/anim_stocks.gm1",
+     "gfx_base": "0x0",
+     "facing": false,
+     "step": 1,
+     "table": "field159_0x7624",
+     "title": "the stocks",
+     "what": "someone sits in the stocks from level -2 on (table field159); FX_STOCKS at step 5, only while this building's panel is open",
+     "source": "UpdateBadBuildingStocks @ 00418640, decompiled_fearbuildings.c:223-229; picture = table value - 1 (renderBuildingAnimation 0x004E3870, renderGM counts from 1)",
+     "building_steps": 8,
+     "steps_source": "animAdvanceThrottles[63] = 8 (data_dump.txt:42; updateBuildings, decompiled_tick.c:68-85)"
+    }
+   ],
+   "_note": "building animation of a fear-factor building, not a worker; palette 0 = the colour the code passes for most of them (playerColorUnk 0; gibbet and maypole: fireRelatedRNG1 % 9)"
+  },
+  "Gallows": {
+   "gm1": "gm/anim_gallows.gm1",
+   "palette": 0,
+   "anims": [
+    {
+     "key": "fear_hang",
+     "states": [
+      "fear"
+     ],
+     "head": "Fear level -3 and lower",
+     "kind": "table",
+     "gm1": "gm/anim_gallows.gm1",
+     "gfx_base": "0x0",
+     "facing": false,
+     "step": 1,
+     "table": "field158_0x75fc",
+     "title": "the gallows: hanging",
+     "what": "at level -1 and -2 the gallows switches to its second building picture (buildingIsVisuallyActive, updateBuildingGraphicsLayer); from -3 on it plays the animation (table field158) instead",
+     "source": "UpdateBadBuildingGallows @ 00418530, decompiled_fearbuildings.c:186-192; picture = table value - 1 (renderBuildingAnimation 0x004E3870, renderGM counts from 1)",
+     "building_steps": 4,
+     "steps_source": "animAdvanceThrottles[62] = 4 (data_dump.txt:42; updateBuildings, decompiled_tick.c:68-85)"
+    }
+   ],
+   "_note": "building animation of a fear-factor building, not a worker; palette 0 = the colour the code passes for most of them (playerColorUnk 0; gibbet and maypole: fireRelatedRNG1 % 9)"
+  },
+  "Burning stake": {
+   "gm1": "gm/anim_stake.gm1",
+   "palette": 0,
+   "anims": [
+    {
+     "key": "fear_burn",
+     "states": [
+      "fear"
+     ],
+     "head": "Fear level -5 and lower",
+     "kind": "table",
+     "gm1": "gm/anim_stake.gm1",
+     "gfx_base": "0x0",
+     "facing": false,
+     "step": 1,
+     "table": "field163_0x778c",
+     "title": "the burning",
+     "what": "a burning from level -5 on (table field163); FX_WITCH_BURN at step 47 and FX_WITCH_SCREAM at step 49, only while its panel is open",
+     "source": "UpdateBadBuildingBurningStake @ 00418f90, decompiled_fearbuildings.c:353-359; picture = table value - 1 (renderBuildingAnimation 0x004E3870, renderGM counts from 1)",
+     "building_steps": 4,
+     "steps_source": "animAdvanceThrottles[92] = 4 (data_dump.txt:42; updateBuildings, decompiled_tick.c:68-85)"
+    }
+   ],
+   "_note": "building animation of a fear-factor building, not a worker; palette 0 = the colour the code passes for most of them (playerColorUnk 0; gibbet and maypole: fireRelatedRNG1 % 9)"
+  },
+  "Gibbet": {
+   "gm1": "gm/anim_gibbet.gm1",
+   "palette": 0,
+   "anims": [
+    {
+     "key": "fear_swing",
+     "states": [
+      "fear"
+     ],
+     "head": "Fear level -4 and lower",
+     "kind": "table",
+     "gm1": "gm/anim_gibbet.gm1",
+     "gfx_base": "0x0",
+     "facing": false,
+     "step": 1,
+     "table": "field162_0x7768",
+     "title": "the gibbet swings",
+     "what": "the cage swings from level -4 on (table field162)",
+     "source": "UpdateBadBuildingGibbet @ 004190d0, decompiled_fearbuildings.c:405-413; picture = table value - 1 (renderBuildingAnimation 0x004E3870, renderGM counts from 1)",
+     "building_steps": 8,
+     "steps_source": "animAdvanceThrottles[93] = 8 (data_dump.txt:42; updateBuildings, decompiled_tick.c:68-85)"
+    }
+   ],
+   "_note": "building animation of a fear-factor building, not a worker; palette 0 = the colour the code passes for most of them (playerColorUnk 0; gibbet and maypole: fireRelatedRNG1 % 9)"
+  },
+  "Dungeon": {
+   "gm1": "gm/anim_dungeon.gm1",
+   "palette": 0,
+   "anims": [
+    {
+     "key": "fear_dungeon",
+     "states": [
+      "fear"
+     ],
+     "head": "Fear level -4 and lower",
+     "kind": "table",
+     "gm1": "gm/anim_dungeon.gm1",
+     "gfx_base": "0x0",
+     "facing": false,
+     "step": 1,
+     "table": "field160_0x766c",
+     "title": "the dungeon",
+     "what": "second building picture from level -2 on (buildingIsVisuallyActive); animation from -4 on (table field160)",
+     "source": "UpdateBadBuildingDungeon @ 00419190, decompiled_fearbuildings.c:452-458; picture = table value - 1 (renderBuildingAnimation 0x004E3870, renderGM counts from 1)",
+     "building_steps": 4,
+     "steps_source": "animAdvanceThrottles[94] = 4 (data_dump.txt:42; updateBuildings, decompiled_tick.c:68-85)"
+    }
+   ],
+   "_note": "building animation of a fear-factor building, not a worker; palette 0 = the colour the code passes for most of them (playerColorUnk 0; gibbet and maypole: fireRelatedRNG1 % 9)"
+  },
+  "Stretching rack": {
+   "gm1": "gm/anim_rack.gm1",
+   "palette": 0,
+   "anims": [
+    {
+     "key": "fear_rack",
+     "states": [
+      "fear"
+     ],
+     "head": "Fear level -3 and lower",
+     "kind": "table",
+     "gm1": "gm/anim_rack.gm1",
+     "gfx_base": "0x0",
+     "facing": false,
+     "step": 1,
+     "table": "field164_0x77e4",
+     "title": "the stretching rack",
+     "what": "animation from level -3 on (table field164)",
+     "source": "UpdateBadBuildingStretchingRack @ 00419290, decompiled_fearbuildings.c:489-497; picture = table value - 1 (renderBuildingAnimation 0x004E3870, renderGM counts from 1)",
+     "building_steps": 4,
+     "steps_source": "animAdvanceThrottles[95] = 4 (data_dump.txt:42; updateBuildings, decompiled_tick.c:68-85)"
+    }
+   ],
+   "_note": "building animation of a fear-factor building, not a worker; palette 0 = the colour the code passes for most of them (playerColorUnk 0; gibbet and maypole: fireRelatedRNG1 % 9)"
+  },
+  "Chopping block": {
+   "gm1": "gm/anim_chopping_block.gm1",
+   "palette": 0,
+   "anims": [
+    {
+     "key": "fear_chop",
+     "states": [
+      "fear"
+     ],
+     "head": "Fear level -4 and lower",
+     "kind": "table",
+     "gm1": "gm/anim_chopping_block.gm1",
+     "gfx_base": "0x0",
+     "facing": false,
+     "step": 1,
+     "table": "field165_0x7884",
+     "title": "the chopping block",
+     "what": "own picture track, not the usual building animation: one step every second building update (field28_0x58), table field165 into field20_0x38; renderGmOverlayBuilding draws it only while displayOwnerFlag is set, i.e. from level -4 on (R:346, 1624-1633)",
+     "source": "UpdateBadBuildingChoppingBlock @ 00419370, decompiled_fearbuildings.c:540-555; picture = table value - 1 (renderBuildingAnimation 0x004E3870, renderGM counts from 1)",
+     "building_steps": 2,
+     "steps_source": "its own counter field28_0x58: one step every second building update (decompiled_fearbuildings.c:540-555); animAdvanceThrottles is not used"
+    }
+   ],
+   "_note": "building animation of a fear-factor building, not a worker; palette 0 = the colour the code passes for most of them (playerColorUnk 0; gibbet and maypole: fireRelatedRNG1 % 9)"
+  },
+  "Dunking stool": {
+   "gm1": "gm/anim_ducking_stool.gm1",
+   "palette": 0,
+   "anims": [
+    {
+     "key": "fear_dunk",
+     "states": [
+      "fear"
+     ],
+     "head": "Fear level -5 and lower",
+     "kind": "table",
+     "gm1": "gm/anim_ducking_stool.gm1",
+     "gfx_base": "0x0",
+     "facing": false,
+     "step": 1,
+     "table": "field161_0x76bc",
+     "title": "the dunking",
+     "what": "from level -5 on: second building picture and the dunking (table field161); FX_WH_DUNK at step 4, FX_WH_BREATH1 at 34, FX_WH_BREATH2 at 72, FX_WH_LIFT at 104, only while its panel is open",
+     "source": "UpdateBadBuildingDunkingStool @ 00419420, decompiled_fearbuildings.c:588-594; picture = table value - 1 (renderBuildingAnimation 0x004E3870, renderGM counts from 1)",
+     "building_steps": 4,
+     "steps_source": "animAdvanceThrottles[98] = 4 (data_dump.txt:42; updateBuildings, decompiled_tick.c:68-85)"
+    }
+   ],
+   "_note": "building animation of a fear-factor building, not a worker; palette 0 = the colour the code passes for most of them (playerColorUnk 0; gibbet and maypole: fireRelatedRNG1 % 9)"
   }
  }
 }

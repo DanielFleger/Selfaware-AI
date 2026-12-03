@@ -10,6 +10,7 @@
   "building_type_name": "BT_HOVEL",
   "aiv_number": 80,
   "menu_mapper": "M_MAPPER_HOVEL",
+  "menu_mappers_also": [],
   "size_tiles": "4x4"
  },
  "cost": {
@@ -92,6 +93,7 @@
  "production": [],
  "liga_delivery": [],
  "blocks": [],
+ "fear_liga": null,
  "store_rts": [],
  "stage": "B partly: building update read (UpdateHovel); houses 8 people (DAT_BUILDING_NumberOfPopulationProvided[1])"
 }

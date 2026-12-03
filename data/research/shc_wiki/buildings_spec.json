@@ -935,6 +935,616 @@
    "goods": [],
    "stage": "B partly: innkeeper states and animations from UpdateInnkeeper; the inn's own update and lore read",
    "note": "The innkeeper's states and pictures come from the game code (UpdateInnkeeper): every ale he brings adds 160 flagons, he stops fetching at 400. The inn's own update (UpdateInn @ 004156f0, decompiled_town.c:337-514) - the pictures for it are shown below, at the worker's states. Voice lines, panel texts and sounds: at each worker below."
+  },
+  "Maypole": {
+   "bt": 65,
+   "bt_name": "BT_MAYPOLE",
+   "aiv": 90,
+   "menu_mapper": "M_MAPPER_MAYPOLE",
+   "liga_key": "Maypole",
+   "workers": [],
+   "worker_unit_type": 0,
+   "map_picture": {
+    "gm1": "gm/tile_buildings2.gm1",
+    "start": 654,
+    "source": "VillageStudio/lib/gebaeude_bilder.json 'sicher' 90: tile_buildings2#654"
+   },
+   "gfx": [
+    "gfx/ST65_Maypole.tgx"
+   ],
+   "videos": [],
+   "goods": [],
+   "stage": "B: fear factor, update function and animation read from the code (03.12.2026)",
+   "note": "A good thing for the fear factor: it counts +1 (recomputeAllFearFactors @ 0040b260). How the level works, what it changes (popularity, work, combat) and this building's animation: in the block 'Fear factor' on this page.",
+   "blocks": [
+    "fear_factor"
+   ]
+  },
+  "Garden": {
+   "bt": 66,
+   "bt_name": "BT_GARDEN",
+   "aiv": 95,
+   "menu_mapper": "M_MAPPER_GARDEN7",
+   "liga_key": "Garden",
+   "workers": [],
+   "worker_unit_type": 0,
+   "map_picture": {
+    "gm1": "gm/tile_buildings1.gm1",
+    "start": 197,
+    "source": "variant 1 from the code: gardenVariations[0] = 0; DAT_Building_Sprite_ID_Array_1[66] = 198; picture gm/tile_buildings1.gm1 #197 (data_dump.txt, setupBuildingData export 00420d20 lines 66-117)"
+   },
+   "gfx": [],
+   "videos": [],
+   "goods": [],
+   "stage": "B: fear factor, update function and animation read from the code (03.12.2026)",
+   "note": "A good thing for the fear factor: it counts +1 (recomputeAllFearFactors @ 0040b260). How the level works, what it changes (popularity, work, combat) and this building's animation: in the block 'Fear factor' on this page.",
+   "blocks": [
+    "fear_factor"
+   ],
+   "menu_mappers_also": [
+    "M_MAPPER_GARDEN1",
+    "M_MAPPER_GARDEN10"
+   ],
+   "variants": [
+    {
+     "n": 1,
+     "mapper": "M_MAPPER_GARDEN1",
+     "mapper_value": 160,
+     "gm1": "gm/tile_buildings1.gm1",
+     "start": 197,
+     "source": "gardenVariations[0] = 0; DAT_Building_Sprite_ID_Array_1[66] = 198; picture gm/tile_buildings1.gm1 #197 (data_dump.txt, setupBuildingData export 00420d20 lines 66-117)",
+     "name_en": "Shrub Garden",
+     "name_de": "Sträuchergarten",
+     "name_source": "cr.tex group 8 entry 104 (order of the entries, see fear_variants.py)"
+    },
+    {
+     "n": 2,
+     "mapper": "M_MAPPER_GARDEN2",
+     "mapper_value": 161,
+     "gm1": "gm/tile_buildings1.gm1",
+     "start": 201,
+     "source": "gardenVariations[1] = 4; DAT_Building_Sprite_ID_Array_1[66] = 198; picture gm/tile_buildings1.gm1 #201 (data_dump.txt, setupBuildingData export 00420d20 lines 66-117)",
+     "name_en": "Vegetable Garden",
+     "name_de": "Gemüsegarten",
+     "name_source": "cr.tex group 8 entry 105 (order of the entries, see fear_variants.py)"
+    },
+    {
+     "n": 3,
+     "mapper": "M_MAPPER_GARDEN3",
+     "mapper_value": 162,
+     "gm1": "gm/tile_buildings1.gm1",
+     "start": 205,
+     "source": "gardenVariations[2] = 8; DAT_Building_Sprite_ID_Array_1[66] = 198; picture gm/tile_buildings1.gm1 #205 (data_dump.txt, setupBuildingData export 00420d20 lines 66-117)",
+     "name_en": "Town Garden",
+     "name_de": "Stadtgarten",
+     "name_source": "cr.tex group 8 entry 106 (order of the entries, see fear_variants.py)"
+    },
+    {
+     "n": 4,
+     "mapper": "M_MAPPER_GARDEN4",
+     "mapper_value": 163,
+     "gm1": "gm/tile_buildings1.gm1",
+     "start": 209,
+     "source": "gardenVariations[3] = 12; DAT_Building_Sprite_ID_Array_1[66] = 198; picture gm/tile_buildings1.gm1 #209 (data_dump.txt, setupBuildingData export 00420d20 lines 66-117)",
+     "name_en": "Large Garden",
+     "name_de": "Großer Garten",
+     "name_source": "cr.tex group 8 entry 107 (order of the entries, see fear_variants.py)"
+    },
+    {
+     "n": 5,
+     "mapper": "M_MAPPER_GARDEN5",
+     "mapper_value": 164,
+     "gm1": "gm/tile_buildings1.gm1",
+     "start": 213,
+     "source": "gardenVariations[4] = 16; DAT_Building_Sprite_ID_Array_1[66] = 198; picture gm/tile_buildings1.gm1 #213 (data_dump.txt, setupBuildingData export 00420d20 lines 66-117)",
+     "name_en": "Communal Garden",
+     "name_de": "Gemeindegarten",
+     "name_source": "cr.tex group 8 entry 108 (order of the entries, see fear_variants.py)"
+    },
+    {
+     "n": 6,
+     "mapper": "M_MAPPER_GARDEN6",
+     "mapper_value": 165,
+     "gm1": "gm/tile_buildings1.gm1",
+     "start": 217,
+     "source": "gardenVariations[5] = 20; DAT_Building_Sprite_ID_Array_1[66] = 198; picture gm/tile_buildings1.gm1 #217 (data_dump.txt, setupBuildingData export 00420d20 lines 66-117)",
+     "name_en": "Garden 6",
+     "name_de": "Garten 6",
+     "name_source": "cr.tex group 8 entry 116 (order of the entries, see fear_variants.py)"
+    },
+    {
+     "n": 7,
+     "mapper": "M_MAPPER_GARDEN7",
+     "mapper_value": 166,
+     "gm1": "gm/tile_buildings1.gm1",
+     "start": 221,
+     "source": "gardenVariations[6] = 24; DAT_Building_Sprite_ID_Array_1[66] = 198; picture gm/tile_buildings1.gm1 #221 (data_dump.txt, setupBuildingData export 00420d20 lines 66-117)",
+     "name_en": "Garden 7",
+     "name_de": "Garten 7",
+     "name_source": "cr.tex group 8 entry 117 (order of the entries, see fear_variants.py)"
+    },
+    {
+     "n": 8,
+     "mapper": "M_MAPPER_GARDEN8",
+     "mapper_value": 167,
+     "gm1": "gm/tile_buildings1.gm1",
+     "start": 230,
+     "source": "gardenVariations[7] = 33; DAT_Building_Sprite_ID_Array_1[66] = 198; picture gm/tile_buildings1.gm1 #230 (data_dump.txt, setupBuildingData export 00420d20 lines 66-117)",
+     "name_en": "Garden 8",
+     "name_de": "Garten 8",
+     "name_source": "cr.tex group 8 entry 118 (order of the entries, see fear_variants.py)"
+    },
+    {
+     "n": 9,
+     "mapper": "M_MAPPER_GARDEN9",
+     "mapper_value": 168,
+     "gm1": "gm/tile_buildings1.gm1",
+     "start": 239,
+     "source": "gardenVariations[8] = 42; DAT_Building_Sprite_ID_Array_1[66] = 198; picture gm/tile_buildings1.gm1 #239 (data_dump.txt, setupBuildingData export 00420d20 lines 66-117)",
+     "name_en": "Garden 9",
+     "name_de": "Garten 9",
+     "name_source": "cr.tex group 8 entry 119 (order of the entries, see fear_variants.py)"
+    },
+    {
+     "n": 10,
+     "mapper": "M_MAPPER_GARDEN10",
+     "mapper_value": 169,
+     "gm1": "gm/tile_buildings1.gm1",
+     "start": 248,
+     "source": "gardenVariations[9] = 51; DAT_Building_Sprite_ID_Array_1[66] = 198; picture gm/tile_buildings1.gm1 #248 (data_dump.txt, setupBuildingData export 00420d20 lines 66-117)",
+     "name_en": "Garden 10",
+     "name_de": "Garten 10",
+     "name_source": "cr.tex group 8 entry 120 (order of the entries, see fear_variants.py)"
+    },
+    {
+     "n": 11,
+     "mapper": "M_MAPPER_GARDEN11",
+     "mapper_value": 170,
+     "gm1": "gm/tile_buildings1.gm1",
+     "start": 264,
+     "source": "gardenVariations[10] = 67; DAT_Building_Sprite_ID_Array_1[66] = 198; picture gm/tile_buildings1.gm1 #264 (data_dump.txt, setupBuildingData export 00420d20 lines 66-117)",
+     "name_en": "Garden 11",
+     "name_de": "Garten 11",
+     "name_source": "cr.tex group 8 entry 121 (order of the entries, see fear_variants.py)"
+    },
+    {
+     "n": 12,
+     "mapper": "M_MAPPER_GARDEN12",
+     "mapper_value": 171,
+     "gm1": "gm/tile_buildings1.gm1",
+     "start": 280,
+     "source": "gardenVariations[11] = 83; DAT_Building_Sprite_ID_Array_1[66] = 198; picture gm/tile_buildings1.gm1 #280 (data_dump.txt, setupBuildingData export 00420d20 lines 66-117)",
+     "name_en": "Garden 12",
+     "name_de": "Garten 12",
+     "name_source": "cr.tex group 8 entry 122 (order of the entries, see fear_variants.py)"
+    }
+   ]
+  },
+  "Statue": {
+   "bt": 100,
+   "bt_name": "BT_STATUE",
+   "aiv": 92,
+   "menu_mapper": "M_MAPPER_STATUE1",
+   "liga_key": "Statue",
+   "workers": [],
+   "worker_unit_type": 0,
+   "map_picture": {
+    "gm1": "gm/tile_buildings2.gm1",
+    "start": 1052,
+    "source": "variant 1 from the code: statueVariations[0] = 0; DAT_Building_Sprite_ID_Array_1[100] = 1053; picture gm/tile_buildings2.gm1 #1052 (data_dump.txt, setupBuildingData export 00420d20 lines 66-117)"
+   },
+   "gfx": [],
+   "videos": [],
+   "goods": [],
+   "stage": "B: fear factor, update function and animation read from the code (03.12.2026)",
+   "note": "A good thing for the fear factor: it counts +1 (recomputeAllFearFactors @ 0040b260). How the level works, what it changes (popularity, work, combat) and this building's animation: in the block 'Fear factor' on this page.",
+   "blocks": [
+    "fear_factor"
+   ],
+   "variants": [
+    {
+     "n": 1,
+     "mapper": "M_MAPPER_STATUE1",
+     "mapper_value": 313,
+     "gm1": "gm/tile_buildings2.gm1",
+     "start": 1052,
+     "source": "statueVariations[0] = 0; DAT_Building_Sprite_ID_Array_1[100] = 1053; picture gm/tile_buildings2.gm1 #1052 (data_dump.txt, setupBuildingData export 00420d20 lines 66-117)",
+     "name_en": "Statue 1",
+     "name_de": "Statue 1",
+     "name_source": "cr.tex group 8 entry 280 + variant number"
+    },
+    {
+     "n": 2,
+     "mapper": "M_MAPPER_STATUE2",
+     "mapper_value": 314,
+     "gm1": "gm/tile_buildings2.gm1",
+     "start": 1056,
+     "source": "statueVariations[1] = 4; DAT_Building_Sprite_ID_Array_1[100] = 1053; picture gm/tile_buildings2.gm1 #1056 (data_dump.txt, setupBuildingData export 00420d20 lines 66-117)",
+     "name_en": "Statue 2",
+     "name_de": "Statue 2",
+     "name_source": "cr.tex group 8 entry 280 + variant number"
+    },
+    {
+     "n": 3,
+     "mapper": "M_MAPPER_STATUE3",
+     "mapper_value": 315,
+     "gm1": "gm/tile_buildings2.gm1",
+     "start": 1060,
+     "source": "statueVariations[2] = 8; DAT_Building_Sprite_ID_Array_1[100] = 1053; picture gm/tile_buildings2.gm1 #1060 (data_dump.txt, setupBuildingData export 00420d20 lines 66-117)",
+     "name_en": "Statue 3",
+     "name_de": "Statue 3",
+     "name_source": "cr.tex group 8 entry 280 + variant number"
+    },
+    {
+     "n": 4,
+     "mapper": "M_MAPPER_STATUE4",
+     "mapper_value": 316,
+     "gm1": "gm/tile_buildings2.gm1",
+     "start": 1064,
+     "source": "statueVariations[3] = 12; DAT_Building_Sprite_ID_Array_1[100] = 1053; picture gm/tile_buildings2.gm1 #1064 (data_dump.txt, setupBuildingData export 00420d20 lines 66-117)",
+     "name_en": "Statue 4",
+     "name_de": "Statue 4",
+     "name_source": "cr.tex group 8 entry 280 + variant number"
+    },
+    {
+     "n": 5,
+     "mapper": "M_MAPPER_STATUE5",
+     "mapper_value": 317,
+     "gm1": "gm/tile_buildings2.gm1",
+     "start": 1068,
+     "source": "statueVariations[4] = 16; DAT_Building_Sprite_ID_Array_1[100] = 1053; picture gm/tile_buildings2.gm1 #1068 (data_dump.txt, setupBuildingData export 00420d20 lines 66-117)",
+     "name_en": "Statue 5",
+     "name_de": "Statue 5",
+     "name_source": "cr.tex group 8 entry 280 + variant number"
+    }
+   ]
+  },
+  "Shrine": {
+   "bt": 101,
+   "bt_name": "BT_SHRINE",
+   "aiv": 93,
+   "menu_mapper": "M_MAPPER_SHRINE1",
+   "liga_key": "Shrine",
+   "workers": [],
+   "worker_unit_type": 0,
+   "map_picture": {
+    "gm1": "gm/tile_buildings2.gm1",
+    "start": 1072,
+    "source": "variant 1 from the code: shrineVariations[0] = 0; DAT_Building_Sprite_ID_Array_1[101] = 1073; picture gm/tile_buildings2.gm1 #1072 (data_dump.txt, setupBuildingData export 00420d20 lines 66-117)"
+   },
+   "gfx": [],
+   "videos": [],
+   "goods": [],
+   "stage": "B: fear factor, update function and animation read from the code (03.12.2026)",
+   "note": "A good thing for the fear factor: it counts +1 (recomputeAllFearFactors @ 0040b260). How the level works, what it changes (popularity, work, combat) and this building's animation: in the block 'Fear factor' on this page.",
+   "blocks": [
+    "fear_factor"
+   ],
+   "variants": [
+    {
+     "n": 1,
+     "mapper": "M_MAPPER_SHRINE1",
+     "mapper_value": 318,
+     "gm1": "gm/tile_buildings2.gm1",
+     "start": 1072,
+     "source": "shrineVariations[0] = 0; DAT_Building_Sprite_ID_Array_1[101] = 1073; picture gm/tile_buildings2.gm1 #1072 (data_dump.txt, setupBuildingData export 00420d20 lines 66-117)",
+     "name_en": "Shrine 1",
+     "name_de": "Gebetsstelle 1",
+     "name_source": "cr.tex group 8 entry 281 + variant number"
+    },
+    {
+     "n": 2,
+     "mapper": "M_MAPPER_SHRINE2",
+     "mapper_value": 319,
+     "gm1": "gm/tile_buildings2.gm1",
+     "start": 1076,
+     "source": "shrineVariations[1] = 4; DAT_Building_Sprite_ID_Array_1[101] = 1073; picture gm/tile_buildings2.gm1 #1076 (data_dump.txt, setupBuildingData export 00420d20 lines 66-117)",
+     "name_en": "Shrine 2",
+     "name_de": "Gebetsstelle 2",
+     "name_source": "cr.tex group 8 entry 281 + variant number"
+    },
+    {
+     "n": 3,
+     "mapper": "M_MAPPER_SHRINE3",
+     "mapper_value": 320,
+     "gm1": "gm/tile_buildings2.gm1",
+     "start": 1105,
+     "source": "shrineVariations[2] = 33; DAT_Building_Sprite_ID_Array_1[101] = 1073; picture gm/tile_buildings2.gm1 #1105 (data_dump.txt, setupBuildingData export 00420d20 lines 66-117)",
+     "name_en": "Shrine 3",
+     "name_de": "Gebetsstelle 3",
+     "name_source": "cr.tex group 8 entry 281 + variant number"
+    },
+    {
+     "n": 4,
+     "mapper": "M_MAPPER_SHRINE4",
+     "mapper_value": 321,
+     "gm1": "gm/tile_buildings2.gm1",
+     "start": 1109,
+     "source": "shrineVariations[3] = 37; DAT_Building_Sprite_ID_Array_1[101] = 1073; picture gm/tile_buildings2.gm1 #1109 (data_dump.txt, setupBuildingData export 00420d20 lines 66-117)",
+     "name_en": "Shrine 4",
+     "name_de": "Gebetsstelle 4",
+     "name_source": "cr.tex group 8 entry 281 + variant number"
+    },
+    {
+     "n": 5,
+     "mapper": "M_MAPPER_SHRINE5",
+     "mapper_value": 322,
+     "gm1": "gm/tile_buildings2.gm1",
+     "start": 1149,
+     "source": "shrineVariations[4] = 77; DAT_Building_Sprite_ID_Array_1[101] = 1073; picture gm/tile_buildings2.gm1 #1149 (data_dump.txt, setupBuildingData export 00420d20 lines 66-117)",
+     "name_en": "Shrine 5",
+     "name_de": "Gebetsstelle 5",
+     "name_source": "cr.tex group 8 entry 281 + variant number"
+    }
+   ]
+  },
+  "Dancing bear": {
+   "bt": 103,
+   "bt_name": "BT_DANCINGBEAR",
+   "aiv": 91,
+   "menu_mapper": "M_MAPPER_DANCING_BEAR",
+   "liga_key": "Dancing bear",
+   "workers": [],
+   "worker_unit_type": 0,
+   "map_picture": {
+    "gm1": "gm/tile_buildings1.gm1",
+    "start": 72,
+    "source": "VillageStudio/lib/gebaeude_bilder.json 'sicher' 91: tile_buildings1#72"
+   },
+   "gfx": [],
+   "videos": [],
+   "goods": [],
+   "stage": "B: fear factor, update function and animation read from the code (03.12.2026)",
+   "note": "A good thing for the fear factor: it counts +1 (recomputeAllFearFactors @ 0040b260). How the level works, what it changes (popularity, work, combat) and this building's animation: in the block 'Fear factor' on this page.",
+   "blocks": [
+    "fear_factor"
+   ]
+  },
+  "Stocks": {
+   "bt": 63,
+   "bt_name": "BT_STOCKS",
+   "aiv": 102,
+   "menu_mapper": "M_MAPPER_STOCKS",
+   "liga_key": "Stocks",
+   "workers": [],
+   "worker_unit_type": 0,
+   "map_picture": {
+    "gm1": "gm/tile_buildings2.gm1",
+    "start": 755,
+    "source": "VillageStudio/lib/gebaeude_bilder.json 'sicher' 102: tile_buildings2#755"
+   },
+   "gfx": [],
+   "videos": [],
+   "goods": [],
+   "stage": "B: fear factor, update function and animation read from the code (03.12.2026)",
+   "note": "A bad thing for the fear factor: it counts -1 (recomputeAllFearFactors @ 0040b260). How the level works, what it changes (popularity, work, combat) and this building's animation: in the block 'Fear factor' on this page.",
+   "blocks": [
+    "fear_factor"
+   ]
+  },
+  "Gallows": {
+   "bt": 62,
+   "bt_name": "BT_GALLOWS",
+   "aiv": 100,
+   "menu_mapper": "M_MAPPER_GALLOWS",
+   "liga_key": "Gallows",
+   "workers": [],
+   "worker_unit_type": 0,
+   "map_picture": {
+    "gm1": "gm/tile_buildings2.gm1",
+    "start": 703,
+    "source": "VillageStudio/lib/gebaeude_bilder.json 'sicher' 100: tile_buildings2#703"
+   },
+   "gfx": [
+    "gfx/ST62_Gallows.tgx"
+   ],
+   "videos": [],
+   "goods": [],
+   "stage": "B: fear factor, update function and animation read from the code (03.12.2026)",
+   "note": "A bad thing for the fear factor: it counts -1 (recomputeAllFearFactors @ 0040b260). How the level works, what it changes (popularity, work, combat) and this building's animation: in the block 'Fear factor' on this page.",
+   "blocks": [
+    "fear_factor"
+   ]
+  },
+  "Cesspit": {
+   "bt": 91,
+   "bt_name": "BT_CESSPIT",
+   "aiv": 101,
+   "menu_mapper": "M_MAPPER_CESS_PIT1",
+   "liga_key": "Cesspit",
+   "workers": [],
+   "worker_unit_type": 0,
+   "map_picture": {
+    "gm1": "gm/tile_buildings2.gm1",
+    "start": 828,
+    "source": "variant 1 from the code: cesspitVariations[0] = 0; DAT_Building_Sprite_ID_Array_1[91] = 829; picture gm/tile_buildings2.gm1 #828 (data_dump.txt, setupBuildingData export 00420d20 lines 66-117)"
+   },
+   "gfx": [],
+   "videos": [],
+   "goods": [],
+   "stage": "B: fear factor, update function and animation read from the code (03.12.2026)",
+   "note": "A bad thing for the fear factor: it counts -1 (recomputeAllFearFactors @ 0040b260). How the level works, what it changes (popularity, work, combat) and this building's animation: in the block 'Fear factor' on this page.",
+   "blocks": [
+    "fear_factor"
+   ],
+   "variants": [
+    {
+     "n": 1,
+     "mapper": "M_MAPPER_CESS_PIT1",
+     "mapper_value": 301,
+     "gm1": "gm/tile_buildings2.gm1",
+     "start": 828,
+     "source": "cesspitVariations[0] = 0; DAT_Building_Sprite_ID_Array_1[91] = 829; picture gm/tile_buildings2.gm1 #828 (data_dump.txt, setupBuildingData export 00420d20 lines 66-117)",
+     "name_en": "Cesspit 1",
+     "name_de": "Senkgrube 1",
+     "name_source": "cr.tex group 8 entry 271 + variant number"
+    },
+    {
+     "n": 2,
+     "mapper": "M_MAPPER_CESS_PIT2",
+     "mapper_value": 302,
+     "gm1": "gm/tile_buildings2.gm1",
+     "start": 853,
+     "source": "cesspitVariations[1] = 25; DAT_Building_Sprite_ID_Array_1[91] = 829; picture gm/tile_buildings2.gm1 #853 (data_dump.txt, setupBuildingData export 00420d20 lines 66-117)",
+     "name_en": "Cesspit 2",
+     "name_de": "Senkgrube 2",
+     "name_source": "cr.tex group 8 entry 271 + variant number"
+    },
+    {
+     "n": 3,
+     "mapper": "M_MAPPER_CESS_PIT3",
+     "mapper_value": 303,
+     "gm1": "gm/tile_buildings2.gm1",
+     "start": 878,
+     "source": "cesspitVariations[2] = 50; DAT_Building_Sprite_ID_Array_1[91] = 829; picture gm/tile_buildings2.gm1 #878 (data_dump.txt, setupBuildingData export 00420d20 lines 66-117)",
+     "name_en": "Cesspit 3",
+     "name_de": "Senkgrube 3",
+     "name_source": "cr.tex group 8 entry 271 + variant number"
+    },
+    {
+     "n": 4,
+     "mapper": "M_MAPPER_CESS_PIT4",
+     "mapper_value": 304,
+     "gm1": "gm/tile_buildings2.gm1",
+     "start": 903,
+     "source": "cesspitVariations[3] = 75; DAT_Building_Sprite_ID_Array_1[91] = 829; picture gm/tile_buildings2.gm1 #903 (data_dump.txt, setupBuildingData export 00420d20 lines 66-117)",
+     "name_en": "Cesspit 4",
+     "name_de": "Senkgrube 4",
+     "name_source": "cr.tex group 8 entry 271 + variant number"
+    }
+   ]
+  },
+  "Burning stake": {
+   "bt": 92,
+   "bt_name": "BT_BURNINGSTAKE",
+   "aiv": 103,
+   "menu_mapper": "M_MAPPER_BURNING_STAKE",
+   "liga_key": "Burning stake",
+   "workers": [],
+   "worker_unit_type": 0,
+   "map_picture": {
+    "gm1": "gm/tile_buildings2.gm1",
+    "start": 928,
+    "source": "VillageStudio/lib/gebaeude_bilder.json 'sicher' 103: tile_buildings2#928"
+   },
+   "gfx": [],
+   "videos": [],
+   "goods": [],
+   "stage": "B: fear factor, update function and animation read from the code (03.12.2026)",
+   "note": "A bad thing for the fear factor: it counts -1 (recomputeAllFearFactors @ 0040b260). How the level works, what it changes (popularity, work, combat) and this building's animation: in the block 'Fear factor' on this page.",
+   "blocks": [
+    "fear_factor"
+   ]
+  },
+  "Gibbet": {
+   "bt": 93,
+   "bt_name": "BT_GIBBET",
+   "aiv": 106,
+   "menu_mapper": "M_MAPPER_GIBBET",
+   "liga_key": "Gibbet",
+   "workers": [],
+   "worker_unit_type": 0,
+   "map_picture": {
+    "gm1": "gm/tile_buildings2.gm1",
+    "start": 937,
+    "source": "VillageStudio/lib/gebaeude_bilder.json 'sicher' 106: tile_buildings2#937"
+   },
+   "gfx": [],
+   "videos": [],
+   "goods": [],
+   "stage": "B: fear factor, update function and animation read from the code (03.12.2026)",
+   "note": "A bad thing for the fear factor: it counts -1 (recomputeAllFearFactors @ 0040b260). How the level works, what it changes (popularity, work, combat) and this building's animation: in the block 'Fear factor' on this page.",
+   "blocks": [
+    "fear_factor"
+   ]
+  },
+  "Dungeon": {
+   "bt": 94,
+   "bt_name": "BT_DUNGEON",
+   "aiv": 104,
+   "menu_mapper": "M_MAPPER_DUNGEON",
+   "liga_key": "Dungeon",
+   "workers": [],
+   "worker_unit_type": 0,
+   "map_picture": {
+    "gm1": "gm/tile_buildings2.gm1",
+    "start": 941,
+    "source": "VillageStudio/lib/gebaeude_bilder.json 'sicher' 104: tile_buildings2#941"
+   },
+   "gfx": [],
+   "videos": [],
+   "goods": [],
+   "stage": "B: fear factor, update function and animation read from the code (03.12.2026)",
+   "note": "A bad thing for the fear factor: it counts -1 (recomputeAllFearFactors @ 0040b260). How the level works, what it changes (popularity, work, combat) and this building's animation: in the block 'Fear factor' on this page.",
+   "blocks": [
+    "fear_factor"
+   ]
+  },
+  "Stretching rack": {
+   "bt": 95,
+   "bt_name": "BT_STRETCHINGRACK",
+   "aiv": 105,
+   "menu_mapper": "M_MAPPER_RACK_STRETCHING",
+   "liga_key": "Stretching rack",
+   "workers": [],
+   "worker_unit_type": 0,
+   "map_picture": {
+    "gm1": "gm/tile_buildings2.gm1",
+    "start": 991,
+    "source": "VillageStudio/lib/gebaeude_bilder.json 'sicher' 105: tile_buildings2#991"
+   },
+   "gfx": [],
+   "videos": [],
+   "goods": [],
+   "stage": "B: fear factor, update function and animation read from the code (03.12.2026)",
+   "note": "A bad thing for the fear factor: it counts -1 (recomputeAllFearFactors @ 0040b260). How the level works, what it changes (popularity, work, combat) and this building's animation: in the block 'Fear factor' on this page.",
+   "blocks": [
+    "fear_factor"
+   ]
+  },
+  "Chopping block": {
+   "bt": 97,
+   "bt_name": "BT_CHOPPINGBLOCK",
+   "aiv": 107,
+   "menu_mapper": "M_MAPPER_CHOPPING_BLOCK",
+   "liga_key": "Chopping block",
+   "workers": [],
+   "worker_unit_type": 0,
+   "map_picture": {
+    "gm1": "gm/tile_buildings2.gm1",
+    "start": 1034,
+    "source": "VillageStudio/lib/gebaeude_bilder.json 'sicher' 107: tile_buildings2#1034"
+   },
+   "gfx": [],
+   "videos": [],
+   "goods": [],
+   "stage": "B: fear factor, update function and animation read from the code (03.12.2026)",
+   "note": "A bad thing for the fear factor: it counts -1 (recomputeAllFearFactors @ 0040b260). How the level works, what it changes (popularity, work, combat) and this building's animation: in the block 'Fear factor' on this page.",
+   "blocks": [
+    "fear_factor"
+   ]
+  },
+  "Dunking stool": {
+   "bt": 98,
+   "bt_name": "BT_DUNKINGSTOOL",
+   "aiv": 108,
+   "menu_mapper": "M_MAPPER_DUNKING_STOOL",
+   "liga_key": "Dunking stool",
+   "workers": [],
+   "worker_unit_type": 0,
+   "map_picture": {
+    "gm1": "gm/tile_buildings2.gm1",
+    "start": 1009,
+    "source": "VillageStudio/lib/gebaeude_bilder.json 'sicher' 108: tile_buildings2#1009"
+   },
+   "gfx": [],
+   "videos": [],
+   "goods": [],
+   "stage": "B: fear factor, update function and animation read from the code (03.12.2026)",
+   "note": "A bad thing for the fear factor: it counts -1 (recomputeAllFearFactors @ 0040b260). How the level works, what it changes (popularity, work, combat) and this building's animation: in the block 'Fear factor' on this page.",
+   "blocks": [
+    "fear_factor"
+   ]
   }
  },
  "order": [
@@ -966,6 +1576,20 @@
   "Mill",
   "Bakery",
   "Brewery",
-  "Inn"
+  "Inn",
+  "Maypole",
+  "Garden",
+  "Statue",
+  "Shrine",
+  "Dancing bear",
+  "Stocks",
+  "Gallows",
+  "Cesspit",
+  "Burning stake",
+  "Gibbet",
+  "Dungeon",
+  "Stretching rack",
+  "Chopping block",
+  "Dunking stool"
  ]
 }

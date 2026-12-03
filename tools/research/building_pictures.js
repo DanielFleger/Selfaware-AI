@@ -21,6 +21,16 @@ for (const [name, b] of Object.entries(spec)) {
     fs.writeFileSync(path.join(dir, f), pngRgba(pic.breite, pic.hoehe, pic.rgba));
     files.push({ file: slug + '/' + f, what: 'on the map', source: b.map_picture.gm1 + ' #' + b.map_picture.start, w: pic.breite, h: pic.hoehe });
   }
+  // every variant of a garden, statue, shrine, cesspit (tools/research/fear_variants.py, Daniel 03.12.2026 08:11)
+  for (const v of b.variants || []) {
+    const g = leseGm1(fs.readFileSync(path.join(game, v.gm1)));
+    const pic = ganzesGebaeude(g, v.start);
+    if (!pic) throw new Error(name + ' variant ' + v.n + ': no building at ' + v.gm1 + ' #' + v.start);
+    const f = 'variant_' + v.n + '.png';
+    fs.writeFileSync(path.join(dir, f), pngRgba(pic.breite, pic.hoehe, pic.rgba));
+    files.push({ file: slug + '/' + f, what: 'variant ' + v.n + ': ' + v.name_en, what_de: 'Fassung ' + v.n + ': ' + v.name_de,
+      source: v.gm1 + ' #' + v.start + ', ' + v.mapper + ' (' + v.name_source + ')', w: pic.breite, h: pic.hoehe });
+  }
   for (const t of [...(b.gfx || []), ...(b.worker_gfx || [])]) {
     const buf = fs.readFileSync(path.join(game, t));
     const w = buf.readUInt32LE(0), h = buf.readUInt32LE(4); // .tgx: width, height, then the TGX stream

@@ -10,6 +10,7 @@
   "building_type_name": "BT_WHEATFARM",
   "aiv_number": 73,
   "menu_mapper": "M_MAPPER_WHEATFARM",
+  "menu_mappers_also": [],
   "size_tiles": "9x9"
  },
  "cost": {
@@ -100,6 +101,7 @@
  ],
  "liga_delivery": [],
  "blocks": [],
+ "fear_liga": null,
  "store_rts": [],
  "stage": "B partly: worker states, animations and field growth from the code; lore read"
 }

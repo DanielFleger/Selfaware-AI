@@ -12,6 +12,7 @@
    "building_type_name": "BT_QUARRY",
    "aiv_number": 62,
    "menu_mapper": "M_MAPPER_QUARRY",
+   "menu_mappers_also": [],
    "size_tiles": "6x6"
   },
   "cost": {
@@ -110,6 +111,7 @@
   ],
   "liga_delivery": [],
   "blocks": [],
+  "fear_liga": null,
   "store_rts": [],
   "stage": "B: mason animations from UpdateQuarryMason; quarry production rule and building animation from UpdateQuarry; voice, panel texts, sounds read"
  },

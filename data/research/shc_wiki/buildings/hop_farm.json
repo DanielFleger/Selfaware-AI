@@ -10,6 +10,7 @@
   "building_type_name": "BT_HOPFARM",
   "aiv_number": 75,
   "menu_mapper": "M_MAPPER_HOPSFARM",
+  "menu_mappers_also": [],
   "size_tiles": "9x9"
  },
  "cost": {
@@ -100,6 +101,7 @@
  ],
  "liga_delivery": [],
  "blocks": [],
+ "fear_liga": null,
  "store_rts": [],
  "stage": "B partly: worker states, animations and hops growth from the code; lore read"
 }

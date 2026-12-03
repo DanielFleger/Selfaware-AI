@@ -12,6 +12,7 @@
    "building_type_name": "BT_BREWERY",
    "aiv_number": 78,
    "menu_mapper": "M_MAPPER_BREWER",
+   "menu_mappers_also": [],
    "size_tiles": "4x4"
   },
   "cost": {
@@ -109,6 +110,7 @@
   ],
   "liga_delivery": [],
   "blocks": [],
+  "fear_liga": null,
   "store_rts": [],
   "stage": "B partly: brewer states and animations from UpdateBrewer; the brewery animation and lore read"
  },
