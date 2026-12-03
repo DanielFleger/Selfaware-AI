@@ -399,3 +399,8 @@ Reading: every point shown right on the wiki page with code evidence; NOT changi
    pitch ditch, gatehouses, shrine; dancing bear = OPEN QUESTION (confirmed #72 is the parade ground's start picture by the code).
 8. Apple farm: 11 = build command size, 10 = farmland marker, 3 = house -> size note.
 9. German: 57 texts, 4 keep rules, 2 patterns in de.json.
+
+### 03.12.2026 18:45 Daniel: "Ja, #1080 zeigen" - 18:46: "es geht nicht darum was ich bestätigt habe sonder was richtig ist aus dem code"
+
+Dancing bear map picture = code start picture tile_buildings2 #1080 (map_picture_check.py CODE_FIRST); the earlier confirmed #72
+(= BT_PARADEGROUND3 start picture by the code) stays as comparison 'map_confirmed.png'. Browser 18:49: map.png 158x96 #1080.

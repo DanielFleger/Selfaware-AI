@@ -23,6 +23,9 @@ VS = os.path.join("..", "VillageStudio", "lib")
 SPEC = os.path.join("data", "research", "shc_wiki", "buildings_spec.json")
 # building type names from the spec's own records (bt -> bt_name), plus the parts written by built_along.py
 BT_NAMES = {}
+# the code decides the map picture, not an earlier confirmation (Daniel 03.12.2026 18:45 "Ja, #1080 zeigen", 18:46 "es geht nicht
+# darum was ich bestätigt habe sonder was richtig ist aus dem code"): these pages show the code's start picture as map picture
+CODE_FIRST = {"Dancing bear"}
 WORKSHOP_SHIFT = 4 * 8 * 4  # source: updateBuildingGraphicsLayer lines 253-255 (variation 8: size * 8 per step, size steps), size 4
 
 
@@ -93,7 +96,16 @@ def main(game):
             de = ("OFFENE FRAGE an Daniel: keine Regel von updateBuildingGraphicsLayer macht aus dem Startbild des Codes das "
                   "bestätigte - das bestätigte %s #%d ist laut Code das Startbild von %s" % (conf["gm1"], conf["start"], other.replace("type", "Typ").replace("no building type", "keinem Gebäudetyp")))
         s["map_check"] = {"code_gm1": code["gm1"], "code_start": code["start"], "active_start": act,
-                          "active_gm1": code["gm1"] if act is not None else None, "what": en, "what_de": de}
+                          "active_gm1": code["gm1"] if act is not None else None, "what": en, "what_de": de,
+                          "conf_gm1": conf["gm1"], "conf_start": conf["start"]}
+        if name in CODE_FIRST:
+            s["map_picture"] = dict(code, source=code["source"] + "; Daniel 03.12.2026: the code decides, not the earlier confirmation")
+            if name == "Dancing bear":
+                s["map_check"]["what"] = ("the earlier confirmed picture %s #%d (VillageStudio, 05.09.2026) is by the code the start "
+                                          "picture of %s; the map shows the dancing bear's own picture from the code" % (conf["gm1"], conf["start"], other))
+                s["map_check"]["what_de"] = ("das früher bestätigte Bild %s #%d (VillageStudio, 05.09.2026) ist laut Code das Startbild "
+                                             "von %s; die Karte zeigt das eigene Bild des Tanzbären aus dem Code" % (
+                                                 conf["gm1"], conf["start"], other.replace("type", "Typ")))
         out[name] = en[:60]
     io.open(SPEC + ".tmp", "w", encoding="utf-8").write(json.dumps(spec, ensure_ascii=False, indent=1))
     os.replace(SPEC + ".tmp", SPEC)

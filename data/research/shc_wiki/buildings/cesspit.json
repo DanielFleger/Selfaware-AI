@@ -90,6 +90,14 @@
    "h": 84
   },
   {
+   "file": "cesspit/map_confirmed.png",
+   "what": "earlier confirmed, not from the code: the confirmed map picture is cesspit variant 3 (cesspitVariations[2] = 50, setupBuildingData lines 78-82)",
+   "what_de": "früher bestätigt, nicht aus dem Code: das bestätigte Kartenbild ist Senkgruben-Fassung 3 (cesspitVariations[2] = 50, setupBuildingData Zeilen 78-82)",
+   "source": "gm/tile_buildings2.gm1 #878",
+   "w": 158,
+   "h": 84
+  },
+  {
    "file": "cesspit/variant_1.png",
    "what": "variant 1: Cesspit 1",
    "what_de": "Fassung 1: Senkgrube 1",

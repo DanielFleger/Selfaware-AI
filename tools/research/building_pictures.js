@@ -28,6 +28,7 @@ for (const [name, b] of Object.entries(spec)) {
     for (const [f, gm, start, en, de] of [
       ['map_code.png', c.code_gm1, c.code_start, 'code start picture: ' + c.what, 'Startbild des Codes: ' + c.what_de],
       ['map_active.png', c.active_gm1, c.active_start, 'in use (visuallyActiveSpriteIDOffsets)', 'in Betrieb (visuallyActiveSpriteIDOffsets)'],
+      ['map_confirmed.png', c.conf_gm1, c.conf_start, 'earlier confirmed, not from the code: ' + c.what, 'früher bestätigt, nicht aus dem Code: ' + c.what_de],
     ]) {
       if (start === null || start === undefined || (start === b.map_picture.start && gm === b.map_picture.gm1)) continue;
       const pic = ganzesGebaeude(leseGm1(fs.readFileSync(path.join(game, gm))), start);

@@ -85,17 +85,17 @@
   {
    "file": "dancing_bear/map.png",
    "what": "on the map",
-   "source": "gm/tile_buildings1.gm1 #72",
-   "w": 158,
-   "h": 143
-  },
-  {
-   "file": "dancing_bear/map_code.png",
-   "what": "code start picture: OPEN QUESTION for Daniel: no rule of updateBuildingGraphicsLayer turns the code's start picture into the confirmed one - the confirmed gm/tile_buildings1.gm1 #72 is by the code the start picture of type 57 (BT_PARADEGROUND3)",
-   "what_de": "Startbild des Codes: OFFENE FRAGE an Daniel: keine Regel von updateBuildingGraphicsLayer macht aus dem Startbild des Codes das bestätigte - das bestätigte gm/tile_buildings1.gm1 #72 ist laut Code das Startbild von Typ 57 (BT_PARADEGROUND3)",
    "source": "gm/tile_buildings2.gm1 #1080",
    "w": 158,
    "h": 96
+  },
+  {
+   "file": "dancing_bear/map_confirmed.png",
+   "what": "earlier confirmed, not from the code: the earlier confirmed picture gm/tile_buildings1.gm1 #72 (VillageStudio, 05.09.2026) is by the code the start picture of type 57 (BT_PARADEGROUND3); the map shows the dancing bear's own picture from the code",
+   "what_de": "früher bestätigt, nicht aus dem Code: das früher bestätigte Bild gm/tile_buildings1.gm1 #72 (VillageStudio, 05.09.2026) ist laut Code das Startbild von Typ 57 (BT_PARADEGROUND3); die Karte zeigt das eigene Bild des Tanzbären aus dem Code",
+   "source": "gm/tile_buildings1.gm1 #72",
+   "w": 158,
+   "h": 143
   }
  ],
  "anim_gm1": null,

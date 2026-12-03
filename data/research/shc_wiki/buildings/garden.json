@@ -93,6 +93,14 @@
    "h": 53
   },
   {
+   "file": "garden/map_confirmed.png",
+   "what": "earlier confirmed, not from the code: the confirmed map picture is garden variant 7 (gardenVariations[6] = 24, setupBuildingData lines 67-70)",
+   "what_de": "früher bestätigt, nicht aus dem Code: das bestätigte Kartenbild ist Garten-Fassung 7 (gardenVariations[6] = 24, setupBuildingData Zeilen 67-70)",
+   "source": "gm/tile_buildings1.gm1 #221",
+   "w": 94,
+   "h": 70
+  },
+  {
    "file": "garden/variant_1.png",
    "what": "variant 1: Shrub Garden",
    "what_de": "Fassung 1: Sträuchergarten",

@@ -162,7 +162,9 @@
     "active_start": 509,
     "active_gm1": "gm/tile_buildings2.gm1",
     "what": "the confirmed map picture is the building in use: visuallyActiveSpriteIDOffsets[26] = 510 (updateBuildingGraphicsLayer lines 216-231, 261-266); the code's start picture shows it idle",
-    "what_de": "das bestätigte Kartenbild zeigt das Gebäude in Betrieb: visuallyActiveSpriteIDOffsets[26] = 510 (updateBuildingGraphicsLayer Zeilen 216-231, 261-266); das Startbild des Codes zeigt es untätig"
+    "what_de": "das bestätigte Kartenbild zeigt das Gebäude in Betrieb: visuallyActiveSpriteIDOffsets[26] = 510 (updateBuildingGraphicsLayer Zeilen 216-231, 261-266); das Startbild des Codes zeigt es untätig",
+    "conf_gm1": "gm/tile_buildings2.gm1",
+    "conf_start": 509
    }
   },
   "Stockpile": {
@@ -624,7 +626,9 @@
     "active_start": 1296,
     "active_gm1": "gm/tile_workshops.gm1",
     "what": "the confirmed map picture (+128) shows the same workshop in another picture set (by eye: from the other side; the code does not say so) - 128 = 4 x 8 x 4 fits the variation-8 branch of updateBuildingGraphicsLayer (lines 253-270); which variation a placed workshop gets was not read. In use it draws visuallyActiveSpriteIDOffsets[13] = 1297 (roof off, worker visible)",
-    "what_de": "das bestätigte Kartenbild (+128) zeigt dieselbe Werkstatt in einem anderen Bildsatz (nach Augenschein von der anderen Seite; der Code sagt das nicht) - 128 = 4 x 8 x 4 passt zum Zweig Variante 8 von updateBuildingGraphicsLayer (Zeilen 253-270); welche Variante eine gesetzte Werkstatt bekommt, ist nicht gelesen. In Betrieb zeichnet sie visuallyActiveSpriteIDOffsets[13] = 1297 (Dach ab, Arbeiter sichtbar)"
+    "what_de": "das bestätigte Kartenbild (+128) zeigt dieselbe Werkstatt in einem anderen Bildsatz (nach Augenschein von der anderen Seite; der Code sagt das nicht) - 128 = 4 x 8 x 4 passt zum Zweig Variante 8 von updateBuildingGraphicsLayer (Zeilen 253-270); welche Variante eine gesetzte Werkstatt bekommt, ist nicht gelesen. In Betrieb zeichnet sie visuallyActiveSpriteIDOffsets[13] = 1297 (Dach ab, Arbeiter sichtbar)",
+    "conf_gm1": "gm/tile_workshops.gm1",
+    "conf_start": 1280
    }
   },
   "Armourer": {
@@ -657,7 +661,9 @@
     "active_start": 1584,
     "active_gm1": "gm/tile_workshops.gm1",
     "what": "the confirmed map picture (+128) shows the same workshop in another picture set (by eye: from the other side; the code does not say so) - 128 = 4 x 8 x 4 fits the variation-8 branch of updateBuildingGraphicsLayer (lines 253-270); which variation a placed workshop gets was not read. In use it draws visuallyActiveSpriteIDOffsets[15] = 1585 (roof off, worker visible)",
-    "what_de": "das bestätigte Kartenbild (+128) zeigt dieselbe Werkstatt in einem anderen Bildsatz (nach Augenschein von der anderen Seite; der Code sagt das nicht) - 128 = 4 x 8 x 4 passt zum Zweig Variante 8 von updateBuildingGraphicsLayer (Zeilen 253-270); welche Variante eine gesetzte Werkstatt bekommt, ist nicht gelesen. In Betrieb zeichnet sie visuallyActiveSpriteIDOffsets[15] = 1585 (Dach ab, Arbeiter sichtbar)"
+    "what_de": "das bestätigte Kartenbild (+128) zeigt dieselbe Werkstatt in einem anderen Bildsatz (nach Augenschein von der anderen Seite; der Code sagt das nicht) - 128 = 4 x 8 x 4 passt zum Zweig Variante 8 von updateBuildingGraphicsLayer (Zeilen 253-270); welche Variante eine gesetzte Werkstatt bekommt, ist nicht gelesen. In Betrieb zeichnet sie visuallyActiveSpriteIDOffsets[15] = 1585 (Dach ab, Arbeiter sichtbar)",
+    "conf_gm1": "gm/tile_workshops.gm1",
+    "conf_start": 1568
    }
   },
   "Tanner": {
@@ -690,7 +696,9 @@
     "active_start": 1872,
     "active_gm1": "gm/tile_workshops.gm1",
     "what": "the confirmed map picture (+128) shows the same workshop in another picture set (by eye: from the other side; the code does not say so) - 128 = 4 x 8 x 4 fits the variation-8 branch of updateBuildingGraphicsLayer (lines 253-270); which variation a placed workshop gets was not read. In use it draws visuallyActiveSpriteIDOffsets[16] = 1873 (roof off, worker visible)",
-    "what_de": "das bestätigte Kartenbild (+128) zeigt dieselbe Werkstatt in einem anderen Bildsatz (nach Augenschein von der anderen Seite; der Code sagt das nicht) - 128 = 4 x 8 x 4 passt zum Zweig Variante 8 von updateBuildingGraphicsLayer (Zeilen 253-270); welche Variante eine gesetzte Werkstatt bekommt, ist nicht gelesen. In Betrieb zeichnet sie visuallyActiveSpriteIDOffsets[16] = 1873 (Dach ab, Arbeiter sichtbar)"
+    "what_de": "das bestätigte Kartenbild (+128) zeigt dieselbe Werkstatt in einem anderen Bildsatz (nach Augenschein von der anderen Seite; der Code sagt das nicht) - 128 = 4 x 8 x 4 passt zum Zweig Variante 8 von updateBuildingGraphicsLayer (Zeilen 253-270); welche Variante eine gesetzte Werkstatt bekommt, ist nicht gelesen. In Betrieb zeichnet sie visuallyActiveSpriteIDOffsets[16] = 1873 (Dach ab, Arbeiter sichtbar)",
+    "conf_gm1": "gm/tile_workshops.gm1",
+    "conf_start": 1856
    }
   },
   "Fletcher": {
@@ -723,7 +731,9 @@
     "active_start": 144,
     "active_gm1": "gm/tile_workshops.gm1",
     "what": "the confirmed map picture (+128) shows the same workshop in another picture set (by eye: from the other side; the code does not say so) - 128 = 4 x 8 x 4 fits the variation-8 branch of updateBuildingGraphicsLayer (lines 253-270); which variation a placed workshop gets was not read. In use it draws visuallyActiveSpriteIDOffsets[12] = 145 (roof off, worker visible)",
-    "what_de": "das bestätigte Kartenbild (+128) zeigt dieselbe Werkstatt in einem anderen Bildsatz (nach Augenschein von der anderen Seite; der Code sagt das nicht) - 128 = 4 x 8 x 4 passt zum Zweig Variante 8 von updateBuildingGraphicsLayer (Zeilen 253-270); welche Variante eine gesetzte Werkstatt bekommt, ist nicht gelesen. In Betrieb zeichnet sie visuallyActiveSpriteIDOffsets[12] = 145 (Dach ab, Arbeiter sichtbar)"
+    "what_de": "das bestätigte Kartenbild (+128) zeigt dieselbe Werkstatt in einem anderen Bildsatz (nach Augenschein von der anderen Seite; der Code sagt das nicht) - 128 = 4 x 8 x 4 passt zum Zweig Variante 8 von updateBuildingGraphicsLayer (Zeilen 253-270); welche Variante eine gesetzte Werkstatt bekommt, ist nicht gelesen. In Betrieb zeichnet sie visuallyActiveSpriteIDOffsets[12] = 145 (Dach ab, Arbeiter sichtbar)",
+    "conf_gm1": "gm/tile_workshops.gm1",
+    "conf_start": 128
    }
   },
   "Poleturner": {
@@ -756,7 +766,9 @@
     "active_start": 720,
     "active_gm1": "gm/tile_workshops.gm1",
     "what": "the confirmed map picture (+128) shows the same workshop in another picture set (by eye: from the other side; the code does not say so) - 128 = 4 x 8 x 4 fits the variation-8 branch of updateBuildingGraphicsLayer (lines 253-270); which variation a placed workshop gets was not read. In use it draws visuallyActiveSpriteIDOffsets[14] = 721 (roof off, worker visible)",
-    "what_de": "das bestätigte Kartenbild (+128) zeigt dieselbe Werkstatt in einem anderen Bildsatz (nach Augenschein von der anderen Seite; der Code sagt das nicht) - 128 = 4 x 8 x 4 passt zum Zweig Variante 8 von updateBuildingGraphicsLayer (Zeilen 253-270); welche Variante eine gesetzte Werkstatt bekommt, ist nicht gelesen. In Betrieb zeichnet sie visuallyActiveSpriteIDOffsets[14] = 721 (Dach ab, Arbeiter sichtbar)"
+    "what_de": "das bestätigte Kartenbild (+128) zeigt dieselbe Werkstatt in einem anderen Bildsatz (nach Augenschein von der anderen Seite; der Code sagt das nicht) - 128 = 4 x 8 x 4 passt zum Zweig Variante 8 von updateBuildingGraphicsLayer (Zeilen 253-270); welche Variante eine gesetzte Werkstatt bekommt, ist nicht gelesen. In Betrieb zeichnet sie visuallyActiveSpriteIDOffsets[14] = 721 (Dach ab, Arbeiter sichtbar)",
+    "conf_gm1": "gm/tile_workshops.gm1",
+    "conf_start": 704
    }
   },
   "Granary": {
@@ -941,7 +953,9 @@
     "active_start": 432,
     "active_gm1": "gm/tile_workshops.gm1",
     "what": "the confirmed map picture (+128) shows the same workshop in another picture set (by eye: from the other side; the code does not say so) - 128 = 4 x 8 x 4 fits the variation-8 branch of updateBuildingGraphicsLayer (lines 253-270); which variation a placed workshop gets was not read. In use it draws visuallyActiveSpriteIDOffsets[17] = 433 (roof off, worker visible)",
-    "what_de": "das bestätigte Kartenbild (+128) zeigt dieselbe Werkstatt in einem anderen Bildsatz (nach Augenschein von der anderen Seite; der Code sagt das nicht) - 128 = 4 x 8 x 4 passt zum Zweig Variante 8 von updateBuildingGraphicsLayer (Zeilen 253-270); welche Variante eine gesetzte Werkstatt bekommt, ist nicht gelesen. In Betrieb zeichnet sie visuallyActiveSpriteIDOffsets[17] = 433 (Dach ab, Arbeiter sichtbar)"
+    "what_de": "das bestätigte Kartenbild (+128) zeigt dieselbe Werkstatt in einem anderen Bildsatz (nach Augenschein von der anderen Seite; der Code sagt das nicht) - 128 = 4 x 8 x 4 passt zum Zweig Variante 8 von updateBuildingGraphicsLayer (Zeilen 253-270); welche Variante eine gesetzte Werkstatt bekommt, ist nicht gelesen. In Betrieb zeichnet sie visuallyActiveSpriteIDOffsets[17] = 433 (Dach ab, Arbeiter sichtbar)",
+    "conf_gm1": "gm/tile_workshops.gm1",
+    "conf_start": 416
    }
   },
   "Brewery": {
@@ -972,7 +986,9 @@
     "active_start": 1008,
     "active_gm1": "gm/tile_workshops.gm1",
     "what": "the confirmed map picture (+128) shows the same workshop in another picture set (by eye: from the other side; the code does not say so) - 128 = 4 x 8 x 4 fits the variation-8 branch of updateBuildingGraphicsLayer (lines 253-270); which variation a placed workshop gets was not read. In use it draws visuallyActiveSpriteIDOffsets[18] = 1009 (roof off, worker visible)",
-    "what_de": "das bestätigte Kartenbild (+128) zeigt dieselbe Werkstatt in einem anderen Bildsatz (nach Augenschein von der anderen Seite; der Code sagt das nicht) - 128 = 4 x 8 x 4 passt zum Zweig Variante 8 von updateBuildingGraphicsLayer (Zeilen 253-270); welche Variante eine gesetzte Werkstatt bekommt, ist nicht gelesen. In Betrieb zeichnet sie visuallyActiveSpriteIDOffsets[18] = 1009 (Dach ab, Arbeiter sichtbar)"
+    "what_de": "das bestätigte Kartenbild (+128) zeigt dieselbe Werkstatt in einem anderen Bildsatz (nach Augenschein von der anderen Seite; der Code sagt das nicht) - 128 = 4 x 8 x 4 passt zum Zweig Variante 8 von updateBuildingGraphicsLayer (Zeilen 253-270); welche Variante eine gesetzte Werkstatt bekommt, ist nicht gelesen. In Betrieb zeichnet sie visuallyActiveSpriteIDOffsets[18] = 1009 (Dach ab, Arbeiter sichtbar)",
+    "conf_gm1": "gm/tile_workshops.gm1",
+    "conf_start": 992
    }
   },
   "Inn": {
@@ -1189,7 +1205,9 @@
     "active_start": null,
     "active_gm1": null,
     "what": "the confirmed map picture is garden variant 7 (gardenVariations[6] = 24, setupBuildingData lines 67-70)",
-    "what_de": "das bestätigte Kartenbild ist Garten-Fassung 7 (gardenVariations[6] = 24, setupBuildingData Zeilen 67-70)"
+    "what_de": "das bestätigte Kartenbild ist Garten-Fassung 7 (gardenVariations[6] = 24, setupBuildingData Zeilen 67-70)",
+    "conf_gm1": "gm/tile_buildings1.gm1",
+    "conf_start": 221
    }
   },
   "Statue": {
@@ -1355,7 +1373,9 @@
     "active_start": null,
     "active_gm1": null,
     "what": "the confirmed picture #1056 is statue variant 2 by the code (statueVariations, getSpriteID @ 00409f50); the page uses the code's shrine #1072",
-    "what_de": "das bestätigte Bild #1056 ist laut Code Statuen-Fassung 2 (statueVariations, getSpriteID @ 00409f50); die Seite nimmt den Schrein des Codes #1072"
+    "what_de": "das bestätigte Bild #1056 ist laut Code Statuen-Fassung 2 (statueVariations, getSpriteID @ 00409f50); die Seite nimmt den Schrein des Codes #1072",
+    "conf_gm1": "gm/tile_buildings2.gm1",
+    "conf_start": 1056
    }
   },
   "Dancing bear": {
@@ -1367,9 +1387,9 @@
    "workers": [],
    "worker_unit_type": 0,
    "map_picture": {
-    "gm1": "gm/tile_buildings1.gm1",
-    "start": 72,
-    "source": "VillageStudio/lib/gebaeude_bilder.json 'sicher' 91: tile_buildings1#72"
+    "gm1": "gm/tile_buildings2.gm1",
+    "start": 1080,
+    "source": "code: DAT_Building_Sprite_ID_Array_1[103] = 1081 on sheet 7 (tile_buildings2), setupBuildingData export 00420d20 lines 111-117; Daniel 03.12.2026: the code decides, not the earlier confirmation"
    },
    "gfx": [],
    "videos": [],
@@ -1384,8 +1404,10 @@
     "code_start": 1080,
     "active_start": null,
     "active_gm1": null,
-    "what": "OPEN QUESTION for Daniel: no rule of updateBuildingGraphicsLayer turns the code's start picture into the confirmed one - the confirmed gm/tile_buildings1.gm1 #72 is by the code the start picture of type 57 (BT_PARADEGROUND3)",
-    "what_de": "OFFENE FRAGE an Daniel: keine Regel von updateBuildingGraphicsLayer macht aus dem Startbild des Codes das bestätigte - das bestätigte gm/tile_buildings1.gm1 #72 ist laut Code das Startbild von Typ 57 (BT_PARADEGROUND3)"
+    "what": "the earlier confirmed picture gm/tile_buildings1.gm1 #72 (VillageStudio, 05.09.2026) is by the code the start picture of type 57 (BT_PARADEGROUND3); the map shows the dancing bear's own picture from the code",
+    "what_de": "das früher bestätigte Bild gm/tile_buildings1.gm1 #72 (VillageStudio, 05.09.2026) ist laut Code das Startbild von Typ 57 (BT_PARADEGROUND3); die Karte zeigt das eigene Bild des Tanzbären aus dem Code",
+    "conf_gm1": "gm/tile_buildings1.gm1",
+    "conf_start": 72
    }
   },
   "Stocks": {
@@ -1439,7 +1461,9 @@
     "active_start": 703,
     "active_gm1": "gm/tile_buildings2.gm1",
     "what": "the confirmed map picture is the building in use: visuallyActiveSpriteIDOffsets[62] = 704 (updateBuildingGraphicsLayer lines 216-231, 261-266); the code's start picture shows it idle",
-    "what_de": "das bestätigte Kartenbild zeigt das Gebäude in Betrieb: visuallyActiveSpriteIDOffsets[62] = 704 (updateBuildingGraphicsLayer Zeilen 216-231, 261-266); das Startbild des Codes zeigt es untätig"
+    "what_de": "das bestätigte Kartenbild zeigt das Gebäude in Betrieb: visuallyActiveSpriteIDOffsets[62] = 704 (updateBuildingGraphicsLayer Zeilen 216-231, 261-266); das Startbild des Codes zeigt es untätig",
+    "conf_gm1": "gm/tile_buildings2.gm1",
+    "conf_start": 703
    }
   },
   "Cesspit": {
@@ -1515,7 +1539,9 @@
     "active_start": null,
     "active_gm1": null,
     "what": "the confirmed map picture is cesspit variant 3 (cesspitVariations[2] = 50, setupBuildingData lines 78-82)",
-    "what_de": "das bestätigte Kartenbild ist Senkgruben-Fassung 3 (cesspitVariations[2] = 50, setupBuildingData Zeilen 78-82)"
+    "what_de": "das bestätigte Kartenbild ist Senkgruben-Fassung 3 (cesspitVariations[2] = 50, setupBuildingData Zeilen 78-82)",
+    "conf_gm1": "gm/tile_buildings2.gm1",
+    "conf_start": 878
    }
   },
   "Burning stake": {
@@ -1589,7 +1615,9 @@
     "active_start": 941,
     "active_gm1": "gm/tile_buildings2.gm1",
     "what": "the confirmed map picture is the building in use: visuallyActiveSpriteIDOffsets[94] = 942 (updateBuildingGraphicsLayer lines 216-231, 261-266); the code's start picture shows it idle",
-    "what_de": "das bestätigte Kartenbild zeigt das Gebäude in Betrieb: visuallyActiveSpriteIDOffsets[94] = 942 (updateBuildingGraphicsLayer Zeilen 216-231, 261-266); das Startbild des Codes zeigt es untätig"
+    "what_de": "das bestätigte Kartenbild zeigt das Gebäude in Betrieb: visuallyActiveSpriteIDOffsets[94] = 942 (updateBuildingGraphicsLayer Zeilen 216-231, 261-266); das Startbild des Codes zeigt es untätig",
+    "conf_gm1": "gm/tile_buildings2.gm1",
+    "conf_start": 941
    }
   },
   "Stretching rack": {
@@ -1969,7 +1997,9 @@
     "active_start": null,
     "active_gm1": null,
     "what": "the ditch has 8 pictures (pitch_ditches #0-#7); the code starts at #0, Daniel chose #3 on 05.09.2026 (VillageStudio)",
-    "what_de": "der Graben hat 8 Bilder (pitch_ditches #0-#7); der Code beginnt bei #0, Daniel hat am 05.09.2026 #3 gewählt (VillageStudio)"
+    "what_de": "der Graben hat 8 Bilder (pitch_ditches #0-#7); der Code beginnt bei #0, Daniel hat am 05.09.2026 #3 gewählt (VillageStudio)",
+    "conf_gm1": "gm/pitch_ditches.gm1",
+    "conf_start": 3
    }
   },
   "Caged war dogs": {
@@ -2021,7 +2051,9 @@
     "active_start": null,
     "active_gm1": null,
     "what": "a gatehouse draws one of its own picture sets per passage direction and gate state (gfxOffset2 / gfxOffset3 / gfxOffset, updateBuildingGraphicsLayer lines 134-162); the table's start picture is #369, the confirmed one (#394) is the north-south passage Daniel corrected on 05.09.2026; which state each set shows was not read",
-    "what_de": "ein Torhaus zeichnet je Durchfahrtsrichtung und Torzustand eigene Bildsätze (gfxOffset2 / gfxOffset3 / gfxOffset, updateBuildingGraphicsLayer Zeilen 134-162); das Startbild der Tabelle ist #369, das bestätigte (#394) ist die Nord-Süd-Durchfahrt, die Daniel am 05.09.2026 berichtigt hat; welchen Zustand jeder Satz zeigt, ist nicht gelesen"
+    "what_de": "ein Torhaus zeichnet je Durchfahrtsrichtung und Torzustand eigene Bildsätze (gfxOffset2 / gfxOffset3 / gfxOffset, updateBuildingGraphicsLayer Zeilen 134-162); das Startbild der Tabelle ist #369, das bestätigte (#394) ist die Nord-Süd-Durchfahrt, die Daniel am 05.09.2026 berichtigt hat; welchen Zustand jeder Satz zeigt, ist nicht gelesen",
+    "conf_gm1": "gm/tile_castle.gm1",
+    "conf_start": 394
    }
   },
   "Large stone gatehouse": {
@@ -2053,7 +2085,9 @@
     "active_start": null,
     "active_gm1": null,
     "what": "a gatehouse draws one of its own picture sets per passage direction and gate state (gfxOffset2 / gfxOffset3 / gfxOffset, updateBuildingGraphicsLayer lines 134-162); the table's start picture is #419, the confirmed one (#468) is the north-south passage Daniel corrected on 05.09.2026; which state each set shows was not read",
-    "what_de": "ein Torhaus zeichnet je Durchfahrtsrichtung und Torzustand eigene Bildsätze (gfxOffset2 / gfxOffset3 / gfxOffset, updateBuildingGraphicsLayer Zeilen 134-162); das Startbild der Tabelle ist #419, das bestätigte (#468) ist die Nord-Süd-Durchfahrt, die Daniel am 05.09.2026 berichtigt hat; welchen Zustand jeder Satz zeigt, ist nicht gelesen"
+    "what_de": "ein Torhaus zeichnet je Durchfahrtsrichtung und Torzustand eigene Bildsätze (gfxOffset2 / gfxOffset3 / gfxOffset, updateBuildingGraphicsLayer Zeilen 134-162); das Startbild der Tabelle ist #419, das bestätigte (#468) ist die Nord-Süd-Durchfahrt, die Daniel am 05.09.2026 berichtigt hat; welchen Zustand jeder Satz zeigt, ist nicht gelesen",
+    "conf_gm1": "gm/tile_castle.gm1",
+    "conf_start": 468
    }
   },
   "Manor house": {

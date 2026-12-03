@@ -92,6 +92,14 @@
     "h": 65
    },
    {
+    "file": "shrine/map_confirmed.png",
+    "what": "earlier confirmed, not from the code: the confirmed picture #1056 is statue variant 2 by the code (statueVariations, getSpriteID @ 00409f50); the page uses the code's shrine #1072",
+    "what_de": "früher bestätigt, nicht aus dem Code: das bestätigte Bild #1056 ist laut Code Statuen-Fassung 2 (statueVariations, getSpriteID @ 00409f50); die Seite nimmt den Schrein des Codes #1072",
+    "source": "gm/tile_buildings2.gm1 #1056",
+    "w": 62,
+    "h": 86
+   },
+   {
     "file": "shrine/variant_1.png",
     "what": "variant 1: Shrine 1",
     "what_de": "Fassung 1: Gebetsstelle 1",
