@@ -301,3 +301,20 @@ Steps:
 Not touched: game, Liga install, VillageStudio (read only), the Kern.
 Risks: menu text ids above 0x100 are not in cr.tex group 8 (names from the Liga file instead); chopping block draws via field20_0x38 +
 displayOwnerFlag, not renderAnimation (own render case BT_CHOPPINGBLOCK, decompiled_render.c:1624-1633).
+- 03.12.2026 08:27 fear-factor round committed (02aa1a46): 14 buildings, 26 variants (fear_variants.py), menu names via
+  DAT_TextMessageLookupTable (text_lookup_read.py), checker pruefer_2026-12-03_wiki_angstfaktor.md fixed.
+
+## Castle buildings (Daniel 03.12.2026 08:07: "du kannst als nächstes komplett castle buildings machen")
+Menu groups 10, 11, 12, 13, 14, 18, 19. 22 buttons are buildings with a type (update function read from the exe table):
+armory 11, barracks 9, mercenary post 8, towers 74-78, drawbridge 49, killing pit 67, pitch ditch 68 (DoNothing), dog cage 99,
+small gatehouse 46 (buttons 1A/1B), large gatehouse 45 (2A/2B), keeps 40/41/42, outposts 106/107 (one function: guard archers +
+attack waves from table field413_0xa04c), stables 35, engineer's guild 24 (UpdateBuildingShared2), tunneler's guild 25, oil smelter 28.
+Not buildings (no type): walls, crenels, stairs, low wall, moat / no moat, brazier, mangonel, ballista - one note in the group.
+Dump: data/research/worker_states/decompiled_castle.c (21 functions).
+Steps: A) economy_buildings.json + building_spec_auto.py + full build (names = game names via the lookup table, liga_key = liga_ai.json
+key); check 22 sections, buttons jump. B) per building a stage-B note / block from its update function (+ recruit / panel code where it
+decides what the building does), animations where the function sets renderAnimation. C) checker, sheet, commit.
+- 03.12.2026 08:5x castle round done: 23 buildings (A + B), mapper_bt_read.py (button -> type and size from the exe), code map
+  pictures where VillageStudio has none, castle_notes.py / fear_notes.py moved into tools/research. Checker
+  (pruefer_2026-12-03_wiki_burg.md, written by me from its answer): 5 red, 8 yellow, 4 grey fixed. STILL OPEN: towers 1-5, oil
+  smelter, drawbridge not read line by line; walls, moat, brazier, mangonel, ballista have no page (no building type).

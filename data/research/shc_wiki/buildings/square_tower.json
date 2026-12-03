@@ -1,0 +1,101 @@
+{
+ "name": "Square Tower",
+ "_sources": {
+  "exe": "data/research/worker_states/data_dump.txt (DAT_BuildingDefinedData, DAT_UnitPropertiesDefinedData)",
+  "liga": "Stronghold Crusader Extreme Team-Liga/ucp/plugins/Mod-KI-Team-Liga-2.0.2/resources/balance/liga_ai.json",
+  "villagestudio": "VillageStudio/lib/gebaeude.json"
+ },
+ "code": {
+  "building_type": 77,
+  "building_type_name": "BT_TOWER4",
+  "aiv_number": 33,
+  "menu_mapper": "M_MAPPER_TOWER4",
+  "menu_mappers_also": [],
+  "size_tiles": "6x6",
+  "size_source": "VillageStudio/lib/gebaeude.json",
+  "size_code": 6
+ },
+ "cost": {
+  "order": [
+   "wood",
+   "stone",
+   "iron",
+   "pitch",
+   "gold"
+  ],
+  "game": [
+   0,
+   35,
+   0,
+   0,
+   0
+  ],
+  "liga": [
+   0,
+   35,
+   0,
+   0,
+   0
+  ],
+  "source": "DAT_BUILDING_COST[77] (exe); liga_ai.json buildings['Tower four'].cost"
+ },
+ "health": {
+  "has_health": true,
+  "game": 1600,
+  "liga": 2500,
+  "source": "DAT_BuildingTypeHasHealth / DAT_BUILDING_HP[77] (exe); liga_ai.json health"
+ },
+ "population_provided": {
+  "game": 0,
+  "source": "DAT_BUILDING_NumberOfPopulationProvided[77]"
+ },
+ "employees": {
+  "game": 0,
+  "source": "DAT_EmployeeCountPerBuildingType[77] (exe, data_dump.txt:15); processBuildingIDsNeedPeasantsQueue 0x0040F9D0 (spiel_051.txt:1069-1160): 1 = one worker, quarry 3 masons, iron mine miner + iron fetcher, mill and water pot 3"
+ },
+ "workers": {
+  "unit_type": 0,
+  "names": [],
+  "unit_hp_game": null,
+  "unit_liga": {},
+  "source": "DAT_WorkerTypeForBuildingType[77], DAT_BASE_HP[0] (exe); liga_ai.json units"
+ },
+ "goods": [],
+ "menu_button": {
+  "menu_record": "0x005F6D68",
+  "mapper": 113,
+  "mapper_name": "M_MAPPER_TOWER4",
+  "position": {
+   "x": 338,
+   "y": 484,
+   "uc_slot": 20,
+   "uc_label": "UC_TOWER_D"
+  },
+  "gdi": 64,
+  "picture": {
+   "gm1": "gm/icons_placeholders.gm1",
+   "picture_1based": 65,
+   "index": 64,
+   "extra_states": 1
+  },
+  "text_id": "0x10018",
+  "tab_group": "11"
+ },
+ "pictures": [
+  {
+   "file": "square_tower/map.png",
+   "what": "on the map",
+   "source": "gm/tile_castle.gm1 #135",
+   "w": 190,
+   "h": 301
+  }
+ ],
+ "anim_gm1": null,
+ "note": "Code: decompiled_castle.c (C:). UpdateTower4 @ 0041eda0 (C:2220-2376): dumped, not read line by line yet.",
+ "production": [],
+ "liga_delivery": [],
+ "blocks": [],
+ "fear_liga": null,
+ "store_rts": [],
+ "stage": "B partly: update function dumped, not all read (03.12.2026)"
+}

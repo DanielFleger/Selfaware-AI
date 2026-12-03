@@ -23,6 +23,10 @@ import re
 import sys
 
 D = os.path.join("data", "research")
+# the code export's types (engine-knowledge, Daniel's Work folder)
+TYPES = os.path.join(os.path.expanduser("~"), "Desktop", "Work", "engine-knowledge", "exports", "reference", "types.json")
+GM_NAME_TABLE = 7749696 - 17 * 1000  # source: exe_data.json graphics_by_worker (1000-byte records, body_peasant = id 17 at file offset 7749696)
+GM_NAME_SIZE = 1000  # source: exe_data.json graphics_by_worker (1000-byte records)
 VS = os.path.join("..", "VillageStudio", "lib")
 
 
@@ -46,6 +50,22 @@ def map_picture(aiv, pics):
                 % (section, aiv, e["bild"]),
             }
     return None
+
+
+def code_picture(bt, sprite, sheet, game):
+    """The building's picture as setupBuildingData sets it: DAT_Building_Sprite_ID_Array_1[type] (+ variation 0) on sheet
+    DAT_Building_SpriteSheet_ID_Array_1[type] (export 00420d20 lines 111-117; gfx numbers count from 1). Used only where VillageStudio has
+    no confirmed picture (checker 03.12.2026: the code formula matches 44 of 62 confirmed ones exactly; the 7 workshops are +128 off, the other 11 by
+    their own amounts - what those pictures are was not checked)."""
+    exe = open(os.path.join(game, "Stronghold Crusader.exe"), "rb").read()
+    name_at = GM_NAME_TABLE + sheet[bt] * GM_NAME_SIZE
+    gm = exe[name_at : exe.index(b"\x00", name_at)].decode("latin1")
+    return {
+        "gm1": "gm/%s.gm1" % gm,
+        "start": sprite[bt] - 1,
+        "source": "code: DAT_Building_Sprite_ID_Array_1[%d] = %d on sheet %d (%s), setupBuildingData export 00420d20 lines 111-117"
+        % (bt, sprite[bt], sheet[bt], gm),
+    }
 
 
 def by_bt(game, folder, ext, bt):
@@ -73,11 +93,19 @@ def main(game):
     spec_path = os.path.join(D, "shc_wiki", "buildings_spec.json")
     spec = json.load(io.open(spec_path, encoding="utf-8"))
     worker_type = dump_table("DAT_WorkerTypeForBuildingType")
+    sprite = dump_table("DAT_Building_Sprite_ID_Array_1")
+    sheet = dump_table("DAT_Building_SpriteSheet_ID_Array_1")
     by_type = {}
     for k, w in workers.items():
         if w.get("type") is not None:
             by_type.setdefault(int(w["type"]), []).append(k)
     mapper_bt = {v["mapper_name"]: int(k) for k, v in bts.items() if v.get("mapper_name")}
+    by_mapper = json.load(io.open(os.path.join(D, "shc_wiki", "mapper_types.json"), encoding="utf-8"))["by_mapper"]
+    # building type names of the code (types.json BuildingType) for buildings VillageStudio does not list (keeps 1 and 3, outposts)
+    bt_names = {}
+    for x in json.load(io.open(TYPES, encoding="utf-8")) if os.path.exists(TYPES) else []:
+        if isinstance(x, dict) and x.get("path", "").endswith("/BuildingType"):
+            bt_names = {int(v): n for n, v in re.findall(r"(BT_\w+): (\d+)", x["definition"])}
     added, kept = [], []
     order = []
     for e in eco:
@@ -88,14 +116,11 @@ def main(game):
         aiv, v = next(
             ((a, x) for a, x in gb.items() if x.get("mapperName") == e["mapper"]), (None, None)
         )
+        # button -> building type as the game converts it (convertCommandBuildingTypeToBuildingType @ 00409370, mapper_bt_read.py);
+        # it also knows the variant buttons (gatehouse 1A/1B, garden 7) that the other direction names only once (03.12.2026)
         bt = mapper_bt.get(e["mapper"])
-        if bt is None and v:
-            # the exe switch names one mapper per building type (gardens: GARDEN1, statues: STATUE5); a variant button of the same
-            # family takes VillageStudio's runtime type, accepted only when the switch's mapper is of the same family (03.12.2026)
-            fam = lambda m: m.rstrip("0123456789")
-            cand = v.get("laufzeit")
-            if cand is not None and fam(bts.get(str(cand), {}).get("mapper_name", "")) == fam(e["mapper"]):
-                bt = cand
+        if bt is None:
+            bt = (by_mapper.get(e["mapper"]) or {}).get("bt")
         if bt is None:
             raise SystemExit("%s: mapper %s not in building_types.json" % (e["name"], e["mapper"]))
         if v and v.get("laufzeit") != bt:
@@ -109,14 +134,14 @@ def main(game):
         gfx = by_bt(game, "gfx", "tgx", bt)
         rec = {
             "bt": bt,
-            "bt_name": v.get("laufzeitName") if v else None,
+            "bt_name": (v.get("laufzeitName") if v else None) or bt_names.get(bt),
             "aiv": int(aiv) if aiv else None,
             "menu_mapper": e["mapper"],
             "menu_mappers_also": e.get("menu_mappers_also", []),
             "liga_key": e["liga_key"],
             "workers": names,
             "worker_unit_type": wt,
-            "map_picture": map_picture(aiv, pics) if aiv else None,
+            "map_picture": (map_picture(aiv, pics) if aiv else None) or code_picture(bt, sprite, sheet, game),
             "gfx": gfx,
             "videos": by_bt(game, "binks", "bik", bt),
             "goods": [],

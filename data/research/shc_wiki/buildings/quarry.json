@@ -11,7 +11,9 @@
   "aiv_number": 62,
   "menu_mapper": "M_MAPPER_QUARRY",
   "menu_mappers_also": [],
-  "size_tiles": "6x6"
+  "size_tiles": "6x6",
+  "size_source": "VillageStudio/lib/gebaeude.json",
+  "size_code": 6
  },
  "cost": {
   "order": [

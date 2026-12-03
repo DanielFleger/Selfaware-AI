@@ -16,7 +16,9 @@
     "M_MAPPER_GARDEN1",
     "M_MAPPER_GARDEN10"
    ],
-   "size_tiles": "3x3"
+   "size_tiles": "3x3",
+   "size_source": "VillageStudio/lib/gebaeude.json",
+   "size_code": 3
   },
   "cost": {
    "order": [

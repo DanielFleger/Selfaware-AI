@@ -1,0 +1,45 @@
+{
+ "out": "~/Documents/DD-Berichte/SAI/SAI_2026-12-03_wiki-burg.html",
+ "kennung": "SAI",
+ "bereich": "SamurAI",
+ "datum": "03.12.2026 08:50",
+ "titel": "SHC-Wiki: Burggebäude",
+ "aufgabe": "Daniel 03.12.2026 08:07: „du kannst als nächstes komplett castle buildings machen“",
+ "speicher": "sai-wiki-burg-2026-12-03",
+ "ergebnis": "23 Burggebäude stehen mit Kartenbild, Größe, Kosten, Menüknopf und dem, was ihre Spielfunktion tut, im Wiki (66 Gebäude gesamt). Typ und Größe je Knopf liest ein neues Werkzeug direkt aus der exe. Türme, Ölsiederei und Zugbrücke sind ausgelesen, aber noch nicht Zeile für Zeile gelesen – so markiert. Prüferrunde: 5 rote, 8 gelbe, 4 graue Funde, alle behoben.",
+ "projekt": "Selfaware-AI (Wissensseite SHC)",
+ "sitzung": "SAI",
+ "personen": "dfl",
+ "auftragsdatei": "Seite: Selfaware-AI/docs/research/Worker_Knowledge.html · Plan: Selfaware-AI/docs/plans/Plan_SHC_Wiki_Gebaeude_Navigation.md · Prüfer: Dokumente/DD-Berichte/SAI/pruefer_2026-12-03_wiki_burg.md",
+ "schlagwort": "wiki",
+ "frage": {
+  "text": "Sollen Türme, Ölsiederei und Zugbrücke als Nächstes Zeile für Zeile gelesen werden, oder erst die Einheiten?",
+  "rat": "Erst Türme, Ölsiederei und Zugbrücke fertig lesen: Dann ist die Burg vollständig, bevor der nächste Bereich beginnt."
+ },
+ "punkte": [
+  {
+   "titel": "Was die Burggebäude tun (aus dem Code)",
+   "hint": "decompiled_castle.c, 21 Funktionen; Zuordnung Typ → Funktion aus der Tabelle der exe (read_update_table.py)",
+   "html": "<table><tr><th>Gebäude</th><th>Aus dem Code</th></tr><tr><td>Bergfriede</td><td>Gesundheit jeden Durchlauf voll; Startgold in die Schatzkammer, 100/10/1 je 4. Takt</td></tr><tr><td>Waffenkammer</td><td>holt die Start-Waffen und -Rüstungen des Szenarios ein, je 4. Takt ein Stück je Art</td></tr><tr><td>Außenposten</td><td>Einheiten-Erzeuger: Wache 6 oder 7 Bogenschützen (alle 1201 Durchläufe ersetzt), Angriffswellen aus Tabelle field413 mit Ingenieuren je Gerät</td></tr><tr><td>Fallgrube</td><td>verdeckt, schnappt zu, verschwindet nach 2000 Durchläufen</td></tr><tr><td>Hundezwinger</td><td>bis 4 Hunde; ohne Hunde verschwindet er</td></tr><tr><td>Torhäuser</td><td>Fallgitter mit Tönen, Wege neu verknüpft, bis 4 Schadensbilder</td></tr><tr><td>Ställe</td><td>alle 551 Durchläufe ein Pferd, bis 4</td></tr><tr><td>Kaserne, Söldnerposten, Gilden</td><td>nur Angriffsziel für die KI und Fahne; das Anwerben steht woanders</td></tr><tr><td>Türme, Ölsiederei, Zugbrücke</td><td>ausgelesen, noch nicht Zeile für Zeile gelesen</td></tr></table>",
+   "rat": "Ansehen: Außenposten und Stronghold auf der Seite."
+  },
+  {
+   "titel": "Typ, Größe und Bild aus der exe",
+   "hint": "mapper_bt_read.py: convertCommandBuildingTypeToBuildingType 00409370 und getBuildingSizeForCommandBuildingType 004fa550; laut Prüfer Taste→Typ 125/125, Größen 110/110",
+   "html": "<p>Knopf → Gebäudetyp und Größe liest ein neues Werkzeug aus den Sprungtabellen der exe. Größen gleich VillageStudio bei 61 von 62; der Apfelhof ist im Code 11x11, in VillageStudio 10x10 – die Seite zeigt jetzt beides. Wo VillageStudio kein Kartenbild hat (Herrenhaus, Festung, Außenposten), kommt es aus dem Code. Die Code-Formel trifft 44 von 62 bestätigten Kartenbildern genau; die Werkstätten liegen um +128 daneben, 11 andere um eigene Abstände – was diese anderen Bilder sind, ist nicht geprüft.</p>",
+   "rat": "Ob der Apfelhof im Spiel 10 oder 11 Felder breit ist, siehst du am schnellsten im Spiel."
+  },
+  {
+   "titel": "Menü",
+   "hint": "build_menu.json Gruppen 10-14, 18, 19",
+   "html": "<p>Alle 25 Burg-Gebäudeknöpfe springen auf ihre Seite. Mauern, Zinnen, Treppen, niedrige Mauer, Graben, Feuerbecken, Mangonel und Balliste haben im Code keinen Gebäudetyp und bleiben „(noch keine Wiki-Seite)“.</p>",
+   "rat": "Mauern und Graben als eigenen kleinen Abschnitt (Kacheln statt Gebäude) später ergänzen."
+  },
+  {
+   "titel": "Commit",
+   "hint": "git log nach dem Commit",
+   "html": "<p>Lokal committet, nicht gepusht; nur die Wiki-Dateien, einzeln gestaged.</p>",
+   "rat": "Pushen nur auf dein Wort."
+  }
+ ]
+}

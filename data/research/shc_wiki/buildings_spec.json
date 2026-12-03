@@ -1545,6 +1545,504 @@
    "blocks": [
     "fear_factor"
    ]
+  },
+  "Armory": {
+   "bt": 11,
+   "bt_name": "BT_ARMORY",
+   "aiv": 56,
+   "menu_mapper": "M_MAPPER_ARMOURY",
+   "menu_mappers_also": [],
+   "liga_key": "Armory",
+   "workers": [],
+   "worker_unit_type": 0,
+   "map_picture": {
+    "gm1": "gm/tile_buildings2.gm1",
+    "start": 293,
+    "source": "VillageStudio/lib/gebaeude_bilder.json 'sicher' 56: tile_buildings2#293"
+   },
+   "gfx": [
+    "gfx/ST11_Armoury.tgx"
+   ],
+   "videos": [],
+   "goods": [],
+   "stage": "B: update function read from the code (03.12.2026)",
+   "note": "Code: decompiled_castle.c (C:). UpdateArmory @ 00412730 (C:610-903): every 4th game tick (not in the editor or in 'Siege That', and only while the owner's counter someCountdown01 is 0 - its meaning not read) it takes one piece of each of the scenario's start weapons and armour - bow, crossbow, spear, pike, mace, sword, leather armour, metal armour - into the armory, as long as an armory has space (getArmoryIDIfSpaceLeft)."
+  },
+  "Barracks": {
+   "bt": 9,
+   "bt_name": "BT_BARRACKS",
+   "aiv": 55,
+   "menu_mapper": "M_MAPPER_BARRACKS_ARAB",
+   "menu_mappers_also": [],
+   "liga_key": "Barracks",
+   "workers": [],
+   "worker_unit_type": 0,
+   "map_picture": {
+    "gm1": "gm/tile_buildings2.gm1",
+    "start": 325,
+    "source": "VillageStudio/lib/gebaeude_bilder.json 'sicher' 55: tile_buildings2#325"
+   },
+   "gfx": [],
+   "videos": [],
+   "goods": [],
+   "stage": "B: update function read from the code (03.12.2026)",
+   "note": "Code: decompiled_castle.c (C:). UpdateBarracks @ 00411480 (C:39-73): adds itself to the buildings an AI can attack (addBuildingToTargetableBuildings) and adds 10 to the owner's counter someCount04 (meaning not read); outside game mode GM_SOLITARY it waves the owner's flag (table field177). Recruiting is not part of this function."
+  },
+  "Mercenary post": {
+   "bt": 8,
+   "bt_name": "BT_MERCENARYPOST",
+   "aiv": 39,
+   "menu_mapper": "M_MAPPER_BARRACKS_EURO",
+   "menu_mappers_also": [],
+   "liga_key": "Mercenary post",
+   "workers": [],
+   "worker_unit_type": 0,
+   "map_picture": {
+    "gm1": "gm/tile_buildings2.gm1",
+    "start": 252,
+    "source": "VillageStudio/lib/gebaeude_bilder.json 'sicher' 39: tile_buildings2#252"
+   },
+   "gfx": [
+    "gfx/ST08_Barracks.tgx",
+    "gfx/ST08_mercenary_post.tgx"
+   ],
+   "videos": [],
+   "goods": [],
+   "stage": "B: update function read from the code (03.12.2026)",
+   "note": "Code: decompiled_castle.c (C:). UpdateMercenaryPost @ 004113c0 (C:2-36): like the barracks, with 5 instead of 10 on someCount04; outside game mode GM_SOLITARY it waves the owner's flag (table field177). Recruiting is not part of this function."
+  },
+  "Look out Tower": {
+   "bt": 74,
+   "bt_name": "BT_TOWER1",
+   "aiv": 30,
+   "menu_mapper": "M_MAPPER_TOWER1",
+   "menu_mappers_also": [],
+   "liga_key": "Tower one",
+   "workers": [],
+   "worker_unit_type": 0,
+   "map_picture": {
+    "gm1": "gm/tile_castle.gm1",
+    "start": 1569,
+    "source": "VillageStudio/lib/gebaeude_bilder.json 'sicher' 30: tile_castle#1569"
+   },
+   "gfx": [
+    "gfx/ST74_Tower1.tgx",
+    "gfx/ST74_Tower2.tgx",
+    "gfx/ST74_Tower3.tgx",
+    "gfx/ST74_Tower4.tgx",
+    "gfx/ST74_Tower5.tgx",
+    "gfx/ST74_Towers.tgx"
+   ],
+   "videos": [],
+   "goods": [],
+   "stage": "B partly: update function dumped, not all read (03.12.2026)",
+   "note": "Code: decompiled_castle.c (C:). UpdateTower1 @ 00418c80 (C:1773-1879): dumped, not read line by line yet."
+  },
+  "Perimeter Turret": {
+   "bt": 75,
+   "bt_name": "BT_TOWER2",
+   "aiv": 31,
+   "menu_mapper": "M_MAPPER_TOWER2",
+   "menu_mappers_also": [],
+   "liga_key": "Tower two",
+   "workers": [],
+   "worker_unit_type": 0,
+   "map_picture": {
+    "gm1": "gm/tile_castle.gm1",
+    "start": 12,
+    "source": "VillageStudio/lib/gebaeude_bilder.json 'sicher' 31: tile_castle#12"
+   },
+   "gfx": [],
+   "videos": [],
+   "goods": [],
+   "stage": "B partly: update function dumped, not all read (03.12.2026)",
+   "note": "Code: decompiled_castle.c (C:). UpdateTower2 @ 0041e870 (C:1976-2097): dumped, not read line by line yet."
+  },
+  "Defense Turret": {
+   "bt": 76,
+   "bt_name": "BT_TOWER3",
+   "aiv": 32,
+   "menu_mapper": "M_MAPPER_TOWER3",
+   "menu_mappers_also": [],
+   "liga_key": "Tower three",
+   "workers": [],
+   "worker_unit_type": 0,
+   "map_picture": {
+    "gm1": "gm/tile_castle.gm1",
+    "start": 60,
+    "source": "VillageStudio/lib/gebaeude_bilder.json 'sicher' 32: tile_castle#60"
+   },
+   "gfx": [],
+   "videos": [],
+   "goods": [],
+   "stage": "B partly: update function dumped, not all read (03.12.2026)",
+   "note": "Code: decompiled_castle.c (C:). UpdateTower3 @ 0041eb00 (C:2098-2219): dumped, not read line by line yet."
+  },
+  "Square Tower": {
+   "bt": 77,
+   "bt_name": "BT_TOWER4",
+   "aiv": 33,
+   "menu_mapper": "M_MAPPER_TOWER4",
+   "menu_mappers_also": [],
+   "liga_key": "Tower four",
+   "workers": [],
+   "worker_unit_type": 0,
+   "map_picture": {
+    "gm1": "gm/tile_castle.gm1",
+    "start": 135,
+    "source": "VillageStudio/lib/gebaeude_bilder.json 'sicher' 33: tile_castle#135"
+   },
+   "gfx": [],
+   "videos": [],
+   "goods": [],
+   "stage": "B partly: update function dumped, not all read (03.12.2026)",
+   "note": "Code: decompiled_castle.c (C:). UpdateTower4 @ 0041eda0 (C:2220-2376): dumped, not read line by line yet."
+  },
+  "Round Tower": {
+   "bt": 78,
+   "bt_name": "BT_TOWER5",
+   "aiv": 34,
+   "menu_mapper": "M_MAPPER_TOWER5",
+   "menu_mappers_also": [],
+   "liga_key": "Tower five",
+   "workers": [],
+   "worker_unit_type": 0,
+   "map_picture": {
+    "gm1": "gm/tile_castle.gm1",
+    "start": 243,
+    "source": "VillageStudio/lib/gebaeude_bilder.json 'sicher' 34: tile_castle#243"
+   },
+   "gfx": [],
+   "videos": [],
+   "goods": [],
+   "stage": "B partly: update function dumped, not all read (03.12.2026)",
+   "note": "Code: decompiled_castle.c (C:). UpdateTower5 @ 0041f110 (C:2377-2498): dumped, not read line by line yet."
+  },
+  "Drawbridge": {
+   "bt": 49,
+   "bt_name": "BT_DRAWBRIDGE",
+   "aiv": 44,
+   "menu_mapper": "M_MAPPER_DRAWBRIDGE",
+   "menu_mappers_also": [],
+   "liga_key": "Drawbridge",
+   "workers": [],
+   "worker_unit_type": 0,
+   "map_picture": {
+    "gm1": "gm/tile_castle.gm1",
+    "start": 1332,
+    "source": "VillageStudio/lib/gebaeude_bilder.json 'sicher' 44: tile_castle#1332"
+   },
+   "gfx": [
+    "gfx/ST49_Drawbridge.tgx"
+   ],
+   "videos": [],
+   "goods": [],
+   "stage": "B partly: update function dumped, not all read (03.12.2026)",
+   "note": "Code: decompiled_castle.c (C:). UpdateDrawBridge @ 00417b90 (C:1595-1772): raises and lowers with FX_DRAWBRIDGE_RAISING / RAISED / LOWERING / LOWERED / CONTROL (tables field139, field140). When the raise command comes (drawbridgeState2 = 10) and no unit blocks it, it starts to raise and calls floodMoatUnderRemovedBuilding (C:1632-1637); lowering calls createWaterForDrawBridge (C:1714). Not read line by line yet."
+  },
+  "Killing pit": {
+   "bt": 67,
+   "bt_name": "BT_KILLINGPIT",
+   "aiv": 37,
+   "menu_mapper": "M_MAPPER_KILLING_PIT",
+   "menu_mappers_also": [],
+   "liga_key": "Killing pit",
+   "workers": [],
+   "worker_unit_type": 0,
+   "map_picture": {
+    "gm1": "gm/killing_pits.gm1",
+    "start": 0,
+    "source": "VillageStudio/lib/gebaeude_bilder.json 'sicher' 37: killing_pits#0"
+   },
+   "gfx": [],
+   "videos": [],
+   "goods": [],
+   "stage": "B: update function read from the code (03.12.2026)",
+   "note": "Code: decompiled_castle.c (C:). UpdateKillingPit @ 0041e650 (C:1880-1975): state 0 hidden (one of 8 pictures by a value fixed per pit); state 1 springs (table field418 until -1) -> state 2 open, which removes the pit after 2000 updates without rubble; states -1 / -2 play table field417 and go back to 0. A pit whose tile no longer belongs to it is removed at once."
+  },
+  "Pitch ditch": {
+   "bt": 68,
+   "bt_name": "BT_PITCHDITCH",
+   "aiv": 24,
+   "menu_mapper": "M_MAPPER_PITCH_DITCH",
+   "menu_mappers_also": [],
+   "liga_key": null,
+   "workers": [],
+   "worker_unit_type": 0,
+   "map_picture": {
+    "gm1": "gm/pitch_ditches.gm1",
+    "start": 3,
+    "source": "VillageStudio/lib/gebaeude_bilder.json 'sicher' 24: pitch_ditches#3"
+   },
+   "gfx": [
+    "gfx/st68_pitch_ditch.tgx"
+   ],
+   "videos": [],
+   "goods": [],
+   "stage": "B: update function read from the code (03.12.2026)",
+   "note": "Its update function is DoNothing @ 00469f10 (building update table of the exe); the ditch itself is placed by placePitchDitch (placeBuilding @ 005162d0)."
+  },
+  "Caged war dogs": {
+   "bt": 99,
+   "bt_name": "BT_DOGCAGE",
+   "aiv": 36,
+   "menu_mapper": "M_MAPPER_DOG_CAGE",
+   "menu_mappers_also": [],
+   "liga_key": "Dog cage",
+   "workers": [],
+   "worker_unit_type": 0,
+   "map_picture": {
+    "gm1": "gm/tile_buildings2.gm1",
+    "start": 1043,
+    "source": "VillageStudio/lib/gebaeude_bilder.json 'sicher' 36: tile_buildings2#1043"
+   },
+   "gfx": [
+    "gfx/st99_dog_cage.tgx"
+   ],
+   "videos": [],
+   "goods": [],
+   "stage": "B: update function read from the code (03.12.2026)",
+   "note": "Code: decompiled_castle.c (C:). UpdateDogCage @ 00420a30 (C:2499-2576): up to 4 dogs live in the cage (insideUnitID1-4). While at least one is still caged (state 0xd2) the cage plays table field166; when all are out it stands still; when no dog is left the cage is removed without rubble."
+  },
+  "Small stone gatehouse": {
+   "bt": 46,
+   "bt_name": "BT_GATEHOUSESMALL",
+   "aiv": 40,
+   "menu_mapper": "M_MAPPER_GATE_STONE1A",
+   "menu_mappers_also": [
+    "M_MAPPER_GATE_STONE1B"
+   ],
+   "liga_key": "Small gatehouse",
+   "workers": [],
+   "worker_unit_type": 0,
+   "map_picture": {
+    "gm1": "gm/tile_castle.gm1",
+    "start": 394,
+    "source": "VillageStudio/lib/gebaeude_bilder.json 'sicher' 40: tile_castle#394"
+   },
+   "gfx": [],
+   "videos": [],
+   "goods": [],
+   "stage": "B partly: update function dumped, not all read (03.12.2026)",
+   "note": "Code: decompiled_castle.c (C:). UpdateGateHouseSmall @ 00423cd0 (C:2757-2929): the same kind of function as the large gatehouse (portcullis, paths, damage pictures); not compared with it line by line."
+  },
+  "Large stone gatehouse": {
+   "bt": 45,
+   "bt_name": "BT_GATEHOUSELARGE",
+   "aiv": 42,
+   "menu_mapper": "M_MAPPER_GATE_STONE2A",
+   "menu_mappers_also": [
+    "M_MAPPER_GATE_STONE2B"
+   ],
+   "liga_key": "Large gatehouse",
+   "workers": [],
+   "worker_unit_type": 0,
+   "map_picture": {
+    "gm1": "gm/tile_castle.gm1",
+    "start": 468,
+    "source": "VillageStudio/lib/gebaeude_bilder.json 'sicher' 42: tile_castle#468"
+   },
+   "gfx": [
+    "gfx/ST45_Gate_Main.tgx"
+   ],
+   "videos": [],
+   "goods": [],
+   "stage": "B: update function read from the code (03.12.2026)",
+   "note": "Code: decompiled_castle.c (C:). UpdateGateHouseLarge @ 004238b0 (C:2577-2756): opens and closes through updateGateDrawBridgeOpenCloseLogic; the portcullis drops (table field142, FX_PC_DROP at step 1, FX_PC_SLAM at step 20) and lifts (table field141, FX_PC_LIFT), and each end re-links the paths (updatePathLinkageTileMapRelatedToGates). Up to 4 damage pictures by health (5 - health x 5 / max health)."
+  },
+  "Manor house": {
+   "bt": 40,
+   "bt_name": "BT_MANORHOUSE",
+   "aiv": null,
+   "menu_mapper": "M_MAPPER_KEEP1",
+   "menu_mappers_also": [],
+   "liga_key": null,
+   "workers": [],
+   "worker_unit_type": 0,
+   "map_picture": {
+    "gm1": "gm/tile_castle.gm1",
+    "start": 517,
+    "source": "code: DAT_Building_Sprite_ID_Array_1[40] = 518 on sheet 52 (tile_castle), setupBuildingData export 00420d20 lines 111-117"
+   },
+   "gfx": [
+    "gfx/ST40_Keep_One.tgx"
+   ],
+   "videos": [],
+   "goods": [],
+   "stage": "B: update function read from the code (03.12.2026)",
+   "note": "Code: decompiled_castle.c (C:). UpdateKeepManorHouse @ 004178e0 (C:1444-1490). Each update sets its health back to full, so the keep itself is never worn down. Every 4th game tick (not in the editor or in 'Siege That') it moves the scenario's start gold into the treasury: 100 per step while more than 1000 are left, 10 while more than 100, else 1."
+  },
+  "Stone keep": {
+   "bt": 41,
+   "bt_name": "BT_STONEKEEP",
+   "aiv": 38,
+   "menu_mapper": "M_MAPPER_KEEP2",
+   "menu_mappers_also": [],
+   "liga_key": "Keep two",
+   "workers": [],
+   "worker_unit_type": 0,
+   "map_picture": {
+    "gm1": "gm/tile_castle.gm1",
+    "start": 713,
+    "source": "VillageStudio/lib/gebaeude_bilder.json 'sicher' 38: tile_castle#713"
+   },
+   "gfx": [
+    "gfx/ST41_Keep_Two.tgx"
+   ],
+   "videos": [],
+   "goods": [],
+   "stage": "B: update function read from the code (03.12.2026)",
+   "note": "Code: decompiled_castle.c (C:). UpdateKeepStoneKeep @ 004179b0 (C:1493-1541): sets displayOwnerFlag and field20_0x38 = 0x18 (what these draw here: not read). Each update sets its health back to full, so the keep itself is never worn down. Every 4th game tick (not in the editor or in 'Siege That') it moves the scenario's start gold into the treasury: 100 per step while more than 1000 are left, 10 while more than 100, else 1."
+  },
+  "Stronghold": {
+   "bt": 42,
+   "bt_name": "BT_STRONGHOLD",
+   "aiv": null,
+   "menu_mapper": "M_MAPPER_KEEP3",
+   "menu_mappers_also": [],
+   "liga_key": null,
+   "workers": [],
+   "worker_unit_type": 0,
+   "map_picture": {
+    "gm1": "gm/tile_castle.gm1",
+    "start": 1071,
+    "source": "code: DAT_Building_Sprite_ID_Array_1[42] = 1072 on sheet 52 (tile_castle), setupBuildingData export 00420d20 lines 111-117"
+   },
+   "gfx": [
+    "gfx/ST42_Keep_Three.tgx"
+   ],
+   "videos": [],
+   "goods": [],
+   "stage": "B: update function read from the code (03.12.2026)",
+   "note": "Code: decompiled_castle.c (C:). UpdateKeepStronghold @ 00417aa0 (C:1544-1592): sets displayOwnerFlag and field20_0x38 = 0x1b (what these draw here: not read). Each update sets its health back to full, so the keep itself is never worn down. Every 4th game tick (not in the editor or in 'Siege That') it moves the scenario's start gold into the treasury: 100 per step while more than 1000 are left, 10 while more than 100, else 1."
+  },
+  "Outpost": {
+   "bt": 106,
+   "bt_name": "BT_OUTPOST",
+   "aiv": null,
+   "menu_mapper": "M_MAPPER_OUTPOST_EURO",
+   "menu_mappers_also": [],
+   "liga_key": null,
+   "workers": [],
+   "worker_unit_type": 0,
+   "map_picture": {
+    "gm1": "gm/tile_buildings2.gm1",
+    "start": 325,
+    "source": "code: DAT_Building_Sprite_ID_Array_1[106] = 326 on sheet 7 (tile_buildings2), setupBuildingData export 00420d20 lines 111-117"
+   },
+   "gfx": [],
+   "videos": [],
+   "goods": [],
+   "stage": "B: update function read from the code (03.12.2026)",
+   "note": "Code: decompiled_castle.c (C:). UpdateOutpostBuilding @ 00411540 (C:76-607), the same function for both outposts: a unit spawner. It keeps a guard of 6 or 7 archers (random once; European archers, Arabian archers at the Arabian outpost) and spawns a missing one every 1201 updates (countdown 0x4B0 below 0, C:188-195). From the table field413_0xa04c (one row per kind of wave chosen from the outpost's bits, 8 kinds per culture) it builds attack groups of soldiers and siege engines - each engine with its engineers - and hands the group to the AI to attack (aiRegisterTribeAndAssignTarget). Only in multiplayer (not GM_SOLITARY, not GM_SKIRMISH_SINGLE_PLAYER) it waits while the no-rush time runs. Its picture from the code is the same as the barracks' (#325) and the mercenary post's (#252)."
+  },
+  "Outpost arab": {
+   "bt": 107,
+   "bt_name": "BT_OUTPOST_ARABIAN",
+   "aiv": null,
+   "menu_mapper": "M_MAPPER_OUTPOST_ARAB",
+   "menu_mappers_also": [],
+   "liga_key": null,
+   "workers": [],
+   "worker_unit_type": 0,
+   "map_picture": {
+    "gm1": "gm/tile_buildings2.gm1",
+    "start": 252,
+    "source": "code: DAT_Building_Sprite_ID_Array_1[107] = 253 on sheet 7 (tile_buildings2), setupBuildingData export 00420d20 lines 111-117"
+   },
+   "gfx": [],
+   "videos": [],
+   "goods": [],
+   "stage": "A - generated by tools/research/building_spec_auto.py from the game data; goods, production, states not researched yet",
+   "note": "Generated page (stage A): pictures, cost, health, workers and menu button come from the game data; goods, production and the worker's states with animations are not researched for this building yet."
+  },
+  "Stables": {
+   "bt": 35,
+   "bt_name": "BT_STABLES",
+   "aiv": 59,
+   "menu_mapper": "M_MAPPER_STABLES",
+   "menu_mappers_also": [],
+   "liga_key": "Stables",
+   "workers": [],
+   "worker_unit_type": 0,
+   "map_picture": {
+    "gm1": "gm/tile_buildings2.gm1",
+    "start": 568,
+    "source": "VillageStudio/lib/gebaeude_bilder.json 'sicher' 59: tile_buildings2#568"
+   },
+   "gfx": [
+    "gfx/ST35_Stables.tgx"
+   ],
+   "videos": [],
+   "goods": [],
+   "stage": "B: update function read from the code (03.12.2026)",
+   "note": "Code: decompiled_castle.c (C:). UpdateStables @ 004174e0 (C:1286-1407): a new horse every 551 updates up to 4 (numberOfAnimals, recountStablesAndHorses); every 6th update each horse place steps through table field147 - a place whose number is not above randomOutpostField gets a fixed picture instead (0x2a, 0x29, 0x28, 0x27; C:1324-1387), places beyond the horses stay empty; outside game mode GM_SOLITARY it waves the owner's flag (table field177) (C:1389-1402)."
+  },
+  "Engineer's guild": {
+   "bt": 24,
+   "bt_name": "BT_ENGINEERSGUILD",
+   "aiv": 57,
+   "menu_mapper": "M_MAPPER_ENGINEERS_GUILD",
+   "menu_mappers_also": [],
+   "liga_key": "Engineers guild",
+   "workers": [],
+   "worker_unit_type": 0,
+   "map_picture": {
+    "gm1": "gm/tile_buildings2.gm1",
+    "start": 604,
+    "source": "VillageStudio/lib/gebaeude_bilder.json 'sicher' 57: tile_buildings2#604"
+   },
+   "gfx": [
+    "gfx/ST24_Engineers_Guild.tgx"
+   ],
+   "videos": [],
+   "goods": [],
+   "stage": "B: update function read from the code (03.12.2026)",
+   "note": "Code: decompiled_castle.c (C:). UpdateBuildingShared2 @ 00417740 (C:1408-1441; the same function also serves building types 36 and 37): adds itself to the buildings an AI can attack; outside game mode GM_SOLITARY it waves the owner's flag (table field177)."
+  },
+  "Tunneler's guild": {
+   "bt": 25,
+   "bt_name": "BT_TUNNELERSGUILD",
+   "aiv": 58,
+   "menu_mapper": "M_MAPPER_TUNNELERS_GUILD",
+   "menu_mappers_also": [],
+   "liga_key": "Tunnelers guild",
+   "workers": [],
+   "worker_unit_type": 0,
+   "map_picture": {
+    "gm1": "gm/tile_buildings2.gm1",
+    "start": 629,
+    "source": "VillageStudio/lib/gebaeude_bilder.json 'sicher' 58: tile_buildings2#629"
+   },
+   "gfx": [
+    "gfx/ST25_Tunnellers_Guild.tgx"
+   ],
+   "videos": [],
+   "goods": [],
+   "stage": "B: update function read from the code (03.12.2026)",
+   "note": "Code: decompiled_castle.c (C:). UpdateTunnelersGuild @ 00415bf0 (C:904-939): adds itself to the buildings an AI can attack; outside game mode GM_SOLITARY it waves the owner's flag (table field177)."
+  },
+  "Oil smelter": {
+   "bt": 28,
+   "bt_name": "BT_OILSMELTER",
+   "aiv": 35,
+   "menu_mapper": "M_MAPPER_OIL_SMELTER",
+   "menu_mappers_also": [],
+   "liga_key": "Oil smelter",
+   "workers": [],
+   "worker_unit_type": 0,
+   "map_picture": {
+    "gm1": "gm/tile_buildings2.gm1",
+    "start": 707,
+    "source": "VillageStudio/lib/gebaeude_bilder.json 'sicher' 35: tile_buildings2#707"
+   },
+   "gfx": [
+    "gfx/ST28_Oil_Smelter.tgx"
+   ],
+   "videos": [],
+   "goods": [],
+   "stage": "B partly: update function dumped, not all read (03.12.2026)",
+   "note": "Code: decompiled_castle.c (C:). UpdateOilSmelter @ 00415e80 (C:942-1285): ten picture tables (field148 to field157) and the sounds FX_POT_OPEN, FX_OIL_REFILL and FX_POT_FLARE_UP. Not read line by line yet."
   }
  },
  "order": [
@@ -1590,6 +2088,29 @@
   "Dungeon",
   "Stretching rack",
   "Chopping block",
-  "Dunking stool"
+  "Dunking stool",
+  "Armory",
+  "Barracks",
+  "Mercenary post",
+  "Look out Tower",
+  "Perimeter Turret",
+  "Defense Turret",
+  "Square Tower",
+  "Round Tower",
+  "Drawbridge",
+  "Killing pit",
+  "Pitch ditch",
+  "Caged war dogs",
+  "Small stone gatehouse",
+  "Large stone gatehouse",
+  "Manor house",
+  "Stone keep",
+  "Stronghold",
+  "Outpost",
+  "Outpost arab",
+  "Stables",
+  "Engineer's guild",
+  "Tunneler's guild",
+  "Oil smelter"
  ]
 }

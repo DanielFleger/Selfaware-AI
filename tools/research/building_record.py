@@ -96,6 +96,7 @@ def main(liga_path):
     exe_data = json.load(
         io.open(os.path.join(ORT, "worker_states", "exe_data.json"), encoding="utf-8")
     )
+    mtypes = json.load(io.open(os.path.join(ORT, "shc_wiki", "mapper_types.json"), encoding="utf-8"))["by_mapper"]
     vs = json.load(
         io.open(os.path.join("..", "VillageStudio", "lib", "gebaeude.json"), encoding="utf-8")
     )["gebaeude"]
@@ -118,7 +119,11 @@ def main(liga_path):
     os.makedirs(out_dir, exist_ok=True)
     for name, b in spec.items():
         bt = b["bt"]
-        v = vs[str(b["aiv"])]
+        # size: VillageStudio where it has the building, else the game's own size per button (mapper_types.json, getBuildingSizeForCommand-
+        # BuildingType @ 004fa550; 61 of 62 equal to VillageStudio, the apple farm differs: 10 there, 11 in the code - checker 03.12.2026) -
+        # keeps 1 and 3 and the outposts are not in VillageStudio
+        v = vs.get(str(b["aiv"])) or {}
+        code_size = (mtypes.get(b["menu_mapper"]) or {}).get("size")
         lb = liga["buildings"].get(b["liga_key"], {})
         button = next(
             (
@@ -143,7 +148,9 @@ def main(liga_path):
                 "aiv_number": b["aiv"],
                 "menu_mapper": b["menu_mapper"],
                 "menu_mappers_also": b.get("menu_mappers_also", []),
-                "size_tiles": "%dx%d" % (v["b"], v["h"]),
+                "size_tiles": "%dx%d" % (v["b"], v["h"]) if v else ("%dx%d" % (code_size, code_size) if code_size else None),
+                "size_source": "VillageStudio/lib/gebaeude.json" if v else "code: getBuildingSizeForCommandBuildingType @ 004fa550 (mapper_types.json)",
+                "size_code": code_size,
             },
             "cost": {
                 "order": ["wood", "stone", "iron", "pitch", "gold"],

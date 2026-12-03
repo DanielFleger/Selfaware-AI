@@ -13,7 +13,9 @@
    "aiv_number": 100,
    "menu_mapper": "M_MAPPER_GALLOWS",
    "menu_mappers_also": [],
-   "size_tiles": "2x2"
+   "size_tiles": "2x2",
+   "size_source": "VillageStudio/lib/gebaeude.json",
+   "size_code": 2
   },
   "cost": {
    "order": [

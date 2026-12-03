@@ -13,7 +13,9 @@
    "aiv_number": 82,
    "menu_mapper": "M_MAPPER_CHURCH2",
    "menu_mappers_also": [],
-   "size_tiles": "9x9"
+   "size_tiles": "9x9",
+   "size_source": "VillageStudio/lib/gebaeude.json",
+   "size_code": 9
   },
   "cost": {
    "order": [

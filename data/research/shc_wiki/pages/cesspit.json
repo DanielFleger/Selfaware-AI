@@ -13,7 +13,9 @@
    "aiv_number": 101,
    "menu_mapper": "M_MAPPER_CESS_PIT1",
    "menu_mappers_also": [],
-   "size_tiles": "5x5"
+   "size_tiles": "5x5",
+   "size_source": "VillageStudio/lib/gebaeude.json",
+   "size_code": 5
   },
   "cost": {
    "order": [

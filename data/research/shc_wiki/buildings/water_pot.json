@@ -11,7 +11,9 @@
   "aiv_number": 86,
   "menu_mapper": "M_MAPPER_WATERPOT",
   "menu_mappers_also": [],
-  "size_tiles": "4x4"
+  "size_tiles": "4x4",
+  "size_source": "VillageStudio/lib/gebaeude.json",
+  "size_code": 4
  },
  "cost": {
   "order": [

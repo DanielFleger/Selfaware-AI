@@ -13,7 +13,9 @@
    "aiv_number": 71,
    "menu_mapper": "M_MAPPER_APPLEFARM",
    "menu_mappers_also": [],
-   "size_tiles": "10x10"
+   "size_tiles": "10x10",
+   "size_source": "VillageStudio/lib/gebaeude.json",
+   "size_code": 11
   },
   "cost": {
    "order": [

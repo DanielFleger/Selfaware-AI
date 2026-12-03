@@ -1,0 +1,615 @@
+{
+"_source": "convertCommandBuildingTypeToBuildingType @ 00409370: byte table 0x004097C4 read from Stronghold Crusader Extreme Team-Liga/Stronghold Crusader.exe, case values from the export's pseudocode, names from types.json MappersEnum; size = tiles per side from getBuildingSizeForCommandBuildingType @ 004fa550 (byte table 0x004FA5E8) (tools/research/mapper_bt_read.py)",
+"by_mapper": {
+"M_MAPPER_TOWER": {
+"mapper": 28,
+"bt": 61
+},
+"M_MAPPER_FLETCHER": {
+"mapper": 50,
+"bt": 12,
+"size": 4
+},
+"M_MAPPER_WOODSMAN": {
+"mapper": 51,
+"bt": 3,
+"size": 3
+},
+"M_MAPPER_STORES": {
+"mapper": 52,
+"bt": 10,
+"size": 5
+},
+"M_MAPPER_OUTPOST_BEDOUIN": {
+"mapper": 53,
+"bt": 2
+},
+"M_MAPPER_HOVEL": {
+"mapper": 54,
+"bt": 1,
+"size": 4
+},
+"M_MAPPER_OXENBASE": {
+"mapper": 55,
+"bt": 4,
+"size": 2
+},
+"M_MAPPER_QUARRY": {
+"mapper": 56,
+"bt": 20,
+"size": 6
+},
+"M_MAPPER_TUNNEL": {
+"mapper": 57,
+"bt": 50,
+"size": 3
+},
+"M_MAPPER_SIGNPOST": {
+"mapper": 59,
+"bt": 52,
+"size": 2
+},
+"M_MAPPER_KEEP1": {
+"mapper": 60,
+"bt": 40,
+"size": 7
+},
+"M_MAPPER_KEEP2": {
+"mapper": 61,
+"bt": 41,
+"size": 7
+},
+"M_MAPPER_KEEP3": {
+"mapper": 62,
+"bt": 42,
+"size": 11
+},
+"M_MAPPER_STABLES": {
+"mapper": 65,
+"bt": 35,
+"size": 6
+},
+"M_MAPPER_TUNNEL_CONSTRUCTION": {
+"mapper": 66,
+"bt": 85,
+"size": 3
+},
+"M_MAPPER_WHEATFARM": {
+"mapper": 70,
+"bt": 30,
+"size": 9
+},
+"M_MAPPER_HOPSFARM": {
+"mapper": 71,
+"bt": 31,
+"size": 9
+},
+"M_MAPPER_APPLEFARM": {
+"mapper": 72,
+"bt": 32,
+"size": 11
+},
+"M_MAPPER_CATTLEFARM": {
+"mapper": 73,
+"bt": 33,
+"size": 10
+},
+"M_MAPPER_MILL": {
+"mapper": 74,
+"bt": 34,
+"size": 3
+},
+"M_MAPPER_BAKER": {
+"mapper": 75,
+"bt": 17,
+"size": 4
+},
+"M_MAPPER_BREWER": {
+"mapper": 76,
+"bt": 18,
+"size": 4
+},
+"M_MAPPER_TRADEPOST": {
+"mapper": 77,
+"bt": 26,
+"size": 5
+},
+"M_MAPPER_HUNTER": {
+"mapper": 78,
+"bt": 7,
+"size": 3
+},
+"M_MAPPER_GRANARY": {
+"mapper": 80,
+"bt": 19,
+"size": 4
+},
+"M_MAPPER_ARMOURY": {
+"mapper": 81,
+"bt": 11,
+"size": 4
+},
+"M_MAPPER_POLETURNER": {
+"mapper": 82,
+"bt": 14,
+"size": 4
+},
+"M_MAPPER_BLACKSMITH": {
+"mapper": 83,
+"bt": 13,
+"size": 4
+},
+"M_MAPPER_ARMOURER": {
+"mapper": 84,
+"bt": 15,
+"size": 4
+},
+"M_MAPPER_TANNER": {
+"mapper": 85,
+"bt": 16,
+"size": 4
+},
+"M_MAPPER_BARRACKS_EURO": {
+"mapper": 86,
+"bt": 8,
+"size": 5
+},
+"M_MAPPER_BARRACKS_ARAB": {
+"mapper": 87,
+"bt": 9,
+"size": 5
+},
+"M_MAPPER_ENGINEERS_GUILD": {
+"mapper": 88,
+"bt": 24,
+"size": 5
+},
+"M_MAPPER_TUNNELERS_GUILD": {
+"mapper": 89,
+"bt": 25,
+"size": 5
+},
+"M_MAPPER_IRON_MINE": {
+"mapper": 90,
+"bt": 5,
+"size": 4
+},
+"M_MAPPER_PITCH_WORKINGS": {
+"mapper": 91,
+"bt": 6,
+"size": 4
+},
+"M_MAPPER_INN": {
+"mapper": 92,
+"bt": 22,
+"size": 5
+},
+"M_MAPPER_HEALER": {
+"mapper": 93,
+"bt": 23,
+"size": 6
+},
+"M_MAPPER_SIEGE_TOWER_BASE": {
+"mapper": 94,
+"bt": 69
+},
+"M_MAPPER_CHURCH1": {
+"mapper": 95,
+"bt": 36,
+"size": 6
+},
+"M_MAPPER_CHURCH2": {
+"mapper": 96,
+"bt": 37,
+"size": 9
+},
+"M_MAPPER_CHURCH3": {
+"mapper": 97,
+"bt": 38,
+"size": 13
+},
+"M_MAPPER_KILLING_PIT": {
+"mapper": 98,
+"bt": 67,
+"size": 1
+},
+"M_MAPPER_PITCH_DITCH": {
+"mapper": 99,
+"bt": 68,
+"size": 1
+},
+"M_MAPPER_GATE_MAIN": {
+"mapper": 101,
+"bt": 45,
+"size": 7
+},
+"M_MAPPER_GATE_INNER": {
+"mapper": 102,
+"bt": 46,
+"size": 5
+},
+"M_MAPPER_GATE_POSTERN": {
+"mapper": 104,
+"bt": 48,
+"size": 2
+},
+"M_MAPPER_DRAWBRIDGE": {
+"mapper": 105,
+"bt": 49,
+"size": 5
+},
+"M_MAPPER_QUARRYPILE": {
+"mapper": 109,
+"bt": 21
+},
+"M_MAPPER_TOWER1": {
+"mapper": 110,
+"bt": 74,
+"size": 3
+},
+"M_MAPPER_TOWER2": {
+"mapper": 111,
+"bt": 75,
+"size": 4
+},
+"M_MAPPER_TOWER3": {
+"mapper": 112,
+"bt": 76,
+"size": 5
+},
+"M_MAPPER_TOWER4": {
+"mapper": 113,
+"bt": 77,
+"size": 6
+},
+"M_MAPPER_TOWER5": {
+"mapper": 114,
+"bt": 78,
+"size": 6
+},
+"M_MAPPER_TOWER1_DESTROYED": {
+"mapper": 115,
+"bt": 86
+},
+"M_MAPPER_TOWER2_DESTROYED": {
+"mapper": 116,
+"bt": 87
+},
+"M_MAPPER_TOWER3_DESTROYED": {
+"mapper": 117,
+"bt": 88
+},
+"M_MAPPER_TOWER4_DESTROYED": {
+"mapper": 118,
+"bt": 89
+},
+"M_MAPPER_TOWER5_DESTROYED": {
+"mapper": 119,
+"bt": 79
+},
+"M_MAPPER_GATE_WOOD1A": {
+"mapper": 140,
+"bt": 47,
+"size": 3
+},
+"M_MAPPER_GATE_WOOD1B": {
+"mapper": 141,
+"bt": 47,
+"size": 3
+},
+"M_MAPPER_GATE_WOOD1C": {
+"mapper": 142,
+"bt": 47,
+"size": 3
+},
+"M_MAPPER_GATE_WOOD1D": {
+"mapper": 143,
+"bt": 47,
+"size": 3
+},
+"M_MAPPER_GATE_STONE1A": {
+"mapper": 144,
+"bt": 46,
+"size": 5
+},
+"M_MAPPER_GATE_STONE1B": {
+"mapper": 145,
+"bt": 46,
+"size": 5
+},
+"M_MAPPER_GATE_STONE2A": {
+"mapper": 146,
+"bt": 45,
+"size": 7
+},
+"M_MAPPER_GATE_STONE2B": {
+"mapper": 147,
+"bt": 45,
+"size": 7
+},
+"M_MAPPER_GARDEN1": {
+"mapper": 160,
+"bt": 66,
+"size": 2
+},
+"M_MAPPER_GARDEN2": {
+"mapper": 161,
+"bt": 66,
+"size": 2
+},
+"M_MAPPER_GARDEN3": {
+"mapper": 162,
+"bt": 66,
+"size": 2
+},
+"M_MAPPER_GARDEN4": {
+"mapper": 163,
+"bt": 66,
+"size": 2
+},
+"M_MAPPER_GARDEN5": {
+"mapper": 164,
+"bt": 66,
+"size": 2
+},
+"M_MAPPER_GARDEN6": {
+"mapper": 165,
+"bt": 66,
+"size": 2
+},
+"M_MAPPER_GARDEN7": {
+"mapper": 166,
+"bt": 66,
+"size": 3
+},
+"M_MAPPER_GARDEN8": {
+"mapper": 167,
+"bt": 66,
+"size": 3
+},
+"M_MAPPER_GARDEN9": {
+"mapper": 168,
+"bt": 66,
+"size": 3
+},
+"M_MAPPER_GARDEN10": {
+"mapper": 169,
+"bt": 66,
+"size": 4
+},
+"M_MAPPER_GARDEN11": {
+"mapper": 170,
+"bt": 66,
+"size": 4
+},
+"M_MAPPER_GARDEN12": {
+"mapper": 171,
+"bt": 66,
+"size": 4
+},
+"M_MAPPER_MAYPOLE": {
+"mapper": 175,
+"bt": 65,
+"size": 3
+},
+"M_MAPPER_GALLOWS": {
+"mapper": 176,
+"bt": 62,
+"size": 2
+},
+"M_MAPPER_STOCKS": {
+"mapper": 177,
+"bt": 63,
+"size": 3
+},
+"M_MAPPER_OUTPOST_EURO": {
+"mapper": 178,
+"bt": 106,
+"size": 5
+},
+"M_MAPPER_OUTPOST_ARAB": {
+"mapper": 179,
+"bt": 107,
+"size": 5
+},
+"M_MAPPER_OIL_SMELTER": {
+"mapper": 180,
+"bt": 28,
+"size": 4
+},
+"M_MAPPER_CATAPULT": {
+"mapper": 190,
+"bt": 80,
+"size": 3
+},
+"M_MAPPER_TREBUCHET": {
+"mapper": 191,
+"bt": 81,
+"size": 3
+},
+"M_MAPPER_SIEGE_TOWER": {
+"mapper": 192,
+"bt": 82,
+"size": 3
+},
+"M_MAPPER_BATTERING_RAM": {
+"mapper": 193,
+"bt": 83,
+"size": 3
+},
+"M_MAPPER_PORTABLE_SHIELD": {
+"mapper": 194,
+"bt": 84,
+"size": 3
+},
+"M_MAPPER_MANGONEL": {
+"mapper": 210,
+"bt": 86
+},
+"M_MAPPER_BALLISTA": {
+"mapper": 211,
+"bt": 87
+},
+"M_MAPPER_CESS_PIT1": {
+"mapper": 301,
+"bt": 91,
+"size": 5
+},
+"M_MAPPER_CESS_PIT2": {
+"mapper": 302,
+"bt": 91,
+"size": 5
+},
+"M_MAPPER_CESS_PIT3": {
+"mapper": 303,
+"bt": 91,
+"size": 5
+},
+"M_MAPPER_CESS_PIT4": {
+"mapper": 304,
+"bt": 91,
+"size": 5
+},
+"M_MAPPER_BURNING_STAKE": {
+"mapper": 305,
+"bt": 92,
+"size": 3
+},
+"M_MAPPER_GIBBET": {
+"mapper": 306,
+"bt": 93,
+"size": 2
+},
+"M_MAPPER_DUNGEON": {
+"mapper": 307,
+"bt": 94,
+"size": 5
+},
+"M_MAPPER_RACK_STRETCHING": {
+"mapper": 308,
+"bt": 95,
+"size": 3
+},
+"M_MAPPER_RACK_FLOGGING": {
+"mapper": 309,
+"bt": 96
+},
+"M_MAPPER_CHOPPING_BLOCK": {
+"mapper": 310,
+"bt": 97,
+"size": 3
+},
+"M_MAPPER_DUNKING_STOOL": {
+"mapper": 311,
+"bt": 98,
+"size": 5
+},
+"M_MAPPER_DOG_CAGE": {
+"mapper": 312,
+"bt": 99,
+"size": 3
+},
+"M_MAPPER_STATUE1": {
+"mapper": 313,
+"bt": 100,
+"size": 2
+},
+"M_MAPPER_STATUE2": {
+"mapper": 314,
+"bt": 100,
+"size": 2
+},
+"M_MAPPER_STATUE3": {
+"mapper": 315,
+"bt": 100,
+"size": 2
+},
+"M_MAPPER_STATUE4": {
+"mapper": 316,
+"bt": 100,
+"size": 2
+},
+"M_MAPPER_STATUE5": {
+"mapper": 317,
+"bt": 100,
+"size": 2
+},
+"M_MAPPER_SHRINE1": {
+"mapper": 318,
+"bt": 101,
+"size": 2
+},
+"M_MAPPER_SHRINE2": {
+"mapper": 319,
+"bt": 101,
+"size": 2
+},
+"M_MAPPER_SHRINE3": {
+"mapper": 320,
+"bt": 101,
+"size": 2
+},
+"M_MAPPER_SHRINE4": {
+"mapper": 321,
+"bt": 101,
+"size": 2
+},
+"M_MAPPER_SHRINE5": {
+"mapper": 322,
+"bt": 101,
+"size": 1
+},
+"M_MAPPER_BEE_HIVE": {
+"mapper": 323,
+"bt": 102
+},
+"M_MAPPER_DANCING_BEAR": {
+"mapper": 324,
+"bt": 103,
+"size": 5
+},
+"M_MAPPER_POND1": {
+"mapper": 325,
+"bt": 104,
+"size": 5
+},
+"M_MAPPER_POND2_SMALL": {
+"mapper": 326,
+"bt": 104,
+"size": 5
+},
+"M_MAPPER_POND3_LARGE1": {
+"mapper": 327,
+"bt": 104,
+"size": 6
+},
+"M_MAPPER_POND4_LARGE2": {
+"mapper": 328,
+"bt": 104,
+"size": 6
+},
+"M_MAPPER_BEAR_CAVE": {
+"mapper": 329,
+"bt": 105
+},
+"M_MAPPER_WELL": {
+"mapper": 330,
+"bt": 27,
+"size": 3
+},
+"M_MAPPER_WATERPOT": {
+"mapper": 342,
+"bt": 70,
+"size": 4
+},
+"M_MAPPER_PEOPLE_ARAB_BALLISTA": {
+"mapper": 357,
+"bt": 54
+},
+"M_MAPPER_ARAB_BALLISTA": {
+"mapper": 358,
+"bt": 54,
+"size": 3
+}
+}
+}

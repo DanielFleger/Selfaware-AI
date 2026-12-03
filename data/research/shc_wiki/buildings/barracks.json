@@ -1,0 +1,101 @@
+{
+ "name": "Barracks",
+ "_sources": {
+  "exe": "data/research/worker_states/data_dump.txt (DAT_BuildingDefinedData, DAT_UnitPropertiesDefinedData)",
+  "liga": "Stronghold Crusader Extreme Team-Liga/ucp/plugins/Mod-KI-Team-Liga-2.0.2/resources/balance/liga_ai.json",
+  "villagestudio": "VillageStudio/lib/gebaeude.json"
+ },
+ "code": {
+  "building_type": 9,
+  "building_type_name": "BT_BARRACKS",
+  "aiv_number": 55,
+  "menu_mapper": "M_MAPPER_BARRACKS_ARAB",
+  "menu_mappers_also": [],
+  "size_tiles": "5x5",
+  "size_source": "VillageStudio/lib/gebaeude.json",
+  "size_code": 5
+ },
+ "cost": {
+  "order": [
+   "wood",
+   "stone",
+   "iron",
+   "pitch",
+   "gold"
+  ],
+  "game": [
+   0,
+   15,
+   0,
+   0,
+   0
+  ],
+  "liga": [
+   0,
+   12,
+   0,
+   0,
+   0
+  ],
+  "source": "DAT_BUILDING_COST[9] (exe); liga_ai.json buildings['Barracks'].cost"
+ },
+ "health": {
+  "has_health": true,
+  "game": 500,
+  "liga": 350,
+  "source": "DAT_BuildingTypeHasHealth / DAT_BUILDING_HP[9] (exe); liga_ai.json health"
+ },
+ "population_provided": {
+  "game": 0,
+  "source": "DAT_BUILDING_NumberOfPopulationProvided[9]"
+ },
+ "employees": {
+  "game": 1,
+  "source": "DAT_EmployeeCountPerBuildingType[9] (exe, data_dump.txt:15); processBuildingIDsNeedPeasantsQueue 0x0040F9D0 (spiel_051.txt:1069-1160): 1 = one worker, quarry 3 masons, iron mine miner + iron fetcher, mill and water pot 3"
+ },
+ "workers": {
+  "unit_type": 0,
+  "names": [],
+  "unit_hp_game": null,
+  "unit_liga": {},
+  "source": "DAT_WorkerTypeForBuildingType[9], DAT_BASE_HP[0] (exe); liga_ai.json units"
+ },
+ "goods": [],
+ "menu_button": {
+  "menu_record": "0x005F6908",
+  "mapper": 87,
+  "mapper_name": "M_MAPPER_BARRACKS_ARAB",
+  "position": {
+   "x": 244,
+   "y": 492,
+   "uc_slot": 5,
+   "uc_label": "UC_BLD_BARRACKS_STONE"
+  },
+  "gdi": 6,
+  "picture": {
+   "gm1": "gm/icons_placeholders.gm1",
+   "picture_1based": 99,
+   "index": 98,
+   "extra_states": 1
+  },
+  "text_id": "0x10009",
+  "tab_group": "10"
+ },
+ "pictures": [
+  {
+   "file": "barracks/map.png",
+   "what": "on the map",
+   "source": "gm/tile_buildings2.gm1 #325",
+   "w": 158,
+   "h": 159
+  }
+ ],
+ "anim_gm1": null,
+ "note": "Code: decompiled_castle.c (C:). UpdateBarracks @ 00411480 (C:39-73): adds itself to the buildings an AI can attack (addBuildingToTargetableBuildings) and adds 10 to the owner's counter someCount04 (meaning not read); outside game mode GM_SOLITARY it waves the owner's flag (table field177). Recruiting is not part of this function.",
+ "production": [],
+ "liga_delivery": [],
+ "blocks": [],
+ "fear_liga": null,
+ "store_rts": [],
+ "stage": "B: update function read from the code (03.12.2026)"
+}

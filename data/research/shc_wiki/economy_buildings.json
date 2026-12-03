@@ -1,5 +1,5 @@
 {
- "_about": "The economy buildings of the SHC wiki in build-menu order (Daniel 01.12.2026 23:16: 'ja mache direkt alle gebaeude nacheinander'). Order and mappers: build_menu.json groups 20 (industry), 40 (farm), 30 (town), 28 (weapons), 25 (food), read from the exe. 'name' = English page title (the Liga file's name where it has one, else the build-menu help text of the English cr.tex group 8); 'liga_key' = the key in liga_ai.json buildings, paired by name by SAI 01.12.2026 (null = the Liga file has no entry). Everything else comes from the game data via tools/research/building_spec_auto.py. 'also' = building-side sections of worker_states_from_code.json that belong to this building (named there Quarry, IronMine, IronFetcher, QuarryOx). 'update_fn' = the worker function in data/research/worker_states/decompiled_workers.c whose ComputeGoodsProduced call gives the goods per trip (function headers of that file, paired by name by SAI 01.12.2026). Added 03.12.2026 (Daniel 07:53 'mit allen positiven/negativem angstfaktor weitermachen'): build_menu.json groups 15 (good things) and 33 (bad things), names = liga_ai.json building keys; 'fear' = good/bad as counted by recomputeAllFearFactors 0x0040B260; the three garden buttons are one building type (BT_GARDEN 66) and share one section ('menu_mappers_also'). Flags and heads on spikes of the same groups are map entities, not buildings.",
+ "_about": "The economy buildings of the SHC wiki in build-menu order (Daniel 01.12.2026 23:16: 'ja mache direkt alle gebaeude nacheinander'). Order and mappers: build_menu.json groups 20 (industry), 40 (farm), 30 (town), 28 (weapons), 25 (food), read from the exe. 'name' = English page title (the Liga file's name where it has one, else the build-menu help text of the English cr.tex group 8); 'liga_key' = the key in liga_ai.json buildings, paired by name by SAI 01.12.2026 (null = the Liga file has no entry). Everything else comes from the game data via tools/research/building_spec_auto.py. 'also' = building-side sections of worker_states_from_code.json that belong to this building (named there Quarry, IronMine, IronFetcher, QuarryOx). 'update_fn' = the worker function in data/research/worker_states/decompiled_workers.c whose ComputeGoodsProduced call gives the goods per trip (function headers of that file, paired by name by SAI 01.12.2026). Added 03.12.2026 (Daniel 07:53 'mit allen positiven/negativem angstfaktor weitermachen'): build_menu.json groups 15 (good things) and 33 (bad things), names = liga_ai.json building keys; 'fear' = good/bad as counted by recomputeAllFearFactors 0x0040B260; the three garden buttons are one building type (BT_GARDEN 66) and share one section ('menu_mappers_also'). Flags and heads on spikes of the same groups are map entities, not buildings. Castle buildings added 03.12.2026 (Daniel 08:07 'komplett castle buildings'): build_menu.json groups 10-14, 18, 19; names = the game's button names (DAT_TextMessageLookupTable, data/research/shc_wiki/text_message_lookup.json), 'liga_key' = liga_ai.json key (null where the Liga file has none); the two buttons of a gatehouse (A/B) are one building type and share one section.",
  "buildings": [
   {
    "mapper": "M_MAPPER_TRADEPOST",
@@ -274,6 +274,173 @@
    "liga_key": "Dunking stool",
    "update_fn": null,
    "fear": "bad"
+  },
+  {
+   "mapper": "M_MAPPER_ARMOURY",
+   "name": "Armory",
+   "liga_key": "Armory",
+   "update_fn": null,
+   "group": "castle"
+  },
+  {
+   "mapper": "M_MAPPER_BARRACKS_ARAB",
+   "name": "Barracks",
+   "liga_key": "Barracks",
+   "update_fn": null,
+   "group": "castle"
+  },
+  {
+   "mapper": "M_MAPPER_BARRACKS_EURO",
+   "name": "Mercenary post",
+   "liga_key": "Mercenary post",
+   "update_fn": null,
+   "group": "castle"
+  },
+  {
+   "mapper": "M_MAPPER_TOWER1",
+   "name": "Look out Tower",
+   "liga_key": "Tower one",
+   "update_fn": null,
+   "group": "castle"
+  },
+  {
+   "mapper": "M_MAPPER_TOWER2",
+   "name": "Perimeter Turret",
+   "liga_key": "Tower two",
+   "update_fn": null,
+   "group": "castle"
+  },
+  {
+   "mapper": "M_MAPPER_TOWER3",
+   "name": "Defense Turret",
+   "liga_key": "Tower three",
+   "update_fn": null,
+   "group": "castle"
+  },
+  {
+   "mapper": "M_MAPPER_TOWER4",
+   "name": "Square Tower",
+   "liga_key": "Tower four",
+   "update_fn": null,
+   "group": "castle"
+  },
+  {
+   "mapper": "M_MAPPER_TOWER5",
+   "name": "Round Tower",
+   "liga_key": "Tower five",
+   "update_fn": null,
+   "group": "castle"
+  },
+  {
+   "mapper": "M_MAPPER_DRAWBRIDGE",
+   "name": "Drawbridge",
+   "liga_key": "Drawbridge",
+   "update_fn": null,
+   "group": "castle"
+  },
+  {
+   "mapper": "M_MAPPER_KILLING_PIT",
+   "name": "Killing pit",
+   "liga_key": "Killing pit",
+   "update_fn": null,
+   "group": "castle"
+  },
+  {
+   "mapper": "M_MAPPER_PITCH_DITCH",
+   "name": "Pitch ditch",
+   "liga_key": null,
+   "update_fn": null,
+   "group": "castle"
+  },
+  {
+   "mapper": "M_MAPPER_DOG_CAGE",
+   "name": "Caged war dogs",
+   "liga_key": "Dog cage",
+   "update_fn": null,
+   "group": "castle"
+  },
+  {
+   "mapper": "M_MAPPER_GATE_STONE1A",
+   "name": "Small stone gatehouse",
+   "liga_key": "Small gatehouse",
+   "update_fn": null,
+   "group": "castle",
+   "menu_mappers_also": [
+    "M_MAPPER_GATE_STONE1B"
+   ]
+  },
+  {
+   "mapper": "M_MAPPER_GATE_STONE2A",
+   "name": "Large stone gatehouse",
+   "liga_key": "Large gatehouse",
+   "update_fn": null,
+   "group": "castle",
+   "menu_mappers_also": [
+    "M_MAPPER_GATE_STONE2B"
+   ]
+  },
+  {
+   "mapper": "M_MAPPER_KEEP1",
+   "name": "Manor house",
+   "liga_key": null,
+   "update_fn": null,
+   "group": "castle"
+  },
+  {
+   "mapper": "M_MAPPER_KEEP2",
+   "name": "Stone keep",
+   "liga_key": "Keep two",
+   "update_fn": null,
+   "group": "castle"
+  },
+  {
+   "mapper": "M_MAPPER_KEEP3",
+   "name": "Stronghold",
+   "liga_key": null,
+   "update_fn": null,
+   "group": "castle"
+  },
+  {
+   "mapper": "M_MAPPER_OUTPOST_EURO",
+   "name": "Outpost",
+   "liga_key": null,
+   "update_fn": null,
+   "group": "castle"
+  },
+  {
+   "mapper": "M_MAPPER_OUTPOST_ARAB",
+   "name": "Outpost arab",
+   "liga_key": null,
+   "update_fn": null,
+   "group": "castle"
+  },
+  {
+   "mapper": "M_MAPPER_STABLES",
+   "name": "Stables",
+   "liga_key": "Stables",
+   "update_fn": null,
+   "group": "castle"
+  },
+  {
+   "mapper": "M_MAPPER_ENGINEERS_GUILD",
+   "name": "Engineer's guild",
+   "liga_key": "Engineers guild",
+   "update_fn": null,
+   "group": "castle"
+  },
+  {
+   "mapper": "M_MAPPER_TUNNELERS_GUILD",
+   "name": "Tunneler's guild",
+   "liga_key": "Tunnelers guild",
+   "update_fn": null,
+   "group": "castle"
+  },
+  {
+   "mapper": "M_MAPPER_OIL_SMELTER",
+   "name": "Oil smelter",
+   "liga_key": "Oil smelter",
+   "update_fn": null,
+   "group": "castle"
   }
  ]
 }

@@ -356,12 +356,16 @@ def building_html(rec, bid, link=None):
         ],
         [
             "AIV number, build-menu mapper",
-            esc("%s, %s" % (rec["code"]["aiv_number"], rec["code"]["menu_mapper"])),
+            esc("%s, %s" % (rec["code"]["aiv_number"] if rec["code"]["aiv_number"] is not None else "-", rec["code"]["menu_mapper"])),
         ],
         [
             "size",
             esc(rec["code"]["size_tiles"] + " tiles")
-            + src("VillageStudio/lib/gebaeude.json (own project table, AIV number and size)"),
+            # the game's own size per button where it differs (apple farm: 11 in the code, 10 in VillageStudio - checker 03.12.2026)
+            + (esc(" (code: %dx%d)" % (rec["code"]["size_code"], rec["code"]["size_code"]))
+               if rec["code"].get("size_code") and "%dx%d" % (rec["code"]["size_code"], rec["code"]["size_code"]) != rec["code"]["size_tiles"]
+               else "")
+            + src(rec["code"].get("size_source") or "VillageStudio/lib/gebaeude.json (own project table, AIV number and size)"),
         ],
         [
             "cost",

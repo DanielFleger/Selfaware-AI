@@ -1,0 +1,106 @@
+{
+ "_about": "All data of the SHC wiki page for this building in one file, written by tools/research/worker_knowledge_sheet.py from buildings/<building>.json (tools/research/building_record.py), worker_states_from_code.json, frames_by_state.json and workers/<worker>_lore.json. Every value carries its source next to it. Times: 'ticks' are game ticks, one worker 'call' is counted as one tick (see building.production); one worker call and one building update happen once per game tick, and the game runs 40 ticks per second at its default speed (decompiled_tick.c). Production rows with 'numbers' hold the values to compute with. A building in stage A has no researched workers yet.",
+ "building": {
+  "name": "Drawbridge",
+  "_sources": {
+   "exe": "data/research/worker_states/data_dump.txt (DAT_BuildingDefinedData, DAT_UnitPropertiesDefinedData)",
+   "liga": "Stronghold Crusader Extreme Team-Liga/ucp/plugins/Mod-KI-Team-Liga-2.0.2/resources/balance/liga_ai.json",
+   "villagestudio": "VillageStudio/lib/gebaeude.json"
+  },
+  "code": {
+   "building_type": 49,
+   "building_type_name": "BT_DRAWBRIDGE",
+   "aiv_number": 44,
+   "menu_mapper": "M_MAPPER_DRAWBRIDGE",
+   "menu_mappers_also": [],
+   "size_tiles": "5x5",
+   "size_source": "VillageStudio/lib/gebaeude.json",
+   "size_code": 5
+  },
+  "cost": {
+   "order": [
+    "wood",
+    "stone",
+    "iron",
+    "pitch",
+    "gold"
+   ],
+   "game": [
+    10,
+    0,
+    0,
+    0,
+    0
+   ],
+   "liga": null,
+   "source": "DAT_BUILDING_COST[49] (exe); liga_ai.json buildings['Drawbridge'].cost"
+  },
+  "health": {
+   "has_health": false,
+   "game": 0,
+   "liga": 100,
+   "source": "DAT_BuildingTypeHasHealth / DAT_BUILDING_HP[49] (exe); liga_ai.json health"
+  },
+  "population_provided": {
+   "game": 0,
+   "source": "DAT_BUILDING_NumberOfPopulationProvided[49]"
+  },
+  "employees": {
+   "game": 0,
+   "source": "DAT_EmployeeCountPerBuildingType[49] (exe, data_dump.txt:15); processBuildingIDsNeedPeasantsQueue 0x0040F9D0 (spiel_051.txt:1069-1160): 1 = one worker, quarry 3 masons, iron mine miner + iron fetcher, mill and water pot 3"
+  },
+  "workers": {
+   "unit_type": 0,
+   "names": [],
+   "unit_hp_game": null,
+   "unit_liga": {},
+   "source": "DAT_WorkerTypeForBuildingType[49], DAT_BASE_HP[0] (exe); liga_ai.json units"
+  },
+  "goods": [],
+  "menu_button": {
+   "menu_record": "0x005F70D8",
+   "mapper": 105,
+   "mapper_name": "M_MAPPER_DRAWBRIDGE",
+   "position": {
+    "x": 230,
+    "y": 499,
+    "uc_slot": 26,
+    "uc_label": "UC_DRAWBRIDGE"
+   },
+   "gdi": 74,
+   "picture": {
+    "gm1": "gm/icons_placeholders.gm1",
+    "picture_1based": 159,
+    "index": 158,
+    "extra_states": 1
+   },
+   "text_id": "0x1001E",
+   "tab_group": "12"
+  },
+  "pictures": [
+   {
+    "file": "drawbridge/map.png",
+    "what": "on the map",
+    "source": "gm/tile_castle.gm1 #1332",
+    "w": 158,
+    "h": 173
+   },
+   {
+    "file": "drawbridge/ST49_Drawbridge.png",
+    "what": "help / sketch picture",
+    "source": "gfx/ST49_Drawbridge.tgx",
+    "w": 128,
+    "h": 128
+   }
+  ],
+  "anim_gm1": null,
+  "note": "Code: decompiled_castle.c (C:). UpdateDrawBridge @ 00417b90 (C:1595-1772): raises and lowers with FX_DRAWBRIDGE_RAISING / RAISED / LOWERING / LOWERED / CONTROL (tables field139, field140). When the raise command comes (drawbridgeState2 = 10) and no unit blocks it, it starts to raise and calls floodMoatUnderRemovedBuilding (C:1632-1637); lowering calls createWaterForDrawBridge (C:1714). Not read line by line yet.",
+  "production": [],
+  "liga_delivery": [],
+  "blocks": [],
+  "fear_liga": null,
+  "store_rts": [],
+  "stage": "B partly: update function dumped, not all read (03.12.2026)"
+ },
+ "workers": []
+}
