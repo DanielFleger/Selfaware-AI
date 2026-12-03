@@ -1,0 +1,64 @@
+# Plan: SHC wiki - units and unit buildings (SAI, 03.12.2026)
+
+## Request (Daniel's wording)
+
+- 18:47: "Wenn du fertig bist mache danach bitte die EInheinte und einheitengebäude- alles was in irgendeinerweise eine einheit ist
+  oder schaden macht, erweitere dabei auch alles was schaden macht und keine einheit ist von hundezwinger hunden, holzfäller oder
+  anderen arbeitern, lord, alle einheiten, auch einheiten die keinen schaden machen wir belagernugsgeräte, engineers etc"
+- 18:49: "und natürlich gut sortiert heißt man kann z.B. sehen welche einheiten aus welchen gebäude rekrutiert wernde können. deren
+  vnailla pries und alles was man dazu wissen kann, aussehen, animationen, leben, attack, laufgeschwindiket, vorteile/sonderheiten
+  sonderdamage etc., kann feuer machen, kann Burggraben ausheben/nicht, ist unsichtbar bis radius (x) (assassine) etc. und wie es
+  funktioniert- z.B. auch bei reichweiten einheinte ab wann es hittet auch bei nahkampf, und wie es durch erhöhtes terrain oder höhe
+  auf mauern etc. reagiert seine reichweiter erweitert etc. . Eine formel für laufgeschwindikeit related zum untergrund z.:B schlamm etc."
+- Earlier, still open: 17:48 "wie viele einheiten default auf ein gebäude kommen können ... können einheiten auf zinnen stehen?"
+  (excluded at 17:52, belongs to units now).
+- Standing rule 18:46: "es geht nicht darum was ich bestätigt habe sonder was richtig ist aus dem code" - the code decides.
+
+## Simplest reading
+
+A "Units" part of the same wiki page (docs/research/Worker_Knowledge.html), sorted by the building a unit comes from, one section per
+unit type, every value from the game code with its line/address, base game and Team-Liga via the existing balance switch.
+Not built: AI character behaviour (the AIV/AIC personalities), multiplayer netcode, anything only guessed.
+
+## Measured starting point (03.12.2026)
+
+- 79 unit types (types.json UnitType, 1 UT_PEASANT ... 79 UT_UNKNOWN3).
+- 30 tables in DAT_UnitPropertiesDefinedData (data_dump.txt): DAT_BASE_HP, DAT_ARROW_DAMAGE, DAT_STONE_DAMAGE, DAT_BOLT_DAMAGE,
+  DAT_MELEE_DAMAGE[80][80], DAT_UNIT_MOVEMENT_SPEED_ARRAY, DAT_ABLE_TO_CLIMB_TOWERS, DAT_UNIT_CLIMB, DAT_UNIT_CAN_MELEE,
+  DAT_UNIT_ENEMY_NOTICE_RANGE, DAT_NotBlessableUnits, DAT_SPRITE_ID, DAT_UNIT_SPRITE_DIMENSIONS, DAT_UnitVisionBonus, ...
+- Prices: DAT_BarracksUnitCost, DAT_NonEuroUnitCost, DAT_EuroUnitResourceCosts (VillageStudio Wissensstand "Einheitenkosten";
+  Arabian index order still "vermutet" there - to be read from the recruit code).
+- Existing results to link, not redo: shot scatter and hit (auge_plan/streuung_20261104/Ergebnis_Streuung.md), dodging
+  (ausweichen_20261108), fire basket (streuung, section Feuerkorb), friendly fire S68 (Wissensregister), unit structure
+  (Wissensstand "Einheiten"), balance JSON field mapping (shc-vergleichstabelle, SBA 04.09.2026), worker pages (already on the wiki).
+- Mangonel (UT_S_MANGONEL 41) and ballista (UT_S_BALLISTA 61) are units, not buildings - that is why they had no page.
+
+## Order (each stage: change, measure, German check, then the next)
+
+A. units.json from the code: tools/research/unit_values.py reads all per-type tables from data_dump.txt (base game) and the exe
+   (same bytes check), names from types.json and cr.tex, Liga values from liga_ai.json. Measure: every table has 80 entries; a
+   second source per value where one exists (shc-vergleichstabelle) - stop at any mismatch (P2.30). Negative run: a wrong index
+   shift must show up as mismatches against the comparison table.
+B. Where a unit comes from: recruit functions (barracks, mercenary post, engineers' and tunnelers' guild, church/cathedral,
+   stables, keep/campground, workers' workplaces, dog cage, siege tent/engineer for engines), prices gold + weapons/armour.
+C. Page structure: a units menu like the build menu (groups = origin building), one section per unit: picture, all animation
+   strips per state (reuse anim_export / worker_frames), HP, damage taken per missile, melee damage against every target class,
+   damage to buildings/walls, speed, notice range, climb/ladder, can melee, blessable.
+D. How it works, from the update/attack code: when a ranged shot hits (link to the scatter model), melee hit timing, range and
+   height (range bonus from walls/towers/terrain height), terrain speed formula (mud, marsh, stairs ...), specials: lights fire,
+   digs moat, assassin invisibility radius, climbs walls, ladders, horse archer shoot while moving, fire thrower, monk, etc.
+E. Non-unit damage: war dogs, killing pit, pitch ditch fire, oil, braziers/fire, burning man/animals, collapsing walls; workers'
+   melee (woodcutter, hunter, ...); lord, lady, jester (what they do); animals (wolf, bear, lion).
+F. Unit places on buildings: how many units fit on towers, gatehouses, keeps, walls; crenels (17:48 question).
+G. Checker (pruefer), sheet, commit (#367).
+
+## Risks
+
+- Names: game names only from the German cr.tex (Daniel's rule), never ours.
+- Liga changes values in memory (rebalancer): every value shown with the base game number AND the Liga number where liga_ai.json
+  has one; values the Liga might change in memory without a JSON entry are marked "Grundspiel, Liga nicht gemessen".
+- No game start without Daniel's word (start-riegel); everything here comes from code and files unless he allows an in-game test.
+
+## Untouched
+
+Buildings part of the page (except links from unit buildings to their units), worker pages (only linked), SamurAI code.
