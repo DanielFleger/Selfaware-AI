@@ -90,6 +90,30 @@
     "source": "gm/tile_buildings2.gm1 #325",
     "w": 158,
     "h": 159
+   },
+   {
+    "file": "barracks/part_1.png",
+    "what": "built along: parade ground 1 (5x5)",
+    "what_de": "wird mitgebaut: Exerzierplatz 1 (5x5)",
+    "source": "gm/tile_buildings1.gm1 #72, BT_PARADEGROUND3 (placeBarracks P:224-230; picture DAT_Building_Sprite_ID_Array_1[57] = 73 on sheet 6 (tile_buildings1))",
+    "w": 158,
+    "h": 143
+   },
+   {
+    "file": "barracks/part_2.png",
+    "what": "built along: parade ground 2 (5x5)",
+    "what_de": "wird mitgebaut: Exerzierplatz 2 (5x5)",
+    "source": "gm/tile_buildings1.gm1 #122, BT_PARADEGROUND4 (placeBarracks P:251-257; picture DAT_Building_Sprite_ID_Array_1[58] = 123 on sheet 6 (tile_buildings1))",
+    "w": 158,
+    "h": 80
+   },
+   {
+    "file": "barracks/part_3.png",
+    "what": "built along: parade ground 3 (5x5)",
+    "what_de": "wird mitgebaut: Exerzierplatz 3 (5x5)",
+    "source": "gm/tile_buildings1.gm1 #97, BT_PARADEGROUND2 (placeBarracks P:278-284; picture DAT_Building_Sprite_ID_Array_1[56] = 98 on sheet 6 (tile_buildings1))",
+    "w": 158,
+    "h": 94
    }
   ],
   "anim_gm1": null,

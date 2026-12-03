@@ -86,6 +86,14 @@
     "h": 16
    },
    {
+    "file": "pitch_ditch/map_code.png",
+    "what": "code start picture: the ditch has 8 pictures (pitch_ditches #0-#7); the code starts at #0, Daniel chose #3 on 05.09.2026 (VillageStudio)",
+    "what_de": "Startbild des Codes: der Graben hat 8 Bilder (pitch_ditches #0-#7); der Code beginnt bei #0, Daniel hat am 05.09.2026 #3 gewählt (VillageStudio)",
+    "source": "gm/pitch_ditches.gm1 #0",
+    "w": 30,
+    "h": 26
+   },
+   {
     "file": "pitch_ditch/st68_pitch_ditch.png",
     "what": "help / sketch picture",
     "source": "gfx/st68_pitch_ditch.tgx",

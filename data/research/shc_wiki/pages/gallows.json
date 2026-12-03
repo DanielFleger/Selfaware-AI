@@ -92,6 +92,14 @@
     "h": 134
    },
    {
+    "file": "gallows/map_code.png",
+    "what": "code start picture: the confirmed map picture is the building in use: visuallyActiveSpriteIDOffsets[62] = 704 (updateBuildingGraphicsLayer lines 216-231, 261-266); the code's start picture shows it idle",
+    "what_de": "Startbild des Codes: das bestätigte Kartenbild zeigt das Gebäude in Betrieb: visuallyActiveSpriteIDOffsets[62] = 704 (updateBuildingGraphicsLayer Zeilen 216-231, 261-266); das Startbild des Codes zeigt es untätig",
+    "source": "gm/tile_buildings2.gm1 #699",
+    "w": 62,
+    "h": 134
+   },
+   {
     "file": "gallows/ST62_Gallows.png",
     "what": "help / sketch picture",
     "source": "gfx/ST62_Gallows.tgx",

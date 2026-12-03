@@ -92,6 +92,14 @@
     "h": 117
    },
    {
+    "file": "oil_smelter/part_1.png",
+    "what": "built along: fire place (4x4)",
+    "what_de": "wird mitgebaut: Feuerstelle (4x4)",
+    "source": "gm/tile_buildings1.gm1 #296, BT_CAMPFIRE (placeOilsmelter P:542; picture DAT_Building_Sprite_ID_Array_1[51] = 297 on sheet 6 (tile_buildings1))",
+    "w": 126,
+    "h": 64
+   },
+   {
     "file": "oil_smelter/ST28_Oil_Smelter.png",
     "what": "help / sketch picture",
     "source": "gfx/ST28_Oil_Smelter.tgx",

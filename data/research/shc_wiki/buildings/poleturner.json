@@ -92,6 +92,22 @@
    "h": 120
   },
   {
+   "file": "poleturner/map_code.png",
+   "what": "code start picture: the confirmed map picture (+128) shows the same workshop in another picture set (by eye: from the other side; the code does not say so) - 128 = 4 x 8 x 4 fits the variation-8 branch of updateBuildingGraphicsLayer (lines 253-270); which variation a placed workshop gets was not read. In use it draws visuallyActiveSpriteIDOffsets[14] = 721 (roof off, worker visible)",
+   "what_de": "Startbild des Codes: das bestätigte Kartenbild (+128) zeigt dieselbe Werkstatt in einem anderen Bildsatz (nach Augenschein von der anderen Seite; der Code sagt das nicht) - 128 = 4 x 8 x 4 passt zum Zweig Variante 8 von updateBuildingGraphicsLayer (Zeilen 253-270); welche Variante eine gesetzte Werkstatt bekommt, ist nicht gelesen. In Betrieb zeichnet sie visuallyActiveSpriteIDOffsets[14] = 721 (Dach ab, Arbeiter sichtbar)",
+   "source": "gm/tile_workshops.gm1 #576",
+   "w": 126,
+   "h": 152
+  },
+  {
+   "file": "poleturner/map_active.png",
+   "what": "in use (visuallyActiveSpriteIDOffsets)",
+   "what_de": "in Betrieb (visuallyActiveSpriteIDOffsets)",
+   "source": "gm/tile_workshops.gm1 #720",
+   "w": 126,
+   "h": 152
+  },
+  {
    "file": "poleturner/ST14_Poleturners_Workshop.png",
    "what": "help / sketch picture",
    "source": "gfx/ST14_Poleturners_Workshop.tgx",

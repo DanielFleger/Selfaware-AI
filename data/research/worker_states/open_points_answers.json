@@ -198,7 +198,7 @@
     "n": "4",
     "status": "answered",
     "en": "types.json: DNE_* 0, 1, 5, 20; GM_SOLITARY 0.",
-    "de": "types.json: DNE_* 0, 1, 5, 20; GM_SOLITARY 0."
+    "de": "laut types.json: DNE_* 0, 1, 5, 20; GM_SOLITARY 0."
    },
    {
     "n": "5",
@@ -364,7 +364,7 @@
     "n": "9",
     "status": "answered",
     "en": "GM_SOLITARY 0, GM_SKIRMISH_SINGLE_PLAYER 99 (types.json).",
-    "de": "GM_SOLITARY 0, GM_SKIRMISH_SINGLE_PLAYER 99 (types.json)."
+    "de": "GM_SOLITARY 0, GM_SKIRMISH_SINGLE_PLAYER 99 (laut types.json)."
    },
    {
     "n": "10",

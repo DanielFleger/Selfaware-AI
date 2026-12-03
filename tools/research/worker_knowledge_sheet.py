@@ -89,7 +89,7 @@ def anim_rows(rows, prefix="w"):
         # one player; the page-wide direction choice (speedbar) picks its sheet row (Daniel 01.12.2026 20:20: "global auswaehlen in
         # welcher rotations richtung man das asset/die animation sehen will ... damit die tabelle nicht zu crowded ist")
         players = (
-            "<figure><div class='anim' style='width:%dpx;height:%dpx;background-image:url(%s)' data-cw='%d' data-ch='%d' "
+            "<figure><div class='anim' style='width:%dpx;height:%dpx;background-image:url(&quot;%s&quot;)' data-cw='%d' data-ch='%d' "
             "data-facings='%d' data-seqs='%s' data-tps='%s' data-exp='%s'></div><figcaption>%s</figcaption></figure>"
             % (
                 r["cell_w"],
@@ -365,6 +365,7 @@ def building_html(rec, bid, link=None):
             + (esc(" (code: %dx%d)" % (rec["code"]["size_code"], rec["code"]["size_code"]))
                if rec["code"].get("size_code") and "%dx%d" % (rec["code"]["size_code"], rec["code"]["size_code"]) != rec["code"]["size_tiles"]
                else "")
+            + ("<br>" + ui(*SIZE_NOTES[rec["code"]["building_type_name"]]) if rec["code"].get("building_type_name") in SIZE_NOTES else "")
             + src(rec["code"].get("size_source") or "VillageStudio/lib/gebaeude.json (own project table, AIV number and size)"),
         ],
         [
@@ -540,10 +541,72 @@ def ring_tiles(size):
     return []
 
 
+# what the two sizes mean where VillageStudio and the code differ (Daniel 03.12.2026 18:07: "fixe auch alle nebenfunde")
+SIZE_NOTES = {
+    "BT_APPLEFARM": (
+        "placeApplefarm @ 00515740 marks 10 x 10 tiles as farmland (markBuildingFootprintFlag(x, y, 10), line 24) and builds the "
+        "house itself as 3 x 3 (setupBuildingData with size 3, line 22). The build command's size differs: in the base game "
+        "getBuildingSizeForCommandBuildingType @ 004fa550 gives 11 x 11 (case byte 08 at 0x4fa630 of the exe file, taken by "
+        "MenuItemActionHandler_InGameMenu_TriggerPlaceBuildingCommand @ 004451c0 lines 38-40) - one tile more than the farmland. "
+        "In the Team-Liga the ucp2-legacy patch fix_apple_orchard_build_size (ucp-config.yml lines 177-180, loaded per ucp3.log "
+        "30.11.2026) writes case byte 0A there, which gives 10 x 10 - the size VillageStudio lists.",
+        "placeApplefarm @ 00515740 markiert 10 x 10 Felder als Ackerland (markBuildingFootprintFlag(x, y, 10), Zeile 24) und baut "
+        "das Haus selbst 3 x 3 (setupBuildingData mit Größe 3, Zeile 22). Die Größe des Bau-Befehls weicht ab: Im Grundspiel gibt "
+        "getBuildingSizeForCommandBuildingType @ 004fa550 11 x 11 (Fallbyte 08 bei 0x4fa630 der exe-Datei, genommen von "
+        "MenuItemActionHandler_InGameMenu_TriggerPlaceBuildingCommand @ 004451c0 Zeilen 38-40) - ein Feld mehr als das Ackerland. "
+        "In der Team-Liga schreibt der ucp2-legacy-Patch fix_apple_orchard_build_size (ucp-config.yml Zeilen 177-180, laut "
+        "ucp3.log am 30.11.2026 geladen) dort Fallbyte 0A, das ergibt 10 x 10 - die Größe, die VillageStudio führt."),
+}
+
+# buildings whose entrance tile no unit uses -> their update function (exe table BuildingDefinedData + 0x34, read 03.12.2026)
+NO_ENTRANCE = {"BT_KILLINGPIT": "UpdateKillingPit @ 0041e650", "BT_PITCHDITCH": "DoNothing @ 00469f10",
+               "BT_DRAWBRIDGE": "UpdateDrawBridge @ 00417b90", "BT_CESSPIT": "UpdateBadBuildingCessPitOrDancingBearUnk @ 00418f70"}
+
+
+def corner_ring_tiles(size):
+    """Second search round: the same ring WITH its 4 corners, 4 x size + 4 tiles (setupNextCandidateLocationComputeOffsets2
+    @ 0040bc40, tables field179_0x7e8c ... field191_0x89cc, one per size; lengths DAT_BuildingAccessibleTilesCountForOneLarger,
+    data_dump.txt:180). The game only gets here when no edge tile fits (decompiled_entrance.c:260-301). Daniel 03.12.2026:
+    "man kann was abgeben z.B: in einerm kornepsicher oder waffenkammer selbst wenn nur die ecken frei sind"."""
+    if not 1 <= size <= 13:
+        return []
+    prefix = ".field%d_0x" % (178 + size)
+    for line in io.open(os.path.join(ORT, "data_dump.txt"), encoding="utf-8"):
+        if prefix in line and "XYPair" in line:
+            v = [int(x) for x in line.split(" : ", 1)[1].split()]
+            return [(v[i], v[i + 1]) for i in range(0, 2 * (4 * size + 4), 2)]
+    return []
+
+
 def entrance_view(rec):
     """Iso sketch of the building and its ring: 1 = entrance without rotation, 2, 3 ... = the next tiles the game tries when the
     tile before is blocked (Daniel 02.12.2026 19:13: "wo der eingang ist und in welcher reihenfolge wenn dieser nicht
     zugaenglich ist")."""
+    # Daniel 03.12.2026 17:52 / 18:07: the entrance view only where the entrance is used. Every building gets an entrance tile when
+    # placed (setupBuildingData export 00420d20 line 170), but for these no unit walks there (checked 03.12.2026: their update
+    # functions in the exe's table at 0x5b79a8 do not call addBuildingInRegistry, so no AI attack picks them, and they have no
+    # workers; only the fire watch walks to burning buildings - not checked whether these burn); keeps use a fixed point instead
+    bt_name = rec["code"].get("building_type_name")
+    if bt_name in NO_ENTRANCE:
+        return "<p>%s</p>" % ui(
+            "No entrance view: the game computes an entrance tile when placing it (setupBuildingData @ 00420d20, line 170), but "
+            "normally no unit walks there - its update function %s does not put it on the AI attack list (addBuildingInRegistry) "
+            "and no worker belongs to it. Only the fire watch walks to the entrance of a burning building (UpdateFireWatch @ "
+            "00543340, lines 156-165); whether this one can burn was not checked." % NO_ENTRANCE[bt_name],
+            "Keine Eingangs-Ansicht: Das Spiel rechnet beim Setzen ein Eingangsfeld aus (setupBuildingData @ 00420d20, Zeile 170), "
+            "aber normalerweise geht keine Einheit dorthin - seine Update-Funktion %s setzt es nicht auf die Angriffsliste der "
+            "KI (addBuildingInRegistry), und kein Arbeiter gehört dazu. Nur die Feuerwache geht zum Eingang eines brennenden "
+            "Gebäudes (UpdateFireWatch @ 00543340, Zeilen 156-165); ob dieses brennen kann, ist nicht geprüft." % NO_ENTRANCE[bt_name])
+    if bt_name in ("BT_MANORHOUSE", "BT_STONEKEEP", "BT_STRONGHOLD"):
+        return "<p>%s</p>" % ui(
+            "No ring entrance view: for the keep the game takes a fixed entry point instead - building corner + (3, 7) without "
+            "rotation, + (3, -1), (-1, 3) or (7, 3) for orientation 4, 2 or 6 "
+            "(computeBuildingCategoryEntryPointAndDestroyEarlierBuilding @ 00456fd0, lines 25-43); the keep itself is not on the "
+            "AI attack list (its update function does not call addBuildingInRegistry).",
+            "Keine Ring-Eingangs-Ansicht: Beim Bergfried nimmt das Spiel stattdessen einen festen Eintrittspunkt - Gebäudeecke + "
+            "(3, 7) ohne Drehung, + (3, -1), (-1, 3) oder (7, 3) bei Ausrichtung 4, 2 oder 6 "
+            "(computeBuildingCategoryEntryPointAndDestroyEarlierBuilding @ 00456fd0, Zeilen 25-43); der Bergfried selbst steht "
+            "nicht auf der Angriffsliste der KI (seine Update-Funktion ruft addBuildingInRegistry nicht auf).")
     m = re.match(r"(\d+)x(\d+)", rec["code"].get("size_tiles") or "")
     if not m or m.group(1) != m.group(2):
         return ""
@@ -566,8 +629,23 @@ def entrance_view(rec):
     for x in range(n):
         for y in range(n):
             parts.append("<polygon points='%s' fill='#b9b0a0' stroke='#8a8070' stroke-width='0.5'/>" % poly(x, y))
+    # round 2 walks the ring with corners from the same start index (decompiled_entrance.c:260-264: buildingID keeps the start);
+    # the corners get their place in that walk, counted on after the edge tiles of round 1
+    big = corner_ring_tiles(n)
+    # tiles only round 2 has: the 4 corners, for 7 x 7 also the two edge tiles round 1's table misses (see below)
+    corners = set(big) - set(ring)
+    start2 = start % len(ring)  # entranceAttemptTileIndex % ring length (decompiled_entrance.c:212-213): ox tether 9 -> 1
+    for i, t in enumerate(big):
+        if t in corners:
+            order[t] = len(ring) + (i - start2) % len(big) + 1
+    # the game's 7 x 7 edge table (field203_0x904c, same bytes in the Team-Liga exe at 0x5c09c0) ends with (1,0), (1,-1), (1,-2)
+    # instead of (0,-1), (1,-1), (2,-1): (1,0) lies on the building itself and fails once its tiles are marked, (1,-2) is two tiles out
+    inside = {t for t in ring if 0 <= t[0] < n and 0 <= t[1] < n}
+    far = {t for t in ring if min(t) < -1 or max(t) > n}
     for (x, y), k in order.items():
-        fill = "#3a9a3a" if k == 1 else ("#e8d48a" if k <= 4 else "#f4f0e6")
+        corner = (x, y) in corners
+        fill = "#3a9a3a" if k == 1 else ("#d04040" if (x, y) in inside else ("#f0a050" if corner else (
+            "#e8d48a" if k <= 4 else "#f4f0e6")))
         parts.append("<polygon points='%s' fill='%s' stroke='#777' stroke-width='0.5'/>" % (poly(x, y), fill))
         cx, cy = (x - y) * w / 2, (x + y) * h / 2
         parts.append(
@@ -575,12 +653,37 @@ def entrance_view(rec):
             % (cx, cy, max(6, h - 3), " fill='#fff' font-weight='bold'" if k == 1 else "", k)
         )
     minx, maxx = (-1 - n) * w / 2 - w / 2, (n + 1) * w / 2 + w / 2
-    miny, maxy = -h, (2 * n) * h / 2 + h
+    miny, maxy = -2 * h, (2 * n) * h / 2 + h
     svg = "<svg class='entr' viewBox='%.0f %.0f %.0f %.0f' width='%.0f'>%s</svg>" % (
         minx, miny, maxx - minx, maxy - miny, maxx - minx, "".join(parts))
-    return "<figure>%s<figcaption><a href='#entrances'>%s</a></figcaption></figure>" % (
+    odd = ""
+    missed = {t for t in corners if t not in {(-1, -1), (n, -1), (n, n), (-1, n)}}
+
+    def nums(tiles):
+        return ", ".join(str(order[t]) for t in sorted(tiles))
+
+    if inside or far:
+        odd = "<br>" + ui(
+            "The game's own table for %d x %d buildings is faulty (field203_0x904c, the same bytes in the Team-Liga exe at "
+            "0x5c09c0): it ends with (1,0), (1,-1), (1,-2) instead of (0,-1), (1,-1), (2,-1). Tile %s (red) lies on the building "
+            "itself and fails in every search after placing (keep tiles carry the blocking bit 0x400 or 0x10000000 of the check mask 0x50501481, "
+            "gatehouse tiles lie 90 height steps up, only 16 are allowed; decompiled_place.c:90, 143, 631-636; only the search during placing runs before these tiles are marked, setupBuildingData "
+            "line 170); tile %s lies two "
+            "tiles out and can become the entrance; the edge tiles (0,-1) and (2,-1) are missing in round 1 and only come in round 2 "
+            "(orange %s)." % (n, n, nums(inside), nums(far), nums(missed)),
+            "Die Tabelle des Spiels für %d x %d-Gebäude ist fehlerhaft (field203_0x904c, dieselben Bytes in der Team-Liga-exe "
+            "bei 0x5c09c0): Sie endet mit (1,0), (1,-1), (1,-2) statt (0,-1), (1,-1), (2,-1). Feld %s (rot) liegt auf dem "
+            "Gebäude selbst und fällt bei jeder Suche nach dem Setzen durch (Bergfried-Felder tragen das Sperrbit 0x400 oder 0x10000000 der Prüfmaske "
+            "0x50501481, Torhaus-Felder liegen 90 Höhenstufen höher, erlaubt sind 16; decompiled_place.c:90, 143, 631-636; nur die Suche beim Setzen läuft, bevor diese Felder markiert sind, "
+            "setupBuildingData Zeile 170); Feld %s liegt zwei Felder weit draußen und kann Eingang werden; die Kantenfelder (0,-1) und (2,-1) fehlen in Runde 1 "
+            "und kommen erst in Runde 2 (orange %s)." % (n, n, nums(inside), nums(far), nums(missed)),
+        )
+    return "<figure>%s<figcaption><a href='#entrances'>%s</a>%s</figcaption></figure>" % (
         svg,
-        ui("entrance view: 1 = entrance (green), 2, 3 ... = next tile when the one before is blocked; worker N takes the Nth free tile"),
+        ui("entrance view: 1 = entrance (green), 2, 3 ... = next tile when the one before is blocked; corners (orange) only in a "
+           "second round when no edge tile fits; that round walks the ring again with its corners, their numbers count on after the edge "
+           "tiles; worker N takes the Nth free tile"),
+        odd,
     )
 
 

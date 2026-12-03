@@ -42,13 +42,19 @@ NOTES = {
         "(random once; European archers, Arabian archers at the Arabian outpost) and spawns a missing one every 1201 updates (countdown 0x4B0 below 0, C:188-195). From the table "
         "field413_0xa04c (one row per kind of wave chosen from the outpost's bits, 8 kinds per culture) it builds attack groups of soldiers and "
         "siege engines - each engine with its engineers - and hands the group to the AI to attack (aiRegisterTribeAndAssignTarget). Only in multiplayer (not GM_SOLITARY, not GM_SKIRMISH_SINGLE_PLAYER) "
-        "it waits while the no-rush time runs. Its picture from the code is the same as the barracks' (#325) and the mercenary post's (#252).",
+        "it waits while the no-rush time runs. Its picture from the code is the same as the barracks' (#325) and the mercenary post's (#252). "
+        "Unlike the barracks it gets no parade ground or forecourt: placeBuilding @ 005162d0 sends both outposts to its default branch "
+        "placeWorkshopOrHovel @ 00506bd0 (decompiled_place.c:1016-1027), which creates only the one 5 x 5 building (a single setupBuildingData "
+        "call); the barracks and the mercenary post go to placeBarracks with their 3 parade grounds.",
         "UpdateOutpostBuilding @ 00411540 (C:76-607), dieselbe Funktion für beide Außenposten: ein Einheiten-Erzeuger. Er hält eine Wache aus 6 "
         "oder 7 Bogenschützen (einmal zufällig; europäische, beim arabischen Außenposten arabische Bogenschützen) und erzeugt alle 1201 "
         "Durchläufe einen fehlenden neu (Zähler 0x4B0 unter 0, C:188-195). Aus der Tabelle field413_0xa04c (eine Zeile je Wellenart, gewählt aus den Bits des Außenpostens, 8 "
         "Arten je Kultur) baut er Angriffstrupps aus Soldaten und Belagerungsgerät - jedes Gerät mit seinen Ingenieuren - und übergibt den "
         "Trupp der KI zum Angriff (aiRegisterTribeAndAssignTarget). Nur im Mehrspieler (nicht GM_SOLITARY, nicht GM_SKIRMISH_SINGLE_PLAYER) wartet er, solange die "
-        "Nicht-Angriffszeit läuft. Sein Bild ist laut Code dasselbe wie bei der Kaserne (#325) und beim Söldnerposten (#252)."),
+        "Nicht-Angriffszeit läuft. Sein Bild ist laut Code dasselbe wie bei den Unterkünften (#325) und beim Söldnerposten (#252). "
+        "Anders als die Unterkünfte bekommt er keinen Exerzierplatz und keinen Vorplatz: placeBuilding @ 005162d0 schickt beide Außenposten in "
+        "seinen Standardzweig placeWorkshopOrHovel @ 00506bd0 (decompiled_place.c:1016-1027), der nur das eine 5 x 5-Gebäude anlegt (ein "
+        "einziger setupBuildingData-Aufruf); Unterkünfte und Söldnerposten gehen zu placeBarracks mit ihren 3 Exerzierplätzen."),
     "Engineer's guild": ("UpdateBuildingShared2 @ 00417740 (C:1408-1441; the same function also serves building types 36 and 37): adds itself to the buildings an AI can attack; " + FLAG_EN + ".",
                          "UpdateBuildingShared2 @ 00417740 (C:1408-1441; dieselbe Funktion bedient auch die Gebäudetypen 36 und 37): trägt sich in die Gebäude ein, die eine KI angreifen kann; " + FLAG_DE + "."),
     "Tunneler's guild": ("UpdateTunnelersGuild @ 00415bf0 (C:904-939): adds itself to the buildings an AI can attack; " + FLAG_EN + ".",

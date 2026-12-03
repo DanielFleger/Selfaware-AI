@@ -92,6 +92,14 @@
     "h": 144
    },
    {
+    "file": "tunneler_s_guild/part_1.png",
+    "what": "built along: parade ground (5x5)",
+    "what_de": "wird mitgebaut: Exerzierplatz (5x5)",
+    "source": "gm/tile_buildings1.gm1 #172, BT_PARADEGROUND5 (placeTunnelersguild P:461-465; picture DAT_Building_Sprite_ID_Array_1[59] = 173 on sheet 6 (tile_buildings1))",
+    "w": 158,
+    "h": 80
+   },
+   {
     "file": "tunneler_s_guild/ST25_Tunnellers_Guild.png",
     "what": "help / sketch picture",
     "source": "gfx/ST25_Tunnellers_Guild.tgx",

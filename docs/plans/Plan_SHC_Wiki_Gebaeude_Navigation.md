@@ -321,3 +321,81 @@ decides what the building does), animations where the function sets renderAnimat
 - 03.12.2026 17:5x towers 1-5, oil smelter, drawbridge read line by line, small gatehouse compared with the large one, killing pit
   trigger (processDamageFromKillingPit @ 00419800: only the unit's tile counts, direction does not). Checker burg2 fixed.
   NEXT (Daniel 17:45): forecourts of oil smelter, guilds, outposts; keep entrance and campfire; stronghold variants - not built yet.
+
+## Built-along parts and unit places (Daniel 03.12.2026 17:45-17:48, "und ja auch einbauen")
+Daniel 17:45: "warum hast du nirgends die vorplätze von oil smelter, tunnleres guild, engineers guild outpost arab und outpost? dabei
+wird das mitgebaut? Gleiches bei keep da fehlt der eingang und der pennerhof jeweils und die varnaitenten des stongholds".
+Daniel 17:48: "es fehlt auch noch wie viele aeinheiten default auf ein gebäude kommen können . z.B: auf türme, torhäuser, keeps oder
+mauern z.B: wenn jemand die frage hat können einheiten auf zinnen stehen? dann sollte man da auch eine antwort haben" + "und ja auch
+einbauen". Found 17:46: the page draws only DAT_Building_Sprite_ID_Array_1 (+ variation); Sprite_ID_Array_2 / gfxOffsets3 are 0 for
+these, keeps have gfxOffsets 616/763/1193 (not shown).
+Steps:
+1. Read placeBuilding @ 005162d0 cases + the place* functions it calls for keeps (campground, entrance), guilds, oil smelter,
+   outposts: which extra buildings / tiles / pictures are set. Record in a data file (built_along.json) with code lines.
+2. Pictures of those parts (sprite + sheet from the code) on each building page; stronghold variants (search keep variants in code).
+3. Unit places: how many units fit on a building / tile (towers, gatehouses, keeps, walls, crenels) - from the code (unit layer limits,
+   walkable building tiles), with line refs; answer "can units stand on crenels".
+4. Entrance view only where the building has an entrance (not pits, ditches, towers reached via walls) - from the code's entrance
+   logic, not by hand.
+5. Build, German, browser, checker, sheet, commit.
+- 03.12.2026 17:5x FOUND (data/research/worker_states/decompiled_place.c, dumped from the export): placeBarracks (P:165-324) sets
+  BT_PARADEGROUND3 / 4 / 2 (5x5 each) at TerrainDefinedData.BuildingPartsOffsets[orientation][0..2] (P:224-281); placeEngineersguild
+  (P:325-406) BT_PARADEGROUND 5x5 at offsets[o][1] (P:379-383); placeTunnelersguild (P:407-488) BT_PARADEGROUND5 5x5 (P:461-465);
+  placeOilsmelter (P:489-569) BT_CAMPFIRE 4x4 (P:542); placeKeep (P:570-793) BT_KEEPDOOR_LEFT / BT_KEEPDOOR / BT_KEEPDOOR_RIGHT 1x1
+  (P:663-699) and BT_CAMPGROUND 7x7 (P:711-712). Outposts: no place function of their own - still to check (placeBuilding default).
+  NEXT: built_along.json (parent -> parts with type, size, code line), part pictures via the code formula (Sprite_ID_Array_1[part type]),
+  show them on the parent page; then stronghold variants, unit places, entrance view only where an entrance exists.
+- 03.12.2026 17:49 placeBarracks: the three parade grounds are set for both types (no type check before P:281); P:165+141 has an
+  extra branch 'buildingType == 8' (mercenary post) - read it before writing. Outposts: no extra part in the code (forecourt must be
+  in their own picture - check on screen).
+- Daniel 17:49: "chopping block agm1 spielt nicht ab bitte beie allen animationen nochmal checken dnake" - the player of
+  chopping_block-building-ff-st-fear_chop stays empty although the strip has 21 pictures. TODO: browser check of EVERY .anim player
+  on the page (first frame drawn, background position inside the strip), fix the cause, keep the check as a script.
+- 03.12.2026 17:5x ANIMATION FIX (Daniel 17:49/17:50 "gleiches auch bei anderen fear facotr buildings"): cause = strip folders with a
+  space ("chopping block/...") in an unquoted CSS url(); worker_frames.py now writes folders with '_' (re.sub), the sheet quotes the url.
+  Browser check (javascript in the pane): 264 players, 0 without background, 0 broken strips, 11 fear players present.
+  STILL TO CHECK: 70 players did not change their background position within 4 s - 22 are single pictures (fine); 48 multi-picture ones
+  (e.g. quarrymason shop_quarry_lever_pry 182 steps tps 1, quarryworker idle, ironminer / ironfetcher / pitchman death_1/2) - find out
+  whether the player script pauses them on purpose (death plays once? offscreen?) or whether they are broken; then fix + keep the
+  check as a script. Old strip folders with spaces (docs/research/worker_frames/<name with space>) are now unused (git-ignored folder).
+- 03.12.2026 18:0x player check continued: rAF runs (147 frames in 2 s, pane visible). The player script (worker_knowledge_sheet.py:1289-
+  1299) skips players whose <details> is closed and loops all others. A second 6 s check found 64 multi-picture players not moving, among
+  them woodcutter/fell (20 steps, 12 distinct pictures) - not explained yet (Daniel was clicking in the page meanwhile; re-run with the
+  open-details filter and a fixed check script: tools/research/anim_player_check.js idea). Not committed yet: anim folder fix + quote.
+- Daniel 03.12.2026 17:52: "gut dann mache literally alles davon bis auf die einheiten danke" -> DO NOW: (a) built-along parts with
+  pictures on the parent pages (parade grounds, campfire, keep doors, campground), (b) stronghold / keep variants, (c) entrance view only
+  where the building has an entrance (from the code), (d) the player check of all animations (script), (e) checker, sheet, commit.
+  NOT NOW: unit places on towers / gatehouses / walls / crenels.
+- 03.12.2026 17:5x (a) in progress: tools/research/built_along.py writes 'parts' (type, size, code lines, picture from the code) for
+  barracks, mercenary post, both guilds, oil smelter, the 3 keeps; building_pictures.js draws them as part_<n>.png ("built along" /
+  "wird mitgebaut"). Build started (scratchpad build.sh -> build_parts.log). Then: look at them in the browser, German check.
+
+### 03.12.2026 18:10 (SAI, continued in a new session after the weekly limit) - entrance corners
+
+Daniel 17:58: "wir wissen doch schon man kann 1. durch zwei gebäude die an den spitzen diagno stehen 2. man kann was abgeben z.B: in einerm kornepsicher oder waffenkammer selbst wenn nur die ecken frei sind"
+
+- Point 2 confirmed in code: round 2 of determineBuildingEntranceFromKeepArea / ...FromCustomArea walks the ring WITH its 4 corners
+  (setupNextCandidateLocationComputeOffsets2 @ 0040bc40, tables field179-field191, 4 x size + 4 tiles; decompiled_entrance.c:260-301),
+  from the same start index. The old rule text "the next larger ring" was wrong; replaced in entrances.json and de.json.
+- Entrance view: corners now drawn orange, numbered on after the edge tiles in round-2 order (granary 4x4: 17, 22, 27, 32).
+  Browser: 66 views, all with 4 corners; German check: 0 sections with missing German.
+- Measured: for every size except 7 the corner table = edge table + 4 corners. Size 7: the game's EDGE table field203_0x904c
+  ends with (1,0), (1,-1), (1,-2) instead of (0,-1), (1,-1), (2,-1) - (1,0) lies inside the building. Not changed, only reported.
+- Point 1 (walking diagonally between two buildings touching at the corners) is path finding, not entrance; not built, only reported.
+
+### 03.12.2026 18:07 Daniel: "bitte fixe auch alle nebenfunde und alle offenen punkte danke" (units still excluded, 17:52)
+
+Reading: every point shown right on the wiki page with code evidence; NOT changing the game's own tables in the exe.
+1. 7x7 edge table: Team-Liga exe 0x5c09c0 has the same faulty bytes; view draws the inside tile red, the far tile, and the two
+   missed edge tiles as round-2 tiles; caption explains (decompiled_place.c:90, 143, 631-636 for why the inside tile always fails).
+2. Diagonal passing: updatePathLinkageLayerBasedOnBuildingsUnk @ 004999c0 removes a diagonal step only when BOTH side tiles are
+   hard blockers (bit 0x100, 0x10000000, 0x30, 0x400000 or a type in field17_0x1774, exe 0x5b90e8) -> rule in entrances.json.
+3. Outposts: placeBuilding default branch placeWorkshopOrHovel @ 00506bd0 -> no forecourt; note in castle_notes.py.
+4. Keep 4/5: buttons 63/64 convert to 0 (case byte 91) -> cannot be placed; help pictures shown at the Stronghold (built_along.py).
+5. Entrance view: hidden for killing pit, pitch ditch, drawbridge, cesspit (no unit walks there); keeps show their fixed entry point;
+   rule "who walks to the entrance" (AI target list addBuildingInRegistry from the exe's update table at 0x5b79a8).
+6. Animation check: tools/research/anim_player_check.js (rAF count first).
+7. Map pictures: tools/research/map_picture_check.py, 17 differ: 3 working pictures, 7 workshops +128, garden/cesspit variants,
+   pitch ditch, gatehouses, shrine; dancing bear = OPEN QUESTION (confirmed #72 is the parade ground's start picture by the code).
+8. Apple farm: 11 = build command size, 10 = farmland marker, 3 = house -> size note.
+9. German: 57 texts, 4 keep rules, 2 patterns in de.json.

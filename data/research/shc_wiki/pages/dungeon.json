@@ -90,6 +90,14 @@
     "source": "gm/tile_buildings2.gm1 #941",
     "w": 158,
     "h": 105
+   },
+   {
+    "file": "dungeon/map_code.png",
+    "what": "code start picture: the confirmed map picture is the building in use: visuallyActiveSpriteIDOffsets[94] = 942 (updateBuildingGraphicsLayer lines 216-231, 261-266); the code's start picture shows it idle",
+    "what_de": "Startbild des Codes: das bestätigte Kartenbild zeigt das Gebäude in Betrieb: visuallyActiveSpriteIDOffsets[94] = 942 (updateBuildingGraphicsLayer Zeilen 216-231, 261-266); das Startbild des Codes zeigt es untätig",
+    "source": "gm/tile_buildings2.gm1 #966",
+    "w": 158,
+    "h": 105
    }
   ],
   "anim_gm1": null,

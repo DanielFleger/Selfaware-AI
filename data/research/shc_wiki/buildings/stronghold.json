@@ -84,9 +84,57 @@
    "h": 392
   },
   {
+   "file": "stronghold/part_1.png",
+   "what": "built along: keep door, left (1x1)",
+   "what_de": "wird mitgebaut: Burgtor, links (1x1)",
+   "source": "gm/tile_castle.gm1 #1313, BT_KEEPDOOR_LEFT (placeKeep P:663-664; picture DAT_Building_Sprite_ID_Array_1[71] = 1314 on sheet 52 (tile_castle))",
+   "w": 30,
+   "h": 75
+  },
+  {
+   "file": "stronghold/part_2.png",
+   "what": "built along: keep door, middle (1x1)",
+   "what_de": "wird mitgebaut: Burgtor, Mitte (1x1)",
+   "source": "gm/tile_castle.gm1 #1321, BT_KEEPDOOR (placeKeep P:679-680; picture DAT_Building_Sprite_ID_Array_1[73] = 1322 on sheet 52 (tile_castle))",
+   "w": 30,
+   "h": 78
+  },
+  {
+   "file": "stronghold/part_3.png",
+   "what": "built along: keep door, right (1x1)",
+   "what_de": "wird mitgebaut: Burgtor, rechts (1x1)",
+   "source": "gm/tile_castle.gm1 #1317, BT_KEEPDOOR_RIGHT (placeKeep P:696-697; picture DAT_Building_Sprite_ID_Array_1[72] = 1318 on sheet 52 (tile_castle))",
+   "w": 30,
+   "h": 85
+  },
+  {
+   "file": "stronghold/part_4.png",
+   "what": "built along: campground (where the peasants wait) (7x7)",
+   "what_de": "wird mitgebaut: Lagerplatz (wo die Bauern warten) (7x7)",
+   "source": "gm/tile_buildings1.gm1 #23, BT_CAMPGROUND (placeKeep P:711-712; picture DAT_Building_Sprite_ID_Array_1[55] = 24 on sheet 6 (tile_buildings1))",
+   "w": 222,
+   "h": 112
+  },
+  {
    "file": "stronghold/ST42_Keep_Three.png",
    "what": "help / sketch picture",
    "source": "gfx/ST42_Keep_Three.tgx",
+   "w": 128,
+   "h": 128
+  },
+  {
+   "file": "stronghold/ST43_Keep_Four.png",
+   "what": "variant keep 4 (BT_KEEPFOUR, 43): cannot be placed in this game: its button M_MAPPER_KEEP4 (63) converts to no building (convertCommandBuildingTypeToBuildingType @ 00409370, case byte 91 at 0x004097C4 + 63 -> return 0); map picture DAT_Building_Sprite_ID_Array_1[43] = 1 (placeholder). Left over: the type, this help picture and the keep branches in setupBuildingData, placeBuilding and the gold popups",
+   "what_de": "Fassung Burg 4 (BT_KEEPFOUR, 43): kann in diesem Spiel nicht gesetzt werden: sein Knopf M_MAPPER_KEEP4 (63) wird zu keinem Gebäude (convertCommandBuildingTypeToBuildingType @ 00409370, Fallbyte 91 bei 0x004097C4 + 63 -> Rückgabe 0); Kartenbild DAT_Building_Sprite_ID_Array_1[43] = 1 (Platzhalter). Übrig sind der Typ, dieses Hilfebild und die Bergfried-Zweige in setupBuildingData, placeBuilding und den Gold-Anzeigen",
+   "source": "gfx/ST43_Keep_Four.tgx",
+   "w": 128,
+   "h": 128
+  },
+  {
+   "file": "stronghold/ST44_Keep_Five.png",
+   "what": "variant keep 5 (BT_KEEPFIVE, 44): cannot be placed in this game: its button M_MAPPER_KEEP5 (64) converts to no building (convertCommandBuildingTypeToBuildingType @ 00409370, case byte 91 at 0x004097C4 + 64 -> return 0); map picture DAT_Building_Sprite_ID_Array_1[44] = 1 (placeholder). Left over: the type, this help picture and the keep branches in setupBuildingData, placeBuilding and the gold popups",
+   "what_de": "Fassung Burg 5 (BT_KEEPFIVE, 44): kann in diesem Spiel nicht gesetzt werden: sein Knopf M_MAPPER_KEEP5 (64) wird zu keinem Gebäude (convertCommandBuildingTypeToBuildingType @ 00409370, Fallbyte 91 bei 0x004097C4 + 64 -> Rückgabe 0); Kartenbild DAT_Building_Sprite_ID_Array_1[44] = 1 (Platzhalter). Übrig sind der Typ, dieses Hilfebild und die Bergfried-Zweige in setupBuildingData, placeBuilding und den Gold-Anzeigen",
+   "source": "gfx/ST44_Keep_Five.tgx",
    "w": 128,
    "h": 128
   }

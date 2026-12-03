@@ -155,7 +155,15 @@
      "value": "0 - the marketplace has no worker",
      "source": "data_dump.txt:15 DAT_EmployeeCountPerBuildingType[26] = 0"
     }
-   ]
+   ],
+   "map_check": {
+    "code_gm1": "gm/tile_buildings2.gm1",
+    "code_start": 534,
+    "active_start": 509,
+    "active_gm1": "gm/tile_buildings2.gm1",
+    "what": "the confirmed map picture is the building in use: visuallyActiveSpriteIDOffsets[26] = 510 (updateBuildingGraphicsLayer lines 216-231, 261-266); the code's start picture shows it idle",
+    "what_de": "das bestätigte Kartenbild zeigt das Gebäude in Betrieb: visuallyActiveSpriteIDOffsets[26] = 510 (updateBuildingGraphicsLayer Zeilen 216-231, 261-266); das Startbild des Codes zeigt es untätig"
+   }
   },
   "Stockpile": {
    "bt": 10,
@@ -609,7 +617,15 @@
    ],
    "goods": [],
    "stage": "B partly: worker states and animations from UpdateBlacksmith; workshop animation and lore read",
-   "note": "The blacksmith's states and pictures come from the game code (UpdateBlacksmith). The workshop draws the forging itself in several steps (building states 0 to 7 for a sword) (UpdateBlacksmithsWorkshop @ 004130d0, decompiled_workers.c:427-816) - the pictures for it are shown below, at the worker's states. Voice lines, panel texts and sounds: at each worker below."
+   "note": "The blacksmith's states and pictures come from the game code (UpdateBlacksmith). The workshop draws the forging itself in several steps (building states 0 to 7 for a sword) (UpdateBlacksmithsWorkshop @ 004130d0, decompiled_workers.c:427-816) - the pictures for it are shown below, at the worker's states. Voice lines, panel texts and sounds: at each worker below.",
+   "map_check": {
+    "code_gm1": "gm/tile_workshops.gm1",
+    "code_start": 1152,
+    "active_start": 1296,
+    "active_gm1": "gm/tile_workshops.gm1",
+    "what": "the confirmed map picture (+128) shows the same workshop in another picture set (by eye: from the other side; the code does not say so) - 128 = 4 x 8 x 4 fits the variation-8 branch of updateBuildingGraphicsLayer (lines 253-270); which variation a placed workshop gets was not read. In use it draws visuallyActiveSpriteIDOffsets[13] = 1297 (roof off, worker visible)",
+    "what_de": "das bestätigte Kartenbild (+128) zeigt dieselbe Werkstatt in einem anderen Bildsatz (nach Augenschein von der anderen Seite; der Code sagt das nicht) - 128 = 4 x 8 x 4 passt zum Zweig Variante 8 von updateBuildingGraphicsLayer (Zeilen 253-270); welche Variante eine gesetzte Werkstatt bekommt, ist nicht gelesen. In Betrieb zeichnet sie visuallyActiveSpriteIDOffsets[13] = 1297 (Dach ab, Arbeiter sichtbar)"
+   }
   },
   "Armourer": {
    "bt": 15,
@@ -634,7 +650,15 @@
    ],
    "goods": [],
    "stage": "B partly: worker states and animations from UpdateArmorer; workshop animation and lore read",
-   "note": "The armourer's states and pictures come from the game code (UpdateArmorer). The workshop draws the work itself (UpdateArmorersWorkshop @ 00413dc0, decompiled_workers.c:817-975) - the pictures for it are shown below, at the worker's states. Voice lines, panel texts and sounds: at each worker below."
+   "note": "The armourer's states and pictures come from the game code (UpdateArmorer). The workshop draws the work itself (UpdateArmorersWorkshop @ 00413dc0, decompiled_workers.c:817-975) - the pictures for it are shown below, at the worker's states. Voice lines, panel texts and sounds: at each worker below.",
+   "map_check": {
+    "code_gm1": "gm/tile_workshops.gm1",
+    "code_start": 1440,
+    "active_start": 1584,
+    "active_gm1": "gm/tile_workshops.gm1",
+    "what": "the confirmed map picture (+128) shows the same workshop in another picture set (by eye: from the other side; the code does not say so) - 128 = 4 x 8 x 4 fits the variation-8 branch of updateBuildingGraphicsLayer (lines 253-270); which variation a placed workshop gets was not read. In use it draws visuallyActiveSpriteIDOffsets[15] = 1585 (roof off, worker visible)",
+    "what_de": "das bestätigte Kartenbild (+128) zeigt dieselbe Werkstatt in einem anderen Bildsatz (nach Augenschein von der anderen Seite; der Code sagt das nicht) - 128 = 4 x 8 x 4 passt zum Zweig Variante 8 von updateBuildingGraphicsLayer (Zeilen 253-270); welche Variante eine gesetzte Werkstatt bekommt, ist nicht gelesen. In Betrieb zeichnet sie visuallyActiveSpriteIDOffsets[15] = 1585 (Dach ab, Arbeiter sichtbar)"
+   }
   },
   "Tanner": {
    "bt": 16,
@@ -659,7 +683,15 @@
    ],
    "goods": [],
    "stage": "B partly: worker states and animations from UpdateTanner; workshop animation and lore read",
-   "note": "The tanner's states and pictures come from the game code (UpdateTanner). He fetches an idle cow of his own side, slaughters it at the workshop (3 hides), then makes leather armour. The workshop draws the work itself (UpdateTannersWorkshop @ 004140b0, decompiled_workers.c:976-1293) - the pictures for it are shown below, at the worker's states. Voice lines, panel texts and sounds: at each worker below."
+   "note": "The tanner's states and pictures come from the game code (UpdateTanner). He fetches an idle cow of his own side, slaughters it at the workshop (3 hides), then makes leather armour. The workshop draws the work itself (UpdateTannersWorkshop @ 004140b0, decompiled_workers.c:976-1293) - the pictures for it are shown below, at the worker's states. Voice lines, panel texts and sounds: at each worker below.",
+   "map_check": {
+    "code_gm1": "gm/tile_workshops.gm1",
+    "code_start": 1728,
+    "active_start": 1872,
+    "active_gm1": "gm/tile_workshops.gm1",
+    "what": "the confirmed map picture (+128) shows the same workshop in another picture set (by eye: from the other side; the code does not say so) - 128 = 4 x 8 x 4 fits the variation-8 branch of updateBuildingGraphicsLayer (lines 253-270); which variation a placed workshop gets was not read. In use it draws visuallyActiveSpriteIDOffsets[16] = 1873 (roof off, worker visible)",
+    "what_de": "das bestätigte Kartenbild (+128) zeigt dieselbe Werkstatt in einem anderen Bildsatz (nach Augenschein von der anderen Seite; der Code sagt das nicht) - 128 = 4 x 8 x 4 passt zum Zweig Variante 8 von updateBuildingGraphicsLayer (Zeilen 253-270); welche Variante eine gesetzte Werkstatt bekommt, ist nicht gelesen. In Betrieb zeichnet sie visuallyActiveSpriteIDOffsets[16] = 1873 (Dach ab, Arbeiter sichtbar)"
+   }
   },
   "Fletcher": {
    "bt": 12,
@@ -684,7 +716,15 @@
    ],
    "goods": [],
    "stage": "B partly: worker states and animations from UpdateFletcher; workshop animation and lore read",
-   "note": "The fletcher's states and pictures come from the game code (UpdateFletcher). The workshop draws the work itself (UpdateFletchersWorkshop @ 00412d50, decompiled_workers.c:218-426) - the pictures for it are shown below, at the worker's states. In the Team-Liga the UCP option o_fix_fletcher_bug is on (ucp-config.yml): after delivering at the armoury the fletcher goes straight to the stockpile for wood (state 1) instead of back to the workshop (state 3) (exe_data.json liga_runtime_patches; ucp/modules/ucp2-legacy-2.15.1.zip, locale/en.yml o_fix_fletcher_bug_descr). Voice lines, panel texts and sounds: at each worker below."
+   "note": "The fletcher's states and pictures come from the game code (UpdateFletcher). The workshop draws the work itself (UpdateFletchersWorkshop @ 00412d50, decompiled_workers.c:218-426) - the pictures for it are shown below, at the worker's states. In the Team-Liga the UCP option o_fix_fletcher_bug is on (ucp-config.yml): after delivering at the armoury the fletcher goes straight to the stockpile for wood (state 1) instead of back to the workshop (state 3) (exe_data.json liga_runtime_patches; ucp/modules/ucp2-legacy-2.15.1.zip, locale/en.yml o_fix_fletcher_bug_descr). Voice lines, panel texts and sounds: at each worker below.",
+   "map_check": {
+    "code_gm1": "gm/tile_workshops.gm1",
+    "code_start": 0,
+    "active_start": 144,
+    "active_gm1": "gm/tile_workshops.gm1",
+    "what": "the confirmed map picture (+128) shows the same workshop in another picture set (by eye: from the other side; the code does not say so) - 128 = 4 x 8 x 4 fits the variation-8 branch of updateBuildingGraphicsLayer (lines 253-270); which variation a placed workshop gets was not read. In use it draws visuallyActiveSpriteIDOffsets[12] = 145 (roof off, worker visible)",
+    "what_de": "das bestätigte Kartenbild (+128) zeigt dieselbe Werkstatt in einem anderen Bildsatz (nach Augenschein von der anderen Seite; der Code sagt das nicht) - 128 = 4 x 8 x 4 passt zum Zweig Variante 8 von updateBuildingGraphicsLayer (Zeilen 253-270); welche Variante eine gesetzte Werkstatt bekommt, ist nicht gelesen. In Betrieb zeichnet sie visuallyActiveSpriteIDOffsets[12] = 145 (Dach ab, Arbeiter sichtbar)"
+   }
   },
   "Poleturner": {
    "bt": 14,
@@ -709,7 +749,15 @@
    ],
    "goods": [],
    "stage": "B partly: worker states and animations from UpdatePoleTurner; workshop animation and lore read",
-   "note": "The poleturner's states and pictures come from the game code (UpdatePoleTurner). The workshop draws the work itself (UpdatePoleturnersWorkshop) - the pictures for it are shown below, at the worker's states. Voice lines, panel texts and sounds: at each worker below."
+   "note": "The poleturner's states and pictures come from the game code (UpdatePoleTurner). The workshop draws the work itself (UpdatePoleturnersWorkshop) - the pictures for it are shown below, at the worker's states. Voice lines, panel texts and sounds: at each worker below.",
+   "map_check": {
+    "code_gm1": "gm/tile_workshops.gm1",
+    "code_start": 576,
+    "active_start": 720,
+    "active_gm1": "gm/tile_workshops.gm1",
+    "what": "the confirmed map picture (+128) shows the same workshop in another picture set (by eye: from the other side; the code does not say so) - 128 = 4 x 8 x 4 fits the variation-8 branch of updateBuildingGraphicsLayer (lines 253-270); which variation a placed workshop gets was not read. In use it draws visuallyActiveSpriteIDOffsets[14] = 721 (roof off, worker visible)",
+    "what_de": "das bestätigte Kartenbild (+128) zeigt dieselbe Werkstatt in einem anderen Bildsatz (nach Augenschein von der anderen Seite; der Code sagt das nicht) - 128 = 4 x 8 x 4 passt zum Zweig Variante 8 von updateBuildingGraphicsLayer (Zeilen 253-270); welche Variante eine gesetzte Werkstatt bekommt, ist nicht gelesen. In Betrieb zeichnet sie visuallyActiveSpriteIDOffsets[14] = 721 (Dach ab, Arbeiter sichtbar)"
+   }
   },
   "Granary": {
    "bt": 19,
@@ -886,7 +934,15 @@
    ],
    "goods": [],
    "stage": "B partly: baker states and animations from UpdateBaker; the bakery animation and lore read",
-   "note": "The baker's states and pictures come from the game code (UpdateBaker): 1 flour gives one oven run and 8 bread at productivity 100. The bakery draws the oven itself (UpdateBakery @ 00414720, decompiled_workers.c:1294-1503) - the pictures for it are shown below, at the worker's states. Voice lines, panel texts and sounds: at each worker below."
+   "note": "The baker's states and pictures come from the game code (UpdateBaker): 1 flour gives one oven run and 8 bread at productivity 100. The bakery draws the oven itself (UpdateBakery @ 00414720, decompiled_workers.c:1294-1503) - the pictures for it are shown below, at the worker's states. Voice lines, panel texts and sounds: at each worker below.",
+   "map_check": {
+    "code_gm1": "gm/tile_workshops.gm1",
+    "code_start": 288,
+    "active_start": 432,
+    "active_gm1": "gm/tile_workshops.gm1",
+    "what": "the confirmed map picture (+128) shows the same workshop in another picture set (by eye: from the other side; the code does not say so) - 128 = 4 x 8 x 4 fits the variation-8 branch of updateBuildingGraphicsLayer (lines 253-270); which variation a placed workshop gets was not read. In use it draws visuallyActiveSpriteIDOffsets[17] = 433 (roof off, worker visible)",
+    "what_de": "das bestätigte Kartenbild (+128) zeigt dieselbe Werkstatt in einem anderen Bildsatz (nach Augenschein von der anderen Seite; der Code sagt das nicht) - 128 = 4 x 8 x 4 passt zum Zweig Variante 8 von updateBuildingGraphicsLayer (Zeilen 253-270); welche Variante eine gesetzte Werkstatt bekommt, ist nicht gelesen. In Betrieb zeichnet sie visuallyActiveSpriteIDOffsets[17] = 433 (Dach ab, Arbeiter sichtbar)"
+   }
   },
   "Brewery": {
    "bt": 18,
@@ -909,7 +965,15 @@
    "videos": [],
    "goods": [],
    "stage": "B partly: brewer states and animations from UpdateBrewer; the brewery animation and lore read",
-   "note": "The brewer's states and pictures come from the game code (UpdateBrewer). The brewery draws the brewing itself (UpdateBrewery @ 00414b60, decompiled_workers.c:1504-1772) - the pictures for it are shown below, at the worker's states. Voice lines, panel texts and sounds: at each worker below."
+   "note": "The brewer's states and pictures come from the game code (UpdateBrewer). The brewery draws the brewing itself (UpdateBrewery @ 00414b60, decompiled_workers.c:1504-1772) - the pictures for it are shown below, at the worker's states. Voice lines, panel texts and sounds: at each worker below.",
+   "map_check": {
+    "code_gm1": "gm/tile_workshops.gm1",
+    "code_start": 864,
+    "active_start": 1008,
+    "active_gm1": "gm/tile_workshops.gm1",
+    "what": "the confirmed map picture (+128) shows the same workshop in another picture set (by eye: from the other side; the code does not say so) - 128 = 4 x 8 x 4 fits the variation-8 branch of updateBuildingGraphicsLayer (lines 253-270); which variation a placed workshop gets was not read. In use it draws visuallyActiveSpriteIDOffsets[18] = 1009 (roof off, worker visible)",
+    "what_de": "das bestätigte Kartenbild (+128) zeigt dieselbe Werkstatt in einem anderen Bildsatz (nach Augenschein von der anderen Seite; der Code sagt das nicht) - 128 = 4 x 8 x 4 passt zum Zweig Variante 8 von updateBuildingGraphicsLayer (Zeilen 253-270); welche Variante eine gesetzte Werkstatt bekommt, ist nicht gelesen. In Betrieb zeichnet sie visuallyActiveSpriteIDOffsets[18] = 1009 (Dach ab, Arbeiter sichtbar)"
+   }
   },
   "Inn": {
    "bt": 22,
@@ -1118,7 +1182,15 @@
      "name_de": "Garten 12",
      "name_source": "cr.tex group 8 entry 122 (order of the entries, see fear_variants.py)"
     }
-   ]
+   ],
+   "map_check": {
+    "code_gm1": "gm/tile_buildings1.gm1",
+    "code_start": 197,
+    "active_start": null,
+    "active_gm1": null,
+    "what": "the confirmed map picture is garden variant 7 (gardenVariations[6] = 24, setupBuildingData lines 67-70)",
+    "what_de": "das bestätigte Kartenbild ist Garten-Fassung 7 (gardenVariations[6] = 24, setupBuildingData Zeilen 67-70)"
+   }
   },
   "Statue": {
    "bt": 100,
@@ -1276,7 +1348,15 @@
      "name_de": "Gebetsstelle 5",
      "name_source": "cr.tex group 8 entry 281 + variant number"
     }
-   ]
+   ],
+   "map_check": {
+    "code_gm1": "gm/tile_buildings2.gm1",
+    "code_start": 1072,
+    "active_start": null,
+    "active_gm1": null,
+    "what": "the confirmed picture #1056 is statue variant 2 by the code (statueVariations, getSpriteID @ 00409f50); the page uses the code's shrine #1072",
+    "what_de": "das bestätigte Bild #1056 ist laut Code Statuen-Fassung 2 (statueVariations, getSpriteID @ 00409f50); die Seite nimmt den Schrein des Codes #1072"
+   }
   },
   "Dancing bear": {
    "bt": 103,
@@ -1298,7 +1378,15 @@
    "note": "A good thing for the fear factor: it counts +1 (recomputeAllFearFactors @ 0040b260). How the level works, what it changes (popularity, work, combat) and this building's animation: in the block 'Fear factor' on this page.",
    "blocks": [
     "fear_factor"
-   ]
+   ],
+   "map_check": {
+    "code_gm1": "gm/tile_buildings2.gm1",
+    "code_start": 1080,
+    "active_start": null,
+    "active_gm1": null,
+    "what": "OPEN QUESTION for Daniel: no rule of updateBuildingGraphicsLayer turns the code's start picture into the confirmed one - the confirmed gm/tile_buildings1.gm1 #72 is by the code the start picture of type 57 (BT_PARADEGROUND3)",
+    "what_de": "OFFENE FRAGE an Daniel: keine Regel von updateBuildingGraphicsLayer macht aus dem Startbild des Codes das bestätigte - das bestätigte gm/tile_buildings1.gm1 #72 ist laut Code das Startbild von Typ 57 (BT_PARADEGROUND3)"
+   }
   },
   "Stocks": {
    "bt": 63,
@@ -1344,7 +1432,15 @@
    "note": "A bad thing for the fear factor: it counts -1 (recomputeAllFearFactors @ 0040b260). How the level works, what it changes (popularity, work, combat) and this building's animation: in the block 'Fear factor' on this page.",
    "blocks": [
     "fear_factor"
-   ]
+   ],
+   "map_check": {
+    "code_gm1": "gm/tile_buildings2.gm1",
+    "code_start": 699,
+    "active_start": 703,
+    "active_gm1": "gm/tile_buildings2.gm1",
+    "what": "the confirmed map picture is the building in use: visuallyActiveSpriteIDOffsets[62] = 704 (updateBuildingGraphicsLayer lines 216-231, 261-266); the code's start picture shows it idle",
+    "what_de": "das bestätigte Kartenbild zeigt das Gebäude in Betrieb: visuallyActiveSpriteIDOffsets[62] = 704 (updateBuildingGraphicsLayer Zeilen 216-231, 261-266); das Startbild des Codes zeigt es untätig"
+   }
   },
   "Cesspit": {
    "bt": 91,
@@ -1412,7 +1508,15 @@
      "name_de": "Senkgrube 4",
      "name_source": "cr.tex group 8 entry 271 + variant number"
     }
-   ]
+   ],
+   "map_check": {
+    "code_gm1": "gm/tile_buildings2.gm1",
+    "code_start": 828,
+    "active_start": null,
+    "active_gm1": null,
+    "what": "the confirmed map picture is cesspit variant 3 (cesspitVariations[2] = 50, setupBuildingData lines 78-82)",
+    "what_de": "das bestätigte Kartenbild ist Senkgruben-Fassung 3 (cesspitVariations[2] = 50, setupBuildingData Zeilen 78-82)"
+   }
   },
   "Burning stake": {
    "bt": 92,
@@ -1478,7 +1582,15 @@
    "note": "A bad thing for the fear factor: it counts -1 (recomputeAllFearFactors @ 0040b260). How the level works, what it changes (popularity, work, combat) and this building's animation: in the block 'Fear factor' on this page.",
    "blocks": [
     "fear_factor"
-   ]
+   ],
+   "map_check": {
+    "code_gm1": "gm/tile_buildings2.gm1",
+    "code_start": 966,
+    "active_start": 941,
+    "active_gm1": "gm/tile_buildings2.gm1",
+    "what": "the confirmed map picture is the building in use: visuallyActiveSpriteIDOffsets[94] = 942 (updateBuildingGraphicsLayer lines 216-231, 261-266); the code's start picture shows it idle",
+    "what_de": "das bestätigte Kartenbild zeigt das Gebäude in Betrieb: visuallyActiveSpriteIDOffsets[94] = 942 (updateBuildingGraphicsLayer Zeilen 216-231, 261-266); das Startbild des Codes zeigt es untätig"
+   }
   },
   "Stretching rack": {
    "bt": 95,
@@ -1586,7 +1698,42 @@
    "videos": [],
    "goods": [],
    "stage": "B: update function read from the code (03.12.2026)",
-   "note": "Code: decompiled_castle.c (C:). UpdateBarracks @ 00411480 (C:39-73): adds itself to the buildings an AI can attack (addBuildingToTargetableBuildings) and adds 10 to the owner's counter someCount04 (meaning not read); outside game mode GM_SOLITARY it waves the owner's flag (table field177). Recruiting is not part of this function."
+   "note": "Code: decompiled_castle.c (C:). UpdateBarracks @ 00411480 (C:39-73): adds itself to the buildings an AI can attack (addBuildingToTargetableBuildings) and adds 10 to the owner's counter someCount04 (meaning not read); outside game mode GM_SOLITARY it waves the owner's flag (table field177). Recruiting is not part of this function.",
+   "parts": [
+    {
+     "n": 1,
+     "type": "BT_PARADEGROUND3",
+     "bt": 57,
+     "size": 5,
+     "name_en": "parade ground 1",
+     "name_de": "Exerzierplatz 1",
+     "gm1": "gm/tile_buildings1.gm1",
+     "start": 72,
+     "source": "placeBarracks P:224-230; picture DAT_Building_Sprite_ID_Array_1[57] = 73 on sheet 6 (tile_buildings1)"
+    },
+    {
+     "n": 2,
+     "type": "BT_PARADEGROUND4",
+     "bt": 58,
+     "size": 5,
+     "name_en": "parade ground 2",
+     "name_de": "Exerzierplatz 2",
+     "gm1": "gm/tile_buildings1.gm1",
+     "start": 122,
+     "source": "placeBarracks P:251-257; picture DAT_Building_Sprite_ID_Array_1[58] = 123 on sheet 6 (tile_buildings1)"
+    },
+    {
+     "n": 3,
+     "type": "BT_PARADEGROUND2",
+     "bt": 56,
+     "size": 5,
+     "name_en": "parade ground 3",
+     "name_de": "Exerzierplatz 3",
+     "gm1": "gm/tile_buildings1.gm1",
+     "start": 97,
+     "source": "placeBarracks P:278-284; picture DAT_Building_Sprite_ID_Array_1[56] = 98 on sheet 6 (tile_buildings1)"
+    }
+   ]
   },
   "Mercenary post": {
    "bt": 8,
@@ -1609,7 +1756,42 @@
    "videos": [],
    "goods": [],
    "stage": "B: update function read from the code (03.12.2026)",
-   "note": "Code: decompiled_castle.c (C:). UpdateMercenaryPost @ 004113c0 (C:2-36): like the barracks, with 5 instead of 10 on someCount04; outside game mode GM_SOLITARY it waves the owner's flag (table field177). Recruiting is not part of this function."
+   "note": "Code: decompiled_castle.c (C:). UpdateMercenaryPost @ 004113c0 (C:2-36): like the barracks, with 5 instead of 10 on someCount04; outside game mode GM_SOLITARY it waves the owner's flag (table field177). Recruiting is not part of this function.",
+   "parts": [
+    {
+     "n": 1,
+     "type": "BT_PARADEGROUND3",
+     "bt": 57,
+     "size": 5,
+     "name_en": "parade ground 1",
+     "name_de": "Exerzierplatz 1",
+     "gm1": "gm/tile_buildings1.gm1",
+     "start": 72,
+     "source": "placeBarracks P:224-230; picture DAT_Building_Sprite_ID_Array_1[57] = 73 on sheet 6 (tile_buildings1)"
+    },
+    {
+     "n": 2,
+     "type": "BT_PARADEGROUND4",
+     "bt": 58,
+     "size": 5,
+     "name_en": "parade ground 2",
+     "name_de": "Exerzierplatz 2",
+     "gm1": "gm/tile_buildings1.gm1",
+     "start": 122,
+     "source": "placeBarracks P:251-257; picture DAT_Building_Sprite_ID_Array_1[58] = 123 on sheet 6 (tile_buildings1)"
+    },
+    {
+     "n": 3,
+     "type": "BT_PARADEGROUND2",
+     "bt": 56,
+     "size": 5,
+     "name_en": "parade ground 3",
+     "name_de": "Exerzierplatz 3",
+     "gm1": "gm/tile_buildings1.gm1",
+     "start": 97,
+     "source": "placeBarracks P:278-284; picture DAT_Building_Sprite_ID_Array_1[56] = 98 on sheet 6 (tile_buildings1)"
+    }
+   ]
   },
   "Look out Tower": {
    "bt": 74,
@@ -1780,7 +1962,15 @@
    "videos": [],
    "goods": [],
    "stage": "B: update function read from the code (03.12.2026)",
-   "note": "Its update function is DoNothing @ 00469f10 (building update table of the exe); the ditch itself is placed by placePitchDitch (placeBuilding @ 005162d0)."
+   "note": "Its update function is DoNothing @ 00469f10 (building update table of the exe); the ditch itself is placed by placePitchDitch (placeBuilding @ 005162d0).",
+   "map_check": {
+    "code_gm1": "gm/pitch_ditches.gm1",
+    "code_start": 0,
+    "active_start": null,
+    "active_gm1": null,
+    "what": "the ditch has 8 pictures (pitch_ditches #0-#7); the code starts at #0, Daniel chose #3 on 05.09.2026 (VillageStudio)",
+    "what_de": "der Graben hat 8 Bilder (pitch_ditches #0-#7); der Code beginnt bei #0, Daniel hat am 05.09.2026 #3 gewählt (VillageStudio)"
+   }
   },
   "Caged war dogs": {
    "bt": 99,
@@ -1824,7 +2014,15 @@
    "videos": [],
    "goods": [],
    "stage": "B: update function read from the code (03.12.2026)",
-   "note": "Code: decompiled_castle.c (C:). UpdateGateHouseSmall @ 00423cd0 (C:2757-2929): built like the large gatehouse - the same calls, tables (field141, field142), sounds and steps (FX_PC_DROP at 1, FX_PC_SLAM at 20, FX_PC_LIFT at 1), the same damage formula (5 - health x 5 / max health) and the same gate states 10 / 11; it differs only in its pictures (0xb / 0xc instead of 0xd / 0xe) and its anchor point (key lines and whole functions compared 03.12.2026)."
+   "note": "Code: decompiled_castle.c (C:). UpdateGateHouseSmall @ 00423cd0 (C:2757-2929): built like the large gatehouse - the same calls, tables (field141, field142), sounds and steps (FX_PC_DROP at 1, FX_PC_SLAM at 20, FX_PC_LIFT at 1), the same damage formula (5 - health x 5 / max health) and the same gate states 10 / 11; it differs only in its pictures (0xb / 0xc instead of 0xd / 0xe) and its anchor point (key lines and whole functions compared 03.12.2026).",
+   "map_check": {
+    "code_gm1": "gm/tile_castle.gm1",
+    "code_start": 369,
+    "active_start": null,
+    "active_gm1": null,
+    "what": "a gatehouse draws one of its own picture sets per passage direction and gate state (gfxOffset2 / gfxOffset3 / gfxOffset, updateBuildingGraphicsLayer lines 134-162); the table's start picture is #369, the confirmed one (#394) is the north-south passage Daniel corrected on 05.09.2026; which state each set shows was not read",
+    "what_de": "ein Torhaus zeichnet je Durchfahrtsrichtung und Torzustand eigene Bildsätze (gfxOffset2 / gfxOffset3 / gfxOffset, updateBuildingGraphicsLayer Zeilen 134-162); das Startbild der Tabelle ist #369, das bestätigte (#394) ist die Nord-Süd-Durchfahrt, die Daniel am 05.09.2026 berichtigt hat; welchen Zustand jeder Satz zeigt, ist nicht gelesen"
+   }
   },
   "Large stone gatehouse": {
    "bt": 45,
@@ -1848,7 +2046,15 @@
    "videos": [],
    "goods": [],
    "stage": "B: update function read from the code (03.12.2026)",
-   "note": "Code: decompiled_castle.c (C:). UpdateGateHouseLarge @ 004238b0 (C:2577-2756): opens and closes through updateGateDrawBridgeOpenCloseLogic; the portcullis drops (table field142, FX_PC_DROP at step 1, FX_PC_SLAM at step 20) and lifts (table field141, FX_PC_LIFT), and each end re-links the paths (updatePathLinkageTileMapRelatedToGates). Up to 4 damage pictures by health (5 - health x 5 / max health)."
+   "note": "Code: decompiled_castle.c (C:). UpdateGateHouseLarge @ 004238b0 (C:2577-2756): opens and closes through updateGateDrawBridgeOpenCloseLogic; the portcullis drops (table field142, FX_PC_DROP at step 1, FX_PC_SLAM at step 20) and lifts (table field141, FX_PC_LIFT), and each end re-links the paths (updatePathLinkageTileMapRelatedToGates). Up to 4 damage pictures by health (5 - health x 5 / max health).",
+   "map_check": {
+    "code_gm1": "gm/tile_castle.gm1",
+    "code_start": 419,
+    "active_start": null,
+    "active_gm1": null,
+    "what": "a gatehouse draws one of its own picture sets per passage direction and gate state (gfxOffset2 / gfxOffset3 / gfxOffset, updateBuildingGraphicsLayer lines 134-162); the table's start picture is #419, the confirmed one (#468) is the north-south passage Daniel corrected on 05.09.2026; which state each set shows was not read",
+    "what_de": "ein Torhaus zeichnet je Durchfahrtsrichtung und Torzustand eigene Bildsätze (gfxOffset2 / gfxOffset3 / gfxOffset, updateBuildingGraphicsLayer Zeilen 134-162); das Startbild der Tabelle ist #419, das bestätigte (#468) ist die Nord-Süd-Durchfahrt, die Daniel am 05.09.2026 berichtigt hat; welchen Zustand jeder Satz zeigt, ist nicht gelesen"
+   }
   },
   "Manor house": {
    "bt": 40,
@@ -1870,7 +2076,53 @@
    "videos": [],
    "goods": [],
    "stage": "B: update function read from the code (03.12.2026)",
-   "note": "Code: decompiled_castle.c (C:). UpdateKeepManorHouse @ 004178e0 (C:1444-1490). Each update sets its health back to full, so the keep itself is never worn down. Every 4th game tick (not in the editor or in 'Siege That') it moves the scenario's start gold into the treasury: 100 per step while more than 1000 are left, 10 while more than 100, else 1."
+   "note": "Code: decompiled_castle.c (C:). UpdateKeepManorHouse @ 004178e0 (C:1444-1490). Each update sets its health back to full, so the keep itself is never worn down. Every 4th game tick (not in the editor or in 'Siege That') it moves the scenario's start gold into the treasury: 100 per step while more than 1000 are left, 10 while more than 100, else 1.",
+   "parts": [
+    {
+     "n": 1,
+     "type": "BT_KEEPDOOR_LEFT",
+     "bt": 71,
+     "size": 1,
+     "name_en": "keep door, left",
+     "name_de": "Burgtor, links",
+     "gm1": "gm/tile_castle.gm1",
+     "start": 1313,
+     "source": "placeKeep P:663-664; picture DAT_Building_Sprite_ID_Array_1[71] = 1314 on sheet 52 (tile_castle)"
+    },
+    {
+     "n": 2,
+     "type": "BT_KEEPDOOR",
+     "bt": 73,
+     "size": 1,
+     "name_en": "keep door, middle",
+     "name_de": "Burgtor, Mitte",
+     "gm1": "gm/tile_castle.gm1",
+     "start": 1321,
+     "source": "placeKeep P:679-680; picture DAT_Building_Sprite_ID_Array_1[73] = 1322 on sheet 52 (tile_castle)"
+    },
+    {
+     "n": 3,
+     "type": "BT_KEEPDOOR_RIGHT",
+     "bt": 72,
+     "size": 1,
+     "name_en": "keep door, right",
+     "name_de": "Burgtor, rechts",
+     "gm1": "gm/tile_castle.gm1",
+     "start": 1317,
+     "source": "placeKeep P:696-697; picture DAT_Building_Sprite_ID_Array_1[72] = 1318 on sheet 52 (tile_castle)"
+    },
+    {
+     "n": 4,
+     "type": "BT_CAMPGROUND",
+     "bt": 55,
+     "size": 7,
+     "name_en": "campground (where the peasants wait)",
+     "name_de": "Lagerplatz (wo die Bauern warten)",
+     "gm1": "gm/tile_buildings1.gm1",
+     "start": 23,
+     "source": "placeKeep P:711-712; picture DAT_Building_Sprite_ID_Array_1[55] = 24 on sheet 6 (tile_buildings1)"
+    }
+   ]
   },
   "Stone keep": {
    "bt": 41,
@@ -1892,7 +2144,53 @@
    "videos": [],
    "goods": [],
    "stage": "B: update function read from the code (03.12.2026)",
-   "note": "Code: decompiled_castle.c (C:). UpdateKeepStoneKeep @ 004179b0 (C:1493-1541): sets displayOwnerFlag and field20_0x38 = 0x18 (what these draw here: not read). Each update sets its health back to full, so the keep itself is never worn down. Every 4th game tick (not in the editor or in 'Siege That') it moves the scenario's start gold into the treasury: 100 per step while more than 1000 are left, 10 while more than 100, else 1."
+   "note": "Code: decompiled_castle.c (C:). UpdateKeepStoneKeep @ 004179b0 (C:1493-1541): sets displayOwnerFlag and field20_0x38 = 0x18 (what these draw here: not read). Each update sets its health back to full, so the keep itself is never worn down. Every 4th game tick (not in the editor or in 'Siege That') it moves the scenario's start gold into the treasury: 100 per step while more than 1000 are left, 10 while more than 100, else 1.",
+   "parts": [
+    {
+     "n": 1,
+     "type": "BT_KEEPDOOR_LEFT",
+     "bt": 71,
+     "size": 1,
+     "name_en": "keep door, left",
+     "name_de": "Burgtor, links",
+     "gm1": "gm/tile_castle.gm1",
+     "start": 1313,
+     "source": "placeKeep P:663-664; picture DAT_Building_Sprite_ID_Array_1[71] = 1314 on sheet 52 (tile_castle)"
+    },
+    {
+     "n": 2,
+     "type": "BT_KEEPDOOR",
+     "bt": 73,
+     "size": 1,
+     "name_en": "keep door, middle",
+     "name_de": "Burgtor, Mitte",
+     "gm1": "gm/tile_castle.gm1",
+     "start": 1321,
+     "source": "placeKeep P:679-680; picture DAT_Building_Sprite_ID_Array_1[73] = 1322 on sheet 52 (tile_castle)"
+    },
+    {
+     "n": 3,
+     "type": "BT_KEEPDOOR_RIGHT",
+     "bt": 72,
+     "size": 1,
+     "name_en": "keep door, right",
+     "name_de": "Burgtor, rechts",
+     "gm1": "gm/tile_castle.gm1",
+     "start": 1317,
+     "source": "placeKeep P:696-697; picture DAT_Building_Sprite_ID_Array_1[72] = 1318 on sheet 52 (tile_castle)"
+    },
+    {
+     "n": 4,
+     "type": "BT_CAMPGROUND",
+     "bt": 55,
+     "size": 7,
+     "name_en": "campground (where the peasants wait)",
+     "name_de": "Lagerplatz (wo die Bauern warten)",
+     "gm1": "gm/tile_buildings1.gm1",
+     "start": 23,
+     "source": "placeKeep P:711-712; picture DAT_Building_Sprite_ID_Array_1[55] = 24 on sheet 6 (tile_buildings1)"
+    }
+   ]
   },
   "Stronghold": {
    "bt": 42,
@@ -1914,7 +2212,69 @@
    "videos": [],
    "goods": [],
    "stage": "B: update function read from the code (03.12.2026)",
-   "note": "Code: decompiled_castle.c (C:). UpdateKeepStronghold @ 00417aa0 (C:1544-1592): sets displayOwnerFlag and field20_0x38 = 0x1b (what these draw here: not read). Each update sets its health back to full, so the keep itself is never worn down. Every 4th game tick (not in the editor or in 'Siege That') it moves the scenario's start gold into the treasury: 100 per step while more than 1000 are left, 10 while more than 100, else 1."
+   "note": "Code: decompiled_castle.c (C:). UpdateKeepStronghold @ 00417aa0 (C:1544-1592): sets displayOwnerFlag and field20_0x38 = 0x1b (what these draw here: not read). Each update sets its health back to full, so the keep itself is never worn down. Every 4th game tick (not in the editor or in 'Siege That') it moves the scenario's start gold into the treasury: 100 per step while more than 1000 are left, 10 while more than 100, else 1.",
+   "parts": [
+    {
+     "n": 1,
+     "type": "BT_KEEPDOOR_LEFT",
+     "bt": 71,
+     "size": 1,
+     "name_en": "keep door, left",
+     "name_de": "Burgtor, links",
+     "gm1": "gm/tile_castle.gm1",
+     "start": 1313,
+     "source": "placeKeep P:663-664; picture DAT_Building_Sprite_ID_Array_1[71] = 1314 on sheet 52 (tile_castle)"
+    },
+    {
+     "n": 2,
+     "type": "BT_KEEPDOOR",
+     "bt": 73,
+     "size": 1,
+     "name_en": "keep door, middle",
+     "name_de": "Burgtor, Mitte",
+     "gm1": "gm/tile_castle.gm1",
+     "start": 1321,
+     "source": "placeKeep P:679-680; picture DAT_Building_Sprite_ID_Array_1[73] = 1322 on sheet 52 (tile_castle)"
+    },
+    {
+     "n": 3,
+     "type": "BT_KEEPDOOR_RIGHT",
+     "bt": 72,
+     "size": 1,
+     "name_en": "keep door, right",
+     "name_de": "Burgtor, rechts",
+     "gm1": "gm/tile_castle.gm1",
+     "start": 1317,
+     "source": "placeKeep P:696-697; picture DAT_Building_Sprite_ID_Array_1[72] = 1318 on sheet 52 (tile_castle)"
+    },
+    {
+     "n": 4,
+     "type": "BT_CAMPGROUND",
+     "bt": 55,
+     "size": 7,
+     "name_en": "campground (where the peasants wait)",
+     "name_de": "Lagerplatz (wo die Bauern warten)",
+     "gm1": "gm/tile_buildings1.gm1",
+     "start": 23,
+     "source": "placeKeep P:711-712; picture DAT_Building_Sprite_ID_Array_1[55] = 24 on sheet 6 (tile_buildings1)"
+    }
+   ],
+   "keep_variants": [
+    {
+     "gfx": "gfx/ST43_Keep_Four.tgx",
+     "type": "BT_KEEPFOUR",
+     "bt": 43,
+     "what": "variant keep 4 (BT_KEEPFOUR, 43): cannot be placed in this game: its button M_MAPPER_KEEP4 (63) converts to no building (convertCommandBuildingTypeToBuildingType @ 00409370, case byte 91 at 0x004097C4 + 63 -> return 0); map picture DAT_Building_Sprite_ID_Array_1[43] = 1 (placeholder). Left over: the type, this help picture and the keep branches in setupBuildingData, placeBuilding and the gold popups",
+     "what_de": "Fassung Burg 4 (BT_KEEPFOUR, 43): kann in diesem Spiel nicht gesetzt werden: sein Knopf M_MAPPER_KEEP4 (63) wird zu keinem Gebäude (convertCommandBuildingTypeToBuildingType @ 00409370, Fallbyte 91 bei 0x004097C4 + 63 -> Rückgabe 0); Kartenbild DAT_Building_Sprite_ID_Array_1[43] = 1 (Platzhalter). Übrig sind der Typ, dieses Hilfebild und die Bergfried-Zweige in setupBuildingData, placeBuilding und den Gold-Anzeigen"
+    },
+    {
+     "gfx": "gfx/ST44_Keep_Five.tgx",
+     "type": "BT_KEEPFIVE",
+     "bt": 44,
+     "what": "variant keep 5 (BT_KEEPFIVE, 44): cannot be placed in this game: its button M_MAPPER_KEEP5 (64) converts to no building (convertCommandBuildingTypeToBuildingType @ 00409370, case byte 91 at 0x004097C4 + 64 -> return 0); map picture DAT_Building_Sprite_ID_Array_1[44] = 1 (placeholder). Left over: the type, this help picture and the keep branches in setupBuildingData, placeBuilding and the gold popups",
+     "what_de": "Fassung Burg 5 (BT_KEEPFIVE, 44): kann in diesem Spiel nicht gesetzt werden: sein Knopf M_MAPPER_KEEP5 (64) wird zu keinem Gebäude (convertCommandBuildingTypeToBuildingType @ 00409370, Fallbyte 91 bei 0x004097C4 + 64 -> Rückgabe 0); Kartenbild DAT_Building_Sprite_ID_Array_1[44] = 1 (Platzhalter). Übrig sind der Typ, dieses Hilfebild und die Bergfried-Zweige in setupBuildingData, placeBuilding und den Gold-Anzeigen"
+    }
+   ]
   },
   "Outpost": {
    "bt": 106,
@@ -1934,7 +2294,7 @@
    "videos": [],
    "goods": [],
    "stage": "B: update function read from the code (03.12.2026)",
-   "note": "Code: decompiled_castle.c (C:). UpdateOutpostBuilding @ 00411540 (C:76-607), the same function for both outposts: a unit spawner. It keeps a guard of 6 or 7 archers (random once; European archers, Arabian archers at the Arabian outpost) and spawns a missing one every 1201 updates (countdown 0x4B0 below 0, C:188-195). From the table field413_0xa04c (one row per kind of wave chosen from the outpost's bits, 8 kinds per culture) it builds attack groups of soldiers and siege engines - each engine with its engineers - and hands the group to the AI to attack (aiRegisterTribeAndAssignTarget). Only in multiplayer (not GM_SOLITARY, not GM_SKIRMISH_SINGLE_PLAYER) it waits while the no-rush time runs. Its picture from the code is the same as the barracks' (#325) and the mercenary post's (#252)."
+   "note": "Code: decompiled_castle.c (C:). UpdateOutpostBuilding @ 00411540 (C:76-607), the same function for both outposts: a unit spawner. It keeps a guard of 6 or 7 archers (random once; European archers, Arabian archers at the Arabian outpost) and spawns a missing one every 1201 updates (countdown 0x4B0 below 0, C:188-195). From the table field413_0xa04c (one row per kind of wave chosen from the outpost's bits, 8 kinds per culture) it builds attack groups of soldiers and siege engines - each engine with its engineers - and hands the group to the AI to attack (aiRegisterTribeAndAssignTarget). Only in multiplayer (not GM_SOLITARY, not GM_SKIRMISH_SINGLE_PLAYER) it waits while the no-rush time runs. Its picture from the code is the same as the barracks' (#325) and the mercenary post's (#252). Unlike the barracks it gets no parade ground or forecourt: placeBuilding @ 005162d0 sends both outposts to its default branch placeWorkshopOrHovel @ 00506bd0 (decompiled_place.c:1016-1027), which creates only the one 5 x 5 building (a single setupBuildingData call); the barracks and the mercenary post go to placeBarracks with their 3 parade grounds."
   },
   "Outpost arab": {
    "bt": 107,
@@ -1998,7 +2358,20 @@
    "videos": [],
    "goods": [],
    "stage": "B: update function read from the code (03.12.2026)",
-   "note": "Code: decompiled_castle.c (C:). UpdateBuildingShared2 @ 00417740 (C:1408-1441; the same function also serves building types 36 and 37): adds itself to the buildings an AI can attack; outside game mode GM_SOLITARY it waves the owner's flag (table field177)."
+   "note": "Code: decompiled_castle.c (C:). UpdateBuildingShared2 @ 00417740 (C:1408-1441; the same function also serves building types 36 and 37): adds itself to the buildings an AI can attack; outside game mode GM_SOLITARY it waves the owner's flag (table field177).",
+   "parts": [
+    {
+     "n": 1,
+     "type": "BT_PARADEGROUND",
+     "bt": 53,
+     "size": 5,
+     "name_en": "parade ground",
+     "name_de": "Exerzierplatz",
+     "gm1": "gm/tile_buildings1.gm1",
+     "start": 147,
+     "source": "placeEngineersguild P:379-383; picture DAT_Building_Sprite_ID_Array_1[53] = 148 on sheet 6 (tile_buildings1)"
+    }
+   ]
   },
   "Tunneler's guild": {
    "bt": 25,
@@ -2020,7 +2393,20 @@
    "videos": [],
    "goods": [],
    "stage": "B: update function read from the code (03.12.2026)",
-   "note": "Code: decompiled_castle.c (C:). UpdateTunnelersGuild @ 00415bf0 (C:904-939): adds itself to the buildings an AI can attack; outside game mode GM_SOLITARY it waves the owner's flag (table field177)."
+   "note": "Code: decompiled_castle.c (C:). UpdateTunnelersGuild @ 00415bf0 (C:904-939): adds itself to the buildings an AI can attack; outside game mode GM_SOLITARY it waves the owner's flag (table field177).",
+   "parts": [
+    {
+     "n": 1,
+     "type": "BT_PARADEGROUND5",
+     "bt": 59,
+     "size": 5,
+     "name_en": "parade ground",
+     "name_de": "Exerzierplatz",
+     "gm1": "gm/tile_buildings1.gm1",
+     "start": 172,
+     "source": "placeTunnelersguild P:461-465; picture DAT_Building_Sprite_ID_Array_1[59] = 173 on sheet 6 (tile_buildings1)"
+    }
+   ]
   },
   "Oil smelter": {
    "bt": 28,
@@ -2042,7 +2428,20 @@
    "videos": [],
    "goods": [],
    "stage": "B: update function read from the code (03.12.2026)",
-   "note": "Code: decompiled_castle.c (C:). UpdateOilSmelter @ 00415e80 (C:942-1285), a state machine: 0 -> 2 -> 3 heating (table field148 on the pictures from 33 on, until the counter field66 set to 31 runs out - the 32nd update) -> 4 boiling (table field149; at step 28 one oil is added to the smelter's stock, resourcePitch) -> 5 cooling (table field150, also ends when field66 counts back up to 31) -> 1 ready. States 6-8 fill an engineer's pot: 6 (field151) -> 7 (field152, FX_POT_OPEN at step 10, FX_OIL_REFILL at step 13; at its end one oil less and the waiting engineer - unit type UT_E_ENGINEER in state 9 - gets resourceToDeposit 1) -> 8 (field153) -> 1. Separate picture tracks: the fire (field154 / field155 by stock), one picture place for the stock: table field156 counted from one of 9 start pictures (0x4d to 0x75 in steps of 5 for 1 to 8 pots and for 9 or more; C:1161-1259) and the flare-up with FX_POT_FLARE_UP (field157). What starts state 6 is not in this function."
+   "note": "Code: decompiled_castle.c (C:). UpdateOilSmelter @ 00415e80 (C:942-1285), a state machine: 0 -> 2 -> 3 heating (table field148 on the pictures from 33 on, until the counter field66 set to 31 runs out - the 32nd update) -> 4 boiling (table field149; at step 28 one oil is added to the smelter's stock, resourcePitch) -> 5 cooling (table field150, also ends when field66 counts back up to 31) -> 1 ready. States 6-8 fill an engineer's pot: 6 (field151) -> 7 (field152, FX_POT_OPEN at step 10, FX_OIL_REFILL at step 13; at its end one oil less and the waiting engineer - unit type UT_E_ENGINEER in state 9 - gets resourceToDeposit 1) -> 8 (field153) -> 1. Separate picture tracks: the fire (field154 / field155 by stock), one picture place for the stock: table field156 counted from one of 9 start pictures (0x4d to 0x75 in steps of 5 for 1 to 8 pots and for 9 or more; C:1161-1259) and the flare-up with FX_POT_FLARE_UP (field157). What starts state 6 is not in this function.",
+   "parts": [
+    {
+     "n": 1,
+     "type": "BT_CAMPFIRE",
+     "bt": 51,
+     "size": 4,
+     "name_en": "fire place",
+     "name_de": "Feuerstelle",
+     "gm1": "gm/tile_buildings1.gm1",
+     "start": 296,
+     "source": "placeOilsmelter P:542; picture DAT_Building_Sprite_ID_Array_1[51] = 297 on sheet 6 (tile_buildings1)"
+    }
+   ]
   }
  },
  "order": [

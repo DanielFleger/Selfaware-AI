@@ -200,7 +200,8 @@ def build(worker, w, tables, speeds, game, toolkit, strip_dir):
         # 4 rows where the code adds facing / 2 (frames_spec "facings": 4), else 8
         row["facings"] = a.get("facings", FACINGS) if turns else 1
         row["facing_rows"] = [[n + f for n in row["pictures"]] for f in range(row["facings"])]
-        png = os.path.join(strip_dir, worker.lower(), "%s.png" % a["key"])
+        # folder without spaces: "chopping block/x.png" broke the CSS url() and the player stayed empty (Daniel 03.12.2026 17:49)
+        png = os.path.join(strip_dir, re.sub(r"[^a-z0-9]+", "_", worker.lower()), "%s.png" % a["key"])
         meta = strip(toolkit, gm1, png, row["facing_rows"], w["palette"])
         row.update(
             strip=os.path.relpath(png, os.path.join("docs", "research")).replace("\\", "/"),

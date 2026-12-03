@@ -92,6 +92,14 @@
     "h": 263
    },
    {
+    "file": "large_stone_gatehouse/map_code.png",
+    "what": "code start picture: a gatehouse draws one of its own picture sets per passage direction and gate state (gfxOffset2 / gfxOffset3 / gfxOffset, updateBuildingGraphicsLayer lines 134-162); the table's start picture is #419, the confirmed one (#468) is the north-south passage Daniel corrected on 05.09.2026; which state each set shows was not read",
+    "what_de": "Startbild des Codes: ein Torhaus zeichnet je Durchfahrtsrichtung und Torzustand eigene Bildsätze (gfxOffset2 / gfxOffset3 / gfxOffset, updateBuildingGraphicsLayer Zeilen 134-162); das Startbild der Tabelle ist #419, das bestätigte (#468) ist die Nord-Süd-Durchfahrt, die Daniel am 05.09.2026 berichtigt hat; welchen Zustand jeder Satz zeigt, ist nicht gelesen",
+    "source": "gm/tile_castle.gm1 #419",
+    "w": 222,
+    "h": 262
+   },
+   {
     "file": "large_stone_gatehouse/ST45_Gate_Main.png",
     "what": "help / sketch picture",
     "source": "gfx/ST45_Gate_Main.tgx",

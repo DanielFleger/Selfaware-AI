@@ -73384,7 +73384,7 @@
      51
     ]
    ],
-   "strip": "worker_frames/dancing bear/fear_bear.png",
+   "strip": "worker_frames/dancing_bear/fear_bear.png",
    "cell_w": 185,
    "cell_h": 185,
    "pictures_in_file": 53
@@ -73948,7 +73948,7 @@
      19
     ]
    ],
-   "strip": "worker_frames/burning stake/fear_burn.png",
+   "strip": "worker_frames/burning_stake/fear_burn.png",
    "cell_w": 100,
    "cell_h": 100,
    "pictures_in_file": 20
@@ -74647,7 +74647,7 @@
      20
     ]
    ],
-   "strip": "worker_frames/stretching rack/fear_rack.png",
+   "strip": "worker_frames/stretching_rack/fear_rack.png",
    "cell_w": 100,
    "cell_h": 100,
    "pictures_in_file": 21
@@ -75123,7 +75123,7 @@
      20
     ]
    ],
-   "strip": "worker_frames/chopping block/fear_chop.png",
+   "strip": "worker_frames/chopping_block/fear_chop.png",
    "cell_w": 100,
    "cell_h": 100,
    "pictures_in_file": 21
@@ -75508,7 +75508,7 @@
      9
     ]
    ],
-   "strip": "worker_frames/dunking stool/fear_dunk.png",
+   "strip": "worker_frames/dunking_stool/fear_dunk.png",
    "cell_w": 185,
    "cell_h": 185,
    "pictures_in_file": 10

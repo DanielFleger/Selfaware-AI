@@ -92,6 +92,14 @@
     "h": 144
    },
    {
+    "file": "engineer_s_guild/part_1.png",
+    "what": "built along: parade ground (5x5)",
+    "what_de": "wird mitgebaut: Exerzierplatz (5x5)",
+    "source": "gm/tile_buildings1.gm1 #147, BT_PARADEGROUND (placeEngineersguild P:379-383; picture DAT_Building_Sprite_ID_Array_1[53] = 148 on sheet 6 (tile_buildings1))",
+    "w": 158,
+    "h": 80
+   },
+   {
     "file": "engineer_s_guild/ST24_Engineers_Guild.png",
     "what": "help / sketch picture",
     "source": "gfx/ST24_Engineers_Guild.tgx",
