@@ -498,6 +498,14 @@
     "77": 2,
     "78": 2,
     "79": 2
+   },
+   "origin": {
+    "group": "keep",
+    "group_en": "Keep",
+    "group_de": "Bergfried",
+    "how_en": "the lord, the lady and the jester belong to the keep; peasants wait at the campground",
+    "how_de": "Lord, Lady und Narr gehören zum Bergfried; Bauern warten am Lagerplatz",
+    "source": "updateLordLadyJesterAndGhostUnits (not read line by line)"
    }
   },
   "2": {
@@ -605,6 +613,14 @@
     "77": 2,
     "78": 2,
     "79": 2
+   },
+   "origin": {
+    "group": "animals",
+    "group_en": "Wild animals and burning",
+    "group_de": "Wilde Tiere und Brennende",
+    "how_en": "placed on the map or set on fire",
+    "how_de": "auf der Karte gesetzt oder angezündet",
+    "source": "not read line by line"
    }
   },
   "3": {
@@ -719,6 +735,14 @@
      "Arabian slinger": 20,
      "Arabian assassin": 10
     }
+   },
+   "origin": {
+    "group": "workers",
+    "group_en": "Workers and their helpers",
+    "group_de": "Arbeiter und ihre Helfer",
+    "how_en": "a peasant becomes the worker of a building; each has a page of its own in the worker part",
+    "how_de": "ein Bauer wird Arbeiter eines Gebäudes; jeder hat eine eigene Seite im Arbeiter-Teil",
+    "source": "worker pages of this wiki"
    }
   },
   "4": {
@@ -826,6 +850,14 @@
     "77": 2,
     "78": 2,
     "79": 2
+   },
+   "origin": {
+    "group": "workers",
+    "group_en": "Workers and their helpers",
+    "group_de": "Arbeiter und ihre Helfer",
+    "how_en": "a peasant becomes the worker of a building; each has a page of its own in the worker part",
+    "how_de": "ein Bauer wird Arbeiter eines Gebäudes; jeder hat eine eigene Seite im Arbeiter-Teil",
+    "source": "worker pages of this wiki"
    }
   },
   "5": {
@@ -981,6 +1013,16 @@
     "fortificationDamage": 40,
     "wallDamage": 20,
     "powerLevel": 5
+   },
+   "origin": {
+    "group": "tunnelers_guild",
+    "group_en": "Tunneler's guild",
+    "group_de": "Tunnelbauergilde",
+    "how_en": "recruited at the tunnelers' guild from an idle peasant; gold only",
+    "how_de": "an der Tunnelbauergilde aus einem freien Bauern; nur Gold",
+    "source": "ProcessRecruitUnit U:503-508, nonEuroRecruit R:146-148",
+    "gold": 30,
+    "cost_source": "nonEuroRecruit @ 0052ec10, R:140-204"
    }
   },
   "6": {
@@ -1094,6 +1136,14 @@
      "Tunneler": 5,
      "Arabian assassin": 5
     }
+   },
+   "origin": {
+    "group": "workers",
+    "group_en": "Workers and their helpers",
+    "group_de": "Arbeiter und ihre Helfer",
+    "how_en": "a peasant becomes the worker of a building; each has a page of its own in the worker part",
+    "how_de": "ein Bauer wird Arbeiter eines Gebäudes; jeder hat eine eigene Seite im Arbeiter-Teil",
+    "source": "worker pages of this wiki"
    }
   },
   "7": {
@@ -1206,6 +1256,14 @@
     "meleeDamageVs": {
      "Arabian assassin": 10
     }
+   },
+   "origin": {
+    "group": "workers",
+    "group_en": "Workers and their helpers",
+    "group_de": "Arbeiter und ihre Helfer",
+    "how_en": "a peasant becomes the worker of a building; each has a page of its own in the worker part",
+    "how_de": "ein Bauer wird Arbeiter eines Gebäudes; jeder hat eine eigene Seite im Arbeiter-Teil",
+    "source": "worker pages of this wiki"
    }
   },
   "8": {
@@ -1318,6 +1376,14 @@
     "meleeDamageVs": {
      "Tunneler": 40
     }
+   },
+   "origin": {
+    "group": "workers",
+    "group_en": "Workers and their helpers",
+    "group_de": "Arbeiter und ihre Helfer",
+    "how_en": "a peasant becomes the worker of a building; each has a page of its own in the worker part",
+    "how_de": "ein Bauer wird Arbeiter eines Gebäudes; jeder hat eine eigene Seite im Arbeiter-Teil",
+    "source": "worker pages of this wiki"
    }
   },
   "9": {
@@ -1425,6 +1491,14 @@
     "77": 2,
     "78": 2,
     "79": 2
+   },
+   "origin": {
+    "group": "workers",
+    "group_en": "Workers and their helpers",
+    "group_de": "Arbeiter und ihre Helfer",
+    "how_en": "a peasant becomes the worker of a building; each has a page of its own in the worker part",
+    "how_de": "ein Bauer wird Arbeiter eines Gebäudes; jeder hat eine eigene Seite im Arbeiter-Teil",
+    "source": "worker pages of this wiki"
    }
   },
   "10": {
@@ -1535,6 +1609,14 @@
    },
    "liga": {
     "speedLevel": 1
+   },
+   "origin": {
+    "group": "workers",
+    "group_en": "Workers and their helpers",
+    "group_de": "Arbeiter und ihre Helfer",
+    "how_en": "a peasant becomes the worker of a building; each has a page of its own in the worker part",
+    "how_de": "ein Bauer wird Arbeiter eines Gebäudes; jeder hat eine eigene Seite im Arbeiter-Teil",
+    "source": "worker pages of this wiki"
    }
   },
   "11": {
@@ -1642,6 +1724,14 @@
     "77": 2,
     "78": 2,
     "79": 2
+   },
+   "origin": {
+    "group": "workers",
+    "group_en": "Workers and their helpers",
+    "group_de": "Arbeiter und ihre Helfer",
+    "how_en": "a peasant becomes the worker of a building; each has a page of its own in the worker part",
+    "how_de": "ein Bauer wird Arbeiter eines Gebäudes; jeder hat eine eigene Seite im Arbeiter-Teil",
+    "source": "worker pages of this wiki"
    }
   },
   "12": {
@@ -1749,6 +1839,14 @@
     "77": 2,
     "78": 2,
     "79": 2
+   },
+   "origin": {
+    "group": "workers",
+    "group_en": "Workers and their helpers",
+    "group_de": "Arbeiter und ihre Helfer",
+    "how_en": "a peasant becomes the worker of a building; each has a page of its own in the worker part",
+    "how_de": "ein Bauer wird Arbeiter eines Gebäudes; jeder hat eine eigene Seite im Arbeiter-Teil",
+    "source": "worker pages of this wiki"
    }
   },
   "13": {
@@ -1856,6 +1954,14 @@
     "77": 2,
     "78": 2,
     "79": 2
+   },
+   "origin": {
+    "group": "workers",
+    "group_en": "Workers and their helpers",
+    "group_de": "Arbeiter und ihre Helfer",
+    "how_en": "a peasant becomes the worker of a building; each has a page of its own in the worker part",
+    "how_de": "ein Bauer wird Arbeiter eines Gebäudes; jeder hat eine eigene Seite im Arbeiter-Teil",
+    "source": "worker pages of this wiki"
    }
   },
   "14": {
@@ -1963,6 +2069,14 @@
     "77": 2,
     "78": 2,
     "79": 2
+   },
+   "origin": {
+    "group": "workers",
+    "group_en": "Workers and their helpers",
+    "group_de": "Arbeiter und ihre Helfer",
+    "how_en": "a peasant becomes the worker of a building; each has a page of its own in the worker part",
+    "how_de": "ein Bauer wird Arbeiter eines Gebäudes; jeder hat eine eigene Seite im Arbeiter-Teil",
+    "source": "worker pages of this wiki"
    }
   },
   "15": {
@@ -2070,6 +2184,14 @@
     "77": 2,
     "78": 2,
     "79": 2
+   },
+   "origin": {
+    "group": "workers",
+    "group_en": "Workers and their helpers",
+    "group_de": "Arbeiter und ihre Helfer",
+    "how_en": "a peasant becomes the worker of a building; each has a page of its own in the worker part",
+    "how_de": "ein Bauer wird Arbeiter eines Gebäudes; jeder hat eine eigene Seite im Arbeiter-Teil",
+    "source": "worker pages of this wiki"
    }
   },
   "16": {
@@ -2177,6 +2299,14 @@
     "77": 2,
     "78": 2,
     "79": 2
+   },
+   "origin": {
+    "group": "workers",
+    "group_en": "Workers and their helpers",
+    "group_de": "Arbeiter und ihre Helfer",
+    "how_en": "a peasant becomes the worker of a building; each has a page of its own in the worker part",
+    "how_de": "ein Bauer wird Arbeiter eines Gebäudes; jeder hat eine eigene Seite im Arbeiter-Teil",
+    "source": "worker pages of this wiki"
    }
   },
   "17": {
@@ -2284,6 +2414,14 @@
     "77": 2,
     "78": 2,
     "79": 2
+   },
+   "origin": {
+    "group": "workers",
+    "group_en": "Workers and their helpers",
+    "group_de": "Arbeiter und ihre Helfer",
+    "how_en": "a peasant becomes the worker of a building; each has a page of its own in the worker part",
+    "how_de": "ein Bauer wird Arbeiter eines Gebäudes; jeder hat eine eigene Seite im Arbeiter-Teil",
+    "source": "worker pages of this wiki"
    }
   },
   "18": {
@@ -2391,6 +2529,14 @@
     "77": 2,
     "78": 2,
     "79": 2
+   },
+   "origin": {
+    "group": "workers",
+    "group_en": "Workers and their helpers",
+    "group_de": "Arbeiter und ihre Helfer",
+    "how_en": "a peasant becomes the worker of a building; each has a page of its own in the worker part",
+    "how_de": "ein Bauer wird Arbeiter eines Gebäudes; jeder hat eine eigene Seite im Arbeiter-Teil",
+    "source": "worker pages of this wiki"
    }
   },
   "19": {
@@ -2503,6 +2649,14 @@
     "meleeDamageVs": {
      "Arabian assassin": 10
     }
+   },
+   "origin": {
+    "group": "workers",
+    "group_en": "Workers and their helpers",
+    "group_de": "Arbeiter und ihre Helfer",
+    "how_en": "a peasant becomes the worker of a building; each has a page of its own in the worker part",
+    "how_de": "ein Bauer wird Arbeiter eines Gebäudes; jeder hat eine eigene Seite im Arbeiter-Teil",
+    "source": "worker pages of this wiki"
    }
   },
   "20": {
@@ -2610,6 +2764,14 @@
     "77": 2,
     "78": 2,
     "79": 2
+   },
+   "origin": {
+    "group": "workers",
+    "group_en": "Workers and their helpers",
+    "group_de": "Arbeiter und ihre Helfer",
+    "how_en": "a peasant becomes the worker of a building; each has a page of its own in the worker part",
+    "how_de": "ein Bauer wird Arbeiter eines Gebäudes; jeder hat eine eigene Seite im Arbeiter-Teil",
+    "source": "worker pages of this wiki"
    }
   },
   "21": {
@@ -2717,6 +2879,14 @@
     "77": 2,
     "78": 2,
     "79": 2
+   },
+   "origin": {
+    "group": "workers",
+    "group_en": "Workers and their helpers",
+    "group_de": "Arbeiter und ihre Helfer",
+    "how_en": "a peasant becomes the worker of a building; each has a page of its own in the worker part",
+    "how_de": "ein Bauer wird Arbeiter eines Gebäudes; jeder hat eine eigene Seite im Arbeiter-Teil",
+    "source": "worker pages of this wiki"
    }
   },
   "22": {
@@ -2839,6 +3009,19 @@
     "buildingDamage": 1,
     "fortificationDamage": 1,
     "powerLevel": 6
+   },
+   "origin": {
+    "group": "barracks",
+    "group_en": "Barracks",
+    "group_de": "Unterkünfte",
+    "how_en": "recruited at the barracks from an idle peasant at the campground; gold plus weapon (and armour, horse)",
+    "how_de": "an den Unterkünften aus einem freien Bauern am Lagerplatz rekrutiert; Gold plus Waffe (und Rüstung, Pferd)",
+    "source": "ProcessRecruitUnit U:563-565, euroRecruit R:2-118",
+    "gold": 12,
+    "needs": [
+     "bow"
+    ],
+    "cost_source": "DAT_BarracksUnitCost[0] (exe 0x00AB9114), DAT_EuroUnitResourceCosts[0] (data_dump.txt:252)"
    }
   },
   "23": {
@@ -2961,6 +3144,20 @@
     },
     "goldCost": 30,
     "powerLevel": 15
+   },
+   "origin": {
+    "group": "barracks",
+    "group_en": "Barracks",
+    "group_de": "Unterkünfte",
+    "how_en": "recruited at the barracks from an idle peasant at the campground; gold plus weapon (and armour, horse)",
+    "how_de": "an den Unterkünften aus einem freien Bauern am Lagerplatz rekrutiert; Gold plus Waffe (und Rüstung, Pferd)",
+    "source": "ProcessRecruitUnit U:563-565, euroRecruit R:2-118",
+    "gold": 20,
+    "needs": [
+     "crossbow",
+     "leather armour"
+    ],
+    "cost_source": "DAT_BarracksUnitCost[1] (exe 0x00AB9118), DAT_EuroUnitResourceCosts[1] (data_dump.txt:252)"
    }
   },
   "24": {
@@ -3087,6 +3284,19 @@
     "fortificationDamage": 3,
     "wallDamage": 2,
     "powerLevel": 4
+   },
+   "origin": {
+    "group": "barracks",
+    "group_en": "Barracks",
+    "group_de": "Unterkünfte",
+    "how_en": "recruited at the barracks from an idle peasant at the campground; gold plus weapon (and armour, horse)",
+    "how_de": "an den Unterkünften aus einem freien Bauern am Lagerplatz rekrutiert; Gold plus Waffe (und Rüstung, Pferd)",
+    "source": "ProcessRecruitUnit U:563-565, euroRecruit R:2-118",
+    "gold": 8,
+    "needs": [
+     "spear"
+    ],
+    "cost_source": "DAT_BarracksUnitCost[2] (exe 0x00AB911C), DAT_EuroUnitResourceCosts[2] (data_dump.txt:252)"
    }
   },
   "25": {
@@ -3213,6 +3423,20 @@
     "wallDamage": 5,
     "powerLevel": 20,
     "ballistaBoltDamage": 20000
+   },
+   "origin": {
+    "group": "barracks",
+    "group_en": "Barracks",
+    "group_de": "Unterkünfte",
+    "how_en": "recruited at the barracks from an idle peasant at the campground; gold plus weapon (and armour, horse)",
+    "how_de": "an den Unterkünften aus einem freien Bauern am Lagerplatz rekrutiert; Gold plus Waffe (und Rüstung, Pferd)",
+    "source": "ProcessRecruitUnit U:563-565, euroRecruit R:2-118",
+    "gold": 20,
+    "needs": [
+     "pike",
+     "metal armour"
+    ],
+    "cost_source": "DAT_BarracksUnitCost[3] (exe 0x00AB9120), DAT_EuroUnitResourceCosts[3] (data_dump.txt:252)"
    }
   },
   "26": {
@@ -3351,6 +3575,20 @@
     "fortificationDamage": 15,
     "wallDamage": 5,
     "powerLevel": 15
+   },
+   "origin": {
+    "group": "barracks",
+    "group_en": "Barracks",
+    "group_de": "Unterkünfte",
+    "how_en": "recruited at the barracks from an idle peasant at the campground; gold plus weapon (and armour, horse)",
+    "how_de": "an den Unterkünften aus einem freien Bauern am Lagerplatz rekrutiert; Gold plus Waffe (und Rüstung, Pferd)",
+    "source": "ProcessRecruitUnit U:563-565, euroRecruit R:2-118",
+    "gold": 20,
+    "needs": [
+     "mace",
+     "leather armour"
+    ],
+    "cost_source": "DAT_BarracksUnitCost[4] (exe 0x00AB9124), DAT_EuroUnitResourceCosts[4] (data_dump.txt:252)"
    }
   },
   "27": {
@@ -3481,6 +3719,20 @@
     "buildingDamage": 100,
     "fortificationDamage": 10,
     "powerLevel": 35
+   },
+   "origin": {
+    "group": "barracks",
+    "group_en": "Barracks",
+    "group_de": "Unterkünfte",
+    "how_en": "recruited at the barracks from an idle peasant at the campground; gold plus weapon (and armour, horse)",
+    "how_de": "an den Unterkünften aus einem freien Bauern am Lagerplatz rekrutiert; Gold plus Waffe (und Rüstung, Pferd)",
+    "source": "ProcessRecruitUnit U:563-565, euroRecruit R:2-118",
+    "gold": 40,
+    "needs": [
+     "sword",
+     "metal armour"
+    ],
+    "cost_source": "DAT_BarracksUnitCost[5] (exe 0x00AB9128), DAT_EuroUnitResourceCosts[5] (data_dump.txt:252)"
    }
   },
   "28": {
@@ -3608,6 +3860,21 @@
     "fortificationDamage": 10,
     "powerLevel": 40,
     "ballistaBoltDamage": 20000
+   },
+   "origin": {
+    "group": "barracks",
+    "group_en": "Barracks",
+    "group_de": "Unterkünfte",
+    "how_en": "recruited at the barracks from an idle peasant at the campground; gold plus weapon (and armour, horse)",
+    "how_de": "an den Unterkünften aus einem freien Bauern am Lagerplatz rekrutiert; Gold plus Waffe (und Rüstung, Pferd)",
+    "source": "ProcessRecruitUnit U:563-565, euroRecruit R:2-118",
+    "gold": 40,
+    "needs": [
+     "sword",
+     "metal armour",
+     "horse"
+    ],
+    "cost_source": "DAT_BarracksUnitCost[6] (exe 0x00AB912C), DAT_EuroUnitResourceCosts[6] (data_dump.txt:252)"
    }
   },
   "29": {
@@ -3723,6 +3990,16 @@
     "powerLevel": 3,
     "health": 20000,
     "goldCost": 20
+   },
+   "origin": {
+    "group": "engineers_guild",
+    "group_en": "Engineer's guild",
+    "group_de": "Baumeistergilde",
+    "how_en": "recruited at the engineers' guild from an idle peasant; gold only",
+    "how_de": "an der Baumeistergilde aus einem freien Bauern; nur Gold",
+    "source": "ProcessRecruitUnit U:497-514, nonEuroRecruit R:140-153",
+    "gold": 4,
+    "cost_source": "nonEuroRecruit @ 0052ec10, R:140-204"
    }
   },
   "30": {
@@ -3838,6 +4115,16 @@
     "health": 10000,
     "goldCost": 50,
     "powerLevel": 3
+   },
+   "origin": {
+    "group": "engineers_guild",
+    "group_en": "Engineer's guild",
+    "group_de": "Baumeistergilde",
+    "how_en": "recruited at the engineers' guild from an idle peasant; gold only",
+    "how_de": "an der Baumeistergilde aus einem freien Bauern; nur Gold",
+    "source": "ProcessRecruitUnit U:497-514, nonEuroRecruit R:140-153",
+    "gold": 30,
+    "cost_source": "nonEuroRecruit @ 0052ec10, R:140-204"
    }
   },
   "31": {
@@ -3945,6 +4232,14 @@
     "77": 2,
     "78": 2,
     "79": 2
+   },
+   "origin": {
+    "group": "workers",
+    "group_en": "Workers and their helpers",
+    "group_de": "Arbeiter und ihre Helfer",
+    "how_en": "a peasant becomes the worker of a building; each has a page of its own in the worker part",
+    "how_de": "ein Bauer wird Arbeiter eines Gebäudes; jeder hat eine eigene Seite im Arbeiter-Teil",
+    "source": "worker pages of this wiki"
    }
   },
   "32": {
@@ -4052,6 +4347,14 @@
     "77": 2,
     "78": 2,
     "79": 2
+   },
+   "origin": {
+    "group": "workers",
+    "group_en": "Workers and their helpers",
+    "group_de": "Arbeiter und ihre Helfer",
+    "how_en": "a peasant becomes the worker of a building; each has a page of its own in the worker part",
+    "how_de": "ein Bauer wird Arbeiter eines Gebäudes; jeder hat eine eigene Seite im Arbeiter-Teil",
+    "source": "worker pages of this wiki"
    }
   },
   "33": {
@@ -4162,6 +4465,14 @@
    },
    "liga": {
     "speedLevel": 1
+   },
+   "origin": {
+    "group": "workers",
+    "group_en": "Workers and their helpers",
+    "group_de": "Arbeiter und ihre Helfer",
+    "how_en": "a peasant becomes the worker of a building; each has a page of its own in the worker part",
+    "how_de": "ein Bauer wird Arbeiter eines Gebäudes; jeder hat eine eigene Seite im Arbeiter-Teil",
+    "source": "worker pages of this wiki"
    }
   },
   "34": {
@@ -4269,6 +4580,14 @@
     "77": 2,
     "78": 2,
     "79": 2
+   },
+   "origin": {
+    "group": "workers",
+    "group_en": "Workers and their helpers",
+    "group_de": "Arbeiter und ihre Helfer",
+    "how_en": "a peasant becomes the worker of a building; each has a page of its own in the worker part",
+    "how_de": "ein Bauer wird Arbeiter eines Gebäudes; jeder hat eine eigene Seite im Arbeiter-Teil",
+    "source": "worker pages of this wiki"
    }
   },
   "35": {
@@ -4379,6 +4698,14 @@
    },
    "liga": {
     "meleeEngage": false
+   },
+   "origin": {
+    "group": "town",
+    "group_en": "Town folk",
+    "group_de": "Stadtvolk",
+    "how_en": "people and animals of the town (hovel, inn, fair, farms)",
+    "how_de": "Leute und Tiere der Stadt (Hütte, Schenke, Fest, Höfe)",
+    "source": "not read line by line"
    }
   },
   "36": {
@@ -4486,6 +4813,14 @@
     "77": 2,
     "78": 2,
     "79": 2
+   },
+   "origin": {
+    "group": "workers",
+    "group_en": "Workers and their helpers",
+    "group_de": "Arbeiter und ihre Helfer",
+    "how_en": "a peasant becomes the worker of a building; each has a page of its own in the worker part",
+    "how_de": "ein Bauer wird Arbeiter eines Gebäudes; jeder hat eine eigene Seite im Arbeiter-Teil",
+    "source": "worker pages of this wiki"
    }
   },
   "37": {
@@ -4605,6 +4940,16 @@
     "goldCost": 10,
     "wallDamage": 2,
     "powerLevel": 5
+   },
+   "origin": {
+    "group": "cathedral",
+    "group_en": "Cathedral",
+    "group_de": "Kathedrale",
+    "how_en": "recruited at the cathedral from an idle peasant; gold only",
+    "how_de": "an der Kathedrale aus einem freien Bauern; nur Gold",
+    "source": "ProcessRecruitUnit U:515-520, nonEuroRecruit R:155-157, aiRecruitUnits @ 004d3ae0 lines 167-169",
+    "gold": 10,
+    "cost_source": "nonEuroRecruit @ 0052ec10, R:140-204"
    }
   },
   "38": {
@@ -4712,6 +5057,14 @@
     "77": 2,
     "78": 2,
     "79": 2
+   },
+   "origin": {
+    "group": "unused",
+    "group_en": "Not used in the game",
+    "group_de": "Im Spiel nicht benutzt",
+    "how_en": "types without a way into the game found",
+    "how_de": "Typen ohne gefundenen Weg ins Spiel",
+    "source": "no recruit or spawn site found"
    }
   },
   "39": {
@@ -4826,6 +5179,22 @@
     "mangonelDamage": 10000,
     "ballistaBoltDamage": 3200,
     "powerLevel": 50
+   },
+   "origin": {
+    "group": "siege",
+    "group_en": "Siege engines (built by engineers)",
+    "group_de": "Belagerungsgeräte (bauen Baumeister)",
+    "how_en": "placed from the build menu as a building, engineers build and man it; mangonel and tower ballista stand on towers",
+    "how_de": "aus dem Baumenü gesetzt wie ein Gebäude, Baumeister bauen und bedienen es; Mangonel und Turmballiste stehen auf Türmen",
+    "source": "mapper_types.json (convertCommandBuildingTypeToBuildingType @ 00409370), DAT_BUILDING_COST",
+    "build_cost": {
+     "wood": 0,
+     "stone": 0,
+     "iron": 0,
+     "pitch": 0,
+     "gold": 150
+    },
+    "cost_source": "DAT_BUILDING_COST[80 * 5 ...] (building type 80, data_dump.txt)"
    }
   },
   "40": {
@@ -4942,6 +5311,22 @@
     "mangonelDamage": 15000,
     "ballistaBoltDamage": 7500,
     "powerLevel": 50
+   },
+   "origin": {
+    "group": "siege",
+    "group_en": "Siege engines (built by engineers)",
+    "group_de": "Belagerungsgeräte (bauen Baumeister)",
+    "how_en": "placed from the build menu as a building, engineers build and man it; mangonel and tower ballista stand on towers",
+    "how_de": "aus dem Baumenü gesetzt wie ein Gebäude, Baumeister bauen und bedienen es; Mangonel und Turmballiste stehen auf Türmen",
+    "source": "mapper_types.json (convertCommandBuildingTypeToBuildingType @ 00409370), DAT_BUILDING_COST",
+    "build_cost": {
+     "wood": 0,
+     "stone": 0,
+     "iron": 0,
+     "pitch": 0,
+     "gold": 150
+    },
+    "cost_source": "DAT_BUILDING_COST[81 * 5 ...] (building type 81, data_dump.txt)"
    }
   },
   "41": {
@@ -5058,6 +5443,22 @@
     "mangonelDamage": 1000,
     "ballistaBoltDamage": 5000,
     "powerLevel": 35
+   },
+   "origin": {
+    "group": "siege",
+    "group_en": "Siege engines (built by engineers)",
+    "group_de": "Belagerungsgeräte (bauen Baumeister)",
+    "how_en": "placed from the build menu as a building, engineers build and man it; mangonel and tower ballista stand on towers",
+    "how_de": "aus dem Baumenü gesetzt wie ein Gebäude, Baumeister bauen und bedienen es; Mangonel und Turmballiste stehen auf Türmen",
+    "source": "mapper_types.json (convertCommandBuildingTypeToBuildingType @ 00409370), DAT_BUILDING_COST",
+    "build_cost": {
+     "wood": 0,
+     "stone": 0,
+     "iron": 0,
+     "pitch": 0,
+     "gold": 50
+    },
+    "cost_source": "DAT_BUILDING_COST[86 * 5 ...] (building type 86, data_dump.txt)"
    }
   },
   "42": {
@@ -5165,6 +5566,14 @@
     "77": 2,
     "78": 2,
     "79": 2
+   },
+   "origin": {
+    "group": "workers",
+    "group_en": "Workers and their helpers",
+    "group_de": "Arbeiter und ihre Helfer",
+    "how_en": "a peasant becomes the worker of a building; each has a page of its own in the worker part",
+    "how_de": "ein Bauer wird Arbeiter eines Gebäudes; jeder hat eine eigene Seite im Arbeiter-Teil",
+    "source": "worker pages of this wiki"
    }
   },
   "43": {
@@ -5272,6 +5681,14 @@
     "77": 2,
     "78": 2,
     "79": 2
+   },
+   "origin": {
+    "group": "workers",
+    "group_en": "Workers and their helpers",
+    "group_de": "Arbeiter und ihre Helfer",
+    "how_en": "a peasant becomes the worker of a building; each has a page of its own in the worker part",
+    "how_de": "ein Bauer wird Arbeiter eines Gebäudes; jeder hat eine eigene Seite im Arbeiter-Teil",
+    "source": "worker pages of this wiki"
    }
   },
   "44": {
@@ -5379,6 +5796,14 @@
     "77": 2,
     "78": 2,
     "79": 2
+   },
+   "origin": {
+    "group": "animals",
+    "group_en": "Wild animals and burning",
+    "group_de": "Wilde Tiere und Brennende",
+    "how_en": "placed on the map or set on fire",
+    "how_de": "auf der Karte gesetzt oder angezündet",
+    "source": "not read line by line"
    }
   },
   "45": {
@@ -5486,6 +5911,14 @@
     "77": 100,
     "78": 2,
     "79": 2
+   },
+   "origin": {
+    "group": "animals",
+    "group_en": "Wild animals and burning",
+    "group_de": "Wilde Tiere und Brennende",
+    "how_en": "placed on the map or set on fire",
+    "how_de": "auf der Karte gesetzt oder angezündet",
+    "source": "not read line by line"
    }
   },
   "46": {
@@ -5593,6 +6026,14 @@
     "77": 2,
     "78": 2,
     "79": 2
+   },
+   "origin": {
+    "group": "animals",
+    "group_en": "Wild animals and burning",
+    "group_de": "Wilde Tiere und Brennende",
+    "how_en": "placed on the map or set on fire",
+    "how_de": "auf der Karte gesetzt oder angezündet",
+    "source": "not read line by line"
    }
   },
   "47": {
@@ -5700,6 +6141,14 @@
     "77": 100,
     "78": 2,
     "79": 2
+   },
+   "origin": {
+    "group": "animals",
+    "group_en": "Wild animals and burning",
+    "group_de": "Wilde Tiere und Brennende",
+    "how_en": "placed on the map or set on fire",
+    "how_de": "auf der Karte gesetzt oder angezündet",
+    "source": "not read line by line"
    }
   },
   "48": {
@@ -5807,6 +6256,14 @@
     "77": 2,
     "78": 2,
     "79": 2
+   },
+   "origin": {
+    "group": "animals",
+    "group_en": "Wild animals and burning",
+    "group_de": "Wilde Tiere und Brennende",
+    "how_en": "placed on the map or set on fire",
+    "how_de": "auf der Karte gesetzt oder angezündet",
+    "source": "not read line by line"
    }
   },
   "49": {
@@ -5914,6 +6371,14 @@
     "77": 2,
     "78": 2,
     "79": 2
+   },
+   "origin": {
+    "group": "animals",
+    "group_en": "Wild animals and burning",
+    "group_de": "Wilde Tiere und Brennende",
+    "how_en": "placed on the map or set on fire",
+    "how_de": "auf der Karte gesetzt oder angezündet",
+    "source": "not read line by line"
    }
   },
   "50": {
@@ -6021,6 +6486,14 @@
     "77": 2,
     "78": 2,
     "79": 2
+   },
+   "origin": {
+    "group": "siege",
+    "group_en": "Siege engines (built by engineers)",
+    "group_de": "Belagerungsgeräte (bauen Baumeister)",
+    "how_en": "placed from the build menu as a building, engineers build and man it; mangonel and tower ballista stand on towers",
+    "how_de": "aus dem Baumenü gesetzt wie ein Gebäude, Baumeister bauen und bedienen es; Mangonel und Turmballiste stehen auf Türmen",
+    "source": "mapper_types.json (convertCommandBuildingTypeToBuildingType @ 00409370), DAT_BUILDING_COST"
    }
   },
   "51": {
@@ -6128,6 +6601,14 @@
     "77": 2,
     "78": 2,
     "79": 2
+   },
+   "origin": {
+    "group": "town",
+    "group_en": "Town folk",
+    "group_de": "Stadtvolk",
+    "how_en": "people and animals of the town (hovel, inn, fair, farms)",
+    "how_de": "Leute und Tiere der Stadt (Hütte, Schenke, Fest, Höfe)",
+    "source": "not read line by line"
    }
   },
   "52": {
@@ -6242,6 +6723,14 @@
     "xbowDamage": 5000,
     "baseMeleeDamage": 5,
     "meleeImmunity": true
+   },
+   "origin": {
+    "group": "workers",
+    "group_en": "Workers and their helpers",
+    "group_de": "Arbeiter und ihre Helfer",
+    "how_en": "a peasant becomes the worker of a building; each has a page of its own in the worker part",
+    "how_de": "ein Bauer wird Arbeiter eines Gebäudes; jeder hat eine eigene Seite im Arbeiter-Teil",
+    "source": "worker pages of this wiki"
    }
   },
   "53": {
@@ -6349,6 +6838,14 @@
     "77": 2,
     "78": 2,
     "79": 2
+   },
+   "origin": {
+    "group": "workers",
+    "group_en": "Workers and their helpers",
+    "group_de": "Arbeiter und ihre Helfer",
+    "how_en": "a peasant becomes the worker of a building; each has a page of its own in the worker part",
+    "how_de": "ein Bauer wird Arbeiter eines Gebäudes; jeder hat eine eigene Seite im Arbeiter-Teil",
+    "source": "worker pages of this wiki"
    }
   },
   "54": {
@@ -6456,6 +6953,14 @@
     "77": 2,
     "78": 2,
     "79": 2
+   },
+   "origin": {
+    "group": "keep",
+    "group_en": "Keep",
+    "group_de": "Bergfried",
+    "how_en": "the lord, the lady and the jester belong to the keep; peasants wait at the campground",
+    "how_de": "Lord, Lady und Narr gehören zum Bergfried; Bauern warten am Lagerplatz",
+    "source": "updateLordLadyJesterAndGhostUnits (not read line by line)"
    }
   },
   "55": {
@@ -6579,6 +7084,14 @@
     },
     "buildingDamage": 100,
     "fortificationDamage": 10
+   },
+   "origin": {
+    "group": "keep",
+    "group_en": "Keep",
+    "group_de": "Bergfried",
+    "how_en": "the lord, the lady and the jester belong to the keep; peasants wait at the campground",
+    "how_de": "Lord, Lady und Narr gehören zum Bergfried; Bauern warten am Lagerplatz",
+    "source": "updateLordLadyJesterAndGhostUnits (not read line by line)"
    }
   },
   "56": {
@@ -6686,6 +7199,14 @@
     "77": 2,
     "78": 2,
     "79": 2
+   },
+   "origin": {
+    "group": "keep",
+    "group_en": "Keep",
+    "group_de": "Bergfried",
+    "how_en": "the lord, the lady and the jester belong to the keep; peasants wait at the campground",
+    "how_de": "Lord, Lady und Narr gehören zum Bergfried; Bauern warten am Lagerplatz",
+    "source": "updateLordLadyJesterAndGhostUnits (not read line by line)"
    }
   },
   "57": {
@@ -6796,6 +7317,14 @@
    },
    "liga": {
     "meleeEngage": false
+   },
+   "origin": {
+    "group": "keep",
+    "group_en": "Keep",
+    "group_de": "Bergfried",
+    "how_en": "the lord, the lady and the jester belong to the keep; peasants wait at the campground",
+    "how_de": "Lord, Lady und Narr gehören zum Bergfried; Bauern warten am Lagerplatz",
+    "source": "updateLordLadyJesterAndGhostUnits (not read line by line)"
    }
   },
   "58": {
@@ -6913,6 +7442,22 @@
     "ballistaBoltDamage": 30000,
     "catapultRockDamage": 120000,
     "trebuchetRockDamage": 150000
+   },
+   "origin": {
+    "group": "siege",
+    "group_en": "Siege engines (built by engineers)",
+    "group_de": "Belagerungsgeräte (bauen Baumeister)",
+    "how_en": "placed from the build menu as a building, engineers build and man it; mangonel and tower ballista stand on towers",
+    "how_de": "aus dem Baumenü gesetzt wie ein Gebäude, Baumeister bauen und bedienen es; Mangonel und Turmballiste stehen auf Türmen",
+    "source": "mapper_types.json (convertCommandBuildingTypeToBuildingType @ 00409370), DAT_BUILDING_COST",
+    "build_cost": {
+     "wood": 0,
+     "stone": 0,
+     "iron": 0,
+     "pitch": 0,
+     "gold": 150
+    },
+    "cost_source": "DAT_BUILDING_COST[82 * 5 ...] (building type 82, data_dump.txt)"
    }
   },
   "59": {
@@ -7029,6 +7574,22 @@
     "ballistaBoltDamage": 30000,
     "catapultRockDamage": 120000,
     "trebuchetRockDamage": 150000
+   },
+   "origin": {
+    "group": "siege",
+    "group_en": "Siege engines (built by engineers)",
+    "group_de": "Belagerungsgeräte (bauen Baumeister)",
+    "how_en": "placed from the build menu as a building, engineers build and man it; mangonel and tower ballista stand on towers",
+    "how_de": "aus dem Baumenü gesetzt wie ein Gebäude, Baumeister bauen und bedienen es; Mangonel und Turmballiste stehen auf Türmen",
+    "source": "mapper_types.json (convertCommandBuildingTypeToBuildingType @ 00409370), DAT_BUILDING_COST",
+    "build_cost": {
+     "wood": 0,
+     "stone": 0,
+     "iron": 0,
+     "pitch": 0,
+     "gold": 150
+    },
+    "cost_source": "DAT_BUILDING_COST[83 * 5 ...] (building type 83, data_dump.txt)"
    }
   },
   "60": {
@@ -7143,6 +7704,22 @@
     "speedLevel": 4,
     "mangonelDamage": 1000,
     "ballistaBoltDamage": 1000
+   },
+   "origin": {
+    "group": "siege",
+    "group_en": "Siege engines (built by engineers)",
+    "group_de": "Belagerungsgeräte (bauen Baumeister)",
+    "how_en": "placed from the build menu as a building, engineers build and man it; mangonel and tower ballista stand on towers",
+    "how_de": "aus dem Baumenü gesetzt wie ein Gebäude, Baumeister bauen und bedienen es; Mangonel und Turmballiste stehen auf Türmen",
+    "source": "mapper_types.json (convertCommandBuildingTypeToBuildingType @ 00409370), DAT_BUILDING_COST",
+    "build_cost": {
+     "wood": 0,
+     "stone": 0,
+     "iron": 0,
+     "pitch": 0,
+     "gold": 5
+    },
+    "cost_source": "DAT_BUILDING_COST[84 * 5 ...] (building type 84, data_dump.txt)"
    }
   },
   "61": {
@@ -7257,6 +7834,22 @@
     "stoneDamage": 500,
     "mangonelDamage": 5000,
     "ballistaBoltDamage": 5000
+   },
+   "origin": {
+    "group": "siege",
+    "group_en": "Siege engines (built by engineers)",
+    "group_de": "Belagerungsgeräte (bauen Baumeister)",
+    "how_en": "placed from the build menu as a building, engineers build and man it; mangonel and tower ballista stand on towers",
+    "how_de": "aus dem Baumenü gesetzt wie ein Gebäude, Baumeister bauen und bedienen es; Mangonel und Turmballiste stehen auf Türmen",
+    "source": "mapper_types.json (convertCommandBuildingTypeToBuildingType @ 00409370), DAT_BUILDING_COST",
+    "build_cost": {
+     "wood": 0,
+     "stone": 0,
+     "iron": 0,
+     "pitch": 0,
+     "gold": 50
+    },
+    "cost_source": "DAT_BUILDING_COST[87 * 5 ...] (building type 87, data_dump.txt)"
    }
   },
   "62": {
@@ -7364,6 +7957,14 @@
     "77": 2,
     "78": 2,
     "79": 2
+   },
+   "origin": {
+    "group": "town",
+    "group_en": "Town folk",
+    "group_de": "Stadtvolk",
+    "how_en": "people and animals of the town (hovel, inn, fair, farms)",
+    "how_de": "Leute und Tiere der Stadt (Hütte, Schenke, Fest, Höfe)",
+    "source": "not read line by line"
    }
   },
   "63": {
@@ -7471,6 +8072,14 @@
     "77": 2,
     "78": 2,
     "79": 2
+   },
+   "origin": {
+    "group": "town",
+    "group_en": "Town folk",
+    "group_de": "Stadtvolk",
+    "how_en": "people and animals of the town (hovel, inn, fair, farms)",
+    "how_de": "Leute und Tiere der Stadt (Hütte, Schenke, Fest, Höfe)",
+    "source": "not read line by line"
    }
   },
   "64": {
@@ -7578,6 +8187,14 @@
     "77": 2,
     "78": 2,
     "79": 2
+   },
+   "origin": {
+    "group": "town",
+    "group_en": "Town folk",
+    "group_de": "Stadtvolk",
+    "how_en": "people and animals of the town (hovel, inn, fair, farms)",
+    "how_de": "Leute und Tiere der Stadt (Hütte, Schenke, Fest, Höfe)",
+    "source": "not read line by line"
    }
   },
   "65": {
@@ -7685,6 +8302,14 @@
     "77": 2,
     "78": 2,
     "79": 2
+   },
+   "origin": {
+    "group": "town",
+    "group_en": "Town folk",
+    "group_de": "Stadtvolk",
+    "how_en": "people and animals of the town (hovel, inn, fair, farms)",
+    "how_de": "Leute und Tiere der Stadt (Hütte, Schenke, Fest, Höfe)",
+    "source": "not read line by line"
    }
   },
   "66": {
@@ -7792,6 +8417,14 @@
     "77": 2,
     "78": 2,
     "79": 2
+   },
+   "origin": {
+    "group": "town",
+    "group_en": "Town folk",
+    "group_de": "Stadtvolk",
+    "how_en": "people and animals of the town (hovel, inn, fair, farms)",
+    "how_de": "Leute und Tiere der Stadt (Hütte, Schenke, Fest, Höfe)",
+    "source": "not read line by line"
    }
   },
   "67": {
@@ -7915,6 +8548,14 @@
      "Arabian slinger": 120,
      "Arabian swordsman": 60
     }
+   },
+   "origin": {
+    "group": "dog_cage",
+    "group_en": "Caged war dogs",
+    "group_de": "Hundezwinger",
+    "how_en": "spawned by the dog cage when it is placed, at its entrance",
+    "how_de": "beim Setzen des Hundezwingers an seinem Eingang erzeugt",
+    "source": "setupBuildingData @ 00420d20 lines 314-334"
    }
   },
   "68": {
@@ -8022,6 +8663,14 @@
     "77": 2,
     "78": 2,
     "79": 2
+   },
+   "origin": {
+    "group": "animals",
+    "group_en": "Wild animals and burning",
+    "group_de": "Wilde Tiere und Brennende",
+    "how_en": "placed on the map or set on fire",
+    "how_de": "auf der Karte gesetzt oder angezündet",
+    "source": "not read line by line"
    }
   },
   "69": {
@@ -8129,6 +8778,14 @@
     "77": 2,
     "78": 2,
     "79": 2
+   },
+   "origin": {
+    "group": "animals",
+    "group_en": "Wild animals and burning",
+    "group_de": "Wilde Tiere und Brennende",
+    "how_en": "placed on the map or set on fire",
+    "how_de": "auf der Karte gesetzt oder angezündet",
+    "source": "not read line by line"
    }
   },
   "70": {
@@ -8255,6 +8912,16 @@
     "buildingDamage": 5,
     "fortificationDamage": 1,
     "powerLevel": 8
+   },
+   "origin": {
+    "group": "mercenary_post",
+    "group_en": "Mercenary post",
+    "group_de": "Söldnerposten",
+    "how_en": "recruited at the mercenary post from an idle peasant; gold only",
+    "how_de": "am Söldnerposten aus einem freien Bauern rekrutiert; nur Gold",
+    "source": "ProcessRecruitUnit U:521-562, nonEuroRecruit R:121-245",
+    "gold": 75,
+    "cost_source": "nonEuroRecruit @ 0052ec10, R:140-204"
    }
   },
   "71": {
@@ -8374,6 +9041,16 @@
     "buildingDamage": 1,
     "powerLevel": 1,
     "goldCost": 10
+   },
+   "origin": {
+    "group": "mercenary_post",
+    "group_en": "Mercenary post",
+    "group_de": "Söldnerposten",
+    "how_en": "recruited at the mercenary post from an idle peasant; gold only",
+    "how_de": "am Söldnerposten aus einem freien Bauern rekrutiert; nur Gold",
+    "source": "ProcessRecruitUnit U:521-562, nonEuroRecruit R:121-245",
+    "gold": 5,
+    "cost_source": "nonEuroRecruit @ 0052ec10, R:140-204"
    }
   },
   "72": {
@@ -8496,6 +9173,16 @@
     "fortificationDamage": 1,
     "powerLevel": 2,
     "goldCost": 15
+   },
+   "origin": {
+    "group": "mercenary_post",
+    "group_en": "Mercenary post",
+    "group_de": "Söldnerposten",
+    "how_en": "recruited at the mercenary post from an idle peasant; gold only",
+    "how_de": "am Söldnerposten aus einem freien Bauern rekrutiert; nur Gold",
+    "source": "ProcessRecruitUnit U:521-562, nonEuroRecruit R:121-245",
+    "gold": 12,
+    "cost_source": "nonEuroRecruit @ 0052ec10, R:140-204"
    }
   },
   "73": {
@@ -8649,6 +9336,16 @@
     "jesterUnfriendly": true,
     "powerLevel": 15,
     "goldCost": 70
+   },
+   "origin": {
+    "group": "mercenary_post",
+    "group_en": "Mercenary post",
+    "group_de": "Söldnerposten",
+    "how_en": "recruited at the mercenary post from an idle peasant; gold only",
+    "how_de": "am Söldnerposten aus einem freien Bauern rekrutiert; nur Gold",
+    "source": "ProcessRecruitUnit U:521-562, nonEuroRecruit R:121-245",
+    "gold": 60,
+    "cost_source": "nonEuroRecruit @ 0052ec10, R:140-204"
    }
   },
   "74": {
@@ -8773,6 +9470,16 @@
     "buildingDamage": 5,
     "fortificationDamage": 1,
     "powerLevel": 8
+   },
+   "origin": {
+    "group": "mercenary_post",
+    "group_en": "Mercenary post",
+    "group_de": "Söldnerposten",
+    "how_en": "recruited at the mercenary post from an idle peasant; gold only",
+    "how_de": "am Söldnerposten aus einem freien Bauern rekrutiert; nur Gold",
+    "source": "ProcessRecruitUnit U:521-562, nonEuroRecruit R:121-245",
+    "gold": 80,
+    "cost_source": "nonEuroRecruit @ 0052ec10, R:140-204"
    }
   },
   "75": {
@@ -8898,6 +9605,16 @@
     "buildingDamage": 100,
     "fortificationDamage": 10,
     "powerLevel": 25
+   },
+   "origin": {
+    "group": "mercenary_post",
+    "group_en": "Mercenary post",
+    "group_de": "Söldnerposten",
+    "how_en": "recruited at the mercenary post from an idle peasant; gold only",
+    "how_de": "am Söldnerposten aus einem freien Bauern rekrutiert; nur Gold",
+    "source": "ProcessRecruitUnit U:521-562, nonEuroRecruit R:121-245",
+    "gold": 80,
+    "cost_source": "nonEuroRecruit @ 0052ec10, R:140-204"
    }
   },
   "76": {
@@ -9021,6 +9738,16 @@
     "buildingDamage": 5,
     "fortificationDamage": 1,
     "powerLevel": 25
+   },
+   "origin": {
+    "group": "mercenary_post",
+    "group_en": "Mercenary post",
+    "group_de": "Söldnerposten",
+    "how_en": "recruited at the mercenary post from an idle peasant; gold only",
+    "how_de": "am Söldnerposten aus einem freien Bauern rekrutiert; nur Gold",
+    "source": "ProcessRecruitUnit U:521-562, nonEuroRecruit R:121-245",
+    "gold": 100,
+    "cost_source": "nonEuroRecruit @ 0052ec10, R:140-204"
    }
   },
   "77": {
@@ -9140,6 +9867,22 @@
     "mangonelDamage": 4000,
     "ballistaBoltDamage": 5000,
     "powerLevel": 35
+   },
+   "origin": {
+    "group": "siege",
+    "group_en": "Siege engines (built by engineers)",
+    "group_de": "Belagerungsgeräte (bauen Baumeister)",
+    "how_en": "placed from the build menu as a building, engineers build and man it; mangonel and tower ballista stand on towers",
+    "how_de": "aus dem Baumenü gesetzt wie ein Gebäude, Baumeister bauen und bedienen es; Mangonel und Turmballiste stehen auf Türmen",
+    "source": "mapper_types.json (convertCommandBuildingTypeToBuildingType @ 00409370), DAT_BUILDING_COST",
+    "build_cost": {
+     "wood": 0,
+     "stone": 0,
+     "iron": 0,
+     "pitch": 0,
+     "gold": 150
+    },
+    "cost_source": "DAT_BUILDING_COST[54 * 5 ...] (building type 54, data_dump.txt)"
    }
   },
   "78": {
@@ -9247,6 +9990,14 @@
     "77": 2,
     "78": 2,
     "79": 2
+   },
+   "origin": {
+    "group": "unused",
+    "group_en": "Not used in the game",
+    "group_de": "Im Spiel nicht benutzt",
+    "how_en": "types without a way into the game found",
+    "how_de": "Typen ohne gefundenen Weg ins Spiel",
+    "source": "no recruit or spawn site found"
    }
   },
   "79": {
@@ -9354,7 +10105,180 @@
     "77": 2,
     "78": 2,
     "79": 2
+   },
+   "origin": {
+    "group": "unused",
+    "group_en": "Not used in the game",
+    "group_de": "Im Spiel nicht benutzt",
+    "how_en": "types without a way into the game found",
+    "how_de": "Typen ohne gefundenen Weg ins Spiel",
+    "source": "no recruit or spawn site found"
    }
   }
- }
+ },
+ "origin_groups": [
+  [
+   "barracks",
+   "Barracks",
+   "Unterkünfte",
+   [
+    22,
+    23,
+    24,
+    25,
+    26,
+    27,
+    28
+   ]
+  ],
+  [
+   "mercenary_post",
+   "Mercenary post",
+   "Söldnerposten",
+   [
+    70,
+    71,
+    72,
+    73,
+    74,
+    75,
+    76
+   ]
+  ],
+  [
+   "engineers_guild",
+   "Engineer's guild",
+   "Baumeistergilde",
+   [
+    30,
+    29
+   ]
+  ],
+  [
+   "siege",
+   "Siege engines (built by engineers)",
+   "Belagerungsgeräte (bauen Baumeister)",
+   [
+    39,
+    40,
+    58,
+    59,
+    60,
+    77,
+    41,
+    61,
+    50
+   ]
+  ],
+  [
+   "tunnelers_guild",
+   "Tunneler's guild",
+   "Tunnelbauergilde",
+   [
+    5
+   ]
+  ],
+  [
+   "cathedral",
+   "Cathedral",
+   "Kathedrale",
+   [
+    37
+   ]
+  ],
+  [
+   "dog_cage",
+   "Caged war dogs",
+   "Hundezwinger",
+   [
+    67
+   ]
+  ],
+  [
+   "keep",
+   "Keep",
+   "Bergfried",
+   [
+    55,
+    56,
+    57,
+    1,
+    54
+   ]
+  ],
+  [
+   "workers",
+   "Workers and their helpers",
+   "Arbeiter und ihre Helfer",
+   [
+    3,
+    4,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    20,
+    21,
+    31,
+    32,
+    33,
+    34,
+    36,
+    52,
+    53,
+    42,
+    43
+   ]
+  ],
+  [
+   "town",
+   "Town folk",
+   "Stadtvolk",
+   [
+    63,
+    64,
+    35,
+    65,
+    66,
+    62,
+    51
+   ]
+  ],
+  [
+   "animals",
+   "Wild animals and burning",
+   "Wilde Tiere und Brennende",
+   [
+    44,
+    45,
+    46,
+    47,
+    48,
+    49,
+    2,
+    68,
+    69
+   ]
+  ],
+  [
+   "unused",
+   "Not used in the game",
+   "Im Spiel nicht benutzt",
+   [
+    38,
+    78,
+    79
+   ]
+  ]
+ ]
 }
