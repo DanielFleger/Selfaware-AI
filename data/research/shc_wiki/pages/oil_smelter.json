@@ -100,13 +100,13 @@
    }
   ],
   "anim_gm1": null,
-  "note": "Code: decompiled_castle.c (C:). UpdateOilSmelter @ 00415e80 (C:942-1285): ten picture tables (field148 to field157) and the sounds FX_POT_OPEN, FX_OIL_REFILL and FX_POT_FLARE_UP. Not read line by line yet.",
+  "note": "Code: decompiled_castle.c (C:). UpdateOilSmelter @ 00415e80 (C:942-1285), a state machine: 0 -> 2 -> 3 heating (table field148 on the pictures from 33 on, until the counter field66 set to 31 runs out - the 32nd update) -> 4 boiling (table field149; at step 28 one oil is added to the smelter's stock, resourcePitch) -> 5 cooling (table field150, also ends when field66 counts back up to 31) -> 1 ready. States 6-8 fill an engineer's pot: 6 (field151) -> 7 (field152, FX_POT_OPEN at step 10, FX_OIL_REFILL at step 13; at its end one oil less and the waiting engineer - unit type UT_E_ENGINEER in state 9 - gets resourceToDeposit 1) -> 8 (field153) -> 1. Separate picture tracks: the fire (field154 / field155 by stock), one picture place for the stock: table field156 counted from one of 9 start pictures (0x4d to 0x75 in steps of 5 for 1 to 8 pots and for 9 or more; C:1161-1259) and the flare-up with FX_POT_FLARE_UP (field157). What starts state 6 is not in this function.",
   "production": [],
   "liga_delivery": [],
   "blocks": [],
   "fear_liga": null,
   "store_rts": [],
-  "stage": "B partly: update function dumped, not all read (03.12.2026)"
+  "stage": "B: update function read from the code (03.12.2026)"
  },
  "workers": []
 }

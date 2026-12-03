@@ -318,3 +318,6 @@ decides what the building does), animations where the function sets renderAnimat
   pictures where VillageStudio has none, castle_notes.py / fear_notes.py moved into tools/research. Checker
   (pruefer_2026-12-03_wiki_burg.md, written by me from its answer): 5 red, 8 yellow, 4 grey fixed. STILL OPEN: towers 1-5, oil
   smelter, drawbridge not read line by line; walls, moat, brazier, mangonel, ballista have no page (no building type).
+- 03.12.2026 17:5x towers 1-5, oil smelter, drawbridge read line by line, small gatehouse compared with the large one, killing pit
+  trigger (processDamageFromKillingPit @ 00419800: only the unit's tile counts, direction does not). Checker burg2 fixed.
+  NEXT (Daniel 17:45): forecourts of oil smelter, guilds, outposts; keep entrance and campfire; stronghold variants - not built yet.

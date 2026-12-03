@@ -92,11 +92,11 @@
   }
  ],
  "anim_gm1": null,
- "note": "Code: decompiled_castle.c (C:). UpdateDrawBridge @ 00417b90 (C:1595-1772): raises and lowers with FX_DRAWBRIDGE_RAISING / RAISED / LOWERING / LOWERED / CONTROL (tables field139, field140). When the raise command comes (drawbridgeState2 = 10) and no unit blocks it, it starts to raise and calls floodMoatUnderRemovedBuilding (C:1632-1637); lowering calls createWaterForDrawBridge (C:1714). Not read line by line yet.",
+ "note": "Code: decompiled_castle.c (C:). UpdateDrawBridge @ 00417b90 (C:1595-1772), four states: 0 down - its picture by its own direction minus the map orientation (table field414) and the owner's flag; on the raise command (drawbridgeState2 = 10) and when no unit stands on the tiles its 5x5 mask marks (isUnitBlockingSizeFiveFootprint) it goes to 1 and calls floodMoatUnderRemovedBuilding (C:1628-1640). 1 raising: table field139, FX_DRAWBRIDGE_RAISING at step 1, FX_DRAWBRIDGE_RAISED at step 24, then 2 up. 2 up: on the lower command (11) it goes to 3. 3 lowering: table field140, FX_DRAWBRIDGE_CONTROL at step 1, FX_DRAWBRIDGE_LOWERING at step 5 and FX_DRAWBRIDGE_LOWERED at step 28 (C:1736-1740); at the end 0 again and createWaterForDrawBridge (C:1712-1715). While it is not down each update adds 1 to the owner's counter someCount31 (meaning not read).",
  "production": [],
  "liga_delivery": [],
  "blocks": [],
  "fear_liga": null,
  "store_rts": [],
- "stage": "B partly: update function dumped, not all read (03.12.2026)"
+ "stage": "B: update function read from the code (03.12.2026)"
 }

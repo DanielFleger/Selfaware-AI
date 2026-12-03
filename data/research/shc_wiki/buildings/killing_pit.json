@@ -91,7 +91,7 @@
   }
  ],
  "anim_gm1": null,
- "note": "Code: decompiled_castle.c (C:). UpdateKillingPit @ 0041e650 (C:1880-1975): state 0 hidden (one of 8 pictures by a value fixed per pit); state 1 springs (table field418 until -1) -> state 2 open, which removes the pit after 2000 updates without rubble; states -1 / -2 play table field417 and go back to 0. A pit whose tile no longer belongs to it is removed at once.",
+ "note": "Code: decompiled_castle.c (C:). UpdateKillingPit @ 0041e650 (C:1880-1975): state 0 hidden (one of 8 pictures by a value fixed per pit); state 1 springs (table field418 until -1) -> state 2 open, which removes the pit after 2000 updates without rubble; states -1 / -2 play table field417 and go back to 0. A pit whose tile no longer belongs to it is removed at once. What springs it: processDamageFromKillingPit @ 00419800 (called by updateUnits) checks only the tile the unit stands on - the direction it comes from does not matter. A hidden pit (state 0) of another team takes 18000 health from a unit on its tile (not traders or their horses, not a dying unit) and goes to state 1; a unit that only passes the corner without standing on the pit tile is not hit. The entrance view of this page is the general one of every building; a pit has no entrance.",
  "production": [],
  "liga_delivery": [],
  "blocks": [],

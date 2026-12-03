@@ -91,11 +91,11 @@
   }
  ],
  "anim_gm1": null,
- "note": "Code: decompiled_castle.c (C:). UpdateGateHouseSmall @ 00423cd0 (C:2757-2929): the same kind of function as the large gatehouse (portcullis, paths, damage pictures); not compared with it line by line.",
+ "note": "Code: decompiled_castle.c (C:). UpdateGateHouseSmall @ 00423cd0 (C:2757-2929): built like the large gatehouse - the same calls, tables (field141, field142), sounds and steps (FX_PC_DROP at 1, FX_PC_SLAM at 20, FX_PC_LIFT at 1), the same damage formula (5 - health x 5 / max health) and the same gate states 10 / 11; it differs only in its pictures (0xb / 0xc instead of 0xd / 0xe) and its anchor point (key lines and whole functions compared 03.12.2026).",
  "production": [],
  "liga_delivery": [],
  "blocks": [],
  "fear_liga": null,
  "store_rts": [],
- "stage": "B partly: update function dumped, not all read (03.12.2026)"
+ "stage": "B: update function read from the code (03.12.2026)"
 }

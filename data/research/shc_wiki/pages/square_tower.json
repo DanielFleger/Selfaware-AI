@@ -93,13 +93,13 @@
    }
   ],
   "anim_gm1": null,
-  "note": "Code: decompiled_castle.c (C:). UpdateTower4 @ 0041eda0 (C:2220-2376): dumped, not read line by line yet.",
+  "note": "Code: decompiled_castle.c (C:). UpdateTower4 @ 0041eda0 (C:2220-2376): each update: animation on, owner's flag, up to 8 damage pictures by health (9 - health x 9 / max health, 8 at most; places picked from the building's fireRelatedRNG1); every 40 updates it works out its entrance and exit for the map orientation (computeBuildingEntranceFlagsForOrientations); while those flags are set it shows the door pictures 0x51 (exit) and 0x5a (entrance); while the global field field34_0x18e074 is set it clears bit 0x10 of the MiscDisplayLayer on its tiles and sets it again on the tiles listed in table field421 for the map orientation (meaning not read) (6x6 tiles); every 100 updates it checks whether units stand on its tiles (hasUnitsOntop); roof picture 0x7a - while units stand on it the roof is off and an overlay 0x7b is drawn (C:2369-2371).",
   "production": [],
   "liga_delivery": [],
   "blocks": [],
   "fear_liga": null,
   "store_rts": [],
-  "stage": "B partly: update function dumped, not all read (03.12.2026)"
+  "stage": "B: update function read from the code (03.12.2026)"
  },
  "workers": []
 }
