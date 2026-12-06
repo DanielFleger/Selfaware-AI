@@ -943,16 +943,27 @@ def order_rows(b, keep_names):
                "004348d0 line 1231 (assassin exception lines 1275-1280); Team-Liga: 00536780 unchanged, the 33 differences of "
                "004348d0 lie at 0x0043571d-0x0043689c (code_abgleich.json, 03.11.2026)")
     head = ui("own units on it (move order)", "eigene Einheiten darauf (Bewegungsbefehl)")
-    # stage F (06.12.2026): how units spread once they are up - a soldier sharing a tile walks to the nearest free tile, on walls,
-    # towers, gatehouses and keeps only over the connected structure; no cap per tile found
-    spread = ui(" Once up there, a soldier that shares a tile with another unit walks to the nearest empty tile of the same "
-                "connected wall / tower / gatehouse / keep; with no empty tile left they stay stacked - no limit per tile found "
-                "(moveToFreeTileNearby @ 0054c610 lines 12-34, called by 19 soldier update functions; "
-                "findFreeTileOnDefensiveStructure @ 0049d0e0 lines 45-77).",
-                " Oben angekommen geht ein Soldat, der sich ein Feld mit einer anderen Einheit teilt, zum nächsten leeren Feld "
-                "derselben verbundenen Mauer, desselben Turms, Torhauses oder Bergfrieds; ist keins mehr leer, bleiben sie "
-                "gestapelt - eine Grenze je Feld habe ich nicht gefunden (moveToFreeTileNearby @ 0054c610 Zeilen 12-34, aus 19 "
-                "Soldaten-Update-Funktionen; findFreeTileOnDefensiveStructure @ 0049d0e0 Zeilen 45-77).")
+    # stage F (06.12.2026, rewritten after the final checker): how units spread once they are up. A soldier that shares a tile
+    # walks to an empty tile: on wall and gatehouse tiles (LogicLayer 0x100) over the connected walls and gatehouses, on tower and
+    # keep tiles only within the same building and at most 25 steps (moveToFreeTileNearby @ 0054c610 lines 12-34)
+    if b.get("bt") in (45, 46):  # source: building_properties.json bt of the two stone gatehouses
+        spread = ui(" Once up there, a soldier that shares a tile with another unit walks to the nearest empty tile of the "
+                    "connected walls and gatehouses; with none left they stay stacked - no limit per tile found "
+                    "(moveToFreeTileNearby @ 0054c610 lines 12-34, called by 19 update functions; findFreeTileOnDefensiveStructure "
+                    "@ 0049d0e0 lines 45-77).",
+                    " Oben angekommen geht ein Soldat, der sich ein Feld mit einer anderen Einheit teilt, zum nächsten leeren Feld "
+                    "der verbundenen Mauern und Torhäuser; ist keins mehr leer, bleiben sie gestapelt - eine Grenze je Feld habe ich "
+                    "nicht gefunden (moveToFreeTileNearby @ 0054c610 Zeilen 12-34, aus 19 Update-Funktionen; "
+                    "findFreeTileOnDefensiveStructure @ 0049d0e0 Zeilen 45-77).")
+    else:
+        spread = ui(" Once up there, a soldier that shares a tile with another unit walks to an empty tile of the same building, "
+                    "at most 25 steps away; with none left they stay stacked - no limit per tile found (moveToFreeTileNearby @ "
+                    "0054c610 lines 12-34, called by 19 update functions; findPathableTileWithoutUnitWithBuildingAtXY @ 0049ce40 "
+                    "lines 54-69).",
+                    " Oben angekommen geht ein Soldat, der sich ein Feld mit einer anderen Einheit teilt, zu einem leeren Feld "
+                    "desselben Gebäudes, höchstens 25 Schritte weit; ist keins mehr leer, bleiben sie gestapelt - eine Grenze je Feld "
+                    "habe ich nicht gefunden (moveToFreeTileNearby @ 0054c610 Zeilen 12-34, aus 19 Update-Funktionen; "
+                    "findPathableTileWithoutUnitWithBuildingAtXY @ 0049ce40 Zeilen 54-69).")
     if b["order_places"] is None:
         return [[head, ui(
             "no limit in this check - it asks only the towers, %s and %s" % (keep_names[1], keep_names[2]),
@@ -1940,7 +1951,8 @@ def render_page(sheet_json, out_html):
     own = {k: v for k, v in json.load(io.open(os.path.join("data", "research", "shc_wiki", "de.json"),
                                               encoding="utf-8")).get("own_words", {}).items() if not k.startswith("_")}
     own_hits = []
-    for de_t in re.findall(r"<span class='de'>([^<]*)</span>", head + secs):
+    # German texts stand in the de spans and, for Liga texts, in data-...de attributes (final checker 06.12.2026)
+    for de_t in re.findall(r"<span class='de'>([^<]*)</span>", head + secs) + re.findall(r"data-[a-z-]*de='([^']*)'", head + secs):
         for word, right in own.items():
             # "re:..." keys are a regex (for words with an allowed use, e.g. the dog name "Lord Bellheim"), the rest plain words
             pat = word[3:] if word.startswith("re:") else re.escape(word)

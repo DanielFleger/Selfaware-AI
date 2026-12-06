@@ -573,3 +573,12 @@ firethrower 11, catapult 57, treb 68, fbal 39, towerbal 68, mangonel 54; reduce_
   timing, count rules, Liga powerLevel (pikeman 20, checked), wolf details taken from the checker and marked. Stage F: units spread
   over the connected defensive structure (moveToFreeTileNearby 0054c610, findFreeTileOnDefensiveStructure 0049d0e0), no per-tile
   cap found - added to the "own units on it" row of towers, keeps and gatehouses.
+- Stage G final checker (C:\Users\danie\Documents\DD-Berichte\SAI\pruefer_2026-12-06_teil3_gesamt.md, 6 red / 6 yellow / 5 grey),
+  fixed 20:1x - each red checked by me: Liga reduce_height_advantage does nothing (ucp3.log line 1182, Extreme only); siege
+  missiles have fixed values per target, over 20,000 kills at once, friendly fire rules (00531920 lines 159-291, read) -> new row
+  per unit with Liga keys; help sections chimp70-77 read by number (help_texts.py); stage F split into walls/gatehouses (0049d0e0)
+  and towers/keeps (0049ce40, same building, 25 steps, read); code-set speed levels row (CODE_SPEED, from the checker, cage dog
+  read); melee row only with DAT_UNIT_CAN_MELEE. Yellow: price row, fear-factor Liga hook note, workers text (traders, unused types),
+  vanilla powerLevel from the rebalancer schema, own_words extended (Mangonel, Turmballiste, inflections, data-de attributes), old
+  texts fixed. Not done (new research): animations per unit, pictures for 25 units, hit height window, melee timing, origin of lady
+  / jester / peasant.

@@ -1606,6 +1606,102 @@
   "69": {
    "section": null,
    "source": "DAT_ChimpHelpArray[69] is empty"
+  },
+  "70": {
+   "section": "chimp70_Arabian_Bow.hlp",
+   "en": [
+    "Arabian Bow",
+    "These units are similar to their European counterparts and are relatively cheap to hire. Arabian units can be hired from the mercenary post."
+   ],
+   "de": [
+    "Arabischer Bogen",
+    "Diese Einheiten ähneln ihren europäischen Pendants und sind billig anzuheuern. Arabische Einheiten können vom Söldnerposten aus angeheuert werden."
+   ],
+   "source": "help/crusader_help.hlp section chimp70_Arabian_Bow.hlp (number from the section name; DAT_ChimpHelpArray ends at 69 - how the game opens it: not read)"
+  },
+  "71": {
+   "section": "chimp71_Slave.hlp",
+   "en": [
+    "Slave",
+    "These are the cheapest units in the game. They are armed with a flaming torch and if they get through your defenses can reduce your castle to a smoldering heap of rubble. Arabian units can be hired from the mercenary post."
+   ],
+   "de": [
+    "Sklave",
+    "Sklaven sind die billigsten Einheiten im Spiel. Sie sind mit einer gezündeten Fackel bewaffnet und können Eure Burg bis auf die Grundmauern reduzieren, wenn sie ihre Verteidigung durchbrechen. Arabische Einheiten können vom Söldnerposten aus angeheuert werden."
+   ],
+   "source": "help/crusader_help.hlp section chimp71_Slave.hlp (number from the section name; DAT_ChimpHelpArray ends at 69 - how the game opens it: not read)"
+  },
+  "72": {
+   "section": "chimp72_Slinger.hlp",
+   "en": [
+    "Slinger",
+    "Slingers are the cheapest range units in the game. These units fire small rocks at their attackers dealing out little damage and only have a short range. Arabian units can be hired from the mercenary post."
+   ],
+   "de": [
+    "Schleuderschütze",
+    "Schleuderschützen sind die billigste Distanzeinheit im Spiel. Diese Einheiten feuern kleine Steine auf ihre Angreifer. Sie richten nur wenig Schaden an und verfügen nur über eine kurze Reichweite. Arabische Einheiten können vom Söldnerposten aus angeheuert werden."
+   ],
+   "source": "help/crusader_help.hlp section chimp72_Slinger.hlp (number from the section name; DAT_ChimpHelpArray ends at 69 - how the game opens it: not read)"
+  },
+  "73": {
+   "section": "chimp73_Assassin.hlp",
+   "en": [
+    "Assassin",
+    "These units can use a grappling hook to climb up enemy walls and are useful for capturing enemy gatehouses. Arabian units can be hired from the mercenary post."
+   ],
+   "de": [
+    "Meuchelmörder",
+    "Diese Einheiten können einen Greifhaken verwenden, um einen gegnerischen Wall empor zu klettern, und sind nützlich im Einnehmen gegnerischer Torhäuser. Arabische Einheiten können vom Söldnerposten aus angeheuert werden."
+   ],
+   "source": "help/crusader_help.hlp section chimp73_Assassin.hlp (number from the section name; DAT_ChimpHelpArray ends at 69 - how the game opens it: not read)"
+  },
+  "74": {
+   "section": "chimp74_Horse_Archer.hlp",
+   "en": [
+    "Horse Archer",
+    "These fast moving mounted archers are a major thorn in the European’s side. Their ability to fire while on the move allows them to run circles around the opposition. Arabian units can be hired from the mercenary post."
+   ],
+   "de": [
+    "Berittener Bogenschütze",
+    "Diese schnellen berittenen Bogenschützen sind den Europäern ein großer Dorn im Auge. Da sie feuern können, während sie in Bewegung sind, können sie den Gegner leicht umzingeln. Arabische Einheiten können vom Söldnerposten aus angeheuert werden."
+   ],
+   "source": "help/crusader_help.hlp section chimp74_Horse_Archer.hlp (number from the section name; DAT_ChimpHelpArray ends at 69 - how the game opens it: not read)"
+  },
+  "75": {
+   "section": "chimp75_Arabian_Swordman.hlp",
+   "en": [
+    "Arabian Swordsman",
+    "As these units are not as well armored as their European counterparts they are a little quicker. Arabian units can be hired from the mercenary post."
+   ],
+   "de": [
+    "Arabischer Schwertkämpfer",
+    "Da diese Einheiten nicht so gut gerüstet sind wie ihre europäischen Pendants, sind sie ein wenig schneller. Arabische Einheiten können vom Söldnerposten aus angeheuert werden."
+   ],
+   "source": "help/crusader_help.hlp section chimp75_Arabian_Swordman.hlp (number from the section name; DAT_ChimpHelpArray ends at 69 - how the game opens it: not read)"
+  },
+  "76": {
+   "section": "chimp76_Fire_Thrower.hlp",
+   "en": [
+    "Fire Thrower",
+    "These units throw fiery grenades of Greek fire at the enemy and are devastating to both buildings and troops. Arabian units can be hired from the mercenary post."
+   ],
+   "de": [
+    "Feuerwerfer",
+    "Diese Einheiten werfen entzündete Granaten mit griechischem Feuer auf den Gegner und fügen sowohl Gebäuden als auch Truppen Schaden zu. Arabische Einheiten können vom Söldnerposten aus angeheuert werden."
+   ],
+   "source": "help/crusader_help.hlp section chimp76_Fire_Thrower.hlp (number from the section name; DAT_ChimpHelpArray ends at 69 - how the game opens it: not read)"
+  },
+  "77": {
+   "section": "chimp77_Fire_Ballista.hlp",
+   "en": [
+    "Fire Ballista",
+    "The Arabian Fire Ballista is similar in design to the European fixed ballista. They are exceptionally accurate and superb against enemy units, taking many of them out in a single shot. The flaming javelins they fire can also be devastating to the enemy’s economical buildings but do no damage to defensive structures."
+   ],
+   "de": [
+    "Feuerballiste",
+    "Die arabische Feuerballiste ähnelt der europäischen befestigten Balliste. Sie sind außerordentlich genau und hervorragend im Angriff gegen feindliche Einheiten, da sie mit einem Schuss gleich mehrere Einheiten ausschalten können. Die brennenden Speere, die sie feuern, können auch die wirtschaftlichen Gebäude des Feindes zerstören, richten jedoch keinen Schaden an Verteidigungsstrukturen an."
+   ],
+   "source": "help/crusader_help.hlp section chimp77_Fire_Ballista.hlp (number from the section name; DAT_ChimpHelpArray ends at 69 - how the game opens it: not read)"
   }
  }
 }

@@ -35,7 +35,7 @@ SIEGE_BT = {39: 80, 40: 81, 58: 82, 59: 83, 60: 84, 41: 86, 61: 87, 77: 54}  # s
 GROUPS = [
     ("barracks", "Barracks", "Unterkünfte", [22, 23, 24, 25, 26, 27, 28],
      "recruited at the barracks from an idle peasant at the campground; gold plus weapon (and armour, horse)",
-     "an den Unterkünften aus einem freien Bauern am Lagerplatz rekrutiert; Gold plus Waffe (und Rüstung, Pferd)",
+     "an den Unterkünften aus einem freien Bauern am Lagerfeuer rekrutiert; Gold plus Waffe (und Rüstung, Pferd)",
      "ProcessRecruitUnit U:563-565, euroRecruit R:2-118"),
     ("mercenary_post", "Mercenary post", "Söldnerposten", [70, 71, 72, 73, 74, 75, 76],
      "recruited at the mercenary post from an idle peasant; gold only", "am Söldnerposten aus einem freien Bauern rekrutiert; nur Gold",
@@ -45,7 +45,7 @@ GROUPS = [
      "ProcessRecruitUnit U:497-514, nonEuroRecruit R:140-153"),
     ("siege", "Siege engines (built by engineers)", "Belagerungsgeräte (bauen Baumeister)", [39, 40, 58, 59, 60, 77, 41, 61, 50],
      "placed from the build menu as a building, engineers build and man it; mangonel and tower ballista stand on towers",
-     "aus dem Baumenü gesetzt wie ein Gebäude, Baumeister bauen und bedienen es; Mangonel und Turmballiste stehen auf Türmen",
+     "aus dem Baumenü gesetzt wie ein Gebäude, Baumeister bauen und bedienen es; Mange und Balliste stehen auf Türmen",
      "mapper_types.json (convertCommandBuildingTypeToBuildingType @ 00409370), DAT_BUILDING_COST"),
     ("tunnelers_guild", "Tunneler's guild", "Tunnelbauergilde", [5],
      "recruited at the tunnelers' guild from an idle peasant; gold only", "an der Tunnelbauergilde aus einem freien Bauern; nur Gold",

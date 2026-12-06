@@ -23,7 +23,7 @@
   },
   {
    "en": "Combat: melee damage of the attacker's units (not the lord) and the damage of arrows, sling stones and bolts are multiplied by (level + 20) x 5 / 100 in the base game: 75 % at -5, 125 % at +5 (Team-Liga: its own table below). Trebuchet, catapult, mangonel, ballista and fire ballista have a branch of their own without the bonus, and damage to buildings never gets it.",
-   "de": "Kampf: Nahkampfschaden der Einheiten des Angreifers (nicht der Burgherr) und der Schaden von Pfeilen, Schleudersteinen und Bolzen werden im Grundspiel mit (Stufe + 20) x 5 / 100 malgenommen: 75 % bei -5, 125 % bei +5 (Team-Liga: eigene Tabelle unten). Tribok, Katapult, Mangonel, Balliste und Feuerballiste haben einen eigenen Zweig ohne den Bonus, und Schaden an Gebäuden bekommt ihn nie.",
+   "de": "Kampf: Nahkampfschaden der Einheiten des Angreifers (nicht der Burgherr) und der Schaden von Pfeilen, Schleudersteinen und Bolzen werden im Grundspiel mit (Stufe + 20) x 5 / 100 malgenommen: 75 % bei -5, 125 % bei +5 (Team-Liga: eigene Tabelle unten). Tribok, Katapult, Mange, Balliste und Feuerballiste haben einen eigenen Zweig ohne den Bonus, und Schaden an Gebäuden bekommt ihn nie.",
    "source": "ComputeDamageFearFactorBonus @ 005311f0, F:653-663; callers processUnitAttackOtherUnit (export 00531220 lines 32-36) and processEntityDamageToUnit (export 00531920 lines 159-161, 194-292 siege branch, 293-310 arrows / stones / bolts)"
   },
   {

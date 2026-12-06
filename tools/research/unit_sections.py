@@ -18,7 +18,7 @@ D = os.path.join("data", "research", "shc_wiki")
 LABELS = [
     ("DAT_BASE_HP", "health", "Lebenspunkte", "health", None),
     ("DAT_ARROW_DAMAGE", "base damage an arrow does to it", "Grundschaden, den ein Pfeil ihr macht", "arrowDamage", None),
-    ("DAT_BOLT_DAMAGE", "base damage a crossbow bolt (and other missiles) does to it", "Grundschaden, den ein Armbrustbolzen (und andere Geschosse) ihr macht", "xbowDamage", None),
+    ("DAT_BOLT_DAMAGE", "base damage a crossbow bolt does to it", "Grundschaden, den ein Armbrustbolzen ihr macht", "xbowDamage", None),
     ("DAT_STONE_DAMAGE", "base damage a sling stone does to it", "Grundschaden, den ein Schleuderstein ihr macht", "stoneDamage", None),
     ("DAT_UNIT_MOVEMENT_SPEED_ARRAY", "speed level (smaller = faster)", "Tempostufe (kleiner = schneller)", "speedLevel", None),
     ("DAT_UNIT_ENEMY_NOTICE_RANGE", "how often it looks for the nearest enemy (every value + 1 ticks)",
@@ -128,6 +128,36 @@ _WOLF_EN = "at most every 90 seconds of real time"  # time: UpdateLion @ 0056b0e
 _WOLF_DE = "höchstens alle 90 Sekunden echter Zeit"  # time: UpdateLion @ 0056b0e0 line 180, 0x15f91 ms of timeGetTime()
 
 
+def siege_base(kind, t):
+    """Fixed damage of a siege missile to unit type t in the base game (processEntityDamageToUnit @ 00531920 lines 194-275)."""
+    lord, shield, ball, fball, mang, cata, treb, ram, tower = 55, 60, 61, 77, 41, 39, 40, 59, 58  # source: units.json type numbers
+    if t == lord:
+        return 50  # source: 00531920 lines 197-198, 209-210, 239, 244-245
+    if kind == "mangonel":  # source: 00531920 lines 206-235
+        return {shield: 1500, ball: 1000, fball: 1000, mang: 500, cata: 5000, treb: 5000, ram: 10000, tower: 10000}.get(t, 30000)
+    if kind == "ballista":  # source: 00531920 lines 242-271 (fire ballista two thirds, lines 272-275)
+        return {shield: 500, ball: 2000, mang: 2000, fball: 2000, cata: 2500, treb: 4000, ram: 20000, tower: 20000}.get(t, 10000)
+    return 30000  # source: 00531920 lines 238-240 (catapult and trebuchet stones: 50 + 29950)
+
+
+# speeds the code sets while the unit works, overriding its table value (final checker 06.12.2026, export search over all writers
+# of movementSpeed; the cage dog's 3 and 20 read by me in UpdateCageDog lines 86, 121)
+CODE_SPEED = {
+    55: ("path index + 2, at most 4; 2 while aiming (UpdateLord @ 0056c560 lines 210-213, 233)",
+         "Wegindex + 2, höchstens 4; beim Zielen 2 (UpdateLord @ 0056c560 Zeilen 210-213, 233)"),
+    30: ("1 without, 2 with a load or pot; 2 in AI behaviour 10 (UpdateEngineer lines 40, 931, 1153)",
+         "1 ohne, 2 mit Last oder Topf; 2 bei KI-Verhalten 10 (UpdateEngineer Zeilen 40, 931, 1153)"),
+    5: ("5 (UpdateTunneler line 259)", "5 (UpdateTunneler Zeile 259)"),
+    57: ("6 or 2 (UpdateJester)", "6 oder 2 (UpdateJester)"),
+    35: ("6 to 9 at random (UpdateDrunkard)", "6 bis 9 zufällig (UpdateDrunkard)"),
+    67: ("3 on the way home, 20 in some states (UpdateCageDog @ 0056f9b0 lines 86, 121)",
+         "3 auf dem Heimweg, 20 in manchen Zuständen (UpdateCageDog @ 0056f9b0 Zeilen 86, 121)"),
+    45: ("20, 3 or 1 (UpdateLion)", "20, 3 oder 1 (UpdateLion)"),
+    46: ("40 (UpdateRabbit)", "40 (UpdateRabbit)"), 44: ("1 to 3 (UpdateDeer)", "1 bis 3 (UpdateDeer)"),
+    51: ("2 (UpdateCow)", "2 (UpdateCow)"), 63: ("2 (UpdateMother)", "2 (UpdateMother)"), 54: ("2 (UpdateGhost)", "2 (UpdateGhost)"),
+}
+
+
 def points(liga_path, h):
     """h: helpers from worker_knowledge_sheet (ui, mv, esc, src, rtable, german, cr_en, UI)."""
     ui, mv, esc, src, rtable, german, cr_en, UI = (h[k] for k in ("ui", "mv", "esc", "src", "rtable", "german", "cr_en", "UI"))
@@ -151,23 +181,63 @@ def points(liga_path, h):
         return None, None
 
     out = []
+    # vanilla troop values (powerLevel) as the rebalancer's schema lists them (final checker 06.12.2026: they were "not read")
+    power_base = {}
+    rb = os.path.join(liga_path.split(os.sep + "plugins" + os.sep)[0] if os.sep + "plugins" + os.sep in liga_path
+                      else liga_path.split("/plugins/")[0], "modules", "rebalancer-1.1.3.zip")
+    if os.path.exists(rb):
+        import zipfile
+        z = zipfile.ZipFile(rb)
+        schema = json.loads(z.read([n for n in z.namelist() if n.endswith("config_schema.json")][0]).decode("utf-8", "replace"))
+
+        def find_desc(o):
+            if isinstance(o, dict):
+                if isinstance(o.get("powerLevel"), dict) and "description" in o["powerLevel"]:
+                    return o["powerLevel"]["description"]
+                for v in o.values():
+                    r_ = find_desc(v)
+                    if r_:
+                        return r_
+            return None
+
+        for line in (find_desc(schema) or "").split("\n")[1:]:
+            name_, _, val = line.partition(":")
+            if val.strip().isdigit():
+                power_base[name_.strip()] = int(val)
     # how a missile's damage is computed (stage D; processEntityDamageToUnit @ 00531920, read 06.12.2026)
     lr = json.load(io.open(liga_path, encoding="utf-8")).get("reduce_height_advantage")
     out.append({"titel": "3. Units: how missile damage works", "hint": "processEntityDamageToUnit @ 00531920", "rat": "", "html":
-        "<h3 id='units-missiles'>%s</h3><ul><li>%s</li><li>%s</li><li>%s</li><li>%s</li></ul>%s" % (
+        "<h3 id='units-missiles'>%s</h3><ul><li>%s</li><li>%s</li><li>%s</li><li>%s</li><li>%s</li></ul>%s" % (
             ui("How missile damage works", "Wie Geschossschaden entsteht"),
-            ui("Start: the target's table value for the missile kind (arrow, sling stone, everything else = crossbow bolt column).",
-               "Anfang: der Tabellenwert des Ziels für die Geschossart (Pfeil, Schleuderstein, alles andere = Spalte Armbrustbolzen)."),
-            ui("Then the fear factor of the shooter's owner changes it (ComputeDamageFearFactorBonus), siege engines take half.",
-               "Dann ändert ihn der Angstfaktor des Schützen-Besitzers (ComputeDamageFearFactorBonus), Belagerungsgeräte nehmen die Hälfte."),
+            ui("Arrows, sling stones and crossbow bolts: the target's table value for that kind (rows in each entry below).",
+               "Pfeile, Schleudersteine und Armbrustbolzen: der Tabellenwert des Ziels für diese Art (Zeilen in jedem Eintrag unten)."),
+            ui("Then the fear factor of the shooter's owner changes it (ComputeDamageFearFactorBonus @ 005311f0; in the Team-Liga "
+               "this function is hooked, code_abgleich 0x531200, effect not read), siege engines take half.",
+               "Dann ändert ihn der Angstfaktor des Schützen-Besitzers (ComputeDamageFearFactorBonus @ 005311f0; in der Team-Liga ist "
+               "diese Funktion umgeleitet, code_abgleich 0x531200, Wirkung nicht gelesen), Belagerungsgeräte nehmen die Hälfte."),
+            ui("Missiles of siege engines (catapult, trebuchet, mangonel, tower and fire ballista) use none of this: they do a fixed "
+               "amount per target kind (row 'damage from siege missiles' in each entry); more than 20,000 kills at once. Catapult, "
+               "trebuchet and a human player's mangonel also hit their own team, ballista bolts never, and own siege missiles never "
+               "hurt shields, rams and siege towers (lines 159-170, 194-291). Team-Liga: the rebalancer sets these per unit "
+               "(mangonelDamage, ballistaBoltDamage, catapultRockDamage, trebuchetRockDamage; 78 changed instructions in this "
+               "function, code_abgleich of 03.11.2026).",
+               "Geschosse von Belagerungsgeräten (Katapult, Tribok, Mange, Balliste und Feuerballiste) nutzen nichts davon: sie "
+               "machen einen festen Wert je Zielart (Zeile 'Schaden durch Belagerungsgeschosse' in jedem Eintrag); über 20.000 "
+               "tötet sofort. Katapult, Tribok und die Mange eines menschlichen Spielers treffen auch das eigene Team, "
+               "Ballistenbolzen nie, und eigene Belagerungsgeschosse verletzen nie Schutzschilde, Rammen und Belagerungstürme "
+               "(Zeilen 159-170, 194-291). Team-Liga: der rebalancer setzt diese Werte je Einheit (mangonelDamage, "
+               "ballistaBoltDamage, catapultRockDamage, trebuchetRockDamage; 78 geänderte Befehle in dieser Funktion, code_abgleich "
+               "vom 03.11.2026)."),
             ui("Shooting upwards: when the missile starts more than 30 height units below the target, it does a third - a ballista bolt "
                "half, and an engineer carrying something takes a twentieth (lines 318-329).",
                "Schuss nach oben: startet das Geschoss mehr als 30 Höheneinheiten unter dem Ziel, macht es ein Drittel - ein "
                "Ballistenbolzen die Hälfte, und ein Baumeister mit Last nimmt ein Zwanzigstel (Zeilen 318-329)."),
-            ui("Team-Liga: reduce_height_advantage = %s - by its description the upward penalty becomes 50 %% instead of 66 %% less "
-               "(not read in the rebalancer code)." % lr,
-               "Team-Liga: reduce_height_advantage = %s - laut ihrer Beschreibung macht ein Schuss nach oben dann 50 %% statt 66 %% "
-               "weniger (im rebalancer-Code nicht gelesen)." % lr),
+            ui("Team-Liga: reduce_height_advantage = %s is switched on but does nothing there - the rebalancer applies it only to "
+               "SHC Extreme (ucp3.log 30.11.2026 line 1182: 'only available for SHC Extreme!', init.lua lines 1691-1693), and the "
+               "Liga runs the other exe; so the third stays." % lr,
+               "Team-Liga: reduce_height_advantage = %s ist eingeschaltet, wirkt dort aber nicht - der rebalancer setzt es nur bei "
+               "SHC Extreme (ucp3.log 30.11.2026 Zeile 1182: 'only available for SHC Extreme!', init.lua Zeilen 1691-1693), und die "
+               "Liga startet die andere exe; das Drittel bleibt also." % lr),
             src("processEntityDamageToUnit @ 00531920 lines 270-329; Liga: config_schema.json reduce_height_advantage")
             + "<p>%s</p>%s" % (ui(
                 "Range against units: a shooter reaches a unit when the flat distance in tiles is within its range "
@@ -199,15 +269,17 @@ def points(liga_path, h):
                "Boden-Aufschläge + Rennen + Gedränge-Verzögerung + 1) Takte einen Schritt weiter; eine rennende Einheit "
                "(Rennen 1 oder 2, stateBasedSpeed) schafft je Schritt Rennen + 1 Mikroschritte, 8 Mikroschritte sind ein Feld - "
                "Rennen ist also insgesamt schneller (updateUnits Zeilen 551-565; gemessen in Wissensregister L190: Rennen, nicht Bremse)."),
-            ui("Measured on flat ground on 12.11.2026 in the editor: speed level 1 = 12 ticks per tile when running 1, 10.6 when "
+            ui("Measured on flat ground on 12.11.2026 in the editor (install not noted; the swordsman's 3 and the Arabian swordsman's 2 "
+               "are the Liga's levels): speed level 1 = 12 ticks per tile when running 1, 10.6 when "
                "running 2 (mounted), 16 without running; level 2 = 24, level 3 = 32 (laufmodell.py, "
                "data/research/lauf_messung_20261112_234314.jsonl / _234635.jsonl). The game runs 40 ticks per second at its default "
-               "speed (see the settings). In the Team-Liga the running-units module lets macemen, slingers, slaves and spearmen run "
+               "speed (determineGameTicksToPerform, see the settings). In the Team-Liga the running-units module lets macemen, slingers, slaves and spearmen run "
                "(ucp-config.yml), and some speed levels differ (balance switch at each unit).",
-               "Gemessen auf ebenem Boden am 12.11.2026 im Editor: Tempostufe 1 = 12 Takte je Feld mit Rennen 1, 10,6 mit Rennen 2 "
+               "Gemessen auf ebenem Boden am 12.11.2026 im Editor (Installation nicht notiert; die 3 des Schwertkämpfers und die 2 des "
+               "arabischen Schwertkämpfers sind die Stufen der Liga): Tempostufe 1 = 12 Takte je Feld mit Rennen 1, 10,6 mit Rennen 2 "
                "(beritten), 16 ohne Rennen; Stufe 2 = 24, Stufe 3 = 32 (laufmodell.py, "
                "data/research/lauf_messung_20261112_234314.jsonl / _234635.jsonl). Das Spiel läuft bei Grundgeschwindigkeit mit 40 "
-               "Takten je Sekunde (siehe Einstellungen). In der Team-Liga lässt das Modul running-units Streitkolbenkämpfer, "
+               "Takten je Sekunde (determineGameTicksToPerform, siehe Einstellungen). In der Team-Liga lässt das Modul running-units Streitkolbenkämpfer, "
                "Schleuderschützen, Sklaven und Lanzenträger rennen (ucp-config.yml), und manche Tempostufen sind anders (Balance-Schalter "
                "bei jeder Einheit)."),
             ui("The ground surcharges are worked out anew only at every 8th step of a unit - every 4th on a tile with a building or "
@@ -235,24 +307,24 @@ def points(liga_path, h):
                "Wasser (LogicLayer 0x20000000, außer die MacroLayer sagt dort 1, oder ein ausgehobener Graben 0x40000000): +3, dann "
                "+4, ab der dritten Neuberechnung +6. Nach dem Verlassen von Wasser oder Schlamm bleibt +3, bis die Nässe weg ist "
                "(sie sinkt um 8 je Neuberechnung). Bit 0x200000 (Schlamm laut Wissensregister S129): +2 (Zeilen 156-191)."),
-            ui("Groups: on level ground a soldier (20 soldier update functions set isSelectable_OR_matchTime to 1, e.g. "
+            ui("Groups: on level ground a soldier (at least 20 update functions set isSelectable_OR_matchTime to 1, e.g. "
                "UpdateSwordsman) takes its group's speed level when that is slower (isMatchingSpeed, lines 123-150) - if the group "
                "has mixed unit types (unitType 0, computeTribePercentages @ 005270f0 lines 64-67) and walks with matched speeds "
                "(freeUnitSpeeds 0, set by commandUnitsToLocation @ 00526f00 lines 56-58 when the move order asks for it; the "
                "player's move click passes 1, 004348d0 lines 1740-1752). The group's level is that of its slowest member (005270f0 "
-               "lines 68-71); a knight that matches speed does not run (UpdateKnight line 168). Measured: a bowman in a troop walks "
+               "lines 68-71; addUnitsToTribeAndComputeMovementSpeed @ 005229c0 line 50 sets it to the minimum when the group is formed); a knight that matches speed does not run (UpdateKnight line 168). Measured: a bowman in a troop walks "
                "at the slowest member's pace (Wissensregister L190). laufmodell.py does not include this yet.",
-               "Gruppen: auf ebenem Boden nimmt ein Soldat (20 Soldaten-Update-Funktionen setzen isSelectable_OR_matchTime auf 1, "
+               "Gruppen: auf ebenem Boden nimmt ein Soldat (mindestens 20 Update-Funktionen setzen isSelectable_OR_matchTime auf 1, "
                "etwa UpdateSwordsman) die Tempostufe seiner Gruppe, wenn die langsamer ist (isMatchingSpeed, Zeilen 123-150) - "
                "falls die Gruppe gemischte Einheiten hat (unitType 0, computeTribePercentages @ 005270f0 Zeilen 64-67) und mit "
                "angeglichenem Tempo läuft (freeUnitSpeeds 0, gesetzt von commandUnitsToLocation @ 00526f00 Zeilen 56-58, wenn "
                "der Laufbefehl es verlangt; der Laufklick des Spielers übergibt 1, 004348d0 Zeilen 1740-1752). Die Stufe der Gruppe "
-               "ist die ihres Langsamsten (005270f0 Zeilen 68-71); ein Ritter, der angleicht, rennt nicht (UpdateKnight Zeile 168). "
+               "ist die ihres Langsamsten (005270f0 Zeilen 68-71; addUnitsToTribeAndComputeMovementSpeed @ 005229c0 Zeile 50 setzt beim Bilden der Gruppe das Minimum); ein Ritter, der angleicht, rennt nicht (UpdateKnight Zeile 168). "
                "Gemessen: ein Bogenschütze im Trupp läuft im Tempo des Langsamsten (Wissensregister L190). laufmodell.py kennt "
                "das noch nicht."),
             "<h4>%s</h4>" % ui("Uphill: height step and surcharge on the speed level", "Bergauf: Höhenstufe und Aufschlag auf die Tempostufe"),
             rtable(["height difference", "surcharge"],
-                   [[a, ui("%s, run-up %d steps" % (b, r), "%s, Anlauf %d Schritte" % (b, r)) if r else b] for a, b, r in climb]),
+                   [[a, ui("%s; then %d steps without running (knights)" % (b, r), "%s; danach %d Schritte ohne Rennen (Ritter)" % (b, r)) if r else b] for a, b, r in climb]),
             "<p class='src'>%s</p>" % ui("17+: the climb height jumps to the ground at once, no surcharge (lines 91-96).",
                                          "17+: die Steighöhe springt sofort auf den Boden, kein Aufschlag (Zeilen 91-96)."),
             src("calculateUnitMovementSpeed @ 0052f7e0 lines 24-191, updateUnits @ 00579300 lines 546-565 and 604; measured: "
@@ -427,14 +499,14 @@ def points(liga_path, h):
             ui("Who fights at all is a switch per kind (DAT_UNIT_CAN_MELEE): without it a unit never starts a melee fight and never "
                "hits back. The Lord has it. The Lady does not; she walks to chapel, church, cathedral and garden, in 4 of 8 throws "
                "to another unit instead. The Jester has it in the base game and hits enemies next to him; in the Team-Liga not "
-               "(meleeEngage false), and there UpdateJester is replaced, so his Liga walk was not read. The Drunkard: the same "
+               "(meleeEngage false), and there UpdateJester is replaced, so his Liga walk was not read. The Drunkard has the switch too, Liga meleeEngage false; his update function is not replaced "
                "(UpdateLady @ 00543dc0 lines 77-121; UpdateJester @ 0056e190 lines 81-95, 332-354; Liga: liga_ai.json, "
                "code_abgleich.json 0056e190).",
                "Wer überhaupt kämpft, ist ein Schalter je Art (DAT_UNIT_CAN_MELEE): ohne ihn beginnt eine Einheit nie einen Nahkampf "
                "und schlägt nie zurück. Der Burgherr hat ihn. Das Burgfräulein nicht; es geht zu Kapelle, Kirche, Kathedrale und "
                "Garten, in 4 von 8 Würfen stattdessen zu einer anderen Einheit. Der Barde hat ihn im Grundspiel und schlägt Feinde "
                "neben sich; in der Team-Liga nicht (meleeEngage false), und dort ist UpdateJester ersetzt, sein Weg in der Liga ist "
-               "also nicht gelesen. Der Betrunkene: genauso (UpdateLady @ 00543dc0 Zeilen 77-121; UpdateJester @ 0056e190 Zeilen "
+               "also nicht gelesen. Der Betrunkene hat den Schalter auch, Liga meleeEngage false; seine Update-Funktion ist nicht ersetzt (UpdateLady @ 00543dc0 Zeilen 77-121; UpdateJester @ 0056e190 Zeilen "
                "81-95, 332-354; Liga: liga_ai.json, code_abgleich.json 0056e190)."),
             ui("Wild animals: only the Wolf has the switch, so it bites any unit next to it. It also hunts: a hunger counter of "
                "the whole pack decides - from 10 to under 3,000 deer, rabbits and cows within 25 tiles, from 3,000 other units "
@@ -475,8 +547,10 @@ def points(liga_path, h):
         if key == "workers":
             body = "<h3 id='units-workers'>%s</h3><p>%s</p>" % (
                 ui("Units: " + en, "Einheiten: " + de),
-                ui("The %d worker types have their own sections in part 2 (at their buildings)." % len(types),
-                   "Die %d Arbeitertypen haben ihre eigenen Abschnitte in Teil 2 (bei ihren Gebäuden)." % len(types)))
+                ui("The worker types have their own sections in part 2 (at their buildings) - traders and the trader's horse have "
+                   "none; the types 38, 78 and 79 are not used by the game and have no entry.",
+                   "Die Arbeitertypen haben ihre eigenen Abschnitte in Teil 2 (bei ihren Gebäuden) - Händler und das Pferd des "
+                   "Händlers haben keinen; die Typen 38, 78 und 79 benutzt das Spiel nicht, sie haben keinen Eintrag."))
             out.append({"titel": "3. Units: %s" % en, "hint": "units.json", "html": body, "rat": ""})
             continue
         body = "<h3 id='units-%s'>%s</h3>" % (key, ui("Units: " + en, "Einheiten: " + de))
@@ -500,6 +574,19 @@ def points(liga_path, h):
                     lv = conv(lv)
                 rows.append([ui(l_en, l_de), mv(str(v), str(lv) if lv is not None else None)
                              + src(table + "[%d]" % t + ("; Liga: liga_ai.json %s" % lkey if lkey else ""))])
+            if t in CODE_SPEED:
+                rows.append([ui("speed level the code sets while it works (overrides the table)",
+                                "Tempostufe, die der Code bei der Arbeit setzt (statt der Tabelle)"),
+                             ui(*CODE_SPEED[t]) + src("final checker 06.12.2026 (search over all writers of movementSpeed)")])
+            sb = [siege_base(k, t) for k in ("mangonel", "ballista", "catapult", "trebuchet")]
+            sl = [lg.get(k) for k in ("mangonelDamage", "ballistaBoltDamage", "catapultRockDamage", "trebuchetRockDamage")]
+            rows.append([ui("damage from siege missiles: mangonel / ballista bolt / catapult / trebuchet (over 20,000 kills at once)",
+                            "Schaden durch Belagerungsgeschosse: Mange / Ballistenbolzen / Katapult / Tribok (über 20.000 tötet sofort)"),
+                         mv(" / ".join(str(x) for x in sb),
+                            " / ".join(str(x if x is not None else b) for x, b in zip(sl, sb)) if any(x is not None for x in sl) else None)
+                         + src("processEntityDamageToUnit @ 00531920 lines 194-291 (fire ballista two thirds of the bolt); Liga: "
+                               "liga_ai.json mangonelDamage, ballistaBoltDamage, catapultRockDamage, trebuchetRockDamage (base value "
+                               "where the Liga sets none)")])
             rg = ranges.get(str(t))
             if rg:
                 base = str(rg["base"]) if rg["base"] is not None else None
@@ -514,13 +601,22 @@ def points(liga_path, h):
                     + src("processEntityDamageToUnit @ 00531920 (bVar8), read by the checker; for all units the fear factor, shots "
                           "upwards and some states change the value as well")])
             for lkey, l_en, l_de in LIGA_ONLY:
-                if lkey in lg:
+                if lkey == "powerLevel" and u["liga_name"] in power_base:
+                    rows.append([ui(l_en, l_de), mv(str(power_base[u["liga_name"]]), str(lg[lkey]) if lkey in lg else None)
+                                 + src("vanilla: rebalancer config_schema.json powerLevel description; Liga: liga_ai.json units[%s].%s"
+                                       % (u["liga_name"], lkey))])
+                elif lkey in lg:
                     rows.append([ui(l_en, l_de), mv("in the code, not read here", str(lg[lkey]), "", "im Code, hier nicht gelesen")
                                  + src("liga_ai.json units[%s].%s" % (u["liga_name"], lkey))])
             # melee damage this type does to each target (units.json melee_damage_to = DAT_MELEE_DAMAGE row), Liga: base + per target
             md = u.get("melee_damage_to") or {}
-            nz = [(int(k), v) for k, v in md.items() if v]
-            if nz or lg.get("baseMeleeDamage") is not None:
+            nz = [(int(k), v) for k, v in md.items() if v and int(k) != 0]  # type 0 is no unit (final checker)
+            can = bool(u["values"].get("DAT_UNIT_CAN_MELEE"))
+            if not can and lg.get("meleeEngage") is not True:
+                rows.append([ui("melee", "Nahkampf"), ui("never starts a melee fight and never hits back (switch DAT_UNIT_CAN_MELEE 0)",
+                                                         "beginnt nie einen Nahkampf und schlägt nie zurück (Schalter DAT_UNIT_CAN_MELEE 0)")
+                             + src("processMeleeInitiation @ 00549c70 line 38")])
+            elif nz or lg.get("baseMeleeDamage") is not None:
                 vs = lg.get("meleeDamageVs") or {}
                 c_en, c_de = [], []
                 for k, v in nz:
@@ -545,7 +641,17 @@ def points(liga_path, h):
             sec = r.get("section") if r else None
             how = rec["how"].get(sec) if sec else None
             if how:
-                rows.append([ui("how you get it", "so bekommt man sie"), ui(how[0], how[1]) + src(o.get("source") or "-")])
+                how_src = "UpdateCatapultBuilding @ 0041f3b0 (siege chain), recruit_tables.json how" if "320" in how[0] else (o.get("source") or "-")
+                rows.append([ui("how you get it", "so bekommt man sie"), ui(how[0], how[1]) + src(how_src)])
+            if r and (r.get("gold") is not None or r.get("cost")):
+                if r.get("gold") is not None:
+                    price = mv(str(r["gold"]) + " Gold", (str(r["gold_liga"]) + " Gold") if r.get("gold_liga") is not None else None)
+                    extra = ui(" + weapons/armour, see the building in part 2", " + Waffen/Rüstung, siehe das Gebäude in Teil 2") if r.get("needs") else ""
+                else:
+                    price = ui("material cost, see the Engineer's guild in part 2", "Materialkosten, siehe die Baumeistergilde in Teil 2")
+                    extra = ""
+                rows.append([ui("price (vanilla, switch: Balance)", "Preis (Grundspiel, Schalter: Balance)"), price + extra
+                             + src(r.get("source") or "recruit_tables.json")])
             else:
                 rows.append([ui("how you get it", "so bekommt man sie"), ui("not recruited; see the code source", "wird nicht rekrutiert; siehe Code-Quelle")
                              + src(o.get("source") or "-")])

@@ -89,6 +89,15 @@ def main(exe, en_dir, de_dir):
     out = {"_about": __doc__.split("\n\n")[0],
            "buildings": pack(table(BUILDING_HELP_VA, BUILDING_HELP_N), "DAT_BuildingHelpArray"),
            "units": pack(table(CHIMP_HELP_VA, CHIMP_HELP_N), "DAT_ChimpHelpArray")}
+    # the Arabian units 70-77 have help sections (chimp70_Arabian_Bow.hlp ... chimp77_Fire_Ballista.hlp) although the exe's table
+    # ends at 69 (checker 06.12.2026): taken by the number in the section name; how the game opens them was not read
+    for k in en:
+        m = re.match(r"chimp(\d+)_", k)
+        if m and int(m.group(1)) >= CHIMP_HELP_N:
+            n = int(m.group(1))
+            out["units"][str(n)] = {"section": k, "en": en[k], "de": de[de_l[k.lower()]] if k.lower() in de_l else [],
+                                    "source": "help/crusader_help.hlp section %s (number from the section name; DAT_ChimpHelpArray "
+                                              "ends at %d - how the game opens it: not read)" % (k, CHIMP_HELP_N - 1)}
     p = os.path.join("data", "research", "shc_wiki", "help_texts.json")
     io.open(p + ".tmp", "w", encoding="utf-8").write(json.dumps(out, ensure_ascii=False, indent=1))
     os.replace(p + ".tmp", p)

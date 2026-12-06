@@ -3015,7 +3015,7 @@
     "group_en": "Barracks",
     "group_de": "Unterkünfte",
     "how_en": "recruited at the barracks from an idle peasant at the campground; gold plus weapon (and armour, horse)",
-    "how_de": "an den Unterkünften aus einem freien Bauern am Lagerplatz rekrutiert; Gold plus Waffe (und Rüstung, Pferd)",
+    "how_de": "an den Unterkünften aus einem freien Bauern am Lagerfeuer rekrutiert; Gold plus Waffe (und Rüstung, Pferd)",
     "source": "ProcessRecruitUnit U:563-565, euroRecruit R:2-118",
     "gold": 12,
     "needs": [
@@ -3150,7 +3150,7 @@
     "group_en": "Barracks",
     "group_de": "Unterkünfte",
     "how_en": "recruited at the barracks from an idle peasant at the campground; gold plus weapon (and armour, horse)",
-    "how_de": "an den Unterkünften aus einem freien Bauern am Lagerplatz rekrutiert; Gold plus Waffe (und Rüstung, Pferd)",
+    "how_de": "an den Unterkünften aus einem freien Bauern am Lagerfeuer rekrutiert; Gold plus Waffe (und Rüstung, Pferd)",
     "source": "ProcessRecruitUnit U:563-565, euroRecruit R:2-118",
     "gold": 20,
     "needs": [
@@ -3290,7 +3290,7 @@
     "group_en": "Barracks",
     "group_de": "Unterkünfte",
     "how_en": "recruited at the barracks from an idle peasant at the campground; gold plus weapon (and armour, horse)",
-    "how_de": "an den Unterkünften aus einem freien Bauern am Lagerplatz rekrutiert; Gold plus Waffe (und Rüstung, Pferd)",
+    "how_de": "an den Unterkünften aus einem freien Bauern am Lagerfeuer rekrutiert; Gold plus Waffe (und Rüstung, Pferd)",
     "source": "ProcessRecruitUnit U:563-565, euroRecruit R:2-118",
     "gold": 8,
     "needs": [
@@ -3429,7 +3429,7 @@
     "group_en": "Barracks",
     "group_de": "Unterkünfte",
     "how_en": "recruited at the barracks from an idle peasant at the campground; gold plus weapon (and armour, horse)",
-    "how_de": "an den Unterkünften aus einem freien Bauern am Lagerplatz rekrutiert; Gold plus Waffe (und Rüstung, Pferd)",
+    "how_de": "an den Unterkünften aus einem freien Bauern am Lagerfeuer rekrutiert; Gold plus Waffe (und Rüstung, Pferd)",
     "source": "ProcessRecruitUnit U:563-565, euroRecruit R:2-118",
     "gold": 20,
     "needs": [
@@ -3581,7 +3581,7 @@
     "group_en": "Barracks",
     "group_de": "Unterkünfte",
     "how_en": "recruited at the barracks from an idle peasant at the campground; gold plus weapon (and armour, horse)",
-    "how_de": "an den Unterkünften aus einem freien Bauern am Lagerplatz rekrutiert; Gold plus Waffe (und Rüstung, Pferd)",
+    "how_de": "an den Unterkünften aus einem freien Bauern am Lagerfeuer rekrutiert; Gold plus Waffe (und Rüstung, Pferd)",
     "source": "ProcessRecruitUnit U:563-565, euroRecruit R:2-118",
     "gold": 20,
     "needs": [
@@ -3725,7 +3725,7 @@
     "group_en": "Barracks",
     "group_de": "Unterkünfte",
     "how_en": "recruited at the barracks from an idle peasant at the campground; gold plus weapon (and armour, horse)",
-    "how_de": "an den Unterkünften aus einem freien Bauern am Lagerplatz rekrutiert; Gold plus Waffe (und Rüstung, Pferd)",
+    "how_de": "an den Unterkünften aus einem freien Bauern am Lagerfeuer rekrutiert; Gold plus Waffe (und Rüstung, Pferd)",
     "source": "ProcessRecruitUnit U:563-565, euroRecruit R:2-118",
     "gold": 40,
     "needs": [
@@ -3866,7 +3866,7 @@
     "group_en": "Barracks",
     "group_de": "Unterkünfte",
     "how_en": "recruited at the barracks from an idle peasant at the campground; gold plus weapon (and armour, horse)",
-    "how_de": "an den Unterkünften aus einem freien Bauern am Lagerplatz rekrutiert; Gold plus Waffe (und Rüstung, Pferd)",
+    "how_de": "an den Unterkünften aus einem freien Bauern am Lagerfeuer rekrutiert; Gold plus Waffe (und Rüstung, Pferd)",
     "source": "ProcessRecruitUnit U:563-565, euroRecruit R:2-118",
     "gold": 40,
     "needs": [
@@ -5185,7 +5185,7 @@
     "group_en": "Siege engines (built by engineers)",
     "group_de": "Belagerungsgeräte (bauen Baumeister)",
     "how_en": "placed from the build menu as a building, engineers build and man it; mangonel and tower ballista stand on towers",
-    "how_de": "aus dem Baumenü gesetzt wie ein Gebäude, Baumeister bauen und bedienen es; Mangonel und Turmballiste stehen auf Türmen",
+    "how_de": "aus dem Baumenü gesetzt wie ein Gebäude, Baumeister bauen und bedienen es; Mange und Balliste stehen auf Türmen",
     "source": "mapper_types.json (convertCommandBuildingTypeToBuildingType @ 00409370), DAT_BUILDING_COST",
     "build_cost": {
      "wood": 0,
@@ -5317,7 +5317,7 @@
     "group_en": "Siege engines (built by engineers)",
     "group_de": "Belagerungsgeräte (bauen Baumeister)",
     "how_en": "placed from the build menu as a building, engineers build and man it; mangonel and tower ballista stand on towers",
-    "how_de": "aus dem Baumenü gesetzt wie ein Gebäude, Baumeister bauen und bedienen es; Mangonel und Turmballiste stehen auf Türmen",
+    "how_de": "aus dem Baumenü gesetzt wie ein Gebäude, Baumeister bauen und bedienen es; Mange und Balliste stehen auf Türmen",
     "source": "mapper_types.json (convertCommandBuildingTypeToBuildingType @ 00409370), DAT_BUILDING_COST",
     "build_cost": {
      "wood": 0,
@@ -5449,7 +5449,7 @@
     "group_en": "Siege engines (built by engineers)",
     "group_de": "Belagerungsgeräte (bauen Baumeister)",
     "how_en": "placed from the build menu as a building, engineers build and man it; mangonel and tower ballista stand on towers",
-    "how_de": "aus dem Baumenü gesetzt wie ein Gebäude, Baumeister bauen und bedienen es; Mangonel und Turmballiste stehen auf Türmen",
+    "how_de": "aus dem Baumenü gesetzt wie ein Gebäude, Baumeister bauen und bedienen es; Mange und Balliste stehen auf Türmen",
     "source": "mapper_types.json (convertCommandBuildingTypeToBuildingType @ 00409370), DAT_BUILDING_COST",
     "build_cost": {
      "wood": 0,
@@ -6492,7 +6492,7 @@
     "group_en": "Siege engines (built by engineers)",
     "group_de": "Belagerungsgeräte (bauen Baumeister)",
     "how_en": "placed from the build menu as a building, engineers build and man it; mangonel and tower ballista stand on towers",
-    "how_de": "aus dem Baumenü gesetzt wie ein Gebäude, Baumeister bauen und bedienen es; Mangonel und Turmballiste stehen auf Türmen",
+    "how_de": "aus dem Baumenü gesetzt wie ein Gebäude, Baumeister bauen und bedienen es; Mange und Balliste stehen auf Türmen",
     "source": "mapper_types.json (convertCommandBuildingTypeToBuildingType @ 00409370), DAT_BUILDING_COST"
    }
   },
@@ -7448,7 +7448,7 @@
     "group_en": "Siege engines (built by engineers)",
     "group_de": "Belagerungsgeräte (bauen Baumeister)",
     "how_en": "placed from the build menu as a building, engineers build and man it; mangonel and tower ballista stand on towers",
-    "how_de": "aus dem Baumenü gesetzt wie ein Gebäude, Baumeister bauen und bedienen es; Mangonel und Turmballiste stehen auf Türmen",
+    "how_de": "aus dem Baumenü gesetzt wie ein Gebäude, Baumeister bauen und bedienen es; Mange und Balliste stehen auf Türmen",
     "source": "mapper_types.json (convertCommandBuildingTypeToBuildingType @ 00409370), DAT_BUILDING_COST",
     "build_cost": {
      "wood": 0,
@@ -7580,7 +7580,7 @@
     "group_en": "Siege engines (built by engineers)",
     "group_de": "Belagerungsgeräte (bauen Baumeister)",
     "how_en": "placed from the build menu as a building, engineers build and man it; mangonel and tower ballista stand on towers",
-    "how_de": "aus dem Baumenü gesetzt wie ein Gebäude, Baumeister bauen und bedienen es; Mangonel und Turmballiste stehen auf Türmen",
+    "how_de": "aus dem Baumenü gesetzt wie ein Gebäude, Baumeister bauen und bedienen es; Mange und Balliste stehen auf Türmen",
     "source": "mapper_types.json (convertCommandBuildingTypeToBuildingType @ 00409370), DAT_BUILDING_COST",
     "build_cost": {
      "wood": 0,
@@ -7710,7 +7710,7 @@
     "group_en": "Siege engines (built by engineers)",
     "group_de": "Belagerungsgeräte (bauen Baumeister)",
     "how_en": "placed from the build menu as a building, engineers build and man it; mangonel and tower ballista stand on towers",
-    "how_de": "aus dem Baumenü gesetzt wie ein Gebäude, Baumeister bauen und bedienen es; Mangonel und Turmballiste stehen auf Türmen",
+    "how_de": "aus dem Baumenü gesetzt wie ein Gebäude, Baumeister bauen und bedienen es; Mange und Balliste stehen auf Türmen",
     "source": "mapper_types.json (convertCommandBuildingTypeToBuildingType @ 00409370), DAT_BUILDING_COST",
     "build_cost": {
      "wood": 0,
@@ -7840,7 +7840,7 @@
     "group_en": "Siege engines (built by engineers)",
     "group_de": "Belagerungsgeräte (bauen Baumeister)",
     "how_en": "placed from the build menu as a building, engineers build and man it; mangonel and tower ballista stand on towers",
-    "how_de": "aus dem Baumenü gesetzt wie ein Gebäude, Baumeister bauen und bedienen es; Mangonel und Turmballiste stehen auf Türmen",
+    "how_de": "aus dem Baumenü gesetzt wie ein Gebäude, Baumeister bauen und bedienen es; Mange und Balliste stehen auf Türmen",
     "source": "mapper_types.json (convertCommandBuildingTypeToBuildingType @ 00409370), DAT_BUILDING_COST",
     "build_cost": {
      "wood": 0,
@@ -9873,7 +9873,7 @@
     "group_en": "Siege engines (built by engineers)",
     "group_de": "Belagerungsgeräte (bauen Baumeister)",
     "how_en": "placed from the build menu as a building, engineers build and man it; mangonel and tower ballista stand on towers",
-    "how_de": "aus dem Baumenü gesetzt wie ein Gebäude, Baumeister bauen und bedienen es; Mangonel und Turmballiste stehen auf Türmen",
+    "how_de": "aus dem Baumenü gesetzt wie ein Gebäude, Baumeister bauen und bedienen es; Mange und Balliste stehen auf Türmen",
     "source": "mapper_types.json (convertCommandBuildingTypeToBuildingType @ 00409370), DAT_BUILDING_COST",
     "build_cost": {
      "wood": 0,
