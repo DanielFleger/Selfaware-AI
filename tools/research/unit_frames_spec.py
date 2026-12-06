@@ -84,12 +84,20 @@ def anims_of(block, first_line, layered=False):
             continue
         table = m.group(2)
         found, end, pending = {}, None, {}
+        # variables that carry the facing (checker 06.12.2026: "iVar13 = facing; gfx = iVar13 + 0x281 + v * 8", and in the end branch
+        # "gfx = iVar13 + 0x289" - the end picture, never the base)
+        facing_vars = set(re.findall(r"(iVar\d+) = [^;=*]*facingDirectionMapOrientationCorrected[^;*]*;", block))
         for _, st2 in stmts[k + 1: k + 40]:
             if layered and TABLE_READ.search(st2):
                 break  # two-layer units: the next table read starts the next animation (else variants share a formula)
             v = VIA.search(st2)
             if v:
                 pending[v.group(1)] = v.group(2)
+                continue
+            g0 = GFX.search(st2)
+            if g0 and "* 8" not in g0.group(2) and re.fullmatch(r"\s*(iVar\d+) \+ (0x[0-9a-f]+|\d+)\s*", g0.group(2)) and \
+                    re.match(r"\s*(iVar\d+)", g0.group(2)).group(1) in facing_vars:
+                end = end or re.search(r"0x[0-9a-f]+|\d+$", g0.group(2).strip()).group(0)
                 continue
             g = GFX.search(st2)
             if not g:
@@ -103,7 +111,7 @@ def anims_of(block, first_line, layered=False):
             const = re.findall(r"0x[0-9a-f]+|\b\d{3,}\b", expr)
             const = [c if c.startswith("0x") else hex(int(c)) for c in const]
             if "* 8" in expr and const:
-                found[layer] = (const[0], "facingDirection" in expr, 8)
+                found[layer] = (const[0], "facingDirection" in expr or any(fv in expr for fv in facing_vars), 8)
             elif const and re.search(r"iVar\d+ \+ (0x|\d)|animationFrame \+ (0x|\d)", expr):
                 found[layer] = (const[0], False, 1)
             elif const and end is None and "facingDirection" in expr:
@@ -122,8 +130,8 @@ def anims_of(block, first_line, layered=False):
 STATE_NAMES = {"US_IDLEUnk": ("Stand", "Stehen"), "US_MELEE_ATTACK": ("Melee attack", "Nahkampf"),
                "US_MELEE_ATTACK_WALL": ("Hit a wall or building", "Mauer oder Gebäude angreifen"),
                "US_RELOAD_WEAPONUnk": ("Reload", "Nachladen"), "US_AIM_WEAPONUnk": ("Aim", "Zielen"),
-               "US_FIRE_WEAPONUnk": ("Shoot", "Schießen"), "US_DEATH_01": ("Die", "Sterben"), "US_DEATH_02": ("Die", "Sterben"),
-               "US_DEATH_03": ("Die", "Sterben"), "US_STONE_DEATH_03": ("Die", "Sterben"), "US_SIT_DOWNUnk": ("Sit down", "Hinsetzen"),
+               "US_FIRE_WEAPONUnk": ("Shoot (spearmen: wait)", "Schießen (Lanzenträger: Warten)"), "US_DEATH_01": ("Die", "Sterben"), "US_DEATH_02": ("Die", "Sterben"),
+               "US_DEATH_03": ("Die", "Sterben"), "US_STONE_DEATH_03": ("Die", "Sterben"), "US_SIT_DOWNUnk": ("Sit (down, sitting, up)", "Sitzen (Hinsetzen, Sitzen, Aufstehen)"),
                "US_STAND_UPUnk": ("Stand up", "Aufstehen"), "US_LOOK_AROUNDUnk": ("Look around", "Umsehen"), "US_DIG": ("Dig", "Graben"),
                "US_MOVE_TO_DESTINATION": ("Walk", "Laufen")}
 
@@ -188,7 +196,7 @@ def main(exe_path, fdir, types):
                 de_lines[en_n] = de_n
                 an = {"key": key, "states": [s["state"]], "head": en_n, "title": "table %s" % a["table"],
                       "what": "table %s" % a["table"], "kind": "table",
-                      "gfx_base": a["gfx_base"], "table": a["table"], "anim_speed": s["anim_speed"] if s["anim_speed"] is not None else 0,
+                      "gfx_base": a["gfx_base"], "table": a["table"], "anim_speed": s["anim_speed"],
                       "facing": bool(a["facing"]), "step": a["step"],
                       "source": "%s line %d (state %s from line %d)" % (entry["function"], a["line"], s["state"], s["line"])}
                 if tp:

@@ -185,7 +185,8 @@ def points(liga_path, h):
     ufp = os.path.join("data", "research", "worker_states", "unit_frames_by_state.json")
     unit_frames = {k: v for k, v in json.load(io.open(ufp, encoding="utf-8")).items() if not k.startswith("_")} if os.path.exists(ufp) else {}
     udp = os.path.join("data", "research", "worker_states", "unit_frames_draft.json")
-    unit_fn = {int(k): v["function"] for k, v in json.load(io.open(udp, encoding="utf-8"))["units"].items()} if os.path.exists(udp) else {}
+    unit_draft = json.load(io.open(udp, encoding="utf-8"))["units"] if os.path.exists(udp) else {}
+    unit_fn = {int(k): v["function"] for k, v in unit_draft.items()}
     # vanilla troop values (powerLevel) as the rebalancer's schema lists them (final checker 06.12.2026: they were "not read")
     power_base = {}
     rb = os.path.join(liga_path.split(os.sep + "plugins" + os.sep)[0] if os.sep + "plugins" + os.sep in liga_path
@@ -688,11 +689,18 @@ def points(liga_path, h):
             anim = ""
             fr = unit_frames.get(u["code_name"])
             if fr and h.get("anim_rows"):
+                miss = sorted({st["state"] for st in unit_draft.get(str(t), {}).get("states", []) for a_ in st["anims"] if not a_["gfx_base"]})
                 note = ui("Read from %s by tools/research/unit_frames_spec.py; shown are the states whose picture formula the reader "
-                          "found - checked by eye on the strips of swordsman, archer and knight (06.12.2026)." % unit_fn.get(t, "?"),
+                          "found. Looked at by eye: swordsman walk, melee and stand, archer reload, knight walk, death and the melee "
+                          "with rider (06.12.2026). Not shown (formula not found in the state's code: via goto or a helper variable): "
+                          "%s; also running (sheet offset 0x81) and some deaths. Player colours: palette 2 for all pictures (which "
+                          "player gets which palette: not read)." % (unit_fn.get(t, "?"), ", ".join(miss) or "-"),
                           "Gelesen aus %s mit tools/research/unit_frames_spec.py; gezeigt sind die Zustände, deren Bildformel der Leser "
-                          "gefunden hat - per Auge an den Streifen von Schwertkämpfer, Bogenschütze und Ritter geprüft (06.12.2026)."
-                          % unit_fn.get(t, "?"))
+                          "gefunden hat. Per Auge angesehen: Schwertkämpfer Laufen, Nahkampf und Stehen, Bogenschütze Nachladen, Ritter "
+                          "Laufen, Sterben und Nahkampf mit Reiter (06.12.2026). Nicht gezeigt (Formel im Code des Zustands nicht "
+                          "gefunden: über goto oder eine Hilfsvariable): %s; dazu Rennen (Bildversatz 0x81) und manche Tode. "
+                          "Spielerfarben: Palette 2 für alle Bilder (welcher Spieler welche Palette bekommt: nicht gelesen)."
+                          % (unit_fn.get(t, "?"), ", ".join(miss) or "-"))
                 if u["code_name"] == "UT_E_KNIGHT":
                     note += " " + ui("The game draws the rider from a second file (gm/body_knight_top.gm1, picture imageIDUnk) over "
                                      "the horse (renderUnits @ 004e7810 lines 215-234); the strips 'table ... + rider ...' lay both "

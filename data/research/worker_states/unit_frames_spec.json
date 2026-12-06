@@ -65,7 +65,7 @@
      "states": [
       "US_FIRE_WEAPONUnk"
      ],
-     "head": "Shoot",
+     "head": "Shoot (spearmen: wait)",
      "title": "table field23_0xc74",
      "what": "table field23_0xc74",
      "kind": "table",
@@ -129,7 +129,7 @@
      "states": [
       "US_SIT_DOWNUnk"
      ],
-     "head": "Sit down",
+     "head": "Sit (down, sitting, up)",
      "title": "table field26_0xd18",
      "what": "table field26_0xd18",
      "kind": "table",
@@ -145,7 +145,7 @@
      "states": [
       "US_SIT_DOWNUnk"
      ],
-     "head": "Sit down",
+     "head": "Sit (down, sitting, up)",
      "title": "table field27_0xd40",
      "what": "table field27_0xd40",
      "kind": "table",
@@ -161,7 +161,7 @@
      "states": [
       "US_SIT_DOWNUnk"
      ],
-     "head": "Sit down",
+     "head": "Sit (down, sitting, up)",
      "title": "table field28_0xd7c",
      "what": "table field28_0xd7c",
      "kind": "table",
@@ -177,7 +177,7 @@
      "states": [
       "US_SIT_DOWNUnk"
      ],
-     "head": "Sit down",
+     "head": "Sit (down, sitting, up)",
      "title": "table ANIM_Archer_CrusaderAndArabian1",
      "what": "table ANIM_Archer_CrusaderAndArabian1",
      "kind": "table",
@@ -261,11 +261,11 @@
      "title": "table field31_0xf84",
      "what": "table field31_0xf84",
      "kind": "table",
-     "gfx_base": "0x319",
+     "gfx_base": "0x311",
      "table": "field31_0xf84",
      "anim_speed": 3,
-     "facing": false,
-     "step": 1,
+     "facing": true,
+     "step": 8,
      "source": "UpdateCrusaderArcher @ 0055a800 line 1001 (state US_MELEE_ATTACK_WALL from line 994)"
     },
     {
@@ -280,7 +280,7 @@
      "gfx_base": "0x3d0",
      "table": "field1_0x14",
      "anim_speed": 1,
-     "facing": false,
+     "facing": true,
      "step": 8,
      "source": "UpdateCrusaderArcher @ 0055a800 line 1181 (state US_DEATH_02 from line 1172)"
     },
@@ -421,7 +421,7 @@
      "states": [
       "US_FIRE_WEAPONUnk"
      ],
-     "head": "Shoot",
+     "head": "Shoot (spearmen: wait)",
      "title": "table field63_0x15e4",
      "what": "table field63_0x15e4",
      "kind": "table",
@@ -623,7 +623,7 @@
      "kind": "table",
      "gfx_base": "0x411",
      "table": "field93_0x1c28",
-     "anim_speed": 0,
+     "anim_speed": null,
      "facing": true,
      "step": 8,
      "source": "UpdateSpearman @ 0055da50 line 248 (state 3 from line 238)"
@@ -669,11 +669,11 @@
      "title": "table field92_0x1c04",
      "what": "table field92_0x1c04",
      "kind": "table",
-     "gfx_base": "0x289",
+     "gfx_base": "0x281",
      "table": "field92_0x1c04",
      "anim_speed": 3,
-     "facing": false,
-     "step": 1,
+     "facing": true,
+     "step": 8,
      "source": "UpdateSpearman @ 0055da50 line 595 (state US_MELEE_ATTACK from line 585)"
     },
     {
@@ -685,11 +685,11 @@
      "title": "table field92_0x1c04",
      "what": "table field92_0x1c04",
      "kind": "table",
-     "gfx_base": "0x289",
+     "gfx_base": "0x281",
      "table": "field92_0x1c04",
      "anim_speed": 3,
-     "facing": false,
-     "step": 1,
+     "facing": true,
+     "step": 8,
      "source": "UpdateSpearman @ 0055da50 line 620 (state US_MELEE_ATTACK_WALL from line 613)"
     },
     {
@@ -704,7 +704,7 @@
      "gfx_base": "0x3d1",
      "table": "field1_0x14",
      "anim_speed": 1,
-     "facing": false,
+     "facing": true,
      "step": 8,
      "source": "UpdateSpearman @ 0055da50 line 833 (state US_DEATH_02 from line 823)"
     },
@@ -1080,7 +1080,7 @@
      "gfx_base": "0x2f0",
      "table": "field1_0x14",
      "anim_speed": 1,
-     "facing": false,
+     "facing": true,
      "step": 8,
      "source": "UpdateMaceman @ 00560700 line 771 (state US_DEATH_02 from line 762)"
     },

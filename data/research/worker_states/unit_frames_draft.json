@@ -240,10 +240,10 @@
      "anims": [
       {
        "table": "field31_0xf84",
-       "gfx_base": "0x319",
-       "facing": false,
-       "step": 1,
-       "end_gfx": null,
+       "gfx_base": "0x311",
+       "facing": true,
+       "step": 8,
+       "end_gfx": "0x319",
        "layer": "body",
        "line": 1001
       }
@@ -275,7 +275,7 @@
       {
        "table": "field1_0x14",
        "gfx_base": "0x3d0",
-       "facing": false,
+       "facing": true,
        "step": 8,
        "end_gfx": null,
        "layer": "body",
@@ -732,10 +732,10 @@
      "anims": [
       {
        "table": "field92_0x1c04",
-       "gfx_base": "0x289",
-       "facing": false,
-       "step": 1,
-       "end_gfx": null,
+       "gfx_base": "0x281",
+       "facing": true,
+       "step": 8,
+       "end_gfx": "0x289",
        "layer": "body",
        "line": 595
       }
@@ -749,10 +749,10 @@
      "anims": [
       {
        "table": "field92_0x1c04",
-       "gfx_base": "0x289",
-       "facing": false,
-       "step": 1,
-       "end_gfx": null,
+       "gfx_base": "0x281",
+       "facing": true,
+       "step": 8,
+       "end_gfx": "0x289",
        "layer": "body",
        "line": 620
       }
@@ -784,7 +784,7 @@
       {
        "table": "field1_0x14",
        "gfx_base": "0x3d1",
-       "facing": false,
+       "facing": true,
        "step": 8,
        "end_gfx": null,
        "layer": "body",
@@ -1301,7 +1301,7 @@
       {
        "table": "field1_0x14",
        "gfx_base": "0x2f0",
-       "facing": false,
+       "facing": true,
        "step": 8,
        "end_gfx": null,
        "layer": "body",

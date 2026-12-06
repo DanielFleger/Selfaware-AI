@@ -91,3 +91,9 @@ Risks: shared walk/death tables (one source for many units); units with several 
   same state. worker_frames.py + gm1_frames.js lay the rider over the horse cell by cell. Checked by eye: melee composite (rider
   with sword on the horse, 8 directions); strip 89 % transparent (measured in the browser canvas). Open: rider while walking (shared
   move code), rider variants field111 / field117 not paired.
+- Checker batch 2 (C:\Users\danie\Documents\DD-Berichte\SAI\pruefer_2026-12-06_animationen_schub2.md, 5 red / 7 yellow / 5 grey),
+  fixed 21:1x: end picture never taken as base, facing carried by variables (spearman melee 0x281, archer wall 0x311 - checked, strip
+  rows keep one direction); knight rider pairing (red 3) solved by the composite; no invented animation speed (None, page says so);
+  page note names only the strips looked at and lists the states without formula per unit, plus running 0x81 and some deaths; state
+  names for SIT_DOWN / FIRE_WEAPON. Still open (yellow 6-10): running sheet 0x81, aim/fire via goto (archer, crossbow), most deaths,
+  pikeman decimal bases, DEATH_02 opposite facing.

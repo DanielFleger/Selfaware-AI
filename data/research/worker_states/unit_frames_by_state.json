@@ -458,7 +458,7 @@
    "kind": "table",
    "source": "UpdateCrusaderArcher @ 0055a800 line 408 (state US_FIRE_WEAPONUnk from line 402)",
    "title": "table field23_0xc74",
-   "head": "Shoot",
+   "head": "Shoot (spearmen: wait)",
    "gm1": "gm/body_archer.gm1",
    "pictures": [
     384,
@@ -1057,7 +1057,7 @@
    "kind": "table",
    "source": "UpdateCrusaderArcher @ 0055a800 line 659 (state US_SIT_DOWNUnk from line 640)",
    "title": "table field26_0xd18",
-   "head": "Sit down",
+   "head": "Sit (down, sitting, up)",
    "gm1": "gm/body_archer.gm1",
    "pictures": [
     704,
@@ -1161,7 +1161,7 @@
    "kind": "table",
    "source": "UpdateCrusaderArcher @ 0055a800 line 685 (state US_SIT_DOWNUnk from line 640)",
    "title": "table field27_0xd40",
-   "head": "Sit down",
+   "head": "Sit (down, sitting, up)",
    "gm1": "gm/body_archer.gm1",
    "pictures": [
     715,
@@ -1276,7 +1276,7 @@
    "kind": "table",
    "source": "UpdateCrusaderArcher @ 0055a800 line 695 (state US_SIT_DOWNUnk from line 640)",
    "title": "table field28_0xd7c",
-   "head": "Sit down",
+   "head": "Sit (down, sitting, up)",
    "gm1": "gm/body_archer.gm1",
    "pictures": [
     715
@@ -1702,7 +1702,7 @@
    "kind": "table",
    "source": "UpdateCrusaderArcher @ 0055a800 line 705 (state US_SIT_DOWNUnk from line 640)",
    "title": "table ANIM_Archer_CrusaderAndArabian1",
-   "head": "Sit down",
+   "head": "Sit (down, sitting, up)",
    "gm1": "gm/body_archer.gm1",
    "pictures": [
     704,
@@ -2531,12 +2531,12 @@
    "head": "Hit a wall or building",
    "gm1": "gm/body_archer.gm1",
    "pictures": [
-    793,
-    794,
-    795,
-    796,
-    797,
-    798
+    792,
+    800,
+    808,
+    816,
+    824,
+    832
    ],
    "frames": [
     1,
@@ -2583,16 +2583,72 @@
    ],
    "ticks_per_step": 4,
    "ticks_note": "one table step every animationSpeed + 1 = 4 ticks (animationSpeed 3)",
-   "formula": "gfxNumber = 0x319 + frame, frame from field31_0xf84",
-   "facings": 1,
+   "formula": "gfxNumber = 0x311 + facing + frame * 8, frame from field31_0xf84",
+   "facings": 8,
    "facing_rows": [
     [
+     792,
+     800,
+     808,
+     816,
+     824,
+     832
+    ],
+    [
      793,
+     801,
+     809,
+     817,
+     825,
+     833
+    ],
+    [
      794,
+     802,
+     810,
+     818,
+     826,
+     834
+    ],
+    [
      795,
+     803,
+     811,
+     819,
+     827,
+     835
+    ],
+    [
      796,
+     804,
+     812,
+     820,
+     828,
+     836
+    ],
+    [
      797,
-     798
+     805,
+     813,
+     821,
+     829,
+     837
+    ],
+    [
+     798,
+     806,
+     814,
+     822,
+     830,
+     838
+    ],
+    [
+     799,
+     807,
+     815,
+     823,
+     831,
+     839
     ]
    ],
    "strip": "unit_frames/ut_e_archer/us_melee_attack_wall_field31_0xf84.png",
@@ -2900,8 +2956,8 @@
    ],
    "ticks_per_step": 2,
    "ticks_note": "one table step every animationSpeed + 1 = 2 ticks (animationSpeed 1)",
-   "formula": "gfxNumber = 0x3d0 + frame * 8, frame from field1_0x14",
-   "facings": 1,
+   "formula": "gfxNumber = 0x3d0 + facing + frame * 8, frame from field1_0x14",
+   "facings": 8,
    "facing_rows": [
     [
      983,
@@ -2912,6 +2968,76 @@
      1023,
      1031,
      1039
+    ],
+    [
+     984,
+     992,
+     1000,
+     1008,
+     1016,
+     1024,
+     1032,
+     1040
+    ],
+    [
+     985,
+     993,
+     1001,
+     1009,
+     1017,
+     1025,
+     1033,
+     1041
+    ],
+    [
+     986,
+     994,
+     1002,
+     1010,
+     1018,
+     1026,
+     1034,
+     1042
+    ],
+    [
+     987,
+     995,
+     1003,
+     1011,
+     1019,
+     1027,
+     1035,
+     1043
+    ],
+    [
+     988,
+     996,
+     1004,
+     1012,
+     1020,
+     1028,
+     1036,
+     1044
+    ],
+    [
+     989,
+     997,
+     1005,
+     1013,
+     1021,
+     1029,
+     1037,
+     1045
+    ],
+    [
+     990,
+     998,
+     1006,
+     1014,
+     1022,
+     1030,
+     1038,
+     1046
     ]
    ],
    "strip": "unit_frames/ut_e_archer/us_death_02_field1_0x14.png",
@@ -4376,7 +4502,7 @@
    "kind": "table",
    "source": "UpdateCrossbowman @ 0055c7b0 line 339 (state US_FIRE_WEAPONUnk from line 334)",
    "title": "table field63_0x15e4",
-   "head": "Shoot",
+   "head": "Shoot (spearmen: wait)",
    "gm1": "gm/body_crossbowman.gm1",
    "pictures": [
     256,
@@ -6466,8 +6592,8 @@
      1
     ]
    ],
-   "ticks_per_step": 1,
-   "ticks_note": "one table step every animationSpeed + 1 = 1 ticks (animationSpeed 0)",
+   "ticks_per_step": null,
+   "ticks_note": "this state sets no animationSpeed - the value of the previous state stays (checker 06.12.2026); speed not shown",
    "formula": "gfxNumber = 0x411 + facing + frame * 8, frame from field93_0x1c28",
    "facings": 8,
    "facing_rows": [
@@ -7043,18 +7169,18 @@
    "head": "Melee attack",
    "gm1": "gm/body_spearman.gm1",
    "pictures": [
-    649,
-    650,
-    651,
-    652,
-    653,
-    654,
-    655,
+    648,
     656,
-    657,
-    658,
-    659,
-    660
+    664,
+    672,
+    680,
+    688,
+    696,
+    704,
+    712,
+    720,
+    728,
+    736
    ],
    "frames": [
     1,
@@ -7107,22 +7233,120 @@
    ],
    "ticks_per_step": 4,
    "ticks_note": "one table step every animationSpeed + 1 = 4 ticks (animationSpeed 3)",
-   "formula": "gfxNumber = 0x289 + frame, frame from field92_0x1c04",
-   "facings": 1,
+   "formula": "gfxNumber = 0x281 + facing + frame * 8, frame from field92_0x1c04",
+   "facings": 8,
    "facing_rows": [
     [
-     649,
-     650,
-     651,
-     652,
-     653,
-     654,
-     655,
+     648,
      656,
+     664,
+     672,
+     680,
+     688,
+     696,
+     704,
+     712,
+     720,
+     728,
+     736
+    ],
+    [
+     649,
      657,
+     665,
+     673,
+     681,
+     689,
+     697,
+     705,
+     713,
+     721,
+     729,
+     737
+    ],
+    [
+     650,
      658,
+     666,
+     674,
+     682,
+     690,
+     698,
+     706,
+     714,
+     722,
+     730,
+     738
+    ],
+    [
+     651,
      659,
-     660
+     667,
+     675,
+     683,
+     691,
+     699,
+     707,
+     715,
+     723,
+     731,
+     739
+    ],
+    [
+     652,
+     660,
+     668,
+     676,
+     684,
+     692,
+     700,
+     708,
+     716,
+     724,
+     732,
+     740
+    ],
+    [
+     653,
+     661,
+     669,
+     677,
+     685,
+     693,
+     701,
+     709,
+     717,
+     725,
+     733,
+     741
+    ],
+    [
+     654,
+     662,
+     670,
+     678,
+     686,
+     694,
+     702,
+     710,
+     718,
+     726,
+     734,
+     742
+    ],
+    [
+     655,
+     663,
+     671,
+     679,
+     687,
+     695,
+     703,
+     711,
+     719,
+     727,
+     735,
+     743
     ]
    ],
    "strip": "unit_frames/ut_e_spear/us_melee_attack_field92_0x1c04.png",
@@ -7142,18 +7366,18 @@
    "head": "Hit a wall or building",
    "gm1": "gm/body_spearman.gm1",
    "pictures": [
-    649,
-    650,
-    651,
-    652,
-    653,
-    654,
-    655,
+    648,
     656,
-    657,
-    658,
-    659,
-    660
+    664,
+    672,
+    680,
+    688,
+    696,
+    704,
+    712,
+    720,
+    728,
+    736
    ],
    "frames": [
     1,
@@ -7206,22 +7430,120 @@
    ],
    "ticks_per_step": 4,
    "ticks_note": "one table step every animationSpeed + 1 = 4 ticks (animationSpeed 3)",
-   "formula": "gfxNumber = 0x289 + frame, frame from field92_0x1c04",
-   "facings": 1,
+   "formula": "gfxNumber = 0x281 + facing + frame * 8, frame from field92_0x1c04",
+   "facings": 8,
    "facing_rows": [
     [
-     649,
-     650,
-     651,
-     652,
-     653,
-     654,
-     655,
+     648,
      656,
+     664,
+     672,
+     680,
+     688,
+     696,
+     704,
+     712,
+     720,
+     728,
+     736
+    ],
+    [
+     649,
      657,
+     665,
+     673,
+     681,
+     689,
+     697,
+     705,
+     713,
+     721,
+     729,
+     737
+    ],
+    [
+     650,
      658,
+     666,
+     674,
+     682,
+     690,
+     698,
+     706,
+     714,
+     722,
+     730,
+     738
+    ],
+    [
+     651,
      659,
-     660
+     667,
+     675,
+     683,
+     691,
+     699,
+     707,
+     715,
+     723,
+     731,
+     739
+    ],
+    [
+     652,
+     660,
+     668,
+     676,
+     684,
+     692,
+     700,
+     708,
+     716,
+     724,
+     732,
+     740
+    ],
+    [
+     653,
+     661,
+     669,
+     677,
+     685,
+     693,
+     701,
+     709,
+     717,
+     725,
+     733,
+     741
+    ],
+    [
+     654,
+     662,
+     670,
+     678,
+     686,
+     694,
+     702,
+     710,
+     718,
+     726,
+     734,
+     742
+    ],
+    [
+     655,
+     663,
+     671,
+     679,
+     687,
+     695,
+     703,
+     711,
+     719,
+     727,
+     735,
+     743
     ]
    ],
    "strip": "unit_frames/ut_e_spear/us_melee_attack_wall_field92_0x1c04.png",
@@ -7529,8 +7851,8 @@
    ],
    "ticks_per_step": 2,
    "ticks_note": "one table step every animationSpeed + 1 = 2 ticks (animationSpeed 1)",
-   "formula": "gfxNumber = 0x3d1 + frame * 8, frame from field1_0x14",
-   "facings": 1,
+   "formula": "gfxNumber = 0x3d1 + facing + frame * 8, frame from field1_0x14",
+   "facings": 8,
    "facing_rows": [
     [
      984,
@@ -7541,6 +7863,76 @@
      1024,
      1032,
      1040
+    ],
+    [
+     985,
+     993,
+     1001,
+     1009,
+     1017,
+     1025,
+     1033,
+     1041
+    ],
+    [
+     986,
+     994,
+     1002,
+     1010,
+     1018,
+     1026,
+     1034,
+     1042
+    ],
+    [
+     987,
+     995,
+     1003,
+     1011,
+     1019,
+     1027,
+     1035,
+     1043
+    ],
+    [
+     988,
+     996,
+     1004,
+     1012,
+     1020,
+     1028,
+     1036,
+     1044
+    ],
+    [
+     989,
+     997,
+     1005,
+     1013,
+     1021,
+     1029,
+     1037,
+     1045
+    ],
+    [
+     990,
+     998,
+     1006,
+     1014,
+     1022,
+     1030,
+     1038,
+     1046
+    ],
+    [
+     991,
+     999,
+     1007,
+     1015,
+     1023,
+     1031,
+     1039,
+     1047
     ]
    ],
    "strip": "unit_frames/ut_e_spear/us_death_02_field1_0x14.png",
@@ -11568,8 +11960,8 @@
    ],
    "ticks_per_step": 2,
    "ticks_note": "one table step every animationSpeed + 1 = 2 ticks (animationSpeed 1)",
-   "formula": "gfxNumber = 0x2f0 + frame * 8, frame from field1_0x14",
-   "facings": 1,
+   "formula": "gfxNumber = 0x2f0 + facing + frame * 8, frame from field1_0x14",
+   "facings": 8,
    "facing_rows": [
     [
      759,
@@ -11580,6 +11972,76 @@
      799,
      807,
      815
+    ],
+    [
+     760,
+     768,
+     776,
+     784,
+     792,
+     800,
+     808,
+     816
+    ],
+    [
+     761,
+     769,
+     777,
+     785,
+     793,
+     801,
+     809,
+     817
+    ],
+    [
+     762,
+     770,
+     778,
+     786,
+     794,
+     802,
+     810,
+     818
+    ],
+    [
+     763,
+     771,
+     779,
+     787,
+     795,
+     803,
+     811,
+     819
+    ],
+    [
+     764,
+     772,
+     780,
+     788,
+     796,
+     804,
+     812,
+     820
+    ],
+    [
+     765,
+     773,
+     781,
+     789,
+     797,
+     805,
+     813,
+     821
+    ],
+    [
+     766,
+     774,
+     782,
+     790,
+     798,
+     806,
+     814,
+     822
     ]
    ],
    "strip": "unit_frames/ut_e_mace/us_death_02_field1_0x14.png",

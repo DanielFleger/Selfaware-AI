@@ -172,7 +172,7 @@ def build(worker, w, tables, speeds, game, toolkit, strip_dir):
                 table_values=seqs_raw,
                 ticks_per_step=a["building_steps"]
                 if "building_steps" in a
-                else a["anim_speed"] + 1,
+                else (a["anim_speed"] + 1 if a.get("anim_speed") is not None else None),
                 ticks_note=(
                     "building animation: one table step every %d building updates (%s); one building update per game tick (processGameTick -> "
                     "updateBuildings, decompiled_tick.c:2-195, 325)"
@@ -183,8 +183,9 @@ def build(worker, w, tables, speeds, game, toolkit, strip_dir):
                     )
                 )
                 if "building_steps" in a
-                else "one table step every animationSpeed + 1 = %d ticks (animationSpeed %d)"
-                % (a["anim_speed"] + 1, a["anim_speed"]),
+                else ("one table step every animationSpeed + 1 = %d ticks (animationSpeed %d)" % (a["anim_speed"] + 1, a["anim_speed"])
+                      if a.get("anim_speed") is not None else
+                      "this state sets no animationSpeed - the value of the previous state stays (checker 06.12.2026); speed not shown"),
                 formula="gfxNumber = %s%s + frame%s, frame from %s"
                 % (
                     a["gfx_base"],
