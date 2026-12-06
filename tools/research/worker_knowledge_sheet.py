@@ -1596,6 +1596,27 @@ def main(out, stamp):
     if os.path.exists(co_path):
         points.append({"titel": "2. Building types only in the code", "hint": "code_only_types.json (tools/research/code_only_types.py)",
                        "html": code_only_html(json.load(io.open(co_path, encoding="utf-8"))), "rat": ""})
+    # the editor's ruin buttons, so the ruins group of the bottom bar has somewhere to jump (Daniel 06.12.2026 18:20)
+    from wiki_nav import ruin_buttons
+    ruins = ruin_buttons(os.path.join("docs", "research", "shc_wiki", "ui"))
+    if ruins:
+        rows = "".join(
+            "<h4 id='ruin-%s'>%s</h4><div class='dirs bld'><img src='%s/%s' alt=''></div>%s" % (
+                # all 13 carry the same game name, so the button number tells them apart
+                r["n"], ui("%s %s" % (r["gn"]["en"], r["n"]), "%s %s" % (r["gn"]["de"], r["n"])) if r["gn"] and r["gn"]["en"]
+                else ui("Ruin %s" % r["n"], "Ruine %s" % r["n"]),
+                UI, esc(r["png"]), src("editor button M_MAPPER_RUINS%s = %s (types.json), menu record %s, picture %s"
+                                       % (r["n"], r["mapper"], r["record"], r["src"])))
+            for r in ruins)
+        points.append({"titel": "2. Ruins (map editor)", "hint": "nav_assets.json (tools/research/wiki_nav.py ruin_buttons)",
+                       "html": "<p>%s</p>%s" % (ui(
+                           "The 13 ruins of the map editor's build menu. What they are in the game (building, decoration, with or "
+                           "without health) is open: no function in the code export names M_MAPPER_RUINS1-13 (searched 06.12.2026). "
+                           "Not the same as the tower ruins (see building types only in the code) or the rubble on the ground.",
+                           "Die 13 Ruinen aus dem Baumenü des Karteneditors. Was sie im Spiel sind (Gebäude, Schmuck, mit oder ohne "
+                           "Lebenspunkte), ist offen: keine Funktion im Code-Export nennt M_MAPPER_RUINS1-13 (gesucht am 06.12.2026). "
+                           "Nicht dasselbe wie die Turmruinen (siehe Gebäudetypen nur im Code) oder der Schutt auf dem Boden."), rows),
+                       "rat": ""})
     points += unit_pts
     for name, w in st["workers"].items():
         if name in used:

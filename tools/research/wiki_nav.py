@@ -60,6 +60,25 @@ def english(item):
     return raw.replace("_", " ").title()
 
 
+def ruin_buttons(ui_root):
+    """The 13 ruin buttons of the editor menu (group of UC_BLD_RUINS1..13) with picture and game name, for the ruins section."""
+    assets = json.load(io.open(os.path.join(ui_root, "nav_assets.json"), encoding="utf-8"))
+    tx = json.load(io.open(os.path.join("data", "research", "shc_wiki", "texts.json"), encoding="utf-8"))
+    texts = {k: cr_tex(tx[k], tx["text_start_byte"]) for k in ("en", "de")}
+    texts["lookup"] = json.load(
+        io.open(os.path.join("data", "research", "shc_wiki", "text_message_lookup.json"), encoding="utf-8")
+    )["rows"]
+    out = []
+    for items in assets["groups"].values():
+        for i in items:
+            label = i["position"].get("uc_label") or ""
+            if label.startswith("UC_BLD_RUINS") and i.get("png"):
+                out.append({"n": label[len("UC_BLD_RUINS"):], "mapper": i.get("mapper"), "png": i["png"]["normal"],
+                            "gn": game_name(i, texts), "src": "%s #%s" % (i["picture"]["gm1"], i["picture"]["index"]),
+                            "record": i.get("menu_record")})
+    return sorted(out, key=lambda r: int(r["n"]))
+
+
 def reachable(assets):
     """Groups reachable from the 9 tabs (and their sub menus), in tab order."""
     seen, order = set(), []
@@ -104,12 +123,24 @@ def nav_html(ui_root, page_sections):
                 "open": t.get("opens_group"),
             }
         )
+    # units and ruins have no building page: their buttons jump to the unit entry (#unit-<type>, unit_sections.py) or to the ruins
+    # section (ruins_html below) - Daniel 06.12.2026 18:20: "kann ich nicht auf die einheiten klicken ... gleiches mit den ruinen"
+    shc = os.path.join("data", "research", "shc_wiki")
+    unit_anchor = {}
+    if os.path.exists(os.path.join(shc, "recruit_tables.json")) and os.path.exists(os.path.join(shc, "units.json")):
+        btn = json.load(io.open(os.path.join(shc, "recruit_tables.json"), encoding="utf-8"))["editor_button_to_type"]
+        us = json.load(io.open(os.path.join(shc, "units.json"), encoding="utf-8"))["units"]
+        code_type = {u["code_name"]: u["type"] for u in (us if isinstance(us, list) else us.values())}
+        unit_anchor = {b: "#unit-%d" % code_type[c] for b, c in btn.items() if c in code_type}
     for g in reachable(assets):
         items = []
         for i in assets["groups"][str(g)]:
             if not i.get("png") or i["position"].get("x") in (None, -1):
                 continue
             target = pages.get(i.get("mapper_name", ""))
+            label = i["position"].get("uc_label") or ""
+            extra = unit_anchor.get(i.get("mapper_name", "")) or ("#ruin-%s" % label[len("UC_BLD_RUINS"):]
+                                                                   if label.startswith("UC_BLD_RUINS") else "")
             items.append(
                 {
                     "x": i["position"]["x"],
@@ -121,7 +152,7 @@ def nav_html(ui_root, page_sections):
                     "gn": game_name(i, texts),
                     "code": "%s %s" % (i.get("mapper_name", ""), i["position"].get("uc_label", "")),
                     "src": "%s #%s" % (i["picture"]["gm1"], i["picture"]["index"]),
-                    "href": ("#" + page_sections[target]) if target in page_sections else "",
+                    "href": ("#" + page_sections[target]) if target in page_sections else extra,
                 }
             )
         data["groups"][str(g)] = items
