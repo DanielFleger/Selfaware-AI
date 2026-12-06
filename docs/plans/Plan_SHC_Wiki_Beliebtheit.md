@@ -108,6 +108,9 @@ only what ucp3.log shows loaded).
   30, cathedral_bonus 45 | fear_factor.popularity_table -175 -125 -75 -50 -25 0 50 100 125 150 175 (levels -5..+5), productivity
   180 .. 60, combat_bonus 80 .. 140, coverage 4, resting_factor 2 | population.gathering_rate_skirmish -40 -20 -10 -8 -6 -5 -4 -3
   -2 -1 | 5 8 12 16 20 24 28 32 36 40 40.
+  Loaded? ucp3.log of the last Liga start (30.11.2026 20:10): "loading extension: rebalancer version: 1.1.3" (line 1123),
+  "enabling extension" (line 1180), balance file liga_ai.json (ucp-config section, line 674); but "Beer flagon cap editing is only
+  available for SHC Extreme!" (line 1181) - flagon_cap 400 does NOT apply in the Liga game.
 - Timed effects come from scenario events: processSingleplayerEvents 004c31a0 (and the editor's event dialog 004c1770) set
   someCount48 = 24 weeks (case 0xb, line 1158), 49 = 12 (case 0x11, 1405), 50 = 16 (case 0x12, 1466), 52 = 12 (case 0x15, 1684),
   53 = 48 (case 0x16, 1700), 51 = 8 (case 0x1e, 1862) - event names: not read yet.
