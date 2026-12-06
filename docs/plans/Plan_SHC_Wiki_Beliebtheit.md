@@ -82,6 +82,12 @@ only what ucp3.log shows loaded).
   runs - which events set them: not read yet (P1 follow-up: find the writers).
 - Largest negative part -> someCount40 (codes: 1 food, 2 crowding, 4 tax, 5 fair, 6 religion, 7 ale, 8 fear; lines 99-268, 356).
 - Speech "popularity falling / rising" when it moved 500 past the last announced value, population > 3 (lines 363-393).
+- Calendar: processSingleTimeTick 0045ca20 lines 123-125 - gameTicksLoadBalancer 0..199, a week starts at 0 (line 138 ->
+  updateDateAndTime 00456670 lines 30-33): 1 week = 200 game ticks; 4 weeks = 1 month (lines 34-38), 12 months = 1 year (39-43);
+  a day = 50 ticks (lines 13-24). So popularity moves every 200 ticks.
+- Timed effects come from scenario events: processSingleplayerEvents 004c31a0 (and the editor's event dialog 004c1770) set
+  someCount48 = 24 weeks (case 0xb, line 1158), 49 = 12 (case 0x11, 1405), 50 = 16 (case 0x12, 1466), 52 = 12 (case 0x15, 1684),
+  53 = 48 (case 0x16, 1700), 51 = 8 (case 0x1e, 1862) - event names: not read yet.
 
 ## Measurement and risks
 
