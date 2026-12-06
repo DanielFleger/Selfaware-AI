@@ -37,6 +37,93 @@ LIGA_ONLY = [("buildingDamage", "damage to buildings (rebalancer key)", "Schaden
              ("powerLevel", "strength for triggers like the dog cage (rebalancer key)", "Stärke für Auslöser wie den Hundezwinger (rebalancer-Schlüssel)")]
 
 
+_WARN_EN = "at most every 30 seconds of real time"  # time: UpdateAssassin @ 005744d0 line 625, 30000 < timeGetTime() difference in ms
+_WARN_DE = "höchstens alle 30 Sekunden echter Zeit"  # time: UpdateAssassin @ 005744d0 line 625, 30000 < timeGetTime() difference in ms
+_DIG = ("digs and fills moats: each full dig animation adds 1 to the tile's progress, at 4 the tile is dug out (height 0, moat "
+        "bit 0x40000000); filling takes 1 off per animation, at 0 the tile is land again (height 8). It stops when another unit "
+        "stands on the tile. How long one dig animation takes was not read. Team-Liga: the fix o_fix_moat_digging_unit_disappearing "
+        "is loaded (ucp3.log 30.11.2026; what it changes was not read)",
+        "hebt Gräben aus und schüttet sie zu: jeder volle Grab-Durchgang zählt 1 auf den Fortschritt des Felds, bei 4 ist das Feld "
+        "ausgehoben (Höhe 0, Graben-Bit 0x40000000); Zuschütten nimmt je Durchgang 1 weg, bei 0 ist das Feld wieder Land (Höhe 8). "
+        "Steht eine andere Einheit auf dem Feld, bricht sie ab. Wie lange ein Grab-Durchgang dauert, ist nicht gelesen. Team-Liga: "
+        "der Fix o_fix_moat_digging_unit_disappearing ist geladen (ucp3.log 30.11.2026; was er ändert, ist nicht gelesen)")
+_SRC_DIG = ("advanceMoatDigProgress @ 00500500 lines 13-27, removeMoat @ 005113f0 lines 12-32, called from %s; only these 6 update "
+            "functions call them (checker: byte scan of the exe)")
+_PITCH_ORDER = ("lights pitch ditches on the player's order: the group order to light pitch goes only to Archers and Arabian bows "
+                "of the group (whether a brazier is needed for it was not read). The game's own lighting: in a skirmish only an "
+                "AI's Arabian bow that stands near a brazier and whose target stands on the pitch ditch (base game); the "
+                "automatic search for the nearest archer within about 50 tiles runs only outside skirmish, multiplayer, editor "
+                "and Siege That",
+                "zündet auf Befehl des Spielers Pechgräben an: der Gruppenbefehl, Pech anzuzünden, geht nur an Bogenschützen und "
+                "arabische Bogenschützen der Gruppe (ob dafür eine Kohlenpfanne nötig ist, ist nicht gelesen). Von selbst zündet "
+                "im Gefecht nur ein arabischer Bogenschütze einer KI, der nahe an einer Kohlenpfanne steht und dessen Ziel auf dem "
+                "Pechgraben steht (Grundspiel); die automatische Suche nach dem nächsten Bogenschützen in etwa 50 Feldern läuft "
+                "nur außerhalb von Gefecht, Mehrspieler, Editor und Siege That")
+_SRC_PITCH = ("giveTribeAnInstruction @ 00527c80 lines 1479-1512; lightPitchIfNecessary @ 0051c1a0 lines 18-40 (called from "
+              "UpdateArabianArcher @ 00570400 line 399); giveLightPitchInstructionToUnitClosestToPitch @ 0051bf70, only via "
+              "aiControlNonSkirmishUnitMovement @ 00520f70 lines 18-23")
+_PITCH_LIGA_EN = (" In the Team-Liga the fix ai_fix_crusader_archers_pitch is loaded (ucp3.log 30.11.2026), which by the checker "
+                  "lets AI Archers light pitch too (hook at 0x55bb79, not read by me).")
+_PITCH_LIGA_DE = (" In der Team-Liga ist der Fix ai_fix_crusader_archers_pitch geladen (ucp3.log 30.11.2026), der laut Prüfer auch "
+                  "KI-Bogenschützen anzünden lässt (Haken bei 0x55bb79, von mir nicht gelesen).")
+# special abilities per unit type (units stage D, read 06.12.2026; Daniel 06.12.2026 18:46 "Ja, weiter"): (en, de, source)
+SPECIALS = {
+    22: [_DIG + (_SRC_DIG % "UpdateCrusaderArcher @ 0055a800 lines 830, 901",),
+         (_PITCH_ORDER[0] + _PITCH_LIGA_EN, _PITCH_ORDER[1] + _PITCH_LIGA_DE, _SRC_PITCH)],
+    24: [_DIG + (_SRC_DIG % "UpdateSpearman @ 0055da50 lines 353, 430",)],
+    25: [_DIG + (_SRC_DIG % "UpdatePikeman @ 0055f110 line 411",)],
+    26: [_DIG + (_SRC_DIG % "UpdateMaceman @ 00560700 line 313",)],
+    30: [_DIG + (_SRC_DIG % "UpdateEngineer @ 00564250 line 476",)],
+    71: [_DIG + (_SRC_DIG % "UpdateSlave @ 00571c00 lines 278, 355",)],
+    70: [_PITCH_ORDER + (_SRC_PITCH,),
+         ("near a brazier it shoots a different missile kind: 0x5b instead of the normal arrow, 0x5d when lighting pitch "
+          "(the code gives these kinds no name; that they burn was not read)",
+          "nahe an einer Kohlenpfanne schießt er eine andere Geschossart: 0x5b statt des normalen Pfeils, 0x5d beim Pech-Anzünden "
+          "(der Code gibt diesen Arten keinen Namen; dass sie brennen, ist nicht gelesen)",
+          "UpdateArabianArcher @ 00570400 lines 389-402")],
+    73: [("climbs walls with a hook: throws it (three throw animations: height difference below 70, below 160, above), climbs "
+           "until it has done (height difference - 35) climbing steps, then walks on along the top. The owner of the wall hears a "
+           "warning (General_Warning18.wav) " + _WARN_EN + " - not when the climber is on his team; the wait is shared by all "
+           "assassins",
+           "klettert mit einem Haken auf Mauern: wirft ihn (drei Wurf-Animationen: Höhenunterschied unter 70, unter 160, darüber), "
+           "klettert, bis er (Höhenunterschied - 35) Kletterschritte gemacht hat, und läuft oben weiter. Der Besitzer der Mauer "
+           "hört " + _WARN_DE + " eine Warnung (General_Warning18.wav) - nicht, wenn der Kletterer in seinem Team ist; die "
+           "Wartezeit gilt für alle Meuchelmörder zusammen",
+           "UpdateAssassin @ 005744d0 lines 578-699, 623-632"),
+          ("stays hidden from enemy shooters: a shooter picks it on its own only when the assassin's nearest selectable enemy "
+           "(soldiers, lord, slaves ... - not workers or peasants; any of its enemies, in a team game also a third player) stands "
+           "within about 20 tiles of it. The game stores that distance only every 128 ticks; shooters who have seen it keep "
+           "shooting for up to about 300 ticks. Editor test (17.10.2026, install not noted): found up to 20 tiles by bowmen, 15 by "
+           "slingers, 10 by fire throwers. Attacking a building shows it on the screen and the minimap but not to the shooters "
+           "(measured); striking units: open. Melee fighters chase it like any unit, depending on their stance",
+           "bleibt für feindliche Schützen verdeckt: ein Schütze wählt ihn von sich aus nur, wenn der nächste wählbare Feind des "
+           "Meuchelmörders (Soldaten, Lord, Sklaven ... - nicht Arbeiter oder Bauern; jeder seiner Gegner, im Teamspiel auch ein "
+           "Dritter) in etwa 20 Feldern von ihm steht. Diesen Abstand speichert das Spiel nur alle 128 Takte; Schützen, die ihn "
+           "gesehen haben, schießen bis etwa 300 Takte weiter. Editor-Test (17.10.2026, Installation nicht notiert): gefunden bis "
+           "20 Felder von Bogenschützen, 15 von Schleuderschützen, 10 von Feuerwerfern. Ein Gebäudeangriff zeigt ihn auf dem "
+           "Bildschirm und der Minikarte, aber nicht den Schützen (gemessen); beim Zuschlagen auf Einheiten offen. Nahkämpfer "
+           "verfolgen ihn wie jede Einheit, je nach Haltung",
+           "Wissensregister L75, L76, L77, L91 and L81 (editor measurement, docs/research/Wissensregister.md line 258); "
+           "updateUnits @ 00579300 lines 380-383, acquireShootTarget @ 0054b0d0 lines 295-296")],
+    74: [("shoots while riding: on a walk it checks at every 101st call - if it is not already shooting - whether its nearest "
+          "enemy is closer than 432 fine units (54 tiles; Team-Liga 320 = 40 tiles) and it finds a target, then shoots without "
+          "stopping (tested in the game: it shoots while walking, the crossbowman does not)",
+          "schießt im Reiten: auf dem Weg prüft er bei jedem 101. Aufruf - wenn er nicht schon schießt -, ob sein nächster Feind "
+          "näher als 432 Feinmaß ist (54 Felder; Team-Liga 320 = 40 Felder) und er ein Ziel findet, und schießt dann ohne "
+          "anzuhalten (im Spiel getestet: er schießt im Laufen, der Armbrustschütze nicht)",
+          "UpdateHorseArcher @ 0057ab50 lines 156-169, HorseArcher_DoShooting @ 00575820; Liga: code_abgleich.json 0057af36 "
+          "(0x1b0 -> 0x140); Wissensregister S31")],
+    76: [("editor test against a standing assassin (17.10.2026, install not noted): finds it up to 10 tiles away; it died after "
+          "on average about 37 health per tick (12,500 health in 337 ticks, one run per distance). How fire spreads is part of "
+          "the damage that is not from units (next stage)",
+          "Editor-Test gegen einen stehenden Meuchelmörder (17.10.2026, Installation nicht notiert): findet ihn bis 10 Felder weit; "
+          "er starb nach im Schnitt etwa 37 Lebenspunkten je Takt (12.500 Lebenspunkte in 337 Takten, ein Lauf je Abstand). Wie "
+          "Feuer sich ausbreitet, gehört zum Schaden, der nicht von Einheiten kommt (nächste Stufe)",
+          "Wissensregister L81 (editor measurement, docs/research/Wissensregister.md line 258); 337 ticks by the checker from "
+          "daten/editor_messung_20261017_233353.jsonl")],
+}
+
+
 def points(liga_path, h):
     """h: helpers from worker_knowledge_sheet (ui, mv, esc, src, rtable, german, cr_en, UI)."""
     ui, mv, esc, src, rtable, german, cr_en, UI = (h[k] for k in ("ui", "mv", "esc", "src", "rtable", "german", "cr_en", "UI"))
@@ -117,7 +204,7 @@ def points(liga_path, h):
                "(beritten), 16 ohne Rennen; Stufe 2 = 24, Stufe 3 = 32 (laufmodell.py, "
                "data/research/lauf_messung_20261112_234314.jsonl / _234635.jsonl). Das Spiel läuft bei Grundgeschwindigkeit mit 40 "
                "Takten je Sekunde (siehe Einstellungen). In der Team-Liga lässt das Modul running-units Streitkolbenkämpfer, "
-               "Schleuderer, Sklaven und Speerträger rennen (ucp-config.yml), und manche Tempostufen sind anders (Balance-Schalter "
+               "Schleuderschützen, Sklaven und Lanzenträger rennen (ucp-config.yml), und manche Tempostufen sind anders (Balance-Schalter "
                "bei jeder Einheit)."),
             ui("The ground surcharges are worked out anew only at every 8th step of a unit - every 4th on a tile with a building or "
                "LogicLayer bits 0x10000500, every step while its counter unknownCountdown_0x402 runs - so a short patch of bad ground "
@@ -134,7 +221,7 @@ def points(liga_path, h):
                "LogicLayer bit 0x800000 skip the height rule and the group speed (lines 54, 152-154; meaning of the bit not read).",
                "Bergauf: die Steighöhe der Einheit folgt dem Boden in Stufen, jede Stufe nach oben erhöht die Tempostufe "
                "(Tabelle). Der Anlauf-Wert zählt je Schritt um eins herunter (updateUnits Zeilen 556-562); solange er nicht 0 ist, "
-               "rennt ein Ritter nicht (UpdateKnight @ 00562aa0 Zeilen 166-177; laut Prüfer auch Speerträger, von mir nicht "
+               "rennt ein Ritter nicht (UpdateKnight @ 00562aa0 Zeilen 166-177; laut Prüfer auch Lanzenträger, von mir nicht "
                "gelesen). Bergab kommt nichts dazu, aber 1-3 abwärts behält den vorigen Wert, und Aufschläge für Wasser oder "
                "Schlamm kommen obendrauf (Zeilen 107, 156-191). Felder mit LogicLayer-Bit 0x800000 überspringen die Höhenregel "
                "und das Gruppentempo (Zeilen 54, 152-154; Bedeutung des Bits nicht gelesen)."),
@@ -256,6 +343,8 @@ def points(liga_path, h):
                     "Balliste (Auftrag UIT_MAN_SIEGE_EQUIPMENT); mit einem Topf aus dem Pechkessel wird er zum Baumeister mit Pech "
                     "(eigener Editor-Knopf) - was er damit macht: auf dieser Seite noch nicht gelesen")
                     + src("UpdateCatapultBuilding @ 0041f3b0 line 95; editor button M_MAPPER_PEOPLE_ENGINEERS_POTS")])
+            for s_en, s_de, s_src in SPECIALS.get(t, []):
+                rows.append([ui("special ability", "Sonderfähigkeit"), ui(s_en, s_de) + src(s_src)])
             other = {NAMED_BY_REBALANCER.get(k, k): v for k, v in u["values"].items() if k not in {x[0] for x in LABELS}}
             rows.append([ui("further code tables (meaning not read; two named after the rebalancer)",
                             "weitere Code-Tabellen (Bedeutung nicht gelesen; zwei nach dem rebalancer benannt)"),

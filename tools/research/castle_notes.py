@@ -30,7 +30,7 @@ NOTES = {
     "Mercenary post": (
         "UpdateMercenaryPost @ 004113c0 (C:2-36): like the barracks, with 5 instead of 10 on someCount04; " + FLAG_EN + ". Recruiting is not "
         "part of this function.",
-        "UpdateMercenaryPost @ 004113c0 (C:2-36): wie die Kaserne, mit 5 statt 10 auf someCount04; " + FLAG_DE + ". Das Anwerben steht nicht in "
+        "UpdateMercenaryPost @ 004113c0 (C:2-36): wie die Unterkünfte, mit 5 statt 10 auf someCount04; " + FLAG_DE + ". Das Anwerben steht nicht in "
         "dieser Funktion."),
     "Manor house": ("UpdateKeepManorHouse @ 004178e0 (C:1444-1490). " + GOLD_EN, "UpdateKeepManorHouse @ 004178e0 (C:1444-1490). " + GOLD_DE),
     "Stone keep": ("UpdateKeepStoneKeep @ 004179b0 (C:1493-1541): sets displayOwnerFlag and field20_0x38 = 0x18 (what these draw here: not read). " + GOLD_EN,
@@ -49,7 +49,7 @@ NOTES = {
         "UpdateOutpostBuilding @ 00411540 (C:76-607), dieselbe Funktion für beide Außenposten: ein Einheiten-Erzeuger. Er hält eine Wache aus 6 "
         "oder 7 Bogenschützen (einmal zufällig; europäische, beim arabischen Außenposten arabische Bogenschützen) und erzeugt alle 1201 "
         "Durchläufe einen fehlenden neu (Zähler 0x4B0 unter 0, C:188-195). Aus der Tabelle field413_0xa04c (eine Zeile je Wellenart, gewählt aus den Bits des Außenpostens, 8 "
-        "Arten je Kultur) baut er Angriffstrupps aus Soldaten und Belagerungsgerät - jedes Gerät mit seinen Ingenieuren - und übergibt den "
+        "Arten je Kultur) baut er Angriffstrupps aus Soldaten und Belagerungsgerät - jedes Gerät mit seinen Baumeistern - und übergibt den "
         "Trupp der KI zum Angriff (aiRegisterTribeAndAssignTarget). Nur im Mehrspieler (nicht GM_SOLITARY, nicht GM_SKIRMISH_SINGLE_PLAYER) wartet er, solange die "
         "Nicht-Angriffszeit läuft. Sein Bild ist laut Code dasselbe wie bei den Unterkünften (#325) und beim Söldnerposten (#252). "
         "Anders als die Unterkünfte bekommt er keinen Exerzierplatz und keinen Vorplatz: placeBuilding @ 005162d0 schickt beide Außenposten in "
@@ -130,8 +130,8 @@ NOTES = {
         "FX_POT_FLARE_UP (field157). What starts state 6 is not in this function.",
         "UpdateOilSmelter @ 00415e80 (C:942-1285), ein Zustandsautomat: 0 -> 2 -> 3 anheizen (Tabelle field148 auf den Bildern ab 33, bis der auf "
         "31 gesetzte Zähler field66 abgelaufen ist - im 32. Durchlauf) -> 4 kochen (Tabelle field149; bei Schritt 28 kommt ein Öl in den Vorrat der Ölsiederei, resourcePitch) -> 5 abkühlen "
-        "(Tabelle field150, endet auch, wenn field66 wieder auf 31 hochgezählt ist) -> 1 bereit. Die Zustände 6-8 füllen den Topf eines Ingenieurs: 6 (field151) -> 7 (field152, FX_POT_OPEN bei "
-        "Schritt 10, FX_OIL_REFILL bei Schritt 13; am Ende ein Öl weniger, und der wartende Ingenieur - Einheitentyp UT_E_ENGINEER im Zustand 9 "
+        "(Tabelle field150, endet auch, wenn field66 wieder auf 31 hochgezählt ist) -> 1 bereit. Die Zustände 6-8 füllen den Topf eines Baumeisters: 6 (field151) -> 7 (field152, FX_POT_OPEN bei "
+        "Schritt 10, FX_OIL_REFILL bei Schritt 13; am Ende ein Öl weniger, und der wartende Baumeister - Einheitentyp UT_E_ENGINEER im Zustand 9 "
         "- bekommt resourceToDeposit 1) -> 8 (field153) -> 1. Eigene Bildspuren: das Feuer (field154 / field155 nach Vorrat), ein Bildplatz für den "
         "Vorrat: Tabelle field156, gezählt ab einem von 9 Startbildern (0x4d bis 0x75 in 5er-Schritten für 1 bis 8 Töpfe und für 9 oder mehr; C:1161-1259) und das Aufflammen mit FX_POT_FLARE_UP (field157). Was den Zustand 6 auslöst, steht nicht in dieser Funktion."),
 }

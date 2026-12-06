@@ -528,3 +528,19 @@ firethrower 11, catapult 57, treb 68, fbal 39, towerbal 68, mangonel 54; reduce_
   docs/plans/alt_20261104/Wissensregister.md. Ruins CORRECTED: buttons 248-260 -> building type 39 (BT_UNKNOWN1, table at
   0x4097C4), variant = button - 248, 0 health, no cost, pictures GM_TILE_RUINS. Plan correction: in acquireShootTarget the Liga has
   a second hook at 0054ba54 (ucp2-legacy u_fireballistafix, target choice, not range - by the checker, not read by me).
+- 06.12.2026 18:46 Daniel "Ja, weiter" -> stage D specials, rows "special ability" (unit_sections.py SPECIALS, 15 rows):
+  moat digging = exactly the 6 types calling advanceMoatDigProgress @ 00500500 (archer 22, spearman 24, pikeman 25, maceman 26,
+  engineer 30, slave 71; +1 per full dig animation, dug at 4; animation length not read); pitch lighting: the game picks Archer /
+  Arabian bow (0051bf70, about 50 tiles, free flight path, flag +0x37f not read), slinger / fire thrower / horse archer handle
+  UIT_LIGHT_PITCH; assassin hook climbing (005744d0 lines 578-699, warning at most every 30 s by timeGetTime) and hiding (Wissensregister
+  L75-L77, L81); horse archer shoots while riding (0057ab50 lines 156-169, S31); fire thrower editor values (L81). Fire spread -> stage E.
+  Name fixes against cr.tex: Speerträger -> Lanzenträger (also 3 older healer texts in de.json), Schleuderer -> Schleuderschütze.
+- Checker specials (C:\Users\danie\Documents\DD-Berichte\SAI\pruefer_2026-12-06_sonderfaehigkeiten.md, 4 red / 7 yellow / 2 grey),
+  checked myself and fixed 19:1x: automatic pitch search 0051bf70 runs only outside skirmish/multiplayer/editor/Siege That
+  (00520f70 lines 18-23); in a skirmish only an AI's Arabian bow near a brazier lights pitch (lightPitchIfNecessary 0051c1a0, from
+  UpdateArabianArcher line 399); the player's order goes only to Archers / Arabian bows (00527c80 lines 1479-1512) - slinger, fire
+  thrower, horse archer rows removed; Liga: ai_fix_crusader_archers_pitch and o_fix_moat_digging_unit_disappearing loaded (ucp3.log
+  30.11.); horse archer check 0x1b0 -> Liga 0x140 (40 tiles); diggers also fill moats (removeMoat 005113f0); assassin hiding counts
+  the assassin's nearest selectable enemy, striking units: open; missile kind 0x5b/0x5d near a brazier (no name in the code).
+  Old German names fixed in de.json / castle_notes.py: Ingenieur -> Baumeister, Ingenieursgilde -> Baumeistergilde,
+  Tunnelgräbergilde -> Tunnelbauergilde, Kaserne -> Unterkünfte, Lager -> Vorratslager (cr.tex).
