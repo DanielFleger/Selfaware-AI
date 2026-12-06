@@ -100,6 +100,14 @@ only what ucp3.log shows loaded).
   So in skirmish from the reset value 2000: at 50-54 % a peasant every 200 ticks, at 95-100 % every 50; below 50 % one leaves
   after 2000 / |increment| ticks (0-4 %: 250, 45-49 %: 2000). Team-Liga: the rebalancer key population_gathering_rate_array /
   _map probably replaces these tables - P7 reads liga_ai.json and the rebalancer code.
+- Team-Liga raw values, read 06.12.2026 21:4x from ucp/plugins/Mod-KI-Team-Liga-2.0.2/resources/balance/liga_ai.json (how the
+  rebalancer applies them - index meaning, thresholds x multipliers - is read in P2-P5, not assumed):
+  taxation.popularity 225 125 25 -25 -75 -125 -200 -275 -375 -500 -750 -1000; taxation.gold 1.50 0.50 0.00 0.25 0.50 0.70 1.00
+  1.30 1.65 2.00 2.75 4.00 | food.ration_bonuses -250 -125 125 250, variety_bonuses 25 75 125 | beer.thresholds 20 40 80 100,
+  multipliers 3 2 2 1, flagons_per_beer 120, flagon_cap 400 | religion.thresholds 20 56 61 92, multipliers 2 2 3 4, church_bonus
+  30, cathedral_bonus 45 | fear_factor.popularity_table -175 -125 -75 -50 -25 0 50 100 125 150 175 (levels -5..+5), productivity
+  180 .. 60, combat_bonus 80 .. 140, coverage 4, resting_factor 2 | population.gathering_rate_skirmish -40 -20 -10 -8 -6 -5 -4 -3
+  -2 -1 | 5 8 12 16 20 24 28 32 36 40 40.
 - Timed effects come from scenario events: processSingleplayerEvents 004c31a0 (and the editor's event dialog 004c1770) set
   someCount48 = 24 weeks (case 0xb, line 1158), 49 = 12 (case 0x11, 1405), 50 = 16 (case 0x12, 1466), 52 = 12 (case 0x15, 1684),
   53 = 48 (case 0x16, 1700), 51 = 8 (case 0x1e, 1862) - event names: not read yet.
