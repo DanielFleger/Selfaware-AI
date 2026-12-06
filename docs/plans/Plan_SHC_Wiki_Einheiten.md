@@ -154,3 +154,9 @@ Risks: shared walk/death tables (one source for many units); units with several 
   table pattern for any table name; 9 unused own entries removed (4 siege stand-hold sentences from the earlier generic pass).
   Strips: 17 + 1 stale moved to docs/research/unit_frames/_alt_20261206/. Browser 22:0x: 338 strips load, 0 errors; eye: catapult
   load / fire, trebuchet fire, mangonel fire, tunneler wait and other deaths, engineer 0x1f5 / 0x2bd / 0x275.
+- Siege tower outlines (Daniel 06.12.2026 23:54 "Ja, Umrisse bauen"), try 1 at 23:56 - NOT on the page: tools/research/tower_outline.py
+  (untracked, own TGX reader, grey shape with dark edge) draws wrong shapes (line diamonds), output moved to
+  docs/research/unit_frames/_alt_20261206/ut_s_tower_umriss_versuch1/. Measured: header ok (89 pictures, 250 x 250, type 2, the
+  last offset + size ends exactly at the file length 269928); every picture's data starts with many single 0x80 tokens. Next:
+  decode a picture of a working unit (catapult) with the same reader and compare with the AI-Toolkit's gm1.js output to learn
+  the real token rules for type 2, then rerun on the tower.
