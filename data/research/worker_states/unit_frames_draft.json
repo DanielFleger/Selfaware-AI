@@ -2164,6 +2164,1721 @@
     }
    ],
    "top_gm1": "gm/body_knight_top.gm1"
+  },
+  "70": {
+   "unit_type": 70,
+   "code_name": "UT_A_ARCHER",
+   "sprite_id": 190,
+   "gm1": "gm/body_arab_shortbow.gm1",
+   "function": "UpdateArabianArcher @ 00570400",
+   "states": [
+    {
+     "state": "US_RELOAD_WEAPONUnk",
+     "also": [],
+     "line": 200,
+     "anims": [
+      {
+       "table": "fixme_integerArrayArabianArcher1",
+       "gfx_base": "0x299",
+       "facing": true,
+       "step": 8,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 204,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 2,
+     "walk_offset": null
+    },
+    {
+     "state": "US_AIM_WEAPONUnk",
+     "also": [],
+     "line": 229,
+     "anims": [
+      {
+       "table": "fixme_integerArrayArabianArcher2",
+       "gfx_base": "0x1d9",
+       "facing": true,
+       "step": 8,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 260,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 2,
+     "walk_offset": null
+    },
+    {
+     "state": "US_FIRE_WEAPONUnk",
+     "also": [],
+     "line": 309,
+     "anims": [
+      {
+       "table": "fixme_integerArrayArabianArcher3",
+       "gfx_base": "0x119",
+       "facing": true,
+       "step": 8,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 312,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 2,
+     "walk_offset": null
+    },
+    {
+     "state": "US_LOOK_AROUNDUnk",
+     "also": [],
+     "line": 444,
+     "anims": [
+      {
+       "table": "fixme_integerArrayArabianArcher5",
+       "gfx_base": "0x36c",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 459,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 2,
+     "walk_offset": null
+    },
+    {
+     "state": "US_SIT_DOWNUnk",
+     "also": [],
+     "line": 503,
+     "anims": [
+      {
+       "table": "ANIM_ArabianArcher_Idle_SitDown",
+       "gfx_base": "0x360",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 523,
+       "aim_height": null
+      },
+      {
+       "table": "ANIM_ArabianArcher_Idle1",
+       "gfx_base": "0x360",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 553,
+       "aim_height": null
+      },
+      {
+       "table": "ANIM_ArabianArcher_Idle2",
+       "gfx_base": "0x360",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 561,
+       "aim_height": null
+      },
+      {
+       "table": "ANIM_ArabianArcher_Idle3",
+       "gfx_base": "0x360",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 567,
+       "aim_height": null
+      },
+      {
+       "table": "ANIM_ArabianArcher_Idle4",
+       "gfx_base": "0x360",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 573,
+       "aim_height": null
+      },
+      {
+       "table": "ANIM_Archer_CrusaderAndArabian1",
+       "gfx_base": "0x360",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 587,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 2,
+     "walk_offset": "1"
+    },
+    {
+     "state": "US_MELEE_ATTACK",
+     "also": [],
+     "line": 677,
+     "anims": [
+      {
+       "table": "ANIM_ArabianArcher_Melee",
+       "gfx_base": "0xf9",
+       "facing": true,
+       "step": 8,
+       "end_gfx": "0x101",
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 687,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 2,
+     "walk_offset": null
+    },
+    {
+     "state": "US_MELEE_ATTACK_WALL",
+     "also": [],
+     "line": 706,
+     "anims": [
+      {
+       "table": "ANIM_ArabianArcher_Melee",
+       "gfx_base": "0xf9",
+       "facing": true,
+       "step": 8,
+       "end_gfx": "0x101",
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 713,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 3,
+     "walk_offset": null
+    },
+    {
+     "state": "US_DEATH_01",
+     "also": [],
+     "line": 865,
+     "anims": [
+      {
+       "table": "ANIM_Frames_UnitDeath",
+       "gfx_base": "0x378",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 869,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 2,
+     "walk_offset": null
+    },
+    {
+     "state": "US_DEATH_03",
+     "also": [],
+     "line": 881,
+     "anims": [
+      {
+       "table": "ANIM_Frames_UnitDeath",
+       "gfx_base": "0x3a8",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 885,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 2,
+     "walk_offset": null
+    },
+    {
+     "state": "US_STONE_DEATH_03",
+     "also": [
+      "US_STONE_DEATH_01",
+      "US_STONE_DEATH_02"
+     ],
+     "line": 899,
+     "anims": [
+      {
+       "table": "ANIM_Frames_UnitDeath",
+       "gfx_base": "0x390",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 903,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 2,
+     "walk_offset": null
+    }
+   ],
+   "top_gm1": null,
+   "climb_note": [
+    "UpdateArabianArcher has the ladder case 0x68 (line 642, sheet offset 0x379), but DAT_UNIT_CLIMB is 0: the path finder gives it no ladder (unitCanClimb, setUnitValues @ 0053b8e0 lines 52-53, setDestinationForUnit @ 0053d3d0 lines 77, 98) - so no climbing strip; the pictures at that offset: what they show: not looked at.",
+    "UpdateArabianArcher hat den Leiter-Zweig 0x68 (Zeile 642, Bildversatz 0x379), aber DAT_UNIT_CLIMB ist 0: die Wegsuche gibt ihm keine Leiter (unitCanClimb, setUnitValues @ 0053b8e0 Zeilen 52-53, setDestinationForUnit @ 0053d3d0 Zeilen 77, 98) - darum kein Kletter-Streifen; die Bilder bei diesem Versatz: was sie zeigen: nicht angesehen."
+   ]
+  },
+  "71": {
+   "unit_type": 71,
+   "code_name": "UT_A_SLAVE",
+   "sprite_id": 191,
+   "gm1": "gm/body_arab_slave.gm1",
+   "function": "UpdateSlave @ 00571c00",
+   "states": [
+    {
+     "state": "US_IDLEUnk",
+     "also": [],
+     "line": 138,
+     "anims": [
+      {
+       "table": "ANIM_Slave_Idle1",
+       "gfx_base": "0x100",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 145,
+       "aim_height": null
+      },
+      {
+       "table": "ANIM_Slave_Idle2",
+       "gfx_base": "0x100",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 149,
+       "aim_height": null
+      },
+      {
+       "table": "ANIM_Slave_Idle3",
+       "gfx_base": "0x100",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 155,
+       "aim_height": null
+      },
+      {
+       "table": "ANIM_Slave_Idle4",
+       "gfx_base": "0x100",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 159,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 5,
+     "walk_offset": null
+    },
+    {
+     "state": "2",
+     "also": [],
+     "line": 177,
+     "anims": [
+      {
+       "table": "fixme_integerArraySlave6",
+       "gfx_base": "0x110",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 183,
+       "aim_height": null
+      },
+      {
+       "table": "fixme_integerArraySlave5",
+       "gfx_base": "0x110",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 187,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 3,
+     "walk_offset": null
+    },
+    {
+     "state": "US_DEATH_02|US_STAND_UPUnk|US_RELOAD_WEAPONUnk",
+     "also": [
+      "US_RELOAD_WEAPONUnk"
+     ],
+     "line": 208,
+     "anims": [
+      {
+       "table": "field100_0x1dd0",
+       "gfx_base": "0x113",
+       "facing": true,
+       "step": 8,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 255,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 3,
+     "walk_offset": "1"
+    },
+    {
+     "state": "US_DIG",
+     "also": [
+      "US_AIM_WEAPONUnk"
+     ],
+     "line": 287,
+     "anims": [
+      {
+       "table": "field101_0x1df8",
+       "gfx_base": "0x113",
+       "facing": true,
+       "step": 8,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 323,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 2,
+     "walk_offset": "1"
+    },
+    {
+     "state": "US_MOVE_TO_DESTINATION",
+     "also": [],
+     "line": 379,
+     "anims": [],
+     "anim_speed": null,
+     "walk_offset": "1"
+    },
+    {
+     "state": "US_MELEE_ATTACK",
+     "also": [],
+     "line": 466,
+     "anims": [
+      {
+       "table": "field124_0x2538",
+       "gfx_base": "0x79",
+       "facing": true,
+       "step": 8,
+       "end_gfx": "0x81",
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 484,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 3,
+     "walk_offset": null
+    },
+    {
+     "state": "US_MELEE_ATTACK_WALL",
+     "also": [],
+     "line": 503,
+     "anims": [
+      {
+       "table": "field124_0x2538",
+       "gfx_base": "0x79",
+       "facing": true,
+       "step": 8,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 511,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 2,
+     "walk_offset": null
+    },
+    {
+     "state": "US_DEATH_01",
+     "also": [],
+     "line": 655,
+     "anims": [
+      {
+       "table": "field7_0x764",
+       "gfx_base": "0x19a",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 659,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 2,
+     "walk_offset": null
+    },
+    {
+     "state": "US_DEATH_03",
+     "also": [],
+     "line": 670,
+     "anims": [
+      {
+       "table": "field9_0x824",
+       "gfx_base": "0x1a7",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 674,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 1,
+     "walk_offset": null
+    },
+    {
+     "state": "US_STONE_DEATH_03",
+     "also": [
+      "US_STONE_DEATH_01",
+      "US_STONE_DEATH_02"
+     ],
+     "line": 687,
+     "anims": [
+      {
+       "table": "field8_0x7c4",
+       "gfx_base": "0x1b7",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 691,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 1,
+     "walk_offset": null
+    }
+   ],
+   "top_gm1": null,
+   "climb_note": [
+    "UpdateSlave has the ladder case 0x68 (line 439, sheet offset 0x181), but DAT_UNIT_CLIMB is 0: the path finder gives it no ladder (unitCanClimb, setUnitValues @ 0053b8e0 lines 52-53, setDestinationForUnit @ 0053d3d0 lines 77, 98) - so no climbing strip; the pictures at that offset: what they show: not looked at.",
+    "UpdateSlave hat den Leiter-Zweig 0x68 (Zeile 439, Bildversatz 0x181), aber DAT_UNIT_CLIMB ist 0: die Wegsuche gibt ihm keine Leiter (unitCanClimb, setUnitValues @ 0053b8e0 Zeilen 52-53, setDestinationForUnit @ 0053d3d0 Zeilen 77, 98) - darum kein Kletter-Streifen; die Bilder bei diesem Versatz: was sie zeigen: nicht angesehen."
+   ]
+  },
+  "72": {
+   "unit_type": 72,
+   "code_name": "UT_A_SLINGER",
+   "sprite_id": 192,
+   "gm1": "gm/body_arab_slinger.gm1",
+   "function": "UpdateSlinger @ 00572e80",
+   "states": [
+    {
+     "state": "US_RELOAD_WEAPONUnk",
+     "also": [],
+     "line": 161,
+     "anims": [
+      {
+       "table": "ANIM_Slinger_4",
+       "gfx_base": "0x1c1",
+       "facing": true,
+       "step": 8,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 165,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 2,
+     "walk_offset": null
+    },
+    {
+     "state": "US_AIM_WEAPONUnk",
+     "also": [],
+     "line": 217,
+     "anims": [
+      {
+       "table": "ANIM_Slinger_Throwing",
+       "gfx_base": "0x1c1",
+       "facing": true,
+       "step": 8,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 257,
+       "aim_height": "0"
+      },
+      {
+       "table": "ANIM_Slinger_Throwing",
+       "gfx_base": "0x161",
+       "facing": true,
+       "step": 8,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 269,
+       "aim_height": "-1"
+      },
+      {
+       "table": "ANIM_Slinger_Throwing",
+       "gfx_base": "0x221",
+       "facing": true,
+       "step": 8,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 280,
+       "aim_height": "1"
+      }
+     ],
+     "anim_speed": 0,
+     "walk_offset": null
+    },
+    {
+     "state": "US_FIRE_WEAPONUnk",
+     "also": [],
+     "line": 316,
+     "anims": [
+      {
+       "table": "field150_0x2c7c",
+       "gfx_base": "0x1c1",
+       "facing": true,
+       "step": 8,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 321,
+       "aim_height": "0"
+      },
+      {
+       "table": "field150_0x2c7c",
+       "gfx_base": "0x161",
+       "facing": true,
+       "step": 8,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 332,
+       "aim_height": "-1"
+      },
+      {
+       "table": "field150_0x2c7c",
+       "gfx_base": "0x221",
+       "facing": true,
+       "step": 8,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 342,
+       "aim_height": "1"
+      }
+     ],
+     "anim_speed": 1,
+     "walk_offset": null
+    },
+    {
+     "state": "US_STAND_UPUnk",
+     "also": [],
+     "line": 409,
+     "anims": [
+      {
+       "table": "ANIM_Slinger_8",
+       "gfx_base": "0x298",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 422,
+       "aim_height": null
+      },
+      {
+       "table": "field146_0x2ba0",
+       "gfx_base": "0x298",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 426,
+       "aim_height": null
+      },
+      {
+       "table": "field145_0x2b80",
+       "gfx_base": "0x298",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 440,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 5,
+     "walk_offset": null
+    },
+    {
+     "state": "US_SIT_DOWNUnk",
+     "also": [],
+     "line": 461,
+     "anims": [
+      {
+       "table": "ANIM_Slinger_Idle_101_sit_down",
+       "gfx_base": "0x298",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 481,
+       "aim_height": null
+      },
+      {
+       "table": "ANIM_Slinger_Idle_1_0x6a_0x6b",
+       "gfx_base": "0x298",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 510,
+       "aim_height": null
+      },
+      {
+       "table": "ANIM_Slinger_Idle_2_0x6a_0x6b",
+       "gfx_base": "0x298",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 514,
+       "aim_height": null
+      },
+      {
+       "table": "field145_0x2b80",
+       "gfx_base": "0x298",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 535,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 3,
+     "walk_offset": "1"
+    },
+    {
+     "state": "US_MELEE_ATTACK",
+     "also": [],
+     "line": 618,
+     "anims": [
+      {
+       "table": "ANIM_Slinger_Melee",
+       "gfx_base": "0xf9",
+       "facing": true,
+       "step": 8,
+       "end_gfx": "0x101",
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 628,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 2,
+     "walk_offset": null
+    },
+    {
+     "state": "US_MELEE_ATTACK_WALL",
+     "also": [],
+     "line": 653,
+     "anims": [
+      {
+       "table": "ANIM_Slinger_Melee",
+       "gfx_base": "0xf9",
+       "facing": true,
+       "step": 8,
+       "end_gfx": "0x101",
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 660,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 3,
+     "walk_offset": null
+    },
+    {
+     "state": "US_DEATH_01",
+     "also": [],
+     "line": 816,
+     "anims": [
+      {
+       "table": "ANIM_Frames_UnitDeath",
+       "gfx_base": "0x2aa",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 820,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 2,
+     "walk_offset": null
+    },
+    {
+     "state": "US_STONE_DEATH_03",
+     "also": [
+      "US_DEATH_02",
+      "US_STONE_DEATH_01",
+      "US_STONE_DEATH_02"
+     ],
+     "line": 835,
+     "anims": [
+      {
+       "table": "field9_0x824",
+       "gfx_base": "0x2da",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 839,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 2,
+     "walk_offset": null
+    },
+    {
+     "state": "US_DEATH_03",
+     "also": [],
+     "line": 850,
+     "anims": [
+      {
+       "table": "ANIM_Frames_UnitDeath",
+       "gfx_base": "0x2c2",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 854,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 2,
+     "walk_offset": null
+    }
+   ],
+   "top_gm1": null,
+   "climb_note": [
+    "UpdateSlinger has the ladder case 0x68 (line 582, sheet offset 0x379), but DAT_UNIT_CLIMB is 0: the path finder gives it no ladder (unitCanClimb, setUnitValues @ 0053b8e0 lines 52-53, setDestinationForUnit @ 0053d3d0 lines 77, 98) - so no climbing strip; the pictures at that offset: what they show: not looked at.",
+    "UpdateSlinger hat den Leiter-Zweig 0x68 (Zeile 582, Bildversatz 0x379), aber DAT_UNIT_CLIMB ist 0: die Wegsuche gibt ihm keine Leiter (unitCanClimb, setUnitValues @ 0053b8e0 Zeilen 52-53, setDestinationForUnit @ 0053d3d0 Zeilen 77, 98) - darum kein Kletter-Streifen; die Bilder bei diesem Versatz: was sie zeigen: nicht angesehen."
+   ]
+  },
+  "73": {
+   "unit_type": 73,
+   "code_name": "UT_A_ASSASSIN",
+   "sprite_id": 193,
+   "gm1": "gm/body_arab_assasin.gm1",
+   "function": "UpdateAssassin @ 005744d0",
+   "states": [
+    {
+     "state": "US_IDLEUnk",
+     "also": [],
+     "line": 74,
+     "anims": [
+      {
+       "table": "DAT_AssassinAnimationFrames0",
+       "gfx_base": "0x310",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 85,
+       "aim_height": null
+      },
+      {
+       "table": "DAT_AssassinAnimationFrames1",
+       "gfx_base": "0x310",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 89,
+       "aim_height": null
+      },
+      {
+       "table": "DAT_AssassinAnimationFrames2",
+       "gfx_base": "0x310",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 93,
+       "aim_height": null
+      },
+      {
+       "table": "DAT_AssassinAnimationFrames4",
+       "gfx_base": "0x310",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 97,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 5,
+     "walk_offset": null
+    },
+    {
+     "state": "US_MOVE_TO_DESTINATION",
+     "also": [],
+     "line": 120,
+     "anims": [],
+     "anim_speed": null,
+     "walk_offset": "1"
+    },
+    {
+     "state": "US_MELEE_ATTACK",
+     "also": [],
+     "line": 222,
+     "anims": [
+      {
+       "table": "field151_0x2c94",
+       "gfx_base": "0xf9",
+       "facing": true,
+       "step": 8,
+       "end_gfx": "0x101",
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 250,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 1,
+     "walk_offset": null
+    },
+    {
+     "state": "US_MELEE_ATTACK_WALL",
+     "also": [],
+     "line": 272,
+     "anims": [
+      {
+       "table": "field151_0x2c94",
+       "gfx_base": "0xf9",
+       "facing": true,
+       "step": 8,
+       "end_gfx": "0x101",
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 281,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 2,
+     "walk_offset": null
+    },
+    {
+     "state": "US_DEATH_01",
+     "also": [],
+     "line": 473,
+     "anims": [
+      {
+       "table": "field12_0x93c",
+       "gfx_base": "0x324",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 484,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 2,
+     "walk_offset": null
+    },
+    {
+     "state": "US_DEATH_03",
+     "also": [],
+     "line": 497,
+     "anims": [
+      {
+       "table": "field12_0x93c",
+       "gfx_base": "0x352",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 503,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 1,
+     "walk_offset": null
+    },
+    {
+     "state": "US_STONE_DEATH_03",
+     "also": [
+      "US_STONE_DEATH_01",
+      "US_STONE_DEATH_02"
+     ],
+     "line": 516,
+     "anims": [
+      {
+       "table": "field11_0x8e4",
+       "gfx_base": "0x33c",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 522,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 1,
+     "walk_offset": null
+    },
+    {
+     "state": "US_ASSASSIN_THROWING_HOOK",
+     "also": [],
+     "line": 578,
+     "anims": [
+      {
+       "table": "field156_0x2dac",
+       "gfx_base": "0x1b9",
+       "facing": true,
+       "step": 8,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 588,
+       "aim_height": null
+      },
+      {
+       "table": "field157_0x2df4",
+       "gfx_base": "0x1b9",
+       "facing": true,
+       "step": 8,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 592,
+       "aim_height": null
+      },
+      {
+       "table": "field158_0x2e4c",
+       "gfx_base": "0x1b9",
+       "facing": true,
+       "step": 8,
+       "end_gfx": "0x1c1",
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 596,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 1,
+     "walk_offset": null
+    },
+    {
+     "state": "US_ASSASSIN_CLIMBING_UP",
+     "also": [],
+     "line": 637,
+     "anims": [
+      {
+       "table": "field160_0x2ed8",
+       "gfx_base": "0x269",
+       "facing": true,
+       "step": 8,
+       "end_gfx": "0x271",
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 666,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 2,
+     "walk_offset": null
+    },
+    {
+     "state": "US_ASSASSIN_START_CLIMBING_DOWN",
+     "also": [],
+     "line": 701,
+     "anims": [
+      {
+       "table": "field159_0x2eb0",
+       "gfx_base": "0x1b9",
+       "facing": true,
+       "step": 8,
+       "end_gfx": "0x1c1",
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 706,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 1,
+     "walk_offset": null
+    }
+   ],
+   "top_gm1": "gm/assasin_rope.gm1",
+   "climb_note": [
+    "UpdateAssassin has the ladder case 0x68 (line 186, sheet offset 0x181), but DAT_UNIT_CLIMB is 0: the path finder gives it no ladder (unitCanClimb, setUnitValues @ 0053b8e0 lines 52-53, setDestinationForUnit @ 0053d3d0 lines 77, 98) - so no climbing strip; the pictures at that offset: what they show: not looked at.",
+    "UpdateAssassin hat den Leiter-Zweig 0x68 (Zeile 186, Bildversatz 0x181), aber DAT_UNIT_CLIMB ist 0: die Wegsuche gibt ihm keine Leiter (unitCanClimb, setUnitValues @ 0053b8e0 Zeilen 52-53, setDestinationForUnit @ 0053d3d0 Zeilen 77, 98) - darum kein Kletter-Streifen; die Bilder bei diesem Versatz: was sie zeigen: nicht angesehen."
+   ]
+  },
+  "74": {
+   "unit_type": 74,
+   "code_name": "UT_A_HARCHER",
+   "sprite_id": 199,
+   "gm1": "gm/body_horse_archer.gm1",
+   "function": "UpdateHorseArcher @ 0057ab50",
+   "states": [
+    {
+     "state": "US_IDLEUnk",
+     "also": [],
+     "line": 88,
+     "anims": [
+      {
+       "table": "ANIM_HorseArcher_Idle_part1",
+       "gfx_base": "0x250",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "top",
+       "facing_shift": 0,
+       "line": 100,
+       "aim_height": null
+      },
+      {
+       "table": "ANIM_HorseArcher_Idle_part2",
+       "gfx_base": "0x250",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 110,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 5,
+     "walk_offset": null
+    },
+    {
+     "state": "US_MOVE_TO_DESTINATION",
+     "also": [],
+     "line": 132,
+     "anims": [],
+     "anim_speed": null,
+     "walk_offset": "1"
+    },
+    {
+     "state": "US_MELEE_ATTACK",
+     "also": [],
+     "line": 224,
+     "anims": [
+      {
+       "table": "field163_0x2fc0",
+       "gfx_base": "0x79",
+       "facing": true,
+       "step": 8,
+       "end_gfx": null,
+       "layer": "top",
+       "facing_shift": 0,
+       "line": 254,
+       "aim_height": null
+      },
+      {
+       "table": "field164_0x300c",
+       "gfx_base": "0x79",
+       "facing": true,
+       "step": 8,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 265,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 3,
+     "walk_offset": null
+    },
+    {
+     "state": "US_MELEE_ATTACK_WALL",
+     "also": [],
+     "line": 285,
+     "anims": [
+      {
+       "table": "field163_0x2fc0",
+       "gfx_base": "0x79",
+       "facing": true,
+       "step": 8,
+       "end_gfx": null,
+       "layer": "top",
+       "facing_shift": 0,
+       "line": 292,
+       "aim_height": null
+      },
+      {
+       "table": "field164_0x300c",
+       "gfx_base": "0x79",
+       "facing": true,
+       "step": 8,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 303,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 3,
+     "walk_offset": null
+    },
+    {
+     "state": "US_DEATH_01",
+     "also": [],
+     "line": 474,
+     "anims": [
+      {
+       "table": "field14_0x9fc",
+       "gfx_base": "0x280",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 478,
+       "aim_height": null
+      },
+      {
+       "table": "field14_0x9fc",
+       "gfx_base": "0x280",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "top",
+       "facing_shift": 0,
+       "line": 478,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 2,
+     "walk_offset": null
+    },
+    {
+     "state": "US_STONE_DEATH_03",
+     "also": [
+      "US_DEATH_02",
+      "US_DEATH_03",
+      "US_STONE_DEATH_01",
+      "US_STONE_DEATH_02"
+     ],
+     "line": 504,
+     "anims": [
+      {
+       "table": "ANIM_Worker_Shared1",
+       "gfx_base": "0x268",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 508,
+       "aim_height": null
+      },
+      {
+       "table": "ANIM_Worker_Shared1",
+       "gfx_base": "0x268",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "top",
+       "facing_shift": 0,
+       "line": 508,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 2,
+     "walk_offset": null
+    }
+   ],
+   "top_gm1": "gm/body_horse_archer_top.gm1"
+  },
+  "75": {
+   "unit_type": 75,
+   "code_name": "UT_A_SWORDSMAN",
+   "sprite_id": 195,
+   "gm1": "gm/body_arab_swordsman.gm1",
+   "function": "UpdateArabianSwordsman @ 00575c40",
+   "states": [
+    {
+     "state": "US_IDLEUnk",
+     "also": [],
+     "line": 67,
+     "anims": [
+      {
+       "table": "ANIM_ArabianSwordsman_Idle1",
+       "gfx_base": "0x170",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 75,
+       "aim_height": null
+      },
+      {
+       "table": "ANIM_ArabianSwordsman_Idle2",
+       "gfx_base": "0x170",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 79,
+       "aim_height": null
+      },
+      {
+       "table": "ANIM_ArabianSwordsman_Idle3",
+       "gfx_base": "0x170",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 83,
+       "aim_height": null
+      },
+      {
+       "table": "ANIM_ArabianSwordsman_Idle4",
+       "gfx_base": "0x170",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 87,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 3,
+     "walk_offset": null
+    },
+    {
+     "state": "3",
+     "also": [],
+     "line": 129,
+     "anims": [
+      {
+       "table": "DAT_ANI_ASWORD_UNKNOWN_1",
+       "gfx_base": "0x160",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 141,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 4,
+     "walk_offset": null
+    },
+    {
+     "state": "US_MOVE_TO_DESTINATION",
+     "also": [],
+     "line": 158,
+     "anims": [],
+     "anim_speed": null,
+     "walk_offset": "1"
+    },
+    {
+     "state": "US_MELEE_ATTACK",
+     "also": [],
+     "line": 217,
+     "anims": [
+      {
+       "table": "ANIM_ArabianSwordsman_Melee",
+       "gfx_base": "0x79",
+       "facing": true,
+       "step": 8,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 220,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 2,
+     "walk_offset": null
+    },
+    {
+     "state": "US_MELEE_ATTACK_WALL",
+     "also": [],
+     "line": 261,
+     "anims": [
+      {
+       "table": "ANIM_ArabianSwordsman_Melee",
+       "gfx_base": "0x79",
+       "facing": true,
+       "step": 8,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 268,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 3,
+     "walk_offset": null
+    },
+    {
+     "state": "US_DEATH_01",
+     "also": [],
+     "line": 451,
+     "anims": [
+      {
+       "table": "ANIM_Worker_Shared1",
+       "gfx_base": "0x17d",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 455,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 2,
+     "walk_offset": null
+    },
+    {
+     "state": "US_STONE_DEATH_03",
+     "also": [
+      "US_DEATH_02",
+      "US_STONE_DEATH_01",
+      "US_STONE_DEATH_02"
+     ],
+     "line": 469,
+     "anims": [
+      {
+       "table": "field13_0x99c",
+       "gfx_base": "0x1af",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 473,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 2,
+     "walk_offset": null
+    },
+    {
+     "state": "US_DEATH_03",
+     "also": [],
+     "line": 484,
+     "anims": [
+      {
+       "table": "field14_0x9fc",
+       "gfx_base": "0x195",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 488,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 2,
+     "walk_offset": null
+    }
+   ],
+   "top_gm1": null
+  },
+  "76": {
+   "unit_type": 76,
+   "code_name": "UT_A_FIRETHROWER",
+   "sprite_id": 196,
+   "gm1": "gm/body_arab_grenadier.gm1",
+   "function": "UpdateFireThrower @ 005769f0",
+   "states": [
+    {
+     "state": "US_RELOAD_WEAPONUnk",
+     "also": [],
+     "line": 149,
+     "anims": [
+      {
+       "table": "field177_0x34d4",
+       "gfx_base": "0x139",
+       "facing": true,
+       "step": 8,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 153,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 6,
+     "walk_offset": null
+    },
+    {
+     "state": "US_AIM_WEAPONUnk",
+     "also": [],
+     "line": 198,
+     "anims": [
+      {
+       "table": "field178_0x34ec",
+       "gfx_base": "0x139",
+       "facing": true,
+       "step": 8,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 223,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 1,
+     "walk_offset": null
+    },
+    {
+     "state": "US_FIRE_WEAPONUnk",
+     "also": [],
+     "line": 255,
+     "anims": [
+      {
+       "table": "field179_0x3510",
+       "gfx_base": "0x139",
+       "facing": true,
+       "step": 8,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 258,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 2,
+     "walk_offset": null
+    },
+    {
+     "state": "US_STAND_UPUnk",
+     "also": [],
+     "line": 326,
+     "anims": [
+      {
+       "table": "field176_0x3474",
+       "gfx_base": "0x220",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 337,
+       "aim_height": null
+      },
+      {
+       "table": "field175_0x3440",
+       "gfx_base": "0x220",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 342,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 3,
+     "walk_offset": null
+    },
+    {
+     "state": "US_SIT_DOWNUnk",
+     "also": [],
+     "line": 362,
+     "anims": [
+      {
+       "table": "ANIM_FireThrower_Idle1",
+       "gfx_base": "0x230",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 377,
+       "aim_height": null
+      },
+      {
+       "table": "ANIM_FireThrower_Idle2",
+       "gfx_base": "0x230",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 381,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 3,
+     "walk_offset": null
+    },
+    {
+     "state": "US_MELEE_ATTACK",
+     "also": [],
+     "line": 441,
+     "anims": [
+      {
+       "table": "field174_0x33f4",
+       "gfx_base": "0x79",
+       "facing": true,
+       "step": 8,
+       "end_gfx": "0x81",
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 451,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 2,
+     "walk_offset": null
+    },
+    {
+     "state": "US_MELEE_ATTACK_WALL",
+     "also": [],
+     "line": 476,
+     "anims": [
+      {
+       "table": "field174_0x33f4",
+       "gfx_base": "0x79",
+       "facing": true,
+       "step": 8,
+       "end_gfx": "0x81",
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 483,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 3,
+     "walk_offset": null
+    },
+    {
+     "state": "US_DEATH_01",
+     "also": [],
+     "line": 639,
+     "anims": [
+      {
+       "table": "ANIM_Frames_UnitDeath",
+       "gfx_base": "0x248",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 643,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 2,
+     "walk_offset": null
+    },
+    {
+     "state": "US_STONE_DEATH_03",
+     "also": [
+      "US_DEATH_02",
+      "US_STONE_DEATH_01",
+      "US_STONE_DEATH_02"
+     ],
+     "line": 658,
+     "anims": [
+      {
+       "table": "field10_0x88c",
+       "gfx_base": "0x278",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 662,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 2,
+     "walk_offset": null
+    },
+    {
+     "state": "US_DEATH_03",
+     "also": [],
+     "line": 673,
+     "anims": [
+      {
+       "table": "ANIM_Frames_UnitDeath",
+       "gfx_base": "0x260",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 677,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 2,
+     "walk_offset": null
+    }
+   ],
+   "top_gm1": null,
+   "climb_note": [
+    "UpdateFireThrower has the ladder case 0x68 (line 405, sheet offset 0x379), but DAT_UNIT_CLIMB is 0: the path finder gives it no ladder (unitCanClimb, setUnitValues @ 0053b8e0 lines 52-53, setDestinationForUnit @ 0053d3d0 lines 77, 98) - so no climbing strip; the pictures at that offset: what they show: not looked at.",
+    "UpdateFireThrower hat den Leiter-Zweig 0x68 (Zeile 405, Bildversatz 0x379), aber DAT_UNIT_CLIMB ist 0: die Wegsuche gibt ihm keine Leiter (unitCanClimb, setUnitValues @ 0053b8e0 Zeilen 52-53, setDestinationForUnit @ 0053d3d0 Zeilen 77, 98) - darum kein Kletter-Streifen; die Bilder bei diesem Versatz: was sie zeigen: nicht angesehen."
+   ]
   }
  }
 }

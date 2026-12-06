@@ -146,7 +146,9 @@ def anim_rows(rows, prefix="w"):
         rng = compact(r["pictures"])
         if r["facings"] > 1:
             # a shifted direction (worker_frames "facing_shift", e.g. the opposite one) names the sheet row, not the direction
+            # four sheet rows where the code adds facing / 2 (checker 06.12.2026: "direction d = index + d" was wrong there)
             rng += (" (sheet row 0; direction d = index + (d + %d) mod 8)" % r["facing_shift"] if r.get("facing_shift")
+                    else " (sheet row r for directions 2r and 2r + 1: index + r)" if r["facings"] == 4
                     else " (direction 0; direction d = index + d)")
         # where it is stored stays visible; formulas, table values and code lines fold away (review 01.12.2026: number walls)
         stored = (
@@ -1952,6 +1954,15 @@ def render_page(sheet_json, out_html):
     # them in the German text of the page is a gap and lands in de_missing.json like a missing translation
     own = {k: v for k, v in json.load(io.open(os.path.join("data", "research", "shc_wiki", "de.json"),
                                               encoding="utf-8")).get("own_words", {}).items() if not k.startswith("_")}
+    # the list itself must not shrink unnoticed (06.12.2026: twice a broad text filter over de.json took an own_words key with it,
+    # "Exerzierplatz" and "Assassine"): every key of the last commit must still stand there, else stop
+    import subprocess
+
+    committed = subprocess.run(["git", "show", "HEAD:data/research/shc_wiki/de.json"], capture_output=True, encoding="utf-8")
+    if committed.returncode == 0:
+        lost = [k for k in json.loads(committed.stdout).get("own_words", {}) if not k.startswith("_") and k not in own]
+        if lost:
+            raise SystemExit("STOP: de.json own_words lost %d key(s) of the last commit: %s" % (len(lost), ", ".join(lost)))
     own_hits = []
     # German texts stand in the de spans and, for Liga texts, in data-...de attributes (final checker 06.12.2026)
     for de_t in re.findall(r"<span class='de'>([^<]*)</span>", head + secs) + re.findall(r"data-[a-z-]*de='([^']*)'", head + secs):

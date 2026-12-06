@@ -140,6 +140,26 @@ def siege_base(kind, t):
     return 30000  # source: 00531920 lines 238-240 (catapult and trebuchet stones: 50 + 29950)
 
 
+# animation strips the session looked at by eye per unit type (stage H, 06.12.2026; rule: each row keeps one direction) - EN, DE
+ANIM_EYE = {
+    22: ("reload, aim upwards (aim height -1), shoot, the death in the opposite direction, running, climbing a ladder",
+         "Nachladen, Zielen nach oben (Zielhöhe -1), Schießen, das Sterben in Gegenrichtung, Rennen, Klettern auf der Leiter"),
+    23: ("shoot (aim height 1), death; the pictures at the climbing offset", "Schießen (Zielhöhe 1), Sterben; die Bilder beim "
+         "Kletter-Versatz"),
+    24: ("melee, waiting, running, climbing a ladder", "Nahkampf, Warten, Rennen, Klettern auf der Leiter"),
+    25: ("melee at a higher and at a lower target", "Nahkampf gegen ein höheres und ein tieferes Ziel"),
+    26: ("melee (field51), running, climbing a ladder", "Nahkampf (field51), Rennen, Klettern auf der Leiter"),
+    27: ("walk, melee, stand, death", "Laufen, Nahkampf, Stehen, Sterben"),
+    28: ("walk, death, melee with both riders, wall attack (rider only), running with both riders and the attack run",
+         "Laufen, Sterben, Nahkampf mit beiden Reitern, Mauerangriff (nur Reiter), Rennen mit beiden Reitern und der Angriffsritt"),
+    70: ("shoot", "Schießen"),
+    71: ("walk (8 pictures)", "Laufen (8 Bilder)"),
+    72: ("aim at a higher target (aim height -1)", "Zielen auf ein höheres Ziel (Zielhöhe -1)"),
+    73: ("standing (table 0), throwing the hook at a high wall", "Stehen (Tabelle 0), Hakenwurf an eine hohe Mauer"),
+    74: ("riding with the rider, shooting 1/3", "Reiten mit Reiter, Schießen 1/3"),
+    75: ("melee", "Nahkampf"),
+    76: ("shoot", "Schießen"),
+}
 # speeds the code sets while the unit works, overriding its table value (final checker 06.12.2026, export search over all writers
 # of movementSpeed; the cage dog's 3 and 20 read by me in UpdateCageDog lines 86, 121)
 CODE_SPEED = {
@@ -690,20 +710,13 @@ def points(liga_path, h):
             fr = unit_frames.get(u["code_name"])
             if fr and h.get("anim_rows"):
                 miss = sorted({st["state"] for st in unit_draft.get(str(t), {}).get("states", []) for a_ in st["anims"] if not a_["gfx_base"]})
+                eye = ANIM_EYE.get(t)
                 note = ui("Read from %s by tools/research/unit_frames_spec.py: every state whose code sets a picture, plus walking "
-                          "and running (drawn by updateUnits @ 00579300) and climbing a ladder. Looked at by eye (06.12.2026): "
-                          "swordsman walk, melee, stand and death, archer reload, aim upwards, shoot and the death in the opposite "
-                          "direction, crossbowman shoot (aim height 1) and death, spearman melee and waiting, maceman melee, pikeman melee "
-                          "upwards and downwards, knight walk, death, melee and wall attack with both riders, running of archer, "
-                          "spearman, maceman and knight, climbing of archer, spearman and maceman." % unit_fn.get(t, "?"),
+                          "and running (drawn by updateUnits @ 00579300). Looked at by eye (06.12.2026): %s."
+                          % (unit_fn.get(t, "?"), eye[0] if eye else "none of the strips"),
                           "Gelesen aus %s mit tools/research/unit_frames_spec.py: jeder Zustand, dessen Code ein Bild setzt, dazu "
-                          "Laufen und Rennen (gezeichnet von updateUnits @ 00579300) und Klettern auf der Leiter. Per Auge angesehen "
-                          "(06.12.2026): Schwertkämpfer Laufen, Nahkampf, Stehen und Sterben, Bogenschütze Nachladen, Zielen nach oben, "
-                          "Schießen und das Sterben in Gegenrichtung, Armbrustschütze Schießen (Zielhöhe 1) und Sterben, Lanzenträger "
-                          "Nahkampf und Warten, Streitkolbenkämpfer Nahkampf, Pikenier Nahkampf nach oben und nach unten, Ritter "
-                          "Laufen, Sterben, Nahkampf und Mauerangriff mit beiden Reitern, Rennen von Bogenschütze, Lanzenträger, "
-                          "Streitkolbenkämpfer und Ritter, Klettern von Bogenschütze, Lanzenträger und Streitkolbenkämpfer."
-                          % unit_fn.get(t, "?"))
+                          "Laufen und Rennen (gezeichnet von updateUnits @ 00579300). Per Auge angesehen (06.12.2026): %s."
+                          % (unit_fn.get(t, "?"), eye[1] if eye else "keiner der Streifen"))
                 if miss:
                     note += " " + ui("Not shown (formula not found in the state's code): %s." % ", ".join(miss),
                                      "Nicht gezeigt (Formel im Code des Zustands nicht gefunden): %s." % ", ".join(miss))
@@ -719,16 +732,20 @@ def points(liga_path, h):
                                      "even unit number the horse's picture number (+ 0x80 at the end of an attack run), odd unit "
                                      "number + 0x270 (the rider with a banner); standing and melee - UpdateKnight lines 79-101 and "
                                      "263-285, even unit number rider table field111 / field117, odd field112 / field116, over the "
-                                     "horse table field113 / field118. The wall attack moves only the rider (lines 305-322), the horse "
-                                     "keeps its picture.",
+                                     "horse table field113 / field118. State 3 and the wall attack take the rider base 0x1d9 for every "
+                                     "unit number (lines 139-140, 312-321) - a knight with an odd number shows the rider without banner "
+                                     "there (checker 06.12.2026). The wall attack moves only the rider (lines 305-322), the horse keeps "
+                                     "its picture.",
                                      "Den Reiter zeichnet das Spiel aus einer zweiten Datei (gm/body_knight_top.gm1, Bild imageIDUnk) "
                                      "über das Pferd (renderUnits @ 004e7810 Zeilen 215-234); die Streifen „... + Reiter“ legen beide "
                                      "Schritt für Schritt übereinander. Welcher Reiter: Laufen und Rennen - updateUnits @ 00579300 "
                                      "Zeilen 663-681, gerade Einheitennummer die Bildnummer des Pferdes (+ 0x80 am Ende eines "
                                      "Angriffsritts), ungerade Einheitennummer + 0x270 (der Reiter mit Fahne); Stehen und Nahkampf - "
                                      "UpdateKnight Zeilen 79-101 und 263-285, gerade Einheitennummer Reitertabelle field111 / "
-                                     "field117, ungerade field112 / field116, über der Pferdetabelle field113 / field118. Der "
-                                     "Mauerangriff bewegt nur den Reiter (Zeilen 305-322), das Pferd behält sein Bild.")
+                                     "field117, ungerade field112 / field116, über der Pferdetabelle field113 / field118. Zustand 3 "
+                                     "und der Mauerangriff nehmen die Reiterbasis 0x1d9 für jede Einheitennummer (Zeilen 139-140, "
+                                     "312-321) - ein Ritter mit ungerader Nummer zeigt dort den Reiter ohne Fahne (Prüfer 06.12.2026). "
+                                     "Der Mauerangriff bewegt nur den Reiter (Zeilen 305-322), das Pferd behält sein Bild.")
                 anim = "<details class='anims'><summary>%s</summary><p class='src'>%s</p>%s</details>" % (
                     ui("Animations (%d)" % len(fr), "Animationen (%d)" % len(fr)), note, h["anim_rows"](fr, "u%d" % t)[0])
             body += "<h4 id='unit-%d'>%s</h4><div class='dirs bld'>%s</div>%s%s%s" % (

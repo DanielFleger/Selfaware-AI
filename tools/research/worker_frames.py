@@ -17,7 +17,7 @@ import sys
 
 ORT = os.path.join("data", "research", "worker_states")
 MOVE_DELAY = (
-    "moveDelay 0 while the worker is alone on his tile - only when units share a tile does setMoveDelayForUnitsOnSameTiles give "
+    "moveDelay 0 while the unit is alone on its tile - only when units share a tile does setMoveDelayForUnitsOnSameTiles give "
     "all but the first fastest one a delay that each move lowers by 2 (decompiled_screen.c:535-700)"
 )
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -131,10 +131,13 @@ def build(worker, w, tables, speeds, game, toolkit, strip_dir):
                 )
             else:
                 add = a.get("speed_add")
+                # frames_spec "state_speed": the stateBasedSpeed this walk sets (running 1 or 2, the horse archer's ride 2) - a move
+                # every calculatedMovementSpeed + stateBasedSpeed + moveDelay + 1 ticks (updateUnits @ 00579300 lines 551-555)
+                ss = a.get("state_speed", 0)
                 row.update(
                     pictures=pics,
                     sequences=[list(range(len(counter)))],
-                    ticks_per_step=None if add else speed + 1,
+                    ticks_per_step=None if add else speed + ss + 1,
                     ticks_note=(
                         "one picture per move; a move every calculatedMovementSpeed + stateBasedSpeed + moveDelay + 1 ticks "
                         "(decompiled_move.c:591-595); on steep ground calculatedMovementSpeed = movementSpeed (%d) + %s; the page plays it with + 4"
@@ -145,9 +148,15 @@ def build(worker, w, tables, speeds, game, toolkit, strip_dir):
                         "one picture per move; a move every calculatedMovementSpeed + stateBasedSpeed + moveDelay + 1 ticks "
                         "(decompiled_move.c:591-595) = %d on plain ground with DAT_UNIT_MOVEMENT_SPEED_ARRAY[%d] = %d and "
                         "stateBasedSpeed, " % (speed + 1, w["unit_type"], speed)
+                        if not ss else
+                        "one picture per move; a move every calculatedMovementSpeed + stateBasedSpeed + moveDelay + 1 ticks "
+                        "(updateUnits @ 00579300 lines 551-555) = %d on plain ground with DAT_UNIT_MOVEMENT_SPEED_ARRAY[%d] = %d and "
+                        "stateBasedSpeed %d (%s), " % (speed + ss + 1, w["unit_type"], speed, ss, a.get("state_speed_source", "?"))
                     )
                     + MOVE_DELAY
-                    + "; 8 moves per tile",
+                    # running: stateBasedSpeed + 1 micro steps per move, 8 micro steps per tile (processUnitMove @ 00578c40
+                    # lines 56-59; checker 06.12.2026: "8 moves per tile" stood under running too)
+                    + ("; 8 moves per tile" if not ss else "; %s moves per tile (stateBasedSpeed + 1 = %d micro steps per move, 8 per tile, processUnitMove @ 00578c40 lines 56-59)" % (("%.2f" % (8 / (ss + 1))).rstrip("0").rstrip("."), ss + 1)),
                     formula=formula,
                 )
                 if add:
@@ -218,7 +227,14 @@ def build(worker, w, tables, speeds, game, toolkit, strip_dir):
                 vt = run_of(tables[tp["table"]])
                 n = min(len(vb), len(vt))
                 tstep = tp.get("step", FACINGS)
-                row.update(pictures=[base + vb[i] * step for i in range(n)], frames=list(range(n)), sequences=[list(range(n))],
+                # frames_spec "body_still": the body shows one still picture (base + facing) under the moving top layer (the horse
+                # archer's horse while the rider shoots, HorseArcher_DoShooting @ 00575820 lines 81-85)
+                still = a.get("body_still", False)
+                if still:
+                    row["formula"] = "gfxNumber = %s%s (one still picture), steps from %s" % (
+                        a["gfx_base"], " + facing" if a.get("facing", True) else "", " / ".join(names))
+                row.update(pictures=[base + (0 if still else vb[i] * step) for i in range(n)], frames=list(range(n)),
+                           sequences=[list(range(n))],
                            table_values=[vb[:n]], top={"gm1": tp["gm1"], "table": tp["table"], "source": tp["source"],
                                                        "pictures": [int(tp["gfx_base"], 16) - 1 + vt[i] * tstep for i in range(n)],
                                                        "facing": tp.get("facing", True), "table_values": vt[:n]})
