@@ -479,3 +479,15 @@ buildings incl. siege engines with recruit lists/prices from units.json and prop
   they leave with the order to man it, engine counts 0). Differs from Daniel's "kommen wieder raus und stehen da": the code gives
   them the man-the-engine order - not tested in game. Engineer row "what he can do". 'Leben' = row "Lebenspunkte" (first row).
   Not read: the other engines' update functions, what the engineer with oil does, how many engineers fit into a tent.
+
+### 06.12.2026 18:16 Daniel: "Ja, weiter" -> units stage D (Plan_SHC_Wiki_Einheiten.md)
+Order: (1) range per ranged unit: base value from the code + Liga 'ranges' (liga_ai.json: archer_range 40, xbow 40, slinger 18,
+firethrower 11, catapult 57, treb 68, fbal 39, towerbal 68, mangonel 54; reduce_height_advantage true), (2) height/wall bonus to range,
+(3) speed per terrain (mud, marsh ...), (4) rows in unit_sections.py + a short "how it works" box; link existing results
+(auge_plan/streuung_20261104/Ergebnis_Streuung.md, ausweichen_20261108, Wissensregister) instead of redoing them. Then pruefer, commit.
+- Stage D (1) done 18:2x: unit_ranges.py reads the range table from the BASE exe (pattern from rebalancer init.lua line 197): archer/
+  xbow 54, slinger 22, firethrower 11, catapult 75, treb 85, mangonel 70, fire ballista 54; Liga 40/40/18/11/57/68/54/39; arab bow,
+  horse archer, tower ballista are code-patched by the rebalancer (base not read). Row "shooting range" at 11 units. NEXT: (2) height
+  bonus - liga reduce_height_advantage: "projectiles do 66% less damage when shooting at higher elevation (>= 30 units); setting -> 50%"
+  (config_schema.json, a claim to verify in processEntityDamageToUnit 00531920), range bonus from height (find in code); (3) terrain
+  speed; then pruefer, commit, sheet.

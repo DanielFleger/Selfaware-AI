@@ -48,6 +48,8 @@ def points(liga_path, h):
     pic_name = {r["type"]: r for rows in rec["pages"].values() for r in rows}
     help_u = json.load(io.open(os.path.join(D, "help_texts.json"), encoding="utf-8"))["units"]
     g88_en = cr_en(88)
+    rp = os.path.join(D, "unit_ranges.json")
+    ranges = json.load(io.open(rp, encoding="utf-8"))["units"] if os.path.exists(rp) else {}
 
     def names(t):
         r = pic_name.get(t)
@@ -89,6 +91,14 @@ def points(liga_path, h):
                     lv = conv(lv)
                 rows.append([ui(l_en, l_de), mv(str(v), str(lv) if lv is not None else None)
                              + src(table + "[%d]" % t + ("; Liga: liga_ai.json %s" % lkey if lkey else ""))])
+            rg = ranges.get(str(t))
+            if rg:
+                base = str(rg["base"]) if rg["base"] is not None else None
+                rows.append([ui("shooting range (table value; the code compares squared distances)",
+                                "Schussweite (Tabellenwert; der Code vergleicht Abstände im Quadrat)"),
+                             (mv(base, str(rg["liga"]) if rg["liga"] is not None else None) if base else
+                              mv("not read here", str(rg["liga"]), "", "hier nicht gelesen"))
+                             + src(rg["source"] + "; Liga: liga_ai.json ranges.%s" % rg["key"])])
             if t in SIEGE:
                 rows.append([ui("missiles on a siege engine", "Geschosse auf ein Belagerungsgerät"), ui(
                     "the missile values above are halved for this type", "die Geschosswerte oben werden für diesen Typ halbiert")

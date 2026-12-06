@@ -1,0 +1,73 @@
+{
+ "_about": "Shooting range per ranged unit (units stage D, Daniel 06.12.2026 18:16 \"Ja, weiter\").",
+ "table_file_offset": 1794908,
+ "units": {
+  "22": {
+   "key": "archer_range",
+   "base": 54,
+   "liga": 40,
+   "source": "base game exe range table (file offset 0x1B635C) + 0, label by rebalancer init.lua edit_ranges"
+  },
+  "23": {
+   "key": "xbow_range",
+   "base": 54,
+   "liga": 40,
+   "source": "base game exe range table (file offset 0x1B635C) + 24, label by rebalancer init.lua edit_ranges"
+  },
+  "70": {
+   "key": "arabbow_range",
+   "base": null,
+   "liga": 40,
+   "source": "the rebalancer patches code for this unit (init.lua edit_ranges), base value not read here"
+  },
+  "72": {
+   "key": "slinger_range",
+   "base": 22,
+   "liga": 18,
+   "source": "base game exe range table (file offset 0x1B635C) + 128, label by rebalancer init.lua edit_ranges"
+  },
+  "74": {
+   "key": "horse_archer_range",
+   "base": null,
+   "liga": 40,
+   "source": "the rebalancer patches code for this unit (init.lua edit_ranges), base value not read here"
+  },
+  "76": {
+   "key": "firethrower_range",
+   "base": 11,
+   "liga": 11,
+   "source": "base game exe range table (file offset 0x1B635C) + 132, label by rebalancer init.lua edit_ranges"
+  },
+  "39": {
+   "key": "catapult_range",
+   "base": 75,
+   "liga": 57,
+   "source": "base game exe range table (file offset 0x1B635C) + 4, label by rebalancer init.lua edit_ranges"
+  },
+  "40": {
+   "key": "treb_range",
+   "base": 85,
+   "liga": 68,
+   "source": "base game exe range table (file offset 0x1B635C) + 8, label by rebalancer init.lua edit_ranges"
+  },
+  "77": {
+   "key": "fbal_range",
+   "base": 54,
+   "liga": 39,
+   "source": "base game exe range table (file offset 0x1B635C) + 144, label by rebalancer init.lua edit_ranges"
+  },
+  "61": {
+   "key": "towerbal_range",
+   "base": null,
+   "liga": 68,
+   "source": "the rebalancer patches code for this unit (init.lua edit_ranges), base value not read here"
+  },
+  "41": {
+   "key": "mangonel_range",
+   "base": 70,
+   "liga": 54,
+   "source": "base game exe range table (file offset 0x1B635C) + 12, label by rebalancer init.lua edit_ranges"
+  }
+ },
+ "reduce_height_advantage_liga": true
+}
