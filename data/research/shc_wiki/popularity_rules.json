@@ -1,0 +1,598 @@
+{
+ "_about": "SHC wiki part 4 (popularity), P1 map, read by hand 06.12.2026 21:4x-22:2x (SAI). Base game: updatePopularity @ 0045b830 and the functions named per entry, engine-knowledge export (pseudocode lines from 1). Values in hundredths of a popularity point per week; the game shows (value * 4) / 100 per month (TransformAndRenderPercentage @ 00433c20 line 16). Team-Liga: liga_ai.json applied the way rebalancer-1.1.3 does it (init.lua, templates.lua) - computed in tools/research/popularity_section.py, not typed here.",
+ "function": "updatePopularity @ 0045b830",
+ "when": {
+  "lines": "24-29, 397-398",
+  "every": "week",
+  "players": "1-8 with a keep and a campground"
+ },
+ "calendar": {
+  "week_ticks": 200,
+  "month_weeks": 4,
+  "year_months": 12,
+  "day_ticks": 50,
+  "source": "processSingleTimeTick @ 0045ca20 lines 123-125, 138 (gameTicksLoadBalancer 0..199, a week starts at 0); updateDateAndTime @ 00456670 lines 13-24 (day), 30-33 (week), 34-38 (4 weeks = month), 39-43 (12 months = year)"
+ },
+ "weekly_order": {
+  "functions": [
+   "updateCrowding",
+   "updateTrader",
+   "updateTaxing",
+   "updateAleRate",
+   "recomputeAllFearFactors",
+   "updateFearFactorProductivity",
+   "updatePopularity"
+  ],
+  "source": "processSingleTimeTick @ 0045ca20 lines 139-150"
+ },
+ "limits": {
+  "min": 0,
+  "max": 10000,
+  "source": "updatePopularity lines 357-362"
+ },
+ "reset": {
+  "population_below": 4,
+  "popularity_below": 5000,
+  "set_to": 7500,
+  "source": "updatePopularity lines 36-40"
+ },
+ "speech": {
+  "step": 500,
+  "population_above": 3,
+  "source": "updatePopularity lines 363-393 (SEID_POP_FALLING / SEID_POP_RISING)"
+ },
+ "worst_part": {
+  "field": "someCount40",
+  "codes": {
+   "1": "food",
+   "2": "crowding",
+   "4": "tax",
+   "5": "fair",
+   "6": "religion",
+   "7": "ale",
+   "8": "fear"
+  },
+  "source": "updatePopularity lines 99-268, 356"
+ },
+ "parts": [
+  {
+   "key": "food",
+   "name": [
+    14,
+    5
+   ],
+   "lines": "48-98",
+   "liga": "food",
+   "rows": [
+    [
+     "population 0",
+     "Bevölkerung 0",
+     200
+    ],
+    [
+     "no food in stock (weeksWithoutFood + 1)",
+     "keine Nahrung im Lager (weeksWithoutFood + 1)",
+     -200
+    ],
+    [
+     "rations: none",
+     "Rationen: keine",
+     -200
+    ],
+    [
+     "rations: half",
+     "Rationen: halbe",
+     -100
+    ],
+    [
+     "rations: normal",
+     "Rationen: normale",
+     0
+    ],
+    [
+     "rations: extra",
+     "Rationen: extra",
+     100
+    ],
+    [
+     "rations: double",
+     "Rationen: doppelte",
+     200
+    ],
+    [
+     "plus 2 kinds of food eaten",
+     "dazu 2 Nahrungsarten gegessen",
+     25
+    ],
+    [
+     "plus 3 kinds",
+     "dazu 3 Arten",
+     50
+    ],
+    [
+     "plus 4 kinds",
+     "dazu 4 Arten",
+     75
+    ]
+   ],
+   "detail": "lines 55-60 population 0 / no food, lines 63-82 rations by rationsSetting 0-4, lines 86-95 foodTypesCurrentlyEaten"
+  },
+  {
+   "key": "crowding",
+   "name": [
+    14,
+    7
+   ],
+   "lines": "103-124",
+   "liga": null,
+   "rows": [
+    [
+     "crowding value under 101",
+     "Überfüllungswert unter 101",
+     0
+    ],
+    [
+     "101-120",
+     "101-120",
+     -50
+    ],
+    [
+     "121-140",
+     "121-140",
+     -100
+    ],
+    [
+     "141-160",
+     "141-160",
+     -150
+    ],
+    [
+     "161-180",
+     "161-180",
+     -200
+    ],
+    [
+     "181 or more",
+     "181 und mehr",
+     -250
+    ]
+   ],
+   "detail": "the crowding value comes from updateCrowding (P7)"
+  },
+  {
+   "key": "tax",
+   "name": [
+    14,
+    6
+   ],
+   "lines": "129-177",
+   "liga": "taxation",
+   "rows": [
+    [
+     "level 0",
+     "Stufe 0",
+     175
+    ],
+    [
+     "level 1",
+     "Stufe 1",
+     125
+    ],
+    [
+     "level 2",
+     "Stufe 2",
+     75
+    ],
+    [
+     "level 3 (base game: no tax)",
+     "Stufe 3 (Grundspiel: keine Steuer)",
+     25
+    ],
+    [
+     "level 4",
+     "Stufe 4",
+     -50
+    ],
+    [
+     "level 5",
+     "Stufe 5",
+     -100
+    ],
+    [
+     "level 6",
+     "Stufe 6",
+     -150
+    ],
+    [
+     "level 7",
+     "Stufe 7",
+     -200
+    ],
+    [
+     "level 8",
+     "Stufe 8",
+     -300
+    ],
+    [
+     "level 9",
+     "Stufe 9",
+     -400
+    ],
+    [
+     "level 10",
+     "Stufe 10",
+     -500
+    ],
+    [
+     "level 11",
+     "Stufe 11",
+     -600
+    ]
+   ],
+   "detail": "taxSetting 0-11; a level under 3 (a bribe) with gold under 1 (currentResources[15]) counts as +25"
+  },
+  {
+   "key": "fair",
+   "name": [
+    14,
+    9
+   ],
+   "lines": "187-190",
+   "liga": null,
+   "rows": [
+    [
+     "fair units present (areCarnivalUnitsPresent)",
+     "Jahrmarkt-Einheiten da (areCarnivalUnitsPresent)",
+     400
+    ]
+   ],
+   "detail": ""
+  },
+  {
+   "key": "religion",
+   "name": [
+    14,
+    10
+   ],
+   "lines": "195-223",
+   "liga": "religion",
+   "rows": [
+    [
+     "blessed people under 25 %",
+     "gesegnete Leute unter 25 %",
+     0
+    ],
+    [
+     "25-49 %",
+     "25-49 %",
+     50
+    ],
+    [
+     "50-74 %",
+     "50-74 %",
+     100
+    ],
+    [
+     "75-94 %",
+     "75-94 %",
+     150
+    ],
+    [
+     "95 % or more",
+     "95 % und mehr",
+     200
+    ],
+    [
+     "plus a church",
+     "dazu eine Kirche",
+     25
+    ],
+    [
+     "plus a cathedral",
+     "dazu eine Kathedrale",
+     50
+    ]
+   ],
+   "detail": "never below 0",
+   "steps": [
+    [
+     0,
+     0
+    ],
+    [
+     25,
+     50
+    ],
+    [
+     50,
+     100
+    ],
+    [
+     75,
+     150
+    ],
+    [
+     95,
+     200
+    ]
+   ]
+  },
+  {
+   "key": "ale",
+   "name": [
+    14,
+    11
+   ],
+   "lines": "228-244",
+   "liga": "beer",
+   "rows": [
+    [
+     "ale coverage under 25 %",
+     "Bierausschank unter 25 %",
+     0
+    ],
+    [
+     "25-49 %",
+     "25-49 %",
+     50
+    ],
+    [
+     "50-74 %",
+     "50-74 %",
+     100
+    ],
+    [
+     "75-99 %",
+     "75-99 %",
+     150
+    ],
+    [
+     "100 %",
+     "100 %",
+     200
+    ]
+   ],
+   "detail": "coverage from computeAleCoverage @ 00458e20 (P4)",
+   "steps": [
+    [
+     0,
+     0
+    ],
+    [
+     25,
+     50
+    ],
+    [
+     50,
+     100
+    ],
+    [
+     75,
+     150
+    ],
+    [
+     100,
+     200
+    ]
+   ]
+  },
+  {
+   "key": "fear",
+   "name": [
+    14,
+    12
+   ],
+   "lines": "249-265",
+   "liga": "fear_factor",
+   "rows": [
+    [
+     "fear factor level x 25 (level -5 to +5)",
+     "Angstfaktor-Stufe x 25 (Stufe -5 bis +5)",
+     null
+    ]
+   ],
+   "detail": "level from recomputeAllFearFactors (P6)",
+   "per_level": 25,
+   "max_level": 5
+  }
+ ],
+ "events": [
+  {
+   "case": "0xb",
+   "action": 2,
+   "name": [
+    199,
+    139
+   ],
+   "weeks": 24,
+   "set_line": 1158,
+   "count": "someCount48",
+   "effect_lines": "269-309",
+   "effect": "-150 per week; once a healer works (UpdateHealer @ 00540440 line 224: +2 per heal) the count someCount60 runs and grows by 1 per week: 1-5 -125, 6-10 -100, 11-15 -75, 16-20 -50, 21-25 -25, from 26 0",
+   "effect_de": "-150 je Woche; sobald ein Heiler arbeitet (UpdateHealer @ 00540440 Zeile 224: +2 je Heilung), läuft der Zähler someCount60 und wächst um 1 je Woche: 1-5 -125, 6-10 -100, 11-15 -75, 16-20 -50, 21-25 -25, ab 26 0",
+   "at_start": "popularity above 6000 becomes 6000 + half of the rest (lines 1160-1161)",
+   "at_start_de": "eine Beliebtheit über 6000 wird zu 6000 + die Hälfte des Rests (Zeilen 1160-1161)"
+  },
+  {
+   "case": "0x11",
+   "action": 8,
+   "name": [
+    199,
+    145
+   ],
+   "weeks": 12,
+   "set_line": 1405,
+   "count": "someCount49",
+   "effect_lines": "310-318",
+   "effect": "-75 per week",
+   "effect_de": "-75 je Woche",
+   "at_start": "popularity above 6000 becomes 6000 + half of the rest (lines 1407-1408)",
+   "at_start_de": "eine Beliebtheit über 6000 wird zu 6000 + die Hälfte des Rests (Zeilen 1407-1408)"
+  },
+  {
+   "case": "0x12",
+   "action": 9,
+   "name": [
+    199,
+    146
+   ],
+   "weeks": 16,
+   "set_line": 1466,
+   "count": "someCount50",
+   "effect_lines": "319-327",
+   "effect": "-125 per week",
+   "effect_de": "-125 je Woche"
+  },
+  {
+   "case": "0x1e",
+   "action": null,
+   "name": [
+    199,
+    179
+   ],
+   "weeks": 8,
+   "set_line": 1862,
+   "count": "someCount51",
+   "effect_lines": "328-336",
+   "effect": "-50 per week",
+   "effect_de": "-50 je Woche"
+  },
+  {
+   "case": "0x15",
+   "action": 12,
+   "name": [
+    199,
+    149
+   ],
+   "weeks": 12,
+   "set_line": 1684,
+   "count": "someCount52",
+   "effect_lines": "337-345",
+   "effect": "+200 per week",
+   "effect_de": "+200 je Woche"
+  },
+  {
+   "case": "0x16",
+   "action": 13,
+   "name": [
+    199,
+    150
+   ],
+   "weeks": 48,
+   "set_line": 1700,
+   "count": "someCount53",
+   "effect_lines": "346-354",
+   "effect": "+50 per week",
+   "effect_de": "+50 je Woche"
+  }
+ ],
+ "events_source": "processSingleplayerEvents @ 004c31a0 (scenario events of the map editor; the case sets the count in weeks), updatePopularity lines 269-354 (one count down per week)",
+ "arrivals": {
+  "source": "processSingleTimeTick @ 0045ca20 lines 151-215 - every tick, not weekly",
+  "clock": {
+   "min": 0,
+   "max": 4000,
+   "start": 2000,
+   "camp_limit": 24,
+   "leave_above": 4
+  },
+  "rule_lines": {
+   "increment": "157-172",
+   "clamp": "177-183",
+   "zero_increment": "185-186",
+   "leave": "190-203",
+   "arrive": "206-212"
+  },
+  "tables_source": "read from the base exe 06.12.2026 21:4x: DAT_TroopDefinedData @ 00ab8e14, fields DAT_PeasantSpawnClockIncrement... (offsets from types.json); index = popularity / 500 (0..20)",
+  "skirmish": [
+   -8,
+   -6,
+   -5,
+   -4,
+   -3,
+   -3,
+   -2,
+   -2,
+   -1,
+   -1,
+   10,
+   12,
+   14,
+   16,
+   20,
+   24,
+   28,
+   32,
+   36,
+   40,
+   40
+  ],
+  "scenario_small": [
+   -20,
+   -15,
+   -12,
+   -10,
+   -9,
+   -8,
+   -7,
+   -6,
+   -5,
+   -5,
+   5,
+   5,
+   6,
+   6,
+   7,
+   7,
+   8,
+   8,
+   9,
+   9,
+   10
+  ],
+  "scenario_large": [
+   -20,
+   -15,
+   -12,
+   -10,
+   -9,
+   -8,
+   -7,
+   -6,
+   -5,
+   -5,
+   5,
+   6,
+   7,
+   8,
+   10,
+   12,
+   14,
+   16,
+   18,
+   20,
+   20
+  ],
+  "large_town_above": 100,
+  "index_divisor": 500,
+  "tables_source_de": "aus der Grundspiel-exe gelesen 06.12.2026 21:4x: DAT_TroopDefinedData @ 00ab8e14, Felder DAT_PeasantSpawnClockIncrement... (Versätze aus types.json); Index = Beliebtheit / 500 (0..20)"
+ },
+ "liga_rules": {
+  "file": "ucp/modules/rebalancer-1.1.3.zip",
+  "loaded": "ucp3.log of the last Liga start 30.11.2026 20:10: loading extension rebalancer 1.1.3 (line 1123), enabling extension (line 1180), balance file liga_ai.json (line 674)",
+  "taxation": "init.lua lines 1379-1440: gold * 100 per level into a new table, the level with gold 0 becomes the neutral level; popularity per level read at three places (keep menu, report, weekly effect); under the neutral level without gold the neutral value",
+  "food": "init.lua lines 1242-1275: ration_bonuses = none (also no food), half, extra, double; normal stays 0; variety_bonuses = 2, 3, 4 kinds",
+  "beer": "init.lua lines 1133-1233, templates.lua lines 1-51: with multipliers the bonus is piecewise linear over the coverage %, capped at the last threshold, then rounded down to a multiple of 25; flagon_cap only on SHC Extreme (ucp3.log line 1181: not applied)",
+  "religion": "init.lua lines 1040-1130, same scaling as beer; church_bonus, cathedral_bonus replace +25, +50",
+  "fear_factor": "init.lua lines 1292-1317: popularity_table, index = level + 5",
+  "population": "init.lua lines 917-943: gathering_rate_skirmish replaces the skirmish clock table (its search pattern is exactly the base values); no other population key in liga_ai.json",
+  "loaded_de": "ucp3.log des letzten Liga-Starts 30.11.2026 20:10: loading extension rebalancer 1.1.3 (Zeile 1123), enabling extension (Zeile 1180), Balance-Datei liga_ai.json (Zeile 674)",
+  "taxation_de": "init.lua Zeilen 1379-1440: Gold x 100 je Stufe in eine neue Tabelle, die Stufe mit Gold 0 wird die neutrale Stufe; Beliebtheit je Stufe an drei Stellen gelesen (Bergfried-Menü, Bericht, Wochenwirkung); unter der neutralen Stufe ohne Gold gilt der neutrale Wert",
+  "food_de": "init.lua Zeilen 1242-1275: ration_bonuses = keine (auch keine Nahrung), halbe, extra, doppelte; normale bleibt 0; variety_bonuses = 2, 3, 4 Arten",
+  "beer_de": "init.lua Zeilen 1133-1233, templates.lua Zeilen 1-51: mit multipliers steigt der Bonus stückweise gerade über die Abdeckung in %, gedeckelt an der letzten Schwelle, dann auf ein Vielfaches von 25 abgerundet; flagon_cap nur bei SHC Extreme (ucp3.log Zeile 1181: nicht angewandt)",
+  "religion_de": "init.lua Zeilen 1040-1130, gleiche Rechnung wie beim Bier; church_bonus, cathedral_bonus ersetzen +25, +50",
+  "fear_factor_de": "init.lua Zeilen 1292-1317: popularity_table, Index = Stufe + 5",
+  "population_de": "init.lua Zeilen 917-943: gathering_rate_skirmish ersetzt die Gefecht-Tabelle der Uhr (ihr Suchmuster sind genau die Grundwerte); sonst kein Bevölkerungs-Schlüssel in liga_ai.json"
+ },
+ "events_source_de": "processSingleplayerEvents @ 004c31a0 (Szenario-Ereignisse des Karteneditors; der Fall setzt den Zähler in Wochen), updatePopularity Zeilen 269-354 (ein Zähler weniger je Woche)"
+}

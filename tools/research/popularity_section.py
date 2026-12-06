@@ -1,0 +1,249 @@
+"""Part 4 of the SHC wiki: popularity - how the game computes it, base game and Team-Liga side by side (P1 map; Daniel
+06.12.2026 20:34 "alles was positiven oder negative Beliebtheit gibt ... wie schnell fällt etwas in welchen intervallen", 21:40
+"Ja, Teil 4 beginnen").
+
+Facts of the base game: data/research/shc_wiki/popularity_rules.json (code lines, read by hand). Team-Liga: liga_ai.json, applied
+the way the rebalancer module applies it (rebalancer-1.1.3 init.lua / templates.lua - lines in the json "liga_rules"); nothing
+typed twice. Game names: cr.tex of both installs (groups and entries in the json).
+"""
+
+import io
+import json
+import math
+import os
+import sys
+
+RULES = os.path.join("data", "research", "shc_wiki", "popularity_rules.json")
+WEEKS_PER_MONTH = 4  # source: TransformAndRenderPercentage @ 00433c20 line 16 - the report shows (value * 4) / 100
+HUNDREDTHS = 100  # source: same line - the value is kept in hundredths of a point (updatePopularity limits 0..10000)
+STEP = 25  # source: rebalancer templates.lua lines 42-51 - "x * 0x147AE148 >> 32 >> 1, * 0x19": rounded down to 25
+TAX_NEUTRAL_BASE = 3  # source: rebalancer init.lua line 1383 (neutral_level = 3) and updatePopularity lines 129-177 (level 3 +25)
+
+
+def shown(v):
+    """What the game's report shows for a weekly value: (value * 4) / 100, C division toward zero."""
+    n = v * WEEKS_PER_MONTH
+    q = abs(n) // HUNDREDTHS
+    return q if n >= 0 else -q
+
+
+def scaled(x, thresholds, multipliers):
+    """rebalancer templates.discrete_scaling_code: piecewise linear over x (coverage in %) - below t1 x * m1, then each part
+    (x - t_i) * m_(i+1) - capped at the last threshold, then rounded down to a multiple of 25."""
+    acc, prev = 0, 0
+    for t, m in zip(thresholds, multipliers):
+        if x < t:
+            return ((acc + (x - prev) * m) // STEP) * STEP
+        acc += (t - prev) * m
+        prev = t
+    return (acc // STEP) * STEP
+
+
+def base_step(x, steps):
+    """The base game's coverage steps: [(first %, bonus), ...] - the last step whose first % x reaches."""
+    out = 0
+    for first, bonus in steps:
+        if x >= first:
+            out = bonus
+    return out
+
+
+def cr_pair(h, group, index):
+    e, d = h["cr_en"](group), h["cr_de"](group)
+    return (e[index] if index < len(e) else "", d[index] if index < len(d) else "")
+
+
+def val(v):
+    """'+175 (shown +7)' - weekly hundredths and what the report shows per month."""
+    return "%+d (%+d)" % (v, shown(v)) if v else "0 (0)"
+
+
+def points(liga_path, h):
+    ui, esc, src, gt = h["ui"], h["esc"], h["src"], h["gt"]
+
+    def rtable(head, rows):
+        """A table whose header cells are ready two-language HTML (the sheet's rtable translates plain English heads)."""
+        th = "".join("<th>%s</th>" % x for x in head)
+        tb = "".join("<tr>%s</tr>" % "".join("<td>%s</td>" % c for c in row) for row in rows)
+        return ("<div style='overflow-x:auto'><table border='1' cellpadding='4' style='border-collapse:collapse;font-size:13px'>"
+                "<tr>%s</tr>%s</table></div>" % (th, tb))
+
+    def code(en):
+        """A code reference in both languages (only the words line / lines change)."""
+        return ui(en, en.replace("lines", "Zeilen").replace("line", "Zeile"))
+    r = json.load(io.open(RULES, encoding="utf-8"))
+    liga = json.load(io.open(liga_path, encoding="utf-8"))
+    lr = r["liga_rules"]
+
+    # --- Team-Liga values, computed the rebalancer's way -------------------------------------------------------------------
+    tax = liga.get("taxation", {})
+    gold = [float(g) for g in tax.get("gold", [])]
+    zero = [i for i, g in enumerate(gold) if math.floor(g * 100) == 0]  # init.lua lines 1385-1390, the last zero wins
+    neutral = zero[-1] if zero else TAX_NEUTRAL_BASE
+    tax_pop = tax.get("popularity", [])
+    food = liga.get("food", {})
+    rb = food.get("ration_bonuses")  # [none and no food, half, extra, double] - init.lua lines 1245-1262
+    vb = food.get("variety_bonuses")  # [2, 3, 4 kinds] - init.lua lines 1264-1275
+    beer, rel, ff, pop = liga.get("beer", {}), liga.get("religion", {}), liga.get("fear_factor", {}), liga.get("population", {})
+
+    def liga_for(part, i):
+        """The Team-Liga's weekly value for row i of a part, None where the Liga leaves the base value."""
+        k = part["key"]
+        if k == "tax" and tax_pop:
+            return tax_pop[i]
+        if k == "food" and rb and vb:
+            # rows: population 0, no food, none, half, normal, extra, double, 2 / 3 / 4 kinds
+            return [None, rb[0], rb[0], rb[1], None, rb[2], rb[3], vb[0], vb[1], vb[2]][i]
+        if k == "religion" and i >= 5:
+            return [rel.get("church_bonus"), rel.get("cathedral_bonus")][i - 5]
+        return None
+
+    # --- table A: every part ------------------------------------------------------------------------------------------------
+    rows = []
+    for part in r["parts"]:
+        en_name, de_name = cr_pair(h, *part["name"])
+        for i, (c_en, c_de, v) in enumerate(part["rows"]):
+            lv = liga_for(part, i)
+            if part["key"] == "fear":
+                top = part["per_level"] * part["max_level"]
+                b_cell = ui("level x %d: level +%d = %s, level -%d = %s" % (part["per_level"], part["max_level"], val(top),
+                                                                         part["max_level"], val(-top)),
+                            "Stufe x %d: Stufe +%d = %s, Stufe -%d = %s" % (part["per_level"], part["max_level"], val(top),
+                                                                         part["max_level"], val(-top)))
+                tbl = ff.get("popularity_table") or []
+                l_cell = (ui("table, level -5 to +5: %s" % ", ".join(val(x) for x in tbl),
+                             "Tabelle, Stufe -5 bis +5: %s" % ", ".join(val(x) for x in tbl)) if tbl else ui("as base game", "wie Grundspiel"))
+            elif part["key"] in ("ale", "religion") and i < 5:
+                b_cell = esc(val(v))
+                l_cell = ui("see the coverage table below", "siehe Abdeckungstabelle unten")
+            else:
+                b_cell = esc(val(v))
+                l_cell = esc(val(lv)) if lv is not None else ui("as base game", "wie Grundspiel")
+                if part["key"] == "tax" and i == neutral:
+                    l_cell += " " + ui("- the Liga's level without tax (gold 0.00)", "- die Stufe ohne Steuer in der Liga (Gold 0,00)")
+            name = gt(en_name, de_name) if i == 0 else ""
+            rows.append([name, ui(c_en, c_de), b_cell, l_cell,
+                         code("%s lines %s" % (r["function"].split(" @")[0], part["lines"])) if i == 0 else ""])
+    t_a = rtable([ui("Part (game name)", "Teil (Name im Spiel)"), ui("Condition", "Bedingung"),
+                  ui("Base game: per week (report per month)", "Grundspiel: je Woche (Anzeige je Monat)"),
+                  ui("Team-Liga: per week (report per month)", "Team-Liga: je Woche (Anzeige je Monat)"), ui("Code", "Codestelle")], rows)
+
+    # --- table B: ale and religion by coverage --------------------------------------------------------------------------------
+    steps = {p["key"]: p["steps"] for p in r["parts"] if "steps" in p}
+    ale_base, rel_base = steps["ale"], steps["religion"]
+    # the rows: every threshold of both games, plus the tens between (a display choice, no game value)
+    cov = sorted(set([s[0] for s in ale_base + rel_base] + list(beer.get("thresholds", [])) + list(rel.get("thresholds", []))
+                     + list(range(0, 101, 10))))  # source: display rows (0-100 % in tens), not a game value
+    rows_b = []
+    for x in cov:
+        lb = scaled(x, beer["thresholds"], beer["multipliers"]) if beer.get("multipliers") else None
+        lrv = scaled(x, rel["thresholds"], rel["multipliers"]) if rel.get("multipliers") else None
+        rows_b.append([esc("%d %%" % x), esc(val(base_step(x, ale_base))), esc(val(lb)) if lb is not None else "-",
+                       esc(val(base_step(x, rel_base))), esc(val(lrv)) if lrv is not None else "-"])
+    t_b = rtable([ui("Coverage", "Abdeckung"), ui("Ale, base game", "Bierausschank, Grundspiel"), ui("Ale, Team-Liga", "Bierausschank, Team-Liga"),
+                  ui("Religion, base game", "Religion, Grundspiel"), ui("Religion, Team-Liga", "Religion in der Team-Liga")], rows_b)
+
+    # --- table C: timed events ------------------------------------------------------------------------------------------------
+    rows_c = []
+    for ev in r["events"]:
+        n_en, n_de = cr_pair(h, *ev["name"])
+        m_en, m_de = cr_pair(h, 201, ev["action"]) if ev.get("action") is not None else ("", "")
+        eff_en = ev["effect"] + ("; " + ev["at_start"] if ev.get("at_start") else "")
+        eff_de = ev["effect_de"] + ("; " + ev["at_start_de"] if ev.get("at_start_de") else "")
+        rows_c.append([gt(n_en, n_de), gt(m_en, m_de) if m_en else "", esc(str(ev["weeks"])), ui(eff_en, eff_de),
+                       code("processSingleplayerEvents case %s line %d; updatePopularity lines %s (%s)" % (ev["case"], ev["set_line"], ev["effect_lines"], ev["count"]))])
+    t_c = rtable([ui("Event", "Ereignis"), ui("Message of the game", "Meldung des Spiels"), ui("Weeks", "Wochen"),
+                  ui("Effect (hundredths per week)", "Wirkung (Hundertstel je Woche)"), ui("Code", "Codestelle")], rows_c)
+
+    # --- table D: arrivals and leaving ----------------------------------------------------------------------------------------
+    a = r["arrivals"]
+    sk_l = pop.get("gathering_rate_skirmish")
+    rows_d = []
+    for i, inc in enumerate(a["skirmish"]):
+        lo, hi = i * a["index_divisor"], min(i * a["index_divisor"] + a["index_divisor"] - 1, r["limits"]["max"])
+
+        def ticks(step):
+            if not step:
+                return "-"
+            span = (a["clock"]["max"] - a["clock"]["start"]) if step > 0 else a["clock"]["start"]
+            return "%s%d" % ("+" if step > 0 else "-", math.ceil(span / abs(step)))
+
+        li = sk_l[i] if sk_l else None
+        rows_d.append([esc("%d-%d %%" % (lo // HUNDREDTHS, hi // HUNDREDTHS)), esc("%+d" % inc), esc(ticks(inc)),
+                       esc("%+d" % li) if li is not None else "-", esc(ticks(li)) if li is not None else "-",
+                       esc("%+d / %+d" % (a["scenario_small"][i], a["scenario_large"][i]))])
+    t_d = rtable([ui("Popularity", "Beliebtheit"), ui("Skirmish: clock per tick", "Gefecht: Uhr je Takt"),
+                  ui("ticks until a peasant comes (+) or goes (-)", "Takte bis ein Bauer kommt (+) oder geht (-)"),
+                  ui("Team-Liga: clock per tick", "Team-Liga: Uhr je Takt"), ui("Team-Liga: ticks", "Team-Liga: Takte"),
+                  ui("Campaign: population up to %d / more" % a["large_town_above"], "Kampagne: Bevölkerung bis %d / mehr" % a["large_town_above"])], rows_d)
+
+    cal = r["calendar"]
+    w = r["weekly_order"]["functions"]
+    intro = ui(
+        "Once per game week (%d game ticks; %d weeks = one month, %d months = one year) %s runs for every player with a keep and a "
+        "campground (lines %s). Popularity is kept in hundredths, %d to %d (= 0 to 100 shown, lines %s). There is no target value "
+        "that the shown value follows: each week the game adds the sum of all parts below. The game's popularity report shows each "
+        "part per month: (weekly value x %d) / %d, rounded toward 0 - e.g. +175 per week shows +7. Before it, in the same tick: %s "
+        "(%s). A player with fewer than %d people and popularity under %d gets %d at once (lines %s)."
+        % (cal["week_ticks"], cal["month_weeks"], cal["year_months"], r["function"], r["when"]["lines"], r["limits"]["min"],
+           r["limits"]["max"], r["limits"]["source"].split("lines ")[-1], WEEKS_PER_MONTH, HUNDREDTHS, ", ".join(w[:-1]),
+           r["weekly_order"]["source"], r["reset"]["population_below"], r["reset"]["popularity_below"], r["reset"]["set_to"],
+           r["reset"]["source"].split("lines ")[-1]),
+        "Einmal je Spielwoche (%d Spieltakte; %d Wochen = ein Monat, %d Monate = ein Jahr) läuft %s für jeden Spieler mit Bergfried "
+        "und Lagerfeuer (Zeilen %s). Die Beliebtheit steht in Hundertsteln, %d bis %d (= 0 bis 100 angezeigt, Zeilen %s). Es gibt "
+        "keinen Zielwert, dem die Anzeige folgt: jede Woche zählt das Spiel die Summe aller Teile unten dazu. Der Beliebtheitsbericht "
+        "des Spiels zeigt jeden Teil je Monat: (Wochenwert x %d) / %d, Richtung 0 gerundet - z. B. +175 je Woche zeigt +7. Davor im "
+        "selben Takt: %s (%s). Ein Spieler mit weniger als %d Leuten und einer Beliebtheit unter %d bekommt sofort %d (Zeilen %s)."
+        % (cal["week_ticks"], cal["month_weeks"], cal["year_months"], r["function"], r["when"]["lines"], r["limits"]["min"],
+           r["limits"]["max"], r["limits"]["source"].split("lines ")[-1], WEEKS_PER_MONTH, HUNDREDTHS, ", ".join(w[:-1]),
+           r["weekly_order"]["source"].replace("lines", "Zeilen"), r["reset"]["population_below"], r["reset"]["popularity_below"],
+           r["reset"]["set_to"], r["reset"]["source"].split("lines ")[-1]))
+    liga_txt = ui(
+        "Team-Liga: the module rebalancer 1.1.3 writes the values of liga_ai.json into the game (%s). Taxes: %s - in liga_ai.json "
+        "level %d has 0.00 gold, so level %d is the neutral level there (base game: level %d). Food: %s. Ale: %s. Religion: %s. "
+        "Fear factor: %s. Population: %s. Not changed by the Liga: crowding, fair, the events."
+        % (lr["loaded"], lr["taxation"], neutral, neutral, TAX_NEUTRAL_BASE, lr["food"], lr["beer"], lr["religion"], lr["fear_factor"],
+           lr["population"]),
+        "Team-Liga: das Modul rebalancer 1.1.3 schreibt die Werte aus liga_ai.json ins Spiel (%s). Steuern: %s - in liga_ai.json hat "
+        "Stufe %d 0,00 Gold, also ist dort Stufe %d die neutrale Stufe (Grundspiel: Stufe %d). Nahrung: %s. Bier: %s. Religion: %s. "
+        "Angstfaktor: %s. Bevölkerung: %s. Nicht von der Liga geändert: Überfüllung, Jahrmarkt, die Ereignisse."
+        % (lr["loaded_de"], lr["taxation_de"], neutral, neutral, TAX_NEUTRAL_BASE, lr["food_de"], lr["beer_de"], lr["religion_de"],
+           lr["fear_factor_de"], lr["population_de"]))
+    clock = ui(
+        "Peasants come and go every tick, not weekly (%s): each player has a clock from %d to %d that moves by a step per tick; the "
+        "step comes from a table indexed by popularity / %d (lines %s). A step of 0 sets the clock to %d (lines %s). At %d a peasant "
+        "comes when the population is below the housing limit and fewer than %d wait at the campfire (lines %s); at 0 one leaves "
+        "when peasants + workers are more than %d (lines %s); both set the clock back to %d. So from %d it takes %d / step ticks. "
+        "The campaign (GM_SOLITARY) takes its own two tables, split at a population of %d. %s."
+        % (a["source"], a["clock"]["min"], a["clock"]["max"], a["index_divisor"], a["rule_lines"]["increment"], a["clock"]["start"],
+           a["rule_lines"]["zero_increment"], a["clock"]["max"], a["clock"]["camp_limit"], a["rule_lines"]["arrive"],
+           a["clock"]["leave_above"], a["rule_lines"]["leave"], a["clock"]["start"], a["clock"]["start"], a["clock"]["start"],
+           a["large_town_above"], a["tables_source"]),
+        "Bauern kommen und gehen in jedem Takt, nicht wöchentlich (%s): jeder Spieler hat eine Uhr von %d bis %d, die sich je Takt um "
+        "einen Schritt bewegt; der Schritt kommt aus einer Tabelle nach Beliebtheit / %d (Zeilen %s). Ein Schritt 0 stellt die Uhr "
+        "auf %d (Zeilen %s). Bei %d kommt ein Bauer, wenn die Bevölkerung unter der Wohngrenze liegt und weniger als %d am Lagerfeuer "
+        "warten (Zeilen %s); bei 0 geht einer, wenn Bauern + Arbeiter mehr als %d sind (Zeilen %s); beides stellt die Uhr zurück auf "
+        "%d. Von %d aus dauert es also %d / Schritt Takte. Die Kampagne (GM_SOLITARY) nimmt zwei eigene Tabellen, geteilt bei einer "
+        "Bevölkerung von %d. %s."
+        % (a["source"].replace("lines", "Zeilen").replace("every tick, not weekly", "jeden Takt, nicht wöchentlich"),
+           a["clock"]["min"], a["clock"]["max"], a["index_divisor"], a["rule_lines"]["increment"], a["clock"]["start"],
+           a["rule_lines"]["zero_increment"], a["clock"]["max"], a["clock"]["camp_limit"], a["rule_lines"]["arrive"],
+           a["clock"]["leave_above"], a["rule_lines"]["leave"], a["clock"]["start"], a["clock"]["start"], a["clock"]["start"],
+           a["large_town_above"], a["tables_source_de"]))
+    html = ("<p>%s</p><h3>%s</h3>%s<p class='note'>%s</p><h3>%s</h3>%s<h3>%s</h3><p class='note'>%s</p>%s<h3>%s</h3><p>%s</p>%s"
+            "<p class='note'>%s</p>%s") % (
+        intro, ui("All parts, base game and Team-Liga", "Alle Teile, Grundspiel und Team-Liga"), t_a,
+        ui("Worst part: the game keeps the code of the largest negative part in someCount40 (%s)." % r["worst_part"]["source"],
+           "Schlimmster Teil: das Spiel merkt sich die Nummer des größten negativen Teils in someCount40 (%s)."
+           % r["worst_part"]["source"].replace("lines", "Zeilen")),
+        ui("Ale and religion by coverage", "Bierausschank und Religion nach Abdeckung"), t_b,
+        ui("Timed events (scenario events of the map editor)", "Zeit-Ereignisse (Szenario-Ereignisse des Karteneditors)"),
+        ui(r["events_source"], r["events_source_de"]), t_c,
+        ui("Peasants coming and going", "Bauern kommen und gehen"), clock, t_d, liga_txt,
+        src("%s; %s" % (RULES, liga_path)))
+    return [{"titel": "4. Popularity: how the game computes it", "hint": "popularity_rules.json (tools/research/popularity_section.py)",
+             "html": html, "rat": ""}]
+
+
+if __name__ == "__main__":
+    sys.exit("built by tools/research/worker_knowledge_sheet.py")

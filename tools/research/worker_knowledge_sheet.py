@@ -1148,6 +1148,13 @@ def both(en, de):
     return ui(en, de)
 
 
+def game_text(en, de):
+    """A text straight from cr.tex of both installs (06.12.2026, part 4: the event "Löwenangriff" and its message): the game's own
+    words, so the German span carries the class 'gt' and the checks for our own words (own_words, German = English) skip it - they
+    match only <span class='de'>. Use it only for cr.tex texts read at build time, never for a text we wrote."""
+    return "<span class='lt2'><span class='en'>%s</span><span class='de gt'>%s</span></span>" % (esc(en), esc(de))
+
+
 def lang_audio(en_path, de_path):
     """The recording of the chosen language only."""
     return "<span class='only-en'>%s</span><span class='only-de'>%s</span>" % (
@@ -1710,22 +1717,30 @@ def main(out, stamp):
                 "rat": "",
             }
         )
-    # 4 open points, verbatim
+    # 4 popularity and everything that changes it (tools/research/popularity_section.py; Daniel 06.12.2026 20:34 / 21:40) - the
+    # parts after it moved one number up (5 open points, 6 full reports, 7 formulas as code)
+    from wiki_nav import cr_tex as _cr
+    _tx = json.load(io.open(os.path.join("data", "research", "shc_wiki", "texts.json"), encoding="utf-8"))
+    from popularity_section import points as popularity_points
+    points += popularity_points(LIGA_AI, {"ui": ui, "esc": esc, "src": src, "rtable": rtable, "gt": game_text,
+                                          "cr_en": _cr(_tx["en"], _tx["text_start_byte"]),
+                                          "cr_de": _cr(_tx["de"], _tx["text_start_byte"])})
+    # 5 open points, verbatim
     points.append(
         {
-            "titel": "4. Open points",
+            "titel": "5. Open points",
             "hint": "worker_states_from_code.json 'open', answered later: data/research/worker_states/open_points_answers.json",
             "html": open_points_table(st.get("open", [])),
             "rat": "",
         }
     )
 
-    # 5 the five full code-reading reports, verbatim (every line reference) - so no detail is lost
+    # 6 the five full code-reading reports, verbatim (every line reference) - so no detail is lost
     for f in sorted(x for x in os.listdir(ORT) if x.startswith("helper_") and x.endswith(".md")):
         text = io.open(os.path.join(ORT, f), encoding="utf-8").read()
         points.append(
             {
-                "titel": "5. Full report: %s" % f[:-3],
+                "titel": "6. Full report: %s" % f[:-3],
                 "hint": "data/research/worker_states/%s (code reading with line references, spot-checked)"
                 % f,
                 "html": answers_box(f[:-3]) + "<pre style='white-space:pre-wrap;font-size:12px'>%s</pre>" % esc(text),
@@ -1733,13 +1748,13 @@ def main(out, stamp):
             }
         )
 
-    # 6 the formulas as code (constants, Liga values, tests) - crates/samurai-kern/src/worker_model.rs verbatim
+    # 7 the formulas as code (constants, Liga values, tests) - crates/samurai-kern/src/worker_model.rs verbatim
     code = io.open(
         os.path.join("crates", "samurai-kern", "src", "worker_model.rs"), encoding="utf-8"
     ).read()
     points.append(
         {
-            "titel": "6. Formulas as code: worker_model.rs",
+            "titel": "7. Formulas as code: worker_model.rs",
             "hint": "crates/samurai-kern/src/worker_model.rs - tests: cargo test --release --lib worker_model",
             "html": "<pre style='white-space:pre-wrap;font-size:12px'>%s</pre>" % esc(code),
             "rat": "",

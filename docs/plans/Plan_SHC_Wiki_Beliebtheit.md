@@ -115,6 +115,39 @@ only what ucp3.log shows loaded).
   someCount48 = 24 weeks (case 0xb, line 1158), 49 = 12 (case 0x11, 1405), 50 = 16 (case 0x12, 1466), 52 = 12 (case 0x15, 1684),
   53 = 48 (case 0x16, 1700), 51 = 8 (case 0x1e, 1862) - event names: not read yet.
 
+## P1 result, part 2 (read 06.12.2026 22:1x): names, display, how the Liga's rebalancer applies its values
+
+- Event names (cr.tex group 201 = TEXT_ACTION, German from the Liga install): case 0xb entry 2 plague, 0x11 entry 8 lions,
+  0x12 entry 9 bandits, 0x15 entry 12 marriage, 0x16 entry 13 jester (German "Barde"), 0x1e fire without wells (general_warning16).
+  Plague and lions also cut a popularity above 60 to 60 + half the rest at once (lines 1160-1161, 1407-1408).
+- Report names (RenderStatusMenu_Popularity 0043e6c0, cr.tex group 14 = TEXT_REPORTS entries 1, 5, 6, 7, 9, 10, 11, 12; group 199
+  = TEXT_SCENARIO 0x8b, 0x91, 0x92, 0x95, 0x96, 0xb3): Beliebtheit, Nahrung, Steuern, Ueberfuellung, Jahrmaerkte, Religion,
+  Bierausschank, Angstfaktor; Pest, Loewenangriff, Banditen, Vermaehlung, Barde (German install texts).
+- Display: TransformAndRenderPercentage 00433c20 line 16 shows (value * 4) / 100 - the weekly hundredths as whole points per
+  month (4 weeks). The report recomputes each part itself (e.g. food lines 123-165), the rebalancer patches those copies too.
+- rebalancer-1.1.3 init.lua (extracted to the scratchpad, read lines 917-1039, 1040-1377, 1379-1455; templates.lua 1-51):
+  taxation.gold -> 12 values * 100 into an allocated table (line 1386), the level whose gold is 0 becomes the neutral level
+  (lines 1387-1395: Liga 0.00 at index 3 -> level 2, base level 3); taxation.popularity -> table per level read at three places
+  (keep menu, report, actual effect, lines 1396-1440): Liga level 0..11 = 225 125 25 -25 -75 -125 -200 -275 -375 -500 -750 -1000;
+  below the neutral level without gold the neutral value applies. food.ration_bonuses [none/no food, half, extra, double] (lines
+  1245-1262; AOB food_addr_1 offsets 1/70, 61, 44, 31): Liga -250, -125, 0 (normal unchanged), +125, +250; variety_bonuses 2/3/4
+  kinds = 25 / 75 / 125. beer and religion with multipliers: templates.discrete_scaling_code - points = piecewise linear over the
+  coverage % (below t1: x*m1, then + (x - t_i)*m_(i+1)), capped at t4, then rounded down to a multiple of 25 (x * 0x147AE148
+  >> 32 >> 1 * 25). Liga beer t 20/40/80/100 m 3/2/2/1 -> 100 % = 200; religion t 20/56/61/92 m 2/2/3/4 -> from 92 % 251 -> 250;
+  church_bonus 30, cathedral_bonus 45 (base 25, 50). fear_factor.popularity_table: index = level + 5 (lines 1292-1317), Liga
+  -175 -125 -75 -50 -25 0 50 100 125 150 175. population.gathering_rate_skirmish -> the skirmish clock table (AOB = the base
+  values -8 -6 -5 ... found at DAT_TroopDefinedData + 0xb4, line 931); the Liga sets no other population key (liga_ai.json).
+
+## P1 box on the page (06.12.2026 22:3x)
+
+New part "4. Popularity: how the game computes it" (tools/research/popularity_section.py from data/research/shc_wiki/
+popularity_rules.json + liga_ai.json, the Liga values computed the rebalancer's way): when and in which order, the weekly sum,
+limits, reset, the report's per-month display; table of every part (game names from cr.tex 14 / 199 / 201) base vs Team-Liga;
+ale and religion by coverage; the six timed events; peasants coming and going with the base, Liga and campaign tables. The
+parts after it moved up one number (5 open points, 6 full reports, 7 formulas). German check: game texts from cr.tex now carry
+class 'de gt' (game_text in worker_knowledge_sheet.py) and are skipped by the own-word check - negative run: an own "Loewe" in
+our text still stops the build. Browser: section s109 renders in German, 4 tables.
+
 ## Measurement and risks
 
 Every number from code lines or a measured run (Wissensregister), never estimated; Liga values from liga_ai.json and the rebalancer,
