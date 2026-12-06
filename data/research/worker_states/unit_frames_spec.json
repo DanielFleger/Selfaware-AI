@@ -45,6 +45,86 @@
      "source": "UpdateCrusaderArcher @ 0055a800 line 298 (state US_RELOAD_WEAPONUnk from line 294)"
     },
     {
+     "key": "us_aim_weaponunk_field20_0xc1c",
+     "states": [
+      "US_AIM_WEAPONUnk"
+     ],
+     "head": "Aim",
+     "title": "table field20_0xc1c",
+     "what": "table field20_0xc1c",
+     "kind": "table",
+     "gfx_base": "0x139",
+     "table": "field20_0xc1c",
+     "anim_speed": 2,
+     "facing": true,
+     "step": 8,
+     "source": "UpdateCrusaderArcher @ 0055a800 line 343 (state US_AIM_WEAPONUnk from line 310)"
+    },
+    {
+     "key": "us_fire_weaponunk_field23_0xc74",
+     "states": [
+      "US_FIRE_WEAPONUnk"
+     ],
+     "head": "Shoot",
+     "title": "table field23_0xc74",
+     "what": "table field23_0xc74",
+     "kind": "table",
+     "gfx_base": "0x179",
+     "table": "field23_0xc74",
+     "anim_speed": 2,
+     "facing": true,
+     "step": 8,
+     "source": "UpdateCrusaderArcher @ 0055a800 line 408 (state US_FIRE_WEAPONUnk from line 402)"
+    },
+    {
+     "key": "us_stand_upunk_field25_0xce0",
+     "states": [
+      "US_STAND_UPUnk"
+     ],
+     "head": "Stand up",
+     "title": "table field25_0xce0",
+     "what": "table field25_0xce0",
+     "kind": "table",
+     "gfx_base": "0x2c0",
+     "table": "field25_0xce0",
+     "anim_speed": 5,
+     "facing": false,
+     "step": 1,
+     "source": "UpdateCrusaderArcher @ 0055a800 line 600 (state US_STAND_UPUnk from line 588)"
+    },
+    {
+     "key": "us_stand_upunk_field24_0xca0",
+     "states": [
+      "US_STAND_UPUnk"
+     ],
+     "head": "Stand up",
+     "title": "table field24_0xca0",
+     "what": "table field24_0xca0",
+     "kind": "table",
+     "gfx_base": "0x2c0",
+     "table": "field24_0xca0",
+     "anim_speed": 5,
+     "facing": false,
+     "step": 1,
+     "source": "UpdateCrusaderArcher @ 0055a800 line 604 (state US_STAND_UPUnk from line 588)"
+    },
+    {
+     "key": "us_stand_upunk_anim_archer_crusaderandarabian1",
+     "states": [
+      "US_STAND_UPUnk"
+     ],
+     "head": "Stand up",
+     "title": "table ANIM_Archer_CrusaderAndArabian1",
+     "what": "table ANIM_Archer_CrusaderAndArabian1",
+     "kind": "table",
+     "gfx_base": "0x2c0",
+     "table": "ANIM_Archer_CrusaderAndArabian1",
+     "anim_speed": 5,
+     "facing": false,
+     "step": 1,
+     "source": "UpdateCrusaderArcher @ 0055a800 line 618 (state US_STAND_UPUnk from line 588)"
+    },
+    {
      "key": "us_sit_downunk_field26_0xd18",
      "states": [
       "US_SIT_DOWNUnk"
@@ -109,6 +189,38 @@
      "source": "UpdateCrusaderArcher @ 0055a800 line 705 (state US_SIT_DOWNUnk from line 640)"
     },
     {
+     "key": "us_death_02_us_stand_upunk_us_reload_weaponunk_field100_0x1dd0",
+     "states": [
+      "US_DEATH_02|US_STAND_UPUnk|US_RELOAD_WEAPONUnk"
+     ],
+     "head": "State US_DEATH_02|US_STAND_UPUnk|US_RELOAD_WEAPONUnk",
+     "title": "table field100_0x1dd0",
+     "what": "table field100_0x1dd0",
+     "kind": "table",
+     "gfx_base": "0x411",
+     "table": "field100_0x1dd0",
+     "anim_speed": 3,
+     "facing": true,
+     "step": 8,
+     "source": "UpdateCrusaderArcher @ 0055a800 line 807 (state US_DEATH_02|US_STAND_UPUnk|US_RELOAD_WEAPONUnk from line 761)"
+    },
+    {
+     "key": "us_dig_field101_0x1df8",
+     "states": [
+      "US_DIG"
+     ],
+     "head": "Dig",
+     "title": "table field101_0x1df8",
+     "what": "table field101_0x1df8",
+     "kind": "table",
+     "gfx_base": "0x411",
+     "table": "field101_0x1df8",
+     "anim_speed": 3,
+     "facing": true,
+     "step": 8,
+     "source": "UpdateCrusaderArcher @ 0055a800 line 875 (state US_DIG from line 839)"
+    },
+    {
      "key": "us_melee_attack_field31_0xf84",
      "states": [
       "US_MELEE_ATTACK"
@@ -171,6 +283,22 @@
      "facing": false,
      "step": 8,
      "source": "UpdateCrusaderArcher @ 0055a800 line 1181 (state US_DEATH_02 from line 1172)"
+    },
+    {
+     "key": "us_stone_death_03_anim_frames_unitdeath",
+     "states": [
+      "US_STONE_DEATH_03"
+     ],
+     "head": "Die",
+     "title": "table ANIM_Frames_UnitDeath",
+     "what": "table ANIM_Frames_UnitDeath",
+     "kind": "table",
+     "gfx_base": "0x300",
+     "table": "ANIM_Frames_UnitDeath",
+     "anim_speed": 2,
+     "facing": false,
+     "step": 1,
+     "source": "UpdateCrusaderArcher @ 0055a800 line 1228 (state US_STONE_DEATH_03 from line 1224)"
     }
    ]
   },
@@ -351,6 +479,22 @@
      "facing": true,
      "step": 8,
      "source": "UpdateCrossbowman @ 0055c7b0 line 501 (state US_MELEE_ATTACK_WALL from line 494)"
+    },
+    {
+     "key": "us_death_03_anim_frames_unitdeath",
+     "states": [
+      "US_DEATH_03"
+     ],
+     "head": "Die",
+     "title": "table ANIM_Frames_UnitDeath",
+     "what": "table ANIM_Frames_UnitDeath",
+     "kind": "table",
+     "gfx_base": "0xd0",
+     "table": "ANIM_Frames_UnitDeath",
+     "anim_speed": 2,
+     "facing": false,
+     "step": 1,
+     "source": "UpdateCrossbowman @ 0055c7b0 line 693 (state US_DEATH_03 from line 689)"
     }
    ]
   },
@@ -485,6 +629,38 @@
      "source": "UpdateSpearman @ 0055da50 line 248 (state 3 from line 238)"
     },
     {
+     "key": "us_death_02_us_stand_upunk_us_reload_weaponunk_field100_0x1dd0",
+     "states": [
+      "US_DEATH_02|US_STAND_UPUnk|US_RELOAD_WEAPONUnk"
+     ],
+     "head": "State US_DEATH_02|US_STAND_UPUnk|US_RELOAD_WEAPONUnk",
+     "title": "table field100_0x1dd0",
+     "what": "table field100_0x1dd0",
+     "kind": "table",
+     "gfx_base": "0xf9",
+     "table": "field100_0x1dd0",
+     "anim_speed": 3,
+     "facing": true,
+     "step": 8,
+     "source": "UpdateSpearman @ 0055da50 line 333 (state US_DEATH_02|US_STAND_UPUnk|US_RELOAD_WEAPONUnk from line 287)"
+    },
+    {
+     "key": "us_dig_field101_0x1df8",
+     "states": [
+      "US_DIG"
+     ],
+     "head": "Dig",
+     "title": "table field101_0x1df8",
+     "what": "table field101_0x1df8",
+     "kind": "table",
+     "gfx_base": "0xf9",
+     "table": "field101_0x1df8",
+     "anim_speed": 2,
+     "facing": true,
+     "step": 8,
+     "source": "UpdateSpearman @ 0055da50 line 398 (state US_DIG from line 363)"
+    },
+    {
      "key": "us_melee_attack_field92_0x1c04",
      "states": [
       "US_MELEE_ATTACK"
@@ -531,6 +707,22 @@
      "facing": false,
      "step": 8,
      "source": "UpdateSpearman @ 0055da50 line 833 (state US_DEATH_02 from line 823)"
+    },
+    {
+     "key": "us_stone_death_03_field5_0x66c",
+     "states": [
+      "US_STONE_DEATH_03"
+     ],
+     "head": "Die",
+     "title": "table field5_0x66c",
+     "what": "table field5_0x66c",
+     "kind": "table",
+     "gfx_base": "0x258",
+     "table": "field5_0x66c",
+     "anim_speed": 1,
+     "facing": false,
+     "step": 1,
+     "source": "UpdateSpearman @ 0055da50 line 879 (state US_STONE_DEATH_03 from line 875)"
     }
    ]
   },
@@ -551,6 +743,86 @@
      "kind": "walk",
      "offset": "0x1",
      "source": "walking pictures: facing + animationSheetFrameOffset (1 when walking) + step * 8, frames_spec _rules walk"
+    },
+    {
+     "key": "us_idleunk_field37_0x10c8",
+     "states": [
+      "US_IDLEUnk"
+     ],
+     "head": "Stand",
+     "title": "table field37_0x10c8",
+     "what": "table field37_0x10c8",
+     "kind": "table",
+     "gfx_base": "0xc8",
+     "table": "field37_0x10c8",
+     "anim_speed": 2,
+     "facing": false,
+     "step": 1,
+     "source": "UpdatePikeman @ 0055f110 line 172 (state US_IDLEUnk from line 155)"
+    },
+    {
+     "key": "us_idleunk_field38_0x10f4",
+     "states": [
+      "US_IDLEUnk"
+     ],
+     "head": "Stand",
+     "title": "table field38_0x10f4",
+     "what": "table field38_0x10f4",
+     "kind": "table",
+     "gfx_base": "0xc0",
+     "table": "field38_0x10f4",
+     "anim_speed": 2,
+     "facing": false,
+     "step": 1,
+     "source": "UpdatePikeman @ 0055f110 line 198 (state US_IDLEUnk from line 155)"
+    },
+    {
+     "key": "us_idleunk_field39_0x114c",
+     "states": [
+      "US_IDLEUnk"
+     ],
+     "head": "Stand",
+     "title": "table field39_0x114c",
+     "what": "table field39_0x114c",
+     "kind": "table",
+     "gfx_base": "0xc0",
+     "table": "field39_0x114c",
+     "anim_speed": 2,
+     "facing": false,
+     "step": 1,
+     "source": "UpdatePikeman @ 0055f110 line 208 (state US_IDLEUnk from line 155)"
+    },
+    {
+     "key": "us_idleunk_field34_0x1014",
+     "states": [
+      "US_IDLEUnk"
+     ],
+     "head": "Stand",
+     "title": "table field34_0x1014",
+     "what": "table field34_0x1014",
+     "kind": "table",
+     "gfx_base": "0xc0",
+     "table": "field34_0x1014",
+     "anim_speed": 2,
+     "facing": false,
+     "step": 1,
+     "source": "UpdatePikeman @ 0055f110 line 220 (state US_IDLEUnk from line 155)"
+    },
+    {
+     "key": "us_idleunk_field33_0xfe4",
+     "states": [
+      "US_IDLEUnk"
+     ],
+     "head": "Stand",
+     "title": "table field33_0xfe4",
+     "what": "table field33_0xfe4",
+     "kind": "table",
+     "gfx_base": "0xc0",
+     "table": "field33_0xfe4",
+     "anim_speed": 2,
+     "facing": false,
+     "step": 1,
+     "source": "UpdatePikeman @ 0055f110 line 224 (state US_IDLEUnk from line 155)"
     },
     {
      "key": "2_field34_0x1014",
@@ -617,6 +889,38 @@
      "source": "UpdatePikeman @ 0055f110 line 321 (state 3 from line 303)"
     },
     {
+     "key": "us_death_02_us_stand_upunk_us_reload_weaponunk_field44_0x1238",
+     "states": [
+      "US_DEATH_02|US_STAND_UPUnk|US_RELOAD_WEAPONUnk"
+     ],
+     "head": "State US_DEATH_02|US_STAND_UPUnk|US_RELOAD_WEAPONUnk",
+     "title": "table field44_0x1238",
+     "what": "table field44_0x1238",
+     "kind": "table",
+     "gfx_base": "0x1db",
+     "table": "field44_0x1238",
+     "anim_speed": 3,
+     "facing": true,
+     "step": 8,
+     "source": "UpdatePikeman @ 0055f110 line 388 (state US_DEATH_02|US_STAND_UPUnk|US_RELOAD_WEAPONUnk from line 343)"
+    },
+    {
+     "key": "us_dig_field45_0x125c",
+     "states": [
+      "US_DIG"
+     ],
+     "head": "Dig",
+     "title": "table field45_0x125c",
+     "what": "table field45_0x125c",
+     "kind": "table",
+     "gfx_base": "0x1db",
+     "table": "field45_0x125c",
+     "anim_speed": 3,
+     "facing": true,
+     "step": 8,
+     "source": "UpdatePikeman @ 0055f110 line 455 (state US_DIG from line 420)"
+    },
+    {
      "key": "us_melee_attack_wall_field42_0x11f8",
      "states": [
       "US_MELEE_ATTACK_WALL"
@@ -631,6 +935,22 @@
      "facing": true,
      "step": 8,
      "source": "UpdatePikeman @ 0055f110 line 645 (state US_MELEE_ATTACK_WALL from line 638)"
+    },
+    {
+     "key": "us_death_03_anim_worker_shared1",
+     "states": [
+      "US_DEATH_03"
+     ],
+     "head": "Die",
+     "title": "table ANIM_Worker_Shared1",
+     "what": "table ANIM_Worker_Shared1",
+     "kind": "table",
+     "gfx_base": "0x10a",
+     "table": "ANIM_Worker_Shared1",
+     "anim_speed": 2,
+     "facing": false,
+     "step": 1,
+     "source": "UpdatePikeman @ 0055f110 line 862 (state US_DEATH_03 from line 858)"
     }
    ]
   },
@@ -701,6 +1021,38 @@
      "source": "UpdateMaceman @ 00560700 line 190 (state 2 from line 178)"
     },
     {
+     "key": "us_death_02_us_stand_upunk_us_reload_weaponunk_field100_0x1dd0",
+     "states": [
+      "US_DEATH_02|US_STAND_UPUnk|US_RELOAD_WEAPONUnk"
+     ],
+     "head": "State US_DEATH_02|US_STAND_UPUnk|US_RELOAD_WEAPONUnk",
+     "title": "table field100_0x1dd0",
+     "what": "table field100_0x1dd0",
+     "kind": "table",
+     "gfx_base": "0x331",
+     "table": "field100_0x1dd0",
+     "anim_speed": 3,
+     "facing": true,
+     "step": 8,
+     "source": "UpdateMaceman @ 00560700 line 293 (state US_DEATH_02|US_STAND_UPUnk|US_RELOAD_WEAPONUnk from line 248)"
+    },
+    {
+     "key": "us_dig_field101_0x1df8",
+     "states": [
+      "US_DIG"
+     ],
+     "head": "Dig",
+     "title": "table field101_0x1df8",
+     "what": "table field101_0x1df8",
+     "kind": "table",
+     "gfx_base": "0x331",
+     "table": "field101_0x1df8",
+     "anim_speed": 3,
+     "facing": true,
+     "step": 8,
+     "source": "UpdateMaceman @ 00560700 line 358 (state US_DIG from line 323)"
+    },
+    {
      "key": "us_melee_attack_wall_field50_0x1388",
      "states": [
       "US_MELEE_ATTACK_WALL"
@@ -731,6 +1083,22 @@
      "facing": false,
      "step": 8,
      "source": "UpdateMaceman @ 00560700 line 771 (state US_DEATH_02 from line 762)"
+    },
+    {
+     "key": "us_stone_death_03_anim_worker_shared1",
+     "states": [
+      "US_STONE_DEATH_03"
+     ],
+     "head": "Die",
+     "title": "table ANIM_Worker_Shared1",
+     "what": "table ANIM_Worker_Shared1",
+     "kind": "table",
+     "gfx_base": "0x1f0",
+     "table": "ANIM_Worker_Shared1",
+     "anim_speed": 2,
+     "facing": false,
+     "step": 1,
+     "source": "UpdateMaceman @ 00560700 line 817 (state US_STONE_DEATH_03 from line 813)"
     }
    ]
   },
@@ -879,6 +1247,22 @@
      "facing": true,
      "step": 8,
      "source": "UpdateSwordsman @ 00561c10 line 304 (state US_MELEE_ATTACK_WALL from line 297)"
+    },
+    {
+     "key": "us_death_03_anim_worker_shared1",
+     "states": [
+      "US_DEATH_03"
+     ],
+     "head": "Die",
+     "title": "table ANIM_Worker_Shared1",
+     "what": "table ANIM_Worker_Shared1",
+     "kind": "table",
+     "gfx_base": "0x180",
+     "table": "ANIM_Worker_Shared1",
+     "anim_speed": 2,
+     "facing": false,
+     "step": 1,
+     "source": "UpdateSwordsman @ 00561c10 line 529 (state US_DEATH_03 from line 524)"
     }
    ]
   },
@@ -901,148 +1285,100 @@
      "source": "walking pictures: facing + animationSheetFrameOffset (1 when walking) + step * 8, frames_spec _rules walk"
     },
     {
-     "key": "us_idleunk_field111_0x2084",
+     "key": "us_idleunk_field113_0x2184_field112_0x2104",
      "states": [
       "US_IDLEUnk"
      ],
      "head": "Stand",
-     "title": "table field111_0x2084",
-     "what": "table field111_0x2084",
-     "kind": "table",
-     "gfx_base": "0xf9",
-     "table": "field111_0x2084",
-     "anim_speed": 5,
-     "facing": true,
-     "step": 8,
-     "source": "UpdateKnight @ 00562aa0 line 80 (state US_IDLEUnk from line 73)"
-    },
-    {
-     "key": "us_idleunk_field112_0x2104",
-     "states": [
-      "US_IDLEUnk"
-     ],
-     "head": "Stand",
-     "title": "table field112_0x2104",
-     "what": "table field112_0x2104",
-     "kind": "table",
-     "gfx_base": "0xf9",
-     "table": "field112_0x2104",
-     "anim_speed": 5,
-     "facing": true,
-     "step": 8,
-     "source": "UpdateKnight @ 00562aa0 line 91 (state US_IDLEUnk from line 73)"
-    },
-    {
-     "key": "us_idleunk_field113_0x2184",
-     "states": [
-      "US_IDLEUnk"
-     ],
-     "head": "Stand",
-     "title": "table field113_0x2184",
-     "what": "table field113_0x2184",
+     "title": "table field113_0x2184 + rider field112_0x2104",
+     "what": "table field113_0x2184 + rider field112_0x2104",
      "kind": "table",
      "gfx_base": "0xf9",
      "table": "field113_0x2184",
      "anim_speed": 5,
      "facing": true,
      "step": 8,
-     "source": "UpdateKnight @ 00562aa0 line 102 (state US_IDLEUnk from line 73)"
+     "source": "UpdateKnight @ 00562aa0 line 102 (state US_IDLEUnk from line 73)",
+     "top": {
+      "gm1": "gm/body_knight_top.gm1",
+      "gfx_base": "0x369",
+      "table": "field112_0x2104",
+      "facing": true,
+      "step": 8,
+      "source": "UpdateKnight @ 00562aa0 line 91 (imageIDUnk, drawn over the body by renderUnits @ 004e7810 lines 215-234)"
+     }
     },
     {
-     "key": "3_field114_0x2210",
+     "key": "3_field115_0x223c_field114_0x2210",
      "states": [
       "3"
      ],
      "head": "State 3",
-     "title": "table field114_0x2210",
-     "what": "table field114_0x2210",
-     "kind": "table",
-     "gfx_base": "0xf9",
-     "table": "field114_0x2210",
-     "anim_speed": 8,
-     "facing": true,
-     "step": 8,
-     "source": "UpdateKnight @ 00562aa0 line 132 (state 3 from line 121)"
-    },
-    {
-     "key": "3_field115_0x223c",
-     "states": [
-      "3"
-     ],
-     "head": "State 3",
-     "title": "table field115_0x223c",
-     "what": "table field115_0x223c",
+     "title": "table field115_0x223c + rider field114_0x2210",
+     "what": "table field115_0x223c + rider field114_0x2210",
      "kind": "table",
      "gfx_base": "0xf9",
      "table": "field115_0x223c",
      "anim_speed": 8,
      "facing": true,
      "step": 8,
-     "source": "UpdateKnight @ 00562aa0 line 142 (state 3 from line 121)"
+     "source": "UpdateKnight @ 00562aa0 line 142 (state 3 from line 121)",
+     "top": {
+      "gm1": "gm/body_knight_top.gm1",
+      "gfx_base": "0x1d9",
+      "table": "field114_0x2210",
+      "facing": true,
+      "step": 8,
+      "source": "UpdateKnight @ 00562aa0 line 132 (imageIDUnk, drawn over the body by renderUnits @ 004e7810 lines 215-234)"
+     }
     },
     {
-     "key": "us_melee_attack_field117_0x2290",
+     "key": "us_melee_attack_field118_0x22dc_field116_0x2264",
      "states": [
       "US_MELEE_ATTACK"
      ],
      "head": "Melee attack",
-     "title": "table field117_0x2290",
-     "what": "table field117_0x2290",
-     "kind": "table",
-     "gfx_base": "0xf9",
-     "table": "field117_0x2290",
-     "anim_speed": 3,
-     "facing": true,
-     "step": 8,
-     "source": "UpdateKnight @ 00562aa0 line 264 (state US_MELEE_ATTACK from line 232)"
-    },
-    {
-     "key": "us_melee_attack_field116_0x2264",
-     "states": [
-      "US_MELEE_ATTACK"
-     ],
-     "head": "Melee attack",
-     "title": "table field116_0x2264",
-     "what": "table field116_0x2264",
-     "kind": "table",
-     "gfx_base": "0xf9",
-     "table": "field116_0x2264",
-     "anim_speed": 3,
-     "facing": true,
-     "step": 8,
-     "source": "UpdateKnight @ 00562aa0 line 275 (state US_MELEE_ATTACK from line 232)"
-    },
-    {
-     "key": "us_melee_attack_field118_0x22dc",
-     "states": [
-      "US_MELEE_ATTACK"
-     ],
-     "head": "Melee attack",
-     "title": "table field118_0x22dc",
-     "what": "table field118_0x22dc",
+     "title": "table field118_0x22dc + rider field116_0x2264",
+     "what": "table field118_0x22dc + rider field116_0x2264",
      "kind": "table",
      "gfx_base": "0xf9",
      "table": "field118_0x22dc",
      "anim_speed": 3,
      "facing": true,
      "step": 8,
-     "source": "UpdateKnight @ 00562aa0 line 286 (state US_MELEE_ATTACK from line 232)"
+     "source": "UpdateKnight @ 00562aa0 line 286 (state US_MELEE_ATTACK from line 232)",
+     "top": {
+      "gm1": "gm/body_knight_top.gm1",
+      "gfx_base": "0x371",
+      "table": "field116_0x2264",
+      "facing": true,
+      "step": 8,
+      "source": "UpdateKnight @ 00562aa0 line 275 (imageIDUnk, drawn over the body by renderUnits @ 004e7810 lines 215-234)"
+     }
     },
     {
-     "key": "us_death_01_anim_worker_shared1",
+     "key": "us_death_01_anim_worker_shared1_anim_worker_shared1",
      "states": [
       "US_DEATH_01"
      ],
      "head": "Die",
-     "title": "table ANIM_Worker_Shared1",
-     "what": "table ANIM_Worker_Shared1",
+     "title": "table ANIM_Worker_Shared1 + rider ANIM_Worker_Shared1",
+     "what": "table ANIM_Worker_Shared1 + rider ANIM_Worker_Shared1",
      "kind": "table",
      "gfx_base": "0x160",
      "table": "ANIM_Worker_Shared1",
      "anim_speed": 2,
      "facing": false,
      "step": 1,
-     "source": "UpdateKnight @ 00562aa0 line 497 (state US_DEATH_01 from line 493)"
+     "source": "UpdateKnight @ 00562aa0 line 497 (state US_DEATH_01 from line 493)",
+     "top": {
+      "gm1": "gm/body_knight_top.gm1",
+      "gfx_base": "0x258",
+      "table": "ANIM_Worker_Shared1",
+      "facing": false,
+      "step": 1,
+      "source": "UpdateKnight @ 00562aa0 line 497 (imageIDUnk, drawn over the body by renderUnits @ 004e7810 lines 215-234)"
+     }
     },
     {
      "key": "us_stone_death_03_anim_worker_shared1",

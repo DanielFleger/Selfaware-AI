@@ -84,3 +84,10 @@ Risks: shared walk/death tables (one source for many units); units with several 
   walk/death; knight shows only the horse (rider in body_knight_top.gm1, not overlaid - open). Negative run: base 0x79 -> 0x7a gives
   a different strip. Browser: players step (background position -300 -> -800 px). Not found by the reader: several states per unit
   (no base) - listed as open.
+- Knight composed 21:0x (Daniel 20:26 "Auch dieser zusammengesetzte ritter stuff"): renderUnits @ 004e7810 lines 215-234 draws a
+  second layer (imageIDUnk from gmIDUnk, offset field63_0x88 - not set in UpdateKnight) when graphicSize > 1; UpdateKnight sets
+  gmIDUnk = 0x6e (110 = body_knight_top) and per state a rider formula into imageIDUnk. Reader: formulas to gfxNumber (body) and
+  imageIDUnk (top), also via a variable; layered units stop at the next table read; rider paired with the body animation of the
+  same state. worker_frames.py + gm1_frames.js lay the rider over the horse cell by cell. Checked by eye: melee composite (rider
+  with sword on the horse, 8 directions); strip 89 % transparent (measured in the browser canvas). Open: rider while walking (shared
+  move code), rider variants field111 / field117 not paired.

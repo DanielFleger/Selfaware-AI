@@ -49,7 +49,7 @@ def run_of(values, stop=None):
     return seq
 
 
-def strip(toolkit, gm1, out_png, facing_rows, palette):
+def strip(toolkit, gm1, out_png, facing_rows, palette, top_gm1=None, top_rows=None):
     cmd = [
         "node",
         os.path.join(HERE, "gm1_frames.js"),
@@ -59,6 +59,9 @@ def strip(toolkit, gm1, out_png, facing_rows, palette):
         "/".join(",".join(map(str, r)) for r in facing_rows),
         str(palette),
     ]
+    if top_gm1:
+        # a second layer drawn over each cell (the knight's rider, stage H 06.12.2026)
+        cmd += [top_gm1, "/".join(",".join(map(str, r)) for r in top_rows)]
     res = subprocess.run(cmd, capture_output=True, text=True)
     if res.returncode != 0:
         raise SystemExit("gm1_frames.js failed for %s: %s" % (out_png, res.stderr.strip()))
@@ -193,6 +196,20 @@ def build(worker, w, tables, speeds, game, toolkit, strip_dir):
             for k in ("sound", "end_gfx"):
                 if k in a:
                     row[k] = a[k]
+            if a.get("top"):
+                # body and top layer per animation step (no picture shared): the step k shows body table value k and top table
+                # value k; the run ends where either table ends
+                tp = a["top"]
+                vb = seqs_raw[0]
+                vt = run_of(tables[tp["table"]])
+                n = min(len(vb), len(vt))
+                tstep = tp.get("step", FACINGS)
+                row.update(pictures=[base + vb[i] * step for i in range(n)], frames=list(range(n)), sequences=[list(range(n))],
+                           table_values=[vb[:n]], top={"gm1": tp["gm1"], "table": tp["table"], "source": tp["source"],
+                                                       "pictures": [int(tp["gfx_base"], 16) - 1 + vt[i] * tstep for i in range(n)],
+                                                       "facing": tp.get("facing", True), "table_values": vt[:n]})
+                row["formula"] += "; rider: %s%s + frame * %d from %s (%s)" % (
+                    tp["gfx_base"], " + facing" if tp.get("facing", True) else "", tstep, tp["table"], tp["gm1"])
         # one sheet row per facing (0..7) where the code adds the facing, else one row (W:4134 / 3928 / 4458)
         turns = a["kind"] == "walk" or (a["kind"] == "table" and a.get("facing", True))
         if a["kind"] == "set":
@@ -202,7 +219,12 @@ def build(worker, w, tables, speeds, game, toolkit, strip_dir):
         row["facing_rows"] = [[n + f for n in row["pictures"]] for f in range(row["facings"])]
         # folder without spaces: "chopping block/x.png" broke the CSS url() and the player stayed empty (Daniel 03.12.2026 17:49)
         png = os.path.join(strip_dir, re.sub(r"[^a-z0-9]+", "_", worker.lower()), "%s.png" % a["key"])
-        meta = strip(toolkit, gm1, png, row["facing_rows"], w["palette"])
+        top_rows = None
+        if row.get("top"):
+            tpics = row["top"]["pictures"]
+            top_rows = [[n + (f if row["top"]["facing"] else 0) for n in tpics] for f in range(row["facings"])]
+        meta = strip(toolkit, gm1, png, row["facing_rows"], w["palette"],
+                     os.path.join(game, *row["top"]["gm1"].split("/")) if row.get("top") else None, top_rows)
         row.update(
             strip=os.path.relpath(png, os.path.join("docs", "research")).replace("\\", "/"),
             cell_w=meta["cell_w"],

@@ -8,7 +8,9 @@
 //   through it with that). Prints one JSON line: {out, cell_w, cell_h, rows, count_in_file}.
 const fs = require('fs');
 const path = require('path');
-const [toolkit, gm1File, out, spec, pal] = process.argv.slice(2);
+// optional: <top file.gm1> <top pictures> - a second layer drawn over every cell, bottom-left like the first (the knight's rider,
+// renderUnits @ 004e7810 lines 215-234 draws imageIDUnk from gmIDUnk over the body; stage H 06.12.2026)
+const [toolkit, gm1File, out, spec, pal, topFile, topSpec] = process.argv.slice(2);
 const { readGm1, tgxToRgba } = require(path.resolve(toolkit, 'src', 'node', 'gm1.js'));
 const { encodeRgbaPng } = require(path.resolve(toolkit, 'src', 'node', 'pixel-image.js'));
 
@@ -41,19 +43,41 @@ const picks = wanted.map((n) => {
   const palette = DATA_TYPE === 2 ? g.palettes[pal !== undefined ? Number(pal) : p.palette] || g.palettes[0] : undefined;
   return { n, w: p.width, h: p.height, rgba: tgxToRgba(raw, p.width, p.height, palette) };
 });
-const CW = Math.max(...picks.map((p) => p.w)), CH = Math.max(...picks.map((p) => p.h));
+let tops = null;
+if (topFile) {
+  const tg = readGm1(fs.readFileSync(topFile));
+  const tType = tg.buffer.readUInt32LE(20);
+  const tWanted = topSpec.split('/').map(pictureList).flat();
+  const tBad = tWanted.filter((n) => !(n >= 0 && n < tg.count));
+  if (tBad.length || tWanted.length !== wanted.length) {
+    console.error('top layer: picture index outside the file or count differs:', tBad.join(','), tWanted.length, wanted.length);
+    process.exit(2);
+  }
+  tops = tWanted.map((n) => {
+    const p = tg.pictures[n];
+    const raw = tg.buffer.subarray(tg.picturesAt + p.offset, tg.picturesAt + p.offset + p.size);
+    const palette = tType === 2 ? tg.palettes[pal !== undefined ? Number(pal) : p.palette] || tg.palettes[0] : undefined;
+    return { n, w: p.width, h: p.height, rgba: tgxToRgba(raw, p.width, p.height, palette) };
+  });
+}
+const all = tops ? picks.concat(tops) : picks;
+const CW = Math.max(...all.map((p) => p.w)), CH = Math.max(...all.map((p) => p.h));
 const cols = Math.max(...rows.map((r) => r.length));
 const W = CW * cols, H = CH * rows.length;
 const sheet = Buffer.alloc(W * H * 4);
 let k = 0;
 rows.forEach((row, r) => {
   row.forEach((_, i) => {
-    const p = picks[k];
+    const layers = tops ? [picks[k], tops[k]] : [picks[k]];
     k += 1;
-    for (let y = 0; y < p.h; y += 1) {
-      for (let x = 0; x < p.w; x += 1) {
-        const s = (y * p.w + x) * 4, d = ((r * CH + y + CH - p.h) * W + i * CW + x) * 4;
-        for (let c = 0; c < 4; c += 1) sheet[d + c] = p.rgba[s + c];
+    for (const p of layers) {
+      for (let y = 0; y < p.h; y += 1) {
+        for (let x = 0; x < p.w; x += 1) {
+          const s = (y * p.w + x) * 4, d = ((r * CH + y + CH - p.h) * W + i * CW + x) * 4;
+          // the top layer covers only where it has pixels (alpha > 0)
+          if (p.rgba[s + 3] === 0 && p !== layers[0]) continue;
+          for (let c = 0; c < 4; c += 1) sheet[d + c] = p.rgba[s + c];
+        }
       }
     }
   });

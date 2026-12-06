@@ -60,6 +60,10 @@
    "to": "Tabelle \\1"
   },
   {
+   "re": "^table (field\\d+_0x[0-9a-f]+|ANIM_[A-Za-z_0-9]+) \\+ rider (field\\d+_0x[0-9a-f]+|ANIM_[A-Za-z_0-9]+)$",
+   "to": "Tabelle \\1 + Reiter \\2"
+  },
+  {
    "re": "^table values: (.*)$",
    "to": "Tabellenwerte: \\1"
   },
@@ -406,6 +410,9 @@
   "crew (engineers)": "Mannschaft (Baumeister)",
   "2. Building types only in the code": "2. Gebäudetypen nur im Code",
   "2. Ruins (map editor)": "2. Ruinen (Karteneditor)",
+  "Stand up": "Aufstehen",
+  "Dig": "Graben",
+  "State US_DEATH_02|US_STAND_UPUnk|US_RELOAD_WEAPONUnk": "Zustand US_DEATH_02|US_STAND_UPUnk|US_RELOAD_WEAPONUnk",
   "Aim": "Zielen",
   "Die": "Sterben",
   "Hit a wall or building": "Mauer oder Gebäude angreifen",

@@ -67,10 +67,13 @@ def joined(block):
 
 
 TABLE_READ = re.compile(r"(\w+) = (?:\(int\)\(char\))?DAT_UnitPropertiesDefinedData\.(?:\w+\.)*?(\w+)\s*\[")
-GFX = re.compile(r"gfxNumber = (.*?);")
+# the picture can go to gfxNumber (the body) or to imageIDUnk (a second layer from another file, e.g. the knight's rider -
+# renderUnits @ 004e7810 lines 215-234 draws it when graphicSize > 1); the formula may first go into a variable
+GFX = re.compile(r"(gfxNumber|imageIDUnk) = (.*?);")
+VIA = re.compile(r"(iVar\d+) = ([^;=]*facingDirectionMapOrientationCorrected[^;]*\* 8|iVar\d+ \+ (?:0x[0-9a-f]+|\d+));")
 
 
-def anims_of(block, first_line):
+def anims_of(block, first_line, layered=False):
     """Per table read: the picture formula of the next gfxNumber assignment within 40 statements - with the facing and * 8
     ('facing + 0xB + v * 8', facing True, step 8) or without ('v + 0xB', facing False, step 1)."""
     res = []
@@ -80,22 +83,38 @@ def anims_of(block, first_line):
         if not m:
             continue
         table = m.group(2)
-        base = facing = step = end = None
+        found, end, pending = {}, None, {}
         for _, st2 in stmts[k + 1: k + 40]:
+            if layered and TABLE_READ.search(st2):
+                break  # two-layer units: the next table read starts the next animation (else variants share a formula)
+            v = VIA.search(st2)
+            if v:
+                pending[v.group(1)] = v.group(2)
+                continue
             g = GFX.search(st2)
             if not g:
                 continue
-            expr = g.group(1)
-            const = re.findall(r"0x[0-9a-f]+", expr)
+            target, expr = g.group(1), g.group(2)
+            layer = "top" if target == "imageIDUnk" else "body"
+            if layer in found:
+                continue
+            if expr.strip() in pending:
+                expr = pending[expr.strip()]
+            const = re.findall(r"0x[0-9a-f]+|\b\d{3,}\b", expr)
+            const = [c if c.startswith("0x") else hex(int(c)) for c in const]
             if "* 8" in expr and const:
-                base, facing, step = const[0], "facingDirection" in expr, 8
-                break
-            if const and re.search(r"iVar\d+ \+ 0x|animationFrame \+ 0x", expr):
-                base, facing, step = const[0], False, 1
-                break
-            if const and end is None and "facingDirection" in expr:
+                found[layer] = (const[0], "facingDirection" in expr, 8)
+            elif const and re.search(r"iVar\d+ \+ (0x|\d)|animationFrame \+ (0x|\d)", expr):
+                found[layer] = (const[0], False, 1)
+            elif const and end is None and "facingDirection" in expr:
                 end = const[0]
-        res.append({"table": table, "gfx_base": base, "facing": facing, "step": step, "end_gfx": end, "line": first_line + i + 1})
+            if len(found) == 2:
+                break
+        if not found:
+            found["body"] = (None, None, None)
+        for layer, (base, facing, step) in found.items():
+            res.append({"table": table, "gfx_base": base, "facing": facing, "step": step, "end_gfx": end, "layer": layer,
+                        "line": first_line + i + 1})
     return res
 
 
@@ -133,29 +152,51 @@ def main(exe_path, fdir, types):
         sid = by_type[t]["values"]["DAT_SPRITE_ID"]
         entry = {"unit_type": t, "code_name": by_type[t]["code_name"], "sprite_id": sid, "gm1": gm_file(exe, sid),
                  "function": "%s @ %s" % (fn, addr), "states": []}
+        layered = bool(re.search("gmIDUnk = ", code))
         for label, line, block in states(code):
-            a = anims_of(block, line)
+            a = anims_of(block, line, layered)
             sp = re.search(r"animationSpeed = (\d+);", block)
             off = re.search(r"animationSheetFrameOffset = (0x[0-9a-f]+|\d+);", block)
             if a or (off and label == "US_MOVE_TO_DESTINATION"):
                 entry["states"].append({"state": label, "line": line, "anims": a, "anim_speed": int(sp.group(1)) if sp else None,
                                         "walk_offset": off.group(1) if off else None})
+        # a second picture layer (rider): the file the function puts into gmIDUnk
+        top_gm = re.search(r"gmIDUnk = (0x[0-9a-f]+|\d+);", code)
+        entry["top_gm1"] = gm_file(exe, int(top_gm.group(1), 0)) if top_gm else None
         out["units"][str(t)] = entry
-        # the spec for tools/research/worker_frames.py: one table animation per (state, table) with a base, plus walking
+        # the spec for tools/research/worker_frames.py: one table animation per (state, table) with a base, plus walking;
+        # a top-layer picture (rider) rides on the body animation of the same state - the same table first, else the state's first
         anims, seen = [], set()
         for s in entry["states"]:
-            for a in s["anims"]:
-                if not a["gfx_base"] or (s["state"], a["table"]) in seen:
+            bodies = [a for a in s["anims"] if a["gfx_base"] and a["layer"] == "body"]
+            tops = [a for a in s["anims"] if a["gfx_base"] and a["layer"] == "top"]
+            pairs = {}
+            for tp in tops:
+                mate = next((b for b in bodies if b["table"] == tp["table"]), bodies[0] if bodies else None)
+                if mate is not None and entry["top_gm1"]:
+                    pairs.setdefault(id(mate), []).append(tp)
+            expanded = []
+            for b in bodies:
+                for tp in pairs.get(id(b), [None]):
+                    expanded.append((b, tp))
+            for a, tp in expanded:
+                if (s["state"], a["table"], tp["table"] if tp else None) in seen:
                     continue
-                seen.add((s["state"], a["table"]))
-                key = re.sub(r"[^a-z0-9]+", "_", ("%s_%s" % (s["state"], a["table"])).lower()).strip("_")
+                seen.add((s["state"], a["table"], tp["table"] if tp else None))
+                key = re.sub(r"[^a-z0-9]+", "_", ("%s_%s%s" % (s["state"], a["table"], ("_" + tp["table"]) if tp else "")).lower()).strip("_")
                 en_n, de_n = names_for(s["state"])
                 de_lines[en_n] = de_n
-                anims.append({"key": key, "states": [s["state"]], "head": en_n, "title": "table %s" % a["table"],
-                              "what": "table %s" % a["table"], "kind": "table",
-                              "gfx_base": a["gfx_base"], "table": a["table"], "anim_speed": s["anim_speed"] if s["anim_speed"] is not None else 0,
-                              "facing": bool(a["facing"]), "step": a["step"],
-                              "source": "%s line %d (state %s from line %d)" % (entry["function"], a["line"], s["state"], s["line"])})
+                an = {"key": key, "states": [s["state"]], "head": en_n, "title": "table %s" % a["table"],
+                      "what": "table %s" % a["table"], "kind": "table",
+                      "gfx_base": a["gfx_base"], "table": a["table"], "anim_speed": s["anim_speed"] if s["anim_speed"] is not None else 0,
+                      "facing": bool(a["facing"]), "step": a["step"],
+                      "source": "%s line %d (state %s from line %d)" % (entry["function"], a["line"], s["state"], s["line"])}
+                if tp:
+                    an["top"] = {"gm1": entry["top_gm1"], "gfx_base": tp["gfx_base"], "table": tp["table"], "facing": bool(tp["facing"]),
+                                 "step": tp["step"], "source": "%s line %d (imageIDUnk, drawn over the body by renderUnits @ 004e7810 "
+                                 "lines 215-234)" % (entry["function"], tp["line"])}
+                    an["title"] = an["what"] = "table %s + rider %s" % (a["table"], tp["table"])
+                anims.append(an)
         de_lines["Walk"] = "Laufen"
         de_lines["walking pictures"] = "Laufbilder"
         anims.insert(0, {"key": "walk", "states": ["US_MOVE_TO_DESTINATION"], "head": "Walk", "title": "walking pictures",

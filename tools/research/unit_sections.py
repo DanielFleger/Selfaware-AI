@@ -694,10 +694,15 @@ def points(liga_path, h):
                           "gefunden hat - per Auge an den Streifen von Schwertkämpfer, Bogenschütze und Ritter geprüft (06.12.2026)."
                           % unit_fn.get(t, "?"))
                 if u["code_name"] == "UT_E_KNIGHT":
-                    note += " " + ui("Only the horse: the game draws the rider from a second file (gm/body_knight_top.gm1) on top - "
-                                     "not laid over here yet.",
-                                     "Nur das Pferd: den Reiter zeichnet das Spiel aus einer zweiten Datei (gm/body_knight_top.gm1) "
-                                     "darüber - hier noch nicht übereinandergelegt.")
+                    note += " " + ui("The game draws the rider from a second file (gm/body_knight_top.gm1, picture imageIDUnk) over "
+                                     "the horse (renderUnits @ 004e7810 lines 215-234); the strips 'table ... + rider ...' lay both "
+                                     "over each other, step by step. Walking and the strips without '+ rider' show only the horse - "
+                                     "there the reader did not find the rider's formula (walking: shared move code, not read).",
+                                     "Den Reiter zeichnet das Spiel aus einer zweiten Datei (gm/body_knight_top.gm1, Bild imageIDUnk) "
+                                     "über das Pferd (renderUnits @ 004e7810 Zeilen 215-234); die Streifen „Tabelle ... + Reiter ...“ "
+                                     "legen beide Schritt für Schritt übereinander. Laufen und die Streifen ohne „+ Reiter“ zeigen nur "
+                                     "das Pferd - dort hat der Leser die Formel des Reiters nicht gefunden (Laufen: gemeinsamer "
+                                     "Bewegungscode, nicht gelesen).")
                 anim = "<details class='anims'><summary>%s</summary><p class='src'>%s</p>%s</details>" % (
                     ui("Animations (%d)" % len(fr), "Animationen (%d)" % len(fr)), note, h["anim_rows"](fr, "u%d" % t)[0])
             body += "<h4 id='unit-%d'>%s</h4><div class='dirs bld'>%s</div>%s%s%s" % (
