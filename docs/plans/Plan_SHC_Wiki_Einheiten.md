@@ -97,3 +97,4 @@ Risks: shared walk/death tables (one source for many units); units with several 
   page note names only the strips looked at and lists the states without formula per unit, plus running 0x81 and some deaths; state
   names for SIT_DOWN / FIRE_WEAPON. Still open (yellow 6-10): running sheet 0x81, aim/fire via goto (archer, crossbow), most deaths,
   pikeman decimal bases, DEATH_02 opposite facing.
+- goto followed 21:2x (unit_frames_spec.py): archer aim/fire found (17 -> 21 formulas), fire strip checked by eye (rows keep one direction).

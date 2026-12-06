@@ -61,6 +61,38 @@
      "source": "UpdateCrusaderArcher @ 0055a800 line 343 (state US_AIM_WEAPONUnk from line 310)"
     },
     {
+     "key": "us_aim_weaponunk_field21_0xc34",
+     "states": [
+      "US_AIM_WEAPONUnk"
+     ],
+     "head": "Aim",
+     "title": "table field21_0xc34",
+     "what": "table field21_0xc34",
+     "kind": "table",
+     "gfx_base": "0x1b9",
+     "table": "field21_0xc34",
+     "anim_speed": 2,
+     "facing": true,
+     "step": 8,
+     "source": "UpdateCrusaderArcher @ 0055a800 line 355 (state US_AIM_WEAPONUnk from line 310)"
+    },
+    {
+     "key": "us_aim_weaponunk_field22_0xc54",
+     "states": [
+      "US_AIM_WEAPONUnk"
+     ],
+     "head": "Aim",
+     "title": "table field22_0xc54",
+     "what": "table field22_0xc54",
+     "kind": "table",
+     "gfx_base": "0x219",
+     "table": "field22_0xc54",
+     "anim_speed": 2,
+     "facing": true,
+     "step": 8,
+     "source": "UpdateCrusaderArcher @ 0055a800 line 366 (state US_AIM_WEAPONUnk from line 310)"
+    },
+    {
      "key": "us_fire_weaponunk_field23_0xc74",
      "states": [
       "US_FIRE_WEAPONUnk"
@@ -823,6 +855,22 @@
      "facing": false,
      "step": 1,
      "source": "UpdatePikeman @ 0055f110 line 224 (state US_IDLEUnk from line 155)"
+    },
+    {
+     "key": "us_idleunk_field40_0x11b0",
+     "states": [
+      "US_IDLEUnk"
+     ],
+     "head": "Stand",
+     "title": "table field40_0x11b0",
+     "what": "table field40_0x11b0",
+     "kind": "table",
+     "gfx_base": "0xc8",
+     "table": "field40_0x11b0",
+     "anim_speed": 2,
+     "facing": false,
+     "step": 1,
+     "source": "UpdatePikeman @ 0055f110 line 241 (state US_IDLEUnk from line 155)"
     },
     {
      "key": "2_field34_0x1014",

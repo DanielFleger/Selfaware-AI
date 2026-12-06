@@ -40,18 +40,18 @@
       },
       {
        "table": "field21_0xc34",
-       "gfx_base": null,
-       "facing": null,
-       "step": null,
+       "gfx_base": "0x1b9",
+       "facing": true,
+       "step": 8,
        "end_gfx": null,
        "layer": "body",
        "line": 355
       },
       {
        "table": "field22_0xc54",
-       "gfx_base": null,
-       "facing": null,
-       "step": null,
+       "gfx_base": "0x219",
+       "facing": true,
+       "step": 8,
        "end_gfx": null,
        "layer": "body",
        "line": 366
@@ -75,18 +75,18 @@
       },
       {
        "table": "field23_0xc74",
-       "gfx_base": null,
-       "facing": null,
-       "step": null,
+       "gfx_base": "0x1d9",
+       "facing": true,
+       "step": 8,
        "end_gfx": null,
        "layer": "body",
        "line": 419
       },
       {
        "table": "field23_0xc74",
-       "gfx_base": null,
-       "facing": null,
-       "step": null,
+       "gfx_base": "0x239",
+       "facing": true,
+       "step": 8,
        "end_gfx": null,
        "layer": "body",
        "line": 429
@@ -889,9 +889,9 @@
       },
       {
        "table": "field40_0x11b0",
-       "gfx_base": null,
-       "facing": null,
-       "step": null,
+       "gfx_base": "0xc8",
+       "facing": false,
+       "step": 1,
        "end_gfx": null,
        "layer": "body",
        "line": 241

@@ -450,6 +450,224 @@
    "pictures_in_file": 1176
   },
   {
+   "key": "us_aim_weaponunk_field21_0xc34",
+   "states": [
+    "US_AIM_WEAPONUnk"
+   ],
+   "what": "table field21_0xc34",
+   "kind": "table",
+   "source": "UpdateCrusaderArcher @ 0055a800 line 355 (state US_AIM_WEAPONUnk from line 310)",
+   "title": "table field21_0xc34",
+   "head": "Aim",
+   "gm1": "gm/body_archer.gm1",
+   "pictures": [
+    448,
+    456,
+    464,
+    472
+   ],
+   "frames": [
+    1,
+    2,
+    3,
+    4
+   ],
+   "tables": [
+    "field21_0xc34"
+   ],
+   "sequences": [
+    [
+     0,
+     0,
+     1,
+     1,
+     2,
+     2,
+     3,
+     3
+    ]
+   ],
+   "table_values": [
+    [
+     1,
+     1,
+     2,
+     2,
+     3,
+     3,
+     4,
+     4
+    ]
+   ],
+   "ticks_per_step": 3,
+   "ticks_note": "one table step every animationSpeed + 1 = 3 ticks (animationSpeed 2)",
+   "formula": "gfxNumber = 0x1b9 + facing + frame * 8, frame from field21_0xc34",
+   "facings": 8,
+   "facing_rows": [
+    [
+     448,
+     456,
+     464,
+     472
+    ],
+    [
+     449,
+     457,
+     465,
+     473
+    ],
+    [
+     450,
+     458,
+     466,
+     474
+    ],
+    [
+     451,
+     459,
+     467,
+     475
+    ],
+    [
+     452,
+     460,
+     468,
+     476
+    ],
+    [
+     453,
+     461,
+     469,
+     477
+    ],
+    [
+     454,
+     462,
+     470,
+     478
+    ],
+    [
+     455,
+     463,
+     471,
+     479
+    ]
+   ],
+   "strip": "unit_frames/ut_e_archer/us_aim_weaponunk_field21_0xc34.png",
+   "cell_w": 100,
+   "cell_h": 100,
+   "pictures_in_file": 1176
+  },
+  {
+   "key": "us_aim_weaponunk_field22_0xc54",
+   "states": [
+    "US_AIM_WEAPONUnk"
+   ],
+   "what": "table field22_0xc54",
+   "kind": "table",
+   "source": "UpdateCrusaderArcher @ 0055a800 line 366 (state US_AIM_WEAPONUnk from line 310)",
+   "title": "table field22_0xc54",
+   "head": "Aim",
+   "gm1": "gm/body_archer.gm1",
+   "pictures": [
+    544,
+    552,
+    560,
+    568
+   ],
+   "frames": [
+    1,
+    2,
+    3,
+    4
+   ],
+   "tables": [
+    "field22_0xc54"
+   ],
+   "sequences": [
+    [
+     0,
+     0,
+     1,
+     1,
+     2,
+     2,
+     3,
+     3
+    ]
+   ],
+   "table_values": [
+    [
+     1,
+     1,
+     2,
+     2,
+     3,
+     3,
+     4,
+     4
+    ]
+   ],
+   "ticks_per_step": 3,
+   "ticks_note": "one table step every animationSpeed + 1 = 3 ticks (animationSpeed 2)",
+   "formula": "gfxNumber = 0x219 + facing + frame * 8, frame from field22_0xc54",
+   "facings": 8,
+   "facing_rows": [
+    [
+     544,
+     552,
+     560,
+     568
+    ],
+    [
+     545,
+     553,
+     561,
+     569
+    ],
+    [
+     546,
+     554,
+     562,
+     570
+    ],
+    [
+     547,
+     555,
+     563,
+     571
+    ],
+    [
+     548,
+     556,
+     564,
+     572
+    ],
+    [
+     549,
+     557,
+     565,
+     573
+    ],
+    [
+     550,
+     558,
+     566,
+     574
+    ],
+    [
+     551,
+     559,
+     567,
+     575
+    ]
+   ],
+   "strip": "unit_frames/ut_e_archer/us_aim_weaponunk_field22_0xc54.png",
+   "cell_w": 100,
+   "cell_h": 100,
+   "pictures_in_file": 1176
+  },
+  {
    "key": "us_fire_weaponunk_field23_0xc74",
    "states": [
     "US_FIRE_WEAPONUnk"
@@ -9125,6 +9343,105 @@
     ]
    ],
    "strip": "unit_frames/ut_e_pike/us_idleunk_field33_0xfe4.png",
+   "cell_w": 100,
+   "cell_h": 100,
+   "pictures_in_file": 602
+  },
+  {
+   "key": "us_idleunk_field40_0x11b0",
+   "states": [
+    "US_IDLEUnk"
+   ],
+   "what": "table field40_0x11b0",
+   "kind": "table",
+   "source": "UpdatePikeman @ 0055f110 line 241 (state US_IDLEUnk from line 155)",
+   "title": "table field40_0x11b0",
+   "head": "Stand",
+   "gm1": "gm/body_pikeman.gm1",
+   "pictures": [
+    200,
+    201,
+    202,
+    203,
+    204,
+    205,
+    206,
+    207,
+    208,
+    209,
+    210,
+    211
+   ],
+   "frames": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12
+   ],
+   "tables": [
+    "field40_0x11b0"
+   ],
+   "sequences": [
+    [
+     11,
+     10,
+     9,
+     8,
+     7,
+     6,
+     5,
+     4,
+     3,
+     2,
+     1,
+     0
+    ]
+   ],
+   "table_values": [
+    [
+     12,
+     11,
+     10,
+     9,
+     8,
+     7,
+     6,
+     5,
+     4,
+     3,
+     2,
+     1
+    ]
+   ],
+   "ticks_per_step": 3,
+   "ticks_note": "one table step every animationSpeed + 1 = 3 ticks (animationSpeed 2)",
+   "formula": "gfxNumber = 0xc8 + frame, frame from field40_0x11b0",
+   "facings": 1,
+   "facing_rows": [
+    [
+     200,
+     201,
+     202,
+     203,
+     204,
+     205,
+     206,
+     207,
+     208,
+     209,
+     210,
+     211
+    ]
+   ],
+   "strip": "unit_frames/ut_e_pike/us_idleunk_field40_0x11b0.png",
    "cell_w": 100,
    "cell_h": 100,
    "pictures_in_file": 602

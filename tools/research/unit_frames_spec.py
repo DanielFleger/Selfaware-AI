@@ -94,6 +94,15 @@ def anims_of(block, first_line, layered=False):
             if v:
                 pending[v.group(1)] = v.group(2)
                 continue
+            # a jump to a shared label ("iVar = iVar + base; goto LAB_x;" ... "LAB_x: gfxNumber = iVar;", checker 06.12.2026): follow it
+            j = re.search(r"goto (LAB_[0-9a-f]+);", st2)
+            if j and pending:
+                at = block.find(j.group(1) + ":")
+                if at >= 0:
+                    tail = block[at: at + 600]
+                    gj = GFX.search(tail)
+                    if gj and gj.group(2).strip() in pending:
+                        st2 = "%s = %s;" % (gj.group(1), gj.group(2).strip())
             g0 = GFX.search(st2)
             if g0 and "* 8" not in g0.group(2) and re.fullmatch(r"\s*(iVar\d+) \+ (0x[0-9a-f]+|\d+)\s*", g0.group(2)) and \
                     re.match(r"\s*(iVar\d+)", g0.group(2)).group(1) in facing_vars:
