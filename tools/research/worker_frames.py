@@ -230,7 +230,13 @@ def build(worker, w, tables, speeds, game, toolkit, strip_dir):
             turns = False
         # 4 rows where the code adds facing / 2 (frames_spec "facings": 4), else 8
         row["facings"] = a.get("facings", FACINGS) if turns else 1
-        row["facing_rows"] = [[n + f for n in row["pictures"]] for f in range(row["facings"])]
+        # frames_spec "facing_shift": the code takes the picture of another direction, e.g. (facing + 4) mod 8 for the opposite
+        # one (DEATH_02 of archer, spearman, maceman) - row d of the strip shows what a unit facing d shows
+        shift = a.get("facing_shift", 0) if turns else 0
+        row["facing_rows"] = [[n + (f + shift) % row["facings"] for n in row["pictures"]] for f in range(row["facings"])]
+        if shift:
+            row["facing_shift"] = shift
+            row["formula"] = row["formula"].replace(" + facing", " + (facing + %d) mod 8" % shift, 1)
         # folder without spaces: "chopping block/x.png" broke the CSS url() and the player stayed empty (Daniel 03.12.2026 17:49)
         png = os.path.join(strip_dir, re.sub(r"[^a-z0-9]+", "_", worker.lower()), "%s.png" % a["key"])
         top_rows = None

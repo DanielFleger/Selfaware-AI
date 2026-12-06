@@ -33,21 +33,27 @@ def gm_file(exe, sprite_id):
     return "gm/%s.gm1" % name
 
 
-def states(code):
-    """(case label, first line, block text) per 'case' of the main state switch."""
+def states(code, with_shared=False):
+    """(case label, first line, block text) per 'case' of the main state switch. Case labels that fall through to the next one
+    (no code of their own, e.g. 'case US_DEATH_02: case US_STONE_DEATH_01: ... case US_STONE_DEATH_03:') share its block: with
+    with_shared the tuple gets a fourth item, the earlier labels (checker 06.12.2026: they stood only under the last label)."""
     lines = code.splitlines()
-    out, cur, start, buf = [], None, 0, []
+    out, cur, start, buf, shared = [], None, 0, [], []
     for i, l in enumerate(lines):
         m = re.match(r"\s*case (US_[A-Za-z0-9_|]+|0x[0-9a-f]+|\d+):", l)
         if m:
             if cur:
-                out.append((cur, start, "\n".join(buf)))
+                if not any(x.strip() and not x.strip().startswith("/*") for x in buf):
+                    shared.append(cur)  # no code of its own: falls through
+                else:
+                    out.append((cur, start, "\n".join(buf), shared))
+                    shared = []
             cur, start, buf = m.group(1), i + 1, []
         elif cur:
             buf.append(l)
     if cur:
-        out.append((cur, start, "\n".join(buf)))
-    return out
+        out.append((cur, start, "\n".join(buf), shared))
+    return out if with_shared else [o[:3] for o in out]
 
 
 def joined(block):
@@ -73,36 +79,77 @@ GFX = re.compile(r"(gfxNumber|imageIDUnk) = (.*?);")
 VIA = re.compile(r"(iVar\d+) = ([^;=]*facingDirectionMapOrientationCorrected[^;]*\* 8|iVar\d+ \+ (?:0x[0-9a-f]+|\d+));")
 
 
-def anims_of(block, first_line, layered=False):
+def anims_of(block, first_line, layered=False, whole=None):
     """Per table read: the picture formula of the next gfxNumber assignment within 40 statements - with the facing and * 8
-    ('facing + 0xB + v * 8', facing True, step 8) or without ('v + 0xB', facing False, step 1)."""
+    ('facing + 0xB + v * 8', facing True, step 8) or without ('v + 0xB', facing False, step 1). whole: the whole function, where
+    a 'goto LAB_x' may land in another state's code (the shared end of the deaths, 06.12.2026)."""
     res = []
     stmts = joined(block)
     for k, (i, st) in enumerate(stmts):
         m = TABLE_READ.search(st)
         if not m:
             continue
-        table = m.group(2)
-        found, end, pending = {}, None, {}
+        var, table = m.group(1), m.group(2)
+        # a branch on the aim height right before the read: "if (sVarN == X)" with sVarN = jugglerCount (set by acquireShootTarget
+        # @ 0054b0d0 lines 151-166) - the archer's and crossbowman's aim / fire variants (06.12.2026)
+        variant = None
+        jvars = set(re.findall(r"(sVar\d+) = [^;=]*\.jugglerCount;", block))
+        for _, prev in reversed(stmts[max(0, k - 3): k]):
+            c = re.search(r"if \((sVar\d+) == (-?\d+)\)", prev)
+            if c and c.group(1) in jvars:
+                variant = c.group(2)
+                break
+        found, end, pending, consts, shifts = {}, None, {}, {}, {}
         # variables that carry the facing (checker 06.12.2026: "iVar13 = facing; gfx = iVar13 + 0x281 + v * 8", and in the end branch
         # "gfx = iVar13 + 0x289" - the end picture, never the base)
         facing_vars = set(re.findall(r"(iVar\d+) = [^;=*]*facingDirectionMapOrientationCorrected[^;*]*;", block))
-        for _, st2 in stmts[k + 1: k + 40]:
+        # the opposite direction: "iVarS = iVarF + 4; if (7 < iVarS) iVarS = iVarF - 4; gfx = iVarS + base + frame * 8" (DEATH_02 of
+        # archer, spearman, maceman, checker 06.12.2026) - the sheet row is (facing + 4) mod 8
+        shift_vars = set(re.findall(r"(iVar\d+) = (?:%s) \+ 4;" % "|".join(sorted(facing_vars)), block)) if facing_vars else set()
+        for k2 in range(k + 1, min(len(stmts), k + 40)):
+            st2, stop_after = stmts[k2][1], False
             if layered and TABLE_READ.search(st2):
-                break  # two-layer units: the next table read starts the next animation (else variants share a formula)
+                # two-layer units: the next table read starts the next animation (else variants share a formula). But the two
+                # branches of a rider pick ("even unit number: rider table A, else rider table B") end in one shared
+                # "imageIDUnk = iVar;" after both (UpdateKnight lines 79-101, 263-285; 06.12.2026): look ahead for it
+                ahead = None
+                if pending and not found:
+                    for _, st3 in stmts[k2 + 1: k2 + 40]:
+                        gp = GFX.search(st3)
+                        if gp and gp.group(2).strip() in pending:
+                            ahead = "%s = %s;" % (gp.group(1), gp.group(2).strip())
+                            break
+                if not ahead:
+                    break
+                st2, stop_after = ahead, True
             v = VIA.search(st2)
             if v:
                 pending[v.group(1)] = v.group(2)
                 continue
-            # a jump to a shared label ("iVar = iVar + base; goto LAB_x;" ... "LAB_x: gfxNumber = iVar;", checker 06.12.2026): follow it
+            # the base put into a variable first ("iVar14 = 0x269; goto LAB_x;" ... "gfx = facing + iVar14 + -8 + frame * 8", the
+            # maceman's melee by substate, 06.12.2026)
+            cv = re.fullmatch(r"(?:LAB_[0-9a-f]+: )?(iVar\d+) = (0x[0-9a-f]+|\d+);", st2.strip())
+            if cv:
+                consts[cv.group(1)] = cv.group(2)
+                continue
+            # a jump to a shared label: follow it to the first picture assignment there, when that uses the waiting variable
+            # ("iVar = iVar + base; goto LAB_x;" ... "LAB_x: gfxNumber = iVar;", checker 06.12.2026) or a frame value times the
+            # step ("iVar = table[..]; goto LAB_x;" ... "LAB_x: ... gfxNumber = facing + base + iVar * 8;", the crossbowman's aim /
+            # fire); the label may stand above the jump or in another state's code
             j = re.search(r"goto (LAB_[0-9a-f]+);", st2)
-            if j and pending:
-                at = block.find(j.group(1) + ":")
+            if j:
+                src_code = whole or block
+                at = src_code.find(j.group(1) + ":")
                 if at >= 0:
-                    tail = block[at: at + 600]
-                    gj = GFX.search(tail)
-                    if gj and gj.group(2).strip() in pending:
-                        st2 = "%s = %s;" % (gj.group(1), gj.group(2).strip())
+                    for _, s3 in joined(src_code[at: at + 900]):
+                        if TABLE_READ.search(s3):
+                            break  # the label starts another table's animation (the knight's horse after the rider)
+                        gj = GFX.search(s3)
+                        if gj:
+                            ej = gj.group(2).strip()
+                            if ej in pending or re.search(r"\* [48]\b", ej):
+                                st2 = "%s = %s;" % (gj.group(1), ej)
+                            break
             g0 = GFX.search(st2)
             if g0 and "* 8" not in g0.group(2) and re.fullmatch(r"\s*(iVar\d+) \+ (0x[0-9a-f]+|\d+)\s*", g0.group(2)) and \
                     re.match(r"\s*(iVar\d+)", g0.group(2)).group(1) in facing_vars:
@@ -117,21 +164,31 @@ def anims_of(block, first_line, layered=False):
                 continue
             if expr.strip() in pending:
                 expr = pending[expr.strip()]
+            for cvar, cval in consts.items():
+                expr = re.sub(r"\b%s\b" % cvar, cval, expr)
             const = re.findall(r"0x[0-9a-f]+|\b\d{3,}\b", expr)
             const = [c if c.startswith("0x") else hex(int(c)) for c in const]
+            if const and re.search(r"\+ -8\b", expr):
+                const[0] = hex(int(const[0], 16) - 8)  # "base + -8 + frame * 8": the picture of frame 1 is base
             if "* 8" in expr and const:
                 found[layer] = (const[0], "facingDirection" in expr or any(fv in expr for fv in facing_vars), 8)
+                if any(re.search(r"\b%s\b" % sv, expr) for sv in shift_vars):
+                    shifts[layer] = 4
+            elif "* 4" in expr and "/ 2" in expr and const:
+                # four directions: "facing / 2 + base + frame * 4" (the spearman's and maceman's waiting, 06.12.2026)
+                found[layer] = (const[0], True, 4)
             elif const and re.search(r"iVar\d+ \+ (0x|\d)|animationFrame \+ (0x|\d)", expr):
                 found[layer] = (const[0], False, 1)
             elif const and end is None and "facingDirection" in expr:
                 end = const[0]
-            if len(found) == 2:
+            if len(found) == 2 or stop_after:
                 break
         if not found:
             found["body"] = (None, None, None)
         for layer, (base, facing, step) in found.items():
             res.append({"table": table, "gfx_base": base, "facing": facing, "step": step, "end_gfx": end, "layer": layer,
-                        "line": first_line + i + 1})
+                        "facing_shift": shifts.get(layer, 0),
+                        "line": first_line + i + 1, "aim_height": variant})
     return res
 
 
@@ -209,6 +266,39 @@ KNIGHT_RIDER = [
 # 0x5f (lines 60-66) - 12 table values (index 0..11), 8 updates each; one round per climbingState, the climb ends at climbingState 5
 CLIMB = [("climb_up", "ANIM_Frames_Shared_UnitClimbingUp", "Climb up a ladder", "Leiter hinauf"),
          ("climb_down", "ANIM_Frames_Shared_UnitClimbingDown", "Climb down a ladder", "Leiter hinab")]
+# melee strikes that change their table per strike (substate 0-3, + 1 after each strike) - read by hand, 06.12.2026 (EN, DE)
+MELEE_ORDER = {
+    25: ("Each strike takes the next substate 0-3: field42_0x11f8, field41_0x11d4, field42_0x11f8, field43_0x1214 (UpdatePikeman "
+         "lines 595-634). The picture base follows the height of the target's tile (lines 581-594: own height minus target height): "
+         "0x123 when the target stands more than 0xf higher, 0x163 at about the same height (-0xf to 0xf), 0x1a3 when it stands 0x10 "
+         "or more lower; picture = facing + base - 8 + frame * 8 (lines 623-625).",
+         "Jeder Hieb nimmt den nächsten substate 0-3: field42_0x11f8, field41_0x11d4, field42_0x11f8, field43_0x1214 (UpdatePikeman "
+         "Zeilen 595-634). Die Bildbasis folgt der Höhe des Ziel-Feldes (Zeilen 581-594: eigene Höhe minus Zielhöhe): 0x123, wenn "
+         "das Ziel mehr als 0xf höher steht, 0x163 bei etwa gleicher Höhe (-0xf bis 0xf), 0x1a3, wenn es 0x10 oder mehr tiefer "
+         "steht; Bildnummer = Richtung + Basis - 8 + Einzelbild * 8 (Zeilen 623-625)."),
+    26: ("Each strike takes the next substate 0-3: field50_0x1388, field51_0x13ac, field50_0x1388, field52_0x13d0 (UpdateMaceman "
+         "lines 510-550).",
+         "Jeder Hieb nimmt den nächsten substate 0-3: field50_0x1388, field51_0x13ac, field50_0x1388, field52_0x13d0 (UpdateMaceman "
+         "Zeilen 510-550)."),
+}
+# the pikeman's melee base is a variable set by the height difference (UpdatePikeman @ 0055f110 lines 581-594) - the reader finds
+# no constant there, so the three values stand here; picture = facing + base - 8 + frame * 8 (lines 623-625)
+PIKE_MELEE_BASES = (25, "US_MELEE_ATTACK", ["0x123", "0x163", "0x1a3"])  # source: UpdatePikeman @ 0055f110 lines 589-594
+# a death that takes the picture of the opposite direction
+OPPOSITE = ("Takes the picture of the opposite direction, (facing + 4) mod 8 (%s, formula from line %d); the strip rows are turned "
+            "accordingly - direction d shows what a unit facing d shows.",
+            "Nimmt das Bild der Gegenrichtung, (Richtung + 4) mod 8 (%s, Formel ab Zeile %d); die Zeilen des Streifens sind "
+            "entsprechend gedreht - Richtung d zeigt, was eine Einheit mit Richtung d zeigt.")
+# a state that sets only the rider (imageIDUnk) and no horse picture
+RIDER_ONLY = ("Only the rider moves: this state sets no horse picture (gfxNumber), so the horse keeps the picture it had before "
+              "(%s line %d).",
+              "Nur der Reiter bewegt sich: dieser Zustand setzt kein Pferdebild (gfxNumber), das Pferd behält sein Bild von vorher "
+              "(%s Zeile %d).")
+# the aim height that picks the archer's and crossbowman's aim / fire variant
+AIM_WHAT = ("Aim height (jugglerCount, set by acquireShootTarget @ 0054b0d0 lines 151-166): 0 = the distance value is over 100 or "
+            "the target stands at about the shooter's height, 1 = the target stands more than 0x46 lower, -1 = more than 0x46 higher.",
+            "Zielhöhe (jugglerCount, gesetzt von acquireShootTarget @ 0054b0d0 Zeilen 151-166): 0 = der Abstandswert ist über 100 "
+            "oder das Ziel steht etwa so hoch wie der Schütze, 1 = das Ziel steht mehr als 0x46 tiefer, -1 = mehr als 0x46 höher.")
 # what the pictures at the climbing offset show for a unit that may not climb (looked at by eye)
 CLIMB_EYE = {23: ("they show the crossbow being spanned on the ground, not climbing (looked at by eye 06.12.2026)",
                   "sie zeigen das Spannen der Armbrust am Boden, kein Klettern (per Auge angesehen 06.12.2026)")}
@@ -251,13 +341,17 @@ def main(exe_path, fdir, types):
         entry = {"unit_type": t, "code_name": by_type[t]["code_name"], "sprite_id": sid, "gm1": gm_file(exe, sid),
                  "function": "%s @ %s" % (fn, addr), "states": []}
         layered = bool(re.search("gmIDUnk = ", code))
-        for label, line, block in states(code):
-            a = anims_of(block, line, layered)
+        for label, line, block, shared in states(code, with_shared=True):
+            a = anims_of(block, line, layered, code)
+            if (t, label) == PIKE_MELEE_BASES[:2]:
+                # one animation per table and height base (the base variable has three values)
+                a = [x for x in a if x["gfx_base"]] + [dict(x, gfx_base=hex(int(b, 16) - 8), facing=True, step=8, base_var=b)
+                                                       for x in a if not x["gfx_base"] for b in PIKE_MELEE_BASES[2]]
             sp = re.search(r"animationSpeed = (\d+);", block)
             off = re.search(r"animationSheetFrameOffset = (0x[0-9a-f]+|\d+);", block)
             if a or (off and label == "US_MOVE_TO_DESTINATION"):
-                entry["states"].append({"state": label, "line": line, "anims": a, "anim_speed": int(sp.group(1)) if sp else None,
-                                        "walk_offset": off.group(1) if off else None})
+                entry["states"].append({"state": label, "also": shared, "line": line, "anims": a,
+                                        "anim_speed": int(sp.group(1)) if sp else None, "walk_offset": off.group(1) if off else None})
         # a second picture layer (rider): the file the function puts into gmIDUnk
         top_gm = re.search(r"gmIDUnk = (0x[0-9a-f]+|\d+);", code)
         entry["top_gm1"] = gm_file(exe, int(top_gm.group(1), 0)) if top_gm else None
@@ -277,18 +371,53 @@ def main(exe_path, fdir, types):
             for b in bodies:
                 for tp in pairs.get(id(b), [None]):
                     expanded.append((b, tp))
+            if not bodies and entry["top_gm1"]:
+                # only the rider moves: the state sets no horse picture (the knight's wall attack, UpdateKnight lines 305-322) -
+                # shown alone from the rider file
+                for tp in tops:
+                    key = re.sub(r"[^a-z0-9]+", "_", ("%s_%s_rider_only" % (s["state"], tp["table"])).lower()).strip("_")
+                    en_n, de_n = names_for(s["state"])
+                    de_lines[en_n] = de_n
+                    w_en, w_de = (RIDER_ONLY[0] % (entry["function"], tp["line"]), RIDER_ONLY[1] % (entry["function"], tp["line"]))
+                    de_lines[w_en] = w_de
+                    anims.append({"key": key, "states": s["also"] + [s["state"]], "head": en_n, "title": "table %s (rider only)"
+                                  % tp["table"], "what": w_en, "kind": "table", "gm1": entry["top_gm1"], "gfx_base": tp["gfx_base"],
+                                  "table": tp["table"], "anim_speed": s["anim_speed"], "facing": bool(tp["facing"]),
+                                  "step": tp["step"], "source": "%s line %d (imageIDUnk, state %s from line %d)"
+                                  % (entry["function"], tp["line"], s["state"], s["line"])})
             for a, tp in expanded:
-                if (s["state"], a["table"], tp["table"] if tp else None) in seen:
+                sk = (s["state"], a["table"], tp["table"] if tp else None, a.get("aim_height"), a.get("base_var"))
+                if sk in seen:
                     continue
-                seen.add((s["state"], a["table"], tp["table"] if tp else None))
+                seen.add(sk)
                 key = re.sub(r"[^a-z0-9]+", "_", ("%s_%s%s" % (s["state"], a["table"], ("_" + tp["table"]) if tp else "")).lower()).strip("_")
+                if a.get("aim_height") is not None:
+                    key += "_aim%s" % a["aim_height"].replace("-", "m")
+                if a.get("base_var"):
+                    key += "_base%s" % a["base_var"]
                 en_n, de_n = names_for(s["state"])
                 de_lines[en_n] = de_n
-                an = {"key": key, "states": [s["state"]], "head": en_n, "title": "table %s" % a["table"],
+                an = {"key": key, "states": s["also"] + [s["state"]], "head": en_n, "title": "table %s" % a["table"],
                       "what": "table %s" % a["table"], "kind": "table",
                       "gfx_base": a["gfx_base"], "table": a["table"], "anim_speed": s["anim_speed"],
                       "facing": bool(a["facing"]), "step": a["step"],
-                      "source": "%s line %d (state %s from line %d)" % (entry["function"], a["line"], s["state"], s["line"])}
+                      "source": "%s line %d (state %s from line %d)" % (entry["function"], a["line"], " / ".join(s["also"] + [s["state"]]),
+                                                                        s["line"])}
+                if a.get("aim_height") is not None:
+                    an["title"] = "table %s, aim height %s (jugglerCount)" % (a["table"], a["aim_height"])
+                    an["what"] = AIM_WHAT[0]
+                    de_lines[AIM_WHAT[0]] = AIM_WHAT[1]
+                if s["state"] == "US_MELEE_ATTACK" and t in MELEE_ORDER:
+                    an["what"] = MELEE_ORDER[t][0]
+                    de_lines[MELEE_ORDER[t][0]] = MELEE_ORDER[t][1]
+                if a.get("base_var"):
+                    an["title"] = "table %s, base %s" % (a["table"], a["base_var"])
+                if a["step"] == 4:
+                    an["facings"] = 4  # "facing / 2 + base + frame * 4": four directions
+                if a.get("facing_shift"):
+                    an["facing_shift"] = a["facing_shift"]
+                    an["what"] = OPPOSITE[0] % (entry["function"], a["line"])
+                    de_lines[an["what"]] = OPPOSITE[1] % (entry["function"], a["line"])
                 if tp:
                     an["top"] = {"gm1": entry["top_gm1"], "gfx_base": tp["gfx_base"], "table": tp["table"], "facing": bool(tp["facing"]),
                                  "step": tp["step"], "source": "%s line %d (imageIDUnk, drawn over the body by renderUnits @ 004e7810 "

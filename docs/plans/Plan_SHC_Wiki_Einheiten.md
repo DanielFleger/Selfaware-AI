@@ -108,3 +108,16 @@ Risks: shared walk/death tables (one source for many units); units with several 
   crossbow being spanned - note on the page instead of a strip. Checked by eye: all 4 running strips, the 5 knight strips, climbing
   of archer, spearman, maceman (rows keep one direction); browser 76 frames/s, players step. de.json entries of d2445c00 / e5dcff29
   were not committed then - in this commit.
+- All formulas of the 7 barracks units found (06.12.2026 evening, unit_frames_spec.py): reader follows a goto to a label above the
+  jump or in another state's code (deaths share one end, LAB_ in DEATH_03), stops when the label starts another table read (knight
+  horse after rider); base put into a variable first (maceman melee 'iVarN = 0x269; goto' -> 0x261 with '+ -8'); 4 directions
+  ('facing / 2 + base + frame * 4': spearman wait, maceman state 3); aim height variants by jugglerCount (acquireShootTarget
+  0054b0d0 lines 151-166: 0 level or far, 1 target > 0x46 lower, -1 > 0x46 higher; archer field20-23, crossbow field60-65);
+  fall-through case labels kept (states list); DEATH_02 of archer/spearman/maceman uses (facing + 4) mod 8 - strip rows turned
+  (facing_shift); pikeman melee base by height (lines 581-594: 0x123 / 0x163 / 0x1a3, hand table PIKE_MELEE_BASES); strike
+  order per substate (MELEE_ORDER); knight rider pick by unit number in standing / melee (field111/112, field117/116 over horse
+  field113/118) via look-ahead to the shared 'imageIDUnk = iVar'; knight wall attack rider only (own strip from the rider file).
+  Reader counts: archer 23, crossbow 17, spearman 17, pikeman 28 (9 melee = 3 tables x 3 heights), maceman 15, swordsman 12,
+  knight 13 with base, 0 without. Check against HEAD: no shown base changed. Looked at by eye: archer aim -1 (bow up), pikeman
+  0x123 up / 0x1a3 down, spearman wait (4 rows), maceman melee field51, crossbow fire aim 1, deaths (swordsman, crossbow,
+  archer DEATH_02), knight melee odd rider, wall attack rider only. Browser: all new strips load, German heads present.

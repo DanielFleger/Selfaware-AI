@@ -60,6 +60,18 @@
    "to": "Tabelle \\1"
   },
   {
+   "re": "^table (field\\d+_0x[0-9a-f]+|ANIM_[A-Za-z_0-9]+), aim height (-?\\d) \\(jugglerCount\\)$",
+   "to": "Tabelle \\1, Zielhöhe \\2 (jugglerCount)"
+  },
+  {
+   "re": "^table (field\\d+_0x[0-9a-f]+|ANIM_[A-Za-z_0-9]+), base (0x[0-9a-f]+)$",
+   "to": "Tabelle \\1, Basis \\2"
+  },
+  {
+   "re": "^table (field\\d+_0x[0-9a-f]+|ANIM_[A-Za-z_0-9]+) \\(rider only\\)$",
+   "to": "Tabelle \\1 (nur Reiter)"
+  },
+  {
    "re": "^table (field\\d+_0x[0-9a-f]+|ANIM_[A-Za-z_0-9]+) \\+ rider (field\\d+_0x[0-9a-f]+|ANIM_[A-Za-z_0-9]+)$",
    "to": "Tabelle \\1 + Reiter \\2"
   },
@@ -70,6 +82,16 @@
   {
    "re": "^picture index (.+?) \\(direction 0; direction d = index \\+ d\\), of (\\d+) pictures in the file$",
    "to": "Bildnummer \\1 (Richtung 0; Richtung d = Nummer + d), von \\2 Bildern in der Datei",
+   "swap": [
+    [
+     " step ",
+     " Schritt "
+    ]
+   ]
+  },
+  {
+   "re": "^picture index (.+?) \\(sheet row 0; direction d = index \\+ \\(d \\+ (\\d)\\) mod 8\\), of (\\d+) pictures in the file$",
+   "to": "Bildnummer \\1 (Blattzeile 0; Richtung d = Nummer + (d + \\2) mod 8), von \\3 Bildern in der Datei",
    "swap": [
     [
      " step ",
@@ -410,6 +432,13 @@
   "crew (engineers)": "Mannschaft (Baumeister)",
   "2. Building types only in the code": "2. Gebäudetypen nur im Code",
   "2. Ruins (map editor)": "2. Ruinen (Karteneditor)",
+  "Only the rider moves: this state sets no horse picture (gfxNumber), so the horse keeps the picture it had before (UpdateKnight @ 00562aa0 line 312).": "Nur der Reiter bewegt sich: dieser Zustand setzt kein Pferdebild (gfxNumber), das Pferd behält sein Bild von vorher (UpdateKnight @ 00562aa0 Zeile 312).",
+  "Takes the picture of the opposite direction, (facing + 4) mod 8 (UpdateCrusaderArcher @ 0055a800, formula from line 1181); the strip rows are turned accordingly - direction d shows what a unit facing d shows.": "Nimmt das Bild der Gegenrichtung, (Richtung + 4) mod 8 (UpdateCrusaderArcher @ 0055a800, Formel ab Zeile 1181); die Zeilen des Streifens sind entsprechend gedreht - Richtung d zeigt, was eine Einheit mit Richtung d zeigt.",
+  "Takes the picture of the opposite direction, (facing + 4) mod 8 (UpdateMaceman @ 00560700, formula from line 771); the strip rows are turned accordingly - direction d shows what a unit facing d shows.": "Nimmt das Bild der Gegenrichtung, (Richtung + 4) mod 8 (UpdateMaceman @ 00560700, Formel ab Zeile 771); die Zeilen des Streifens sind entsprechend gedreht - Richtung d zeigt, was eine Einheit mit Richtung d zeigt.",
+  "Takes the picture of the opposite direction, (facing + 4) mod 8 (UpdateSpearman @ 0055da50, formula from line 833); the strip rows are turned accordingly - direction d shows what a unit facing d shows.": "Nimmt das Bild der Gegenrichtung, (Richtung + 4) mod 8 (UpdateSpearman @ 0055da50, Formel ab Zeile 833); die Zeilen des Streifens sind entsprechend gedreht - Richtung d zeigt, was eine Einheit mit Richtung d zeigt.",
+  "Aim height (jugglerCount, set by acquireShootTarget @ 0054b0d0 lines 151-166): 0 = the distance value is over 100 or the target stands at about the shooter's height, 1 = the target stands more than 0x46 lower, -1 = more than 0x46 higher.": "Zielhöhe (jugglerCount, gesetzt von acquireShootTarget @ 0054b0d0 Zeilen 151-166): 0 = der Abstandswert ist über 100 oder das Ziel steht etwa so hoch wie der Schütze, 1 = das Ziel steht mehr als 0x46 tiefer, -1 = mehr als 0x46 höher.",
+  "Each strike takes the next substate 0-3: field42_0x11f8, field41_0x11d4, field42_0x11f8, field43_0x1214 (UpdatePikeman lines 595-634). The picture base follows the height of the target's tile (lines 581-594: own height minus target height): 0x123 when the target stands more than 0xf higher, 0x163 at about the same height (-0xf to 0xf), 0x1a3 when it stands 0x10 or more lower; picture = facing + base - 8 + frame * 8 (lines 623-625).": "Jeder Hieb nimmt den nächsten substate 0-3: field42_0x11f8, field41_0x11d4, field42_0x11f8, field43_0x1214 (UpdatePikeman Zeilen 595-634). Die Bildbasis folgt der Höhe des Ziel-Feldes (Zeilen 581-594: eigene Höhe minus Zielhöhe): 0x123, wenn das Ziel mehr als 0xf höher steht, 0x163 bei etwa gleicher Höhe (-0xf bis 0xf), 0x1a3, wenn es 0x10 oder mehr tiefer steht; Bildnummer = Richtung + Basis - 8 + Einzelbild * 8 (Zeilen 623-625).",
+  "Each strike takes the next substate 0-3: field50_0x1388, field51_0x13ac, field50_0x1388, field52_0x13d0 (UpdateMaceman lines 510-550).": "Jeder Hieb nimmt den nächsten substate 0-3: field50_0x1388, field51_0x13ac, field50_0x1388, field52_0x13d0 (UpdateMaceman Zeilen 510-550).",
   "Rider + 0x270: every knight with an odd unit number (DAT_CurrentUnitSlotID & 1 = 1) - the second rider look, with a banner (looked at by eye 06.12.2026).": "Reiter + 0x270: jeder Ritter mit ungerader Einheitennummer (DAT_CurrentUnitSlotID & 1 = 1) - das zweite Aussehen des Reiters, mit Fahne (per Auge angesehen 06.12.2026).",
   "Rider + 0x80: even unit number, stateBasedSpeed not 0, a target unit (movementType_OR_targetUnitID not 0 or targetingType UIT_UNIT_ATTACK_UNIT) and at most 16 steps left on its path (currentIndexInPathPlan >= totalSizeOfPathPlan - 16); the rider swings his sword (looked at by eye 06.12.2026).": "Reiter + 0x80: gerade Einheitennummer, stateBasedSpeed nicht 0, eine Zieleinheit (movementType_OR_targetUnitID nicht 0 oder targetingType UIT_UNIT_ATTACK_UNIT) und höchstens 16 Schritte Weg übrig (currentIndexInPathPlan >= totalSizeOfPathPlan - 16); der Reiter holt mit dem Schwert aus (per Auge angesehen 06.12.2026).",
   "Climb down a ladder": "Leiter hinab",

@@ -145,7 +145,9 @@ def anim_rows(rows, prefix="w"):
             )
         rng = compact(r["pictures"])
         if r["facings"] > 1:
-            rng += " (direction 0; direction d = index + d)"
+            # a shifted direction (worker_frames "facing_shift", e.g. the opposite one) names the sheet row, not the direction
+            rng += (" (sheet row 0; direction d = index + (d + %d) mod 8)" % r["facing_shift"] if r.get("facing_shift")
+                    else " (direction 0; direction d = index + d)")
         # where it is stored stays visible; formulas, table values and code lines fold away (review 01.12.2026: number walls)
         stored = (
             "<p class='where'>Stored in the game: <b>%s</b>, picture index %s, of %d pictures in the file</p>"

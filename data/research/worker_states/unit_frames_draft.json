@@ -10,6 +10,7 @@
    "states": [
     {
      "state": "US_RELOAD_WEAPONUnk",
+     "also": [],
      "line": 294,
      "anims": [
       {
@@ -19,7 +20,9 @@
        "step": 8,
        "end_gfx": null,
        "layer": "body",
-       "line": 298
+       "facing_shift": 0,
+       "line": 298,
+       "aim_height": null
       }
      ],
      "anim_speed": 2,
@@ -27,6 +30,7 @@
     },
     {
      "state": "US_AIM_WEAPONUnk",
+     "also": [],
      "line": 310,
      "anims": [
       {
@@ -36,7 +40,9 @@
        "step": 8,
        "end_gfx": null,
        "layer": "body",
-       "line": 343
+       "facing_shift": 0,
+       "line": 343,
+       "aim_height": "0"
       },
       {
        "table": "field21_0xc34",
@@ -45,7 +51,9 @@
        "step": 8,
        "end_gfx": null,
        "layer": "body",
-       "line": 355
+       "facing_shift": 0,
+       "line": 355,
+       "aim_height": "1"
       },
       {
        "table": "field22_0xc54",
@@ -54,7 +62,9 @@
        "step": 8,
        "end_gfx": null,
        "layer": "body",
-       "line": 366
+       "facing_shift": 0,
+       "line": 366,
+       "aim_height": "-1"
       }
      ],
      "anim_speed": 2,
@@ -62,6 +72,7 @@
     },
     {
      "state": "US_FIRE_WEAPONUnk",
+     "also": [],
      "line": 402,
      "anims": [
       {
@@ -71,7 +82,9 @@
        "step": 8,
        "end_gfx": null,
        "layer": "body",
-       "line": 408
+       "facing_shift": 0,
+       "line": 408,
+       "aim_height": "0"
       },
       {
        "table": "field23_0xc74",
@@ -80,7 +93,9 @@
        "step": 8,
        "end_gfx": null,
        "layer": "body",
-       "line": 419
+       "facing_shift": 0,
+       "line": 419,
+       "aim_height": "1"
       },
       {
        "table": "field23_0xc74",
@@ -89,7 +104,9 @@
        "step": 8,
        "end_gfx": null,
        "layer": "body",
-       "line": 429
+       "facing_shift": 0,
+       "line": 429,
+       "aim_height": "-1"
       }
      ],
      "anim_speed": 2,
@@ -97,6 +114,7 @@
     },
     {
      "state": "US_STAND_UPUnk",
+     "also": [],
      "line": 588,
      "anims": [
       {
@@ -106,7 +124,9 @@
        "step": 1,
        "end_gfx": null,
        "layer": "body",
-       "line": 600
+       "facing_shift": 0,
+       "line": 600,
+       "aim_height": null
       },
       {
        "table": "field24_0xca0",
@@ -115,7 +135,9 @@
        "step": 1,
        "end_gfx": null,
        "layer": "body",
-       "line": 604
+       "facing_shift": 0,
+       "line": 604,
+       "aim_height": null
       },
       {
        "table": "ANIM_Archer_CrusaderAndArabian1",
@@ -124,7 +146,9 @@
        "step": 1,
        "end_gfx": null,
        "layer": "body",
-       "line": 618
+       "facing_shift": 0,
+       "line": 618,
+       "aim_height": null
       }
      ],
      "anim_speed": 5,
@@ -132,6 +156,7 @@
     },
     {
      "state": "US_SIT_DOWNUnk",
+     "also": [],
      "line": 640,
      "anims": [
       {
@@ -141,7 +166,9 @@
        "step": 1,
        "end_gfx": null,
        "layer": "body",
-       "line": 659
+       "facing_shift": 0,
+       "line": 659,
+       "aim_height": null
       },
       {
        "table": "field27_0xd40",
@@ -150,7 +177,9 @@
        "step": 1,
        "end_gfx": null,
        "layer": "body",
-       "line": 685
+       "facing_shift": 0,
+       "line": 685,
+       "aim_height": null
       },
       {
        "table": "field28_0xd7c",
@@ -159,7 +188,9 @@
        "step": 1,
        "end_gfx": null,
        "layer": "body",
-       "line": 695
+       "facing_shift": 0,
+       "line": 695,
+       "aim_height": null
       },
       {
        "table": "ANIM_Archer_CrusaderAndArabian1",
@@ -168,7 +199,9 @@
        "step": 1,
        "end_gfx": null,
        "layer": "body",
-       "line": 705
+       "facing_shift": 0,
+       "line": 705,
+       "aim_height": null
       }
      ],
      "anim_speed": 2,
@@ -176,6 +209,9 @@
     },
     {
      "state": "US_DEATH_02|US_STAND_UPUnk|US_RELOAD_WEAPONUnk",
+     "also": [
+      "US_STAND_UPUnk|US_RELOAD_WEAPONUnk"
+     ],
      "line": 761,
      "anims": [
       {
@@ -185,7 +221,9 @@
        "step": 8,
        "end_gfx": null,
        "layer": "body",
-       "line": 807
+       "facing_shift": 0,
+       "line": 807,
+       "aim_height": null
       }
      ],
      "anim_speed": 3,
@@ -193,6 +231,9 @@
     },
     {
      "state": "US_DIG",
+     "also": [
+      "US_STAND_UPUnk|US_AIM_WEAPONUnk"
+     ],
      "line": 839,
      "anims": [
       {
@@ -202,7 +243,9 @@
        "step": 8,
        "end_gfx": null,
        "layer": "body",
-       "line": 875
+       "facing_shift": 0,
+       "line": 875,
+       "aim_height": null
       }
      ],
      "anim_speed": 3,
@@ -210,6 +253,7 @@
     },
     {
      "state": "US_MELEE_ATTACK",
+     "also": [],
      "line": 951,
      "anims": [
       {
@@ -219,7 +263,9 @@
        "step": 8,
        "end_gfx": "0x319",
        "layer": "body",
-       "line": 963
+       "facing_shift": 0,
+       "line": 963,
+       "aim_height": null
       },
       {
        "table": "field32_0xfc8",
@@ -228,7 +274,9 @@
        "step": 8,
        "end_gfx": "0x319",
        "layer": "body",
-       "line": 967
+       "facing_shift": 0,
+       "line": 967,
+       "aim_height": null
       }
      ],
      "anim_speed": 3,
@@ -236,6 +284,7 @@
     },
     {
      "state": "US_MELEE_ATTACK_WALL",
+     "also": [],
      "line": 994,
      "anims": [
       {
@@ -245,7 +294,9 @@
        "step": 8,
        "end_gfx": "0x319",
        "layer": "body",
-       "line": 1001
+       "facing_shift": 0,
+       "line": 1001,
+       "aim_height": null
       }
      ],
      "anim_speed": 3,
@@ -253,16 +304,19 @@
     },
     {
      "state": "US_DEATH_01",
+     "also": [],
      "line": 1156,
      "anims": [
       {
        "table": "ANIM_Frames_UnitDeath",
-       "gfx_base": null,
-       "facing": null,
-       "step": null,
+       "gfx_base": "0x2d0",
+       "facing": false,
+       "step": 1,
        "end_gfx": null,
        "layer": "body",
-       "line": 1160
+       "facing_shift": 0,
+       "line": 1160,
+       "aim_height": null
       }
      ],
      "anim_speed": 2,
@@ -270,6 +324,7 @@
     },
     {
      "state": "US_DEATH_02",
+     "also": [],
      "line": 1172,
      "anims": [
       {
@@ -279,7 +334,9 @@
        "step": 8,
        "end_gfx": null,
        "layer": "body",
-       "line": 1181
+       "facing_shift": 4,
+       "line": 1181,
+       "aim_height": null
       }
      ],
      "anim_speed": 1,
@@ -287,16 +344,19 @@
     },
     {
      "state": "US_DEATH_03",
+     "also": [],
      "line": 1206,
      "anims": [
       {
        "table": "ANIM_Frames_UnitDeath",
-       "gfx_base": null,
-       "facing": null,
-       "step": null,
+       "gfx_base": "0x2e8",
+       "facing": false,
+       "step": 1,
        "end_gfx": null,
        "layer": "body",
-       "line": 1210
+       "facing_shift": 0,
+       "line": 1210,
+       "aim_height": null
       }
      ],
      "anim_speed": 2,
@@ -304,6 +364,10 @@
     },
     {
      "state": "US_STONE_DEATH_03",
+     "also": [
+      "US_STONE_DEATH_01",
+      "US_STONE_DEATH_02"
+     ],
      "line": 1224,
      "anims": [
       {
@@ -313,7 +377,9 @@
        "step": 1,
        "end_gfx": null,
        "layer": "body",
-       "line": 1228
+       "facing_shift": 0,
+       "line": 1228,
+       "aim_height": null
       }
      ],
      "anim_speed": 2,
@@ -331,6 +397,7 @@
    "states": [
     {
      "state": "US_IDLEUnk",
+     "also": [],
      "line": 103,
      "anims": [
       {
@@ -340,7 +407,9 @@
        "step": 1,
        "end_gfx": null,
        "layer": "body",
-       "line": 118
+       "facing_shift": 0,
+       "line": 118,
+       "aim_height": null
       },
       {
        "table": "field55_0x1454",
@@ -349,7 +418,9 @@
        "step": 1,
        "end_gfx": null,
        "layer": "body",
-       "line": 122
+       "facing_shift": 0,
+       "line": 122,
+       "aim_height": null
       }
      ],
      "anim_speed": 3,
@@ -357,6 +428,7 @@
     },
     {
      "state": "2",
+     "also": [],
      "line": 141,
      "anims": [
       {
@@ -366,7 +438,9 @@
        "step": 1,
        "end_gfx": null,
        "layer": "body",
-       "line": 154
+       "facing_shift": 0,
+       "line": 154,
+       "aim_height": null
       },
       {
        "table": "field53_0x13f0",
@@ -375,7 +449,9 @@
        "step": 1,
        "end_gfx": null,
        "layer": "body",
-       "line": 158
+       "facing_shift": 0,
+       "line": 158,
+       "aim_height": null
       }
      ],
      "anim_speed": 3,
@@ -383,6 +459,7 @@
     },
     {
      "state": "US_RELOAD_WEAPONUnk",
+     "also": [],
      "line": 233,
      "anims": [
       {
@@ -392,7 +469,9 @@
        "step": 8,
        "end_gfx": null,
        "layer": "body",
-       "line": 244
+       "facing_shift": 0,
+       "line": 244,
+       "aim_height": null
       }
      ],
      "anim_speed": 2,
@@ -400,6 +479,7 @@
     },
     {
      "state": "US_AIM_WEAPONUnk",
+     "also": [],
      "line": 258,
      "anims": [
       {
@@ -409,25 +489,31 @@
        "step": 8,
        "end_gfx": null,
        "layer": "body",
-       "line": 285
+       "facing_shift": 0,
+       "line": 285,
+       "aim_height": "0"
       },
       {
        "table": "field61_0x15ac",
-       "gfx_base": null,
-       "facing": null,
-       "step": null,
+       "gfx_base": "0xe1",
+       "facing": true,
+       "step": 8,
        "end_gfx": null,
        "layer": "body",
-       "line": 297
+       "facing_shift": 0,
+       "line": 297,
+       "aim_height": "1"
       },
       {
        "table": "field62_0x15c8",
-       "gfx_base": null,
-       "facing": null,
-       "step": null,
+       "gfx_base": "0xe1",
+       "facing": true,
+       "step": 8,
        "end_gfx": null,
        "layer": "body",
-       "line": 303
+       "facing_shift": 0,
+       "line": 303,
+       "aim_height": "-1"
       }
      ],
      "anim_speed": 2,
@@ -435,6 +521,7 @@
     },
     {
      "state": "US_FIRE_WEAPONUnk",
+     "also": [],
      "line": 334,
      "anims": [
       {
@@ -444,25 +531,31 @@
        "step": 8,
        "end_gfx": null,
        "layer": "body",
-       "line": 339
+       "facing_shift": 0,
+       "line": 339,
+       "aim_height": "0"
       },
       {
        "table": "field64_0x1614",
-       "gfx_base": null,
-       "facing": null,
-       "step": null,
+       "gfx_base": "0xe1",
+       "facing": true,
+       "step": 8,
        "end_gfx": null,
        "layer": "body",
-       "line": 351
+       "facing_shift": 0,
+       "line": 351,
+       "aim_height": "1"
       },
       {
        "table": "field65_0x1640",
-       "gfx_base": null,
-       "facing": null,
-       "step": null,
+       "gfx_base": "0xe1",
+       "facing": true,
+       "step": 8,
        "end_gfx": null,
        "layer": "body",
-       "line": 356
+       "facing_shift": 0,
+       "line": 356,
+       "aim_height": "-1"
       }
      ],
      "anim_speed": 2,
@@ -470,6 +563,7 @@
     },
     {
      "state": "US_MELEE_ATTACK",
+     "also": [],
      "line": 453,
      "anims": [
       {
@@ -479,7 +573,9 @@
        "step": 8,
        "end_gfx": null,
        "layer": "body",
-       "line": 465
+       "facing_shift": 0,
+       "line": 465,
+       "aim_height": null
       },
       {
        "table": "field57_0x150c",
@@ -488,7 +584,9 @@
        "step": 8,
        "end_gfx": null,
        "layer": "body",
-       "line": 469
+       "facing_shift": 0,
+       "line": 469,
+       "aim_height": null
       }
      ],
      "anim_speed": 3,
@@ -496,6 +594,7 @@
     },
     {
      "state": "US_MELEE_ATTACK_WALL",
+     "also": [],
      "line": 494,
      "anims": [
       {
@@ -505,7 +604,9 @@
        "step": 8,
        "end_gfx": null,
        "layer": "body",
-       "line": 501
+       "facing_shift": 0,
+       "line": 501,
+       "aim_height": null
       }
      ],
      "anim_speed": 3,
@@ -513,16 +614,19 @@
     },
     {
      "state": "US_DEATH_01",
+     "also": [],
      "line": 654,
      "anims": [
       {
        "table": "ANIM_Frames_UnitDeath",
-       "gfx_base": null,
-       "facing": null,
-       "step": null,
+       "gfx_base": "0xa0",
+       "facing": false,
+       "step": 1,
        "end_gfx": null,
        "layer": "body",
-       "line": 658
+       "facing_shift": 0,
+       "line": 658,
+       "aim_height": null
       }
      ],
      "anim_speed": 2,
@@ -530,16 +634,23 @@
     },
     {
      "state": "US_STONE_DEATH_03",
+     "also": [
+      "US_DEATH_02",
+      "US_STONE_DEATH_01",
+      "US_STONE_DEATH_02"
+     ],
      "line": 673,
      "anims": [
       {
        "table": "ANIM_Frames_UnitDeath",
-       "gfx_base": null,
-       "facing": null,
-       "step": null,
+       "gfx_base": "0xb8",
+       "facing": false,
+       "step": 1,
        "end_gfx": null,
        "layer": "body",
-       "line": 677
+       "facing_shift": 0,
+       "line": 677,
+       "aim_height": null
       }
      ],
      "anim_speed": 2,
@@ -547,6 +658,7 @@
     },
     {
      "state": "US_DEATH_03",
+     "also": [],
      "line": 689,
      "anims": [
       {
@@ -556,7 +668,9 @@
        "step": 1,
        "end_gfx": null,
        "layer": "body",
-       "line": 693
+       "facing_shift": 0,
+       "line": 693,
+       "aim_height": null
       }
      ],
      "anim_speed": 2,
@@ -578,6 +692,7 @@
    "states": [
     {
      "state": "US_IDLEUnk",
+     "also": [],
      "line": 169,
      "anims": [
       {
@@ -587,7 +702,9 @@
        "step": 1,
        "end_gfx": null,
        "layer": "body",
-       "line": 176
+       "facing_shift": 0,
+       "line": 176,
+       "aim_height": null
       },
       {
        "table": "field95_0x1c98",
@@ -596,7 +713,9 @@
        "step": 1,
        "end_gfx": null,
        "layer": "body",
-       "line": 180
+       "facing_shift": 0,
+       "line": 180,
+       "aim_height": null
       },
       {
        "table": "field96_0x1cd8",
@@ -605,7 +724,9 @@
        "step": 1,
        "end_gfx": null,
        "layer": "body",
-       "line": 186
+       "facing_shift": 0,
+       "line": 186,
+       "aim_height": null
       },
       {
        "table": "field97_0x1d04",
@@ -614,7 +735,9 @@
        "step": 1,
        "end_gfx": null,
        "layer": "body",
-       "line": 190
+       "facing_shift": 0,
+       "line": 190,
+       "aim_height": null
       }
      ],
      "anim_speed": 5,
@@ -622,6 +745,7 @@
     },
     {
      "state": "2",
+     "also": [],
      "line": 208,
      "anims": [
       {
@@ -631,7 +755,9 @@
        "step": 1,
        "end_gfx": null,
        "layer": "body",
-       "line": 214
+       "facing_shift": 0,
+       "line": 214,
+       "aim_height": null
       },
       {
        "table": "field98_0x1d48",
@@ -640,7 +766,9 @@
        "step": 1,
        "end_gfx": null,
        "layer": "body",
-       "line": 218
+       "facing_shift": 0,
+       "line": 218,
+       "aim_height": null
       }
      ],
      "anim_speed": 3,
@@ -648,6 +776,7 @@
     },
     {
      "state": "3",
+     "also": [],
      "line": 238,
      "anims": [
       {
@@ -657,7 +786,9 @@
        "step": 8,
        "end_gfx": "0x419",
        "layer": "body",
-       "line": 248
+       "facing_shift": 0,
+       "line": 248,
+       "aim_height": null
       }
      ],
      "anim_speed": null,
@@ -665,6 +796,9 @@
     },
     {
      "state": "US_DEATH_02|US_STAND_UPUnk|US_RELOAD_WEAPONUnk",
+     "also": [
+      "US_RELOAD_WEAPONUnk"
+     ],
      "line": 287,
      "anims": [
       {
@@ -674,7 +808,9 @@
        "step": 8,
        "end_gfx": null,
        "layer": "body",
-       "line": 333
+       "facing_shift": 0,
+       "line": 333,
+       "aim_height": null
       }
      ],
      "anim_speed": 3,
@@ -682,6 +818,9 @@
     },
     {
      "state": "US_DIG",
+     "also": [
+      "US_AIM_WEAPONUnk"
+     ],
      "line": 363,
      "anims": [
       {
@@ -691,7 +830,9 @@
        "step": 8,
        "end_gfx": null,
        "layer": "body",
-       "line": 398
+       "facing_shift": 0,
+       "line": 398,
+       "aim_height": null
       }
      ],
      "anim_speed": 2,
@@ -699,25 +840,30 @@
     },
     {
      "state": "US_FIRE_WEAPONUnk",
+     "also": [],
      "line": 455,
      "anims": [
       {
        "table": "field103_0x1e48",
-       "gfx_base": null,
-       "facing": null,
-       "step": null,
-       "end_gfx": "0x1dd",
+       "gfx_base": "0x1dd",
+       "facing": true,
+       "step": 4,
+       "end_gfx": null,
        "layer": "body",
-       "line": 468
+       "facing_shift": 0,
+       "line": 468,
+       "aim_height": null
       },
       {
        "table": "field102_0x1e20",
-       "gfx_base": null,
-       "facing": null,
-       "step": null,
-       "end_gfx": "0x1dd",
+       "gfx_base": "0x1dd",
+       "facing": true,
+       "step": 4,
+       "end_gfx": null,
        "layer": "body",
-       "line": 473
+       "facing_shift": 0,
+       "line": 473,
+       "aim_height": null
       }
      ],
      "anim_speed": 4,
@@ -725,6 +871,7 @@
     },
     {
      "state": "US_MOVE_TO_DESTINATION",
+     "also": [],
      "line": 494,
      "anims": [],
      "anim_speed": null,
@@ -732,6 +879,7 @@
     },
     {
      "state": "US_MELEE_ATTACK",
+     "also": [],
      "line": 585,
      "anims": [
       {
@@ -741,7 +889,9 @@
        "step": 8,
        "end_gfx": "0x289",
        "layer": "body",
-       "line": 595
+       "facing_shift": 0,
+       "line": 595,
+       "aim_height": null
       }
      ],
      "anim_speed": 3,
@@ -749,6 +899,7 @@
     },
     {
      "state": "US_MELEE_ATTACK_WALL",
+     "also": [],
      "line": 613,
      "anims": [
       {
@@ -758,7 +909,9 @@
        "step": 8,
        "end_gfx": "0x289",
        "layer": "body",
-       "line": 620
+       "facing_shift": 0,
+       "line": 620,
+       "aim_height": null
       }
      ],
      "anim_speed": 3,
@@ -766,16 +919,19 @@
     },
     {
      "state": "US_DEATH_01",
+     "also": [],
      "line": 808,
      "anims": [
       {
        "table": "ANIM_Worker_Shared1",
-       "gfx_base": null,
-       "facing": null,
-       "step": null,
+       "gfx_base": "0x270",
+       "facing": false,
+       "step": 1,
        "end_gfx": null,
        "layer": "body",
-       "line": 812
+       "facing_shift": 0,
+       "line": 812,
+       "aim_height": null
       }
      ],
      "anim_speed": 2,
@@ -783,6 +939,7 @@
     },
     {
      "state": "US_DEATH_02",
+     "also": [],
      "line": 823,
      "anims": [
       {
@@ -792,7 +949,9 @@
        "step": 8,
        "end_gfx": null,
        "layer": "body",
-       "line": 833
+       "facing_shift": 4,
+       "line": 833,
+       "aim_height": null
       }
      ],
      "anim_speed": 1,
@@ -800,16 +959,19 @@
     },
     {
      "state": "US_DEATH_03",
+     "also": [],
      "line": 858,
      "anims": [
       {
        "table": "field5_0x66c",
-       "gfx_base": null,
-       "facing": null,
-       "step": null,
+       "gfx_base": "0x240",
+       "facing": false,
+       "step": 1,
        "end_gfx": null,
        "layer": "body",
-       "line": 862
+       "facing_shift": 0,
+       "line": 862,
+       "aim_height": null
       }
      ],
      "anim_speed": 1,
@@ -817,6 +979,10 @@
     },
     {
      "state": "US_STONE_DEATH_03",
+     "also": [
+      "US_STONE_DEATH_01",
+      "US_STONE_DEATH_02"
+     ],
      "line": 875,
      "anims": [
       {
@@ -826,7 +992,9 @@
        "step": 1,
        "end_gfx": null,
        "layer": "body",
-       "line": 879
+       "facing_shift": 0,
+       "line": 879,
+       "aim_height": null
       }
      ],
      "anim_speed": 1,
@@ -844,6 +1012,7 @@
    "states": [
     {
      "state": "US_IDLEUnk",
+     "also": [],
      "line": 155,
      "anims": [
       {
@@ -853,7 +1022,9 @@
        "step": 1,
        "end_gfx": null,
        "layer": "body",
-       "line": 172
+       "facing_shift": 0,
+       "line": 172,
+       "aim_height": null
       },
       {
        "table": "field38_0x10f4",
@@ -862,7 +1033,9 @@
        "step": 1,
        "end_gfx": null,
        "layer": "body",
-       "line": 198
+       "facing_shift": 0,
+       "line": 198,
+       "aim_height": null
       },
       {
        "table": "field39_0x114c",
@@ -871,7 +1044,9 @@
        "step": 1,
        "end_gfx": null,
        "layer": "body",
-       "line": 208
+       "facing_shift": 0,
+       "line": 208,
+       "aim_height": null
       },
       {
        "table": "field34_0x1014",
@@ -880,7 +1055,9 @@
        "step": 1,
        "end_gfx": null,
        "layer": "body",
-       "line": 220
+       "facing_shift": 0,
+       "line": 220,
+       "aim_height": null
       },
       {
        "table": "field33_0xfe4",
@@ -889,7 +1066,9 @@
        "step": 1,
        "end_gfx": null,
        "layer": "body",
-       "line": 224
+       "facing_shift": 0,
+       "line": 224,
+       "aim_height": null
       },
       {
        "table": "field40_0x11b0",
@@ -898,7 +1077,9 @@
        "step": 1,
        "end_gfx": null,
        "layer": "body",
-       "line": 241
+       "facing_shift": 0,
+       "line": 241,
+       "aim_height": null
       }
      ],
      "anim_speed": 2,
@@ -906,6 +1087,7 @@
     },
     {
      "state": "2",
+     "also": [],
      "line": 272,
      "anims": [
       {
@@ -915,7 +1097,9 @@
        "step": 1,
        "end_gfx": null,
        "layer": "body",
-       "line": 280
+       "facing_shift": 0,
+       "line": 280,
+       "aim_height": null
       },
       {
        "table": "field33_0xfe4",
@@ -924,7 +1108,9 @@
        "step": 1,
        "end_gfx": null,
        "layer": "body",
-       "line": 284
+       "facing_shift": 0,
+       "line": 284,
+       "aim_height": null
       }
      ],
      "anim_speed": 3,
@@ -932,6 +1118,7 @@
     },
     {
      "state": "3",
+     "also": [],
      "line": 303,
      "anims": [
       {
@@ -941,7 +1128,9 @@
        "step": 8,
        "end_gfx": null,
        "layer": "body",
-       "line": 317
+       "facing_shift": 0,
+       "line": 317,
+       "aim_height": null
       },
       {
        "table": "field35_0x107c",
@@ -950,7 +1139,9 @@
        "step": 8,
        "end_gfx": null,
        "layer": "body",
-       "line": 321
+       "facing_shift": 0,
+       "line": 321,
+       "aim_height": null
       }
      ],
      "anim_speed": 4,
@@ -958,6 +1149,9 @@
     },
     {
      "state": "US_DEATH_02|US_STAND_UPUnk|US_RELOAD_WEAPONUnk",
+     "also": [
+      "US_RELOAD_WEAPONUnk"
+     ],
      "line": 343,
      "anims": [
       {
@@ -967,7 +1161,9 @@
        "step": 8,
        "end_gfx": null,
        "layer": "body",
-       "line": 388
+       "facing_shift": 0,
+       "line": 388,
+       "aim_height": null
       }
      ],
      "anim_speed": 3,
@@ -975,6 +1171,9 @@
     },
     {
      "state": "US_DIG",
+     "also": [
+      "US_AIM_WEAPONUnk"
+     ],
      "line": 420,
      "anims": [
       {
@@ -984,7 +1183,9 @@
        "step": 8,
        "end_gfx": null,
        "layer": "body",
-       "line": 455
+       "facing_shift": 0,
+       "line": 455,
+       "aim_height": null
       }
      ],
      "anim_speed": 3,
@@ -992,6 +1193,7 @@
     },
     {
      "state": "US_MOVE_TO_DESTINATION",
+     "also": [],
      "line": 497,
      "anims": [],
      "anim_speed": null,
@@ -999,43 +1201,152 @@
     },
     {
      "state": "US_MELEE_ATTACK",
+     "also": [],
      "line": 577,
      "anims": [
       {
        "table": "field42_0x11f8",
-       "gfx_base": null,
-       "facing": null,
-       "step": null,
+       "gfx_base": "0x11b",
+       "facing": true,
+       "step": 8,
        "end_gfx": null,
        "layer": "body",
-       "line": 597
-      },
-      {
-       "table": "field41_0x11d4",
-       "gfx_base": null,
-       "facing": null,
-       "step": null,
-       "end_gfx": null,
-       "layer": "body",
-       "line": 602
+       "facing_shift": 0,
+       "line": 597,
+       "aim_height": null,
+       "base_var": "0x123"
       },
       {
        "table": "field42_0x11f8",
-       "gfx_base": null,
-       "facing": null,
-       "step": null,
+       "gfx_base": "0x15b",
+       "facing": true,
+       "step": 8,
        "end_gfx": null,
        "layer": "body",
-       "line": 609
+       "facing_shift": 0,
+       "line": 597,
+       "aim_height": null,
+       "base_var": "0x163"
+      },
+      {
+       "table": "field42_0x11f8",
+       "gfx_base": "0x19b",
+       "facing": true,
+       "step": 8,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 597,
+       "aim_height": null,
+       "base_var": "0x1a3"
+      },
+      {
+       "table": "field41_0x11d4",
+       "gfx_base": "0x11b",
+       "facing": true,
+       "step": 8,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 602,
+       "aim_height": null,
+       "base_var": "0x123"
+      },
+      {
+       "table": "field41_0x11d4",
+       "gfx_base": "0x15b",
+       "facing": true,
+       "step": 8,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 602,
+       "aim_height": null,
+       "base_var": "0x163"
+      },
+      {
+       "table": "field41_0x11d4",
+       "gfx_base": "0x19b",
+       "facing": true,
+       "step": 8,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 602,
+       "aim_height": null,
+       "base_var": "0x1a3"
+      },
+      {
+       "table": "field42_0x11f8",
+       "gfx_base": "0x11b",
+       "facing": true,
+       "step": 8,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 609,
+       "aim_height": null,
+       "base_var": "0x123"
+      },
+      {
+       "table": "field42_0x11f8",
+       "gfx_base": "0x15b",
+       "facing": true,
+       "step": 8,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 609,
+       "aim_height": null,
+       "base_var": "0x163"
+      },
+      {
+       "table": "field42_0x11f8",
+       "gfx_base": "0x19b",
+       "facing": true,
+       "step": 8,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 609,
+       "aim_height": null,
+       "base_var": "0x1a3"
       },
       {
        "table": "field43_0x1214",
-       "gfx_base": null,
-       "facing": null,
-       "step": null,
+       "gfx_base": "0x11b",
+       "facing": true,
+       "step": 8,
        "end_gfx": null,
        "layer": "body",
-       "line": 613
+       "facing_shift": 0,
+       "line": 613,
+       "aim_height": null,
+       "base_var": "0x123"
+      },
+      {
+       "table": "field43_0x1214",
+       "gfx_base": "0x15b",
+       "facing": true,
+       "step": 8,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 613,
+       "aim_height": null,
+       "base_var": "0x163"
+      },
+      {
+       "table": "field43_0x1214",
+       "gfx_base": "0x19b",
+       "facing": true,
+       "step": 8,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 613,
+       "aim_height": null,
+       "base_var": "0x1a3"
       }
      ],
      "anim_speed": 2,
@@ -1043,6 +1354,7 @@
     },
     {
      "state": "US_MELEE_ATTACK_WALL",
+     "also": [],
      "line": 638,
      "anims": [
       {
@@ -1052,7 +1364,9 @@
        "step": 8,
        "end_gfx": null,
        "layer": "body",
-       "line": 645
+       "facing_shift": 0,
+       "line": 645,
+       "aim_height": null
       }
      ],
      "anim_speed": 3,
@@ -1060,16 +1374,19 @@
     },
     {
      "state": "US_DEATH_01",
+     "also": [],
      "line": 825,
      "anims": [
       {
        "table": "ANIM_Worker_Shared1",
-       "gfx_base": null,
-       "facing": null,
-       "step": null,
+       "gfx_base": "0xf2",
+       "facing": false,
+       "step": 1,
        "end_gfx": null,
        "layer": "body",
-       "line": 829
+       "facing_shift": 0,
+       "line": 829,
+       "aim_height": null
       }
      ],
      "anim_speed": 2,
@@ -1077,16 +1394,23 @@
     },
     {
      "state": "US_STONE_DEATH_03",
+     "also": [
+      "US_DEATH_02",
+      "US_STONE_DEATH_01",
+      "US_STONE_DEATH_02"
+     ],
      "line": 843,
      "anims": [
       {
        "table": "ANIM_Worker_Shared1",
-       "gfx_base": null,
-       "facing": null,
-       "step": null,
+       "gfx_base": "0xda",
+       "facing": false,
+       "step": 1,
        "end_gfx": null,
        "layer": "body",
-       "line": 847
+       "facing_shift": 0,
+       "line": 847,
+       "aim_height": null
       }
      ],
      "anim_speed": 2,
@@ -1094,6 +1418,7 @@
     },
     {
      "state": "US_DEATH_03",
+     "also": [],
      "line": 858,
      "anims": [
       {
@@ -1103,7 +1428,9 @@
        "step": 1,
        "end_gfx": null,
        "layer": "body",
-       "line": 862
+       "facing_shift": 0,
+       "line": 862,
+       "aim_height": null
       }
      ],
      "anim_speed": 2,
@@ -1121,6 +1448,7 @@
    "states": [
     {
      "state": "US_IDLEUnk",
+     "also": [],
      "line": 151,
      "anims": [
       {
@@ -1130,7 +1458,9 @@
        "step": 1,
        "end_gfx": null,
        "layer": "body",
-       "line": 161
+       "facing_shift": 0,
+       "line": 161,
+       "aim_height": null
       }
      ],
      "anim_speed": 2,
@@ -1138,6 +1468,7 @@
     },
     {
      "state": "2",
+     "also": [],
      "line": 178,
      "anims": [
       {
@@ -1147,7 +1478,9 @@
        "step": 1,
        "end_gfx": null,
        "layer": "body",
-       "line": 186
+       "facing_shift": 0,
+       "line": 186,
+       "aim_height": null
       },
       {
        "table": "field46_0x1280",
@@ -1156,7 +1489,9 @@
        "step": 1,
        "end_gfx": null,
        "layer": "body",
-       "line": 190
+       "facing_shift": 0,
+       "line": 190,
+       "aim_height": null
       }
      ],
      "anim_speed": 3,
@@ -1164,25 +1499,30 @@
     },
     {
      "state": "3",
+     "also": [],
      "line": 209,
      "anims": [
       {
        "table": "field49_0x132c",
-       "gfx_base": null,
-       "facing": null,
-       "step": null,
-       "end_gfx": "0x15d",
+       "gfx_base": "0x15d",
+       "facing": true,
+       "step": 4,
+       "end_gfx": null,
        "layer": "body",
-       "line": 222
+       "facing_shift": 0,
+       "line": 222,
+       "aim_height": null
       },
       {
        "table": "field49_0x132c",
-       "gfx_base": null,
-       "facing": null,
-       "step": null,
-       "end_gfx": "0x15d",
+       "gfx_base": "0x15d",
+       "facing": true,
+       "step": 4,
+       "end_gfx": null,
        "layer": "body",
-       "line": 226
+       "facing_shift": 0,
+       "line": 226,
+       "aim_height": null
       }
      ],
      "anim_speed": 4,
@@ -1190,6 +1530,9 @@
     },
     {
      "state": "US_DEATH_02|US_STAND_UPUnk|US_RELOAD_WEAPONUnk",
+     "also": [
+      "US_RELOAD_WEAPONUnk"
+     ],
      "line": 248,
      "anims": [
       {
@@ -1199,7 +1542,9 @@
        "step": 8,
        "end_gfx": null,
        "layer": "body",
-       "line": 293
+       "facing_shift": 0,
+       "line": 293,
+       "aim_height": null
       }
      ],
      "anim_speed": 3,
@@ -1207,6 +1552,9 @@
     },
     {
      "state": "US_DIG",
+     "also": [
+      "US_AIM_WEAPONUnk"
+     ],
      "line": 323,
      "anims": [
       {
@@ -1216,7 +1564,9 @@
        "step": 8,
        "end_gfx": null,
        "layer": "body",
-       "line": 358
+       "facing_shift": 0,
+       "line": 358,
+       "aim_height": null
       }
      ],
      "anim_speed": 3,
@@ -1224,6 +1574,7 @@
     },
     {
      "state": "US_MOVE_TO_DESTINATION",
+     "also": [],
      "line": 400,
      "anims": [],
      "anim_speed": null,
@@ -1231,34 +1582,41 @@
     },
     {
      "state": "US_MELEE_ATTACK",
+     "also": [],
      "line": 493,
      "anims": [
       {
        "table": "field51_0x13ac",
-       "gfx_base": null,
-       "facing": null,
-       "step": null,
+       "gfx_base": "0x261",
+       "facing": true,
+       "step": 8,
        "end_gfx": null,
        "layer": "body",
-       "line": 514
+       "facing_shift": 0,
+       "line": 514,
+       "aim_height": null
       },
       {
        "table": "field52_0x13d0",
-       "gfx_base": null,
-       "facing": null,
-       "step": null,
+       "gfx_base": "0x2c1",
+       "facing": true,
+       "step": 8,
        "end_gfx": null,
        "layer": "body",
-       "line": 521
+       "facing_shift": 0,
+       "line": 521,
+       "aim_height": null
       },
       {
        "table": "field50_0x1388",
-       "gfx_base": null,
-       "facing": null,
-       "step": null,
+       "gfx_base": "0x201",
+       "facing": true,
+       "step": 8,
        "end_gfx": null,
        "layer": "body",
-       "line": 528
+       "facing_shift": 0,
+       "line": 528,
+       "aim_height": null
       }
      ],
      "anim_speed": 2,
@@ -1266,6 +1624,7 @@
     },
     {
      "state": "US_MELEE_ATTACK_WALL",
+     "also": [],
      "line": 554,
      "anims": [
       {
@@ -1275,7 +1634,9 @@
        "step": 8,
        "end_gfx": null,
        "layer": "body",
-       "line": 561
+       "facing_shift": 0,
+       "line": 561,
+       "aim_height": null
       }
      ],
      "anim_speed": 3,
@@ -1283,16 +1644,19 @@
     },
     {
      "state": "US_DEATH_01",
+     "also": [],
      "line": 747,
      "anims": [
       {
        "table": "ANIM_Worker_Shared1",
-       "gfx_base": null,
-       "facing": null,
-       "step": null,
+       "gfx_base": "0x1c0",
+       "facing": false,
+       "step": 1,
        "end_gfx": null,
        "layer": "body",
-       "line": 751
+       "facing_shift": 0,
+       "line": 751,
+       "aim_height": null
       }
      ],
      "anim_speed": 2,
@@ -1300,6 +1664,7 @@
     },
     {
      "state": "US_DEATH_02",
+     "also": [],
      "line": 762,
      "anims": [
       {
@@ -1309,7 +1674,9 @@
        "step": 8,
        "end_gfx": null,
        "layer": "body",
-       "line": 771
+       "facing_shift": 4,
+       "line": 771,
+       "aim_height": null
       }
      ],
      "anim_speed": 1,
@@ -1317,16 +1684,19 @@
     },
     {
      "state": "US_DEATH_03",
+     "also": [],
      "line": 796,
      "anims": [
       {
        "table": "ANIM_Worker_Shared1",
-       "gfx_base": null,
-       "facing": null,
-       "step": null,
+       "gfx_base": "0x1d8",
+       "facing": false,
+       "step": 1,
        "end_gfx": null,
        "layer": "body",
-       "line": 800
+       "facing_shift": 0,
+       "line": 800,
+       "aim_height": null
       }
      ],
      "anim_speed": 2,
@@ -1334,6 +1704,10 @@
     },
     {
      "state": "US_STONE_DEATH_03",
+     "also": [
+      "US_STONE_DEATH_01",
+      "US_STONE_DEATH_02"
+     ],
      "line": 813,
      "anims": [
       {
@@ -1343,7 +1717,9 @@
        "step": 1,
        "end_gfx": null,
        "layer": "body",
-       "line": 817
+       "facing_shift": 0,
+       "line": 817,
+       "aim_height": null
       }
      ],
      "anim_speed": 2,
@@ -1361,6 +1737,7 @@
    "states": [
     {
      "state": "US_IDLEUnk",
+     "also": [],
      "line": 66,
      "anims": [
       {
@@ -1370,7 +1747,9 @@
        "step": 1,
        "end_gfx": null,
        "layer": "body",
-       "line": 74
+       "facing_shift": 0,
+       "line": 74,
+       "aim_height": null
       },
       {
        "table": "field107_0x1f3c",
@@ -1379,7 +1758,9 @@
        "step": 1,
        "end_gfx": null,
        "layer": "body",
-       "line": 78
+       "facing_shift": 0,
+       "line": 78,
+       "aim_height": null
       },
       {
        "table": "field108_0x1f84",
@@ -1388,7 +1769,9 @@
        "step": 1,
        "end_gfx": null,
        "layer": "body",
-       "line": 82
+       "facing_shift": 0,
+       "line": 82,
+       "aim_height": null
       },
       {
        "table": "field109_0x1fec",
@@ -1397,7 +1780,9 @@
        "step": 1,
        "end_gfx": null,
        "layer": "body",
-       "line": 86
+       "facing_shift": 0,
+       "line": 86,
+       "aim_height": null
       }
      ],
      "anim_speed": 5,
@@ -1405,6 +1790,7 @@
     },
     {
      "state": "3",
+     "also": [],
      "line": 128,
      "anims": [
       {
@@ -1414,7 +1800,9 @@
        "step": 1,
        "end_gfx": null,
        "layer": "body",
-       "line": 141
+       "facing_shift": 0,
+       "line": 141,
+       "aim_height": null
       },
       {
        "table": "field110_0x2058",
@@ -1423,7 +1811,9 @@
        "step": 1,
        "end_gfx": null,
        "layer": "body",
-       "line": 145
+       "facing_shift": 0,
+       "line": 145,
+       "aim_height": null
       }
      ],
      "anim_speed": 4,
@@ -1431,6 +1821,7 @@
     },
     {
      "state": "US_MOVE_TO_DESTINATION",
+     "also": [],
      "line": 164,
      "anims": [],
      "anim_speed": null,
@@ -1438,6 +1829,7 @@
     },
     {
      "state": "US_MELEE_ATTACK",
+     "also": [],
      "line": 219,
      "anims": [
       {
@@ -1447,7 +1839,9 @@
        "step": 8,
        "end_gfx": null,
        "layer": "body",
-       "line": 223
+       "facing_shift": 0,
+       "line": 223,
+       "aim_height": null
       },
       {
        "table": "field105_0x1ea0",
@@ -1456,7 +1850,9 @@
        "step": 8,
        "end_gfx": null,
        "layer": "body",
-       "line": 263
+       "facing_shift": 0,
+       "line": 263,
+       "aim_height": null
       }
      ],
      "anim_speed": 2,
@@ -1464,6 +1860,7 @@
     },
     {
      "state": "US_MELEE_ATTACK_WALL",
+     "also": [],
      "line": 297,
      "anims": [
       {
@@ -1473,7 +1870,9 @@
        "step": 8,
        "end_gfx": null,
        "layer": "body",
-       "line": 304
+       "facing_shift": 0,
+       "line": 304,
+       "aim_height": null
       }
      ],
      "anim_speed": 3,
@@ -1481,16 +1880,19 @@
     },
     {
      "state": "US_DEATH_01",
+     "also": [],
      "line": 490,
      "anims": [
       {
        "table": "ANIM_Worker_Shared1",
-       "gfx_base": null,
-       "facing": null,
-       "step": null,
+       "gfx_base": "0x168",
+       "facing": false,
+       "step": 1,
        "end_gfx": null,
        "layer": "body",
-       "line": 494
+       "facing_shift": 0,
+       "line": 494,
+       "aim_height": null
       }
      ],
      "anim_speed": 2,
@@ -1498,16 +1900,23 @@
     },
     {
      "state": "US_STONE_DEATH_03",
+     "also": [
+      "US_DEATH_02",
+      "US_STONE_DEATH_01",
+      "US_STONE_DEATH_02"
+     ],
      "line": 508,
      "anims": [
       {
        "table": "ANIM_Worker_Shared1",
-       "gfx_base": null,
-       "facing": null,
-       "step": null,
+       "gfx_base": "0x198",
+       "facing": false,
+       "step": 1,
        "end_gfx": null,
        "layer": "body",
-       "line": 513
+       "facing_shift": 0,
+       "line": 513,
+       "aim_height": null
       }
      ],
      "anim_speed": 2,
@@ -1515,6 +1924,7 @@
     },
     {
      "state": "US_DEATH_03",
+     "also": [],
      "line": 524,
      "anims": [
       {
@@ -1524,7 +1934,9 @@
        "step": 1,
        "end_gfx": null,
        "layer": "body",
-       "line": 529
+       "facing_shift": 0,
+       "line": 529,
+       "aim_height": null
       }
      ],
      "anim_speed": 2,
@@ -1542,16 +1954,19 @@
    "states": [
     {
      "state": "US_IDLEUnk",
+     "also": [],
      "line": 73,
      "anims": [
       {
        "table": "field111_0x2084",
-       "gfx_base": null,
-       "facing": null,
-       "step": null,
+       "gfx_base": "0x179",
+       "facing": true,
+       "step": 8,
        "end_gfx": null,
-       "layer": "body",
-       "line": 80
+       "layer": "top",
+       "facing_shift": 0,
+       "line": 80,
+       "aim_height": null
       },
       {
        "table": "field112_0x2104",
@@ -1560,7 +1975,9 @@
        "step": 8,
        "end_gfx": null,
        "layer": "top",
-       "line": 91
+       "facing_shift": 0,
+       "line": 91,
+       "aim_height": null
       },
       {
        "table": "field113_0x2184",
@@ -1569,7 +1986,9 @@
        "step": 8,
        "end_gfx": null,
        "layer": "body",
-       "line": 102
+       "facing_shift": 0,
+       "line": 102,
+       "aim_height": null
       }
      ],
      "anim_speed": 5,
@@ -1577,6 +1996,7 @@
     },
     {
      "state": "3",
+     "also": [],
      "line": 121,
      "anims": [
       {
@@ -1586,7 +2006,9 @@
        "step": 8,
        "end_gfx": null,
        "layer": "top",
-       "line": 132
+       "facing_shift": 0,
+       "line": 132,
+       "aim_height": null
       },
       {
        "table": "field115_0x223c",
@@ -1595,7 +2017,9 @@
        "step": 8,
        "end_gfx": null,
        "layer": "body",
-       "line": 142
+       "facing_shift": 0,
+       "line": 142,
+       "aim_height": null
       }
      ],
      "anim_speed": 8,
@@ -1603,6 +2027,7 @@
     },
     {
      "state": "US_MOVE_TO_DESTINATION",
+     "also": [],
      "line": 160,
      "anims": [],
      "anim_speed": null,
@@ -1610,16 +2035,19 @@
     },
     {
      "state": "US_MELEE_ATTACK",
+     "also": [],
      "line": 232,
      "anims": [
       {
        "table": "field117_0x2290",
-       "gfx_base": null,
-       "facing": null,
-       "step": null,
+       "gfx_base": "0x1d9",
+       "facing": true,
+       "step": 8,
        "end_gfx": null,
-       "layer": "body",
-       "line": 264
+       "layer": "top",
+       "facing_shift": 0,
+       "line": 264,
+       "aim_height": null
       },
       {
        "table": "field116_0x2264",
@@ -1628,7 +2056,9 @@
        "step": 8,
        "end_gfx": null,
        "layer": "top",
-       "line": 275
+       "facing_shift": 0,
+       "line": 275,
+       "aim_height": null
       },
       {
        "table": "field118_0x22dc",
@@ -1637,7 +2067,9 @@
        "step": 8,
        "end_gfx": null,
        "layer": "body",
-       "line": 286
+       "facing_shift": 0,
+       "line": 286,
+       "aim_height": null
       }
      ],
      "anim_speed": 3,
@@ -1645,6 +2077,7 @@
     },
     {
      "state": "US_MELEE_ATTACK_WALL",
+     "also": [],
      "line": 305,
      "anims": [
       {
@@ -1654,7 +2087,9 @@
        "step": 8,
        "end_gfx": null,
        "layer": "top",
-       "line": 312
+       "facing_shift": 0,
+       "line": 312,
+       "aim_height": null
       }
      ],
      "anim_speed": 3,
@@ -1662,6 +2097,7 @@
     },
     {
      "state": "US_DEATH_01",
+     "also": [],
      "line": 493,
      "anims": [
       {
@@ -1671,7 +2107,9 @@
        "step": 1,
        "end_gfx": null,
        "layer": "body",
-       "line": 497
+       "facing_shift": 0,
+       "line": 497,
+       "aim_height": null
       },
       {
        "table": "ANIM_Worker_Shared1",
@@ -1680,7 +2118,9 @@
        "step": 1,
        "end_gfx": null,
        "layer": "top",
-       "line": 497
+       "facing_shift": 0,
+       "line": 497,
+       "aim_height": null
       }
      ],
      "anim_speed": 2,
@@ -1688,6 +2128,12 @@
     },
     {
      "state": "US_STONE_DEATH_03",
+     "also": [
+      "US_DEATH_02",
+      "US_DEATH_03",
+      "US_STONE_DEATH_01",
+      "US_STONE_DEATH_02"
+     ],
      "line": 523,
      "anims": [
       {
@@ -1697,7 +2143,20 @@
        "step": 1,
        "end_gfx": null,
        "layer": "body",
-       "line": 527
+       "facing_shift": 0,
+       "line": 527,
+       "aim_height": null
+      },
+      {
+       "table": "ANIM_Worker_Shared1",
+       "gfx_base": "0x240",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "top",
+       "facing_shift": 0,
+       "line": 527,
+       "aim_height": null
       }
      ],
      "anim_speed": 2,

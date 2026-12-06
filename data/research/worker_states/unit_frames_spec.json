@@ -57,13 +57,13 @@
      "source": "UpdateCrusaderArcher @ 0055a800 line 298 (state US_RELOAD_WEAPONUnk from line 294)"
     },
     {
-     "key": "us_aim_weaponunk_field20_0xc1c",
+     "key": "us_aim_weaponunk_field20_0xc1c_aim0",
      "states": [
       "US_AIM_WEAPONUnk"
      ],
      "head": "Aim",
-     "title": "table field20_0xc1c",
-     "what": "table field20_0xc1c",
+     "title": "table field20_0xc1c, aim height 0 (jugglerCount)",
+     "what": "Aim height (jugglerCount, set by acquireShootTarget @ 0054b0d0 lines 151-166): 0 = the distance value is over 100 or the target stands at about the shooter's height, 1 = the target stands more than 0x46 lower, -1 = more than 0x46 higher.",
      "kind": "table",
      "gfx_base": "0x139",
      "table": "field20_0xc1c",
@@ -73,13 +73,13 @@
      "source": "UpdateCrusaderArcher @ 0055a800 line 343 (state US_AIM_WEAPONUnk from line 310)"
     },
     {
-     "key": "us_aim_weaponunk_field21_0xc34",
+     "key": "us_aim_weaponunk_field21_0xc34_aim1",
      "states": [
       "US_AIM_WEAPONUnk"
      ],
      "head": "Aim",
-     "title": "table field21_0xc34",
-     "what": "table field21_0xc34",
+     "title": "table field21_0xc34, aim height 1 (jugglerCount)",
+     "what": "Aim height (jugglerCount, set by acquireShootTarget @ 0054b0d0 lines 151-166): 0 = the distance value is over 100 or the target stands at about the shooter's height, 1 = the target stands more than 0x46 lower, -1 = more than 0x46 higher.",
      "kind": "table",
      "gfx_base": "0x1b9",
      "table": "field21_0xc34",
@@ -89,13 +89,13 @@
      "source": "UpdateCrusaderArcher @ 0055a800 line 355 (state US_AIM_WEAPONUnk from line 310)"
     },
     {
-     "key": "us_aim_weaponunk_field22_0xc54",
+     "key": "us_aim_weaponunk_field22_0xc54_aimm1",
      "states": [
       "US_AIM_WEAPONUnk"
      ],
      "head": "Aim",
-     "title": "table field22_0xc54",
-     "what": "table field22_0xc54",
+     "title": "table field22_0xc54, aim height -1 (jugglerCount)",
+     "what": "Aim height (jugglerCount, set by acquireShootTarget @ 0054b0d0 lines 151-166): 0 = the distance value is over 100 or the target stands at about the shooter's height, 1 = the target stands more than 0x46 lower, -1 = more than 0x46 higher.",
      "kind": "table",
      "gfx_base": "0x219",
      "table": "field22_0xc54",
@@ -105,13 +105,13 @@
      "source": "UpdateCrusaderArcher @ 0055a800 line 366 (state US_AIM_WEAPONUnk from line 310)"
     },
     {
-     "key": "us_fire_weaponunk_field23_0xc74",
+     "key": "us_fire_weaponunk_field23_0xc74_aim0",
      "states": [
       "US_FIRE_WEAPONUnk"
      ],
      "head": "Shoot (spearmen: wait)",
-     "title": "table field23_0xc74",
-     "what": "table field23_0xc74",
+     "title": "table field23_0xc74, aim height 0 (jugglerCount)",
+     "what": "Aim height (jugglerCount, set by acquireShootTarget @ 0054b0d0 lines 151-166): 0 = the distance value is over 100 or the target stands at about the shooter's height, 1 = the target stands more than 0x46 lower, -1 = more than 0x46 higher.",
      "kind": "table",
      "gfx_base": "0x179",
      "table": "field23_0xc74",
@@ -119,6 +119,38 @@
      "facing": true,
      "step": 8,
      "source": "UpdateCrusaderArcher @ 0055a800 line 408 (state US_FIRE_WEAPONUnk from line 402)"
+    },
+    {
+     "key": "us_fire_weaponunk_field23_0xc74_aim1",
+     "states": [
+      "US_FIRE_WEAPONUnk"
+     ],
+     "head": "Shoot (spearmen: wait)",
+     "title": "table field23_0xc74, aim height 1 (jugglerCount)",
+     "what": "Aim height (jugglerCount, set by acquireShootTarget @ 0054b0d0 lines 151-166): 0 = the distance value is over 100 or the target stands at about the shooter's height, 1 = the target stands more than 0x46 lower, -1 = more than 0x46 higher.",
+     "kind": "table",
+     "gfx_base": "0x1d9",
+     "table": "field23_0xc74",
+     "anim_speed": 2,
+     "facing": true,
+     "step": 8,
+     "source": "UpdateCrusaderArcher @ 0055a800 line 419 (state US_FIRE_WEAPONUnk from line 402)"
+    },
+    {
+     "key": "us_fire_weaponunk_field23_0xc74_aimm1",
+     "states": [
+      "US_FIRE_WEAPONUnk"
+     ],
+     "head": "Shoot (spearmen: wait)",
+     "title": "table field23_0xc74, aim height -1 (jugglerCount)",
+     "what": "Aim height (jugglerCount, set by acquireShootTarget @ 0054b0d0 lines 151-166): 0 = the distance value is over 100 or the target stands at about the shooter's height, 1 = the target stands more than 0x46 lower, -1 = more than 0x46 higher.",
+     "kind": "table",
+     "gfx_base": "0x239",
+     "table": "field23_0xc74",
+     "anim_speed": 2,
+     "facing": true,
+     "step": 8,
+     "source": "UpdateCrusaderArcher @ 0055a800 line 429 (state US_FIRE_WEAPONUnk from line 402)"
     },
     {
      "key": "us_stand_upunk_field25_0xce0",
@@ -235,6 +267,7 @@
     {
      "key": "us_death_02_us_stand_upunk_us_reload_weaponunk_field100_0x1dd0",
      "states": [
+      "US_STAND_UPUnk|US_RELOAD_WEAPONUnk",
       "US_DEATH_02|US_STAND_UPUnk|US_RELOAD_WEAPONUnk"
      ],
      "head": "State US_DEATH_02|US_STAND_UPUnk|US_RELOAD_WEAPONUnk",
@@ -246,11 +279,12 @@
      "anim_speed": 3,
      "facing": true,
      "step": 8,
-     "source": "UpdateCrusaderArcher @ 0055a800 line 807 (state US_DEATH_02|US_STAND_UPUnk|US_RELOAD_WEAPONUnk from line 761)"
+     "source": "UpdateCrusaderArcher @ 0055a800 line 807 (state US_STAND_UPUnk|US_RELOAD_WEAPONUnk / US_DEATH_02|US_STAND_UPUnk|US_RELOAD_WEAPONUnk from line 761)"
     },
     {
      "key": "us_dig_field101_0x1df8",
      "states": [
+      "US_STAND_UPUnk|US_AIM_WEAPONUnk",
       "US_DIG"
      ],
      "head": "Dig",
@@ -262,7 +296,7 @@
      "anim_speed": 3,
      "facing": true,
      "step": 8,
-     "source": "UpdateCrusaderArcher @ 0055a800 line 875 (state US_DIG from line 839)"
+     "source": "UpdateCrusaderArcher @ 0055a800 line 875 (state US_STAND_UPUnk|US_AIM_WEAPONUnk / US_DIG from line 839)"
     },
     {
      "key": "us_melee_attack_field31_0xf84",
@@ -313,24 +347,59 @@
      "source": "UpdateCrusaderArcher @ 0055a800 line 1001 (state US_MELEE_ATTACK_WALL from line 994)"
     },
     {
+     "key": "us_death_01_anim_frames_unitdeath",
+     "states": [
+      "US_DEATH_01"
+     ],
+     "head": "Die",
+     "title": "table ANIM_Frames_UnitDeath",
+     "what": "table ANIM_Frames_UnitDeath",
+     "kind": "table",
+     "gfx_base": "0x2d0",
+     "table": "ANIM_Frames_UnitDeath",
+     "anim_speed": 2,
+     "facing": false,
+     "step": 1,
+     "source": "UpdateCrusaderArcher @ 0055a800 line 1160 (state US_DEATH_01 from line 1156)"
+    },
+    {
      "key": "us_death_02_field1_0x14",
      "states": [
       "US_DEATH_02"
      ],
      "head": "Die",
      "title": "table field1_0x14",
-     "what": "table field1_0x14",
+     "what": "Takes the picture of the opposite direction, (facing + 4) mod 8 (UpdateCrusaderArcher @ 0055a800, formula from line 1181); the strip rows are turned accordingly - direction d shows what a unit facing d shows.",
      "kind": "table",
      "gfx_base": "0x3d0",
      "table": "field1_0x14",
      "anim_speed": 1,
      "facing": true,
      "step": 8,
-     "source": "UpdateCrusaderArcher @ 0055a800 line 1181 (state US_DEATH_02 from line 1172)"
+     "source": "UpdateCrusaderArcher @ 0055a800 line 1181 (state US_DEATH_02 from line 1172)",
+     "facing_shift": 4
+    },
+    {
+     "key": "us_death_03_anim_frames_unitdeath",
+     "states": [
+      "US_DEATH_03"
+     ],
+     "head": "Die",
+     "title": "table ANIM_Frames_UnitDeath",
+     "what": "table ANIM_Frames_UnitDeath",
+     "kind": "table",
+     "gfx_base": "0x2e8",
+     "table": "ANIM_Frames_UnitDeath",
+     "anim_speed": 2,
+     "facing": false,
+     "step": 1,
+     "source": "UpdateCrusaderArcher @ 0055a800 line 1210 (state US_DEATH_03 from line 1206)"
     },
     {
      "key": "us_stone_death_03_anim_frames_unitdeath",
      "states": [
+      "US_STONE_DEATH_01",
+      "US_STONE_DEATH_02",
       "US_STONE_DEATH_03"
      ],
      "head": "Die",
@@ -342,7 +411,7 @@
      "anim_speed": 2,
      "facing": false,
      "step": 1,
-     "source": "UpdateCrusaderArcher @ 0055a800 line 1228 (state US_STONE_DEATH_03 from line 1224)"
+     "source": "UpdateCrusaderArcher @ 0055a800 line 1228 (state US_STONE_DEATH_01 / US_STONE_DEATH_02 / US_STONE_DEATH_03 from line 1224)"
     },
     {
      "key": "climb_up",
@@ -481,13 +550,13 @@
      "source": "UpdateCrossbowman @ 0055c7b0 line 244 (state US_RELOAD_WEAPONUnk from line 233)"
     },
     {
-     "key": "us_aim_weaponunk_field60_0x1590",
+     "key": "us_aim_weaponunk_field60_0x1590_aim0",
      "states": [
       "US_AIM_WEAPONUnk"
      ],
      "head": "Aim",
-     "title": "table field60_0x1590",
-     "what": "table field60_0x1590",
+     "title": "table field60_0x1590, aim height 0 (jugglerCount)",
+     "what": "Aim height (jugglerCount, set by acquireShootTarget @ 0054b0d0 lines 151-166): 0 = the distance value is over 100 or the target stands at about the shooter's height, 1 = the target stands more than 0x46 lower, -1 = more than 0x46 higher.",
      "kind": "table",
      "gfx_base": "0xe1",
      "table": "field60_0x1590",
@@ -497,13 +566,45 @@
      "source": "UpdateCrossbowman @ 0055c7b0 line 285 (state US_AIM_WEAPONUnk from line 258)"
     },
     {
-     "key": "us_fire_weaponunk_field63_0x15e4",
+     "key": "us_aim_weaponunk_field61_0x15ac_aim1",
+     "states": [
+      "US_AIM_WEAPONUnk"
+     ],
+     "head": "Aim",
+     "title": "table field61_0x15ac, aim height 1 (jugglerCount)",
+     "what": "Aim height (jugglerCount, set by acquireShootTarget @ 0054b0d0 lines 151-166): 0 = the distance value is over 100 or the target stands at about the shooter's height, 1 = the target stands more than 0x46 lower, -1 = more than 0x46 higher.",
+     "kind": "table",
+     "gfx_base": "0xe1",
+     "table": "field61_0x15ac",
+     "anim_speed": 2,
+     "facing": true,
+     "step": 8,
+     "source": "UpdateCrossbowman @ 0055c7b0 line 297 (state US_AIM_WEAPONUnk from line 258)"
+    },
+    {
+     "key": "us_aim_weaponunk_field62_0x15c8_aimm1",
+     "states": [
+      "US_AIM_WEAPONUnk"
+     ],
+     "head": "Aim",
+     "title": "table field62_0x15c8, aim height -1 (jugglerCount)",
+     "what": "Aim height (jugglerCount, set by acquireShootTarget @ 0054b0d0 lines 151-166): 0 = the distance value is over 100 or the target stands at about the shooter's height, 1 = the target stands more than 0x46 lower, -1 = more than 0x46 higher.",
+     "kind": "table",
+     "gfx_base": "0xe1",
+     "table": "field62_0x15c8",
+     "anim_speed": 2,
+     "facing": true,
+     "step": 8,
+     "source": "UpdateCrossbowman @ 0055c7b0 line 303 (state US_AIM_WEAPONUnk from line 258)"
+    },
+    {
+     "key": "us_fire_weaponunk_field63_0x15e4_aim0",
      "states": [
       "US_FIRE_WEAPONUnk"
      ],
      "head": "Shoot (spearmen: wait)",
-     "title": "table field63_0x15e4",
-     "what": "table field63_0x15e4",
+     "title": "table field63_0x15e4, aim height 0 (jugglerCount)",
+     "what": "Aim height (jugglerCount, set by acquireShootTarget @ 0054b0d0 lines 151-166): 0 = the distance value is over 100 or the target stands at about the shooter's height, 1 = the target stands more than 0x46 lower, -1 = more than 0x46 higher.",
      "kind": "table",
      "gfx_base": "0xe1",
      "table": "field63_0x15e4",
@@ -511,6 +612,38 @@
      "facing": true,
      "step": 8,
      "source": "UpdateCrossbowman @ 0055c7b0 line 339 (state US_FIRE_WEAPONUnk from line 334)"
+    },
+    {
+     "key": "us_fire_weaponunk_field64_0x1614_aim1",
+     "states": [
+      "US_FIRE_WEAPONUnk"
+     ],
+     "head": "Shoot (spearmen: wait)",
+     "title": "table field64_0x1614, aim height 1 (jugglerCount)",
+     "what": "Aim height (jugglerCount, set by acquireShootTarget @ 0054b0d0 lines 151-166): 0 = the distance value is over 100 or the target stands at about the shooter's height, 1 = the target stands more than 0x46 lower, -1 = more than 0x46 higher.",
+     "kind": "table",
+     "gfx_base": "0xe1",
+     "table": "field64_0x1614",
+     "anim_speed": 2,
+     "facing": true,
+     "step": 8,
+     "source": "UpdateCrossbowman @ 0055c7b0 line 351 (state US_FIRE_WEAPONUnk from line 334)"
+    },
+    {
+     "key": "us_fire_weaponunk_field65_0x1640_aimm1",
+     "states": [
+      "US_FIRE_WEAPONUnk"
+     ],
+     "head": "Shoot (spearmen: wait)",
+     "title": "table field65_0x1640, aim height -1 (jugglerCount)",
+     "what": "Aim height (jugglerCount, set by acquireShootTarget @ 0054b0d0 lines 151-166): 0 = the distance value is over 100 or the target stands at about the shooter's height, 1 = the target stands more than 0x46 lower, -1 = more than 0x46 higher.",
+     "kind": "table",
+     "gfx_base": "0xe1",
+     "table": "field65_0x1640",
+     "anim_speed": 2,
+     "facing": true,
+     "step": 8,
+     "source": "UpdateCrossbowman @ 0055c7b0 line 356 (state US_FIRE_WEAPONUnk from line 334)"
     },
     {
      "key": "us_melee_attack_field58_0x152c",
@@ -559,6 +692,41 @@
      "facing": true,
      "step": 8,
      "source": "UpdateCrossbowman @ 0055c7b0 line 501 (state US_MELEE_ATTACK_WALL from line 494)"
+    },
+    {
+     "key": "us_death_01_anim_frames_unitdeath",
+     "states": [
+      "US_DEATH_01"
+     ],
+     "head": "Die",
+     "title": "table ANIM_Frames_UnitDeath",
+     "what": "table ANIM_Frames_UnitDeath",
+     "kind": "table",
+     "gfx_base": "0xa0",
+     "table": "ANIM_Frames_UnitDeath",
+     "anim_speed": 2,
+     "facing": false,
+     "step": 1,
+     "source": "UpdateCrossbowman @ 0055c7b0 line 658 (state US_DEATH_01 from line 654)"
+    },
+    {
+     "key": "us_stone_death_03_anim_frames_unitdeath",
+     "states": [
+      "US_DEATH_02",
+      "US_STONE_DEATH_01",
+      "US_STONE_DEATH_02",
+      "US_STONE_DEATH_03"
+     ],
+     "head": "Die",
+     "title": "table ANIM_Frames_UnitDeath",
+     "what": "table ANIM_Frames_UnitDeath",
+     "kind": "table",
+     "gfx_base": "0xb8",
+     "table": "ANIM_Frames_UnitDeath",
+     "anim_speed": 2,
+     "facing": false,
+     "step": 1,
+     "source": "UpdateCrossbowman @ 0055c7b0 line 677 (state US_DEATH_02 / US_STONE_DEATH_01 / US_STONE_DEATH_02 / US_STONE_DEATH_03 from line 673)"
     },
     {
      "key": "us_death_03_anim_frames_unitdeath",
@@ -723,6 +891,7 @@
     {
      "key": "us_death_02_us_stand_upunk_us_reload_weaponunk_field100_0x1dd0",
      "states": [
+      "US_RELOAD_WEAPONUnk",
       "US_DEATH_02|US_STAND_UPUnk|US_RELOAD_WEAPONUnk"
      ],
      "head": "State US_DEATH_02|US_STAND_UPUnk|US_RELOAD_WEAPONUnk",
@@ -734,11 +903,12 @@
      "anim_speed": 3,
      "facing": true,
      "step": 8,
-     "source": "UpdateSpearman @ 0055da50 line 333 (state US_DEATH_02|US_STAND_UPUnk|US_RELOAD_WEAPONUnk from line 287)"
+     "source": "UpdateSpearman @ 0055da50 line 333 (state US_RELOAD_WEAPONUnk / US_DEATH_02|US_STAND_UPUnk|US_RELOAD_WEAPONUnk from line 287)"
     },
     {
      "key": "us_dig_field101_0x1df8",
      "states": [
+      "US_AIM_WEAPONUnk",
       "US_DIG"
      ],
      "head": "Dig",
@@ -750,7 +920,41 @@
      "anim_speed": 2,
      "facing": true,
      "step": 8,
-     "source": "UpdateSpearman @ 0055da50 line 398 (state US_DIG from line 363)"
+     "source": "UpdateSpearman @ 0055da50 line 398 (state US_AIM_WEAPONUnk / US_DIG from line 363)"
+    },
+    {
+     "key": "us_fire_weaponunk_field103_0x1e48",
+     "states": [
+      "US_FIRE_WEAPONUnk"
+     ],
+     "head": "Shoot (spearmen: wait)",
+     "title": "table field103_0x1e48",
+     "what": "table field103_0x1e48",
+     "kind": "table",
+     "gfx_base": "0x1dd",
+     "table": "field103_0x1e48",
+     "anim_speed": 4,
+     "facing": true,
+     "step": 4,
+     "source": "UpdateSpearman @ 0055da50 line 468 (state US_FIRE_WEAPONUnk from line 455)",
+     "facings": 4
+    },
+    {
+     "key": "us_fire_weaponunk_field102_0x1e20",
+     "states": [
+      "US_FIRE_WEAPONUnk"
+     ],
+     "head": "Shoot (spearmen: wait)",
+     "title": "table field102_0x1e20",
+     "what": "table field102_0x1e20",
+     "kind": "table",
+     "gfx_base": "0x1dd",
+     "table": "field102_0x1e20",
+     "anim_speed": 4,
+     "facing": true,
+     "step": 4,
+     "source": "UpdateSpearman @ 0055da50 line 473 (state US_FIRE_WEAPONUnk from line 455)",
+     "facings": 4
     },
     {
      "key": "us_melee_attack_field92_0x1c04",
@@ -785,24 +989,59 @@
      "source": "UpdateSpearman @ 0055da50 line 620 (state US_MELEE_ATTACK_WALL from line 613)"
     },
     {
+     "key": "us_death_01_anim_worker_shared1",
+     "states": [
+      "US_DEATH_01"
+     ],
+     "head": "Die",
+     "title": "table ANIM_Worker_Shared1",
+     "what": "table ANIM_Worker_Shared1",
+     "kind": "table",
+     "gfx_base": "0x270",
+     "table": "ANIM_Worker_Shared1",
+     "anim_speed": 2,
+     "facing": false,
+     "step": 1,
+     "source": "UpdateSpearman @ 0055da50 line 812 (state US_DEATH_01 from line 808)"
+    },
+    {
      "key": "us_death_02_field1_0x14",
      "states": [
       "US_DEATH_02"
      ],
      "head": "Die",
      "title": "table field1_0x14",
-     "what": "table field1_0x14",
+     "what": "Takes the picture of the opposite direction, (facing + 4) mod 8 (UpdateSpearman @ 0055da50, formula from line 833); the strip rows are turned accordingly - direction d shows what a unit facing d shows.",
      "kind": "table",
      "gfx_base": "0x3d1",
      "table": "field1_0x14",
      "anim_speed": 1,
      "facing": true,
      "step": 8,
-     "source": "UpdateSpearman @ 0055da50 line 833 (state US_DEATH_02 from line 823)"
+     "source": "UpdateSpearman @ 0055da50 line 833 (state US_DEATH_02 from line 823)",
+     "facing_shift": 4
+    },
+    {
+     "key": "us_death_03_field5_0x66c",
+     "states": [
+      "US_DEATH_03"
+     ],
+     "head": "Die",
+     "title": "table field5_0x66c",
+     "what": "table field5_0x66c",
+     "kind": "table",
+     "gfx_base": "0x240",
+     "table": "field5_0x66c",
+     "anim_speed": 1,
+     "facing": false,
+     "step": 1,
+     "source": "UpdateSpearman @ 0055da50 line 862 (state US_DEATH_03 from line 858)"
     },
     {
      "key": "us_stone_death_03_field5_0x66c",
      "states": [
+      "US_STONE_DEATH_01",
+      "US_STONE_DEATH_02",
       "US_STONE_DEATH_03"
      ],
      "head": "Die",
@@ -814,7 +1053,7 @@
      "anim_speed": 1,
      "facing": false,
      "step": 1,
-     "source": "UpdateSpearman @ 0055da50 line 879 (state US_STONE_DEATH_03 from line 875)"
+     "source": "UpdateSpearman @ 0055da50 line 879 (state US_STONE_DEATH_01 / US_STONE_DEATH_02 / US_STONE_DEATH_03 from line 875)"
     },
     {
      "key": "climb_up",
@@ -1035,6 +1274,7 @@
     {
      "key": "us_death_02_us_stand_upunk_us_reload_weaponunk_field44_0x1238",
      "states": [
+      "US_RELOAD_WEAPONUnk",
       "US_DEATH_02|US_STAND_UPUnk|US_RELOAD_WEAPONUnk"
      ],
      "head": "State US_DEATH_02|US_STAND_UPUnk|US_RELOAD_WEAPONUnk",
@@ -1046,11 +1286,12 @@
      "anim_speed": 3,
      "facing": true,
      "step": 8,
-     "source": "UpdatePikeman @ 0055f110 line 388 (state US_DEATH_02|US_STAND_UPUnk|US_RELOAD_WEAPONUnk from line 343)"
+     "source": "UpdatePikeman @ 0055f110 line 388 (state US_RELOAD_WEAPONUnk / US_DEATH_02|US_STAND_UPUnk|US_RELOAD_WEAPONUnk from line 343)"
     },
     {
      "key": "us_dig_field45_0x125c",
      "states": [
+      "US_AIM_WEAPONUnk",
       "US_DIG"
      ],
      "head": "Dig",
@@ -1062,7 +1303,151 @@
      "anim_speed": 3,
      "facing": true,
      "step": 8,
-     "source": "UpdatePikeman @ 0055f110 line 455 (state US_DIG from line 420)"
+     "source": "UpdatePikeman @ 0055f110 line 455 (state US_AIM_WEAPONUnk / US_DIG from line 420)"
+    },
+    {
+     "key": "us_melee_attack_field42_0x11f8_base0x123",
+     "states": [
+      "US_MELEE_ATTACK"
+     ],
+     "head": "Melee attack",
+     "title": "table field42_0x11f8, base 0x123",
+     "what": "Each strike takes the next substate 0-3: field42_0x11f8, field41_0x11d4, field42_0x11f8, field43_0x1214 (UpdatePikeman lines 595-634). The picture base follows the height of the target's tile (lines 581-594: own height minus target height): 0x123 when the target stands more than 0xf higher, 0x163 at about the same height (-0xf to 0xf), 0x1a3 when it stands 0x10 or more lower; picture = facing + base - 8 + frame * 8 (lines 623-625).",
+     "kind": "table",
+     "gfx_base": "0x11b",
+     "table": "field42_0x11f8",
+     "anim_speed": 2,
+     "facing": true,
+     "step": 8,
+     "source": "UpdatePikeman @ 0055f110 line 597 (state US_MELEE_ATTACK from line 577)"
+    },
+    {
+     "key": "us_melee_attack_field42_0x11f8_base0x163",
+     "states": [
+      "US_MELEE_ATTACK"
+     ],
+     "head": "Melee attack",
+     "title": "table field42_0x11f8, base 0x163",
+     "what": "Each strike takes the next substate 0-3: field42_0x11f8, field41_0x11d4, field42_0x11f8, field43_0x1214 (UpdatePikeman lines 595-634). The picture base follows the height of the target's tile (lines 581-594: own height minus target height): 0x123 when the target stands more than 0xf higher, 0x163 at about the same height (-0xf to 0xf), 0x1a3 when it stands 0x10 or more lower; picture = facing + base - 8 + frame * 8 (lines 623-625).",
+     "kind": "table",
+     "gfx_base": "0x15b",
+     "table": "field42_0x11f8",
+     "anim_speed": 2,
+     "facing": true,
+     "step": 8,
+     "source": "UpdatePikeman @ 0055f110 line 597 (state US_MELEE_ATTACK from line 577)"
+    },
+    {
+     "key": "us_melee_attack_field42_0x11f8_base0x1a3",
+     "states": [
+      "US_MELEE_ATTACK"
+     ],
+     "head": "Melee attack",
+     "title": "table field42_0x11f8, base 0x1a3",
+     "what": "Each strike takes the next substate 0-3: field42_0x11f8, field41_0x11d4, field42_0x11f8, field43_0x1214 (UpdatePikeman lines 595-634). The picture base follows the height of the target's tile (lines 581-594: own height minus target height): 0x123 when the target stands more than 0xf higher, 0x163 at about the same height (-0xf to 0xf), 0x1a3 when it stands 0x10 or more lower; picture = facing + base - 8 + frame * 8 (lines 623-625).",
+     "kind": "table",
+     "gfx_base": "0x19b",
+     "table": "field42_0x11f8",
+     "anim_speed": 2,
+     "facing": true,
+     "step": 8,
+     "source": "UpdatePikeman @ 0055f110 line 597 (state US_MELEE_ATTACK from line 577)"
+    },
+    {
+     "key": "us_melee_attack_field41_0x11d4_base0x123",
+     "states": [
+      "US_MELEE_ATTACK"
+     ],
+     "head": "Melee attack",
+     "title": "table field41_0x11d4, base 0x123",
+     "what": "Each strike takes the next substate 0-3: field42_0x11f8, field41_0x11d4, field42_0x11f8, field43_0x1214 (UpdatePikeman lines 595-634). The picture base follows the height of the target's tile (lines 581-594: own height minus target height): 0x123 when the target stands more than 0xf higher, 0x163 at about the same height (-0xf to 0xf), 0x1a3 when it stands 0x10 or more lower; picture = facing + base - 8 + frame * 8 (lines 623-625).",
+     "kind": "table",
+     "gfx_base": "0x11b",
+     "table": "field41_0x11d4",
+     "anim_speed": 2,
+     "facing": true,
+     "step": 8,
+     "source": "UpdatePikeman @ 0055f110 line 602 (state US_MELEE_ATTACK from line 577)"
+    },
+    {
+     "key": "us_melee_attack_field41_0x11d4_base0x163",
+     "states": [
+      "US_MELEE_ATTACK"
+     ],
+     "head": "Melee attack",
+     "title": "table field41_0x11d4, base 0x163",
+     "what": "Each strike takes the next substate 0-3: field42_0x11f8, field41_0x11d4, field42_0x11f8, field43_0x1214 (UpdatePikeman lines 595-634). The picture base follows the height of the target's tile (lines 581-594: own height minus target height): 0x123 when the target stands more than 0xf higher, 0x163 at about the same height (-0xf to 0xf), 0x1a3 when it stands 0x10 or more lower; picture = facing + base - 8 + frame * 8 (lines 623-625).",
+     "kind": "table",
+     "gfx_base": "0x15b",
+     "table": "field41_0x11d4",
+     "anim_speed": 2,
+     "facing": true,
+     "step": 8,
+     "source": "UpdatePikeman @ 0055f110 line 602 (state US_MELEE_ATTACK from line 577)"
+    },
+    {
+     "key": "us_melee_attack_field41_0x11d4_base0x1a3",
+     "states": [
+      "US_MELEE_ATTACK"
+     ],
+     "head": "Melee attack",
+     "title": "table field41_0x11d4, base 0x1a3",
+     "what": "Each strike takes the next substate 0-3: field42_0x11f8, field41_0x11d4, field42_0x11f8, field43_0x1214 (UpdatePikeman lines 595-634). The picture base follows the height of the target's tile (lines 581-594: own height minus target height): 0x123 when the target stands more than 0xf higher, 0x163 at about the same height (-0xf to 0xf), 0x1a3 when it stands 0x10 or more lower; picture = facing + base - 8 + frame * 8 (lines 623-625).",
+     "kind": "table",
+     "gfx_base": "0x19b",
+     "table": "field41_0x11d4",
+     "anim_speed": 2,
+     "facing": true,
+     "step": 8,
+     "source": "UpdatePikeman @ 0055f110 line 602 (state US_MELEE_ATTACK from line 577)"
+    },
+    {
+     "key": "us_melee_attack_field43_0x1214_base0x123",
+     "states": [
+      "US_MELEE_ATTACK"
+     ],
+     "head": "Melee attack",
+     "title": "table field43_0x1214, base 0x123",
+     "what": "Each strike takes the next substate 0-3: field42_0x11f8, field41_0x11d4, field42_0x11f8, field43_0x1214 (UpdatePikeman lines 595-634). The picture base follows the height of the target's tile (lines 581-594: own height minus target height): 0x123 when the target stands more than 0xf higher, 0x163 at about the same height (-0xf to 0xf), 0x1a3 when it stands 0x10 or more lower; picture = facing + base - 8 + frame * 8 (lines 623-625).",
+     "kind": "table",
+     "gfx_base": "0x11b",
+     "table": "field43_0x1214",
+     "anim_speed": 2,
+     "facing": true,
+     "step": 8,
+     "source": "UpdatePikeman @ 0055f110 line 613 (state US_MELEE_ATTACK from line 577)"
+    },
+    {
+     "key": "us_melee_attack_field43_0x1214_base0x163",
+     "states": [
+      "US_MELEE_ATTACK"
+     ],
+     "head": "Melee attack",
+     "title": "table field43_0x1214, base 0x163",
+     "what": "Each strike takes the next substate 0-3: field42_0x11f8, field41_0x11d4, field42_0x11f8, field43_0x1214 (UpdatePikeman lines 595-634). The picture base follows the height of the target's tile (lines 581-594: own height minus target height): 0x123 when the target stands more than 0xf higher, 0x163 at about the same height (-0xf to 0xf), 0x1a3 when it stands 0x10 or more lower; picture = facing + base - 8 + frame * 8 (lines 623-625).",
+     "kind": "table",
+     "gfx_base": "0x15b",
+     "table": "field43_0x1214",
+     "anim_speed": 2,
+     "facing": true,
+     "step": 8,
+     "source": "UpdatePikeman @ 0055f110 line 613 (state US_MELEE_ATTACK from line 577)"
+    },
+    {
+     "key": "us_melee_attack_field43_0x1214_base0x1a3",
+     "states": [
+      "US_MELEE_ATTACK"
+     ],
+     "head": "Melee attack",
+     "title": "table field43_0x1214, base 0x1a3",
+     "what": "Each strike takes the next substate 0-3: field42_0x11f8, field41_0x11d4, field42_0x11f8, field43_0x1214 (UpdatePikeman lines 595-634). The picture base follows the height of the target's tile (lines 581-594: own height minus target height): 0x123 when the target stands more than 0xf higher, 0x163 at about the same height (-0xf to 0xf), 0x1a3 when it stands 0x10 or more lower; picture = facing + base - 8 + frame * 8 (lines 623-625).",
+     "kind": "table",
+     "gfx_base": "0x19b",
+     "table": "field43_0x1214",
+     "anim_speed": 2,
+     "facing": true,
+     "step": 8,
+     "source": "UpdatePikeman @ 0055f110 line 613 (state US_MELEE_ATTACK from line 577)"
     },
     {
      "key": "us_melee_attack_wall_field42_0x11f8",
@@ -1079,6 +1464,41 @@
      "facing": true,
      "step": 8,
      "source": "UpdatePikeman @ 0055f110 line 645 (state US_MELEE_ATTACK_WALL from line 638)"
+    },
+    {
+     "key": "us_death_01_anim_worker_shared1",
+     "states": [
+      "US_DEATH_01"
+     ],
+     "head": "Die",
+     "title": "table ANIM_Worker_Shared1",
+     "what": "table ANIM_Worker_Shared1",
+     "kind": "table",
+     "gfx_base": "0xf2",
+     "table": "ANIM_Worker_Shared1",
+     "anim_speed": 2,
+     "facing": false,
+     "step": 1,
+     "source": "UpdatePikeman @ 0055f110 line 829 (state US_DEATH_01 from line 825)"
+    },
+    {
+     "key": "us_stone_death_03_anim_worker_shared1",
+     "states": [
+      "US_DEATH_02",
+      "US_STONE_DEATH_01",
+      "US_STONE_DEATH_02",
+      "US_STONE_DEATH_03"
+     ],
+     "head": "Die",
+     "title": "table ANIM_Worker_Shared1",
+     "what": "table ANIM_Worker_Shared1",
+     "kind": "table",
+     "gfx_base": "0xda",
+     "table": "ANIM_Worker_Shared1",
+     "anim_speed": 2,
+     "facing": false,
+     "step": 1,
+     "source": "UpdatePikeman @ 0055f110 line 847 (state US_DEATH_02 / US_STONE_DEATH_01 / US_STONE_DEATH_02 / US_STONE_DEATH_03 from line 843)"
     },
     {
      "key": "us_death_03_anim_worker_shared1",
@@ -1177,8 +1597,26 @@
      "source": "UpdateMaceman @ 00560700 line 190 (state 2 from line 178)"
     },
     {
+     "key": "3_field49_0x132c",
+     "states": [
+      "3"
+     ],
+     "head": "State 3",
+     "title": "table field49_0x132c",
+     "what": "table field49_0x132c",
+     "kind": "table",
+     "gfx_base": "0x15d",
+     "table": "field49_0x132c",
+     "anim_speed": 4,
+     "facing": true,
+     "step": 4,
+     "source": "UpdateMaceman @ 00560700 line 222 (state 3 from line 209)",
+     "facings": 4
+    },
+    {
      "key": "us_death_02_us_stand_upunk_us_reload_weaponunk_field100_0x1dd0",
      "states": [
+      "US_RELOAD_WEAPONUnk",
       "US_DEATH_02|US_STAND_UPUnk|US_RELOAD_WEAPONUnk"
      ],
      "head": "State US_DEATH_02|US_STAND_UPUnk|US_RELOAD_WEAPONUnk",
@@ -1190,11 +1628,12 @@
      "anim_speed": 3,
      "facing": true,
      "step": 8,
-     "source": "UpdateMaceman @ 00560700 line 293 (state US_DEATH_02|US_STAND_UPUnk|US_RELOAD_WEAPONUnk from line 248)"
+     "source": "UpdateMaceman @ 00560700 line 293 (state US_RELOAD_WEAPONUnk / US_DEATH_02|US_STAND_UPUnk|US_RELOAD_WEAPONUnk from line 248)"
     },
     {
      "key": "us_dig_field101_0x1df8",
      "states": [
+      "US_AIM_WEAPONUnk",
       "US_DIG"
      ],
      "head": "Dig",
@@ -1206,7 +1645,55 @@
      "anim_speed": 3,
      "facing": true,
      "step": 8,
-     "source": "UpdateMaceman @ 00560700 line 358 (state US_DIG from line 323)"
+     "source": "UpdateMaceman @ 00560700 line 358 (state US_AIM_WEAPONUnk / US_DIG from line 323)"
+    },
+    {
+     "key": "us_melee_attack_field51_0x13ac",
+     "states": [
+      "US_MELEE_ATTACK"
+     ],
+     "head": "Melee attack",
+     "title": "table field51_0x13ac",
+     "what": "Each strike takes the next substate 0-3: field50_0x1388, field51_0x13ac, field50_0x1388, field52_0x13d0 (UpdateMaceman lines 510-550).",
+     "kind": "table",
+     "gfx_base": "0x261",
+     "table": "field51_0x13ac",
+     "anim_speed": 2,
+     "facing": true,
+     "step": 8,
+     "source": "UpdateMaceman @ 00560700 line 514 (state US_MELEE_ATTACK from line 493)"
+    },
+    {
+     "key": "us_melee_attack_field52_0x13d0",
+     "states": [
+      "US_MELEE_ATTACK"
+     ],
+     "head": "Melee attack",
+     "title": "table field52_0x13d0",
+     "what": "Each strike takes the next substate 0-3: field50_0x1388, field51_0x13ac, field50_0x1388, field52_0x13d0 (UpdateMaceman lines 510-550).",
+     "kind": "table",
+     "gfx_base": "0x2c1",
+     "table": "field52_0x13d0",
+     "anim_speed": 2,
+     "facing": true,
+     "step": 8,
+     "source": "UpdateMaceman @ 00560700 line 521 (state US_MELEE_ATTACK from line 493)"
+    },
+    {
+     "key": "us_melee_attack_field50_0x1388",
+     "states": [
+      "US_MELEE_ATTACK"
+     ],
+     "head": "Melee attack",
+     "title": "table field50_0x1388",
+     "what": "Each strike takes the next substate 0-3: field50_0x1388, field51_0x13ac, field50_0x1388, field52_0x13d0 (UpdateMaceman lines 510-550).",
+     "kind": "table",
+     "gfx_base": "0x201",
+     "table": "field50_0x1388",
+     "anim_speed": 2,
+     "facing": true,
+     "step": 8,
+     "source": "UpdateMaceman @ 00560700 line 528 (state US_MELEE_ATTACK from line 493)"
     },
     {
      "key": "us_melee_attack_wall_field50_0x1388",
@@ -1225,24 +1712,59 @@
      "source": "UpdateMaceman @ 00560700 line 561 (state US_MELEE_ATTACK_WALL from line 554)"
     },
     {
+     "key": "us_death_01_anim_worker_shared1",
+     "states": [
+      "US_DEATH_01"
+     ],
+     "head": "Die",
+     "title": "table ANIM_Worker_Shared1",
+     "what": "table ANIM_Worker_Shared1",
+     "kind": "table",
+     "gfx_base": "0x1c0",
+     "table": "ANIM_Worker_Shared1",
+     "anim_speed": 2,
+     "facing": false,
+     "step": 1,
+     "source": "UpdateMaceman @ 00560700 line 751 (state US_DEATH_01 from line 747)"
+    },
+    {
      "key": "us_death_02_field1_0x14",
      "states": [
       "US_DEATH_02"
      ],
      "head": "Die",
      "title": "table field1_0x14",
-     "what": "table field1_0x14",
+     "what": "Takes the picture of the opposite direction, (facing + 4) mod 8 (UpdateMaceman @ 00560700, formula from line 771); the strip rows are turned accordingly - direction d shows what a unit facing d shows.",
      "kind": "table",
      "gfx_base": "0x2f0",
      "table": "field1_0x14",
      "anim_speed": 1,
      "facing": true,
      "step": 8,
-     "source": "UpdateMaceman @ 00560700 line 771 (state US_DEATH_02 from line 762)"
+     "source": "UpdateMaceman @ 00560700 line 771 (state US_DEATH_02 from line 762)",
+     "facing_shift": 4
+    },
+    {
+     "key": "us_death_03_anim_worker_shared1",
+     "states": [
+      "US_DEATH_03"
+     ],
+     "head": "Die",
+     "title": "table ANIM_Worker_Shared1",
+     "what": "table ANIM_Worker_Shared1",
+     "kind": "table",
+     "gfx_base": "0x1d8",
+     "table": "ANIM_Worker_Shared1",
+     "anim_speed": 2,
+     "facing": false,
+     "step": 1,
+     "source": "UpdateMaceman @ 00560700 line 800 (state US_DEATH_03 from line 796)"
     },
     {
      "key": "us_stone_death_03_anim_worker_shared1",
      "states": [
+      "US_STONE_DEATH_01",
+      "US_STONE_DEATH_02",
       "US_STONE_DEATH_03"
      ],
      "head": "Die",
@@ -1254,7 +1776,7 @@
      "anim_speed": 2,
      "facing": false,
      "step": 1,
-     "source": "UpdateMaceman @ 00560700 line 817 (state US_STONE_DEATH_03 from line 813)"
+     "source": "UpdateMaceman @ 00560700 line 817 (state US_STONE_DEATH_01 / US_STONE_DEATH_02 / US_STONE_DEATH_03 from line 813)"
     },
     {
      "key": "climb_up",
@@ -1441,6 +1963,41 @@
      "source": "UpdateSwordsman @ 00561c10 line 304 (state US_MELEE_ATTACK_WALL from line 297)"
     },
     {
+     "key": "us_death_01_anim_worker_shared1",
+     "states": [
+      "US_DEATH_01"
+     ],
+     "head": "Die",
+     "title": "table ANIM_Worker_Shared1",
+     "what": "table ANIM_Worker_Shared1",
+     "kind": "table",
+     "gfx_base": "0x168",
+     "table": "ANIM_Worker_Shared1",
+     "anim_speed": 2,
+     "facing": false,
+     "step": 1,
+     "source": "UpdateSwordsman @ 00561c10 line 494 (state US_DEATH_01 from line 490)"
+    },
+    {
+     "key": "us_stone_death_03_anim_worker_shared1",
+     "states": [
+      "US_DEATH_02",
+      "US_STONE_DEATH_01",
+      "US_STONE_DEATH_02",
+      "US_STONE_DEATH_03"
+     ],
+     "head": "Die",
+     "title": "table ANIM_Worker_Shared1",
+     "what": "table ANIM_Worker_Shared1",
+     "kind": "table",
+     "gfx_base": "0x198",
+     "table": "ANIM_Worker_Shared1",
+     "anim_speed": 2,
+     "facing": false,
+     "step": 1,
+     "source": "UpdateSwordsman @ 00561c10 line 513 (state US_DEATH_02 / US_STONE_DEATH_01 / US_STONE_DEATH_02 / US_STONE_DEATH_03 from line 508)"
+    },
+    {
      "key": "us_death_03_anim_worker_shared1",
      "states": [
       "US_DEATH_03"
@@ -1550,6 +2107,30 @@
      }
     },
     {
+     "key": "us_idleunk_field113_0x2184_field111_0x2084",
+     "states": [
+      "US_IDLEUnk"
+     ],
+     "head": "Stand",
+     "title": "table field113_0x2184 + rider field111_0x2084",
+     "what": "table field113_0x2184 + rider field111_0x2084",
+     "kind": "table",
+     "gfx_base": "0xf9",
+     "table": "field113_0x2184",
+     "anim_speed": 5,
+     "facing": true,
+     "step": 8,
+     "source": "UpdateKnight @ 00562aa0 line 102 (state US_IDLEUnk from line 73)",
+     "top": {
+      "gm1": "gm/body_knight_top.gm1",
+      "gfx_base": "0x179",
+      "table": "field111_0x2084",
+      "facing": true,
+      "step": 8,
+      "source": "UpdateKnight @ 00562aa0 line 80 (imageIDUnk, drawn over the body by renderUnits @ 004e7810 lines 215-234)"
+     }
+    },
+    {
      "key": "us_idleunk_field113_0x2184_field112_0x2104",
      "states": [
       "US_IDLEUnk"
@@ -1598,6 +2179,30 @@
      }
     },
     {
+     "key": "us_melee_attack_field118_0x22dc_field117_0x2290",
+     "states": [
+      "US_MELEE_ATTACK"
+     ],
+     "head": "Melee attack",
+     "title": "table field118_0x22dc + rider field117_0x2290",
+     "what": "table field118_0x22dc + rider field117_0x2290",
+     "kind": "table",
+     "gfx_base": "0xf9",
+     "table": "field118_0x22dc",
+     "anim_speed": 3,
+     "facing": true,
+     "step": 8,
+     "source": "UpdateKnight @ 00562aa0 line 286 (state US_MELEE_ATTACK from line 232)",
+     "top": {
+      "gm1": "gm/body_knight_top.gm1",
+      "gfx_base": "0x1d9",
+      "table": "field117_0x2290",
+      "facing": true,
+      "step": 8,
+      "source": "UpdateKnight @ 00562aa0 line 264 (imageIDUnk, drawn over the body by renderUnits @ 004e7810 lines 215-234)"
+     }
+    },
+    {
      "key": "us_melee_attack_field118_0x22dc_field116_0x2264",
      "states": [
       "US_MELEE_ATTACK"
@@ -1620,6 +2225,23 @@
       "step": 8,
       "source": "UpdateKnight @ 00562aa0 line 275 (imageIDUnk, drawn over the body by renderUnits @ 004e7810 lines 215-234)"
      }
+    },
+    {
+     "key": "us_melee_attack_wall_field117_0x2290_rider_only",
+     "states": [
+      "US_MELEE_ATTACK_WALL"
+     ],
+     "head": "Hit a wall or building",
+     "title": "table field117_0x2290 (rider only)",
+     "what": "Only the rider moves: this state sets no horse picture (gfxNumber), so the horse keeps the picture it had before (UpdateKnight @ 00562aa0 line 312).",
+     "kind": "table",
+     "gm1": "gm/body_knight_top.gm1",
+     "gfx_base": "0x1d9",
+     "table": "field117_0x2290",
+     "anim_speed": 3,
+     "facing": true,
+     "step": 8,
+     "source": "UpdateKnight @ 00562aa0 line 312 (imageIDUnk, state US_MELEE_ATTACK_WALL from line 305)"
     },
     {
      "key": "us_death_01_anim_worker_shared1_anim_worker_shared1",
@@ -1646,20 +2268,32 @@
      }
     },
     {
-     "key": "us_stone_death_03_anim_worker_shared1",
+     "key": "us_stone_death_03_anim_worker_shared1_anim_worker_shared1",
      "states": [
+      "US_DEATH_02",
+      "US_DEATH_03",
+      "US_STONE_DEATH_01",
+      "US_STONE_DEATH_02",
       "US_STONE_DEATH_03"
      ],
      "head": "Die",
-     "title": "table ANIM_Worker_Shared1",
-     "what": "table ANIM_Worker_Shared1",
+     "title": "table ANIM_Worker_Shared1 + rider ANIM_Worker_Shared1",
+     "what": "table ANIM_Worker_Shared1 + rider ANIM_Worker_Shared1",
      "kind": "table",
      "gfx_base": "0x148",
      "table": "ANIM_Worker_Shared1",
      "anim_speed": 2,
      "facing": false,
      "step": 1,
-     "source": "UpdateKnight @ 00562aa0 line 527 (state US_STONE_DEATH_03 from line 523)"
+     "source": "UpdateKnight @ 00562aa0 line 527 (state US_DEATH_02 / US_DEATH_03 / US_STONE_DEATH_01 / US_STONE_DEATH_02 / US_STONE_DEATH_03 from line 523)",
+     "top": {
+      "gm1": "gm/body_knight_top.gm1",
+      "gfx_base": "0x240",
+      "table": "ANIM_Worker_Shared1",
+      "facing": false,
+      "step": 1,
+      "source": "UpdateKnight @ 00562aa0 line 527 (imageIDUnk, drawn over the body by renderUnits @ 004e7810 lines 215-234)"
+     }
     }
    ]
   }
