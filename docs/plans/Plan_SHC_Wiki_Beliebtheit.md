@@ -58,6 +58,31 @@ population_gathering_rate_array / _map, reset_popularity_threshold / _value, min
 So every part gets two columns: base game (export) and Team-Liga (rebalancer code in init.lua / addresses.lua + liga_ai.json values,
 only what ucp3.log shows loaded).
 
+## P1 result: updatePopularity 0045b830, base game (read 06.12.2026 21:4x, export lines; Liga differs in 66 of 471 instructions)
+
+- When: once per game week (GS.mapAndTime.weekChanged != 0, line 24), recomputeReligionBonuses first (line 25), players 1-8 with a
+  keep and a campground (lines 26-29, 397-398). Siege-That builder mode: fixed value (lines 30-34).
+- Unit: hundredths (10000 = 100 shown); clamped to 0..10000 after the sum (lines 357-362).
+- Reset: population < 4 and popularity < 5000 -> popularity = 7500 (lines 36-40).
+- Rule: NOT a target the shown value follows - each week popularity += sum of the parts below (lines 97, 123, 175, 189, 220, 243,
+  262, 282-353); each part is also stored (popularityChangeBasedOnFood / Crowding / Tax / Fair / Religion, ...AleBased,
+  ...FearFactorBased).
+- Food (lines 48-98): population 0 -> +200; no food in stock -> -200 (and weeksWithoutFood + 1); else rations 0 none -200, 1 half
+  -100, 2 normal 0, 3 extra +100, 4 double +200; plus kinds eaten 2 -> +25, 3 -> +50, 4 -> +75 (lines 86-95).
+- Crowding (lines 103-124): crowding < 101 -> 0, < 121 -> -50, < 141 -> -100, < 161 -> -150, < 181 -> -200, else -250.
+- Taxes (lines 129-177): setting < 3 and gold < 1 -> +25; setting 0 +175, 1 +125, 2 +75, 3 +25, 4 -50, 5 -100, 6 -150, 7 -200,
+  8 -300, 9 -400, 10 -500, 11 -600.
+- Fair (lines 187-190): carnival units present -> +400.
+- Religion (lines 195-223): blessed people < 25 % -> 0, < 50 -> +50, < 75 -> +100, < 95 -> +150, else +200; church +25, cathedral
+  +50; never below 0.
+- Ale (lines 228-244): computeAleCoverage < 25 % -> 0, < 50 -> +50, < 75 -> +100, < 100 -> +150, else +200.
+- Fear factor (lines 249-265): fearFactorLevel * 25.
+- Timed effects (lines 269-354): someCount48 countdown with a falling penalty -150 / -125 / -100 / -75 / -50 / -25 / 0 by
+  someCount60; someCount49 -75, someCount50 -125, someCount51 -50, someCount52 +200, someCount53 +50 per week while their counter
+  runs - which events set them: not read yet (P1 follow-up: find the writers).
+- Largest negative part -> someCount40 (codes: 1 food, 2 crowding, 4 tax, 5 fair, 6 religion, 7 ale, 8 fear; lines 99-268, 356).
+- Speech "popularity falling / rising" when it moved 500 past the last announced value, population > 3 (lines 363-393).
+
 ## Measurement and risks
 
 Every number from code lines or a measured run (Wissensregister), never estimated; Liga values from liga_ai.json and the rebalancer,
