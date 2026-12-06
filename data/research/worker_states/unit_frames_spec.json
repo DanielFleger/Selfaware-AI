@@ -4064,6 +4064,2170 @@
      "source": "UpdateFireThrower @ 005769f0 line 677 (state US_DEATH_03 from line 673)"
     }
    ]
+  },
+  "UT_TUNNELER": {
+   "gm1": "gm/body_tunnelor.gm1",
+   "palette": 2,
+   "sprite_id": 106,
+   "unit_type": 5,
+   "anims": [
+    {
+     "key": "walk",
+     "states": [
+      "US_MOVE_TO_DESTINATION"
+     ],
+     "head": "Walk",
+     "title": "walking pictures",
+     "what": "Walking: animationSheetFrameOffset 1. While moveInstructionSpeedDelayTracker is 0x47 or more the unit does not move: stateBasedSpeed -1 and walk mode 0, so neither walking nor running pictures (UpdateTunneler @ 0054e6c0 line 115).",
+     "kind": "walk",
+     "offset": "0x1",
+     "source": "updateUnits @ 00579300 lines 652-658: gfxNumber = facing + animationSheetFrameOffset + field234 * 8 (walk mode field_0x30_animRelated 0x10, set by UpdateTunneler @ 0054e6c0); field234 + 1 per move, 0..15 (lines 573-577); animationSheetFrameOffset 1 while walking (lines 77, 83, 110, 150, 260, 290, 368, 688, 693, 700)"
+    },
+    {
+     "key": "run",
+     "states": [
+      "US_MOVE_TO_DESTINATION"
+     ],
+     "head": "Run",
+     "title": "running pictures",
+     "what": "Runs in state US_LOOK_AROUNDUnk (on the way to its dig site; afterwards US_STAND_UPUnk) when movementRunUpTime is 0, with stateBasedSpeed 1; otherwise it walks (UpdateTunneler lines 141-159).",
+     "kind": "walk",
+     "offset": "0x81",
+     "state_speed": 1,
+     "state_speed_source": "UpdateTunneler @ 0054e6c0 line 147",
+     "source": "updateUnits @ 00579300 lines 652-658: gfxNumber = facing + animationSheetFrameOffset + field234 * 8 (walk mode field_0x30_animRelated 0x10, set by UpdateTunneler @ 0054e6c0); field234 + 1 per move, 0..15 (lines 573-577); animationSheetFrameOffset 0x81 while running (lines 146)"
+    },
+    {
+     "key": "us_stand_upunk_field232_0x44a4",
+     "states": [
+      "US_STAND_UPUnk"
+     ],
+     "head": "Stand up",
+     "title": "table field232_0x44a4",
+     "what": "table field232_0x44a4",
+     "kind": "table",
+     "gfx_base": "0xf9",
+     "table": "field232_0x44a4",
+     "anim_speed": 5,
+     "facing": true,
+     "step": 8,
+     "source": "UpdateTunneler @ 0054e6c0 line 174 (state US_STAND_UPUnk from line 171)"
+    },
+    {
+     "key": "us_fire_weaponunk_field229_0x441c",
+     "states": [
+      "US_FIRE_WEAPONUnk"
+     ],
+     "head": "Shoot (spearmen: wait)",
+     "title": "table field229_0x441c",
+     "what": "table field229_0x441c",
+     "kind": "table",
+     "gfx_base": "0x180",
+     "table": "field229_0x441c",
+     "anim_speed": 5,
+     "facing": false,
+     "step": 1,
+     "source": "UpdateTunneler @ 0054e6c0 line 335 (state US_FIRE_WEAPONUnk from line 329)"
+    },
+    {
+     "key": "us_fire_weaponunk_field230_0x4444",
+     "states": [
+      "US_FIRE_WEAPONUnk"
+     ],
+     "head": "Shoot (spearmen: wait)",
+     "title": "table field230_0x4444",
+     "what": "table field230_0x4444",
+     "kind": "table",
+     "gfx_base": "0x180",
+     "table": "field230_0x4444",
+     "anim_speed": 5,
+     "facing": false,
+     "step": 1,
+     "source": "UpdateTunneler @ 0054e6c0 line 340 (state US_FIRE_WEAPONUnk from line 329)"
+    },
+    {
+     "key": "us_melee_attack_wall_field231_0x447c",
+     "states": [
+      "US_MELEE_ATTACK_WALL"
+     ],
+     "head": "Hit a wall or building",
+     "title": "table field231_0x447c",
+     "what": "table field231_0x447c",
+     "kind": "table",
+     "gfx_base": "0x1e1",
+     "table": "field231_0x447c",
+     "anim_speed": 3,
+     "facing": true,
+     "step": 8,
+     "source": "UpdateTunneler @ 0054e6c0 line 378 (state US_MELEE_ATTACK_WALL from line 371)"
+    },
+    {
+     "key": "us_melee_attack_field231_0x447c",
+     "states": [
+      "US_MELEE_ATTACK"
+     ],
+     "head": "Melee attack",
+     "title": "table field231_0x447c",
+     "what": "table field231_0x447c",
+     "kind": "table",
+     "gfx_base": "0x1e1",
+     "table": "field231_0x447c",
+     "anim_speed": 3,
+     "facing": true,
+     "step": 8,
+     "source": "UpdateTunneler @ 0054e6c0 line 480 (state US_MELEE_ATTACK from line 477)"
+    },
+    {
+     "key": "us_death_01_anim_worker_shared1",
+     "states": [
+      "US_DEATH_01"
+     ],
+     "head": "Die",
+     "title": "table ANIM_Worker_Shared1",
+     "what": "table ANIM_Worker_Shared1",
+     "kind": "table",
+     "gfx_base": "0x1a0",
+     "table": "ANIM_Worker_Shared1",
+     "anim_speed": 2,
+     "facing": false,
+     "step": 1,
+     "source": "UpdateTunneler @ 0054e6c0 line 545 (state US_DEATH_01 from line 541)"
+    },
+    {
+     "key": "us_death_03_anim_worker_shared1",
+     "states": [
+      "US_DEATH_03"
+     ],
+     "head": "Die",
+     "title": "table ANIM_Worker_Shared1",
+     "what": "table ANIM_Worker_Shared1",
+     "kind": "table",
+     "gfx_base": "0x1d0",
+     "table": "ANIM_Worker_Shared1",
+     "anim_speed": 2,
+     "facing": false,
+     "step": 1,
+     "source": "UpdateTunneler @ 0054e6c0 line 560 (state US_DEATH_03 from line 556)"
+    },
+    {
+     "key": "us_death_03_field225_0x42c4",
+     "states": [
+      "US_DEATH_03"
+     ],
+     "head": "Die",
+     "title": "table field225_0x42c4",
+     "what": "table field225_0x42c4",
+     "kind": "table",
+     "gfx_base": "0x190",
+     "table": "field225_0x42c4",
+     "anim_speed": 2,
+     "facing": false,
+     "step": 1,
+     "source": "UpdateTunneler @ 0054e6c0 line 640 (state US_DEATH_03 from line 556)"
+    },
+    {
+     "key": "us_death_03_field226_0x4314",
+     "states": [
+      "US_DEATH_03"
+     ],
+     "head": "Die",
+     "title": "table field226_0x4314",
+     "what": "table field226_0x4314",
+     "kind": "table",
+     "gfx_base": "0x190",
+     "table": "field226_0x4314",
+     "anim_speed": 2,
+     "facing": false,
+     "step": 1,
+     "source": "UpdateTunneler @ 0054e6c0 line 645 (state US_DEATH_03 from line 556)"
+    },
+    {
+     "key": "us_death_03_field227_0x4364",
+     "states": [
+      "US_DEATH_03"
+     ],
+     "head": "Die",
+     "title": "table field227_0x4364",
+     "what": "table field227_0x4364",
+     "kind": "table",
+     "gfx_base": "0x190",
+     "table": "field227_0x4364",
+     "anim_speed": 2,
+     "facing": false,
+     "step": 1,
+     "source": "UpdateTunneler @ 0054e6c0 line 651 (state US_DEATH_03 from line 556)"
+    },
+    {
+     "key": "us_death_03_field228_0x43b4",
+     "states": [
+      "US_DEATH_03"
+     ],
+     "head": "Die",
+     "title": "table field228_0x43b4",
+     "what": "table field228_0x43b4",
+     "kind": "table",
+     "gfx_base": "0x190",
+     "table": "field228_0x43b4",
+     "anim_speed": 2,
+     "facing": false,
+     "step": 1,
+     "source": "UpdateTunneler @ 0054e6c0 line 656 (state US_DEATH_03 from line 556)"
+    }
+   ]
+  },
+  "UT_E_LADDER": {
+   "gm1": "gm/body_ladder_bearer.gm1",
+   "palette": 2,
+   "sprite_id": 35,
+   "unit_type": 29,
+   "anims": [
+    {
+     "key": "walk",
+     "states": [
+      "US_MOVE_TO_DESTINATION"
+     ],
+     "head": "Walk",
+     "title": "walking pictures",
+     "what": "Walking: animationSheetFrameOffset 1. While moveInstructionSpeedDelayTracker is 0x47 or more the unit does not move: stateBasedSpeed -1 and walk mode 0, so neither walking nor running pictures (UpdateLadderman @ 00563910 line 170).",
+     "kind": "walk",
+     "offset": "0x1",
+     "source": "updateUnits @ 00579300 lines 652-658: gfxNumber = facing + animationSheetFrameOffset + field234 * 8 (walk mode field_0x30_animRelated 0x10, set by UpdateLadderman @ 00563910); field234 + 1 per move, 0..15 (lines 573-577); animationSheetFrameOffset 1 while walking (lines 157, 160, 164, 193, 196, 200, 234, 262, 366)"
+    },
+    {
+     "key": "us_idleunk_fixme_integerarrayladderman",
+     "states": [
+      "US_IDLEUnk"
+     ],
+     "head": "Stand",
+     "title": "table fixme_integerArrayLadderMan",
+     "what": "table fixme_integerArrayLadderMan",
+     "kind": "table",
+     "gfx_base": "0x80",
+     "table": "fixme_integerArrayLadderMan",
+     "anim_speed": 5,
+     "facing": false,
+     "step": 1,
+     "source": "UpdateLadderman @ 00563910 line 90 (state US_IDLEUnk from line 82)"
+    },
+    {
+     "key": "us_idleunk_fixme_integerarrayladderman2",
+     "states": [
+      "US_IDLEUnk"
+     ],
+     "head": "Stand",
+     "title": "table fixme_integerArrayLadderMan2",
+     "what": "table fixme_integerArrayLadderMan2",
+     "kind": "table",
+     "gfx_base": "0x80",
+     "table": "fixme_integerArrayLadderMan2",
+     "anim_speed": 5,
+     "facing": false,
+     "step": 1,
+     "source": "UpdateLadderman @ 00563910 line 94 (state US_IDLEUnk from line 82)"
+    },
+    {
+     "key": "2_field121_0x24a4",
+     "states": [
+      "2"
+     ],
+     "head": "State 2",
+     "title": "table field121_0x24a4",
+     "what": "table field121_0x24a4",
+     "kind": "table",
+     "gfx_base": "0x90",
+     "table": "field121_0x24a4",
+     "anim_speed": 5,
+     "facing": false,
+     "step": 1,
+     "source": "UpdateLadderman @ 00563910 line 114 (state 2 from line 106)"
+    },
+    {
+     "key": "2_fixme_integerarrayladderman3",
+     "states": [
+      "2"
+     ],
+     "head": "State 2",
+     "title": "table fixme_integerArrayLadderMan3",
+     "what": "table fixme_integerArrayLadderMan3",
+     "kind": "table",
+     "gfx_base": "0x90",
+     "table": "fixme_integerArrayLadderMan3",
+     "anim_speed": 5,
+     "facing": false,
+     "step": 1,
+     "source": "UpdateLadderman @ 00563910 line 118 (state 2 from line 106)"
+    },
+    {
+     "key": "us_stone_death_03_anim_worker_shared1",
+     "states": [
+      "US_DEATH_01",
+      "US_DEATH_03",
+      "US_STONE_DEATH_01",
+      "US_STONE_DEATH_02",
+      "US_STONE_DEATH_03"
+     ],
+     "head": "Die",
+     "title": "table ANIM_Worker_Shared1",
+     "what": "table ANIM_Worker_Shared1",
+     "kind": "table",
+     "gfx_base": "0xe0",
+     "table": "ANIM_Worker_Shared1",
+     "anim_speed": 2,
+     "facing": false,
+     "step": 1,
+     "source": "UpdateLadderman @ 00563910 line 317 (state US_DEATH_01 / US_DEATH_03 / US_STONE_DEATH_01 / US_STONE_DEATH_02 / US_STONE_DEATH_03 from line 313)"
+    },
+    {
+     "key": "us_death_02_field123_0x2504",
+     "states": [
+      "US_DEATH_02"
+     ],
+     "head": "Die",
+     "title": "table field123_0x2504",
+     "what": "table field123_0x2504",
+     "kind": "table",
+     "gfx_base": "0xa1",
+     "table": "field123_0x2504",
+     "anim_speed": 2,
+     "facing": true,
+     "step": 8,
+     "source": "UpdateLadderman @ 00563910 line 336 (state US_DEATH_02 from line 333)"
+    }
+   ]
+  },
+  "UT_E_ENGINEER": {
+   "gm1": "gm/body_siege_engineer.gm1",
+   "palette": 2,
+   "sprite_id": 86,
+   "unit_type": 30,
+   "anims": [
+    {
+     "key": "walk",
+     "states": [
+      "US_MOVE_TO_DESTINATION"
+     ],
+     "head": "Walk",
+     "title": "walking pictures",
+     "what": "Walking: animationSheetFrameOffset 1. While moveInstructionSpeedDelayTracker is 0x47 or more the unit does not move: stateBasedSpeed -1 and walk mode 0, so neither walking nor running pictures (UpdateEngineer @ 00564250 line 925).",
+     "kind": "walk",
+     "offset": "0x1",
+     "source": "updateUnits @ 00579300 lines 652-658: gfxNumber = facing + animationSheetFrameOffset + field234 * 8 (walk mode field_0x30_animRelated 0x10, set by UpdateEngineer @ 00564250); field234 + 1 per move, 0..15 (lines 573-577); animationSheetFrameOffset 1 while walking (lines 416, 488, 576, 898, 990, 1020)"
+    },
+    {
+     "key": "run",
+     "states": [
+      "US_MOVE_TO_DESTINATION"
+     ],
+     "head": "Run",
+     "title": "running pictures",
+     "what": "Runs in state US_STAND_UPUnk|US_IDLEUnk when it carries nothing (resourceToDeposit 0, UpdateEngineer lines 622-628), and always in US_STAND_UPUnk|US_RELOAD_WEAPONUnk on the way to a building (lines 805-830); both with stateBasedSpeed 1 (line 830 writes the field at manningEngineerRef - 0x56, which is stateBasedSpeed by the Unit offsets in types.json).",
+     "kind": "walk",
+     "offset": "0x81",
+     "state_speed": 1,
+     "state_speed_source": "UpdateEngineer @ 00564250 line 627",
+     "source": "updateUnits @ 00579300 lines 652-658: gfxNumber = facing + animationSheetFrameOffset + field234 * 8 (walk mode field_0x30_animRelated 0x10, set by UpdateEngineer @ 00564250); field234 + 1 per move, 0..15 (lines 573-577); animationSheetFrameOffset 0x81 while running (lines 626, 828)"
+    },
+    {
+     "key": "us_idleunk_field187_0x37d4",
+     "states": [
+      "US_IDLEUnk"
+     ],
+     "head": "Stand",
+     "title": "table field187_0x37d4",
+     "what": "table field187_0x37d4",
+     "kind": "table",
+     "gfx_base": "0x188",
+     "table": "field187_0x37d4",
+     "anim_speed": 5,
+     "facing": false,
+     "step": 1,
+     "source": "UpdateEngineer @ 00564250 line 202 (state US_IDLEUnk from line 182)"
+    },
+    {
+     "key": "us_idleunk_field186_0x37b0",
+     "states": [
+      "US_IDLEUnk"
+     ],
+     "head": "Stand",
+     "title": "table field186_0x37b0",
+     "what": "table field186_0x37b0",
+     "kind": "table",
+     "gfx_base": "0x188",
+     "table": "field186_0x37b0",
+     "anim_speed": 5,
+     "facing": false,
+     "step": 1,
+     "source": "UpdateEngineer @ 00564250 line 211 (state US_IDLEUnk from line 182)"
+    },
+    {
+     "key": "us_idleunk_field188_0x37f8",
+     "states": [
+      "US_IDLEUnk"
+     ],
+     "head": "Stand",
+     "title": "table field188_0x37f8",
+     "what": "table field188_0x37f8",
+     "kind": "table",
+     "gfx_base": "0x188",
+     "table": "field188_0x37f8",
+     "anim_speed": 5,
+     "facing": false,
+     "step": 1,
+     "source": "UpdateEngineer @ 00564250 line 218 (state US_IDLEUnk from line 182)"
+    },
+    {
+     "key": "us_idleunk_field190_0x383c",
+     "states": [
+      "US_IDLEUnk"
+     ],
+     "head": "Stand",
+     "title": "table field190_0x383c",
+     "what": "table field190_0x383c",
+     "kind": "table",
+     "gfx_base": "0x188",
+     "table": "field190_0x383c",
+     "anim_speed": 5,
+     "facing": false,
+     "step": 1,
+     "source": "UpdateEngineer @ 00564250 line 225 (state US_IDLEUnk from line 182)"
+    },
+    {
+     "key": "us_idleunk_field194_0x38e0",
+     "states": [
+      "US_IDLEUnk"
+     ],
+     "head": "Stand",
+     "title": "table field194_0x38e0",
+     "what": "table field194_0x38e0",
+     "kind": "table",
+     "gfx_base": "0x188",
+     "table": "field194_0x38e0",
+     "anim_speed": 5,
+     "facing": false,
+     "step": 1,
+     "source": "UpdateEngineer @ 00564250 line 232 (state US_IDLEUnk from line 182)"
+    },
+    {
+     "key": "us_idleunk_field189_0x381c",
+     "states": [
+      "US_IDLEUnk"
+     ],
+     "head": "Stand",
+     "title": "table field189_0x381c",
+     "what": "table field189_0x381c",
+     "kind": "table",
+     "gfx_base": "0x188",
+     "table": "field189_0x381c",
+     "anim_speed": 5,
+     "facing": false,
+     "step": 1,
+     "source": "UpdateEngineer @ 00564250 line 246 (state US_IDLEUnk from line 182)"
+    },
+    {
+     "key": "us_idleunk_field191_0x3858",
+     "states": [
+      "US_IDLEUnk"
+     ],
+     "head": "Stand",
+     "title": "table field191_0x3858",
+     "what": "table field191_0x3858",
+     "kind": "table",
+     "gfx_base": "0x188",
+     "table": "field191_0x3858",
+     "anim_speed": 5,
+     "facing": false,
+     "step": 1,
+     "source": "UpdateEngineer @ 00564250 line 253 (state US_IDLEUnk from line 182)"
+    },
+    {
+     "key": "us_idleunk_field193_0x38a8",
+     "states": [
+      "US_IDLEUnk"
+     ],
+     "head": "Stand",
+     "title": "table field193_0x38a8",
+     "what": "table field193_0x38a8",
+     "kind": "table",
+     "gfx_base": "0x188",
+     "table": "field193_0x38a8",
+     "anim_speed": 5,
+     "facing": false,
+     "step": 1,
+     "source": "UpdateEngineer @ 00564250 line 260 (state US_IDLEUnk from line 182)"
+    },
+    {
+     "key": "us_idleunk_field192_0x387c",
+     "states": [
+      "US_IDLEUnk"
+     ],
+     "head": "Stand",
+     "title": "table field192_0x387c",
+     "what": "table field192_0x387c",
+     "kind": "table",
+     "gfx_base": "0x188",
+     "table": "field192_0x387c",
+     "anim_speed": 5,
+     "facing": false,
+     "step": 1,
+     "source": "UpdateEngineer @ 00564250 line 267 (state US_IDLEUnk from line 182)"
+    },
+    {
+     "key": "2_field185_0x3754",
+     "states": [
+      "2"
+     ],
+     "head": "State 2",
+     "title": "table field185_0x3754",
+     "what": "table field185_0x3754",
+     "kind": "table",
+     "gfx_base": "0x178",
+     "table": "field185_0x3754",
+     "anim_speed": 3,
+     "facing": false,
+     "step": 1,
+     "source": "UpdateEngineer @ 00564250 line 363 (state 2 from line 350)"
+    },
+    {
+     "key": "2_field184_0x36cc",
+     "states": [
+      "2"
+     ],
+     "head": "State 2",
+     "title": "table field184_0x36cc",
+     "what": "table field184_0x36cc",
+     "kind": "table",
+     "gfx_base": "0x178",
+     "table": "field184_0x36cc",
+     "anim_speed": 3,
+     "facing": false,
+     "step": 1,
+     "source": "UpdateEngineer @ 00564250 line 367 (state 2 from line 350)"
+    },
+    {
+     "key": "us_death_02_us_stand_upunk_us_reload_weaponunk_field100_0x1dd0",
+     "states": [
+      "3",
+      "US_DEATH_02|US_STAND_UPUnk|US_RELOAD_WEAPONUnk"
+     ],
+     "head": "State US_DEATH_02|US_STAND_UPUnk|US_RELOAD_WEAPONUnk",
+     "title": "table field100_0x1dd0",
+     "what": "table field100_0x1dd0",
+     "kind": "table",
+     "gfx_base": "0xf9",
+     "table": "field100_0x1dd0",
+     "anim_speed": 3,
+     "facing": true,
+     "step": 8,
+     "source": "UpdateEngineer @ 00564250 line 455 (state 3 / US_DEATH_02|US_STAND_UPUnk|US_RELOAD_WEAPONUnk from line 413)"
+    },
+    {
+     "key": "us_dig_field101_0x1df8",
+     "states": [
+      "US_RELOAD_WEAPONUnk",
+      "US_DIG"
+     ],
+     "head": "Dig",
+     "title": "table field101_0x1df8",
+     "what": "table field101_0x1df8",
+     "kind": "table",
+     "gfx_base": "0xf9",
+     "table": "field101_0x1df8",
+     "anim_speed": 3,
+     "facing": true,
+     "step": 8,
+     "source": "UpdateEngineer @ 00564250 line 517 (state US_RELOAD_WEAPONUnk / US_DIG from line 485)"
+    },
+    {
+     "key": "us_stand_upunk_us_idleunk_field195_0x3920",
+     "states": [
+      "US_STAND_UPUnk|US_IDLEUnk"
+     ],
+     "head": "State US_STAND_UPUnk|US_IDLEUnk",
+     "title": "table field195_0x3920",
+     "what": "table field195_0x3920",
+     "kind": "table",
+     "gfx_base": "0x178",
+     "table": "field195_0x3920",
+     "anim_speed": 8,
+     "facing": false,
+     "step": 1,
+     "source": "UpdateEngineer @ 00564250 line 677 (state US_STAND_UPUnk|US_IDLEUnk from line 622)"
+    },
+    {
+     "key": "10_field197_0x395c",
+     "states": [
+      "10"
+     ],
+     "head": "State 10",
+     "title": "table field197_0x395c",
+     "what": "table field197_0x395c",
+     "kind": "table",
+     "gfx_base": "0x26d",
+     "table": "field197_0x395c",
+     "anim_speed": 5,
+     "facing": true,
+     "step": 8,
+     "source": "UpdateEngineer @ 00564250 line 755 (state 10 from line 748)"
+    },
+    {
+     "key": "us_death_01_anim_frames_unitdeath",
+     "states": [
+      "US_DEATH_01"
+     ],
+     "head": "Die",
+     "title": "table ANIM_Frames_UnitDeath",
+     "what": "table ANIM_Frames_UnitDeath",
+     "kind": "table",
+     "gfx_base": "0x1ac",
+     "table": "ANIM_Frames_UnitDeath",
+     "anim_speed": 1,
+     "facing": false,
+     "step": 1,
+     "source": "UpdateEngineer @ 00564250 line 1087 (state US_DEATH_01 from line 1083)"
+    },
+    {
+     "key": "us_stone_death_03_field5_0x66c",
+     "states": [
+      "US_DEATH_02",
+      "US_STONE_DEATH_01",
+      "US_STONE_DEATH_02",
+      "US_STONE_DEATH_03"
+     ],
+     "head": "Die",
+     "title": "table field5_0x66c",
+     "what": "table field5_0x66c",
+     "kind": "table",
+     "gfx_base": "0x1c4",
+     "table": "field5_0x66c",
+     "anim_speed": 1,
+     "facing": false,
+     "step": 1,
+     "source": "UpdateEngineer @ 00564250 line 1104 (state US_DEATH_02 / US_STONE_DEATH_01 / US_STONE_DEATH_02 / US_STONE_DEATH_03 from line 1100)"
+    },
+    {
+     "key": "us_death_03_field5_0x66c",
+     "states": [
+      "US_DEATH_03"
+     ],
+     "head": "Die",
+     "title": "table field5_0x66c",
+     "what": "table field5_0x66c",
+     "kind": "table",
+     "gfx_base": "0x1dc",
+     "table": "field5_0x66c",
+     "anim_speed": 1,
+     "facing": false,
+     "step": 1,
+     "source": "UpdateEngineer @ 00564250 line 1118 (state US_DEATH_03 from line 1114)"
+    }
+   ]
+  },
+  "UT_E_MONK": {
+   "gm1": "gm/body_fighting_monk.gm1",
+   "palette": 2,
+   "sprite_id": 109,
+   "unit_type": 37,
+   "anims": [
+    {
+     "key": "walk",
+     "states": [
+      "US_MOVE_TO_DESTINATION"
+     ],
+     "head": "Walk",
+     "title": "walking pictures",
+     "what": "Walking: animationSheetFrameOffset 1. While moveInstructionSpeedDelayTracker is 0x47 or more the unit does not move: stateBasedSpeed -1 and walk mode 0, so neither walking nor running pictures (UpdateMonk @ 00567640 line 171).",
+     "kind": "walk",
+     "offset": "0x1",
+     "source": "updateUnits @ 00579300 lines 652-658: gfxNumber = facing + animationSheetFrameOffset + field234 * 8 (walk mode field_0x30_animRelated 0x10, set by UpdateMonk @ 00567640); field234 + 1 per move, 0..15 (lines 573-577); animationSheetFrameOffset 1 while walking (lines 158, 165, 201, 400, 517)"
+    },
+    {
+     "key": "run",
+     "states": [
+      "US_MOVE_TO_DESTINATION"
+     ],
+     "head": "Run",
+     "title": "running pictures",
+     "what": "Runs in US_MOVE_TO_DESTINATION only with a target unit (movementType_OR_targetUnitID not 0) and when moveInstructionSpeedDelayTracker and movementRunUpTime are 0, with stateBasedSpeed 1 (UpdateMonk lines 148-163).",
+     "kind": "walk",
+     "offset": "0x81",
+     "state_speed": 1,
+     "state_speed_source": "UpdateMonk @ 00567640 line 162",
+     "source": "updateUnits @ 00579300 lines 652-658: gfxNumber = facing + animationSheetFrameOffset + field234 * 8 (walk mode field_0x30_animRelated 0x10, set by UpdateMonk @ 00567640); field234 + 1 per move, 0..15 (lines 573-577); animationSheetFrameOffset 0x81 while running (lines 161)"
+    },
+    {
+     "key": "us_idleunk_field69_0x1704",
+     "states": [
+      "US_IDLEUnk"
+     ],
+     "head": "Stand",
+     "title": "table field69_0x1704",
+     "what": "table field69_0x1704",
+     "kind": "table",
+     "gfx_base": "0x190",
+     "table": "field69_0x1704",
+     "anim_speed": 2,
+     "facing": false,
+     "step": 1,
+     "source": "UpdateMonk @ 00567640 line 92 (state US_IDLEUnk from line 80)"
+    },
+    {
+     "key": "us_idleunk_field68_0x16cc",
+     "states": [
+      "US_IDLEUnk"
+     ],
+     "head": "Stand",
+     "title": "table field68_0x16cc",
+     "what": "table field68_0x16cc",
+     "kind": "table",
+     "gfx_base": "0x190",
+     "table": "field68_0x16cc",
+     "anim_speed": 2,
+     "facing": false,
+     "step": 1,
+     "source": "UpdateMonk @ 00567640 line 96 (state US_IDLEUnk from line 80)"
+    },
+    {
+     "key": "2_field67_0x16a4",
+     "states": [
+      "2"
+     ],
+     "head": "State 2",
+     "title": "table field67_0x16a4",
+     "what": "table field67_0x16a4",
+     "kind": "table",
+     "gfx_base": "0x180",
+     "table": "field67_0x16a4",
+     "anim_speed": 3,
+     "facing": false,
+     "step": 1,
+     "source": "UpdateMonk @ 00567640 line 124 (state 2 from line 116)"
+    },
+    {
+     "key": "2_field66_0x166c",
+     "states": [
+      "2"
+     ],
+     "head": "State 2",
+     "title": "table field66_0x166c",
+     "what": "table field66_0x166c",
+     "kind": "table",
+     "gfx_base": "0x180",
+     "table": "field66_0x166c",
+     "anim_speed": 3,
+     "facing": false,
+     "step": 1,
+     "source": "UpdateMonk @ 00567640 line 128 (state 2 from line 116)"
+    },
+    {
+     "key": "us_melee_attack_field70_0x172c",
+     "states": [
+      "US_MELEE_ATTACK"
+     ],
+     "head": "Melee attack",
+     "title": "table field70_0x172c",
+     "what": "table field70_0x172c",
+     "kind": "table",
+     "gfx_base": "0xf9",
+     "table": "field70_0x172c",
+     "anim_speed": 2,
+     "facing": true,
+     "step": 8,
+     "source": "UpdateMonk @ 00567640 line 238 (state US_MELEE_ATTACK from line 224)"
+    },
+    {
+     "key": "us_melee_attack_field71_0x1748",
+     "states": [
+      "US_MELEE_ATTACK"
+     ],
+     "head": "Melee attack",
+     "title": "table field71_0x1748",
+     "what": "table field71_0x1748",
+     "kind": "table",
+     "gfx_base": "0xf9",
+     "table": "field71_0x1748",
+     "anim_speed": 2,
+     "facing": true,
+     "step": 8,
+     "source": "UpdateMonk @ 00567640 line 242 (state US_MELEE_ATTACK from line 224)"
+    },
+    {
+     "key": "us_melee_attack_field72_0x1768",
+     "states": [
+      "US_MELEE_ATTACK"
+     ],
+     "head": "Melee attack",
+     "title": "table field72_0x1768",
+     "what": "table field72_0x1768",
+     "kind": "table",
+     "gfx_base": "0xf9",
+     "table": "field72_0x1768",
+     "anim_speed": 2,
+     "facing": true,
+     "step": 8,
+     "source": "UpdateMonk @ 00567640 line 250 (state US_MELEE_ATTACK from line 224)"
+    },
+    {
+     "key": "us_melee_attack_wall_field70_0x172c",
+     "states": [
+      "US_MELEE_ATTACK_WALL"
+     ],
+     "head": "Hit a wall or building",
+     "title": "table field70_0x172c",
+     "what": "table field70_0x172c",
+     "kind": "table",
+     "gfx_base": "0xf9",
+     "table": "field70_0x172c",
+     "anim_speed": 3,
+     "facing": true,
+     "step": 8,
+     "source": "UpdateMonk @ 00567640 line 290 (state US_MELEE_ATTACK_WALL from line 283)"
+    },
+    {
+     "key": "us_death_01_anim_worker_shared1",
+     "states": [
+      "US_DEATH_01"
+     ],
+     "head": "Die",
+     "title": "table ANIM_Worker_Shared1",
+     "what": "table ANIM_Worker_Shared1",
+     "kind": "table",
+     "gfx_base": "0x1a0",
+     "table": "ANIM_Worker_Shared1",
+     "anim_speed": 2,
+     "facing": false,
+     "step": 1,
+     "source": "UpdateMonk @ 00567640 line 462 (state US_DEATH_01 from line 458)"
+    },
+    {
+     "key": "us_stone_death_03_anim_worker_shared1",
+     "states": [
+      "US_DEATH_02",
+      "US_STONE_DEATH_01",
+      "US_STONE_DEATH_02",
+      "US_STONE_DEATH_03"
+     ],
+     "head": "Die",
+     "title": "table ANIM_Worker_Shared1",
+     "what": "table ANIM_Worker_Shared1",
+     "kind": "table",
+     "gfx_base": "0x1d0",
+     "table": "ANIM_Worker_Shared1",
+     "anim_speed": 2,
+     "facing": false,
+     "step": 1,
+     "source": "UpdateMonk @ 00567640 line 480 (state US_DEATH_02 / US_STONE_DEATH_01 / US_STONE_DEATH_02 / US_STONE_DEATH_03 from line 476)"
+    },
+    {
+     "key": "us_death_03_anim_worker_shared1",
+     "states": [
+      "US_DEATH_03"
+     ],
+     "head": "Die",
+     "title": "table ANIM_Worker_Shared1",
+     "what": "table ANIM_Worker_Shared1",
+     "kind": "table",
+     "gfx_base": "0x1b8",
+     "table": "ANIM_Worker_Shared1",
+     "anim_speed": 2,
+     "facing": false,
+     "step": 1,
+     "source": "UpdateMonk @ 00567640 line 495 (state US_DEATH_03 from line 491)"
+    }
+   ]
+  },
+  "UT_LORD": {
+   "gm1": "gm/body_lord.gm1",
+   "palette": 2,
+   "sprite_id": 100,
+   "unit_type": 55,
+   "anims": [
+    {
+     "key": "walk",
+     "states": [
+      "US_MOVE_TO_DESTINATION"
+     ],
+     "head": "Walk",
+     "title": "walking pictures",
+     "what": "walking pictures",
+     "kind": "walk",
+     "offset": "0x1",
+     "source": "updateUnits @ 00579300 lines 652-658: gfxNumber = facing + animationSheetFrameOffset + field234 * 8 (walk mode field_0x30_animRelated 0x10, set by UpdateLord @ 0056c560); field234 + 1 per move, 0..15 (lines 573-577); animationSheetFrameOffset 1 while walking (lines 125, 196, 282, 592, 616, 1101)"
+    },
+    {
+     "key": "run",
+     "states": [
+      "US_MOVE_TO_DESTINATION"
+     ],
+     "head": "Run",
+     "title": "running pictures",
+     "what": "Shows the running pictures on the way in US_IDLEUnk: offset 0x81 - local_10 (UpdateLord line 108) with movementSpeed 2 (line 110 writes the field at manningEngineerRef + 0x38, movementSpeed by the Unit offsets in types.json) and stateBasedSpeed 0 (line 51). A lord with unknownLordTypeBasedMissionSpecificValue_01 = 1 gets picture file 0xcd and local_10 = 0x80 - he walks (lines 60-63).",
+     "kind": "walk",
+     "offset": "0x81",
+     "state_speed": 0,
+     "state_speed_source": "UpdateLord @ 0056c560 line 109",
+     "source": "updateUnits @ 00579300 lines 652-658: gfxNumber = facing + animationSheetFrameOffset + field234 * 8 (walk mode field_0x30_animRelated 0x10, set by UpdateLord @ 0056c560); field234 + 1 per move, 0..15 (lines 573-577); animationSheetFrameOffset 0x81 while running (lines 108)",
+     "move_speed": 2,
+     "speed_source": "UpdateLord @ 0056c560 line 110: movementSpeed 2 (the field at manningEngineerRef + 0x38), stateBasedSpeed 0 from line 51"
+    },
+    {
+     "key": "us_fire_weaponunk_field310_0x5fbc",
+     "states": [
+      "US_FIRE_WEAPONUnk"
+     ],
+     "head": "Shoot (spearmen: wait)",
+     "title": "table field310_0x5fbc",
+     "what": "table field310_0x5fbc",
+     "kind": "table",
+     "gfx_base": "0xf9",
+     "table": "field310_0x5fbc",
+     "anim_speed": 6,
+     "facing": true,
+     "step": 8,
+     "source": "UpdateLord @ 0056c560 line 295 (state US_FIRE_WEAPONUnk from line 280)"
+    },
+    {
+     "key": "us_fire_weaponunk_field311_0x5ff4",
+     "states": [
+      "US_FIRE_WEAPONUnk"
+     ],
+     "head": "Shoot (spearmen: wait)",
+     "title": "table field311_0x5ff4",
+     "what": "table field311_0x5ff4",
+     "kind": "table",
+     "gfx_base": "0xf9",
+     "table": "field311_0x5ff4",
+     "anim_speed": 6,
+     "facing": true,
+     "step": 8,
+     "source": "UpdateLord @ 0056c560 line 299 (state US_FIRE_WEAPONUnk from line 280)"
+    },
+    {
+     "key": "us_fire_weaponunk_field312_0x603c",
+     "states": [
+      "US_FIRE_WEAPONUnk"
+     ],
+     "head": "Shoot (spearmen: wait)",
+     "title": "table field312_0x603c",
+     "what": "table field312_0x603c",
+     "kind": "table",
+     "gfx_base": "0xf9",
+     "table": "field312_0x603c",
+     "anim_speed": 6,
+     "facing": true,
+     "step": 8,
+     "source": "UpdateLord @ 0056c560 line 303 (state US_FIRE_WEAPONUnk from line 280)"
+    },
+    {
+     "key": "us_fire_weaponunk_field313_0x6084",
+     "states": [
+      "US_FIRE_WEAPONUnk"
+     ],
+     "head": "Shoot (spearmen: wait)",
+     "title": "table field313_0x6084",
+     "what": "table field313_0x6084",
+     "kind": "table",
+     "gfx_base": "0xf9",
+     "table": "field313_0x6084",
+     "anim_speed": 6,
+     "facing": true,
+     "step": 8,
+     "source": "UpdateLord @ 0056c560 line 309 (state US_FIRE_WEAPONUnk from line 280)"
+    },
+    {
+     "key": "us_fire_weaponunk_field314_0x60dc",
+     "states": [
+      "US_FIRE_WEAPONUnk"
+     ],
+     "head": "Shoot (spearmen: wait)",
+     "title": "table field314_0x60dc",
+     "what": "table field314_0x60dc",
+     "kind": "table",
+     "gfx_base": "0xf9",
+     "table": "field314_0x60dc",
+     "anim_speed": 6,
+     "facing": true,
+     "step": 8,
+     "source": "UpdateLord @ 0056c560 line 313 (state US_FIRE_WEAPONUnk from line 280)"
+    },
+    {
+     "key": "us_stand_upunk_field308_0x5f6c",
+     "states": [
+      "US_STAND_UPUnk"
+     ],
+     "head": "Stand up",
+     "title": "table field308_0x5f6c",
+     "what": "table field308_0x5f6c",
+     "kind": "table",
+     "gfx_base": "-0x7",
+     "table": "field308_0x5f6c",
+     "anim_speed": 2,
+     "facing": true,
+     "step": 8,
+     "source": "UpdateLord @ 0056c560 line 400 (state US_STAND_UPUnk from line 397)"
+    },
+    {
+     "key": "us_jester_roam_to_field315_0x6124",
+     "states": [
+      "US_JESTER_ROAM_TO"
+     ],
+     "head": "State US_JESTER_ROAM_TO",
+     "title": "table field315_0x6124",
+     "what": "table field315_0x6124",
+     "kind": "table",
+     "gfx_base": "0x1b9",
+     "table": "field315_0x6124",
+     "anim_speed": 2,
+     "facing": true,
+     "step": 8,
+     "source": "UpdateLord @ 0056c560 line 681 (state US_JESTER_ROAM_TO from line 619)"
+    },
+    {
+     "key": "us_jester_roam_to_field316_0x614c",
+     "states": [
+      "US_JESTER_ROAM_TO"
+     ],
+     "head": "State US_JESTER_ROAM_TO",
+     "title": "table field316_0x614c",
+     "what": "table field316_0x614c",
+     "kind": "table",
+     "gfx_base": "0x1b9",
+     "table": "field316_0x614c",
+     "anim_speed": 2,
+     "facing": true,
+     "step": 8,
+     "source": "UpdateLord @ 0056c560 line 686 (state US_JESTER_ROAM_TO from line 619)"
+    },
+    {
+     "key": "us_jester_roam_to_field317_0x6170",
+     "states": [
+      "US_JESTER_ROAM_TO"
+     ],
+     "head": "State US_JESTER_ROAM_TO",
+     "title": "table field317_0x6170",
+     "what": "table field317_0x6170",
+     "kind": "table",
+     "gfx_base": "0x1b9",
+     "table": "field317_0x6170",
+     "anim_speed": 2,
+     "facing": true,
+     "step": 8,
+     "source": "UpdateLord @ 0056c560 line 692 (state US_JESTER_ROAM_TO from line 619)"
+    },
+    {
+     "key": "us_melee_attack_field315_0x6124",
+     "states": [
+      "US_MELEE_ATTACK"
+     ],
+     "head": "Melee attack",
+     "title": "table field315_0x6124",
+     "what": "table field315_0x6124",
+     "kind": "table",
+     "gfx_base": "0x1b9",
+     "table": "field315_0x6124",
+     "anim_speed": 2,
+     "facing": true,
+     "step": 8,
+     "source": "UpdateLord @ 0056c560 line 974 (state US_MELEE_ATTACK from line 724)"
+    },
+    {
+     "key": "us_melee_attack_field316_0x614c",
+     "states": [
+      "US_MELEE_ATTACK"
+     ],
+     "head": "Melee attack",
+     "title": "table field316_0x614c",
+     "what": "table field316_0x614c",
+     "kind": "table",
+     "gfx_base": "0x1b9",
+     "table": "field316_0x614c",
+     "anim_speed": 2,
+     "facing": true,
+     "step": 8,
+     "source": "UpdateLord @ 0056c560 line 982 (state US_MELEE_ATTACK from line 724)"
+    },
+    {
+     "key": "us_melee_attack_field317_0x6170",
+     "states": [
+      "US_MELEE_ATTACK"
+     ],
+     "head": "Melee attack",
+     "title": "table field317_0x6170",
+     "what": "table field317_0x6170",
+     "kind": "table",
+     "gfx_base": "0x1b9",
+     "table": "field317_0x6170",
+     "anim_speed": 2,
+     "facing": true,
+     "step": 8,
+     "source": "UpdateLord @ 0056c560 line 989 (state US_MELEE_ATTACK from line 724)"
+    },
+    {
+     "key": "death_lord_field18_0xb84",
+     "states": [
+      "death"
+     ],
+     "head": "Die",
+     "title": "table field18_0xb84",
+     "what": "The lord's death: picture = frame + 0x2e0, one direction (facingDirection 0; UpdateLord @ 0056c560 lines 892-906, label LAB_0056dccf, which the death branches jump to); a lord with unknownLordTypeBasedMissionSpecificValue_01 = 1 takes frame + 0x260 (local_10 = 0x80, lines 60-63). At step 0x10 the game plays general_warning1.wav for the lord's own player (lines 907-911).",
+     "kind": "table",
+     "gfx_base": "0x2e0",
+     "table": "field18_0xb84",
+     "anim_speed": 2,
+     "facing": false,
+     "step": 1,
+     "source": "UpdateLord @ 0056c560 lines 892-906 (animationSpeed 2, line 894)"
+    }
+   ]
+  },
+  "UT_S_SHIELD": {
+   "gm1": "gm/body_shield.gm1",
+   "palette": 2,
+   "sprite_id": 121,
+   "unit_type": 60,
+   "anims": [
+    {
+     "key": "stand",
+     "states": [
+      "US_DETERMINE_NEXT_STATEUnk"
+     ],
+     "head": "Stand",
+     "title": "1 layer",
+     "what": "Layer: gfxNumber = facing + 0x9 (UpdateShield lines 44-47).",
+     "kind": "layers",
+     "layers": [
+      {
+       "role": "gfxNumber",
+       "kind": "still",
+       "base": "0x9",
+       "opposite": false,
+       "facing": true,
+       "formula": "gfxNumber = facing + 0x9"
+      }
+     ],
+     "anim_speed": null,
+     "source": "UpdateShield @ 0053c300 lines 44-47"
+    },
+    {
+     "key": "move",
+     "states": [
+      "US_MOVE_TO_DESTINATION"
+     ],
+     "head": "Move",
+     "title": "1 layer",
+     "what": "Layer: gfxNumber = facing + 0x9 + step * 8 (UpdateShield lines 217-230 (walk mode 0x10, offset 9); updateUnits @ 00579300 lines 652-658).",
+     "kind": "layers",
+     "layers": [
+      {
+       "role": "gfxNumber",
+       "kind": "walk",
+       "base": "0x9",
+       "opposite": false,
+       "facing": true,
+       "formula": "gfxNumber = facing + 0x9 + step * 8",
+       "counter": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15
+       ]
+      }
+     ],
+     "anim_speed": null,
+     "source": "UpdateShield @ 0053c300 lines 217-230 (walk mode 0x10, offset 9); updateUnits @ 00579300 lines 652-658",
+     "walk": true
+    },
+    {
+     "key": "death",
+     "states": [
+      "US_DEATH_01"
+     ],
+     "head": "Die",
+     "title": "1 layer",
+     "what": "Layer: gfxNumber = 0x89 (UpdateShield lines 252-255: picture 0x89, no direction).",
+     "kind": "layers",
+     "layers": [
+      {
+       "role": "gfxNumber",
+       "kind": "still",
+       "base": "0x89",
+       "opposite": false,
+       "facing": false,
+       "formula": "gfxNumber = 0x89"
+      }
+     ],
+     "anim_speed": null,
+     "source": "UpdateShield @ 0053c300 lines 252-255: picture 0x89, no direction"
+    }
+   ]
+  },
+  "UT_S_CATAPULT": {
+   "gm1": "gm/body_catapult.gm1",
+   "palette": 2,
+   "sprite_id": 62,
+   "unit_type": 39,
+   "anims": [
+    {
+     "key": "stand",
+     "states": [
+      "US_STAND_UPUnk"
+     ],
+     "head": "Stand",
+     "title": "2 layers",
+     "what": "Layers: gfxNumber = facing + 0x1, imageIDUnk = facing + 0xe1 (UpdateCatapult lines 404-411 (also 48-54)).",
+     "kind": "layers",
+     "layers": [
+      {
+       "role": "gfxNumber",
+       "kind": "still",
+       "base": "0x1",
+       "opposite": false,
+       "facing": true,
+       "formula": "gfxNumber = facing + 0x1"
+      },
+      {
+       "role": "imageIDUnk",
+       "kind": "still",
+       "base": "0xe1",
+       "opposite": false,
+       "facing": true,
+       "formula": "imageIDUnk = facing + 0xe1"
+      }
+     ],
+     "anim_speed": null,
+     "source": "UpdateCatapult @ 00568320 lines 404-411 (also 48-54)"
+    },
+    {
+     "key": "move",
+     "states": [
+      "US_MOVE_TO_DESTINATION"
+     ],
+     "head": "Move",
+     "title": "2 layers",
+     "what": "Layers: gfxNumber = facing + 0x1c1 + step * 8, imageIDUnk = facing + 0x241 + step * 8 (UpdateCatapult lines 302-320 (walk mode 0x15, offset 0x1c1, stateBasedSpeed 1 unless isMatchingSpeed); updateUnits @ 00579300 lines 714-724, 741-744).",
+     "kind": "layers",
+     "layers": [
+      {
+       "role": "gfxNumber",
+       "kind": "walk",
+       "base": "0x1c1",
+       "opposite": false,
+       "facing": true,
+       "formula": "gfxNumber = facing + 0x1c1 + step * 8",
+       "counter": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15
+       ]
+      },
+      {
+       "role": "imageIDUnk",
+       "kind": "walk",
+       "base": "0x241",
+       "opposite": false,
+       "facing": true,
+       "formula": "imageIDUnk = facing + 0x241 + step * 8",
+       "counter": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15
+       ]
+      }
+     ],
+     "anim_speed": null,
+     "source": "UpdateCatapult @ 00568320 lines 302-320 (walk mode 0x15, offset 0x1c1, stateBasedSpeed 1 unless isMatchingSpeed); updateUnits @ 00579300 lines 714-724, 741-744",
+     "walk": true
+    },
+    {
+     "key": "shoot",
+     "states": [
+      "2"
+     ],
+     "head": "Shoot",
+     "title": "2 layers",
+     "what": "Layers: gfxNumber = facing + -0x7 + field73_0x1784 * 8, imageIDUnk = facing + -0x7 + field74_0x17ac * 8 (UpdateCatapult lines 443-471 (animationSpeed 5)).",
+     "kind": "layers",
+     "layers": [
+      {
+       "role": "gfxNumber",
+       "kind": "table",
+       "base": "-0x7",
+       "opposite": false,
+       "facing": true,
+       "formula": "gfxNumber = facing + -0x7 + field73_0x1784 * 8",
+       "table": "field73_0x1784"
+      },
+      {
+       "role": "imageIDUnk",
+       "kind": "table",
+       "base": "-0x7",
+       "opposite": false,
+       "facing": true,
+       "formula": "imageIDUnk = facing + -0x7 + field74_0x17ac * 8",
+       "table": "field74_0x17ac"
+      }
+     ],
+     "anim_speed": 5,
+     "source": "UpdateCatapult @ 00568320 lines 443-471 (animationSpeed 5)"
+    },
+    {
+     "key": "cow",
+     "states": [
+      "2"
+     ],
+     "head": "Throw a cow",
+     "title": "2 layers",
+     "what": "Layers: gfxNumber = facing + -0x7 + field75_0x17d4 * 8, imageIDUnk = facing + -0x7 + field76_0x17fc * 8 (UpdateCatapult lines 542-563 (targetingType UIT_THROW_COW, line 544; animationSpeed 2)).",
+     "kind": "layers",
+     "layers": [
+      {
+       "role": "gfxNumber",
+       "kind": "table",
+       "base": "-0x7",
+       "opposite": false,
+       "facing": true,
+       "formula": "gfxNumber = facing + -0x7 + field75_0x17d4 * 8",
+       "table": "field75_0x17d4"
+      },
+      {
+       "role": "imageIDUnk",
+       "kind": "table",
+       "base": "-0x7",
+       "opposite": false,
+       "facing": true,
+       "formula": "imageIDUnk = facing + -0x7 + field76_0x17fc * 8",
+       "table": "field76_0x17fc"
+      }
+     ],
+     "anim_speed": 2,
+     "source": "UpdateCatapult @ 00568320 lines 542-563 (targetingType UIT_THROW_COW, line 544; animationSpeed 2)"
+    },
+    {
+     "key": "death",
+     "states": [
+      "US_DEATH_01"
+     ],
+     "head": "Die",
+     "title": "1 layer",
+     "what": "Layer: gfxNumber = facing + 0x2c1 (UpdateCatapult lines 478-483).",
+     "kind": "layers",
+     "layers": [
+      {
+       "role": "gfxNumber",
+       "kind": "still",
+       "base": "0x2c1",
+       "opposite": false,
+       "facing": true,
+       "formula": "gfxNumber = facing + 0x2c1"
+      }
+     ],
+     "anim_speed": null,
+     "source": "UpdateCatapult @ 00568320 lines 478-483"
+    }
+   ]
+  },
+  "UT_S_TREBUCHET": {
+   "gm1": "gm/body_trebutchet.gm1",
+   "palette": 2,
+   "sprite_id": 84,
+   "unit_type": 40,
+   "anims": [
+    {
+     "key": "stand",
+     "states": [
+      "US_STAND_UPUnk"
+     ],
+     "head": "Stand",
+     "title": "3 layers",
+     "what": "Layers: gfxNumber = (facing + 4) mod 8 + 0x1, imageIDUnk = (facing + 4) mod 8 + 0x9, imageID2 = (facing + 4) mod 8 + 0x121 (UpdateTrebuchet lines 322-343 (also 47-67, and 434-454 while it moves)).",
+     "kind": "layers",
+     "layers": [
+      {
+       "role": "gfxNumber",
+       "kind": "still",
+       "base": "0x1",
+       "opposite": true,
+       "facing": true,
+       "formula": "gfxNumber = (facing + 4) mod 8 + 0x1"
+      },
+      {
+       "role": "imageIDUnk",
+       "kind": "still",
+       "base": "0x9",
+       "opposite": true,
+       "facing": true,
+       "formula": "imageIDUnk = (facing + 4) mod 8 + 0x9"
+      },
+      {
+       "role": "imageID2",
+       "kind": "still",
+       "base": "0x121",
+       "opposite": true,
+       "facing": true,
+       "formula": "imageID2 = (facing + 4) mod 8 + 0x121"
+      }
+     ],
+     "anim_speed": null,
+     "source": "UpdateTrebuchet @ 00569410 lines 322-343 (also 47-67, and 434-454 while it moves)"
+    },
+    {
+     "key": "shoot",
+     "states": [
+      "2"
+     ],
+     "head": "Shoot",
+     "title": "3 layers",
+     "what": "Layers: gfxNumber = (facing + 4) mod 8 + -0x7 + field78_0x183c * 8, imageIDUnk = (facing + 4) mod 8 + -0x7 + field79_0x18a0 * 8, imageID2 = (facing + 4) mod 8 + -0x7 + field80_0x1904 * 8 (UpdateTrebuchet lines 375-427 (animationSpeed 5)).",
+     "kind": "layers",
+     "layers": [
+      {
+       "role": "gfxNumber",
+       "kind": "table",
+       "base": "-0x7",
+       "opposite": true,
+       "facing": true,
+       "formula": "gfxNumber = (facing + 4) mod 8 + -0x7 + field78_0x183c * 8",
+       "table": "field78_0x183c"
+      },
+      {
+       "role": "imageIDUnk",
+       "kind": "table",
+       "base": "-0x7",
+       "opposite": true,
+       "facing": true,
+       "formula": "imageIDUnk = (facing + 4) mod 8 + -0x7 + field79_0x18a0 * 8",
+       "table": "field79_0x18a0"
+      },
+      {
+       "role": "imageID2",
+       "kind": "table",
+       "base": "-0x7",
+       "opposite": true,
+       "facing": true,
+       "formula": "imageID2 = (facing + 4) mod 8 + -0x7 + field80_0x1904 * 8",
+       "table": "field80_0x1904"
+      }
+     ],
+     "anim_speed": 5,
+     "source": "UpdateTrebuchet @ 00569410 lines 375-427 (animationSpeed 5)"
+    },
+    {
+     "key": "cow",
+     "states": [
+      "2"
+     ],
+     "head": "Throw a cow",
+     "title": "3 layers",
+     "what": "Layers: gfxNumber = (facing + 4) mod 8 + -0x7 + field81_0x196c * 8, imageIDUnk = (facing + 4) mod 8 + -0x7 + field82_0x19a8 * 8, imageID2 = (facing + 4) mod 8 + -0x7 + field83_0x19e4 * 8 (UpdateTrebuchet lines 523-555 (targetingType UIT_THROW_COW, line 525; animationSpeed 2)).",
+     "kind": "layers",
+     "layers": [
+      {
+       "role": "gfxNumber",
+       "kind": "table",
+       "base": "-0x7",
+       "opposite": true,
+       "facing": true,
+       "formula": "gfxNumber = (facing + 4) mod 8 + -0x7 + field81_0x196c * 8",
+       "table": "field81_0x196c"
+      },
+      {
+       "role": "imageIDUnk",
+       "kind": "table",
+       "base": "-0x7",
+       "opposite": true,
+       "facing": true,
+       "formula": "imageIDUnk = (facing + 4) mod 8 + -0x7 + field82_0x19a8 * 8",
+       "table": "field82_0x19a8"
+      },
+      {
+       "role": "imageID2",
+       "kind": "table",
+       "base": "-0x7",
+       "opposite": true,
+       "facing": true,
+       "formula": "imageID2 = (facing + 4) mod 8 + -0x7 + field83_0x19e4 * 8",
+       "table": "field83_0x19e4"
+      }
+     ],
+     "anim_speed": 2,
+     "source": "UpdateTrebuchet @ 00569410 lines 523-555 (targetingType UIT_THROW_COW, line 525; animationSpeed 2)"
+    },
+    {
+     "key": "death",
+     "states": [
+      "US_DEATH_01"
+     ],
+     "head": "Die",
+     "title": "1 layer",
+     "what": "Layer: gfxNumber = facing + 0x239 (UpdateTrebuchet lines 458-464).",
+     "kind": "layers",
+     "layers": [
+      {
+       "role": "gfxNumber",
+       "kind": "still",
+       "base": "0x239",
+       "opposite": false,
+       "facing": true,
+       "formula": "gfxNumber = facing + 0x239"
+      }
+     ],
+     "anim_speed": null,
+     "source": "UpdateTrebuchet @ 00569410 lines 458-464"
+    }
+   ]
+  },
+  "UT_S_MANGONEL": {
+   "gm1": "gm/body_mangonel.gm1",
+   "palette": 2,
+   "sprite_id": 83,
+   "unit_type": 41,
+   "anims": [
+    {
+     "key": "stand",
+     "states": [
+      "US_STAND_UPUnk"
+     ],
+     "head": "Stand",
+     "title": "2 layers",
+     "what": "Layers: gfxNumber = facing + 0x1, imageIDUnk = facing + 0xf1 (UpdateMangonel lines 307-313 (also 46-51, and 473-478 while it moves)).",
+     "kind": "layers",
+     "layers": [
+      {
+       "role": "gfxNumber",
+       "kind": "still",
+       "base": "0x1",
+       "opposite": false,
+       "facing": true,
+       "formula": "gfxNumber = facing + 0x1"
+      },
+      {
+       "role": "imageIDUnk",
+       "kind": "still",
+       "base": "0xf1",
+       "opposite": false,
+       "facing": true,
+       "formula": "imageIDUnk = facing + 0xf1"
+      }
+     ],
+     "anim_speed": null,
+     "source": "UpdateMangonel @ 0056a3f0 lines 307-313 (also 46-51, and 473-478 while it moves)"
+    },
+    {
+     "key": "look",
+     "states": [
+      "US_LOOK_AROUNDUnk"
+     ],
+     "head": "Look around",
+     "title": "2 layers",
+     "what": "Layers: gfxNumber = (facing + 4) mod 8 + 0x1, imageIDUnk = (facing + 4) mod 8 + 0x9 (UpdateMangonel lines 275-290).",
+     "kind": "layers",
+     "layers": [
+      {
+       "role": "gfxNumber",
+       "kind": "still",
+       "base": "0x1",
+       "opposite": true,
+       "facing": true,
+       "formula": "gfxNumber = (facing + 4) mod 8 + 0x1"
+      },
+      {
+       "role": "imageIDUnk",
+       "kind": "still",
+       "base": "0x9",
+       "opposite": true,
+       "facing": true,
+       "formula": "imageIDUnk = (facing + 4) mod 8 + 0x9"
+      }
+     ],
+     "anim_speed": null,
+     "source": "UpdateMangonel @ 0056a3f0 lines 275-290"
+    },
+    {
+     "key": "shoot",
+     "states": [
+      "2"
+     ],
+     "head": "Shoot",
+     "title": "2 layers",
+     "what": "Layers: gfxNumber = facing + -0x7 + field84_0x1a24 * 8, imageIDUnk = facing + -0x7 + field85_0x1a60 * 8 (UpdateMangonel lines 347-364 (animationSpeed 5)).",
+     "kind": "layers",
+     "layers": [
+      {
+       "role": "gfxNumber",
+       "kind": "table",
+       "base": "-0x7",
+       "opposite": false,
+       "facing": true,
+       "formula": "gfxNumber = facing + -0x7 + field84_0x1a24 * 8",
+       "table": "field84_0x1a24"
+      },
+      {
+       "role": "imageIDUnk",
+       "kind": "table",
+       "base": "-0x7",
+       "opposite": false,
+       "facing": true,
+       "formula": "imageIDUnk = facing + -0x7 + field85_0x1a60 * 8",
+       "table": "field85_0x1a60"
+      }
+     ],
+     "anim_speed": 5,
+     "source": "UpdateMangonel @ 0056a3f0 lines 347-364 (animationSpeed 5)"
+    },
+    {
+     "key": "reload",
+     "states": [
+      "US_RELOAD_WEAPONUnk"
+     ],
+     "head": "Reload",
+     "title": "2 layers",
+     "what": "Layers: gfxNumber = facing + -0x7 + field86_0x1a9c * 8, imageIDUnk = facing + -0x7 + field87_0x1ad8 * 8 (UpdateMangonel lines 374-390 (animationSpeed 2)).",
+     "kind": "layers",
+     "layers": [
+      {
+       "role": "gfxNumber",
+       "kind": "table",
+       "base": "-0x7",
+       "opposite": false,
+       "facing": true,
+       "formula": "gfxNumber = facing + -0x7 + field86_0x1a9c * 8",
+       "table": "field86_0x1a9c"
+      },
+      {
+       "role": "imageIDUnk",
+       "kind": "table",
+       "base": "-0x7",
+       "opposite": false,
+       "facing": true,
+       "formula": "imageIDUnk = facing + -0x7 + field87_0x1ad8 * 8",
+       "table": "field87_0x1ad8"
+      }
+     ],
+     "anim_speed": 2,
+     "source": "UpdateMangonel @ 0056a3f0 lines 374-390 (animationSpeed 2)"
+    },
+    {
+     "key": "death",
+     "states": [
+      "US_DEATH_01"
+     ],
+     "head": "Die",
+     "title": "1 layer",
+     "what": "Layer: gfxNumber = facing + 0x1e1 (UpdateMangonel lines 427-433).",
+     "kind": "layers",
+     "layers": [
+      {
+       "role": "gfxNumber",
+       "kind": "still",
+       "base": "0x1e1",
+       "opposite": false,
+       "facing": true,
+       "formula": "gfxNumber = facing + 0x1e1"
+      }
+     ],
+     "anim_speed": null,
+     "source": "UpdateMangonel @ 0056a3f0 lines 427-433"
+    }
+   ]
+  },
+  "UT_S_TOWER": {
+   "gm1": "gm/body_siege_tower.gm1",
+   "palette": 2,
+   "sprite_id": 124,
+   "unit_type": 58,
+   "anims": []
+  },
+  "UT_S_BATTERINGRAM": {
+   "gm1": "gm/body_battering_ram.gm1",
+   "palette": 2,
+   "sprite_id": 123,
+   "unit_type": 59,
+   "anims": [
+    {
+     "key": "stand",
+     "states": [
+      "US_DETERMINE_NEXT_STATEUnk"
+     ],
+     "head": "Stand",
+     "title": "2 layers",
+     "what": "Layers: gfxNumber = facing + 0x1, imageIDUnk = facing + 0x91 (UpdateBatteringRam lines 53-61 (also 68-75)).",
+     "kind": "layers",
+     "layers": [
+      {
+       "role": "gfxNumber",
+       "kind": "still",
+       "base": "0x1",
+       "opposite": false,
+       "facing": true,
+       "formula": "gfxNumber = facing + 0x1"
+      },
+      {
+       "role": "imageIDUnk",
+       "kind": "still",
+       "base": "0x91",
+       "opposite": false,
+       "facing": true,
+       "formula": "imageIDUnk = facing + 0x91"
+      }
+     ],
+     "anim_speed": null,
+     "source": "UpdateBatteringRam @ 005459b0 lines 53-61 (also 68-75)"
+    },
+    {
+     "key": "move",
+     "states": [
+      "US_MOVE_TO_DESTINATION"
+     ],
+     "head": "Move",
+     "title": "2 layers",
+     "what": "Layers: gfxNumber = facing + 0x1, imageIDUnk = facing + 0x91 + step * 8 (UpdateBatteringRam lines 260-265 (walk mode 0x14, offset 0x91; gfxNumber stays facing + 1); updateUnits @ 00579300 lines 704-713: imageIDUnk = facing + 0x91 + (field231 / 2) * 8).",
+     "kind": "layers",
+     "layers": [
+      {
+       "role": "gfxNumber",
+       "kind": "still",
+       "base": "0x1",
+       "opposite": false,
+       "facing": true,
+       "formula": "gfxNumber = facing + 0x1"
+      },
+      {
+       "role": "imageIDUnk",
+       "kind": "walk",
+       "base": "0x91",
+       "opposite": false,
+       "facing": true,
+       "formula": "imageIDUnk = facing + 0x91 + step * 8",
+       "counter": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+       ]
+      }
+     ],
+     "anim_speed": null,
+     "source": "UpdateBatteringRam @ 005459b0 lines 260-265 (walk mode 0x14, offset 0x91; gfxNumber stays facing + 1); updateUnits @ 00579300 lines 704-713: imageIDUnk = facing + 0x91 + (field231 / 2) * 8",
+     "walk": true
+    },
+    {
+     "key": "ram",
+     "states": [
+      "US_MELEE_ATTACK_WALL"
+     ],
+     "head": "Ram",
+     "title": "3 layers",
+     "what": "Layers: gfxNumber = facing + 0x1, imageIDUnk = facing + 0x9, imageID2 = facing + 0x9 + field416_0x83a8 * 8 (UpdateBatteringRam lines 279-316 (animationSpeed 3; at step 2 the swing sound FX_RAM_SWING)).",
+     "kind": "layers",
+     "layers": [
+      {
+       "role": "gfxNumber",
+       "kind": "still",
+       "base": "0x1",
+       "opposite": false,
+       "facing": true,
+       "formula": "gfxNumber = facing + 0x1"
+      },
+      {
+       "role": "imageIDUnk",
+       "kind": "still",
+       "base": "0x9",
+       "opposite": false,
+       "facing": true,
+       "formula": "imageIDUnk = facing + 0x9"
+      },
+      {
+       "role": "imageID2",
+       "kind": "table",
+       "base": "0x9",
+       "opposite": false,
+       "facing": true,
+       "formula": "imageID2 = facing + 0x9 + field416_0x83a8 * 8",
+       "table": "field416_0x83a8"
+      }
+     ],
+     "anim_speed": 3,
+     "source": "UpdateBatteringRam @ 005459b0 lines 279-316 (animationSpeed 3; at step 2 the swing sound FX_RAM_SWING)"
+    },
+    {
+     "key": "death",
+     "states": [
+      "US_DEATH_01"
+     ],
+     "head": "Die",
+     "title": "1 layer",
+     "what": "Layer: gfxNumber = 0xd1 (UpdateBatteringRam lines 384-389: picture 0xd1, no direction).",
+     "kind": "layers",
+     "layers": [
+      {
+       "role": "gfxNumber",
+       "kind": "still",
+       "base": "0xd1",
+       "opposite": false,
+       "facing": false,
+       "formula": "gfxNumber = 0xd1"
+      }
+     ],
+     "anim_speed": null,
+     "source": "UpdateBatteringRam @ 005459b0 lines 384-389: picture 0xd1, no direction"
+    }
+   ]
+  },
+  "UT_S_BALLISTA": {
+   "gm1": "gm/body_ballista.gm1",
+   "palette": 2,
+   "sprite_id": 120,
+   "unit_type": 61,
+   "anims": [
+    {
+     "key": "stand",
+     "states": [
+      "US_STAND_UPUnk"
+     ],
+     "head": "Stand",
+     "title": "2 layers",
+     "what": "Layers: gfxNumber = (facing + 4) mod 8 + 0x1, imageIDUnk = (facing + 4) mod 8 + 0xa9 (UpdateBallista lines 298-313 (also 46-60, 267-281); while it moves only gfxNumber = facing + 1 (lines 492-495)).",
+     "kind": "layers",
+     "layers": [
+      {
+       "role": "gfxNumber",
+       "kind": "still",
+       "base": "0x1",
+       "opposite": true,
+       "facing": true,
+       "formula": "gfxNumber = (facing + 4) mod 8 + 0x1"
+      },
+      {
+       "role": "imageIDUnk",
+       "kind": "still",
+       "base": "0xa9",
+       "opposite": true,
+       "facing": true,
+       "formula": "imageIDUnk = (facing + 4) mod 8 + 0xa9"
+      }
+     ],
+     "anim_speed": null,
+     "source": "UpdateBallista @ 0056ecd0 lines 298-313 (also 46-60, 267-281); while it moves only gfxNumber = facing + 1 (lines 492-495)"
+    },
+    {
+     "key": "shoot",
+     "states": [
+      "2"
+     ],
+     "head": "Shoot",
+     "title": "2 layers",
+     "what": "Layers: gfxNumber = (facing + 4) mod 8 + -0x7 + field88_0x1b14 * 8, imageIDUnk = (facing + 4) mod 8 + -0x7 + field89_0x1b50 * 8 (UpdateBallista lines 346-372 (animationSpeed 8)).",
+     "kind": "layers",
+     "layers": [
+      {
+       "role": "gfxNumber",
+       "kind": "table",
+       "base": "-0x7",
+       "opposite": true,
+       "facing": true,
+       "formula": "gfxNumber = (facing + 4) mod 8 + -0x7 + field88_0x1b14 * 8",
+       "table": "field88_0x1b14"
+      },
+      {
+       "role": "imageIDUnk",
+       "kind": "table",
+       "base": "-0x7",
+       "opposite": true,
+       "facing": true,
+       "formula": "imageIDUnk = (facing + 4) mod 8 + -0x7 + field89_0x1b50 * 8",
+       "table": "field89_0x1b50"
+      }
+     ],
+     "anim_speed": 8,
+     "source": "UpdateBallista @ 0056ecd0 lines 346-372 (animationSpeed 8)"
+    },
+    {
+     "key": "reload",
+     "states": [
+      "US_RELOAD_WEAPONUnk"
+     ],
+     "head": "Reload",
+     "title": "2 layers",
+     "what": "Layers: gfxNumber = (facing + 4) mod 8 + -0x7 + field90_0x1b8c * 8, imageIDUnk = (facing + 4) mod 8 + -0x7 + field91_0x1bc8 * 8 (UpdateBallista lines 382-407 (animationSpeed 2)).",
+     "kind": "layers",
+     "layers": [
+      {
+       "role": "gfxNumber",
+       "kind": "table",
+       "base": "-0x7",
+       "opposite": true,
+       "facing": true,
+       "formula": "gfxNumber = (facing + 4) mod 8 + -0x7 + field90_0x1b8c * 8",
+       "table": "field90_0x1b8c"
+      },
+      {
+       "role": "imageIDUnk",
+       "kind": "table",
+       "base": "-0x7",
+       "opposite": true,
+       "facing": true,
+       "formula": "imageIDUnk = (facing + 4) mod 8 + -0x7 + field91_0x1bc8 * 8",
+       "table": "field91_0x1bc8"
+      }
+     ],
+     "anim_speed": 2,
+     "source": "UpdateBallista @ 0056ecd0 lines 382-407 (animationSpeed 2)"
+    },
+    {
+     "key": "death",
+     "states": [
+      "US_DEATH_01"
+     ],
+     "head": "Die",
+     "title": "1 layer",
+     "what": "Layer: gfxNumber = (facing + 4) mod 8 + 0x151 (UpdateBallista lines 442-452).",
+     "kind": "layers",
+     "layers": [
+      {
+       "role": "gfxNumber",
+       "kind": "still",
+       "base": "0x151",
+       "opposite": true,
+       "facing": true,
+       "formula": "gfxNumber = (facing + 4) mod 8 + 0x151"
+      }
+     ],
+     "anim_speed": null,
+     "source": "UpdateBallista @ 0056ecd0 lines 442-452"
+    }
+   ]
+  },
+  "UT_S_FBALLISTA": {
+   "gm1": "gm/body_arab_ballista.gm1",
+   "palette": 2,
+   "sprite_id": 197,
+   "unit_type": 77,
+   "anims": [
+    {
+     "key": "stand",
+     "states": [
+      "US_DETERMINE_NEXT_STATEUnk"
+     ],
+     "head": "Stand",
+     "title": "2 layers",
+     "what": "Layers: gfxNumber = (facing + 4) mod 8 + 0x1, imageIDUnk = (facing + 4) mod 8 + 0xa9 (UpdateFireBallista lines 49-63 (also 513-527)).",
+     "kind": "layers",
+     "layers": [
+      {
+       "role": "gfxNumber",
+       "kind": "still",
+       "base": "0x1",
+       "opposite": true,
+       "facing": true,
+       "formula": "gfxNumber = (facing + 4) mod 8 + 0x1"
+      },
+      {
+       "role": "imageIDUnk",
+       "kind": "still",
+       "base": "0xa9",
+       "opposite": true,
+       "facing": true,
+       "formula": "imageIDUnk = (facing + 4) mod 8 + 0xa9"
+      }
+     ],
+     "anim_speed": null,
+     "source": "UpdateFireBallista @ 00577cc0 lines 49-63 (also 513-527)"
+    },
+    {
+     "key": "move",
+     "states": [
+      "US_MOVE_TO_DESTINATION"
+     ],
+     "head": "Move",
+     "title": "2 layers",
+     "what": "Layers: gfxNumber = (facing + 4) mod 8 + 0x151 + step * 8, imageIDUnk = (facing + 4) mod 8 + 0x1d1 + step * 8 (UpdateFireBallista lines 325-335 (walk mode 0x16); updateUnits @ 00579300 lines 725-745: gfxNumber = (facing + 4) mod 8 + 0x151 + (field234 & 3) * 8, imageIDUnk = (facing + 4) mod 8 + 0x1d1 + field234 * 8).",
+     "kind": "layers",
+     "layers": [
+      {
+       "role": "gfxNumber",
+       "kind": "walk",
+       "base": "0x151",
+       "opposite": true,
+       "facing": true,
+       "formula": "gfxNumber = (facing + 4) mod 8 + 0x151 + step * 8",
+       "counter": [
+        0,
+        1,
+        2,
+        3,
+        0,
+        1,
+        2,
+        3,
+        0,
+        1,
+        2,
+        3,
+        0,
+        1,
+        2,
+        3
+       ]
+      },
+      {
+       "role": "imageIDUnk",
+       "kind": "walk",
+       "base": "0x1d1",
+       "opposite": true,
+       "facing": true,
+       "formula": "imageIDUnk = (facing + 4) mod 8 + 0x1d1 + step * 8",
+       "counter": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15
+       ]
+      }
+     ],
+     "anim_speed": null,
+     "source": "UpdateFireBallista @ 00577cc0 lines 325-335 (walk mode 0x16); updateUnits @ 00579300 lines 725-745: gfxNumber = (facing + 4) mod 8 + 0x151 + (field234 & 3) * 8, imageIDUnk = (facing + 4) mod 8 + 0x1d1 + field234 * 8",
+     "walk": true
+    },
+    {
+     "key": "shoot",
+     "states": [
+      "2"
+     ],
+     "head": "Shoot",
+     "title": "2 layers",
+     "what": "Layers: gfxNumber = (facing + 4) mod 8 + -0x7 + field182_0x35dc * 8, imageIDUnk = (facing + 4) mod 8 + 0xa1 + field182_0x35dc * 8 (UpdateFireBallista lines 352-383 (animationSpeed 5; imageIDUnk takes the same table value, animationFrame)).",
+     "kind": "layers",
+     "layers": [
+      {
+       "role": "gfxNumber",
+       "kind": "table",
+       "base": "-0x7",
+       "opposite": true,
+       "facing": true,
+       "formula": "gfxNumber = (facing + 4) mod 8 + -0x7 + field182_0x35dc * 8",
+       "table": "field182_0x35dc"
+      },
+      {
+       "role": "imageIDUnk",
+       "kind": "table",
+       "base": "0xa1",
+       "opposite": true,
+       "facing": true,
+       "formula": "imageIDUnk = (facing + 4) mod 8 + 0xa1 + field182_0x35dc * 8",
+       "table": "field182_0x35dc"
+      }
+     ],
+     "anim_speed": 5,
+     "source": "UpdateFireBallista @ 00577cc0 lines 352-383 (animationSpeed 5; imageIDUnk takes the same table value, animationFrame)"
+    },
+    {
+     "key": "reload",
+     "states": [
+      "US_RELOAD_WEAPONUnk"
+     ],
+     "head": "Reload",
+     "title": "2 layers",
+     "what": "Layers: gfxNumber = (facing + 4) mod 8 + -0x7 + field183_0x3654 * 8, imageIDUnk = (facing + 4) mod 8 + 0xa1 + field183_0x3654 * 8 (UpdateFireBallista lines 387-405 (animationSpeed 2)).",
+     "kind": "layers",
+     "layers": [
+      {
+       "role": "gfxNumber",
+       "kind": "table",
+       "base": "-0x7",
+       "opposite": true,
+       "facing": true,
+       "formula": "gfxNumber = (facing + 4) mod 8 + -0x7 + field183_0x3654 * 8",
+       "table": "field183_0x3654"
+      },
+      {
+       "role": "imageIDUnk",
+       "kind": "table",
+       "base": "0xa1",
+       "opposite": true,
+       "facing": true,
+       "formula": "imageIDUnk = (facing + 4) mod 8 + 0xa1 + field183_0x3654 * 8",
+       "table": "field183_0x3654"
+      }
+     ],
+     "anim_speed": 2,
+     "source": "UpdateFireBallista @ 00577cc0 lines 387-405 (animationSpeed 2)"
+    },
+    {
+     "key": "death",
+     "states": [
+      "US_DEATH_01"
+     ],
+     "head": "Die",
+     "title": "1 layer",
+     "what": "Layer: gfxNumber = facing + 0x251 (UpdateFireBallista lines 472-476).",
+     "kind": "layers",
+     "layers": [
+      {
+       "role": "gfxNumber",
+       "kind": "still",
+       "base": "0x251",
+       "opposite": false,
+       "facing": true,
+       "formula": "gfxNumber = facing + 0x251"
+      }
+     ],
+     "anim_speed": null,
+     "source": "UpdateFireBallista @ 00577cc0 lines 472-476"
+    }
+   ]
   }
  }
 }

@@ -49,7 +49,7 @@ def run_of(values, stop=None):
     return seq
 
 
-def strip(toolkit, gm1, out_png, facing_rows, palette, top_gm1=None, top_rows=None):
+def strip(toolkit, gm1, out_png, facing_rows, palette, top_gm1=None, top_rows=None, more=None):
     cmd = [
         "node",
         os.path.join(HERE, "gm1_frames.js"),
@@ -62,10 +62,36 @@ def strip(toolkit, gm1, out_png, facing_rows, palette, top_gm1=None, top_rows=No
     if top_gm1:
         # a second layer drawn over each cell (the knight's rider, stage H 06.12.2026)
         cmd += [top_gm1, "/".join(",".join(map(str, r)) for r in top_rows)]
+    for g_, rows_ in more or []:
+        # further layers in drawing order (the siege engines' crew layers, batch 4)
+        cmd += [g_, "/".join(",".join(map(str, r)) for r in rows_)]
     res = subprocess.run(cmd, capture_output=True, text=True)
     if res.returncode != 0:
         raise SystemExit("gm1_frames.js failed for %s: %s" % (out_png, res.stderr.strip()))
     return json.loads(res.stdout.strip().splitlines()[-1])
+
+
+def layer_pictures(L, n, tables):
+    """0-based picture numbers of one layer for n steps, row 0 (siege engines, batch 4, 06.12.2026). L: kind still (base), table
+    (base + value * 8, base as the code writes it, e.g. -7), walk (base + counter * 8)."""
+    b = int(L["base"], 16) - 1
+    if L["kind"] == "still":
+        return [b] * n
+    if L["kind"] == "table":
+        vals = run_of(tables[L["table"]])
+        return [b + vals[min(i, len(vals) - 1)] * 8 for i in range(n)]
+    return [b + c * 8 for c in L["counter"][:n]]
+
+
+def layer_steps(lays, tables):
+    """The animation runs as long as its first table (the value the code checks for < 1), else its walk counter, else 1 step."""
+    for L in lays:
+        if L["kind"] == "table":
+            return len(run_of(tables[L["table"]]))
+    for L in lays:
+        if L["kind"] == "walk":
+            return len(L["counter"])
+    return 1
 
 
 def build(worker, w, tables, speeds, game, toolkit, strip_dir):
@@ -78,6 +104,40 @@ def build(worker, w, tables, speeds, game, toolkit, strip_dir):
         row["gm1"] = a.get("gm1", w["gm1"])
         gm1 = os.path.join(game, *row["gm1"].split("/"))
         if a["kind"] == "none":
+            rows.append(row)
+            continue
+        if a["kind"] == "layers":
+            # siege engines (batch 4, 06.12.2026): up to three layers from the unit's own file (setUnitValues @ 0053b8e0 lines
+            # 18-20: gmIDUnk = DAT_SPRITE_ID), drawn over each other (renderUnits @ 004e7810 lines 212-253); each layer turns with
+            # the facing or with the opposite one, (facing + 4) mod 8
+            lays = a["layers"]
+            n = layer_steps(lays, tables)
+            per = [layer_pictures(L, n, tables) for L in lays]
+            by_layer = []
+            for L, pics in zip(lays, per):
+                if L.get("facing", True):
+                    by_layer.append([[p + ((f + 4) % FACINGS if L.get("opposite") else f) for p in pics] for f in range(FACINGS)])
+                else:
+                    by_layer.append([list(pics) for _ in range(FACINGS)])
+            nf = FACINGS if any(L.get("facing", True) for L in lays) else 1
+            if a.get("walk"):
+                ss = a.get("state_speed", 0)
+                tps = speeds[w["unit_type"]] + ss + 1
+                note = ("one picture per move; a move every calculatedMovementSpeed + stateBasedSpeed + moveDelay + 1 ticks (updateUnits "
+                        "@ 00579300 lines 551-555) = %d on plain ground with DAT_UNIT_MOVEMENT_SPEED_ARRAY[%d] = %d and stateBasedSpeed "
+                        "%d; " % (tps, w["unit_type"], speeds[w["unit_type"]], ss) + MOVE_DELAY)
+            elif n > 1:
+                tps = a["anim_speed"] + 1
+                note = "one table step every animationSpeed + 1 = %d ticks (animationSpeed %d)" % (tps, a["anim_speed"])
+            else:
+                tps, note = None, "one still picture per direction"
+            row.update(pictures=per[0], sequences=[list(range(n))], ticks_per_step=tps, ticks_note=note,
+                       formula="; ".join(L["formula"] for L in lays), facings=nf, facing_rows=by_layer[0][:nf],
+                       layers=[{"role": L["role"], "formula": L["formula"], "pictures": p} for L, p in zip(lays, per)])
+            png = os.path.join(strip_dir, re.sub(r"[^a-z0-9]+", "_", worker.lower()), "%s.png" % a["key"])
+            meta = strip(toolkit, gm1, png, by_layer[0][:nf], w["palette"], more=[(gm1, r[:nf]) for r in by_layer[1:]])
+            row.update(strip=os.path.relpath(png, os.path.join("docs", "research")).replace("\\", "/"), cell_w=meta["cell_w"],
+                       cell_h=meta["cell_h"], pictures_in_file=meta["count_in_file"])
             rows.append(row)
             continue
         if a["kind"] == "set":

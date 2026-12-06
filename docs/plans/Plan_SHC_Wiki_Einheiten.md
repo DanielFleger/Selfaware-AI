@@ -130,3 +130,12 @@ Risks: shared walk/death tables (one source for many units); units with several 
   pruefer_2026-12-06_animationen_schub3.md): 2 red (running ticks; ladder tables swapped), 6 yellow, 3 grey - all fixed. Own find:
   own_words key 'Assassine' lost by a broad de.json filter -> build stops when own_words loses a key of the last commit (negative
   run done). 16 stale strips moved to docs/research/unit_frames/_alt_20261206/. Browser: 236 strips load, 0 errors.
+- Batch 4, 06.12.2026 21:33 (this commit): people - Tunnelbauer 12, Leitertraeger 6, Baumeister 19, Moenche 14, Burgherr 13
+  animations, 0 without formula (reader: chains of state tests by states_by_if, pointer form of gfxNumber, window 80, table
+  variable never an end picture, small negative base, shared assignment after a test chain; by hand: the lord's death
+  field18 + 0x2e0, the lord looking around field309, the engineer waiting field196). Siege engines read by hand (SIEGE in
+  unit_frames_spec.py): up to three layers from the unit's own file (setUnitValues @ 0053b8e0 lines 18-20 - the place preview
+  in 004381d0 is the map editor, not the game), worker_frames kind 'layers' + gm1_frames.js any number of layers; Katapult 5,
+  Tribok 4, Mange 5, Sturmbock 4, Tragbarer Schild 3, Balliste 4, Feuerballiste 5 animations, cow throw found (targetingType
+  UIT_THROW_COW). Belagerungsturm: its file does not decode with the AI-Toolkit reader (noise with all 10 palettes and without)
+  -> formulas as text, no strips. 27 units, 334 animations on the page, browser: all load. Checker for batch 4: next.

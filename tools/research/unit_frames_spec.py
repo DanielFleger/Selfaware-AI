@@ -27,7 +27,11 @@ UPDATE = {22: "UpdateCrusaderArcher", 23: "UpdateCrossbowman", 24: "UpdateSpearm
           27: "UpdateSwordsman", 28: "UpdateKnight",
           # batch 3 (06.12.2026): the Arabian fighters; the fire ballista (77, UpdateFireBallista) has no state switch - batch 4
           70: "UpdateArabianArcher", 71: "UpdateSlave", 72: "UpdateSlinger", 73: "UpdateAssassin", 74: "UpdateHorseArcher",
-          75: "UpdateArabianSwordsman", 76: "UpdateFireThrower"}  # source: function names in the engine-knowledge export
+          75: "UpdateArabianSwordsman", 76: "UpdateFireThrower",
+          # batch 4 (06.12.2026): the remaining people, then the siege engines
+          5: "UpdateTunneler", 29: "UpdateLadderman", 30: "UpdateEngineer", 37: "UpdateMonk", 55: "UpdateLord", 60: "UpdateShield",
+          39: "UpdateCatapult", 40: "UpdateTrebuchet", 41: "UpdateMangonel", 58: "UpdateSiegeTower", 59: "UpdateBatteringRam",
+          61: "UpdateBallista", 77: "UpdateFireBallista"}  # source: function names in the engine-knowledge export
 
 
 def gm_file(exe, sprite_id):
@@ -59,6 +63,27 @@ def states(code, with_shared=False):
     return out if with_shared else [o[:3] for o in out]
 
 
+def states_by_if(code):
+    """For Update functions without a state switch (tunneler, lord, siege engines; batch 4, 06.12.2026): the code is a chain of
+    'if (UVarN == US_...)' on a variable that holds state.generic. Each such test starts a block that runs to the next one - so a
+    table read gets the state of the nearest test above it. Tests with '!=' start no block (their else part stays with the block
+    before - checked by eye per strip). Same tuple form as states(code, with_shared=True)."""
+    svars = set(re.findall(r"(UVar\d+) = [^;=]*state\.generic;", code))
+    test = re.compile(r"\b(%s|state\.generic) == (US_[A-Za-z0-9_|]+|0x[0-9a-f]+)\b" % "|".join(sorted(svars) or ["UVar_none"]))
+    out, cur, start, buf = [], None, 0, []
+    for i, l in enumerate(code.splitlines()):
+        m = test.search(l)
+        if m:
+            if cur:
+                out.append((cur, start, "\n".join(buf), []))
+            cur, start, buf = m.group(2), i + 1, []
+        elif cur:
+            buf.append(l)
+    if cur:
+        out.append((cur, start, "\n".join(buf), []))
+    return out
+
+
 def joined(block):
     """The decompiler wraps long lines; join a line with the next when the statement goes on (no ';', '{' or '}' at its end)."""
     out, cur, start = [], "", None
@@ -78,7 +103,8 @@ def joined(block):
 TABLE_READ = re.compile(r"(\w+) = (?:\(int\)\(char\))?DAT_UnitPropertiesDefinedData\.(?:\w+\.)*?(\w+)\s*\[")
 # the picture can go to gfxNumber (the body) or to imageIDUnk (a second layer from another file, e.g. the knight's rider -
 # renderUnits @ 004e7810 lines 215-234 draws it when graphicSize > 1); the formula may first go into a variable
-GFX = re.compile(r"(gfxNumber|imageIDUnk) = (.*?);")
+# also the pointer form "*(int *)((int)&DAT_UnitsState.units[0].gfxNumber + iVar16) = iVar15 + 0x188;" (UpdateEngineer line 280)
+GFX = re.compile(r"(gfxNumber|imageIDUnk)(?: \+ iVar\d+\))? = (.*?);")
 VIA = re.compile(r"(iVar\d+) = ([^;=]*facingDirectionMapOrientationCorrected[^;]*\* 8|iVar\d+ \+ (?:0x[0-9a-f]+|\d+));")
 
 
@@ -109,7 +135,9 @@ def anims_of(block, first_line, layered=False, whole=None):
         # the opposite direction: "iVarS = iVarF + 4; if (7 < iVarS) iVarS = iVarF - 4; gfx = iVarS + base + frame * 8" (DEATH_02 of
         # archer, spearman, maceman, checker 06.12.2026) - the sheet row is (facing + 4) mod 8
         shift_vars = set(re.findall(r"(iVar\d+) = (?:%s) \+ 4;" % "|".join(sorted(facing_vars)), block)) if facing_vars else set()
-        for k2 in range(k + 1, min(len(stmts), k + 40)):
+        # one-layer units look further: a chain of ten alternative reads ends in one shared formula 80 statements on (the
+        # engineer's standing tables, UpdateEngineer lines 200-281)
+        for k2 in range(k + 1, min(len(stmts), k + (40 if layered else 80))):
             st2, stop_after = stmts[k2][1], False
             if layered and TABLE_READ.search(st2):
                 # two-layer units: the next table read starts the next animation (else variants share a formula). But the two
@@ -161,8 +189,11 @@ def anims_of(block, first_line, layered=False, whole=None):
                                 st2 = "%s = %s;" % (gj.group(1), ej)
                             break
             g0 = GFX.search(st2)
+            # an end picture is "facingVar + const"; the table's own variable + const is the frame formula, even when the same
+            # variable carries the facing elsewhere in the block (UpdateEngineer line 708 vs. 729, batch 4)
             if g0 and "* 8" not in g0.group(2) and re.fullmatch(r"\s*(iVar\d+) \+ (0x[0-9a-f]+|\d+)\s*", g0.group(2)) and \
-                    re.match(r"\s*(iVar\d+)", g0.group(2)).group(1) in facing_vars:
+                    re.match(r"\s*(iVar\d+)", g0.group(2)).group(1) in facing_vars and \
+                    re.match(r"\s*(iVar\d+)", g0.group(2)).group(1) != var:
                 end = end or re.search(r"0x[0-9a-f]+|\d+$", g0.group(2).strip()).group(0)
                 continue
             g = GFX.search(st2)
@@ -180,6 +211,10 @@ def anims_of(block, first_line, layered=False, whole=None):
             const = [c if c.startswith("0x") else hex(int(c)) for c in const]
             if const and re.search(r"\+ -8\b", expr):
                 const[0] = hex(int(const[0], 16) - 8)  # "base + -8 + frame * 8": the picture of frame 1 is base
+            neg = re.search(r"\+ -(\d+) \+", expr)
+            if not const and neg and "* 8" in expr and len(set(re.findall(r"iVar\d+", expr)) - facing_vars) <= 1:
+                # a small negative base with no other variable: "facing + -7 + frame * 8" (UpdateLord line 411)
+                const = [hex(-int(neg.group(1)))]
             if "* 8" in expr and const:
                 found[layer] = (const[0], "facingDirection" in expr or any(fv in expr for fv in facing_vars), 8)
                 if any(re.search(r"\b%s\b" % sv, expr) for sv in shift_vars):
@@ -193,6 +228,19 @@ def anims_of(block, first_line, layered=False, whole=None):
                 end = const[0]
             if len(found) == 2 or stop_after:
                 break
+        if not found and pending and whole:
+            # a chain of state tests ends each branch with "iVar = iVar + base;" and assigns the picture once after the whole chain
+            # (UpdateTunneler lines 541-560, batch 4): look after the block in the whole function
+            after = "\n".join(whole.splitlines()[first_line + block.count("\n"):])
+            for _, st3 in joined(after)[:150]:  # the tunneler's shared assignment stands 74 lines on (line 628)
+                gp = GFX.search(st3)
+                if gp and gp.group(2).strip() in pending:
+                    e3 = pending[gp.group(2).strip()]
+                    c3 = re.findall(r"0x[0-9a-f]+|\b\d{3,}\b", e3)
+                    if c3:
+                        found["body" if gp.group(1) == "gfxNumber" else "top"] = (
+                            c3[0] if c3[0].startswith("0x") else hex(int(c3[0])), "* 8" in e3, 8 if "* 8" in e3 else 1)
+                    break
         if not found:
             found["body"] = (None, None, None)
         for layer, (base, facing, step) in found.items():
@@ -323,6 +371,28 @@ RUN_WHEN = {
          "Rennt beim Bewegen (Zustände 2, US_MOVE_TO_DESTINATION, US_APPEAR|US_IDLEUnk), wenn moveInstructionSpeedDelayTracker und "
          "movementRunUpTime 0 sind, isRallyingUnk seines tribe 0 ist und isMatchingSpeed aus ist; sonst läuft er "
          "(UpdateSlinger Zeilen 97-121)."),
+    5: ("Runs in state US_LOOK_AROUNDUnk (on the way to its dig site; afterwards US_STAND_UPUnk) when movementRunUpTime is 0, "
+        "with stateBasedSpeed 1; otherwise it walks (UpdateTunneler lines 141-159).",
+        "Rennt im Zustand US_LOOK_AROUNDUnk (auf dem Weg zur Grabstelle; danach US_STAND_UPUnk), wenn movementRunUpTime 0 ist, "
+        "mit stateBasedSpeed 1; sonst läuft er (UpdateTunneler Zeilen 141-159)."),
+    30: ("Runs in state US_STAND_UPUnk|US_IDLEUnk when it carries nothing (resourceToDeposit 0, UpdateEngineer lines 622-628), and "
+         "always in US_STAND_UPUnk|US_RELOAD_WEAPONUnk on the way to a building (lines 805-830); both with stateBasedSpeed 1 (line "
+         "830 writes the field at manningEngineerRef - 0x56, which is stateBasedSpeed by the Unit offsets in types.json).",
+         "Rennt im Zustand US_STAND_UPUnk|US_IDLEUnk, wenn er nichts trägt (resourceToDeposit 0, UpdateEngineer Zeilen 622-628), und "
+         "immer in US_STAND_UPUnk|US_RELOAD_WEAPONUnk auf dem Weg zu einem Gebäude (Zeilen 805-830); beides mit stateBasedSpeed 1 "
+         "(Zeile 830 schreibt das Feld bei manningEngineerRef - 0x56, laut den Unit-Versätzen in types.json stateBasedSpeed)."),
+    37: ("Runs in US_MOVE_TO_DESTINATION only with a target unit (movementType_OR_targetUnitID not 0) and when "
+         "moveInstructionSpeedDelayTracker and movementRunUpTime are 0, with stateBasedSpeed 1 (UpdateMonk lines 148-163).",
+         "Rennt in US_MOVE_TO_DESTINATION nur mit einer Zieleinheit (movementType_OR_targetUnitID nicht 0) und wenn "
+         "moveInstructionSpeedDelayTracker und movementRunUpTime 0 sind, mit stateBasedSpeed 1 (UpdateMonk Zeilen 148-163)."),
+    55: ("Shows the running pictures on the way in US_IDLEUnk: offset 0x81 - local_10 (UpdateLord line 108) with movementSpeed 2 "
+         "(line 110 writes the field at manningEngineerRef + 0x38, movementSpeed by the Unit offsets in types.json) and "
+         "stateBasedSpeed 0 (line 51). A lord with unknownLordTypeBasedMissionSpecificValue_01 = 1 gets picture file 0xcd and "
+         "local_10 = 0x80 - he walks (lines 60-63).",
+         "Zeigt auf dem Weg in US_IDLEUnk die Rennbilder: Versatz 0x81 - local_10 (UpdateLord Zeile 108) mit movementSpeed 2 "
+         "(Zeile 110 schreibt das Feld bei manningEngineerRef + 0x38, laut den Unit-Versätzen in types.json movementSpeed) und "
+         "stateBasedSpeed 0 (Zeile 51). Ein Burgherr mit unknownLordTypeBasedMissionSpecificValue_01 = 1 bekommt die Bilddatei "
+         "0xcd und local_10 = 0x80 - er läuft (Zeilen 60-63)."),
     73: ("Shows the running pictures in US_MOVE_TO_DESTINATION when moveInstructionSpeedDelayTracker is 0 and an enemy is closer "
          "than 0xc1 micro steps (closestEnemyMicroDistance) - but with stateBasedSpeed 0, so not faster (UpdateAssassin lines "
          "120-140).",
@@ -411,6 +481,191 @@ OPPOSITE = ("Takes the picture of the opposite direction, (facing + 4) mod 8 (%s
             "accordingly - direction d shows what a unit facing d shows.",
             "Nimmt das Bild der Gegenrichtung, (Richtung + 4) mod 8 (%s, Formel ab Zeile %d); die Zeilen des Streifens sind "
             "entsprechend gedreht - Richtung d zeigt, was eine Einheit mit Richtung d zeigt.")
+# batch 4 (06.12.2026): animations the reader cannot place by itself, read by hand
+LORD_DEATH_WHAT = (
+    "The lord's death: picture = frame + 0x2e0, one direction (facingDirection 0; UpdateLord @ 0056c560 lines 892-906, label "
+    "LAB_0056dccf, which the death branches jump to); a lord with unknownLordTypeBasedMissionSpecificValue_01 = 1 takes frame + "
+    "0x260 (local_10 = 0x80, lines 60-63). At step 0x10 the game plays general_warning1.wav for the lord's own player (lines "
+    "907-911).",
+    "Das Sterben des Burgherrn: Bild = Einzelbild + 0x2e0, eine Richtung (facingDirection 0; UpdateLord @ 0056c560 Zeilen 892-906, "
+    "Sprungmarke LAB_0056dccf, zu der die Todeszweige springen); ein Burgherr mit unknownLordTypeBasedMissionSpecificValue_01 = 1 "
+    "nimmt Einzelbild + 0x260 (local_10 = 0x80, Zeilen 60-63). Bei Schritt 0x10 spielt das Spiel general_warning1.wav für den "
+    "eigenen Spieler des Burgherrn (Zeilen 907-911).")
+HAND_ANIMS = {55: [{"key": "death_lord_field18_0xb84", "states": ["death"], "head": "Die", "title": "table field18_0xb84",
+                    "what": LORD_DEATH_WHAT[0], "kind": "table", "gfx_base": "0x2e0", "table": "field18_0xb84", "anim_speed": 2,
+                    "facing": False, "step": 1, "source": "UpdateLord @ 0056c560 lines 892-906 (animationSpeed 2, line 894)"}]}
+# table reads the hand texts cover - out of the reader's "formula not found" list (unit type, table)
+COVERED = {(55, "field18_0xb84"), (30, "field196_0x3940"), (55, "field309_0x5fa0")}
+HAND_NOTES = {55: (
+    "Looking around (table field309_0x5fa0, UpdateLord lines 513-554): the frame value picks a neighbouring direction of the "
+    "standing picture - picture = facing + 0xa9 + shift, shift 0 / +1 / +2 / -1 / -2 for the values 1 to 5 (lines 536-550); "
+    "no strip.",
+    "Umsehen (Tabelle field309_0x5fa0, UpdateLord Zeilen 513-554): der Tabellenwert wählt eine Nachbarrichtung des Stehbildes - "
+    "Bild = Richtung + 0xa9 + Verschiebung, Verschiebung 0 / +1 / +2 / -1 / -2 für die Werte 1 bis 5 (Zeilen 536-550); kein "
+    "Streifen."),
+              30: (
+    "Waiting at a building (table field196_0x3940, UpdateEngineer lines 712-736): the table sets only the duration, the picture "
+    "stays one per direction - facing + 0x2a5, carrying something facing + 0x1f5; no strip.",
+    "Warten an einem Gebäude (Tabelle field196_0x3940, UpdateEngineer Zeilen 712-736): die Tabelle bestimmt nur die Dauer, das "
+    "Bild bleibt eines je Richtung - Richtung + 0x2a5, mit Last Richtung + 0x1f5; kein Streifen.")}
+# siege engines (batch 4, 06.12.2026), read by hand: they read their tables inline per layer ("facing - 7 + table[c] * 8"), which
+# the reader does not follow. All layers come from the unit's own file (setUnitValues @ 0053b8e0 lines 18-20: gmIDUnk =
+# DAT_SPRITE_ID); renderUnits @ 004e7810 lines 212-253 draws gfxNumber, then imageIDUnk, then imageID2. "o" = the layer turns with
+# (facing + 4) mod 8 (the code's "facing + 4U & 7"). Layer: (field, kind, base, table or counter, opposite)
+_C16 = list(range(16))  # source: updateUnits @ 00579300 lines 573-577 - field234 0..15
+_C8 = list(range(8))  # source: updateUnits lines 583-587, 709-712 - (field231 0, 2 .. 14) / 2 = 0..7
+SIEGE = {
+    39: [("stand", "Stand", "US_STAND_UPUnk", "lines 404-411 (also 48-54)", None,
+          [("gfxNumber", "still", "0x1", None, False), ("imageIDUnk", "still", "0xe1", None, False)]),
+         ("move", "Move", "US_MOVE_TO_DESTINATION", ("lines 302-320 (walk mode 0x15, offset 0x1c1, stateBasedSpeed 1 unless isMatchingSpeed); updateUnits @ 00579300 lines "
+           "714-724, 741-744", "Zeilen 302-320 (Gangart 0x15, Versatz 0x1c1, stateBasedSpeed 1 außer bei isMatchingSpeed); "
+           "updateUnits @ 00579300 Zeilen 714-724, 741-744"), "walk",
+          [("gfxNumber", "walk", "0x1c1", _C16, False), ("imageIDUnk", "walk", "0x241", _C16, False)]),
+         ("shoot", "Shoot", "2", "lines 443-471 (animationSpeed 5)", 5,
+          [("gfxNumber", "table", "-0x7", "field73_0x1784", False), ("imageIDUnk", "table", "-0x7", "field74_0x17ac", False)]),
+         ("cow", "Throw a cow", "2", "lines 542-563 (targetingType UIT_THROW_COW, line 544; animationSpeed 2)", 2,
+          [("gfxNumber", "table", "-0x7", "field75_0x17d4", False), ("imageIDUnk", "table", "-0x7", "field76_0x17fc", False)]),
+         ("death", "Die", "US_DEATH_01", "lines 478-483", None, [("gfxNumber", "still", "0x2c1", None, False)])],
+    40: [("stand", "Stand", "US_STAND_UPUnk", ("lines 322-343 (also 47-67, and 434-454 while it moves)", "Zeilen 322-343 (auch 47-67, und 434-454 während es sich bewegt)"), None,
+          [("gfxNumber", "still", "0x1", None, True), ("imageIDUnk", "still", "0x9", None, True),
+           ("imageID2", "still", "0x121", None, True)]),
+         ("shoot", "Shoot", "2", "lines 375-427 (animationSpeed 5)", 5,
+          [("gfxNumber", "table", "-0x7", "field78_0x183c", True), ("imageIDUnk", "table", "-0x7", "field79_0x18a0", True),
+           ("imageID2", "table", "-0x7", "field80_0x1904", True)]),
+         ("cow", "Throw a cow", "2", "lines 523-555 (targetingType UIT_THROW_COW, line 525; animationSpeed 2)", 2,
+          [("gfxNumber", "table", "-0x7", "field81_0x196c", True), ("imageIDUnk", "table", "-0x7", "field82_0x19a8", True),
+           ("imageID2", "table", "-0x7", "field83_0x19e4", True)]),
+         ("death", "Die", "US_DEATH_01", "lines 458-464", None, [("gfxNumber", "still", "0x239", None, False)])],
+    41: [("stand", "Stand", "US_STAND_UPUnk", ("lines 307-313 (also 46-51, and 473-478 while it moves)", "Zeilen 307-313 (auch 46-51, und 473-478 während es sich bewegt)"), None,
+          [("gfxNumber", "still", "0x1", None, False), ("imageIDUnk", "still", "0xf1", None, False)]),
+         ("look", "Look around", "US_LOOK_AROUNDUnk", "lines 275-290", None,
+          [("gfxNumber", "still", "0x1", None, True), ("imageIDUnk", "still", "0x9", None, True)]),
+         ("shoot", "Shoot", "2", "lines 347-364 (animationSpeed 5)", 5,
+          [("gfxNumber", "table", "-0x7", "field84_0x1a24", False), ("imageIDUnk", "table", "-0x7", "field85_0x1a60", False)]),
+         ("reload", "Reload", "US_RELOAD_WEAPONUnk", "lines 374-390 (animationSpeed 2)", 2,
+          [("gfxNumber", "table", "-0x7", "field86_0x1a9c", False), ("imageIDUnk", "table", "-0x7", "field87_0x1ad8", False)]),
+         ("death", "Die", "US_DEATH_01", "lines 427-433", None, [("gfxNumber", "still", "0x1e1", None, False)])],
+    58: [("stand_body", "Stand", "US_DETERMINE_NEXT_STATEUnk", ("lines 56-91: facings 0, 6, 7 gfxNumber, else imageID2 (drawn 0x47 lower) - layer shown alone, the order and offsets "
+           "of the layers change with the facing", "Zeilen 56-91: Richtungen 0, 6, 7 gfxNumber, sonst imageID2 (0x47 tiefer "
+           "gezeichnet) - Schicht einzeln gezeigt, Reihenfolge und Versatz der Schichten wechseln mit der Richtung"), None,
+          [("gfxNumber / imageID2", "still", "0x49", None, True)]),
+         ("stand_parts", "Stand", "US_DETERMINE_NEXT_STATEUnk", ("lines 56-91: the two other layers, facing + 1 and facing + 9 - shown alone", "Zeilen 56-91: die beiden anderen "
+           "Schichten, Richtung + 1 und Richtung + 9 - einzeln gezeigt"), None, [("imageIDUnk / gfxNumber", "still", "0x1", None, False)]),
+         ("move", "Move", "US_MOVE_TO_DESTINATION", ("lines 325-366 (walk mode 99 for facings 0, 6, 7 -> imageID2, else 0x13 -> imageIDUnk; offset 9); updateUnits @ "
+           "00579300 lines 698-713, 754-761: facing + 9 + (field231 / 2) * 8 - this layer alone", "Zeilen 325-366 (Gangart 99 "
+           "für die Richtungen 0, 6, 7 -> imageID2, sonst 0x13 -> imageIDUnk; Versatz 9); updateUnits @ 00579300 Zeilen 698-713, "
+           "754-761: Richtung + 9 + (field231 / 2) * 8 - nur diese Schicht"), "walk", [("imageIDUnk / imageID2", "walk", "0x9", _C8, False)]),
+         ("death", "Die", "US_DEATH_01", ("lines 649-655: picture 0x55, no direction", "Zeilen 649-655: Bild 0x55, ohne Richtung"), None,
+          [("gfxNumber", "still", "0x55", None, False)])],
+    59: [("stand", "Stand", "US_DETERMINE_NEXT_STATEUnk", "lines 53-61 (also 68-75)", None,
+          [("gfxNumber", "still", "0x1", None, False), ("imageIDUnk", "still", "0x91", None, False)]),
+         ("move", "Move", "US_MOVE_TO_DESTINATION", ("lines 260-265 (walk mode 0x14, offset 0x91; gfxNumber stays facing + 1); updateUnits @ 00579300 lines 704-713: "
+           "imageIDUnk = facing + 0x91 + (field231 / 2) * 8", "Zeilen 260-265 (Gangart 0x14, Versatz 0x91; gfxNumber bleibt "
+           "Richtung + 1); updateUnits @ 00579300 Zeilen 704-713: imageIDUnk = Richtung + 0x91 + (field231 / 2) * 8"), "walk",
+          [("gfxNumber", "still", "0x1", None, False), ("imageIDUnk", "walk", "0x91", _C8, False)]),
+         ("ram", "Ram", "US_MELEE_ATTACK_WALL", ("lines 279-316 (animationSpeed 3; at step 2 the swing sound FX_RAM_SWING)", "Zeilen 279-316 (animationSpeed 3; bei "
+           "Schritt 2 das Schwunggeräusch FX_RAM_SWING)"), 3,
+          [("gfxNumber", "still", "0x1", None, False), ("imageIDUnk", "still", "0x9", None, False),
+           ("imageID2", "table", "0x9", "field416_0x83a8", False)]),
+         ("death", "Die", "US_DEATH_01", ("lines 384-389: picture 0xd1, no direction", "Zeilen 384-389: Bild 0xd1, ohne Richtung"), None,
+          [("gfxNumber", "still", "0xd1", None, False)])],
+    60: [("stand", "Stand", "US_DETERMINE_NEXT_STATEUnk", "lines 44-47", None, [("gfxNumber", "still", "0x9", None, False)]),
+         ("move", "Move", "US_MOVE_TO_DESTINATION", ("lines 217-230 (walk mode 0x10, offset 9); updateUnits @ 00579300 lines 652-658", "Zeilen 217-230 (Gangart 0x10, "
+           "Versatz 9); updateUnits @ 00579300 Zeilen 652-658"), "walk", [("gfxNumber", "walk", "0x9", _C16, False)]),
+         ("death", "Die", "US_DEATH_01", ("lines 252-255: picture 0x89, no direction", "Zeilen 252-255: Bild 0x89, ohne Richtung"), None,
+          [("gfxNumber", "still", "0x89", None, False)])],
+    61: [("stand", "Stand", "US_STAND_UPUnk", ("lines 298-313 (also 46-60, 267-281); while it moves only gfxNumber = facing + 1 (lines 492-495)", "Zeilen 298-313 "
+           "(auch 46-60, 267-281); während es sich bewegt nur gfxNumber = Richtung + 1 (Zeilen 492-495)"), None,
+          [("gfxNumber", "still", "0x1", None, True), ("imageIDUnk", "still", "0xa9", None, True)]),
+         ("shoot", "Shoot", "2", "lines 346-372 (animationSpeed 8)", 8,
+          [("gfxNumber", "table", "-0x7", "field88_0x1b14", True), ("imageIDUnk", "table", "-0x7", "field89_0x1b50", True)]),
+         ("reload", "Reload", "US_RELOAD_WEAPONUnk", "lines 382-407 (animationSpeed 2)", 2,
+          [("gfxNumber", "table", "-0x7", "field90_0x1b8c", True), ("imageIDUnk", "table", "-0x7", "field91_0x1bc8", True)]),
+         ("death", "Die", "US_DEATH_01", "lines 442-452", None, [("gfxNumber", "still", "0x151", None, True)])],
+    77: [("stand", "Stand", "US_DETERMINE_NEXT_STATEUnk", "lines 49-63 (also 513-527)", None,
+          [("gfxNumber", "still", "0x1", None, True), ("imageIDUnk", "still", "0xa9", None, True)]),
+         ("move", "Move", "US_MOVE_TO_DESTINATION", ("lines 325-335 (walk mode 0x16); updateUnits @ 00579300 lines 725-745: gfxNumber = (facing + 4) mod 8 + 0x151 + "
+           "(field234 & 3) * 8, imageIDUnk = (facing + 4) mod 8 + 0x1d1 + field234 * 8", "Zeilen 325-335 (Gangart 0x16); "
+           "updateUnits @ 00579300 Zeilen 725-745: gfxNumber = (Richtung + 4) mod 8 + 0x151 + (field234 & 3) * 8, imageIDUnk = "
+           "(Richtung + 4) mod 8 + 0x1d1 + field234 * 8"),
+          "walk", [("gfxNumber", "walk", "0x151", [c & 3 for c in _C16], True), ("imageIDUnk", "walk", "0x1d1", _C16, True)]),
+         ("shoot", "Shoot", "2", ("lines 352-383 (animationSpeed 5; imageIDUnk takes the same table value, animationFrame)", "Zeilen 352-383 "
+           "(animationSpeed 5; imageIDUnk nimmt denselben Tabellenwert, animationFrame)"), 5,
+          [("gfxNumber", "table", "-0x7", "field182_0x35dc", True), ("imageIDUnk", "table", "0xa1", "field182_0x35dc", True)]),
+         ("reload", "Reload", "US_RELOAD_WEAPONUnk", "lines 387-405 (animationSpeed 2)", 2,
+          [("gfxNumber", "table", "-0x7", "field183_0x3654", True), ("imageIDUnk", "table", "0xa1", "field183_0x3654", True)]),
+         ("death", "Die", "US_DEATH_01", "lines 472-476", None, [("gfxNumber", "still", "0x251", None, False)])],
+}
+SIEGE_HEADS = {"Move": "Bewegen", "Throw a cow": "Kuh werfen", "Ram": "Rammen"}
+# the siege tower's picture file does not decode with the AI-Toolkit GM1 reader: colour noise with each of its 10 palettes and
+# without a palette (89 pictures of 250 x 250, header type 2; tried 06.12.2026) - formulas as text, no strips
+TOWER_NOTE = (
+    "No strips: gm/body_siege_tower.gm1 does not decode with the AI-Toolkit GM1 reader (colour noise with each of its 10 palettes "
+    "and without one, tried 06.12.2026). The formulas (UpdateSiegeTower @ 00544750): standing, facings 0, 6, 7 - gfxNumber = "
+    "(facing + 4) mod 8 + 0x49, imageIDUnk = facing + 1, imageID2 = facing + 9 drawn 0x47 lower; other facings - gfxNumber = "
+    "facing + 1, imageIDUnk = facing + 9 drawn 0x47 lower, imageID2 = (facing + 4) mod 8 + 0x49 (lines 56-91); moving: the layer "
+    "facing + 9 + (field231 / 2) * 8 steps through 8 pictures (walk mode 99 or 0x13, lines 325-366; updateUnits @ 00579300 lines "
+    "698-713, 754-761); dead: picture 0x55 (lines 649-655).",
+    "Keine Streifen: gm/body_siege_tower.gm1 lässt sich mit dem GM1-Leser des AI-Toolkit nicht entschlüsseln (Farbrauschen mit "
+    "jeder ihrer 10 Paletten und ohne Palette, probiert 06.12.2026). Die Formeln (UpdateSiegeTower @ 00544750): stehend, "
+    "Richtungen 0, 6, 7 - gfxNumber = (Richtung + 4) mod 8 + 0x49, imageIDUnk = Richtung + 1, imageID2 = Richtung + 9, 0x47 "
+    "tiefer gezeichnet; andere Richtungen - gfxNumber = Richtung + 1, imageIDUnk = Richtung + 9, 0x47 tiefer gezeichnet, "
+    "imageID2 = (Richtung + 4) mod 8 + 0x49 (Zeilen 56-91); beim Bewegen läuft die Schicht Richtung + 9 + (field231 / 2) * 8 "
+    "durch 8 Bilder (Gangart 99 oder 0x13, Zeilen 325-366; updateUnits @ 00579300 Zeilen 698-713, 754-761); zerstört: Bild "
+    "0x55 (Zeilen 649-655).")
+SIEGE_NOTE = ("Read by hand from %s: the siege engines read their tables inline per layer (\"facing - 7 + table[c] * 8\"), which "
+              "the reader does not follow. Up to three layers from the unit's own file (setUnitValues @ 0053b8e0 lines 18-20), drawn "
+              "in the order gfxNumber, imageIDUnk, imageID2 (renderUnits @ 004e7810 lines 212-253); the strips lay them over each "
+              "other. Which layer shows what (engine, crew): see the strips.",
+              "Von Hand gelesen aus %s: die Belagerungsgeräte lesen ihre Tabellen je Schicht direkt in der Formel (\"Richtung - 7 + "
+              "Tabelle[c] * 8\"), dem folgt der Leser nicht. Bis zu drei Schichten aus der eigenen Datei der Einheit (setUnitValues "
+              "@ 0053b8e0 Zeilen 18-20), gezeichnet in der Reihenfolge gfxNumber, imageIDUnk, imageID2 (renderUnits @ 004e7810 "
+              "Zeilen 212-253); die Streifen legen sie übereinander. Welche Schicht was zeigt (Gerät, Mannschaft): siehe die Streifen.")
+
+
+def siege_anims(t, fn, de_lines):
+    """The hand-read animations of one siege engine as worker_frames "layers" (batch 4, 06.12.2026)."""
+    out = []
+    for key, head, state, lines, speed, lays in SIEGE[t]:
+        de_lines[head] = SIEGE_HEADS.get(head, dict(Stand="Stehen", Shoot="Schießen", Reload="Nachladen", Die="Sterben")
+                                         .get(head, head))
+        layers, en_f, de_f = [], [], []
+        for field, kind, base, tc, opp in lays:
+            fac_en = "(facing + 4) mod 8" if opp else "facing"
+            fac_de = "(Richtung + 4) mod 8" if opp else "Richtung"
+            nofac = base in ("0x55", "0xd1", "0x89")  # the dead tower, ram and shield: one picture, no direction (code: no facing)
+            if kind == "still":
+                expr = base if nofac else "%s + %s" % (fac_en, base)
+                expr_de = base if nofac else "%s + %s" % (fac_de, base)
+            elif kind == "table":
+                expr, expr_de = "%s + %s + %s * 8" % (fac_en, base, tc), "%s + %s + %s * 8" % (fac_de, base, tc)
+            else:
+                expr, expr_de = "%s + %s + step * 8" % (fac_en, base), "%s + %s + Schritt * 8" % (fac_de, base)
+            en_f.append("%s = %s" % (field, expr))
+            de_f.append("%s = %s" % (field, expr_de))
+            L = {"role": field, "kind": kind, "base": base, "opposite": opp, "facing": not nofac, "formula": "%s = %s" % (field, expr)}
+            if kind == "table":
+                L["table"] = tc
+            elif kind == "walk":
+                L["counter"] = tc
+            layers.append(L)
+        # the line note: plain code references (translated word by word) or an (EN, DE) pair where it explains
+        l_en, l_de = lines if isinstance(lines, tuple) else (
+            lines, lines.replace("lines", "Zeilen").replace("line", "Zeile").replace("also", "auch"))
+        lines = l_en
+        what = ("%s: %s (%s %s)." % ("Layers" if len(lays) > 1 else "Layer", ", ".join(en_f), fn.split(" @")[0], l_en),
+                "%s: %s (%s %s)." % ("Schichten" if len(lays) > 1 else "Schicht", ", ".join(de_f), fn.split(" @")[0], l_de))
+        de_lines[what[0]] = what[1]
+        title = ("%d layers" % len(lays)) if len(lays) > 1 else "1 layer"
+        de_lines[title] = ("%d Schichten" % len(lays)) if len(lays) > 1 else "1 Schicht"
+        an = {"key": key, "states": [state], "head": head, "title": title, "what": what[0], "kind": "layers", "layers": layers,
+              "anim_speed": speed if isinstance(speed, int) else None, "source": "%s %s" % (fn, lines)}
+        if speed == "walk":
+            an["walk"] = True
+        out.append(an)
+    return out
+
+
 # a state that sets only the rider (imageIDUnk) and no horse picture
 RIDER_ONLY = ("Only the rider moves: this state sets no horse picture (gfxNumber), so the horse keeps the picture it had before "
               "(%s line %d).",
@@ -486,9 +741,28 @@ def main(exe_path, fdir, types):
         sid = by_type[t]["values"]["DAT_SPRITE_ID"]
         entry = {"unit_type": t, "code_name": by_type[t]["code_name"], "sprite_id": sid, "gm1": gm_file(exe, sid),
                  "function": "%s @ %s" % (fn, addr), "states": []}
+        if t in SIEGE:
+            # siege engines: read by hand (SIEGE), the reader's guesses would be wrong (it took table offsets for picture bases)
+            entry["top_gm1"] = None
+            entry["state_form"] = "if chain"
+            entry["read_by_hand"] = True
+            entry["hand_note"] = [SIEGE_NOTE[0] % entry["function"], SIEGE_NOTE[1] % entry["function"]]
+            sa = siege_anims(t, entry["function"], de_lines)
+            if t == 58:
+                entry["hand_note"] = [entry["hand_note"][0] + " " + TOWER_NOTE[0], entry["hand_note"][1] + " " + TOWER_NOTE[1]]
+                sa = []
+            out["units"][str(t)] = entry
+            spec[entry["code_name"]] = {"gm1": entry["gm1"], "palette": 2, "sprite_id": sid, "unit_type": t, "anims": sa}
+            print(t, entry["gm1"], "siege engine, read by hand:", len(spec[entry["code_name"]]["anims"]), "animations")
+            continue
         layered = bool(re.search("gmIDUnk = ", code))
-        for label, line, block, shared in states(code, with_shared=True):
-            a = anims_of(block, line, layered, code)
+        # the state blocks: a switch (most units) or a chain of state tests (batch 4: tunneler, lord, siege engines)
+        sts = states(code, with_shared=True)
+        if len(sts) < 3:
+            sts = states_by_if(code)
+        entry["state_form"] = "switch" if len(states(code)) >= 3 else "if chain"
+        for label, line, block, shared in sts:
+            a = [x for x in anims_of(block, line, layered, code) if (t, x["table"]) not in COVERED]
             if (t, label) == PIKE_MELEE_BASES[:2]:
                 # one animation per table and height base (the base variable has three values)
                 a = [x for x in a if x["gfx_base"]] + [dict(x, gfx_base=hex(int(b, 16) - 8), facing=True, step=8, base_var=b)
@@ -579,7 +853,7 @@ def main(exe_path, fdir, types):
         walk_lines = [code[:m.start()].count("\n") + 1 for m in re.finditer(r"animationSheetFrameOffset = 1;", code)]
         # the walk mode the move state sets: 0x10 (field234 0..15) for most, 8 (field231 0, 2 .. 14: every second picture) for the
         # slave and the horse archer (batch 3, 06.12.2026)
-        mv = next((b for lab, _, b, sh in states(code, with_shared=True) if "US_MOVE_TO_DESTINATION" in [lab] + sh), "")
+        mv = next((b for lab, _, b, sh in sts if "US_MOVE_TO_DESTINATION" in [lab] + sh), "")
         wm = re.search(r"field_0x30_animRelated = (0x[0-9a-f]+|\d+);", mv)
         mode = int(wm.group(1), 0) if wm else 0x10
         src = WALK_SRC_8 if mode == 8 else WALK_SRC
@@ -598,7 +872,9 @@ def main(exe_path, fdir, types):
             moves[0]["what"] = STAND_HOLD[0] % (entry["function"], ln)
             hold_de[moves[0]["what"]] = STAND_HOLD[1] % (entry["function"], ln)  # into de.json only if no rider text replaces it
         # running: the function sets animationSheetFrameOffset 0x81 (second walking sheet, pictures 128-255; checker 06.12.2026)
-        run_lines = [code[:m.start()].count("\n") + 1 for m in re.finditer(r"animationSheetFrameOffset = 0x81;", code)]
+        # also the pointer form "*(undefined4 *)((int)&...animationSheetFrameOffset + iVar15) = 0x81;" (UpdateEngineer line 828)
+        run_lines = [code[:m.start()].count("\n") + 1
+                     for m in re.finditer(r"animationSheetFrameOffset(?: \+ iVar\d+\))? = 0x81(?: - local_\d+)?;", code)]
         if run_lines:
             de_lines["Run"] = "Rennen"
             de_lines["running pictures"] = "Rennbilder"
@@ -614,6 +890,10 @@ def main(exe_path, fdir, types):
                           "state_speed_source": "%s line %d" % (entry["function"], run_lines[0] + 1),
                           "source": (src % entry["function"]) + "; animationSheetFrameOffset 0x81 while running (lines %s)"
                           % ", ".join(map(str, run_lines))})
+            if t == 55:
+                # the lord sets movementSpeed 2 for the way (UpdateLord line 110), not stateBasedSpeed - worker_frames "move_speed"
+                moves[-1].update(move_speed=2, speed_source="UpdateLord @ 0056c560 line 110: movementSpeed 2 (the field at "
+                                                             "manningEngineerRef + 0x38), stateBasedSpeed 0 from line 51")
         if mode == 8:
             for m in moves:
                 m["walk_counter"] = list(range(0, 16, 2))
@@ -662,10 +942,10 @@ def main(exe_path, fdir, types):
         # climbing a ladder (state 0x68): only units whose Update function has that case and whose DAT_UNIT_CLIMB is 1 - the value
         # goes to unitCanClimb (setUnitValues @ 0053b8e0 lines 52-53), which the path finder gets (setDestinationForUnit @ 0053d3d0
         # lines 77, 98); the crossbowman has the case but 0 there, and its pictures at that offset show another animation
-        climb = next((re.search(r"animationSheetFrameOffset = (0x[0-9a-f]+);", b) for lab, _, b in states(code) if lab == "0x68"), None)
+        climb = next((re.search(r"animationSheetFrameOffset = (0x[0-9a-f]+);", b) for lab, _, b, _sh in sts if lab == "0x68"), None)
         if climb and by_type[t]["values"].get("DAT_UNIT_CLIMB") != 1:
             seen_en, seen_de = CLIMB_EYE.get(t, ("what they show: not looked at", "was sie zeigen: nicht angesehen"))
-            line = next(ln for lab, ln, _ in states(code) if lab == "0x68")
+            line = next(ln for lab, ln, _b, _sh in sts if lab == "0x68")
             entry["climb_note"] = [
                 "%s has the ladder case 0x68 (line %d, sheet offset %s), but DAT_UNIT_CLIMB is 0: the path finder gives it no ladder "
                 "(unitCanClimb, setUnitValues @ 0053b8e0 lines 52-53, setDestinationForUnit @ 0053d3d0 lines 77, 98) - so no "
@@ -677,7 +957,7 @@ def main(exe_path, fdir, types):
         if climb:
             o = int(climb.group(1), 16)
             de_lines[CLIMB_TICKS_NOTE[0]] = CLIMB_TICKS_NOTE[1]
-            line = next(ln for lab, ln, _ in states(code) if lab == "0x68")
+            line = next(ln for lab, ln, _b, _sh in sts if lab == "0x68")
             for key, table, en_h, de_h in CLIMB:
                 de_lines[en_h] = de_h
                 de_lines[CLIMB_WHAT[key][0]] = CLIMB_WHAT[key][1]
@@ -687,6 +967,11 @@ def main(exe_path, fdir, types):
                               "source": "%s line %d: state 0x68 sets animationSheetFrameOffset %s; unitClimbing @ 0054c1c0 lines "
                                         "143-145: gfxNumber = %s + table * 8 - 8 + facing" % (entry["function"], line, climb.group(1),
                                                                                               climb.group(1))})
+        for h_ in HAND_ANIMS.get(t, []):
+            anims.append(dict(h_))
+            de_lines[LORD_DEATH_WHAT[0]] = LORD_DEATH_WHAT[1]
+        if t in HAND_NOTES:
+            entry["hand_note"] = list(HAND_NOTES[t])
         spec[entry["code_name"]] = {"gm1": entry["gm1"], "palette": 2, "sprite_id": sid, "unit_type": t, "anims": anims}
         print(t, entry["gm1"], len(entry["states"]), "states,",
               sum(1 for s in entry["states"] for a in s["anims"] if a["gfx_base"]), "with base,",

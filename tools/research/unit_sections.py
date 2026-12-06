@@ -159,6 +159,18 @@ ANIM_EYE = {
     74: ("riding with the rider, shooting 1/3", "Reiten mit Reiter, Schießen 1/3"),
     75: ("melee", "Nahkampf"),
     76: ("shoot", "Schießen"),
+    5: ("digging (US_STAND_UPUnk)", "Graben (US_STAND_UPUnk)"),
+    29: ("state 2 with the ladder", "Zustand 2 mit der Leiter"),
+    30: ("sitting down (table field187)", "Hinsetzen (Tabelle field187)"),
+    37: ("melee (table field71)", "Nahkampf (Tabelle field71)"),
+    55: ("the gesture (table field311)", "die Geste (Tabelle field311)"),
+    39: ("shoot with the crew", "Schießen mit Mannschaft"),
+    40: ("standing with all three layers", "Stehen mit allen drei Schichten"),
+    41: ("shoot with the crew", "Schießen mit Mannschaft"),
+    59: ("ramming with all three layers", "Rammen mit allen drei Schichten"),
+    60: ("moving", "Bewegen"),
+    61: ("reload with the crew", "Nachladen mit Mannschaft"),
+    77: ("moving with the crew", "Bewegen mit Mannschaft"),
 }
 # speeds the code sets while the unit works, overriding its table value (final checker 06.12.2026, export search over all writers
 # of movementSpeed; the cage dog's 3 and 20 read by me in UpdateCageDog lines 86, 121)
@@ -708,10 +720,18 @@ def points(liga_path, h):
             # tools/research/unit_frames_spec.py drafts from Update<Unit>; only states whose picture base the reader found
             anim = ""
             fr = unit_frames.get(u["code_name"])
-            if fr and h.get("anim_rows"):
+            # a unit without strips but with a hand note (the siege tower: its picture file does not decode) still gets the block
+            if (fr or unit_draft.get(str(t), {}).get("hand_note")) and h.get("anim_rows"):
+                fr = fr or []
                 miss = sorted({st["state"] for st in unit_draft.get(str(t), {}).get("states", []) for a_ in st["anims"] if not a_["gfx_base"]})
                 eye = ANIM_EYE.get(t)
-                note = ui("Read from %s by tools/research/unit_frames_spec.py: every state whose code sets a picture, plus walking "
+                if unit_draft.get(str(t), {}).get("read_by_hand"):
+                    # siege engines: the hand note says how they were read; only the eye check here
+                    note = ui("Looked at by eye (06.12.2026): %s." % (eye[0] if eye else "none of the strips"),
+                              "Per Auge angesehen (06.12.2026): %s." % (eye[1] if eye else "keiner der Streifen"))
+                else:
+                    note = ""
+                note = note or ui("Read from %s by tools/research/unit_frames_spec.py: every state whose code sets a picture, plus walking "
                           "and running (drawn by updateUnits @ 00579300). Looked at by eye (06.12.2026): %s."
                           % (unit_fn.get(t, "?"), eye[0] if eye else "none of the strips"),
                           "Gelesen aus %s mit tools/research/unit_frames_spec.py: jeder Zustand, dessen Code ein Bild setzt, dazu "
@@ -722,9 +742,10 @@ def points(liga_path, h):
                                      "Nicht gezeigt (Formel im Code des Zustands nicht gefunden): %s." % ", ".join(miss))
                 note += " " + ui("Player colours: palette 2 for all pictures (which player gets which palette: not read).",
                                  "Spielerfarben: Palette 2 für alle Bilder (welcher Spieler welche Palette bekommt: nicht gelesen).")
-                cn = unit_draft.get(str(t), {}).get("climb_note")
-                if cn:
-                    note += " " + ui(cn[0], cn[1])
+                for nk in ("climb_note", "hand_note"):
+                    cn = unit_draft.get(str(t), {}).get(nk)
+                    if cn:
+                        note += " " + ui(cn[0], cn[1])
                 if u["code_name"] == "UT_E_KNIGHT":
                     note += " " + ui("The game draws the rider from a second file (gm/body_knight_top.gm1, picture imageIDUnk) over "
                                      "the horse (renderUnits @ 004e7810 lines 215-234); the strips '... + rider' lay both over each "

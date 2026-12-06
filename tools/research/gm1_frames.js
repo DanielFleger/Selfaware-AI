@@ -8,9 +8,10 @@
 //   through it with that). Prints one JSON line: {out, cell_w, cell_h, rows, count_in_file}.
 const fs = require('fs');
 const path = require('path');
-// optional: <top file.gm1> <top pictures> - a second layer drawn over every cell, bottom-left like the first (the knight's rider,
-// renderUnits @ 004e7810 lines 215-234 draws imageIDUnk from gmIDUnk over the body; stage H 06.12.2026)
-const [toolkit, gm1File, out, spec, pal, topFile, topSpec] = process.argv.slice(2);
+// optional: <top file.gm1> <top pictures> [<file.gm1> <pictures> ...] - more layers drawn over every cell in that order, bottom-left
+// like the first (the knight's rider: renderUnits @ 004e7810 lines 215-234 draws imageIDUnk from gmIDUnk over the body; the siege
+// engines' third layer imageID2 from the same file, lines 237-253; stage H 06.12.2026)
+const [toolkit, gm1File, out, spec, pal, ...layerArgs] = process.argv.slice(2);
 const { readGm1, tgxToRgba } = require(path.resolve(toolkit, 'src', 'node', 'gm1.js'));
 const { encodeRgbaPng } = require(path.resolve(toolkit, 'src', 'node', 'pixel-image.js'));
 
@@ -43,24 +44,26 @@ const picks = wanted.map((n) => {
   const palette = DATA_TYPE === 2 ? g.palettes[pal !== undefined ? Number(pal) : p.palette] || g.palettes[0] : undefined;
   return { n, w: p.width, h: p.height, rgba: tgxToRgba(raw, p.width, p.height, palette) };
 });
-let tops = null;
-if (topFile) {
+const extra = [];
+for (let a = 0; a + 1 < layerArgs.length; a += 2) {
+  const [topFile, topSpec] = [layerArgs[a], layerArgs[a + 1]];
   const tg = readGm1(fs.readFileSync(topFile));
   const tType = tg.buffer.readUInt32LE(20);
   const tWanted = topSpec.split('/').map(pictureList).flat();
   const tBad = tWanted.filter((n) => !(n >= 0 && n < tg.count));
   if (tBad.length || tWanted.length !== wanted.length) {
-    console.error('top layer: picture index outside the file or count differs:', tBad.join(','), tWanted.length, wanted.length);
+    console.error('layer ' + (a / 2 + 2) + ': picture index outside the file or count differs:', tBad.join(','), tWanted.length,
+      wanted.length);
     process.exit(2);
   }
-  tops = tWanted.map((n) => {
+  extra.push(tWanted.map((n) => {
     const p = tg.pictures[n];
     const raw = tg.buffer.subarray(tg.picturesAt + p.offset, tg.picturesAt + p.offset + p.size);
     const palette = tType === 2 ? tg.palettes[pal !== undefined ? Number(pal) : p.palette] || tg.palettes[0] : undefined;
     return { n, w: p.width, h: p.height, rgba: tgxToRgba(raw, p.width, p.height, palette) };
-  });
+  }));
 }
-const all = tops ? picks.concat(tops) : picks;
+const all = picks.concat(...extra);
 const CW = Math.max(...all.map((p) => p.w)), CH = Math.max(...all.map((p) => p.h));
 const cols = Math.max(...rows.map((r) => r.length));
 const W = CW * cols, H = CH * rows.length;
@@ -68,7 +71,7 @@ const sheet = Buffer.alloc(W * H * 4);
 let k = 0;
 rows.forEach((row, r) => {
   row.forEach((_, i) => {
-    const layers = tops ? [picks[k], tops[k]] : [picks[k]];
+    const layers = [picks[k]].concat(extra.map((l) => l[k]));
     k += 1;
     for (const p of layers) {
       for (let y = 0; y < p.h; y += 1) {

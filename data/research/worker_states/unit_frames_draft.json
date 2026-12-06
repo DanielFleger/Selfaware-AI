@@ -386,6 +386,7 @@
      "walk_offset": null
     }
    ],
+   "state_form": "switch",
    "top_gm1": null
   },
   "23": {
@@ -677,6 +678,7 @@
      "walk_offset": null
     }
    ],
+   "state_form": "switch",
    "top_gm1": null,
    "climb_note": [
     "UpdateCrossbowman has the ladder case 0x68 (line 420, sheet offset 0x181), but DAT_UNIT_CLIMB is 0: the path finder gives it no ladder (unitCanClimb, setUnitValues @ 0053b8e0 lines 52-53, setDestinationForUnit @ 0053d3d0 lines 77, 98) - so no climbing strip; the pictures at that offset: they show the crossbow being spanned on the ground, not climbing (looked at by eye 06.12.2026).",
@@ -1001,6 +1003,7 @@
      "walk_offset": null
     }
    ],
+   "state_form": "switch",
    "top_gm1": null
   },
   "25": {
@@ -1437,6 +1440,7 @@
      "walk_offset": null
     }
    ],
+   "state_form": "switch",
    "top_gm1": null
   },
   "26": {
@@ -1726,6 +1730,7 @@
      "walk_offset": null
     }
    ],
+   "state_form": "switch",
    "top_gm1": null
   },
   "27": {
@@ -1943,6 +1948,7 @@
      "walk_offset": null
     }
    ],
+   "state_form": "switch",
    "top_gm1": null
   },
   "28": {
@@ -2163,6 +2169,7 @@
      "walk_offset": null
     }
    ],
+   "state_form": "switch",
    "top_gm1": "gm/body_knight_top.gm1"
   },
   "70": {
@@ -2431,6 +2438,7 @@
      "walk_offset": null
     }
    ],
+   "state_form": "switch",
    "top_gm1": null,
    "climb_note": [
     "UpdateArabianArcher has the ladder case 0x68 (line 642, sheet offset 0x379), but DAT_UNIT_CLIMB is 0: the path finder gives it no ladder (unitCanClimb, setUnitValues @ 0053b8e0 lines 52-53, setDestinationForUnit @ 0053d3d0 lines 77, 98) - so no climbing strip; the pictures at that offset: what they show: not looked at.",
@@ -2684,6 +2692,7 @@
      "walk_offset": null
     }
    ],
+   "state_form": "switch",
    "top_gm1": null,
    "climb_note": [
     "UpdateSlave has the ladder case 0x68 (line 439, sheet offset 0x181), but DAT_UNIT_CLIMB is 0: the path finder gives it no ladder (unitCanClimb, setUnitValues @ 0053b8e0 lines 52-53, setDestinationForUnit @ 0053d3d0 lines 77, 98) - so no climbing strip; the pictures at that offset: what they show: not looked at.",
@@ -3001,6 +3010,7 @@
      "walk_offset": null
     }
    ],
+   "state_form": "switch",
    "top_gm1": null,
    "climb_note": [
     "UpdateSlinger has the ladder case 0x68 (line 582, sheet offset 0x379), but DAT_UNIT_CLIMB is 0: the path finder gives it no ladder (unitCanClimb, setUnitValues @ 0053b8e0 lines 52-53, setDestinationForUnit @ 0053d3d0 lines 77, 98) - so no climbing strip; the pictures at that offset: what they show: not looked at.",
@@ -3261,6 +3271,7 @@
      "walk_offset": null
     }
    ],
+   "state_form": "switch",
    "top_gm1": "gm/assasin_rope.gm1",
    "climb_note": [
     "UpdateAssassin has the ladder case 0x68 (line 186, sheet offset 0x181), but DAT_UNIT_CLIMB is 0: the path finder gives it no ladder (unitCanClimb, setUnitValues @ 0053b8e0 lines 52-53, setDestinationForUnit @ 0053d3d0 lines 77, 98) - so no climbing strip; the pictures at that offset: what they show: not looked at.",
@@ -3443,6 +3454,7 @@
      "walk_offset": null
     }
    ],
+   "state_form": "switch",
    "top_gm1": "gm/body_horse_archer_top.gm1"
   },
   "75": {
@@ -3638,6 +3650,7 @@
      "walk_offset": null
     }
    ],
+   "state_form": "switch",
    "top_gm1": null
   },
   "76": {
@@ -3874,10 +3887,1217 @@
      "walk_offset": null
     }
    ],
+   "state_form": "switch",
    "top_gm1": null,
    "climb_note": [
     "UpdateFireThrower has the ladder case 0x68 (line 405, sheet offset 0x379), but DAT_UNIT_CLIMB is 0: the path finder gives it no ladder (unitCanClimb, setUnitValues @ 0053b8e0 lines 52-53, setDestinationForUnit @ 0053d3d0 lines 77, 98) - so no climbing strip; the pictures at that offset: what they show: not looked at.",
     "UpdateFireThrower hat den Leiter-Zweig 0x68 (Zeile 405, Bildversatz 0x379), aber DAT_UNIT_CLIMB ist 0: die Wegsuche gibt ihm keine Leiter (unitCanClimb, setUnitValues @ 0053b8e0 Zeilen 52-53, setDestinationForUnit @ 0053d3d0 Zeilen 77, 98) - darum kein Kletter-Streifen; die Bilder bei diesem Versatz: was sie zeigen: nicht angesehen."
+   ]
+  },
+  "5": {
+   "unit_type": 5,
+   "code_name": "UT_TUNNELER",
+   "sprite_id": 106,
+   "gm1": "gm/body_tunnelor.gm1",
+   "function": "UpdateTunneler @ 0054e6c0",
+   "states": [
+    {
+     "state": "US_STAND_UPUnk",
+     "also": [],
+     "line": 171,
+     "anims": [
+      {
+       "table": "field232_0x44a4",
+       "gfx_base": "0xf9",
+       "facing": true,
+       "step": 8,
+       "end_gfx": "0x101",
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 174,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 5,
+     "walk_offset": "1"
+    },
+    {
+     "state": "US_FIRE_WEAPONUnk",
+     "also": [],
+     "line": 329,
+     "anims": [
+      {
+       "table": "field229_0x441c",
+       "gfx_base": "0x180",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 335,
+       "aim_height": null
+      },
+      {
+       "table": "field230_0x4444",
+       "gfx_base": "0x180",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 340,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 5,
+     "walk_offset": null
+    },
+    {
+     "state": "US_MELEE_ATTACK_WALL",
+     "also": [],
+     "line": 371,
+     "anims": [
+      {
+       "table": "field231_0x447c",
+       "gfx_base": "0x1e1",
+       "facing": true,
+       "step": 8,
+       "end_gfx": "0x1e9",
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 378,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 3,
+     "walk_offset": null
+    },
+    {
+     "state": "US_MELEE_ATTACK",
+     "also": [],
+     "line": 477,
+     "anims": [
+      {
+       "table": "field231_0x447c",
+       "gfx_base": "0x1e1",
+       "facing": true,
+       "step": 8,
+       "end_gfx": "0x1e9",
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 480,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 3,
+     "walk_offset": null
+    },
+    {
+     "state": "US_DEATH_01",
+     "also": [],
+     "line": 541,
+     "anims": [
+      {
+       "table": "ANIM_Worker_Shared1",
+       "gfx_base": "0x1a0",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 545,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 2,
+     "walk_offset": null
+    },
+    {
+     "state": "US_DEATH_03",
+     "also": [],
+     "line": 556,
+     "anims": [
+      {
+       "table": "ANIM_Worker_Shared1",
+       "gfx_base": "0x1d0",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 560,
+       "aim_height": null
+      },
+      {
+       "table": "ANIM_Worker_Shared1",
+       "gfx_base": "0x1d0",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 616,
+       "aim_height": null
+      },
+      {
+       "table": "field225_0x42c4",
+       "gfx_base": "0x190",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 640,
+       "aim_height": null
+      },
+      {
+       "table": "field226_0x4314",
+       "gfx_base": "0x190",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 645,
+       "aim_height": null
+      },
+      {
+       "table": "field227_0x4364",
+       "gfx_base": "0x190",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 651,
+       "aim_height": null
+      },
+      {
+       "table": "field228_0x43b4",
+       "gfx_base": "0x190",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 656,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 2,
+     "walk_offset": "1"
+    }
+   ],
+   "state_form": "if chain",
+   "top_gm1": null
+  },
+  "29": {
+   "unit_type": 29,
+   "code_name": "UT_E_LADDER",
+   "sprite_id": 35,
+   "gm1": "gm/body_ladder_bearer.gm1",
+   "function": "UpdateLadderman @ 00563910",
+   "states": [
+    {
+     "state": "US_IDLEUnk",
+     "also": [],
+     "line": 82,
+     "anims": [
+      {
+       "table": "fixme_integerArrayLadderMan",
+       "gfx_base": "0x80",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 90,
+       "aim_height": null
+      },
+      {
+       "table": "fixme_integerArrayLadderMan2",
+       "gfx_base": "0x80",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 94,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 5,
+     "walk_offset": null
+    },
+    {
+     "state": "2",
+     "also": [],
+     "line": 106,
+     "anims": [
+      {
+       "table": "field121_0x24a4",
+       "gfx_base": "0x90",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 114,
+       "aim_height": null
+      },
+      {
+       "table": "fixme_integerArrayLadderMan3",
+       "gfx_base": "0x90",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 118,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 5,
+     "walk_offset": null
+    },
+    {
+     "state": "US_MOVE_TO_DESTINATION",
+     "also": [],
+     "line": 149,
+     "anims": [],
+     "anim_speed": null,
+     "walk_offset": "1"
+    },
+    {
+     "state": "US_STONE_DEATH_03",
+     "also": [
+      "US_DEATH_01",
+      "US_DEATH_03",
+      "US_STONE_DEATH_01",
+      "US_STONE_DEATH_02"
+     ],
+     "line": 313,
+     "anims": [
+      {
+       "table": "ANIM_Worker_Shared1",
+       "gfx_base": "0xe0",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 317,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 2,
+     "walk_offset": null
+    },
+    {
+     "state": "US_DEATH_02",
+     "also": [],
+     "line": 333,
+     "anims": [
+      {
+       "table": "field123_0x2504",
+       "gfx_base": "0xa1",
+       "facing": true,
+       "step": 8,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 336,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 2,
+     "walk_offset": null
+    }
+   ],
+   "state_form": "switch",
+   "top_gm1": null
+  },
+  "30": {
+   "unit_type": 30,
+   "code_name": "UT_E_ENGINEER",
+   "sprite_id": 86,
+   "gm1": "gm/body_siege_engineer.gm1",
+   "function": "UpdateEngineer @ 00564250",
+   "states": [
+    {
+     "state": "US_IDLEUnk",
+     "also": [],
+     "line": 182,
+     "anims": [
+      {
+       "table": "field187_0x37d4",
+       "gfx_base": "0x188",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 202,
+       "aim_height": null
+      },
+      {
+       "table": "field186_0x37b0",
+       "gfx_base": "0x188",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 211,
+       "aim_height": null
+      },
+      {
+       "table": "field188_0x37f8",
+       "gfx_base": "0x188",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 218,
+       "aim_height": null
+      },
+      {
+       "table": "field190_0x383c",
+       "gfx_base": "0x188",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 225,
+       "aim_height": null
+      },
+      {
+       "table": "field194_0x38e0",
+       "gfx_base": "0x188",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 232,
+       "aim_height": null
+      },
+      {
+       "table": "field190_0x383c",
+       "gfx_base": "0x188",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 239,
+       "aim_height": null
+      },
+      {
+       "table": "field189_0x381c",
+       "gfx_base": "0x188",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 246,
+       "aim_height": null
+      },
+      {
+       "table": "field191_0x3858",
+       "gfx_base": "0x188",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 253,
+       "aim_height": null
+      },
+      {
+       "table": "field193_0x38a8",
+       "gfx_base": "0x188",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 260,
+       "aim_height": null
+      },
+      {
+       "table": "field192_0x387c",
+       "gfx_base": "0x188",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 267,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 5,
+     "walk_offset": null
+    },
+    {
+     "state": "2",
+     "also": [],
+     "line": 350,
+     "anims": [
+      {
+       "table": "field185_0x3754",
+       "gfx_base": "0x178",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 363,
+       "aim_height": null
+      },
+      {
+       "table": "field184_0x36cc",
+       "gfx_base": "0x178",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 367,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 3,
+     "walk_offset": null
+    },
+    {
+     "state": "US_DEATH_02|US_STAND_UPUnk|US_RELOAD_WEAPONUnk",
+     "also": [
+      "3"
+     ],
+     "line": 413,
+     "anims": [
+      {
+       "table": "field100_0x1dd0",
+       "gfx_base": "0xf9",
+       "facing": true,
+       "step": 8,
+       "end_gfx": "0x101",
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 455,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 3,
+     "walk_offset": "1"
+    },
+    {
+     "state": "US_DIG",
+     "also": [
+      "US_RELOAD_WEAPONUnk"
+     ],
+     "line": 485,
+     "anims": [
+      {
+       "table": "field101_0x1df8",
+       "gfx_base": "0xf9",
+       "facing": true,
+       "step": 8,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 517,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 3,
+     "walk_offset": "1"
+    },
+    {
+     "state": "US_STAND_UPUnk|US_IDLEUnk",
+     "also": [],
+     "line": 622,
+     "anims": [
+      {
+       "table": "field195_0x3920",
+       "gfx_base": "0x178",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 677,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 8,
+     "walk_offset": "0x81"
+    },
+    {
+     "state": "10",
+     "also": [],
+     "line": 748,
+     "anims": [
+      {
+       "table": "field197_0x395c",
+       "gfx_base": "0x26d",
+       "facing": true,
+       "step": 8,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 755,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 5,
+     "walk_offset": null
+    },
+    {
+     "state": "US_DEATH_01",
+     "also": [],
+     "line": 1083,
+     "anims": [
+      {
+       "table": "ANIM_Frames_UnitDeath",
+       "gfx_base": "0x1ac",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 1087,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 1,
+     "walk_offset": null
+    },
+    {
+     "state": "US_STONE_DEATH_03",
+     "also": [
+      "US_DEATH_02",
+      "US_STONE_DEATH_01",
+      "US_STONE_DEATH_02"
+     ],
+     "line": 1100,
+     "anims": [
+      {
+       "table": "field5_0x66c",
+       "gfx_base": "0x1c4",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 1104,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 1,
+     "walk_offset": null
+    },
+    {
+     "state": "US_DEATH_03",
+     "also": [],
+     "line": 1114,
+     "anims": [
+      {
+       "table": "field5_0x66c",
+       "gfx_base": "0x1dc",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 1118,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 1,
+     "walk_offset": null
+    }
+   ],
+   "state_form": "switch",
+   "top_gm1": null,
+   "climb_note": [
+    "UpdateEngineer has the ladder case 0x68 (line 984, sheet offset 0x181), but DAT_UNIT_CLIMB is 0: the path finder gives it no ladder (unitCanClimb, setUnitValues @ 0053b8e0 lines 52-53, setDestinationForUnit @ 0053d3d0 lines 77, 98) - so no climbing strip; the pictures at that offset: what they show: not looked at.",
+    "UpdateEngineer hat den Leiter-Zweig 0x68 (Zeile 984, Bildversatz 0x181), aber DAT_UNIT_CLIMB ist 0: die Wegsuche gibt ihm keine Leiter (unitCanClimb, setUnitValues @ 0053b8e0 Zeilen 52-53, setDestinationForUnit @ 0053d3d0 Zeilen 77, 98) - darum kein Kletter-Streifen; die Bilder bei diesem Versatz: was sie zeigen: nicht angesehen."
+   ],
+   "hand_note": [
+    "Waiting at a building (table field196_0x3940, UpdateEngineer lines 712-736): the table sets only the duration, the picture stays one per direction - facing + 0x2a5, carrying something facing + 0x1f5; no strip.",
+    "Warten an einem Gebäude (Tabelle field196_0x3940, UpdateEngineer Zeilen 712-736): die Tabelle bestimmt nur die Dauer, das Bild bleibt eines je Richtung - Richtung + 0x2a5, mit Last Richtung + 0x1f5; kein Streifen."
+   ]
+  },
+  "37": {
+   "unit_type": 37,
+   "code_name": "UT_E_MONK",
+   "sprite_id": 109,
+   "gm1": "gm/body_fighting_monk.gm1",
+   "function": "UpdateMonk @ 00567640",
+   "states": [
+    {
+     "state": "US_IDLEUnk",
+     "also": [],
+     "line": 80,
+     "anims": [
+      {
+       "table": "field69_0x1704",
+       "gfx_base": "0x190",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 92,
+       "aim_height": null
+      },
+      {
+       "table": "field68_0x16cc",
+       "gfx_base": "0x190",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 96,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 2,
+     "walk_offset": null
+    },
+    {
+     "state": "2",
+     "also": [],
+     "line": 116,
+     "anims": [
+      {
+       "table": "field67_0x16a4",
+       "gfx_base": "0x180",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 124,
+       "aim_height": null
+      },
+      {
+       "table": "field66_0x166c",
+       "gfx_base": "0x180",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 128,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 3,
+     "walk_offset": null
+    },
+    {
+     "state": "US_MOVE_TO_DESTINATION",
+     "also": [],
+     "line": 148,
+     "anims": [],
+     "anim_speed": null,
+     "walk_offset": "1"
+    },
+    {
+     "state": "US_MELEE_ATTACK",
+     "also": [],
+     "line": 224,
+     "anims": [
+      {
+       "table": "field70_0x172c",
+       "gfx_base": "0xf9",
+       "facing": true,
+       "step": 8,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 238,
+       "aim_height": null
+      },
+      {
+       "table": "field71_0x1748",
+       "gfx_base": "0xf9",
+       "facing": true,
+       "step": 8,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 242,
+       "aim_height": null
+      },
+      {
+       "table": "field70_0x172c",
+       "gfx_base": "0xf9",
+       "facing": true,
+       "step": 8,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 246,
+       "aim_height": null
+      },
+      {
+       "table": "field72_0x1768",
+       "gfx_base": "0xf9",
+       "facing": true,
+       "step": 8,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 250,
+       "aim_height": null
+      },
+      {
+       "table": "field70_0x172c",
+       "gfx_base": "0xf9",
+       "facing": true,
+       "step": 8,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 255,
+       "aim_height": null
+      },
+      {
+       "table": "field71_0x1748",
+       "gfx_base": "0xf9",
+       "facing": true,
+       "step": 8,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 259,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 2,
+     "walk_offset": null
+    },
+    {
+     "state": "US_MELEE_ATTACK_WALL",
+     "also": [],
+     "line": 283,
+     "anims": [
+      {
+       "table": "field70_0x172c",
+       "gfx_base": "0xf9",
+       "facing": true,
+       "step": 8,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 290,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 3,
+     "walk_offset": null
+    },
+    {
+     "state": "US_DEATH_01",
+     "also": [],
+     "line": 458,
+     "anims": [
+      {
+       "table": "ANIM_Worker_Shared1",
+       "gfx_base": "0x1a0",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 462,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 2,
+     "walk_offset": null
+    },
+    {
+     "state": "US_STONE_DEATH_03",
+     "also": [
+      "US_DEATH_02",
+      "US_STONE_DEATH_01",
+      "US_STONE_DEATH_02"
+     ],
+     "line": 476,
+     "anims": [
+      {
+       "table": "ANIM_Worker_Shared1",
+       "gfx_base": "0x1d0",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 480,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 2,
+     "walk_offset": null
+    },
+    {
+     "state": "US_DEATH_03",
+     "also": [],
+     "line": 491,
+     "anims": [
+      {
+       "table": "ANIM_Worker_Shared1",
+       "gfx_base": "0x1b8",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 495,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 2,
+     "walk_offset": null
+    }
+   ],
+   "state_form": "switch",
+   "top_gm1": null,
+   "climb_note": [
+    "UpdateMonk has the ladder case 0x68 (line 195, sheet offset 0x101), but DAT_UNIT_CLIMB is 0: the path finder gives it no ladder (unitCanClimb, setUnitValues @ 0053b8e0 lines 52-53, setDestinationForUnit @ 0053d3d0 lines 77, 98) - so no climbing strip; the pictures at that offset: what they show: not looked at.",
+    "UpdateMonk hat den Leiter-Zweig 0x68 (Zeile 195, Bildversatz 0x101), aber DAT_UNIT_CLIMB ist 0: die Wegsuche gibt ihm keine Leiter (unitCanClimb, setUnitValues @ 0053b8e0 Zeilen 52-53, setDestinationForUnit @ 0053d3d0 Zeilen 77, 98) - darum kein Kletter-Streifen; die Bilder bei diesem Versatz: was sie zeigen: nicht angesehen."
+   ]
+  },
+  "55": {
+   "unit_type": 55,
+   "code_name": "UT_LORD",
+   "sprite_id": 100,
+   "gm1": "gm/body_lord.gm1",
+   "function": "UpdateLord @ 0056c560",
+   "states": [
+    {
+     "state": "US_FIRE_WEAPONUnk",
+     "also": [],
+     "line": 280,
+     "anims": [
+      {
+       "table": "field310_0x5fbc",
+       "gfx_base": "0xf9",
+       "facing": true,
+       "step": 8,
+       "end_gfx": "0x101",
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 295,
+       "aim_height": null
+      },
+      {
+       "table": "field311_0x5ff4",
+       "gfx_base": "0xf9",
+       "facing": true,
+       "step": 8,
+       "end_gfx": "0x101",
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 299,
+       "aim_height": null
+      },
+      {
+       "table": "field312_0x603c",
+       "gfx_base": "0xf9",
+       "facing": true,
+       "step": 8,
+       "end_gfx": "0x101",
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 303,
+       "aim_height": null
+      },
+      {
+       "table": "field313_0x6084",
+       "gfx_base": "0xf9",
+       "facing": true,
+       "step": 8,
+       "end_gfx": "0x101",
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 309,
+       "aim_height": null
+      },
+      {
+       "table": "field314_0x60dc",
+       "gfx_base": "0xf9",
+       "facing": true,
+       "step": 8,
+       "end_gfx": "0x101",
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 313,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 6,
+     "walk_offset": "1"
+    },
+    {
+     "state": "US_STAND_UPUnk",
+     "also": [],
+     "line": 397,
+     "anims": [
+      {
+       "table": "field308_0x5f6c",
+       "gfx_base": "-0x7",
+       "facing": true,
+       "step": 8,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 400,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 2,
+     "walk_offset": null
+    },
+    {
+     "state": "US_MOVE_TO_DESTINATION",
+     "also": [],
+     "line": 591,
+     "anims": [],
+     "anim_speed": null,
+     "walk_offset": "1"
+    },
+    {
+     "state": "US_JESTER_ROAM_TO",
+     "also": [],
+     "line": 619,
+     "anims": [
+      {
+       "table": "field315_0x6124",
+       "gfx_base": "0x1b9",
+       "facing": true,
+       "step": 8,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 681,
+       "aim_height": null
+      },
+      {
+       "table": "field316_0x614c",
+       "gfx_base": "0x1b9",
+       "facing": true,
+       "step": 8,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 686,
+       "aim_height": null
+      },
+      {
+       "table": "field317_0x6170",
+       "gfx_base": "0x1b9",
+       "facing": true,
+       "step": 8,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 692,
+       "aim_height": null
+      },
+      {
+       "table": "field316_0x614c",
+       "gfx_base": "0x1b9",
+       "facing": true,
+       "step": 8,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 698,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 2,
+     "walk_offset": null
+    },
+    {
+     "state": "US_MELEE_ATTACK",
+     "also": [],
+     "line": 724,
+     "anims": [
+      {
+       "table": "field315_0x6124",
+       "gfx_base": "0x1b9",
+       "facing": true,
+       "step": 8,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 974,
+       "aim_height": null
+      },
+      {
+       "table": "field316_0x614c",
+       "gfx_base": "0x1b9",
+       "facing": true,
+       "step": 8,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 982,
+       "aim_height": null
+      },
+      {
+       "table": "field317_0x6170",
+       "gfx_base": "0x1b9",
+       "facing": true,
+       "step": 8,
+       "end_gfx": null,
+       "layer": "body",
+       "facing_shift": 0,
+       "line": 989,
+       "aim_height": null
+      }
+     ],
+     "anim_speed": 2,
+     "walk_offset": "1"
+    }
+   ],
+   "state_form": "if chain",
+   "top_gm1": null,
+   "hand_note": [
+    "Looking around (table field309_0x5fa0, UpdateLord lines 513-554): the frame value picks a neighbouring direction of the standing picture - picture = facing + 0xa9 + shift, shift 0 / +1 / +2 / -1 / -2 for the values 1 to 5 (lines 536-550); no strip.",
+    "Umsehen (Tabelle field309_0x5fa0, UpdateLord Zeilen 513-554): der Tabellenwert wählt eine Nachbarrichtung des Stehbildes - Bild = Richtung + 0xa9 + Verschiebung, Verschiebung 0 / +1 / +2 / -1 / -2 für die Werte 1 bis 5 (Zeilen 536-550); kein Streifen."
+   ]
+  },
+  "60": {
+   "unit_type": 60,
+   "code_name": "UT_S_SHIELD",
+   "sprite_id": 121,
+   "gm1": "gm/body_shield.gm1",
+   "function": "UpdateShield @ 0053c300",
+   "states": [],
+   "top_gm1": null,
+   "state_form": "if chain",
+   "read_by_hand": true,
+   "hand_note": [
+    "Read by hand from UpdateShield @ 0053c300: the siege engines read their tables inline per layer (\"facing - 7 + table[c] * 8\"), which the reader does not follow. Up to three layers from the unit's own file (setUnitValues @ 0053b8e0 lines 18-20), drawn in the order gfxNumber, imageIDUnk, imageID2 (renderUnits @ 004e7810 lines 212-253); the strips lay them over each other. Which layer shows what (engine, crew): see the strips.",
+    "Von Hand gelesen aus UpdateShield @ 0053c300: die Belagerungsgeräte lesen ihre Tabellen je Schicht direkt in der Formel (\"Richtung - 7 + Tabelle[c] * 8\"), dem folgt der Leser nicht. Bis zu drei Schichten aus der eigenen Datei der Einheit (setUnitValues @ 0053b8e0 Zeilen 18-20), gezeichnet in der Reihenfolge gfxNumber, imageIDUnk, imageID2 (renderUnits @ 004e7810 Zeilen 212-253); die Streifen legen sie übereinander. Welche Schicht was zeigt (Gerät, Mannschaft): siehe die Streifen."
+   ]
+  },
+  "39": {
+   "unit_type": 39,
+   "code_name": "UT_S_CATAPULT",
+   "sprite_id": 62,
+   "gm1": "gm/body_catapult.gm1",
+   "function": "UpdateCatapult @ 00568320",
+   "states": [],
+   "top_gm1": null,
+   "state_form": "if chain",
+   "read_by_hand": true,
+   "hand_note": [
+    "Read by hand from UpdateCatapult @ 00568320: the siege engines read their tables inline per layer (\"facing - 7 + table[c] * 8\"), which the reader does not follow. Up to three layers from the unit's own file (setUnitValues @ 0053b8e0 lines 18-20), drawn in the order gfxNumber, imageIDUnk, imageID2 (renderUnits @ 004e7810 lines 212-253); the strips lay them over each other. Which layer shows what (engine, crew): see the strips.",
+    "Von Hand gelesen aus UpdateCatapult @ 00568320: die Belagerungsgeräte lesen ihre Tabellen je Schicht direkt in der Formel (\"Richtung - 7 + Tabelle[c] * 8\"), dem folgt der Leser nicht. Bis zu drei Schichten aus der eigenen Datei der Einheit (setUnitValues @ 0053b8e0 Zeilen 18-20), gezeichnet in der Reihenfolge gfxNumber, imageIDUnk, imageID2 (renderUnits @ 004e7810 Zeilen 212-253); die Streifen legen sie übereinander. Welche Schicht was zeigt (Gerät, Mannschaft): siehe die Streifen."
+   ]
+  },
+  "40": {
+   "unit_type": 40,
+   "code_name": "UT_S_TREBUCHET",
+   "sprite_id": 84,
+   "gm1": "gm/body_trebutchet.gm1",
+   "function": "UpdateTrebuchet @ 00569410",
+   "states": [],
+   "top_gm1": null,
+   "state_form": "if chain",
+   "read_by_hand": true,
+   "hand_note": [
+    "Read by hand from UpdateTrebuchet @ 00569410: the siege engines read their tables inline per layer (\"facing - 7 + table[c] * 8\"), which the reader does not follow. Up to three layers from the unit's own file (setUnitValues @ 0053b8e0 lines 18-20), drawn in the order gfxNumber, imageIDUnk, imageID2 (renderUnits @ 004e7810 lines 212-253); the strips lay them over each other. Which layer shows what (engine, crew): see the strips.",
+    "Von Hand gelesen aus UpdateTrebuchet @ 00569410: die Belagerungsgeräte lesen ihre Tabellen je Schicht direkt in der Formel (\"Richtung - 7 + Tabelle[c] * 8\"), dem folgt der Leser nicht. Bis zu drei Schichten aus der eigenen Datei der Einheit (setUnitValues @ 0053b8e0 Zeilen 18-20), gezeichnet in der Reihenfolge gfxNumber, imageIDUnk, imageID2 (renderUnits @ 004e7810 Zeilen 212-253); die Streifen legen sie übereinander. Welche Schicht was zeigt (Gerät, Mannschaft): siehe die Streifen."
+   ]
+  },
+  "41": {
+   "unit_type": 41,
+   "code_name": "UT_S_MANGONEL",
+   "sprite_id": 83,
+   "gm1": "gm/body_mangonel.gm1",
+   "function": "UpdateMangonel @ 0056a3f0",
+   "states": [],
+   "top_gm1": null,
+   "state_form": "if chain",
+   "read_by_hand": true,
+   "hand_note": [
+    "Read by hand from UpdateMangonel @ 0056a3f0: the siege engines read their tables inline per layer (\"facing - 7 + table[c] * 8\"), which the reader does not follow. Up to three layers from the unit's own file (setUnitValues @ 0053b8e0 lines 18-20), drawn in the order gfxNumber, imageIDUnk, imageID2 (renderUnits @ 004e7810 lines 212-253); the strips lay them over each other. Which layer shows what (engine, crew): see the strips.",
+    "Von Hand gelesen aus UpdateMangonel @ 0056a3f0: die Belagerungsgeräte lesen ihre Tabellen je Schicht direkt in der Formel (\"Richtung - 7 + Tabelle[c] * 8\"), dem folgt der Leser nicht. Bis zu drei Schichten aus der eigenen Datei der Einheit (setUnitValues @ 0053b8e0 Zeilen 18-20), gezeichnet in der Reihenfolge gfxNumber, imageIDUnk, imageID2 (renderUnits @ 004e7810 Zeilen 212-253); die Streifen legen sie übereinander. Welche Schicht was zeigt (Gerät, Mannschaft): siehe die Streifen."
+   ]
+  },
+  "58": {
+   "unit_type": 58,
+   "code_name": "UT_S_TOWER",
+   "sprite_id": 124,
+   "gm1": "gm/body_siege_tower.gm1",
+   "function": "UpdateSiegeTower @ 00544750",
+   "states": [],
+   "top_gm1": null,
+   "state_form": "if chain",
+   "read_by_hand": true,
+   "hand_note": [
+    "Read by hand from UpdateSiegeTower @ 00544750: the siege engines read their tables inline per layer (\"facing - 7 + table[c] * 8\"), which the reader does not follow. Up to three layers from the unit's own file (setUnitValues @ 0053b8e0 lines 18-20), drawn in the order gfxNumber, imageIDUnk, imageID2 (renderUnits @ 004e7810 lines 212-253); the strips lay them over each other. Which layer shows what (engine, crew): see the strips. No strips: gm/body_siege_tower.gm1 does not decode with the AI-Toolkit GM1 reader (colour noise with each of its 10 palettes and without one, tried 06.12.2026). The formulas (UpdateSiegeTower @ 00544750): standing, facings 0, 6, 7 - gfxNumber = (facing + 4) mod 8 + 0x49, imageIDUnk = facing + 1, imageID2 = facing + 9 drawn 0x47 lower; other facings - gfxNumber = facing + 1, imageIDUnk = facing + 9 drawn 0x47 lower, imageID2 = (facing + 4) mod 8 + 0x49 (lines 56-91); moving: the layer facing + 9 + (field231 / 2) * 8 steps through 8 pictures (walk mode 99 or 0x13, lines 325-366; updateUnits @ 00579300 lines 698-713, 754-761); dead: picture 0x55 (lines 649-655).",
+    "Von Hand gelesen aus UpdateSiegeTower @ 00544750: die Belagerungsgeräte lesen ihre Tabellen je Schicht direkt in der Formel (\"Richtung - 7 + Tabelle[c] * 8\"), dem folgt der Leser nicht. Bis zu drei Schichten aus der eigenen Datei der Einheit (setUnitValues @ 0053b8e0 Zeilen 18-20), gezeichnet in der Reihenfolge gfxNumber, imageIDUnk, imageID2 (renderUnits @ 004e7810 Zeilen 212-253); die Streifen legen sie übereinander. Welche Schicht was zeigt (Gerät, Mannschaft): siehe die Streifen. Keine Streifen: gm/body_siege_tower.gm1 lässt sich mit dem GM1-Leser des AI-Toolkit nicht entschlüsseln (Farbrauschen mit jeder ihrer 10 Paletten und ohne Palette, probiert 06.12.2026). Die Formeln (UpdateSiegeTower @ 00544750): stehend, Richtungen 0, 6, 7 - gfxNumber = (Richtung + 4) mod 8 + 0x49, imageIDUnk = Richtung + 1, imageID2 = Richtung + 9, 0x47 tiefer gezeichnet; andere Richtungen - gfxNumber = Richtung + 1, imageIDUnk = Richtung + 9, 0x47 tiefer gezeichnet, imageID2 = (Richtung + 4) mod 8 + 0x49 (Zeilen 56-91); beim Bewegen läuft die Schicht Richtung + 9 + (field231 / 2) * 8 durch 8 Bilder (Gangart 99 oder 0x13, Zeilen 325-366; updateUnits @ 00579300 Zeilen 698-713, 754-761); zerstört: Bild 0x55 (Zeilen 649-655)."
+   ]
+  },
+  "59": {
+   "unit_type": 59,
+   "code_name": "UT_S_BATTERINGRAM",
+   "sprite_id": 123,
+   "gm1": "gm/body_battering_ram.gm1",
+   "function": "UpdateBatteringRam @ 005459b0",
+   "states": [],
+   "top_gm1": null,
+   "state_form": "if chain",
+   "read_by_hand": true,
+   "hand_note": [
+    "Read by hand from UpdateBatteringRam @ 005459b0: the siege engines read their tables inline per layer (\"facing - 7 + table[c] * 8\"), which the reader does not follow. Up to three layers from the unit's own file (setUnitValues @ 0053b8e0 lines 18-20), drawn in the order gfxNumber, imageIDUnk, imageID2 (renderUnits @ 004e7810 lines 212-253); the strips lay them over each other. Which layer shows what (engine, crew): see the strips.",
+    "Von Hand gelesen aus UpdateBatteringRam @ 005459b0: die Belagerungsgeräte lesen ihre Tabellen je Schicht direkt in der Formel (\"Richtung - 7 + Tabelle[c] * 8\"), dem folgt der Leser nicht. Bis zu drei Schichten aus der eigenen Datei der Einheit (setUnitValues @ 0053b8e0 Zeilen 18-20), gezeichnet in der Reihenfolge gfxNumber, imageIDUnk, imageID2 (renderUnits @ 004e7810 Zeilen 212-253); die Streifen legen sie übereinander. Welche Schicht was zeigt (Gerät, Mannschaft): siehe die Streifen."
+   ]
+  },
+  "61": {
+   "unit_type": 61,
+   "code_name": "UT_S_BALLISTA",
+   "sprite_id": 120,
+   "gm1": "gm/body_ballista.gm1",
+   "function": "UpdateBallista @ 0056ecd0",
+   "states": [],
+   "top_gm1": null,
+   "state_form": "if chain",
+   "read_by_hand": true,
+   "hand_note": [
+    "Read by hand from UpdateBallista @ 0056ecd0: the siege engines read their tables inline per layer (\"facing - 7 + table[c] * 8\"), which the reader does not follow. Up to three layers from the unit's own file (setUnitValues @ 0053b8e0 lines 18-20), drawn in the order gfxNumber, imageIDUnk, imageID2 (renderUnits @ 004e7810 lines 212-253); the strips lay them over each other. Which layer shows what (engine, crew): see the strips.",
+    "Von Hand gelesen aus UpdateBallista @ 0056ecd0: die Belagerungsgeräte lesen ihre Tabellen je Schicht direkt in der Formel (\"Richtung - 7 + Tabelle[c] * 8\"), dem folgt der Leser nicht. Bis zu drei Schichten aus der eigenen Datei der Einheit (setUnitValues @ 0053b8e0 Zeilen 18-20), gezeichnet in der Reihenfolge gfxNumber, imageIDUnk, imageID2 (renderUnits @ 004e7810 Zeilen 212-253); die Streifen legen sie übereinander. Welche Schicht was zeigt (Gerät, Mannschaft): siehe die Streifen."
+   ]
+  },
+  "77": {
+   "unit_type": 77,
+   "code_name": "UT_S_FBALLISTA",
+   "sprite_id": 197,
+   "gm1": "gm/body_arab_ballista.gm1",
+   "function": "UpdateFireBallista @ 00577cc0",
+   "states": [],
+   "top_gm1": null,
+   "state_form": "if chain",
+   "read_by_hand": true,
+   "hand_note": [
+    "Read by hand from UpdateFireBallista @ 00577cc0: the siege engines read their tables inline per layer (\"facing - 7 + table[c] * 8\"), which the reader does not follow. Up to three layers from the unit's own file (setUnitValues @ 0053b8e0 lines 18-20), drawn in the order gfxNumber, imageIDUnk, imageID2 (renderUnits @ 004e7810 lines 212-253); the strips lay them over each other. Which layer shows what (engine, crew): see the strips.",
+    "Von Hand gelesen aus UpdateFireBallista @ 00577cc0: die Belagerungsgeräte lesen ihre Tabellen je Schicht direkt in der Formel (\"Richtung - 7 + Tabelle[c] * 8\"), dem folgt der Leser nicht. Bis zu drei Schichten aus der eigenen Datei der Einheit (setUnitValues @ 0053b8e0 Zeilen 18-20), gezeichnet in der Reihenfolge gfxNumber, imageIDUnk, imageID2 (renderUnits @ 004e7810 Zeilen 212-253); die Streifen legen sie übereinander. Welche Schicht was zeigt (Gerät, Mannschaft): siehe die Streifen."
    ]
   }
  }
