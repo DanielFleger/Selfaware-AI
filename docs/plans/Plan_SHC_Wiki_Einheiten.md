@@ -62,3 +62,17 @@ G. Checker (pruefer), sheet, commit (#367).
 ## Untouched
 
 Buildings part of the page (except links from unit buildings to their units), worker pages (only linked), SamurAI code.
+
+## Stage H: animations per unit (Daniel 06.12.2026 20:14: "Passt, Animationen" - units stages C-G accepted)
+
+Goal: every fighting unit entry shows its animations (idle, walk, attack, shoot/reload, death, specials) as playable strips like the
+workers (frames_spec.json -> worker_frames.py -> anim_rows on the page), with code lines per animation.
+Probe 20:1x: a reader over the Update<Unit> functions finds the animation table per state automatically (UpdateCrusaderArcher: 14
+states with tables, UpdateSwordsman: 4), but the picture base numbers appear in several code forms and walking / dying run through
+shared functions - so: semi-automatic reader + manual check per unit, not a blind automat.
+Order: H1 reader (tools/research/unit_frames_spec.py) writes a draft spec per unit type (gm1 from DAT_SPRITE_ID, states, tables,
+bases, line refs) -> H2 manual check of the barracks units (9 types) against the code, strips via worker_frames.py, rows on the page
+-> H3 Arabian units (8) -> H4 siege engines, lord, monk, tunneler, laddermen, engineer -> checker, commit, sheet after each batch.
+Measurement per batch: every strip shown in the browser plays; negative run: a wrong base number must give a visibly wrong picture
+(compare with the in-game picture of the same state).
+Risks: shared walk/death tables (one source for many units); units with several picture sets (mounted, carrying). Unchanged: part 2.
