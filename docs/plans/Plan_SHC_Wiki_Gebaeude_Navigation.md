@@ -415,3 +415,20 @@ Proposed order, waiting for Daniel: 1 castle buttons still missing, 2 new proper
 rubble/ownable, demolish refund, storage, units on the building, game description text) + fear-factor value tables, 3 military
 buildings incl. siege engines with recruit lists/prices from units.json and properties 8-10 (damage, fire, siege), 4 group "code only",
 5 units (Plan_SHC_Wiki_Einheiten.md stages C-G).
+
+### 06.12.2026 16:15 Daniel: "deine reihenfolge passt sonst loslegen"; storage capacity asked ("wie viel kapazität pro ressource/essen/waffen")
+
+- Done + committed: storage_capacity.py -> storage.json -> "What fits in" block at stockpile (one good per place, limit table),
+  granary (250 total), armory (50 total), keeps (gold: getResourceSpace answers 1000000). Not yet seen on screen: the wiki server
+  stopped with the session restart; restarting needs Daniel's yes (start rule).
+- Rubble (Daniel asked what it means): DAT_BuildingShowRubbleWhenDestroyed decides whether the ground of a destroyed building keeps a
+  rubble picture (clearBuildingFootprintAndResetUnits @ 004fab70: MiscDisplayLayer 0x4000 inside, 0x2000 at the edge; the Building
+  field is misnamed 'noRubble' but set when rubble stays, destroyBuilding @ 0041a7a0). 40 of our 66 leave rubble, 26 not (farms,
+  quarry, mine, pitch rig, mill, all fear buildings, mercenary post, killing pit, pitch ditch, dog cage). Effect beyond the picture: not read.
+- Step 1 research (decompiled_walls.c, decompiled_walls2.c): walls are tiles, not buildings. placeWalls @ 00502f30: wall +90 height
+  (0x5a), wooden wall +60 (0x3c), crenel +98 (0x62) or +68 (0x44) when it touches only tower tiles, stairs step 16 lower per tile and
+  need >= 24 at the start; crenel sets 0x400000 on every 2nd tile (parity of x/y). Cost processWallBuildingLoss @ 0041c190: stone =
+  (2 x stone-wall tiles + 1 x low-wall tiles + carry) / 4. M_MAPPER_WOODWALL is the game's "Low Wall" / "Niedriger Wall" (cr.tex via text_id 0x1000F; AIV maps AIVBT_LOW_WALL to it) - not a wooden wall (my error 06.12.,
+  not claimed). getWallTilesThatCanBeBuilt: at most 250 tiles per drag. Brazier, heads, flags are entities (CommandSpawnEntity @
+  004845b0), free except brazier gold in Siege That; brazier only on a raised own tile; heads random variant of 7. Moat / anti-moat:
+  GCT_SET_TERRAIN with brush 2, only on the castle site, not near the signpost, refused when getUnownedMoatCount < 15.
