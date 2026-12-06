@@ -11,9 +11,30 @@ import io
 import json
 import math
 import os
+import re
 import sys
 
 RULES = os.path.join("data", "research", "shc_wiki", "popularity_rules.json")
+# which column holds the base value of which Team-Liga column, by the first two English heads of a table (Daniel 06.12.2026 23:51:
+# the Liga columns follow the page's Balance switch; with "Base game" they show the base value)
+SWITCH_PAIRS = {
+    ("Part (game name)", "Condition"): [[2, 3]],
+    ("Coverage", "Ale, base game"): [[1, 2], [3, 4]],
+    ("Popularity", "Skirmish: clock per tick"): [[1, 3], [2, 4]],
+    ("Level", "Name in the game"): [[2, 4], [3, 5]],
+    ("Rations", "Name in the game"): [[5, 6]],
+    ("Population", "Working inns for 100 %"): [[3, 4]],
+    ("Level", "Popularity per week, base game"): [[1, 2], [3, 4], [5, 6]],
+}
+SWITCH_JS = """<script>(function(){
+var mod=document.getElementById('mod'); if(!mod)return;
+function apply(){var liga=mod.value==='liga';
+ [].forEach.call(document.querySelectorAll('table.sw'),function(t){var pairs=JSON.parse(t.getAttribute('data-pairs'));
+  [].forEach.call(t.rows,function(tr){var c=tr.cells;pairs.forEach(function(p){var l=c[p[1]],b=c[p[0]];if(!l||!b)return;
+   if(l.getAttribute('data-liga')===null)l.setAttribute('data-liga',l.innerHTML);
+   l.innerHTML=liga?l.getAttribute('data-liga'):b.innerHTML;});});});
+ var pm=document.getElementById('pc-mode'); if(pm){pm.value=liga?'liga':'game';pm.dispatchEvent(new Event('change'));}}
+mod.addEventListener('change',apply); apply();})();</script>"""
 WEEKS_PER_MONTH = 4  # source: TransformAndRenderPercentage @ 00433c20 line 16 - the report shows (value * 4) / 100
 HUNDREDTHS = 100  # source: same line - the value is kept in hundredths of a point (updatePopularity limits 0..10000)
 STEP = 25  # source: rebalancer templates.lua lines 42-51 - "x * 0x147AE148 >> 32 >> 1, * 0x19": rounded down to 25
@@ -65,8 +86,12 @@ def points(liga_path, h):
         """A table whose header cells are ready two-language HTML (the sheet's rtable translates plain English heads)."""
         th = "".join("<th>%s</th>" % x for x in head)
         tb = "".join("<tr>%s</tr>" % "".join("<td>%s</td>" % c for c in row) for row in rows)
-        return ("<div style='overflow-x:auto'><table border='1' cellpadding='4' style='border-collapse:collapse;font-size:13px'>"
-                "<tr>%s</tr>%s</table></div>" % (th, tb))
+        # the Team-Liga columns follow the Balance switch: (base column, Liga column) by the first two English heads
+        en = [re.sub("<[^>]+>", "", re.search(r"<span class='en'>(.*?)</span>", x).group(1)) if "class='en'" in x else x for x in head]
+        pairs = SWITCH_PAIRS.get((en[0], en[1] if len(en) > 1 else ""))
+        sw = " class='sw' data-pairs='%s'" % json.dumps(pairs) if pairs else ""
+        return ("<div style='overflow-x:auto'><table%s border='1' cellpadding='4' style='border-collapse:collapse;font-size:13px'>"
+                "<tr>%s</tr>%s</table></div>" % (sw, th, tb))
 
     def code(en):
         """A code reference in both languages (only the words line / lines change)."""
@@ -357,7 +382,7 @@ calc();})();</script>""" % json.dumps(data)
                "liegt, sonst 0; ohne Wohnraum 150 (updateCrowding @ 00458e60 Zeilen 15-29).")
     style = ("<style>.pc-row{display:grid;grid-template-columns:260px auto;gap:8px;align-items:center;margin:3px 0}"
              ".pc-l{font-size:13px}</style>")
-    return "%s<p>%s</p><div class='pc'>%s</div>%s%s" % (style, intro, form, out, js)
+    return "%s<p>%s</p><div class='pc'>%s</div>%s%s%s" % (style, intro, form, out, js, SWITCH_JS)
 
 
 def fear_html(ff_liga, h, rtable):

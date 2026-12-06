@@ -204,6 +204,14 @@ Tried in the browser: Liga default -25 / week, 200 weeks to 0, clock +5 = a peas
 +10 = 200 ticks; base maximum +1450 = +58 per month, 4 weeks from 50 to 100 - all equal to the hand calculation. Open: the
 crowding value itself (updateCrowding) is not read yet.
 
+## Checker over part 4 and the Balance switch (06.12.2026 23:52)
+
+Checker (report C:/Users/danie/Documents/DD-Berichte/SAI/pruefer_2026-12-06_teil4_beliebtheit.md): 3 red, 8 yellow, 5 grey - fixed
+in 42c0696e except the open points (lobby start popularity, mothers / children from 50 %, maypole, AI hovels under 50 %, the Liga's
+skirmish-advantage check at an Extreme address, the clock special case at 4000). Daniel 23:51 "Ja, an den Schalter": the Team-Liga
+columns of the 7 tables follow the page's Balance switch (SWITCH_PAIRS / SWITCH_JS in popularity_section.py; with Base game
+they show the base value), the calculator's rule set follows too - tried in the browser (tax row -150 / +225 vs -100 / +175).
+
 ## Measurement and risks
 
 Every number from code lines or a measured run (Wissensregister), never estimated; Liga values from liga_ai.json and the rebalancer,
