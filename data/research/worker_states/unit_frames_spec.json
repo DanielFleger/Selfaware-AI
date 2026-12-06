@@ -3676,6 +3676,53 @@
       "step": 8,
       "source": "HorseArcher_DoShooting @ 00575820 line 85: imageIDUnk = direction to the target + 0x149 + frame * 8 (direction from lines 22-53)"
      }
+    },
+    {
+     "key": "shoot_ride",
+     "states": [
+      "US_MOVE_TO_DESTINATION"
+     ],
+     "head": "Shoot while riding",
+     "title": "2 layers",
+     "kind": "layers",
+     "anim_speed": 1,
+     "what": "Shooting while riding (US_MOVE_TO_DESTINATION, UpdateHorseArcher @ 0057ab50 lines 157-167: once horseArcherShootCheckInterval is over 100 and no shot runs, horseArcherShootingVariation = 4): HorseArcher_DoShooting @ 00575820 plays the parts 4, 5, 6 one after the other (tables ANIM_Frames_HorseArcher_Shooting_1-3, lines 57-104), animationSpeed 1 (line 20); the horse keeps its walking pictures, since updateUnits @ 00579300 lines 620-625 leave the rider alone while a shot runs - one walk picture per move, a move every calculatedMovementSpeed + stateBasedSpeed 2 + 1 ticks (UpdateHorseArcher @ 0057ab50 lines 133-154). The rider turns to the target on his own (HorseArcher_DoShooting lines 22-53) - the strip shows him in the horse's direction.",
+     "layers": [
+      {
+       "role": "gfxNumber (horse)",
+       "kind": "walk_timed",
+       "base": "0x1",
+       "counter": [
+        0,
+        2,
+        4,
+        6,
+        8,
+        10,
+        12,
+        14
+       ],
+       "state_speed": 2,
+       "opposite": false,
+       "facing": true,
+       "formula": "gfxNumber = facing + 1 + field231 * 8 (walk mode 8, field231 0, 2 .. 14)"
+      },
+      {
+       "role": "imageIDUnk (rider)",
+       "kind": "table_chain",
+       "base": "0x149",
+       "gm1": "gm/body_horse_archer_top.gm1",
+       "opposite": false,
+       "facing": true,
+       "tables": [
+        "ANIM_Frames_HorseArcher_Shooting_1",
+        "ANIM_Frames_HorseArcher_Shooting_2",
+        "ANIM_Frames_HorseArcher_Shooting_3"
+       ],
+       "formula": "imageIDUnk = direction to the target + 0x149 + frame * 8 (HorseArcher_DoShooting line 85)"
+      }
+     ],
+     "source": "UpdateHorseArcher @ 0057ab50 lines 133-167; HorseArcher_DoShooting @ 00575820 lines 20, 57-104; updateUnits @ 00579300 lines 620-625"
     }
    ]
   },
@@ -4425,6 +4472,28 @@
      "facing": true,
      "step": 8,
      "source": "UpdateLadderman @ 00563910 line 336 (state US_DEATH_02 from line 333)"
+    },
+    {
+     "key": "ladder_wall",
+     "states": [
+      "3"
+     ],
+     "head": "Ladder at the wall",
+     "title": "1 layer",
+     "kind": "layers",
+     "layers": [
+      {
+       "role": "gfxNumber",
+       "kind": "still",
+       "base": "0xa1",
+       "opposite": false,
+       "facing": true,
+       "formula": "gfxNumber = facing + 0xa1"
+      }
+     ],
+     "anim_speed": null,
+     "what": "The ladder at the wall (Daniel 06.12.2026 22:57): in state 0x67 the ladderman walks to the wall with the walking pictures (UpdateLadderman @ 00563910 lines 187-209); when he is there, the game turns him to the wall (getOrientationThatIsWallTowerOrGatehouse; a place without wall, orientation 0xf, sends him back to US_IDLEUnk), sets the climbing data (updateLogicAndClimbData), plays FX_LADDER_PLACE and goes to state 3 (lines 210-230). State 3 shows one still picture per direction, facing + 0xa1 (lines 140-148) - the ladder stands from then on; no table, so no animation of the raising.",
+     "source": "UpdateLadderman @ 00563910 lines 140-148, 187-230"
     }
    ]
   },

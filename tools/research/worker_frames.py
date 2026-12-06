@@ -80,12 +80,22 @@ def layer_pictures(L, n, tables):
     if L["kind"] == "table":
         vals = run_of(tables[L["table"]])
         return [b + vals[min(i, len(vals) - 1)] * 8 for i in range(n)]
+    if L["kind"] == "table_chain":
+        # several tables played one after the other (the horse archer's shot in three parts, HorseArcher_DoShooting @ 00575820)
+        vals = [v for t in L["tables"] for v in run_of(tables[t])]
+        return [b + vals[min(i, len(vals) - 1)] * 8 for i in range(n)]
+    if L["kind"] == "walk_timed":
+        # a walk under a table animation: one walk picture per move (move_ticks), the cells step every cell_ticks
+        c = L["counter"]
+        return [b + c[(i * L["cell_ticks"] // L["move_ticks"]) % len(c)] * 8 for i in range(n)]
     return [b + c * 8 for c in L["counter"][:n]]
 
 
 def layer_steps(lays, tables):
     """The animation runs as long as its first table (the value the code checks for < 1), else its walk counter, else 1 step."""
     for L in lays:
+        if L["kind"] == "table_chain":
+            return sum(len(run_of(tables[t])) for t in L["tables"])
         if L["kind"] == "table":
             return len(run_of(tables[L["table"]]))
     for L in lays:
@@ -111,6 +121,11 @@ def build(worker, w, tables, speeds, game, toolkit, strip_dir):
             # 18-20: gmIDUnk = DAT_SPRITE_ID), drawn over each other (renderUnits @ 004e7810 lines 212-253); each layer turns with
             # the facing or with the opposite one, (facing + 4) mod 8
             lays = a["layers"]
+            for L in lays:
+                if L["kind"] == "walk_timed":
+                    # a move every calculatedMovementSpeed + stateBasedSpeed + 1 ticks (updateUnits @ 00579300 lines 551-555)
+                    L["move_ticks"] = speeds[w["unit_type"]] + L.get("state_speed", 0) + 1
+                    L["cell_ticks"] = a["anim_speed"] + 1
             n = layer_steps(lays, tables)
             per = [layer_pictures(L, n, tables) for L in lays]
             by_layer = []
@@ -136,7 +151,10 @@ def build(worker, w, tables, speeds, game, toolkit, strip_dir):
                        formula="; ".join(L["formula"] for L in lays), facings=nf, facing_rows=by_layer[0][:nf],
                        layers=[{"role": L["role"], "formula": L["formula"], "pictures": p} for L, p in zip(lays, per)])
             png = os.path.join(strip_dir, re.sub(r"[^a-z0-9]+", "_", worker.lower()), "%s.png" % a["key"])
-            meta = strip(toolkit, gm1, png, by_layer[0][:nf], w["palette"], more=[(gm1, r[:nf]) for r in by_layer[1:]])
+            # a layer may come from another file (the horse archer's rider: frames_spec layer "gm1")
+            meta = strip(toolkit, gm1, png, by_layer[0][:nf], w["palette"],
+                         more=[(os.path.join(game, *L["gm1"].split("/")) if L.get("gm1") else gm1, r[:nf])
+                               for L, r in zip(lays[1:], by_layer[1:])])
             row.update(strip=os.path.relpath(png, os.path.join("docs", "research")).replace("\\", "/"), cell_w=meta["cell_w"],
                        cell_h=meta["cell_h"], pictures_in_file=meta["count_in_file"])
             rows.append(row)

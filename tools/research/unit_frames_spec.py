@@ -593,7 +593,52 @@ LORD_DEATH_WHAT = (
     "907-931; Prüfer 06.12.2026).")
 # the engineer's walks with a load and his seat at the oil (checker 06.12.2026, GELB 3; read again by me)
 _ENG = "UpdateEngineer @ 00564250"
+# the horse archer shooting while riding (Daniel 06.12.2026 22:55: "wo ist die berittene bogenschützen animation mit schießen
+# während sie reiten?"): the horse walks on, the rider plays the three shooting parts one after the other
+_HA = "UpdateHorseArcher @ 0057ab50"
+_HA_WHAT = (
+    "Shooting while riding (US_MOVE_TO_DESTINATION, %s lines 157-167: once horseArcherShootCheckInterval is over 100 and no shot "
+    "runs, horseArcherShootingVariation = 4): HorseArcher_DoShooting @ 00575820 plays the parts 4, 5, 6 one after the other "
+    "(tables ANIM_Frames_HorseArcher_Shooting_1-3, lines 57-104), animationSpeed 1 (line 20); the horse keeps its walking "
+    "pictures, since updateUnits @ 00579300 lines 620-625 leave the rider alone while a shot runs - one walk picture per move, "
+    "a move every calculatedMovementSpeed + stateBasedSpeed 2 + 1 ticks (%s lines 133-154). The rider turns to the target on his "
+    "own (HorseArcher_DoShooting lines 22-53) - the strip shows him in the horse's direction." % (_HA, _HA),
+    "Schießen im Ritt (US_MOVE_TO_DESTINATION, %s Zeilen 157-167: sobald horseArcherShootCheckInterval über 100 ist und kein Schuss "
+    "läuft, horseArcherShootingVariation = 4): HorseArcher_DoShooting @ 00575820 spielt die Teile 4, 5, 6 nacheinander "
+    "(Tabellen ANIM_Frames_HorseArcher_Shooting_1-3, Zeilen 57-104), animationSpeed 1 (Zeile 20); das Pferd behält seine "
+    "Laufbilder, weil updateUnits @ 00579300 Zeilen 620-625 den Reiter während eines Schusses in Ruhe lassen - ein Laufbild je "
+    "Bewegung, eine Bewegung alle calculatedMovementSpeed + stateBasedSpeed 2 + 1 Takte (%s Zeilen 133-154). Der Reiter dreht "
+    "sich selbst zum Ziel (HorseArcher_DoShooting Zeilen 22-53) - der Streifen zeigt ihn in Richtung des Pferdes." % (_HA, _HA))
+_LAD = "UpdateLadderman @ 00563910"
+_LAD_WHAT = (
+    "The ladder at the wall (Daniel 06.12.2026 22:57): in state 0x67 the ladderman walks to the wall with the walking pictures "
+    "(%s lines 187-209); when he is there, the game turns him to the wall (getOrientationThatIsWallTowerOrGatehouse; a place "
+    "without wall, orientation 0xf, sends him back to US_IDLEUnk), sets the climbing data (updateLogicAndClimbData), plays "
+    "FX_LADDER_PLACE and goes to state 3 (lines 210-230). State 3 shows one still picture per direction, facing + 0xa1 (lines "
+    "140-148) - the ladder stands from then on; no table, so no animation of the raising." % _LAD,
+    "Die Leiter an der Mauer (Daniel 06.12.2026 22:57): im Zustand 0x67 geht der Leiterträger mit den Laufbildern zur Mauer (%s "
+    "Zeilen 187-209); ist er da, dreht ihn das Spiel zur Mauer (getOrientationThatIsWallTowerOrGatehouse; ein Platz ohne Mauer, "
+    "Richtung 0xf, schickt ihn zurück nach US_IDLEUnk), setzt die Kletterdaten (updateLogicAndClimbData), spielt FX_LADDER_PLACE "
+    "und wechselt in Zustand 3 (Zeilen 210-230). Zustand 3 zeigt ein festes Bild je Richtung, Richtung + 0xa1 (Zeilen 140-148) - "
+    "die Leiter steht ab da; keine Tabelle, also keine Animation des Aufrichtens." % _LAD)
 HAND_ANIMS = {
+    29: [{"key": "ladder_wall", "states": ["3"], "head": "Ladder at the wall", "title": "1 layer", "kind": "layers",
+          "layers": [{"role": "gfxNumber", "kind": "still", "base": "0xa1", "opposite": False, "facing": True,
+                      "formula": "gfxNumber = facing + 0xa1"}], "anim_speed": None, "what": _LAD_WHAT[0],
+          "source": "%s lines 140-148, 187-230" % _LAD,
+          "_de": {"head": "Leiter an der Mauer", "title": "1 Schicht", "what": _LAD_WHAT[1]}}],
+    74: [{"key": "shoot_ride", "states": ["US_MOVE_TO_DESTINATION"], "head": "Shoot while riding", "title": "2 layers",
+          "kind": "layers", "anim_speed": 1, "what": _HA_WHAT[0],
+          "layers": [{"role": "gfxNumber (horse)", "kind": "walk_timed", "base": "0x1",
+                      "counter": list(range(0, 16, 2)),  # source: updateUnits lines 583-587 (WALK_SRC_8) - field231 0, 2 .. 14
+                      "state_speed": 2, "opposite": False, "facing": True,
+                      "formula": "gfxNumber = facing + 1 + field231 * 8 (walk mode 8, field231 0, 2 .. 14)"},
+                     {"role": "imageIDUnk (rider)", "kind": "table_chain", "base": "0x149", "gm1": "top", "opposite": False,
+                      "facing": True, "tables": ["ANIM_Frames_HorseArcher_Shooting_1", "ANIM_Frames_HorseArcher_Shooting_2",
+                                                 "ANIM_Frames_HorseArcher_Shooting_3"],
+                      "formula": "imageIDUnk = direction to the target + 0x149 + frame * 8 (HorseArcher_DoShooting line 85)"}],
+          "source": "%s lines 133-167; HorseArcher_DoShooting @ 00575820 lines 20, 57-104; updateUnits @ 00579300 lines 620-625" % _HA,
+          "_de": {"head": "Schießen im Ritt", "title": "2 Schichten", "what": _HA_WHAT[1]}}],
     55: [{"key": "death_lord_field18_0xb84", "states": ["death"], "head": "Die", "title": "table field18_0xb84",
           "what": LORD_DEATH_WHAT[0], "kind": "table", "gfx_base": "0x2e0", "table": "field18_0xb84", "anim_speed": 2,
           "facing": False, "step": 1, "source": "UpdateLord @ 0056c560 lines 892-906 (animationSpeed 2, line 894)",
@@ -831,11 +876,18 @@ FLAG_NOTE = ("Outside game mode GM_SOLITARY the game draws a small flag over the
 SIEGE_NOTE = ("Read by hand from %s: the siege engines read their tables inline per layer (\"facing - 7 + table[c] * 8\"), which "
               "the reader does not follow. Up to three layers from the unit's own file (setUnitValues @ 0053b8e0 lines 18-20), drawn "
               "in the order gfxNumber, imageIDUnk, imageID2 (renderUnits @ 004e7810 lines 212-253); the strips lay them over each "
-              "other. Which layer shows what (engine, crew): see the strips.",
+              "other. Which layer shows what (engine, crew): see the strips. Destroyed: one still wreck picture per direction (e.g. "
+              "the catapult: animationSpeed 10000, picture facing + 0x2c1 = the last 8 pictures of its file, removed after 0xc9 "
+              "updates, UpdateCatapult lines 478-517); no extra destruction effect found - ET_DUST_CLOUD and ET_EXPLOSION are "
+              "spawned only by spawnProjectileEntity, updateEntities and generateDustClouds (searched 06.12.2026).",
               "Von Hand gelesen aus %s: die Belagerungsgeräte lesen ihre Tabellen je Schicht direkt in der Formel (\"Richtung - 7 + "
               "Tabelle[c] * 8\"), dem folgt der Leser nicht. Bis zu drei Schichten aus der eigenen Datei der Einheit (setUnitValues "
               "@ 0053b8e0 Zeilen 18-20), gezeichnet in der Reihenfolge gfxNumber, imageIDUnk, imageID2 (renderUnits @ 004e7810 "
-              "Zeilen 212-253); die Streifen legen sie übereinander. Welche Schicht was zeigt (Gerät, Mannschaft): siehe die Streifen.")
+              "Zeilen 212-253); die Streifen legen sie übereinander. Welche Schicht was zeigt (Gerät, Mannschaft): siehe die Streifen. "
+              "Zerstört: ein festes Wrackbild je Richtung (z. B. das Katapult: animationSpeed 10000, Bild Richtung + 0x2c1 = die "
+              "letzten 8 Bilder seiner Datei, entfernt nach 0xc9 Aktualisierungen, UpdateCatapult Zeilen 478-517); kein eigener "
+              "Zerstörungseffekt gefunden - ET_DUST_CLOUD und ET_EXPLOSION erzeugen nur spawnProjectileEntity, updateEntities und "
+              "generateDustClouds (gesucht 06.12.2026).")
 
 
 def siege_anims(t, fn, de_lines):
@@ -1199,6 +1251,9 @@ def main(exe_path, fdir, types):
             h_ = dict(h_)
             for k_, v_ in h_.pop("_de", {}).items():
                 de_lines[h_[k_]] = v_  # the German text of the hand-read animation (head, title, what)
+            if "layers" in h_:
+                # a layer from the unit's second file (the rider): "gm1": "top" -> the file the function puts into gmIDUnk
+                h_["layers"] = [dict(L, gm1=entry["top_gm1"]) if L.get("gm1") == "top" else dict(L) for L in h_["layers"]]
             anims.append(h_)
         if t in HAND_NOTES:
             entry["hand_note"] = list(HAND_NOTES[t])
