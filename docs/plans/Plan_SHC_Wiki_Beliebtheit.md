@@ -138,7 +138,7 @@ only what ucp3.log shows loaded).
   -175 -125 -75 -50 -25 0 50 100 125 150 175. population.gathering_rate_skirmish -> the skirmish clock table (AOB = the base
   values -8 -6 -5 ... found at DAT_TroopDefinedData + 0xb4, line 931); the Liga sets no other population key (liga_ai.json).
 
-## P1 box on the page (06.12.2026 22:3x)
+## P1 box on the page (06.12.2026 22:19, commit fcc54495)
 
 New part "4. Popularity: how the game computes it" (tools/research/popularity_section.py from data/research/shc_wiki/
 popularity_rules.json + liga_ai.json, the Liga values computed the rebalancer's way): when and in which order, the weekly sum,
@@ -147,6 +147,18 @@ ale and religion by coverage; the six timed events; peasants coming and going wi
 parts after it moved up one number (5 open points, 6 full reports, 7 formulas). German check: game texts from cr.tex now carry
 class 'de gt' (game_text in worker_knowledge_sheet.py) and are skipped by the own-word check - negative run: an own "Loewe" in
 our text still stops the build. Browser: section s109 renders in German, 4 tables.
+
+## P2 taxes on the page (06.12.2026 22:23)
+
+Box "4. Taxes: levels, gold and popularity" (popularity_rules.json 'taxes', popularity_section.tax_html): updateTaxing @ 0045bf50
+runs weekly (processSingleTimeTick line 145): level < 3 bribe ((5 - level) x population) / 2 (00459140 line 11, 0 without gold),
+level > 3 tax ((level - 1) x population) / 2 (00459080 line 14); at the month change both sums / 10, gold never below 0 (lines
+28-46) - per month (level - 1) x population x 0.2. Population = PlayerData.currentPopulation (offset 8576, all people). Skirmish
+advantage x 1.5 / 2.5 / 1.2 on the tax (lines 16-41). Names cr.tex 19 entry level + 7 (RenderBuildingMenu_Keep lines 98, 125).
+Liga: rebalancer lines 476-526 - tax gold100 x population / 5 / 8 per week, bribe / 5 / 4 / 2 (the 'divby10' divides by 5), so
+taxation.gold = gold per person per month; neutral level 2 in the Liga, slider text unchanged. Table for 100 people, exact integer
+steps (e.g. 1.65 -> 164). Checked: math.floor(1.65 * 100) = 165 in Python - my first note blaming floating point was wrong and
+is removed.
 
 ## Measurement and risks
 

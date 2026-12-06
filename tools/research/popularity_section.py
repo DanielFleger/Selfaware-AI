@@ -242,7 +242,74 @@ def points(liga_path, h):
         ui("Peasants coming and going", "Bauern kommen und gehen"), clock, t_d, liga_txt,
         src("%s; %s" % (RULES, liga_path)))
     return [{"titel": "4. Popularity: how the game computes it", "hint": "popularity_rules.json (tools/research/popularity_section.py)",
-             "html": html, "rat": ""}]
+             "html": html, "rat": ""},
+            {"titel": "4. Taxes: levels, gold and popularity", "hint": "popularity_rules.json 'taxes' (tools/research/popularity_section.py)",
+             "html": tax_html(r, gold, tax_pop, neutral, h, rtable, code), "rat": ""}]
+
+
+EXAMPLE_PEOPLE = 100  # source: an example population for the table (not a game value)
+
+
+def month_gold_base(level, people, neutral):
+    """Gold per month of the base game for a constant population: four weeks of ((level - 1) x people) / 2 (tax) or ((5 - level) x
+    people) / 2 (bribe), then / 10 (updateTaxing @ 0045bf50 lines 14-46, the two calculate functions line 11 / 14)."""
+    if level > neutral:
+        return (WEEKS_PER_MONTH * (((level - 1) * people) // 2)) // 10
+    if level < neutral:
+        return -((WEEKS_PER_MONTH * (((5 - level) * people) // 2)) // 10)
+    return 0
+
+
+def month_gold_liga(level, people, neutral, gold):
+    """Gold per month under the rebalancer: tax gold100 x people / 5 / 8 per week, bribe gold100 x people / 5 / 4 / 2, then / 10
+    (rebalancer init.lua lines 476-526; the divby10 code divides by 5: magic 0x66666667, sar edx 1)."""
+    g = math.floor(gold[level] * 100)
+    if level > neutral:
+        return (WEEKS_PER_MONTH * (((g * people) // 5) // 8)) // 10
+    if level < neutral:
+        return -((WEEKS_PER_MONTH * ((((g * people) // 5) // 4) // 2)) // 10)
+    return 0
+
+
+def tax_html(r, gold, tax_pop, neutral, h, rtable, code):
+    ui, esc, gt = h["ui"], h["esc"], h["gt"]
+    tx = r["taxes"]
+    base_pop = next(p for p in r["parts"] if p["key"] == "tax")["rows"]
+    rows = []
+    for lv in range(tx["levels"]):
+        n_en, n_de = cr_pair(h, tx["names"]["group"], tx["names"]["first_entry"] + lv)
+        b = month_gold_base(lv, EXAMPLE_PEOPLE, tx["neutral"])
+        lg = month_gold_liga(lv, EXAMPLE_PEOPLE, neutral, gold) if gold else None
+        if lg is not None:
+            lgs = "%+d" % lg if lg else "0"
+            l_cell = ui("%s (%.2f)" % (lgs, gold[lv]), "%s (%s)" % (lgs, ("%.2f" % gold[lv]).replace(".", ",")))
+        else:
+            l_cell = "-"
+        rows.append([esc(str(lv)), gt(n_en.strip('"'), n_de.strip('"')), esc("%+d" % b if b else "0"), esc(val(base_pop[lv][2])),
+                     l_cell, esc(val(tax_pop[lv])) if tax_pop else "-"])
+    t = rtable([ui("Level", "Stufe"), ui("Name in the game", "Name im Spiel"),
+                ui("Base game: gold per month, %d people" % EXAMPLE_PEOPLE, "Grundspiel: Gold je Monat, %d Leute" % EXAMPLE_PEOPLE),
+                ui("Base game: popularity per week (month)", "Grundspiel: Beliebtheit je Woche (Monat)"),
+                ui("Team-Liga: gold per month, %d people (gold per person)" % EXAMPLE_PEOPLE,
+                   "Team-Liga: Gold je Monat, %d Leute (Gold je Person)" % EXAMPLE_PEOPLE),
+                ui("Team-Liga: popularity per week (month)", "Team-Liga: Beliebtheit je Woche (Monat)")], rows)
+    items = [(tx["weekly"]["en"], tx["weekly"]["de"]), (tx["monthly"]["en"], tx["monthly"]["de"]),
+             (tx["population_field"], tx["population_field_de"]), (tx["advantage"]["en"], tx["advantage"]["de"]),
+             ("Names: " + tx["names"]["source"], "Namen: " + tx["names"]["source_de"]),
+             ("Team-Liga: %s In the Liga level %d is the neutral level, but the slider still shows the base game's name for it."
+              % (tx["liga"]["en"], neutral),
+              "Team-Liga: %s In der Liga ist Stufe %d die neutrale Stufe, der Regler zeigt dafür aber weiter den Namen des "
+              "Grundspiels." % (tx["liga"]["de"], neutral))]
+    text = "<ul>%s</ul>" % "".join("<li>%s</li>" % ui(e, d) for e, d in items)
+    note = ui("Gold: + the treasury gains (tax), - it pays (bribe); exact integer steps of the code for a population that stays at "
+              "%d for the 4 weeks - the whole-number weeks make e.g. 164 instead of 165 at 1.65 (412 per week, x 4, / 10). "
+              "Popularity: the part 'Tax' of the weekly sum (see 4. Popularity); a bribe level without gold counts like the neutral "
+              "level." % EXAMPLE_PEOPLE,
+              "Gold: + die Schatzkammer bekommt (Steuer), - sie zahlt (Spende); genaue ganzzahlige Schritte des Codes für eine "
+              "Bevölkerung, die 4 Wochen lang bei %d bleibt - die ganzzahligen Wochen machen z. B. 164 statt 165 bei 1,65 (412 je "
+              "Woche, x 4, / 10). Beliebtheit: der Teil „Steuern“ der Wochensumme (siehe 4. Beliebtheit); eine Spendenstufe ohne "
+              "Gold zählt wie die neutrale Stufe." % EXAMPLE_PEOPLE)
+    return "%s%s<p class='note'>%s</p>" % (text, t, note)
 
 
 if __name__ == "__main__":
