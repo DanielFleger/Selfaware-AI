@@ -461,3 +461,7 @@ buildings incl. siege engines with recruit lists/prices from units.json and prop
   keeps), crenel answer, game help text at 64 (help_texts.py). Pruefer 3/7/4, fixed (report pruefer_2026-12-06_wiki_eigenschaften.md).
   Sheet: SAI_2026-12-06_wiki-eigenschaften-2.html (the first one had two tower names translated by me). Not built: drawbridge refund
   at gatehouse demolish; help texts of castle parts (walls.hlp etc. are not in DAT_BuildingHelpArray). Next: step 3 military buildings.
+- Step 3 done 17:4x: recruit_tables.py -> "Who comes from here" at 6 buildings + "Horses for knights" at the stables; siege engines
+  by their real way (group 61 field / group 14 towers), crew, Liga cost. Pruefer 3/6/1 fixed (pruefer_2026-12-06_wiki_militaer.md).
+  Sheet SAI_2026-12-06_wiki-militaer.html. Open: oil smelter (Pechkessel) and engineers with pots not described yet. Next: step 4
+  group "code only", then units (Plan_SHC_Wiki_Einheiten.md stages C-G).
