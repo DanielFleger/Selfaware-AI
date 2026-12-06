@@ -451,3 +451,9 @@ buildings incl. siege engines with recruit lists/prices from units.json and prop
   stone by quarters with a carried rest, halved again when the tile is lower than 61 above ground (ClickDestroy @ 004826c0). Placing:
   processPlacementResourceLossForBuildingType @ 0041bfd0 - no cost when the player has less wood than a woodcutter hut and no
   woodcutter (hasLessWoodThanTheCostOfAWoodcuttersHutAndNoWoodcutters, which buildings: not read yet); pitch ditch 1 pitch per 4 tiles.
+
+### 06.12.2026 16:52 Daniel: "Ja, weiter" (step 2: new properties for all buildings)
+
+- Correction of my plan-sheet measurement (16:08): "10 fear-factor buildings without the value table" was WRONG. The page has
+  "building type (code)" 66 times = all 66 buildings; my counter split sections at every <h3 id=...>, and the fear block carries its
+  own <h3> ('<bid>-ff-states'), so the value table fell into the next piece. Maypole checked: its table follows the fear block.

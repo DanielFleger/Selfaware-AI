@@ -380,6 +380,9 @@ def building_html(rec, bid, link=None):
             + src(c["source"]),
         ],
         ["health", mv(h["game"], h["liga"]) + src(h["source"])],
+    ]
+    rows += property_rows(rec, c, cost_text, cost_text_de)
+    rows += [
         [
             "population provided",
             esc(rec["population_provided"]["game"]) + src(rec["population_provided"]["source"]),
@@ -669,6 +672,69 @@ def entrance_view(rec):
            "tiles; worker N takes the Nth free tile"),
         odd,
     )
+
+
+_PROPS = {}
+
+
+def property_rows(rec, c, cost_text, cost_text_de):
+    """Placement, height, rubble, enemy-building flag and demolish refund from building_properties.json
+    (tools/research/building_properties.py; plan step 2, Daniel 06.12.2026 16:52)."""
+    if not _PROPS:
+        p = os.path.join("data", "research", "shc_wiki", "building_properties.json")
+        _PROPS.update(json.load(io.open(p, encoding="utf-8")) if os.path.exists(p) else {"buildings": {}})
+    b = _PROPS["buildings"].get(rec["name"])
+    if not b:
+        return []
+    liga = (ui("Team-Liga: these functions do not differ in the running Liga game (code_abgleich.json, 03.11.2026).",
+               "Team-Liga: diese Funktionen weichen im laufenden Liga-Spiel nicht ab (code_abgleich.json, 03.11.2026).")
+            if not _PROPS["liga_changed_functions"] else esc("Team-Liga differs: %s" % ", ".join(_PROPS["liga_changed_functions"])))
+    lim = b["height_limit"]
+    hl_en = "ground height at most %d" % lim if lim >= 0 else "ground height at least %d" % -lim
+    hl_de = "Bodenhöhe höchstens %d" % lim if lim >= 0 else "Bodenhöhe mindestens %d" % -lim
+
+    def yn(v, en_yes, en_no, de_yes, de_no):
+        return (en_yes, de_yes) if v else (en_no, de_no)
+
+    marsh = yn(b["on_marsh"], "on marsh: yes", "on marsh: no", "auf Sumpf: ja", "auf Sumpf: nein")
+    moat = yn(b["on_dug_moat"], "on a dug moat: yes", "on a dug moat: no", "auf gegrabenem Graben: ja", "auf gegrabenem Graben: nein")
+    rock = yn(b["on_rock_ai_only"], "on rock: only AI players", "on rock: no", "auf Fels: nur KI-Spieler", "auf Fels: nein")
+    place_en = "%s; highest minus lowest tile of the footprint at most %d; %s; %s; %s" % (
+        hl_en, b["max_height_difference"], marsh[0], moat[0], rock[0])
+    place_de = "%s; höchstes minus niedrigstes Feld der Grundfläche höchstens %d; %s; %s; %s" % (
+        hl_de, b["max_height_difference"], marsh[1], moat[1], rock[1])
+    half = _PROPS["refund_percent"]
+
+    def back(v):
+        return [n * half // 100 for n in v]
+
+    return [
+        [ui("where it may stand", "wo es stehen darf"), ui(place_en, place_de) + src(
+            "DAT_BuildingPlacement_* [%d] (data_dump.txt), isBuildingPlacementAllowedAtTile @ 004f9a60; rock only for AI: "
+            "checkBuildingCanBePlacedHere @ 005037b0 lines 71-75" % b["bt"])],
+        [ui("height (code)", "Höhe (Code)"), esc(str(b["height"])) + src(
+            "%s; read by getTotalHeightAt @ 004ffba0 and returnSomeHeight @ 004ff990" % b["height_from"])],
+        [ui("after destruction", "nach der Zerstörung"), ui(*(
+            ("destroyed by damage: rubble picture on the ground (gm/tile_ruins.gm1); demolished by its owner: never rubble",
+             "durch Schaden zerstört: Schutt-Bodenbild (gm/tile_ruins.gm1); vom Besitzer abgerissen: nie Schutt") if b["rubble"]
+            else ("no rubble, the ground is cleared", "kein Schutt, der Boden wird geräumt"))) + src(
+            "DAT_BuildingShowRubbleWhenDestroyed[%d] (processDamageToBuilding @ 00516b80); demolishing sets the no-rubble switch: "
+            "ClickDestroyBuilding @ 00481f40 line 82; destroyBuilding @ 0041a7a0, clearBuildingFootprintAndResetUnits @ 004fab70, "
+            "updateGfxLayer @ 00509180" % b["bt"])],
+        [ui("counts as enemy building", "zählt als Feindgebäude"), ui(*(
+            ("yes - an opponent may not place certain things near it", "ja - ein Gegner darf bestimmte Dinge nicht nah daran setzen")
+            if b["enemy_building"] else ("no", "nein"))) + src(
+            "DAT_BuildingTypeOwnable[%d]; only reader: isOpponentBuildingInRange @ 004a9200" % b["bt"])],
+        [ui("demolish gives back", "Abriss gibt zurück"), (
+            ui("nothing through this way: a pitch ditch is removed by destroyPitchDitch (ClickDestroyBuilding @ 00481f40 lines 42-48)",
+               "nichts auf diesem Weg: ein Pechgraben wird von destroyPitchDitch entfernt (ClickDestroyBuilding @ 00481f40 Zeilen 42-48)")
+            if rec["code"]["building_type_name"] == "BT_PITCHDITCH" else mv(
+                cost_text(back(c["game"])), cost_text(back(c["liga"])) if c["liga"] else None, "",
+                cost_text_de(back(c["game"])), cost_text_de(back(c["liga"])) if c["liga"] else None) + src(
+                "%d %% of every cost part, rounded down: MenuItemActionHandler_BuildMenu_DeleteAction @ 004387d0 line 103, "
+                "ClickDestroyBuilding @ 00481f40 lines 83-88 (only while field230_0x288 is 0 - its meaning not read), "
+                "giveBackResourceForDestroyedBuilding @ 00421d70" % half)) + "<br>" + liga],
+    ]
 
 
 def castle_part_html(p, bid):
