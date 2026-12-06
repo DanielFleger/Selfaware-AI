@@ -691,26 +691,36 @@ def points(liga_path, h):
             if fr and h.get("anim_rows"):
                 miss = sorted({st["state"] for st in unit_draft.get(str(t), {}).get("states", []) for a_ in st["anims"] if not a_["gfx_base"]})
                 note = ui("Read from %s by tools/research/unit_frames_spec.py; shown are the states whose picture formula the reader "
-                          "found. Looked at by eye: swordsman walk, melee and stand, archer reload, knight walk, death and the melee "
-                          "with rider (06.12.2026). Not shown (formula not found in the state's code: via goto or a helper variable): "
-                          "%s; also running (sheet offset 0x81) and some deaths. Player colours: palette 2 for all pictures (which "
-                          "player gets which palette: not read)." % (unit_fn.get(t, "?"), ", ".join(miss) or "-"),
+                          "found, plus walking and running (drawn by updateUnits @ 00579300) and climbing a ladder. Looked at by eye: "
+                          "swordsman walk, melee and stand, archer reload and shoot, spearman melee, knight walk, death and the melee "
+                          "with rider, running of archer, spearman, maceman and knight, climbing of archer, spearman and maceman "
+                          "(06.12.2026). Not shown (formula not found in the state's code: via goto or a helper variable): %s; also "
+                          "some deaths. Player colours: palette 2 for all pictures (which player gets which palette: not read)."
+                          % (unit_fn.get(t, "?"), ", ".join(miss) or "-"),
                           "Gelesen aus %s mit tools/research/unit_frames_spec.py; gezeigt sind die Zustände, deren Bildformel der Leser "
-                          "gefunden hat. Per Auge angesehen: Schwertkämpfer Laufen, Nahkampf und Stehen, Bogenschütze Nachladen, Ritter "
-                          "Laufen, Sterben und Nahkampf mit Reiter (06.12.2026). Nicht gezeigt (Formel im Code des Zustands nicht "
-                          "gefunden: über goto oder eine Hilfsvariable): %s; dazu Rennen (Bildversatz 0x81) und manche Tode. "
-                          "Spielerfarben: Palette 2 für alle Bilder (welcher Spieler welche Palette bekommt: nicht gelesen)."
-                          % (unit_fn.get(t, "?"), ", ".join(miss) or "-"))
+                          "gefunden hat, dazu Laufen und Rennen (gezeichnet von updateUnits @ 00579300) und Klettern auf der Leiter. "
+                          "Per Auge angesehen: Schwertkämpfer Laufen, Nahkampf und Stehen, Bogenschütze Nachladen und Schießen, "
+                          "Lanzenträger Nahkampf, Ritter Laufen, Sterben und Nahkampf mit Reiter, Rennen von Bogenschütze, "
+                          "Lanzenträger, Streitkolbenkämpfer und Ritter, Klettern von Bogenschütze, Lanzenträger und "
+                          "Streitkolbenkämpfer (06.12.2026). Nicht gezeigt (Formel im Code des Zustands nicht gefunden: über goto oder "
+                          "eine Hilfsvariable): %s; dazu manche Tode. Spielerfarben: Palette 2 für alle Bilder (welcher Spieler welche "
+                          "Palette bekommt: nicht gelesen)." % (unit_fn.get(t, "?"), ", ".join(miss) or "-"))
+                cn = unit_draft.get(str(t), {}).get("climb_note")
+                if cn:
+                    note += " " + ui(cn[0], cn[1])
                 if u["code_name"] == "UT_E_KNIGHT":
                     note += " " + ui("The game draws the rider from a second file (gm/body_knight_top.gm1, picture imageIDUnk) over "
-                                     "the horse (renderUnits @ 004e7810 lines 215-234); the strips 'table ... + rider ...' lay both "
-                                     "over each other, step by step. Walking and the strips without '+ rider' show only the horse - "
-                                     "there the reader did not find the rider's formula (walking: shared move code, not read).",
+                                     "the horse (renderUnits @ 004e7810 lines 215-234); the strips '... + rider' lay both over each "
+                                     "other, step by step. Walking and running: updateUnits @ 00579300 lines 663-681 - even unit "
+                                     "number: the horse's picture number, + 0x80 at the end of an attack run; odd unit number: + 0x270 "
+                                     "(the rider with a banner). The strips without '+ rider' show only the horse - there the reader "
+                                     "did not find the rider's formula.",
                                      "Den Reiter zeichnet das Spiel aus einer zweiten Datei (gm/body_knight_top.gm1, Bild imageIDUnk) "
-                                     "über das Pferd (renderUnits @ 004e7810 Zeilen 215-234); die Streifen „Tabelle ... + Reiter ...“ "
-                                     "legen beide Schritt für Schritt übereinander. Laufen und die Streifen ohne „+ Reiter“ zeigen nur "
-                                     "das Pferd - dort hat der Leser die Formel des Reiters nicht gefunden (Laufen: gemeinsamer "
-                                     "Bewegungscode, nicht gelesen).")
+                                     "über das Pferd (renderUnits @ 004e7810 Zeilen 215-234); die Streifen „... + Reiter“ legen beide "
+                                     "Schritt für Schritt übereinander. Laufen und Rennen: updateUnits @ 00579300 Zeilen 663-681 - "
+                                     "gerade Einheitennummer: die Bildnummer des Pferdes, + 0x80 am Ende eines Angriffsritts; ungerade "
+                                     "Einheitennummer: + 0x270 (der Reiter mit Fahne). Die Streifen ohne „+ Reiter“ zeigen nur das "
+                                     "Pferd - dort hat der Leser die Formel des Reiters nicht gefunden.")
                 anim = "<details class='anims'><summary>%s</summary><p class='src'>%s</p>%s</details>" % (
                     ui("Animations (%d)" % len(fr), "Animationen (%d)" % len(fr)), note, h["anim_rows"](fr, "u%d" % t)[0])
             body += "<h4 id='unit-%d'>%s</h4><div class='dirs bld'>%s</div>%s%s%s" % (

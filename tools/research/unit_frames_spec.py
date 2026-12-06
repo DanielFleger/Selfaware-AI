@@ -145,6 +145,87 @@ STATE_NAMES = {"US_IDLEUnk": ("Stand", "Stehen"), "US_MELEE_ATTACK": ("Melee att
                "US_MOVE_TO_DESTINATION": ("Walk", "Laufen")}
 
 
+# walking and running pictures: all seven units set walk mode field_0x30_animRelated 0x10, and updateUnits draws that mode
+WALK_SRC = ("updateUnits @ 00579300 lines 652-658: gfxNumber = facing + animationSheetFrameOffset + field234 * 8 (walk mode "
+            "field_0x30_animRelated 0x10, set by %s); field234 + 1 per move, 0..15 (lines 573-577)")
+# when a unit takes the running sheet (animationSheetFrameOffset 0x81) - read by hand in its Update function, 06.12.2026 (EN, DE)
+RUN_WHEN = {
+    22: ("Runs while moving (states 2, US_MOVE_TO_DESTINATION, US_APPEAR|US_IDLEUnk) when moveInstructionSpeedDelayTracker and "
+         "movementRunUpTime are 0, isRallyingUnk of its tribe is 0 and isMatchingSpeed is off; otherwise it walks "
+         "(UpdateCrusaderArcher lines 199-232).",
+         "Rennt beim Bewegen (Zustände 2, US_MOVE_TO_DESTINATION, US_APPEAR|US_IDLEUnk), wenn moveInstructionSpeedDelayTracker und "
+         "movementRunUpTime 0 sind, isRallyingUnk seines tribe 0 ist und isMatchingSpeed aus ist; sonst läuft er "
+         "(UpdateCrusaderArcher Zeilen 199-232)."),
+    24: ("Runs in US_MOVE_TO_DESTINATION only with a target unit (movementType_OR_targetUnitID not 0) and when "
+         "moveInstructionSpeedDelayTracker and movementRunUpTime are 0 (UpdateSpearman lines 494-515); state 3 always runs "
+         "(lines 238-241).",
+         "Rennt in US_MOVE_TO_DESTINATION nur mit einer Zieleinheit (movementType_OR_targetUnitID nicht 0) und wenn "
+         "moveInstructionSpeedDelayTracker und movementRunUpTime 0 sind (UpdateSpearman Zeilen 494-515); Zustand 3 rennt immer "
+         "(Zeilen 238-241)."),
+    26: ("Runs in US_MOVE_TO_DESTINATION when moveInstructionSpeedDelayTracker and movementRunUpTime are 0 - with a target unit "
+         "always, without one only when isMatchingSpeed is off and, in game mode GM_SOLITARY, an enemy is at most 0xc0 micro steps "
+         "away (closestEnemyMicroDistance) (UpdateMaceman lines 400-425).",
+         "Rennt in US_MOVE_TO_DESTINATION, wenn moveInstructionSpeedDelayTracker und movementRunUpTime 0 sind - mit Zieleinheit "
+         "immer, ohne nur bei ausgeschaltetem isMatchingSpeed und, im Spielmodus GM_SOLITARY, mit einem Gegner höchstens 0xc0 "
+         "Mikroschritte entfernt (closestEnemyMicroDistance) (UpdateMaceman Zeilen 400-425)."),
+    28: ("Runs (stateBasedSpeed 2) in US_MOVE_TO_DESTINATION when moveInstructionSpeedDelayTracker and movementRunUpTime are 0 "
+         "and isMatchingSpeed is off (UpdateKnight lines 160-185); in US_APPEAR it shows the running pictures whenever "
+         "moveInstructionSpeedDelayTracker is 0, but with stateBasedSpeed 0 (lines 562-568).",
+         "Rennt (stateBasedSpeed 2) in US_MOVE_TO_DESTINATION, wenn moveInstructionSpeedDelayTracker und movementRunUpTime 0 "
+         "sind und isMatchingSpeed aus ist (UpdateKnight Zeilen 160-185); in US_APPEAR zeigt er die Rennbilder, sobald "
+         "moveInstructionSpeedDelayTracker 0 ist, aber mit stateBasedSpeed 0 (Zeilen 562-568)."),
+}
+# the knight's rider while walking or running: updateUnits @ 00579300 lines 663-681 - imageIDUnk = gfxNumber (the same number in
+# the rider file), + 0x80 for an even unit number that runs at a target unit in the last 16 steps of its path, + 0x270 for an odd
+# unit number (key, offset, rider add, EN head, EN title, DE title, EN what, DE what)
+KNIGHT_RIDER = [
+    ("walk", "0x1", 0, "Walk", "walking pictures + rider", "Laufbilder + Reiter",
+     "Rider of a knight with an even unit number (DAT_CurrentUnitSlotID & 1 = 0).",
+     "Reiter eines Ritters mit gerader Einheitennummer (DAT_CurrentUnitSlotID & 1 = 0)."),
+    ("run", "0x81", 0, "Run", "running pictures + rider", "Rennbilder + Reiter",
+     "Rider of a knight with an even unit number (DAT_CurrentUnitSlotID & 1 = 0).",
+     "Reiter eines Ritters mit gerader Einheitennummer (DAT_CurrentUnitSlotID & 1 = 0)."),
+    ("run_charge", "0x81", 0x80, "Run", "running pictures + rider at the end of an attack run",
+     "Rennbilder + Reiter am Ende eines Angriffsritts",
+     "Rider + 0x80: even unit number, stateBasedSpeed not 0, a target unit (movementType_OR_targetUnitID not 0 or targetingType "
+     "UIT_UNIT_ATTACK_UNIT) and at most 16 steps left on its path (currentIndexInPathPlan >= totalSizeOfPathPlan - 16); the rider "
+     "swings his sword (looked at by eye 06.12.2026).",
+     "Reiter + 0x80: gerade Einheitennummer, stateBasedSpeed nicht 0, eine Zieleinheit (movementType_OR_targetUnitID nicht 0 oder "
+     "targetingType UIT_UNIT_ATTACK_UNIT) und höchstens 16 Schritte Weg übrig (currentIndexInPathPlan >= totalSizeOfPathPlan - 16); "
+     "der Reiter holt mit dem Schwert aus (per Auge angesehen 06.12.2026)."),
+    ("walk_odd", "0x1", 0x270, "Walk", "walking pictures + rider (odd unit number)", "Laufbilder + Reiter (ungerade Einheitennummer)",
+     "Rider + 0x270: every knight with an odd unit number (DAT_CurrentUnitSlotID & 1 = 1) - the second rider look, with a banner "
+     "(looked at by eye 06.12.2026).",
+     "Reiter + 0x270: jeder Ritter mit ungerader Einheitennummer (DAT_CurrentUnitSlotID & 1 = 1) - das zweite Aussehen des Reiters, "
+     "mit Fahne (per Auge angesehen 06.12.2026)."),
+    ("run_odd", "0x81", 0x270, "Run", "running pictures + rider (odd unit number)", "Rennbilder + Reiter (ungerade Einheitennummer)",
+     "Rider + 0x270: every knight with an odd unit number (DAT_CurrentUnitSlotID & 1 = 1) - the second rider look, with a banner "
+     "(looked at by eye 06.12.2026).",
+     "Reiter + 0x270: jeder Ritter mit ungerader Einheitennummer (DAT_CurrentUnitSlotID & 1 = 1) - das zweite Aussehen des Reiters, "
+     "mit Fahne (per Auge angesehen 06.12.2026)."),
+]
+# climbing a ladderman's ladder: updateClimbing @ 0054bfc0 line 61 sets state 0x68, whose case sets the sheet offset; unitClimbing
+# @ 0054c1c0 lines 130-145: gfxNumber = offset + table[field219 / 8] * 8 - 8 + facing, field219 + 1 per update and back to 0 after
+# 0x5f (lines 60-66) - 12 table values (index 0..11), 8 updates each; one round per climbingState, the climb ends at climbingState 5
+CLIMB = [("climb_up", "ANIM_Frames_Shared_UnitClimbingUp", "Climb up a ladder", "Leiter hinauf"),
+         ("climb_down", "ANIM_Frames_Shared_UnitClimbingDown", "Climb down a ladder", "Leiter hinab")]
+# what the pictures at the climbing offset show for a unit that may not climb (looked at by eye)
+CLIMB_EYE = {23: ("they show the crossbow being spanned on the ground, not climbing (looked at by eye 06.12.2026)",
+                  "sie zeigen das Spannen der Armbrust am Boden, kein Klettern (per Auge angesehen 06.12.2026)")}
+CLIMB_STEPS = 12  # source: unitClimbing @ 0054c1c0 lines 60-66, 130-141 - field219 0..0x5f, index field219 / 8 = 0..11
+CLIMB_TICKS = 8  # source: unitClimbing @ 0054c1c0 lines 130-141 - the index moves on every 8 updates of field219
+CLIMB_WHAT = ("Climbing a ladderman's ladder (state 0x68, updateClimbing @ 0054bfc0 line 61): one round of 12 pictures per "
+              "climbingState, the climb ends at climbingState 5 or earlier when the height check of unitClimbing @ 0054c1c0 lines "
+              "77-83 sets 5; how many rounds a wall takes: not measured.",
+              "Klettern auf der Leiter eines Leiterträgers (Zustand 0x68, updateClimbing @ 0054bfc0 Zeile 61): eine Runde aus 12 "
+              "Bildern je climbingState, das Klettern endet bei climbingState 5 oder früher, wenn die Höhenprüfung von unitClimbing "
+              "@ 0054c1c0 Zeilen 77-83 die 5 setzt; wie viele Runden eine Mauer braucht: nicht gemessen.")
+CLIMB_TICKS_NOTE = ("one picture every 8 updates: picture = table[field219 / 8], field219 + 1 per update (unitClimbing @ 0054c1c0 "
+                    "lines 60-62, 130-145)",
+                    "ein Bild alle 8 Aktualisierungen: Bild = Tabelle[field219 / 8], field219 + 1 je Aktualisierung (unitClimbing "
+                    "@ 0054c1c0 Zeilen 60-62, 130-145)")
+
+
 def names_for(state):
     en, de = STATE_NAMES.get(state, ("State %s" % state, "Zustand %s" % state))
     return en, de
@@ -216,9 +297,67 @@ def main(exe_path, fdir, types):
                 anims.append(an)
         de_lines["Walk"] = "Laufen"
         de_lines["walking pictures"] = "Laufbilder"
-        anims.insert(0, {"key": "walk", "states": ["US_MOVE_TO_DESTINATION"], "head": "Walk", "title": "walking pictures",
-                         "what": "walking pictures", "kind": "walk", "offset": "0x1",
-                         "source": "walking pictures: facing + animationSheetFrameOffset (1 when walking) + step * 8, frames_spec _rules walk"})
+        walk_lines = [code[:m.start()].count("\n") + 1 for m in re.finditer(r"animationSheetFrameOffset = 1;", code)]
+        moves = [{"key": "walk", "states": ["US_MOVE_TO_DESTINATION"], "head": "Walk", "title": "walking pictures",
+                  "what": "walking pictures", "kind": "walk", "offset": "0x1",
+                  "source": (WALK_SRC % entry["function"]) + "; animationSheetFrameOffset 1 while walking (lines %s)"
+                  % ", ".join(map(str, walk_lines))}]
+        # running: the function sets animationSheetFrameOffset 0x81 (second walking sheet, pictures 128-255; checker 06.12.2026)
+        run_lines = [code[:m.start()].count("\n") + 1 for m in re.finditer(r"animationSheetFrameOffset = 0x81;", code)]
+        if run_lines:
+            de_lines["Run"] = "Rennen"
+            de_lines["running pictures"] = "Rennbilder"
+            en_w, de_w = RUN_WHEN[t]
+            de_lines[en_w] = de_w
+            moves.append({"key": "run", "states": ["US_MOVE_TO_DESTINATION"], "head": "Run", "title": "running pictures",
+                          "what": en_w, "kind": "walk", "offset": "0x81",
+                          "source": (WALK_SRC % entry["function"]) + "; animationSheetFrameOffset 0x81 while running (lines %s)"
+                          % ", ".join(map(str, run_lines))})
+        if entry["code_name"] == "UT_E_KNIGHT" and entry["top_gm1"]:
+            # the rider rides along in every walking and running picture (updateUnits lines 663-681); the strips without rider go
+            by_key = {m["key"]: m for m in moves}
+            moves = []
+            for key, off, add, head, en_t, de_t, en_w, de_w in KNIGHT_RIDER:
+                de_lines[en_t] = de_t
+                de_lines[en_w] = de_w
+                m = dict(by_key["walk" if off == "0x1" else "run"], key=key, title=en_t,
+                         what=en_w if key != "run" else by_key["run"]["what"] + " " + en_w)
+                if key == "run":
+                    de_lines[m["what"]] = de_lines[by_key["run"]["what"]] + " " + de_w
+                m["top"] = {"gm1": entry["top_gm1"], "add": hex(add),
+                            "source": "updateUnits @ 00579300 lines 663-681: imageIDUnk = gfxNumber%s, drawn over the horse by "
+                                      "renderUnits @ 004e7810 lines 215-234" % ((" + %s" % hex(add)) if add else "")}
+                moves.append(m)
+            de_lines.pop(by_key["run"]["what"], None)  # the knight's page shows the running text only with the rider sentence
+        anims[0:0] = moves
+        # climbing a ladder (state 0x68): only units whose Update function has that case and whose DAT_UNIT_CLIMB is 1 - the value
+        # goes to unitCanClimb (setUnitValues @ 0053b8e0 lines 52-53), which the path finder gets (setDestinationForUnit @ 0053d3d0
+        # lines 77, 98); the crossbowman has the case but 0 there, and its pictures at that offset show another animation
+        climb = next((re.search(r"animationSheetFrameOffset = (0x[0-9a-f]+);", b) for lab, _, b in states(code) if lab == "0x68"), None)
+        if climb and by_type[t]["values"].get("DAT_UNIT_CLIMB") != 1:
+            seen_en, seen_de = CLIMB_EYE.get(t, ("what they show: not looked at", "was sie zeigen: nicht angesehen"))
+            line = next(ln for lab, ln, _ in states(code) if lab == "0x68")
+            entry["climb_note"] = [
+                "%s has the ladder case 0x68 (line %d, sheet offset %s), but DAT_UNIT_CLIMB is 0: the path finder gives it no ladder "
+                "(unitCanClimb, setUnitValues @ 0053b8e0 lines 52-53, setDestinationForUnit @ 0053d3d0 lines 77, 98) - so no "
+                "climbing strip; the pictures at that offset: %s." % (fn, line, climb.group(1), seen_en),
+                "%s hat den Leiter-Zweig 0x68 (Zeile %d, Bildversatz %s), aber DAT_UNIT_CLIMB ist 0: die Wegsuche gibt ihm keine "
+                "Leiter (unitCanClimb, setUnitValues @ 0053b8e0 Zeilen 52-53, setDestinationForUnit @ 0053d3d0 Zeilen 77, 98) - darum "
+                "kein Kletter-Streifen; die Bilder bei diesem Versatz: %s." % (fn, line, climb.group(1), seen_de)]
+            climb = None
+        if climb:
+            o = int(climb.group(1), 16)
+            de_lines[CLIMB_WHAT[0]] = CLIMB_WHAT[1]
+            de_lines[CLIMB_TICKS_NOTE[0]] = CLIMB_TICKS_NOTE[1]
+            line = next(ln for lab, ln, _ in states(code) if lab == "0x68")
+            for key, table, en_h, de_h in CLIMB:
+                de_lines[en_h] = de_h
+                anims.append({"key": key, "states": ["0x68"], "head": en_h, "title": "table %s" % table, "what": CLIMB_WHAT[0],
+                              "kind": "table", "gfx_base": hex(o - 8), "table": table, "facing": True, "step": 8,
+                              "play_steps": CLIMB_STEPS, "ticks": CLIMB_TICKS, "ticks_note": CLIMB_TICKS_NOTE[0],
+                              "source": "%s line %d: state 0x68 sets animationSheetFrameOffset %s; unitClimbing @ 0054c1c0 lines "
+                                        "143-145: gfxNumber = %s + table * 8 - 8 + facing" % (entry["function"], line, climb.group(1),
+                                                                                              climb.group(1))})
         spec[entry["code_name"]] = {"gm1": entry["gm1"], "palette": 2, "sprite_id": sid, "unit_type": t, "anims": anims}
         print(t, entry["gm1"], len(entry["states"]), "states,",
               sum(1 for s in entry["states"] for a in s["anims"] if a["gfx_base"]), "with base,",

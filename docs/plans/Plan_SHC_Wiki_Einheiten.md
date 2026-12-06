@@ -76,7 +76,7 @@ bases, line refs) -> H2 manual check of the barracks units (9 types) against the
 Measurement per batch: every strip shown in the browser plays; negative run: a wrong base number must give a visibly wrong picture
 (compare with the in-game picture of the same state).
 Risks: shared walk/death tables (one source for many units); units with several picture sets (mounted, carrying). Unchanged: part 2.
-- H1+H2 built 20:5x (Daniel 20:19 "Ja, anfangen"): tools/research/unit_frames_spec.py reads Update<Unit> (7 barracks units - not 9 as
+- H1+H2 built, commit ca15d3be 20:25 (Daniel 20:19 "Ja, anfangen"): tools/research/unit_frames_spec.py reads Update<Unit> (7 barracks units - not 9 as
   planned: archer, crossbowman, spearman, pikeman, maceman, swordsman, knight), picture file from the exe's GM name table (index 18 =
   body_archer, 1000 bytes apart), per state the table and the picture formula (with facing * 8 or without); writes
   unit_frames_spec.json; worker_frames.py got spec/out file arguments and cuts the strips into docs/research/unit_frames/ (ignored
@@ -84,7 +84,7 @@ Risks: shared walk/death tables (one source for many units); units with several 
   walk/death; knight shows only the horse (rider in body_knight_top.gm1, not overlaid - open). Negative run: base 0x79 -> 0x7a gives
   a different strip. Browser: players step (background position -300 -> -800 px). Not found by the reader: several states per unit
   (no base) - listed as open.
-- Knight composed 21:0x (Daniel 20:26 "Auch dieser zusammengesetzte ritter stuff"): renderUnits @ 004e7810 lines 215-234 draws a
+- Knight composed, commit ed79ba65 20:30 (Daniel 20:26 "Auch dieser zusammengesetzte ritter stuff"): renderUnits @ 004e7810 lines 215-234 draws a
   second layer (imageIDUnk from gmIDUnk, offset field63_0x88 - not set in UpdateKnight) when graphicSize > 1; UpdateKnight sets
   gmIDUnk = 0x6e (110 = body_knight_top) and per state a rider formula into imageIDUnk. Reader: formulas to gfxNumber (body) and
   imageIDUnk (top), also via a variable; layered units stop at the next table read; rider paired with the body animation of the
@@ -92,9 +92,19 @@ Risks: shared walk/death tables (one source for many units); units with several 
   with sword on the horse, 8 directions); strip 89 % transparent (measured in the browser canvas). Open: rider while walking (shared
   move code), rider variants field111 / field117 not paired.
 - Checker batch 2 (C:\Users\danie\Documents\DD-Berichte\SAI\pruefer_2026-12-06_animationen_schub2.md, 5 red / 7 yellow / 5 grey),
-  fixed 21:1x: end picture never taken as base, facing carried by variables (spearman melee 0x281, archer wall 0x311 - checked, strip
+  fixed, commit d2445c00 20:32: end picture never taken as base, facing carried by variables (spearman melee 0x281, archer wall 0x311 - checked, strip
   rows keep one direction); knight rider pairing (red 3) solved by the composite; no invented animation speed (None, page says so);
   page note names only the strips looked at and lists the states without formula per unit, plus running 0x81 and some deaths; state
   names for SIT_DOWN / FIRE_WEAPON. Still open (yellow 6-10): running sheet 0x81, aim/fire via goto (archer, crossbow), most deaths,
   pikeman decimal bases, DEATH_02 opposite facing.
-- goto followed 21:2x (unit_frames_spec.py): archer aim/fire found (17 -> 21 formulas), fire strip checked by eye (rows keep one direction).
+- goto followed, commit e5dcff29 20:35 (unit_frames_spec.py): archer aim/fire found (17 -> 21 formulas), fire strip checked by eye (rows keep one direction).
+- Running, ladder, rider while walking (06.12.2026 evening, unit_frames_spec.py + worker_frames.py): walking and running pictures come
+  from updateUnits @ 00579300 lines 652-658 (walk mode 0x10 in all seven: facing + animationSheetFrameOffset + field234 * 8, field234
+  0..15). Running = offset 0x81 in archer, spearman, maceman, knight, with the condition per unit read in its Update function
+  (RUN_WHEN). Knight rider while walking/running: updateUnits lines 663-681 - even unit number: same number in body_knight_top,
+  + 0x80 at the end of an attack run (sword swing); odd unit number: + 0x270 (rider with banner) - 5 strips. Ladder: state 0x68 +
+  unitClimbing @ 0054c1c0 lines 130-145 (offset + table * 8 - 8 + facing, 12 pictures, 8 updates each) for units with
+  DAT_UNIT_CLIMB 1 (archer, spearman, maceman); the crossbowman has the case but DAT_UNIT_CLIMB 0, its pictures there show the
+  crossbow being spanned - note on the page instead of a strip. Checked by eye: all 4 running strips, the 5 knight strips, climbing
+  of archer, spearman, maceman (rows keep one direction); browser 76 frames/s, players step. de.json entries of d2445c00 / e5dcff29
+  were not committed then - in this commit.

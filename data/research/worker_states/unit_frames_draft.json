@@ -563,7 +563,11 @@
      "walk_offset": null
     }
    ],
-   "top_gm1": null
+   "top_gm1": null,
+   "climb_note": [
+    "UpdateCrossbowman has the ladder case 0x68 (line 420, sheet offset 0x181), but DAT_UNIT_CLIMB is 0: the path finder gives it no ladder (unitCanClimb, setUnitValues @ 0053b8e0 lines 52-53, setDestinationForUnit @ 0053d3d0 lines 77, 98) - so no climbing strip; the pictures at that offset: they show the crossbow being spanned on the ground, not climbing (looked at by eye 06.12.2026).",
+    "UpdateCrossbowman hat den Leiter-Zweig 0x68 (Zeile 420, Bildversatz 0x181), aber DAT_UNIT_CLIMB ist 0: die Wegsuche gibt ihm keine Leiter (unitCanClimb, setUnitValues @ 0053b8e0 Zeilen 52-53, setDestinationForUnit @ 0053d3d0 Zeilen 77, 98) - darum kein Kletter-Streifen; die Bilder bei diesem Versatz: sie zeigen das Spannen der Armbrust am Boden, kein Klettern (per Auge angesehen 06.12.2026)."
+   ]
   },
   "24": {
    "unit_type": 24,

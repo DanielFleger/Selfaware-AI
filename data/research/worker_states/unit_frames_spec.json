@@ -26,7 +26,19 @@
      "what": "walking pictures",
      "kind": "walk",
      "offset": "0x1",
-     "source": "walking pictures: facing + animationSheetFrameOffset (1 when walking) + step * 8, frames_spec _rules walk"
+     "source": "updateUnits @ 00579300 lines 652-658: gfxNumber = facing + animationSheetFrameOffset + field234 * 8 (walk mode field_0x30_animRelated 0x10, set by UpdateCrusaderArcher @ 0055a800); field234 + 1 per move, 0..15 (lines 573-577); animationSheetFrameOffset 1 while walking (lines 207, 214, 219, 224, 719, 765, 843, 923, 1099, 1251)"
+    },
+    {
+     "key": "run",
+     "states": [
+      "US_MOVE_TO_DESTINATION"
+     ],
+     "head": "Run",
+     "title": "running pictures",
+     "what": "Runs while moving (states 2, US_MOVE_TO_DESTINATION, US_APPEAR|US_IDLEUnk) when moveInstructionSpeedDelayTracker and movementRunUpTime are 0, isRallyingUnk of its tribe is 0 and isMatchingSpeed is off; otherwise it walks (UpdateCrusaderArcher lines 199-232).",
+     "kind": "walk",
+     "offset": "0x81",
+     "source": "updateUnits @ 00579300 lines 652-658: gfxNumber = facing + animationSheetFrameOffset + field234 * 8 (walk mode field_0x30_animRelated 0x10, set by UpdateCrusaderArcher @ 0055a800); field234 + 1 per move, 0..15 (lines 573-577); animationSheetFrameOffset 0x81 while running (lines 210)"
     },
     {
      "key": "us_reload_weaponunk_field19_0xbf4",
@@ -331,6 +343,42 @@
      "facing": false,
      "step": 1,
      "source": "UpdateCrusaderArcher @ 0055a800 line 1228 (state US_STONE_DEATH_03 from line 1224)"
+    },
+    {
+     "key": "climb_up",
+     "states": [
+      "0x68"
+     ],
+     "head": "Climb up a ladder",
+     "title": "table ANIM_Frames_Shared_UnitClimbingUp",
+     "what": "Climbing a ladderman's ladder (state 0x68, updateClimbing @ 0054bfc0 line 61): one round of 12 pictures per climbingState, the climb ends at climbingState 5 or earlier when the height check of unitClimbing @ 0054c1c0 lines 77-83 sets 5; how many rounds a wall takes: not measured.",
+     "kind": "table",
+     "gfx_base": "0x371",
+     "table": "ANIM_Frames_Shared_UnitClimbingUp",
+     "facing": true,
+     "step": 8,
+     "play_steps": 12,
+     "ticks": 8,
+     "ticks_note": "one picture every 8 updates: picture = table[field219 / 8], field219 + 1 per update (unitClimbing @ 0054c1c0 lines 60-62, 130-145)",
+     "source": "UpdateCrusaderArcher @ 0055a800 line 917: state 0x68 sets animationSheetFrameOffset 0x379; unitClimbing @ 0054c1c0 lines 143-145: gfxNumber = 0x379 + table * 8 - 8 + facing"
+    },
+    {
+     "key": "climb_down",
+     "states": [
+      "0x68"
+     ],
+     "head": "Climb down a ladder",
+     "title": "table ANIM_Frames_Shared_UnitClimbingDown",
+     "what": "Climbing a ladderman's ladder (state 0x68, updateClimbing @ 0054bfc0 line 61): one round of 12 pictures per climbingState, the climb ends at climbingState 5 or earlier when the height check of unitClimbing @ 0054c1c0 lines 77-83 sets 5; how many rounds a wall takes: not measured.",
+     "kind": "table",
+     "gfx_base": "0x371",
+     "table": "ANIM_Frames_Shared_UnitClimbingDown",
+     "facing": true,
+     "step": 8,
+     "play_steps": 12,
+     "ticks": 8,
+     "ticks_note": "one picture every 8 updates: picture = table[field219 / 8], field219 + 1 per update (unitClimbing @ 0054c1c0 lines 60-62, 130-145)",
+     "source": "UpdateCrusaderArcher @ 0055a800 line 917: state 0x68 sets animationSheetFrameOffset 0x379; unitClimbing @ 0054c1c0 lines 143-145: gfxNumber = 0x379 + table * 8 - 8 + facing"
     }
    ]
   },
@@ -350,7 +398,7 @@
      "what": "walking pictures",
      "kind": "walk",
      "offset": "0x1",
-     "source": "walking pictures: facing + animationSheetFrameOffset (1 when walking) + step * 8, frames_spec _rules walk"
+     "source": "updateUnits @ 00579300 lines 652-658: gfxNumber = facing + animationSheetFrameOffset + field234 * 8 (walk mode field_0x30_animRelated 0x10, set by UpdateCrossbowman @ 0055c7b0); field234 + 1 per move, 0..15 (lines 573-577); animationSheetFrameOffset 1 while walking (lines 182, 187, 426, 597, 716)"
     },
     {
      "key": "us_idleunk_field56_0x14a4",
@@ -546,7 +594,19 @@
      "what": "walking pictures",
      "kind": "walk",
      "offset": "0x1",
-     "source": "walking pictures: facing + animationSheetFrameOffset (1 when walking) + step * 8, frames_spec _rules walk"
+     "source": "updateUnits @ 00579300 lines 652-658: gfxNumber = facing + animationSheetFrameOffset + field234 * 8 (walk mode field_0x30_animRelated 0x10, set by UpdateSpearman @ 0055da50); field234 + 1 per move, 0..15 (lines 573-577); animationSheetFrameOffset 1 while walking (lines 291, 366, 503, 510, 566, 751, 901)"
+    },
+    {
+     "key": "run",
+     "states": [
+      "US_MOVE_TO_DESTINATION"
+     ],
+     "head": "Run",
+     "title": "running pictures",
+     "what": "Runs in US_MOVE_TO_DESTINATION only with a target unit (movementType_OR_targetUnitID not 0) and when moveInstructionSpeedDelayTracker and movementRunUpTime are 0 (UpdateSpearman lines 494-515); state 3 always runs (lines 238-241).",
+     "kind": "walk",
+     "offset": "0x81",
+     "source": "updateUnits @ 00579300 lines 652-658: gfxNumber = facing + animationSheetFrameOffset + field234 * 8 (walk mode field_0x30_animRelated 0x10, set by UpdateSpearman @ 0055da50); field234 + 1 per move, 0..15 (lines 573-577); animationSheetFrameOffset 0x81 while running (lines 240, 506)"
     },
     {
      "key": "us_idleunk_field94_0x1c54",
@@ -755,6 +815,42 @@
      "facing": false,
      "step": 1,
      "source": "UpdateSpearman @ 0055da50 line 879 (state US_STONE_DEATH_03 from line 875)"
+    },
+    {
+     "key": "climb_up",
+     "states": [
+      "0x68"
+     ],
+     "head": "Climb up a ladder",
+     "title": "table ANIM_Frames_Shared_UnitClimbingUp",
+     "what": "Climbing a ladderman's ladder (state 0x68, updateClimbing @ 0054bfc0 line 61): one round of 12 pictures per climbingState, the climb ends at climbingState 5 or earlier when the height check of unitClimbing @ 0054c1c0 lines 77-83 sets 5; how many rounds a wall takes: not measured.",
+     "kind": "table",
+     "gfx_base": "0x179",
+     "table": "ANIM_Frames_Shared_UnitClimbingUp",
+     "facing": true,
+     "step": 8,
+     "play_steps": 12,
+     "ticks": 8,
+     "ticks_note": "one picture every 8 updates: picture = table[field219 / 8], field219 + 1 per update (unitClimbing @ 0054c1c0 lines 60-62, 130-145)",
+     "source": "UpdateSpearman @ 0055da50 line 559: state 0x68 sets animationSheetFrameOffset 0x181; unitClimbing @ 0054c1c0 lines 143-145: gfxNumber = 0x181 + table * 8 - 8 + facing"
+    },
+    {
+     "key": "climb_down",
+     "states": [
+      "0x68"
+     ],
+     "head": "Climb down a ladder",
+     "title": "table ANIM_Frames_Shared_UnitClimbingDown",
+     "what": "Climbing a ladderman's ladder (state 0x68, updateClimbing @ 0054bfc0 line 61): one round of 12 pictures per climbingState, the climb ends at climbingState 5 or earlier when the height check of unitClimbing @ 0054c1c0 lines 77-83 sets 5; how many rounds a wall takes: not measured.",
+     "kind": "table",
+     "gfx_base": "0x179",
+     "table": "ANIM_Frames_Shared_UnitClimbingDown",
+     "facing": true,
+     "step": 8,
+     "play_steps": 12,
+     "ticks": 8,
+     "ticks_note": "one picture every 8 updates: picture = table[field219 / 8], field219 + 1 per update (unitClimbing @ 0054c1c0 lines 60-62, 130-145)",
+     "source": "UpdateSpearman @ 0055da50 line 559: state 0x68 sets animationSheetFrameOffset 0x181; unitClimbing @ 0054c1c0 lines 143-145: gfxNumber = 0x181 + table * 8 - 8 + facing"
     }
    ]
   },
@@ -774,7 +870,7 @@
      "what": "walking pictures",
      "kind": "walk",
      "offset": "0x1",
-     "source": "walking pictures: facing + animationSheetFrameOffset (1 when walking) + step * 8, frames_spec _rules walk"
+     "source": "updateUnits @ 00579300 lines 652-658: gfxNumber = facing + animationSheetFrameOffset + field234 * 8 (walk mode field_0x30_animRelated 0x10, set by UpdatePikeman @ 0055f110); field234 + 1 per move, 0..15 (lines 573-577); animationSheetFrameOffset 1 while walking (lines 346, 423, 504, 509, 557, 768, 884)"
     },
     {
      "key": "us_idleunk_field37_0x10c8",
@@ -1018,7 +1114,19 @@
      "what": "walking pictures",
      "kind": "walk",
      "offset": "0x1",
-     "source": "walking pictures: facing + animationSheetFrameOffset (1 when walking) + step * 8, frames_spec _rules walk"
+     "source": "updateUnits @ 00579300 lines 652-658: gfxNumber = facing + animationSheetFrameOffset + field234 * 8 (walk mode field_0x30_animRelated 0x10, set by UpdateMaceman @ 00560700); field234 + 1 per move, 0..15 (lines 573-577); animationSheetFrameOffset 1 while walking (lines 251, 326, 412, 419, 473, 691, 839)"
+    },
+    {
+     "key": "run",
+     "states": [
+      "US_MOVE_TO_DESTINATION"
+     ],
+     "head": "Run",
+     "title": "running pictures",
+     "what": "Runs in US_MOVE_TO_DESTINATION when moveInstructionSpeedDelayTracker and movementRunUpTime are 0 - with a target unit always, without one only when isMatchingSpeed is off and, in game mode GM_SOLITARY, an enemy is at most 0xc0 micro steps away (closestEnemyMicroDistance) (UpdateMaceman lines 400-425).",
+     "kind": "walk",
+     "offset": "0x81",
+     "source": "updateUnits @ 00579300 lines 652-658: gfxNumber = facing + animationSheetFrameOffset + field234 * 8 (walk mode field_0x30_animRelated 0x10, set by UpdateMaceman @ 00560700); field234 + 1 per move, 0..15 (lines 573-577); animationSheetFrameOffset 0x81 while running (lines 415)"
     },
     {
      "key": "us_idleunk_field48_0x1304",
@@ -1147,6 +1255,42 @@
      "facing": false,
      "step": 1,
      "source": "UpdateMaceman @ 00560700 line 817 (state US_STONE_DEATH_03 from line 813)"
+    },
+    {
+     "key": "climb_up",
+     "states": [
+      "0x68"
+     ],
+     "head": "Climb up a ladder",
+     "title": "table ANIM_Frames_Shared_UnitClimbingUp",
+     "what": "Climbing a ladderman's ladder (state 0x68, updateClimbing @ 0054bfc0 line 61): one round of 12 pictures per climbingState, the climb ends at climbingState 5 or earlier when the height check of unitClimbing @ 0054c1c0 lines 77-83 sets 5; how many rounds a wall takes: not measured.",
+     "kind": "table",
+     "gfx_base": "0xf9",
+     "table": "ANIM_Frames_Shared_UnitClimbingUp",
+     "facing": true,
+     "step": 8,
+     "play_steps": 12,
+     "ticks": 8,
+     "ticks_note": "one picture every 8 updates: picture = table[field219 / 8], field219 + 1 per update (unitClimbing @ 0054c1c0 lines 60-62, 130-145)",
+     "source": "UpdateMaceman @ 00560700 line 467: state 0x68 sets animationSheetFrameOffset 0x101; unitClimbing @ 0054c1c0 lines 143-145: gfxNumber = 0x101 + table * 8 - 8 + facing"
+    },
+    {
+     "key": "climb_down",
+     "states": [
+      "0x68"
+     ],
+     "head": "Climb down a ladder",
+     "title": "table ANIM_Frames_Shared_UnitClimbingDown",
+     "what": "Climbing a ladderman's ladder (state 0x68, updateClimbing @ 0054bfc0 line 61): one round of 12 pictures per climbingState, the climb ends at climbingState 5 or earlier when the height check of unitClimbing @ 0054c1c0 lines 77-83 sets 5; how many rounds a wall takes: not measured.",
+     "kind": "table",
+     "gfx_base": "0xf9",
+     "table": "ANIM_Frames_Shared_UnitClimbingDown",
+     "facing": true,
+     "step": 8,
+     "play_steps": 12,
+     "ticks": 8,
+     "ticks_note": "one picture every 8 updates: picture = table[field219 / 8], field219 + 1 per update (unitClimbing @ 0054c1c0 lines 60-62, 130-145)",
+     "source": "UpdateMaceman @ 00560700 line 467: state 0x68 sets animationSheetFrameOffset 0x101; unitClimbing @ 0054c1c0 lines 143-145: gfxNumber = 0x101 + table * 8 - 8 + facing"
     }
    ]
   },
@@ -1166,7 +1310,7 @@
      "what": "walking pictures",
      "kind": "walk",
      "offset": "0x1",
-     "source": "walking pictures: facing + animationSheetFrameOffset (1 when walking) + step * 8, frames_spec _rules walk"
+     "source": "updateUnits @ 00579300 lines 652-658: gfxNumber = facing + animationSheetFrameOffset + field234 * 8 (walk mode field_0x30_animRelated 0x10, set by UpdateSwordsman @ 00561c10); field234 + 1 per move, 0..15 (lines 573-577); animationSheetFrameOffset 1 while walking (lines 171, 176, 199, 431, 552)"
     },
     {
      "key": "us_idleunk_field106_0x1ec4",
@@ -1326,11 +1470,84 @@
       "US_MOVE_TO_DESTINATION"
      ],
      "head": "Walk",
-     "title": "walking pictures",
-     "what": "walking pictures",
+     "title": "walking pictures + rider",
+     "what": "Rider of a knight with an even unit number (DAT_CurrentUnitSlotID & 1 = 0).",
      "kind": "walk",
      "offset": "0x1",
-     "source": "walking pictures: facing + animationSheetFrameOffset (1 when walking) + step * 8, frames_spec _rules walk"
+     "source": "updateUnits @ 00579300 lines 652-658: gfxNumber = facing + animationSheetFrameOffset + field234 * 8 (walk mode field_0x30_animRelated 0x10, set by UpdateKnight @ 00562aa0); field234 + 1 per move, 0..15 (lines 573-577); animationSheetFrameOffset 1 while walking (lines 169, 176, 181, 209, 429, 571)",
+     "top": {
+      "gm1": "gm/body_knight_top.gm1",
+      "add": "0x0",
+      "source": "updateUnits @ 00579300 lines 663-681: imageIDUnk = gfxNumber, drawn over the horse by renderUnits @ 004e7810 lines 215-234"
+     }
+    },
+    {
+     "key": "run",
+     "states": [
+      "US_MOVE_TO_DESTINATION"
+     ],
+     "head": "Run",
+     "title": "running pictures + rider",
+     "what": "Runs (stateBasedSpeed 2) in US_MOVE_TO_DESTINATION when moveInstructionSpeedDelayTracker and movementRunUpTime are 0 and isMatchingSpeed is off (UpdateKnight lines 160-185); in US_APPEAR it shows the running pictures whenever moveInstructionSpeedDelayTracker is 0, but with stateBasedSpeed 0 (lines 562-568). Rider of a knight with an even unit number (DAT_CurrentUnitSlotID & 1 = 0).",
+     "kind": "walk",
+     "offset": "0x81",
+     "source": "updateUnits @ 00579300 lines 652-658: gfxNumber = facing + animationSheetFrameOffset + field234 * 8 (walk mode field_0x30_animRelated 0x10, set by UpdateKnight @ 00562aa0); field234 + 1 per move, 0..15 (lines 573-577); animationSheetFrameOffset 0x81 while running (lines 172, 566)",
+     "top": {
+      "gm1": "gm/body_knight_top.gm1",
+      "add": "0x0",
+      "source": "updateUnits @ 00579300 lines 663-681: imageIDUnk = gfxNumber, drawn over the horse by renderUnits @ 004e7810 lines 215-234"
+     }
+    },
+    {
+     "key": "run_charge",
+     "states": [
+      "US_MOVE_TO_DESTINATION"
+     ],
+     "head": "Run",
+     "title": "running pictures + rider at the end of an attack run",
+     "what": "Rider + 0x80: even unit number, stateBasedSpeed not 0, a target unit (movementType_OR_targetUnitID not 0 or targetingType UIT_UNIT_ATTACK_UNIT) and at most 16 steps left on its path (currentIndexInPathPlan >= totalSizeOfPathPlan - 16); the rider swings his sword (looked at by eye 06.12.2026).",
+     "kind": "walk",
+     "offset": "0x81",
+     "source": "updateUnits @ 00579300 lines 652-658: gfxNumber = facing + animationSheetFrameOffset + field234 * 8 (walk mode field_0x30_animRelated 0x10, set by UpdateKnight @ 00562aa0); field234 + 1 per move, 0..15 (lines 573-577); animationSheetFrameOffset 0x81 while running (lines 172, 566)",
+     "top": {
+      "gm1": "gm/body_knight_top.gm1",
+      "add": "0x80",
+      "source": "updateUnits @ 00579300 lines 663-681: imageIDUnk = gfxNumber + 0x80, drawn over the horse by renderUnits @ 004e7810 lines 215-234"
+     }
+    },
+    {
+     "key": "walk_odd",
+     "states": [
+      "US_MOVE_TO_DESTINATION"
+     ],
+     "head": "Walk",
+     "title": "walking pictures + rider (odd unit number)",
+     "what": "Rider + 0x270: every knight with an odd unit number (DAT_CurrentUnitSlotID & 1 = 1) - the second rider look, with a banner (looked at by eye 06.12.2026).",
+     "kind": "walk",
+     "offset": "0x1",
+     "source": "updateUnits @ 00579300 lines 652-658: gfxNumber = facing + animationSheetFrameOffset + field234 * 8 (walk mode field_0x30_animRelated 0x10, set by UpdateKnight @ 00562aa0); field234 + 1 per move, 0..15 (lines 573-577); animationSheetFrameOffset 1 while walking (lines 169, 176, 181, 209, 429, 571)",
+     "top": {
+      "gm1": "gm/body_knight_top.gm1",
+      "add": "0x270",
+      "source": "updateUnits @ 00579300 lines 663-681: imageIDUnk = gfxNumber + 0x270, drawn over the horse by renderUnits @ 004e7810 lines 215-234"
+     }
+    },
+    {
+     "key": "run_odd",
+     "states": [
+      "US_MOVE_TO_DESTINATION"
+     ],
+     "head": "Run",
+     "title": "running pictures + rider (odd unit number)",
+     "what": "Rider + 0x270: every knight with an odd unit number (DAT_CurrentUnitSlotID & 1 = 1) - the second rider look, with a banner (looked at by eye 06.12.2026).",
+     "kind": "walk",
+     "offset": "0x81",
+     "source": "updateUnits @ 00579300 lines 652-658: gfxNumber = facing + animationSheetFrameOffset + field234 * 8 (walk mode field_0x30_animRelated 0x10, set by UpdateKnight @ 00562aa0); field234 + 1 per move, 0..15 (lines 573-577); animationSheetFrameOffset 0x81 while running (lines 172, 566)",
+     "top": {
+      "gm1": "gm/body_knight_top.gm1",
+      "add": "0x270",
+      "source": "updateUnits @ 00579300 lines 663-681: imageIDUnk = gfxNumber + 0x270, drawn over the horse by renderUnits @ 004e7810 lines 215-234"
+     }
     },
     {
      "key": "us_idleunk_field113_0x2184_field112_0x2104",

@@ -153,6 +153,14 @@ def build(worker, w, tables, speeds, game, toolkit, strip_dir):
                 if add:
                     # the page needs a playback rate: plain-ground speed + the smaller uphill add (4) as the example
                     row["ticks_per_step"] = speed + int(add.split()[0]) + 1
+            if a.get("top"):
+                # a second layer from another file with the same picture number + add (the knight's rider while walking or
+                # running, updateUnits @ 00579300 lines 663-681, stage H 06.12.2026)
+                tp = a["top"]
+                tadd = int(tp["add"], 16)
+                row["top"] = {"gm1": tp["gm1"], "source": tp["source"], "pictures": [p + tadd for p in pics], "facing": True,
+                              "add": tp["add"]}
+                row["formula"] += "; rider: the same number%s from %s" % ((" + %s" % tp["add"]) if tadd else "", tp["gm1"])
         else:  # table
             names = a.get("tables") or [a["table"]]
             seqs_raw = [run_of(tables[n], int(a["stop_value"], 16) if "stop_value" in a else None) for n in names]
@@ -194,6 +202,11 @@ def build(worker, w, tables, speeds, game, toolkit, strip_dir):
                     " / ".join(names),
                 ),
             )
+            if "ticks" in a:
+                # frames_spec "ticks": the code steps this table by its own counter, not by animationSpeed (e.g. climbing a ladder,
+                # unitClimbing @ 0054c1c0 lines 130-145)
+                row["ticks_per_step"] = a["ticks"]
+                row["ticks_note"] = a["ticks_note"]
             for k in ("sound", "end_gfx"):
                 if k in a:
                     row[k] = a[k]
