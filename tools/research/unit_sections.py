@@ -60,6 +60,24 @@ def points(liga_path, h):
         return None, None
 
     out = []
+    # how a missile's damage is computed (stage D; processEntityDamageToUnit @ 00531920, read 06.12.2026)
+    lr = json.load(io.open(liga_path, encoding="utf-8")).get("reduce_height_advantage")
+    out.append({"titel": "3. Units: how missile damage works", "hint": "processEntityDamageToUnit @ 00531920", "rat": "", "html":
+        "<h3 id='units-missiles'>%s</h3><ul><li>%s</li><li>%s</li><li>%s</li><li>%s</li></ul>%s" % (
+            ui("How missile damage works", "Wie Geschossschaden entsteht"),
+            ui("Start: the target's table value for the missile kind (arrow, sling stone, everything else = crossbow bolt column).",
+               "Anfang: der Tabellenwert des Ziels für die Geschossart (Pfeil, Schleuderstein, alles andere = Spalte Armbrustbolzen)."),
+            ui("Then the fear factor of the shooter's owner changes it (ComputeDamageFearFactorBonus), siege engines take half.",
+               "Dann ändert ihn der Angstfaktor des Schützen-Besitzers (ComputeDamageFearFactorBonus), Belagerungsgeräte nehmen die Hälfte."),
+            ui("Shooting upwards: when the missile starts more than 30 height units below the target, it does a third - a ballista bolt "
+               "half, and an engineer carrying something takes a twentieth (lines 318-329).",
+               "Schuss nach oben: startet das Geschoss mehr als 30 Höheneinheiten unter dem Ziel, macht es ein Drittel - ein "
+               "Ballistenbolzen die Hälfte, und ein Baumeister mit Last nimmt ein Zwanzigstel (Zeilen 318-329)."),
+            ui("Team-Liga: reduce_height_advantage = %s - by its description the upward penalty becomes 50 %% instead of 66 %% less "
+               "(not read in the rebalancer code)." % lr,
+               "Team-Liga: reduce_height_advantage = %s - laut ihrer Beschreibung macht ein Schuss nach oben dann 50 %% statt 66 %% "
+               "weniger (im rebalancer-Code nicht gelesen)." % lr),
+            src("processEntityDamageToUnit @ 00531920 lines 270-329; Liga: config_schema.json reduce_height_advantage"))})
     for key, en, de, types in units["origin_groups"]:
         if key == "unused":
             continue

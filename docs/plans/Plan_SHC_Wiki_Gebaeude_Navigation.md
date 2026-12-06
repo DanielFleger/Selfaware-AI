@@ -491,3 +491,7 @@ firethrower 11, catapult 57, treb 68, fbal 39, towerbal 68, mangonel 54; reduce_
   bonus - liga reduce_height_advantage: "projectiles do 66% less damage when shooting at higher elevation (>= 30 units); setting -> 50%"
   (config_schema.json, a claim to verify in processEntityDamageToUnit 00531920), range bonus from height (find in code); (3) terrain
   speed; then pruefer, commit, sheet.
+- Stage D (2) part done: box "How missile damage works" at the top of part 3 (processEntityDamageToUnit 00531920 lines 270-329:
+  table value -> fear factor -> siege half -> upward > 30 height units: a third, ballista half, engineer with load a twentieth).
+  Liga reduce_height_advantage from its description only. STILL OPEN in D: range bonus from height/walls (not found yet), terrain
+  speed, specials (fire, moat digging, assassin, horse archer); then pruefer + sheet. Not browser-checked yet: the new box.
