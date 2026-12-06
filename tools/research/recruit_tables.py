@@ -113,12 +113,22 @@ def main(funcs, liga_path):
         "dog_cage": ("the dogs come with the cage: placing it spawns %d dogs at its entrance; they are paid with the cage" % len(dog_lines),
                      "die Hunde kommen mit dem Zwinger: beim Setzen entstehen %d Hunde an seinem Eingang; bezahlt werden sie mit dem "
                      "Zwinger" % len(dog_lines)),
-        "field": ("Siege engines in the field: select engineers and press the build button of the unit panel (build menu group 61, "
-                  "M_MAPPER_ENGINEER_BUILD); they put up a siege tent - the building site - and build the engine, which then needs "
-                  "its crew of engineers. The tent itself needs 2 or 3 engineers.",
-                  "Belagerungsgeräte im Feld: Baumeister anwählen und im Einheiten-Fenster den Bau-Knopf drücken (Baumenü-Gruppe 61, "
-                  "M_MAPPER_ENGINEER_BUILD); sie stellen ein Belagerungszelt auf - die Baustelle - und bauen das Gerät, das danach "
-                  "seine Mannschaft aus Baumeistern braucht. Das Zelt selbst braucht 2 oder 3 Baumeister."),
+        # chain in Daniel's words (06.12.2026 18:12) and what the code shows (UpdateCatapultBuilding @ 0041f3b0 lines 52-162)
+        "field": ("The chain: 1. select engineers, 2. choose the siege engine in the unit panel (build menu group 61, "
+                  "M_MAPPER_ENGINEER_BUILD), 3. place the siege tent - the building site, 4. the engineers walk into the tent by "
+                  "themselves, or you send them in (Daniel: at most as many as the engine needs, fewer are possible), 5. every update "
+                  "the tent adds its number of engineers to the progress - more engineers build faster; above 320 the engine is done, "
+                  "the tent disappears (no rubble) and the engine stands there, 6. with exactly the full crew inside (catapult: 2) "
+                  "they man it at once; with fewer, they leave the tent with the order to man the engine and the engine counts 0 crew. "
+                  "Read for the catapult; the other engines have their own update functions (not read one by one).",
+                  "Die Kette: 1. Baumeister anwählen, 2. im Einheiten-Fenster das Belagerungsgerät wählen (Baumenü-Gruppe 61, "
+                  "M_MAPPER_ENGINEER_BUILD), 3. das Belagerungszelt setzen - die Baustelle, 4. die Baumeister laufen von selbst ins Zelt, "
+                  "oder man schickt sie hinein (Daniel: höchstens so viele, wie das Gerät braucht, weniger geht auch), 5. bei jedem "
+                  "Durchlauf zählt das Zelt seine Zahl an Baumeistern zum Fortschritt - mehr Baumeister bauen schneller; über 320 ist das "
+                  "Gerät fertig, das Zelt verschwindet (ohne Schutt) und das Gerät steht da, 6. sind genau so viele drin, wie es "
+                  "braucht (Katapult: 2), bedienen sie es sofort; sind es weniger, kommen sie mit dem Auftrag heraus, das Gerät zu "
+                  "bemannen, und das Gerät zählt 0 Mann. Gelesen beim Katapult; die anderen Geräte haben eigene Funktionen "
+                  "(nicht einzeln gelesen)."),
         "tower": ("On towers: placed from the build menu (military sub menu, group 14) onto a tower; engineers man it.",
                   "Auf Türmen: aus dem Baumenü (Militär-Untermenü, Gruppe 14) auf einen Turm gesetzt; Baumeister bedienen es."),
     }

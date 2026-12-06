@@ -121,7 +121,24 @@ def points(liga_path, h):
                                    "Liga-Grundwert für alle Ziele: %s (Ausnahmen oben)" % lg["baseMeleeDamage"]) if "baseMeleeDamage" in lg else "")
                              + src("DAT_MELEE_DAMAGE[%d][target] (units.json melee_damage_to); Liga: baseMeleeDamage, meleeDamageVs" % t)])
             o = u.get("origin") or {}
-            rows.append([ui("comes from", "kommt aus"), ui(o.get("how_en") or "-", o.get("how_de") or "-") + src(o.get("source") or "-")])
+            # how you get it, with the last step (Daniel 06.12.2026 18:12: "in welchem gebäude man diese ausbildet bzw. was der
+            # letzte schritt ist ... dann sieht man die kette"): the corrected texts of recruit_tables.json per section
+            sec = r.get("section") if r else None
+            how = rec["how"].get(sec) if sec else None
+            if how:
+                rows.append([ui("how you get it", "so bekommt man sie"), ui(how[0], how[1]) + src(o.get("source") or "-")])
+            else:
+                rows.append([ui("how you get it", "so bekommt man sie"), ui("not recruited; see the code source", "wird nicht rekrutiert; siehe Code-Quelle")
+                             + src(o.get("source") or "-")])
+            if u["code_name"] == "UT_E_ENGINEER":
+                rows.append([ui("what he can do", "was er kann"), ui(
+                    "builds siege engines (see the chain at the siege engines), mans siege engines, mangonel and tower ballista "
+                    "(order UIT_MAN_SIEGE_EQUIPMENT); with a pot from the oil smelter he becomes the engineer with oil (own editor "
+                    "button) - what he does with it: not read on this page yet",
+                    "baut Belagerungsgeräte (siehe die Kette bei den Belagerungsgeräten), bemannt Belagerungsgeräte, Mange und "
+                    "Balliste (Auftrag UIT_MAN_SIEGE_EQUIPMENT); mit einem Topf aus dem Pechkessel wird er zum Baumeister mit Pech "
+                    "(eigener Editor-Knopf) - was er damit macht: auf dieser Seite noch nicht gelesen")
+                    + src("UpdateCatapultBuilding @ 0041f3b0 line 95; editor button M_MAPPER_PEOPLE_ENGINEERS_POTS")])
             other = {NAMED_BY_REBALANCER.get(k, k): v for k, v in u["values"].items() if k not in {x[0] for x in LABELS}}
             rows.append([ui("further code tables (meaning not read; two named after the rebalancer)",
                             "weitere Code-Tabellen (Bedeutung nicht gelesen; zwei nach dem rebalancer benannt)"),

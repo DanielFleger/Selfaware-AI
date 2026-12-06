@@ -472,3 +472,10 @@ buildings incl. siege engines with recruit lists/prices from units.json and prop
 - Units stage C done 17:4x: unit_sections.py -> part 3, 49 unit sections + workers note; labels from the code (pruefer 5 red fixed,
   pruefer_2026-12-06_wiki_einheiten_c.md). OPEN: units.json origin texts use own words (Narr; siege "from the build menu") - rewrite
   unit_origin.py texts in the next units step; then stage D (attack, range, height, terrain speed), E, F, G.
+
+### 06.12.2026 18:12 Daniel: "und leben. und es wäre super bei jeder einheit zuwissen in welchem gebäude man diese ausbildet bzw. was der letzte schritt ist z.B. ein engineer dabei sollte stehen was er alles machen kann - dann sieht man die kette ..."
+- Done: row "how you get it" at all 49 units from the corrected recruit texts; siege chain in Daniel's words + UpdateCatapultBuilding
+  @ 0041f3b0 (progress += engineers per run, done above 320, tent removed without rubble; exactly 2 -> manned at once; fewer ->
+  they leave with the order to man it, engine counts 0). Differs from Daniel's "kommen wieder raus und stehen da": the code gives
+  them the man-the-engine order - not tested in game. Engineer row "what he can do". 'Leben' = row "Lebenspunkte" (first row).
+  Not read: the other engines' update functions, what the engineer with oil does, how many engineers fit into a tent.
