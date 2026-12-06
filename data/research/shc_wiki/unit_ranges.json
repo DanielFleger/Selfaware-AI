@@ -6,67 +6,78 @@
    "key": "archer_range",
    "base": 54,
    "liga": 40,
-   "source": "base game exe range table (file offset 0x1B635C) + 0, label by rebalancer init.lua edit_ranges"
+   "entry": 1,
+   "source": "base game exe, DAT_EntityTypeArrayForProjectileRange[1] (file offset 0x1B635C), entry chosen by acquireShootTarget @ 0054b0d0 lines 55-101"
   },
   "23": {
    "key": "xbow_range",
    "base": 54,
    "liga": 40,
-   "source": "base game exe range table (file offset 0x1B635C) + 24, label by rebalancer init.lua edit_ranges"
+   "entry": 7,
+   "source": "base game exe, DAT_EntityTypeArrayForProjectileRange[7] (file offset 0x1B6374), entry chosen by acquireShootTarget @ 0054b0d0 lines 55-101"
   },
   "70": {
    "key": "arabbow_range",
-   "base": null,
+   "base": 54,
    "liga": 40,
-   "source": "the rebalancer patches code for this unit (init.lua edit_ranges), base value not read here"
+   "entry": 1,
+   "source": "base game exe, DAT_EntityTypeArrayForProjectileRange[1] (file offset 0x1B635C), entry chosen by acquireShootTarget @ 0054b0d0 lines 55-101 (no case of its own: takes the archer's entry; the Liga gives it its own value, rebalancer templates.lua range_split_asm1)"
   },
   "72": {
    "key": "slinger_range",
    "base": 22,
    "liga": 18,
-   "source": "base game exe range table (file offset 0x1B635C) + 128, label by rebalancer init.lua edit_ranges"
+   "entry": 33,
+   "source": "base game exe, DAT_EntityTypeArrayForProjectileRange[33] (file offset 0x1B63DC), entry chosen by acquireShootTarget @ 0054b0d0 lines 55-101"
   },
   "74": {
    "key": "horse_archer_range",
-   "base": null,
+   "base": 54,
    "liga": 40,
-   "source": "the rebalancer patches code for this unit (init.lua edit_ranges), base value not read here"
+   "entry": 1,
+   "source": "base game exe, DAT_EntityTypeArrayForProjectileRange[1] (file offset 0x1B635C), entry chosen by acquireShootTarget @ 0054b0d0 lines 55-101 (no case of its own: takes the archer's entry; the Liga gives it its own value, rebalancer templates.lua range_split_asm1)"
   },
   "76": {
    "key": "firethrower_range",
    "base": 11,
    "liga": 11,
-   "source": "base game exe range table (file offset 0x1B635C) + 132, label by rebalancer init.lua edit_ranges"
+   "entry": 34,
+   "source": "base game exe, DAT_EntityTypeArrayForProjectileRange[34] (file offset 0x1B63E0), entry chosen by acquireShootTarget @ 0054b0d0 lines 55-101"
   },
   "39": {
    "key": "catapult_range",
    "base": 75,
    "liga": 57,
-   "source": "base game exe range table (file offset 0x1B635C) + 4, label by rebalancer init.lua edit_ranges"
+   "entry": 2,
+   "source": "base game exe, DAT_EntityTypeArrayForProjectileRange[2] (file offset 0x1B6360), entry chosen by acquireShootTarget @ 0054b0d0 lines 55-101"
   },
   "40": {
    "key": "treb_range",
    "base": 85,
    "liga": 68,
-   "source": "base game exe range table (file offset 0x1B635C) + 8, label by rebalancer init.lua edit_ranges"
+   "entry": 3,
+   "source": "base game exe, DAT_EntityTypeArrayForProjectileRange[3] (file offset 0x1B6364), entry chosen by acquireShootTarget @ 0054b0d0 lines 55-101"
   },
   "77": {
    "key": "fbal_range",
    "base": 54,
    "liga": 39,
-   "source": "base game exe range table (file offset 0x1B635C) + 144, label by rebalancer init.lua edit_ranges"
+   "entry": 37,
+   "source": "base game exe, DAT_EntityTypeArrayForProjectileRange[37] (file offset 0x1B63EC), entry chosen by acquireShootTarget @ 0054b0d0 lines 55-101"
   },
   "61": {
    "key": "towerbal_range",
-   "base": null,
+   "base": 85,
    "liga": 68,
-   "source": "the rebalancer patches code for this unit (init.lua edit_ranges), base value not read here"
+   "entry": 20,
+   "source": "base game exe, DAT_EntityTypeArrayForProjectileRange[20] (file offset 0x1B63A8), entry chosen by acquireShootTarget @ 0054b0d0 lines 55-101"
   },
   "41": {
    "key": "mangonel_range",
    "base": 70,
    "liga": 54,
-   "source": "base game exe range table (file offset 0x1B635C) + 12, label by rebalancer init.lua edit_ranges"
+   "entry": 4,
+   "source": "base game exe, DAT_EntityTypeArrayForProjectileRange[4] (file offset 0x1B6368), entry chosen by acquireShootTarget @ 0054b0d0 lines 55-101"
   }
  },
  "reduce_height_advantage_liga": true

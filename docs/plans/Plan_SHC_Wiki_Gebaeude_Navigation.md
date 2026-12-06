@@ -500,3 +500,31 @@ firethrower 11, catapult 57, treb 68, fbal 39, towerbal 68, mangonel 54; reduce_
   page's worker formula already says "one move every (calcSpeed+stateBasedSpeed+moveDelay+1) calls, 8 micro steps per tile"
   (updateUnits M:537-565). Next: find where speedCategory / stateBasedSpeed depend on the tile (mud, marsh, stairs: search
   updateUnits / calcSpeed for LogicLayer bits 0x20000000 marsh, 0x800 stairs) and write a 'speed' box like the missile box.
+- Stage D (3) FOUND: calculateUnitMovementSpeed @ 0052f7e0 sets calculatedMovementSpeed (used by updateUnits 00579300 lines
+  551-563: move when calculatedMovementSpeed + stateBasedSpeed + moveDelay < calls since last move). Uphill (tile higher than the
+  unit's height): diff 2-3 -> movementSpeed + 1, 4-7 -> +3, 8-11 -> +4 (and run-up 8), >= 12 not read yet; marsh bit 0x20000000
+  (not when MacroLayer & 0x3f == 1) and dug moat 0x40000000 set a flag (uVar7) - its effect further down, not read yet; trees on the
+  tile get state 3. Read the rest of 0052f7e0 (after line ~80) and write the 'speed' box.
+- 06.12.2026 18:20 Daniel: units and ruins of the bottom bar not clickable -> fixed (wiki_nav.py: unit buttons jump to #unit-<type>
+  via recruit_tables editor_button_to_type; new section "2. Ruins (map editor)" with the 13 M_MAPPER_RUINS1-13 buttons, what they
+  are in the game is OPEN - no function in the export names them). Commit "Einheiten- und Ruinen-Knöpfe".
+- Stage D (3) DONE 18:3x: box "How fast units walk" (unit_sections.py). Read 0052f7e0 completely and held it against the measured
+  model src/selfaware/services/laufmodell.py (Wissensregister L190/S120/S129) - same rule. Uphill 2-3 +1, 4-7 +3, 8-11 +4 (run-up 8),
+  12-16 +5 (run-up 12), 17+ jumps without surcharge; downhill nothing, down 1-3 keeps the last value; bit 0x800000 skips the height
+  rule; water (0x20000000 unless MacroLayer 1, or dug moat 0x40000000) +3/+4/+6, afterwards +3 while wet; 0x200000 (mud) +2.
+  NEW vs. laufmodell: on level ground units of a code group (tribe, matchTime set, group unitType 0, freeUnitSpeeds 0) take the
+  group's slower speed (lines 123-150) - not in laufmodell. My earlier note "0x200000 = ford" was wrong (S129: mud).
+- Stage D (2) range bonus DONE: none. acquireShootTarget @ 0054b0d0 checks only the flat tile distance (dx^2+dy^2 <= range^2, lines
+  127, 305); height only in the flight check (arrowShootingRelated -> computeLineOfSightDistance, not read) and the damage. The
+  range entry per unit is chosen there (lines 55-101): xbow 7, catapult 2, treb 3, mangonel 4, tower ballista 0x14, slinger 0x21,
+  fire thrower 0x22, fire ballista 0x25, every other unit 1 (archer) -> arab bow and horse archer have the archer's 54 in the base
+  game, tower ballista 85. In the Liga the rebalancer replaces exactly this load (code_abgleich 0054b201; templates.lua
+  range_split_asm1: own values for archer / arab bow / horse archer). unit_ranges.py now reads by these entries (all 11 base values).
+- Checker stage D (report C:\Users\danie\Documents\DD-Berichte\SAI\pruefer_2026-12-06_einheiten_d.md, 1 red / 7 yellow / 8 grey),
+  checked myself and fixed 18:5x: RED stateBasedSpeed is running (more micro steps per step), not a delay - box rewritten with the
+  measured 12 / 10.6 / 16 / 24 / 32 ticks per tile; run-up = steps without running for knights (UpdateKnight 166-177); update every
+  8th step, every 4th on buildings or LogicLayer 0x10000500; groups: soldiers (20 update functions set matchTime 1), mixed group
+  (unitType 0), freeUnitSpeeds 0 from commandUnitsToLocation when the move order asks (player click passes 1); L190 path is
+  docs/plans/alt_20261104/Wissensregister.md. Ruins CORRECTED: buttons 248-260 -> building type 39 (BT_UNKNOWN1, table at
+  0x4097C4), variant = button - 248, 0 health, no cost, pictures GM_TILE_RUINS. Plan correction: in acquireShootTarget the Liga has
+  a second hook at 0054ba54 (ucp2-legacy u_fireballistafix, target choice, not range - by the checker, not read by me).

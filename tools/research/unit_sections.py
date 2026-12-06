@@ -77,7 +77,96 @@ def points(liga_path, h):
                "(not read in the rebalancer code)." % lr,
                "Team-Liga: reduce_height_advantage = %s - laut ihrer Beschreibung macht ein Schuss nach oben dann 50 %% statt 66 %% "
                "weniger (im rebalancer-Code nicht gelesen)." % lr),
-            src("processEntityDamageToUnit @ 00531920 lines 270-329; Liga: config_schema.json reduce_height_advantage"))})
+            src("processEntityDamageToUnit @ 00531920 lines 270-329; Liga: config_schema.json reduce_height_advantage")
+            + "<p>%s</p>%s" % (ui(
+                "Range against units: a shooter reaches a unit when the flat distance in tiles is within its range "
+                "(dx² + dy² ≤ range²) - standing higher does not reach further. Height counts for the free flight path "
+                "(computeLineOfSightDistance @ 00402e20, not read here), for a value the code sets when the two stand more than 70 "
+                "height units apart (jugglerCount, lines 156-164; what it changes is not read) and for the damage above. Units "
+                "without an entry of their own (%s, %s) take the archer's range in the base game; the Team-Liga gives them their "
+                "own. Shots at buildings, walls and the ground are checked elsewhere (not read here)." % (names(70)[0], names(74)[0]),
+                "Reichweite gegen Einheiten: ein Schütze erreicht eine Einheit, wenn der Abstand in Feldern auf ebener Karte in "
+                "seiner Reichweite liegt (dx² + dy² ≤ Reichweite²) - wer höher steht, schießt nicht weiter. Die Höhe "
+                "zählt für die freie Flugbahn (computeLineOfSightDistance @ 00402e20, hier nicht gelesen), für einen Wert, den "
+                "der Code setzt, wenn beide mehr als 70 Höheneinheiten auseinander stehen (jugglerCount, Zeilen 156-164; was er "
+                "bewirkt, ist nicht gelesen), und für den Schaden oben. Einheiten ohne eigenen Eintrag (%s, %s) nehmen im "
+                "Grundspiel die Reichweite des Bogenschützen; die Team-Liga gibt ihnen eigene. Schüsse auf Gebäude, Mauern "
+                "und Boden prüft anderer Code (hier nicht gelesen)." % (names(70)[1], names(74)[1])),
+                src("acquireShootTarget @ 0054b0d0 lines 55-127, 156-164, 305; Liga: rebalancer templates.lua range_split_asm1")))})
+    # how fast units walk on which ground (stage D; calculateUnitMovementSpeed @ 0052f7e0, read 06.12.2026 and held against the
+    # measured walking model src/selfaware/services/laufmodell.py, docs/plans/alt_20261104/Wissensregister.md L190, Wissensregister S120 / S129)
+    climb = [("1", "+0", None), ("2-3", "+1", None), ("4-7", "+3", None), ("8-11", "+4", 8), ("12-16", "+5", 12),
+             ("17+", "+0", None)]  # source: calculateUnitMovementSpeed @ 0052f7e0 lines 57-96 (third value: movementRunUpTime)
+    out.append({"titel": "3. Units: how fast units walk", "hint": "calculateUnitMovementSpeed @ 0052f7e0", "rat": "", "html":
+        "<h3 id='units-speed'>%s</h3><ul><li>%s</li><li>%s</li><li>%s</li><li>%s</li><li>%s</li><li>%s</li></ul>%s%s%s%s" % (
+            ui("How fast units walk", "Wie schnell Einheiten laufen"),
+            ui("Each unit has a speed level (in its table; smaller = faster). The game moves it one step every (speed level + "
+               "ground surcharges + run + crowding delay + 1) ticks; a running unit (run 1 or 2, stateBasedSpeed) covers run + 1 "
+               "micro steps per step, and 8 micro steps make a tile - so running is faster overall (updateUnits lines 551-565; "
+               "measured in Wissensregister L190: run is running, not braking).",
+               "Jede Einheit hat eine Tempostufe (in ihrer Tabelle; kleiner = schneller). Das Spiel bewegt sie alle (Tempostufe + "
+               "Boden-Aufschläge + Rennen + Gedränge-Verzögerung + 1) Takte einen Schritt weiter; eine rennende Einheit "
+               "(Rennen 1 oder 2, stateBasedSpeed) schafft je Schritt Rennen + 1 Mikroschritte, 8 Mikroschritte sind ein Feld - "
+               "Rennen ist also insgesamt schneller (updateUnits Zeilen 551-565; gemessen in Wissensregister L190: Rennen, nicht Bremse)."),
+            ui("Measured on flat ground on 12.11.2026 in the editor: speed level 1 = 12 ticks per tile when running 1, 10.6 when "
+               "running 2 (mounted), 16 without running; level 2 = 24, level 3 = 32 (laufmodell.py, "
+               "data/research/lauf_messung_20261112_234314.jsonl / _234635.jsonl). The game runs 40 ticks per second at its default "
+               "speed (see the settings). In the Team-Liga the running-units module lets macemen, slingers, slaves and spearmen run "
+               "(ucp-config.yml), and some speed levels differ (balance switch at each unit).",
+               "Gemessen auf ebenem Boden am 12.11.2026 im Editor: Tempostufe 1 = 12 Takte je Feld mit Rennen 1, 10,6 mit Rennen 2 "
+               "(beritten), 16 ohne Rennen; Stufe 2 = 24, Stufe 3 = 32 (laufmodell.py, "
+               "data/research/lauf_messung_20261112_234314.jsonl / _234635.jsonl). Das Spiel läuft bei Grundgeschwindigkeit mit 40 "
+               "Takten je Sekunde (siehe Einstellungen). In der Team-Liga lässt das Modul running-units Streitkolbenkämpfer, "
+               "Schleuderer, Sklaven und Speerträger rennen (ucp-config.yml), und manche Tempostufen sind anders (Balance-Schalter "
+               "bei jeder Einheit)."),
+            ui("The ground surcharges are worked out anew only at every 8th step of a unit - every 4th on a tile with a building or "
+               "LogicLayer bits 0x10000500, every step while its counter unknownCountdown_0x402 runs - so a short patch of bad ground "
+               "can be stepped over unnoticed (lines 30-38, called from updateUnits line 604; measured: every 8th move, "
+               "Wissensregister S120).",
+               "Die Boden-Aufschläge rechnet das Spiel nur bei jedem 8. Schritt einer Einheit neu - auf einem Feld mit Gebäude "
+               "oder LogicLayer-Bits 0x10000500 bei jedem 4., bei jedem Schritt, solange ihr Zähler unknownCountdown_0x402 läuft -, "
+               "ein kurzes Stück schlechter Boden kann also unbemerkt bleiben (Zeilen 30-38, gerufen aus updateUnits Zeile 604; "
+               "gemessen: jede 8. Bewegung, Wissensregister S120)."),
+            ui("Uphill: the unit's climb height follows the ground in steps, each step up adds to the speed level (table). The run-up "
+               "value counts down by one per step (updateUnits lines 556-562); while it is not 0 a knight does not run (UpdateKnight "
+               "@ 00562aa0 lines 166-177; by the checker also spearmen, not read by me). Downhill adds nothing, but going down 1-3 "
+               "keeps the previous value and water or mud surcharges are added on top of it (lines 107, 156-191). Tiles with "
+               "LogicLayer bit 0x800000 skip the height rule and the group speed (lines 54, 152-154; meaning of the bit not read).",
+               "Bergauf: die Steighöhe der Einheit folgt dem Boden in Stufen, jede Stufe nach oben erhöht die Tempostufe "
+               "(Tabelle). Der Anlauf-Wert zählt je Schritt um eins herunter (updateUnits Zeilen 556-562); solange er nicht 0 ist, "
+               "rennt ein Ritter nicht (UpdateKnight @ 00562aa0 Zeilen 166-177; laut Prüfer auch Speerträger, von mir nicht "
+               "gelesen). Bergab kommt nichts dazu, aber 1-3 abwärts behält den vorigen Wert, und Aufschläge für Wasser oder "
+               "Schlamm kommen obendrauf (Zeilen 107, 156-191). Felder mit LogicLayer-Bit 0x800000 überspringen die Höhenregel "
+               "und das Gruppentempo (Zeilen 54, 152-154; Bedeutung des Bits nicht gelesen)."),
+            ui("Water (LogicLayer 0x20000000, unless the MacroLayer says 1 there, or a dug moat 0x40000000): +3, then +4, from the "
+               "third update +6. After leaving water or mud, +3 lasts until the wetness is gone (it drops by 8 per update). Bit "
+               "0x200000 (mud by Wissensregister S129): +2 (lines 156-191).",
+               "Wasser (LogicLayer 0x20000000, außer die MacroLayer sagt dort 1, oder ein ausgehobener Graben 0x40000000): +3, dann "
+               "+4, ab der dritten Neuberechnung +6. Nach dem Verlassen von Wasser oder Schlamm bleibt +3, bis die Nässe weg ist "
+               "(sie sinkt um 8 je Neuberechnung). Bit 0x200000 (Schlamm laut Wissensregister S129): +2 (Zeilen 156-191)."),
+            ui("Groups: on level ground a soldier (20 soldier update functions set isSelectable_OR_matchTime to 1, e.g. "
+               "UpdateSwordsman) takes its group's speed level when that is slower (isMatchingSpeed, lines 123-150) - if the group "
+               "has mixed unit types (unitType 0, computeTribePercentages @ 005270f0 lines 64-67) and walks with matched speeds "
+               "(freeUnitSpeeds 0, set by commandUnitsToLocation @ 00526f00 lines 56-58 when the move order asks for it; the "
+               "player's move click passes 1, 004348d0 lines 1740-1752). The group's level is that of its slowest member (005270f0 "
+               "lines 68-71); a knight that matches speed does not run (UpdateKnight line 168). Measured: a bowman in a troop walks "
+               "at the slowest member's pace (Wissensregister L190). laufmodell.py does not include this yet.",
+               "Gruppen: auf ebenem Boden nimmt ein Soldat (20 Soldaten-Update-Funktionen setzen isSelectable_OR_matchTime auf 1, "
+               "etwa UpdateSwordsman) die Tempostufe seiner Gruppe, wenn die langsamer ist (isMatchingSpeed, Zeilen 123-150) - "
+               "falls die Gruppe gemischte Einheiten hat (unitType 0, computeTribePercentages @ 005270f0 Zeilen 64-67) und mit "
+               "angeglichenem Tempo läuft (freeUnitSpeeds 0, gesetzt von commandUnitsToLocation @ 00526f00 Zeilen 56-58, wenn "
+               "der Laufbefehl es verlangt; der Laufklick des Spielers übergibt 1, 004348d0 Zeilen 1740-1752). Die Stufe der Gruppe "
+               "ist die ihres Langsamsten (005270f0 Zeilen 68-71); ein Ritter, der angleicht, rennt nicht (UpdateKnight Zeile 168). "
+               "Gemessen: ein Bogenschütze im Trupp läuft im Tempo des Langsamsten (Wissensregister L190). laufmodell.py kennt "
+               "das noch nicht."),
+            "<h4>%s</h4>" % ui("Uphill: height step and surcharge on the speed level", "Bergauf: Höhenstufe und Aufschlag auf die Tempostufe"),
+            rtable(["height difference", "surcharge"],
+                   [[a, ui("%s, run-up %d steps" % (b, r), "%s, Anlauf %d Schritte" % (b, r)) if r else b] for a, b, r in climb]),
+            "<p class='src'>%s</p>" % ui("17+: the climb height jumps to the ground at once, no surcharge (lines 91-96).",
+                                         "17+: die Steighöhe springt sofort auf den Boden, kein Aufschlag (Zeilen 91-96)."),
+            src("calculateUnitMovementSpeed @ 0052f7e0 lines 24-191, updateUnits @ 00579300 lines 546-565 and 604; measured: "
+                "src/selfaware/services/laufmodell.py, docs/plans/alt_20261104/Wissensregister.md L190, "
+                "docs/research/Wissensregister.md S120, S129"))})
     for key, en, de, types in units["origin_groups"]:
         if key == "unused":
             continue

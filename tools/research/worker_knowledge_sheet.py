@@ -1610,12 +1610,19 @@ def main(out, stamp):
             for r in ruins)
         points.append({"titel": "2. Ruins (map editor)", "hint": "nav_assets.json (tools/research/wiki_nav.py ruin_buttons)",
                        "html": "<p>%s</p>%s" % (ui(
-                           "The 13 ruins of the map editor's build menu. What they are in the game (building, decoration, with or "
-                           "without health) is open: no function in the code export names M_MAPPER_RUINS1-13 (searched 06.12.2026). "
-                           "Not the same as the tower ruins (see building types only in the code) or the rubble on the ground.",
-                           "Die 13 Ruinen aus dem Baumenü des Karteneditors. Was sie im Spiel sind (Gebäude, Schmuck, mit oder ohne "
-                           "Lebenspunkte), ist offen: keine Funktion im Code-Export nennt M_MAPPER_RUINS1-13 (gesucht am 06.12.2026). "
-                           "Nicht dasselbe wie die Turmruinen (siehe Gebäudetypen nur im Code) oder der Schutt auf dem Boden."), rows),
+                           "The 13 ruins of the map editor's build menu. All 13 buttons (M_MAPPER_RUINS1-13 = 248-260) become the "
+                           "same building type 39 (BT_UNKNOWN1): the conversion table of convertCommandBuildingTypeToBuildingType @ "
+                           "00409370 (bytes at 0x4097C4 + button, read from the exe) gives case 0x48 = 0x27 (line 156-157), and "
+                           "placeBuilding @ 005162d0 lines 212-215 stores the button minus 248 as its variant 0-12. Type 39 has 0 "
+                           "health, costs nothing and takes its pictures from GM_TILE_RUINS (149) - the same picture file as the "
+                           "rubble on the ground; it is also listed under building types only in the code. Not the same as the "
+                           "tower ruins.",
+                           "Die 13 Ruinen aus dem Baumenü des Karteneditors. Alle 13 Knöpfe (M_MAPPER_RUINS1-13 = 248-260) werden "
+                           "derselbe Gebäudetyp 39 (BT_UNKNOWN1): die Umrechnungstabelle von convertCommandBuildingTypeToBuildingType "
+                           "@ 00409370 (Bytes bei 0x4097C4 + Knopf, aus der exe gelesen) gibt Fall 0x48 = 0x27 (Zeile 156-157), und "
+                           "placeBuilding @ 005162d0 Zeilen 212-215 legt Knopf minus 248 als Variante 0-12 ab. Typ 39 hat 0 "
+                           "Lebenspunkte, kostet nichts und nimmt seine Bilder aus GM_TILE_RUINS (149) - dieselbe Bilddatei wie der "
+                           "Schutt auf dem Boden; er steht auch unter Gebäudetypen nur im Code. Nicht dasselbe wie die Turmruinen."), rows),
                        "rat": ""})
     points += unit_pts
     for name, w in st["workers"].items():
