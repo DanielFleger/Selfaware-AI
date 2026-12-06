@@ -121,3 +121,12 @@ Risks: shared walk/death tables (one source for many units); units with several 
   knight 13 with base, 0 without. Check against HEAD: no shown base changed. Looked at by eye: archer aim -1 (bow up), pikeman
   0x123 up / 0x1a3 down, spearman wait (4 rows), maceman melee field51, crossbow fire aim 1, deaths (swordsman, crossbow,
   archer DEATH_02), knight melee odd rider, wall attack rider only. Browser: all new strips load, German heads present.
+- Batch 3 (Arabian fighters 70-76) and checker fixes, commit 04af69f1 (06.12.2026 21:16): reader + hand texts cover all states (0
+  without formula): Arab. Bogenschuetze, Sklave (walk mode 8: field231 0, 2 .. 14), Schleuderschuetze (aim height variants),
+  Meuchelmoerder (four standing tables, hook throw by wall height 0x46 / 0xa0, climb with rope picture 1-7 by height - text, not
+  laid in), Beritt. Bogenschuetze (walk mode 8 + rider, stateBasedSpeed 2; shooting from HorseArcher_DoShooting @ 00575820 in 3
+  parts over a still horse), Arab. Schwertkaempfer, Feuerwerfer. Fire ballista (77) moved to batch 4 (no state switch). Arabian
+  units: DAT_UNIT_CLIMB 0 -> climbing case noted, no strip. Checker over 3109c5a0 (C:/Users/danie/Documents/DD-Berichte/SAI/
+  pruefer_2026-12-06_animationen_schub3.md): 2 red (running ticks; ladder tables swapped), 6 yellow, 3 grey - all fixed. Own find:
+  own_words key 'Assassine' lost by a broad de.json filter -> build stops when own_words loses a key of the last commit (negative
+  run done). 16 stale strips moved to docs/research/unit_frames/_alt_20261206/. Browser: 236 strips load, 0 errors.
