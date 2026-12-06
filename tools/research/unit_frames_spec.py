@@ -597,18 +597,22 @@ _ENG = "UpdateEngineer @ 00564250"
 # während sie reiten?"): the horse walks on, the rider plays the three shooting parts one after the other
 _HA = "UpdateHorseArcher @ 0057ab50"
 _HA_WHAT = (
-    "Shooting while riding (US_MOVE_TO_DESTINATION, %s lines 157-167: once horseArcherShootCheckInterval is over 100 and no shot "
-    "runs, horseArcherShootingVariation = 4): HorseArcher_DoShooting @ 00575820 plays the parts 4, 5, 6 one after the other "
+    "Shooting while riding (US_MOVE_TO_DESTINATION, %s lines 157-167: once horseArcherShootCheckInterval is over 100, no shot "
+    "runs, an enemy is closer than 0x1b0 (Team-Liga 0x140, code_abgleich.json 0x57acae) and acquireShootTarget finds a target, "
+    "horseArcherShootingVariation = 4; checker 06.12.2026): HorseArcher_DoShooting @ 00575820 plays the parts 4, 5, 6 one after the other "
     "(tables ANIM_Frames_HorseArcher_Shooting_1-3, lines 57-104), animationSpeed 1 (line 20); the horse keeps its walking "
     "pictures, since updateUnits @ 00579300 lines 620-625 leave the rider alone while a shot runs - one walk picture per move, "
     "a move every calculatedMovementSpeed + stateBasedSpeed 2 + 1 ticks (%s lines 133-154). The rider turns to the target on his "
-    "own (HorseArcher_DoShooting lines 22-53) - the strip shows him in the horse's direction." % (_HA, _HA),
-    "Schießen im Ritt (US_MOVE_TO_DESTINATION, %s Zeilen 157-167: sobald horseArcherShootCheckInterval über 100 ist und kein Schuss "
-    "läuft, horseArcherShootingVariation = 4): HorseArcher_DoShooting @ 00575820 spielt die Teile 4, 5, 6 nacheinander "
+    "own (HorseArcher_DoShooting lines 22-53) - the strip shows him in the horse's direction, at the usual stateBasedSpeed 2 "
+    "(0 with isMatchingSpeed or a move delay of 1-0x46, lines 138-154)." % (_HA, _HA),
+    "Schießen im Ritt (US_MOVE_TO_DESTINATION, %s Zeilen 157-167: sobald horseArcherShootCheckInterval über 100 ist, kein Schuss "
+    "läuft, ein Gegner näher als 0x1b0 ist (Team-Liga 0x140, code_abgleich.json 0x57acae) und acquireShootTarget ein Ziel findet, "
+    "horseArcherShootingVariation = 4; Prüfer 06.12.2026): HorseArcher_DoShooting @ 00575820 spielt die Teile 4, 5, 6 nacheinander "
     "(Tabellen ANIM_Frames_HorseArcher_Shooting_1-3, Zeilen 57-104), animationSpeed 1 (Zeile 20); das Pferd behält seine "
     "Laufbilder, weil updateUnits @ 00579300 Zeilen 620-625 den Reiter während eines Schusses in Ruhe lassen - ein Laufbild je "
     "Bewegung, eine Bewegung alle calculatedMovementSpeed + stateBasedSpeed 2 + 1 Takte (%s Zeilen 133-154). Der Reiter dreht "
-    "sich selbst zum Ziel (HorseArcher_DoShooting Zeilen 22-53) - der Streifen zeigt ihn in Richtung des Pferdes." % (_HA, _HA))
+    "sich selbst zum Ziel (HorseArcher_DoShooting Zeilen 22-53) - der Streifen zeigt ihn in Richtung des Pferdes, beim üblichen "
+    "stateBasedSpeed 2 (0 bei isMatchingSpeed oder einer Verzögerung von 1-0x46, Zeilen 138-154)." % (_HA, _HA))
 _LAD = "UpdateLadderman @ 00563910"
 _LAD_WHAT = (
     "The ladder at the wall (Daniel 06.12.2026 22:57): in state 0x67 the ladderman walks to the wall with the walking pictures "

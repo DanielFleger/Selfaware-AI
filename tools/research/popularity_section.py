@@ -184,7 +184,8 @@ def points(liga_path, h):
         "campground (lines %s). Popularity is kept in hundredths, %d to %d (= 0 to 100 shown, lines %s). There is no target value "
         "that the shown value follows: each week the game adds the sum of all parts below. The game's popularity report shows each "
         "part per month: (weekly value x %d) / %d, rounded toward 0 - e.g. +175 per week shows +7. Before it, in the same tick: %s "
-        "(%s). A player with fewer than %d people and popularity under %d gets %d at once (lines %s)."
+        "(%s). A player with fewer than %d people and popularity under %d gets %d at once (lines %s) - in that week no part is "
+        "added, the parts stand in the else branch."
         % (cal["week_ticks"], cal["month_weeks"], cal["year_months"], r["function"], r["when"]["lines"], r["limits"]["min"],
            r["limits"]["max"], r["limits"]["source"].split("lines ")[-1], WEEKS_PER_MONTH, HUNDREDTHS, ", ".join(w[:-1]),
            r["weekly_order"]["source"], r["reset"]["population_below"], r["reset"]["popularity_below"], r["reset"]["set_to"],
@@ -193,7 +194,8 @@ def points(liga_path, h):
         "und Lagerfeuer (Zeilen %s). Die Beliebtheit steht in Hundertsteln, %d bis %d (= 0 bis 100 angezeigt, Zeilen %s). Es gibt "
         "keinen Zielwert, dem die Anzeige folgt: jede Woche zählt das Spiel die Summe aller Teile unten dazu. Der Beliebtheitsbericht "
         "des Spiels zeigt jeden Teil je Monat: (Wochenwert x %d) / %d, Richtung 0 gerundet - z. B. +175 je Woche zeigt +7. Davor im "
-        "selben Takt: %s (%s). Ein Spieler mit weniger als %d Leuten und einer Beliebtheit unter %d bekommt sofort %d (Zeilen %s)."
+        "selben Takt: %s (%s). Ein Spieler mit weniger als %d Leuten und einer Beliebtheit unter %d bekommt sofort %d (Zeilen %s) - "
+        "in dieser Woche kommt kein Teil dazu, die Teile stehen im else-Zweig."
         % (cal["week_ticks"], cal["month_weeks"], cal["year_months"], r["function"], r["when"]["lines"], r["limits"]["min"],
            r["limits"]["max"], r["limits"]["source"].split("lines ")[-1], WEEKS_PER_MONTH, HUNDREDTHS, ", ".join(w[:-1]),
            r["weekly_order"]["source"].replace("lines", "Zeilen"), r["reset"]["population_below"], r["reset"]["popularity_below"],
@@ -214,7 +216,7 @@ def points(liga_path, h):
         "step comes from a table indexed by popularity / %d (lines %s). A step of 0 sets the clock to %d (lines %s). At %d a peasant "
         "comes when the population is below the housing limit and fewer than %d wait at the campfire (lines %s); at 0 one leaves "
         "when peasants + workers are more than %d (lines %s); both set the clock back to %d. So from %d it takes %d / step ticks. "
-        "The campaign (GM_SOLITARY) takes its own two tables, split at a population of %d. %s."
+        "GM_SOLITARY (campaign and single scenarios) takes its own two tables, split at a population of %d. %s."
         % (a["source"], a["clock"]["min"], a["clock"]["max"], a["index_divisor"], a["rule_lines"]["increment"], a["clock"]["start"],
            a["rule_lines"]["zero_increment"], a["clock"]["max"], a["clock"]["camp_limit"], a["rule_lines"]["arrive"],
            a["clock"]["leave_above"], a["rule_lines"]["leave"], a["clock"]["start"], a["clock"]["start"], a["clock"]["start"],
@@ -223,7 +225,7 @@ def points(liga_path, h):
         "einen Schritt bewegt; der Schritt kommt aus einer Tabelle nach Beliebtheit / %d (Zeilen %s). Ein Schritt 0 stellt die Uhr "
         "auf %d (Zeilen %s). Bei %d kommt ein Bauer, wenn die Bevölkerung unter der Wohngrenze liegt und weniger als %d am Lagerfeuer "
         "warten (Zeilen %s); bei 0 geht einer, wenn Bauern + Arbeiter mehr als %d sind (Zeilen %s); beides stellt die Uhr zurück auf "
-        "%d. Von %d aus dauert es also %d / Schritt Takte. Die Kampagne (GM_SOLITARY) nimmt zwei eigene Tabellen, geteilt bei einer "
+        "%d. Von %d aus dauert es also %d / Schritt Takte. GM_SOLITARY (Kampagne und Einzelszenarien) nimmt zwei eigene Tabellen, geteilt bei einer "
         "Bevölkerung von %d. %s."
         % (a["source"].replace("lines", "Zeilen").replace("every tick, not weekly", "jeden Takt, nicht wöchentlich"),
            a["clock"]["min"], a["clock"]["max"], a["index_divisor"], a["rule_lines"]["increment"], a["clock"]["start"],
@@ -233,6 +235,7 @@ def points(liga_path, h):
     html = ("<p>%s</p><h3>%s</h3>%s<p class='note'>%s</p><h3>%s</h3>%s<h3>%s</h3><p class='note'>%s</p>%s<h3>%s</h3><p>%s</p>%s"
             "<p class='note'>%s</p>%s") % (
         intro, ui("All parts, base game and Team-Liga", "Alle Teile, Grundspiel und Team-Liga"), t_a,
+        "".join("<br>%s" % ui(p["detail"], p.get("detail_de", p["detail"])) for p in r["parts"] if p.get("detail")) + "<br>" +
         ui("Worst part: the game keeps the code of the largest negative part in someCount40 (%s)." % r["worst_part"]["source"],
            "Schlimmster Teil: das Spiel merkt sich die Nummer des größten negativen Teils in someCount40 (%s)."
            % r["worst_part"]["source"].replace("lines", "Zeilen")),
@@ -254,10 +257,10 @@ def points(liga_path, h):
             {"titel": "4. Fear factor: levels and what they change", "hint": "fear_factor.json (read 03.12.2026; tools/research/popularity_section.py)",
              "html": fear_html(ff, h, rtable), "rat": ""},
             {"titel": "4. The sum: calculator", "hint": "popularity_rules.json + liga_ai.json (tools/research/popularity_section.py)",
-             "html": calc_html(r, liga, rb, vb, tax_pop, beer, rel, ff, pop, h), "rat": ""}]
+             "html": calc_html(r, liga, rb, vb, tax_pop, beer, rel, ff, pop, h, neutral), "rat": ""}]
 
 
-def calc_html(r, liga, rb, vb, tax_pop, beer, rel, ff, pop, h):
+def calc_html(r, liga, rb, vb, tax_pop, beer, rel, ff, pop, h, neutral_liga=3):
     """P7: a calculator over the rules of this part - every number comes from popularity_rules.json and liga_ai.json at build time."""
     ui = h["ui"]
     parts = {p["key"]: p for p in r["parts"]}
@@ -281,6 +284,7 @@ def calc_html(r, liga, rb, vb, tax_pop, beer, rel, ff, pop, h):
         "fear": {"game": fear_lv["popularity"]["game"], "liga": ff.get("popularity_table") or fear_lv["popularity"]["game"]},
         "clock": {"game": r["arrivals"]["skirmish"], "liga": pop.get("gathering_rate_skirmish") or r["arrivals"]["skirmish"],
                   "start": r["arrivals"]["clock"]["start"], "max": r["arrivals"]["clock"]["max"], "div": r["arrivals"]["index_divisor"]},
+        "neutral": {"game": r["taxes"]["neutral"], "liga": neutral_liga},
         "step": STEP, "max": r["limits"]["max"], "week_ticks": r["calendar"]["week_ticks"], "month_weeks": r["calendar"]["month_weeks"],
     }
 
@@ -295,7 +299,8 @@ def calc_html(r, liga, rb, vb, tax_pop, beer, rel, ff, pop, h):
     chk = lambda fid: "<input id='%s' type='checkbox'>" % fid
     form = "".join([
         field("pc-mode", "Rules", "Regeln", sel("pc-mode", [("game", "Base game / Grundspiel"), ("liga", "Team-Liga")], "liga")),
-        field("pc-tax", "Tax level (0-11)", "Steuerstufe (0-11)", num("pc-tax", 0, 11, 3)),
+        field("pc-tax", "Tax level (0-11; base game starts at 3, Team-Liga at 2)", "Steuerstufe (0-11; Grundspiel beginnt bei 3, Team-Liga bei 2)", num("pc-tax", 0, 11, 3)),
+        field("pc-nogold", "No gold in the treasury", "Kein Gold in der Schatzkammer", chk("pc-nogold")),
         field("pc-rat", "Rations (0 none - 4 double)", "Rationen (0 keine - 4 doppelte)", num("pc-rat", 0, 4, 2)),
         field("pc-kinds", "Kinds of food eaten (0-4)", "Gegessene Nahrungsarten (0-4)", num("pc-kinds", 0, 4, 1)),
         field("pc-nofood", "No food in stock", "Keine Nahrung im Lager", chk("pc-nofood")),
@@ -319,9 +324,9 @@ function calc(){
  var m=g('pc-mode').value, de=document.body.classList.contains('lang-de');
  var tax=+g('pc-tax').value, rat=+g('pc-rat').value, kinds=+g('pc-kinds').value, ale=+g('pc-ale').value, rel=+g('pc-rel').value;
  var fear=+g('pc-fear').value, crowd=+g('pc-crowd').value, now=+g('pc-now').value;
- var food=g('pc-nofood').checked?D.no_food[m]:D.rations[m][rat]+D.kinds[m][kinds];
+ var food=g('pc-nofood').checked?D.no_food[m]:D.rations[m][rat]+(rat>0?D.kinds[m][kinds]:0); // rations 0: kinds eaten 0 (00458ad0 lines 40-43)
  var cp=0;for(var i=0;i<D.crowd_first.length;i++){if(crowd>=D.crowd_first[i])cp=D.crowd_pen[i];}
- var t=D.tax[m][tax];
+ var t=(g('pc-nogold').checked&&tax<D.neutral[m])?D.tax[m][D.neutral[m]]:D.tax[m][tax]; // a bribe without gold counts as the neutral level
  var a=(m==='liga'&&D.ale_liga)?scaled(ale,D.ale_liga[0],D.ale_liga[1]):stepOf(ale,D.ale_steps);
  var r=(m==='liga'&&D.rel_liga)?scaled(rel,D.rel_liga[0],D.rel_liga[1]):stepOf(rel,D.rel_steps);
  if(g('pc-church').checked)r+=D.church[m]; if(g('pc-cath').checked)r+=D.cathedral[m]; if(r<0)r=0;
@@ -338,18 +343,18 @@ function calc(){
  h+='<br>'+(de?'Bauern-Uhr bei ':'Peasant clock at ')+now+' %%: '+(st>0?'+':'')+st+(de?' je Takt - ':' per tick - ')+(st>0?(de?'ein Bauer kommt alle ':'a peasant comes every '):(st<0?(de?'einer geht alle ':'one leaves every '):''))+(st!==0?every+(de?' Takte (ab 2000)':' ticks (from 2000)'):'');
  g('pc-out').innerHTML=h;
 }
-['pc-mode','pc-tax','pc-rat','pc-kinds','pc-nofood','pc-ale','pc-rel','pc-church','pc-cath','pc-fear','pc-crowd','pc-fair','pc-now'].forEach(function(id){g(id).addEventListener('input',calc);g(id).addEventListener('change',calc);});
+['pc-mode','pc-tax','pc-nogold','pc-rat','pc-kinds','pc-nofood','pc-ale','pc-rel','pc-church','pc-cath','pc-fear','pc-crowd','pc-fair','pc-now'].forEach(function(id){g(id).addEventListener('input',calc);g(id).addEventListener('change',calc);});
 document.addEventListener('click',function(){setTimeout(calc,0);});
 calc();})();</script>""" % json.dumps(data)
     intro = ui("Set the values of one player; the calculator adds the parts of this part like updatePopularity does once per week "
                "(events left out) and shows how many weeks it takes to reach 100 or 0 from now, and the step of the peasant clock "
                "at today's popularity (skirmish table; campaign: see 4. Popularity). Computed from the rules above, not measured "
-               "in the game. Crowding value: what updateCrowding computes (not read yet - an open point).",
+               "in the game. Crowding value: population x 100 / housing limit while the population is above it, else 0; 150 without housing (updateCrowding @ 00458e60 lines 15-29).",
                "Stell die Werte eines Spielers ein; der Rechner zählt die Teile dieses Teils zusammen wie updatePopularity einmal je "
                "Woche (Ereignisse weggelassen) und zeigt, wie viele Wochen es von jetzt bis 100 oder 0 dauert, und den Schritt der "
                "Bauern-Uhr bei der heutigen Beliebtheit (Gefecht-Tabelle; Kampagne: siehe 4. Beliebtheit). Aus den Regeln oben "
-               "gerechnet, nicht im Spiel gemessen. Überfüllungswert: was updateCrowding rechnet (noch nicht gelesen - ein offener "
-               "Punkt).")
+               "gerechnet, nicht im Spiel gemessen. Überfüllungswert: Bevölkerung x 100 / Wohngrenze, solange die Bevölkerung darüber "
+               "liegt, sonst 0; ohne Wohnraum 150 (updateCrowding @ 00458e60 Zeilen 15-29).")
     style = ("<style>.pc-row{display:grid;grid-template-columns:260px auto;gap:8px;align-items:center;margin:3px 0}"
              ".pc-l{font-size:13px}</style>")
     return "%s<p>%s</p><div class='pc'>%s</div>%s%s" % (style, intro, form, out, js)
