@@ -76,3 +76,11 @@ bases, line refs) -> H2 manual check of the barracks units (9 types) against the
 Measurement per batch: every strip shown in the browser plays; negative run: a wrong base number must give a visibly wrong picture
 (compare with the in-game picture of the same state).
 Risks: shared walk/death tables (one source for many units); units with several picture sets (mounted, carrying). Unchanged: part 2.
+- H1+H2 built 20:5x (Daniel 20:19 "Ja, anfangen"): tools/research/unit_frames_spec.py reads Update<Unit> (7 barracks units - not 9 as
+  planned: archer, crossbowman, spearman, pikeman, maceman, swordsman, knight), picture file from the exe's GM name table (index 18 =
+  body_archer, 1000 bytes apart), per state the table and the picture formula (with facing * 8 or without); writes
+  unit_frames_spec.json; worker_frames.py got spec/out file arguments and cuts the strips into docs/research/unit_frames/ (ignored
+  like worker_frames). Page: folded block "Animations" per entry. Checked by eye: swordsman walk/attack/idle, archer reload, knight
+  walk/death; knight shows only the horse (rider in body_knight_top.gm1, not overlaid - open). Negative run: base 0x79 -> 0x7a gives
+  a different strip. Browser: players step (background position -300 -> -800 px). Not found by the reader: several states per unit
+  (no base) - listed as open.

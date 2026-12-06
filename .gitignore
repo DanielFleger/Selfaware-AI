@@ -34,4 +34,5 @@ tools/research/wiki_server.log
 # (worker_frames.py, building_pictures.js, anim_export.py, building_videos.py); they belong to the game (Daniel 02.12.2026 22:02)
 docs/research/shc_wiki/
 docs/research/worker_frames/
+docs/research/unit_frames/
 docs/research/building_videos/

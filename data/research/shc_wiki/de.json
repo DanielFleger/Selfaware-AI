@@ -56,6 +56,10 @@
  ],
  "patterns": [
   {
+   "re": "^table (field\\d+_0x[0-9a-f]+|ANIM_[A-Za-z_0-9]+)$",
+   "to": "Tabelle \\1"
+  },
+  {
    "re": "^table values: (.*)$",
    "to": "Tabellenwerte: \\1"
   },
@@ -402,6 +406,18 @@
   "crew (engineers)": "Mannschaft (Baumeister)",
   "2. Building types only in the code": "2. Gebäudetypen nur im Code",
   "2. Ruins (map editor)": "2. Ruinen (Karteneditor)",
+  "Aim": "Zielen",
+  "Die": "Sterben",
+  "Hit a wall or building": "Mauer oder Gebäude angreifen",
+  "Melee attack": "Nahkampf",
+  "Reload": "Nachladen",
+  "Shoot": "Schießen",
+  "Sit down": "Hinsetzen",
+  "Stand": "Stehen",
+  "State 2": "Zustand 2",
+  "State 3": "Zustand 3",
+  "Walk": "Laufen",
+  "walking pictures": "Laufbilder",
   "3. Units: damage from dogs, animals and collapsing buildings": "3. Einheiten: Schaden durch Hunde, Tiere und einstürzende Gebäude",
   "melee table value": "Tabellenwert im Nahkampf",
   "melee damage per blow": "Nahkampfschaden je Schlag",

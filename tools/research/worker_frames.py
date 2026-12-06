@@ -213,12 +213,13 @@ def build(worker, w, tables, speeds, game, toolkit, strip_dir):
     return rows
 
 
-def main(game, toolkit, strip_dir, only=""):
-    spec = json.load(io.open(os.path.join(ORT, "frames_spec.json"), encoding="utf-8"))
+def main(game, toolkit, strip_dir, only="", spec_file="frames_spec.json", out_file="frames_by_state.json"):
+    # spec_file / out_file: the fighting units have their own spec (unit_frames_spec.json, stage H 06.12.2026) and output
+    spec = json.load(io.open(os.path.join(ORT, spec_file), encoding="utf-8"))
     tables = anim_tables(os.path.join(ORT, "data_dump.txt"))
     speeds = tables["DAT_UNIT_MOVEMENT_SPEED_ARRAY"]
     want = {x for x in only.split(",") if x}
-    out_path = os.path.join(ORT, "frames_by_state.json")
+    out_path = os.path.join(ORT, out_file)
     result = json.load(io.open(out_path, encoding="utf-8")) if os.path.exists(out_path) else {}
     result["_rules"] = spec["_rules"]
     for worker, w in spec["workers"].items():

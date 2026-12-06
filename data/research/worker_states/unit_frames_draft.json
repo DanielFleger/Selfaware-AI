@@ -1,0 +1,1575 @@
+{
+ "_about": "Draft of the animation spec per fighting unit (stage H, Daniel 06.12.2026 20:19 \"Ja, anfangen\"): reads Update<Unit> from the\nengine-knowledge export and writes, per unit type, which picture file it uses and which animation table and picture base each state\nreads - the same format as data/research/worker_states/frames_spec.json, so tools/research/worker_frames.py can cut the strips.",
+ "units": {
+  "22": {
+   "unit_type": 22,
+   "code_name": "UT_E_ARCHER",
+   "sprite_id": 18,
+   "gm1": "gm/body_archer.gm1",
+   "function": "UpdateCrusaderArcher @ 0055a800",
+   "states": [
+    {
+     "state": "US_RELOAD_WEAPONUnk",
+     "line": 294,
+     "anims": [
+      {
+       "table": "field19_0xbf4",
+       "gfx_base": "0xf9",
+       "facing": true,
+       "step": 8,
+       "end_gfx": null,
+       "line": 298
+      }
+     ],
+     "anim_speed": 2,
+     "walk_offset": null
+    },
+    {
+     "state": "US_AIM_WEAPONUnk",
+     "line": 310,
+     "anims": [
+      {
+       "table": "field20_0xc1c",
+       "gfx_base": null,
+       "facing": null,
+       "step": null,
+       "end_gfx": null,
+       "line": 343
+      },
+      {
+       "table": "field21_0xc34",
+       "gfx_base": null,
+       "facing": null,
+       "step": null,
+       "end_gfx": null,
+       "line": 355
+      },
+      {
+       "table": "field22_0xc54",
+       "gfx_base": null,
+       "facing": null,
+       "step": null,
+       "end_gfx": null,
+       "line": 366
+      }
+     ],
+     "anim_speed": 2,
+     "walk_offset": null
+    },
+    {
+     "state": "US_FIRE_WEAPONUnk",
+     "line": 402,
+     "anims": [
+      {
+       "table": "field23_0xc74",
+       "gfx_base": null,
+       "facing": null,
+       "step": null,
+       "end_gfx": null,
+       "line": 408
+      },
+      {
+       "table": "field23_0xc74",
+       "gfx_base": null,
+       "facing": null,
+       "step": null,
+       "end_gfx": null,
+       "line": 419
+      },
+      {
+       "table": "field23_0xc74",
+       "gfx_base": null,
+       "facing": null,
+       "step": null,
+       "end_gfx": null,
+       "line": 429
+      }
+     ],
+     "anim_speed": 2,
+     "walk_offset": null
+    },
+    {
+     "state": "US_STAND_UPUnk",
+     "line": 588,
+     "anims": [
+      {
+       "table": "field25_0xce0",
+       "gfx_base": null,
+       "facing": null,
+       "step": null,
+       "end_gfx": null,
+       "line": 600
+      },
+      {
+       "table": "field24_0xca0",
+       "gfx_base": null,
+       "facing": null,
+       "step": null,
+       "end_gfx": null,
+       "line": 604
+      },
+      {
+       "table": "ANIM_Archer_CrusaderAndArabian1",
+       "gfx_base": null,
+       "facing": null,
+       "step": null,
+       "end_gfx": null,
+       "line": 618
+      }
+     ],
+     "anim_speed": 5,
+     "walk_offset": null
+    },
+    {
+     "state": "US_SIT_DOWNUnk",
+     "line": 640,
+     "anims": [
+      {
+       "table": "field26_0xd18",
+       "gfx_base": "0x2c0",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "line": 659
+      },
+      {
+       "table": "field27_0xd40",
+       "gfx_base": "0x2c0",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "line": 685
+      },
+      {
+       "table": "field28_0xd7c",
+       "gfx_base": "0x2c0",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "line": 695
+      },
+      {
+       "table": "ANIM_Archer_CrusaderAndArabian1",
+       "gfx_base": "0x2c0",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "line": 705
+      }
+     ],
+     "anim_speed": 2,
+     "walk_offset": "1"
+    },
+    {
+     "state": "US_DEATH_02|US_STAND_UPUnk|US_RELOAD_WEAPONUnk",
+     "line": 761,
+     "anims": [
+      {
+       "table": "field100_0x1dd0",
+       "gfx_base": null,
+       "facing": null,
+       "step": null,
+       "end_gfx": null,
+       "line": 807
+      }
+     ],
+     "anim_speed": 3,
+     "walk_offset": "1"
+    },
+    {
+     "state": "US_DIG",
+     "line": 839,
+     "anims": [
+      {
+       "table": "field101_0x1df8",
+       "gfx_base": null,
+       "facing": null,
+       "step": null,
+       "end_gfx": null,
+       "line": 875
+      }
+     ],
+     "anim_speed": 3,
+     "walk_offset": "1"
+    },
+    {
+     "state": "US_MELEE_ATTACK",
+     "line": 951,
+     "anims": [
+      {
+       "table": "field31_0xf84",
+       "gfx_base": "0x311",
+       "facing": true,
+       "step": 8,
+       "end_gfx": "0x319",
+       "line": 963
+      },
+      {
+       "table": "field32_0xfc8",
+       "gfx_base": "0x311",
+       "facing": true,
+       "step": 8,
+       "end_gfx": "0x319",
+       "line": 967
+      }
+     ],
+     "anim_speed": 3,
+     "walk_offset": null
+    },
+    {
+     "state": "US_MELEE_ATTACK_WALL",
+     "line": 994,
+     "anims": [
+      {
+       "table": "field31_0xf84",
+       "gfx_base": "0x319",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "line": 1001
+      }
+     ],
+     "anim_speed": 3,
+     "walk_offset": null
+    },
+    {
+     "state": "US_DEATH_01",
+     "line": 1156,
+     "anims": [
+      {
+       "table": "ANIM_Frames_UnitDeath",
+       "gfx_base": null,
+       "facing": null,
+       "step": null,
+       "end_gfx": null,
+       "line": 1160
+      }
+     ],
+     "anim_speed": 2,
+     "walk_offset": null
+    },
+    {
+     "state": "US_DEATH_02",
+     "line": 1172,
+     "anims": [
+      {
+       "table": "field1_0x14",
+       "gfx_base": "0x3d0",
+       "facing": false,
+       "step": 8,
+       "end_gfx": null,
+       "line": 1181
+      }
+     ],
+     "anim_speed": 1,
+     "walk_offset": null
+    },
+    {
+     "state": "US_DEATH_03",
+     "line": 1206,
+     "anims": [
+      {
+       "table": "ANIM_Frames_UnitDeath",
+       "gfx_base": null,
+       "facing": null,
+       "step": null,
+       "end_gfx": null,
+       "line": 1210
+      }
+     ],
+     "anim_speed": 2,
+     "walk_offset": null
+    },
+    {
+     "state": "US_STONE_DEATH_03",
+     "line": 1224,
+     "anims": [
+      {
+       "table": "ANIM_Frames_UnitDeath",
+       "gfx_base": null,
+       "facing": null,
+       "step": null,
+       "end_gfx": null,
+       "line": 1228
+      }
+     ],
+     "anim_speed": 2,
+     "walk_offset": null
+    }
+   ]
+  },
+  "23": {
+   "unit_type": 23,
+   "code_name": "UT_E_XBOW",
+   "sprite_id": 41,
+   "gm1": "gm/body_crossbowman.gm1",
+   "function": "UpdateCrossbowman @ 0055c7b0",
+   "states": [
+    {
+     "state": "US_IDLEUnk",
+     "line": 103,
+     "anims": [
+      {
+       "table": "field56_0x14a4",
+       "gfx_base": "0x90",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "line": 118
+      },
+      {
+       "table": "field55_0x1454",
+       "gfx_base": "0x90",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "line": 122
+      }
+     ],
+     "anim_speed": 3,
+     "walk_offset": null
+    },
+    {
+     "state": "2",
+     "line": 141,
+     "anims": [
+      {
+       "table": "field54_0x1424",
+       "gfx_base": "0x80",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "line": 154
+      },
+      {
+       "table": "field53_0x13f0",
+       "gfx_base": "0x80",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "line": 158
+      }
+     ],
+     "anim_speed": 3,
+     "walk_offset": null
+    },
+    {
+     "state": "US_RELOAD_WEAPONUnk",
+     "line": 233,
+     "anims": [
+      {
+       "table": "field59_0x154c",
+       "gfx_base": "0x189",
+       "facing": true,
+       "step": 8,
+       "end_gfx": null,
+       "line": 244
+      }
+     ],
+     "anim_speed": 2,
+     "walk_offset": null
+    },
+    {
+     "state": "US_AIM_WEAPONUnk",
+     "line": 258,
+     "anims": [
+      {
+       "table": "field60_0x1590",
+       "gfx_base": "0xe1",
+       "facing": true,
+       "step": 8,
+       "end_gfx": null,
+       "line": 285
+      },
+      {
+       "table": "field61_0x15ac",
+       "gfx_base": null,
+       "facing": null,
+       "step": null,
+       "end_gfx": null,
+       "line": 297
+      },
+      {
+       "table": "field62_0x15c8",
+       "gfx_base": null,
+       "facing": null,
+       "step": null,
+       "end_gfx": null,
+       "line": 303
+      }
+     ],
+     "anim_speed": 2,
+     "walk_offset": null
+    },
+    {
+     "state": "US_FIRE_WEAPONUnk",
+     "line": 334,
+     "anims": [
+      {
+       "table": "field63_0x15e4",
+       "gfx_base": "0xe1",
+       "facing": true,
+       "step": 8,
+       "end_gfx": null,
+       "line": 339
+      },
+      {
+       "table": "field64_0x1614",
+       "gfx_base": null,
+       "facing": null,
+       "step": null,
+       "end_gfx": null,
+       "line": 351
+      },
+      {
+       "table": "field65_0x1640",
+       "gfx_base": null,
+       "facing": null,
+       "step": null,
+       "end_gfx": null,
+       "line": 356
+      }
+     ],
+     "anim_speed": 2,
+     "walk_offset": null
+    },
+    {
+     "state": "US_MELEE_ATTACK",
+     "line": 453,
+     "anims": [
+      {
+       "table": "field58_0x152c",
+       "gfx_base": "0x221",
+       "facing": true,
+       "step": 8,
+       "end_gfx": null,
+       "line": 465
+      },
+      {
+       "table": "field57_0x150c",
+       "gfx_base": "0x221",
+       "facing": true,
+       "step": 8,
+       "end_gfx": null,
+       "line": 469
+      }
+     ],
+     "anim_speed": 3,
+     "walk_offset": null
+    },
+    {
+     "state": "US_MELEE_ATTACK_WALL",
+     "line": 494,
+     "anims": [
+      {
+       "table": "field58_0x152c",
+       "gfx_base": "0x221",
+       "facing": true,
+       "step": 8,
+       "end_gfx": null,
+       "line": 501
+      }
+     ],
+     "anim_speed": 3,
+     "walk_offset": null
+    },
+    {
+     "state": "US_DEATH_01",
+     "line": 654,
+     "anims": [
+      {
+       "table": "ANIM_Frames_UnitDeath",
+       "gfx_base": null,
+       "facing": null,
+       "step": null,
+       "end_gfx": null,
+       "line": 658
+      }
+     ],
+     "anim_speed": 2,
+     "walk_offset": null
+    },
+    {
+     "state": "US_STONE_DEATH_03",
+     "line": 673,
+     "anims": [
+      {
+       "table": "ANIM_Frames_UnitDeath",
+       "gfx_base": null,
+       "facing": null,
+       "step": null,
+       "end_gfx": null,
+       "line": 677
+      }
+     ],
+     "anim_speed": 2,
+     "walk_offset": null
+    },
+    {
+     "state": "US_DEATH_03",
+     "line": 689,
+     "anims": [
+      {
+       "table": "ANIM_Frames_UnitDeath",
+       "gfx_base": null,
+       "facing": null,
+       "step": null,
+       "end_gfx": null,
+       "line": 693
+      }
+     ],
+     "anim_speed": 2,
+     "walk_offset": null
+    }
+   ]
+  },
+  "24": {
+   "unit_type": 24,
+   "code_name": "UT_E_SPEAR",
+   "sprite_id": 39,
+   "gm1": "gm/body_spearman.gm1",
+   "function": "UpdateSpearman @ 0055da50",
+   "states": [
+    {
+     "state": "US_IDLEUnk",
+     "line": 169,
+     "anims": [
+      {
+       "table": "field94_0x1c54",
+       "gfx_base": "0x230",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "line": 176
+      },
+      {
+       "table": "field95_0x1c98",
+       "gfx_base": "0x230",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "line": 180
+      },
+      {
+       "table": "field96_0x1cd8",
+       "gfx_base": "0x230",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "line": 186
+      },
+      {
+       "table": "field97_0x1d04",
+       "gfx_base": "0x230",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "line": 190
+      }
+     ],
+     "anim_speed": 5,
+     "walk_offset": null
+    },
+    {
+     "state": "2",
+     "line": 208,
+     "anims": [
+      {
+       "table": "field99_0x1d7c",
+       "gfx_base": "0x220",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "line": 214
+      },
+      {
+       "table": "field98_0x1d48",
+       "gfx_base": "0x220",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "line": 218
+      }
+     ],
+     "anim_speed": 3,
+     "walk_offset": null
+    },
+    {
+     "state": "3",
+     "line": 238,
+     "anims": [
+      {
+       "table": "field93_0x1c28",
+       "gfx_base": "0x411",
+       "facing": true,
+       "step": 8,
+       "end_gfx": "0x419",
+       "line": 248
+      }
+     ],
+     "anim_speed": null,
+     "walk_offset": "0x81"
+    },
+    {
+     "state": "US_DEATH_02|US_STAND_UPUnk|US_RELOAD_WEAPONUnk",
+     "line": 287,
+     "anims": [
+      {
+       "table": "field100_0x1dd0",
+       "gfx_base": null,
+       "facing": null,
+       "step": null,
+       "end_gfx": null,
+       "line": 333
+      }
+     ],
+     "anim_speed": 3,
+     "walk_offset": "1"
+    },
+    {
+     "state": "US_DIG",
+     "line": 363,
+     "anims": [
+      {
+       "table": "field101_0x1df8",
+       "gfx_base": null,
+       "facing": null,
+       "step": null,
+       "end_gfx": null,
+       "line": 398
+      }
+     ],
+     "anim_speed": 2,
+     "walk_offset": "1"
+    },
+    {
+     "state": "US_FIRE_WEAPONUnk",
+     "line": 455,
+     "anims": [
+      {
+       "table": "field103_0x1e48",
+       "gfx_base": null,
+       "facing": null,
+       "step": null,
+       "end_gfx": "0x1dd",
+       "line": 468
+      },
+      {
+       "table": "field102_0x1e20",
+       "gfx_base": null,
+       "facing": null,
+       "step": null,
+       "end_gfx": "0x1dd",
+       "line": 473
+      }
+     ],
+     "anim_speed": 4,
+     "walk_offset": null
+    },
+    {
+     "state": "US_MOVE_TO_DESTINATION",
+     "line": 494,
+     "anims": [],
+     "anim_speed": null,
+     "walk_offset": "1"
+    },
+    {
+     "state": "US_MELEE_ATTACK",
+     "line": 585,
+     "anims": [
+      {
+       "table": "field92_0x1c04",
+       "gfx_base": "0x289",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "line": 595
+      }
+     ],
+     "anim_speed": 3,
+     "walk_offset": null
+    },
+    {
+     "state": "US_MELEE_ATTACK_WALL",
+     "line": 613,
+     "anims": [
+      {
+       "table": "field92_0x1c04",
+       "gfx_base": "0x289",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "line": 620
+      }
+     ],
+     "anim_speed": 3,
+     "walk_offset": null
+    },
+    {
+     "state": "US_DEATH_01",
+     "line": 808,
+     "anims": [
+      {
+       "table": "ANIM_Worker_Shared1",
+       "gfx_base": null,
+       "facing": null,
+       "step": null,
+       "end_gfx": null,
+       "line": 812
+      }
+     ],
+     "anim_speed": 2,
+     "walk_offset": null
+    },
+    {
+     "state": "US_DEATH_02",
+     "line": 823,
+     "anims": [
+      {
+       "table": "field1_0x14",
+       "gfx_base": "0x3d1",
+       "facing": false,
+       "step": 8,
+       "end_gfx": null,
+       "line": 833
+      }
+     ],
+     "anim_speed": 1,
+     "walk_offset": null
+    },
+    {
+     "state": "US_DEATH_03",
+     "line": 858,
+     "anims": [
+      {
+       "table": "field5_0x66c",
+       "gfx_base": null,
+       "facing": null,
+       "step": null,
+       "end_gfx": null,
+       "line": 862
+      }
+     ],
+     "anim_speed": 1,
+     "walk_offset": null
+    },
+    {
+     "state": "US_STONE_DEATH_03",
+     "line": 875,
+     "anims": [
+      {
+       "table": "field5_0x66c",
+       "gfx_base": null,
+       "facing": null,
+       "step": null,
+       "end_gfx": null,
+       "line": 879
+      }
+     ],
+     "anim_speed": 1,
+     "walk_offset": null
+    }
+   ]
+  },
+  "25": {
+   "unit_type": 25,
+   "code_name": "UT_E_PIKE",
+   "sprite_id": 40,
+   "gm1": "gm/body_pikeman.gm1",
+   "function": "UpdatePikeman @ 0055f110",
+   "states": [
+    {
+     "state": "US_IDLEUnk",
+     "line": 155,
+     "anims": [
+      {
+       "table": "field37_0x10c8",
+       "gfx_base": null,
+       "facing": null,
+       "step": null,
+       "end_gfx": null,
+       "line": 172
+      },
+      {
+       "table": "field38_0x10f4",
+       "gfx_base": null,
+       "facing": null,
+       "step": null,
+       "end_gfx": null,
+       "line": 198
+      },
+      {
+       "table": "field39_0x114c",
+       "gfx_base": null,
+       "facing": null,
+       "step": null,
+       "end_gfx": null,
+       "line": 208
+      },
+      {
+       "table": "field34_0x1014",
+       "gfx_base": null,
+       "facing": null,
+       "step": null,
+       "end_gfx": null,
+       "line": 220
+      },
+      {
+       "table": "field33_0xfe4",
+       "gfx_base": null,
+       "facing": null,
+       "step": null,
+       "end_gfx": null,
+       "line": 224
+      },
+      {
+       "table": "field40_0x11b0",
+       "gfx_base": null,
+       "facing": null,
+       "step": null,
+       "end_gfx": null,
+       "line": 241
+      }
+     ],
+     "anim_speed": 2,
+     "walk_offset": null
+    },
+    {
+     "state": "2",
+     "line": 272,
+     "anims": [
+      {
+       "table": "field34_0x1014",
+       "gfx_base": "0xc0",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "line": 280
+      },
+      {
+       "table": "field33_0xfe4",
+       "gfx_base": "0xc0",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "line": 284
+      }
+     ],
+     "anim_speed": 3,
+     "walk_offset": null
+    },
+    {
+     "state": "3",
+     "line": 303,
+     "anims": [
+      {
+       "table": "field36_0x10a0",
+       "gfx_base": "0x79",
+       "facing": true,
+       "step": 8,
+       "end_gfx": null,
+       "line": 317
+      },
+      {
+       "table": "field35_0x107c",
+       "gfx_base": "0x79",
+       "facing": true,
+       "step": 8,
+       "end_gfx": null,
+       "line": 321
+      }
+     ],
+     "anim_speed": 4,
+     "walk_offset": null
+    },
+    {
+     "state": "US_DEATH_02|US_STAND_UPUnk|US_RELOAD_WEAPONUnk",
+     "line": 343,
+     "anims": [
+      {
+       "table": "field44_0x1238",
+       "gfx_base": null,
+       "facing": null,
+       "step": null,
+       "end_gfx": null,
+       "line": 388
+      }
+     ],
+     "anim_speed": 3,
+     "walk_offset": "1"
+    },
+    {
+     "state": "US_DIG",
+     "line": 420,
+     "anims": [
+      {
+       "table": "field45_0x125c",
+       "gfx_base": null,
+       "facing": null,
+       "step": null,
+       "end_gfx": null,
+       "line": 455
+      }
+     ],
+     "anim_speed": 3,
+     "walk_offset": "1"
+    },
+    {
+     "state": "US_MOVE_TO_DESTINATION",
+     "line": 497,
+     "anims": [],
+     "anim_speed": null,
+     "walk_offset": "1"
+    },
+    {
+     "state": "US_MELEE_ATTACK",
+     "line": 577,
+     "anims": [
+      {
+       "table": "field42_0x11f8",
+       "gfx_base": null,
+       "facing": null,
+       "step": null,
+       "end_gfx": null,
+       "line": 597
+      },
+      {
+       "table": "field41_0x11d4",
+       "gfx_base": null,
+       "facing": null,
+       "step": null,
+       "end_gfx": null,
+       "line": 602
+      },
+      {
+       "table": "field42_0x11f8",
+       "gfx_base": null,
+       "facing": null,
+       "step": null,
+       "end_gfx": null,
+       "line": 609
+      },
+      {
+       "table": "field43_0x1214",
+       "gfx_base": null,
+       "facing": null,
+       "step": null,
+       "end_gfx": null,
+       "line": 613
+      }
+     ],
+     "anim_speed": 2,
+     "walk_offset": null
+    },
+    {
+     "state": "US_MELEE_ATTACK_WALL",
+     "line": 638,
+     "anims": [
+      {
+       "table": "field42_0x11f8",
+       "gfx_base": "0x15b",
+       "facing": true,
+       "step": 8,
+       "end_gfx": null,
+       "line": 645
+      }
+     ],
+     "anim_speed": 3,
+     "walk_offset": null
+    },
+    {
+     "state": "US_DEATH_01",
+     "line": 825,
+     "anims": [
+      {
+       "table": "ANIM_Worker_Shared1",
+       "gfx_base": null,
+       "facing": null,
+       "step": null,
+       "end_gfx": null,
+       "line": 829
+      }
+     ],
+     "anim_speed": 2,
+     "walk_offset": null
+    },
+    {
+     "state": "US_STONE_DEATH_03",
+     "line": 843,
+     "anims": [
+      {
+       "table": "ANIM_Worker_Shared1",
+       "gfx_base": null,
+       "facing": null,
+       "step": null,
+       "end_gfx": null,
+       "line": 847
+      }
+     ],
+     "anim_speed": 2,
+     "walk_offset": null
+    },
+    {
+     "state": "US_DEATH_03",
+     "line": 858,
+     "anims": [
+      {
+       "table": "ANIM_Worker_Shared1",
+       "gfx_base": null,
+       "facing": null,
+       "step": null,
+       "end_gfx": null,
+       "line": 862
+      }
+     ],
+     "anim_speed": 2,
+     "walk_offset": null
+    }
+   ]
+  },
+  "26": {
+   "unit_type": 26,
+   "code_name": "UT_E_MACE",
+   "sprite_id": 43,
+   "gm1": "gm/body_maceman.gm1",
+   "function": "UpdateMaceman @ 00560700",
+   "states": [
+    {
+     "state": "US_IDLEUnk",
+     "line": 151,
+     "anims": [
+      {
+       "table": "field48_0x1304",
+       "gfx_base": "0x1b0",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "line": 161
+      }
+     ],
+     "anim_speed": 2,
+     "walk_offset": null
+    },
+    {
+     "state": "2",
+     "line": 178,
+     "anims": [
+      {
+       "table": "field47_0x12a4",
+       "gfx_base": "0x1a0",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "line": 186
+      },
+      {
+       "table": "field46_0x1280",
+       "gfx_base": "0x1a0",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "line": 190
+      }
+     ],
+     "anim_speed": 3,
+     "walk_offset": null
+    },
+    {
+     "state": "3",
+     "line": 209,
+     "anims": [
+      {
+       "table": "field49_0x132c",
+       "gfx_base": null,
+       "facing": null,
+       "step": null,
+       "end_gfx": "0x15d",
+       "line": 222
+      },
+      {
+       "table": "field49_0x132c",
+       "gfx_base": null,
+       "facing": null,
+       "step": null,
+       "end_gfx": "0x15d",
+       "line": 226
+      }
+     ],
+     "anim_speed": 4,
+     "walk_offset": null
+    },
+    {
+     "state": "US_DEATH_02|US_STAND_UPUnk|US_RELOAD_WEAPONUnk",
+     "line": 248,
+     "anims": [
+      {
+       "table": "field100_0x1dd0",
+       "gfx_base": null,
+       "facing": null,
+       "step": null,
+       "end_gfx": null,
+       "line": 293
+      }
+     ],
+     "anim_speed": 3,
+     "walk_offset": "1"
+    },
+    {
+     "state": "US_DIG",
+     "line": 323,
+     "anims": [
+      {
+       "table": "field101_0x1df8",
+       "gfx_base": null,
+       "facing": null,
+       "step": null,
+       "end_gfx": null,
+       "line": 358
+      }
+     ],
+     "anim_speed": 3,
+     "walk_offset": "1"
+    },
+    {
+     "state": "US_MOVE_TO_DESTINATION",
+     "line": 400,
+     "anims": [],
+     "anim_speed": null,
+     "walk_offset": "1"
+    },
+    {
+     "state": "US_MELEE_ATTACK",
+     "line": 493,
+     "anims": [
+      {
+       "table": "field51_0x13ac",
+       "gfx_base": null,
+       "facing": null,
+       "step": null,
+       "end_gfx": null,
+       "line": 514
+      },
+      {
+       "table": "field52_0x13d0",
+       "gfx_base": null,
+       "facing": null,
+       "step": null,
+       "end_gfx": null,
+       "line": 521
+      },
+      {
+       "table": "field50_0x1388",
+       "gfx_base": null,
+       "facing": null,
+       "step": null,
+       "end_gfx": null,
+       "line": 528
+      }
+     ],
+     "anim_speed": 2,
+     "walk_offset": null
+    },
+    {
+     "state": "US_MELEE_ATTACK_WALL",
+     "line": 554,
+     "anims": [
+      {
+       "table": "field50_0x1388",
+       "gfx_base": "0x201",
+       "facing": true,
+       "step": 8,
+       "end_gfx": null,
+       "line": 561
+      }
+     ],
+     "anim_speed": 3,
+     "walk_offset": null
+    },
+    {
+     "state": "US_DEATH_01",
+     "line": 747,
+     "anims": [
+      {
+       "table": "ANIM_Worker_Shared1",
+       "gfx_base": null,
+       "facing": null,
+       "step": null,
+       "end_gfx": null,
+       "line": 751
+      }
+     ],
+     "anim_speed": 2,
+     "walk_offset": null
+    },
+    {
+     "state": "US_DEATH_02",
+     "line": 762,
+     "anims": [
+      {
+       "table": "field1_0x14",
+       "gfx_base": "0x2f0",
+       "facing": false,
+       "step": 8,
+       "end_gfx": null,
+       "line": 771
+      }
+     ],
+     "anim_speed": 1,
+     "walk_offset": null
+    },
+    {
+     "state": "US_DEATH_03",
+     "line": 796,
+     "anims": [
+      {
+       "table": "ANIM_Worker_Shared1",
+       "gfx_base": null,
+       "facing": null,
+       "step": null,
+       "end_gfx": null,
+       "line": 800
+      }
+     ],
+     "anim_speed": 2,
+     "walk_offset": null
+    },
+    {
+     "state": "US_STONE_DEATH_03",
+     "line": 813,
+     "anims": [
+      {
+       "table": "ANIM_Worker_Shared1",
+       "gfx_base": null,
+       "facing": null,
+       "step": null,
+       "end_gfx": null,
+       "line": 817
+      }
+     ],
+     "anim_speed": 2,
+     "walk_offset": null
+    }
+   ]
+  },
+  "27": {
+   "unit_type": 27,
+   "code_name": "UT_E_SWORD",
+   "sprite_id": 42,
+   "gm1": "gm/body_swordsman.gm1",
+   "function": "UpdateSwordsman @ 00561c10",
+   "states": [
+    {
+     "state": "US_IDLEUnk",
+     "line": 66,
+     "anims": [
+      {
+       "table": "field106_0x1ec4",
+       "gfx_base": "0x141",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "line": 74
+      },
+      {
+       "table": "field107_0x1f3c",
+       "gfx_base": "0x141",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "line": 78
+      },
+      {
+       "table": "field108_0x1f84",
+       "gfx_base": "0x141",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "line": 82
+      },
+      {
+       "table": "field109_0x1fec",
+       "gfx_base": "0x141",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "line": 86
+      }
+     ],
+     "anim_speed": 5,
+     "walk_offset": null
+    },
+    {
+     "state": "3",
+     "line": 128,
+     "anims": [
+      {
+       "table": "field110_0x2058",
+       "gfx_base": "0x158",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "line": 141
+      },
+      {
+       "table": "field110_0x2058",
+       "gfx_base": "0x158",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "line": 145
+      }
+     ],
+     "anim_speed": 4,
+     "walk_offset": null
+    },
+    {
+     "state": "US_MOVE_TO_DESTINATION",
+     "line": 164,
+     "anims": [],
+     "anim_speed": null,
+     "walk_offset": "1"
+    },
+    {
+     "state": "US_MELEE_ATTACK",
+     "line": 219,
+     "anims": [
+      {
+       "table": "field104_0x1e7c",
+       "gfx_base": "0x79",
+       "facing": true,
+       "step": 8,
+       "end_gfx": null,
+       "line": 223
+      },
+      {
+       "table": "field105_0x1ea0",
+       "gfx_base": "0xd9",
+       "facing": true,
+       "step": 8,
+       "end_gfx": null,
+       "line": 263
+      }
+     ],
+     "anim_speed": 2,
+     "walk_offset": null
+    },
+    {
+     "state": "US_MELEE_ATTACK_WALL",
+     "line": 297,
+     "anims": [
+      {
+       "table": "field104_0x1e7c",
+       "gfx_base": "0x79",
+       "facing": true,
+       "step": 8,
+       "end_gfx": null,
+       "line": 304
+      }
+     ],
+     "anim_speed": 3,
+     "walk_offset": null
+    },
+    {
+     "state": "US_DEATH_01",
+     "line": 490,
+     "anims": [
+      {
+       "table": "ANIM_Worker_Shared1",
+       "gfx_base": null,
+       "facing": null,
+       "step": null,
+       "end_gfx": null,
+       "line": 494
+      }
+     ],
+     "anim_speed": 2,
+     "walk_offset": null
+    },
+    {
+     "state": "US_STONE_DEATH_03",
+     "line": 508,
+     "anims": [
+      {
+       "table": "ANIM_Worker_Shared1",
+       "gfx_base": null,
+       "facing": null,
+       "step": null,
+       "end_gfx": null,
+       "line": 513
+      }
+     ],
+     "anim_speed": 2,
+     "walk_offset": null
+    },
+    {
+     "state": "US_DEATH_03",
+     "line": 524,
+     "anims": [
+      {
+       "table": "ANIM_Worker_Shared1",
+       "gfx_base": null,
+       "facing": null,
+       "step": null,
+       "end_gfx": null,
+       "line": 529
+      }
+     ],
+     "anim_speed": 2,
+     "walk_offset": null
+    }
+   ]
+  },
+  "28": {
+   "unit_type": 28,
+   "code_name": "UT_E_KNIGHT",
+   "sprite_id": 44,
+   "gm1": "gm/body_knight.gm1",
+   "function": "UpdateKnight @ 00562aa0",
+   "states": [
+    {
+     "state": "US_IDLEUnk",
+     "line": 73,
+     "anims": [
+      {
+       "table": "field111_0x2084",
+       "gfx_base": "0xf9",
+       "facing": true,
+       "step": 8,
+       "end_gfx": null,
+       "line": 80
+      },
+      {
+       "table": "field112_0x2104",
+       "gfx_base": "0xf9",
+       "facing": true,
+       "step": 8,
+       "end_gfx": null,
+       "line": 91
+      },
+      {
+       "table": "field113_0x2184",
+       "gfx_base": "0xf9",
+       "facing": true,
+       "step": 8,
+       "end_gfx": null,
+       "line": 102
+      }
+     ],
+     "anim_speed": 5,
+     "walk_offset": null
+    },
+    {
+     "state": "3",
+     "line": 121,
+     "anims": [
+      {
+       "table": "field114_0x2210",
+       "gfx_base": "0xf9",
+       "facing": true,
+       "step": 8,
+       "end_gfx": null,
+       "line": 132
+      },
+      {
+       "table": "field115_0x223c",
+       "gfx_base": "0xf9",
+       "facing": true,
+       "step": 8,
+       "end_gfx": null,
+       "line": 142
+      }
+     ],
+     "anim_speed": 8,
+     "walk_offset": null
+    },
+    {
+     "state": "US_MOVE_TO_DESTINATION",
+     "line": 160,
+     "anims": [],
+     "anim_speed": null,
+     "walk_offset": "1"
+    },
+    {
+     "state": "US_MELEE_ATTACK",
+     "line": 232,
+     "anims": [
+      {
+       "table": "field117_0x2290",
+       "gfx_base": "0xf9",
+       "facing": true,
+       "step": 8,
+       "end_gfx": null,
+       "line": 264
+      },
+      {
+       "table": "field116_0x2264",
+       "gfx_base": "0xf9",
+       "facing": true,
+       "step": 8,
+       "end_gfx": null,
+       "line": 275
+      },
+      {
+       "table": "field118_0x22dc",
+       "gfx_base": "0xf9",
+       "facing": true,
+       "step": 8,
+       "end_gfx": null,
+       "line": 286
+      }
+     ],
+     "anim_speed": 3,
+     "walk_offset": null
+    },
+    {
+     "state": "US_MELEE_ATTACK_WALL",
+     "line": 305,
+     "anims": [
+      {
+       "table": "field117_0x2290",
+       "gfx_base": null,
+       "facing": null,
+       "step": null,
+       "end_gfx": null,
+       "line": 312
+      }
+     ],
+     "anim_speed": 3,
+     "walk_offset": null
+    },
+    {
+     "state": "US_DEATH_01",
+     "line": 493,
+     "anims": [
+      {
+       "table": "ANIM_Worker_Shared1",
+       "gfx_base": "0x160",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "line": 497
+      }
+     ],
+     "anim_speed": 2,
+     "walk_offset": null
+    },
+    {
+     "state": "US_STONE_DEATH_03",
+     "line": 523,
+     "anims": [
+      {
+       "table": "ANIM_Worker_Shared1",
+       "gfx_base": "0x148",
+       "facing": false,
+       "step": 1,
+       "end_gfx": null,
+       "line": 527
+      }
+     ],
+     "anim_speed": 2,
+     "walk_offset": null
+    }
+   ]
+  }
+ }
+}

@@ -1607,7 +1607,7 @@ def main(out, stamp):
         from unit_sections import points as unit_points
         from wiki_nav import cr_tex
         tx = json.load(io.open(os.path.join("data", "research", "shc_wiki", "texts.json"), encoding="utf-8"))
-        unit_pts = unit_points(LIGA_AI, {"ui": ui, "mv": mv, "esc": esc, "src": src, "rtable": rtable, "german": german,
+        unit_pts = unit_points(LIGA_AI, {"ui": ui, "mv": mv, "esc": esc, "src": src, "rtable": rtable, "german": german, "anim_rows": anim_rows,
                                          "cr_en": cr_tex(tx["en"], tx["text_start_byte"]), "UI": UI})
     except FileNotFoundError as e:
         # visible instead of silent (checker 06.12.2026): without the Liga file the units part would vanish

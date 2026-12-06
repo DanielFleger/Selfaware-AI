@@ -181,6 +181,11 @@ def points(liga_path, h):
         return None, None
 
     out = []
+    # animation strips per unit (stage H)
+    ufp = os.path.join("data", "research", "worker_states", "unit_frames_by_state.json")
+    unit_frames = {k: v for k, v in json.load(io.open(ufp, encoding="utf-8")).items() if not k.startswith("_")} if os.path.exists(ufp) else {}
+    udp = os.path.join("data", "research", "worker_states", "unit_frames_draft.json")
+    unit_fn = {int(k): v["function"] for k, v in json.load(io.open(udp, encoding="utf-8"))["units"].items()} if os.path.exists(udp) else {}
     # vanilla troop values (powerLevel) as the rebalancer's schema lists them (final checker 06.12.2026: they were "not read")
     power_base = {}
     rb = os.path.join(liga_path.split(os.sep + "plugins" + os.sep)[0] if os.sep + "plugins" + os.sep in liga_path
@@ -678,8 +683,25 @@ def points(liga_path, h):
             else:
                 helpbox = "<p class='src'>%s%s</p>" % (ui("No help text of the game for this unit.", "Kein Hilfetext des Spiels für diese Einheit."),
                                                        src(hu.get("source") or "DAT_ChimpHelpArray has no entry"))
-            body += "<h4 id='unit-%d'>%s</h4><div class='dirs bld'>%s</div>%s%s" % (
-                t, title, pic, rtable(["what", "value (switch: Balance above)"], rows), helpbox)
+            # animations (stage H, Daniel 06.12.2026 20:19): strips cut by worker_frames.py from unit_frames_spec.json, which
+            # tools/research/unit_frames_spec.py drafts from Update<Unit>; only states whose picture base the reader found
+            anim = ""
+            fr = unit_frames.get(u["code_name"])
+            if fr and h.get("anim_rows"):
+                note = ui("Read from %s by tools/research/unit_frames_spec.py; shown are the states whose picture formula the reader "
+                          "found - checked by eye on the strips of swordsman, archer and knight (06.12.2026)." % unit_fn.get(t, "?"),
+                          "Gelesen aus %s mit tools/research/unit_frames_spec.py; gezeigt sind die Zustände, deren Bildformel der Leser "
+                          "gefunden hat - per Auge an den Streifen von Schwertkämpfer, Bogenschütze und Ritter geprüft (06.12.2026)."
+                          % unit_fn.get(t, "?"))
+                if u["code_name"] == "UT_E_KNIGHT":
+                    note += " " + ui("Only the horse: the game draws the rider from a second file (gm/body_knight_top.gm1) on top - "
+                                     "not laid over here yet.",
+                                     "Nur das Pferd: den Reiter zeichnet das Spiel aus einer zweiten Datei (gm/body_knight_top.gm1) "
+                                     "darüber - hier noch nicht übereinandergelegt.")
+                anim = "<details class='anims'><summary>%s</summary><p class='src'>%s</p>%s</details>" % (
+                    ui("Animations (%d)" % len(fr), "Animationen (%d)" % len(fr)), note, h["anim_rows"](fr, "u%d" % t)[0])
+            body += "<h4 id='unit-%d'>%s</h4><div class='dirs bld'>%s</div>%s%s%s" % (
+                t, title, pic, rtable(["what", "value (switch: Balance above)"], rows), helpbox, anim)
         out.append({"titel": "3. Units: %s" % en, "hint": "units.json + recruit_tables.json + help_texts.json (tools/research/unit_sections.py)",
                     "html": body + src(units["_about"]), "rat": ""})
     return out
