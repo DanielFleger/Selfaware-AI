@@ -495,3 +495,8 @@ firethrower 11, catapult 57, treb 68, fbal 39, towerbal 68, mangonel 54; reduce_
   table value -> fear factor -> siege half -> upward > 30 height units: a third, ballista half, engineer with load a twentieth).
   Liga reduce_height_advantage from its description only. STILL OPEN in D: range bonus from height/walls (not found yet), terrain
   speed, specials (fire, moat digging, assassin, horse archer); then pruefer + sheet. Not browser-checked yet: the new box.
+- Stage D (3) terrain speed, started 18:2x: processUnitMove @ 00578c40 - moveDelay -2 per call (lines 49-55), loop over
+  speedCategory + field276_0x3d2 micro steps (line 56), table DAT_UnitPropertiesDefinedData.field79_0x119cc read at line 70; the
+  page's worker formula already says "one move every (calcSpeed+stateBasedSpeed+moveDelay+1) calls, 8 micro steps per tile"
+  (updateUnits M:537-565). Next: find where speedCategory / stateBasedSpeed depend on the tile (mud, marsh, stairs: search
+  updateUnits / calcSpeed for LogicLayer bits 0x20000000 marsh, 0x800 stairs) and write a 'speed' box like the missile box.
