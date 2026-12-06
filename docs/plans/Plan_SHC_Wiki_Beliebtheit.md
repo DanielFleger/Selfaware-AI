@@ -160,6 +160,17 @@ taxation.gold = gold per person per month; neutral level 2 in the Liga, slider t
 steps (e.g. 1.65 -> 164). Checked: math.floor(1.65 * 100) = 165 in Python - my first note blaming floating point was wrong and
 is removed.
 
+## P3 food on the page (06.12.2026 22:52)
+
+Box "4. Food: rations, eating, empty stores" (popularity_rules.json 'food', popularity_section.food_html): processFoodConsumption
+@ 00458ad0 runs every tick (processGameTick @ 0045cd10 line 138). foodClockSpeed = currentPopulation x 3 (AI outside the campaign
+x 180 / 100), rations none 0 / half / 2 / full / extra x 3 / 2 / double x 2 (lines 32-52); foodClock + speed, above 15000 one
+unit eaten (processResourceLoss), clock 0, kinds eaten = kinds in stock (lines 97-100, 126-127), kind rotates bread, cheese,
+meat, apples (lines 101-124); empty: nothing eaten, kinds 0 (lines 28-30); months of supply (15000 / speed) x totalFood / 800
+(line 54), month warnings food_warning2/3/4 (lines 57-96). Field names from types.json PlayerData (rationsSetting at 8588 =
+piVar4[0x37]). Ration names cr.tex 23 (RenderBuildingMenu_Granary lines 151-169: 3 -> 12, 4 -> 6, else + 3). Liga: no
+food_value -> 15000 stays. 100 people, full rations: one unit every 51 ticks (computed, not measured in the game).
+
 ## Measurement and risks
 
 Every number from code lines or a measured run (Wissensregister), never estimated; Liga values from liga_ai.json and the rebalancer,

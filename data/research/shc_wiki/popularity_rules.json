@@ -625,5 +625,84 @@
    "en": "rebalancer init.lua lines 476-526: the tax function becomes gold100(level) x population / 5 / 8 per week (custom_tax + divby10, which divides by 5, + sar 3), the bribe gold100(level) x population / 5 / 4 / 2; with the month's / 10 that is exactly taxation.gold per person per month. The level under / over the neutral level decides bribe or tax (neutral_level_addr_1-4, lines 1392-1395). The texts stay those of cr.tex.",
    "de": "rebalancer init.lua Zeilen 476-526: die Steuerfunktion wird zu Gold100(Stufe) x Bevölkerung / 5 / 8 je Woche (custom_tax + divby10, das durch 5 teilt, + sar 3), die Spende zu Gold100(Stufe) x Bevölkerung / 5 / 4 / 2; mit dem / 10 zum Monat ist das genau taxation.gold je Person und Monat. Stufe unter / über der neutralen Stufe entscheidet Spende oder Steuer (neutral_level_addr_1-4, Zeilen 1392-1395). Die Texte bleiben die aus cr.tex."
   }
+ },
+ "food": {
+  "function": "processFoodConsumption @ 00458ad0",
+  "every": "processGameTick @ 0045cd10 line 138 - every game tick",
+  "per_person": 3,
+  "per_person_ai_percent": 180,
+  "unit_clock": 15000,
+  "month_ticks": 800,
+  "rations": [
+   {
+    "level": 0,
+    "entry": 3,
+    "num": 0,
+    "den": 1
+   },
+   {
+    "level": 1,
+    "entry": 4,
+    "num": 1,
+    "den": 2
+   },
+   {
+    "level": 2,
+    "entry": 5,
+    "num": 1,
+    "den": 1
+   },
+   {
+    "level": 3,
+    "entry": 12,
+    "num": 3,
+    "den": 2
+   },
+   {
+    "level": 4,
+    "entry": 6,
+    "num": 2,
+    "den": 1
+   }
+  ],
+  "names": {
+   "group": 23,
+   "source": "RenderBuildingMenu_Granary @ 0043b3b0 lines 151-169: TEXT_IN_GRANARY (cr.tex group 23), rations 3 -> entry 12, 4 -> entry 6, else rations + 3",
+   "source_de": "RenderBuildingMenu_Granary @ 0043b3b0 Zeilen 151-169: TEXT_IN_GRANARY (cr.tex Gruppe 23), Rationen 3 -> Eintrag 12, 4 -> Eintrag 6, sonst Rationen + 3"
+  },
+  "rules": [
+   [
+    "The food clock: every tick foodClockSpeed = currentPopulation x 3 (an AI player outside the campaign: x 180 / 100), then by rations: none 0, half / 2, full x 1, extra x 3 / 2, double x 2 (lines 32-52)",
+    "Die Nahrungsuhr: jeden Takt foodClockSpeed = currentPopulation x 3 (ein KI-Spieler außerhalb der Kampagne: x 180 / 100), dann nach Rationen: keine 0, halbe / 2, volle x 1, extra x 3 / 2, doppelte x 2 (Zeilen 32-52)"
+   ],
+   [
+    "foodClock + speed each tick; above 15000 one unit of food is eaten from the stores (processResourceLoss 1), the clock goes back to 0 and the kinds eaten become the kinds in stock (lines 97-100, 126-127)",
+    "foodClock + Geschwindigkeit je Takt; über 15000 wird eine Einheit Nahrung aus dem Lager gegessen (processResourceLoss 1), die Uhr geht auf 0 und die gegessenen Arten werden die Arten im Lager (Zeilen 97-100, 126-127)"
+   ],
+   [
+    "the kind rotates bread, cheese, meat, apples and skips a kind with no stock (foodTypeToBeEatenNext, lines 101-124)",
+    "die Art wechselt reihum Brot, Käse, Fleisch, Äpfel und überspringt eine Art ohne Vorrat (foodTypeToBeEatenNext, Zeilen 101-124)"
+   ],
+   [
+    "kinds in stock: one per kind with more than 0 (updateFoodTypesInStockForAllPlayers @ 00458a70 lines 15-27, called first, line 22)",
+    "Arten im Lager: eine je Art mit mehr als 0 (updateFoodTypesInStockForAllPlayers @ 00458a70 Zeilen 15-27, zuerst aufgerufen, Zeile 22)"
+   ],
+   [
+    "no food in stock: nothing is eaten and the kinds eaten become 0 (lines 28-30); popularity -200 per week and weeksWithoutFood + 1 (see 4. Popularity)",
+    "keine Nahrung im Lager: es wird nichts gegessen und die gegessenen Arten werden 0 (Zeilen 28-30); Beliebtheit -200 je Woche und weeksWithoutFood + 1 (siehe 4. Beliebtheit)"
+   ],
+   [
+    "months of supply shown in the granary: (15000 / speed) x totalFood / 800 (line 54); at the month change the warnings food_warning4.wav (no food distributed), food_warning2.wav (very low, 1 month), food_warning3.wav (almost out, 0 months) for the own player (lines 57-96)",
+    "Vorrat in Monaten im Kornspeicher: (15000 / Geschwindigkeit) x totalFood / 800 (Zeile 54); beim Monatswechsel die Warnungen food_warning4.wav (keine Nahrung verteilt), food_warning2.wav (sehr wenig, 1 Monat), food_warning3.wav (fast leer, 0 Monate) für den eigenen Spieler (Zeilen 57-96)"
+   ],
+   [
+    "applyFoodLossPercentageToPlayer @ 0041c240 takes a percentage of each food kind away - no direct caller in the export",
+    "applyFoodLossPercentageToPlayer @ 0041c240 nimmt einen Prozentsatz jeder Nahrungsart weg - kein direkter Aufrufer im Export"
+   ],
+   [
+    "Team-Liga: liga_ai.json sets no food_value, so the 15000 stays (rebalancer init.lua lines 1277-1280 would replace it); only the popularity of rations and kinds changes (see 4. Popularity)",
+    "Team-Liga: liga_ai.json setzt kein food_value, die 15000 bleiben also (rebalancer init.lua Zeilen 1277-1280 würde sie ersetzen); nur die Beliebtheit von Rationen und Arten ändert sich (siehe 4. Beliebtheit)"
+   ]
+  ]
  }
 }

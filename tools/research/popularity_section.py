@@ -244,7 +244,43 @@ def points(liga_path, h):
     return [{"titel": "4. Popularity: how the game computes it", "hint": "popularity_rules.json (tools/research/popularity_section.py)",
              "html": html, "rat": ""},
             {"titel": "4. Taxes: levels, gold and popularity", "hint": "popularity_rules.json 'taxes' (tools/research/popularity_section.py)",
-             "html": tax_html(r, gold, tax_pop, neutral, h, rtable, code), "rat": ""}]
+             "html": tax_html(r, gold, tax_pop, neutral, h, rtable, code), "rat": ""},
+            {"titel": "4. Food: rations, eating, empty stores", "hint": "popularity_rules.json 'food' (tools/research/popularity_section.py)",
+             "html": food_html(r, rb, h, rtable), "rat": ""}]
+
+
+def food_html(r, rb, h, rtable):
+    """The food clock (processFoodConsumption @ 00458ad0), one row per ration level for EXAMPLE_PEOPLE people."""
+    ui, esc, gt = h["ui"], h["esc"], h["gt"]
+    f = r["food"]
+    base_rows = next(p for p in r["parts"] if p["key"] == "food")["rows"]
+    rows = []
+    for k, ra in enumerate(f["rations"]):
+        n_en, n_de = cr_pair(h, f["names"]["group"], ra["entry"])
+        human = (EXAMPLE_PEOPLE * f["per_person"] * ra["num"]) // ra["den"]
+        ai = (((EXAMPLE_PEOPLE * f["per_person_ai_percent"]) // HUNDREDTHS) * ra["num"]) // ra["den"]
+        if human:
+            per_unit = f["unit_clock"] // human + 1  # the clock must pass 15000 ("15000 < foodClock", line 98)
+            month = ui("%d ticks, about %.1f per month" % (per_unit, f["month_ticks"] / per_unit),
+                       "%d Takte, rund %s je Monat" % (per_unit, ("%.1f" % (f["month_ticks"] / per_unit)).replace(".", ",")))
+        else:
+            month = ui("nothing eaten", "es wird nichts gegessen")
+        pop_b = base_rows[2 + k][2]  # rows 2-6 of the food part: rations 0-4
+        lv = ([rb[0], rb[1], None, rb[2], rb[3]][k]) if rb else None
+        rows.append([esc(str(ra["level"])), gt(n_en.strip('"'), n_de.strip('"')), esc("%d" % human), month, esc("%d" % ai),
+                     esc(val(pop_b)), esc(val(lv)) if lv is not None else ui("as base game", "wie Grundspiel")])
+    t = rtable([ui("Rations", "Rationen"), ui("Name in the game", "Name im Spiel"),
+                ui("Food clock per tick, %d people" % EXAMPLE_PEOPLE, "Nahrungsuhr je Takt, %d Leute" % EXAMPLE_PEOPLE),
+                ui("One unit eaten every (computed)", "Eine Einheit gegessen alle (gerechnet)"),
+                ui("AI outside the campaign: clock per tick", "KI außerhalb der Kampagne: Uhr je Takt"),
+                ui("Base game: popularity per week (month)", "Grundspiel: Beliebtheit je Woche (Monat)"),
+                ui("Team-Liga: popularity per week (month)", "Team-Liga: Beliebtheit je Woche (Monat)")], rows)
+    items = "".join("<li>%s</li>" % ui(e, d) for e, d in f["rules"])
+    note = ui("Runs %s. Names: %s. A month = %d ticks (see 4. Popularity)." % (f["every"], f["names"]["source"], f["month_ticks"]),
+              "Läuft %s. Namen: %s. Ein Monat = %d Takte (siehe 4. Beliebtheit)." % (
+                  f["every"].replace("line", "Zeile").replace("every game tick", "jeden Spieltakt"), f["names"]["source_de"],
+                  f["month_ticks"]))
+    return "<ul>%s</ul>%s<p class='note'>%s</p>" % (items, t, note)
 
 
 EXAMPLE_PEOPLE = 100  # source: an example population for the table (not a game value)

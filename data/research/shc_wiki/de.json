@@ -279,6 +279,7 @@
   "2. Woodcutter hut - Woodcutter": "2. {game:25/0} - {game:88/3}",
   "4. Popularity: how the game computes it": "4. Beliebtheit: wie das Spiel rechnet",
   "4. Taxes: levels, gold and popularity": "4. Steuern: Stufen, Gold und Beliebtheit",
+  "4. Food: rations, eating, empty stores": "4. Nahrung: Rationen, Essen, leeres Lager",
   "5. Open points": "5. Offene Punkte",
   "7. Formulas as code: worker_model.rs": "7. Formeln als Code: worker_model.rs",
   "OPEN - files the game names but does not ship": "OFFEN - Dateien, die das Spiel nennt, aber nicht mitliefert",
