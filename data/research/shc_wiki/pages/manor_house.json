@@ -111,8 +111,8 @@
    },
    {
     "file": "manor_house/part_4.png",
-    "what": "built along: campground (where the peasants wait) (7x7)",
-    "what_de": "wird mitgebaut: Lagerplatz (wo die Bauern warten) (7x7)",
+    "what": "built along: camp ground (where the peasants wait) (7x7)",
+    "what_de": "wird mitgebaut: Lagerfeuer (wo die Bauern warten) (7x7)",
     "source": "gm/tile_buildings1.gm1 #23, BT_CAMPGROUND (placeKeep P:711-712; picture DAT_Building_Sprite_ID_Array_1[55] = 24 on sheet 6 (tile_buildings1))",
     "w": 222,
     "h": 112

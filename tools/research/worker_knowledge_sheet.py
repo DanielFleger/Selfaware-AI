@@ -481,6 +481,7 @@ def building_html(rec, bid, link=None):
     if "fear_factor" in rec.get("blocks", []):
         prod += fear_block(rec, bid)
     prod += storage_block(rec, bid)
+    prod += recruit_block(rec, bid)
     open_box = help_box(rec)
     # what is not known or not in the game - its own box instead of a wall of text in the table
     open_box += (
@@ -673,6 +674,83 @@ def entrance_view(rec):
            "tiles; worker N takes the Nth free tile"),
         odd,
     )
+
+
+_RECRUIT = {}
+# needs (units.json origin words) -> RT of the good, names then come from cr.tex through goods.json (checker 06.12.2026: no own words)
+NEED_RT = {"bow": 17, "crossbow": 18, "spear": 19, "pike": 20, "mace": 21, "sword": 22, "leather armour": 23, "metal armour": 24}
+COST_RT = (2, 4, 6, 7, 15)  # source: DAT_BUILDING_COST order wood, stone, iron, pitch, gold = RT 2, 4, 6, 7, 15 (goods.json)
+
+
+def recruit_block(rec, bid):
+    """Which units this building gives and what they cost (recruit_tables.json, tools/research/recruit_tables.py; plan step 3,
+    Daniel 06.12.2026 17:12 and his wish of 03.12.2026 18:49 "welche einheiten aus welchen gebäude rekrutiert werden können.
+    deren vanilla preis"). Rewritten after the checker: one part per way of getting the unit, siege engines with crew and Liga cost."""
+    if not _RECRUIT:
+        p = os.path.join("data", "research", "shc_wiki", "recruit_tables.json")
+        _RECRUIT.update(json.load(io.open(p, encoding="utf-8")) if os.path.exists(p) else {"pages": {}})
+    liga_same = ui("Team-Liga: these functions do not differ in the running Liga game (code_abgleich.json, 03.11.2026).",
+                   "Team-Liga: diese Funktionen weichen im laufenden Liga-Spiel nicht ab (code_abgleich.json, 03.11.2026).")
+    if rec["name"] == "Stables" and _RECRUIT.get("stables"):
+        s = _RECRUIT["stables"]
+        liga = liga_same if not s["liga_changed"] else esc("Team-Liga differs: " + ", ".join(s["liga_changed"]))
+        return "<h4 id='%s-units'>%s</h4><p>%s</p><p>%s</p>%s" % (
+            bid, ui("Horses for knights", "Pferde für Ritter"), ui(
+                "A stable grows one horse every %d calls of UpdateStables, up to %d. A knight recruited at the barracks needs a free "
+                "horse (without one: no knight) and keeps it while he lives - so at most %d living knights per stable. When the "
+                "knight dies the horse goes too and the stable grows a new one." % (s["calls_per_horse"], s["max_horses"], s["max_horses"]),
+                "Ein Stall bekommt alle %d Aufrufe von UpdateStables ein Pferd, bis %d. Ein Ritter, der an den Unterkünften rekrutiert "
+                "wird, braucht ein freies Pferd (ohne: kein Ritter) und behält es, solange er lebt - also höchstens %d lebende Ritter je "
+                "Stall. Stirbt der Ritter, geht das Pferd mit, und der Stall bekommt ein neues." % (
+                    s["calls_per_horse"], s["max_horses"], s["max_horses"])), liga, src(s["source"]))
+    rows_in = _RECRUIT["pages"].get(rec["name"])
+    if not rows_in:
+        return ""
+    goods = {g["rt"]: g for g in json.load(io.open(os.path.join("data", "research", "shc_wiki", "goods.json"),
+                                                   encoding="utf-8"))["goods"]}
+
+    def cost_parts(v):
+        parts = [(n, goods[rt]) for n, rt in zip(v, COST_RT) if n]
+        return (", ".join("%d %s" % (n, g["name_en"]) for n, g in parts) or "free",
+                ", ".join("%d %s" % (n, g["name_de"]) for n, g in parts) or "kostenlos")
+
+    def name_cell(u):
+        label = (ui("no game text", "kein Spieltext") if u["name_source"] == "no game text found"
+                 else ui(u["name"]["en"], u["name"]["de"]))
+        return label + "<br><code>%s = %d</code>" % (esc(u["code"]), u["type"])
+
+    out = "<h4 id='%s-units'>%s</h4>" % (bid, ui("Who comes from here", "Wer hier entsteht"))
+    sections = []
+    for u in rows_in:
+        if u["section"] not in sections:
+            sections.append(u["section"])
+    for sec in sections:
+        rows = []
+        for u in [x for x in rows_in if x["section"] == sec]:
+            pic = "<img src='%s/%s' alt=''>" % (UI, esc(u["picture"])) if u["picture"] else ""
+            if "cost" in u:
+                g_en, g_de = cost_parts(u["cost"])
+                l_en, l_de = cost_parts(u["cost_liga"]) if u.get("cost_liga") else (None, None)
+                cost = mv(g_en, l_en, "", g_de, l_de)
+                rows.append([pic, name_cell(u), cost + src(u["source"] + "; name: " + u["name_source"]), esc(str(u["crew"]))])
+            elif u["gold"] is not None:
+                cost = mv("%d gold" % u["gold"], "%d gold" % u["gold_liga"] if u["gold_liga"] is not None else None, "",
+                          "%d Gold" % u["gold"], "%d Gold" % u["gold_liga"] if u["gold_liga"] is not None else None)
+                if u["needs"]:
+                    en = [goods[NEED_RT[n]]["name_en"] if n in NEED_RT else ("Horse" if n == "horse" else n) for n in u["needs"]]
+                    de = [goods[NEED_RT[n]]["name_de"] if n in NEED_RT else (german().game(88, 43) if n == "horse" else n)
+                          for n in u["needs"]]
+                    cost += "<br>" + ui("plus 1 each: " + ", ".join(en), "dazu je 1: " + ", ".join(de))
+                rows.append([pic, name_cell(u), cost + src(u["source"] + "; name: " + u["name_source"])])
+            else:
+                count = u.get("count")
+                rows.append([pic, name_cell(u), ui("%s per cage, paid with the cage" % count, "%s je Zwinger, bezahlt mit dem Zwinger" % count)
+                             + src(u["source"] + "; name: " + u["name_source"])])
+        how = _RECRUIT["how"].get(sec, ["", ""])
+        head = (["picture", "unit (game name, code)", "cost (switch: Balance above)", "crew (engineers)"] if rows and len(rows[0]) == 4
+                else ["picture", "unit (game name, code)", "price (switch: Balance above)"])
+        out += "<p>%s</p>%s" % (ui(how[0], how[1]), rtable(head, rows))
+    return out
 
 
 _HELP = {}

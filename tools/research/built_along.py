@@ -33,7 +33,7 @@ PARTS = {
 KEEP_PARTS = [("BT_KEEPDOOR_LEFT", 71, 1, "keep door, left", "Burgtor, links", "placeKeep P:663-664"),
               ("BT_KEEPDOOR", 73, 1, "keep door, middle", "Burgtor, Mitte", "placeKeep P:679-680"),
               ("BT_KEEPDOOR_RIGHT", 72, 1, "keep door, right", "Burgtor, rechts", "placeKeep P:696-697"),
-              ("BT_CAMPGROUND", 55, 7, "campground (where the peasants wait)", "Lagerplatz (wo die Bauern warten)", "placeKeep P:711-712")]
+              ("BT_CAMPGROUND", 55, 7, "camp ground (where the peasants wait)", "Lagerfeuer (wo die Bauern warten)", "placeKeep P:711-712")]
 for k in ("Manor house", "Stone keep", "Stronghold"):
     PARTS[k] = KEEP_PARTS
 

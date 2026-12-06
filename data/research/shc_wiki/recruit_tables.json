@@ -1,0 +1,622 @@
+{
+ "_about": "Which units each military building gives and what they cost (plan step 3, Daniel 06.12.2026 17:12 \"Ja, weiter\"; his wish of\n03.12.2026 18:49: \"welche einheiten aus welchen gebäude rekrutiert werden können. deren vanilla preis\").\nRewritten 06.12.2026 after the checker: siege engines are a section of their own with the way they are really built (engineers in\nthe field / build menu on a tower), crew and Team-Liga cost; the siege tent is the building site, not a unit you get; stables and\ndogs as the code shows them; German words only from cr.tex.",
+ "editor_button_to_type": {
+  "M_MAPPER_PEOPLE_ARCHERS": "UT_E_ARCHER",
+  "M_MAPPER_PEOPLE_SPEARMEN": "UT_E_SPEAR",
+  "M_MAPPER_PEOPLE_PIKEMEN": "UT_E_PIKE",
+  "M_MAPPER_PEOPLE_MACEMEN": "UT_E_MACE",
+  "M_MAPPER_PEOPLE_XBOWMEN": "UT_E_XBOW",
+  "M_MAPPER_PEOPLE_SWORDSMEN": "UT_E_SWORD",
+  "M_MAPPER_PEOPLE_KNIGHTS": "UT_E_KNIGHT",
+  "M_MAPPER_PEOPLE_LADDERMEN": "UT_E_LADDER",
+  "M_MAPPER_PEOPLE_ENGINEERS": "UT_E_ENGINEER",
+  "M_MAPPER_PEOPLE_ENGINEERS_POTS": "UT_E_ENGINEER",
+  "M_MAPPER_PEOPLE_MONKS": "UT_E_MONK",
+  "M_MAPPER_PEOPLE_CATAPULTS": "UT_S_CATAPULT",
+  "M_MAPPER_PEOPLE_TREBUCHETS": "UT_S_TREBUCHET",
+  "M_MAPPER_PEOPLE_BATTERING_RAMS": "UT_S_BATTERINGRAM",
+  "M_MAPPER_PEOPLE_SIEGE_TOWERS": "UT_S_TOWER",
+  "M_MAPPER_PEOPLE_PORTABLE_SHIELDS": "UT_S_SHIELD",
+  "M_MAPPER_PEOPLE_TUNNELERS": "UT_TUNNELER",
+  "M_MAPPER_PEOPLE_ARAB_BOW": "UT_A_ARCHER",
+  "M_MAPPER_PEOPLE_ARAB_SLAVE": "UT_A_SLAVE",
+  "M_MAPPER_PEOPLE_ARAB_SLINGER": "UT_A_SLINGER",
+  "M_MAPPER_PEOPLE_ARAB_ASSASIN": "UT_A_ASSASSIN",
+  "M_MAPPER_PEOPLE_ARAB_HORSEMAN": "UT_A_HARCHER",
+  "M_MAPPER_PEOPLE_ARAB_SWORDSMAN": "UT_A_SWORDSMAN",
+  "M_MAPPER_PEOPLE_ARAB_GRENADIER": "UT_A_FIRETHROWER",
+  "M_MAPPER_PEOPLE_ARAB_BALLISTA": "UT_S_FBALLISTA"
+ },
+ "how": {
+  "barracks": [
+   "recruited at the barracks from an idle peasant at the Camp Ground; gold plus weapon (and armour, horse). Outside the single-player campaign with the option 'troops cost gold' off, the gold is 0 (euroRecruit R:35-38).",
+   "an den Unterkünften aus einem freien Bauern am Lagerfeuer rekrutiert; Gold plus Waffe (und Rüstung, Pferd). Außerhalb der Einzelspieler-Kampagne mit ausgeschalteter Option 'Truppen kosten Gold' ist das Gold 0 (euroRecruit R:35-38)."
+  ],
+  "mercenary_post": [
+   "recruited at the mercenary post from an idle peasant; gold only",
+   "am Söldnerposten aus einem freien Bauern; nur Gold"
+  ],
+  "engineers_guild": [
+   "recruited at the engineers' guild from an idle peasant; gold only",
+   "an der Baumeistergilde aus einem freien Bauern; nur Gold"
+  ],
+  "tunnelers_guild": [
+   "recruited at the tunnelers' guild from an idle peasant; gold only",
+   "an der Tunnelbauergilde aus einem freien Bauern; nur Gold"
+  ],
+  "cathedral": [
+   "recruited at the cathedral from an idle peasant; gold only",
+   "an der Kathedrale aus einem freien Bauern; nur Gold"
+  ],
+  "dog_cage": [
+   "the dogs come with the cage: placing it spawns 4 dogs at its entrance; they are paid with the cage",
+   "die Hunde kommen mit dem Zwinger: beim Setzen entstehen 4 Hunde an seinem Eingang; bezahlt werden sie mit dem Zwinger"
+  ],
+  "field": [
+   "Siege engines in the field: select engineers and press the build button of the unit panel (build menu group 61, M_MAPPER_ENGINEER_BUILD); they put up a siege tent - the building site - and build the engine, which then needs its crew of engineers. The tent itself needs 2 or 3 engineers.",
+   "Belagerungsgeräte im Feld: Baumeister anwählen und im Einheiten-Fenster den Bau-Knopf drücken (Baumenü-Gruppe 61, M_MAPPER_ENGINEER_BUILD); sie stellen ein Belagerungszelt auf - die Baustelle - und bauen das Gerät, das danach seine Mannschaft aus Baumeistern braucht. Das Zelt selbst braucht 2 oder 3 Baumeister."
+  ],
+  "tower": [
+   "On towers: placed from the build menu (military sub menu, group 14) onto a tower; engineers man it.",
+   "Auf Türmen: aus dem Baumenü (Militär-Untermenü, Gruppe 14) auf einen Turm gesetzt; Baumeister bedienen es."
+  ]
+ },
+ "pages": {
+  "Tunneler's guild": [
+   {
+    "type": 5,
+    "code": "UT_TUNNELER",
+    "name": {
+     "en": "Tunnelers",
+     "de": "Tunnelbauer"
+    },
+    "name_source": "game text of the editor button M_MAPPER_PEOPLE_TUNNELERS",
+    "picture": "interface_army_16.png",
+    "gold": 30,
+    "needs": [],
+    "source": "ProcessRecruitUnit U:503-508, nonEuroRecruit R:146-148; nonEuroRecruit @ 0052ec10, R:140-204; Liga: liga_ai.json units[Tunneler].goldCost (rebalancer edit_units)",
+    "section": "tunnelers_guild",
+    "gold_liga": 25
+   }
+  ],
+  "Barracks": [
+   {
+    "type": 22,
+    "code": "UT_E_ARCHER",
+    "name": {
+     "en": "Archers",
+     "de": "Bogenschützen"
+    },
+    "name_source": "game text of the editor button M_MAPPER_PEOPLE_ARCHERS",
+    "picture": "interface_army_0.png",
+    "gold": 12,
+    "needs": [
+     "bow"
+    ],
+    "source": "ProcessRecruitUnit U:563-565, euroRecruit R:2-118; DAT_BarracksUnitCost[0] (exe 0x00AB9114), DAT_EuroUnitResourceCosts[0] (data_dump.txt:252); Liga: liga_ai.json units[European archer].goldCost (rebalancer edit_units)",
+    "section": "barracks",
+    "gold_liga": 10
+   },
+   {
+    "type": 23,
+    "code": "UT_E_XBOW",
+    "name": {
+     "en": "Crossbowmen",
+     "de": "Armbrustschützen"
+    },
+    "name_source": "game text of the editor button M_MAPPER_PEOPLE_XBOWMEN",
+    "picture": "interface_army_4.png",
+    "gold": 20,
+    "needs": [
+     "crossbow",
+     "leather armour"
+    ],
+    "source": "ProcessRecruitUnit U:563-565, euroRecruit R:2-118; DAT_BarracksUnitCost[1] (exe 0x00AB9118), DAT_EuroUnitResourceCosts[1] (data_dump.txt:252); Liga: liga_ai.json units[European crossbowman].goldCost (rebalancer edit_units)",
+    "section": "barracks",
+    "gold_liga": 30
+   },
+   {
+    "type": 24,
+    "code": "UT_E_SPEAR",
+    "name": {
+     "en": "Spearmen",
+     "de": "Lanzenträger"
+    },
+    "name_source": "game text of the editor button M_MAPPER_PEOPLE_SPEARMEN",
+    "picture": "interface_army_1.png",
+    "gold": 8,
+    "needs": [
+     "spear"
+    ],
+    "source": "ProcessRecruitUnit U:563-565, euroRecruit R:2-118; DAT_BarracksUnitCost[2] (exe 0x00AB911C), DAT_EuroUnitResourceCosts[2] (data_dump.txt:252); Liga: liga_ai.json units[European spearman].goldCost (rebalancer edit_units)",
+    "section": "barracks",
+    "gold_liga": 10
+   },
+   {
+    "type": 25,
+    "code": "UT_E_PIKE",
+    "name": {
+     "en": "Pikemen",
+     "de": "Pikeniere"
+    },
+    "name_source": "game text of the editor button M_MAPPER_PEOPLE_PIKEMEN",
+    "picture": "interface_army_2.png",
+    "gold": 20,
+    "needs": [
+     "pike",
+     "metal armour"
+    ],
+    "source": "ProcessRecruitUnit U:563-565, euroRecruit R:2-118; DAT_BarracksUnitCost[3] (exe 0x00AB9120), DAT_EuroUnitResourceCosts[3] (data_dump.txt:252); Liga: liga_ai.json units[European pikeman].goldCost (rebalancer edit_units)",
+    "section": "barracks",
+    "gold_liga": 40
+   },
+   {
+    "type": 26,
+    "code": "UT_E_MACE",
+    "name": {
+     "en": "Macemen",
+     "de": "Streitkolbenkämpfer"
+    },
+    "name_source": "game text of the editor button M_MAPPER_PEOPLE_MACEMEN",
+    "picture": "interface_army_3.png",
+    "gold": 20,
+    "needs": [
+     "mace",
+     "leather armour"
+    ],
+    "source": "ProcessRecruitUnit U:563-565, euroRecruit R:2-118; DAT_BarracksUnitCost[4] (exe 0x00AB9124), DAT_EuroUnitResourceCosts[4] (data_dump.txt:252); Liga: liga_ai.json units[European maceman].goldCost (rebalancer edit_units)",
+    "section": "barracks",
+    "gold_liga": 20
+   },
+   {
+    "type": 27,
+    "code": "UT_E_SWORD",
+    "name": {
+     "en": "Swordsmen",
+     "de": "Schwertkämpfer"
+    },
+    "name_source": "game text of the editor button M_MAPPER_PEOPLE_SWORDSMEN",
+    "picture": "interface_army_5.png",
+    "gold": 40,
+    "needs": [
+     "sword",
+     "metal armour"
+    ],
+    "source": "ProcessRecruitUnit U:563-565, euroRecruit R:2-118; DAT_BarracksUnitCost[5] (exe 0x00AB9128), DAT_EuroUnitResourceCosts[5] (data_dump.txt:252); Liga: liga_ai.json units[European swordsman].goldCost (rebalancer edit_units)",
+    "section": "barracks",
+    "gold_liga": 60
+   },
+   {
+    "type": 28,
+    "code": "UT_E_KNIGHT",
+    "name": {
+     "en": "Knights",
+     "de": "Ritter"
+    },
+    "name_source": "game text of the editor button M_MAPPER_PEOPLE_KNIGHTS",
+    "picture": "interface_army_6.png",
+    "gold": 40,
+    "needs": [
+     "sword",
+     "metal armour",
+     "horse"
+    ],
+    "source": "ProcessRecruitUnit U:563-565, euroRecruit R:2-118; DAT_BarracksUnitCost[6] (exe 0x00AB912C), DAT_EuroUnitResourceCosts[6] (data_dump.txt:252); Liga: liga_ai.json units[European knight].goldCost (rebalancer edit_units)",
+    "section": "barracks",
+    "gold_liga": 120
+   }
+  ],
+  "Engineer's guild": [
+   {
+    "type": 29,
+    "code": "UT_E_LADDER",
+    "name": {
+     "en": "Laddermen",
+     "de": "Leiterträger"
+    },
+    "name_source": "game text of the editor button M_MAPPER_PEOPLE_LADDERMEN",
+    "picture": "interface_army_7.png",
+    "gold": 4,
+    "needs": [],
+    "source": "ProcessRecruitUnit U:497-514, nonEuroRecruit R:140-153; nonEuroRecruit @ 0052ec10, R:140-204; Liga: liga_ai.json units[Ladderman].goldCost (rebalancer edit_units)",
+    "section": "engineers_guild",
+    "gold_liga": 20
+   },
+   {
+    "type": 30,
+    "code": "UT_E_ENGINEER",
+    "name": {
+     "en": "Siege Engineers",
+     "de": "Baumeister"
+    },
+    "name_source": "game text of the editor button M_MAPPER_PEOPLE_ENGINEERS",
+    "picture": "interface_army_8.png",
+    "gold": 30,
+    "needs": [],
+    "source": "ProcessRecruitUnit U:497-514, nonEuroRecruit R:140-153; nonEuroRecruit @ 0052ec10, R:140-204; Liga: liga_ai.json units[Engineer].goldCost (rebalancer edit_units)",
+    "section": "engineers_guild",
+    "gold_liga": 50
+   },
+   {
+    "type": 39,
+    "code": "UT_S_CATAPULT",
+    "name": {
+     "en": "Catapult",
+     "de": "Katapult"
+    },
+    "name_source": "game text of the editor button M_MAPPER_PEOPLE_CATAPULTS",
+    "picture": "interface_army_11.png",
+    "gold": null,
+    "needs": [],
+    "source": "mapper_types.json (convertCommandBuildingTypeToBuildingType @ 00409370), DAT_BUILDING_COST; DAT_BUILDING_COST[80 * 5 ...] (building type 80, data_dump.txt); crew: getRemainingRequiredEngineers @ 005334a0; Liga: liga_ai.json buildings[Catapult].cost",
+    "section": "field",
+    "crew": 2,
+    "cost": [
+     0,
+     0,
+     0,
+     0,
+     150
+    ],
+    "cost_liga": [
+     0,
+     10,
+     0,
+     0,
+     150
+    ]
+   },
+   {
+    "type": 40,
+    "code": "UT_S_TREBUCHET",
+    "name": {
+     "en": "Trebuchet",
+     "de": "Tribok"
+    },
+    "name_source": "game text of the editor button M_MAPPER_PEOPLE_TREBUCHETS",
+    "picture": "interface_army_12.png",
+    "gold": null,
+    "needs": [],
+    "source": "mapper_types.json (convertCommandBuildingTypeToBuildingType @ 00409370), DAT_BUILDING_COST; DAT_BUILDING_COST[81 * 5 ...] (building type 81, data_dump.txt); crew: getRemainingRequiredEngineers @ 005334a0; Liga: liga_ai.json buildings[Trebuchet].cost",
+    "section": "field",
+    "crew": 3,
+    "cost": [
+     0,
+     0,
+     0,
+     0,
+     150
+    ],
+    "cost_liga": [
+     0,
+     10,
+     0,
+     0,
+     200
+    ]
+   },
+   {
+    "type": 41,
+    "code": "UT_S_MANGONEL",
+    "name": {
+     "en": "Mangonel",
+     "de": "Mange"
+    },
+    "name_source": "cr.tex group 88 entry 41",
+    "picture": null,
+    "gold": null,
+    "needs": [],
+    "source": "mapper_types.json (convertCommandBuildingTypeToBuildingType @ 00409370), DAT_BUILDING_COST; DAT_BUILDING_COST[86 * 5 ...] (building type 86, data_dump.txt); crew: getRemainingRequiredEngineers @ 005334a0; Liga: liga_ai.json buildings[Mangonel].cost",
+    "section": "tower",
+    "crew": 2,
+    "cost": [
+     0,
+     0,
+     0,
+     0,
+     50
+    ],
+    "cost_liga": [
+     0,
+     0,
+     0,
+     0,
+     80
+    ]
+   },
+   {
+    "type": 58,
+    "code": "UT_S_TOWER",
+    "name": {
+     "en": "Siege Tower",
+     "de": "Belagerungsturm"
+    },
+    "name_source": "game text of the editor button M_MAPPER_PEOPLE_SIEGE_TOWERS",
+    "picture": "interface_army_14.png",
+    "gold": null,
+    "needs": [],
+    "source": "mapper_types.json (convertCommandBuildingTypeToBuildingType @ 00409370), DAT_BUILDING_COST; DAT_BUILDING_COST[82 * 5 ...] (building type 82, data_dump.txt); crew: getRemainingRequiredEngineers @ 005334a0; Liga: liga_ai.json buildings[Siege tower].cost",
+    "section": "field",
+    "crew": 4,
+    "cost": [
+     0,
+     0,
+     0,
+     0,
+     150
+    ],
+    "cost_liga": [
+     30,
+     0,
+     0,
+     0,
+     0
+    ]
+   },
+   {
+    "type": 59,
+    "code": "UT_S_BATTERINGRAM",
+    "name": {
+     "en": "Battering Ram",
+     "de": "Sturmbock"
+    },
+    "name_source": "game text of the editor button M_MAPPER_PEOPLE_BATTERING_RAMS",
+    "picture": "interface_army_13.png",
+    "gold": null,
+    "needs": [],
+    "source": "mapper_types.json (convertCommandBuildingTypeToBuildingType @ 00409370), DAT_BUILDING_COST; DAT_BUILDING_COST[83 * 5 ...] (building type 83, data_dump.txt); crew: getRemainingRequiredEngineers @ 005334a0; Liga: liga_ai.json buildings[Battering ram].cost",
+    "section": "field",
+    "crew": 4,
+    "cost": [
+     0,
+     0,
+     0,
+     0,
+     150
+    ],
+    "cost_liga": [
+     20,
+     0,
+     1,
+     0,
+     0
+    ]
+   },
+   {
+    "type": 60,
+    "code": "UT_S_SHIELD",
+    "name": {
+     "en": "Portable Shield",
+     "de": "Tragbarer Schild"
+    },
+    "name_source": "game text of the editor button M_MAPPER_PEOPLE_PORTABLE_SHIELDS",
+    "picture": "interface_army_15.png",
+    "gold": null,
+    "needs": [],
+    "source": "mapper_types.json (convertCommandBuildingTypeToBuildingType @ 00409370), DAT_BUILDING_COST; DAT_BUILDING_COST[84 * 5 ...] (building type 84, data_dump.txt); crew: getRemainingRequiredEngineers @ 005334a0; Liga: liga_ai.json buildings[Portable shield].cost",
+    "section": "field",
+    "crew": 1,
+    "cost": [
+     0,
+     0,
+     0,
+     0,
+     5
+    ],
+    "cost_liga": [
+     3,
+     0,
+     0,
+     0,
+     0
+    ]
+   },
+   {
+    "type": 61,
+    "code": "UT_S_BALLISTA",
+    "name": {
+     "en": "Ballista",
+     "de": "Balliste"
+    },
+    "name_source": "cr.tex group 88 entry 61",
+    "picture": null,
+    "gold": null,
+    "needs": [],
+    "source": "mapper_types.json (convertCommandBuildingTypeToBuildingType @ 00409370), DAT_BUILDING_COST; DAT_BUILDING_COST[87 * 5 ...] (building type 87, data_dump.txt); crew: getRemainingRequiredEngineers @ 005334a0; Liga: liga_ai.json buildings[Tower Ballista].cost",
+    "section": "tower",
+    "crew": 2,
+    "cost": [
+     0,
+     0,
+     0,
+     0,
+     50
+    ],
+    "cost_liga": [
+     0,
+     0,
+     0,
+     0,
+     80
+    ]
+   },
+   {
+    "type": 77,
+    "code": "UT_S_FBALLISTA",
+    "name": {
+     "en": "Fire ballista",
+     "de": "Feuerballiste"
+    },
+    "name_source": "game text of the editor button M_MAPPER_PEOPLE_ARAB_BALLISTA",
+    "picture": "interface_army_24.png",
+    "gold": null,
+    "needs": [],
+    "source": "mapper_types.json (convertCommandBuildingTypeToBuildingType @ 00409370), DAT_BUILDING_COST; DAT_BUILDING_COST[54 * 5 ...] (building type 54, data_dump.txt); crew: getRemainingRequiredEngineers @ 005334a0; Liga: liga_ai.json buildings[Fire ballista].cost",
+    "section": "field",
+    "crew": 2,
+    "cost": [
+     0,
+     0,
+     0,
+     0,
+     150
+    ],
+    "cost_liga": [
+     0,
+     0,
+     0,
+     5,
+     100
+    ]
+   }
+  ],
+  "Cathedral": [
+   {
+    "type": 37,
+    "code": "UT_E_MONK",
+    "name": {
+     "en": "Monks",
+     "de": "Mönche"
+    },
+    "name_source": "game text of the editor button M_MAPPER_PEOPLE_MONKS",
+    "picture": "interface_army_10.png",
+    "gold": 10,
+    "needs": [],
+    "source": "ProcessRecruitUnit U:515-520, nonEuroRecruit R:155-157, aiRecruitUnits @ 004d3ae0 lines 167-169; nonEuroRecruit @ 0052ec10, R:140-204; Liga: liga_ai.json units[Monk].goldCost (rebalancer edit_units)",
+    "section": "cathedral",
+    "gold_liga": 10
+   }
+  ],
+  "Caged war dogs": [
+   {
+    "type": 67,
+    "code": "UT_CAGEDOG",
+    "name": {
+     "en": "UT_CAGEDOG",
+     "de": "UT_CAGEDOG"
+    },
+    "name_source": "no game text found",
+    "picture": null,
+    "gold": null,
+    "needs": [],
+    "source": "setupBuildingData @ 00420d20 lines 331, 348, 364, 380 (one UT_CAGEDOG each)",
+    "section": "dog_cage",
+    "gold_liga": null,
+    "count": 4
+   }
+  ],
+  "Mercenary post": [
+   {
+    "type": 70,
+    "code": "UT_A_ARCHER",
+    "name": {
+     "en": "Arabian bow",
+     "de": "Arab. Bogenschütze"
+    },
+    "name_source": "game text of the editor button M_MAPPER_PEOPLE_ARAB_BOW",
+    "picture": "interface_army_17.png",
+    "gold": 75,
+    "needs": [],
+    "source": "ProcessRecruitUnit U:521-562, nonEuroRecruit R:121-245; nonEuroRecruit @ 0052ec10, R:140-204; Liga: liga_ai.json units[Arabian archer].goldCost (rebalancer edit_units)",
+    "section": "mercenary_post",
+    "gold_liga": 60
+   },
+   {
+    "type": 71,
+    "code": "UT_A_SLAVE",
+    "name": {
+     "en": "Slave",
+     "de": "Sklave"
+    },
+    "name_source": "game text of the editor button M_MAPPER_PEOPLE_ARAB_SLAVE",
+    "picture": "interface_army_18.png",
+    "gold": 5,
+    "needs": [],
+    "source": "ProcessRecruitUnit U:521-562, nonEuroRecruit R:121-245; nonEuroRecruit @ 0052ec10, R:140-204; Liga: liga_ai.json units[Arabian slave].goldCost (rebalancer edit_units)",
+    "section": "mercenary_post",
+    "gold_liga": 10
+   },
+   {
+    "type": 72,
+    "code": "UT_A_SLINGER",
+    "name": {
+     "en": "Slinger",
+     "de": "Schleuderschütze"
+    },
+    "name_source": "game text of the editor button M_MAPPER_PEOPLE_ARAB_SLINGER",
+    "picture": "interface_army_19.png",
+    "gold": 12,
+    "needs": [],
+    "source": "ProcessRecruitUnit U:521-562, nonEuroRecruit R:121-245; nonEuroRecruit @ 0052ec10, R:140-204; Liga: liga_ai.json units[Arabian slinger].goldCost (rebalancer edit_units)",
+    "section": "mercenary_post",
+    "gold_liga": 15
+   },
+   {
+    "type": 73,
+    "code": "UT_A_ASSASSIN",
+    "name": {
+     "en": "Assassin",
+     "de": "Meuchelmörder"
+    },
+    "name_source": "game text of the editor button M_MAPPER_PEOPLE_ARAB_ASSASIN",
+    "picture": "interface_army_20.png",
+    "gold": 60,
+    "needs": [],
+    "source": "ProcessRecruitUnit U:521-562, nonEuroRecruit R:121-245; nonEuroRecruit @ 0052ec10, R:140-204; Liga: liga_ai.json units[Arabian assassin].goldCost (rebalancer edit_units)",
+    "section": "mercenary_post",
+    "gold_liga": 70
+   },
+   {
+    "type": 74,
+    "code": "UT_A_HARCHER",
+    "name": {
+     "en": "Horse archer",
+     "de": "Beritt. Bogenschütze"
+    },
+    "name_source": "game text of the editor button M_MAPPER_PEOPLE_ARAB_HORSEMAN",
+    "picture": "interface_army_21.png",
+    "gold": 80,
+    "needs": [],
+    "source": "ProcessRecruitUnit U:521-562, nonEuroRecruit R:121-245; nonEuroRecruit @ 0052ec10, R:140-204; Liga: liga_ai.json units[Arabian horse archer].goldCost (rebalancer edit_units)",
+    "section": "mercenary_post",
+    "gold_liga": 75
+   },
+   {
+    "type": 75,
+    "code": "UT_A_SWORDSMAN",
+    "name": {
+     "en": "Arabian swordsman",
+     "de": "Arab. Schwertkämpfer"
+    },
+    "name_source": "game text of the editor button M_MAPPER_PEOPLE_ARAB_SWORDSMAN",
+    "picture": "interface_army_22.png",
+    "gold": 80,
+    "needs": [],
+    "source": "ProcessRecruitUnit U:521-562, nonEuroRecruit R:121-245; nonEuroRecruit @ 0052ec10, R:140-204; Liga: liga_ai.json units[Arabian swordsman].goldCost (rebalancer edit_units)",
+    "section": "mercenary_post",
+    "gold_liga": 100
+   },
+   {
+    "type": 76,
+    "code": "UT_A_FIRETHROWER",
+    "name": {
+     "en": "Fire thrower",
+     "de": "Feuerwerfer"
+    },
+    "name_source": "game text of the editor button M_MAPPER_PEOPLE_ARAB_GRENADIER",
+    "picture": "interface_army_23.png",
+    "gold": 100,
+    "needs": [],
+    "source": "ProcessRecruitUnit U:521-562, nonEuroRecruit R:121-245; nonEuroRecruit @ 0052ec10, R:140-204; Liga: liga_ai.json units[Arabian firethrower].goldCost (rebalancer edit_units)",
+    "section": "mercenary_post",
+    "gold_liga": 125
+   }
+  ]
+ },
+ "stables": {
+  "max_horses": 4,
+  "calls_per_horse": 551,
+  "liga_changed": [],
+  "source": "UpdateStables @ 004174e0 (numberOfAnimals < 4, counter > 0x226); recruiting: euroRecruit @ 0052e960 R:55-61 asks recountStablesAndHorses @ 004598b0 (free = horses - taken), linkageBetweenHorseUnitAndStableUnk @ 00459930 counts the knight as taken; on the knight's death both counters go down (0057ab50, branch US_DISAPPEAR - read by the checker)"
+ }
+}
