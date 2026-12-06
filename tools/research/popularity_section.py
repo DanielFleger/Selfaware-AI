@@ -246,7 +246,39 @@ def points(liga_path, h):
             {"titel": "4. Taxes: levels, gold and popularity", "hint": "popularity_rules.json 'taxes' (tools/research/popularity_section.py)",
              "html": tax_html(r, gold, tax_pop, neutral, h, rtable, code), "rat": ""},
             {"titel": "4. Food: rations, eating, empty stores", "hint": "popularity_rules.json 'food' (tools/research/popularity_section.py)",
-             "html": food_html(r, rb, h, rtable), "rat": ""}]
+             "html": food_html(r, rb, h, rtable), "rat": ""},
+            {"titel": "4. Ale: inns, coverage, flagons", "hint": "popularity_rules.json 'ale' (tools/research/popularity_section.py)",
+             "html": ale_html(r, beer, h, rtable, ale_base), "rat": ""}]
+
+
+def ale_html(r, beer, h, rtable, ale_base):
+    """Coverage (computeAleCoverage @ 00458e20) and the inn's flagons (UpdateInn @ 004156f0), base game and Team-Liga."""
+    ui, esc = h["ui"], h["esc"]
+    a = r["ale"]
+    full = HUNDREDTHS  # 100 % coverage
+    rows = []
+    for n in a["populations"]:
+        need = -(-n * full // a["per_inn"])  # inns for 100 %: inns x 3000 / n >= 100
+        one = min(full, a["per_inn"] // n)
+        lb = scaled(one, beer["thresholds"], beer["multipliers"]) if beer.get("multipliers") else None
+        rows.append([esc(str(n)), esc(str(need)), esc("%d %%" % one), esc(val(base_step(one, ale_base))),
+                     esc(val(lb)) if lb is not None else ui("as base game", "wie Grundspiel")])
+    t = rtable([ui("Population", "Bevölkerung"), ui("Working inns for 100 %", "Arbeitende Schenken für 100 %"),
+                ui("Coverage with 1 inn", "Abdeckung mit 1 Schenke"), ui("Base game: popularity per week (month)", "Grundspiel: Beliebtheit je Woche (Monat)"),
+                ui("Team-Liga: popularity per week (month)", "Team-Liga: Beliebtheit je Woche (Monat)")], rows)
+    fl_liga = beer.get("flagons_per_beer") or a["flagons_per_ale"]
+    last = lambda f: f * a["ale_rate"]  # ticks one ale lasts in one inn: flagons x aleRate
+    items = "".join("<li>%s</li>" % ui(e, d) for e, d in a["rules"])
+    calc = ui("Computed from these rules (not measured in the game): one ale lasts one inn %d flagons x %d ticks = %d ticks = %.1f "
+              "months; in the Team-Liga %d x %d = %d ticks = %.1f months." % (
+                  a["flagons_per_ale"], a["ale_rate"], last(a["flagons_per_ale"]), last(a["flagons_per_ale"]) / a["month_ticks"],
+                  fl_liga, a["ale_rate"], last(fl_liga), last(fl_liga) / a["month_ticks"]),
+              "Aus diesen Regeln gerechnet (nicht im Spiel gemessen): ein Bier reicht einer Schenke %d Krüge x %d Takte = %d Takte "
+              "= %s Monate; in der Team-Liga %d x %d = %d Takte = %s Monate." % (
+                  a["flagons_per_ale"], a["ale_rate"], last(a["flagons_per_ale"]),
+                  ("%.1f" % (last(a["flagons_per_ale"]) / a["month_ticks"])).replace(".", ","), fl_liga, a["ale_rate"],
+                  last(fl_liga), ("%.1f" % (last(fl_liga) / a["month_ticks"])).replace(".", ",")))
+    return "<ul>%s</ul><p>%s</p>%s" % (items, calc, t)
 
 
 def food_html(r, rb, h, rtable):

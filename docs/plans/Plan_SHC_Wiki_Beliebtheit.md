@@ -171,6 +171,15 @@ meat, apples (lines 101-124); empty: nothing eaten, kinds 0 (lines 28-30); month
 piVar4[0x37]). Ration names cr.tex 23 (RenderBuildingMenu_Granary lines 151-169: 3 -> 12, 4 -> 6, else + 3). Liga: no
 food_value -> 15000 stays. 100 people, full rations: one unit every 51 ticks (computed, not measured in the game).
 
+## P4 ale on the page (06.12.2026 22:54)
+
+Box "4. Ale: inns, coverage, flagons" (popularity_rules.json 'ale', popularity_section.ale_html): coverage = working inns x 3000 /
+population, max 100 (computeAleCoverage @ 00458e20 lines 11-18); working = flagons and an innkeeper (UpdateInn @ 004156f0 lines
+143-147; the reset of workingInnsCount: not found by name - open); every tick (updateBuildings @ 00422e20 line 112) an inn with
+an innkeeper counts up and drops one flagon at aleRate 36 (UpdateInn lines 130-142, updateAleRate @ 00458d50 sets 36 weekly);
+one ale = 160 flagons (UpdateInnkeeper @ 00540ec0 line 130), Liga flagons_per_beer 120. Computed: one ale lasts 5760 ticks = 7.2
+months (Liga 4320 = 5.4). Table by population: inns for 100 %, coverage with 1 inn, popularity base vs Liga.
+
 ## Measurement and risks
 
 Every number from code lines or a measured run (Wissensregister), never estimated; Liga values from liga_ai.json and the rebalancer,

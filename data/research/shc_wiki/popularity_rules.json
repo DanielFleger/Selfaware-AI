@@ -704,5 +704,41 @@
     "Team-Liga: liga_ai.json setzt kein food_value, die 15000 bleiben also (rebalancer init.lua Zeilen 1277-1280 würde sie ersetzen); nur die Beliebtheit von Rationen und Arten ändert sich (siehe 4. Beliebtheit)"
    ]
   ]
+ },
+ "ale": {
+  "per_inn": 3000,
+  "ale_rate": 36,
+  "flagons_per_ale": 160,
+  "month_ticks": 800,
+  "populations": [
+   30,
+   60,
+   100,
+   150,
+   200,
+   300
+  ],
+  "rules": [
+   [
+    "Coverage in % = working inns x 3000 / population, at most 100 (computeAleCoverage @ 00458e20 lines 11-18) - one working inn covers 30 people fully; the weekly popularity reads it (updatePopularity lines 228-244)",
+    "Abdeckung in % = arbeitende Schenken x 3000 / Bevölkerung, höchstens 100 (computeAleCoverage @ 00458e20 Zeilen 11-18) - eine arbeitende Schenke deckt 30 Leute voll ab; die Wochen-Beliebtheit liest sie (updatePopularity Zeilen 228-244)"
+   ],
+   [
+    "A working inn: it has flagons and an innkeeper (workerID, UpdateInn @ 004156f0 lines 143-147); where the count workingInnsCount goes back to 0: not found by name in the export",
+    "Eine arbeitende Schenke: sie hat Krüge und einen Wirt (workerID, UpdateInn @ 004156f0 Zeilen 143-147); wo der Zähler workingInnsCount wieder auf 0 geht: im Export nicht namentlich gefunden"
+   ],
+   [
+    "Every tick (updateBuildings @ 00422e20 line 112 calls each building's update) an inn with an innkeeper counts up; at aleRate one flagon goes (UpdateInn lines 130-142); aleRate is set to 36 every week (updateAleRate @ 00458d50 lines 7-38)",
+    "Jeden Takt (updateBuildings @ 00422e20 Zeile 112 ruft die Aktualisierung jedes Gebäudes) zählt eine Schenke mit Wirt hoch; bei aleRate geht ein Krug weg (UpdateInn Zeilen 130-142); aleRate wird jede Woche auf 36 gesetzt (updateAleRate @ 00458d50 Zeilen 7-38)"
+   ],
+   [
+    "One ale the innkeeper brings = 160 flagons (UpdateInnkeeper @ 00540ec0 line 130); the inn's menu shows flagons / 160 (RenderBuildingMenu_Inn @ 0043af40 line 38)",
+    "Ein Bier, das der Wirt bringt = 160 Krüge (UpdateInnkeeper @ 00540ec0 Zeile 130); das Menü der Schenke zeigt Krüge / 160 (RenderBuildingMenu_Inn @ 0043af40 Zeile 38)"
+   ],
+   [
+    "Team-Liga: flagons_per_beer 120 (rebalancer init.lua lines 1190-1200: the 160 and the menu's divisor); coverage_per_inn not set, so 3000 stays; flagon_cap only on SHC Extreme (ucp3.log line 1181: not applied); the popularity by coverage changes (see 4. Popularity)",
+    "Team-Liga: flagons_per_beer 120 (rebalancer init.lua Zeilen 1190-1200: die 160 und der Teiler im Menü); coverage_per_inn nicht gesetzt, die 3000 bleiben; flagon_cap nur bei SHC Extreme (ucp3.log Zeile 1181: nicht angewandt); die Beliebtheit nach Abdeckung ändert sich (siehe 4. Beliebtheit)"
+   ]
+  ]
  }
 }
