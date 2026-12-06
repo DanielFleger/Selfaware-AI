@@ -188,6 +188,12 @@ lines 40-52, PlayerData 8760 / 8764 / 8768); a priest blesses for 8000 ticks (Up
 under 4000 within distance < 41 (selectNewBlessingTarget @ 005346d0 lines 24-40); weekly church / cathedral count
 (recomputeReligionBonuses @ 00458f70). Liga values written from liga_ai.json at build time.
 
+## P6 fear factor on the page (06.12.2026 23:05)
+
+Box "4. Fear factor: levels and what they change" (popularity_section.fear_html) renders fear_factor.json (read 03.12.2026: rules,
+levels -5..+5 popularity / work / combat, divisor) with the Liga tables from liga_ai.json - nothing typed again; checked against
+updateFearFactorProductivity @ 00458ec0 lines 13-45 (level < -4 150 ... 0 100, -1 110, 5 50).
+
 ## Measurement and risks
 
 Every number from code lines or a measured run (Wissensregister), never estimated; Liga values from liga_ai.json and the rebalancer,

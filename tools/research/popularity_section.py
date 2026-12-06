@@ -250,7 +250,41 @@ def points(liga_path, h):
             {"titel": "4. Ale: inns, coverage, flagons", "hint": "popularity_rules.json 'ale' (tools/research/popularity_section.py)",
              "html": ale_html(r, beer, h, rtable, ale_base), "rat": ""},
             {"titel": "4. Religion: blessing, churches", "hint": "popularity_rules.json 'religion' (tools/research/popularity_section.py)",
-             "html": religion_html(r, rel, h), "rat": ""}]
+             "html": religion_html(r, rel, h), "rat": ""},
+            {"titel": "4. Fear factor: levels and what they change", "hint": "fear_factor.json (read 03.12.2026; tools/research/popularity_section.py)",
+             "html": fear_html(ff, h, rtable), "rat": ""}]
+
+
+def fear_html(ff_liga, h, rtable):
+    """The fear factor levels -5..+5 with popularity, work and combat, base game and Team-Liga - from fear_factor.json (the part read
+    on 03.12.2026), nothing typed again."""
+    ui, esc = h["ui"], h["esc"]
+    f = json.load(io.open(os.path.join("data", "research", "shc_wiki", "fear_factor.json"), encoding="utf-8"))
+    lv = f["levels"]
+    rows = []
+    for i, level in enumerate(lv["order"]):
+        def pair(k):
+            g = lv[k]["game"][i]
+            lt = ff_liga.get(lv[k]["liga_key"])
+            return g, (lt[i] if lt else None)
+        pg, pl = pair("popularity")
+        wg, wl = pair("productivity")
+        cg, cl = pair("combat")
+        rows.append([esc("%+d" % level if level else "0"), esc(val(pg)), esc(val(pl)) if pl is not None else "-",
+                     esc("%d %%" % wg), esc("%d %%" % wl) if wl is not None else "-", esc("%d %%" % cg),
+                     esc("%d %%" % cl) if cl is not None else "-"])
+    t = rtable([ui("Level", "Stufe"), ui("Popularity per week, base game", "Beliebtheit je Woche, Grundspiel"),
+                ui("Popularity, Team-Liga", "Beliebtheit, Team-Liga"), ui("Work, base game", "Arbeit, Grundspiel"),
+                ui("Work, Team-Liga", "Arbeit, Team-Liga"), ui("Combat, base game", "Kampf, Grundspiel"),
+                ui("Combat, Team-Liga", "Kampf, Team-Liga")], rows)
+    items = "".join("<li>%s</li>" % ui(x["en"], x["de"]) for x in f["rules"])
+    div = ui("Divisor of the level: base game %s, Team-Liga %s (%s)." % (lv["divisor"]["game_en"], lv["divisor"]["liga_en"], lv["divisor"]["source"]),
+             "Teiler der Stufe: Grundspiel %s, Team-Liga %s (%s)." % (lv["divisor"]["game_de"], lv["divisor"]["liga_de"], lv["divisor"]["source"]))
+    note = ui("Sources of the table: popularity %s; work %s; combat %s. Which building counts how: see each building's "
+              "'Fear factor' block in part 2." % (lv["popularity"]["source"], lv["productivity"]["source"], lv["combat"]["source"]),
+              "Quellen der Tabelle: Beliebtheit %s; Arbeit %s; Kampf %s. Welches Gebäude wie zählt: siehe den Block „Angstfaktor“ "
+              "jedes Gebäudes in Teil 2." % (lv["popularity"]["source"], lv["productivity"]["source"], lv["combat"]["source"]))
+    return "<ul>%s</ul><p>%s</p>%s<p class='note'>%s</p>" % (items, div, t, note)
 
 
 def religion_html(r, rel, h):
