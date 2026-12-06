@@ -465,3 +465,7 @@ buildings incl. siege engines with recruit lists/prices from units.json and prop
   by their real way (group 61 field / group 14 towers), crew, Liga cost. Pruefer 3/6/1 fixed (pruefer_2026-12-06_wiki_militaer.md).
   Sheet SAI_2026-12-06_wiki-militaer.html. Open: oil smelter (Pechkessel) and engineers with pots not described yet. Next: step 4
   group "code only", then units (Plan_SHC_Wiki_Einheiten.md stages C-G).
+- Step 4 done 17:3x: code_only_types.py -> section "Building types only in the code" (43 types: both decompiler names, commands that
+  turn into the type, help section, health, base cost, functions naming it). Pruefer 2/3/G fixed (pruefer_2026-12-06_wiki_nur_im_code.md).
+  Finding: types.json has two type lists that disagree (82/83 swapped in the first); 86/87 = mangonel/ballista AND tower1/2 ruin.
+  All building steps 1-4 done. Next: units (Plan_SHC_Wiki_Einheiten.md stages C-G). Still open: oil smelter (Pechkessel) engineers.

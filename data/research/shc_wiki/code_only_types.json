@@ -1,0 +1,1632 @@
+{
+ "_about": "Building types that exist in the code but have no section of their own on the wiki page (plan step 4 'code only', Daniel\n06.12.2026 17:26 \"Ja, weiter\").",
+ "types": [
+  {
+   "bt": 2,
+   "code": "BT_HOUSE",
+   "code_main": "BT_HOUSE",
+   "code_other": "BT_HOUSE",
+   "command": "M_MAPPER_OUTPOST_BEDOUIN",
+   "at_guild": false,
+   "from_commands": [
+    "M_MAPPER_OUTPOST_BEDOUIN"
+   ],
+   "help_section": "st02_house.hlp",
+   "shown_as_part_of": null,
+   "help_title": {
+    "en": "Hovel",
+    "de": "Hütte"
+   },
+   "help_source": "DAT_BuildingHelpArray[2] = st02_house.hlp -> help/crusader_help.hlp section st02_house.hlp",
+   "hp": 100,
+   "cost": [
+    6,
+    0,
+    0,
+    0,
+    0
+   ],
+   "sprite": [
+    51,
+    7
+   ],
+   "used_by": [
+    "convertBuildingTypeToCommandBuildingType @ 00409930",
+    "openBuildingStatusMenuForBuildingID @ 00463310",
+    "setupBuildingData @ 00420d20",
+    "spawnMotherOrChild @ 00458280"
+   ]
+  },
+  {
+   "bt": 21,
+   "code": "BT_QUARRYSTOCKPILE",
+   "code_main": "BT_QUARRYSTOCKPILE",
+   "code_other": "BT_QUARRYSTOCKPILE",
+   "command": null,
+   "at_guild": false,
+   "from_commands": [
+    "M_MAPPER_QUARRYPILE"
+   ],
+   "help_section": "st21_quarrypile.hlp",
+   "shown_as_part_of": null,
+   "help_title": null,
+   "help_source": "DAT_BuildingHelpArray[21] = st21_quarrypile.hlp, not in help/crusader_help.hlp",
+   "hp": 0,
+   "cost": [
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "sprite": [
+    5,
+    15
+   ],
+   "used_by": [
+    "findQuarryPileThatIsCloseAndHasMostStone @ 00422400",
+    "openBuildingStatusMenuForBuildingID @ 00463310",
+    "placeQuarry @ 00508250",
+    "updateBuildingGraphicsLayer @ 00506370"
+   ]
+  },
+  {
+   "bt": 29,
+   "code": "BT_SIEGETENT",
+   "code_main": "BT_SIEGETENT",
+   "code_other": "BT_S_SIEGETENT",
+   "command": null,
+   "at_guild": false,
+   "from_commands": [],
+   "help_section": null,
+   "shown_as_part_of": null,
+   "help_title": null,
+   "help_source": "DAT_BuildingHelpArray[29] is empty",
+   "hp": 0,
+   "cost": [
+    10,
+    0,
+    0,
+    0,
+    0
+   ],
+   "sprite": [
+    1,
+    7
+   ],
+   "used_by": [
+    "displayPopularityAndGoldPopups @ 0040a060",
+    "openBuildingStatusMenuForBuildingID @ 00463310"
+   ]
+  },
+  {
+   "bt": 39,
+   "code": "BT_UNKNOWN1",
+   "code_main": "BT_UNKNOWN1",
+   "code_other": "BT_UNKNOWN1",
+   "command": null,
+   "at_guild": false,
+   "from_commands": [],
+   "help_section": null,
+   "shown_as_part_of": null,
+   "help_title": null,
+   "help_source": "DAT_BuildingHelpArray[39] is empty",
+   "hp": 0,
+   "cost": [
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "sprite": [
+    1,
+    149
+   ],
+   "used_by": [
+    "convertBuildingTypeToCommandBuildingType @ 00409930",
+    "displayPopularityAndGoldPopups @ 0040a060",
+    "evaluateBuildingPlacementAtCursor @ 00504a30",
+    "placeBuilding @ 005162d0",
+    "setupBuildingData @ 00420d20"
+   ]
+  },
+  {
+   "bt": 43,
+   "code": "BT_KEEPFOUR",
+   "code_main": "BT_KEEPFOUR",
+   "code_other": "BT_UNKNOWN2SHKEEP4",
+   "command": null,
+   "at_guild": false,
+   "from_commands": [],
+   "help_section": "st40_keep.hlp",
+   "shown_as_part_of": null,
+   "help_title": {
+    "en": "Keep",
+    "de": "Bergfried"
+   },
+   "help_source": "DAT_BuildingHelpArray[43] = st40_keep.hlp -> help/crusader_help.hlp section st40_keep.hlp",
+   "hp": 0,
+   "cost": [
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "sprite": [
+    1,
+    52
+   ],
+   "used_by": [
+    "MenuItemActionHandler_General_CreateEventCallbackFunction @ 004c1770",
+    "MenuItemActionHandler_InGameMenu_UnitSelectionAndControlsUnk @ 004348d0",
+    "canNavigateToDefensiveBuilding @ 0040ac80",
+    "commandUnitsToMoveToKeep @ 0051c800",
+    "computeMouseTileFromScreenPosition @ 004e5ed0",
+    "displayPopularityAndGoldPopups @ 0040a060",
+    "findNextReachableDefensiveBuildingForPlayer @ 0040adb0",
+    "getHeightAtTileIncludingOwnersBuildings @ 004fff10",
+    "ifOnADefensiveStructureSetDestinationInDirectionOfTarget @ 00540040",
+    "isTowerTileOvercrowdedByCurrentPlayer @ 00536780",
+    "openBuildingStatusMenuForBuildingID @ 00463310",
+    "placeBuilding @ 005162d0",
+    "processEntityDamageToUnit @ 00531920",
+    "processEntityHitBuildingOrUnit @ 00407190",
+    "processPlacementResourceLossForBuildingType @ 0041bfd0",
+    "processSingleplayerEvents @ 004c31a0",
+    "renderGmOverlayBuilding @ 004e3980",
+    "setupBuildingData @ 00420d20",
+    "tracePathToFriendlyDefensesAndReturnTileUnk @ 004a16c0",
+    "updatePathLinkageForGatesKeepsSiegeTowers @ 00419c70",
+    "updatePathLinkagesForBuilding @ 00506ad0",
+    "updateTribeBehaviorBasedOnBehaviorType @ 0051d7f0",
+    "updateWildlifeGrid @ 0052ba10",
+    "validateBuildingCategoryReference @ 004572a0"
+   ]
+  },
+  {
+   "bt": 44,
+   "code": "BT_KEEPFIVE",
+   "code_main": "BT_KEEPFIVE",
+   "code_other": "BT_UNKNOWN3SHKEEP5",
+   "command": null,
+   "at_guild": false,
+   "from_commands": [],
+   "help_section": "st40_keep.hlp",
+   "shown_as_part_of": null,
+   "help_title": {
+    "en": "Keep",
+    "de": "Bergfried"
+   },
+   "help_source": "DAT_BuildingHelpArray[44] = st40_keep.hlp -> help/crusader_help.hlp section st40_keep.hlp",
+   "hp": 0,
+   "cost": [
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "sprite": [
+    1,
+    52
+   ],
+   "used_by": [
+    "MenuItemActionHandler_General_CreateEventCallbackFunction @ 004c1770",
+    "MenuItemActionHandler_InGameMenu_UnitSelectionAndControlsUnk @ 004348d0",
+    "canNavigateToDefensiveBuilding @ 0040ac80",
+    "commandUnitsToMoveToKeep @ 0051c800",
+    "computeMouseTileFromScreenPosition @ 004e5ed0",
+    "displayPopularityAndGoldPopups @ 0040a060",
+    "findNextReachableDefensiveBuildingForPlayer @ 0040adb0",
+    "getHeightAtTileIncludingOwnersBuildings @ 004fff10",
+    "ifOnADefensiveStructureSetDestinationInDirectionOfTarget @ 00540040",
+    "isTowerTileOvercrowdedByCurrentPlayer @ 00536780",
+    "openBuildingStatusMenuForBuildingID @ 00463310",
+    "placeBuilding @ 005162d0",
+    "processEntityDamageToUnit @ 00531920",
+    "processEntityHitBuildingOrUnit @ 00407190",
+    "processPlacementResourceLossForBuildingType @ 0041bfd0",
+    "processSingleplayerEvents @ 004c31a0",
+    "renderGmOverlayBuilding @ 004e3980",
+    "setupBuildingData @ 00420d20",
+    "tracePathToFriendlyDefensesAndReturnTileUnk @ 004a16c0",
+    "updatePathLinkageForGatesKeepsSiegeTowers @ 00419c70",
+    "updatePathLinkagesForBuilding @ 00506ad0",
+    "updateTribeBehaviorBasedOnBehaviorType @ 0051d7f0",
+    "updateWildlifeGrid @ 0052ba10",
+    "validateBuildingCategoryReference @ 004572a0"
+   ]
+  },
+  {
+   "bt": 47,
+   "code": "BT_WOODGATE1",
+   "code_main": "BT_WOODGATE1",
+   "code_other": "BT_UNKNOWN4SHMAIN_WOOD",
+   "command": null,
+   "at_guild": false,
+   "from_commands": [
+    "M_MAPPER_GATE_WOOD1A",
+    "M_MAPPER_GATE_WOOD1B",
+    "M_MAPPER_GATE_WOOD1C",
+    "M_MAPPER_GATE_WOOD1D"
+   ],
+   "help_section": "st60_gatehouse.hlp",
+   "shown_as_part_of": null,
+   "help_title": {
+    "en": "Stone Gatehouse",
+    "de": "Steinernes Torhaus"
+   },
+   "help_source": "DAT_BuildingHelpArray[47] = st60_gatehouse.hlp -> help/crusader_help.hlp section st60_gatehouse.hlp",
+   "hp": 200,
+   "cost": [
+    10,
+    0,
+    0,
+    0,
+    0
+   ],
+   "sprite": [
+    352,
+    52
+   ],
+   "used_by": [
+    "MenuItemActionHandler_InGameMenu_UnitSelectionAndControlsUnk @ 004348d0",
+    "UpdateBatteringRam @ 005459b0",
+    "displayPopularityAndGoldPopups @ 0040a060",
+    "evaluateBuildingPlacementAtCursor @ 00504a30",
+    "giveTribeAnInstruction @ 00527c80",
+    "ifOnADefensiveStructureSetDestinationInDirectionOfTarget @ 00540040",
+    "openBuildingStatusMenuForBuildingID @ 00463310",
+    "placeBuilding @ 005162d0",
+    "processEntityDamageToUnit @ 00531920",
+    "renderGmOverlayBuilding @ 004e3980",
+    "renderMap @ 004e8cf0",
+    "updateBuildingGraphicsLayer @ 00506370",
+    "updatePathLinkageForGatesKeepsSiegeTowers @ 00419c70",
+    "updatePathLinkagesForBuilding @ 00506ad0",
+    "updateUnitFadeAndVisibilityNearStructures @ 00533d50",
+    "updateWildlifeGrid @ 0052ba10",
+    "validateBuildingPlacementAtTile @ 004f9df0"
+   ]
+  },
+  {
+   "bt": 48,
+   "code": "BT_WOODGATE2",
+   "code_main": "BT_WOODGATE2",
+   "code_other": "BT_UNKNOWN5SHPOSTERN_GATE",
+   "command": null,
+   "at_guild": false,
+   "from_commands": [
+    "M_MAPPER_GATE_POSTERN"
+   ],
+   "help_section": "st60_gatehouse.hlp",
+   "shown_as_part_of": null,
+   "help_title": {
+    "en": "Stone Gatehouse",
+    "de": "Steinernes Torhaus"
+   },
+   "help_source": "DAT_BuildingHelpArray[48] = st60_gatehouse.hlp -> help/crusader_help.hlp section st60_gatehouse.hlp",
+   "hp": 0,
+   "cost": [
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "sprite": [
+    799,
+    52
+   ],
+   "used_by": [
+    "MenuItemActionHandler_InGameMenu_UnitSelectionAndControlsUnk @ 004348d0",
+    "displayPopularityAndGoldPopups @ 0040a060",
+    "evaluateBuildingPlacementAtCursor @ 00504a30",
+    "giveTribeAnInstruction @ 00527c80",
+    "openBuildingStatusMenuForBuildingID @ 00463310",
+    "updateWildlifeGrid @ 0052ba10",
+    "validateBuildingPlacementAtTile @ 004f9df0"
+   ]
+  },
+  {
+   "bt": 50,
+   "code": "BT_TUNNEL",
+   "code_main": "BT_TUNNEL",
+   "code_other": "BT_TUNNEL",
+   "command": "M_MAPPER_TUNNEL",
+   "at_guild": false,
+   "from_commands": [
+    "M_MAPPER_TUNNEL"
+   ],
+   "help_section": "st50_tunnel_entrance.hlp",
+   "shown_as_part_of": null,
+   "help_title": {
+    "en": "Tunnel Entrance",
+    "de": "Tunnelöffnung"
+   },
+   "help_source": "DAT_BuildingHelpArray[50] = st50_tunnel_entrance.hlp -> help/crusader_help.hlp section st50_tunnel_entrance.hlp",
+   "hp": 100,
+   "cost": [
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "sprite": [
+    136,
+    7
+   ],
+   "used_by": [
+    "SomeFireSpreadFunction @ 00405130",
+    "convertBuildingTypeToCommandBuildingType @ 00409930",
+    "displayPopularityAndGoldPopups @ 0040a060",
+    "openBuildingStatusMenuForBuildingID @ 00463310",
+    "processDamageToBuilding @ 00516b80",
+    "processEntityDamageToBuildingCollateral @ 00517790",
+    "removeSiegeBuildings @ 0040b540",
+    "setBuildingInitialEntryTileTry @ 0040b5d0",
+    "spawnCrowForBuilding @ 0040a260"
+   ]
+  },
+  {
+   "bt": 51,
+   "code": "BT_CAMPFIRE",
+   "code_main": "BT_CAMPFIRE",
+   "code_other": "BT_CAMPFIRE",
+   "command": null,
+   "at_guild": false,
+   "from_commands": [],
+   "help_section": "st28_oil_smelter.hlp",
+   "shown_as_part_of": [
+    "Oil smelter"
+   ],
+   "help_title": {
+    "en": "Oil Smelter",
+    "de": "Pechkessel"
+   },
+   "help_source": "DAT_BuildingHelpArray[51] = st28_oil_smelter.hlp -> help/crusader_help.hlp section st28_oil_smelter.hlp",
+   "hp": 500,
+   "cost": [
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "sprite": [
+    297,
+    6
+   ],
+   "used_by": [
+    "aggressiveStanceTargetBuildingAtRange @ 004a1230",
+    "displayPopularityAndGoldPopups @ 0040a060",
+    "ifNecessaryThrowOilAutomatically @ 0051c570",
+    "lightUpBuilding @ 0041c810",
+    "openBuildingStatusMenuForBuildingID @ 00463310",
+    "placeOilsmelter @ 00508030",
+    "spawnCrowForBuilding @ 0040a260",
+    "validateBuildingPlacementAtTile @ 004f9df0"
+   ]
+  },
+  {
+   "bt": 52,
+   "code": "BT_SIGNPOST",
+   "code_main": "BT_SIGNPOST",
+   "code_other": "BT_SIGNPOST",
+   "command": "M_MAPPER_SIGNPOST",
+   "at_guild": false,
+   "from_commands": [
+    "M_MAPPER_SIGNPOST"
+   ],
+   "help_section": "st52_signpost.hlp",
+   "shown_as_part_of": null,
+   "help_title": {
+    "en": "Signpost",
+    "de": "Wegweiser"
+   },
+   "help_source": "DAT_BuildingHelpArray[52] = st52_signpost.hlp -> help/crusader_help.hlp section st52_signpost.hlp",
+   "hp": 0,
+   "cost": [
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "sprite": [
+    317,
+    6
+   ],
+   "used_by": [
+    "RenderPlayerInfoOnHoverDisplayElement @ 004b0390",
+    "addSignpostToBuildingEntryData @ 00456ef0",
+    "aggressiveStanceTargetBuildingAtRange @ 004a1230",
+    "clearDataAndSignpostDataIfNecessary @ 00456c50",
+    "convertBuildingTypeToCommandBuildingType @ 00409930",
+    "countActiveSignposts @ 004568f0",
+    "destroyBuilding @ 0041a7a0",
+    "destroyBuildingAndLinkedDuplicates @ 00421990",
+    "displayPopularityAndGoldPopups @ 0040a060",
+    "evaluateBuildingPlacementAtCursor @ 00504a30",
+    "hasAnySignpost @ 004569e0",
+    "isSignPostWithinDistance @ 004a2650",
+    "openBuildingStatusMenuForBuildingID @ 00463310",
+    "pickRandomAccessibleSignpostEntry @ 00456ad0",
+    "setSignpostDataForBuildings @ 0040f1e0",
+    "setupBabyTreeLocationInfo @ 0049c020",
+    "setupBuildingData @ 00420d20",
+    "spawnCrowForBuilding @ 0040a260",
+    "updateWildlifeGrid @ 0052ba10"
+   ]
+  },
+  {
+   "bt": 53,
+   "code": "BT_PARADEGROUND",
+   "code_main": "BT_PARADEGROUND",
+   "code_other": "BT_PARADEGROUND",
+   "command": null,
+   "at_guild": false,
+   "from_commands": [],
+   "help_section": "st24_engineers_guild.hlp",
+   "shown_as_part_of": [
+    "Engineer's guild"
+   ],
+   "help_title": {
+    "en": "Engineer's Guild",
+    "de": "Baumeistergilde"
+   },
+   "help_source": "DAT_BuildingHelpArray[53] = st24_engineers_guild.hlp -> help/crusader_help.hlp section st24_engineers_guild.hlp",
+   "hp": 500,
+   "cost": [
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "sprite": [
+    148,
+    6
+   ],
+   "used_by": [
+    "SetUnitAssemblyPoint @ 00485830",
+    "aggressiveStanceTargetBuildingAtRange @ 004a1230",
+    "displayPopularityAndGoldPopups @ 0040a060",
+    "getBuildingFlammabilityFactor @ 00410920",
+    "ifNecessaryThrowOilAutomatically @ 0051c570",
+    "lightUpBuilding @ 0041c810",
+    "openBuildingStatusMenuForBuildingID @ 00463310",
+    "placeEngineersguild @ 00507bd0",
+    "setupEngineersGuildParagroundPositions @ 0040e040",
+    "spawnCrowForBuilding @ 0040a260",
+    "validateBuildingPlacementAtTile @ 004f9df0"
+   ]
+  },
+  {
+   "bt": 54,
+   "code": "BT_FIREBALLISTA",
+   "code_main": "BT_FIREBALLISTA",
+   "code_other": "BT_S_FIREBALLISTA",
+   "command": "M_MAPPER_ARAB_BALLISTA",
+   "at_guild": true,
+   "from_commands": [
+    "M_MAPPER_ARAB_BALLISTA",
+    "M_MAPPER_PEOPLE_ARAB_BALLISTA"
+   ],
+   "help_section": null,
+   "shown_as_part_of": null,
+   "help_title": null,
+   "help_source": "DAT_BuildingHelpArray[54] is empty",
+   "hp": 100,
+   "cost": [
+    0,
+    0,
+    0,
+    0,
+    150
+   ],
+   "sprite": [
+    161,
+    7
+   ],
+   "used_by": [
+    "MenuItemActionHandler_InGameMenu_UnitSelectionAndControlsUnk @ 004348d0",
+    "clearBuildingFromTerrain @ 00515a20",
+    "convertBuildingTypeToCommandBuildingType @ 00409930",
+    "displayPopularityAndGoldPopups @ 0040a060",
+    "getRequiredEngineerCountForSiegeBuilding @ 00410200",
+    "getRequiredEngineersCount @ 00418ec0",
+    "openBuildingStatusMenuForBuildingID @ 00463310",
+    "placeBuilding @ 005162d0",
+    "removeSiegeBuildings @ 0040b540",
+    "setupBuildingData @ 00420d20",
+    "spawnCrowForBuilding @ 0040a260",
+    "updateBuildings @ 00422e20",
+    "updateGfxLayer @ 00509180"
+   ]
+  },
+  {
+   "bt": 55,
+   "code": "BT_CAMPGROUND",
+   "code_main": "BT_CAMPGROUND",
+   "code_other": "BT_CAMPGROUND",
+   "command": null,
+   "at_guild": false,
+   "from_commands": [],
+   "help_section": "st55_campground.hlp",
+   "shown_as_part_of": [
+    "Manor house",
+    "Stone keep",
+    "Stronghold"
+   ],
+   "help_title": null,
+   "help_source": "DAT_BuildingHelpArray[55] = st55_campground.hlp, not in help/crusader_help.hlp",
+   "hp": 500,
+   "cost": [
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "sprite": [
+    24,
+    6
+   ],
+   "used_by": [
+    "MenuItemActionHandler_InGameMenu_UnitSelectionAndControlsUnk @ 004348d0",
+    "ProcessBuildingClickBonus @ 00463270",
+    "aggressiveStanceTargetBuildingAtRange @ 004a1230",
+    "displayPopularityAndGoldPopups @ 0040a060",
+    "evaluateBuildingPlacementAtCursor @ 00504a30",
+    "getBuildingFlammabilityFactor @ 00410920",
+    "ifNecessaryThrowOilAutomatically @ 0051c570",
+    "lightUpBuilding @ 0041c810",
+    "moveUnitAroundCampfire @ 004585f0",
+    "openBuildingStatusMenuForBuildingID @ 00463310",
+    "placeKeep @ 005146d0",
+    "playerHasACampground @ 004585b0",
+    "renderGmOverlayBuilding @ 004e3980",
+    "setupBuildingData @ 00420d20",
+    "spawnCrowForBuilding @ 0040a260",
+    "updateWildlifeGrid @ 0052ba10",
+    "validateBuildingPlacementAtTile @ 004f9df0"
+   ]
+  },
+  {
+   "bt": 56,
+   "code": "BT_PARADEGROUND2",
+   "code_main": "BT_PARADEGROUND2",
+   "code_other": "BT_PARADEGROUND2ARCHERY_TARGET",
+   "command": null,
+   "at_guild": false,
+   "from_commands": [],
+   "help_section": "st09_barracks.hlp",
+   "shown_as_part_of": [
+    "Barracks",
+    "Mercenary post"
+   ],
+   "help_title": {
+    "en": "Barracks",
+    "de": "Unterkünfte"
+   },
+   "help_source": "DAT_BuildingHelpArray[56] = st09_barracks.hlp -> help/crusader_help.hlp section st09_barracks.hlp",
+   "hp": 500,
+   "cost": [
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "sprite": [
+    98,
+    6
+   ],
+   "used_by": [
+    "SetUnitAssemblyPoint @ 00485830",
+    "aggressiveStanceTargetBuildingAtRange @ 004a1230",
+    "getBuildingFlammabilityFactor @ 00410920",
+    "ifNecessaryThrowOilAutomatically @ 0051c570",
+    "lightUpBuilding @ 0041c810",
+    "openBuildingStatusMenuForBuildingID @ 00463310",
+    "placeBarracks @ 005076a0",
+    "setupBarracksCampgroundPositions @ 0040d120",
+    "setupMercenaryPostCampgroundPositions @ 0040d400",
+    "spawnCrowForBuilding @ 0040a260",
+    "validateBuildingPlacementAtTile @ 004f9df0"
+   ]
+  },
+  {
+   "bt": 57,
+   "code": "BT_PARADEGROUND3",
+   "code_main": "BT_PARADEGROUND3",
+   "code_other": "BT_PARADEGROUND3LARGE_POST",
+   "command": null,
+   "at_guild": false,
+   "from_commands": [],
+   "help_section": "st09_barracks.hlp",
+   "shown_as_part_of": [
+    "Barracks",
+    "Mercenary post"
+   ],
+   "help_title": {
+    "en": "Barracks",
+    "de": "Unterkünfte"
+   },
+   "help_source": "DAT_BuildingHelpArray[57] = st09_barracks.hlp -> help/crusader_help.hlp section st09_barracks.hlp",
+   "hp": 500,
+   "cost": [
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "sprite": [
+    73,
+    6
+   ],
+   "used_by": [
+    "SetUnitAssemblyPoint @ 00485830",
+    "aggressiveStanceTargetBuildingAtRange @ 004a1230",
+    "getBuildingFlammabilityFactor @ 00410920",
+    "ifNecessaryThrowOilAutomatically @ 0051c570",
+    "lightUpBuilding @ 0041c810",
+    "openBuildingStatusMenuForBuildingID @ 00463310",
+    "placeBarracks @ 005076a0",
+    "setupBarracksCampgroundPositions @ 0040d120",
+    "setupMercenaryPostCampgroundPositions @ 0040d400",
+    "spawnCrowForBuilding @ 0040a260",
+    "validateBuildingPlacementAtTile @ 004f9df0"
+   ]
+  },
+  {
+   "bt": 58,
+   "code": "BT_PARADEGROUND4",
+   "code_main": "BT_PARADEGROUND4",
+   "code_other": "BT_PARADEGROUND4LANCE_TARGET",
+   "command": null,
+   "at_guild": false,
+   "from_commands": [],
+   "help_section": "st09_barracks.hlp",
+   "shown_as_part_of": [
+    "Barracks",
+    "Mercenary post"
+   ],
+   "help_title": {
+    "en": "Barracks",
+    "de": "Unterkünfte"
+   },
+   "help_source": "DAT_BuildingHelpArray[58] = st09_barracks.hlp -> help/crusader_help.hlp section st09_barracks.hlp",
+   "hp": 500,
+   "cost": [
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "sprite": [
+    123,
+    6
+   ],
+   "used_by": [
+    "SetUnitAssemblyPoint @ 00485830",
+    "aggressiveStanceTargetBuildingAtRange @ 004a1230",
+    "getBuildingFlammabilityFactor @ 00410920",
+    "ifNecessaryThrowOilAutomatically @ 0051c570",
+    "lightUpBuilding @ 0041c810",
+    "openBuildingStatusMenuForBuildingID @ 00463310",
+    "placeBarracks @ 005076a0",
+    "setupBarracksCampgroundPositions @ 0040d120",
+    "setupMercenaryPostCampgroundPositions @ 0040d400",
+    "spawnCrowForBuilding @ 0040a260",
+    "validateBuildingPlacementAtTile @ 004f9df0"
+   ]
+  },
+  {
+   "bt": 59,
+   "code": "BT_PARADEGROUND5",
+   "code_main": "BT_PARADEGROUND5",
+   "code_other": "BT_PARADEGROUND5GUILDS",
+   "command": null,
+   "at_guild": false,
+   "from_commands": [],
+   "help_section": "st25_tunnellers_guild.hlp",
+   "shown_as_part_of": [
+    "Tunneler's guild"
+   ],
+   "help_title": {
+    "en": "Tunneler's Guild",
+    "de": "Tunnelbauergilde"
+   },
+   "help_source": "DAT_BuildingHelpArray[59] = st25_tunnellers_guild.hlp -> help/crusader_help.hlp section st25_tunnellers_guild.hlp",
+   "hp": 500,
+   "cost": [
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "sprite": [
+    173,
+    6
+   ],
+   "used_by": [
+    "SetUnitAssemblyPoint @ 00485830",
+    "aggressiveStanceTargetBuildingAtRange @ 004a1230",
+    "getBuildingFlammabilityFactor @ 00410920",
+    "ifNecessaryThrowOilAutomatically @ 0051c570",
+    "lightUpBuilding @ 0041c810",
+    "openBuildingStatusMenuForBuildingID @ 00463310",
+    "placeTunnelersguild @ 00507e00",
+    "setupTunnelersGuildCampgroundPositions @ 0040e330",
+    "spawnCrowForBuilding @ 0040a260",
+    "validateBuildingPlacementAtTile @ 004f9df0"
+   ]
+  },
+  {
+   "bt": 60,
+   "code": "BT_GATEHOUSE",
+   "code_main": "BT_GATEHOUSE",
+   "code_other": "BT_UNKNOWN6SHGATEHOUSE",
+   "command": null,
+   "at_guild": false,
+   "from_commands": [],
+   "help_section": "st60_gatehouse.hlp",
+   "shown_as_part_of": null,
+   "help_title": {
+    "en": "Stone Gatehouse",
+    "de": "Steinernes Torhaus"
+   },
+   "help_source": "DAT_BuildingHelpArray[60] = st60_gatehouse.hlp -> help/crusader_help.hlp section st60_gatehouse.hlp",
+   "hp": 0,
+   "cost": [
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "sprite": [
+    87,
+    7
+   ],
+   "used_by": [
+    "getBuildingHurtSFXID @ 004f8210"
+   ]
+  },
+  {
+   "bt": 61,
+   "code": "BT_TOWER",
+   "code_main": "BT_TOWER",
+   "code_other": "BT_UNKNOWN7SHTOWER",
+   "command": "M_MAPPER_TOWER",
+   "at_guild": false,
+   "from_commands": [
+    "M_MAPPER_TOWER"
+   ],
+   "help_section": "st61_tower.hlp",
+   "shown_as_part_of": null,
+   "help_title": null,
+   "help_source": "DAT_BuildingHelpArray[61] = st61_tower.hlp, not in help/crusader_help.hlp",
+   "hp": 0,
+   "cost": [
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "sprite": [
+    51,
+    7
+   ],
+   "used_by": [
+    "computeMouseTileFromScreenPosition @ 004e5ed0",
+    "convertBuildingTypeToCommandBuildingType @ 00409930"
+   ]
+  },
+  {
+   "bt": 64,
+   "code": "BT_WITCHHOIST",
+   "code_main": "BT_WITCHHOIST",
+   "code_other": "BT_UNKNOWN8SHWITCH_HOIST",
+   "command": null,
+   "at_guild": false,
+   "from_commands": [],
+   "help_section": "st62_bad_things.hlp",
+   "shown_as_part_of": null,
+   "help_title": {
+    "en": "Punishments and other Bad Stuff",
+    "de": "Strafen und andere Schrecken"
+   },
+   "help_source": "DAT_BuildingHelpArray[64] = st62_bad_things.hlp -> help/crusader_help.hlp section st62_bad_things.hlp",
+   "hp": 100,
+   "cost": [
+    0,
+    0,
+    0,
+    0,
+    40
+   ],
+   "sprite": [
+    1,
+    7
+   ],
+   "used_by": [
+    "destroyAnyBuildingInCategory @ 004d0280",
+    "isFearFactorBuilding @ 0040a400",
+    "openBuildingStatusMenuForBuildingID @ 00463310",
+    "recomputeAllFearFactors @ 0040b260"
+   ]
+  },
+  {
+   "bt": 69,
+   "code": "BT_SIEGETOWER_PLACED",
+   "code_main": "BT_SIEGETOWER_PLACED",
+   "code_other": "BT_SIEGETOWER_PLACED",
+   "command": "M_MAPPER_SIEGE_TOWER_BASE",
+   "at_guild": false,
+   "from_commands": [
+    "M_MAPPER_SIEGE_TOWER_BASE"
+   ],
+   "help_section": null,
+   "shown_as_part_of": null,
+   "help_title": null,
+   "help_source": "DAT_BuildingHelpArray[69] is empty",
+   "hp": 1000,
+   "cost": [
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "sprite": [
+    1,
+    7
+   ],
+   "used_by": [
+    "clearBuildingFromTerrain @ 00515a20",
+    "convertBuildingTypeToCommandBuildingType @ 00409930",
+    "getBuildingHeightForBuildingID @ 00409db0",
+    "openBuildingStatusMenuForBuildingID @ 00463310",
+    "placeBuilding @ 005162d0",
+    "processDamageToBuilding @ 00516b80",
+    "processEntityDamageToBuildingCollateral @ 00517790",
+    "renderGmOverlayBuilding @ 004e3980",
+    "updateBuildingGraphicsLayer @ 00506370",
+    "updateGfxLayer @ 00509180",
+    "updatePathLinkageForGatesKeepsSiegeTowers @ 00419c70",
+    "updatePathLinkagesForBuilding @ 00506ad0"
+   ]
+  },
+  {
+   "bt": 71,
+   "code": "BT_KEEPDOOR_LEFT",
+   "code_main": "BT_KEEPDOOR_LEFT",
+   "code_other": "BT_KEEPDOOR_LEFT",
+   "command": null,
+   "at_guild": false,
+   "from_commands": [],
+   "help_section": "st71_keepdoor_left.hlp",
+   "shown_as_part_of": [
+    "Manor house",
+    "Stone keep",
+    "Stronghold"
+   ],
+   "help_title": null,
+   "help_source": "DAT_BuildingHelpArray[71] = st71_keepdoor_left.hlp, not in help/crusader_help.hlp",
+   "hp": 0,
+   "cost": [
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "sprite": [
+    1314,
+    52
+   ],
+   "used_by": [
+    "MenuItemActionHandler_BuildingAndStatusMenu_StatusMenuButtons @ 0043e490",
+    "aggressiveStanceTargetBuildingAtRange @ 004a1230",
+    "evaluateBuildingPlacementAtCursor @ 00504a30",
+    "openBuildingStatusMenuForBuildingID @ 00463310",
+    "placeKeep @ 005146d0",
+    "updateBuildingGraphicsLayer @ 00506370"
+   ]
+  },
+  {
+   "bt": 72,
+   "code": "BT_KEEPDOOR_RIGHT",
+   "code_main": "BT_KEEPDOOR_RIGHT",
+   "code_other": "BT_KEEPDOOR_RIGHT",
+   "command": null,
+   "at_guild": false,
+   "from_commands": [],
+   "help_section": "st72_keepdoor_right.hlp",
+   "shown_as_part_of": [
+    "Manor house",
+    "Stone keep",
+    "Stronghold"
+   ],
+   "help_title": null,
+   "help_source": "DAT_BuildingHelpArray[72] = st72_keepdoor_right.hlp, not in help/crusader_help.hlp",
+   "hp": 0,
+   "cost": [
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "sprite": [
+    1318,
+    52
+   ],
+   "used_by": [
+    "aggressiveStanceTargetBuildingAtRange @ 004a1230",
+    "evaluateBuildingPlacementAtCursor @ 00504a30",
+    "openBuildingStatusMenuForBuildingID @ 00463310",
+    "placeKeep @ 005146d0",
+    "updateBuildingGraphicsLayer @ 00506370"
+   ]
+  },
+  {
+   "bt": 73,
+   "code": "BT_KEEPDOOR",
+   "code_main": "BT_KEEPDOOR",
+   "code_other": "BT_KEEPDOOR",
+   "command": null,
+   "at_guild": false,
+   "from_commands": [],
+   "help_section": "st73_keepdoor.hlp",
+   "shown_as_part_of": [
+    "Manor house",
+    "Stone keep",
+    "Stronghold"
+   ],
+   "help_title": null,
+   "help_source": "DAT_BuildingHelpArray[73] = st73_keepdoor.hlp, not in help/crusader_help.hlp",
+   "hp": 0,
+   "cost": [
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "sprite": [
+    1322,
+    52
+   ],
+   "used_by": [
+    "aggressiveStanceTargetBuildingAtRange @ 004a1230",
+    "evaluateBuildingPlacementAtCursor @ 00504a30",
+    "openBuildingStatusMenuForBuildingID @ 00463310",
+    "placeKeep @ 005146d0",
+    "updateBuildingGraphicsLayer @ 00506370",
+    "validateBuildingPlacementAtTile @ 004f9df0"
+   ]
+  },
+  {
+   "bt": 79,
+   "code": "BT_UNKNOWN3",
+   "code_main": "BT_UNKNOWN3",
+   "code_other": "BT_TOWER5_RUIN",
+   "command": "M_MAPPER_TOWER5_DESTROYED",
+   "at_guild": false,
+   "from_commands": [
+    "M_MAPPER_TOWER5_DESTROYED"
+   ],
+   "help_section": null,
+   "shown_as_part_of": null,
+   "help_title": null,
+   "help_source": "DAT_BuildingHelpArray[79] is empty",
+   "hp": 100,
+   "cost": [
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "sprite": [
+    280,
+    52
+   ],
+   "used_by": [
+    "convertBuildingTypeToCommandBuildingType @ 00409930"
+   ]
+  },
+  {
+   "bt": 80,
+   "code": "BT_CATAPULT",
+   "code_main": "BT_CATAPULT",
+   "code_other": "BT_S_CATAPULT",
+   "command": "M_MAPPER_CATAPULT",
+   "at_guild": true,
+   "from_commands": [
+    "M_MAPPER_CATAPULT"
+   ],
+   "help_section": "st80_catapult.hlp",
+   "shown_as_part_of": null,
+   "help_title": null,
+   "help_source": "DAT_BuildingHelpArray[80] = st80_catapult.hlp, not in help/crusader_help.hlp",
+   "hp": 100,
+   "cost": [
+    0,
+    0,
+    0,
+    0,
+    150
+   ],
+   "sprite": [
+    161,
+    7
+   ],
+   "used_by": [
+    "MenuItemActionHandler_InGameMenu_UnitSelectionAndControlsUnk @ 004348d0",
+    "clearBuildingFromTerrain @ 00515a20",
+    "convertBuildingTypeToCommandBuildingType @ 00409930",
+    "getRequiredEngineerCountForSiegeBuilding @ 00410200",
+    "getRequiredEngineersCount @ 00418ec0",
+    "openBuildingStatusMenuForBuildingID @ 00463310",
+    "placeBuilding @ 005162d0",
+    "removeSiegeBuildings @ 0040b540",
+    "setupBuildingData @ 00420d20",
+    "spawnCrowForBuilding @ 0040a260",
+    "updateBuildings @ 00422e20"
+   ]
+  },
+  {
+   "bt": 81,
+   "code": "BT_TREBUCHET",
+   "code_main": "BT_TREBUCHET",
+   "code_other": "BT_S_TREBUCHET",
+   "command": "M_MAPPER_TREBUCHET",
+   "at_guild": true,
+   "from_commands": [
+    "M_MAPPER_TREBUCHET"
+   ],
+   "help_section": "st81_trebuchet.hlp",
+   "shown_as_part_of": null,
+   "help_title": null,
+   "help_source": "DAT_BuildingHelpArray[81] = st81_trebuchet.hlp, not in help/crusader_help.hlp",
+   "hp": 100,
+   "cost": [
+    0,
+    0,
+    0,
+    0,
+    150
+   ],
+   "sprite": [
+    161,
+    7
+   ],
+   "used_by": [
+    "MenuItemActionHandler_InGameMenu_UnitSelectionAndControlsUnk @ 004348d0",
+    "clearBuildingFromTerrain @ 00515a20",
+    "convertBuildingTypeToCommandBuildingType @ 00409930",
+    "getRequiredEngineerCountForSiegeBuilding @ 00410200",
+    "getRequiredEngineersCount @ 00418ec0",
+    "openBuildingStatusMenuForBuildingID @ 00463310",
+    "placeBuilding @ 005162d0",
+    "removeSiegeBuildings @ 0040b540",
+    "setupBuildingData @ 00420d20",
+    "spawnCrowForBuilding @ 0040a260"
+   ]
+  },
+  {
+   "bt": 82,
+   "code": "BT_BATTERINGRAM",
+   "code_main": "BT_BATTERINGRAM",
+   "code_other": "BT_S_SIEGETOWER",
+   "command": "M_MAPPER_SIEGE_TOWER",
+   "at_guild": true,
+   "from_commands": [
+    "M_MAPPER_SIEGE_TOWER"
+   ],
+   "help_section": "st82_siege_tower.hlp",
+   "shown_as_part_of": null,
+   "help_title": null,
+   "help_source": "DAT_BuildingHelpArray[82] = st82_siege_tower.hlp, not in help/crusader_help.hlp",
+   "hp": 100,
+   "cost": [
+    0,
+    0,
+    0,
+    0,
+    150
+   ],
+   "sprite": [
+    161,
+    7
+   ],
+   "used_by": [
+    "MenuItemActionHandler_InGameMenu_UnitSelectionAndControlsUnk @ 004348d0",
+    "clearBuildingFromTerrain @ 00515a20",
+    "convertBuildingTypeToCommandBuildingType @ 00409930",
+    "getRequiredEngineerCountForSiegeBuilding @ 00410200",
+    "getRequiredEngineersCount @ 00418ec0",
+    "openBuildingStatusMenuForBuildingID @ 00463310",
+    "placeBuilding @ 005162d0",
+    "removeSiegeBuildings @ 0040b540",
+    "setupBuildingData @ 00420d20",
+    "spawnCrowForBuilding @ 0040a260"
+   ]
+  },
+  {
+   "bt": 83,
+   "code": "BT_SIEGETOWER",
+   "code_main": "BT_SIEGETOWER",
+   "code_other": "BT_S_BATTERINGRAM",
+   "command": "M_MAPPER_BATTERING_RAM",
+   "at_guild": true,
+   "from_commands": [
+    "M_MAPPER_BATTERING_RAM"
+   ],
+   "help_section": "st83_battering_ram.hlp",
+   "shown_as_part_of": null,
+   "help_title": null,
+   "help_source": "DAT_BuildingHelpArray[83] = st83_battering_ram.hlp, not in help/crusader_help.hlp",
+   "hp": 100,
+   "cost": [
+    0,
+    0,
+    0,
+    0,
+    150
+   ],
+   "sprite": [
+    161,
+    7
+   ],
+   "used_by": [
+    "MenuItemActionHandler_InGameMenu_UnitSelectionAndControlsUnk @ 004348d0",
+    "clearBuildingFromTerrain @ 00515a20",
+    "convertBuildingTypeToCommandBuildingType @ 00409930",
+    "getRequiredEngineerCountForSiegeBuilding @ 00410200",
+    "getRequiredEngineersCount @ 00418ec0",
+    "openBuildingStatusMenuForBuildingID @ 00463310",
+    "placeBuilding @ 005162d0",
+    "removeSiegeBuildings @ 0040b540",
+    "setupBuildingData @ 00420d20",
+    "spawnCrowForBuilding @ 0040a260"
+   ]
+  },
+  {
+   "bt": 84,
+   "code": "BT_SHIELD",
+   "code_main": "BT_SHIELD",
+   "code_other": "BT_S_SHIELD",
+   "command": "M_MAPPER_PORTABLE_SHIELD",
+   "at_guild": true,
+   "from_commands": [
+    "M_MAPPER_PORTABLE_SHIELD"
+   ],
+   "help_section": "st84_portable_shield.hlp",
+   "shown_as_part_of": null,
+   "help_title": null,
+   "help_source": "DAT_BuildingHelpArray[84] = st84_portable_shield.hlp, not in help/crusader_help.hlp",
+   "hp": 100,
+   "cost": [
+    0,
+    0,
+    0,
+    0,
+    5
+   ],
+   "sprite": [
+    161,
+    7
+   ],
+   "used_by": [
+    "MenuItemActionHandler_InGameMenu_UnitSelectionAndControlsUnk @ 004348d0",
+    "clearBuildingFromTerrain @ 00515a20",
+    "convertBuildingTypeToCommandBuildingType @ 00409930",
+    "getRequiredEngineerCountForSiegeBuilding @ 00410200",
+    "getRequiredEngineersCount @ 00418ec0",
+    "openBuildingStatusMenuForBuildingID @ 00463310",
+    "placeBuilding @ 005162d0",
+    "removeSiegeBuildings @ 0040b540",
+    "setupBuildingData @ 00420d20",
+    "spawnCrowForBuilding @ 0040a260"
+   ]
+  },
+  {
+   "bt": 85,
+   "code": "BT_UNKNOWN4",
+   "code_main": "BT_UNKNOWN4",
+   "code_other": "BT_UNKNOWN10",
+   "command": "M_MAPPER_TUNNEL_CONSTRUCTION",
+   "at_guild": false,
+   "from_commands": [
+    "M_MAPPER_TUNNEL_CONSTRUCTION"
+   ],
+   "help_section": "st85_tunnel_construction.hlp",
+   "shown_as_part_of": null,
+   "help_title": null,
+   "help_source": "DAT_BuildingHelpArray[85] = st85_tunnel_construction.hlp, not in help/crusader_help.hlp",
+   "hp": 0,
+   "cost": [
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "sprite": [
+    136,
+    7
+   ],
+   "used_by": [
+    "SomeFireSpreadFunction @ 00405130",
+    "convertBuildingTypeToCommandBuildingType @ 00409930",
+    "setBuildingInitialEntryTileTry @ 0040b5d0",
+    "setupBuildingData @ 00420d20",
+    "spawnCrowForBuilding @ 0040a260"
+   ]
+  },
+  {
+   "bt": 86,
+   "code": "BT_MANGONEL",
+   "code_main": "BT_MANGONEL",
+   "code_other": "BT_TOWER1_RUIN",
+   "command": "M_MAPPER_TOWER1_DESTROYED",
+   "at_guild": true,
+   "from_commands": [
+    "M_MAPPER_MANGONEL",
+    "M_MAPPER_TOWER1_DESTROYED"
+   ],
+   "help_section": null,
+   "shown_as_part_of": null,
+   "help_title": null,
+   "help_source": "DAT_BuildingHelpArray[86] is empty",
+   "hp": 100,
+   "cost": [
+    0,
+    0,
+    0,
+    0,
+    50
+   ],
+   "sprite": [
+    1579,
+    52
+   ],
+   "used_by": [
+    "ClickPlaceSiegeTent @ 004827e0",
+    "convertBuildingTypeToCommandBuildingType @ 00409930"
+   ]
+  },
+  {
+   "bt": 87,
+   "code": "BT_BALLISTA",
+   "code_main": "BT_BALLISTA",
+   "code_other": "BT_TOWER2_RUIN",
+   "command": "M_MAPPER_TOWER2_DESTROYED",
+   "at_guild": true,
+   "from_commands": [
+    "M_MAPPER_BALLISTA",
+    "M_MAPPER_TOWER2_DESTROYED"
+   ],
+   "help_section": null,
+   "shown_as_part_of": null,
+   "help_title": null,
+   "help_source": "DAT_BuildingHelpArray[87] is empty",
+   "hp": 100,
+   "cost": [
+    0,
+    0,
+    0,
+    0,
+    50
+   ],
+   "sprite": [
+    29,
+    52
+   ],
+   "used_by": [
+    "ClickPlaceSiegeTent @ 004827e0",
+    "convertBuildingTypeToCommandBuildingType @ 00409930"
+   ]
+  },
+  {
+   "bt": 88,
+   "code": "BT_UNKNOWN5",
+   "code_main": "BT_UNKNOWN5",
+   "code_other": "BT_TOWER3_RUIN",
+   "command": "M_MAPPER_TOWER3_DESTROYED",
+   "at_guild": false,
+   "from_commands": [
+    "M_MAPPER_TOWER3_DESTROYED"
+   ],
+   "help_section": null,
+   "shown_as_part_of": null,
+   "help_title": null,
+   "help_source": "DAT_BuildingHelpArray[88] is empty",
+   "hp": 100,
+   "cost": [
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "sprite": [
+    86,
+    52
+   ],
+   "used_by": [
+    "convertBuildingTypeToCommandBuildingType @ 00409930"
+   ]
+  },
+  {
+   "bt": 89,
+   "code": "BT_UNKNOWN6",
+   "code_main": "BT_UNKNOWN6",
+   "code_other": "BT_TOWER4_RUIN",
+   "command": "M_MAPPER_TOWER4_DESTROYED",
+   "at_guild": false,
+   "from_commands": [
+    "M_MAPPER_TOWER4_DESTROYED"
+   ],
+   "help_section": null,
+   "shown_as_part_of": null,
+   "help_title": null,
+   "help_source": "DAT_BuildingHelpArray[89] is empty",
+   "hp": 100,
+   "cost": [
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "sprite": [
+    172,
+    52
+   ],
+   "used_by": [
+    "convertBuildingTypeToCommandBuildingType @ 00409930"
+   ]
+  },
+  {
+   "bt": 90,
+   "code": "BT_UNKNOWN7",
+   "code_main": "BT_UNKNOWN7",
+   "code_other": "BT_UNKNOWN11",
+   "command": null,
+   "at_guild": false,
+   "from_commands": [],
+   "help_section": null,
+   "shown_as_part_of": null,
+   "help_title": null,
+   "help_source": "DAT_BuildingHelpArray[90] is empty",
+   "hp": 100,
+   "cost": [
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "sprite": [
+    1,
+    7
+   ],
+   "used_by": []
+  },
+  {
+   "bt": 96,
+   "code": "BT_RACKFLOGGING",
+   "code_main": "BT_RACKFLOGGING",
+   "code_other": "BT_UNKNOWN12SHRACK_FLOGGING",
+   "command": "M_MAPPER_RACK_FLOGGING",
+   "at_guild": false,
+   "from_commands": [
+    "M_MAPPER_RACK_FLOGGING"
+   ],
+   "help_section": "st62_bad_things.hlp",
+   "shown_as_part_of": null,
+   "help_title": {
+    "en": "Punishments and other Bad Stuff",
+    "de": "Strafen und andere Schrecken"
+   },
+   "help_source": "DAT_BuildingHelpArray[96] = st62_bad_things.hlp -> help/crusader_help.hlp section st62_bad_things.hlp",
+   "hp": 100,
+   "cost": [
+    0,
+    0,
+    0,
+    0,
+    50
+   ],
+   "sprite": [
+    1,
+    7
+   ],
+   "used_by": [
+    "convertBuildingTypeToCommandBuildingType @ 00409930",
+    "destroyAnyBuildingInCategory @ 004d0280",
+    "isFearFactorBuilding @ 0040a400",
+    "openBuildingStatusMenuForBuildingID @ 00463310",
+    "recomputeAllFearFactors @ 0040b260"
+   ]
+  },
+  {
+   "bt": 102,
+   "code": "BT_BEEHIVE",
+   "code_main": "BT_BEEHIVE",
+   "code_other": "BT_UNKNOWN13SHBEE_HIVE",
+   "command": null,
+   "at_guild": false,
+   "from_commands": [
+    "M_MAPPER_BEE_HIVE"
+   ],
+   "help_section": "st65_good_things.hlp",
+   "shown_as_part_of": null,
+   "help_title": {
+    "en": "Gardens and other Good Stuff",
+    "de": "Gärten und andere Freuden"
+   },
+   "help_source": "DAT_BuildingHelpArray[102] = st65_good_things.hlp -> help/crusader_help.hlp section st65_good_things.hlp",
+   "hp": 100,
+   "cost": [
+    0,
+    0,
+    0,
+    0,
+    30
+   ],
+   "sprite": [
+    1,
+    7
+   ],
+   "used_by": [
+    "isFearFactorBuilding @ 0040a400",
+    "openBuildingStatusMenuForBuildingID @ 00463310",
+    "pickARandomPositiveFearFactorBuilding @ 0040b090"
+   ]
+  },
+  {
+   "bt": 104,
+   "code": "BT_POND",
+   "code_main": "BT_POND",
+   "code_other": "BT_POND",
+   "command": "M_MAPPER_POND4_LARGE2",
+   "at_guild": false,
+   "from_commands": [
+    "M_MAPPER_POND1",
+    "M_MAPPER_POND2_SMALL",
+    "M_MAPPER_POND3_LARGE1",
+    "M_MAPPER_POND4_LARGE2"
+   ],
+   "help_section": "st65_good_things.hlp",
+   "shown_as_part_of": null,
+   "help_title": {
+    "en": "Gardens and other Good Stuff",
+    "de": "Gärten und andere Freuden"
+   },
+   "help_source": "DAT_BuildingHelpArray[104] = st65_good_things.hlp -> help/crusader_help.hlp section st65_good_things.hlp",
+   "hp": 100,
+   "cost": [
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "sprite": [
+    321,
+    6
+   ],
+   "used_by": [
+    "convertBuildingTypeToCommandBuildingType @ 00409930",
+    "destroyAnyBuildingInCategory @ 004d0280",
+    "evaluateBuildingPlacementAtCursor @ 00504a30",
+    "isFearFactorBuilding @ 0040a400",
+    "pickARandomPositiveFearFactorBuilding @ 0040b090",
+    "placeBuilding @ 005162d0",
+    "setupBabyTreeLocationInfo @ 0049c020",
+    "setupBuildingData @ 00420d20"
+   ]
+  },
+  {
+   "bt": 105,
+   "code": "BT_BEARCAVE",
+   "code_main": "BT_BEARCAVE",
+   "code_other": "BT_UNKNOWN14SHBEAR_CAVE",
+   "command": "M_MAPPER_BEAR_CAVE",
+   "at_guild": false,
+   "from_commands": [
+    "M_MAPPER_BEAR_CAVE"
+   ],
+   "help_section": "st105_bear_cave.hlp",
+   "shown_as_part_of": null,
+   "help_title": {
+    "en": "Bear cave",
+    "de": "Bärenhöhle"
+   },
+   "help_source": "DAT_BuildingHelpArray[105] = st105_bear_cave.hlp -> help/crusader_help.hlp section st105_bear_cave.hlp",
+   "hp": 100,
+   "cost": [
+    0,
+    0,
+    0,
+    0,
+    30
+   ],
+   "sprite": [
+    1,
+    7
+   ],
+   "used_by": [
+    "convertBuildingTypeToCommandBuildingType @ 00409930",
+    "openBuildingStatusMenuForBuildingID @ 00463310"
+   ]
+  },
+  {
+   "bt": 108,
+   "code": "BT_UNKNOWN18",
+   "code_main": null,
+   "code_other": "BT_UNKNOWN18",
+   "command": null,
+   "at_guild": false,
+   "from_commands": [],
+   "help_section": null,
+   "shown_as_part_of": null,
+   "help_title": null,
+   "help_source": null,
+   "hp": 100,
+   "cost": [
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "sprite": [
+    1,
+    7
+   ],
+   "used_by": []
+  },
+  {
+   "bt": 109,
+   "code": "BT_UNKNOWN19",
+   "code_main": null,
+   "code_other": "BT_UNKNOWN19",
+   "command": null,
+   "at_guild": false,
+   "from_commands": [],
+   "help_section": null,
+   "shown_as_part_of": null,
+   "help_title": null,
+   "help_source": null,
+   "hp": 100,
+   "cost": [
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "sprite": [
+    1,
+    7
+   ],
+   "used_by": []
+  }
+ ]
+}

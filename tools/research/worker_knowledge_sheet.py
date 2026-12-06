@@ -753,6 +753,57 @@ def recruit_block(rec, bid):
     return out
 
 
+def code_only_html(co):
+    """Building types of the code without a section of their own (code_only_types.json; plan step 4, Daniel 06.12.2026 17:26).
+    Only what code and game files say - no guess what an 'UNKNOWN' type is."""
+    goods = {g["rt"]: g for g in json.load(io.open(os.path.join("data", "research", "shc_wiki", "goods.json"),
+                                                   encoding="utf-8"))["goods"]}
+    rows = []
+    for t in co["types"]:
+        if t.get("at_guild"):
+            cost = "<a href='#engineer_s_guild-building-units'>%s</a>" % ui("see Engineer's guild (with Liga cost)",
+                                                                            "siehe Baumeistergilde (mit Liga-Kosten)")
+        elif t["cost"] and any(t["cost"]):
+            parts = [(n, goods[rt]) for n, rt in zip(t["cost"], COST_RT) if n]
+            cost = ui(", ".join("%d %s" % (n, g["name_en"]) for n, g in parts), ", ".join("%d %s" % (n, g["name_de"]) for n, g in parts))
+        else:
+            cost = "0"
+        if t["shown_as_part_of"]:
+            where = ui("built along with: " + ", ".join(t["shown_as_part_of"]),
+                       "wird mitgebaut bei: " + ", ".join(german().names.get(n, n) for n in t["shown_as_part_of"]))
+        else:
+            where = ""
+        if t["help_title"]:
+            title = ui(t["help_title"]["en"], t["help_title"]["de"]) + src(t["help_source"])
+        elif t.get("help_section"):
+            title = ui("named: %s - not in the help file" % t["help_section"], "genannt: %s - nicht in der Hilfedatei" % t["help_section"])
+        else:
+            title = ui("none in the help table", "keiner in der Hilfe-Tabelle")
+        used = ("<details><summary>%s</summary><code>%s</code></details>" % (
+            ui("%d functions" % len(t["used_by"]), "%d Funktionen" % len(t["used_by"])), "<br>".join(esc(u) for u in t["used_by"]))
+            if t["used_by"] else ui("no name of the type in the export", "kein Name des Typs im Export"))
+        names = "<code>%s = %d</code>" % (esc(t["code_main"] or t["code_other"]), t["bt"])
+        if t["code_main"] and t["code_other"] and t["code_main"] != t["code_other"]:
+            names += "<br>%s <code>%s</code>" % (ui("second type list:", "zweite Typenliste:"), esc(t["code_other"]))
+        if t.get("from_commands"):
+            names += "<br>%s <code>%s</code>" % (ui("made from:", "entsteht aus:"), esc(", ".join(t["from_commands"])))
+        rows.append([names, title, esc(str(t["hp"])), cost, where, used])
+    return "<h3 id='code-only-types'>%s</h3><p>%s</p>%s%s" % (
+        ui("Building types only in the code", "Gebäudetypen nur im Code"),
+        ui("Every building type of the code that has no section of its own on this page. Only what the code and the game files "
+           "say: the game's help section (if its help table names one; several types share the help of another building), health, cost "
+           "(base game), the build-menu commands that turn into the type, the functions that name it. The two type lists of the "
+           "decompiler disagree at several numbers - where they do, both names are shown; at 82 and 83 the first list has them "
+           "swapped (convertBuildingTypeToCommandBuildingType @ 00409930 makes 82 the siege tower).",
+           "Jeder Gebäudetyp des Codes, der auf dieser Seite keinen eigenen Abschnitt hat. Nur, was Code und Spieldateien sagen: der "
+           "Hilfe-Abschnitt des Spiels (wenn seine Hilfe-Tabelle einen nennt; mehrere Typen teilen die Hilfe eines anderen Gebäudes), "
+           "Gesundheit, Kosten (Grundspiel), die Baumenü-Befehle, die zu dem Typ werden, die Funktionen, die ihn nennen. Die beiden "
+           "Typenlisten des Decompilers widersprechen sich bei mehreren Nummern - dort stehen beide Namen; bei 82 und 83 hat die erste "
+           "Liste sie vertauscht (convertBuildingTypeToCommandBuildingType @ 00409930 macht 82 zum Belagerungsturm)."),
+        rtable(["type (code)", "help section title of the game", "health", "cost (base game)", "part of", "named by"], rows),
+        src(co["_about"]))
+
+
 _HELP = {}
 
 
@@ -1528,6 +1579,10 @@ def main(out, stamp):
                 "rat": "",
             }
         )
+    co_path = os.path.join("data", "research", "shc_wiki", "code_only_types.json")
+    if os.path.exists(co_path):
+        points.append({"titel": "2. Building types only in the code", "hint": "code_only_types.json (tools/research/code_only_types.py)",
+                       "html": code_only_html(json.load(io.open(co_path, encoding="utf-8"))), "rat": ""})
     for name, w in st["workers"].items():
         if name in used:
             continue
