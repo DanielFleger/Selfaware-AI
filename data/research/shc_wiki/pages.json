@@ -69,5 +69,17 @@
  "M_MAPPER_STABLES": "2. Stables",
  "M_MAPPER_ENGINEERS_GUILD": "2. Engineer's guild",
  "M_MAPPER_TUNNELERS_GUILD": "2. Tunneler's guild",
- "M_MAPPER_OIL_SMELTER": "2. Oil smelter"
+ "M_MAPPER_OIL_SMELTER": "2. Oil smelter",
+ "M_MAPPER_WALL": "2. Stone Wall",
+ "M_MAPPER_CRENAL": "2. Crenulated Wall",
+ "M_MAPPER_STAIR": "2. Wall Stairs",
+ "M_MAPPER_WOODWALL": "2. Low Wall",
+ "M_MAPPER_MOAT": "2. Dig Moat",
+ "M_MAPPER_ANTIMOAT": "2. No moat",
+ "M_MAPPER_BRAZIER": "2. Brazier",
+ "M_MAPPER_HEADS": "2. Heads on Spikes",
+ "M_MAPPER_FLAG_TYPE0": "2. Flag 1",
+ "M_MAPPER_FLAG_TYPE2": "2. Flag 2",
+ "M_MAPPER_FLAG_TYPE3": "2. Flag 3",
+ "M_MAPPER_FLAG_TYPE1": "2. Flag 4"
 }

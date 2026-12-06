@@ -1,0 +1,462 @@
+{
+ "_about": "Castle build-menu buttons that are not buildings: walls, stairs, moat, brazier, heads, flags (Daniel 06.12.2026 16:15: \"deine\nreihenfolge passt sonst loslegen\" - step 1 of the plan sheet SAI_2026-12-06_wiki-plan-gebaeude.html).",
+ "parts": [
+  {
+   "mapper": "M_MAPPER_WALL",
+   "name_en": "Stone Wall",
+   "name_de": "Steinwall",
+   "kind_en": "wall tile",
+   "kind_de": "Mauerfeld",
+   "button": [
+    "icons_placeholders_16.png",
+    "icons_placeholders_17.png"
+   ],
+   "rule": [
+    "A wall is not a building: placeWalls raises each dragged tile (decompiled_walls.c:1485). Its height is its health: every point of damage lowers the tile by 1 until it is ground again, then the tile is gone (processDamageToBuilding, export 00516b80 line 105).",
+    "Eine Mauer ist kein Gebäude: placeWalls hebt jedes gezogene Feld an (decompiled_walls.c:1485). Ihre Höhe ist ihre Gesundheit: jeder Schadenspunkt senkt das Feld um 1, bis es wieder Boden ist, dann ist das Feld weg (processDamageToBuilding, export 00516b80 line 105).",
+    "Neighbours count: every tile with the wall bit 0x100 (all wall kinds) or the building bit 0x10000000 in the four straight directions (export 00516b80 line 69). Fewer than 2 such neighbours: damage + damage/2 (whole numbers, 1 stays 1); more than 2: damage/2 (1 becomes 0) (export 00516b80 line 70) - thick walls hold longer.",
+    "Als Nachbar zählt jedes Feld mit dem Mauer-Bit 0x100 (alle Mauerarten) oder dem Gebäude-Bit 0x10000000 in den vier geraden Richtungen (export 00516b80 line 69). Weniger als 2 solche Nachbarn: Schaden + Schaden/2 (ganze Zahlen, 1 bleibt 1); mehr als 2: Schaden/2 (aus 1 wird 0) (export 00516b80 line 70) - dicke Mauern halten länger.",
+    "After that factor: as long as a tile has taken no damage yet and stands more than 60 above the ground, every hit takes 20 off its top - also a hit whose damage the factor made 0; not on low wall tiles (bit 0x10000) (export 00516b80 line 84).",
+    "Nach diesem Faktor: solange ein Feld noch keinen Schaden genommen hat und mehr als 60 über dem Boden steht, nimmt jeder Treffer 20 von seiner Krone - auch ein Treffer, dessen Schaden der Faktor zu 0 gemacht hat; nicht auf Feldern des niedrigen Walls (Bit 0x10000) (export 00516b80 line 84).",
+    "Stone = (2 x tiles of stone wall, crenels and stairs + 1 x tiles of low wall + rest of the last drag) / 4; the rest is kept for the next drag (processWallBuildingLoss, decompiled_walls2.c:119). One drag places at most 2 x stone tiles (one less while a rest is open), never more than 250 (decompiled_walls2.c:170); with 0 stone the button only plays the 'missing stone' sound (export 00444410 line 82). In the editor and with 'all buildings free' nothing is paid and a drag places up to 100 tiles (decompiled_walls2.c:175). In the 'Siege That' Builder mode every stone-wall tile costs 1 stone of the start stone and low wall is free (decompiled_walls2.c:110).",
+    "Stein = (2 x Felder Steinwall, Zinnen und Stufen + 1 x Felder niedriger Wall + Rest des letzten Ziehens) / 4; der Rest bleibt für das nächste Ziehen (processWallBuildingLoss, decompiled_walls2.c:119). Ein Ziehen setzt höchstens 2 x Stein Felder (eines weniger, solange ein Rest offen ist), nie mehr als 250 (decompiled_walls2.c:170); bei 0 Stein spielt der Knopf nur den Ton 'Stein fehlt' (export 00444410 line 82). Im Editor und bei 'alle Gebäude frei' kostet es nichts und ein Ziehen setzt bis zu 100 Felder (decompiled_walls2.c:175). Im \"Sturmfrei\"-Modus kostet jedes Steinwall-Feld 1 Stein vom Startstein, niedriger Wall ist frei (decompiled_walls2.c:110).",
+    "Placing: the whole dragged line is refused as soon as one tile fails (see 'Building entrances', validateWallBuildPath). A tile fails among others when an enemy is within 5 tiles (export 004f94a0 line 22) or when a wall already stands there with less than 12 damage (export 004f94a0 line 18) - Team-Liga: from 1 damage on, patch at 0x004f94da in the running game (code_abgleich.json, lauf_s_20261103).",
+    "Setzen: die ganze gezogene Linie wird abgelehnt, sobald ein Feld nicht passt (siehe 'Gebäude-Eingänge', validateWallBuildPath). Ein Feld passt unter anderem nicht, wenn ein Gegner näher als 5 Felder ist (export 004f94a0 line 22) oder dort schon eine Mauer mit weniger als 12 Schaden steht (export 004f94a0 line 18) - Team-Liga: schon ab 1 Schaden, Änderung an 0x004f94da im laufenden Spiel (code_abgleich.json, lauf_s_20261103)."
+   ],
+   "rows": [
+    {
+     "what_en": "height added",
+     "what_de": "Höhe dazu",
+     "en": "+90 (= health)",
+     "de": "+90 (= Gesundheit)",
+     "src": "decompiled_walls.c:1485"
+    },
+    {
+     "what_en": "cost",
+     "what_de": "Kosten",
+     "en": "1 stone per 2 tiles",
+     "de": "1 Stein je 2 Felder",
+     "src": "decompiled_walls2.c:119"
+    },
+    {
+     "what_en": "tile with bit 0x8",
+     "what_de": "Feld mit Bit 0x8",
+     "en": "the bit is cleared and the tile gets +4 more; what bit 0x8 means here: open",
+     "de": "das Bit wird gelöscht und das Feld bekommt +4 dazu; was Bit 0x8 hier bedeutet: offen",
+     "src": "decompiled_walls.c:1499"
+    }
+   ]
+  },
+  {
+   "mapper": "M_MAPPER_CRENAL",
+   "name_en": "Crenulated Wall",
+   "name_de": "Zinnenwall",
+   "kind_en": "wall tile",
+   "kind_de": "Mauerfeld",
+   "button": [
+    "icons_placeholders_12.png",
+    "icons_placeholders_13.png"
+   ],
+   "rule": [
+    "A wall is not a building: placeWalls raises each dragged tile (decompiled_walls.c:1485). Its height is its health: every point of damage lowers the tile by 1 until it is ground again, then the tile is gone (processDamageToBuilding, export 00516b80 line 105).",
+    "Eine Mauer ist kein Gebäude: placeWalls hebt jedes gezogene Feld an (decompiled_walls.c:1485). Ihre Höhe ist ihre Gesundheit: jeder Schadenspunkt senkt das Feld um 1, bis es wieder Boden ist, dann ist das Feld weg (processDamageToBuilding, export 00516b80 line 105).",
+    "Neighbours count: every tile with the wall bit 0x100 (all wall kinds) or the building bit 0x10000000 in the four straight directions (export 00516b80 line 69). Fewer than 2 such neighbours: damage + damage/2 (whole numbers, 1 stays 1); more than 2: damage/2 (1 becomes 0) (export 00516b80 line 70) - thick walls hold longer.",
+    "Als Nachbar zählt jedes Feld mit dem Mauer-Bit 0x100 (alle Mauerarten) oder dem Gebäude-Bit 0x10000000 in den vier geraden Richtungen (export 00516b80 line 69). Weniger als 2 solche Nachbarn: Schaden + Schaden/2 (ganze Zahlen, 1 bleibt 1); mehr als 2: Schaden/2 (aus 1 wird 0) (export 00516b80 line 70) - dicke Mauern halten länger.",
+    "After that factor: as long as a tile has taken no damage yet and stands more than 60 above the ground, every hit takes 20 off its top - also a hit whose damage the factor made 0; not on low wall tiles (bit 0x10000) (export 00516b80 line 84).",
+    "Nach diesem Faktor: solange ein Feld noch keinen Schaden genommen hat und mehr als 60 über dem Boden steht, nimmt jeder Treffer 20 von seiner Krone - auch ein Treffer, dessen Schaden der Faktor zu 0 gemacht hat; nicht auf Feldern des niedrigen Walls (Bit 0x10000) (export 00516b80 line 84).",
+    "Stone = (2 x tiles of stone wall, crenels and stairs + 1 x tiles of low wall + rest of the last drag) / 4; the rest is kept for the next drag (processWallBuildingLoss, decompiled_walls2.c:119). One drag places at most 2 x stone tiles (one less while a rest is open), never more than 250 (decompiled_walls2.c:170); with 0 stone the button only plays the 'missing stone' sound (export 00444410 line 82). In the editor and with 'all buildings free' nothing is paid and a drag places up to 100 tiles (decompiled_walls2.c:175). In the 'Siege That' Builder mode every stone-wall tile costs 1 stone of the start stone and low wall is free (decompiled_walls2.c:110).",
+    "Stein = (2 x Felder Steinwall, Zinnen und Stufen + 1 x Felder niedriger Wall + Rest des letzten Ziehens) / 4; der Rest bleibt für das nächste Ziehen (processWallBuildingLoss, decompiled_walls2.c:119). Ein Ziehen setzt höchstens 2 x Stein Felder (eines weniger, solange ein Rest offen ist), nie mehr als 250 (decompiled_walls2.c:170); bei 0 Stein spielt der Knopf nur den Ton 'Stein fehlt' (export 00444410 line 82). Im Editor und bei 'alle Gebäude frei' kostet es nichts und ein Ziehen setzt bis zu 100 Felder (decompiled_walls2.c:175). Im \"Sturmfrei\"-Modus kostet jedes Steinwall-Feld 1 Stein vom Startstein, niedriger Wall ist frei (decompiled_walls2.c:110).",
+    "Placing: the whole dragged line is refused as soon as one tile fails (see 'Building entrances', validateWallBuildPath). A tile fails among others when an enemy is within 5 tiles (export 004f94a0 line 22) or when a wall already stands there with less than 12 damage (export 004f94a0 line 18) - Team-Liga: from 1 damage on, patch at 0x004f94da in the running game (code_abgleich.json, lauf_s_20261103).",
+    "Setzen: die ganze gezogene Linie wird abgelehnt, sobald ein Feld nicht passt (siehe 'Gebäude-Eingänge', validateWallBuildPath). Ein Feld passt unter anderem nicht, wenn ein Gegner näher als 5 Felder ist (export 004f94a0 line 22) oder dort schon eine Mauer mit weniger als 12 Schaden steht (export 004f94a0 line 18) - Team-Liga: schon ab 1 Schaden, Änderung an 0x004f94da im laufenden Spiel (code_abgleich.json, lauf_s_20261103)."
+   ],
+   "rows": [
+    {
+     "what_en": "height added",
+     "what_de": "Höhe dazu",
+     "en": "+98; +68 when its wall neighbours are only low wall - then it also gets the low-wall bit 0x10000",
+     "de": "+98; +68, wenn seine Mauer-Nachbarn nur niedriger Wall sind - dann bekommt sie auch das Bit 0x10000 des niedrigen Walls",
+     "src": "decompiled_walls.c:1536, decompiled_walls.c:1539, decompiled_walls.c:1522 (hasOnlyTowerNeighborsNoWalls)"
+    },
+    {
+     "what_en": "cost",
+     "what_de": "Kosten",
+     "en": "like stone wall: 1 stone per 2 tiles",
+     "de": "wie Steinwall: 1 Stein je 2 Felder",
+     "src": "decompiled_walls2.c:119"
+    },
+    {
+     "what_en": "merlons",
+     "what_de": "Zinnenklötze",
+     "en": "a checkerboard: the merlon bit 0x400000 goes on every tile where x + y is odd - on a diagonal line therefore on all tiles or on none",
+     "de": "ein Schachbrett: das Klotz-Bit 0x400000 kommt auf jedes Feld, auf dem x + y ungerade ist - auf einer schrägen Linie darum auf alle Felder oder auf keines",
+     "src": "decompiled_walls.c:1544"
+    },
+    {
+     "what_en": "unit on the tile",
+     "what_de": "Einheit auf dem Feld",
+     "en": "a unit standing on a tile that is not wall yet is removed when the crenel is set",
+     "de": "eine Einheit auf einem Feld, das noch keine Mauer ist, wird beim Setzen der Zinne entfernt",
+     "src": "export 004f94a0 line 32"
+    }
+   ]
+  },
+  {
+   "mapper": "M_MAPPER_STAIR",
+   "name_en": "Wall Stairs",
+   "name_de": "Wallstufen",
+   "kind_en": "wall tile",
+   "kind_de": "Mauerfeld",
+   "button": [
+    "icons_placeholders_18.png",
+    "icons_placeholders_19.png"
+   ],
+   "rule": [
+    "A wall is not a building: placeWalls raises each dragged tile (decompiled_walls.c:1485). Its height is its health: every point of damage lowers the tile by 1 until it is ground again, then the tile is gone (processDamageToBuilding, export 00516b80 line 105).",
+    "Eine Mauer ist kein Gebäude: placeWalls hebt jedes gezogene Feld an (decompiled_walls.c:1485). Ihre Höhe ist ihre Gesundheit: jeder Schadenspunkt senkt das Feld um 1, bis es wieder Boden ist, dann ist das Feld weg (processDamageToBuilding, export 00516b80 line 105).",
+    "Neighbours count: every tile with the wall bit 0x100 (all wall kinds) or the building bit 0x10000000 in the four straight directions (export 00516b80 line 69). Fewer than 2 such neighbours: damage + damage/2 (whole numbers, 1 stays 1); more than 2: damage/2 (1 becomes 0) (export 00516b80 line 70) - thick walls hold longer.",
+    "Als Nachbar zählt jedes Feld mit dem Mauer-Bit 0x100 (alle Mauerarten) oder dem Gebäude-Bit 0x10000000 in den vier geraden Richtungen (export 00516b80 line 69). Weniger als 2 solche Nachbarn: Schaden + Schaden/2 (ganze Zahlen, 1 bleibt 1); mehr als 2: Schaden/2 (aus 1 wird 0) (export 00516b80 line 70) - dicke Mauern halten länger.",
+    "After that factor: as long as a tile has taken no damage yet and stands more than 60 above the ground, every hit takes 20 off its top - also a hit whose damage the factor made 0; not on low wall tiles (bit 0x10000) (export 00516b80 line 84).",
+    "Nach diesem Faktor: solange ein Feld noch keinen Schaden genommen hat und mehr als 60 über dem Boden steht, nimmt jeder Treffer 20 von seiner Krone - auch ein Treffer, dessen Schaden der Faktor zu 0 gemacht hat; nicht auf Feldern des niedrigen Walls (Bit 0x10000) (export 00516b80 line 84).",
+    "Stone = (2 x tiles of stone wall, crenels and stairs + 1 x tiles of low wall + rest of the last drag) / 4; the rest is kept for the next drag (processWallBuildingLoss, decompiled_walls2.c:119). One drag places at most 2 x stone tiles (one less while a rest is open), never more than 250 (decompiled_walls2.c:170); with 0 stone the button only plays the 'missing stone' sound (export 00444410 line 82). In the editor and with 'all buildings free' nothing is paid and a drag places up to 100 tiles (decompiled_walls2.c:175). In the 'Siege That' Builder mode every stone-wall tile costs 1 stone of the start stone and low wall is free (decompiled_walls2.c:110).",
+    "Stein = (2 x Felder Steinwall, Zinnen und Stufen + 1 x Felder niedriger Wall + Rest des letzten Ziehens) / 4; der Rest bleibt für das nächste Ziehen (processWallBuildingLoss, decompiled_walls2.c:119). Ein Ziehen setzt höchstens 2 x Stein Felder (eines weniger, solange ein Rest offen ist), nie mehr als 250 (decompiled_walls2.c:170); bei 0 Stein spielt der Knopf nur den Ton 'Stein fehlt' (export 00444410 line 82). Im Editor und bei 'alle Gebäude frei' kostet es nichts und ein Ziehen setzt bis zu 100 Felder (decompiled_walls2.c:175). Im \"Sturmfrei\"-Modus kostet jedes Steinwall-Feld 1 Stein vom Startstein, niedriger Wall ist frei (decompiled_walls2.c:110).",
+    "Placing: the whole dragged line is refused as soon as one tile fails (see 'Building entrances', validateWallBuildPath). A tile fails among others when an enemy is within 5 tiles (export 004f94a0 line 22) or when a wall already stands there with less than 12 damage (export 004f94a0 line 18) - Team-Liga: from 1 damage on, patch at 0x004f94da in the running game (code_abgleich.json, lauf_s_20261103).",
+    "Setzen: die ganze gezogene Linie wird abgelehnt, sobald ein Feld nicht passt (siehe 'Gebäude-Eingänge', validateWallBuildPath). Ein Feld passt unter anderem nicht, wenn ein Gegner näher als 5 Felder ist (export 004f94a0 line 22) oder dort schon eine Mauer mit weniger als 12 Schaden steht (export 004f94a0 line 18) - Team-Liga: schon ab 1 Schaden, Änderung an 0x004f94da im laufenden Spiel (code_abgleich.json, lauf_s_20261103)."
+   ],
+   "rows": [
+    {
+     "what_en": "start",
+     "what_de": "Anfang",
+     "en": "the highest neighbouring wall tile - never a crenel (bit 0x200); absolute height, ground included",
+     "de": "das höchste angrenzende Mauerfeld - nie eine Zinne (Bit 0x200); absolute Höhe samt Boden",
+     "src": "getMaxWallHeightInBrushArea, export 00502950 line 21"
+    },
+    {
+     "what_en": "steps",
+     "what_de": "Stufen",
+     "en": "each step 16 lower than the one before; the stairs stop once the running height is below 24",
+     "de": "jede Stufe 16 tiefer als die davor; die Treppe endet, sobald die laufende Höhe unter 24 fällt",
+     "src": "decompiled_walls.c:1554, decompiled_walls.c:1458"
+    },
+    {
+     "what_en": "cost",
+     "what_de": "Kosten",
+     "en": "like stone wall: 1 stone per 2 tiles",
+     "de": "wie Steinwall: 1 Stein je 2 Felder",
+     "src": "decompiled_walls2.c:119"
+    }
+   ]
+  },
+  {
+   "mapper": "M_MAPPER_WOODWALL",
+   "name_en": "Low Wall",
+   "name_de": "Niedriger Wall",
+   "kind_en": "wall tile",
+   "kind_de": "Mauerfeld",
+   "button": [
+    "icons_placeholders_14.png",
+    "icons_placeholders_15.png"
+   ],
+   "rule": [
+    "A wall is not a building: placeWalls raises each dragged tile (decompiled_walls.c:1485). Its height is its health: every point of damage lowers the tile by 1 until it is ground again, then the tile is gone (processDamageToBuilding, export 00516b80 line 105).",
+    "Eine Mauer ist kein Gebäude: placeWalls hebt jedes gezogene Feld an (decompiled_walls.c:1485). Ihre Höhe ist ihre Gesundheit: jeder Schadenspunkt senkt das Feld um 1, bis es wieder Boden ist, dann ist das Feld weg (processDamageToBuilding, export 00516b80 line 105).",
+    "Neighbours count: every tile with the wall bit 0x100 (all wall kinds) or the building bit 0x10000000 in the four straight directions (export 00516b80 line 69). Fewer than 2 such neighbours: damage + damage/2 (whole numbers, 1 stays 1); more than 2: damage/2 (1 becomes 0) (export 00516b80 line 70) - thick walls hold longer.",
+    "Als Nachbar zählt jedes Feld mit dem Mauer-Bit 0x100 (alle Mauerarten) oder dem Gebäude-Bit 0x10000000 in den vier geraden Richtungen (export 00516b80 line 69). Weniger als 2 solche Nachbarn: Schaden + Schaden/2 (ganze Zahlen, 1 bleibt 1); mehr als 2: Schaden/2 (aus 1 wird 0) (export 00516b80 line 70) - dicke Mauern halten länger.",
+    "After that factor: as long as a tile has taken no damage yet and stands more than 60 above the ground, every hit takes 20 off its top - also a hit whose damage the factor made 0; not on low wall tiles (bit 0x10000) (export 00516b80 line 84).",
+    "Nach diesem Faktor: solange ein Feld noch keinen Schaden genommen hat und mehr als 60 über dem Boden steht, nimmt jeder Treffer 20 von seiner Krone - auch ein Treffer, dessen Schaden der Faktor zu 0 gemacht hat; nicht auf Feldern des niedrigen Walls (Bit 0x10000) (export 00516b80 line 84).",
+    "Stone = (2 x tiles of stone wall, crenels and stairs + 1 x tiles of low wall + rest of the last drag) / 4; the rest is kept for the next drag (processWallBuildingLoss, decompiled_walls2.c:119). One drag places at most 2 x stone tiles (one less while a rest is open), never more than 250 (decompiled_walls2.c:170); with 0 stone the button only plays the 'missing stone' sound (export 00444410 line 82). In the editor and with 'all buildings free' nothing is paid and a drag places up to 100 tiles (decompiled_walls2.c:175). In the 'Siege That' Builder mode every stone-wall tile costs 1 stone of the start stone and low wall is free (decompiled_walls2.c:110).",
+    "Stein = (2 x Felder Steinwall, Zinnen und Stufen + 1 x Felder niedriger Wall + Rest des letzten Ziehens) / 4; der Rest bleibt für das nächste Ziehen (processWallBuildingLoss, decompiled_walls2.c:119). Ein Ziehen setzt höchstens 2 x Stein Felder (eines weniger, solange ein Rest offen ist), nie mehr als 250 (decompiled_walls2.c:170); bei 0 Stein spielt der Knopf nur den Ton 'Stein fehlt' (export 00444410 line 82). Im Editor und bei 'alle Gebäude frei' kostet es nichts und ein Ziehen setzt bis zu 100 Felder (decompiled_walls2.c:175). Im \"Sturmfrei\"-Modus kostet jedes Steinwall-Feld 1 Stein vom Startstein, niedriger Wall ist frei (decompiled_walls2.c:110).",
+    "Placing: the whole dragged line is refused as soon as one tile fails (see 'Building entrances', validateWallBuildPath). A tile fails among others when an enemy is within 5 tiles (export 004f94a0 line 22) or when a wall already stands there with less than 12 damage (export 004f94a0 line 18) - Team-Liga: from 1 damage on, patch at 0x004f94da in the running game (code_abgleich.json, lauf_s_20261103).",
+    "Setzen: die ganze gezogene Linie wird abgelehnt, sobald ein Feld nicht passt (siehe 'Gebäude-Eingänge', validateWallBuildPath). Ein Feld passt unter anderem nicht, wenn ein Gegner näher als 5 Felder ist (export 004f94a0 line 22) oder dort schon eine Mauer mit weniger als 12 Schaden steht (export 004f94a0 line 18) - Team-Liga: schon ab 1 Schaden, Änderung an 0x004f94da im laufenden Spiel (code_abgleich.json, lauf_s_20261103)."
+   ],
+   "rows": [
+    {
+     "what_en": "height added",
+     "what_de": "Höhe dazu",
+     "en": "+60 (= health)",
+     "de": "+60 (= Gesundheit)",
+     "src": "decompiled_walls.c:1529"
+    },
+    {
+     "what_en": "cost",
+     "what_de": "Kosten",
+     "en": "1 stone per 4 tiles",
+     "de": "1 Stein je 4 Felder",
+     "src": "decompiled_walls2.c:119"
+    },
+    {
+     "what_en": "code label",
+     "what_de": "Code-Name",
+     "en": "M_MAPPER_WOODWALL - the label comes from the decompiler; the game calls the button 'Low Wall', AI castle plans map AIVBT_LOW_WALL to it",
+     "de": "M_MAPPER_WOODWALL - der Name stammt aus dem Decompiler; das Spiel nennt den Knopf 'Niedriger Wall', KI-Burgpläne setzen AIVBT_LOW_WALL darauf",
+     "src": "convertAIVBuildingTypeToCommandBuildingType @ 004ecfe0"
+    },
+    {
+     "what_en": "tile with bit 0x8",
+     "what_de": "Feld mit Bit 0x8",
+     "en": "the bit is cleared and the tile gets +4 more; what bit 0x8 means here: open",
+     "de": "das Bit wird gelöscht und das Feld bekommt +4 dazu; was Bit 0x8 hier bedeutet: offen",
+     "src": "decompiled_walls.c:1499"
+    }
+   ]
+  },
+  {
+   "mapper": "M_MAPPER_MOAT",
+   "name_en": "Dig Moat",
+   "name_de": "Burggraben ausheben",
+   "kind_en": "ground marking",
+   "kind_de": "Bodenmarkierung",
+   "button": [
+    "icons_placeholders_160.png",
+    "icons_placeholders_161.png"
+   ],
+   "rule": null,
+   "rows": [
+    {
+     "what_en": "brush",
+     "what_de": "Pinsel",
+     "en": "9 tiles per click",
+     "de": "9 Felder je Klick",
+     "src": "setTerrain, export 00512940 line 46"
+    },
+    {
+     "what_en": "where",
+     "what_de": "wo",
+     "en": "at least one of the 9 tiles must be free (no tree, building, wall, river, ford, marsh, sea, rock) and not marked or dug yet; no enemy within 15 tiles (30 in single player); in multiplayer no opponent building within castle range + 5; not near the signpost",
+     "de": "mindestens eines der 9 Felder muss frei sein (kein Baum, Gebäude, Mauer, Fluss, Furt, Sumpf, Meer, Fels) und noch nicht markiert oder gegraben; kein Gegner näher als 15 Felder (30 im Einzelspiel); im Mehrspieler kein gegnerisches Gebäude in Burgreichweite + 5; nicht nah am Wegweiser",
+     "src": "isValidCastleSiteLocation, export 005024f0 line 28, export 005024f0 line 54, export 005024f0 line 71; decompiled_walls.c:749"
+    },
+    {
+     "what_en": "limit",
+     "what_de": "Grenze",
+     "en": "refused when the game's shared moat table has fewer than 15 free entries (getUnownedMoatCount)",
+     "de": "abgelehnt, wenn die gemeinsame Graben-Tabelle des Spiels weniger als 15 freie Einträge hat (getUnownedMoatCount)",
+     "src": "decompiled_walls.c:730"
+    },
+    {
+     "what_en": "cost",
+     "what_de": "Kosten",
+     "en": "free; only in the 'Siege That' Builder mode gold per tile from the scenario budget",
+     "de": "kostenlos; nur im \"Sturmfrei\"-Modus Gold je Feld aus dem Szenario-Budget",
+     "src": "hasEnoughGoldForMoat @ 0040cac0"
+    },
+    {
+     "what_en": "digging",
+     "what_de": "Ausheben",
+     "en": "marks the tiles; who digs and how fast: not read yet",
+     "de": "markiert die Felder; wer gräbt und wie schnell: noch nicht gelesen",
+     "src": "-"
+    }
+   ]
+  },
+  {
+   "mapper": "M_MAPPER_ANTIMOAT",
+   "name_en": "No moat",
+   "name_de": "Kein Burggraben",
+   "kind_en": "ground marking",
+   "kind_de": "Bodenmarkierung",
+   "button": [
+    "icons_placeholders_162.png",
+    "icons_placeholders_163.png"
+   ],
+   "rule": null,
+   "rows": [
+    {
+     "what_en": "what",
+     "what_de": "was",
+     "en": "removes the moat marking (bit 0x4000) from tiles that are not dug yet (lower than 13); a dug moat stays as it is",
+     "de": "nimmt die Graben-Markierung (Bit 0x4000) von Feldern, die noch nicht gegraben sind (niedriger als 13); ein gegrabener Graben bleibt, wie er ist",
+     "src": "setTerrain, export 00512940 line 285, export 00512940 line 292"
+    }
+   ]
+  },
+  {
+   "mapper": "M_MAPPER_BRAZIER",
+   "name_en": "Brazier",
+   "name_de": "Kohlenpfanne",
+   "kind_en": "object (not a building)",
+   "kind_de": "Objekt (kein Gebäude)",
+   "button": [
+    "icons_placeholders_170.png",
+    "icons_placeholders_171.png"
+   ],
+   "rule": null,
+   "rows": [
+    {
+     "what_en": "where",
+     "what_de": "wo",
+     "en": "only on an own raised tile: getHeightAtTileIncludingOwnersBuildings must not be 0 (keep and towers: inner tiles only, Wissensregister S54); crenels: the code allows tiles without merlon bit 0x400000, Daniel says no crenels (S54) - open contradiction",
+     "de": "nur auf einem eigenen erhöhten Feld: getHeightAtTileIncludingOwnersBuildings darf nicht 0 sein (Bergfried und Türme nur innere Felder, Wissensregister S54); Zinnen: der Code erlaubt Felder ohne Klotz-Bit 0x400000, Daniel sagt keine Zinnen (S54) - offener Widerspruch",
+     "src": "decompiled_walls.c:405"
+    },
+    {
+     "what_en": "cost",
+     "what_de": "Kosten",
+     "en": "free; only in the 'Siege That' Builder mode gold (getBuildingCost)",
+     "de": "kostenlos; nur im \"Sturmfrei\"-Modus Gold (getBuildingCost)",
+     "src": "decompiled_walls.c:1195"
+    },
+    {
+     "what_en": "effect",
+     "what_de": "Wirkung",
+     "en": "not read on this page yet",
+     "de": "auf dieser Seite noch nicht gelesen",
+     "src": "-"
+    }
+   ]
+  },
+  {
+   "mapper": "M_MAPPER_HEADS",
+   "name_en": "Heads on Spikes",
+   "name_de": "Aufgespießte Köpfe",
+   "kind_en": "object (not a building)",
+   "kind_de": "Objekt (kein Gebäude)",
+   "button": [
+    "icons_placeholders_214.png",
+    "icons_placeholders_215.png"
+   ],
+   "rule": null,
+   "rows": [
+    {
+     "what_en": "look",
+     "what_de": "Aussehen",
+     "en": "one of 7 pictures, chosen at random for the next one",
+     "de": "eines von 7 Bildern, zufällig für das nächste gewählt",
+     "src": "decompiled_walls.c:386"
+    },
+    {
+     "what_en": "where",
+     "what_de": "wo",
+     "en": "any tile with a height >= 0 that has no 0x1000 display flag",
+     "de": "jedes Feld mit Höhe >= 0 ohne Anzeige-Kennzeichen 0x1000",
+     "src": "decompiled_walls.c:358"
+    },
+    {
+     "what_en": "cost",
+     "what_de": "Kosten",
+     "en": "free",
+     "de": "kostenlos",
+     "src": "CommandSpawnEntity @ 004845b0"
+    },
+    {
+     "what_en": "effect",
+     "what_de": "Wirkung",
+     "en": "not read yet (fear factor?)",
+     "de": "noch nicht gelesen (Angstfaktor?)",
+     "src": "-"
+    }
+   ]
+  },
+  {
+   "mapper": "M_MAPPER_FLAG_TYPE0",
+   "name_en": "Flag 1",
+   "name_de": "Flagge 1",
+   "kind_en": "object (not a building)",
+   "kind_de": "Objekt (kein Gebäude)",
+   "button": [
+    "icons_placeholders_72.png",
+    "icons_placeholders_73.png"
+   ],
+   "rule": null,
+   "rows": [
+    {
+     "what_en": "look",
+     "what_de": "Aussehen",
+     "en": "flag animation, small flag sound; the preview while placing starts at picture 9",
+     "de": "Flaggen-Animation, Ton kleine Flagge; die Vorschau beim Setzen beginnt mit Bild 9",
+     "src": "decompiled_walls.c:1057"
+    },
+    {
+     "what_en": "cost",
+     "what_de": "Kosten",
+     "en": "free, decoration",
+     "de": "kostenlos, Schmuck",
+     "src": "CommandSpawnEntity @ 004845b0"
+    }
+   ]
+  },
+  {
+   "mapper": "M_MAPPER_FLAG_TYPE2",
+   "name_en": "Flag 2",
+   "name_de": "Flagge 2",
+   "kind_en": "object (not a building)",
+   "kind_de": "Objekt (kein Gebäude)",
+   "button": [
+    "icons_placeholders_68.png",
+    "icons_placeholders_69.png"
+   ],
+   "rule": null,
+   "rows": [
+    {
+     "what_en": "look",
+     "what_de": "Aussehen",
+     "en": "flag animation, small flag sound; the preview while placing starts at picture 73",
+     "de": "Flaggen-Animation, Ton kleine Flagge; die Vorschau beim Setzen beginnt mit Bild 73",
+     "src": "decompiled_walls.c:1067"
+    },
+    {
+     "what_en": "cost",
+     "what_de": "Kosten",
+     "en": "free, decoration",
+     "de": "kostenlos, Schmuck",
+     "src": "CommandSpawnEntity @ 004845b0"
+    }
+   ]
+  },
+  {
+   "mapper": "M_MAPPER_FLAG_TYPE3",
+   "name_en": "Flag 3",
+   "name_de": "Flagge 3",
+   "kind_en": "object (not a building)",
+   "kind_de": "Objekt (kein Gebäude)",
+   "button": [
+    "icons_placeholders_70.png",
+    "icons_placeholders_71.png"
+   ],
+   "rule": null,
+   "rows": [
+    {
+     "what_en": "look",
+     "what_de": "Aussehen",
+     "en": "crusader flag animation, small flag sound; the preview while placing starts at picture 1",
+     "de": "Kreuzfahrer-Flagge, Ton kleine Flagge; die Vorschau beim Setzen beginnt mit Bild 1",
+     "src": "decompiled_walls.c:1072"
+    },
+    {
+     "what_en": "cost",
+     "what_de": "Kosten",
+     "en": "free, decoration",
+     "de": "kostenlos, Schmuck",
+     "src": "CommandSpawnEntity @ 004845b0"
+    }
+   ]
+  },
+  {
+   "mapper": "M_MAPPER_FLAG_TYPE1",
+   "name_en": "Flag 4",
+   "name_de": "Flagge 4",
+   "kind_en": "object (not a building)",
+   "kind_de": "Objekt (kein Gebäude)",
+   "button": [
+    "icons_placeholders_66.png",
+    "icons_placeholders_67.png"
+   ],
+   "rule": null,
+   "rows": [
+    {
+     "what_en": "look",
+     "what_de": "Aussehen",
+     "en": "flag animation, large flag sound; the preview while placing starts at picture 41",
+     "de": "Flaggen-Animation, Ton große Flagge; die Vorschau beim Setzen beginnt mit Bild 41",
+     "src": "decompiled_walls.c:1062"
+    },
+    {
+     "what_en": "cost",
+     "what_de": "Kosten",
+     "en": "free, decoration",
+     "de": "kostenlos, Schmuck",
+     "src": "CommandSpawnEntity @ 004845b0"
+    }
+   ]
+  }
+ ]
+}

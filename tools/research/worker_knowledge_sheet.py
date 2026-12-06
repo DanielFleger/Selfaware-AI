@@ -671,6 +671,24 @@ def entrance_view(rec):
     )
 
 
+def castle_part_html(p, bid):
+    """One castle button that is not a building (wall, stairs, moat, brazier, heads, flag) from castle_parts.json
+    (tools/research/castle_parts.py, Daniel 06.12.2026 16:15: plan step 1)."""
+    figs = ""
+    if p["button"]:
+        figs = (
+            "<figure><img src='%s/%s' alt='menu button'> <img src='%s/%s' alt='menu button hover'><figcaption>%s</figcaption></figure>"
+            % (UI, esc(p["button"][0]), UI, esc(p["button"][1]), ui("build-menu button, normal and hover"))
+        )
+    rows = [[ui("kind", "Art"), ui(p["kind_en"], p["kind_de"])], [ui("button (code)", "Knopf (Code)"), "<code>%s</code>" % esc(p["mapper"])]]
+    rows += [[ui(r["what_en"], r["what_de"]), ui(r["en"], r["de"]) + src(r["src"])] for r in p["rows"]]
+    rule = ""
+    if p.get("rule"):
+        rule = "".join("<p>%s</p>" % ui(p["rule"][i], p["rule"][i + 1]) for i in range(0, len(p["rule"]), 2))
+    return "<h3 id='%s'>%s</h3><div class='dirs bld'>%s</div>%s%s" % (
+        bid, ui("Castle part: " + p["name_en"], "Burgteil: " + p["name_de"]), figs, rule, rtable(["what", "value"], rows))
+
+
 STORE_OF = {"Stockpile": "Stockpile", "Granary": "Granary", "Armory": "Armory", "Manor house": "keep", "Stone keep": "keep",
             "Stronghold": "keep"}
 
@@ -689,19 +707,24 @@ def storage_block(rec, bid):
         return ui(goods[rt]["name_en"], goods[rt]["name_de"])
 
     if s["mode"] == "per_place":
-        # RT number shown because the code has two 'Pitch' entries (RT 7 and 8) and lists logs and skins as stockpile goods too
-        head, rows = ["good", "RT (code)", "pieces per place"], [[name(g["rt"]), str(g["rt"]), str(g["limit"])] for g in s["goods"]]
+        # RT number and the code's enum name: RT 5 / 8 are RT_PARTIALSTONE / RT_PARTIALPITCH although cr.tex names them
+        # 'Animal skins' / 'Pitch' (checker 06.12.2026)
+        head = ["good", "RT (code)", "pieces per place"]
+        rows = [[name(g["rt"]), "%d <code>%s</code>" % (g["rt"], esc(g["code"])), str(g["limit"])] for g in s["goods"]]
     else:
         head = ["goods", "fits in (all goods together)"]
         rows = [[", ".join(name(g["rt"]) for g in s["goods"]), str(s["total"])]]
     liga = st["liga"]
-    same = all(liga["same_function_bytes"].values()) and liga["limit_table_found_in_liga_exe"] == 1
-    note = ui("Team-Liga: same code bytes and the same table in its exe, no storage key in its balance file - same values.",
-              "Team-Liga: gleiche Code-Bytes und dieselbe Tabelle in ihrer exe, kein Lager-Schlüssel in ihrer Balance-Datei - gleiche "
-              "Werte.") if same else ui("Team-Liga: differs from the base game, see storage.json.",
-                                        "Team-Liga: weicht vom Grundspiel ab, siehe storage.json.")
+    same = all(liga["unchanged_in_running_liga_game"].values()) and liga["limit_table_found_in_liga_exe"] == 1
+    note = ui("Team-Liga: none of the storage functions differs in the running Liga game (code comparison of 03.11.2026), its exe has "
+              "the same limit table, its balance file has no storage key - same values. Only the granary menu draws differently.",
+              "Team-Liga: keine der Lager-Funktionen weicht im laufenden Liga-Spiel ab (Code-Vergleich vom 03.11.2026), ihre exe hat "
+              "dieselbe Grenzen-Tabelle, ihre Balance-Datei keinen Lager-Schlüssel - gleiche Werte. Nur das Kornspeicher-Menü zeichnet "
+              "anders.") if same else ui("Team-Liga: differs from the base game, see storage.json.",
+                                         "Team-Liga: weicht vom Grundspiel ab, siehe storage.json.")
     return "<h4 id='%s-storage'>%s</h4><p>%s</p>%s<p>%s</p>%s" % (
-        bid, ui("What fits in", "Was hineinpasst"), ui(s["rule_en"], s["rule_de"]), rtable(head, rows), note, src(s["source"]))
+        bid, ui("What fits in", "Was hineinpasst"), ui(s["rule_en"], s["rule_de"]), rtable(head, rows), note,
+        src(s["source"] + "; Liga: " + liga["abgleich"]))
 
 
 def entrances():
@@ -1251,6 +1274,19 @@ def main(out, stamp):
                 "hint": "buildings/%s + worker_states_from_code.json" % rec["_file"]
                 + (" + frames_by_state.json (pictures)" if any(n in frames for n in ws) else ""),
                 "html": body,
+                "rat": "",
+            }
+        )
+    # castle buttons that are not buildings (walls, stairs, moat, brazier, heads, flags) - castle_parts.json, 06.12.2026
+    cp_path = os.path.join("data", "research", "shc_wiki", "castle_parts.json")
+    for p in json.load(io.open(cp_path, encoding="utf-8"))["parts"] if os.path.exists(cp_path) else []:
+        title = "2. %s" % p["name_en"]
+        pages[p["mapper"]] = title
+        points.append(
+            {
+                "titel": title,
+                "hint": "castle_parts.json (tools/research/castle_parts.py)",
+                "html": castle_part_html(p, re.sub(r"[^a-z0-9]+", "_", p["name_en"].lower()) + "-part"),
                 "rat": "",
             }
         )

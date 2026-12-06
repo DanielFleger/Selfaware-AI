@@ -83,6 +83,12 @@ class German:
                 gde, gen = self.cr_de(g), en_tex(g)
                 if n < len(gde) and gen[n] != "Menu":
                     names[e["name"]] = gde[n]
+        # castle buttons that are not buildings: their German name was read from the German cr.tex by castle_parts.py
+        # (the same text id route as above, wiki_nav.game_name)
+        cp_path = os.path.join(DATA, "castle_parts.json")
+        if os.path.exists(cp_path):
+            for p in json.load(io.open(cp_path, encoding="utf-8"))["parts"]:
+                names[p["name_en"]] = p["name_de"]
         st_path = os.path.join(DATA, "..", "worker_states", "worker_states_from_code.json")
         if os.path.exists(st_path):
             g88 = self.cr_de(88)

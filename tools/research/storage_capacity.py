@@ -8,10 +8,10 @@ Which store takes which good: DAT_StorageBuildingTypeArray (data_dump.txt) - 10 
   @ 0041bc10 (sum of all goods of the granary, computeResourceSumForBuilding).
 - Armory: all weapons and armour together up to the start value in computeArmoryRemainingCapacity @ 0040c0d0.
 - Keep (gold): getResourceSpace @ 0040c1f0 answers a fixed number for storage type 40 without looking at any building.
-The numbers 250 / 50 / 1000000 are read out of the exported pseudocode, not typed in; the same function bytes are compared
+The numbers 250 / 50 / 1000000 are read out of the exported pseudocode, not typed in; the Team-Liga check uses code_abgleich.json (whole functions in the running game) and the files
 between the base game exe and the Team-Liga exe. The Liga balance file has no storage key (config_schema.json, read 06.12.2026).
 
-Call: python tools/research/storage_capacity.py <export functions dir> <base game exe> <Team-Liga exe>
+Call: python tools/research/storage_capacity.py <export functions dir> <base game exe> <Team-Liga exe> <code_abgleich.json> <types.json>
 Writes data/research/shc_wiki/storage.json.
 """
 
@@ -59,8 +59,19 @@ def file_offset(exe, va):
     raise ValueError(hex(va))
 
 
-def main(funcs, exe_game, exe_liga):
+STORAGE_FUNCS = ("0040be70", "0040c0d0", "0040c060", "0041bc10", "0040c1f0", "00422230", "0040c130", "0040bfa0")
+
+
+def main(funcs, exe_game, exe_liga, abgleich, types_json):
     d = dump()
+    # the code's own names of the resource types (checker 06.12.2026: RT 5 and 8 are RT_PARTIALSTONE / RT_PARTIALPITCH, not goods)
+    tj = io.open(types_json, encoding="utf-8").read()
+    block = tj[tj.index("/_HoldStrong/Game/Resources/ResourceType\\n"):]
+    rt_name = {int(v): k for k, v in re.findall(r"\\t(RT_[A-Z_]+): (\d+)", block[: block.index('"}')])}
+    # the running Team-Liga game against the base-game export, whole functions (lauf_s_20261103/code_abgleich.json)
+    changed = {f["adresse"]: f["funktion"] for f in json.load(io.open(abgleich, encoding="utf-8"))}
+    in_game = {a: (a not in changed) for a in STORAGE_FUNCS}
+    granary_menu = changed.get("0043b3b0")
     limit, where = d["DAT_StorageLimitResourceTypeArray"], d["DAT_StorageBuildingTypeArray"]
     granary = number(code(funcs, "0041bc10"), r"getResourceCountThatCanBeDeposited\(buildingID,resourceType,(0x[0-9a-f]+|\d+)\)")
     armory = number(code(funcs, "0040c0d0"), r"iVar1 = (0x[0-9a-f]+|\d+);")
@@ -79,18 +90,25 @@ def main(funcs, exe_game, exe_liga):
     out = {
         "_about": __doc__.split("\n\n")[0],
         "liga": {
-            "same_function_bytes": same,
+            "unchanged_in_running_liga_game": in_game,
+            "abgleich": "data/research/auge_plan/lauf_s_20261103/code_abgleich.json (running Team-Liga game vs base-game export, whole "
+            "functions); the granary MENU drawing differs there (%s, 200 -> 250 at 0x0043b6e9) - only what the menu shows" % granary_menu,
+            "first_160_bytes_equal_in_files": same,
             "limit_table_found_in_liga_exe": b.count(table_bytes),
             "balance_file": "no storage key in liga_ai.json / config_schema.json (read 06.12.2026)",
         },
         "stores": {
             "Stockpile": {
                 "mode": "per_place",
-                "goods": [{"rt": rt, "limit": limit[rt]} for rt in stores["Stockpile"]],
+                "goods": [{"rt": rt, "code": rt_name.get(rt, "?"), "limit": limit[rt]} for rt in stores["Stockpile"]],
                 "rule_en": "Every stockpile place holds ONE good at a time; a place that already holds a good takes no other good. "
-                "A new piece goes to a place that already holds this good and is not full, else to an empty place.",
+                "A new piece goes to a place that already holds this good and is not full, else to an empty place. RT 5 and RT 8 are "
+                "named RT_PARTIALSTONE and RT_PARTIALPITCH in the code; the game text still calls them 'Animal skins' and 'Pitch' - "
+                "whether a piece of them is ever stored: not read.",
                 "rule_de": "Jeder Lagerplatz hält immer nur EINE Ware; ein Platz, der schon eine Ware hat, nimmt keine andere. Ein "
-                "neues Stück kommt auf einen Platz mit derselben Ware, der noch nicht voll ist, sonst auf einen leeren Platz.",
+                "neues Stück kommt auf einen Platz mit derselben Ware, der noch nicht voll ist, sonst auf einen leeren Platz. RT 5 und RT 8 "
+                "heißen im Code RT_PARTIALSTONE und RT_PARTIALPITCH; der Spieltext nennt sie noch 'Tierhäute' und 'Pech' - ob davon je "
+                "ein Stück gelagert wird: nicht gelesen.",
                 "source": "DAT_StorageLimitResourceTypeArray (data_dump.txt); buildingHasSpaceForResource @ 0040be70; "
                 "computeResourceSumForBuilding @ 0040c130; getBuildingThatCanStoreThisResource @ 00422230",
             },
@@ -127,7 +145,7 @@ def main(funcs, exe_game, exe_liga):
     p = os.path.join(R, "shc_wiki", "storage.json")
     io.open(p + ".tmp", "w", encoding="utf-8").write(json.dumps(out, ensure_ascii=False, indent=1))
     os.replace(p + ".tmp", p)
-    print("granary", granary, "armory", armory, "gold", gold, "liga same", same, "table in liga exe", out["liga"]["limit_table_found_in_liga_exe"])
+    print("granary", granary, "armory", armory, "gold", gold, "unchanged in liga game", in_game, "table in liga exe", out["liga"]["limit_table_found_in_liga_exe"])
     print({k: v["goods"] for k, v in out["stores"].items()})
 
 

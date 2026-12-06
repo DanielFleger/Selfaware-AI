@@ -432,3 +432,22 @@ buildings incl. siege engines with recruit lists/prices from units.json and prop
   not claimed). getWallTilesThatCanBeBuilt: at most 250 tiles per drag. Brazier, heads, flags are entities (CommandSpawnEntity @
   004845b0), free except brazier gold in Siege That; brazier only on a raised own tile; heads random variant of 7. Moat / anti-moat:
   GCT_SET_TERRAIN with brush 2, only on the castle site, not near the signpost, refused when getUnownedMoatCount < 15.
+
+### 06.12.2026 16:31 Daniel: "Ja, weiter" (step 1 castle parts)
+
+- Built: tools/research/castle_parts.py -> castle_parts.json -> 12 sections "Castle part: ..." (stone wall, crenulated wall, wall
+  stairs, low wall, dig moat, no moat, brazier, heads on spikes, flags 1-4), every number pattern-read from decompiled_walls*.c /
+  export with its line; names from cr.tex (wiki_de.game_names reads castle_parts.json). New finding: a wall tile's height is its
+  health (processDamageToBuilding @ 00516b80 lines 69-110). Browser 16:5x: 12 anchors present, button pictures load, German view ok,
+  menu buttons link (pages.json). Pruefer running. Not built: mangonel / ballista (units, later).
+- Step 2 prep (placement rules, isBuildingPlacementAllowedAtTile @ 004f9a60): HeightLimit >= 0 = highest tile allowed, < 0 = lowest
+  (minus value); farms get a placement warning 1-4; MaxHeightDifference = highest tile minus lowest of the footprint; Property_4 =
+  may stand on rock (0x80) - only for AI players (checkBuildingCanBePlacedHere @ 005037b0 lines 71-75 zero it for humans);
+  Property_6 = may stand on marsh (0x20000000); Property_7 = may stand on dug moat (0x40000000); Property_3 / _5 copied but no
+  reader found (grep of the export for TileMapState.buildingPlacementProperty_3/_5). Bit names: crates/samurai-kern/src/bau.rs:21-33.
+- Step 2 prep (demolish refund): the build-menu delete action (MenuItemActionHandler_BuildMenu_DeleteAction @ 004387d0 line 103)
+  sends 50 (0x32) -> ClickDestroyBuilding -> giveBackResourceForDestroyedBuilding @ 00421d70: each cost part x 50 / 100 (rounded
+  down); AI and automatic removals also 50; tower mangonel/ballista 100 (RemoveTowerSiegeEngine). Wall tiles: ClickDestroy gives
+  stone by quarters with a carried rest, halved again when the tile is lower than 61 above ground (ClickDestroy @ 004826c0). Placing:
+  processPlacementResourceLossForBuildingType @ 0041bfd0 - no cost when the player has less wood than a woodcutter hut and no
+  woodcutter (hasLessWoodThanTheCostOfAWoodcuttersHutAndNoWoodcutters, which buildings: not read yet); pitch ditch 1 pitch per 4 tiles.
