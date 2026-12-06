@@ -560,3 +560,16 @@ firethrower 11, catapult 57, treb 68, fbal 39, towerbal 68, mangonel 54; reduce_
   109-117; checked); spread offsets, own-fire rule, embers and Liga constants taken from the checker and marked so. own_words check
   now STOPS the build (SystemExit) and uses stems/regex; it then caught 24x "Gasthaus" (game: Schenke), Lady/Narr (Burgfräulein /
   Barde), Exerzierplätzen - all fixed. Unit 45 is "Wolf" in the game (code: UpdateLion) - use that name in part 3.
+- Stage E parts 2+3 built 19:3x: box id units-dogs in unit_sections.py - Caged War Dogs (UpdateCageDog 0056f9b0: self-release at
+  troop value 25 / Liga 16 or > 5 troops within 16 tiles, attack within 15 of the entrance, walk back; release order spawns 4 new
+  dogs, ReleaseDogs2 00466430), Burning Person / animals do no damage, destroyed buildings do not hurt units on them (read code
+  only), lady / jester visit buildings and never attack, only the Wolf attacks (UpdateLion 0056b0e0, hunger counter, 25 / 50 / 200
+  tiles), table of workers' health and melee damage range. Game names: Hirsch, Hase, Wolf, Bär, Kuh, Hundezwinger; "Rehe" stands in a help
+  text of the game (crusader_help.hlp, not cr.tex), so it is not banned. Next: checker on this box, commit, sheet; then stage F leftovers and G.
+- Checker dogs/animals (C:\Users\danie\Documents\DD-Berichte\SAI\pruefer_2026-12-06_hunde_tiere.md, 4 red / 8 yellow / 5 grey),
+  fixed 19:5x: collapsing towers/gatehouses DO hurt units on them (processDamageToUnitsOnBuilding 004106d0: half of full health,
+  Look out Tower a quarter; checked); who fights is DAT_UNIT_CAN_MELEE (checked in units.json: jester and drunkard 1, Liga meleeEngage
+  false; only woodcutter, hunter, quarry mason, smith, tanner, hunter's dog among workers); table shows only those; dog check
+  timing, count rules, Liga powerLevel (pikeman 20, checked), wolf details taken from the checker and marked. Stage F: units spread
+  over the connected defensive structure (moveToFreeTileNearby 0054c610, findFreeTileOnDefensiveStructure 0049d0e0), no per-tile
+  cap found - added to the "own units on it" row of towers, keeps and gatehouses.

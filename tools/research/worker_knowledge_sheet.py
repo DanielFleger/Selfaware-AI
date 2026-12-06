@@ -943,10 +943,20 @@ def order_rows(b, keep_names):
                "004348d0 line 1231 (assassin exception lines 1275-1280); Team-Liga: 00536780 unchanged, the 33 differences of "
                "004348d0 lie at 0x0043571d-0x0043689c (code_abgleich.json, 03.11.2026)")
     head = ui("own units on it (move order)", "eigene Einheiten darauf (Bewegungsbefehl)")
+    # stage F (06.12.2026): how units spread once they are up - a soldier sharing a tile walks to the nearest free tile, on walls,
+    # towers, gatehouses and keeps only over the connected structure; no cap per tile found
+    spread = ui(" Once up there, a soldier that shares a tile with another unit walks to the nearest empty tile of the same "
+                "connected wall / tower / gatehouse / keep; with no empty tile left they stay stacked - no limit per tile found "
+                "(moveToFreeTileNearby @ 0054c610 lines 12-34, called by 19 soldier update functions; "
+                "findFreeTileOnDefensiveStructure @ 0049d0e0 lines 45-77).",
+                " Oben angekommen geht ein Soldat, der sich ein Feld mit einer anderen Einheit teilt, zum nächsten leeren Feld "
+                "derselben verbundenen Mauer, desselben Turms, Torhauses oder Bergfrieds; ist keins mehr leer, bleiben sie "
+                "gestapelt - eine Grenze je Feld habe ich nicht gefunden (moveToFreeTileNearby @ 0054c610 Zeilen 12-34, aus 19 "
+                "Soldaten-Update-Funktionen; findFreeTileOnDefensiveStructure @ 0049d0e0 Zeilen 45-77).")
     if b["order_places"] is None:
         return [[head, ui(
             "no limit in this check - it asks only the towers, %s and %s" % (keep_names[1], keep_names[2]),
-            "keine Grenze in dieser Prüfung - sie fragt nur die Türme, %s und %s ab" % (keep_names[1], keep_names[2])) + src_]]
+            "keine Grenze in dieser Prüfung - sie fragt nur die Türme, %s und %s ab" % (keep_names[1], keep_names[2])) + spread + src_]]
     n = b["order_places"]
     return [[head, ui(
         "%d places (%s). Only for a human player's mouse order - AI orders do not pass this check. Full (%d own units on its "
@@ -959,7 +969,7 @@ def order_rows(b, keep_names):
         "wenn mehr Einheiten ausgewählt sind als doppelt so viele wie freie Plätze - nicht alle Arten werden mitgezählt (siehe "
         "Zeilen 57-77 der Prüfung); Meuchelmörder (UT_A_ASSASSIN, Spieltext 8/318) allein dürfen trotzdem hin, wenn das Ziel für sie erreichbar ist. Weniger als halb "
         "voll: diese Prüfung begrenzt den Befehl nicht (ob dann alle Platz finden: nicht gelesen)." % (
-            n, b["order_places_from"].replace("fixed", "fest").replace("for", "für").replace("tiles", "Felder"), n)) + src_]]
+            n, b["order_places_from"].replace("fixed", "fest").replace("for", "für").replace("tiles", "Felder"), n)) + spread + src_]]
 
 
 def castle_part_html(p, bid):

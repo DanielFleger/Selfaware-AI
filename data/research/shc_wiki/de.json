@@ -29,6 +29,9 @@
   "re:Lady(?! [A-Z])": "Burgfräulein (cr.tex 88/56)",
   "re:Narr(?![a-zäöü])": "Barde (cr.tex 88/57)",
   "Gasthaus": "Schenke (cr.tex)",
+  "Kaninchen": "Hase (cr.tex 88/46)",
+  "Ausguckturm": "Wachturm (build menu text M_MAPPER_TOWER1)",
+  "re:Vögel": "Krähe, Möwe (cr.tex 88/48-49)",
   "re:Löwe(n|(?![a-z]))": "Wolf (cr.tex 88/45; the code calls it UpdateLion)"
  },
  "keep": [
@@ -396,6 +399,10 @@
   "crew (engineers)": "Mannschaft (Baumeister)",
   "2. Building types only in the code": "2. Gebäudetypen nur im Code",
   "2. Ruins (map editor)": "2. Ruinen (Karteneditor)",
+  "3. Units: damage from dogs, animals and collapsing buildings": "3. Einheiten: Schaden durch Hunde, Tiere und einstürzende Gebäude",
+  "melee table value": "Tabellenwert im Nahkampf",
+  "melee damage per blow": "Nahkampfschaden je Schlag",
+  "worker": "Arbeiter",
   "3. Units: damage that does not come from units (fire and traps)": "3. Einheiten: Schaden, der nicht von Einheiten kommt (Feuer und Fallen)",
   "who": "wer",
   "3. Units: how fast units walk": "3. Einheiten: wie schnell Einheiten laufen",

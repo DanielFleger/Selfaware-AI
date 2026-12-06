@@ -124,6 +124,10 @@ SPECIALS = {
 }
 
 
+_WOLF_EN = "at most every 90 seconds of real time"  # time: UpdateLion @ 0056b0e0 line 180, 0x15f91 ms of timeGetTime()
+_WOLF_DE = "höchstens alle 90 Sekunden echter Zeit"  # time: UpdateLion @ 0056b0e0 line 180, 0x15f91 ms of timeGetTime()
+
+
 def points(liga_path, h):
     """h: helpers from worker_knowledge_sheet (ui, mv, esc, src, rtable, german, cr_en, UI)."""
     ui, mv, esc, src, rtable, german, cr_en, UI = (h[k] for k in ("ui", "mv", "esc", "src", "rtable", "german", "cr_en", "UI"))
@@ -362,6 +366,109 @@ def points(liga_path, h):
             rtable(["who", "value (switch: Balance above)"], fire_rows),
             src("processFireDamageToUnit @ 00532460 lines 21-34; Liga: rebalancer init.lua lines 297-309 and 729-737, liga_ai.json "
                 "castle.fire_damage (common units only; lord, fire watch and fire thrower keep their values)"))})
+    # parts 2 and 3 of stage E (read 06.12.2026 19:2x; rewritten after the checker 19:52, report
+    # DD-Berichte/SAI/pruefer_2026-12-06_hunde_tiere.md): war dogs, burning, collapsing buildings, the lord's household, wild
+    # animals, workers who fight back. Who fights at all is the switch DAT_UNIT_CAN_MELEE (setUnitValues @ 0053b8e0 lines 58-59,
+    # checked in processMeleeInitiation @ 00549c70 line 38, called for every unit from updateUnits @ 00579300 line 528)
+    liga_dog = (liga_all.get("castle") or {}).get("dog_trigger_threshold")
+    worker_types = [t for g in units["origin_groups"] if g[0] == "workers" for t in g[3] if t in by_type and names(t)[0]]
+    fighters = [t for t in worker_types if by_type[t]["values"].get("DAT_UNIT_CAN_MELEE")]
+    w_rows = []
+    for t in fighters:
+        md = [v for v in (by_type[t].get("melee_damage_to") or {}).values() if isinstance(v, int)]
+        lg = liga.get(by_type[t].get("liga_name") or "") or {}
+        hund = " (" + ui("the hunter's", "des Jägers") + ")" if by_type[t]["code_name"] == "UT_HUNTERDOG" else ""
+        w_rows.append([ui(names(t)[0], names(t)[1]) + hund,
+                       mv(str(by_type[t]["values"].get("DAT_BASE_HP")), str(lg["health"]) if lg.get("health") else None),
+                       ("%d - %d" % (min(md), max(md))) if md else "-"])
+    quiet = sorted(names(t)[1] for t in worker_types if not by_type[t]["values"].get("DAT_UNIT_CAN_MELEE"))
+    quiet_en = sorted(names(t)[0] for t in worker_types if not by_type[t]["values"].get("DAT_UNIT_CAN_MELEE"))
+    out.append({"titel": "3. Units: damage from dogs, animals and collapsing buildings", "hint": "UpdateCageDog @ 0056f9b0", "rat": "",
+                "html":
+        "<h3 id='units-dogs'>%s</h3><ul><li>%s</li><li>%s</li><li>%s</li><li>%s</li><li>%s</li><li>%s</li></ul><h4>%s</h4><p>%s</p>%s%s"
+        % (
+            ui("Damage from dogs, animals and collapsing buildings; the lord's household",
+               "Schaden durch Hunde, Tiere und einstürzende Gebäude; Burgherr, Burgfräulein und Barde"),
+            ui("Caged War Dogs: the 4 dogs wait in the cage; each counts now and then (by the checker: first after 33, 41, 49 or 57 "
+               "calls, then every 33) the units within 16 path steps (not straight line) that belong to another team than the "
+               "cage's owner - any kind, workers too, not the dogs themselves (they have owner 0). A troop value of 25 or more "
+               "(Team-Liga %s - and the Liga also raises troop values, a pikeman counts 20, so one pikeman is enough) or more than 5 "
+               "units: they run out on their own, for every owner, human or AI. They go for the closest enemy within 15 tiles of "
+               "the cage entrance that is not already fighting (distance plus 3 x a unit value); with none they walk back into the "
+               "cage (UpdateCageDog @ 0056f9b0 lines 45-111; checker: computeTotalUnitsWithinDistance @ 0049c690, "
+               "findClosestEnemyByAreaAndRange @ 00537c10 lines 28-38; Liga: castle.dog_trigger_threshold, units.powerLevel)."
+               % (liga_dog or "-"),
+               "Hundezwinger: die 4 Hunde warten im Zwinger; jeder zählt ab und zu (laut Prüfer zuerst nach 33, 41, 49 oder 57 "
+               "Aufrufen, dann alle 33) die Einheiten in 16 Wegschritten (nicht Luftlinie), die einem anderen Team gehören als der "
+               "Besitzer des Zwingers - jede Art, auch Arbeiter, nicht die Hunde selbst (sie haben Besitzer 0). Truppenwert 25 oder "
+               "mehr (Team-Liga %s - und die Liga erhöht auch die Truppenwerte, ein Pikenier zählt 20, einer genügt also) oder mehr "
+               "als 5 Einheiten: sie laufen von selbst los, bei jedem Besitzer, Mensch oder KI. Sie nehmen den nächsten Feind in 15 "
+               "Feldern um den Eingang des Zwingers, der nicht schon kämpft (Abstand plus 3 x ein Einheitenwert); ist keiner da, "
+               "gehen sie zurück in den Zwinger (UpdateCageDog @ 0056f9b0 Zeilen 45-111; Prüfer: computeTotalUnitsWithinDistance "
+               "@ 0049c690, findClosestEnemyByAreaAndRange @ 00537c10 Zeilen 28-38; Liga: castle.dog_trigger_threshold, "
+               "units.powerLevel)." % (liga_dog or "-")),
+            ui("The order \"Release the dogs.\" (cr.tex 210/1): the cage forgets its 4 dogs and 4 new dogs appear at its corners; "
+               "the old ones keep running. Whether 8 dogs then belong to the cage was not read. A cage without any dog disappears "
+               "without rubble (ReleaseDogs2 @ 00466430 lines 19-79; UpdateDogCage @ 00420a30 lines 20-54).",
+               "Der Knopf „Lasst die Hunde los!“ (cr.tex 210/1): der Zwinger vergisst seine 4 Hunde, und an seinen Ecken erscheinen "
+               "4 neue; die alten laufen weiter. Ob danach 8 Hunde zum Zwinger gehören, ist nicht gelesen. Ein Zwinger ohne Hund "
+               "verschwindet ohne Schutt (ReleaseDogs2 @ 00466430 Zeilen 19-79; UpdateDogCage @ 00420a30 Zeilen 20-54)."),
+            ui("Collapsing towers and gatehouses hurt everyone on them: when one is destroyed, every unit on its tiles loses half "
+               "of its full health (Look out Tower: a quarter), the lord too; whoever drops to 0 dies. Units on a wall that loses "
+               "height: not read. Burning Person and burning animals do no damage and light nothing (processDamageToUnitsOnBuilding "
+               "@ 004106d0 lines 30-40, called from processDamageToBuilding @ 00516b80 lines 298, 332, 342-376 and, by the checker, "
+               "processEntityDamageToBuildingCollateral @ 00517790; UpdateBurningMan @ 0053bc20, UpdateBurningAnimal1 / 2).",
+               "Einstürzende Türme und Torhäuser verletzen alle darauf: wird eines zerstört, verliert jede Einheit auf seinen Feldern "
+               "die Hälfte ihrer vollen Lebenspunkte (Wachturm: ein Viertel), auch der Burgherr; wer auf 0 fällt, stirbt. "
+               "Einheiten auf einer Mauer, die an Höhe verliert: nicht gelesen. Brennende Person und brennende Tiere machen keinen "
+               "Schaden und zünden nichts an (processDamageToUnitsOnBuilding @ 004106d0 Zeilen 30-40, gerufen aus "
+               "processDamageToBuilding @ 00516b80 Zeilen 298, 332, 342-376 und laut Prüfer aus "
+               "processEntityDamageToBuildingCollateral @ 00517790; UpdateBurningMan @ 0053bc20, UpdateBurningAnimal1 / 2)."),
+            ui("Who fights at all is a switch per kind (DAT_UNIT_CAN_MELEE): without it a unit never starts a melee fight and never "
+               "hits back. The Lord has it. The Lady does not; she walks to chapel, church, cathedral and garden, in 4 of 8 throws "
+               "to another unit instead. The Jester has it in the base game and hits enemies next to him; in the Team-Liga not "
+               "(meleeEngage false), and there UpdateJester is replaced, so his Liga walk was not read. The Drunkard: the same "
+               "(UpdateLady @ 00543dc0 lines 77-121; UpdateJester @ 0056e190 lines 81-95, 332-354; Liga: liga_ai.json, "
+               "code_abgleich.json 0056e190).",
+               "Wer überhaupt kämpft, ist ein Schalter je Art (DAT_UNIT_CAN_MELEE): ohne ihn beginnt eine Einheit nie einen Nahkampf "
+               "und schlägt nie zurück. Der Burgherr hat ihn. Das Burgfräulein nicht; es geht zu Kapelle, Kirche, Kathedrale und "
+               "Garten, in 4 von 8 Würfen stattdessen zu einer anderen Einheit. Der Barde hat ihn im Grundspiel und schlägt Feinde "
+               "neben sich; in der Team-Liga nicht (meleeEngage false), und dort ist UpdateJester ersetzt, sein Weg in der Liga ist "
+               "also nicht gelesen. Der Betrunkene: genauso (UpdateLady @ 00543dc0 Zeilen 77-121; UpdateJester @ 0056e190 Zeilen "
+               "81-95, 332-354; Liga: liga_ai.json, code_abgleich.json 0056e190)."),
+            ui("Wild animals: only the Wolf has the switch, so it bites any unit next to it. It also hunts: a hunger counter of "
+               "the whole pack decides - from 10 to under 3,000 deer, rabbits and cows within 25 tiles, from 3,000 other units "
+               "within 50 tiles, when a map event or countdown sets the pack's flag within 200; after a bite the counter starts at 0 "
+               "and the wolf waits 1,000 calls (by the checker the counter rises twice per round and jumps from above 7,999 to "
+               "4,000). The player hears a warning (General_Warning17.wav) " + _WOLF_EN + " - by the checker only when the wolf is "
+               "in a melee fight with a fighting unit of his, not when it eats a peasant. Bear, deer, rabbit, cow, crow and seagull "
+               "have no switch (UpdateLion @ 0056b0e0 lines 170-192, 347-388; findClosestAnimalStoreResult lines 31-58; checker: "
+               "updateLionWolfTribeBehavior @ 0052b110).",
+               "Wilde Tiere: nur der Wolf hat den Schalter, er beißt also jede Einheit neben sich. Außerdem jagt er: ein Hungerzähler "
+               "des ganzen Rudels entscheidet - von 10 bis unter 3.000 Hirsche, Hasen und Kühe in 25 Feldern, ab 3.000 andere "
+               "Einheiten in 50 Feldern, wenn ein Kartenereignis oder ein Countdown den Merker des Rudels setzt, in 200; nach einem "
+               "Biss beginnt der Zähler bei 0, und der Wolf wartet 1.000 Aufrufe (laut Prüfer steigt der Zähler zweimal je Runde und "
+               "springt über 7.999 auf 4.000). Der Spieler hört eine Warnung (General_Warning17.wav) " + _WOLF_DE + " - laut Prüfer "
+               "nur, wenn der Wolf mit einer kämpfenden Einheit von ihm im Nahkampf ist, nicht wenn er einen Bauern frisst. Bär, "
+               "Hirsch, Hase, Kuh, Krähe und Möwe haben keinen Schalter (UpdateLion @ 0056b0e0 Zeilen 170-192, 347-388; "
+               "findClosestAnimalStoreResult Zeilen 31-58; Prüfer: updateLionWolfTribeBehavior @ 0052b110)."),
+            ui("Workers who fight back: only %d kinds have the switch (table). All others never hit back: %s; traders and their "
+               "horse are left out of melee entirely (by the checker shouldUnitsEngageInMelee @ 00531000 lines 15-18)."
+               % (len(fighters), ", ".join(quiet_en)),
+               "Arbeiter, die sich wehren: nur %d Arten haben den Schalter (Tabelle). Alle anderen schlagen nie zurück: %s; Händler "
+               "und ihr Pferd sind ganz vom Nahkampf ausgenommen (laut Prüfer shouldUnitsEngageInMelee @ 00531000 Zeilen 15-18)."
+               % (len(fighters), ", ".join(quiet))),
+            ui("Workers who fight back", "Arbeiter, die sich wehren"),
+            ui("Health and the melee table value against all targets (lowest - highest; per target in units.json melee_damage_to). "
+               "What is taken off per melee pass is, by the checker, table value x (fear factor + 20) x 5 / 100 "
+               "(processUnitAttackOtherUnit @ 00531220 lines 29-33), the lord excepted; the Team-Liga changes some of these values "
+               "(damage values not shown here).",
+               "Lebenspunkte und der Tabellenwert im Nahkampf gegen alle Ziele (kleinster - größter; je Ziel in units.json "
+               "melee_damage_to). Abgezogen wird je Nahkampf-Durchlauf laut Prüfer Tabellenwert x (Angstfaktor + 20) x 5 / 100 "
+               "(processUnitAttackOtherUnit @ 00531220 Zeilen 29-33), außer beim Burgherrn; die Team-Liga ändert einige dieser "
+               "Werte (Schadenswerte hier nicht gezeigt)."),
+            rtable(["worker", "health", "melee table value"], w_rows),
+            src("units.json (DAT_BASE_HP, DAT_UNIT_CAN_MELEE, melee table from the exe); Liga health: liga_ai.json units"))})
     for key, en, de, types in units["origin_groups"]:
         if key == "unused":
             continue
