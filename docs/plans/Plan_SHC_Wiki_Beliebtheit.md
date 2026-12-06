@@ -194,6 +194,16 @@ Box "4. Fear factor: levels and what they change" (popularity_section.fear_html)
 levels -5..+5 popularity / work / combat, divisor) with the Liga tables from liga_ai.json - nothing typed again; checked against
 updateFearFactorProductivity @ 00458ec0 lines 13-45 (level < -4 150 ... 0 100, -1 110, 5 50).
 
+## P7 the sum on the page (06.12.2026 23:06)
+
+Box "4. The sum: calculator" (popularity_section.calc_html): inputs tax, rations, kinds, no food, ale %, blessed %, church,
+cathedral, fear level, crowding value, fair, popularity now; base game or Team-Liga; output the parts, the weekly sum (and the
+report's per-month value), weeks to 100 / 0, the peasant clock step at today's popularity (skirmish table). All numbers from
+popularity_rules.json / fear_factor.json / liga_ai.json at build time; the Liga slope for ale and religion in JS like scaled().
+Tried in the browser: Liga default -25 / week, 200 weeks to 0, clock +5 = a peasant every 400 ticks; base default +25, 200 weeks,
++10 = 200 ticks; base maximum +1450 = +58 per month, 4 weeks from 50 to 100 - all equal to the hand calculation. Open: the
+crowding value itself (updateCrowding) is not read yet.
+
 ## Measurement and risks
 
 Every number from code lines or a measured run (Wissensregister), never estimated; Liga values from liga_ai.json and the rebalancer,

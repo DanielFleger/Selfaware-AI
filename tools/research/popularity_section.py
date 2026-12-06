@@ -252,7 +252,107 @@ def points(liga_path, h):
             {"titel": "4. Religion: blessing, churches", "hint": "popularity_rules.json 'religion' (tools/research/popularity_section.py)",
              "html": religion_html(r, rel, h), "rat": ""},
             {"titel": "4. Fear factor: levels and what they change", "hint": "fear_factor.json (read 03.12.2026; tools/research/popularity_section.py)",
-             "html": fear_html(ff, h, rtable), "rat": ""}]
+             "html": fear_html(ff, h, rtable), "rat": ""},
+            {"titel": "4. The sum: calculator", "hint": "popularity_rules.json + liga_ai.json (tools/research/popularity_section.py)",
+             "html": calc_html(r, liga, rb, vb, tax_pop, beer, rel, ff, pop, h), "rat": ""}]
+
+
+def calc_html(r, liga, rb, vb, tax_pop, beer, rel, ff, pop, h):
+    """P7: a calculator over the rules of this part - every number comes from popularity_rules.json and liga_ai.json at build time."""
+    ui = h["ui"]
+    parts = {p["key"]: p for p in r["parts"]}
+    food_rows = [x[2] for x in parts["food"]["rows"]]  # pop 0, no food, rations 0-4, kinds 2-4
+    crowd = parts["crowding"]["rows"]
+    fear_lv = json.load(io.open(os.path.join("data", "research", "shc_wiki", "fear_factor.json"), encoding="utf-8"))["levels"]
+    data = {
+        "tax": {"game": [x[2] for x in parts["tax"]["rows"]], "liga": tax_pop or [x[2] for x in parts["tax"]["rows"]]},
+        "rations": {"game": food_rows[2:7], "liga": [rb[0], rb[1], food_rows[4], rb[2], rb[3]] if rb else food_rows[2:7]},
+        "kinds": {"game": [0, 0] + food_rows[7:10], "liga": [0, 0] + (list(vb) if vb else food_rows[7:10])},
+        "no_food": {"game": food_rows[1], "liga": rb[0] if rb else food_rows[1]},
+        # first crowding value of each row: 0 for "under 101", else the number the row starts with ("101-120", "181 or more")
+        "crowd_first": [0 if i == 0 else int(c[0].split("-")[0].split()[0]) for i, c in enumerate(crowd)],
+        "crowd_pen": [c[2] for c in crowd],
+        "fair": parts["fair"]["rows"][0][2],
+        "ale_steps": parts["ale"]["steps"], "rel_steps": parts["religion"]["steps"],
+        "church": {"game": parts["religion"]["rows"][5][2], "liga": rel.get("church_bonus", parts["religion"]["rows"][5][2])},
+        "cathedral": {"game": parts["religion"]["rows"][6][2], "liga": rel.get("cathedral_bonus", parts["religion"]["rows"][6][2])},
+        "ale_liga": [beer.get("thresholds"), beer.get("multipliers")] if beer.get("multipliers") else None,
+        "rel_liga": [rel.get("thresholds"), rel.get("multipliers")] if rel.get("multipliers") else None,
+        "fear": {"game": fear_lv["popularity"]["game"], "liga": ff.get("popularity_table") or fear_lv["popularity"]["game"]},
+        "clock": {"game": r["arrivals"]["skirmish"], "liga": pop.get("gathering_rate_skirmish") or r["arrivals"]["skirmish"],
+                  "start": r["arrivals"]["clock"]["start"], "max": r["arrivals"]["clock"]["max"], "div": r["arrivals"]["index_divisor"]},
+        "step": STEP, "max": r["limits"]["max"], "week_ticks": r["calendar"]["week_ticks"], "month_weeks": r["calendar"]["month_weeks"],
+    }
+
+    def field(fid, en, de, inp):
+        return "<label class='pc-row'><span class='pc-l'>%s</span>%s</label>" % (ui(en, de), inp)
+
+    def sel(fid, opts, val0):
+        return "<select id='%s'>%s</select>" % (fid, "".join("<option value='%s'%s>%s</option>" % (v, " selected" if v == val0 else "", t)
+                                                           for v, t in opts))
+
+    num = lambda fid, lo, hi, v: "<input id='%s' type='number' min='%d' max='%d' value='%d' style='width:70px'>" % (fid, lo, hi, v)
+    chk = lambda fid: "<input id='%s' type='checkbox'>" % fid
+    form = "".join([
+        field("pc-mode", "Rules", "Regeln", sel("pc-mode", [("game", "Base game / Grundspiel"), ("liga", "Team-Liga")], "liga")),
+        field("pc-tax", "Tax level (0-11)", "Steuerstufe (0-11)", num("pc-tax", 0, 11, 3)),
+        field("pc-rat", "Rations (0 none - 4 double)", "Rationen (0 keine - 4 doppelte)", num("pc-rat", 0, 4, 2)),
+        field("pc-kinds", "Kinds of food eaten (0-4)", "Gegessene Nahrungsarten (0-4)", num("pc-kinds", 0, 4, 1)),
+        field("pc-nofood", "No food in stock", "Keine Nahrung im Lager", chk("pc-nofood")),
+        field("pc-ale", "Ale coverage %", "Bierausschank %", num("pc-ale", 0, 100, 0)),
+        field("pc-rel", "Blessed people %", "Gesegnete Leute %", num("pc-rel", 0, 100, 0)),
+        field("pc-church", "Church", "Kirche", chk("pc-church")),
+        field("pc-cath", "Cathedral", "Kathedrale", chk("pc-cath")),
+        field("pc-fear", "Fear factor level (-5 to +5)", "Angstfaktor-Stufe (-5 bis +5)", num("pc-fear", -5, 5, 0)),
+        field("pc-crowd", "Crowding value", "Überfüllungswert", num("pc-crowd", 0, 400, 0)),
+        field("pc-fair", "Fair running", "Jahrmarkt läuft", chk("pc-fair")),
+        field("pc-now", "Popularity now (0-100)", "Beliebtheit jetzt (0-100)", num("pc-now", 0, 100, 50)),
+    ])
+    out = "<div id='pc-out' class='openbox'></div>"
+    js = """<script>(function(){
+var D=%s;
+function g(id){return document.getElementById(id);}
+function stepOf(x,st){var o=0;for(var i=0;i<st.length;i++){if(x>=st[i][0])o=st[i][1];}return o;}
+function scaled(x,t,m){var acc=0,prev=0;for(var i=0;i<t.length;i++){if(x<t[i])return Math.floor((acc+(x-prev)*m[i])/D.step)*D.step;acc+=(t[i]-prev)*m[i];prev=t[i];}return Math.floor(acc/D.step)*D.step;}
+function shown(v){var n=v*4;var q=Math.floor(Math.abs(n)/100);return n>=0?q:-q;}
+function calc(){
+ var m=g('pc-mode').value, de=document.body.classList.contains('lang-de');
+ var tax=+g('pc-tax').value, rat=+g('pc-rat').value, kinds=+g('pc-kinds').value, ale=+g('pc-ale').value, rel=+g('pc-rel').value;
+ var fear=+g('pc-fear').value, crowd=+g('pc-crowd').value, now=+g('pc-now').value;
+ var food=g('pc-nofood').checked?D.no_food[m]:D.rations[m][rat]+D.kinds[m][kinds];
+ var cp=0;for(var i=0;i<D.crowd_first.length;i++){if(crowd>=D.crowd_first[i])cp=D.crowd_pen[i];}
+ var t=D.tax[m][tax];
+ var a=(m==='liga'&&D.ale_liga)?scaled(ale,D.ale_liga[0],D.ale_liga[1]):stepOf(ale,D.ale_steps);
+ var r=(m==='liga'&&D.rel_liga)?scaled(rel,D.rel_liga[0],D.rel_liga[1]):stepOf(rel,D.rel_steps);
+ if(g('pc-church').checked)r+=D.church[m]; if(g('pc-cath').checked)r+=D.cathedral[m]; if(r<0)r=0;
+ var f=D.fear[m][fear+5], fair=g('pc-fair').checked?D.fair:0;
+ var sum=food+cp+t+a+r+f+fair;
+ var p=now*100, weeks='-';
+ if(sum>0){weeks=Math.ceil((D.max-p)/sum);}else if(sum<0){weeks=Math.ceil(p/-sum);}
+ var idx=Math.min(D.clock[m].length-1,Math.floor(p/D.clock.div)), st=D.clock[m][idx], every='-';
+ if(st>0)every=Math.ceil((D.clock.max-D.clock.start)/st); else if(st<0)every=Math.ceil(D.clock.start/-st);
+ var parts=[['Food','Nahrung',food],['Crowding','Überfüllung',cp],['Tax','Steuern',t],['Ale','Bierausschank',a],['Religion','Religion',r],['Fear factor','Angstfaktor',f],['Fair','Jahrmarkt',fair]];
+ var h=parts.map(function(x){return (de?x[1]:x[0])+': '+(x[2]>0?'+':'')+x[2];}).join(' · ');
+ h+='<br><b>'+(de?'Summe je Woche: ':'Sum per week: ')+(sum>0?'+':'')+sum+(de?' Hundertstel (Anzeige je Monat ':' hundredths (report per month ')+(shown(sum)>0?'+':'')+shown(sum)+')</b>';
+ if(sum!==0)h+='<br>'+(de?(sum>0?'bis 100: ':'bis 0: '):(sum>0?'to 100: ':'to 0: '))+weeks+(de?' Wochen = ':' weeks = ')+(weeks*D.week_ticks)+(de?' Takte':' ticks');
+ h+='<br>'+(de?'Bauern-Uhr bei ':'Peasant clock at ')+now+' %%: '+(st>0?'+':'')+st+(de?' je Takt - ':' per tick - ')+(st>0?(de?'ein Bauer kommt alle ':'a peasant comes every '):(st<0?(de?'einer geht alle ':'one leaves every '):''))+(st!==0?every+(de?' Takte (ab 2000)':' ticks (from 2000)'):'');
+ g('pc-out').innerHTML=h;
+}
+['pc-mode','pc-tax','pc-rat','pc-kinds','pc-nofood','pc-ale','pc-rel','pc-church','pc-cath','pc-fear','pc-crowd','pc-fair','pc-now'].forEach(function(id){g(id).addEventListener('input',calc);g(id).addEventListener('change',calc);});
+document.addEventListener('click',function(){setTimeout(calc,0);});
+calc();})();</script>""" % json.dumps(data)
+    intro = ui("Set the values of one player; the calculator adds the parts of this part like updatePopularity does once per week "
+               "(events left out) and shows how many weeks it takes to reach 100 or 0 from now, and the step of the peasant clock "
+               "at today's popularity (skirmish table; campaign: see 4. Popularity). Computed from the rules above, not measured "
+               "in the game. Crowding value: what updateCrowding computes (not read yet - an open point).",
+               "Stell die Werte eines Spielers ein; der Rechner zählt die Teile dieses Teils zusammen wie updatePopularity einmal je "
+               "Woche (Ereignisse weggelassen) und zeigt, wie viele Wochen es von jetzt bis 100 oder 0 dauert, und den Schritt der "
+               "Bauern-Uhr bei der heutigen Beliebtheit (Gefecht-Tabelle; Kampagne: siehe 4. Beliebtheit). Aus den Regeln oben "
+               "gerechnet, nicht im Spiel gemessen. Überfüllungswert: was updateCrowding rechnet (noch nicht gelesen - ein offener "
+               "Punkt).")
+    style = ("<style>.pc-row{display:grid;grid-template-columns:260px auto;gap:8px;align-items:center;margin:3px 0}"
+             ".pc-l{font-size:13px}</style>")
+    return "%s<p>%s</p><div class='pc'>%s</div>%s%s" % (style, intro, form, out, js)
 
 
 def fear_html(ff_liga, h, rtable):
