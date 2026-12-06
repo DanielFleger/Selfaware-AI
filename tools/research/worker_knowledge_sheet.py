@@ -172,6 +172,8 @@ def anim_rows(rows, prefix="w"):
 
 
 UI = "shc_wiki/ui"  # build-menu button pictures, relative to docs/research/
+# the Team-Liga balance file of this PC - the same path build.sh passes to building_record.py and worker_lore.py
+LIGA_AI = "C:/Program Files (x86)/Steam/steamapps/common/Stronghold Crusader Extreme Team-Liga/ucp/plugins/Mod-KI-Team-Liga-2.0.2/resources/balance/liga_ai.json"
 BLD = "shc_wiki/buildings"  # building pictures, relative to docs/research/
 
 
@@ -1579,10 +1581,22 @@ def main(out, stamp):
                 "rat": "",
             }
         )
+    # 3 units, grouped by where they come from (tools/research/unit_sections.py; Daniel 06.12.2026 17:33)
+    try:
+        from unit_sections import points as unit_points
+        from wiki_nav import cr_tex
+        tx = json.load(io.open(os.path.join("data", "research", "shc_wiki", "texts.json"), encoding="utf-8"))
+        unit_pts = unit_points(LIGA_AI, {"ui": ui, "mv": mv, "esc": esc, "src": src, "rtable": rtable, "german": german,
+                                         "cr_en": cr_tex(tx["en"], tx["text_start_byte"]), "UI": UI})
+    except FileNotFoundError as e:
+        # visible instead of silent (checker 06.12.2026): without the Liga file the units part would vanish
+        print("UNITS PART MISSING: %s" % e)
+        unit_pts = [{"titel": "3. Units", "hint": "missing input", "html": "<p>%s</p>" % esc("Units part not built: %s" % e), "rat": ""}]
     co_path = os.path.join("data", "research", "shc_wiki", "code_only_types.json")
     if os.path.exists(co_path):
         points.append({"titel": "2. Building types only in the code", "hint": "code_only_types.json (tools/research/code_only_types.py)",
                        "html": code_only_html(json.load(io.open(co_path, encoding="utf-8"))), "rat": ""})
+    points += unit_pts
     for name, w in st["workers"].items():
         if name in used:
             continue

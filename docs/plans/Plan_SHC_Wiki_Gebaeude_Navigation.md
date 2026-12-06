@@ -469,3 +469,6 @@ buildings incl. siege engines with recruit lists/prices from units.json and prop
   turn into the type, help section, health, base cost, functions naming it). Pruefer 2/3/G fixed (pruefer_2026-12-06_wiki_nur_im_code.md).
   Finding: types.json has two type lists that disagree (82/83 swapped in the first); 86/87 = mangonel/ballista AND tower1/2 ruin.
   All building steps 1-4 done. Next: units (Plan_SHC_Wiki_Einheiten.md stages C-G). Still open: oil smelter (Pechkessel) engineers.
+- Units stage C done 17:4x: unit_sections.py -> part 3, 49 unit sections + workers note; labels from the code (pruefer 5 red fixed,
+  pruefer_2026-12-06_wiki_einheiten_c.md). OPEN: units.json origin texts use own words (Narr; siege "from the build menu") - rewrite
+  unit_origin.py texts in the next units step; then stage D (attack, range, height, terrain speed), E, F, G.
