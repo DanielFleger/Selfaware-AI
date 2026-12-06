@@ -91,7 +91,15 @@ only what ucp3.log shows loaded).
   from DAT_TroopDefinedData.DAT_PeasantSpawnClockIncrement... indexed by popularity / 500 (single player: table for population
   < 101 and one for more; skirmish: one table; lines 157-173); increment 0 -> clock 2000. Clock reaches 4000 and population below
   the housing limit and fewer than 24 at the campfire -> a peasant spawns, clock 2000 (lines 206-212). Clock at 0 and more than 4
-  peasants + workers -> one leaves (despawnPeasantOrWorker), clock 2000 (lines 190-203). Table values: read from the exe next.
+  peasants + workers -> one leaves (despawnPeasantOrWorker), clock 2000 (lines 190-203).
+  Table values, read from the base exe 06.12.2026 21:4x (DAT_TroopDefinedData 00ab8e14, field offsets from types.json), index =
+  popularity / 500 (0..20):
+  skirmish (+0xb4): -8 -6 -5 -4 -3 -3 -2 -2 -1 -1 | 10 12 14 16 20 24 28 32 36 40 40
+  single player, population < 101 (+0x4): -20 -15 -12 -10 -9 -8 -7 -6 -5 -5 | 5 5 6 6 7 7 8 8 9 9 10
+  single player, population > 100 (+0x5c): -20 -15 -12 -10 -9 -8 -7 -6 -5 -5 | 5 6 7 8 10 12 14 16 18 20 20
+  So in skirmish from the reset value 2000: at 50-54 % a peasant every 200 ticks, at 95-100 % every 50; below 50 % one leaves
+  after 2000 / |increment| ticks (0-4 %: 250, 45-49 %: 2000). Team-Liga: the rebalancer key population_gathering_rate_array /
+  _map probably replaces these tables - P7 reads liga_ai.json and the rebalancer code.
 - Timed effects come from scenario events: processSingleplayerEvents 004c31a0 (and the editor's event dialog 004c1770) set
   someCount48 = 24 weeks (case 0xb, line 1158), 49 = 12 (case 0x11, 1405), 50 = 16 (case 0x12, 1466), 52 = 12 (case 0x15, 1684),
   53 = 48 (case 0x16, 1700), 51 = 8 (case 0x1e, 1862) - event names: not read yet.
