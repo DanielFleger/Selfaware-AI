@@ -125,7 +125,8 @@ def build(worker, w, tables, speeds, game, toolkit, strip_dir):
                 tps = speeds[w["unit_type"]] + ss + 1
                 note = ("one picture per move; a move every calculatedMovementSpeed + stateBasedSpeed + moveDelay + 1 ticks (updateUnits "
                         "@ 00579300 lines 551-555) = %d on plain ground with DAT_UNIT_MOVEMENT_SPEED_ARRAY[%d] = %d and stateBasedSpeed "
-                        "%d; " % (tps, w["unit_type"], speeds[w["unit_type"]], ss) + MOVE_DELAY)
+                        "%d%s; " % (tps, w["unit_type"], speeds[w["unit_type"]], ss,
+                                    " (%s)" % a["state_speed_source"] if a.get("state_speed_source") else "") + MOVE_DELAY)
             elif n > 1:
                 tps = a["anim_speed"] + 1
                 note = "one table step every animationSpeed + 1 = %d ticks (animationSpeed %d)" % (tps, a["anim_speed"])

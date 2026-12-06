@@ -139,3 +139,18 @@ Risks: shared walk/death tables (one source for many units); units with several 
   Tribok 4, Mange 5, Sturmbock 4, Tragbarer Schild 3, Balliste 4, Feuerballiste 5 animations, cow throw found (targetingType
   UIT_THROW_COW). Belagerungsturm: its file does not decode with the AI-Toolkit reader (noise with all 10 palettes and without)
   -> formulas as text, no strips. 27 units, 334 animations on the page, browser: all load. Checker for batch 4: next.
+- Checker over batch 3+4 (commits 04af69f1, 2be83414), fixed 06.12.2026 22:08 (report C:/Users/danie/Documents/DD-Berichte/SAI/
+  pruefer_2026-12-06_animationen_schub4.md): 8 red, 9 yellow, 3 grey - each read again in the code before the fix. Siege engines:
+  state 2 = load (FX_*_LOAD), US_RELOAD_WEAPONUnk = fire (FX_*_FIRE + shootProjectile) - catapult / trebuchet "Abschuss (Stein
+  oder Rind)", the cow only a target choice. Reader states_by_if: only tests on the unit's own state, else part of
+  'if (state != X) {}' starts block X, the state also from checkIfCitizenUnitIsAliveBasedOnState (lord melee 0x6a, lord wall
+  attack line 941, tunneler US_AIM_WEAPONUnk line 635), hand line for the tunneler's other deaths (571). Per-unit state names
+  (tunneler, lord, spearman wait; 'Shoot' for the shooters). Walk stateBasedSpeed 1: slave, tunneler, shield, catapult (3, 3, 3,
+  8 ticks per picture). Run strips carry the states of RUN_WHEN. Slinger Liga hook 00573182 (movementRunUpTime, units at
+  0x138854c - types.json). Every unit: Team-Liga changes of its Update function from code_abgleich.json. Engineer: walking with
+  the pot 0x1f5 (movementSpeed 2), with pitch 0x2bd, standing with the pot 0x275 (code name US_SIT_DOWNUnk, pictures show him
+  standing - eye). Tower: outlines decode, colours unknown; docked state, dead offset, flag of tower and ram. Lord: look-around
+  state and row wrap, local_10, victory sounds. Assassin: rope drawn before him, five directions; after-image in melee. de.json:
+  table pattern for any table name; 9 unused own entries removed (4 siege stand-hold sentences from the earlier generic pass).
+  Strips: 17 + 1 stale moved to docs/research/unit_frames/_alt_20261206/. Browser 22:0x: 338 strips load, 0 errors; eye: catapult
+  load / fire, trebuchet fire, mangonel fire, tunneler wait and other deaths, engineer 0x1f5 / 0x2bd / 0x275.

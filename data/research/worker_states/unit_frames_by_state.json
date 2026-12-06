@@ -216,7 +216,9 @@
   {
    "key": "run",
    "states": [
-    "US_MOVE_TO_DESTINATION"
+    "2",
+    "US_MOVE_TO_DESTINATION",
+    "US_APPEAR|US_IDLEUnk"
    ],
    "what": "Runs while moving (states 2, US_MOVE_TO_DESTINATION, US_APPEAR|US_IDLEUnk) when moveInstructionSpeedDelayTracker and movementRunUpTime are 0, isRallyingUnk of its tribe is 0 and isMatchingSpeed is off; otherwise it walks (UpdateCrusaderArcher lines 199-232).",
    "kind": "walk",
@@ -880,7 +882,7 @@
    "kind": "table",
    "source": "UpdateCrusaderArcher @ 0055a800 line 408 (state US_FIRE_WEAPONUnk from line 402)",
    "title": "table field23_0xc74, aim height 0 (jugglerCount)",
-   "head": "Shoot (spearmen: wait)",
+   "head": "Shoot",
    "gm1": "gm/body_archer.gm1",
    "pictures": [
     384,
@@ -1059,7 +1061,7 @@
    "kind": "table",
    "source": "UpdateCrusaderArcher @ 0055a800 line 419 (state US_FIRE_WEAPONUnk from line 402)",
    "title": "table field23_0xc74, aim height 1 (jugglerCount)",
-   "head": "Shoot (spearmen: wait)",
+   "head": "Shoot",
    "gm1": "gm/body_archer.gm1",
    "pictures": [
     480,
@@ -1238,7 +1240,7 @@
    "kind": "table",
    "source": "UpdateCrusaderArcher @ 0055a800 line 429 (state US_FIRE_WEAPONUnk from line 402)",
    "title": "table field23_0xc74, aim height -1 (jugglerCount)",
-   "head": "Shoot (spearmen: wait)",
+   "head": "Shoot",
    "gm1": "gm/body_archer.gm1",
    "pictures": [
     576,
@@ -6261,7 +6263,7 @@
    "kind": "table",
    "source": "UpdateCrossbowman @ 0055c7b0 line 339 (state US_FIRE_WEAPONUnk from line 334)",
    "title": "table field63_0x15e4, aim height 0 (jugglerCount)",
-   "head": "Shoot (spearmen: wait)",
+   "head": "Shoot",
    "gm1": "gm/body_crossbowman.gm1",
    "pictures": [
     256,
@@ -6402,7 +6404,7 @@
    "kind": "table",
    "source": "UpdateCrossbowman @ 0055c7b0 line 351 (state US_FIRE_WEAPONUnk from line 334)",
    "title": "table field64_0x1614, aim height 1 (jugglerCount)",
-   "head": "Shoot (spearmen: wait)",
+   "head": "Shoot",
    "gm1": "gm/body_crossbowman.gm1",
    "pictures": [
     368,
@@ -6535,7 +6537,7 @@
    "kind": "table",
    "source": "UpdateCrossbowman @ 0055c7b0 line 356 (state US_FIRE_WEAPONUnk from line 334)",
    "title": "table field65_0x1640, aim height -1 (jugglerCount)",
-   "head": "Shoot (spearmen: wait)",
+   "head": "Shoot",
    "gm1": "gm/body_crossbowman.gm1",
    "pictures": [
     312,
@@ -7813,7 +7815,8 @@
   {
    "key": "run",
    "states": [
-    "US_MOVE_TO_DESTINATION"
+    "US_MOVE_TO_DESTINATION",
+    "3"
    ],
    "what": "Runs in US_MOVE_TO_DESTINATION only with a target unit (movementType_OR_targetUnitID not 0) and when moveInstructionSpeedDelayTracker and movementRunUpTime are 0 (UpdateSpearman lines 494-515); state 3 always runs (lines 238-241). Team-Liga: there the game jumps into the Liga's own code at the first compare of this check (UpdateSpearman 0055e044, line 500; code_abgleich.json, run lauf_s_20261103); the running-units module lets spearmen run (see the speed above) - what the Liga code decides exactly: not read.",
    "kind": "walk",
@@ -9730,7 +9733,7 @@
    "kind": "table",
    "source": "UpdateSpearman @ 0055da50 line 468 (state US_FIRE_WEAPONUnk from line 455)",
    "title": "table field103_0x1e48",
-   "head": "Shoot (spearmen: wait)",
+   "head": "Wait",
    "gm1": "gm/body_spearman.gm1",
    "pictures": [
     480,
@@ -9927,7 +9930,7 @@
    "kind": "table",
    "source": "UpdateSpearman @ 0055da50 line 473 (state US_FIRE_WEAPONUnk from line 455)",
    "title": "table field102_0x1e20",
-   "head": "Shoot (spearmen: wait)",
+   "head": "Wait",
    "gm1": "gm/body_spearman.gm1",
    "pictures": [
     480,
@@ -22845,7 +22848,8 @@
   {
    "key": "run",
    "states": [
-    "US_MOVE_TO_DESTINATION"
+    "US_MOVE_TO_DESTINATION",
+    "US_APPEAR"
    ],
    "what": "Runs (stateBasedSpeed 2) in US_MOVE_TO_DESTINATION when moveInstructionSpeedDelayTracker and movementRunUpTime are 0 and isMatchingSpeed is off (UpdateKnight lines 160-185); in US_APPEAR it shows the running pictures whenever moveInstructionSpeedDelayTracker is 0, but with stateBasedSpeed 0 (lines 562-568). Rider of a knight with an even unit number (DAT_CurrentUnitSlotID & 1 = 0).",
    "kind": "walk",
@@ -23073,7 +23077,8 @@
   {
    "key": "run_charge",
    "states": [
-    "US_MOVE_TO_DESTINATION"
+    "US_MOVE_TO_DESTINATION",
+    "US_APPEAR"
    ],
    "what": "Rider + 0x80: even unit number, stateBasedSpeed not 0, a target unit (movementType_OR_targetUnitID not 0 or targetingType UIT_UNIT_ATTACK_UNIT) and at most 16 steps left on its path (currentIndexInPathPlan >= totalSizeOfPathPlan - 16); the rider swings his sword (looked at by eye 06.12.2026).",
    "kind": "walk",
@@ -23529,7 +23534,8 @@
   {
    "key": "run_odd",
    "states": [
-    "US_MOVE_TO_DESTINATION"
+    "US_MOVE_TO_DESTINATION",
+    "US_APPEAR"
    ],
    "what": "Rider + 0x270: every knight with an odd unit number (DAT_CurrentUnitSlotID & 1 = 1) - the second rider look, with a banner (looked at by eye 06.12.2026).",
    "kind": "walk",
@@ -29405,7 +29411,9 @@
   {
    "key": "run",
    "states": [
-    "US_MOVE_TO_DESTINATION"
+    "2",
+    "US_MOVE_TO_DESTINATION",
+    "US_APPEAR|US_IDLEUnk"
    ],
    "what": "Runs while moving (states 2, US_MOVE_TO_DESTINATION, US_APPEAR|US_IDLEUnk) when moveInstructionSpeedDelayTracker and movementRunUpTime are 0, isRallyingUnk of its tribe is 0 and isMatchingSpeed is off; otherwise it walks (UpdateArabianArcher lines 114-138).",
    "kind": "walk",
@@ -29865,7 +29873,7 @@
    "kind": "table",
    "source": "UpdateArabianArcher @ 00570400 line 312 (state US_FIRE_WEAPONUnk from line 309)",
    "title": "table fixme_integerArrayArabianArcher3",
-   "head": "Shoot (spearmen: wait)",
+   "head": "Shoot",
    "gm1": "gm/body_arab_shortbow.gm1",
    "pictures": [
     384,
@@ -32183,8 +32191,8 @@
      7
     ]
    ],
-   "ticks_per_step": 2,
-   "ticks_note": "one picture per move; a move every calculatedMovementSpeed + stateBasedSpeed + moveDelay + 1 ticks (decompiled_move.c:591-595) = 2 on plain ground with DAT_UNIT_MOVEMENT_SPEED_ARRAY[71] = 1 and stateBasedSpeed, moveDelay 0 while the unit is alone on its tile - only when units share a tile does setMoveDelayForUnitsOnSameTiles give all but the first fastest one a delay that each move lowers by 2 (decompiled_screen.c:535-700); 8 moves per tile",
+   "ticks_per_step": 3,
+   "ticks_note": "one picture per move; a move every calculatedMovementSpeed + stateBasedSpeed + moveDelay + 1 ticks (updateUnits @ 00579300 lines 551-555) = 3 on plain ground with DAT_UNIT_MOVEMENT_SPEED_ARRAY[71] = 1 and stateBasedSpeed 1 (UpdateSlave @ 00571c00 lines 380-399: 1 from line 380, kept while moveInstructionSpeedDelayTracker is 0 and isMatchingSpeed is off; 0 with isMatchingSpeed or a tracker under 0x47; -1 (stands) from 0x47), moveDelay 0 while the unit is alone on its tile - only when units share a tile does setMoveDelayForUnitsOnSameTiles give all but the first fastest one a delay that each move lowers by 2 (decompiled_screen.c:535-700); 4 moves per tile (stateBasedSpeed + 1 = 2 micro steps per move, 8 per tile, processUnitMove @ 00578c40 lines 56-59)",
    "formula": "gfxNumber = 0x1 + facing + step * 8, step 0, 2, 4, 6, 8, 10, 12, 14",
    "facings": 8,
    "facing_rows": [
@@ -35376,9 +35384,11 @@
   {
    "key": "run",
    "states": [
-    "US_MOVE_TO_DESTINATION"
+    "2",
+    "US_MOVE_TO_DESTINATION",
+    "US_APPEAR|US_IDLEUnk"
    ],
-   "what": "Runs while moving (states 2, US_MOVE_TO_DESTINATION, US_APPEAR|US_IDLEUnk) when moveInstructionSpeedDelayTracker and movementRunUpTime are 0, isRallyingUnk of its tribe is 0 and isMatchingSpeed is off; otherwise it walks (UpdateSlinger lines 97-121).",
+   "what": "Runs while moving (states 2, US_MOVE_TO_DESTINATION, US_APPEAR|US_IDLEUnk) when moveInstructionSpeedDelayTracker and movementRunUpTime are 0, isRallyingUnk of its tribe is 0 and isMatchingSpeed is off; otherwise it walks (UpdateSlinger lines 97-121). Team-Liga: there the game jumps into the Liga's own code at the movementRunUpTime compare of this check (UpdateSlinger 00573182, line 102; code_abgleich.json, run lauf_s_20261103) - what the Liga code decides there: not read.",
    "kind": "walk",
    "source": "updateUnits @ 00579300 lines 652-658: gfxNumber = facing + animationSheetFrameOffset + field234 * 8 (walk mode field_0x30_animRelated 0x10, set by UpdateSlinger @ 00572e80); field234 + 1 per move, 0..15 (lines 573-577); animationSheetFrameOffset 0x81 while running (lines 108)",
    "title": "running pictures",
@@ -36274,7 +36284,7 @@
    "kind": "table",
    "source": "UpdateSlinger @ 00572e80 line 321 (state US_FIRE_WEAPONUnk from line 316)",
    "title": "table field150_0x2c7c, aim height 0 (jugglerCount)",
-   "head": "Shoot (spearmen: wait)",
+   "head": "Shoot",
    "gm1": "gm/body_arab_slinger.gm1",
    "pictures": [
     544
@@ -36341,7 +36351,7 @@
    "kind": "table",
    "source": "UpdateSlinger @ 00572e80 line 332 (state US_FIRE_WEAPONUnk from line 316)",
    "title": "table field150_0x2c7c, aim height -1 (jugglerCount)",
-   "head": "Shoot (spearmen: wait)",
+   "head": "Shoot",
    "gm1": "gm/body_arab_slinger.gm1",
    "pictures": [
     448
@@ -36408,7 +36418,7 @@
    "kind": "table",
    "source": "UpdateSlinger @ 00572e80 line 342 (state US_FIRE_WEAPONUnk from line 316)",
    "title": "table field150_0x2c7c, aim height 1 (jugglerCount)",
-   "head": "Shoot (spearmen: wait)",
+   "head": "Shoot",
    "gm1": "gm/body_arab_slinger.gm1",
    "pictures": [
     640
@@ -42320,7 +42330,7 @@
    "states": [
     "US_ASSASSIN_CLIMBING_UP"
    ],
-   "what": "Climbing up the rope. Over the assassin the game draws the rope from gm/assasin_rope.gm1 (7 pictures, counted in the file 06.12.2026): picture 7 for a wall lower than 0x46, 6 under 100, 5 under 0x82, 4 under 0xa0, 3 under 0xbe, 2 under 0xd2, else 1 (imageIDUnk, UpdateAssassin lines 647-664) - not laid into the strip. The climb ends when its count of climbing steps (field323_0x418, animation steps outside 10-16, lines 682-687) reaches the wall height - 0x23 (lines 689-699).",
+   "what": "Climbing up the rope. The game draws the rope from gm/assasin_rope.gm1 (7 pictures, counted in the file 06.12.2026) before the assassin, so he stands in front of it (renderUnits @ 004e7810 lines 202-214), at a point of its own (field325_0x41c, field326_0x420 minus the height) and only in five of the eight directions (renderAssassinClimbingOverlay @ 004e2630 lines 22-33; checker 06.12.2026): picture 7 for a wall lower than 0x46, 6 under 100, 5 under 0x82, 4 under 0xa0, 3 under 0xbe, 2 under 0xd2, else 1 (imageIDUnk, UpdateAssassin lines 647-664) - not laid into the strip. The climb ends when its count of climbing steps (field323_0x418, animation steps outside 10-16, lines 682-687) reaches the wall height - 0x23 (lines 689-699).",
    "kind": "table",
    "source": "UpdateAssassin @ 005744d0 line 666 (state US_ASSASSIN_CLIMBING_UP from line 637)",
    "title": "table field160_0x2ed8",
@@ -42823,7 +42833,7 @@
     ]
    ],
    "ticks_per_step": 4,
-   "ticks_note": "one picture per move; a move every calculatedMovementSpeed + stateBasedSpeed + moveDelay + 1 ticks (updateUnits @ 00579300 lines 551-555) = 4 on plain ground with DAT_UNIT_MOVEMENT_SPEED_ARRAY[74] = 1 and stateBasedSpeed 2 (UpdateHorseArcher @ 0057ab50 lines 133-155: 2 while moveInstructionSpeedDelayTracker is 0 and isMatchingSpeed is off, else 0), moveDelay 0 while the unit is alone on its tile - only when units share a tile does setMoveDelayForUnitsOnSameTiles give all but the first fastest one a delay that each move lowers by 2 (decompiled_screen.c:535-700); 2.67 moves per tile (stateBasedSpeed + 1 = 3 micro steps per move, 8 per tile, processUnitMove @ 00578c40 lines 56-59)",
+   "ticks_note": "one picture per move; a move every calculatedMovementSpeed + stateBasedSpeed + moveDelay + 1 ticks (updateUnits @ 00579300 lines 551-555) = 4 on plain ground with DAT_UNIT_MOVEMENT_SPEED_ARRAY[74] = 1 and stateBasedSpeed 2 (UpdateHorseArcher @ 0057ab50 lines 133-154: 2 while moveInstructionSpeedDelayTracker is 0 and isMatchingSpeed is off; -1 (the unit stands, walk mode 0) while the tracker is over 0x46; else 0), moveDelay 0 while the unit is alone on its tile - only when units share a tile does setMoveDelayForUnitsOnSameTiles give all but the first fastest one a delay that each move lowers by 2 (decompiled_screen.c:535-700); 2.67 moves per tile (stateBasedSpeed + 1 = 3 micro steps per move, 8 per tile, processUnitMove @ 00578c40 lines 56-59)",
    "formula": "gfxNumber = 0x1 + facing + step * 8, step 0, 2, 4, 6, 8, 10, 12, 14; rider: the same number from gm/body_horse_archer_top.gm1",
    "top": {
     "gm1": "gm/body_horse_archer_top.gm1",
@@ -49301,7 +49311,7 @@
    "kind": "table",
    "source": "UpdateFireThrower @ 005769f0 line 258 (state US_FIRE_WEAPONUnk from line 255)",
    "title": "table field179_0x3510",
-   "head": "Shoot (spearmen: wait)",
+   "head": "Shoot",
    "gm1": "gm/body_arab_grenadier.gm1",
    "pictures": [
     424,
@@ -51686,8 +51696,8 @@
      15
     ]
    ],
-   "ticks_per_step": 2,
-   "ticks_note": "one picture per move; a move every calculatedMovementSpeed + stateBasedSpeed + moveDelay + 1 ticks (decompiled_move.c:591-595) = 2 on plain ground with DAT_UNIT_MOVEMENT_SPEED_ARRAY[5] = 1 and stateBasedSpeed, moveDelay 0 while the unit is alone on its tile - only when units share a tile does setMoveDelayForUnitsOnSameTiles give all but the first fastest one a delay that each move lowers by 2 (decompiled_screen.c:535-700); 8 moves per tile",
+   "ticks_per_step": 3,
+   "ticks_note": "one picture per move; a move every calculatedMovementSpeed + stateBasedSpeed + moveDelay + 1 ticks (updateUnits @ 00579300 lines 551-555) = 3 on plain ground with DAT_UNIT_MOVEMENT_SPEED_ARRAY[5] = 1 and stateBasedSpeed 1 (UpdateTunneler @ 0054e6c0 lines 684-697: 1 when moveInstructionSpeedDelayTracker and movementRunUpTime are 0 and isMatchingSpeed is off; else 0), moveDelay 0 while the unit is alone on its tile - only when units share a tile does setMoveDelayForUnitsOnSameTiles give all but the first fastest one a delay that each move lowers by 2 (decompiled_screen.c:535-700); 4 moves per tile (stateBasedSpeed + 1 = 2 micro steps per move, 8 per tile, processUnitMove @ 00578c40 lines 56-59)",
    "formula": "gfxNumber = 0x1 + facing + step * 8, step 0..15",
    "facings": 8,
    "facing_rows": [
@@ -51844,7 +51854,7 @@
   {
    "key": "run",
    "states": [
-    "US_MOVE_TO_DESTINATION"
+    "US_LOOK_AROUNDUnk"
    ],
    "what": "Runs in state US_LOOK_AROUNDUnk (on the way to its dig site; afterwards US_STAND_UPUnk) when movementRunUpTime is 0, with stateBasedSpeed 1; otherwise it walks (UpdateTunneler lines 141-159).",
    "kind": "walk",
@@ -52054,7 +52064,7 @@
    "kind": "table",
    "source": "UpdateTunneler @ 0054e6c0 line 174 (state US_STAND_UPUnk from line 171)",
    "title": "table field232_0x44a4",
-   "head": "Stand up",
+   "head": "Dig in (sound FX_DIG1)",
    "gm1": "gm/body_tunnelor.gm1",
    "pictures": [
     256,
@@ -52459,7 +52469,7 @@
    "kind": "table",
    "source": "UpdateTunneler @ 0054e6c0 line 335 (state US_FIRE_WEAPONUnk from line 329)",
    "title": "table field229_0x441c",
-   "head": "Shoot (spearmen: wait)",
+   "head": "Wait (table by unit number)",
    "gm1": "gm/body_tunnelor.gm1",
    "pictures": [
     384,
@@ -52578,7 +52588,7 @@
    "kind": "table",
    "source": "UpdateTunneler @ 0054e6c0 line 340 (state US_FIRE_WEAPONUnk from line 329)",
    "title": "table field230_0x4444",
-   "head": "Shoot (spearmen: wait)",
+   "head": "Wait (table by unit number)",
    "gm1": "gm/body_tunnelor.gm1",
    "pictures": [
     384,
@@ -53403,6 +53413,286 @@
    "head": "Die",
    "gm1": "gm/body_tunnelor.gm1",
    "pictures": [
+    440,
+    441,
+    442,
+    443,
+    444,
+    445,
+    446,
+    447,
+    448,
+    449,
+    450,
+    451,
+    452,
+    453,
+    454,
+    455,
+    456,
+    457,
+    458,
+    459,
+    460,
+    461,
+    462,
+    463
+   ],
+   "frames": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    20,
+    21,
+    22,
+    23,
+    24
+   ],
+   "tables": [
+    "ANIM_Worker_Shared1"
+   ],
+   "sequences": [
+    [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17,
+     18,
+     19,
+     20,
+     21,
+     22,
+     23,
+     23,
+     23,
+     23,
+     23,
+     23,
+     23,
+     23,
+     23,
+     23,
+     23,
+     23,
+     23,
+     23,
+     23,
+     23,
+     23,
+     23,
+     23,
+     23,
+     23,
+     23,
+     23,
+     23,
+     23,
+     23,
+     23,
+     23,
+     23,
+     23,
+     23,
+     23,
+     23,
+     23,
+     23,
+     23,
+     23,
+     23,
+     23,
+     23,
+     23,
+     23,
+     23,
+     23,
+     23,
+     23,
+     23,
+     23,
+     23,
+     23,
+     23,
+     23,
+     23,
+     23,
+     23,
+     23,
+     23,
+     23,
+     23,
+     23
+    ]
+   ],
+   "table_values": [
+    [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17,
+     18,
+     19,
+     20,
+     21,
+     22,
+     23,
+     24,
+     24,
+     24,
+     24,
+     24,
+     24,
+     24,
+     24,
+     24,
+     24,
+     24,
+     24,
+     24,
+     24,
+     24,
+     24,
+     24,
+     24,
+     24,
+     24,
+     24,
+     24,
+     24,
+     24,
+     24,
+     24,
+     24,
+     24,
+     24,
+     24,
+     24,
+     24,
+     24,
+     24,
+     24,
+     24,
+     24,
+     24,
+     24,
+     24,
+     24,
+     24,
+     24,
+     24,
+     24,
+     24,
+     24,
+     24,
+     24,
+     24,
+     24,
+     24,
+     24,
+     24,
+     24,
+     24,
+     24,
+     24,
+     24,
+     24
+    ]
+   ],
+   "ticks_per_step": 3,
+   "ticks_note": "one table step every animationSpeed + 1 = 3 ticks (animationSpeed 2)",
+   "formula": "gfxNumber = 0x1b8 + frame, frame from ANIM_Worker_Shared1",
+   "facings": 1,
+   "facing_rows": [
+    [
+     440,
+     441,
+     442,
+     443,
+     444,
+     445,
+     446,
+     447,
+     448,
+     449,
+     450,
+     451,
+     452,
+     453,
+     454,
+     455,
+     456,
+     457,
+     458,
+     459,
+     460,
+     461,
+     462,
+     463
+    ]
+   ],
+   "strip": "unit_frames/ut_tunneler/us_death_03_anim_worker_shared1.png",
+   "cell_w": 100,
+   "cell_h": 100,
+   "pictures_in_file": 584
+  },
+  {
+   "key": "us_stone_death_03_anim_worker_shared1",
+   "states": [
+    "US_DEATH_02",
+    "US_STONE_DEATH_01",
+    "US_STONE_DEATH_02",
+    "US_STONE_DEATH_03"
+   ],
+   "what": "table ANIM_Worker_Shared1",
+   "kind": "table",
+   "source": "UpdateTunneler @ 0054e6c0 line 616 (state US_DEATH_02 / US_STONE_DEATH_01 / US_STONE_DEATH_02 / US_STONE_DEATH_03 from line 570)",
+   "title": "table ANIM_Worker_Shared1",
+   "head": "Die",
+   "gm1": "gm/body_tunnelor.gm1",
+   "pictures": [
     464,
     465,
     466,
@@ -53663,21 +53953,21 @@
      487
     ]
    ],
-   "strip": "unit_frames/ut_tunneler/us_death_03_anim_worker_shared1.png",
+   "strip": "unit_frames/ut_tunneler/us_stone_death_03_anim_worker_shared1.png",
    "cell_w": 100,
    "cell_h": 100,
    "pictures_in_file": 584
   },
   {
-   "key": "us_death_03_field225_0x42c4",
+   "key": "us_aim_weaponunk_field225_0x42c4",
    "states": [
-    "US_DEATH_03"
+    "US_AIM_WEAPONUnk"
    ],
    "what": "table field225_0x42c4",
    "kind": "table",
-   "source": "UpdateTunneler @ 0054e6c0 line 640 (state US_DEATH_03 from line 556)",
+   "source": "UpdateTunneler @ 0054e6c0 line 640 (state US_AIM_WEAPONUnk from line 634)",
    "title": "table field225_0x42c4",
-   "head": "Die",
+   "head": "Wait (table by substate)",
    "gm1": "gm/body_tunnelor.gm1",
    "pictures": [
     400,
@@ -53838,8 +54128,8 @@
      16
     ]
    ],
-   "ticks_per_step": 3,
-   "ticks_note": "one table step every animationSpeed + 1 = 3 ticks (animationSpeed 2)",
+   "ticks_per_step": 6,
+   "ticks_note": "one table step every animationSpeed + 1 = 6 ticks (animationSpeed 5)",
    "formula": "gfxNumber = 0x190 + frame, frame from field225_0x42c4",
    "facings": 1,
    "facing_rows": [
@@ -53862,21 +54152,21 @@
      415
     ]
    ],
-   "strip": "unit_frames/ut_tunneler/us_death_03_field225_0x42c4.png",
+   "strip": "unit_frames/ut_tunneler/us_aim_weaponunk_field225_0x42c4.png",
    "cell_w": 100,
    "cell_h": 100,
    "pictures_in_file": 584
   },
   {
-   "key": "us_death_03_field226_0x4314",
+   "key": "us_aim_weaponunk_field226_0x4314",
    "states": [
-    "US_DEATH_03"
+    "US_AIM_WEAPONUnk"
    ],
    "what": "table field226_0x4314",
    "kind": "table",
-   "source": "UpdateTunneler @ 0054e6c0 line 645 (state US_DEATH_03 from line 556)",
+   "source": "UpdateTunneler @ 0054e6c0 line 645 (state US_AIM_WEAPONUnk from line 634)",
    "title": "table field226_0x4314",
-   "head": "Die",
+   "head": "Wait (table by substate)",
    "gm1": "gm/body_tunnelor.gm1",
    "pictures": [
     400,
@@ -54029,8 +54319,8 @@
      16
     ]
    ],
-   "ticks_per_step": 3,
-   "ticks_note": "one table step every animationSpeed + 1 = 3 ticks (animationSpeed 2)",
+   "ticks_per_step": 6,
+   "ticks_note": "one table step every animationSpeed + 1 = 6 ticks (animationSpeed 5)",
    "formula": "gfxNumber = 0x190 + frame, frame from field226_0x4314",
    "facings": 1,
    "facing_rows": [
@@ -54053,21 +54343,21 @@
      415
     ]
    ],
-   "strip": "unit_frames/ut_tunneler/us_death_03_field226_0x4314.png",
+   "strip": "unit_frames/ut_tunneler/us_aim_weaponunk_field226_0x4314.png",
    "cell_w": 100,
    "cell_h": 100,
    "pictures_in_file": 584
   },
   {
-   "key": "us_death_03_field227_0x4364",
+   "key": "us_aim_weaponunk_field227_0x4364",
    "states": [
-    "US_DEATH_03"
+    "US_AIM_WEAPONUnk"
    ],
    "what": "table field227_0x4364",
    "kind": "table",
-   "source": "UpdateTunneler @ 0054e6c0 line 651 (state US_DEATH_03 from line 556)",
+   "source": "UpdateTunneler @ 0054e6c0 line 651 (state US_AIM_WEAPONUnk from line 634)",
    "title": "table field227_0x4364",
-   "head": "Die",
+   "head": "Wait (table by substate)",
    "gm1": "gm/body_tunnelor.gm1",
    "pictures": [
     400,
@@ -54220,8 +54510,8 @@
      16
     ]
    ],
-   "ticks_per_step": 3,
-   "ticks_note": "one table step every animationSpeed + 1 = 3 ticks (animationSpeed 2)",
+   "ticks_per_step": 6,
+   "ticks_note": "one table step every animationSpeed + 1 = 6 ticks (animationSpeed 5)",
    "formula": "gfxNumber = 0x190 + frame, frame from field227_0x4364",
    "facings": 1,
    "facing_rows": [
@@ -54244,21 +54534,21 @@
      415
     ]
    ],
-   "strip": "unit_frames/ut_tunneler/us_death_03_field227_0x4364.png",
+   "strip": "unit_frames/ut_tunneler/us_aim_weaponunk_field227_0x4364.png",
    "cell_w": 100,
    "cell_h": 100,
    "pictures_in_file": 584
   },
   {
-   "key": "us_death_03_field228_0x43b4",
+   "key": "us_aim_weaponunk_field228_0x43b4",
    "states": [
-    "US_DEATH_03"
+    "US_AIM_WEAPONUnk"
    ],
    "what": "table field228_0x43b4",
    "kind": "table",
-   "source": "UpdateTunneler @ 0054e6c0 line 656 (state US_DEATH_03 from line 556)",
+   "source": "UpdateTunneler @ 0054e6c0 line 656 (state US_AIM_WEAPONUnk from line 634)",
    "title": "table field228_0x43b4",
-   "head": "Die",
+   "head": "Wait (table by substate)",
    "gm1": "gm/body_tunnelor.gm1",
    "pictures": [
     400
@@ -54437,8 +54727,8 @@
      1
     ]
    ],
-   "ticks_per_step": 3,
-   "ticks_note": "one table step every animationSpeed + 1 = 3 ticks (animationSpeed 2)",
+   "ticks_per_step": 6,
+   "ticks_note": "one table step every animationSpeed + 1 = 6 ticks (animationSpeed 5)",
    "formula": "gfxNumber = 0x190 + frame, frame from field228_0x43b4",
    "facings": 1,
    "facing_rows": [
@@ -54446,7 +54736,7 @@
      400
     ]
    ],
-   "strip": "unit_frames/ut_tunneler/us_death_03_field228_0x43b4.png",
+   "strip": "unit_frames/ut_tunneler/us_aim_weaponunk_field228_0x43b4.png",
    "cell_w": 100,
    "cell_h": 100,
    "pictures_in_file": 584
@@ -56042,7 +56332,8 @@
   {
    "key": "run",
    "states": [
-    "US_MOVE_TO_DESTINATION"
+    "US_STAND_UPUnk|US_IDLEUnk",
+    "US_STAND_UPUnk|US_RELOAD_WEAPONUnk"
    ],
    "what": "Runs in state US_STAND_UPUnk|US_IDLEUnk when it carries nothing (resourceToDeposit 0, UpdateEngineer lines 622-628), and always in US_STAND_UPUnk|US_RELOAD_WEAPONUnk on the way to a building (lines 805-830); both with stateBasedSpeed 1 (line 830 writes the field at manningEngineerRef - 0x56, which is stateBasedSpeed by the Unit offsets in types.json).",
    "kind": "walk",
@@ -59085,6 +59376,478 @@
    "cell_w": 100,
    "cell_h": 100,
    "pictures_in_file": 828
+  },
+  {
+   "key": "walk_load",
+   "states": [
+    "US_MOVE_TO_DESTINATION",
+    "US_STAND_UPUnk|US_IDLEUnk"
+   ],
+   "what": "Walking with a load (resourceToDeposit not 0): animationSheetFrameOffset 0x1f5 and movementSpeed 2 in US_MOVE_TO_DESTINATION (UpdateEngineer @ 00564250 lines 929-932); in US_STAND_UPUnk|US_IDLEUnk the same sheet with stateBasedSpeed 0 (lines 624-631); standing still with a load: facing + 0x1f5 (lines 730-735). The pictures show him with a grey pot (looked at by eye 06.12.2026).",
+   "kind": "walk",
+   "source": "UpdateEngineer @ 00564250 lines 624-631, 929-932",
+   "title": "walking pictures, offset 0x1f5",
+   "head": "Walk with the pot",
+   "gm1": "gm/body_siege_engineer.gm1",
+   "pictures": [
+    500,
+    508,
+    516,
+    524,
+    532,
+    540,
+    548,
+    556,
+    564,
+    572,
+    580,
+    588,
+    596,
+    604,
+    612,
+    620
+   ],
+   "sequences": [
+    [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15
+    ]
+   ],
+   "ticks_per_step": 3,
+   "ticks_note": "one picture per move; a move every calculatedMovementSpeed + stateBasedSpeed + moveDelay + 1 ticks (decompiled_move.c:591-595) = 3 on plain ground: this state sets movementSpeed 2 and stateBasedSpeed 0 (UpdateEngineer @ 00564250 lines 929-932: offset 0x1f5 and movementSpeed 2 while resourceToDeposit is not 0); moveDelay 0 while the unit is alone on its tile - only when units share a tile does setMoveDelayForUnitsOnSameTiles give all but the first fastest one a delay that each move lowers by 2 (decompiled_screen.c:535-700)",
+   "formula": "gfxNumber = 0x1f5 + facing + step * 8, step 0..15",
+   "facings": 8,
+   "facing_rows": [
+    [
+     500,
+     508,
+     516,
+     524,
+     532,
+     540,
+     548,
+     556,
+     564,
+     572,
+     580,
+     588,
+     596,
+     604,
+     612,
+     620
+    ],
+    [
+     501,
+     509,
+     517,
+     525,
+     533,
+     541,
+     549,
+     557,
+     565,
+     573,
+     581,
+     589,
+     597,
+     605,
+     613,
+     621
+    ],
+    [
+     502,
+     510,
+     518,
+     526,
+     534,
+     542,
+     550,
+     558,
+     566,
+     574,
+     582,
+     590,
+     598,
+     606,
+     614,
+     622
+    ],
+    [
+     503,
+     511,
+     519,
+     527,
+     535,
+     543,
+     551,
+     559,
+     567,
+     575,
+     583,
+     591,
+     599,
+     607,
+     615,
+     623
+    ],
+    [
+     504,
+     512,
+     520,
+     528,
+     536,
+     544,
+     552,
+     560,
+     568,
+     576,
+     584,
+     592,
+     600,
+     608,
+     616,
+     624
+    ],
+    [
+     505,
+     513,
+     521,
+     529,
+     537,
+     545,
+     553,
+     561,
+     569,
+     577,
+     585,
+     593,
+     601,
+     609,
+     617,
+     625
+    ],
+    [
+     506,
+     514,
+     522,
+     530,
+     538,
+     546,
+     554,
+     562,
+     570,
+     578,
+     586,
+     594,
+     602,
+     610,
+     618,
+     626
+    ],
+    [
+     507,
+     515,
+     523,
+     531,
+     539,
+     547,
+     555,
+     563,
+     571,
+     579,
+     587,
+     595,
+     603,
+     611,
+     619,
+     627
+    ]
+   ],
+   "strip": "unit_frames/ut_e_engineer/walk_load.png",
+   "cell_w": 100,
+   "cell_h": 100,
+   "pictures_in_file": 828
+  },
+  {
+   "key": "walk_pitch",
+   "states": [
+    "US_STAND_UPUnk|US_AIM_WEAPONUnk"
+   ],
+   "what": "Walking with pitch to his work tile (US_STAND_UPUnk|US_AIM_WEAPONUnk, UpdateEngineer @ 00564250 lines 852-867): animationSheetFrameOffset 0x2bd, stateBasedSpeed 0; the pitch comes from the state before (US_STAND_UPUnk|US_RELOAD_WEAPONUnk, lines 805-846: RT_PITCH from the stockpile, resourceToDeposit 1). This state sets no movementSpeed - the strip plays with the table value.",
+   "kind": "walk",
+   "source": "UpdateEngineer @ 00564250 lines 852-867",
+   "title": "walking pictures, offset 0x2bd",
+   "head": "Walk with pitch",
+   "gm1": "gm/body_siege_engineer.gm1",
+   "pictures": [
+    700,
+    708,
+    716,
+    724,
+    732,
+    740,
+    748,
+    756,
+    764,
+    772,
+    780,
+    788,
+    796,
+    804,
+    812,
+    820
+   ],
+   "sequences": [
+    [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15
+    ]
+   ],
+   "ticks_per_step": 2,
+   "ticks_note": "one picture per move; a move every calculatedMovementSpeed + stateBasedSpeed + moveDelay + 1 ticks (decompiled_move.c:591-595) = 2 on plain ground with DAT_UNIT_MOVEMENT_SPEED_ARRAY[30] = 1 and stateBasedSpeed, moveDelay 0 while the unit is alone on its tile - only when units share a tile does setMoveDelayForUnitsOnSameTiles give all but the first fastest one a delay that each move lowers by 2 (decompiled_screen.c:535-700); 8 moves per tile",
+   "formula": "gfxNumber = 0x2bd + facing + step * 8, step 0..15",
+   "facings": 8,
+   "facing_rows": [
+    [
+     700,
+     708,
+     716,
+     724,
+     732,
+     740,
+     748,
+     756,
+     764,
+     772,
+     780,
+     788,
+     796,
+     804,
+     812,
+     820
+    ],
+    [
+     701,
+     709,
+     717,
+     725,
+     733,
+     741,
+     749,
+     757,
+     765,
+     773,
+     781,
+     789,
+     797,
+     805,
+     813,
+     821
+    ],
+    [
+     702,
+     710,
+     718,
+     726,
+     734,
+     742,
+     750,
+     758,
+     766,
+     774,
+     782,
+     790,
+     798,
+     806,
+     814,
+     822
+    ],
+    [
+     703,
+     711,
+     719,
+     727,
+     735,
+     743,
+     751,
+     759,
+     767,
+     775,
+     783,
+     791,
+     799,
+     807,
+     815,
+     823
+    ],
+    [
+     704,
+     712,
+     720,
+     728,
+     736,
+     744,
+     752,
+     760,
+     768,
+     776,
+     784,
+     792,
+     800,
+     808,
+     816,
+     824
+    ],
+    [
+     705,
+     713,
+     721,
+     729,
+     737,
+     745,
+     753,
+     761,
+     769,
+     777,
+     785,
+     793,
+     801,
+     809,
+     817,
+     825
+    ],
+    [
+     706,
+     714,
+     722,
+     730,
+     738,
+     746,
+     754,
+     762,
+     770,
+     778,
+     786,
+     794,
+     802,
+     810,
+     818,
+     826
+    ],
+    [
+     707,
+     715,
+     723,
+     731,
+     739,
+     747,
+     755,
+     763,
+     771,
+     779,
+     787,
+     795,
+     803,
+     811,
+     819,
+     827
+    ]
+   ],
+   "strip": "unit_frames/ut_e_engineer/walk_pitch.png",
+   "cell_w": 100,
+   "cell_h": 100,
+   "pictures_in_file": 828
+  },
+  {
+   "key": "stand_pot",
+   "states": [
+    "US_SIT_DOWNUnk"
+   ],
+   "what": "Waiting with the pot, ready to pour (state US_SIT_DOWNUnk - the code name says sit, the pictures show him standing with the grey pot, looked at by eye 06.12.2026; UpdateEngineer @ 00564250 lines 784-804): one still picture per direction, facing + 0x275; table field196_0x3940 only sets how long (animationSpeed 3); whether he pours: ifNecessaryThrowOilAutomatically (line 785), with targetingType UIT_THROW_OIL state 10 (lines 787-790).",
+   "kind": "layers",
+   "source": "UpdateEngineer @ 00564250 lines 784-804",
+   "title": "1 layer",
+   "head": "Stand with the pot",
+   "gm1": "gm/body_siege_engineer.gm1",
+   "pictures": [
+    628
+   ],
+   "sequences": [
+    [
+     0
+    ]
+   ],
+   "ticks_per_step": null,
+   "ticks_note": "one still picture per direction",
+   "formula": "gfxNumber = facing + 0x275",
+   "facings": 8,
+   "facing_rows": [
+    [
+     628
+    ],
+    [
+     629
+    ],
+    [
+     630
+    ],
+    [
+     631
+    ],
+    [
+     632
+    ],
+    [
+     633
+    ],
+    [
+     634
+    ],
+    [
+     635
+    ]
+   ],
+   "layers": [
+    {
+     "role": "gfxNumber",
+     "formula": "gfxNumber = facing + 0x275",
+     "pictures": [
+      628
+     ]
+    }
+   ],
+   "strip": "unit_frames/ut_e_engineer/stand_pot.png",
+   "cell_w": 100,
+   "cell_h": 100,
+   "pictures_in_file": 828
   }
  ],
  "UT_E_MONK": [
@@ -61545,7 +62308,7 @@
   {
    "key": "run",
    "states": [
-    "US_MOVE_TO_DESTINATION"
+    "US_IDLEUnk"
    ],
    "what": "Shows the running pictures on the way in US_IDLEUnk: offset 0x81 - local_10 (UpdateLord line 108) with movementSpeed 2 (line 110 writes the field at manningEngineerRef + 0x38, movementSpeed by the Unit offsets in types.json) and stateBasedSpeed 0 (line 51). A lord with unknownLordTypeBasedMissionSpecificValue_01 = 1 gets picture file 0xcd and local_10 = 0x80 - he walks (lines 60-63).",
    "kind": "walk",
@@ -61755,7 +62518,7 @@
    "kind": "table",
    "source": "UpdateLord @ 0056c560 line 295 (state US_FIRE_WEAPONUnk from line 280)",
    "title": "table field310_0x5fbc",
-   "head": "Shoot (spearmen: wait)",
+   "head": "Gestures (table by substate 0-4)",
    "gm1": "gm/body_lord.gm1",
    "pictures": [
     256,
@@ -61900,7 +62663,7 @@
    "kind": "table",
    "source": "UpdateLord @ 0056c560 line 299 (state US_FIRE_WEAPONUnk from line 280)",
    "title": "table field311_0x5ff4",
-   "head": "Shoot (spearmen: wait)",
+   "head": "Gestures (table by substate 0-4)",
    "gm1": "gm/body_lord.gm1",
    "pictures": [
     256,
@@ -62233,7 +62996,7 @@
    "kind": "table",
    "source": "UpdateLord @ 0056c560 line 303 (state US_FIRE_WEAPONUnk from line 280)",
    "title": "table field312_0x603c",
-   "head": "Shoot (spearmen: wait)",
+   "head": "Gestures (table by substate 0-4)",
    "gm1": "gm/body_lord.gm1",
    "pictures": [
     256,
@@ -62486,7 +63249,7 @@
    "kind": "table",
    "source": "UpdateLord @ 0056c560 line 309 (state US_FIRE_WEAPONUnk from line 280)",
    "title": "table field313_0x6084",
-   "head": "Shoot (spearmen: wait)",
+   "head": "Gestures (table by substate 0-4)",
    "gm1": "gm/body_lord.gm1",
    "pictures": [
     256,
@@ -62865,7 +63628,7 @@
    "kind": "table",
    "source": "UpdateLord @ 0056c560 line 313 (state US_FIRE_WEAPONUnk from line 280)",
    "title": "table field314_0x60dc",
-   "head": "Shoot (spearmen: wait)",
+   "head": "Gestures (table by substate 0-4)",
    "gm1": "gm/body_lord.gm1",
    "pictures": [
     256,
@@ -63415,618 +64178,13 @@
    "pictures_in_file": 764
   },
   {
-   "key": "us_jester_roam_to_field315_0x6124",
-   "states": [
-    "US_JESTER_ROAM_TO"
-   ],
-   "what": "table field315_0x6124",
-   "kind": "table",
-   "source": "UpdateLord @ 0056c560 line 681 (state US_JESTER_ROAM_TO from line 619)",
-   "title": "table field315_0x6124",
-   "head": "State US_JESTER_ROAM_TO",
-   "gm1": "gm/body_lord.gm1",
-   "pictures": [
-    448,
-    456,
-    464,
-    472,
-    480,
-    488,
-    496,
-    504,
-    512,
-    520,
-    528,
-    536
-   ],
-   "frames": [
-    1,
-    2,
-    3,
-    4,
-    5,
-    6,
-    7,
-    8,
-    9,
-    10,
-    11,
-    12
-   ],
-   "tables": [
-    "field315_0x6124"
-   ],
-   "sequences": [
-    [
-     0,
-     1,
-     2,
-     3,
-     4,
-     5,
-     6,
-     7,
-     7,
-     8,
-     9,
-     9,
-     9,
-     9,
-     10,
-     10,
-     11
-    ]
-   ],
-   "table_values": [
-    [
-     1,
-     2,
-     3,
-     4,
-     5,
-     6,
-     7,
-     8,
-     8,
-     9,
-     10,
-     10,
-     10,
-     10,
-     11,
-     11,
-     12
-    ]
-   ],
-   "ticks_per_step": 3,
-   "ticks_note": "one table step every animationSpeed + 1 = 3 ticks (animationSpeed 2)",
-   "formula": "gfxNumber = 0x1b9 + facing + frame * 8, frame from field315_0x6124",
-   "facings": 8,
-   "facing_rows": [
-    [
-     448,
-     456,
-     464,
-     472,
-     480,
-     488,
-     496,
-     504,
-     512,
-     520,
-     528,
-     536
-    ],
-    [
-     449,
-     457,
-     465,
-     473,
-     481,
-     489,
-     497,
-     505,
-     513,
-     521,
-     529,
-     537
-    ],
-    [
-     450,
-     458,
-     466,
-     474,
-     482,
-     490,
-     498,
-     506,
-     514,
-     522,
-     530,
-     538
-    ],
-    [
-     451,
-     459,
-     467,
-     475,
-     483,
-     491,
-     499,
-     507,
-     515,
-     523,
-     531,
-     539
-    ],
-    [
-     452,
-     460,
-     468,
-     476,
-     484,
-     492,
-     500,
-     508,
-     516,
-     524,
-     532,
-     540
-    ],
-    [
-     453,
-     461,
-     469,
-     477,
-     485,
-     493,
-     501,
-     509,
-     517,
-     525,
-     533,
-     541
-    ],
-    [
-     454,
-     462,
-     470,
-     478,
-     486,
-     494,
-     502,
-     510,
-     518,
-     526,
-     534,
-     542
-    ],
-    [
-     455,
-     463,
-     471,
-     479,
-     487,
-     495,
-     503,
-     511,
-     519,
-     527,
-     535,
-     543
-    ]
-   ],
-   "strip": "unit_frames/ut_lord/us_jester_roam_to_field315_0x6124.png",
-   "cell_w": 130,
-   "cell_h": 130,
-   "pictures_in_file": 764
-  },
-  {
-   "key": "us_jester_roam_to_field316_0x614c",
-   "states": [
-    "US_JESTER_ROAM_TO"
-   ],
-   "what": "table field316_0x614c",
-   "kind": "table",
-   "source": "UpdateLord @ 0056c560 line 686 (state US_JESTER_ROAM_TO from line 619)",
-   "title": "table field316_0x614c",
-   "head": "State US_JESTER_ROAM_TO",
-   "gm1": "gm/body_lord.gm1",
-   "pictures": [
-    544,
-    552,
-    560,
-    568,
-    576,
-    584,
-    592,
-    600,
-    608,
-    616,
-    624,
-    632
-   ],
-   "frames": [
-    13,
-    14,
-    15,
-    16,
-    17,
-    18,
-    19,
-    20,
-    21,
-    22,
-    23,
-    24
-   ],
-   "tables": [
-    "field316_0x614c"
-   ],
-   "sequences": [
-    [
-     0,
-     1,
-     2,
-     3,
-     4,
-     5,
-     6,
-     7,
-     8,
-     9,
-     10,
-     10,
-     10,
-     11
-    ]
-   ],
-   "table_values": [
-    [
-     13,
-     14,
-     15,
-     16,
-     17,
-     18,
-     19,
-     20,
-     21,
-     22,
-     23,
-     23,
-     23,
-     24
-    ]
-   ],
-   "ticks_per_step": 3,
-   "ticks_note": "one table step every animationSpeed + 1 = 3 ticks (animationSpeed 2)",
-   "formula": "gfxNumber = 0x1b9 + facing + frame * 8, frame from field316_0x614c",
-   "facings": 8,
-   "facing_rows": [
-    [
-     544,
-     552,
-     560,
-     568,
-     576,
-     584,
-     592,
-     600,
-     608,
-     616,
-     624,
-     632
-    ],
-    [
-     545,
-     553,
-     561,
-     569,
-     577,
-     585,
-     593,
-     601,
-     609,
-     617,
-     625,
-     633
-    ],
-    [
-     546,
-     554,
-     562,
-     570,
-     578,
-     586,
-     594,
-     602,
-     610,
-     618,
-     626,
-     634
-    ],
-    [
-     547,
-     555,
-     563,
-     571,
-     579,
-     587,
-     595,
-     603,
-     611,
-     619,
-     627,
-     635
-    ],
-    [
-     548,
-     556,
-     564,
-     572,
-     580,
-     588,
-     596,
-     604,
-     612,
-     620,
-     628,
-     636
-    ],
-    [
-     549,
-     557,
-     565,
-     573,
-     581,
-     589,
-     597,
-     605,
-     613,
-     621,
-     629,
-     637
-    ],
-    [
-     550,
-     558,
-     566,
-     574,
-     582,
-     590,
-     598,
-     606,
-     614,
-     622,
-     630,
-     638
-    ],
-    [
-     551,
-     559,
-     567,
-     575,
-     583,
-     591,
-     599,
-     607,
-     615,
-     623,
-     631,
-     639
-    ]
-   ],
-   "strip": "unit_frames/ut_lord/us_jester_roam_to_field316_0x614c.png",
-   "cell_w": 130,
-   "cell_h": 130,
-   "pictures_in_file": 764
-  },
-  {
-   "key": "us_jester_roam_to_field317_0x6170",
-   "states": [
-    "US_JESTER_ROAM_TO"
-   ],
-   "what": "table field317_0x6170",
-   "kind": "table",
-   "source": "UpdateLord @ 0056c560 line 692 (state US_JESTER_ROAM_TO from line 619)",
-   "title": "table field317_0x6170",
-   "head": "State US_JESTER_ROAM_TO",
-   "gm1": "gm/body_lord.gm1",
-   "pictures": [
-    640,
-    648,
-    656,
-    664,
-    672,
-    680,
-    688,
-    696,
-    704,
-    712,
-    720,
-    728
-   ],
-   "frames": [
-    25,
-    26,
-    27,
-    28,
-    29,
-    30,
-    31,
-    32,
-    33,
-    34,
-    35,
-    36
-   ],
-   "tables": [
-    "field317_0x6170"
-   ],
-   "sequences": [
-    [
-     0,
-     1,
-     2,
-     3,
-     4,
-     5,
-     6,
-     7,
-     8,
-     9,
-     10,
-     11
-    ]
-   ],
-   "table_values": [
-    [
-     25,
-     26,
-     27,
-     28,
-     29,
-     30,
-     31,
-     32,
-     33,
-     34,
-     35,
-     36
-    ]
-   ],
-   "ticks_per_step": 3,
-   "ticks_note": "one table step every animationSpeed + 1 = 3 ticks (animationSpeed 2)",
-   "formula": "gfxNumber = 0x1b9 + facing + frame * 8, frame from field317_0x6170",
-   "facings": 8,
-   "facing_rows": [
-    [
-     640,
-     648,
-     656,
-     664,
-     672,
-     680,
-     688,
-     696,
-     704,
-     712,
-     720,
-     728
-    ],
-    [
-     641,
-     649,
-     657,
-     665,
-     673,
-     681,
-     689,
-     697,
-     705,
-     713,
-     721,
-     729
-    ],
-    [
-     642,
-     650,
-     658,
-     666,
-     674,
-     682,
-     690,
-     698,
-     706,
-     714,
-     722,
-     730
-    ],
-    [
-     643,
-     651,
-     659,
-     667,
-     675,
-     683,
-     691,
-     699,
-     707,
-     715,
-     723,
-     731
-    ],
-    [
-     644,
-     652,
-     660,
-     668,
-     676,
-     684,
-     692,
-     700,
-     708,
-     716,
-     724,
-     732
-    ],
-    [
-     645,
-     653,
-     661,
-     669,
-     677,
-     685,
-     693,
-     701,
-     709,
-     717,
-     725,
-     733
-    ],
-    [
-     646,
-     654,
-     662,
-     670,
-     678,
-     686,
-     694,
-     702,
-     710,
-     718,
-     726,
-     734
-    ],
-    [
-     647,
-     655,
-     663,
-     671,
-     679,
-     687,
-     695,
-     703,
-     711,
-     719,
-     727,
-     735
-    ]
-   ],
-   "strip": "unit_frames/ut_lord/us_jester_roam_to_field317_0x6170.png",
-   "cell_w": 130,
-   "cell_h": 130,
-   "pictures_in_file": 764
-  },
-  {
    "key": "us_melee_attack_field315_0x6124",
    "states": [
     "US_MELEE_ATTACK"
    ],
    "what": "table field315_0x6124",
    "kind": "table",
-   "source": "UpdateLord @ 0056c560 line 974 (state US_MELEE_ATTACK from line 724)",
+   "source": "UpdateLord @ 0056c560 line 681 (state US_MELEE_ATTACK from line 676)",
    "title": "table field315_0x6124",
    "head": "Melee attack",
    "gm1": "gm/body_lord.gm1",
@@ -64233,7 +64391,7 @@
    ],
    "what": "table field316_0x614c",
    "kind": "table",
-   "source": "UpdateLord @ 0056c560 line 982 (state US_MELEE_ATTACK from line 724)",
+   "source": "UpdateLord @ 0056c560 line 686 (state US_MELEE_ATTACK from line 676)",
    "title": "table field316_0x614c",
    "head": "Melee attack",
    "gm1": "gm/body_lord.gm1",
@@ -64434,7 +64592,7 @@
    ],
    "what": "table field317_0x6170",
    "kind": "table",
-   "source": "UpdateLord @ 0056c560 line 989 (state US_MELEE_ATTACK from line 724)",
+   "source": "UpdateLord @ 0056c560 line 692 (state US_MELEE_ATTACK from line 676)",
    "title": "table field317_0x6170",
    "head": "Melee attack",
    "gm1": "gm/body_lord.gm1",
@@ -64625,11 +64783,616 @@
    "pictures_in_file": 764
   },
   {
+   "key": "us_melee_attack_wall_field315_0x6124",
+   "states": [
+    "US_MELEE_ATTACK_WALL"
+   ],
+   "what": "table field315_0x6124",
+   "kind": "table",
+   "source": "UpdateLord @ 0056c560 line 974 (state US_MELEE_ATTACK_WALL from line 940)",
+   "title": "table field315_0x6124",
+   "head": "Hit a wall or building",
+   "gm1": "gm/body_lord.gm1",
+   "pictures": [
+    448,
+    456,
+    464,
+    472,
+    480,
+    488,
+    496,
+    504,
+    512,
+    520,
+    528,
+    536
+   ],
+   "frames": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12
+   ],
+   "tables": [
+    "field315_0x6124"
+   ],
+   "sequences": [
+    [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     7,
+     8,
+     9,
+     9,
+     9,
+     9,
+     10,
+     10,
+     11
+    ]
+   ],
+   "table_values": [
+    [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     8,
+     9,
+     10,
+     10,
+     10,
+     10,
+     11,
+     11,
+     12
+    ]
+   ],
+   "ticks_per_step": 4,
+   "ticks_note": "one table step every animationSpeed + 1 = 4 ticks (animationSpeed 3)",
+   "formula": "gfxNumber = 0x1b9 + facing + frame * 8, frame from field315_0x6124",
+   "facings": 8,
+   "facing_rows": [
+    [
+     448,
+     456,
+     464,
+     472,
+     480,
+     488,
+     496,
+     504,
+     512,
+     520,
+     528,
+     536
+    ],
+    [
+     449,
+     457,
+     465,
+     473,
+     481,
+     489,
+     497,
+     505,
+     513,
+     521,
+     529,
+     537
+    ],
+    [
+     450,
+     458,
+     466,
+     474,
+     482,
+     490,
+     498,
+     506,
+     514,
+     522,
+     530,
+     538
+    ],
+    [
+     451,
+     459,
+     467,
+     475,
+     483,
+     491,
+     499,
+     507,
+     515,
+     523,
+     531,
+     539
+    ],
+    [
+     452,
+     460,
+     468,
+     476,
+     484,
+     492,
+     500,
+     508,
+     516,
+     524,
+     532,
+     540
+    ],
+    [
+     453,
+     461,
+     469,
+     477,
+     485,
+     493,
+     501,
+     509,
+     517,
+     525,
+     533,
+     541
+    ],
+    [
+     454,
+     462,
+     470,
+     478,
+     486,
+     494,
+     502,
+     510,
+     518,
+     526,
+     534,
+     542
+    ],
+    [
+     455,
+     463,
+     471,
+     479,
+     487,
+     495,
+     503,
+     511,
+     519,
+     527,
+     535,
+     543
+    ]
+   ],
+   "strip": "unit_frames/ut_lord/us_melee_attack_wall_field315_0x6124.png",
+   "cell_w": 130,
+   "cell_h": 130,
+   "pictures_in_file": 764
+  },
+  {
+   "key": "us_melee_attack_wall_field316_0x614c",
+   "states": [
+    "US_MELEE_ATTACK_WALL"
+   ],
+   "what": "table field316_0x614c",
+   "kind": "table",
+   "source": "UpdateLord @ 0056c560 line 982 (state US_MELEE_ATTACK_WALL from line 940)",
+   "title": "table field316_0x614c",
+   "head": "Hit a wall or building",
+   "gm1": "gm/body_lord.gm1",
+   "pictures": [
+    544,
+    552,
+    560,
+    568,
+    576,
+    584,
+    592,
+    600,
+    608,
+    616,
+    624,
+    632
+   ],
+   "frames": [
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    20,
+    21,
+    22,
+    23,
+    24
+   ],
+   "tables": [
+    "field316_0x614c"
+   ],
+   "sequences": [
+    [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     10,
+     10,
+     11
+    ]
+   ],
+   "table_values": [
+    [
+     13,
+     14,
+     15,
+     16,
+     17,
+     18,
+     19,
+     20,
+     21,
+     22,
+     23,
+     23,
+     23,
+     24
+    ]
+   ],
+   "ticks_per_step": 4,
+   "ticks_note": "one table step every animationSpeed + 1 = 4 ticks (animationSpeed 3)",
+   "formula": "gfxNumber = 0x1b9 + facing + frame * 8, frame from field316_0x614c",
+   "facings": 8,
+   "facing_rows": [
+    [
+     544,
+     552,
+     560,
+     568,
+     576,
+     584,
+     592,
+     600,
+     608,
+     616,
+     624,
+     632
+    ],
+    [
+     545,
+     553,
+     561,
+     569,
+     577,
+     585,
+     593,
+     601,
+     609,
+     617,
+     625,
+     633
+    ],
+    [
+     546,
+     554,
+     562,
+     570,
+     578,
+     586,
+     594,
+     602,
+     610,
+     618,
+     626,
+     634
+    ],
+    [
+     547,
+     555,
+     563,
+     571,
+     579,
+     587,
+     595,
+     603,
+     611,
+     619,
+     627,
+     635
+    ],
+    [
+     548,
+     556,
+     564,
+     572,
+     580,
+     588,
+     596,
+     604,
+     612,
+     620,
+     628,
+     636
+    ],
+    [
+     549,
+     557,
+     565,
+     573,
+     581,
+     589,
+     597,
+     605,
+     613,
+     621,
+     629,
+     637
+    ],
+    [
+     550,
+     558,
+     566,
+     574,
+     582,
+     590,
+     598,
+     606,
+     614,
+     622,
+     630,
+     638
+    ],
+    [
+     551,
+     559,
+     567,
+     575,
+     583,
+     591,
+     599,
+     607,
+     615,
+     623,
+     631,
+     639
+    ]
+   ],
+   "strip": "unit_frames/ut_lord/us_melee_attack_wall_field316_0x614c.png",
+   "cell_w": 130,
+   "cell_h": 130,
+   "pictures_in_file": 764
+  },
+  {
+   "key": "us_melee_attack_wall_field317_0x6170",
+   "states": [
+    "US_MELEE_ATTACK_WALL"
+   ],
+   "what": "table field317_0x6170",
+   "kind": "table",
+   "source": "UpdateLord @ 0056c560 line 989 (state US_MELEE_ATTACK_WALL from line 940)",
+   "title": "table field317_0x6170",
+   "head": "Hit a wall or building",
+   "gm1": "gm/body_lord.gm1",
+   "pictures": [
+    640,
+    648,
+    656,
+    664,
+    672,
+    680,
+    688,
+    696,
+    704,
+    712,
+    720,
+    728
+   ],
+   "frames": [
+    25,
+    26,
+    27,
+    28,
+    29,
+    30,
+    31,
+    32,
+    33,
+    34,
+    35,
+    36
+   ],
+   "tables": [
+    "field317_0x6170"
+   ],
+   "sequences": [
+    [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11
+    ]
+   ],
+   "table_values": [
+    [
+     25,
+     26,
+     27,
+     28,
+     29,
+     30,
+     31,
+     32,
+     33,
+     34,
+     35,
+     36
+    ]
+   ],
+   "ticks_per_step": 4,
+   "ticks_note": "one table step every animationSpeed + 1 = 4 ticks (animationSpeed 3)",
+   "formula": "gfxNumber = 0x1b9 + facing + frame * 8, frame from field317_0x6170",
+   "facings": 8,
+   "facing_rows": [
+    [
+     640,
+     648,
+     656,
+     664,
+     672,
+     680,
+     688,
+     696,
+     704,
+     712,
+     720,
+     728
+    ],
+    [
+     641,
+     649,
+     657,
+     665,
+     673,
+     681,
+     689,
+     697,
+     705,
+     713,
+     721,
+     729
+    ],
+    [
+     642,
+     650,
+     658,
+     666,
+     674,
+     682,
+     690,
+     698,
+     706,
+     714,
+     722,
+     730
+    ],
+    [
+     643,
+     651,
+     659,
+     667,
+     675,
+     683,
+     691,
+     699,
+     707,
+     715,
+     723,
+     731
+    ],
+    [
+     644,
+     652,
+     660,
+     668,
+     676,
+     684,
+     692,
+     700,
+     708,
+     716,
+     724,
+     732
+    ],
+    [
+     645,
+     653,
+     661,
+     669,
+     677,
+     685,
+     693,
+     701,
+     709,
+     717,
+     725,
+     733
+    ],
+    [
+     646,
+     654,
+     662,
+     670,
+     678,
+     686,
+     694,
+     702,
+     710,
+     718,
+     726,
+     734
+    ],
+    [
+     647,
+     655,
+     663,
+     671,
+     679,
+     687,
+     695,
+     703,
+     711,
+     719,
+     727,
+     735
+    ]
+   ],
+   "strip": "unit_frames/ut_lord/us_melee_attack_wall_field317_0x6170.png",
+   "cell_w": 130,
+   "cell_h": 130,
+   "pictures_in_file": 764
+  },
+  {
    "key": "death_lord_field18_0xb84",
    "states": [
     "death"
    ],
-   "what": "The lord's death: picture = frame + 0x2e0, one direction (facingDirection 0; UpdateLord @ 0056c560 lines 892-906, label LAB_0056dccf, which the death branches jump to); a lord with unknownLordTypeBasedMissionSpecificValue_01 = 1 takes frame + 0x260 (local_10 = 0x80, lines 60-63). At step 0x10 the game plays general_warning1.wav for the lord's own player (lines 907-911).",
+   "what": "The lord's death: picture = frame + 0x2e0, one direction (facingDirection 0; UpdateLord @ 0056c560 lines 892-906, label LAB_0056dccf, which the death branches jump to), at the end the still picture 0x2fc (line 900); a lord with unknownLordTypeBasedMissionSpecificValue_01 = 1 takes frame + 0x260 (local_10 = 0x80, lines 60-63). At step 0x10 the game plays general_warning1.wav for the lord's own player, and for the player who killed him (lastEncounteredEnemyPlayerID) one of general_victory3.wav, general_victory4.wav, general_victory5.wav at random (lines 907-931; checker 06.12.2026).",
    "kind": "table",
    "source": "UpdateLord @ 0056c560 lines 892-906 (animationSpeed 2, line 894)",
    "title": "table field18_0xb84",
@@ -64999,9 +65762,9 @@
    "states": [
     "US_MOVE_TO_DESTINATION"
    ],
-   "what": "Layer: gfxNumber = facing + 0x9 + step * 8 (UpdateShield lines 217-230 (walk mode 0x10, offset 9); updateUnits @ 00579300 lines 652-658).",
+   "what": "Layer: gfxNumber = facing + 0x9 + step * 8 (UpdateShield lines 217-230 (walk mode 0x10, offset 9; stateBasedSpeed 1 while moveInstructionSpeedDelayTracker is 0, line 223, 0 under 0x47, else -1 = stands); updateUnits @ 00579300 lines 652-658).",
    "kind": "layers",
-   "source": "UpdateShield @ 0053c300 lines 217-230 (walk mode 0x10, offset 9); updateUnits @ 00579300 lines 652-658",
+   "source": "UpdateShield @ 0053c300 lines 217-230 (walk mode 0x10, offset 9; stateBasedSpeed 1 while moveInstructionSpeedDelayTracker is 0, line 223, 0 under 0x47, else -1 = stands); updateUnits @ 00579300 lines 652-658",
    "title": "1 layer",
    "head": "Move",
    "gm1": "gm/body_shield.gm1",
@@ -65043,8 +65806,8 @@
      15
     ]
    ],
-   "ticks_per_step": 2,
-   "ticks_note": "one picture per move; a move every calculatedMovementSpeed + stateBasedSpeed + moveDelay + 1 ticks (updateUnits @ 00579300 lines 551-555) = 2 on plain ground with DAT_UNIT_MOVEMENT_SPEED_ARRAY[60] = 1 and stateBasedSpeed 0; moveDelay 0 while the unit is alone on its tile - only when units share a tile does setMoveDelayForUnitsOnSameTiles give all but the first fastest one a delay that each move lowers by 2 (decompiled_screen.c:535-700)",
+   "ticks_per_step": 3,
+   "ticks_note": "one picture per move; a move every calculatedMovementSpeed + stateBasedSpeed + moveDelay + 1 ticks (updateUnits @ 00579300 lines 551-555) = 3 on plain ground with DAT_UNIT_MOVEMENT_SPEED_ARRAY[60] = 1 and stateBasedSpeed 1 (UpdateShield @ 0053c300 line 223); moveDelay 0 while the unit is alone on its tile - only when units share a tile does setMoveDelayForUnitsOnSameTiles give all but the first fastest one a delay that each move lowers by 2 (decompiled_screen.c:535-700)",
    "formula": "gfxNumber = facing + 0x9 + step * 8",
    "facings": 8,
    "facing_rows": [
@@ -65341,9 +66104,9 @@
    "states": [
     "US_MOVE_TO_DESTINATION"
    ],
-   "what": "Layers: gfxNumber = facing + 0x1c1 + step * 8, imageIDUnk = facing + 0x241 + step * 8 (UpdateCatapult lines 302-320 (walk mode 0x15, offset 0x1c1, stateBasedSpeed 1 unless isMatchingSpeed); updateUnits @ 00579300 lines 714-724, 741-744).",
+   "what": "Layers: gfxNumber = facing + 0x1c1 + step * 8, imageIDUnk = facing + 0x241 + step * 8 (UpdateCatapult lines 302-320 (walk mode 0x15, offset 0x1c1, stateBasedSpeed 1 while moveInstructionSpeedDelayTracker is 0 and isMatchingSpeed is off, line 308; -1 = stands, walk mode 0, from a tracker of 0x47, lines 312-319); updateUnits @ 00579300 lines 714-724, 741-744).",
    "kind": "layers",
-   "source": "UpdateCatapult @ 00568320 lines 302-320 (walk mode 0x15, offset 0x1c1, stateBasedSpeed 1 unless isMatchingSpeed); updateUnits @ 00579300 lines 714-724, 741-744",
+   "source": "UpdateCatapult @ 00568320 lines 302-320 (walk mode 0x15, offset 0x1c1, stateBasedSpeed 1 while moveInstructionSpeedDelayTracker is 0 and isMatchingSpeed is off, line 308; -1 = stands, walk mode 0, from a tracker of 0x47, lines 312-319); updateUnits @ 00579300 lines 714-724, 741-744",
    "title": "2 layers",
    "head": "Move",
    "gm1": "gm/body_catapult.gm1",
@@ -65385,8 +66148,8 @@
      15
     ]
    ],
-   "ticks_per_step": 7,
-   "ticks_note": "one picture per move; a move every calculatedMovementSpeed + stateBasedSpeed + moveDelay + 1 ticks (updateUnits @ 00579300 lines 551-555) = 7 on plain ground with DAT_UNIT_MOVEMENT_SPEED_ARRAY[39] = 6 and stateBasedSpeed 0; moveDelay 0 while the unit is alone on its tile - only when units share a tile does setMoveDelayForUnitsOnSameTiles give all but the first fastest one a delay that each move lowers by 2 (decompiled_screen.c:535-700)",
+   "ticks_per_step": 8,
+   "ticks_note": "one picture per move; a move every calculatedMovementSpeed + stateBasedSpeed + moveDelay + 1 ticks (updateUnits @ 00579300 lines 551-555) = 8 on plain ground with DAT_UNIT_MOVEMENT_SPEED_ARRAY[39] = 6 and stateBasedSpeed 1 (UpdateCatapult @ 00568320 line 308); moveDelay 0 while the unit is alone on its tile - only when units share a tile does setMoveDelayForUnitsOnSameTiles give all but the first fastest one a delay that each move lowers by 2 (decompiled_screen.c:535-700)",
    "formula": "gfxNumber = facing + 0x1c1 + step * 8; imageIDUnk = facing + 0x241 + step * 8",
    "facings": 8,
    "facing_rows": [
@@ -65587,15 +66350,15 @@
    "pictures_in_file": 712
   },
   {
-   "key": "shoot",
+   "key": "load",
    "states": [
     "2"
    ],
-   "what": "Layers: gfxNumber = facing + -0x7 + field73_0x1784 * 8, imageIDUnk = facing + -0x7 + field74_0x17ac * 8 (UpdateCatapult lines 443-471 (animationSpeed 5)).",
+   "what": "Layers: gfxNumber = facing + -0x7 + field73_0x1784 * 8, imageIDUnk = facing + -0x7 + field74_0x17ac * 8 (UpdateCatapult lines 443-476 (animationSpeed 5; sound FX_CA_LOAD at step 1, lines 448-454; with targetingType UIT_THROW_COW the engine turns to the target tile, lines 455-460; a table value under 1 ends it: US_RELOAD_WEAPONUnk, lines 464-467)).",
    "kind": "layers",
-   "source": "UpdateCatapult @ 00568320 lines 443-471 (animationSpeed 5)",
+   "source": "UpdateCatapult @ 00568320 lines 443-476 (animationSpeed 5; sound FX_CA_LOAD at step 1, lines 448-454; with targetingType UIT_THROW_COW the engine turns to the target tile, lines 455-460; a table value under 1 ends it: US_RELOAD_WEAPONUnk, lines 464-467)",
    "title": "2 layers",
-   "head": "Shoot",
+   "head": "Load",
    "gm1": "gm/body_catapult.gm1",
    "pictures": [
     0,
@@ -65795,21 +66558,21 @@
      ]
     }
    ],
-   "strip": "unit_frames/ut_s_catapult/shoot.png",
+   "strip": "unit_frames/ut_s_catapult/load.png",
    "cell_w": 185,
    "cell_h": 185,
    "pictures_in_file": 712
   },
   {
-   "key": "cow",
+   "key": "fire",
    "states": [
-    "2"
+    "US_RELOAD_WEAPONUnk"
    ],
-   "what": "Layers: gfxNumber = facing + -0x7 + field75_0x17d4 * 8, imageIDUnk = facing + -0x7 + field76_0x17fc * 8 (UpdateCatapult lines 542-563 (targetingType UIT_THROW_COW, line 544; animationSpeed 2)).",
+   "what": "Layers: gfxNumber = facing + -0x7 + field75_0x17d4 * 8, imageIDUnk = facing + -0x7 + field76_0x17fc * 8 (UpdateCatapult lines 542-653 (animationSpeed 2; sound FX_CA_FIRE at step 2, lines 550-556; at table value 0x17 the shot leaves, lines 568-650: a stone (stoneAmmunition - 1, shootProjectile ET_CATAPULT, lines 586-608) or, with targetingType UIT_THROW_COW, a cow - with the player's value counter at 1 or more: counter - 1 and the nearest idle cow removed (findNearestIdleCowForPlayer), lines 610-627; with counter under 1 a stone, lines 628-650)).",
    "kind": "layers",
-   "source": "UpdateCatapult @ 00568320 lines 542-563 (targetingType UIT_THROW_COW, line 544; animationSpeed 2)",
+   "source": "UpdateCatapult @ 00568320 lines 542-653 (animationSpeed 2; sound FX_CA_FIRE at step 2, lines 550-556; at table value 0x17 the shot leaves, lines 568-650: a stone (stoneAmmunition - 1, shootProjectile ET_CATAPULT, lines 586-608) or, with targetingType UIT_THROW_COW, a cow - with the player's value counter at 1 or more: counter - 1 and the nearest idle cow removed (findNearestIdleCowForPlayer), lines 610-627; with counter under 1 a stone, lines 628-650)",
    "title": "2 layers",
-   "head": "Throw a cow",
+   "head": "Fire (stone or cow)",
    "gm1": "gm/body_catapult.gm1",
    "pictures": [
     104,
@@ -66033,7 +66796,7 @@
      ]
     }
    ],
-   "strip": "unit_frames/ut_s_catapult/cow.png",
+   "strip": "unit_frames/ut_s_catapult/fire.png",
    "cell_w": 185,
    "cell_h": 185,
    "pictures_in_file": 712
@@ -66181,15 +66944,15 @@
    "pictures_in_file": 576
   },
   {
-   "key": "shoot",
+   "key": "load",
    "states": [
     "2"
    ],
-   "what": "Layers: gfxNumber = (facing + 4) mod 8 + -0x7 + field78_0x183c * 8, imageIDUnk = (facing + 4) mod 8 + -0x7 + field79_0x18a0 * 8, imageID2 = (facing + 4) mod 8 + -0x7 + field80_0x1904 * 8 (UpdateTrebuchet lines 375-427 (animationSpeed 5)).",
+   "what": "Layers: gfxNumber = (facing + 4) mod 8 + -0x7 + field78_0x183c * 8, imageIDUnk = (facing + 4) mod 8 + -0x7 + field79_0x18a0 * 8, imageID2 = (facing + 4) mod 8 + -0x7 + field80_0x1904 * 8 (UpdateTrebuchet lines 375-432 (animationSpeed 5; sound FX_TR_LOAD at step 1, lines 385-391, and FX_TR_FIRE at step 0x21, lines 392-398; with targetingType UIT_THROW_COW the engine turns to the target tile, lines 379-384; a table value under 1 ends it: US_RELOAD_WEAPONUnk, lines 402-405)).",
    "kind": "layers",
-   "source": "UpdateTrebuchet @ 00569410 lines 375-427 (animationSpeed 5)",
+   "source": "UpdateTrebuchet @ 00569410 lines 375-432 (animationSpeed 5; sound FX_TR_LOAD at step 1, lines 385-391, and FX_TR_FIRE at step 0x21, lines 392-398; with targetingType UIT_THROW_COW the engine turns to the target tile, lines 379-384; a table value under 1 ends it: US_RELOAD_WEAPONUnk, lines 402-405)",
    "title": "3 layers",
-   "head": "Shoot",
+   "head": "Load",
    "gm1": "gm/body_trebutchet.gm1",
    "pictures": [
     0,
@@ -66707,21 +67470,21 @@
      ]
     }
    ],
-   "strip": "unit_frames/ut_s_trebuchet/shoot.png",
+   "strip": "unit_frames/ut_s_trebuchet/load.png",
    "cell_w": 250,
    "cell_h": 250,
    "pictures_in_file": 576
   },
   {
-   "key": "cow",
+   "key": "fire",
    "states": [
-    "2"
+    "US_RELOAD_WEAPONUnk"
    ],
-   "what": "Layers: gfxNumber = (facing + 4) mod 8 + -0x7 + field81_0x196c * 8, imageIDUnk = (facing + 4) mod 8 + -0x7 + field82_0x19a8 * 8, imageID2 = (facing + 4) mod 8 + -0x7 + field83_0x19e4 * 8 (UpdateTrebuchet lines 523-555 (targetingType UIT_THROW_COW, line 525; animationSpeed 2)).",
+   "what": "Layers: gfxNumber = (facing + 4) mod 8 + -0x7 + field81_0x196c * 8, imageIDUnk = (facing + 4) mod 8 + -0x7 + field82_0x19a8 * 8, imageID2 = (facing + 4) mod 8 + -0x7 + field83_0x19e4 * 8 (UpdateTrebuchet lines 523-660 (animationSpeed 2; at value 0x1b of table field82_0x19a8 the shot leaves, lines 560-640: a stone (stoneAmmunition - 1, shootProjectile ET_TREBUCHET, lines 578-598) or, with targetingType UIT_THROW_COW, a cow - with the player's value counter at 1 or more: counter - 1 and the nearest idle cow removed (findNearestIdleCowForPlayer), lines 600-617; else a stone, lines 619-640)).",
    "kind": "layers",
-   "source": "UpdateTrebuchet @ 00569410 lines 523-555 (targetingType UIT_THROW_COW, line 525; animationSpeed 2)",
+   "source": "UpdateTrebuchet @ 00569410 lines 523-660 (animationSpeed 2; at value 0x1b of table field82_0x19a8 the shot leaves, lines 560-640: a stone (stoneAmmunition - 1, shootProjectile ET_TREBUCHET, lines 578-598) or, with targetingType UIT_THROW_COW, a cow - with the player's value counter at 1 or more: counter - 1 and the nearest idle cow removed (findNearestIdleCowForPlayer), lines 600-617; else a stone, lines 619-640)",
    "title": "3 layers",
-   "head": "Throw a cow",
+   "head": "Fire (stone or cow)",
    "gm1": "gm/body_trebutchet.gm1",
    "pictures": [
     0,
@@ -67096,7 +67859,7 @@
      ]
     }
    ],
-   "strip": "unit_frames/ut_s_trebuchet/cow.png",
+   "strip": "unit_frames/ut_s_trebuchet/fire.png",
    "cell_w": 250,
    "cell_h": 250,
    "pictures_in_file": 576
@@ -67307,15 +68070,15 @@
    "pictures_in_file": 488
   },
   {
-   "key": "shoot",
+   "key": "load",
    "states": [
     "2"
    ],
-   "what": "Layers: gfxNumber = facing + -0x7 + field84_0x1a24 * 8, imageIDUnk = facing + -0x7 + field85_0x1a60 * 8 (UpdateMangonel lines 347-364 (animationSpeed 5)).",
+   "what": "Layers: gfxNumber = facing + -0x7 + field84_0x1a24 * 8, imageIDUnk = facing + -0x7 + field85_0x1a60 * 8 (UpdateMangonel lines 347-372 (animationSpeed 5; sound FX_MA_LOAD, line 355; a table value under 1 ends it: US_RELOAD_WEAPONUnk, line 371)).",
    "kind": "layers",
-   "source": "UpdateMangonel @ 0056a3f0 lines 347-364 (animationSpeed 5)",
+   "source": "UpdateMangonel @ 0056a3f0 lines 347-372 (animationSpeed 5; sound FX_MA_LOAD, line 355; a table value under 1 ends it: US_RELOAD_WEAPONUnk, line 371)",
    "title": "2 layers",
-   "head": "Shoot",
+   "head": "Load",
    "gm1": "gm/body_mangonel.gm1",
    "pictures": [
     0,
@@ -67527,21 +68290,21 @@
      ]
     }
    ],
-   "strip": "unit_frames/ut_s_mangonel/shoot.png",
+   "strip": "unit_frames/ut_s_mangonel/load.png",
    "cell_w": 185,
    "cell_h": 185,
    "pictures_in_file": 488
   },
   {
-   "key": "reload",
+   "key": "fire",
    "states": [
     "US_RELOAD_WEAPONUnk"
    ],
-   "what": "Layers: gfxNumber = facing + -0x7 + field86_0x1a9c * 8, imageIDUnk = facing + -0x7 + field87_0x1ad8 * 8 (UpdateMangonel lines 374-390 (animationSpeed 2)).",
+   "what": "Layers: gfxNumber = facing + -0x7 + field86_0x1a9c * 8, imageIDUnk = facing + -0x7 + field87_0x1ad8 * 8 (UpdateMangonel lines 374-425 (animationSpeed 2; sound FX_MA_FIRE, line 381; at table value 0x16 seven shots leave, a loop of shootProjectile, lines 395-408)).",
    "kind": "layers",
-   "source": "UpdateMangonel @ 0056a3f0 lines 374-390 (animationSpeed 2)",
+   "source": "UpdateMangonel @ 0056a3f0 lines 374-425 (animationSpeed 2; sound FX_MA_FIRE, line 381; at table value 0x16 seven shots leave, a loop of shootProjectile, lines 395-408)",
    "title": "2 layers",
-   "head": "Reload",
+   "head": "Fire",
    "gm1": "gm/body_mangonel.gm1",
    "pictures": [
     112,
@@ -67777,7 +68540,7 @@
      ]
     }
    ],
-   "strip": "unit_frames/ut_s_mangonel/reload.png",
+   "strip": "unit_frames/ut_s_mangonel/fire.png",
    "cell_w": 185,
    "cell_h": 185,
    "pictures_in_file": 488
@@ -68524,15 +69287,15 @@
    "pictures_in_file": 344
   },
   {
-   "key": "shoot",
+   "key": "load",
    "states": [
     "2"
    ],
-   "what": "Layers: gfxNumber = (facing + 4) mod 8 + -0x7 + field88_0x1b14 * 8, imageIDUnk = (facing + 4) mod 8 + -0x7 + field89_0x1b50 * 8 (UpdateBallista lines 346-372 (animationSpeed 8)).",
+   "what": "Layers: gfxNumber = (facing + 4) mod 8 + -0x7 + field88_0x1b14 * 8, imageIDUnk = (facing + 4) mod 8 + -0x7 + field89_0x1b50 * 8 (UpdateBallista lines 346-380 (animationSpeed 8; sound FX_BALLISTA_LOAD, line 354; a table value under 1 ends it: US_RELOAD_WEAPONUnk, line 379)).",
    "kind": "layers",
-   "source": "UpdateBallista @ 0056ecd0 lines 346-372 (animationSpeed 8)",
+   "source": "UpdateBallista @ 0056ecd0 lines 346-380 (animationSpeed 8; sound FX_BALLISTA_LOAD, line 354; a table value under 1 ends it: US_RELOAD_WEAPONUnk, line 379)",
    "title": "2 layers",
-   "head": "Shoot",
+   "head": "Load",
    "gm1": "gm/body_ballista.gm1",
    "pictures": [
     0,
@@ -68720,21 +69483,21 @@
      ]
     }
    ],
-   "strip": "unit_frames/ut_s_ballista/shoot.png",
+   "strip": "unit_frames/ut_s_ballista/load.png",
    "cell_w": 130,
    "cell_h": 130,
    "pictures_in_file": 344
   },
   {
-   "key": "reload",
+   "key": "fire",
    "states": [
     "US_RELOAD_WEAPONUnk"
    ],
-   "what": "Layers: gfxNumber = (facing + 4) mod 8 + -0x7 + field90_0x1b8c * 8, imageIDUnk = (facing + 4) mod 8 + -0x7 + field91_0x1bc8 * 8 (UpdateBallista lines 382-407 (animationSpeed 2)).",
+   "what": "Layers: gfxNumber = (facing + 4) mod 8 + -0x7 + field90_0x1b8c * 8, imageIDUnk = (facing + 4) mod 8 + -0x7 + field91_0x1bc8 * 8 (UpdateBallista lines 382-440 (animationSpeed 2; sound FX_BALLISTA_FIRE, line 389; the shot, shootProjectile, line 420)).",
    "kind": "layers",
-   "source": "UpdateBallista @ 0056ecd0 lines 382-407 (animationSpeed 2)",
+   "source": "UpdateBallista @ 0056ecd0 lines 382-440 (animationSpeed 2; sound FX_BALLISTA_FIRE, line 389; the shot, shootProjectile, line 420)",
    "title": "2 layers",
-   "head": "Reload",
+   "head": "Fire",
    "gm1": "gm/body_ballista.gm1",
    "pictures": [
     56,
@@ -68946,7 +69709,7 @@
      ]
     }
    ],
-   "strip": "unit_frames/ut_s_ballista/reload.png",
+   "strip": "unit_frames/ut_s_ballista/fire.png",
    "cell_w": 130,
    "cell_h": 130,
    "pictures_in_file": 344
@@ -69337,15 +70100,15 @@
    "pictures_in_file": 600
   },
   {
-   "key": "shoot",
+   "key": "load",
    "states": [
     "2"
    ],
-   "what": "Layers: gfxNumber = (facing + 4) mod 8 + -0x7 + field182_0x35dc * 8, imageIDUnk = (facing + 4) mod 8 + 0xa1 + field182_0x35dc * 8 (UpdateFireBallista lines 352-383 (animationSpeed 5; imageIDUnk takes the same table value, animationFrame)).",
+   "what": "Layers: gfxNumber = (facing + 4) mod 8 + -0x7 + field182_0x35dc * 8, imageIDUnk = (facing + 4) mod 8 + 0xa1 + field182_0x35dc * 8 (UpdateFireBallista lines 352-386 (animationSpeed 5; sound FX_BALLISTA_LOAD, line 360; imageIDUnk takes the same table value, animationFrame; a table value under 1 ends it: US_RELOAD_WEAPONUnk, line 369)).",
    "kind": "layers",
-   "source": "UpdateFireBallista @ 00577cc0 lines 352-383 (animationSpeed 5; imageIDUnk takes the same table value, animationFrame)",
+   "source": "UpdateFireBallista @ 00577cc0 lines 352-386 (animationSpeed 5; sound FX_BALLISTA_LOAD, line 360; imageIDUnk takes the same table value, animationFrame; a table value under 1 ends it: US_RELOAD_WEAPONUnk, line 369)",
    "title": "2 layers",
-   "head": "Shoot",
+   "head": "Load",
    "gm1": "gm/body_arab_ballista.gm1",
    "pictures": [
     0,
@@ -69497,21 +70260,21 @@
      ]
     }
    ],
-   "strip": "unit_frames/ut_s_fballista/shoot.png",
+   "strip": "unit_frames/ut_s_fballista/load.png",
    "cell_w": 130,
    "cell_h": 130,
    "pictures_in_file": 600
   },
   {
-   "key": "reload",
+   "key": "fire",
    "states": [
     "US_RELOAD_WEAPONUnk"
    ],
-   "what": "Layers: gfxNumber = (facing + 4) mod 8 + -0x7 + field183_0x3654 * 8, imageIDUnk = (facing + 4) mod 8 + 0xa1 + field183_0x3654 * 8 (UpdateFireBallista lines 387-405 (animationSpeed 2)).",
+   "what": "Layers: gfxNumber = (facing + 4) mod 8 + -0x7 + field183_0x3654 * 8, imageIDUnk = (facing + 4) mod 8 + 0xa1 + field183_0x3654 * 8 (UpdateFireBallista lines 387-446 (animationSpeed 2; sound FX_ARAB_BALLISTA_FIRE, line 412; the shot, shootProjectile, line 428)).",
    "kind": "layers",
-   "source": "UpdateFireBallista @ 00577cc0 lines 387-405 (animationSpeed 2)",
+   "source": "UpdateFireBallista @ 00577cc0 lines 387-446 (animationSpeed 2; sound FX_ARAB_BALLISTA_FIRE, line 412; the shot, shootProjectile, line 428)",
    "title": "2 layers",
-   "head": "Reload",
+   "head": "Fire",
    "gm1": "gm/body_arab_ballista.gm1",
    "pictures": [
     64,
@@ -69711,7 +70474,7 @@
      ]
     }
    ],
-   "strip": "unit_frames/ut_s_fballista/reload.png",
+   "strip": "unit_frames/ut_s_fballista/fire.png",
    "cell_w": 130,
    "cell_h": 130,
    "pictures_in_file": 600

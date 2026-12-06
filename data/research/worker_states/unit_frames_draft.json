@@ -386,6 +386,10 @@
      "walk_offset": null
     }
    ],
+   "liga_note": [
+    "Team-Liga: 6 of 1906 instructions of UpdateCrusaderArcher differ in the Liga game (code_abgleich.json, run lauf_s_20261103): 0055abf9 CMP word ptr [EAX + 0x13887f2],0x190 (bytes 6681b8f28738012001); 0055ac2a CMP CX,0x190 (bytes 6681f92001); 0055ac40 CMP CX,0x1b0 (bytes 6681f94001); 0055b1b9 AND ECX,0xfffffffd (bytes 83e100); 0055b1bc ADD ECX,0x4 (bytes 83c101); 0055bb79 MOVZX EAX,word ptr [EAX + 0x13888e8] (jump into Liga code) - what they change in the animations: not read.",
+    "Team-Liga: 6 von 1906 Befehlen von UpdateCrusaderArcher weichen im Liga-Spiel ab (code_abgleich.json, Lauf lauf_s_20261103): 0055abf9 CMP word ptr [EAX + 0x13887f2],0x190 (Bytes 6681b8f28738012001); 0055ac2a CMP CX,0x190 (Bytes 6681f92001); 0055ac40 CMP CX,0x1b0 (Bytes 6681f94001); 0055b1b9 AND ECX,0xfffffffd (Bytes 83e100); 0055b1bc ADD ECX,0x4 (Bytes 83c101); 0055bb79 MOVZX EAX,word ptr [EAX + 0x13888e8] (Sprung in Liga-Code) - was sie an den Animationen ändern: nicht gelesen."
+   ],
    "state_form": "switch",
    "top_gm1": null
   },
@@ -677,6 +681,10 @@
      "anim_speed": 2,
      "walk_offset": null
     }
+   ],
+   "liga_note": [
+    "Team-Liga: 8 of 1121 instructions of UpdateCrossbowman differ in the Liga game (code_abgleich.json, run lauf_s_20261103): 0055c938 CMP CX,0x190 (bytes 6681f92001); 0055c94e CMP CX,0x1b0 (bytes 6681f94001); 0055cdf7 XOR EAX,EAX (bytes 8b04); 0055cdf9 CMP dword ptr [EDX*0x4 + 0x5b9980],EAX (bytes 9580995b003c01); 0055ce00 SETZ AL (bytes 750431); 0055ce03 XOR EDI,EDI (bytes c02c); 0055ce05 LEA EAX,[EAX + EAX*0x1 + 0x2] (bytes 02040490); 0055d567 CMP word ptr [ESI + 0x13887f2],0x190 (bytes 6681bef28738012001) - what they change in the animations: not read.",
+    "Team-Liga: 8 von 1121 Befehlen von UpdateCrossbowman weichen im Liga-Spiel ab (code_abgleich.json, Lauf lauf_s_20261103): 0055c938 CMP CX,0x190 (Bytes 6681f92001); 0055c94e CMP CX,0x1b0 (Bytes 6681f94001); 0055cdf7 XOR EAX,EAX (Bytes 8b04); 0055cdf9 CMP dword ptr [EDX*0x4 + 0x5b9980],EAX (Bytes 9580995b003c01); 0055ce00 SETZ AL (Bytes 750431); 0055ce03 XOR EDI,EDI (Bytes c02c); 0055ce05 LEA EAX,[EAX + EAX*0x1 + 0x2] (Bytes 02040490); 0055d567 CMP word ptr [ESI + 0x13887f2],0x190 (Bytes 6681bef28738012001) - was sie an den Animationen ändern: nicht gelesen."
    ],
    "state_form": "switch",
    "top_gm1": null,
@@ -1002,6 +1010,10 @@
      "anim_speed": 1,
      "walk_offset": null
     }
+   ],
+   "liga_note": [
+    "Team-Liga: 4 of 1325 instructions of UpdateSpearman differ in the Liga game (code_abgleich.json, run lauf_s_20261103): 0055e044 CMP word ptr [ESI + 0x13887da],DI (jump into Liga code); 0055e3a3 MOV ECX,0x4 (bytes b902000000); 0055e3cc AND ECX,0xfffffffb (bytes 83e1f9); 0055e3cf ADD ECX,0x8 (bytes 83c10a) - what they change in the animations: not read.",
+    "Team-Liga: 4 von 1325 Befehlen von UpdateSpearman weichen im Liga-Spiel ab (code_abgleich.json, Lauf lauf_s_20261103): 0055e044 CMP word ptr [ESI + 0x13887da],DI (Sprung in Liga-Code); 0055e3a3 MOV ECX,0x4 (Bytes b902000000); 0055e3cc AND ECX,0xfffffffb (Bytes 83e1f9); 0055e3cf ADD ECX,0x8 (Bytes 83c10a) - was sie an den Animationen ändern: nicht gelesen."
    ],
    "state_form": "switch",
    "top_gm1": null
@@ -1440,6 +1452,10 @@
      "walk_offset": null
     }
    ],
+   "liga_note": [
+    "Team-Liga: 3 of 1261 instructions of UpdatePikeman differ in the Liga game (code_abgleich.json, run lauf_s_20261103): 0055f864 MOV ECX,0x6 (bytes b905000000); 0055f8a0 AND ECX,0xfffffff0 (bytes 83e1e2); 0055f8a3 ADD ECX,0x14 (bytes 83c128) - what they change in the animations: not read.",
+    "Team-Liga: 3 von 1261 Befehlen von UpdatePikeman weichen im Liga-Spiel ab (code_abgleich.json, Lauf lauf_s_20261103): 0055f864 MOV ECX,0x6 (Bytes b905000000); 0055f8a0 AND ECX,0xfffffff0 (Bytes 83e1e2); 0055f8a3 ADD ECX,0x14 (Bytes 83c128) - was sie an den Animationen ändern: nicht gelesen."
+   ],
    "state_form": "switch",
    "top_gm1": null
   },
@@ -1730,6 +1746,10 @@
      "walk_offset": null
     }
    ],
+   "liga_note": [
+    "Team-Liga: 4 of 1228 instructions of UpdateMaceman differ in the Liga game (code_abgleich.json, run lauf_s_20261103): 00560b4f CMP word ptr [ESI + 0x1388808],CX (jump into Liga code); 00560e7f MOV ECX,0x6 (bytes b905000000); 00560eb2 AND ECX,0xffffffe1 (bytes 83e1bf); 00560eb5 ADD ECX,0x23 (bytes 83c150) - what they change in the animations: not read.",
+    "Team-Liga: 4 von 1228 Befehlen von UpdateMaceman weichen im Liga-Spiel ab (code_abgleich.json, Lauf lauf_s_20261103): 00560b4f CMP word ptr [ESI + 0x1388808],CX (Sprung in Liga-Code); 00560e7f MOV ECX,0x6 (Bytes b905000000); 00560eb2 AND ECX,0xffffffe1 (Bytes 83e1bf); 00560eb5 ADD ECX,0x23 (Bytes 83c150) - was sie an den Animationen ändern: nicht gelesen."
+   ],
    "state_form": "switch",
    "top_gm1": null
   },
@@ -1947,6 +1967,10 @@
      "anim_speed": 2,
      "walk_offset": null
     }
+   ],
+   "liga_note": [
+    "Team-Liga: 2 of 845 instructions of UpdateSwordsman differ in the Liga game (code_abgleich.json, run lauf_s_20261103): 005620e9 AND ECX,0xffffffc0 (bytes 83e1a6); 005620ec ADD ECX,0x46 (bytes 83c164) - what they change in the animations: not read.",
+    "Team-Liga: 2 von 845 Befehlen von UpdateSwordsman weichen im Liga-Spiel ab (code_abgleich.json, Lauf lauf_s_20261103): 005620e9 AND ECX,0xffffffc0 (Bytes 83e1a6); 005620ec ADD ECX,0x46 (Bytes 83c164) - was sie an den Animationen ändern: nicht gelesen."
    ],
    "state_form": "switch",
    "top_gm1": null
@@ -2168,6 +2192,10 @@
      "anim_speed": 2,
      "walk_offset": null
     }
+   ],
+   "liga_note": [
+    "Team-Liga: 2 of 826 instructions of UpdateKnight differ in the Liga game (code_abgleich.json, run lauf_s_20261103): 00562fd8 AND ECX,0xffffffc0 (bytes 83e1a6); 00562fdb ADD ECX,0x46 (bytes 83c164) - what they change in the animations: not read.",
+    "Team-Liga: 2 von 826 Befehlen von UpdateKnight weichen im Liga-Spiel ab (code_abgleich.json, Lauf lauf_s_20261103): 00562fd8 AND ECX,0xffffffc0 (Bytes 83e1a6); 00562fdb ADD ECX,0x46 (Bytes 83c164) - was sie an den Animationen ändern: nicht gelesen."
    ],
    "state_form": "switch",
    "top_gm1": "gm/body_knight_top.gm1"
@@ -2438,6 +2466,10 @@
      "walk_offset": null
     }
    ],
+   "liga_note": [
+    "Team-Liga: 6 of 1439 instructions of UpdateArabianArcher differ in the Liga game (code_abgleich.json, run lauf_s_20261103): 005705ac MOV EBP,0x190 (bytes bd20010000); 005705fe CMP CX,0x1b0 (bytes 6681f94001); 00570677 MOV word ptr [ESI + 0x138880a],BP (removed); 00570b61 AND ECX,0xfffffffd (bytes 83e1fc); 00570b64 ADD ECX,0x4 (bytes 83c105); 0057150d MOV EBP,0x190 (bytes bd20010000) - what they change in the animations: not read.",
+    "Team-Liga: 6 von 1439 Befehlen von UpdateArabianArcher weichen im Liga-Spiel ab (code_abgleich.json, Lauf lauf_s_20261103): 005705ac MOV EBP,0x190 (Bytes bd20010000); 005705fe CMP CX,0x1b0 (Bytes 6681f94001); 00570677 MOV word ptr [ESI + 0x138880a],BP (entfernt); 00570b61 AND ECX,0xfffffffd (Bytes 83e1fc); 00570b64 ADD ECX,0x4 (Bytes 83c105); 0057150d MOV EBP,0x190 (Bytes bd20010000) - was sie an den Animationen ändern: nicht gelesen."
+   ],
    "state_form": "switch",
    "top_gm1": null,
    "climb_note": [
@@ -2691,6 +2723,10 @@
      "anim_speed": 1,
      "walk_offset": null
     }
+   ],
+   "liga_note": [
+    "Team-Liga: 2 of 1058 instructions of UpdateSlave differ in the Liga game (code_abgleich.json, run lauf_s_20261103): 00571ff6 MOVZX EAX,word ptr [ESI + 0x13887da] (jump into Liga code); 0057239c PUSH 0x8 (bytes 6a01) - what they change in the animations: not read.",
+    "Team-Liga: 2 von 1058 Befehlen von UpdateSlave weichen im Liga-Spiel ab (code_abgleich.json, Lauf lauf_s_20261103): 00571ff6 MOVZX EAX,word ptr [ESI + 0x13887da] (Sprung in Liga-Code); 0057239c PUSH 0x8 (Bytes 6a01) - was sie an den Animationen ändern: nicht gelesen."
    ],
    "state_form": "switch",
    "top_gm1": null,
@@ -3010,6 +3046,10 @@
      "walk_offset": null
     }
    ],
+   "liga_note": [
+    "Team-Liga: 8 of 1340 instructions of UpdateSlinger differ in the Liga game (code_abgleich.json, run lauf_s_20261103): 00572fe9 CMP CX,0x190 (bytes 6681f9b800); 00572fff CMP CX,0x1b0 (bytes 6681f9b800); 00573082 MOV word ptr [ESI + 0x138880a],AX (removed); 00573182 CMP word ptr [ESI + 0x1388808],CX (jump into Liga code); 005734f7 AND ECX,0xfffffffd (bytes 83e1fc); 005734fa ADD ECX,0x4 (bytes 83c105); 005737a3 CMP EDI,0x1e4 (bytes 81ff44010000); 00573e12 MOV EBP,0x190 (bytes bdb8000000) - what they change in the animations: not read.",
+    "Team-Liga: 8 von 1340 Befehlen von UpdateSlinger weichen im Liga-Spiel ab (code_abgleich.json, Lauf lauf_s_20261103): 00572fe9 CMP CX,0x190 (Bytes 6681f9b800); 00572fff CMP CX,0x1b0 (Bytes 6681f9b800); 00573082 MOV word ptr [ESI + 0x138880a],AX (entfernt); 00573182 CMP word ptr [ESI + 0x1388808],CX (Sprung in Liga-Code); 005734f7 AND ECX,0xfffffffd (Bytes 83e1fc); 005734fa ADD ECX,0x4 (Bytes 83c105); 005737a3 CMP EDI,0x1e4 (Bytes 81ff44010000); 00573e12 MOV EBP,0x190 (Bytes bdb8000000) - was sie an den Animationen ändern: nicht gelesen."
+   ],
    "state_form": "switch",
    "top_gm1": null,
    "climb_note": [
@@ -3271,11 +3311,19 @@
      "walk_offset": null
     }
    ],
+   "liga_note": [
+    "Team-Liga: 4 of 1058 instructions of UpdateAssassin differ in the Liga game (code_abgleich.json, run lauf_s_20261103): 00574629 MOV word ptr [ESI + 0x138880a],AX (removed); 00574a99 MOV ECX,0xa (bytes b903000000); 00574ad2 AND ECX,0xffffffc0 (bytes 83e1ba); 00574ad5 ADD ECX,0x46 (bytes 83c14b) - what they change in the animations: not read.",
+    "Team-Liga: 4 von 1058 Befehlen von UpdateAssassin weichen im Liga-Spiel ab (code_abgleich.json, Lauf lauf_s_20261103): 00574629 MOV word ptr [ESI + 0x138880a],AX (entfernt); 00574a99 MOV ECX,0xa (Bytes b903000000); 00574ad2 AND ECX,0xffffffc0 (Bytes 83e1ba); 00574ad5 ADD ECX,0x46 (Bytes 83c14b) - was sie an den Animationen ändern: nicht gelesen."
+   ],
    "state_form": "switch",
    "top_gm1": "gm/assasin_rope.gm1",
    "climb_note": [
     "UpdateAssassin has the ladder case 0x68 (line 186, sheet offset 0x181), but DAT_UNIT_CLIMB is 0: the path finder gives it no ladder (unitCanClimb, setUnitValues @ 0053b8e0 lines 52-53, setDestinationForUnit @ 0053d3d0 lines 77, 98) - so no climbing strip; the pictures at that offset: what they show: not looked at.",
     "UpdateAssassin hat den Leiter-Zweig 0x68 (Zeile 186, Bildversatz 0x181), aber DAT_UNIT_CLIMB ist 0: die Wegsuche gibt ihm keine Leiter (unitCanClimb, setUnitValues @ 0053b8e0 Zeilen 52-53, setDestinationForUnit @ 0053d3d0 Zeilen 77, 98) - darum kein Kletter-Streifen; die Bilder bei diesem Versatz: was sie zeigen: nicht angesehen."
+   ],
+   "hand_note": [
+    "In melee the game keeps his two previous pictures (UpdateAssassin lines 223, 262-265: imageID2 = the last picture, drawYOffset = the one before) and blends them in with his picture (renderUnitAnimationWithBlendingUnk, renderUnits @ 004e7810 lines 179-198) - an after-image; not in the strips.",
+    "Im Nahkampf behält das Spiel seine zwei vorigen Bilder (UpdateAssassin Zeilen 223, 262-265: imageID2 = das letzte Bild, drawYOffset = das davor) und blendet sie mit seinem Bild ein (renderUnitAnimationWithBlendingUnk, renderUnits @ 004e7810 Zeilen 179-198) - ein Nachbild; nicht in den Streifen."
    ]
   },
   "74": {
@@ -3453,6 +3501,10 @@
      "anim_speed": 2,
      "walk_offset": null
     }
+   ],
+   "liga_note": [
+    "Team-Liga: 5 of 851 instructions of UpdateHorseArcher differ in the Liga game (code_abgleich.json, run lauf_s_20261103): 0057acae CMP word ptr [EDX + 0x13887f2],0x1b0 (bytes 6681baf28738014001); 0057ad87 CMP word ptr [ESI + 0x13887f2],0x1b0 (bytes 6681bef28738014001); 0057af36 CMP word ptr [ESI + 0x13887f2],0x1b0 (bytes 6681bef28738014001); 0057b1e2 AND ECX,0xfffffffd (bytes 83e1fc); 0057b1e5 ADD ECX,0x4 (bytes 83c105) - what they change in the animations: not read.",
+    "Team-Liga: 5 von 851 Befehlen von UpdateHorseArcher weichen im Liga-Spiel ab (code_abgleich.json, Lauf lauf_s_20261103): 0057acae CMP word ptr [EDX + 0x13887f2],0x1b0 (Bytes 6681baf28738014001); 0057ad87 CMP word ptr [ESI + 0x13887f2],0x1b0 (Bytes 6681bef28738014001); 0057af36 CMP word ptr [ESI + 0x13887f2],0x1b0 (Bytes 6681bef28738014001); 0057b1e2 AND ECX,0xfffffffd (Bytes 83e1fc); 0057b1e5 ADD ECX,0x4 (Bytes 83c105) - was sie an den Animationen ändern: nicht gelesen."
    ],
    "state_form": "switch",
    "top_gm1": "gm/body_horse_archer_top.gm1"
@@ -3649,6 +3701,10 @@
      "anim_speed": 2,
      "walk_offset": null
     }
+   ],
+   "liga_note": [
+    "Team-Liga: 2 of 795 instructions of UpdateArabianSwordsman differ in the Liga game (code_abgleich.json, run lauf_s_20261103): 0057612b AND ECX,0xffffffc0 (bytes 83e1a6); 0057612e ADD ECX,0x46 (bytes 83c164) - what they change in the animations: not read.",
+    "Team-Liga: 2 von 795 Befehlen von UpdateArabianSwordsman weichen im Liga-Spiel ab (code_abgleich.json, Lauf lauf_s_20261103): 0057612b AND ECX,0xffffffc0 (Bytes 83e1a6); 0057612e ADD ECX,0x46 (Bytes 83c164) - was sie an den Animationen ändern: nicht gelesen."
    ],
    "state_form": "switch",
    "top_gm1": null
@@ -3887,6 +3943,10 @@
      "walk_offset": null
     }
    ],
+   "liga_note": [
+    "Team-Liga: 7 of 1137 instructions of UpdateFireThrower differ in the Liga game (code_abgleich.json, run lauf_s_20261103): 00576b59 CMP CX,0x190 (bytes 6681f98000); 00576b6f CMP CX,0x1b0 (bytes 6681f98000); 00576bf2 MOV word ptr [ESI + 0x138880a],AX (removed); 00577017 AND ECX,0xfffffffd (bytes 83e1fc); 0057701a ADD ECX,0x4 (bytes 83c105); 005772ec ADD EDX,ECX (jump into Liga code); 005772ee CMP EDX,0x79 (bytes d66704) - what they change in the animations: not read.",
+    "Team-Liga: 7 von 1137 Befehlen von UpdateFireThrower weichen im Liga-Spiel ab (code_abgleich.json, Lauf lauf_s_20261103): 00576b59 CMP CX,0x190 (Bytes 6681f98000); 00576b6f CMP CX,0x1b0 (Bytes 6681f98000); 00576bf2 MOV word ptr [ESI + 0x138880a],AX (entfernt); 00577017 AND ECX,0xfffffffd (Bytes 83e1fc); 0057701a ADD ECX,0x4 (Bytes 83c105); 005772ec ADD EDX,ECX (Sprung in Liga-Code); 005772ee CMP EDX,0x79 (Bytes d66704) - was sie an den Animationen ändern: nicht gelesen."
+   ],
    "state_form": "switch",
    "top_gm1": null,
    "climb_note": [
@@ -4019,7 +4079,7 @@
      "anims": [
       {
        "table": "ANIM_Worker_Shared1",
-       "gfx_base": "0x1d0",
+       "gfx_base": "0x1b8",
        "facing": false,
        "step": 1,
        "end_gfx": null,
@@ -4027,7 +4087,20 @@
        "facing_shift": 0,
        "line": 560,
        "aim_height": null
-      },
+      }
+     ],
+     "anim_speed": 2,
+     "walk_offset": null
+    },
+    {
+     "state": "US_STONE_DEATH_03",
+     "also": [
+      "US_DEATH_02",
+      "US_STONE_DEATH_01",
+      "US_STONE_DEATH_02"
+     ],
+     "line": 570,
+     "anims": [
       {
        "table": "ANIM_Worker_Shared1",
        "gfx_base": "0x1d0",
@@ -4038,7 +4111,16 @@
        "facing_shift": 0,
        "line": 616,
        "aim_height": null
-      },
+      }
+     ],
+     "anim_speed": 2,
+     "walk_offset": null
+    },
+    {
+     "state": "US_AIM_WEAPONUnk",
+     "also": [],
+     "line": 634,
+     "anims": [
       {
        "table": "field225_0x42c4",
        "gfx_base": "0x190",
@@ -4084,9 +4166,21 @@
        "aim_height": null
       }
      ],
-     "anim_speed": 2,
+     "anim_speed": 5,
+     "walk_offset": null
+    },
+    {
+     "state": "US_MOVE_TO_DESTINATION",
+     "also": [],
+     "line": 682,
+     "anims": [],
+     "anim_speed": null,
      "walk_offset": "1"
     }
+   ],
+   "liga_note": [
+    "Team-Liga: 3 of 1063 instructions of UpdateTunneler differ in the Liga game (code_abgleich.json, run lauf_s_20261103): 0054f2de MOV ECX,0x6 (bytes b914000000); 0054f318 AND ECX,0xfffffff0 (bytes 83e100); 0054f31b ADD ECX,0x14 (bytes 83c128) - what they change in the animations: not read.",
+    "Team-Liga: 3 von 1063 Befehlen von UpdateTunneler weichen im Liga-Spiel ab (code_abgleich.json, Lauf lauf_s_20261103): 0054f2de MOV ECX,0x6 (Bytes b914000000); 0054f318 AND ECX,0xfffffff0 (Bytes 83e100); 0054f31b ADD ECX,0x14 (Bytes 83c128) - was sie an den Animationen ändern: nicht gelesen."
    ],
    "state_form": "if chain",
    "top_gm1": null
@@ -4771,6 +4865,10 @@
      "walk_offset": null
     }
    ],
+   "liga_note": [
+    "Team-Liga: 1 of 734 instructions of UpdateMonk differ in the Liga game (code_abgleich.json, run lauf_s_20261103): 00567b5b MOV ECX,0x4 (bytes b902000000) - what they change in the animations: not read.",
+    "Team-Liga: 1 von 734 Befehlen von UpdateMonk weichen im Liga-Spiel ab (code_abgleich.json, Lauf lauf_s_20261103): 00567b5b MOV ECX,0x4 (Bytes b902000000) - was sie an den Animationen ändern: nicht gelesen."
+   ],
    "state_form": "switch",
    "top_gm1": null,
    "climb_note": [
@@ -4878,9 +4976,9 @@
      "walk_offset": "1"
     },
     {
-     "state": "US_JESTER_ROAM_TO",
+     "state": "US_MELEE_ATTACK",
      "also": [],
-     "line": 619,
+     "line": 676,
      "anims": [
       {
        "table": "field315_0x6124",
@@ -4931,9 +5029,9 @@
      "walk_offset": null
     },
     {
-     "state": "US_MELEE_ATTACK",
+     "state": "US_MELEE_ATTACK_WALL",
      "also": [],
-     "line": 724,
+     "line": 940,
      "anims": [
       {
        "table": "field315_0x6124",
@@ -4969,15 +5067,19 @@
        "aim_height": null
       }
      ],
-     "anim_speed": 2,
-     "walk_offset": "1"
+     "anim_speed": 3,
+     "walk_offset": null
     }
+   ],
+   "liga_note": [
+    "Team-Liga: 5 of 1696 instructions of UpdateLord differ in the Liga game (code_abgleich.json, run lauf_s_20261103): 0056d6bf AND ECX,0xffffffc0 (bytes 83e1a6); 0056d6c2 ADD ECX,0x46 (bytes 83c164); 0056d86b MOV word ptr [EAX + 0x138880c],BP (jump into Liga code); 0056e142 CMP dword ptr [0x0191dd80],0x0 (jump into Liga code); 0056e149 MOV dword ptr [ESI + 0x13887fc],0x0 (removed) - what they change in the animations: not read.",
+    "Team-Liga: 5 von 1696 Befehlen von UpdateLord weichen im Liga-Spiel ab (code_abgleich.json, Lauf lauf_s_20261103): 0056d6bf AND ECX,0xffffffc0 (Bytes 83e1a6); 0056d6c2 ADD ECX,0x46 (Bytes 83c164); 0056d86b MOV word ptr [EAX + 0x138880c],BP (Sprung in Liga-Code); 0056e142 CMP dword ptr [0x0191dd80],0x0 (Sprung in Liga-Code); 0056e149 MOV dword ptr [ESI + 0x13887fc],0x0 (entfernt) - was sie an den Animationen ändern: nicht gelesen."
    ],
    "state_form": "if chain",
    "top_gm1": null,
    "hand_note": [
-    "Looking around (table field309_0x5fa0, UpdateLord lines 513-554): the frame value picks a neighbouring direction of the standing picture - picture = facing + 0xa9 + shift, shift 0 / +1 / +2 / -1 / -2 for the values 1 to 5 (lines 536-550); no strip.",
-    "Umsehen (Tabelle field309_0x5fa0, UpdateLord Zeilen 513-554): der Tabellenwert wählt eine Nachbarrichtung des Stehbildes - Bild = Richtung + 0xa9 + Verschiebung, Verschiebung 0 / +1 / +2 / -1 / -2 für die Werte 1 bis 5 (Zeilen 536-550); kein Streifen."
+    "Looking around (state US_STAND_UPUnk|US_AIM_WEAPONUnk, table field309_0x5fa0, UpdateLord lines 513-558): the lord turns to his keep's entry (lines 514-525); the table value 1 to 5 shifts the standing picture by 0 / +1 / +2 / -1 / -2 - picture = facing - local_10 + 0xa9 + shift (lines 536-554). The sum is not turned back into 0-7: for facings 0 and 1 the shifts -1 and -2, for 6 and 7 the shifts +1 and +2 land in the neighbouring sheet row (checker 06.12.2026); no strip. A lord with unknownLordTypeBasedMissionSpecificValue_01 = 1 (local_10 = 0x80, lines 60-63) takes every picture 0x80 lower (lines 108, 321, 328, 532, 553, 710, 904, 1004).",
+    "Umsehen (Zustand US_STAND_UPUnk|US_AIM_WEAPONUnk, Tabelle field309_0x5fa0, UpdateLord Zeilen 513-558): der Burgherr dreht sich zum Eingang seines Bergfrieds (Zeilen 514-525); der Tabellenwert 1 bis 5 verschiebt das Stehbild um 0 / +1 / +2 / -1 / -2 - Bild = Richtung - local_10 + 0xa9 + Verschiebung (Zeilen 536-554). Die Summe wird nicht auf 0-7 zurückgerechnet: bei den Richtungen 0 und 1 landen die Verschiebungen -1 und -2, bei 6 und 7 die Verschiebungen +1 und +2 in der Nachbarzeile des Blatts (Prüfer 06.12.2026); kein Streifen. Ein Burgherr mit unknownLordTypeBasedMissionSpecificValue_01 = 1 (local_10 = 0x80, Zeilen 60-63) nimmt jedes Bild 0x80 tiefer (Zeilen 108, 321, 328, 532, 553, 710, 904, 1004)."
    ]
   },
   "60": {
@@ -5032,6 +5134,10 @@
    "gm1": "gm/body_mangonel.gm1",
    "function": "UpdateMangonel @ 0056a3f0",
    "states": [],
+   "liga_note": [
+    "Team-Liga: 2 of 809 instructions of UpdateMangonel differ in the Liga game (code_abgleich.json, run lauf_s_20261103): 0056a4d0 CMP word ptr [ESI + 0x13887f2],0x2a8 (bytes 6681bef28738012002); 0056a5b0 CMP word ptr [ESI + 0x13887f2],0x2a8 (bytes 6681bef28738012002) - what they change in the animations: not read.",
+    "Team-Liga: 2 von 809 Befehlen von UpdateMangonel weichen im Liga-Spiel ab (code_abgleich.json, Lauf lauf_s_20261103): 0056a4d0 CMP word ptr [ESI + 0x13887f2],0x2a8 (Bytes 6681bef28738012002); 0056a5b0 CMP word ptr [ESI + 0x13887f2],0x2a8 (Bytes 6681bef28738012002) - was sie an den Animationen ändern: nicht gelesen."
+   ],
    "top_gm1": null,
    "state_form": "if chain",
    "read_by_hand": true,
@@ -5051,8 +5157,8 @@
    "state_form": "if chain",
    "read_by_hand": true,
    "hand_note": [
-    "Read by hand from UpdateSiegeTower @ 00544750: the siege engines read their tables inline per layer (\"facing - 7 + table[c] * 8\"), which the reader does not follow. Up to three layers from the unit's own file (setUnitValues @ 0053b8e0 lines 18-20), drawn in the order gfxNumber, imageIDUnk, imageID2 (renderUnits @ 004e7810 lines 212-253); the strips lay them over each other. Which layer shows what (engine, crew): see the strips. No strips: gm/body_siege_tower.gm1 does not decode with the AI-Toolkit GM1 reader (colour noise with each of its 10 palettes and without one, tried 06.12.2026). The formulas (UpdateSiegeTower @ 00544750): standing, facings 0, 6, 7 - gfxNumber = (facing + 4) mod 8 + 0x49, imageIDUnk = facing + 1, imageID2 = facing + 9 drawn 0x47 lower; other facings - gfxNumber = facing + 1, imageIDUnk = facing + 9 drawn 0x47 lower, imageID2 = (facing + 4) mod 8 + 0x49 (lines 56-91); moving: the layer facing + 9 + (field231 / 2) * 8 steps through 8 pictures (walk mode 99 or 0x13, lines 325-366; updateUnits @ 00579300 lines 698-713, 754-761); dead: picture 0x55 (lines 649-655).",
-    "Von Hand gelesen aus UpdateSiegeTower @ 00544750: die Belagerungsgeräte lesen ihre Tabellen je Schicht direkt in der Formel (\"Richtung - 7 + Tabelle[c] * 8\"), dem folgt der Leser nicht. Bis zu drei Schichten aus der eigenen Datei der Einheit (setUnitValues @ 0053b8e0 Zeilen 18-20), gezeichnet in der Reihenfolge gfxNumber, imageIDUnk, imageID2 (renderUnits @ 004e7810 Zeilen 212-253); die Streifen legen sie übereinander. Welche Schicht was zeigt (Gerät, Mannschaft): siehe die Streifen. Keine Streifen: gm/body_siege_tower.gm1 lässt sich mit dem GM1-Leser des AI-Toolkit nicht entschlüsseln (Farbrauschen mit jeder ihrer 10 Paletten und ohne Palette, probiert 06.12.2026). Die Formeln (UpdateSiegeTower @ 00544750): stehend, Richtungen 0, 6, 7 - gfxNumber = (Richtung + 4) mod 8 + 0x49, imageIDUnk = Richtung + 1, imageID2 = Richtung + 9, 0x47 tiefer gezeichnet; andere Richtungen - gfxNumber = Richtung + 1, imageIDUnk = Richtung + 9, 0x47 tiefer gezeichnet, imageID2 = (Richtung + 4) mod 8 + 0x49 (Zeilen 56-91); beim Bewegen läuft die Schicht Richtung + 9 + (field231 / 2) * 8 durch 8 Bilder (Gangart 99 oder 0x13, Zeilen 325-366; updateUnits @ 00579300 Zeilen 698-713, 754-761); zerstört: Bild 0x55 (Zeilen 649-655)."
+    "Read by hand from UpdateSiegeTower @ 00544750: the siege engines read their tables inline per layer (\"facing - 7 + table[c] * 8\"), which the reader does not follow. Up to three layers from the unit's own file (setUnitValues @ 0053b8e0 lines 18-20), drawn in the order gfxNumber, imageIDUnk, imageID2 (renderUnits @ 004e7810 lines 212-253); the strips lay them over each other. Which layer shows what (engine, crew): see the strips. No strips: in gm/body_siege_tower.gm1 the outlines decode (tower, wheels, ramp, debris - a test decode by the checker, looked at 06.12.2026), the colours do not: each of its 10 palettes and those of the catapult and the ram give colour noise - where the game takes the tower's colours from: not found. The formulas (UpdateSiegeTower @ 00544750): standing, facings 0, 6, 7 - gfxNumber = (facing + 4) mod 8 + 0x49, imageIDUnk = facing + 1, imageID2 = facing + 9 drawn 0x47 lower; other facings - gfxNumber = facing + 1, imageIDUnk = facing + 9 drawn 0x47 lower, imageID2 = (facing + 4) mod 8 + 0x49 (lines 56-91); docked at a wall (US_STAND_UPUnk|US_IDLEUnk, lines 609-647, animationSpeed 5): four directions, the layer facing / 2 + 0x51 drawn 0x33 higher; moving: the layer facing + 9 + (field231 / 2) * 8 steps through 8 pictures (walk mode 99 or 0x13, lines 325-366, stateBasedSpeed 1 while moveInstructionSpeedDelayTracker is 0, line 359; updateUnits @ 00579300 lines 698-713, 754-761); dead: picture 0x55 drawn 0x10 lower (field62_0x86, lines 649-655). Outside game mode GM_SOLITARY the game draws a small flag over the siege tower and the battering ram while they are not dying (GM_ANIM_FLAG_SMALL, picture file 0xbd, a place per facing; renderUnits @ 004e7810 lines 255-333) - not in the strips.",
+    "Von Hand gelesen aus UpdateSiegeTower @ 00544750: die Belagerungsgeräte lesen ihre Tabellen je Schicht direkt in der Formel (\"Richtung - 7 + Tabelle[c] * 8\"), dem folgt der Leser nicht. Bis zu drei Schichten aus der eigenen Datei der Einheit (setUnitValues @ 0053b8e0 Zeilen 18-20), gezeichnet in der Reihenfolge gfxNumber, imageIDUnk, imageID2 (renderUnits @ 004e7810 Zeilen 212-253); die Streifen legen sie übereinander. Welche Schicht was zeigt (Gerät, Mannschaft): siehe die Streifen. Keine Streifen: in gm/body_siege_tower.gm1 lassen sich die Umrisse lesen (Turm, Räder, Rampe, Trümmer - eine Probe-Entschlüsselung des Prüfers, angesehen 06.12.2026), die Farben nicht: jede ihrer 10 Paletten und die von Katapult und Rammbock geben Farbrauschen - woher das Spiel die Farben des Turms nimmt: nicht gefunden. Die Formeln (UpdateSiegeTower @ 00544750): stehend, Richtungen 0, 6, 7 - gfxNumber = (Richtung + 4) mod 8 + 0x49, imageIDUnk = Richtung + 1, imageID2 = Richtung + 9, 0x47 tiefer gezeichnet; andere Richtungen - gfxNumber = Richtung + 1, imageIDUnk = Richtung + 9, 0x47 tiefer gezeichnet, imageID2 = (Richtung + 4) mod 8 + 0x49 (Zeilen 56-91); an der Mauer angedockt (US_STAND_UPUnk|US_IDLEUnk, Zeilen 609-647, animationSpeed 5): vier Richtungen, die Schicht Richtung / 2 + 0x51, 0x33 höher gezeichnet; beim Bewegen läuft die Schicht Richtung + 9 + (field231 / 2) * 8 durch 8 Bilder (Gangart 99 oder 0x13, Zeilen 325-366, stateBasedSpeed 1, solange moveInstructionSpeedDelayTracker 0 ist, Zeile 359; updateUnits @ 00579300 Zeilen 698-713, 754-761); zerstört: Bild 0x55, 0x10 tiefer gezeichnet (field62_0x86, Zeilen 649-655). Außerhalb des Spielmodus GM_SOLITARY zeichnet das Spiel über Belagerungsturm und Rammbock eine kleine Fahne, solange sie nicht sterben (GM_ANIM_FLAG_SMALL, Bilddatei 0xbd, ein Platz je Richtung; renderUnits @ 004e7810 Zeilen 255-333) - nicht in den Streifen."
    ]
   },
   "59": {
@@ -5062,12 +5168,16 @@
    "gm1": "gm/body_battering_ram.gm1",
    "function": "UpdateBatteringRam @ 005459b0",
    "states": [],
+   "liga_note": [
+    "Team-Liga: 1 of 647 instructions of UpdateBatteringRam differ in the Liga game (code_abgleich.json, run lauf_s_20261103): 0054624c PUSH 0x32 (bytes 6a7d) - what they change in the animations: not read.",
+    "Team-Liga: 1 von 647 Befehlen von UpdateBatteringRam weichen im Liga-Spiel ab (code_abgleich.json, Lauf lauf_s_20261103): 0054624c PUSH 0x32 (Bytes 6a7d) - was sie an den Animationen ändern: nicht gelesen."
+   ],
    "top_gm1": null,
    "state_form": "if chain",
    "read_by_hand": true,
    "hand_note": [
-    "Read by hand from UpdateBatteringRam @ 005459b0: the siege engines read their tables inline per layer (\"facing - 7 + table[c] * 8\"), which the reader does not follow. Up to three layers from the unit's own file (setUnitValues @ 0053b8e0 lines 18-20), drawn in the order gfxNumber, imageIDUnk, imageID2 (renderUnits @ 004e7810 lines 212-253); the strips lay them over each other. Which layer shows what (engine, crew): see the strips.",
-    "Von Hand gelesen aus UpdateBatteringRam @ 005459b0: die Belagerungsgeräte lesen ihre Tabellen je Schicht direkt in der Formel (\"Richtung - 7 + Tabelle[c] * 8\"), dem folgt der Leser nicht. Bis zu drei Schichten aus der eigenen Datei der Einheit (setUnitValues @ 0053b8e0 Zeilen 18-20), gezeichnet in der Reihenfolge gfxNumber, imageIDUnk, imageID2 (renderUnits @ 004e7810 Zeilen 212-253); die Streifen legen sie übereinander. Welche Schicht was zeigt (Gerät, Mannschaft): siehe die Streifen."
+    "Read by hand from UpdateBatteringRam @ 005459b0: the siege engines read their tables inline per layer (\"facing - 7 + table[c] * 8\"), which the reader does not follow. Up to three layers from the unit's own file (setUnitValues @ 0053b8e0 lines 18-20), drawn in the order gfxNumber, imageIDUnk, imageID2 (renderUnits @ 004e7810 lines 212-253); the strips lay them over each other. Which layer shows what (engine, crew): see the strips. Outside game mode GM_SOLITARY the game draws a small flag over the siege tower and the battering ram while they are not dying (GM_ANIM_FLAG_SMALL, picture file 0xbd, a place per facing; renderUnits @ 004e7810 lines 255-333) - not in the strips.",
+    "Von Hand gelesen aus UpdateBatteringRam @ 005459b0: die Belagerungsgeräte lesen ihre Tabellen je Schicht direkt in der Formel (\"Richtung - 7 + Tabelle[c] * 8\"), dem folgt der Leser nicht. Bis zu drei Schichten aus der eigenen Datei der Einheit (setUnitValues @ 0053b8e0 Zeilen 18-20), gezeichnet in der Reihenfolge gfxNumber, imageIDUnk, imageID2 (renderUnits @ 004e7810 Zeilen 212-253); die Streifen legen sie übereinander. Welche Schicht was zeigt (Gerät, Mannschaft): siehe die Streifen. Außerhalb des Spielmodus GM_SOLITARY zeichnet das Spiel über Belagerungsturm und Rammbock eine kleine Fahne, solange sie nicht sterben (GM_ANIM_FLAG_SMALL, Bilddatei 0xbd, ein Platz je Richtung; renderUnits @ 004e7810 Zeilen 255-333) - nicht in den Streifen."
    ]
   },
   "61": {
@@ -5077,6 +5187,10 @@
    "gm1": "gm/body_ballista.gm1",
    "function": "UpdateBallista @ 0056ecd0",
    "states": [],
+   "liga_note": [
+    "Team-Liga: 1 of 825 instructions of UpdateBallista differ in the Liga game (code_abgleich.json, run lauf_s_20261103): 0056ee24 CMP word ptr [ESI + 0x13887f2],0x2a8 (bytes 6681bef28738012002) - what they change in the animations: not read.",
+    "Team-Liga: 1 von 825 Befehlen von UpdateBallista weichen im Liga-Spiel ab (code_abgleich.json, Lauf lauf_s_20261103): 0056ee24 CMP word ptr [ESI + 0x13887f2],0x2a8 (Bytes 6681bef28738012002) - was sie an den Animationen ändern: nicht gelesen."
+   ],
    "top_gm1": null,
    "state_form": "if chain",
    "read_by_hand": true,
@@ -5092,6 +5206,10 @@
    "gm1": "gm/body_arab_ballista.gm1",
    "function": "UpdateFireBallista @ 00577cc0",
    "states": [],
+   "liga_note": [
+    "Team-Liga: 4 of 950 instructions of UpdateFireBallista differ in the Liga game (code_abgleich.json, run lauf_s_20261103): 00577dc2 CMP word ptr [ESI + 0x13887f2],0x2a8 (bytes 6681bef28738012002); 00577e01 PUSH 0x34 (bytes 6a25); 00577e8a CMP word ptr [ESI + 0x13887f2],0x1b0 (bytes 6681bef28738013801); 00578797 CMP EBX,0xb64 (bytes 81fbf1050000) - what they change in the animations: not read.",
+    "Team-Liga: 4 von 950 Befehlen von UpdateFireBallista weichen im Liga-Spiel ab (code_abgleich.json, Lauf lauf_s_20261103): 00577dc2 CMP word ptr [ESI + 0x13887f2],0x2a8 (Bytes 6681bef28738012002); 00577e01 PUSH 0x34 (Bytes 6a25); 00577e8a CMP word ptr [ESI + 0x13887f2],0x1b0 (Bytes 6681bef28738013801); 00578797 CMP EBX,0xb64 (Bytes 81fbf1050000) - was sie an den Animationen ändern: nicht gelesen."
+   ],
    "top_gm1": null,
    "state_form": "if chain",
    "read_by_hand": true,

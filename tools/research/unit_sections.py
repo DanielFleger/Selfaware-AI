@@ -159,17 +159,24 @@ ANIM_EYE = {
     74: ("riding with the rider, shooting 1/3", "Reiten mit Reiter, Schießen 1/3"),
     75: ("melee", "Nahkampf"),
     76: ("shoot", "Schießen"),
-    5: ("digging (US_STAND_UPUnk)", "Graben (US_STAND_UPUnk)"),
+    5: ("digging in (US_STAND_UPUnk), waiting (table field225), the other deaths (US_STONE_DEATH_03 and the states sharing it)",
+        "Eingraben (US_STAND_UPUnk), Warten (Tabelle field225), die übrigen Tode (US_STONE_DEATH_03 und die Zustände, die ihn "
+        "teilen)"),
     29: ("state 2 with the ladder", "Zustand 2 mit der Leiter"),
-    30: ("sitting down (table field187)", "Hinsetzen (Tabelle field187)"),
+    30: ("sitting down (table field187); walking with the pot (0x1f5), walking with pitch (0x2bd), standing with the pot (0x275)",
+         "Hinsetzen (Tabelle field187); Laufen mit dem Topf (0x1f5), Laufen mit Pech (0x2bd), Stehen mit dem Topf (0x275)"),
     37: ("melee (table field71)", "Nahkampf (Tabelle field71)"),
     55: ("the gesture (table field311)", "die Geste (Tabelle field311)"),
-    39: ("shoot with the crew", "Schießen mit Mannschaft"),
-    40: ("standing with all three layers", "Stehen mit allen drei Schichten"),
-    41: ("shoot with the crew", "Schießen mit Mannschaft"),
+    # checker 06.12.2026 (ROT 1, 2, GELB 8): the corrected load / fire strips looked at again
+    39: ("load (the arm is pulled back) and fire (the arm whips up with the stone), with the crew",
+         "Laden (der Wurfarm wird zurückgezogen) und Abschuss (der Arm schnellt mit dem Stein hoch), mit Mannschaft"),
+    40: ("standing with all three layers; fire (the arm swings over and throws)",
+         "Stehen mit allen drei Schichten; Abschuss (der Arm schwingt über und wirft)"),
+    41: ("fire with the crew (the arm whips up)", "Abschuss mit Mannschaft (der Arm schnellt hoch)"),
     59: ("ramming with all three layers", "Rammen mit allen drei Schichten"),
     60: ("moving", "Bewegen"),
-    61: ("reload with the crew", "Nachladen mit Mannschaft"),
+    61: ("fire with the crew (looked at under its old name 'reload')", "Abschuss mit Mannschaft (angesehen unter dem alten Namen "
+         "„Nachladen“)"),
     77: ("moving with the crew", "Bewegen mit Mannschaft"),
 }
 # speeds the code sets while the unit works, overriding its table value (final checker 06.12.2026, export search over all writers
@@ -742,7 +749,7 @@ def points(liga_path, h):
                                      "Nicht gezeigt (Formel im Code des Zustands nicht gefunden): %s." % ", ".join(miss))
                 note += " " + ui("Player colours: palette 2 for all pictures (which player gets which palette: not read).",
                                  "Spielerfarben: Palette 2 für alle Bilder (welcher Spieler welche Palette bekommt: nicht gelesen).")
-                for nk in ("climb_note", "hand_note"):
+                for nk in ("climb_note", "hand_note", "liga_note"):
                     cn = unit_draft.get(str(t), {}).get(nk)
                     if cn:
                         note += " " + ui(cn[0], cn[1])
