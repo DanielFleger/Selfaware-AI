@@ -1,0 +1,134 @@
+{
+ "_about": "How much fits into each store, read from the game code (Daniel 06.12.2026 16:15: \"schau da nach wie viel kapazität pro\nressource/essen/waffen in jeweils deren lager passen\").",
+ "liga": {
+  "same_function_bytes": {
+   "0040be70": true,
+   "0040c0d0": true,
+   "0041bc10": true,
+   "0040c1f0": true,
+   "00422230": true
+  },
+  "limit_table_found_in_liga_exe": 1,
+  "balance_file": "no storage key in liga_ai.json / config_schema.json (read 06.12.2026)"
+ },
+ "stores": {
+  "Stockpile": {
+   "mode": "per_place",
+   "goods": [
+    {
+     "rt": 1,
+     "limit": 48
+    },
+    {
+     "rt": 2,
+     "limit": 48
+    },
+    {
+     "rt": 3,
+     "limit": 16
+    },
+    {
+     "rt": 4,
+     "limit": 48
+    },
+    {
+     "rt": 5,
+     "limit": 48
+    },
+    {
+     "rt": 6,
+     "limit": 48
+    },
+    {
+     "rt": 7,
+     "limit": 16
+    },
+    {
+     "rt": 8,
+     "limit": 16
+    },
+    {
+     "rt": 9,
+     "limit": 32
+    },
+    {
+     "rt": 14,
+     "limit": 16
+    },
+    {
+     "rt": 16,
+     "limit": 32
+    }
+   ],
+   "rule_en": "Every stockpile place holds ONE good at a time; a place that already holds a good takes no other good. A new piece goes to a place that already holds this good and is not full, else to an empty place.",
+   "rule_de": "Jeder Lagerplatz hält immer nur EINE Ware; ein Platz, der schon eine Ware hat, nimmt keine andere. Ein neues Stück kommt auf einen Platz mit derselben Ware, der noch nicht voll ist, sonst auf einen leeren Platz.",
+   "source": "DAT_StorageLimitResourceTypeArray (data_dump.txt); buildingHasSpaceForResource @ 0040be70; computeResourceSumForBuilding @ 0040c130; getBuildingThatCanStoreThisResource @ 00422230"
+  },
+  "Granary": {
+   "mode": "total",
+   "total": 250,
+   "goods": [
+    {
+     "rt": 10
+    },
+    {
+     "rt": 11
+    },
+    {
+     "rt": 12
+    },
+    {
+     "rt": 13
+    }
+   ],
+   "rule_en": "One granary holds 250 food in total, any mix of the foods.",
+   "rule_de": "Ein Kornspeicher hält zusammen 250 Nahrung, in beliebiger Mischung.",
+   "source": "addResourceToGranary @ 0041bc10 (getResourceCountThatCanBeDeposited(..., 0xfa)); the sum of all goods of the granary: computeResourceSumForBuilding @ 0040c130"
+  },
+  "Armory": {
+   "mode": "total",
+   "total": 50,
+   "goods": [
+    {
+     "rt": 17
+    },
+    {
+     "rt": 18
+    },
+    {
+     "rt": 19
+    },
+    {
+     "rt": 20
+    },
+    {
+     "rt": 21
+    },
+    {
+     "rt": 22
+    },
+    {
+     "rt": 23
+    },
+    {
+     "rt": 24
+    }
+   ],
+   "rule_en": "One armory holds 50 weapons and armour in total, any mix.",
+   "rule_de": "Eine Waffenkammer hält zusammen 50 Waffen und Rüstungen, in beliebiger Mischung.",
+   "source": "computeArmoryRemainingCapacity @ 0040c0d0 (starts at 0x32 and subtracts every good of the armory); getArmoryIDIfSpaceLeft @ 0040c060"
+  },
+  "keep": {
+   "mode": "unlimited",
+   "total": 1000000,
+   "goods": [
+    {
+     "rt": 15
+    }
+   ],
+   "rule_en": "Gold goes to the keep; when the game asks how much space is left it answers 1000000 without looking at any building - in practice no limit.",
+   "rule_de": "Gold geht in die Burg; fragt das Spiel nach freiem Platz, antwortet es 1000000, ohne ein Gebäude anzusehen - praktisch keine Grenze.",
+   "source": "getResourceSpace @ 0040c1f0 (storage type 0x28 = 40)"
+  }
+ }
+}

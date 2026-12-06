@@ -447,6 +447,8 @@
   "Prices come from the exe and the Liga file. Not read yet: whether a price is per piece or per trade of several, how bought goods reach the stockpile, and the trader's own unit.": "Die Preise kommen aus der exe und der Liga-Datei. Noch nicht gelesen: ob ein Preis je Stück oder je Handel mehrerer Stücke gilt, wie gekaufte Waren ins Lager kommen, und die eigene Einheit des Händlers.",
   "What one storage place holds": "Was ein Lagerplatz fasst",
   "pieces per place": "Stück je Platz",
+  "fits in (all goods together)": "passt hinein (alle Waren zusammen)",
+  "RT (code)": "RT (Code)",
   "wood, hops, stone, iron, pitch, wheat, ale, flour - the goods that UpdateStockpile hands out as start goods": "Holz, Hopfen, Stein, Eisen, Pech, Getreide, Bier, Mehl - die Waren, die UpdateStockpile als Startwaren verteilt",
   "one place": "ein Platz",
   "holds one kind of good only; how many: table below": "fasst nur eine Warenart; wie viele: Tabelle unten",

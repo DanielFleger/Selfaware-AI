@@ -404,3 +404,14 @@ Reading: every point shown right on the wiki page with code evidence; NOT changi
 
 Dancing bear map picture = code start picture tile_buildings2 #1080 (map_picture_check.py CODE_FIRST); the earlier confirmed #72
 (= BT_PARADEGROUND3 start picture by the code) stays as comparison 'map_confirmed.png'. Browser 18:49: map.png 158x96 #1080.
+
+### 06.12.2026 16:05 Daniel: "bei den burggebäuden dann bei den militär gebäude dann bei alle ineheiten bevor wir mit einer einheit anfangen machen wir erstmal alle gebäude" - 16:06: plan first ("was fehlt noch für atttribute/parameter")
+
+Measured 16:08 (page sections, build_menu.json, types.json, data_dump.txt): 66 building sections, 56 with the full value table
+(the 10 fear-factor buildings lack it); 13 build-menu buttons without a section (wall, crenel, stair, wooden wall, moat, anti-moat,
+brazier, mangonel, ballista, 4 flags, heads); 43 code building types without a section (12 shown as parts). 92 of 234 building tables
+not named anywhere in tools or page (name match only). Sheet: Documents/DD-Berichte/SAI/SAI_2026-12-06_wiki-plan-gebaeude.html.
+Proposed order, waiting for Daniel: 1 castle buttons still missing, 2 new properties 1-7 for all buildings (placement rules, height,
+rubble/ownable, demolish refund, storage, units on the building, game description text) + fear-factor value tables, 3 military
+buildings incl. siege engines with recruit lists/prices from units.json and properties 8-10 (damage, fire, siege), 4 group "code only",
+5 units (Plan_SHC_Wiki_Einheiten.md stages C-G).

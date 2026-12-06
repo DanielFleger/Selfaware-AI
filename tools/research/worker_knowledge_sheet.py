@@ -477,23 +477,7 @@ def building_html(rec, bid, link=None):
             )
     if "fear_factor" in rec.get("blocks", []):
         prod += fear_block(rec, bid)
-    if "storage" in rec.get("blocks", []):
-        gd = json.load(
-            io.open(os.path.join("data", "research", "shc_wiki", "goods.json"), encoding="utf-8")
-        )
-        rows_s = [g for g in gd["goods"] if g["rt"] in rec.get("store_rts", [])]
-        prod += "<h4 id='%s-storage'>%s</h4>%s%s" % (
-            bid,
-            ui("What one storage place holds"),
-            rtable(
-                ["good", "pieces per place"],
-                [[ui(g["name_en"], g["name_de"]), str(g["storage_limit"])] for g in rows_s],
-            ),
-            src(
-                "DAT_StorageLimitResourceTypeArray (data_dump.txt:16) via goods.json; buildingHasSpaceForResource 0x0040BE70: a place "
-                "that already holds a good takes no other good"
-            ),
-        )
+    prod += storage_block(rec, bid)
     # what is not known or not in the game - its own box instead of a wall of text in the table
     open_box = (
         "<div class='openbox'><b>%s</b><p>%s</p></div>" % (ui("Notes from the code", "Aus dem Code"), esc(rec["note"]))
@@ -685,6 +669,39 @@ def entrance_view(rec):
            "tiles; worker N takes the Nth free tile"),
         odd,
     )
+
+
+STORE_OF = {"Stockpile": "Stockpile", "Granary": "Granary", "Armory": "Armory", "Manor house": "keep", "Stone keep": "keep",
+            "Stronghold": "keep"}
+
+
+def storage_block(rec, bid):
+    """What fits into a store, from data/research/shc_wiki/storage.json (tools/research/storage_capacity.py; Daniel 06.12.2026
+    16:15: "wie viel kapazität pro ressource/essen/waffen in jeweils deren lager passen")."""
+    key = STORE_OF.get(rec["name"])
+    if not key:
+        return ""
+    st = json.load(io.open(os.path.join("data", "research", "shc_wiki", "storage.json"), encoding="utf-8"))
+    s = st["stores"][key]
+    goods = {g["rt"]: g for g in json.load(io.open(os.path.join("data", "research", "shc_wiki", "goods.json"),
+                                                   encoding="utf-8"))["goods"]}
+    def name(rt):
+        return ui(goods[rt]["name_en"], goods[rt]["name_de"])
+
+    if s["mode"] == "per_place":
+        # RT number shown because the code has two 'Pitch' entries (RT 7 and 8) and lists logs and skins as stockpile goods too
+        head, rows = ["good", "RT (code)", "pieces per place"], [[name(g["rt"]), str(g["rt"]), str(g["limit"])] for g in s["goods"]]
+    else:
+        head = ["goods", "fits in (all goods together)"]
+        rows = [[", ".join(name(g["rt"]) for g in s["goods"]), str(s["total"])]]
+    liga = st["liga"]
+    same = all(liga["same_function_bytes"].values()) and liga["limit_table_found_in_liga_exe"] == 1
+    note = ui("Team-Liga: same code bytes and the same table in its exe, no storage key in its balance file - same values.",
+              "Team-Liga: gleiche Code-Bytes und dieselbe Tabelle in ihrer exe, kein Lager-Schlüssel in ihrer Balance-Datei - gleiche "
+              "Werte.") if same else ui("Team-Liga: differs from the base game, see storage.json.",
+                                        "Team-Liga: weicht vom Grundspiel ab, siehe storage.json.")
+    return "<h4 id='%s-storage'>%s</h4><p>%s</p>%s<p>%s</p>%s" % (
+        bid, ui("What fits in", "Was hineinpasst"), ui(s["rule_en"], s["rule_de"]), rtable(head, rows), note, src(s["source"]))
 
 
 def entrances():
