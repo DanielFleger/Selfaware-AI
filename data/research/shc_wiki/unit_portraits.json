@@ -1,0 +1,209 @@
+{
+ "_about": "A picture for every unit that has none from a recruit menu (Daniel 06.12.2026 22:59-23:00: \"bei mangonel, ballista, siege tent\nfehlt einfach das bild\", \"gleiches gilt bei den keep einheiten / lord lady etc\", \"auch bei den town folks\").",
+ "units": {
+  "1": {
+   "picture": "unit_frames/_portraits/ut_peasant.png",
+   "source": "gm/body_peasant.gm1 picture 1 (index 0, direction 0), palette 2"
+  },
+  "2": {
+   "picture": "unit_frames/_portraits/ut_burningman.png",
+   "source": "gm/body_man_burning.gm1 picture 1 (index 0, direction 0), palette 2"
+  },
+  "3": {
+   "picture": "unit_frames/_portraits/ut_woodcutter.png",
+   "source": "gm/body_woodcutter.gm1 picture 1 (index 0, direction 0), palette 2"
+  },
+  "4": {
+   "picture": "unit_frames/_portraits/ut_fletcher.png",
+   "source": "gm/body_fletcher.gm1 picture 1 (index 0, direction 0), palette 2"
+  },
+  "6": {
+   "picture": "unit_frames/_portraits/ut_hunter.png",
+   "source": "gm/body_hunter.gm1 picture 1 (index 0, direction 0), palette 2"
+  },
+  "7": {
+   "picture": "unit_frames/_portraits/ut_quarrymason.png",
+   "source": "gm/body_stonemason.gm1 picture 1 (index 0, direction 0), palette 2"
+  },
+  "8": {
+   "picture": "unit_frames/_portraits/ut_quarryworker.png",
+   "source": "gm/body_stonemason.gm1 picture 1 (index 0, direction 0), palette 2"
+  },
+  "9": {
+   "picture": "unit_frames/_portraits/ut_quarryox.png",
+   "source": "gm/body_ox.gm1 picture 1 (index 0, direction 0), palette 2"
+  },
+  "10": {
+   "picture": "unit_frames/_portraits/ut_pitchman.png",
+   "source": "gm/body_pitch_worker.gm1 picture 1 (index 0, direction 0), palette 2"
+  },
+  "11": {
+   "picture": "unit_frames/_portraits/ut_wheatfarmer.png",
+   "source": "gm/body_farmer.gm1 picture 1 (index 0, direction 0), palette 2"
+  },
+  "12": {
+   "picture": "unit_frames/_portraits/ut_hopsfarmer.png",
+   "source": "gm/body_farmer.gm1 picture 1 (index 0, direction 0), palette 2"
+  },
+  "13": {
+   "picture": "unit_frames/_portraits/ut_applefarmer.png",
+   "source": "gm/body_farmer.gm1 picture 1 (index 0, direction 0), palette 2"
+  },
+  "14": {
+   "picture": "unit_frames/_portraits/ut_dairyfarmer.png",
+   "source": "gm/body_farmer.gm1 picture 1 (index 0, direction 0), palette 2"
+  },
+  "15": {
+   "picture": "unit_frames/_portraits/ut_miller.png",
+   "source": "gm/body_miller.gm1 picture 1 (index 0, direction 0), palette 2"
+  },
+  "16": {
+   "picture": "unit_frames/_portraits/ut_baker.png",
+   "source": "gm/body_baker.gm1 picture 1 (index 0, direction 0), palette 2"
+  },
+  "17": {
+   "picture": "unit_frames/_portraits/ut_brewer.png",
+   "source": "gm/body_brewer.gm1 picture 1 (index 0, direction 0), palette 2"
+  },
+  "18": {
+   "picture": "unit_frames/_portraits/ut_poleturner.png",
+   "source": "gm/body_poleturner.gm1 picture 1 (index 0, direction 0), palette 2"
+  },
+  "19": {
+   "picture": "unit_frames/_portraits/ut_smith.png",
+   "source": "gm/body_blacksmith.gm1 picture 1 (index 0, direction 0), palette 2"
+  },
+  "20": {
+   "picture": "unit_frames/_portraits/ut_armorer.png",
+   "source": "gm/body_armourer.gm1 picture 1 (index 0, direction 0), palette 2"
+  },
+  "21": {
+   "picture": "unit_frames/_portraits/ut_tanner.png",
+   "source": "gm/body_tanner.gm1 picture 1 (index 0, direction 0), palette 2"
+  },
+  "31": {
+   "picture": "unit_frames/_portraits/ut_miner.png",
+   "source": "gm/body_iron_miner.gm1 picture 1 (index 0, direction 0), palette 2"
+  },
+  "32": {
+   "picture": "unit_frames/_portraits/ut_transportminer.png",
+   "source": "gm/body_iron_miner.gm1 picture 1 (index 0, direction 0), palette 2"
+  },
+  "33": {
+   "picture": "unit_frames/_portraits/ut_priest.png",
+   "source": "gm/body_priest.gm1 picture 1 (index 0, direction 0), palette 2"
+  },
+  "34": {
+   "picture": "unit_frames/_portraits/ut_healer.png",
+   "source": "gm/body_healer.gm1 picture 1 (index 0, direction 0), palette 2"
+  },
+  "35": {
+   "picture": "unit_frames/_portraits/ut_drunk.png",
+   "source": "gm/body_drunkard.gm1 picture 1 (index 0, direction 0), palette 2"
+  },
+  "36": {
+   "picture": "unit_frames/_portraits/ut_innkeeper.png",
+   "source": "gm/body_innkeeper.gm1 picture 1 (index 0, direction 0), palette 2"
+  },
+  "38": {
+   "picture": "unit_frames/_portraits/ut_e_archer_debug.png",
+   "source": "gm/body_archer.gm1 picture 1 (index 0, direction 0), palette 2"
+  },
+  "41": {
+   "picture": "shc_wiki/ui/icons_placeholders_146.png",
+   "source": "build-menu button m_mapper_mangonel (gm/icons_placeholders.gm1 picture 147)"
+  },
+  "42": {
+   "picture": "unit_frames/_portraits/ut_trader.png",
+   "source": "gm/body_trader.gm1 picture 1 (index 0, direction 0), palette 2"
+  },
+  "43": {
+   "picture": "unit_frames/_portraits/ut_traderhorse.png",
+   "source": "gm/body_horse_trader.gm1 picture 1 (index 0, direction 0), palette 2"
+  },
+  "44": {
+   "picture": "unit_frames/_portraits/ut_antelopeshdeer.png",
+   "source": "gm/body_deer.gm1 picture 1 (index 0, direction 0), palette 2"
+  },
+  "45": {
+   "picture": "unit_frames/_portraits/ut_lionshwolf.png",
+   "source": "gm/body_lion.gm1 picture 1 (index 0, direction 0), palette 2"
+  },
+  "46": {
+   "picture": "unit_frames/_portraits/ut_rabbit.png",
+   "source": "gm/body_rabbit.gm1 picture 1 (index 0, direction 0), palette 2"
+  },
+  "47": {
+   "picture": "unit_frames/_portraits/ut_camelshbear.png",
+   "source": "gm/body_camel.gm1 picture 1 (index 0, direction 0), palette 2"
+  },
+  "50": {
+   "picture": "unit_frames/_portraits/ut_s_siegetent.png",
+   "source": "gm/body_tent.gm1 picture 1 (index 0, direction 0), palette 2"
+  },
+  "51": {
+   "picture": "unit_frames/_portraits/ut_cow.png",
+   "source": "gm/body_cow.gm1 picture 1 (index 0, direction 0), palette 2"
+  },
+  "52": {
+   "picture": "unit_frames/_portraits/ut_hunterdog.png",
+   "source": "gm/body_dog.gm1 picture 1 (index 0, direction 0), palette 2"
+  },
+  "53": {
+   "picture": "unit_frames/_portraits/ut_firefighter.png",
+   "source": "gm/body_fireman.gm1 picture 1 (index 0, direction 0), palette 2"
+  },
+  "54": {
+   "picture": "unit_frames/_portraits/ut_ghost.png",
+   "source": "gm/body_ghost.gm1 picture 1 (index 0, direction 0), palette 2"
+  },
+  "55": {
+   "picture": "unit_frames/_portraits/ut_lord.png",
+   "source": "gm/body_lord.gm1 picture 1 (index 0, direction 0), palette 2"
+  },
+  "56": {
+   "picture": "unit_frames/_portraits/ut_lady.png",
+   "source": "gm/body_lady.gm1 picture 1 (index 0, direction 0), palette 2"
+  },
+  "57": {
+   "picture": "unit_frames/_portraits/ut_jester.png",
+   "source": "gm/body_jester.gm1 picture 1 (index 0, direction 0), palette 2"
+  },
+  "61": {
+   "picture": "shc_wiki/ui/icons_placeholders_152.png",
+   "source": "build-menu button m_mapper_ballista (gm/icons_placeholders.gm1 picture 153)"
+  },
+  "62": {
+   "picture": "unit_frames/_portraits/ut_chicken.png",
+   "source": "gm/body_chicken.gm1 picture 1 (index 0, direction 0), palette 2"
+  },
+  "63": {
+   "picture": "unit_frames/_portraits/ut_mother.png",
+   "source": "gm/body_mother.gm1 picture 1 (index 0, direction 0), palette 2"
+  },
+  "64": {
+   "picture": "unit_frames/_portraits/ut_child.png",
+   "source": "gm/body_boy.gm1 picture 1 (index 0, direction 0), palette 2"
+  },
+  "65": {
+   "picture": "unit_frames/_portraits/ut_juggler.png",
+   "source": "gm/body_juggler.gm1 picture 1 (index 0, direction 0), palette 2"
+  },
+  "66": {
+   "picture": "unit_frames/_portraits/ut_fireeater.png",
+   "source": "gm/body_fire_eater.gm1 picture 1 (index 0, direction 0), palette 2"
+  },
+  "67": {
+   "picture": "unit_frames/_portraits/ut_cagedog.png",
+   "source": "gm/body_wolf.gm1 picture 1 (index 0, direction 0), palette 2"
+  },
+  "68": {
+   "picture": "unit_frames/_portraits/ut_burning_animal_big.png",
+   "source": "gm/body_animal_burning_big.gm1 picture 1 (index 0, direction 0), palette 2"
+  },
+  "69": {
+   "picture": "unit_frames/_portraits/ut_burning_animal_small.png",
+   "source": "gm/body_animal_burning_small.gm1 picture 1 (index 0, direction 0), palette 2"
+  }
+ }
+}

@@ -208,6 +208,8 @@ def points(liga_path, h):
     liga = json.load(io.open(liga_path, encoding="utf-8"))["units"]
     rec = json.load(io.open(os.path.join(D, "recruit_tables.json"), encoding="utf-8"))
     pic_name = {r["type"]: r for rows in rec["pages"].values() for r in rows}
+    pp = os.path.join(D, "unit_portraits.json")
+    portraits = json.load(io.open(pp, encoding="utf-8"))["units"] if os.path.exists(pp) else {}
     help_u = json.load(io.open(os.path.join(D, "help_texts.json"), encoding="utf-8"))["units"]
     g88_en = cr_en(88)
     rp = os.path.join(D, "unit_ranges.json")
@@ -610,6 +612,11 @@ def points(liga_path, h):
                 "<code>%s = %d</code> %s" % (esc(u["code_name"]), t, ui("(no game text)", "(kein Spieltext)"))
             r = pic_name.get(t)
             pic = "<img src='%s/%s' alt=''>" % (UI, esc(r["picture"])) if r and r.get("picture") else ""
+            if not pic and str(t) in portraits:
+                # no recruit-menu picture: the build button or picture 1 of the unit's own file (tools/research/unit_portraits.py;
+                # Daniel 06.12.2026 22:59-23:01: Mange, Balliste, Belagerungszelt, Burg-Einheiten, Bürger, Tiere, Bauer)
+                po = portraits[str(t)]
+                pic = "<img src='%s' alt='' title='%s'>" % (esc(po["picture"]), esc(po["source"]))
             lg = liga.get(u["liga_name"]) or {}
             rows = []
             for table, l_en, l_de, lkey, conv in LABELS:
