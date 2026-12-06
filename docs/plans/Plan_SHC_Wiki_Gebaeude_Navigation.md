@@ -457,3 +457,7 @@ buildings incl. siege engines with recruit lists/prices from units.json and prop
 - Correction of my plan-sheet measurement (16:08): "10 fear-factor buildings without the value table" was WRONG. The page has
   "building type (code)" 66 times = all 66 buildings; my counter split sections at every <h3 id=...>, and the fear block carries its
   own <h3> ('<bid>-ff-states'), so the value table fell into the next piece. Maypole checked: its table follows the fear block.
+- Step 2 done 17:2x (commits 2a/2b/2c): 5 property rows at all 66 buildings, units-on-building row at 10 (towers, gatehouses,
+  keeps), crenel answer, game help text at 64 (help_texts.py). Pruefer 3/7/4, fixed (report pruefer_2026-12-06_wiki_eigenschaften.md).
+  Sheet: SAI_2026-12-06_wiki-eigenschaften-2.html (the first one had two tower names translated by me). Not built: drawbridge refund
+  at gatehouse demolish; help texts of castle parts (walls.hlp etc. are not in DAT_BuildingHelpArray). Next: step 3 military buildings.
