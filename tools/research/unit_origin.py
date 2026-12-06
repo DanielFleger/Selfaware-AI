@@ -57,7 +57,7 @@ GROUPS = [
      "spawned by the dog cage when it is placed, at its entrance", "beim Setzen des Hundezwingers an seinem Eingang erzeugt",
      "setupBuildingData @ 00420d20 lines 314-334"),
     ("keep", "Keep", "Bergfried", [55, 56, 57, 1, 54],
-     "the lord, the lady and the jester belong to the keep; peasants wait at the campground", "Lord, Lady und Narr gehören zum Bergfried; Bauern warten am Lagerplatz",
+     "the lord, the lady and the jester belong to the keep; peasants wait at the campground", "Burgherr, Burgfräulein und Barde gehören zum Bergfried; Bauern warten am Lagerfeuer",
      "updateLordLadyJesterAndGhostUnits (not read line by line)"),
     ("workers", "Workers and their helpers", "Arbeiter und ihre Helfer", [3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21,
                                                                          31, 32, 33, 34, 36, 52, 53, 42, 43],

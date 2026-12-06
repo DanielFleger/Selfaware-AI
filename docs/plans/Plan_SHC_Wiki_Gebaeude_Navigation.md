@@ -544,3 +544,19 @@ firethrower 11, catapult 57, treb 68, fbal 39, towerbal 68, mangonel 54; reduce_
   the assassin's nearest selectable enemy, striking units: open; missile kind 0x5b/0x5d near a brazier (no name in the code).
   Old German names fixed in de.json / castle_notes.py: Ingenieur -> Baumeister, Ingenieursgilde -> Baumeistergilde,
   Tunnelgräbergilde -> Tunnelbauergilde, Kaserne -> Unterkünfte, Lager -> Vorratslager (cr.tex).
+- 06.12.2026 19:11 Daniel "Ja, weiter" -> stage E in 3 parts: (1) fire and traps, (2) war dogs, burning animals, collapsing walls,
+  (3) workers' melee, lord / lady / jester, wild animals. Part 1 built 19:1x: box id units-fire in unit_sections.py - fire damage per
+  tick (processFireDamageToUnit 00532460: 100, lord 25, fire thrower 10, fire watch 1, half when weak; Liga castle.fire_damage 75 for
+  common units via rebalancer table), spread to 4 neighbours (height <= 24, levels 5..1; no fire on gatehouses/towers), pitch ditch
+  (updatePitchDitches per tick: neighbours after 20 ticks, burns 200), killing pits (18000 once, survivors listed from DAT_BASE_HP /
+  Liga health), engineer with pitch (0051c570), fire ballista on buildings, oil smelter destroyed, slaves light buildings (Liga 1
+  damage). NEW FAENGER: de.json "own_words" (made-up German words -> game name); worker_knowledge_sheet.py puts any hit in the German
+  page text into de_missing.json. First run caught 18 old cases (Exerzierplatz -> Paradeplatz in built_along / buildings / pages,
+  Fallgrube, Ölsiederei, "der Lord" -> Burgherr); "Lord Bellheim" (dog name in cr.tex) allowed by regex key.
+- Checker fire/traps (C:\Users\danie\Documents\DD-Berichte\SAI\pruefer_2026-12-06_feuer_fallen.md, 3 red / 10 yellow / 6 grey),
+  fixed 19:3x: half damage only for fire-thrower fire (fireIntensity, 00405b70 line 18; checked); delete-key fire removed (hidden
+  single-player switch, 004387d0 lines 42-51; checked); pit immune kinds from field66_0x7774 (units.json; checked), survivors now
+  include the lord; pot of the engineer = fire level 5 (00406fd0 lines 44-50; checked); pitch arrows 0x5d/0x5e (00404ae0 lines
+  109-117; checked); spread offsets, own-fire rule, embers and Liga constants taken from the checker and marked so. own_words check
+  now STOPS the build (SystemExit) and uses stems/regex; it then caught 24x "Gasthaus" (game: Schenke), Lady/Narr (Burgfräulein /
+  Barde), Exerzierplätzen - all fixed. Unit 45 is "Wolf" in the game (code: UpdateLion) - use that name in part 3.

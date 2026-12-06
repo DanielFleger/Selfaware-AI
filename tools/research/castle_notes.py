@@ -52,9 +52,9 @@ NOTES = {
         "Arten je Kultur) baut er Angriffstrupps aus Soldaten und Belagerungsgerät - jedes Gerät mit seinen Baumeistern - und übergibt den "
         "Trupp der KI zum Angriff (aiRegisterTribeAndAssignTarget). Nur im Mehrspieler (nicht GM_SOLITARY, nicht GM_SKIRMISH_SINGLE_PLAYER) wartet er, solange die "
         "Nicht-Angriffszeit läuft. Sein Bild ist laut Code dasselbe wie bei den Unterkünften (#325) und beim Söldnerposten (#252). "
-        "Anders als die Unterkünfte bekommt er keinen Exerzierplatz und keinen Vorplatz: placeBuilding @ 005162d0 schickt beide Außenposten in "
+        "Anders als die Unterkünfte bekommt er keinen Paradeplatz und keinen Vorplatz: placeBuilding @ 005162d0 schickt beide Außenposten in "
         "seinen Standardzweig placeWorkshopOrHovel @ 00506bd0 (decompiled_place.c:1016-1027), der nur das eine 5 x 5-Gebäude anlegt (ein "
-        "einziger setupBuildingData-Aufruf); Unterkünfte und Söldnerposten gehen zu placeBarracks mit ihren 3 Exerzierplätzen."),
+        "einziger setupBuildingData-Aufruf); Unterkünfte und Söldnerposten gehen zu placeBarracks mit ihren 3 Paradeplätzen."),
     "Engineer's guild": ("UpdateBuildingShared2 @ 00417740 (C:1408-1441; the same function also serves building types 36 and 37): adds itself to the buildings an AI can attack; " + FLAG_EN + ".",
                          "UpdateBuildingShared2 @ 00417740 (C:1408-1441; dieselbe Funktion bedient auch die Gebäudetypen 36 und 37): trägt sich in die Gebäude ein, die eine KI angreifen kann; " + FLAG_DE + "."),
     "Tunneler's guild": ("UpdateTunnelersGuild @ 00415bf0 (C:904-939): adds itself to the buildings an AI can attack; " + FLAG_EN + ".",
@@ -129,7 +129,7 @@ NOTES = {
         "-> 1. Separate picture tracks: the fire (field154 / field155 by stock), one picture place for the stock: table field156 counted from one of 9 start pictures (0x4d to 0x75 in steps of 5 for 1 to 8 pots and for 9 or more; C:1161-1259) and the flare-up with "
         "FX_POT_FLARE_UP (field157). What starts state 6 is not in this function.",
         "UpdateOilSmelter @ 00415e80 (C:942-1285), ein Zustandsautomat: 0 -> 2 -> 3 anheizen (Tabelle field148 auf den Bildern ab 33, bis der auf "
-        "31 gesetzte Zähler field66 abgelaufen ist - im 32. Durchlauf) -> 4 kochen (Tabelle field149; bei Schritt 28 kommt ein Öl in den Vorrat der Ölsiederei, resourcePitch) -> 5 abkühlen "
+        "31 gesetzte Zähler field66 abgelaufen ist - im 32. Durchlauf) -> 4 kochen (Tabelle field149; bei Schritt 28 kommt ein Öl in den Vorrat des Pechkessels, resourcePitch) -> 5 abkühlen "
         "(Tabelle field150, endet auch, wenn field66 wieder auf 31 hochgezählt ist) -> 1 bereit. Die Zustände 6-8 füllen den Topf eines Baumeisters: 6 (field151) -> 7 (field152, FX_POT_OPEN bei "
         "Schritt 10, FX_OIL_REFILL bei Schritt 13; am Ende ein Öl weniger, und der wartende Baumeister - Einheitentyp UT_E_ENGINEER im Zustand 9 "
         "- bekommt resourceToDeposit 1) -> 8 (field153) -> 1. Eigene Bildspuren: das Feuer (field154 / field155 nach Vorrat), ein Bildplatz für den "

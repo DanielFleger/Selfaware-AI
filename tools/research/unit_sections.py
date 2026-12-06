@@ -97,7 +97,7 @@ SPECIALS = {
            "slingers, 10 by fire throwers. Attacking a building shows it on the screen and the minimap but not to the shooters "
            "(measured); striking units: open. Melee fighters chase it like any unit, depending on their stance",
            "bleibt für feindliche Schützen verdeckt: ein Schütze wählt ihn von sich aus nur, wenn der nächste wählbare Feind des "
-           "Meuchelmörders (Soldaten, Lord, Sklaven ... - nicht Arbeiter oder Bauern; jeder seiner Gegner, im Teamspiel auch ein "
+           "Meuchelmörders (Soldaten, Burgherr, Sklaven ... - nicht Arbeiter oder Bauern; jeder seiner Gegner, im Teamspiel auch ein "
            "Dritter) in etwa 20 Feldern von ihm steht. Diesen Abstand speichert das Spiel nur alle 128 Takte; Schützen, die ihn "
            "gesehen haben, schießen bis etwa 300 Takte weiter. Editor-Test (17.10.2026, Installation nicht notiert): gefunden bis "
            "20 Felder von Bogenschützen, 15 von Schleuderschützen, 10 von Feuerwerfern. Ein Gebäudeangriff zeigt ihn auf dem "
@@ -254,6 +254,114 @@ def points(liga_path, h):
             src("calculateUnitMovementSpeed @ 0052f7e0 lines 24-191, updateUnits @ 00579300 lines 546-565 and 604; measured: "
                 "src/selfaware/services/laufmodell.py, docs/plans/alt_20261104/Wissensregister.md L190, "
                 "docs/research/Wissensregister.md S120, S129"))})
+    # damage that does not come from a unit, part 1: fire and traps (stage E; read 06.12.2026, Daniel 06.12.2026 19:11 "Ja, weiter";
+    # rewritten after the checker 19:34, report DD-Berichte/SAI/pruefer_2026-12-06_feuer_fallen.md)
+    liga_all = json.load(io.open(liga_path, encoding="utf-8"))
+    liga_fire = (liga_all.get("castle") or {}).get("fire_damage")
+    pit = 18000  # source: processDamageFromKillingPit @ 00419800 line 31 (health - 18000)
+    # kinds the pit never hurts: the code table field66_0x7774 is 1 (processDamageFromKillingPit line 26 unknownTestAgainst0_1,
+    # filled per kind by setUnitValues @ 0053b8e0 lines 16-17)
+    pit_immune = {u["type"] for u in us if u["values"].get("field66_0x7774") == 1} | {42, 43}  # source: line 19-20 traders
+    named = {t for t in by_type if names(t)[0]}
+    hp_base = {t: by_type[t]["values"].get("DAT_BASE_HP") for t in named}
+    hp_liga = {t: (liga.get(by_type[t].get("liga_name") or "") or {}).get("health") or hp_base[t] for t in named}
+    surv = {k: sorted(names(t)[i] for t, v in hp.items() if v and v > pit and t not in pit_immune)
+            for k, hp, i in (("b_en", hp_base, 0), ("b_de", hp_base, 1), ("l_en", hp_liga, 0), ("l_de", hp_liga, 1))}
+    fire_rows = [[ui("most units", "die meisten Einheiten"), mv("100", str(liga_fire) if liga_fire else None)],
+                 [ui("Lord", "Burgherr"), mv("25", "25")], [ui("Fire thrower", "Feuerwerfer"), mv("10", "10")],
+                 [ui("Fire watch", "Feuerwache"), mv("1", "1")]]
+    out.append({"titel": "3. Units: damage that does not come from units (fire and traps)", "hint": "UpdateFireEntity @ 00405680",
+                "rat": "", "html":
+        "<h3 id='units-fire'>%s</h3><ul><li>%s</li><li>%s</li><li>%s</li><li>%s</li><li>%s</li><li>%s</li><li>%s</li></ul>"
+        "<h4>%s</h4>%s%s" % (
+            ui("Damage that does not come from units: fire and traps", "Schaden, der nicht von Einheiten kommt: Feuer und Fallen"),
+            ui("Fire on a tile hurts every unit on that tile at every game tick (table below) - half only for fire a fire thrower "
+               "laid and the fire spreading from it (fireIntensity 1); not on tiles with LogicLayer bits 0xba7001b1 (meaning not "
+               "read). A unit that burns to death becomes a Burning Person (siege engines too), animals a burning animal; the lord "
+               "dies in his own way (processFireDamageToUnit @ 00532460 lines 21-91; UpdateFirethrowEntity @ 00405b70 line 18; "
+               "UpdateFireEntity @ 00405680 lines 215-221, every tick through updateEntities from processGameTick line 136).",
+               "Feuer auf einem Feld schadet jeder Einheit auf diesem Feld bei jedem Spieltakt (Tabelle unten) - die Hälfte nur bei "
+               "Feuer, das ein Feuerwerfer gelegt hat, und dem, was davon weiterbrennt (fireIntensity 1); nicht auf Feldern mit "
+               "LogicLayer-Bits 0xba7001b1 (Bedeutung nicht gelesen). Wer verbrennt, wird zur Brennenden Person (auch "
+               "Belagerungsgeräte), Tiere zum brennenden Tier; der Burgherr stirbt auf eigene Weise (processFireDamageToUnit @ "
+               "00532460 Zeilen 21-91; UpdateFirethrowEntity @ 00405b70 Zeile 18; UpdateFireEntity @ 00405680 Zeilen 215-221, "
+               "jeden Takt über updateEntities aus processGameTick Zeile 136)."),
+            ui("Fire tries each of the 4 neighbour directions once, one level weaker each time (levels 5 to 1), when the height "
+               "difference to the neighbour tile is at most 24; the new fire lands at a random offset around that point, by the "
+               "checker 0 to 2 tiles away, also diagonal (offset table at 0x5b6e70). Gatehouses, towers and tiles with LogicLayer "
+               "bits 0x10300131 never burn; trees do. Buildings: by the checker only flammable buildings of another owner catch "
+               "fire - own fire lights own buildings only on campfire, camp ground and parade grounds - and a burning building with "
+               "fireDuration above 399 throws embers up to about 3 tiles that start new fires and light pitch ditches "
+               "(UpdateFireEntity lines 102-209; IgniteFireAtMiniTile @ 004052e0 lines 19-63; checker: 0041c810 lines 34-61, "
+               "00410800, not read by me).",
+               "Feuer versucht jede der 4 Nachbarrichtungen einmal, jedes Mal eine Stufe schwächer (Stufen 5 bis 1), wenn der "
+               "Höhenunterschied zum Nachbarfeld höchstens 24 ist; das neue Feuer landet mit einem Zufallsversatz um diesen Punkt, "
+               "laut Prüfer 0 bis 2 Felder weit, auch schräg (Versatztabelle bei 0x5b6e70). Torhäuser, Türme und Felder mit "
+               "LogicLayer-Bits 0x10300131 brennen nie, Bäume schon. Gebäude: laut Prüfer fangen nur brennbare Gebäude eines anderen "
+               "Besitzers Feuer - eigenes Feuer zündet eigene Gebäude nur bei Lagerfeuer und Paradeplätzen -, und ein brennendes "
+               "Gebäude mit fireDuration über 399 wirft Glut bis etwa 3 Felder weit, die neue Feuer und Pechgräben "
+               "entzündet (UpdateFireEntity Zeilen 102-209; IgniteFireAtMiniTile @ 004052e0 Zeilen 19-63; Prüfer: 0041c810 Zeilen "
+               "34-61, 00410800, von mir nicht gelesen)."),
+            ui("Pitch Ditch: lit by a fire or embers on it, or by arrows of the kinds 0x5d / 0x5e - those shoot Archers and Arabian "
+               "bows near a brazier that have the order to light pitch. 20 ticks after it is lit it lights its ready neighbours "
+               "(height difference at most 24). Its fire is set once with level 3 and burns on its own clock; the ditch itself is "
+               "removed 200 ticks after it was lit and the ground height comes back. How long the fire really burns: not measured "
+               "(updatePitchDitches @ 005114c0 lines 39-72, once per tick from processGameTick line 129; spawnProjectileEntity @ "
+               "00404ae0 lines 109-117; processEntityHitBuildingOrUnit @ 00407190 lines 219-266, 376-390).",
+               "Pechgraben: ein Feuer oder Glut darauf zündet ihn an, oder Pfeile der Arten 0x5d / 0x5e - die schießen "
+               "Bogenschützen und arabische Bogenschützen nahe an einer Kohlenpfanne, die den Auftrag zum Anzünden haben. 20 Takte "
+               "nach dem Anzünden zündet er seine bereiten Nachbarfelder an (Höhenunterschied höchstens 24). Sein Feuer wird einmal "
+               "mit Stufe 3 gesetzt und brennt nach eigener Uhr; der Graben selbst verschwindet 200 Takte nach dem Anzünden, und die "
+               "Bodenhöhe kommt zurück. Wie lange das Feuer wirklich brennt: nicht gemessen (updatePitchDitches @ 005114c0 Zeilen "
+               "39-72, einmal je Takt aus processGameTick Zeile 129; spawnProjectileEntity @ 00404ae0 Zeilen 109-117; "
+               "processEntityHitBuildingOrUnit @ 00407190 Zeilen 219-266, 376-390)."),
+            ui("Killing Pits: an enemy unit of another team that steps onto an armed pit loses %d health once - except traders and "
+               "the kinds the code marks (quarry ox, animals, cows, dogs, chickens, mothers, children, jugglers, fire eaters); then "
+               "the pit is used up and disappears after 2,000 updates without rubble. More than %d health, so it survives - base "
+               "game: %s; Team-Liga: %s. Siege engines are not excepted in the code; whether a moving one is hit was not measured "
+               "(processDamageFromKillingPit @ 00419800 lines 18-46, on every step onto a new tile from processUnitMove line 249; "
+               "UpdateKillingPit @ 0041e650 lines 57-65; the Liga does not change the damage)." % (
+                   pit, pit, ", ".join(surv["b_en"]) or "-", ", ".join(surv["l_en"]) or "-"),
+               "Mörderlöcher: eine feindliche Einheit eines anderen Teams, die auf ein scharfes Loch tritt, verliert einmal %d "
+               "Lebenspunkte - außer Händlern und den Arten, die der Code markiert (Arbeitsochse, Tiere, Kühe, Hunde, Hühner, "
+               "Mütter, Kinder, Jongleure, Feuerschlucker); danach ist das Loch verbraucht und verschwindet nach 2.000 Aufrufen "
+               "ohne Schutt. Mehr als %d Lebenspunkte, überlebt also - Grundspiel: %s; Team-Liga: %s. Belagerungsgeräte sind im "
+               "Code nicht ausgenommen; ob ein fahrendes getroffen wird, ist nicht gemessen (processDamageFromKillingPit @ "
+               "00419800 Zeilen 18-46, bei jedem Schritt auf ein neues Feld aus processUnitMove Zeile 249; UpdateKillingPit @ "
+               "0041e650 Zeilen 57-65; die Liga ändert den Schaden nicht)." % (
+                   pit, pit, ", ".join(surv["b_de"]) or "-", ", ".join(surv["l_de"]) or "-")),
+            ui("Engineer with pitch: while he sits in a group he throws his pot on his own when an enemy is within 80 fine units "
+               "(10 tiles) and, checked every 8th time, enough enemies stand within 4 tiles (5 when he stands higher than 110): "
+               "with the aggressive stance one, otherwise at least 4 troops or troop value 20; not on the stand-ground stance of a "
+               "human player, and not when the target stands on a campfire, camp ground or parade ground where his side has more "
+               "troop value. Where the pot (missile kind 8) lands it starts a fire of level 5 (ifNecessaryThrowOilAutomatically @ "
+               "0051c570 lines 26-116; UpdateEngineer @ 00564250 lines 768-791; UpdateEntityType8 @ 00406fd0 lines 44-50).",
+               "Baumeister mit Pech: solange er in einer Gruppe sitzt, wirft er seinen Topf von selbst, wenn ein Feind näher als 80 "
+               "Feinmaß (10 Felder) ist und - bei jeder 8. Prüfung - genug Feinde in 4 Feldern stehen (5, wenn er höher als 110 "
+               "steht): bei Angriffshaltung einer, sonst mindestens 4 Truppen oder Truppenwert 20; nicht bei „Stellung halten“ eines "
+               "menschlichen Spielers und nicht, wenn das Ziel auf einem Lagerfeuer oder Paradeplatz steht, wo seine Seite mehr "
+               "Truppenwert hat. Wo der Topf (Geschossart 8) aufschlägt, entsteht Feuer der Stufe 5 (ifNecessaryThrowOilAutomatically "
+               "@ 0051c570 Zeilen 26-116; UpdateEngineer @ 00564250 Zeilen 768-791; UpdateEntityType8 @ 00406fd0 Zeilen 44-50)."),
+            ui("Fire Ballista on a building: 10 damage per hit; when the building then has less than 50 health a fire is set "
+               "there, and it only catches if it is a flammable building of another owner (towers never). An Oil Smelter destroyed "
+               "while it holds pitch burns: level 3 under 5 pitch, otherwise level 5 (processEntityHitBuildingOrUnit lines 337-353; "
+               "processDamageToBuilding @ 00516b80 lines 243-264). In this function the Team-Liga changes other building damage "
+               "values - by the checker trebuchet 60 -> 120, catapult 20 -> 40 and a base value 10 -> 15; the fire ballista's 10 "
+               "stays (code_abgleich of 03.11.2026).",
+               "Feuerballiste gegen ein Gebäude: 10 Schaden je Treffer; hat das Gebäude danach weniger als 50 Lebenspunkte, wird "
+               "dort Feuer gelegt, und es fängt nur, wenn es ein brennbares Gebäude eines anderen Besitzers ist (Türme nie). Ein "
+               "zerstörter Pechkessel mit Pech brennt: Stufe 3 unter 5 Pech, sonst Stufe 5 (processEntityHitBuildingOrUnit Zeilen "
+               "337-353; processDamageToBuilding @ 00516b80 Zeilen 243-264). In dieser Funktion ändert die Team-Liga andere "
+               "Gebäude-Schadenswerte - laut Prüfer Tribok 60 -> 120, Katapult 20 -> 40 und einen Grundwert 10 -> 15; die 10 der "
+               "Feuerballiste bleiben (code_abgleich vom 03.11.2026)."),
+            ui("Slaves set flammable buildings on fire instead of hitting them; other buildings take 8 per blow (Team-Liga 1) "
+               "(UpdateSlave @ 00571c00 lines 568-590; Liga: liga_ai.json units.Arabian slave.buildingDamage).",
+               "Sklaven zünden brennbare Gebäude an, statt sie zu schlagen; andere Gebäude nehmen 8 je Schlag (Team-Liga 1) "
+               "(UpdateSlave @ 00571c00 Zeilen 568-590; Liga: liga_ai.json units.Arabian slave.buildingDamage)."),
+            ui("Fire damage to a unit per tick", "Feuerschaden an einer Einheit je Takt"),
+            rtable(["who", "value (switch: Balance above)"], fire_rows),
+            src("processFireDamageToUnit @ 00532460 lines 21-34; Liga: rebalancer init.lua lines 297-309 and 729-737, liga_ai.json "
+                "castle.fire_damage (common units only; lord, fire watch and fire thrower keep their values)"))})
     for key, en, de, types in units["origin_groups"]:
         if key == "unused":
             continue

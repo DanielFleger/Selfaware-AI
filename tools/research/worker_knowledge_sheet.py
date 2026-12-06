@@ -1924,10 +1924,27 @@ def render_page(sheet_json, out_html):
             and g.text(html.unescape(en_t)) != html.unescape(en_t)
         ):
             g.missing.append(html.unescape(en_t) + "  [German = English]")
+    # Faenger (06.12.2026: Speerträger, Schleuderer, Kohlebecken, Fallgrube, Lord, Kaserne, Ingenieur - own German words instead of the
+    # game's names, each caught only by the checker): de.json "own_words" maps a word we made up to the game's name (cr.tex); any of
+    # them in the German text of the page is a gap and lands in de_missing.json like a missing translation
+    own = {k: v for k, v in json.load(io.open(os.path.join("data", "research", "shc_wiki", "de.json"),
+                                              encoding="utf-8")).get("own_words", {}).items() if not k.startswith("_")}
+    own_hits = []
+    for de_t in re.findall(r"<span class='de'>([^<]*)</span>", head + secs):
+        for word, right in own.items():
+            # "re:..." keys are a regex (for words with an allowed use, e.g. the dog name "Lord Bellheim"), the rest plain words
+            pat = word[3:] if word.startswith("re:") else re.escape(word)
+            if re.search(r"(?<![A-Za-zÄÖÜäöüß])" + pat, html.unescape(de_t)):
+                g.missing.append("own word '%s' instead of the game name: %s  [in: %s]" % (word, right, html.unescape(de_t)[:80]))
+                own_hits.append(word)
     print("German: %d texts of ours still only in English" % len(g.missing))
     io.open(
         os.path.join("data", "research", "shc_wiki", "de_missing.json"), "w", encoding="utf-8"
     ).write(json.dumps(sorted(set(g.missing)), ensure_ascii=False, indent=0))
+    if own_hits:
+        # the check stops the build instead of only listing (checker 06.12.2026: "Treffer landen nur in de_missing.json")
+        raise SystemExit("STOP: %d made-up German word(s) on the page (de.json own_words): %s - see de_missing.json" % (
+            len(own_hits), ", ".join(sorted(set(own_hits)))))
     page = (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,"
         "initial-scale=1'><title>Stronghold Crusader Wiki</title><style>"

@@ -1734,7 +1734,7 @@
      "bt": 57,
      "size": 5,
      "name_en": "parade ground 1",
-     "name_de": "Exerzierplatz 1",
+     "name_de": "Paradeplatz 1",
      "gm1": "gm/tile_buildings1.gm1",
      "start": 72,
      "source": "placeBarracks P:224-230; picture DAT_Building_Sprite_ID_Array_1[57] = 73 on sheet 6 (tile_buildings1)"
@@ -1745,7 +1745,7 @@
      "bt": 58,
      "size": 5,
      "name_en": "parade ground 2",
-     "name_de": "Exerzierplatz 2",
+     "name_de": "Paradeplatz 2",
      "gm1": "gm/tile_buildings1.gm1",
      "start": 122,
      "source": "placeBarracks P:251-257; picture DAT_Building_Sprite_ID_Array_1[58] = 123 on sheet 6 (tile_buildings1)"
@@ -1756,7 +1756,7 @@
      "bt": 56,
      "size": 5,
      "name_en": "parade ground 3",
-     "name_de": "Exerzierplatz 3",
+     "name_de": "Paradeplatz 3",
      "gm1": "gm/tile_buildings1.gm1",
      "start": 97,
      "source": "placeBarracks P:278-284; picture DAT_Building_Sprite_ID_Array_1[56] = 98 on sheet 6 (tile_buildings1)"
@@ -1792,7 +1792,7 @@
      "bt": 57,
      "size": 5,
      "name_en": "parade ground 1",
-     "name_de": "Exerzierplatz 1",
+     "name_de": "Paradeplatz 1",
      "gm1": "gm/tile_buildings1.gm1",
      "start": 72,
      "source": "placeBarracks P:224-230; picture DAT_Building_Sprite_ID_Array_1[57] = 73 on sheet 6 (tile_buildings1)"
@@ -1803,7 +1803,7 @@
      "bt": 58,
      "size": 5,
      "name_en": "parade ground 2",
-     "name_de": "Exerzierplatz 2",
+     "name_de": "Paradeplatz 2",
      "gm1": "gm/tile_buildings1.gm1",
      "start": 122,
      "source": "placeBarracks P:251-257; picture DAT_Building_Sprite_ID_Array_1[58] = 123 on sheet 6 (tile_buildings1)"
@@ -1814,7 +1814,7 @@
      "bt": 56,
      "size": 5,
      "name_en": "parade ground 3",
-     "name_de": "Exerzierplatz 3",
+     "name_de": "Paradeplatz 3",
      "gm1": "gm/tile_buildings1.gm1",
      "start": 97,
      "source": "placeBarracks P:278-284; picture DAT_Building_Sprite_ID_Array_1[56] = 98 on sheet 6 (tile_buildings1)"
@@ -2400,7 +2400,7 @@
      "bt": 53,
      "size": 5,
      "name_en": "parade ground",
-     "name_de": "Exerzierplatz",
+     "name_de": "Paradeplatz",
      "gm1": "gm/tile_buildings1.gm1",
      "start": 147,
      "source": "placeEngineersguild P:379-383; picture DAT_Building_Sprite_ID_Array_1[53] = 148 on sheet 6 (tile_buildings1)"
@@ -2435,7 +2435,7 @@
      "bt": 59,
      "size": 5,
      "name_en": "parade ground",
-     "name_de": "Exerzierplatz",
+     "name_de": "Paradeplatz",
      "gm1": "gm/tile_buildings1.gm1",
      "start": 172,
      "source": "placeTunnelersguild P:461-465; picture DAT_Building_Sprite_ID_Array_1[59] = 173 on sheet 6 (tile_buildings1)"

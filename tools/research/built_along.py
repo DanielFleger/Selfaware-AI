@@ -20,14 +20,14 @@ GM_NAME_TABLE = 7749696 - 17 * 1000  # source: exe_data.json graphics_by_worker 
 GM_NAME_SIZE = 1000  # source: exe_data.json graphics_by_worker (1000-byte records)
 # parent page -> parts: (type name, type number from types.json BuildingType, size, English, German, code lines)
 PARTS = {
-    "Barracks": [("BT_PARADEGROUND3", 57, 5, "parade ground 1", "Exerzierplatz 1", "placeBarracks P:224-230"),
-                 ("BT_PARADEGROUND4", 58, 5, "parade ground 2", "Exerzierplatz 2", "placeBarracks P:251-257"),
-                 ("BT_PARADEGROUND2", 56, 5, "parade ground 3", "Exerzierplatz 3", "placeBarracks P:278-284")],
-    "Mercenary post": [("BT_PARADEGROUND3", 57, 5, "parade ground 1", "Exerzierplatz 1", "placeBarracks P:224-230"),
-                       ("BT_PARADEGROUND4", 58, 5, "parade ground 2", "Exerzierplatz 2", "placeBarracks P:251-257"),
-                       ("BT_PARADEGROUND2", 56, 5, "parade ground 3", "Exerzierplatz 3", "placeBarracks P:278-284")],
-    "Engineer's guild": [("BT_PARADEGROUND", 53, 5, "parade ground", "Exerzierplatz", "placeEngineersguild P:379-383")],
-    "Tunneler's guild": [("BT_PARADEGROUND5", 59, 5, "parade ground", "Exerzierplatz", "placeTunnelersguild P:461-465")],
+    "Barracks": [("BT_PARADEGROUND3", 57, 5, "parade ground 1", "Paradeplatz 1", "placeBarracks P:224-230"),
+                 ("BT_PARADEGROUND4", 58, 5, "parade ground 2", "Paradeplatz 2", "placeBarracks P:251-257"),
+                 ("BT_PARADEGROUND2", 56, 5, "parade ground 3", "Paradeplatz 3", "placeBarracks P:278-284")],
+    "Mercenary post": [("BT_PARADEGROUND3", 57, 5, "parade ground 1", "Paradeplatz 1", "placeBarracks P:224-230"),
+                       ("BT_PARADEGROUND4", 58, 5, "parade ground 2", "Paradeplatz 2", "placeBarracks P:251-257"),
+                       ("BT_PARADEGROUND2", 56, 5, "parade ground 3", "Paradeplatz 3", "placeBarracks P:278-284")],
+    "Engineer's guild": [("BT_PARADEGROUND", 53, 5, "parade ground", "Paradeplatz", "placeEngineersguild P:379-383")],
+    "Tunneler's guild": [("BT_PARADEGROUND5", 59, 5, "parade ground", "Paradeplatz", "placeTunnelersguild P:461-465")],
     "Oil smelter": [("BT_CAMPFIRE", 51, 4, "fire place", "Feuerstelle", "placeOilsmelter P:542")],
 }
 KEEP_PARTS = [("BT_KEEPDOOR_LEFT", 71, 1, "keep door, left", "Burgtor, links", "placeKeep P:663-664"),
