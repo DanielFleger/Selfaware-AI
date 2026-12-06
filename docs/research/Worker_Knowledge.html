@@ -2050,7 +2050,9 @@ mod tests {
   };
   anims.forEach(function (a) { if (a.label) a.label.textContent = 'direction ' + dir; });
   function setAll(open) {
-    [].forEach.call(document.querySelectorAll('details.ani'), function (d) { d.open = open; });
+    // details.ani = the workers' animation blocks; details.anims = the units' "Animations (n)" blocks (stage H) - the button
+    // left the units closed (Daniel 06.12.2026 22:54: "expand all animationen gemacht aber es hat nicht die animationen expanded")
+    [].forEach.call(document.querySelectorAll('details.ani, details.anims'), function (d) { d.open = open; });
   }
   document.getElementById('openall').onclick = function () { setAll(true); };
   document.getElementById('closeall').onclick = function () { setAll(false); };
