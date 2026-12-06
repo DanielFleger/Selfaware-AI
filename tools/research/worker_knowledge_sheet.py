@@ -481,8 +481,9 @@ def building_html(rec, bid, link=None):
     if "fear_factor" in rec.get("blocks", []):
         prod += fear_block(rec, bid)
     prod += storage_block(rec, bid)
+    open_box = help_box(rec)
     # what is not known or not in the game - its own box instead of a wall of text in the table
-    open_box = (
+    open_box += (
         "<div class='openbox'><b>%s</b><p>%s</p></div>" % (ui("Notes from the code", "Aus dem Code"), esc(rec["note"]))
         if rec.get("note")
         else ""
@@ -672,6 +673,31 @@ def entrance_view(rec):
            "tiles; worker N takes the Nth free tile"),
         odd,
     )
+
+
+_HELP = {}
+
+
+def help_box(rec):
+    """The game's own help text of the building (help_texts.py: DAT_BuildingHelpArray -> help/crusader_help.hlp), English and
+    German from the game files (plan step 2, 'game text')."""
+    if not _HELP:
+        p = os.path.join("data", "research", "shc_wiki", "help_texts.json")
+        _HELP.update(json.load(io.open(p, encoding="utf-8")) if os.path.exists(p) else {"buildings": {}})
+    h = _HELP["buildings"].get(str(rec["code"]["building_type"]))
+    if not h:
+        return ""
+    if not h.get("en"):
+        return "<p class='src'>%s%s</p>" % (ui("The game has no help text for this building.", "Das Spiel hat für dieses Gebäude keinen "
+                                                "Hilfetext."), src(h["source"]))
+    en, de = h["en"][1:], h["de"][1:]  # the first paragraph is the title
+    if len(en) == len(de):
+        body = "".join("<p>%s</p>" % ui(a, b) for a, b in zip(en, de))
+    else:
+        body = "<p>%s</p>" % ui(" ".join(en), " ".join(de))
+    return "<details class='helpbox'><summary>%s</summary>%s%s</details>" % (
+        ui("Help text of the game: " + h["en"][0], "Hilfetext des Spiels: " + (h["de"][0] if h["de"] else h["en"][0])),
+        body, src(h["source"]))
 
 
 _PROPS = {}

@@ -1,0 +1,1611 @@
+{
+ "_about": "The game's own help text per building and per unit type (plan step 2, point 'game text'; Daniel 06.12.2026 16:52 \"Ja, weiter\").",
+ "buildings": {
+  "0": {
+   "section": null,
+   "source": "DAT_BuildingHelpArray[0] is empty"
+  },
+  "1": {
+   "section": "st02_house.hlp",
+   "en": [
+    "Hovel",
+    "Housing governs the maximum population your castle can hold. Your keep will house some peasants but when it is full you will need extra housing for your workers. Each hovel placed will increase the castles maximum population by 8. The castles maximum population is shown in the bottom of the book held by your scribe in the bottom right of the interface. Build too many hovels too quickly and you may provoke a population explosion which will soon drain your granary of food. Conversely, demolishing your already populated hovels is likely to cause overcrowding which will have an adverse effect on your popularity."
+   ],
+   "de": [
+    "Hütte",
+    "Behausungen bestimmen die maximale Bewohnerzahl Eurer Burg. Einige Bauern können im Bergfried leben, aber für Arbeiter werden zusätzliche Unterkünfte benötigt. Jede Hütte, die Ihr baut, steigert die maximale Bewohnerzahl Eurer Burg um 8 Personen. Die maximale Bewohnerzahl Eurer Burg seht Ihr unten im Buch, das der Schreiber rechts unten in Eurem Interface hält. Wenn Ihr aber zu schnell zu viele Hütten baut, kann das daraus resultierende schnelle Wachstum der Bewohnerzahl zu einem zu geringen Vorrat in Eurem Kornspeicher führen. Wenn Ihr hingegen bereits bewohnte Hütten abreißt, so führt dies zu Überfüllung, die sich wiederum negativ auf Eure Beliebtheit auswirkt."
+   ],
+   "source": "DAT_BuildingHelpArray[1] = st02_house.hlp -> help/crusader_help.hlp section st02_house.hlp"
+  },
+  "2": {
+   "section": "st02_house.hlp",
+   "en": [
+    "Hovel",
+    "Housing governs the maximum population your castle can hold. Your keep will house some peasants but when it is full you will need extra housing for your workers. Each hovel placed will increase the castles maximum population by 8. The castles maximum population is shown in the bottom of the book held by your scribe in the bottom right of the interface. Build too many hovels too quickly and you may provoke a population explosion which will soon drain your granary of food. Conversely, demolishing your already populated hovels is likely to cause overcrowding which will have an adverse effect on your popularity."
+   ],
+   "de": [
+    "Hütte",
+    "Behausungen bestimmen die maximale Bewohnerzahl Eurer Burg. Einige Bauern können im Bergfried leben, aber für Arbeiter werden zusätzliche Unterkünfte benötigt. Jede Hütte, die Ihr baut, steigert die maximale Bewohnerzahl Eurer Burg um 8 Personen. Die maximale Bewohnerzahl Eurer Burg seht Ihr unten im Buch, das der Schreiber rechts unten in Eurem Interface hält. Wenn Ihr aber zu schnell zu viele Hütten baut, kann das daraus resultierende schnelle Wachstum der Bewohnerzahl zu einem zu geringen Vorrat in Eurem Kornspeicher führen. Wenn Ihr hingegen bereits bewohnte Hütten abreißt, so führt dies zu Überfüllung, die sich wiederum negativ auf Eure Beliebtheit auswirkt."
+   ],
+   "source": "DAT_BuildingHelpArray[2] = st02_house.hlp -> help/crusader_help.hlp section st02_house.hlp"
+  },
+  "3": {
+   "section": "st03_woodcutters_hut.hlp",
+   "en": [
+    "Woodcutter's Hut",
+    "Make sure you have woodcutter huts built early on as wood is required in the construction of almost every building. Build them near trees as most of the woodcutter's time is spent walking between his hut and the tree he is cutting. When a woodsman arrives at a hut he first finds and then fells the nearest tree. Next he starts chopping it up. Once he has 3 logs chopped, he goes to his hut and saws them into planks. He then takes the planks and stacks them in the stockpile. If there is no room in the stockpile, the woodsman will stand outside his hut with the planks until more space is available."
+   ],
+   "de": [
+    "Holzfällerhütte",
+    "Baut möglichst früh Holzfällerhütten, denn nur damit erhaltet Ihr wertvolles Holz, das für den Bau fast jeden Gebäudes erforderlich ist. Baut die Hütten nahe bei Bäumen, denn sonst verbringt der Holzfäller die meiste Zeit seines Arbeitstages damit, zwischen seiner Hütte und dem Wald hin- und herzupendeln. Ein Holzfäller, der mit der Arbeit beginnt, fällt immer zuerst den Baum, der am nächsten an seiner Hütte liegt. Dann fängt er an, das Holz zu hacken. Wenn er 3 Holzstämme gehackt hat, kehrt der Holzfäller zu seiner Hütte zurück, wo er sie zersägt, um Planken herzustellen. Diese Planken bringt er dann in Euer Vorratslager. Falls dort kein Platz sein sollte, wird er vor seiner Hütte warten, bis in Eurem Vorratslager wieder Platz ist."
+   ],
+   "source": "DAT_BuildingHelpArray[3] = st03_woodcutters_hut.hlp -> help/crusader_help.hlp section st03_woodcutters_hut.hlp"
+  },
+  "4": {
+   "section": "st04_oxen_base.hlp",
+   "en": [
+    "Ox Tether",
+    "Oxen are used to carry large quantities of carved stone from your quarries to your stockpile. The more you have, the quicker you will be able to build those all-important fortifications. Once the ox handler has arrived, he will start loading stone onto his animal. When the beast is laden with 8 blocks the handler will lead him into the castle to deliver the stone, unless of course the stockpile is full in which case they will wait until storage space becomes available."
+   ],
+   "de": [
+    "Ochsenjoch",
+    "Ochsen transportieren große Steinmengen von Euren Steinbrüchen in Euer Vorratslager. Je mehr Ihr davon habt, desto schneller könnt Ihr wichtige Befestigungsanlagen errichten. Wenn ein Ochsenführer eintrifft beginnt er, sein Tier mit 8 Steinblöcken zu beladen. Dann führt er es zur Burg, wo er die Steine abliefert. Wenn Euer Vorratslager jedoch bereits gefüllt ist, wartet er, bis wieder Lagerraum frei wird."
+   ],
+   "source": "DAT_BuildingHelpArray[4] = st04_oxen_base.hlp -> help/crusader_help.hlp section st04_oxen_base.hlp"
+  },
+  "5": {
+   "section": "st05_iron_mine.hlp",
+   "en": [
+    "Iron Mine",
+    "Iron is required to craft some of the more advanced weapons. Iron mines can be sited where you find patches of rust colored rock on the tops of hills. Once the two miners needed have arrived, one will operate the mine extracting and smelting the iron and the other will deliver it to your stockpile as long as there is space."
+   ],
+   "de": [
+    "Eisenmine",
+    "Eisen benötigt Ihr, um bessere Waffen zu fertigen. Eisenminen legt man auf Berggipfeln an, wo der Fels rostfarben ist. Sobald zwei Bergmänner anwesend sind, bedient einer die Mine, baut das Eisen ab und schmilzt es ein, während der andere es zu Eurem Vorratslager bringt, so lange Platz vorhanden ist."
+   ],
+   "source": "DAT_BuildingHelpArray[5] = st05_iron_mine.hlp -> help/crusader_help.hlp section st05_iron_mine.hlp"
+  },
+  "6": {
+   "section": "st06_pitch_digger.hlp",
+   "en": [
+    "Pitch Rig",
+    "Pitch can be used both to build pitch ditches and to boil up in the oil smelter for dropping onto your luckless enemy. You can place a pitch rig wherever you see black oil bubbling up in marshland. Once a laborer arrives he will begin dredging for raw pitch before delivering it to the castle stockpile."
+   ],
+   "de": [
+    "Pechgrube",
+    "Pech könnt Ihr auf zweierlei Art verwenden. Einerseits könnt Ihr damit Eure Pechgräben füllen, andererseits könnt Ihr es im Pechkessel kochen und auf Euren Feind nieder regnen lassen. Ihr könnt überall dort Pech sammeln, wo es als schwarzes Öl in einem Sumpfgebiet aus der Erde hervortritt. Sobald ein Grubenarbeiter hier eintrifft, gräbt er Pech aus und liefert es ans Vorratslager Eurer Burg."
+   ],
+   "source": "DAT_BuildingHelpArray[6] = st06_pitch_digger.hlp -> help/crusader_help.hlp section st06_pitch_digger.hlp"
+  },
+  "7": {
+   "section": "st07_hunters_hut.hlp",
+   "en": [
+    "Hunter's Post",
+    "Hunting deer is a quick and easy way to feed your workers. A hunter will appear and begin stalking any herds of deer he finds. Once he has brought down his quarry he will take the deer back to the post and butcher it before taking the meat to your granary to feed your people. If there is no space in the granary he will wait at the post until space becomes available. Beware however, if you build too many hunter's posts you run the risk of quickly depleting one of your food chains."
+   ],
+   "de": [
+    "Jägerstand",
+    "Durch die Jagd auf Rehe könnt Ihr Eure Arbeiter schnell und einfach mit Nahrung versorgen. Sobald der Jäger ankommt, geht er auf die Jagd. Hat er seine Beute erlegt, so bringt er sie zum Jägerstand zurück, wo er sie ausnimmt, um das Fleisch dann in Euren Kornspeicher zu bringen. Falls dort kein Platz sein sollte, wird er am Jägerstand warten, bis wieder etwas frei wird. Baut aber möglichst nicht zu viele Jägerstände, da sie sonst sehr schnell eine Eurer Nahrungsquellen erschöpfen werden."
+   ],
+   "source": "DAT_BuildingHelpArray[7] = st07_hunters_hut.hlp -> help/crusader_help.hlp section st07_hunters_hut.hlp"
+  },
+  "8": {
+   "section": "st08_Mercenary_Post.hlp",
+   "en": [
+    "Mercenary Post",
+    "This structure allows you to hire Arabian mercenaries. Clicking on the mercenary post will open the conscription panel. If you have peasants available around your campfire and enough gold in your treasury you can click on the troop you wish to hire and they will be created. The cost to hire each troop type will be highlighted when you move the mouse pointer over them."
+   ],
+   "de": [
+    "Söldnerposten",
+    "Mit Hilfe des Söldnerpostens könnt Ihr arabische Söldner anheuern. Wenn Ihr auf den Söldnerposten klickt, öffnet sich das Zwangsaushebungsfenster. Wenn um das Lagerfeuer sitzende Bauern verfügbar sind und Ihr genügend Gold in Eurer Schatzkammer besitzt, könnt Ihr auf die Truppe klicken, die Ihr heuern wollt, woraufhin sie erstellt wird. Die Kosten für jede Truppenart werden hervorgehoben, wenn Ihr den Mauszeiger darüber bewegt."
+   ],
+   "source": "DAT_BuildingHelpArray[8] = st08_mercenary_post.hlp -> help/crusader_help.hlp section st08_Mercenary_Post.hlp (other upper/lower case)"
+  },
+  "9": {
+   "section": "st09_barracks.hlp",
+   "en": [
+    "Barracks",
+    "You will need to build a barracks in order to create troops. Clicking on the barracks will open the troop conscription panel. If you have peasants available around your campfire and the relevant weapons in your armory you can simply click on the troop type you wish to train and they will be created. The weapon requirements needed for each troop type will be highlighted on the panel as you move the mouse over the soldier icons. Your new troop(s) will appear at the campfire and walk over to the barracks. Once at the barracks they will assemble outside in the barracks training ground."
+   ],
+   "de": [
+    "Unterkünfte",
+    "Ihr müsst Unterkünfte bauen, um Truppen auszuheben. Klickt Ihr Unterkünfte an, so erscheint ein Rekrutierfenster. Wenn am Lagerfeuer Bauern sitzen und die benötigten Waffen in Eurer Waffenkammer zur Verfügung stehen, könnt Ihr wählen, welche Art von Einheiten Ihr ausbilden möchtet. Die von den unterschiedlichen Einheitentypen benötigten Waffen werden in diesem Fenster hervorgehoben, wenn Ihr die Maus über die Soldatensymbole bewegt. Eure neuen Truppen erscheinen am Lagerfeuer und gehen auf die Unterkünfte zu. Dort angekommen sammeln sie sich dann auf dem Übungsplatz."
+   ],
+   "source": "DAT_BuildingHelpArray[9] = st09_barracks.hlp -> help/crusader_help.hlp section st09_barracks.hlp"
+  },
+  "10": {
+   "section": "st10_goods_yard.hlp",
+   "en": [
+    "Stockpile",
+    "All of your resources apart from gold, food and weaponry are stored here. Your stockpile is always located next to your keep making your goods easier to defend. Additional stockpile areas must be attached to the first stockpile so ensure you leave space for expansion. Looking at your stockpile will let you know the rough amounts of goods you have stored, but clicking on the stockpile will bring up a panel to let you know the actual amounts."
+   ],
+   "de": [
+    "Vorratslager",
+    "Hier werden alle Ressourcen mit Ausnahme von Gold, Nahrung und Waffen gelagert. Euer Vorratslager liegt stets nahe bei Eurem Bergfried, da es so leichter verteidigt werden kann. Zusätzliche Vorratslager müssen an das ursprüngliche Vorratslager angrenzen, also solltet Ihr um das Lager herum immer etwas Platz lassen. Seht Euch Euer Vorratslager an, um zu erfahren, welche Menge Ihr ungefähr gelagert habt. Die genaue Menge erfahrt Ihr, wenn Ihr das Vorratslager anklickt."
+   ],
+   "source": "DAT_BuildingHelpArray[10] = st10_goods_yard.hlp -> help/crusader_help.hlp section st10_goods_yard.hlp"
+  },
+  "11": {
+   "section": "st11_armoury.hlp",
+   "en": [
+    "Armory",
+    "This is the storehouse for your weapons and armor. Craftsmen from your workshops drop off weapons here if there is room. Each armory building can hold up to 4 different types of weapon and a maximum of 50 individual items. To extend your armory place another adjacent to the existing one. As troops are created in the barracks, weapons will be removed from the armory."
+   ],
+   "de": [
+    "Waffenkammer",
+    "Hier lagert Ihr Waffen und Rüstung. Wenn Platz vorhanden ist, liefern Handwerker ihre Waffen hier ab. Jede Waffenkammer hat Platz für bis zu 4 verschiedene Waffentypen und kann maximal 50 Gegenstände lagern. Ihr könnt die Waffenkammer erweitern, indem Ihr direkt daneben eine weitere errichtet. Wenn Ihr in Euren Unterkünften Truppen bildet, verringert sich der Vorrat Eurer Waffenkammer."
+   ],
+   "source": "DAT_BuildingHelpArray[11] = st11_armoury.hlp -> help/crusader_help.hlp section st11_armoury.hlp"
+  },
+  "12": {
+   "section": "st12_fletchers_workshop.hlp",
+   "en": [
+    "Fletcher's Workshop",
+    "The fletcher works here crafting bows and crossbows from the wood in your stockpile . After you place your workshop a fletcher will arrive to work. If wood is available in your stockpile he will go and fetch the required amount and return to start crafting his weapon. When he has finished he will take the weapon to your armory. If there is no space in the armory he will wait outside his workshop until space becomes available. If the option to build either bows or crossbows is available, clicking on the bow or crossbow icon will change production to that weapon on the next production cycle. Placing workshops next to castle walls will cause them to be built as a lean-to building as opposed to a freestanding one."
+   ],
+   "de": [
+    "Pfeilmacherei",
+    "Hier fertigt der Pfeilmacher Bögen und Armbrüste aus Eurem Vorrat an Holz an. Ist die Pfeilmacherei gebaut, so erscheint prompt ein Pfeilmacher zur Arbeit. Wenn Ihr einen Vorrat an Holz habt, besorgt er sich die benötigte Menge und beginnt, eine Waffe zu fertigen. Ist sie fertig gestellt, so bringt der Pfeilmacher die Waffe in Eure Waffenkammer. Falls dort kein Platz sein sollte, wird er vor seiner Werkstätte warten, bis in der Waffenkammer wieder Platz ist. Wenn Ihr die Wahl zwischen der Fertigung von Bögen und Armbrüsten habt, könnt Ihr die entsprechende Waffe anklicken, um die Produktion zu ändern. Platziert Ihr eine Pfeilmacherei direkt neben einem Burgwall, so wird an diesen angebaut. Andernfalls wird sie als frei stehendes Gebäude errichtet."
+   ],
+   "source": "DAT_BuildingHelpArray[12] = st12_fletchers_workshop.hlp -> help/crusader_help.hlp section st12_fletchers_workshop.hlp"
+  },
+  "13": {
+   "section": "st13_blacksmiths_workshop.hlp",
+   "en": [
+    "Blacksmith's Workshop",
+    "The blacksmith works here forging your swords and maces from the iron in your stockpile. After you place your workshop a blacksmith will arrive to work. If iron is available in your stockpile he will go and fetch the required amount and return to start forging his weapon. When he has finished he will take the weapon to your armory. If there is no space in the armory he will wait outside his workshop until space becomes available. If the option to build either swords or maces is available, clicking on the sword or mace icon will change production to that weapon on the next production cycle. Placing workshops next to castle walls will cause them to be built as a lean-to building as opposed to a freestanding one."
+   ],
+   "de": [
+    "Schmiede",
+    "Hier fertigt der Schmied Schwerter und Streitkolben aus Eurem Vorrat an Eisen an. Ist die Schmiede gebaut, so erscheint prompt ein Schmied zur Arbeit. Wenn Ihr einen Vorrat an Eisen haben, besorgt er sich die benötigte Menge und beginnt, eine Waffe zu schmieden. Ist sie fertig gestellt, so bringt der Schmied die Waffe in Eure Waffenkammer. Falls dort kein Platz sein sollte, wird er vor seiner Schmiede warten, bis in der Waffenkammer wieder Platz ist. Wenn Ihr die Wahl zwischen der Fertigung von Schwertern und Streitkolben habt, könnt Ihr die entsprechende Waffe anklicken, um die Produktion zu ändern. Platziert Ihr eine Schmiede direkt neben einem Burgwall, so wird sie an diesen angebaut. Andernfalls wird sie als frei stehendes Gebäude errichtet."
+   ],
+   "source": "DAT_BuildingHelpArray[13] = st13_blacksmiths_workshop.hlp -> help/crusader_help.hlp section st13_blacksmiths_workshop.hlp"
+  },
+  "14": {
+   "section": "st14_poleturners_workshop.hlp",
+   "en": [
+    "Poleturner's Workshop",
+    "The poleturner works here turning spears and pikes from the wood in your stockpile . After you place your workshop a poleturner will arrive to work there. If wood is available in your stockpile he will go and fetch the required amount and return to start crafting his weapon. When he has finished he will take the weapon to your armory. If there is no space in the armory he will wait outside his workshop until space becomes available. If the option to build either spears or pikes is available, clicking on the spear or pike icon will change production to that weapon on the next production cycle. Placing workshops next to castle walls will cause them to be built as a lean-to building as opposed to a freestanding one."
+   ],
+   "de": [
+    "Pikenmacherei",
+    "Hier fertigt der Pikenmacher aus dem Holz in Eurem Vorratslager wertvolle Lanzen und Piken. Ist die Pikenmacherei gebaut, so erscheint prompt ein Pikenmacher zur Arbeit. Wenn Ihr einen Vorrat an Holz habt, besorgt er sich die benötigte Menge und beginnt, eine Waffe zu fertigen. Ist sie fertig gestellt, so bringt der Pikenmacher die Waffe in Eure Waffenkammer. Falls dort kein Platz sein sollte, wird er vor der Pikenmacherei warten, bis in der Waffenkammer wieder Platz ist. Wenn Ihr die Wahl zwischen der Fertigung von Piken und Lanzen habt, könnt Ihr die entsprechende Waffe anklicken, um die Produktion zu ändern. Platziert Ihr die Pikenmacherei direkt neben einem Burgwall, so wird sie an diesen angebaut. Andernfalls wird sie als frei stehendes Gebäude errichtet."
+   ],
+   "source": "DAT_BuildingHelpArray[14] = st14_poleturners_workshop.hlp -> help/crusader_help.hlp section st14_poleturners_workshop.hlp"
+  },
+  "15": {
+   "section": "st15_armourers_workshop.hlp",
+   "en": [
+    "Armorer’s Workshop",
+    "The armorer works here creating armor from the iron in your stockpile. After you place your workshop an armorer will arrive to work. If iron is available in your stockpile he will go and fetch the required amount then return to start forging his armor. When he has finished he will take the armor to your armory. If there is no space in the armory, he will wait outside his workshop until space becomes available. Placing workshops next to castle walls will cause them to be built as a lean-to building as opposed to a freestanding one."
+   ],
+   "de": [
+    "Rüstungsschmiede",
+    "Hier fertigt der Rüstungsschmied Rüstungen aus Eurem Vorrat an Eisen an. Ist die Rüstungsschmiede gebaut, so erscheint prompt ein Rüstungsschmied zur Arbeit. Wenn Ihr einen Vorrat an Eisen habt, besorgt er sich die benötigte Menge und beginnt, eine Rüstung zu schmieden. Ist sie fertig gestellt, so bringt der Rüstungsschmied die Rüstung in Eure Waffenkammer. Falls dort kein Platz sein sollte, wird er vor seiner Rüstungsschmiede warten, bis in der Waffenkammer wieder Platz ist. Platziert Ihr eine Rüstungsschmiede direkt neben einem Burgwall, wird sie an diesen angebaut. Andernfalls wird sie als frei stehendes Gebäude errichtet."
+   ],
+   "source": "DAT_BuildingHelpArray[15] = st15_armourers_workshop.hlp -> help/crusader_help.hlp section st15_armourers_workshop.hlp"
+  },
+  "16": {
+   "section": "st16_tanners_workshop.hlp",
+   "en": [
+    "Tanner's Workshop",
+    "This is where your leather armor is produced. After you place your workshop a tanner will appear and begin leading cows from your dairy farms for skinning. The leather is then treated, sewn into suits of armor and sent to the armory ready for use. If there is no space in the armory she will wait outside of her workshop until space becomes available. Each cow collected will allow the tanner to create 3 suits of leather armor. If you are having problems with dairy production you might think about suspending this building's production for a short period. Placing workshops next to castle walls will cause them to be built as a lean-to building as opposed to a freestanding one."
+   ],
+   "de": [
+    "Gerberei",
+    "Hier fertigt die Gerberin Lederharnische an. Ist die Gerberei gebaut, so erscheint prompt eine Gerberin und führt Kühe von Euren Käsereien zur Häutung. Dann wird das Leder behandelt, genäht und zur Waffenkammer gebracht. Falls dort kein Platz sein sollte, wird sie vor ihrer Gerberei warten, bis in der Waffenkammer wieder Platz ist. Aus jeder Kuh kann die Gerberin drei Harnische fertigen. Solltet Ihr gerade Schwierigkeiten mit der Milch- und Käseproduktion haben, dann solltet Ihr die Produktion der Gerberei vorübergehend einstellen. Platziert Ihr eine Gerberei direkt neben einem Burgwall, so wird sie an diesen angebaut. Andernfalls wird sie als frei stehendes Gebäude errichtet."
+   ],
+   "source": "DAT_BuildingHelpArray[16] = st16_tanners_workshop.hlp -> help/crusader_help.hlp section st16_tanners_workshop.hlp"
+  },
+  "17": {
+   "section": "st17_bakers_workshop.hlp",
+   "en": [
+    "Bakery",
+    "This is where your flour is baked into bread. When built, a baker will arrive and if sacks of flour have been delivered to the stockpile from the mill, he will go and collect one. When the bread has been baked he takes it to your granary unless there is no space there, in which case he will wait with it outside the bakery. Once working smoothly, bread is the most effective way to feed your people."
+   ],
+   "de": [
+    "Bäckerei",
+    "Hier verarbeitet der Bäcker Mehl zu Brot. Ist die Bäckerei gebaut und Mehl aus der Mühle in Eurem Vorratslager vorhanden, so holt sich der Bäcker einen Sack voll. Das gebackene Brot bringt er in Euren Kornspeicher. Falls dort kein Platz sein sollte, wird er vor seiner Bäckerei warten, bis im Kornspeicher wieder Platz ist. Wenn die Bäckerei gut läuft, könnt Ihr Eure Leute hervorragend verpflegen."
+   ],
+   "source": "DAT_BuildingHelpArray[17] = st17_bakers_workshop.hlp -> help/crusader_help.hlp section st17_bakers_workshop.hlp"
+  },
+  "18": {
+   "section": "st18_brewers_workshop.hlp",
+   "en": [
+    "Brewery",
+    "This is where your hops are brewed into ale. When built a brewer will arrive and collect hops from your stockpile then start brewing ale. As soon as the ale has fermented it will be taken to the stockpile, unless there is no space there, in which case the brewer will wait with her barrel outside the brewery."
+   ],
+   "de": [
+    "Brauerei",
+    "Hier verarbeitet die Brauerin Hopfen zu Bier. Ist die Brauerei gebaut, so holt sich die Brauerin Hopfen aus Eurem Vorratslager und beginnt, Bier zu brauen. Wenn das Bier fertig ist, bringt sie es in Euer Vorratslager. Falls dort kein Platz sein sollte, wird sie mit ihrem Fass vor ihrer Brauerei warten, bis wieder Platz ist."
+   ],
+   "source": "DAT_BuildingHelpArray[18] = st18_brewers_workshop.hlp -> help/crusader_help.hlp section st18_brewers_workshop.hlp"
+  },
+  "19": {
+   "section": "st19_granary.hlp",
+   "en": [
+    "Granary",
+    "This essential structure is where your food is stored and without one your people will quickly starve. Clicking here brings up the food panel. On the left is displayed the rate your food is being eaten, the amount of food available and how long your food will last. The buttons on the right control your rationing. Changes to your rationing will have an impact on your popularity and the speed with which food is taken from your granary. Setting 'No rations' for example will be very unpopular but will stop any food from being taken, whereas setting 'Double rations' is very popular but dramatically speeds up the rate at which food is consumed. You can extend your granary space by building another granary structure adjacent to your current one. The granary screen also shows you how many food types are being eaten. It is a good idea to try and feed your people with more than one food type, as this will also give you a popularity bonus."
+   ],
+   "de": [
+    "Kornspeicher",
+    "In dieser wichtigen Anlage wird Nahrung gelagert. Ohne sie müsste Euer Volk hungern. Klickt Ihr den Kornspeicher an, so wird Euch das Fenster 'Nahrung' angezeigt. Links seht Ihr wie schnell die Nahrung verbraucht wird, wie viel zurzeit verfügbar ist und wie lange die Nahrung noch reicht. Mit den Buttons an der rechten Seite könnt Ihr die Rationierung steuern. Diese zu ändern kann sich jedoch auf Eure Beliebtheit auswirken und beeinflusst auch die Geschwindigkeit, mit der Nahrung aus Eurem Kornspeicher entnommen wird. Wählt Ihr also beispielsweise die Option 'Keine Ration', so macht Ihr Euch gänzlich unbeliebt - aber dafür ist Euer Kornspeicher voll. Teilt Ihr der Bevölkerung stattdessen 'Doppelte Rationen' zu, so werdet Ihr sehr beliebt sein, aber auch viel schneller Nahrung verbrauchen. Ihr könnt den Lagerraum Eures Kornspeichers erweitern, indem Ihr direkt daneben einen weiteren Kornspeicher errichtet. Im Bildschirm des Kornspeichers seht Ihr auch, welche Art von Nahrung verzehrt wird. Es empfiehlt sich, das Volk mit mehr als nur einer Art von Nahrung zu versorgen, denn das steigert Eure Beliebtheit."
+   ],
+   "source": "DAT_BuildingHelpArray[19] = st19_granary.hlp -> help/crusader_help.hlp section st19_granary.hlp"
+  },
+  "20": {
+   "section": "st20_quarry.hlp",
+   "en": [
+    "Quarry",
+    "This structure allows you to produce stone which is required in the construction of your fortifications. You can place a quarry where you see a group of sandstone boulders. Once the three quarry workers needed have arrived they will begin extracting and carving rock into useable stone blocks, which they place on their local stone pile. Should their stone pile become full, work will cease until space is available. To use the stone for building you need to transport the stone to the castle stockpile. To do this you will need to build ox tethers."
+   ],
+   "de": [
+    "Steinbruch",
+    "Mit dieser Einrichtung baut Ihr die kostbaren Steine ab, die Ihr zum Bau Eurer Befestigungsanlagen benötigt. Ein Steinbruch kann überall dort angelegt werden, wo sandsteinfarbene Felsblöcke liegen. Wenn die drei benötigten Steineklopfer eintreffen, beginnen sie sofort, Stein abzubauen und zu Blöcken zu meißeln, die sie auf einem nahegelegenen Steinhaufen lagern. Wird dieser Steinhaufen zu hoch, so stellen sie die Arbeit ein, bis wieder Platz zur Verfügung steht. Um die Steine jedoch für Eure Bauten einzusetzen, müssen sie zum Vorratslager Eurer Burg transportiert werden. Dazu müsst Ihr Ochsenjoche fertigen."
+   ],
+   "source": "DAT_BuildingHelpArray[20] = st20_quarry.hlp -> help/crusader_help.hlp section st20_quarry.hlp"
+  },
+  "21": {
+   "section": "st21_quarrypile.hlp",
+   "missing": true,
+   "source": "DAT_BuildingHelpArray[21] = st21_quarrypile.hlp, not in help/crusader_help.hlp"
+  },
+  "22": {
+   "section": "st22_inn.hlp",
+   "en": [
+    "Inn",
+    "This allows you to distribute ale among your workers. The inn will begin working when the innkeeper has collected ale from your stockpile. While an inn has ale it is considered 'working'. You will gain a popularity bonus for each working inn in your castle. As your population increases however the speed at which ale is consumed from the inn increases. More ale will therefore need to be brewed to maintain the same popularity bonus."
+   ],
+   "de": [
+    "Schenke",
+    "Hier könnt Ihr das Bier an Eure Arbeiter ausschenken. Die Schenke wird eröffnet, sobald der Wirt Bier aus Eurem Vorratslager entnimmt. Eine Schenke, die mit Bier versorgt ist, gilt als 'geöffnet'. Für jede geöffnet Schenke in Eurer Burg erhaltet Ihr einen Bonus an Beliebtheit. Bei wachsender Bewohnerzahl Eurer Burg wird das Bier jedoch immer schneller verbraucht. Das bedeutet, dass Ihr mehr Bier brauen müsst, wenn Ihr nicht wollt, dass Eure Beliebtheit nachlässt."
+   ],
+   "source": "DAT_BuildingHelpArray[22] = st22_inn.hlp -> help/crusader_help.hlp section st22_inn.hlp"
+  },
+  "23": {
+   "section": "st23_healer.hlp",
+   "en": [
+    "Apothecary",
+    "Once a healer has arrived, he starts grinding herbs and creating various concoctions with which to heal the sick. The healer becomes especially important during times of plague or if the enemy is catapulting in dead animals in an attempt to try and spark disease. He spends most of his time wandering about looking for herbs and berries, but when disease appears in the castle he will rush over to dispel it. Each apothecary you place will also reduce the amount of damage they receive from disease."
+   ],
+   "de": [
+    "Apotheke",
+    "Sobald hier ein Heiler eintrifft, wird er Kräuter mahlen und die verschiedensten Tränke brauen, um die Kranken zu heilen. Der Heiler erweist sich vor allem bei Seuchen als nützlich oder wenn der Feind, um Krankheiten zu verbreiten, tote Tiere in Eure Burg katapultiert. Die meiste Zeit verbringt der Heiler damit, zu wandern und Heilkräuter zu suchen. Droht aber eine Krankheit, sich auszubreiten, kehrt er schnell zurück und wendet das Unheil ab. Jede Apotheke, die Ihr platziert, reduziert auch den Schaden, den sie von Krankheiten her beziehen."
+   ],
+   "source": "DAT_BuildingHelpArray[23] = st23_healer.hlp -> help/crusader_help.hlp section st23_healer.hlp"
+  },
+  "24": {
+   "section": "st24_engineers_guild.hlp",
+   "en": [
+    "Engineer's Guild",
+    "This building allows you to train laddermen engineers who build your siege equipment. Selecting this building will bring up a recruitment panel allowing you to pay for their training in gold. If you have peasants around your campfire and enough gold in your treasury, clicking on the chosen soldier icon will create the troop and order him to walk over and assemble outside the guild."
+   ],
+   "de": [
+    "Baumeistergilde",
+    "Hier könnt Ihr Leiterträger und Baumeister ausbilden, um Belagerungsgeräte zu bauen. Wenn Ihr dieses Gebäude wählt, erscheint das Rekrutierfenster, in dem Ihr die Ausbildung Eurer Arbeiter mit Gold bezahlen könnt. Sitzen an Eurem Lagerfeuer Bauern und besitzt Ihr genügend Gold in Eurer Schatzkammer, so könnt Ihr auf das Symbol für den gewünschten Beruf klicken und dem neuen Arbeiter befehlen, sich vor dem Gildehaus bereit zu halten."
+   ],
+   "source": "DAT_BuildingHelpArray[24] = st24_engineers_guild.hlp -> help/crusader_help.hlp section st24_engineers_guild.hlp"
+  },
+  "25": {
+   "section": "st25_tunnellers_guild.hlp",
+   "en": [
+    "Tunneler's Guild",
+    "This building allows you to train tunnelers. Selecting this building will bring up a recruitment panel allowing you to pay for their training in gold. If you have peasants around your campfire and enough gold in your treasury, clicking on the tunneler icon will create the unit and order him to walk over and assemble outside of the tunneler's guild."
+   ],
+   "de": [
+    "Tunnelbauergilde",
+    "Hier könnt Ihr Tunnelbauer ausbilden. Wenn Ihr dieses Gebäude wählt, erscheint das Rekrutierfenster, in dem Ihr die Ausbildung Eurer Arbeiter mit Gold bezahlen könnt. Sitzen an Eurem Lagerfeuer Bauern und besitzt Ihr genügend Gold in Eurer Schatzkammer, so könnt Ihr auf das Symbol für den Tunnelbauer klicken und dem neuen Arbeiter befehlen, sich vor der Tunnelbauergilde bereit zu halten."
+   ],
+   "source": "DAT_BuildingHelpArray[25] = st25_tunnellers_guild.hlp -> help/crusader_help.hlp section st25_tunnellers_guild.hlp"
+  },
+  "26": {
+   "section": "st26_tradepost.hlp",
+   "en": [
+    "Marketplace",
+    "A marketplace is vital for oiling the wheels of your castle economy. When built, traders will begin traveling to your castle to buy and sell goods. Clicking on the marketplace will bring up the trading panel allowing you to view the goods the traders are offering before deciding what you wish to buy or sell."
+   ],
+   "de": [
+    "Marktplatz",
+    "Nur ein Marktplatz bringt die Räder Eurer Feudalwirtschaft ins Rollen. Wenn Ihr ihn angelegt habt, reisen Händler in Eure Burg, um Waren zu erwerben und zu verkaufen. Klickt Ihr den Marktplatz an, so erscheint ein Handelsfenster, in dem Ihr die angebotenen Waren der Händler begutachten könnt, bevor Ihr ein- oder verkauft."
+   ],
+   "source": "DAT_BuildingHelpArray[26] = st26_tradepost.hlp -> help/crusader_help.hlp section st26_tradepost.hlp"
+  },
+  "27": {
+   "section": "st27_well.hlp",
+   "en": [
+    "Well",
+    "Wells are a necessity to surviving the ever-present danger of fires in the desert. When built a well boy will appear to man the well and keep a watch for fires. If a fire breaks out the well boy will launch into action, dousing the flames with water."
+   ],
+   "de": [
+    "Brunnen",
+    "Brunnen sind notwendig, um gegen die immer gegenwärtige Gefahr von Bränden in der Wüste gewappnet zu sein. Wenn ein Brunnen gebaut wird, erscheint ein Junge, um den Brunnen zu bemannen und nach Bränden Ausschau zu halten. Wenn ein Feuer ausbricht, macht sich der Junge auf und löscht die Flammen mit Wasser."
+   ],
+   "source": "DAT_BuildingHelpArray[27] = st27_well.hlp -> help/crusader_help.hlp section st27_well.hlp"
+  },
+  "28": {
+   "section": "st28_oil_smelter.hlp",
+   "en": [
+    "Oil Smelter",
+    "This structure allows you to refine pitch into boiling oil. Once an engineer is assigned to operate the smelter, he will ferry pitch between your stockpile and the smelter and boil it until the oil is ready. To assign an engineer, select one then move your mouse pointer over the smelter. When the down arrow appears, left click and the engineer will be assigned and start transporting pitch to the smelter. The smelter will hold a maximum of 9 units of pitch. Subsequent engineers you assign are then sent to the smelter to collect the oil in pots. They are then ready to be placed in position on top of your walls and towers where you can pour oil on the enemy."
+   ],
+   "de": [
+    "Pechkessel",
+    "Hiermit könnt Ihr Pech in kochendes Pech verwandeln. Wird ein Baumeister dem Pechkessel zugeteilt, so holt er Pech aus Eurem Vorratslager und erhitzt es, bis das Pech kocht. Um einen Baumeister zuzuteilen, wählt ihn und zeigt mit der Maus auf den Pechkessel. Wandelt sich der Mauszeiger in einen Pfeil nach unten, dann klickt mit der linken Maustaste, um den Baumeister zuzuteilen. Er beginnt jetzt, Pech zum Pechkessel zu bringen. Der Pechkessel kann maximal 9 Einheiten Pech fassen. Weitere Baumeister, die dem Pechkessel zugeteilt werden, sammeln das Pech in Bottichen, die Ihr auf Eurem Wall und auf Euren Türmen platzieren könnt, um ihren heißen Inhalt auf die Feinde zu entleeren."
+   ],
+   "source": "DAT_BuildingHelpArray[28] = st28_oil_smelter.hlp -> help/crusader_help.hlp section st28_oil_smelter.hlp"
+  },
+  "29": {
+   "section": null,
+   "source": "DAT_BuildingHelpArray[29] is empty"
+  },
+  "30": {
+   "section": "st30_wheatfarm.hlp",
+   "en": [
+    "Wheat Farm",
+    "Wheat farms are the beginning of the most productive food chain in Stronghold. When built, a farmer will arrive to sow, grow and harvest wheat taking it to your stockpile ready to be ground into flour at the mill. Wheat farms must be placed on fertile oasis grassland. If a farm is sited too far from the castle all of the wheat may not be gathered in time and the wheat will start to rot."
+   ],
+   "de": [
+    "Getreidefarm",
+    "Getreidefarmen sind der Grundstock der produktivsten Nahrungs kette, die Stronghold Crusader zu bieten hat. Hier säht und baut der Bauer Getreide an und bringt die Ernte anschließend in Euer Vorratslager. Von dort kommt das Getreide zur Mühle. Getreidefarmen müssen auf fruchtbaren Oasenweiden platziert werden. Liegt eine Farm zu weit von der Burg entfernt, so kann möglicherweise nicht das ganze Getreide schnell genug dorthin gebracht werden und einiges wird vermodern."
+   ],
+   "source": "DAT_BuildingHelpArray[30] = st30_wheatfarm.hlp -> help/crusader_help.hlp section st30_wheatfarm.hlp"
+  },
+  "31": {
+   "section": "st31_hopsfarm.hlp",
+   "en": [
+    "Hops Farm",
+    "Hops are the raw material needed to produce ale. When built, a farmer will arrive to sow, grow and harvest hops and take them to your stockpile. The hops will be brewed into ale at the brewery. Hops farms must be placed on fertile oasis grassland. Ripe hops will start to rot after a while, so if a farm is sited too far from the castle not all of the hops may be gathered in time."
+   ],
+   "de": [
+    "Hopfenfarm",
+    "Hopfen müsst Ihr anbauen, um Bier brauen zu können. Hier züchtet und erntet der Bauer Hopfen und bringt ihn anschließend in Euer Vorratslager. Von dort kommt der Hopfen in die Brauerei, wo er zu Bier verarbeittet wird. Hopfenfarmen müssen auf fruchtbaren Oasenweiden platziert werden. Reifer Hopfen beginnt nach einer Weile zu modern, liegt daher eine Farm zu weit von der Burg entfernt, so kann möglicherweise nicht der ganze Hopfen schnell genug dorthin gebracht werden."
+   ],
+   "source": "DAT_BuildingHelpArray[31] = st31_hopsfarm.hlp -> help/crusader_help.hlp section st31_hopsfarm.hlp"
+  },
+  "32": {
+   "section": "st32_applefarm.hlp",
+   "en": [
+    "Apple Orchard",
+    "The largest of all the farms, this is where your apples are produced. When the apples have ripened the apple grower will pick them and take them to your granary, supplying you with another food source. Apple orchards must be placed on fertile oasis grassland."
+   ],
+   "de": [
+    "Obstgarten",
+    "Der Obstgarten ist größer als alle anderen Farmen. Hier werden Äpfel angebaut. Wenn die Äpfel ausgereift sind, wird der Apfelbauer sie pflücken und in Euren Kornspeicher bringen, wodurch Ihr eine weitere Nahrungs quelle erhaltet. Obstgärten müssen auf fruchtbaren Oasenweiden platziert werden."
+   ],
+   "source": "DAT_BuildingHelpArray[32] = st32_applefarm.hlp -> help/crusader_help.hlp section st32_applefarm.hlp"
+  },
+  "33": {
+   "section": "st33_cattlefarm.hlp",
+   "en": [
+    "Dairy Farm",
+    "This farm allows you to produce cheese. A dairy farmer will arrive and begin breeding cattle. When three cows have been bred the dairy farmer will begin milking the cows and turning the milk into cheese. Space permitting, he will then deliver the cheese to the granary. A big drawback to dairy farming is leather armor production, as tanners will constantly take the cows and slaughter them for leather. Dairy farms must be placed on fertile oasis grassland."
+   ],
+   "de": [
+    "Käserei",
+    "Diese Farm produziert Käse. Der Käser wird hier Kühe züchten. Wenn er drei Kühe besitzt, wird der Käser diese melken und aus der Milch Käse machen. Sofern Platz vorhanden ist wird er diesen dann an Euren Kornspeicher liefern. Die Käserei wird jedoch durch die Produktion von Lederharnischen bedroht, denn Gerberinnen holen sich die Kühe häufig und schlachten sie um ihres Leders willen. Käsereien müssen auf fruchtbaren Oasenweiden platziert werden."
+   ],
+   "source": "DAT_BuildingHelpArray[33] = st33_cattlefarm.hlp -> help/crusader_help.hlp section st33_cattlefarm.hlp"
+  },
+  "34": {
+   "section": "st34_mill.hlp",
+   "en": [
+    "Mill",
+    "This building allows you to produce flour. When built, three mill boys will arrive. They will soon get to work collecting sheaves of wheat from your stockpile. After they have ground it, they take the flour to the stockpile ready for collection by the bakers. A single mill should be able to cater for the needs of several bakeries."
+   ],
+   "de": [
+    "Mühle",
+    "Dieses Gebäude produziert Mehl. Drei Müllersgesellen sammeln die Garben aus Eurem Vorratslager und mahlen das Getreide. Dann bringen sie das Mehl zurück zum Vorratslager, wo es der Bäcker wiederum abholt. Eine einzige Mühle sollte mehrere Bäckereien versorgen können."
+   ],
+   "source": "DAT_BuildingHelpArray[34] = st34_mill.hlp -> help/crusader_help.hlp section st34_mill.hlp"
+  },
+  "35": {
+   "section": "st35_stables.hlp",
+   "en": [
+    "Stables",
+    "This is where your knights' steeds are reared for battle. Once you place a stable, stallions will be bred which can then be used in combat. You will need to have horses available in your stables before recruiting knights in your barracks. Each stable has room for 4 horses and can support up to 4 knights."
+   ],
+   "de": [
+    "Stall",
+    "Hier werden die Rosse Eurer Ritter versorgt. Wenn Ihr einen Stall habt, werden dort Hengste gezüchtet, die Ihr dann im Kampf einsetzen könnt. Es müssen Streitrosse in Eurem Stall stehen, damit Ihr in Euren Unterkünften Ritter rekrutieren könnt. Jeder Stall hat für 4 Pferde Platz und kann bis zu 4 Ritter unterstützen."
+   ],
+   "source": "DAT_BuildingHelpArray[35] = st35_stables.hlp -> help/crusader_help.hlp section st35_stables.hlp"
+  },
+  "36": {
+   "section": "st36_church.hlp",
+   "en": [
+    "Religious Building",
+    "There are three types of religious building, the chapel, the church and the cathedral, each of these requires a priest to arrive before they become functional. The priest will wander about the castle blessing your people. The more of your people that are blessed the greater the positive effect on your popularity. The blessing will wear off after a time and people will need to be blessed again, so a single priest can only effectively look after a limited number of people. As your population grows you will need to add additional religious buildings to maintain the same level of religious coverage. Churches give an additional bonus of +1 and Cathedrals give a bonus of +2 to popularity."
+   ],
+   "de": [
+    "Religiöse Gebäude",
+    "Es gibt drei Arten religiöser Gebäude: die Kapelle, die Kirche und die Kathedrale. Jedes dieser Gebäude benötigt einen Geistlichen. Dieser läuft dann durch die Burg und segnet die Personen, denen er begegnet. Je mehr Leute er segnet, desto höher steigt Eure Beliebtheit. Allerdings lässt die Segnung nach einer Weile wieder nach, was bedeutet, dass Euer Volk erneut gesegnet werden muss. Ein einziger Geistlicher kann sich nur um eine begrenzte Anzahl Menschen kümmern. Wenn Euer Volk also wächst, dann solltet Ihr weitere religiöse Gebäude bauen, um die Religion ausreichend zu vertreten. Kirchen verleihen einen zusätzlichen Beliebtheitsbonus von +1 und Kathedralen verleihen einen zusätzlichen Bonus von +2."
+   ],
+   "source": "DAT_BuildingHelpArray[36] = st36_church.hlp -> help/crusader_help.hlp section st36_church.hlp"
+  },
+  "37": {
+   "section": "st36_church.hlp",
+   "en": [
+    "Religious Building",
+    "There are three types of religious building, the chapel, the church and the cathedral, each of these requires a priest to arrive before they become functional. The priest will wander about the castle blessing your people. The more of your people that are blessed the greater the positive effect on your popularity. The blessing will wear off after a time and people will need to be blessed again, so a single priest can only effectively look after a limited number of people. As your population grows you will need to add additional religious buildings to maintain the same level of religious coverage. Churches give an additional bonus of +1 and Cathedrals give a bonus of +2 to popularity."
+   ],
+   "de": [
+    "Religiöse Gebäude",
+    "Es gibt drei Arten religiöser Gebäude: die Kapelle, die Kirche und die Kathedrale. Jedes dieser Gebäude benötigt einen Geistlichen. Dieser läuft dann durch die Burg und segnet die Personen, denen er begegnet. Je mehr Leute er segnet, desto höher steigt Eure Beliebtheit. Allerdings lässt die Segnung nach einer Weile wieder nach, was bedeutet, dass Euer Volk erneut gesegnet werden muss. Ein einziger Geistlicher kann sich nur um eine begrenzte Anzahl Menschen kümmern. Wenn Euer Volk also wächst, dann solltet Ihr weitere religiöse Gebäude bauen, um die Religion ausreichend zu vertreten. Kirchen verleihen einen zusätzlichen Beliebtheitsbonus von +1 und Kathedralen verleihen einen zusätzlichen Bonus von +2."
+   ],
+   "source": "DAT_BuildingHelpArray[37] = st36_church.hlp -> help/crusader_help.hlp section st36_church.hlp"
+  },
+  "38": {
+   "section": "st36_church.hlp",
+   "en": [
+    "Religious Building",
+    "There are three types of religious building, the chapel, the church and the cathedral, each of these requires a priest to arrive before they become functional. The priest will wander about the castle blessing your people. The more of your people that are blessed the greater the positive effect on your popularity. The blessing will wear off after a time and people will need to be blessed again, so a single priest can only effectively look after a limited number of people. As your population grows you will need to add additional religious buildings to maintain the same level of religious coverage. Churches give an additional bonus of +1 and Cathedrals give a bonus of +2 to popularity."
+   ],
+   "de": [
+    "Religiöse Gebäude",
+    "Es gibt drei Arten religiöser Gebäude: die Kapelle, die Kirche und die Kathedrale. Jedes dieser Gebäude benötigt einen Geistlichen. Dieser läuft dann durch die Burg und segnet die Personen, denen er begegnet. Je mehr Leute er segnet, desto höher steigt Eure Beliebtheit. Allerdings lässt die Segnung nach einer Weile wieder nach, was bedeutet, dass Euer Volk erneut gesegnet werden muss. Ein einziger Geistlicher kann sich nur um eine begrenzte Anzahl Menschen kümmern. Wenn Euer Volk also wächst, dann solltet Ihr weitere religiöse Gebäude bauen, um die Religion ausreichend zu vertreten. Kirchen verleihen einen zusätzlichen Beliebtheitsbonus von +1 und Kathedralen verleihen einen zusätzlichen Bonus von +2."
+   ],
+   "source": "DAT_BuildingHelpArray[38] = st36_church.hlp -> help/crusader_help.hlp section st36_church.hlp"
+  },
+  "39": {
+   "section": null,
+   "source": "DAT_BuildingHelpArray[39] is empty"
+  },
+  "40": {
+   "section": "st40_keep.hlp",
+   "en": [
+    "Keep",
+    "The keep is the most important building in the game and must be built first. The Lord lives here and it is here that he will make his final stand in times of siege. Your treasury is also located here. Left clicking on the keep building will bring up your treasury panel where you can set your all important tax rate. The keep also houses several of your people (after which you will need to build additional housing). The larger the keep the more people it will support."
+   ],
+   "de": [
+    "Bergfried",
+    "Der Bergfried, das wichtigste Gebäude des ganzen Spiels, muss unbedingt als erstes errichtet werden. Hier lebt der Burgherr, und hierhin wird er sich zurückziehen, wenn alles bei einer Belagerung verloren scheint. Hier befindet sich auch Eure Schatzkammer. Klickt Ihr den Bergfried mit der linken Maustaste an, so erscheint das Schatzkammerfenster mit der wichtigsten Rate von allen: der Steuer. Außerdem wohnen im Bergfried einige Eurer Bürger (bis er zu klein wird und Ihr zusätzliche Häuser bauen müsst). Je größer der Bergfried, desto mehr Personen kann er beherbergen."
+   ],
+   "source": "DAT_BuildingHelpArray[40] = st40_keep.hlp -> help/crusader_help.hlp section st40_keep.hlp"
+  },
+  "41": {
+   "section": "st40_keep.hlp",
+   "en": [
+    "Keep",
+    "The keep is the most important building in the game and must be built first. The Lord lives here and it is here that he will make his final stand in times of siege. Your treasury is also located here. Left clicking on the keep building will bring up your treasury panel where you can set your all important tax rate. The keep also houses several of your people (after which you will need to build additional housing). The larger the keep the more people it will support."
+   ],
+   "de": [
+    "Bergfried",
+    "Der Bergfried, das wichtigste Gebäude des ganzen Spiels, muss unbedingt als erstes errichtet werden. Hier lebt der Burgherr, und hierhin wird er sich zurückziehen, wenn alles bei einer Belagerung verloren scheint. Hier befindet sich auch Eure Schatzkammer. Klickt Ihr den Bergfried mit der linken Maustaste an, so erscheint das Schatzkammerfenster mit der wichtigsten Rate von allen: der Steuer. Außerdem wohnen im Bergfried einige Eurer Bürger (bis er zu klein wird und Ihr zusätzliche Häuser bauen müsst). Je größer der Bergfried, desto mehr Personen kann er beherbergen."
+   ],
+   "source": "DAT_BuildingHelpArray[41] = st40_keep.hlp -> help/crusader_help.hlp section st40_keep.hlp"
+  },
+  "42": {
+   "section": "st40_keep.hlp",
+   "en": [
+    "Keep",
+    "The keep is the most important building in the game and must be built first. The Lord lives here and it is here that he will make his final stand in times of siege. Your treasury is also located here. Left clicking on the keep building will bring up your treasury panel where you can set your all important tax rate. The keep also houses several of your people (after which you will need to build additional housing). The larger the keep the more people it will support."
+   ],
+   "de": [
+    "Bergfried",
+    "Der Bergfried, das wichtigste Gebäude des ganzen Spiels, muss unbedingt als erstes errichtet werden. Hier lebt der Burgherr, und hierhin wird er sich zurückziehen, wenn alles bei einer Belagerung verloren scheint. Hier befindet sich auch Eure Schatzkammer. Klickt Ihr den Bergfried mit der linken Maustaste an, so erscheint das Schatzkammerfenster mit der wichtigsten Rate von allen: der Steuer. Außerdem wohnen im Bergfried einige Eurer Bürger (bis er zu klein wird und Ihr zusätzliche Häuser bauen müsst). Je größer der Bergfried, desto mehr Personen kann er beherbergen."
+   ],
+   "source": "DAT_BuildingHelpArray[42] = st40_keep.hlp -> help/crusader_help.hlp section st40_keep.hlp"
+  },
+  "43": {
+   "section": "st40_keep.hlp",
+   "en": [
+    "Keep",
+    "The keep is the most important building in the game and must be built first. The Lord lives here and it is here that he will make his final stand in times of siege. Your treasury is also located here. Left clicking on the keep building will bring up your treasury panel where you can set your all important tax rate. The keep also houses several of your people (after which you will need to build additional housing). The larger the keep the more people it will support."
+   ],
+   "de": [
+    "Bergfried",
+    "Der Bergfried, das wichtigste Gebäude des ganzen Spiels, muss unbedingt als erstes errichtet werden. Hier lebt der Burgherr, und hierhin wird er sich zurückziehen, wenn alles bei einer Belagerung verloren scheint. Hier befindet sich auch Eure Schatzkammer. Klickt Ihr den Bergfried mit der linken Maustaste an, so erscheint das Schatzkammerfenster mit der wichtigsten Rate von allen: der Steuer. Außerdem wohnen im Bergfried einige Eurer Bürger (bis er zu klein wird und Ihr zusätzliche Häuser bauen müsst). Je größer der Bergfried, desto mehr Personen kann er beherbergen."
+   ],
+   "source": "DAT_BuildingHelpArray[43] = st40_keep.hlp -> help/crusader_help.hlp section st40_keep.hlp"
+  },
+  "44": {
+   "section": "st40_keep.hlp",
+   "en": [
+    "Keep",
+    "The keep is the most important building in the game and must be built first. The Lord lives here and it is here that he will make his final stand in times of siege. Your treasury is also located here. Left clicking on the keep building will bring up your treasury panel where you can set your all important tax rate. The keep also houses several of your people (after which you will need to build additional housing). The larger the keep the more people it will support."
+   ],
+   "de": [
+    "Bergfried",
+    "Der Bergfried, das wichtigste Gebäude des ganzen Spiels, muss unbedingt als erstes errichtet werden. Hier lebt der Burgherr, und hierhin wird er sich zurückziehen, wenn alles bei einer Belagerung verloren scheint. Hier befindet sich auch Eure Schatzkammer. Klickt Ihr den Bergfried mit der linken Maustaste an, so erscheint das Schatzkammerfenster mit der wichtigsten Rate von allen: der Steuer. Außerdem wohnen im Bergfried einige Eurer Bürger (bis er zu klein wird und Ihr zusätzliche Häuser bauen müsst). Je größer der Bergfried, desto mehr Personen kann er beherbergen."
+   ],
+   "source": "DAT_BuildingHelpArray[44] = st40_keep.hlp -> help/crusader_help.hlp section st40_keep.hlp"
+  },
+  "45": {
+   "section": "st60_gatehouse.hlp",
+   "en": [
+    "Stone Gatehouse",
+    "Gatehouses are the main routes into your castle and are seen by the opposition, as soft targets so must be guarded well. It is always a good idea to have several men stationed on top of one. Selecting your main gate will bring up the gate panel, allowing you to close it in times of war and open it again during more peaceful times. The gatehouse will close automatically should the enemy approach it, although you can always override this manually. Stone gatehouses can also be expanded to use a connecting drawbridge if you are digging a moat around the castle."
+   ],
+   "de": [
+    "Steinernes Torhaus",
+    "Torhäuser sind die Haupteingänge Eurer Burg und werden vom Gegner als leichtes Ziel angesehen, was bedeutet, dass sie gut bewacht werden müssen. Es empfiehlt sich daher, stets mehrere Männer auf ihnen zu stationieren. Wenn Ihr das Haupttor wählt, werdet Ihr sehen, dass Ihr es im Krieg schließen und in Zeiten des Friedens offen stehen lassen könnt. Das Torhaus schließt sich automatisch, wenn sich ein Feind nähert. Ihr könnt es aber jederzeit von Hand öffnen. Steinerne Torhäuser können durch eine angrenzende Zugbrücke ergänzt werden, sofern Ihr um die Burg herum einen Burggraben aushebt."
+   ],
+   "source": "DAT_BuildingHelpArray[45] = st60_gatehouse.hlp -> help/crusader_help.hlp section st60_gatehouse.hlp"
+  },
+  "46": {
+   "section": "st60_gatehouse.hlp",
+   "en": [
+    "Stone Gatehouse",
+    "Gatehouses are the main routes into your castle and are seen by the opposition, as soft targets so must be guarded well. It is always a good idea to have several men stationed on top of one. Selecting your main gate will bring up the gate panel, allowing you to close it in times of war and open it again during more peaceful times. The gatehouse will close automatically should the enemy approach it, although you can always override this manually. Stone gatehouses can also be expanded to use a connecting drawbridge if you are digging a moat around the castle."
+   ],
+   "de": [
+    "Steinernes Torhaus",
+    "Torhäuser sind die Haupteingänge Eurer Burg und werden vom Gegner als leichtes Ziel angesehen, was bedeutet, dass sie gut bewacht werden müssen. Es empfiehlt sich daher, stets mehrere Männer auf ihnen zu stationieren. Wenn Ihr das Haupttor wählt, werdet Ihr sehen, dass Ihr es im Krieg schließen und in Zeiten des Friedens offen stehen lassen könnt. Das Torhaus schließt sich automatisch, wenn sich ein Feind nähert. Ihr könnt es aber jederzeit von Hand öffnen. Steinerne Torhäuser können durch eine angrenzende Zugbrücke ergänzt werden, sofern Ihr um die Burg herum einen Burggraben aushebt."
+   ],
+   "source": "DAT_BuildingHelpArray[46] = st60_gatehouse.hlp -> help/crusader_help.hlp section st60_gatehouse.hlp"
+  },
+  "47": {
+   "section": "st60_gatehouse.hlp",
+   "en": [
+    "Stone Gatehouse",
+    "Gatehouses are the main routes into your castle and are seen by the opposition, as soft targets so must be guarded well. It is always a good idea to have several men stationed on top of one. Selecting your main gate will bring up the gate panel, allowing you to close it in times of war and open it again during more peaceful times. The gatehouse will close automatically should the enemy approach it, although you can always override this manually. Stone gatehouses can also be expanded to use a connecting drawbridge if you are digging a moat around the castle."
+   ],
+   "de": [
+    "Steinernes Torhaus",
+    "Torhäuser sind die Haupteingänge Eurer Burg und werden vom Gegner als leichtes Ziel angesehen, was bedeutet, dass sie gut bewacht werden müssen. Es empfiehlt sich daher, stets mehrere Männer auf ihnen zu stationieren. Wenn Ihr das Haupttor wählt, werdet Ihr sehen, dass Ihr es im Krieg schließen und in Zeiten des Friedens offen stehen lassen könnt. Das Torhaus schließt sich automatisch, wenn sich ein Feind nähert. Ihr könnt es aber jederzeit von Hand öffnen. Steinerne Torhäuser können durch eine angrenzende Zugbrücke ergänzt werden, sofern Ihr um die Burg herum einen Burggraben aushebt."
+   ],
+   "source": "DAT_BuildingHelpArray[47] = st60_gatehouse.hlp -> help/crusader_help.hlp section st60_gatehouse.hlp"
+  },
+  "48": {
+   "section": "st60_gatehouse.hlp",
+   "en": [
+    "Stone Gatehouse",
+    "Gatehouses are the main routes into your castle and are seen by the opposition, as soft targets so must be guarded well. It is always a good idea to have several men stationed on top of one. Selecting your main gate will bring up the gate panel, allowing you to close it in times of war and open it again during more peaceful times. The gatehouse will close automatically should the enemy approach it, although you can always override this manually. Stone gatehouses can also be expanded to use a connecting drawbridge if you are digging a moat around the castle."
+   ],
+   "de": [
+    "Steinernes Torhaus",
+    "Torhäuser sind die Haupteingänge Eurer Burg und werden vom Gegner als leichtes Ziel angesehen, was bedeutet, dass sie gut bewacht werden müssen. Es empfiehlt sich daher, stets mehrere Männer auf ihnen zu stationieren. Wenn Ihr das Haupttor wählt, werdet Ihr sehen, dass Ihr es im Krieg schließen und in Zeiten des Friedens offen stehen lassen könnt. Das Torhaus schließt sich automatisch, wenn sich ein Feind nähert. Ihr könnt es aber jederzeit von Hand öffnen. Steinerne Torhäuser können durch eine angrenzende Zugbrücke ergänzt werden, sofern Ihr um die Burg herum einen Burggraben aushebt."
+   ],
+   "source": "DAT_BuildingHelpArray[48] = st60_gatehouse.hlp -> help/crusader_help.hlp section st60_gatehouse.hlp"
+  },
+  "49": {
+   "section": "st49_drawbridge.hlp",
+   "en": [
+    "Drawbridge",
+    "A drawbridge will allow your peasants to traverse the moat outside of your castle walls. Selecting the drawbridge will bring up a panel which allows you to raise or lower it (if no-one is standing on it!). It is important to plan ahead and build your drawbridge before digging your moat as it only has a limited span."
+   ],
+   "de": [
+    "Zugbrücke",
+    "Über eine Zugbrücke können Eure Untertanen den Burggraben überqueren. Klickt Ihr sie an, so erscheint ein Fenster, in dem Ihr die Brücke heben oder senken könnt (vorausgesetzt es steht gerade niemand darauf!). Planung ist wichtig, also baut die Zugbrücke lieber, bevor Ihr den Burggraben aushebt, denn ihre Spannweite ist begrenzt."
+   ],
+   "source": "DAT_BuildingHelpArray[49] = st49_drawbridge.hlp -> help/crusader_help.hlp section st49_drawbridge.hlp"
+  },
+  "50": {
+   "section": "st50_tunnel_entrance.hlp",
+   "en": [
+    "Tunnel Entrance",
+    "There is a tunneler under here attempting to demolish the foundations beneath the opposition’s walls or turrets. He is likely to succeed unless there is a moat in the way or this tunnel entrance is collapsed."
+   ],
+   "de": [
+    "Tunnelöffnung",
+    "Hier befindet sich ein Tunnelbauer, der versucht, die Fundamente unter den Wällen oder Türmen des Feindes zum Einsturz zu bringen. Meist ist dieser Versuch von Erfolg gekrönt, es sei denn es ist ein Burggraben im Weg oder die Tunnelöffnung stürzt ein."
+   ],
+   "source": "DAT_BuildingHelpArray[50] = st50_tunnel_entrance.hlp -> help/crusader_help.hlp section st50_tunnel_entrance.hlp"
+  },
+  "51": {
+   "section": "st28_oil_smelter.hlp",
+   "en": [
+    "Oil Smelter",
+    "This structure allows you to refine pitch into boiling oil. Once an engineer is assigned to operate the smelter, he will ferry pitch between your stockpile and the smelter and boil it until the oil is ready. To assign an engineer, select one then move your mouse pointer over the smelter. When the down arrow appears, left click and the engineer will be assigned and start transporting pitch to the smelter. The smelter will hold a maximum of 9 units of pitch. Subsequent engineers you assign are then sent to the smelter to collect the oil in pots. They are then ready to be placed in position on top of your walls and towers where you can pour oil on the enemy."
+   ],
+   "de": [
+    "Pechkessel",
+    "Hiermit könnt Ihr Pech in kochendes Pech verwandeln. Wird ein Baumeister dem Pechkessel zugeteilt, so holt er Pech aus Eurem Vorratslager und erhitzt es, bis das Pech kocht. Um einen Baumeister zuzuteilen, wählt ihn und zeigt mit der Maus auf den Pechkessel. Wandelt sich der Mauszeiger in einen Pfeil nach unten, dann klickt mit der linken Maustaste, um den Baumeister zuzuteilen. Er beginnt jetzt, Pech zum Pechkessel zu bringen. Der Pechkessel kann maximal 9 Einheiten Pech fassen. Weitere Baumeister, die dem Pechkessel zugeteilt werden, sammeln das Pech in Bottichen, die Ihr auf Eurem Wall und auf Euren Türmen platzieren könnt, um ihren heißen Inhalt auf die Feinde zu entleeren."
+   ],
+   "source": "DAT_BuildingHelpArray[51] = st28_oil_smelter.hlp -> help/crusader_help.hlp section st28_oil_smelter.hlp"
+  },
+  "52": {
+   "section": "st52_signpost.hlp",
+   "en": [
+    "Signpost",
+    "Signposts show you where the enemy will enter the map. It is advisable not to build too close to the signpost, as enemy troops will demolish structures built close by upon arriving on the map."
+   ],
+   "de": [
+    "Wegweiser",
+    "Wegweiser zeigen an, an welchen Stellen der Feind auf die Karte gelangen wird. Baut möglichst nicht zu nahe an einem Wegweiser, denn feindliche Truppen werden alles demolieren, was in ihrer Nähe steht, wenn sie die Karte betreten."
+   ],
+   "source": "DAT_BuildingHelpArray[52] = st52_signpost.hlp -> help/crusader_help.hlp section st52_signpost.hlp"
+  },
+  "53": {
+   "section": "st24_engineers_guild.hlp",
+   "en": [
+    "Engineer's Guild",
+    "This building allows you to train laddermen engineers who build your siege equipment. Selecting this building will bring up a recruitment panel allowing you to pay for their training in gold. If you have peasants around your campfire and enough gold in your treasury, clicking on the chosen soldier icon will create the troop and order him to walk over and assemble outside the guild."
+   ],
+   "de": [
+    "Baumeistergilde",
+    "Hier könnt Ihr Leiterträger und Baumeister ausbilden, um Belagerungsgeräte zu bauen. Wenn Ihr dieses Gebäude wählt, erscheint das Rekrutierfenster, in dem Ihr die Ausbildung Eurer Arbeiter mit Gold bezahlen könnt. Sitzen an Eurem Lagerfeuer Bauern und besitzt Ihr genügend Gold in Eurer Schatzkammer, so könnt Ihr auf das Symbol für den gewünschten Beruf klicken und dem neuen Arbeiter befehlen, sich vor dem Gildehaus bereit zu halten."
+   ],
+   "source": "DAT_BuildingHelpArray[53] = st24_engineers_guild.hlp -> help/crusader_help.hlp section st24_engineers_guild.hlp"
+  },
+  "54": {
+   "section": null,
+   "source": "DAT_BuildingHelpArray[54] is empty"
+  },
+  "55": {
+   "section": "st55_campground.hlp",
+   "missing": true,
+   "source": "DAT_BuildingHelpArray[55] = st55_campground.hlp, not in help/crusader_help.hlp"
+  },
+  "56": {
+   "section": "st09_barracks.hlp",
+   "en": [
+    "Barracks",
+    "You will need to build a barracks in order to create troops. Clicking on the barracks will open the troop conscription panel. If you have peasants available around your campfire and the relevant weapons in your armory you can simply click on the troop type you wish to train and they will be created. The weapon requirements needed for each troop type will be highlighted on the panel as you move the mouse over the soldier icons. Your new troop(s) will appear at the campfire and walk over to the barracks. Once at the barracks they will assemble outside in the barracks training ground."
+   ],
+   "de": [
+    "Unterkünfte",
+    "Ihr müsst Unterkünfte bauen, um Truppen auszuheben. Klickt Ihr Unterkünfte an, so erscheint ein Rekrutierfenster. Wenn am Lagerfeuer Bauern sitzen und die benötigten Waffen in Eurer Waffenkammer zur Verfügung stehen, könnt Ihr wählen, welche Art von Einheiten Ihr ausbilden möchtet. Die von den unterschiedlichen Einheitentypen benötigten Waffen werden in diesem Fenster hervorgehoben, wenn Ihr die Maus über die Soldatensymbole bewegt. Eure neuen Truppen erscheinen am Lagerfeuer und gehen auf die Unterkünfte zu. Dort angekommen sammeln sie sich dann auf dem Übungsplatz."
+   ],
+   "source": "DAT_BuildingHelpArray[56] = st09_barracks.hlp -> help/crusader_help.hlp section st09_barracks.hlp"
+  },
+  "57": {
+   "section": "st09_barracks.hlp",
+   "en": [
+    "Barracks",
+    "You will need to build a barracks in order to create troops. Clicking on the barracks will open the troop conscription panel. If you have peasants available around your campfire and the relevant weapons in your armory you can simply click on the troop type you wish to train and they will be created. The weapon requirements needed for each troop type will be highlighted on the panel as you move the mouse over the soldier icons. Your new troop(s) will appear at the campfire and walk over to the barracks. Once at the barracks they will assemble outside in the barracks training ground."
+   ],
+   "de": [
+    "Unterkünfte",
+    "Ihr müsst Unterkünfte bauen, um Truppen auszuheben. Klickt Ihr Unterkünfte an, so erscheint ein Rekrutierfenster. Wenn am Lagerfeuer Bauern sitzen und die benötigten Waffen in Eurer Waffenkammer zur Verfügung stehen, könnt Ihr wählen, welche Art von Einheiten Ihr ausbilden möchtet. Die von den unterschiedlichen Einheitentypen benötigten Waffen werden in diesem Fenster hervorgehoben, wenn Ihr die Maus über die Soldatensymbole bewegt. Eure neuen Truppen erscheinen am Lagerfeuer und gehen auf die Unterkünfte zu. Dort angekommen sammeln sie sich dann auf dem Übungsplatz."
+   ],
+   "source": "DAT_BuildingHelpArray[57] = st09_barracks.hlp -> help/crusader_help.hlp section st09_barracks.hlp"
+  },
+  "58": {
+   "section": "st09_barracks.hlp",
+   "en": [
+    "Barracks",
+    "You will need to build a barracks in order to create troops. Clicking on the barracks will open the troop conscription panel. If you have peasants available around your campfire and the relevant weapons in your armory you can simply click on the troop type you wish to train and they will be created. The weapon requirements needed for each troop type will be highlighted on the panel as you move the mouse over the soldier icons. Your new troop(s) will appear at the campfire and walk over to the barracks. Once at the barracks they will assemble outside in the barracks training ground."
+   ],
+   "de": [
+    "Unterkünfte",
+    "Ihr müsst Unterkünfte bauen, um Truppen auszuheben. Klickt Ihr Unterkünfte an, so erscheint ein Rekrutierfenster. Wenn am Lagerfeuer Bauern sitzen und die benötigten Waffen in Eurer Waffenkammer zur Verfügung stehen, könnt Ihr wählen, welche Art von Einheiten Ihr ausbilden möchtet. Die von den unterschiedlichen Einheitentypen benötigten Waffen werden in diesem Fenster hervorgehoben, wenn Ihr die Maus über die Soldatensymbole bewegt. Eure neuen Truppen erscheinen am Lagerfeuer und gehen auf die Unterkünfte zu. Dort angekommen sammeln sie sich dann auf dem Übungsplatz."
+   ],
+   "source": "DAT_BuildingHelpArray[58] = st09_barracks.hlp -> help/crusader_help.hlp section st09_barracks.hlp"
+  },
+  "59": {
+   "section": "st25_tunnellers_guild.hlp",
+   "en": [
+    "Tunneler's Guild",
+    "This building allows you to train tunnelers. Selecting this building will bring up a recruitment panel allowing you to pay for their training in gold. If you have peasants around your campfire and enough gold in your treasury, clicking on the tunneler icon will create the unit and order him to walk over and assemble outside of the tunneler's guild."
+   ],
+   "de": [
+    "Tunnelbauergilde",
+    "Hier könnt Ihr Tunnelbauer ausbilden. Wenn Ihr dieses Gebäude wählt, erscheint das Rekrutierfenster, in dem Ihr die Ausbildung Eurer Arbeiter mit Gold bezahlen könnt. Sitzen an Eurem Lagerfeuer Bauern und besitzt Ihr genügend Gold in Eurer Schatzkammer, so könnt Ihr auf das Symbol für den Tunnelbauer klicken und dem neuen Arbeiter befehlen, sich vor der Tunnelbauergilde bereit zu halten."
+   ],
+   "source": "DAT_BuildingHelpArray[59] = st25_tunnellers_guild.hlp -> help/crusader_help.hlp section st25_tunnellers_guild.hlp"
+  },
+  "60": {
+   "section": "st60_gatehouse.hlp",
+   "en": [
+    "Stone Gatehouse",
+    "Gatehouses are the main routes into your castle and are seen by the opposition, as soft targets so must be guarded well. It is always a good idea to have several men stationed on top of one. Selecting your main gate will bring up the gate panel, allowing you to close it in times of war and open it again during more peaceful times. The gatehouse will close automatically should the enemy approach it, although you can always override this manually. Stone gatehouses can also be expanded to use a connecting drawbridge if you are digging a moat around the castle."
+   ],
+   "de": [
+    "Steinernes Torhaus",
+    "Torhäuser sind die Haupteingänge Eurer Burg und werden vom Gegner als leichtes Ziel angesehen, was bedeutet, dass sie gut bewacht werden müssen. Es empfiehlt sich daher, stets mehrere Männer auf ihnen zu stationieren. Wenn Ihr das Haupttor wählt, werdet Ihr sehen, dass Ihr es im Krieg schließen und in Zeiten des Friedens offen stehen lassen könnt. Das Torhaus schließt sich automatisch, wenn sich ein Feind nähert. Ihr könnt es aber jederzeit von Hand öffnen. Steinerne Torhäuser können durch eine angrenzende Zugbrücke ergänzt werden, sofern Ihr um die Burg herum einen Burggraben aushebt."
+   ],
+   "source": "DAT_BuildingHelpArray[60] = st60_gatehouse.hlp -> help/crusader_help.hlp section st60_gatehouse.hlp"
+  },
+  "61": {
+   "section": "st61_tower.hlp",
+   "missing": true,
+   "source": "DAT_BuildingHelpArray[61] = st61_tower.hlp, not in help/crusader_help.hlp"
+  },
+  "62": {
+   "section": "st62_bad_things.hlp",
+   "en": [
+    "Punishments and other Bad Stuff",
+    "There are many punishments you can place around the castle to boost your castle's 'fear factor'. These include anything from gallows, stocks, racks and gibbets to chopping blocks, dunking stools, dungeons, cesspits and even a few heads on spikes. These structures lower your popularity, however they have the positive effect of increasing your castles efficiency. The more your people fear you, the harder they will work and the more efficient they will become. As your workers become more efficient you will start to receive extra produce when they deliver goods to the castle. With efficiency at the maximum of 150% for example, an apple farmer will regularly drop off 3 baskets of apples instead of the normal 2."
+   ],
+   "de": [
+    "Strafen und andere Schrecken",
+    "Ihr könnt in Eurer Burg viele Strafinstrumente aufbauen, um den 'Angstfaktor' zu steigern. Zu diesen Instrumenten gehören neben Galgen, Pranger, Streckbank und Hängekäfig auch Hackblöcke, Hexenstühle, Verliese, Senkgruben und ein paar aufgespießte Schädel. Diese Dinge senken Eure Beliebtheit, steigern aber die Effizienz Eurer Burg. Je mehr die Leute sich vor Euch fürchten, desto härter arbeiten sie und desto effizienter ist das Ergebnis. Werden Eure Arbeiter effizienter, so steigert sich auch ihre Produktion. Liegt die Effizienz zum Beispiel bei ihrem Maximalwert von 150%, so liefert ein Apfelbauer regelmäßig drei Körbe mit Äpfeln statt der üblichen zwei."
+   ],
+   "source": "DAT_BuildingHelpArray[62] = st62_bad_things.hlp -> help/crusader_help.hlp section st62_bad_things.hlp"
+  },
+  "63": {
+   "section": "st62_bad_things.hlp",
+   "en": [
+    "Punishments and other Bad Stuff",
+    "There are many punishments you can place around the castle to boost your castle's 'fear factor'. These include anything from gallows, stocks, racks and gibbets to chopping blocks, dunking stools, dungeons, cesspits and even a few heads on spikes. These structures lower your popularity, however they have the positive effect of increasing your castles efficiency. The more your people fear you, the harder they will work and the more efficient they will become. As your workers become more efficient you will start to receive extra produce when they deliver goods to the castle. With efficiency at the maximum of 150% for example, an apple farmer will regularly drop off 3 baskets of apples instead of the normal 2."
+   ],
+   "de": [
+    "Strafen und andere Schrecken",
+    "Ihr könnt in Eurer Burg viele Strafinstrumente aufbauen, um den 'Angstfaktor' zu steigern. Zu diesen Instrumenten gehören neben Galgen, Pranger, Streckbank und Hängekäfig auch Hackblöcke, Hexenstühle, Verliese, Senkgruben und ein paar aufgespießte Schädel. Diese Dinge senken Eure Beliebtheit, steigern aber die Effizienz Eurer Burg. Je mehr die Leute sich vor Euch fürchten, desto härter arbeiten sie und desto effizienter ist das Ergebnis. Werden Eure Arbeiter effizienter, so steigert sich auch ihre Produktion. Liegt die Effizienz zum Beispiel bei ihrem Maximalwert von 150%, so liefert ein Apfelbauer regelmäßig drei Körbe mit Äpfeln statt der üblichen zwei."
+   ],
+   "source": "DAT_BuildingHelpArray[63] = st62_bad_things.hlp -> help/crusader_help.hlp section st62_bad_things.hlp"
+  },
+  "64": {
+   "section": "st62_bad_things.hlp",
+   "en": [
+    "Punishments and other Bad Stuff",
+    "There are many punishments you can place around the castle to boost your castle's 'fear factor'. These include anything from gallows, stocks, racks and gibbets to chopping blocks, dunking stools, dungeons, cesspits and even a few heads on spikes. These structures lower your popularity, however they have the positive effect of increasing your castles efficiency. The more your people fear you, the harder they will work and the more efficient they will become. As your workers become more efficient you will start to receive extra produce when they deliver goods to the castle. With efficiency at the maximum of 150% for example, an apple farmer will regularly drop off 3 baskets of apples instead of the normal 2."
+   ],
+   "de": [
+    "Strafen und andere Schrecken",
+    "Ihr könnt in Eurer Burg viele Strafinstrumente aufbauen, um den 'Angstfaktor' zu steigern. Zu diesen Instrumenten gehören neben Galgen, Pranger, Streckbank und Hängekäfig auch Hackblöcke, Hexenstühle, Verliese, Senkgruben und ein paar aufgespießte Schädel. Diese Dinge senken Eure Beliebtheit, steigern aber die Effizienz Eurer Burg. Je mehr die Leute sich vor Euch fürchten, desto härter arbeiten sie und desto effizienter ist das Ergebnis. Werden Eure Arbeiter effizienter, so steigert sich auch ihre Produktion. Liegt die Effizienz zum Beispiel bei ihrem Maximalwert von 150%, so liefert ein Apfelbauer regelmäßig drei Körbe mit Äpfeln statt der üblichen zwei."
+   ],
+   "source": "DAT_BuildingHelpArray[64] = st62_bad_things.hlp -> help/crusader_help.hlp section st62_bad_things.hlp"
+  },
+  "65": {
+   "section": "st65_good_things.hlp",
+   "en": [
+    "Gardens and other Good Stuff",
+    "In Stronghold you can opt to be a nice, kindly lord and create many beautiful areas around your castle, such as gardens, statues, maypoles and even the odd dancing bear! These reassure your people and reduce your castle 'fear factor'. The effect of this policy is to make your castle more popular at the expense of lowering castle efficiency. As you build more and more nice areas the people will be less and less inclined to work and you will see them wandering around your nice areas after work, having a rest."
+   ],
+   "de": [
+    "Gärten und andere Freuden",
+    "Ihr könnt in Stronghold Crusader auch ein netter, freundlicher Burgherr werden und in Eurer Burg viele schöne Ecken einrichten, die Ihr mit Gärten, Statuen, Maibäumen und sogar Tanzbären füllt. Diese Dinge machen Eure Leute glücklicher und senken den 'Angstfaktor' Eurer Burg. Das führt dazu, dass Eure Burg an Beliebtheit gewinnt, beeinträchtigt jedoch die Effizienz. Wenn Ihr nämlich immer mehr schöne Ecken einrichtet, hat das Volk immer weniger Lust zu arbeiten, und wandert stattdessen in der Burg umher und genießt das Leben."
+   ],
+   "source": "DAT_BuildingHelpArray[65] = st65_good_things.hlp -> help/crusader_help.hlp section st65_good_things.hlp"
+  },
+  "66": {
+   "section": "st65_good_things.hlp",
+   "en": [
+    "Gardens and other Good Stuff",
+    "In Stronghold you can opt to be a nice, kindly lord and create many beautiful areas around your castle, such as gardens, statues, maypoles and even the odd dancing bear! These reassure your people and reduce your castle 'fear factor'. The effect of this policy is to make your castle more popular at the expense of lowering castle efficiency. As you build more and more nice areas the people will be less and less inclined to work and you will see them wandering around your nice areas after work, having a rest."
+   ],
+   "de": [
+    "Gärten und andere Freuden",
+    "Ihr könnt in Stronghold Crusader auch ein netter, freundlicher Burgherr werden und in Eurer Burg viele schöne Ecken einrichten, die Ihr mit Gärten, Statuen, Maibäumen und sogar Tanzbären füllt. Diese Dinge machen Eure Leute glücklicher und senken den 'Angstfaktor' Eurer Burg. Das führt dazu, dass Eure Burg an Beliebtheit gewinnt, beeinträchtigt jedoch die Effizienz. Wenn Ihr nämlich immer mehr schöne Ecken einrichtet, hat das Volk immer weniger Lust zu arbeiten, und wandert stattdessen in der Burg umher und genießt das Leben."
+   ],
+   "source": "DAT_BuildingHelpArray[66] = st65_good_things.hlp -> help/crusader_help.hlp section st65_good_things.hlp"
+  },
+  "67": {
+   "section": "st67_killing_pit.hlp",
+   "en": [
+    "Killing Pit",
+    "These covered traps are dug in an attempt to put a sharp and pointy end to the opposition. Killing pits are invisible and deadly to the enemy but harmless to your own people."
+   ],
+   "de": [
+    "Mörderlöcher",
+    "Diese verdeckten Fallen werden ausgehoben, um dem Feind ein schnelles Ende zu bereiten. Mörderlöcher sind für den Feind unsichtbar und tödlich, aber für Eure eigenen Leute vollkommen harmlos."
+   ],
+   "source": "DAT_BuildingHelpArray[67] = st67_killing_pit.hlp -> help/crusader_help.hlp section st67_killing_pit.hlp"
+  },
+  "68": {
+   "section": "st68_pitch_ditch.hlp",
+   "en": [
+    "Pitch Ditch",
+    "A trench filled with the pitch you have extracted from the marsh. Once built you can target these ditches with fire arrows launched by archers who are stood next to braziers on your castle walls. When alight the flames from a pitch ditch will spread to adjacent ditches or even jump across to nearby ones causing much damage to anyone standing in them. Pitch ditches are invisible to the enemy."
+   ],
+   "de": [
+    "Pechgraben",
+    "Ein Graben, der mit Pech aus dem Sumpfgebiet gefüllt wird. Ihr könnt Euren Bogenschützen auftragen, mit Brandpfeilen in diesen Graben zu feuern, wenn diese neben Kohlenpfannen auf den Burgwällen stehen. Das Feuer eines Pechgrabens breitet sich über den ganzen Graben aus und kann sogar auf andere Gräben überspringen. Alle Angreifer in den Gräben werden dabei verbrannt. Pechgräben sind für den Feind unsichtbar."
+   ],
+   "source": "DAT_BuildingHelpArray[68] = st68_pitch_ditch.hlp -> help/crusader_help.hlp section st68_pitch_ditch.hlp"
+  },
+  "69": {
+   "section": null,
+   "source": "DAT_BuildingHelpArray[69] is empty"
+  },
+  "70": {
+   "section": "st70_water_pot.hlp",
+   "en": [
+    "Water Pot",
+    "Water pots act in the same way as wells but are manned by three water boys instead of just one. This makes them considerably more efficient at putting out fires."
+   ],
+   "de": [
+    "Wassertrog",
+    "Wassertröge haben die gleiche Funktion wie Brunnen, sind jedoch mit drei Jungen bemannt anstatt nur einem. Dadurch sind Wassertröge wesentlich effektiver beim Löschen von Feuern."
+   ],
+   "source": "DAT_BuildingHelpArray[70] = st70_water_pot.hlp -> help/crusader_help.hlp section st70_water_pot.hlp"
+  },
+  "71": {
+   "section": "st71_keepdoor_left.hlp",
+   "missing": true,
+   "source": "DAT_BuildingHelpArray[71] = st71_keepdoor_left.hlp, not in help/crusader_help.hlp"
+  },
+  "72": {
+   "section": "st72_keepdoor_right.hlp",
+   "missing": true,
+   "source": "DAT_BuildingHelpArray[72] = st72_keepdoor_right.hlp, not in help/crusader_help.hlp"
+  },
+  "73": {
+   "section": "st73_keepdoor.hlp",
+   "missing": true,
+   "source": "DAT_BuildingHelpArray[73] = st73_keepdoor.hlp, not in help/crusader_help.hlp"
+  },
+  "74": {
+   "section": "st74_tower1.hlp",
+   "en": [
+    "Lookout Tower",
+    "These high stone towers are cheap to build and offer the best height advantage. They can take more of a beating than walls and give a range bonus to missile troops. The foundations below this tower are not very deep so this tower is prone to attacks from tunnelers. Access to the tower is gained by building a wall next to it."
+   ],
+   "de": [
+    "Wachturm",
+    "Diese hohen Steintürme sind billig in der Anfertigung und bieten den besten Höhenvorteil. Sie können Angriffen besser standhalten als Wälle und verleihen Fernkämpfern einen Distanzbonus. Das Fundament unter dem Turm ist nicht sehr tief, daher ist dieser Turm ein beliebtes Ziel von Tunnelbauern. Zugang zum Turm erhält man durch den Bau von Wällen neben dem Turm."
+   ],
+   "source": "DAT_BuildingHelpArray[74] = st74_tower1.hlp -> help/crusader_help.hlp section st74_tower1.hlp"
+  },
+  "75": {
+   "section": "st75_tower2.hlp",
+   "en": [
+    "Perimeter Turret",
+    "These small stone turrets are relatively cheap to build so are ideal as a first line of defense. They can take much more of a beating than any wall and give a greater range bonus to missile troops. The foundations below turrets are not very deep so are prone to attacks from tunnelers. Access to the turret is gained by building a wall next to it."
+   ],
+   "de": [
+    "Außenturm",
+    "Kleine steinerne Außentürme sind relativ günstig und eigenen sich hervorragend als erste Verteidigungslinie. Sie können Angriffen besser standhalten als Wälle und verleihen Fernkämpfern einen Distanzbonus. Das Fundament unter dem Turm ist nicht sehr tief, daher ist dieser Turm ein beliebtes Ziel von Tunnelbauern. Der Zutritt zu Außentürmen erfolgt über den Bau von Wällen in ihrer Nähe."
+   ],
+   "source": "DAT_BuildingHelpArray[75] = st75_tower2.hlp -> help/crusader_help.hlp section st75_tower2.hlp"
+  },
+  "76": {
+   "section": "st76_tower3.hlp",
+   "en": [
+    "Defense Turret",
+    "This turret is tougher to bring down than the perimeter turret but is still susceptible to underground attacks from tunnelers. It will also allow more troops to be garrisoned and give your troops an even greater height advantage. Access is given by building a wall next to the structure."
+   ],
+   "de": [
+    "Verteidigungsturm",
+    "Dieser Turm ist nicht ganz so leicht einzureißen wie der Außenturm, kann aber trotzdem von unterirdisch grabenden Tunnelbauern zu Einsturz gebracht werden. Er kann mehr Truppen fassen und verschafft diesen einen besseren Überblick über das Schlachtfeld. Der Zutritt erfolgt über den Bau von Wällen in seiner Nähe."
+   ],
+   "source": "DAT_BuildingHelpArray[76] = st76_tower3.hlp -> help/crusader_help.hlp section st76_tower3.hlp"
+  },
+  "77": {
+   "section": "st77_tower4.hlp",
+   "en": [
+    "Square Tower",
+    "This large stone tower is big enough to house a mangonel or ballista. Unlike turrets, towers have deep foundations making them impervious to underground attacks from tunnelers. They take great amounts of damage, give a better height advantage and garrison more men than turrets."
+   ],
+   "de": [
+    "Quadratischer Turm",
+    "Dieser steinerne Turm ist groß genug, um eine Mange oder Balliste zu fassen. Anders als Außen- und Verteidigungstürme haben diese großen Türme tiefe Fundamente, die jeden Angriff eines Tunnelbauers scheitern lassen. Sie können eine Menge Schaden aushalten, verschaffen Einheiten einen guten Überblick und fassen mehr Männer, als ihre kleineren Ebenbilder."
+   ],
+   "source": "DAT_BuildingHelpArray[77] = st77_tower4.hlp -> help/crusader_help.hlp section st77_tower4.hlp"
+  },
+  "78": {
+   "section": "st78_tower5.hlp",
+   "en": [
+    "Round Tower",
+    "These are the toughest and the most expensive of all the towers in the game. It's circular shape, allows this tower to soak up vast amounts of punishment from enemy rock throwers. Like a square tower it can house a mangonel or a ballista, is immune to attacks from tunnelers, gives a great height advantage and can support large numbers of troops."
+   ],
+   "de": [
+    "Rundturm",
+    "Der stärkste und teuerste Turm des ganzen Spiels ist rund, wodurch er sehr viel Schaden aushalten kann. Wie der quadratische Turm kann auch der Rundturm eine Mange oder Balliste fassen. Er kann nicht von Tunnelbauern zum Einsturz gebracht werden, verschafft Einheiten einen guten Überblick und fasst viele Männer."
+   ],
+   "source": "DAT_BuildingHelpArray[78] = st78_tower5.hlp -> help/crusader_help.hlp section st78_tower5.hlp"
+  },
+  "79": {
+   "section": null,
+   "source": "DAT_BuildingHelpArray[79] is empty"
+  },
+  "80": {
+   "section": "st80_catapult.hlp",
+   "missing": true,
+   "source": "DAT_BuildingHelpArray[80] = st80_catapult.hlp, not in help/crusader_help.hlp"
+  },
+  "81": {
+   "section": "st81_trebuchet.hlp",
+   "missing": true,
+   "source": "DAT_BuildingHelpArray[81] = st81_trebuchet.hlp, not in help/crusader_help.hlp"
+  },
+  "82": {
+   "section": "st82_siege_tower.hlp",
+   "missing": true,
+   "source": "DAT_BuildingHelpArray[82] = st82_siege_tower.hlp, not in help/crusader_help.hlp"
+  },
+  "83": {
+   "section": "st83_battering_ram.hlp",
+   "missing": true,
+   "source": "DAT_BuildingHelpArray[83] = st83_battering_ram.hlp, not in help/crusader_help.hlp"
+  },
+  "84": {
+   "section": "st84_portable_shield.hlp",
+   "missing": true,
+   "source": "DAT_BuildingHelpArray[84] = st84_portable_shield.hlp, not in help/crusader_help.hlp"
+  },
+  "85": {
+   "section": "st85_tunnel_construction.hlp",
+   "missing": true,
+   "source": "DAT_BuildingHelpArray[85] = st85_tunnel_construction.hlp, not in help/crusader_help.hlp"
+  },
+  "86": {
+   "section": null,
+   "source": "DAT_BuildingHelpArray[86] is empty"
+  },
+  "87": {
+   "section": null,
+   "source": "DAT_BuildingHelpArray[87] is empty"
+  },
+  "88": {
+   "section": null,
+   "source": "DAT_BuildingHelpArray[88] is empty"
+  },
+  "89": {
+   "section": null,
+   "source": "DAT_BuildingHelpArray[89] is empty"
+  },
+  "90": {
+   "section": null,
+   "source": "DAT_BuildingHelpArray[90] is empty"
+  },
+  "91": {
+   "section": "st62_bad_things.hlp",
+   "en": [
+    "Punishments and other Bad Stuff",
+    "There are many punishments you can place around the castle to boost your castle's 'fear factor'. These include anything from gallows, stocks, racks and gibbets to chopping blocks, dunking stools, dungeons, cesspits and even a few heads on spikes. These structures lower your popularity, however they have the positive effect of increasing your castles efficiency. The more your people fear you, the harder they will work and the more efficient they will become. As your workers become more efficient you will start to receive extra produce when they deliver goods to the castle. With efficiency at the maximum of 150% for example, an apple farmer will regularly drop off 3 baskets of apples instead of the normal 2."
+   ],
+   "de": [
+    "Strafen und andere Schrecken",
+    "Ihr könnt in Eurer Burg viele Strafinstrumente aufbauen, um den 'Angstfaktor' zu steigern. Zu diesen Instrumenten gehören neben Galgen, Pranger, Streckbank und Hängekäfig auch Hackblöcke, Hexenstühle, Verliese, Senkgruben und ein paar aufgespießte Schädel. Diese Dinge senken Eure Beliebtheit, steigern aber die Effizienz Eurer Burg. Je mehr die Leute sich vor Euch fürchten, desto härter arbeiten sie und desto effizienter ist das Ergebnis. Werden Eure Arbeiter effizienter, so steigert sich auch ihre Produktion. Liegt die Effizienz zum Beispiel bei ihrem Maximalwert von 150%, so liefert ein Apfelbauer regelmäßig drei Körbe mit Äpfeln statt der üblichen zwei."
+   ],
+   "source": "DAT_BuildingHelpArray[91] = st62_bad_things.hlp -> help/crusader_help.hlp section st62_bad_things.hlp"
+  },
+  "92": {
+   "section": "st62_bad_things.hlp",
+   "en": [
+    "Punishments and other Bad Stuff",
+    "There are many punishments you can place around the castle to boost your castle's 'fear factor'. These include anything from gallows, stocks, racks and gibbets to chopping blocks, dunking stools, dungeons, cesspits and even a few heads on spikes. These structures lower your popularity, however they have the positive effect of increasing your castles efficiency. The more your people fear you, the harder they will work and the more efficient they will become. As your workers become more efficient you will start to receive extra produce when they deliver goods to the castle. With efficiency at the maximum of 150% for example, an apple farmer will regularly drop off 3 baskets of apples instead of the normal 2."
+   ],
+   "de": [
+    "Strafen und andere Schrecken",
+    "Ihr könnt in Eurer Burg viele Strafinstrumente aufbauen, um den 'Angstfaktor' zu steigern. Zu diesen Instrumenten gehören neben Galgen, Pranger, Streckbank und Hängekäfig auch Hackblöcke, Hexenstühle, Verliese, Senkgruben und ein paar aufgespießte Schädel. Diese Dinge senken Eure Beliebtheit, steigern aber die Effizienz Eurer Burg. Je mehr die Leute sich vor Euch fürchten, desto härter arbeiten sie und desto effizienter ist das Ergebnis. Werden Eure Arbeiter effizienter, so steigert sich auch ihre Produktion. Liegt die Effizienz zum Beispiel bei ihrem Maximalwert von 150%, so liefert ein Apfelbauer regelmäßig drei Körbe mit Äpfeln statt der üblichen zwei."
+   ],
+   "source": "DAT_BuildingHelpArray[92] = st62_bad_things.hlp -> help/crusader_help.hlp section st62_bad_things.hlp"
+  },
+  "93": {
+   "section": "st62_bad_things.hlp",
+   "en": [
+    "Punishments and other Bad Stuff",
+    "There are many punishments you can place around the castle to boost your castle's 'fear factor'. These include anything from gallows, stocks, racks and gibbets to chopping blocks, dunking stools, dungeons, cesspits and even a few heads on spikes. These structures lower your popularity, however they have the positive effect of increasing your castles efficiency. The more your people fear you, the harder they will work and the more efficient they will become. As your workers become more efficient you will start to receive extra produce when they deliver goods to the castle. With efficiency at the maximum of 150% for example, an apple farmer will regularly drop off 3 baskets of apples instead of the normal 2."
+   ],
+   "de": [
+    "Strafen und andere Schrecken",
+    "Ihr könnt in Eurer Burg viele Strafinstrumente aufbauen, um den 'Angstfaktor' zu steigern. Zu diesen Instrumenten gehören neben Galgen, Pranger, Streckbank und Hängekäfig auch Hackblöcke, Hexenstühle, Verliese, Senkgruben und ein paar aufgespießte Schädel. Diese Dinge senken Eure Beliebtheit, steigern aber die Effizienz Eurer Burg. Je mehr die Leute sich vor Euch fürchten, desto härter arbeiten sie und desto effizienter ist das Ergebnis. Werden Eure Arbeiter effizienter, so steigert sich auch ihre Produktion. Liegt die Effizienz zum Beispiel bei ihrem Maximalwert von 150%, so liefert ein Apfelbauer regelmäßig drei Körbe mit Äpfeln statt der üblichen zwei."
+   ],
+   "source": "DAT_BuildingHelpArray[93] = st62_bad_things.hlp -> help/crusader_help.hlp section st62_bad_things.hlp"
+  },
+  "94": {
+   "section": "st62_bad_things.hlp",
+   "en": [
+    "Punishments and other Bad Stuff",
+    "There are many punishments you can place around the castle to boost your castle's 'fear factor'. These include anything from gallows, stocks, racks and gibbets to chopping blocks, dunking stools, dungeons, cesspits and even a few heads on spikes. These structures lower your popularity, however they have the positive effect of increasing your castles efficiency. The more your people fear you, the harder they will work and the more efficient they will become. As your workers become more efficient you will start to receive extra produce when they deliver goods to the castle. With efficiency at the maximum of 150% for example, an apple farmer will regularly drop off 3 baskets of apples instead of the normal 2."
+   ],
+   "de": [
+    "Strafen und andere Schrecken",
+    "Ihr könnt in Eurer Burg viele Strafinstrumente aufbauen, um den 'Angstfaktor' zu steigern. Zu diesen Instrumenten gehören neben Galgen, Pranger, Streckbank und Hängekäfig auch Hackblöcke, Hexenstühle, Verliese, Senkgruben und ein paar aufgespießte Schädel. Diese Dinge senken Eure Beliebtheit, steigern aber die Effizienz Eurer Burg. Je mehr die Leute sich vor Euch fürchten, desto härter arbeiten sie und desto effizienter ist das Ergebnis. Werden Eure Arbeiter effizienter, so steigert sich auch ihre Produktion. Liegt die Effizienz zum Beispiel bei ihrem Maximalwert von 150%, so liefert ein Apfelbauer regelmäßig drei Körbe mit Äpfeln statt der üblichen zwei."
+   ],
+   "source": "DAT_BuildingHelpArray[94] = st62_bad_things.hlp -> help/crusader_help.hlp section st62_bad_things.hlp"
+  },
+  "95": {
+   "section": "st62_bad_things.hlp",
+   "en": [
+    "Punishments and other Bad Stuff",
+    "There are many punishments you can place around the castle to boost your castle's 'fear factor'. These include anything from gallows, stocks, racks and gibbets to chopping blocks, dunking stools, dungeons, cesspits and even a few heads on spikes. These structures lower your popularity, however they have the positive effect of increasing your castles efficiency. The more your people fear you, the harder they will work and the more efficient they will become. As your workers become more efficient you will start to receive extra produce when they deliver goods to the castle. With efficiency at the maximum of 150% for example, an apple farmer will regularly drop off 3 baskets of apples instead of the normal 2."
+   ],
+   "de": [
+    "Strafen und andere Schrecken",
+    "Ihr könnt in Eurer Burg viele Strafinstrumente aufbauen, um den 'Angstfaktor' zu steigern. Zu diesen Instrumenten gehören neben Galgen, Pranger, Streckbank und Hängekäfig auch Hackblöcke, Hexenstühle, Verliese, Senkgruben und ein paar aufgespießte Schädel. Diese Dinge senken Eure Beliebtheit, steigern aber die Effizienz Eurer Burg. Je mehr die Leute sich vor Euch fürchten, desto härter arbeiten sie und desto effizienter ist das Ergebnis. Werden Eure Arbeiter effizienter, so steigert sich auch ihre Produktion. Liegt die Effizienz zum Beispiel bei ihrem Maximalwert von 150%, so liefert ein Apfelbauer regelmäßig drei Körbe mit Äpfeln statt der üblichen zwei."
+   ],
+   "source": "DAT_BuildingHelpArray[95] = st62_bad_things.hlp -> help/crusader_help.hlp section st62_bad_things.hlp"
+  },
+  "96": {
+   "section": "st62_bad_things.hlp",
+   "en": [
+    "Punishments and other Bad Stuff",
+    "There are many punishments you can place around the castle to boost your castle's 'fear factor'. These include anything from gallows, stocks, racks and gibbets to chopping blocks, dunking stools, dungeons, cesspits and even a few heads on spikes. These structures lower your popularity, however they have the positive effect of increasing your castles efficiency. The more your people fear you, the harder they will work and the more efficient they will become. As your workers become more efficient you will start to receive extra produce when they deliver goods to the castle. With efficiency at the maximum of 150% for example, an apple farmer will regularly drop off 3 baskets of apples instead of the normal 2."
+   ],
+   "de": [
+    "Strafen und andere Schrecken",
+    "Ihr könnt in Eurer Burg viele Strafinstrumente aufbauen, um den 'Angstfaktor' zu steigern. Zu diesen Instrumenten gehören neben Galgen, Pranger, Streckbank und Hängekäfig auch Hackblöcke, Hexenstühle, Verliese, Senkgruben und ein paar aufgespießte Schädel. Diese Dinge senken Eure Beliebtheit, steigern aber die Effizienz Eurer Burg. Je mehr die Leute sich vor Euch fürchten, desto härter arbeiten sie und desto effizienter ist das Ergebnis. Werden Eure Arbeiter effizienter, so steigert sich auch ihre Produktion. Liegt die Effizienz zum Beispiel bei ihrem Maximalwert von 150%, so liefert ein Apfelbauer regelmäßig drei Körbe mit Äpfeln statt der üblichen zwei."
+   ],
+   "source": "DAT_BuildingHelpArray[96] = st62_bad_things.hlp -> help/crusader_help.hlp section st62_bad_things.hlp"
+  },
+  "97": {
+   "section": "st62_bad_things.hlp",
+   "en": [
+    "Punishments and other Bad Stuff",
+    "There are many punishments you can place around the castle to boost your castle's 'fear factor'. These include anything from gallows, stocks, racks and gibbets to chopping blocks, dunking stools, dungeons, cesspits and even a few heads on spikes. These structures lower your popularity, however they have the positive effect of increasing your castles efficiency. The more your people fear you, the harder they will work and the more efficient they will become. As your workers become more efficient you will start to receive extra produce when they deliver goods to the castle. With efficiency at the maximum of 150% for example, an apple farmer will regularly drop off 3 baskets of apples instead of the normal 2."
+   ],
+   "de": [
+    "Strafen und andere Schrecken",
+    "Ihr könnt in Eurer Burg viele Strafinstrumente aufbauen, um den 'Angstfaktor' zu steigern. Zu diesen Instrumenten gehören neben Galgen, Pranger, Streckbank und Hängekäfig auch Hackblöcke, Hexenstühle, Verliese, Senkgruben und ein paar aufgespießte Schädel. Diese Dinge senken Eure Beliebtheit, steigern aber die Effizienz Eurer Burg. Je mehr die Leute sich vor Euch fürchten, desto härter arbeiten sie und desto effizienter ist das Ergebnis. Werden Eure Arbeiter effizienter, so steigert sich auch ihre Produktion. Liegt die Effizienz zum Beispiel bei ihrem Maximalwert von 150%, so liefert ein Apfelbauer regelmäßig drei Körbe mit Äpfeln statt der üblichen zwei."
+   ],
+   "source": "DAT_BuildingHelpArray[97] = st62_bad_things.hlp -> help/crusader_help.hlp section st62_bad_things.hlp"
+  },
+  "98": {
+   "section": "st62_bad_things.hlp",
+   "en": [
+    "Punishments and other Bad Stuff",
+    "There are many punishments you can place around the castle to boost your castle's 'fear factor'. These include anything from gallows, stocks, racks and gibbets to chopping blocks, dunking stools, dungeons, cesspits and even a few heads on spikes. These structures lower your popularity, however they have the positive effect of increasing your castles efficiency. The more your people fear you, the harder they will work and the more efficient they will become. As your workers become more efficient you will start to receive extra produce when they deliver goods to the castle. With efficiency at the maximum of 150% for example, an apple farmer will regularly drop off 3 baskets of apples instead of the normal 2."
+   ],
+   "de": [
+    "Strafen und andere Schrecken",
+    "Ihr könnt in Eurer Burg viele Strafinstrumente aufbauen, um den 'Angstfaktor' zu steigern. Zu diesen Instrumenten gehören neben Galgen, Pranger, Streckbank und Hängekäfig auch Hackblöcke, Hexenstühle, Verliese, Senkgruben und ein paar aufgespießte Schädel. Diese Dinge senken Eure Beliebtheit, steigern aber die Effizienz Eurer Burg. Je mehr die Leute sich vor Euch fürchten, desto härter arbeiten sie und desto effizienter ist das Ergebnis. Werden Eure Arbeiter effizienter, so steigert sich auch ihre Produktion. Liegt die Effizienz zum Beispiel bei ihrem Maximalwert von 150%, so liefert ein Apfelbauer regelmäßig drei Körbe mit Äpfeln statt der üblichen zwei."
+   ],
+   "source": "DAT_BuildingHelpArray[98] = st62_bad_things.hlp -> help/crusader_help.hlp section st62_bad_things.hlp"
+  },
+  "99": {
+   "section": "st99_dog_cage.hlp",
+   "en": [
+    "Caged War Dogs",
+    "These starved and slavering beasts will charge and pounce on the nearest person they see once their cage is opened. They are a fearful castle defense but beware, once open they will attack anyone, even your own people!"
+   ],
+   "de": [
+    "Kampfhundezwinger",
+    "Die ausgehungerten, blutrünstigen Bestien stürzen sich, sobald ihr Käfig geöffnet wird, auf den nächsten Menschen, den sie riechen. Sie können eine furchteinflößende Verteidigungswaffe sein, aber Vorsicht: Hungrig wie sie sind werden sie auch Eure eigenen Leute im Nu zerfleischen!"
+   ],
+   "source": "DAT_BuildingHelpArray[99] = st99_dog_cage.hlp -> help/crusader_help.hlp section st99_dog_cage.hlp"
+  },
+  "100": {
+   "section": "st65_good_things.hlp",
+   "en": [
+    "Gardens and other Good Stuff",
+    "In Stronghold you can opt to be a nice, kindly lord and create many beautiful areas around your castle, such as gardens, statues, maypoles and even the odd dancing bear! These reassure your people and reduce your castle 'fear factor'. The effect of this policy is to make your castle more popular at the expense of lowering castle efficiency. As you build more and more nice areas the people will be less and less inclined to work and you will see them wandering around your nice areas after work, having a rest."
+   ],
+   "de": [
+    "Gärten und andere Freuden",
+    "Ihr könnt in Stronghold Crusader auch ein netter, freundlicher Burgherr werden und in Eurer Burg viele schöne Ecken einrichten, die Ihr mit Gärten, Statuen, Maibäumen und sogar Tanzbären füllt. Diese Dinge machen Eure Leute glücklicher und senken den 'Angstfaktor' Eurer Burg. Das führt dazu, dass Eure Burg an Beliebtheit gewinnt, beeinträchtigt jedoch die Effizienz. Wenn Ihr nämlich immer mehr schöne Ecken einrichtet, hat das Volk immer weniger Lust zu arbeiten, und wandert stattdessen in der Burg umher und genießt das Leben."
+   ],
+   "source": "DAT_BuildingHelpArray[100] = st65_good_things.hlp -> help/crusader_help.hlp section st65_good_things.hlp"
+  },
+  "101": {
+   "section": "st65_good_things.hlp",
+   "en": [
+    "Gardens and other Good Stuff",
+    "In Stronghold you can opt to be a nice, kindly lord and create many beautiful areas around your castle, such as gardens, statues, maypoles and even the odd dancing bear! These reassure your people and reduce your castle 'fear factor'. The effect of this policy is to make your castle more popular at the expense of lowering castle efficiency. As you build more and more nice areas the people will be less and less inclined to work and you will see them wandering around your nice areas after work, having a rest."
+   ],
+   "de": [
+    "Gärten und andere Freuden",
+    "Ihr könnt in Stronghold Crusader auch ein netter, freundlicher Burgherr werden und in Eurer Burg viele schöne Ecken einrichten, die Ihr mit Gärten, Statuen, Maibäumen und sogar Tanzbären füllt. Diese Dinge machen Eure Leute glücklicher und senken den 'Angstfaktor' Eurer Burg. Das führt dazu, dass Eure Burg an Beliebtheit gewinnt, beeinträchtigt jedoch die Effizienz. Wenn Ihr nämlich immer mehr schöne Ecken einrichtet, hat das Volk immer weniger Lust zu arbeiten, und wandert stattdessen in der Burg umher und genießt das Leben."
+   ],
+   "source": "DAT_BuildingHelpArray[101] = st65_good_things.hlp -> help/crusader_help.hlp section st65_good_things.hlp"
+  },
+  "102": {
+   "section": "st65_good_things.hlp",
+   "en": [
+    "Gardens and other Good Stuff",
+    "In Stronghold you can opt to be a nice, kindly lord and create many beautiful areas around your castle, such as gardens, statues, maypoles and even the odd dancing bear! These reassure your people and reduce your castle 'fear factor'. The effect of this policy is to make your castle more popular at the expense of lowering castle efficiency. As you build more and more nice areas the people will be less and less inclined to work and you will see them wandering around your nice areas after work, having a rest."
+   ],
+   "de": [
+    "Gärten und andere Freuden",
+    "Ihr könnt in Stronghold Crusader auch ein netter, freundlicher Burgherr werden und in Eurer Burg viele schöne Ecken einrichten, die Ihr mit Gärten, Statuen, Maibäumen und sogar Tanzbären füllt. Diese Dinge machen Eure Leute glücklicher und senken den 'Angstfaktor' Eurer Burg. Das führt dazu, dass Eure Burg an Beliebtheit gewinnt, beeinträchtigt jedoch die Effizienz. Wenn Ihr nämlich immer mehr schöne Ecken einrichtet, hat das Volk immer weniger Lust zu arbeiten, und wandert stattdessen in der Burg umher und genießt das Leben."
+   ],
+   "source": "DAT_BuildingHelpArray[102] = st65_good_things.hlp -> help/crusader_help.hlp section st65_good_things.hlp"
+  },
+  "103": {
+   "section": "st65_good_things.hlp",
+   "en": [
+    "Gardens and other Good Stuff",
+    "In Stronghold you can opt to be a nice, kindly lord and create many beautiful areas around your castle, such as gardens, statues, maypoles and even the odd dancing bear! These reassure your people and reduce your castle 'fear factor'. The effect of this policy is to make your castle more popular at the expense of lowering castle efficiency. As you build more and more nice areas the people will be less and less inclined to work and you will see them wandering around your nice areas after work, having a rest."
+   ],
+   "de": [
+    "Gärten und andere Freuden",
+    "Ihr könnt in Stronghold Crusader auch ein netter, freundlicher Burgherr werden und in Eurer Burg viele schöne Ecken einrichten, die Ihr mit Gärten, Statuen, Maibäumen und sogar Tanzbären füllt. Diese Dinge machen Eure Leute glücklicher und senken den 'Angstfaktor' Eurer Burg. Das führt dazu, dass Eure Burg an Beliebtheit gewinnt, beeinträchtigt jedoch die Effizienz. Wenn Ihr nämlich immer mehr schöne Ecken einrichtet, hat das Volk immer weniger Lust zu arbeiten, und wandert stattdessen in der Burg umher und genießt das Leben."
+   ],
+   "source": "DAT_BuildingHelpArray[103] = st65_good_things.hlp -> help/crusader_help.hlp section st65_good_things.hlp"
+  },
+  "104": {
+   "section": "st65_good_things.hlp",
+   "en": [
+    "Gardens and other Good Stuff",
+    "In Stronghold you can opt to be a nice, kindly lord and create many beautiful areas around your castle, such as gardens, statues, maypoles and even the odd dancing bear! These reassure your people and reduce your castle 'fear factor'. The effect of this policy is to make your castle more popular at the expense of lowering castle efficiency. As you build more and more nice areas the people will be less and less inclined to work and you will see them wandering around your nice areas after work, having a rest."
+   ],
+   "de": [
+    "Gärten und andere Freuden",
+    "Ihr könnt in Stronghold Crusader auch ein netter, freundlicher Burgherr werden und in Eurer Burg viele schöne Ecken einrichten, die Ihr mit Gärten, Statuen, Maibäumen und sogar Tanzbären füllt. Diese Dinge machen Eure Leute glücklicher und senken den 'Angstfaktor' Eurer Burg. Das führt dazu, dass Eure Burg an Beliebtheit gewinnt, beeinträchtigt jedoch die Effizienz. Wenn Ihr nämlich immer mehr schöne Ecken einrichtet, hat das Volk immer weniger Lust zu arbeiten, und wandert stattdessen in der Burg umher und genießt das Leben."
+   ],
+   "source": "DAT_BuildingHelpArray[104] = st65_good_things.hlp -> help/crusader_help.hlp section st65_good_things.hlp"
+  },
+  "105": {
+   "section": "st105_bear_cave.hlp",
+   "en": [
+    "Bear cave",
+    "This is where the bears live! They breed here, emerging occasionally to look for berries. They are usually quite peaceful, but are very dangerous if angered."
+   ],
+   "de": [
+    "Bärenhöhle",
+    "Hier sind die Bären los! Hier leben sie, pflanzen sich fort und kommen von Zeit zu Zeit hervor, um Beeren zu suchen. Meist sind sie sehr friedlich, aber wenn sie wütend sind werden sie sehr gefährlich."
+   ],
+   "source": "DAT_BuildingHelpArray[105] = st105_bear_cave.hlp -> help/crusader_help.hlp section st105_bear_cave.hlp"
+  },
+  "106": {
+   "section": null,
+   "source": "DAT_BuildingHelpArray[106] is empty"
+  },
+  "107": {
+   "section": null,
+   "source": "DAT_BuildingHelpArray[107] is empty"
+  }
+ },
+ "units": {
+  "0": {
+   "section": null,
+   "source": "DAT_ChimpHelpArray[0] is empty"
+  },
+  "1": {
+   "section": "chimp01_peasant.hlp",
+   "missing": true,
+   "source": "DAT_ChimpHelpArray[1] = chimp01_peasant.hlp, not in help/crusader_help.hlp"
+  },
+  "2": {
+   "section": "chimp02_burning_man.hlp",
+   "missing": true,
+   "source": "DAT_ChimpHelpArray[2] = chimp02_burning_man.hlp, not in help/crusader_help.hlp"
+  },
+  "3": {
+   "section": "chimp03_woodcutter.hlp",
+   "missing": true,
+   "source": "DAT_ChimpHelpArray[3] = chimp03_woodcutter.hlp, not in help/crusader_help.hlp"
+  },
+  "4": {
+   "section": "chimp04_fletcher.hlp",
+   "missing": true,
+   "source": "DAT_ChimpHelpArray[4] = chimp04_fletcher.hlp, not in help/crusader_help.hlp"
+  },
+  "5": {
+   "section": "chimp05_tunneler.hlp",
+   "en": [
+    "Tunnelers",
+    "These special units can burrow beneath the foundations of enemy walls and turrets, causing them to collapse. They are trained at the tunneler's guild.",
+    "Requirements to build: Gold"
+   ],
+   "de": [
+    "Tunnelbauer",
+    "Diese besonderen Einheiten können unter feindlichen Wällen und kleinen Türmen Tunnel graben, um sie zum Einsturz zu bringen. Sie werden in der Tunnelbauergilde ausgebildet.",
+    "Benötigt: Gold"
+   ],
+   "source": "DAT_ChimpHelpArray[5] = chimp05_tunneler.hlp -> help/crusader_help.hlp section chimp05_tunneler.hlp"
+  },
+  "6": {
+   "section": "chimp06_hunter.hlp",
+   "missing": true,
+   "source": "DAT_ChimpHelpArray[6] = chimp06_hunter.hlp, not in help/crusader_help.hlp"
+  },
+  "7": {
+   "section": "chimp07_quarry_mason.hlp",
+   "missing": true,
+   "source": "DAT_ChimpHelpArray[7] = chimp07_quarry_mason.hlp, not in help/crusader_help.hlp"
+  },
+  "8": {
+   "section": "chimp08_quarry_grunt.hlp",
+   "missing": true,
+   "source": "DAT_ChimpHelpArray[8] = chimp08_quarry_grunt.hlp, not in help/crusader_help.hlp"
+  },
+  "9": {
+   "section": "chimp09_quarry_ox.hlp",
+   "missing": true,
+   "source": "DAT_ChimpHelpArray[9] = chimp09_quarry_ox.hlp, not in help/crusader_help.hlp"
+  },
+  "10": {
+   "section": "chimp10_pitchman.hlp",
+   "missing": true,
+   "source": "DAT_ChimpHelpArray[10] = chimp10_pitchman.hlp, not in help/crusader_help.hlp"
+  },
+  "11": {
+   "section": "chimp11_farmer_wheat.hlp",
+   "missing": true,
+   "source": "DAT_ChimpHelpArray[11] = chimp11_farmer_wheat.hlp, not in help/crusader_help.hlp"
+  },
+  "12": {
+   "section": "chimp12_farmer_hops.hlp",
+   "missing": true,
+   "source": "DAT_ChimpHelpArray[12] = chimp12_farmer_hops.hlp, not in help/crusader_help.hlp"
+  },
+  "13": {
+   "section": "chimp13_farmer_apples.hlp",
+   "missing": true,
+   "source": "DAT_ChimpHelpArray[13] = chimp13_farmer_apples.hlp, not in help/crusader_help.hlp"
+  },
+  "14": {
+   "section": "chimp14_farmer_cattle.hlp",
+   "missing": true,
+   "source": "DAT_ChimpHelpArray[14] = chimp14_farmer_cattle.hlp, not in help/crusader_help.hlp"
+  },
+  "15": {
+   "section": "chimp15_miller.hlp",
+   "missing": true,
+   "source": "DAT_ChimpHelpArray[15] = chimp15_miller.hlp, not in help/crusader_help.hlp"
+  },
+  "16": {
+   "section": "chimp16_baker.hlp",
+   "missing": true,
+   "source": "DAT_ChimpHelpArray[16] = chimp16_baker.hlp, not in help/crusader_help.hlp"
+  },
+  "17": {
+   "section": "chimp17_brewer.hlp",
+   "missing": true,
+   "source": "DAT_ChimpHelpArray[17] = chimp17_brewer.hlp, not in help/crusader_help.hlp"
+  },
+  "18": {
+   "section": "chimp18_poleturner.hlp",
+   "missing": true,
+   "source": "DAT_ChimpHelpArray[18] = chimp18_poleturner.hlp, not in help/crusader_help.hlp"
+  },
+  "19": {
+   "section": "chimp19_blacksmith.hlp",
+   "missing": true,
+   "source": "DAT_ChimpHelpArray[19] = chimp19_blacksmith.hlp, not in help/crusader_help.hlp"
+  },
+  "20": {
+   "section": "chimp20_armourer.hlp",
+   "missing": true,
+   "source": "DAT_ChimpHelpArray[20] = chimp20_armourer.hlp, not in help/crusader_help.hlp"
+  },
+  "21": {
+   "section": "chimp21_tanner.hlp",
+   "missing": true,
+   "source": "DAT_ChimpHelpArray[21] = chimp21_tanner.hlp, not in help/crusader_help.hlp"
+  },
+  "22": {
+   "section": "chimp22_archer.hlp",
+   "en": [
+    "Archers",
+    "These are your standard long-range troops. Their lack of armor makes them one of the quickest units in the game but in hand-to-hand combat, archers are virtually useless. They have a long firing range and are very effective against units that don't wear metal armor.",
+    "Requirements to build: Bow"
+   ],
+   "de": [
+    "Bogenschützen",
+    "Eure Standardeinheiten für große Entfernungen. Da sie keine Rüstung haben, sind sie die schnellsten Einheiten des Spiels. Im Nahkampf sind sie jedoch nicht zu gebrauchen. Bogenschützen haben eine gute Reichweite und eignen sich gut zum Einsatz gegen Einheiten, die keine eiserne Rüstung tragen.",
+    "Benötigt: Bogen"
+   ],
+   "source": "DAT_ChimpHelpArray[22] = chimp22_archer.hlp -> help/crusader_help.hlp section chimp22_archer.hlp"
+  },
+  "23": {
+   "section": "chimp23_xbowman.hlp",
+   "en": [
+    "Crossbowmen",
+    "These units are slow to move and reload and have a shorter range then archers. They are however very accurate and their deadly bolts can easily penetrate metal armor.",
+    "Requirements to build: Crossbow, Leather Armor"
+   ],
+   "de": [
+    "Armbrustschützen",
+    "Diese Einheiten sind langsam, brauchen lange zum Nachladen und können nicht so weit feuern wie normale Bogenschützen. Allerdings sind sie sehr treffsicher und können mit ihren Projektilen sogar eiserne Rüstungen durchbohren.",
+    "Benötigt: Armbrust, Lederharnisch"
+   ],
+   "source": "DAT_ChimpHelpArray[23] = chimp23_xbowman.hlp -> help/crusader_help.hlp section chimp23_xbowman.hlp"
+  },
+  "24": {
+   "section": "chimp24_spearman.hlp",
+   "en": [
+    "Spearmen",
+    "These are the first melee troops you have access to and the cheapest to produce. Having no armor makes them quicker than most troops and they prove useful for pushing ladders off of walls and digging moats. They are also one of the few units able to use ladders to scale walls.",
+    "Requirements to build: Spear"
+   ],
+   "de": [
+    "Lanzenträger",
+    "Lanzenträger sind die ersten Einheiten, die Euch für den Nahkampf zur Verfügung stehen, und ihre Rekrutierung ist am günstigsten. Da sie keine Rüstung tragen sind sie schneller als manch andere Truppen und geeignet, um Leitern von Mauern zu stoßen und Burggräben auszuheben. Lanzenträger gehören zu den wenigen Einheiten, die mit Leitern an Mauern hochklettern können.",
+    "Benötigt: Lanze"
+   ],
+   "source": "DAT_ChimpHelpArray[24] = chimp24_spearman.hlp -> help/crusader_help.hlp section chimp24_spearman.hlp"
+  },
+  "25": {
+   "section": "chimp25_pikeman.hlp",
+   "en": [
+    "Pikemen",
+    "Their heavy pike and metal armor make pikemen slow to move but also make them the ultimate defensive unit. They are able to take a lot of damage and are ideal for blocking access to areas of the castle.",
+    "Requirements to build: Pike, Metal Armor"
+   ],
+   "de": [
+    "Pikeniere",
+    "Aufgrund ihre schweren Piken und eisernen Rüstung bewegen sich Pikeniere langsam fort, sind aber dafür die besten Einheiten, die man sich zur Verteidigung vorstellen kann. Sie können viel aushalten und eignen sich hervorragend, um bestimmte Bereiche der Burg zu versperren.",
+    "Benötigt: Pike, eiserne Rüstung"
+   ],
+   "source": "DAT_ChimpHelpArray[25] = chimp25_pikeman.hlp -> help/crusader_help.hlp section chimp25_pikeman.hlp"
+  },
+  "26": {
+   "section": "chimp26_maceman.hlp",
+   "en": [
+    "Macemen",
+    "These thuggish brutes are quick and deal out a lot of damage, making them ideal assault troops. They are not heavily armored however and are very susceptible to missile fire. Like spearmen they can use ladders to scale castle walls.",
+    "Requirements to build: Mace, Leather Armor"
+   ],
+   "de": [
+    "Streitkolbenkämpfer",
+    "Wilde Gesellen, die sich schnell fortbewegen und dabei rundum erhebliche Schäden austeilen - ausgezeichnete Angreifer also. Sie sind nicht stark gerüstet und daher anfällig für Schussverletzungen. Ähnlich wie die Lanzenträger können auch sie mit Leitern an Burgmauern hochklettern.",
+    "Benötigt: Streitkolben, Lederharnisch"
+   ],
+   "source": "DAT_ChimpHelpArray[26] = chimp26_maceman.hlp -> help/crusader_help.hlp section chimp26_maceman.hlp"
+  },
+  "27": {
+   "section": "chimp27_swordsman.hlp",
+   "en": [
+    "Swordsmen",
+    "These are your elite foot soldiers. Their heavy armor makes them the slowest unit in the game but when they reach their target they prove devastating. They have both great offensive and defensive capabilities.",
+    "Requirements to build: Sword, Metal Armor"
+   ],
+   "de": [
+    "Schwertkämpfer",
+    "Die Elite der Fußsoldaten sind die Schwertkämpfer. Durch ihre schwere Rüstung sind sie die langsamsten Einheiten des Spiels, aber zugleich tödlich wenn sie erst einmal auf Feinde treffen. Sie besitzen hervorragende offensive und defensive Eigenschaften.",
+    "Benötigt: Schwert, eiserne Rüstung"
+   ],
+   "source": "DAT_ChimpHelpArray[27] = chimp27_swordsman.hlp -> help/crusader_help.hlp section chimp27_swordsman.hlp"
+  },
+  "28": {
+   "section": "chimp28_knight.hlp",
+   "en": [
+    "Knights",
+    "The ultimate trained solider, knights are both fast and deadly in combat. They are also especially useful for surprise attacks, sallying forth from the castle to destroy siege equipment. Each knight needs a horse bred for him in your stables.",
+    "Requirements to build: Sword, Metal Armor, Horse"
+   ],
+   "de": [
+    "Ritter",
+    "Die am besten ausgebildeten Kämpfer, die Ritter, sind im Kampf sowohl schnell als auch tödlich. Sie eignen sich besonders für Überraschungsangriffe und stürmen aus der Burg, um Belagerungsgeräte zu zerstören. Doch jeder Ritter braucht ein Streitross, daher müsst Ihr dieses erst im Stall heranzüchten.",
+    "Benötigt: Schwert, eiserne Rüstung, Pferd"
+   ],
+   "source": "DAT_ChimpHelpArray[28] = chimp28_knight.hlp -> help/crusader_help.hlp section chimp28_knight.hlp"
+  },
+  "29": {
+   "section": "chimp29_ladderman.hlp",
+   "en": [
+    "Laddermen",
+    "If you can't bring a wall down then these units will allow you to go over the top. Laddermen are cheap to produce but very vulnerable so need to be deployed quickly.",
+    "Requirements to build: Gold"
+   ],
+   "de": [
+    "Leiterträger",
+    "Wenn Ihr einen Wall nicht zum Einsturz bringen könnt, dann könnt Ihr mit diesen Einheiten über sie klettern. Leiterträger zu rekrutieren ist nicht teuer, aber da sie sehr verwundbar sind, müssen sie schnell eingesetzt werden.",
+    "Benötigt: Gold"
+   ],
+   "source": "DAT_ChimpHelpArray[29] = chimp29_ladderman.hlp -> help/crusader_help.hlp section chimp29_ladderman.hlp"
+  },
+  "30": {
+   "section": "chimp30_engineer.hlp",
+   "en": [
+    "Engineers",
+    "These are perhaps the most versatile and useful units in the game. They are required to build and man all of your siege equipment in and out of the castle as well as to use boiling oil. These units are trained in the engineer's guild.",
+    "Requirements to build: Gold"
+   ],
+   "de": [
+    "Baumeister",
+    "Die vielleicht vielseitigsten und nützlichsten Einheiten des Spiels. Sie bauen und bemannen alle Eure Belagerungsgeräte in der Burg und um sie herum und sorgen für kochendes Pech. Diese Einheiten werden in der Baumeistergilde ausgebildet.",
+    "Benötigt: Gold"
+   ],
+   "source": "DAT_ChimpHelpArray[30] = chimp30_engineer.hlp -> help/crusader_help.hlp section chimp30_engineer.hlp"
+  },
+  "31": {
+   "section": "chimp31_miner1.hlp",
+   "missing": true,
+   "source": "DAT_ChimpHelpArray[31] = chimp31_miner1.hlp, not in help/crusader_help.hlp"
+  },
+  "32": {
+   "section": "chimp32_miner2.hlp",
+   "missing": true,
+   "source": "DAT_ChimpHelpArray[32] = chimp32_miner2.hlp, not in help/crusader_help.hlp"
+  },
+  "33": {
+   "section": "chimp33_preist.hlp",
+   "missing": true,
+   "source": "DAT_ChimpHelpArray[33] = chimp33_preist.hlp, not in help/crusader_help.hlp"
+  },
+  "34": {
+   "section": "chimp34_healer.hlp",
+   "missing": true,
+   "source": "DAT_ChimpHelpArray[34] = chimp34_healer.hlp, not in help/crusader_help.hlp"
+  },
+  "35": {
+   "section": "chimp35_drunkard.hlp",
+   "missing": true,
+   "source": "DAT_ChimpHelpArray[35] = chimp35_drunkard.hlp, not in help/crusader_help.hlp"
+  },
+  "36": {
+   "section": "chimp36_innkeeper.hlp",
+   "missing": true,
+   "source": "DAT_ChimpHelpArray[36] = chimp36_innkeeper.hlp, not in help/crusader_help.hlp"
+  },
+  "37": {
+   "section": "chimp37_monk.hlp",
+   "en": [
+    "Black Monks",
+    "Even though they are armed only with a staff, the monks are still tough fighters. Their determination to protect the precious knowledge contained within their monastery, carries them forward in battle. Black monks can be trained for a cost in gold from the Cathedral."
+   ],
+   "de": [
+    "Schwarze Mönche",
+    "Trotzdem sie mit nichts weiter als einem Stock ausgestattet sind, sind diese Mönche zähe Kämpfer. Ihre Entschlossenheit, das im Kloster gelagerte Wissen zu schützen, spornt sie im Kampf an. Schwarze Mönche können gegen Bezahlung von Gold in der Kathedrale ausgebildet werden."
+   ],
+   "source": "DAT_ChimpHelpArray[37] = chimp37_monk.hlp -> help/crusader_help.hlp section chimp37_monk.hlp"
+  },
+  "38": {
+   "section": null,
+   "source": "DAT_ChimpHelpArray[38] is empty"
+  },
+  "39": {
+   "section": "chimp39_catapult.hlp",
+   "en": [
+    "Catapults",
+    "These siege machines allow you to demolish enemy structures from a distance. Catapults are mobile, fairly accurate, have a medium range and do a medium amount of damage. They fire with a low trajectory so are good for precision attacks to take out enemy structures. Catapults can also fire diseased cattle into an enemy castle to spread the plague. To do this select the launch cow button from the catapult menu then select a target. Each catapult requires 2 siege engineers to man it before it will become operational."
+   ],
+   "de": [
+    "Katapulte",
+    "Mit diesen Belagerungsgeräten könnt Ihr feindliche Einrichtungen aus der Ferne demolieren. Katapulte sind beweglich, ziemlich treffsicher, besitzen eine mittlere Reichweite und fügen ein mittleres Ausmaß an Schaden zu. Die Flugbahn ihrer Projektile ist niedrig, daher eignen sie sich gut für Präzisionsschläge gegen den Feind. Katapulte können auch Tierkadaver in eine feindliche Burg schleudern, um Seuchen zu verbreiten. Wählt dazu die Option 'Rind werfen' aus dem Menü des Katapults und klickt dann auf das Ziel. Jedes Katapult muss stets von zwei Baumeistern bemannt sein."
+   ],
+   "source": "DAT_ChimpHelpArray[39] = chimp39_catapult.hlp -> help/crusader_help.hlp section chimp39_catapult.hlp"
+  },
+  "40": {
+   "section": "chimp40_trebuchet.hlp",
+   "en": [
+    "Trebuchets",
+    "Trebuchets are awesome siege machines for knocking down castle structures. Trebuchets are huge machines and once built, stay in a fixed position. They lack the accuracy of catapults but have a very long range and do a large amount of damage when they hit enemy structures. Trebuchets fire with a high arc, so are ideal for firing over castle walls. As with catapults you can fire diseased cattle into enemy castles to spread disease. Each trebuchet requires three siege engineers to man it before it becomes operational."
+   ],
+   "de": [
+    "Triboke",
+    "Triboke sind beeindruckende Belagerungsgeräte, die Gebäude in der Burg zerstören können. Diese riesigen Maschinen bleiben fest an einem Punkt verankert. Sie sind weniger treffsicher als Katapulte, haben aber eine enorme Reichweite und fügen erhebliche Schäden zu. Triboke feuern in hohem Bogen, sind also ideal geeignet, um über Burgwälle hinweg zu feuern. Wie beim Katapult könnt Ihr auch mit diesem Gerät mit Krankheitserregern verseuchte Tierkadaver in die feindliche Burg schleudern, um dort Seuchen zu verbreiten. Ein Tribok muss von drei Baumeistern bemannt werden."
+   ],
+   "source": "DAT_ChimpHelpArray[40] = chimp40_trebuchet.hlp -> help/crusader_help.hlp section chimp40_trebuchet.hlp"
+  },
+  "41": {
+   "section": "chimp41_mangonel.hlp",
+   "en": [
+    "Mangonels",
+    "Castle siege machines such as mangonels must be placed on top of larger towers to protect your castle. Two engineers should be assigned to man them after they have been placed. Mangonels throw out a spray of rocks and are devastating against infantry, but are quite inaccurate, often hitting a completely different target from the one intended!"
+   ],
+   "de": [
+    "Mangen",
+    "Belagerungsgeräte wie die Mange müssen auf großen Türmen platziert werden, um von dort aus Eure Burg zu verteidigen. Diesem Gerät sollten zwei Baumeister zugeteilt werden. Mangen verschleudern Felsbrocken und dezimieren so angreifende Infanterie. Allerdings lässt ihre Treffsicherheit sehr zu wünschen übrig, weshalb sie häufig ein ganz anderes Ziel als das anvisierte treffen!"
+   ],
+   "source": "DAT_ChimpHelpArray[41] = chimp41_mangonel.hlp -> help/crusader_help.hlp section chimp41_mangonel.hlp"
+  },
+  "42": {
+   "section": "chimp42_trader.hlp",
+   "missing": true,
+   "source": "DAT_ChimpHelpArray[42] = chimp42_trader.hlp, not in help/crusader_help.hlp"
+  },
+  "43": {
+   "section": "chimp43_trader_horse.hlp",
+   "missing": true,
+   "source": "DAT_ChimpHelpArray[43] = chimp43_trader_horse.hlp, not in help/crusader_help.hlp"
+  },
+  "44": {
+   "section": "chimp44_deer.hlp",
+   "missing": true,
+   "source": "DAT_ChimpHelpArray[44] = chimp44_deer.hlp, not in help/crusader_help.hlp"
+  },
+  "45": {
+   "section": "chimp45_wolf.hlp",
+   "missing": true,
+   "source": "DAT_ChimpHelpArray[45] = chimp45_wolf.hlp, not in help/crusader_help.hlp"
+  },
+  "46": {
+   "section": "chimp46_rabbit.hlp",
+   "missing": true,
+   "source": "DAT_ChimpHelpArray[46] = chimp46_rabbit.hlp, not in help/crusader_help.hlp"
+  },
+  "47": {
+   "section": "chimp47_bear.hlp",
+   "missing": true,
+   "source": "DAT_ChimpHelpArray[47] = chimp47_bear.hlp, not in help/crusader_help.hlp"
+  },
+  "48": {
+   "section": "chimp48_crow.hlp",
+   "missing": true,
+   "source": "DAT_ChimpHelpArray[48] = chimp48_crow.hlp, not in help/crusader_help.hlp"
+  },
+  "49": {
+   "section": "chimp49_seagull.hlp",
+   "missing": true,
+   "source": "DAT_ChimpHelpArray[49] = chimp49_seagull.hlp, not in help/crusader_help.hlp"
+  },
+  "50": {
+   "section": "chimp50_siege_tent.hlp",
+   "missing": true,
+   "source": "DAT_ChimpHelpArray[50] = chimp50_siege_tent.hlp, not in help/crusader_help.hlp"
+  },
+  "51": {
+   "section": "chimp51_cow.hlp",
+   "missing": true,
+   "source": "DAT_ChimpHelpArray[51] = chimp51_cow.hlp, not in help/crusader_help.hlp"
+  },
+  "52": {
+   "section": "chimp52_dog.hlp",
+   "missing": true,
+   "source": "DAT_ChimpHelpArray[52] = chimp52_dog.hlp, not in help/crusader_help.hlp"
+  },
+  "53": {
+   "section": null,
+   "source": "DAT_ChimpHelpArray[53] is empty"
+  },
+  "54": {
+   "section": null,
+   "source": "DAT_ChimpHelpArray[54] is empty"
+  },
+  "55": {
+   "section": "chimp55_lord.hlp",
+   "en": [
+    "Your lord",
+    "He who you must defend! If your lord dies, you lose the game. Although not a true military unit you can target him against individual invading enemies. Normally however, he will drawback to the keep as this is where he will make his stand."
+   ],
+   "de": [
+    "Der Burgherr",
+    "Ihn müsst Ihr beschützen! Wenn der Burgherr stirbt, verliert Ihr. Obwohl er eigentlich keine militärische Einheit ist, könnt Ihr ihm einzelne Feinde als Ziele geben. Im Normalfalle zieht er sich jedoch in seinen Bergfried zurück."
+   ],
+   "source": "DAT_ChimpHelpArray[55] = chimp55_lord.hlp -> help/crusader_help.hlp section chimp55_lord.hlp"
+  },
+  "56": {
+   "section": "chimp56_lady.hlp",
+   "missing": true,
+   "source": "DAT_ChimpHelpArray[56] = chimp56_lady.hlp, not in help/crusader_help.hlp"
+  },
+  "57": {
+   "section": "chimp57_jester.hlp",
+   "missing": true,
+   "source": "DAT_ChimpHelpArray[57] = chimp57_jester.hlp, not in help/crusader_help.hlp"
+  },
+  "58": {
+   "section": "chimp58_siege_tower.hlp",
+   "en": [
+    "Siege Towers",
+    "When in position, these gigantic mobile constructs will give all your troops quick access to the top of enemy walls. To use a siege tower, select it and move it adjacent to an enemy wall. Once it is close enough, the tower will dock and a gangplank will drop onto the enemy's wall. Once the gangplank is in place, units will be able to climb up through the siege tower onto enemy walls. Each siege tower requires four siege engineers to man it before it will become operational."
+   ],
+   "de": [
+    "Belagerungstürme",
+    "Sind sie erst einmal in Stellung gebracht, verschaffen diese Giganten unter den beweglichen Konstruktionen Euren Einheiten schnellen Zugang zu feindlichen Burgwällen. Wählt einen Belagerungsturm und bewegt ihn neben einen Wall einer feindlichen Burg. Wenn er nahe genug ist, senkt er eine Planke auf den Wall. Über diese Planke können Eure Einheiten den Wall betreten. Jeder Belagerungsturm muss von vier Baumeistern bemannt werden."
+   ],
+   "source": "DAT_ChimpHelpArray[58] = chimp58_siege_tower.hlp -> help/crusader_help.hlp section chimp58_siege_tower.hlp"
+  },
+  "59": {
+   "section": "chimp59_battering_ram.hlp",
+   "en": [
+    "Battering Rams",
+    "Battering rams are slow but can take a lot of damage and prove a superior weapon for bringing down gatehouses. They are also effective against castle walls and towers when they manage to reach them. Each ram requires four siege engineers to man it before it will become operational."
+   ],
+   "de": [
+    "Sturmböcke",
+    "Sturmböcke sind langsam, aber robust und können Torhäuser zerstören. Wenn sie nahe genug herankommen eignen sie sich auch hervorragend gegen Burgmauern und Türme. Jeder Sturmbock muss mit vier Baumeistern bemannt werden."
+   ],
+   "source": "DAT_ChimpHelpArray[59] = chimp59_battering_ram.hlp -> help/crusader_help.hlp section chimp59_battering_ram.hlp"
+  },
+  "60": {
+   "section": "chimp60_portable_shield.hlp",
+   "en": [
+    "Portable Shields",
+    "These are good for protecting your infantry from volleys of arrows and crossbow bolts but are very weak against infantry attacks. Each shield requires one siege engineer to man it before it will become operational."
+   ],
+   "de": [
+    "Tragbare Schilde",
+    "Diese Schilde eignen sich gut, um Eure Infanterie gegen Pfeile und Armbrustbolzen zu verteidigen, wehren Angriffe seitens der Infanterie jedoch weniger effektiv ab. Jeder Schild muss von einem Baumeister getragen werden."
+   ],
+   "source": "DAT_ChimpHelpArray[60] = chimp60_portable_shield.hlp -> help/crusader_help.hlp section chimp60_portable_shield.hlp"
+  },
+  "61": {
+   "section": "chimp61_ballista.hlp",
+   "en": [
+    "Ballistae",
+    "Ballistae must be placed on top of the larger towers and two engineers must be assigned to man them after they are built. Ballistae are fairly accurate, shoot a single bolt and are very effective against enemy siege engines."
+   ],
+   "de": [
+    "Ballisten",
+    "Ballisten müssen auf großen Türmen platziert und von zwei Baumeistern bemannt werden. Sie sind recht treffsicher, feuern einzelne Bolzen und wehren feindliche Belagerungsgeräte effizient ab."
+   ],
+   "source": "DAT_ChimpHelpArray[61] = chimp61_ballista.hlp -> help/crusader_help.hlp section chimp61_ballista.hlp"
+  },
+  "62": {
+   "section": "chimp62_chicken.hlp",
+   "missing": true,
+   "source": "DAT_ChimpHelpArray[62] = chimp62_chicken.hlp, not in help/crusader_help.hlp"
+  },
+  "63": {
+   "section": "chimp63_mother.hlp",
+   "missing": true,
+   "source": "DAT_ChimpHelpArray[63] = chimp63_mother.hlp, not in help/crusader_help.hlp"
+  },
+  "64": {
+   "section": "chimp64_child.hlp",
+   "missing": true,
+   "source": "DAT_ChimpHelpArray[64] = chimp64_child.hlp, not in help/crusader_help.hlp"
+  },
+  "65": {
+   "section": "chimp65_juggler.hlp",
+   "missing": true,
+   "source": "DAT_ChimpHelpArray[65] = chimp65_juggler.hlp, not in help/crusader_help.hlp"
+  },
+  "66": {
+   "section": "chimp66_fireeater.hlp",
+   "missing": true,
+   "source": "DAT_ChimpHelpArray[66] = chimp66_fireeater.hlp, not in help/crusader_help.hlp"
+  },
+  "67": {
+   "section": null,
+   "source": "DAT_ChimpHelpArray[67] is empty"
+  },
+  "68": {
+   "section": null,
+   "source": "DAT_ChimpHelpArray[68] is empty"
+  },
+  "69": {
+   "section": null,
+   "source": "DAT_ChimpHelpArray[69] is empty"
+  }
+ }
+}
