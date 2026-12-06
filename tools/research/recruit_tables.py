@@ -119,15 +119,19 @@ def main(funcs, liga_path):
                   "themselves, or you send them in (Daniel: at most as many as the engine needs, fewer are possible), 5. every update "
                   "the tent adds its number of engineers to the progress - more engineers build faster; above 320 the engine is done, "
                   "the tent disappears (no rubble) and the engine stands there, 6. with exactly the full crew inside (catapult: 2) "
-                  "they man it at once; with fewer, they leave the tent with the order to man the engine and the engine counts 0 crew. "
-                  "Read for the catapult; the other engines have their own update functions (not read one by one).",
+                  "they man it at once; with fewer, they come out and stand next to the engine (code: order to man it, the engine "
+                  "counts 0 crew). An engine with fewer engineers than it needs does nothing - except as cover (shield); a siege "
+                  "tower lets its engineers jump out when it docks, then 4 stand there (Daniel 06.12.2026 18:15, from playing). "
+                  "Code read for the catapult; the other engines have their own functions (not read one by one).",
                   "Die Kette: 1. Baumeister anwählen, 2. im Einheiten-Fenster das Belagerungsgerät wählen (Baumenü-Gruppe 61, "
                   "M_MAPPER_ENGINEER_BUILD), 3. das Belagerungszelt setzen - die Baustelle, 4. die Baumeister laufen von selbst ins Zelt, "
                   "oder man schickt sie hinein (Daniel: höchstens so viele, wie das Gerät braucht, weniger geht auch), 5. bei jedem "
                   "Durchlauf zählt das Zelt seine Zahl an Baumeistern zum Fortschritt - mehr Baumeister bauen schneller; über 320 ist das "
                   "Gerät fertig, das Zelt verschwindet (ohne Schutt) und das Gerät steht da, 6. sind genau so viele drin, wie es "
-                  "braucht (Katapult: 2), bedienen sie es sofort; sind es weniger, kommen sie mit dem Auftrag heraus, das Gerät zu "
-                  "bemannen, und das Gerät zählt 0 Mann. Gelesen beim Katapult; die anderen Geräte haben eigene Funktionen "
+                  "braucht (Katapult: 2), bedienen sie es sofort; sind es weniger, kommen sie heraus und stehen neben dem Gerät (Code: "
+                  "Auftrag „bemannen“, das Gerät zählt 0 Mann). Ein Gerät mit weniger Baumeistern als nötig tut nichts - außer als "
+                  "Deckung (Schild); ein Belagerungsturm lässt beim Andocken seine Baumeister herausspringen, dann stehen dort 4 "
+                  "(Daniel 06.12.2026 18:15, aus dem Spiel). Code gelesen beim Katapult; die anderen Geräte haben eigene Funktionen "
                   "(nicht einzeln gelesen)."),
         "tower": ("On towers: placed from the build menu (military sub menu, group 14) onto a tower; engineers man it.",
                   "Auf Türmen: aus dem Baumenü (Militär-Untermenü, Gruppe 14) auf einen Turm gesetzt; Baumeister bedienen es."),
