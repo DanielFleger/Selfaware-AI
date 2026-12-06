@@ -120,7 +120,11 @@ def main(funcs, abgleich):
     _, signpost_src = find(W, r"isSignPostWithinDistance\s*\(&DAT_PathFindingState,uVar4,uVar8,\s*DAT_GameState\.mapAndTime\.unk_signpostDistance \+ (\d+)\)")
     nm, nomoat_src = export_find(funcs, "00512940", r"else if \(flags2 == (L2_SCRUB)\) \{\s*if \(\(DAT_TileMapState\.LogicLayer\[tile\] & 0x4000U\) != 0\)")
     dug_h, dug_src = export_find(funcs, "00512940", r"\(DAT_TileMapState\.HeightLayer\[tile\] < (0xd)\)\) \{\s*if \(flags2 == L2_NONE\)")
-    heads_n, heads_src = find(W, r"field193_0x554a1c = \(int\)SEC_RNG\.currentNumber1 % (\d+);")
+    _, crenel_path_src = export_find(funcs, "004999c0", r"if \(\(uVar8 & (0x400000)\) != 0\) \{\s*return _result;")
+    crenel_path_src = "updatePathLinkageLayerBasedOnBuildingsUnk, " + crenel_path_src
+    _, crenel_ladder_src = export_find(funcs, "004a83b0", r"\(\(DAT_TileMapState\.LogicLayer\[iVar5\] & (0x400000U)\) == 0\)\) &&")
+    crenel_ladder_src = "populateDestinationsArrayWithWallTileAndFreeTilePairInSameArea, " + crenel_ladder_src
+    heads_n, heads_src = find(W,r"field193_0x554a1c = \(int\)SEC_RNG\.currentNumber1 % (\d+);")
 
     def name(mapper):
         n = wiki_nav.game_name(items[mapper], texts)
@@ -199,6 +203,14 @@ def main(funcs, abgleich):
                 "ist - auf einer schrägen Linie darum auf alle Felder oder auf keines", merlon_src),
             row("unit on the tile", "Einheit auf dem Feld", "a unit standing on a tile that is not wall yet is removed when the crenel is set",
                 "eine Einheit auf einem Feld, das noch keine Mauer ist, wird beim Setzen der Zinne entfernt", unit_remove_src),
+            # Daniel 03.12.2026 17:48: "können einheiten auf zinnen stehen?"
+            row("can units stand on it?", "können Einheiten darauf stehen?", "yes on the crenel tiles without merlon; a merlon tile "
+                "(bit 0x400000, the checkerboard above) gets no path links at all, so no unit walks onto it; ladders are not set against it; "
+                "a unit that already stands on a damaged wall tile when the crenel is set stays there",
+                "ja auf den Zinnenfeldern ohne Klotz; ein Klotzfeld (Bit 0x400000, das Schachbrett oben) bekommt gar keine Wegverbindung, also "
+                "läuft keine Einheit darauf; Leitern werden nicht daran gestellt; eine Einheit, die beim Setzen der Zinne schon auf einem "
+                "beschädigten Mauerfeld steht, bleibt dort",
+                "%s; %s" % (crenel_path_src, crenel_ladder_src)),
         ], rules),
         part("M_MAPPER_STAIR", *wall, [
             row("start", "Anfang", "the highest neighbouring wall tile - never a crenel (bit 0x200); absolute height, ground included",

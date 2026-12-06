@@ -30,7 +30,9 @@ R = os.path.join("data", "research")
 FUNCS = {"004f9a60": "isBuildingPlacementAllowedAtTile", "005037b0": "checkBuildingCanBePlacedHere",
          "00409db0": "getBuildingHeightForBuildingID", "004ffba0": "getTotalHeightAt", "004ff990": "returnSomeHeight",
          "0041a7a0": "destroyBuilding", "004fab70": "clearBuildingFootprintAndResetUnits", "004a9200": "isOpponentBuildingInRange",
-         "004387d0": "MenuItemActionHandler_BuildMenu_DeleteAction", "00421d70": "giveBackResourceForDestroyedBuilding"}
+         "004387d0": "MenuItemActionHandler_BuildMenu_DeleteAction", "00421d70": "giveBackResourceForDestroyedBuilding",
+         "00536780": "isTowerTileOvercrowdedByCurrentPlayer", "004348d0": "MenuItemActionHandler_InGameMenu_UnitSelectionAndControlsUnk",
+         "00481f40": "ClickDestroyBuilding", "00504a30": "evaluateBuildingPlacementAtCursor", "004cb810": "destroyHouse"}
 
 
 def dump():
@@ -40,6 +42,15 @@ def dump():
         if m and re.fullmatch(r"[-\d ]+", m.group(2)):
             out[m.group(1)] = [int(v) for v in m.group(2).split()]
     return out
+
+
+def rec_file(name):
+    """File of a building record by its page name (data/research/shc_wiki/buildings/*.json)."""
+    bdir = os.path.join(R, "shc_wiki", "buildings")
+    for f in os.listdir(bdir):
+        if json.load(io.open(os.path.join(bdir, f), encoding="utf-8"))["name"] == name:
+            return f
+    raise SystemExit("no record for " + name)
 
 
 def main(funcs, abgleich):
@@ -53,6 +64,12 @@ def main(funcs, abgleich):
             fixed[name] = v
     refund = re.search(r"DAT_GameCommandParam1 = (0x[0-9a-f]+);", json.load(io.open(os.path.join(funcs, "004387d0.json"),
                                                                                        encoding="utf-8"))["pseudocode"])
+    # units on towers and keeps (Daniel 03.12.2026 17:48: "wie viele einheiten default auf ein gebäude kommen können"):
+    # isTowerTileOvercrowdedByCurrentPlayer @ 00536780 - which types it checks and the special lookout-tower number
+    crowd = json.load(io.open(os.path.join(funcs, "00536780.json"), encoding="utf-8"))["pseudocode"]
+    head = crowd[: crowd.index("uVar5 = DAT_BuildingsState")]
+    crowd_types = set(re.findall(r"BVar1 == (BT_[A-Z0-9_]+)", head))
+    special = {m.group(1): int(m.group(2), 0) for m in re.finditer(r"if \(BVar1 == (BT_[A-Z0-9_]+)\) \{\s*local_8 = (\d+);", crowd)}
     changed = {f["adresse"] for f in json.load(io.open(abgleich, encoding="utf-8"))}
     spec = json.load(io.open(os.path.join(R, "shc_wiki", "buildings_spec.json"), encoding="utf-8"))["buildings"]
     out = {}
@@ -70,6 +87,12 @@ def main(funcs, abgleich):
             "rubble": bool(d["DAT_BuildingShowRubbleWhenDestroyed"][bt]),
             "enemy_building": bool(d["DAT_BuildingTypeOwnable"][bt]),
         }
+        if btn in crowd_types:
+            size = json.load(io.open(os.path.join(R, "shc_wiki", "buildings", rec_file(name)), encoding="utf-8"))["code"]["size_code"]
+            out[name]["order_places"] = special.get(btn, size * size)
+            out[name]["order_places_from"] = "fixed %d for %s" % (special[btn], btn) if btn in special else "%d x %d tiles" % (size, size)
+        elif btn in ("BT_GATEHOUSESMALL", "BT_GATEHOUSELARGE", "BT_MANORHOUSE"):
+            out[name]["order_places"] = None
     res = {
         "_about": __doc__.split("\n\n")[0],
         "refund_percent": int(refund.group(1), 0),

@@ -1,7 +1,11 @@
 {
  "_about": "Properties every building has in the code tables but the wiki did not show yet (plan step 2, Daniel 06.12.2026 16:52 \"Ja, weiter\";\nlist in Documents/DD-Berichte/SAI/SAI_2026-12-06_wiki-plan-gebaeude.html point 3): where it may be placed, its height, what is left\nafter destruction, whether it counts as an enemy building for placing near it, what demolishing gives back.",
  "refund_percent": 50,
- "liga_changed_functions": [],
+ "liga_changed_functions": [
+  "004348d0 MenuItemActionHandler_InGameMenu_UnitSelectionAndControlsUnk",
+  "00481f40 ClickDestroyBuilding",
+  "004cb810 destroyHouse"
+ ],
  "liga_unchanged_functions": [
   "00409db0 getBuildingHeightForBuildingID",
   "0041a7a0 destroyBuilding",
@@ -12,7 +16,9 @@
   "004fab70 clearBuildingFootprintAndResetUnits",
   "004ff990 returnSomeHeight",
   "004ffba0 getTotalHeightAt",
-  "005037b0 checkBuildingCanBePlacedHere"
+  "005037b0 checkBuildingCanBePlacedHere",
+  "00504a30 evaluateBuildingPlacementAtCursor",
+  "00536780 isTowerTileOvercrowdedByCurrentPlayer"
  ],
  "buildings": {
   "Woodcutter hut": {
@@ -577,7 +583,9 @@
    "height": 296,
    "height_from": "getBuildingHeightForBuildingID @ 00409db0",
    "rubble": true,
-   "enemy_building": false
+   "enemy_building": false,
+   "order_places": 5,
+   "order_places_from": "fixed 5 for BT_TOWER1"
   },
   "Perimeter Turret": {
    "bt": 75,
@@ -589,7 +597,9 @@
    "height": 148,
    "height_from": "getBuildingHeightForBuildingID @ 00409db0",
    "rubble": true,
-   "enemy_building": false
+   "enemy_building": false,
+   "order_places": 16,
+   "order_places_from": "4 x 4 tiles"
   },
   "Defense Turret": {
    "bt": 76,
@@ -601,7 +611,9 @@
    "height": 180,
    "height_from": "getBuildingHeightForBuildingID @ 00409db0",
    "rubble": true,
-   "enemy_building": false
+   "enemy_building": false,
+   "order_places": 25,
+   "order_places_from": "5 x 5 tiles"
   },
   "Square Tower": {
    "bt": 77,
@@ -613,7 +625,9 @@
    "height": 192,
    "height_from": "getBuildingHeightForBuildingID @ 00409db0",
    "rubble": true,
-   "enemy_building": false
+   "enemy_building": false,
+   "order_places": 36,
+   "order_places_from": "6 x 6 tiles"
   },
   "Round Tower": {
    "bt": 78,
@@ -625,7 +639,9 @@
    "height": 192,
    "height_from": "getBuildingHeightForBuildingID @ 00409db0",
    "rubble": true,
-   "enemy_building": false
+   "enemy_building": false,
+   "order_places": 36,
+   "order_places_from": "6 x 6 tiles"
   },
   "Drawbridge": {
    "bt": 49,
@@ -685,7 +701,8 @@
    "height": 128,
    "height_from": "getBuildingHeightForBuildingID @ 00409db0",
    "rubble": true,
-   "enemy_building": true
+   "enemy_building": true,
+   "order_places": null
   },
   "Large stone gatehouse": {
    "bt": 45,
@@ -697,7 +714,8 @@
    "height": 128,
    "height_from": "getBuildingHeightForBuildingID @ 00409db0",
    "rubble": true,
-   "enemy_building": true
+   "enemy_building": true,
+   "order_places": null
   },
   "Manor house": {
    "bt": 40,
@@ -709,7 +727,8 @@
    "height": 64,
    "height_from": "getBuildingHeightForBuildingID @ 00409db0",
    "rubble": true,
-   "enemy_building": true
+   "enemy_building": true,
+   "order_places": null
   },
   "Stone keep": {
    "bt": 41,
@@ -721,7 +740,9 @@
    "height": 92,
    "height_from": "getBuildingHeightForBuildingID @ 00409db0",
    "rubble": true,
-   "enemy_building": true
+   "enemy_building": true,
+   "order_places": 49,
+   "order_places_from": "7 x 7 tiles"
   },
   "Stronghold": {
    "bt": 42,
@@ -733,7 +754,9 @@
    "height": 190,
    "height_from": "getBuildingHeightForBuildingID @ 00409db0",
    "rubble": true,
-   "enemy_building": true
+   "enemy_building": true,
+   "order_places": 121,
+   "order_places_from": "11 x 11 tiles"
   },
   "Outpost": {
    "bt": 106,

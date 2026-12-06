@@ -686,9 +686,15 @@ def property_rows(rec, c, cost_text, cost_text_de):
     b = _PROPS["buildings"].get(rec["name"])
     if not b:
         return []
+    # the unit-order handler 004348d0 differs in the Liga game, but only in 33 'MOV reg, number' constants - it belongs to the
+    # 'units on it' row only, not to placement / height / rubble / refund
+    # ClickDestroyBuilding 00481f40 differs too (UCP fix) - that sentence goes to the demolish row only (checker 06.12.2026)
+    general = [f for f in _PROPS["liga_changed_functions"] if not f.startswith(("004348d0", "00536780", "00481f40", "004cb810"))]
+    demolish_liga = any(f.startswith("00481f40") for f in _PROPS["liga_changed_functions"])
+    btn = rec["code"]["building_type_name"]
     liga = (ui("Team-Liga: these functions do not differ in the running Liga game (code_abgleich.json, 03.11.2026).",
                "Team-Liga: diese Funktionen weichen im laufenden Liga-Spiel nicht ab (code_abgleich.json, 03.11.2026).")
-            if not _PROPS["liga_changed_functions"] else esc("Team-Liga differs: %s" % ", ".join(_PROPS["liga_changed_functions"])))
+            if not general else esc("Team-Liga differs: %s" % ", ".join(general)))
     lim = b["height_limit"]
     hl_en = "ground height at most %d" % lim if lim >= 0 else "ground height at least %d" % -lim
     hl_de = "Bodenhöhe höchstens %d" % lim if lim >= 0 else "Bodenhöhe mindestens %d" % -lim
@@ -697,8 +703,35 @@ def property_rows(rec, c, cost_text, cost_text_de):
         return (en_yes, de_yes) if v else (en_no, de_no)
 
     marsh = yn(b["on_marsh"], "on marsh: yes", "on marsh: no", "auf Sumpf: ja", "auf Sumpf: nein")
-    moat = yn(b["on_dug_moat"], "on a dug moat: yes", "on a dug moat: no", "auf gegrabenem Graben: ja", "auf gegrabenem Graben: nein")
-    rock = yn(b["on_rock_ai_only"], "on rock: only AI players", "on rock: no", "auf Fels: nur KI-Spieler", "auf Fels: nein")
+    moat = yn(b["on_dug_moat"], "on a dug moat: yes", "on a dug moat: no", "auf ausgehobenem Graben: ja", "auf ausgehobenem Graben: nein")
+    rock = yn(b["on_rock_ai_only"], "on rock: only AI players, and not in game mode GM_SOLITARY", "on rock: no",
+              "auf Fels: nur KI-Spieler, und nicht im Spielmodus GM_SOLITARY", "auf Fels: nein")
+    # what is left after destruction - per kind (checker 06.12.2026: towers become a ruin building, oil smelter with pitch burns,
+    # the AI demolishes without the no-rubble switch)
+    if btn.startswith("BT_TOWER"):
+        after = ("destroyed by damage: becomes a tower ruin - a building of its own (M_MAPPER_%s_DESTROYED), no ground rubble" % btn[3:],
+                 "durch Schaden zerstört: wird zur Turmruine - einem eigenen Gebäude (M_MAPPER_%s_DESTROYED), kein Boden-Schutt" % btn[3:])
+        after_src = "processDamageToBuilding @ 00516b80 lines 331-385"
+    elif btn == "BT_OILSMELTER":
+        after = ("destroyed by damage while it holds pitch: removed without rubble and sets fire (strength 3, from 5 pitch on 5 and a "
+                 "burst); without pitch: rubble picture on the ground", "durch Schaden zerstört, während es Pech hat: ohne Schutt "
+                 "entfernt und setzt Feuer (Stärke 3, ab 5 Pech 5 und eine Stichflamme); ohne Pech: Schutt-Bodenbild")
+        after_src = "processDamageToBuilding @ 00516b80 lines 244-268"
+    elif b["rubble"]:
+        after = ("destroyed by damage, or its player is out: rubble picture on the ground (gm/tile_ruins.gm1)",
+                 "durch Schaden zerstört oder sein Spieler ist raus: Schutt-Bodenbild (gm/tile_ruins.gm1)")
+        after_src = "DAT_BuildingShowRubbleWhenDestroyed[%d]; processDamageToBuilding @ 00516b80, destroyBuildings @ 0041a860" % b["bt"]
+    else:
+        after = ("destroyed by damage: no rubble, the ground is cleared", "durch Schaden zerstört: kein Schutt, der Boden wird geräumt")
+        after_src = "DAT_BuildingShowRubbleWhenDestroyed[%d]; processDamageToBuilding @ 00516b80" % b["bt"]
+    after = (after[0] + "; demolished with the delete button: never rubble; demolished by the AI: always rubble marks",
+             after[1] + "; mit dem Abriss-Knopf abgerissen: nie Schutt; von der KI abgerissen: immer Schutt-Marken")
+    after_src += ("; delete button: ClickDestroyBuilding @ 00481f40 line 82 sets the no-rubble switch; AI: destroyHouse @ 004cb810 "
+                  "(and 004cb890, 004cb940, 004d0280) call destroyBuilding @ 0041a7a0 without it; marks: "
+                  "clearBuildingFootprintAndResetUnits @ 004fab70, drawn by updateGfxLayer @ 00509180; Team-Liga: destroyHouse skips one check "
+                  "(0x004cb824 JNZ -> NOP) and destroyAnyBuildingInCategory is switched off (starts with RET) - the rubble way stays "
+                  "(code_abgleich.json, 03.11.2026)")
+    keep_names = [german().names.get(n, n) for n in ("Manor house", "Stone keep", "Stronghold")]
     place_en = "%s; highest minus lowest tile of the footprint at most %d; %s; %s; %s" % (
         hl_en, b["max_height_difference"], marsh[0], moat[0], rock[0])
     place_de = "%s; höchstes minus niedrigstes Feld der Grundfläche höchstens %d; %s; %s; %s" % (
@@ -712,15 +745,11 @@ def property_rows(rec, c, cost_text, cost_text_de):
         [ui("where it may stand", "wo es stehen darf"), ui(place_en, place_de) + src(
             "DAT_BuildingPlacement_* [%d] (data_dump.txt), isBuildingPlacementAllowedAtTile @ 004f9a60; rock only for AI: "
             "checkBuildingCanBePlacedHere @ 005037b0 lines 71-75" % b["bt"])],
-        [ui("height (code)", "Höhe (Code)"), esc(str(b["height"])) + src(
-            "%s; read by getTotalHeightAt @ 004ffba0 and returnSomeHeight @ 004ff990" % b["height_from"])],
-        [ui("after destruction", "nach der Zerstörung"), ui(*(
-            ("destroyed by damage: rubble picture on the ground (gm/tile_ruins.gm1); demolished by its owner: never rubble",
-             "durch Schaden zerstört: Schutt-Bodenbild (gm/tile_ruins.gm1); vom Besitzer abgerissen: nie Schutt") if b["rubble"]
-            else ("no rubble, the ground is cleared", "kein Schutt, der Boden wird geräumt"))) + src(
-            "DAT_BuildingShowRubbleWhenDestroyed[%d] (processDamageToBuilding @ 00516b80); demolishing sets the no-rubble switch: "
-            "ClickDestroyBuilding @ 00481f40 line 82; destroyBuilding @ 0041a7a0, clearBuildingFootprintAndResetUnits @ 004fab70, "
-            "updateGfxLayer @ 00509180" % b["bt"])],
+        [ui("height (code)", "Höhe (Code)"), ui(
+            "%d (base value; getTotalHeightAt adds 20 for towers, returnSomeHeight adds 10 for towers and gatehouses)" % b["height"],
+            "%d (Grundwert; getTotalHeightAt zählt bei Türmen 20 dazu, returnSomeHeight bei Türmen und Torhäusern 10)" % b["height"])
+            + src("%s; getTotalHeightAt @ 004ffba0 lines 55-62, returnSomeHeight @ 004ff990" % b["height_from"])],
+        [ui("after destruction", "nach der Zerstörung"), ui(*after) + src(after_src)],
         [ui("counts as enemy building", "zählt als Feindgebäude"), ui(*(
             ("yes - an opponent may not place certain things near it", "ja - ein Gegner darf bestimmte Dinge nicht nah daran setzen")
             if b["enemy_building"] else ("no", "nein"))) + src(
@@ -728,13 +757,52 @@ def property_rows(rec, c, cost_text, cost_text_de):
         [ui("demolish gives back", "Abriss gibt zurück"), (
             ui("nothing through this way: a pitch ditch is removed by destroyPitchDitch (ClickDestroyBuilding @ 00481f40 lines 42-48)",
                "nichts auf diesem Weg: ein Pechgraben wird von destroyPitchDitch entfernt (ClickDestroyBuilding @ 00481f40 Zeilen 42-48)")
-            if rec["code"]["building_type_name"] == "BT_PITCHDITCH" else mv(
+            if btn == "BT_PITCHDITCH" else
+            ui("cannot be demolished: the delete tool refuses it (except in the editor and the 'Siege That' mode)",
+               "kann nicht abgerissen werden: das Abriss-Werkzeug lehnt es ab (außer im Editor und im \"Sturmfrei\"-Modus)")
+            + src("evaluateBuildingPlacementAtCursor @ 00504a30 lines 170-182")
+            if btn in ("BT_MANORHOUSE", "BT_STONEKEEP", "BT_STRONGHOLD") else mv(
                 cost_text(back(c["game"])), cost_text(back(c["liga"])) if c["liga"] else None, "",
-                cost_text_de(back(c["game"])), cost_text_de(back(c["liga"])) if c["liga"] else None) + src(
+                cost_text_de(back(c["game"])), cost_text_de(back(c["liga"])) if c["liga"] else None)
+            + "<br>" + ui("A part that does not fit into the store any more is lost (only a sound plays).",
+                          "Ein Teil, der nicht mehr ins Lager passt, verfällt (es kommt nur ein Ton).") + src(
                 "%d %% of every cost part, rounded down: MenuItemActionHandler_BuildMenu_DeleteAction @ 004387d0 line 103, "
                 "ClickDestroyBuilding @ 00481f40 lines 83-88 (only while field230_0x288 is 0 - its meaning not read), "
-                "giveBackResourceForDestroyedBuilding @ 00421d70" % half)) + "<br>" + liga],
-    ]
+                "giveBackResourceForDestroyedBuilding @ 00421d70 (processResourceGain FALSE -> playSFXNoSpaceInTheStockPile)" % half))
+            + "<br>" + liga + ("<br>" + ui(
+                "Team-Liga: ClickDestroyBuilding has a UCP fix in the running game (o_fix_rapid_deletion_bug, jump at 0x0048201b).",
+                "Team-Liga: ClickDestroyBuilding hat im laufenden Spiel einen UCP-Fix (o_fix_rapid_deletion_bug, Sprung an 0x0048201b).")
+                if demolish_liga else "")],
+    ] + order_rows(b, keep_names)
+
+
+def order_rows(b, keep_names):
+    """How many own units a human's mouse move order lets onto a tower or keep (Daniel 03.12.2026 17:48: "wie viele einheiten
+    default auf ein gebäude kommen können ... auf türme, torhäuser, keeps oder mauern"); checker 06.12.2026: only the mouse order
+    passes this check, some unit kinds are not counted, assassins alone are an exception."""
+    if "order_places" not in b:
+        return []
+    src_ = src("isTowerTileOvercrowdedByCurrentPlayer @ 00536780 (counted kinds: lines 57-77), its only caller is the mouse handler "
+               "004348d0 line 1231 (assassin exception lines 1275-1280); Team-Liga: 00536780 unchanged, the 33 differences of "
+               "004348d0 lie at 0x0043571d-0x0043689c (code_abgleich.json, 03.11.2026)")
+    head = ui("own units on it (move order)", "eigene Einheiten darauf (Bewegungsbefehl)")
+    if b["order_places"] is None:
+        return [[head, ui(
+            "no limit in this check - it asks only the towers, %s and %s" % (keep_names[1], keep_names[2]),
+            "keine Grenze in dieser Prüfung - sie fragt nur die Türme, %s und %s ab" % (keep_names[1], keep_names[2])) + src_]]
+    n = b["order_places"]
+    return [[head, ui(
+        "%d places (%s). Only for a human player's mouse order - AI orders do not pass this check. Full (%d own units on its "
+        "tiles): the cursor refuses the order. At least half full (half rounded down): refused when more units are selected than "
+        "twice the free places - not all kinds are counted (see the check's lines 57-77); Assassins (UT_A_ASSASSIN, game text 8/318) alone may still go when the "
+        "target is reachable for them. Less than half full: this check does not limit the order (whether all then fit: not read)."
+        % (n, b["order_places_from"], n),
+        "%d Plätze (%s). Nur beim Mausbefehl eines Menschen - KI-Befehle laufen nicht durch diese Prüfung. Voll (%d eigene "
+        "Einheiten auf seinen Feldern): der Mauszeiger lehnt den Befehl ab. Mindestens halb voll (Hälfte abgerundet): abgelehnt, "
+        "wenn mehr Einheiten ausgewählt sind als doppelt so viele wie freie Plätze - nicht alle Arten werden mitgezählt (siehe "
+        "Zeilen 57-77 der Prüfung); Meuchelmörder (UT_A_ASSASSIN, Spieltext 8/318) allein dürfen trotzdem hin, wenn das Ziel für sie erreichbar ist. Weniger als halb "
+        "voll: diese Prüfung begrenzt den Befehl nicht (ob dann alle Platz finden: nicht gelesen)." % (
+            n, b["order_places_from"].replace("fixed", "fest").replace("for", "für").replace("tiles", "Felder"), n)) + src_]]
 
 
 def castle_part_html(p, bid):
