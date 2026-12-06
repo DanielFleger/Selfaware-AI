@@ -85,6 +85,13 @@ only what ucp3.log shows loaded).
 - Calendar: processSingleTimeTick 0045ca20 lines 123-125 - gameTicksLoadBalancer 0..199, a week starts at 0 (line 138 ->
   updateDateAndTime 00456670 lines 30-33): 1 week = 200 game ticks; 4 weeks = 1 month (lines 34-38), 12 months = 1 year (39-43);
   a day = 50 ticks (lines 13-24). So popularity moves every 200 ticks.
+- Weekly order (processSingleTimeTick 0045ca20 lines 139-150): updateCrowding, updateTrader, updateTaxing, updateAleRate,
+  recomputeAllFearFactors, updateFearFactorProductivity, then updatePopularity.
+- Arrivals and leaving (same function, lines 151-215, EVERY tick, not weekly): per player a clock 0..4000 moves by an increment
+  from DAT_TroopDefinedData.DAT_PeasantSpawnClockIncrement... indexed by popularity / 500 (single player: table for population
+  < 101 and one for more; skirmish: one table; lines 157-173); increment 0 -> clock 2000. Clock reaches 4000 and population below
+  the housing limit and fewer than 24 at the campfire -> a peasant spawns, clock 2000 (lines 206-212). Clock at 0 and more than 4
+  peasants + workers -> one leaves (despawnPeasantOrWorker), clock 2000 (lines 190-203). Table values: read from the exe next.
 - Timed effects come from scenario events: processSingleplayerEvents 004c31a0 (and the editor's event dialog 004c1770) set
   someCount48 = 24 weeks (case 0xb, line 1158), 49 = 12 (case 0x11, 1405), 50 = 16 (case 0x12, 1466), 52 = 12 (case 0x15, 1684),
   53 = 48 (case 0x16, 1700), 51 = 8 (case 0x1e, 1862) - event names: not read yet.
