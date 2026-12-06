@@ -248,7 +248,35 @@ def points(liga_path, h):
             {"titel": "4. Food: rations, eating, empty stores", "hint": "popularity_rules.json 'food' (tools/research/popularity_section.py)",
              "html": food_html(r, rb, h, rtable), "rat": ""},
             {"titel": "4. Ale: inns, coverage, flagons", "hint": "popularity_rules.json 'ale' (tools/research/popularity_section.py)",
-             "html": ale_html(r, beer, h, rtable, ale_base), "rat": ""}]
+             "html": ale_html(r, beer, h, rtable, ale_base), "rat": ""},
+            {"titel": "4. Religion: blessing, churches", "hint": "popularity_rules.json 'religion' (tools/research/popularity_section.py)",
+             "html": religion_html(r, rel, h), "rat": ""}]
+
+
+def religion_html(r, rel, h):
+    """How the blessed share comes about (updateUnits, computePopulationStatistics, UpdatePriest) and what it gives."""
+    ui = h["ui"]
+    g = r["religion"]
+    items = [ui(e, d) for e, d in g["rules"][:-1]]  # the last rule (Team-Liga) is written from liga_ai.json below
+    base_rows = next(p for p in r["parts"] if p["key"] == "religion")["rows"]
+    if rel.get("multipliers"):
+        t_, m_ = rel["thresholds"], rel["multipliers"]
+        items.append(ui(
+            "Team-Liga: the steps become a slope over the blessed %% (thresholds %s, multipliers %s, rounded down to 25 - see the "
+            "coverage table in 4. Popularity); church %s, cathedral %s instead of %d, %d (rebalancer init.lua lines 1040-1130)" % (
+                " / ".join(map(str, t_)), " / ".join(map(str, m_)), rel.get("church_bonus", base_rows[5][2]),
+                rel.get("cathedral_bonus", base_rows[6][2]), base_rows[5][2], base_rows[6][2]),
+            "Team-Liga: aus den Stufen wird eine Rampe über die Gesegneten in %% (Schwellen %s, Faktoren %s, auf 25 abgerundet - "
+            "siehe die Abdeckungstabelle in 4. Beliebtheit); Kirche %s, Kathedrale %s statt %d, %d (rebalancer init.lua Zeilen "
+            "1040-1130)" % (" / ".join(map(str, t_)), " / ".join(map(str, m_)), rel.get("church_bonus", base_rows[5][2]),
+                            rel.get("cathedral_bonus", base_rows[6][2]), base_rows[5][2], base_rows[6][2])))
+    calc = ui("Computed from these rules (not measured): one blessing lasts %d ticks = %d months; a priest comes back to a person "
+              "once less than %d ticks (%d months) are left." % (g["bless_ticks"], g["bless_ticks"] // g["month_ticks"],
+                                                                g["rebless_below"], g["rebless_below"] // g["month_ticks"]),
+              "Aus diesen Regeln gerechnet (nicht gemessen): ein Segen hält %d Takte = %d Monate; ein Priester kommt zu einer Person "
+              "zurück, sobald weniger als %d Takte (%d Monate) übrig sind." % (g["bless_ticks"], g["bless_ticks"] // g["month_ticks"],
+                                                                               g["rebless_below"], g["rebless_below"] // g["month_ticks"]))
+    return "<ul>%s</ul><p>%s</p>" % ("".join("<li>%s</li>" % x for x in items), calc)
 
 
 def ale_html(r, beer, h, rtable, ale_base):

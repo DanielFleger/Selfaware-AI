@@ -740,5 +740,32 @@
     "Team-Liga: flagons_per_beer 120 (rebalancer init.lua Zeilen 1190-1200: die 160 und der Teiler im Menü); coverage_per_inn nicht gesetzt, die 3000 bleiben; flagon_cap nur bei SHC Extreme (ucp3.log Zeile 1181: nicht angewandt); die Beliebtheit nach Abdeckung ändert sich (siehe 4. Beliebtheit)"
    ]
   ]
+ },
+ "religion": {
+  "bless_ticks": 8000,
+  "rebless_below": 4000,
+  "month_ticks": 800,
+  "rules": [
+   [
+    "Every tick each blessable unit counts as blessed (blessedAmount above 0, which then goes down by 1) or unblessed (updateUnits @ 00579300 lines 80-95; DAT_NotBlessableUnits marks the units that never count)",
+    "Jeden Takt zählt jede segenbare Einheit als gesegnet (blessedAmount über 0, der dann um 1 sinkt) oder ungesegnet (updateUnits @ 00579300 Zeilen 80-95; DAT_NotBlessableUnits kennzeichnet die Einheiten, die nie zählen)"
+   ],
+   [
+    "Blessed people % = blessed x 100 / (blessed + unblessed), 0 without any blessed (computePopulationStatistics @ 0045af30 lines 40-52; the three fields stand one after the other in PlayerData, offsets 8760, 8764, 8768)",
+    "Gesegnete Leute in % = gesegnet x 100 / (gesegnet + ungesegnet), 0 ohne Gesegnete (computePopulationStatistics @ 0045af30 Zeilen 40-52; die drei Felder stehen in PlayerData hintereinander, Versätze 8760, 8764, 8768)"
+   ],
+   [
+    "A priest blesses a person for 8000 ticks = 10 months (UpdatePriest @ 00566750 line 246); he picks own blessable people with less than 4000 left within a distance under 41, the ones with the least time left first (selectNewBlessingTarget @ 005346d0 lines 24-40)",
+    "Ein Priester segnet eine Person für 8000 Takte = 10 Monate (UpdatePriest @ 00566750 Zeile 246); er wählt eigene segenbare Leute mit weniger als 4000 übrig in einem Abstand unter 41, die mit der wenigsten Zeit zuerst (selectNewBlessingTarget @ 005346d0 Zeilen 24-40)"
+   ],
+   [
+    "Every week the game counts the chapels, churches and cathedrals of each player (recomputeReligionBonuses @ 00458f70 lines 14-61); popularity: the step of the blessed % plus 25 with a church and 50 with a cathedral, never below 0 (updatePopularity lines 195-223)",
+    "Jede Woche zählt das Spiel Kapellen, Kirchen und Kathedralen je Spieler (recomputeReligionBonuses @ 00458f70 Zeilen 14-61); Beliebtheit: die Stufe der Gesegneten in % plus 25 mit einer Kirche und 50 mit einer Kathedrale, nie unter 0 (updatePopularity Zeilen 195-223)"
+   ],
+   [
+    "Team-Liga: the steps become a slope over the blessed % (thresholds 20 / 56 / 61 / 92, multipliers 2 / 2 / 3 / 4, rounded down to 25 - see the coverage table in 4. Popularity); church 30, cathedral 45 instead of 25, 50 (rebalancer init.lua lines 1040-1130)",
+    "Team-Liga: aus den Stufen wird eine Rampe über die Gesegneten in % (Schwellen 20 / 56 / 61 / 92, Faktoren 2 / 2 / 3 / 4, auf 25 abgerundet - siehe die Abdeckungstabelle in 4. Beliebtheit); Kirche 30, Kathedrale 45 statt 25, 50 (rebalancer init.lua Zeilen 1040-1130)"
+   ]
+  ]
  }
 }

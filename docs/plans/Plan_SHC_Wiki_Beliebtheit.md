@@ -180,6 +180,14 @@ an innkeeper counts up and drops one flagon at aleRate 36 (UpdateInn lines 130-1
 one ale = 160 flagons (UpdateInnkeeper @ 00540ec0 line 130), Liga flagons_per_beer 120. Computed: one ale lasts 5760 ticks = 7.2
 months (Liga 4320 = 5.4). Table by population: inns for 100 %, coverage with 1 inn, popularity base vs Liga.
 
+## P5 religion on the page (06.12.2026 23:04)
+
+Box "4. Religion: blessing, churches": every tick each blessable unit counts blessed (blessedAmount > 0, - 1) or unblessed
+(updateUnits @ 00579300 lines 80-95); blessed % = blessed x 100 / (blessed + unblessed) (computePopulationStatistics @ 0045af30
+lines 40-52, PlayerData 8760 / 8764 / 8768); a priest blesses for 8000 ticks (UpdatePriest @ 00566750 line 246), picks own people
+under 4000 within distance < 41 (selectNewBlessingTarget @ 005346d0 lines 24-40); weekly church / cathedral count
+(recomputeReligionBonuses @ 00458f70). Liga values written from liga_ai.json at build time.
+
 ## Measurement and risks
 
 Every number from code lines or a measured run (Wissensregister), never estimated; Liga values from liga_ai.json and the rebalancer,
