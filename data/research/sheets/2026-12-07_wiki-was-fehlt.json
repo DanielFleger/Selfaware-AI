@@ -1,0 +1,31 @@
+{
+  "out": "~/Documents/DD-Berichte/SAI/SAI_2026-12-07_wiki-was-fehlt.html",
+  "kennung": "SAI",
+  "bereich": "SamurAI",
+  "datum": "07.12.2026 19:02",
+  "titel": "SHC-Wiki: Was vom ganzen Spiel noch fehlt",
+  "aufgabe": "Daniel 07.12.2026 18:59 „Nice ist damit alles erledigt? Was fehlt denn noch? Jetzt mal wirklich von ALLEM ALLEM vom spiel. Ich meine schon das spiel“",
+  "speicher": "sai-wiki-was-fehlt-2026-12-07",
+  "ergebnis": "Erledigt ist, was du zuletzt beauftragt hast (Turm, Teil 4). Vom ganzen Spiel fehlt noch einiges: eine offene Frage von dir (Einheiten auf Gebäuden und Zinnen) und mehrere Spielbereiche ohne eigenen Abschnitt – Handel, Feuer, KI-Gegner, Karte und Rohstoffe, Spielablauf (Start, Sieg, Kampagne), Krankheit. Die Lücken sind aus dem Inhaltsverzeichnis der Seite (123 Abschnitte) und Stichproben abgeleitet; nicht jede Seite ist gelesen.",
+  "projekt": "Selfaware-AI (Wissensseite SHC)",
+  "sitzung": "SAI",
+  "personen": "dfl",
+  "auftragsdatei": "Seite: Selfaware-AI/docs/research/Worker_Knowledge.html · Pläne: Selfaware-AI/docs/plans/Plan_SHC_Wiki_Einheiten.md, Plan_SHC_Wiki_Beliebtheit.md, Plan_SHC_Wiki_Gebaeude_Navigation.md",
+  "schlagwort": "wiki",
+  "frage": {"text": "Womit soll ich weitermachen?",
+            "rat": "Vorschlag: zuerst deine offene Frage vom 06.12. (wie viele Einheiten auf ein Gebäude passen, können sie auf Zinnen stehen), danach Handel und Feuer – beides gehört zum Alltag jeder Partie."},
+  "punkte": [
+    {"titel": "Was die Seite schon hat",
+     "hint": "Inhaltsverzeichnis der Seite, gezählt 07.12.2026 aus dem Blatt-Zwischenstand (123 Abschnitte)",
+     "html": "<ul><li>Teil 0: wo das Spiel seine Grafiken hält.</li><li>Teil 1: gemeinsame Formeln aller Arbeiter.</li><li>Teil 2: 82 Abschnitte zu Gebäuden – Wirtschaft, Nahrung, Waffen, Religion, Angstfaktor, Burg, Mauern, Türme, Tore, Fallen, Gilden, Ruinen.</li><li>Teil 3: 25 Abschnitte zu Einheiten – Geschossschaden, Lauftempo, Schaden ohne Einheit, alle Einheitengruppen mit Werten und Animationen, Spieldateien und Liga-Werte.</li><li>Teil 4: Beliebtheit in 7 Kästen.</li><li>Teil 5 bis 7: beantwortete offene Fragen, ganze Arbeiter-Berichte, Formeln als Code.</li></ul>",
+     "rat": "Nichts zu tun."},
+    {"titel": "Offen aus deinen Aufträgen",
+     "hint": "Plan_SHC_Wiki_Einheiten.md Zeilen 13 und 52; heutige Berichte",
+     "html": "<ul><li><b>Deine Frage vom 06.12. 17:48:</b> „wie viele einheiten default auf ein gebäude kommen können … können einheiten auf zinnen stehen?“ – im Plan als Stufe F, noch nicht gemacht.</li><li>Teil 4: ob das Liga-Geschossfeld im Spiel je ungleich 0 ist (nur im laufenden Spiel messbar) und was der Liga-Modul-Code bei den KI-Hütten tut.</li><li>Turm: kein eigener Test für das Zusammensetzen; eine ungenaue Zeilenangabe.</li><li>Gleiche Einheitenbilder (4 Bauern aus einem Bild, Steinmetz und Steinbrucharbeiter) sind nicht als gemeinsames Bild gekennzeichnet.</li><li>Die Bilder der Seite liegen nur auf diesem PC (nicht in git).</li><li>Im Gebäude-Plan stehen vom 01.12. noch offene Punkte (Klickflächen der Menükarte, Namen der Reiter 5–9, Karten- und Schildrahmen) – ob sie inzwischen erledigt sind, habe ich heute nicht nachgesehen.</li></ul>",
+     "rat": "Die Frage vom 06.12. zuerst – sie ist von dir und steht am längsten offen."},
+    {"titel": "Was vom Spiel ganz fehlt (abgeleitet, nicht jede Seite gelesen)",
+     "hint": "Inhaltsverzeichnis + Wortsuche auf der Seite + Stichproben im Marktplatz- und Brunnen-Abschnitt, 07.12.2026",
+     "html": "<table><tr><th>Bereich</th><th>Was fehlt</th><th>Nutzen fürs Spielen</th></tr><tr><td>Handel</td><td>Kauf- und Verkaufspreise am Markt, Händler, Liga-Preise (Stichprobe: Marktplatz-Abschnitt ohne Preistabelle)</td><td>hoch – jede Partie</td></tr><tr><td>Feuer</td><td>wie Brände entstehen, sich ausbreiten, Schaden machen, gelöscht werden (Stichprobe: Brunnen-Abschnitt ohne Brandregeln)</td><td>hoch – Angriff und Abwehr</td></tr><tr><td>KI-Gegner</td><td>wie die Computer-Burgherren bauen, handeln, rekrutieren und angreifen (heute nur die Hütten-Prüfung)</td><td>hoch für SamurAI</td></tr><tr><td>Karte und Rohstoffe</td><td>Stein-, Eisen-, Pechvorkommen, fruchtbarer Boden und Oasen, Bäume nachwachsen (Teil 3 hat trees/growth als Spieldatei)</td><td>mittel</td></tr><tr><td>Spielablauf</td><td>Startwaren und Startgold je Modus, Sieg und Niederlage, Kampagne und Kreuzzugpfad (Teil 4 hat Startwert der Beliebtheit und Ereignisse)</td><td>mittel</td></tr><tr><td>Krankheit</td><td>wie Seuchen entstehen und sich ausbreiten (Teil 4 hat nur die Beliebtheitsstufen, Teil 2 die Apotheke)</td><td>niedrig bis mittel</td></tr><tr><td>Belagerung im Ganzen</td><td>Lebenspunkte von Mauern, Türmen, Toren und deren Reparatur gebündelt (Teile davon stehen verstreut in Gebäuden und Einheiten)</td><td>mittel</td></tr></table>",
+     "rat": "Reihenfolge nach Nutzen: Handel, Feuer, KI-Gegner, dann Karte, Spielablauf, Belagerung, Krankheit – jeder Bereich mit eigenem Plan, Code-Belegen, Liga-Werten und Prüfer wie Teil 4."}
+  ]
+}
