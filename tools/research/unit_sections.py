@@ -256,6 +256,40 @@ def points(liga_path, h):
                 power_base[name_.strip()] = int(val)
     # how a missile's damage is computed (stage D; processEntityDamageToUnit @ 00531920, read 06.12.2026)
     lr = json.load(io.open(liga_path, encoding="utf-8")).get("reduce_height_advantage")
+    # units on buildings and crenels (Daniel 06.12.2026 17:48 "wie viele einheiten default auf ein gebäude kommen können ... können
+    # einheiten auf zinnen stehen?", 07.12.2026 19:01 "Einheiten auf Zinnen"), read 07.12.2026
+    out.append({"titel": "3. Units: on buildings and crenels", "hint": "setMoveDelayForUnitsOnSameTiles @ 0052f260, moveToFreeTileNearby @ 0054c610, findFreeTileOnDefensiveStructure @ 0049d0e0", "rat": "", "html":
+        "<h3 id='units-places'>%s</h3><ul><li>%s</li><li>%s</li><li>%s</li><li>%s</li></ul>" % (
+            ui("Units on buildings and crenels", "Einheiten auf Gebäuden und Zinnen"),
+            ui("No fixed number per building or per tile: all units on a tile hang in one list (UnitLayer + nextUnitOnTheSameTile, "
+               "setMoveDelayForUnitsOnSameTiles @ 0052f260 lines 28-63; the loops stop only at 2000). On a shared tile the faster "
+               "units wait (moveDelay = place in the list / 2 + 1, lines 64-89).",
+               "Keine feste Zahl je Gebäude oder je Feld: alle Einheiten eines Feldes hängen in einer Liste (UnitLayer + "
+               "nextUnitOnTheSameTile, setMoveDelayForUnitsOnSameTiles @ 0052f260 Zeilen 28-63; die Schleifen enden erst bei 2000). "
+               "Auf einem geteilten Feld warten die schnelleren Einheiten (moveDelay = Platz in der Liste / 2 + 1, Zeilen 64-89)."),
+            ui("Soldiers spread out by themselves: a soldier that does not stand alone on its tile looks for a free tile - on a "
+               "wall, tower or gatehouse (tile bit 0x100) with findFreeTileOnDefensiveStructure, elsewhere with "
+               "findPathableTileWithoutUnitWithBuildingAtXY - and walks there (moveToFreeTileNearby @ 0054c610 lines 12-34; called "
+               "by the soldiers' update functions).",
+               "Soldaten verteilen sich selbst: ein Soldat, der nicht allein auf seinem Feld steht, sucht ein freies Feld - auf "
+               "Mauer, Turm oder Torhaus (Feld-Bit 0x100) mit findFreeTileOnDefensiveStructure, sonst mit "
+               "findPathableTileWithoutUnitWithBuildingAtXY - und geht dorthin (moveToFreeTileNearby @ 0054c610 Zeilen 12-34; "
+               "aufgerufen von den Update-Funktionen der Soldaten)."),
+            ui("On defensive structures the search runs breadth-first over all connected wall, tower and gatehouse tiles (bits "
+               "0x10000100) and takes the nearest tile without a unit (findFreeTileOnDefensiveStructure @ 0049d0e0 lines 38-67). So "
+               "a tower holds one unit per free walkable tile; more units move on to connected walls and towers; only when nothing is "
+               "free they stay stacked - without a limit.",
+               "Auf Wehrbauten läuft die Suche in die Breite über alle verbundenen Mauer-, Turm- und Torhausfelder (Bits 0x10000100) "
+               "und nimmt das nächste Feld ohne Einheit (findFreeTileOnDefensiveStructure @ 0049d0e0 Zeilen 38-67). Ein Turm fasst "
+               "also eine Einheit je freiem begehbarem Feld; weitere ziehen auf verbundene Mauern und Türme weiter; erst wenn nichts "
+               "mehr frei ist, bleiben sie gestapelt stehen - ohne Grenze."),
+            ui("Crenels: units can stand on the crenel tiles without a merlon; a merlon tile (bit 0x400000, the checkerboard) gets "
+               "no path connection, so no unit walks on it - see the building 'Crenulated Wall' in part 2. How many walkable tiles "
+               "each tower, gatehouse and keep has on top: not counted yet.",
+               "Zinnen: Einheiten können auf den Zinnenfeldern ohne Klotz stehen; ein Klotzfeld (Bit 0x400000, das Schachbrett) "
+               "bekommt keine Wegverbindung, also läuft keine Einheit darauf - siehe das Gebäude „Zinnenwall“ in Teil 2. Wie viele "
+               "begehbare Felder jeder Turm, jedes Torhaus und der Bergfried oben hat: noch nicht gezählt.")),
+        })
     out.append({"titel": "3. Units: how missile damage works", "hint": "processEntityDamageToUnit @ 00531920", "rat": "", "html":
         "<h3 id='units-missiles'>%s</h3><ul><li>%s</li><li>%s</li><li>%s</li><li>%s</li><li>%s</li></ul>%s" % (
             ui("How missile damage works", "Wie Geschossschaden entsteht"),
