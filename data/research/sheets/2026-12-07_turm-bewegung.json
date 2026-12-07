@@ -1,0 +1,36 @@
+{
+  "out": "~/Documents/DD-Berichte/SAI/SAI_2026-12-07_turm-bewegung.html",
+  "kennung": "SAI",
+  "bereich": "SamurAI",
+  "datum": "07.12.2026 18:59",
+  "titel": "SHC-Wiki: Belagerungsturm wie im Spiel – Fahren, Stehen, Andocken",
+  "aufgabe": "Daniel 07.12.2026 18:45 „Ja, Turm-Bewegung“ (Antwort auf „Soll ich danach die Turm-Schichten zu einem echten Bewegungsbild zusammensetzen?“); 18:49 „Ja, öffnen“; 18:50 „Aich sehe nur ANimation (0) und sehe keine andockanimation und das sieht schräg aus und ist das so richtig?“; 18:52 „Ja, so machen“",
+  "speicher": "sai-wiki-turm-bewegung-2026-12-07",
+  "ergebnis": "Der Belagerungsturm steht so auf der Seite, wie das Spiel ihn zeichnet: drei Schichten in Reihenfolge und Versatz des Codes. Fahren läuft im Abspieler (8 Rad-Bilder, eines je Bewegungsschritt), Stehen in 8 Richtungen, Andocken als Vorher/Nachher – eine Andock-Animation hat das Spiel nicht. Der Zähler zeigt „Animationen (3)“, die Rohschichten sind eingeklappt. Prüfer: 0 rot, 4 gelb, 4 grau – behoben bzw. benannt.",
+  "projekt": "Selfaware-AI (Wissensseite SHC)",
+  "sitzung": "SAI",
+  "personen": "dfl",
+  "auftragsdatei": "Seite: Selfaware-AI/docs/research/Worker_Knowledge.html (Belagerungsturm) · Plan: Selfaware-AI/docs/plans/Plan_SHC_Wiki_Einheiten.md (letzte zwei Einträge) · Prüfer: Dokumente/DD-Berichte/SAI/pruefer_2026-12-07_turm_zusammengesetzt.md · Commits 1d4995cf, 6356eecf, e59becfc, 6cecab81",
+  "schlagwort": "wiki",
+  "frage": null,
+  "punkte": [
+    {
+      "titel": "So zeichnet das Spiel den Turm",
+      "hint": "renderMap @ 004e8cf0 Zeilen 1015-1060; UpdateSiegeTower @ 00544750; updateUnits @ 00579300 Zeilen 551-555, 583-587, 698-713, 754-761",
+      "html": "<ul><li>Drei Schichten übereinander: Turm, Rad-Gestell (0x47 tiefer), Rampe; bei den Richtungen 0, 6, 7 liegt die Rampe hinten, sonst vorn.</li><li>Fahren: nur die Rad-Schicht wechselt, ein Bild je Bewegungsschritt; ein Schritt dauert Tempo 3 (units.json) + 1 + 1 = 5 Takte auf ebenem Boden ohne Gruppentempo und Gedränge – aus dem Code gelesen, nicht im Spiel gemessen.</li><li>Im Fenster angesehen (18:49): der Abspieler lief in 2,5 Sekunden alle 8 Rad-Bilder durch (149 gezeichnete Bilder).</li><li>Nicht im Bild: die kleine Fahne außerhalb der Kampagne; Schatten zeigt das Werkzeug deckend.</li></ul>",
+      "rat": "Ansehen: Belagerungsturm → „Animationen (3)“ → „So zeichnet das Spiel den Turm“; oben auf der Seite die Richtung wählen."
+    },
+    {
+      "titel": "Deine Fragen von 18:50",
+      "hint": "UpdateSiegeTower Zeilen 441-486, 609-637",
+      "html": "<ul><li>„Animation (0)“: mein Fehler – der Zähler zählte nur Streifen der Einheitentabelle; jetzt „Animationen (3)“.</li><li>Andock-Animation: gibt es im Spiel nicht – vor dem Andocken steht die Rampe hoch (Zeilen 441-475), dann wechselt das Spiel in einem Schritt (Zeile 486) auf die abgelegte Rampe (609-637); keine Zwischenbilder in der Datei. Jetzt als Vorher/Nachher-Paar je Richtung.</li><li>„Schräg“: das waren die Rohschichten der Datei (durchsichtige Stellen sahen weiß aus) – jetzt eingeklappt auf grauem Grund.</li></ul>",
+      "rat": "Nichts zu entscheiden."
+    },
+    {
+      "titel": "Prüfer",
+      "hint": "pruefer_2026-12-07_turm_zusammengesetzt.md; Behebung 6cecab81",
+      "html": "<p>0 rot, 4 gelb, 4 grau. Gehalten: Schichten-Tabelle in allen 8 Richtungen, Zeichenreihenfolge, Versatz und Höhe, 5 Takte, Markup des Abspielers, neu erzeugte Bilder byte-gleich. Behoben: Stehen und Andocken zeigen im Spiel das Rad-Bild des letzten Fahrschritts (jetzt in der Überschrift: „hier Bild 0“), Fahne genannt, „5 Takte nur ohne Gruppentempo und Gedränge“, Vorhanden-Prüfung über alle zusammengesetzten Bilder. Erledigt: Abspieler im Browser gesehen.</p><p><b>Offen:</b> kein eigener Test für das Zusammensetzen (geprüft per Auge und Neubau des Prüfers); die Zeilenangabe „Stehen 56-91“ in der Turm-Notiz – der eigentliche Steh-Zustand steht in den Zeilen 99-135, das Ergebnis ist dasselbe.</p>",
+      "rat": "Die beiden offenen Punkte sind klein; ich nehme sie beim nächsten Anfassen des Turms mit."
+    }
+  ]
+}
