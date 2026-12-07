@@ -10,7 +10,7 @@
   sonderdamage etc., kann feuer machen, kann Burggraben ausheben/nicht, ist unsichtbar bis radius (x) (assassine) etc. und wie es
   funktioniert- z.B. auch bei reichweiten einheinte ab wann es hittet auch bei nahkampf, und wie es durch erhöhtes terrain oder höhe
   auf mauern etc. reagiert seine reichweiter erweitert etc. . Eine formel für laufgeschwindikeit related zum untergrund z.:B schlamm etc."
-- Earlier, still open: 17:48 "wie viele einheiten default auf ein gebäude kommen können ... können einheiten auf zinnen stehen?"
+- Earlier (DONE 06.12.2026 as stage F - order_rows in worker_knowledge_sheet.py; this line was stale until 07.12.2026 19:0x): 17:48 "wie viele einheiten default auf ein gebäude kommen können ... können einheiten auf zinnen stehen?"
   (excluded at 17:52, belongs to units now).
 - Standing rule 18:46: "es geht nicht darum was ich bestätigt habe sonder was richtig ist aus dem code" - the code decides.
 
@@ -214,3 +214,4 @@ Risks: shared walk/death tables (one source for many units); units with several 
   said in the heading; "5 ticks" only without group speed or crowding; existence check covers all composed files. Open: no unit
   test for compose() (checked by eye and by the checker's byte-equal rebuild); TOWER_NOTE line refs for standing (99-135 is the
   standing state, 56-91 a one-tick transition) not changed.
+- 07.12.2026 19:0x (Daniel "Einheiten auf Zinnen", "Ja, Felder zählen"): a new units block first claimed "no fixed number per building" and "towers spill onto walls" - both contradict the checked stage F rows (mouse order limit 5-121 places, isTowerTileOvercrowdedByCurrentPlayer; tower / keep tiles spread only within the building, <= 25 steps). Found by reading order_rows before counting; block rewritten as a summary that points to the rows. My error: took the plan's 'still open' without searching the code for the question.
