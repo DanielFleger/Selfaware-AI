@@ -849,9 +849,15 @@ def points(liga_path, h):
                             "".join("<figure style='max-width:100%%'><img src='unit_frames/ut_s_tower/tower_%s.png' alt=''>"
                                     "<figcaption>%s</figcaption></figure>" % (k, ui(e, d)) for k, e, d in [
                                         ("game_stand", "Standing, 8 directions", "Stehen, 8 Richtungen"),
-                                        ("game_docked", "Docked at the wall, 8 directions (the lowered ramp 0x33 higher)",
-                                         "An der Mauer, 8 Richtungen (die abgelegte Rampe 0x33 höher)")]))
-                        gal = comp + "<h4>%s</h4><div class='dirs bld'>%s</div>" % (ui(
+                                        ("game_dock", "Docking, 8 directions: top row before (ramp raised, UpdateSiegeTower "
+                                         "lines 441-475), bottom row docked (ramp lowered 0x33 higher, lines 609-637) - the game "
+                                         "switches in one step (line 486), the file has no pictures in between",
+                                         "Andocken, 8 Richtungen: obere Reihe vorher (Rampe hochgeklappt, UpdateSiegeTower "
+                                         "Zeilen 441-475), untere Reihe angedockt (Rampe abgelegt, 0x33 höher, Zeilen 609-637) - "
+                                         "das Spiel wechselt in einem Schritt (Zeile 486), die Datei hat keine Bilder dazwischen")]))
+                        # the raw layers fold away on a grey ground, so see-through parts show (Daniel 18:52 "Ja, so machen")
+                        gal = comp + "<details class='rawlayers'><summary>%s</summary><h4>%s</h4><div class='dirs bld'>%s</div></details>" % (ui(
+                            "The raw layers of the picture file (grey = see-through)", "Die Rohschichten der Bilddatei (grau = durchsichtig)"), ui(
                             "In the game's colours: palette 0 of the picture file - the tower carries no player colour (its colour "
                             "owner is 0 from spawn on and set back to 0 on every tick). The owner's colour is on its small flag only, "
                             "drawn outside the campaign mode GM_SOLITARY while the tower is not dying (renderUnits @ 004e7810 lines "
@@ -860,7 +866,7 @@ def points(liga_path, h):
                             "ist ab dem Entstehen 0 und wird in jedem Takt wieder auf 0 gesetzt). Die Farbe des Besitzers steht nur auf "
                             "seiner kleinen Fahne, gezeichnet außerhalb des Kampagnen-Modus GM_SOLITARY, solange der Turm nicht stirbt "
                             "(renderUnits @ 004e7810 Zeilen 255-259). Die Schichten einzeln, wie die Datei sie hält."),
-                            "".join("<figure style='max-width:100%%'><img src='unit_frames/ut_s_tower/tower_%s.png' alt=''>"
+                            "".join("<figure style='max-width:100%%'><img src='unit_frames/ut_s_tower/tower_%s.png' alt='' style='background:#9a9a9a'>"
                                     "<figcaption>%s</figcaption></figure>" % (k, ui(e, d)) for k, e, d in figs))
                     else:
                         gal = "<p class='src'>%s</p>" % ui(

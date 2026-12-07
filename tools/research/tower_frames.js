@@ -48,7 +48,9 @@ const layersDocked = (f) => (BACK(f) ? [[(f >> 1) + 0x51, RAMP_UP], [f + 1, 0], 
 const COMPOSED = {
   game_stand: range(8).map((f) => [layersStand(f, 0)]),
   game_move: range(8).map((f) => range(8).map((k) => layersStand(f, k))),
-  game_docked: range(8).map((f) => [layersDocked(f)]),
+  // docking (Daniel 07.12.2026 18:52 "Ja, so machen"): row 1 before (US_STAND_UPUnk, raised ramp, UpdateSiegeTower lines
+  // 441-475), row 2 docked (lines 609-637); the game switches in one step at line 486, the file has no pictures in between
+  game_dock: [range(8).map((f) => layersStand(f, 0)), range(8).map((f) => layersDocked(f))],
 };
 function compose(layers) {
   const up = -RAMP_UP; // room above for the raised layer
