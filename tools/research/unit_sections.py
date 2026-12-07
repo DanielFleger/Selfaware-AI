@@ -827,7 +827,7 @@ def points(liga_path, h):
                              "die anderen zuletzt; nach Augenschein: die abgelegte Rampe"),
                             ("destroyed", "Destroyed: 0x55", "Zerstört: 0x55")]
                     game_move = os.path.join(tower_dir, "tower_game_move.png")
-                    if all(os.path.exists(os.path.join(tower_dir, "tower_%s.png" % k)) for k, _e, _d in figs) and os.path.exists(game_move):
+                    if all(os.path.exists(os.path.join(tower_dir, "tower_%s.png" % k)) for k in [f[0] for f in figs] + ["game_move", "game_stand", "game_dock"]):
                         # the layers put together as renderMap draws them (Daniel 07.12.2026 18:45 "Ja, Turm-Bewegung"); the
                         # player steps the 8 wheel pictures of the chosen direction
                         mw, mh = struct.unpack(">II", open(game_move, "rb").read()[16:24])
@@ -837,15 +837,19 @@ def points(liga_path, h):
                                   "unit_frames/ut_s_tower/tower_game_move.png&quot;)' data-cw='%d' data-ch='%d' data-facings='8' "
                                   "data-seqs='[[0,1,2,3,4,5,6,7]]' data-tps='%d' data-exp='u58/game_move'></div><figcaption>%s"
                                   "</figcaption></figure>" % (cw, ch, cw, ch, tower_tps, ui(
-                                      "Moving: 8 wheel pictures, one per move step = %d ticks on plain ground (direction: the "
-                                      "choice at the top of the page)" % tower_tps,
-                                      "Fahren: 8 Rad-Bilder, eines je Bewegungsschritt = %d Takte auf ebenem Boden (Richtung: "
-                                      "die Auswahl oben auf der Seite)" % tower_tps)))
+                                      "Moving: 8 wheel pictures, one per move step = %d ticks on plain ground without group speed "
+                                      "or crowding (direction: the choice at the top of the page)" % tower_tps,
+                                      "Fahren: 8 Rad-Bilder, eines je Bewegungsschritt = %d Takte auf ebenem Boden ohne Gruppentempo "
+                                      "und Gedränge (Richtung: die Auswahl oben auf der Seite)" % tower_tps)))
                         comp = "<h4>%s</h4><div class='dirs bld'>%s%s</div>" % (ui(
                             "As the game draws the tower: the three layers put together in the code's order and offsets "
-                            "(renderMap @ 004e8cf0 lines 1015-1060; UpdateSiegeTower @ 00544750, updateUnits @ 00579300)",
+                            "(renderMap @ 004e8cf0 lines 1015-1060; UpdateSiegeTower @ 00544750, updateUnits @ 00579300); standing and "
+                            "docked show the wheel picture of the last move step - here picture 0; without the small flag "
+                            "(outside GM_SOLITARY, see above)",
                             "So zeichnet das Spiel den Turm: die drei Schichten in Reihenfolge und Versatz des Codes übereinander "
-                            "(renderMap @ 004e8cf0 Zeilen 1015-1060; UpdateSiegeTower @ 00544750, updateUnits @ 00579300)"), player,
+                            "(renderMap @ 004e8cf0 Zeilen 1015-1060; UpdateSiegeTower @ 00544750, updateUnits @ 00579300); Stehen und "
+                            "Andocken zeigen das Rad-Bild des letzten Fahrschritts - hier Bild 0; ohne die kleine Fahne "
+                            "(außerhalb GM_SOLITARY, siehe oben)"), player,
                             "".join("<figure style='max-width:100%%'><img src='unit_frames/ut_s_tower/tower_%s.png' alt=''>"
                                     "<figcaption>%s</figcaption></figure>" % (k, ui(e, d)) for k, e, d in [
                                         ("game_stand", "Standing, 8 directions", "Stehen, 8 Richtungen"),

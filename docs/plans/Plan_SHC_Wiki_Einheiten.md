@@ -205,3 +205,12 @@ Risks: shared walk/death tables (one source for many units); units with several 
   with a player (tower_game_move.png 8 x 8 cells 145 x 201, data-tps 5 - same markup as the other units' players) and the
   composed standing and docked strips; the layer gallery stays below. Eye: composed stand and docked look like the game's tower
   (wheels under it, ramp in front for facings 1-5, behind for 0, 6, 7). Browser: the pane was closed, reopening needs Daniel's OK.
+- Daniel 18:50 "Animation (0)", no docking animation, "sieht schräg aus": counter now counts the tower gallery (3, 6356eecf);
+  docking has no animation in the code (US_STAND_UPUnk lines 441-475 raised ramp, line 486 switches, 609-637 lowered, no pictures
+  in between) - shown as a before/after pair; raw layers folded on grey (Daniel 18:52 "Ja, so machen", e59becfc). Browser 18:49:
+  the player stepped through 8 positions in 2.5 s (149 rAF frames). Checker (pruefer_2026-12-07_turm_zusammengesetzt.md): 0 red,
+  4 yellow, 4 grey - layer table, drawing rule, 5 ticks and markup hold. Fixed: standing / docked keep the wheel picture of the
+  last move step (modes 99 / 0x13 also there, field231 never reset on stopping) - captions say "here picture 0"; flag left out -
+  said in the heading; "5 ticks" only without group speed or crowding; existence check covers all composed files. Open: no unit
+  test for compose() (checked by eye and by the checker's byte-equal rebuild); TOWER_NOTE line refs for standing (99-135 is the
+  standing state, 56-91 a one-tick transition) not changed.
