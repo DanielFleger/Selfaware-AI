@@ -1,0 +1,81 @@
+{
+  "out": "~/Documents/DD-Berichte/SAI/SAI_2026-12-07_teil4-beliebtheit-abschluss.html",
+  "kennung": "SAI",
+  "bereich": "SamurAI",
+  "datum": "07.12.2026 18:42",
+  "titel": "SHC-Wiki Teil 4: Beliebtheit und alles Verstellbare – Abschlussbericht",
+  "aufgabe": "Daniel 06.12.2026 20:34 „Hast du auch schon alles verstellbare? ALso alles Steuern, alles Nahrung Komplette alles was positiven oder negative Beliebtheit gibt? Das brauchen wir auch für das Spiel. Wir brauchen auch alle regeln dahinter wie schnell fällt etwas in welchen intervallen wie wir es berechnet wie schnell wie viel es fällt/steigt etc.“; 20:35 „ja plannen und natürlich auch noch alles offene bei einheitne machen danke“; 21:40 „Ja, Teil 4 beginnen“; 22:51 „Ja, weiter“; 23:51 „Ja, an den Schalter“; 07.12.2026 18:10 „Ja, Teil 4 weiter“",
+  "speicher": "sai-wiki-teil4-abschluss-2026-12-07",
+  "ergebnis": "Teil 4 steht auf der Seite: 7 Kästen (Beliebtheit, Steuern, Nahrung, Bier, Religion, Angstfaktor, Rechner), jede Regel mit Codestelle, Grundspiel und Team-Liga nebeneinander; die Liga-Spalten folgen dem Balance-Schalter. Heute kamen die 8 offenen Punkte des Prüfers dazu: Startwert, was die Beliebtheit sonst steuert (Kinder, Maibaum, KI-Hütten), die volle Bauern-Uhr, der Liga-Fehler bei den Steuer-Vorteilen, die Bevölkerungszahl, die geprüften Angstfaktor-Spalten und die kürzeren Liga-Pausen. Zwei Prüfer-Runden: 06.12. (3 rot, 8 gelb, 5 grau) und 07.12. (5 rot, 3 gelb, 6 grau) – jeden Fund selbst im Code nachgelesen und behoben; einen Schluss des Prüfers habe ich dabei selbst berichtigt.",
+  "projekt": "Selfaware-AI (Wissensseite SHC)",
+  "sitzung": "SAI",
+  "personen": "dfl",
+  "auftragsdatei": "Seite: Selfaware-AI/docs/research/Worker_Knowledge.html (Teil 4) · Plan: Selfaware-AI/docs/plans/Plan_SHC_Wiki_Beliebtheit.md · Prüfer: Dokumente/DD-Berichte/SAI/pruefer_2026-12-06_teil4_beliebtheit.md und pruefer_2026-12-07_teil4_offene_punkte.md · Commits fcc54495, f0962c4f, ca255467, 5a0e99ee, 5643b25d, 45652c2f, 0d948825, 42c0696e, 5ce73113, a6df41b1, c66a82de",
+  "schlagwort": "wiki",
+  "frage": {
+    "text": "Soll ich als Nächstes die Turm-Schichten zusammensetzen, so wie das Spiel sie zeichnet (ein echtes Bewegungsbild des Belagerungsturms)?",
+    "rat": "Vorschlag: ja – Reihenfolge und Versatz der Schichten stehen schon in der Notiz des Turms; danach sieht man den Turm wie im Spiel statt in Einzelteilen."
+  },
+  "punkte": [
+    {
+      "titel": "4. Beliebtheit: wie das Spiel rechnet",
+      "hint": "Kasten „4. Beliebtheit“; updatePopularity @ 0045b830, processSingleTimeTick @ 0045ca20; Commits fcc54495, a6df41b1",
+      "html": "<ul><li>Einmal je Spielwoche (200 Takte; 4 Wochen = ein Monat, 12 Monate = ein Jahr) zählt das Spiel die Summe aller Teile dazu – es gibt keinen Zielwert, dem die Anzeige folgt.</li><li>Gespeichert in Hundertsteln von 0 bis 10000 (= 0 bis 100 angezeigt); der Bericht im Spiel zeigt jeden Teil je Monat als (Wochenwert × 4) / 100.</li><li>Unter 4 Leuten und unter 5000 springt sie sofort auf 7500; in dieser Woche zählt kein Teil.</li><li>Teile je Woche im Grundspiel: Nahrung −200 bis +200 und Arten +25 / +50 / +75, Überfüllung bis −250, Steuer +175 bis −600, Jahrmarkt +400, Religion bis +200 und Kirche +25 / Kathedrale +50, Bier bis +200, Angstfaktor Stufe × 25, dazu die Szenario-Ereignisse.</li><li>Neu: der Startwert – im Gefecht der Lobby-Wert (neu geöffnete Lobby 100, Schieber 0–100; nach einem Spiel bleibt der letzte Wert) × 100 Hundertstel, auf Karten deren eigener Startwert.</li><li>Bauern kommen und gehen jeden Takt nach einer Uhr von 0 bis 4000 (Start 2000, Schritt nach Beliebtheit / 5). Neu: ist die Wohngrenze voll, bleibt die Uhr auf 4000, und nach einem Absturz unter 50 % geht der erste Bauer doppelt so spät.</li></ul>",
+      "rat": "Ansehen: Seite → „4. Beliebtheit“; oben rechts Balance auf Team-Liga stellen – die Liga-Spalten springen um."
+    },
+    {
+      "titel": "4. Steuern",
+      "hint": "Kasten „4. Steuern“; updateTaxing, calculateTaxIncomeForPlayer @ 00459080, calculateTaxBribeExpenseForPlayer @ 00459140; Commits f0962c4f, 42c0696e, a6df41b1",
+      "html": "<ul><li>12 Stufen von Spende bis Steuer. Grundspiel: Steuer je Woche ((Stufe − 1) × Bevölkerung) / 2, Spende ((5 − Stufe) × Bevölkerung) / 2, beim Monatswechsel durch 10; Beliebtheit +175 bis −600 je Woche.</li><li>Team-Liga: eigene Gold-Tabelle aus liga_ai.json, neutrale Stufe 2, jedes Liga-Spiel beginnt auf Stufe 2.</li><li>Neu: die Bevölkerung, nach der Steuer und Spende rechnen, sind Bauern und Arbeiter – ohne Armee, Kinder, Mütter, Tiere, Jongleure, Feuerschlucker, Geister, Betrunkene, Burgherr, Burgfräulein und Barde.</li><li>Neu: die Steuer-Vorteile (KI × 1,5 / × 2,5, Mensch × 1,5 / × 1,2 je nach Vorteil-Stufe im Gefecht) prüfen in der Liga statt des Spielmodus eine Adresse der Extreme-exe; in der Liga-exe ist das ein Feld eines Geschosses (Eintrag 82 der fliegenden Objekte). Die Faktoren greifen in der Liga also nur, solange dort ein Geschoss steckt – das ist erst bei rund 58 gleichzeitigen Geschossen oder Effekten so; wie oft: nicht gemessen. Bei ausgeglichener Vorteil-Stufe spielt es keine Rolle.</li></ul>",
+      "rat": "Ansehen: Kasten „4. Steuern“, letzter Absatz zur Team-Liga."
+    },
+    {
+      "titel": "4. Nahrung",
+      "hint": "Kasten „4. Nahrung“; processFoodConsumption; Commit ca255467",
+      "html": "<ul><li>Jeden Takt läuft eine Nahrungsuhr um Bevölkerung × 3 vor (ein KI-Spieler außerhalb der Kampagne × 1,8), je nach Rationen × 0 / ½ / 1 / 1½ / 2; über 15000 wird eine Einheit Nahrung gegessen.</li><li>Beliebtheit je Woche: kein Essen im Lager −200; Rationen keine −200, halbe −100, volle 0, extra +100, doppelte +200; 2 / 3 / 4 Arten +25 / +50 / +75 (nicht bei keinen Rationen).</li><li>Team-Liga: Rationen −250 / −125 / +125 / +250, Arten +25 / +75 / +125.</li></ul>",
+      "rat": "Ansehen: Kasten „4. Nahrung“."
+    },
+    {
+      "titel": "4. Bier",
+      "hint": "Kasten „4. Bier“; computeAleCoverage @ 00458e20, UpdateInn, UpdateInnkeeper; Commit 5a0e99ee",
+      "html": "<ul><li>Abdeckung = arbeitende Schenken × 3000 / Bevölkerung, höchstens 100 % – eine Schenke deckt 30 Leute.</li><li>Beliebtheit je Woche: unter 25 % 0, dann +50 / +100 / +150, bei 100 % +200.</li><li>Ein Bier füllt 160 Krüge (Team-Liga 120); in der Liga wächst die Beliebtheit stückweise mit der Abdeckung und wird auf ein Vielfaches von 25 abgerundet (Schwellen 20 / 40 / 80 / 100 %, bei 100 % +200).</li></ul>",
+      "rat": "Ansehen: Kasten „4. Bier“ und Tabelle B im Kasten „4. Beliebtheit“."
+    },
+    {
+      "titel": "4. Religion",
+      "hint": "Kasten „4. Religion“; UpdatePriest, selectNewBlessingTarget @ 005346d0, computePopulationStatistics; Commit 5643b25d",
+      "html": "<ul><li>Ein Segen hält 8000 Takte; der Priester segnet neu, wer unter 4000 liegt (Wahl nach Vorzug = (4000 − Segen) / 64 − Abstand / 2).</li><li>Beliebtheit je Woche nach dem gesegneten Anteil: unter 25 % 0, dann +50 / +100 / +150, ab 95 % +200; Kirche +25, Kathedrale +50.</li><li>Team-Liga: stückweise mit dem Anteil, auf ein Vielfaches von 25 abgerundet (Schwellen 20 / 56 / 61 / 92 %, ab 92 % +250), Kirche +30, Kathedrale +45.</li></ul>",
+      "rat": "Ansehen: Kasten „4. Religion“."
+    },
+    {
+      "titel": "4. Angstfaktor",
+      "hint": "Kasten „4. Angstfaktor“; fear_factor.json; heute erneut im Code geprüft; Commits 45652c2f, a6df41b1",
+      "html": "<ul><li>Stufe = (gute − böse Dinge) / (Bevölkerung / 16 abgerundet + 1), von −5 bis +5.</li><li>Je Stufe: Beliebtheit Stufe × 25 je Woche, Arbeit 150 % (−5) bis 50 % (+5), Kampf 75 % bis 125 %.</li><li>Team-Liga: Beliebtheit −175 bis +175, Arbeit 180 % bis 60 %, Kampf 80 % bis 140 %, Teiler aufgerundet.</li><li>Neu: die Spalten Arbeit, Kampf und Teiler sind im Code bestätigt (der Kommentar im Export sagt beim Teiler fälschlich „aufgerundet“); in der Liga werden Pausen kürzer (resting_factor 2: der Pausenzähler steigt um 2 statt 1; um wie viel kürzer: nicht gemessen) – das stand vorher nicht auf der Seite.</li></ul>",
+      "rat": "Ansehen: Kasten „4. Angstfaktor“, die beiden Anmerkungen unter der Tabelle."
+    },
+    {
+      "titel": "4. Die Summe: Rechner",
+      "hint": "Kasten „4. Die Summe: Rechner“; Commits 0d948825, 5ce73113",
+      "html": "<ul><li>Werte eines Spielers einstellen (Steuer, Rationen, Arten, Bier, Religion, Angstfaktor, Überfüllung, Jahrmarkt) – der Rechner zeigt die Wochensumme, die Monatsanzeige, die Wochen bis 100 oder 0 und den Schritt der Bauern-Uhr.</li><li>Grundspiel oder Team-Liga; er folgt dem Balance-Schalter der Seite.</li><li>Aus den Regeln gerechnet, nicht in einem laufenden Spiel gemessen.</li></ul>",
+      "rat": "Ansehen: Kasten „4. Die Summe: Rechner“, z. B. Steuer und Rationen verstellen."
+    },
+    {
+      "titel": "Neu: Was die Beliebtheit sonst noch steuert",
+      "hint": "Neue Tabelle im Kasten „4. Beliebtheit“; spawnMotherOrChild @ 00458280, UpdateChild @ 005477c0, UpdateGoodBuildingMaypole @ 00418740, shouldNotBeBuildingHovel @ 004cb5b0; Commit a6df41b1",
+      "html": "<ul><li>Kinder: das Spiel prüft einmal je Spielwoche; jedes Haus mit Mutter bekommt alle 1–3 Wochen ein Kind, solange die Beliebtheit mindestens 50 ist und das Haus Platz hat; höchstens 75 Mütter und Kinder; außerhalb des Einzelspieler-Gefechts nur, solange das Feld sumOfTotalEnemyUnitsCount 0 ist. Unter 50 % gehen Kinder nach Hause. Mütter kommen ohne Bedingung.</li><li>Maibaum: tanzt ab 50 % plus einem festen Zufallswert je Maibaum – nur Bild und Ton; seine Wirkung ist das +1 im Angstfaktor.</li><li>KI: über einer Wohngrenze von 12 lässt die Prüfung neue Hütten nur zu, wenn die Häuser voll sind, im letzten Takt und im Schnitt der letzten 8 Tage weniger als 5 Bauern warten und die Beliebtheit mindestens 50 ist. Die Liga überspringt Schnitt und Beliebtheit: bei weniger als 8 Wartenden darf gebaut werden.</li><li>Bauern: nach der Uhr (siehe Punkt 1).</li></ul>",
+      "rat": "Ansehen: Kasten „4. Beliebtheit“, Tabelle „Was die Beliebtheit sonst noch steuert“."
+    },
+    {
+      "titel": "Prüfer",
+      "hint": "Berichte: Dokumente/DD-Berichte/SAI/pruefer_2026-12-06_teil4_beliebtheit.md (behoben in 42c0696e) und pruefer_2026-12-07_teil4_offene_punkte.md (behoben in c66a82de)",
+      "html": "<p><b>06.12.:</b> 3 rot, 8 gelb, 5 grau – u. a. der Arten-Bonus ohne Rationen im Rechner, die Wahl des Priesters, das Rücksetzen der Schenken-Zähler; behoben in 42c0696e. Seine offenen Punkte sind die 8 von heute.</p><p><b>07.12. (über die 8 Punkte):</b></p><table><tr><th>Fund</th><th>selbst nachgelesen</th><th>behoben</th></tr><tr><td>ROT: „ein Kind je Woche“</td><td>jedes Haus zählt 1–3 Wochen herunter (spawnMotherOrChild Z. 76–99) – mehrere Kinder je Woche möglich</td><td>Text</td></tr><tr><td>ROT: Bedingung fehlte</td><td>außerhalb des Einzelspieler-Gefechts nur bei sumOfTotalEnemyUnitsCount 0 (Z. 116, Feld 8924)</td><td>Text</td></tr><tr><td>ROT: „Zuwachswert“</td><td>Schnitt der wartenden Bauern über 8 Tage (computePopulationStatistics Z. 53–62)</td><td>Text</td></tr><tr><td>ROT: Liga-Hütten</td><td>Bytes von Hand gelesen: unter 8 Wartenden springt die Liga zu „bauen“, ohne Schnitt und Beliebtheit</td><td>Text</td></tr><tr><td>ROT: „Pause halb so lang“</td><td>Zähler läuft schon auf dem Weg, Überschuss wird gutgeschrieben, ein zweiter Zähler zählt weiter 1</td><td>jetzt „kürzer, wie viel: nicht gemessen“</td></tr><tr><td>GELB: Liga-Adresse „nicht gemessen“</td><td>Feld wird nur beim Abschuss geschrieben, beim Löschen genullt. <b>Hier weiche ich ab:</b> der Prüfer schloss „Platz 82 nur alle rund 2900 Objekte“ – der Such-Zeiger springt aber alle 10 Takte auf 25 zurück (updateEntities Z. 14–16), also ist Platz 82 bei rund 58 gleichzeitigen Objekten belegt</td><td>Text, Häufigkeit: nicht gemessen</td></tr><tr><td>GELB: Lobby „beginnt bei 100“</td><td>nach einem Spiel bleibt der letzte Wert (restoreSkirmishLobbySetup Z. 110)</td><td>Text</td></tr><tr><td>GELB: Liga-Speicher</td><td>Teiler und Kampf sind im Speicher nur Sprünge; Werte aus init.lua Z. 1344–1373</td><td>Text; dazu der Geschoss-Abschnitt („Wirkung nicht gelesen“ → Kampftabelle)</td></tr><tr><td>GRAU (6)</td><td>Zeilen 151–239, 4 Byte statt 2, Kind prüft nur bei neuer Tätigkeit, „sperrt nicht“ statt „baut immer“, Händler nicht geprüft, Zeit im Plan</td><td>alle</td></tr></table><p>Der Prüfer hat im Notizordner eine fremde Hilfsdatei (pe.py eines früheren Laufs) überschrieben – nicht im Repo, ohne Folgen.</p>",
+      "rat": "Nichts zu entscheiden – alle Funde sind behoben."
+    },
+    {
+      "titel": "Offen und nicht geprüft",
+      "hint": "Stand nach beiden Prüfer-Runden",
+      "html": "<ul><li>Ob das Liga-Geschossfeld (Steuer-Vorteile) im Spiel je ungleich 0 ist – nur in einem laufenden Liga-Spiel messbar; ein Spielstart geht nur mit deinem Ja.</li><li>Was der Liga-Modul-Code bei den KI-Hütten tut – er liegt außerhalb des Code-Exports.</li><li>Der Rechner ist aus den Regeln gerechnet, nicht gegen ein laufendes Spiel gemessen.</li><li>Die Bilder der Seite liegen nur auf diesem PC (docs/research/unit_frames ist von git ausgenommen).</li><li>Außerhalb von Teil 4 gefunden (Prüfer 06.12., GRAU 16): gleiche Einheitenbilder – etwa 4 Bauern aus einem Bild, Steinmetz und Steinbrucharbeiter aus einer Datei – sind nicht als „Bild der gemeinsamen Datei“ gekennzeichnet.</li></ul>",
+      "rat": "Empfehlung: das Geschossfeld nur mitlesen, wenn du ohnehin ein Liga-Spiel startest; der Rest braucht keinen eigenen Lauf."
+    }
+  ]
+}
