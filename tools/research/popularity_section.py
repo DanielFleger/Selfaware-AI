@@ -257,9 +257,15 @@ def points(liga_path, h):
            a["rule_lines"]["zero_increment"], a["clock"]["max"], a["clock"]["camp_limit"], a["rule_lines"]["arrive"],
            a["clock"]["leave_above"], a["rule_lines"]["leave"], a["clock"]["start"], a["clock"]["start"], a["clock"]["start"],
            a["large_town_above"], a["tables_source_de"]))
-    html = ("<p>%s</p><h3>%s</h3>%s<p class='note'>%s</p><h3>%s</h3>%s<h3>%s</h3><p class='note'>%s</p>%s<h3>%s</h3><p>%s</p>%s"
-            "<p class='note'>%s</p>%s") % (
-        intro, ui("All parts, base game and Team-Liga", "Alle Teile, Grundspiel und Team-Liga"), t_a,
+    # open points of the checker 06.12.2026, read 07.12.2026 (Daniel 18:10 "Ja, Teil 4 weiter"): start value, the full clock,
+    # what else reads the popularity
+    start = ui(r["start"]["en"], r["start"]["de"])
+    clock += " " + ui(a["full_clock"]["en"], a["full_clock"]["de"])
+    t_e = rtable([ui("What", "Was"), ui("Rule", "Regel"), ui("Code", "Codestelle")],
+                 [[ui(x["what_en"], x["what_de"]), ui(x["rule_en"], x["rule_de"]), ui(x["code_en"], x["code_de"])] for x in r["reads"]])
+    html = ("<p>%s</p><p>%s</p><h3>%s</h3>%s<p class='note'>%s</p><h3>%s</h3>%s<h3>%s</h3><p class='note'>%s</p>%s<h3>%s</h3><p>%s</p>%s"
+            "<h3>%s</h3>%s<p class='note'>%s</p>%s") % (
+        intro, start, ui("All parts, base game and Team-Liga", "Alle Teile, Grundspiel und Team-Liga"), t_a,
         "".join("<br>%s" % ui(p["detail"], p.get("detail_de", p["detail"])) for p in r["parts"] if p.get("detail")) + "<br>" +
         ui("Worst part: the game keeps the code of the largest negative part in someCount40 (%s)." % r["worst_part"]["source"],
            "Schlimmster Teil: das Spiel merkt sich die Nummer des größten negativen Teils in someCount40 (%s)."
@@ -267,7 +273,8 @@ def points(liga_path, h):
         ui("Ale and religion by coverage", "Bierausschank und Religion nach Abdeckung"), t_b,
         ui("Timed events (scenario events of the map editor)", "Zeit-Ereignisse (Szenario-Ereignisse des Karteneditors)"),
         ui(r["events_source"], r["events_source_de"]), t_c,
-        ui("Peasants coming and going", "Bauern kommen und gehen"), clock, t_d, liga_txt,
+        ui("Peasants coming and going", "Bauern kommen und gehen"), clock, t_d,
+        ui("What else reads the popularity", "Was die Beliebtheit sonst noch steuert"), t_e, liga_txt,
         src("%s; %s" % (RULES, liga_path)))
     return [{"titel": "4. Popularity: how the game computes it", "hint": "popularity_rules.json (tools/research/popularity_section.py)",
              "html": html, "rat": ""},
@@ -414,7 +421,9 @@ def fear_html(ff_liga, h, rtable):
               "'Fear factor' block in part 2." % (lv["popularity"]["source"], lv["productivity"]["source"], lv["combat"]["source"]),
               "Quellen der Tabelle: Beliebtheit %s; Arbeit %s; Kampf %s. Welches Gebäude wie zählt: siehe den Block „Angstfaktor“ "
               "jedes Gebäudes in Teil 2." % (lv["popularity"]["source"], lv["productivity"]["source"], lv["combat"]["source"]))
-    return "<ul>%s</ul><p>%s</p>%s<p class='note'>%s</p>" % (items, div, t, note)
+    # checked again 07.12.2026 (checker 06.12.2026: work, combat and divisor not read) and the Liga's break factor
+    checked = "".join("<p class='note'>%s</p>" % ui(lv[k]["en"], lv[k]["de"]) for k in ("checked", "liga_resting") if k in lv)
+    return "<ul>%s</ul><p>%s</p>%s<p class='note'>%s</p>%s" % (items, div, t, note, checked)
 
 
 def religion_html(r, rel, h):

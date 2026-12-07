@@ -583,7 +583,11 @@
   ],
   "large_town_above": 100,
   "index_divisor": 500,
-  "tables_source_de": "aus der Grundspiel-exe gelesen 06.12.2026 21:4x: DAT_TroopDefinedData @ 00ab8e14, Felder DAT_PeasantSpawnClockIncrement... (Versätze aus types.json); Index = Beliebtheit / 500 (0..20)"
+  "tables_source_de": "aus der Grundspiel-exe gelesen 06.12.2026 21:4x: DAT_TroopDefinedData @ 00ab8e14, Felder DAT_PeasantSpawnClockIncrement... (Versätze aus types.json); Index = Beliebtheit / 500 (0..20)",
+  "full_clock": {
+   "en": "When the housing is full or 24 wait at the campfire, nobody comes at 4000 and the clock stays at 4000 (lines 177-184, 206). If the popularity then falls below 50, the clock counts down from 4000 instead of 2000: the first peasant leaves after 4000 / step ticks, twice as late. The other way round, with 4 or fewer peasants and workers nobody can leave and the clock stays at 0 (lines 178-180, 191): after the popularity rises, the first peasant comes after 4000 / step ticks. None of the three tables has a step of 0.",
+   "de": "Ist die Wohngrenze voll oder warten 24 am Lagerfeuer, kommt bei 4000 niemand und die Uhr bleibt auf 4000 (Zeilen 177-184, 206). Fällt die Beliebtheit dann unter 50, zählt die Uhr von 4000 statt von 2000 herunter: der erste Bauer geht nach 4000 / Schritt Takten, doppelt so spät. Umgekehrt kann bei höchstens 4 Bauern und Arbeitern niemand gehen, und die Uhr bleibt auf 0 (Zeilen 178-180, 191): steigt die Beliebtheit wieder, kommt der erste Bauer nach 4000 / Schritt Takten. Keine der drei Tabellen hat einen Schritt 0."
+  }
  },
  "liga_rules": {
   "file": "ucp/modules/rebalancer-1.1.3.zip",
@@ -623,11 +627,11 @@
    "en": "at each month change both sums are divided by 10: gold + tax, gold - bribe, never below 0 (updateTaxing lines 28-46) - so per month (level - 1) x population x 0.2 gold, a bribe (5 - level) x population x 0.2",
    "de": "bei jedem Monatswechsel werden beide Summen durch 10 geteilt: Gold + Steuer, Gold - Spende, nie unter 0 (updateTaxing Zeilen 28-46) - je Monat also (Stufe - 1) x Bevölkerung x 0,2 Gold, eine Spende (5 - Stufe) x Bevölkerung x 0,2"
   },
-  "population_field": "both functions get PlayerData.currentPopulation (updateTaxing line 21/25: the field 8 bytes before taxesSetting = offset 8576, types.json) - all people, not only peasants",
-  "population_field_de": "beide Funktionen bekommen PlayerData.currentPopulation (updateTaxing Zeile 21/25: das Feld 8 Bytes vor taxesSetting = Versatz 8576, types.json) - alle Leute, nicht nur Bauern",
+  "population_field": "both functions get PlayerData.currentPopulation (updateTaxing line 21/25: offset 8576, types.json). computePopulationStatistics @ 0045af30 lines 28-38 sets it: all of the player's units (countEntities) minus the army (armySize), minus drunkards (field645_0x2174, counted by UpdateDrunkard), minus the units counted in nonInteractiveCitizenCountUnk (children, mothers, cows, chickens, quarry oxen, dogs, jugglers, fire eaters, ghosts - their update functions count them), minus lord, lady and jester (game names, cr.tex group 88) - so peasants and workers",
+  "population_field_de": "beide Funktionen bekommen PlayerData.currentPopulation (updateTaxing Zeile 21/25: Versatz 8576, types.json). computePopulationStatistics @ 0045af30 Zeilen 28-38 setzt es: alle Einheiten des Spielers (countEntities) ohne die Armee (armySize), ohne Betrunkene (field645_0x2174, gezählt von UpdateDrunkard), ohne die in nonInteractiveCitizenCountUnk gezählten Einheiten (Kinder, Mütter, Kühe, Hühner, Arbeitsochsen, Hunde, Jongleure, Feuerschlucker, Geister - ihre Update-Funktionen zählen sie) und ohne Burgherr, Burgfräulein und Barde (Spielnamen, cr.tex Gruppe 88) - also Bauern und Arbeiter",
   "advantage": {
-   "en": "Outside GM_SOLITARY (skirmish and multiplayer): the tax of an AI player x 1.5 at advantage balance 4, x 2.5 at 5; of a human x 1.5 at balance 1, x 1.2 at 2 (calculateTaxIncomeForPlayer lines 16-41); bribes unchanged. Team-Liga: open - the rebalancer writes its game-mode check with the Extreme address 0x02354DF0 (init.lua lines 504-511), the Liga runs the other exe (checker 06.12.2026)",
-   "de": "Außerhalb von GM_SOLITARY (Gefecht und Mehrspieler): die Steuer eines KI-Spielers x 1,5 bei Vorteil-Stufe 4, x 2,5 bei 5; die eines Menschen x 1,5 bei Stufe 1, x 1,2 bei 2 (calculateTaxIncomeForPlayer Zeilen 16-41); Spenden unverändert. Team-Liga: offen - der rebalancer schreibt seine Spielmodus-Prüfung mit der Extreme-Adresse 0x02354DF0 (init.lua Zeilen 504-511), die Liga läuft mit der anderen exe (Prüfer 06.12.2026)"
+   "en": "Outside GM_SOLITARY (skirmish and multiplayer): the tax of an AI player x 1.5 at advantage balance 4, x 2.5 at 5; of a human x 1.5 at balance 1, x 1.2 at 2 (calculateTaxIncomeForPlayer lines 16-41); bribes unchanged. Team-Liga: the rebalancer replaces this game-mode check with cmp dword ptr [0x02354DF0], 0 (init.lua lines 504-511) - an address of the Extreme exe. The Liga runs Stronghold Crusader.exe; there 0x02354DF0 is the field field58_0x8c of entry 82 of the flying objects (EntityState.entityArray from 0x02350314, 232 bytes each, fields like launch angle and flight distance; .data without a start value, so 0 when the game starts). In the Liga the factors apply only while that field is not 0 - whether that happens during a game: not measured. At any advantage balance other than 1, 2, 4, 5 nothing changes anyway.",
+   "de": "Außerhalb von GM_SOLITARY (Gefecht und Mehrspieler): die Steuer eines KI-Spielers x 1,5 bei Vorteil-Stufe 4, x 2,5 bei 5; die eines Menschen x 1,5 bei Stufe 1, x 1,2 bei 2 (calculateTaxIncomeForPlayer Zeilen 16-41); Spenden unverändert. Team-Liga: der rebalancer ersetzt diese Spielmodus-Prüfung durch cmp dword ptr [0x02354DF0], 0 (init.lua Zeilen 504-511) - eine Adresse der Extreme-exe. Die Liga läuft mit Stronghold Crusader.exe; dort ist 0x02354DF0 das Feld field58_0x8c von Eintrag 82 der fliegenden Objekte (EntityState.entityArray ab 0x02350314, je 232 Bytes, Felder wie Abschusswinkel und Flugstrecke; .data ohne Startwert, also 0 bei Spielbeginn). In der Liga gelten die Faktoren also nur, solange dieses Feld nicht 0 ist - ob das im Spiel vorkommt: nicht gemessen. Bei jeder anderen Vorteil-Stufe als 1, 2, 4, 5 ändert sich ohnehin nichts."
   },
   "liga": {
    "en": "rebalancer init.lua lines 476-526: the tax function becomes gold100(level) x population / 5 / 8 per week (custom_tax + divby10, which divides by 5, + sar 3), the bribe gold100(level) x population / 5 / 4 / 2; with the month's / 10 that is exactly taxation.gold per person per month. The level under / over the neutral level decides bribe or tax (neutral_level_addr_1-4, lines 1392-1395). The texts stay those of cr.tex. The Liga also sets the start level to its neutral level: every Liga game starts at level 2 (resetVariousCountsAndStatisticsAndStartGoodsAndResources, 0x455e8c, taxesSetting 3 -> 2; checker 06.12.2026).",
@@ -775,5 +779,43 @@
     "Team-Liga: aus den Stufen wird eine Rampe über die Gesegneten in % (Schwellen 20 / 56 / 61 / 92, Faktoren 2 / 2 / 3 / 4, auf 25 abgerundet - siehe die Abdeckungstabelle in 4. Beliebtheit); Kirche 30, Kathedrale 45 statt 25, 50 (rebalancer init.lua Zeilen 1040-1130)"
    ]
   ]
- }
+ },
+ "start": {
+  "en": "Start value: at the start of a game every player gets startingPopularity x 10 hundredths (resetVariousCountsAndStatisticsAndStartGoodsAndResources @ 00455e10 lines 29-31; the same loop sets the peasant clock to 2000, the tax level to 3 and the rations to normal, lines 27, 33-34). Skirmish: startingPopularity = the lobby value x 10 (LaunchSkirmishGame @ 00441270 lines 631-632). The lobby starts at 100 (setupSkirmishLobby @ 00487650 line 145; multiplayer: initMultiplayerLobbyState @ 0048c230 line 138); the advanced game options have a slider 0-100 for it (MenuItemActionHandler_General_AdvancedGameOptions @ 00429a40 lines 85-89); the button there that steps the tech level sets it to 80 (lines 134-139, SetupSkirmishBalanceAndOrIntensity @ 00429710 line 36). Maps and scenarios: the map's own start value x 10 (loadMap @ 004c62c0 line 143). Team-Liga: of these functions it changes only the start tax level, 3 -> 2 (code_abgleich).",
+  "de": "Startwert: Zu Spielbeginn bekommt jeder Spieler startingPopularity x 10 Hundertstel (resetVariousCountsAndStatisticsAndStartGoodsAndResources @ 00455e10 Zeilen 29-31; dieselbe Schleife stellt die Bauern-Uhr auf 2000, die Steuerstufe auf 3 und die Rationen auf normal, Zeilen 27, 33-34). Gefecht: startingPopularity = Lobby-Wert x 10 (LaunchSkirmishGame @ 00441270 Zeilen 631-632). Die Lobby beginnt bei 100 (setupSkirmishLobby @ 00487650 Zeile 145; Mehrspieler: initMultiplayerLobbyState @ 0048c230 Zeile 138); die erweiterten Spieloptionen haben dafür einen Schieber 0-100 (MenuItemActionHandler_General_AdvancedGameOptions @ 00429a40 Zeilen 85-89); der Knopf dort, der die Technikstufe weiterschaltet, setzt ihn auf 80 (Zeilen 134-139, SetupSkirmishBalanceAndOrIntensity @ 00429710 Zeile 36). Karten und Szenarien: der eigene Startwert der Karte x 10 (loadMap @ 004c62c0 Zeile 143). Team-Liga: von diesen Funktionen ändert sie nur die Start-Steuerstufe, 3 -> 2 (code_abgleich)."
+ },
+ "reads": [
+  {
+   "what_en": "Children",
+   "what_de": "Kinder",
+   "rule_en": "Mothers move into houses without a popularity condition; a child only while the popularity is at least 50 (popularity / 100 > 49), once per game week (200 ticks), at most 75 mothers and children per player. In a single-player skirmish only while the enemy troop value is low (export comment: below 41 to start, below 101 to go on). Below 50 a child stops playing and walks back to its house.",
+   "rule_de": "Mütter ziehen ohne Bedingung an die Beliebtheit in die Häuser; ein Kind nur, solange die Beliebtheit mindestens 50 ist (Beliebtheit / 100 > 49), einmal je Spielwoche (200 Takte), höchstens 75 Mütter und Kinder je Spieler. Im Einzelspieler-Gefecht nur, solange der Truppenwert der Gegner klein ist (Kommentar im Export: unter 41 zum Anfangen, unter 101 zum Weitermachen). Unter 50 hört ein Kind auf zu spielen und läuft zu seinem Haus zurück.",
+   "code_en": "spawnMotherOrChild @ 00458280 lines 30-43, 52-64, 76; processSingleTimeTick @ 0045ca20 line 43 (step 0x50 of the 200-tick cycle, lines 123-125); UpdateChild @ 005477c0 lines 42, 70-72, 990-1006",
+   "code_de": "spawnMotherOrChild @ 00458280 Zeilen 30-43, 52-64, 76; processSingleTimeTick @ 0045ca20 Zeile 43 (Schritt 0x50 des 200-Takte-Kreises, Zeilen 123-125); UpdateChild @ 005477c0 Zeilen 42, 70-72, 990-1006"
+  },
+  {
+   "what_en": "Maypole",
+   "what_de": "Maibaum",
+   "rule_en": "Shows its animation only at a fear factor level above 0; it dances (with its sound every 8th run) at popularity 50 + a value 0-2.55 fixed per maypole, below that it plays another picture sequence. Only picture and sound - the maypole's effect is its +1 in the fear factor (box 4. Fear factor).",
+   "rule_de": "Zeigt seine Animation nur bei Angstfaktor-Stufe über 0; er tanzt (mit seinem Ton alle 8 Durchläufe) bei Beliebtheit 50 + einem Wert 0-2,55, der je Maibaum fest ist, darunter spielt er eine andere Bildfolge. Nur Bild und Ton - die Wirkung des Maibaums ist sein +1 im Angstfaktor (Kasten 4. Angstfaktor).",
+   "code_en": "UpdateGoodBuildingMaypole @ 00418740 lines 22-23, 26-51",
+   "code_de": "UpdateGoodBuildingMaypole @ 00418740 Zeilen 22-23, 26-51"
+  },
+  {
+   "what_en": "AI: hovels",
+   "what_de": "KI: Hütten",
+   "rule_en": "An AI player always builds hovels while its housing limit is 12 or less; above that only when its houses are full, fewer than 5 peasants wait, its growth value is below 5 and its popularity is at least 50. Team-Liga: the function is changed - a jump into module code replaces the limit 12 (004cb5cc), the 5 becomes 8 (004cb5e1); what the module code does: not read.",
+   "rule_de": "Ein KI-Spieler baut immer Hütten, solange seine Wohngrenze höchstens 12 ist; darüber nur, wenn seine Häuser voll sind, weniger als 5 Bauern warten, sein Zuwachswert unter 5 liegt und seine Beliebtheit mindestens 50 ist. Team-Liga: die Funktion ist geändert - ein Sprung in Modul-Code ersetzt die Grenze 12 (004cb5cc), aus der 5 wird eine 8 (004cb5e1); was der Modul-Code tut: nicht gelesen.",
+   "code_en": "shouldNotBeBuildingHovel @ 004cb5b0 lines 13-24; Liga: code_abgleich 004cb5cc-004cb5f6",
+   "code_de": "shouldNotBeBuildingHovel @ 004cb5b0 Zeilen 13-24; Liga: code_abgleich 004cb5cc-004cb5f6"
+  },
+  {
+   "what_en": "Peasants",
+   "what_de": "Bauern",
+   "rule_en": "Come and go by the clock in the block above (table D).",
+   "rule_de": "Kommen und gehen nach der Uhr im Block darüber (Tabelle D).",
+   "code_en": "processSingleTimeTick @ 0045ca20 lines 151-215",
+   "code_de": "processSingleTimeTick @ 0045ca20 Zeilen 151-215"
+  }
+ ]
 }

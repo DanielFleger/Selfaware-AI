@@ -213,6 +213,59 @@ skirmish-advantage check at an Extreme address, the clock special case at 4000).
 columns of the 7 tables follow the page's Balance switch (SWITCH_PAIRS / SWITCH_JS in popularity_section.py; with Base game
 they show the base value), the calculator's rule set follows too - tried in the browser (tax row -150 / +225 vs -100 / +175).
 
+## Open points of part 4 (Daniel 07.12.2026 18:10 "Ja, Teil 4 weiter")
+
+Wording "Soll ich mit den 7 offenen Punkten aus Teil 4 weitermachen?" - the 7 from the checker report of 06.12. (GELB 6, GELB 10,
+GRAU 14, "not checked: fear factor columns"), plus an 8th found while reading the raw report ("not checked: currentPopulation").
+Each: read the code myself (the checker's lines are a hint), data into popularity_rules.json, text in popularity_section.py,
+build, German check, browser, commit. Not touched: other parts, the calculator's logic (only where a point changes a value),
+the units part (the raw report's "same pictures" note goes into the report as found, not done).
+
+| # | Point | Where on the page | Measure |
+|---|---|---|---|
+| O1 | start popularity in the skirmish lobby | box 4. Popularity, new "start value" sentence | commitSkirmishSettings @ 00486c40 ~line 111, initMultiplayerLobbyState |
+| O2 | mothers / children only from 50 % | box 4. Popularity, new table "what reads the popularity" | spawnMotherOrChild @ 00458280 ~75, UpdateChild @ 005477c0 ~70 |
+| O3 | maypole | same table | UpdateGoodBuildingMaypole @ 00418740 ~26 |
+| O4 | AI builds no hovels under 50 % | same table | shouldNotBeBuildingHovel @ 004cb5b0 |
+| O5 | Liga: what lies at 0x02354DF0 | box 4. Taxes, the open question | PE sections of the Liga exe, code_abgleich, rebalancer init.lua 504-511 |
+| O6 | peasant clock stays at 4000 when housing is full | box 4. Popularity, clock paragraph | the clock function's lines ~200-210 |
+| O7 | fear factor: work, combat, divisor columns | box 4. Fear factor | fear_factor.json vs. recomputeAllFearFactors, updateFearFactorProductivity, ComputeDamageFearFactorBonus |
+| O8 | currentPopulation: which groups line 28 subtracts | box 4. Taxes (population field) | computePopulationStatistics line 28 |
+
+Negative run: the page build check (de_missing = [], each new sentence present) is chained to the commit and run once on the
+old page. Risk: a checker line number off by a few - read the function, never copy the number.
+
+Results (07.12.2026 18:1x-18:3x, all read in the engine-knowledge export; Liga from code_abgleich lauf_s 03.11.2026 + rebalancer):
+- O1 start value: resetVariousCountsAndStatisticsAndStartGoodsAndResources @ 00455e10 lines 29-31 popularity = startingPopularity
+  x 10 (offset 96 via types.json; same loop: vclock 2000 line 27, taxesSetting 3 line 33, rationsSetting 2 line 34); skirmish
+  startingPopularity = lobby x 10 (LaunchSkirmishGame 631-632); lobby 100 (setupSkirmishLobby 145, initMultiplayerLobbyState
+  138), slider 0-100 (AdvancedGameOptions 85-89), tech-level button -> 80 (AdvancedGameOptions 134-139 -> SetupSkirmish... 36;
+  it is called nowhere else); maps: loadMap 143. Liga: only taxesSetting 3 -> 2.
+- O2 children: spawnMotherOrChild @ 00458280 - mothers without condition (52-64), child at popularity / 100 > 49 (76; offset
+  check 468 - 400 + 28 = 96), budget 75 (43), skirmish single player enemy troop value < 41 / < 101 (30-40, export comment);
+  called once per 200 ticks (processSingleTimeTick 43 at step 0x50, cycle 123-125). UpdateChild @ 005477c0: < 50 -> state
+  US_AIM_WEAPONUnk (70-72), that branch walks to the house entry (990-1006); 75 limit (42).
+- O3 maypole: UpdateGoodBuildingMaypole @ 00418740 22-23 (animation only at fear level > 0), 26-51 (dance + FX_MAYPOLE every
+  8th run at popularity >= 5000 + rng 0-255, else table field168) - already in fear_factor.json buildings.Maypole.
+- O4 AI hovels: shouldNotBeBuildingHovel @ 004cb5b0 13-24 (cap <= 12 -> build; else only if full, waiting < 5, growth < 5 and
+  popularity >= 5000). Liga: 6 changed instructions (004cb5cc jump into module code, 004cb5e1 5 -> 8, 004cb5ee-f6).
+- O5 Liga 0x02354DF0: in Stronghold Crusader.exe .data (VA 005b6000-02429240, raw part ends 00b96000 -> no start value) =
+  EntityState.entityArray[82] + 0x8c (field58_0x8c; array at 0x02350314, 232 bytes, symbols.json/types.json). Base game check
+  calculateTaxIncomeForPlayer @ 00459080 line 16 currentGameMode != GM_SOLITARY (0, types.json GameMode). Runtime value: not
+  measured (would need a running Liga game - not started).
+- O6 clock: processSingleTimeTick 177-184 clamp, 206 arrive only if population < cap and < 24 waiting, else it stays 4000;
+  191 leave only if > 4 peasants + workers, else it stays 0; no table step is 0 (popularity_rules.json arrivals).
+- O7 fear factor: divisor 0040b260 line 104 (floor + 1; the export comment "ceiling" is wrong), level 105-123, work 00458ec0
+  13-45 (150..50), combat 005311f0 line 9 ((level + 20) x 5 %; callers processUnitAttackOtherUnit, processEntityDamageToUnit).
+  Liga memory = liga_ai.json (work 180..60, coverage 4 = rounded up, combat table); NEW: resting_factor 2 -> SetRestingForUnit @
+  00549b30 line 17 idle + 2 (00549b40, memory confirmed) - breaks half as long; was not on the page.
+- O8 currentPopulation: computePopulationStatistics @ 0045af30 28-38 = countEntities - armySize - field645_0x2174 (drunkards,
+  UpdateDrunkard) - nonInteractiveCitizenCountUnk (UpdateChild, UpdateMother, UpdateCow, UpdateChicken, UpdateOx, UpdateHunterDog,
+  UpdateJuggler, UpdateFireEater, UpdateGhost) - lord, lady, jester. German names from cr.tex group 88 (the page check stopped
+  "Narr" -> Barde; Burgfräulein, Hund, Arbeitsochse).
+Page: box 4. Popularity (start value, clock sentence, new table "What else reads the popularity"), box 4. Taxes (Liga advantage,
+population), box 4. Fear factor (checked note, Liga breaks). Browser: all 6 new texts visible, table 5 rows, no overflow.
+
 ## Measurement and risks
 
 Every number from code lines or a measured run (Wissensregister), never estimated; Liga values from liga_ai.json and the rebalancer,

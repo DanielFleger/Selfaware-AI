@@ -103,6 +103,14 @@
    "liga_en": "population / 16 rounded up, at least 1 (coverage 4: test, dec, sar 4, inc)",
    "liga_de": "Einwohner / 16 aufgerundet, mindestens 1 (coverage 4: test, dec, sar 4, inc)",
    "source": "F:185; rebalancer init.lua:1344-1353"
+  },
+  "checked": {
+   "en": "Checked again 07.12.2026 in the engine-knowledge export: divisor recomputeAllFearFactors @ 0040b260 line 104 (currentPopulation / 16 rounded down + 1 - the export's comment says ceiling, the code rounds down; currentPopulation as in box 4. Taxes), level lines 105-123 ((good - bad) / divisor toward 0, -5 to +5), work updateFearFactorProductivity @ 00458ec0 lines 13-45 (150 ... 50), combat ComputeDamageFearFactorBonus @ 005311f0 line 9 (damage x (level + 20) x 5 / 100; called by processUnitAttackOtherUnit and processEntityDamageToUnit). Team-Liga in the memory of a running Liga game (code_abgleich, run lauf_s 03.11.2026): work 180 ... 60, divisor rounded up, combat from its own table - equal to liga_ai.json.",
+   "de": "Erneut geprüft 07.12.2026 im engine-knowledge-Export: Teiler recomputeAllFearFactors @ 0040b260 Zeile 104 (currentPopulation / 16 abgerundet + 1 - der Kommentar im Export sagt aufgerundet, der Code rundet ab; currentPopulation wie im Kasten 4. Steuern), Stufe Zeilen 105-123 ((gut - böse) / Teiler Richtung 0, -5 bis +5), Arbeit updateFearFactorProductivity @ 00458ec0 Zeilen 13-45 (150 ... 50), Kampf ComputeDamageFearFactorBonus @ 005311f0 Zeile 9 (Schaden x (Stufe + 20) x 5 / 100; aufgerufen von processUnitAttackOtherUnit und processEntityDamageToUnit). Team-Liga im Speicher eines laufenden Liga-Spiels (code_abgleich, Lauf lauf_s 03.11.2026): Arbeit 180 ... 60, Teiler aufgerundet, Kampf aus eigener Tabelle - gleich wie liga_ai.json."
+  },
+  "liga_resting": {
+   "en": "Team-Liga, breaks: liga_ai.json resting_factor 2 - the rebalancer (init.lua line 171, edit_fear_factor) sets the step of the rest counter in SetRestingForUnit @ 00549b30 line 17 (idle + 1, at 00549b40) to 2, also seen in the memory of the Liga game: a break lasts half as long.",
+   "de": "Team-Liga, Pausen: liga_ai.json resting_factor 2 - der rebalancer (init.lua Zeile 171, edit_fear_factor) setzt den Schritt des Pausenzählers in SetRestingForUnit @ 00549b30 Zeile 17 (idle + 1, bei 00549b40) auf 2, auch im Speicher des Liga-Spiels gesehen: eine Pause dauert halb so lang."
   }
  },
  "buildings": {
