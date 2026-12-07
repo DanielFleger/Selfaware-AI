@@ -202,7 +202,8 @@ report's per-month value), weeks to 100 / 0, the peasant clock step at today's p
 popularity_rules.json / fear_factor.json / liga_ai.json at build time; the Liga slope for ale and religion in JS like scaled().
 Tried in the browser: Liga default -25 / week, 200 weeks to 0, clock +5 = a peasant every 400 ticks; base default +25, 200 weeks,
 +10 = 200 ticks; base maximum +1450 = +58 per month, 4 weeks from 50 to 100 - all equal to the hand calculation. Open: the
-crowding value itself (updateCrowding) is not read yet.
+crowding value itself (updateCrowding) is not read yet. (Closed in the checker fix 42c0696e, 06.12.2026 23:22: updateCrowding
+@ 00458e60 lines 15-29, weekly, on the page - noticed stale 07.12.2026.)
 
 ## Checker over part 4 and the Balance switch (06.12.2026 23:52)
 

@@ -1,12 +1,13 @@
 // Picture strips of the siege tower in the game's colours (Daniel 06.12.2026 23:54 "Ja, Umrisse bauen", 07.12.2026 "Ja, Farben
 // suchen"). Until 07.12.2026 this was tower_outline.js and painted only grey shapes, because the colours were wrongly taken as
 // unknown. Where the colours come from (read 07.12.2026):
-//   UpdateSiegeTower @ 00544750 lines 50-51 sets calculatedOwnerPlayerIndex and displayColorPlayerID to 0 on every tick;
-//   renderMap @ 004e8cf0 line 910 passes calculatedOwnerPlayerIndex on as the colour owner (line 913: 9 only if field43_0x5a is
-//   set - its only writer, setMoveDelayForUnitsOnSameTiles @ 0052f260 line 25, sets 0);
-//   renderUnitAnimationUnk @ 0044fbf0 lines 30-34 takes palette SEC_PlayerSlotUnitColor[owner] of the unit's own picture file;
-//   SEC_PlayerSlotUnitColor is reset from DAT_DefaultPlayerSlotUnitColor (0x00ab7e30 in Stronghold Crusader.exe: 0,1,3,4,2,6,5,7,8),
-//   so slot 0 is palette 0. Palettes 1-8 of body_siege_tower.gm1 are a copy of palette 0 of body_catapult.gm1 and give noise.
+//   spawnUnit @ 0053e440 lines 48-51 and UpdateSiegeTower @ 00544750 lines 50-51 (every tick) set calculatedOwnerPlayerIndex and
+//   displayColorPlayerID to 0; renderMap @ 004e8cf0 line 910 passes the first on as the colour owner of the first layer (line 913:
+//   9 only if field43_0x5a is set - its only writer, setMoveDelayForUnitsOnSameTiles @ 0052f260 line 25, sets 0), lines 1034 and
+//   1434 the second for the other layers; renderUnitAnimationUnk @ 0044fbf0 lines 24-34 takes palette SEC_PlayerSlotUnitColor[owner]
+//   of the unit's own picture file; SEC_PlayerSlotUnitColor is reset from DAT_DefaultPlayerSlotUnitColor (0x00ab7e30 in
+//   Stronghold Crusader.exe: 0,1,3,4,2,6,5,7,8), so owner 0 is palette 0. Palettes 1-8 of body_siege_tower.gm1 are the general
+//   default palette (75 of 199 gm files hold it, e.g. palette 0 of body_catapult.gm1) and give noise.
 // Call: node tower_frames.js <AI-Toolkit dir> <game dir> <out dir>
 const fs = require('fs');
 const path = require('path');
@@ -32,20 +33,33 @@ function picture(n) {
   return { w: p.width, h: p.height, rgba: tgxToRgba(raw, p.width, p.height, g.palettes[TOWER_PALETTE]) };
 }
 fs.mkdirSync(outDir, { recursive: true });
-const cw = Math.max(...g.pictures.map((p) => p.width));
-const ch = Math.max(...g.pictures.map((p) => p.height));
-for (const [name, grid] of Object.entries(SETS)) {
+// Every picture is a 250 x 250 cell with the drawing somewhere inside. Each set is cut to the box all its pictures fill together
+// (so the pictures keep their places against each other), and a set with one picture per facing lies in one row, facings side
+// by side - 07.12.2026: uncut and stacked, the page shrank each tower to about 50 pixels.
+for (const [name, set] of Object.entries(SETS)) {
+  const grid = set.every((r) => r.length === 1) ? [set.map((r) => r[0])] : set;
+  const pics = grid.map((line) => line.map(picture));
+  let x0 = Infinity, y0 = Infinity, x1 = -1, y1 = -1;
+  for (const s of pics.flat()) {
+    for (let y = 0; y < s.h; y++) {
+      for (let x = 0; x < s.w; x++) {
+        if (!s.rgba[(y * s.w + x) * 4 + 3]) continue;
+        x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
+      }
+    }
+  }
+  const cw = x1 - x0 + 1;
+  const ch = y1 - y0 + 1;
   const cols = Math.max(...grid.map((r) => r.length));
   const W = cw * cols;
   const H = ch * grid.length;
   const out = Buffer.alloc(W * H * 4); // transparent where the picture has no pixel
-  grid.forEach((line, gy) => line.forEach((idx, gx) => {
-    const s = picture(idx);
-    for (let y = 0; y < s.h; y++) {
-      for (let x = 0; x < s.w; x++) {
+  pics.forEach((line, gy) => line.forEach((s, gx) => {
+    for (let y = y0; y <= y1; y++) {
+      for (let x = x0; x <= x1; x++) {
         const i = (y * s.w + x) * 4;
         if (!s.rgba[i + 3]) continue;
-        const o = ((gy * ch + y) * W + gx * cw + x) * 4;
+        const o = ((gy * ch + y - y0) * W + gx * cw + x - x0) * 4;
         out[o] = s.rgba[i]; out[o + 1] = s.rgba[i + 1]; out[o + 2] = s.rgba[i + 2]; out[o + 3] = 255;
       }
     }

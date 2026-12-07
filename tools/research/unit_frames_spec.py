@@ -849,28 +849,35 @@ SIEGE = {
 SIEGE_HEADS = {"Move": "Bewegen", "Ram": "Rammen", "Load": "Laden", "Fire": "Abschuss",
                "Fire (stone or cow)": "Abschuss (Stein oder Rind)"}
 # the siege tower's colours (read 07.12.2026, Daniel "Ja, Farben suchen"): palette 0 of its own file - the claim of 06.12.2026
-# "noise with every palette" was wrong, only palettes 1-8 (a copy of the catapult's palette 0) give noise; pictures drawn by
-# tools/research/tower_frames.js, the gallery in unit_sections.py
+# "noise with every palette" was wrong, only palettes 1-8 (the general default palette) give noise; pictures drawn by
+# tools/research/tower_frames.js, the gallery in unit_sections.py (checker 07.12.2026: picture count, layer order, both owner
+# fields, the singleplayer events added)
 TOWER_NOTE = (
-    "No strips from the unit table - the tower's pictures stand below, layer by layer (tools/research/tower_frames.js). Its "
-    "colours: palette 0 of gm/body_siege_tower.gm1. UpdateSiegeTower @ 00544750 sets calculatedOwnerPlayerIndex and "
-    "displayColorPlayerID to 0 on every tick (lines 50-51), renderMap @ 004e8cf0 passes it on as the colour owner (line 910), "
-    "renderUnitAnimationUnk @ 0044fbf0 takes palette SEC_PlayerSlotUnitColor[0] of the unit's own file (lines 30-34), and the "
-    "default table (0x00ab7e30 in Stronghold Crusader.exe: 0, 1, 3, 4, 2, 6, 5, 7, 8) makes slot 0 palette 0. Palettes 1-8 of "
-    "the file are a copy of palette 0 of body_catapult.gm1 and give colour noise. The formulas (UpdateSiegeTower @ 00544750): standing, facings "
+    "No strips from the unit table. Its colours: palette 0 of gm/body_siege_tower.gm1. spawnUnit @ 0053e440 (lines 48-51) and "
+    "UpdateSiegeTower @ 00544750 on every tick (lines 50-51) set calculatedOwnerPlayerIndex and displayColorPlayerID to 0; "
+    "renderMap @ 004e8cf0 passes the first as the colour owner of the first layer (line 910), the second for the other two "
+    "layers (lines 1034, 1434); renderUnitAnimationUnk @ 0044fbf0 takes palette SEC_PlayerSlotUnitColor[owner] of the unit's own "
+    "file (lines 24-34), and the default table (0x00ab7e30 in Stronghold Crusader.exe: 0, 1, 3, 4, 2, 6, 5, 7, 8) makes owner 0 "
+    "palette 0. Singleplayer events set 5, 6 or 8 for a whole tribe (processSingleplayerEvents @ 004c31a0 lines 1496, 1604, "
+    "1613, 1730) - the tower's next update sets 0 again. Palettes 1-8 of the file are the general default palette (75 of 199 gm "
+    "files hold it, e.g. palette 0 of body_catapult.gm1) and give colour noise. The file holds 89 pictures; UpdateSiegeTower sets "
+    "1-85 (0x55 the highest) - 86-89 it does not set (other code: not searched). The formulas (UpdateSiegeTower @ 00544750): standing, facings "
     "0, 6, 7 - gfxNumber = (facing + 4) mod 8 + 0x49, imageIDUnk = facing + 1, imageID2 = facing + 9 drawn 0x47 lower; other "
     "facings - gfxNumber = facing + 1, imageIDUnk = facing + 9 drawn 0x47 lower, imageID2 = (facing + 4) mod 8 + 0x49 (lines "
     "56-91); docked at a wall (US_STAND_UPUnk|US_IDLEUnk, lines 609-647, animationSpeed 5): four directions, the layer facing / 2 "
     "+ 0x51 drawn 0x33 higher; moving: the layer facing + 9 + (field231 / 2) * 8 steps through 8 pictures (walk mode 99 or 0x13, "
     "lines 325-366, stateBasedSpeed 1 while moveInstructionSpeedDelayTracker is 0, line 359; updateUnits @ 00579300 lines "
     "698-713, 754-761); dead: picture 0x55 drawn 0x10 lower (field62_0x86, lines 649-655).",
-    "Keine Streifen aus der Einheitentabelle - die Bilder des Turms stehen unten, Schicht für Schicht (tools/research/"
-    "tower_frames.js). Seine Farben: Farbtafel 0 von gm/body_siege_tower.gm1. UpdateSiegeTower @ 00544750 setzt "
-    "calculatedOwnerPlayerIndex und displayColorPlayerID in jedem Takt auf 0 (Zeilen 50-51), renderMap @ 004e8cf0 gibt das als "
-    "Farbbesitzer weiter (Zeile 910), renderUnitAnimationUnk @ 0044fbf0 nimmt die Farbtafel SEC_PlayerSlotUnitColor[0] aus der "
-    "eigenen Bilddatei (Zeilen 30-34), und die Grundtabelle (0x00ab7e30 in Stronghold Crusader.exe: 0, 1, 3, 4, 2, 6, 5, 7, 8) "
-    "macht aus Platz 0 die Tafel 0. Die Tafeln 1-8 der Datei sind eine Kopie der Tafel 0 von body_catapult.gm1 und geben "
-    "Farbrauschen. Die Formeln (UpdateSiegeTower @ "
+    "Keine Streifen aus der Einheitentabelle. Seine Farben: Farbtafel 0 von gm/body_siege_tower.gm1. spawnUnit @ 0053e440 "
+    "(Zeilen 48-51) und UpdateSiegeTower @ 00544750 in jedem Takt (Zeilen 50-51) setzen calculatedOwnerPlayerIndex und "
+    "displayColorPlayerID auf 0; renderMap @ 004e8cf0 gibt das erste als Farbbesitzer der ersten Schicht weiter (Zeile 910), das "
+    "zweite für die anderen beiden Schichten (Zeilen 1034, 1434); renderUnitAnimationUnk @ 0044fbf0 nimmt die Farbtafel "
+    "SEC_PlayerSlotUnitColor[Besitzer] aus der eigenen Bilddatei (Zeilen 24-34), und die Grundtabelle (0x00ab7e30 in Stronghold "
+    "Crusader.exe: 0, 1, 3, 4, 2, 6, 5, 7, 8) macht aus Besitzer 0 die Tafel 0. Ereignisse im Einzelspieler setzen 5, 6 oder 8 "
+    "für einen ganzen Trupp (processSingleplayerEvents @ 004c31a0 Zeilen 1496, 1604, 1613, 1730) - das nächste Update des Turms "
+    "setzt wieder 0. Die Tafeln 1-8 der Datei sind die allgemeine Grundtafel (75 von 199 gm-Dateien haben sie, z. B. Tafel 0 von "
+    "body_catapult.gm1) und geben Farbrauschen. Die Datei hat 89 Bilder; UpdateSiegeTower setzt 1-85 (0x55 das höchste) - 86-89 "
+    "setzt es nicht (anderer Code: nicht gesucht). Die Formeln (UpdateSiegeTower @ "
     "00544750): stehend, Richtungen 0, 6, 7 - gfxNumber = (Richtung + 4) mod 8 + 0x49, imageIDUnk = Richtung + 1, imageID2 = "
     "Richtung + 9, 0x47 tiefer gezeichnet; andere Richtungen - gfxNumber = Richtung + 1, imageIDUnk = Richtung + 9, 0x47 tiefer "
     "gezeichnet, imageID2 = (Richtung + 4) mod 8 + 0x49 (Zeilen 56-91); an der Mauer angedockt (US_STAND_UPUnk|US_IDLEUnk, "

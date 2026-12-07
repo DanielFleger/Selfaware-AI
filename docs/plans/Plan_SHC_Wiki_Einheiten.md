@@ -167,14 +167,31 @@ Risks: shared walk/death tables (one source for many units); units with several 
   swapped, palette = header of the unit's own gm (0x1fea604 + gm * 0x1458) + SEC_PlayerSlotUnitColor[owner] * 0x200 (mbr_0x10 = 1
   only for trees, renderMap 1852); SEC_PlayerSlotUnitColor reset from DAT_DefaultPlayerSlotUnitColor, measured at 0x00ab7e30 in
   Stronghold Crusader.exe: 0, 1, 3, 4, 2, 6, 5, 7, 8 (scratchpad pe_read_ints.py). loadGMFile @ 004559b0 loads the palettes
-  unchanged (only 555 -> 565 for type 2, line 67). File measured (scratchpad tower_palette_probe.js): palettes 1-8 identical and
-  word for word palette 0 of body_catapult.gm1 (template) - noise; palettes 0 and 9: wood colours, the tower looks right (eye,
-  pictures 0, 72, 84; gm1_frames.js with palette 0 and without palette gives the same right picture, crc 547486484).
+  unchanged (only 555 -> 565 for type 2, line 67). File measured (scratchpad tower_palette_probe.js): palettes 1-8 identical, the
+  general default palette (75 of 199 gm files hold it, palette_scan.js; e.g. palette 0 of body_catapult.gm1) - noise; palettes 0
+  and 9: wood colours, the tower looks right (eye, pictures 0, 72, 84; gm1_frames.js with palette 0, crc 547486484 - without a
+  palette argument it takes the picture's own palette byte, 0 for all 89 pictures, so that is the same palette, no second check).
   MY ERROR of 06.12.2026: "noise with all 10 palettes and without" (batch 4 log above) was wrong. The test then made 7 pictures
-  with gm1_frames.js (scratchpad tower_pal0..5.png, tower_nopal.png) and I opened 2 of them - palette 1 and the one without a
-  palette (Read calls counted in the session transcript: tower_pal1 1, tower_nopal 1, tower_pal0 0, pal2-5 0); "all 10" was a
-  generalisation from palette 1. The outline page text "Farben unbekannt" came from that. Fixed: tower_outline.js -> tower_frames.js
+  (scratchpad tower_pal0..5.png with gm1_frames.js, tower_nopal.png decoded as 2-byte colours) and I opened 2 of them - palette 1
+  and the 2-byte decode - plus the strips move.png and stand_body.png drawn with palette 2 (the default palette too); Read calls
+  counted in the session transcript: tower_pal1 1, tower_nopal 1, tower_pal0 0, pal2-5 0; palettes 6-9 were never drawn. "All
+  10" was a generalisation from the default palette. The outline page text "Farben unbekannt" came from that. Fixed: tower_outline.js -> tower_frames.js
   (git mv, palette 0, files tower_<set>.png), gallery heading and captions in unit_sections.py, TOWER_NOTE in unit_frames_spec.py.
   Old outline pictures moved to docs/research/unit_frames/_alt_20261207/ut_s_tower_umriss/, try 1 script tower_outline.py moved
   to _alt_20261206/ut_s_tower_umriss_versuch1/ next to its output. Not built: the layers put together as the game draws them
   (body + wheels 0x47 lower + ramp) - offered to Daniel as the next step.
+- Browser look (Daniel 07.12.2026 18:00 "Ja, öffnen"): colours right, but each tower only ~50 px - my max-height 420px squeezed
+  the 250 x 2000 strips (the outlines had the same). tower_frames.js now cuts each set to the box its pictures fill together and
+  lays one-picture-per-facing sets in one row (stand 1120 x 201, front 800 x 83, move 1152 x 624, docked 648 x 81, destroyed
+  141 x 124); figures max-width 100 % (column 977 px, no sideways overflow). Generic unit note "which player gets which palette:
+  not read" replaced for 27 units: players 1 and 4 swapped, then SEC_PlayerSlotUnitColor (default 0,1,3,4,2,6,5,7,8): player 1
+  -> palette 2, 2 -> 3, 3 -> 4, 4 -> 1, 5 -> 6, 6 -> 5, 7 -> 7, 8 -> 8; owner = unit owner (UpdateCrossbowman @ 0055c7b0 lines
+  32, 44; UpdateCatapult @ 00568320 lines 39, 45); lobby colour choice: not read.
+- Checker over the tower colours (07.12.2026, report C:/Users/danie/Documents/DD-Berichte/SAI/pruefer_2026-12-07_turm_farben.md):
+  0 red, 4 yellow, 4 grey, each read again by me and fixed. GELB: 89 pictures, 86-89 not set by UpdateSiegeTower (highest 0x55);
+  ramp layer is behind the tower for facings 0, 6, 7 (gfxNumber, line 67) - captions now give the draw order, part names marked
+  "by eye"; the page no longer promises pictures that a fresh checkout lacks (gallery or a "draw them with" sentence); the flag
+  only outside GM_SOLITARY and while not dying. GRAU: "without palette" = palette byte 0 (all 89), not a second check; default
+  palette in 75 of 199 gm files; error account completed (2-byte decode, the palette-2 strips, palettes 6-9 never drawn);
+  both owner fields named (renderMap 910 / 1034 / 1434). Also added: spawnUnit @ 0053e440 lines 48-51 set 0 at spawn;
+  singleplayer events set 5/6/8 for a tribe (processSingleplayerEvents 1496, 1604, 1613, 1730), the next update sets 0 again.

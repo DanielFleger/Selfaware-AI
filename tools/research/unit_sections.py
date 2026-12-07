@@ -756,8 +756,22 @@ def points(liga_path, h):
                 if miss:
                     note += " " + ui("Not shown (formula not found in the state's code): %s." % ", ".join(miss),
                                      "Nicht gezeigt (Formel im Code des Zustands nicht gefunden): %s." % ", ".join(miss))
-                note += " " + ui("Player colours: palette 2 for all pictures (which player gets which palette: not read).",
-                                 "Spielerfarben: Palette 2 für alle Bilder (welcher Spieler welche Palette bekommt: nicht gelesen).")
+                # which player gets which palette, read 07.12.2026 (the tower takes palette 0 - its own note says so)
+                if t != 58:
+                    note += " " + ui(
+                        "Player colours: the strips use palette 2 - with the default table that is player 1's. The game takes palette "
+                        "SEC_PlayerSlotUnitColor[player] of the unit's own file, players 1 and 4 swapped first (renderUnitAnimationUnk "
+                        "@ 0044fbf0 lines 24-34; player = the unit's owner, e.g. UpdateCrossbowman @ 0055c7b0 lines 32, 44). Default "
+                        "table at 0x00ab7e30 in Stronghold Crusader.exe: 0, 1, 3, 4, 2, 6, 5, 7, 8 - player 1 gets palette 2, 2 palette "
+                        "3, 3 palette 4, 4 palette 1, 5 palette 6, 6 palette 5, 7 palette 7, 8 palette 8. Game starts and menus set "
+                        "the table back to it; whether the lobby's colour choice writes there: not read.",
+                        "Spielerfarben: Die Streifen nutzen Palette 2 - mit der Grundtabelle die von Spieler 1. Das Spiel nimmt "
+                        "Palette SEC_PlayerSlotUnitColor[Spieler] aus der eigenen Bilddatei der Einheit, vorher sind Spieler 1 und 4 "
+                        "vertauscht (renderUnitAnimationUnk @ 0044fbf0 Zeilen 24-34; Spieler = Besitzer der Einheit, z. B. "
+                        "UpdateCrossbowman @ 0055c7b0 Zeilen 32, 44). Grundtabelle an 0x00ab7e30 in Stronghold Crusader.exe: 0, 1, "
+                        "3, 4, 2, 6, 5, 7, 8 - Spieler 1 bekommt Palette 2, 2 Palette 3, 3 Palette 4, 4 Palette 1, 5 Palette 6, 6 "
+                        "Palette 5, 7 Palette 7, 8 Palette 8. Spielstarts und Menüs setzen die Tabelle darauf zurück; ob die "
+                        "Farbwahl in der Lobby dort schreibt: nicht gelesen.")
                 for nk in ("climb_note", "hand_note", "liga_note"):
                     cn = unit_draft.get(str(t), {}).get(nk)
                     if cn:
@@ -785,24 +799,43 @@ def points(liga_path, h):
                                      "Der Mauerangriff bewegt nur den Reiter (Zeilen 305-322), das Pferd behält sein Bild.")
                 anim = "<details class='anims'><summary>%s</summary><p class='src'>%s</p>%s</details>" % (
                     ui("Animations (%d)" % len(fr), "Animationen (%d)" % len(fr)), note, h["anim_rows"](fr, "u%d" % t)[0])
-                if t == 58 and os.path.exists(os.path.join("docs", "research", "unit_frames", "ut_s_tower", "tower_stand.png")):
+                if t == 58:
                     # the siege tower in its own colours, layer by layer as the file holds them (tools/research/tower_frames.js;
-                    # Daniel 06.12.2026 23:54 "Ja, Umrisse bauen", 07.12.2026 "Ja, Farben suchen")
+                    # Daniel 06.12.2026 23:54 "Ja, Umrisse bauen", 07.12.2026 "Ja, Farben suchen"); the pictures are not in git -
+                    # without them the page says how to draw them instead of promising a gallery (checker 07.12.2026, GELB 3)
+                    tower_dir = os.path.join("docs", "research", "unit_frames", "ut_s_tower")
                     figs = [("stand", "Standing: the tower, facing + 1 (8 directions)", "Stehen: der Turm, Richtung + 1 (8 Richtungen)"),
-                            ("stand_front", "Standing, front layer (the raised ramp): (facing + 4) mod 8 + 0x49",
-                             "Stehen, vordere Schicht (die hochgeklappte Rampe): (Richtung + 4) mod 8 + 0x49"),
-                            ("move", "Moving: the layer with the wheels, facing + 9 + step * 8 (8 steps)",
-                             "Bewegen: die Schicht mit den Rädern, Richtung + 9 + Schritt * 8 (8 Schritte)"),
-                            ("docked", "Docked at the wall: facing / 2 + 0x51 (the lowered ramp, 4 directions)",
-                             "An der Mauer: Richtung / 2 + 0x51 (die abgelegte Rampe, 4 Richtungen)"),
+                            ("stand_front", "Standing, ramp layer: (facing + 4) mod 8 + 0x49 - facings 0, 6, 7 draw it first (behind the "
+                             "tower), the others last (in front); by eye: the raised ramp",
+                             "Stehen, Rampen-Schicht: (Richtung + 4) mod 8 + 0x49 - Richtungen 0, 6, 7 zeichnen sie zuerst (hinter "
+                             "dem Turm), die anderen zuletzt (davor); nach Augenschein: die hochgeklappte Rampe"),
+                            ("move", "Moving: facing + 9 + step * 8 (8 steps), drawn 0x47 lower; by eye: the frame with the wheels",
+                             "Bewegen: Richtung + 9 + Schritt * 8 (8 Schritte), 0x47 tiefer gezeichnet; nach Augenschein: das "
+                             "Fahrgestell mit den Rädern"),
+                            ("docked", "Docked at the wall: facing / 2 + 0x51 (4 pictures), 0x33 higher - facings 0, 6, 7 draw it "
+                             "first, the others last; by eye: the lowered ramp",
+                             "An der Mauer: Richtung / 2 + 0x51 (4 Bilder), 0x33 höher - Richtungen 0, 6, 7 zeichnen sie zuerst, "
+                             "die anderen zuletzt; nach Augenschein: die abgelegte Rampe"),
                             ("destroyed", "Destroyed: 0x55", "Zerstört: 0x55")]
-                    gal = "<h4>%s</h4><div class='dirs bld'>%s</div>" % (ui(
-                        "In the game's colours: palette 0 of the picture file - the tower never takes a player colour (UpdateSiegeTower "
-                        "sets its colour owner to 0 on every tick), only its small flag does. The layers one by one, as the file holds them.",
-                        "In den Farben des Spiels: Farbtafel 0 der Bilddatei - der Turm trägt nie eine Spielerfarbe (UpdateSiegeTower "
-                        "setzt seine Farbnummer in jedem Takt auf 0), nur seine kleine Fahne. Die Schichten einzeln, wie die Datei sie hält."),
-                        "".join("<figure><img src='unit_frames/ut_s_tower/tower_%s.png' alt='' style='max-height:420px;max-width:420px'>"
-                                "<figcaption>%s</figcaption></figure>" % (k, ui(e, d)) for k, e, d in figs))
+                    if all(os.path.exists(os.path.join(tower_dir, "tower_%s.png" % k)) for k, _e, _d in figs):
+                        gal = "<h4>%s</h4><div class='dirs bld'>%s</div>" % (ui(
+                            "In the game's colours: palette 0 of the picture file - the tower carries no player colour (its colour "
+                            "owner is 0 from spawn on and set back to 0 on every tick). The owner's colour is on its small flag only, "
+                            "drawn outside the campaign mode GM_SOLITARY while the tower is not dying (renderUnits @ 004e7810 lines "
+                            "255-259). The layers one by one, as the file holds them.",
+                            "In den Farben des Spiels: Farbtafel 0 der Bilddatei - der Turm trägt keine Spielerfarbe (seine Farbnummer "
+                            "ist ab dem Entstehen 0 und wird in jedem Takt wieder auf 0 gesetzt). Die Farbe des Besitzers steht nur auf "
+                            "seiner kleinen Fahne, gezeichnet außerhalb des Kampagnen-Modus GM_SOLITARY, solange der Turm nicht stirbt "
+                            "(renderUnits @ 004e7810 Zeilen 255-259). Die Schichten einzeln, wie die Datei sie hält."),
+                            "".join("<figure style='max-width:100%%'><img src='unit_frames/ut_s_tower/tower_%s.png' alt=''>"
+                                    "<figcaption>%s</figcaption></figure>" % (k, ui(e, d)) for k, e, d in figs))
+                    else:
+                        gal = "<p class='src'>%s</p>" % ui(
+                            "The tower's pictures are not on this computer (docs/research/unit_frames is not in git) - draw them with "
+                            "node tools/research/tower_frames.js ../AI-Toolkit <game dir> docs/research/unit_frames/ut_s_tower",
+                            "Die Bilder des Turms liegen nicht auf diesem Rechner (docs/research/unit_frames ist nicht in git) - "
+                            "zeichnen mit node tools/research/tower_frames.js ../AI-Toolkit <Spielordner> "
+                            "docs/research/unit_frames/ut_s_tower")
                     k_ = anim.rfind("</details>")
                     anim = anim[:k_] + gal + anim[k_:]
             body += "<h4 id='unit-%d'>%s</h4><div class='dirs bld'>%s</div>%s%s%s" % (
