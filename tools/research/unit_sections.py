@@ -785,16 +785,23 @@ def points(liga_path, h):
                                      "Der Mauerangriff bewegt nur den Reiter (Zeilen 305-322), das Pferd behält sein Bild.")
                 anim = "<details class='anims'><summary>%s</summary><p class='src'>%s</p>%s</details>" % (
                     ui("Animations (%d)" % len(fr), "Animationen (%d)" % len(fr)), note, h["anim_rows"](fr, "u%d" % t)[0])
-                if t == 58 and os.path.exists(os.path.join("docs", "research", "unit_frames", "ut_s_tower", "outline_stand.png")):
-                    # the siege tower: shapes only, colours unknown (tools/research/tower_outline.js; Daniel 06.12.2026 23:54 "Ja, Umrisse bauen")
-                    figs = [("stand", "Standing: facing + 1 (8 directions)", "Stehen: Richtung + 1 (8 Richtungen)"),
-                            ("stand_front", "Standing, front layer: (facing + 4) mod 8 + 0x49", "Stehen, vordere Schicht: (Richtung + 4) mod 8 + 0x49"),
-                            ("move", "Moving: facing + 9 + step * 8 (8 steps)", "Bewegen: Richtung + 9 + Schritt * 8 (8 Schritte)"),
-                            ("docked", "Docked at the wall: facing / 2 + 0x51 (the ramp, 4 directions)", "An der Mauer: Richtung / 2 + 0x51 (die Rampe, 4 Richtungen)"),
+                if t == 58 and os.path.exists(os.path.join("docs", "research", "unit_frames", "ut_s_tower", "tower_stand.png")):
+                    # the siege tower in its own colours, layer by layer as the file holds them (tools/research/tower_frames.js;
+                    # Daniel 06.12.2026 23:54 "Ja, Umrisse bauen", 07.12.2026 "Ja, Farben suchen")
+                    figs = [("stand", "Standing: the tower, facing + 1 (8 directions)", "Stehen: der Turm, Richtung + 1 (8 Richtungen)"),
+                            ("stand_front", "Standing, front layer (the raised ramp): (facing + 4) mod 8 + 0x49",
+                             "Stehen, vordere Schicht (die hochgeklappte Rampe): (Richtung + 4) mod 8 + 0x49"),
+                            ("move", "Moving: the layer with the wheels, facing + 9 + step * 8 (8 steps)",
+                             "Bewegen: die Schicht mit den Rädern, Richtung + 9 + Schritt * 8 (8 Schritte)"),
+                            ("docked", "Docked at the wall: facing / 2 + 0x51 (the lowered ramp, 4 directions)",
+                             "An der Mauer: Richtung / 2 + 0x51 (die abgelegte Rampe, 4 Richtungen)"),
                             ("destroyed", "Destroyed: 0x55", "Zerstört: 0x55")]
-                    gal = "<h4>%s</h4><div class='dirs bld'>%s</div>" % (ui("Outlines only - colours unknown (the shapes from the AI-Toolkit reader, painted grey)",
-                                                                          "Nur Umrisse - Farben unbekannt (die Formen aus dem Leser des AI-Toolkit, grau gemalt)"),
-                        "".join("<figure><img src='unit_frames/ut_s_tower/outline_%s.png' alt='' style='max-height:420px;max-width:420px'>"
+                    gal = "<h4>%s</h4><div class='dirs bld'>%s</div>" % (ui(
+                        "In the game's colours: palette 0 of the picture file - the tower never takes a player colour (UpdateSiegeTower "
+                        "sets its colour owner to 0 on every tick), only its small flag does. The layers one by one, as the file holds them.",
+                        "In den Farben des Spiels: Farbtafel 0 der Bilddatei - der Turm trägt nie eine Spielerfarbe (UpdateSiegeTower "
+                        "setzt seine Farbnummer in jedem Takt auf 0), nur seine kleine Fahne. Die Schichten einzeln, wie die Datei sie hält."),
+                        "".join("<figure><img src='unit_frames/ut_s_tower/tower_%s.png' alt='' style='max-height:420px;max-width:420px'>"
                                 "<figcaption>%s</figcaption></figure>" % (k, ui(e, d)) for k, e, d in figs))
                     k_ = anim.rfind("</details>")
                     anim = anim[:k_] + gal + anim[k_:]
