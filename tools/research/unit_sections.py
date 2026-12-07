@@ -802,8 +802,12 @@ def points(liga_path, h):
                                      "und der Mauerangriff nehmen die Reiterbasis 0x1d9 für jede Einheitennummer (Zeilen 139-140, "
                                      "312-321) - ein Ritter mit ungerader Nummer zeigt dort den Reiter ohne Fahne (Prüfer 06.12.2026). "
                                      "Der Mauerangriff bewegt nur den Reiter (Zeilen 305-322), das Pferd behält sein Bild.")
+                # the tower's own gallery counts too (Daniel 07.12.2026 18:50: "ich sehe nur Animation (0)"): the moving player
+                # and the standing and docked strips
+                n_anim = len(fr) + (3 if t == 58 and os.path.exists(os.path.join("docs", "research", "unit_frames", "ut_s_tower",
+                                                                                  "tower_game_move.png")) else 0)
                 anim = "<details class='anims'><summary>%s</summary><p class='src'>%s</p>%s</details>" % (
-                    ui("Animations (%d)" % len(fr), "Animationen (%d)" % len(fr)), note, h["anim_rows"](fr, "u%d" % t)[0])
+                    ui("Animations (%d)" % n_anim, "Animationen (%d)" % n_anim), note, h["anim_rows"](fr, "u%d" % t)[0])
                 if t == 58:
                     # the siege tower in its own colours, layer by layer as the file holds them (tools/research/tower_frames.js;
                     # Daniel 06.12.2026 23:54 "Ja, Umrisse bauen", 07.12.2026 "Ja, Farben suchen"); the pictures are not in git -
