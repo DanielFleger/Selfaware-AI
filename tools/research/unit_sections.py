@@ -260,10 +260,14 @@ def points(liga_path, h):
             ui("How missile damage works", "Wie Geschossschaden entsteht"),
             ui("Arrows, sling stones and crossbow bolts: the target's table value for that kind (rows in each entry below).",
                "Pfeile, Schleudersteine und Armbrustbolzen: der Tabellenwert des Ziels für diese Art (Zeilen in jedem Eintrag unten)."),
-            ui("Then the fear factor of the shooter's owner changes it (ComputeDamageFearFactorBonus @ 005311f0; in the Team-Liga "
-               "this function is hooked, code_abgleich 0x531200, effect not read), siege engines take half.",
-               "Dann ändert ihn der Angstfaktor des Schützen-Besitzers (ComputeDamageFearFactorBonus @ 005311f0; in der Team-Liga ist "
-               "diese Funktion umgeleitet, code_abgleich 0x531200, Wirkung nicht gelesen), Belagerungsgeräte nehmen die Hälfte."),
+            ui("Then the fear factor of the shooter's owner changes it (ComputeDamageFearFactorBonus @ 005311f0: damage x (level + "
+               "20) x 5 / 100; in the Team-Liga this function jumps into module code, code_abgleich 0x531200 - per rebalancer "
+               "init.lua lines 1354-1373 it computes damage x combat_bonus[level + 5] / 100 from liga_ai.json, 80 to 140 %, see "
+               "4. Fear factor), siege engines take half.",
+               "Dann ändert ihn der Angstfaktor des Schützen-Besitzers (ComputeDamageFearFactorBonus @ 005311f0: Schaden x (Stufe + "
+               "20) x 5 / 100; in der Team-Liga springt diese Funktion in Modul-Code, code_abgleich 0x531200 - laut rebalancer "
+               "init.lua Zeilen 1354-1373 rechnet er Schaden x combat_bonus[Stufe + 5] / 100 aus liga_ai.json, 80 bis 140 %, siehe "
+               "4. Angstfaktor), Belagerungsgeräte nehmen die Hälfte."),
             ui("Missiles of siege engines (catapult, trebuchet, mangonel, tower and fire ballista) use none of this: they do a fixed "
                "amount per target kind (row 'damage from siege missiles' in each entry); more than 20,000 kills at once. Catapult, "
                "trebuchet and a human player's mangonel also hit their own team, ballista bolts never, and own siege missiles never "

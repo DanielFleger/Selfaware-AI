@@ -235,7 +235,7 @@ the units part (the raw report's "same pictures" note goes into the report as fo
 Negative run: the page build check (de_missing = [], each new sentence present) is chained to the commit and run once on the
 old page. Risk: a checker line number off by a few - read the function, never copy the number.
 
-Results (07.12.2026 18:1x-18:3x, all read in the engine-knowledge export; Liga from code_abgleich lauf_s 03.11.2026 + rebalancer):
+Results (07.12.2026 18:1x-18:2x, all read in the engine-knowledge export; Liga from code_abgleich lauf_s 03.11.2026 + rebalancer):
 - O1 start value: resetVariousCountsAndStatisticsAndStartGoodsAndResources @ 00455e10 lines 29-31 popularity = startingPopularity
   x 10 (offset 96 via types.json; same loop: vclock 2000 line 27, taxesSetting 3 line 33, rationsSetting 2 line 34); skirmish
   startingPopularity = lobby x 10 (LaunchSkirmishGame 631-632); lobby 100 (setupSkirmishLobby 145, initMultiplayerLobbyState
@@ -243,11 +243,12 @@ Results (07.12.2026 18:1x-18:3x, all read in the engine-knowledge export; Liga f
   it is called nowhere else); maps: loadMap 143. Liga: only taxesSetting 3 -> 2.
 - O2 children: spawnMotherOrChild @ 00458280 - mothers without condition (52-64), child at popularity / 100 > 49 (76; offset
   check 468 - 400 + 28 = 96), budget 75 (43), skirmish single player enemy troop value < 41 / < 101 (30-40, export comment);
-  called once per 200 ticks (processSingleTimeTick 43 at step 0x50, cycle 123-125). UpdateChild @ 005477c0: < 50 -> state
+  called once per 200 ticks (processSingleTimeTick 43 at step 0x50, cycle 123-125) - each house counts down 1-3 of these
+  weeks (corrected after the checker: not one child per week). UpdateChild @ 005477c0: < 50 -> state
   US_AIM_WEAPONUnk (70-72), that branch walks to the house entry (990-1006); 75 limit (42).
 - O3 maypole: UpdateGoodBuildingMaypole @ 00418740 22-23 (animation only at fear level > 0), 26-51 (dance + FX_MAYPOLE every
   8th run at popularity >= 5000 + rng 0-255, else table field168) - already in fear_factor.json buildings.Maypole.
-- O4 AI hovels: shouldNotBeBuildingHovel @ 004cb5b0 13-24 (cap <= 12 -> build; else only if full, waiting < 5, growth < 5 and
+- O4 AI hovels: shouldNotBeBuildingHovel @ 004cb5b0 13-24 (cap <= 12 -> build; else only if full, waiting < 5, 8-day average of waiting < 5 (not 'growth', checker) and
   popularity >= 5000). Liga: 6 changed instructions (004cb5cc jump into module code, 004cb5e1 5 -> 8, 004cb5ee-f6).
 - O5 Liga 0x02354DF0: in Stronghold Crusader.exe .data (VA 005b6000-02429240, raw part ends 00b96000 -> no start value) =
   EntityState.entityArray[82] + 0x8c (field58_0x8c; array at 0x02350314, 232 bytes, symbols.json/types.json). Base game check
@@ -258,13 +259,32 @@ Results (07.12.2026 18:1x-18:3x, all read in the engine-knowledge export; Liga f
 - O7 fear factor: divisor 0040b260 line 104 (floor + 1; the export comment "ceiling" is wrong), level 105-123, work 00458ec0
   13-45 (150..50), combat 005311f0 line 9 ((level + 20) x 5 %; callers processUnitAttackOtherUnit, processEntityDamageToUnit).
   Liga memory = liga_ai.json (work 180..60, coverage 4 = rounded up, combat table); NEW: resting_factor 2 -> SetRestingForUnit @
-  00549b30 line 17 idle + 2 (00549b40, memory confirmed) - breaks half as long; was not on the page.
+  00549b30 line 17 idle + 2 (00549b40, memory confirmed) - breaks shorter, by how much not measured ('half as long' was
+  wrong, checker); was not on the page.
 - O8 currentPopulation: computePopulationStatistics @ 0045af30 28-38 = countEntities - armySize - field645_0x2174 (drunkards,
   UpdateDrunkard) - nonInteractiveCitizenCountUnk (UpdateChild, UpdateMother, UpdateCow, UpdateChicken, UpdateOx, UpdateHunterDog,
   UpdateJuggler, UpdateFireEater, UpdateGhost) - lord, lady, jester. German names from cr.tex group 88 (the page check stopped
   "Narr" -> Barde; Burgfräulein, Hund, Arbeitsochse).
 Page: box 4. Popularity (start value, clock sentence, new table "What else reads the popularity"), box 4. Taxes (Liga advantage,
 population), box 4. Fear factor (checked note, Liga breaks). Browser: all 6 new texts visible, table 5 rows, no overflow.
+
+## Checker over the open points (07.12.2026 18:36, report C:/Users/danie/Documents/DD-Berichte/SAI/pruefer_2026-12-07_teil4_offene_punkte.md)
+
+5 red, 3 yellow, 6 grey - each read again by me before the fix:
+- ROT children: one child per house every 1-3 weeks (spawnMotherOrChild 76-99), several per week possible; other modes need
+  sumOfTotalEnemyUnitsCount 0 (line 116, offset 8924 types.json). ROT hovels: averagePopulationGrowthUnk = average of the waiting
+  peasants over 8 days (computePopulationStatistics 53-62, offset 11016); Liga: bytes 004cb5b0-004cb609 decoded by hand -
+  004cb5ee JL to 004cb5b7 (xor eax, eax; ret 8 = build), so below 8 waiting the average and the popularity are skipped.
+  ROT breaks: SetRestingForUnit counts on the way (17, arrival 35), overshoot banked (41; ConsiderHavingABreakNowUnk 17-28),
+  SetStateToFreetimeWalking 00530cf0 line 12 still + 1 - "half as long" not covered, now "shorter, not measured".
+- GELB 0x02354DF0: writers only initializeProjectileVelocities (4 lines), deleteEntity zeroes; the checker's "slot 82 only
+  every ~2900 entities" is WRONG - updateEntities @ 004087c0 lines 14-16 resets the search pointer to 25 every 10 ticks, so
+  entry 82 is in use whenever about 58 objects exist at once; text says so, frequency not measured. Bytes 0x459091-0x459098:
+  cmp, je to 0x459133 = ret without factor (checked). GELB lobby: restoreSkirmishLobbySetup 110 after a lost / finished game.
+  GELB Liga memory: divisor and combat are jumps in the memory, values from init.lua 1344-1373; the missile note in
+  unit_sections.py ("effect not read") now names the table.
+- GRAU: peasants block 151-239; 4 bytes at 0x8c (field58 2 bytes + 2 unnamed); child checks only on its next activity
+  (UpdateChild 53); "this check does not stop" instead of "builds always"; population "e.g. trader: not checked"; plan time.
 
 ## Measurement and risks
 
