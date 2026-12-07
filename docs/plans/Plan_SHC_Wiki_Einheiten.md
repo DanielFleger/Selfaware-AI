@@ -195,3 +195,13 @@ Risks: shared walk/death tables (one source for many units); units with several 
   palette in 75 of 199 gm files; error account completed (2-byte decode, the palette-2 strips, palettes 6-9 never drawn);
   both owner fields named (renderMap 910 / 1034 / 1434). Also added: spawnUnit @ 0053e440 lines 48-51 set 0 at spawn;
   singleplayer events set 5/6/8 for a tribe (processSingleplayerEvents 1496, 1604, 1613, 1730), the next update sets 0 again.
+- Siege tower as the game draws it (Daniel 07.12.2026 18:45 "Ja, Turm-Bewegung"): tower_frames.js composes the three layers per
+  state in renderMap's order (gfxNumber, imageIDUnk, imageID2; renderMap @ 004e8cf0 lines 1015-1060) with their offsets
+  (field62_0x86 / field63_0x88 / drawYOffset; a positive offset also cuts that many bottom rows): standing and moving
+  UpdateSiegeTower lines 56-91 / 325-353, docked 615-637; facings 0, 6, 7 put the ramp first (behind). Moving: updateUnits @
+  00579300 steps only the wheel layer (lines 698-713 mode 0x13 imageIDUnk, 754-761 mode 99 imageID2) by (field231 / 2) * 8;
+  field231 + 2 per completed move (lines 583-587), a move every movement speed 3 (units.json) + stateBasedSpeed 1 + 1 = 5 ticks on
+  plain ground (lines 551-555, the same rule the catapult strip uses: 6 + 1 + 1 = 8). Page: heading "As the game draws the tower"
+  with a player (tower_game_move.png 8 x 8 cells 145 x 201, data-tps 5 - same markup as the other units' players) and the
+  composed standing and docked strips; the layer gallery stays below. Eye: composed stand and docked look like the game's tower
+  (wheels under it, ramp in front for facings 1-5, behind for 0, 6, 7). Browser: the pane was closed, reopening needs Daniel's OK.

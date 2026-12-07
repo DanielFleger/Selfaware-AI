@@ -32,13 +32,50 @@ function picture(n) {
   const raw = g.buffer.subarray(g.picturesAt + p.offset, g.picturesAt + p.offset + p.size);
   return { w: p.width, h: p.height, rgba: tgxToRgba(raw, p.width, p.height, g.palettes[TOWER_PALETTE]) };
 }
+// The tower as the game draws it (Daniel 07.12.2026 18:45 "Ja, Turm-Bewegung"): renderMap @ 004e8cf0 lines 1015-1060 draws
+// gfxNumber, then imageIDUnk, then imageID2, each at drawY + its own offset (field62_0x86, field63_0x88, drawYOffset) and with
+// the height cut by a positive offset (the bottom rows stay away). Layers per state, 1-based picture numbers as in the code:
+// UpdateSiegeTower @ 00544750 standing lines 56-91, moving 325-353 (+ updateUnits @ 00579300 lines 698-713 / 754-761 step the
+// wheel layer by (field231 / 2) * 8), docked 615-637 (destroyed is one picture, set 'destroyed').
+const BACK = (f) => f === 0 || f === 6 || f === 7; // source: UpdateSiegeTower lines 59-60, 327, 615 (facings 0, 6, 7)
+const WHEELS_DOWN = 0x47; // source: UpdateSiegeTower lines 74, 83, 339, 346 (field63_0x88 / drawYOffset)
+const RAMP_UP = -0x33; // source: UpdateSiegeTower lines 619, 637 (field62_0x86 / drawYOffset of the docked ramp)
+const ramp = (f) => ((f + 4) % 8) + 0x49;
+const layersStand = (f, k) => (BACK(f) ? [[ramp(f), 0], [f + 1, 0], [f + 9 + k * 8, WHEELS_DOWN]]
+  : [[f + 1, 0], [f + 9 + k * 8, WHEELS_DOWN], [ramp(f), 0]]);
+const layersDocked = (f) => (BACK(f) ? [[(f >> 1) + 0x51, RAMP_UP], [f + 1, 0], [f + 9, WHEELS_DOWN]]
+  : [[f + 1, 0], [f + 9, WHEELS_DOWN], [(f >> 1) + 0x51, RAMP_UP]]);
+const COMPOSED = {
+  game_stand: range(8).map((f) => [layersStand(f, 0)]),
+  game_move: range(8).map((f) => range(8).map((k) => layersStand(f, k))),
+  game_docked: range(8).map((f) => [layersDocked(f)]),
+};
+function compose(layers) {
+  const up = -RAMP_UP; // room above for the raised layer
+  const w = 250, h = 250 + up; // source: every picture of body_siege_tower.gm1 is 250 x 250 (tower_palette_probe.js, 07.12.2026)
+  const rgba = Buffer.alloc(w * h * 4);
+  for (const [n1, off] of layers) {
+    const s = picture(n1 - 1);
+    const rows = s.h - Math.max(off, 0);
+    for (let y = 0; y < rows; y++) {
+      for (let x = 0; x < s.w; x++) {
+        const i = (y * s.w + x) * 4;
+        if (!s.rgba[i + 3]) continue;
+        const o = ((y + up + off) * w + x) * 4;
+        rgba[o] = s.rgba[i]; rgba[o + 1] = s.rgba[i + 1]; rgba[o + 2] = s.rgba[i + 2]; rgba[o + 3] = 255;
+      }
+    }
+  }
+  return { w, h, rgba };
+}
+Object.assign(SETS, COMPOSED);
 fs.mkdirSync(outDir, { recursive: true });
 // Every picture is a 250 x 250 cell with the drawing somewhere inside. Each set is cut to the box all its pictures fill together
 // (so the pictures keep their places against each other), and a set with one picture per facing lies in one row, facings side
 // by side - 07.12.2026: uncut and stacked, the page shrank each tower to about 50 pixels.
 for (const [name, set] of Object.entries(SETS)) {
   const grid = set.every((r) => r.length === 1) ? [set.map((r) => r[0])] : set;
-  const pics = grid.map((line) => line.map(picture));
+  const pics = grid.map((line) => line.map((c) => (Array.isArray(c) ? compose(c) : picture(c))));
   let x0 = Infinity, y0 = Infinity, x1 = -1, y1 = -1;
   for (const s of pics.flat()) {
     for (let y = 0; y < s.h; y++) {

@@ -12,6 +12,7 @@ target, missile damage is a base value (halved for siege engines, scaled by fear
 import io
 import json
 import os
+import struct
 
 D = os.path.join("data", "research", "shc_wiki")
 # table -> (English label, German label, Liga key or None, Liga value converter)
@@ -821,8 +822,32 @@ def points(liga_path, h):
                              "An der Mauer: Richtung / 2 + 0x51 (4 Bilder), 0x33 höher - Richtungen 0, 6, 7 zeichnen sie zuerst, "
                              "die anderen zuletzt; nach Augenschein: die abgelegte Rampe"),
                             ("destroyed", "Destroyed: 0x55", "Zerstört: 0x55")]
-                    if all(os.path.exists(os.path.join(tower_dir, "tower_%s.png" % k)) for k, _e, _d in figs):
-                        gal = "<h4>%s</h4><div class='dirs bld'>%s</div>" % (ui(
+                    game_move = os.path.join(tower_dir, "tower_game_move.png")
+                    if all(os.path.exists(os.path.join(tower_dir, "tower_%s.png" % k)) for k, _e, _d in figs) and os.path.exists(game_move):
+                        # the layers put together as renderMap draws them (Daniel 07.12.2026 18:45 "Ja, Turm-Bewegung"); the
+                        # player steps the 8 wheel pictures of the chosen direction
+                        mw, mh = struct.unpack(">II", open(game_move, "rb").read()[16:24])
+                        cw, ch = mw // 8, mh // 8  # the strip is 8 directions x 8 wheel steps (tools/research/tower_frames.js)
+                        tower_tps = 5  # source: updateUnits @ 00579300 lines 551-555, 583-587: a wheel picture per move, a move every movement speed 3 (units.json) + stateBasedSpeed 1 (UpdateSiegeTower line 359) + 1 ticks on plain ground
+                        player = ("<figure><div class='anim' style='width:%dpx;height:%dpx;background-image:url(&quot;"
+                                  "unit_frames/ut_s_tower/tower_game_move.png&quot;)' data-cw='%d' data-ch='%d' data-facings='8' "
+                                  "data-seqs='[[0,1,2,3,4,5,6,7]]' data-tps='%d' data-exp='u58/game_move'></div><figcaption>%s"
+                                  "</figcaption></figure>" % (cw, ch, cw, ch, tower_tps, ui(
+                                      "Moving: 8 wheel pictures, one per move step = %d ticks on plain ground (direction: the "
+                                      "choice at the top of the page)" % tower_tps,
+                                      "Fahren: 8 Rad-Bilder, eines je Bewegungsschritt = %d Takte auf ebenem Boden (Richtung: "
+                                      "die Auswahl oben auf der Seite)" % tower_tps)))
+                        comp = "<h4>%s</h4><div class='dirs bld'>%s%s</div>" % (ui(
+                            "As the game draws the tower: the three layers put together in the code's order and offsets "
+                            "(renderMap @ 004e8cf0 lines 1015-1060; UpdateSiegeTower @ 00544750, updateUnits @ 00579300)",
+                            "So zeichnet das Spiel den Turm: die drei Schichten in Reihenfolge und Versatz des Codes übereinander "
+                            "(renderMap @ 004e8cf0 Zeilen 1015-1060; UpdateSiegeTower @ 00544750, updateUnits @ 00579300)"), player,
+                            "".join("<figure style='max-width:100%%'><img src='unit_frames/ut_s_tower/tower_%s.png' alt=''>"
+                                    "<figcaption>%s</figcaption></figure>" % (k, ui(e, d)) for k, e, d in [
+                                        ("game_stand", "Standing, 8 directions", "Stehen, 8 Richtungen"),
+                                        ("game_docked", "Docked at the wall, 8 directions (the lowered ramp 0x33 higher)",
+                                         "An der Mauer, 8 Richtungen (die abgelegte Rampe 0x33 höher)")]))
+                        gal = comp + "<h4>%s</h4><div class='dirs bld'>%s</div>" % (ui(
                             "In the game's colours: palette 0 of the picture file - the tower carries no player colour (its colour "
                             "owner is 0 from spawn on and set back to 0 on every tick). The owner's colour is on its small flag only, "
                             "drawn outside the campaign mode GM_SOLITARY while the tower is not dying (renderUnits @ 004e7810 lines "
