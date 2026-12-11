@@ -58,3 +58,26 @@
   part 3, game words Vorratslager / Wassertrog from the menu names, stale export path), fire_section.py (factor-0 row from the
   build menu, Liga sentence, link text), unit_sections.py part 3 (EN "campfire" removed, slave every second blow). Not taken:
   the six other AI target places the checker named (not re-read by me).
+- 11.12. 21:2x 3 KI-Gegner (Daniel 11.12. "gut dann starte ihn schau an und mache sofort bereich 3 ki gegner"). Searched first: page
+  headings in both languages (no AI section), tools/research (none), VillageStudio doku/Wissensstand.md (sections Bautempo, 4.
+  Verhalten - read, used as pointer only, every rule re-read in the export). New: tools/research/ai_lords.py ->
+  ai_lords.json (16 lords x 169 values from setAICParameters_01..16, checked against vanilla.json of UCP aicloader-1.1.2: 0
+  mismatches; negative run with 2 falsified values: both caught), ai_rules.json + ai_section.py (part 6: timing, building,
+  taxes and rations, trading, recruiting, strength/mood, target choice, Team-Liga). Read: updateDateAndTime, updateAIBehaviour,
+  004f1860, aiDecideOnNewBuildings, aiShouldBuild*, setNextFarmTypeToBuild, aiUpdateTaxesAndRations, aiBuyAndSellGoods,
+  sellExcessGoods, sellGoods, buyRequiredGoods, requestGoods, shareGoldAmongTeamMembers, aiRecruitUnits,
+  updateAIStrengthState, selectAttackTarget, setCurrentAttackStrength. Liga: code_abgleich lists 8 AI functions; evaluated 2
+  (6-month defend phase removed, weekly 'units that cannot reach the keep vanish' skipped), 6 hooks not evaluated. Lord names
+  cr.tex 79/239+9k. Parts 6-8 renumbered 7-9. Not read yet: siege engines, tunnels, raids in detail, sorties, patrols, AIV
+  plans, answers to a human ally. Notes for area 9 (Funfacts): 'Siege that!' is "Sturmfrei!" in German (cr.tex 94/23); AI units
+  that cannot reach their keep vanish weekly (004f1860 line 64, not in the Liga); short of supplies the AI tears buildings
+  down (updateAIStrengthState 209-240).
+- 11.12. 3 KI-Gegner, checker (DD-Berichte/SAI/pruefer_2026-12-11_ki_gegner.md): 6 red, 16 yellow, 4 missing. Re-read by me:
+  processDamageToBuilding 200-204 (ResourceRebuildDelay comes from losing a building, not from a missing resource),
+  aiShouldBuildFarm (0 = always for farms), updateAIStrengthState 164-216 (nervous while the team stays weak, first month no
+  teardown), aiShouldAttackOrWaitForTeamCoordination 25-34 (AttForceBase + extra; extra 0 vs troop value < 101), requestGoods
+  (human allies only), code_abgleich: destroyAnyBuildingInCategory RET 8 (Liga never tears down), setCurrentAttackStrength cap
+  200 -> 3000, 00424270 / 00530650 (weekly block: unreachable AI buildings removed, units that cannot reach the campground
+  vanish). All fixed in ai_rules.json; checker-only claims marked "laut Prüfer". Not taken over: missing items 23-25 (listed
+  as not read on the page). Test tests/test_ai_lords.py (3 cases, two negative). Browser 11.12. (own window, German): part 5
+  table and part 6 with the 16-lord table seen.
