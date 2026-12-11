@@ -1,0 +1,148 @@
+{
+ "_about": "Map and resources in Stronghold Crusader: the ground kinds of the map, which ground a building needs (deposits, fertile ground, oases) and how far from the enemy and the castle it may stand. Read by SAI on 11.12.2026 from the decompiled base exe (export folder SELFAWARE_GHIDRA_EXPORT, functions/<address>.json, field pseudocode, lines 1-based); ground bits: types.json enums Logic1 (LogicLayer) and Logic2 (Logic2Layer). Ground names: cr.tex group 8 (map editor landscaping buttons). Placement messages: cr.tex group 77 - the entry is the fail reason number (all 7 named reasons of BuildingFailReasonEnum match their text: 3, 4, 5, 6, 7 adjacency / iron / oil; the function that shows the text was not read). Daniel 07.12.2026 19:07 list item 4 'Karte und Rohstoffe: Vorkommen, fruchtbarer Boden, Oasen'; 11.12.2026 'Ja, Bereich 4'. Per building the page already shows height limit and whether it may stand on rocks, marsh or a dug moat (building_properties.py); trees and their growth are in part 3 (trees).",
+ "names_group": 8,
+ "messages_group": 77,
+ "ground": [
+  {
+   "entry": 180,
+   "bit": "L_SEA 0x1",
+   "en": "never built on",
+   "de": "nie bebaubar",
+   "code": "isBuildingPlacementAllowedAtTile @ 004f9a60 lines 102-104"
+  },
+  {
+   "entry": 185,
+   "bit": "L_RIVER 0x100000",
+   "en": "never built on; does not count as fertile",
+   "de": "nie bebaubar; zählt nicht als fruchtbar",
+   "code": "isBuildingPlacementAllowedAtTile @ 004f9a60 lines 108-110; checkBuildingCanBePlacedHere @ 005037b0 line 338"
+  },
+  {
+   "entry": 186,
+   "bit": "L_FORD 0x200000",
+   "en": "never built on",
+   "de": "nie bebaubar",
+   "code": "isBuildingPlacementAllowedAtTile @ 004f9a60 line 173"
+  },
+  {
+   "entry": 163,
+   "bit": "L_ROCKY 0x80",
+   "en": "only for the computer in a skirmish, and only buildings allowed on rocks (see each building)",
+   "de": "nur für den Computer im Gefecht, und nur Gebäude, die auf Felsen dürfen (siehe jedes Gebäude)",
+   "code": "isBuildingPlacementAllowedAtTile @ 004f9a60 lines 174-183; checkBuildingCanBePlacedHere @ 005037b0 lines 69-75"
+  },
+  {
+   "entry": 183,
+   "bit": "L_MARSH 0x20000000",
+   "en": "only buildings allowed on marsh (see each building)",
+   "de": "nur Gebäude, die auf Sumpf dürfen (siehe jedes Gebäude)",
+   "code": "isBuildingPlacementAllowedAtTile @ 004f9a60 lines 178-183"
+  },
+  {
+   "entry": 184,
+   "bit": "L_OIL 0x80000000",
+   "en": "a pitch rig needs at least 1 such field",
+   "de": "eine Pechgrube braucht mindestens 1 solches Feld",
+   "code": "checkBuildingCanBePlacedHere @ 005037b0 lines 335-337, 474-480"
+  },
+  {
+   "entry": 166,
+   "bit": "L_IRON 0x80000",
+   "en": "an iron mine needs at least 4 such fields",
+   "de": "eine Eisenmine braucht mindestens 4 solche Felder",
+   "code": "checkBuildingCanBePlacedHere @ 005037b0 lines 332-334, 466-473"
+  },
+  {
+   "entry": 165,
+   "bit": "L_BOULDERS 0x20000",
+   "en": "a quarry needs at least 8 such fields",
+   "de": "ein Steinbruch braucht mindestens 8 solche Felder",
+   "code": "checkBuildingCanBePlacedHere @ 005037b0 lines 329-331, 783-786"
+  },
+  {
+   "entry": 161,
+   "bit": "L2_OASIS_GRASS 0x10",
+   "en": "fertile; counts towards the 50 fields a farm needs",
+   "de": "fruchtbar; zählt zu den 50 Feldern, die eine Farm braucht",
+   "code": "checkBuildingCanBePlacedHere @ 005037b0 lines 340-344"
+  },
+  {
+   "entry": 155,
+   "bit": "L2_THICK_SCRUB 0x80",
+   "en": "fertile; counts towards the 50 fields a farm needs",
+   "de": "fruchtbar; zählt zu den 50 Feldern, die eine Farm braucht",
+   "code": "checkBuildingCanBePlacedHere @ 005037b0 lines 345-349"
+  },
+  {
+   "entry": 162,
+   "bit": "L2_SCRUB 0x1",
+   "en": "fertile, but does not count towards the 50",
+   "de": "fruchtbar, zählt aber nicht zu den 50",
+   "code": "checkBuildingCanBePlacedHere @ 005037b0 lines 350-353"
+  }
+ ],
+ "deposits": [
+  {
+   "en": "Farms (wheat, hops, apples, dairy): every field of the building site must be fertile - oasis grass, thick scrub or scrub, not on a river - else 'Farms must be placed on an oasis.'; and at least 50 of them must be oasis grass or thick scrub, else 'This land is not fertile enough.'",
+   "de": "Farmen (Weizen, Hopfen, Äpfel, Milch): jedes Feld des Bauplatzes muss fruchtbar sein - Oasengras, dichtes Gebüsch oder Gebüsch, nicht auf einem Fluss -, sonst „Farmen müssen auf einer Oase platziert werden.“; und mindestens 50 davon müssen Oasengras oder dichtes Gebüsch sein, sonst „Das Land ist nicht fruchtbar genug.“",
+   "code": "checkBuildingCanBePlacedHere @ 005037b0 lines 338-354, 362-375 (fail reasons 0x16 and 0x17 = cr.tex 77/22 and 77/23)"
+  },
+  {
+   "en": "Farms above their height limit: the game only plays a warning sound (placement_warning18-21.wav, one per farm kind), no text (by the checker; the limit per building is on its page).",
+   "de": "Farmen über ihrer Höhengrenze: das Spiel spielt nur einen Warnton (placement_warning18-21.wav, je Farmart einer), keinen Text (laut Prüfer; die Grenze je Gebäude steht auf seiner Seite).",
+   "code": "isBuildingPlacementAllowedAtTile @ 004f9a60 lines 54-71 (placementWarning 1-4); 004451c0 lines 831-833 (by the checker)"
+  },
+  {
+   "en": "Iron mine: at least 4 iron fields under the site, else 'Iron mine must be built on Iron ore.'",
+   "de": "Eisenmine: mindestens 4 Eisen-Felder unter dem Bauplatz, sonst „Die Eisenmine muss auf Eisenerz gebaut werden.“",
+   "code": "checkBuildingCanBePlacedHere @ 005037b0 lines 466-473 (BFRE_NOT_IRON_ORE = 5 = cr.tex 77/5)"
+  },
+  {
+   "en": "Pitch rig: at least 1 pitch field under the site, else 'Pitch rig must be built on Oil in the marsh.'",
+   "de": "Pechgrube: mindestens 1 Pech-Feld unter dem Bauplatz, sonst „Die Pechgrube muss auf Pechvorkommen im Sumpf gebaut werden.“",
+   "code": "checkBuildingCanBePlacedHere @ 005037b0 lines 474-480 (BFRE_NOT_OIL_MARSH = 6 = cr.tex 77/6)"
+  },
+  {
+   "en": "Quarry: at least 8 boulder fields under the site (no message of its own).",
+   "de": "Steinbruch: mindestens 8 Felsblock-Felder unter dem Bauplatz (ohne eigene Meldung).",
+   "code": "checkBuildingCanBePlacedHere @ 005037b0 lines 783-786"
+  },
+  {
+   "en": "Trees of kinds 1-4 and 15 (all kinds except 5-14 and 16-19) block building for a human; the computer may build over them in a skirmish (not in the campaign). Kinds 5-14 and 16-19 do not block.",
+   "de": "Bäume der Arten 1-4 und 15 (alle Arten außer 5-14 und 16-19) versperren dem Menschen den Bau; der Computer darf im Gefecht darüber bauen (nicht in der Kampagne). Die Arten 5-14 und 16-19 versperren nichts.",
+   "code": "isBuildingPlacementAllowedAtTile @ 004f9a60 lines 142-171"
+  },
+  {
+   "en": "Whether an iron, pitch or boulder field is ever used up: the update functions of iron mine and pitch rig do not write the ground layer - no using-up found.",
+   "de": "Ob ein Eisen-, Pech- oder Felsblock-Feld je aufgebraucht wird: die Ablauf-Funktionen von Eisenmine und Pechgrube schreiben die Bodenschicht nicht - kein Aufbrauchen gefunden.",
+   "code": "UpdateIronMine @ 0041cc70, UpdatePitchRig @ 00410ee0 (no assignment to LogicLayer; searched 11.12.2026)"
+  }
+ ],
+ "distance": [
+  {
+   "en": "Most buildings: no enemy unit closer than 30 fields (campaign and single mission) or 15 (multiplayer and skirmish), straight line, else 'Too close to enemy to build'; in the campaign and single missions also not too close to a signpost. Not in the map editor and not in the 'Siege that!' mode.",
+   "de": "Die meisten Gebäude: keine feindliche Einheit näher als 30 Felder (Kampagne und Einzelmission) oder 15 (Mehrspieler und Gefecht), in Luftlinie, sonst „Der Feind ist zu nahe.“; in Kampagne und Einzelmission außerdem nicht zu nah an einem Wegweiser. Nicht im Karteneditor und nicht im „Sturmfrei“-Modus.",
+   "code": "checkBuildingCanBePlacedHere @ 005037b0 lines 103-132 (0x11 = cr.tex 77/17, 0x15 = 77/21); isEnemyTooCloseUnk lines 27-29 and isSignPostWithinDistance lines 19-21 (by the checker)"
+  },
+  {
+   "en": "Resource buildings - woodcutter hut, ox tether, quarry, the four farms, iron mine, pitch rig - have no distance rule to the enemy.",
+   "de": "Rohstoff-Gebäude - Holzfällerhütte, Ochsenjoch, Steinbruch, die vier Farmen, Eisenmine, Pechgrube - haben keine Abstandsregel zum Feind.",
+   "code": "checkBuildingCanBePlacedHere @ 005037b0 lines 210-223 (straight to the field check)"
+  },
+  {
+   "en": "Walls, towers, gatehouses and moats: 30 fields from the enemy in single player; in multiplayer and skirmish 15, no enemy building within 7, and within the castle range of the keep - 45 fields on a 160 map, 50 on 200, 60 on 300, else 70 - else 'Too far from your castle to build'. Killing pits, pitch ditches, the drawbridge and caged war dogs get 5 more (at most 10 caged war dogs).",
+   "de": "Mauern, Türme, Torhäuser und Gräben: 30 Felder vom Feind im Einzelspieler; im Mehrspieler und Gefecht 15, kein feindliches Gebäude in 7 Feldern, und innerhalb des Burgbereichs um den Bergfried - 45 Felder auf einer 160er-Karte, 50 auf 200, 60 auf 300, sonst 70 -, sonst „Die Entfernung zu Eurer Burg ist zu groß.“ Mörderlöcher, Pechgräben, die Zugbrücke und Hundezwinger bekommen 5 dazu (höchstens 10 Hundezwinger).",
+   "code": "checkBuildingCanBePlacedHere @ 005037b0 lines 134-206, 241-265 (0x12 = cr.tex 77/18); getCastleBuildRangeForMapSize"
+  },
+  {
+   "en": "Stockpile, granary and armory in multiplayer and skirmish: not within 3 fields of the enemy. A further one must touch an existing one; with 32 empty stockpiles (8 empty granaries or armories) no further one is allowed, without a message.",
+   "de": "Vorratslager, Kornspeicher und Waffenkammer im Mehrspieler und Gefecht: nicht in 3 Feldern vom Feind. Ein weiteres muss an ein vorhandenes stoßen; bei 32 leeren Vorratslagern (8 leeren Kornspeichern oder Waffenkammern) geht kein weiteres, ohne Meldung.",
+   "code": "checkBuildingCanBePlacedHere @ 005037b0 lines 224-238, 482-538 (3, 7, 4 = cr.tex 77/3, 77/7, 77/4); getEmptyBuildingCount @ 0040a950 lines 18-19 counts only empty ones (by the checker)"
+  },
+  {
+   "en": "Siege engines: not within 3 fields of the enemy (not in the map editor and 'Siege that!').",
+   "de": "Belagerungsgeräte: nicht in 3 Feldern vom Feind (nicht im Karteneditor und bei „Sturmfrei!“).",
+   "code": "checkBuildingCanBePlacedHere @ 005037b0 lines 266-283"
+  }
+ ]
+}

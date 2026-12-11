@@ -1735,22 +1735,27 @@ def main(out, stamp):
     from ai_section import points as ai_points
     points += ai_points({"ui": ui, "src": src, "gt": game_text, "esc": esc,
                          "cr_en": _cr(_tx["en"], _tx["text_start_byte"]), "cr_de": _cr(_tx["de"], _tx["text_start_byte"])})
-    # 7 open points, verbatim
+    # 7 game area 'Karte und Rohstoffe' (same list, item 4; Daniel 11.12.2026 "Ja, Bereich 4"): map_section.py;
+    # the parts after it moved one number up again (8 open points, 9 full reports, 10 formulas as code)
+    from map_section import points as map_points
+    points += map_points({"ui": ui, "src": src, "gt": game_text, "esc": esc,
+                          "cr_en": _cr(_tx["en"], _tx["text_start_byte"]), "cr_de": _cr(_tx["de"], _tx["text_start_byte"])})
+    # 8 open points, verbatim
     points.append(
         {
-            "titel": "7. Open points",
+            "titel": "8. Open points",
             "hint": "worker_states_from_code.json 'open', answered later: data/research/worker_states/open_points_answers.json",
             "html": open_points_table(st.get("open", [])),
             "rat": "",
         }
     )
 
-    # 8 the five full code-reading reports, verbatim (every line reference) - so no detail is lost
+    # 9 the five full code-reading reports, verbatim (every line reference) - so no detail is lost
     for f in sorted(x for x in os.listdir(ORT) if x.startswith("helper_") and x.endswith(".md")):
         text = io.open(os.path.join(ORT, f), encoding="utf-8").read()
         points.append(
             {
-                "titel": "8. Full report: %s" % f[:-3],
+                "titel": "9. Full report: %s" % f[:-3],
                 "hint": "data/research/worker_states/%s (code reading with line references, spot-checked)"
                 % f,
                 "html": answers_box(f[:-3]) + "<pre style='white-space:pre-wrap;font-size:12px'>%s</pre>" % esc(text),
@@ -1758,13 +1763,13 @@ def main(out, stamp):
             }
         )
 
-    # 9 the formulas as code (constants, Liga values, tests) - crates/samurai-kern/src/worker_model.rs verbatim
+    # 10 the formulas as code (constants, Liga values, tests) - crates/samurai-kern/src/worker_model.rs verbatim
     code = io.open(
         os.path.join("crates", "samurai-kern", "src", "worker_model.rs"), encoding="utf-8"
     ).read()
     points.append(
         {
-            "titel": "9. Formulas as code: worker_model.rs",
+            "titel": "10. Formulas as code: worker_model.rs",
             "hint": "crates/samurai-kern/src/worker_model.rs - tests: cargo test --release --lib worker_model",
             "html": "<pre style='white-space:pre-wrap;font-size:12px'>%s</pre>" % esc(code),
             "rat": "",

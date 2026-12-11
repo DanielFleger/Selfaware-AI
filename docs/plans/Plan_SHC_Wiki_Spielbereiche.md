@@ -81,3 +81,11 @@
   vanish). All fixed in ai_rules.json; checker-only claims marked "laut Prüfer". Not taken over: missing items 23-25 (listed
   as not read on the page). Test tests/test_ai_lords.py (3 cases, two negative). Browser 11.12. (own window, German): part 5
   table and part 6 with the 16-lord table seen.
+- 11.12. 4 Karte und Rohstoffe (Daniel "Ja, Bereich 4"). Searched first: page headings + text in both languages (only the game's
+  help texts "must be placed on fertile oasis grassland"; building_properties.py already shows height limit and rock / marsh /
+  moat per building; part 3 has trees). Read: checkBuildingCanBePlacedHere 005037b0 (iron >= 4, oil >= 1, boulders >= 8, farms
+  all fertile + >= 50 oasis grass / thick scrub, distances 30/15, keep range, adjacency 32/8/8, dog cages 10), isBuildingPlacement
+  AllowedAtTile 004f9a60 (sea, river, ford, rocky AI-only, marsh, moat, trees), getCastleBuildRangeForMapSize (160:45, 200:50,
+  300:60, else 70), enums Logic1 / Logic2 / BuildingFailReasonEnum; ground names cr.tex 8/155-186; messages cr.tex 77 (entry =
+  fail reason, 7 of 7 named reasons match). Liga: none of the 5 functions differ (all 4581 compared). New: map_rules.json,
+  map_section.py (part 7); parts 7-9 renumbered 8-10. Browser 11.12. (own window, German): part 7 seen.
