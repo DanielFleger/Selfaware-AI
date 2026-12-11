@@ -1,0 +1,174 @@
+{
+ "_about": "Fire in Stronghold Crusader: how it starts, spreads, damages and goes out. Read by SAI on 07.12.2026 from the decompiled base exe (export folder in the environment variable SELFAWARE_GHIDRA_EXPORT, since 09.12.2026 C:/Users/danie/Projekte/Hobbies/Games/Stronghold_Crusader/SHC Modding/Work/engine-knowledge/exports/reference; functions/<address>.json, field pseudocode, lines 1-based); corrected after the checker on 11.12.2026 (DD-Berichte/SAI/pruefer_2026-12-11_feuer.md, every changed rule re-read). Team-Liga: code_abgleich.json (lauf_s_20261103) lists three of the functions cited here as changed - processEntityHitBuildingOrUnit (other building damage values; the fire ballista's PUSH 0xa at 0040805b is not in the diff), UpdateSlave (PUSH 8 at 0057239c -> 1: blow damage on non-flammable buildings; a hook at 00571ff6 not evaluated) and processFireDamageToUnit (fire damage to units, part 3) - plus UpdateFireBallista (PUSH 0x34 at 00577e01 -> 0x25: search radius of aiFindBuildingToAttack). UCP option o_firecooldown is off in the Liga (ucp-config.yml lines 181-185). Building names: cr.tex (build-menu hover text by building type, else group 78 'This was a ...'). Daniel 07.12.2026 19:07 list item 2 'Feuer', 19:12 'ja'. Spreading, fire damage to units (with the Liga value), pitch ditches, killing pits, the engineer's pitch pot, the fire ballista, the oil smelter and the slaves are in part 3 (unit_sections.py, anchor units-fire) and are not repeated here.",
+ "flammability": {
+  "source": "getBuildingFlammabilityFactor @ 00410920 lines 7-61",
+  "groups": [
+   {
+    "factor": 1,
+    "types": [
+     1,
+     3,
+     4,
+     5,
+     7,
+     8,
+     9,
+     11,
+     12,
+     14,
+     15,
+     16,
+     18,
+     19,
+     20,
+     23,
+     24,
+     25,
+     26,
+     30,
+     31,
+     32,
+     33,
+     34,
+     35,
+     36,
+     37,
+     38,
+     62,
+     63,
+     65,
+     92,
+     93,
+     95,
+     97,
+     103,
+     106,
+     107
+    ],
+    "en": "burns; counts once when an event picks buildings to set on fire",
+    "de": "brennt; zählt einfach, wenn ein Ereignis Gebäude zum Anzünden auswählt"
+   },
+   {
+    "factor": 5,
+    "types": [
+     13,
+     17,
+     22,
+     28
+    ],
+    "en": "burns; counts five times when an event picks buildings to set on fire",
+    "de": "brennt; zählt fünffach, wenn ein Ereignis Gebäude zum Anzünden auswählt"
+   },
+   {
+    "factor": 4,
+    "types": [
+     53,
+     55,
+     56,
+     57,
+     58,
+     59
+    ],
+    "en": "burns from any fire - also the owner's own - except fire from a fire thrower (fireIntensity 1); never picked by events; can burn again at once (no cooldown); goes out by itself (see below)",
+    "de": "brennt durch jedes Feuer - auch das eigene -, außer Feuer eines Feuerwerfers (fireIntensity 1); nie von Ereignissen gewählt; kann sofort wieder brennen (keine Sperrzeit); geht von selbst aus (siehe unten)"
+   },
+   {
+    "factor": 0,
+    "types": [],
+    "en": "never burns (build-menu buildings below), also walls, gatehouses, BT_CAMPFIRE (type 51) and the siege tents",
+    "de": "brennt nie (Gebäude aus dem Baumenü unten), dazu Mauern, Torhäuser, BT_CAMPFIRE (Typ 51) und die Belagerungszelte",
+    "types_from_menu": true,
+    "types_skip": [
+     54,
+     80,
+     81,
+     82,
+     83,
+     84
+    ],
+    "source_extra": "lightUpBuilding @ 0041c810 lines 39-42 (factor 0 returns before any fire)"
+   }
+  ]
+ },
+ "starts": [
+  {
+   "en": "A fire reaches a field with a building of another player: the building catches fire (lightUpBuilding). A player's own fire never lights his own buildings - only his own parade grounds and campground (factor 4). A building in its cooldown does not catch fire, and a fire on a flammable building that is not burning goes out at once.",
+   "de": "Ein Feuer erreicht ein Feld mit einem Gebäude eines anderen Spielers: das Gebäude fängt Feuer (lightUpBuilding). Das eigene Feuer zündet nie die eigenen Gebäude an - nur die eigenen Paradeplätze und das eigene Lagerfeuer (Faktor 4). Ein Gebäude in seiner Sperrzeit fängt kein Feuer, und ein Feuer auf einem brennbaren Gebäude, das nicht brennt, geht sofort aus.",
+   "code": "lightUpBuilding @ 0041c810 lines 24-50; called from IgniteFireAtMiniTile @ 004052e0 line 46, AFireSpreadFunction @ 004054e0 line 39, SomeFireSpreadFunction @ 00405130 line 35; UpdateFireEntity @ 00405680 lines 119-128"
+  },
+  {
+   "en": "Map-editor event 'fire' (single player): always hits the player at this computer, and only if he has a campground. It lights up to the given number of random buildings that do not burn yet and are not in their cooldown; blacksmith, bakery, inn and oil smelter are picked five times as often. The number is only an upper limit: after each fire the code takes the weight of building 2000 instead of the lit one, so later rounds can light nothing.",
+   "de": "Ereignis „Feuer“ des Karteneditors (Einzelspieler): trifft immer den Spieler an diesem Rechner, und nur, wenn er ein Lagerfeuer hat. Es zündet bis zur angegebenen Zahl zufällige Gebäude an, die noch nicht brennen und nicht in ihrer Sperrzeit sind; Schmiede, Bäckerei, Schenke und Pechkessel werden fünfmal so oft gewählt. Die Zahl ist nur eine Obergrenze: nach jedem Feuer nimmt der Code das Gewicht von Gebäude 2000 statt des angezündeten, darum können spätere Runden nichts mehr anzünden.",
+   "code": "spreadFireRandomlyToBuildings @ 00422c60 lines 21-83 (line 68 getBuildingFlammabilityFactor(2000)); called from MenuItemActionHandler_General_CreateEventCallbackFunction @ 004c1770 lines 28 and 434 and processSingleplayerEvents @ 004c31a0 line 1863"
+  },
+  {
+   "en": "Burning trees: a fire on a tree field lights the tree. Tree kinds 1 to 4 burn only when grown (stage 3 or more) and while at most 19 trees burn on the map (field3176 counts the burning trees, without kind 15); they then light their own field and the 8 around it with fire of level 2. Kind 15 (TT_APPLEUnk) lights only its own field. All other kinds do not burn: they are removed at once.",
+   "de": "Brennende Bäume: ein Feuer auf einem Baumfeld zündet den Baum an. Baumarten 1 bis 4 brennen nur ausgewachsen (Stufe 3 oder mehr) und solange höchstens 19 Bäume auf der Karte brennen (field3176 zählt die brennenden Bäume, ohne Art 15); dann zünden sie ihr eigenes Feld und die 8 Felder ringsum mit Feuer der Stufe 2 an. Art 15 (TT_APPLEUnk) zündet nur ihr eigenes Feld an. Alle anderen Arten brennen nicht: sie werden sofort entfernt.",
+   "code": "lightUpTree @ 004f2280 lines 12-62; igniteFireAtTilesDistanceAway @ 004a2dd0 lines 36-48 and 138-147; updateTrees @ 004f3d60 lines 15, 83-87, 94-95"
+  }
+ ],
+ "spread": {
+  "see": "units-fire",
+  "rules": [
+   {
+    "en": "A field fire burns out by itself: its counter goes up by 2 per step and it goes out after the 5th step. Its level stays until then - the check 'at 6 drop to level 2' never hits, because the counter is odd when it is checked. On a burning building it is kept alive at level 3 or more for as long as the building burns.",
+    "de": "Ein Feuer auf einem Feld brennt von selbst aus: sein Zähler steigt je Schritt um 2, nach dem 5. Schritt geht es aus. Seine Stufe bleibt bis dahin - die Prüfung „bei 6 auf Stufe 2 senken“ greift nie, weil der Zähler beim Prüfen ungerade ist. Auf einem brennenden Gebäude bleibt es mit mindestens Stufe 3 an, solange das Gebäude brennt.",
+    "code": "UpdateFireEntity @ 00405680 lines 107-137"
+   }
+  ]
+ },
+ "buildings": {
+  "rules": [
+   {
+    "en": "A burning building takes damage every 20th pass (gameTicksLoadBalancer % 20 == 5): 4 for hovel, woodcutter, hunter's post and the four farms, 1 for all others. It burns until it is destroyed or put out; its fire counter (fireDuration, 16 bit, +1 per pass) only comes back to 0 after 65,536 passes - whether a building lasts that long is not measured.",
+    "de": "Ein brennendes Gebäude nimmt bei jedem 20. Durchlauf Schaden (gameTicksLoadBalancer % 20 == 5): 4 bei Hütte, Holzfällerhütte, Jägerstand und den vier Farmen, 1 bei allen anderen. Es brennt, bis es zerstört oder gelöscht ist; sein Feuerzähler (fireDuration, 16 Bit, +1 je Durchlauf) kommt erst nach 65.536 Durchläufen wieder auf 0 - ob ein Gebäude so lange hält, ist nicht gemessen.",
+    "code": "updateBuildings @ 00422e20 lines 120-140 and 153-154"
+   },
+   {
+    "en": "Parade grounds and the campground do not take the normal fire damage (they have no health of their own). Every 20th pass they lose 1; below 490 they are set back to 500 and the fire goes out by itself.",
+    "de": "Paradeplätze und das Lagerfeuer nehmen den normalen Feuerschaden nicht (sie haben keine eigenen Lebenspunkte). Bei jedem 20. Durchlauf verlieren sie 1; unter 490 werden sie auf 500 zurückgesetzt, und das Feuer geht von selbst aus.",
+    "code": "updateBuildings @ 00422e20 lines 121, 141-150; health table at 0x5b9458 is 0 for types 53, 55-59 (read by the checker 11.12.2026)"
+   },
+   {
+    "en": "Once put out, a building cannot catch fire again for 2000 passes (cooldownTimer, counted down by 1 per building update). Parade grounds and the campground skip this check.",
+    "de": "Nach dem Löschen kann ein Gebäude 2000 Durchläufe lang nicht wieder Feuer fangen (cooldownTimer, je Gebäude-Durchlauf um 1 heruntergezählt). Paradeplätze und das Lagerfeuer überspringen diese Prüfung.",
+    "code": "extinguishBuildingFire @ 004109f0 line 23; lightUpBuilding @ 0041c810 lines 24-37; updateBuildings @ 00422e20 lines 169-172"
+   },
+   {
+    "en": "When your own building catches fire the warning sound General_Warning16.wav plays (code comment 'Buildings are on fire') - only when more than 800 passes lie since the last time.",
+    "de": "Fängt ein eigenes Gebäude Feuer, kommt der Warnton General_Warning16.wav (im Code als „Buildings are on fire“ vermerkt) - nur wenn seit dem letzten Mal mehr als 800 Durchläufe vergangen sind.",
+    "code": "lightUpBuilding @ 0041c810 lines 65-71"
+   },
+   {
+    "en": "The AI's fire ballista aims only at buildings that do not burn yet and can burn (not factor 0 or 4), within its search radius (52, Team-Liga 37).",
+    "de": "Die Feuerballiste der KI zielt nur auf Gebäude, die noch nicht brennen und brennen können (nicht Faktor 0 oder 4), in ihrem Suchradius (52, Team-Liga 37).",
+    "code": "aiFindBuildingToAttack @ 00419eb0 lines 27-35, called only from UpdateFireBallista @ 00577cc0 line 80; Liga: code_abgleich PUSH 0x34 -> 0x25 at 00577e01"
+   }
+  ]
+ },
+ "extinguish": {
+  "rules": [
+   {
+    "en": "Only the fire watch puts out burning buildings (parade grounds and the campground go out by themselves, see above). He belongs to a well or water pot - the water pot has 3 of them - and looks for the nearest burning building of his own team that he can walk to (allies' buildings too); there is no range beyond that. He walks to its entrance and throws water.",
+    "de": "Brennende Gebäude löscht nur die Feuerwache (Paradeplätze und das Lagerfeuer gehen von selbst aus, siehe oben). Sie gehört zu einem Brunnen oder Wassertrog - der Wassertrog hat 3 davon - und sucht das nächste brennende Gebäude des eigenen Teams, zu dem sie laufen kann (auch Gebäude von Verbündeten); eine Reichweite darüber hinaus gibt es nicht. Sie geht zu seinem Eingang und wirft Wasser.",
+    "code": "UpdateFireWatch @ 00543340 lines 75-92 and 151-206; findClosestReachableAlliedBuilding @ 00410b10 lines 17-49 (distance limit 1000, reachability check); workers of the water pot: 0040f9d0 lines 77-94 (the well: not read)"
+   },
+   {
+    "en": "One throw puts the whole building out at once, and every building placed together with it (same uidWhenPlaced) too.",
+    "de": "Ein Wurf löscht das ganze Gebäude auf einmal, dazu jedes Gebäude, das mit ihm zusammen gesetzt wurde (gleiche uidWhenPlaced).",
+    "code": "UpdateFireWatch @ 00543340 lines 256-279; extinguishBuildingFire @ 004109f0 lines 17-57"
+   },
+   {
+    "en": "Fire on open ground and on pitch ditches is not put out by anyone; it burns out by itself.",
+    "de": "Feuer auf freiem Boden und auf Pechgräben löscht niemand; es brennt von selbst aus.",
+    "code": "extinguishBuildingFire is called only from UpdateFireWatch @ 00543340 lines 261, 275 and updateBuildings @ 00422e20 line 148"
+   },
+   {
+    "en": "In fire from a fire thrower the fire watch takes no damage at all: his 1 is halved and rounded down to 0 (the 1 itself is in the table of part 3).",
+    "de": "In Feuer eines Feuerwerfers nimmt die Feuerwache gar keinen Schaden: ihre 1 wird halbiert und auf 0 abgerundet (die 1 selbst steht in der Tabelle von Teil 3).",
+    "code": "processFireDamageToUnit @ 00532460 lines 25-27 and 32-34"
+   }
+  ]
+ },
+ "starts_see": "units-fire"
+}

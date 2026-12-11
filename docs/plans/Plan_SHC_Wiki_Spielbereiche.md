@@ -27,9 +27,34 @@
 - Every number with its code line; Liga values from liga_ai.json / rebalancer / code_abgleich; "nicht gemessen" where it is so.
 - Game names only from cr.tex (the page check stops made-up German words).
 - No game start without Daniel's yes (start-riegel).
+- Before building: list EVERY section and h3 of the built page and every builder line that names the topic, in full, not cut by
+  `head` (07.12.2026 Feuer: `grep ... | sort | uniq -c | head -40` hid the existing block "3. Units: damage that does not come
+  from units (fire and traps)"; found only while building). Handgriff: `grep -n -i "<topic>" tools/research/*.py | grep -i "titel\|<h3\|id='"`
+  and `grep -o "<h[23][^>]*>[^<]*<" docs/research/Worker_Knowledge.html | grep -i "<topic word en>\|<topic word de>"` - read all hits.
 
 ## Log
 
 - 19:08 plan written, starting 1 Handel.
 - 19:09 1 Handel: ALREADY ON THE PAGE - building 'Marketplace' has the price table of all goods (buy / sell 5 pieces, base and Liga, worker_knowledge_sheet.py lines 461-473, goods.json from goods_read.py) and 'how a trade works' (ProcessBuyOrSell @ 00465e60). My inventory sheet of 19:02 called it missing: the sample read only the first 300 characters of the German spans and counted German words - a weak sample generalised (my error, told Daniel). Before each next area: grep the built page in both languages AND the sheet builder for the topic. Next: 2 Feuer.
 - 19:10 2 Feuer, started. On the page so far (grep): fire watch walks to burning buildings (worker_knowledge_sheet.py ~583-594, UpdateFireWatch @ 00543340 lines 156-165), pitch store destroyed sets fire (strength 3, ~877); NO rule section on fire. Read: spreadFireRandomlyToBuildings @ 00422c60 - lights `count` random buildings of a player, weighted by getBuildingFlammabilityFactor (factor 0 or 4: never, 5: weight 5, else 1; lines 21-83; lightUpBuilding). Next: callers of it (events?), SomeFireSpreadFunction @ 00405130, AFireSpreadFunction @ 004054e0, lightUpBuilding, getBuildingFlammabilityFactor table per building type, fire damage per tick, how wells / water pots put it out, Liga changes (code_abgleich).
+- 19:19 2 Feuer read: getBuildingFlammabilityFactor (groups 1 / 5 / 4 / 0), lightUpBuilding (own fire spares own buildings except
+  factor 4; cooldown; warning every 800), updateBuildings (damage 1 or 4 per 20th pass, parade grounds go out below 490),
+  extinguishBuildingFire (cooldown 2000), UpdateFireWatch + findClosestReachableAlliedBuilding (team, nearest reachable, whole
+  building + same uidWhenPlaced), fire sources (slaves, fire ballista < 50 health, pitch store, events, trees), Liga: only
+  processFireDamageToUnit differs (rebalancer fire table, liga_ai castle.fire_damage 75). Found while building: part 3 already has
+  spreading / unit damage / pitch ditches / killing pits / pitch pot (unit_sections.py 418-500, anchor units-fire) - my first
+  grep missed it (rule added above). New part "5. Fire" (fire_section.py, fire_rules.json) holds only what was missing and links
+  to part 3; parts 5-7 renumbered 6-8. Name bug fixed: empty mapper matched the ruins button. cr.tex 78/59 is a placeholder "59".
+  Browser checked EN + DE. Checker running.
+- 11.12. 20:43 2 Feuer, checker (new session, other account; report DD-Berichte/SAI/pruefer_2026-12-11_feuer.md): 4 red, 13 yellow,
+  5 missing, 4 grey. Re-read by me before changing: UpdateFireEntity 107-137 (counter +1, check ==6, +1 -> check only sees odd
+  values: level never drops to 2, out after the 5th step), igniteFireAtTilesDistanceAway 36-48 (distance 1 = own field, so trees
+  1-4 light own field + 8 around, kind 15 only its own field), processDamageToBuilding 243-262 (oil smelter only),
+  code_abgleich (processEntityHitBuildingOrUnit, UpdateSlave, processFireDamageToUnit, UpdateFireBallista listed; ballista
+  PUSH 0xa at 0040805b not in diff), lightUpBuilding 24-50 (grounds skip cooldown; campfire type 51 factor 0), updateBuildings
+  120-172, spreadFireRandomlyToBuildings 21-83 (line 68 uses building 2000), updateTrees 15/83-95, aiFindBuildingToAttack 27-35
+  (only caller UpdateFireBallista 80), findClosestReachableAlliedBuilding 17-40, water pot 3 workers 0040f9d0 77-94,
+  ucp-config o_firecooldown off. Fixed: fire_rules.json (rules rewritten, slaves / ballista / oil smelter removed as repeats of
+  part 3, game words Vorratslager / Wassertrog from the menu names, stale export path), fire_section.py (factor-0 row from the
+  build menu, Liga sentence, link text), unit_sections.py part 3 (EN "campfire" removed, slave every second blow). Not taken:
+  the six other AI target places the checker named (not re-read by me).

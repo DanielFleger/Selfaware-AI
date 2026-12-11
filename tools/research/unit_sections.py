@@ -449,7 +449,7 @@ def points(liga_path, h):
                "difference to the neighbour tile is at most 24; the new fire lands at a random offset around that point, by the "
                "checker 0 to 2 tiles away, also diagonal (offset table at 0x5b6e70). Gatehouses, towers and tiles with LogicLayer "
                "bits 0x10300131 never burn; trees do. Buildings: by the checker only flammable buildings of another owner catch "
-               "fire - own fire lights own buildings only on campfire, camp ground and parade grounds - and a burning building with "
+               "fire - own fire lights own buildings only on camp ground and parade grounds (the campfire, type 51, never burns: fire_rules.json, part 5) - and a burning building with "
                "fireDuration above 399 throws embers up to about 3 tiles that start new fires and light pitch ditches "
                "(UpdateFireEntity lines 102-209; IgniteFireAtMiniTile @ 004052e0 lines 19-63; checker: 0041c810 lines 34-61, "
                "00410800, not read by me).",
@@ -457,7 +457,8 @@ def points(liga_path, h):
                "Höhenunterschied zum Nachbarfeld höchstens 24 ist; das neue Feuer landet mit einem Zufallsversatz um diesen Punkt, "
                "laut Prüfer 0 bis 2 Felder weit, auch schräg (Versatztabelle bei 0x5b6e70). Torhäuser, Türme und Felder mit "
                "LogicLayer-Bits 0x10300131 brennen nie, Bäume schon. Gebäude: laut Prüfer fangen nur brennbare Gebäude eines anderen "
-               "Besitzers Feuer - eigenes Feuer zündet eigene Gebäude nur bei Lagerfeuer und Paradeplätzen -, und ein brennendes "
+               "Besitzers Feuer - eigenes Feuer zündet eigene Gebäude nur bei Lagerfeuer und Paradeplätzen (BT_CAMPFIRE, Typ 51, "
+               "brennt nie: fire_rules.json, Teil 5) -, und ein brennendes "
                "Gebäude mit fireDuration über 399 wirft Glut bis etwa 3 Felder weit, die neue Feuer und Pechgräben "
                "entzündet (UpdateFireEntity Zeilen 102-209; IgniteFireAtMiniTile @ 004052e0 Zeilen 19-63; Prüfer: 0041c810 Zeilen "
                "34-61, 00410800, von mir nicht gelesen)."),
@@ -513,10 +514,12 @@ def points(liga_path, h):
                "337-353; processDamageToBuilding @ 00516b80 Zeilen 243-264). In dieser Funktion ändert die Team-Liga andere "
                "Gebäude-Schadenswerte - laut Prüfer Tribok 60 -> 120, Katapult 20 -> 40 und einen Grundwert 10 -> 15; die 10 der "
                "Feuerballiste bleiben (code_abgleich vom 03.11.2026)."),
-            ui("Slaves set flammable buildings on fire instead of hitting them; other buildings take 8 per blow (Team-Liga 1) "
-               "(UpdateSlave @ 00571c00 lines 568-590; Liga: liga_ai.json units.Arabian slave.buildingDamage).",
-               "Sklaven zünden brennbare Gebäude an, statt sie zu schlagen; andere Gebäude nehmen 8 je Schlag (Team-Liga 1) "
-               "(UpdateSlave @ 00571c00 Zeilen 568-590; Liga: liga_ai.json units.Arabian slave.buildingDamage)."),
+            ui("Slaves set flammable buildings on fire instead of hitting them - on every second blow, and not while the building "
+               "burns or is in its cooldown; other buildings take 8 per blow (Team-Liga 1) "
+               "(UpdateSlave @ 00571c00 lines 547-590, re-read 11.12.2026; Liga: liga_ai.json units.Arabian slave.buildingDamage).",
+               "Sklaven zünden brennbare Gebäude an, statt sie zu schlagen - bei jedem zweiten Schlag und nicht, solange das Gebäude "
+               "brennt oder in seiner Sperrzeit ist; andere Gebäude nehmen 8 je Schlag (Team-Liga 1) "
+               "(UpdateSlave @ 00571c00 Zeilen 547-590, nachgelesen 11.12.2026; Liga: liga_ai.json units.Arabian slave.buildingDamage)."),
             ui("Fire damage to a unit per tick", "Feuerschaden an einer Einheit je Takt"),
             rtable(["who", "value (switch: Balance above)"], fire_rows),
             src("processFireDamageToUnit @ 00532460 lines 21-34; Liga: rebalancer init.lua lines 297-309 and 729-737, liga_ai.json "
