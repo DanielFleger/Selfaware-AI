@@ -36,7 +36,12 @@ def paths():
 def panel(nr, p):
     hint = "<p class=\"hint\">%s</p>\n  " % p["hint"] if p.get("hint") else ""
     return ("<div class=\"panel\" data-punkt=\"p%d\">\n  <h2><span class=\"nr\">%d</span>%s</h2>\n  %s%s\n"
-            "  <p class=\"rat\"><b>Mein Rat:</b> %s</p>\n</div>\n" % (nr, nr, p["titel"], hint, p["html"], p["rat"]))
+            "  <p class=\"rat\"%s><b>Mein Rat:</b> %s</p>\n</div>\n" % (nr, nr, p["titel"], hint, p["html"], marke(p), p["rat"]))
+
+
+def marke(p):
+    """Short label of the advice (blatt-pruefen.py: every sheet dated 05.12.2026 or later needs data-rat on each advice)."""
+    return " data-rat=\"%s\"" % p["marke"] if p.get("marke") else ""
 
 
 def build(content, template_text):

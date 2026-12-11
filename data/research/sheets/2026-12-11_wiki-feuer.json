@@ -1,0 +1,42 @@
+{
+  "out": "~/Documents/DD-Berichte/SAI/SAI_2026-12-11_wiki-feuer.html",
+  "kennung": "SAI",
+  "bereich": "SamurAI",
+  "datum": "11.12.2026 20:45",
+  "titel": "SHC-Wiki: Teil 5 Feuer – geprüft, berichtigt, committet",
+  "aufgabe": "Daniel 11.12.2026 „hol den kontext von dieser sitzung und mache mit dem Wiki weiter. /dreizeiler“ (die Sitzung „SAI: Wiki Bereich 2 Feuer“ hatte am 07.12. 19:19 gefragt: „Soll ich als Nächstes den Prüfer neu starten, die Funde beheben und dann committen?“); Bereich 2 aus Daniels Liste vom 07.12.2026 19:07",
+  "speicher": "sai-wiki-feuer-2026-12-11",
+  "ergebnis": "Teil 5 „Feuer: was brennt, was es anzündet, löschen“ steht auf der Seite, vom Prüfer gegen den Spielcode angegriffen und berichtigt, lokal committet als 5da54f9f (nicht gepusht). Prüfer: 4 rot, 13 gelb, 5 fehlend, 4 grau; alle roten und die gelben, die ich selbst nachgelesen habe, sind behoben. Bau: 0 Texte nur auf Englisch, de_missing leer. Im Browser angesehen habe ich die neue Fassung noch nicht: der Wiki-Server lief nicht, und ohne dein Ja starte ich ihn nicht.",
+  "projekt": "Selfaware-AI (Wissensseite SHC)",
+  "sitzung": "SAI: Wiki Feuer prüfen und committen",
+  "personen": "dfl",
+  "auftragsdatei": "Seite: Selfaware-AI/docs/research/Worker_Knowledge.html (Teil 5) · Daten: data/research/shc_wiki/fire_rules.json · Bauer: tools/research/fire_section.py · Plan: docs/plans/Plan_SHC_Wiki_Spielbereiche.md (Eintrag 11.12. 20:43) · Prüfer: Dokumente/DD-Berichte/SAI/pruefer_2026-12-11_feuer.md · Commit 5da54f9f",
+  "schlagwort": "wiki",
+  "frage": {
+    "text": "Darf ich den Wiki-Server (localhost:8771) starten, damit ich Teil 5 im Browser ansehe, und danach mit Bereich 3 „KI-Gegner“ weitermachen?",
+    "rat": "Ja – der Blick im Browser fehlt noch als Beleg, danach geht es mit den KI-Gegnern weiter."
+  },
+  "punkte": [
+    {
+      "titel": "Was auf der Seite steht",
+      "hint": "fire_rules.json, fire_section.py; Teil 5 nach „4. Die Summe: Rechner“",
+      "html": "<ul><li>Welche Gebäude brennen: Faktor 1 (38 Arten), Faktor 5 (Schmiede, Bäckerei, Schenke, Pechkessel – bei einem Feuer-Ereignis fünfmal so oft gewählt), Faktor 4 (Paradeplatz, Lagerfeuer), Faktor 0 „brennt nie“ – diese Liste kommt jetzt aus dem Baumenü mit den Spielnamen (Vorratslager, Brunnen, Wassertrog, Türme, Verlies …) statt „und der Rest“.</li><li>Was ein Feuer auslöst: Feuer auf einem fremden Gebäude, das Karteneditor-Ereignis „Feuer“, brennende Bäume; Sklaven, Feuerballiste, Pechkessel und Pechgräben verweist der Teil auf Teil 3.</li><li>Ein brennendes Gebäude: Schaden 4 oder 1 bei jedem 20. Durchlauf, Sperrzeit 2000 nach dem Löschen, Paradeplätze gehen von selbst aus, Warnton, Ziele der KI-Feuerballiste.</li><li>Löschen: nur die Feuerwache, ein Wurf löscht das ganze Gebäude, der Wassertrog hat 3 Feuerwachen, keine Reichweite außer der Erreichbarkeit.</li></ul>",
+      "marke": "ansehen",
+      "rat": "Ansehen: Teil „5. Feuer“ – bei Faktor 4 muss „Paradeplatz, Lagerfeuer“ stehen, bei Faktor 0 eine Liste mit Spielnamen."
+    },
+    {
+      "titel": "Prüfer-Funde und was ich damit gemacht habe",
+      "hint": "pruefer_2026-12-11_feuer.md; jede rote Stelle vor dem Ändern selbst im Export nachgelesen (Zeilen im Plan-Eintrag)",
+      "html": "<ul><li><b>Rot, behoben:</b> Ein Feldfeuer senkt seine Stufe nie auf 2 – der Zähler ist beim Prüfen immer ungerade (UpdateFireEntity Zeilen 109-116); es geht nach dem 5. Schritt aus.</li><li><b>Rot, behoben:</b> Bäume der Arten 1-4 zünden ihr eigenes Feld und die 8 ringsum an, Art 15 nur das eigene (Zählung beginnt bei 1, igniteFireAtTilesDistanceAway Zeilen 36-48).</li><li><b>Rot, behoben:</b> Pech-Brand nach Zerstörung nur beim Pechkessel (processDamageToBuilding Zeile 244); die Regel steht schon in Teil 3 und ist aus Teil 5 entfernt.</li><li><b>Rot, behoben:</b> Der Liga-Abgleich nennt 3 der zitierten Funktionen als geändert (Gebäudeschaden anderer Geschosse, Sklavenschlag 8 → 1, Feuerschaden an Einheiten) und den Suchradius der KI-Feuerballiste 52 → 37; die 10 der Feuerballiste (0040805b) bleiben. Die Feuerregeln selbst sind in der Liga gleich.</li><li><b>Gelb, behoben:</b> Paradeplätze ohne Sperrzeit und ohne normalen Feuerschaden; Ereignis trifft immer den Spieler am Rechner und die Zahl ist nur eine Obergrenze (Code nimmt das Gewicht von Gebäude 2000); field3176 = Zahl der brennenden Bäume; Feuerwerfer-Feuer verschont die Plätze; Spielwörter Vorratslager und Wassertrog; Wiederholungen von Teil 3 gestrichen; alter Pfad zum Export berichtigt.</li><li><b>Teil 3 berichtigt:</b> im englischen Text zündete eigenes Feuer auch das „campfire“ an – das brennt laut Code nie (Typ 51, Faktor 0); Sklaven zünden nur bei jedem zweiten Schlag an.</li><li><b>Nicht übernommen:</b> sechs weitere KI-Stellen, die laut Prüfer brennende Gebäude überspringen – die habe ich nicht selbst gelesen; die Regel nennt jetzt nur die KI-Feuerballiste.</li></ul>",
+      "marke": "erledigt",
+      "rat": "Nichts zu entscheiden."
+    },
+    {
+      "titel": "Belege und was offen ist",
+      "hint": "Bau 11.12.2026: worker_knowledge_sheet.py → 125 Punkte, „German: 0 texts of ours still only in English“, de_missing.json = []; ruff check fire_section.py: All checks passed",
+      "html": "<ul><li>Vergleich der Seite mit dem letzten Commit Abschnitt für Abschnitt: neu ist nur Teil 5, geändert der Feuer-Abschnitt in Teil 3; die Teile 6-8 haben nur ihre Nummer gewechselt.</li><li><b>Nicht geprüft:</b> der Blick im Browser auf die neue Fassung – der Wiki-Server lief nicht (localhost:8771 antwortete nicht), und die Seite ist zu groß, um sie direkt im Browserfeld zu öffnen. Die Sitzung vom 07.12. hatte den Abschnitt in seiner ersten Fassung im Browser gesehen.</li><li><b>Nicht geprüft:</b> der Brunnen – wie viele Feuerwachen er hat, habe ich nicht gelesen.</li><li><b>Umgebung:</b> „uv“ hat auf diesem Rechner Version 0.13.10, das Repo verlangt 0.12.9; „backlog fokus“ lief darum nicht.</li><li>Danach: Bereiche 3 bis 9, beginnend mit den KI-Gegnern.</li></ul>",
+      "marke": "freigeben",
+      "rat": "Mit deinem Ja starte ich den Wiki-Server, sehe mir Teil 5 an und mache dann mit den KI-Gegnern weiter."
+    }
+  ]
+}
