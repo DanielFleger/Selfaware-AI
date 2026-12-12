@@ -2,41 +2,41 @@
   "out": "~/Documents/DD-Berichte/SAI/SAI_2026-12-12_wiki-spielablauf.html",
   "kennung": "SAI",
   "bereich": "SamurAI",
-  "datum": "12.12.2026 09:19",
-  "titel": "SHC-Wiki: Teil 8 Spielablauf – Startgüter, Startgold, wie ein Spiel endet",
-  "aufgabe": "Daniel 12.12.2026 „weitermachen“ und „Ja, starte ihn“ (Wiki-Server); Bereich 5 aus seiner Liste vom 07.12.2026 19:07: „Spielablauf: Startwaren und Startgold, Sieg und Niederlage, Kampagne.“",
+  "datum": "12.12.2026 09:44",
+  "titel": "SHC-Wiki: Teil 8 Spielablauf fertig – Startgüter, Startgold, Starttruppen, Märsche, Kreuzfahrerstaaten, Spielende",
+  "aufgabe": "Daniel 12.12.2026 „weitermachen“, „Ja, starte ihn“ und „Erst Bereich 5 fertig“ (Antwort auf „Soll ich mit Bereich 6 weitermachen und die offenen Punkte von Bereich 5 danach nachtragen?“); Bereich 5 aus seiner Liste vom 07.12.2026 19:07: „Spielablauf: Startwaren und Startgold, Sieg und Niederlage, Kampagne.“",
   "speicher": "sai-wiki-spielablauf-2026-12-12",
-  "ergebnis": "Teil 8 „Spielablauf“ steht auf der Seite, vom Prüfer angegriffen und berichtigt, lokal committet als 1e7b6037 (nicht gepusht). Im eigenen Browserfenster auf Deutsch angesehen, ebenso die berichtigte Fassung von Teil 7.",
+  "ergebnis": "Bereich 5 ist fertig: Teil 8 „Spielablauf“ mit Startgütern, Startgold, Starttruppen je Burgherr, den drei Kreuzzugsmärschen, der Kampagne „Kreuzfahrerstaaten“ (Missionen 16-20) und dem Spielende. Zwei Prüfer-Runden, alle Funde eingearbeitet. Lokal committet als 1e7b6037 und 2e0c5c0a (nicht gepusht). Im eigenen Browserfenster auf Deutsch angesehen.",
   "projekt": "Selfaware-AI (Wissensseite SHC)",
-  "sitzung": "SAI: Wiki Bereich 5 Spielablauf",
+  "sitzung": "SAI: Wiki – Bereich 5 fertig",
   "personen": "dfl",
-  "auftragsdatei": "Seite: Selfaware-AI/docs/research/Worker_Knowledge.html (Teil 8) · Daten: data/research/shc_wiki/game_rules.json · Bauer: tools/research/game_section.py · Plan: docs/plans/Plan_SHC_Wiki_Spielbereiche.md · Prüfer: Dokumente/DD-Berichte/SAI/pruefer_2026-12-12_spielablauf.md · Commit 1e7b6037",
+  "auftragsdatei": "Seite: Selfaware-AI/docs/research/Worker_Knowledge.html (Teil 8) · Daten: data/research/shc_wiki/game_rules.json, trails.json · Werkzeuge: tools/research/game_section.py, trail_read.py · Plan: docs/plans/Plan_SHC_Wiki_Spielbereiche.md · Prüfer: Dokumente/DD-Berichte/SAI/pruefer_2026-12-12_spielablauf.md und pruefer_2026-12-12_spielablauf_nachtrag.md · Commits 1e7b6037, 2e0c5c0a",
   "schlagwort": "wiki",
   "frage": {
-    "text": "Soll ich mit Bereich 6 „Belagerung im Ganzen“ weitermachen (Lebenspunkte und Reparatur von Mauern, Türmen, Toren an einer Stelle; dazu Belagerungsgeräte und Tunnel aus Bereich 3)?",
-    "rat": "Ja – der Kreuzzugsmarsch und die Starttruppen-Tabelle Zahl für Zahl kommen danach als Nachtrag zu Bereich 5."
+    "text": "Soll ich mit Bereich 6 „Belagerung im Ganzen“ weitermachen (Lebenspunkte und Reparatur von Mauern, Türmen, Toren an einer Stelle; dazu Belagerungsgeräte und Tunnel)?",
+    "rat": "Ja – Bereich 5 hat nichts Offenes mehr außer der Missionswertung."
   },
   "punkte": [
     {
-      "titel": "Was auf der Seite steht",
-      "hint": "game_rules.json, game_section.py",
+      "titel": "Was dazugekommen ist",
+      "hint": "trail_read.py → trails.json; game_rules.json (troops_rule, trail_rule, missions); game_section.py extra()",
       "marke": "ansehen",
-      "html": "<ul><li><b>Startgüter je Spieltyp:</b> Normales Spiel und Kreuzritter-Spiel je 100 Holz, 50 Steine, 60 Brot; Deathmatch-Spiel 150 Holz, 20 Hopfen, 150 Steine, 25 Eisen, 48 Pech, 25 Getreide, 200 Brot, 10 Bier.</li><li><b>Startgold</b> nach Spieltyp und Vorteil (5 Stufen), Mensch und Computer getrennt – z. B. Vorgabe 2000 / 2000, im Deathmatch 10000 / 10000; auf einem Extreme-Kreuzzugsmarsch dreimal so viel. Es kommt nicht auf einmal, der Bergfried holt es nach und nach herein.</li><li><b>Start-Beliebtheit, Steuer und Rationen</b>, und wie die Starttruppen im Gefecht berechnet werden.</li><li><b>Spielende:</b> im Gefecht, wenn höchstens ein Team einen lebenden Burgherrn hat; ein toter Burgherr verliert sofort Burg und Volk, später kommt eine Statue; in einer Mission verliert der Tod des eigenen Burgherrn.</li><li><b>Karteneditor:</b> die Bedingungen, die er anbietet, und dass sie nur im Einzelspieler geprüft werden.</li><li><b>Team-Liga:</b> im normalen Spiel bekommt der Mensch 0 Gold, der Computer 150 bis 5000; andere Startgüter; Start-Steuer 2 statt 3.</li></ul>",
-      "rat": "Ansehen: Teil „8. Spielablauf“."
+      "html": "<ul><li><b>Starttruppen im Gefecht:</b> Tabelle je Burgherr (Ratte bis Abt, dazu Mensch europäisch / arabisch) und Spieltyp, direkt aus der exe; mal Prozent nach Vorteil (Menschen 150 bis 50 %, Computer 50 bis 150 %). Sie kommen in Gruppen von höchstens 9 Mann ans Lagerfeuer; Leiterträger kommen im Gefecht nie.</li><li><b>Kreuzzugsmärsche:</b> 50 Spiele, 30 Spiele und der Extreme-Marsch mit 20 – je Spiel Titel, Kartendatei, Spieltyp, Vorteil, Computer-Burgherren. Die Titel passen sichtbar zu den Kartendateien (Wachsam = Look_out).</li><li><b>Kreuzfahrerstaaten</b> (Missionen 16-20): je Mission, welche Burgherren fallen müssen und ob danach ein Monat Wartezeit kommt.</li></ul>",
+      "rat": "Ansehen: Teil „8. Spielablauf“, Abschnitte Starttruppen, Kreuzzugsmarsch, Kreuzfahrerstaaten."
     },
     {
-      "titel": "Belege und Prüfer",
-      "hint": "Bau 12.12.: 128 Punkte, „German: 0 texts of ours still only in English“, de_missing.json = []; pruefer_2026-12-12_spielablauf.md",
+      "titel": "Mein Fehler und die neue Regel",
+      "hint": "pruefer_2026-12-12_spielablauf_nachtrag.md Punkt 1; Plan-Regel 12.12.",
       "marke": "erledigt",
-      "html": "<ul><li>Die Tabellen habe ich direkt aus der exe gelesen (Grundspiel und Liga-Datei gleich); die Adressrechnung des Startgolds stammt aus dem Assembler, weil die Formel des Decompilers den Anfang nicht traf.</li><li><b>Prüfer:</b> 1 rot, 10 gelb, 4 grau. Rot und behoben: Die Start-Beliebtheit ist nicht „x 10“, intern steht das Hundertfache, angezeigt wird der eingestellte Wert. Gelb und behoben u. a.: Editor-Gold kommt sofort; Nahrung über den Kornspeicher; Starttruppen-Rechnung; Liga-Start-Steuer; Editor-Bedingungen nur im Einzelspieler und mit den echten Knöpfen; ein toter Burgherr verliert Burg und Volk; Spielwörter (Kreuzzugsmarsch, Spieltyp, Statue, Mission).</li><li>Beim Ansehen selbst gefunden und behoben: Lücken in Tabellenzellen, weil das ausgeblendete englische Stück Platz einnahm.</li></ul>",
+      "html": "<p>Die erste Fassung zeigte eine Liga-Spalte der Starttruppen, die ich aus dem Daten-Abgleich gelesen hatte. Dessen Zeilen fassen geänderte Wörter mit Lücken zusammen; mein Werkzeug hat sie lückenlos verteilt – 41 von 57 Zeilen waren falsch. Die Spalte ist raus; in der Liga schreibt das UCP-Modul aiSwapper ohnehin die eigenen Starttruppen jedes Charakters in die Tabelle. Neue Regel im Plan: Bevor ein Werkzeug eine Datei liest, die ein anderes Programm schreibt, wird das Format beim Schreiber nachgelesen.</p>",
       "rat": "Nichts zu entscheiden."
     },
     {
-      "titel": "Was offen ist",
-      "hint": "Teil 8, Abschnitt „Noch nicht gelesen“",
-      "marke": "offen",
-      "html": "<ul><li>Der Kreuzzugsmarsch (50 zusammenhängende Spiele: Reihenfolge, Einstellungen je Spiel).</li><li>Die Missionen 16 bis 20 im Einzelnen und die Missionswertung.</li><li>Die Starttruppen-Tabelle Zahl für Zahl (die Reihenfolge der 20 Einheiten ist nicht belegt).</li></ul>",
-      "rat": "Als Nachtrag nach Bereich 6."
+      "titel": "Prüfer und Belege",
+      "hint": "Bau 12.12.: 128 Punkte, „German: 0 texts of ours still only in English“, de_missing.json = []",
+      "marke": "erledigt",
+      "html": "<ul><li>Zweite Prüfer-Runde: 5 rot, 9 gelb – alle behoben, u. a. der Extreme-Marsch (die Liste in der exe war nur ein Platzhalter, jetzt aus extremeTrail.csv), der Name „Kreuzfahrerstaaten“ statt eines erfundenen, Mission 20 ohne Reihenfolge und ohne Wartemonat, die Titel-Anzeige im Code belegt.</li><li>Was nur der Prüfer gelesen hat, steht als „laut Prüfer“ da.</li><li><b>Noch offen:</b> die Missionswertung (computeMissionCompletionScore) und die Startdaten der Märsche.</li></ul>",
+      "rat": "Weiter mit Bereich 6."
     }
   ]
 }
