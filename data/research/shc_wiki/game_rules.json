@@ -1,0 +1,298 @@
+{
+ "_about": "Game flow in Stronghold Crusader: start goods and start gold, how a skirmish ends, what the map editor offers as win / lose conditions. Read by SAI on 12.12.2026 from the decompiled base exe (export folder SELFAWARE_GHIDRA_EXPORT, functions/<address>.json, pseudocode lines 1-based; assembly where the decompiler's index was unclear) and from the base exe file (tools/research/read_exe_ints.py: start goods DAT_StartGoods = RenderingDefinedData 0x5C2A6C + 0x5278C = 0x6151F8, 3 x 25 ints in the order of StartingResourceStructureInt; skirmish gold table 0x616650 + (fairness + startLevels x 5) x 8, human +0, computer +4, from the assembly 00456037 / 00456059). Team-Liga: the Liga exe file has the same tables; the running Liga game changes some of them in memory (daten_abgleich.txt of lauf_s_20261103). Game names: cr.tex 241/0-4 (game types, advantage), 4/0 (Starting goods), 199/107-129 (editor conditions). Daniel 07.12.2026 19:07 list item 5 'Spielablauf: Startwaren und Startgold, Sieg und Niederlage, Kampagne'; 12.12.2026 'weitermachen'. Checker findings applied 12.12.2026 (DD-Berichte/SAI/pruefer_2026-12-12_spielablauf.md).",
+ "goods_order": [
+  "",
+  "",
+  "wood",
+  "hops",
+  "stone",
+  "partialstone",
+  "iron",
+  "pitch",
+  "partialpitch",
+  "wheat",
+  "bread",
+  "cheese",
+  "meat",
+  "apple",
+  "beer",
+  "gold",
+  "flour",
+  "bows",
+  "crossbows",
+  "spear",
+  "pike",
+  "mace",
+  "sword",
+  "leatherarmor",
+  "metalarmor"
+ ],
+ "start_goods": {
+  "source": "base exe 0x6151F8 (DAT_StartGoods), read 12.12.2026; copied in LaunchSkirmishGame @ 00441270 lines 567-577 by the game type (startLevels 1-3)",
+  "types": [
+   {
+    "label": [
+     241,
+     0
+    ],
+    "goods": {
+     "wood": 100,
+     "stone": 50,
+     "bread": 60
+    },
+    "liga": {
+     "wood": 150,
+     "stone": 0,
+     "bread": 15,
+     "cheese": 15,
+     "meat": 15,
+     "apple": 15
+    }
+   },
+   {
+    "label": [
+     241,
+     1
+    ],
+    "goods": {
+     "wood": 100,
+     "stone": 50,
+     "bread": 60
+    },
+    "liga": null
+   },
+   {
+    "label": [
+     241,
+     2
+    ],
+    "goods": {
+     "wood": 150,
+     "hops": 20,
+     "stone": 150,
+     "iron": 25,
+     "pitch": 48,
+     "wheat": 25,
+     "bread": 200,
+     "beer": 10
+    },
+    "liga": null
+   }
+  ],
+  "liga_source": "daten_abgleich.txt lines 5601-5602: 0x615200-0x615208 file [100, 50] memory [150, 0]; 0x615220-0x61522c file [60, 0, 0, 0] memory [15, 15, 15, 15] - both in the block of the normal game"
+ },
+ "start_gold": {
+  "source": "base exe 0x616680-0x6166F4 (pairs human, computer), read 12.12.2026; resetVariousCountsAndStatisticsAndStartGoodsAndResources @ 00455e10 lines 85-104 (assembly 00456027-00456063)",
+  "advantage_labels": [
+   [
+    241,
+    3
+   ],
+   [
+    241,
+    4
+   ]
+  ],
+  "rows": [
+   {
+    "label": [
+     241,
+     0
+    ],
+    "pairs": [
+     [
+      8000,
+      2000
+     ],
+     [
+      4000,
+      2000
+     ],
+     [
+      2000,
+      2000
+     ],
+     [
+      2000,
+      4000
+     ],
+     [
+      2000,
+      8000
+     ]
+    ],
+    "liga": [
+     [
+      8000,
+      2000
+     ],
+     [
+      4000,
+      2000
+     ],
+     [
+      0,
+      150
+     ],
+     [
+      0,
+      1000
+     ],
+     [
+      0,
+      5000
+     ]
+    ]
+   },
+   {
+    "label": [
+     241,
+     1
+    ],
+    "pairs": [
+     [
+      8000,
+      2000
+     ],
+     [
+      4000,
+      2000
+     ],
+     [
+      2000,
+      2000
+     ],
+     [
+      2000,
+      4000
+     ],
+     [
+      2000,
+      8000
+     ]
+    ],
+    "liga": null
+   },
+   {
+    "label": [
+     241,
+     2
+    ],
+    "pairs": [
+     [
+      40000,
+      3000
+     ],
+     [
+      20000,
+      7000
+     ],
+     [
+      10000,
+      10000
+     ],
+     [
+      7000,
+      20000
+     ],
+     [
+      3000,
+      40000
+     ]
+    ],
+    "liga": null
+   }
+  ],
+  "liga_source": "daten_abgleich.txt line 5667: 0x616690-0x6166a4 file [2000, 2000, 2000, 4000, 2000, 8000] memory [0, 150, 0, 1000, 0, 5000] (normal game, advantage 3-5)"
+ },
+ "start_rules": [
+  {
+   "en": "In a skirmish or multiplayer game each player's start gold comes from the table below, by game type and advantage (5 steps; step 3 is the default, the game shows no text for it) - the human column for a human, the computer column for a computer lord. On an Extreme Crusader Trail it is three times as much, for both.",
+   "de": "In einem Gefecht oder Mehrspieler-Spiel kommt das Startgold jedes Spielers aus der Tabelle unten, nach Spieltyp und Vorteil (5 Stufen; Stufe 3 ist die Vorgabe, das Spiel zeigt dafür keinen Text) - die Mensch-Spalte für einen Menschen, die Computer-Spalte für einen Computer-Burgherrn. Auf einem Extreme-Kreuzzugsmarsch ist es dreimal so viel, für beide.",
+   "code": "resetVariousCountsAndStatisticsAndStartGoodsAndResources @ 00455e10 lines 85-104; default advantage 3: setupSkirmishLobby @ 00487650 line 147; no text at 3: 0042a480 lines 63-76 (by the checker)"
+  },
+  {
+   "en": "The start goods of a skirmish come from the game type; the gold slot in that list (2000, 2000, 10000) is replaced by the table value above.",
+   "de": "Die Startgüter eines Gefechts kommen vom Spieltyp; das Gold in dieser Liste (2000, 2000, 10000) wird durch den Tabellenwert oben ersetzt.",
+   "code": "LaunchSkirmishGame @ 00441270 lines 567-577; 00455e10 lines 62-70, 103"
+  },
+  {
+   "en": "This gold does not arrive at once: the keep moves it in every 4th game tick - 100 while more than 1000 are left, 10 while more than 100, else 1. Likewise the stockpile takes in the start goods, the granary the food (bread, cheese, meat, fruit) and the armory the weapons, 1 piece of each good per step.",
+   "de": "Dieses Gold kommt nicht auf einmal: der Bergfried holt es jeden 4. Spieltakt herein - 100, solange mehr als 1000 übrig sind, 10 bei mehr als 100, sonst 1. Genauso holt das Vorratslager die Startgüter, der Kornspeicher die Nahrung (Brot, Käse, Fleisch, Früchte) und die Waffenkammer die Waffen, je Schritt 1 Stück jeder Ware.",
+   "code": "UpdateKeep, UpdateStockpile, UpdateArmory (castle_notes.py); UpdateGranary @ 00415110 lines 34-82 (by the checker)"
+  },
+  {
+   "en": "Every game starts with tax level 3 (Team-Liga: 2) and rations 2. With the editor's hidden extra options (key ~ in 'Edit Scenario', by the checker) a map sets taxes, rations and gold itself - that gold is in the treasury at once.",
+   "de": "Jedes Spiel beginnt mit Steuerstufe 3 (Team-Liga: 2) und Rationen 2. Mit den versteckten Zusatz-Einstellungen des Editors (Taste ~ im Menü „Szenario bearbeiten“, laut Prüfer) setzt eine Karte Steuern, Rationen und Gold selbst - dieses Gold ist sofort da.",
+   "code": "00455e10 lines 33-34, 77-84; Liga: code_abgleich.txt line 112 (00455e8c, 3 -> 2); key: WindowMsgProcessingFunc @ 004b2ae0 lines 243-249 (by the checker)"
+  },
+  {
+   "en": "Start popularity: the map's value (in a skirmish its own slider, 0-100, default 100); the game keeps it x 100 inside and shows the set value.",
+   "de": "Start-Beliebtheit: der Wert der Karte (im Gefecht ein eigener Regler, 0-100, Vorgabe 100); das Spiel rechnet intern mit dem Hundertfachen und zeigt den eingestellten Wert.",
+   "code": "loadMap @ 004c62c0 line 143; LaunchSkirmishGame @ 00441270 lines 631-632; 00455e10 lines 29-30; RenderGoldValue @ 00433780 line 23 (popularity / 100); default and range: setupSkirmishLobby line 145 (by the checker)"
+  },
+  {
+   "en": "Start troops in a skirmish: per player a list of 20 unit counts from a table by game type and lord, times a per-cent value by advantage (one for humans, one for computer lords). The table itself was not read out.",
+   "de": "Starttruppen im Gefecht: je Spieler eine Liste von 20 Einheitenzahlen aus einer Tabelle nach Spieltyp und Burgherr, mal einem Prozentwert nach Vorteil (einer für Menschen, einer für Computer-Burgherren). Die Tabelle selbst ist nicht ausgelesen.",
+   "code": "LaunchSkirmishGame @ 00441270 lines 592-626 (DAT_StartGoods + 0x110 + (game type + lord x 3) x 0x50; DAT_StartingTroops)"
+  },
+  {
+   "en": "A skirmish starts in the year 1181, month index 6. A new map in the editor starts in 1181, month 0, with no start goods, every good tradeable and every building available.",
+   "de": "Ein Gefecht beginnt im Jahr 1181, Monats-Index 6. Eine neue Karte im Editor beginnt 1181, Monat 0, ohne Startgüter, jede Ware handelbar und jedes Gebäude verfügbar.",
+   "code": "LaunchSkirmishGame @ 00441270 line 645; setStartingYearAndStartingResources @ 004be590 lines 14-108"
+  }
+ ],
+ "end_rules": [
+  {
+   "en": "Skirmish and multiplayer: a team is out when every lord of it is dead. When at most one team is left, the game is over - its players win, the others lose, and the win / defeat window opens.",
+   "de": "Gefecht und Mehrspieler: ein Team ist raus, wenn jeder Burgherr darin tot ist. Ist höchstens ein Team übrig, ist das Spiel vorbei - seine Spieler gewinnen, die anderen verlieren, und das Sieg- / Niederlage-Fenster öffnet sich.",
+   "code": "checkSkirmishGameDefeat @ 00486600 lines 25, 36-37, 55-157, 191-227"
+  },
+  {
+   "en": "On a multiplayer map of the second kind (mapU4Int0) the game also ends when an occupied player's field695 is 0 - his team wins (by the checker; fits the game texts 'Win: Regicide' and 'Win: 10000 Gold', not checked).",
+   "de": "Auf einer Mehrspieler-Karte der zweiten Art (mapU4Int0) endet das Spiel auch, wenn bei einem besetzten Spieler field695 0 ist - sein Team gewinnt (laut Prüfer; passt zu den Spieltexten „Sieg : Königsmord“ und „Sieg : 10.000 Gold“, nicht geprüft).",
+   "code": "checkSkirmishGameDefeat @ 00486600 lines 157-187; texts cr.tex 79/36-37"
+  },
+  {
+   "en": "When a lord dies in a skirmish or multiplayer game, his whole castle and people are destroyed at once; after 5 more rounds of the end check (by the checker weekly, so 5 weeks) the game places a statue for him.",
+   "de": "Stirbt ein Burgherr im Gefecht oder Mehrspieler-Spiel, werden seine ganze Burg und sein Volk sofort vernichtet; nach 5 weiteren Runden der Ende-Prüfung (laut Prüfer wöchentlich, also 5 Wochen) stellt das Spiel eine Statue für ihn auf.",
+   "code": "UpdateLord @ 0056c560 lines 657-669 (countdown 5, destroyPlayerCompletely); checkSkirmishGameDefeat @ 00486600 lines 26-35 (counted down each call - by the checker weekly)"
+  },
+  {
+   "en": "In a mission your own lord's death loses it: the defeat banner shows, after 240 ticks (640 in a siege map of the builder mode) the lost screen. A won mission moves the campaign on by one.",
+   "de": "In einer Mission verliert der Tod des eigenen Burgherrn sie: das Niederlage-Banner erscheint, nach 240 Takten (640 auf einer Belagerungskarte des Aufbaumodus) der Verloren-Bildschirm. Eine gewonnene Mission bringt die Kampagne eine weiter.",
+   "code": "updateMilitaryCampaignMissionState @ 004c2280 lines 29-86"
+  },
+  {
+   "en": "Missions 16 to 20 of the military campaign have their own scripted course - videos, attack waves, enemy counts per mission.",
+   "de": "Die Missionen 16 bis 20 der Militär-Kampagne haben einen eigenen festen Ablauf - Videos, Angriffswellen, Zählung der Feinde je Mission.",
+   "code": "updateMilitaryCampaignMissionState @ 004c2280 lines 87-625 (not evaluated mission by mission)"
+  }
+ ],
+ "editor_conditions": {
+  "group": 199,
+  "entries": [
+   106,
+   107,
+   108,
+   109,
+   110,
+   113,
+   114,
+   115,
+   116,
+   117,
+   118,
+   119,
+   120,
+   121,
+   122,
+   124,
+   125
+  ],
+  "goods_entry": 113,
+  "win": 128,
+  "lose": 129,
+  "source": "cr.tex 199/106-125; renderer 004c01b0 shows group 199 for the buttons 0x6a-0x7d, buttons 111, 112, 113 and 123 all show text 113 plus a goods name (handler 004b9620 lines 57-58, 85-105; by the checker); checked only in GM_SOLITARY (processSingleplayerEvents @ 004c31a0 lines 61-62)"
+ }
+}

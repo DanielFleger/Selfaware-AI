@@ -97,3 +97,16 @@
   Checker-only claims marked "laut Prüfer" (walls via validateWallBuildPath, signpost distance, tree kind -> name, Liga data
   tables unchanged). Wiki server not running after the app restart (start-riegel: no go-ahead in Daniel's last message) - the
   corrected part 7 is checked as text, not in the browser.
+- 12.12. 5 Spielablauf (Daniel "weitermachen"). Searched first: page text (keep / stockpile / armory already say how start gold
+  and goods trickle in; nothing on amounts or game end). Read: resetVariousCountsAndStatisticsAndStartGoodsAndResources 00455e10
+  (assembly 00456027-00456063: gold = 0x616650 + (fairness + startLevels x 5) x 8, human +0 / computer +4, x3 on the Extreme
+  trail), LaunchSkirmishGame 00441270 (start goods DAT_StartGoods 0x6151F8 by startLevels; start troops 592-626; popularity
+  slider 631; year 1181 month 6), setStartingYearAndStartingResources 004be590, checkSkirmishGameDefeat 00486600, UpdateLord
+  0056c560 657-669 (dead lord: player destroyed, statue after 5 rounds), updateMilitaryCampaignMissionState 004c2280 29-87,
+  processSingleplayerEvents 004c31a0 61-62. Exe tables read with read_exe_ints.py (base + Liga file identical); Liga memory:
+  daten_abgleich 5601-5602, 5667 (normal game goods and gold), code_abgleich line 112 (start tax 3 -> 2). Game words cr.tex 2,
+  4/0, 241/0-4, 242/1, 199/106-129, 79/36-37. Checker (pruefer_2026-12-12_spielablauf.md): 1 red (popularity x 10 wrong - it is
+  x 100 inside, shown as set), 10 yellow, all applied; checker-only claims marked. New: game_rules.json, game_section.py (part 8);
+  parts renumbered 9-11, de.json 'Full report' pattern widened to (\d+). Not read: Crusader Trail order, missions 16-20 one by
+  one, start troop table numbers, mission score. Browser 12.12.: part 7 (corrected) and part 8 (before the checker fixes) seen;
+  table gap bug (separate language spans) fixed and seen.
