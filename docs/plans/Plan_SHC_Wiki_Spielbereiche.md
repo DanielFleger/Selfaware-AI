@@ -122,3 +122,15 @@
   list is a placeholder (now CSV), "Militär-Kampagne" wrong, mission 20 has no order and no waiting month, "on top" wrong; 9 yellow
   applied (waiting months 18/19, mission 16 videos, titles proven by 004dd7b0, invented trail names removed, troops.lua). Browser
   12.12. (own window, German): troop table, trails, Kreuzfahrerstaaten seen; titles match the map files (Look_out = Wachsam).
+- 12.12. 6 Belagerung im Ganzen (Daniel "Ja, Bereich 6"). Searched first: page (scattered: tower / gate health on the building
+  pages, wall height = health in castle_parts, gate damage pictures, units on destroyed towers in part 3). New: siege_values.py ->
+  siege_values.json (close-combat damage per unit: rebalancer 1.1.3 byte patterns searched in the base exe, each hit named by
+  function - all 15 in the right Update* function; spearman read in assembly), siege_rules.json + siege_section.py (part 9: health,
+  close combat, siege engines, repair); parts renumbered 10-12. Read: UpdateSpearman 650-683, processEntityHitBuildingOrUnit
+  322-528, processEntityDamageToBuildingCollateral 30-101, UpdateBatteringRam 356, updateRepairCostAndReturnIfDamaged,
+  ProcessTowerRepair, repair button 00466160 / 00466320, openBuildingStatusMenuForBuildingID 160-167 / 237-243, placeGatehouseSmall 31,
+  DAT_IsGateOrTowerArray 0x5B9980, health tables 0x5BA218 / 0x5B9458 (wooden gate 200). Checker (pruefer_2026-12-12_belagerung.md):
+  5 red - gatehouses take the wall value (wall bit on their fields), stones hit 3 x 3 around incl. own team, repair button only
+  towers / gatehouses / wooden gate, drawbridge falls with its gatehouse and the Liga 100 does not act, walls only every second
+  blow; 7 yellow - ballista / fire ballista do not hurt castle parts, crossbowman values, tunnels, gate names 8/91 and 8/29,
+  "Sturmbock", English leftovers, stones on walls get the wall rules. All applied; checker-only claims marked.
