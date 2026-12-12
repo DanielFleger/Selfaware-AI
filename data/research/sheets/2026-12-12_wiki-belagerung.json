@@ -1,0 +1,42 @@
+{
+  "out": "~/Documents/DD-Berichte/SAI/SAI_2026-12-12_wiki-belagerung.html",
+  "kennung": "SAI",
+  "bereich": "SamurAI",
+  "datum": "12.12.2026 10:17",
+  "titel": "SHC-Wiki: Teil 9 Belagerung im Ganzen – Lebenspunkte, Schaden, Reparatur",
+  "aufgabe": "Daniel 12.12.2026 „Ja, Bereich 6“ (Antwort auf „Soll ich mit Bereich 6 „Belagerung im Ganzen“ weitermachen?“); Bereich 6 aus seiner Liste vom 07.12.2026 19:07: „Belagerung im Ganzen: Lebenspunkte und Reparatur von Mauern, Türmen und Toren an einer Stelle; bisher steht das verstreut.“",
+  "speicher": "sai-wiki-belagerung-2026-12-12",
+  "ergebnis": "Teil 9 „Belagerung im Ganzen“ steht auf der Seite: Lebenspunkte aller Burgteile, Nahkampf-Schaden je Einheit an Gebäude, Turm und Mauer/Torhaus, Belagerungsgeräte und Tunnel, Reparatur – Grundspiel und Team-Liga. Vom Prüfer angegriffen und berichtigt, lokal committet als 2a37dd65 (nicht gepusht). Im eigenen Browserfenster auf Deutsch ganz angesehen.",
+  "projekt": "Selfaware-AI (Wissensseite SHC)",
+  "sitzung": "SAI: Wiki – Bereich 6",
+  "personen": "dfl",
+  "auftragsdatei": "Seite: Selfaware-AI/docs/research/Worker_Knowledge.html (Teil 9) · Daten: data/research/shc_wiki/siege_rules.json, siege_values.json · Werkzeuge: tools/research/siege_section.py, siege_values.py · Plan: docs/plans/Plan_SHC_Wiki_Spielbereiche.md · Prüfer: Dokumente/DD-Berichte/SAI/pruefer_2026-12-12_belagerung.md · Commit 2a37dd65",
+  "schlagwort": "wiki",
+  "frage": {
+    "text": "Soll ich mit Bereich 7 „Krankheit“ weitermachen (wie Seuchen entstehen und sich ausbreiten)?",
+    "rat": "Ja – danach bleiben noch 8 Taktiken und 9 Funfacts."
+  },
+  "punkte": [
+    {
+      "titel": "Was auf der Seite steht",
+      "hint": "siege_rules.json, siege_values.json, siege_section.py",
+      "marke": "ansehen",
+      "html": "<ul><li><b>Wie viel die Burgteile aushalten:</b> Wachturm 250 bis Rundturm 2000, Großes steinernes Torhaus 2000, Kleines 1000, Holztor 200 – in der Liga höher. Mauern: Höhe = Gesundheit. Bergfriede und Herrenhaus haben keine Lebenspunkte; die Zugbrücke fällt mit ihrem Torhaus (die Liga-100 wirken nicht).</li><li><b>Nahkampf:</b> Tabelle je Einheit – Gebäude, Turm und Mauer/Torhaus, Grundspiel und Liga. Torhäuser nehmen den Mauer-Wert, weil ihre Felder das Mauer-Bit tragen; auf Mauerfelder zählt nur jeder zweite Schlag.</li><li><b>Belagerungsgeräte:</b> Tribok 60 am Ziel und 30 auf jedem Feld ringsum (3 × 3, auch eigene Mauern), Katapult 20/10, Mange 5/0, Sturmbock 50; Ballisten schaden keinen Burgteilen; Tunnel. Liga: Tribok 120, Katapult 40/15, Sturmbock 125.</li><li><b>Reparieren:</b> nur Türme, steinerne Torhäuser und das Holztor; Kosten = fehlender Anteil der Baukosten; nicht, solange ein Feind nah ist. Mauern: neu darüberziehen.</li></ul>",
+      "rat": "Ansehen: Teil „9. Belagerung im Ganzen“."
+    },
+    {
+      "titel": "Wie die Zahlen belegt sind",
+      "hint": "Bau 12.12.: 129 Punkte, „German: 0 texts of ours still only in English“, de_missing.json = []",
+      "marke": "erledigt",
+      "html": "<ul><li>Den Nahkampf-Schaden je Einheit liest ein neues Werkzeug aus der exe: die Bytemuster des UCP-Rebalancers, jeder Treffer der Funktion zugeordnet, in der er liegt – alle 15 lagen in der richtigen Einheiten-Funktion; beim Lanzenträger im Assembler nachgelesen.</li><li>Lebenspunkte aus den Tabellen der exe, Liga aus liga_ai.json und dem Daten-Abgleich (diesmal nach Adresse aufgelöst, siehe neue Regel).</li><li><b>Prüfer:</b> 5 rot, 7 gelb – alle behoben, u. a. Torhäuser im Nahkampf, Steine ringsum 3 × 3, Reparatur-Knopf nur an Türmen und Torhäusern, Zugbrücke, jeder zweite Schlag auf Mauern, Spielnamen (Sturmbock, steinerne Torhäuser).</li></ul>",
+      "rat": "Nichts zu entscheiden."
+    },
+    {
+      "titel": "Was offen ist",
+      "hint": "Teil 9, „Noch nicht gelesen“",
+      "marke": "offen",
+      "html": "<ul><li>Belagerungsgeräte und Belagerungstürme Zug um Zug (wie ein Belagerungsturm andockt, steht in Teil 3).</li><li>Armbrustschütze und Tunnel stehen als „laut Prüfer“ da, nicht selbst nachgelesen.</li></ul>",
+      "rat": "Weiter mit Bereich 7."
+    }
+  ]
+}
