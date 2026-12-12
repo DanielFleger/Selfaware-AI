@@ -89,3 +89,11 @@
   300:60, else 70), enums Logic1 / Logic2 / BuildingFailReasonEnum; ground names cr.tex 8/155-186; messages cr.tex 77 (entry =
   fail reason, 7 of 7 named reasons match). Liga: none of the 5 functions differ (all 4581 compared). New: map_rules.json,
   map_section.py (part 7); parts 7-9 renumbered 8-10. Browser 11.12. (own window, German): part 7 seen.
+- 12.12. 4 Karte und Rohstoffe, checker round (DD-Berichte/SAI/pruefer_2026-12-11_karte.md): 2 red fixed 11.12. (empty stores, farm
+  height = sound only). Yellow applied 12.12.: re-read isTileInRangeOfKeepRange 004a1c40 (own keep entrance, ally keep half range),
+  findSomeSuitableLocationUnk 004a1d30 (no building of another team right next to it, except quarry / killing pit), setTerrain
+  260-272 (moat digging) and 368-402 + placeWheatfarm 58-66 / placeKillingPit 48-56 (placing farm / keep / killing pit turns free
+  fields around into thick scrub and erases iron, boulders, rocks, pitch); game names cr.tex 8/58-61, 8/169-173, 11/34, 8/26.
+  Checker-only claims marked "laut Prüfer" (walls via validateWallBuildPath, signpost distance, tree kind -> name, Liga data
+  tables unchanged). Wiki server not running after the app restart (start-riegel: no go-ahead in Daniel's last message) - the
+  corrected part 7 is checked as text, not in the browser.

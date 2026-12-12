@@ -1,5 +1,5 @@
 {
- "_about": "Map and resources in Stronghold Crusader: the ground kinds of the map, which ground a building needs (deposits, fertile ground, oases) and how far from the enemy and the castle it may stand. Read by SAI on 11.12.2026 from the decompiled base exe (export folder SELFAWARE_GHIDRA_EXPORT, functions/<address>.json, field pseudocode, lines 1-based); ground bits: types.json enums Logic1 (LogicLayer) and Logic2 (Logic2Layer). Ground names: cr.tex group 8 (map editor landscaping buttons). Placement messages: cr.tex group 77 - the entry is the fail reason number (all 7 named reasons of BuildingFailReasonEnum match their text: 3, 4, 5, 6, 7 adjacency / iron / oil; the function that shows the text was not read). Daniel 07.12.2026 19:07 list item 4 'Karte und Rohstoffe: Vorkommen, fruchtbarer Boden, Oasen'; 11.12.2026 'Ja, Bereich 4'. Per building the page already shows height limit and whether it may stand on rocks, marsh or a dug moat (building_properties.py); trees and their growth are in part 3 (trees).",
+ "_about": "Map and resources in Stronghold Crusader: the ground kinds of the map, which ground a building needs (deposits, fertile ground, oases) and how far from the enemy and the castle it may stand. Read by SAI on 11.12.2026 from the decompiled base exe (export folder SELFAWARE_GHIDRA_EXPORT, functions/<address>.json, field pseudocode, lines 1-based); ground bits: types.json enums Logic1 (LogicLayer) and Logic2 (Logic2Layer). Ground names: cr.tex group 8 (map editor landscaping buttons). Placement messages: cr.tex group 77 - the entry is the fail reason number (the placement handler 004451c0 lines 824-827 shows text 77/<fail reason>, by the checker; all 7 named reasons of BuildingFailReasonEnum match their text). Daniel 07.12.2026 19:07 list item 4 'Karte und Rohstoffe: Vorkommen, fruchtbarer Boden, Oasen'; 11.12.2026 'Ja, Bereich 4'. Per building the page already shows height limit and whether it may stand on rocks, marsh or a dug moat (building_properties.py); trees and their growth are in part 3 (trees). Yellow checker findings applied 12.12.2026.",
  "names_group": 8,
  "messages_group": 77,
  "ground": [
@@ -83,8 +83,8 @@
  ],
  "deposits": [
   {
-   "en": "Farms (wheat, hops, apples, dairy): every field of the building site must be fertile - oasis grass, thick scrub or scrub, not on a river - else 'Farms must be placed on an oasis.'; and at least 50 of them must be oasis grass or thick scrub, else 'This land is not fertile enough.'",
-   "de": "Farmen (Weizen, Hopfen, Äpfel, Milch): jedes Feld des Bauplatzes muss fruchtbar sein - Oasengras, dichtes Gebüsch oder Gebüsch, nicht auf einem Fluss -, sonst „Farmen müssen auf einer Oase platziert werden.“; und mindestens 50 davon müssen Oasengras oder dichtes Gebüsch sein, sonst „Das Land ist nicht fruchtbar genug.“",
+   "en": "Farms (Wheat Farm, Hops Farm, Apple Orchard, Dairy Farm): every field of the building site must be fertile - oasis grass, thick scrub or scrub, not on a river - else 'Farms must be placed on an oasis.'; and at least 50 of them must be oasis grass or thick scrub, else 'This land is not fertile enough.'",
+   "de": "Farmen (Getreidefarm, Hopfenfarm, Obstgarten, Käserei): jedes Feld des Bauplatzes muss fruchtbar sein - Oasengras, dichtes Gebüsch oder Gebüsch, nicht auf einem Fluss -, sonst „Farmen müssen auf einer Oase platziert werden.“; und mindestens 50 davon müssen Oasengras oder dichtes Gebüsch sein, sonst „Das Land ist nicht fruchtbar genug.“",
    "code": "checkBuildingCanBePlacedHere @ 005037b0 lines 338-354, 362-375 (fail reasons 0x16 and 0x17 = cr.tex 77/22 and 77/23)"
   },
   {
@@ -108,31 +108,46 @@
    "code": "checkBuildingCanBePlacedHere @ 005037b0 lines 783-786"
   },
   {
-   "en": "Trees of kinds 1-4 and 15 (all kinds except 5-14 and 16-19) block building for a human; the computer may build over them in a skirmish (not in the campaign). Kinds 5-14 and 16-19 do not block.",
-   "de": "Bäume der Arten 1-4 und 15 (alle Arten außer 5-14 und 16-19) versperren dem Menschen den Bau; der Computer darf im Gefecht darüber bauen (nicht in der Kampagne). Die Arten 5-14 und 16-19 versperren nichts.",
-   "code": "isBuildingPlacementAllowedAtTile @ 004f9a60 lines 142-171"
+   "en": "Olive trees, date palms, coconut palms and cherry palms (tree kinds 1-4, by the checker) and kind 15 block building for a human; the computer may build over them in a skirmish (not in the campaign). Desert shrubs (kinds 5-14 and 16-19, by the checker) do not block.",
+   "de": "Olivenbäume, Dattelpalmen, Kokospalmen und Kirschpalmen (Baumarten 1-4, laut Prüfer) und Art 15 versperren dem Menschen den Bau; der Computer darf im Gefecht darüber bauen (nicht in der Kampagne). Wüstensträucher (Arten 5-14 und 16-19, laut Prüfer) versperren nichts.",
+   "code": "isBuildingPlacementAllowedAtTile @ 004f9a60 lines 142-171; names cr.tex 8/169-173, kind -> name 004f1a60 (by the checker)"
   },
   {
-   "en": "Whether an iron, pitch or boulder field is ever used up: the update functions of iron mine and pitch rig do not write the ground layer - no using-up found.",
-   "de": "Ob ein Eisen-, Pech- oder Felsblock-Feld je aufgebraucht wird: die Ablauf-Funktionen von Eisenmine und Pechgrube schreiben die Bodenschicht nicht - kein Aufbrauchen gefunden.",
-   "code": "UpdateIronMine @ 0041cc70, UpdatePitchRig @ 00410ee0 (no assignment to LogicLayer; searched 11.12.2026)"
+   "en": "Working a deposit never uses it up: of all functions only setTerrain clears the iron, pitch and boulder bits (by the checker, all exports searched). But placing a farm, killing pit or keep runs setTerrain on the free fields around the site: they become thick scrub (a killing pit: earth and stones where it was not grass), and iron, boulders, rocks and pitch there are gone (not on marsh).",
+   "de": "Abbauen verbraucht ein Vorkommen nie: von allen Funktionen löscht nur setTerrain die Bits für Eisen, Pech und Felsblöcke (laut Prüfer, alle Exporte durchsucht). Aber das Setzen einer Farm, eines Mörderlochs oder eines Bergfrieds ruft setTerrain auf die freien Felder um den Bauplatz: sie werden zu dichtem Gebüsch (beim Mörderloch zu Erde und Steinen, wo kein Gras war), und Eisen, Felsblöcke, Felsen und Pech dort sind weg (nicht auf Sumpf).",
+   "code": "setTerrain @ 00512940 lines 368-402; placeWheatfarm @ 00514f30 lines 58-66 (also placeHopfarm, placeDairyfarm, placeApplefarm, placeKeep); placeKillingPit @ 00514520 lines 48-56"
+  },
+  {
+   "en": "A unit on a field blocks building there - for a human every unit except chickens, for the computer its lord and other players' selectable units.",
+   "de": "Eine Einheit auf einem Feld versperrt dort den Bau - beim Menschen jede Einheit außer Hühnern, beim Computer sein Burgherr und auswählbare Einheiten anderer Spieler.",
+   "code": "isBuildingPlacementAllowedAtTile @ 004f9a60 lines 83-100"
+  },
+  {
+   "en": "A negative height limit is a lowest height; the drawbridge goes at most up to height 12.",
+   "de": "Eine negative Höhengrenze ist eine Mindesthöhe; die Zugbrücke geht höchstens bis Höhe 12.",
+   "code": "isBuildingPlacementAllowedAtTile @ 004f9a60 lines 49-53; checkBuildingCanBePlacedHere @ 005037b0 lines 302-305"
+  },
+  {
+   "en": "Moats cannot be dug on iron, boulders, rocks, marsh, farm ground (bit L_PLAIN1_AND_FARM 0x4), sea, river or ford, nor on trees, walls or buildings.",
+   "de": "Burggräben lassen sich nicht auf Eisen, Felsblöcken, Felsen, Sumpf, Farmboden (Bit L_PLAIN1_AND_FARM 0x4), Meer, Fluss oder Furt ausheben, auch nicht auf Bäumen, Mauern oder Gebäuden.",
+   "code": "setTerrain @ 00512940 lines 260-272"
   }
  ],
  "distance": [
   {
-   "en": "Most buildings: no enemy unit closer than 30 fields (campaign and single mission) or 15 (multiplayer and skirmish), straight line, else 'Too close to enemy to build'; in the campaign and single missions also not too close to a signpost. Not in the map editor and not in the 'Siege that!' mode.",
-   "de": "Die meisten Gebäude: keine feindliche Einheit näher als 30 Felder (Kampagne und Einzelmission) oder 15 (Mehrspieler und Gefecht), in Luftlinie, sonst „Der Feind ist zu nahe.“; in Kampagne und Einzelmission außerdem nicht zu nah an einem Wegweiser. Nicht im Karteneditor und nicht im „Sturmfrei“-Modus.",
-   "code": "checkBuildingCanBePlacedHere @ 005037b0 lines 103-132 (0x11 = cr.tex 77/17, 0x15 = 77/21); isEnemyTooCloseUnk lines 27-29 and isSignPostWithinDistance lines 19-21 (by the checker)"
+   "en": "Most buildings: no enemy unit closer than 30 fields (campaign and single mission) or 15 (multiplayer and skirmish), straight line, else 'Too close to enemy to build'; in the campaign and single missions also not too close to a signpost (by the checker 30, per mission 0 or 15, checked with +5). Not in the map editor and not in the 'Siege That' mode.",
+   "de": "Die meisten Gebäude: keine feindliche Einheit näher als 30 Felder (Kampagne und Einzelmission) oder 15 (Mehrspieler und Gefecht), in Luftlinie, sonst „Der Feind ist zu nahe.“; in Kampagne und Einzelmission außerdem nicht zu nah an einem Wegweiser (laut Prüfer 30, je Einsatz 0 oder 15, geprüft mit +5). Nicht im Karteneditor und nicht im „Sturmfrei“-Modus.",
+   "code": "checkBuildingCanBePlacedHere @ 005037b0 lines 103-132 (0x11 = cr.tex 77/17, 0x15 = 77/21); isEnemyTooCloseUnk lines 27-29 and isSignPostWithinDistance @ 004a2650 lines 19-21, signpost distance 00500bb0 (by the checker)"
   },
   {
-   "en": "Resource buildings - woodcutter hut, ox tether, quarry, the four farms, iron mine, pitch rig - have no distance rule to the enemy.",
-   "de": "Rohstoff-Gebäude - Holzfällerhütte, Ochsenjoch, Steinbruch, die vier Farmen, Eisenmine, Pechgrube - haben keine Abstandsregel zum Feind.",
-   "code": "checkBuildingCanBePlacedHere @ 005037b0 lines 210-223 (straight to the field check)"
+   "en": "Resource buildings - woodcutter hut, ox tether, quarry, the four farms, iron mine, pitch rig - and tunnels, the quarry pile and calls without a size have no distance rule to the enemy units.",
+   "de": "Rohstoff-Gebäude - Holzfällerhütte, Ochsenjoch, Steinbruch, die vier Farmen, Eisenmine, Pechgrube - sowie Tunnel, der Steinhaufen und Aufrufe ohne Größe haben keine Abstandsregel zu feindlichen Einheiten.",
+   "code": "checkBuildingCanBePlacedHere @ 005037b0 lines 97, 210-223 (straight to the field check)"
   },
   {
-   "en": "Walls, towers, gatehouses and moats: 30 fields from the enemy in single player; in multiplayer and skirmish 15, no enemy building within 7, and within the castle range of the keep - 45 fields on a 160 map, 50 on 200, 60 on 300, else 70 - else 'Too far from your castle to build'. Killing pits, pitch ditches, the drawbridge and caged war dogs get 5 more (at most 10 caged war dogs).",
-   "de": "Mauern, Türme, Torhäuser und Gräben: 30 Felder vom Feind im Einzelspieler; im Mehrspieler und Gefecht 15, kein feindliches Gebäude in 7 Feldern, und innerhalb des Burgbereichs um den Bergfried - 45 Felder auf einer 160er-Karte, 50 auf 200, 60 auf 300, sonst 70 -, sonst „Die Entfernung zu Eurer Burg ist zu groß.“ Mörderlöcher, Pechgräben, die Zugbrücke und Hundezwinger bekommen 5 dazu (höchstens 10 Hundezwinger).",
-   "code": "checkBuildingCanBePlacedHere @ 005037b0 lines 134-206, 241-265 (0x12 = cr.tex 77/18); getCastleBuildRangeForMapSize"
+   "en": "Towers, gatehouses and moats: 30 fields from enemy units in campaign and single missions; in multiplayer and skirmish 15, no enemy building or wall within 7 (by the checker: the start field counts 1, so 6 steps on a walkable path), and within the castle range around the own keep's entrance - 45 fields on a 160 map, 50 on 200, 60 on 300, else 70, measured along the larger axis - or within half of it around an ally's keep, else 'Too far from your castle to build'. Killing pits, pitch ditches, the drawbridge and caged war dogs get 5 more on the castle range (at most 10 caged war dogs). In the map editor only the 7-field rule holds for towers and gates.",
+   "de": "Türme, Torhäuser und Burggräben: 30 Felder von feindlichen Einheiten in Kampagne und Einzelmission; im Mehrspieler und Gefecht 15, kein feindliches Gebäude und keine feindliche Mauer in 7 Feldern (laut Prüfer zählt das Startfeld als 1, also 6 Schritte auf begehbarem Weg), und innerhalb des Burgbereichs um den Eingang des eigenen Bergfrieds - 45 Felder auf einer 160er-Karte, 50 auf 200, 60 auf 300, sonst 70, gemessen an der größeren Achse - oder innerhalb der Hälfte davon um den Bergfried eines Verbündeten, sonst „Die Entfernung zu Eurer Burg ist zu groß.“ Mörderlöcher, Pechgräben, die Zugbrücke und Hundezwinger bekommen 5 auf den Burgbereich dazu (höchstens 10 Hundezwinger). Im Karteneditor gilt für Türme und Tore nur die 7-Felder-Regel.",
+   "code": "checkBuildingCanBePlacedHere @ 005037b0 lines 134-206, 241-265 (0x12 = cr.tex 77/18); isTileInRangeOfKeepRange @ 004a1c40 lines 13-36; getCastleBuildRangeForMapSize @ 004fbc30; isOpponentBuildingInRange lines 31, 47-61 (by the checker)"
   },
   {
    "en": "Stockpile, granary and armory in multiplayer and skirmish: not within 3 fields of the enemy. A further one must touch an existing one; with 32 empty stockpiles (8 empty granaries or armories) no further one is allowed, without a message.",
@@ -141,8 +156,18 @@
   },
   {
    "en": "Siege engines: not within 3 fields of the enemy (not in the map editor and 'Siege that!').",
-   "de": "Belagerungsgeräte: nicht in 3 Feldern vom Feind (nicht im Karteneditor und bei „Sturmfrei!“).",
+   "de": "Belagerungsgeräte: nicht in 3 Feldern vom Feind (nicht im Karteneditor und bei „Sturmfrei“-Modus).",
    "code": "checkBuildingCanBePlacedHere @ 005037b0 lines 266-283"
+  },
+  {
+   "en": "Walls are checked elsewhere (validateWallBuildPath): next to an enemy building the game says 'Must be placed next to an existing wall'; walls never go on rocks, not even for the computer (by the checker).",
+   "de": "Mauern prüft eine eigene Funktion (validateWallBuildPath): neben einem feindlichen Gebäude meldet das Spiel „Das muss neben einen Wall gebaut werden.“; Mauern gehen nie auf Felsen, auch nicht für den Computer (laut Prüfer).",
+   "code": "validateWallBuildPath @ 005029d0 lines 121-123, 137-142 (0x13 = cr.tex 77/19; by the checker)"
+  },
+  {
+   "en": "Every building, also in the map editor and 'Siege That': not on or right next to a building of another team (except a quarry or a killing pit) or an enemy wall, else 'Too close to enemy to build'.",
+   "de": "Jedes Gebäude, auch im Karteneditor und bei „Sturmfrei“: nicht auf oder direkt neben einem Gebäude eines anderen Teams (außer Steinbruch und Mörderloch) oder einer feindlichen Mauer, sonst „Der Feind ist zu nahe.“",
+   "code": "checkBuildingCanBePlacedHere @ 005037b0 lines 285-300; findSomeSuitableLocationUnk @ 004a1d30 lines 50-60 (walls: by the checker)"
   }
  ]
 }

@@ -16,7 +16,7 @@ LIGA_FUNCS = ["005037b0", "004f9a60", "0041cc70", "00410ee0", "004fbc30"]  # sou
 # (004fbc30 = getCastleBuildRangeForMapSize); code_abgleich.txt line 2: all 4581 functions compared, none of these differ
 ABGLEICH = os.path.join("data", "research", "auge_plan", "lauf_s_20261103", "code_abgleich.json")
 CODE_DE = [("lines", "Zeilen"), ("line", "Zeile"), (" and ", " und "), ("fail reasons", "Fehlergründe"), ("straight to the field check",
-           "direkt zur Feldprüfung"), ("no assignment to LogicLayer; searched", "keine Zuweisung an LogicLayer; gesucht"), ("text", "Text")]
+           "direkt zur Feldprüfung"), ("no assignment to LogicLayer; searched", "keine Zuweisung an LogicLayer; gesucht"), ("text", "Text"), ("by the checker", "laut Prüfer"), ("names", "Namen"), ("also", "ebenso"), ("signpost distance", "Wegweiser-Abstand"), ("walls", "Mauern")]
 
 
 def code_de(code):
@@ -49,11 +49,11 @@ def points(h):
     ab = json.load(io.open(ABGLEICH, encoding="utf-8"))
     changed = sorted(e["funktion"] for e in ab if e["adresse"] in LIGA_FUNCS)
     liga = (ui("Team-Liga: none of the functions named here differ in the running Liga game (code_abgleich of 04.11.2026, all 4581 "
-               "functions compared). Whether the Liga changes the placement tables (height limits, rock / marsh / moat per "
-               "building): not checked.",
+               "functions compared); the placement tables (height limits, rock / marsh / moat per building, "
+               "0x5B7F50-0x5B8B58) are unchanged too (daten_abgleich.txt, by the checker).",
                "Team-Liga: keine der hier genannten Funktionen weicht im laufenden Liga-Spiel ab (code_abgleich vom 04.11.2026, alle "
-               "4581 Funktionen verglichen). Ob die Liga die Platzierungs-Tabellen ändert (Höhengrenzen, Fels / Sumpf / Graben je "
-               "Gebäude): nicht geprüft.") if not changed else
+               "4581 Funktionen verglichen); auch die Platzierungs-Tabellen (Höhengrenzen, Fels / Sumpf / Graben je Gebäude, "
+               "0x5B7F50-0x5B8B58) sind unverändert (daten_abgleich.txt, laut Prüfer).") if not changed else
             ui("Team-Liga: changed in the running game: %s - not evaluated." % ", ".join(changed),
                "Team-Liga: im laufenden Spiel geändert: %s - nicht ausgewertet." % ", ".join(changed)))
     html = ("<p>%s</p><h3>%s</h3>%s<h3>%s</h3>%s<h3>%s</h3>%s<p>%s</p><p>%s</p>%s") % (
@@ -68,10 +68,10 @@ def points(h):
         ui("Deposits, fertile ground and oases", "Vorkommen, fruchtbarer Boden und Oasen"), items(r["deposits"], ui),
         ui("Distance to the enemy and the castle", "Abstand zum Feind und zur Burg"), items(r["distance"], ui),
         liga,
-        ui("Not read yet: how the map editor lays ground and rocks (setTerrain, placeRock), the drought event (part 3), how a farm "
-           "lays out its fields, and the signpost distance itself.",
-           "Noch nicht gelesen: wie der Karteneditor Boden und Felsen legt (setTerrain, placeRock), das Dürre-Ereignis (Teil 3), wie "
-           "eine Farm ihre Felder anlegt, und der Wegweiser-Abstand selbst."),
+        ui("Not read yet: how the map editor lays ground and rocks (setTerrain, placeRock), the drought event (on the woodcutter's page), "
+           "and how a farm lays out its fields.",
+           "Noch nicht gelesen: wie der Karteneditor Boden und Felsen legt (setTerrain, placeRock), das Dürre-Ereignis (auf der Seite "
+           "der Holzfällerhütte) und wie eine Farm ihre Felder anlegt."),
         h["src"](RULES))
     return [{"titel": "7. Map and resources: ground, deposits, fertile land, distances",
              "hint": "map_rules.json (read 11.12.2026; tools/research/map_section.py)", "html": html, "rat": ""}]
