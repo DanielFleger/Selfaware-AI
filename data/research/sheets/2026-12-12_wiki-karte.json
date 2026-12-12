@@ -1,0 +1,42 @@
+{
+  "out": "~/Documents/DD-Berichte/SAI/SAI_2026-12-12_wiki-karte.html",
+  "kennung": "SAI",
+  "bereich": "SamurAI",
+  "datum": "12.12.2026 09:20",
+  "titel": "SHC-Wiki: Teil 7 Karte und Rohstoffe – Boden, Vorkommen, fruchtbares Land, Abstände",
+  "aufgabe": "Daniel 11.12.2026 „Ja, Bereich 4“ (Antwort auf „Soll ich mit Bereich 4 „Karte und Rohstoffe“ weitermachen …?“); 12.12. „weitermachen“; Bereich 4 aus seiner Liste vom 07.12.2026 19:07: „Karte und Rohstoffe: Vorkommen, fruchtbarer Boden, Oasen.“",
+  "speicher": "sai-wiki-karte-2026-12-12",
+  "ergebnis": "Teil 7 „Karte und Rohstoffe“ steht auf der Seite, geprüft und berichtigt, lokal committet als 1eb8dbc1 und 32216ae7 (nicht gepusht). Die erste Fassung habe ich am 11.12. im Browser gesehen; die berichtigte Fassung nur als Text geprüft, weil der Wiki-Server nach dem Neustart der App nicht mehr läuft.",
+  "projekt": "Selfaware-AI (Wissensseite SHC)",
+  "sitzung": "SAI: Wiki – Bereich 4 und 5",
+  "personen": "dfl",
+  "auftragsdatei": "Seite: Selfaware-AI/docs/research/Worker_Knowledge.html (Teil 7) · Daten: data/research/shc_wiki/map_rules.json · Bauer: tools/research/map_section.py · Plan: docs/plans/Plan_SHC_Wiki_Spielbereiche.md · Prüfer: Dokumente/DD-Berichte/SAI/pruefer_2026-12-11_karte.md · Commits 1eb8dbc1, 32216ae7",
+  "schlagwort": "wiki",
+  "frage": {
+    "text": "Darf ich den Wiki-Server (localhost:8771) wieder starten, um die berichtigte Fassung von Teil 7 und danach Teil 8 (Bereich 5) im Browser anzusehen?",
+    "rat": "Ja – dann sehe ich beide Teile im eigenen Fenster an."
+  },
+  "punkte": [
+    {
+      "titel": "Was auf der Seite steht",
+      "hint": "map_rules.json, map_section.py",
+      "marke": "ansehen",
+      "html": "<ul><li><b>Bodenarten</b> mit ihren Namen aus dem Karteneditor (Meer, Fluss, Furt, Felsen, Sumpf, Pech, Eisen, Felsblöcke, Oasengras, Dichtes Gebüsch, Gebüsch) und was jede fürs Bauen heißt.</li><li><b>Vorkommen:</b> Eisenmine mindestens 4 Eisen-Felder, Pechgrube mindestens 1 Pech-Feld, Steinbruch mindestens 8 Felsblock-Felder. Abbauen verbraucht nichts; aber das Setzen einer Farm, eines Mörderlochs oder Bergfrieds macht die freien Felder ringsum zu dichtem Gebüsch und löscht dort Eisen, Felsblöcke, Felsen und Pech.</li><li><b>Fruchtbarer Boden und Oasen:</b> jede Farm nur auf Oasengras, dichtem Gebüsch oder Gebüsch, davon mindestens 50 Oasengras oder dichtes Gebüsch – mit den Meldungen des Spiels.</li><li><b>Abstände:</b> zu feindlichen Einheiten 30 Felder (Kampagne) oder 15 (Mehrspieler, Gefecht); Burgbereich um den eigenen Bergfried 45/50/60/70 Felder je nach Kartengröße, um den eines Verbündeten die Hälfte; Lager, Kornspeicher, Waffenkammer müssen aneinanderstoßen; Rohstoff-Gebäude haben keine Abstandsregel zum Feind.</li></ul>",
+      "rat": "Ansehen: Teil „7. Karte und Rohstoffe“."
+    },
+    {
+      "titel": "Prüfer-Funde",
+      "hint": "pruefer_2026-12-11_karte.md; die roten und die meisten gelben Stellen selbst im Export nachgelesen",
+      "marke": "erledigt",
+      "html": "<ul><li><b>Rot, behoben:</b> Die Grenze 32 Vorratslager / 8 Kornspeicher / 8 Waffenkammern gilt nur für leere; Farmen über ihrer Höhengrenze bekommen nur einen Warnton, keinen Text.</li><li><b>Gelb, behoben:</b> „Feind“ heißt feindliche Einheiten in Luftlinie; Wegweiser nur in der Kampagne; Burgbereich auch um den Bergfried eines Verbündeten (halber Bereich); kein Bau direkt neben einem Gebäude eines anderen Teams; Mauern prüft eine eigene Funktion; Farm, Mörderloch und Bergfried löschen Vorkommen ringsum; Spielnamen für Bäume und Farmen; Liga-Tabellen unverändert; fehlende Regeln (Einheiten auf dem Feld, Zugbrücke bis Höhe 12, Graben nicht auf Eisen/Felsen/Sumpf) ergänzt.</li><li>Was nur der Prüfer gelesen hat, steht als „laut Prüfer“ da.</li></ul>",
+      "rat": "Nichts zu entscheiden."
+    },
+    {
+      "titel": "Belege und was offen ist",
+      "hint": "Bau 12.12.: 127 Punkte, „German: 0 texts of ours still only in English“, de_missing.json = []",
+      "marke": "freigeben",
+      "html": "<ul><li>Seite mit dem letzten Commit verglichen: nur Teil 7 geändert.</li><li><b>Nicht geprüft:</b> die berichtigte Fassung im Browser (Wiki-Server läuft nicht, Startsperre braucht dein Wort).</li><li><b>Noch nicht gelesen:</b> wie der Karteneditor Boden und Felsen legt, wie eine Farm ihre Felder anlegt.</li></ul>",
+      "rat": "Mit deinem Ja starte ich den Server und sehe Teil 7 und 8 an."
+    }
+  ]
+}
