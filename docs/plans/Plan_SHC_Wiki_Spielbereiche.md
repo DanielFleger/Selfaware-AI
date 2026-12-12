@@ -27,6 +27,9 @@
 - Every number with its code line; Liga values from liga_ai.json / rebalancer / code_abgleich; "nicht gemessen" where it is so.
 - Game names only from cr.tex (the page check stops made-up German words).
 - No game start without Daniel's yes (start-riegel).
+- Before a tool reads a data file another program wrote (e.g. daten_abgleich.txt), read the writer's code for the format - never
+  infer it from a few lines (12.12.2026: trail_read.py spread the Liga words gap-free, but daten_abgleich.py groups changed words
+  with gaps of up to 3 and lists at most 8 values; 41 of 57 Liga troop rows were wrong, the checker caught it).
 - Before building: list EVERY section and h3 of the built page and every builder line that names the topic, in full, not cut by
   `head` (07.12.2026 Feuer: `grep ... | sort | uniq -c | head -40` hid the existing block "3. Units: damage that does not come
   from units (fire and traps)"; found only while building). Handgriff: `grep -n -i "<topic>" tools/research/*.py | grep -i "titel\|<h3\|id='"`
@@ -110,3 +113,12 @@
   parts renumbered 9-11, de.json 'Full report' pattern widened to (\d+). Not read: Crusader Trail order, missions 16-20 one by
   one, start troop table numbers, mission score. Browser 12.12.: part 7 (corrected) and part 8 (before the checker fixes) seen;
   table gap bug (separate language spans) fixed and seen.
+- 12.12. 5 Spielablauf, addition (Daniel "Erst Bereich 5 fertig"): start troop table (LaunchSkirmishGame assembly 004420bc-0044212a:
+  troops 0x615308 + (game type + lord x 3) x 80, per cent 0x615324 / 0x61533C + advantage x 4; unit order spawnQueuedReinforcementWaves
+  skirmish branch 328-448, place 7 skipped), Crusader Trails (CampaignTrailMission records at 0xB3EB34 + 276 / 7476; the Extreme trail
+  from extremeTrail.csv - its last line names the columns), missions 16-20 = historic campaign 4 "Kreuzfahrerstaaten" (cr.tex 8/313).
+  New tool tools/research/trail_read.py -> trails.json. Checker (pruefer_2026-12-12_spielablauf_nachtrag.md): 5 red - Liga troops
+  wrongly decoded from daten_abgleich (rule added above; Liga column removed: aiSwapper writes each character's troops), Extreme record
+  list is a placeholder (now CSV), "Militär-Kampagne" wrong, mission 20 has no order and no waiting month, "on top" wrong; 9 yellow
+  applied (waiting months 18/19, mission 16 videos, titles proven by 004dd7b0, invented trail names removed, troops.lua). Browser
+  12.12. (own window, German): troop table, trails, Kreuzfahrerstaaten seen; titles match the map files (Look_out = Wachsam).

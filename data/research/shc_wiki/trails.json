@@ -1,0 +1,4903 @@
+{
+ "_about": "Read the Crusader Trails of Stronghold Crusader Extreme from the base exe (area 5 'Spielablauf', Daniel 12.12.2026 \"Erst Bereich 5\nfertig\"): the 50 games of the Crusader Trail, the 30 of the war-chest trail and the 20 of the Extreme trail, each a CampaignTrailMission\nrecord (types.json, 144 bytes: map name pointer, fairness, startLevels, numberOfPlayers, player1-8 AI, position1-8, team1-8, aiv1-8)\nin SkirmishDefinedData (symbols: DAT_SkirmishDefinedData @ 0x00B3EB34; offsets 276 / 7476 / 11796 for skirmish / warchest / extreme\ntrail, types.json). SetupSkirmishMode @ 004c68d0 lines 19-25 picks the record, lines 59-106 copy it into the lobby.",
+ "trails": {
+  "crusader": [
+   {
+    "nr": 1,
+    "map": "A New Land",
+    "fairness": 2,
+    "startLevels": 1,
+    "players": 2,
+    "ai": [
+     0,
+     7
+    ],
+    "position": [
+     1,
+     4
+    ],
+    "team": [
+     0,
+     0
+    ],
+    "aiv": [
+     2,
+     3
+    ]
+   },
+   {
+    "nr": 2,
+    "map": "Watering Holes",
+    "fairness": 3,
+    "startLevels": 1,
+    "players": 2,
+    "ai": [
+     0,
+     6
+    ],
+    "position": [
+     5,
+     1
+    ],
+    "team": [
+     0,
+     0
+    ],
+    "aiv": [
+     6,
+     7
+    ]
+   },
+   {
+    "nr": 3,
+    "map": "The river",
+    "fairness": 3,
+    "startLevels": 3,
+    "players": 4,
+    "ai": [
+     0,
+     8,
+     6,
+     6
+    ],
+    "position": [
+     7,
+     8,
+     5,
+     1
+    ],
+    "team": [
+     1,
+     1,
+     2,
+     2
+    ],
+    "aiv": [
+     7,
+     0,
+     1,
+     0
+    ]
+   },
+   {
+    "nr": 4,
+    "map": "In the shadow",
+    "fairness": 4,
+    "startLevels": 1,
+    "players": 2,
+    "ai": [
+     0,
+     3
+    ],
+    "position": [
+     1,
+     3
+    ],
+    "team": [
+     0,
+     0
+    ],
+    "aiv": [
+     4,
+     1
+    ]
+   },
+   {
+    "nr": 5,
+    "map": "Oasis struggle",
+    "fairness": 2,
+    "startLevels": 1,
+    "players": 4,
+    "ai": [
+     0,
+     2,
+     2,
+     2
+    ],
+    "position": [
+     2,
+     1,
+     5,
+     3
+    ],
+    "team": [
+     0,
+     1,
+     1,
+     1
+    ],
+    "aiv": [
+     5,
+     4,
+     3,
+     3
+    ]
+   },
+   {
+    "nr": 6,
+    "map": "The Dunes",
+    "fairness": 3,
+    "startLevels": 3,
+    "players": 3,
+    "ai": [
+     0,
+     8,
+     4
+    ],
+    "position": [
+     2,
+     3,
+     4
+    ],
+    "team": [
+     1,
+     1,
+     0
+    ],
+    "aiv": [
+     7,
+     6,
+     0
+    ]
+   },
+   {
+    "nr": 7,
+    "map": "Tyre",
+    "fairness": 4,
+    "startLevels": 1,
+    "players": 3,
+    "ai": [
+     0,
+     6,
+     6
+    ],
+    "position": [
+     2,
+     4,
+     5
+    ],
+    "team": [
+     0,
+     1,
+     1
+    ],
+    "aiv": [
+     1,
+     3,
+     4
+    ]
+   },
+   {
+    "nr": 8,
+    "map": "The Bulls eye",
+    "fairness": 2,
+    "startLevels": 1,
+    "players": 5,
+    "ai": [
+     0,
+     1,
+     1,
+     1,
+     1
+    ],
+    "position": [
+     1,
+     5,
+     6,
+     4,
+     8
+    ],
+    "team": [
+     0,
+     1,
+     1,
+     1,
+     1
+    ],
+    "aiv": [
+     0,
+     1,
+     0,
+     2,
+     4
+    ]
+   },
+   {
+    "nr": 9,
+    "map": "Green Haven",
+    "fairness": 3,
+    "startLevels": 1,
+    "players": 2,
+    "ai": [
+     0,
+     5
+    ],
+    "position": [
+     1,
+     6
+    ],
+    "team": [
+     0,
+     0
+    ],
+    "aiv": [
+     7,
+     6
+    ]
+   },
+   {
+    "nr": 10,
+    "map": "The forest oasis",
+    "fairness": 3,
+    "startLevels": 3,
+    "players": 4,
+    "ai": [
+     0,
+     1,
+     5,
+     7
+    ],
+    "position": [
+     1,
+     3,
+     2,
+     4
+    ],
+    "team": [
+     1,
+     1,
+     2,
+     2
+    ],
+    "aiv": [
+     0,
+     2,
+     5,
+     2
+    ]
+   },
+   {
+    "nr": 11,
+    "map": "The Valley",
+    "fairness": 2,
+    "startLevels": 1,
+    "players": 4,
+    "ai": [
+     0,
+     3,
+     3,
+     3
+    ],
+    "position": [
+     4,
+     7,
+     3,
+     5
+    ],
+    "team": [
+     0,
+     1,
+     1,
+     1
+    ],
+    "aiv": [
+     0,
+     1,
+     3,
+     5
+    ]
+   },
+   {
+    "nr": 12,
+    "map": "Height advantage",
+    "fairness": 3,
+    "startLevels": 3,
+    "players": 2,
+    "ai": [
+     0,
+     8
+    ],
+    "position": [
+     2,
+     1
+    ],
+    "team": [
+     0,
+     0
+    ],
+    "aiv": [
+     6,
+     7
+    ]
+   },
+   {
+    "nr": 13,
+    "map": "Land of the cactus",
+    "fairness": 2,
+    "startLevels": 1,
+    "players": 3,
+    "ai": [
+     0,
+     6,
+     6
+    ],
+    "position": [
+     2,
+     1,
+     3
+    ],
+    "team": [
+     0,
+     1,
+     1
+    ],
+    "aiv": [
+     0,
+     4,
+     4
+    ]
+   },
+   {
+    "nr": 14,
+    "map": "Close encounters",
+    "fairness": 3,
+    "startLevels": 1,
+    "players": 5,
+    "ai": [
+     0,
+     3,
+     5,
+     6,
+     7
+    ],
+    "position": [
+     6,
+     2,
+     1,
+     7,
+     5
+    ],
+    "team": [
+     1,
+     1,
+     2,
+     2,
+     2
+    ],
+    "aiv": [
+     2,
+     3,
+     4,
+     5,
+     0
+    ]
+   },
+   {
+    "nr": 15,
+    "map": "Armenia",
+    "fairness": 4,
+    "startLevels": 2,
+    "players": 2,
+    "ai": [
+     0,
+     8
+    ],
+    "position": [
+     2,
+     1
+    ],
+    "team": [
+     0,
+     0
+    ],
+    "aiv": [
+     7,
+     6
+    ]
+   },
+   {
+    "nr": 16,
+    "map": "A friend indeed",
+    "fairness": 4,
+    "startLevels": 1,
+    "players": 3,
+    "ai": [
+     0,
+     5,
+     5
+    ],
+    "position": [
+     2,
+     6,
+     4
+    ],
+    "team": [
+     0,
+     1,
+     1
+    ],
+    "aiv": [
+     2,
+     6,
+     5
+    ]
+   },
+   {
+    "nr": 17,
+    "map": "Piggy in the middle",
+    "fairness": 5,
+    "startLevels": 2,
+    "players": 4,
+    "ai": [
+     0,
+     7,
+     7,
+     7
+    ],
+    "position": [
+     1,
+     2,
+     3,
+     4
+    ],
+    "team": [
+     0,
+     1,
+     1,
+     1
+    ],
+    "aiv": [
+     3,
+     5,
+     0,
+     7
+    ]
+   },
+   {
+    "nr": 18,
+    "map": "The Guardians",
+    "fairness": 2,
+    "startLevels": 1,
+    "players": 6,
+    "ai": [
+     0,
+     2,
+     2,
+     2,
+     2,
+     2
+    ],
+    "position": [
+     2,
+     4,
+     7,
+     6,
+     5,
+     3
+    ],
+    "team": [
+     0,
+     1,
+     1,
+     1,
+     1,
+     1
+    ],
+    "aiv": [
+     0,
+     2,
+     4,
+     0,
+     2,
+     3
+    ]
+   },
+   {
+    "nr": 19,
+    "map": "Tripoli",
+    "fairness": 5,
+    "startLevels": 3,
+    "players": 2,
+    "ai": [
+     0,
+     4
+    ],
+    "position": [
+     2,
+     3
+    ],
+    "team": [
+     0,
+     0
+    ],
+    "aiv": [
+     7,
+     0
+    ]
+   },
+   {
+    "nr": 20,
+    "map": "A new land",
+    "fairness": 5,
+    "startLevels": 1,
+    "players": 5,
+    "ai": [
+     0,
+     8,
+     6,
+     6,
+     6
+    ],
+    "position": [
+     1,
+     5,
+     3,
+     4,
+     2
+    ],
+    "team": [
+     1,
+     1,
+     2,
+     2,
+     2
+    ],
+    "aiv": [
+     0,
+     2,
+     0,
+     5,
+     4
+    ]
+   },
+   {
+    "nr": 21,
+    "map": "Desert island blues",
+    "fairness": 3,
+    "startLevels": 1,
+    "players": 6,
+    "ai": [
+     0,
+     1,
+     3,
+     3,
+     3,
+     8
+    ],
+    "position": [
+     1,
+     4,
+     6,
+     7,
+     2,
+     5
+    ],
+    "team": [
+     0,
+     1,
+     1,
+     1,
+     1,
+     0
+    ],
+    "aiv": [
+     0,
+     1,
+     6,
+     5,
+     2,
+     3
+    ]
+   },
+   {
+    "nr": 22,
+    "map": "Its just not fair",
+    "fairness": 5,
+    "startLevels": 1,
+    "players": 2,
+    "ai": [
+     0,
+     6
+    ],
+    "position": [
+     1,
+     2
+    ],
+    "team": [
+     0,
+     0
+    ],
+    "aiv": [
+     2,
+     0
+    ]
+   },
+   {
+    "nr": 23,
+    "map": "Hilltop hideout",
+    "fairness": 4,
+    "startLevels": 2,
+    "players": 6,
+    "ai": [
+     0,
+     1,
+     1,
+     1,
+     1,
+     1
+    ],
+    "position": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    "team": [
+     0,
+     1,
+     1,
+     1,
+     1,
+     1
+    ],
+    "aiv": [
+     7,
+     6,
+     5,
+     3,
+     0,
+     1
+    ]
+   },
+   {
+    "nr": 24,
+    "map": "The dunes",
+    "fairness": 3,
+    "startLevels": 3,
+    "players": 5,
+    "ai": [
+     0,
+     7,
+     7,
+     7,
+     7
+    ],
+    "position": [
+     3,
+     2,
+     5,
+     4,
+     1
+    ],
+    "team": [
+     0,
+     1,
+     1,
+     1,
+     1
+    ],
+    "aiv": [
+     0,
+     3,
+     4,
+     6,
+     2
+    ]
+   },
+   {
+    "nr": 25,
+    "map": "The Bulls eye",
+    "fairness": 4,
+    "startLevels": 1,
+    "players": 5,
+    "ai": [
+     0,
+     1,
+     2,
+     3,
+     4
+    ],
+    "position": [
+     5,
+     7,
+     1,
+     4,
+     8
+    ],
+    "team": [
+     0,
+     1,
+     1,
+     1,
+     1
+    ],
+    "aiv": [
+     2,
+     3,
+     2,
+     4,
+     6
+    ]
+   },
+   {
+    "nr": 26,
+    "map": "The last stand",
+    "fairness": 5,
+    "startLevels": 3,
+    "players": 5,
+    "ai": [
+     0,
+     2,
+     6,
+     6,
+     7
+    ],
+    "position": [
+     8,
+     7,
+     1,
+     6,
+     5
+    ],
+    "team": [
+     1,
+     1,
+     2,
+     2,
+     2
+    ],
+    "aiv": [
+     7,
+     2,
+     3,
+     5,
+     0
+    ]
+   },
+   {
+    "nr": 27,
+    "map": "In the canyons",
+    "fairness": 5,
+    "startLevels": 1,
+    "players": 5,
+    "ai": [
+     0,
+     7,
+     2,
+     3,
+     5
+    ],
+    "position": [
+     4,
+     3,
+     5,
+     2,
+     1
+    ],
+    "team": [
+     1,
+     0,
+     1,
+     1,
+     0
+    ],
+    "aiv": [
+     4,
+     3,
+     5,
+     0,
+     0
+    ]
+   },
+   {
+    "nr": 28,
+    "map": "In the shadow",
+    "fairness": 5,
+    "startLevels": 1,
+    "players": 3,
+    "ai": [
+     0,
+     3,
+     3
+    ],
+    "position": [
+     3,
+     1,
+     2
+    ],
+    "team": [
+     0,
+     1,
+     1
+    ],
+    "aiv": [
+     3,
+     1,
+     0
+    ]
+   },
+   {
+    "nr": 29,
+    "map": "The river",
+    "fairness": 3,
+    "startLevels": 3,
+    "players": 7,
+    "ai": [
+     0,
+     1,
+     1,
+     1,
+     1,
+     3,
+     7
+    ],
+    "position": [
+     5,
+     4,
+     8,
+     2,
+     6,
+     3,
+     1
+    ],
+    "team": [
+     0,
+     1,
+     1,
+     1,
+     1,
+     1,
+     0
+    ],
+    "aiv": [
+     7,
+     2,
+     1,
+     5,
+     3,
+     3,
+     4
+    ]
+   },
+   {
+    "nr": 30,
+    "map": "Upwards alliance",
+    "fairness": 5,
+    "startLevels": 2,
+    "players": 4,
+    "ai": [
+     0,
+     8,
+     5,
+     7
+    ],
+    "position": [
+     3,
+     4,
+     1,
+     2
+    ],
+    "team": [
+     1,
+     1,
+     2,
+     2
+    ],
+    "aiv": [
+     3,
+     1,
+     4,
+     5
+    ]
+   },
+   {
+    "nr": 31,
+    "map": "The last stand",
+    "fairness": 3,
+    "startLevels": 3,
+    "players": 4,
+    "ai": [
+     0,
+     4,
+     4,
+     4
+    ],
+    "position": [
+     1,
+     8,
+     6,
+     4
+    ],
+    "team": [
+     0,
+     1,
+     1,
+     1
+    ],
+    "aiv": [
+     2,
+     7,
+     4,
+     3
+    ]
+   },
+   {
+    "nr": 32,
+    "map": "Marshy mayhem",
+    "fairness": 5,
+    "startLevels": 1,
+    "players": 6,
+    "ai": [
+     0,
+     7,
+     7,
+     5,
+     6,
+     6
+    ],
+    "position": [
+     5,
+     8,
+     7,
+     4,
+     2,
+     3
+    ],
+    "team": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "aiv": [
+     6,
+     7,
+     3,
+     1,
+     5,
+     1
+    ]
+   },
+   {
+    "nr": 33,
+    "map": "Oasis struggle",
+    "fairness": 5,
+    "startLevels": 2,
+    "players": 3,
+    "ai": [
+     0,
+     8,
+     8
+    ],
+    "position": [
+     6,
+     1,
+     2
+    ],
+    "team": [
+     0,
+     1,
+     1
+    ],
+    "aiv": [
+     7,
+     0,
+     1
+    ]
+   },
+   {
+    "nr": 34,
+    "map": "Green Haven",
+    "fairness": 5,
+    "startLevels": 3,
+    "players": 6,
+    "ai": [
+     0,
+     2,
+     6,
+     1,
+     3,
+     7
+    ],
+    "position": [
+     7,
+     1,
+     4,
+     6,
+     5,
+     8
+    ],
+    "team": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "aiv": [
+     1,
+     2,
+     5,
+     4,
+     0,
+     2
+    ]
+   },
+   {
+    "nr": 35,
+    "map": "The Guardians",
+    "fairness": 4,
+    "startLevels": 3,
+    "players": 3,
+    "ai": [
+     0,
+     4,
+     4
+    ],
+    "position": [
+     2,
+     8,
+     7
+    ],
+    "team": [
+     0,
+     1,
+     1
+    ],
+    "aiv": [
+     6,
+     5,
+     7
+    ]
+   },
+   {
+    "nr": 36,
+    "map": "The valley",
+    "fairness": 4,
+    "startLevels": 2,
+    "players": 6,
+    "ai": [
+     0,
+     3,
+     2,
+     2,
+     8,
+     8
+    ],
+    "position": [
+     7,
+     1,
+     5,
+     8,
+     6,
+     4
+    ],
+    "team": [
+     1,
+     1,
+     2,
+     2,
+     2,
+     2
+    ],
+    "aiv": [
+     3,
+     3,
+     3,
+     2,
+     3,
+     6
+    ]
+   },
+   {
+    "nr": 37,
+    "map": "The Bulls eye",
+    "fairness": 3,
+    "startLevels": 3,
+    "players": 4,
+    "ai": [
+     0,
+     6,
+     6,
+     6
+    ],
+    "position": [
+     6,
+     4,
+     8,
+     2
+    ],
+    "team": [
+     0,
+     1,
+     1,
+     1
+    ],
+    "aiv": [
+     3,
+     6,
+     2,
+     1
+    ]
+   },
+   {
+    "nr": 38,
+    "map": "No escape",
+    "fairness": 4,
+    "startLevels": 3,
+    "players": 4,
+    "ai": [
+     0,
+     5,
+     5,
+     5
+    ],
+    "position": [
+     2,
+     8,
+     5,
+     4
+    ],
+    "team": [
+     0,
+     1,
+     1,
+     1
+    ],
+    "aiv": [
+     7,
+     4,
+     5,
+     2
+    ]
+   },
+   {
+    "nr": 39,
+    "map": "Hilltop hideout",
+    "fairness": 5,
+    "startLevels": 3,
+    "players": 4,
+    "ai": [
+     0,
+     8,
+     8,
+     4
+    ],
+    "position": [
+     1,
+     2,
+     5,
+     3
+    ],
+    "team": [
+     0,
+     1,
+     1,
+     1
+    ],
+    "aiv": [
+     1,
+     2,
+     5,
+     0
+    ]
+   },
+   {
+    "nr": 40,
+    "map": "The Dunes",
+    "fairness": 2,
+    "startLevels": 1,
+    "players": 6,
+    "ai": [
+     0,
+     8,
+     3,
+     3,
+     3,
+     3
+    ],
+    "position": [
+     2,
+     3,
+     1,
+     4,
+     6,
+     5
+    ],
+    "team": [
+     1,
+     1,
+     2,
+     2,
+     2,
+     2
+    ],
+    "aiv": [
+     3,
+     4,
+     0,
+     5,
+     2,
+     0
+    ]
+   },
+   {
+    "nr": 41,
+    "map": "Upwards alliance",
+    "fairness": 5,
+    "startLevels": 3,
+    "players": 4,
+    "ai": [
+     0,
+     8,
+     6,
+     6
+    ],
+    "position": [
+     2,
+     1,
+     4,
+     3
+    ],
+    "team": [
+     0,
+     1,
+     1,
+     1
+    ],
+    "aiv": [
+     6,
+     1,
+     3,
+     0
+    ]
+   },
+   {
+    "nr": 42,
+    "map": "Watering Holes",
+    "fairness": 5,
+    "startLevels": 1,
+    "players": 5,
+    "ai": [
+     0,
+     5,
+     8,
+     8,
+     8
+    ],
+    "position": [
+     4,
+     3,
+     2,
+     1,
+     5
+    ],
+    "team": [
+     1,
+     1,
+     2,
+     2,
+     2
+    ],
+    "aiv": [
+     7,
+     0,
+     1,
+     3,
+     0
+    ]
+   },
+   {
+    "nr": 43,
+    "map": "The river",
+    "fairness": 3,
+    "startLevels": 3,
+    "players": 8,
+    "ai": [
+     0,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1
+    ],
+    "position": [
+     4,
+     2,
+     3,
+     1,
+     5,
+     6,
+     7,
+     8
+    ],
+    "team": [
+     0,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1
+    ],
+    "aiv": [
+     4,
+     1,
+     0,
+     2,
+     3,
+     5,
+     4,
+     6
+    ]
+   },
+   {
+    "nr": 44,
+    "map": "The Guardians",
+    "fairness": 2,
+    "startLevels": 2,
+    "players": 7,
+    "ai": [
+     0,
+     3,
+     3,
+     2,
+     2,
+     1,
+     1
+    ],
+    "position": [
+     2,
+     5,
+     1,
+     4,
+     7,
+     6,
+     8
+    ],
+    "team": [
+     0,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1
+    ],
+    "aiv": [
+     0,
+     3,
+     5,
+     0,
+     1,
+     2,
+     1
+    ]
+   },
+   {
+    "nr": 45,
+    "map": "Hell on the hill",
+    "fairness": 5,
+    "startLevels": 3,
+    "players": 5,
+    "ai": [
+     0,
+     7,
+     7,
+     7,
+     7
+    ],
+    "position": [
+     6,
+     1,
+     2,
+     3,
+     4
+    ],
+    "team": [
+     0,
+     1,
+     1,
+     1,
+     1
+    ],
+    "aiv": [
+     1,
+     4,
+     3,
+     0,
+     5
+    ]
+   },
+   {
+    "nr": 46,
+    "map": "Marshy mayhem",
+    "fairness": 3,
+    "startLevels": 1,
+    "players": 7,
+    "ai": [
+     0,
+     8,
+     1,
+     2,
+     5,
+     7,
+     3
+    ],
+    "position": [
+     8,
+     3,
+     7,
+     5,
+     2,
+     1,
+     4
+    ],
+    "team": [
+     0,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1
+    ],
+    "aiv": [
+     6,
+     1,
+     3,
+     0,
+     5,
+     0,
+     2
+    ]
+   },
+   {
+    "nr": 47,
+    "map": "The great lake",
+    "fairness": 5,
+    "startLevels": 3,
+    "players": 6,
+    "ai": [
+     0,
+     8,
+     7,
+     7,
+     5,
+     5
+    ],
+    "position": [
+     2,
+     4,
+     5,
+     6,
+     3,
+     1
+    ],
+    "team": [
+     1,
+     1,
+     2,
+     2,
+     2,
+     2
+    ],
+    "aiv": [
+     7,
+     4,
+     5,
+     1,
+     2,
+     0
+    ]
+   },
+   {
+    "nr": 48,
+    "map": "Crusader demo",
+    "fairness": 3,
+    "startLevels": 3,
+    "players": 5,
+    "ai": [
+     0,
+     6,
+     8,
+     8,
+     3
+    ],
+    "position": [
+     4,
+     5,
+     3,
+     1,
+     2
+    ],
+    "team": [
+     0,
+     1,
+     1,
+     1,
+     1
+    ],
+    "aiv": [
+     3,
+     4,
+     5,
+     7,
+     0
+    ]
+   },
+   {
+    "nr": 49,
+    "map": "Close encounters",
+    "fairness": 5,
+    "startLevels": 3,
+    "players": 8,
+    "ai": [
+     0,
+     6,
+     7,
+     8,
+     8,
+     8,
+     3,
+     3
+    ],
+    "position": [
+     5,
+     1,
+     3,
+     2,
+     6,
+     4,
+     7,
+     8
+    ],
+    "team": [
+     1,
+     1,
+     1,
+     2,
+     2,
+     2,
+     2,
+     2
+    ],
+    "aiv": [
+     2,
+     0,
+     5,
+     1,
+     0,
+     6,
+     1,
+     3
+    ]
+   },
+   {
+    "nr": 50,
+    "map": "Desert island blues",
+    "fairness": 3,
+    "startLevels": 3,
+    "players": 8,
+    "ai": [
+     0,
+     6,
+     7,
+     8,
+     5,
+     3,
+     4,
+     1
+    ],
+    "position": [
+     5,
+     6,
+     2,
+     4,
+     3,
+     8,
+     7,
+     1
+    ],
+    "team": [
+     0,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1
+    ],
+    "aiv": [
+     1,
+     2,
+     0,
+     5,
+     0,
+     1,
+     2,
+     0
+    ]
+   }
+  ],
+  "warchest": [
+   {
+    "nr": 1,
+    "map": "Strati",
+    "fairness": 2,
+    "startLevels": 1,
+    "players": 2,
+    "ai": [
+     0,
+     12
+    ],
+    "position": [
+     1,
+     2
+    ],
+    "team": [
+     0,
+     0
+    ],
+    "aiv": [
+     2,
+     3
+    ]
+   },
+   {
+    "nr": 2,
+    "map": "Caesarea Swampland",
+    "fairness": 2,
+    "startLevels": 1,
+    "players": 2,
+    "ai": [
+     0,
+     15
+    ],
+    "position": [
+     2,
+     1
+    ],
+    "team": [
+     0,
+     0
+    ],
+    "aiv": [
+     6,
+     7
+    ]
+   },
+   {
+    "nr": 3,
+    "map": "Thasos",
+    "fairness": 2,
+    "startLevels": 1,
+    "players": 2,
+    "ai": [
+     0,
+     16
+    ],
+    "position": [
+     3,
+     4
+    ],
+    "team": [
+     0,
+     0
+    ],
+    "aiv": [
+     7,
+     0
+    ]
+   },
+   {
+    "nr": 4,
+    "map": "Tilos",
+    "fairness": 3,
+    "startLevels": 1,
+    "players": 2,
+    "ai": [
+     0,
+     11
+    ],
+    "position": [
+     4,
+     7
+    ],
+    "team": [
+     0,
+     0
+    ],
+    "aiv": [
+     4,
+     1
+    ]
+   },
+   {
+    "nr": 5,
+    "map": "Reed Sea",
+    "fairness": 3,
+    "startLevels": 1,
+    "players": 3,
+    "ai": [
+     0,
+     15,
+     15
+    ],
+    "position": [
+     5,
+     1,
+     6
+    ],
+    "team": [
+     0,
+     1,
+     1
+    ],
+    "aiv": [
+     5,
+     4,
+     3
+    ]
+   },
+   {
+    "nr": 6,
+    "map": "Hidden Crater",
+    "fairness": 3,
+    "startLevels": 1,
+    "players": 3,
+    "ai": [
+     0,
+     16,
+     16
+    ],
+    "position": [
+     5,
+     4,
+     2
+    ],
+    "team": [
+     0,
+     1,
+     1
+    ],
+    "aiv": [
+     0,
+     1,
+     3
+    ]
+   },
+   {
+    "nr": 7,
+    "map": "Trapesac Island",
+    "fairness": 4,
+    "startLevels": 1,
+    "players": 4,
+    "ai": [
+     0,
+     16,
+     16,
+     12
+    ],
+    "position": [
+     6,
+     1,
+     3,
+     5
+    ],
+    "team": [
+     0,
+     1,
+     1,
+     1
+    ],
+    "aiv": [
+     7,
+     5,
+     2,
+     2
+    ]
+   },
+   {
+    "nr": 8,
+    "map": "Arnon River",
+    "fairness": 4,
+    "startLevels": 1,
+    "players": 5,
+    "ai": [
+     0,
+     12,
+     12,
+     15,
+     11
+    ],
+    "position": [
+     1,
+     6,
+     5,
+     2,
+     4
+    ],
+    "team": [
+     1,
+     2,
+     2,
+     1,
+     2
+    ],
+    "aiv": [
+     1,
+     3,
+     4,
+     5,
+     2
+    ]
+   },
+   {
+    "nr": 9,
+    "map": "Flood Plains of Jordan",
+    "fairness": 5,
+    "startLevels": 1,
+    "players": 3,
+    "ai": [
+     0,
+     15,
+     16
+    ],
+    "position": [
+     3,
+     4,
+     2
+    ],
+    "team": [
+     0,
+     1,
+     1
+    ],
+    "aiv": [
+     0,
+     1,
+     7
+    ]
+   },
+   {
+    "nr": 10,
+    "map": "Halys River",
+    "fairness": 3,
+    "startLevels": 1,
+    "players": 3,
+    "ai": [
+     0,
+     12,
+     12
+    ],
+    "position": [
+     1,
+     3,
+     4
+    ],
+    "team": [
+     0,
+     1,
+     1
+    ],
+    "aiv": [
+     7,
+     6,
+     2
+    ]
+   },
+   {
+    "nr": 11,
+    "map": "Dunes of Nicaea",
+    "fairness": 4,
+    "startLevels": 3,
+    "players": 2,
+    "ai": [
+     0,
+     13
+    ],
+    "position": [
+     6,
+     2
+    ],
+    "team": [
+     0,
+     0
+    ],
+    "aiv": [
+     0,
+     2
+    ]
+   },
+   {
+    "nr": 12,
+    "map": "Pig in a Poke",
+    "fairness": 3,
+    "startLevels": 3,
+    "players": 4,
+    "ai": [
+     0,
+     12,
+     12,
+     11
+    ],
+    "position": [
+     1,
+     5,
+     4,
+     3
+    ],
+    "team": [
+     0,
+     1,
+     1,
+     1
+    ],
+    "aiv": [
+     2,
+     3,
+     2,
+     4
+    ]
+   },
+   {
+    "nr": 13,
+    "map": "Drawn and Quartered",
+    "fairness": 4,
+    "startLevels": 3,
+    "players": 4,
+    "ai": [
+     0,
+     12,
+     13,
+     16
+    ],
+    "position": [
+     2,
+     6,
+     7,
+     3
+    ],
+    "team": [
+     2,
+     1,
+     1,
+     2
+    ],
+    "aiv": [
+     6,
+     7,
+     3,
+     4
+    ]
+   },
+   {
+    "nr": 14,
+    "map": "Wall of Iron",
+    "fairness": 5,
+    "startLevels": 1,
+    "players": 6,
+    "ai": [
+     0,
+     11,
+     13,
+     12,
+     16,
+     15
+    ],
+    "position": [
+     5,
+     3,
+     2,
+     4,
+     6,
+     7
+    ],
+    "team": [
+     2,
+     1,
+     1,
+     1,
+     2,
+     2
+    ],
+    "aiv": [
+     0,
+     4,
+     4,
+     4,
+     0,
+     5
+    ]
+   },
+   {
+    "nr": 15,
+    "map": "Rock Face",
+    "fairness": 4,
+    "startLevels": 1,
+    "players": 5,
+    "ai": [
+     0,
+     16,
+     12,
+     11,
+     12
+    ],
+    "position": [
+     5,
+     3,
+     2,
+     4,
+     1
+    ],
+    "team": [
+     1,
+     1,
+     2,
+     2,
+     2
+    ],
+    "aiv": [
+     7,
+     1,
+     0,
+     0,
+     0
+    ]
+   },
+   {
+    "nr": 16,
+    "map": "Region of Corinth",
+    "fairness": 5,
+    "startLevels": 3,
+    "players": 2,
+    "ai": [
+     0,
+     12
+    ],
+    "position": [
+     1,
+     3
+    ],
+    "team": [
+     0,
+     0
+    ],
+    "aiv": [
+     7,
+     2
+    ]
+   },
+   {
+    "nr": 17,
+    "map": "Crete Peninsula",
+    "fairness": 3,
+    "startLevels": 3,
+    "players": 6,
+    "ai": [
+     0,
+     11,
+     15,
+     12,
+     16,
+     14
+    ],
+    "position": [
+     6,
+     3,
+     2,
+     4,
+     1,
+     5
+    ],
+    "team": [
+     1,
+     2,
+     2,
+     2,
+     2,
+     1
+    ],
+    "aiv": [
+     2,
+     6,
+     5,
+     2,
+     1,
+     0
+    ]
+   },
+   {
+    "nr": 18,
+    "map": "Two in a bed",
+    "fairness": 4,
+    "startLevels": 3,
+    "players": 6,
+    "ai": [
+     0,
+     11,
+     13,
+     14,
+     14,
+     12
+    ],
+    "position": [
+     2,
+     5,
+     6,
+     3,
+     7,
+     1
+    ],
+    "team": [
+     1,
+     2,
+     2,
+     2,
+     2,
+     1
+    ],
+    "aiv": [
+     3,
+     5,
+     0,
+     2,
+     3,
+     2
+    ]
+   },
+   {
+    "nr": 19,
+    "map": "Lake Qaddas",
+    "fairness": 3,
+    "startLevels": 3,
+    "players": 6,
+    "ai": [
+     0,
+     16,
+     10,
+     12,
+     13,
+     14
+    ],
+    "position": [
+     1,
+     5,
+     6,
+     3,
+     4,
+     2
+    ],
+    "team": [
+     0,
+     1,
+     1,
+     1,
+     1,
+     1
+    ],
+    "aiv": [
+     0,
+     2,
+     4,
+     0,
+     2,
+     3
+    ]
+   },
+   {
+    "nr": 20,
+    "map": "Great Euphrates",
+    "fairness": 4,
+    "startLevels": 3,
+    "players": 7,
+    "ai": [
+     0,
+     10,
+     8,
+     6,
+     12,
+     11,
+     14
+    ],
+    "position": [
+     3,
+     1,
+     2,
+     5,
+     6,
+     7,
+     8
+    ],
+    "team": [
+     1,
+     1,
+     1,
+     2,
+     2,
+     2,
+     2
+    ],
+    "aiv": [
+     0,
+     0,
+     7,
+     0,
+     2,
+     0,
+     4
+    ]
+   },
+   {
+    "nr": 21,
+    "map": "Litani and Jordan",
+    "fairness": 4,
+    "startLevels": 3,
+    "players": 5,
+    "ai": [
+     0,
+     11,
+     13,
+     9,
+     13
+    ],
+    "position": [
+     5,
+     1,
+     4,
+     3,
+     2
+    ],
+    "team": [
+     1,
+     1,
+     2,
+     2,
+     2
+    ],
+    "aiv": [
+     0,
+     5,
+     6,
+     3,
+     3
+    ]
+   },
+   {
+    "nr": 22,
+    "map": "Broken Dune",
+    "fairness": 5,
+    "startLevels": 1,
+    "players": 5,
+    "ai": [
+     0,
+     9,
+     3,
+     12,
+     13
+    ],
+    "position": [
+     1,
+     4,
+     2,
+     3,
+     5
+    ],
+    "team": [
+     1,
+     1,
+     2,
+     2,
+     2
+    ],
+    "aiv": [
+     2,
+     3,
+     6,
+     3,
+     4
+    ]
+   },
+   {
+    "nr": 23,
+    "map": "Lacus Magnus",
+    "fairness": 3,
+    "startLevels": 3,
+    "players": 6,
+    "ai": [
+     0,
+     11,
+     3,
+     2,
+     13,
+     16
+    ],
+    "position": [
+     5,
+     2,
+     4,
+     6,
+     3,
+     1
+    ],
+    "team": [
+     1,
+     2,
+     2,
+     2,
+     2,
+     1
+    ],
+    "aiv": [
+     7,
+     6,
+     5,
+     6,
+     1,
+     5
+    ]
+   },
+   {
+    "nr": 24,
+    "map": "Craggy Cliffs",
+    "fairness": 4,
+    "startLevels": 3,
+    "players": 8,
+    "ai": [
+     0,
+     11,
+     11,
+     13,
+     12,
+     6,
+     3,
+     2
+    ],
+    "position": [
+     2,
+     5,
+     7,
+     8,
+     4,
+     6,
+     3,
+     1
+    ],
+    "team": [
+     1,
+     2,
+     2,
+     2,
+     2,
+     2,
+     1,
+     1
+    ],
+    "aiv": [
+     0,
+     5,
+     5,
+     4,
+     2,
+     4,
+     0,
+     4
+    ]
+   },
+   {
+    "nr": 25,
+    "map": "Dunes of Nicaea",
+    "fairness": 5,
+    "startLevels": 3,
+    "players": 3,
+    "ai": [
+     0,
+     13,
+     11
+    ],
+    "position": [
+     6,
+     2,
+     5
+    ],
+    "team": [
+     0,
+     1,
+     1
+    ],
+    "aiv": [
+     7,
+     0,
+     5
+    ]
+   },
+   {
+    "nr": 26,
+    "map": "Province of Bodrum",
+    "fairness": 4,
+    "startLevels": 3,
+    "players": 6,
+    "ai": [
+     0,
+     11,
+     13,
+     13,
+     13,
+     4
+    ],
+    "position": [
+     2,
+     4,
+     7,
+     1,
+     6,
+     3
+    ],
+    "team": [
+     1,
+     2,
+     2,
+     2,
+     2,
+     1
+    ],
+    "aiv": [
+     4,
+     0,
+     5,
+     6,
+     1,
+     2
+    ]
+   },
+   {
+    "nr": 27,
+    "map": "Halys River",
+    "fairness": 4,
+    "startLevels": 1,
+    "players": 4,
+    "ai": [
+     0,
+     12,
+     12,
+     12
+    ],
+    "position": [
+     1,
+     3,
+     4,
+     2
+    ],
+    "team": [
+     0,
+     1,
+     1,
+     1
+    ],
+    "aiv": [
+     7,
+     6,
+     2,
+     4
+    ]
+   },
+   {
+    "nr": 28,
+    "map": "Lakes of Konya",
+    "fairness": 4,
+    "startLevels": 3,
+    "players": 7,
+    "ai": [
+     0,
+     13,
+     11,
+     12,
+     5,
+     3,
+     6
+    ],
+    "position": [
+     3,
+     2,
+     7,
+     4,
+     5,
+     1,
+     6
+    ],
+    "team": [
+     0,
+     1,
+     1,
+     1,
+     2,
+     1,
+     1
+    ],
+    "aiv": [
+     3,
+     5,
+     0,
+     3,
+     2,
+     0,
+     1
+    ]
+   },
+   {
+    "nr": 29,
+    "map": "Coconut Twist",
+    "fairness": 4,
+    "startLevels": 3,
+    "players": 7,
+    "ai": [
+     0,
+     12,
+     12,
+     12,
+     13,
+     11,
+     9
+    ],
+    "position": [
+     3,
+     6,
+     1,
+     7,
+     2,
+     4,
+     5
+    ],
+    "team": [
+     1,
+     2,
+     2,
+     2,
+     2,
+     2,
+     1
+    ],
+    "aiv": [
+     7,
+     5,
+     0,
+     3,
+     3,
+     0,
+     1
+    ]
+   },
+   {
+    "nr": 30,
+    "map": "Melos",
+    "fairness": 5,
+    "startLevels": 3,
+    "players": 7,
+    "ai": [
+     0,
+     13,
+     4,
+     12,
+     8,
+     6,
+     11
+    ],
+    "position": [
+     1,
+     3,
+     6,
+     2,
+     7,
+     5,
+     4
+    ],
+    "team": [
+     0,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1
+    ],
+    "aiv": [
+     1,
+     1,
+     5,
+     3,
+     0,
+     4,
+     6
+    ]
+   }
+  ],
+  "extreme": [
+   {
+    "nr": 1,
+    "map": "Look_out",
+    "fairness": 4,
+    "startLevels": 1,
+    "players": 2,
+    "ai": [
+     0,
+     6
+    ],
+    "position": [
+     1,
+     2
+    ],
+    "team": [
+     0,
+     0
+    ],
+    "aiv": [
+     2,
+     3
+    ]
+   },
+   {
+    "nr": 2,
+    "map": "Bird_in_flight",
+    "fairness": 3,
+    "startLevels": 1,
+    "players": 5,
+    "ai": [
+     0,
+     12,
+     12,
+     14,
+     11
+    ],
+    "position": [
+     1,
+     2,
+     3,
+     4,
+     5
+    ],
+    "team": [
+     1,
+     1,
+     2,
+     2,
+     2
+    ],
+    "aiv": [
+     6,
+     7,
+     4,
+     3,
+     5
+    ]
+   },
+   {
+    "nr": 3,
+    "map": "Fury_Bay",
+    "fairness": 4,
+    "startLevels": 1,
+    "players": 4,
+    "ai": [
+     0,
+     11,
+     13,
+     12
+    ],
+    "position": [
+     4,
+     2,
+     3,
+     1
+    ],
+    "team": [
+     1,
+     2,
+     2,
+     2
+    ],
+    "aiv": [
+     0,
+     4,
+     4,
+     4
+    ]
+   },
+   {
+    "nr": 4,
+    "map": "Snake_River",
+    "fairness": 4,
+    "startLevels": 3,
+    "players": 6,
+    "ai": [
+     0,
+     16,
+     12,
+     11,
+     13,
+     6
+    ],
+    "position": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    "team": [
+     1,
+     1,
+     2,
+     2,
+     2,
+     2
+    ],
+    "aiv": [
+     2,
+     3,
+     2,
+     4,
+     2,
+     3
+    ]
+   },
+   {
+    "nr": 5,
+    "map": "Swampy_Island",
+    "fairness": 5,
+    "startLevels": 1,
+    "players": 2,
+    "ai": [
+     0,
+     11
+    ],
+    "position": [
+     1,
+     2
+    ],
+    "team": [
+     1,
+     2
+    ],
+    "aiv": [
+     2,
+     6
+    ]
+   },
+   {
+    "nr": 6,
+    "map": "Phoenix",
+    "fairness": 5,
+    "startLevels": 3,
+    "players": 4,
+    "ai": [
+     0,
+     6,
+     3,
+     1
+    ],
+    "position": [
+     1,
+     2,
+     3,
+     4
+    ],
+    "team": [
+     0,
+     1,
+     1,
+     1
+    ],
+    "aiv": [
+     7,
+     0,
+     1,
+     0
+    ]
+   },
+   {
+    "nr": 7,
+    "map": "Coastal_Trap",
+    "fairness": 3,
+    "startLevels": 3,
+    "players": 6,
+    "ai": [
+     0,
+     10,
+     15,
+     1,
+     10,
+     7
+    ],
+    "position": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    "team": [
+     0,
+     1,
+     1,
+     1,
+     1,
+     1
+    ],
+    "aiv": [
+     0,
+     1,
+     3,
+     5,
+     1,
+     6
+    ]
+   },
+   {
+    "nr": 8,
+    "map": "Wazirs_Fortress",
+    "fairness": 4,
+    "startLevels": 1,
+    "players": 3,
+    "ai": [
+     0,
+     15,
+     11
+    ],
+    "position": [
+     1,
+     2,
+     3
+    ],
+    "team": [
+     1,
+     1,
+     2
+    ],
+    "aiv": [
+     1,
+     3,
+     4
+    ]
+   },
+   {
+    "nr": 9,
+    "map": "Rivers_Fork",
+    "fairness": 4,
+    "startLevels": 1,
+    "players": 5,
+    "ai": [
+     0,
+     3,
+     14,
+     14,
+     1
+    ],
+    "position": [
+     1,
+     2,
+     3,
+     4,
+     5
+    ],
+    "team": [
+     1,
+     2,
+     2,
+     2,
+     2
+    ],
+    "aiv": [
+     5,
+     0,
+     3,
+     3,
+     5
+    ]
+   },
+   {
+    "nr": 10,
+    "map": "Enclosure",
+    "fairness": 3,
+    "startLevels": 1,
+    "players": 4,
+    "ai": [
+     0,
+     14,
+     14,
+     14
+    ],
+    "position": [
+     1,
+     2,
+     3,
+     4
+    ],
+    "team": [
+     1,
+     2,
+     2,
+     2
+    ],
+    "aiv": [
+     1,
+     3,
+     5,
+     4
+    ]
+   },
+   {
+    "nr": 11,
+    "map": "Wide_Open_Plain",
+    "fairness": 4,
+    "startLevels": 3,
+    "players": 7,
+    "ai": [
+     0,
+     8,
+     10,
+     4,
+     13,
+     12,
+     6
+    ],
+    "position": [
+     3,
+     4,
+     2,
+     1,
+     5,
+     6,
+     7
+    ],
+    "team": [
+     1,
+     1,
+     1,
+     2,
+     2,
+     2,
+     2
+    ],
+    "aiv": [
+     4,
+     1,
+     5,
+     3,
+     2,
+     7,
+     6
+    ]
+   },
+   {
+    "nr": 12,
+    "map": "The_Host",
+    "fairness": 3,
+    "startLevels": 1,
+    "players": 8,
+    "ai": [
+     0,
+     11,
+     15,
+     12,
+     14,
+     8,
+     3,
+     10
+    ],
+    "position": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8
+    ],
+    "team": [
+     1,
+     2,
+     2,
+     2,
+     2,
+     2,
+     2,
+     2
+    ],
+    "aiv": [
+     0,
+     2,
+     5,
+     2,
+     1,
+     3,
+     5,
+     2
+    ]
+   },
+   {
+    "nr": 13,
+    "map": "Best_Friends",
+    "fairness": 5,
+    "startLevels": 3,
+    "players": 7,
+    "ai": [
+     0,
+     11,
+     14,
+     14,
+     8,
+     14,
+     14
+    ],
+    "position": [
+     1,
+     3,
+     2,
+     4,
+     6,
+     5,
+     7
+    ],
+    "team": [
+     1,
+     1,
+     2,
+     2,
+     2,
+     2,
+     2
+    ],
+    "aiv": [
+     7,
+     6,
+     2,
+     2,
+     1,
+     4,
+     1
+    ]
+   },
+   {
+    "nr": 14,
+    "map": "Spider_Island",
+    "fairness": 3,
+    "startLevels": 3,
+    "players": 4,
+    "ai": [
+     0,
+     12,
+     13,
+     8
+    ],
+    "position": [
+     1,
+     2,
+     3,
+     4
+    ],
+    "team": [
+     1,
+     2,
+     2,
+     2
+    ],
+    "aiv": [
+     0,
+     2,
+     4,
+     0
+    ]
+   },
+   {
+    "nr": 15,
+    "map": "Divided",
+    "fairness": 4,
+    "startLevels": 1,
+    "players": 6,
+    "ai": [
+     0,
+     6,
+     11,
+     6,
+     8,
+     8
+    ],
+    "position": [
+     1,
+     6,
+     5,
+     4,
+     2,
+     3
+    ],
+    "team": [
+     1,
+     2,
+     2,
+     2,
+     1,
+     1
+    ],
+    "aiv": [
+     3,
+     5,
+     0,
+     2,
+     3,
+     2
+    ]
+   },
+   {
+    "nr": 16,
+    "map": "Jealous_Neighbours",
+    "fairness": 3,
+    "startLevels": 1,
+    "players": 6,
+    "ai": [
+     0,
+     1,
+     16,
+     2,
+     4,
+     3
+    ],
+    "position": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    "team": [
+     0,
+     1,
+     1,
+     1,
+     1,
+     1
+    ],
+    "aiv": [
+     0,
+     1,
+     7,
+     2,
+     4,
+     4
+    ]
+   },
+   {
+    "nr": 17,
+    "map": "Three_Little_Pigs",
+    "fairness": 5,
+    "startLevels": 3,
+    "players": 4,
+    "ai": [
+     0,
+     3,
+     3,
+     3
+    ],
+    "position": [
+     1,
+     2,
+     3,
+     4
+    ],
+    "team": [
+     1,
+     2,
+     2,
+     2
+    ],
+    "aiv": [
+     7,
+     2,
+     5,
+     3
+    ]
+   },
+   {
+    "nr": 18,
+    "map": "Lionheart",
+    "fairness": 5,
+    "startLevels": 1,
+    "players": 2,
+    "ai": [
+     0,
+     8
+    ],
+    "position": [
+     1,
+     2
+    ],
+    "team": [
+     1,
+     2
+    ],
+    "aiv": [
+     7,
+     1
+    ]
+   },
+   {
+    "nr": 19,
+    "map": "Crossroads",
+    "fairness": 4,
+    "startLevels": 3,
+    "players": 6,
+    "ai": [
+     0,
+     12,
+     12,
+     11,
+     6,
+     13
+    ],
+    "position": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    "team": [
+     1,
+     2,
+     2,
+     2,
+     2,
+     2
+    ],
+    "aiv": [
+     0,
+     0,
+     7,
+     0,
+     2,
+     0
+    ]
+   },
+   {
+    "nr": 20,
+    "map": "Ultimate_Victory",
+    "fairness": 2,
+    "startLevels": 1,
+    "players": 5,
+    "ai": [
+     0,
+     5,
+     5,
+     8,
+     8
+    ],
+    "position": [
+     1,
+     2,
+     3,
+     4,
+     5
+    ],
+    "team": [
+     0,
+     1,
+     1,
+     1,
+     1
+    ],
+    "aiv": [
+     7,
+     5,
+     2,
+     2,
+     2
+    ]
+   }
+  ]
+ },
+ "troops": [
+  {
+   "lord": 1,
+   "startLevels": 1,
+   "base": [
+    0,
+    0,
+    12,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "lord": 1,
+   "startLevels": 2,
+   "base": [
+    40,
+    0,
+    60,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "lord": 1,
+   "startLevels": 3,
+   "base": [
+    0,
+    0,
+    12,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "lord": 2,
+   "startLevels": 1,
+   "base": [
+    6,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    6,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "lord": 2,
+   "startLevels": 2,
+   "base": [
+    40,
+    0,
+    40,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    40,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "lord": 2,
+   "startLevels": 3,
+   "base": [
+    6,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    6,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "lord": 3,
+   "startLevels": 1,
+   "base": [
+    0,
+    0,
+    0,
+    0,
+    12,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "lord": 3,
+   "startLevels": 2,
+   "base": [
+    0,
+    20,
+    0,
+    0,
+    40,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "lord": 3,
+   "startLevels": 3,
+   "base": [
+    0,
+    0,
+    0,
+    0,
+    12,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "lord": 4,
+   "startLevels": 1,
+   "base": [
+    0,
+    8,
+    0,
+    0,
+    0,
+    4,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "lord": 4,
+   "startLevels": 2,
+   "base": [
+    20,
+    10,
+    0,
+    6,
+    0,
+    10,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "lord": 4,
+   "startLevels": 3,
+   "base": [
+    0,
+    8,
+    0,
+    0,
+    0,
+    4,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "lord": 5,
+   "startLevels": 1,
+   "base": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    8,
+    0,
+    0,
+    0,
+    0,
+    4,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "lord": 5,
+   "startLevels": 2,
+   "base": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    50,
+    0,
+    0,
+    0,
+    0,
+    10,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "lord": 5,
+   "startLevels": 3,
+   "base": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    8,
+    0,
+    0,
+    0,
+    0,
+    4,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "lord": 6,
+   "startLevels": 1,
+   "base": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    6,
+    0,
+    0,
+    0,
+    0,
+    3,
+    3,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "lord": 6,
+   "startLevels": 2,
+   "base": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    70,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "lord": 6,
+   "startLevels": 3,
+   "base": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    6,
+    0,
+    0,
+    0,
+    0,
+    3,
+    3,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "lord": 7,
+   "startLevels": 1,
+   "base": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    8,
+    0,
+    0,
+    0,
+    4,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "lord": 7,
+   "startLevels": 2,
+   "base": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    80,
+    0,
+    0,
+    20,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "lord": 7,
+   "startLevels": 3,
+   "base": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    8,
+    0,
+    0,
+    0,
+    4,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "lord": 8,
+   "startLevels": 1,
+   "base": [
+    6,
+    0,
+    0,
+    0,
+    0,
+    6,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "lord": 8,
+   "startLevels": 2,
+   "base": [
+    40,
+    0,
+    0,
+    0,
+    0,
+    10,
+    4,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "lord": 8,
+   "startLevels": 3,
+   "base": [
+    6,
+    0,
+    0,
+    0,
+    0,
+    6,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "lord": 9,
+   "startLevels": 1,
+   "base": [
+    0,
+    6,
+    0,
+    0,
+    0,
+    6,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "lord": 9,
+   "startLevels": 2,
+   "base": [
+    20,
+    20,
+    0,
+    0,
+    0,
+    10,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "lord": 9,
+   "startLevels": 3,
+   "base": [
+    0,
+    6,
+    0,
+    0,
+    0,
+    6,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "lord": 10,
+   "startLevels": 1,
+   "base": [
+    8,
+    0,
+    0,
+    0,
+    0,
+    0,
+    4,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "lord": 10,
+   "startLevels": 2,
+   "base": [
+    30,
+    0,
+    0,
+    0,
+    0,
+    0,
+    20,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "lord": 10,
+   "startLevels": 3,
+   "base": [
+    8,
+    0,
+    0,
+    0,
+    0,
+    0,
+    4,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "lord": 11,
+   "startLevels": 1,
+   "base": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    10,
+    0,
+    0,
+    0,
+    0,
+    0,
+    2,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "lord": 11,
+   "startLevels": 2,
+   "base": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    50,
+    0,
+    0,
+    0,
+    0,
+    6,
+    10,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "lord": 11,
+   "startLevels": 3,
+   "base": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    10,
+    0,
+    0,
+    0,
+    0,
+    0,
+    2,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "lord": 12,
+   "startLevels": 1,
+   "base": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    10,
+    2,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "lord": 12,
+   "startLevels": 2,
+   "base": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    60,
+    5,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "lord": 12,
+   "startLevels": 3,
+   "base": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    10,
+    2,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "lord": 13,
+   "startLevels": 1,
+   "base": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    8,
+    0,
+    0,
+    4,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "lord": 13,
+   "startLevels": 2,
+   "base": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    40,
+    0,
+    0,
+    20,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "lord": 13,
+   "startLevels": 3,
+   "base": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    8,
+    0,
+    0,
+    4,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "lord": 14,
+   "startLevels": 1,
+   "base": [
+    0,
+    4,
+    0,
+    0,
+    6,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    2,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "lord": 14,
+   "startLevels": 2,
+   "base": [
+    0,
+    30,
+    0,
+    0,
+    30,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    10,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "lord": 14,
+   "startLevels": 3,
+   "base": [
+    0,
+    4,
+    0,
+    0,
+    6,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    2,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "lord": 15,
+   "startLevels": 1,
+   "base": [
+    8,
+    0,
+    0,
+    0,
+    0,
+    0,
+    6,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "lord": 15,
+   "startLevels": 2,
+   "base": [
+    50,
+    0,
+    0,
+    0,
+    0,
+    0,
+    20,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "lord": 15,
+   "startLevels": 3,
+   "base": [
+    8,
+    0,
+    0,
+    0,
+    0,
+    0,
+    6,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "lord": 16,
+   "startLevels": 1,
+   "base": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    12,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "lord": 16,
+   "startLevels": 2,
+   "base": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    100,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "lord": 16,
+   "startLevels": 3,
+   "base": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    12,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "lord": 17,
+   "startLevels": 1,
+   "base": [
+    6,
+    0,
+    6,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "lord": 17,
+   "startLevels": 2,
+   "base": [
+    40,
+    0,
+    0,
+    0,
+    0,
+    10,
+    4,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "lord": 17,
+   "startLevels": 3,
+   "base": [
+    6,
+    0,
+    6,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "lord": 18,
+   "startLevels": 1,
+   "base": [
+    5,
+    0,
+    7,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "lord": 18,
+   "startLevels": 2,
+   "base": [
+    40,
+    0,
+    0,
+    0,
+    0,
+    10,
+    4,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "lord": 18,
+   "startLevels": 3,
+   "base": [
+    5,
+    0,
+    7,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "lord": 19,
+   "startLevels": 1,
+   "base": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    6,
+    6,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "lord": 19,
+   "startLevels": 2,
+   "base": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    50,
+    0,
+    0,
+    0,
+    0,
+    10,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "lord": 19,
+   "startLevels": 3,
+   "base": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    6,
+    6,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  }
+ ],
+ "troop_units": [
+  {
+   "code": "UT_E_ARCHER",
+   "type": 22
+  },
+  {
+   "code": "UT_E_XBOW",
+   "type": 23
+  },
+  {
+   "code": "UT_E_SPEAR",
+   "type": 24
+  },
+  {
+   "code": "UT_E_PIKE",
+   "type": 25
+  },
+  {
+   "code": "UT_E_MACE",
+   "type": 26
+  },
+  {
+   "code": "UT_E_SWORD",
+   "type": 27
+  },
+  {
+   "code": "UT_E_KNIGHT",
+   "type": 28
+  },
+  {
+   "code": "UT_E_LADDER",
+   "type": 29
+  },
+  {
+   "code": "UT_E_ENGINEER",
+   "type": 30
+  },
+  {
+   "code": "UT_E_MONK",
+   "type": 37
+  },
+  {
+   "code": "UT_A_ARCHER",
+   "type": 70
+  },
+  {
+   "code": "UT_A_SLAVE",
+   "type": 71
+  },
+  {
+   "code": "UT_A_SLINGER",
+   "type": 72
+  },
+  {
+   "code": "UT_A_ASSASSIN",
+   "type": 73
+  },
+  {
+   "code": "UT_A_HARCHER",
+   "type": 74
+  },
+  {
+   "code": "UT_A_SWORDSMAN",
+   "type": 75
+  },
+  {
+   "code": "UT_A_FIRETHROWER",
+   "type": 76
+  },
+  {
+   "code": "UT_S_FBALLISTA",
+   "type": 77
+  }
+ ],
+ "pct_human": [
+  150,
+  125,
+  100,
+  75,
+  50
+ ],
+ "pct_ai": [
+  50,
+  75,
+  100,
+  125,
+  150
+ ]
+}

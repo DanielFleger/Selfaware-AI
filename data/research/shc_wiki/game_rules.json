@@ -232,11 +232,6 @@
    "code": "loadMap @ 004c62c0 line 143; LaunchSkirmishGame @ 00441270 lines 631-632; 00455e10 lines 29-30; RenderGoldValue @ 00433780 line 23 (popularity / 100); default and range: setupSkirmishLobby line 145 (by the checker)"
   },
   {
-   "en": "Start troops in a skirmish: per player a list of 20 unit counts from a table by game type and lord, times a per-cent value by advantage (one for humans, one for computer lords). The table itself was not read out.",
-   "de": "Starttruppen im Gefecht: je Spieler eine Liste von 20 Einheitenzahlen aus einer Tabelle nach Spieltyp und Burgherr, mal einem Prozentwert nach Vorteil (einer für Menschen, einer für Computer-Burgherren). Die Tabelle selbst ist nicht ausgelesen.",
-   "code": "LaunchSkirmishGame @ 00441270 lines 592-626 (DAT_StartGoods + 0x110 + (game type + lord x 3) x 0x50; DAT_StartingTroops)"
-  },
-  {
    "en": "A skirmish starts in the year 1181, month index 6. A new map in the editor starts in 1181, month 0, with no start goods, every good tradeable and every building available.",
    "de": "Ein Gefecht beginnt im Jahr 1181, Monats-Index 6. Eine neue Karte im Editor beginnt 1181, Monat 0, ohne Startgüter, jede Ware handelbar und jedes Gebäude verfügbar.",
    "code": "LaunchSkirmishGame @ 00441270 line 645; setStartingYearAndStartingResources @ 004be590 lines 14-108"
@@ -262,11 +257,6 @@
    "en": "In a mission your own lord's death loses it: the defeat banner shows, after 240 ticks (640 in a siege map of the builder mode) the lost screen. A won mission moves the campaign on by one.",
    "de": "In einer Mission verliert der Tod des eigenen Burgherrn sie: das Niederlage-Banner erscheint, nach 240 Takten (640 auf einer Belagerungskarte des Aufbaumodus) der Verloren-Bildschirm. Eine gewonnene Mission bringt die Kampagne eine weiter.",
    "code": "updateMilitaryCampaignMissionState @ 004c2280 lines 29-86"
-  },
-  {
-   "en": "Missions 16 to 20 of the military campaign have their own scripted course - videos, attack waves, enemy counts per mission.",
-   "de": "Die Missionen 16 bis 20 der Militär-Kampagne haben einen eigenen festen Ablauf - Videos, Angriffswellen, Zählung der Feinde je Mission.",
-   "code": "updateMilitaryCampaignMissionState @ 004c2280 lines 87-625 (not evaluated mission by mission)"
   }
  ],
  "editor_conditions": {
@@ -294,5 +284,52 @@
   "win": 128,
   "lose": 129,
   "source": "cr.tex 199/106-125; renderer 004c01b0 shows group 199 for the buttons 0x6a-0x7d, buttons 111, 112, 113 and 123 all show text 113 plus a goods name (handler 004b9620 lines 57-58, 85-105; by the checker); checked only in GM_SOLITARY (processSingleplayerEvents @ 004c31a0 lines 61-62)"
+ },
+ "troops_rule": {
+  "en": "Start troops in a skirmish: each player gets the counts of the table below for his lord and the game type, times a per-cent value by advantage - humans 150 / 125 / 100 / 75 / 50 %, computer lords 50 / 75 / 100 / 125 / 150 % (advantage 1-5), rounded down. They do not come at once: every 201 calls of the reinforcement routine (on the Extreme trail every 51) each player gets a group of at most 9 at his campground; in multiplayer only after the no-attack time (by the checker). Laddermen (place 7) never come in a skirmish.",
+  "de": "Starttruppen im Gefecht: jeder Spieler bekommt die Zahlen der Tabelle unten für seinen Burgherrn und den Spieltyp, mal einem Prozentwert nach Vorteil - Menschen 150 / 125 / 100 / 75 / 50 %, Computer-Burgherren 50 / 75 / 100 / 125 / 150 % (Vorteil 1-5), abgerundet. Sie kommen nicht auf einmal: alle 201 Aufrufe der Verstärkungs-Funktion (auf dem Extreme-Marsch alle 51) bekommt jeder Spieler eine Gruppe von höchstens 9 Mann an seinem Lagerfeuer; im Mehrspieler erst nach der Angriffssperre (laut Prüfer). Leiterträger (Platz 7) kommen im Gefecht nie.",
+  "code": "LaunchSkirmishGame @ 00441270 lines 592-626, assembly 004420d4-0044211c; reader of the skirmish list: spawnQueuedReinforcementWaves @ 00527440 lines 328-448 (unit switch 352-420, place 7 skipped 347-349; by the checker); same order in the builder-mode branch lines 72-144; table: trails.json (tools/research/trail_read.py)"
+ },
+ "trail_rule": {
+  "en": "Crusader Trails: each game of a trail is a fixed record - map, advantage, game type, players with their lords, positions, teams and castle plans. The game copies it into the skirmish lobby and starts. The titles are game texts of group 245 (trail 1: entries 1-50, the 30-game trail 51-80, the Extreme trail 81-100). The Extreme trail is read from the file extremeTrail.csv (by the checker only Stronghold_Crusader_Extreme.exe reads it); the record list for it in the base exe holds only copies of the 30-game trail.",
+  "de": "Kreuzzugsmärsche: jedes Spiel eines Marsches ist ein fester Datensatz - Karte, Vorteil, Spieltyp, Spieler mit ihren Burgherren, Positionen, Teams und Burgpläne. Das Spiel kopiert ihn in die Gefecht-Lobby und startet. Die Titel sind Spieltexte der Gruppe 245 (Marsch 1: Einträge 1-50, der Marsch mit 30 Spielen 51-80, der Extreme-Marsch 81-100). Der Extreme-Marsch kommt aus der Datei extremeTrail.csv (laut Prüfer liest sie nur Stronghold_Crusader_Extreme.exe); die Datensatz-Liste dafür in der Grund-exe enthält nur Kopien des Marsches mit 30 Spielen.",
+  "code": "SetupSkirmishMode @ 004c68d0 lines 19-25, 59-126; titles: 004dd7b0 lines 233-292 (group 245, index +1 / +0x33 / +0x51; by the checker); extremeTrail.csv (its last line names the columns); lord = AI number (LaunchSkirmishGame line 467: aiType = number + 1)"
+ },
+ "missions": [
+  {
+   "nr": 16,
+   "en": "Win once the lord of player 2 has fallen and a month has passed. Three videos on the way (the first once the enemy-hit counter goes over 7), one after his fall, and an attack wave.",
+   "de": "Gewonnen, sobald der Burgherr von Spieler 2 gefallen und ein Monat vergangen ist. Unterwegs drei Videos (das erste, sobald der Zähler der Treffer auf Feinde über 7 steigt), eines nach seinem Fall und eine Angriffswelle.",
+   "code": "004c2280 lines 87-180"
+  },
+  {
+   "nr": 17,
+   "en": "Win once the lord of player 2 has fallen and a month has passed; before that an attack wave and messages by the enemy's attack state.",
+   "de": "Gewonnen, sobald der Burgherr von Spieler 2 gefallen und ein Monat vergangen ist; vorher eine Angriffswelle und Meldungen nach dem Angriffszustand des Gegners.",
+   "code": "004c2280 lines 181-292"
+  },
+  {
+   "nr": 18,
+   "en": "Win once the lords of players 2 and 3 have fallen and a month has passed.",
+   "de": "Gewonnen, sobald die Burgherren von Spieler 2 und 3 gefallen sind und ein Monat vergangen ist.",
+   "code": "004c2280 lines 293-373 (waiting month 341-347, 355-366)"
+  },
+  {
+   "nr": 19,
+   "en": "Win once the lords of players 2 and 3 have fallen and a month has passed; an attack wave at the start, a message when a hit counter for player 3 goes over 14 (what it counts exactly: not shown).",
+   "de": "Gewonnen, sobald die Burgherren von Spieler 2 und 3 gefallen sind und ein Monat vergangen ist; eine Angriffswelle zu Beginn, eine Meldung, wenn ein Treffer-Zähler zu Spieler 3 über 14 steigt (was er genau zählt: nicht belegt).",
+   "code": "004c2280 lines 535-622 (waiting month 583-596)"
+  },
+  {
+   "nr": 20,
+   "en": "Four against one: won as soon as the lords of players 2, 3, 4 and 5 are all dead, in any order, without a waiting month.",
+   "de": "Vier gegen einen: gewonnen, sobald die Burgherren von Spieler 2, 3, 4 und 5 alle tot sind, in beliebiger Reihenfolge, ohne Wartemonat.",
+   "code": "004c2280 lines 378-533 (478-490)"
+  }
+ ],
+ "missions_name": {
+  "en": "Missions 16-20 are the 4th historical campaign, called 'Crusader States' in the game.",
+  "de": "Die Missionen 16-20 sind die 4. historische Kampagne, im Spiel „Kreuzfahrerstaaten“.",
+  "code": "HistoricCampaignSelect @ 00425720 lines 86-87 (by the checker); name cr.tex 8/313"
  }
 }
