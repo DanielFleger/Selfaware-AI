@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """Leichen-Pruefung (baukasten/leichen.py, configs/modulziele.json; Daniel 24.11.2026 20:11 "wichtig ist das solche leichen nicht mehr
 unerkannt im code bleiben", 20:14 "Ja, so bauen")."""
+
 from selfaware.baukasten import aufstellung as A
 from selfaware.baukasten import karte as K
 from selfaware.baukasten import leichen as Z
@@ -16,7 +17,9 @@ def test_jedes_modul_hat_eine_zielart():
     assert namen - set(ziele) == set(), "Module ohne Zielart in configs/modulziele.json"
     assert set(ziele) - namen == set(), "Zielart fuer ein Modul, das es auf der Karte nicht gibt"
     assert {v["ziel"] for v in ziele.values()} <= set(K.ZIELARTEN)
-    assert all(v.get("quelle") and v.get("von") for v in ziele.values()), "jede Einstufung nennt Quelle und wer sie traf"
+    assert all(v.get("quelle") and v.get("von") for v in ziele.values()), (
+        "jede Einstufung nennt Quelle und wer sie traf"
+    )
 
 
 def test_findet_die_versteckte_bedingung_der_lordwache():
@@ -36,5 +39,9 @@ def test_kein_dauerziel_ist_in_der_partie_aus():
 def test_gegenprobe_der_fang_greift(monkeypatch):
     # stuende die Lord-Wache als Dauerziel da (wie bis heute stillschweigend), meldet der Fang sie
     echt = K.ziele()
-    monkeypatch.setattr(K, "ziele", lambda: {**echt, "Lordwache": {"ziel": "dauerziel", "quelle": "Gegenprobe", "von": "Test"}})
+    monkeypatch.setattr(
+        K,
+        "ziele",
+        lambda: {**echt, "Lordwache": {"ziel": "dauerziel", "quelle": "Gegenprobe", "von": "Test"}},
+    )
     assert [m.name for m, _ in Z.dauerziele_aus(_partie())] == ["Lordwache"]

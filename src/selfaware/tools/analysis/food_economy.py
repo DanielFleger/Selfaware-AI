@@ -18,14 +18,14 @@ Gold only arrives at month holds, so a farm that waits for money is built at the
 from selfaware.tools.analysis import food_model as M
 
 START = {"wood": 40, "gold": 150, "apples": 20}
-FARM_COST = (3, 15)                 # wood, gold
+FARM_COST = (3, 15)  # wood, gold
 GRANARY_WOOD, HOVEL_WOOD = 5, 5
 WOOD_BATCH, WOOD_BATCH_GOLD = 5, 15
 APPLE_GOLD = 3
 SELL_ABOVE = 100
 KEEP_ROOM, HOVEL_ROOM = 10, 8
-ARRIVAL = 200                       # time: vclock 2000 per peasant / 10 per tick (Wissensstand 13z), matches 4/8/10 at month holds
-MONTH = 800                         # time: one calendar month, measured 29.08. and 29.11.
+ARRIVAL = 200  # time: vclock 2000 per peasant / 10 per tick (Wissensstand 13z), matches 4/8/10 at month holds
+MONTH = 800  # time: one calendar month, measured 29.08. and 29.11.
 EAT_PER_TICK, EAT_UNIT = 3, 15000
 
 
@@ -38,7 +38,9 @@ def sell_amount(stock):
 # Start delay of every new farmer. Tried 29.11.2026 23:5x on the runs kombiniert 507, 20 farms 614, 40 farms 768 (the game's first
 # harvests come later than food_model gives: food 21 vs 48 at tick 3200). It did NOT hold: the best fit (1600) put the 10-farm
 # run at 438 instead of 507. Kept at 0 until the first harvest is measured in the game.
-START_DELAY = 0  # time: 0 = rules of food_model only; the fit on the three economy runs sets the real value
+START_DELAY = (
+    0  # time: 0 = rules of food_model only; the fit on the three economy runs sets the real value
+)
 
 
 def arrivals(n, hovel_ticks, end=M.END):
@@ -46,8 +48,15 @@ def arrivals(n, hovel_ticks, end=M.END):
     out, t = [], 0
     for k in range(1, n + 1):
         t = t + ARRIVAL
-        room_from = 0 if k <= KEEP_ROOM else (hovel_ticks[(k - KEEP_ROOM - 1) // HOVEL_ROOM]
-                                             if (k - KEEP_ROOM - 1) // HOVEL_ROOM < len(hovel_ticks) else end)
+        room_from = (
+            0
+            if k <= KEEP_ROOM
+            else (
+                hovel_ticks[(k - KEEP_ROOM - 1) // HOVEL_ROOM]
+                if (k - KEEP_ROOM - 1) // HOVEL_ROOM < len(hovel_ticks)
+                else end
+            )
+        )
         t = max(t, room_from)
         out.append(t + START_DELAY)
     return out
@@ -97,14 +106,24 @@ def economy(farms, desired, deliveries, end=M.END):
                 n = sell_amount(apples)
                 apples -= n
                 gold += n * APPLE_GOLD
-        for i in range(len(farms)):                  # in plan order: a later farm never jumps an earlier one that waits
+        for i in range(
+            len(farms)
+        ):  # in plan order: a later farm never jumps an earlier one that waits
             if built[i] is None:
                 if desired[i] <= t and try_build(i, t):
                     continue
                 if desired[i] <= t:
                     break
         people_at = arrivals(len(farms), hovels, end)
-        log.append({"tick": t, "gold": gold, "wood": wood, "apples": apples, "farms": sum(b is not None for b in built)})
+        log.append(
+            {
+                "tick": t,
+                "gold": gold,
+                "wood": wood,
+                "apples": apples,
+                "farms": sum(b is not None for b in built),
+            }
+        )
     return built, hovels, log
 
 

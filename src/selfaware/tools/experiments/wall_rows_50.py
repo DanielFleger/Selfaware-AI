@@ -17,7 +17,13 @@ from selfaware.game.ucp import shc
 from selfaware.tools.experiments import l1_goods_ledger_run as L
 from selfaware.tools.experiments import wall_cost_series as W
 
-ROWS = [(25, "big wall"), (26, "crenel beside big wall"), (46, "wood wall"), (24, "plateau"), (27, "stair beside big wall")]
+ROWS = [
+    (25, "big wall"),
+    (26, "crenel beside big wall"),
+    (46, "wood wall"),
+    (24, "plateau"),
+    (27, "stair beside big wall"),
+]
 
 
 def main(folder):
@@ -32,11 +38,15 @@ def main(folder):
     shc.ansicht_als(L.SP)
     for adr, val in ((0x0191DE10 + L.SP * 4, 1), (L.PD + 0x2300, 0), (0x0191DE7C + L.SP * 4, 0)):
         shc.senden([{"poke": adr, "wert": val}], 1.0)
-    for _ in range(50):                      # 250 stone (expected need up to ~250)
+    for _ in range(50):  # 250 stone (expected need up to ~250)
         L.command(38, [0, L.STONE])
         L.run_ticks(2)
     note(step="bought", **W.values())
-    keep = next(g for g in L.buildings() if g.get("besitzer") == L.SP and g["typ"] in (40, 41, 42, 43, 44, 45))
+    keep = next(
+        g
+        for g in L.buildings()
+        if g.get("besitzer") == L.SP and g["typ"] in (40, 41, 42, 43, 44, 45)
+    )
     spots = set(W.L.free_tiles(25, keep["x"], keep["y"] + 30, folder, radius=40))
     # a free strip: first y with 50 free x in a row, then one row per type below each other (big wall row first, crenels and
     # stairs directly beside it)
@@ -45,15 +55,17 @@ def main(folder):
     for y in ys:
         xs = sorted(x for x, yy in spots if yy == y)
         for x0 in xs:
-            if all((x0 + i, y) in spots for i in range(50)) and all((x0 + i, y + 1) in spots for i in range(50)):
+            if all((x0 + i, y) in spots for i in range(50)) and all(
+                (x0 + i, y + 1) in spots for i in range(50)
+            ):
                 lines.append((x0, y))
                 break
         if len(lines) >= len(ROWS):
             break
     note(step="strips", strips=lines)
     built = []
-    for (mapper, name), (x0, y) in zip(ROWS, lines):
-        if mapper in (26, 27):                 # beside the big wall row
+    for (mapper, name), (x0, y) in zip(ROWS, lines, strict=False):
+        if mapper in (26, 27):  # beside the big wall row
             x0, y = built[0][2], built[0][3] + 1
         before = W.values()
         L.command(25, [x0, y, x0 + 49, y, mapper, 50])
@@ -70,7 +82,15 @@ def main(folder):
                 L.run_ticks(2)
                 per_tile.append((i + 1, W.values()))
         L.run_ticks(10)
-        note(step="erase", type=name, mapper=mapper, at=(x0, y), before=before, after=W.values(), first_tiles=per_tile)
+        note(
+            step="erase",
+            type=name,
+            mapper=mapper,
+            at=(x0, y),
+            before=before,
+            after=W.values(),
+            first_tiles=per_tile,
+        )
     piles = [g["nr"] for g in L.buildings() if g.get("besitzer") == L.SP and g["typ"] == 10]
     before = W.values()
     for nr in piles:

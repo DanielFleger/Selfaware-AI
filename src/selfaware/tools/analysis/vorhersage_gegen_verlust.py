@@ -10,13 +10,16 @@ Je Angriffsstart im Kern-Protokoll ("gruppe tick T: a von b am Sammelpunkt ... -
 Nur die Mitglieder vom Start - wer spaeter dazukommt, zaehlt nicht. Die Art einer Einheit ist die beim Start (Nummern vergibt das Spiel neu).
 
 Aufruf: python -m selfaware.tools.analysis.vorhersage_gegen_verlust <kern.log> <spur.log> [<kern_ab_byte> <spur_ab_byte>]"""
+
 import collections
 import re
 import sys
 
 RX_ANG = re.compile(r"^gruppe tick (\d+): (\d+) von (\d+) am Sammelpunkt .* - Angriff (\[[^\]]*\])")
-RX_PLAN = re.compile(r"^gruppe tick (\d+): Plan neu \((\d+) Mitglieder.*?\): (\[[^\]]*\]) -> faellt (?:nach (\d+) Takten|NIE \(Gruppe tot\)), "
-                     r"Rest-Leben (-?\d+)")
+RX_PLAN = re.compile(
+    r"^gruppe tick (\d+): Plan neu \((\d+) Mitglieder.*?\): (\[[^\]]*\]) -> faellt (?:nach (\d+) Takten|NIE \(Gruppe tot\)), "
+    r"Rest-Leben (-?\d+)"
+)
 RX_AUF = re.compile(r"^gruppe tick (\d+): Einheit (\d+) -> Auftrag")
 RX_TICK = re.compile(r"^\w+ tick (\d+)")
 
@@ -31,18 +34,31 @@ def angriffe_lesen(zeilen):
         t = int(m.group(1))
         art = re.search(r"\[Art (\d+)\]\s*$", z)
         plan, mitglieder = None, set()
-        for z2 in zeilen[i + 1:i + 2000]:
+        for z2 in zeilen[i + 1 : i + 2000]:
             tk = RX_TICK.match(z2)
             if tk and int(tk.group(1)) > t + 2:
                 break
             p = RX_PLAN.match(z2)
             if p and plan is None and (not art or z2.rstrip().endswith("[Art %s]" % art.group(1))):
-                plan = (int(p.group(2)), p.group(3), int(p.group(4)) if p.group(4) else None, int(p.group(5)))
+                plan = (
+                    int(p.group(2)),
+                    p.group(3),
+                    int(p.group(4)) if p.group(4) else None,
+                    int(p.group(5)),
+                )
             a = RX_AUF.match(z2)
             if a and t <= int(a.group(1)) <= t + 2:
                 mitglieder.add(a.group(2))
-        aus.append({"t": t, "da": (int(m.group(2)), int(m.group(3))), "folge": m.group(4), "art": art.group(1) if art else None,
-                    "plan": plan, "mitglieder": mitglieder})
+        aus.append(
+            {
+                "t": t,
+                "da": (int(m.group(2)), int(m.group(3))),
+                "folge": m.group(4),
+                "art": art.group(1) if art else None,
+                "plan": plan,
+                "mitglieder": mitglieder,
+            }
+        )
     return aus
 
 
@@ -54,7 +70,9 @@ def spur_lesen(spur_zeilen, nummern, spieler="2"):
         if len(t) < 3 or t[1] not in nummern or not t[0].isdigit():
             continue
         if t[2] == "weg":
-            weg[t[1]].append(int(t[0]))  # Takt der Meldung "weg" - "seit X" ist der letzte Takt, in dem sie noch da war (gleich ihrer letzten Zeile)
+            weg[t[1]].append(
+                int(t[0])
+            )  # Takt der Meldung "weg" - "seit X" ist der letzte Takt, in dem sie noch da war (gleich ihrer letzten Zeile)
         elif len(t) >= 15 and t[2] == spieler:
             try:
                 verlauf[t[1]].append((int(t[0]), t[3], int(t[14])))
@@ -83,19 +101,39 @@ def auswerten(kern_zeilen, spur_zeilen, spieler="2"):
             zeilen.append({"takt": a["t"], "art": a["art"], "fehlt": "Plan oder Mitglieder"})
             continue
         _n, folge, F, R = a["plan"]
-        typen = collections.Counter(x[1] for nr in a["mitglieder"] for x in [y for y in verlauf[nr] if y[0] <= a["t"]][-1:])
+        typen = collections.Counter(
+            x[1] for nr in a["mitglieder"] for x in [y for y in verlauf[nr] if y[0] <= a["t"]][-1:]
+        )
         art = a["art"] or (typen.most_common(1)[0][0] if typen else None)
-        ende = a["t"] + F if F is not None else max([x[0] for nr in a["mitglieder"] for x in verlauf[nr]] + [a["t"]])
+        ende = (
+            a["t"] + F
+            if F is not None
+            else max([x[0] for nr in a["mitglieder"] for x in verlauf[nr]] + [a["t"]])
+        )
         l0 = sum(leben_bei(nr, a["t"], art) or 0 for nr in a["mitglieder"])
         l1 = sum(leben_bei(nr, ende, art) or 0 for nr in a["mitglieder"])
         v_vor, v_mess = l0 - R, l0 - l1
         summe[art][0] += v_vor
         summe[art][1] += v_mess
-        zeilen.append({"takt": a["t"], "art": art, "da": "%d von %d" % a["da"], "mitglieder": len(a["mitglieder"]), "folge": folge,
-                       "faellt_nach": F, "leben_start": l0, "verlust_vorhergesagt": v_vor, "verlust_gemessen": v_mess,
-                       "verhaeltnis": round(v_mess / v_vor, 2) if v_vor > 0 else None,
-                       "tot": sum(1 for nr in a["mitglieder"] if leben_bei(nr, ende, art) == 0)})
-    je_art = {art: {"vorhergesagt": v, "gemessen": m, "verhaeltnis": round(m / v, 2) if v > 0 else None} for art, (v, m) in summe.items()}
+        zeilen.append(
+            {
+                "takt": a["t"],
+                "art": art,
+                "da": "%d von %d" % a["da"],
+                "mitglieder": len(a["mitglieder"]),
+                "folge": folge,
+                "faellt_nach": F,
+                "leben_start": l0,
+                "verlust_vorhergesagt": v_vor,
+                "verlust_gemessen": v_mess,
+                "verhaeltnis": round(v_mess / v_vor, 2) if v_vor > 0 else None,
+                "tot": sum(1 for nr in a["mitglieder"] if leben_bei(nr, ende, art) == 0),
+            }
+        )
+    je_art = {
+        art: {"vorhergesagt": v, "gemessen": m, "verhaeltnis": round(m / v, 2) if v > 0 else None}
+        for art, (v, m) in summe.items()
+    }
     return zeilen, je_art
 
 
@@ -112,7 +150,10 @@ def main(argv):
     for z in zeilen:
         print(z)
     for art, s in sorted(je_art.items(), key=lambda kv: str(kv[0])):
-        print("ZUSAMMEN Art %s: vorhergesagt %d, gemessen %d, Verhaeltnis %s" % (art, s["vorhergesagt"], s["gemessen"], s["verhaeltnis"]))
+        print(
+            "ZUSAMMEN Art %s: vorhergesagt %d, gemessen %d, Verhaeltnis %s"
+            % (art, s["vorhergesagt"], s["gemessen"], s["verhaeltnis"])
+        )
 
 
 if __name__ == "__main__":

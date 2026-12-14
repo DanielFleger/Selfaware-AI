@@ -23,8 +23,10 @@ from selfaware.tools.experiments import food_speed_run as F
 # The first fit (21:2x, runs A-D only) was ((16, 100), (20, 50)); reihe/vorhersage.json was written with it.
 SETTINGS = ((18, 80), (20, 60))
 FIRST_SETTINGS = ((16, 100), (20, 50))
-HALF = M.CYCLE // 2               # time: half the tree cycle 2080 (TreeStageLevels[15]) - ripe window of one farm fills the other's gap
-TENTH = M.CYCLE // 10             # time: the cycle spread evenly over 10 farms
+HALF = (
+    M.CYCLE // 2
+)  # time: half the tree cycle 2080 (TreeStageLevels[15]) - ripe window of one farm fills the other's gap
+TENTH = M.CYCLE // 10  # time: the cycle spread evenly over 10 farms
 
 
 def tests():
@@ -33,7 +35,13 @@ def tests():
     a, b = near[0], near[1]
     apart = [p for p in near if M.dist(p, a) >= 40][0]
     t = {}
-    for k in (TENTH // 2, TENTH, 2 * TENTH, HALF, 1600):  # time: 104/208/416 = fractions of the cycle, 1040 half, 1600 = 2 months
+    for k in (
+        TENTH // 2,
+        TENTH,
+        2 * TENTH,
+        HALF,
+        1600,
+    ):  # time: 104/208/416 = fractions of the cycle, 1040 half, 1600 = 2 months
         t["interval_%d" % k] = [(x, y, k * i) for i, (x, y) in enumerate(ten)]
     t["groups_2x5_half"] = [(x, y, HALF * (i % 2)) for i, (x, y) in enumerate(ten)]
     t["groups_5x2_fifth"] = [(x, y, 2 * TENTH * (i % 5)) for i, (x, y) in enumerate(ten)]
@@ -51,11 +59,18 @@ def main(folder):
     os.makedirs(folder, exist_ok=True)
     out = {}
     for name, farms in tests().items():
-        io.open(os.path.join(folder, name + ".json"), "w", encoding="utf-8").write(json.dumps({"farms": farms}))
-        out[name] = {"farms": len(farms), "expected": [M.simulate(farms, p, walk=w) for w, p in SETTINGS],
-                     "settings": [list(s) for s in SETTINGS]}
+        io.open(os.path.join(folder, name + ".json"), "w", encoding="utf-8").write(
+            json.dumps({"farms": farms})
+        )
+        out[name] = {
+            "farms": len(farms),
+            "expected": [M.simulate(farms, p, walk=w) for w, p in SETTINGS],
+            "settings": [list(s) for s in SETTINGS],
+        }
         print(name, out[name]["expected"], flush=True)
-    io.open(os.path.join(folder, "vorhersage.json"), "w", encoding="utf-8").write(json.dumps(out, indent=1))
+    io.open(os.path.join(folder, "vorhersage.json"), "w", encoding="utf-8").write(
+        json.dumps(out, indent=1)
+    )
     return 0
 
 

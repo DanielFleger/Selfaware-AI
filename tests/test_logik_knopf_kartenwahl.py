@@ -6,13 +6,15 @@ import io
 import os
 import re
 
-SNAPSHOT = os.path.join(os.path.dirname(__file__), "..", "bridge", "snapshots", "logik_stand_20261129.lua")
+SNAPSHOT = os.path.join(
+    os.path.dirname(__file__), "..", "bridge", "snapshots", "logik_stand_20261129.lua"
+)
 
 
 def handler_table():
     s = io.open(SNAPSHOT, encoding="utf-8").read()
     a = s.index("local HANDLER = {")
-    return s[a:s.index("\n    }", a)]
+    return s[a : s.index("\n    }", a)]
 
 
 def test_map_choice_buttons_are_in_the_handler_table():

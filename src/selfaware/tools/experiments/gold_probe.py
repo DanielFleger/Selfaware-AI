@@ -31,8 +31,21 @@ def main(folder, sp="1"):
 
     shc.senden([{"pause": True}], 2.0)
     note(step="before", **W.values(sp))
-    shc.senden([{"setzeGebaeude": {"spieler": sp, "x": MARKET_AT[0], "y": MARKET_AT[1], "mapper": MARKET_MAPPER,
-                                    "groesse": MARKET_SIZE}}], 2.0, bis="SETZE GEBAEUDE")
+    shc.senden(
+        [
+            {
+                "setzeGebaeude": {
+                    "spieler": sp,
+                    "x": MARKET_AT[0],
+                    "y": MARKET_AT[1],
+                    "mapper": MARKET_MAPPER,
+                    "groesse": MARKET_SIZE,
+                }
+            }
+        ],
+        2.0,
+        bis="SETZE GEBAEUDE",
+    )
     markets = [g for g in W.buildings(sp) if g.get("besitzer") == sp and g["typ"] == W.MARKET]
     note(step="market", markets=markets)
     if not markets:
@@ -41,7 +54,7 @@ def main(folder, sp="1"):
     W.command(sp, 38, [1, W.STONE])
     W.run_ticks(5)
     note(step="sold", before=before, after=W.values(sp))
-    W.run_ticks(110)   # the core writes its ledger every 100 ticks
+    W.run_ticks(110)  # the core writes its ledger every 100 ticks
     goods = os.path.join(W.B.SPIEL, "ucp", "villagestudio", "kern_goods.txt")
     shutil.copy2(goods, os.path.join(folder, "kern_goods.txt"))
     return 0

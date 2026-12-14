@@ -21,25 +21,53 @@ from selfaware.game.ucp import shc
 
 MAP_PROPERTIES = 0x01653858
 FLAGS = MAP_PROPERTIES + 0x228
-GAME_MODE_2 = 0x01FE7D78        # 'a1 78 7d fe 01' in isMapperAvailable: DAT_GameCore.gameMode_2
-CATALOG = os.path.join(os.path.dirname(__file__), "..", "..", "..", "..", "plugin", "distribution", "catalog", "gebaeude.json")
+GAME_MODE_2 = 0x01FE7D78  # 'a1 78 7d fe 01' in isMapperAvailable: DAT_GameCore.gameMode_2
+CATALOG = os.path.join(
+    os.path.dirname(__file__),
+    "..",
+    "..",
+    "..",
+    "..",
+    "plugin",
+    "distribution",
+    "catalog",
+    "gebaeude.json",
+)
 
 
 def main(out):
     catalog = json.load(io.open(CATALOG, encoding="utf-8"))["gebaeude"]
     by_mapper = {g["mapper"]: g for g in catalog.values() if isinstance(g, dict) and "mapper" in g}
-    count = 190         # mappers 0..379 = 190 ints
+    count = 190  # mappers 0..379 = 190 ints
     raw = shc.lesen([(FLAGS, count), (GAME_MODE_2, 1)])
     words = []
     for v in raw[FLAGS]:
         v = int(v) & 0xFFFFFFFF
         words += [v & 0xFFFF, v >> 16]
-    rows = [{"mapper": m, "flag": words[m], "name": by_mapper.get(m, {}).get("name", ""),
-             "mapperName": by_mapper.get(m, {}).get("mapperName", "")} for m in sorted(by_mapper) if m < len(words)]
-    result = {"game_mode_2": int(raw[GAME_MODE_2][0]), "offered": [r for r in rows if r["flag"]],
-              "not_offered": [r for r in rows if not r["flag"]]}
+    rows = [
+        {
+            "mapper": m,
+            "flag": words[m],
+            "name": by_mapper.get(m, {}).get("name", ""),
+            "mapperName": by_mapper.get(m, {}).get("mapperName", ""),
+        }
+        for m in sorted(by_mapper)
+        if m < len(words)
+    ]
+    result = {
+        "game_mode_2": int(raw[GAME_MODE_2][0]),
+        "offered": [r for r in rows if r["flag"]],
+        "not_offered": [r for r in rows if not r["flag"]],
+    }
     io.open(out, "w", encoding="utf-8").write(json.dumps(result, ensure_ascii=False, indent=1))
-    print("game_mode_2", result["game_mode_2"], "offered", len(result["offered"]), "not", len(result["not_offered"]))
+    print(
+        "game_mode_2",
+        result["game_mode_2"],
+        "offered",
+        len(result["offered"]),
+        "not",
+        len(result["not_offered"]),
+    )
     return 0
 
 

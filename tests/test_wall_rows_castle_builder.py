@@ -14,7 +14,7 @@ def test_strip_needs_all_three_rows_free():
     rows = {y: range(10, 60) for y in (4, 5, 6)}
     spots = [(x, y) for y, xs in rows.items() for x in xs]
     assert W.find_strip(spots) == (10, 5)
-    spots.remove((30, 6))                      # one blocked tile in the crenel row
+    spots.remove((30, 6))  # one blocked tile in the crenel row
     assert W.find_strip(spots) is None
     assert W.find_strip(spots, length=20) == (10, 5)
 

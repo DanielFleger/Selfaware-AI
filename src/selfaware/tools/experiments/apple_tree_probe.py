@@ -32,13 +32,29 @@ def trees():
     for i0 in range(0, n, 50):
         stellen = [(TREES + i * TREE_SIZE, TREE_SIZE // 4) for i in range(i0, min(n, i0 + 50))]
         raw = shc.lesen(stellen, 8.0)  # time: cap only, a peek answers on its receipt
-        for i, (a, _) in zip(range(i0, i0 + 50), stellen):
+        for i, (a, _) in zip(range(i0, i0 + 50), stellen, strict=False):
             b = b"".join((int(w) & 0xFFFFFFFF).to_bytes(4, "little") for w in raw[a])
-            h = lambda o: struct.unpack_from("<h", b, o)[0]
-            d = lambda o: struct.unpack_from("<i", b, o)[0]
+
+            def h(o, b=b):
+                return struct.unpack_from("<h", b, o)[0]
+
+            def d(o, b=b):
+                return struct.unpack_from("<i", b, o)[0]
+
             if h(0x44):
-                out.append({"i": i, "state": h(0x44), "type": h(0x46), "x": h(0x62), "y": h(0x64), "stage": d(0x80),
-                            "stageTracker": d(0x84), "rng1": d(0x88), "farm": h(0x8C)})
+                out.append(
+                    {
+                        "i": i,
+                        "state": h(0x44),
+                        "type": h(0x46),
+                        "x": h(0x62),
+                        "y": h(0x64),
+                        "stage": d(0x80),
+                        "stageTracker": d(0x84),
+                        "rng1": d(0x88),
+                        "farm": h(0x8C),
+                    }
+                )
     return out
 
 
@@ -53,10 +69,19 @@ def main(folder):
     for t in new:
         t["tracker_is_rng1_and_31"] = t["stageTracker"] == (t["rng1"] & 0x1F)
     farms = {t["farm"] for t in new}
-    result = {"new_trees": len(new), "farms": sorted(farms), "all_match": all(t["tracker_is_rng1_and_31"] for t in new),
-              "trees": new}
-    io.open(os.path.join(folder, "apple_trees.json"), "w", encoding="utf-8").write(json.dumps(result, indent=1))
-    print(json.dumps({k: v for k, v in result.items() if k != "trees"}), [(t["stageTracker"], t["rng1"] & 31) for t in new][:12])
+    result = {
+        "new_trees": len(new),
+        "farms": sorted(farms),
+        "all_match": all(t["tracker_is_rng1_and_31"] for t in new),
+        "trees": new,
+    }
+    io.open(os.path.join(folder, "apple_trees.json"), "w", encoding="utf-8").write(
+        json.dumps(result, indent=1)
+    )
+    print(
+        json.dumps({k: v for k, v in result.items() if k != "trees"}),
+        [(t["stageTracker"], t["rng1"] & 31) for t in new][:12],
+    )
     return 0 if new and result["all_match"] else 1
 
 

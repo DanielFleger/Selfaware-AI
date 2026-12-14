@@ -27,9 +27,21 @@ from selfaware.tools.analysis import food_model as M
 # refit 29.11.2026 22:4x on all 13 game runs: walk 16 (measured) / pick 110, walk 17 / pick 100 (sum of errors 141 / 180)
 SETTINGS = ((16, 110), (17, 100))
 
-FARM, GRANARY_SIZE, MARKET_SIZE, HOVEL_SIZE = 10, 4, 5, 4  # hovel mapper 54 size 4 (food_costs_probe)
-KEEP_BOX = (174, 344, 189, 358)          # x0, y0, x1 (excl.), y1 (excl.): keep buildings at x 175..185, y 345..353 plus 1-4 tiles
-LATEST = 2 * M.CYCLE                     # time: build ticks searched in the first two tree cycles (TreeStageLevels[15])
+FARM, GRANARY_SIZE, MARKET_SIZE, HOVEL_SIZE = (
+    10,
+    4,
+    5,
+    4,
+)  # hovel mapper 54 size 4 (food_costs_probe)
+KEEP_BOX = (
+    174,
+    344,
+    189,
+    358,
+)  # x0, y0, x1 (excl.), y1 (excl.): keep buildings at x 175..185, y 345..353 plus 1-4 tiles
+LATEST = (
+    2 * M.CYCLE
+)  # time: build ticks searched in the first two tree cycles (TreeStageLevels[15])
 POP, CHILDREN = 24, 48
 # Stop after this many generations without a better plan. Set by me: on 29.11.2026 three searches of 150 generations reached
 # their final value at generation 65 / 69 / 86 and never improved after (Daniel 22:52 "8:19 gebraucht").
@@ -39,7 +51,10 @@ STALL = 30
 
 def inside_map(x, y, size):
     """Same margins as food_speed_run.farm_spots (measured for the 400 map), for any square size."""
-    return all(abs(yy - 199) + 6 <= x and x + size - 1 <= 399 - abs(yy - 200) - 7 for yy in (y, y + size - 1))
+    return all(
+        abs(yy - 199) + 6 <= x and x + size - 1 <= 399 - abs(yy - 200) - 7
+        for yy in (y, y + size - 1)
+    )
 
 
 def overlap(a, b):
@@ -52,13 +67,15 @@ def overlap(a, b):
 def valid(plan):
     gx, gy = plan["granary"]
     mx, my = plan["market"]
-    boxes = [(gx, gy, GRANARY_SIZE), (mx, my, MARKET_SIZE)] + [(x, y, FARM) for x, y, _ in plan["farms"]]
+    boxes = [(gx, gy, GRANARY_SIZE), (mx, my, MARKET_SIZE)] + [
+        (x, y, FARM) for x, y, _ in plan["farms"]
+    ]
     boxes += [(x, y, HOVEL_SIZE) for x, y in plan.get("hovels", [])]
     keep = (KEEP_BOX[0], KEEP_BOX[1], KEEP_BOX[2] - KEEP_BOX[0], KEEP_BOX[3] - KEEP_BOX[1])
     for i, b in enumerate(boxes):
         if not inside_map(*b) or overlap(b, keep):
             return False
-        if any(overlap(b, c) for c in boxes[i + 1:]):
+        if any(overlap(b, c) for c in boxes[i + 1 :]):
             return False
     # the granary entry (where every apple is put down) and the tile ring around it must be free of every other building;
     # 29.11.2026 22:2x the search put a farm on the entry and scored 636 - in the game no farmer could reach it
@@ -73,7 +90,9 @@ def two_groups(plan):
     """Daniel 22:09/22:41: the half nearest the granary entry at tick 0, the other half "aussen herum" all at plan["delta"]."""
     gx, gy = plan["granary"]
     entry = (gx + M.GRANARY_ENTRY_OFFSET[0], gy + M.GRANARY_ENTRY_OFFSET[1])
-    xy = sorted(((f[0], f[1]) for f in plan["farms"]), key=lambda q: M.dist((q[0] + 5, q[1] + 5), entry))
+    xy = sorted(
+        ((f[0], f[1]) for f in plan["farms"]), key=lambda q: M.dist((q[0] + 5, q[1] + 5), entry)
+    )
     half = len(xy) // 2
     return [[x, y, 0] for x, y in xy[:half]] + [[x, y, plan["delta"]] for x, y in xy[half:]]
 
@@ -82,7 +101,10 @@ def score(plan):
     if "delta" in plan:
         plan["farms"] = two_groups(plan)
     farms = [tuple(f) for f in plan["farms"]]
-    got = [M.simulate_plan(farms, p, walk=w, granary=tuple(plan["granary"]), blocking=False)[0] for w, p in SETTINGS]
+    got = [
+        M.simulate_plan(farms, p, walk=w, granary=tuple(plan["granary"]), blocking=False)[0]
+        for w, p in SETTINGS
+    ]
     return sum(got) / len(got), got
 
 
@@ -125,7 +147,17 @@ def search(seeds, generations=150, seed=1, journal=None):
             uniq[json.dumps(p, sort_keys=True)] = (s, p)
         pop = sorted(uniq.values(), key=lambda e: -e[0][0])[:POP]
         if journal:
-            journal.write(json.dumps({"generation": g + 1, "mean": pop[0][0][0], "settings": pop[0][0][1], "plan": pop[0][1]}) + "\n")
+            journal.write(
+                json.dumps(
+                    {
+                        "generation": g + 1,
+                        "mean": pop[0][0][0],
+                        "settings": pop[0][0][1],
+                        "plan": pop[0][1],
+                    }
+                )
+                + "\n"
+            )
         if pop[0][0][0] > best_mean:
             best_mean, last_better = pop[0][0][0], g
         elif g - last_better >= STALL:
@@ -138,14 +170,20 @@ def main(folder, generations="150", seed="1", *seed_files):
     seeds = []
     for f in seed_files:
         d = json.load(io.open(f, encoding="utf-8"))
-        start = {"granary": d.get("granary", [190, 336]), "market": d.get("market", [200, 336]), "farms": d["farms"]}
-        if os.environ.get("FOOD_TWO_GROUPS"):         # Daniel's form: 5 near at 0, 5 outside at one delta
+        start = {
+            "granary": d.get("granary", [190, 336]),
+            "market": d.get("market", [200, 336]),
+            "farms": d["farms"],
+        }
+        if os.environ.get("FOOD_TWO_GROUPS"):  # Daniel's form: 5 near at 0, 5 outside at one delta
             start["delta"] = int(os.environ["FOOD_TWO_GROUPS"])
         seeds.append(start)
     with io.open(os.path.join(folder, "suche.jsonl"), "w", encoding="utf-8") as j:
         pop = search(seeds, int(generations), int(seed), j)
     (s, got), best = pop[0]
-    io.open(os.path.join(folder, "best.json"), "w", encoding="utf-8").write(json.dumps(dict(best, expected=got)))
+    io.open(os.path.join(folder, "best.json"), "w", encoding="utf-8").write(
+        json.dumps(dict(best, expected=got))
+    )
     print(json.dumps({"mean": s, "settings": got, "plan": best}), flush=True)
     return 0
 

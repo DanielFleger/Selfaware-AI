@@ -5,7 +5,19 @@ from selfaware.tools.experiments import market_probe as M
 
 
 def test_sell_amount_thresholds_from_original():
-    assert [M.sell_amount(s) for s in (0, 3, 4, 5, 49, 50, 99, 100, 199, 200, 500)] == [0, 3, 4, 5, 5, 10, 10, 20, 20, 50, 50]
+    assert [M.sell_amount(s) for s in (0, 3, 4, 5, 49, 50, 99, 100, 199, 200, 500)] == [
+        0,
+        3,
+        4,
+        5,
+        5,
+        10,
+        10,
+        20,
+        20,
+        50,
+        50,
+    ]
 
 
 def test_series_cross_both_sides_of_every_threshold():

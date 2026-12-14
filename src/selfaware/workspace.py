@@ -49,7 +49,9 @@ AUGE_LAEUFE = os.path.join(DATEN, "data", "research", "auge_plan", "laeufe")
 GHIDRA_EXPORT = os.path.abspath(
     os.environ.get(
         "SELFAWARE_GHIDRA_EXPORT",
-        os.path.join(os.path.expanduser("~"), "Desktop", "Work", "engine-knowledge", "exports", "reference"),
+        os.path.join(
+            os.path.expanduser("~"), "Desktop", "Work", "engine-knowledge", "exports", "reference"
+        ),
     )
 )
 

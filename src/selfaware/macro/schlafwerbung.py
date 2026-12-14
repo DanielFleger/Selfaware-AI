@@ -22,13 +22,16 @@ macht der Lenker (zustand, befehl).
 
 from selfaware.baukasten import einheiten as EH
 
-SCHLAF_ADR = 0x0115DF8C        # + Spieler x SPIELER_SCHRITT + Laufzeit-Art (ProcessBuildingSleepUpdate; Lauf F 02.11., W0 24.11.)
+SCHLAF_ADR = 0x0115DF8C  # + Spieler x SPIELER_SCHRITT + Laufzeit-Art (ProcessBuildingSleepUpdate; Lauf F 02.11., W0 24.11.)
 SPIELER_SCHRITT = 0x39F4
 BEFEHL_SCHLAF = 43
-ARTEN = {5: "Eisenmine", 20: "Steinbruch"}   # gemessen W0 (L188); weitere Arten erst nach eigener Messung
-REITER = 74                    # berittener Bogenschuetze (W1: braucht keine Waffen), 75 Gold gemessen
-MIN_KOEPFE = 1                 # Daniel 24.11.2026 23:35 "ja nur gold": schon ab einem bezahlbaren Kopf (vorher eigener Startwert 20)
-SCHLAF_MAX = 1000              # eigener Startwert: laenger schlaeft keine Art (W0: Bauern nach <50 Takten am Feuer, eine Runde ~380 Takte)
+ARTEN = {
+    5: "Eisenmine",
+    20: "Steinbruch",
+}  # gemessen W0 (L188); weitere Arten erst nach eigener Messung
+REITER = 74  # berittener Bogenschuetze (W1: braucht keine Waffen), 75 Gold gemessen
+MIN_KOEPFE = 1  # Daniel 24.11.2026 23:35 "ja nur gold": schon ab einem bezahlbaren Kopf (vorher eigener Startwert 20)
+SCHLAF_MAX = 1000  # eigener Startwert: laenger schlaeft keine Art (W0: Bauern nach <50 Takten am Feuer, eine Runde ~380 Takte)
 
 
 def schlaf_adresse(sp, art):
@@ -40,23 +43,31 @@ class Schlafwerbung:
         self.sp = sp
         self.typ = typ
         self.preis = EH.ARTEN[typ].gold
-        self.seit = None           # Takt, an dem dieses Modul schlafen gelegt hat
-        self.geschlafen = set()    # Arten, die dieses Modul schlafen gelegt hat
+        self.seit = None  # Takt, an dem dieses Modul schlafen gelegt hat
+        self.geschlafen = set()  # Arten, die dieses Modul schlafen gelegt hat
         self.geworben = 0
 
     def schritt(self, t, gold_frei, feuer, schlaf, posten):
         """Eine Runde. schlaf = {Art: 0/1} (gelesen), posten = Nummer des Soeldnerpostens oder None.
         Gibt (befehle, texte); befehle = [("schlaf", art)] (Umschalten) und [("werbe", typ, posten)]."""
         befehle, texte = [], []
-        wach = lambda a: befehle.append(("schlaf", a))       # noqa: E731 - Umschalten einer schlafenden Art = wecken
+        wach = lambda a: befehle.append(("schlaf", a))  # noqa: E731 - Umschalten einer schlafenden Art = wecken
         fremd = [a for a, s in schlaf.items() if s and a not in self.geschlafen]
         zu_lang = self.seit is not None and t - self.seit > SCHLAF_MAX
         if fremd or zu_lang:
             for a in sorted(a for a, s in schlaf.items() if s):
                 wach(a)
-            texte.append("SCHLAF-WAECHTER: %s geweckt (%s)" % (
-                ", ".join(ARTEN.get(a, str(a)) for a in sorted(a for a, s in schlaf.items() if s)),
-                "nicht von der Schlafwerbung" if fremd else "schlief %d Takte" % (t - self.seit)))
+            texte.append(
+                "SCHLAF-WAECHTER: %s geweckt (%s)"
+                % (
+                    ", ".join(
+                        ARTEN.get(a, str(a)) for a in sorted(a for a, s in schlaf.items() if s)
+                    ),
+                    "nicht von der Schlafwerbung"
+                    if fremd
+                    else "schlief %d Takte" % (t - self.seit),
+                )
+            )
             self.seit, self.geschlafen = None, set()
             return befehle, texte
         if self.seit is not None:
@@ -65,8 +76,16 @@ class Schlafwerbung:
             self.geworben += n
             for a in sorted(a for a, s in schlaf.items() if s):
                 wach(a)
-            texte.append("SCHLAFWERBUNG: %d %s angeworben (Bauern am Feuer %d, freies Gold %d), %s geweckt" % (
-                n, EH.name(self.typ), feuer, gold_frei, ", ".join(ARTEN[a] for a in sorted(self.geschlafen))))
+            texte.append(
+                "SCHLAFWERBUNG: %d %s angeworben (Bauern am Feuer %d, freies Gold %d), %s geweckt"
+                % (
+                    n,
+                    EH.name(self.typ),
+                    feuer,
+                    gold_frei,
+                    ", ".join(ARTEN[a] for a in sorted(self.geschlafen)),
+                )
+            )
             self.seit, self.geschlafen = None, set()
             return befehle, texte
         fehlen = gold_frei // self.preis - feuer
@@ -77,6 +96,8 @@ class Schlafwerbung:
             return befehle, texte
         befehle += [("schlaf", a) for a in schlafen]
         self.seit, self.geschlafen = t, set(schlafen)
-        texte.append("SCHLAFWERBUNG: %s schlafen gelegt - freies Gold %d kauft %d Koepfe, am Feuer nur %d" % (
-            ", ".join(ARTEN[a] for a in schlafen), gold_frei, gold_frei // self.preis, feuer))
+        texte.append(
+            "SCHLAFWERBUNG: %s schlafen gelegt - freies Gold %d kauft %d Koepfe, am Feuer nur %d"
+            % (", ".join(ARTEN[a] for a in schlafen), gold_frei, gold_frei // self.preis, feuer)
+        )
         return befehle, texte

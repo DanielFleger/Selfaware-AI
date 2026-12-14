@@ -63,8 +63,18 @@ def main(folder, sp="1"):
         after = W.values(sp)
         state = [P.tile_state(W.tile(x, y)) for x, y in cells]
         placed = sum(1 for s in state if s["height"] > 0)
-        note(step=name, mapper=mapper, tiles=cells, before_tiles=empty, after_tiles=state, placed=placed,
-             charged_quarters=charged_quarters(before, after), expected_quarters_if_high=2 * placed, before=before, after=after)
+        note(
+            step=name,
+            mapper=mapper,
+            tiles=cells,
+            before_tiles=empty,
+            after_tiles=state,
+            placed=placed,
+            charged_quarters=charged_quarters(before, after),
+            expected_quarters_if_high=2 * placed,
+            before=before,
+            after=after,
+        )
     return 0
 
 

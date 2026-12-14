@@ -24,13 +24,16 @@ import time
 from selfaware.micro.tasks import lord as LM
 from selfaware.tools.experiments import editor_messen as E
 
-E.K.PARTNER = True       # wie die anderen Werkzeuge: der Kanal wird je Befehl geteilt (sonst sperrt die Meldung eines eben beendeten Aufrufs)
+E.K.PARTNER = True  # wie die anderen Werkzeuge: der Kanal wird je Befehl geteilt (sonst sperrt die Meldung eines eben beendeten Aufrufs)
 
 LORD_ORT = (200, 200)
 FLUCHT = (160, 200)
 KAMPF = 150
 MESS = 400
-FAELLE = {"nahkampf": (24, [(1, 0), (1, 1), (1, -1)]), "beschuss": (22, [(15, 0), (15, 2), (15, -2)])}
+FAELLE = {
+    "nahkampf": (24, [(1, 0), (1, 1), (1, -1)]),
+    "beschuss": (22, [(15, 0), (15, 2), (15, -2)]),
+}
 
 
 def schach(a, b):
@@ -45,12 +48,18 @@ def versuch(fall, weg, ich=1, sp=1):
     shc.ansicht_als(1)
     E.leeren()
     typ, rel = FAELLE[fall]
-    if sp not in (1, 2):                    # leeren() raeumt nur Spieler 1 und 2
+    if sp not in (1, 2):  # leeren() raeumt nur Spieler 1 und 2
         E.sende([{"toeteAlle": sp}], bis="TOETE ALLE")
     lord = E.setze(sp, LM.LORD, LORD_ORT[0] - 1, LORD_ORT[1] - 1)
     feinde = [E.setze(2, typ, LORD_ORT[0] + dx - 1, LORD_ORT[1] + dy - 1) for dx, dy in rel]
     if lord is None or None in feinde:
-        return {"fall": fall, "weg": weg, "ungueltig": "setzen fehlgeschlagen", "lord": lord, "feinde": feinde}
+        return {
+            "fall": fall,
+            "weg": weg,
+            "ungueltig": "setzen fehlgeschlagen",
+            "lord": lord,
+            "feinde": feinde,
+        }
     E.sende([{"player": 2, "angriff": {"einheiten": feinde, "ziel": lord}}], bis="ANGRIFF")
     t0, L = E.lage()
     t = t0
@@ -60,10 +69,19 @@ def versuch(fall, weg, ich=1, sp=1):
     le = L.get(lord)
     if not le or le["besitzer"] != sp:
         return {"fall": fall, "weg": weg, "ungueltig": "Lord tot vor dem Befehl"}
-    vor = {"x": le["x"], "y": le["y"], "leben": le["leben"], "zustand": le.get("zustand"), "laufx": le.get("laufx"), "laufy": le.get("laufy")}
+    vor = {
+        "x": le["x"],
+        "y": le["y"],
+        "leben": le["leben"],
+        "zustand": le.get("zustand"),
+        "laufx": le.get("laufx"),
+        "laufy": le.get("laufy"),
+    }
     d0 = schach((le["x"], le["y"]), FLUCHT)
     shc.ansicht_als(ich)
-    antwort = E.sende([dict(LM.befehl_fuer(weg, lord, FLUCHT), player=sp)], bis="QUITTUNG", warte=2.0)
+    antwort = E.sende(
+        [dict(LM.befehl_fuer(weg, lord, FLUCHT), player=sp)], bis="QUITTUNG", warte=2.0
+    )
     tb, L = E.lage()
     erste, reihe = None, []
     t = tb
@@ -80,11 +98,25 @@ def versuch(fall, weg, ich=1, sp=1):
             erste = t - tb
     letzte = next((r for r in reversed(reihe) if r[1] is not None), None)
     shc.ansicht_als(1)
-    return {"fall": fall, "weg": weg, "ich": ich, "sp": sp, "vor_befehl": vor, "abstand_vorher": d0, "abstand_nachher": letzte[1] if letzte else None,
-            "naeher": (d0 - letzte[1]) if letzte else None, "erste_bewegung_takt": erste, "lord_tot": reihe[-1][1] is None,
-            "laufziel_ende": (letzte[4], letzte[5]) if letzte else None,
-            "antwort": [z for z in antwort if "lord" in z.lower() or "ANGRIFF" in z or "HALT" in z or "angenommen" in z][:4],
-            "reihe": reihe[::10]}
+    return {
+        "fall": fall,
+        "weg": weg,
+        "ich": ich,
+        "sp": sp,
+        "vor_befehl": vor,
+        "abstand_vorher": d0,
+        "abstand_nachher": letzte[1] if letzte else None,
+        "naeher": (d0 - letzte[1]) if letzte else None,
+        "erste_bewegung_takt": erste,
+        "lord_tot": reihe[-1][1] is None,
+        "laufziel_ende": (letzte[4], letzte[5]) if letzte else None,
+        "antwort": [
+            z
+            for z in antwort
+            if "lord" in z.lower() or "ANGRIFF" in z or "HALT" in z or "angenommen" in z
+        ][:4],
+        "reihe": reihe[::10],
+    }
 
 
 def main(ziel, wdh="3"):
@@ -94,9 +126,18 @@ def main(ziel, wdh="3"):
                 for i in range(int(wdh)):
                     r = versuch(fall, weg, ich)
                     r["wdh"] = i + 1
-                    io.open(ziel, "a", encoding="utf-8").write(json.dumps(r, ensure_ascii=False) + "\n")
-                    text = r.get("ungueltig") or "naeher %s Felder, erste Bewegung Takt %s, Laufziel %s, tot %s, %s" % (
-                        r["naeher"], r["erste_bewegung_takt"], r["laufziel_ende"], r["lord_tot"], " ".join(r["antwort"])[-90:])
+                    io.open(ziel, "a", encoding="utf-8").write(
+                        json.dumps(r, ensure_ascii=False) + "\n"
+                    )
+                    text = r.get(
+                        "ungueltig"
+                    ) or "naeher %s Felder, erste Bewegung Takt %s, Laufziel %s, tot %s, %s" % (
+                        r["naeher"],
+                        r["erste_bewegung_takt"],
+                        r["laufziel_ende"],
+                        r["lord_tot"],
+                        " ".join(r["antwort"])[-90:],
+                    )
                     print("ich %d %-9s %-7s #%d: %s" % (ich, fall, weg, i + 1, text), flush=True)
     E.leeren()
 

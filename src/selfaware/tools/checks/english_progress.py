@@ -38,7 +38,9 @@ def names_in(source):
 
 
 def count(src=SRC, words=None):
-    words = set(words if words is not None else json.load(io.open(CONFIG, encoding="utf-8"))["words"])
+    words = set(
+        words if words is not None else json.load(io.open(CONFIG, encoding="utf-8"))["words"]
+    )
     names, files, by_word = 0, 0, collections.Counter()
     for root, _, fs in os.walk(src):
         for f in sorted(fs):
@@ -51,7 +53,11 @@ def count(src=SRC, words=None):
                 if hit:
                     names += 1
                     by_word.update(hit)
-    return {"german_names": names, "german_module_files": files, "top_words": by_word.most_common(20)}
+    return {
+        "german_names": names,
+        "german_module_files": files,
+        "top_words": by_word.most_common(20),
+    }
 
 
 if __name__ == "__main__":

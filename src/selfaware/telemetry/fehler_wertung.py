@@ -17,6 +17,7 @@ Kern-Protokoll (samurai_kern.log ab Partiestart) und der Spur (samurai_spur.log 
 LORD_WEITE, LORD_FEINDE und TEMPO_SOLL sind eigene Startwerte (Daniel 22:27 "speed 100"); sie werden Regler.
 Aufruf: python -m selfaware.telemetry.fehler_wertung <kern.log-Ausschnitt> <spur-Ausschnitt> [spieler=3]
 """
+
 import json
 import re
 import sys
@@ -56,7 +57,13 @@ def lord_bedroht_takte(spur_zeilen, spieler):
     def pruefen():
         if lord is None:
             return 0
-        n = sum(1 for (b, a, x, y) in stand.values() if b not in (0, spieler) and a in KAEMPFER and max(abs(x - lord[0]), abs(y - lord[1])) <= LORD_WEITE)
+        n = sum(
+            1
+            for (b, a, x, y) in stand.values()
+            if b not in (0, spieler)
+            and a in KAEMPFER
+            and max(abs(x - lord[0]), abs(y - lord[1])) <= LORD_WEITE
+        )
         return 1 if n >= LORD_FEINDE else 0
 
     for z in spur_zeilen:

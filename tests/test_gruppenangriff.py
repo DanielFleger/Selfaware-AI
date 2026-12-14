@@ -224,15 +224,32 @@ def test_dichte_am_stand_kommt_aus_der_stapel_messung_kern136():
     import statistics
 
     zeilen = GP.werte_text(24).splitlines()
-    assert "dichte_stand %g" % GP.DICHTE_STAND in zeilen and "stapel_max %d" % GP.STAPEL_MAX in zeilen
+    assert (
+        "dichte_stand %g" % GP.DICHTE_STAND in zeilen and "stapel_max %d" % GP.STAPEL_MAX in zeilen
+    )
     ordner = os.path.join(os.path.dirname(__file__), "..", "data", "research", "stapel_20261122")
     faelle = []
-    for datei in ("ergebnis_einzeln.jsonl", "ergebnis_einzeln2.jsonl", "ergebnis_einzeln3.jsonl", "ergebnis_grenze.jsonl"):
+    for datei in (
+        "ergebnis_einzeln.jsonl",
+        "ergebnis_einzeln2.jsonl",
+        "ergebnis_einzeln3.jsonl",
+        "ergebnis_grenze.jsonl",
+    ):
         for z in open(os.path.join(ordner, datei), encoding="utf-8"):
             d = json.loads(z)
             if d["reihe"] in ("angriff_einzeln", "speicher_einzeln") and "vor_angriff" in d:
-                felder = [len(liste) for _, liste in d["wechsel"]] if "wechsel" in d else [v[1] for v in d["verlauf"]]
-                faelle.append((d["n"], d["vor_angriff"]["felder"] == 1 and all(f == 1 for f in felder), [d["n"] / f for f in felder]))
+                felder = (
+                    [len(liste) for _, liste in d["wechsel"]]
+                    if "wechsel" in d
+                    else [v[1] for v in d["verlauf"]]
+                )
+                faelle.append(
+                    (
+                        d["n"],
+                        d["vor_angriff"]["felder"] == 1 and all(f == 1 for f in felder),
+                        [d["n"] / f for f in felder],
+                    )
+                )
     # STAPEL_MAX: die groesste Kopfzahl, bis zu der JEDER gemessene Fall auf einem Feld blieb
     immer = max(n for n in {f[0] for f in faelle} if all(g for m, g, _ in faelle if m <= n))
     assert GP.STAPEL_MAX == immer
@@ -243,7 +260,9 @@ def test_kern_plant_feldgenau_im_korridor_kern138():
     # Kern 138 (Daniel 20:44 "Ja, Raster 1", 20:53 "Ja, Korridor"): die Werte-Datei gibt dem Kern Zelle 1 und den Streifen um den groben Weg;
     # die Arbeiter-Reichweite rechnet mit der halben Zelle des Kern-Rasters
     zeilen = GP.werte_text(24).splitlines()
-    assert "zelle 1" in zeilen and "korridor 4 1" in zeilen, [z for z in zeilen if z.startswith(("zelle", "korridor"))]
+    assert "zelle 1" in zeilen and "korridor 4 1" in zeilen, [
+        z for z in zeilen if z.startswith(("zelle", "korridor"))
+    ]
     # Kern 139: Arbeiter-Reichweite zurueck auf 5 (Lauf 132 Takt 4847) - bis zur Messung im Sandkasten
     assert GP.ARBEITER_R == 5
     assert any(z.startswith("nahkampf 3 ") and z.endswith(" 5") for z in zeilen)
@@ -258,8 +277,13 @@ def test_hang_laufzeit_nur_fuer_belegte_arten_kern147():
     assert "hang 1" in GP.werte_text(73).splitlines()
     assert "hang 0" in GP.werte_text(24).splitlines()
     # der Beleg liegt im Repo und nennt die Assassine mit ihren Hangfeldern
-    beleg = open("data/research/hangtempo_20261122/hang_modell_pruefung.txt", encoding="utf-8").read()
-    assert "Art 73:" in beleg and "Felder mit Zuschlag im Modell: 13, davon auf 2 Takte genau: 10" in beleg
+    beleg = open(
+        "data/research/hangtempo_20261122/hang_modell_pruefung.txt", encoding="utf-8"
+    ).read()
+    assert (
+        "Art 73:" in beleg
+        and "Felder mit Zuschlag im Modell: 13, davon auf 2 Takte genau: 10" in beleg
+    )
 
 
 def test_stehende_figur_haelt_den_sammelpunkt_fern_kern150():
@@ -305,7 +329,9 @@ def test_lenker_bekommt_alle_samurai_schalter_kern158():
     # Kern 158 (ganze 1v2-Partie 23.11.2026 22:24 hielt bei Takt 911: der Lenker bekam SAMURAI_HALT_NUR_MELDEN nicht)
     from selfaware.game.ucp import shc
 
-    zeilen = shc.lenker_umgebung({"SAMURAI_HALT_NUR_MELDEN": "1", "SAMURAI_RECHENZEIT_NUR_MELDEN": "1", "PATH": "x"})
+    zeilen = shc.lenker_umgebung(
+        {"SAMURAI_HALT_NUR_MELDEN": "1", "SAMURAI_RECHENZEIT_NUR_MELDEN": "1", "PATH": "x"}
+    )
     assert zeilen == ["set SAMURAI_HALT_NUR_MELDEN=1", "set SAMURAI_RECHENZEIT_NUR_MELDEN=1"]
 
 
@@ -325,7 +351,9 @@ def test_partie_setzt_tempo_100_und_prueft_die_quittung(monkeypatch):
 
     k = Kanal(["[selfaware-runtime]: TEMPO: 200 -> 100 (Ticks je Sekunde = Tempowert)."])
     monkeypatch.setattr(shc, "_kanal", lambda: k)
-    assert "200 -> 100" in shc.tempo_setzen(spieler=3) and k.gesendet == [{"player": 3, "tempo": 100}]
+    assert "200 -> 100" in shc.tempo_setzen(spieler=3) and k.gesendet == [
+        {"player": 3, "tempo": 100}
+    ]
     for falsch in ([], ["[selfaware-runtime]: TEMPO: 100 -> 200"]):
         monkeypatch.setattr(shc, "_kanal", lambda f=falsch: Kanal(f))
         with pytest.raises(shc.Fehler):
@@ -339,10 +367,14 @@ def test_partie_zeigt_dem_menschen_samurai_als_eigenen_platz(monkeypatch):
     from selfaware.game.ucp import shc
 
     speicher = {shc.ICH_ADRESSE: 0}
-    monkeypatch.setattr(shc, "senden", lambda liste, *a, **k: speicher.update({c["poke"]: c["wert"] for c in liste}))
-    monkeypatch.setattr(shc, "lesen", lambda stellen, *a, **k: {a_: [speicher[a_]] for a_, _ in stellen})
+    monkeypatch.setattr(
+        shc, "senden", lambda liste, *a, **k: speicher.update({c["poke"]: c["wert"] for c in liste})
+    )
+    monkeypatch.setattr(
+        shc, "lesen", lambda stellen, *a, **k: {a_: [speicher[a_]] for a_, _ in stellen}
+    )
     assert shc.ansicht_als(3) == "Ansicht als Spieler 3" and speicher[shc.ICH_ADRESSE] == 3
-    monkeypatch.setattr(shc, "senden", lambda *a, **k: None)          # Schreiben kommt nicht an
+    monkeypatch.setattr(shc, "senden", lambda *a, **k: None)  # Schreiben kommt nicht an
     with pytest.raises(shc.Fehler):
         shc.ansicht_als(2)
 
@@ -400,7 +432,9 @@ def test_assassinen_unsichtbar_als_eigenschaft_der_art_kern65():
 
     a = GP.werte_text(73).splitlines()
     # Kern 162 (gemessen 1v2-Partie 23.11.: 95 % der Treffer ohne Melder): Assassinen sind fuer den Plan sichtbar
-    assert "sicht 0" in a and not any(z.startswith("waehlbar ") for z in a), "sichtbar wie jede Art - keine Melder-Liste"
+    assert "sicht 0" in a and not any(z.startswith("waehlbar ") for z in a), (
+        "sichtbar wie jede Art - keine Melder-Liste"
+    )
     assert SI.WAEHLBAR, "die Liste bleibt fuer den Rueckweg erhalten"
     s = GP.werte_text(24).splitlines()
     assert "sicht 0" in s and not any(z.startswith("waehlbar ") for z in s)
@@ -453,7 +487,11 @@ def test_vorhersage_gegen_verlust_kern66():
         "250 6 2 71 50 50 101 0 0 0 10 10 0 1 15000 0 0",
     ]
     zeilen, je_art = VV.auswerten(kern, spur)
-    assert len(zeilen) == 1 and zeilen[0]["verlust_vorhergesagt"] == 5000 and zeilen[0]["verlust_gemessen"] == 15000
+    assert (
+        len(zeilen) == 1
+        and zeilen[0]["verlust_vorhergesagt"] == 5000
+        and zeilen[0]["verlust_gemessen"] == 15000
+    )
     assert zeilen[0]["tot"] == 1 and je_art["24"]["verhaeltnis"] == 3.0
 
 
@@ -463,7 +501,9 @@ def test_sklaven_folgen_auf_die_speertraeger_kern68():
     # Kern 79 (Daniel 21:37 "ja, weil wenn der kornspeicher brennt dann ist das schon fast so gut"): die Sklaven greifen in der Welle der
     # Speertraeger sofort mit an - kein folgt_auf mehr, stattdessen "mit 71" in den Werten der Speertraeger
     assert all("folgt_auf 0" in GP.werte_text(t).splitlines() for t in (24, 71, 73))
-    assert "mit 71" in GP.werte_text(24).splitlines() and not any(z.startswith("mit ") for z in GP.werte_text(73).splitlines())
+    assert "mit 71" in GP.werte_text(24).splitlines() and not any(
+        z.startswith("mit ") for z in GP.werte_text(73).splitlines()
+    )
 
 
 def test_durchspammen_und_sammelabstand_in_den_werten_kern72():
@@ -473,7 +513,12 @@ def test_durchspammen_und_sammelabstand_in_den_werten_kern72():
 
     for art in (24, 71, 73):
         z = GP.werte_text(art).splitlines()
-        assert "kein_schuetzenziel 1" in z and "sammel_abstand 25" in z and "wild 45" in z and "wild 47" in z
+        assert (
+            "kein_schuetzenziel 1" in z
+            and "sammel_abstand 25" in z
+            and "wild 45" in z
+            and "wild 47" in z
+        )
         assert "gefahr 22 %g" % SW.gefahr(22) in z
 
 
@@ -495,7 +540,9 @@ def test_sklaven_nach_bedarf_des_verteilers_kern89(tmp_path):
     assert GP.sklaven_soll(12, 10, str(pfad), 5000) == (19, 9), "10 vorhanden + 9 offen"
     assert GP.sklaven_soll(12, 2, str(pfad), 5000) == (12, 9), "nie unter dem Startschalter"
     assert GP.sklaven_soll(12, 10, str(pfad), 4980 + GP.BEDARF_FRISCH + 1) == (12, None), "zu alt"
-    assert GP.sklaven_soll(12, 10, str(pfad), 100) == (12, None), "aus einer frueheren Partie (Takt danach)"
+    assert GP.sklaven_soll(12, 10, str(pfad), 100) == (12, None), (
+        "aus einer frueheren Partie (Takt danach)"
+    )
     pfad.write_text("offen x\n", encoding="utf-8")
     assert GP.sklaven_soll(12, 10, str(pfad), 5000) == (12, None), "kaputt"
 
@@ -508,12 +555,26 @@ def test_annahme_durch_den_alten_kern_gilt_nicht_lauf103(monkeypatch):
     from selfaware.runtime.live import erstes_spiel as E
 
     kern = {"v": 103}
-    leitung = types.SimpleNamespace(lesen=lambda: types.SimpleNamespace(kern=kern["v"]), ergebnis=lambda ring: 1)
+    leitung = types.SimpleNamespace(
+        lesen=lambda: types.SimpleNamespace(kern=kern["v"]), ergebnis=lambda ring: 1
+    )
     k = types.SimpleNamespace(leitung=leitung)
     zeilen = []
     monkeypatch.setattr(E, "schreib", zeilen.append)
     monkeypatch.setattr(E, "tick", lambda: 425)
-    monkeypatch.setattr(E, "_GRUPPEN", {24: {"ziel": None, "gemeldet": False, "ring": (25, 14919), "version": None, "v_send": 102}})
+    monkeypatch.setattr(
+        E,
+        "_GRUPPEN",
+        {
+            24: {
+                "ziel": None,
+                "gemeldet": False,
+                "ring": (25, 14919),
+                "version": None,
+                "v_send": 102,
+            }
+        },
+    )
     vorher = set(NK.KERN_GRUPPE)
     try:
         E._gruppe_pruefen_art(k, {}, {}, (), 24)

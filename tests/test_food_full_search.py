@@ -31,7 +31,16 @@ def test_a_building_on_the_granary_entry_is_refused():
     # the real case: 22:2x the search scored 636 with farm (188,322) on the granary entry (196,322); every other rule passed
     import json
     import os
-    d = os.path.join(os.path.dirname(__file__), "..", "data", "research", "stufe1_messung_20261129", "volle_suche_seed2", "best.json")
+
+    d = os.path.join(
+        os.path.dirname(__file__),
+        "..",
+        "data",
+        "research",
+        "stufe1_messung_20261129",
+        "volle_suche_seed2",
+        "best.json",
+    )
     p = json.load(open(d, encoding="utf-8"))
     p.pop("expected", None)
     assert not S.valid(p)
@@ -47,6 +56,7 @@ def test_search_stops_after_stall_generations_without_a_better_plan():
     # Daniel 22:52 "8:19 gebraucht": a search that cannot improve any more stops instead of running all generations
     import io as _io
     import json as _json
+
     out = _io.StringIO()
     old = S.STALL
     try:

@@ -29,14 +29,29 @@ from selfaware.tools.experiments import wall_rows_castle_builder as W
 SP = 1
 PD = 0x0115BDF8 + SP * 0x39F4
 WOOD, GOLD = 2, 15
-START = {WOOD: 50, GOLD: 100}          # test values, marked in the journal
-BUILDS = [("apple_farm", 72, (200, 176), 10), ("granary", 80, (190, 196), 4), ("hovel", 54, (198, 196), 4)]
+START = {WOOD: 50, GOLD: 100}  # test values, marked in the journal
+BUILDS = [
+    ("apple_farm", 72, (200, 176), 10),
+    ("granary", 80, (190, 196), 4),
+    ("hovel", 54, (198, 196), 4),
+]
 
 
 def goods():
-    r = shc.lesen([(PD + 0x4D0 + WOOD * 4, 1), (PD + 0x4D0 + GOLD * 4, 1), (PD + 0x46C + WOOD * 4, 1), (PD + 0x46C + GOLD * 4, 1)])
-    return {"wood": W.s32(r[PD + 0x4D0 + WOOD * 4][0]), "gold": W.s32(r[PD + 0x4D0 + GOLD * 4][0]),
-            "start_wood_left": W.s32(r[PD + 0x46C + WOOD * 4][0]), "start_gold_left": W.s32(r[PD + 0x46C + GOLD * 4][0])}
+    r = shc.lesen(
+        [
+            (PD + 0x4D0 + WOOD * 4, 1),
+            (PD + 0x4D0 + GOLD * 4, 1),
+            (PD + 0x46C + WOOD * 4, 1),
+            (PD + 0x46C + GOLD * 4, 1),
+        ]
+    )
+    return {
+        "wood": W.s32(r[PD + 0x4D0 + WOOD * 4][0]),
+        "gold": W.s32(r[PD + 0x4D0 + GOLD * 4][0]),
+        "start_wood_left": W.s32(r[PD + 0x46C + WOOD * 4][0]),
+        "start_gold_left": W.s32(r[PD + 0x46C + GOLD * 4][0]),
+    }
 
 
 def own():
@@ -54,16 +69,37 @@ def main(folder):
 
     r = shc.lesen([(W.GAME_MODE, 1), (W.MAP_TYPE, 1)])
     mode = W.s32(r[W.GAME_MODE][0])
-    note(step="precondition", game_mode_2=mode, map_type=W.s32(r[W.MAP_TYPE][0]), expected_game_mode_2=W.EDITOR)
+    note(
+        step="precondition",
+        game_mode_2=mode,
+        map_type=W.s32(r[W.MAP_TYPE][0]),
+        expected_game_mode_2=W.EDITOR,
+    )
     if mode != W.EDITOR:
         return 1
     note(step="auto_map_moved", to=W.move_aside_auto_map(folder))
     shc.senden([{"pause": True}], 2.0)
     shc.senden([{"poke": W.START_GOODS + k * 4, "wert": v} for k, v in START.items()], 1.0)
     note(step="start_goods_set_for_test", wood=START[WOOD], gold=START[GOLD])
-    for at, mapper, size, name in ((W.KEEP_AT, W.KEEP_MAPPER, W.KEEP_SIZE, "keep"), (W.PILE_AT, W.PILE_MAPPER, W.PILE_SIZE, "stockpile")):
-        shc.senden([{"setzeGebaeude": {"spieler": SP, "x": at[0], "y": at[1], "mapper": mapper, "groesse": size}}], 2.0,
-                   bis="SETZE GEBAEUDE")
+    for at, mapper, size, name in (
+        (W.KEEP_AT, W.KEEP_MAPPER, W.KEEP_SIZE, "keep"),
+        (W.PILE_AT, W.PILE_MAPPER, W.PILE_SIZE, "stockpile"),
+    ):
+        shc.senden(
+            [
+                {
+                    "setzeGebaeude": {
+                        "spieler": SP,
+                        "x": at[0],
+                        "y": at[1],
+                        "mapper": mapper,
+                        "groesse": size,
+                    }
+                }
+            ],
+            2.0,
+            bis="SETZE GEBAEUDE",
+        )
         note(step="placed", what=name, at=at, mapper=mapper)
     before = shc.zustand().get("ansicht")
     shc.senden([{"knopf": "MapEditorProperties_MainButtons", "nr": 0x1F}], 3.0)
@@ -75,9 +111,15 @@ def main(folder):
             shutil.copy2(src, saved)
             break
     r = shc.lesen([(W.GAME_MODE, 1)])
-    note(step="play_test", view_before=before, view_after=view, game_mode_2=W.s32(r[W.GAME_MODE][0]), map_saved=saved)
+    note(
+        step="play_test",
+        view_before=before,
+        view_after=view,
+        game_mode_2=W.s32(r[W.GAME_MODE][0]),
+        map_saved=saved,
+    )
     shc.senden([{"pause": True}], 2.0)
-    for _ in range(20):                                   # start goods arrive one piece every 4 ticks (UpdateStockpile)
+    for _ in range(20):  # start goods arrive one piece every 4 ticks (UpdateStockpile)
         W.run_ticks(50)
         g = goods()
         if g["start_wood_left"] <= 0 and g["start_gold_left"] <= 0:
@@ -86,11 +128,27 @@ def main(folder):
     for name, mapper, (x, y), size in BUILDS:
         b, before_own = goods(), own()
         soll = drehwert(mapper)  # B-144
-        shc.senden([{"player": SP, "baue": {"mapper": mapper, "x": x, "y": y, "groesse": size, "richtung": soll}}], 1.0)
+        shc.senden(
+            [
+                {
+                    "player": SP,
+                    "baue": {"mapper": mapper, "x": x, "y": y, "groesse": size, "richtung": soll},
+                }
+            ],
+            1.0,
+        )
         W.run_ticks(10)
         a, after_own = goods(), own()
-        note(step=name, mapper=mapper, at=[x, y], size=size, new_buildings=sorted(after_own - before_own),
-             paid={k: b[k] - a[k] for k in ("wood", "gold")}, before=b, after=a)
+        note(
+            step=name,
+            mapper=mapper,
+            at=[x, y],
+            size=size,
+            new_buildings=sorted(after_own - before_own),
+            paid={k: b[k] - a[k] for k in ("wood", "gold")},
+            before=b,
+            after=a,
+        )
     return 0
 
 

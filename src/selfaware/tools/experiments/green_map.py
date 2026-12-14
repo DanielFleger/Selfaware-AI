@@ -60,7 +60,9 @@ def survey(valid_rows, folder, tag):
     """The logik command gruenland (reads LogicLayer and Logic2Layer in the game) over the whole map, parsed only on valid tiles:
     G green (Logic2 0x10/0x80), s scrub, # blocked, x infertile, . other."""
     size0 = os.path.getsize(W.B.LOG)
-    shc.senden([{"player": SP, "gruenland": {"x0": 0, "y0": 0, "x1": SIZE - 1, "y1": SIZE - 1}}], 0.5)
+    shc.senden(
+        [{"player": SP, "gruenland": {"x0": 0, "y0": 0, "x1": SIZE - 1, "y1": SIZE - 1}}], 0.5
+    )
     for _ in range(120):
         with io.open(W.B.LOG, encoding="utf-8", errors="replace") as f:
             f.seek(size0)
@@ -86,8 +88,14 @@ def survey(valid_rows, folder, tag):
 def paint(points, brush, note, batch=50):
     sent = 0
     for i in range(0, len(points), batch):
-        part = points[i:i + batch]
-        shc.senden([{"player": SP, "spielbefehl": {"nr": SET_TERRAIN, "werte": [x, y, brush, 0, GRASS]}} for x, y in part], 0.5)
+        part = points[i : i + batch]
+        shc.senden(
+            [
+                {"player": SP, "spielbefehl": {"nr": SET_TERRAIN, "werte": [x, y, brush, 0, GRASS]}}
+                for x, y in part
+            ],
+            0.5,
+        )
         sent += len(part)
     note(step="painted", brush=brush, strokes=sent)
 
@@ -103,11 +111,25 @@ def main(folder):
 
     note(step="editor", result=shc.editor("4", "1"))
     r = shc.lesen([(W.GAME_MODE, 1), (W.MAP_TYPE, 1)])
-    note(step="mode", game_mode_2=W.s32(r[W.GAME_MODE][0]), map_type=W.s32(r[W.MAP_TYPE][0]), expected_map_type=W.JUST_BUILD)
+    note(
+        step="mode",
+        game_mode_2=W.s32(r[W.GAME_MODE][0]),
+        map_type=W.s32(r[W.MAP_TYPE][0]),
+        expected_map_type=W.JUST_BUILD,
+    )
     valid_rows = rows()
     counts, missing = survey(valid_rows, folder, "before")
-    note(step="before", expected="G = 0 on a new sand map (measured 22.11.2026 on the sandbox map)", **counts)
-    centres = [(x, y) for y in range(STEP // 2, SIZE, STEP) for x in range(STEP // 2, SIZE, STEP) if x in valid_rows[y]]
+    note(
+        step="before",
+        expected="G = 0 on a new sand map (measured 22.11.2026 on the sandbox map)",
+        **counts,
+    )
+    centres = [
+        (x, y)
+        for y in range(STEP // 2, SIZE, STEP)
+        for x in range(STEP // 2, SIZE, STEP)
+        if x in valid_rows[y]
+    ]
     paint(centres, BRUSH_BIG, note)
     time.sleep(2.0)
     counts, missing = survey(valid_rows, folder, "after_grid")
