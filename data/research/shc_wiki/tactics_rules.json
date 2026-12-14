@@ -1,0 +1,57 @@
+{
+ "_about": "Part 11 'Taktiken' (Daniel 07.12.2026 19:03 'Auf deiner liste fehlt noch Taktiken: -Stacking -Seasoning'; 14.12.2026 'Das Wiki soll heute fertig werden'). Code read 14.12.2026 in the OpenSHC-named export; measurements from the SamurAI sandbox runs named at each rule.",
+ "stacking": [
+  {
+   "en": "Several units can stand on one tile: the game keeps one list of units per tile and walks it when something hits the tile.",
+   "de": "Mehrere Einheiten können auf einem Feld stehen: Das Spiel führt je Feld eine Liste der Einheiten und geht sie durch, wenn etwas das Feld trifft.",
+   "code": "processEntityHitBuildingOrUnit @ 00407190 lines 142, 147-160 (UnitLayer, nextUnitOnTheSameTile)"
+  },
+  {
+   "en": "How many stand on one tile depends on the order: measured with spearmen (22.11.2026, sandbox), one own move order per unit onto the tile beside a hovel or granary put 3 to 9 of them on ONE tile in all runs, 10 in 2 of 3, 11 and 12 in 0 of 7 (then at most 2.4 per tile at the densest moment of the attack, median of 8 set-ups; before the attack 1.71). On a free tile 12 stood on ONE tile in 3 of 3 runs and 13 in 1 of 2 (counted by the checker). One common order for the whole group spreads them 1 per tile.",
+   "de": "Wie viele auf einem Feld stehen, hängt vom Befehl ab: gemessen mit Lanzenträgern (22.11.2026, Sandkasten) brachte ein eigener Laufbefehl je Einheit auf das Feld neben einer Hütte oder einem Kornspeicher 3 bis 9 von ihnen in allen Läufen auf EIN Feld, 10 in 2 von 3, 11 und 12 in 0 von 7 (dann höchstens 2,4 je Feld im dichtesten Moment des Angriffs, Median aus 8 Aufstellungen; vor dem Angriff 1,71). Auf einem freien Feld standen 12 in 3 von 3 Läufen auf EINEM Feld und 13 in 1 von 2 (nachgezählt vom Prüfer). Ein gemeinsamer Befehl für die ganze Gruppe verteilt sie 1 je Feld.",
+   "code": "src/selfaware/baukasten/gruppenplan.py lines 137-143; data/research/stapel_20261122/ergebnis_einzeln*.jsonl, ergebnis_grenze.jsonl, ergebnis.jsonl; only spearmen measured; free tile and 1.71 by the checker, DD-Berichte/SAI/pruefer_2026-12-14_taktiken_funfacts.md"
+  },
+  {
+   "en": "A stone from a trebuchet, catapult or mangonel hurts at most ONE unit and is then gone: first on the tile it is flying over; if it hurts nobody there, on the 4 diagonal neighbour tiles - but there only oxen, cows, siege engines and siege tents. Trebuchet and catapult stones also hit own and allied units. Arrows, bolts and sling stones run through the same loop only while they are fast enough; fire arrows never hit a unit; which arrows are that fast is not measured. A disease cloud, in contrast, hurts every unit on its tiles.",
+   "de": "Ein Stein von Tribok, Katapult oder Mange verletzt höchstens EINE Einheit und ist dann weg: zuerst auf dem Feld, über dem er fliegt; trifft er dort niemanden, auf den 4 schrägen Nachbarfeldern – dort aber nur Ochsen, Kühe, Belagerungsgeräte und Belagerungszelte. Steine von Tribok und Katapult treffen auch eigene und verbündete Einheiten. Pfeile, Bolzen und Schleudersteine laufen nur durch dieselbe Schleife, solange sie schnell genug sind; Feuerpfeile treffen nie eine Einheit; welche Pfeile so schnell sind, ist nicht gemessen. Eine Seuchenwolke dagegen verletzt jede Einheit auf ihren Feldern.",
+   "code": "processEntityHitBuildingOrUnit @ 00407190 lines 143-160, 162-182 (field67_0x90 must be set on neighbour tiles; return at the first hit); processEntityDamageToUnit @ 00531920 lines 159-174 (team check), returns FALSE for clouds (line 127); diagonal directions (setupMovementDirectionTranslationMatrix @ 004f6b20), the table at 0xb55580 and the arrow paths by the checker, DD-Berichte/SAI/pruefer_2026-12-14_taktiken_funfacts.md"
+  },
+  {
+   "en": "Team-Liga: the rule 'one unit, then gone' is the same; the Liga changes processEntityDamageToUnit in 78 instructions, among them the instant-kill threshold from 20000 to 150000 (by the checker: trebuchet and catapult stones then no longer kill at once).",
+   "de": "Team-Liga: die Regel „eine Einheit, dann weg“ ist dieselbe; die Liga ändert processEntityDamageToUnit in 78 Befehlen, darunter die Schwelle für den Sofort-Tod von 20000 auf 150000 (laut Prüfer: Steine von Tribok und Katapult töten dann nicht mehr sofort).",
+   "code": "code_abgleich.json: processEntityDamageToUnit 78 of 676 instructions, 00531f67 (0x4e20 -> 0x249f0) by the checker, DD-Berichte/SAI/pruefer_2026-12-14_taktiken_funfacts.md"
+  },
+  {
+   "en": "Why stack: Daniel's rule for assassins (05.10.2026) - the more tightly stacked they arrive, the more effective they are: their damage adds up, while the lord hits only one of them. Not measured as a number here.",
+   "de": "Warum stapeln: Daniels Regel für Meuchelmörder (05.10.2026) – je dichter gestapelt sie ankommen, desto wirksamer sind sie: ihr Schaden addiert sich, der Burgherr trifft nur einen von ihnen. Hier nicht als Zahl gemessen.",
+   "code": "src/selfaware/micro/tasks/assassinen.py line 393"
+  }
+ ],
+ "seasoning": [
+  {
+   "en": "An apple tree runs through stages 0-5 in a circle: 500, 300, 200, 1000, 40 and 40 tree updates (2080 per round); apples can only be picked in stage 3 (details at the apple farm).",
+   "de": "Ein Apfelbaum durchläuft die Stufen 0-5 im Kreis: 500, 300, 200, 1000, 40 und 40 Durchläufe (2080 je Runde); gepflückt werden kann nur in Stufe 3 (Einzelheiten bei der Apfelplantage).",
+   "code": "UpdateAppleTree @ 004f26c0 (on the page at the apple farm)"
+  },
+  {
+   "en": "The apple farmer takes the nearest apple tree in stage 3 closer than 30 tiles to where he stands - from ANY orchard and of ANY owner, also the enemy's - and makes up to 4 picking walks per round, each time to the nearest ripe tree; then he delivers his load (3 apples, see the apple farm).",
+   "de": "Der Apfelbauer nimmt den nächsten Apfelbaum in Stufe 3 näher als 30 Felder um seinen Standort – aus JEDER Plantage und von JEDEM Besitzer, auch vom Feind – und macht bis zu 4 Pflückgänge je Runde, jedes Mal zum nächsten reifen Baum; dann liefert er seine Ladung ab (3 Äpfel, siehe Apfelplantage).",
+   "code": "selectClosestTree @ 004f3610 lines 20-32 (no orchard or owner check, distance below 0x1e); UpdateAppleFarmer @ 00553ae0 lines 43-45, 150-156 (the farmer's own position, resourcesGatheredCount below 4), 189-191 (ComputeGoodsProduced 3)"
+  },
+  {
+   "en": "Seasoning (Daniel 04.10.2026: place neighbouring orchards exactly when one changes from spring to summer): build group A at the start and group B when A's trees jump into stage 3. B's new trees start in stage 0 and need 500 + 300 + 200 = 1000 updates until they are ripe - exactly as long as A stays ripe. Then the two groups take turns; neither is ripe only while B is in stages 4 and 5 (40 + 40 updates, plus B's start counter) and A is still in stage 2.",
+   "de": "Seasoning (Daniel 04.10.2026: nebeneinanderliegende Plantagen genau dann setzen, wenn eine von Frühling in Sommer wechselt): Gruppe A zu Beginn bauen, Gruppe B, sobald die Bäume von A in Stufe 3 springen. Die neuen Bäume von B beginnen in Stufe 0 und brauchen 500 + 300 + 200 = 1000 Durchläufe bis zur Reife – genau so lange, wie A reif bleibt. Danach wechseln sich die Gruppen ab; keine ist reif nur, solange B in den Stufen 4 und 5 ist (40 + 40 Durchläufe, dazu der Startzähler von B) und A noch in Stufe 2.",
+   "code": "src/selfaware/macro/economy.py lines 4-13 (Daniel 04.10.2026, read in the code 05.10.2026); placeAppleTree @ 004f3560 (a new tree starts with a counter of 0 to 31, so the groups can be up to 31 updates apart); the gap reckoned with UpdateAppleTree lines 16-26 by the checker, DD-Berichte/SAI/pruefer_2026-12-14_taktiken_funfacts.md"
+  },
+  {
+   "en": "How much more apples seasoning brings is not measured here.",
+   "de": "Wie viel mehr Äpfel Seasoning bringt, ist hier nicht gemessen.",
+   "code": "no measurement in data/research"
+  }
+ ],
+ "liga": {
+  "en": "Team-Liga: the tree search is the same; the UCP fix u_fix_applefarm_blocking moves the farmer's first place beside the tree from (x-2, y) to (x+2, y+2), and the rebalancer changes the apples delivered (Liga value not reckoned) - both by the checker. Tree stages: the table at 0xb484c0 lies in no range of the Liga's data diff.",
+  "de": "Team-Liga: die Baumsuche ist dieselbe; die UCP-Korrektur u_fix_applefarm_blocking verlegt den ersten Platz des Bauern neben dem Baum von (x-2, y) nach (x+2, y+2), und der Rebalancer ändert die gelieferten Äpfel (Liga-Wert nicht ausgerechnet) – beides laut Prüfer. Baumstufen: die Tabelle bei 0xb484c0 liegt in keinem Bereich des Liga-Datenabgleichs.",
+  "code": "code_abgleich.txt: selectClosestTree 2 of 93 instructions, at 004f36bd (after the search loop); daten_abgleich.txt; ucp2-legacy port/u_fix_applefarm_blocking.lua by the checker, DD-Berichte/SAI/pruefer_2026-12-14_taktiken_funfacts.md"
+ }
+}

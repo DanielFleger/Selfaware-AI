@@ -1,0 +1,35 @@
+{
+ "_about": "Part 12 'Funfacts' (Daniel 07.12.2026 19:03 'Funfacts (z.B: den Extra baumodus siege that, was passiert wenn man gewissen dinge im spiel macht z.B: wenn man bei einem ki gegner den eingang versperrt reißt er seine außenwirtschaft ab etc.'). Code read 14.12.2026.",
+ "facts": [
+  {
+   "en": "Block a computer lord's way and his outer economy disappears: once a week - in skirmish and multiplayer, not in the campaign or scenarios, and only while the lord lives - the game removes, for every computer lord, each of his buildings whose entrance can no longer be reached from his campground (every entrance tile around it is tried). Affected are all workplaces, farms, granary, armory, inn, apothecary, engineer's guild, tunneler's guild, well, water pot, oil smelter, siege tent, stables, chapel, church and cathedral; hovels, stockpile, barracks, mercenary post, marketplace, keep, gates, towers, walls and decorations stay. Not in the Team-Liga: there the weekly block is skipped.",
+   "de": "Versperrt man einem Computer-Burgherrn den Weg, verschwindet seine Außenwirtschaft: Einmal die Woche – im Gefecht und Mehrspieler, nicht in Kampagne oder Szenario, und nur solange der Burgherr lebt – entfernt das Spiel für jeden Computer-Burgherrn jedes seiner Gebäude, dessen Eingang von seinem Lagerfeuer aus nicht mehr erreichbar ist (jedes Eingangsfeld rundum wird versucht). Betroffen sind alle Arbeitsplätze, Höfe, Kornspeicher, Waffenkammer, Schenke, Apotheke, Baumeistergilde, Tunnelbauergilde, Brunnen, Wassertrog, Pechkessel, Belagerungszelt, Ställe, Kapelle, Kirche und Kathedrale; Hütten, Vorratslager, Unterkünfte, Söldnerposten, Marktplatz, Bergfried, Tore, Türme, Mauern und Schmuck bleiben. Nicht in der Team-Liga: dort wird der wöchentliche Block übersprungen.",
+   "code": "updateBuildingsStateAndUpdateAIBuildingDecisions @ 004f1860 lines 17, 54-65; updateHeatmapBasedOnBuildingAccessibility @ 00424270 lines 18-28; buildingIsAccessible @ 00421a40 lines 23-66 (from the campground's path area; all entrance tiles tried, 0041ade0 lines 149-172 by the checker, DD-Berichte/SAI/pruefer_2026-12-14_taktiken_funfacts.md); kept types: table 0x5b7d98 (read from the exe 14.12.2026); Liga: code_abgleich 004f1988 JNZ -> JMP"
+  },
+  {
+   "en": "In the same weekly step, a computer lord's units that cannot walk to his campground simply vanish - but only those that are not soldiers: soldiers, siege engines, the lord, monks, slaves, tunnelers and engineers carry a mark that spares them (also not in the Team-Liga).",
+   "de": "Im selben wöchentlichen Schritt verschwinden Einheiten eines Computer-Burgherrn, die nicht zu seinem Lagerfeuer laufen können, einfach – aber nur solche, die keine Soldaten sind: Soldaten, Belagerungsgeräte, Burgherr, Mönche, Sklaven, Tunnelbauer und Baumeister tragen einen Merker, der sie verschont (auch nicht in der Team-Liga).",
+   "code": "makeUnitsDisappearThatCannotReachTheKeep @ 00530650 lines 21-22 (isSelectable_OR_matchTime must be 0, also dying and unknownTestAgainst0_1); which update functions set the mark: 29 functions by the checker, DD-Berichte/SAI/pruefer_2026-12-14_taktiken_funfacts.md; part 6"
+  },
+  {
+   "en": "'Siege That' build mode: there time stands still - the date never moves, so no weeks, no popularity, no taxes; nobody eats; no peasants come to the campground; no chickens, mothers, children or deer appear. Disbanding a unit removes it at once and puts its price back into the mode's gold budget.",
+   "de": "„Sturmfrei“-Modus: Dort steht die Zeit still – das Datum läuft nie weiter, also keine Wochen, keine Beliebtheit, keine Steuern; niemand isst; keine Bauern kommen ans Lagerfeuer; keine Hühner, Mütter, Kinder oder Hirsche erscheinen. Entlässt man eine Einheit, ist sie sofort weg und ihr Preis kommt ins Gold-Budget des Modus zurück.",
+   "code": "processSingleTimeTick @ 0045ca20 lines 135-138; processFoodConsumption @ 00458ad0 line 19; processPeasantsForBuildings @ 004589e0 line 12; spawnChicken @ 004580c0 line 16; spawnMotherOrChild @ 00458280 line 23; respawnDeer @ 005261b0 line 16; disbandUnit @ 0052edc0 lines 24-34 (startResources[15], RT_GOLD); mode name cr.tex 11/34 (menu), 94/23 (advert text 'Sturmfrei!')"
+  },
+  {
+   "en": "An apple farmer also picks the enemy's apples, if a ripe tree of the enemy is nearer than 30 tiles (part 11).",
+   "de": "Ein Apfelbauer pflückt auch die Äpfel des Feindes, wenn ein reifer Baum des Feindes näher als 30 Felder ist (Teil 11).",
+   "code": "selectClosestTree @ 004f3610 lines 20-32"
+  },
+  {
+   "en": "Diseased cows hurt your own people too: a disease cloud does not ask whose it is, and the lord, the healer, mothers and children are never hurt by it (part 10).",
+   "de": "Verseuchte Kühe treffen auch die eigenen Leute: Eine Seuchenwolke fragt nicht, wem sie gehört, und Burgherr, Heiler, Mütter und Kinder verletzt sie nie (Teil 10).",
+   "code": "processEntityDamageToUnit @ 00531920 lines 54-128; table 0xb55d00"
+  },
+  {
+   "en": "The help text says each apothecary lowers disease damage - in the code it is each living healer (up to 3) (part 10).",
+   "de": "Der Hilfetext sagt, jede Apotheke senke den Seuchen-Schaden – im Code ist es jeder lebende Heiler (bis 3) (Teil 10).",
+   "code": "processEntityDamageToUnit @ 00531920 lines 96-111; UpdateHealer @ 00540440 lines 24-25"
+  }
+ ]
+}

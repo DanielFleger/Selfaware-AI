@@ -134,3 +134,20 @@
   towers / gatehouses / wooden gate, drawbridge falls with its gatehouse and the Liga 100 does not act, walls only every second
   blow; 7 yellow - ballista / fire ballista do not hurt castle parts, crossbowman values, tunnels, gate names 8/91 and 8/29,
   "Sturmbock", English leftovers, stones on walls get the wall rules. All applied; checker-only claims marked.
+- 14.12. 7 Krankheit, 8 Taktiken, 9 Funfacts (Daniel 14.12. /dreizeiler "bitte weitermachen danke. Das Wiki soll heute fertig
+  werden"). Searched first: page (cloud sources at the apothecary, plague popularity row in part 4, apple tree stages at the apple
+  farm, AI weekly removal in part 6), repo (economy.py seasoning, gruppenplan.py stacking measurement, assassinen.py). New parts:
+  10 Krankheit (disease_rules.json + disease_section.py: damage 400/200/150 x healer steps 100/80/60/40 %, safe places, immune
+  unit table 0xb55d00, cloud life, healer search, Liga unchanged except o_healer), 11 Taktiken and 12 Funfacts (tactics_rules.json,
+  funfacts_rules.json, tactics_section.py: stacking measurement + one unit per missile, seasoning from selectClosestTree, weekly
+  removal of unreachable AI buildings with the kept-types table 0x5b7d98, 'Sturmfrei!' mode). Parts renumbered 13-15. Page check
+  stopped "Assassine"/"Lord" in a paraphrase of Daniel's rule - game names Meuchelmoerder/Burgherr used. Browser look: wiki server
+  was not running (start only with Daniel's yes), the pane cannot open local files - German text checked from the built page instead.
+- 14.12. 7-9, checker round (DD-Berichte/SAI/pruefer_2026-12-14_krankheit.md: 3 red, 11 yellow; pruefer_2026-12-14_taktiken_funfacts.md:
+  5 red, 10 yellow). Re-read by me: UpdateHealer 408 / 427 (a picked cloud is frozen for good - velocityUnk -10000, it lives only
+  ~830 ticks by the checker), limits are "below 31 / below 7" = at most 30 / 6 tiles (square), 00407190 lines 162-182 (a stone hits at
+  most ONE unit; neighbour tiles only for units with field67_0x90), 00530650 lines 21-22 (only non-soldiers vanish), 004f1860 line 17
+  (not in GM_SOLITARY). Also fixed: apothecary state text "cloud reserved" -> frozen, part 6 vanish sentence, apple farmer 4 picking
+  walks (3 apples), seasoning gap lies in B's stages 4/5, stacking measurement only beside hovel/granary, menu name "Sturmfrei"
+  (cr.tex 11/34). Checker-only claims marked "laut Pruefer". Server started on Daniel's "du darfst ihn auch ohne mein ja starten go
+  ahead"; parts 10-12 seen in German in the own browser tab.

@@ -1750,22 +1750,31 @@ def main(out, stamp):
     from siege_section import points as siege_points
     points += siege_points({"ui": ui, "src": src, "gt": game_text, "esc": esc,
                             "cr_en": _cr(_tx["en"], _tx["text_start_byte"]), "cr_de": _cr(_tx["de"], _tx["text_start_byte"])})
-    # 10 open points, verbatim
+    # 10 game area 'Krankheit' (same list, item 7; Daniel 14.12.2026 "bitte weitermachen danke. Das Wiki soll heute fertig werden"):
+    # disease_section.py; the parts after it moved one number up again (11 open points, 12 full reports, 13 formulas as code)
+    from disease_section import points as disease_points
+    points += disease_points({"ui": ui, "src": src, "gt": game_text, "esc": esc,
+                              "cr_en": _cr(_tx["en"], _tx["text_start_byte"]), "cr_de": _cr(_tx["de"], _tx["text_start_byte"])})
+    # 11 and 12 game areas 'Taktiken' and 'Funfacts' (same list, items 8 and 9; Daniel 14.12.2026): tactics_section.py;
+    # the parts after them moved two numbers up (13 open points, 14 full reports, 15 formulas as code)
+    from tactics_section import points as tactics_points
+    points += tactics_points({"ui": ui, "src": src})
+    # 13 open points, verbatim
     points.append(
         {
-            "titel": "10. Open points",
+            "titel": "13. Open points",
             "hint": "worker_states_from_code.json 'open', answered later: data/research/worker_states/open_points_answers.json",
             "html": open_points_table(st.get("open", [])),
             "rat": "",
         }
     )
 
-    # 11 the five full code-reading reports, verbatim (every line reference) - so no detail is lost
+    # 14 the five full code-reading reports, verbatim (every line reference) - so no detail is lost
     for f in sorted(x for x in os.listdir(ORT) if x.startswith("helper_") and x.endswith(".md")):
         text = io.open(os.path.join(ORT, f), encoding="utf-8").read()
         points.append(
             {
-                "titel": "11. Full report: %s" % f[:-3],
+                "titel": "14. Full report: %s" % f[:-3],
                 "hint": "data/research/worker_states/%s (code reading with line references, spot-checked)"
                 % f,
                 "html": answers_box(f[:-3]) + "<pre style='white-space:pre-wrap;font-size:12px'>%s</pre>" % esc(text),
@@ -1773,13 +1782,13 @@ def main(out, stamp):
             }
         )
 
-    # 12 the formulas as code (constants, Liga values, tests) - crates/samurai-kern/src/worker_model.rs verbatim
+    # 15 the formulas as code (constants, Liga values, tests) - crates/samurai-kern/src/worker_model.rs verbatim
     code = io.open(
         os.path.join("crates", "samurai-kern", "src", "worker_model.rs"), encoding="utf-8"
     ).read()
     points.append(
         {
-            "titel": "12. Formulas as code: worker_model.rs",
+            "titel": "15. Formulas as code: worker_model.rs",
             "hint": "crates/samurai-kern/src/worker_model.rs - tests: cargo test --release --lib worker_model",
             "html": "<pre style='white-space:pre-wrap;font-size:12px'>%s</pre>" % esc(code),
             "rat": "",
