@@ -1,0 +1,56 @@
+{
+  "out": "~/Documents/DD-Berichte/SAI/SAI_2026-12-14_wiki-krankheit-taktiken-funfacts.html",
+  "kennung": "SAI",
+  "bereich": "SamurAI",
+  "datum": "14.12.2026",
+  "titel": "SHC-Wiki: Teile 10–12 Krankheit, Taktiken, Funfacts – alle neun Spielbereiche stehen",
+  "aufgabe": "Daniel 14.12.2026 „/dreizeiler bitte weitermachen danke. Das Wiki soll heute fertig werden“ (davor 12.12. „Ja, Bereich 7“); Bereiche 7–9 aus seiner Liste vom 07.12.2026: 19:03 „Auf deiner liste fehlt noch Taktiken: -Stacking -Seasoning Funfacts (z.B: den Extra baumodus siege that, was passiert wenn man gewissen dinge im spiel macht z.B: wenn man bei einem ki gegner den eingang versperrt reißt er seine außenwirtschaft ab etc.“",
+  "speicher": "sai-wiki-krankheit-taktiken-funfacts-2026-12-14",
+  "ergebnis": "Alle neun Spielbereiche aus Daniels Liste vom 07.12.2026 stehen jetzt auf der Wiki-Seite: neu sind Teil 10 Krankheit, Teil 11 Taktiken (Stacking, Seasoning) und Teil 12 Funfacts. Zwei Prüfer haben angegriffen (8 rote, 21 gelbe Funde), alles ist eingearbeitet, was nur der Prüfer gelesen hat, steht als „laut Prüfer“. Auf Deutsch im eigenen Browserfenster angesehen. Lokal committet, nicht gepusht.",
+  "projekt": "Selfaware-AI (Wissensseite SHC)",
+  "sitzung": "SAI: Wiki – Bereiche 7–9",
+  "personen": "dfl",
+  "auftragsdatei": "Seite: Selfaware-AI/docs/research/Worker_Knowledge.html (Teile 10–12) · Daten: data/research/shc_wiki/disease_rules.json, tactics_rules.json, funfacts_rules.json · Werkzeuge: tools/research/disease_section.py, tactics_section.py · Plan: docs/plans/Plan_SHC_Wiki_Spielbereiche.md · Prüfer: Dokumente/DD-Berichte/SAI/pruefer_2026-12-14_krankheit.md, pruefer_2026-12-14_taktiken_funfacts.md",
+  "schlagwort": "wiki",
+  "frage": {
+    "text": "Nimmst du das Wiki mit den Teilen 10–12 so ab?",
+    "rat": "Ja – offen bleiben nur Messungen im Spiel (Pfeile beim Stacking, Ertrag von Seasoning)."
+  },
+  "punkte": [
+    {
+      "titel": "Teil 10 Krankheit",
+      "hint": "disease_rules.json, disease_section.py",
+      "marke": "ansehen",
+      "html": "<ul><li><b>Schaden je Treffer:</b> 400 auf dem Feld der Wolke, 200 auf den 8 Feldern darum, 150 auf den 16 des nächsten Rings – bei jedem 31. Durchlauf, an Freund und Feind.</li><li><b>Heiler:</b> 1 Heiler 80 %, 2 Heiler 60 %, 3 und mehr 40 % des Schadens. Es zählen lebende Heiler, nicht Apotheken (der Hilfetext sagt anderes).</li><li><b>Sicher:</b> auf Mauern, in Bergfried, Herrenhaus, Torhaus, Holztor und Türmen; Burgherr, Heiler, Mütter, Kinder, Tiere und Belagerungsgeräte nimmt die Wolke nie.</li><li><b>Heilen:</b> der Heiler nimmt die nächste freie Wolke (im Gefecht und Mehrspieler höchstens 30 Felder von seiner Apotheke); eine gewählte Wolke bewegt sich nie wieder; geheilt verblasst sie und jede Wolke höchstens 6 Felder um ihn.</li><li><b>Liga:</b> gleich, nur der Heiler selbst (Option o_healer) heilt auch Verwundete.</li></ul>",
+      "rat": "Ansehen: Teil „10. Krankheit“."
+    },
+    {
+      "titel": "Teil 11 Taktiken",
+      "hint": "tactics_rules.json, tactics_section.py",
+      "marke": "ansehen",
+      "html": "<ul><li><b>Stacking:</b> mit je einem Laufbefehl je Einheit stehen bis zu 9 Lanzenträger neben einer Hütte oder einem Kornspeicher auf einem Feld, auf freiem Feld auch 12 (gemessen 22.11.2026); ein gemeinsamer Befehl verteilt sie. Ein Belagerungsstein trifft höchstens eine Einheit, eine Seuchenwolke alle.</li><li><b>Seasoning:</b> der Apfelbauer nimmt jeden reifen Apfelbaum bis 30 Felder, auch vom Feind; Gruppe B setzen, wenn A reif wird – B braucht dann genau so lange, wie A reif bleibt (Baumstufen aus dem Spielcode).</li></ul>",
+      "rat": "Ansehen: Teil „11. Taktiken“."
+    },
+    {
+      "titel": "Teil 12 Funfacts",
+      "hint": "funfacts_rules.json",
+      "marke": "ansehen",
+      "html": "<ul><li><b>Eingang versperrt:</b> im Gefecht und Mehrspieler einmal die Woche entfernt das Spiel jedes Gebäude eines Computer-Burgherrn, das von seinem Lagerfeuer aus nicht mehr erreichbar ist – Höfe, Werkstätten, Kornspeicher, Kirchen; Hütten, Lager, Kaserne, Markt und Mauern bleiben. Nicht in der Liga.</li><li><b>„Sturmfrei“-Modus:</b> die Zeit steht still, niemand isst, keine Bauern, Hühner oder Hirsche; entlassene Einheiten bringen ihren Preis zurück.</li><li>Dazu: Apfelbauern pflücken beim Feind, verseuchte Kühe treffen die eigenen Leute, der Hilfetext der Apotheke stimmt nicht ganz.</li></ul>",
+      "rat": "Ansehen: Teil „12. Funfacts“."
+    },
+    {
+      "titel": "Belege und Prüfer",
+      "hint": "Bau 14.12.: „German: 0 texts of ours still only in English“, de_missing.json = []",
+      "marke": "erledigt",
+      "html": "<ul><li><b>Prüfer Krankheit</b> (pruefer_2026-12-14_krankheit.md): 3 rot – eine gewählte Wolke bewegt sich nie wieder, zwei Heiler können dieselbe Wolke nehmen, die Grenzen sind höchstens 30 bzw. 6 Felder; 11 gelb, alle eingearbeitet. Den Code dazu habe ich selbst nachgelesen.</li><li><b>Prüfer Taktiken und Funfacts</b> (pruefer_2026-12-14_taktiken_funfacts.md): 5 rot – ein Stein trifft höchstens eine Einheit (Nachbarfelder nur Ochsen, Kühe, Belagerungsgeräte), die Stapel-Messung galt neben Hütte oder Kornspeicher, 4 Pflückgänge statt 4 Äpfel, die Seasoning-Lücke liegt bei Gruppe B, nur Nicht-Soldaten verschwinden; 10 gelb, eingearbeitet.</li><li>Nebenbei berichtigt: der Apotheken-Text („Wolke reserviert“) und der Satz zum Verschwinden in Teil 6.</li><li>Bau: 0 Texte nur englisch; die Seitenprüfung hielt einmal „Assassine“ und „Lord“ an – jetzt Meuchelmörder und Burgherr.</li></ul>",
+      "rat": "Nichts zu entscheiden."
+    },
+    {
+      "titel": "Was offen ist",
+      "hint": "Teile 10–12, „Noch nicht gelesen“",
+      "marke": "offen",
+      "html": "<ul><li>Pfeile beim Stacking: welche Pfeile schnell genug sind, um eine Einheit zu treffen – nicht gemessen.</li><li>Wie viel mehr Äpfel Seasoning bringt – nicht gemessen.</li><li>Was „laut Prüfer“ dasteht (Lebensdauer der Wolke, o_healer-Code, Liga-Äpfel), habe ich nicht selbst gelesen.</li></ul>",
+      "rat": "Nichts zu entscheiden; die Messungen wären eigene Läufe im Spiel."
+    }
+  ]
+}
