@@ -1,0 +1,56 @@
+{
+ "out": "~/Documents/DD-Berichte/SAI/SAI_2026-12-17_wiki-pruefer-stellen-einstieg.html",
+ "kennung": "SAI",
+ "bereich": "SamurAI",
+ "datum": "17.12.2026",
+ "titel": "SHC-Wiki: alle „laut Prüfer“-Stellen selbst nachgelesen, Einstiegsseite, erster UCP-Wiki-PR vorbereitet",
+ "aufgabe": "Daniel 17.12.2026 „weitermachen“; davor 17:49 „Ich habe gesagt alles“ (zu: offene „laut Prüfer“-Angaben und Seasoning-Messung), 17:51 „Einstiegsseite (Empfohlen)“, 18:02 „Erst kleiner PR, dann Rest (Empfohlen)“.",
+ "speicher": "sai-wiki-pruefer-stellen-einstieg-2026-12-17",
+ "ergebnis": "Alle 59 Stellen, die nur auf dem Wort eines Prüfers standen (46 in den Datendateien, 13 im Seiten-Erzeuger), habe ich im Spielcode selbst nachgelesen. 9 davon waren falsch oder unvollständig und sind berichtigt. Neu ist der Teil „Start: das Wichtigste in zwei Minuten“ mit 20 Regeln. Ein Prüfer hat angegriffen (2 rot, 7 gelb, 7 grau), alles ist eingearbeitet. Gepusht als 908ad7e4. Der erste kleine Pull Request ans UCP-Wiki (Feuer) liegt lokal bereit und wartet auf dein Ja.",
+ "projekt": "Selfaware-AI (Wissensseite SHC)",
+ "sitzung": "SAI: Wiki fertig machen – Interview mit Daniel",
+ "personen": "dfl",
+ "auftragsdatei": "Seite: Selfaware-AI/docs/research/Worker_Knowledge.html · Daten: data/research/shc_wiki/*_rules.json, essentials.json · Werkzeuge: tools/research/essentials_section.py, ucp_wiki_export.py · Plan: docs/plans/Plan_SHC_Wiki_Spielbereiche.md · Prüfer: Dokumente/DD-Berichte/SAI/pruefer_2026-12-17_pruefer_stellen.md · UCP-Wiki-Kopie: Tools/UCP-Wiki, Zweig docs/fire-mechanics",
+ "schlagwort": "wiki",
+ "frage": {
+  "text": "Darf ich die Feuer-Seite als ersten kleinen Pull Request ans UCP-Wiki geben – Kopie (Fork) unter DanielFleger anlegen, Zweig docs/fire-mechanics dorthin pushen, Pull Request an UnofficialCrusaderPatch/UCP-Wiki öffnen?",
+  "rat": "Ja – eine Seite, 56 Zeilen, nur englischer Text aus unseren nachgelesenen Daten, Absender ist die Noreply-Adresse von GitHub."
+ },
+ "punkte": [
+  {
+   "titel": "Alle „laut Prüfer“-Stellen selbst nachgelesen",
+   "hint": "9 Datendateien, 4 Erzeuger-Skripte · gezählt mit grep -o „by the checker“ je Datei (46) und im Erzeuger (13)",
+   "marke": "erledigt",
+   "html": "<ul><li><b>59 Stellen</b> im Spielcode nachgelesen und mit eigenen Fundstellen belegt; auf der deutschen Seite steht „laut Prüfer“ jetzt 0-mal (Zählung im Seitentext).</li><li><b>Berichtigt</b>, weil falsch oder unvollständig:<ul><li>Die Statue für einen gefallenen Burgherrn kommt nach 5 <i>Takten</i>, nicht nach 5 Wochen – die Ende-Prüfung läuft jeden Takt.</li><li>Ein Klick auf den Knopf für die Spielart setzt die Start-Beliebtheit auf 80.</li><li>Wegweiser-Abstand: 30, in den Missionen 1-2 aber 0, 3-4 15, Mission 6 37, Wirtschaftskampagne 7.</li><li>Vorkommen-Bits löschen nicht nur setTerrain, sondern auch setLand, placeRock und Mauern.</li><li>Liga-Äpfel folgen der Angstfaktor-Produktivität der Liga.</li><li>Den Soldaten-Merker schreiben 29 Funktionen – auch Bogen- und Armbrustschützen verschwinden also nicht.</li><li>Die Fundstelle zum Ritter war die des Pferdebogenschützen.</li><li>Die Anlauf-Regel gilt für 7 Truppenarten, nicht nur für Ritter und Lanzenträger.</li><li>Die Wolf-Warnung ist nur für einen Schlag gegen eine eigene Einheit belegt.</li></ul></li></ul>",
+   "rat": "Nichts zu entscheiden."
+  },
+  {
+   "titel": "Neu: „Start: das Wichtigste in zwei Minuten“",
+   "hint": "essentials.json, essentials_section.py · ganz oben auf der Wiki-Seite",
+   "marke": "ansehen",
+   "html": "<ul><li>20 Regeln (Steuern, Startwerte, Bauabstände, Feuer, Seuche, Belagerung, KI, Taktiken, Funfacts), jede mit Link zu ihrem Teil – im Browser geprüft: 20 von 20 Links landen richtig.</li><li>Der Bau hält an, wenn eine Zahl nicht mehr in ihrer Quelle oder im angezeigten Satz steht oder eine Zahl im Satz ungeprüft ist. Gegenprobe: „50 Takte“ statt 5 hält den Bau an.</li><li>Bewusst nicht drin: Bauzeiten – dafür hat die Seite keine belegte Quelle.</li></ul>",
+   "rat": "Ansehen: Wiki ganz oben."
+  },
+  {
+   "titel": "Prüfer-Runde",
+   "hint": "pruefer_2026-12-17_pruefer_stellen.md",
+   "marke": "erledigt",
+   "html": "<ul><li><b>2 rot</b>, beide selbst nachgelesen und berichtigt: meine eigene Liga-Äpfel-Korrektur war falsch (Produktivität, ComputeGoodsProduced @ 00530d70), und der Soldaten-Merker hat 29 statt 20 Schreiber.</li><li><b>7 gelb</b> eingearbeitet: Code-Angaben wieder reine Fundstellen, damit im Deutschen keine englischen Sätze mehr stehen (20 Suchmuster: 0 Treffer); Katapult-Umgebungsschaden; Namensvergabe; Vorkommen-Bits je Funktion; drei Sätze in Teil 0 enger gefasst; strengere Prüfung von Teil 0.</li><li><b>7 grau</b> eingearbeitet, u. a. Fundstellen bei Reichweite 7 und Feuerballiste; Teil 0 heißt jetzt „Start: …“, weil zwei Teile mit „0.“ begannen.</li></ul>",
+   "rat": "Nichts zu entscheiden."
+  },
+  {
+   "titel": "Erster kleiner PR ans UCP-Wiki: Feuer",
+   "hint": "Tools/UCP-Wiki, Zweig docs/fire-mechanics, Commit 924d5c8 (nur lokal)",
+   "marke": "freigeben",
+   "html": "<ul><li>Neue Seite <code>docs/Stronghold-Crusader-Wiki/Game-Mechanics/Fire.md</code> (53 Zeilen) plus ein Link auf der Übersicht „Game Mechanics“ – erzeugt von <code>tools/research/ucp_wiki_export.py</code> aus unseren Daten, englisch, ohne Bilder, jede Regel mit Fundstelle.</li><li>Auf GitHub ist noch nichts angelegt. Mit deinem Ja: Kopie unter DanielFleger, Zweig pushen, Pull Request öffnen – Krarilotus entscheidet dort.</li><li>Danach kommen die übrigen Seiten auf demselben Weg.</li></ul>",
+   "rat": "Freigeben."
+  },
+  {
+   "titel": "Was offen ist",
+   "hint": "Plan_SHC_Wiki_Spielbereiche.md",
+   "marke": "offen",
+   "html": "<ul><li><b>Seasoning-Messung im Spiel:</b> deine Antwort zum Weg (Vanilla-Instanz bauen, Backlog #89, oder in der Liga messen) steht seit 18:18 aus – die Frage hattest du abgelehnt.</li><li><b>Ältere Prüfer-Vermerke mit Datum</b> („Prüfer 06.12./01.12.2026“): etwa 8 Aussagen, darunter 36-mal dieselbe Suche nach Schreibern von movementSpeed in den Arbeiter-Abschnitten – heute nicht nachgelesen.</li><li>Teil 0 prüft Zahlen, nicht Wörter: ein „5 Wochen“ statt „5 Takte“ würde er nur über die Zahlenliste merken.</li></ul>",
+   "rat": "Nichts sofort; die Seasoning-Messung braucht deine Wahl."
+  }
+ ]
+}
