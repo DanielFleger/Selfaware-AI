@@ -19,7 +19,7 @@ UNIT_GROUP = 88  # source: cr.tex group 88 = unit names by unit type (unit_secti
 CODE_DE = [("lines", "Zeilen"), ("line", "Zeile"), (" and ", " und "), ("assembly", "Assembler"), ("else", "sonst"),
            ("own team", "eigenes Team"), ("trebuchet", "Tribok"), ("catapult", "Katapult"), ("mangonel", "Mange"),
            ("read 12.12.2026: 1 at types", "gelesen 12.12.2026: 1 bei den Typen"), ("part 3", "Teil 3"), ("part 2", "Teil 2"),
-           ("by the checker", "laut Prüfer"), (" at 0", " bei 0"), ("wall MOV", "Mauer MOV"), ("on DAT_", "auf DAT_"),
+           ("by the checker", "laut Prüfer"), ("only for blows that pass TRUE, as close combat does - not tunnels", "nur bei Schlägen, die TRUE übergeben, wie der Nahkampf - nicht bei Tunneln"), ("tiles 0-8", "Felder 0-8"), ("frames", "Bilder"), ("rewritten code at", "umgeschriebener Code bei"), ("gives the crossbowman no building values", "gibt dem Armbrustschützen keine Gebäude-Werte"), (" at 0", " bei 0"), ("wall MOV", "Mauer MOV"), ("on DAT_", "auf DAT_"),
            ("gatehouse tiles", "Torhaus-Felder"), ("gatehouses, wooden gate", "Torhäuser, Holztor"), ("towers", "Türme"),
            ("panel", "Panel"), ("passes 0", "übergibt 0"), ("brush table", "Pinsel-Tabelle"), ("only the health table", "nur die Lebenspunkte-Tabelle"),
            ("rubble", "Schutt"), ("Liga rewrite", "Liga-Umschreibung"), ("gives the same values", "ergibt dieselben Werte"),
@@ -118,11 +118,11 @@ def points(h):
         ui("Close combat against buildings, fortifications and walls", "Nahkampf gegen Gebäude, Befestigungen und Mauern"),
         items(r["melee_rules"], ui), t_melee,
         ui("Base values: immediates in each unit's update function, found with the byte patterns of the UCP module rebalancer 1.1.3 "
-           "and named by function (siege_values.json); Team-Liga: liga_ai.json units (the rebalancer writes them over these bytes). Crossbowman: by "
-           "the checker from UpdateCrossbowman lines 521-535.",
+           "and named by function (siege_values.json); Team-Liga: liga_ai.json units (the rebalancer writes them over these bytes). Crossbowman: "
+           "UpdateCrossbowman lines 521-535.",
            "Grundspiel-Werte: feste Zahlen in der Ablauf-Funktion jeder Einheit, gefunden mit den Bytemustern des UCP-Moduls "
            "rebalancer 1.1.3 und je Funktion benannt (siege_values.json); Team-Liga: liga_ai.json units (der Rebalancer schreibt sie "
-           "über diese Bytes). Armbrustschütze: laut Prüfer aus UpdateCrossbowman Zeilen 521-535."),
+           "über diese Bytes). Armbrustschütze: UpdateCrossbowman Zeilen 521-535."),
         ui("Siege engines", "Belagerungsgeräte"), items(r["missile_rules"], ui), t_missile,
         ui("Repairing", "Reparieren"), items(r["repair_rules"], ui),
         ui("Not read yet: siege engines and siege towers move by move (how a siege tower docks is in part 3).",

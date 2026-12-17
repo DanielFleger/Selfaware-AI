@@ -29,7 +29,12 @@ CODE_DE = [("and the arrow paths", "und die Wege der Pfeile"), ("free tile and 1
            ("of 676 instructions", "von 676 Befehlen"), ("the gap reckoned with", "die Lücke nachgerechnet mit"),
            ("all entrance tiles tried", "alle Eingangsfelder versucht"), ("which update functions set the mark: 29 functions",
            "welche Ablauf-Funktionen den Merker setzen: 29 Funktionen"), ("must be 0, also", "muss 0 sein, ebenso"), ("(menu)", "(Menü)"),
-           ("advert text", "Werbetext"), ("table 0x", "Tabelle 0x"), (" at 0", " bei 0")]
+           ("advert text", "Werbetext"), ("recounted by me", "selbst nachgezählt"), ("checked by me", "selbst geprüft"),
+           ("both read from the exe", "beide aus der exe gelesen"), ("and in no range of the Liga data diff", "und in keinem Bereich des Liga-Datenabgleichs"),
+           ("curve type 0 in", "Bahnart 0 in"), ("keeps it", "behält es"), ("speeds:", "Tempo:"), ("with the table", "mit der Tabelle"),
+           ("instead of", "statt"), ("stage lengths", "Stufenlängen"), ("part at the apple farm", "Teil bei der Apfelplantage"),
+           ("ox, catapult, trebuchet, mangonel, siege tent, cow, siege tower, ram, shield, ballista", "Ochse, Katapult, Tribok, Mange, Belagerungszelt, Kuh, Belagerungsturm, Sturmbock, Schild, Balliste"),
+           ("setters counted in the export", "Setzer im Export gezählt"), ("table 0x", "Tabelle 0x"), (" at 0", " bei 0")]
 
 
 def code_de(code):
