@@ -174,3 +174,6 @@
   stops). Grey: range 7 lines 162/180, fire ballista PUSH at 0040805b, tree names marked as button order, AI delay callers, part 0
   renamed "Start: ..." (two parts began with "0."). Open, told Daniel: about 8 older dated checker notes ("Pruefer 06.12./01.12.",
   36 of them the movementSpeed writer search in worker sections) were not re-read today.
+- 17.12.2026 UCP-Wiki PR opened on Daniel's "Ja, PR öffnen": fork DanielFleger/UCP-Wiki, branch docs/fire-mechanics (924d5c8),
+  https://github.com/UnofficialCrusaderPatch/UCP-Wiki/pull/18 (open, mergeable, 2 files +56, "Part of #10"). Next pages on the same
+  way after the maintainers answer (tools/research/ucp_wiki_export.py).
