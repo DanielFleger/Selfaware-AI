@@ -50,10 +50,10 @@ def points(h):
     changed = sorted(e["funktion"] for e in ab if e["adresse"] in LIGA_FUNCS)
     liga = (ui("Team-Liga: none of the functions named here differ in the running Liga game (code_abgleich of 04.11.2026, all 4581 "
                "functions compared); the placement tables (height limits, rock / marsh / moat per building, "
-               "0x5B7F50-0x5B8B58) are unchanged too (daten_abgleich.txt, by the checker).",
+               "0x5B7F50-0x5B8B58) are unchanged too (daten_abgleich.txt has no range there, checked 17.12.2026).",
                "Team-Liga: keine der hier genannten Funktionen weicht im laufenden Liga-Spiel ab (code_abgleich vom 04.11.2026, alle "
                "4581 Funktionen verglichen); auch die Platzierungs-Tabellen (Höhengrenzen, Fels / Sumpf / Graben je Gebäude, "
-               "0x5B7F50-0x5B8B58) sind unverändert (daten_abgleich.txt, laut Prüfer).") if not changed else
+               "0x5B7F50-0x5B8B58) sind unverändert (daten_abgleich.txt hat dort keinen Bereich, geprüft 17.12.2026).") if not changed else
             ui("Team-Liga: changed in the running game: %s - not evaluated." % ", ".join(changed),
                "Team-Liga: im laufenden Spiel geändert: %s - nicht ausgewertet." % ", ".join(changed)))
     html = ("<p>%s</p><h3>%s</h3>%s<h3>%s</h3>%s<h3>%s</h3>%s<p>%s</p><p>%s</p>%s") % (

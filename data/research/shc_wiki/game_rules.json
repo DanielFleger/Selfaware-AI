@@ -209,7 +209,7 @@
   {
    "en": "In a skirmish or multiplayer game each player's start gold comes from the table below, by game type and advantage (5 steps; step 3 is the default, the game shows no text for it) - the human column for a human, the computer column for a computer lord. On an Extreme Crusader Trail it is three times as much, for both.",
    "de": "In einem Gefecht oder Mehrspieler-Spiel kommt das Startgold jedes Spielers aus der Tabelle unten, nach Spieltyp und Vorteil (5 Stufen; Stufe 3 ist die Vorgabe, das Spiel zeigt dafür keinen Text) - die Mensch-Spalte für einen Menschen, die Computer-Spalte für einen Computer-Burgherrn. Auf einem Extreme-Kreuzzugsmarsch ist es dreimal so viel, für beide.",
-   "code": "resetVariousCountsAndStatisticsAndStartGoodsAndResources @ 00455e10 lines 85-104; default advantage 3: setupSkirmishLobby @ 00487650 line 147; no text at 3: 0042a480 lines 63-76 (by the checker)"
+   "code": "resetVariousCountsAndStatisticsAndStartGoodsAndResources @ 00455e10 lines 85-104; default advantage 3: setupSkirmishLobby @ 00487650 line 147; no text at 3: MenuItemRenderFunction_LobbyMenu_SkirmishTypeAndBalance @ 0042a480 lines 63-76"
   },
   {
    "en": "The start goods of a skirmish come from the game type; the gold slot in that list (2000, 2000, 10000) is replaced by the table value above.",
@@ -219,17 +219,17 @@
   {
    "en": "This gold does not arrive at once: the keep moves it in every 4th game tick - 100 while more than 1000 are left, 10 while more than 100, else 1. Likewise the stockpile takes in the start goods, the granary the food (bread, cheese, meat, fruit) and the armory the weapons, 1 piece of each good per step.",
    "de": "Dieses Gold kommt nicht auf einmal: der Bergfried holt es jeden 4. Spieltakt herein - 100, solange mehr als 1000 übrig sind, 10 bei mehr als 100, sonst 1. Genauso holt das Vorratslager die Startgüter, der Kornspeicher die Nahrung (Brot, Käse, Fleisch, Früchte) und die Waffenkammer die Waffen, je Schritt 1 Stück jeder Ware.",
-   "code": "UpdateKeep, UpdateStockpile, UpdateArmory (castle_notes.py); UpdateGranary @ 00415110 lines 34-82 (by the checker)"
+   "code": "UpdateKeep, UpdateStockpile, UpdateArmory (castle_notes.py); UpdateGranary @ 00415110 lines 34-85"
   },
   {
-   "en": "Every game starts with tax level 3 (Team-Liga: 2) and rations 2. With the editor's hidden extra options (key ~ in 'Edit Scenario', by the checker) a map sets taxes, rations and gold itself - that gold is in the treasury at once.",
-   "de": "Jedes Spiel beginnt mit Steuerstufe 3 (Team-Liga: 2) und Rationen 2. Mit den versteckten Zusatz-Einstellungen des Editors (Taste ~ im Menü „Szenario bearbeiten“, laut Prüfer) setzt eine Karte Steuern, Rationen und Gold selbst - dieses Gold ist sofort da.",
-   "code": "00455e10 lines 33-34, 77-84; Liga: code_abgleich.txt line 112 (00455e8c, 3 -> 2); key: WindowMsgProcessingFunc @ 004b2ae0 lines 243-249 (by the checker)"
+   "en": "Every game starts with tax level 3 (Team-Liga: 2) and rations 2. With the editor's hidden extra options (key ~ or ' in 'Edit Scenario') a map sets taxes, rations and gold itself - that gold is in the treasury at once.",
+   "de": "Jedes Spiel beginnt mit Steuerstufe 3 (Team-Liga: 2) und Rationen 2. Mit den versteckten Zusatz-Einstellungen des Editors (Taste ~ oder ' im Menü „Szenario bearbeiten“) setzt eine Karte Steuern, Rationen und Gold selbst - dieses Gold ist sofort da.",
+   "code": "00455e10 lines 33-34, 77-84; Liga: code_abgleich.txt line 112 (00455e8c, 3 -> 2); key: WindowMsgProcessingFunc @ 004b2ae0 lines 243-249 (VK_OEM3, VK_OEM7 -> editScenarioExtraOptions)"
   },
   {
-   "en": "Start popularity: the map's value (in a skirmish its own slider, 0-100, default 100); the game keeps it x 100 inside and shows the set value.",
-   "de": "Start-Beliebtheit: der Wert der Karte (im Gefecht ein eigener Regler, 0-100, Vorgabe 100); das Spiel rechnet intern mit dem Hundertfachen und zeigt den eingestellten Wert.",
-   "code": "loadMap @ 004c62c0 line 143; LaunchSkirmishGame @ 00441270 lines 631-632; 00455e10 lines 29-30; RenderGoldValue @ 00433780 line 23 (popularity / 100); default and range: setupSkirmishLobby line 145 (by the checker)"
+   "en": "Start popularity: the map's value (in a skirmish its own slider, 0-100, default 100 - but clicking the game-type button in the advanced game options sets it to 80); the game keeps it x 100 inside and shows the set value.",
+   "de": "Start-Beliebtheit: der Wert der Karte (im Gefecht ein eigener Regler, 0-100, Vorgabe 100 - ein Klick auf den Knopf für die Spielart in den erweiterten Spieloptionen setzt ihn aber auf 80); das Spiel rechnet intern mit dem Hundertfachen und zeigt den eingestellten Wert.",
+   "code": "loadMap @ 004c62c0 line 143; LaunchSkirmishGame @ 00441270 lines 631-632; 00455e10 lines 29-30; RenderGoldValue @ 00433780 line 23 (popularity / 100); 100: setupSkirmishLobby @ 00487650 line 145; 0-100: MenuItemActionHandler_General_AdvancedGameOptions @ 00429a40 line 87; 80: 00429a40 lines 134-139 (0x1f) -> SetupSkirmishBalanceAndOrIntensity @ 00429710 line 36"
   },
   {
    "en": "A skirmish starts in the year 1181, month index 6. A new map in the editor starts in 1181, month 0, with no start goods, every good tradeable and every building available.",
@@ -244,14 +244,14 @@
    "code": "checkSkirmishGameDefeat @ 00486600 lines 25, 36-37, 55-157, 191-227"
   },
   {
-   "en": "On a multiplayer map of the second kind (mapU4Int0) the game also ends when an occupied player's field695 is 0 - his team wins (by the checker; fits the game texts 'Win: Regicide' and 'Win: 10000 Gold', not checked).",
-   "de": "Auf einer Mehrspieler-Karte der zweiten Art (mapU4Int0) endet das Spiel auch, wenn bei einem besetzten Spieler field695 0 ist - sein Team gewinnt (laut Prüfer; passt zu den Spieltexten „Sieg : Königsmord“ und „Sieg : 10.000 Gold“, nicht geprüft).",
+   "en": "On a multiplayer map of the second kind (mapU4Int0) the game also ends when an occupied player's field695 is 0 - his team wins (checkSkirmishGameDefeat @ 00486600 lines 157-199; fits the game texts 'Win: Regicide' and 'Win: 10000 Gold', not checked).",
+   "de": "Auf einer Mehrspieler-Karte der zweiten Art (mapU4Int0) endet das Spiel auch, wenn bei einem besetzten Spieler field695 0 ist - sein Team gewinnt (checkSkirmishGameDefeat @ 00486600 Zeilen 157-199; passt zu den Spieltexten „Sieg : Königsmord“ und „Sieg : 10.000 Gold“, nicht geprüft).",
    "code": "checkSkirmishGameDefeat @ 00486600 lines 157-187; texts cr.tex 79/36-37"
   },
   {
-   "en": "When a lord dies in a skirmish or multiplayer game, his whole castle and people are destroyed at once; after 5 more rounds of the end check (by the checker weekly, so 5 weeks) the game places a statue for him.",
-   "de": "Stirbt ein Burgherr im Gefecht oder Mehrspieler-Spiel, werden seine ganze Burg und sein Volk sofort vernichtet; nach 5 weiteren Runden der Ende-Prüfung (laut Prüfer wöchentlich, also 5 Wochen) stellt das Spiel eine Statue für ihn auf.",
-   "code": "UpdateLord @ 0056c560 lines 657-669 (countdown 5, destroyPlayerCompletely); checkSkirmishGameDefeat @ 00486600 lines 26-35 (counted down each call - by the checker weekly)"
+   "en": "When a lord dies in a skirmish or multiplayer game, his whole castle and people are destroyed at once; 5 game ticks later the game places a statue for him (the end check runs every tick).",
+   "de": "Stirbt ein Burgherr im Gefecht oder Mehrspieler-Spiel, werden seine ganze Burg und sein Volk sofort vernichtet; 5 Spieltakte später stellt das Spiel eine Statue für ihn auf (die Ende-Prüfung läuft jeden Takt).",
+   "code": "UpdateLord @ 0056c560 lines 657-669 (countdown 5, destroyPlayerCompletely); checkSkirmishGameDefeat @ 00486600 lines 26-35; processGameTick @ 0045cd10 line 132"
   },
   {
    "en": "In a mission your own lord's death loses it: the defeat banner shows, after 240 ticks (640 in a siege map of the builder mode) the lost screen. A won mission moves the campaign on by one.",
@@ -283,17 +283,17 @@
   "goods_entry": 113,
   "win": 128,
   "lose": 129,
-  "source": "cr.tex 199/106-125; renderer 004c01b0 shows group 199 for the buttons 0x6a-0x7d, buttons 111, 112, 113 and 123 all show text 113 plus a goods name (handler 004b9620 lines 57-58, 85-105; by the checker); checked only in GM_SOLITARY (processSingleplayerEvents @ 004c31a0 lines 61-62)"
+  "source": "cr.tex 199/106-125; renderer 004c01b0 shows group 199 for the buttons 0x6a-0x7d, buttons 111, 112, 113 and 123 all show text 113 (renderer lines 57-65); a second text, lines 66-84, only when a table entry is set (its meaning: not read); handler 004b9620 lines 85-105; checked only in GM_SOLITARY (processSingleplayerEvents @ 004c31a0 lines 61-62)"
  },
  "troops_rule": {
-  "en": "Start troops in a skirmish: each player gets the counts of the table below for his lord and the game type, times a per-cent value by advantage - humans 150 / 125 / 100 / 75 / 50 %, computer lords 50 / 75 / 100 / 125 / 150 % (advantage 1-5), rounded down. They do not come at once: every 201 calls of the reinforcement routine (on the Extreme trail every 51) each player gets a group of at most 9 at his campground; in multiplayer only after the no-attack time (by the checker). Laddermen (place 7) never come in a skirmish.",
-  "de": "Starttruppen im Gefecht: jeder Spieler bekommt die Zahlen der Tabelle unten für seinen Burgherrn und den Spieltyp, mal einem Prozentwert nach Vorteil - Menschen 150 / 125 / 100 / 75 / 50 %, Computer-Burgherren 50 / 75 / 100 / 125 / 150 % (Vorteil 1-5), abgerundet. Sie kommen nicht auf einmal: alle 201 Aufrufe der Verstärkungs-Funktion (auf dem Extreme-Marsch alle 51) bekommt jeder Spieler eine Gruppe von höchstens 9 Mann an seinem Lagerfeuer; im Mehrspieler erst nach der Angriffssperre (laut Prüfer). Leiterträger (Platz 7) kommen im Gefecht nie.",
-  "code": "LaunchSkirmishGame @ 00441270 lines 592-626, assembly 004420d4-0044211c; reader of the skirmish list: spawnQueuedReinforcementWaves @ 00527440 lines 328-448 (unit switch 352-420, place 7 skipped 347-349; by the checker); same order in the builder-mode branch lines 72-144; table: trails.json (tools/research/trail_read.py)"
+  "en": "Start troops in a skirmish: each player gets the counts of the table below for his lord and the game type, times a per-cent value by advantage - humans 150 / 125 / 100 / 75 / 50 %, computer lords 50 / 75 / 100 / 125 / 150 % (advantage 1-5), rounded down. They do not come at once: every 201 calls of the reinforcement routine (on the Extreme trail every 51) each player gets a group of at most 9 at his campground; in multiplayer only after the no-attack time. Laddermen (place 7) never come in a skirmish.",
+  "de": "Starttruppen im Gefecht: jeder Spieler bekommt die Zahlen der Tabelle unten für seinen Burgherrn und den Spieltyp, mal einem Prozentwert nach Vorteil - Menschen 150 / 125 / 100 / 75 / 50 %, Computer-Burgherren 50 / 75 / 100 / 125 / 150 % (Vorteil 1-5), abgerundet. Sie kommen nicht auf einmal: alle 201 Aufrufe der Verstärkungs-Funktion (auf dem Extreme-Marsch alle 51) bekommt jeder Spieler eine Gruppe von höchstens 9 Mann an seinem Lagerfeuer; im Mehrspieler erst nach der Angriffssperre. Leiterträger (Platz 7) kommen im Gefecht nie.",
+  "code": "LaunchSkirmishGame @ 00441270 lines 592-626, assembly 004420d4-0044211c; reader of the skirmish list: spawnQueuedReinforcementWaves @ 00527440 lines 328-448 (unit switch 352-420, place 7 skipped 347-349; totalNoRushTicks 328-329; 201 / 51: 331-337); same order in the builder-mode branch lines 72-144; table: trails.json (tools/research/trail_read.py)"
  },
  "trail_rule": {
-  "en": "Crusader Trails: each game of a trail is a fixed record - map, advantage, game type, players with their lords, positions, teams and castle plans. The game copies it into the skirmish lobby and starts. The titles are game texts of group 245 (trail 1: entries 1-50, the 30-game trail 51-80, the Extreme trail 81-100). The Extreme trail is read from the file extremeTrail.csv (by the checker only Stronghold_Crusader_Extreme.exe reads it); the record list for it in the base exe holds only copies of the 30-game trail.",
-  "de": "Kreuzzugsmärsche: jedes Spiel eines Marsches ist ein fester Datensatz - Karte, Vorteil, Spieltyp, Spieler mit ihren Burgherren, Positionen, Teams und Burgpläne. Das Spiel kopiert ihn in die Gefecht-Lobby und startet. Die Titel sind Spieltexte der Gruppe 245 (Marsch 1: Einträge 1-50, der Marsch mit 30 Spielen 51-80, der Extreme-Marsch 81-100). Der Extreme-Marsch kommt aus der Datei extremeTrail.csv (laut Prüfer liest sie nur Stronghold_Crusader_Extreme.exe); die Datensatz-Liste dafür in der Grund-exe enthält nur Kopien des Marsches mit 30 Spielen.",
-  "code": "SetupSkirmishMode @ 004c68d0 lines 19-25, 59-126; titles: 004dd7b0 lines 233-292 (group 245, index +1 / +0x33 / +0x51; by the checker); extremeTrail.csv (its last line names the columns); lord = AI number (LaunchSkirmishGame line 467: aiType = number + 1)"
+  "en": "Crusader Trails: each game of a trail is a fixed record - map, advantage, game type, players with their lords, positions, teams and castle plans. The game copies it into the skirmish lobby and starts. The titles are game texts of group 245 (trail 1: entries 1-50, the 30-game trail 51-80, the Extreme trail 81-100). The Extreme trail is read from the file extremeTrail.csv (only Stronghold_Crusader_Extreme.exe names the file; Stronghold Crusader.exe has no such string - searched 17.12.2026); the record list for it in the base exe holds only copies of the 30-game trail.",
+  "de": "Kreuzzugsmärsche: jedes Spiel eines Marsches ist ein fester Datensatz - Karte, Vorteil, Spieltyp, Spieler mit ihren Burgherren, Positionen, Teams und Burgpläne. Das Spiel kopiert ihn in die Gefecht-Lobby und startet. Die Titel sind Spieltexte der Gruppe 245 (Marsch 1: Einträge 1-50, der Marsch mit 30 Spielen 51-80, der Extreme-Marsch 81-100). Der Extreme-Marsch kommt aus der Datei extremeTrail.csv (nur Stronghold_Crusader_Extreme.exe nennt die Datei; Stronghold Crusader.exe enthält den Namen nicht - gesucht 17.12.2026); die Datensatz-Liste dafür in der Grund-exe enthält nur Kopien des Marsches mit 30 Spielen.",
+  "code": "SetupSkirmishMode @ 004c68d0 lines 19-25, 59-126; titles: 004dd7b0 lines 233-292 (group 245, index +1 / +0x33 / +0x51, MenuView_CrusadeMissionIntro_DoEveryFrame); extremeTrail.csv (its last line names the columns); lord = AI number (LaunchSkirmishGame line 467: aiType = number + 1)"
  },
  "missions": [
   {
@@ -330,6 +330,6 @@
  "missions_name": {
   "en": "Missions 16-20 are the 4th historical campaign, called 'Crusader States' in the game.",
   "de": "Die Missionen 16-20 sind die 4. historische Kampagne, im Spiel „Kreuzfahrerstaaten“.",
-  "code": "HistoricCampaignSelect @ 00425720 lines 86-87 (by the checker); name cr.tex 8/313"
+  "code": "HistoricCampaignSelect @ 00425720 lines 83-87 (missionNumber1to20 = 0x10); name cr.tex 8/313"
  }
 }

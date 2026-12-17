@@ -1100,6 +1100,15 @@ def audio(path, lang=""):
 _GERMAN = []
 
 
+def link_parts(html, sections):
+    """'#@@<part title>' (essentials_section.py) -> the anchor of that part; an unknown title stops the build."""
+    def to(m):
+        if m.group(1) not in sections:
+            raise SystemExit("link to an unknown part: %s" % m.group(1))
+        return "#" + sections[m.group(1)]
+    return re.sub(r"#@@([^'\"]+)", to, html)
+
+
 def german():
     """The one German layer of the page (tools/research/wiki_de.py, words in data/research/shc_wiki/de.json)."""
     if not _GERMAN:
@@ -1795,6 +1804,11 @@ def main(out, stamp):
         }
     )
 
+    # 0 the essentials in two minutes, first on the page (Daniel 17.12.2026 17:51 "Einstiegsseite (Empfohlen)"); its numbers are
+    # checked against the parts above at every build (tools/research/essentials_section.py)
+    from essentials_section import points as essentials_points
+    points.insert(0, essentials_points({"ui": ui}, [p["titel"] for p in points])[0])
+
     sheet = {
         "out": "~/Documents/DD-Berichte/SAI/SAI_2026-12-01_worker-knowledge-v5.html",
         "kennung": "SAI",
@@ -1922,7 +1936,7 @@ def render_page(sheet_json, out_html):
     )
     secs = "".join(
         "<section id='s%d'><h2>%s</h2><p class='src'>%s</p>%s</section>"
-        % (i, esc(p["titel"]), esc(p["hint"]), p["html"])
+        % (i, esc(p["titel"]), esc(p["hint"]), link_parts(p["html"], sections))
         for i, p in enumerate(d["punkte"])
     )
     # built from separate pieces: one %-format over strings joined with + only formats the last piece (bug 01.12.2026 20:5x:

@@ -35,9 +35,9 @@
    "code": "aiDecideOnNewBuildings @ 004f15c0 lines 35-53, 101-124"
   },
   {
-   "en": "When it loses a building to a blow whose damage counts for this (aiBuildDelayRelated - by the checker only close-combat units), it stops building altogether - resource buildings and castle plan - for about ResourceRebuildDelay - 2 days.",
-   "de": "Verliert er ein Gebäude durch einen Schlag, dessen Schaden dafür zählt (aiBuildDelayRelated - laut Prüfer nur Nahkämpfer), baut er gar nicht mehr - weder Rohstoff-Gebäude noch Burgplan - für etwa ResourceRebuildDelay - 2 Tage.",
-   "code": "processDamageToBuilding @ 00516b80 lines 200-204 (counter set to 1); aiDecideOnNewBuildings @ 004f15c0 lines 26-34 (+1 per day, building only from ResourceRebuildDelay on)"
+   "en": "When it loses a building to a blow whose damage counts for this (aiBuildDelayRelated: passed only by units hitting the building directly - every soldier, also archers, the lord, monks, slaves, tunnelers and the battering ram; never by missiles, fire or tunnel damage), it stops building altogether - resource buildings and castle plan - for about ResourceRebuildDelay - 2 days.",
+   "de": "Verliert er ein Gebäude durch einen Schlag, dessen Schaden dafür zählt (aiBuildDelayRelated: nur bei Einheiten, die direkt am Gebäude zuschlagen - jeder Soldat, auch Bogenschützen, der Burgherr, Mönche, Sklaven, Tunnelbauer und der Rammbock; nie bei Geschossen, Feuer oder Tunnelschaden), baut er gar nicht mehr - weder Rohstoff-Gebäude noch Burgplan - für etwa ResourceRebuildDelay - 2 Tage.",
+   "code": "processDamageToBuilding @ 00516b80 lines 200-204 (counter set to 1); aiBuildDelayRelated TRUE: UpdateSpearman @ 0055da50 line 678 and 17 other unit updates, UpdateBatteringRam @ 005459b0 line 356; FALSE: 00407190, updateBuildings, applyTunnelDamageAlongPathPlan @ 00534130; aiDecideOnNewBuildings @ 004f15c0 lines 26-34 (+1 per day, building only from ResourceRebuildDelay on)"
   },
   {
    "en": "Each turn one resource building is looked at, in a fixed round: woodcutter hut, farm, quarry (with ox tether), iron mine, pitch rig.",
@@ -50,9 +50,9 @@
    "code": "aiShouldBuildFarm @ 004cb220 lines 15-25; aiShouldBuildWoodcutter @ 004cb290 lines 20-41; aiShouldBuildQuarry @ 004cb330 lines 16-29; aiShouldBuildIronMine @ 004cb4d0 lines 16-29; aiShouldBuildPitchrig @ 004cb540 lines 16-32"
   },
   {
-   "en": "Woodcutter huts only where the map has wood: with more than 5 huts it needs 91 wood on the map, with more than 2 huts 31 (by the checker the map counts 3 per grown tree, so about 31 and 11 trees).",
-   "de": "Holzfällerhütten nur, wo die Karte Holz hat: bei mehr als 5 Hütten braucht er 91 Holz auf der Karte, bei mehr als 2 Hütten 31 (laut Prüfer zählt die Karte 3 je ausgewachsenem Baum, also rund 31 und 11 Bäume).",
-   "code": "aiShouldBuildWoodcutter @ 004cb290 lines 12-14, 32-37; tree count: 004f0e80 lines 164-167 (by the checker)"
+   "en": "Woodcutter huts only where the map has wood: with more than 5 huts it needs 91 wood on the map, with more than 2 huts 31 (the map counts 3 per grown tree, so about 31 and 11 trees).",
+   "de": "Holzfällerhütten nur, wo die Karte Holz hat: bei mehr als 5 Hütten braucht er 91 Holz auf der Karte, bei mehr als 2 Hütten 31 (die Karte zählt 3 je ausgewachsenem Baum, also rund 31 und 11 Bäume).",
+   "code": "aiShouldBuildWoodcutter @ 004cb290 lines 12-14, 32-37; tree count: recomputeHeatmaps @ 004f0e80 lines 155-167"
   },
   {
    "en": "Farm kinds come from Farm1 to Farm8 in turn; at the first empty slot it starts again with Farm1.",
@@ -60,9 +60,9 @@
    "code": "setNextFarmTypeToBuild @ 004cb1b0 lines 15-26"
   },
   {
-   "en": "Then its castle plan (AIV): every turn it goes through the steps from step 1 up to the current step goal and places the first one that can be built now; a step that cannot be built yet waits while a later one goes up. Before that it may tear down a hovel (destroyHouse); during a pause of the plan it builds only hovels (by the checker).",
-   "de": "Danach sein Burgplan (AIV): in jedem Durchgang geht er die Schritte von Schritt 1 bis zum aktuellen Schrittziel durch und setzt den ersten, der sich jetzt bauen lässt; ein Schritt, der noch nicht geht, wartet, während ein späterer entsteht. Vorher kann er eine Hütte abreißen (destroyHouse); in einer Pause des Plans baut er nur Hütten (laut Prüfer).",
-   "code": "aiDecideOnNewBuildings @ 004f15c0 lines 125-136; pause: 004ed410 line 34 (by the checker)"
+   "en": "Then its castle plan (AIV): every turn it goes through the steps from step 1 up to the current step goal and places the first one that can be built now; a step that cannot be built yet waits while a later one goes up. Before that it may tear down a hovel (destroyHouse); during a pause of the plan it builds only hovels.",
+   "de": "Danach sein Burgplan (AIV): in jedem Durchgang geht er die Schritte von Schritt 1 bis zum aktuellen Schrittziel durch und setzt den ersten, der sich jetzt bauen lässt; ein Schritt, der noch nicht geht, wartet, während ein späterer entsteht. Vorher kann er eine Hütte abreißen (destroyHouse); in einer Pause des Plans baut er nur Hütten.",
+   "code": "aiDecideOnNewBuildings @ 004f15c0 lines 101-136; pause: aiPlaceAIVBuilding @ 004ed410 lines 33-36"
   }
  ],
  "taxes": [
@@ -84,7 +84,7 @@
   {
    "en": "Good: taxes one level up each week while popularity has not fallen since last week (storedPopularityPercent), one down when it has (but not below 4, 5 or 6 - by the field previousAvailablePeasants under 10, under 15, more; its meaning not read) - never above TaxesMax; rations none under 11 food, else full.",
    "de": "Gut: Steuern jede Woche eine Stufe hoch, solange die Beliebtheit seit letzter Woche nicht gefallen ist (storedPopularityPercent), eine runter, wenn sie gefallen ist (aber nicht unter 4, 5 oder 6 - je nach dem Feld previousAvailablePeasants unter 10, unter 15, mehr; seine Bedeutung nicht nachgelesen) - nie über TaxesMax; Rationen: keine unter 11 Nahrung, sonst volle.",
-   "code": "aiUpdateTaxesAndRations @ 004caea0 lines 69-101; storedPopularityPercent: 0045b830 lines 24, 44-45 (by the checker)"
+   "code": "aiUpdateTaxesAndRations @ 004caea0 lines 69-101; storedPopularityPercent: updatePopularity @ 0045b830 lines 24, 44-45"
   },
   {
    "en": "Low or good with food at least DoubleRationsFoodThreshold (when it is set): double rations. Taxes stay within 0-11, rations within 0-4.",
@@ -163,9 +163,9 @@
    "code": "updateAIStrengthState @ 004d3320 lines 105-160"
   },
   {
-   "en": "Nervous: when its team is weak against the enemy it plays its nervous line and stays nervous as long as the team stays weak: it feels weak and only defends. From the second nervous month, under 501 gold, it tears down a fear-factor building and a workshop or religious building; over 2500 gold it gives a tenth of its gold to its teammates every second month while its team has under 21 (by the checker: per cent of the enemy's troop value).",
-   "de": "Nervös: ist sein Team schwach gegen den Feind, spielt er seinen Nervös-Satz und bleibt nervös, solange das Team schwach bleibt: er fühlt sich schwach und verteidigt nur. Ab dem zweiten nervösen Monat reißt er unter 501 Gold ein Angstfaktor-Gebäude und eine Werkstatt oder ein religiöses Gebäude ab; über 2500 Gold gibt er jeden zweiten Monat ein Zehntel seines Goldes an die Verbündeten, solange sein Team unter 21 liegt (laut Prüfer: Prozent des feindlichen Truppenwerts).",
-   "code": "updateAIStrengthState @ 004d3320 lines 164-216; shareGoldAmongTeamMembers @ 004d05d0 lines 21-97; teamIsWeakRelativeToEnemy @ 004d0190 lines 18-20 (by the checker)"
+   "en": "Nervous: when its team is weak against the enemy it plays its nervous line and stays nervous as long as the team stays weak: it feels weak and only defends. From the second nervous month, under 501 gold, it tears down a fear-factor building and a workshop or religious building; over 2500 gold it gives a tenth of its gold to its teammates every second month while its team has under 21 (per cent: the team's troop value x 100 / the enemy's troop value).",
+   "de": "Nervös: ist sein Team schwach gegen den Feind, spielt er seinen Nervös-Satz und bleibt nervös, solange das Team schwach bleibt: er fühlt sich schwach und verteidigt nur. Ab dem zweiten nervösen Monat reißt er unter 501 Gold ein Angstfaktor-Gebäude und eine Werkstatt oder ein religiöses Gebäude ab; über 2500 Gold gibt er jeden zweiten Monat ein Zehntel seines Goldes an die Verbündeten, solange sein Team unter 21 liegt (Prozent: Truppenwert des Teams x 100 / Truppenwert des Feindes).",
+   "code": "updateAIStrengthState @ 004d3320 lines 164-216; shareGoldAmongTeamMembers @ 004d05d0 lines 21-97; teamIsWeakRelativeToEnemy @ 004d0190 lines 13-20; 0x15: updateAIStrengthState line 195"
   },
   {
    "en": "Short of supplies (hasNotEnoughSupplies, condition not read): it puts 20 wood on its buying list, feels weak, defends and tears buildings down step by step.",

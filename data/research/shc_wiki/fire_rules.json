@@ -127,7 +127,7 @@
    {
     "en": "Parade grounds and the campground do not take the normal fire damage (they have no health of their own). Every 20th pass they lose 1; below 490 they are set back to 500 and the fire goes out by itself.",
     "de": "Paradeplätze und das Lagerfeuer nehmen den normalen Feuerschaden nicht (sie haben keine eigenen Lebenspunkte). Bei jedem 20. Durchlauf verlieren sie 1; unter 490 werden sie auf 500 zurückgesetzt, und das Feuer geht von selbst aus.",
-    "code": "updateBuildings @ 00422e20 lines 121, 141-150; health table at 0x5b9458 is 0 for types 53, 55-59 (read by the checker 11.12.2026)"
+    "code": "updateBuildings @ 00422e20 lines 121, 141-150; DAT_BuildingTypeHasHealth at 0x5b9458 = 0 for types 53, 55-59 (base exe, 17.12.2026; no range in daten_abgleich.txt); processDamageToBuilding @ 00516b80 lines 126-128"
    },
    {
     "en": "Once put out, a building cannot catch fire again for 2000 passes (cooldownTimer, counted down by 1 per building update). Parade grounds and the campground skip this check.",
