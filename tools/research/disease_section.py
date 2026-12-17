@@ -107,10 +107,8 @@ def points(h):
         ui("How long a cloud lives and how healers cure it", "Wie lange eine Wolke lebt und wie Heiler sie heilen"),
         items(r["cloud_rules"], ui),
         ui("%s (%s)" % (r["liga"]["en"], r["liga"]["code"]), "%s (%s)" % (r["liga"]["de"], code_de(r["liga"]["code"]))),
-        ui("Not read by me: the map edge, the 1/8 step, which fields carry the safe bits and that dying healers count - these "
-           "stand as 'by the checker'.",
-           "Nicht selbst gelesen: der Kartenrand, der 1/8-Schritt, welche Felder die sicheren Bits tragen und dass sterbende Heiler "
-           "mitzählen – diese stehen als „laut Prüfer“ da."),
+        ui("Every rule in this part was read in the code by me; nothing here stands only on the checker's word (17.12.2026).",
+           "Jede Regel in diesem Teil habe ich selbst im Code gelesen; nichts hier steht nur auf das Wort des Prüfers (17.12.2026)."),
         h["src"](RULES))
     return [{"titel": "10. Disease: clouds, healers, who is safe",
              "hint": "disease_rules.json (read 14.12.2026; tools/research/disease_section.py)",

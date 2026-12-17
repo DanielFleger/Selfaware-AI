@@ -617,6 +617,6 @@
   "max_horses": 4,
   "calls_per_horse": 551,
   "liga_changed": [],
-  "source": "UpdateStables @ 004174e0 (numberOfAnimals < 4, counter > 0x226); recruiting: euroRecruit @ 0052e960 R:55-61 asks recountStablesAndHorses @ 004598b0 (free = horses - taken), linkageBetweenHorseUnitAndStableUnk @ 00459930 counts the knight as taken; on the knight's death both counters go down (0057ab50, branch US_DISAPPEAR - read by the checker)"
+  "source": "UpdateStables @ 004174e0 (numberOfAnimals < 4, counter > 0x226); recruiting: euroRecruit @ 0052e960 R:55-61 asks recountStablesAndHorses @ 004598b0 (free = horses - taken), linkageBetweenHorseUnitAndStableUnk @ 00459930 counts the knight as taken; on the knight's death both counters go down (UpdateKnight @ 00562aa0 lines 484-490, branch US_DISAPPEAR -> removeTetheredUnitFromBuilding @ 00417450 lines 17-30 and the recount validateBuildingTetheredUnits @ 004173d0)"
  }
 }

@@ -63,10 +63,12 @@ _PITCH_ORDER = ("lights pitch ditches on the player's order: the group order to 
 _SRC_PITCH = ("giveTribeAnInstruction @ 00527c80 lines 1479-1512; lightPitchIfNecessary @ 0051c1a0 lines 18-40 (called from "
               "UpdateArabianArcher @ 00570400 line 399); giveLightPitchInstructionToUnitClosestToPitch @ 0051bf70, only via "
               "aiControlNonSkirmishUnitMovement @ 00520f70 lines 18-23")
-_PITCH_LIGA_EN = (" In the Team-Liga the fix ai_fix_crusader_archers_pitch is loaded (ucp3.log 30.11.2026), which by the checker "
-                  "lets AI Archers light pitch too (hook at 0x55bb79, not read by me).")
-_PITCH_LIGA_DE = (" In der Team-Liga ist der Fix ai_fix_crusader_archers_pitch geladen (ucp3.log 30.11.2026), der laut Prüfer auch "
-                  "KI-Bogenschützen anzünden lässt (Haken bei 0x55bb79, von mir nicht gelesen).")
+_PITCH_LIGA_EN = (" In the Team-Liga the fix ai_fix_crusader_archers_pitch is loaded (ucp3.log 30.11.2026), which "
+                  "lets AI Archers light pitch too: its hook at 0x55bb79 in UpdateCrusaderArcher calls lightPitchIfNecessary @ 0051c1a0, "
+                  "the check Arabian archers already make (ucp2-legacy-2.15.1.zip port/ai_fix_crusader_archers_pitch.lua; read 17.12.2026).")
+_PITCH_LIGA_DE = (" In der Team-Liga ist der Fix ai_fix_crusader_archers_pitch geladen (ucp3.log 30.11.2026), der auch "
+                  "KI-Bogenschützen anzünden lässt: sein Haken bei 0x55bb79 in UpdateCrusaderArcher ruft lightPitchIfNecessary @ 0051c1a0, "
+                  "die Prüfung, die arabische Bogenschützen schon machen (ucp2-legacy-2.15.1.zip port/ai_fix_crusader_archers_pitch.lua; gelesen 17.12.2026).")
 # special abilities per unit type (units stage D, read 06.12.2026; Daniel 06.12.2026 18:46 "Ja, weiter"): (en, de, source)
 SPECIALS = {
     22: [_DIG + (_SRC_DIG % "UpdateCrusaderArcher @ 0055a800 lines 830, 901",),
@@ -120,8 +122,8 @@ SPECIALS = {
           "Editor-Test gegen einen stehenden Meuchelmörder (17.10.2026, Installation nicht notiert): findet ihn bis 10 Felder weit; "
           "er starb nach im Schnitt etwa 37 Lebenspunkten je Takt (12.500 Lebenspunkte in 337 Takten, ein Lauf je Abstand). Wie "
           "Feuer sich ausbreitet, gehört zum Schaden, der nicht von Einheiten kommt (nächste Stufe)",
-          "Wissensregister L81 (editor measurement, docs/research/Wissensregister.md line 258); 337 ticks by the checker from "
-          "daten/editor_messung_20261017_233353.jsonl")],
+          "Wissensregister L81 (editor measurement, docs/research/Wissensregister.md line 258); 337-339 ticks from the first loss to death, recomputed 17.12.2026 "
+          "from data/research/editor_messung_20261017_233353.jsonl")],
 }
 
 
@@ -375,13 +377,13 @@ def points(liga_path, h):
                "gemessen: jede 8. Bewegung, Wissensregister S120)."),
             ui("Uphill: the unit's climb height follows the ground in steps, each step up adds to the speed level (table). The run-up "
                "value counts down by one per step (updateUnits lines 556-562); while it is not 0 a knight does not run (UpdateKnight "
-               "@ 00562aa0 lines 166-177; by the checker also spearmen, not read by me). Downhill adds nothing, but going down 1-3 "
+               "@ 00562aa0 lines 166-177; the same check stands in the move step of spearmen, macemen, monks, laddermen, archers, Arabian archers and slingers, and tunnelers and woodcutters test it too - movementRunUpTime searched in all functions 17.12.2026). Downhill adds nothing, but going down 1-3 "
                "keeps the previous value and water or mud surcharges are added on top of it (lines 107, 156-191). Tiles with "
                "LogicLayer bit 0x800000 skip the height rule and the group speed (lines 54, 152-154; meaning of the bit not read).",
                "Bergauf: die Steighöhe der Einheit folgt dem Boden in Stufen, jede Stufe nach oben erhöht die Tempostufe "
                "(Tabelle). Der Anlauf-Wert zählt je Schritt um eins herunter (updateUnits Zeilen 556-562); solange er nicht 0 ist, "
-               "rennt ein Ritter nicht (UpdateKnight @ 00562aa0 Zeilen 166-177; laut Prüfer auch Lanzenträger, von mir nicht "
-               "gelesen). Bergab kommt nichts dazu, aber 1-3 abwärts behält den vorigen Wert, und Aufschläge für Wasser oder "
+               "rennt ein Ritter nicht (UpdateKnight @ 00562aa0 Zeilen 166-177; dieselbe Prüfung steht im Laufschritt von Lanzenträgern, Streitkolbenkämpfern, Mönchen, Leiterträgern, Bogenschützen, arabischen Bogenschützen und Schleuderschützen, auch Tunnelbauer und Holzfäller fragen sie ab - movementRunUpTime in allen Funktionen gesucht 17.12.2026). "
+               "Bergab kommt nichts dazu, aber 1-3 abwärts behält den vorigen Wert, und Aufschläge für Wasser oder "
                "Schlamm kommen obendrauf (Zeilen 107, 156-191). Felder mit LogicLayer-Bit 0x800000 überspringen die Höhenregel "
                "und das Gruppentempo (Zeilen 54, 152-154; Bedeutung des Bits nicht gelesen)."),
             ui("Water (LogicLayer 0x20000000, unless the MacroLayer says 1 there, or a dug moat 0x40000000): +3, then +4, from the "
@@ -446,22 +448,24 @@ def points(liga_path, h):
                "00532460 Zeilen 21-91; UpdateFirethrowEntity @ 00405b70 Zeile 18; UpdateFireEntity @ 00405680 Zeilen 215-221, "
                "jeden Takt über updateEntities aus processGameTick Zeile 136)."),
             ui("Fire tries each of the 4 neighbour directions once, one level weaker each time (levels 5 to 1), when the height "
-               "difference to the neighbour tile is at most 24; the new fire lands at a random offset around that point, by the "
-               "checker 0 to 2 tiles away, also diagonal (offset table at 0x5b6e70). Gatehouses, towers and tiles with LogicLayer "
-               "bits 0x10300131 never burn; trees do. Buildings: by the checker only flammable buildings of another owner catch "
+               "difference to the neighbour tile is at most 24; the new fire lands at a random offset around that point, "
+               "0 to 2 tiles away, also diagonal (offset table DAT_XYOffsetsInAllDirections at 0x5b6e70: 64 offsets up to 8 fine units = 1 tile, read from the exe 17.12.2026). Gatehouses, towers and tiles with LogicLayer "
+               "bits 0x10300131 never burn; trees do. Buildings: only flammable buildings of another owner catch "
                "fire - own fire lights own buildings only on camp ground and parade grounds (the campfire, type 51, never burns: fire_rules.json, part 5) - and a burning building with "
                "fireDuration above 399 throws embers up to about 3 tiles that start new fires and light pitch ditches "
-               "(UpdateFireEntity lines 102-209; IgniteFireAtMiniTile @ 004052e0 lines 19-63; checker: 0041c810 lines 34-61, "
-               "00410800, not read by me).",
+               "(UpdateFireEntity lines 102-209; IgniteFireAtMiniTile @ 004052e0 lines 19-63; lightUpBuilding @ 0041c810 lines 33-50; "
+               "embers: spawnRandomFireEffectOnBuilding @ 00410800 lines 15-42 throw kind 0x20, which lands up to 24 fine units away "
+               "(spawnProjectileEntity @ 00404ae0 lines 123-125) and lights fire and pitch ditches there (processEntityHitBuildingOrUnit lines 242-266)).",
                "Feuer versucht jede der 4 Nachbarrichtungen einmal, jedes Mal eine Stufe schwächer (Stufen 5 bis 1), wenn der "
                "Höhenunterschied zum Nachbarfeld höchstens 24 ist; das neue Feuer landet mit einem Zufallsversatz um diesen Punkt, "
-               "laut Prüfer 0 bis 2 Felder weit, auch schräg (Versatztabelle bei 0x5b6e70). Torhäuser, Türme und Felder mit "
-               "LogicLayer-Bits 0x10300131 brennen nie, Bäume schon. Gebäude: laut Prüfer fangen nur brennbare Gebäude eines anderen "
+               "0 bis 2 Felder weit, auch schräg (Versatztabelle DAT_XYOffsetsInAllDirections bei 0x5b6e70: 64 Versätze bis 8 Feinmaß = 1 Feld, aus der exe gelesen 17.12.2026). Torhäuser, Türme und Felder mit "
+               "LogicLayer-Bits 0x10300131 brennen nie, Bäume schon. Gebäude: nur brennbare Gebäude eines anderen "
                "Besitzers Feuer - eigenes Feuer zündet eigene Gebäude nur bei Lagerfeuer und Paradeplätzen (BT_CAMPFIRE, Typ 51, "
                "brennt nie: fire_rules.json, Teil 5) -, und ein brennendes "
                "Gebäude mit fireDuration über 399 wirft Glut bis etwa 3 Felder weit, die neue Feuer und Pechgräben "
-               "entzündet (UpdateFireEntity Zeilen 102-209; IgniteFireAtMiniTile @ 004052e0 Zeilen 19-63; Prüfer: 0041c810 Zeilen "
-               "34-61, 00410800, von mir nicht gelesen)."),
+               "entzündet (UpdateFireEntity Zeilen 102-209; IgniteFireAtMiniTile @ 004052e0 Zeilen 19-63; lightUpBuilding @ 0041c810 Zeilen 33-50; "
+               "Glut: spawnRandomFireEffectOnBuilding @ 00410800 Zeilen 15-42 wirft Art 0x20, die bis 24 Feinmaß weit landet "
+               "(spawnProjectileEntity @ 00404ae0 Zeilen 123-125) und dort Feuer und Pechgräben entzündet (processEntityHitBuildingOrUnit Zeilen 242-266))."),
             ui("Pitch Ditch: lit by a fire or embers on it, or by arrows of the kinds 0x5d / 0x5e - those shoot Archers and Arabian "
                "bows near a brazier that have the order to light pitch. 20 ticks after it is lit it lights its ready neighbours "
                "(height difference at most 24). Its fire is set once with level 3 and burns on its own clock; the ditch itself is "
@@ -506,14 +510,16 @@ def points(liga_path, h):
                "there, and it only catches if it is a flammable building of another owner (towers never). An Oil Smelter destroyed "
                "while it holds pitch burns: level 3 under 5 pitch, otherwise level 5 (processEntityHitBuildingOrUnit lines 337-353; "
                "processDamageToBuilding @ 00516b80 lines 243-264). In this function the Team-Liga changes other building damage "
-               "values - by the checker trebuchet 60 -> 120, catapult 20 -> 40 and a base value 10 -> 15; the fire ballista's 10 "
-               "stays (code_abgleich of 03.11.2026).",
+               "values - trebuchet 60 -> 120, catapult 20 -> 40 and the catapult's splash damage 10 -> 15 (code_abgleich.json 00407cd4, "
+               "00407ce4, 00407a95: the default for direct and splash damage of siege missiles, kept only by the catapult's splash); "
+               "the fire ballista pushes a fixed 10 (0040805b, call at 00408065) that stays.",
                "Feuerballiste gegen ein Gebäude: 10 Schaden je Treffer; hat das Gebäude danach weniger als 50 Lebenspunkte, wird "
                "dort Feuer gelegt, und es fängt nur, wenn es ein brennbares Gebäude eines anderen Besitzers ist (Türme nie). Ein "
                "zerstörter Pechkessel mit Pech brennt: Stufe 3 unter 5 Pech, sonst Stufe 5 (processEntityHitBuildingOrUnit Zeilen "
                "337-353; processDamageToBuilding @ 00516b80 Zeilen 243-264). In dieser Funktion ändert die Team-Liga andere "
-               "Gebäude-Schadenswerte - laut Prüfer Tribok 60 -> 120, Katapult 20 -> 40 und einen Grundwert 10 -> 15; die 10 der "
-               "Feuerballiste bleiben (code_abgleich vom 03.11.2026)."),
+               "Gebäude-Schadenswerte - Tribok 60 -> 120, Katapult 20 -> 40 und den Umgebungsschaden des Katapults 10 -> 15 (code_abgleich.json "
+               "00407cd4, 00407ce4, 00407a95: die Vorgabe für direkten und Umgebungsschaden der Belagerungsgeschosse, die nur der "
+               "Umgebungsschaden des Katapults behält); die Feuerballiste schiebt fest 10 (0040805b, Aufruf bei 00408065), das bleibt."),
             ui("Slaves set flammable buildings on fire instead of hitting them - on every second blow, and not while the building "
                "burns or is in its cooldown; other buildings take 8 per blow (Team-Liga 1) "
                "(UpdateSlave @ 00571c00 lines 547-590, re-read 11.12.2026; Liga: liga_ai.json units.Arabian slave.buildingDamage).",
@@ -547,8 +553,8 @@ def points(liga_path, h):
         % (
             ui("Damage from dogs, animals and collapsing buildings; the lord's household",
                "Schaden durch Hunde, Tiere und einstürzende Gebäude; Burgherr, Burgfräulein und Barde"),
-            ui("Caged War Dogs: the 4 dogs wait in the cage; each counts now and then (by the checker: first after 33, 41, 49 or 57 "
-               "calls, then every 33) the units within 16 path steps (not straight line) that belong to another team than the "
+            ui("Caged War Dogs: the 4 dogs wait in the cage; each counts now and then (first after 33, 41, 49 or 57 "
+               "calls, then every 33; UpdateCageDog @ 0056f9b0 lines 63-73, the dog's value 0-3 from setupBuildingData @ 00420d20 lines 340-387) the units within 16 path steps (not straight line) that belong to another team than the "
                "cage's owner - any kind, workers too, not the dogs themselves (they have owner 0). A troop value of 25 or more "
                "(Team-Liga %s - and the Liga also raises troop values, a pikeman counts 20, so one pikeman is enough) or more than 5 "
                "units: they run out on their own, for every owner, human or AI. They go for the closest enemy within 15 tiles of "
@@ -556,8 +562,8 @@ def points(liga_path, h):
                "cage (UpdateCageDog @ 0056f9b0 lines 45-111; checker: computeTotalUnitsWithinDistance @ 0049c690, "
                "findClosestEnemyByAreaAndRange @ 00537c10 lines 28-38; Liga: castle.dog_trigger_threshold, units.powerLevel)."
                % (liga_dog or "-"),
-               "Hundezwinger: die 4 Hunde warten im Zwinger; jeder zählt ab und zu (laut Prüfer zuerst nach 33, 41, 49 oder 57 "
-               "Aufrufen, dann alle 33) die Einheiten in 16 Wegschritten (nicht Luftlinie), die einem anderen Team gehören als der "
+               "Hundezwinger: die 4 Hunde warten im Zwinger; jeder zählt ab und zu (zuerst nach 33, 41, 49 oder 57 "
+               "Aufrufen, dann alle 33; UpdateCageDog @ 0056f9b0 Zeilen 63-73, der Wert 0-3 je Hund aus setupBuildingData @ 00420d20 Zeilen 340-387) die Einheiten in 16 Wegschritten (nicht Luftlinie), die einem anderen Team gehören als der "
                "Besitzer des Zwingers - jede Art, auch Arbeiter, nicht die Hunde selbst (sie haben Besitzer 0). Truppenwert 25 oder "
                "mehr (Team-Liga %s - und die Liga erhöht auch die Truppenwerte, ein Pikenier zählt 20, einer genügt also) oder mehr "
                "als 5 Einheiten: sie laufen von selbst los, bei jedem Besitzer, Mensch oder KI. Sie nehmen den nächsten Feind in 15 "
@@ -574,14 +580,14 @@ def points(liga_path, h):
             ui("Collapsing towers and gatehouses hurt everyone on them: when one is destroyed, every unit on its tiles loses half "
                "of its full health (Look out Tower: a quarter), the lord too; whoever drops to 0 dies. Units on a wall that loses "
                "height: not read. Burning Person and burning animals do no damage and light nothing (processDamageToUnitsOnBuilding "
-               "@ 004106d0 lines 30-40, called from processDamageToBuilding @ 00516b80 lines 298, 332, 342-376 and, by the checker, "
-               "processEntityDamageToBuildingCollateral @ 00517790; UpdateBurningMan @ 0053bc20, UpdateBurningAnimal1 / 2).",
+               "@ 004106d0 lines 30-40, called from processDamageToBuilding @ 00516b80 lines 298, 332, 342-376 and from "
+               "processEntityDamageToBuildingCollateral @ 00517790 lines 205, 263, 274; UpdateBurningMan @ 0053bc20, UpdateBurningAnimal1 / 2).",
                "Einstürzende Türme und Torhäuser verletzen alle darauf: wird eines zerstört, verliert jede Einheit auf seinen Feldern "
                "die Hälfte ihrer vollen Lebenspunkte (Wachturm: ein Viertel), auch der Burgherr; wer auf 0 fällt, stirbt. "
                "Einheiten auf einer Mauer, die an Höhe verliert: nicht gelesen. Brennende Person und brennende Tiere machen keinen "
                "Schaden und zünden nichts an (processDamageToUnitsOnBuilding @ 004106d0 Zeilen 30-40, gerufen aus "
-               "processDamageToBuilding @ 00516b80 Zeilen 298, 332, 342-376 und laut Prüfer aus "
-               "processEntityDamageToBuildingCollateral @ 00517790; UpdateBurningMan @ 0053bc20, UpdateBurningAnimal1 / 2)."),
+               "processDamageToBuilding @ 00516b80 Zeilen 298, 332, 342-376 und aus "
+               "processEntityDamageToBuildingCollateral @ 00517790 Zeilen 205, 263, 274; UpdateBurningMan @ 0053bc20, UpdateBurningAnimal1 / 2)."),
             ui("Who fights at all is a switch per kind (DAT_UNIT_CAN_MELEE): without it a unit never starts a melee fight and never "
                "hits back. The Lord has it. The Lady does not; she walks to chapel, church, cathedral and garden, in 4 of 8 throws "
                "to another unit instead. The Jester has it in the base game and hits enemies next to him; in the Team-Liga not "
@@ -597,33 +603,33 @@ def points(liga_path, h):
             ui("Wild animals: only the Wolf has the switch, so it bites any unit next to it. It also hunts: a hunger counter of "
                "the whole pack decides - from 10 to under 3,000 deer, rabbits and cows within 25 tiles, from 3,000 other units "
                "within 50 tiles, when a map event or countdown sets the pack's flag within 200; after a bite the counter starts at 0 "
-               "and the wolf waits 1,000 calls (by the checker the counter rises twice per round and jumps from above 7,999 to "
-               "4,000). The player hears a warning (General_Warning17.wav) " + _WOLF_EN + " - by the checker only when the wolf is "
-               "in a melee fight with a fighting unit of his, not when it eats a peasant. Bear, deer, rabbit, cow, crow and seagull "
-               "have no switch (UpdateLion @ 0056b0e0 lines 170-192, 347-388; findClosestAnimalStoreResult lines 31-58; checker: "
+               "and the wolf waits 1,000 calls (the counter rises by 1 per pack update and by 1 per idle wolf, and jumps from above 7,999 to "
+               "4,000: updateLionWolfTribeBehavior @ 0052b110 lines 16-22, UpdateLion lines 355-356). The player hears a warning (General_Warning17.wav) " + _WOLF_EN + " - only when the wolf has just struck "
+               "a unit of his (UpdateLion lines 170-191: the attacked unit belongs to the player; whether eating a peasant counts: not read). Bear, deer, rabbit, cow, crow and seagull "
+               "have no switch (UpdateLion @ 0056b0e0 lines 170-192, 347-388; findClosestAnimalStoreResult lines 31-58; "
                "updateLionWolfTribeBehavior @ 0052b110).",
                "Wilde Tiere: nur der Wolf hat den Schalter, er beißt also jede Einheit neben sich. Außerdem jagt er: ein Hungerzähler "
                "des ganzen Rudels entscheidet - von 10 bis unter 3.000 Hirsche, Hasen und Kühe in 25 Feldern, ab 3.000 andere "
                "Einheiten in 50 Feldern, wenn ein Kartenereignis oder ein Countdown den Merker des Rudels setzt, in 200; nach einem "
-               "Biss beginnt der Zähler bei 0, und der Wolf wartet 1.000 Aufrufe (laut Prüfer steigt der Zähler zweimal je Runde und "
-               "springt über 7.999 auf 4.000). Der Spieler hört eine Warnung (General_Warning17.wav) " + _WOLF_DE + " - laut Prüfer "
-               "nur, wenn der Wolf mit einer kämpfenden Einheit von ihm im Nahkampf ist, nicht wenn er einen Bauern frisst. Bär, "
+               "Biss beginnt der Zähler bei 0, und der Wolf wartet 1.000 Aufrufe (der Zähler steigt um 1 je Rudel-Durchlauf und um 1 je untätigem Wolf und "
+               "springt über 7.999 auf 4.000: updateLionWolfTribeBehavior @ 0052b110 Zeilen 16-22, UpdateLion Zeilen 355-356). Der Spieler hört eine Warnung (General_Warning17.wav) " + _WOLF_DE + " - nur, "
+               "wenn der Wolf gerade eine Einheit von ihm geschlagen hat (UpdateLion Zeilen 170-191: die angegriffene Einheit gehört dem Spieler; ob das Fressen eines Bauern zählt: nicht gelesen). Bär, "
                "Hirsch, Hase, Kuh, Krähe und Möwe haben keinen Schalter (UpdateLion @ 0056b0e0 Zeilen 170-192, 347-388; "
-               "findClosestAnimalStoreResult Zeilen 31-58; Prüfer: updateLionWolfTribeBehavior @ 0052b110)."),
+               "findClosestAnimalStoreResult Zeilen 31-58; updateLionWolfTribeBehavior @ 0052b110)."),
             ui("Workers who fight back: only %d kinds have the switch (table). All others never hit back: %s; traders and their "
-               "horse are left out of melee entirely (by the checker shouldUnitsEngageInMelee @ 00531000 lines 15-18)."
+               "horse are left out of melee entirely (shouldUnitsEngageInMelee @ 00531000 lines 15-18; ghosts too)."
                % (len(fighters), ", ".join(quiet_en)),
                "Arbeiter, die sich wehren: nur %d Arten haben den Schalter (Tabelle). Alle anderen schlagen nie zurück: %s; Händler "
-               "und ihr Pferd sind ganz vom Nahkampf ausgenommen (laut Prüfer shouldUnitsEngageInMelee @ 00531000 Zeilen 15-18)."
+               "und ihr Pferd sind ganz vom Nahkampf ausgenommen (shouldUnitsEngageInMelee @ 00531000 Zeilen 15-18; Geister ebenso)."
                % (len(fighters), ", ".join(quiet))),
             ui("Workers who fight back", "Arbeiter, die sich wehren"),
             ui("Health and the melee table value against all targets (lowest - highest; per target in units.json melee_damage_to). "
-               "What is taken off per melee pass is, by the checker, table value x (fear factor + 20) x 5 / 100 "
-               "(processUnitAttackOtherUnit @ 00531220 lines 29-33), the lord excepted; the Team-Liga changes some of these values "
+               "What is taken off per melee pass is table value x (fear factor + 20) x 5 / 100 "
+               "(processUnitAttackOtherUnit @ 00531220 lines 29-33, ComputeDamageFearFactorBonus @ 005311f0), the lord excepted; the Team-Liga changes some of these values "
                "(damage values not shown here).",
                "Lebenspunkte und der Tabellenwert im Nahkampf gegen alle Ziele (kleinster - größter; je Ziel in units.json "
-               "melee_damage_to). Abgezogen wird je Nahkampf-Durchlauf laut Prüfer Tabellenwert x (Angstfaktor + 20) x 5 / 100 "
-               "(processUnitAttackOtherUnit @ 00531220 Zeilen 29-33), außer beim Burgherrn; die Team-Liga ändert einige dieser "
+               "melee_damage_to). Abgezogen wird je Nahkampf-Durchlauf Tabellenwert x (Angstfaktor + 20) x 5 / 100 "
+               "(processUnitAttackOtherUnit @ 00531220 Zeilen 29-33, ComputeDamageFearFactorBonus @ 005311f0), außer beim Burgherrn; die Team-Liga ändert einige dieser "
                "Werte (Schadenswerte hier nicht gezeigt)."),
             rtable(["worker", "health", "melee table value"], w_rows),
             src("units.json (DAT_BASE_HP, DAT_UNIT_CAN_MELEE, melee table from the exe); Liga health: liga_ai.json units"))})
@@ -689,7 +695,7 @@ def points(liga_path, h):
             if t in SIEGE:
                 rows.append([ui("missiles on a siege engine", "Geschosse auf ein Belagerungsgerät"), ui(
                     "the missile values above are halved for this type", "die Geschosswerte oben werden für diesen Typ halbiert")
-                    + src("processEntityDamageToUnit @ 00531920 (bVar8), read by the checker; for all units the fear factor, shots "
+                    + src("processEntityDamageToUnit @ 00531920 lines 129-155 (bVar8), halved at lines 311-312; for all units the fear factor, shots "
                           "upwards and some states change the value as well")])
             for lkey, l_en, l_de in LIGA_ONLY:
                 if lkey == "powerLevel" and u["liga_name"] in power_base:

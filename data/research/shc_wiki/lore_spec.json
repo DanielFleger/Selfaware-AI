@@ -10,7 +10,7 @@
    "names": {
     "first_names": {
      "group": 84,
-     "source": "RenderStatusMenu_Chimp 0x00447A50: TEXT_PEASANT_NAMES[unit.firstNameIndex]; assignNameToUnit 0x0052EED0: men (also unit type 3) get rng % 50 + 1 = entries 1-50 (read in the exe bytes by the checker 01.12.2026)",
+     "source": "RenderStatusMenu_Chimp 0x00447A50: TEXT_PEASANT_NAMES[unit.firstNameIndex]; assignNameToUnit 0x0052EED0: men (also unit type 3) get rng % 50 + 1 = entries 1-50 (assignNameToUnit @ 0052eed0 lines 45-55: tanners, the lady, mothers, brewers and children with sprite 0x81 get rng % 20 + 52; cows, chickens, hunting dogs and oxen get their own numbers first (lines 13-43); every other unit rng % 50 + 1 - read 17.12.2026)",
      "range": [
       1,
       50

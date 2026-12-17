@@ -151,3 +151,26 @@
   walks (3 apples), seasoning gap lies in B's stages 4/5, stacking measurement only beside hovel/granary, menu name "Sturmfrei"
   (cr.tex 11/34). Checker-only claims marked "laut Pruefer". Server started on Daniel's "du darfst ihn auch ohne mein ja starten go
   ahead"; parts 10-12 seen in German in the own browser tab.
+- 17.12.2026 20:31 open points (Daniel 17:49 "Ich habe gesagt alles", 17:51 "Einstiegsseite (Empfohlen)", 18:02 "Erst kleiner PR, dann
+  Rest (Empfohlen)"; 18:18 the Seasoning-measurement question was rejected - that way stays open with Daniel). (1) Every
+  "by the checker" / "laut Pruefer" re-read in the code: 46 in the data files, 13 in the builders. Wrong or incomplete and fixed:
+  Liga apples unchanged (no baseDelivery for Fruit, UpdateAppleFarmer not in code_abgleich); lord statue after 5 TICKS (end check
+  runs every tick, processGameTick line 132), not 5 weeks; start popularity reset to 80 by the game-type button (00429a40 134-139
+  -> 00429710 line 36); deposit bits also cleared by setLand, placeRock, walls (searched all LogicLayer writes); signpost distances
+  30 / 0 / 15 / 37 / 7 (00500bb0); stables/knight address was the horse archer's (UpdateKnight 484-490); run-up rule in 7 troop
+  kinds + tunneler, woodcutter; wolf warning only "struck a unit of his"; my own 00407a95 label (base value, not fire ballista).
+  (2) Part 0 "The essentials in two minutes": essentials.json (20 facts) + essentials_section.py - the build stops when a number
+  is no longer in its source (negative run: 401 instead of 400 -> stop); '#@@title' links resolved in worker_knowledge_sheet.py
+  link_parts. Build green, German complete, links checked in the browser (20 of 20 land on their part). (3) UCP-Wiki: read-only
+  clone beside the repo (Tools/UCP-Wiki), branch docs/fire-mechanics, one page Game-Mechanics/Fire.md made by
+  tools/research/ucp_wiki_export.py + link in Game-Mechanics.md, committed locally (noreply author). Fork, push and PR wait for
+  Daniel's yes to exactly that push.
+- 17.12.2026 21:xx checker (DD-Berichte/SAI/pruefer_2026-12-17_pruefer_stellen.md): 2 red, 7 yellow, 7 grey - both reds re-read and
+  true: Liga apples follow the Liga's fear-factor productivity (ComputeGoodsProduced @ 00530d70 via UpdateAppleFarmer line 189), my
+  "unchanged" was wrong; the soldier mark has 29 writers (7 write the game time, not 0) - archers etc. do not vanish either.
+  Yellows: code fields back to pure references, prose moved into en/de (no English left in German brackets, 20 patterns = 0);
+  00407a95 = catapult splash; lore name rule with cow/chicken/dog/ox; deposit bits per function with lines; essentials facts 5/11/
+  16/19 narrowed; essentials check now also tests the shown sentences (every digit number must be checked; negative: "50 ticks"
+  stops). Grey: range 7 lines 162/180, fire ballista PUSH at 0040805b, tree names marked as button order, AI delay callers, part 0
+  renamed "Start: ..." (two parts began with "0."). Open, told Daniel: about 8 older dated checker notes ("Pruefer 06.12./01.12.",
+  36 of them the movementSpeed writer search in worker sections) were not re-read today.

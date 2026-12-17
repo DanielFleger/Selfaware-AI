@@ -147,8 +147,9 @@ def main(funcs, liga_path):
                "liga_changed": sorted(a for a in ("004174e0", "00459930", "004598b0", "0052e960") if a in changed),
                "source": "UpdateStables @ 004174e0 (numberOfAnimals < %s, counter > %s); recruiting: euroRecruit @ 0052e960 R:55-61 asks "
                          "recountStablesAndHorses @ 004598b0 (free = horses - taken), linkageBetweenHorseUnitAndStableUnk @ 00459930 "
-                         "counts the knight as taken; on the knight's death both counters go down (0057ab50, branch US_DISAPPEAR - "
-                         "read by the checker)" % (m.group(1), m.group(2))}
+                         "counts the knight as taken; on the knight's death both counters go down (UpdateKnight @ 00562aa0 lines "
+                         "484-490, branch US_DISAPPEAR -> removeTetheredUnitFromBuilding @ 00417450 lines 17-30 and the recount "
+                         "validateBuildingTetheredUnits @ 004173d0)" % (m.group(1), m.group(2))}
     out = {"_about": __doc__.split("\n\n")[0], "editor_button_to_type": btn_type, "how": how, "pages": pages, "stables": stables}
     p = os.path.join(D, "recruit_tables.json")
     io.open(p + ".tmp", "w", encoding="utf-8").write(json.dumps(out, ensure_ascii=False, indent=1))
