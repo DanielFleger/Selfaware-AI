@@ -34,9 +34,9 @@
    "code": "processDamageToBuilding @ 00516b80 lines 69-105 (castle_parts.json)"
   },
   {
-   "en": "Keeps and the manor house have no health - damage does not destroy them. The drawbridge has none either: it falls with its gatehouse, and the first close-combat blow or ram blow on the gatehouse tears it down. The Team-Liga's health 100 for it does not act, because its 'has health' switch stays 0 (by the checker).",
-   "de": "Bergfriede und das Herrenhaus haben keine Lebenspunkte - Schaden zerstört sie nicht. Die Zugbrücke hat auch keine: sie fällt mit ihrem Torhaus, und der erste Nahkampf- oder Sturmbock-Schlag auf das Torhaus reißt sie ab. Die Lebenspunkte 100 der Team-Liga wirken nicht, weil ihr Schalter „hat Lebenspunkte“ 0 bleibt (laut Prüfer).",
-   "code": "DAT_BuildingTypeHasHealth 0x5B9458 [49] = 0; processDamageToBuilding @ 00516b80 lines 126, 138-161, 272-295 (by the checker); Liga: daten_abgleich line 14 (only the health table)"
+   "en": "Keeps and the manor house have no health - damage does not destroy them. The drawbridge has none either: it falls with its gatehouse, and the first close-combat blow or ram blow on the gatehouse tears it down. The Team-Liga's health 100 for it does not act, because its 'has health' switch stays 0.",
+   "de": "Bergfriede und das Herrenhaus haben keine Lebenspunkte - Schaden zerstört sie nicht. Die Zugbrücke hat auch keine: sie fällt mit ihrem Torhaus, und der erste Nahkampf- oder Sturmbock-Schlag auf das Torhaus reißt sie ab. Die Lebenspunkte 100 der Team-Liga wirken nicht, weil ihr Schalter „hat Lebenspunkte“ 0 bleibt.",
+   "code": "DAT_BuildingTypeHasHealth 0x5B9458 [49] = 0; processDamageToBuilding @ 00516b80 lines 126, 138-161 (only for blows that pass TRUE, as close combat does - not tunnels), 272-295; Liga: daten_abgleich line 14 (only the health table)"
   },
   {
    "en": "A destroyed tower or gatehouse: units standing on it lose half of their full health (lookout tower: a quarter) - see part 3, units on buildings. Destroyed towers become ruins.",
@@ -103,7 +103,7 @@
   {
    "en": "Stones of trebuchet, catapult and mangonel do their damage to the building or wall hit, plus the 'around' damage on each of the 9 fields of the 3 x 3 square around the hit (the hit field included), each field deducting from the building or wall on it - a big building can lose up to 60 + 9 x 30 = 330 to one trebuchet stone (catapult 110). Walls get the neighbour rule and the first-hit 20 on top.",
    "de": "Steine von Tribok, Katapult und Mange machen ihren Schaden am getroffenen Gebäude oder an der Mauer und dazu den Schaden ringsum auf jedem der 9 Felder des 3 x 3-Quadrats um den Treffer (das Trefferfeld eingeschlossen), jedes Feld zieht vom Gebäude oder der Mauer darauf ab - ein großes Gebäude kann so durch einen Tribok-Stein bis zu 60 + 9 x 30 = 330 verlieren (Katapult 110). Bei Mauern kommen die Nachbar-Regel und die 20 beim ersten Treffer dazu.",
-   "code": "processEntityHitBuildingOrUnit @ 00407190 lines 478-528; processEntityDamageToBuildingCollateral @ 00517790 lines 39-101 (3 x 3: brush table 0xb48f60, by the checker)"
+   "code": "processEntityHitBuildingOrUnit @ 00407190 lines 478-528; processEntityDamageToBuildingCollateral @ 00517790 lines 39-101 (3 x 3: getTileForBrush brush 0, tiles 0-8)"
   },
   {
    "en": "A direct hit on a building or wall of the own team does 0; the damage around also hits the own team's and allies' walls and buildings (trebuchet, catapult; the mangonel spares them, but has 0 around anyway).",
@@ -121,9 +121,9 @@
    "code": "UpdateBatteringRam @ 005459b0 line 356 (PUSH 0x32 at 0054624c)"
   },
   {
-   "en": "Tunnels (by the checker): at the end of its tunnel a tunneler does 10 to the target and 10 around for 5 rounds; a building on the end field is destroyed outright; every field of the tunnel takes 5.",
-   "de": "Tunnel (laut Prüfer): am Ende seines Tunnels macht ein Tunnelbauer 5 Runden lang je 10 am Ziel und 10 ringsum; ein Gebäude auf dem Endfeld wird ganz zerstört; jedes Feld des Tunnels nimmt 5.",
-   "code": "UpdateTunneler lines 298-309, 322; applyTunnelDamageAlongPathPlan @ 00534130 (by the checker)"
+   "en": "Tunnels: at the end of its tunnel a tunneler does 10 to the target and 10 around for 5 rounds; a building on the end field is destroyed outright; every field of the tunnel takes 5.",
+   "de": "Tunnel: am Ende seines Tunnels macht ein Tunnelbauer 5 Runden lang je 10 am Ziel und 10 ringsum; ein Gebäude auf dem Endfeld wird ganz zerstört; jedes Feld des Tunnels nimmt 5.",
+   "code": "UpdateTunneler @ 0054e6c0 lines 295-325 (frames 60-64: 10 + 10), applyTunnelDamageAlongPathPlan @ 00534130 lines 35-36 (5)"
   },
   {
    "en": "Team-Liga: trebuchet 120 (around stays 30), catapult 40 and 15 around, ram 125 - the values of the running game.",
@@ -184,7 +184,7 @@
    "fortification": 2,
    "wall": 2,
    "liga": {},
-   "source": "UpdateCrossbowman lines 521-535 (by the checker); Liga rewrite at 0055cdf7 gives the same values (code_abgleich.txt lines 444-447, by the checker)"
+   "source": "UpdateCrossbowman @ 0055c7b0 lines 521-535; Liga: liga_ai.json gives the crossbowman no building values (rewritten code at 0055cdf7, code_abgleich.txt lines 444-447)"
   }
  ]
 }

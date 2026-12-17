@@ -24,7 +24,7 @@ CODE_DE = [("lines", "Zeilen"), ("line", "Zeile"), (" and ", " und "), ("assembl
            ("above 799", "über 799"), ("called through the table at", "aufgerufen über die Tabelle bei"),
            ("how often it runs per game tick is not read", "wie oft sie je Spieltakt läuft, ist nicht gelesen"),
            ("game mode", "Spielmodus"), ("value 0 in the GameMode enum of types.json", "Wert 0 in der Aufzählung GameMode von types.json"),
-           ("below", "unter"), ("picture", "Bild"), ("called through the function table at", "aufgerufen über die Funktionstabelle bei"), ("entry 22 at", "Eintrag 22 bei"), ("once per tick by the checker", "einmal je Takt laut Prüfer"), ("by the checker", "laut Prüfer"), ("which fields carry these bits", "welche Felder diese Bits tragen"), ("difference below", "Unterschied unter"), ("new direction", "neue Richtung"), ("the 1/8 step", "der 1/8-Schritt"), ("healers inside the apothecary and dying healers count too", "Heiler in der Apotheke und sterbende Heiler zählen mit"), ("the mark unitID_healer is written only in", "der Vermerk unitID_healer wird nur geschrieben in"), ("one writer at", "ein Schreiber bei"), ("back to 0", "zurück auf 0"), ("has 4 Liga differences outside the cloud loops", "hat 4 Liga-Abweichungen außerhalb der Wolken-Schleifen"), ("differs only from", "weicht erst ab"), (" on, ", " ab, "), ("the cloud branch", "der Wolken-Zweig"),
+           ("from updateEntities @", "aus updateEntities @"), ("which processGameTick @ 0045cd10 calls", "das processGameTick @ 0045cd10 aufruft"), ("the only write in the export", "der einzige Schreiber im Export"), ("below", "unter"), ("picture", "Bild"), ("called through the function table at", "aufgerufen über die Funktionstabelle bei"), ("entry 22 at", "Eintrag 22 bei"), ("once per tick by the checker", "einmal je Takt laut Prüfer"), ("by the checker", "laut Prüfer"), ("which fields carry these bits", "welche Felder diese Bits tragen"), ("difference below", "Unterschied unter"), ("new direction", "neue Richtung"), ("the 1/8 step", "der 1/8-Schritt"), ("healers inside the apothecary and dying healers count too", "Heiler in der Apotheke und sterbende Heiler zählen mit"), ("the mark unitID_healer is written only in", "der Vermerk unitID_healer wird nur geschrieben in"), ("one writer at", "ein Schreiber bei"), ("back to 0", "zurück auf 0"), ("has 4 Liga differences outside the cloud loops", "hat 4 Liga-Abweichungen außerhalb der Wolken-Schleifen"), ("differs only from", "weicht erst ab"), (" on, ", " ab, "), ("the cloud branch", "der Wolken-Zweig"),
            ("is unchanged", "ist unverändert"), ("differs at", "weicht ab bei"), ("entry jump", "Sprung am Anfang"),
            ("the tables", "die Tabellen"), ("lie in no range of", "liegen in keinem Bereich von"),
            ("counts the living healers of the hurt unit's owner", "zählt die lebenden Heiler des Besitzers der verletzten Einheit"),
@@ -107,10 +107,10 @@ def points(h):
         ui("How long a cloud lives and how healers cure it", "Wie lange eine Wolke lebt und wie Heiler sie heilen"),
         items(r["cloud_rules"], ui),
         ui("%s (%s)" % (r["liga"]["en"], r["liga"]["code"]), "%s (%s)" % (r["liga"]["de"], code_de(r["liga"]["code"]))),
-        ui("Not read by me: that a cloud runs once per tick, the map edge and the code of the Liga's healer option o_healer - "
-           "these stand as 'by the checker'.",
-           "Nicht selbst gelesen: dass eine Wolke einmal je Takt läuft, der Kartenrand und der Code der Heiler-Option o_healer der "
-           "Liga – diese stehen als „laut Prüfer“ da."),
+        ui("Not read by me: the map edge, the 1/8 step, which fields carry the safe bits and that dying healers count - these "
+           "stand as 'by the checker'.",
+           "Nicht selbst gelesen: der Kartenrand, der 1/8-Schritt, welche Felder die sicheren Bits tragen und dass sterbende Heiler "
+           "mitzählen – diese stehen als „laut Prüfer“ da."),
         h["src"](RULES))
     return [{"titel": "10. Disease: clouds, healers, who is safe",
              "hint": "disease_rules.json (read 14.12.2026; tools/research/disease_section.py)",
