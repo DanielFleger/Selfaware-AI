@@ -281,7 +281,7 @@ def build(worker, w, tables, speeds, game, toolkit, strip_dir):
                 if "building_steps" in a
                 else ("one table step every animationSpeed + 1 = %d ticks (animationSpeed %d)" % (a["anim_speed"] + 1, a["anim_speed"])
                       if a.get("anim_speed") is not None else
-                      "this state sets no animationSpeed - the value of the previous state stays (checker 06.12.2026); speed not shown"),
+                      "this state sets no animationSpeed - the value of the previous state stays (all 375 writes of animationSpeed are in the units' own update functions, one of them in HorseArcher_DoShooting, which the horse archer's calls; counted 18.12.2026); speed not shown"),
                 formula="gfxNumber = %s%s + frame%s, frame from %s"
                 % (
                     a["gfx_base"],

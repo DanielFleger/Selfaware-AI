@@ -23,8 +23,8 @@
    "code": "updateAIBehaviour @ 004d53e0 lines 33-78; updateAIStrengthState @ 004d3320 lines 27-37"
   },
   {
-   "en": "Once a week (in skirmish and multiplayer, while the lord lives) the game also removes AI buildings that can no longer be reached, and makes AI units vanish that cannot walk to their own campground - only units that are not soldiers (soldiers, siege engines, lord, monks, slaves, tunnelers and engineers are spared; checker 14.12.2026).",
-   "de": "Einmal die Woche (im Gefecht und Mehrspieler, solange der Burgherr lebt) entfernt das Spiel außerdem KI-Gebäude, die nicht mehr erreichbar sind, und lässt KI-Einheiten verschwinden, die nicht zu ihrem eigenen Lagerfeuer laufen können – nur solche, die keine Soldaten sind (Soldaten, Belagerungsgeräte, Burgherr, Mönche, Sklaven, Tunnelbauer und Baumeister bleiben; Prüfer 14.12.2026).",
+   "en": "Once a week (in skirmish and multiplayer, while the lord lives) the game also removes AI buildings that can no longer be reached, and makes AI units vanish that cannot walk to their own campground - only units that are not soldiers (soldiers, siege engines, lord, monks, slaves, tunnelers and engineers are spared: 27 functions set the soldier mark, counted 18.12.2026).",
+   "de": "Einmal die Woche (im Gefecht und Mehrspieler, solange der Burgherr lebt) entfernt das Spiel außerdem KI-Gebäude, die nicht mehr erreichbar sind, und lässt KI-Einheiten verschwinden, die nicht zu ihrem eigenen Lagerfeuer laufen können – nur solche, die keine Soldaten sind (Soldaten, Belagerungsgeräte, Burgherr, Mönche, Sklaven, Tunnelbauer und Baumeister bleiben: 27 Funktionen setzen den Soldaten-Merker, gezählt 18.12.2026).",
    "code": "004f1860 lines 54-68; updateHeatmapBasedOnBuildingAccessibility @ 00424270 lines 20-28; makeUnitsDisappearThatCannotReachTheKeep @ 00530650 lines 15-22"
   }
  ],

@@ -116,7 +116,7 @@
      "table": "field54_0x4bac",
      "building_steps": 4,
      "sound": "FX_SAW at table value 16 (decompiled_workers.c:179-183, UpdateWoodcuttersHut)",
-     "source": "decompiled_workers.c:4232-4284 (worker), decompiled_workers.c:126-217 (UpdateWoodcuttersHut), funktionswissen/eingang/spiel_051.txt:770 (updateBuildingSignpostCounter), rest_012.txt:558-561 renderBuildingAnimation 0x004E3870 (renderGM(gm, animationFrame), not drawn at 0) - renderGM counts from 1 like gfxNumber, so table value f = picture index f - 1 (gfx_base 0); renderGM 0x455300 picture - 1 (rest_010.txt:1253, checker 01.12.2026)"
+     "source": "decompiled_workers.c:4232-4284 (worker), decompiled_workers.c:126-217 (UpdateWoodcuttersHut), funktionswissen/eingang/spiel_051.txt:770 (updateBuildingSignpostCounter), rest_012.txt:558-561 renderBuildingAnimation 0x004E3870 (renderGM(gm, animationFrame), not drawn at 0) - renderGM counts from 1 like gfxNumber, so table value f = picture index f - 1 (gfx_base 0); renderGM 0x455300 picture - 1 (renderGM @ 00455300 lines 18-30)"
     },
     {
      "key": "hut_stock",
@@ -177,7 +177,7 @@
       "108"
      ],
      "title": "no picture, never entered (no code line sets 108)",
-     "what": "state 108 (0x6c, no name in the enum): the code sets speed 0, field_0x30 0 and the walk offset, but no picture. Searched 01.12.2026 for anything that sets 108: the code dumps; direct writes of 108 into the unit state field (0x0138880C) and push 108 + call in the Liga exe; the Ghidra assembly of all 4581 functions (Desktop/Work/engine-knowledge/exports/reference/functions): 513 stores into the state field, none from a constant or computed 108 (computed ones give 110, 4, 123, 101+2n); the checker's byte search found 0 writes too. Remaining: copies from other unit fields, which never get 108 either. So the current code never enters 108 - a leftover state (also no assignment of 108 in all 4581 functions of the code export, searched 02.12.2026); the woodcutter's handler for it is dead code",
+     "what": "state 108 (0x6c, no name in the enum): the code sets speed 0, field_0x30 0 and the walk offset, but no picture. Searched 01.12.2026 for anything that sets 108: the code dumps; direct writes of 108 into the unit state field (0x0138880C) and push 108 + call in the Liga exe; the Ghidra assembly of all 4581 functions (Desktop/Work/engine-knowledge/exports/reference/functions): 513 stores into the state field, none from a constant or computed 108 (computed ones give 110, 4, 123, 101+2n). Remaining: copies from other unit fields, which never get 108 either. So the current code never enters 108 - a leftover state (also no assignment of 108 in all 4581 functions of the code export, searched 02.12.2026); the woodcutter's handler for it is dead code",
      "kind": "none",
      "source": "decompiled_workers.c:4438-4441"
     },

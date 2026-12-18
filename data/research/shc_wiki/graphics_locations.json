@@ -18,7 +18,7 @@
   },
   {
    "what": "build menu building buttons",
-   "where": "gm/icons_placeholders.gm1 (216 pictures = 108 pairs: normal, hover; the second is brighter in 105 pairs, darker in 1 (#170 brazier), equal in 2 - mean brightness of visible pixels, checker 01.12.2026)",
+   "where": "gm/icons_placeholders.gm1 (216 pictures = 108 pairs: normal, hover; in the 87 pairs exported for the page the second is brighter in 86 and darker in 1 (#170 brazier) - mean brightness of visible pixels, measured 17.12.2026; the other 21 pairs were not measured)",
    "how": "menu table MenuItems_BuildMenu in the exe (VA 0x005F48D8 to MIT_LAST_ENTRY at 0x005FA558, 297 records; tab header 0x005F4EC8) -> GmDataIndex -> DAT_ButtonGmDataArray (VA 0x00B333E0: gm slot, picture counted from 1, extra states 1 = hover; 610 of 610 entries match the GmDataIndex names)"
   },
   {

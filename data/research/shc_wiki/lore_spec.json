@@ -56,7 +56,7 @@
      "106": 115,
      "dying": 12
     },
-    "source": "getUnitStateTextParameterAndResourceType 0x00537F60 (case UT_WOODCUTTER, resource RT_WOOD); category 10 adds 'Taking' + good, 6 'Returning with' + good, 9 'Going to get' + good (RenderPeasantMenu_CurrentActionUnk 0x0043CC30) - state 106 (0x6A) returns 0x73 = entry 115 before the unit-type switch (exe 0x537FB3, checker 01.12.2026); state 121 (break) / production paused: a random entry 92-98"
+    "source": "getUnitStateTextParameterAndResourceType 0x00537F60 (case UT_WOODCUTTER, resource RT_WOOD); category 10 adds 'Taking' + good, 6 'Returning with' + good, 9 'Going to get' + good (RenderPeasantMenu_CurrentActionUnk 0x0043CC30) - state 106 (0x6A) returns 0x73 = entry 115 before the unit-type switch (exe 0x537FB3; in the export 00537f60 lines 28-29); state 121 (break) / production paused: a random entry 92-98"
    },
    "sounds": [
     {

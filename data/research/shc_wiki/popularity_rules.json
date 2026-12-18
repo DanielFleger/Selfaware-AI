@@ -250,8 +250,8 @@
      400
     ]
    ],
-   "detail": "areCarnivalUnitsPresent: set by UpdateJuggler @ 00549090 line 29 and UpdateFireEater @ 00549650 line 29, set back every tick by resetCountsAndStatistics @ 004560f0 (checker 06.12.2026)",
-   "detail_de": "areCarnivalUnitsPresent: gesetzt von UpdateJuggler @ 00549090 Zeile 29 und UpdateFireEater @ 00549650 Zeile 29, jeden Takt zurückgesetzt von resetCountsAndStatistics @ 004560f0 (Prüfer 06.12.2026)"
+   "detail": "areCarnivalUnitsPresent: set by UpdateJuggler @ 00549090 line 29 and UpdateFireEater @ 00549650 line 29, set back every tick by resetCountsAndStatistics @ 004560f0 line 58",
+   "detail_de": "areCarnivalUnitsPresent: gesetzt von UpdateJuggler @ 00549090 Zeile 29 und UpdateFireEater @ 00549650 Zeile 29, jeden Takt zurückgesetzt von resetCountsAndStatistics @ 004560f0 Zeile 58"
   },
   {
    "key": "religion",
@@ -634,8 +634,8 @@
    "de": "Außerhalb von GM_SOLITARY (Gefecht und Mehrspieler): die Steuer eines KI-Spielers x 1,5 bei Vorteil-Stufe 4, x 2,5 bei 5; die eines Menschen x 1,5 bei Stufe 1, x 1,2 bei 2 (calculateTaxIncomeForPlayer Zeilen 16-41); Spenden unverändert. Team-Liga: der rebalancer ersetzt diese Spielmodus-Prüfung durch cmp dword ptr [0x02354DF0], 0 (init.lua Zeilen 504-511) - eine Adresse der Extreme-exe; der bedingte Sprung danach überspringt die Faktoren weiter, wenn der Wert 0 ist (Bytes bei 0x459098: je nach 0x459133, ret ohne Faktor). Die Liga läuft mit Stronghold Crusader.exe; dort ist 0x02354DF0 Eintrag 82 + 0x8c der fliegenden Objekte (EntityState.entityArray ab 0x02350314, je 232 Bytes): das 2-Byte-Feld field58_0x8c und 2 unbenannte Bytes. field58_0x8c wird nur beim Abschuss eines Geschosses geschrieben (initializeProjectileVelocities @ 00403a20 Zeilen 95, 106, 122, 218); deleteEntity @ 004039f0 Zeilen 9-10 nullt den Eintrag. Neue Geschosse und Effekte nehmen den niedrigsten freien Eintrag ab 25 - die Suche beginnt alle 10 Takte wieder bei 25 (updateEntities @ 004087c0 Zeilen 14-16; spawnProjectileEntity @ 00404ae0 Zeilen 43-80). Eintrag 82 trägt also nur dann ein Geschoss, wenn rund 58 fliegende Objekte oder Effekte gleichzeitig da sind, und in der Liga gelten die Faktoren nur, wenn der wöchentliche Steuertakt in so einen Moment fällt - aus dem Code gelesen; wie oft das im Spiel vorkommt: nicht gemessen. Bei jeder anderen Vorteil-Stufe als 1, 2, 4, 5 ändert sich ohnehin nichts."
   },
   "liga": {
-   "en": "rebalancer init.lua lines 476-526: the tax function becomes gold100(level) x population / 5 / 8 per week (custom_tax + divby10, which divides by 5, + sar 3), the bribe gold100(level) x population / 5 / 4 / 2; with the month's / 10 that is exactly taxation.gold per person per month. The level under / over the neutral level decides bribe or tax (neutral_level_addr_1-4, lines 1392-1395). The texts stay those of cr.tex. The Liga also sets the start level to its neutral level: every Liga game starts at level 2 (resetVariousCountsAndStatisticsAndStartGoodsAndResources, 0x455e8c, taxesSetting 3 -> 2; checker 06.12.2026).",
-   "de": "rebalancer init.lua Zeilen 476-526: die Steuerfunktion wird zu Gold100(Stufe) x Bevölkerung / 5 / 8 je Woche (custom_tax + divby10, das durch 5 teilt, + sar 3), die Spende zu Gold100(Stufe) x Bevölkerung / 5 / 4 / 2; mit dem / 10 zum Monat ist das genau taxation.gold je Person und Monat. Stufe unter / über der neutralen Stufe entscheidet Spende oder Steuer (neutral_level_addr_1-4, Zeilen 1392-1395). Die Texte bleiben die aus cr.tex. Die Liga setzt auch die Startstufe auf ihre neutrale Stufe: jedes Liga-Spiel beginnt auf Stufe 2 (resetVariousCountsAndStatisticsAndStartGoodsAndResources, 0x455e8c, taxesSetting 3 -> 2; Prüfer 06.12.2026)."
+   "en": "rebalancer init.lua lines 476-526: the tax function becomes gold100(level) x population / 5 / 8 per week (custom_tax + divby10, which divides by 5, + sar 3), the bribe gold100(level) x population / 5 / 4 / 2; with the month's / 10 that is exactly taxation.gold per person per month. The level under / over the neutral level decides bribe or tax (neutral_level_addr_1-4, lines 1392-1395). The texts stay those of cr.tex. The Liga also sets the start level to its neutral level: every Liga game starts at level 2 (resetVariousCountsAndStatisticsAndStartGoodsAndResources, 0x455e8c, taxesSetting 3 -> 2; code_abgleich.json).",
+   "de": "rebalancer init.lua Zeilen 476-526: die Steuerfunktion wird zu Gold100(Stufe) x Bevölkerung / 5 / 8 je Woche (custom_tax + divby10, das durch 5 teilt, + sar 3), die Spende zu Gold100(Stufe) x Bevölkerung / 5 / 4 / 2; mit dem / 10 zum Monat ist das genau taxation.gold je Person und Monat. Stufe unter / über der neutralen Stufe entscheidet Spende oder Steuer (neutral_level_addr_1-4, Zeilen 1392-1395). Die Texte bleiben die aus cr.tex. Die Liga setzt auch die Startstufe auf ihre neutrale Stufe: jedes Liga-Spiel beginnt auf Stufe 2 (resetVariousCountsAndStatisticsAndStartGoodsAndResources, 0x455e8c, taxesSetting 3 -> 2; code_abgleich.json)."
   }
  },
  "food": {
@@ -736,8 +736,8 @@
     "Abdeckung in % = arbeitende Schenken x 3000 / Bevölkerung, höchstens 100 (computeAleCoverage @ 00458e20 Zeilen 11-18) - eine arbeitende Schenke deckt 30 Leute voll ab; die Wochen-Beliebtheit liest sie (updatePopularity Zeilen 228-244)"
    ],
    [
-    "A working inn: it has flagons and an innkeeper (workerID, UpdateInn @ 004156f0 lines 143-147); the count workingInnsCount goes back to 0 every tick in resetCountsAndStatistics @ 004560f0 (processGameTick line 123, before updateBuildings line 128; field by offset, checker 06.12.2026), so the weekly coverage counts the inns of that tick",
-    "Eine arbeitende Schenke: sie hat Krüge und einen Wirt (workerID, UpdateInn @ 004156f0 Zeilen 143-147); der Zähler workingInnsCount geht jeden Takt in resetCountsAndStatistics @ 004560f0 auf 0 (processGameTick Zeile 123, vor updateBuildings Zeile 128; Feld nach Versatz, Prüfer 06.12.2026), die Wochen-Abdeckung zählt also die Schenken dieses Takts"
+    "A working inn: it has flagons and an innkeeper (workerID, UpdateInn @ 004156f0 lines 143-147); the count workingInnsCount goes back to 0 every tick in resetCountsAndStatistics @ 004560f0 (processGameTick line 123, before updateBuildings line 128; resetCountsAndStatistics line 44), so the weekly coverage counts the inns of that tick",
+    "Eine arbeitende Schenke: sie hat Krüge und einen Wirt (workerID, UpdateInn @ 004156f0 Zeilen 143-147); der Zähler workingInnsCount geht jeden Takt in resetCountsAndStatistics @ 004560f0 auf 0 (processGameTick Zeile 123, vor updateBuildings Zeile 128; resetCountsAndStatistics Zeile 44), die Wochen-Abdeckung zählt also die Schenken dieses Takts"
    ],
    [
     "Every tick (updateBuildings @ 00422e20 line 112 calls each building's update) an inn with an innkeeper counts up; at aleRate one flagon goes (UpdateInn lines 130-142); aleRate is set to 36 every week (updateAleRate @ 00458d50 lines 7-38); before the first week aleRate is 30 (resetCountsAndStatistics lines 119-120: under 1 -> 30)",
@@ -759,8 +759,8 @@
   "month_ticks": 800,
   "rules": [
    [
-    "Every tick each blessable unit counts as blessed (blessedAmount above 0, which then goes down by 1) or unblessed (updateUnits @ 00579300 lines 80-95; DAT_NotBlessableUnits marks the units that never count); the counters go back to 0 every tick (resetCountsAndStatistics @ 004560f0, checker)",
-    "Jeden Takt zählt jede segenbare Einheit als gesegnet (blessedAmount über 0, der dann um 1 sinkt) oder ungesegnet (updateUnits @ 00579300 Zeilen 80-95; DAT_NotBlessableUnits kennzeichnet die Einheiten, die nie zählen); die Zähler gehen jeden Takt auf 0 (resetCountsAndStatistics @ 004560f0, Prüfer)"
+    "Every tick each blessable unit counts as blessed (blessedAmount above 0, which then goes down by 1) or unblessed (updateUnits @ 00579300 lines 80-95; DAT_NotBlessableUnits marks the units that never count); the counters go back to 0 every tick (resetCountsAndStatistics @ 004560f0 lines 47-48)",
+    "Jeden Takt zählt jede segenbare Einheit als gesegnet (blessedAmount über 0, der dann um 1 sinkt) oder ungesegnet (updateUnits @ 00579300 Zeilen 80-95; DAT_NotBlessableUnits kennzeichnet die Einheiten, die nie zählen); die Zähler gehen jeden Takt auf 0 (resetCountsAndStatistics @ 004560f0 Zeilen 47-48)"
    ],
    [
     "Blessed people % = blessed x 100 / (blessed + unblessed), 0 without any blessed (computePopulationStatistics @ 0045af30 lines 40-52; the three fields stand one after the other in PlayerData, offsets 8760, 8764, 8768)",

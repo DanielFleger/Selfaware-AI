@@ -174,3 +174,21 @@
   stops). Grey: range 7 lines 162/180, fire ballista PUSH at 0040805b, tree names marked as button order, AI delay callers, part 0
   renamed "Start: ..." (two parts began with "0."). Open, told Daniel: about 8 older dated checker notes ("Pruefer 06.12./01.12.",
   36 of them the movementSpeed writer search in worker sections) were not re-read today.
+- 17.12.2026 UCP-Wiki PR opened on Daniel's "Ja, PR öffnen": fork DanielFleger/UCP-Wiki, branch docs/fire-mechanics (924d5c8),
+  https://github.com/UnofficialCrusaderPatch/UCP-Wiki/pull/18 (open, mergeable, 2 files +56, "Part of #10"). Next pages on the same
+  way after the maintainers answer (tools/research/ucp_wiki_export.py).
+- 17.12.2026 late: older dated checker notes re-read (18 statements; corrected: aim height writers, lord picture shift, moat
+  callers incl. ClickDestroy, CODE_SPEED gaps 2/47/64 + 44/45/55/67; button brightness measured on 87 pairs). Checker
+  (pruefer_2026-12-17_aeltere_vermerke.md): R1-R4 fixed in builders and data (aim height text in unit_frames_spec.py, rabbit,
+  jester incl. Liga 0056e61a, healer states 5/6). STILL OPEN (usage limit): G2 lord line 110 and "looking around" wording, G3 27
+  setters / 2 clearers in ai_rules, greys (knight +0x270 only when walking, cage dog line 70 DE, 374+1 animationSpeed writers,
+  unit_sections.py comment line 253); then rebuild, browser, commit #367, push via worktree, sheet. Nothing of this round is
+  committed yet.
+- 18.12.2026 round of 17.12. finished (other session stopped by the usage limit). Read again in the code: lord speed line 110 (idle
+  walk) and 363 = state 7, walk to a building, not "looking around"; 452 = walk to his keep (speed 1); soldier mark: 31 writes in 29
+  functions, 27 set it, setUnitValues and UpdateGhost only clear it (UpdateLord line 55 writes mapTimeInTicks via dVar12). Greys done:
+  knight sentence, cage dog line 70, animationSpeed 374 + 1 (HorseArcher_DoShooting), comment. Regenerating unit_frames_spec.py gives 0
+  differences in unit_frames_spec.json, unit_frames_draft.json, de.json (checker R1 closed). New while looking at the page: part 3 said
+  "not read here" for damage to buildings / towers / walls although part 9 has the values - now shown from siege_values.json
+  (unit_sections.py siege_damage). Seasoning: in-game measurement dropped (Daniel 17.12. 21:03 "Ich weiss nicht warum du seasoning
+  messen musst"); the page keeps "reckoned from the code, not measured". UCP-Wiki PR #18: open, no comment yet (18.12.).

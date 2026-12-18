@@ -256,7 +256,7 @@
    1,
    50
   ],
-  "source": "RenderStatusMenu_Chimp 0x00447A50: TEXT_PEASANT_NAMES[unit.firstNameIndex]; assignNameToUnit 0x0052EED0: men (also unit type 3) get rng % 50 + 1 = entries 1-50 (read in the exe bytes by the checker 01.12.2026); TEXT_PEASANT_SURNAMES[unit.rng1_to_70]; assignNameToUnit: rng % 70 + 1 for every person, so a woodcutter always has a surname; same function: TEXT_CHIMP_NAMES[unitType]"
+  "source": "RenderStatusMenu_Chimp 0x00447A50: TEXT_PEASANT_NAMES[unit.firstNameIndex]; assignNameToUnit 0x0052EED0: men (also unit type 3) get rng % 50 + 1 = entries 1-50 (assignNameToUnit lines 45-55; cows, chickens, hunting dogs and oxen get their own numbers first, lines 13-43); TEXT_PEASANT_SURNAMES[unit.rng1_to_70]; assignNameToUnit: rng % 70 + 1 for every person, so a woodcutter always has a surname; same function: TEXT_CHIMP_NAMES[unitType]"
  },
  "own_voice_lines": [
   {
@@ -350,7 +350,7 @@
    "text_en": "Dying"
   }
  },
- "panel_source": "getUnitStateTextParameterAndResourceType 0x00537F60 (case UT_WOODCUTTER, resource RT_WOOD); category 10 adds 'Taking' + good, 6 'Returning with' + good, 9 'Going to get' + good (RenderPeasantMenu_CurrentActionUnk 0x0043CC30) - state 106 (0x6A) returns 0x73 = entry 115 before the unit-type switch (exe 0x537FB3, checker 01.12.2026); state 121 (break) / production paused: a random entry 92-98",
+ "panel_source": "getUnitStateTextParameterAndResourceType 0x00537F60 (case UT_WOODCUTTER, resource RT_WOOD); category 10 adds 'Taking' + good, 6 'Returning with' + good, 9 'Going to get' + good (RenderPeasantMenu_CurrentActionUnk 0x0043CC30) - state 106 (0x6A) returns 0x73 = entry 115 before the unit-type switch (exe 0x537FB3; in the export 00537f60 lines 28-29); state 121 (break) / production paused: a random entry 92-98",
  "sounds": [
   {
    "fx": "FX_CHOP",

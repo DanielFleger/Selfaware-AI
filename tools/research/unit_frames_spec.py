@@ -342,14 +342,14 @@ EXTRA_WHAT = {
         "Climbing up the rope. The game draws the rope from gm/assasin_rope.gm1 (7 pictures, counted in the file 06.12.2026) "
         "before the assassin, so he stands in front of it (renderUnits @ 004e7810 lines 202-214), at a point of its own "
         "(field325_0x41c, field326_0x420 minus the height) and only in five of the eight directions (renderAssassinClimbingOverlay "
-        "@ 004e2630 lines 22-33; checker 06.12.2026): picture 7 for a wall lower than 0x46, 6 under 100, 5 under 0x82, 4 under "
+        "@ 004e2630 lines 22-33): picture 7 for a wall lower than 0x46, 6 under 100, 5 under 0x82, 4 under "
         "0xa0, 3 under 0xbe, 2 under 0xd2, else 1 (imageIDUnk, UpdateAssassin lines 647-664) - not laid into the strip. The climb "
         "ends when its count of climbing steps (field323_0x418, animation steps outside 10-16, lines 682-687) reaches the wall "
         "height - 0x23 (lines 689-699).",
         "Klettern am Seil. Das Seil aus gm/assasin_rope.gm1 (7 Bilder, in der Datei gezählt 06.12.2026) zeichnet das Spiel vor dem "
         "Meuchelmörder, er steht also davor (renderUnits @ 004e7810 Zeilen 202-214), an einem eigenen Punkt (field325_0x41c, "
         "field326_0x420 minus der Höhe) und nur in fünf der acht Richtungen (renderAssassinClimbingOverlay @ 004e2630 Zeilen "
-        "22-33; Prüfer 06.12.2026): Bild 7 bei einer Mauer niedriger als 0x46, 6 unter 100, 5 unter 0x82, 4 unter 0xa0, 3 unter "
+        "22-33): Bild 7 bei einer Mauer niedriger als 0x46, 6 unter 100, 5 unter 0x82, 4 unter 0xa0, 3 unter "
         "0xbe, 2 unter 0xd2, sonst 1 (imageIDUnk, UpdateAssassin Zeilen 647-664) - nicht in den Streifen gelegt. Das Klettern "
         "endet, wenn die Zahl der Kletterschritte (field323_0x418, Animationsschritte außerhalb 10-16, Zeilen 682-687) die "
         "Mauerhöhe - 0x23 erreicht (Zeilen 689-699)."),
@@ -584,13 +584,13 @@ LORD_DEATH_WHAT = (
     "LAB_0056dccf, which the death branches jump to), at the end the still picture 0x2fc (line 900); a lord with "
     "unknownLordTypeBasedMissionSpecificValue_01 = 1 takes frame + 0x260 (local_10 = 0x80, lines 60-63). At step 0x10 the game "
     "plays general_warning1.wav for the lord's own player, and for the player who killed him (lastEncounteredEnemyPlayerID) one "
-    "of general_victory3.wav, general_victory4.wav, general_victory5.wav at random (lines 907-931; checker 06.12.2026).",
+    "of general_victory3.wav, general_victory4.wav, general_victory5.wav at random (lines 907-931).",
     "Das Sterben des Burgherrn: Bild = Einzelbild + 0x2e0, eine Richtung (facingDirection 0; UpdateLord @ 0056c560 Zeilen 892-906, "
     "Sprungmarke LAB_0056dccf, zu der die Todeszweige springen), am Ende das feste Bild 0x2fc (Zeile 900); ein Burgherr mit "
     "unknownLordTypeBasedMissionSpecificValue_01 = 1 nimmt Einzelbild + 0x260 (local_10 = 0x80, Zeilen 60-63). Bei Schritt 0x10 "
     "spielt das Spiel general_warning1.wav für den eigenen Spieler des Burgherrn und für den Spieler, der ihn getötet hat "
     "(lastEncounteredEnemyPlayerID), zufällig eines von general_victory3.wav, general_victory4.wav, general_victory5.wav (Zeilen "
-    "907-931; Prüfer 06.12.2026).")
+    "907-931).")
 # the engineer's walks with a load and his seat at the oil (checker 06.12.2026, GELB 3; read again by me)
 _ENG = "UpdateEngineer @ 00564250"
 # the horse archer shooting while riding (Daniel 06.12.2026 22:55: "wo ist die berittene bogenschützen animation mit schießen
@@ -599,7 +599,7 @@ _HA = "UpdateHorseArcher @ 0057ab50"
 _HA_WHAT = (
     "Shooting while riding (US_MOVE_TO_DESTINATION, %s lines 157-167: once horseArcherShootCheckInterval is over 100, no shot "
     "runs, an enemy is closer than 0x1b0 (Team-Liga 0x140, code_abgleich.json 0x57acae) and acquireShootTarget finds a target, "
-    "horseArcherShootingVariation = 4; checker 06.12.2026): HorseArcher_DoShooting @ 00575820 plays the parts 4, 5, 6 one after the other "
+    "horseArcherShootingVariation = 4; UpdateHorseArcher @ 0057ab50 lines 156-168): HorseArcher_DoShooting @ 00575820 plays the parts 4, 5, 6 one after the other "
     "(tables ANIM_Frames_HorseArcher_Shooting_1-3, lines 57-104), animationSpeed 1 (line 20); the horse keeps its walking "
     "pictures, since updateUnits @ 00579300 lines 620-625 leave the rider alone while a shot runs - one walk picture per move, "
     "a move every calculatedMovementSpeed + stateBasedSpeed 2 + 1 ticks (%s lines 133-154). The rider turns to the target on his "
@@ -607,7 +607,7 @@ _HA_WHAT = (
     "(0 with isMatchingSpeed or a move delay of 1-0x46, lines 138-154)." % (_HA, _HA),
     "Schießen im Ritt (US_MOVE_TO_DESTINATION, %s Zeilen 157-167: sobald horseArcherShootCheckInterval über 100 ist, kein Schuss "
     "läuft, ein Gegner näher als 0x1b0 ist (Team-Liga 0x140, code_abgleich.json 0x57acae) und acquireShootTarget ein Ziel findet, "
-    "horseArcherShootingVariation = 4; Prüfer 06.12.2026): HorseArcher_DoShooting @ 00575820 spielt die Teile 4, 5, 6 nacheinander "
+    "horseArcherShootingVariation = 4; UpdateHorseArcher @ 0057ab50 Zeilen 156-168): HorseArcher_DoShooting @ 00575820 spielt die Teile 4, 5, 6 nacheinander "
     "(Tabellen ANIM_Frames_HorseArcher_Shooting_1-3, Zeilen 57-104), animationSpeed 1 (Zeile 20); das Pferd behält seine "
     "Laufbilder, weil updateUnits @ 00579300 Zeilen 620-625 den Reiter während eines Schusses in Ruhe lassen - ein Laufbild je "
     "Bewegung, eine Bewegung alle calculatedMovementSpeed + stateBasedSpeed 2 + 1 Takte (%s Zeilen 133-154). Der Reiter dreht "
@@ -692,15 +692,15 @@ COVERED = {(55, "field18_0xb84"), (30, "field196_0x3940"), (55, "field309_0x5fa0
 HAND_NOTES = {55: (
     "Looking around (state US_STAND_UPUnk|US_AIM_WEAPONUnk, table field309_0x5fa0, UpdateLord lines 513-558): the lord turns to "
     "his keep's entry (lines 514-525); the table value 1 to 5 shifts the standing picture by 0 / +1 / +2 / -1 / -2 - picture = "
-    "facing - local_10 + 0xa9 + shift (lines 536-554). The sum is not turned back into 0-7: for facings 0 and 1 the shifts -1 "
-    "and -2, for 6 and 7 the shifts +1 and +2 land in the neighbouring sheet row (checker 06.12.2026); no strip. A lord with "
+    "facing - local_10 + 0xa9 + shift (lines 536-554). The sum is not turned back into 0-7: facing 0 with -1 or -2, facing 1 "
+    "with -2, facing 6 with +2 and facing 7 with +1 or +2 land in the neighbouring sheet row; no strip. A lord with "
     "unknownLordTypeBasedMissionSpecificValue_01 = 1 (local_10 = 0x80, lines 60-63) takes every picture 0x80 lower (lines 108, "
     "321, 328, 532, 553, 710, 904, 1004).",
     "Umsehen (Zustand US_STAND_UPUnk|US_AIM_WEAPONUnk, Tabelle field309_0x5fa0, UpdateLord Zeilen 513-558): der Burgherr dreht "
     "sich zum Eingang seines Bergfrieds (Zeilen 514-525); der Tabellenwert 1 bis 5 verschiebt das Stehbild um 0 / +1 / +2 / -1 / "
-    "-2 - Bild = Richtung - local_10 + 0xa9 + Verschiebung (Zeilen 536-554). Die Summe wird nicht auf 0-7 zurückgerechnet: bei "
-    "den Richtungen 0 und 1 landen die Verschiebungen -1 und -2, bei 6 und 7 die Verschiebungen +1 und +2 in der Nachbarzeile "
-    "des Blatts (Prüfer 06.12.2026); kein Streifen. Ein Burgherr mit unknownLordTypeBasedMissionSpecificValue_01 = 1 (local_10 = "
+    "-2 - Bild = Richtung - local_10 + 0xa9 + Verschiebung (Zeilen 536-554). Die Summe wird nicht auf 0-7 zurückgerechnet: Richtung "
+    "0 mit -1 oder -2, Richtung 1 mit -2, Richtung 6 mit +2 und Richtung 7 mit +1 oder +2 landen in der Nachbarzeile "
+    "des Blatts; kein Streifen. Ein Burgherr mit unknownLordTypeBasedMissionSpecificValue_01 = 1 (local_10 = "
     "0x80, Zeilen 60-63) nimmt jedes Bild 0x80 tiefer (Zeilen 108, 321, 328, 532, 553, 710, 904, 1004)."),
               30: (
     "Waiting at a building (table field196_0x3940, UpdateEngineer lines 712-736): the table sets only the duration, the picture "
@@ -967,13 +967,13 @@ RIDER_ONLY = ("Only the rider moves: this state sets no horse picture (gfxNumber
 AIM_WHAT = ("Aim height (jugglerCount, set by acquireShootTarget @ 0054b0d0 lines 151-166 for an ordered unit target and lines "
             "529-545 for one it finds itself): 0 = the distance value is over 100 or the target stands at about the shooter's "
             "height, 1 = the target stands more than 0x46 lower, -1 = more than 0x46 higher; a shot at the ground always -1 (line "
-            "551); for buildings, walls and pitch the function does not write it, the old value stays (checker 06.12.2026: no other "
-            "writer in the export).",
+            "551); for buildings, walls and pitch the function does not write it, the old value stays (besides acquireShootTarget it is written only by "
+            "UpdateSpearman lines 157, 261 and counted up by UpdateJuggler and UpdateFireEater - other units; searched 17.12.2026).",
             "Zielhöhe (jugglerCount, gesetzt von acquireShootTarget @ 0054b0d0 Zeilen 151-166 für ein befohlenes Einheitenziel und "
             "Zeilen 529-545 für eines, das er selbst findet): 0 = der Abstandswert ist über 100 oder das Ziel steht etwa so hoch "
             "wie der Schütze, 1 = das Ziel steht mehr als 0x46 tiefer, -1 = mehr als 0x46 höher; ein Schuss auf den Boden immer -1 "
-            "(Zeile 551); bei Gebäuden, Mauern und Pech schreibt die Funktion den Wert nicht, der alte bleibt (Prüfer 06.12.2026: "
-            "kein anderer Schreiber im Export).")
+            "(Zeile 551); bei Gebäuden, Mauern und Pech schreibt die Funktion den Wert nicht, der alte bleibt (außer acquireShootTarget schreibt es nur "
+            "UpdateSpearman Zeilen 157, 261, UpdateJuggler und UpdateFireEater zählen es hoch - andere Einheiten; gesucht 17.12.2026).")
 # what the pictures at the climbing offset show for a unit that may not climb (looked at by eye)
 CLIMB_EYE = {23: ("they show the crossbow being spanned on the ground, not climbing (looked at by eye 06.12.2026)",
                   "sie zeigen das Spannen der Armbrust am Boden, kein Klettern (per Auge angesehen 06.12.2026)")}
