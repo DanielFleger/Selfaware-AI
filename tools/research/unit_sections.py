@@ -48,8 +48,8 @@ _DIG = ("digs and fills moats: each full dig animation adds 1 to the tile's prog
         "ausgehoben (Höhe 0, Graben-Bit 0x40000000); Zuschütten nimmt je Durchgang 1 weg, bei 0 ist das Feld wieder Land (Höhe 8). "
         "Steht eine andere Einheit auf dem Feld, bricht sie ab. Wie lange ein Grab-Durchgang dauert, ist nicht gelesen. Team-Liga: "
         "der Fix o_fix_moat_digging_unit_disappearing ist geladen (ucp3.log 30.11.2026; was er ändert, ist nicht gelesen)")
-_SRC_DIG = ("advanceMoatDigProgress @ 00500500 lines 13-27, removeMoat @ 005113f0 lines 12-32, called from %s; only these 6 update "
-            "functions call them (checker: byte scan of the exe)")
+_SRC_DIG = ("advanceMoatDigProgress @ 00500500 lines 13-27, removeMoat @ 005113f0 lines 12-32, called from %s; advanceMoatDigProgress is called only by these 6 (6 calls in "
+            "the exe, counted 17.12.2026), removeMoat also by ClickDestroy at 0x48276f, the player's delete")
 _PITCH_ORDER = ("lights pitch ditches on the player's order: the group order to light pitch goes only to Archers and Arabian bows "
                 "of the group (whether a brazier is needed for it was not read). The game's own lighting: in a skirmish only an "
                 "AI's Arabian bow that stands near a brazier and whose target stands on the pitch ditch (base game); the "
@@ -184,22 +184,50 @@ ANIM_EYE = {
          "„Nachladen“)"),
     77: ("moving with the crew", "Bewegen mit Mannschaft"),
 }
-# speeds the code sets while the unit works, overriding its table value (final checker 06.12.2026, export search over all writers
-# of movementSpeed; the cage dog's 3 and 20 read by me in UpdateCageDog lines 86, 121)
+# speeds the code sets while the unit works, overriding its table value (every write to movementSpeed in the export searched 17.12.2026,
+# also the ones written through an offset of units[0]; lord read again 18.12.2026)
 CODE_SPEED = {
-    55: ("path index + 2, at most 4; 2 while aiming (UpdateLord @ 0056c560 lines 210-213, 233)",
-         "Wegindex + 2, höchstens 4; beim Zielen 2 (UpdateLord @ 0056c560 Zeilen 210-213, 233)"),
+    55: ("path index + 2, at most 4; 2 while aiming, on his idle walk, on the way to a building and on the way to an ordered place; 1 "
+         "on the way to his keep (UpdateLord @ 0056c560 lines 210-213, 233, 110, 363, 594, 452)",
+         "Wegindex + 2, höchstens 4; 2 beim Zielen, beim Gang im Leerlauf, auf dem Weg zu einem Gebäude und zu einem befohlenen Ort; "
+         "1 auf dem Weg zu seinem Bergfried (UpdateLord @ 0056c560 Zeilen 210-213, 233, 110, 363, 594, 452)"),
+    2: ("2 (UpdateBurningMan @ 0053bc20 line 42)", "2 (UpdateBurningMan @ 0053bc20 Zeile 42)"),
+    47: ("20, 3 or 1 (UpdateCamel @ 0053be00 lines 48, 68, 72)", "20, 3 oder 1 (UpdateCamel @ 0053be00 Zeilen 48, 68, 72)"),
+    64: ("1 (UpdateChild @ 005477c0 line 176)", "1 (UpdateChild @ 005477c0 Zeile 176)"),
     30: ("1 without, 2 with a load or pot; 2 in AI behaviour 10 (UpdateEngineer lines 40, 931, 1153)",
          "1 ohne, 2 mit Last oder Topf; 2 bei KI-Verhalten 10 (UpdateEngineer Zeilen 40, 931, 1153)"),
     5: ("5 (UpdateTunneler line 259)", "5 (UpdateTunneler Zeile 259)"),
-    57: ("6 or 2 (UpdateJester)", "6 oder 2 (UpdateJester)"),
+    57: ("6 or 2, also 1 and 4 - path value, at least 1 (UpdateJester @ 0056e190 lines 60, 195-198, written through an offset; the Team-Liga changes this lower limit, code_abgleich.json 0056e61a)", "6 oder 2, auch 1 und 4 - Wegwert, mindestens 1 (UpdateJester @ 0056e190 Zeilen 60, 195-198, über einen Versatz geschrieben; die Team-Liga ändert diese Untergrenze, code_abgleich.json 0056e61a)"),
     35: ("6 to 9 at random (UpdateDrunkard)", "6 bis 9 zufällig (UpdateDrunkard)"),
-    67: ("3 on the way home, 20 in some states (UpdateCageDog @ 0056f9b0 lines 86, 121)",
-         "3 auf dem Heimweg, 20 in manchen Zuständen (UpdateCageDog @ 0056f9b0 Zeilen 86, 121)"),
-    45: ("20, 3 or 1 (UpdateLion)", "20, 3 oder 1 (UpdateLion)"),
-    46: ("40 (UpdateRabbit)", "40 (UpdateRabbit)"), 44: ("1 to 3 (UpdateDeer)", "1 bis 3 (UpdateDeer)"),
+    67: ("3 on the way home, 20, 1 or 2 in other states (UpdateCageDog @ 0056f9b0 lines 86, 121, 157, 162, 178, 215, 220)",
+         "3 auf dem Heimweg, 20, 1 oder 2 in anderen Zuständen (UpdateCageDog @ 0056f9b0 Zeilen 86, 121, 157, 162, 178, 215, 220)"),
+    45: ("20, 3, 2 or 1 (UpdateLion @ 0056b0e0 lines 52, 70, 75, 91, 126, 131)",
+         "20, 3, 2 oder 1 (UpdateLion @ 0056b0e0 Zeilen 52, 70, 75, 91, 126, 131)"),
+    46: ("40, or 1 or 2 by its fixed random value (UpdateRabbit @ 00542630 lines 101, 111, 119)", "40, oder 1 bzw. 2 nach seinem festen Zufallswert (UpdateRabbit @ 00542630 Zeilen 101, 111, 119)"), 44: ("1 to 3, 20 in two branches (UpdateDeer @ 00541de0 lines 23-29, 60, 81, 112)",
+                                                       "1 bis 3, 20 in zwei Zweigen (UpdateDeer @ 00541de0 Zeilen 23-29, 60, 81, 112)"),
     51: ("2 (UpdateCow)", "2 (UpdateCow)"), 63: ("2 (UpdateMother)", "2 (UpdateMother)"), 54: ("2 (UpdateGhost)", "2 (UpdateGhost)"),
 }
+
+
+# Liga key -> field of the part 9 data (siege_values.json)
+SIEGE_KEY = {"buildingDamage": "building", "fortificationDamage": "fortification", "wallDamage": "wall"}
+# units with one value for every target (read 18.12.2026): value, where it was read, note
+ONE_DAMAGE = {
+    59: (50, "UpdateBatteringRam @ 005459b0 lines 356-360", None),  # source: PUSH 0x32 at 0054624c
+    71: (8, "UpdateSlave @ 00571c00 lines 568-589",  # source: argument 8 in line 576
+         ("only at buildings that cannot burn - all others he sets on fire",
+          "nur an Gebäuden, die nicht brennen können - alle anderen zündet er an")),
+}
+
+
+def siege_damage():
+    """Damage to buildings / towers / walls per unit type, as read for part 9: {type: (values, where it was read)}."""
+    d = os.path.join("data", "research", "shc_wiki")
+    units = json.load(io.open(os.path.join(d, "siege_values.json"), encoding="utf-8"))["units"]
+    extra = json.load(io.open(os.path.join(d, "siege_rules.json"), encoding="utf-8"))["extra_units"]
+    out = {u["type"]: (u, "%s (siege_values.json)" % u["function"]) for u in units}
+    out.update({u["type"]: (u, u["source"].split(";")[0]) for u in extra})
+    return out
 
 
 def points(liga_path, h):
@@ -228,6 +256,7 @@ def points(liga_path, h):
 
     out = []
     # animation strips per unit (stage H)
+    siege_dmg = siege_damage()
     ufp = os.path.join("data", "research", "worker_states", "unit_frames_by_state.json")
     unit_frames = {k: v for k, v in json.load(io.open(ufp, encoding="utf-8")).items() if not k.startswith("_")} if os.path.exists(ufp) else {}
     udp = os.path.join("data", "research", "worker_states", "unit_frames_draft.json")
@@ -559,7 +588,7 @@ def points(liga_path, h):
                "(Team-Liga %s - and the Liga also raises troop values, a pikeman counts 20, so one pikeman is enough) or more than 5 "
                "units: they run out on their own, for every owner, human or AI. They go for the closest enemy within 15 tiles of "
                "the cage entrance that is not already fighting (distance plus 3 x a unit value); with none they walk back into the "
-               "cage (UpdateCageDog @ 0056f9b0 lines 45-111; checker: computeTotalUnitsWithinDistance @ 0049c690, "
+               "cage (UpdateCageDog @ 0056f9b0 lines 45-111, line 70 calls computeTotalUnitsWithinDistance @ 0049c690; "
                "findClosestEnemyByAreaAndRange @ 00537c10 lines 28-38; Liga: castle.dog_trigger_threshold, units.powerLevel)."
                % (liga_dog or "-"),
                "Hundezwinger: die 4 Hunde warten im Zwinger; jeder zählt ab und zu (zuerst nach 33, 41, 49 oder 57 "
@@ -568,8 +597,8 @@ def points(liga_path, h):
                "mehr (Team-Liga %s - und die Liga erhöht auch die Truppenwerte, ein Pikenier zählt 20, einer genügt also) oder mehr "
                "als 5 Einheiten: sie laufen von selbst los, bei jedem Besitzer, Mensch oder KI. Sie nehmen den nächsten Feind in 15 "
                "Feldern um den Eingang des Zwingers, der nicht schon kämpft (Abstand plus 3 x ein Einheitenwert); ist keiner da, "
-               "gehen sie zurück in den Zwinger (UpdateCageDog @ 0056f9b0 Zeilen 45-111; Prüfer: computeTotalUnitsWithinDistance "
-               "@ 0049c690, findClosestEnemyByAreaAndRange @ 00537c10 Zeilen 28-38; Liga: castle.dog_trigger_threshold, "
+               "gehen sie zurück in den Zwinger (UpdateCageDog @ 0056f9b0 Zeilen 45-111, Zeile 70 ruft computeTotalUnitsWithinDistance "
+               "@ 0049c690 auf; findClosestEnemyByAreaAndRange @ 00537c10 Zeilen 28-38; Liga: castle.dog_trigger_threshold, "
                "units.powerLevel)." % (liga_dog or "-")),
             ui("The order \"Release the dogs.\" (cr.tex 210/1): the cage forgets its 4 dogs and 4 new dogs appear at its corners; "
                "the old ones keep running. Whether 8 dogs then belong to the cage was not read. A cage without any dog disappears "
@@ -674,7 +703,7 @@ def points(liga_path, h):
             if t in CODE_SPEED:
                 rows.append([ui("speed level the code sets while it works (overrides the table)",
                                 "Tempostufe, die der Code bei der Arbeit setzt (statt der Tabelle)"),
-                             ui(*CODE_SPEED[t]) + src("final checker 06.12.2026 (search over all writers of movementSpeed)")])
+                             ui(*CODE_SPEED[t]) + src("every write to movementSpeed in the export, searched 17.12.2026")])
             sb = [siege_base(k, t) for k in ("mangonel", "ballista", "catapult", "trebuchet")]
             sl = [lg.get(k) for k in ("mangonelDamage", "ballistaBoltDamage", "catapultRockDamage", "trebuchetRockDamage")]
             rows.append([ui("damage from siege missiles: mangonel / ballista bolt / catapult / trebuchet (over 20,000 kills at once)",
@@ -702,6 +731,16 @@ def points(liga_path, h):
                     rows.append([ui(l_en, l_de), mv(str(power_base[u["liga_name"]]), str(lg[lkey]) if lkey in lg else None)
                                  + src("vanilla: rebalancer config_schema.json powerLevel description; Liga: liga_ai.json units[%s].%s"
                                        % (u["liga_name"], lkey))])
+                elif lkey in SIEGE_KEY and t in siege_dmg:
+                    # damage to buildings, towers and walls: read for part 9 (siege_values.json, siege_rules.json extra_units); the
+                    # row showed "not read here" until 18.12.2026 although part 9 had the value
+                    rows.append([ui(l_en, l_de), mv(str(siege_dmg[t][0][SIEGE_KEY[lkey]]), str(lg[lkey]) if lkey in lg else None)
+                                 + src("%s; liga_ai.json units[%s].%s" % (siege_dmg[t][1], u["liga_name"], lkey))])
+                elif lkey == "buildingDamage" and t in ONE_DAMAGE:
+                    val, where, more = ONE_DAMAGE[t]
+                    rows.append([ui(l_en, l_de), mv(str(val), str(lg[lkey]) if lkey in lg else None)
+                                 + ("<br>" + ui(*more) if more else "")
+                                 + src("%s; liga_ai.json units[%s].%s" % (where, u["liga_name"], lkey))])
                 elif lkey in lg:
                     rows.append([ui(l_en, l_de), mv("in the code, not read here", str(lg[lkey]), "", "im Code, hier nicht gelesen")
                                  + src("liga_ai.json units[%s].%s" % (u["liga_name"], lkey))])
@@ -827,8 +866,8 @@ def points(liga_path, h):
                                      "number + 0x270 (the rider with a banner); standing and melee - UpdateKnight lines 79-101 and "
                                      "263-285, even unit number rider table field111 / field117, odd field112 / field116, over the "
                                      "horse table field113 / field118. State 3 and the wall attack take the rider base 0x1d9 for every "
-                                     "unit number (lines 139-140, 312-321) - a knight with an odd number shows the rider without banner "
-                                     "there (checker 06.12.2026). The wall attack moves only the rider (lines 305-322), the horse keeps "
+                                     "unit number (lines 139-140, 312-321) - so a knight with an odd number shows the same rider pictures "
+                                     "there as one with an even number. The wall attack moves only the rider (lines 305-322), the horse keeps "
                                      "its picture.",
                                      "Den Reiter zeichnet das Spiel aus einer zweiten Datei (gm/body_knight_top.gm1, Bild imageIDUnk) "
                                      "über das Pferd (renderUnits @ 004e7810 Zeilen 215-234); die Streifen „... + Reiter“ legen beide "
@@ -838,7 +877,7 @@ def points(liga_path, h):
                                      "UpdateKnight Zeilen 79-101 und 263-285, gerade Einheitennummer Reitertabelle field111 / "
                                      "field117, ungerade field112 / field116, über der Pferdetabelle field113 / field118. Zustand 3 "
                                      "und der Mauerangriff nehmen die Reiterbasis 0x1d9 für jede Einheitennummer (Zeilen 139-140, "
-                                     "312-321) - ein Ritter mit ungerader Nummer zeigt dort den Reiter ohne Fahne (Prüfer 06.12.2026). "
+                                     "312-321) - ein Ritter mit ungerader Nummer zeigt dort also dieselben Reiterbilder wie einer mit gerader Nummer. "
                                      "Der Mauerangriff bewegt nur den Reiter (Zeilen 305-322), das Pferd behält sein Bild.")
                 # the tower's own gallery counts too (Daniel 07.12.2026 18:50: "ich sehe nur Animation (0)"): the moving player
                 # and the standing and docked strips

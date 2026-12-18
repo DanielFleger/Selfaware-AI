@@ -595,7 +595,7 @@
    "states": [
     "US_AIM_WEAPONUnk"
    ],
-   "what": "Aim height (jugglerCount, set by acquireShootTarget @ 0054b0d0 lines 151-166 for an ordered unit target and lines 529-545 for one it finds itself): 0 = the distance value is over 100 or the target stands at about the shooter's height, 1 = the target stands more than 0x46 lower, -1 = more than 0x46 higher; a shot at the ground always -1 (line 551); for buildings, walls and pitch the function does not write it, the old value stays (checker 06.12.2026: no other writer in the export).",
+   "what": "Aim height (jugglerCount, set by acquireShootTarget @ 0054b0d0 lines 151-166 for an ordered unit target and lines 529-545 for one it finds itself): 0 = the distance value is over 100 or the target stands at about the shooter's height, 1 = the target stands more than 0x46 lower, -1 = more than 0x46 higher; a shot at the ground always -1 (line 551); for buildings, walls and pitch the function does not write it, the old value stays (besides acquireShootTarget it is written only by UpdateSpearman lines 157, 261 and counted up by UpdateJuggler and UpdateFireEater - other units; searched 17.12.2026).",
    "kind": "table",
    "source": "UpdateCrusaderArcher @ 0055a800 line 343 (state US_AIM_WEAPONUnk from line 310)",
    "title": "table field20_0xc1c, aim height 0 (jugglerCount)",
@@ -660,7 +660,7 @@
    "states": [
     "US_AIM_WEAPONUnk"
    ],
-   "what": "Aim height (jugglerCount, set by acquireShootTarget @ 0054b0d0 lines 151-166 for an ordered unit target and lines 529-545 for one it finds itself): 0 = the distance value is over 100 or the target stands at about the shooter's height, 1 = the target stands more than 0x46 lower, -1 = more than 0x46 higher; a shot at the ground always -1 (line 551); for buildings, walls and pitch the function does not write it, the old value stays (checker 06.12.2026: no other writer in the export).",
+   "what": "Aim height (jugglerCount, set by acquireShootTarget @ 0054b0d0 lines 151-166 for an ordered unit target and lines 529-545 for one it finds itself): 0 = the distance value is over 100 or the target stands at about the shooter's height, 1 = the target stands more than 0x46 lower, -1 = more than 0x46 higher; a shot at the ground always -1 (line 551); for buildings, walls and pitch the function does not write it, the old value stays (besides acquireShootTarget it is written only by UpdateSpearman lines 157, 261 and counted up by UpdateJuggler and UpdateFireEater - other units; searched 17.12.2026).",
    "kind": "table",
    "source": "UpdateCrusaderArcher @ 0055a800 line 355 (state US_AIM_WEAPONUnk from line 310)",
    "title": "table field21_0xc34, aim height 1 (jugglerCount)",
@@ -769,7 +769,7 @@
    "states": [
     "US_AIM_WEAPONUnk"
    ],
-   "what": "Aim height (jugglerCount, set by acquireShootTarget @ 0054b0d0 lines 151-166 for an ordered unit target and lines 529-545 for one it finds itself): 0 = the distance value is over 100 or the target stands at about the shooter's height, 1 = the target stands more than 0x46 lower, -1 = more than 0x46 higher; a shot at the ground always -1 (line 551); for buildings, walls and pitch the function does not write it, the old value stays (checker 06.12.2026: no other writer in the export).",
+   "what": "Aim height (jugglerCount, set by acquireShootTarget @ 0054b0d0 lines 151-166 for an ordered unit target and lines 529-545 for one it finds itself): 0 = the distance value is over 100 or the target stands at about the shooter's height, 1 = the target stands more than 0x46 lower, -1 = more than 0x46 higher; a shot at the ground always -1 (line 551); for buildings, walls and pitch the function does not write it, the old value stays (besides acquireShootTarget it is written only by UpdateSpearman lines 157, 261 and counted up by UpdateJuggler and UpdateFireEater - other units; searched 17.12.2026).",
    "kind": "table",
    "source": "UpdateCrusaderArcher @ 0055a800 line 366 (state US_AIM_WEAPONUnk from line 310)",
    "title": "table field22_0xc54, aim height -1 (jugglerCount)",
@@ -878,7 +878,7 @@
    "states": [
     "US_FIRE_WEAPONUnk"
    ],
-   "what": "Aim height (jugglerCount, set by acquireShootTarget @ 0054b0d0 lines 151-166 for an ordered unit target and lines 529-545 for one it finds itself): 0 = the distance value is over 100 or the target stands at about the shooter's height, 1 = the target stands more than 0x46 lower, -1 = more than 0x46 higher; a shot at the ground always -1 (line 551); for buildings, walls and pitch the function does not write it, the old value stays (checker 06.12.2026: no other writer in the export).",
+   "what": "Aim height (jugglerCount, set by acquireShootTarget @ 0054b0d0 lines 151-166 for an ordered unit target and lines 529-545 for one it finds itself): 0 = the distance value is over 100 or the target stands at about the shooter's height, 1 = the target stands more than 0x46 lower, -1 = more than 0x46 higher; a shot at the ground always -1 (line 551); for buildings, walls and pitch the function does not write it, the old value stays (besides acquireShootTarget it is written only by UpdateSpearman lines 157, 261 and counted up by UpdateJuggler and UpdateFireEater - other units; searched 17.12.2026).",
    "kind": "table",
    "source": "UpdateCrusaderArcher @ 0055a800 line 408 (state US_FIRE_WEAPONUnk from line 402)",
    "title": "table field23_0xc74, aim height 0 (jugglerCount)",
@@ -1057,7 +1057,7 @@
    "states": [
     "US_FIRE_WEAPONUnk"
    ],
-   "what": "Aim height (jugglerCount, set by acquireShootTarget @ 0054b0d0 lines 151-166 for an ordered unit target and lines 529-545 for one it finds itself): 0 = the distance value is over 100 or the target stands at about the shooter's height, 1 = the target stands more than 0x46 lower, -1 = more than 0x46 higher; a shot at the ground always -1 (line 551); for buildings, walls and pitch the function does not write it, the old value stays (checker 06.12.2026: no other writer in the export).",
+   "what": "Aim height (jugglerCount, set by acquireShootTarget @ 0054b0d0 lines 151-166 for an ordered unit target and lines 529-545 for one it finds itself): 0 = the distance value is over 100 or the target stands at about the shooter's height, 1 = the target stands more than 0x46 lower, -1 = more than 0x46 higher; a shot at the ground always -1 (line 551); for buildings, walls and pitch the function does not write it, the old value stays (besides acquireShootTarget it is written only by UpdateSpearman lines 157, 261 and counted up by UpdateJuggler and UpdateFireEater - other units; searched 17.12.2026).",
    "kind": "table",
    "source": "UpdateCrusaderArcher @ 0055a800 line 419 (state US_FIRE_WEAPONUnk from line 402)",
    "title": "table field23_0xc74, aim height 1 (jugglerCount)",
@@ -1236,7 +1236,7 @@
    "states": [
     "US_FIRE_WEAPONUnk"
    ],
-   "what": "Aim height (jugglerCount, set by acquireShootTarget @ 0054b0d0 lines 151-166 for an ordered unit target and lines 529-545 for one it finds itself): 0 = the distance value is over 100 or the target stands at about the shooter's height, 1 = the target stands more than 0x46 lower, -1 = more than 0x46 higher; a shot at the ground always -1 (line 551); for buildings, walls and pitch the function does not write it, the old value stays (checker 06.12.2026: no other writer in the export).",
+   "what": "Aim height (jugglerCount, set by acquireShootTarget @ 0054b0d0 lines 151-166 for an ordered unit target and lines 529-545 for one it finds itself): 0 = the distance value is over 100 or the target stands at about the shooter's height, 1 = the target stands more than 0x46 lower, -1 = more than 0x46 higher; a shot at the ground always -1 (line 551); for buildings, walls and pitch the function does not write it, the old value stays (besides acquireShootTarget it is written only by UpdateSpearman lines 157, 261 and counted up by UpdateJuggler and UpdateFireEater - other units; searched 17.12.2026).",
    "kind": "table",
    "source": "UpdateCrusaderArcher @ 0055a800 line 429 (state US_FIRE_WEAPONUnk from line 402)",
    "title": "table field23_0xc74, aim height -1 (jugglerCount)",
@@ -5914,7 +5914,7 @@
    "states": [
     "US_AIM_WEAPONUnk"
    ],
-   "what": "Aim height (jugglerCount, set by acquireShootTarget @ 0054b0d0 lines 151-166 for an ordered unit target and lines 529-545 for one it finds itself): 0 = the distance value is over 100 or the target stands at about the shooter's height, 1 = the target stands more than 0x46 lower, -1 = more than 0x46 higher; a shot at the ground always -1 (line 551); for buildings, walls and pitch the function does not write it, the old value stays (checker 06.12.2026: no other writer in the export).",
+   "what": "Aim height (jugglerCount, set by acquireShootTarget @ 0054b0d0 lines 151-166 for an ordered unit target and lines 529-545 for one it finds itself): 0 = the distance value is over 100 or the target stands at about the shooter's height, 1 = the target stands more than 0x46 lower, -1 = more than 0x46 higher; a shot at the ground always -1 (line 551); for buildings, walls and pitch the function does not write it, the old value stays (besides acquireShootTarget it is written only by UpdateSpearman lines 157, 261 and counted up by UpdateJuggler and UpdateFireEater - other units; searched 17.12.2026).",
    "kind": "table",
    "source": "UpdateCrossbowman @ 0055c7b0 line 285 (state US_AIM_WEAPONUnk from line 258)",
    "title": "table field60_0x1590, aim height 0 (jugglerCount)",
@@ -6009,7 +6009,7 @@
    "states": [
     "US_AIM_WEAPONUnk"
    ],
-   "what": "Aim height (jugglerCount, set by acquireShootTarget @ 0054b0d0 lines 151-166 for an ordered unit target and lines 529-545 for one it finds itself): 0 = the distance value is over 100 or the target stands at about the shooter's height, 1 = the target stands more than 0x46 lower, -1 = more than 0x46 higher; a shot at the ground always -1 (line 551); for buildings, walls and pitch the function does not write it, the old value stays (checker 06.12.2026: no other writer in the export).",
+   "what": "Aim height (jugglerCount, set by acquireShootTarget @ 0054b0d0 lines 151-166 for an ordered unit target and lines 529-545 for one it finds itself): 0 = the distance value is over 100 or the target stands at about the shooter's height, 1 = the target stands more than 0x46 lower, -1 = more than 0x46 higher; a shot at the ground always -1 (line 551); for buildings, walls and pitch the function does not write it, the old value stays (besides acquireShootTarget it is written only by UpdateSpearman lines 157, 261 and counted up by UpdateJuggler and UpdateFireEater - other units; searched 17.12.2026).",
    "kind": "table",
    "source": "UpdateCrossbowman @ 0055c7b0 line 297 (state US_AIM_WEAPONUnk from line 258)",
    "title": "table field61_0x15ac, aim height 1 (jugglerCount)",
@@ -6134,7 +6134,7 @@
    "states": [
     "US_AIM_WEAPONUnk"
    ],
-   "what": "Aim height (jugglerCount, set by acquireShootTarget @ 0054b0d0 lines 151-166 for an ordered unit target and lines 529-545 for one it finds itself): 0 = the distance value is over 100 or the target stands at about the shooter's height, 1 = the target stands more than 0x46 lower, -1 = more than 0x46 higher; a shot at the ground always -1 (line 551); for buildings, walls and pitch the function does not write it, the old value stays (checker 06.12.2026: no other writer in the export).",
+   "what": "Aim height (jugglerCount, set by acquireShootTarget @ 0054b0d0 lines 151-166 for an ordered unit target and lines 529-545 for one it finds itself): 0 = the distance value is over 100 or the target stands at about the shooter's height, 1 = the target stands more than 0x46 lower, -1 = more than 0x46 higher; a shot at the ground always -1 (line 551); for buildings, walls and pitch the function does not write it, the old value stays (besides acquireShootTarget it is written only by UpdateSpearman lines 157, 261 and counted up by UpdateJuggler and UpdateFireEater - other units; searched 17.12.2026).",
    "kind": "table",
    "source": "UpdateCrossbowman @ 0055c7b0 line 303 (state US_AIM_WEAPONUnk from line 258)",
    "title": "table field62_0x15c8, aim height -1 (jugglerCount)",
@@ -6259,7 +6259,7 @@
    "states": [
     "US_FIRE_WEAPONUnk"
    ],
-   "what": "Aim height (jugglerCount, set by acquireShootTarget @ 0054b0d0 lines 151-166 for an ordered unit target and lines 529-545 for one it finds itself): 0 = the distance value is over 100 or the target stands at about the shooter's height, 1 = the target stands more than 0x46 lower, -1 = more than 0x46 higher; a shot at the ground always -1 (line 551); for buildings, walls and pitch the function does not write it, the old value stays (checker 06.12.2026: no other writer in the export).",
+   "what": "Aim height (jugglerCount, set by acquireShootTarget @ 0054b0d0 lines 151-166 for an ordered unit target and lines 529-545 for one it finds itself): 0 = the distance value is over 100 or the target stands at about the shooter's height, 1 = the target stands more than 0x46 lower, -1 = more than 0x46 higher; a shot at the ground always -1 (line 551); for buildings, walls and pitch the function does not write it, the old value stays (besides acquireShootTarget it is written only by UpdateSpearman lines 157, 261 and counted up by UpdateJuggler and UpdateFireEater - other units; searched 17.12.2026).",
    "kind": "table",
    "source": "UpdateCrossbowman @ 0055c7b0 line 339 (state US_FIRE_WEAPONUnk from line 334)",
    "title": "table field63_0x15e4, aim height 0 (jugglerCount)",
@@ -6400,7 +6400,7 @@
    "states": [
     "US_FIRE_WEAPONUnk"
    ],
-   "what": "Aim height (jugglerCount, set by acquireShootTarget @ 0054b0d0 lines 151-166 for an ordered unit target and lines 529-545 for one it finds itself): 0 = the distance value is over 100 or the target stands at about the shooter's height, 1 = the target stands more than 0x46 lower, -1 = more than 0x46 higher; a shot at the ground always -1 (line 551); for buildings, walls and pitch the function does not write it, the old value stays (checker 06.12.2026: no other writer in the export).",
+   "what": "Aim height (jugglerCount, set by acquireShootTarget @ 0054b0d0 lines 151-166 for an ordered unit target and lines 529-545 for one it finds itself): 0 = the distance value is over 100 or the target stands at about the shooter's height, 1 = the target stands more than 0x46 lower, -1 = more than 0x46 higher; a shot at the ground always -1 (line 551); for buildings, walls and pitch the function does not write it, the old value stays (besides acquireShootTarget it is written only by UpdateSpearman lines 157, 261 and counted up by UpdateJuggler and UpdateFireEater - other units; searched 17.12.2026).",
    "kind": "table",
    "source": "UpdateCrossbowman @ 0055c7b0 line 351 (state US_FIRE_WEAPONUnk from line 334)",
    "title": "table field64_0x1614, aim height 1 (jugglerCount)",
@@ -6533,7 +6533,7 @@
    "states": [
     "US_FIRE_WEAPONUnk"
    ],
-   "what": "Aim height (jugglerCount, set by acquireShootTarget @ 0054b0d0 lines 151-166 for an ordered unit target and lines 529-545 for one it finds itself): 0 = the distance value is over 100 or the target stands at about the shooter's height, 1 = the target stands more than 0x46 lower, -1 = more than 0x46 higher; a shot at the ground always -1 (line 551); for buildings, walls and pitch the function does not write it, the old value stays (checker 06.12.2026: no other writer in the export).",
+   "what": "Aim height (jugglerCount, set by acquireShootTarget @ 0054b0d0 lines 151-166 for an ordered unit target and lines 529-545 for one it finds itself): 0 = the distance value is over 100 or the target stands at about the shooter's height, 1 = the target stands more than 0x46 lower, -1 = more than 0x46 higher; a shot at the ground always -1 (line 551); for buildings, walls and pitch the function does not write it, the old value stays (besides acquireShootTarget it is written only by UpdateSpearman lines 157, 261 and counted up by UpdateJuggler and UpdateFireEater - other units; searched 17.12.2026).",
    "kind": "table",
    "source": "UpdateCrossbowman @ 0055c7b0 line 356 (state US_FIRE_WEAPONUnk from line 334)",
    "title": "table field65_0x1640, aim height -1 (jugglerCount)",
@@ -9158,7 +9158,7 @@
     ]
    ],
    "ticks_per_step": null,
-   "ticks_note": "this state sets no animationSpeed - the value of the previous state stays (checker 06.12.2026); speed not shown",
+   "ticks_note": "this state sets no animationSpeed - the value of the previous state stays (all 375 writes of animationSpeed are in the units' own update functions, one of them in HorseArcher_DoShooting, which the horse archer's calls; counted 18.12.2026); speed not shown",
    "formula": "gfxNumber = 0x411 + facing + frame * 8, frame from field93_0x1c28",
    "facings": 8,
    "facing_rows": [
@@ -35689,7 +35689,7 @@
    "states": [
     "US_AIM_WEAPONUnk"
    ],
-   "what": "Aim height (jugglerCount, set by acquireShootTarget @ 0054b0d0 lines 151-166 for an ordered unit target and lines 529-545 for one it finds itself): 0 = the distance value is over 100 or the target stands at about the shooter's height, 1 = the target stands more than 0x46 lower, -1 = more than 0x46 higher; a shot at the ground always -1 (line 551); for buildings, walls and pitch the function does not write it, the old value stays (checker 06.12.2026: no other writer in the export).",
+   "what": "Aim height (jugglerCount, set by acquireShootTarget @ 0054b0d0 lines 151-166 for an ordered unit target and lines 529-545 for one it finds itself): 0 = the distance value is over 100 or the target stands at about the shooter's height, 1 = the target stands more than 0x46 lower, -1 = more than 0x46 higher; a shot at the ground always -1 (line 551); for buildings, walls and pitch the function does not write it, the old value stays (besides acquireShootTarget it is written only by UpdateSpearman lines 157, 261 and counted up by UpdateJuggler and UpdateFireEater - other units; searched 17.12.2026).",
    "kind": "table",
    "source": "UpdateSlinger @ 00572e80 line 257 (state US_AIM_WEAPONUnk from line 217)",
    "title": "table ANIM_Slinger_Throwing, aim height 0 (jugglerCount)",
@@ -35886,7 +35886,7 @@
    "states": [
     "US_AIM_WEAPONUnk"
    ],
-   "what": "Aim height (jugglerCount, set by acquireShootTarget @ 0054b0d0 lines 151-166 for an ordered unit target and lines 529-545 for one it finds itself): 0 = the distance value is over 100 or the target stands at about the shooter's height, 1 = the target stands more than 0x46 lower, -1 = more than 0x46 higher; a shot at the ground always -1 (line 551); for buildings, walls and pitch the function does not write it, the old value stays (checker 06.12.2026: no other writer in the export).",
+   "what": "Aim height (jugglerCount, set by acquireShootTarget @ 0054b0d0 lines 151-166 for an ordered unit target and lines 529-545 for one it finds itself): 0 = the distance value is over 100 or the target stands at about the shooter's height, 1 = the target stands more than 0x46 lower, -1 = more than 0x46 higher; a shot at the ground always -1 (line 551); for buildings, walls and pitch the function does not write it, the old value stays (besides acquireShootTarget it is written only by UpdateSpearman lines 157, 261 and counted up by UpdateJuggler and UpdateFireEater - other units; searched 17.12.2026).",
    "kind": "table",
    "source": "UpdateSlinger @ 00572e80 line 269 (state US_AIM_WEAPONUnk from line 217)",
    "title": "table ANIM_Slinger_Throwing, aim height -1 (jugglerCount)",
@@ -36083,7 +36083,7 @@
    "states": [
     "US_AIM_WEAPONUnk"
    ],
-   "what": "Aim height (jugglerCount, set by acquireShootTarget @ 0054b0d0 lines 151-166 for an ordered unit target and lines 529-545 for one it finds itself): 0 = the distance value is over 100 or the target stands at about the shooter's height, 1 = the target stands more than 0x46 lower, -1 = more than 0x46 higher; a shot at the ground always -1 (line 551); for buildings, walls and pitch the function does not write it, the old value stays (checker 06.12.2026: no other writer in the export).",
+   "what": "Aim height (jugglerCount, set by acquireShootTarget @ 0054b0d0 lines 151-166 for an ordered unit target and lines 529-545 for one it finds itself): 0 = the distance value is over 100 or the target stands at about the shooter's height, 1 = the target stands more than 0x46 lower, -1 = more than 0x46 higher; a shot at the ground always -1 (line 551); for buildings, walls and pitch the function does not write it, the old value stays (besides acquireShootTarget it is written only by UpdateSpearman lines 157, 261 and counted up by UpdateJuggler and UpdateFireEater - other units; searched 17.12.2026).",
    "kind": "table",
    "source": "UpdateSlinger @ 00572e80 line 280 (state US_AIM_WEAPONUnk from line 217)",
    "title": "table ANIM_Slinger_Throwing, aim height 1 (jugglerCount)",
@@ -36280,7 +36280,7 @@
    "states": [
     "US_FIRE_WEAPONUnk"
    ],
-   "what": "Aim height (jugglerCount, set by acquireShootTarget @ 0054b0d0 lines 151-166 for an ordered unit target and lines 529-545 for one it finds itself): 0 = the distance value is over 100 or the target stands at about the shooter's height, 1 = the target stands more than 0x46 lower, -1 = more than 0x46 higher; a shot at the ground always -1 (line 551); for buildings, walls and pitch the function does not write it, the old value stays (checker 06.12.2026: no other writer in the export).",
+   "what": "Aim height (jugglerCount, set by acquireShootTarget @ 0054b0d0 lines 151-166 for an ordered unit target and lines 529-545 for one it finds itself): 0 = the distance value is over 100 or the target stands at about the shooter's height, 1 = the target stands more than 0x46 lower, -1 = more than 0x46 higher; a shot at the ground always -1 (line 551); for buildings, walls and pitch the function does not write it, the old value stays (besides acquireShootTarget it is written only by UpdateSpearman lines 157, 261 and counted up by UpdateJuggler and UpdateFireEater - other units; searched 17.12.2026).",
    "kind": "table",
    "source": "UpdateSlinger @ 00572e80 line 321 (state US_FIRE_WEAPONUnk from line 316)",
    "title": "table field150_0x2c7c, aim height 0 (jugglerCount)",
@@ -36347,7 +36347,7 @@
    "states": [
     "US_FIRE_WEAPONUnk"
    ],
-   "what": "Aim height (jugglerCount, set by acquireShootTarget @ 0054b0d0 lines 151-166 for an ordered unit target and lines 529-545 for one it finds itself): 0 = the distance value is over 100 or the target stands at about the shooter's height, 1 = the target stands more than 0x46 lower, -1 = more than 0x46 higher; a shot at the ground always -1 (line 551); for buildings, walls and pitch the function does not write it, the old value stays (checker 06.12.2026: no other writer in the export).",
+   "what": "Aim height (jugglerCount, set by acquireShootTarget @ 0054b0d0 lines 151-166 for an ordered unit target and lines 529-545 for one it finds itself): 0 = the distance value is over 100 or the target stands at about the shooter's height, 1 = the target stands more than 0x46 lower, -1 = more than 0x46 higher; a shot at the ground always -1 (line 551); for buildings, walls and pitch the function does not write it, the old value stays (besides acquireShootTarget it is written only by UpdateSpearman lines 157, 261 and counted up by UpdateJuggler and UpdateFireEater - other units; searched 17.12.2026).",
    "kind": "table",
    "source": "UpdateSlinger @ 00572e80 line 332 (state US_FIRE_WEAPONUnk from line 316)",
    "title": "table field150_0x2c7c, aim height -1 (jugglerCount)",
@@ -36414,7 +36414,7 @@
    "states": [
     "US_FIRE_WEAPONUnk"
    ],
-   "what": "Aim height (jugglerCount, set by acquireShootTarget @ 0054b0d0 lines 151-166 for an ordered unit target and lines 529-545 for one it finds itself): 0 = the distance value is over 100 or the target stands at about the shooter's height, 1 = the target stands more than 0x46 lower, -1 = more than 0x46 higher; a shot at the ground always -1 (line 551); for buildings, walls and pitch the function does not write it, the old value stays (checker 06.12.2026: no other writer in the export).",
+   "what": "Aim height (jugglerCount, set by acquireShootTarget @ 0054b0d0 lines 151-166 for an ordered unit target and lines 529-545 for one it finds itself): 0 = the distance value is over 100 or the target stands at about the shooter's height, 1 = the target stands more than 0x46 lower, -1 = more than 0x46 higher; a shot at the ground always -1 (line 551); for buildings, walls and pitch the function does not write it, the old value stays (besides acquireShootTarget it is written only by UpdateSpearman lines 157, 261 and counted up by UpdateJuggler and UpdateFireEater - other units; searched 17.12.2026).",
    "kind": "table",
    "source": "UpdateSlinger @ 00572e80 line 342 (state US_FIRE_WEAPONUnk from line 316)",
    "title": "table field150_0x2c7c, aim height 1 (jugglerCount)",
@@ -42330,7 +42330,7 @@
    "states": [
     "US_ASSASSIN_CLIMBING_UP"
    ],
-   "what": "Climbing up the rope. The game draws the rope from gm/assasin_rope.gm1 (7 pictures, counted in the file 06.12.2026) before the assassin, so he stands in front of it (renderUnits @ 004e7810 lines 202-214), at a point of its own (field325_0x41c, field326_0x420 minus the height) and only in five of the eight directions (renderAssassinClimbingOverlay @ 004e2630 lines 22-33; checker 06.12.2026): picture 7 for a wall lower than 0x46, 6 under 100, 5 under 0x82, 4 under 0xa0, 3 under 0xbe, 2 under 0xd2, else 1 (imageIDUnk, UpdateAssassin lines 647-664) - not laid into the strip. The climb ends when its count of climbing steps (field323_0x418, animation steps outside 10-16, lines 682-687) reaches the wall height - 0x23 (lines 689-699).",
+   "what": "Climbing up the rope. The game draws the rope from gm/assasin_rope.gm1 (7 pictures, counted in the file 06.12.2026) before the assassin, so he stands in front of it (renderUnits @ 004e7810 lines 202-214), at a point of its own (field325_0x41c, field326_0x420 minus the height) and only in five of the eight directions (renderAssassinClimbingOverlay @ 004e2630 lines 22-33): picture 7 for a wall lower than 0x46, 6 under 100, 5 under 0x82, 4 under 0xa0, 3 under 0xbe, 2 under 0xd2, else 1 (imageIDUnk, UpdateAssassin lines 647-664) - not laid into the strip. The climb ends when its count of climbing steps (field323_0x418, animation steps outside 10-16, lines 682-687) reaches the wall height - 0x23 (lines 689-699).",
    "kind": "table",
    "source": "UpdateAssassin @ 005744d0 line 666 (state US_ASSASSIN_CLIMBING_UP from line 637)",
    "title": "table field160_0x2ed8",
@@ -46052,7 +46052,7 @@
    "states": [
     "US_MOVE_TO_DESTINATION"
    ],
-   "what": "Shooting while riding (US_MOVE_TO_DESTINATION, UpdateHorseArcher @ 0057ab50 lines 157-167: once horseArcherShootCheckInterval is over 100, no shot runs, an enemy is closer than 0x1b0 (Team-Liga 0x140, code_abgleich.json 0x57acae) and acquireShootTarget finds a target, horseArcherShootingVariation = 4; checker 06.12.2026): HorseArcher_DoShooting @ 00575820 plays the parts 4, 5, 6 one after the other (tables ANIM_Frames_HorseArcher_Shooting_1-3, lines 57-104), animationSpeed 1 (line 20); the horse keeps its walking pictures, since updateUnits @ 00579300 lines 620-625 leave the rider alone while a shot runs - one walk picture per move, a move every calculatedMovementSpeed + stateBasedSpeed 2 + 1 ticks (UpdateHorseArcher @ 0057ab50 lines 133-154). The rider turns to the target on his own (HorseArcher_DoShooting lines 22-53) - the strip shows him in the horse's direction, at the usual stateBasedSpeed 2 (0 with isMatchingSpeed or a move delay of 1-0x46, lines 138-154).",
+   "what": "Shooting while riding (US_MOVE_TO_DESTINATION, UpdateHorseArcher @ 0057ab50 lines 157-167: once horseArcherShootCheckInterval is over 100, no shot runs, an enemy is closer than 0x1b0 (Team-Liga 0x140, code_abgleich.json 0x57acae) and acquireShootTarget finds a target, horseArcherShootingVariation = 4; UpdateHorseArcher @ 0057ab50 lines 156-168): HorseArcher_DoShooting @ 00575820 plays the parts 4, 5, 6 one after the other (tables ANIM_Frames_HorseArcher_Shooting_1-3, lines 57-104), animationSpeed 1 (line 20); the horse keeps its walking pictures, since updateUnits @ 00579300 lines 620-625 leave the rider alone while a shot runs - one walk picture per move, a move every calculatedMovementSpeed + stateBasedSpeed 2 + 1 ticks (UpdateHorseArcher @ 0057ab50 lines 133-154). The rider turns to the target on his own (HorseArcher_DoShooting lines 22-53) - the strip shows him in the horse's direction, at the usual stateBasedSpeed 2 (0 with isMatchingSpeed or a move delay of 1-0x46, lines 138-154).",
    "kind": "layers",
    "source": "UpdateHorseArcher @ 0057ab50 lines 133-167; HorseArcher_DoShooting @ 00575820 lines 20, 57-104; updateUnits @ 00579300 lines 620-625",
    "title": "2 layers",
@@ -65981,7 +65981,7 @@
    "states": [
     "death"
    ],
-   "what": "The lord's death: picture = frame + 0x2e0, one direction (facingDirection 0; UpdateLord @ 0056c560 lines 892-906, label LAB_0056dccf, which the death branches jump to), at the end the still picture 0x2fc (line 900); a lord with unknownLordTypeBasedMissionSpecificValue_01 = 1 takes frame + 0x260 (local_10 = 0x80, lines 60-63). At step 0x10 the game plays general_warning1.wav for the lord's own player, and for the player who killed him (lastEncounteredEnemyPlayerID) one of general_victory3.wav, general_victory4.wav, general_victory5.wav at random (lines 907-931; checker 06.12.2026).",
+   "what": "The lord's death: picture = frame + 0x2e0, one direction (facingDirection 0; UpdateLord @ 0056c560 lines 892-906, label LAB_0056dccf, which the death branches jump to), at the end the still picture 0x2fc (line 900); a lord with unknownLordTypeBasedMissionSpecificValue_01 = 1 takes frame + 0x260 (local_10 = 0x80, lines 60-63). At step 0x10 the game plays general_warning1.wav for the lord's own player, and for the player who killed him (lastEncounteredEnemyPlayerID) one of general_victory3.wav, general_victory4.wav, general_victory5.wav at random (lines 907-931).",
    "kind": "table",
    "source": "UpdateLord @ 0056c560 lines 892-906 (animationSpeed 2, line 894)",
    "title": "table field18_0xb84",

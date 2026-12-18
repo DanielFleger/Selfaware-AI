@@ -1,0 +1,49 @@
+{
+ "out": "~/Documents/DD-Berichte/SAI/SAI_2026-12-18_wiki-fertig.html",
+ "kennung": "SAI",
+ "bereich": "SamurAI",
+ "datum": "18.12.2026",
+ "titel": "SHC-Wiki fertig: letzte Prüfer-Vermerke nachgelesen, Schadenswerte in den Einheiten-Tabellen",
+ "aufgabe": "Daniel 18.12.2026 „Während du gearbeitet hast, ist etwas schiefgelaufen. Bitte mach dort weiter, wo du aufgehört hast.“; davor 17.12. 21:03 (Schwestersitzung) „mach die älteren Prüfer-Vermerke auch noch“ und „ist dann das wiki damit fertig oder was?“",
+ "speicher": "sai-wiki-fertig-2026-12-18",
+ "ergebnis": "Das Wiki ist inhaltlich fertig: alle neun Spielbereiche, die Einstiegsseite mit 20 Regeln, und keine Aussage steht mehr nur auf dem Wort eines Prüfers. Die Runde vom 17.12. (18 ältere Vermerke, 4 rote Prüfer-Funde) war durch das Nutzungslimit liegen geblieben; die restlichen gelben und grauen Funde sind behoben, die Seite ist gebaut und auf Deutsch im Browser angesehen. Die Feuer-Seite liegt als Pull Request #18 beim UCP-Wiki, dort steht die Antwort noch aus (nachgesehen 18.12.).",
+ "projekt": "Selfaware-AI (Wissensseite SHC)",
+ "sitzung": "SAI: Wiki fertig machen",
+ "personen": "dfl",
+ "auftragsdatei": "Seite: Selfaware-AI/docs/research/Worker_Knowledge.html · Werkzeuge: tools/research/unit_sections.py, unit_frames_spec.py, worker_frames.py · Plan: docs/plans/Plan_SHC_Wiki_Spielbereiche.md · Prüfer: Dokumente/DD-Berichte/SAI/pruefer_2026-12-17_aeltere_vermerke.md · Pull Request: https://github.com/UnofficialCrusaderPatch/UCP-Wiki/pull/18",
+ "schlagwort": "wiki",
+ "frage": {
+  "text": "Nimmst du das Wiki so ab?",
+  "rat": "Ja – offen sind nur die weiteren Seiten fürs UCP-Wiki, und die warten auf eine Antwort zu Pull Request #18."
+ },
+ "punkte": [
+  {
+   "titel": "Letzte Prüfer-Vermerke",
+   "hint": "pruefer_2026-12-17_aeltere_vermerke.md; gezählt im Seitentext: „laut Prüfer“ 0-mal",
+   "marke": "erledigt",
+   "html": "<ul><li><b>Burgherr, Tempo:</b> vollständig – 2 beim Zielen, beim Gang im Leerlauf, auf dem Weg zu einem Gebäude und zu einem befohlenen Ort, 1 auf dem Weg zu seinem Bergfried. „Umsehen“ war falsch.</li><li><b>Wer nicht verschwindet:</b> 27 Funktionen setzen den Soldaten-Merker, zwei löschen ihn nur (vorher stand 29). Der verrutschte deutsche Satz im Funfact ist berichtigt.</li><li><b>Aus der Runde vom 17.12.:</b> Zielhöhe der Schützen, Tempo von Hase, Narr, Brennender Person, Bär und Kind, Zustände des Heilers, wer Gräben entfernt.</li><li><b>Gegenprobe:</b> Die Einheiten-Daten neu erzeugt – 0 Unterschiede, kein Neubau schreibt die alten Sätze zurück.</li></ul>",
+   "rat": "Nichts zu entscheiden."
+  },
+  {
+   "titel": "Neu in den Einheiten-Tabellen: Schaden an Gebäuden, Türmen und Mauern",
+   "hint": "unit_sections.py siege_damage, siege_values.json",
+   "marke": "ansehen",
+   "html": "<p>Teil 3 sagte bei 17 Einheitenarten „im Code, hier nicht gelesen“, obwohl Teil 9 die Werte für 15 davon schon hatte; beim Armbrustschützen fehlten die Zeilen ganz. Jetzt stehen sie auch dort, Grundspiel und Liga. Neu nachgelesen: der Sturmbock macht 50 je Stoß, der Sklave 8 – aber nur an Gebäuden, die nicht brennen können; alle anderen zündet er an.</p>",
+   "rat": "Ansehen: Teil 3, Schwertkämpfer – dort steht 70, in der Liga 100."
+  },
+  {
+   "titel": "Seasoning-Messung gestrichen",
+   "hint": "Teil 11; Daniel 17.12. 21:03 „Ich weiß nicht waurm du seasoning messen musst“",
+   "marke": "erledigt",
+   "html": "<p>Die Regel steht vollständig aus dem Code da. Auf der Seite steht weiter „gerechnet, nicht gemessen“. Eine eigene Grundspiel-Fassung mit Messbrücke habe ich dafür nicht gebaut; dein Download „Stronghold Crusader (English)“ ist unverändert.</p>",
+   "rat": "Nichts zu entscheiden."
+  },
+  {
+   "titel": "Was offen ist",
+   "hint": "gh pr view 18, 18.12.2026: OPEN, keine Kommentare",
+   "marke": "offen",
+   "html": "<ul><li><b>UCP-Wiki:</b> Pull Request #18 (Feuer) ist offen, ohne Konflikt, ohne Antwort. Seuche, Belagerung, KI, Karte, Spielablauf, Taktiken und Funfacts folgen auf demselben Weg, jeweils erst nach deinem Ja.</li><li>Nicht im Spiel gemessen: wie viele Äpfel Seasoning mehr bringt.</li></ul>",
+   "rat": "Auf die Antwort bei #18 warten."
+  }
+ ]
+}
