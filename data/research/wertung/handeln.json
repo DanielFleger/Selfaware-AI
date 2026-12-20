@@ -1,0 +1,29 @@
+{
+ "an": false,
+ "zeit": "2026-11-16 19:33:31",
+ "wer": "Seite",
+ "grund": "auf der Seite ausgeschaltet",
+ "verlauf": [
+  {
+   "zeit": "2026-11-16 19:32:54",
+   "wer": "Sitzung SAI",
+   "grund": "Daniel 16.11.2026 19:30 \"Ja, so starten\" auf \"Regler nur bewerten lassen und Probe 9 mit Kern 38 starten?\"",
+   "alt": false,
+   "neu": false
+  },
+  {
+   "zeit": "2026-11-16 19:33:22",
+   "wer": "Seite",
+   "grund": "auf der Seite eingeschaltet",
+   "alt": false,
+   "neu": true
+  },
+  {
+   "zeit": "2026-11-16 19:33:31",
+   "wer": "Seite",
+   "grund": "auf der Seite ausgeschaltet",
+   "alt": true,
+   "neu": false
+  }
+ ]
+}

@@ -1,0 +1,143 @@
+{
+ "granary": [
+  190,
+  336
+ ],
+ "market": [
+  200,
+  336
+ ],
+ "farms": [
+  [
+   162,
+   322,
+   0
+  ],
+  [
+   174,
+   322,
+   0
+  ],
+  [
+   186,
+   322,
+   0
+  ],
+  [
+   198,
+   322,
+   0
+  ],
+  [
+   210,
+   322,
+   0
+  ],
+  [
+   162,
+   310,
+   880
+  ],
+  [
+   174,
+   310,
+   880
+  ],
+  [
+   186,
+   310,
+   880
+  ],
+  [
+   198,
+   310,
+   880
+  ],
+  [
+   210,
+   310,
+   880
+  ]
+ ],
+ "hovels": [],
+ "markt_huetten_weg": false,
+ "laufart": "farmzahl_frei",
+ "takt_bauer": true,
+ "economy": true,
+ "reihe": [
+  [
+   "granary",
+   190,
+   336,
+   0
+  ],
+  [
+   "market",
+   200,
+   336,
+   0
+  ],
+  [
+   "farm",
+   162,
+   322,
+   0
+  ],
+  [
+   "farm",
+   174,
+   322,
+   0
+  ],
+  [
+   "farm",
+   186,
+   322,
+   0
+  ],
+  [
+   "farm",
+   198,
+   322,
+   0
+  ],
+  [
+   "farm",
+   210,
+   322,
+   0
+  ],
+  [
+   "farm",
+   162,
+   310,
+   880
+  ],
+  [
+   "farm",
+   174,
+   310,
+   880
+  ],
+  [
+   "farm",
+   186,
+   310,
+   880
+  ],
+  [
+   "farm",
+   198,
+   310,
+   880
+  ],
+  [
+   "farm",
+   210,
+   310,
+   880
+  ]
+ ],
+ "herkunft": "lauf_r2 (29.11.): Kornspeicher, Markt und 10 Farmen mit ihren damaligen Bautakten - Messlauf fuer die Bauern-Wege am Standort (190,336), Daniel 30.11.2026 20:55",
+ "schritte": true
+}

@@ -1,0 +1,157 @@
+{
+ "partie": "20261111_231047",
+ "erfasst": "2026-11-11 23:18",
+ "lenker_spieler": 1,
+ "gegner": null,
+ "anmerkung": null,
+ "letzter_tick": 14190,
+ "konsole": "data\\research\\aufstellung_20261111_231047_raid_wirkung_pp_gegnerki2_tempo200_einheitenmax20_i2_konsole.txt",
+ "lage": "data\\research\\lage_20261111_231055_i2.jsonl.gz",
+ "truppen": [
+  {
+   "t": 662,
+   "je_spieler": {
+    "1": {
+     "E_ARCHER": 5,
+     "E_SPEAR": 7
+    },
+    "2": {
+     "E_XBOW": 5,
+     "E_PIKE": 2,
+     "A_SLINGER": 5
+    }
+   }
+  },
+  {
+   "t": 3050,
+   "je_spieler": {
+    "1": {
+     "E_ARCHER": 5,
+     "E_SPEAR": 7
+    },
+    "2": {
+     "E_XBOW": 5,
+     "E_PIKE": 2,
+     "A_SLINGER": 5,
+     "A_FIRETHROWER": 3
+    }
+   }
+  },
+  {
+   "t": 6020,
+   "je_spieler": {
+    "1": {
+     "E_ARCHER": 5,
+     "E_SPEAR": 7
+    },
+    "2": {
+     "E_XBOW": 5,
+     "E_PIKE": 2,
+     "A_SLINGER": 5,
+     "A_FIRETHROWER": 3
+    }
+   }
+  },
+  {
+   "t": 9073,
+   "je_spieler": {
+    "1": {
+     "A_SLAVE": 2,
+     "E_ARCHER": 5,
+     "E_SPEAR": 7
+    },
+    "2": {
+     "E_XBOW": 5,
+     "E_PIKE": 2,
+     "A_SLINGER": 5,
+     "A_FIRETHROWER": 3
+    }
+   }
+  },
+  {
+   "t": 12052,
+   "je_spieler": {
+    "1": {
+     "A_SLAVE": 2,
+     "E_ARCHER": 5,
+     "E_SPEAR": 7,
+     "A_ARCHER": 2,
+     "A_HARCHER": 1
+    },
+    "2": {
+     "A_SLINGER": 20,
+     "E_XBOW": 5,
+     "E_PIKE": 2,
+     "A_FIRETHROWER": 3,
+     "A_SLAVE": 2
+    }
+   }
+  }
+ ],
+ "lenker": {
+  "start_befehl": "START-BEFEHL Instanz 2: uv run python -m selfaware.runtime.live.erstes_spiel leere_ki=nein experiment=ja regel50=nein minuten=15 tempo=200 bis_tick=40000 ziel_tick=40000 streitkolben=0 weg=feldzug produktion=nein bier=ja abriss=nein assassinen=20 aufloesen=ende b_versatz=600 bevoelkerung_ziel=90 einzelkauf=nein entscheider=kausal gegner=1 gegner_ki=2 gute_dinge=0 haushalt_rand=650 holz_kaufen=ja holz_spam=20 holzfaeller_je_baum=4 holzfaeller_max=30 holzfaeller_vorab=4 huetten_voraus=nein je_arbeiter=ja joch_nach_stein=ja \"karte=Liga_Paradise Plains\" kasse=nein kasse_grenze=0 kasse_stufe=11 nahrung_ausbau=nein notwerbung=ja penner=20 rationen=doppelt schub=nein stein_max=nein stein_parallel=ja steinbruch_zuerst=nein steuer_ende=nein steuer_runter=90 umzug=frueh v14=nein vollbeschaeftigung=ja wachstum_boden=9500 waechter=ja stopp_tote=0 kernweg=ja vorstoss=ja bestellung=raid ausweichen=ja endspurt=nein ohne_angriff=ja aufstellung=raid_wirkung_pp einheiten_max=20",
+  "ereignisse": {
+   "ANWERBEN-BREMSE": 4,
+   "WERBE": 4,
+   "FELDZUG": 0,
+   "RAID": 9,
+   "STILLSTAND": 8,
+   "HUNGER": 0,
+   "PLANER wartet": 4,
+   "Seasoning": 18,
+   "LORDWACHE": 0,
+   "ENDSPURT": 1,
+   "Reiter": 19
+  },
+  "anwerbungen": 2,
+  "gold_bei_bremse": [
+   {
+    "t": 4347,
+    "gold": 52,
+    "braucht": 145
+   },
+   {
+    "t": 7580,
+    "gold": 7,
+    "braucht": 70
+   },
+   {
+    "t": 10516,
+    "gold": 37,
+    "braucht": 70
+   },
+   {
+    "t": 13340,
+    "gold": 42,
+    "braucht": 70
+   }
+  ],
+  "letzte_stand": "STAND Tick 14259 | Feuer 23, Leute 97/107 | Huette 12, Holzfaellerhuette 14 (Arbeiter 14/14), Ochsenkarren 13 (Arbeiter 13/13), Eisenmine 4 (Arbeiter 8/8), Soeldnerposten 1, Lagerplatz 8, Kornspeicher 1, Steinbruch 4 (Arbeiter 12/12), 21 4, Marktplatz 1, Hopfenfarm 1 (Arbeiter 1/1), Apfelplantage 25 (Arbeiter 25/25), Bergfried 1, 55 1, 56 1, 57 1, 58 1, Fallgrube 7, 71 1, 72 1, 73 1 | offen - | bestellt 54, bestaetigt 54, gescheitert 0, abgelehnt 118"
+ },
+ "vergleich": {
+  "zeilen": [
+   "VERGLEICH Spieler [1, 2], Tick 662 bis 14190 (Fenster 1000 Ticks, gleitend ueber 3; Statuszeile fuer [1], Ertrag fuer keinen)",
+   "NACHTEIL Spieler 2 gegenueber Spieler 1: hinten ab Tick 0 - je Kennzahl ab Tick (Spieler 2 zu 1 dort -> am Ende): Gebaeude 0 (16 zu 37 -> 63 zu 94); liefernde Betriebe 5000 (6.0 zu 9.2 -> 9.4 zu 15)",
+   "EINBRUCH Spieler 2 ab Tick 5000: am staerksten brach die Wirtschaft ein: liefernde Betriebe - Mittel der 3000 Ticks davor 2.5 zu 2.0, danach 5.8 zu 12 (Spieler 2 zu 1)",
+   "KETTE Spieler 2 (alle Einbrueche nach Zeit, Staerke in Klammern): 5000 liefernde Betriebe 2.5 zu 2.0 -> 5.8 zu 12 (1.2); 10000 Gebaeude 46 zu 59 -> 56 zu 80 (0.2)",
+   "NACHTEIL Spieler 1 gegenueber Spieler 2: hinten ab Tick 1000 - je Kennzahl ab Tick (Spieler 1 zu 2 dort -> am Ende): Truppen 1000 (12 zu 14 -> 18 zu 31)",
+   "EINBRUCH Spieler 1 ab Tick 11000: Truppen - Mittel der 3000 Ticks davor 14 zu 17, danach 16 zu 28 (Spieler 1 zu 2)",
+   "KETTE Spieler 1 (alle Einbrueche nach Zeit, Staerke in Klammern): 11000 Truppen 14 zu 17 -> 16 zu 28 (0.5)"
+  ],
+  "datei": "data\\research\\lernen\\partievergleich_20261111_231047.json"
+ },
+ "gold": {
+  "zeilen": [
+   "Einnahmen 850 in 39 Schritten, Groessen [(15, 16), (5, 5), (10, 3), (20, 3), (25, 3), (60, 2)]",
+   "davon ueber einen Monatswechsel (Steuer): 5 Schritte, 83 Gold",
+   "Ausgaben -795 in 25 Schritten, Groessen [(-15, 7), (-10, 6), (-70, 4), (-60, 3), (-45, 1), (-5, 1), (-25, 1), (-20, 1)]",
+   "Holz je besetzter Holzfaellerhuette und 1.000 Ticks: 4.9 (Wissensregister L3: 5,3 bei 55-75 Feldern Weg)",
+   "Spieler 1: 10 Einheiten, 555 Gold: 4 Assassine (70 Balance), 3 arab.Bogen (60 Balance), 2 Sklave (10 Balance), 1 Pferdebogen (75 Balance)",
+   "Spieler 2: 20 Einheiten, 620 Gold: 15 Schleuder (15 Balance), 3 Feuerwerfer (125 Balance), 2 Sklave (10 Balance)",
+   "Spieler 1: 23 Fallgrube, 20 Apfelplantage, 12 Huette, 12 Ochsenkarren, 8 Lagerplatz, 4 Eisenmine, 3 Steinbruch, 3 21, 1 Hopfenfarm",
+   "Spieler 2: 12 Holzfaellerhuette, 12 Lagerplatz, 7 Ochsenkarren, 4 Huette, 4 Getreidefarm, 3 Brunnen, 2 Steinbruch, 2 21, 1 Milchviehhof, 1 Hopfenfarm, 1 Soeldnerposten, 1 57, 1 58, 1 56, 1 Waffenlager"
+  ],
+  "datei": "data/research/lernen/gold_20261111_231047.txt",
+  "fehler": null
+ }
+}

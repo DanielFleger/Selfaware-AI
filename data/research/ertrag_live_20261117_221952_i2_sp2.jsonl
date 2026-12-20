@@ -1,0 +1,2 @@
+{"t": 1694, "dt": 721, "zug": {"eisen": 0, "stein": 0, "apfel": 0, "fleisch": 0, "holz": 14}, "verk": {"holz": 40, "fleisch": 10}, "gebaut": {"holz": 15}, "besetzt": {"Apfelplantage": 5, "Holzfaeller": 13}, "gewicht": {"Apfelplantage": 0.0, "Holzfaeller": 0.0}}
+{"t": 1978, "dt": 284, "zug": {"eisen": 0, "stein": 0, "apfel": 0, "fleisch": 0, "holz": 34}, "verk": {"holz": 40}, "gebaut": {"holz": 3, "gold": 15}, "besetzt": {"Apfelplantage": 6, "Holzfaeller": 15, "Steinbruch+Ochsenjoch": 1}, "gewicht": {"Apfelplantage": 0.0, "Holzfaeller": 0.0, "Steinbruch+Ochsenjoch": 0.0}}

@@ -1,0 +1,117 @@
+{
+ "fehler": [
+  {
+   "art": "F5 Kette",
+   "takt": 2449,
+   "einheit": 336,
+   "text": "E_SPEAR 24: dig (188,234) via module: NO PROGRESS - seen at tick 1308, no step closer for 626 ticks (4 fields left, position (192,235))\r"
+  }
+ ],
+ "takt": 2478,
+ "konsole": "aufstellung_20261113_220249_raid_wirkung_pp_i2_konsole.txt",
+ "gruppe": [
+  [
+   308,
+   22
+  ],
+  [
+   309,
+   22
+  ],
+  [
+   310,
+   22
+  ],
+  [
+   311,
+   22
+  ],
+  [
+   312,
+   22
+  ],
+  [
+   330,
+   24
+  ],
+  [
+   331,
+   24
+  ],
+  [
+   332,
+   24
+  ],
+  [
+   333,
+   24
+  ],
+  [
+   334,
+   24
+  ],
+  [
+   335,
+   24
+  ],
+  [
+   336,
+   24
+  ]
+ ],
+ "hoechst": 12,
+ "zustaende": {
+  "308": {
+   "laeuft": 56,
+   "kaempft": 2
+  },
+  "309": {
+   "laeuft": 46,
+   "steht_ohne_ziel": 12
+  },
+  "310": {
+   "laeuft": 54,
+   "steht_ohne_ziel": 4
+  },
+  "311": {
+   "laeuft": 46,
+   "steht_ohne_ziel": 12
+  },
+  "312": {
+   "laeuft": 55,
+   "steht_ohne_ziel": 3
+  },
+  "330": {
+   "laeuft": 28,
+   "steht_ohne_ziel": 6,
+   "kaempft": 19
+  },
+  "331": {
+   "laeuft": 29,
+   "steht_ohne_ziel": 5,
+   "kaempft": 19
+  },
+  "332": {
+   "laeuft": 28,
+   "steht_ohne_ziel": 6,
+   "kaempft": 19
+  },
+  "333": {
+   "laeuft": 24,
+   "steht_ohne_ziel": 29
+  },
+  "334": {
+   "laeuft": 23,
+   "steht_ohne_ziel": 30
+  },
+  "335": {
+   "laeuft": 25,
+   "steht_ohne_ziel": 28
+  },
+  "336": {
+   "laeuft": 17,
+   "steht_ohne_ziel": 19,
+   "kaempft": 17
+  }
+ }
+}

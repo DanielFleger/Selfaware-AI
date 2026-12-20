@@ -1,0 +1,68 @@
+[
+ {
+  "versuch": "alone-alone",
+  "einheit": 397,
+  "ziel1": [
+   225,
+   184
+  ],
+  "ziel1_nach": 3,
+  "ziel2": [
+   200,
+   159
+  ],
+  "ziel2_nach_takten": 5,
+  "gruppen": [
+   0,
+   1248,
+   1249
+  ],
+  "antwort2": [
+   "[villagestudio]: ANGRIFF Tick 2509: 1 Einheiten, Gruppe 1248, Art 17, Ziel 200 (uid 159) - Auswahl=true Befehl=true"
+  ]
+ },
+ {
+  "versuch": "pair-then-one",
+  "einheit": 313,
+  "ziel1": [
+   225,
+   184
+  ],
+  "ziel1_nach": 6,
+  "ziel2": [
+   200,
+   159
+  ],
+  "ziel2_nach_takten": 3,
+  "gruppen": [
+   0,
+   1248,
+   1249
+  ],
+  "antwort2": [
+   "[villagestudio]: ANGRIFF Tick 2732: 1 Einheiten, Gruppe 1248, Art 17, Ziel 200 (uid 159) - Auswahl=true Befehl=true"
+  ]
+ },
+ {
+  "versuch": "pair-pair",
+  "einheit": 308,
+  "ziel1": [
+   225,
+   184
+  ],
+  "ziel1_nach": 3,
+  "ziel2": [
+   200,
+   159
+  ],
+  "ziel2_nach_takten": 4,
+  "gruppen": [
+   0,
+   1248,
+   1249
+  ],
+  "antwort2": [
+   "[villagestudio]: ANGRIFF Tick 2965: 2 Einheiten, Gruppe 1248, Art 17, Ziel 200 (uid 159) - Auswahl=true Befehl=true"
+  ]
+ }
+]

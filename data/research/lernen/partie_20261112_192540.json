@@ -1,0 +1,312 @@
+{
+ "partie": "20261112_192540",
+ "erfasst": "2026-11-12 19:34",
+ "lenker_spieler": 1,
+ "gegner": null,
+ "anmerkung": null,
+ "letzter_tick": 40022,
+ "konsole": "data\\research\\aufstellung_20261112_192540_raid_wirkung_pp_gegnerki2_tempo200_einheitenmax20_i2_konsole.txt",
+ "lage": "data\\research\\lage_20261112_192545_i2.jsonl.gz",
+ "truppen": [
+  {
+   "t": 769,
+   "je_spieler": {
+    "1": {
+     "E_ARCHER": 5,
+     "E_SPEAR": 7
+    },
+    "2": {
+     "E_XBOW": 5,
+     "E_PIKE": 2,
+     "A_SLINGER": 5
+    }
+   }
+  },
+  {
+   "t": 3047,
+   "je_spieler": {
+    "1": {
+     "E_ARCHER": 5,
+     "E_SPEAR": 7
+    },
+    "2": {
+     "E_XBOW": 5,
+     "E_PIKE": 2,
+     "A_SLINGER": 5,
+     "A_FIRETHROWER": 3
+    }
+   }
+  },
+  {
+   "t": 6040,
+   "je_spieler": {
+    "1": {
+     "E_ARCHER": 5,
+     "E_SPEAR": 7
+    },
+    "2": {
+     "E_XBOW": 5,
+     "E_PIKE": 2,
+     "A_SLINGER": 5,
+     "A_FIRETHROWER": 3
+    }
+   }
+  },
+  {
+   "t": 9034,
+   "je_spieler": {
+    "1": {
+     "E_ARCHER": 5,
+     "E_SPEAR": 7
+    },
+    "2": {
+     "E_XBOW": 5,
+     "E_PIKE": 2,
+     "A_SLINGER": 5,
+     "A_FIRETHROWER": 3
+    }
+   }
+  },
+  {
+   "t": 12176,
+   "je_spieler": {
+    "1": {
+     "E_ARCHER": 5,
+     "E_SPEAR": 7
+    },
+    "2": {
+     "E_XBOW": 5,
+     "A_SLINGER": 20,
+     "E_PIKE": 2,
+     "A_FIRETHROWER": 3
+    }
+   }
+  },
+  {
+   "t": 15011,
+   "je_spieler": {
+    "1": {
+     "E_ARCHER": 3,
+     "E_SPEAR": 7
+    },
+    "2": {
+     "E_XBOW": 5,
+     "A_SLINGER": 17,
+     "E_PIKE": 2,
+     "A_FIRETHROWER": 3,
+     "A_SLAVE": 3
+    }
+   }
+  },
+  {
+   "t": 18003,
+   "je_spieler": {
+    "2": {
+     "A_SLINGER": 10,
+     "E_XBOW": 5,
+     "E_PIKE": 2,
+     "A_FIRETHROWER": 3,
+     "A_SLAVE": 4
+    },
+    "1": {
+     "E_ARCHER": 3,
+     "E_SPEAR": 7
+    }
+   }
+  },
+  {
+   "t": 21047,
+   "je_spieler": {
+    "2": {
+     "A_SLINGER": 16,
+     "E_XBOW": 5,
+     "E_PIKE": 2,
+     "A_FIRETHROWER": 3
+    },
+    "1": {
+     "E_ARCHER": 3,
+     "E_SPEAR": 7
+    }
+   }
+  },
+  {
+   "t": 24127,
+   "je_spieler": {
+    "2": {
+     "A_SLINGER": 18,
+     "E_XBOW": 5,
+     "E_PIKE": 2,
+     "A_FIRETHROWER": 3
+    },
+    "1": {
+     "E_ARCHER": 3,
+     "E_SPEAR": 7
+    }
+   }
+  },
+  {
+   "t": 27124,
+   "je_spieler": {
+    "2": {
+     "A_SLINGER": 19,
+     "E_XBOW": 5,
+     "E_PIKE": 2,
+     "A_FIRETHROWER": 3,
+     "A_SLAVE": 4
+    },
+    "1": {
+     "E_ARCHER": 2,
+     "E_SPEAR": 7
+    }
+   }
+  },
+  {
+   "t": 30013,
+   "je_spieler": {
+    "1": {
+     "E_ARCHER": 2,
+     "E_SPEAR": 7
+    },
+    "2": {
+     "E_XBOW": 5,
+     "A_SLINGER": 18,
+     "E_PIKE": 2,
+     "A_FIRETHROWER": 3,
+     "A_SLAVE": 1
+    }
+   }
+  },
+  {
+   "t": 33127,
+   "je_spieler": {
+    "2": {
+     "A_SLINGER": 21,
+     "A_SLAVE": 5,
+     "E_XBOW": 5,
+     "E_PIKE": 2,
+     "A_FIRETHROWER": 3
+    },
+    "1": {
+     "E_ARCHER": 2,
+     "E_SPEAR": 7
+    }
+   }
+  },
+  {
+   "t": 36089,
+   "je_spieler": {
+    "2": {
+     "A_SLINGER": 22,
+     "E_XBOW": 5,
+     "E_PIKE": 5,
+     "A_FIRETHROWER": 3,
+     "A_SLAVE": 1
+    },
+    "1": {
+     "E_SPEAR": 7
+    }
+   }
+  },
+  {
+   "t": 39010,
+   "je_spieler": {
+    "2": {
+     "A_SLINGER": 23,
+     "E_PIKE": 8,
+     "E_XBOW": 7,
+     "S_BALLISTA": 1,
+     "A_FIRETHROWER": 4,
+     "A_SLAVE": 4
+    },
+    "1": {
+     "E_SPEAR": 7
+    }
+   }
+  }
+ ],
+ "lenker": {
+  "start_befehl": "START-BEFEHL Instanz 2: uv run python -m selfaware.runtime.live.erstes_spiel leere_ki=nein experiment=ja regel50=nein minuten=15 tempo=200 bis_tick=40000 ziel_tick=40000 streitkolben=0 weg=feldzug produktion=nein bier=ja abriss=nein assassinen=20 aufloesen=ende b_versatz=600 bevoelkerung_ziel=90 einzelkauf=nein entscheider=kausal gegner=1 gegner_ki=2 gute_dinge=0 haushalt_rand=650 holz_kaufen=ja holz_spam=20 holzfaeller_je_baum=4 holzfaeller_max=30 holzfaeller_vorab=4 huetten_voraus=nein je_arbeiter=ja joch_nach_stein=ja \"karte=Liga_Paradise Plains\" kasse=nein kasse_grenze=0 kasse_stufe=11 nahrung_ausbau=nein notwerbung=ja penner=20 rationen=doppelt schub=nein stein_max=nein stein_parallel=ja steinbruch_zuerst=nein steuer_ende=nein steuer_runter=90 umzug=frueh v14=nein vollbeschaeftigung=ja wachstum_boden=9500 waechter=ja stopp_tote=0 kernweg=ja vorstoss=ja bestellung=raid ausweichen=ja endspurt=nein ohne_angriff=ja vorstoss_bis=40000 aufstellung=raid_wirkung_pp einheiten_max=20",
+  "ereignisse": {
+   "ANWERBEN-BREMSE": 8,
+   "WERBE": 8,
+   "FELDZUG": 0,
+   "RAID": 480,
+   "STILLSTAND": 50,
+   "HUNGER": 5,
+   "PLANER wartet": 3,
+   "Seasoning": 13,
+   "LORDWACHE": 0,
+   "ENDSPURT": 1,
+   "Reiter": 1
+  },
+  "anwerbungen": 26,
+  "gold_bei_bremse": [
+   {
+    "t": 5360,
+    "gold": 46,
+    "braucht": 145
+   },
+   {
+    "t": 10157,
+    "gold": 11,
+    "braucht": 70
+   },
+   {
+    "t": 12723,
+    "gold": 36,
+    "braucht": 70
+   },
+   {
+    "t": 15835,
+    "gold": 322,
+    "braucht": 70
+   },
+   {
+    "t": 20673,
+    "gold": 46,
+    "braucht": 70
+   },
+   {
+    "t": 25537,
+    "gold": 1095,
+    "braucht": 70
+   },
+   {
+    "t": 30658,
+    "gold": 3441,
+    "braucht": 70
+   },
+   {
+    "t": 35351,
+    "gold": 5792,
+    "braucht": 70
+   }
+  ],
+  "letzte_stand": "STAND Tick 40038 | Feuer 25, Leute 207/222 | Huette 26, Holzfaellerhuette 12 (Arbeiter 12/12), Ochsenkarren 16 (Arbeiter 16/16), Eisenmine 4 (Arbeiter 8/8), Jaegerhuette 81 (Arbeiter 81/81), Soeldnerposten 1, Lagerplatz 12, Brauerei 1, Kornspeicher 1, Steinbruch 4 (Arbeiter 12/12), 21 4, Wirtshaus 1, Marktplatz 1, Hopfenfarm 4 (Arbeiter 4/4), Apfelplantage 48 (Arbeiter 47/48), Bergfried 1, 55 1, 56 1, 57 1, 58 1, Fallgrube 7, 71 1, 72 1, 73 1 | offen - | bestellt 194, bestaetigt 189, gescheitert 5, abgelehnt 463"
+ },
+ "vergleich": {
+  "zeilen": [
+   "VERGLEICH Spieler [1, 2], Tick 769 bis 40022 (Fenster 1000 Ticks, gleitend ueber 3; Statuszeile fuer [1], Ertrag fuer keinen)",
+   "NACHTEIL Spieler 2 gegenueber Spieler 1: hinten ab Tick 0 - je Kennzahl ab Tick (Spieler 2 zu 1 dort -> am Ende): Gebaeude 0 (16 zu 38 -> 125 zu 224); liefernde Betriebe 4000 (3.7 zu 5.6 -> 16 zu 16)",
+   "EINBRUCH Spieler 2 ab Tick 4000: am staerksten brach die Wirtschaft ein: liefernde Betriebe - Mittel der 3000 Ticks davor 0.8 zu 0.6, danach 4.5 zu 9.7 (Spieler 2 zu 1)",
+   "KETTE Spieler 2 (alle Einbrueche nach Zeit, Staerke in Klammern): 4000 liefernde Betriebe 0.8 zu 0.6 -> 4.5 zu 9.7 (0.8); 20000 Gebaeude 75 zu 113 -> 83 zu 138 (0.6)",
+   "NACHTEIL Spieler 1 gegenueber Spieler 2: hinten ab Tick 1000 - je Kennzahl ab Tick (Spieler 1 zu 2 dort -> am Ende): Truppen 1000 (12 zu 14 -> 7.0 zu 45)",
+   "EINBRUCH Spieler 1 ab Tick 11000: Truppen - Mittel der 3000 Ticks davor 12 zu 17, danach 12 zu 28 (Spieler 1 zu 2)",
+   "KETTE Spieler 1 (alle Einbrueche nach Zeit, Staerke in Klammern): 11000 Truppen 12 zu 17 -> 12 zu 28 (1.4)"
+  ],
+  "datei": "data\\research\\lernen\\partievergleich_20261112_192540.json"
+ },
+ "gold": {
+  "zeilen": [
+   "Einnahmen 10821 in 115 Schritten, Groessen [(15, 13), (5, 8), (75, 4), (95, 4), (25, 3), (40, 3)]",
+   "davon ueber einen Monatswechsel (Steuer): 29 Schritte, 2540 Gold",
+   "Ausgaben -2671 in 48 Schritten, Groessen [(-15, 8), (-120, 6), (-30, 4), (-55, 4), (-35, 3), (-60, 3), (-20, 3), (-45, 2)]",
+   "Holz je besetzter Holzfaellerhuette und 1.000 Ticks: 4.1 (Wissensregister L3: 5,3 bei 55-75 Feldern Weg)",
+   "Spieler 2: 77 Einheiten, 1695 Gold: 49 Schleuder (15 Balance), 16 Sklave (10 Balance), 6 Pike (40 Balance), 4 Feuerwerfer (125 Balance), 2 Armbrust (30 Balance)",
+   "Spieler 1: 87 Jaegerhuette, 46 Apfelplantage, 25 Huette, 20 Fallgrube, 15 Ochsenkarren, 12 Lagerplatz, 5 Hopfenfarm, 4 Eisenmine, 3 Steinbruch, 3 21, 1 Brauerei, 1 Wirtshaus",
+   "Spieler 2: 19 Holzfaellerhuette, 12 Lagerplatz, 10 Huette, 10 Baeckerei, 9 Brunnen, 8 Ochsenkarren, 6 Getreidefarm, 4 Eisenmine, 3 Kleines Torhaus (Durchfahrt O-W), 2 Steinbruch, 2 21, 2 Milchviehhof, 2 57, 2 58, 2 56, 2 Waffenlager, 2 Kapelle, 2 Brauerei, 2 Lanzenmacher, 2 Ruestungsschmied, 2 Gerberei, 2 Wirtshaus, 2 Wachturm, 1 Hopfenfarm, 1 Soeldnerposten, 1 Muehle, 1 Marktplatz, 1 Eckiger Turm, 1 Pechgraeber, 1 Kaserne, 1 Zugbruecke, 1 Geschuetzturm, 1 Ingenieursgilde, 1 53, 1 54"
+  ],
+  "datei": "data/research/lernen/gold_20261112_192540.txt",
+  "fehler": null
+ }
+}

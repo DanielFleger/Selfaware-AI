@@ -1,0 +1,164 @@
+{
+ "fehler": [
+  {
+   "art": "F3 untaetig",
+   "takt": 8738,
+   "einheit": 407,
+   "typ": 71,
+   "ort": [
+    158,
+    288
+   ],
+   "text": "Soeldner seit 2005 Takten zu Hause ohne Angriffsziel"
+  }
+ ],
+ "takt": 8738,
+ "konsole": "aufstellung_20261111_223815_raid_wirkung_pp_gegnerki2_tempo200_einheitenmax20_i2_konsole.txt",
+ "gruppe": [
+  [
+   309,
+   22
+  ],
+  [
+   310,
+   22
+  ],
+  [
+   311,
+   22
+  ],
+  [
+   312,
+   22
+  ],
+  [
+   313,
+   22
+  ],
+  [
+   331,
+   24
+  ],
+  [
+   332,
+   24
+  ],
+  [
+   333,
+   24
+  ],
+  [
+   334,
+   24
+  ],
+  [
+   335,
+   24
+  ],
+  [
+   336,
+   24
+  ],
+  [
+   337,
+   24
+  ],
+  [
+   389,
+   71
+  ],
+  [
+   404,
+   71
+  ],
+  [
+   407,
+   71
+  ],
+  [
+   409,
+   71
+  ]
+ ],
+ "hoechst": 15,
+ "zustaende": {
+  "309": {
+   "laeuft": 65,
+   "steht_ohne_ziel": 145,
+   "kaempft": 5
+  },
+  "310": {
+   "laeuft": 50,
+   "steht_ohne_ziel": 152,
+   "kaempft": 13
+  },
+  "311": {
+   "laeuft": 64,
+   "steht_ohne_ziel": 140,
+   "kaempft": 11
+  },
+  "312": {
+   "laeuft": 35,
+   "steht_ohne_ziel": 167,
+   "kaempft": 13
+  },
+  "313": {
+   "laeuft": 59,
+   "steht_ohne_ziel": 144,
+   "kaempft": 12
+  },
+  "331": {
+   "laeuft": 41,
+   "steht_ohne_ziel": 6,
+   "kaempft": 155,
+   "steht_mit_ziel": 8
+  },
+  "332": {
+   "laeuft": 36,
+   "steht_ohne_ziel": 15,
+   "kaempft": 147,
+   "steht_mit_ziel": 12
+  },
+  "333": {
+   "laeuft": 38,
+   "steht_ohne_ziel": 5,
+   "kaempft": 148,
+   "steht_mit_ziel": 19
+  },
+  "334": {
+   "laeuft": 53,
+   "steht_ohne_ziel": 5,
+   "kaempft": 145,
+   "steht_mit_ziel": 7
+  },
+  "335": {
+   "laeuft": 28,
+   "steht_ohne_ziel": 182
+  },
+  "336": {
+   "laeuft": 27,
+   "steht_ohne_ziel": 183
+  },
+  "337": {
+   "laeuft": 25,
+   "steht_ohne_ziel": 185
+  },
+  "389": {
+   "laeuft": 51,
+   "steht_ohne_ziel": 8
+  },
+  "404": {
+   "laeuft": 50,
+   "steht_ohne_ziel": 8,
+   "kaempft": 1
+  },
+  "407": {
+   "laeuft": 6,
+   "steht_ohne_ziel": 51
+  },
+  "409": {
+   "laeuft": 6,
+   "steht_ohne_ziel": 50
+  }
+ }
+}

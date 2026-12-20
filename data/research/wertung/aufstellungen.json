@@ -96,6 +96,858 @@
     }
    },
    "quelle": "Probe 8 mit probe_zielvergabe_lager.py: shc.partie(Karte, '8,16', '', 'unten,oben') - Platz 8 Kriegsfuerst unten, Platz 16 SamurAI oben (Aufstellung Daniel 15.11.2026 21:49); Start 16.11.2026 18:44, Lenker-Mitschrift partie_20261116_184439"
+  },
+  "lage_20261116_193458_i2_sp2.jsonl.gz": {
+   "plaetze": {
+    "1": {
+     "platz": 8
+    },
+    "2": {
+     "platz": 16,
+     "name": "SamurAI"
+    }
+   },
+   "quelle": "probe_zielvergabe_lager.py: shc.partie(Karte, '8,16', '', 'unten,oben'), Start 16.11.2026 19:34"
+  },
+  "lage_20261116_194047_i2_sp2.jsonl.gz": {
+   "plaetze": {
+    "1": {
+     "platz": 8
+    },
+    "2": {
+     "platz": 16,
+     "name": "SamurAI"
+    }
+   },
+   "quelle": "probe_zielvergabe_lager.py: shc.partie(Karte, '8,16', '', 'unten,oben'), Start 16.11.2026 19:40"
+  },
+  "lage_20261116_204749_i2_sp2.jsonl.gz": {
+   "plaetze": {
+    "1": {
+     "platz": 8
+    },
+    "2": {
+     "platz": 16,
+     "name": "SamurAI"
+    }
+   },
+   "quelle": "probe_zielvergabe_lager.py: shc.partie(Karte, '8,16', '', 'unten,oben'), Start 16.11.2026 20:47"
+  },
+  "lage_20261116_210229_i2_sp2.jsonl.gz": {
+   "plaetze": {
+    "1": {
+     "platz": 8
+    },
+    "2": {
+     "platz": 16,
+     "name": "SamurAI"
+    }
+   },
+   "quelle": "probe_zielvergabe_lager.py: shc.partie(Karte, '8,16', '', 'unten,oben'), Start 16.11.2026 21:02"
+  },
+  "lage_20261116_213939_i2_sp2.jsonl.gz": {
+   "plaetze": {
+    "1": {
+     "platz": 8
+    },
+    "2": {
+     "platz": 16,
+     "name": "SamurAI"
+    }
+   },
+   "quelle": "probe_zielvergabe_lager.py: shc.partie(Karte, '8,16', '', 'unten,oben'), Start 16.11.2026 21:39"
+  },
+  "lage_20261116_221942_i2_sp2.jsonl.gz": {
+   "plaetze": {
+    "1": {
+     "platz": 8
+    },
+    "2": {
+     "platz": 16,
+     "name": "SamurAI"
+    }
+   },
+   "quelle": "probe_zielvergabe_lager.py: shc.partie(Karte, '8,16', '', 'unten,oben'), Start 16.11.2026 22:19"
+  },
+  "lage_20261116_223140_i2_sp2.jsonl.gz": {
+   "plaetze": {
+    "1": {
+     "platz": 8
+    },
+    "2": {
+     "platz": 16,
+     "name": "SamurAI"
+    }
+   },
+   "quelle": "probe_zielvergabe_lager.py: shc.partie(Karte, '8,16', '', 'unten,oben'), Start 16.11.2026 22:31"
+  },
+  "lage_20261116_224149_i2_sp2.jsonl.gz": {
+   "plaetze": {
+    "1": {
+     "platz": 8
+    },
+    "2": {
+     "platz": 16,
+     "name": "SamurAI"
+    }
+   },
+   "quelle": "probe_zielvergabe_lager.py: shc.partie(Karte, '8,16', '', 'unten,oben'), Start 16.11.2026 22:41"
+  },
+  "lage_20261116_225043_i2_sp2.jsonl.gz": {
+   "plaetze": {
+    "1": {
+     "platz": 8
+    },
+    "2": {
+     "platz": 16,
+     "name": "SamurAI"
+    }
+   },
+   "quelle": "probe_zielvergabe_lager.py: shc.partie(Karte, '8,16', '', 'unten,oben'), Start 16.11.2026 22:50"
+  },
+  "lage_20261116_225614_i2_sp2.jsonl.gz": {
+   "plaetze": {
+    "1": {
+     "platz": 8
+    },
+    "2": {
+     "platz": 16,
+     "name": "SamurAI"
+    }
+   },
+   "quelle": "probe_zielvergabe_lager.py: shc.partie(Karte, '8,16', '', 'unten,oben'), Start 16.11.2026 22:55"
+  },
+  "lage_20261116_230438_i2_sp2.jsonl.gz": {
+   "plaetze": {
+    "1": {
+     "platz": 8
+    },
+    "2": {
+     "platz": 16,
+     "name": "SamurAI"
+    }
+   },
+   "quelle": "probe_zielvergabe_lager.py: shc.partie(Karte, '8,16', '', 'unten,oben'), Start 16.11.2026 23:04"
+  },
+  "lage_20261116_231117_i2_sp2.jsonl.gz": {
+   "plaetze": {
+    "1": {
+     "platz": 8
+    },
+    "2": {
+     "platz": 16,
+     "name": "SamurAI"
+    }
+   },
+   "quelle": "probe_zielvergabe_lager.py: shc.partie(Karte, '8,16', '', 'unten,oben'), Start 16.11.2026 23:11"
+  },
+  "lage_20261116_231939_i2_sp2.jsonl.gz": {
+   "plaetze": {
+    "1": {
+     "platz": 8
+    },
+    "2": {
+     "platz": 16,
+     "name": "SamurAI"
+    }
+   },
+   "quelle": "probe_zielvergabe_lager.py: shc.partie(Karte, '8,16', '', 'unten,oben'), Start 16.11.2026 23:19"
+  },
+  "lage_20261116_232454_i2_sp2.jsonl.gz": {
+   "plaetze": {
+    "1": {
+     "platz": 8
+    },
+    "2": {
+     "platz": 16,
+     "name": "SamurAI"
+    }
+   },
+   "quelle": "probe_zielvergabe_lager.py: shc.partie(Karte, '8,16', '', 'unten,oben'), Start 16.11.2026 23:24"
+  },
+  "lage_20261116_232812_i2_sp2.jsonl.gz": {
+   "plaetze": {
+    "1": {
+     "platz": 8
+    },
+    "2": {
+     "platz": 16,
+     "name": "SamurAI"
+    }
+   },
+   "quelle": "probe_zielvergabe_lager.py: shc.partie(Karte, '8,16', '', 'unten,oben'), Start 16.11.2026 23:28"
+  },
+  "lage_20261116_233040_i2_sp2.jsonl.gz": {
+   "plaetze": {
+    "1": {
+     "platz": 8
+    },
+    "2": {
+     "platz": 16,
+     "name": "SamurAI"
+    }
+   },
+   "quelle": "probe_zielvergabe_lager.py: shc.partie(Karte, '8,16', '', 'unten,oben'), Start 16.11.2026 23:30"
+  },
+  "lage_20261116_235306_i2_sp2.jsonl.gz": {
+   "plaetze": {
+    "1": {
+     "platz": 8
+    },
+    "2": {
+     "platz": 16,
+     "name": "SamurAI"
+    }
+   },
+   "quelle": "probe_zielvergabe_lager.py: shc.partie(Karte, '8,16', '', 'unten,oben'), Start 16.11.2026 23:52"
+  },
+  "lage_20261117_000053_i2_sp2.jsonl.gz": {
+   "plaetze": {
+    "1": {
+     "platz": 8
+    },
+    "2": {
+     "platz": 16,
+     "name": "SamurAI"
+    }
+   },
+   "quelle": "probe_zielvergabe_lager.py: shc.partie(Karte, '8,16', '', 'unten,oben'), Start 17.11.2026 00:00"
+  },
+  "lage_20261117_001216_i2_sp2.jsonl.gz": {
+   "plaetze": {
+    "1": {
+     "platz": 8
+    },
+    "2": {
+     "platz": 16,
+     "name": "SamurAI"
+    }
+   },
+   "quelle": "probe_zielvergabe_lager.py: shc.partie(Karte, '8,16', '', 'unten,oben'), Start 17.11.2026 00:12"
+  },
+  "lage_20261117_001738_i2_sp2.jsonl.gz": {
+   "plaetze": {
+    "1": {
+     "platz": 8
+    },
+    "2": {
+     "platz": 16,
+     "name": "SamurAI"
+    }
+   },
+   "quelle": "probe_zielvergabe_lager.py: shc.partie(Karte, '8,16', '', 'unten,oben'), Start 17.11.2026 00:17"
+  },
+  "lage_20261117_003304_i2_sp2.jsonl.gz": {
+   "plaetze": {
+    "1": {
+     "platz": 8
+    },
+    "2": {
+     "platz": 16,
+     "name": "SamurAI"
+    }
+   },
+   "quelle": "probe_zielvergabe_lager.py: shc.partie(Karte, '8,16', '', 'unten,oben'), Start 17.11.2026 00:32"
+  },
+  "lage_20261117_003721_i2_sp2.jsonl.gz": {
+   "plaetze": {
+    "1": {
+     "platz": 8
+    },
+    "2": {
+     "platz": 16,
+     "name": "SamurAI"
+    }
+   },
+   "quelle": "probe_zielvergabe_lager.py: shc.partie(Karte, '8,16', '', 'unten,oben'), Start 17.11.2026 00:37"
+  },
+  "lage_20261117_004429_i2_sp2.jsonl.gz": {
+   "plaetze": {
+    "1": {
+     "platz": 8
+    },
+    "2": {
+     "platz": 16,
+     "name": "SamurAI"
+    }
+   },
+   "quelle": "probe_zielvergabe_lager.py: shc.partie(Karte, '8,16', '', 'unten,oben'), Start 17.11.2026 00:44"
+  },
+  "lage_20261117_005134_i2_sp2.jsonl.gz": {
+   "plaetze": {
+    "1": {
+     "platz": 8
+    },
+    "2": {
+     "platz": 16,
+     "name": "SamurAI"
+    }
+   },
+   "quelle": "probe_zielvergabe_lager.py: shc.partie(Karte, '8,16', '', 'unten,oben'), Start 17.11.2026 00:51"
+  },
+  "lage_20261117_174918_i2_sp2.jsonl.gz": {
+   "plaetze": {
+    "1": {
+     "platz": 8
+    },
+    "2": {
+     "platz": 16,
+     "name": "SamurAI"
+    }
+   },
+   "quelle": "probe_zielvergabe_lager.py: shc.partie(Karte, '8,16', '', 'unten,oben'), Start 17.11.2026 17:49"
+  },
+  "lage_20261117_175955_i2_sp2.jsonl.gz": {
+   "plaetze": {
+    "1": {
+     "platz": 8
+    },
+    "2": {
+     "platz": 16,
+     "name": "SamurAI"
+    }
+   },
+   "quelle": "probe_zielvergabe_lager.py: shc.partie(Karte, '8,16', '', 'unten,oben'), Start 17.11.2026 17:59"
+  },
+  "lage_20261117_181031_i2_sp2.jsonl.gz": {
+   "plaetze": {
+    "1": {
+     "platz": 8
+    },
+    "2": {
+     "platz": 16,
+     "name": "SamurAI"
+    }
+   },
+   "quelle": "probe_zielvergabe_lager.py: shc.partie(Karte, '8,16', '', 'unten,oben'), Start 17.11.2026 18:10"
+  },
+  "lage_20261117_191358_i2_sp2.jsonl.gz": {
+   "plaetze": {
+    "1": {
+     "platz": 8
+    },
+    "2": {
+     "platz": 16,
+     "name": "SamurAI"
+    }
+   },
+   "quelle": "probe_zielvergabe_lager.py: shc.partie(Karte, '8,16', '', 'unten,oben'), Start 17.11.2026 19:13"
+  },
+  "lage_20261117_192351_i2_sp2.jsonl.gz": {
+   "plaetze": {
+    "1": {
+     "platz": 8
+    },
+    "2": {
+     "platz": 16,
+     "name": "SamurAI"
+    }
+   },
+   "quelle": "probe_zielvergabe_lager.py: shc.partie(Karte, '8,16', '', 'unten,oben'), Start 17.11.2026 19:23"
+  },
+  "lage_20261117_193827_i2_sp2.jsonl.gz": {
+   "plaetze": {
+    "1": {
+     "platz": 8
+    },
+    "2": {
+     "platz": 16,
+     "name": "SamurAI"
+    }
+   },
+   "quelle": "probe_zielvergabe_lager.py: shc.partie(Karte, '8,16', '', 'unten,oben'), Start 17.11.2026 19:38"
+  },
+  "lage_20261117_194036_i2_sp2.jsonl.gz": {
+   "plaetze": {
+    "1": {
+     "platz": 8
+    },
+    "2": {
+     "platz": 16,
+     "name": "SamurAI"
+    }
+   },
+   "quelle": "probe_zielvergabe_lager.py: shc.partie(Karte, '8,16', '', 'unten,oben'), Start 17.11.2026 19:40"
+  },
+  "lage_20261117_200715_i2_sp2.jsonl.gz": {
+   "plaetze": {
+    "1": {
+     "platz": 8
+    },
+    "2": {
+     "platz": 16,
+     "name": "SamurAI"
+    }
+   },
+   "quelle": "probe_zielvergabe_lager.py: shc.partie(Karte, '8,16', '', 'unten,oben'), Start 17.11.2026 20:07"
+  },
+  "lage_20261117_201621_i2_sp2.jsonl.gz": {
+   "plaetze": {
+    "1": {
+     "platz": 8
+    },
+    "2": {
+     "platz": 16,
+     "name": "SamurAI"
+    }
+   },
+   "quelle": "probe_zielvergabe_lager.py: shc.partie(Karte, '8,16', '', 'unten,oben'), Start 17.11.2026 20:16"
+  },
+  "lage_20261117_202251_i2_sp2.jsonl.gz": {
+   "plaetze": {
+    "1": {
+     "platz": 8
+    },
+    "2": {
+     "platz": 16,
+     "name": "SamurAI"
+    }
+   },
+   "quelle": "probe_zielvergabe_lager.py: shc.partie(Karte, '8,16', '', 'unten,oben'), Start 17.11.2026 20:22"
+  },
+  "lage_20261117_202917_i2_sp2.jsonl.gz": {
+   "plaetze": {
+    "1": {
+     "platz": 8
+    },
+    "2": {
+     "platz": 16,
+     "name": "SamurAI"
+    }
+   },
+   "quelle": "probe_zielvergabe_lager.py: shc.partie(Karte, '8,16', '', 'unten,oben'), Start 17.11.2026 20:29"
+  },
+  "lage_20261117_204353_i2_sp2.jsonl.gz": {
+   "plaetze": {
+    "1": {
+     "platz": 8
+    },
+    "2": {
+     "platz": 16,
+     "name": "SamurAI"
+    }
+   },
+   "quelle": "probe_zielvergabe_lager.py: shc.partie(Karte, '8,16', '', 'unten,oben'), Start 17.11.2026 20:43"
+  },
+  "lage_20261117_213153_i2_sp2.jsonl.gz": {
+   "plaetze": {
+    "1": {
+     "platz": 8
+    },
+    "2": {
+     "platz": 16,
+     "name": "SamurAI"
+    }
+   },
+   "quelle": "probe_zielvergabe_lager.py: shc.partie(Karte, '8,16', '', 'unten,oben'), Start 17.11.2026 21:31"
+  },
+  "lage_20261117_213741_i2_sp2.jsonl.gz": {
+   "plaetze": {
+    "1": {
+     "platz": 8
+    },
+    "2": {
+     "platz": 16,
+     "name": "SamurAI"
+    }
+   },
+   "quelle": "probe_zielvergabe_lager.py: shc.partie(Karte, '8,16', '', 'unten,oben'), Start 17.11.2026 21:37"
+  },
+  "lage_20261117_214629_i2_sp2.jsonl.gz": {
+   "plaetze": {
+    "1": {
+     "platz": 8
+    },
+    "2": {
+     "platz": 16,
+     "name": "SamurAI"
+    }
+   },
+   "quelle": "probe_zielvergabe_lager.py: shc.partie(Karte, '8,16', '', 'unten,oben'), Start 17.11.2026 21:46"
+  },
+  "lage_20261117_214947_i2_sp2.jsonl.gz": {
+   "plaetze": {
+    "1": {
+     "platz": 8
+    },
+    "2": {
+     "platz": 16,
+     "name": "SamurAI"
+    }
+   },
+   "quelle": "probe_zielvergabe_lager.py: shc.partie(Karte, '8,16', '', 'unten,oben'), Start 17.11.2026 21:49"
+  },
+  "lage_20261117_215311_i2_sp2.jsonl.gz": {
+   "plaetze": {
+    "1": {
+     "platz": 8
+    },
+    "2": {
+     "platz": 16,
+     "name": "SamurAI"
+    }
+   },
+   "quelle": "probe_zielvergabe_lager.py: shc.partie(Karte, '8,16', '', 'unten,oben'), Start 17.11.2026 21:53"
+  },
+  "lage_20261117_221952_i2_sp2.jsonl.gz": {
+   "plaetze": {
+    "1": {
+     "platz": 8
+    },
+    "2": {
+     "platz": 16,
+     "name": "SamurAI"
+    }
+   },
+   "quelle": "probe_zielvergabe_lager.py: shc.partie(Karte, '8,16', '', 'unten,oben'), Start 17.11.2026 22:19"
+  },
+  "lage_20261117_223423_i2_sp2.jsonl.gz": {
+   "plaetze": {
+    "1": {
+     "platz": 8
+    },
+    "2": {
+     "platz": 16,
+     "name": "SamurAI"
+    }
+   },
+   "quelle": "probe_zielvergabe_lager.py: shc.partie(Karte, '8,16', '', 'unten,oben'), Start 17.11.2026 22:34"
+  },
+  "lage_20261117_224044_i2_sp2.jsonl.gz": {
+   "plaetze": {
+    "1": {
+     "platz": 8
+    },
+    "2": {
+     "platz": 16,
+     "name": "SamurAI"
+    }
+   },
+   "quelle": "probe_zielvergabe_lager.py: shc.partie(Karte, '8,16', '', 'unten,oben'), Start 17.11.2026 22:40"
+  },
+  "lage_20261117_224325_i2_sp2.jsonl.gz": {
+   "plaetze": {
+    "1": {
+     "platz": 8
+    },
+    "2": {
+     "platz": 16,
+     "name": "SamurAI"
+    }
+   },
+   "quelle": "probe_zielvergabe_lager.py: shc.partie(Karte, '8,16', '', 'unten,oben'), Start 17.11.2026 22:43"
+  },
+  "lage_20261117_224615_i2_sp2.jsonl.gz": {
+   "plaetze": {
+    "1": {
+     "platz": 8
+    },
+    "2": {
+     "platz": 16,
+     "name": "SamurAI"
+    }
+   },
+   "quelle": "probe_zielvergabe_lager.py: shc.partie(Karte, '8,16', '', 'unten,oben'), Start 17.11.2026 22:46"
+  },
+  "lage_20261117_230443_i2_sp2.jsonl.gz": {
+   "plaetze": {
+    "1": {
+     "platz": 8
+    },
+    "2": {
+     "platz": 16,
+     "name": "SamurAI"
+    }
+   },
+   "quelle": "probe_zielvergabe_lager.py: shc.partie(Karte, '8,16', '', 'unten,oben'), Start 17.11.2026 23:04"
+  },
+  "lage_20261117_231446_i2_sp2.jsonl.gz": {
+   "plaetze": {
+    "1": {
+     "platz": 8
+    },
+    "2": {
+     "platz": 16,
+     "name": "SamurAI"
+    }
+   },
+   "quelle": "probe_zielvergabe_lager.py: shc.partie(Karte, '8,16', '', 'unten,oben'), Start 17.11.2026 23:14"
+  },
+  "lage_20261117_232539_i2_sp2.jsonl.gz": {
+   "plaetze": {
+    "1": {
+     "platz": 8
+    },
+    "2": {
+     "platz": 16,
+     "name": "SamurAI"
+    }
+   },
+   "quelle": "probe_zielvergabe_lager.py: shc.partie(Karte, '8,16', '', 'unten,oben'), Start 17.11.2026 23:25"
+  },
+  "lage_20261117_233345_i2_sp2.jsonl.gz": {
+   "plaetze": {
+    "1": {
+     "platz": 8
+    },
+    "2": {
+     "platz": 16,
+     "name": "SamurAI"
+    }
+   },
+   "quelle": "probe_zielvergabe_lager.py: shc.partie(Karte, '8,16', '', 'unten,oben'), Start 17.11.2026 23:33"
+  },
+  "lage_20261117_234330_i2_sp2.jsonl.gz": {
+   "plaetze": {
+    "1": {
+     "platz": 8
+    },
+    "2": {
+     "platz": 16,
+     "name": "SamurAI"
+    }
+   },
+   "quelle": "probe_zielvergabe_lager.py: shc.partie(Karte, '8,16', '', 'unten,oben'), Start 17.11.2026 23:43"
+  },
+  "lage_20261117_235948_i2_sp2.jsonl.gz": {
+   "plaetze": {
+    "1": {
+     "platz": 8
+    },
+    "2": {
+     "platz": 16,
+     "name": "SamurAI"
+    }
+   },
+   "quelle": "probe_zielvergabe_lager.py: shc.partie(Karte, '8,16', '', 'unten,oben'), Start 17.11.2026 23:59"
+  },
+  "lage_20261118_001350_i2_sp2.jsonl.gz": {
+   "plaetze": {
+    "1": {
+     "platz": 8
+    },
+    "2": {
+     "platz": 16,
+     "name": "SamurAI"
+    }
+   },
+   "quelle": "probe_zielvergabe_lager.py: shc.partie(Karte, '8,16', '', 'unten,oben'), Start 18.11.2026 00:13"
+  },
+  "lage_20261118_002124_i2_sp2.jsonl.gz": {
+   "plaetze": {
+    "1": {
+     "platz": 1
+    },
+    "2": {
+     "platz": 16,
+     "name": "SamurAI"
+    }
+   },
+   "quelle": "probe_zielvergabe_lager.py: shc.partie(Karte, '1,16', '', 'unten,oben'), Start 18.11.2026 00:21"
+  },
+  "lage_20261118_192708_i2_sp2.jsonl.gz": {
+   "plaetze": {
+    "1": {
+     "platz": 8
+    },
+    "2": {
+     "platz": 16,
+     "name": "SamurAI"
+    }
+   },
+   "quelle": "probe_zielvergabe_lager.py: shc.partie(Karte, '8,16', '', 'unten,oben'), Start 18.11.2026 19:26"
+  },
+  "lage_20261118_194616_i2_sp2.jsonl.gz": {
+   "plaetze": {
+    "1": {
+     "platz": 1
+    },
+    "2": {
+     "platz": 16,
+     "name": "SamurAI"
+    }
+   },
+   "quelle": "probe_zielvergabe_lager.py: shc.partie(Karte, '1,16', '', 'unten,oben'), Start 18.11.2026 19:46"
+  },
+  "lage_20261118_200419_i2_sp2.jsonl.gz": {
+   "plaetze": {
+    "1": {
+     "platz": 8
+    },
+    "2": {
+     "platz": 16,
+     "name": "SamurAI"
+    }
+   },
+   "quelle": "probe_zielvergabe_lager.py: shc.partie(Karte, '8,16', '', 'unten,oben'), Start 18.11.2026 20:04"
+  },
+  "lage_20261118_202456_i2_sp2.jsonl.gz": {
+   "plaetze": {
+    "1": {
+     "platz": 8
+    },
+    "2": {
+     "platz": 16,
+     "name": "SamurAI"
+    }
+   },
+   "quelle": "probe_zielvergabe_lager.py: shc.partie(Karte, '8,16', '', 'unten,oben'), Start 18.11.2026 20:24"
+  },
+  "lage_20261118_203842_i2_sp2.jsonl.gz": {
+   "plaetze": {
+    "1": {
+     "platz": 8
+    },
+    "2": {
+     "platz": 16,
+     "name": "SamurAI"
+    }
+   },
+   "quelle": "probe_zielvergabe_lager.py: shc.partie(Karte, '8,16', '', 'unten,oben'), Start 18.11.2026 20:38"
+  },
+  "lage_20261118_204547_i2_sp2.jsonl.gz": {
+   "plaetze": {
+    "1": {
+     "platz": 1
+    },
+    "2": {
+     "platz": 16,
+     "name": "SamurAI"
+    }
+   },
+   "quelle": "probe_zielvergabe_lager.py: shc.partie(Karte, '1,16', '', 'unten,oben'), Start 18.11.2026 20:45"
+  },
+  "lage_20261118_205847_i2_sp2.jsonl.gz": {
+   "plaetze": {
+    "1": {
+     "platz": 1
+    },
+    "2": {
+     "platz": 16,
+     "name": "SamurAI"
+    }
+   },
+   "quelle": "probe_zielvergabe_lager.py: shc.partie(Karte, '1,16', '', 'unten,oben'), Start 18.11.2026 20:58"
+  },
+  "lage_20261118_211703_i2_sp2.jsonl.gz": {
+   "plaetze": {
+    "1": {
+     "platz": 1
+    },
+    "2": {
+     "platz": 16,
+     "name": "SamurAI"
+    }
+   },
+   "quelle": "probe_zielvergabe_lager.py: shc.partie(Karte, '1,16', '', 'unten,oben'), Start 18.11.2026 21:16"
+  },
+  "lage_20261118_213236_i2_sp2.jsonl.gz": {
+   "plaetze": {
+    "1": {
+     "platz": 1
+    },
+    "2": {
+     "platz": 16,
+     "name": "SamurAI"
+    }
+   },
+   "quelle": "probe_zielvergabe_lager.py: shc.partie(Karte, '1,16', '', 'unten,oben'), Start 18.11.2026 21:32"
+  },
+  "lage_20261118_220018_i2_sp2.jsonl.gz": {
+   "plaetze": {
+    "1": {
+     "platz": 1
+    },
+    "2": {
+     "platz": 16,
+     "name": "SamurAI"
+    }
+   },
+   "quelle": "probe_zielvergabe_lager.py: shc.partie(Karte, '1,16', '', 'unten,oben'), Start 18.11.2026 22:00"
+  },
+  "lage_20261118_224757_i2_sp2.jsonl.gz": {
+   "plaetze": {
+    "1": {
+     "platz": 1
+    },
+    "2": {
+     "platz": 16,
+     "name": "SamurAI"
+    }
+   },
+   "quelle": "probe_zielvergabe_lager.py: shc.partie(Karte, '1,16', '', 'unten,oben'), Start 18.11.2026 22:47"
+  },
+  "lage_20261118_231542_i2_sp2.jsonl.gz": {
+   "plaetze": {
+    "1": {
+     "platz": 1
+    },
+    "2": {
+     "platz": 16,
+     "name": "SamurAI"
+    }
+   },
+   "quelle": "probe_zielvergabe_lager.py: shc.partie(Karte, '1,16', '', 'unten,oben'), Start 18.11.2026 23:15"
+  },
+  "lage_20261123_222552_i2_sp3.jsonl.gz": {
+   "plaetze": {
+    "1": {
+     "platz": 1
+    },
+    "2": {
+     "platz": 2
+    },
+    "3": {
+     "platz": 16,
+     "name": "SamurAI"
+    }
+   },
+   "quelle": "probe_1v2.py: shc.partie(Liga_Grumpy Neighbors, [1, 2, 16], 1,1,2, oben_rechts,oben_rechts,unten_links), Start 23.11.2026 22:25"
+  },
+  "lage_20261124_194408_i2_sp3.jsonl.gz": {
+   "plaetze": {
+    "1": {
+     "platz": 1
+    },
+    "2": {
+     "platz": 2
+    },
+    "3": {
+     "platz": 16,
+     "name": "SamurAI"
+    }
+   },
+   "quelle": "probe_1v2.py: shc.partie(Liga_Grumpy Neighbors, [1, 2, 16], 1,1,2, oben_rechts,oben_rechts,unten_links), Start 24.11.2026 19:43"
+  },
+  "lage_20261124_195153_i2_sp3.jsonl.gz": {
+   "plaetze": {
+    "1": {
+     "platz": 1
+    },
+    "2": {
+     "platz": 2
+    },
+    "3": {
+     "platz": 16,
+     "name": "SamurAI"
+    }
+   },
+   "quelle": "probe_1v2.py: shc.partie(Liga_Grumpy Neighbors, [1, 2, 16], 1,1,2, oben_rechts,oben_rechts,unten_links), Start 24.11.2026 19:51"
+  },
+  "lage_20261124_215448_i2_sp3.jsonl.gz": {
+   "plaetze": {
+    "1": {
+     "platz": 1
+    },
+    "2": {
+     "platz": 2
+    },
+    "3": {
+     "platz": 16,
+     "name": "SamurAI"
+    }
+   },
+   "quelle": "probe_1v2.py: shc.partie(Liga_Grumpy Neighbors, [1, 2, 16], 1,1,2, oben_rechts,oben_rechts,unten_links), Start 24.11.2026 21:54"
   }
  }
 }

@@ -1,0 +1,92 @@
+pruefung tick 1 spieler 1 bau 80 (193,320) groesse 4 fail 0 grund 0 bau gebaut 0 | felder frei
+platziert tick 1 spieler 1 bau 80 (193,320) groesse 4 fail 0 grund 0 sonst gebaut 10
+pruefung tick 1 spieler 1 bau 77 (175,288) groesse 5 fail 0 grund 0 bau gebaut 0 | felder frei
+platziert tick 1 spieler 1 bau 77 (175,288) groesse 5 fail 0 grund 0 sonst gebaut 11
+pruefung tick 1 spieler 1 bau 54 (214,280) groesse 4 fail 0 grund 0 bau gebaut 0 | felder frei
+platziert tick 1 spieler 1 bau 54 (214,280) groesse 4 fail 0 grund 0 sonst gebaut 12
+pruefung tick 1 spieler 1 bau 72 (198,322) groesse 10 fail 0 grund 0 bau gebaut 0 | felder frei
+platziert tick 1 spieler 1 bau 72 (198,322) groesse 10 fail 0 grund 0 sonst gebaut 13
+pruefung tick 1 spieler 1 bau 72 (197,311) groesse 10 fail 0 grund 0 bau gebaut 0 | felder frei
+platziert tick 1 spieler 1 bau 72 (197,311) groesse 10 fail 0 grund 0 sonst gebaut 14
+pruefung tick 1 spieler 1 bau 72 (186,310) groesse 10 fail 0 grund 0 bau gebaut 0 | felder frei
+platziert tick 1 spieler 1 bau 72 (186,310) groesse 10 fail 0 grund 0 sonst gebaut 15
+pruefung tick 20 spieler 1 bau 54 (229,281) groesse 4 fail 0 grund 0 bau gebaut 0 | felder frei
+platziert tick 20 spieler 1 bau 54 (229,281) groesse 4 fail 0 grund 0 sonst gebaut 16
+pruefung tick 408 spieler 1 bau 72 (188,326) groesse 10 fail 0 grund 0 bau gebaut 0 | felder frei
+platziert tick 408 spieler 1 bau 72 (188,326) groesse 10 fail 0 grund 0 sonst gebaut 17
+pruefung tick 408 spieler 1 bau 72 (178,330) groesse 10 fail 0 grund 0 bau gebaut 0 | felder frei
+platziert tick 408 spieler 1 bau 72 (178,330) groesse 10 fail 0 grund 0 sonst gebaut 18
+pruefung tick 1037 spieler 1 bau 72 (176,315) groesse 10 fail 0 grund 0 bau gebaut 0 | felder frei
+platziert tick 1037 spieler 1 bau 72 (176,315) groesse 10 fail 0 grund 0 sonst gebaut 19
+pruefung tick 1037 spieler 1 bau 72 (176,305) groesse 10 fail 0 grund 0 bau gebaut 0 | felder frei
+platziert tick 1037 spieler 1 bau 72 (176,305) groesse 10 fail 0 grund 0 sonst gebaut 20
+pruefung tick 1037 spieler 1 bau 72 (207,312) groesse 10 fail 0 grund 0 bau gebaut 0 | felder frei
+platziert tick 1037 spieler 1 bau 72 (207,312) groesse 10 fail 0 grund 0 sonst gebaut 21
+pruefung tick 1037 spieler 1 bau 72 (208,322) groesse 10 fail 0 grund 0 bau gebaut 0 | felder frei
+platziert tick 1037 spieler 1 bau 72 (208,322) groesse 10 fail 0 grund 0 sonst gebaut 22
+pruefung tick 1037 spieler 1 bau 72 (168,328) groesse 10 fail 0 grund 0 bau gebaut 0 | felder frei
+platziert tick 1037 spieler 1 bau 72 (168,328) groesse 10 fail 0 grund 0 sonst gebaut 23
+pruefung tick 1037 spieler 1 bau 72 (199,332) groesse 10 fail 0 grund 0 bau gebaut 0 | felder frei
+platziert tick 1037 spieler 1 bau 72 (199,332) groesse 10 fail 0 grund 0 sonst gebaut 24
+pruefung tick 1037 spieler 1 bau 72 (207,302) groesse 10 fail 0 grund 0 bau gebaut 0 | felder frei
+platziert tick 1037 spieler 1 bau 72 (207,302) groesse 10 fail 0 grund 0 sonst gebaut 25
+pruefung tick 1037 spieler 1 bau 72 (189,336) groesse 10 fail 0 grund 0 bau gebaut 0 | felder frei
+platziert tick 1037 spieler 1 bau 72 (189,336) groesse 10 fail 0 grund 0 sonst gebaut 26
+pruefung tick 1664 spieler 1 bau 72 (196,301) groesse 10 fail 0 grund 0 bau gebaut 0 | felder frei
+platziert tick 1664 spieler 1 bau 72 (196,301) groesse 10 fail 0 grund 0 sonst gebaut 27
+pruefung tick 2277 spieler 1 bau 72 (209,332) groesse 10 fail 0 grund 0 bau gebaut 0 | felder frei
+platziert tick 2277 spieler 1 bau 72 (209,332) groesse 10 fail 0 grund 0 sonst gebaut 28
+pruefung tick 2604 spieler 1 bau 72 (199,342) groesse 10 fail 0 grund 0 bau gebaut 0 | felder frei
+platziert tick 2604 spieler 1 bau 72 (199,342) groesse 10 fail 0 grund 0 sonst gebaut 29
+pruefung tick 3067 spieler 1 bau 72 (165,294) groesse 10 fail 0 grund 0 bau gebaut 0 | felder frei
+platziert tick 3067 spieler 1 bau 72 (165,294) groesse 10 fail 0 grund 0 sonst gebaut 30
+pruefung tick 3311 spieler 1 bau 72 (175,294) groesse 10 fail 0 grund 0 bau gebaut 0 | felder frei
+platziert tick 3311 spieler 1 bau 72 (175,294) groesse 10 fail 0 grund 0 sonst gebaut 31
+pruefung tick 3576 spieler 1 bau 72 (165,304) groesse 10 fail 0 grund 0 bau gebaut 0 | felder frei
+platziert tick 3576 spieler 1 bau 72 (165,304) groesse 10 fail 0 grund 0 sonst gebaut 32
+pruefung tick 3949 spieler 1 bau 72 (165,314) groesse 10 fail 0 grund 0 bau gebaut 0 | felder frei
+platziert tick 3949 spieler 1 bau 72 (165,314) groesse 10 fail 0 grund 0 sonst gebaut 33
+pruefung tick 4091 spieler 1 bau 72 (207,292) groesse 10 fail 0 grund 0 bau gebaut 0 | felder frei
+platziert tick 4091 spieler 1 bau 72 (207,292) groesse 10 fail 0 grund 0 sonst gebaut 34
+pruefung tick 4386 spieler 1 bau 72 (217,292) groesse 10 fail 0 grund 0 bau gebaut 0 | felder frei
+platziert tick 4386 spieler 1 bau 72 (217,292) groesse 10 fail 0 grund 0 sonst gebaut 35
+pruefung tick 4411 spieler 1 bau 72 (218,312) groesse 10 fail 0 grund 0 bau gebaut 0 | felder frei
+platziert tick 4411 spieler 1 bau 72 (218,312) groesse 10 fail 0 grund 0 sonst gebaut 36
+pruefung tick 4761 spieler 1 bau 72 (163,338) groesse 10 fail 0 grund 0 bau gebaut 0 | felder frei
+platziert tick 4761 spieler 1 bau 72 (163,338) groesse 10 fail 0 grund 0 sonst gebaut 37
+pruefung tick 4993 spieler 1 bau 72 (189,346) groesse 10 fail 0 grund 0 bau gebaut 0 | felder frei
+platziert tick 4993 spieler 1 bau 72 (189,346) groesse 10 fail 0 grund 0 sonst gebaut 38
+pruefung tick 5048 spieler 1 bau 72 (185,290) groesse 10 fail 0 grund 0 bau gebaut 0 | felder frei
+platziert tick 5048 spieler 1 bau 72 (185,290) groesse 10 fail 0 grund 0 sonst gebaut 39
+pruefung tick 5286 spieler 1 bau 72 (195,290) groesse 10 fail 0 grund 0 bau gebaut 0 | felder frei
+platziert tick 5286 spieler 1 bau 72 (195,290) groesse 10 fail 0 grund 0 sonst gebaut 40
+pruefung tick 5340 spieler 1 bau 54 (180,289) groesse 4 fail 0 grund 0 bau gebaut 0 | felder frei
+platziert tick 5340 spieler 1 bau 54 (180,289) groesse 4 fail 0 grund 0 sonst gebaut 41
+pruefung tick 5379 spieler 1 bau 72 (219,322) groesse 10 fail 0 grund 0 bau gebaut 0 | felder frei
+platziert tick 5379 spieler 1 bau 72 (219,322) groesse 10 fail 0 grund 0 sonst gebaut 42
+pruefung tick 5812 spieler 1 bau 72 (219,332) groesse 10 fail 0 grund 0 bau gebaut 0 | felder frei
+platziert tick 5812 spieler 1 bau 72 (219,332) groesse 10 fail 0 grund 0 sonst gebaut 43
+pruefung tick 5898 spieler 1 bau 72 (219,342) groesse 10 fail 0 grund 0 bau gebaut 0 | felder frei
+platziert tick 5898 spieler 1 bau 72 (219,342) groesse 10 fail 0 grund 0 sonst gebaut 44
+pruefung tick 5930 spieler 1 bau 72 (157,324) groesse 10 fail 0 grund 0 bau gebaut 0 | felder frei
+platziert tick 5930 spieler 1 bau 72 (157,324) groesse 10 fail 0 grund 0 sonst gebaut 45
+pruefung tick 6248 spieler 1 bau 72 (199,352) groesse 10 fail 0 grund 0 bau gebaut 0 | felder frei
+platziert tick 6248 spieler 1 bau 72 (199,352) groesse 10 fail 0 grund 0 sonst gebaut 46
+pruefung tick 6287 spieler 1 bau 72 (219,352) groesse 10 fail 0 grund 0 bau gebaut 0 | felder frei
+platziert tick 6287 spieler 1 bau 72 (219,352) groesse 10 fail 0 grund 0 sonst gebaut 47
+pruefung tick 6396 spieler 1 bau 72 (155,284) groesse 10 fail 0 grund 0 bau gebaut 0 | felder frei
+platziert tick 6396 spieler 1 bau 72 (155,284) groesse 10 fail 0 grund 0 sonst gebaut 48
+pruefung tick 6486 spieler 1 bau 72 (165,284) groesse 10 fail 0 grund 0 bau gebaut 0 | felder frei
+platziert tick 6486 spieler 1 bau 72 (165,284) groesse 10 fail 0 grund 0 sonst gebaut 49
+pruefung tick 6513 spieler 1 bau 72 (155,294) groesse 10 fail 0 grund 0 bau gebaut 0 | felder frei
+platziert tick 6513 spieler 1 bau 72 (155,294) groesse 10 fail 0 grund 0 sonst gebaut 50
+pruefung tick 6771 spieler 1 bau 72 (225,302) groesse 10 fail 0 grund 0 bau gebaut 0 | felder frei
+platziert tick 6771 spieler 1 bau 72 (225,302) groesse 10 fail 0 grund 0 sonst gebaut 51
+pruefung tick 7054 spieler 1 bau 54 (235,302) groesse 4 fail 0 grund 0 bau gebaut 0 | felder frei
+platziert tick 7054 spieler 1 bau 54 (235,302) groesse 4 fail 0 grund 0 sonst gebaut 52
+pruefung tick 7104 spieler 1 bau 72 (155,304) groesse 10 fail 0 grund 0 bau gebaut 0 | felder frei
+platziert tick 7104 spieler 1 bau 72 (155,304) groesse 10 fail 0 grund 0 sonst gebaut 53
+pruefung tick 7182 spieler 1 bau 72 (155,314) groesse 10 fail 0 grund 0 bau gebaut 0 | felder frei
+platziert tick 7182 spieler 1 bau 72 (155,314) groesse 10 fail 0 grund 0 sonst gebaut 54
+pruefung tick 7302 spieler 1 bau 72 (209,348) groesse 10 fail 0 grund 0 bau gebaut 0 | felder frei
+platziert tick 7302 spieler 1 bau 72 (209,348) groesse 10 fail 0 grund 0 sonst gebaut 55

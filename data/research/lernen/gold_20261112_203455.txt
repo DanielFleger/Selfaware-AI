@@ -1,0 +1,33 @@
+GOLD-BILANZ Partie 20261112_203455, Lenker Spieler 1, Instanz 2, 317 Lagezeilen bis Tick 29650
+Balance liga_ai.json - passt zu den Baukosten aus dem Spiel
+
+1. GOLD DES LENKERS (Start 0)
+   Einnahmen 3608 in 76 Schritten, Groessen [(5, 9), (15, 7), (30, 6), (10, 5), (45, 5), (20, 5)]
+   davon ueber einen Monatswechsel (Steuer): 18 Schritte, 1084 Gold
+   Ausgaben -2081 in 44 Schritten, Groessen [(-15, 6), (-10, 6), (-70, 5), (-60, 5), (-5, 4), (-120, 3), (-7, 2), (-80, 2)]
+   Steuer-Aenderungen in der Mitschrift: 6 [('2', '3'), ('3', '4'), ('4', '3'), ('3', '2'), ('2', '3'), ('3', '4')]; Stufe 0-2 bringen laut Balance ['1.50', '0.50', '0.00'] Gold je Kopf
+   Gold-Stand: Anteil der Zeilen mit 0 Gold 0 %, hoechstens 1527
+
+2. BELIEBTHEIT DES LENKERS - Wochenspruenge in Hundertsteln (L34: Steuer + Rationen + Vielfalt): [(-25, 14), (100, 10), (-75, 8), (25, 6), (-50, 6), (50, 5)]
+   Steuer-Beliebtheit laut Balance je Stufe 0-11: [225, 125, 25, -25, -75, -125, -200, -275, -375, -500, -750, -1000]; Gold je Kopf und Monat: ['1.50', '0.50', '0.00', '0.25', '0.50', '0.70', '1.00', '1.30', '1.65', '2.00', '2.75', '4.00']
+   GERECHNET brutto (dieselben Leute, ohne Beliebtheitsfolgen): Stufe 4 1608, Stufe 6 3217 Gold ueber die Partie
+
+3. ERZEUGUNG DES LENKERS (ertrag_live zug, ganze Partie): {'eisen': 22, 'stein': 277, 'apfel': 997, 'fleisch': 611, 'holz': 1837}; verkauft: {'holz': 1320, 'fleisch': 520, 'apfel': 875, 'stein': 220, 'hopfen': 5, 'eisen': 20}
+   Holz je besetzter Holzfaellerhuette und 1.000 Ticks: 4.7 (Wissensregister L3: 5,3 bei 55-75 Feldern Weg)
+   LAGER beider Spieler (Lagerplatz + Kornspeicher, Summe Vorrat je Ware):
+     Tick  3964 | Sp1: apfel 8 | Sp2: brot 45, holz 4
+     Tick  7965 | Sp1: apfel 14, holz 30, stein 2 | Sp2: brot 37, holz 5
+     Tick 12012 | Sp1: apfel 18, holz 38, stein 12 | Sp2: brot 33, holz 1, weizen 6
+     Tick 16035 | Sp1: apfel 13, eisen 2, holz 29, hopfen 3, stein 3 | Sp2: 16 2, kaese 11, stein 14, weizen 7
+     Tick 19969 | Sp1: apfel 13, eisen 1, holz 32, stein 70 | Sp2: 16 11, brot 5, eisen 2, holz 3, hopfen 6, stein 2, weizen 8
+     Tick 24089 | Sp1: eisen 4, fleisch 20, holz 57, hopfen 2, stein 15 | Sp2: 16 20, brot 17, eisen 2, hopfen 7, stein 2, weizen 9
+     Tick 27998 | Sp1: fleisch 84, holz 84, hopfen 1, stein 43 | Sp2: 14 2, 16 29, brot 10, eisen 2, hopfen 8, stein 2, weizen 13
+
+4. NEU ANGEWORBENE KAMPFEINHEITEN (Slot + Typ neu, Startbestand nicht gezaehlt) x Anwerbegold:
+   Spieler 1: 14 Einheiten, 640 Gold: 5 Sklave (10 Balance), 5 Assassine (70 Balance), 4 arab.Bogen (60 Balance)
+      Gold je 4.000 Ticks: 0-4000: 10, 4000-8000: 80, 8000-12000: 200, 12000-16000: 340, 16000-20000: 10
+   Spieler 2: 36 Einheiten, 850 Gold: 29 Schleuder (15 Balance), 4 Sklave (10 Balance), 3 Feuerwerfer (125 Balance)
+      Gold je 4.000 Ticks: 0-4000: 375, 8000-12000: 225, 12000-16000: 80, 16000-20000: 90, 20000-24000: 65, 24000-28000: 15
+5. NEUE GEBAEUDE je Spieler (nach der ersten Lagezeile):
+   Spieler 1: 52 Jaegerhuette, 31 Apfelplantage, 22 Fallgrube, 20 Huette, 14 Ochsenkarren, 8 Lagerplatz, 3 Eisenmine, 3 Steinbruch, 3 21, 1 Hopfenfarm, 1 Brauerei, 1 Wirtshaus
+   Spieler 2: 17 Holzfaellerhuette, 12 Lagerplatz, 11 Ochsenkarren, 9 Huette, 5 Brunnen, 4 Steinbruch, 4 21, 4 Baeckerei, 2 Getreidefarm, 2 Brauerei, 1 Milchviehhof, 1 Hopfenfarm, 1 Soeldnerposten, 1 57, 1 58, 1 56, 1 Waffenlager, 1 Eisenmine, 1 Muehle, 1 Kapelle, 1 Marktplatz

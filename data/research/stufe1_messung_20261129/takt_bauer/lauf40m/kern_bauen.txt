@@ -1,0 +1,1837 @@
+ende tick 26: Takt ging zurueck (neue Partie), Bauer aus
+plan tick 1 spieler 1 eintraege 46
+beliebt tick 1 -1 -> 10000
+ohne_arbeit tick 1 -1 -> 0 (leute 0)
+steht tick 1 nr 0 typ 19 (193,320) versuche 1
+steht tick 1 nr 1 typ 26 (175,288) versuche 1
+steht tick 1 nr 2 typ 1 (235,292) versuche 1
+steht tick 1 nr 5 typ 32 (198,322) versuche 1
+steht tick 1 nr 7 typ 32 (186,310) versuche 1
+steht tick 1 nr 8 typ 32 (178,330) versuche 1
+wartet tick 1 nr 3: Gold fuer den Bau fehlt (holz 0 gold -45)
+bau tick 19 nr 3 typ 1 (246,285) holz 5 gold 0 versuch 1
+wartet tick 19 nr 4: noch nicht dran (Takt ab im Plan) (holz 5 gold 5)
+steht tick 20 nr 3 typ 1 (246,285) versuche 1
+verkauf tick 23 aepfel 5 von 6 (reserve 1 fuer 0 leute, platz 26)
+verkauf tick 43 aepfel 5 von 6 (reserve 1 fuer 0 leute, platz 26)
+verkauf tick 63 aepfel 5 von 6 (reserve 1 fuer 0 leute, platz 26)
+zuzug tick 200 uhr 49 -> 0 leute 1 platz 26
+ohne_arbeit tick 200 0 -> 1 (leute 1)
+zuzug tick 400 uhr 49 -> 0 leute 2 platz 26
+ohne_arbeit tick 400 1 -> 2 (leute 2)
+ohne_arbeit tick 529 2 -> 1 (leute 2)
+zuzug tick 600 uhr 49 -> 0 leute 3 platz 26
+ohne_arbeit tick 600 1 -> 2 (leute 3)
+ohne_arbeit tick 729 2 -> 1 (leute 3)
+zuzug tick 800 uhr 49 -> 0 leute 4 platz 26
+monat tick 800 holz 35 gold 150 aepfel 5 leute 4 platz 26 beliebt 10000 uhr 0 ohne_arbeit 2
+ohne_arbeit tick 800 1 -> 2 (leute 4)
+bau tick 904 nr 4 typ 32 (188,326) holz 3 gold 15 versuch 1
+bau tick 904 nr 6 typ 32 (197,311) holz 3 gold 15 versuch 1
+wartet tick 904 nr 9: noch nicht dran (Takt ab im Plan) (holz 35 gold 150)
+steht tick 905 nr 4 typ 32 (188,326) versuche 1
+steht tick 905 nr 6 typ 32 (197,311) versuche 1
+ohne_arbeit tick 929 2 -> 1 (leute 4)
+zuzug tick 1000 uhr 49 -> 0 leute 5 platz 26
+ohne_arbeit tick 1000 1 -> 2 (leute 5)
+bau tick 1012 nr 9 typ 32 (176,315) holz 3 gold 15 versuch 1
+wartet tick 1012 nr 10: noch nicht dran (Takt ab im Plan) (holz 29 gold 120)
+steht tick 1013 nr 9 typ 32 (176,315) versuche 1
+ohne_arbeit tick 1129 2 -> 1 (leute 5)
+zuzug tick 1200 uhr 49 -> 0 leute 6 platz 26
+ohne_arbeit tick 1200 1 -> 2 (leute 6)
+bau tick 1322 nr 10 typ 32 (176,305) holz 3 gold 15 versuch 1
+bau tick 1322 nr 11 typ 32 (207,312) holz 3 gold 15 versuch 1
+bau tick 1322 nr 12 typ 32 (208,322) holz 3 gold 15 versuch 1
+bau tick 1322 nr 13 typ 32 (168,328) holz 3 gold 15 versuch 1
+bau tick 1322 nr 14 typ 32 (199,332) holz 3 gold 15 versuch 1
+bau tick 1322 nr 15 typ 32 (207,302) holz 3 gold 15 versuch 1
+bau tick 1322 nr 16 typ 32 (189,336) holz 3 gold 15 versuch 1
+wartet tick 1322 nr 17: noch nicht dran (Takt ab im Plan) (holz 26 gold 105)
+steht tick 1323 nr 10 typ 32 (176,305) versuche 1
+steht tick 1323 nr 11 typ 32 (207,312) versuche 1
+steht tick 1323 nr 12 typ 32 (208,322) versuche 1
+steht tick 1323 nr 13 typ 32 (168,328) versuche 1
+steht tick 1323 nr 14 typ 32 (199,332) versuche 1
+steht tick 1323 nr 15 typ 32 (207,302) versuche 1
+steht tick 1323 nr 16 typ 32 (189,336) versuche 1
+ohne_arbeit tick 1329 2 -> 1 (leute 6)
+zuzug tick 1400 uhr 49 -> 0 leute 7 platz 26
+ohne_arbeit tick 1400 1 -> 2 (leute 7)
+wartet tick 1511 nr 17: Gold fuer den Bau fehlt (holz 5 gold 0)
+ohne_arbeit tick 1529 2 -> 1 (leute 7)
+zuzug tick 1600 uhr 49 -> 0 leute 8 platz 26
+monat tick 1600 holz 5 gold 0 aepfel 4 leute 8 platz 26 beliebt 10000 uhr 0 ohne_arbeit 2
+ohne_arbeit tick 1600 1 -> 2 (leute 8)
+liefer tick 1675 menge 1 summe 1
+verkauf tick 1680 aepfel 5 von 6 (reserve 1 fuer 8 leute, platz 26)
+liefer tick 1680 menge 1 summe 2
+bau tick 1681 nr 17 typ 32 (197,300) holz 3 gold 15 versuch 1
+wartet tick 1681 nr 18: Gold fuer den Bau fehlt (holz 5 gold 15)
+steht tick 1682 nr 17 typ 32 (197,300) versuche 1
+liefer tick 1685 menge 1 summe 3
+ohne_arbeit tick 1729 2 -> 1 (leute 8)
+zuzug tick 1800 uhr 49 -> 0 leute 9 platz 26
+ohne_arbeit tick 1800 1 -> 2 (leute 9)
+ohne_arbeit tick 1929 2 -> 1 (leute 9)
+zuzug tick 2000 uhr 49 -> 0 leute 10 platz 26
+ohne_arbeit tick 2000 1 -> 2 (leute 10)
+liefer tick 2043 menge 1 summe 4
+liefer tick 2048 menge 1 summe 5
+liefer tick 2053 menge 1 summe 6
+liefer tick 2115 menge 1 summe 7
+verkauf tick 2120 aepfel 5 von 6 (reserve 1 fuer 10 leute, platz 26)
+liefer tick 2120 menge 1 summe 8
+wartet tick 2121 nr 18: Holz fehlt, Gold reicht nicht fuer Bau und Holz (holz 2 gold 15)
+liefer tick 2125 menge 2 summe 10
+ohne_arbeit tick 2129 2 -> 1 (leute 10)
+liefer tick 2130 menge 1 summe 11
+liefer tick 2135 menge 1 summe 12
+verkauf tick 2137 aepfel 5 von 6 (reserve 1 fuer 10 leute, platz 26)
+liefer tick 2137 menge 1 summe 13
+kauf tick 2138 holz 1x5 fuer 15 gold (fuer nr 18, hat holz 2 gold 30)
+wartet tick 2138 nr 18: Holz gekauft, Bau im naechsten Takt (holz 2 gold 30)
+bau tick 2139 nr 18 typ 32 (209,332) holz 3 gold 15 versuch 1
+wartet tick 2139 nr 19: Gold fuer den Bau fehlt (holz 7 gold 15)
+steht tick 2140 nr 18 typ 32 (209,332) versuche 1
+liefer tick 2142 menge 1 summe 14
+liefer tick 2147 menge 1 summe 15
+zuzug tick 2200 uhr 49 -> 0 leute 11 platz 26
+ohne_arbeit tick 2200 1 -> 2 (leute 11)
+ohne_arbeit tick 2329 2 -> 1 (leute 11)
+zuzug tick 2400 uhr 49 -> 0 leute 12 platz 26
+monat tick 2400 holz 4 gold 0 aepfel 3 leute 12 platz 26 beliebt 10000 uhr 0 ohne_arbeit 2
+ohne_arbeit tick 2400 1 -> 2 (leute 12)
+ohne_arbeit tick 2529 2 -> 1 (leute 12)
+zuzug tick 2600 uhr 49 -> 0 leute 13 platz 26
+ohne_arbeit tick 2600 1 -> 2 (leute 13)
+liefer tick 2665 menge 1 summe 16
+liefer tick 2670 menge 1 summe 17
+liefer tick 2675 menge 1 summe 18
+liefer tick 2697 menge 1 summe 19
+verkauf tick 2702 aepfel 5 von 7 (reserve 2 fuer 13 leute, platz 26)
+liefer tick 2702 menge 1 summe 20
+bau tick 2703 nr 19 typ 32 (199,342) holz 3 gold 15 versuch 1
+wartet tick 2703 nr 20: Gold fuer den Bau fehlt (holz 4 gold 15)
+steht tick 2704 nr 19 typ 32 (199,342) versuche 1
+liefer tick 2707 menge 1 summe 21
+ohne_arbeit tick 2729 2 -> 1 (leute 13)
+liefer tick 2781 menge 1 summe 22
+liefer tick 2786 menge 1 summe 23
+liefer tick 2791 menge 1 summe 24
+zuzug tick 2800 uhr 49 -> 0 leute 14 platz 26
+ohne_arbeit tick 2800 1 -> 2 (leute 14)
+verkauf tick 2905 aepfel 5 von 7 (reserve 2 fuer 14 leute, platz 26)
+liefer tick 2905 menge 1 summe 25
+wartet tick 2906 nr 20: Holz fehlt, Gold reicht nicht fuer Bau und Holz (holz 1 gold 15)
+liefer tick 2910 menge 1 summe 26
+liefer tick 2915 menge 1 summe 27
+liefer tick 2924 menge 1 summe 28
+ohne_arbeit tick 2929 2 -> 1 (leute 14)
+liefer tick 2929 menge 1 summe 29
+liefer tick 2934 menge 1 summe 30
+zuzug tick 3000 uhr 49 -> 0 leute 15 platz 26
+ohne_arbeit tick 3000 1 -> 2 (leute 15)
+ohne_arbeit tick 3129 2 -> 1 (leute 15)
+zuzug tick 3200 uhr 49 -> 0 leute 16 platz 26
+monat tick 3200 holz 1 gold 15 aepfel 6 leute 16 platz 26 beliebt 10000 uhr 0 ohne_arbeit 2
+ohne_arbeit tick 3200 1 -> 2 (leute 16)
+liefer tick 3289 menge 1 summe 31
+verkauf tick 3294 aepfel 5 von 7 (reserve 2 fuer 16 leute, platz 26)
+liefer tick 3294 menge 1 summe 32
+kauf tick 3295 holz 1x5 fuer 15 gold (fuer nr 20, hat holz 1 gold 30)
+wartet tick 3295 nr 20: Holz gekauft, Bau im naechsten Takt (holz 1 gold 30)
+bau tick 3296 nr 20 typ 32 (165,294) holz 3 gold 15 versuch 1
+wartet tick 3296 nr 21: Gold fuer den Bau fehlt (holz 6 gold 15)
+steht tick 3297 nr 20 typ 32 (165,294) versuche 1
+liefer tick 3299 menge 1 summe 33
+ohne_arbeit tick 3329 2 -> 1 (leute 16)
+liefer tick 3347 menge 1 summe 34
+liefer tick 3352 menge 1 summe 35
+liefer tick 3357 menge 1 summe 36
+zuzug tick 3400 uhr 49 -> 0 leute 17 platz 26
+ohne_arbeit tick 3400 1 -> 2 (leute 17)
+verkauf tick 3438 aepfel 5 von 7 (reserve 2 fuer 17 leute, platz 26)
+liefer tick 3438 menge 1 summe 37
+bau tick 3439 nr 21 typ 32 (175,294) holz 3 gold 15 versuch 1
+wartet tick 3439 nr 22: Gold fuer den Bau fehlt (holz 3 gold 15)
+steht tick 3440 nr 21 typ 32 (175,294) versuche 1
+liefer tick 3443 menge 1 summe 38
+liefer tick 3448 menge 1 summe 39
+liefer tick 3511 menge 1 summe 40
+liefer tick 3516 menge 1 summe 41
+verkauf tick 3521 aepfel 5 von 7 (reserve 2 fuer 17 leute, platz 26)
+liefer tick 3521 menge 1 summe 42
+wartet tick 3522 nr 22: Holz fehlt, Gold reicht nicht fuer Bau und Holz (holz 0 gold 15)
+ohne_arbeit tick 3529 2 -> 1 (leute 17)
+liefer tick 3595 menge 1 summe 43
+zuzug tick 3600 uhr 49 -> 0 leute 18 platz 26
+ohne_arbeit tick 3600 1 -> 2 (leute 18)
+liefer tick 3600 menge 1 summe 44
+liefer tick 3605 menge 1 summe 45
+liefer tick 3625 menge 1 summe 46
+liefer tick 3630 menge 1 summe 47
+verkauf tick 3635 aepfel 5 von 7 (reserve 2 fuer 18 leute, platz 26)
+liefer tick 3635 menge 1 summe 48
+kauf tick 3636 holz 1x5 fuer 15 gold (fuer nr 22, hat holz 0 gold 30)
+wartet tick 3636 nr 22: Holz gekauft, Bau im naechsten Takt (holz 0 gold 30)
+bau tick 3637 nr 22 typ 32 (166,304) holz 3 gold 15 versuch 1
+wartet tick 3637 nr 23: Gold fuer den Bau fehlt (holz 5 gold 15)
+steht tick 3638 nr 22 typ 32 (166,304) versuche 1
+liefer tick 3641 menge 1 summe 49
+liefer tick 3646 menge 1 summe 50
+liefer tick 3651 menge 1 summe 51
+liefer tick 3695 menge 1 summe 52
+verkauf tick 3700 aepfel 5 von 7 (reserve 2 fuer 18 leute, platz 26)
+liefer tick 3700 menge 1 summe 53
+wartet tick 3701 nr 23: Holz fehlt, Gold reicht nicht fuer Bau und Holz (holz 2 gold 15)
+liefer tick 3705 menge 1 summe 54
+ohne_arbeit tick 3729 2 -> 1 (leute 18)
+liefer tick 3787 menge 1 summe 55
+liefer tick 3792 menge 1 summe 56
+liefer tick 3797 menge 1 summe 57
+zuzug tick 3800 uhr 49 -> 0 leute 19 platz 26
+ohne_arbeit tick 3800 1 -> 2 (leute 19)
+verkauf tick 3814 aepfel 5 von 7 (reserve 2 fuer 19 leute, platz 26)
+liefer tick 3814 menge 1 summe 58
+kauf tick 3815 holz 1x5 fuer 15 gold (fuer nr 23, hat holz 2 gold 30)
+wartet tick 3815 nr 23: Holz gekauft, Bau im naechsten Takt (holz 2 gold 30)
+bau tick 3816 nr 23 typ 32 (166,315) holz 3 gold 15 versuch 1
+wartet tick 3816 nr 24: Gold fuer den Bau fehlt (holz 7 gold 15)
+steht tick 3817 nr 23 typ 32 (166,315) versuche 1
+liefer tick 3819 menge 1 summe 59
+liefer tick 3824 menge 1 summe 60
+ohne_arbeit tick 3929 2 -> 1 (leute 19)
+liefer tick 3952 menge 1 summe 61
+liefer tick 3957 menge 1 summe 62
+liefer tick 3962 menge 1 summe 63
+verkauf tick 3966 aepfel 5 von 7 (reserve 2 fuer 19 leute, platz 26)
+liefer tick 3966 menge 1 summe 64
+bau tick 3967 nr 24 typ 32 (207,292) holz 3 gold 15 versuch 1
+wartet tick 3967 nr 25: Gold fuer den Bau fehlt (holz 4 gold 15)
+steht tick 3968 nr 24 typ 32 (207,292) versuche 1
+liefer tick 3971 menge 1 summe 65
+liefer tick 3976 menge 1 summe 66
+zuzug tick 4000 uhr 49 -> 0 leute 20 platz 26
+monat tick 4000 holz 1 gold 0 aepfel 4 leute 20 platz 26 beliebt 10000 uhr 0 ohne_arbeit 2
+ohne_arbeit tick 4000 1 -> 2 (leute 20)
+liefer tick 4105 menge 1 summe 67
+liefer tick 4110 menge 1 summe 68
+liefer tick 4115 menge 1 summe 69
+ohne_arbeit tick 4129 2 -> 1 (leute 20)
+zuzug tick 4200 uhr 49 -> 0 leute 21 platz 26
+ohne_arbeit tick 4200 1 -> 2 (leute 21)
+verkauf tick 4230 aepfel 5 von 7 (reserve 2 fuer 21 leute, platz 26)
+liefer tick 4230 menge 1 summe 70
+wartet tick 4231 nr 25: Holz fehlt, Gold reicht nicht fuer Bau und Holz (holz 1 gold 15)
+liefer tick 4235 menge 1 summe 71
+liefer tick 4240 menge 1 summe 72
+liefer tick 4258 menge 1 summe 73
+liefer tick 4263 menge 1 summe 74
+verkauf tick 4268 aepfel 5 von 7 (reserve 2 fuer 21 leute, platz 26)
+liefer tick 4268 menge 1 summe 75
+kauf tick 4269 holz 1x5 fuer 15 gold (fuer nr 25, hat holz 1 gold 30)
+wartet tick 4269 nr 25: Holz gekauft, Bau im naechsten Takt (holz 1 gold 30)
+bau tick 4270 nr 25 typ 32 (217,292) holz 3 gold 15 versuch 1
+wartet tick 4270 nr 26: Gold fuer den Bau fehlt (holz 6 gold 15)
+steht tick 4271 nr 25 typ 32 (217,292) versuche 1
+ohne_arbeit tick 4329 2 -> 1 (leute 21)
+liefer tick 4350 menge 1 summe 76
+liefer tick 4355 menge 1 summe 77
+liefer tick 4360 menge 1 summe 78
+zuzug tick 4400 uhr 49 -> 0 leute 22 platz 26
+ohne_arbeit tick 4400 1 -> 2 (leute 22)
+liefer tick 4459 menge 1 summe 79
+liefer tick 4464 menge 1 summe 80
+verkauf tick 4469 aepfel 5 von 7 (reserve 2 fuer 22 leute, platz 26)
+liefer tick 4469 menge 1 summe 81
+bau tick 4470 nr 26 typ 32 (217,312) holz 3 gold 15 versuch 1
+wartet tick 4470 nr 27: Holz fehlt, Gold reicht nicht fuer Bau und Holz (holz 3 gold 15)
+steht tick 4471 nr 26 typ 32 (217,312) versuche 1
+ohne_arbeit tick 4529 2 -> 1 (leute 22)
+zuzug tick 4600 uhr 49 -> 0 leute 23 platz 26
+ohne_arbeit tick 4600 1 -> 2 (leute 23)
+liefer tick 4665 menge 1 summe 82
+liefer tick 4670 menge 1 summe 83
+liefer tick 4675 menge 1 summe 84
+liefer tick 4704 menge 1 summe 85
+liefer tick 4709 menge 1 summe 86
+verkauf tick 4714 aepfel 5 von 7 (reserve 2 fuer 23 leute, platz 26)
+liefer tick 4714 menge 1 summe 87
+kauf tick 4715 holz 1x5 fuer 15 gold (fuer nr 27, hat holz 0 gold 15)
+wartet tick 4715 nr 27: Holz gekauft, Bau im naechsten Takt (holz 0 gold 15)
+bau tick 4716 nr 27 typ 1 (227,293) holz 5 gold 0 versuch 1
+wartet tick 4716 nr 28: Gold fuer den Bau fehlt (holz 5 gold 0)
+steht tick 4717 nr 27 typ 1 (227,293) versuche 1
+ohne_arbeit tick 4729 2 -> 1 (leute 23)
+liefer tick 4735 menge 1 summe 88
+liefer tick 4740 menge 1 summe 89
+liefer tick 4745 menge 1 summe 90
+liefer tick 4758 menge 1 summe 91
+verkauf tick 4761 aepfel 5 von 7 (reserve 2 fuer 23 leute, platz 34)
+liefer tick 4761 menge 1 summe 92
+wartet tick 4762 nr 28: Holz fehlt, Gold reicht nicht fuer Bau und Holz (holz 0 gold 15)
+liefer tick 4763 menge 1 summe 93
+liefer tick 4766 menge 1 summe 94
+liefer tick 4767 menge 1 summe 95
+liefer tick 4768 menge 1 summe 96
+verkauf tick 4771 aepfel 5 von 7 (reserve 2 fuer 23 leute, platz 34)
+liefer tick 4771 menge 1 summe 97
+kauf tick 4772 holz 1x5 fuer 15 gold (fuer nr 28, hat holz 0 gold 30)
+wartet tick 4772 nr 28: Holz gekauft, Bau im naechsten Takt (holz 0 gold 30)
+liefer tick 4772 menge 2 summe 99
+bau tick 4773 nr 28 typ 32 (162,339) holz 3 gold 15 versuch 1
+wartet tick 4773 nr 29: Gold fuer den Bau fehlt (holz 5 gold 15)
+steht tick 4774 nr 28 typ 32 (162,339) versuche 1
+liefer tick 4777 menge 1 summe 100
+liefer tick 4789 menge 1 summe 101
+liefer tick 4794 menge 1 summe 102
+liefer tick 4799 menge 1 summe 103
+zuzug tick 4800 uhr 49 -> 0 leute 24 platz 34
+monat tick 4800 holz 2 gold 0 aepfel 6 leute 24 platz 34 beliebt 10000 uhr 0 ohne_arbeit 2
+ohne_arbeit tick 4800 1 -> 2 (leute 24)
+liefer tick 4890 menge 1 summe 104
+verkauf tick 4895 aepfel 5 von 8 (reserve 3 fuer 24 leute, platz 34)
+liefer tick 4895 menge 1 summe 105
+wartet tick 4896 nr 29: Holz fehlt, Gold reicht nicht fuer Bau und Holz (holz 2 gold 15)
+liefer tick 4900 menge 1 summe 106
+liefer tick 4912 menge 1 summe 107
+liefer tick 4917 menge 1 summe 108
+liefer tick 4922 menge 1 summe 109
+verkauf tick 4923 aepfel 5 von 8 (reserve 3 fuer 24 leute, platz 34)
+liefer tick 4923 menge 1 summe 110
+kauf tick 4924 holz 1x5 fuer 15 gold (fuer nr 29, hat holz 2 gold 30)
+wartet tick 4924 nr 29: Holz gekauft, Bau im naechsten Takt (holz 2 gold 30)
+bau tick 4925 nr 29 typ 32 (189,346) holz 3 gold 15 versuch 1
+wartet tick 4925 nr 30: Gold fuer den Bau fehlt (holz 7 gold 15)
+steht tick 4926 nr 29 typ 32 (189,346) versuche 1
+liefer tick 4928 menge 1 summe 111
+ohne_arbeit tick 4929 2 -> 1 (leute 24)
+liefer tick 4933 menge 1 summe 112
+zuzug tick 5000 uhr 49 -> 0 leute 25 platz 34
+ohne_arbeit tick 5000 1 -> 2 (leute 25)
+liefer tick 5008 menge 1 summe 113
+liefer tick 5013 menge 1 summe 114
+liefer tick 5018 menge 1 summe 115
+ohne_arbeit tick 5129 2 -> 1 (leute 25)
+verkauf tick 5148 aepfel 5 von 8 (reserve 3 fuer 25 leute, platz 34)
+liefer tick 5148 menge 1 summe 116
+bau tick 5149 nr 30 typ 32 (185,290) holz 3 gold 15 versuch 1
+wartet tick 5149 nr 31: Holz fehlt, Gold reicht nicht fuer Bau und Holz (holz 4 gold 15)
+steht tick 5150 nr 30 typ 32 (185,290) versuche 1
+liefer tick 5153 menge 1 summe 117
+liefer tick 5158 menge 1 summe 118
+liefer tick 5172 menge 1 summe 119
+liefer tick 5177 menge 1 summe 120
+verkauf tick 5182 aepfel 5 von 8 (reserve 3 fuer 25 leute, platz 34)
+liefer tick 5182 menge 1 summe 121
+kauf tick 5183 holz 1x5 fuer 15 gold (fuer nr 31, hat holz 1 gold 15)
+wartet tick 5183 nr 31: Holz gekauft, Bau im naechsten Takt (holz 1 gold 15)
+bau tick 5184 nr 31 typ 1 (180,289) holz 5 gold 0 versuch 1
+wartet tick 5184 nr 32: Gold fuer den Bau fehlt (holz 6 gold 0)
+steht tick 5185 nr 31 typ 1 (180,289) versuche 1
+zuzug tick 5200 uhr 49 -> 0 leute 26 platz 42
+ohne_arbeit tick 5200 1 -> 2 (leute 26)
+liefer tick 5293 menge 1 summe 122
+liefer tick 5298 menge 1 summe 123
+liefer tick 5303 menge 1 summe 124
+liefer tick 5327 menge 1 summe 125
+ohne_arbeit tick 5329 2 -> 1 (leute 26)
+liefer tick 5332 menge 1 summe 126
+verkauf tick 5337 aepfel 5 von 8 (reserve 3 fuer 26 leute, platz 42)
+liefer tick 5337 menge 1 summe 127
+wartet tick 5338 nr 32: Holz fehlt, Gold reicht nicht fuer Bau und Holz (holz 1 gold 15)
+zuzug tick 5400 uhr 49 -> 0 leute 27 platz 42
+ohne_arbeit tick 5400 1 -> 2 (leute 27)
+liefer tick 5413 menge 1 summe 128
+liefer tick 5418 menge 1 summe 129
+liefer tick 5423 menge 1 summe 130
+liefer tick 5435 menge 1 summe 131
+liefer tick 5440 menge 1 summe 132
+verkauf tick 5445 aepfel 5 von 8 (reserve 3 fuer 27 leute, platz 42)
+liefer tick 5445 menge 1 summe 133
+kauf tick 5446 holz 1x5 fuer 15 gold (fuer nr 32, hat holz 1 gold 30)
+wartet tick 5446 nr 32: Holz gekauft, Bau im naechsten Takt (holz 1 gold 30)
+bau tick 5447 nr 32 typ 32 (196,289) holz 3 gold 15 versuch 1
+wartet tick 5447 nr 33: Gold fuer den Bau fehlt (holz 6 gold 15)
+steht tick 5448 nr 32 typ 32 (196,289) versuche 1
+liefer tick 5527 menge 1 summe 134
+ohne_arbeit tick 5529 2 -> 1 (leute 27)
+liefer tick 5532 menge 1 summe 135
+liefer tick 5537 menge 1 summe 136
+liefer tick 5552 menge 1 summe 137
+verkauf tick 5557 aepfel 5 von 8 (reserve 3 fuer 27 leute, platz 42)
+liefer tick 5557 menge 1 summe 138
+bau tick 5558 nr 33 typ 32 (219,322) holz 3 gold 15 versuch 1
+wartet tick 5558 nr 34: Gold fuer den Bau fehlt (holz 3 gold 15)
+steht tick 5559 nr 33 typ 32 (219,322) versuche 1
+liefer tick 5562 menge 1 summe 139
+zuzug tick 5600 uhr 49 -> 0 leute 28 platz 42
+monat tick 5600 holz 0 gold 0 aepfel 3 leute 28 platz 42 beliebt 10000 uhr 0 ohne_arbeit 2
+ohne_arbeit tick 5600 1 -> 2 (leute 28)
+liefer tick 5639 menge 1 summe 140
+liefer tick 5644 menge 1 summe 141
+liefer tick 5649 menge 1 summe 142
+liefer tick 5658 menge 1 summe 143
+verkauf tick 5663 aepfel 5 von 8 (reserve 3 fuer 28 leute, platz 42)
+liefer tick 5663 menge 1 summe 144
+wartet tick 5664 nr 34: Holz fehlt, Gold reicht nicht fuer Bau und Holz (holz 0 gold 15)
+liefer tick 5668 menge 1 summe 145
+liefer tick 5676 menge 1 summe 146
+liefer tick 5681 menge 1 summe 147
+liefer tick 5686 menge 1 summe 148
+ohne_arbeit tick 5729 2 -> 1 (leute 28)
+verkauf tick 5749 aepfel 5 von 8 (reserve 3 fuer 28 leute, platz 42)
+liefer tick 5749 menge 1 summe 149
+kauf tick 5750 holz 1x5 fuer 15 gold (fuer nr 34, hat holz 0 gold 30)
+wartet tick 5750 nr 34: Holz gekauft, Bau im naechsten Takt (holz 0 gold 30)
+bau tick 5751 nr 34 typ 32 (219,332) holz 3 gold 15 versuch 1
+wartet tick 5751 nr 35: Gold fuer den Bau fehlt (holz 5 gold 15)
+steht tick 5752 nr 34 typ 32 (219,332) versuche 1
+liefer tick 5754 menge 1 summe 150
+liefer tick 5759 menge 1 summe 151
+zuzug tick 5800 uhr 49 -> 0 leute 29 platz 42
+ohne_arbeit tick 5800 1 -> 2 (leute 29)
+liefer tick 5808 menge 1 summe 152
+liefer tick 5813 menge 1 summe 153
+liefer tick 5818 menge 1 summe 154
+verkauf tick 5832 aepfel 5 von 8 (reserve 3 fuer 29 leute, platz 42)
+liefer tick 5832 menge 1 summe 155
+wartet tick 5833 nr 35: Holz fehlt, Gold reicht nicht fuer Bau und Holz (holz 2 gold 15)
+liefer tick 5837 menge 1 summe 156
+liefer tick 5842 menge 1 summe 157
+liefer tick 5874 menge 1 summe 158
+liefer tick 5879 menge 1 summe 159
+verkauf tick 5884 aepfel 5 von 8 (reserve 3 fuer 29 leute, platz 42)
+liefer tick 5884 menge 1 summe 160
+kauf tick 5885 holz 1x5 fuer 15 gold (fuer nr 35, hat holz 2 gold 30)
+wartet tick 5885 nr 35: Holz gekauft, Bau im naechsten Takt (holz 2 gold 30)
+bau tick 5886 nr 35 typ 32 (219,342) holz 3 gold 15 versuch 1
+wartet tick 5886 nr 36: Gold fuer den Bau fehlt (holz 7 gold 15)
+steht tick 5887 nr 35 typ 32 (219,342) versuche 1
+liefer tick 5893 menge 1 summe 161
+liefer tick 5898 menge 1 summe 162
+liefer tick 5903 menge 1 summe 163
+ohne_arbeit tick 5929 2 -> 1 (leute 29)
+liefer tick 5987 menge 1 summe 164
+liefer tick 5992 menge 1 summe 165
+verkauf tick 5997 aepfel 5 von 8 (reserve 3 fuer 29 leute, platz 42)
+liefer tick 5997 menge 1 summe 166
+bau tick 5998 nr 36 typ 32 (158,327) holz 3 gold 15 versuch 1
+wartet tick 5998 nr 37: Gold fuer den Bau fehlt (holz 4 gold 15)
+steht tick 5999 nr 36 typ 32 (158,327) versuche 1
+zuzug tick 6000 uhr 49 -> 0 leute 30 platz 42
+ohne_arbeit tick 6000 1 -> 2 (leute 30)
+liefer tick 6032 menge 1 summe 167
+liefer tick 6037 menge 1 summe 168
+liefer tick 6042 menge 1 summe 169
+liefer tick 6125 menge 1 summe 170
+ohne_arbeit tick 6129 2 -> 1 (leute 30)
+liefer tick 6130 menge 1 summe 171
+verkauf tick 6135 aepfel 5 von 9 (reserve 3 fuer 30 leute, platz 42)
+liefer tick 6135 menge 2 summe 173
+wartet tick 6136 nr 37: Holz fehlt, Gold reicht nicht fuer Bau und Holz (holz 1 gold 15)
+liefer tick 6140 menge 1 summe 174
+liefer tick 6145 menge 1 summe 175
+zuzug tick 6200 uhr 49 -> 0 leute 31 platz 42
+ohne_arbeit tick 6200 1 -> 2 (leute 31)
+liefer tick 6208 menge 1 summe 176
+verkauf tick 6213 aepfel 5 von 8 (reserve 3 fuer 31 leute, platz 42)
+liefer tick 6213 menge 1 summe 177
+kauf tick 6214 holz 1x5 fuer 15 gold (fuer nr 37, hat holz 1 gold 30)
+wartet tick 6214 nr 37: Holz gekauft, Bau im naechsten Takt (holz 1 gold 30)
+bau tick 6215 nr 37 typ 32 (199,352) holz 3 gold 15 versuch 1
+wartet tick 6215 nr 38: Gold fuer den Bau fehlt (holz 6 gold 15)
+steht tick 6216 nr 37 typ 32 (199,352) versuche 1
+liefer tick 6218 menge 1 summe 178
+liefer tick 6238 menge 1 summe 179
+liefer tick 6243 menge 1 summe 180
+liefer tick 6248 menge 1 summe 181
+liefer tick 6292 menge 1 summe 182
+verkauf tick 6295 aepfel 5 von 8 (reserve 3 fuer 31 leute, platz 42)
+liefer tick 6295 menge 1 summe 183
+bau tick 6296 nr 38 typ 32 (219,352) holz 3 gold 15 versuch 1
+wartet tick 6296 nr 39: Gold fuer den Bau fehlt (holz 3 gold 15)
+steht tick 6297 nr 38 typ 32 (219,352) versuche 1
+liefer tick 6297 menge 1 summe 184
+liefer tick 6300 menge 1 summe 185
+liefer tick 6302 menge 1 summe 186
+liefer tick 6303 menge 1 summe 187
+verkauf tick 6305 aepfel 5 von 8 (reserve 3 fuer 31 leute, platz 42)
+liefer tick 6305 menge 1 summe 188
+wartet tick 6306 nr 39: Holz fehlt, Gold reicht nicht fuer Bau und Holz (holz 0 gold 15)
+liefer tick 6308 menge 1 summe 189
+liefer tick 6313 menge 1 summe 190
+ohne_arbeit tick 6329 2 -> 1 (leute 31)
+liefer tick 6342 menge 1 summe 191
+liefer tick 6347 menge 1 summe 192
+verkauf tick 6352 aepfel 5 von 8 (reserve 3 fuer 31 leute, platz 42)
+liefer tick 6352 menge 1 summe 193
+kauf tick 6353 holz 1x5 fuer 15 gold (fuer nr 39, hat holz 0 gold 30)
+wartet tick 6353 nr 39: Holz gekauft, Bau im naechsten Takt (holz 0 gold 30)
+bau tick 6354 nr 39 typ 32 (155,284) holz 3 gold 15 versuch 1
+wartet tick 6354 nr 40: Gold fuer den Bau fehlt (holz 5 gold 15)
+steht tick 6355 nr 39 typ 32 (155,284) versuche 1
+liefer tick 6361 menge 1 summe 194
+liefer tick 6366 menge 1 summe 195
+liefer tick 6371 menge 1 summe 196
+liefer tick 6382 menge 1 summe 197
+verkauf tick 6387 aepfel 5 von 8 (reserve 3 fuer 31 leute, platz 42)
+liefer tick 6387 menge 1 summe 198
+wartet tick 6388 nr 40: Holz fehlt, Gold reicht nicht fuer Bau und Holz (holz 2 gold 15)
+liefer tick 6392 menge 1 summe 199
+zuzug tick 6400 uhr 49 -> 0 leute 32 platz 42
+monat tick 6400 holz 2 gold 15 aepfel 4 leute 32 platz 42 beliebt 10000 uhr 0 ohne_arbeit 2
+ohne_arbeit tick 6400 1 -> 2 (leute 32)
+liefer tick 6496 menge 2 summe 201
+liefer tick 6501 menge 2 summe 203
+verkauf tick 6506 aepfel 5 von 9 (reserve 3 fuer 32 leute, platz 42)
+liefer tick 6506 menge 2 summe 205
+kauf tick 6507 holz 1x5 fuer 15 gold (fuer nr 40, hat holz 2 gold 30)
+wartet tick 6507 nr 40: Holz gekauft, Bau im naechsten Takt (holz 2 gold 30)
+bau tick 6508 nr 40 typ 32 (165,284) holz 3 gold 15 versuch 1
+wartet tick 6508 nr 41: Gold fuer den Bau fehlt (holz 7 gold 15)
+steht tick 6509 nr 40 typ 32 (165,284) versuche 1
+ohne_arbeit tick 6529 2 -> 1 (leute 32)
+liefer tick 6588 menge 1 summe 206
+liefer tick 6593 menge 1 summe 207
+liefer tick 6598 menge 1 summe 208
+zuzug tick 6600 uhr 49 -> 0 leute 33 platz 42
+ohne_arbeit tick 6600 1 -> 2 (leute 33)
+liefer tick 6687 menge 1 summe 209
+verkauf tick 6692 aepfel 5 von 8 (reserve 3 fuer 33 leute, platz 42)
+liefer tick 6692 menge 1 summe 210
+bau tick 6693 nr 41 typ 32 (155,294) holz 3 gold 15 versuch 1
+wartet tick 6693 nr 42: Gold fuer den Bau fehlt (holz 4 gold 15)
+steht tick 6694 nr 41 typ 32 (155,294) versuche 1
+liefer tick 6697 menge 1 summe 211
+liefer tick 6726 menge 1 summe 212
+ohne_arbeit tick 6729 2 -> 1 (leute 33)
+liefer tick 6731 menge 1 summe 213
+liefer tick 6736 menge 1 summe 214
+liefer tick 6789 menge 1 summe 215
+verkauf tick 6794 aepfel 5 von 8 (reserve 3 fuer 33 leute, platz 42)
+liefer tick 6794 menge 1 summe 216
+wartet tick 6795 nr 42: Holz fehlt, Gold reicht nicht fuer Bau und Holz (holz 1 gold 15)
+liefer tick 6799 menge 1 summe 217
+zuzug tick 6800 uhr 49 -> 0 leute 34 platz 42
+ohne_arbeit tick 6800 1 -> 2 (leute 34)
+liefer tick 6807 menge 1 summe 218
+liefer tick 6812 menge 1 summe 219
+liefer tick 6817 menge 1 summe 220
+verkauf tick 6856 aepfel 5 von 8 (reserve 3 fuer 34 leute, platz 42)
+liefer tick 6856 menge 1 summe 221
+kauf tick 6857 holz 1x5 fuer 15 gold (fuer nr 42, hat holz 1 gold 30)
+wartet tick 6857 nr 42: Holz gekauft, Bau im naechsten Takt (holz 1 gold 30)
+bau tick 6858 nr 42 typ 32 (219,302) holz 3 gold 15 versuch 1
+wartet tick 6858 nr 43: Gold fuer den Bau fehlt (holz 6 gold 15)
+steht tick 6859 nr 42 typ 32 (219,302) versuche 1
+liefer tick 6861 menge 1 summe 222
+liefer tick 6866 menge 1 summe 223
+ohne_arbeit tick 6929 2 -> 1 (leute 34)
+liefer tick 6951 menge 1 summe 224
+liefer tick 6956 menge 1 summe 225
+liefer tick 6961 menge 1 summe 226
+zuzug tick 7000 uhr 49 -> 0 leute 35 platz 42
+ohne_arbeit tick 7000 1 -> 2 (leute 35)
+verkauf tick 7022 aepfel 5 von 8 (reserve 3 fuer 35 leute, platz 42)
+liefer tick 7022 menge 1 summe 227
+bau tick 7023 nr 43 typ 32 (155,304) holz 3 gold 15 versuch 1
+wartet tick 7023 nr 44: Gold fuer den Bau fehlt (holz 3 gold 15)
+steht tick 7024 nr 43 typ 32 (155,304) versuche 1
+liefer tick 7027 menge 1 summe 228
+liefer tick 7032 menge 1 summe 229
+liefer tick 7052 menge 1 summe 230
+liefer tick 7057 menge 1 summe 231
+liefer tick 7062 menge 1 summe 232
+verkauf tick 7081 aepfel 5 von 8 (reserve 3 fuer 35 leute, platz 42)
+liefer tick 7081 menge 1 summe 233
+wartet tick 7082 nr 44: Holz fehlt, Gold reicht nicht fuer Bau und Holz (holz 0 gold 15)
+liefer tick 7086 menge 1 summe 234
+liefer tick 7091 menge 1 summe 235
+liefer tick 7103 menge 1 summe 236
+liefer tick 7108 menge 1 summe 237
+verkauf tick 7113 aepfel 5 von 8 (reserve 3 fuer 35 leute, platz 42)
+liefer tick 7113 menge 1 summe 238
+kauf tick 7114 holz 1x5 fuer 15 gold (fuer nr 44, hat holz 0 gold 30)
+wartet tick 7114 nr 44: Holz gekauft, Bau im naechsten Takt (holz 0 gold 30)
+bau tick 7115 nr 44 typ 32 (155,314) holz 3 gold 15 versuch 1
+wartet tick 7115 nr 45: Gold fuer den Bau fehlt (holz 5 gold 15)
+steht tick 7116 nr 44 typ 32 (155,314) versuche 1
+ohne_arbeit tick 7129 2 -> 1 (leute 35)
+liefer tick 7141 menge 1 summe 239
+liefer tick 7146 menge 1 summe 240
+liefer tick 7151 menge 1 summe 241
+zuzug tick 7200 uhr 49 -> 0 leute 36 platz 42
+monat tick 7200 holz 2 gold 0 aepfel 5 leute 36 platz 42 beliebt 10000 uhr 0 ohne_arbeit 2
+ohne_arbeit tick 7200 1 -> 2 (leute 36)
+liefer tick 7216 menge 1 summe 242
+liefer tick 7221 menge 1 summe 243
+liefer tick 7226 menge 1 summe 244
+verkauf tick 7237 aepfel 5 von 9 (reserve 4 fuer 36 leute, platz 42)
+liefer tick 7237 menge 1 summe 245
+wartet tick 7238 nr 45: Holz fehlt, Gold reicht nicht fuer Bau und Holz (holz 2 gold 15)
+liefer tick 7242 menge 1 summe 246
+liefer tick 7247 menge 1 summe 247
+liefer tick 7260 menge 1 summe 248
+liefer tick 7265 menge 1 summe 249
+verkauf tick 7268 aepfel 5 von 9 (reserve 4 fuer 36 leute, platz 42)
+liefer tick 7268 menge 1 summe 250
+kauf tick 7269 holz 1x5 fuer 15 gold (fuer nr 45, hat holz 2 gold 30)
+wartet tick 7269 nr 45: Holz gekauft, Bau im naechsten Takt (holz 2 gold 30)
+bau tick 7270 nr 45 typ 32 (209,343) holz 3 gold 15 versuch 1
+liefer tick 7270 menge 1 summe 251
+steht tick 7271 nr 45 typ 32 (209,343) versuche 1
+plan_fertig tick 7271
+liefer tick 7273 menge 1 summe 252
+liefer tick 7278 menge 1 summe 253
+liefer tick 7299 menge 1 summe 254
+verkauf tick 7304 aepfel 5 von 9 (reserve 4 fuer 36 leute, platz 42)
+liefer tick 7304 menge 1 summe 255
+liefer tick 7309 menge 1 summe 256
+ohne_arbeit tick 7329 2 -> 1 (leute 36)
+liefer tick 7337 menge 1 summe 257
+liefer tick 7342 menge 1 summe 258
+liefer tick 7347 menge 1 summe 259
+liefer tick 7351 menge 1 summe 260
+verkauf tick 7356 aepfel 5 von 9 (reserve 4 fuer 36 leute, platz 42)
+liefer tick 7356 menge 1 summe 261
+liefer tick 7361 menge 1 summe 262
+zuzug tick 7400 uhr 49 -> 0 leute 37 platz 42
+ohne_arbeit tick 7400 1 -> 2 (leute 37)
+liefer tick 7405 menge 1 summe 263
+liefer tick 7410 menge 1 summe 264
+liefer tick 7412 menge 1 summe 265
+verkauf tick 7415 aepfel 5 von 9 (reserve 4 fuer 37 leute, platz 42)
+liefer tick 7415 menge 1 summe 266
+liefer tick 7417 menge 1 summe 267
+liefer tick 7422 menge 1 summe 268
+liefer tick 7445 menge 1 summe 269
+liefer tick 7450 menge 1 summe 270
+verkauf tick 7455 aepfel 5 von 9 (reserve 4 fuer 37 leute, platz 42)
+liefer tick 7455 menge 1 summe 271
+liefer tick 7489 menge 1 summe 272
+liefer tick 7494 menge 1 summe 273
+liefer tick 7499 menge 1 summe 274
+ohne_arbeit tick 7529 2 -> 1 (leute 37)
+liefer tick 7540 menge 1 summe 275
+liefer tick 7545 menge 1 summe 276
+verkauf tick 7549 aepfel 5 von 9 (reserve 4 fuer 37 leute, platz 42)
+liefer tick 7549 menge 1 summe 277
+liefer tick 7550 menge 2 summe 279
+liefer tick 7554 menge 1 summe 280
+liefer tick 7559 menge 1 summe 281
+zuzug tick 7600 uhr 49 -> 0 leute 38 platz 42
+ohne_arbeit tick 7600 1 -> 2 (leute 38)
+liefer tick 7655 menge 1 summe 282
+liefer tick 7660 menge 1 summe 283
+verkauf tick 7665 aepfel 5 von 9 (reserve 4 fuer 38 leute, platz 42)
+liefer tick 7665 menge 1 summe 284
+liefer tick 7677 menge 1 summe 285
+liefer tick 7682 menge 1 summe 286
+liefer tick 7687 menge 1 summe 287
+liefer tick 7694 menge 1 summe 288
+verkauf tick 7699 aepfel 5 von 9 (reserve 4 fuer 38 leute, platz 42)
+liefer tick 7699 menge 1 summe 289
+liefer tick 7704 menge 1 summe 290
+ohne_arbeit tick 7729 2 -> 1 (leute 38)
+liefer tick 7755 menge 1 summe 291
+liefer tick 7760 menge 1 summe 292
+liefer tick 7765 menge 2 summe 294
+verkauf tick 7770 aepfel 5 von 9 (reserve 4 fuer 38 leute, platz 42)
+liefer tick 7770 menge 1 summe 295
+liefer tick 7772 menge 1 summe 296
+liefer tick 7775 menge 1 summe 297
+liefer tick 7777 menge 1 summe 298
+liefer tick 7782 menge 1 summe 299
+verkauf tick 7797 aepfel 5 von 9 (reserve 4 fuer 38 leute, platz 42)
+liefer tick 7797 menge 1 summe 300
+zuzug tick 7800 uhr 49 -> 0 leute 39 platz 42
+ohne_arbeit tick 7800 1 -> 2 (leute 39)
+liefer tick 7802 menge 1 summe 301
+liefer tick 7807 menge 1 summe 302
+liefer tick 7833 menge 1 summe 303
+liefer tick 7838 menge 1 summe 304
+verkauf tick 7843 aepfel 5 von 9 (reserve 4 fuer 39 leute, platz 42)
+liefer tick 7843 menge 1 summe 305
+liefer tick 7920 menge 1 summe 306
+liefer tick 7925 menge 2 summe 308
+ohne_arbeit tick 7929 2 -> 1 (leute 39)
+liefer tick 7930 menge 2 summe 310
+verkauf tick 7935 aepfel 5 von 9 (reserve 4 fuer 39 leute, platz 42)
+liefer tick 7935 menge 1 summe 311
+liefer tick 7963 menge 1 summe 312
+liefer tick 7968 menge 1 summe 313
+liefer tick 7973 menge 1 summe 314
+liefer tick 7982 menge 1 summe 315
+liefer tick 7987 menge 1 summe 316
+verkauf tick 7992 aepfel 5 von 9 (reserve 4 fuer 39 leute, platz 42)
+liefer tick 7992 menge 1 summe 317
+liefer tick 7999 menge 1 summe 318
+zuzug tick 8000 uhr 49 -> 0 leute 40 platz 42
+monat tick 8000 holz 4 gold 180 aepfel 5 leute 40 platz 42 beliebt 10000 uhr 0 ohne_arbeit 2
+ohne_arbeit tick 8000 1 -> 2 (leute 40)
+liefer tick 8004 menge 1 summe 319
+liefer tick 8009 menge 1 summe 320
+liefer tick 8079 menge 1 summe 321
+verkauf tick 8084 aepfel 5 von 9 (reserve 4 fuer 40 leute, platz 42)
+liefer tick 8084 menge 1 summe 322
+liefer tick 8089 menge 1 summe 323
+liefer tick 8109 menge 1 summe 324
+liefer tick 8114 menge 1 summe 325
+liefer tick 8119 menge 1 summe 326
+liefer tick 8124 menge 1 summe 327
+ohne_arbeit tick 8129 2 -> 1 (leute 40)
+verkauf tick 8129 aepfel 5 von 10 (reserve 4 fuer 40 leute, platz 42)
+liefer tick 8129 menge 2 summe 329
+liefer tick 8131 menge 1 summe 330
+liefer tick 8134 menge 2 summe 332
+verkauf tick 8136 aepfel 5 von 9 (reserve 4 fuer 40 leute, platz 42)
+liefer tick 8136 menge 1 summe 333
+liefer tick 8139 menge 1 summe 334
+liefer tick 8141 menge 1 summe 335
+liefer tick 8158 menge 1 summe 336
+liefer tick 8163 menge 1 summe 337
+verkauf tick 8168 aepfel 5 von 9 (reserve 4 fuer 40 leute, platz 42)
+liefer tick 8168 menge 1 summe 338
+liefer tick 8181 menge 1 summe 339
+liefer tick 8186 menge 1 summe 340
+liefer tick 8191 menge 1 summe 341
+zuzug tick 8200 uhr 49 -> 0 leute 41 platz 42
+ohne_arbeit tick 8200 1 -> 2 (leute 41)
+liefer tick 8303 menge 1 summe 342
+liefer tick 8308 menge 1 summe 343
+verkauf tick 8313 aepfel 5 von 9 (reserve 4 fuer 41 leute, platz 42)
+liefer tick 8313 menge 1 summe 344
+liefer tick 8315 menge 1 summe 345
+liefer tick 8320 menge 1 summe 346
+liefer tick 8325 menge 1 summe 347
+ohne_arbeit tick 8329 2 -> 1 (leute 41)
+liefer tick 8338 menge 1 summe 348
+verkauf tick 8343 aepfel 5 von 9 (reserve 4 fuer 41 leute, platz 42)
+liefer tick 8343 menge 1 summe 349
+liefer tick 8348 menge 1 summe 350
+liefer tick 8389 menge 1 summe 351
+liefer tick 8394 menge 1 summe 352
+liefer tick 8398 menge 1 summe 353
+liefer tick 8399 menge 1 summe 354
+zuzug tick 8400 uhr 49 -> 0 leute 42 platz 42
+ohne_arbeit tick 8400 1 -> 2 (leute 42)
+verkauf tick 8403 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 8403 menge 1 summe 355
+liefer tick 8408 menge 1 summe 356
+liefer tick 8432 menge 1 summe 357
+liefer tick 8437 menge 1 summe 358
+liefer tick 8442 menge 1 summe 359
+liefer tick 8504 menge 1 summe 360
+verkauf tick 8509 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 8509 menge 1 summe 361
+liefer tick 8514 menge 1 summe 362
+uhr_voll tick 8600 leute 42 platz 42: ein Bauer wartet auf einen Wohnplatz
+liefer tick 8618 menge 1 summe 363
+liefer tick 8623 menge 1 summe 364
+liefer tick 8628 menge 1 summe 365
+liefer tick 8633 menge 1 summe 366
+verkauf tick 8638 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 8638 menge 1 summe 367
+liefer tick 8643 menge 1 summe 368
+liefer tick 8654 menge 1 summe 369
+liefer tick 8659 menge 1 summe 370
+liefer tick 8664 menge 1 summe 371
+liefer tick 8733 menge 1 summe 372
+verkauf tick 8738 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 8738 menge 1 summe 373
+liefer tick 8743 menge 1 summe 374
+liefer tick 8785 menge 1 summe 375
+liefer tick 8790 menge 1 summe 376
+liefer tick 8795 menge 1 summe 377
+monat tick 8800 holz 4 gold 330 aepfel 8 leute 42 platz 42 beliebt 10000 uhr 50 ohne_arbeit 2
+verkauf tick 8819 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 8819 menge 1 summe 378
+liefer tick 8824 menge 1 summe 379
+liefer tick 8829 menge 1 summe 380
+liefer tick 8911 menge 1 summe 381
+liefer tick 8916 menge 1 summe 382
+liefer tick 8921 menge 1 summe 383
+verkauf tick 8930 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 8930 menge 1 summe 384
+liefer tick 8935 menge 1 summe 385
+liefer tick 8940 menge 1 summe 386
+liefer tick 8949 menge 2 summe 388
+verkauf tick 8954 aepfel 5 von 10 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 8954 menge 2 summe 390
+liefer tick 8959 menge 2 summe 392
+liefer tick 8975 menge 1 summe 393
+liefer tick 8980 menge 1 summe 394
+verkauf tick 8985 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 8985 menge 1 summe 395
+liefer tick 8996 menge 1 summe 396
+liefer tick 9001 menge 1 summe 397
+liefer tick 9006 menge 1 summe 398
+liefer tick 9054 menge 1 summe 399
+verkauf tick 9059 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 9059 menge 1 summe 400
+liefer tick 9064 menge 1 summe 401
+liefer tick 9116 menge 1 summe 402
+liefer tick 9121 menge 1 summe 403
+liefer tick 9126 menge 1 summe 404
+liefer tick 9134 menge 1 summe 405
+verkauf tick 9136 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 9136 menge 1 summe 406
+liefer tick 9139 menge 1 summe 407
+liefer tick 9141 menge 1 summe 408
+liefer tick 9143 menge 1 summe 409
+liefer tick 9144 menge 1 summe 410
+verkauf tick 9146 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 9146 menge 1 summe 411
+liefer tick 9148 menge 1 summe 412
+liefer tick 9153 menge 1 summe 413
+liefer tick 9159 menge 1 summe 414
+liefer tick 9164 menge 1 summe 415
+verkauf tick 9169 aepfel 5 von 10 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 9169 menge 2 summe 417
+liefer tick 9174 menge 1 summe 418
+liefer tick 9179 menge 1 summe 419
+liefer tick 9284 menge 1 summe 420
+liefer tick 9289 menge 1 summe 421
+verkauf tick 9294 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 9294 menge 1 summe 422
+liefer tick 9321 menge 1 summe 423
+liefer tick 9326 menge 1 summe 424
+liefer tick 9331 menge 1 summe 425
+liefer tick 9416 menge 1 summe 426
+liefer tick 9421 menge 1 summe 427
+verkauf tick 9426 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 9426 menge 1 summe 428
+liefer tick 9441 menge 1 summe 429
+liefer tick 9446 menge 1 summe 430
+liefer tick 9451 menge 1 summe 431
+liefer tick 9469 menge 1 summe 432
+liefer tick 9470 menge 1 summe 433
+verkauf tick 9474 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 9474 menge 1 summe 434
+liefer tick 9475 menge 2 summe 436
+liefer tick 9479 menge 1 summe 437
+liefer tick 9480 menge 1 summe 438
+liefer tick 9502 menge 1 summe 439
+verkauf tick 9507 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 9507 menge 1 summe 440
+liefer tick 9512 menge 1 summe 441
+liefer tick 9524 menge 1 summe 442
+liefer tick 9529 menge 1 summe 443
+liefer tick 9534 menge 1 summe 444
+verkauf tick 9553 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 9553 menge 1 summe 445
+liefer tick 9558 menge 1 summe 446
+liefer tick 9563 menge 1 summe 447
+monat tick 9600 holz 4 gold 525 aepfel 5 leute 42 platz 42 beliebt 10000 uhr 50 ohne_arbeit 2
+liefer tick 9617 menge 2 summe 449
+liefer tick 9620 menge 1 summe 450
+verkauf tick 9622 aepfel 5 von 10 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 9622 menge 2 summe 452
+liefer tick 9625 menge 1 summe 453
+liefer tick 9627 menge 2 summe 455
+verkauf tick 9630 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 9630 menge 1 summe 456
+liefer tick 9669 menge 1 summe 457
+liefer tick 9674 menge 1 summe 458
+liefer tick 9679 menge 1 summe 459
+liefer tick 9683 menge 1 summe 460
+liefer tick 9688 menge 1 summe 461
+verkauf tick 9693 aepfel 5 von 10 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 9693 menge 2 summe 463
+liefer tick 9698 menge 1 summe 464
+liefer tick 9703 menge 1 summe 465
+liefer tick 9745 menge 1 summe 466
+verkauf tick 9750 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 9750 menge 1 summe 467
+liefer tick 9755 menge 1 summe 468
+liefer tick 9763 menge 1 summe 469
+liefer tick 9765 menge 1 summe 470
+liefer tick 9768 menge 1 summe 471
+verkauf tick 9770 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 9770 menge 1 summe 472
+liefer tick 9773 menge 2 summe 474
+liefer tick 9775 menge 1 summe 475
+liefer tick 9778 menge 1 summe 476
+verkauf tick 9783 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 9783 menge 1 summe 477
+liefer tick 9797 menge 1 summe 478
+liefer tick 9801 menge 1 summe 479
+liefer tick 9802 menge 1 summe 480
+liefer tick 9806 menge 1 summe 481
+liefer tick 9807 menge 1 summe 482
+verkauf tick 9811 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 9811 menge 1 summe 483
+liefer tick 9822 menge 1 summe 484
+liefer tick 9827 menge 1 summe 485
+liefer tick 9831 menge 1 summe 486
+liefer tick 9832 menge 1 summe 487
+verkauf tick 9836 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 9836 menge 1 summe 488
+liefer tick 9841 menge 1 summe 489
+liefer tick 9915 menge 1 summe 490
+liefer tick 9920 menge 2 summe 492
+liefer tick 9922 menge 1 summe 493
+liefer tick 9925 menge 1 summe 494
+verkauf tick 9927 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 9927 menge 1 summe 495
+liefer tick 9932 menge 1 summe 496
+liefer tick 9965 menge 1 summe 497
+liefer tick 9970 menge 1 summe 498
+liefer tick 9975 menge 1 summe 499
+verkauf tick 10006 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 10006 menge 1 summe 500
+liefer tick 10011 menge 1 summe 501
+liefer tick 10016 menge 1 summe 502
+liefer tick 10025 menge 1 summe 503
+liefer tick 10030 menge 1 summe 504
+verkauf tick 10035 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 10035 menge 1 summe 505
+liefer tick 10075 menge 1 summe 506
+liefer tick 10080 menge 1 summe 507
+liefer tick 10085 menge 2 summe 509
+liefer tick 10090 menge 1 summe 510
+verkauf tick 10095 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 10095 menge 1 summe 511
+liefer tick 10193 menge 1 summe 512
+liefer tick 10198 menge 1 summe 513
+liefer tick 10203 menge 1 summe 514
+liefer tick 10213 menge 1 summe 515
+liefer tick 10218 menge 1 summe 516
+verkauf tick 10223 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 10223 menge 1 summe 517
+liefer tick 10224 menge 2 summe 519
+liefer tick 10229 menge 1 summe 520
+liefer tick 10234 menge 1 summe 521
+liefer tick 10259 menge 1 summe 522
+verkauf tick 10264 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 10264 menge 1 summe 523
+liefer tick 10269 menge 1 summe 524
+liefer tick 10305 menge 1 summe 525
+liefer tick 10310 menge 1 summe 526
+liefer tick 10315 menge 1 summe 527
+liefer tick 10357 menge 1 summe 528
+verkauf tick 10362 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 10362 menge 1 summe 529
+liefer tick 10367 menge 1 summe 530
+liefer tick 10390 menge 1 summe 531
+liefer tick 10395 menge 1 summe 532
+monat tick 10400 holz 4 gold 750 aepfel 7 leute 42 platz 42 beliebt 10000 uhr 50 ohne_arbeit 2
+liefer tick 10400 menge 2 summe 534
+liefer tick 10406 menge 1 summe 535
+verkauf tick 10411 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 10411 menge 1 summe 536
+liefer tick 10416 menge 1 summe 537
+liefer tick 10452 menge 1 summe 538
+liefer tick 10457 menge 1 summe 539
+liefer tick 10458 menge 1 summe 540
+verkauf tick 10462 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 10462 menge 1 summe 541
+liefer tick 10463 menge 2 summe 543
+liefer tick 10468 menge 1 summe 544
+liefer tick 10476 menge 1 summe 545
+liefer tick 10481 menge 1 summe 546
+verkauf tick 10486 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 10486 menge 1 summe 547
+liefer tick 10562 menge 1 summe 548
+liefer tick 10567 menge 1 summe 549
+liefer tick 10572 menge 1 summe 550
+liefer tick 10615 menge 1 summe 551
+liefer tick 10620 menge 1 summe 552
+verkauf tick 10625 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 10625 menge 1 summe 553
+liefer tick 10641 menge 1 summe 554
+liefer tick 10646 menge 1 summe 555
+liefer tick 10651 menge 2 summe 557
+liefer tick 10656 menge 1 summe 558
+verkauf tick 10661 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 10661 menge 1 summe 559
+liefer tick 10776 menge 1 summe 560
+liefer tick 10781 menge 1 summe 561
+liefer tick 10786 menge 1 summe 562
+liefer tick 10833 menge 1 summe 563
+liefer tick 10838 menge 1 summe 564
+verkauf tick 10843 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 10843 menge 1 summe 565
+liefer tick 10859 menge 1 summe 566
+liefer tick 10864 menge 1 summe 567
+liefer tick 10869 menge 1 summe 568
+liefer tick 10891 menge 1 summe 569
+liefer tick 10896 menge 1 summe 570
+verkauf tick 10901 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 10901 menge 1 summe 571
+liefer tick 10917 menge 1 summe 572
+liefer tick 10922 menge 1 summe 573
+liefer tick 10927 menge 1 summe 574
+liefer tick 11072 menge 1 summe 575
+liefer tick 11077 menge 1 summe 576
+verkauf tick 11082 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 11082 menge 1 summe 577
+liefer tick 11110 menge 1 summe 578
+liefer tick 11113 menge 1 summe 579
+liefer tick 11115 menge 1 summe 580
+liefer tick 11118 menge 1 summe 581
+liefer tick 11120 menge 2 summe 583
+verkauf tick 11123 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 11123 menge 1 summe 584
+liefer tick 11140 menge 1 summe 585
+liefer tick 11145 menge 1 summe 586
+liefer tick 11150 menge 1 summe 587
+liefer tick 11159 menge 1 summe 588
+verkauf tick 11164 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 11164 menge 1 summe 589
+liefer tick 11169 menge 1 summe 590
+monat tick 11200 holz 4 gold 900 aepfel 5 leute 42 platz 42 beliebt 10000 uhr 50 ohne_arbeit 2
+liefer tick 11236 menge 1 summe 591
+liefer tick 11241 menge 1 summe 592
+liefer tick 11246 menge 1 summe 593
+liefer tick 11252 menge 1 summe 594
+verkauf tick 11257 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 11257 menge 1 summe 595
+liefer tick 11260 menge 1 summe 596
+liefer tick 11262 menge 1 summe 597
+liefer tick 11265 menge 1 summe 598
+liefer tick 11269 menge 1 summe 599
+verkauf tick 11270 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 11270 menge 1 summe 600
+liefer tick 11274 menge 1 summe 601
+liefer tick 11279 menge 1 summe 602
+liefer tick 11281 menge 1 summe 603
+liefer tick 11283 menge 1 summe 604
+verkauf tick 11286 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 11286 menge 1 summe 605
+liefer tick 11288 menge 1 summe 606
+liefer tick 11291 menge 1 summe 607
+liefer tick 11293 menge 1 summe 608
+liefer tick 11299 menge 1 summe 609
+verkauf tick 11302 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 11302 menge 1 summe 610
+liefer tick 11304 menge 1 summe 611
+liefer tick 11307 menge 1 summe 612
+liefer tick 11309 menge 1 summe 613
+liefer tick 11312 menge 1 summe 614
+verkauf tick 11317 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 11317 menge 1 summe 615
+liefer tick 11322 menge 1 summe 616
+liefer tick 11327 menge 1 summe 617
+liefer tick 11382 menge 1 summe 618
+liefer tick 11387 menge 1 summe 619
+verkauf tick 11392 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 11392 menge 2 summe 621
+liefer tick 11397 menge 1 summe 622
+liefer tick 11401 menge 1 summe 623
+liefer tick 11402 menge 1 summe 624
+liefer tick 11406 menge 1 summe 625
+verkauf tick 11411 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 11411 menge 1 summe 626
+liefer tick 11415 menge 1 summe 627
+liefer tick 11420 menge 1 summe 628
+liefer tick 11425 menge 1 summe 629
+liefer tick 11465 menge 1 summe 630
+verkauf tick 11470 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 11470 menge 1 summe 631
+liefer tick 11475 menge 1 summe 632
+liefer tick 11489 menge 1 summe 633
+liefer tick 11494 menge 1 summe 634
+liefer tick 11499 menge 1 summe 635
+liefer tick 11514 menge 1 summe 636
+verkauf tick 11519 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 11519 menge 1 summe 637
+liefer tick 11524 menge 1 summe 638
+liefer tick 11533 menge 1 summe 639
+liefer tick 11538 menge 1 summe 640
+liefer tick 11543 menge 1 summe 641
+verkauf tick 11562 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 11562 menge 1 summe 642
+liefer tick 11567 menge 1 summe 643
+liefer tick 11572 menge 2 summe 645
+liefer tick 11577 menge 1 summe 646
+verkauf tick 11582 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 11582 menge 1 summe 647
+liefer tick 11627 menge 1 summe 648
+liefer tick 11631 menge 1 summe 649
+liefer tick 11632 menge 1 summe 650
+liefer tick 11636 menge 1 summe 651
+liefer tick 11637 menge 1 summe 652
+verkauf tick 11641 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 11641 menge 1 summe 653
+liefer tick 11684 menge 1 summe 654
+liefer tick 11689 menge 1 summe 655
+liefer tick 11693 menge 1 summe 656
+liefer tick 11694 menge 1 summe 657
+verkauf tick 11698 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 11698 menge 1 summe 658
+liefer tick 11703 menge 1 summe 659
+liefer tick 11726 menge 1 summe 660
+liefer tick 11731 menge 1 summe 661
+liefer tick 11736 menge 1 summe 662
+liefer tick 11741 menge 1 summe 663
+verkauf tick 11746 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 11746 menge 1 summe 664
+liefer tick 11751 menge 1 summe 665
+liefer tick 11779 menge 1 summe 666
+liefer tick 11784 menge 1 summe 667
+liefer tick 11789 menge 1 summe 668
+verkauf tick 11801 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 11801 menge 1 summe 669
+liefer tick 11806 menge 1 summe 670
+liefer tick 11811 menge 1 summe 671
+liefer tick 11884 menge 1 summe 672
+liefer tick 11889 menge 1 summe 673
+liefer tick 11894 menge 1 summe 674
+verkauf tick 11925 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 11925 menge 1 summe 675
+liefer tick 11930 menge 1 summe 676
+liefer tick 11935 menge 1 summe 677
+liefer tick 11974 menge 1 summe 678
+liefer tick 11979 menge 1 summe 679
+liefer tick 11984 menge 1 summe 680
+verkauf tick 11996 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 11996 menge 1 summe 681
+monat tick 12000 holz 4 gold 1155 aepfel 4 leute 42 platz 42 beliebt 10000 uhr 50 ohne_arbeit 2
+liefer tick 12001 menge 1 summe 682
+liefer tick 12006 menge 1 summe 683
+liefer tick 12019 menge 1 summe 684
+liefer tick 12024 menge 1 summe 685
+verkauf tick 12029 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 12029 menge 1 summe 686
+liefer tick 12036 menge 1 summe 687
+liefer tick 12041 menge 1 summe 688
+liefer tick 12045 menge 1 summe 689
+liefer tick 12046 menge 1 summe 690
+verkauf tick 12050 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 12050 menge 1 summe 691
+liefer tick 12055 menge 1 summe 692
+liefer tick 12058 menge 1 summe 693
+liefer tick 12063 menge 1 summe 694
+liefer tick 12068 menge 1 summe 695
+verkauf tick 12074 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 12074 menge 1 summe 696
+liefer tick 12079 menge 1 summe 697
+liefer tick 12084 menge 1 summe 698
+liefer tick 12214 menge 1 summe 699
+liefer tick 12219 menge 1 summe 700
+liefer tick 12221 menge 1 summe 701
+liefer tick 12224 menge 1 summe 702
+verkauf tick 12226 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 12226 menge 1 summe 703
+liefer tick 12231 menge 1 summe 704
+liefer tick 12245 menge 1 summe 705
+liefer tick 12250 menge 1 summe 706
+liefer tick 12255 menge 1 summe 707
+verkauf tick 12262 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 12262 menge 1 summe 708
+liefer tick 12267 menge 1 summe 709
+liefer tick 12272 menge 1 summe 710
+liefer tick 12283 menge 1 summe 711
+liefer tick 12288 menge 1 summe 712
+verkauf tick 12293 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 12293 menge 1 summe 713
+liefer tick 12296 menge 1 summe 714
+liefer tick 12301 menge 1 summe 715
+liefer tick 12306 menge 1 summe 716
+liefer tick 12373 menge 1 summe 717
+liefer tick 12378 menge 1 summe 718
+verkauf tick 12383 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 12383 menge 1 summe 719
+liefer tick 12392 menge 1 summe 720
+liefer tick 12397 menge 1 summe 721
+liefer tick 12402 menge 1 summe 722
+liefer tick 12435 menge 1 summe 723
+liefer tick 12440 menge 2 summe 725
+verkauf tick 12445 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 12445 menge 1 summe 726
+liefer tick 12471 menge 1 summe 727
+liefer tick 12473 menge 1 summe 728
+liefer tick 12476 menge 1 summe 729
+liefer tick 12478 menge 1 summe 730
+verkauf tick 12481 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 12481 menge 1 summe 731
+liefer tick 12483 menge 1 summe 732
+liefer tick 12557 menge 1 summe 733
+liefer tick 12562 menge 1 summe 734
+liefer tick 12567 menge 1 summe 735
+liefer tick 12574 menge 1 summe 736
+verkauf tick 12579 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 12579 menge 1 summe 737
+liefer tick 12584 menge 1 summe 738
+liefer tick 12779 menge 1 summe 739
+liefer tick 12784 menge 1 summe 740
+liefer tick 12789 menge 1 summe 741
+monat tick 12800 holz 4 gold 1305 aepfel 6 leute 42 platz 42 beliebt 10000 uhr 50 ohne_arbeit 2
+liefer tick 12807 menge 1 summe 742
+liefer tick 12812 menge 1 summe 743
+verkauf tick 12817 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 12817 menge 1 summe 744
+liefer tick 12820 menge 1 summe 745
+liefer tick 12825 menge 1 summe 746
+liefer tick 12830 menge 1 summe 747
+liefer tick 12831 menge 1 summe 748
+verkauf tick 12836 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 12836 menge 1 summe 749
+liefer tick 12841 menge 1 summe 750
+liefer tick 12854 menge 1 summe 751
+liefer tick 12859 menge 1 summe 752
+liefer tick 12864 menge 1 summe 753
+verkauf tick 12896 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 12896 menge 1 summe 754
+liefer tick 12901 menge 1 summe 755
+liefer tick 12906 menge 1 summe 756
+liefer tick 12932 menge 1 summe 757
+liefer tick 12933 menge 1 summe 758
+liefer tick 12937 menge 1 summe 759
+verkauf tick 12938 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 12938 menge 1 summe 760
+liefer tick 12942 menge 1 summe 761
+liefer tick 12943 menge 1 summe 762
+liefer tick 13022 menge 1 summe 763
+liefer tick 13027 menge 1 summe 764
+verkauf tick 13031 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 13031 menge 1 summe 765
+liefer tick 13032 menge 2 summe 767
+liefer tick 13036 menge 1 summe 768
+liefer tick 13041 menge 1 summe 769
+liefer tick 13052 menge 1 summe 770
+liefer tick 13057 menge 1 summe 771
+verkauf tick 13062 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 13062 menge 1 summe 772
+liefer tick 13099 menge 1 summe 773
+liefer tick 13104 menge 1 summe 774
+liefer tick 13109 menge 1 summe 775
+liefer tick 13162 menge 1 summe 776
+liefer tick 13167 menge 1 summe 777
+verkauf tick 13172 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 13172 menge 1 summe 778
+liefer tick 13215 menge 2 summe 780
+liefer tick 13220 menge 2 summe 782
+verkauf tick 13225 aepfel 5 von 10 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 13225 menge 2 summe 784
+liefer tick 13250 menge 2 summe 786
+verkauf tick 13255 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 13255 menge 2 summe 788
+liefer tick 13260 menge 2 summe 790
+liefer tick 13267 menge 1 summe 791
+liefer tick 13272 menge 1 summe 792
+verkauf tick 13277 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 13277 menge 1 summe 793
+liefer tick 13293 menge 1 summe 794
+liefer tick 13298 menge 1 summe 795
+liefer tick 13303 menge 1 summe 796
+liefer tick 13307 menge 1 summe 797
+liefer tick 13312 menge 1 summe 798
+verkauf tick 13317 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 13317 menge 1 summe 799
+liefer tick 13330 menge 1 summe 800
+liefer tick 13335 menge 1 summe 801
+liefer tick 13340 menge 1 summe 802
+liefer tick 13348 menge 1 summe 803
+verkauf tick 13353 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 13353 menge 1 summe 804
+liefer tick 13358 menge 1 summe 805
+liefer tick 13390 menge 1 summe 806
+liefer tick 13395 menge 1 summe 807
+liefer tick 13400 menge 2 summe 809
+liefer tick 13410 menge 1 summe 810
+verkauf tick 13415 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 13415 menge 1 summe 811
+liefer tick 13420 menge 1 summe 812
+liefer tick 13421 menge 1 summe 813
+liefer tick 13426 menge 1 summe 814
+liefer tick 13429 menge 1 summe 815
+verkauf tick 13431 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 13431 menge 1 summe 816
+liefer tick 13434 menge 2 summe 818
+liefer tick 13439 menge 2 summe 820
+verkauf tick 13444 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 13444 menge 1 summe 821
+liefer tick 13459 menge 1 summe 822
+liefer tick 13464 menge 1 summe 823
+liefer tick 13469 menge 1 summe 824
+liefer tick 13515 menge 1 summe 825
+liefer tick 13520 menge 2 summe 827
+verkauf tick 13525 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 13525 menge 1 summe 828
+liefer tick 13587 menge 1 summe 829
+liefer tick 13592 menge 1 summe 830
+liefer tick 13597 menge 1 summe 831
+monat tick 13600 holz 4 gold 1545 aepfel 7 leute 42 platz 42 beliebt 10000 uhr 50 ohne_arbeit 2
+liefer tick 13623 menge 1 summe 832
+verkauf tick 13628 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 13628 menge 1 summe 833
+liefer tick 13633 menge 1 summe 834
+liefer tick 13651 menge 1 summe 835
+liefer tick 13656 menge 1 summe 836
+liefer tick 13661 menge 1 summe 837
+liefer tick 13665 menge 1 summe 838
+verkauf tick 13670 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 13670 menge 1 summe 839
+liefer tick 13675 menge 1 summe 840
+liefer tick 13676 menge 1 summe 841
+liefer tick 13681 menge 1 summe 842
+liefer tick 13686 menge 1 summe 843
+verkauf tick 13705 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 13705 menge 1 summe 844
+liefer tick 13710 menge 1 summe 845
+liefer tick 13715 menge 1 summe 846
+liefer tick 13751 menge 1 summe 847
+liefer tick 13755 menge 1 summe 848
+verkauf tick 13756 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 13756 menge 1 summe 849
+liefer tick 13760 menge 2 summe 851
+liefer tick 13761 menge 1 summe 852
+liefer tick 13765 menge 2 summe 854
+liefer tick 13770 menge 1 summe 855
+verkauf tick 13775 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 13775 menge 1 summe 856
+liefer tick 13933 menge 1 summe 857
+liefer tick 13938 menge 1 summe 858
+liefer tick 13943 menge 1 summe 859
+liefer tick 13983 menge 1 summe 860
+liefer tick 13988 menge 1 summe 861
+verkauf tick 13993 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 13993 menge 1 summe 862
+liefer tick 14015 menge 1 summe 863
+liefer tick 14020 menge 2 summe 865
+liefer tick 14025 menge 2 summe 867
+verkauf tick 14030 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 14030 menge 1 summe 868
+liefer tick 14103 menge 1 summe 869
+liefer tick 14108 menge 1 summe 870
+liefer tick 14113 menge 1 summe 871
+liefer tick 14131 menge 1 summe 872
+liefer tick 14136 menge 1 summe 873
+verkauf tick 14137 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 14137 menge 1 summe 874
+liefer tick 14141 menge 1 summe 875
+liefer tick 14142 menge 1 summe 876
+liefer tick 14147 menge 1 summe 877
+liefer tick 14148 menge 1 summe 878
+verkauf tick 14153 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 14153 menge 1 summe 879
+liefer tick 14158 menge 1 summe 880
+liefer tick 14170 menge 1 summe 881
+liefer tick 14175 menge 1 summe 882
+liefer tick 14180 menge 1 summe 883
+verkauf tick 14212 aepfel 5 von 10 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 14212 menge 2 summe 885
+liefer tick 14217 menge 2 summe 887
+liefer tick 14221 menge 1 summe 888
+verkauf tick 14222 aepfel 5 von 10 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 14222 menge 2 summe 890
+liefer tick 14226 menge 1 summe 891
+liefer tick 14231 menge 1 summe 892
+liefer tick 14245 menge 1 summe 893
+liefer tick 14250 menge 1 summe 894
+verkauf tick 14255 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 14255 menge 1 summe 895
+liefer tick 14333 menge 1 summe 896
+liefer tick 14335 menge 1 summe 897
+liefer tick 14338 menge 1 summe 898
+liefer tick 14340 menge 1 summe 899
+verkauf tick 14343 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 14343 menge 1 summe 900
+liefer tick 14345 menge 1 summe 901
+monat tick 14400 holz 4 gold 1740 aepfel 4 leute 42 platz 42 beliebt 10000 uhr 50 ohne_arbeit 2
+liefer tick 14405 menge 1 summe 902
+liefer tick 14410 menge 1 summe 903
+liefer tick 14415 menge 1 summe 904
+liefer tick 14459 menge 1 summe 905
+verkauf tick 14464 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 14464 menge 1 summe 906
+liefer tick 14469 menge 1 summe 907
+liefer tick 14485 menge 1 summe 908
+liefer tick 14490 menge 1 summe 909
+liefer tick 14495 menge 1 summe 910
+liefer tick 14523 menge 1 summe 911
+verkauf tick 14525 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 14525 menge 1 summe 912
+liefer tick 14528 menge 1 summe 913
+liefer tick 14530 menge 1 summe 914
+liefer tick 14533 menge 1 summe 915
+liefer tick 14535 menge 1 summe 916
+verkauf tick 14578 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 14578 menge 1 summe 917
+liefer tick 14583 menge 1 summe 918
+liefer tick 14588 menge 1 summe 919
+liefer tick 14613 menge 1 summe 920
+liefer tick 14615 menge 1 summe 921
+liefer tick 14618 menge 1 summe 922
+verkauf tick 14620 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 14620 menge 1 summe 923
+liefer tick 14623 menge 1 summe 924
+liefer tick 14625 menge 1 summe 925
+liefer tick 14631 menge 1 summe 926
+liefer tick 14635 menge 1 summe 927
+verkauf tick 14636 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 14636 menge 1 summe 928
+liefer tick 14640 menge 1 summe 929
+liefer tick 14641 menge 1 summe 930
+liefer tick 14645 menge 1 summe 931
+liefer tick 14661 menge 1 summe 932
+verkauf tick 14666 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 14666 menge 1 summe 933
+liefer tick 14671 menge 1 summe 934
+liefer tick 14693 menge 1 summe 935
+liefer tick 14698 menge 1 summe 936
+liefer tick 14703 menge 1 summe 937
+verkauf tick 14707 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 14707 menge 1 summe 938
+liefer tick 14712 menge 1 summe 939
+liefer tick 14717 menge 1 summe 940
+liefer tick 14749 menge 1 summe 941
+liefer tick 14754 menge 1 summe 942
+liefer tick 14759 menge 1 summe 943
+verkauf tick 14768 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 14768 menge 1 summe 944
+liefer tick 14773 menge 1 summe 945
+liefer tick 14778 menge 1 summe 946
+liefer tick 14783 menge 1 summe 947
+liefer tick 14788 menge 1 summe 948
+verkauf tick 14793 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 14793 menge 1 summe 949
+liefer tick 14831 menge 1 summe 950
+liefer tick 14836 menge 1 summe 951
+liefer tick 14841 menge 1 summe 952
+liefer tick 14915 menge 1 summe 953
+liefer tick 14920 menge 1 summe 954
+verkauf tick 14922 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 14922 menge 1 summe 955
+liefer tick 14925 menge 1 summe 956
+liefer tick 14927 menge 1 summe 957
+liefer tick 14932 menge 1 summe 958
+liefer tick 14936 menge 1 summe 959
+verkauf tick 14941 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 14941 menge 1 summe 960
+liefer tick 14946 menge 1 summe 961
+liefer tick 14975 menge 1 summe 962
+liefer tick 14980 menge 1 summe 963
+liefer tick 14985 menge 1 summe 964
+liefer tick 14991 menge 1 summe 965
+verkauf tick 14996 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 14996 menge 1 summe 966
+liefer tick 15001 menge 1 summe 967
+liefer tick 15024 menge 1 summe 968
+liefer tick 15029 menge 1 summe 969
+liefer tick 15034 menge 1 summe 970
+liefer tick 15195 menge 1 summe 971
+monat tick 15200 holz 4 gold 1920 aepfel 8 leute 42 platz 42 beliebt 10000 uhr 50 ohne_arbeit 2
+liefer tick 15200 menge 2 summe 973
+verkauf tick 15205 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 15205 menge 1 summe 974
+liefer tick 15273 menge 1 summe 975
+liefer tick 15278 menge 1 summe 976
+liefer tick 15283 menge 1 summe 977
+liefer tick 15319 menge 1 summe 978
+liefer tick 15324 menge 1 summe 979
+verkauf tick 15329 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 15329 menge 1 summe 980
+liefer tick 15345 menge 1 summe 981
+liefer tick 15350 menge 1 summe 982
+liefer tick 15355 menge 1 summe 983
+liefer tick 15362 menge 1 summe 984
+verkauf tick 15367 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 15367 menge 1 summe 985
+liefer tick 15372 menge 1 summe 986
+liefer tick 15375 menge 1 summe 987
+liefer tick 15380 menge 1 summe 988
+liefer tick 15385 menge 1 summe 989
+verkauf tick 15392 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 15392 menge 1 summe 990
+liefer tick 15397 menge 1 summe 991
+liefer tick 15402 menge 1 summe 992
+liefer tick 15455 menge 1 summe 993
+liefer tick 15460 menge 1 summe 994
+liefer tick 15465 menge 1 summe 995
+verkauf tick 15474 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 15474 menge 1 summe 996
+liefer tick 15479 menge 1 summe 997
+liefer tick 15484 menge 1 summe 998
+liefer tick 15535 menge 1 summe 999
+liefer tick 15540 menge 1 summe 1000
+verkauf tick 15545 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 15545 menge 1 summe 1001
+liefer tick 15560 menge 2 summe 1003
+liefer tick 15561 menge 1 summe 1004
+liefer tick 15565 menge 1 summe 1005
+liefer tick 15566 menge 1 summe 1006
+liefer tick 15570 menge 1 summe 1007
+verkauf tick 15571 aepfel 5 von 10 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 15571 menge 2 summe 1009
+liefer tick 15576 menge 1 summe 1010
+liefer tick 15581 menge 1 summe 1011
+liefer tick 15605 menge 1 summe 1012
+verkauf tick 15610 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 15610 menge 1 summe 1013
+liefer tick 15615 menge 1 summe 1014
+liefer tick 15647 menge 1 summe 1015
+liefer tick 15652 menge 1 summe 1016
+liefer tick 15657 menge 1 summe 1017
+verkauf tick 15661 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 15661 menge 1 summe 1018
+liefer tick 15666 menge 1 summe 1019
+liefer tick 15671 menge 1 summe 1020
+liefer tick 15681 menge 1 summe 1021
+liefer tick 15686 menge 1 summe 1022
+liefer tick 15691 menge 1 summe 1023
+liefer tick 15837 menge 1 summe 1024
+verkauf tick 15842 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 15842 menge 1 summe 1025
+liefer tick 15847 menge 1 summe 1026
+liefer tick 15857 menge 1 summe 1027
+liefer tick 15859 menge 2 summe 1029
+verkauf tick 15862 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 15862 menge 1 summe 1030
+liefer tick 15864 menge 2 summe 1032
+liefer tick 15867 menge 1 summe 1033
+verkauf tick 15869 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 15869 menge 2 summe 1035
+liefer tick 15889 menge 1 summe 1036
+liefer tick 15894 menge 1 summe 1037
+liefer tick 15895 menge 1 summe 1038
+liefer tick 15899 menge 1 summe 1039
+verkauf tick 15900 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 15900 menge 1 summe 1040
+liefer tick 15905 menge 1 summe 1041
+liefer tick 15913 menge 1 summe 1042
+liefer tick 15918 menge 1 summe 1043
+liefer tick 15923 menge 1 summe 1044
+liefer tick 15938 menge 1 summe 1045
+verkauf tick 15943 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 15943 menge 1 summe 1046
+liefer tick 15946 menge 1 summe 1047
+liefer tick 15948 menge 1 summe 1048
+liefer tick 15949 menge 1 summe 1049
+liefer tick 15951 menge 1 summe 1050
+verkauf tick 15954 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 15954 menge 1 summe 1051
+liefer tick 15956 menge 1 summe 1052
+liefer tick 15959 menge 1 summe 1053
+liefer tick 15993 menge 1 summe 1054
+liefer tick 15998 menge 1 summe 1055
+monat tick 16000 holz 4 gold 2145 aepfel 8 leute 42 platz 42 beliebt 10000 uhr 50 ohne_arbeit 2
+verkauf tick 16003 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 16003 menge 1 summe 1056
+liefer tick 16009 menge 1 summe 1057
+liefer tick 16014 menge 1 summe 1058
+liefer tick 16019 menge 1 summe 1059
+liefer tick 16028 menge 1 summe 1060
+verkauf tick 16033 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 16033 menge 1 summe 1061
+liefer tick 16038 menge 1 summe 1062
+liefer tick 16067 menge 1 summe 1063
+liefer tick 16072 menge 1 summe 1064
+liefer tick 16077 menge 2 summe 1066
+verkauf tick 16082 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 16082 menge 1 summe 1067
+liefer tick 16087 menge 2 summe 1069
+liefer tick 16092 menge 1 summe 1070
+liefer tick 16097 menge 1 summe 1071
+verkauf tick 16106 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 16106 menge 1 summe 1072
+liefer tick 16111 menge 1 summe 1073
+liefer tick 16116 menge 1 summe 1074
+liefer tick 16162 menge 1 summe 1075
+liefer tick 16167 menge 1 summe 1076
+liefer tick 16172 menge 1 summe 1077
+liefer tick 16296 menge 1 summe 1078
+verkauf tick 16301 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 16301 menge 1 summe 1079
+liefer tick 16306 menge 1 summe 1080
+liefer tick 16360 menge 1 summe 1081
+liefer tick 16365 menge 1 summe 1082
+liefer tick 16370 menge 1 summe 1083
+verkauf tick 16388 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 16388 menge 1 summe 1084
+liefer tick 16393 menge 1 summe 1085
+liefer tick 16397 menge 1 summe 1086
+liefer tick 16398 menge 1 summe 1087
+liefer tick 16402 menge 1 summe 1088
+liefer tick 16407 menge 1 summe 1089
+verkauf tick 16417 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 16417 menge 1 summe 1090
+liefer tick 16422 menge 1 summe 1091
+liefer tick 16427 menge 1 summe 1092
+liefer tick 16449 menge 1 summe 1093
+liefer tick 16454 menge 1 summe 1094
+verkauf tick 16459 aepfel 5 von 10 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 16459 menge 2 summe 1096
+liefer tick 16464 menge 1 summe 1097
+liefer tick 16469 menge 1 summe 1098
+liefer tick 16507 menge 1 summe 1099
+verkauf tick 16512 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 16512 menge 1 summe 1100
+liefer tick 16514 menge 1 summe 1101
+liefer tick 16517 menge 1 summe 1102
+liefer tick 16519 menge 1 summe 1103
+liefer tick 16524 menge 1 summe 1104
+liefer tick 16583 menge 1 summe 1105
+verkauf tick 16588 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 16588 menge 1 summe 1106
+liefer tick 16593 menge 1 summe 1107
+liefer tick 16603 menge 1 summe 1108
+liefer tick 16608 menge 1 summe 1109
+liefer tick 16613 menge 1 summe 1110
+liefer tick 16659 menge 1 summe 1111
+verkauf tick 16664 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 16664 menge 1 summe 1112
+liefer tick 16669 menge 1 summe 1113
+liefer tick 16718 menge 1 summe 1114
+liefer tick 16723 menge 1 summe 1115
+liefer tick 16725 menge 1 summe 1116
+verkauf tick 16728 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 16728 menge 1 summe 1117
+liefer tick 16730 menge 1 summe 1118
+liefer tick 16735 menge 1 summe 1119
+liefer tick 16754 menge 1 summe 1120
+liefer tick 16759 menge 1 summe 1121
+liefer tick 16761 menge 1 summe 1122
+verkauf tick 16764 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 16764 menge 1 summe 1123
+liefer tick 16766 menge 1 summe 1124
+liefer tick 16771 menge 1 summe 1125
+monat tick 16800 holz 4 gold 2340 aepfel 6 leute 42 platz 42 beliebt 10000 uhr 50 ohne_arbeit 2
+liefer tick 16914 menge 1 summe 1126
+liefer tick 16919 menge 1 summe 1127
+liefer tick 16924 menge 1 summe 1128
+verkauf tick 16965 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 16965 menge 1 summe 1129
+liefer tick 16970 menge 1 summe 1130
+liefer tick 16975 menge 1 summe 1131
+liefer tick 16997 menge 1 summe 1132
+liefer tick 17002 menge 1 summe 1133
+liefer tick 17007 menge 1 summe 1134
+verkauf tick 17013 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 17013 menge 1 summe 1135
+liefer tick 17018 menge 1 summe 1136
+liefer tick 17023 menge 1 summe 1137
+liefer tick 17051 menge 1 summe 1138
+liefer tick 17056 menge 1 summe 1139
+verkauf tick 17057 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 17057 menge 1 summe 1140
+liefer tick 17061 menge 1 summe 1141
+liefer tick 17062 menge 1 summe 1142
+liefer tick 17067 menge 1 summe 1143
+liefer tick 17083 menge 1 summe 1144
+verkauf tick 17088 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 17088 menge 1 summe 1145
+liefer tick 17093 menge 1 summe 1146
+liefer tick 17163 menge 1 summe 1147
+liefer tick 17168 menge 1 summe 1148
+liefer tick 17173 menge 1 summe 1149
+liefer tick 17233 menge 1 summe 1150
+verkauf tick 17237 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 17237 menge 1 summe 1151
+liefer tick 17238 menge 2 summe 1153
+liefer tick 17242 menge 1 summe 1154
+liefer tick 17243 menge 1 summe 1155
+liefer tick 17247 menge 1 summe 1156
+liefer tick 17254 menge 1 summe 1157
+verkauf tick 17255 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 17255 menge 1 summe 1158
+liefer tick 17259 menge 1 summe 1159
+liefer tick 17260 menge 2 summe 1161
+liefer tick 17264 menge 1 summe 1162
+verkauf tick 17265 aepfel 5 von 10 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 17265 menge 2 summe 1164
+liefer tick 17270 menge 1 summe 1165
+liefer tick 17284 menge 1 summe 1166
+liefer tick 17289 menge 1 summe 1167
+verkauf tick 17294 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 17294 menge 1 summe 1168
+liefer tick 17359 menge 1 summe 1169
+liefer tick 17364 menge 1 summe 1170
+liefer tick 17369 menge 2 summe 1172
+liefer tick 17374 menge 1 summe 1173
+verkauf tick 17376 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 17376 menge 1 summe 1174
+liefer tick 17379 menge 1 summe 1175
+liefer tick 17381 menge 1 summe 1176
+liefer tick 17386 menge 1 summe 1177
+liefer tick 17409 menge 1 summe 1178
+verkauf tick 17414 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 17414 menge 1 summe 1179
+liefer tick 17419 menge 1 summe 1180
+liefer tick 17440 menge 1 summe 1181
+liefer tick 17445 menge 1 summe 1182
+liefer tick 17450 menge 1 summe 1183
+liefer tick 17494 menge 1 summe 1184
+verkauf tick 17497 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 17497 menge 1 summe 1185
+liefer tick 17499 menge 1 summe 1186
+liefer tick 17502 menge 1 summe 1187
+liefer tick 17504 menge 1 summe 1188
+liefer tick 17507 menge 1 summe 1189
+verkauf tick 17541 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 17541 menge 1 summe 1190
+liefer tick 17546 menge 1 summe 1191
+liefer tick 17551 menge 1 summe 1192
+liefer tick 17571 menge 1 summe 1193
+liefer tick 17576 menge 1 summe 1194
+verkauf tick 17581 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 17581 menge 1 summe 1195
+liefer tick 17597 menge 1 summe 1196
+monat tick 17600 holz 4 gold 2535 aepfel 4 leute 42 platz 42 beliebt 10000 uhr 50 ohne_arbeit 2
+liefer tick 17602 menge 1 summe 1197
+liefer tick 17607 menge 1 summe 1198
+liefer tick 17621 menge 1 summe 1199
+liefer tick 17626 menge 1 summe 1200
+verkauf tick 17631 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 17631 menge 1 summe 1201
+liefer tick 17637 menge 1 summe 1202
+liefer tick 17642 menge 1 summe 1203
+liefer tick 17647 menge 1 summe 1204
+liefer tick 17712 menge 1 summe 1205
+verkauf tick 17717 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 17717 menge 1 summe 1206
+liefer tick 17722 menge 1 summe 1207
+liefer tick 17768 menge 1 summe 1208
+liefer tick 17773 menge 1 summe 1209
+liefer tick 17778 menge 1 summe 1210
+liefer tick 17803 menge 1 summe 1211
+verkauf tick 17807 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 17807 menge 1 summe 1212
+liefer tick 17808 menge 2 summe 1214
+liefer tick 17812 menge 1 summe 1215
+liefer tick 17813 menge 1 summe 1216
+verkauf tick 17817 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 17817 menge 2 summe 1218
+liefer tick 17822 menge 1 summe 1219
+liefer tick 17827 menge 1 summe 1220
+liefer tick 17850 menge 1 summe 1221
+liefer tick 17855 menge 1 summe 1222
+liefer tick 17860 menge 1 summe 1223
+verkauf tick 17863 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 17863 menge 1 summe 1224
+liefer tick 17868 menge 1 summe 1225
+liefer tick 17873 menge 1 summe 1226
+liefer tick 17895 menge 1 summe 1227
+liefer tick 17900 menge 1 summe 1228
+verkauf tick 17905 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 17905 menge 1 summe 1229
+liefer tick 17928 menge 1 summe 1230
+liefer tick 17933 menge 1 summe 1231
+liefer tick 17938 menge 1 summe 1232
+liefer tick 17986 menge 1 summe 1233
+liefer tick 17991 menge 1 summe 1234
+verkauf tick 17996 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 17996 menge 1 summe 1235
+liefer tick 18025 menge 1 summe 1236
+liefer tick 18030 menge 1 summe 1237
+liefer tick 18035 menge 1 summe 1238
+liefer tick 18040 menge 1 summe 1239
+verkauf tick 18045 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 18045 menge 1 summe 1240
+liefer tick 18050 menge 1 summe 1241
+liefer tick 18070 menge 1 summe 1242
+liefer tick 18075 menge 1 summe 1243
+liefer tick 18080 menge 2 summe 1245
+liefer tick 18092 menge 1 summe 1246
+verkauf tick 18095 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 18095 menge 1 summe 1247
+liefer tick 18097 menge 1 summe 1248
+liefer tick 18100 menge 1 summe 1249
+liefer tick 18102 menge 1 summe 1250
+liefer tick 18105 menge 1 summe 1251
+verkauf tick 18144 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 18144 menge 1 summe 1252
+liefer tick 18149 menge 1 summe 1253
+liefer tick 18154 menge 1 summe 1254
+liefer tick 18244 menge 1 summe 1255
+liefer tick 18249 menge 1 summe 1256
+liefer tick 18254 menge 1 summe 1257
+verkauf tick 18267 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 18267 menge 1 summe 1258
+liefer tick 18272 menge 1 summe 1259
+liefer tick 18277 menge 1 summe 1260
+liefer tick 18318 menge 1 summe 1261
+liefer tick 18323 menge 1 summe 1262
+liefer tick 18328 menge 1 summe 1263
+verkauf tick 18389 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 18389 menge 1 summe 1264
+liefer tick 18394 menge 1 summe 1265
+liefer tick 18395 menge 1 summe 1266
+liefer tick 18399 menge 1 summe 1267
+monat tick 18400 holz 4 gold 2715 aepfel 8 leute 42 platz 42 beliebt 10000 uhr 50 ohne_arbeit 2
+liefer tick 18400 menge 1 summe 1268
+verkauf tick 18405 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 18405 menge 1 summe 1269
+liefer tick 18415 menge 1 summe 1270
+liefer tick 18420 menge 1 summe 1271
+liefer tick 18425 menge 1 summe 1272
+liefer tick 18451 menge 1 summe 1273
+liefer tick 18456 menge 1 summe 1274
+verkauf tick 18461 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 18461 menge 1 summe 1275
+liefer tick 18464 menge 1 summe 1276
+liefer tick 18469 menge 1 summe 1277
+liefer tick 18474 menge 1 summe 1278
+liefer tick 18481 menge 1 summe 1279
+verkauf tick 18486 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 18486 menge 1 summe 1280
+liefer tick 18491 menge 1 summe 1281
+liefer tick 18509 menge 1 summe 1282
+liefer tick 18514 menge 1 summe 1283
+liefer tick 18519 menge 1 summe 1284
+verkauf tick 18528 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 18528 menge 1 summe 1285
+liefer tick 18533 menge 1 summe 1286
+liefer tick 18538 menge 1 summe 1287
+liefer tick 18561 menge 1 summe 1288
+liefer tick 18566 menge 1 summe 1289
+liefer tick 18571 menge 1 summe 1290
+verkauf tick 18582 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 18582 menge 1 summe 1291
+liefer tick 18587 menge 1 summe 1292
+liefer tick 18592 menge 1 summe 1293
+liefer tick 18626 menge 1 summe 1294
+liefer tick 18631 menge 1 summe 1295
+verkauf tick 18635 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 18635 menge 1 summe 1296
+liefer tick 18636 menge 2 summe 1298
+liefer tick 18640 menge 1 summe 1299
+liefer tick 18645 menge 1 summe 1300
+liefer tick 18774 menge 1 summe 1301
+liefer tick 18779 menge 1 summe 1302
+verkauf tick 18784 aepfel 5 von 10 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 18784 menge 2 summe 1304
+liefer tick 18789 menge 1 summe 1305
+liefer tick 18793 menge 1 summe 1306
+liefer tick 18794 menge 1 summe 1307
+verkauf tick 18798 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 18798 menge 1 summe 1308
+liefer tick 18803 menge 1 summe 1309
+liefer tick 18828 menge 1 summe 1310
+liefer tick 18833 menge 1 summe 1311
+liefer tick 18838 menge 1 summe 1312
+liefer tick 18879 menge 1 summe 1313
+verkauf tick 18884 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 18884 menge 1 summe 1314
+liefer tick 18889 menge 1 summe 1315
+liefer tick 18922 menge 1 summe 1316
+liefer tick 18927 menge 1 summe 1317
+liefer tick 18932 menge 1 summe 1318
+liefer tick 18934 menge 1 summe 1319
+verkauf tick 18939 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 18939 menge 1 summe 1320
+liefer tick 18944 menge 1 summe 1321
+liefer tick 18966 menge 1 summe 1322
+liefer tick 18971 menge 1 summe 1323
+liefer tick 18976 menge 1 summe 1324
+liefer tick 19104 menge 1 summe 1325
+verkauf tick 19109 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 19109 menge 1 summe 1326
+liefer tick 19114 menge 1 summe 1327
+liefer tick 19123 menge 1 summe 1328
+liefer tick 19128 menge 1 summe 1329
+liefer tick 19133 menge 1 summe 1330
+liefer tick 19161 menge 1 summe 1331
+verkauf tick 19166 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 19166 menge 1 summe 1332
+liefer tick 19171 menge 1 summe 1333
+liefer tick 19188 menge 1 summe 1334
+liefer tick 19193 menge 1 summe 1335
+liefer tick 19196 menge 1 summe 1336
+verkauf tick 19198 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+liefer tick 19198 menge 1 summe 1337
+monat tick 19200 holz 4 gold 2910 aepfel 4 leute 42 platz 42 beliebt 10000 uhr 50 ohne_arbeit 2

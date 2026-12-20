@@ -1,0 +1,42 @@
+# Kern 29 (Aufbau 8) in Instanz 2 laden (Partie 20 angehalten, S148; Daniel 23:19 "Ja, mitschreiben") und das Gebiet jedes eigenen
+# Soldaten ueber den Kern gegen die Zugpruefung des Spielmoduls lesen ('bei (x,y) Gebiet n' - logik.lua liest es selbst).
+import json, os, re, time
+from selfaware import workspace
+from selfaware.tools.experiments.schlag_messen import exclusive
+exclusive()
+from selfaware.game.ucp.laden import befehl
+import selfaware.game.kern_leitung as KL
+from selfaware.game.ucp.befehl import SPIEL
+from selfaware.micro.rollen import TRUPPE
+aus = {"laden": [z for z in befehl({"kern": {"laden": "samurai_kern_29.dll"}}, 6.0, bis="KERN laden") if "KERN" in z]}
+print(aus["laden"])
+def lesen():
+    try:
+        return KL.Leitung(SPIEL).lesen()
+    except (KL.FalscherAufbau, OSError, ValueError) as ex:
+        return ex
+w = lesen()
+if not hasattr(w, "tick"):      # der neue Kern schreibt erst mit dem naechsten Takt: Pause kurz auf
+    befehl({"pause": False}, 0.3)
+    befehl({"pause": True}, 1.0, bis="pausiert")
+    time.sleep(0.5)
+    w = lesen()
+print("Kern:", w if not hasattr(w, "tick") else "Takt %d, Aufbau %d" % (w.tick, KL.AUFBAU))
+vergleich, gleich = [], 0
+for n, e in sorted(w.einheiten.items()):
+    if e.get("besitzer") != w.ich or e.get("typ") not in TRUPPE:
+        continue
+    z = [x for x in befehl({"zugpruefung": {"nr": n, "x": 200, "y": 200}}, 4.0, bis="ZUGPRUEFUNG") if "ZUGPRUEFUNG" in x]
+    m = re.search(r"bei \((\d+),(\d+)\) Gebiet (-?\d+)", z[0]) if z else None
+    modul = {"feld": [int(m.group(1)), int(m.group(2))], "gebiet": int(m.group(3))} if m else None
+    kern = {"feld": [e["feinx"] // 8, e["feiny"] // 8], "gebiet": e.get("gebiet")}
+    vergleich.append({"nr": n, "typ": e["typ"], "kern": kern, "modul": modul})
+    gleich += modul is not None and modul == kern
+aus.update({"takt": w.tick, "einheiten": len(vergleich), "gleich": gleich, "vergleich": vergleich,
+            "fremde_mit_gebiet": sum(1 for e in w.einheiten.values() if e.get("besitzer") != w.ich and "gebiet" in e)})
+print("eigene Soldaten %d, Kern == Modul bei %d; fremde Einheiten mit Gebiet: %d" % (len(vergleich), gleich, aus["fremde_mit_gebiet"]))
+for v in vergleich:
+    print(v["nr"], v["typ"], "Kern", v["kern"], "Modul", v["modul"])
+pfad = os.path.join(workspace.DATA, "kern29_gegenlesen_20261114_%s.json" % time.strftime("%H%M%S"))
+json.dump(aus, open(pfad, "w", encoding="utf-8"), indent=1)
+print("->", pfad)

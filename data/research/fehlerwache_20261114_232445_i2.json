@@ -1,0 +1,118 @@
+{
+ "fehler": [
+  {
+   "art": "F5 Kette",
+   "takt": 3341,
+   "einheit": 336,
+   "text": "E_SPEAR 24: walk (302,150) via module: WALK BEHIND THE TERRAIN - path index 19 of 57, 18 fields walked since on time, 52 ticks behind what the terrain of the walked fields gives (services/laufmodell.py, 216 ticks since the path began at tick 3073, the most favourable of the 8 move counts, the unit's state carried since tick 1132 over 8 orders), limit 48 (slowest quarter of the measured walks 0.87 of the model): blocked or crowded; within 1 field: nobody; state 101\r"
+  }
+ ],
+ "takt": 3354,
+ "konsole": "aufstellung_20261114_232423_raid_wirkung_pp_i2_konsole.txt",
+ "gruppe": [
+  [
+   308,
+   22
+  ],
+  [
+   309,
+   22
+  ],
+  [
+   310,
+   22
+  ],
+  [
+   311,
+   22
+  ],
+  [
+   312,
+   22
+  ],
+  [
+   330,
+   24
+  ],
+  [
+   331,
+   24
+  ],
+  [
+   332,
+   24
+  ],
+  [
+   333,
+   24
+  ],
+  [
+   334,
+   24
+  ],
+  [
+   335,
+   24
+  ],
+  [
+   336,
+   24
+  ]
+ ],
+ "hoechst": 12,
+ "zustaende": {
+  "308": {
+   "laeuft": 71,
+   "steht_ohne_ziel": 8,
+   "kaempft": 3
+  },
+  "309": {
+   "laeuft": 43,
+   "steht_ohne_ziel": 36,
+   "kaempft": 3
+  },
+  "310": {
+   "laeuft": 46,
+   "steht_ohne_ziel": 32,
+   "kaempft": 4
+  },
+  "311": {
+   "laeuft": 39,
+   "steht_ohne_ziel": 35,
+   "kaempft": 8
+  },
+  "312": {
+   "laeuft": 59,
+   "steht_ohne_ziel": 22,
+   "kaempft": 1
+  },
+  "330": {
+   "laeuft": 60,
+   "steht_ohne_ziel": 17
+  },
+  "331": {
+   "laeuft": 61,
+   "steht_ohne_ziel": 16
+  },
+  "332": {
+   "laeuft": 56,
+   "steht_ohne_ziel": 21
+  },
+  "333": {
+   "laeuft": 60,
+   "steht_ohne_ziel": 17
+  },
+  "334": {
+   "laeuft": 60,
+   "steht_ohne_ziel": 17
+  },
+  "335": {
+   "laeuft": 61,
+   "steht_ohne_ziel": 16
+  },
+  "336": {
+   "laeuft": 60,
+   "steht_ohne_ziel": 17
+  }
+ }
+}

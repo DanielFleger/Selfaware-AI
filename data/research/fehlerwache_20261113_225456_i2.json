@@ -1,0 +1,118 @@
+{
+ "fehler": [
+  {
+   "art": "F5 Kette",
+   "takt": 1127,
+   "einheit": 310,
+   "text": "E_ARCHER 22: hold (147,235) via module: NOT SEEN in the game state 453 ticks after sending (checked: walk target, attack target, core tile) - ring -, game walk target (148,281), attack target U0, core tile (0,0), position (147,280)\r"
+  },
+  {
+   "art": "F5 Kette",
+   "takt": 1127,
+   "einheit": 312,
+   "text": "E_ARCHER 22: hold (147,235) via module: NOT SEEN in the game state 453 ticks after sending (checked: walk target, attack target, core tile) - ring -, game walk target (144,279), attack target U0, core tile (0,0), position (144,279)\r"
+  }
+ ],
+ "takt": 1146,
+ "konsole": "aufstellung_20261113_225446_raid_wirkung_pp_i2_konsole.txt",
+ "gruppe": [
+  [
+   308,
+   22
+  ],
+  [
+   309,
+   22
+  ],
+  [
+   310,
+   22
+  ],
+  [
+   311,
+   22
+  ],
+  [
+   312,
+   22
+  ],
+  [
+   330,
+   24
+  ],
+  [
+   331,
+   24
+  ],
+  [
+   332,
+   24
+  ],
+  [
+   333,
+   24
+  ],
+  [
+   334,
+   24
+  ],
+  [
+   335,
+   24
+  ],
+  [
+   336,
+   24
+  ]
+ ],
+ "hoechst": 12,
+ "zustaende": {
+  "308": {
+   "laeuft": 25
+  },
+  "309": {
+   "laeuft": 15,
+   "steht_ohne_ziel": 10
+  },
+  "310": {
+   "laeuft": 21,
+   "steht_ohne_ziel": 4
+  },
+  "311": {
+   "laeuft": 15,
+   "steht_ohne_ziel": 10
+  },
+  "312": {
+   "laeuft": 16,
+   "steht_ohne_ziel": 9
+  },
+  "330": {
+   "laeuft": 15,
+   "steht_ohne_ziel": 5
+  },
+  "331": {
+   "laeuft": 11,
+   "steht_ohne_ziel": 9
+  },
+  "332": {
+   "laeuft": 5,
+   "steht_ohne_ziel": 15
+  },
+  "333": {
+   "laeuft": 15,
+   "steht_ohne_ziel": 5
+  },
+  "334": {
+   "laeuft": 15,
+   "steht_ohne_ziel": 5
+  },
+  "335": {
+   "laeuft": 16,
+   "steht_ohne_ziel": 4
+  },
+  "336": {
+   "laeuft": 5,
+   "steht_ohne_ziel": 15
+  }
+ }
+}

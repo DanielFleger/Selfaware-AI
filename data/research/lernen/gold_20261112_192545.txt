@@ -1,0 +1,34 @@
+GOLD-BILANZ Partie 20261112_192545, Lenker Spieler 1, Instanz 2, 450 Lagezeilen bis Tick 40022
+Balance liga_ai.json - passt zu den Baukosten aus dem Spiel
+
+1. GOLD DES LENKERS (Start 0)
+   Einnahmen 10821 in 115 Schritten, Groessen [(15, 13), (5, 8), (75, 4), (95, 4), (25, 3), (40, 3)]
+   davon ueber einen Monatswechsel (Steuer): 29 Schritte, 2540 Gold
+   Ausgaben -2671 in 48 Schritten, Groessen [(-15, 8), (-120, 6), (-30, 4), (-55, 4), (-35, 3), (-60, 3), (-20, 3), (-45, 2)]
+   Steuer-Aenderungen in der Mitschrift: 15 [('2', '3'), ('3', '4'), ('4', '5'), ('5', '4'), ('4', '3'), ('3', '2'), ('2', '1'), ('1', '2')]; Stufe 0-2 bringen laut Balance ['1.50', '0.50', '0.00'] Gold je Kopf
+   Gold-Stand: Anteil der Zeilen mit 0 Gold 0 %, hoechstens 8253
+
+2. BELIEBTHEIT DES LENKERS - Wochenspruenge in Hundertsteln (L34: Steuer + Rationen + Vielfalt): [(-50, 33), (50, 15), (25, 14), (-100, 12), (150, 11), (-125, 7), (-25, 6), (75, 5)]
+   Steuer-Beliebtheit laut Balance je Stufe 0-11: [225, 125, 25, -25, -75, -125, -200, -275, -375, -500, -750, -1000]; Gold je Kopf und Monat: ['1.50', '0.50', '0.00', '0.25', '0.50', '0.70', '1.00', '1.30', '1.65', '2.00', '2.75', '4.00']
+   GERECHNET brutto (dieselben Leute, ohne Beliebtheitsfolgen): Stufe 4 3127, Stufe 6 6254 Gold ueber die Partie
+
+3. ERZEUGUNG DES LENKERS (ertrag_live zug, ganze Partie): {'eisen': 46, 'stein': 475, 'apfel': 1963, 'fleisch': 2359, 'holz': 2166}; verkauft: {'holz': 1360, 'fleisch': 1855, 'apfel': 1820, 'stein': 405, 'eisen': 45, 'hopfen': 25}
+   Holz je besetzter Holzfaellerhuette und 1.000 Ticks: 4.1 (Wissensregister L3: 5,3 bei 55-75 Feldern Weg)
+   LAGER beider Spieler (Lagerplatz + Kornspeicher, Summe Vorrat je Ware):
+     Tick  4022 | Sp1: apfel 5 | Sp2: brot 44, holz 4
+     Tick  8016 | Sp1: apfel 11, holz 17, stein 5 | Sp2: brot 37, holz 1, weizen 2
+     Tick 11998 | Sp1: apfel 14, holz 37, stein 2 | Sp2: brot 31, holz 1, weizen 12
+     Tick 16004 | Sp1: fleisch 14, holz 13 | Sp2: 16 6, eisen 2, holz 4, kaese 24, stein 23, weizen 17
+     Tick 19977 | Sp1: eisen 4, fleisch 55, holz 50, hopfen 3, stein 62 | Sp2: 16 12, brot 12, eisen 4, holz 16, hopfen 6, weizen 19
+     Tick 23934 | Sp1: eisen 2, fleisch 117, holz 30, stein 30 | Sp2: 16 16, brot 50, eisen 6, holz 33, hopfen 10, weizen 28
+     Tick 28008 | Sp1: 14 1, eisen 2, fleisch 69, holz 79, stein 52 | Sp2: 14 2, 16 16, brot 47, eisen 4, holz 73, hopfen 9, stein 2, weizen 32
+     Tick 32014 | Sp1: 14 1, eisen 2, fleisch 87, holz 58, hopfen 3, stein 22 | Sp2: 14 6, 16 19, 7 3, brot 51, eisen 7, holz 102, hopfen 10, stein 2, weizen 37
+     Tick 35993 | Sp1: 14 3, eisen 5, fleisch 89, holz 34, stein 34 | Sp2: 14 5, 16 21, 7 4, brot 46, eisen 8, holz 173, hopfen 14, stein 1, weizen 39
+     Tick 40022 | Sp1: 14 2, eisen 3, fleisch 58, holz 75, hopfen 4, stein 46 | Sp2: 14 6, 16 20, 7 1, brot 41, eisen 10, holz 139, hopfen 15, stein 30, weizen 41
+
+4. NEU ANGEWORBENE KAMPFEINHEITEN (Slot + Typ neu, Startbestand nicht gezaehlt) x Anwerbegold:
+   Spieler 2: 77 Einheiten, 1695 Gold: 49 Schleuder (15 Balance), 16 Sklave (10 Balance), 6 Pike (40 Balance), 4 Feuerwerfer (125 Balance), 2 Armbrust (30 Balance)
+      Gold je 4.000 Ticks: 0-4000: 375, 8000-12000: 195, 12000-16000: 90, 16000-20000: 100, 20000-24000: 45, 24000-28000: 190, 28000-32000: 145, 32000-36000: 190, 36000-40000: 365
+5. NEUE GEBAEUDE je Spieler (nach der ersten Lagezeile):
+   Spieler 1: 87 Jaegerhuette, 46 Apfelplantage, 25 Huette, 20 Fallgrube, 15 Ochsenkarren, 12 Lagerplatz, 5 Hopfenfarm, 4 Eisenmine, 3 Steinbruch, 3 21, 1 Brauerei, 1 Wirtshaus
+   Spieler 2: 19 Holzfaellerhuette, 12 Lagerplatz, 10 Huette, 10 Baeckerei, 9 Brunnen, 8 Ochsenkarren, 6 Getreidefarm, 4 Eisenmine, 3 Kleines Torhaus (Durchfahrt O-W), 2 Steinbruch, 2 21, 2 Milchviehhof, 2 57, 2 58, 2 56, 2 Waffenlager, 2 Kapelle, 2 Brauerei, 2 Lanzenmacher, 2 Ruestungsschmied, 2 Gerberei, 2 Wirtshaus, 2 Wachturm, 1 Hopfenfarm, 1 Soeldnerposten, 1 Muehle, 1 Marktplatz, 1 Eckiger Turm, 1 Pechgraeber, 1 Kaserne, 1 Zugbruecke, 1 Geschuetzturm, 1 Ingenieursgilde, 1 53, 1 54

@@ -1,0 +1,46 @@
+# Versuch im angehaltenen Spiel (Partie 18, Instanz 2; Daniel 22:57 "Ja, pruefen", S145): derselbe Laufbefehl an 331 nach (246,174)
+# wie bei Takt 2566 - greift er jetzt? Wie S140: Zugpruefung, Befehl (unter der Pause nur eingereiht), Pause kurz auf bis 'ANGRIFF Tick',
+# sofort wieder Pause; vorher und nachher die Felder aus dem Spielspeicher (peek) und aus dem Kern (mit den 7 Filterfeldern).
+import json, os, time
+from selfaware import workspace
+from selfaware.tools.experiments.schlag_messen import exclusive
+exclusive()
+from selfaware.game.ucp.laden import befehl, peek
+import selfaware.game.kern_leitung as KL
+from selfaware.game.ucp.befehl import SPIEL
+N, ZIEL = 331, (246, 174)
+U = 0x0138854C + N * 1168
+def i16(w, hi=False):
+    v = (w >> 16) & 0xFFFF if hi else w & 0xFFFF
+    return v - 0x10000 if v & 0x8000 else v
+def lies():
+    a, b, c, d, e = peek(U + 0xC8)[0], peek(U + 0x2DC)[0], peek(U + 0x2D8)[0], peek(U + 0xFA)[0], peek(U + 704)[0]
+    return {"laufx": i16(a), "laufy": i16(a, 1), "planx": i16(b), "plany": i16(b, 1), "gruppe": i16(c), "wegindex": i16(d),
+            "weglaenge": i16(d, 1), "zustand": i16(e)}
+le = KL.Leitung(SPIEL)
+FELDER = ("x", "y", "zustand", "laufx", "laufy", "planx", "plany", "gruppe", "wegindex", "weglaenge", "logikzustand", "laufmerker",
+          "sammelgang", "teleport", "sammelmerker", "beweglich", "merker413")
+def kern():
+    w = le.lesen(); e = w.einheiten[N]
+    return {"takt": w.tick, **{k: e.get(k) for k in FELDER}}
+aus = {"zweck": "Laufbefehl an 331 nach (246,174) wie bei Takt 2566 in Partie 18", "vorher_speicher": lies(), "vorher_kern": kern()}
+print("vorher", aus["vorher_speicher"], aus["vorher_kern"])
+aus["zugpruefung_cmd"] = {"zugpruefung": {"nr": N, "x": ZIEL[0], "y": ZIEL[1]}}
+aus["zugpruefung"] = [z for z in befehl(aus["zugpruefung_cmd"], 4.0, bis="ZUGPRUEFUNG") if "ZUGPRUEFUNG" in z]
+print(aus["zugpruefung"])
+aus["befehl_cmd"] = {"angriff": {"einheiten": [N], "lauf": list(ZIEL)}}
+aus["befehl_antwort"] = [z for z in befehl(aus["befehl_cmd"], 6.0, bis="ANGRIFF") if "ANGRIFF" in z or "QUITTUNG" in z]
+print(aus["befehl_antwort"])
+t0 = time.time()
+aus["weiter_antwort"] = [z for z in befehl({"pause": False}, 5.0, bis="ANGRIFF Tick") if "ANGRIFF" in z or "fortgesetzt" in z]
+aus["pause_antwort"] = [z for z in befehl({"pause": True}, 1.0, bis="pausiert") if "pausiert" in z]
+aus["sekunden_ohne_pause"] = round(time.time() - t0, 2)
+print(aus["weiter_antwort"], aus["pause_antwort"], aus["sekunden_ohne_pause"])
+aus["nachher"] = []
+for i in range(3):
+    time.sleep(0.5)
+    aus["nachher"].append({"speicher": lies(), "kern": kern()})
+    print("nachher", aus["nachher"][-1])
+pfad = os.path.join(workspace.DATA, "laufbefehl_331_versuch_20261114_%s.json" % time.strftime("%H%M%S"))
+json.dump(aus, open(pfad, "w", encoding="utf-8"), indent=1)
+print("->", pfad)

@@ -1,0 +1,2082 @@
+{
+ "konsole": "data/research/aufstellung_20261114_224234_raid_wirkung_pp_i2_konsole.txt",
+ "mitschrift": "data/research/soldaten_mitschrift_20261114_224229_i2.jsonl",
+ "nah": 3,
+ "takte": 20,
+ "befehle": [
+  {
+   "takt": 1135,
+   "einheit": 330,
+   "ziel": [
+    262,
+    190
+   ],
+   "gruppe": null,
+   "zustand": 1,
+   "laufziel_vorher": [
+    145,
+    280
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 4,
+   "gegriffen": true
+  },
+  {
+   "takt": 1135,
+   "einheit": 333,
+   "ziel": [
+    262,
+    190
+   ],
+   "gruppe": null,
+   "zustand": 2,
+   "laufziel_vorher": [
+    144,
+    281
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 4,
+   "gegriffen": true
+  },
+  {
+   "takt": 1135,
+   "einheit": 334,
+   "ziel": [
+    262,
+    190
+   ],
+   "gruppe": null,
+   "zustand": 1,
+   "laufziel_vorher": [
+    146,
+    281
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 4,
+   "gegriffen": true
+  },
+  {
+   "takt": 1135,
+   "einheit": 336,
+   "ziel": [
+    262,
+    190
+   ],
+   "gruppe": null,
+   "zustand": 1,
+   "laufziel_vorher": [
+    147,
+    280
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 4,
+   "gegriffen": true
+  },
+  {
+   "takt": 1139,
+   "einheit": 331,
+   "ziel": [
+    190,
+    234
+   ],
+   "gruppe": null,
+   "zustand": 2,
+   "laufziel_vorher": [
+    144,
+    279
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 3,
+   "gegriffen": true
+  },
+  {
+   "takt": 1139,
+   "einheit": 332,
+   "ziel": [
+    190,
+    234
+   ],
+   "gruppe": null,
+   "zustand": 1,
+   "laufziel_vorher": [
+    146,
+    279
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 3,
+   "gegriffen": true
+  },
+  {
+   "takt": 1139,
+   "einheit": 335,
+   "ziel": [
+    190,
+    234
+   ],
+   "gruppe": null,
+   "zustand": 2,
+   "laufziel_vorher": [
+    143,
+    280
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 3,
+   "gegriffen": true
+  },
+  {
+   "takt": 1316,
+   "einheit": 308,
+   "ziel": [
+    161,
+    268
+   ],
+   "gruppe": null,
+   "zustand": 11,
+   "laufziel_vorher": [
+    153,
+    280
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 5,
+   "gegriffen": true
+  },
+  {
+   "takt": 1316,
+   "einheit": 309,
+   "ziel": [
+    161,
+    268
+   ],
+   "gruppe": null,
+   "zustand": 11,
+   "laufziel_vorher": [
+    152,
+    279
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 5,
+   "gegriffen": true
+  },
+  {
+   "takt": 1316,
+   "einheit": 310,
+   "ziel": [
+    161,
+    268
+   ],
+   "gruppe": null,
+   "zustand": 11,
+   "laufziel_vorher": [
+    151,
+    280
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 5,
+   "gegriffen": true
+  },
+  {
+   "takt": 1316,
+   "einheit": 311,
+   "ziel": [
+    161,
+    268
+   ],
+   "gruppe": null,
+   "zustand": 11,
+   "laufziel_vorher": [
+    152,
+    281
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 5,
+   "gegriffen": true
+  },
+  {
+   "takt": 1316,
+   "einheit": 312,
+   "ziel": [
+    161,
+    268
+   ],
+   "gruppe": null,
+   "zustand": 11,
+   "laufziel_vorher": [
+    152,
+    282
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 5,
+   "gegriffen": true
+  },
+  {
+   "takt": 1323,
+   "einheit": 331,
+   "ziel": [
+    162,
+    214
+   ],
+   "gruppe": null,
+   "zustand": 101,
+   "laufziel_vorher": [
+    190,
+    234
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 2,
+   "gegriffen": true
+  },
+  {
+   "takt": 1323,
+   "einheit": 332,
+   "ziel": [
+    162,
+    214
+   ],
+   "gruppe": null,
+   "zustand": 101,
+   "laufziel_vorher": [
+    191,
+    233
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 2,
+   "gegriffen": true
+  },
+  {
+   "takt": 1329,
+   "einheit": 333,
+   "ziel": [
+    162,
+    218
+   ],
+   "gruppe": null,
+   "zustand": 101,
+   "laufziel_vorher": [
+    263,
+    189
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 3,
+   "gegriffen": true
+  },
+  {
+   "takt": 1329,
+   "einheit": 334,
+   "ziel": [
+    162,
+    218
+   ],
+   "gruppe": null,
+   "zustand": 101,
+   "laufziel_vorher": [
+    263,
+    191
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 3,
+   "gegriffen": true
+  },
+  {
+   "takt": 1329,
+   "einheit": 336,
+   "ziel": [
+    162,
+    218
+   ],
+   "gruppe": null,
+   "zustand": 101,
+   "laufziel_vorher": [
+    264,
+    190
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 3,
+   "gegriffen": true
+  },
+  {
+   "takt": 1549,
+   "einheit": 308,
+   "ziel": [
+    159,
+    268
+   ],
+   "gruppe": null,
+   "zustand": 101,
+   "laufziel_vorher": [
+    161,
+    268
+   ],
+   "schon": true,
+   "belegt_von": null,
+   "einheiten_im_befehl": 5,
+   "gegriffen": true
+  },
+  {
+   "takt": 1549,
+   "einheit": 309,
+   "ziel": [
+    159,
+    268
+   ],
+   "gruppe": null,
+   "zustand": 101,
+   "laufziel_vorher": [
+    160,
+    267
+   ],
+   "schon": true,
+   "belegt_von": null,
+   "einheiten_im_befehl": 5,
+   "gegriffen": true
+  },
+  {
+   "takt": 1549,
+   "einheit": 310,
+   "ziel": [
+    159,
+    268
+   ],
+   "gruppe": null,
+   "zustand": 101,
+   "laufziel_vorher": [
+    162,
+    267
+   ],
+   "schon": true,
+   "belegt_von": null,
+   "einheiten_im_befehl": 5,
+   "gegriffen": true
+  },
+  {
+   "takt": 1549,
+   "einheit": 311,
+   "ziel": [
+    159,
+    268
+   ],
+   "gruppe": null,
+   "zustand": 101,
+   "laufziel_vorher": [
+    160,
+    269
+   ],
+   "schon": true,
+   "belegt_von": null,
+   "einheiten_im_befehl": 5,
+   "gegriffen": true
+  },
+  {
+   "takt": 1549,
+   "einheit": 312,
+   "ziel": [
+    159,
+    268
+   ],
+   "gruppe": null,
+   "zustand": 101,
+   "laufziel_vorher": [
+    162,
+    269
+   ],
+   "schon": true,
+   "belegt_von": null,
+   "einheiten_im_befehl": 5,
+   "gegriffen": true
+  },
+  {
+   "takt": 1556,
+   "einheit": 330,
+   "ziel": [
+    186,
+    82
+   ],
+   "gruppe": null,
+   "zustand": 101,
+   "laufziel_vorher": [
+    262,
+    190
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 1,
+   "gegriffen": true
+  },
+  {
+   "takt": 1562,
+   "einheit": 335,
+   "ziel": [
+    162,
+    214
+   ],
+   "gruppe": null,
+   "zustand": 101,
+   "laufziel_vorher": [
+    189,
+    235
+   ],
+   "schon": false,
+   "belegt_von": 331,
+   "einheiten_im_befehl": 1,
+   "gegriffen": true
+  },
+  {
+   "takt": 1686,
+   "einheit": 308,
+   "ziel": [
+    161,
+    258
+   ],
+   "gruppe": null,
+   "zustand": 11,
+   "laufziel_vorher": [
+    159,
+    268
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 5,
+   "gegriffen": true
+  },
+  {
+   "takt": 1686,
+   "einheit": 309,
+   "ziel": [
+    161,
+    258
+   ],
+   "gruppe": null,
+   "zustand": 11,
+   "laufziel_vorher": [
+    158,
+    267
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 5,
+   "gegriffen": true
+  },
+  {
+   "takt": 1686,
+   "einheit": 310,
+   "ziel": [
+    161,
+    258
+   ],
+   "gruppe": null,
+   "zustand": 0,
+   "laufziel_vorher": [
+    160,
+    267
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 5,
+   "gegriffen": true
+  },
+  {
+   "takt": 1686,
+   "einheit": 311,
+   "ziel": [
+    161,
+    258
+   ],
+   "gruppe": null,
+   "zustand": 11,
+   "laufziel_vorher": [
+    158,
+    269
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 5,
+   "gegriffen": true
+  },
+  {
+   "takt": 1686,
+   "einheit": 312,
+   "ziel": [
+    161,
+    258
+   ],
+   "gruppe": null,
+   "zustand": 101,
+   "laufziel_vorher": [
+    160,
+    269
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 5,
+   "gegriffen": true
+  },
+  {
+   "takt": 1692,
+   "einheit": 331,
+   "ziel": [
+    162,
+    214
+   ],
+   "gruppe": null,
+   "zustand": 101,
+   "laufziel_vorher": [
+    162,
+    214
+   ],
+   "schon": true,
+   "belegt_von": 335,
+   "einheiten_im_befehl": 1,
+   "gegriffen": true
+  },
+  {
+   "takt": 1696,
+   "einheit": 333,
+   "ziel": [
+    266,
+    186
+   ],
+   "gruppe": null,
+   "zustand": 101,
+   "laufziel_vorher": [
+    162,
+    218
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 1,
+   "gegriffen": true
+  },
+  {
+   "takt": 1702,
+   "einheit": 334,
+   "ziel": [
+    162,
+    166
+   ],
+   "gruppe": null,
+   "zustand": 101,
+   "laufziel_vorher": [
+    161,
+    217
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 2,
+   "gegriffen": true
+  },
+  {
+   "takt": 1702,
+   "einheit": 336,
+   "ziel": [
+    162,
+    166
+   ],
+   "gruppe": null,
+   "zustand": 101,
+   "laufziel_vorher": [
+    163,
+    217
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 2,
+   "gegriffen": true
+  },
+  {
+   "takt": 1709,
+   "einheit": 335,
+   "ziel": [
+    162,
+    106
+   ],
+   "gruppe": null,
+   "zustand": 101,
+   "laufziel_vorher": [
+    162,
+    214
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 1,
+   "gegriffen": true
+  },
+  {
+   "takt": 1822,
+   "einheit": 308,
+   "ziel": [
+    169,
+    254
+   ],
+   "gruppe": null,
+   "zustand": 11,
+   "laufziel_vorher": [
+    161,
+    258
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 5,
+   "gegriffen": true
+  },
+  {
+   "takt": 1822,
+   "einheit": 309,
+   "ziel": [
+    169,
+    254
+   ],
+   "gruppe": null,
+   "zustand": 11,
+   "laufziel_vorher": [
+    160,
+    257
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 5,
+   "gegriffen": true
+  },
+  {
+   "takt": 1822,
+   "einheit": 310,
+   "ziel": [
+    169,
+    254
+   ],
+   "gruppe": null,
+   "zustand": 11,
+   "laufziel_vorher": [
+    162,
+    257
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 5,
+   "gegriffen": true
+  },
+  {
+   "takt": 1822,
+   "einheit": 311,
+   "ziel": [
+    169,
+    254
+   ],
+   "gruppe": null,
+   "zustand": 11,
+   "laufziel_vorher": [
+    160,
+    259
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 5,
+   "gegriffen": true
+  },
+  {
+   "takt": 1822,
+   "einheit": 312,
+   "ziel": [
+    169,
+    254
+   ],
+   "gruppe": null,
+   "zustand": 101,
+   "laufziel_vorher": [
+    162,
+    259
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 5,
+   "gegriffen": true
+  },
+  {
+   "takt": 1829,
+   "einheit": 335,
+   "ziel": [
+    186,
+    82
+   ],
+   "gruppe": null,
+   "zustand": 101,
+   "laufziel_vorher": [
+    162,
+    106
+   ],
+   "schon": false,
+   "belegt_von": 330,
+   "einheiten_im_befehl": 1,
+   "gegriffen": true
+  },
+  {
+   "takt": 1925,
+   "einheit": 308,
+   "ziel": [
+    170,
+    245
+   ],
+   "gruppe": null,
+   "zustand": 11,
+   "laufziel_vorher": [
+    169,
+    254
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 5,
+   "gegriffen": true
+  },
+  {
+   "takt": 1925,
+   "einheit": 309,
+   "ziel": [
+    170,
+    245
+   ],
+   "gruppe": null,
+   "zustand": 101,
+   "laufziel_vorher": [
+    168,
+    253
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 5,
+   "gegriffen": true
+  },
+  {
+   "takt": 1925,
+   "einheit": 310,
+   "ziel": [
+    170,
+    245
+   ],
+   "gruppe": null,
+   "zustand": 101,
+   "laufziel_vorher": [
+    170,
+    253
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 5,
+   "gegriffen": true
+  },
+  {
+   "takt": 1925,
+   "einheit": 311,
+   "ziel": [
+    170,
+    245
+   ],
+   "gruppe": null,
+   "zustand": 11,
+   "laufziel_vorher": [
+    168,
+    255
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 5,
+   "gegriffen": true
+  },
+  {
+   "takt": 1925,
+   "einheit": 312,
+   "ziel": [
+    170,
+    245
+   ],
+   "gruppe": null,
+   "zustand": 11,
+   "laufziel_vorher": [
+    170,
+    255
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 5,
+   "gegriffen": true
+  },
+  {
+   "takt": 1932,
+   "einheit": 331,
+   "ziel": [
+    162,
+    190
+   ],
+   "gruppe": null,
+   "zustand": 101,
+   "laufziel_vorher": [
+    162,
+    214
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 1,
+   "gegriffen": true
+  },
+  {
+   "takt": 1939,
+   "einheit": 333,
+   "ziel": [
+    210,
+    230
+   ],
+   "gruppe": null,
+   "zustand": 101,
+   "laufziel_vorher": [
+    266,
+    186
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 1,
+   "gegriffen": true
+  },
+  {
+   "takt": 2035,
+   "einheit": 308,
+   "ziel": [
+    178,
+    241
+   ],
+   "gruppe": null,
+   "zustand": 101,
+   "laufziel_vorher": [
+    170,
+    245
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 5,
+   "gegriffen": true
+  },
+  {
+   "takt": 2035,
+   "einheit": 309,
+   "ziel": [
+    178,
+    241
+   ],
+   "gruppe": null,
+   "zustand": 101,
+   "laufziel_vorher": [
+    169,
+    244
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 5,
+   "gegriffen": true
+  },
+  {
+   "takt": 2035,
+   "einheit": 310,
+   "ziel": [
+    178,
+    241
+   ],
+   "gruppe": null,
+   "zustand": 101,
+   "laufziel_vorher": [
+    171,
+    244
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 5,
+   "gegriffen": true
+  },
+  {
+   "takt": 2035,
+   "einheit": 311,
+   "ziel": [
+    178,
+    241
+   ],
+   "gruppe": null,
+   "zustand": 101,
+   "laufziel_vorher": [
+    169,
+    246
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 5,
+   "gegriffen": true
+  },
+  {
+   "takt": 2035,
+   "einheit": 312,
+   "ziel": [
+    178,
+    241
+   ],
+   "gruppe": null,
+   "zustand": 101,
+   "laufziel_vorher": [
+    171,
+    246
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 5,
+   "gegriffen": true
+  },
+  {
+   "takt": 2042,
+   "einheit": 332,
+   "ziel": [
+    162,
+    214
+   ],
+   "gruppe": null,
+   "zustand": 2,
+   "laufziel_vorher": [
+    161,
+    213
+   ],
+   "schon": true,
+   "belegt_von": null,
+   "einheiten_im_befehl": 1,
+   "gegriffen": true
+  },
+  {
+   "takt": 2142,
+   "einheit": 308,
+   "ziel": [
+    170,
+    238
+   ],
+   "gruppe": null,
+   "zustand": 101,
+   "laufziel_vorher": [
+    178,
+    241
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 4,
+   "gegriffen": true
+  },
+  {
+   "takt": 2142,
+   "einheit": 309,
+   "ziel": [
+    170,
+    238
+   ],
+   "gruppe": null,
+   "zustand": 11,
+   "laufziel_vorher": [
+    177,
+    240
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 4,
+   "gegriffen": true
+  },
+  {
+   "takt": 2142,
+   "einheit": 310,
+   "ziel": [
+    170,
+    238
+   ],
+   "gruppe": null,
+   "zustand": 101,
+   "laufziel_vorher": [
+    179,
+    240
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 4,
+   "gegriffen": true
+  },
+  {
+   "takt": 2142,
+   "einheit": 311,
+   "ziel": [
+    170,
+    238
+   ],
+   "gruppe": null,
+   "zustand": 0,
+   "laufziel_vorher": [
+    177,
+    242
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 4,
+   "gegriffen": true
+  },
+  {
+   "takt": 2148,
+   "einheit": 312,
+   "ziel": [
+    198,
+    210
+   ],
+   "gruppe": null,
+   "zustand": 11,
+   "laufziel_vorher": [
+    179,
+    242
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 1,
+   "gegriffen": true
+  },
+  {
+   "takt": 2152,
+   "einheit": 331,
+   "ziel": [
+    206,
+    186
+   ],
+   "gruppe": null,
+   "zustand": 101,
+   "laufziel_vorher": [
+    162,
+    190
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 1,
+   "gegriffen": true
+  },
+  {
+   "takt": 2158,
+   "einheit": 332,
+   "ziel": [
+    174,
+    94
+   ],
+   "gruppe": null,
+   "zustand": 2,
+   "laufziel_vorher": [
+    162,
+    214
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 1,
+   "gegriffen": true
+  },
+  {
+   "takt": 2165,
+   "einheit": 333,
+   "ziel": [
+    246,
+    206
+   ],
+   "gruppe": null,
+   "zustand": 101,
+   "laufziel_vorher": [
+    210,
+    230
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 1,
+   "gegriffen": true
+  },
+  {
+   "takt": 2172,
+   "einheit": 335,
+   "ziel": [
+    182,
+    210
+   ],
+   "gruppe": null,
+   "zustand": 101,
+   "laufziel_vorher": [
+    186,
+    82
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 1,
+   "gegriffen": true
+  },
+  {
+   "takt": 2272,
+   "einheit": 308,
+   "ziel": [
+    218,
+    190
+   ],
+   "gruppe": null,
+   "zustand": 8,
+   "laufziel_vorher": [
+    170,
+    238
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 2,
+   "gegriffen": true
+  },
+  {
+   "takt": 2272,
+   "einheit": 310,
+   "ziel": [
+    218,
+    190
+   ],
+   "gruppe": null,
+   "zustand": 8,
+   "laufziel_vorher": [
+    171,
+    237
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 2,
+   "gegriffen": true
+  },
+  {
+   "takt": 2278,
+   "einheit": 309,
+   "ziel": [
+    194,
+    214
+   ],
+   "gruppe": null,
+   "zustand": 8,
+   "laufziel_vorher": [
+    169,
+    237
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 1,
+   "gegriffen": true
+  },
+  {
+   "takt": 2285,
+   "einheit": 311,
+   "ziel": [
+    223,
+    184
+   ],
+   "gruppe": null,
+   "zustand": 8,
+   "laufziel_vorher": [
+    169,
+    239
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 2,
+   "gegriffen": true
+  },
+  {
+   "takt": 2285,
+   "einheit": 312,
+   "ziel": [
+    223,
+    184
+   ],
+   "gruppe": null,
+   "zustand": 101,
+   "laufziel_vorher": [
+    198,
+    210
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 2,
+   "gegriffen": true
+  },
+  {
+   "takt": 2292,
+   "einheit": 335,
+   "ziel": [
+    242,
+    210
+   ],
+   "gruppe": null,
+   "zustand": 101,
+   "laufziel_vorher": [
+    182,
+    210
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 1,
+   "gegriffen": true
+  },
+  {
+   "takt": 2392,
+   "einheit": 308,
+   "ziel": [
+    216,
+    194
+   ],
+   "gruppe": null,
+   "zustand": 101,
+   "laufziel_vorher": [
+    218,
+    190
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 4,
+   "gegriffen": true
+  },
+  {
+   "takt": 2392,
+   "einheit": 309,
+   "ziel": [
+    216,
+    194
+   ],
+   "gruppe": null,
+   "zustand": 101,
+   "laufziel_vorher": [
+    194,
+    214
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 4,
+   "gegriffen": true
+  },
+  {
+   "takt": 2392,
+   "einheit": 310,
+   "ziel": [
+    216,
+    194
+   ],
+   "gruppe": null,
+   "zustand": 101,
+   "laufziel_vorher": [
+    219,
+    189
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 4,
+   "gegriffen": true
+  },
+  {
+   "takt": 2392,
+   "einheit": 311,
+   "ziel": [
+    216,
+    194
+   ],
+   "gruppe": null,
+   "zustand": 101,
+   "laufziel_vorher": [
+    223,
+    184
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 4,
+   "gegriffen": true
+  },
+  {
+   "takt": 2396,
+   "einheit": 312,
+   "ziel": [
+    221,
+    199
+   ],
+   "gruppe": null,
+   "zustand": 101,
+   "laufziel_vorher": [
+    222,
+    183
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 1,
+   "gegriffen": true
+  },
+  {
+   "takt": 2402,
+   "einheit": 331,
+   "ziel": [
+    242,
+    178
+   ],
+   "gruppe": null,
+   "zustand": 101,
+   "laufziel_vorher": [
+    206,
+    186
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 1,
+   "gegriffen": true
+  },
+  {
+   "takt": 2409,
+   "einheit": 334,
+   "ziel": [
+    186,
+    82
+   ],
+   "gruppe": null,
+   "zustand": 101,
+   "laufziel_vorher": [
+    162,
+    166
+   ],
+   "schon": false,
+   "belegt_von": 330,
+   "einheiten_im_befehl": 1,
+   "gegriffen": true
+  },
+  {
+   "takt": 2415,
+   "einheit": 335,
+   "ziel": [
+    246,
+    206
+   ],
+   "gruppe": null,
+   "zustand": 101,
+   "laufziel_vorher": [
+    242,
+    210
+   ],
+   "schon": false,
+   "belegt_von": 333,
+   "einheiten_im_befehl": 1,
+   "gegriffen": true
+  },
+  {
+   "takt": 2422,
+   "einheit": 336,
+   "ziel": [
+    182,
+    86
+   ],
+   "gruppe": null,
+   "zustand": 101,
+   "laufziel_vorher": [
+    161,
+    165
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 1,
+   "gegriffen": true
+  },
+  {
+   "takt": 2517,
+   "einheit": 333,
+   "ziel": [
+    302,
+    150
+   ],
+   "gruppe": null,
+   "zustand": 101,
+   "laufziel_vorher": [
+    246,
+    206
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 1,
+   "gegriffen": true
+  },
+  {
+   "takt": 2524,
+   "einheit": 334,
+   "ziel": [
+    182,
+    86
+   ],
+   "gruppe": null,
+   "zustand": 101,
+   "laufziel_vorher": [
+    186,
+    82
+   ],
+   "schon": false,
+   "belegt_von": 336,
+   "einheiten_im_befehl": 1,
+   "gegriffen": true
+  },
+  {
+   "takt": 2628,
+   "einheit": 308,
+   "ziel": [
+    217,
+    197
+   ],
+   "gruppe": null,
+   "zustand": 101,
+   "laufziel_vorher": [
+    216,
+    194
+   ],
+   "schon": true,
+   "belegt_von": null,
+   "einheiten_im_befehl": 4,
+   "gegriffen": true
+  },
+  {
+   "takt": 2628,
+   "einheit": 310,
+   "ziel": [
+    217,
+    197
+   ],
+   "gruppe": null,
+   "zustand": 101,
+   "laufziel_vorher": [
+    217,
+    193
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 4,
+   "gegriffen": true
+  },
+  {
+   "takt": 2628,
+   "einheit": 311,
+   "ziel": [
+    217,
+    197
+   ],
+   "gruppe": null,
+   "zustand": 101,
+   "laufziel_vorher": [
+    215,
+    195
+   ],
+   "schon": true,
+   "belegt_von": null,
+   "einheiten_im_befehl": 4,
+   "gegriffen": true
+  },
+  {
+   "takt": 2628,
+   "einheit": 312,
+   "ziel": [
+    217,
+    197
+   ],
+   "gruppe": null,
+   "zustand": 101,
+   "laufziel_vorher": [
+    221,
+    199
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 4,
+   "gegriffen": true
+  },
+  {
+   "takt": 2635,
+   "einheit": 309,
+   "ziel": [
+    212,
+    192
+   ],
+   "gruppe": null,
+   "zustand": 101,
+   "laufziel_vorher": [
+    215,
+    193
+   ],
+   "schon": true,
+   "belegt_von": null,
+   "einheiten_im_befehl": 1,
+   "gegriffen": true
+  },
+  {
+   "takt": 2641,
+   "einheit": 330,
+   "ziel": [
+    182,
+    86
+   ],
+   "gruppe": null,
+   "zustand": 101,
+   "laufziel_vorher": [
+    186,
+    82
+   ],
+   "schon": false,
+   "belegt_von": 334,
+   "einheiten_im_befehl": 1,
+   "gegriffen": true
+  },
+  {
+   "takt": 2648,
+   "einheit": 335,
+   "ziel": [
+    242,
+    210
+   ],
+   "gruppe": null,
+   "zustand": 101,
+   "laufziel_vorher": [
+    246,
+    206
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 1,
+   "gegriffen": true
+  },
+  {
+   "takt": 2751,
+   "einheit": 331,
+   "ziel": [
+    232,
+    172
+   ],
+   "gruppe": null,
+   "zustand": 101,
+   "laufziel_vorher": [
+    242,
+    178
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 1,
+   "gegriffen": true
+  },
+  {
+   "takt": 2758,
+   "einheit": 334,
+   "ziel": [
+    178,
+    90
+   ],
+   "gruppe": null,
+   "zustand": 101,
+   "laufziel_vorher": [
+    182,
+    86
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 1,
+   "gegriffen": true
+  },
+  {
+   "takt": 2858,
+   "einheit": 332,
+   "ziel": [
+    186,
+    82
+   ],
+   "gruppe": null,
+   "zustand": 101,
+   "laufziel_vorher": [
+    174,
+    94
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 1,
+   "gegriffen": true
+  },
+  {
+   "takt": 2865,
+   "einheit": 335,
+   "ziel": [
+    246,
+    206
+   ],
+   "gruppe": null,
+   "zustand": 101,
+   "laufziel_vorher": [
+    242,
+    210
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 1,
+   "gegriffen": true
+  },
+  {
+   "takt": 2972,
+   "einheit": 331,
+   "ziel": [
+    223,
+    180
+   ],
+   "gruppe": null,
+   "zustand": 106,
+   "laufziel_vorher": [
+    232,
+    172
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 1,
+   "gegriffen": true
+  },
+  {
+   "takt": 2978,
+   "einheit": 334,
+   "ziel": [
+    170,
+    118
+   ],
+   "gruppe": null,
+   "zustand": 101,
+   "laufziel_vorher": [
+    178,
+    90
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 1,
+   "gegriffen": true
+  },
+  {
+   "takt": 2984,
+   "einheit": 336,
+   "ziel": [
+    242,
+    202
+   ],
+   "gruppe": null,
+   "zustand": 101,
+   "laufziel_vorher": [
+    182,
+    86
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 1,
+   "gegriffen": true
+  },
+  {
+   "takt": 3085,
+   "einheit": 309,
+   "ziel": [
+    219,
+    193
+   ],
+   "gruppe": null,
+   "zustand": 8,
+   "laufziel_vorher": [
+    212,
+    192
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 4,
+   "gegriffen": true
+  },
+  {
+   "takt": 3085,
+   "einheit": 310,
+   "ziel": [
+    219,
+    193
+   ],
+   "gruppe": null,
+   "zustand": 8,
+   "laufziel_vorher": [
+    216,
+    196
+   ],
+   "schon": true,
+   "belegt_von": null,
+   "einheiten_im_befehl": 4,
+   "gegriffen": true
+  },
+  {
+   "takt": 3085,
+   "einheit": 311,
+   "ziel": [
+    219,
+    193
+   ],
+   "gruppe": null,
+   "zustand": 8,
+   "laufziel_vorher": [
+    218,
+    196
+   ],
+   "schon": true,
+   "belegt_von": null,
+   "einheiten_im_befehl": 4,
+   "gegriffen": true
+  },
+  {
+   "takt": 3085,
+   "einheit": 312,
+   "ziel": [
+    219,
+    193
+   ],
+   "gruppe": null,
+   "zustand": 8,
+   "laufziel_vorher": [
+    216,
+    198
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 4,
+   "gegriffen": true
+  },
+  {
+   "takt": 3088,
+   "einheit": 331,
+   "ziel": [
+    238,
+    182
+   ],
+   "gruppe": null,
+   "zustand": 2,
+   "laufziel_vorher": [
+    223,
+    180
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 1,
+   "gegriffen": true
+  },
+  {
+   "takt": 3095,
+   "einheit": 333,
+   "ziel": [
+    242,
+    202
+   ],
+   "gruppe": null,
+   "zustand": 101,
+   "laufziel_vorher": [
+    302,
+    150
+   ],
+   "schon": false,
+   "belegt_von": 336,
+   "einheiten_im_befehl": 1,
+   "gegriffen": false,
+   "felder_vorher": {
+    "planx": 302,
+    "plany": 150,
+    "gruppe": 1241,
+    "logikzustand": 2,
+    "laufmerker": 0,
+    "sammelgang": 0,
+    "teleport": 0,
+    "sammelmerker": 0,
+    "beweglich": 1
+   },
+   "felder_nachher": {
+    "planx": 302,
+    "plany": 150,
+    "gruppe": 1246,
+    "logikzustand": 2,
+    "laufmerker": 0,
+    "sammelgang": 0,
+    "teleport": 0,
+    "sammelmerker": 0,
+    "beweglich": 1
+   }
+  },
+  {
+   "takt": 3102,
+   "einheit": 335,
+   "ziel": [
+    270,
+    182
+   ],
+   "gruppe": null,
+   "zustand": 101,
+   "laufziel_vorher": [
+    246,
+    206
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 1,
+   "gegriffen": true
+  },
+  {
+   "takt": 3259,
+   "einheit": 308,
+   "ziel": [
+    186,
+    154
+   ],
+   "gruppe": null,
+   "zustand": 8,
+   "laufziel_vorher": [
+    217,
+    197
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 5,
+   "gegriffen": true
+  },
+  {
+   "takt": 3259,
+   "einheit": 309,
+   "ziel": [
+    186,
+    154
+   ],
+   "gruppe": null,
+   "zustand": 6,
+   "laufziel_vorher": [
+    219,
+    193
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 5,
+   "gegriffen": true
+  },
+  {
+   "takt": 3259,
+   "einheit": 310,
+   "ziel": [
+    186,
+    154
+   ],
+   "gruppe": null,
+   "zustand": 4,
+   "laufziel_vorher": [
+    218,
+    192
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 5,
+   "gegriffen": true
+  },
+  {
+   "takt": 3259,
+   "einheit": 311,
+   "ziel": [
+    186,
+    154
+   ],
+   "gruppe": null,
+   "zustand": 6,
+   "laufziel_vorher": [
+    220,
+    192
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 5,
+   "gegriffen": true
+  },
+  {
+   "takt": 3259,
+   "einheit": 312,
+   "ziel": [
+    186,
+    154
+   ],
+   "gruppe": null,
+   "zustand": 6,
+   "laufziel_vorher": [
+    218,
+    194
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 5,
+   "gegriffen": true
+  },
+  {
+   "takt": 3265,
+   "einheit": 330,
+   "ziel": [
+    182,
+    90
+   ],
+   "gruppe": null,
+   "zustand": 101,
+   "laufziel_vorher": [
+    182,
+    86
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 1,
+   "gegriffen": true
+  },
+  {
+   "takt": 3272,
+   "einheit": 334,
+   "ziel": [
+    170,
+    122
+   ],
+   "gruppe": null,
+   "zustand": 101,
+   "laufziel_vorher": [
+    170,
+    118
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 1,
+   "gegriffen": true
+  },
+  {
+   "takt": 3279,
+   "einheit": 336,
+   "ziel": [
+    194,
+    162
+   ],
+   "gruppe": null,
+   "zustand": 101,
+   "laufziel_vorher": [
+    242,
+    202
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 1,
+   "gegriffen": true
+  },
+  {
+   "takt": 3384,
+   "einheit": 336,
+   "ziel": [
+    214,
+    178
+   ],
+   "gruppe": null,
+   "zustand": 101,
+   "laufziel_vorher": [
+    194,
+    162
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 1,
+   "gegriffen": true
+  },
+  {
+   "takt": 3391,
+   "einheit": 330,
+   "ziel": [
+    186,
+    82
+   ],
+   "gruppe": null,
+   "zustand": 101,
+   "laufziel_vorher": [
+    182,
+    90
+   ],
+   "schon": false,
+   "belegt_von": 332,
+   "einheiten_im_befehl": 1,
+   "gegriffen": true
+  },
+  {
+   "takt": 3398,
+   "einheit": 331,
+   "ziel": [
+    234,
+    194
+   ],
+   "gruppe": null,
+   "zustand": 101,
+   "laufziel_vorher": [
+    238,
+    182
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 1,
+   "gegriffen": true
+  },
+  {
+   "takt": 3405,
+   "einheit": 333,
+   "ziel": [
+    302,
+    150
+   ],
+   "gruppe": null,
+   "zustand": 101,
+   "laufziel_vorher": [
+    302,
+    150
+   ],
+   "schon": true,
+   "belegt_von": null,
+   "einheiten_im_befehl": 1,
+   "gegriffen": true
+  },
+  {
+   "takt": 3412,
+   "einheit": 334,
+   "ziel": [
+    170,
+    98
+   ],
+   "gruppe": null,
+   "zustand": 2,
+   "laufziel_vorher": [
+    170,
+    122
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 1,
+   "gegriffen": true
+  },
+  {
+   "takt": 3418,
+   "einheit": 335,
+   "ziel": [
+    294,
+    158
+   ],
+   "gruppe": null,
+   "zustand": 101,
+   "laufziel_vorher": [
+    270,
+    182
+   ],
+   "schon": false,
+   "belegt_von": null,
+   "einheiten_im_befehl": 1,
+   "gegriffen": true
+  }
+ ]
+}

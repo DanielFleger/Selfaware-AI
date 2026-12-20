@@ -1,0 +1,46 @@
+# Kern 27 (Aufbau 6) in Instanz 2 laden (Partie 15 angehalten) und die 6 Filterfelder aller eigenen Soldaten ueber den Kern und
+# direkt aus dem Spielspeicher (peek) lesen - sie muessen gleich sein (S139, Daniel 20:56 "Ja, mitschreiben").
+import json, os, time
+from selfaware import workspace
+from selfaware.tools.experiments.schlag_messen import exclusive
+exclusive()
+from selfaware.game.ucp.laden import befehl, peek
+import selfaware.game.kern_leitung as KL
+from selfaware.game.ucp.befehl import SPIEL
+from selfaware.micro.rollen import TRUPPE
+aus = {"laden": [z for z in befehl({"kern": {"laden": "samurai_kern_27.dll"}}, 6.0, bis="KERN laden") if "KERN" in z]}
+print(aus["laden"])
+def lesen():
+    try:
+        return KL.Leitung(SPIEL).lesen()
+    except (KL.FalscherAufbau, OSError, ValueError) as ex:
+        return ex
+w = lesen()
+aus["erst"] = str(w) if not hasattr(w, "tick") else "Takt %d" % w.tick
+if not hasattr(w, "tick"):      # der neue Kern schreibt erst mit dem naechsten Takt: Pause kurz auf
+    befehl({"pause": False}, 0.3)
+    befehl({"pause": True}, 1.0, bis="pausiert")
+    time.sleep(0.5)
+    w = lesen()
+print("Kern:", w if not hasattr(w, "tick") else "Takt %d, Aufbau %d" % (w.tick, KL.AUFBAU))
+def i16(v, hi):
+    v = (v >> 16) & 0xFFFF if hi else v & 0xFFFF
+    return v - 0x10000 if v & 0x8000 else v
+vergleich, gleich = [], 0
+for n, e in sorted(w.einheiten.items()):
+    if e.get("besitzer") != w.ich or e.get("typ") not in TRUPPE:
+        continue
+    u = 0x0138854C + n * 1168
+    a, c, d, f, g = peek(u + 140, 3), peek(u + 176)[0], peek(u + 668)[0], peek(u + 1068)[0], peek(u + 1092)[0]
+    sp = {"logikzustand": i16(a[0], 0), "laufmerker": i16(a[2], 0), "sammelgang": i16(c, 0), "teleport": i16(d, 1),
+          "sammelmerker": i16(f, 0), "beweglich": i16(g, 1)}
+    ke = {k: e.get(k) for k in sp}
+    vergleich.append({"nr": n, "typ": e["typ"], "kern": ke, "speicher": sp})
+    gleich += ke == sp
+aus.update({"takt": w.tick, "einheiten": len(vergleich), "gleich": gleich, "vergleich": vergleich})
+print("eigene Soldaten %d, Kern == Speicher bei %d" % (len(vergleich), gleich))
+for v in vergleich[:20]:
+    print(v["nr"], v["typ"], v["kern"], "" if v["kern"] == v["speicher"] else "SPEICHER %s" % v["speicher"])
+pfad = os.path.join(workspace.DATA, "kern27_gegenlesen_20261114_%s.json" % time.strftime("%H%M%S"))
+json.dump(aus, open(pfad, "w", encoding="utf-8"), indent=1)
+print("->", pfad)

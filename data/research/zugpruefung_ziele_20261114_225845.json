@@ -1,0 +1,68 @@
+[
+ {
+  "nr": 331,
+  "ziel": [
+   246,
+   174
+  ],
+  "wozu": "S145 griff nicht",
+  "antwort": [
+   "[villagestudio]: ZUGPRUEFUNG 331: Gruppe 1243, Besitzer 1, bei (205,202) Gebiet 1 -> (246,174) Gebiet 0 | Spieler 1: kannHin=0 kannNav=0; Spieler 1: kannHin=0 kannNav=0 | giveTribeMoveInstruction=nicht gerufen"
+  ]
+ },
+ {
+  "nr": 331,
+  "ziel": [
+   242,
+   202
+  ],
+  "wozu": "S143 griff nicht",
+  "antwort": [
+   "[villagestudio]: ZUGPRUEFUNG 331: Gruppe 1243, Besitzer 1, bei (205,202) Gebiet 1 -> (242,202) Gebiet 1 | Spieler 1: kannHin=1 kannNav=1; Spieler 1: kannHin=1 kannNav=1 | giveTribeMoveInstruction=nicht gerufen"
+  ]
+ },
+ {
+  "nr": 331,
+  "ziel": [
+   186,
+   154
+  ],
+  "wozu": "S139 griff nicht (S140: Gebiet 1)",
+  "antwort": [
+   "[villagestudio]: ZUGPRUEFUNG 331: Gruppe 1243, Besitzer 1, bei (205,202) Gebiet 1 -> (186,154) Gebiet 1 | Spieler 1: kannHin=1 kannNav=1; Spieler 1: kannHin=1 kannNav=1 | giveTribeMoveInstruction=nicht gerufen"
+  ]
+ },
+ {
+  "nr": 331,
+  "ziel": [
+   238,
+   182
+  ],
+  "wozu": "S145 Laufziel vorher",
+  "antwort": [
+   "[villagestudio]: ZUGPRUEFUNG 331: Gruppe 1243, Besitzer 1, bei (205,202) Gebiet 1 -> (238,182) Gebiet 1 | Spieler 1: kannHin=1 kannNav=1; Spieler 1: kannHin=1 kannNav=1 | giveTribeMoveInstruction=nicht gerufen"
+  ]
+ },
+ {
+  "nr": 331,
+  "ziel": [
+   231,
+   173
+  ],
+  "wozu": "Laufziel jetzt",
+  "antwort": [
+   "[villagestudio]: ZUGPRUEFUNG 331: Gruppe 1243, Besitzer 1, bei (205,202) Gebiet 1 -> (231,173) Gebiet 1 | Spieler 1: kannHin=1 kannNav=1; Spieler 1: kannHin=1 kannNav=1 | giveTribeMoveInstruction=nicht gerufen"
+  ]
+ },
+ {
+  "nr": 331,
+  "ziel": [
+   302,
+   150
+  ],
+  "wozu": "S143 Laufziel vorher",
+  "antwort": [
+   "[villagestudio]: ZUGPRUEFUNG 331: Gruppe 1243, Besitzer 1, bei (205,202) Gebiet 1 -> (302,150) Gebiet 1 | Spieler 1: kannHin=1 kannNav=1; Spieler 1: kannHin=1 kannNav=1 | giveTribeMoveInstruction=nicht gerufen"
+  ]
+ }
+]

@@ -1,0 +1,19 @@
+laufzeit zehntel Some((163, 170)) laeufe 15
+gemeinsamer pick 117 fehlersumme 270 mittlerer fehler 4.0 %
+vorher (walk 16, pick 110): fehlersumme 402
+lauf spiel vorher nachher abw_vorher abw_nachher eigener_pick
+fester_plan_lauf1 252 252 252 0 0 66
+fester_plan_lauf2 252 252 252 0 0 66
+lauf_innen 405 399 366 -6 -39 100
+lauf_r1 411 390 375 -21 -36 94
+lauf_r2 402 399 354 -3 -48 96
+lauf_r3_nachklicken 387 399 378 12 -9 108
+lauf_r3_nachklicken_mess 387 399 378 12 -9 108
+lauf_voll 510 552 528 42 18 120
+spiel_s1 396 384 363 -12 -33 96
+spiel_s2 402 396 378 -6 -24 94
+spiel_s3 402 396 387 -6 -15 98
+lauf40w 1249 1344 1263 95 14 124
+lauf40l 1332 1383 1311 51 -21 113
+lauf40m 1318 1386 1320 68 2 116
+lauf40n 1318 1386 1320 68 2 116

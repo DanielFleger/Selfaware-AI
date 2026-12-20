@@ -1,0 +1,210 @@
+{
+ "fehler": [
+  {
+   "art": "F2 steht",
+   "takt": 29678,
+   "einheit": 474,
+   "typ": 73,
+   "ort": [
+    239,
+    88
+   ],
+   "text": "Gebaeude bei (201, 43) in 45 Feldern seit 610 Takten ohne Weg und ohne Kampf"
+  }
+ ],
+ "takt": 29678,
+ "konsole": "aufstellung_20261112_203449_raid_wirkung_pp_gegnerki2_tempo200_einheitenmax20_i2_konsole.txt",
+ "gruppe": [
+  [
+   309,
+   22
+  ],
+  [
+   310,
+   22
+  ],
+  [
+   311,
+   22
+  ],
+  [
+   312,
+   22
+  ],
+  [
+   313,
+   22
+  ],
+  [
+   331,
+   24
+  ],
+  [
+   332,
+   24
+  ],
+  [
+   333,
+   24
+  ],
+  [
+   334,
+   24
+  ],
+  [
+   335,
+   24
+  ],
+  [
+   336,
+   24
+  ],
+  [
+   337,
+   24
+  ],
+  [
+   394,
+   71
+  ],
+  [
+   413,
+   71
+  ],
+  [
+   432,
+   73
+  ],
+  [
+   368,
+   71
+  ],
+  [
+   443,
+   70
+  ],
+  [
+   474,
+   73
+  ],
+  [
+   477,
+   73
+  ],
+  [
+   18,
+   71
+  ]
+ ],
+ "hoechst": 20,
+ "zustaende": {
+  "309": {
+   "laeuft": 234,
+   "kaempft": 60,
+   "steht_mit_ziel": 6,
+   "steht_ohne_ziel": 25
+  },
+  "310": {
+   "laeuft": 309,
+   "steht_ohne_ziel": 116,
+   "kaempft": 309,
+   "steht_mit_ziel": 3
+  },
+  "311": {
+   "laeuft": 351,
+   "steht_ohne_ziel": 110,
+   "kaempft": 273,
+   "steht_mit_ziel": 3
+  },
+  "312": {
+   "laeuft": 384,
+   "steht_ohne_ziel": 89,
+   "kaempft": 263,
+   "steht_mit_ziel": 1
+  },
+  "313": {
+   "laeuft": 329,
+   "steht_ohne_ziel": 130,
+   "kaempft": 278
+  },
+  "331": {
+   "laeuft": 51,
+   "steht_ohne_ziel": 592,
+   "kaempft": 72,
+   "steht_mit_ziel": 17
+  },
+  "332": {
+   "laeuft": 42,
+   "steht_ohne_ziel": 607,
+   "kaempft": 78,
+   "steht_mit_ziel": 5
+  },
+  "333": {
+   "laeuft": 54,
+   "steht_ohne_ziel": 602,
+   "kaempft": 66,
+   "steht_mit_ziel": 10
+  },
+  "334": {
+   "laeuft": 47,
+   "steht_ohne_ziel": 599,
+   "kaempft": 76,
+   "steht_mit_ziel": 10
+  },
+  "335": {
+   "laeuft": 26,
+   "steht_ohne_ziel": 706
+  },
+  "336": {
+   "laeuft": 24,
+   "steht_ohne_ziel": 708
+  },
+  "337": {
+   "laeuft": 19,
+   "steht_ohne_ziel": 713
+  },
+  "394": {
+   "laeuft": 114,
+   "steht_ohne_ziel": 18,
+   "kaempft": 23
+  },
+  "413": {
+   "laeuft": 100,
+   "steht_ohne_ziel": 56,
+   "kaempft": 37
+  },
+  "432": {
+   "laeuft": 236,
+   "kaempft": 282,
+   "steht_ohne_ziel": 26
+  },
+  "368": {
+   "laeuft": 88,
+   "steht_ohne_ziel": 10,
+   "kaempft": 12
+  },
+  "443": {
+   "laeuft": 152,
+   "kaempft": 302,
+   "steht_mit_ziel": 1,
+   "steht_ohne_ziel": 65
+  },
+  "474": {
+   "laeuft": 248,
+   "kaempft": 164,
+   "steht_ohne_ziel": 22,
+   "steht_mit_ziel": 15
+  },
+  "477": {
+   "laeuft": 229,
+   "steht_ohne_ziel": 52,
+   "kaempft": 141,
+   "steht_mit_ziel": 11
+  },
+  "18": {
+   "laeuft": 72,
+   "steht_ohne_ziel": 1,
+   "kaempft": 16
+  }
+ }
+}

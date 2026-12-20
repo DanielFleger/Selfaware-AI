@@ -1,0 +1,7 @@
+bauern 10 zeilen 10531
+schritt gerade leer n 4737 mittel 11.88 median 16 haeufig [(16, 2220), (2, 1293), (14, 1058), (18, 51)]
+schritt gerade traegt n 2410 mittel 12.86 median 16 haeufig [(16, 1104), (2, 589), (14, 508), (26, 47)]
+schritt schraeg leer n 1622 mittel 16.07 median 16 haeufig [(16, 1601), (18, 5), (19, 4), (26, 4)]
+schritt schraeg traegt n 1253 mittel 16.02 median 16 haeufig [(16, 1247), (20, 3), (18, 2), (21, 1)]
+spruenge ueber 1 feld 0 stehen (>40 takte) n 499
+traege-wege n 136 schritte 3529 luftlinie 2835 umweg 24.5 % takte je schritt 13.38 takte je luftlinien-feld 16.66

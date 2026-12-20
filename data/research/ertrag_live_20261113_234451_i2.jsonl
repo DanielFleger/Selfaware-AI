@@ -1,0 +1,2 @@
+{"t": 1152, "dt": 464, "zug": {"eisen": 0, "stein": 0, "apfel": 0, "fleisch": 0, "holz": -6}, "verk": {"holz": 20}, "gebaut": {"holz": 5}, "besetzt": {"Holzfaeller": 5, "Apfelplantage": 5}, "gewicht": {"Holzfaeller": 0.0, "Apfelplantage": 0.0}}
+{"t": 1362, "dt": 210, "zug": {"eisen": 0, "stein": 0, "apfel": 0, "fleisch": 0, "holz": -1}, "verk": {"holz": 20}, "gebaut": {"holz": 5}, "besetzt": {"Holzfaeller": 7, "Apfelplantage": 5}, "gewicht": {"Holzfaeller": 0.0, "Apfelplantage": 0.0}}

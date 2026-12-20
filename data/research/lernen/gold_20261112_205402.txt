@@ -1,0 +1,36 @@
+GOLD-BILANZ Partie 20261112_205402, Lenker Spieler 1, Instanz 2, 409 Lagezeilen bis Tick 40078
+Balance liga_ai.json - passt zu den Baukosten aus dem Spiel
+
+1. GOLD DES LENKERS (Start 0)
+   Einnahmen 9699 in 100 Schritten, Groessen [(15, 12), (30, 9), (40, 4), (110, 4), (10, 3), (5, 3)]
+   davon ueber einen Monatswechsel (Steuer): 30 Schritte, 3349 Gold
+   Ausgaben -2285 in 53 Schritten, Groessen [(-10, 13), (-15, 8), (-45, 3), (-35, 3), (-60, 3), (-70, 3), (-25, 3), (-120, 3)]
+   Steuer-Aenderungen in der Mitschrift: 11 [('2', '3'), ('3', '4'), ('4', '3'), ('3', '2'), ('2', '3'), ('3', '4'), ('4', '5'), ('5', '4')]; Stufe 0-2 bringen laut Balance ['1.50', '0.50', '0.00'] Gold je Kopf
+   Gold-Stand: Anteil der Zeilen mit 0 Gold 0 %, hoechstens 7414
+
+2. BELIEBTHEIT DES LENKERS - Wochenspruenge in Hundertsteln (L34: Steuer + Rationen + Vielfalt): [(25, 25), (-25, 24), (-75, 23), (50, 18), (75, 12), (100, 1), (-100, 1)]
+   Steuer-Beliebtheit laut Balance je Stufe 0-11: [225, 125, 25, -25, -75, -125, -200, -275, -375, -500, -750, -1000]; Gold je Kopf und Monat: ['1.50', '0.50', '0.00', '0.25', '0.50', '0.70', '1.00', '1.30', '1.65', '2.00', '2.75', '4.00']
+   GERECHNET brutto (dieselben Leute, ohne Beliebtheitsfolgen): Stufe 4 2866, Stufe 6 5732 Gold ueber die Partie
+
+3. ERZEUGUNG DES LENKERS (ertrag_live zug, ganze Partie): {'eisen': 50, 'stein': 425, 'apfel': 1957, 'fleisch': 2124, 'holz': 2270}; verkauft: {'holz': 1520, 'fleisch': 1350, 'apfel': 1825, 'stein': 325, 'hopfen': 20, 'eisen': 50}
+   Holz je besetzter Holzfaellerhuette und 1.000 Ticks: 4.3 (Wissensregister L3: 5,3 bei 55-75 Feldern Weg)
+   LAGER beider Spieler (Lagerplatz + Kornspeicher, Summe Vorrat je Ware):
+     Tick  3961 | Sp1: apfel 8 | Sp2: brot 45, holz 4
+     Tick  8039 | Sp1: apfel 8, holz 42, stein 2 | Sp2: brot 37, holz 23
+     Tick 12014 | Sp1: holz 6 | Sp2: brot 32, holz 3, weizen 8
+     Tick 16000 | Sp1: apfel 21, eisen 2, holz 14, hopfen 3 | Sp2: 16 1, kaese 16, stein 13, weizen 12
+     Tick 20002 | Sp1: 14 1, eisen 3, fleisch 37, holz 56, stein 47 | Sp2: 16 13, brot 6, holz 18, stein 13, weizen 19
+     Tick 24021 | Sp1: 14 1, eisen 1, fleisch 34, holz 43, hopfen 2, stein 42 | Sp2: 16 5, brot 9, holz 2, hopfen 7, stein 13, weizen 22
+     Tick 27991 | Sp1: 14 2, eisen 4, fleisch 37, holz 73, stein 36 | Sp2: 16 12, brot 14, holz 2, hopfen 9, stein 19, weizen 30
+     Tick 31989 | Sp1: 14 2, eisen 2, fleisch 58, holz 52, hopfen 3, stein 42 | Sp2: 14 1, 16 18, brot 26, holz 20, hopfen 8, weizen 33
+     Tick 36017 | Sp1: 14 2, eisen 2, fleisch 51, holz 56, hopfen 1, stein 37 | Sp2: 14 3, 16 29, holz 1, hopfen 7, weizen 32
+     Tick 39942 | Sp1: 14 4, fleisch 158, holz 69, hopfen 3, stein 76 | Sp2: 14 4, 16 12, brot 15, hopfen 7, weizen 23
+
+4. NEU ANGEWORBENE KAMPFEINHEITEN (Slot + Typ neu, Startbestand nicht gezaehlt) x Anwerbegold:
+   Spieler 1: 23 Einheiten, 1225 Gold: 9 Sklave (10 Balance), 6 arab.Schwert (100 Balance), 4 Assassine (70 Balance), 3 arab.Bogen (60 Balance), 1 Pferdebogen (75 Balance)
+      Gold je 4.000 Ticks: 0-4000: 10, 4000-8000: 70, 8000-12000: 220, 12000-16000: 30, 16000-20000: 205, 20000-24000: 80, 24000-28000: 210, 28000-32000: 300, 32000-36000: 100
+   Spieler 2: 25 Einheiten, 695 Gold: 20 Schleuder (15 Balance), 3 Feuerwerfer (125 Balance), 2 Sklave (10 Balance)
+      Gold je 4.000 Ticks: 0-4000: 375, 8000-12000: 15, 12000-16000: 90, 16000-20000: 105, 20000-24000: 30, 24000-28000: 50, 28000-32000: 30
+5. NEUE GEBAEUDE je Spieler (nach der ersten Lagezeile):
+   Spieler 1: 82 Jaegerhuette, 46 Apfelplantage, 26 Huette, 23 Fallgrube, 14 Ochsenkarren, 12 Lagerplatz, 4 Eisenmine, 3 Steinbruch, 3 21, 2 Hopfenfarm, 1 Brauerei, 1 Wirtshaus
+   Spieler 2: 24 Holzfaellerhuette, 12 Lagerplatz, 10 Ochsenkarren, 9 Huette, 6 Getreidefarm, 6 Brunnen, 6 Baeckerei, 4 Marktplatz, 3 Steinbruch, 3 21, 3 Kleines Torhaus (Durchfahrt O-W), 2 Milchviehhof, 2 Kapelle, 2 Wachturm, 1 Hopfenfarm, 1 Soeldnerposten, 1 57, 1 58, 1 56, 1 Waffenlager, 1 Muehle, 1 Eisenmine, 1 Lanzenmacher, 1 Brauerei, 1 Geschuetzturm, 1 Kornspeicher

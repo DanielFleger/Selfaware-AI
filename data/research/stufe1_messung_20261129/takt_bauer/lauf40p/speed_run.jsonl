@@ -1,0 +1,6 @@
+{"step": "vorgaben", "laufart": "farmzahl_frei", "used": ["karte", "startgueter", "wertung", "dauer", "farmzahl", "verkauf", "holzkauf_abriss", "huetten", "nachklicken", "lesetakt"], "time": "21:10:27"}
+{"step": "start", "state": {"antwortet": true, "ansicht": 14, "text": "Partie laeuft (angehalten)", "gameover": 0, "pause": 1, "tick": 0}, "time": "21:10:29"}
+{"step": "kern", "answer": ["[selfaware-runtime]: KERN goods: detours already installed", "[selfaware-runtime]: KERN goods: gold hooks already installed", "[selfaware-runtime]: KERN goods: refund detour already installed", "[selfaware-runtime]: KERN bau: build hooks already installed", "[selfaware-runtime]: KERN laden: geladen samurai_kern_189.dll, Version 189 (vorher: samurai_kern_188.dll Version 188)", "[selfaware-runtime]: QUITTUNG 14368555697"], "time": "21:10:29"}
+{"step": "tempo", "answer": "[selfaware-runtime]: TEMPO: 1000 -> 1000 (Ticks je Sekunde = Tempowert).", "time": "21:10:29"}
+{"step": "plan", "entries": 46, "sent_at_start": 6, "time": "21:10:29"}
+{"step": "result", "ticks": 19200, "wall_s": 58.1, "year0": 1181, "year": 1183, "two_years": true, "food_produced": 1318, "journal_lines": 2726, "journal": {"bau": 40, "steht": 46, "abgelehnt": 0, "kauf": 18, "verkauf": 242, "zuzug": 42, "uhr_voll": 1, "fehler": 0, "halt": 0}, "time": "21:11:28"}

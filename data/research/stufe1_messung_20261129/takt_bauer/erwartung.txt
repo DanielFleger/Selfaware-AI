@@ -1,0 +1,2 @@
+{"plan": "plan20.json", "farms": 20, "huts": 2, "model_month_old": 843, "model_tick": 885, "without_huts": 519, "hut_ticks": [1, 2799], "file": "data/research/stufe1_messung_20261129/farmzahl/plan20_takt.json"}
+{"plan": "plan40.json", "farms": 40, "huts": 4, "model_month_old": 1203, "model_tick": 1362, "without_huts": 519, "hut_ticks": [1, 1, 4897, 4999], "file": "data/research/stufe1_messung_20261129/farmzahl/plan40_takt.json"}

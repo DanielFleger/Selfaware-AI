@@ -1,0 +1,15 @@
+data/research/lage_20261112_192545_i2.jsonl.gz: 392 sections - on time 343, slow 41, disrupted 8
+data/research/lage_20261112_203455_i2.jsonl.gz: 1151 sections - on time 885, slow 235, disrupted 31
+data/research/lage_20261112_204522_i2.jsonl.gz: 1558 sections - on time 1233, slow 293, disrupted 32
+data/research/lage_20261112_205402_i2.jsonl.gz: 1587 sections - on time 1302, slow 251, disrupted 34
+data/research/lage_20261112_210347_i2.jsonl.gz: 1428 sections - on time 1029, slow 312, disrupted 87
+data/research/lage_20261112_224429_i2.jsonl.gz: 970 sections - on time 818, slow 125, disrupted 27
+ALL: 7086 sections - on time 5610 (79 %), slow 1257 (18 %), disrupted 219 (3 %)
+  type 22: 2781 sections, disrupted 4 %, slow 26 %
+  type 73: 1546 sections, disrupted 2 %, slow 11 %
+  type 71: 1175 sections, disrupted 1 %, slow 6 %
+  type 70: 718 sections, disrupted 3 %, slow 27 %
+  type 75: 480 sections, disrupted 1 %, slow 13 %
+  type 24: 269 sections, disrupted 6 %, slow 14 %
+  type 74: 117 sections, disrupted 3 %, slow 8 %
+at the stop point of disrupted sections (within 1 field): {'own_fighters': 195, 'nobody_within_1': 113, 'enemy_workers': 4, 'own_workers': 2, 'enemy_fighters': 1}

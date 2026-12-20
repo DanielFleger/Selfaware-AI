@@ -1,0 +1,3 @@
+test result: ok. 241 passed; 0 failed; 4 ignored; 0 measured; 0 filtered out; finished in 4.61s
+    Finished `release` profile [optimized] target(s) in 6.49s
+0472f6e716d57ccc

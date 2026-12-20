@@ -1,0 +1,6 @@
+nachklicken aus      expected red: klickt_abgelehnten_bau_nach                   red: ['bauen::tests::klickt_abgelehnten_bau_nach', 'bauen::tests::am_start_gesendetes_wird_im_ersten_takt_geprueft'] -> OK
+reserve aus          expected red: gegenprobe_kein_verkauf_unter_reserve         red: ['bauen::tests::gegenprobe_startaepfel_nicht_ganz_verkauft', 'bauen::tests::gegenprobe_kein_verkauf_unter_reserve'] -> OK
+waechter aus         expected red: plan_datei_lesen_und_waechter                 red: ['bauen::tests::plan_datei_lesen_und_waechter'] -> OK
+markt-pruefung aus   expected red: gegenprobe_kein_kauf_ohne_gold_oder_markt     red: ['bauen::tests::gegenprobe_kein_kauf_ohne_gold_oder_markt'] -> OK
+takt ab aus          expected red: wartet_bis_takt_ab                            red: ['bauen::tests::wartet_bis_takt_ab'] -> OK
+restored: ['test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 227 filtered out; finished in 0.00s']

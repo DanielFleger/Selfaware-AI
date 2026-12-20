@@ -1,0 +1,26 @@
+# Karte 'SAI Gruen 10 Farmen' (Team-Liga): what does not depend on the plan - read 30.11.2026 21:2x (karte_40q.json, LogicLayer 0x400)
+# minus every tile under a building of plan 40o; campfire = where farmers appear (step lines lauf10q/40o/40r)
+lager 176 356
+block 177 352
+block 177 356
+block 178 355
+block 178 356
+block 178 357
+block 179 352
+block 179 356
+block 182 347
+block 182 348
+block 182 350
+block 182 351
+block 183 347
+block 183 348
+block 183 350
+block 183 351
+block 185 347
+block 185 348
+block 185 350
+block 185 351
+block 186 347
+block 186 348
+block 186 350
+block 186 351

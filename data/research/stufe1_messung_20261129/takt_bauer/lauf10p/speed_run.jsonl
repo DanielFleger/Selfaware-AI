@@ -1,0 +1,6 @@
+{"step": "vorgaben", "laufart": "farmzahl_frei", "used": ["karte", "startgueter", "wertung", "dauer", "farmzahl", "verkauf", "holzkauf_abriss", "nachklicken", "huetten", "lesetakt"], "time": "21:00:16"}
+{"step": "start", "state": {"antwortet": true, "ansicht": 14, "text": "Partie laeuft (angehalten)", "gameover": 0, "pause": 1, "tick": 0}, "time": "21:00:18"}
+{"step": "kern", "answer": ["[selfaware-runtime]: KERN laden: schon geladen (samurai_kern_188.dll, Version 188)", "[selfaware-runtime]: QUITTUNG 14368554425"], "time": "21:00:18"}
+{"step": "tempo", "answer": "[selfaware-runtime]: TEMPO: 1000 -> 1000 (Ticks je Sekunde = Tempowert).", "time": "21:00:18"}
+{"step": "plan", "entries": 12, "sent_at_start": 7, "time": "21:00:18"}
+{"step": "result", "ticks": 19200, "wall_s": 38.3, "year0": 1181, "year": 1183, "two_years": true, "food_produced": 402, "journal_lines": 11413, "journal": {"bau": 5, "steht": 12, "abgelehnt": 0, "kauf": 0, "verkauf": 77, "zuzug": 10, "uhr_voll": 1, "fehler": 0, "halt": 0}, "time": "21:00:57"}

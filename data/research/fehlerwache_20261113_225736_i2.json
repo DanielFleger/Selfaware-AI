@@ -1,0 +1,144 @@
+{
+ "fehler": [
+  {
+   "art": "F5 Kette",
+   "takt": 4100,
+   "einheit": 308,
+   "text": "E_ARCHER 22: walk (182,82) via module: NOT SEEN in the game state 188 ticks after sending (checked: walk target, attack target, core tile) - ring -, game walk target (182,86), attack target U346, core tile (0,0), position (182,102)\r"
+  },
+  {
+   "art": "F5 Kette",
+   "takt": 4100,
+   "einheit": 310,
+   "text": "E_ARCHER 22: walk (182,82) via module: NOT SEEN in the game state 188 ticks after sending (checked: walk target, attack target, core tile) - ring -, game walk target (182,90), attack target U0, core tile (0,0), position (182,110)\r"
+  },
+  {
+   "art": "F5 Kette",
+   "takt": 4100,
+   "einheit": 312,
+   "text": "E_ARCHER 22: walk (182,82) via module: NOT SEEN in the game state 188 ticks after sending (checked: walk target, attack target, core tile) - ring -, game walk target (181,89), attack target U346, core tile (0,0), position (181,122)\r"
+  }
+ ],
+ "takt": 4148,
+ "konsole": "aufstellung_20261113_225710_raid_wirkung_pp_i2_konsole.txt",
+ "gruppe": [
+  [
+   308,
+   22
+  ],
+  [
+   309,
+   22
+  ],
+  [
+   310,
+   22
+  ],
+  [
+   311,
+   22
+  ],
+  [
+   312,
+   22
+  ],
+  [
+   330,
+   24
+  ],
+  [
+   331,
+   24
+  ],
+  [
+   332,
+   24
+  ],
+  [
+   333,
+   24
+  ],
+  [
+   334,
+   24
+  ],
+  [
+   335,
+   24
+  ],
+  [
+   336,
+   24
+  ],
+  [
+   354,
+   71
+  ]
+ ],
+ "hoechst": 13,
+ "zustaende": {
+  "308": {
+   "laeuft": 92,
+   "kaempft": 8
+  },
+  "309": {
+   "laeuft": 68,
+   "steht_ohne_ziel": 25,
+   "kaempft": 7
+  },
+  "310": {
+   "laeuft": 78,
+   "steht_ohne_ziel": 20,
+   "kaempft": 2
+  },
+  "311": {
+   "laeuft": 67,
+   "steht_ohne_ziel": 28,
+   "kaempft": 5
+  },
+  "312": {
+   "laeuft": 76,
+   "steht_ohne_ziel": 19,
+   "kaempft": 5
+  },
+  "330": {
+   "laeuft": 36,
+   "steht_ohne_ziel": 5,
+   "kaempft": 44,
+   "steht_mit_ziel": 10
+  },
+  "331": {
+   "laeuft": 35,
+   "steht_ohne_ziel": 5,
+   "kaempft": 50,
+   "steht_mit_ziel": 5
+  },
+  "332": {
+   "laeuft": 40,
+   "steht_ohne_ziel": 5,
+   "kaempft": 34,
+   "steht_mit_ziel": 16
+  },
+  "333": {
+   "laeuft": 73,
+   "steht_ohne_ziel": 22
+  },
+  "334": {
+   "laeuft": 37,
+   "steht_ohne_ziel": 5,
+   "kaempft": 43,
+   "steht_mit_ziel": 10
+  },
+  "335": {
+   "laeuft": 75,
+   "steht_ohne_ziel": 20
+  },
+  "336": {
+   "laeuft": 71,
+   "steht_ohne_ziel": 24
+  },
+  "354": {
+   "laeuft": 2
+  }
+ }
+}

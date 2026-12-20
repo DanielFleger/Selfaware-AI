@@ -1,0 +1,38 @@
+{
+ "LigaBattleBrothersStrife": {
+  "walkable": 78808,
+  "water": 0,
+  "water_bit_no_water": 0,
+  "mud": 0
+ },
+ "LigaBranchingFortunes": {
+  "walkable": 74601,
+  "water": 569,
+  "water_bit_no_water": 1076,
+  "mud": 0
+ },
+ "LigaDwarvenDream": {
+  "walkable": 67082,
+  "water": 28,
+  "water_bit_no_water": 128,
+  "mud": 649
+ },
+ "LigaGreenTrench": {
+  "walkable": 73053,
+  "water": 572,
+  "water_bit_no_water": 1954,
+  "mud": 0
+ },
+ "LigaParadisePlains": {
+  "walkable": 74087,
+  "water": 433,
+  "water_bit_no_water": 2012,
+  "mud": 414
+ },
+ "M19": {
+  "walkable": 70505,
+  "water": 149,
+  "water_bit_no_water": 1042,
+  "mud": 61
+ }
+}
