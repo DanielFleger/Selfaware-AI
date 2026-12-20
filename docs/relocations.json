@@ -1538,37 +1538,43 @@
       "old": "daten/enum_ansicht.txt",
       "new": "data/research/enum_ansicht.txt",
       "sha256_before": "f17aa9a334145dc6e0387ffa4edbfbc3ad0a67e1380474a4acacf285d82ce540",
-      "content_changed": false
+      "content_changed": false,
+      "entfernt": "nach shc-lexicon umgezogen (eigenes Repo, Daniel 20.12.2026)"
     },
     {
       "old": "daten/enum_baumtypen.txt",
       "new": "data/research/enum_baumtypen.txt",
       "sha256_before": "7dc2e23ee9a921851e7d80b720184454318fc3a2094a51aad7205ac9cda150ee",
-      "content_changed": false
+      "content_changed": false,
+      "entfernt": "nach shc-lexicon umgezogen (eigenes Repo, Daniel 20.12.2026)"
     },
     {
       "old": "daten/enum_einheiten.txt",
       "new": "data/research/enum_einheiten.txt",
       "sha256_before": "01b58772513a1f78789290afef69f6cd9fe213b1b8b25b5e60b4ac87450385ab",
-      "content_changed": false
+      "content_changed": false,
+      "entfernt": "nach shc-lexicon umgezogen (eigenes Repo, Daniel 20.12.2026)"
     },
     {
       "old": "daten/enum_einheitenbefehle.txt",
       "new": "data/research/enum_einheitenbefehle.txt",
       "sha256_before": "bc69e05a8fccd4bff31ec5fda6e009df9138d4c1acb513507af64e2fc1b5baf4",
-      "content_changed": false
+      "content_changed": false,
+      "entfernt": "nach shc-lexicon umgezogen (eigenes Repo, Daniel 20.12.2026)"
     },
     {
       "old": "daten/enum_einheitenzustaende.txt",
       "new": "data/research/enum_einheitenzustaende.txt",
       "sha256_before": "f5529740ac32850fbc84c76a7e88a71961bd7aa43c171262fdf1be9937aedde7",
-      "content_changed": false
+      "content_changed": false,
+      "entfernt": "nach shc-lexicon umgezogen (eigenes Repo, Daniel 20.12.2026)"
     },
     {
       "old": "daten/enum_mapper.txt",
       "new": "data/research/enum_mapper.txt",
       "sha256_before": "61801e3f7ba23413bf10fa26789bdb0a07cc1f18a3115800d375c07d2ccf6a4c",
-      "content_changed": false
+      "content_changed": false,
+      "entfernt": "nach shc-lexicon umgezogen (eigenes Repo, Daniel 20.12.2026)"
     },
     {
       "old": "daten/enums_einheit_gebaeude.txt",
