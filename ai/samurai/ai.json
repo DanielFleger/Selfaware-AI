@@ -17,5 +17,8 @@
   "F10",
   "F11"
  ],
- "fairness_open": []
+ "fairness_open": [],
+ "tactics": "all",
+ "strategies": "all",
+ "tactics_note": "All tactics and strategies of ai/catalog are switched on as proposals. Daniel approved the form and saw only the 8 economy tactics and 3 strategies of the sample sheet (seen_by_daniel); the rest is proposed, not accepted. Tactics for computer opponents only follow fairness F8."
 }

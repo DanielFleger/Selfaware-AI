@@ -1,0 +1,219 @@
+{
+ "_about": "Strategy catalog of the new SamurAI (Daniel 20.12.2026, form approved on the sheet SAI_2026-12-20_taktiken-wirtschaft-probe). A strategy is a plan for a game or a long phase: 'goal', 'fits' = when it fits (map, start, opponent, time without disturbance), 'phases' = tactics from tactics.json in order, 'switch' = when to change phase or strategy, 'measure' = how the AI sees that it works. status and source as in tactics.json; Daniel's words are tracks, the numbers are reckoned here ('das solltest du nachrechnen nicht ich nur behaupten ich kann nur spuren legen'). Base game. Each AI picks strategies in ai/<name>/ai.json. Daniel 20.12.2026 on the sheet: 'Mir ist es besonders wichtig ich habe erfahrungen aber war nie so tief drinnen dass ich alles hier bestätigen kann' and 'ich kann nur spuren legen'. So status 'track' = a track from Daniel's words, not a confirmation; 'daniel' is used only where he confirmed the rule itself. 'seen_by_daniel' marks the 8 tactics and 3 strategies of the sample sheet he approved in form; all others are proposals he has not seen yet.",
+ "strategies": [
+  {
+   "id": "eco.growth_first",
+   "area": "economy",
+   "name": "Growth first, then switch",
+   "goal": "Later much instead of early little.",
+   "fits": "Any map where the opponent gives time; not against an early rush.",
+   "phases": [
+    {
+     "name": "grow",
+     "tactics": [
+      "eco.free_woodcutter",
+      "eco.seasoning",
+      "eco.short_paths",
+      "eco.foreign_apples"
+     ]
+    },
+    {
+     "name": "harvest",
+     "tactics": [
+      "eco.tax_low_first",
+      "eco.rations_for_tax",
+      "eco.fear_for_work"
+     ]
+    },
+    {
+     "name": "invest",
+     "tactics": [
+      "mis.tipping_point"
+     ]
+    }
+   ],
+   "switch": "From grow to harvest when the population stops growing; from harvest to invest when the gold per tick covers the next goal in time.",
+   "measure": "Gold per tick and population per week against the plan.",
+   "status": "track",
+   "source": "daniel 06.10.2026; 20.12.2026 'ja genau'",
+   "seen_by_daniel": true
+  },
+  {
+   "id": "eco.bread_gold",
+   "area": "economy",
+   "name": "Bread gold",
+   "goal": "Most gold by a fixed time.",
+   "fits": "Depends on the map and on the time without disturbance (Daniel 20.12.2026); needs space for wheat farms near the granary.",
+   "phases": [
+    {
+     "name": "start",
+     "tactics": [
+      "eco.free_woodcutter"
+     ],
+     "note": "buy wood for more woodcutters"
+    },
+    {
+     "name": "bread chain",
+     "tactics": [
+      "eco.short_paths",
+      "eco.fear_for_work"
+     ],
+     "note": "wheat farm - mill - bakery close to the granary; process and sell the start iron"
+    },
+    {
+     "name": "end",
+     "tactics": [
+      "eco.full_houses_before_squeeze"
+     ],
+     "then": "eco.squeeze_end"
+    }
+   ],
+   "switch": "To the squeeze when the chains are full and the end time is near enough (see eco.squeeze_end).",
+   "measure": "Gold per month against the world record pace is no measure for us - only against our own runs.",
+   "status": "idea",
+   "source": "daniel 30.11.2026 (world record run; 'je nachdem welche map ist natürlich eine andere strategie sinnvoll'); 20.12.2026",
+   "seen_by_daniel": true
+  },
+  {
+   "id": "eco.squeeze_end",
+   "area": "economy",
+   "name": "Squeeze at the end",
+   "goal": "Gold up to a fixed time, the population may shrink.",
+   "fits": "Base game (Daniel 20.12.2026: 'vor allem im base game'); a fixed end; no attack expected that needs strong troops.",
+   "phases": [
+    {
+     "name": "prepare",
+     "tactics": [
+      "eco.full_houses_before_squeeze"
+     ]
+    },
+    {
+     "name": "squeeze",
+     "note": "highest tax ('Grausamste Steuern', -6 per week) and no rations (-2 per week, the kinds-of-food bonus goes too)"
+    }
+   ],
+   "switch": "The reckoning gives no start week: squeezing from week 1 still beats 'Niedrige Steuern' over 24 weeks. Open: what the shrinking workforce costs in production (not reckoned).",
+   "measure": "Gold and people per week against the reckoning.",
+   "reckoning": "Skirmish, 100 people, housing full, other parts 0: popularity falls 8 per week; the first peasant leaves in week 13 (from popularity 75: week 10; with +4 per week from ale and religion: week 22); after 24 weeks 88-98 people are left. Tax gold 200 per month (2 x population) against 60 at 'Niedrige Steuern' - over 24 weeks about 1150-1200 against 360, plus about 16 food per month that is not eaten. Not tested in the game. Script: ai/reckonings/squeeze_sim.py (rules: popularity_rules.json taxes, parts, arrivals; processSingleTimeTick @ 0045ca20 lines 151-239). Who leaves: first a peasant at the campfire, then workers in a fixed order - healer, priest, innkeeper, brewer, tanner, armourer, blacksmith, poleturner, fletcher, hop farmer ... food workers last (despawnPeasantOrWorker @ 004591f0 lines 41-113); so the ale and church bonus goes first. Taxes are paid at popularity 0 too (updateTaxing @ 0045bf50, calculateTaxIncomeForPlayer @ 00459080).",
+   "status": "computed",
+   "source": "daniel 30.11.2026 ('einschläfern'), 20.12.2026; reckoned by SAI 20.12.2026",
+   "seen_by_daniel": true
+  },
+  {
+   "id": "mil.raid_race",
+   "area": "military",
+   "name": "Raid race, then the lord",
+   "goal": "The enemy's economy grows slower than ours; then kill his lord as early as possible.",
+   "fits": "Opponents with an open economy; computer opponents and humans alike (against humans only from what is seen). Its tactics for computer opponents (freeze) switch off against humans (fairness F8).",
+   "phases": [
+    {
+     "name": "raid",
+     "tactics": [
+      "mil.raid_wide",
+      "mil.burn_granary",
+      "mil.freeze_computer"
+     ]
+    },
+    {
+     "name": "hold",
+     "tactics": [
+      "mil.lord_first",
+      "mil.ambush_ai_raid"
+     ]
+    },
+    {
+     "name": "kill",
+     "tactics": [
+      "mil.assassin_blind_path",
+      "mil.breach",
+      "mil.stack_vs_arrows_spread_vs_fire"
+     ]
+    }
+   ],
+   "switch": "From raid to kill when the enemy cannot replace what he loses; to hold whenever our lord is threatened.",
+   "measure": "Enemy gold taken in, time of the lord kill.",
+   "status": "track",
+   "source": "daniel 16.11.2026, 17.11.2026, 23.11.2026 (as a track; his measure then was enemy gold under 500 at the earliest lord kill)",
+   "seen_by_daniel": false
+  },
+  {
+   "id": "mil.turtle_then_strike",
+   "area": "military",
+   "name": "Hold, grow, then strike",
+   "goal": "Survive an aggressive opponent while the economy grows, then win by siege.",
+   "fits": "Against early raids and rushes; maps with a defensible keep.",
+   "phases": [
+    {
+     "name": "hold",
+     "tactics": [
+      "mil.lord_first",
+      "mis.overfill_towers",
+      "mil.ambush_ai_raid",
+      "mis.read_waves"
+     ]
+    },
+    {
+     "name": "grow",
+     "then": "eco.growth_first"
+    },
+    {
+     "name": "strike",
+     "tactics": [
+      "mil.good_things_for_battle",
+      "mil.breach",
+      "mis.many_squads"
+     ]
+    }
+   ],
+   "switch": "To strike when the army from the economy (mis.tipping_point) beats the expected defence in the combat forecast.",
+   "measure": "Own losses per wave; time to the strike.",
+   "status": "idea",
+   "source": "own_idea",
+   "seen_by_daniel": false
+  },
+  {
+   "id": "mil.rush",
+   "area": "military",
+   "name": "Rush",
+   "goal": "Kill the lord before his defence stands.",
+   "fits": "Some opponents can be rushed faster than others (Daniel); short distance, weak start defence.",
+   "phases": [
+    {
+     "name": "rush",
+     "tactics": [
+      "mis.many_squads",
+      "mil.assassin_blind_path",
+      "mil.stack_vs_arrows_spread_vs_fire"
+     ]
+    }
+   ],
+   "switch": "Give up the rush and switch to raid race when the combat forecast says the lord cannot be reached in time.",
+   "measure": "Ticks to the lord kill.",
+   "status": "idea",
+   "source": "daniel 23.11.2026: 'Aber natürlich müssen/können manche schneller gerusht werden als andere'; 25.10.2026: 'wenn gesehen wird dass man schon garaitnert gewonnen hat kann auch ruhig früher auf ein rush gegangen werden'",
+   "seen_by_daniel": false
+  },
+  {
+   "id": "odd.use_computer_rules",
+   "area": "oddities_chance",
+   "name": "Play the computer opponent's rules",
+   "goal": "Win against SHC AI opponents with less effort.",
+   "fits": "Only against SHC AI opponents (fairness F8); never against humans.",
+   "phases": [
+    {
+     "name": "always",
+     "tactics": [
+      "mil.freeze_computer",
+      "mil.ambush_ai_raid",
+      "mis.read_waves"
+     ]
+    }
+   ],
+   "switch": "-",
+   "measure": "Computer opponent's buildings per month and wave losses.",
+   "status": "idea",
+   "source": "lexicon; fairness F8",
+   "seen_by_daniel": false
+  }
+ ]
+}

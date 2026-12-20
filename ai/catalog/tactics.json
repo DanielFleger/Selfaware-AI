@@ -1,0 +1,609 @@
+{
+ "_about": "Tactic catalog of the new SamurAI (Daniel 20.12.2026: 'Wirtschaft Taktiken, Wirtschaft Stragien (gleiches würt militär und Sonderbarkeiten/Zufall)'; the form was approved on the sheet SAI_2026-12-20_taktiken-wirtschaft-probe, all points 'PASST VON MIR'). A tactic is a short, repeatable move built from abilities (abilities.json): 'when' = trigger and conditions, 'do' = the moves, 'effect' = what it brings with numbers from the lexicon, 'cost' = what it costs, 'weigh' = pros and cons to weigh (Daniel: 'negativ angstfaktor kommt eben mit positivem und negativem das müsste abgewägt werden'), 'counter' = how an opponent answers it. status: idea / computed (from the lexicon) / tested (measured in the game) / track (from Daniel's words) / daniel (confirmed by Daniel). 'source' says where a tactic comes from: lexicon (a game rule), daniel (his words with date - a track, not a proof: 'ich kann nur spuren legen'), own_idea (proposed by SAI, Daniel: 'Auf neue kreative lösungen wäre es schön dass die ki dann selbst kommt'). Numbers are base game (Daniel 20.12.2026 'Ja, Grundspiel'); popularity in game units per week (internal / 100), the screen shows 4 times that per month. Lexicon: shc-lexicon b901868. Each AI picks tactics in ai/<name>/ai.json. Daniel 20.12.2026 on the sheet: 'Mir ist es besonders wichtig ich habe erfahrungen aber war nie so tief drinnen dass ich alles hier bestätigen kann' and 'ich kann nur spuren legen'. So status 'track' = a track from Daniel's words, not a confirmation; 'daniel' is used only where he confirmed the rule itself. 'seen_by_daniel' marks the 8 tactics and 3 strategies of the sample sheet he approved in form; all others are proposals he has not seen yet.",
+ "tactics": [
+  {
+   "id": "eco.tax_low_first",
+   "area": "economy",
+   "name": "Low taxes first",
+   "when": "Popularity has room above 50 and the housing is full.",
+   "do": "Go from 'Keine Steuern' to 'Niedrige Steuern' (tax level 4) before any higher level.",
+   "effect": "Per month (level - 1) x population x 0.2 gold: 60 gold per 100 people at level 4; each further level only 20 more.",
+   "cost": "-0.75 popularity per week from 'Keine Steuern' (+0.25) to 'Niedrige Steuern' (-0.5); each further level -0.5 to -1.",
+   "weigh": "The first step is the cheapest gold per popularity; in skirmish the advantage setting multiplies a human's tax gold (x1.5 / x1.2).",
+   "counter": "-",
+   "uses": [
+    "eco.gold_for_popularity",
+    "eco.popularity_forecast"
+   ],
+   "lexicon": [
+    "popularity_rules.json taxes, parts.tax"
+   ],
+   "status": "computed",
+   "source": "lexicon",
+   "seen_by_daniel": true
+  },
+  {
+   "id": "eco.rations_for_tax",
+   "area": "economy",
+   "name": "Trade food for popularity",
+   "when": "Food is cheaper than the tax the popularity would carry.",
+   "do": "'Extra-Rationen' instead of 'Volle Rationen' and raise the tax by the same popularity.",
+   "effect": "+1 popularity per week; food per month rises from about 16 to 24 per 100 people (3 per person and tick, one unit per 15000, month 800 ticks).",
+   "cost": "About 8 more food per month per 100 people.",
+   "weigh": "Worth it while 8 food cost less at the market than the extra tax; market prices are not yet reckoned in.",
+   "counter": "-",
+   "uses": [
+    "eco.food_demand",
+    "eco.gold_for_popularity",
+    "eco.trade"
+   ],
+   "lexicon": [
+    "popularity_rules.json food, parts.food"
+   ],
+   "status": "computed",
+   "source": "lexicon",
+   "seen_by_daniel": true
+  },
+  {
+   "id": "eco.fear_for_work",
+   "area": "economy",
+   "name": "Turn the fear factor towards work",
+   "when": "Build-up phase without own fights, popularity has room; weigh it against the other parts (Daniel).",
+   "do": "Build bad things up to level -5: 5 x (population / 16 rounded down + 1) of them, 35 at 100 people.",
+   "effect": "More goods per trip: in skirmish and multiplayer most workers go from 150 % to 200 % (+1/3); wheat farm, mill and the baker's bread from 100 % to 150 %.",
+   "cost": "-1.25 popularity per week; own melee and arrows/sling stones/bolts x0.75; the bad things themselves.",
+   "weigh": "Daniel: 'negativ angstfaktor kommt eben mit positivem und negativem das müsste abgewägt werden' - gain = extra goods per week x price; loss = popularity to buy back (rations, ale) plus weaker troops while it lasts.",
+   "counter": "An opponent who sees many bad things knows our troops are weaker now.",
+   "uses": [
+    "eco.fear_factor_dial",
+    "eco.popularity_forecast",
+    "eco.chain_yield"
+   ],
+   "lexicon": [
+    "fear_factor.json",
+    "ComputeGoodsProduced @ 00530d70 lines 22-25 (+50 in skirmish)"
+   ],
+   "status": "computed",
+   "source": "lexicon; daniel 30.11.2026 (gold map: 'negativen Angstfaktor bauen')",
+   "seen_by_daniel": true
+  },
+  {
+   "id": "eco.seasoning",
+   "area": "economy",
+   "name": "Seasoning",
+   "when": "Apple economy with at least two orchard groups.",
+   "do": "Place group B when the trees of group A turn ripe (stage 3).",
+   "effect": "Ripe trees 96 % of the time instead of 48 %; how many more apples arrive is not measured in the lexicon.",
+   "cost": "-",
+   "weigh": "-",
+   "counter": "-",
+   "uses": [
+    "ecs.seasoning"
+   ],
+   "lexicon": [
+    "tactics_rules.json seasoning"
+   ],
+   "status": "computed",
+   "source": "lexicon; daniel 04.10.2026 (tested in earlier sessions, per his note 20.12.2026)",
+   "seen_by_daniel": true
+  },
+  {
+   "id": "eco.foreign_apples",
+   "area": "economy",
+   "name": "Harvest foreign apples",
+   "when": "Enemy or ally orchards lie near our apple farmer's paths.",
+   "do": "Place an own orchard so its farmer walks near the foreign trees.",
+   "effect": "An apple farmer takes the nearest ripe tree of ANY owner closer than 30 tiles to where he stands.",
+   "cost": "-",
+   "weigh": "Not tested; the gain depends on how often his walks pass foreign trees.",
+   "counter": "No safe counter by distance, because the farmer walks around.",
+   "uses": [
+    "eco.chain_yield",
+    "spc.paths"
+   ],
+   "lexicon": [
+    "tactics_rules.json seasoning[1]",
+    "selectClosestTree @ 004f3610"
+   ],
+   "status": "computed",
+   "source": "lexicon",
+   "seen_by_daniel": true
+  },
+  {
+   "id": "eco.short_paths",
+   "area": "economy",
+   "name": "Short paths",
+   "when": "Always - but the map and safety decide where the stores may stand (Daniel).",
+   "do": "Stockpile and granary close to the farms, trees close to woodcutters; move the stockpile where the map allows.",
+   "effect": "Fewer ticks per trip; the worker model (worker_model.rs) reckons how much a tile less brings.",
+   "cost": "A store far from the keep is easier to raid.",
+   "weigh": "Daniel: 'wr kann das vorratslager versetzten das ist aber map abhängig und auch sicherheitsabhängig'.",
+   "counter": "Raids on outlying stores.",
+   "uses": [
+    "ecs.layout_throughput",
+    "eco.chain_yield"
+   ],
+   "lexicon": [
+    "worker_states/worker_model.rs",
+    "part 2"
+   ],
+   "status": "idea",
+   "source": "daniel 30.11.2026 (world record run); 20.12.2026",
+   "seen_by_daniel": true
+  },
+  {
+   "id": "eco.free_woodcutter",
+   "area": "economy",
+   "name": "Free woodcutter's hut",
+   "when": "No woodcutter's hut yet and less than 3 wood; not in the 'Sturmfrei' mode (Siege That).",
+   "do": "Spend the wood first, then place the first woodcutter's hut.",
+   "effect": "The hut costs nothing - once 3 wood.",
+   "cost": "Demolishing it gives nothing back.",
+   "weigh": "Small, only at the start.",
+   "counter": "-",
+   "uses": [
+    "eco.placement_check"
+   ],
+   "lexicon": [
+    "observations_rules.json free_woodcutter"
+   ],
+   "status": "computed",
+   "source": "lexicon; daniel 20.12.2026 (observation)",
+   "seen_by_daniel": true
+  },
+  {
+   "id": "eco.popularity_reset",
+   "area": "economy",
+   "name": "Popularity restart",
+   "when": "Emergency: popularity under 50 and fewer than 4 people (the army does not count).",
+   "do": "Let the population drop under 4 (recruiting lowers it).",
+   "effect": "Once a week the game sets the popularity to 75.",
+   "cost": "Almost no people left.",
+   "weigh": "Only when the economy has collapsed anyway.",
+   "counter": "-",
+   "uses": [
+    "eco.popularity_forecast",
+    "mil.recruit"
+   ],
+   "lexicon": [
+    "popularity_rules.json reset",
+    "observations_rules.json"
+   ],
+   "status": "computed",
+   "source": "lexicon; daniel 20.12.2026 (observation)",
+   "seen_by_daniel": true
+  },
+  {
+   "id": "eco.full_houses_before_squeeze",
+   "area": "economy",
+   "name": "Full houses before the squeeze",
+   "when": "Before 'squeeze at the end'.",
+   "do": "Keep the housing full when the popularity starts to fall.",
+   "effect": "With full housing the peasant clock sits at 4000 instead of 2000. Under the squeeze the step grows every week (-1 ... -8), so the first peasant leaves only about 1.4 times later (1124-1799 instead of 799-1199 ticks); over 24 weeks that is about 1 person and under 10 gold more.",
+   "cost": "Nothing extra - but with free places new people would come while the popularity is still 50 or more.",
+   "weigh": "Small; worth it only when the houses are full anyway.",
+   "counter": "-",
+   "uses": [
+    "ecs.growth",
+    "eco.popularity_forecast"
+   ],
+   "lexicon": [
+    "popularity_rules.json arrivals.full_clock",
+    "processSingleTimeTick @ 0045ca20 lines 174-203"
+   ],
+   "status": "computed",
+   "source": "own_idea",
+   "seen_by_daniel": false
+  },
+  {
+   "id": "mil.burn_granary",
+   "area": "military",
+   "name": "Burn the granary early",
+   "when": "The enemy granary is reachable early, ideally near its campground.",
+   "do": "Light the granary with slaves (every second blow on a flammable building lights it) or a fire ballista (lights a building that falls under 50 health) - not with fire arrows (they light only pitch ditches) and not with fire throwers if the campground shall burn too (their fire has strength 1 and does not light campground and parade grounds).",
+   "effect": "Our fire on an enemy building lights every flammable building it reaches; it spreads in four directions, one stage weaker per step. A burning building loses 1 health per 20 ticks (the granary has 300, so about 6000 ticks) and one throw of a fire watch puts it out. Fire does 100 damage per tick to units on a burning tile (not on wall, gatehouse, keep, hop and dairy fields, ford, marsh; the fire thrower's fire half).",
+   "cost": "Fire units on the way there.",
+   "weigh": "Daniel 17.11.2026: 'früh kornspeicher weg lässt den gegner nackig, noch besser ist übrigens den kornspeicher anzuzünden, weil dann brennt in dem fall nicht nur der kornspeiher sonder nauf die feuerstelle'. Runs 34 and 35b (17.11.2026) saw granary and campfire burn in the same round; how they were lit was not recorded. The campfire building itself never burns.",
+   "counter": "Wells and fire watch near the granary; a second granary.",
+   "uses": [
+    "mil.fire_weapon",
+    "eco.popularity_forecast"
+   ],
+   "lexicon": [
+    "fire_rules.json",
+    "spread_rules.json fire",
+    "processEntityHitBuildingOrUnit @ 00407190 lines 295-391",
+    "UpdateSlave @ 00571c00 line 583",
+    "lightUpBuilding @ 0041c810 lines 51-60",
+    "updateBuildings @ 00422e20 lines 120-140"
+   ],
+   "status": "track",
+   "source": "daniel 17.11.2026; lexicon",
+   "seen_by_daniel": false
+  },
+  {
+   "id": "mil.raid_wide",
+   "area": "military",
+   "name": "Raid wide, not bundled",
+   "when": "Several weakly guarded enemy economy buildings.",
+   "do": "Per target the smallest group that survives it; many targets at once; bundle only where a target is guarded.",
+   "effect": "The enemy's flow is what counts (food not arriving, loads, production until replaced); early goods count more.",
+   "cost": "Own losses - allowed, the plan with the fewest losses among those where the target falls (Daniel 24.11.2026).",
+   "weigh": "Daniel 18.11.2026: 'wenn die ki merkt der kornspeicher ist zu sehr bewacht dann nimmt sie halt alles drumherum mit, 10 apfelfarmen sind schon wesentlich mehr wert als oein kornspeicher'.",
+   "counter": "Towers and dogs over the farms.",
+   "uses": [
+    "mis.multitask",
+    "mil.combat_forecast",
+    "mil.travel_time"
+   ],
+   "lexicon": [
+    "melee_rules.json",
+    "units.json"
+   ],
+   "status": "track",
+   "source": "daniel 18.11.2026, 23.11.2026, 24.11.2026",
+   "seen_by_daniel": false
+  },
+  {
+   "id": "mil.freeze_computer",
+   "area": "military",
+   "name": "Freeze a computer opponent's building",
+   "when": "Only against the SHC AI (fairness F8).",
+   "do": "Destroy - not damage - one of its buildings by a direct unit blow.",
+   "effect": "No new buildings for about ResourceRebuildDelay - 2 days (8-80 per lord, so about 6-78 days); recruiting, trading, taxes and attacks go on.",
+   "cost": "The raid group.",
+   "weigh": "Strongest against lords with a long ResourceRebuildDelay.",
+   "counter": "-",
+   "uses": [
+    "mil.freeze_ai",
+    "opp.computer_ai"
+   ],
+   "lexicon": [
+    "ai_rules.json",
+    "ai_lords.json"
+   ],
+   "status": "computed",
+   "source": "lexicon",
+   "seen_by_daniel": false
+  },
+  {
+   "id": "mil.stack_vs_arrows_spread_vs_fire",
+   "area": "military",
+   "name": "Stack for melee, spread against fire",
+   "when": "Moving a group under fire.",
+   "do": "Stack attackers tightly for melee on one target; near pitch, fire arrows on pitch or fire throwers spread out.",
+   "effect": "By the lexicon a missile hurts at most one unit, so stacking neither helps nor hurts against arrows; fire hurts every unit on a burning tile (not on wall, gatehouse, keep, hop and dairy fields, ford, marsh; fire thrower half).",
+   "cost": "-",
+   "weigh": "The gain of stacking comes from melee (Daniel 05.10.2026: stacked assassins add their damage while the lord hits one) - not measured.",
+   "counter": "Pitch and fire throwers.",
+   "uses": [
+    "mil.stack_spread"
+   ],
+   "lexicon": [
+    "tactics_rules.json stacking",
+    "spread_rules.json"
+   ],
+   "status": "idea",
+   "source": "lexicon; daniel 05.10.2026",
+   "seen_by_daniel": false
+  },
+  {
+   "id": "mil.assassin_blind_path",
+   "area": "military",
+   "name": "Assassins on blind paths",
+   "when": "Assassin attack on a lord or a key building.",
+   "do": "Choose the path that stays more than 20 tiles from every enemy soldier; peasants and workers do not count.",
+   "effect": "The enemy sees an assassin only within 20 tiles of one of his soldiers (half transparent from 15) or while it fights.",
+   "cost": "Longer paths.",
+   "weigh": "Our own view of enemy assassins is only the screen (fairness F9).",
+   "counter": "Soldiers spread as watchers.",
+   "uses": [
+    "mil.assassins",
+    "see.hidden_from_enemy",
+    "spc.paths"
+   ],
+   "lexicon": [
+    "sight_terrain_rules.json assassin"
+   ],
+   "status": "computed",
+   "source": "lexicon",
+   "seen_by_daniel": false
+  },
+  {
+   "id": "mil.no_archers_upwards",
+   "area": "military",
+   "name": "Do not shoot upwards",
+   "when": "Enemy archers on towers or walls.",
+   "do": "Take high targets with melee, siege or tunnels; keep own archers on height.",
+   "effect": "Shots more than 30 upwards do a third of the damage; line of sight is height-checked over every tile.",
+   "cost": "-",
+   "weigh": "-",
+   "counter": "-",
+   "uses": [
+    "mil.position",
+    "mil.combat_forecast"
+   ],
+   "lexicon": [
+    "sight_terrain_rules.json line_of_sight",
+    "spread_rules.json"
+   ],
+   "status": "computed",
+   "source": "lexicon",
+   "seen_by_daniel": false
+  },
+  {
+   "id": "mil.good_things_for_battle",
+   "area": "military",
+   "name": "Good things before the battle",
+   "when": "A big fight is coming and the economy can pause.",
+   "do": "Raise the fear factor towards +5 with good things.",
+   "effect": "Melee and arrows/sling stones/bolts x1.25 at +5 (not siege engines, not damage to buildings); +1.25 popularity per week.",
+   "cost": "Productivity table value 50 at +5: workers take breaks; goods per trip stay at least 100 % (skirmish keeps its +50), so how many goods are lost is not measured. 35 good things at 100 people.",
+   "weigh": "The opposite of 'fear for work' - the AI weighs which phase counts now.",
+   "counter": "-",
+   "uses": [
+    "eco.fear_factor_dial",
+    "mil.combat_forecast"
+   ],
+   "lexicon": [
+    "fear_factor.json"
+   ],
+   "status": "computed",
+   "source": "lexicon",
+   "seen_by_daniel": false
+  },
+  {
+   "id": "mil.lord_first",
+   "area": "military",
+   "name": "The lord first",
+   "when": "Our lord is threatened.",
+   "do": "Every available unit defends him, losses do not matter.",
+   "effect": "A dead lord takes his castle, people and units with him; his teammate stays.",
+   "cost": "Everything else.",
+   "weigh": "Daniel 24.11.2026: 'selbst wenn ich maximale verlsute haben ist dei nummer 1 prio immer noc hder lord, wenn dieser bedroht wird dann ist es egal ob alle einheiten sterben hauptsache der lrod überlebt'.",
+   "counter": "-",
+   "uses": [
+    "mil.lords",
+    "mil.defend"
+   ],
+   "lexicon": [
+    "part 8"
+   ],
+   "status": "track",
+   "source": "daniel 24.11.2026",
+   "seen_by_daniel": false
+  },
+  {
+   "id": "mil.ambush_ai_raid",
+   "area": "military",
+   "name": "Wait at the entrance a computer raid walks to",
+   "when": "Only against the SHC AI (fairness F8).",
+   "do": "Defend where the raid ends: an AI tribe of type 0xb6/0xb9 without a target unit walks to the entrance of a building it picks.",
+   "effect": "The fight happens at our building's entrance; other tribes get an attack-building order instead.",
+   "cost": "-",
+   "weigh": "The building is picked evenly at random (selectARandomBuildingOwnedByPlayer @ 0045aeb0) - there are no 'likely' ones.",
+   "counter": "-",
+   "uses": [
+    "mil.read_opponent_raids",
+    "opp.computer_ai"
+   ],
+   "lexicon": [
+    "entrances.json",
+    "decideOnTribeAttackLocation @ 004d1a00 lines 79-114"
+   ],
+   "status": "idea",
+   "source": "lexicon",
+   "seen_by_daniel": false
+  },
+  {
+   "id": "mil.breach",
+   "area": "military",
+   "name": "Breach by ram or tunnel",
+   "when": "Walls or small towers between us and the target.",
+   "do": "Ram the gate or wall; tunnel under walls and small towers.",
+   "effect": "A ram does 50 per swing (at picture 10 of 21); tunnels reach only walls and small towers; a wall's height is its health.",
+   "cost": "Engineers, time.",
+   "weigh": "-",
+   "counter": "Pitch, archers on the gate.",
+   "uses": [
+    "mil.siege",
+    "mis.siege_engines"
+   ],
+   "lexicon": [
+    "siege_rules.json",
+    "tunnel_rules.json"
+   ],
+   "status": "computed",
+   "source": "lexicon",
+   "seen_by_daniel": false
+  },
+  {
+   "id": "mis.tipping_point",
+   "area": "military_scaling",
+   "name": "Switch from economy to army at the tipping point",
+   "when": "Gold per tick of the economy against the need of the next goal.",
+   "do": "Invest in economy until it pays for the army in time; then in troops; later possibly economy again.",
+   "effect": "Later more instead of early little.",
+   "cost": "-",
+   "weigh": "Daniel 06.10.2026: 'du musst klar unterscheidne zwischen kurzem und langem ziel'; 20.12.2026 on the growth strategy's question about short and long goal: 'ja genau'.",
+   "counter": "An early rush by the opponent.",
+   "uses": [
+    "mis.army_from_economy",
+    "ecs.payback"
+   ],
+   "lexicon": [
+    "part 2",
+    "part 4"
+   ],
+   "status": "track",
+   "source": "daniel 06.10.2026, 20.12.2026",
+   "seen_by_daniel": false
+  },
+  {
+   "id": "mis.many_squads",
+   "area": "military_scaling",
+   "name": "Many squads at once",
+   "when": "Always when the army grows.",
+   "do": "Split into mixed squads (for example assassins with slaves) on many targets.",
+   "effect": "The opponent cannot defend everywhere.",
+   "cost": "Attention - the AI's core work.",
+   "weigh": "Daniel 20.12.2026: 'multitasking wird der dreh und angelpunkt der ki'.",
+   "counter": "-",
+   "uses": [
+    "mis.multitask"
+   ],
+   "lexicon": [],
+   "status": "track",
+   "source": "daniel 20.12.2026",
+   "seen_by_daniel": false
+  },
+  {
+   "id": "mis.overfill_towers",
+   "area": "military_scaling",
+   "name": "Overfill the watchtower by order",
+   "when": "Defence on towers.",
+   "do": "Send more than 5 men to a watchtower by order (the mouse allows 5); other towers (16, 25, 36 places) only after Daniel's case-by-case answer (F11).",
+   "effect": "More shooters on the same tower.",
+   "cost": "-",
+   "weigh": "Allowed for the watchtower (fairness F4); every other such limit is asked case by case (F11) and counts as not allowed until then.",
+   "counter": "-",
+   "uses": [
+    "mis.man_towers"
+   ],
+   "lexicon": [
+    "part 2"
+   ],
+   "status": "computed",
+   "source": "lexicon; fairness F4, F11",
+   "seen_by_daniel": false
+  },
+  {
+   "id": "mis.read_waves",
+   "area": "military_scaling",
+   "name": "Prepare for the next computer wave",
+   "when": "Only against the SHC AI (fairness F8).",
+   "do": "Reckon its next attack from AttForceBase plus bonus and be ready before it.",
+   "effect": "The defence stands when the wave comes.",
+   "cost": "-",
+   "weigh": "The random part (AttForceRandom) cannot be foreseen without reading the random pointer; F10 allows that only for shots.",
+   "counter": "-",
+   "uses": [
+    "mis.waves",
+    "opp.computer_ai"
+   ],
+   "lexicon": [
+    "part 6"
+   ],
+   "status": "idea",
+   "source": "lexicon",
+   "seen_by_daniel": false
+  },
+  {
+   "id": "odd.shots_as_range",
+   "area": "oddities_chance",
+   "name": "Plan shots as a range - or foresee them",
+   "when": "Siege engines and archers aim at a target.",
+   "do": "Plan the spread per weapon as a range; where fairness F10 allows, read the random pointer and foresee the next impact.",
+   "effect": "Fewer wasted shots.",
+   "cost": "-",
+   "weigh": "F10 (Daniel 20.12.2026 'Ja, erlaubt') is more than a human can do - an AI with different fairness rules plans only the range.",
+   "counter": "-",
+   "uses": [
+    "odd.chance"
+   ],
+   "lexicon": [
+    "spread_rules.json"
+   ],
+   "status": "idea",
+   "source": "lexicon; fairness F10",
+   "seen_by_daniel": false
+  },
+  {
+   "id": "odd.no_full_store",
+   "area": "oddities_chance",
+   "name": "Never let a store run full",
+   "when": "Any store near its limit.",
+   "do": "Extend the store in time (a further one must touch an existing one) or sell.",
+   "effect": "The lexicon has one case: a miller's flour is lost when there is no room. Whether other goods are lost is not in the lexicon.",
+   "cost": "Building or selling.",
+   "weigh": "-",
+   "counter": "-",
+   "uses": [
+    "eco.storage",
+    "ecs.storage_growth",
+    "eco.trade"
+   ],
+   "lexicon": [
+    "de.json (miller: 'the flour is lost')"
+   ],
+   "status": "idea",
+   "source": "lexicon; daniel 20.12.2026",
+   "seen_by_daniel": false
+  },
+  {
+   "id": "odd.keep_paths_open",
+   "area": "oddities_chance",
+   "name": "Keep paths open",
+   "when": "Building walls or buildings near workplaces.",
+   "do": "Check that every workplace keeps a path; a wall line is built whole or not at all.",
+   "effect": "Workers and peasants without a path vanish on the spot.",
+   "cost": "-",
+   "weigh": "-",
+   "counter": "An opponent can cut paths on purpose - see 'cut a path'.",
+   "uses": [
+    "spc.paths",
+    "eco.peasants_workers"
+   ],
+   "lexicon": [
+    "observations_rules.json vanishing",
+    "map_rules.json"
+   ],
+   "status": "computed",
+   "source": "lexicon; daniel 20.12.2026",
+   "seen_by_daniel": false
+  },
+  {
+   "id": "odd.cut_a_path",
+   "area": "oddities_chance",
+   "name": "Cut a path",
+   "when": "An enemy workplace has a single narrow way.",
+   "do": "Close the single way to an enemy workplace with own buildings where placing is allowed.",
+   "effect": "Workers without a path vanish. Against the SHC AI only (fairness F8): once a week the game removes every AI building whose entrance cannot be reached from its campground, and its non-soldiers there.",
+   "cost": "-",
+   "weigh": "Not tested. Placing limits: no building within 15 tiles of enemy units and not right beside a foreign building; towers, gatehouses and moats in multiplayer and skirmish not within 7 tiles of enemy buildings.",
+   "counter": "Keep paths open.",
+   "uses": [
+    "spc.paths",
+    "eco.placement_check"
+   ],
+   "lexicon": [
+    "observations_rules.json vanishing",
+    "funfacts_rules.json facts[0], facts[1]",
+    "map_rules.json distance"
+   ],
+   "status": "idea",
+   "source": "own_idea",
+   "seen_by_daniel": false
+  },
+  {
+   "id": "odd.speed_limit",
+   "area": "oddities_chance",
+   "name": "Know the game speed limit",
+   "when": "Planning in ticks.",
+   "do": "Count in ticks, never seconds; game speeds 501 to 1000 run equally fast (1 ms per tick), above 1000 the game falls back to 2 ticks per frame.",
+   "effect": "Plans stay right at any speed.",
+   "cost": "-",
+   "weigh": "Daniel: 'verliert seine wirkung ab 825 das ist schon gemessen soweit ich weiß'; not measured here.",
+   "counter": "-",
+   "uses": [
+    "odd.ticks"
+   ],
+   "lexicon": [
+    "observations_rules.json speed_limit"
+   ],
+   "status": "computed",
+   "source": "lexicon; daniel 20.12.2026",
+   "seen_by_daniel": false
+  }
+ ]
+}
