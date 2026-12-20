@@ -4,7 +4,7 @@ Pruefpunkte aus funktionen_spiel.jsonl, je einem Lauf zugeteilt (F Burgenbau, K 
 Die Zuteilung geht nach live_art und Stichworten, sie ist ein Vorschlag. Lauf aus dem Repo-Stamm."""
 import collections, csv, json, os, re
 HIER = os.path.dirname(os.path.abspath(__file__))
-G = "data/research/funktionswissen/funktionen_spiel.jsonl"
+G = "../shc-lexicon/data/research/funktionswissen/funktionen_spiel.jsonl"
 R = r"C:\Users\danie\Documents\ChatGPT\Village Studio\work\engine-knowledge\exports\reference"
 
 # --- Einzelpunkte ---

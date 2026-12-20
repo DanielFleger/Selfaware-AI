@@ -6896,7 +6896,8 @@
       "old": "werkzeug/aiv_lesen.js",
       "new": "tools/research/aiv_lesen.js",
       "sha256_before": "45a05ca7214dbce0a0f1c41599a71d095ec168125089bd278e5cc39f9230011d",
-      "content_changed": true
+      "content_changed": true,
+      "entfernt": "nach shc-lexicon umgezogen (eigenes Repo, Daniel 20.12.2026)"
     },
     {
       "old": "werkzeug/angriff_raten_messen.py",
@@ -7244,43 +7245,50 @@
       "old": "werkzeug/ghidra/DumpAsm.java",
       "new": "tools/research/ghidra/DumpAsm.java",
       "sha256_before": "478c784d7e0445d40a8e3de13826d3c0c59d56c02064cc4f59088913844bbfcd",
-      "content_changed": false
+      "content_changed": false,
+      "entfernt": "nach shc-lexicon umgezogen (eigenes Repo, Daniel 20.12.2026)"
     },
     {
       "old": "werkzeug/ghidra/DumpAufrufer.java",
       "new": "tools/research/ghidra/DumpAufrufer.java",
       "sha256_before": "aa29ece838b3159230e237387d1d43248235c8a064d4b49d11cb6120cdeff091",
-      "content_changed": false
+      "content_changed": false,
+      "entfernt": "nach shc-lexicon umgezogen (eigenes Repo, Daniel 20.12.2026)"
     },
     {
       "old": "werkzeug/ghidra/DumpBefehlAusfuehren.java",
       "new": "tools/research/ghidra/DumpBefehlAusfuehren.java",
       "sha256_before": "33b5e56581033bc6d4dbfdf947f08af2342d7cd27bf56dffcc03d976cb22326b",
-      "content_changed": false
+      "content_changed": false,
+      "entfernt": "nach shc-lexicon umgezogen (eigenes Repo, Daniel 20.12.2026)"
     },
     {
       "old": "werkzeug/ghidra/DumpEnum.java",
       "new": "tools/research/ghidra/DumpEnum.java",
       "sha256_before": "be3db43551167b7b6c73f894c851e732693b05c1347da1c53cfe2ef537f44623",
-      "content_changed": false
+      "content_changed": false,
+      "entfernt": "nach shc-lexicon umgezogen (eigenes Repo, Daniel 20.12.2026)"
     },
     {
       "old": "werkzeug/ghidra/DumpFunktionen.java",
       "new": "tools/research/ghidra/DumpFunktionen.java",
       "sha256_before": "644fedffa427f397654d3e78a4189076d352879c8bf38069b9dd21b960e8d455",
-      "content_changed": false
+      "content_changed": false,
+      "entfernt": "nach shc-lexicon umgezogen (eigenes Repo, Daniel 20.12.2026)"
     },
     {
       "old": "werkzeug/ghidra/DumpStrukturen.java",
       "new": "tools/research/ghidra/DumpStrukturen.java",
       "sha256_before": "6c7a9b59abff05427f0bfbcf548c1d9a8cdf15695dbcde5f9492d0b481842cf7",
-      "content_changed": false
+      "content_changed": false,
+      "entfernt": "nach shc-lexicon umgezogen (eigenes Repo, Daniel 20.12.2026)"
     },
     {
       "old": "werkzeug/ghidra_DekompMuster.java",
       "new": "tools/research/ghidra_DekompMuster.java",
       "sha256_before": "a5c67c6f26429e5b10bf29f86b095d78981e856cde8357c28a896b1638d61d4e",
-      "content_changed": false
+      "content_changed": false,
+      "entfernt": "nach shc-lexicon umgezogen (eigenes Repo, Daniel 20.12.2026)"
     },
     {
       "old": "werkzeug/gold_bilanz.py",

@@ -60,7 +60,7 @@ while stapel:
             sicht.add(n); von[n] = a; stapel.append(n)
 print("Wurzel", [(a, kurzname(a)) for a in wurzel], "erreichbar", len(sicht), "von", len(ges), "Tabellen", len(gross))
 json.dump({"wurzel": wurzel, "erreichbar": sorted(sicht), "von": von}, open(os.path.join(HIER, "erreichbar.json"), "w"), indent=0)
-ein = json.load(open("data/research/funktionswissen/eingang.json", encoding="utf-8"))
+ein = json.load(open("../shc-lexicon/data/research/funktionswissen/eingang.json", encoding="utf-8"))
 print("nach Bereich", collections.Counter(ein.get("0x" + a, {}).get("bereich", "?") for a in sicht).most_common(12))
 wichtig = "updateUnits updateBuildings updateEntities updateTribes updateWind updateDateAndTime processSingleTimeTick recomputeAttackInfo queueCommand UpdateTree1 updatePopularity aiBuyAndSellGoods renderTextToScreen playHurtSFXForUnit".split()
 print({w: any(kurzname(a) == w for a in sicht) for w in wichtig})
@@ -70,7 +70,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(
 from selfaware.tools.analysis.auge_feldkarte import DATEN_ANFANG as DA, DATEN_ENDE as DE, Feldkarte
 karte = Feldkarte.laden(R)
 ziel = karte.ziel
-ein = json.load(open("data/research/funktionswissen/eingang.json", encoding="utf-8"))
+ein = json.load(open("../shc-lexicon/data/research/funktionswissen/eingang.json", encoding="utf-8"))
 def spiel(a):
     return bool(ein.get("0x" + a, {}).get("spiel"))
 LHS = re.compile(r"(?<![\w.&*])((?:DAT_\w+|SEC_RNG)(?:\.\w+|\[[^\]]*\])*)\s*(?:=(?!=)|\+=|-=|\|=|&=|\+\+|--)")

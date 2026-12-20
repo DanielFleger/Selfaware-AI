@@ -14,7 +14,7 @@ import re
 HIER = os.path.dirname(os.path.abspath(__file__))
 PLAN = os.path.join(HIER, "..")
 B = os.path.join(PLAN, "laeufe", "lauf_f_20261102_214240")
-FW = os.path.join(HIER, "..", "..", "funktionswissen", "funktionen_spiel.jsonl")
+FW = os.path.join(HIER, "..", "..", "..", "..", "..", "shc-lexicon", "data", "research", "funktionswissen", "funktionen_spiel.jsonl")
 LAUF = "Lauf F 02.11.2026 21:42, Instanz 2, Burgenbau, Liga-Balance"
 
 B_, W_, G_, L_, S_, O_ = "bestaetigt", "widerlegt", "gemessen", "Lage fehlte", "gesehen", "offen"

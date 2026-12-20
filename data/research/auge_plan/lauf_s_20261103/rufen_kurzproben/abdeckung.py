@@ -10,7 +10,7 @@ for name, f in (("S", A + "lauf_s_20261103/Punkte_Lauf_S.md"), ("K", A + "lauf_k
     t = open(f, encoding="utf-8").read()
     print("Datei", name, re.findall(r"^\| ([a-zA-Zäöü ]+) \| (\d+) \|$", t, re.M)[:9])
 
-fu = [json.loads(z) for z in open("data/research/funktionswissen/funktionen_spiel.jsonl", encoding="utf-8")]
+fu = [json.loads(z) for z in open("../shc-lexicon/data/research/funktionswissen/funktionen_spiel.jsonl", encoding="utf-8")]
 print("funktionen_spiel: Zeilen", len(fu), "Schluessel", sorted(fu[0])[:16])
 print("  mit live_ergebnis", sum(1 for f in fu if f.get("live_ergebnis")))
 D = r"C:\Users\danie\Documents\ChatGPT\Village Studio\work\engine-knowledge\exports\reference\functions"

@@ -1,7 +1,0 @@
-{
- "_about": "Game text files for the wiki's language switch (Daniel 01.12.2026 21:25/21:44). en = fresh Steam download of Stronghold Crusader Extreme (English, 01.12.2026, cr.tex md5 87727b54), de = Team-Liga install. Menu buttons: text id low 16 bits = entry in cr.tex group 8 'Bubble Help Text' (checked: 0x1002A -> 8/42 Woodcutter / Holzfaellerhuette, 0x20001 -> 8/1 Castle Buildings / Burggebaeude).",
- "en": "C:/Program Files (x86)/Steam/steamapps/common/Stronghold Crusader Extreme/cr.tex",
- "de": "C:/Program Files (x86)/Steam/steamapps/common/Stronghold Crusader Extreme Team-Liga/cr.tex",
- "text_start_byte": 1040,
- "menu_group": 8
-}
