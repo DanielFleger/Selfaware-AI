@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """#367: the bridge knows the castle builder map choice buttons (Daniel 29.11.2026 19:40 "lade die karte im Burgenbaumodus",
-19:42 "Ja einbauen"). Addresses from data/research/funktionswissen/eingang, function starts checked in the running game."""
+19:42 "Ja einbauen"). Addresses from shc-lexicon/data/research/funktionswissen/eingang, function starts checked in the running game."""
 
 import io
 import os

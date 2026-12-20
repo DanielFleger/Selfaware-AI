@@ -2,7 +2,7 @@
 """Step 1 of the food test (#367): a map that is only green land. Daniel 29.11.2026 18:59 "du machst einfach eine karte die nur
 grünes land hat"; plan sheet SAI_2026-11-29_plan-nahrung.html accepted 19:08 ("Alles passt").
 
-Read in the original (data/research/funktionswissen/eingang):
+Read in the original (shc-lexicon/data/research/funktionswissen/eingang):
 - the editor's grass button (M_MAPPER_GRASS) sends GCT_SET_TERRAIN = command 21 (ClickSetTerrain 0x004813C0, Nr 21 in
   data/research/befehlstabelle.txt) with x, y, brush, Logic1 = 0, Logic2 = 0x10 (rest_048.txt, handler 0x00443A30);
 - setTerrain 0x00512940 paints DAT_TerrainDefinedData.BrushSizeArray[brush] tiles; read in the running game 29.11.2026:

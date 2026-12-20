@@ -387,7 +387,7 @@ table.t tr:hover td{background:rgba(127,127,127,.08)}tr.r-off td{background:rgba
 <body><main>
 <div class="leiste"><button id="kopieren" title="Klicken: Ampeln und Notizen als Text kopieren">Kopieren</button><button id="laden" title="Klicken: Ampeln und Notizen als Textdatei speichern">Herunterladen</button></div>
 <h1>SAI · Warenwege und Spieler-Kennung</h1>
-<div class="timestamps">Erstellt: %s · Sitzung SAI · Backlog #367 · Quelle: Funktionswissen <code>data/research/funktionswissen/funktionen_spiel.jsonl</code>
+<div class="timestamps">Erstellt: %s · Sitzung SAI · Backlog #367 · Quelle: Funktionswissen <code>shc-lexicon/data/research/funktionswissen/funktionen_spiel.jsonl</code>
 (Ghidra-Auswertung), Liste <code>data/research/lagerwege_20261129.txt</code> (71 Funktionen), OpenSHC · erzeugt mit <code>python -m selfaware.tools.analysis.goods_ways_sheet</code></div>
 <div class="tags"><span>SamurAI</span><span>Auge</span><span>Waren</span></div>
 <p>Deine Worte (13:42): „wenn ich was vergessen könnte schriebe ich es lieber nieder. in dem fall macht eine tabelle natürlich sehr viel sinn weil wir zeilen und spalten haben. Natürlich müssten wir auch noch wissen welcher spieler wie eingelesen wird“.

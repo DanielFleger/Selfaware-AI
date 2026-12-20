@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Probe (#367): put one mangonel on an own tower the original way. Daniel 29.11.2026 18:15 "Ja, Mange setzen".
 
-Original (data/research/funktionswissen/eingang): the build menu's handler MenuItemActionHandler_InGameMenu_TriggerPlaceBuildingCommand
+Original (shc-lexicon/data/research/funktionswissen/eingang): the build menu's handler MenuItemActionHandler_InGameMenu_TriggerPlaceBuildingCommand
 0x004451C0 sends command GCT_SIEGE_TENT (Nr 42 in data/research/befehlstabelle.txt, ClickPlaceSiegeTent 0x004827E0) with
 param0 = (tower.x + 2) * 8 + 4, param1 = (tower.y + 2) * 8 + 4, param2 = height byte at that tile (0x01D32C38 + tile),
 param3 = unit type 0x29 (mangonel) or 0x3D (ballista); only on BT_TOWER4 (77) / BT_TOWER5 (78) of the own player.

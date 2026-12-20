@@ -3,7 +3,7 @@
 einfach eine burgenbau karte da hast du auch dein kosten?"; 15:31 "Ja, so vorbereiten". Repeats wall_rows_50 cleanly: no economy
 save (no workers), no wood wall (not a player wall, Daniel 15:27), only big wall, crenel beside it and stair beside it.
 
-Read in the original (data/research/funktionswissen/eingang):
+Read in the original (shc-lexicon/data/research/funktionswissen/eingang):
 - main menu button 3 "castle builder" sets gameMode_2 = GM_BUILDERUnk (0x004251A0, rest_048.txt:153-158);
 - wall costs are skipped only for solitaryAllBuildingsAreFree (cheat key K) or GM_EDITOR, GM_SIEGE_THAT counts differently
   (0x0041C190 spiel_053.txt:1013-1020, 0x00457E80 spiel_115.txt:8-10) -> castle builder pays like a normal game;

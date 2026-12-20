@@ -2,7 +2,7 @@
 """Proof: what command 41 (eraser) gives back, and whether it looks at the tile at all (#367).
 Daniel 29.11.2026 16:22: "mache lieber ein beweis der eindeutig ist wie gesagt steelman".
 
-Original (data/research/funktionswissen/eingang):
+Original (shc-lexicon/data/research/funktionswissen/eingang):
 - ClickDestroy 0x004826C0 (spiel_055.txt:989): percent is a signed byte; -1 = moat branch (no refund); otherwise halved when
   HeightLayer - DefaultHeightLayer < 61, then giveBackResourceForDestroyedBuilding(-1, player, percent). No look at the tile.
 - giveBackResourceForDestroyedBuilding 0x00421D70 (spiel_054.txt:907): stoneGainedFraction += (2 * percent) // 100 quarters,

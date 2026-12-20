@@ -4,7 +4,7 @@
 Daniel 29.11.2026 21:11: "einen erwartungswert ... aus dem was wir schon über das spiel WISSEN ... nach den laufwegen ... den
 abständen ... und der ingame logik wie z.B: wo der kornspeichereingang ist und wo die bäume stehen und wo sie hinlaufen".
 
-Rules taken from the original (decompile in data/research/funktionswissen/eingang):
+Rules taken from the original (decompile in shc-lexicon/data/research/funktionswissen/eingang):
 - UpdateAppleTree 0x004F26C0 (spiel_108.txt:983): an apple tree runs stages 0..5 in a loop; it leaves stage s when its counter
   reaches TreeStageLevels[15][s+1]. The row, read from game memory at 0x00B484BC on 29.11.2026 21:16: 0,500,300,200,1000,40,40.
 - placeAppleTree 0x004F3560 (spiel_090.txt:1053): a new tree starts in stage 0 with counter rng1 & 31.

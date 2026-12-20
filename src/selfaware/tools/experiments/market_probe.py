@@ -2,7 +2,7 @@
 """Market probe (#367). Daniel 29.11.2026 16:53 "du weißt hoffentlich für jede ressourcen wie viel verkauft wird wenn man im
 markt einmal auf verkaufen klickt bzw. kaufen"; 16:54 "Ja, so eintragen und mitmessen".
 
-Original (data/research/funktionswissen/eingang): getSellResourceAmount 0x00458940 (spiel_160.txt) - one sell click takes, by the
+Original (shc-lexicon/data/research/funktionswissen/eingang): getSellResourceAmount 0x00458940 (spiel_160.txt) - one sell click takes, by the
 player's own stock of that ware: 0-4 all, 5-49 -> 5, 50-99 -> 10, 100-199 -> 20, from 200 -> 50; ProcessBuyOrSell 0x00465E60
 (spiel_159.txt) - one buy click brings 5 when gold and room suffice. Expectations below come from that code, fixed before the run.
 

@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Lauf 4 (#367): the hidden "Siege That" mode. Daniel 29.11.2026 17:10 "Ja, Lauf 4", 17:13 "Ja, einbauen".
 
-Original (data/research/funktionswissen/eingang): MenuItemActionHandler_UnusedCreateSiege_SiegeThat 0x004437E0 (rest_068.txt),
+Original (shc-lexicon/data/research/funktionswissen/eingang): MenuItemActionHandler_UnusedCreateSiege_SiegeThat 0x004437E0 (rest_068.txt),
 Nr 6 = gameMode_2 = GM_SIEGE_THAT (6), player 1, then the editor's "to main" button. In this mode:
 - CommandSpawnEntity (command 69) with ET_BRAZIER (14) takes the brazier's gold cost via processResourceLoss (spiel_001.txt)
   -> the ledger should book out_spawn_entity on gold;

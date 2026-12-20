@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """Spielkarte Abschnitt 2 (B-95, 19.10.2026): welche Lagebild-Spalte welches Feld des Spiels ist.
-Liest die Strukturen aus der OpenSHC-Referenz (data/research/strukturen_kern.txt, tools/research/ghidra/DumpStrukturen.java) und ordnet
+Liest die Strukturen aus der OpenSHC-Referenz (data/research/strukturen_kern.txt, shc-lexicon/tools/research/ghidra/DumpStrukturen.java) und ordnet
 jedem Abstand, den logik.lua liest, den Feldnamen zu. Prueft dabei die Lesebreite (readSmallInteger = 2 Byte, readInteger
 = 4 Byte) gegen die Feldgroesse - eine Abweichung heisst: wir lesen halb oder ueber das Feld hinaus.
 Einheiten: Feld = Abstand ab Unit-Anfang (Array UnitsState+0x614 = 0x0138854C, wie logik.lua).
