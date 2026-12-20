@@ -110,7 +110,10 @@ KARTE = {
             "macro/joch.py runtime/live/erstes_spiel.py:baue_joch",
         ),
         _m("Startsperre: Gefecht nur mit Daniels Aufstellung (S169)", "execution/startsperre.py"),
-        _m("Spielende: Sieg oder Niederlage je Platz (1v2, 24.11.)", "runtime/live/erstes_spiel.py:spielende"),
+        _m(
+            "Spielende: Sieg oder Niederlage je Platz (1v2, 24.11.)",
+            "runtime/live/erstes_spiel.py:spielende",
+        ),
         _m(
             "Alle Stein- und Eisenvorkommen nach Laufzeit (S170)",
             "macro/rohstoffe.py runtime/live/erstes_spiel.py:rohstoffe_bauen "
@@ -124,8 +127,14 @@ KARTE = {
             "haushalt_rand steuer_runter steuer_ende stufe2_beliebt gute_dinge",
         ),
         _m("Lagerplatz", "macro/standort.py", "umzug"),
-        _m("Brandschutz: brennendes Gebaeude sofort abreissen (B1, 24.11.)", "macro/brandschutz.py:Brandschutz"),
-        _m("Schlafwerbung: Gebaeude schlafen legen, Bauern anwerben, wecken (W1, 24.11.)", "macro/schlafwerbung.py:Schlafwerbung"),
+        _m(
+            "Brandschutz: brennendes Gebaeude sofort abreissen (B1, 24.11.)",
+            "macro/brandschutz.py:Brandschutz",
+        ),
+        _m(
+            "Schlafwerbung: Gebaeude schlafen legen, Bauern anwerben, wecken (W1, 24.11.)",
+            "macro/schlafwerbung.py:Schlafwerbung",
+        ),
         _m(
             "Bauen und Platz",
             _l(
@@ -314,7 +323,11 @@ KARTE = {
             "Spielmechanik: Start, Lobby, Speichern/Laden, Sandkasten (Daniel 15.11.)",
             "game/ucp/shc.py",
         ),
-        _m("Baukasten", "baukasten/aufstellung.py baukasten/karte.py baukasten/leichen.py", "aufstellung"),
+        _m(
+            "Baukasten",
+            "baukasten/aufstellung.py baukasten/karte.py baukasten/leichen.py",
+            "aufstellung",
+        ),
     ),
 }
 
@@ -519,8 +532,12 @@ def markdown():
             stellen = ", ".join("`" + s.replace(LENKER + ":", "Lenker ") + "`" for s in m.stellen)
             schalter = ", ".join(f"`{s}`" for s in m.schalter)
             e = Z.pruefen(m, arg_partie, ns_partie)
-            partie = e["stand"] + (" (" + "; ".join(e["gruende"])[:120].replace("|", "/") + ")" if e["gruende"] else "")
-            zeilen.append(f"| {m.name} | {stand(m)} | {ziel(m).get('ziel', 'fehlt')} | {partie} | {stellen} | {schalter} |")
+            partie = e["stand"] + (
+                " (" + "; ".join(e["gruende"])[:120].replace("|", "/") + ")" if e["gruende"] else ""
+            )
+            zeilen.append(
+                f"| {m.name} | {stand(m)} | {ziel(m).get('ziel', 'fehlt')} | {partie} | {stellen} | {schalter} |"
+            )
     return "\n".join(zeilen) + "\n"
 
 

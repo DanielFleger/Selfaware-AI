@@ -64,11 +64,16 @@ end
 def runtime():
     lua = lupa.LuaRuntime(unpack_returned_tuples=True)
     lua.execute(MOCK)
-    lua.execute("_install, _goodsReport, _installGold, state, _installGiveback, _givebackReport, entry = strict_load(...)",
-                block() + "\nreturn goodsDetoursInstall, goodsReport, goldHooksInstall, SAI_GOODS_STATE, givebackDetourInstall,"
-                " givebackReport, ENTRY")
+    lua.execute(
+        "_install, _goodsReport, _installGold, state, _installGiveback, _givebackReport, entry = strict_load(...)",
+        block()
+        + "\nreturn goodsDetoursInstall, goodsReport, goldHooksInstall, SAI_GOODS_STATE, givebackDetourInstall,"
+        " givebackReport, ENTRY",
+    )
     # the untouched game: the original entry bytes of the exe stand at every hooked address
-    lua.execute("for a, want in pairs(entry) do for i, b in ipairs(want) do bytes[a + i - 1] = b end end")
+    lua.execute(
+        "for a, want in pairs(entry) do for i, b in ipairs(want) do bytes[a + i - 1] = b end end"
+    )
     return lua
 
 
@@ -77,24 +82,26 @@ REPLACED = {
     # #367 Daniel 29.11.2026 20:42 "Ja, einbauen": tree list gets reife + plantage appended (tests/test_logik_baeume_reife.py)
     '    fb:write("nr art zustand x y stufe rest voll groesse" .. NL)',
     '        fb:write(string.format("%d %d %d %d %d %d %d %d %d", i, core.readSmallInteger(t + 70) or -1, zust,',
-    '          core.readSmallInteger(t + 120) or -1, core.readSmallInteger(t + 122) or -1, core.readSmallInteger(t + 108) or -1) .. NL)',
+    "          core.readSmallInteger(t + 120) or -1, core.readSmallInteger(t + 122) or -1, core.readSmallInteger(t + 108) or -1) .. NL)",
 }
 
 
 def test_snapshot_compiles_and_keeps_the_active_base():
     lua = lupa.LuaRuntime(unpack_returned_tuples=True)
-    lua.execute("function check(s) local f, e = load(s, 'logik.lua', 't'); return f ~= nil, tostring(e) end")
+    lua.execute(
+        "function check(s) local f, e = load(s, 'logik.lua', 't'); return f ~= nil, tostring(e) end"
+    )
     ok, err = lua.globals().check(source())
     assert ok, err
     base = io.open(BASE, encoding="utf-8").read().splitlines()
     new = source().splitlines()
     assert len(new) > len(base)
     assert set(base) - REPLACED <= set(new)  # only additions to the active logik.lua
-    assert not (REPLACED & set(new))          # the replaced lines are really gone, not doubled
+    assert not (REPLACED & set(new))  # the replaced lines are really gone, not doubled
 
 
 def test_new_code_runs_without_any_global_assignment():
-    runtime()                                # strict_load raises on any global assignment
+    runtime()  # strict_load raises on any global assignment
 
 
 def test_detours_sit_on_the_checked_entry_bytes_and_install_once():
@@ -113,8 +120,10 @@ def test_reload_finds_the_hook_and_installs_nothing():
     lua = runtime()
     lua.execute("bytes[0x0041C310] = 0xE8; bytes[0x0045BF50] = 0xE8; bytes[0x00421D70] = 0xE8")
     assert "OFF until the game restarts" in lua.eval("_install()")
-    lua.execute("for _, a in ipairs({0x0052EC10, 0x0052E960, 0x00465E60, 0x004CBFA0, 0x004CC000, 0x004ADDD0, 0x004D2000,"
-                " 0x0045AF30}) do bytes[a] = 0xE8 end")
+    lua.execute(
+        "for _, a in ipairs({0x0052EC10, 0x0052E960, 0x00465E60, 0x004CBFA0, 0x004CC000, 0x004ADDD0, 0x004D2000,"
+        " 0x0045AF30}) do bytes[a] = 0xE8 end"
+    )
     assert "NOT hooked until the game restarts" in lua.eval("_installGold()")
     assert "OFF until the game restarts" in lua.eval("_installGiveback()")
     assert lua.eval("#detours") == 0 and lua.eval("#hooks") == 0
@@ -140,7 +149,16 @@ def test_refund_detour_sits_on_eight_checked_bytes_and_installs_once():
     lua = runtime()
     assert lua.eval("_installGiveback()") == "refund detour installed (0x00421D70)"
     assert (lua.eval("detours[1].address"), lua.eval("detours[1].size")) == (0x00421D70, 8)
-    assert list(lua.eval("entry[0x00421D70]").values()) == [0x83, 0xEC, 0x0C, 0x56, 0x8B, 0x74, 0x24, 0x1C]
+    assert list(lua.eval("entry[0x00421D70]").values()) == [
+        0x83,
+        0xEC,
+        0x0C,
+        0x56,
+        0x8B,
+        0x74,
+        0x24,
+        0x1C,
+    ]
     assert lua.eval("_installGiveback()") == "refund detour already installed"
     assert lua.eval("#detours") == 1
 
@@ -193,11 +211,26 @@ def test_without_a_core_nothing_is_reported_and_nothing_breaks():
 def test_gold_hooks_match_the_checked_signatures():
     lua = runtime()
     assert lua.eval("_installGold()") == "gold hooks installed (9)"
-    got = [(lua.eval("hooks[%d].address" % i), lua.eval("hooks[%d].argc" % i), lua.eval("hooks[%d].conv" % i),
-            lua.eval("hooks[%d].size" % i)) for i in range(1, 10)]
-    assert got == [(0x0045BF50, 1, 1, 5), (0x0052EC10, 5, 1, 7), (0x0052E960, 5, 1, 7), (0x00465E60, 3, 0, 6),
-                   (0x004CBFA0, 4, 1, 5), (0x004CC000, 4, 1, 5), (0x004ADDD0, 4, 0, 5), (0x004D2000, 2, 1, 8),
-                   (0x0045AF30, 1, 1, 5)]
+    got = [
+        (
+            lua.eval("hooks[%d].address" % i),
+            lua.eval("hooks[%d].argc" % i),
+            lua.eval("hooks[%d].conv" % i),
+            lua.eval("hooks[%d].size" % i),
+        )
+        for i in range(1, 10)
+    ]
+    assert got == [
+        (0x0045BF50, 1, 1, 5),
+        (0x0052EC10, 5, 1, 7),
+        (0x0052E960, 5, 1, 7),
+        (0x00465E60, 3, 0, 6),
+        (0x004CBFA0, 4, 1, 5),
+        (0x004CC000, 4, 1, 5),
+        (0x004ADDD0, 4, 0, 5),
+        (0x004D2000, 2, 1, 8),
+        (0x0045AF30, 1, 1, 5),
+    ]
     assert lua.eval("_installGold()") == "gold hooks already installed"
 
 
@@ -247,5 +280,7 @@ def test_core_exports_are_wired_in_kernladen():
     s = source()
     assert re.search(r'adresse\("samurai_goods_event"\)', s) and "core.exposeCode(ag, 6, 0)" in s
     assert re.search(r'adresse\("samurai_goods_gold"\)', s) and "core.exposeCode(agold, 3, 0)" in s
-    assert re.search(r'adresse\("samurai_goods_giveback"\)', s) and "core.exposeCode(agb, 6, 0)" in s
-    assert "JUMP" not in s                   # Kern 179: the 0xE9 check is gone everywhere
+    assert (
+        re.search(r'adresse\("samurai_goods_giveback"\)', s) and "core.exposeCode(agb, 6, 0)" in s
+    )
+    assert "JUMP" not in s  # Kern 179: the 0xE9 check is gone everywhere

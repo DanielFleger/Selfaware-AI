@@ -20,23 +20,35 @@ import tempfile
 
 from selfaware.game.ucp import bauen, shc
 
-GEBAEUDE = 0x00F98520                # source: welt.rs:39 DAT_BuildingsState
-SCHRITT = 0x32C                      # source: welt.rs record size
-TYPEN = {32: "farm", 19: "granary", 26: "market", 1: "huette"}   # source: gebaeude.json laufzeit -> bauen.NACH_TYP, takt.rs Art names
-LAGERFEUER = 55                      # source: building type 55 at (175,353) on SAI Gruen 10 Farmen (gebaeude_lauf40m.json 30.11.)
-KARTE = (0, 0, 399, 399)             # source: welt.rs KARTE_ZEILEN 400 - the whole map; platzkarte skips tiles outside the rows
+GEBAEUDE = 0x00F98520  # source: welt.rs:39 DAT_BuildingsState
+SCHRITT = 0x32C  # source: welt.rs record size
+TYPEN = {
+    32: "farm",
+    19: "granary",
+    26: "market",
+    1: "huette",
+}  # source: gebaeude.json laufzeit -> bauen.NACH_TYP, takt.rs Art names
+LAGERFEUER = 55  # source: building type 55 at (175,353) on SAI Gruen 10 Farmen (gebaeude_lauf40m.json 30.11.)
+KARTE = (
+    0,
+    0,
+    399,
+    399,
+)  # source: welt.rs KARTE_ZEILEN 400 - the whole map; platzkarte skips tiles outside the rows
 
 
 def gebaeude_lesen(n=200):
     stellen = [(GEBAEUDE + i * SCHRITT + 0xE4, 16) for i in range(1, n)]
     out = []
     for k in range(0, len(stellen), 20):
-        for adr, w in sorted(shc.lesen(stellen[k:k + 20]).items()):
+        for _adr, w in sorted(shc.lesen(stellen[k : k + 20]).items()):
             halb = []
             for x in w:
                 halb += [x & 0xFFFF, x >> 16]
             if halb[0]:
-                out.append((halb[1], halb[15], halb[16]))   # type, x, y (bau.rs G_TYP 0xE6, G_X 0x102, G_Y 0x104)
+                out.append(
+                    (halb[1], halb[15], halb[16])
+                )  # type, x, y (bau.rs G_TYP 0xE6, G_X 0x102, G_Y 0x104)
     return out
 
 
@@ -47,6 +59,7 @@ def main(ziel):
         raise SystemExit("kein Lagerfeuer (Typ 55) gefunden - ist eine Burgenbau-Partie geladen?")
     zeilen.append("lager %d %d" % (feuer[0][0] + 1, feuer[0][1] + 3))
     from selfaware.tools.analysis import karte_sperren
+
     for x, y in karte_sperren.gesperrt():
         zeilen.append("block %d %d" % (x, y))
     tmp = tempfile.mkdtemp()

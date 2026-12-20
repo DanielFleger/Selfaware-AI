@@ -43,13 +43,32 @@ DATEN = os.path.abspath(
     os.environ.get("SELFAWARE_DATEN_PATH", os.path.join(ROOT, "..", "Selfaware-AI-daten"))
 )
 AUGE_LAEUFE = os.path.join(DATEN, "data", "research", "auge_plan", "laeufe")
+# The SHC lexicon (game knowledge read from the game code) lives in its own repo next to this one since 20.12.2026
+# (Daniel: "die Selfaware zieht nur davon ihr wissen"); SHC_LEXICON_PATH points elsewhere.
+LEXICON = os.path.abspath(
+    os.environ.get("SHC_LEXICON_PATH", os.path.join(ROOT, "..", "shc-lexicon"))
+)
+
+
+def lexicon_file(*parts: str) -> str:
+    """Path of a file in the SHC lexicon; stops loudly when it is not there instead of reading nothing."""
+    path = os.path.join(LEXICON, *parts)
+    if not os.path.exists(path):
+        raise FileNotFoundError(
+            f"SHC lexicon file missing: {path} (set SHC_LEXICON_PATH to the shc-lexicon checkout)"
+        )
+    return path
+
+
 # Ghidra-Export der Codex-Pipeline (types.json, symbols.json, functions/). Daniel 22.11.2026 20:40 "Ja, umstellen": vorher stand der Ort
 # fest in auge_feldkarte.py (Documents/ChatGPT/Village Studio/work/..., gibt es nicht mehr) - 211 Tests liefen still nicht. Gemessen
 # 22.11. 20:38: der Export liegt unter Desktop/Work/engine-knowledge. SELFAWARE_GHIDRA_EXPORT setzt einen anderen Ort (B-167).
 GHIDRA_EXPORT = os.path.abspath(
     os.environ.get(
         "SELFAWARE_GHIDRA_EXPORT",
-        os.path.join(os.path.expanduser("~"), "Desktop", "Work", "engine-knowledge", "exports", "reference"),
+        os.path.join(
+            os.path.expanduser("~"), "Desktop", "Work", "engine-knowledge", "exports", "reference"
+        ),
     )
 )
 

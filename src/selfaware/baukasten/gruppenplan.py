@@ -107,7 +107,9 @@ ZUENDER = (71,)
 # Gebaeudearten, die beim Fall brennen - GEMESSEN in den Kern-Protokollen der Laeufe 111/120/121 (fall_brand_messen, 22.11. 17:11): BT_OXTETHER
 # (4) in 3 von 3 Faellen, alle 27 anderen gefallenen Ziele nie. Nur 3 Proben - weitere Arten kommen dazu, sobald eine Messung sie zeigt
 BRENNT_BEIM_FALL = (4,)
-ANMARSCH_R = 40   # Kern 164: eigener Startwert (Versuch 5: Laufziel 31 Felder vor dem Gebaeude) - Regler
+ANMARSCH_R = (
+    40  # Kern 164: eigener Startwert (Versuch 5: Laufziel 31 Felder vor dem Gebaeude) - Regler
+)
 # Kern 94 (Lauf Rotkaeppchen Kern 92, Takt 2516-2674: feindliche Steinmetze (Art 7) trafen vier Speertraeger mit 20-25 je Takt, aus 2 Feldern
 # Abstand - Takt-Spur Einheit 238 bei (256, 243), Speertraeger 217 bei (258, 242); Lauf Kern 90: Speertraeger 215 starb an Steinmetzen (7),
 # Apfelbauern (13) und Holzfaellern (3)): diese Arbeiter schlagen zurueck - Nahkampf-Gefahr mit dem Schaden aus dem Duell (wirkung.Wissen.dps:
@@ -169,7 +171,10 @@ def _eichung_je_art():
     from selfaware import workspace
 
     pfad = os.path.join(workspace.DATA, "eichung_je_art.json")
-    return {int(t): (float(e["laufend"]), float(e["stehend"])) for t, e in json.load(open(pfad, encoding="utf-8"))["arten"].items()}
+    return {
+        int(t): (float(e["laufend"]), float(e["stehend"]))
+        for t, e in json.load(open(pfad, encoding="utf-8"))["arten"].items()
+    }
 
 
 EICHUNG_JE_ART = _eichung_je_art()
@@ -527,7 +532,11 @@ def sklaven_soll(basis, sklaven_ist, pfad, tick):
                 werte[t[0]] = int(t[1])
     except (OSError, ValueError):
         return basis, None
-    if "offen" not in werte or "tick" not in werte or not (0 <= tick - werte["tick"] <= BEDARF_FRISCH):
+    if (
+        "offen" not in werte
+        or "tick" not in werte
+        or not (0 <= tick - werte["tick"] <= BEDARF_FRISCH)
+    ):
         return basis, None
     return max(basis, sklaven_ist + werte["offen"]), werte["offen"]
 
@@ -621,14 +630,25 @@ def werte_text(typ=24, wissen=None):
     for st in sorted(SI.NAHKAMPF):
         z.append("nahkampf %d %g" % (st, w.dps(st, typ)[0]))
         z.append("dps_gegen %d %g" % (st, w.dps(typ, st)[0]))
-    for st in ARBEITER_WEHREN:   # Kern 94
+    for st in ARBEITER_WEHREN:  # Kern 94
         z.append("nahkampf %d %g %g" % (st, w.dps(st, typ)[0], ARBEITER_R))
         # Kern 149: Takte je Feld des Arbeiters - der Plan rechnet, wann er auf seinem Wegplan wo ankommt (ungemessene Arten: Ersatz 16)
         z.append("lauf_art %d %g" % (st, SW.takte_je_feld(st, "direkt")))
         z.append("dps_gegen %d %g" % (st, w.dps(typ, st)[0]))
-    z += ["nah_reichweite %g" % NAH_REICHWEITE, "dichte %g" % DICHTE, "dichte_stand %g" % DICHTE_STAND, "stapel_max %d" % STAPEL_MAX, "aufgeben_nach %d" % AUFGEBEN_NACH, "halt %d" % HALT, "halt_nur_melden %d" % HALT_NUR_MELDEN, "rechenzeit_nur_melden %d" % RECHENZEIT_NUR_MELDEN, "halt_spiel %g" % HALT_SPIEL, "mit_anwesenden %d" % MIT_ANWESENDEN]
+    z += [
+        "nah_reichweite %g" % NAH_REICHWEITE,
+        "dichte %g" % DICHTE,
+        "dichte_stand %g" % DICHTE_STAND,
+        "stapel_max %d" % STAPEL_MAX,
+        "aufgeben_nach %d" % AUFGEBEN_NACH,
+        "halt %d" % HALT,
+        "halt_nur_melden %d" % HALT_NUR_MELDEN,
+        "rechenzeit_nur_melden %d" % RECHENZEIT_NUR_MELDEN,
+        "halt_spiel %g" % HALT_SPIEL,
+        "mit_anwesenden %d" % MIT_ANWESENDEN,
+    ]
     # Kern 103: die Arten der Gruppe, die anzuenden - der Kern rechnet den Brand nur, wenn ein Mitglied so eines ist
-    if BRENNT_BEIM_FALL:   # Kern 122
+    if BRENNT_BEIM_FALL:  # Kern 122
         z.append("brennt_beim_fall " + " ".join(str(a) for a in BRENNT_BEIM_FALL))
     zt = [a for a in (typ,) + tuple(MIT.get(typ, ())) if a in ZUENDER]
     if zt:

@@ -140,7 +140,7 @@ pub struct Einheit {
     pub teilzustand: i16,
     pub getoetet: i16,
     // S139/S140 (Daniel 14.11.2026 20:56 "Ja, mitschreiben"): was giveTribeMoveInstruction je Einheit prueft, bevor es ihr ein Ziel
-    // gibt (struct Unit aus OpenSHC, data/research/funktionswissen/unit_struktur_openshc_20261114.txt); dying (+672) ist schon
+    // gibt (struct Unit aus OpenSHC, shc-lexicon/data/research/funktionswissen/unit_struktur_openshc_20261114.txt); dying (+672) ist schon
     // Bedingung der Liste
     /// logicalState (+140)
     pub logikzustand: i16,

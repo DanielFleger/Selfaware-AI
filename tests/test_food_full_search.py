@@ -31,7 +31,16 @@ def test_a_building_on_the_granary_entry_is_refused():
     # the real case: 22:2x the search scored 636 with farm (188,322) on the granary entry (196,322); every other rule passed
     import json
     import os
-    d = os.path.join(os.path.dirname(__file__), "..", "data", "research", "stufe1_messung_20261129", "volle_suche_seed2", "best.json")
+
+    d = os.path.join(
+        os.path.dirname(__file__),
+        "..",
+        "data",
+        "research",
+        "stufe1_messung_20261129",
+        "volle_suche_seed2",
+        "best.json",
+    )
     p = json.load(open(d, encoding="utf-8"))
     p.pop("expected", None)
     assert not S.valid(p)
@@ -47,6 +56,7 @@ def test_search_stops_after_stall_generations_without_a_better_plan():
     # Daniel 22:52 "8:19 gebraucht": a search that cannot improve any more stops instead of running all generations
     import io as _io
     import json as _json
+
     out = _io.StringIO()
     old = S.STALL
     try:
@@ -61,10 +71,20 @@ def test_search_stops_after_stall_generations_without_a_better_plan():
 def test_markt_und_huetten_aus_dem_weg():
     # vorgabe markt_huetten_weg (Daniel 30.11.2026 19:29 "markt und häuser blockieren die farmen beim maximal nah bauen", 19:36 "Ja, so")
     import json
-    d = json.load(open("data/research/stufe1_messung_20261129/farmzahl/plan40.json", encoding="utf-8"))
-    start = {"granary": d["granary"], "market": d["market"], "farms": d["farms"], "hovels": d["hovels"]}
+
+    d = json.load(
+        open("data/research/stufe1_messung_20261129/farmzahl/plan40.json", encoding="utf-8")
+    )
+    start = {
+        "granary": d["granary"],
+        "market": d["market"],
+        "farms": d["farms"],
+        "hovels": d["hovels"],
+    }
     assert S.valid(start)
-    assert not S.valid(dict(start, markt_huetten_weg=True))     # the plan of 29.11. had huts and market between the farms
+    assert not S.valid(
+        dict(start, markt_huetten_weg=True)
+    )  # the plan of 29.11. had huts and market between the farms
     w = S.aus_dem_weg(start)
     assert w is not None and S.valid(w)
     gx, gy = w["granary"]

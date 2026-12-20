@@ -45,18 +45,26 @@ FOOD_CAP = 100
 GRANARY = ("granary", 80, (190, 336), 4)
 MARKET = ("market", 77, (200, 336), 5)
 FARM = 72
-HOVEL = (54, 4)          # mapper, size (food_costs_probe: hovel 5 wood, measured 29.11.)
-WOOD, WOOD_BATCH, WOOD_BATCH_GOLD = 2, 5, 15  # buyAndSalesPriceArray[2] = (15, 5) per 5, read 29.11.2026 23:1x
-KEEP_ROOM, HOVEL_ROOM = 10, 8                 # measured 29.11. (keep 10, every hovel 8)
+HOVEL = (54, 4)  # mapper, size (food_costs_probe: hovel 5 wood, measured 29.11.)
+WOOD, WOOD_BATCH, WOOD_BATCH_GOLD = (
+    2,
+    5,
+    15,
+)  # buyAndSalesPriceArray[2] = (15, 5) per 5, read 29.11.2026 23:1x
+KEEP_ROOM, HOVEL_ROOM = 10, 8  # measured 29.11. (keep 10, every hovel 8)
 # Retry guard, set by me (not a game rule): at most one game month of one-tick retries (800 ticks, measured 29.08.), so a spot
 # that stays blocked cannot hold the game at every tick until the end; giving up is written to the journal.
 RETRY_LIMIT = MONTH_TICKS  # time: one calendar month, Wissensstand.md:1170 (measured 29.08.)
 
 
-VORGABEN = os.path.join(os.path.dirname(__file__), "..", "..", "..", "..", "configs", "nahrung_vorgaben.json")
-EAT_PER_TICK = 3        # source: Wissensstand 13ac consumption rule (people x 3 per tick), cross-check 38 vs 36 measured 29.11.
-EAT_UNIT = 15000        # source: same rule - one apple per 15000 of the counter
-FULL_POPULARITY = 10000  # source: popularity 100 is 10000 in the status line (measured 29.11., beliebt=10000)
+VORGABEN = os.path.join(
+    os.path.dirname(__file__), "..", "..", "..", "..", "configs", "nahrung_vorgaben.json"
+)
+EAT_PER_TICK = 3  # source: Wissensstand 13ac consumption rule (people x 3 per tick), cross-check 38 vs 36 measured 29.11.
+EAT_UNIT = 15000  # source: same rule - one apple per 15000 of the counter
+FULL_POPULARITY = (
+    10000  # source: popularity 100 is 10000 in the status line (measured 29.11., beliebt=10000)
+)
 
 
 # Takt-Bauer in the Kern (#367, docs/plans/Plan_Takt_Bauer.md; Daniel 30.11.2026 18:04 "bitte so bauen", 18:11 "Ja, in den Kern"):
@@ -64,8 +72,12 @@ FULL_POPULARITY = 10000  # source: popularity 100 is 10000 in the status line (m
 KERN_DLL = "samurai_kern_190.dll"  # source: VERSION 190 in crates/samurai-kern/src/lib.rs, built 30.11.2026 21:28 (+ Zustandswechsel der Apfelbauern mit Schalter schritte)
 END_TICKS = 19200  # time: two year changes, measured 29.11.2026 20:29 (food_model.END)
 # kind -> (mapper, BuildingType, size); types from data/research/enums_einheit_gebaeude.txt (farm 32, granary 19, market 26, hovel 1)
-KIND = {"farm": (FARM, 32, 10), "huette": (HOVEL[0], 1, HOVEL[1]), "granary": (GRANARY[1], 19, GRANARY[3]),
-        "market": (MARKET[1], 26, MARKET[3])}
+KIND = {
+    "farm": (FARM, 32, 10),
+    "huette": (HOVEL[0], 1, HOVEL[1]),
+    "granary": (GRANARY[1], 19, GRANARY[3]),
+    "market": (MARKET[1], 26, MARKET[3]),
+}
 KERN_FILES = ("kern_bauplan.txt", "kern_bauplan.geladen.txt", "kern_bauen.txt")
 
 
@@ -74,10 +86,15 @@ def kern_plan_text(reihe, sent, schritte=False):
     [[kind, x, y, ab], ...] in plan order; sent = indices the run script already sent while the game was held at tick 0.
     schritte (plan key "schritte": true, Daniel 30.11.2026 21:03 "gut dann mache schalter dafür"): the line "schritte 1" turns on the
     farmers' step lines in the Kern (about 30,000 per run with 40 farmers) - for measuring runs only."""
-    out = ["# Takt-Bauer plan (#367) - food_speed_run.kern_plan_text", "spieler %d" % SP] + (["schritte 1"] if schritte else [])
+    out = ["# Takt-Bauer plan (#367) - food_speed_run.kern_plan_text", "spieler %d" % SP] + (
+        ["schritte 1"] if schritte else []
+    )
     for i, (kind, x, y, ab) in enumerate(reihe):
         mapper, typ, size = KIND[kind]
-        out.append("%d %d %d %d %d %d %d %d" % (mapper, typ, x, y, size, drehwert(mapper), 1 if i in sent else 0, ab))
+        out.append(
+            "%d %d %d %d %d %d %d %d"
+            % (mapper, typ, x, y, size, drehwert(mapper), 1 if i in sent else 0, ab)
+        )
     return "\n".join(out) + "\n"
 
 
@@ -89,34 +106,59 @@ def run_kern(folder, row, plan_doc, note):
     """One run with the Takt-Bauer: start, load Kern 182, send the tick-0 entries while held (builds at tick 0 cost no wood, measured
     29.11.), write the plan file, run to the end with ONE hold, read the score and move the Kern's journal into the run folder."""
     reihe = [list(e) for e in plan_doc["reihe"]]
-    for name in KERN_FILES:                      # a file of an earlier run must not steer this one: moved into the run folder
+    for (
+        name
+    ) in KERN_FILES:  # a file of an earlier run must not steer this one: moved into the run folder
         old = os.path.join(kern_dir(), name)
         if os.path.exists(old):
             os.replace(old, os.path.join(folder, "vorher_" + name))
             note(step="moved_old_kern_file", name=name)
     note(step="start", state=shc.castle_builder_start(int(row)))
-    answer = W.B.sende({"kern": {"laden": KERN_DLL}}, 3.0, "KERN")  # time: cap only, returns on the KERN line
+    answer = W.B.sende(
+        {"kern": {"laden": KERN_DLL}}, 3.0, "KERN"
+    )  # time: cap only, returns on the KERN line
     note(step="kern", answer=answer)
     if KERN_DLL.split("_")[-1].split(".")[0] not in str(answer):
         note(step="abort", reason="Kern %s not loaded" % KERN_DLL)
         return 2
     note(step="tempo", answer=shc.tempo_setzen(TEMPO_TOP))
-    start = [i for i, e in enumerate(reihe) if e[3] == 0]   # ab 0 = sent while held at tick 0, like every run before
+    start = [
+        i for i, e in enumerate(reihe) if e[3] == 0
+    ]  # ab 0 = sent while held at tick 0, like every run before
     for i in start:
         kind, x, y, _ = reihe[i]
         mapper, _, size = KIND[kind]
-        shc.senden([{"player": SP, "baue": {"mapper": mapper, "x": x, "y": y, "groesse": size, "richtung": drehwert(mapper)}}],
-                   2.0)  # time: cap only, returns on the receipt
-    io.open(os.path.join(kern_dir(), "kern_bauplan.txt"), "w", encoding="utf-8", newline="\n").write(kern_plan_text(reihe, set(start), bool(plan_doc.get("schritte"))))
+        shc.senden(
+            [
+                {
+                    "player": SP,
+                    "baue": {
+                        "mapper": mapper,
+                        "x": x,
+                        "y": y,
+                        "groesse": size,
+                        "richtung": drehwert(mapper),
+                    },
+                }
+            ],
+            2.0,
+        )  # time: cap only, returns on the receipt
+    io.open(
+        os.path.join(kern_dir(), "kern_bauplan.txt"), "w", encoding="utf-8", newline="\n"
+    ).write(kern_plan_text(reihe, set(start), bool(plan_doc.get("schritte"))))
     note(step="plan", entries=len(reihe), sent_at_start=len(start))
     year0 = shc.lesen([(YEAR, 1)])[YEAR][0]
     tick0 = shc.zustand()["tick"]
     t0 = time.time()
-    shc.senden([{"tickpause": {"bei": tick0 + END_TICKS}}], 2.0)  # time: cap only, returns on the receipt
+    shc.senden(
+        [{"tickpause": {"bei": tick0 + END_TICKS}}], 2.0
+    )  # time: cap only, returns on the receipt
     size = os.path.getsize(W.B.LOG)
     shc.senden([{"pause": False}], 2.0)  # time: cap only, returns on the receipt
     wait_for_hold(size)
-    shc.senden([{"tickpause": "aus"}, {"pause": True}], 2.0)  # time: cap only, returns on the receipt
+    shc.senden(
+        [{"tickpause": "aus"}, {"pause": True}], 2.0
+    )  # time: cap only, returns on the receipt
     r = shc.lesen([(YEAR, 1), (FOOD_PRODUCED, 1)])
     tick = shc.zustand()["tick"]
     for name in KERN_FILES[1:]:
@@ -124,12 +166,37 @@ def run_kern(folder, row, plan_doc, note):
         if os.path.exists(src):
             os.replace(src, os.path.join(folder, name))
     journal = os.path.join(folder, "kern_bauen.txt")
-    lines = io.open(journal, encoding="utf-8").read().splitlines() if os.path.exists(journal) else []
-    count = {k: sum(1 for z in lines if z.startswith(k + " ")) for k in ("bau", "steht", "abgelehnt", "kauf", "verkauf", "zuzug",
-                                                                         "uhr_voll", "fehler", "halt")}
-    note(step="result", ticks=tick - tick0, wall_s=round(time.time() - t0, 1), year0=year0, year=r[YEAR][0],
-         two_years=r[YEAR][0] == year0 + 2, food_produced=r[FOOD_PRODUCED][0], journal_lines=len(lines), journal=count)
-    io.open(os.path.join(folder, "trees_end.json"), "w", encoding="utf-8").write(json.dumps(trees(), indent=1))
+    lines = (
+        io.open(journal, encoding="utf-8").read().splitlines() if os.path.exists(journal) else []
+    )
+    count = {
+        k: sum(1 for z in lines if z.startswith(k + " "))
+        for k in (
+            "bau",
+            "steht",
+            "abgelehnt",
+            "kauf",
+            "verkauf",
+            "zuzug",
+            "uhr_voll",
+            "fehler",
+            "halt",
+        )
+    }
+    note(
+        step="result",
+        ticks=tick - tick0,
+        wall_s=round(time.time() - t0, 1),
+        year0=year0,
+        year=r[YEAR][0],
+        two_years=r[YEAR][0] == year0 + 2,
+        food_produced=r[FOOD_PRODUCED][0],
+        journal_lines=len(lines),
+        journal=count,
+    )
+    io.open(os.path.join(folder, "trees_end.json"), "w", encoding="utf-8").write(
+        json.dumps(trees(), indent=1)
+    )
     return 0
 
 
@@ -165,7 +232,9 @@ def sell_amount(stock):
 
 
 def status():
-    z = [x for x in shc.senden([{"player": SP, "status": SP}], 3.0, bis="STATUS") if "STATUS" in x][-1]  # time: cap only, returns on the STATUS line
+    z = [x for x in shc.senden([{"player": SP, "status": SP}], 3.0, bis="STATUS") if "STATUS" in x][
+        -1
+    ]  # time: cap only, returns on the STATUS line
     return dict(kv.split("=", 1) for kv in z.split("STATUS ", 1)[1].split() if "=" in kv)
 
 
@@ -177,7 +246,9 @@ def wait_for_hold(log_size):
             text = f.read()
         if "TICKPAUSE: angehalten" in text:
             return
-        time.sleep(0.05)  # time: log read rate only; the game holds itself, so this value changes no tick (rule 29.11. 19:53)
+        time.sleep(
+            0.05
+        )  # time: log read rate only; the game holds itself, so this value changes no tick (rule 29.11. 19:53)
 
 
 def schedule(order="near", stagger="0"):
@@ -205,13 +276,19 @@ def stores(order):
 
 def standing(buildings, typ, xy):
     """Is a building of type typ of player SP standing at xy (granary 19, market 26, apple farm 32)?"""
-    return any(g.get("typ") == typ and g.get("besitzer") == SP and (g.get("x"), g.get("y")) == tuple(xy) for g in buildings)
+    return any(
+        g.get("typ") == typ and g.get("besitzer") == SP and (g.get("x"), g.get("y")) == tuple(xy)
+        for g in buildings
+    )
 
 
 def farm_standing(buildings, xy):
     """Is an apple farm (type 32) of player SP standing at xy? 'abgesetzt=true' in the log only means the command was sent - on
     29.11.2026 21:42 two of ten farms were sent and never built (lauf_r3)."""
-    return any(g.get("typ") == 32 and g.get("besitzer") == SP and (g.get("x"), g.get("y")) == tuple(xy) for g in buildings)
+    return any(
+        g.get("typ") == 32 and g.get("besitzer") == SP and (g.get("x"), g.get("y")) == tuple(xy)
+        for g in buildings
+    )
 
 
 def units_on(units, xy, size=10):
@@ -231,15 +308,34 @@ def lagebild_units():
 def place_check(xy):
     """The game's own placement check for one apple farm spot (logik platzkarte, builds nothing): '+' = allowed."""
     size0 = os.path.getsize(W.B.LOG)
-    shc.senden([{"player": SP, "platzkarte": {"spieler": SP, "mapper": FARM, "groesse": 10,
-                                              "x0": xy[0], "y0": xy[1], "x1": xy[0], "y1": xy[1]}}], 2.0)  # time: cap only
+    shc.senden(
+        [
+            {
+                "player": SP,
+                "platzkarte": {
+                    "spieler": SP,
+                    "mapper": FARM,
+                    "groesse": 10,
+                    "x0": xy[0],
+                    "y0": xy[1],
+                    "x1": xy[0],
+                    "y1": xy[1],
+                },
+            }
+        ],
+        2.0,
+    )  # time: cap only
     while True:
         with io.open(W.B.LOG, encoding="utf-8", errors="replace") as f:
             f.seek(size0)
             if "PLATZKARTE" in f.read():
                 break
-        time.sleep(0.05)  # time: log read rate only, the game is held, so this value changes no tick (rule 29.11. 19:53)
-    return io.open(os.path.join(W.B.ABZUG, "platzkarte.txt"), encoding="utf-8").read().splitlines()[1]
+        time.sleep(
+            0.05
+        )  # time: log read rate only, the game is held, so this value changes no tick (rule 29.11. 19:53)
+    return (
+        io.open(os.path.join(W.B.ABZUG, "platzkarte.txt"), encoding="utf-8").read().splitlines()[1]
+    )
 
 
 def missing_vorgaben(laufart, keys, path=VORGABEN):
@@ -278,14 +374,25 @@ def main(folder, row="7", order="near", stagger="0", probe="0", retry="0"):
 
     plan_doc = json.load(io.open(order, encoding="utf-8")) if order.endswith(".json") else {}
     laufart = plan_doc.get("laufart", "zehn_farmen")
-    used = ["karte", "startgueter", "wertung", "dauer", "farmzahl", "verkauf"] + (["nachklicken"] if int(retry) else [])
-    used += (["holzkauf_abriss"] if plan_doc.get("economy") else []) + (["huetten"] if plan_doc.get("hovels") else [])
+    used = ["karte", "startgueter", "wertung", "dauer", "farmzahl", "verkauf"] + (
+        ["nachklicken"] if int(retry) else []
+    )
+    used += (["holzkauf_abriss"] if plan_doc.get("economy") else []) + (
+        ["huetten"] if plan_doc.get("hovels") else []
+    )
     kern = bool(plan_doc.get("takt_bauer"))
-    if kern:                                     # the Kern retries, buys wood, places huts and reads every tick
-        used += [k for k in ("nachklicken", "holzkauf_abriss", "huetten", "lesetakt") if k not in used]
+    if kern:  # the Kern retries, buys wood, places huts and reads every tick
+        used += [
+            k for k in ("nachklicken", "holzkauf_abriss", "huetten", "lesetakt") if k not in used
+        ]
     gaps = missing_vorgaben(laufart, used)
     if gaps:
-        note(step="abort", reason="Vorgabe nicht fuer diesen Lauf erlaubt - Daniel fragen", laufart=laufart, missing=gaps)
+        note(
+            step="abort",
+            reason="Vorgabe nicht fuer diesen Lauf erlaubt - Daniel fragen",
+            laufart=laufart,
+            missing=gaps,
+        )
         return 3
     by_popularity = laufart == "farmzahl_frei"
     note(step="vorgaben", laufart=laufart, used=used)
@@ -303,8 +410,14 @@ def main(folder, row="7", order="near", stagger="0", probe="0", retry="0"):
 
     pending = schedule(order, stagger)
     refused = []
-    econ = order.endswith(".json") and bool(json.load(io.open(order, encoding="utf-8")).get("economy"))
-    hovel_spots = [tuple(h) for h in json.load(io.open(order, encoding="utf-8")).get("hovels", [])] if econ else []
+    econ = order.endswith(".json") and bool(
+        json.load(io.open(order, encoding="utf-8")).get("economy")
+    )
+    hovel_spots = (
+        [tuple(h) for h in json.load(io.open(order, encoding="utf-8")).get("hovels", [])]
+        if econ
+        else []
+    )
     farms_ordered, hovels_ordered = 0, []
     note(step="plan", order=order, stagger=stagger, farms=pending)
     granary, market = stores(order)
@@ -332,13 +445,32 @@ def main(folder, row="7", order="near", stagger="0", probe="0", retry="0"):
                 note(step="refused", at=xy, planned=t, sent=sent, checked=now, attempt=n)
                 if int(retry) and n < RETRY_LIMIT:
                     attempts[tuple(xy)] = n + 1
-                    pending.append((now, xy))         # due at once: sent again in this hold
+                    pending.append((now, xy))  # due at once: sent again in this hold
                     planned_of[tuple(xy)] = planned_of.get(tuple(xy), t)
                 elif int(retry):
-                    note(step="gave_up", at=xy, planned=planned_of.get(tuple(xy), t), attempts=n, tick=now)
+                    note(
+                        step="gave_up",
+                        at=xy,
+                        planned=planned_of.get(tuple(xy), t),
+                        attempts=n,
+                        tick=now,
+                    )
             elif n > 1:
-                placed.append({"at": xy, "planned": planned_of.get(tuple(xy), t), "stood_by": now, "attempts": n})
-                note(step="placed_after_retry", at=xy, planned=planned_of.get(tuple(xy), t), stood_by=now, attempts=n)
+                placed.append(
+                    {
+                        "at": xy,
+                        "planned": planned_of.get(tuple(xy), t),
+                        "stood_by": now,
+                        "attempts": n,
+                    }
+                )
+                note(
+                    step="placed_after_retry",
+                    at=xy,
+                    planned=planned_of.get(tuple(xy), t),
+                    stood_by=now,
+                    attempts=n,
+                )
         unchecked.clear()
 
     planned_of = {}
@@ -358,7 +490,13 @@ def main(folder, row="7", order="near", stagger="0", probe="0", retry="0"):
             if gold < cost or (need_hovel and not hovel_spots):
                 break
             if batches:
-                shc.senden([{"player": SP, "spielbefehl": {"nr": 38, "werte": [0, WOOD]}} for _ in range(batches)], 2.0)  # time: cap only
+                shc.senden(
+                    [
+                        {"player": SP, "spielbefehl": {"nr": 38, "werte": [0, WOOD]}}
+                        for _ in range(batches)
+                    ],
+                    2.0,
+                )  # time: cap only
                 note(step="buy_wood", batches=batches, tick=now)
             wood += batches * WOOD_BATCH
             gold -= batches * WOOD_BATCH_GOLD
@@ -396,19 +534,26 @@ def main(folder, row="7", order="near", stagger="0", probe="0", retry="0"):
             stores_unchecked = []
             if missing:
                 note(step="abort", reason="granary or market not built", missing=missing, tick=tick)
-                shc.senden([{"tickpause": "aus"}, {"pause": True}], 2.0)  # time: cap only, returns on the receipt
+                shc.senden(
+                    [{"tickpause": "aus"}, {"pause": True}], 2.0
+                )  # time: cap only, returns on the receipt
                 return 2
         if unchecked:
             check(tick)
             pending.sort(key=lambda e: e[0])
         due = [e for e in pending if e[0] <= tick]
         if due and int(probe):
-            W.buildings(SP)                      # writes lagebild.txt (units) as well
+            W.buildings(SP)  # writes lagebild.txt (units) as well
             units = lagebild_units()
             for _, xy in due:
                 on = units_on(units, xy)
-                note(step="probe", at=xy, tick=tick, check=place_check(xy),
-                     units=[{k: u[k] for k in ("nr", "typ", "x", "y", "zustand")} for u in on])
+                note(
+                    step="probe",
+                    at=xy,
+                    tick=tick,
+                    check=place_check(xy),
+                    units=[{k: u[k] for k in ("nr", "typ", "x", "y", "zustand")} for u in on],
+                )
         if not econ:
             for t, xy in due:
                 build("apple_farm", FARM, xy, 10)
@@ -422,35 +567,70 @@ def main(folder, row="7", order="near", stagger="0", probe="0", retry="0"):
         r = shc.lesen([(YEAR, 1), (MONTH, 1), (FOOD_PRODUCED, 1)])
         s = status()
         own = [g["typ"] for g in W.buildings(SP) if g.get("besitzer") == SP]
-        note(step="month", tick=tick, year=r[YEAR][0], month=r[MONTH][0], food_produced=r[FOOD_PRODUCED][0],
-             popularity=s.get("beliebt"), people=s.get("leute"), apples=s.get("apfel"), gold=s.get("gold"),
-             farms=own.count(32), granaries=own.count(19), markets=own.count(26))
+        note(
+            step="month",
+            tick=tick,
+            year=r[YEAR][0],
+            month=r[MONTH][0],
+            food_produced=r[FOOD_PRODUCED][0],
+            popularity=s.get("beliebt"),
+            people=s.get("leute"),
+            apples=s.get("apfel"),
+            gold=s.get("gold"),
+            farms=own.count(32),
+            granaries=own.count(19),
+            markets=own.count(26),
+        )
         apples = int(s.get("apfel", 0))
         if int(s.get("beliebt", FULL_POPULARITY)) < FULL_POPULARITY:
-            note(step="popularity_below_100", tick=tick, popularity=s.get("beliebt"), apples=apples, people=s.get("leute"))
+            note(
+                step="popularity_below_100",
+                tick=tick,
+                popularity=s.get("beliebt"),
+                apples=apples,
+                people=s.get("leute"),
+            )
         keep = keep_for_popularity(int(s.get("leute", 0))) if by_popularity else FOOD_CAP
         clicks, stock = 0, apples
         while stock > keep and stock - sell_amount(stock) >= keep:
             stock -= sell_amount(stock)
             clicks += 1
         if clicks:
-            shc.senden([{"player": SP, "spielbefehl": {"nr": 38, "werte": [1, APPLES]}} for _ in range(clicks)], 2.0)  # time: cap only
+            shc.senden(
+                [
+                    {"player": SP, "spielbefehl": {"nr": 38, "werte": [1, APPLES]}}
+                    for _ in range(clicks)
+                ],
+                2.0,
+            )  # time: cap only
             note(step="sell", apples=apples, clicks=clicks, expected_after=stock)
         if r[YEAR][0] >= year0 + 2:
             break
         if econ:
-            econ_build(tick)                         # after the sale: the gold of this hold is there
-    shc.senden([{"tickpause": "aus"}, {"pause": True}], 2.0)  # time: cap only, returns on the receipt
+            econ_build(tick)  # after the sale: the gold of this hold is there
+    shc.senden(
+        [{"tickpause": "aus"}, {"pause": True}], 2.0
+    )  # time: cap only, returns on the receipt
     if unchecked:
         check(shc.zustand()["tick"])
     total = time.time() - t0
     ticks = shc.zustand()["tick"] - tick0
-    note(step="result", ticks=ticks, wall_s=round(total, 1), running_s=round(running, 1),
-         ticks_per_s_running=round(ticks / running, 1) if running else None, year0=year0,
-         food_produced=shc.lesen([(FOOD_PRODUCED, 1)])[FOOD_PRODUCED][0], refused=refused, placed_after_retry=placed)
+    note(
+        step="result",
+        ticks=ticks,
+        wall_s=round(total, 1),
+        running_s=round(running, 1),
+        ticks_per_s_running=round(ticks / running, 1) if running else None,
+        year0=year0,
+        food_produced=shc.lesen([(FOOD_PRODUCED, 1)])[FOOD_PRODUCED][0],
+        refused=refused,
+        placed_after_retry=placed,
+    )
     # Plan step 1 (Daniel 20:55): every living tree at the end - rng1 is fixed at planting, so two runs of the same plan can be
     # compared tree by tree (same rng1 = same random draw).
-    io.open(os.path.join(folder, "trees_end.json"), "w", encoding="utf-8").write(json.dumps(trees(), indent=1))
+    io.open(os.path.join(folder, "trees_end.json"), "w", encoding="utf-8").write(
+        json.dumps(trees(), indent=1)
+    )
     return 0
 
 

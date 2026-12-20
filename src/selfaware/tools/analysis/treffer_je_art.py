@@ -34,13 +34,22 @@ def messen(pfad, ab=1):
     aus = {}
     for (art, opfer), c in sorted(zaehl.items()):
         wert, n = c.most_common(1)[0]
-        aus["%d %d" % (art, opfer)] = {"schaden": wert, "treffer": n, "anteil": round(n / sum(c.values()), 3), "alle": sum(c.values())}
+        aus["%d %d" % (art, opfer)] = {
+            "schaden": wert,
+            "treffer": n,
+            "anteil": round(n / sum(c.values()), 3),
+            "alle": sum(c.values()),
+        }
     return aus
 
 
 if __name__ == "__main__":
     erg = messen(sys.argv[1], int(sys.argv[2]) if len(sys.argv) > 2 else 1)
-    json.dump({"quelle": os.path.abspath(sys.argv[1]), "paare": erg}, open(ZIEL, "w", encoding="utf-8"), indent=1)
+    json.dump(
+        {"quelle": os.path.abspath(sys.argv[1]), "paare": erg},
+        open(ZIEL, "w", encoding="utf-8"),
+        indent=1,
+    )
     for k, v in erg.items():
         print(k, v)
     print("->", ZIEL)

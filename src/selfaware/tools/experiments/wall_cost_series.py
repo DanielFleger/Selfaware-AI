@@ -21,11 +21,28 @@ from selfaware.game.ucp.drehwert import drehwert
 from selfaware.tools.experiments import l1_goods_ledger_run as L
 
 PD = L.PD
-FIELDS = {"wood": L.STOCK + 2 * 4, "stone": L.STOCK + 4 * 4, "pitch": L.STOCK + 7 * 4,
-          "partial_wood": PD + 0x214C, "partial_stone": PD + 0x2150, "refund_frac": PD + 0x2218}
+FIELDS = {
+    "wood": L.STOCK + 2 * 4,
+    "stone": L.STOCK + 4 * 4,
+    "pitch": L.STOCK + 7 * 4,
+    "partial_wood": PD + 0x214C,
+    "partial_stone": PD + 0x2150,
+    "refund_frac": PD + 0x2218,
+}
 # mapper -> name; placed through ClickPlaceWall (25) except the pitch ditch (building placement, mapper 99)
-TYPES = [(24, "plateau (low wall?)"), (25, "wall"), (26, "crenel"), (27, "stair"), (181, "stair1"), (182, "stair2"),
-         (183, "stair3"), (184, "stair4"), (185, "stair5"), (46, "woodwall"), (99, "pitch ditch")]
+TYPES = [
+    (24, "plateau (low wall?)"),
+    (25, "wall"),
+    (26, "crenel"),
+    (27, "stair"),
+    (181, "stair1"),
+    (182, "stair2"),
+    (183, "stair3"),
+    (184, "stair4"),
+    (185, "stair5"),
+    (46, "woodwall"),
+    (99, "pitch ditch"),
+]
 
 
 def values():
@@ -48,8 +65,12 @@ def main(folder):
     shc.ansicht_als(L.SP)
     for adr, val in ((0x0191DE10 + L.SP * 4, 1), (PD + 0x2300, 0), (0x0191DE7C + L.SP * 4, 0)):
         shc.senden([{"poke": adr, "wert": val}], 1.0)
-    keep = next(g for g in L.buildings() if g.get("besitzer") == L.SP and g["typ"] in (40, 41, 42, 43, 44, 45))
-    for ware, times in ((L.STONE, 6), (L.WOOD, 4), (L.PITCH, 3)):   # enough stock for every type
+    keep = next(
+        g
+        for g in L.buildings()
+        if g.get("besitzer") == L.SP and g["typ"] in (40, 41, 42, 43, 44, 45)
+    )
+    for ware, times in ((L.STONE, 6), (L.WOOD, 4), (L.PITCH, 3)):  # enough stock for every type
         for _ in range(times):
             L.command(38, [0, ware])
             L.run_ticks(3)
@@ -59,7 +80,7 @@ def main(folder):
     placed = []
     for mapper, name in TYPES:
         cells = [(x, y) for x, y in spots if y == spots[0][1] + 2 * row][:5]
-        if len(cells) < 5:   # next free row with five tiles
+        if len(cells) < 5:  # next free row with five tiles
             ys = sorted({y for _, y in spots})
             for yy in ys:
                 c = [(x, y) for x, y in spots if y == yy][:5]
@@ -72,7 +93,15 @@ def main(folder):
         for i, (x, y) in enumerate(cells, 1):
             if mapper == 99:
                 soll = drehwert(99)  # B-144
-                shc.senden([{"player": L.SP, "baue": {"mapper": 99, "x": x, "y": y, "groesse": 1, "richtung": soll}}], 1.0)
+                shc.senden(
+                    [
+                        {
+                            "player": L.SP,
+                            "baue": {"mapper": 99, "x": x, "y": y, "groesse": 1, "richtung": soll},
+                        }
+                    ],
+                    1.0,
+                )
             else:
                 L.command(25, [x, y, x, y, mapper, 1])
             L.run_ticks(5)

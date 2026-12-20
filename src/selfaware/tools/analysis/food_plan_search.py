@@ -22,11 +22,13 @@ from selfaware.tools.analysis import food_model as M
 from selfaware.tools.analysis.food_series import SETTINGS
 from selfaware.tools.experiments import food_speed_run as F
 
-CANDIDATES = 30        # nearest grid spots offered to the search (the near plan used the nearest 10)
-FARMS = 10             # Daniel 19:4x: up to 10 apple farms
-LATEST = 2 * M.CYCLE   # time: build ticks searched in the first two tree cycles (2 x 2080, TreeStageLevels[15])
+CANDIDATES = 30  # nearest grid spots offered to the search (the near plan used the nearest 10)
+FARMS = 10  # Daniel 19:4x: up to 10 apple farms
+LATEST = (
+    2 * M.CYCLE
+)  # time: build ticks searched in the first two tree cycles (2 x 2080, TreeStageLevels[15])
 POP, CHILDREN = 20, 40
-TOP = 3                # Daniel 21:23 "die vielversprechendsten" - 3 as proposed at 21:22
+TOP = 3  # Daniel 21:23 "die vielversprechendsten" - 3 as proposed at 21:22
 
 
 def score(plan, spots):
@@ -69,7 +71,9 @@ def search(generations=60, seed=1, journal=None):
         pop = sorted(uniq.values(), key=lambda e: -e[0][0])[:POP]
         if journal:
             (s, got), best = pop[0]
-            journal.write(json.dumps({"generation": g + 1, "mean": s, "settings": got, "plan": best}) + "\n")
+            journal.write(
+                json.dumps({"generation": g + 1, "mean": s, "settings": got, "plan": best}) + "\n"
+            )
     return pop, spots
 
 
@@ -80,10 +84,14 @@ def main(folder, generations="60", seed="1"):
     top = []
     for n, ((s, got), plan) in enumerate(pop[:TOP], 1):
         farms = [[spots[i][0], spots[i][1], t] for i, t in plan]
-        io.open(os.path.join(folder, "top%d.json" % n), "w", encoding="utf-8").write(json.dumps({"farms": farms}))
+        io.open(os.path.join(folder, "top%d.json" % n), "w", encoding="utf-8").write(
+            json.dumps({"farms": farms})
+        )
         top.append({"name": "top%d" % n, "expected_mean": s, "expected": got, "farms": farms})
         print("top%d" % n, s, got, farms, flush=True)
-    io.open(os.path.join(folder, "vorhersage.json"), "w", encoding="utf-8").write(json.dumps(top, indent=1))
+    io.open(os.path.join(folder, "vorhersage.json"), "w", encoding="utf-8").write(
+        json.dumps(top, indent=1)
+    )
     return 0
 
 

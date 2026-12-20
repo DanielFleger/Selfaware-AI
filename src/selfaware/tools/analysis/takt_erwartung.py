@@ -17,12 +17,16 @@ import sys
 
 from selfaware.tools.analysis import food_economy as E
 
-PICK, WALK = 110, 16  # source: best fit of 13 runs on 29.11.2026 (walk 16 measured 22:06, pick 110 fitted, error sum 141)
+PICK, WALK = (
+    110,
+    16,
+)  # source: best fit of 13 runs on 29.11.2026 (walk 16 measured 22:06, pick 110 fitted, error sum 141)
 
 
 def base_order(plan):
-    return ([["granary", *plan["granary"], 0], ["market", *plan["market"], 0]]
-            + [["farm", x, y, t] for x, y, t in plan["farms"]])
+    return [["granary", *plan["granary"], 0], ["market", *plan["market"], 0]] + [
+        ["farm", x, y, t] for x, y, t in plan["farms"]
+    ]
 
 
 def food_of(plan, reihe):
@@ -48,13 +52,19 @@ def place_huts(plan):
     tried = []
     for hx, hy in plan.get("hovels", []):
         best = None
-        nachbarn = [i for i, e in enumerate(reihe) if e[0] == "farm" and luecke((e[1], e[2], 10), (hx, hy, 4)) <= NEBEN]  # vorgabe: markt_huetten_weg
+        nachbarn = [
+            i
+            for i, e in enumerate(reihe)
+            if e[0] == "farm" and luecke((e[1], e[2], 10), (hx, hy, 4)) <= NEBEN
+        ]  # vorgabe: markt_huetten_weg
         frueh = max(nachbarn, default=1) + 1
         nur_takt0 = all(reihe[i][3] == 0 for i in nachbarn)  # vorgabe: markt_huetten_weg
         for pos in range(max(2, frueh), len(reihe) + 1):
             for ab in (0, 1):
-                if ab == 0 and (pos != max(2, frueh) or not nur_takt0):  # vorgabe: markt_huetten_weg
-                    continue                          # ab 0 is sent at tick 0 in plan order; only if every neighbour farm goes then too
+                if ab == 0 and (
+                    pos != max(2, frueh) or not nur_takt0
+                ):  # vorgabe: markt_huetten_weg
+                    continue  # ab 0 is sent at tick 0 in plan order; only if every neighbour farm goes then too
                 cand = reihe[:pos] + [["huette", hx, hy, ab]] + reihe[pos:]
                 f = food_of(plan, cand)
                 tried.append({"hut": [hx, hy], "pos": pos, "ab": ab, "food": f})
@@ -71,17 +81,45 @@ def main(*paths):
         old = E.simulate(plan, PICK, WALK)[0]
         no_huts = food_of(plan, base_order(plan))
         reihe, tried = place_huts(plan)
-        food, ready, huts, log = E.simulate_takt({"granary": plan["granary"], "reihe": reihe}, PICK, WALK)
+        food, ready, huts, log = E.simulate_takt(
+            {"granary": plan["granary"], "reihe": reihe}, PICK, WALK
+        )
         out = dict(plan)
-        out.update({"laufart": "farmzahl_frei", "takt_bauer": True, "economy": True, "reihe": reihe,
-                    "daniel": "30.11.2026 18:04 bitte so bauen / 18:11 Ja, in den Kern - Takt-Bauer, Huetten als eigene Eintraege",
-                    "erwartung": {"modell_takt": food, "modell_monat_alt": old, "ohne_huetten": no_huts, "huetten_takte": huts,
-                                  "farm_takte": [r for r, e in zip(ready, reihe) if e[0] == "farm"], "pick": PICK, "walk": WALK}})
+        out.update(
+            {
+                "laufart": "farmzahl_frei",
+                "takt_bauer": True,
+                "economy": True,
+                "reihe": reihe,
+                "daniel": "30.11.2026 18:04 bitte so bauen / 18:11 Ja, in den Kern - Takt-Bauer, Huetten als eigene Eintraege",
+                "erwartung": {
+                    "modell_takt": food,
+                    "modell_monat_alt": old,
+                    "ohne_huetten": no_huts,
+                    "huetten_takte": huts,
+                    "farm_takte": [r for r, e in zip(ready, reihe, strict=False) if e[0] == "farm"],
+                    "pick": PICK,
+                    "walk": WALK,
+                },
+            }
+        )
         target = path[:-5] + "_takt.json"
         io.open(target, "w", encoding="utf-8").write(json.dumps(out, ensure_ascii=False, indent=1))
-        io.open(path[:-5] + "_takt_versuche.json", "w", encoding="utf-8").write(json.dumps(tried, indent=1))
-        rows.append({"plan": os.path.basename(path), "farms": len(plan["farms"]), "huts": len(plan.get("hovels", [])),
-                     "model_month_old": old, "model_tick": food, "without_huts": no_huts, "hut_ticks": huts, "file": target})
+        io.open(path[:-5] + "_takt_versuche.json", "w", encoding="utf-8").write(
+            json.dumps(tried, indent=1)
+        )
+        rows.append(
+            {
+                "plan": os.path.basename(path),
+                "farms": len(plan["farms"]),
+                "huts": len(plan.get("hovels", [])),
+                "model_month_old": old,
+                "model_tick": food,
+                "without_huts": no_huts,
+                "hut_ticks": huts,
+                "file": target,
+            }
+        )
         print(json.dumps(rows[-1], ensure_ascii=False), flush=True)
     return rows
 

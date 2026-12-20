@@ -51,7 +51,7 @@ LENKER_ARGS = ("leere_ki=nein experiment=ja regel50=nein minuten=600 tempo=100 b
 
 # 19.10. 22:35 (Daniel 22:33 "spielen kann ich nicht, weil das Spiel haengt"; 21:25 "wenn ich Markt oder Soeldnerposten
 # benutze, haengt er"): im Spiel gibt es ZWEI Ansichten - 14 MVT_BUILD_MENU (Baumenue) und 16 MVT_BUILDING_AND_STATUS_MENU
-# (ein Gebaeude angeklickt, z. B. Markt oder Soeldnerposten); abgelesen OpenSHC-Enum MenuViewType (data/research/enum_ansicht.txt),
+# (ein Gebaeude angeklickt, z. B. Markt oder Soeldnerposten); abgelesen OpenSHC-Enum MenuViewType (shc-lexicon/data/research/enum_ansicht.txt),
 # der Lenker kannte beide schon (erstes_spiel.py). Die Wache kannte nur 14: oeffnete Daniel ein Gebaeude, hielt sie die
 # Partie fuer verlassen, beendete SamurAI und stellte die Tick-Pause scharf - die hielt dann sein Spiel an.
 IM_SPIEL = (14, 16)

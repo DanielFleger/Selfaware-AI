@@ -51,7 +51,10 @@ NAHKAMPF_MODULE = (
     ("Truppen je Ziel (Verteiler)", "Kern 86/112"),
 )
 FERNKAMPF_MODULE = (
-    ("Fernkampf: Ziel nach Wert, Stand in Reichweite ausserhalb der Gefahr, Ausweichen", "Kern 117"),
+    (
+        "Fernkampf: Ziel nach Wert, Stand in Reichweite ausserhalb der Gefahr, Ausweichen",
+        "Kern 117",
+    ),
 )
 
 

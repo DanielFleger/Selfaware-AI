@@ -18,14 +18,14 @@ Gold only arrives at month holds, so a farm that waits for money is built at the
 from selfaware.tools.analysis import food_model as M
 
 START = {"wood": 40, "gold": 150, "apples": 20}
-FARM_COST = (3, 15)                 # wood, gold
+FARM_COST = (3, 15)  # wood, gold
 GRANARY_WOOD, HOVEL_WOOD = 5, 5
 WOOD_BATCH, WOOD_BATCH_GOLD = 5, 15
 APPLE_GOLD = 3
 SELL_ABOVE = 100
 KEEP_ROOM, HOVEL_ROOM = 10, 8
-ARRIVAL = 200                       # time: vclock 2000 per peasant / 10 per tick (Wissensstand 13z), matches 4/8/10 at month holds
-MONTH = 800                         # time: one calendar month, measured 29.08. and 29.11.
+ARRIVAL = 200  # time: vclock 2000 per peasant / 10 per tick (Wissensstand 13z), matches 4/8/10 at month holds
+MONTH = 800  # time: one calendar month, measured 29.08. and 29.11.
 EAT_PER_TICK, EAT_UNIT = 3, 15000
 
 
@@ -38,7 +38,9 @@ def sell_amount(stock):
 # Start delay of every new farmer. Tried 29.11.2026 23:5x on the runs kombiniert 507, 20 farms 614, 40 farms 768 (the game's first
 # harvests come later than food_model gives: food 21 vs 48 at tick 3200). It did NOT hold: the best fit (1600) put the 10-farm
 # run at 438 instead of 507. Kept at 0 until the first harvest is measured in the game.
-START_DELAY = 0  # time: 0 = rules of food_model only; the fit on the three economy runs sets the real value
+START_DELAY = (
+    0  # time: 0 = rules of food_model only; the fit on the three economy runs sets the real value
+)
 
 
 def arrivals(n, hovel_ticks, end=M.END):
@@ -46,8 +48,15 @@ def arrivals(n, hovel_ticks, end=M.END):
     out, t = [], 0
     for k in range(1, n + 1):
         t = t + ARRIVAL
-        room_from = 0 if k <= KEEP_ROOM else (hovel_ticks[(k - KEEP_ROOM - 1) // HOVEL_ROOM]
-                                             if (k - KEEP_ROOM - 1) // HOVEL_ROOM < len(hovel_ticks) else end)
+        room_from = (
+            0
+            if k <= KEEP_ROOM
+            else (
+                hovel_ticks[(k - KEEP_ROOM - 1) // HOVEL_ROOM]
+                if (k - KEEP_ROOM - 1) // HOVEL_ROOM < len(hovel_ticks)
+                else end
+            )
+        )
         t = max(t, room_from)
         out.append(t + START_DELAY)
     return out
@@ -97,14 +106,24 @@ def economy(farms, desired, deliveries, end=M.END):
                 n = sell_amount(apples)
                 apples -= n
                 gold += n * APPLE_GOLD
-        for i in range(len(farms)):                  # in plan order: a later farm never jumps an earlier one that waits
+        for i in range(
+            len(farms)
+        ):  # in plan order: a later farm never jumps an earlier one that waits
             if built[i] is None:
                 if desired[i] <= t and try_build(i, t):
                     continue
                 if desired[i] <= t:
                     break
         people_at = arrivals(len(farms), hovels, end)
-        log.append({"tick": t, "gold": gold, "wood": wood, "apples": apples, "farms": sum(b is not None for b in built)})
+        log.append(
+            {
+                "tick": t,
+                "gold": gold,
+                "wood": wood,
+                "apples": apples,
+                "farms": sum(b is not None for b in built),
+            }
+        )
     return built, hovels, log
 
 
@@ -137,8 +156,15 @@ def simulate(plan, pick, walk=M.WALK, end=M.END, rounds=8):
 # ---------------------------------------------------------------------------------------------------------------------------------
 # Takt-Bauer (#367, docs/plans/Plan_Takt_Bauer.md, Daniel 30.11.2026 18:04 "bitte so bauen", 18:11 "Ja, in den Kern"): the same rules
 # as crates/samurai-kern/src/bauen.rs, decided every tick, so the expectation fits a run with the Kern.
-TAKT_COSTS = {"farm": FARM_COST, "huette": (HOVEL_WOOD, 0), "granary": (GRANARY_WOOD, 0), "market": (0, 0)}
-RESERVE_TICKS = 400  # time: two weeks of 200 ticks (Wissensstand.md:2800, measured) - bauen.rs RESERVE_TAKTE
+TAKT_COSTS = {
+    "farm": FARM_COST,
+    "huette": (HOVEL_WOOD, 0),
+    "granary": (GRANARY_WOOD, 0),
+    "market": (0, 0),
+}
+RESERVE_TICKS = (
+    400  # time: two weeks of 200 ticks (Wissensstand.md:2800, measured) - bauen.rs RESERVE_TAKTE
+)
 ARRIVAL_FASTEST = 200  # time: one peasant per 2000 / 10 per tick (Wissensstand 13z, measured 02.11.) - bauen.rs ZUZUG_TAKTE
 
 
@@ -159,13 +185,13 @@ def economy_takt(reihe, deliveries, end=M.END):
     for i, (kind, _, _, ab) in enumerate(reihe):
         if ab == 0 and gold >= TAKT_COSTS[kind][1]:
             gold -= TAKT_COSTS[kind][1]
-            ready[i] = 1                                   # sent while held at tick 0, runs on tick 1
+            ready[i] = 1  # sent while held at tick 0, runs on tick 1
             if kind == "huette":
                 huts_at_start.append(1)
     deliveries = sorted(deliveries)
     d, eat_acc, people, room = 0, 0, 0, KEEP_ROOM
     next_arrival = ARRIVAL
-    gold_next, wood_next = 0, 0                            # sales and buys land one tick later
+    gold_next, wood_next = 0, 0  # sales and buys land one tick later
     huts, log = list(huts_at_start), []
     first_open = 0
     for t in range(1, end + 1):
@@ -175,17 +201,25 @@ def economy_takt(reihe, deliveries, end=M.END):
         while d < len(deliveries) and deliveries[d] <= t:
             apples += 3
             d += 1
-        room = KEEP_ROOM + HOVEL_ROOM * sum(1 for i, e in enumerate(reihe) if e[0] == "huette" and ready[i] is not None and ready[i] <= t)
+        room = KEEP_ROOM + HOVEL_ROOM * sum(
+            1
+            for i, e in enumerate(reihe)
+            if e[0] == "huette" and ready[i] is not None and ready[i] <= t
+        )
         if people < room and t >= next_arrival:
             people += 1
             next_arrival = t + ARRIVAL
         elif people >= room:
-            next_arrival = max(next_arrival, t)            # the clock stands full: the next one comes the tick a place is free
+            next_arrival = max(
+                next_arrival, t
+            )  # the clock stands full: the next one comes the tick a place is free
         eat_acc += people * EAT_PER_TICK
         while eat_acc >= EAT_UNIT and apples > 0:
             apples -= 1
             eat_acc -= EAT_UNIT
-        market = any(e[0] == "market" and ready[i] is not None and ready[i] <= t for i, e in enumerate(reihe))
+        market = any(
+            e[0] == "market" and ready[i] is not None and ready[i] <= t for i, e in enumerate(reihe)
+        )
         while first_open < len(reihe) and ready[first_open] is not None:
             first_open += 1
         for i in range(first_open, len(reihe)):
@@ -214,8 +248,16 @@ def economy_takt(reihe, deliveries, end=M.END):
                 apples -= n
                 gold_next += n * APPLE_GOLD
         if t % MONTH == 0:
-            log.append({"tick": t, "gold": gold, "wood": wood, "apples": apples, "people": people,
-                        "built": sum(r is not None for r in ready)})
+            log.append(
+                {
+                    "tick": t,
+                    "gold": gold,
+                    "wood": wood,
+                    "apples": apples,
+                    "people": people,
+                    "built": sum(r is not None for r in ready),
+                }
+            )
     return ready, huts, log
 
 

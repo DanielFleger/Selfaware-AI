@@ -14,16 +14,20 @@ vernichtet alles im Lager") oder geht nicht. Ob sich der Abriss dort lohnt, rech
 Pruefung ohne Spiel: tests/test_brandschutz.py.
 """
 
-NIE_ABREISSEN = {41: "Bergfried", 10: "Lagerplatz (Inhalt ginge verloren)", 19: "Kornspeicher (Inhalt ginge verloren)"}
-WIEDERHOLEN = 100   # eigener Startwert: so viele Takte nach einem Abriss-Befehl, der nicht wirkte, wird er wiederholt
+NIE_ABREISSEN = {
+    41: "Bergfried",
+    10: "Lagerplatz (Inhalt ginge verloren)",
+    19: "Kornspeicher (Inhalt ginge verloren)",
+}
+WIEDERHOLEN = 100  # eigener Startwert: so viele Takte nach einem Abriss-Befehl, der nicht wirkte, wird er wiederholt
 
 
 class Brandschutz:
     def __init__(self, sp):
         self.sp = sp
-        self.gesendet = {}       # uid -> Takt des letzten Abriss-Befehls
-        self.gemeldet = set()    # uid der Ausnahmen, die schon gemeldet sind
-        self.braende = set()     # uid jedes eigenen Gebaeudes, das in dieser Partie gebrannt hat (Fehlergroesse eigene_braende)
+        self.gesendet = {}  # uid -> Takt des letzten Abriss-Befehls
+        self.gemeldet = set()  # uid der Ausnahmen, die schon gemeldet sind
+        self.braende = set()  # uid jedes eigenen Gebaeudes, das in dieser Partie gebrannt hat (Fehlergroesse eigene_braende)
 
     def schritt(self, G, t, abreissen):
         """G: Gebaeudeliste ({nr: {besitzer, typ, x, y, uid, feuer}}), abreissen(nr) -> Antwortzeilen. Gibt [Ereignis-Texte]."""
@@ -37,14 +41,32 @@ class Brandschutz:
             if g["typ"] in NIE_ABREISSEN:
                 if uid not in self.gemeldet:
                     self.gemeldet.add(uid)
-                    aus.append("BRAND: %s Nr %d bei (%d,%d) brennt - nicht abgerissen (%s)" % (
-                        NIE_ABREISSEN[g["typ"]].split(" (")[0], nr, g["x"], g["y"], NIE_ABREISSEN[g["typ"]]))
+                    aus.append(
+                        "BRAND: %s Nr %d bei (%d,%d) brennt - nicht abgerissen (%s)"
+                        % (
+                            NIE_ABREISSEN[g["typ"]].split(" (")[0],
+                            nr,
+                            g["x"],
+                            g["y"],
+                            NIE_ABREISSEN[g["typ"]],
+                        )
+                    )
                 continue
-            if t - self.gesendet.get(uid, -10 ** 9) < WIEDERHOLEN:
+            if t - self.gesendet.get(uid, -(10**9)) < WIEDERHOLEN:
                 continue
             wieder = uid in self.gesendet
             self.gesendet[uid] = t
             antwort = " ".join(str(z) for z in (abreissen(nr) or []) if "ABREISS" in str(z).upper())
-            aus.append("BRAND: Gebaeude Nr %d (Art %d) bei (%d,%d) brennt (Brandzeit %d) - %sabgerissen: %s" % (
-                nr, g["typ"], g["x"], g["y"], g["feuer"], "erneut " if wieder else "", antwort[-120:] or "keine Antwort"))
+            aus.append(
+                "BRAND: Gebaeude Nr %d (Art %d) bei (%d,%d) brennt (Brandzeit %d) - %sabgerissen: %s"
+                % (
+                    nr,
+                    g["typ"],
+                    g["x"],
+                    g["y"],
+                    g["feuer"],
+                    "erneut " if wieder else "",
+                    antwort[-120:] or "keine Antwort",
+                )
+            )
         return aus

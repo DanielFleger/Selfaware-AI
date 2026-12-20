@@ -2,7 +2,7 @@
 """Market probe (#367). Daniel 29.11.2026 16:53 "du weißt hoffentlich für jede ressourcen wie viel verkauft wird wenn man im
 markt einmal auf verkaufen klickt bzw. kaufen"; 16:54 "Ja, so eintragen und mitmessen".
 
-Original (data/research/funktionswissen/eingang): getSellResourceAmount 0x00458940 (spiel_160.txt) - one sell click takes, by the
+Original (shc-lexicon/data/research/funktionswissen/eingang): getSellResourceAmount 0x00458940 (spiel_160.txt) - one sell click takes, by the
 player's own stock of that ware: 0-4 all, 5-49 -> 5, 50-99 -> 10, 100-199 -> 20, from 200 -> 50; ProcessBuyOrSell 0x00465E60
 (spiel_159.txt) - one buy click brings 5 when gold and room suffice. Expectations below come from that code, fixed before the run.
 
@@ -79,7 +79,9 @@ def main(folder, sp="1"):
         print(json.dumps(k, ensure_ascii=False)[:300], flush=True)
 
     shc.senden([{"pause": True}], 2.0)
-    piles = [g["nr"] for g in W.buildings(sp) if g.get("besitzer") == sp and g["typ"] == W.STOCKPILE]
+    piles = [
+        g["nr"] for g in W.buildings(sp) if g.get("besitzer") == sp and g["typ"] == W.STOCKPILE
+    ]
     note(step="piles", piles=piles)
     for ware, start in SERIES:
         # every series ends at 0, so the next one fills from 0
@@ -95,18 +97,36 @@ def main(folder, sp="1"):
             W.run_ticks(3)
             after, gold1, _ = stock_of(sp, ware)
             sold, expected = before - after, sell_amount(before)
-            note(step="sell", ware=ware, stock=before, sold=sold, expected=expected, match=sold == expected, gold=gold1 - gold0)
+            note(
+                step="sell",
+                ware=ware,
+                stock=before,
+                sold=sold,
+                expected=expected,
+                match=sold == expected,
+                gold=gold1 - gold0,
+            )
             ok &= sold == expected
     for ware in (W.STONE, WOOD):
         before, gold0, _ = stock_of(sp, ware)
         W.command(sp, 38, [0, ware])
         W.run_ticks(3)
         after, gold1, _ = stock_of(sp, ware)
-        note(step="buy", ware=ware, stock=before, got=after - before, expected=5 if gold0 > 0 else 0,
-             match=(after - before) == (5 if gold0 > 0 else 0), gold=gold1 - gold0)
+        note(
+            step="buy",
+            ware=ware,
+            stock=before,
+            got=after - before,
+            expected=5 if gold0 > 0 else 0,
+            match=(after - before) == (5 if gold0 > 0 else 0),
+            gold=gold1 - gold0,
+        )
         ok &= (after - before) == (5 if gold0 > 0 else 0)
     W.run_ticks(110)
-    shutil.copy2(os.path.join(W.B.SPIEL, "ucp", "villagestudio", "kern_goods.txt"), os.path.join(folder, "kern_goods.txt"))
+    shutil.copy2(
+        os.path.join(W.B.SPIEL, "ucp", "villagestudio", "kern_goods.txt"),
+        os.path.join(folder, "kern_goods.txt"),
+    )
     note(step="end", all_match=ok)
     return 0 if ok else 2
 

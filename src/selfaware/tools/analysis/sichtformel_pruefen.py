@@ -28,7 +28,9 @@ class Karte:
     def setze(self, grundriss, anker, gid):
         ax, ay = anker
         for dx, dy, lg, g, h, ty in grundriss["felder"]:
-            nr = gid * 1000 + ty if g else 0   # one id per building inside the footprint (Kaserne: Hof, Trainingsplaetze)
+            nr = (
+                gid * 1000 + ty if g else 0
+            )  # one id per building inside the footprint (Kaserne: Hof, Trainingsplaetze)
             self.f[(ax + dx, ay + dy)] = (lg, nr, BODEN_HOEHE + h)
             if g:
                 self.typen[nr] = ty
@@ -60,9 +62,11 @@ def tabelle_lesen(pfad):
 
 def vorhersage(k, tab, schuetzen, ziel):
     """Over all micro offsets inside the tiles: (frei in der Mitte, frei bei allen, frei bei keinem)."""
+
     def frei(ox, oy):
         z = (ziel[0] * 8 + ox, ziel[1] * 8 + oy, ziel)
         return any(S.schuss_frei(k, tab, (s[0] * 8 + ox, s[1] * 8 + oy, s), z) for s in schuetzen)
+
     mitte = frei(STELLE, STELLE)
     alle = [frei(ox, oy) for ox in range(8) for oy in range(8)]
     return mitte, all(alle), not any(alle)
@@ -85,10 +89,14 @@ def pruefen(grundrisse, tab, messung):
                 gt, gx, gy = next(tuple(map(int, e)) for e in r["gebaeude_steht"] if int(e[0]) == t)
                 k.setze(g, (gx, gy), 1)
             sx, sy = r["ort_schuetze"]
-            schuetzen = [(sx + 1, sy + 1 + i) for i in range(len(r["schuetzen"]))]  # setzeEinheit: 1 Feld weiter
+            schuetzen = [
+                (sx + 1, sy + 1 + i) for i in range(len(r["schuetzen"]))
+            ]  # setzeEinheit: 1 Feld weiter
             zx, zy = r["ort_ziel"]
             ziel = (zx + 1, zy + 1)
-            getroffen = any(x[1] != "tot" for x in r["treffer"]) or any(x[1] == "tot" for x in r["treffer"])
+            getroffen = any(x[1] != "tot" for x in r["treffer"]) or any(
+                x[1] == "tot" for x in r["treffer"]
+            )
             fall = name
         else:  # Raster
             if r["ohne_gebaeude"]:
@@ -117,13 +125,22 @@ def main(gpfad, tpfad, *messungen):
         z = pruefen(grundrisse, tab, m)
         falsch = [x for x in z if x[1] != x[2]]
         knapp = [x for x in z if not x[3] and not x[4]]
-        print("%s: %d Faelle, Vorhersage (gemessene Stelle im Feld) falsch: %d, knapp (haengt von der Stelle im Feld ab): %d" % (
-            m, len(z), len(falsch), len(knapp)))
+        print(
+            "%s: %d Faelle, Vorhersage (gemessene Stelle im Feld) falsch: %d, knapp (haengt von der Stelle im Feld ab): %d"
+            % (m, len(z), len(falsch), len(knapp))
+        )
         for fall, getroffen, mitte, immer, nie in z:
             mark = "FALSCH" if getroffen != mitte else ("knapp" if not immer and not nie else "")
             if mark or "deckung" in m:
-                print("  %-10s gemessen %-9s vorhergesagt %-9s %s" % (fall, "getroffen" if getroffen else "gedeckt",
-                                                                   "frei" if mitte else "gedeckt", mark))
+                print(
+                    "  %-10s gemessen %-9s vorhergesagt %-9s %s"
+                    % (
+                        fall,
+                        "getroffen" if getroffen else "gedeckt",
+                        "frei" if mitte else "gedeckt",
+                        mark,
+                    )
+                )
 
 
 if __name__ == "__main__":

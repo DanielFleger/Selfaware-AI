@@ -7,7 +7,7 @@ und schreibt
   - data/research/lernen/partie_<stamp>.json   alles zu dieser Partie
   - data/research/lernen/partien.jsonl         eine Zeile je Partie (waechst; Grundlage fuers Selbstlernen)
 Inhalt (alles gemessen, nichts geschaetzt):
-  - Kampfeinheiten je Spieler alle 3.000 Ticks, mit Namen aus dem Spiel (OpenSHC-Enum UnitType, data/research/enum_einheiten.txt);
+  - Kampfeinheiten je Spieler alle 3.000 Ticks, mit Namen aus dem Spiel (OpenSHC-Enum UnitType, shc-lexicon/data/research/enum_einheiten.txt);
     Huehner/Muetter/Kinder (62-64) zaehlen NICHT
   - Gold des Lenkers ueber die Zeit (aus seinen ANWERBEN-BREMSE-Zeilen), Zahl der Bremsen und Anwerbungen
   - Ereigniszaehler (Feldzug, Raid, Stillstand, Hunger, Planer wartet, Seasoning)
@@ -37,7 +37,8 @@ EREIGNISSE = ("ANWERBEN-BREMSE", "WERBE", "FELDZUG", "RAID", "STILLSTAND", "HUNG
 
 def namen():
     n, drin = {}, False
-    for z in open(os.path.join(D, "enum_einheiten.txt"), encoding="utf-8"):
+    # the OpenSHC enums live in the SHC lexicon since 20.12.2026 (repo shc-lexicon)
+    for z in open(_workspace.lexicon_file("data", "research", "enum_einheiten.txt"), encoding="utf-8"):
         if z.startswith("### "):
             drin = z.split()[1] == "UnitType"
             continue

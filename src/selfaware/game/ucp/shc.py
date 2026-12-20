@@ -573,7 +573,7 @@ def laden(name):
     return "'%s' geladen, haelt bei Takt %d: %s" % (name, z["tick"], z["text"])
 
 
-MAP_CHOICE = 35          # view of the castle builder map choice (measured 29.11.2026 19:45)
+MAP_CHOICE = 35  # view of the castle builder map choice (measured 29.11.2026 19:45)
 START_TICK = 1
 
 
@@ -591,14 +591,25 @@ def castle_builder_start(row):
     row: line in the map list (MapTable Nr, relative to the scroll offset)."""
     menue()
     senden([{"hauptmenue": 3}], 3.0)  # time: cap only, befehl.sende returns on the QUITTUNG receipt
-    warte_ansicht(MAP_CHOICE, frist=10.0)  # time: cap only, the map choice opened within 2 s at 19:50 (game log)
-    senden([{"knopf": "SingleplayerMapChoice_MapTable", "nr": int(row)}], 2.0)  # time: cap only, returns on the receipt
-    answer = senden([{"tickpause": {"bei": START_TICK}},
-                     {"knopf": "SingleplayerMapChoice_ButtonsAndHands", "nr": 0x41}],
-                    30.0, bis="TICKPAUSE: angehalten")  # time: cap only; start to pause took 63 ms at 19:54:37 (game log)
+    warte_ansicht(
+        MAP_CHOICE, frist=10.0
+    )  # time: cap only, the map choice opened within 2 s at 19:50 (game log)
+    senden(
+        [{"knopf": "SingleplayerMapChoice_MapTable", "nr": int(row)}], 2.0
+    )  # time: cap only, returns on the receipt
+    answer = senden(
+        [
+            {"tickpause": {"bei": START_TICK}},
+            {"knopf": "SingleplayerMapChoice_ButtonsAndHands", "nr": 0x41},
+        ],
+        30.0,
+        bis="TICKPAUSE: angehalten",
+    )  # time: cap only; start to pause took 63 ms at 19:54:37 (game log)
     if not any("TICKPAUSE: angehalten" in z for z in answer):
         raise Fehler("castle builder start: tick pause did not fire: %s" % zustand())
-    z = warte_ansicht(IN_PARTIE, frist=30.0)  # time: cap only; game view 14 stood 0.8 s after the start at 19:50 (STATUS line 19:50:27.589)
+    z = warte_ansicht(
+        IN_PARTIE, frist=30.0
+    )  # time: cap only; game view 14 stood 0.8 s after the start at 19:50 (STATUS line 19:50:27.589)
     if z["pause"] != 1 or z["tick"] > START_TICK:
         raise Fehler("castle builder start: not held at tick %d: %s" % (START_TICK, z))
     return z
@@ -914,7 +925,9 @@ def tempo_setzen(soll=None, spieler=1):
     zeilen = _kanal().sende({"player": spieler, "tempo": soll}, 3.0, "TEMPO %d" % soll)
     t = " ".join(z for z in zeilen if "TEMPO" in z)
     if not re.search(r"TEMPO: \d+ -> %d\b" % soll, t):
-        raise Fehler("Tempo %d nicht bestaetigt (Antwort: %s)" % (soll, t[:200] or "keine TEMPO-Zeile"))
+        raise Fehler(
+            "Tempo %d nicht bestaetigt (Antwort: %s)" % (soll, t[:200] or "keine TEMPO-Zeile")
+        )
     return t
 
 

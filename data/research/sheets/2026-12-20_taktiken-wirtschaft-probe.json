@@ -1,0 +1,49 @@
+{
+ "out": "~/Documents/DD-Berichte/SAI/SAI_2026-12-20_taktiken-wirtschaft-probe.html",
+ "kennung": "SAI",
+ "bereich": "SamurAI Neuanfang",
+ "datum": "20.12.2026",
+ "titel": "Probestück: Taktiken und Strategien der Wirtschaft",
+ "aufgabe": "Daniel 20.12.2026: „1. Taktiken und strateien - bitte jetzt anfangne“; vorher (Auftrag Neuanfang): „Wenn diese stehen dann Wirtschaft Taktiken, Wirtschaft Stragien (gleiches würt militär und Sonderbarkeiten/Zufall). Aber so strategien/Taktiken entstehen meist nochmal neu wenn man mehr Theoretsiches wissen hat.“",
+ "speicher": "sai-taktiken-wirtschaft-probe-2026-12-20",
+ "ergebnis": "Bevor ich alle Bereiche fülle, zeige ich dir ein Probestück für die Wirtschaft: 8 Taktiken und 3 Strategien, gebaut aus den Fähigkeiten und mit Zahlen aus dem Lexikon (Grundspiel). Jede nennt, wann sie passt, was zu tun ist, was sie bringt und was sie kostet. Wo etwas auf einem früheren Satz von dir beruht, steht das als Frage dabei, nicht als Tatsache. Noch nichts ist als Datei in ai/ angelegt; erst wenn dir die Form passt, übertrage ich sie auf Militär und Sonderbarkeiten/Zufall.",
+ "projekt": "Selfaware-AI",
+ "sitzung": "SAI: Sichern, dann Taktiken und Strategien",
+ "personen": "dfl",
+ "auftragsdatei": "Grundlage: ai/catalog/abilities.json (45 Fähigkeiten), shc-lexicon b901868: popularity_rules.json (Steuern, Nahrung, Kalender), fear_factor.json, tactics_rules.json (Teil 11), observations_rules.json",
+ "schlagwort": "samurai",
+ "frage": {
+  "text": "Passt dir diese Form (Taktik = kurzer Zug mit Auslöser, Handgriff, Wirkung, Kosten; Strategie = Plan mit Phasen und Umschaltpunkten), damit ich sie auf Militär und Sonderbarkeiten/Zufall übertrage?",
+  "rat": "Ja: So kann die KI eine Taktik einzeln prüfen und messen, und eine Strategie ist nur noch eine Reihenfolge von Taktiken mit Umschaltpunkten."
+ },
+ "punkte": [
+  {
+   "titel": "Was ich unter Taktik und Strategie verstehe",
+   "hint": "Vorschlag",
+   "marke": "frage",
+   "rat": "So übernehmen.",
+   "html": "<ul><li><b>Taktik:</b> ein kurzer, wiederholbarer Zug. Sie hat einen <i>Auslöser</i> (wann), einen <i>Handgriff</i> (was, aus welchen Fähigkeiten), eine <i>Wirkung</i> mit Zahl aus dem Lexikon, ihre <i>Kosten</i> und einen <i>Gegenzug</i>. Eine Taktik lässt sich einzeln messen.</li><li><b>Strategie:</b> ein Plan für ein ganzes Spiel oder eine lange Phase. Sie hat ein <i>Ziel</i>, sagt, <i>wann sie passt</i> (Karte, Startgold, Gegner), reiht Taktiken in <i>Phasen</i> und nennt die <i>Umschaltpunkte</i>.</li><li><b>Stand je Eintrag:</b> <i>Idee</i>, <i>gerechnet</i> (aus dem Lexikon), <i>getestet</i> (im Spiel gemessen) oder <i>von dir</i> bestätigt.</li></ul>"
+  },
+  {
+   "titel": "8 Taktiken der Wirtschaft",
+   "hint": "gerechnet, Grundspiel",
+   "marke": "frage",
+   "rat": "Gegen deine Erfahrung lesen.",
+   "html": "<ol><li><b>Steuerstufe 4 zuerst</b> – <i>gerechnet</i>. Je Monat bringt Stufe s (über 3) (s−1) × Einwohner × 0,2 Gold; die Beliebtheit sinkt je Woche bei Stufe 4 um 0,5, bei 5 um 1, bei 6 um 1,5. Bei 100 Einwohnern bringt der Schritt von „keine Steuer“ auf Stufe 4 also 60 Gold je Monat für −0,5, jede weitere Stufe nur 20 Gold mehr für −0,5 bis −1. <i>Wann:</i> sobald die Beliebtheit Puffer hat. <i>Gegenzug:</i> Rationen oder Bier gleichen aus.</li><li><b>Beliebtheit gegen Nahrung tauschen</b> – <i>gerechnet</i>. Extra-Rationen geben +1 je Woche und kosten bei 100 Einwohnern 8 Nahrung mehr je Monat (normal 16, extra 24: 3 je Einwohner und Takt, eine Einheit je 15.000, Monat 800 Takte). Das lohnt, solange 8 Nahrung billiger sind als die Steuer, die die +1 erlaubt.</li><li><b>Angstfaktor auf Arbeit drehen</b> – <i>gerechnet</i>. Böse Dinge bis Stufe −5: Arbeit 150 %, Beliebtheit −1,25 je Woche, eigener Kampf ×0,75. Nötig sind 5 × (Einwohner / 16 abgerundet + 1) böse Dinge, bei 100 Einwohnern 35. <i>Wann:</i> Aufbauphase ohne eigene Kämpfe. Du hast am 30.11. für die Gold-Karte „negativen Angstfaktor bauen“ genannt – gilt das allgemein?</li><li><b>Seasoning</b> – laut deiner Notiz <i>in Sitzungen getestet</i>. Zwei Gruppen Apfelplantagen: Gruppe B setzen, wenn die Bäume von A reif werden. Reif sind dann 96 % der Zeit statt 48 %.</li><li><b>Fremde Äpfel ernten</b> – <i>gerechnet, nicht getestet</i>. Ein Apfelbauer nimmt den nächsten reifen Baum jedes Besitzers in weniger als 30 Feldern, auch den des Gegners. Eine eigene Apfelfarm neben fremden Plantagen erntet also mit. <i>Gegenzug:</i> eigene Plantagen weiter als 30 Felder von fremden Apfelbauern setzen.</li><li><b>Kurze Wege</b> – <i>Idee, Rechnung folgt</i>. Lager und Kornspeicher an die Farmen, Bäume nah an Holzfäller. Wie viel ein Feld weniger Weg bringt, rechnet das Arbeiter-Modell (worker_model.rs). Du hast am 30.11. beschrieben, dass der Weltrekord das Vorratslager versetzt – noch so?</li><li><b>Gratis-Holzfällerhütte</b> – <i>aus dem Code</i>. Wer keine Holzfällerhütte und weniger als 3 Holz hat, setzt eine umsonst, außer im Modus „Belagerung“. Holz also erst ausgeben, dann die erste Hütte setzen.</li><li><b>Beliebtheits-Neustart</b> – <i>aus dem Code, Notfall</i>. Mit weniger als 4 Einwohnern und Beliebtheit unter 50 setzt das Spiel sie einmal je Woche auf 75. Dass Rekrutieren die Zahl senkt, ist nicht geprüft.</li></ol>"
+  },
+  {
+   "titel": "3 Strategien der Wirtschaft",
+   "hint": "Idee, aus Taktiken gebaut",
+   "marke": "frage",
+   "rat": "Gegen deine Erfahrung lesen.",
+   "html": "<ol><li><b>Wachstum zuerst, dann umschalten.</b> <i>Ziel:</i> später viel statt früh wenig. <i>Phasen:</i> Holz, Äpfel mit Seasoning und kurze Wege, bis die Einwohner nicht mehr wachsen; dann Steuerstufe 4 und Werkstätten aus dem Überschuss. <i>Umschaltpunkt:</i> wenn das Gold je Takt den Bedarf für das nächste Ziel deckt. Du hast am 06.10. kurzes und langes Ziel unterschieden – ist das noch dein Bild?</li><li><b>Brot-Gold</b> (Karten mit festem Goldziel). <i>Phasen:</i> Holz kaufen für mehr Holzfäller, Weizen–Mühle–Bäckerei nah am Kornspeicher, Angstfaktor auf Arbeit, Starteisen verarbeiten und verkaufen. <i>Umschaltpunkt:</i> bei vollen Ketten auf Ausquetschen.</li><li><b>Ausquetschen am Ende.</b> Wenn nur noch Gold bis zu einem festen Zeitpunkt zählt: hohe Steuer und Rationen herunter. Keine Rationen kosten −2 Beliebtheit je Woche, Steuerstufe 9 −4. Die Strategie rechnet rückwärts, wie viele Wochen die Beliebtheit noch trägt, bevor Leute gehen.</li></ol>"
+  },
+  {
+   "titel": "Was noch fehlt, bevor ich auf alles übertrage",
+   "hint": "offen",
+   "marke": "offen",
+   "rat": "Nach deinem Urteil zur Form.",
+   "html": "<ul><li><b>Marktpreise</b> für Taktik 2 und „Holz kaufen“ sind noch nicht eingerechnet (Lexikon Teil 2, Markt).</li><li><b>Wege-Rechnung</b> für „Kurze Wege“ fehlt noch (Arbeiter-Modell).</li><li><b>Ablage:</b> Ich schlage <code>ai/catalog/tactics.json</code> und <code>ai/catalog/strategies.json</code> neben den Fähigkeiten vor; jede KI wählt ihre Auswahl in <code>ai/&lt;name&gt;/ai.json</code>, wie bei den Fähigkeiten.</li><li><b>Nach deinem Ja:</b> Militär, Militär-Scaling und Sonderbarkeiten/Zufall in derselben Form.</li></ul>"
+  }
+ ]
+}

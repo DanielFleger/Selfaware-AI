@@ -42,6 +42,7 @@ class MeasurementError(ValueError):
 
 # ---------------------------------------------------------------- metrics
 
+
 def _samples(run):
     s = run.get("samples") or []
     if not s:
@@ -72,7 +73,7 @@ def idle_farmer_ticks(run):
     """Ticks x idle farmers, each sample's count held until the next sample."""
     s = _samples(run)
     total = 0
-    for a, b in zip(s, s[1:]):
+    for a, b in zip(s, s[1:], strict=False):
         total += (_field(b, "tick") - _field(a, "tick")) * _field(a, "idle_farmers")
     return total
 
@@ -114,6 +115,7 @@ METRICS = {
 
 # ---------------------------------------------------------------- catalogue
 
+
 @dataclass
 class Task:
     id: str
@@ -136,7 +138,10 @@ class Task:
 
 def _check_metric(task_id, m):
     if m.get("metric") not in METRICS:
-        raise TaskError("%s: unknown metric %r (known: %s)" % (task_id, m.get("metric"), ", ".join(sorted(METRICS))))
+        raise TaskError(
+            "%s: unknown metric %r (known: %s)"
+            % (task_id, m.get("metric"), ", ".join(sorted(METRICS)))
+        )
     if m.get("goal") not in GOALS:
         raise TaskError("%s: goal must be max or min, not %r" % (task_id, m.get("goal")))
 
@@ -160,7 +165,9 @@ def _check_names(task_id, allowed, names):
     for key, enum in (("buildings", "BuildingType"), ("units", "UnitType")):
         unknown = [n for n in allowed.get(key, []) if n not in names.get(enum, {})]
         if unknown:
-            raise TaskError("%s: unknown %s %s (use the OpenSHC code name)" % (task_id, key, ", ".join(unknown)))
+            raise TaskError(
+                "%s: unknown %s %s (use the OpenSHC code name)" % (task_id, key, ", ".join(unknown))
+            )
 
 
 def parse_task(d, names=None):
@@ -203,11 +210,12 @@ def expand_variants(task):
         keys = sorted(v)
         choices = [v[k] if isinstance(v[k], list) else [v[k]] for k in keys]
         for combo in itertools.product(*choices):
-            out.append(dict(zip(keys, combo)))
+            out.append(dict(zip(keys, combo, strict=False)))
     return out
 
 
 # ---------------------------------------------------------------- scoring
+
 
 def score_run(task, run):
     return {m["metric"]: METRICS[m["metric"]](run) for m in task.metrics()}
@@ -219,8 +227,14 @@ def summarize(values):
     n = len(vals)
     mean = sum(vals) / n if n else None
     sd = math.sqrt(sum((v - mean) ** 2 for v in vals) / (n - 1)) if n > 1 else 0.0 if n else None
-    return {"n": n, "missing": len(values) - n, "mean": mean, "stdev": sd,
-            "min": min(vals) if vals else None, "max": max(vals) if vals else None}
+    return {
+        "n": n,
+        "missing": len(values) - n,
+        "mean": mean,
+        "stdev": sd,
+        "min": min(vals) if vals else None,
+        "max": max(vals) if vals else None,
+    }
 
 
 def _variant_key(v):
@@ -235,19 +249,28 @@ def rank_variants(task, runs):
     for r in runs:
         groups.setdefault(_variant_key(r["variant"]), []).append(r)
     rows = []
-    for key, rs in groups.items():
-        rows.append({"variant": rs[0]["variant"],
-                     "summary": {m["metric"]: summarize([r["scores"].get(m["metric"]) for r in rs]) for m in task.metrics()}})
+    for _key, rs in groups.items():
+        rows.append(
+            {
+                "variant": rs[0]["variant"],
+                "summary": {
+                    m["metric"]: summarize([r["scores"].get(m["metric"]) for r in rs])
+                    for m in task.metrics()
+                },
+            }
+        )
 
     def order(row):
         s = row["summary"][metric]
         if s["mean"] is None:
             return (2, 0)
         return (1 if s["missing"] else 0, -s["mean"] if goal == "max" else s["mean"])
+
     return sorted(rows, key=order)
 
 
 # ---------------------------------------------------------------- lessons
+
 
 def _read_lessons(path):
     if not os.path.exists(path):
@@ -276,8 +299,15 @@ def record_lesson(lesson_id, task_id, claim, evidence, when, who, path=DEFAULT_L
         raise ValueError("lesson %s already exists" % lesson_id)
     if not evidence:
         raise ValueError("a lesson needs evidence (run file and numbers)")
-    rec = {"lesson": lesson_id, "task": task_id, "mark": "sandbox", "claim": claim, "evidence": evidence,
-           "when": when, "who": who}
+    rec = {
+        "lesson": lesson_id,
+        "task": task_id,
+        "mark": "sandbox",
+        "claim": claim,
+        "evidence": evidence,
+        "when": when,
+        "who": who,
+    }
     _append(path, rec)
     return rec
 
@@ -298,5 +328,15 @@ def mark_lesson(lesson_id, mark, real_game_ref, evidence, when, who, path=DEFAUL
 
 if __name__ == "__main__":
     for t in load_tasks().values():
-        print("%-10s %-40s %6d ticks  %d variants x %d repeats  score %s (%s)" % (
-            t.id, t.title_de, t.duration_ticks, len(expand_variants(t)), t.repeats, t.score["metric"], t.score["goal"]))
+        print(
+            "%-10s %-40s %6d ticks  %d variants x %d repeats  score %s (%s)"
+            % (
+                t.id,
+                t.title_de,
+                t.duration_ticks,
+                len(expand_variants(t)),
+                t.repeats,
+                t.score["metric"],
+                t.score["goal"],
+            )
+        )

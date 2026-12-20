@@ -14,7 +14,7 @@ HIER = os.path.dirname(os.path.abspath(__file__))
 PLAN = os.path.join(HIER, "..")
 B = os.path.join(PLAN, "laeufe", "lauf_k_20261102_234952")
 F = os.path.join(PLAN, "lauf_f_20261102")
-FW = os.path.join(HIER, "..", "..", "funktionswissen", "funktionen_spiel.jsonl")
+FW = os.path.join(HIER, "..", "..", "..", "..", "..", "shc-lexicon", "data", "research", "funktionswissen", "funktionen_spiel.jsonl")
 LAUF = "Lauf K 02.11.2026 23:49, Instanz 2, Green Haven, 8 KI, Liga-Balance"
 
 B_, W_, G_, L_, O_ = "bestaetigt", "widerlegt", "gemessen", "Lage fehlte", "offen"
