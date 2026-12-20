@@ -1,0 +1,204 @@
+{
+ "fehler": [
+  {
+   "art": "F4 ohne Taeter",
+   "takt": 19245,
+   "einheit": 503,
+   "opfer": 344,
+   "text": "Reiterjagd meldet Arbeiter 344 erledigt, Einheit 503 hatte ihn seit 1303 Takten nicht als Ziel"
+  }
+ ],
+ "takt": 20322,
+ "konsole": "aufstellung_20261112_000534_raid_wirkung_pp_gegnerki2_tempo200_einheitenmax20_i2_konsole.txt",
+ "gruppe": [
+  [
+   309,
+   22
+  ],
+  [
+   310,
+   22
+  ],
+  [
+   311,
+   22
+  ],
+  [
+   312,
+   22
+  ],
+  [
+   313,
+   22
+  ],
+  [
+   331,
+   24
+  ],
+  [
+   332,
+   24
+  ],
+  [
+   333,
+   24
+  ],
+  [
+   334,
+   24
+  ],
+  [
+   335,
+   24
+  ],
+  [
+   336,
+   24
+  ],
+  [
+   337,
+   24
+  ],
+  [
+   346,
+   71
+  ],
+  [
+   443,
+   70
+  ],
+  [
+   444,
+   71
+  ],
+  [
+   449,
+   71
+  ],
+  [
+   452,
+   71
+  ],
+  [
+   453,
+   71
+  ],
+  [
+   446,
+   73
+  ],
+  [
+   494,
+   73
+  ]
+ ],
+ "hoechst": 20,
+ "zustaende": {
+  "309": {
+   "laeuft": 265,
+   "kaempft": 132,
+   "steht_mit_ziel": 5,
+   "steht_ohne_ziel": 105
+  },
+  "310": {
+   "laeuft": 263,
+   "steht_ohne_ziel": 103,
+   "kaempft": 138,
+   "steht_mit_ziel": 3
+  },
+  "311": {
+   "laeuft": 222,
+   "steht_ohne_ziel": 101,
+   "kaempft": 180,
+   "steht_mit_ziel": 4
+  },
+  "312": {
+   "laeuft": 222,
+   "steht_ohne_ziel": 61,
+   "kaempft": 102,
+   "steht_mit_ziel": 1
+  },
+  "313": {
+   "laeuft": 291,
+   "steht_ohne_ziel": 55,
+   "kaempft": 155,
+   "steht_mit_ziel": 6
+  },
+  "331": {
+   "laeuft": 88,
+   "steht_ohne_ziel": 412,
+   "kaempft": 2
+  },
+  "332": {
+   "laeuft": 77,
+   "steht_ohne_ziel": 328,
+   "kaempft": 82,
+   "steht_mit_ziel": 15
+  },
+  "333": {
+   "laeuft": 145,
+   "steht_ohne_ziel": 277,
+   "kaempft": 74,
+   "steht_mit_ziel": 6
+  },
+  "334": {
+   "laeuft": 57,
+   "steht_ohne_ziel": 445
+  },
+  "335": {
+   "laeuft": 85,
+   "steht_ohne_ziel": 335,
+   "kaempft": 66,
+   "steht_mit_ziel": 16
+  },
+  "336": {
+   "laeuft": 58,
+   "steht_ohne_ziel": 444
+  },
+  "337": {
+   "laeuft": 118,
+   "steht_ohne_ziel": 310,
+   "kaempft": 58,
+   "steht_mit_ziel": 16
+  },
+  "346": {
+   "laeuft": 119,
+   "steht_ohne_ziel": 18,
+   "kaempft": 40
+  },
+  "443": {
+   "laeuft": 78,
+   "steht_ohne_ziel": 14,
+   "kaempft": 92
+  },
+  "444": {
+   "laeuft": 189,
+   "steht_ohne_ziel": 13,
+   "kaempft": 14
+  },
+  "449": {
+   "laeuft": 74,
+   "steht_ohne_ziel": 53,
+   "kaempft": 18
+  },
+  "452": {
+   "laeuft": 230,
+   "steht_ohne_ziel": 47,
+   "kaempft": 20
+  },
+  "453": {
+   "laeuft": 206,
+   "steht_ohne_ziel": 69,
+   "kaempft": 17
+  },
+  "446": {
+   "laeuft": 106,
+   "kaempft": 124,
+   "steht_ohne_ziel": 3
+  },
+  "494": {
+   "laeuft": 125,
+   "kaempft": 84
+  }
+ }
+}

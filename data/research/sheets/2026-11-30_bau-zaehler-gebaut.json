@@ -1,0 +1,63 @@
+{
+ "out": "~/Documents/DD-Berichte/SAI/SAI_2026-11-30_bau-zaehler-gebaut-v2.html",
+ "kennung": "SAI",
+ "bereich": "SamurAI",
+ "datum": "30.11.2026 19:24",
+ "titel": "Bau-Zähler gebaut – alle Sperrgründe des Spiels und Erwartung für den Testlauf",
+ "aufgabe": "Daniel 19:07: „Ja, so bauen“ (Plan Bau-Zähler, Backlog #368).",
+ "speicher": "sai-bau-zaehler-gebaut-2026-11-30",
+ "ergebnis": "Liste aller Sperrgründe aus dem Spiel-Code fertig; Bau-Zähler in Kern 184 und logik.lua gebaut, Tests grün mit Gegenproben. Im Spiel noch nicht aktiv – das Modul ist gesperrt, solange das Spiel läuft.",
+ "projekt": "Selfaware-AI #368",
+ "sitzung": "SAI",
+ "personen": "dfl",
+ "auftragsdatei": "docs/plans/Plan_Bau_Zaehler.md (Abschnitte „Step 0 result“ und „Built“)",
+ "schlagwort": "bauen",
+ "frage": {
+  "text": "Darf ich das Spiel neu starten (damit die neue logik.lua mit den Haken aktiv wird) und denselben 40-Farmen-Plan mit Kern 184 noch einmal spielen?",
+  "rat": "Ja – ein Lauf misst beides: ob der Bau-Zähler im Spiel arbeitet, und was Farm 26 sperrte. Erwartung siehe Punkt 5."
+ },
+ "punkte": [
+  {
+   "titel": "Alle Stellen im Spiel, die einen Sperrgrund setzen",
+   "hint": "Gelesen im Dekompilat (spiel_096, spiel_099, spiel_100, spiel_107, spiel_154, rest_021/041/042). Nicht gemessen.",
+   "html": "<table><tr><th>Grund</th><th>Bedeutung</th><th>wo</th></tr><tr><td>0x11</td><td>Feind zu nah (auch die Nähe-Prüfung findSomeSuitableLocationUnk)</td><td>Bauprüfung, Mauern</td></tr><tr><td>0x12</td><td>außerhalb des Burgbereichs</td><td>Bauprüfung (Mehrspieler), Burgbereich, Mauern</td></tr><tr><td>0x13</td><td>(nur bei Mauern, Text noch offen)</td><td>Mauern</td></tr><tr><td>0x14</td><td>(nur in der Vorschau am Mauszeiger)</td><td>Vorschau</td></tr><tr><td>0x15</td><td>Wegweiser in der Nähe</td><td>Bauprüfung, Mauern</td></tr><tr><td>0x16</td><td>Farm: nicht jedes Feld fruchtbar</td><td>Bauprüfung</td></tr><tr><td>0x17</td><td>Farm: weniger als 50 Grasfelder</td><td>Bauprüfung</td></tr><tr><td>1000</td><td>mehr als 10 Hundezwinger</td><td>Bauprüfung</td></tr><tr><td>benannt</td><td>kein Eisenerz · kein Ölsumpf · nicht neben Lager / Kornspeicher / Waffenkammer · „kann man dort nicht bauen“ (der Feld-Grund)</td><td>Bauprüfung</td></tr></table><p><b>Sperren ohne Grund-Wert:</b> Kartenrand oder außerhalb der Karte, Höchstzahlen (32 Lager-, 8 Kornspeicher-, 8 Waffenkammer-Teile), Steinbruch unter 8 Felsfeldern, Zugbrücke zu hoch, Tunnel ohne Ziel, Zusatzflächen von Kaserne, Gilden und Ölschmelze.</p>",
+   "rat": "Diese Tabelle ist die Grundlage; die Texte, die das Spiel dazu zeigt, misst der Testlauf (die Zuordnung Nummer → Text ist keine einfache Reihenfolge)."
+  },
+  {
+   "titel": "Rohstoffe und Gratis-Bauten",
+   "hint": "Befehl 28 (ClickPlaceBuilding 0x00481D90) und das Bezahlen (0x0041BFD0).",
+   "html": "<ul><li>Der Baubefehl prüft die Rohstoffe <b>nur im Mehrspieler</b>; im Einzelspiel prüft nur die Oberfläche vor dem Klick.</li><li><b>Gratis</b> wird gebaut: mit dem Schalter „alle Gebäude kostenlos“, im Karteneditor, bei der Burg selbst im Einzelspiel und wenn ein Spieler weniger Holz hat, als eine Holzfällerhütte kostet, und keinen Holzfäller besitzt.</li><li>Für die Fairness heißt das: Der Takt-Bauer prüft seine Kosten selbst (tut er schon) – sonst könnte er im Einzelspiel ohne Geld bauen.</li></ul>",
+   "rat": "Die Kostenprüfung im Takt-Bauer bleibt Pflicht."
+  },
+  {
+   "titel": "Die Feld-Prüfung mit echten Zahlen",
+   "hint": "Bit-Werte aus dem Maschinencode der Feld-Prüfung 0x004F9A60 gelesen (capstone), Felder aus struktur_TileMapState.txt.",
+   "html": "<p>Meer 0x1 · Ebene/Farmboden 0x4 · Pechgraben 0x8 · Kartenrand 0x30 · Fels 0x80 · Mauer/Tor 0x100 · Baum 0x3000 · Fluss 0x100000 · Furt 0x200000 · Feldflächen 0xF000000 · Gebäudefläche/Burg 0x10000400 · Sumpf 0x20000000 · Graben 0x40000000. Dazu Höhe, ein anderes Gebäude und jede Einheit außer Huhn (für eine KI nur Lord und auswählbare fremde Einheiten).</p>",
+   "rat": "So nachgebildet; was nicht passt, meldet die Gegenprobe."
+  },
+  {
+   "titel": "Was gebaut ist",
+   "hint": "Belege: data/research/stufe1_messung_20261129/takt_bauer/build_184.txt, gegenprobe_bau_rs.txt.",
+   "html": "<ul><li><b>Kern 184</b> (bau.rs): nimmt jede Bauprüfung, jedes Bauen und jede Vorschau jedes Spielers mit dem Grund des Spiels an. Bei einem abgelehnten echten Bau liest er im selben Augenblick jedes Feld der Fläche und nennt den Zweig – Einheit mit Art und Besitzer, Gebäude, Baum, Gelände, Höhe. Gegenprobe: lehnt das Spiel mit dem Feld-Grund ab und kein Feld sperrt in meiner Nachbildung, steht „grund_unbekannt“ da.</li><li><b>Mitschrift:</b> <code>kern_bau.txt</code> (je echter Bauversuch eine Zeile), <code>kern_bau_summe.txt</code> (Summen aller Prüfungen, auch Vorschau und KI-Suche).</li><li><b>logik.lua</b>: drei Haken (Bauprüfung, Bauen, Vorschau). Die Anfangsbytes sind am laufenden Spiel geprüft; die Datei übersetzt fehlerfrei.</li><li><b>Tests:</b> 11 neue; 8 Regeln absichtlich gebrochen → jedes Mal der passende Test rot; Kern gesamt 252 grün (build_184.txt), Lauf-Skript 18 grün.</li></ul>",
+   "rat": "Fertig für den Testlauf."
+  },
+  {
+   "titel": "Erwartung für den Testlauf (40 Farmen, Kern 184)",
+   "hint": "Vorher aufgeschrieben, wie du es willst; breit gefasst nach deinem Hinweis 18:59.",
+   "html": "<ul><li><b>Haken aktiv:</b> Im Protokoll des Spiels steht „KERN bau: build hooks installed“.</li><li><b>Jeder Bau des Plans</b> erscheint als „platziert … gebaut &lt;Nummer&gt;“; dazu 9 Bauten im Takt 0 vom Lauf-Skript.</li><li><b>Farm 26 (217,312):</b> Wird sie wieder abgelehnt, steht bei jeder Ablehnung, welche Felder sperren und warum. Erwartet: einer der Zweige der Feld-Prüfung (Grund „kann man dort nicht bauen“) – welcher, entscheidet die Messung. „grund_unbekannt“ hieße: Ich habe einen Zweig übersehen.</li><li><b>Ergebnis:</b> wieder 1284, wenn die Haken nichts am Spiel ändern (sie lesen nur). Weicht es ab, haben die Haken etwas verändert – das melde ich zuerst.</li><li>Takt-Bauer und Beliebtheit wie im letzten Lauf: Holz 40 bei Takt 800, Beliebtheit 10000 in jedem Monat.</li></ul>",
+   "rat": "Diesen einen Lauf, dann die Testkarte mit je einem Fall pro Grund (Holzfäller fern der Burg, Farm auf Stein, Kaserne neben Feind)."
+  },
+  {
+   "titel": "Was der Prüfer gefunden hat – alles behoben",
+   "hint": "Prüfer 19:17–19:20, nur das Mindeste (vier Kernaussagen). Jeden Fund selbst im Code nachgesehen.",
+   "html": "<ul><li><b>KI-Erkennung falsch</b> (stimmt): Ich las nur das Feld mit 1 für Menschen und −1 für KI, nie 0 – jede KI wäre wie ein Mensch beurteilt worden. Jetzt genau wie das Spiel (isAIPlayer 0x004010B0): KI nur, wenn das erste Feld −1 und das KI-Feld ≠ 0 ist. Test dazu.</li><li><b>Pechgraben-Zweig fehlte</b> (stimmt): jetzt drin, mit Test.</li><li><b>Tore und Türme auf der eigenen Mauer</b> (stimmt): Das Spiel lässt sie dort zu und misst ihre Höhe anders; meine Nachbildung sperrte sie. Jetzt wie im Spiel, mit Test. Dazu prüft die Gegenprobe jetzt <b>beide Richtungen</b>: baut das Spiel, aber meine Nachbildung sperrt, steht „nachbildung_zu_streng“ da.</li><li>Speicherstellen, Haken (Zahl der Werte, Aufrufart, Länge) und die Sicherheit der Meldestelle: hält.</li></ul>",
+   "rat": "Behoben und mit Gegenproben abgesichert."
+  },
+  {
+   "titel": "Was offen ist",
+   "hint": "",
+   "html": "<ul><li><b>Noch nicht im Spiel:</b> Das Modul-Zip ist gesperrt, solange das Spiel läuft (Zugriff verweigert). Die fertige Fassung liegt bereit, die Sicherung des alten Zips daneben. Sie geht beim nächsten Spielstart live – dafür brauche ich dein Ja (Spiel neu starten).</li><li><b>Nicht nachgebildet:</b> welche Baumarten nicht sperren (im Einzelspiel sperrt laut Code jeder Baum außer im Zweig für bestimmte Arten) und die genaue Form der Fläche (angenommen: x bis x+Größe−1). Beides fängt die Gegenprobe.</li><li><b>Text je Grund-Nummer</b> misst erst der Testlauf.</li><li>Nichts im SamurAI-Repo committet (nur auf deinen Befehl).</li></ul>",
+   "rat": "Mit dem Testlauf schließen sich die ersten beiden Punkte."
+  }
+ ]
+}

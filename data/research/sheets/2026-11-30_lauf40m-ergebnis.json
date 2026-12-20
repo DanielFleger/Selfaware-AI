@@ -1,0 +1,29 @@
+{
+ "out": "~/Documents/DD-Berichte/SAI/SAI_2026-11-30_lauf40m-ergebnis-v2.html",
+ "kennung": "SAI", "bereich": "SamurAI", "datum": "30.11.2026 20:34",
+ "titel": "Lauf 40m: 1318 statt 1332 – Läufe sind nicht gleich, und voll ausgebaut liefern die Bauern 6 % weniger als das Modell",
+ "aufgabe": "Daniel 20:26: „Ja, so“ (Kern 185 bauen, Spiel starten, Lauf 40m fahren).",
+ "speicher": "sai-lauf40m-ergebnis-2026-11-30",
+ "ergebnis": "Lauf 40m gab 1318 Äpfel, Erwartung genau 1332 nicht erfüllt: derselbe Plan bringt von Lauf zu Lauf etwas anderes. Die neue Lieferungs-Mitschrift zeigt: Die ersten Monate stimmen mit dem Modell, wenn alle Farmen laufen, liefert das Spiel 6 % weniger je Monat.",
+ "projekt": "Selfaware-AI #367", "sitzung": "SAI", "personen": "dfl",
+ "auftragsdatei": "data/research/stufe1_messung_20261129/takt_bauer/lauf40m/ (erwartung_vor_dem_lauf.md, kern_bauen.txt, vergleich_modell_spiel.txt), lauf40m.log",
+ "schlagwort": "nahrung",
+ "frage": {"text": "Soll ich als Nächstes nur im Modell (ohne Spiellauf) prüfen, ob schräge Schritte im Spiel mehr Zeit kosten als gerade – und ob eine Regel dafür alle drei Läufe 40w, 40l und 40m zugleich erklärt?", "rat": "Ja – das kostet keinen Spiellauf, und erst eine Ursache, die alle drei Läufe trifft, darf das Modell lernen."},
+ "punkte": [
+  {"titel": "Lauf 40m gegen die Erwartung", "hint": "Ergebnis-Zeile in lauf40m.log (20:31:50); Erwartung in lauf40m/erwartung_vor_dem_lauf.md (20:30).",
+   "html": "<table><tr><th>Erwartet</th><th>Gemessen</th></tr><tr><td>genau 1332 Äpfel</td><td><b>1318</b> – nicht erfüllt</td></tr><tr><td>alle 46 Bautakte wie in 40l</td><td>die ersten 17 Einträge gleich, danach 20 Einträge um einige Takte versetzt (z. B. Eintrag 18: Takt 2139 statt 2143) – nicht erfüllt</td></tr><tr><td>0 Ablehnungen, Beliebtheit voll</td><td>0 Ablehnungen, 24 von 24 Monaten 10000 – erfüllt</td></tr></table><ul><li><b>Folge:</b> Ein Lauf schwankt; zwischen 40l und 40m lagen 14 Äpfel (1 %). Spätere Erwartungen bekommen eine Spanne statt einer Zahl.</li><li>Meine Annahme „frisch gestartet = gleich“ stammte aus nur zwei Läufen (40b, 40c) – zu wenig.</li></ul>",
+   "rat": "Spanne künftig mindestens ± 14 Äpfel."},
+  {"titel": "Was die Lieferungs-Mitschrift zeigt", "hint": "Befehl: vergleich.exe weg40_lern/best.txt lauf40w/kern_bauen.txt lauf40m/kern_bauen.txt 1318 → lauf40m/vergleich_modell_spiel.txt.",
+   "html": "<ul><li>Modell mit den echten Bautakten und dem echten Arbeitsbeginn dieses Laufs: 1386 Äpfel, Spiel 1318 – 68 weniger (5 %).</li><li>Monate 1 bis 9: Summe Spiel 241, Modell 255 – fast gleich.</li><li>Monate 19 bis 23 (alle 40 Farmen laufen): Spiel 367, Modell 390 – <b>6 % weniger je Monat</b>.</li><li>Einzelne Monate liegen bis zu 31 Äpfel über oder unter dem Modell (Monat 14), im nächsten Monat gleicht es sich oft aus – warum, ist nicht gemessen; darum zählt die Summe über mehrere Monate.</li></ul>",
+   "rat": "Die Lücke entsteht im vollen Betrieb, nicht am Anfang."},
+  {"titel": "Vermutung (nicht gemessen)", "hint": "",
+   "html": "<ul><li>Die späten Farmen liegen weiter vom Kornspeicher weg. Das Modell rechnet einen schrägen Schritt so lang wie einen geraden. Kostet er im Spiel mehr, verlieren gerade die weiten Farmen Zeit – das würde passen: am Anfang (nahe Farmen) stimmt es, später nicht, und 40w (anderer Aufbau) passte zu einer anderen Pflückzeit als 40l.</li></ul>",
+   "rat": "Im Modell gegen alle drei Läufe prüfen, bevor etwas gelernt wird."},
+  {"titel": "Eigener Fehler, behoben", "hint": "Kern 186, Tests 264 grün, gebaut 20:33.",
+   "html": "<ul><li>Die neue Lieferungs-Zeile zählte „verdeckte“ Lieferungen doppelt: Summe 1337 statt 1318, der Unterschied 19 ist genau der Wert hidden_in im Warenzähler. Im Code nachgelesen: hidden_in steckt schon in der Arbeiter-Zahl. Kern 186 zählt nur noch die Arbeiter-Zahl.</li><li>In den Monatszahlen von 40m stecken diese 19 Äpfel noch mit drin (über den ganzen Lauf verteilt).</li></ul>",
+   "rat": "Nächster Lauf nimmt Kern 186."},
+  {"titel": "Offen", "hint": "",
+   "html": "<ul><li>Nichts im SamurAI-Repo committet (neu: vergleich.rs, Kern 185/186, Lieferungs-Zeile, Test).</li><li>Das Spiel läuft noch (Team-Liga-Instanz).</li><li>Der Prüfer lief nicht: der Helfer-Wächter meldete 6 laufende Helfer und wies ihn ab.</li></ul>",
+   "rat": ""}
+ ]
+}

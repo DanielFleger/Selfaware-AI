@@ -1,0 +1,135 @@
+{
+ "fehler": [
+  {
+   "art": "F5 Kette",
+   "takt": 4885,
+   "einheit": 332,
+   "text": "E_SPEAR 24: walk (230,70) via module: WALK BEHIND THE TERRAIN - path index 2 of 9, 0 fields walked since on time, 110 ticks behind what the terrain of the walked fields gives (services/laufmodell.py, 0 ticks since the path began at tick 4763, the most favourable of the 8 move counts, the unit's state carried since tick 4763 over 1 orders), limit 48 (slowest quarter of the measured walks 0.87 of the model): blocked or crowded; within 1 field: nobody; state 106\r"
+  }
+ ],
+ "takt": 4928,
+ "konsole": "aufstellung_20261114_221621_raid_wirkung_pp_i2_konsole.txt",
+ "gruppe": [
+  [
+   308,
+   22
+  ],
+  [
+   309,
+   22
+  ],
+  [
+   310,
+   22
+  ],
+  [
+   311,
+   22
+  ],
+  [
+   312,
+   22
+  ],
+  [
+   330,
+   24
+  ],
+  [
+   331,
+   24
+  ],
+  [
+   332,
+   24
+  ],
+  [
+   333,
+   24
+  ],
+  [
+   334,
+   24
+  ],
+  [
+   335,
+   24
+  ],
+  [
+   336,
+   24
+  ],
+  [
+   385,
+   71
+  ],
+  [
+   352,
+   71
+  ]
+ ],
+ "hoechst": 14,
+ "zustaende": {
+  "308": {
+   "laeuft": 104,
+   "kaempft": 9,
+   "steht_ohne_ziel": 6
+  },
+  "309": {
+   "laeuft": 78,
+   "steht_ohne_ziel": 31,
+   "kaempft": 10
+  },
+  "310": {
+   "laeuft": 76,
+   "steht_ohne_ziel": 31,
+   "kaempft": 12
+  },
+  "311": {
+   "laeuft": 76,
+   "steht_ohne_ziel": 35,
+   "kaempft": 8
+  },
+  "312": {
+   "laeuft": 89,
+   "steht_ohne_ziel": 20,
+   "kaempft": 10
+  },
+  "330": {
+   "laeuft": 92,
+   "steht_ohne_ziel": 22
+  },
+  "331": {
+   "laeuft": 89,
+   "steht_ohne_ziel": 20,
+   "kaempft": 5
+  },
+  "332": {
+   "laeuft": 81,
+   "steht_ohne_ziel": 25,
+   "kaempft": 8
+  },
+  "333": {
+   "laeuft": 87,
+   "steht_ohne_ziel": 27
+  },
+  "334": {
+   "laeuft": 85,
+   "steht_ohne_ziel": 29
+  },
+  "335": {
+   "laeuft": 82,
+   "steht_ohne_ziel": 32
+  },
+  "336": {
+   "laeuft": 91,
+   "steht_ohne_ziel": 19,
+   "kaempft": 4
+  },
+  "385": {
+   "laeuft": 56
+  },
+  "352": {
+   "laeuft": 17
+  }
+ }
+}

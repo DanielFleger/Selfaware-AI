@@ -1,0 +1,349 @@
+{
+ "partie": "20261112_205353",
+ "erfasst": "2026-11-12 21:02",
+ "lenker_spieler": 1,
+ "gegner": null,
+ "anmerkung": null,
+ "letzter_tick": 40078,
+ "konsole": "data\\research\\aufstellung_20261112_205353_raid_wirkung_pp_gegnerki2_tempo200_einheitenmax20_i2_konsole.txt",
+ "lage": "data\\research\\lage_20261112_205402_i2.jsonl.gz",
+ "truppen": [
+  {
+   "t": 669,
+   "je_spieler": {
+    "1": {
+     "E_ARCHER": 5,
+     "E_SPEAR": 7
+    },
+    "2": {
+     "E_XBOW": 5,
+     "E_PIKE": 2,
+     "A_SLINGER": 5
+    }
+   }
+  },
+  {
+   "t": 3005,
+   "je_spieler": {
+    "1": {
+     "E_ARCHER": 5,
+     "E_SPEAR": 7
+    },
+    "2": {
+     "E_XBOW": 5,
+     "E_PIKE": 2,
+     "A_SLINGER": 5,
+     "A_FIRETHROWER": 3
+    }
+   }
+  },
+  {
+   "t": 6015,
+   "je_spieler": {
+    "1": {
+     "E_ARCHER": 5,
+     "E_SPEAR": 7,
+     "A_SLAVE": 2
+    },
+    "2": {
+     "E_XBOW": 5,
+     "E_PIKE": 2,
+     "A_SLINGER": 5,
+     "A_FIRETHROWER": 3
+    }
+   }
+  },
+  {
+   "t": 9056,
+   "je_spieler": {
+    "1": {
+     "A_ARCHER": 1,
+     "E_ARCHER": 5,
+     "E_SPEAR": 7,
+     "A_SLAVE": 2
+    },
+    "2": {
+     "E_XBOW": 5,
+     "E_PIKE": 2,
+     "A_SLINGER": 5,
+     "A_FIRETHROWER": 3
+    }
+   }
+  },
+  {
+   "t": 12014,
+   "je_spieler": {
+    "1": {
+     "A_ARCHER": 1,
+     "E_ARCHER": 5,
+     "E_SPEAR": 7,
+     "A_ASSASSIN": 3,
+     "A_SLAVE": 2
+    },
+    "2": {
+     "E_XBOW": 5,
+     "E_PIKE": 2,
+     "A_SLINGER": 6,
+     "A_FIRETHROWER": 3
+    }
+   }
+  },
+  {
+   "t": 15019,
+   "je_spieler": {
+    "1": {
+     "A_SLAVE": 4,
+     "A_ARCHER": 1,
+     "E_ARCHER": 5,
+     "E_SPEAR": 7,
+     "A_ASSASSIN": 3
+    },
+    "2": {
+     "A_SLINGER": 12,
+     "E_XBOW": 5,
+     "E_PIKE": 2,
+     "A_FIRETHROWER": 3
+    }
+   }
+  },
+  {
+   "t": 18027,
+   "je_spieler": {
+    "1": {
+     "A_SLAVE": 3,
+     "A_ARCHER": 1,
+     "E_ARCHER": 5,
+     "E_SPEAR": 7,
+     "A_ASSASSIN": 3,
+     "A_HARCHER": 1
+    },
+    "2": {
+     "A_SLINGER": 18,
+     "E_XBOW": 5,
+     "E_PIKE": 2,
+     "A_FIRETHROWER": 2
+    }
+   }
+  },
+  {
+   "t": 21015,
+   "je_spieler": {
+    "2": {
+     "A_SLINGER": 20,
+     "E_XBOW": 5,
+     "E_PIKE": 2,
+     "A_FIRETHROWER": 2
+    },
+    "1": {
+     "A_SLAVE": 2,
+     "A_ARCHER": 3,
+     "E_ARCHER": 3,
+     "E_SPEAR": 7,
+     "A_ASSASSIN": 4,
+     "A_HARCHER": 1
+    }
+   }
+  },
+  {
+   "t": 24021,
+   "je_spieler": {
+    "1": {
+     "A_ARCHER": 2,
+     "E_ARCHER": 3,
+     "A_SLAVE": 2,
+     "E_SPEAR": 7,
+     "A_ASSASSIN": 4,
+     "A_HARCHER": 1
+    },
+    "2": {
+     "A_SLINGER": 18,
+     "E_XBOW": 5,
+     "E_PIKE": 2,
+     "A_FIRETHROWER": 2
+    }
+   }
+  },
+  {
+   "t": 27071,
+   "je_spieler": {
+    "2": {
+     "A_SLINGER": 11,
+     "E_XBOW": 5,
+     "E_PIKE": 2,
+     "A_FIRETHROWER": 2,
+     "A_SLAVE": 1
+    },
+    "1": {
+     "E_ARCHER": 2,
+     "A_SLAVE": 3,
+     "E_SPEAR": 7,
+     "A_ASSASSIN": 4,
+     "A_SWORDSMAN": 2,
+     "A_HARCHER": 1,
+     "A_ARCHER": 1
+    }
+   }
+  },
+  {
+   "t": 30107,
+   "je_spieler": {
+    "2": {
+     "A_SLINGER": 10,
+     "E_XBOW": 5,
+     "E_PIKE": 2,
+     "A_FIRETHROWER": 1
+    },
+    "1": {
+     "E_ARCHER": 2,
+     "E_SPEAR": 7,
+     "A_ASSASSIN": 4,
+     "A_SWORDSMAN": 2,
+     "A_HARCHER": 1,
+     "A_SLAVE": 2,
+     "A_ARCHER": 1
+    }
+   }
+  },
+  {
+   "t": 33045,
+   "je_spieler": {
+    "2": {
+     "A_SLINGER": 10,
+     "E_XBOW": 4,
+     "E_PIKE": 2,
+     "A_FIRETHROWER": 1
+    },
+    "1": {
+     "A_SWORDSMAN": 4,
+     "E_ARCHER": 2,
+     "E_SPEAR": 7,
+     "A_ASSASSIN": 3,
+     "A_HARCHER": 1,
+     "A_SLAVE": 2,
+     "A_ARCHER": 1
+    }
+   }
+  },
+  {
+   "t": 36017,
+   "je_spieler": {
+    "2": {
+     "A_SLINGER": 10,
+     "E_XBOW": 4,
+     "E_PIKE": 2,
+     "A_FIRETHROWER": 1
+    },
+    "1": {
+     "A_SWORDSMAN": 4,
+     "E_ARCHER": 2,
+     "E_SPEAR": 7,
+     "A_ASSASSIN": 3,
+     "A_HARCHER": 1,
+     "A_SLAVE": 2
+    }
+   }
+  },
+  {
+   "t": 39080,
+   "je_spieler": {
+    "2": {
+     "A_SLINGER": 10,
+     "E_XBOW": 4,
+     "E_PIKE": 2,
+     "A_FIRETHROWER": 1
+    },
+    "1": {
+     "A_SWORDSMAN": 4,
+     "E_ARCHER": 2,
+     "E_SPEAR": 7,
+     "A_ASSASSIN": 3,
+     "A_HARCHER": 1,
+     "A_SLAVE": 2
+    }
+   }
+  }
+ ],
+ "lenker": {
+  "start_befehl": "START-BEFEHL Instanz 2: uv run python -m selfaware.runtime.live.erstes_spiel leere_ki=nein experiment=ja regel50=nein minuten=15 tempo=200 bis_tick=40000 ziel_tick=40000 streitkolben=0 weg=feldzug produktion=nein bier=ja abriss=nein assassinen=20 aufloesen=ende b_versatz=600 bevoelkerung_ziel=90 einzelkauf=nein entscheider=kausal gegner=1 gegner_ki=2 gute_dinge=0 haushalt_rand=650 holz_kaufen=ja holz_spam=20 holzfaeller_je_baum=4 holzfaeller_max=30 holzfaeller_vorab=4 huetten_voraus=nein je_arbeiter=ja joch_nach_stein=ja \"karte=Liga_Paradise Plains\" kasse=nein kasse_grenze=0 kasse_stufe=11 nahrung_ausbau=nein notwerbung=ja penner=20 rationen=doppelt schub=nein stein_max=nein stein_parallel=ja steinbruch_zuerst=nein steuer_ende=nein steuer_runter=90 umzug=frueh v14=nein vollbeschaeftigung=ja wachstum_boden=9500 waechter=ja stopp_tote=0 kernweg=ja vorstoss=ja bestellung=raid ausweichen=ja endspurt=nein ohne_angriff=ja vorstoss_bis=40000 aufstellung=raid_wirkung_pp einheiten_max=20",
+  "ereignisse": {
+   "ANWERBEN-BREMSE": 8,
+   "WERBE": 8,
+   "FELDZUG": 0,
+   "RAID": 177,
+   "STILLSTAND": 115,
+   "HUNGER": 3,
+   "PLANER wartet": 3,
+   "Seasoning": 15,
+   "LORDWACHE": 0,
+   "ENDSPURT": 1,
+   "Reiter": 98
+  },
+  "anwerbungen": 8,
+  "gold_bei_bremse": [
+   {
+    "t": 4720,
+    "gold": 58,
+    "braucht": 130
+   },
+   {
+    "t": 8483,
+    "gold": 33,
+    "braucht": 70
+   },
+   {
+    "t": 11854,
+    "gold": 23,
+    "braucht": 70
+   },
+   {
+    "t": 15436,
+    "gold": 81,
+    "braucht": 70
+   },
+   {
+    "t": 21308,
+    "gold": 280,
+    "braucht": 70
+   },
+   {
+    "t": 27845,
+    "gold": 1327,
+    "braucht": 70
+   },
+   {
+    "t": 33778,
+    "gold": 4026,
+    "braucht": 70
+   },
+   {
+    "t": 38994,
+    "gold": 6611,
+    "braucht": 70
+   }
+  ],
+  "letzte_stand": "STAND Tick 40090 | Feuer 24, Leute 209/220 | Huette 26, Holzfaellerhuette 14 (Arbeiter 14/14), Ochsenkarren 15 (Arbeiter 15/15), Eisenmine 4 (Arbeiter 8/8), Jaegerhuette 82 (Arbeiter 81/82), Soeldnerposten 1, Lagerplatz 12, Brauerei 1, Kornspeicher 1, Steinbruch 4 (Arbeiter 12/12), 21 4, Wirtshaus 1, Marktplatz 1, Hopfenfarm 2 (Arbeiter 2/2), Apfelplantage 51 (Arbeiter 51/51), Bergfried 1, 55 1, 56 1, 57 1, 58 1, Fallgrube 7, 71 1, 72 1, 73 1 | offen - | bestellt 185, bestaetigt 181, gescheitert 4, abgelehnt 420"
+ },
+ "vergleich": {
+  "zeilen": [
+   "VERGLEICH Spieler [1, 2], Tick 669 bis 40078 (Fenster 1000 Ticks, gleitend ueber 3; Statuszeile fuer [1], Ertrag fuer keinen)",
+   "NACHTEIL Spieler 2 gegenueber Spieler 1: hinten ab Tick 0 - je Kennzahl ab Tick (Spieler 2 zu 1 dort -> am Ende): Gebaeude 0 (16 zu 37 -> 59 zu 225); liefernde Betriebe 5000 (6.6 zu 9.3 -> 0.5 zu 19); Assassinen 9000 (0.0 zu 0.2 -> 0.0 zu 3.0); Truppen 29000 (19 zu 20 -> 17 zu 18)",
+   "EINBRUCH Spieler 2 ab Tick 22000: am staerksten brach die Wirtschaft ein: liefernde Betriebe - Mittel der 3000 Ticks davor 7.5 zu 17, danach 3.8 zu 18 (Spieler 2 zu 1)",
+   "KETTE Spieler 2 (alle Einbrueche nach Zeit, Staerke in Klammern): 10000 Assassinen 0.0 zu 0.1 -> 0.0 zu 1.4 (2.7); 22000 Gebaeude 72 zu 123 -> 71 zu 145 (1.2); 22000 liefernde Betriebe 7.5 zu 17 -> 3.8 zu 18 (2.0); 28000 Truppen 25 zu 20 -> 19 zu 20 (0.7)"
+  ],
+  "datei": "data\\research\\lernen\\partievergleich_20261112_205353.json"
+ },
+ "gold": {
+  "zeilen": [
+   "Einnahmen 9699 in 100 Schritten, Groessen [(15, 12), (30, 9), (40, 4), (110, 4), (10, 3), (5, 3)]",
+   "davon ueber einen Monatswechsel (Steuer): 30 Schritte, 3349 Gold",
+   "Ausgaben -2285 in 53 Schritten, Groessen [(-10, 13), (-15, 8), (-45, 3), (-35, 3), (-60, 3), (-70, 3), (-25, 3), (-120, 3)]",
+   "Holz je besetzter Holzfaellerhuette und 1.000 Ticks: 4.3 (Wissensregister L3: 5,3 bei 55-75 Feldern Weg)",
+   "Spieler 1: 23 Einheiten, 1225 Gold: 9 Sklave (10 Balance), 6 arab.Schwert (100 Balance), 4 Assassine (70 Balance), 3 arab.Bogen (60 Balance), 1 Pferdebogen (75 Balance)",
+   "Spieler 2: 25 Einheiten, 695 Gold: 20 Schleuder (15 Balance), 3 Feuerwerfer (125 Balance), 2 Sklave (10 Balance)",
+   "Spieler 1: 82 Jaegerhuette, 46 Apfelplantage, 26 Huette, 23 Fallgrube, 14 Ochsenkarren, 12 Lagerplatz, 4 Eisenmine, 3 Steinbruch, 3 21, 2 Hopfenfarm, 1 Brauerei, 1 Wirtshaus",
+   "Spieler 2: 24 Holzfaellerhuette, 12 Lagerplatz, 10 Ochsenkarren, 9 Huette, 6 Getreidefarm, 6 Brunnen, 6 Baeckerei, 4 Marktplatz, 3 Steinbruch, 3 21, 3 Kleines Torhaus (Durchfahrt O-W), 2 Milchviehhof, 2 Kapelle, 2 Wachturm, 1 Hopfenfarm, 1 Soeldnerposten, 1 57, 1 58, 1 56, 1 Waffenlager, 1 Muehle, 1 Eisenmine, 1 Lanzenmacher, 1 Brauerei, 1 Geschuetzturm, 1 Kornspeicher"
+  ],
+  "datei": "data/research/lernen/gold_20261112_205353.txt",
+  "fehler": null
+ }
+}

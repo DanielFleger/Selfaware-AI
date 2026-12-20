@@ -1,0 +1,70 @@
+{
+ "out": "~/Documents/DD-Berichte/SAI/SAI_2026-12-20_gebaeudeseite-und-luecken.html",
+ "kennung": "SAI",
+ "bereich": "SamurAI",
+ "datum": "20.12.2026",
+ "titel": "Gebäudeseite fertig, alle fünf Lexikon-Lücken geschlossen",
+ "aufgabe": "Daniel 20.12.2026: „mach mit der gebäudeseite weiter du musst ja nur ucp wiki erstmal ignorieren alles andere machen wir jetzt weiter alle lücken“.",
+ "speicher": "sai-gebaeudeseite-luecken-2026-12-20",
+ "ergebnis": "Die Gebäudeseite fürs UCP-Wiki steht als Entwurf (nicht hochgeladen). Die fünf Lücken aus der Fähigkeitenliste sind im Spielcode gelesen und stehen als neuer Teil 13 im Lexikon: Sicht und Gelände, Nahkampf, Tunnel, deine drei Beobachtungen und was das Auge alles lesen muss. Ein Prüfer fand 9 falsche Aussagen in meinem ersten Stand; alle sind berichtigt. Alles ist lokal gesichert, nichts hochgeladen.",
+ "projekt": "shc-lexicon / UCP-Wiki",
+ "sitzung": "SAI: Gebäudeseite, dann Lexikon-Lücken",
+ "personen": "dfl",
+ "auftragsdatei": "shc-lexicon Commit (lokal) mit Teil 13 und den Daten sight_terrain_rules, melee_rules, tunnel_rules, observations_rules, eye_catalog · UCP-Wiki Zweig docs/buildings 0a7f8b5 (lokal) · Prüfskripte dump_vs_exe.py, peasant_check.py im Sitzungs-Notizblock",
+ "schlagwort": "lexikon",
+ "frage": {
+  "text": "Soll ich das Lexikon mit dem neuen Teil 13 jetzt auf GitHub hochladen (DanielFleger/shc-lexicon, öffentlich)?",
+  "rat": "Ja, hochladen: Das Repo ist öffentlich und gehört dir, Teil 13 ist vom Prüfer angegriffen und berichtigt, und die neue KI soll aus diesem Stand lesen. Die UCP-Wiki-Seiten bleiben lokal, bis Krarilotus geantwortet hat."
+ },
+ "punkte": [
+  {
+   "titel": "Gebäudeseite fürs UCP-Wiki",
+   "hint": "UCP-Wiki Zweig docs/buildings, Buildings.md; Prüfung dump_vs_exe.py 20.12.2026",
+   "marke": "erledigt",
+   "rat": "Lies die Spalte „Waren je Gang“ gegen deine Erfahrung – das ist die einzige gerechnete Spalte.",
+   "html": "<ul><li>Alle 66 Gebäude des Baumenüs in den fünf Abschnitten der bestehenden UCP-Seite: Kosten, Leben, Arbeiter, Wohnplätze, Waren je Gang (Feldzug / Gefecht), ob es als Feindgebäude zählt.</li><li>Die Zahlentabellen dahinter habe ich Byte für Byte mit <code>Stronghold Crusader.exe</code> verglichen: 94 Tabellen gleich. Gegenprobe: ein absichtlich falscher Wert wird gemeldet.</li><li>Die Regeln, wie nah man am Gegner bauen darf, kommen jetzt aus dem Lexikon (Teil 7). Mein erster Stand hatte sie zu grob – zum Beispiel haben Rohstoffgebäude gar keinen Abstand zu feindlichen Einheiten.</li><li>Fürs Ansehen: Kosten und Leben passen zu deinem Wissen? Auffällig: Kapelle, Kirche und Kathedrale kosten laut Tabelle nur Gold, keinen Stein.</li></ul>"
+  },
+  {
+   "titel": "Lücke 1: Sicht, Verstecken, Gelände",
+   "hint": "sight_terrain_rules.json, Lexikon Teil 13",
+   "marke": "erledigt",
+   "rat": "Für die KI wichtigster Satz: Das Spiel versteckt den Meuchelmörder nur auf dem Bildschirm – ob die KI ihn sehen darf, ist eine Fairness-Frage für dich.",
+   "html": "<ul><li><b>Schusslinie:</b> Jedes Feld zwischen Schütze und Ziel zählt mit seiner Höhe – ein Hügel, ein Gebäude oder ein großer Baum (bis 70 hoch) verdeckt. Wer mehr als 54 höher steht, schießt über die nahe Deckung vor sich hinweg. Höhe verlängert die Reichweite nicht.</li><li><b>Bemerken und Verfolgen:</b> Eine Einheit kennt immer den nächsten Feind auf der ganzen Karte, schaut aber nur alle 64, 128 oder 256 Takte hin (je nach Art). Losgehen tut sie nur in ihrer Haltungsweite: 5 Felder defensiv, 25 aggressiv.</li><li><b>Meuchelmörder:</b> Gegner sehen ihn erst, wenn er näher als 20 Felder an einem feindlichen Soldaten ist oder kämpft; Bauern und Arbeiter verraten ihn nie.</li><li><b>Gelände:</b> Bergauf kostet Zeit, bergab nicht; Graben und Sumpf bremsen stark, Furten etwas; gemischte Gruppen laufen im Tempo des Langsamsten.</li></ul>"
+  },
+  {
+   "titel": "Lücke 2: Wie oft im Nahkampf zugeschlagen wird",
+   "hint": "melee_rules.json, Lexikon Teil 13",
+   "marke": "erledigt",
+   "rat": "So lassen – das erklärt, warum Masse im Nahkampf so stark wirkt.",
+   "html": "<p>Es gibt keinen Schlagtakt: Solange ein Feind in den 24 Feldern um die Einheit steht, zieht sie ihm <b>in jedem Spieltakt</b> den Tabellenwert ab; die Schwing-Animation ist nur Bild. Beispiel: Ein Streitkolbenkämpfer tötet einen Lanzenträger in 134 Takten (etwa 3,4 Sekunden bei Tempo 40). Gute Dinge (Angstfaktor) verstärken den Schaden bis x 1,25, böse schwächen ihn bis x 0,75.</p>"
+  },
+  {
+   "titel": "Lücke 3: Tunnel und Belagerung",
+   "hint": "tunnel_rules.json, Lexikon Teil 13",
+   "marke": "erledigt",
+   "rat": "Die Streuungs-Forschung vom 04.11. (liegt noch in Selfaware-AI) sollte ins Lexikon und im Grundspiel nachgeprüft werden – das schlage ich als Nächstes vor.",
+   "html": "<ul><li>Der Tunnelbauer wählt sein Ziel selbst: das nächste feindliche Mauerfeld oder einen kleinen Turm in 20, dann 40, dann 80 Feldern – Bergfried, Torhäuser und andere Gebäude erreicht ein Tunnel nie.</li><li>Am Ende zerstört er, was auf dem Zielfeld steht, dann stürzt der Gang ein (Gruben, je Feld 5 Schaden). Wird die Tunnelöffnung zerstört, stürzt er sofort ein.</li><li>Leben, Reichweite, Schaden und Bauzeit im Zelt standen schon im Lexikon; die Streuung der Steine ist in der SamurAI-Forschung vom 04.11. entziffert.</li></ul>"
+  },
+  {
+   "titel": "Lücke 4: Deine drei Beobachtungen",
+   "hint": "observations_rules.json, Lexikon Teil 13",
+   "marke": "erledigt",
+   "rat": "Die 825 könntest du bei Gelegenheit noch einmal messen – der Code sagt 500.",
+   "html": "<ul><li><b>Gratis-Holzfällerhütte:</b> bestätigt – ohne eigene Hütte und mit weniger als 3 Holz kostet sie nichts, in jeder Spielart außer Belagerung. Für den Marktplatz gibt es so etwas nicht.</li><li><b>Tempo 825:</b> Im Code wirkt jedes Tempo zwischen 501 und 1000 gleich (1 ms je Takt); deine 825 ist vermutlich die Grenze deines Rechners – nicht nachgemessen.</li><li><b>Verschwindende Bauern:</b> bestätigt, für jeden Spieler: Ein Arbeiter ohne Weg zu seinem Ziel verschwindet, ein Bauer ohne Wegverbindung auch.</li><li><b>Beliebtheit 75:</b> stand schon im Lexikon (wöchentlich, unter 4 Leuten und unter 50).</li></ul>"
+  },
+  {
+   "titel": "Lücke 5: Was das Auge lesen muss",
+   "hint": "eye_catalog.json, Lexikon Teil 13",
+   "marke": "erledigt",
+   "rat": "Diese Liste ist die Grundlage, um zu prüfen, ob das Auge der neuen KI vollständig ist.",
+   "html": "<ul><li>Alle Kartenebenen je Feld mit Zweck (Höhe, Bodenart, Gebäude, Einheiten, Bäume, Wegverbindung …) und die Namen aller 30 Feld-Kennzeichen aus dem Spielcode.</li><li><b>Feindliste:</b> Angegriffen werden alle Einheiten anderer Teams und alle herrenlosen Tiere (also auch Hühner, Wölfe, Hirsche). Ausgenommen sind Händler, Bären/Kamele, Geister, Mütter und Kinder; Belagerungsgeräte nur bemannt, Rammböcke immer.</li><li>Ein Feld trägt beliebig viele Einheiten (sie hängen als Kette am Feld) – das passt zu deiner Erfahrung beim Stapeln.</li></ul>"
+  },
+  {
+   "titel": "Prüfer und was offen bleibt",
+   "hint": "Prüfer-Bericht im Sitzungsverlauf, 20.12.2026",
+   "marke": "offen",
+   "rat": "Hochladen nach deinem Ja; die offenen Punkte stehen im Lexikon unter „Noch nicht gelesen“.",
+   "html": "<ul><li>Der Prüfer fand 9 falsche Aussagen (u. a.: auch freies Gelände verdeckt Schüsse; Haltung begrenzt nur das Verfolgen, nicht das Bemerken; Tunnel erreichen nur Mauern und kleine Türme) und 12 weitere Punkte. Ich habe die wichtigsten selbst am Code nachgelesen; alle 21 sind behoben.</li><li><b>Offen:</b> die Reihenfolge der 24 Nahkampffelder, Belagerungstürme und Rammen Zug um Zug, was die Tempostufen der Geräte in Takten heißen, wem Hühner und Kühe auf einer echten Karte gehören.</li><li><b>Nicht hochgeladen:</b> Lexikon (lokal gesichert), Beliebtheits- und Gebäudeseite (lokale Zweige im UCP-Wiki).</li></ul>"
+  }
+ ]
+}

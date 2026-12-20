@@ -1,0 +1,26 @@
+{
+ "out": "~/Documents/DD-Berichte/SAI/SAI_2026-11-30_plan40s-erwartung.html",
+ "kennung": "SAI", "bereich": "SamurAI", "datum": "30.11.2026 22:24",
+ "titel": "Plansuche mit dem Spielcode-Bauern: neuer Plan 40s, Vorhersage 1413 Äpfel",
+ "aufgabe": "Daniel 22:16: „Ja, umstellen“ (Plansuche auf die neue Bauer-Simulation).",
+ "speicher": "sai-plan40s-erwartung-2026-11-30",
+ "ergebnis": "Das Wirtschaftsmodell rechnet jetzt mit den Bauern nach dem Spielcode. Nur aus dem Plan sagt es vier bekannte Läufe auf höchstens 1,4 % voraus (vorher 6–8 %). Die neue Suche fand Plan 40s mit vorhergesagt 1413 Äpfeln – 81 mehr als der bisherige Bestwert 1332.",
+ "projekt": "Selfaware-AI #367", "sitzung": "SAI", "personen": "dfl",
+ "auftragsdatei": "data/research/stufe1_messung_20261129/farmzahl/weg40_spielcode/ (plan40s.txt.takt.json, suche_s1.log, suche_s2.log); schraeg_probe/vorhersage_2220.txt, umgebung_karte.txt; crates/samurai-kern/src/bin/vorhersage.rs",
+ "schlagwort": "nahrung",
+ "frage": {"text": "Darf ich Lauf 40s mit Plan 40s fahren (Kern 190, Spiel läuft schon, Karte SAI Gruen 10 Farmen, gleiche Startgüter)?", "rat": "Ja – es ist die erste echte Vorhersage des neuen Modells für einen Plan, den es selbst gesucht hat."},
+ "punkte": [
+  {"titel": "Vorhersage nur aus dem Plan", "hint": "vorhersage.exe mit umgebung_karte.txt und der Wartezeit der Bauern aus lauf40w, 22:20; Ausgabe vorhersage_2220.txt.",
+   "html": "<table><tr><th>Plan</th><th>Spiel</th><th>altes Modell</th><th>neu</th></tr><tr><td>Plan von 40o</td><td>1318</td><td>+6,1 %</td><td><b>1310 (−0,6 %)</b></td></tr><tr><td>Plan von 40w</td><td>1249</td><td>+8,1 %</td><td><b>1267 (+1,4 %)</b></td></tr><tr><td>ältester 40er-Plan</td><td>1278</td><td>+6,1 %</td><td><b>1275 (−0,2 %)</b></td></tr><tr><td>Plan von lauf_r2</td><td>402</td><td>−0,7 %</td><td><b>402 (±0)</b></td></tr></table>",
+   "rat": ""},
+  {"titel": "Neuer Plan 40s", "hint": "plansuche.exe, 150 Generationen, Startwerte 1 und 2 (suche_s1.log, suche_s2.log).",
+   "html": "<ul><li>Bester Plan aus Startwert 2: 40 Farmen, 4 Hütten, Kornspeicher (193,320), Markt (175,288) – wie bisher, die Farmen und Hütten anders gelegt.</li><li>Vorhersage <b>1413 Äpfel</b> (Startwert 1: 1405).</li><li>Beim Schreiben der Plandatei sortierte das Programm die Hütten neu ein – nur 1368. Behoben: es schreibt jetzt die bessere der beiden Reihenfolgen.</li></ul>",
+   "rat": ""},
+  {"titel": "Erwartung für Lauf 40s", "hint": "Spanne aus den gemessenen Abweichungen der Vorhersage (−0,6 % bis +1,4 %).",
+   "html": "<ul><li><b>1393 bis 1422 Äpfel</b>, Vorhersage 1413 – deutlich über dem Bestwert 1332.</li><li>Liegt das Ergebnis darunter, hat die Suche einen Fehler des Modells ausgenutzt (sie sucht gezielt dort, wo das Modell viel verspricht) – dann zeigt der Vergleich Bauer für Bauer, wo.</li><li>0 Ablehnungen, Beliebtheit voll.</li></ul>",
+   "rat": ""},
+  {"titel": "Nebenbei", "hint": "",
+   "html": "<ul><li>Wissensstand 13af (Apfelbauer Schritt für Schritt) eingetragen und gepusht, VillageStudio 93dbbd0.</li><li>Nichts im SamurAI-Repo committet.</li></ul>",
+   "rat": ""}
+ ]
+}

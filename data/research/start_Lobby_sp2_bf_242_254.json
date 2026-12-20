@@ -1,0 +1,66 @@
+{
+ "spielstand": "live",
+ "kurz": "Lobby_sp2_bf_242_254",
+ "spieler": 2,
+ "bergfried_anker": [
+  242,
+  254
+ ],
+ "bergfried_eingang": [
+  245,
+  261
+ ],
+ "feind_bergfried": {
+  "1": {
+   "anker": [
+    228,
+    120
+   ],
+   "eingang": [
+    231,
+    127
+   ]
+  },
+  "3": {
+   "anker": [
+    200,
+    290
+   ],
+   "eingang": [
+    203,
+    297
+   ]
+  }
+ },
+ "lord": [
+  [
+   247,
+   258
+  ]
+ ],
+ "lager_start": [
+  [
+   244,
+   249
+  ],
+  [
+   244,
+   252
+  ],
+  [
+   247,
+   249
+  ],
+  [
+   247,
+   252
+  ]
+ ],
+ "fenster": [
+  0,
+  0,
+  399,
+  399
+ ],
+ "rehe": []
+}

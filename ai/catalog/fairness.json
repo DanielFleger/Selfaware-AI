@@ -1,0 +1,102 @@
+{
+ "_about": "Fairness catalog - what an AI may know and do in a real game, kept apart from the abilities so each AI can pick its own set (Daniel 20.12.2026: 'Vielleicht bauee ich irgendwann eine KI die darf nur sklaven einsetzten oder eine die darf wirklich alles auch cheaten'; 'Diese  regeln müssen erst weiter festgelegt und getrennt werden für spätere modifikation'; 'Was genau was ist müssen wir später noch festlegen'). kind: game_rule = the game itself enforces it, player_knowledge = what a human player can know or do, cheat = beyond a human, project_rule = how we work. status: decided (Daniel's words in 'daniel', exact; 'source' when only a memory note holds it) or open (a question for Daniel; nothing in an AI may rely on it until decided).",
+ "rules": [
+  {
+   "id": "F1",
+   "kind": "player_knowledge",
+   "status": "decided",
+   "rule": "Any action a player could trigger with mouse and keyboard is allowed, as fast and as often as possible (every tick, every unit on its own).",
+   "daniel": "27.10.2026 19:46: 'ein spieler kann natürlich auch nicht jeden tick einheiten stueern aber das soll die ki schon mölgich können etc. es geht mehr darum dass die KI es unmenschlich schnell verarbeiten und steuern kann'"
+  },
+  {
+   "id": "F2",
+   "kind": "player_knowledge",
+   "status": "decided",
+   "rule": "Everything a player can see may be read every tick.",
+   "daniel": null,
+   "source": "memory feedback_samurai_nur_spielerwissen (how-to-apply line, not Daniel's words)"
+  },
+  {
+   "id": "F3",
+   "kind": "player_knowledge",
+   "status": "decided",
+   "rule": "Knowledge of the game's mechanics - ranges, damage, walking times, placement rules - may be used. Not covered by this rule: the computer AI's rules, hidden positions and the random pointer (F6, Q1-Q3).",
+   "daniel": null,
+   "source": "memory feedback_samurai_nur_spielerwissen (how-to-apply line, not Daniel's words)"
+  },
+  {
+   "id": "F4",
+   "kind": "player_knowledge",
+   "status": "decided",
+   "rule": "Whatever a human can do is allowed, also stacking units on one point and sending more than 5 men to a watchtower by order.",
+   "daniel": "04.11.2026: 'samurai darf alles was menschen machen koennen auch, also auch z.B. einheiten auf einen punkt packen'; tower: 'Ja, erlaubt'"
+  },
+  {
+   "id": "F5",
+   "kind": "cheat",
+   "status": "decided",
+   "rule": "Changing the game is forbidden in a real game: setting values, prices, giving gold or goods, killing or creating units, buildings without cost.",
+   "daniel": "27.10.2026 19:46: 'nicht dass es z.B. das spiel verändert preise einhebt, einheiten per befehl tötet etc. all sowas'"
+  },
+  {
+   "id": "F6",
+   "kind": "cheat",
+   "status": "decided",
+   "rule": "Hidden opponent knowledge is forbidden in a real game: computer-AI rules from the code, target ids of foreign units, foreign stocks.",
+   "daniel": "27.10.2026 19:43 (same message): 'in der aic nachlesen aber das ist nichts was durch das spiel klar werden könnte'",
+   "source": "memory feedback_samurai_nur_spielerwissen; at 19:46 Daniel called 19:43 'zu eingeschränkend' - about control speed, not about hidden knowledge"
+  },
+  {
+   "id": "F7",
+   "kind": "project_rule",
+   "status": "decided",
+   "rule": "Hidden things are still researched and written down; allowing them is a separate switch per AI.",
+   "daniel": "04.11.2026 21:18: 'solange wir wissen, dass es moeglich ist. Es erlauben ist ein anderer Schalter'"
+  },
+  {
+   "id": "F8",
+   "kind": "player_knowledge",
+   "status": "decided",
+   "rule": "Against computer (SHC AI) opponents SamurAI may use the computer AI's rules from the code (raid targets, attack waves, the building freeze after a destroyed building). Against human opponents nothing like it exists; they are read only from what a player sees.",
+   "daniel": "20.12.2026, answer 'Ja, gegen Computer' to the question: 'Darf SamurAI gegen Computer-Gegner deren Regeln aus dem Spielcode nutzen?' (sheet SAI_2026-12-20_faehigkeiten-katalog; reason given there: a good player learns the computer AI's behaviour over time)",
+   "affects": [
+    "mil.freeze_ai",
+    "mil.read_opponent_raids",
+    "mis.waves",
+    "opp.computer_ai"
+   ],
+   "narrows": "F6 (hidden opponent knowledge stays forbidden for everything else)"
+  },
+  {
+   "id": "F9",
+   "kind": "player_knowledge",
+   "status": "decided",
+   "rule": "An enemy assassin is known only while the screen shows him (within 20 tiles of an own soldier, or fighting); his position in memory is not used.",
+   "daniel": "20.12.2026, interview question in the session (SAI), answer 'Nein, nur Bildschirm'",
+   "affects": [
+    "see.eye",
+    "see.hidden_from_enemy"
+   ],
+   "replaces": "Q2"
+  },
+  {
+   "id": "F10",
+   "kind": "cheat",
+   "status": "decided",
+   "rule": "SamurAI may read the game's random pointer and count every number drawn in the tick to foresee where the next shot lands. This goes beyond a human player; Daniel allowed it for SamurAI.",
+   "daniel": "20.12.2026, interview question in the session (SAI), answer 'Ja, erlaubt'",
+   "affects": [
+    "odd.chance"
+   ],
+   "replaces": "Q3"
+  },
+  {
+   "id": "F11",
+   "kind": "player_knowledge",
+   "status": "decided",
+   "rule": "Limits that only the mouse checks (apart from the watchtower limit in F4) are put to Daniel one by one when they come up; until then the AI keeps to them.",
+   "daniel": "20.12.2026, interview question in the session (SAI), answer 'Je Fall fragen'",
+   "replaces": "Q4"
+  }
+ ]
+}

@@ -1,0 +1,26 @@
+{
+ "out": "~/Documents/DD-Berichte/SAI/SAI_2026-11-30_apfel-erkenntnisse-v2.html",
+ "kennung": "SAI", "bereich": "SamurAI", "datum": "30.11.2026 23:31",
+ "titel": "Apfelfarmen: was wir gelernt haben und wie die SamurAI es heute macht",
+ "aufgabe": "Daniel 23:30: „wir brechen ab du sammelst deine kenntnisse und wir bringen es direkt auf einer echten Karte zum einsatz. Du kannst ja schauen wie es die samurAI momentan macht und dann mit deinen erkenntnissen aufstocken lassen.“",
+ "speicher": "sai-apfel-erkenntnisse-2026-11-30",
+ "ergebnis": "Die Suche von null ist abgebrochen (bester Stand 1293 auf der Probekarte, Plan S 1413). Gesammelt sind die gemessenen Spielregeln des Apfelbauern. Die SamurAI packt Apfelfarmen heute lückenlos und baut sie in zwei Gruppen – genau dort greifen zwei der Funde.",
+ "projekt": "Selfaware-AI #367", "sitzung": "SAI", "personen": "dfl",
+ "auftragsdatei": "docs/plans/Plan_Apfelbauer_Spielcode.md; VillageStudio doku/Wissensstand.md 13af (93dbbd0); src/selfaware/macro/eroeffnung.py (plane_essen), farmen_mischen.py, farmen_packen.py, economy.py (apfel_gruppen)",
+ "schlagwort": "nahrung",
+ "frage": {"text": "Soll ich Vorschlag 1 (Pflückplatz-Prüfung bei der Farm-Platzwahl der SamurAI) einbauen und danach in einer echten Partie auf einer Karte deiner Wahl prüfen?", "rat": "Ja – kleinster Aufwand, im Spiel gemessener Grund, und er greift genau dort, wo die SamurAI heute lückenlos packt."},
+ "punkte": [
+  {"titel": "Gemessene Regeln des Apfelbauern", "hint": "Wissensstand 13af; Läufe 10q, 40o, 40r, 40t (Kern 187–190).",
+   "html": "<ul><li>Ein Bauer pflückt meist viermal denselben Baum, von vier Plätzen 2 Felder daneben (gemessen).</li><li>Liegt sein <b>erster Pflückplatz</b> (Baum + 2 nach rechts und unten) auf einem Gebäude oder auf einem anderen Baum, steht er <b>395 Takte untätig</b> (107 von 107 Fällen in 40r) und versucht es neu.</li><li>Er läuft nur um Gebäudeflächen herum (Bauernhaus 3×3, Kornspeicher 4×4, Markt 5×5, Hütte 4×4), durch Bäume hindurch.</li><li>Pausen gibt es nur mit Gebäuden, die die Leute zufriedener machen.</li><li>Bautakte zählen: Plan S mit lauter frühesten Bautakten 1221 statt 1413 Äpfeln (Simulation, 23:1x).</li></ul>",
+   "rat": ""},
+  {"titel": "Wie die SamurAI es heute macht", "hint": "Code gelesen: eroeffnung.py plane_essen, farmen_mischen.py, farmen_packen.py, economy.py apfel_gruppen.",
+   "html": "<ul><li>Farmplätze aus der Platzprüfung des Spiels, <b>möglichst viele und möglichst nah</b> am Kornspeicher – farmen_packen sagt selbst: „5 davon lueckenlos aneinander“.</li><li>Gebaut wird in <b>zwei Gruppen</b>: A sofort, B wenn A reif wird.</li><li><b>Korrektur 23:4x:</b> Lückenlos nebeneinander in gleicher Höhe stört sich nicht (die Pflückplätze liegen 2 Felder neben den Baumreihen). Gestört wird, wenn die Nachbarfarm um 2 (6, 10 …) Felder versetzt steht – dann fällt der Pflückplatz auf ihren Baum oder ihr Bauernhaus, und der Bauer steht 395 Takte untätig. Die SamurAI prüft das heute nicht; wie oft es in echten Partien passiert, ist nicht gemessen.</li></ul>",
+   "rat": ""},
+  {"titel": "Vorschläge, nach Nutzen", "hint": "Nutzen auf der Burgenbau-Karte gemessen; in Liga-Partien nicht geprüft.",
+   "html": "<table><tr><th>Vorschlag</th><th>Nutzen</th><th>Aufwand</th></tr><tr><td><b>1. Pflückplatz-Prüfung</b> bei der Farm-Platzwahl: Lagen meiden, deren erster Pflückplatz auf Gebäude oder Baum fällt (z. B. 1 Feld Lücke statt lückenlos)</td><td>meidet die Untätig-Zeiten (in 40r 107-mal 395 Takte)</td><td>klein</td></tr><tr><td>2. Bautakte über den Baumkreislauf verteilen statt zwei Gruppen</td><td>in der Simulation ~190 Äpfel bei 40 Farmen</td><td>klein bis mittel</td></tr><tr><td>3. Die Bauer-Simulation (0,06 s je Plan) zum Vergleichen weniger Kandidaten nutzen</td><td>genauere Wahl, auf höchstens 2 % vorhergesagt</td><td>mittel</td></tr></table>",
+   "rat": "Mit 1 anfangen, in einer echten Partie messen, dann 2."},
+  {"titel": "Offen", "hint": "",
+   "html": "<ul><li>Im SamurAI-Repo ist nichts committet (neu: Kern 185–190, bauer_sim.rs, Plansuche mit Karte, Kartenleser, Prüfprogramme) – nur auf dein Wort.</li><li>Rest-Abweichung der Simulation bei Plan S (−2,8 %) nicht geklärt.</li><li>Der Kartenleser ist nie an einer echten Karte gelaufen.</li></ul>",
+   "rat": ""}
+ ]
+}

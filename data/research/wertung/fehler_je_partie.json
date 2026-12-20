@@ -5,5 +5,28 @@
   "befehl_alter_max": 978,
   "ziel_springt": 515,
   "lord_bedroht_takte": 3234
+ },
+ "lage_20261124_194408_i2_sp3": {
+  "tod_unerwartet": 10,
+  "tempo_falsch": 19,
+  "befehl_alter_max": 488,
+  "ziel_springt": 87,
+  "lord_bedroht_takte": 0
+ },
+ "lage_20261124_195153_i2_sp3": {
+  "tod_unerwartet": 25,
+  "tempo_falsch": 0,
+  "befehl_alter_max": 425,
+  "ziel_springt": 68,
+  "lord_bedroht_takte": 2123
+ },
+ "lage_20261124_215448_i2_sp3": {
+  "tod_unerwartet": 51,
+  "tempo_falsch": 0,
+  "befehl_alter_max": 721,
+  "ziel_springt": 214,
+  "eigene_braende": 0,
+  "lord_befehl": 2,
+  "lord_bedroht_takte": 4518
  }
 }

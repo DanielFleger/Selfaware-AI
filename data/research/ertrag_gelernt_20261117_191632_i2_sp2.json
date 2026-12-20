@@ -1,0 +1,195 @@
+{
+ "zeit": "17.11.2026 19:16",
+ "kosten": {
+  "1": {
+   "holz": 5,
+   "stein": 0,
+   "eisen": 0,
+   "pech": 0,
+   "gold": 0
+  },
+  "3": {
+   "holz": 5,
+   "stein": 0,
+   "eisen": 0,
+   "pech": 0,
+   "gold": 0
+  },
+  "4": {
+   "holz": 5,
+   "stein": 0,
+   "eisen": 0,
+   "pech": 0,
+   "gold": 0
+  },
+  "5": {
+   "holz": 20,
+   "stein": 6,
+   "eisen": 0,
+   "pech": 0,
+   "gold": 0
+  },
+  "7": {
+   "holz": 3,
+   "stein": 0,
+   "eisen": 0,
+   "pech": 0,
+   "gold": 60
+  },
+  "10": {
+   "holz": 0,
+   "stein": 0,
+   "eisen": 0,
+   "pech": 0,
+   "gold": 0
+  },
+  "19": {
+   "holz": 5,
+   "stein": 0,
+   "eisen": 0,
+   "pech": 0,
+   "gold": 0
+  },
+  "20": {
+   "holz": 25,
+   "stein": 0,
+   "eisen": 0,
+   "pech": 0,
+   "gold": 0
+  },
+  "31": {
+   "holz": 10,
+   "stein": 0,
+   "eisen": 0,
+   "pech": 0,
+   "gold": 35
+  },
+  "32": {
+   "holz": 3,
+   "stein": 0,
+   "eisen": 0,
+   "pech": 0,
+   "gold": 15
+  }
+ },
+ "gelernt": {
+  "Eisenmine": {
+   "startwert": 0.588,
+   "startgewicht": 60000,
+   "gemessen_je_1000_auf_d0": 0.38,
+   "zugang": 56.0,
+   "lieferung": 2,
+   "uhr_ab_abgabe": 2,
+   "uhr_ab_alter": 16,
+   "betriebs_ticks": 247194,
+   "gewichtete_ticks": 105559,
+   "gegenprobe": 1.21,
+   "anlauf": 8401,
+   "anlauf_quelle": "gemessen an 14 Betrieben",
+   "anlaeufe": [
+    0,
+    6519,
+    6680,
+    7040,
+    7135,
+    7653,
+    8258,
+    8401,
+    8692,
+    8863,
+    9059,
+    9113,
+    9117,
+    9654
+   ],
+   "lief_beim_start": false
+  },
+  "Steinbruch+Ochsenjoch": {
+   "startwert": 4.7,
+   "startgewicht": 70000,
+   "gemessen_je_1000_auf_d0": 9.32,
+   "zugang": 1096.0,
+   "lieferung": null,
+   "uhr_ab_abgabe": 0,
+   "uhr_ab_alter": 15,
+   "betriebs_ticks": 285848,
+   "gewichtete_ticks": 82815,
+   "gegenprobe": 0.0,
+   "anlauf": 4143,
+   "anlauf_quelle": "gemessen an der Art",
+   "anlaeufe": [],
+   "lief_beim_start": false
+  },
+  "Apfelplantage": {
+   "startwert": 2.2,
+   "startgewicht": 18500,
+   "gemessen_je_1000_auf_d0": 3.19,
+   "zugang": 676.0,
+   "lieferung": 5,
+   "uhr_ab_abgabe": 5,
+   "uhr_ab_alter": 7,
+   "betriebs_ticks": 284957,
+   "gewichtete_ticks": 187087,
+   "gegenprobe": 0.97,
+   "anlauf": 3886,
+   "anlauf_quelle": "gemessen an 6 Betrieben",
+   "anlaeufe": [
+    1913,
+    1973,
+    3574,
+    3886,
+    4911,
+    7119
+   ],
+   "lief_beim_start": true
+  },
+  "Jaegerhuette": {
+   "startwert": 5.5,
+   "startgewicht": 15000,
+   "gemessen_je_1000_auf_d0": 2.14,
+   "zugang": 272.0,
+   "lieferung": 23,
+   "uhr_ab_abgabe": 3,
+   "uhr_ab_alter": 6,
+   "betriebs_ticks": 140964,
+   "gewichtete_ticks": 75237,
+   "gegenprobe": 1.19,
+   "anlauf": 5952,
+   "anlauf_quelle": "gemessen an 7 Betrieben",
+   "anlaeufe": [
+    4830,
+    4832,
+    5120,
+    5952,
+    6098,
+    7017,
+    8469
+   ],
+   "lief_beim_start": false
+  },
+  "Holzfaeller": {
+   "startwert": 5.4,
+   "startgewicht": 16000,
+   "gemessen_je_1000_auf_d0": 7.72,
+   "zugang": 1974.0,
+   "lieferung": 18,
+   "uhr_ab_abgabe": 0,
+   "uhr_ab_alter": 19,
+   "betriebs_ticks": 529330,
+   "gewichtete_ticks": 206595,
+   "gegenprobe": 0.62,
+   "anlauf": 4000,
+   "anlauf_quelle": "Startwert",
+   "anlaeufe": [
+    7749,
+    8125,
+    8125,
+    8406,
+    9276
+   ],
+   "lief_beim_start": true
+  }
+ },
+ "gesetzt": {},
+ "verstoesse": []
+}

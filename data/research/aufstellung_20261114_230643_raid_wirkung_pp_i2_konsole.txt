@@ -1,0 +1,385 @@
+CODE-KENNUNG e2d9fd48 (99 Dateien: ../../../../../../../../Program Files (x86)/Steam/steamapps/common/Stronghold Crusader Extreme Instanz2/ucp/villagestudio/logik.lua 8e0653, data/research/ertrag_startwerte_M19.json c8d390, src/selfaware/__init__.py 06228d, src/selfaware/baukasten/__init__.py 460844, src/selfaware/baukasten/aufstellung.py f1572a, src/selfaware/baukasten/ausweichen.py 7eedc4, src/selfaware/baukasten/bestellung.py fb4b1a, src/selfaware/baukasten/eichung.py 4401a5, src/selfaware/baukasten/einheiten.py 3a1dce, src/selfaware/baukasten/formation.py 350e5e, src/selfaware/baukasten/karte.py 865f26, src/selfaware/baukasten/obergrenze.py f08d26, src/selfaware/baukasten/raid.py b17638, src/selfaware/baukasten/wirkung.py 40c784, src/selfaware/coordination/Planner.py f037f8, src/selfaware/coordination/__init__.py c349a2, src/selfaware/coordination/planner.py f037f8, src/selfaware/domain/__init__.py a90de8, src/selfaware/domain/models.py 6f0d5a, src/selfaware/execution/__init__.py b9775a, src/selfaware/execution/auftragsbuch.py 0c17ed, src/selfaware/execution/kampfschutz.py f63a35, src/selfaware/execution/kernweg.py 40d7c9, src/selfaware/execution/ledger.py 1cea19, src/selfaware/execution/lordschutz.py 5815d5, src/selfaware/game/__init__.py d1710d, src/selfaware/game/kern_leitung.py 6d930e, src/selfaware/game/ports.py 824480, src/selfaware/game/ucp/__init__.py bddb99, src/selfaware/game/ucp/bauen.py 3a7c0b, src/selfaware/game/ucp/befehl.py b04edc, src/selfaware/game/ucp/drehwert.py fe00c8, src/selfaware/game/ucp/laden.py 23f13a, src/selfaware/game/ucp/speichern.py 1123bf, src/selfaware/game/ucp/steuerkarte.py d7f5c9, src/selfaware/learning/__init__.py bc5b0a, src/selfaware/learning/kausal.py 021398, src/selfaware/macro/__init__.py e19175, src/selfaware/macro/aufbau_planer.py f41253, src/selfaware/macro/bierkette.py bf5d3c, src/selfaware/macro/brotbau.py 9c91ec, src/selfaware/macro/eroeffnung.py cf47f7, src/selfaware/macro/ertragsplaner.py 30d2a3, src/selfaware/macro/farmen_mischen.py 061101, src/selfaware/macro/haushalt.py 989720, src/selfaware/macro/kornring.py 48a6a8, src/selfaware/macro/nahrungsmodell.py 462245, src/selfaware/macro/nahrungswahl.py 6364ff, src/selfaware/macro/wirtschaft.py 8c8e52, src/selfaware/micro/__init__.py 0b46dd, src/selfaware/micro/chain_audit.py f61029, src/selfaware/micro/rollen.py 811f16, src/selfaware/micro/tasks/__init__.py 7cca5f, src/selfaware/micro/tasks/assassinen.py acdca8, src/selfaware/micro/tasks/fallenwache.py 618023, src/selfaware/micro/tasks/feldzug.py 4bf1b4, src/selfaware/micro/tasks/lordwache.py 035e67, src/selfaware/micro/tasks/nahkampf.py 0925bd, src/selfaware/micro/tasks/raids.py 6e7747, src/selfaware/micro/tasks/vorstoss.py 4b1ea8, src/selfaware/micro/tasks/waechter.py 00441f, src/selfaware/micro/unit_log.py 6e7b5b, src/selfaware/micro/wegfuehrung.py 368094, src/selfaware/micro/zuweisung.py a01235, src/selfaware/module_registry.py dfc36a, src/selfaware/runtime/__init__.py c75d0d, src/selfaware/runtime/engine.py 4708dc, src/selfaware/runtime/live/__init__.py 0319bb, src/selfaware/runtime/live/erstes_spiel.py 42808b, src/selfaware/runtime/live/partner.py dbdac2, src/selfaware/runtime/live/stillstand.py e33c6a, src/selfaware/runtime/live/zielwaechter.py 63a435, src/selfaware/runtime/loop.py 493763, src/selfaware/services/__init__.py 016942, src/selfaware/services/bedrohung.py fd9e3c, src/selfaware/services/gefahrenzone.py 8c657a, src/selfaware/services/gefecht.py a246d5, src/selfaware/services/laufmodell.py 7ae467, src/selfaware/services/schussfeld.py 969cb6, src/selfaware/services/sicht.py 2decbc, src/selfaware/services/spielwerte.py 6d9c11, src/selfaware/services/uebersicht.py 03d1b9, src/selfaware/services/wegkarte.py 7bffa8, src/selfaware/strategy/__init__.py 30ef27, src/selfaware/strategy/bilanz.py 33d335, src/selfaware/strategy/endspurt.py af4283, src/selfaware/telemetry/__init__.py de5b5d, src/selfaware/telemetry/ablaufanalyse.py d2bb8b, src/selfaware/telemetry/kennung.py 81b14e, src/selfaware/telemetry/lageprotokoll.py d50dd1, src/selfaware/telemetry/partie_vergleich.py 04f817, src/selfaware/tools/__init__.py d5db10, src/selfaware/tools/experiments/__init__.py ae3209, src/selfaware/tools/experiments/gegner_pruefen.py 84bc73, src/selfaware/tools/experiments/gelaende_erheben.py 747a3c, src/selfaware/tools/experiments/karten_holen.py 333408, src/selfaware/tools/experiments/schlag_messen.py 00743a, src/selfaware/tools/experiments/serie.py c35962, src/selfaware/workspace.py fd9778)
+START-BEFEHL Instanz 2: uv run python -m selfaware.runtime.live.erstes_spiel leere_ki=nein experiment=ja regel50=nein minuten=15 tempo=200 bis_tick=40000 ziel_tick=40000 streitkolben=0 weg=feldzug produktion=nein bier=ja abriss=nein assassinen=20 aufloesen=ende b_versatz=600 bevoelkerung_ziel=90 einzelkauf=nein entscheider=kausal gegner=1 gegner_ki=7 gute_dinge=0 haushalt_rand=650 holz_kaufen=ja holz_spam=20 holzfaeller_je_baum=4 holzfaeller_max=30 holzfaeller_vorab=4 huetten_voraus=nein je_arbeiter=ja joch_nach_stein=ja "karte=Liga_Paradise Plains" kasse=nein kasse_grenze=0 kasse_stufe=11 nahrung_ausbau=nein notwerbung=ja penner=20 rationen=doppelt schub=nein stein_max=nein stein_parallel=ja steinbruch_zuerst=nein steuer_ende=nein steuer_runter=90 umzug=frueh v14=nein vollbeschaeftigung=ja wachstum_boden=9500 waechter=ja stopp_tote=0 kernweg=ja vorstoss=ja bestellung=raid ausweichen=ja endspurt=nein ohne_angriff=ja vorstoss_bis=40000 aufstellung=raid_wirkung_pp
+AUFSTELLUNG raid_wirkung_pp, Version 1: Wie raid_wirkung_gn, aber auf der Team-Liga-Karte Liga_Paradise Plains, eins gegen eins. Module: raidbestellung=selfaware.baukasten.raid:RaidBestellungNachWirkung sha256:b08c4789aae4
+BESTELLUNG: raid
+NAHRUNGSWAHL LigaParadisePlains: 0 Jaeger + 0 Brotkette(n) + 10 Apfelplantagen, Kornspeicher an den Aepfeln | {"plaetze_eigene_seite": 65, "herden": [[[100, 216], 31], [[91, 286], 9]], "jaeger_moeglich": 3, "ration": "doppelt", "bev_ziel": 90, "rehe_gezaehlt": true, "ration_frueh": "doppelt", "bedarf_frueh_1000": 30.4, "bedarf_spaet_1000": 35.1, "entscheidung": "0 Jaeger + 0 Brotkette(n) + 10 Apfelplantagen, Kornspeicher an den Aepfeln", "kornspeicher_zum_bergfried": 43, "kornspeicher_zum_lager": 41}
+== Phase 1: neue Partie ab Tick 0, Tempo 200 durchgehend, ohne Pausen (Plan eroeffnung_plan_LigaParadisePlains.json)
+Zuruecksetzen: Ansicht 14 (Partie vorbei: 0) -> Hauptmenue, pausiert
+SAAT fest aus saat_liga.json (Modul meldet {'karte': 1788115329, 'partie': 1788115329, 'wert1': 7474, 'wert2': 22872, 'zaehler1': 1, 'zaehler2': 118})
+LEERE KI: aus
+Partie laeuft seit Tick 109: Lords da, unser Lord bei (150, 277), {'Ansicht': 14, 'gameOver': 0, 'Mensch': 1, 'Platz': 1}
+STARTGUETER Tick 156: Spieler 1 Gold 0; Spieler 2 Gold 71
+Markt und Posten fuer Liga_Paradise Plains live gesucht: Markt (153, 279), Posten (153, 284)
+ERSTE BAUBEFEHLE bei Tick 182: 18 von 20 Holz-Bauten stehen bei Tick 292 (Kornspeicher, Markt, Holzfaeller, Steinbruch, Ochsenjoch, Huetten); nicht gebaut: [('Huette', 142, 277), ('Huette', 153, 279)]
+VERKAUFT bis Tick 359: {'kaese': 3, 'brot': 3, 'apfel': 3} Lose, Gold 195
+SEASONING FRUEH: 5 von 5 A-Plantagen mit dem Posten bei Tick 416, Gold jetzt 0
+RAID ZUERST: Nahrung da bei Tick 322, {'kaese': 3, 'brot': 3, 'apfel': 3} verkauft (Lose zu 5); Soeldnerposten (153, 284); 0 Assassinen angeworben (freie Leute am Feuer jetzt 4) -> Gold 0, Nahrung uebrig {'fleisch': 15}, Tick 462
+NACHGEHOLT bei Tick 502: 0 von 2 (Apfelplantagen A + Rest); nicht gebaut: [('Huette', 142, 277), ('Huette', 153, 279)]; Holz 50, Gold 0
+Apfelplantagen A 5, B 5 spaeter [(200, 224), (187, 214), (210, 219), (204, 239), (214, 231)]; altes Lager bleibt mit {'holz': 50}
+== Phase 2: Echtzeit, Tempo 200, 15 Minuten, Waechter an
+Lager: frueher Umzug an (144, 232) (Startlager raeumen und abreissen, neues in derselben Runde)
+Lageprotokoll (jede Runde komplett): C:\Users\danie\Desktop\Games\Stronghold_Crusader\Stronghold Crusader Modding\Tools\Selfaware-AI-fw\data\research\lage_20261114_230651_i2.jsonl.gz
+KETTE Laufpruefung: Gelaende aus gelaende_LigaParadisePlains.txt
+Ertrags-Planer: Baukosten aus dem Spiel {1: {'holz': 5}, 3: {'holz': 5}, 4: {'holz': 5}, 5: {'holz': 20, 'stein': 6}, 7: {'holz': 3, 'gold': 60}, 10: {}, 19: {'holz': 5}, 20: {'holz': 25}, 31: {'holz': 10, 'gold': 35}, 32: {'holz': 3, 'gold': 15}}; Protokoll ertrag_live_20261114_230651_i2.jsonl
+Ertrags-Planer: keine Startwerte-Datei (ertrag_startwerte_LigaParadisePlains.json) - Messpartie-Werte
+Wirtschaft: Apfel A [(188, 224), (194, 234), (175, 222), (190, 204), (176, 232)], B [(200, 224), (187, 214), (210, 219), (204, 239), (214, 231)]; alte Lagerteile [6, 7, 8, 9]
+Tick | Holz Stein Eisen | Aepfel Brot | Beliebt | Leute/Platz (Feuer) | Holzf. Apfelb. | Ereignis
+RAID-BESTELLUNG RaidBestellungNachWirkung, Reihenfolge sklaven,schleuderer,reiter,assassinen, ohne Angriff True
+RESERVE fuer Hoefe/Hopfen (fuer Aepfel gesperrt): [('Hopfenfarm', (124, 307)), ('Hopfenfarm', (112, 243))]
+CHAIN summary: no orders yet
+LAGE Tick 695: SP1(wir): 7 Speer, 5 Bogen | Arbeiter 10 (+2 sonstige) | Lord 150000 | Gebaeude 37, Schluessel: Soeldnerposten (153, 284), Kornspeicher (188, 236), Markt (153, 279) | Verbaende: 12 bei (147, 280) || SP2: 8 Armbrust, 7 Bogen | Arbeiter 10 (+2 sonstige) | Lord 150000 | Gebaeude 18, Schluessel: Kornspeicher (230, 120) | Verbaende: 12 bei (249, 120); 1 bei (234, 127); 1 bei (231, 101)
+STAND Tick 695 | Feuer 4, Leute 10/10 | Holzfaellerhuette 14 (Arbeiter 1/14), Ochsenkarren 1 (Arbeiter 0/1), Soeldnerposten 1, Lagerplatz 4, Kornspeicher 1, Steinbruch 1 (Arbeiter 0/3), 21 1, Marktplatz 1, Apfelplantage 5 (Arbeiter 4/5), Bergfried 1, 55 1, 56 1, 57 1, 58 1, 71 1, 72 1, 73 1 | offen [('Huette', (140, 275))] | bestellt 1, bestaetigt 0, gescheitert 0, abgelehnt 0
+BEFEHL Tick 1152 angriff {"lauf":[262,190]} an 4 Einheiten: [330, 333, 334, 336]
+BEFEHL Tick 1156 angriff {"lauf":[242,178]} an 3 Einheiten: [331, 332, 335]
+UNIT t=695 3 (LORD 55) waechter HOLD_POST reason=no_threat_stays path=- expect=stays_at_point
+UNIT t=695 308 (E_ARCHER 22) vorstoss WAIT_STAGING target=(152,280) reason=no_safe_firing_position path=- expect=stays_at_point
+UNIT t=695 309 (E_ARCHER 22) vorstoss WAIT_STAGING target=(152,280) reason=no_safe_firing_position path=- expect=stays_at_point
+UNIT t=695 310 (E_ARCHER 22) vorstoss WAIT_STAGING target=(152,280) reason=no_safe_firing_position path=- expect=stays_at_point
+UNIT t=695 311 (E_ARCHER 22) vorstoss WAIT_STAGING target=(152,280) reason=no_safe_firing_position path=- expect=stays_at_point
+UNIT t=695 312 (E_ARCHER 22) vorstoss WAIT_STAGING target=(152,280) reason=no_safe_firing_position path=- expect=stays_at_point
+UNIT t=695 330 (E_SPEAR 24) nahkampfraid ATTACK_UNIT target=U307 reason=best_value_per_tick path=walking typ=1 wp=(262,190) expect=damage_within_13t_of_contact(measured)
+UNIT t=695 331 (E_SPEAR 24) nahkampfraid ATTACK_UNIT target=U329 reason=best_value_per_tick path=walking typ=1 wp=(242,178) expect=damage_within_13t_of_contact(measured)
+UNIT t=695 332 (E_SPEAR 24) nahkampfraid ATTACK_UNIT target=U348 reason=best_value_per_tick path=walking typ=1 wp=(242,178) expect=damage_within_13t_of_contact(measured)
+UNIT t=695 333 (E_SPEAR 24) nahkampfraid ATTACK_UNIT target=U303 reason=best_value_per_tick path=walking typ=3 wp=(262,190) expect=damage_within_13t_of_contact(measured)
+UNIT t=695 334 (E_SPEAR 24) nahkampfraid ATTACK_UNIT target=U325 reason=best_value_per_tick path=walking typ=1 wp=(262,190) expect=damage_within_13t_of_contact(measured)
+UNIT t=695 335 (E_SPEAR 24) nahkampfraid ATTACK_UNIT target=U305 reason=best_value_per_tick path=walking typ=1 wp=(242,178) expect=damage_within_13t_of_contact(measured)
+UNIT t=695 336 (E_SPEAR 24) nahkampfraid ATTACK_UNIT target=U321 reason=best_value_per_tick path=walking typ=1 wp=(262,190) expect=damage_within_13t_of_contact(measured)
+  695 |  75   0   0 |   0   0 |  98.25 | 10/10 (4) | 1 4 | ROLLEN: keine Bedrohung - 7 raid; KORNRING um den Kornspeicher (188, 236) angelegt, Flaeche (186, 234, 193, 241) frei gehalten; Burggraben 25 Felder, Eingang [(188, 241), (189, 241), (190, 241)]; KORNRING Gruben gesetzt [(187, 235), (192, 235), (187, 240), (192, 240)] (Holz 75 -> ~59, stehen schon 0); KORNRING wartet auf Stein: oben, links, rechts, unten (0 Stein da, 16 Kacheln fehlen, Bedarf 9); GRABEN um (188, 236) geplant (30 Befehle; 25 Felder fehlten in der Planung); WACHSTUM Huette (Platz 10, Ziel 90, frei 0): (140, 275); HOLZ-SPAM: kein Platz mehr (14 Holzfaeller); STEINPFLICHT Steinbruch 2 von 2 bei (71, 243) gesendet: None (Holz 75); LORD-BEDARF: 40 VORLAEUFIG - keine gemessene Lage deckt diese: Trainingsstand 2026-10-06 T24521: Lord an anderem Ort (251, 124) statt (230, 287); Partie 2026-10-06 T19596 (26 gesammelt): Lord an anderem Ort (251, 124) statt (230, 287); 0 Assassinen ohne Ziel (); AUSWEICHEN: Kern bereit; NAHKAMPF-RAID: 330 (Typ 24) -> Arbeiter 307 (Typ 1) bei (249, 117), 0 Wegpunkte, 163 Felder, Weg ueber die Wegfuehrung; NAHKAMPF-RAID: 331 (Typ 24) -> Arbeiter 329 (Typ 1) bei (250, 117), 0 Wegpunkte, 162 Felder, Weg ueber die Wegfuehrung; NAHKAMPF-RAID: 332 (Typ 24) -> Arbeiter 348 (Typ 1) bei (249, 117), 0 Wegpunkte, 162 Felder, Weg ueber die Wegfuehrung; NAHKAMPF-RAID: 333 (Typ 24) -> Arbeiter 303 (Typ 3) bei (253, 110), 0 Wegpunkte, 171 Felder, Weg ueber die Wegfuehrung; NAHKAMPF-RAID: 334 (Typ 24) -> Arbeiter 325 (Typ 1) bei (247, 116), 0 Wegpunkte, 165 Felder, Weg ueber die Wegfuehrung; NAHKAMPF-RAID: 335 (Typ 24) -> Arbeiter 305 (Typ 1) bei (251, 115), 0 Wegpunkte, 165 Felder, Weg ueber die Wegfuehrung; NAHKAMPF-RAID: 336 (Typ 24) -> Arbeiter 321 (Typ 1) bei (251, 114), 0 Wegpunkte, 166 Felder, Weg ueber die Wegfuehrung; Altes Lager leeren (Holz): verkauft (Gold bremst das Anwerben; Inhalt {'holz': 75}); PLANER Lage (Gewinn bis Ende / Amortisation): Eisenmine 514/3149, Jaegerhuette 192/8473, Apfelplantage 142/4255 | Stein-Reserve 6; PLANER wartet auf Eisenmine (fehlt: stein 6); WEGKARTE gelesen Runde 1 Takt 695 (erste Karte), 0.32 s
+WARNUNG: Runde dauerte 470 Ticks (695 -> 1165) - Waechter war so lange blind; Zeit der Runde davor: buch_abgleich 1.45 s, wegkarte 0.32 s, auftragsbuch 0.22 s, haus_lager_zeile 0.22 s, wirtschaft 0.21 s, lesen 0.05 s, assassinen 0.00 s, waechter 0.00 s, bauen_werben_verkauf 0.00 s
+BEFEHL Tick 1375 angriff {"lauf":[161,268]} an 5 Einheiten: [308, 309, 310, 311, 312]
+BEFEHL Tick 1381 angriff {"lauf":[162,214]} an 2 Einheiten: [331, 332]
+BEFEHL Tick 1388 angriff {"lauf":[162,218]} an 2 Einheiten: [333, 334]
+UNIT t=1165 308 (E_ARCHER 22) vorstoss MOVE_TO_STAGING target=(161,268) reason=advance_toward_target path=walking toward=(242,168) wp=(161,268) expect=arrive_in_~144t_for_12f_flat(model)
+UNIT t=1165 309 (E_ARCHER 22) vorstoss MOVE_TO_STAGING target=(161,268) reason=advance_toward_target path=walking toward=(242,168) wp=(161,268) expect=arrive_in_~132t_for_11f_flat(model)
+UNIT t=1165 310 (E_ARCHER 22) vorstoss MOVE_TO_STAGING target=(161,268) reason=advance_toward_target path=walking toward=(242,168) wp=(161,268) expect=arrive_in_~144t_for_12f_flat(model)
+UNIT t=1165 311 (E_ARCHER 22) vorstoss MOVE_TO_STAGING target=(161,268) reason=advance_toward_target path=walking toward=(242,168) wp=(161,268) expect=arrive_in_~156t_for_13f_flat(model)
+UNIT t=1165 312 (E_ARCHER 22) vorstoss MOVE_TO_STAGING target=(161,268) reason=advance_toward_target path=walking toward=(242,168) wp=(161,268) expect=arrive_in_~168t_for_14f_flat(model)
+UNIT t=1165 330 (E_SPEAR 24) nahkampfraid ATTACK_UNIT target=U307 reason=keeps_target path=target_gone typ=3 wp=(262,190) expect=damage_within_13t_of_contact(measured)
+UNIT t=1165 331 (E_SPEAR 24) nahkampfraid ATTACK_UNIT target=U329 reason=keeps_target path=walking typ=1 wp=(162,214) expect=damage_within_13t_of_contact(measured)
+UNIT t=1165 332 (E_SPEAR 24) nahkampfraid ATTACK_UNIT target=U348 reason=keeps_target path=walking typ=1 wp=(162,214) expect=damage_within_13t_of_contact(measured)
+UNIT t=1165 333 (E_SPEAR 24) nahkampfraid ATTACK_UNIT target=U303 reason=keeps_target path=walking typ=3 wp=(162,218) expect=damage_within_13t_of_contact(measured)
+UNIT t=1165 334 (E_SPEAR 24) nahkampfraid ATTACK_UNIT target=U325 reason=keeps_target path=walking typ=1 wp=(162,218) expect=damage_within_13t_of_contact(measured)
+UNIT t=1165 335 (E_SPEAR 24) nahkampfraid ATTACK_UNIT target=U305 reason=keeps_target path=target_gone typ=13 wp=(242,178) expect=damage_within_13t_of_contact(measured)
+UNIT t=1165 336 (E_SPEAR 24) nahkampfraid ATTACK_UNIT target=U321 reason=keeps_target path=target_gone typ=3 wp=(262,190) expect=damage_within_13t_of_contact(measured)
+ 1165 |  44   0   0 |   0   0 |  98.75 | 14/18 (0) | 5 5 | KORNRING Gruben gesetzt [(188, 241), (189, 241), (190, 241), (188, 235)] (Holz 44 -> ~28, stehen schon 4); BAU ABGELEHNT Steinbruch bei (71, 243): kein Platz im Umkreis 10; BAU BESTAETIGT Huette Nr 62 bei (140,275) nach 470 Ticks; UNTERBESETZT Steinbruch Nr 23 bei (71,243): 0 von 3 Arbeitern seit Tick 695; UNTERBESETZT Ochsenkarren Nr 25 bei (78,240): 0 von 1 Arbeitern seit Tick 695; UNTERBESETZT Holzfaellerhuette Nr 31 bei (126,195): 0 von 1 Arbeitern seit Tick 695; UNTERBESETZT Holzfaellerhuette Nr 32 bei (249,240): 0 von 1 Arbeitern seit Tick 695; UNTERBESETZT Holzfaellerhuette Nr 33 bei (87,167): 0 von 1 Arbeitern seit Tick 695; UNTERBESETZT Holzfaellerhuette Nr 34 bei (180,213): 0 von 1 Arbeitern seit Tick 695; UNTERBESETZT Holzfaellerhuette Nr 35 bei (113,227): 0 von 1 Arbeitern seit Tick 695; UNTERBESETZT Holzfaellerhuette Nr 36 bei (98,271): 0 von 1 Arbeitern seit Tick 695; UNTERBESETZT Holzfaellerhuette Nr 37 bei (84,184): 0 von 1 Arbeitern seit Tick 695; UNTERBESETZT Holzfaellerhuette Nr 38 bei (255,239): 0 von 1 Arbeitern seit Tick 695; UNTERBESETZT Holzfaellerhuette Nr 39 bei (108,174): 0 von 1 Arbeitern seit Tick 695; WACHSTUM Huette (Platz 18, Ziel 90, frei 4): (139, 280); HOLZ-SPAM: kein Platz mehr (14 Holzfaeller); STEINPFLICHT Steinbruch 2 von 2 bei (71, 243) gesendet: None (Holz 44); VORSTOSS: rueckt vor (152, 280) -> (161, 268), Ziel (242, 168); Altes Lager leeren (Holz): verkauft (Gold bremst das Anwerben; Inhalt {'holz': 44}); WEGKARTE gelesen Runde 2 Takt 1165 (neue Gebaeude 8 (56, 57, 58, 59, 60 ...)), 0.30 s; Huette (136, 271) (Bedarf 23, Platz 18, Leute 14, Feuer 0)
+BEFEHL Tick 1634 angriff {"lauf":[159,268]} an 5 Einheiten: [308, 309, 310, 311, 312]
+BEFEHL Tick 1641 angriff {"lauf":[166,102]} an 1 Einheiten: [330]
+BEFEHL Tick 1647 angriff {"lauf":[162,166]} an 2 Einheiten: [332, 335]
+BEFEHL Tick 1654 angriff {"lauf":[302,150]} an 1 Einheiten: [333]
+BEFEHL Tick 1660 angriff {"lauf":[186,82]} an 1 Einheiten: [336]
+UNIT t=1409 308 (E_ARCHER 22) vorstoss MOVE_TO_STAGING target=(159,268) reason=advance_toward_target path=walking toward=(242,168) wp=(159,268) expect=arrive_in_~144t_for_12f_flat(model)
+UNIT t=1409 309 (E_ARCHER 22) vorstoss MOVE_TO_STAGING target=(159,268) reason=advance_toward_target path=walking toward=(242,168) wp=(159,268) expect=arrive_in_~144t_for_12f_flat(model)
+UNIT t=1409 310 (E_ARCHER 22) vorstoss MOVE_TO_STAGING target=(159,268) reason=advance_toward_target path=walking toward=(242,168) wp=(159,268) expect=arrive_in_~144t_for_12f_flat(model)
+UNIT t=1409 311 (E_ARCHER 22) vorstoss MOVE_TO_STAGING target=(159,268) reason=advance_toward_target path=walking toward=(242,168) wp=(159,268) expect=arrive_in_~156t_for_13f_flat(model)
+UNIT t=1409 312 (E_ARCHER 22) vorstoss MOVE_TO_STAGING target=(159,268) reason=advance_toward_target path=walking toward=(242,168) wp=(159,268) expect=arrive_in_~168t_for_14f_flat(model)
+UNIT t=1409 330 (E_SPEAR 24) nahkampfraid ATTACK_UNIT target=U363 reason=best_value_per_tick path=walking typ=1 wp=(166,102) expect=damage_within_13t_of_contact(measured)
+UNIT t=1409 331 (E_SPEAR 24) nahkampfraid ATTACK_UNIT target=U329 reason=keeps_target path=target_gone typ=7 wp=(162,214) expect=damage_within_13t_of_contact(measured)
+UNIT t=1409 334 (E_SPEAR 24) nahkampfraid ATTACK_UNIT target=U325 reason=keeps_target path=target_gone typ=7 wp=(162,218) expect=damage_within_13t_of_contact(measured)
+UNIT t=1409 335 (E_SPEAR 24) nahkampfraid ATTACK_UNIT target=U305 reason=best_value_per_tick path=walking typ=13 wp=(162,166) expect=damage_within_13t_of_contact(measured)
+UNIT t=1409 336 (E_SPEAR 24) nahkampfraid ATTACK_UNIT target=U351 reason=best_value_per_tick path=walking typ=1 wp=(186,82) expect=damage_within_13t_of_contact(measured)
+ 1409 |  13   0   0 |   0   0 |  99.25 | 18/34 (2) | 7 5 | KORNRING Gruben gesetzt [(189, 235), (190, 235)] (Holz 13 -> ~5, stehen schon 8); BAU ABGELEHNT Steinbruch bei (71, 243): fehlt holz 2; BAU BESTAETIGT Huette Nr 70 bei (139,280) nach 244 Ticks; BAU BESTAETIGT Huette Nr 71 bei (136,271) nach 244 Ticks; BESETZT Holzfaellerhuette Nr 31 nach 714 Ticks; BESETZT Holzfaellerhuette Nr 32 nach 714 Ticks; verkauft: fleisch x1; VORSTOSS: rueckt vor (150, 280) -> (159, 268), Ziel (242, 168); NAHKAMPF-RAID: Arbeiter 307 ist weg, 330 war nicht am Ziel - kein eigener Erfolg; NAHKAMPF-RAID: 330 (Typ 24) -> Arbeiter 363 (Typ 1) bei (248, 118), 0 Wegpunkte, 171 Felder, Weg ueber die Wegfuehrung; NAHKAMPF-RAID: Arbeiter 305 ist weg, 335 war nicht am Ziel - kein eigener Erfolg; NAHKAMPF-RAID: 335 (Typ 24) -> Arbeiter 305 (Typ 13) bei (243, 75), 0 Wegpunkte, 191 Felder, Weg ueber die Wegfuehrung; NAHKAMPF-RAID: Arbeiter 321 ist weg, 336 war nicht am Ziel - kein eigener Erfolg; NAHKAMPF-RAID: 336 (Typ 24) -> Arbeiter 351 (Typ 1) bei (249, 117), 0 Wegpunkte, 172 Felder, Weg ueber die Wegfuehrung; Seasoning: A-Plantagen reif bei Tick 1409 (Baum 817) - setze 5 B-Plantagen; Seasoning: B (200, 224) bestellt bei (200, 224); Seasoning: B (187, 214) kein Bauplatz (Spielraum 20); Altes Lager leeren (Holz): verkauft (Gold bremst das Anwerben; Inhalt {'holz': 13}); WEGKARTE gelesen Runde 3 Takt 1409 (neue Gebaeude 8 (64, 65, 66, 67, 68 ...)), 0.30 s
+BEFEHL Tick 1823 angriff {"lauf":[163,257]} an 5 Einheiten: [308, 309, 310, 311, 312]
+BEFEHL Tick 1830 angriff {"lauf":[194,178]} an 1 Einheiten: [331]
+BEFEHL Tick 1837 angriff {"lauf":[246,206]} an 1 Einheiten: [333]
+BEFEHL Tick 1844 angriff {"lauf":[186,82]} an 1 Einheiten: [334]
+UNIT t=1666 308 (E_ARCHER 22) vorstoss MOVE_TO_STAGING target=(163,257) reason=advance_toward_target path=walking toward=(242,168) wp=(163,257) expect=arrive_in_~144t_for_12f_flat(model)
+UNIT t=1666 309 (E_ARCHER 22) vorstoss MOVE_TO_STAGING target=(163,257) reason=advance_toward_target path=walking toward=(242,168) wp=(163,257) expect=arrive_in_~144t_for_12f_flat(model)
+UNIT t=1666 310 (E_ARCHER 22) vorstoss MOVE_TO_STAGING target=(163,257) reason=advance_toward_target path=walking toward=(242,168) wp=(163,257) expect=arrive_in_~144t_for_12f_flat(model)
+UNIT t=1666 311 (E_ARCHER 22) vorstoss MOVE_TO_STAGING target=(163,257) reason=advance_toward_target path=walking toward=(242,168) wp=(163,257) expect=arrive_in_~156t_for_13f_flat(model)
+UNIT t=1666 312 (E_ARCHER 22) vorstoss MOVE_TO_STAGING target=(163,257) reason=advance_toward_target path=walking toward=(242,168) wp=(163,257) expect=arrive_in_~144t_for_12f_flat(model)
+UNIT t=1666 330 (E_SPEAR 24) nahkampfraid ATTACK_UNIT target=U363 reason=keeps_target path=walking typ=1 wp=(166,102) expect=damage_within_13t_of_contact(measured)
+UNIT t=1666 331 (E_SPEAR 24) nahkampfraid ATTACK_UNIT target=U321 reason=best_value_per_tick path=walking typ=3 wp=(194,178) expect=damage_within_13t_of_contact(measured)
+UNIT t=1666 334 (E_SPEAR 24) nahkampfraid ATTACK_UNIT target=U307 reason=best_value_per_tick path=walking typ=3 wp=(186,82) expect=damage_within_13t_of_contact(measured)
+UNIT t=1666 335 (E_SPEAR 24) nahkampfraid ATTACK_UNIT target=U305 reason=keeps_target path=walking typ=13 wp=(162,166) expect=damage_within_13t_of_contact(measured)
+UNIT t=1666 336 (E_SPEAR 24) nahkampfraid ATTACK_UNIT target=U351 reason=keeps_target path=walking typ=1 wp=(186,82) expect=damage_within_13t_of_contact(measured)
+ 1666 |   0   0   0 |   0   0 |  99.50 | 24/34 (4) | 11 5 | BAU ABGELEHNT Apfelplantage bei (187, 214): fehlt holz 1, gold 10; BAU BESTAETIGT Apfelplantage Nr 75 bei (200,224) nach 257 Ticks [B]; BESETZT Holzfaellerhuette Nr 33 nach 971 Ticks; BESETZT Holzfaellerhuette Nr 34 nach 971 Ticks; BESETZT Holzfaellerhuette Nr 35 nach 971 Ticks; BESETZT Holzfaellerhuette Nr 36 nach 971 Ticks; VORSTOSS: rueckt vor (153, 269) -> (163, 257), Ziel (242, 168); NAHKAMPF-RAID: Arbeiter 329 ist weg, 331 war nicht am Ziel - kein eigener Erfolg; NAHKAMPF-RAID: 331 (Typ 24) -> Arbeiter 321 (Typ 3) bei (243, 135), 0 Wegpunkte, 108 Felder, Weg ueber die Wegfuehrung; NAHKAMPF-RAID: Arbeiter 325 ist weg, 334 war nicht am Ziel - kein eigener Erfolg; NAHKAMPF-RAID: 334 (Typ 24) -> Arbeiter 307 (Typ 3) bei (230, 83), 0 Wegpunkte, 183 Felder, Weg ueber die Wegfuehrung; Altes Lager abgerissen (4 Teile, Rest leer) bei Tick 1666; WEGKARTE gelesen Runde 4 Takt 1666 (neue Gebaeude 5 (72, 73, 74, 75, 76)), 0.32 s
+BEFEHL Tick 2003 angriff {"lauf":[170,254]} an 5 Einheiten: [308, 309, 310, 311, 312]
+BEFEHL Tick 2010 angriff {"lauf":[270,182]} an 1 Einheiten: [333]
+BEFEHL Tick 2014 angriff {"lauf":[186,82]} an 1 Einheiten: [335]
+UNIT t=1849 308 (E_ARCHER 22) vorstoss MOVE_TO_STAGING target=(170,254) reason=advance_toward_target path=walking toward=(242,168) wp=(170,254) expect=arrive_in_~144t_for_12f_flat(model)
+UNIT t=1849 309 (E_ARCHER 22) vorstoss MOVE_TO_STAGING target=(170,254) reason=advance_toward_target path=walking toward=(242,168) wp=(170,254) expect=arrive_in_~132t_for_11f_flat(model)
+UNIT t=1849 310 (E_ARCHER 22) vorstoss MOVE_TO_STAGING target=(170,254) reason=advance_toward_target path=walking toward=(242,168) wp=(170,254) expect=arrive_in_~132t_for_11f_flat(model)
+UNIT t=1849 311 (E_ARCHER 22) vorstoss MOVE_TO_STAGING target=(170,254) reason=advance_toward_target path=walking toward=(242,168) wp=(170,254) expect=arrive_in_~156t_for_13f_flat(model)
+UNIT t=1849 312 (E_ARCHER 22) vorstoss MOVE_TO_STAGING target=(170,254) reason=advance_toward_target path=walking toward=(242,168) wp=(170,254) expect=arrive_in_~156t_for_13f_flat(model)
+UNIT t=1849 331 (E_SPEAR 24) nahkampfraid ATTACK_UNIT target=U321 reason=keeps_target path=walking typ=3 wp=(194,178) expect=damage_within_13t_of_contact(measured)
+UNIT t=1849 332 (E_SPEAR 24) nahkampfraid ATTACK_UNIT target=U348 reason=keeps_target path=target_gone typ=13 wp=(162,166) expect=damage_within_13t_of_contact(measured)
+UNIT t=1849 334 (E_SPEAR 24) nahkampfraid ATTACK_UNIT target=U307 reason=keeps_target path=walking typ=3 wp=(186,82) expect=damage_within_13t_of_contact(measured)
+ 1849 |   0   0   0 |   0   0 |  99.75 | 27/34 (3) | 14 6 | BESETZT Holzfaellerhuette Nr 37 nach 1154 Ticks; BESETZT Holzfaellerhuette Nr 38 nach 1154 Ticks; BESETZT Holzfaellerhuette Nr 39 nach 1154 Ticks; VORSTOSS: rueckt vor (161, 266) -> (170, 254), Ziel (242, 168); Lager gesetzt bei (144, 232) - 0 Holzfaeller wollen abliefern (Tick 1849); WEGKARTE gelesen Runde 5 Takt 1849 (neue Gebaeude 3 (77, 78, 79)), 0.32 s
+BEFEHL Tick 2155 angriff {"lauf":[173,244]} an 5 Einheiten: [308, 309, 310, 311, 312]
+BEFEHL Tick 2162 angriff {"lauf":[202,190]} an 1 Einheiten: [331]
+BEFEHL Tick 2169 angriff {"lauf":[182,86]} an 1 Einheiten: [332]
+BEFEHL Tick 2176 angriff {"lauf":[302,150]} an 1 Einheiten: [333]
+UNIT t=2022 308 (E_ARCHER 22) vorstoss MOVE_TO_STAGING target=(173,244) reason=advance_toward_target path=walking toward=(243,152) wp=(173,244) expect=arrive_in_~144t_for_12f_flat(model)
+UNIT t=2022 309 (E_ARCHER 22) vorstoss MOVE_TO_STAGING target=(173,244) reason=advance_toward_target path=walking toward=(243,152) wp=(173,244) expect=arrive_in_~132t_for_11f_flat(model)
+UNIT t=2022 310 (E_ARCHER 22) vorstoss MOVE_TO_STAGING target=(173,244) reason=advance_toward_target path=walking toward=(243,152) wp=(173,244) expect=arrive_in_~132t_for_11f_flat(model)
+UNIT t=2022 311 (E_ARCHER 22) vorstoss MOVE_TO_STAGING target=(173,244) reason=advance_toward_target path=walking toward=(243,152) wp=(173,244) expect=arrive_in_~156t_for_13f_flat(model)
+UNIT t=2022 312 (E_ARCHER 22) vorstoss MOVE_TO_STAGING target=(173,244) reason=advance_toward_target path=walking toward=(243,152) wp=(173,244) expect=arrive_in_~156t_for_13f_flat(model)
+UNIT t=2022 332 (E_SPEAR 24) nahkampfraid ATTACK_UNIT target=U367 reason=best_value_per_tick path=walking typ=1 wp=(182,86) expect=damage_within_13t_of_contact(measured)
+UNIT t=2022 336 (E_SPEAR 24) nahkampfraid ATTACK_UNIT target=U351 reason=keeps_target path=target_gone typ=7 wp=(186,82) expect=damage_within_13t_of_contact(measured)
+ 2022 |   0   0   0 |   0   0 | 100.00 | 31/34 (3) | 14 6 | BAU BESTAETIGT Lagerplatz Nr 6 bei (144,232) nach 173 Ticks; BESETZT Steinbruch Nr 23 nach 1327 Ticks; BESETZT Ochsenkarren Nr 25 nach 1327 Ticks; VORSTOSS: rueckt vor (165, 256) -> (173, 244), Ziel (243, 152); NAHKAMPF-RAID: Arbeiter 348 ist weg, 332 war nicht am Ziel - kein eigener Erfolg; NAHKAMPF-RAID: 332 (Typ 24) -> Arbeiter 367 (Typ 1) bei (251, 116), 0 Wegpunkte, 94 Felder, Weg ueber die Wegfuehrung; WEGKARTE gelesen Runde 6 Takt 2022 (neue Gebaeude 5 (6, 7, 8, 9, 80)), 0.31 s
+BEFEHL Tick 2315 angriff {"lauf":[194,226]} an 5 Einheiten: [308, 309, 310, 311, 312]
+BEFEHL Tick 2321 angriff {"lauf":[190,222]} an 1 Einheiten: [336]
+UNIT t=2181 308 (E_ARCHER 22) vorstoss ATTACK_UNIT target=U346 reason=far_safe_target path=walking dist=114 typ=12 wp=(194,226) expect=no_hit_expected_from_90f(measured_0_of_4_at_30)
+UNIT t=2181 309 (E_ARCHER 22) vorstoss ATTACK_UNIT target=U346 reason=far_safe_target path=walking dist=114 typ=12 wp=(194,226) expect=no_hit_expected_from_89f(measured_0_of_4_at_30)
+UNIT t=2181 310 (E_ARCHER 22) vorstoss ATTACK_UNIT target=U346 reason=far_safe_target path=walking dist=114 typ=12 wp=(194,226) expect=no_hit_expected_from_90f(measured_0_of_4_at_30)
+UNIT t=2181 311 (E_ARCHER 22) vorstoss ATTACK_UNIT target=U346 reason=far_safe_target path=walking dist=114 typ=12 wp=(194,226) expect=no_hit_expected_from_91f(measured_0_of_4_at_30)
+UNIT t=2181 312 (E_ARCHER 22) vorstoss ATTACK_UNIT target=U346 reason=far_safe_target path=walking dist=114 typ=12 wp=(194,226) expect=no_hit_expected_from_91f(measured_0_of_4_at_30)
+UNIT t=2181 332 (E_SPEAR 24) nahkampfraid ATTACK_UNIT target=U367 reason=keeps_target path=walking typ=1 wp=(182,86) expect=damage_within_13t_of_contact(measured)
+UNIT t=2181 336 (E_SPEAR 24) nahkampfraid ATTACK_UNIT target=U350 reason=best_value_per_tick path=walking typ=3 wp=(190,222) expect=damage_within_13t_of_contact(measured)
+ 2181 |   0   0   0 |   7   0 | 100.00 | 34/34 (6) | 14 6 | VORSTOSS: 5 Schuetzen ziehen zu Typ 12 in 114 Feldern; NAHKAMPF-RAID: Arbeiter 351 ist weg, 336 war nicht am Ziel - kein eigener Erfolg; NAHKAMPF-RAID: 336 (Typ 24) -> Arbeiter 350 (Typ 3) bei (269, 113), 0 Wegpunkte, 114 Felder, Weg ueber die Wegfuehrung; WEGKARTE gelesen Runde 7 Takt 2181 (neue Gebaeude 1 (81)), 0.30 s
+BEFEHL Tick 2414 angriff {"lauf":[242,178]} an 1 Einheiten: [331]
+BEFEHL Tick 2421 angriff {"lauf":[246,206]} an 1 Einheiten: [336]
+UNIT t=2330 330 (E_SPEAR 24) nahkampfraid ATTACK_UNIT target=U363 reason=keeps_target path=target_gone typ=13 wp=(166,102) expect=damage_within_13t_of_contact(measured)
+UNIT t=2330 336 (E_SPEAR 24) nahkampfraid ATTACK_UNIT target=U350 reason=keeps_target path=walking typ=3 wp=(246,206) expect=damage_within_13t_of_contact(measured)
+BEFEHL Tick 2474 angriff {"lauf":[218,198]} an 2 Einheiten: [308, 310]
+BEFEHL Tick 2481 angriff {"lauf":[223,201]} an 1 Einheiten: [309]
+BEFEHL Tick 2485 angriff {"lauf":[223,192]} an 2 Einheiten: [311, 312]
+BEFEHL Tick 2491 angriff {"lauf":[182,86]} an 1 Einheiten: [330]
+BEFEHL Tick 2497 angriff {"lauf":[178,90]} an 1 Einheiten: [335]
+BEFEHL Tick 2504 angriff {"lauf":[254,198]} an 1 Einheiten: [336]
+UNIT t=2427 330 (E_SPEAR 24) nahkampfraid ATTACK_UNIT target=U365 reason=best_value_per_tick path=walking typ=1 wp=(182,86) expect=damage_within_13t_of_contact(measured)
+ 2427 |   0   0   0 |  14   0 | 100.00 | 34/34 (10) | 14 6 | verkauft: apfel x2; NAHKAMPF-RAID: Arbeiter 363 ist weg, 330 war nicht am Ziel - kein eigener Erfolg; NAHKAMPF-RAID: 330 (Typ 24) -> Arbeiter 365 (Typ 1) bei (251, 115), 0 Wegpunkte, 96 Felder, Weg ueber die Wegfuehrung
+BEFEHL Tick 2637 angriff {"lauf":[218,196]} an 4 Einheiten: [308, 309, 310, 312]
+BEFEHL Tick 2643 angriff {"lauf":[190,222]} an 1 Einheiten: [311]
+UNIT t=2510 308 (E_ARCHER 22) vorstoss ATTACK_UNIT target=U321 reason=far_safe_target path=walking dist=80 typ=3 wp=(218,196) expect=no_hit_expected_from_62f(measured_0_of_4_at_30)
+UNIT t=2510 309 (E_ARCHER 22) vorstoss ATTACK_UNIT target=U321 reason=far_safe_target path=walking dist=80 typ=3 wp=(218,196) expect=no_hit_expected_from_68f(measured_0_of_4_at_30)
+UNIT t=2510 310 (E_ARCHER 22) vorstoss ATTACK_UNIT target=U321 reason=far_safe_target path=walking dist=80 typ=3 wp=(218,196) expect=no_hit_expected_from_61f(measured_0_of_4_at_30)
+UNIT t=2510 311 (E_ARCHER 22) vorstoss ATTACK_UNIT target=U321 reason=far_safe_target path=walking dist=80 typ=3 wp=(190,222) expect=no_hit_expected_from_64f(measured_0_of_4_at_30)
+UNIT t=2510 312 (E_ARCHER 22) vorstoss ATTACK_UNIT target=U321 reason=far_safe_target path=walking dist=80 typ=3 wp=(218,196) expect=no_hit_expected_from_64f(measured_0_of_4_at_30)
+UNIT t=2510 330 (E_SPEAR 24) nahkampfraid ATTACK_UNIT target=U365 reason=keeps_target path=walking typ=1 wp=(182,86) expect=damage_within_13t_of_contact(measured)
+ 2510 |   0   0   0 |   4   0 | 100.00 | 34/34 (10) | 14 6 | VORSTOSS: 5 Schuetzen ziehen zu Typ 3 in 80 Feldern; WEGKARTE gelesen Runde 10 Takt 2510 (neue Gebaeude 1 (82)), 0.31 s
+ZEITEN nach 10 Runden: buch_abgleich 4.15 s, wegkarte 2.49 s, haus_lager_zeile 2.03 s, wirtschaft 0.95 s, lesen 0.51 s, auftragsbuch 0.47 s, bauen_werben_verkauf 0.07 s, assassinen 0.02 s, waechter 0.01 s
+LAGE Tick 2649: SP1(wir): 7 Speer, 5 Bogen | Arbeiter 35 (+11 sonstige) | Lord 150000 | Gebaeude 51, Schluessel: Soeldnerposten (153, 284), Kornspeicher (188, 236), Markt (153, 279) | Verbaende: 6 bei (200, 219) -> (254, 198); 1 bei (166, 202) -> (182, 86); 1 bei (213, 179) -> (242, 178) || SP2: 8 Armbrust, 7 Bogen | Arbeiter 20 (+9 sonstige) | Lord 150000 | Gebaeude 31, Schluessel: Kornspeicher (230, 120) | Verbaende: 9 bei (251, 121); 3 bei (231, 128); 2 bei (259, 111)
+STAND Tick 2649 | Feuer 10, Leute 34/34 | Huette 3, Holzfaellerhuette 14 (Arbeiter 14/14), Ochsenkarren 1 (Arbeiter 1/1), Soeldnerposten 1, Lagerplatz 4, Kornspeicher 1, Steinbruch 1 (Arbeiter 3/3), 21 1, Marktplatz 1, Apfelplantage 6 (Arbeiter 6/6), Bergfried 1, 55 1, 56 1, 57 1, 58 1, Fallgrube 10, 71 1, 72 1, 73 1 | offen - | bestellt 5, bestaetigt 5, gescheitert 0, abgelehnt 3
+BEFEHL Tick 2753 angriff {"lauf":[218,196]} an 1 Einheiten: [311]
+BEFEHL Tick 2759 angriff {"lauf":[230,178]} an 1 Einheiten: [331]
+BEFEHL Tick 2763 angriff {"lauf":[306,146]} an 1 Einheiten: [333]
+BEFEHL Tick 2773 angriff {"lauf":[182,86]} an 1 Einheiten: [335]
+ 2649 |   0   0   0 |   9   0 | 100.00 | 34/34 (10) | 14 6 | RAID-WERBUNG: 1 Sklaven; erster Raid-Sklave vor der Ruecklage (Gold 37, Ruecklage 60)
+BEFEHL Tick 2915 angriff {"ziel":321} an 4 Einheiten: [308, 310, 312, 331]
+BEFEHL Tick 2922 angriff {"lauf":[207,208]} an 2 Einheiten: [309, 311]
+BEFEHL Tick 2929 angriff {"lauf":[174,94]} an 1 Einheiten: [334]
+BEFEHL Tick 2935 angriff {"lauf":[162,218]} an 1 Einheiten: [385]
+UNIT t=2779 308 (E_ARCHER 22) vorstoss ATTACK_UNIT target=U321 reason=safe_target_in_range path=attacking dist=34 typ=3 wp=(218,196) expect=damage_within_535t_from_28f(measured)
+UNIT t=2779 309 (E_ARCHER 22) vorstoss ATTACK_UNIT target=U321 reason=safe_target_in_range path=walking dist=34 typ=3 wp=(207,208) expect=no_hit_expected_from_36f(measured_0_of_4_at_30)
+UNIT t=2779 310 (E_ARCHER 22) vorstoss ATTACK_UNIT target=U321 reason=safe_target_in_range path=attacking dist=34 typ=3 wp=(218,196) expect=damage_within_533t_from_27f(measured)
+UNIT t=2779 311 (E_ARCHER 22) vorstoss ATTACK_UNIT target=U321 reason=safe_target_in_range path=walking dist=34 typ=3 wp=(207,208) expect=no_hit_expected_from_44f(measured_0_of_4_at_30)
+UNIT t=2779 312 (E_ARCHER 22) vorstoss ATTACK_UNIT target=U321 reason=safe_target_in_range path=attacking dist=34 typ=3 wp=(218,196) expect=no_hit_expected_from_30f(measured_0_of_4_at_30)
+UNIT t=2779 330 (E_SPEAR 24) nahkampfraid ATTACK_UNIT target=U365 reason=keeps_target path=target_gone typ=3 wp=(182,86) expect=damage_within_13t_of_contact(measured)
+UNIT t=2779 331 (E_SPEAR 24) nahkampfraid ATTACK_UNIT target=U321 reason=keeps_target path=attacking typ=3 wp=(230,178) expect=damage_within_13t_of_contact(measured)
+UNIT t=2779 385 (A_SLAVE 71) brandtrupp SET_FIRE target=B82 reason=best_value_per_distance path=walking dist=223 typ=3 wp=(162,218) expect=fire_477t_after_attack_start(measured)
+ 2779 |   0   0   0 |   8   0 | 100.00 | 34/34 (9) | 14 6 | verkauft: apfel x1; BRANDTRUPP: Sklave 385 -> Gebaeude 82 (Typ 3) bei (230, 60), 223 Felder; Seasoning: 4 B-Plantagen noch offen (Holz 0, Gold 27); WEGKARTE gelesen Runde 12 Takt 2779 (neue Gebaeude 1 (83)), 0.30 s
+BEFEHL Tick 3035 angriff {"ziel":321} an 2 Einheiten: [309, 311]
+BEFEHL Tick 3041 angriff {"lauf":[182,86]} an 1 Einheiten: [330]
+BEFEHL Tick 3048 angriff {"lauf":[242,202]} an 1 Einheiten: [333]
+BEFEHL Tick 3054 angriff {"lauf":[182,110]} an 1 Einheiten: [335]
+BEFEHL Tick 3058 angriff {"lauf":[302,150]} an 1 Einheiten: [336]
+UNIT t=2941 309 (E_ARCHER 22) vorstoss ATTACK_UNIT target=U321 reason=safe_target_in_range path=attacking dist=21 typ=3 wp=(207,208) expect=damage_within_528t_from_24f(measured)
+UNIT t=2941 311 (E_ARCHER 22) vorstoss ATTACK_UNIT target=U321 reason=safe_target_in_range path=attacking dist=21 typ=3 wp=(207,208) expect=no_hit_expected_from_31f(measured_0_of_4_at_30)
+UNIT t=2941 330 (E_SPEAR 24) nahkampfraid ATTACK_UNIT target=U365 reason=best_value_per_tick path=walking typ=3 wp=(182,86) expect=damage_within_13t_of_contact(measured)
+UNIT t=2941 332 (E_SPEAR 24) nahkampfraid ATTACK_UNIT target=U367 reason=keeps_target path=target_gone typ=8 wp=(182,86) expect=damage_within_13t_of_contact(measured)
+UNIT t=2941 385 (A_SLAVE 71) brandtrupp SET_FIRE target=B82 reason=keeps_target path=walking typ=3 wp=(162,218) expect=fire_477t_after_attack_start(measured)
+ 2941 |   0   0   0 |   7   0 | 100.00 | 34/34 (9) | 14 6 | NAHKAMPF-RAID: Arbeiter 365 ist weg, 330 war nicht am Ziel - kein eigener Erfolg; NAHKAMPF-RAID: 330 (Typ 24) -> Arbeiter 365 (Typ 3) bei (241, 112), 0 Wegpunkte, 75 Felder, Weg ueber die Wegfuehrung
+BEFEHL Tick 3192 angriff {"lauf":[242,202]} an 1 Einheiten: [331]
+BEFEHL Tick 3197 angriff {"lauf":[219,195]} an 2 Einheiten: [309, 311]
+BEFEHL Tick 3203 angriff {"lauf":[178,90]} an 1 Einheiten: [332]
+BEFEHL Tick 3210 angriff {"lauf":[186,82]} an 1 Einheiten: [334]
+BEFEHL Tick 3216 angriff {"lauf":[162,170]} an 1 Einheiten: [385]
+UNIT t=3065 308 (E_ARCHER 22) vorstoss WAIT_STAGING target=(219,195) reason=advance_toward_target path=at_point toward=(249,171) expect=stays_at_point
+UNIT t=3065 309 (E_ARCHER 22) vorstoss MOVE_TO_STAGING target=(219,195) reason=advance_toward_target path=walking toward=(249,171) wp=(219,195) expect=arrive_in_~144t_for_12f_flat(model)
+UNIT t=3065 310 (E_ARCHER 22) vorstoss WAIT_STAGING target=(219,195) reason=advance_toward_target path=at_point toward=(249,171) expect=stays_at_point
+UNIT t=3065 311 (E_ARCHER 22) vorstoss MOVE_TO_STAGING target=(219,195) reason=advance_toward_target path=walking toward=(249,171) wp=(219,195) expect=arrive_in_~156t_for_13f_flat(model)
+UNIT t=3065 312 (E_ARCHER 22) vorstoss WAIT_STAGING target=(219,195) reason=advance_toward_target path=at_point toward=(249,171) expect=stays_at_point
+UNIT t=3065 330 (E_SPEAR 24) nahkampfraid ATTACK_UNIT target=U365 reason=keeps_target path=walking typ=3 wp=(182,86) expect=damage_within_13t_of_contact(measured)
+UNIT t=3065 331 (E_SPEAR 24) nahkampfraid ATTACK_UNIT target=U360 reason=best_value_per_tick path=walking typ=3 wp=(242,202) expect=damage_within_13t_of_contact(measured)
+UNIT t=3065 332 (E_SPEAR 24) nahkampfraid ATTACK_UNIT target=U356 reason=best_value_per_tick path=walking typ=7 wp=(178,90) expect=damage_within_13t_of_contact(measured)
+ 3065 |   0   0   0 |   6   0 | 100.00 | 34/34 (10) | 14 6 | VORSTOSS: rueckt vor (217, 197) -> (219, 195), Ziel (249, 171); NAHKAMPF-RAID: 331 (Typ 24) hat Arbeiter 321 erledigt; NAHKAMPF-RAID: 331 (Typ 24) -> Arbeiter 360 (Typ 3) bei (284, 127), 0 Wegpunkte, 58 Felder, Weg ueber die Wegfuehrung; NAHKAMPF-RAID: Arbeiter 367 ist weg, 332 war nicht am Ziel - kein eigener Erfolg; NAHKAMPF-RAID: 332 (Typ 24) -> Arbeiter 356 (Typ 7) bei (231, 54), 0 Wegpunkte, 78 Felder, Weg ueber die Wegfuehrung; WEGKARTE gelesen Runde 14 Takt 3065 (neue Gebaeude 1 (84)), 0.31 s
+BEFEHL Tick 3375 angriff {"lauf":[186,154]} an 3 Einheiten: [308, 310, 312]
+BEFEHL Tick 3381 angriff {"lauf":[182,146]} an 2 Einheiten: [309, 311]
+BEFEHL Tick 3388 angriff {"lauf":[186,82]} an 1 Einheiten: [330]
+BEFEHL Tick 3394 angriff {"lauf":[206,62]} an 1 Einheiten: [332]
+UNIT t=3222 308 (E_ARCHER 22) vorstoss ATTACK_UNIT target=U341 reason=far_safe_target path=walking dist=95 typ=23 wp=(186,154) expect=no_hit_expected_from_84f(measured_0_of_4_at_30)
+UNIT t=3222 309 (E_ARCHER 22) vorstoss ATTACK_UNIT target=U341 reason=far_safe_target path=walking dist=95 typ=23 wp=(182,146) expect=no_hit_expected_from_94f(measured_0_of_4_at_30)
+UNIT t=3222 310 (E_ARCHER 22) vorstoss ATTACK_UNIT target=U341 reason=far_safe_target path=walking dist=95 typ=23 wp=(186,154) expect=no_hit_expected_from_83f(measured_0_of_4_at_30)
+UNIT t=3222 311 (E_ARCHER 22) vorstoss ATTACK_UNIT target=U341 reason=far_safe_target path=walking dist=95 typ=23 wp=(182,146) expect=no_hit_expected_from_94f(measured_0_of_4_at_30)
+UNIT t=3222 312 (E_ARCHER 22) vorstoss ATTACK_UNIT target=U341 reason=far_safe_target path=walking dist=95 typ=23 wp=(186,154) expect=no_hit_expected_from_86f(measured_0_of_4_at_30)
+UNIT t=3222 331 (E_SPEAR 24) nahkampfraid ATTACK_UNIT target=U360 reason=keeps_target path=walking typ=3 wp=(242,202) expect=damage_within_13t_of_contact(measured)
+UNIT t=3222 332 (E_SPEAR 24) nahkampfraid ATTACK_UNIT target=U356 reason=keeps_target path=walking typ=7 wp=(206,62) expect=damage_within_13t_of_contact(measured)
+ 3222 |   0   0   0 |   6   0 | 100.00 | 34/34 (10) | 14 6 | VORSTOSS: 5 Schuetzen ziehen zu Typ 23 in 95 Feldern; WEGKARTE gelesen Runde 15 Takt 3222 (neue Gebaeude 1 (85)), 0.31 s
+BEFEHL Tick 3504 angriff {"lauf":[273,178]} an 1 Einheiten: [331]
+BEFEHL Tick 3510 angriff {"lauf":[217,41]} an 1 Einheiten: [332]
+BEFEHL Tick 3517 angriff {"lauf":[278,174]} an 1 Einheiten: [333]
+BEFEHL Tick 3521 angriff {"lauf":[182,86]} an 1 Einheiten: [335]
+BEFEHL Tick 3676 angriff {"lauf":[186,154]} an 2 Einheiten: [309, 311]
+BEFEHL Tick 3683 angriff {"lauf":[178,90]} an 1 Einheiten: [330]
+UNIT t=3530 308 (E_ARCHER 22) vorstoss ATTACK_UNIT target=U318 reason=far_safe_target path=walking dist=86 typ=22 wp=(186,154) expect=no_hit_expected_from_82f(measured_0_of_4_at_30)
+UNIT t=3530 309 (E_ARCHER 22) vorstoss ATTACK_UNIT target=U318 reason=far_safe_target path=walking dist=86 typ=22 wp=(186,154) expect=no_hit_expected_from_83f(measured_0_of_4_at_30)
+UNIT t=3530 310 (E_ARCHER 22) vorstoss ATTACK_UNIT target=U318 reason=far_safe_target path=walking dist=86 typ=22 wp=(186,154) expect=no_hit_expected_from_81f(measured_0_of_4_at_30)
+UNIT t=3530 311 (E_ARCHER 22) vorstoss ATTACK_UNIT target=U318 reason=far_safe_target path=walking dist=86 typ=22 wp=(186,154) expect=no_hit_expected_from_83f(measured_0_of_4_at_30)
+UNIT t=3530 312 (E_ARCHER 22) vorstoss ATTACK_UNIT target=U318 reason=far_safe_target path=walking dist=86 typ=22 wp=(186,154) expect=no_hit_expected_from_83f(measured_0_of_4_at_30)
+ 3530 |   0   0   0 |   9   0 | 100.00 | 34/34 (10) | 14 6 | VORSTOSS: 5 Schuetzen ziehen zu Typ 22 in 86 Feldern; WEGKARTE gelesen Runde 17 Takt 3530 (neue Gebaeude 1 (86)), 0.30 s
+BEFEHL Tick 3793 angriff {"lauf":[182,146]} an 5 Einheiten: [308, 309, 310, 311, 312]
+BEFEHL Tick 3800 angriff {"lauf":[298,154]} an 1 Einheiten: [331]
+ 3688 |   0   0   0 |  13   0 | 100.00 | 34/34 (10) | 14 6 | verkauft: apfel x1
+BEFEHL Tick 3938 angriff {"lauf":[206,62]} an 1 Einheiten: [335]
+ 3806 |   0   0   0 |  17   0 | 100.00 | 34/34 (10) | 14 6 | WEGKARTE gelesen Runde 19 Takt 3806 (neue Gebaeude 1 (87)), 0.33 s
+BEFEHL Tick 4068 angriff {"lauf":[182,86]} an 5 Einheiten: [308, 309, 310, 311, 312]
+BEFEHL Tick 4074 angriff {"lauf":[202,66]} an 1 Einheiten: [330]
+BEFEHL Tick 4078 angriff {"lauf":[302,150]} an 2 Einheiten: [331, 333]
+BEFEHL Tick 4084 angriff {"lauf":[206,62]} an 1 Einheiten: [334]
+BEFEHL Tick 4091 angriff {"lauf":[306,142]} an 1 Einheiten: [336]
+BEFEHL Tick 4098 angriff {"lauf":[186,82]} an 1 Einheiten: [385]
+ 3944 |   0   0   0 |  16   0 | 100.00 | 34/34 (10) | 14 6 | WEGKARTE gelesen Runde 20 Takt 3944 (neue Gebaeude 1 (88)), 0.29 s
+ZEITEN nach 20 Runden: buch_abgleich 7.07 s, wegkarte 4.34 s, haus_lager_zeile 4.11 s, wirtschaft 1.25 s, lesen 1.04 s, auftragsbuch 0.54 s, bauen_werben_verkauf 0.13 s, assassinen 0.04 s, waechter 0.01 s
+LAGE Tick 4103: SP1(wir): 7 Speer, 5 Bogen, 1 Sklave | Arbeiter 35 (+12 sonstige) | Lord 150000 | Gebaeude 51, Schluessel: Soeldnerposten (153, 284), Kornspeicher (188, 236), Markt (153, 279) | Verbaende: 5 bei (182, 143) -> (182, 86); 3 bei (188, 79) -> (206, 62); 2 bei (276, 176) -> (302, 150) || SP2: 8 Armbrust, 7 Bogen | Arbeiter 26 (+12 sonstige) | Lord 150000 | Gebaeude 39, Schluessel: Kornspeicher (230, 120), Markt (240, 93) | Verbaende: 9 bei (251, 121); 3 bei (231, 128); 2 bei (259, 111)
+STAND Tick 4103 | Feuer 10, Leute 34/34 | Huette 3, Holzfaellerhuette 14 (Arbeiter 14/14), Ochsenkarren 1 (Arbeiter 1/1), Soeldnerposten 1, Lagerplatz 4, Kornspeicher 1, Steinbruch 1 (Arbeiter 3/3), 21 1, Marktplatz 1, Apfelplantage 6 (Arbeiter 6/6), Bergfried 1, 55 1, 56 1, 57 1, 58 1, Fallgrube 10, 71 1, 72 1, 73 1 | offen - | bestellt 5, bestaetigt 5, gescheitert 0, abgelehnt 3
+BEFEHL Tick 4243 angriff {"lauf":[206,62]} an 1 Einheiten: [330]
+BEFEHL Tick 4250 angriff {"lauf":[306,122]} an 1 Einheiten: [336]
+ 4103 |   0   0   0 |  19   0 | 100.00 | 34/34 (10) | 14 6 | verkauft: apfel x2; WEGKARTE gelesen Runde 21 Takt 4103 (neue Gebaeude 2 (89, 90)), 0.30 s
+BEFEHL Tick 4389 angriff {"lauf":[226,54]} an 1 Einheiten: [335]
+BEFEHL Tick 4394 angriff {"lauf":[174,94]} an 1 Einheiten: [385]
+ 4255 |   0   0   0 |   8   0 | 100.00 | 34/34 (10) | 14 6 | Holz fuer B gekauft (Holz 0, Gold 87); Seasoning: 4 B-Plantagen noch offen (Holz 0, Gold 87); WEGKARTE gelesen Runde 22 Takt 4255 (neue Gebaeude 1 (91)), 0.31 s
+BEFEHL Tick 4528 angriff {"lauf":[182,110]} an 5 Einheiten: [308, 309, 310, 311, 312]
+BEFEHL Tick 4533 angriff {"lauf":[226,54]} an 2 Einheiten: [330, 334]
+BEFEHL Tick 4539 angriff {"lauf":[306,142]} an 2 Einheiten: [331, 333]
+BEFEHL Tick 4546 angriff {"lauf":[217,41]} an 1 Einheiten: [332]
+BEFEHL Tick 4552 angriff {"lauf":[302,126]} an 1 Einheiten: [336]
+UNIT t=4401 308 (E_ARCHER 22) vorstoss MOVE_TO_STAGING target=(185,106) reason=advance_toward_target path=walking toward=(205,48) wp=(182,110) expect=arrive_in_~144t_for_12f_flat(model)
+UNIT t=4401 309 (E_ARCHER 22) vorstoss MOVE_TO_STAGING target=(185,106) reason=advance_toward_target path=walking toward=(205,48) wp=(182,110) expect=arrive_in_~144t_for_12f_flat(model)
+UNIT t=4401 310 (E_ARCHER 22) vorstoss MOVE_TO_STAGING target=(185,106) reason=advance_toward_target path=walking toward=(205,48) wp=(182,110) expect=arrive_in_~132t_for_11f_flat(model)
+UNIT t=4401 311 (E_ARCHER 22) vorstoss MOVE_TO_STAGING target=(185,106) reason=advance_toward_target path=walking toward=(205,48) wp=(182,110) expect=arrive_in_~168t_for_14f_flat(model)
+UNIT t=4401 312 (E_ARCHER 22) vorstoss MOVE_TO_STAGING target=(185,106) reason=advance_toward_target path=walking toward=(205,48) wp=(182,110) expect=arrive_in_~156t_for_13f_flat(model)
+ 4401 |   5   0   0 |  12   0 | 100.00 | 34/34 (10) | 14 6 | WACHSTUM Huette (Platz 34, Ziel 90, frei 0): (140, 271); VORSTOSS: rueckt vor (182, 118) -> (185, 106), Ziel (205, 48); RAID-WERBUNG: 1 Sklaven; WIRKUNG-KAUF: 2 Sklave (Typ 71), erwartet 1.6 Punkte, 0.16 je Gold; Sklaven 1 statt 2: nur 1 freie Ziele (erst ein Ziel, dann skalieren); Seasoning: B (187, 214) kein Bauplatz (Spielraum 20)
+BEFEHL Tick 4715 angriff {"lauf":[182,86]} an 5 Einheiten: [308, 309, 310, 311, 312]
+BEFEHL Tick 4721 angriff {"lauf":[258,194]} an 1 Einheiten: [333]
+BEFEHL Tick 4728 angriff {"lauf":[254,198]} an 1 Einheiten: [386]
+UNIT t=4558 308 (E_ARCHER 22) vorstoss ATTACK_UNIT target=U307 reason=far_safe_target path=walking dist=52 typ=3 wp=(182,86) expect=no_hit_expected_from_49f(measured_0_of_4_at_30)
+UNIT t=4558 309 (E_ARCHER 22) vorstoss ATTACK_UNIT target=U307 reason=far_safe_target path=walking dist=52 typ=3 wp=(182,86) expect=no_hit_expected_from_50f(measured_0_of_4_at_30)
+UNIT t=4558 310 (E_ARCHER 22) vorstoss ATTACK_UNIT target=U307 reason=far_safe_target path=walking dist=52 typ=3 wp=(182,86) expect=no_hit_expected_from_48f(measured_0_of_4_at_30)
+UNIT t=4558 311 (E_ARCHER 22) vorstoss ATTACK_UNIT target=U307 reason=far_safe_target path=walking dist=52 typ=3 wp=(182,86) expect=no_hit_expected_from_50f(measured_0_of_4_at_30)
+UNIT t=4558 312 (E_ARCHER 22) vorstoss ATTACK_UNIT target=U307 reason=far_safe_target path=walking dist=52 typ=3 wp=(182,86) expect=no_hit_expected_from_48f(measured_0_of_4_at_30)
+UNIT t=4558 386 (A_SLAVE 71) brandtrupp SET_FIRE target=B86 reason=best_value_per_distance path=walking dist=143 typ=3 wp=(254,198) expect=fire_477t_after_attack_start(measured)
+ 4558 |   0   0   0 |  11   0 | 100.00 | 35/42 (9) | 14 6 | BAU ABGELEHNT Apfelplantage bei (187, 214): fehlt holz 3; BAU BESTAETIGT Huette Nr 92 bei (140,271) nach 157 Ticks; verkauft: apfel x1; VORSTOSS: 5 Schuetzen ziehen zu Typ 3 in 52 Feldern; BRANDTRUPP: Sklave 386 -> Gebaeude 86 (Typ 3) bei (290, 165), 143 Felder; Holz fuer B gekauft (Holz 0, Gold 62); WEGKARTE gelesen Runde 24 Takt 4558 (neue Gebaeude 1 (92)), 0.29 s
+KAMPFSCHUTZ: 336 kaempft schon gegen U350 - derselbe Angriff nicht noch einmal (S118, S122)
+BEFEHL Tick 4875 angriff {"lauf":[222,54]} an 1 Einheiten: [334]
+BEFEHL Tick 4881 angriff {"lauf":[296,138]} an 1 Einheiten: [331]
+BEFEHL Tick 4885 angriff {"lauf":[230,58]} an 1 Einheiten: [335]
+BEFEHL Tick 4892 angriff {"lauf":[278,174]} an 1 Einheiten: [386]
+UNIT t=4734 336 (E_SPEAR 24) nahkampfraid ATTACK_UNIT target=U350 reason=keeps_target path=attacking typ=3 wp=(302,126) expect=damage_within_13t_of_contact(measured)
+UNIT t=4734 386 (A_SLAVE 71) brandtrupp SET_FIRE target=B86 reason=keeps_target path=walking typ=3 wp=(278,174) expect=fire_477t_after_attack_start(measured)
+ 4734 |   5   0   0 |  14   0 | 100.00 | 39/42 (11) | 14 6 | WACHSTUM Huette (Platz 42, Ziel 90, frei 3): (136, 275)
+BEFEHL Tick 5027 angriff {"lauf":[237,69]} an 1 Einheiten: [330]
+BEFEHL Tick 5033 angriff {"lauf":[295,133]} an 1 Einheiten: [331]
+BEFEHL Tick 5040 angriff {"lauf":[212,36]} an 1 Einheiten: [332]
+BEFEHL Tick 5047 angriff {"lauf":[226,54]} an 1 Einheiten: [334]
+BEFEHL Tick 5053 angriff {"lauf":[230,70]} an 1 Einheiten: [335]
+ 4897 |   0   0   0 |  20   0 | 100.00 | 42/50 (13) | 14 6 | BAU ABGELEHNT Apfelplantage bei (187, 214): fehlt holz 3; BAU BESTAETIGT Huette Nr 93 bei (136,275) nach 163 Ticks; Holz fuer B gekauft (Holz 0, Gold 62); WEGKARTE gelesen Runde 26 Takt 4897 (neue Gebaeude 1 (93)), 0.30 s
+KAMPFSCHUTZ: 331 kaempft schon gegen U360 - derselbe Angriff nicht noch einmal (S118, S122)
+BEFEHL Tick 5213 angriff {"lauf":[306,130]} an 1 Einheiten: [336]
+BEFEHL Tick 5217 angriff {"lauf":[185,78]} an 5 Einheiten: [308, 309, 310, 311, 312]
+BEFEHL Tick 5224 angriff {"ziel":356} an 1 Einheiten: [332]
+BEFEHL Tick 5229 angriff {"lauf":[302,150]} an 1 Einheiten: [333]
+BEFEHL Tick 5237 angriff {"lauf":[230,58]} an 1 Einheiten: [334]
+BEFEHL Tick 5244 angriff {"lauf":[226,54]} an 1 Einheiten: [335]
+UNIT t=5059 308 (E_ARCHER 22) vorstoss ATTACK_UNIT target=U408 reason=far_safe_target path=walking dist=44 typ=9 wp=(185,78) expect=no_hit_expected_from_38f(measured_0_of_4_at_30)
+UNIT t=5059 309 (E_ARCHER 22) vorstoss ATTACK_UNIT target=U408 reason=far_safe_target path=walking dist=44 typ=9 wp=(185,78) expect=no_hit_expected_from_37f(measured_0_of_4_at_30)
+UNIT t=5059 310 (E_ARCHER 22) vorstoss ATTACK_UNIT target=U408 reason=far_safe_target path=walking dist=44 typ=9 wp=(185,78) expect=no_hit_expected_from_37f(measured_0_of_4_at_30)
+UNIT t=5059 311 (E_ARCHER 22) vorstoss ATTACK_UNIT target=U408 reason=far_safe_target path=walking dist=44 typ=9 wp=(185,78) expect=no_hit_expected_from_39f(measured_0_of_4_at_30)
+UNIT t=5059 312 (E_ARCHER 22) vorstoss ATTACK_UNIT target=U408 reason=far_safe_target path=walking dist=44 typ=9 wp=(185,78) expect=no_hit_expected_from_39f(measured_0_of_4_at_30)
+UNIT t=5059 331 (E_SPEAR 24) nahkampfraid ATTACK_UNIT target=U360 reason=keeps_target path=attacking typ=3 wp=(295,133) expect=damage_within_13t_of_contact(measured)
+UNIT t=5059 332 (E_SPEAR 24) nahkampfraid ATTACK_UNIT target=U356 reason=keeps_target path=attacking typ=7 wp=(212,36) expect=damage_within_13t_of_contact(measured)
+UNIT t=5059 336 (E_SPEAR 24) nahkampfraid ATTACK_UNIT target=U321 reason=best_value_per_tick path=walking typ=3 wp=(306,130) expect=damage_within_13t_of_contact(measured)
+ 5059 |   5   0   0 |  24   0 | 100.00 | 45/50 (17) | 14 6 | verkauft: apfel x3; VORSTOSS: 5 Schuetzen ziehen zu Typ 9 in 44 Feldern; NAHKAMPF-RAID: 336 (Typ 24) hat Arbeiter 350 erledigt; NAHKAMPF-RAID: 336 (Typ 24) -> Arbeiter 321 (Typ 3) bei (283, 161), 0 Wegpunkte, 35 Felder, Weg ueber die Wegfuehrung; Seasoning: B (187, 214) bestellt bei (187, 214)
+CHAIN t=5250 331 (E_SPEAR 24) attack_unit U360 via guard: NOT SEEN in the game state 191 ticks after sending (checked: walk target, attack target, core tile) - ring -, game walk target (295,133), attack target U321, core tile (0,0), position (295,133)
+CHAIN t=5250 330 (E_SPEAR 24) walk (237,69) via module: WALK BEHIND THE TERRAIN - path index 7 of 16, 3 fields walked since on time, 149 ticks behind what the terrain of the walked fields gives (services/laufmodell.py, 30 ticks since the path began at tick 5059, the most favourable of the 8 move counts, the unit's state carried since tick 5059 over 1 orders), limit 48 (slowest quarter of the measured walks 0.87 of the model): FIGHTS INSTEAD OF WALKING - state 106 (melee against a unit) against U365 (population, type 3, 2 fields away); within 1 field: nobody; state 106
+BEFEHL Tick 5368 angriff {"lauf":[295,133]} an 1 Einheiten: [331]
+BEFEHL Tick 5375 angriff {"lauf":[306,146]} an 1 Einheiten: [336]
+KAMPFSCHUTZ: 330 kaempft schon gegen U365 - derselbe Angriff nicht noch einmal (S118, S122)
+KAMPFSCHUTZ: 332 kaempft schon gegen U367 - derselbe Angriff nicht noch einmal (S118, S122)
+BEFEHL Tick 5383 angriff {"lauf":[230,70]} an 1 Einheiten: [334]
+BEFEHL Tick 5388 angriff {"lauf":[206,62]} an 1 Einheiten: [385]
+UNIT t=5250 330 (E_SPEAR 24) nahkampfraid ATTACK_UNIT target=U365 reason=keeps_target path=attacking typ=3 wp=(237,69) expect=damage_within_13t_of_contact(measured)
+UNIT t=5250 331 (E_SPEAR 24) nahkampfraid ATTACK_UNIT target=U360 reason=keeps_target path=walking typ=3 wp=(295,133) expect=damage_within_13t_of_contact(measured)
+UNIT t=5250 332 (E_SPEAR 24) nahkampfraid ATTACK_UNIT target=U367 reason=fights_it_already path=attacking typ=8 expect=damage_within_13t_of_contact(measured)
+UNIT t=5250 336 (E_SPEAR 24) nahkampfraid ATTACK_UNIT target=U321 reason=keeps_target path=walking typ=3 wp=(306,146) expect=damage_within_13t_of_contact(measured)
+ 5250 |   2   0   0 |   7   0 | 100.00 | 48/50 (21) | 14 6 | BAU ABGELEHNT Apfelplantage bei (210, 219): fehlt holz 1; BAU BESTAETIGT Apfelplantage Nr 94 bei (187,214) nach 191 Ticks [B]; NAHKAMPF-RAID: 332 (Typ 24) kaempft schon gegen Arbeiter 367 - nimmt ihn als Ziel statt Arbeiter 356; Holz fuer B gekauft (Holz 2, Gold 77); WEGKARTE gelesen Runde 28 Takt 5250 (neue Gebaeude 1 (94)), 0.28 s
+FEHLER gesamt: keine
+RAIDS: Brandtrupp: 0 Gebaeude angezuendet; KERNWEG: 0 Einheiten, 0 unterwegs; noch nichts; Reiterjagd: 0 Arbeiter getoetet; Deckung: 0 Feinde getoetet; Nahkampf-Raid: 7 Einheiten, 0 Gebaeude zerstoert, 2 Arbeiter getoetet
+Vorstoss: Befehle {'vor': 7, 'schuss': 6}; KERNWEG: 0 Einheiten, 0 unterwegs; noch nichts
+Gefahrenzonen: 0 Neubauten verhindert {}
+Ende Phase 2 bei Tick 5394 nach 28 Runden (0.9 s je Runde); Kornspeicher 1, Holzfaeller 14, Apfelplantagen 7; Waechter: Bedrohungen 0, davon tot 0, eigene Truppen verloren 0; Angriff: zerstoert 0 Gebaeude {}, eigene Verluste 0, im Spiel gleichzeitig angelaufen zuletzt 0, neu befohlen 0, Rueckzuege 0, ausgewichen 0, Fernkaempfer angegriffen 0, Warten neu geschickt 0, Stapel-Ziele 0, gesperrte Warteplaetze 0, Lord-Trupps 0, Uebermacht ausgewichen 0, Nahkampf-Trupp ausgewichen 0, Gegenschlag 0, Stillstand geloest 0, Alle-auf-den-Lord []
+Wirtschaft: Seasoning: A 5 / B 5 Plantagen, A reif bei 1409, B gesetzt bei None; Apfelbauern untaetig vor B 9 % (28 Messungen), B bis B+1000 keine Messung, danach keine Messung; FESTES FENSTER Tick 5000-12000 (zum Vergleich zwischen Partien): 17 % (2 Messungen); Lager gesetzt bei 1849, gemessene Ladung je Gang {3: 18}
+Ertrags-Planer: gesetzt nichts, stehen am Ende {'Eisenmine': 0, 'Steinbruch+Ochsenjoch': 1, 'Apfelplantage': 7, 'Jaegerhuette': 0, 'Holzfaeller': 14, 'Ochsenjoch': 1, 'Steinhaufen zuletzt': {23: 1}, 'Bauplaetze ohne Weg verworfen': 0}, abgelehnt {}, Verstoesse gegen den Horizont keine, Steuerstufe 2
+Ertragsmesser: Eisenmine 0.59->0.59 (Zugang 0, Lieferung None, Gegenprobe None, Anlauf 3800 Startwert); Steinbruch+Ochsenjoch 4.70->4.69 (Zugang 0, Lieferung None, Gegenprobe None, Anlauf 4000 Startwert); Apfelplantage 2.20->2.40 (Zugang 65, Lieferung 5, Gegenprobe 1.14, Anlauf 1734 gemessen an 1 Betrieben); Jaegerhuette 5.50->5.50 (Zugang 0, Lieferung None, Gegenprobe None, Anlauf 5000 Startwert); Holzfaeller 5.40->6.67 (Zugang 38, Lieferung 18, Gegenprobe 0.0, Anlauf 4000 Startwert) | negative Zugaenge: holz 2 von 27 Runden, Summe 7; stein 0 von 27 Runden, Summe 0; eisen 0 von 27 Runden, Summe 0 | abgegebene Ladung je Einheit@Art: {'13@32': 74}
+STAND Tick 5394 | Feuer 23, Leute 49/50 | Huette 5, Holzfaellerhuette 14 (Arbeiter 14/14), Ochsenkarren 1 (Arbeiter 1/1), Soeldnerposten 1, Lagerplatz 4, Kornspeicher 1, Steinbruch 1 (Arbeiter 3/3), 21 1, Marktplatz 1, Apfelplantage 7 (Arbeiter 7/7), Bergfried 1, 55 1, 56 1, 57 1, 58 1, Fallgrube 10, 71 1, 72 1, 73 1 | offen - | bestellt 8, bestaetigt 8, gescheitert 0, abgelehnt 11
+ABLAUF lage_20261114_230651_i2.jsonl.gz: Tick 695-5250, 28 Runden, Aufloesung 168.7 Ticks
+Waren je 1.000 Ticks (netto): {'holz': -16.03, 'stein': 0.0, 'eisen': 0.0, 'gold': 16.9, 'apfel': 1.54, 'brot': 0.0, 'kaese': 0.0, 'fleisch': -3.29}
+Besetzung im Mittel (Arbeiter je Gebaeudeart): {'Holzfaellerhuette': 12.9, 'Bergfried': 2.0, 'Apfelplantage': 5.8, 'Huette': 8.4, 'Steinbruch': 3, 'Ochsenkarren': 2, 'Soeldnerposten': 1.3}
+Holzfaeller: z0 0% Zeit, Dauer Median 157 (n=3), 0.00 Felder/Tick; z10 0% Zeit, Dauer Median 149 (n=5), 0.00 Felder/Tick; z109 0% Zeit, Dauer Median None (n=0), 0.00 Felder/Tick; z2 4% Zeit, Dauer Median 292.5 (n=14), 0.00 Felder/Tick; z3 14% Zeit, Dauer Median 584.0 (n=12), 0.00 Felder/Tick; z4 0% Zeit, Dauer Median None (n=0), 0.00 Felder/Tick; z5 17% Zeit, Dauer Median 353 (n=9), 0.00 Felder/Tick; z6 0% Zeit, Dauer Median 176 (n=7), 0.00 Felder/Tick; z7 0% Zeit, Dauer Median None (n=0), 0.00 Felder/Tick; z8 0% Zeit, Dauer Median 257 (n=3), 0.00 Felder/Tick; z8+Last 2% Zeit, Dauer Median None (n=0), 0.04 Felder/Tick; z9 63% Zeit, Dauer Median 2279 (n=13), 0.04 Felder/Tick
+Lord: z13 100% Zeit, Dauer Median None (n=0), 0.00 Felder/Tick
+Einheit 62: z1 100% Zeit, Dauer Median 176 (n=5), 0.00 Felder/Tick; z101 0% Zeit, Dauer Median 158 (n=3), 0.00 Felder/Tick; z109 0% Zeit, Dauer Median None (n=0), 0.00 Felder/Tick; z120 0% Zeit, Dauer Median 160.5 (n=6), 0.00 Felder/Tick; z2 0% Zeit, Dauer Median 163 (n=3), 0.00 Felder/Tick
+Apfelbauer: z0 0% Zeit, Dauer Median 83 (n=1), 0.00 Felder/Tick; z1 12% Zeit, Dauer Median 514 (n=3), 0.00 Felder/Tick; z2 8% Zeit, Dauer Median 173 (n=11), 0.06 Felder/Tick; z3 12% Zeit, Dauer Median 162 (n=21), 0.01 Felder/Tick; z4 2% Zeit, Dauer Median 308 (n=1), 0.06 Felder/Tick; z5 48% Zeit, Dauer Median 272.0 (n=18), 0.06 Felder/Tick; z7+Last 19% Zeit, Dauer Median 276 (n=17), 0.06 Felder/Tick; z8 0% Zeit, Dauer Median 149 (n=13), 0.00 Felder/Tick
+Einheit 22: z0 0% Zeit, Dauer Median 191 (n=3), 0.00 Felder/Tick; z101 83% Zeit, Dauer Median 1656 (n=11), 0.06 Felder/Tick; z11 13% Zeit, Dauer Median 191 (n=3), 0.00 Felder/Tick; z4 4% Zeit, Dauer Median 459 (n=3), 0.00 Felder/Tick; z5 0% Zeit, Dauer Median 157 (n=1), 0.00 Felder/Tick; z6 0% Zeit, Dauer Median 157 (n=1), 0.00 Felder/Tick; z8 0% Zeit, Dauer Median 178 (n=1), 0.00 Felder/Tick
+Einheit 24: z0 0% Zeit, Dauer Median 162 (n=1), 0.00 Felder/Tick; z1 0% Zeit, Dauer Median None (n=0), 0.00 Felder/Tick; z101 96% Zeit, Dauer Median 631 (n=15), 0.07 Felder/Tick; z106 1% Zeit, Dauer Median 281 (n=3), 0.00 Felder/Tick; z2 3% Zeit, Dauer Median 159.0 (n=10), 0.00 Felder/Tick
+Einheit 57: z1 0% Zeit, Dauer Median 163 (n=1), 0.00 Felder/Tick; z2 13% Zeit, Dauer Median 353 (n=1), 0.00 Felder/Tick; z3 0% Zeit, Dauer Median None (n=0), 0.00 Felder/Tick; z7 87% Zeit, Dauer Median 256.5 (n=8), 0.02 Felder/Tick; z8 0% Zeit, Dauer Median 146 (n=7), 0.00 Felder/Tick
+Einheit 63: z1 33% Zeit, Dauer Median 298 (n=9), 0.00 Felder/Tick; z101 0% Zeit, Dauer Median 163 (n=1), 0.00 Felder/Tick; z120 20% Zeit, Dauer Median 455 (n=3), 0.03 Felder/Tick; z4 38% Zeit, Dauer Median 498.5 (n=8), 0.00 Felder/Tick; z7 4% Zeit, Dauer Median 269 (n=3), 0.04 Felder/Tick; z8 4% Zeit, Dauer Median 269 (n=3), 0.00 Felder/Tick
+Steinmetz: z1 66% Zeit, Dauer Median None (n=0), 0.00 Felder/Tick; z2 34% Zeit, Dauer Median 1200 (n=3), 0.06 Felder/Tick; z5 0% Zeit, Dauer Median None (n=0), 0.00 Felder/Tick; z7 0% Zeit, Dauer Median 173 (n=1), 0.00 Felder/Tick; z8 0% Zeit, Dauer Median 173.0 (n=2), 0.00 Felder/Tick
+Einheit 64: z0 0% Zeit, Dauer Median 138 (n=1), 0.00 Felder/Tick; z1 8% Zeit, Dauer Median 178 (n=9), 0.00 Felder/Tick; z10 0% Zeit, Dauer Median 152 (n=1), 0.00 Felder/Tick; z101 7% Zeit, Dauer Median 288.0 (n=6), 0.04 Felder/Tick; z11 2% Zeit, Dauer Median 415 (n=1), 0.04 Felder/Tick; z12 2% Zeit, Dauer Median 415 (n=1), 0.00 Felder/Tick; z120 8% Zeit, Dauer Median 278.5 (n=6), 0.03 Felder/Tick; z13 0% Zeit, Dauer Median 152 (n=1), 0.00 Felder/Tick; z17 0% Zeit, Dauer Median 158 (n=1), 0.00 Felder/Tick; z18 55% Zeit, Dauer Median 457 (n=1), 0.02 Felder/Tick; z6 4% Zeit, Dauer Median 248.0 (n=4), 0.00 Felder/Tick; z7 5% Zeit, Dauer Median 378.5 (n=2), 0.04 Felder/Tick; z8 5% Zeit, Dauer Median 378.5 (n=2), 0.00 Felder/Tick; z9 4% Zeit, Dauer Median 248.0 (n=4), 0.00 Felder/Tick
+Steinbrucharbeiter: z1 8% Zeit, Dauer Median 288 (n=1), 0.00 Felder/Tick; z1+Last 0% Zeit, Dauer Median 150.0 (n=2), 0.00 Felder/Tick; z101 9% Zeit, Dauer Median 230.5 (n=2), 0.03 Felder/Tick; z101+Last 11% Zeit, Dauer Median 157 (n=3), 0.01 Felder/Tick; z109 0% Zeit, Dauer Median None (n=0), 0.00 Felder/Tick; z2 0% Zeit, Dauer Median 176 (n=1), 0.00 Felder/Tick; z4 72% Zeit, Dauer Median 1378 (n=1), 0.06 Felder/Tick; z5 0% Zeit, Dauer Median 173 (n=1), 0.00 Felder/Tick
+Einheit 71: z0 0% Zeit, Dauer Median 169.0 (n=2), 0.00 Felder/Tick; z101 51% Zeit, Dauer Median None (n=0), 0.08 Felder/Tick; z5 0% Zeit, Dauer Median None (n=0), 0.00 Felder/Tick; z7 0% Zeit, Dauer Median 124 (n=1), 0.00 Felder/Tick; z8 49% Zeit, Dauer Median 919 (n=3), 0.00 Felder/Tick
+Bauer: z0 0% Zeit, Dauer Median 169.0 (n=2), 0.00 Felder/Tick; z109 0% Zeit, Dauer Median None (n=0), 0.00 Felder/Tick; z4 0% Zeit, Dauer Median None (n=0), 0.00 Felder/Tick; z5 0% Zeit, Dauer Median 155.5 (n=6), 0.00 Felder/Tick; z7 0% Zeit, Dauer Median 163 (n=11), 0.00 Felder/Tick; z8 100% Zeit, Dauer Median 1493.0 (n=6), 0.00 Felder/Tick
+Steinochse: z4 100% Zeit, Dauer Median None (n=0), 0.00 Felder/Tick
+Gehen Apfelbauer: mit Last 26.2 Ticks/Feld (136 Felder), ohne Last 30.9 Ticks/Feld (214 Felder)
+Gehen Einheit 22: mit Last None Ticks/Feld (0 Felder), ohne Last 17.6 Ticks/Feld (932 Felder)
+Gehen Holzfaeller: mit Last None Ticks/Feld (0 Felder), ohne Last 26.8 Ticks/Feld (1042 Felder)
+Gehen Einheit 24: mit Last None Ticks/Feld (0 Felder), ohne Last 14.4 Ticks/Feld (1374 Felder)
+Gehen Einheit 57: mit Last None Ticks/Feld (0 Felder), ohne Last 76.4 Ticks/Feld (22 Felder)
+Gehen Einheit 63: mit Last None Ticks/Feld (0 Felder), ohne Last 49.1 Ticks/Feld (34 Felder)
+Gehen Steinmetz: mit Last None Ticks/Feld (0 Felder), ohne Last 18.5 Ticks/Feld (195 Felder)
+Gehen Einheit 64: mit Last None Ticks/Feld (0 Felder), ohne Last 52.7 Ticks/Feld (85 Felder)
+Gehen Steinbrucharbeiter: mit Last None Ticks/Feld (0 Felder), ohne Last 23.0 Ticks/Feld (73 Felder)
+Gehen Bauer: mit Last None Ticks/Feld (0 Felder), ohne Last 742.7 Ticks/Feld (3 Felder)
+Ablieferungen Apfelbauer: 17 Gaenge, 74 Stueck, 4.4 je Gang, Abstand Median 1091 Ticks
+Ablieferungen Steinbrucharbeiter: 2 Gaenge, 2 Stueck, 1.0 je Gang, Abstand Median 455 Ticks
+Vorrat Lagerplatz 6 (153, 274) ware 2: +15 / -61, 3 Zugaenge (Median 5), 3.3 je 1.000 Ticks
+Vorrat Kornspeicher 21 (188, 236) ware 12: +49 / -57, 11 Zugaenge (Median 4), 10.8 je 1.000 Ticks
+Vorrat Lagerplatz 7 (156, 274) ware 2: +0 / -27, 0 Zugaenge (Median None), 0.0 je 1.000 Ticks
+Vorrat Holzfaellerhuette 26 (107, 206) ware 1: +3 / -0, 3 Zugaenge (Median 1), 0.7 je 1.000 Ticks
+Vorrat Holzfaellerhuette 27 (109, 202) ware 1: +3 / -0, 3 Zugaenge (Median 1), 0.7 je 1.000 Ticks
+Vorrat Holzfaellerhuette 35 (113, 227) ware 1: +5 / -2, 5 Zugaenge (Median 1), 1.1 je 1.000 Ticks
+Vorrat Holzfaellerhuette 36 (98, 271) ware 1: +3 / -0, 3 Zugaenge (Median 1), 0.7 je 1.000 Ticks
+Vorrat Holzfaellerhuette 29 (87, 184) ware 1: +3 / -1, 3 Zugaenge (Median 1), 0.7 je 1.000 Ticks
+Vorrat Holzfaellerhuette 34 (180, 213) ware 1: +4 / -2, 4 Zugaenge (Median 1.0), 0.9 je 1.000 Ticks
+Vorrat Holzfaellerhuette 28 (104, 177) ware 1: +3 / -1, 3 Zugaenge (Median 1), 0.7 je 1.000 Ticks
+Vorrat 21 24 (78, 245) ware 4: +2 / -2, 2 Zugaenge (Median 1.0), 0.4 je 1.000 Ticks
+Vorrat Holzfaellerhuette 30 (109, 182) ware 1: +2 / -0, 2 Zugaenge (Median 1.0), 0.4 je 1.000 Ticks
+Vorrat Holzfaellerhuette 31 (126, 195) ware 1: +3 / -1, 3 Zugaenge (Median 1), 0.7 je 1.000 Ticks
+Vorrat Holzfaellerhuette 32 (249, 240) ware 1: +3 / -0, 3 Zugaenge (Median 1), 0.7 je 1.000 Ticks
+Vorrat Holzfaellerhuette 37 (84, 184) ware 1: +2 / -0, 2 Zugaenge (Median 1.0), 0.4 je 1.000 Ticks
+Vorrat Holzfaellerhuette 33 (87, 167) ware 1: +2 / -0, 2 Zugaenge (Median 1.0), 0.4 je 1.000 Ticks
+Vorrat Holzfaellerhuette 38 (255, 239) ware 1: +2 / -0, 2 Zugaenge (Median 1.0), 0.4 je 1.000 Ticks
+Vorrat Holzfaellerhuette 39 (108, 174) ware 1: +1 / -0, 1 Zugaenge (Median 1), 0.2 je 1.000 Ticks
+Arbeitsvergabe (Tick: Einheit -> Gebaeudeart): 1165:Apfelbauer->32, 1165:Holzfaeller->3, 1165:Holzfaeller->3, 1165:Holzfaeller->3, 1165:Holzfaeller->3, 1409:Holzfaeller->3, 1409:Holzfaeller->3, 1666:Holzfaeller->3, 1666:Holzfaeller->3, 1666:Holzfaeller->3, 1666:Holzfaeller->3, 1849:Apfelbauer->32, 1849:Holzfaeller->3, 2022:Steinmetz->20, 1849:Holzfaeller->3, 1849:Holzfaeller->3, 2022:Steinmetz->20, 2022:Steinmetz->20, 2022:Steinbrucharbeiter->4, 2779:71->8, 4558:71->8
+Wissen angehaengt: C:\Users\danie\Desktop\Games\Stronghold_Crusader\Stronghold Crusader Modding\Tools\Selfaware-AI-fw\data\research\wissen_ablauf.jsonl
+ENDSPURT: aus
+VERGLEICH Spieler [1, 2], Tick 695 bis 5250 (Fenster 1000 Ticks, gleitend ueber 3; Statuszeile fuer [1], Ertrag fuer [1])
+NACHTEIL Spieler 1 gegenueber Spieler 2: hinten ab Tick 0 - je Kennzahl ab Tick (Spieler 1 zu 2 dort -> am Ende): Truppen 0 (12 zu 15 -> 14 zu 15)
+GESCHEHEN um den Einbruch (Tick 695 bis 3000) - gemessen, als Ursache nicht bewiesen:
+  Spieler 1 verlor liefernde Betriebe: keine; verlor Betriebe ohne je gesehene Ware: keine
+  Spieler 1 baute neu: Lagerplatz 4, Huette 3, Apfelplantage 1
+  Spieler 2 verlor liefernde Betriebe: keine; verlor Betriebe ohne je gesehene Ware: keine
+  Spieler 2 baute neu: Holzfaellerhuette 4, Steinbruch 2, Typ 21 2, Apfelplantage 2, Ochsenkarren 2, Huette 1, Hopfenfarm 1
+  Spieler 1: Holz rein 23, verbaut 18; Holzvorrat im Mittel 10.2; Gold im Mittel 16.2; Assassinen im Mittel 0.0; liefernde Betriebe im Mittel 0.2
+  Spieler 2: Assassinen im Mittel 0.0; liefernde Betriebe im Mittel 0.0
+  L27 Spieler 1 ab Tick 0: in 0 von 28 Runden Feuer voll (mindestens 24 Wartende) bei freien Plaetzen
+NACHTEIL Spieler 2 gegenueber Spieler 1: hinten ab Tick 0 - je Kennzahl ab Tick (Spieler 2 zu 1 dort -> am Ende): Gebaeude 0 (18 zu 37 -> 38 zu 42); liefernde Betriebe 2000 (0.0 zu 0.1 -> 3.9 zu 9.1)
+EINBRUCH Spieler 2 ab Tick 3000: am staerksten brach die Wirtschaft ein: liefernde Betriebe - Mittel der 3000 Ticks davor 0.0 zu 0.0, danach 2.3 zu 5.1 (Spieler 2 zu 1)
+KETTE Spieler 2 (alle Einbrueche nach Zeit, Staerke in Klammern): 3000 liefernde Betriebe 0.0 zu 0.0 -> 2.3 zu 5.1 (0.6)
+GESCHEHEN um den Einbruch (Tick 695 bis 5250) - gemessen, als Ursache nicht bewiesen:
+  Spieler 2 verlor liefernde Betriebe: keine; verlor Betriebe ohne je gesehene Ware: keine
+  Spieler 2 baute neu: Holzfaellerhuette 6, Ochsenkarren 5, Huette 3, Steinbruch 2, Typ 21 2, Apfelplantage 2, Hopfenfarm 1, Marktplatz 1
+  Spieler 1 verlor liefernde Betriebe: keine; verlor Betriebe ohne je gesehene Ware: keine
+  Spieler 1 baute neu: Huette 5, Lagerplatz 4, Apfelplantage 2
+  Spieler 2: Assassinen im Mittel 0.0; liefernde Betriebe im Mittel 1.9
+  Spieler 1: Holz rein 38, verbaut 31; Holzvorrat im Mittel 5.3; Gold im Mittel 37.9; Assassinen im Mittel 0.0; liefernde Betriebe im Mittel 4.1
+Partievergleich gesichert: C:\Users\danie\Desktop\Games\Stronghold_Crusader\Stronghold Crusader Modding\Tools\Selfaware-AI-fw\data\research\vergleich_20261114_230718_i2.json

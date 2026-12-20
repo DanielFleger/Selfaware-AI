@@ -1,0 +1,6 @@
+lauf10q bekannt: essen sim 399 spiel 402 abweichung -3  m | mittel: essen sim 402 spiel 402 abweichung 0  mi
+lauf40o bekannt: essen sim 1316 spiel 1318 abweichung -2  | mittel: essen sim 1306 spiel 1318 abweichung -12
+lauf40w bekannt: essen sim 1260 spiel 1249 abweichung 11  | mittel: essen sim 1239 spiel 1249 abweichung -10
+lauf40l bekannt: essen sim 1313 spiel 1332 abweichung -19 | mittel: essen sim 1303 spiel 1332 abweichung -29
+lauf40c bekannt: essen sim 1260 spiel 1278 abweichung -18 | mittel: essen sim 1257 spiel 1278 abweichung -21
+lauf40 bekannt: essen sim 1260 spiel 1284 abweichung -24 | mittel: essen sim 1260 spiel 1284 abweichung -24

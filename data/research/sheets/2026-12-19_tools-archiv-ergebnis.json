@@ -1,0 +1,49 @@
+{
+ "out": "~/Documents/DD-Berichte/SAI/SAI_2026-12-19_tools-archiv-ergebnis.html",
+ "kennung": "SAI",
+ "bereich": "SamurAI",
+ "datum": "19.12.2026",
+ "titel": "Tools/_archiv aufgelöst – und ein Fehler: der Ordner ging nicht in den Papierkorb",
+ "aufgabe": "Daniel 19.12.2026 „Ja, so machen“ zur Frage im Blatt SAI_2026-12-19_tools-archiv-pruefen: „Darf ich die 2 219 alten Aufzeichnungen (5,8 GB, nur im Archiv vorhanden) nach Tools/Selfaware-AI-daten verschieben und danach den ganzen Ordner Tools/_archiv (16,8 GB) in den Papierkorb legen?“",
+ "speicher": "sai-tools-archiv-ergebnis-2026-12-19",
+ "ergebnis": "Die 2 219 Dateien, die es nur im Archiv gab, liegen jetzt in Tools/Selfaware-AI-daten/laeufe_bis_2026-11-15 und sind mit Prüfsumme verzeichnet. Tools/_archiv ist weg, aber anders als zugesagt: Windows hat es endgültig gelöscht, nicht in den Papierkorb gelegt. Nach den Messungen davor ging dabei kein Inhalt verloren, der nicht in git steht oder sich neu bauen lässt. Die Regel ist geändert.",
+ "projekt": "Selfaware-AI",
+ "sitzung": "SAI: Tools/_archiv aufräumen",
+ "personen": "dfl",
+ "auftragsdatei": "Verzeichnis: Selfaware-AI/data/research/datenordner.json (Commit lokal, nicht gepusht) · Ziel: Tools/Selfaware-AI-daten/laeufe_bis_2026-11-15 · Regel: ~/.claude/CLAUDE-persoenlich.md, Abschnitt Aufräumen · Mess-Skripte: Sitzungs-Notizblock archiv_*.py",
+ "schlagwort": "aufräumen",
+ "frage": {
+  "text": "Nimmst du das so ab, obwohl der Ordner endgültig gelöscht ist und nicht im Papierkorb liegt?",
+  "rat": "Ja. Alles Einzigartige war vorher nachweislich verschoben oder steht in git. Verloren sind nur Bau-Ausgaben (1,9 GB), die sich neu erzeugen lassen, und die git-Innereien der Kopien, deren Zweige alle im Repo stehen."
+ },
+ "punkte": [
+  {
+   "titel": "Einzigartige Aufzeichnungen verschoben",
+   "hint": "archiv_verschieben.py --tun; python -m selfaware.tools.checks.datenordner pruefen",
+   "marke": "erledigt",
+   "html": "<ul><li>2 219 Dateien, 5 806 MB, auf demselben Laufwerk umbenannt nach <code>Tools/Selfaware-AI-daten/laeufe_bis_2026-11-15/</code>, mit den alten Unterordnern.</li><li><code>datenordner.json</code> hat jetzt 2 917 Einträge. <code>datenordner pruefen</code> findet alle im Datenordner, mit richtiger Größe und Prüfsumme.</li><li>Die Prüfung meldet weiter 20 rote Befunde. Das sind große Lauf-Dateien vom 18. bis 24.11., die schon vorher im Repo lagen. Mit dem Archiv haben sie nichts zu tun (siehe Punkt 4).</li></ul>",
+   "rat": "Nichts zu entscheiden."
+  },
+  {
+   "titel": "Fehler: Tools/_archiv ist endgültig gelöscht, nicht im Papierkorb",
+   "hint": "Suche nach dem $I-Eintrag in C:\\$Recycle.Bin\\<SID>, 19.12.2026 23:07: 368 Einträge, 10 426 MB zusammen, keiner aus Tools\\_archiv",
+   "marke": "ansehen",
+   "html": "<ul><li>Ich habe den ganzen Ordner (30 083 Dateien, 11 080 MB) mit einem einzigen Befehl in den Papierkorb geschickt. Er ist verschwunden, aber im Papierkorb steht kein Eintrag dafür. Windows hat ihn also endgültig gelöscht.</li><li>Mein Fehler: Vorher hatte ich die Größe des Papierkorbs (97 GB) aus der Registry gelesen. Das war kein Beleg, denn die App liest dort eine eigene Kopie. Und ich habe nicht zuerst ein kleines Stück geschickt und nachgesehen.</li><li>Warum Windows ihn nicht in den Papierkorb gelegt hat, habe ich nicht gemessen.</li><li>Wiederherstellen: Schattenkopien ließen sich ohne Verwalterrechte nicht lesen, einen Dateiversionsverlauf gibt es nicht. Ich sehe keinen Weg zurück.</li><li><b>Was verloren ist</b>, laut Messung vor dem Löschen: 11 852 Bau-Ausgaben und Zwischenspeicher (1 860 MB), die sich neu erzeugen lassen, und die git-Innereien der Kopien. Deren Zweige stehen alle im Repo; Rückverweise und lose Objekte darin habe ich nicht verglichen. Jede andere Datei stand vorher Wort für Wort in git, an einem Zweig, oder ist jetzt im Datenordner.</li></ul>",
+   "rat": "Ansehen. Wenn dir irgendetwas aus dem alten Ordner fehlt, sag es: der Code steht im GitHub-Zweig archiv/alt-main-20261104."
+  },
+  {
+   "titel": "Regel geändert",
+   "hint": "~/.claude/CLAUDE-persoenlich.md, Abschnitt „Aufräumen: git löscht, sonst Papierkorb“; Gedächtnis-Notiz feedback_aufraeumen_git_oder_papierkorb",
+   "marke": "erledigt",
+   "html": "<p>Neuer Wortlaut: „Papierkorb erst nach Beleg: Was größer als 1 GB ist, geht nicht in einem Stück in den Papierkorb, sondern in Teilen unter 1 GB. Nach jedem Teil sucht die Sitzung in <code>C:\\$Recycle.Bin\\&lt;SID&gt;</code> den <code>$I</code>-Eintrag mit dem Ursprungspfad und hält sofort an, wenn er fehlt. „Im Papierkorb“ sagt sie erst mit diesem Eintrag; die Papierkorb-Größe aus der Registry ist kein Beleg.“ Fänger: Handgriff.</p>",
+   "rat": "Nichts zu entscheiden."
+  },
+  {
+   "titel": "Nachgezogen und offen",
+   "hint": "Gedächtnis-Notizen, git worktree, Commit 1 lokal",
+   "marke": "offen",
+   "html": "<ul><li>4 Gedächtnis-Notizen zeigen jetzt auf den GitHub-Zweig <code>archiv/alt-main-20261104</code> (dort liegt zum Beispiel der Durchbruch-Code, geprüft mit <code>git merge-base --is-ancestor</code>) und auf den neuen Datenordner.</li><li>Den verwaisten Arbeitsbaum-Eintrag <code>codex/auge</code> habe ich freigegeben. Der Zweig bleibt (e1613840).</li><li>Commit „Samurai B-192: Tools/_archiv aufgelöst“ liegt nur lokal, gepusht ist er nicht.</li><li>Offen, nicht Teil des Auftrags: 3 Archiv-Ordner im Repo (<code>data/research/wertung/_archiv</code> liegt laut Papierkorb schon dort, von einer anderen Sitzung um 22:51; <code>tools/research/_archiv_20261201</code>, <code>docs/research/worker_frames/_archiv_20261201_index_plus_1</code>) und die 20 roten Datenordner-Befunde vom November.</li></ul>",
+   "rat": "Den Commit pushe ich, wenn du es willst."
+  }
+ ]
+}

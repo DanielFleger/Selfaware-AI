@@ -1,0 +1,28 @@
+GOLD-BILANZ Partie 20261111_234030, Lenker Spieler 1, Instanz 2, 147 Lagezeilen bis Tick 11434
+Balance liga_ai.json - passt zu den Baukosten aus dem Spiel
+
+1. GOLD DES LENKERS (Start 0)
+   Einnahmen 500 in 27 Schritten, Groessen [(15, 15), (5, 4), (10, 2), (55, 2), (40, 1), (30, 1)]
+   davon ueber einen Monatswechsel (Steuer): 3 Schritte, 40 Gold
+   Ausgaben -456 in 18 Schritten, Groessen [(-15, 6), (-10, 4), (-35, 2), (-60, 2), (-6, 1), (-45, 1), (-30, 1), (-55, 1)]
+   Steuer-Aenderungen in der Mitschrift: 0 (Stufe blieb beim Startwert); Stufe 0-2 bringen laut Balance ['1.50', '0.50', '0.00'] Gold je Kopf
+   Gold-Stand: Anteil der Zeilen mit 0 Gold 1 %, hoechstens 74
+
+2. BELIEBTHEIT DES LENKERS - Wochenspruenge in Hundertsteln (L34: Steuer + Rationen + Vielfalt): [(25, 5), (50, 1)]
+   Steuer-Beliebtheit laut Balance je Stufe 0-11: [225, 125, 25, -25, -75, -125, -200, -275, -375, -500, -750, -1000]; Gold je Kopf und Monat: ['1.50', '0.50', '0.00', '0.25', '0.50', '0.70', '1.00', '1.30', '1.65', '2.00', '2.75', '4.00']
+   GERECHNET brutto (dieselben Leute, ohne Beliebtheitsfolgen): Stufe 4 356, Stufe 6 713 Gold ueber die Partie
+
+3. ERZEUGUNG DES LENKERS (ertrag_live zug, ganze Partie): {'eisen': 0, 'stein': 20, 'apfel': 214, 'fleisch': 0, 'holz': 632}; verkauft: {'holz': 440, 'fleisch': 5, 'apfel': 155}
+   Holz je besetzter Holzfaellerhuette und 1.000 Ticks: 4.7 (Wissensregister L3: 5,3 bei 55-75 Feldern Weg)
+   LAGER beider Spieler (Lagerplatz + Kornspeicher, Summe Vorrat je Ware):
+     Tick  3988 | Sp1: apfel 7 | Sp2: brot 45, holz 4
+     Tick  7994 | Sp1: apfel 15, holz 37, stein 2 | Sp2: brot 37, stein 1, weizen 2
+
+4. NEU ANGEWORBENE KAMPFEINHEITEN (Slot + Typ neu, Startbestand nicht gezaehlt) x Anwerbegold:
+   Spieler 1: 8 Einheiten, 180 Gold: 6 Sklave (10 Balance), 2 arab.Bogen (60 Balance)
+      Gold je 4.000 Ticks: 0-4000: 10, 4000-8000: 130, 8000-12000: 40
+   Spieler 2: 7 Einheiten, 430 Gold: 3 Feuerwerfer (125 Balance), 3 Schleuder (15 Balance), 1 Sklave (10 Balance)
+      Gold je 4.000 Ticks: 0-4000: 375, 8000-12000: 55
+5. NEUE GEBAEUDE je Spieler (nach der ersten Lagezeile):
+   Spieler 1: 20 Fallgrube, 11 Apfelplantage, 11 Ochsenkarren, 9 Huette, 8 Lagerplatz, 3 Steinbruch, 3 21, 2 Jaegerhuette, 1 Hopfenfarm, 1 Eisenmine
+   Spieler 2: 12 Lagerplatz, 9 Holzfaellerhuette, 6 Ochsenkarren, 3 Huette, 2 Getreidefarm, 2 Steinbruch, 2 21, 1 Milchviehhof, 1 Kapelle, 1 Hopfenfarm, 1 Soeldnerposten, 1 57, 1 58, 1 56

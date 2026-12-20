@@ -1,0 +1,26 @@
+{
+ "out": "~/Documents/DD-Berichte/SAI/SAI_2026-11-30_bauern-wege.html",
+ "kennung": "SAI", "bereich": "SamurAI", "datum": "30.11.2026 21:01",
+ "titel": "Bauern-Wege an beiden Standorten: das Spiel wiederholt sich genau – die Lücke liegt beim Pflücken und Warten an den Bäumen",
+ "aufgabe": "Daniel 20:55: „ja hauptsache du hast 100% oder so nah wie möglich an 100% vorhersage in dem szenario und in jedem“.",
+ "speicher": "sai-bauern-wege-2026-11-30",
+ "ergebnis": "Zwei Messläufe mit jedem Schritt jedes Apfelbauern (Kern 188). Das Spiel wiederholt sich Takt für Takt – 100 % Vorhersage ist also grundsätzlich möglich. Laufen ist an beiden Standorten gleich; der Unterschied: im dichten 40-Farmen-Aufbau stehen Bauern doppelt und dreifach so lange an einem Baum und warten oft lange auf reife Äpfel, im 10-Farmen-Aufbau nie.",
+ "projekt": "Selfaware-AI #367", "sitzung": "SAI", "personen": "dfl",
+ "auftragsdatei": "data/research/stufe1_messung_20261129/takt_bauer/lauf40o/, lauf10p/ (erwartung_vor_dem_lauf.md, kern_bauen.txt, schritte_auswertung.txt); schraeg_probe/hoehen.json, schritte_auswerten.py; Kern 188 (traeger.rs)",
+ "schlagwort": "nahrung",
+ "frage": {"text": "Soll ich den Bauern-Teil des Modells Schritt für Schritt nach dem Spielcode des Apfelbauern (research/native/dekomp_apfel.c) neu bauen und Bauer für Bauer gegen die Schritt-Mitschriften von 40o und 10p prüfen – Ziel: dieselben Liefertakte wie im Spiel?", "rat": "Ja – das Spiel ist wiederholbar, also ist ein genaues Modell möglich; mit angepassten Mittelwerten bleibt es dagegen bei 3 bis 4 % Fehler."},
+ "punkte": [
+  {"titel": "Das Spiel wiederholt sich genau", "hint": "Ergebnis-Zeilen lauf40o.log (21:00:15), lauf10p.log (21:00:57); lauf40m/40n Bautakte und Liefertakte verglichen (20:50).",
+   "html": "<ul><li>Lauf 40o: 1318 – wie 40m und 40n.</li><li>Lauf 10p (Plan von lauf_r2, Kornspeicher bei 190,336): <b>402 – genau wie lauf_r2 am 29.11.</b></li><li>Nur lauf40l (1332) wich ab; die Ursache ist offen.</li></ul>",
+   "rat": "Ein Modell, das die Spielregeln genau nachbaut, kann jeden Lauf genau treffen."},
+  {"titel": "Laufen: an beiden Standorten gleich", "hint": "schritte_auswerten.py je Lauf (21:01). Takte je Feld Luftlinie auf den Wegen mit Äpfeln.",
+   "html": "<table><tr><th></th><th>(193,320), 40 Farmen</th><th>(190,336), 10 Farmen</th></tr><tr><td>Takte je Feld Luftlinie</td><td>16,65</td><td>16,66</td></tr><tr><td>Schritte mehr als Luftlinie</td><td>22,7 %</td><td>24,5 %</td></tr><tr><td>häufigste Schrittdauer</td><td>16</td><td>16</td></tr></table><ul><li>Die Karte ist an beiden Stellen flach (Höhe 8, hoehen.json) – kein Hang.</li><li>Ein Bauer bewegt sich in Achtelfeldern; ein schräger Weg zerfällt in kleine gerade Stücke. Darum 16,65 statt 16 Takte je Feld Luftlinie – an beiden Standorten gleich.</li></ul>",
+   "rat": "Der Standort-Unterschied liegt nicht im Laufen."},
+  {"titel": "Pflücken und Warten: hier liegt der Unterschied", "hint": "Standzeiten über 40 Takte auf einem Feld (ohne Äpfel), gezählt aus den Schritt-Zeilen (21:01).",
+   "html": "<table><tr><th>Standzeit</th><th>(193,320), 40 Farmen</th><th>(190,336), 10 Farmen</th></tr><tr><td>86–92 Takte (ein Baum pflücken)</td><td>1380-mal</td><td>485-mal</td></tr><tr><td>158–164 Takte (zweimal am selben Fleck)</td><td>139-mal</td><td>0</td></tr><tr><td>230–234 Takte (dreimal)</td><td>19-mal</td><td>0</td></tr><tr><td>über 400 Takte (warten auf reife Äpfel)</td><td>73-mal</td><td>2-mal</td></tr></table><ul><li>Ein Baum dauert im Spiel 86 bis 92 Takte Stehen – das Modell nimmt 110 (angepasst, nicht gemessen).</li><li>Im dichten Aufbau pflückt ein Bauer offenbar denselben Fleck mehrmals und wartet oft lange – im Modell gibt es das so nicht. Warum genau, steht im Spielcode des Apfelbauern, den ich noch nicht Zeile für Zeile nachgebaut habe.</li></ul>",
+   "rat": "Den Bauern genau nach dem Spielcode nachbauen."},
+  {"titel": "Offen", "hint": "",
+   "html": "<ul><li>Kern 188 schreibt rund 30.000 Schritt-Zeilen je Lauf mit 40 Bauern (lauf40o: 30.506) – für Messläufe gut, für normale Läufe zu viel; ein Schalter dafür fehlt noch.</li><li>Nichts im SamurAI-Repo committet. Das Spiel läuft noch.</li></ul>",
+   "rat": ""}
+ ]
+}

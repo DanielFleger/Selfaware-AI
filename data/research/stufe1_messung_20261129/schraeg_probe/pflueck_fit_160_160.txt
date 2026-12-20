@@ -1,0 +1,3 @@
+laufzeit zehntel Some((160, 160)) laeufe 15
+gemeinsamer pick 122 fehlersumme 246 mittlerer fehler 3.4 %
+vorher (walk 16, pick 110): fehlersumme 402

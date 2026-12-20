@@ -1,0 +1,290 @@
+{
+ "lager_max": 45,
+ "lager": [
+  190,
+  154
+ ],
+ "lager_mitte": [
+  193,
+  157
+ ],
+ "holz_je_1000_ticks": 61.4,
+ "holz_in_20000_ticks": 1146,
+ "holzfaeller": [
+  [
+   191,
+   171
+  ],
+  [
+   186,
+   169
+  ],
+  [
+   208,
+   158
+  ],
+  [
+   201,
+   170
+  ],
+  [
+   198,
+   161
+  ],
+  [
+   205,
+   148
+  ],
+  [
+   140,
+   145
+  ],
+  [
+   118,
+   166
+  ],
+  [
+   112,
+   179
+  ],
+  [
+   125,
+   146
+  ],
+  [
+   235,
+   61
+  ],
+  [
+   135,
+   143
+  ],
+  [
+   192,
+   34
+  ],
+  [
+   197,
+   31
+  ]
+ ],
+ "holz_lebensdauer": [
+  {
+   "stelle": [
+    191,
+    171
+   ],
+   "eingang": [
+    192,
+    174
+   ],
+   "holz_je_1000_ticks": 6.2,
+   "geliefert_in_20000_ticks": 124,
+   "baeume_leer_nach_ticks": null
+  },
+  {
+   "stelle": [
+    186,
+    169
+   ],
+   "eingang": [
+    187,
+    172
+   ],
+   "holz_je_1000_ticks": 6.2,
+   "geliefert_in_20000_ticks": 124,
+   "baeume_leer_nach_ticks": null
+  },
+  {
+   "stelle": [
+    208,
+    158
+   ],
+   "eingang": [
+    209,
+    161
+   ],
+   "holz_je_1000_ticks": 6.1,
+   "geliefert_in_20000_ticks": 122,
+   "baeume_leer_nach_ticks": null
+  },
+  {
+   "stelle": [
+    201,
+    170
+   ],
+   "eingang": [
+    202,
+    173
+   ],
+   "holz_je_1000_ticks": 6.1,
+   "geliefert_in_20000_ticks": 121,
+   "baeume_leer_nach_ticks": null
+  },
+  {
+   "stelle": [
+    198,
+    161
+   ],
+   "eingang": [
+    199,
+    164
+   ],
+   "holz_je_1000_ticks": 7.1,
+   "geliefert_in_20000_ticks": 120,
+   "baeume_leer_nach_ticks": 17019
+  },
+  {
+   "stelle": [
+    205,
+    148
+   ],
+   "eingang": [
+    206,
+    151
+   ],
+   "holz_je_1000_ticks": 6.4,
+   "geliefert_in_20000_ticks": 105,
+   "baeume_leer_nach_ticks": 16341
+  },
+  {
+   "stelle": [
+    140,
+    145
+   ],
+   "eingang": [
+    141,
+    148
+   ],
+   "holz_je_1000_ticks": 3.8,
+   "geliefert_in_20000_ticks": 75,
+   "baeume_leer_nach_ticks": null
+  },
+  {
+   "stelle": [
+    118,
+    166
+   ],
+   "eingang": [
+    119,
+    169
+   ],
+   "holz_je_1000_ticks": 3.1,
+   "geliefert_in_20000_ticks": 61,
+   "baeume_leer_nach_ticks": null
+  },
+  {
+   "stelle": [
+    112,
+    179
+   ],
+   "eingang": [
+    113,
+    182
+   ],
+   "holz_je_1000_ticks": 2.8,
+   "geliefert_in_20000_ticks": 56,
+   "baeume_leer_nach_ticks": null
+  },
+  {
+   "stelle": [
+    125,
+    146
+   ],
+   "eingang": [
+    126,
+    149
+   ],
+   "holz_je_1000_ticks": 3.3,
+   "geliefert_in_20000_ticks": 54,
+   "baeume_leer_nach_ticks": 16526
+  },
+  {
+   "stelle": [
+    235,
+    61
+   ],
+   "eingang": [
+    236,
+    64
+   ],
+   "holz_je_1000_ticks": 2.5,
+   "geliefert_in_20000_ticks": 49,
+   "baeume_leer_nach_ticks": null
+  },
+  {
+   "stelle": [
+    135,
+    143
+   ],
+   "eingang": [
+    136,
+    146
+   ],
+   "holz_je_1000_ticks": 3.5,
+   "geliefert_in_20000_ticks": 44,
+   "baeume_leer_nach_ticks": 12659
+  },
+  {
+   "stelle": [
+    192,
+    34
+   ],
+   "eingang": [
+    193,
+    37
+   ],
+   "holz_je_1000_ticks": 2.2,
+   "geliefert_in_20000_ticks": 43,
+   "baeume_leer_nach_ticks": null
+  },
+  {
+   "stelle": [
+    197,
+    31
+   ],
+   "eingang": [
+    198,
+    34
+   ],
+   "holz_je_1000_ticks": 2.1,
+   "geliefert_in_20000_ticks": 42,
+   "baeume_leer_nach_ticks": null
+  }
+ ],
+ "kornspeicher": null,
+ "aepfel": [],
+ "aepfel_status": "Nahrung aus nahrungswahl.py",
+ "aepfel_weg_summe": 0,
+ "huetten": [
+  [
+   172,
+   112
+  ],
+  [
+   168,
+   112
+  ]
+ ],
+ "stein": {
+  "steinbruch": [
+   147,
+   157
+  ],
+  "ochsen": [
+   154,
+   156
+  ]
+ },
+ "arbeiter": 18,
+ "holz_kosten": 115,
+ "holz_rest": 35,
+ "gold_kosten": 0,
+ "start": "Lobby_sp2_bf_171_105",
+ "spielstand": "live",
+ "bergfried_eingang": [
+  174,
+  112
+ ],
+ "karte": "Lobby"
+}

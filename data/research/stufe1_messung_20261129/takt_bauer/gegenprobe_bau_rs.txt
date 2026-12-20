@@ -1,0 +1,9 @@
+huhn-ausnahme aus        expected red: jede_einheit_sperrt_den_menschen_ausser_huhn   red: ['bau::tests::jede_einheit_sperrt_den_menschen_ausser_huhn'] -> OK
+ki-regel aus             expected red: ki_sperren_nur_lord_und_fremde_waehlbare       red: ['bau::tests::ki_sperren_nur_lord_und_fremde_waehlbare'] -> OK
+fels-eigenschaft aus     expected red: eigenschaften_erlauben_fels_graben_sumpf       red: ['bau::tests::eigenschaften_erlauben_fels_graben_sumpf'] -> OK
+baum ohne organismus     expected red: gelaende_zweige                                red: ['bau::tests::gelaende_zweige'] -> OK
+ki-erkennung aus         expected red: ki_erkennung_wie_isaiplayer                    red: ['bau::tests::ki_erkennung_wie_isaiplayer'] -> OK
+tor-ausnahme aus         expected red: tor_und_turm_auf_eigener_mauer                 red: ['bau::tests::tor_und_turm_auf_eigener_mauer'] -> OK
+pechgraben aus           expected red: pechgraben_nur_fuer_den_graben                 red: ['bau::tests::pechgraben_nur_fuer_den_graben'] -> OK
+vorschau-filter aus      expected red: zeile_nur_fuer_echte_bauversuche               red: ['bau::tests::zeile_nur_fuer_echte_bauversuche'] -> OK
+restored: ['test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 245 filtered out; finished in 0.00s']

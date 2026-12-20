@@ -1,0 +1,36 @@
+GOLD-BILANZ Partie 20261112_204522, Lenker Spieler 1, Instanz 2, 394 Lagezeilen bis Tick 40076
+Balance liga_ai.json - passt zu den Baukosten aus dem Spiel
+
+1. GOLD DES LENKERS (Start 0)
+   Einnahmen 8776 in 113 Schritten, Groessen [(15, 17), (5, 6), (30, 5), (35, 5), (45, 4), (85, 4)]
+   davon ueber einen Monatswechsel (Steuer): 30 Schritte, 2833 Gold
+   Ausgaben -2822 in 49 Schritten, Groessen [(-10, 8), (-120, 7), (-15, 6), (-60, 5), (-45, 3), (-70, 3), (-30, 2), (-75, 2)]
+   Steuer-Aenderungen in der Mitschrift: 11 [('2', '3'), ('3', '4'), ('4', '3'), ('3', '2'), ('2', '3'), ('3', '4'), ('4', '3'), ('3', '4')]; Stufe 0-2 bringen laut Balance ['1.50', '0.50', '0.00'] Gold je Kopf
+   Gold-Stand: Anteil der Zeilen mit 0 Gold 0 %, hoechstens 5954
+
+2. BELIEBTHEIT DES LENKERS - Wochenspruenge in Hundertsteln (L34: Steuer + Rationen + Vielfalt): [(50, 25), (-25, 19), (-75, 18), (-50, 16), (25, 12), (-100, 1), (-125, 1), (-150, 1)]
+   Steuer-Beliebtheit laut Balance je Stufe 0-11: [225, 125, 25, -25, -75, -125, -200, -275, -375, -500, -750, -1000]; Gold je Kopf und Monat: ['1.50', '0.50', '0.00', '0.25', '0.50', '0.70', '1.00', '1.30', '1.65', '2.00', '2.75', '4.00']
+   GERECHNET brutto (dieselben Leute, ohne Beliebtheitsfolgen): Stufe 4 2646, Stufe 6 5293 Gold ueber die Partie
+
+3. ERZEUGUNG DES LENKERS (ertrag_live zug, ganze Partie): {'eisen': 48, 'stein': 450, 'apfel': 1451, 'fleisch': 1920, 'holz': 2261}; verkauft: {'holz': 1560, 'fleisch': 1460, 'apfel': 1305, 'stein': 345, 'eisen': 45, 'hopfen': 10}
+   Holz je besetzter Holzfaellerhuette und 1.000 Ticks: 4.2 (Wissensregister L3: 5,3 bei 55-75 Feldern Weg)
+   LAGER beider Spieler (Lagerplatz + Kornspeicher, Summe Vorrat je Ware):
+     Tick  4006 | Sp1: apfel 8, holz 5 | Sp2: brot 45, holz 4
+     Tick  7990 | Sp1: apfel 8, holz 21, stein 3 | Sp2: brot 37, holz 29
+     Tick 11971 | Sp1: apfel 16, holz 24 | Sp2: brot 30, holz 11, weizen 12
+     Tick 16036 | Sp1: apfel 15, eisen 2, holz 26, hopfen 3, stein 2 | Sp2: kaese 11, stein 10, weizen 28
+     Tick 20009 | Sp1: eisen 5, fleisch 29, holz 10, stein 46 | Sp2: 16 8, holz 3, hopfen 6, weizen 36
+     Tick 24056 | Sp1: 14 1, eisen 4, fleisch 59, holz 37, hopfen 1, stein 24 | Sp2: 16 8, holz 11, hopfen 4, weizen 41
+     Tick 27956 | Sp1: 14 3, eisen 2, fleisch 42, holz 82, stein 59 | Sp2: 14 2, 16 10, brot 3, eisen 6, holz 39, hopfen 3, weizen 41
+     Tick 32034 | Sp1: 14 3, eisen 2, fleisch 104, holz 60, hopfen 1, stein 52 | Sp2: 14 6, 16 22, brot 4, eisen 6, hopfen 1, weizen 39
+     Tick 35981 | Sp1: 14 3, fleisch 33, holz 68, hopfen 3, stein 74 | Sp2: 14 8, 16 21, brot 10, eisen 6, holz 57, hopfen 2, weizen 32
+     Tick 39977 | Sp1: 14 4, eisen 3, fleisch 98, holz 52, hopfen 4, stein 75 | Sp2: 14 3, 16 5, brot 11, eisen 5, holz 19, hopfen 4, stein 2, weizen 24
+
+4. NEU ANGEWORBENE KAMPFEINHEITEN (Slot + Typ neu, Startbestand nicht gezaehlt) x Anwerbegold:
+   Spieler 1: 26 Einheiten, 1245 Gold: 12 Sklave (10 Balance), 6 arab.Schwert (100 Balance), 4 arab.Bogen (60 Balance), 3 Assassine (70 Balance), 1 Pferdebogen (75 Balance)
+      Gold je 4.000 Ticks: 0-4000: 10, 4000-8000: 20, 8000-12000: 285, 12000-16000: 140, 20000-24000: 100, 24000-28000: 110, 28000-32000: 230, 32000-36000: 350
+   Spieler 2: 39 Einheiten, 890 Gold: 31 Schleuder (15 Balance), 5 Sklave (10 Balance), 3 Feuerwerfer (125 Balance)
+      Gold je 4.000 Ticks: 0-4000: 375, 8000-12000: 135, 12000-16000: 120, 16000-20000: 15, 20000-24000: 120, 24000-28000: 90, 28000-32000: 10, 32000-36000: 10, 36000-40000: 15
+5. NEUE GEBAEUDE je Spieler (nach der ersten Lagezeile):
+   Spieler 1: 75 Jaegerhuette, 33 Apfelplantage, 24 Huette, 22 Fallgrube, 15 Ochsenkarren, 12 Lagerplatz, 5 Eisenmine, 3 Steinbruch, 3 21, 3 Hopfenfarm, 2 Brauerei, 1 Wirtshaus
+   Spieler 2: 35 Holzfaellerhuette, 12 Lagerplatz, 10 Huette, 10 Ochsenkarren, 9 Baeckerei, 7 Brunnen, 6 Marktplatz, 5 Getreidefarm, 2 Steinbruch, 2 21, 2 Milchviehhof, 2 Kleines Torhaus (Durchfahrt O-W), 2 Brauerei, 1 Hopfenfarm, 1 Soeldnerposten, 1 57, 1 58, 1 56, 1 Waffenlager, 1 Lanzenmacher, 1 Eckiger Turm, 1 Muehle, 1 Kapelle, 1 Zugbruecke, 1 Gerberei, 1 Wachturm

@@ -1,0 +1,184 @@
+{
+ "regler": [
+  {
+   "id": "gebaeude_schaden",
+   "messgroesse": "gebaeude_schaden",
+   "arten": "alle",
+   "gewicht": 3.7,
+   "name": "Gebaeudeschaden",
+   "wort": "auf ein ziel gehen es angreifen",
+   "archiviert": false,
+   "gesetzt_von": "von Hand gesetzt"
+  },
+  {
+   "id": "gebaeude_zerstoert",
+   "messgroesse": "gebaeude_zerstoert",
+   "arten": "alle",
+   "gewicht": 7.9,
+   "name": "Gebaeude zerstoert",
+   "wort": "und zerstoeren",
+   "archiviert": false,
+   "gesetzt_von": "von Hand gesetzt"
+  },
+  {
+   "id": "einheit_schaden",
+   "messgroesse": "einheit_schaden",
+   "arten": "alle",
+   "gewicht": 2.1,
+   "name": "Schaden an Einheiten",
+   "wort": "einheiten killen",
+   "archiviert": false,
+   "gesetzt_von": "von Hand gesetzt"
+  },
+  {
+   "id": "einheit_kill",
+   "messgroesse": "einheit_kill",
+   "arten": "alle",
+   "gewicht": 6.1,
+   "name": "Soldat getoetet",
+   "wort": "einheiten killen",
+   "archiviert": false,
+   "gesetzt_von": "von Hand gesetzt"
+  },
+  {
+   "id": "bevoelkerung_kill",
+   "messgroesse": "bevoelkerung_kill",
+   "arten": "alle",
+   "gewicht": 1.9,
+   "name": "Arbeiter oder Bauer getoetet",
+   "wort": "bevoelkerung killen",
+   "archiviert": false,
+   "gesetzt_von": "von Hand gesetzt"
+  },
+  {
+   "id": "lord_schaden",
+   "messgroesse": "lord_schaden",
+   "arten": "alle",
+   "gewicht": 10.0,
+   "name": "Schaden am Lord",
+   "wort": "je frueher der kill kommt desto besser",
+   "archiviert": false,
+   "gesetzt_von": "Sitzung SAI"
+  },
+  {
+   "id": "lord_kill",
+   "messgroesse": "lord_kill",
+   "arten": "alle",
+   "gewicht": 2.0,
+   "name": "Lord getoetet",
+   "wort": "je frueher der kill kommt desto besser",
+   "archiviert": false,
+   "gesetzt_von": "Sitzung SAI"
+  },
+  {
+   "id": "gemeinsam",
+   "messgroesse": "gemeinsam",
+   "arten": "alle",
+   "gewicht": 10.0,
+   "name": "Gemeinsam gewirkt",
+   "wort": "kombinationen ... effektiv angreifen",
+   "archiviert": false,
+   "gesetzt_von": "Sitzung SAI"
+  },
+  {
+   "id": "vorstoss",
+   "messgroesse": "vorstoss",
+   "arten": "alle",
+   "gewicht": 10.0,
+   "name": "Leben eingesetzt fuer andere",
+   "wort": "vorstoesst ... leben opfert um dafuer anderen bessere siegeschancen",
+   "archiviert": false,
+   "gesetzt_von": "von Hand gesetzt"
+  },
+  {
+   "id": "mit_grund",
+   "messgroesse": "mit_grund",
+   "arten": "alle",
+   "gewicht": 0.0,
+   "name": "Absicht mit Grund",
+   "wort": "bonuspunkte fuer gutes reasoning",
+   "archiviert": false,
+   "gesetzt_von": "von Hand gesetzt"
+  },
+  {
+   "id": "steht_ohne_wirkung",
+   "messgroesse": "steht_ohne_wirkung",
+   "arten": "alle",
+   "gewicht": -10.0,
+   "name": "Steht ohne Wirkung",
+   "wort": "abzug beim stehenbleiben",
+   "archiviert": false,
+   "gesetzt_von": "Sitzung SAI"
+  },
+  {
+   "id": "wartet_mit_grund",
+   "messgroesse": "wartet_mit_grund",
+   "arten": "alle",
+   "gewicht": 0.0,
+   "name": "Wartet mit Plan",
+   "wort": "abzug beim stehenbleiben",
+   "archiviert": false,
+   "gesetzt_von": "von Hand gesetzt"
+  },
+  {
+   "id": "leben_beim_stehen",
+   "messgroesse": "leben_beim_stehen",
+   "arten": "alle",
+   "gewicht": -10.0,
+   "name": "Leben verloren beim Stehen",
+   "wort": "abzug beim stehenbleiben",
+   "archiviert": false,
+   "gesetzt_von": "Sitzung SAI"
+  },
+  {
+   "id": "weg_vom_ziel",
+   "messgroesse": "weg_vom_ziel",
+   "arten": "alle",
+   "gewicht": -2.0,
+   "name": "Weg vom eigenen Ziel",
+   "wort": "beim unnoetig laufwege machen",
+   "archiviert": false,
+   "gesetzt_von": "Sitzung SAI"
+  },
+  {
+   "id": "kehrtwende",
+   "messgroesse": "kehrtwende",
+   "arten": "alle",
+   "gewicht": -1.0,
+   "name": "Kehrtwende",
+   "wort": "lief ewig in eine richtung nur um dann zurueckzugehen",
+   "archiviert": false,
+   "gesetzt_von": "Sitzung SAI"
+  },
+  {
+   "id": "chance_verpasst",
+   "messgroesse": "chance_verpasst",
+   "arten": "alle",
+   "gewicht": -0.7,
+   "name": "Chance verpasst",
+   "wort": "beim nicht wahrnehmen von chancen",
+   "archiviert": false,
+   "gesetzt_von": "von Hand gesetzt"
+  },
+  {
+   "id": "ohne_absicht",
+   "messgroesse": "ohne_absicht",
+   "arten": "alle",
+   "gewicht": -10.0,
+   "name": "Ohne Absicht",
+   "wort": "malus fuer ... kein nachdenken",
+   "archiviert": false,
+   "gesetzt_von": "von Hand gesetzt"
+  },
+  {
+   "id": "sieg",
+   "messgroesse": "sieg",
+   "arten": "alle",
+   "gewicht": 10.0,
+   "name": "Sieg",
+   "wort": "die punkte gesamt sollte positiv sein bei einem sieg",
+   "archiviert": false,
+   "gesetzt_von": "Sitzung SAI"
+  }
+ ]
+}

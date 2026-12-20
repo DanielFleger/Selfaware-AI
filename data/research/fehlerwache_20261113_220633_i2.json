@@ -1,0 +1,134 @@
+{
+ "fehler": [
+  {
+   "art": "F5 Kette",
+   "takt": 2743,
+   "einheit": 332,
+   "text": "E_SPEAR 24: dig (188,234) via module: NO PROGRESS - seen at tick 1303, no step closer for 903 ticks (5 fields left, position (193,234))\r"
+  },
+  {
+   "art": "F5 Kette",
+   "takt": 2743,
+   "einheit": 311,
+   "text": "E_ARCHER 22: walk (186,154) via module: WALK BEHIND THE GAME'S SPEED - path index 14 of 37, 13.0 fields walked since on time where the speed value 1 (flat 1) gives 18.5: blocked or crowded; within 1 field: own 1; state 101\r"
+  }
+ ],
+ "takt": 2755,
+ "konsole": "aufstellung_20261113_220614_raid_wirkung_pp_i2_konsole.txt",
+ "gruppe": [
+  [
+   308,
+   22
+  ],
+  [
+   309,
+   22
+  ],
+  [
+   310,
+   22
+  ],
+  [
+   311,
+   22
+  ],
+  [
+   312,
+   22
+  ],
+  [
+   330,
+   24
+  ],
+  [
+   331,
+   24
+  ],
+  [
+   332,
+   24
+  ],
+  [
+   333,
+   24
+  ],
+  [
+   334,
+   24
+  ],
+  [
+   335,
+   24
+  ],
+  [
+   336,
+   24
+  ],
+  [
+   353,
+   71
+  ]
+ ],
+ "hoechst": 13,
+ "zustaende": {
+  "308": {
+   "laeuft": 57,
+   "kaempft": 8
+  },
+  "309": {
+   "laeuft": 47,
+   "steht_ohne_ziel": 10,
+   "kaempft": 8
+  },
+  "310": {
+   "laeuft": 58,
+   "steht_ohne_ziel": 3,
+   "kaempft": 4
+  },
+  "311": {
+   "laeuft": 53,
+   "steht_ohne_ziel": 10,
+   "kaempft": 2
+  },
+  "312": {
+   "laeuft": 56,
+   "steht_ohne_ziel": 2,
+   "kaempft": 7
+  },
+  "330": {
+   "laeuft": 29,
+   "steht_ohne_ziel": 5,
+   "kaempft": 26
+  },
+  "331": {
+   "laeuft": 31,
+   "steht_ohne_ziel": 4,
+   "kaempft": 25
+  },
+  "332": {
+   "laeuft": 33,
+   "steht_ohne_ziel": 6,
+   "kaempft": 21
+  },
+  "333": {
+   "laeuft": 25,
+   "steht_ohne_ziel": 35
+  },
+  "334": {
+   "laeuft": 24,
+   "steht_ohne_ziel": 36
+  },
+  "335": {
+   "laeuft": 26,
+   "steht_ohne_ziel": 34
+  },
+  "336": {
+   "laeuft": 30,
+   "steht_ohne_ziel": 7,
+   "kaempft": 23
+  },
+  "353": {
+   "laeuft": 3
+  }
+ }
+}

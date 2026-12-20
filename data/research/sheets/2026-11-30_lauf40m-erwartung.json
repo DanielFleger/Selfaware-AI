@@ -1,0 +1,29 @@
+{
+ "out": "~/Documents/DD-Berichte/SAI/SAI_2026-11-30_lauf40m-erwartung-v2.html",
+ "kennung": "SAI", "bereich": "SamurAI", "datum": "30.11.2026 20:35",
+ "titel": "Nächster Lauf 40m: derselbe Plan noch einmal, mit Mitschrift jeder Apfel-Lieferung",
+ "aufgabe": "Daniel 20:22: „gut, dann nächsten lauf mit erwartung zeigen“.",
+ "speicher": "sai-lauf40m-erwartung-2026-11-30",
+ "ergebnis": "Lauf 40l (1332) lag 66 Äpfel unter dem Modell (1398). 51 davon verliert das Modell beim Pflücken und Laufen der Bauern, nicht beim Geld. Vorschlag: derselbe Plan noch einmal, der Kern schreibt jede Apfel-Lieferung mit – dann sieht das Modell, wann die Bauern zurückfallen, und kann es lernen.",
+ "projekt": "Selfaware-AI #367", "sitzung": "SAI", "personen": "dfl",
+ "auftragsdatei": "data/research/stufe1_messung_20261129/takt_bauer/lauf40l/vergleich_modell_spiel.txt, lauf40w/vergleich_modell_spiel.txt; Programm crates/samurai-kern/src/bin/vergleich.rs",
+ "schlagwort": "nahrung",
+ "frage": {"text": "Darf ich den Kern um die Lieferungs-Mitschrift erweitern (Kern 185), das Spiel (Team-Liga, Karte SAI Gruen 10 Farmen) starten – es läuft gerade nicht – und Lauf 40m mit dem Plan von 40l fahren?", "rat": "Ja – ohne die Lieferungen pro Zeitabschnitt kann das Modell den größten Teil der Lücke nicht lernen; ein neuer Plan würde wieder auf ein zu gutes Modell hin gesucht."},
+ "punkte": [
+  {"titel": "Wo die 66 Äpfel von Lauf 40l fehlen", "hint": "Befehl: target/release/vergleich.exe weg40_lern/best.txt lauf40w/kern_bauen.txt lauf40l/kern_bauen.txt 1332 (20:30).",
+   "html": "<table><tr><th>Rechnung</th><th>Äpfel</th></tr><tr><td>Modell, wie vor dem Lauf</td><td>1398</td></tr><tr><td>Modell mit den echten Bautakten aus dem Spiel</td><td>1383</td></tr><tr><td>Modell mit echten Bautakten und echtem Arbeitsbeginn der Bauern</td><td>1383</td></tr><tr><td>Spiel</td><td><b>1332</b></td></tr></table><ul><li>Die Bauern fingen im Spiel genau zu den Takten an, die das Modell rechnet (529, 729, 929 … alle 200 Takte, 40 von 40 gleich).</li><li>Die ersten 16 Einträge der Bauliste (Kornspeicher, Markt, 2 Hütten, 12 Farmen) standen bis auf 1 Takt wie im Modell (eine Hütte 16 Takte später); zwei Farmen danach kamen sogar rund 200 Takte früher; von den letzten 28 Einträgen kamen 27 später, 24 davon 100 bis 420 Takte (gezählt mit awk aus vergleich_modell_spiel.txt) – das Gold aus Äpfeln kam später als im Modell.</li><li><b>Damit:</b> 15 Äpfel Lücke kommen aus der Wirtschaft, 51 aus dem Bauern-Teil des Modells (Pflücken, Laufen, Bäume).</li></ul>",
+   "rat": "Der Bauern-Teil ist die Stelle, an der das Modell lernen muss."},
+  {"titel": "Warum ich nicht einfach die Pflückzeit anpasse", "hint": "Dasselbe Programm mit lauf40w (Ergebnis 1249).",
+   "html": "<ul><li>Lauf 40l passt zu einer Pflückzeit von 118 Takten, Lauf 40w zu 133 Takten (heute 110). Zwei Läufe, zwei verschiedene Werte – die Pflückzeit allein ist also nicht die Ursache, die Lücke hängt am Aufbau der Farmen.</li><li>Im Lauf steht heute nur, wann gebaut wurde, nicht wann Äpfel ankamen. Der Warenzähler des Kerns zählt die Lieferungen (1327 von Arbeitern), schreibt aber nur die Summe.</li></ul>",
+   "rat": "Erst messen, wann die Bauern zurückfallen, dann lernen lassen."},
+  {"titel": "Vorschlag Lauf 40m", "hint": "Nichts davon ist gebaut oder gestartet.",
+   "html": "<ul><li><b>Kern 185:</b> wie 184, dazu eine Zeile je Apfel-Lieferung (Takt, Menge) in kern_bauen.txt.</li><li><b>Spiel:</b> läuft gerade nicht; Start der Team-Liga-Instanz über shc.start, Karte SAI Gruen 10 Farmen, Startgüter 40 Holz, 150 Gold, 20 Äpfel – wie bei 40l.</li><li><b>Plan:</b> derselbe wie 40l (farmzahl/weg40_lern/best.txt.takt.json), 40 Farmen, 4 Hütten.</li></ul>",
+   "rat": "Nach deinem Ja: Kern 185 bauen und testen, Spiel starten, Lauf fahren."},
+  {"titel": "Erwartung für Lauf 40m", "hint": "Vorher festgelegt; wird vor dem Start als erwartung_vor_dem_lauf.md in den Laufordner geschrieben.",
+   "html": "<table><tr><th>Erwartet</th><th>Woher</th></tr><tr><td><b>1332 Äpfel</b>, genau</td><td>Zwei frisch gestartete Läufe mit gleichem Plan gaben beide 1278 (40b, 40c)</td></tr><tr><td>alle 46 Bautakte wie in 40l</td><td>dasselbe</td></tr><tr><td>Lieferungen: bis etwa Takt 2000 wie im Modell, danach fällt das Spiel zurück, insgesamt 51 Äpfel weniger als das Modell mit echten Bautakten (1383)</td><td>Vergleich oben; wo genau, zeigt erst die Mitschrift</td></tr><tr><td>0 Ablehnungen, Beliebtheit 24 von 24 Monaten voll</td><td>wie 40l</td></tr></table><ul><li>Weicht das Ergebnis von 1332 ab, ist das Spiel nicht ganz gleich von Lauf zu Lauf – dann bekommt jede spätere Erwartung eine Spanne.</li></ul>",
+   "rat": "Gemessen wird, ob 1332 wiederkommt und ab welchem Takt die Lieferungen hinter dem Modell liegen."},
+  {"titel": "Offen", "hint": "",
+   "html": "<ul><li>Nichts im SamurAI-Repo committet (neu: Programm vergleich.rs).</li></ul>",
+   "rat": "Commit nur auf dein Wort."}
+ ]
+}

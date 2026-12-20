@@ -1,0 +1,281 @@
+{
+ "laden": [
+  "[villagestudio]: KERN laden: geladen samurai_kern_29.dll, Version 29 (vorher: samurai_kern_28.dll Version 28)"
+ ],
+ "takt": 4878,
+ "einheiten": 15,
+ "gleich": 15,
+ "vergleich": [
+  {
+   "nr": 3,
+   "typ": 55,
+   "kern": {
+    "feld": [
+     151,
+     276
+    ],
+    "gebiet": 1
+   },
+   "modul": {
+    "feld": [
+     151,
+     276
+    ],
+    "gebiet": 1
+   }
+  },
+  {
+   "nr": 308,
+   "typ": 22,
+   "kern": {
+    "feld": [
+     185,
+     78
+    ],
+    "gebiet": 1
+   },
+   "modul": {
+    "feld": [
+     185,
+     78
+    ],
+    "gebiet": 1
+   }
+  },
+  {
+   "nr": 309,
+   "typ": 22,
+   "kern": {
+    "feld": [
+     184,
+     77
+    ],
+    "gebiet": 1
+   },
+   "modul": {
+    "feld": [
+     184,
+     77
+    ],
+    "gebiet": 1
+   }
+  },
+  {
+   "nr": 310,
+   "typ": 22,
+   "kern": {
+    "feld": [
+     191,
+     81
+    ],
+    "gebiet": 1
+   },
+   "modul": {
+    "feld": [
+     191,
+     81
+    ],
+    "gebiet": 1
+   }
+  },
+  {
+   "nr": 311,
+   "typ": 22,
+   "kern": {
+    "feld": [
+     186,
+     77
+    ],
+    "gebiet": 1
+   },
+   "modul": {
+    "feld": [
+     186,
+     77
+    ],
+    "gebiet": 1
+   }
+  },
+  {
+   "nr": 312,
+   "typ": 22,
+   "kern": {
+    "feld": [
+     190,
+     80
+    ],
+    "gebiet": 1
+   },
+   "modul": {
+    "feld": [
+     190,
+     80
+    ],
+    "gebiet": 1
+   }
+  },
+  {
+   "nr": 330,
+   "typ": 24,
+   "kern": {
+    "feld": [
+     226,
+     54
+    ],
+    "gebiet": 1
+   },
+   "modul": {
+    "feld": [
+     226,
+     54
+    ],
+    "gebiet": 1
+   }
+  },
+  {
+   "nr": 331,
+   "typ": 24,
+   "kern": {
+    "feld": [
+     296,
+     134
+    ],
+    "gebiet": 1
+   },
+   "modul": {
+    "feld": [
+     296,
+     134
+    ],
+    "gebiet": 1
+   }
+  },
+  {
+   "nr": 332,
+   "typ": 24,
+   "kern": {
+    "feld": [
+     214,
+     38
+    ],
+    "gebiet": 1
+   },
+   "modul": {
+    "feld": [
+     214,
+     38
+    ],
+    "gebiet": 1
+   }
+  },
+  {
+   "nr": 333,
+   "typ": 24,
+   "kern": {
+    "feld": [
+     223,
+     57
+    ],
+    "gebiet": 1
+   },
+   "modul": {
+    "feld": [
+     223,
+     57
+    ],
+    "gebiet": 1
+   }
+  },
+  {
+   "nr": 334,
+   "typ": 24,
+   "kern": {
+    "feld": [
+     274,
+     177
+    ],
+    "gebiet": 1
+   },
+   "modul": {
+    "feld": [
+     274,
+     177
+    ],
+    "gebiet": 1
+   }
+  },
+  {
+   "nr": 335,
+   "typ": 24,
+   "kern": {
+    "feld": [
+     230,
+     58
+    ],
+    "gebiet": 1
+   },
+   "modul": {
+    "feld": [
+     230,
+     58
+    ],
+    "gebiet": 1
+   }
+  },
+  {
+   "nr": 336,
+   "typ": 24,
+   "kern": {
+    "feld": [
+     297,
+     122
+    ],
+    "gebiet": 1
+   },
+   "modul": {
+    "feld": [
+     297,
+     122
+    ],
+    "gebiet": 1
+   }
+  },
+  {
+   "nr": 382,
+   "typ": 71,
+   "kern": {
+    "feld": [
+     182,
+     127
+    ],
+    "gebiet": 1
+   },
+   "modul": {
+    "feld": [
+     182,
+     127
+    ],
+    "gebiet": 1
+   }
+  },
+  {
+   "nr": 383,
+   "typ": 71,
+   "kern": {
+    "feld": [
+     200,
+     254
+    ],
+    "gebiet": 1
+   },
+   "modul": {
+    "feld": [
+     200,
+     254
+    ],
+    "gebiet": 1
+   }
+  }
+ ],
+ "fremde_mit_gebiet": 371
+}

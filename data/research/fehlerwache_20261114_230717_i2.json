@@ -1,0 +1,142 @@
+{
+ "fehler": [
+  {
+   "art": "F5 Kette",
+   "takt": 5250,
+   "einheit": 331,
+   "text": "E_SPEAR 24: attack_unit U360 via guard: NOT SEEN in the game state 191 ticks after sending (checked: walk target, attack target, core tile) - ring -, game walk target (295,133), attack target U321, core tile (0,0), position (295,133)\r"
+  },
+  {
+   "art": "F5 Kette",
+   "takt": 5250,
+   "einheit": 330,
+   "text": "E_SPEAR 24: walk (237,69) via module: WALK BEHIND THE TERRAIN - path index 7 of 16, 3 fields walked since on time, 149 ticks behind what the terrain of the walked fields gives (services/laufmodell.py, 30 ticks since the path began at tick 5059, the most favourable of the 8 move counts, the unit's state carried since tick 5059 over 1 orders), limit 48 (slowest quarter of the measured walks 0.87 of the model): FIGHTS INSTEAD OF WALKING - state 106 (melee against a unit) against U365 (population, type 3, 2 fields away); within 1 field: nobody; state 106\r"
+  }
+ ],
+ "takt": 5275,
+ "konsole": "aufstellung_20261114_230643_raid_wirkung_pp_i2_konsole.txt",
+ "gruppe": [
+  [
+   308,
+   22
+  ],
+  [
+   309,
+   22
+  ],
+  [
+   310,
+   22
+  ],
+  [
+   311,
+   22
+  ],
+  [
+   312,
+   22
+  ],
+  [
+   330,
+   24
+  ],
+  [
+   331,
+   24
+  ],
+  [
+   332,
+   24
+  ],
+  [
+   333,
+   24
+  ],
+  [
+   334,
+   24
+  ],
+  [
+   335,
+   24
+  ],
+  [
+   336,
+   24
+  ],
+  [
+   385,
+   71
+  ],
+  [
+   386,
+   71
+  ]
+ ],
+ "hoechst": 14,
+ "zustaende": {
+  "308": {
+   "laeuft": 121,
+   "steht_ohne_ziel": 12,
+   "kaempft": 6
+  },
+  "309": {
+   "laeuft": 94,
+   "steht_ohne_ziel": 44,
+   "kaempft": 1
+  },
+  "310": {
+   "laeuft": 98,
+   "steht_ohne_ziel": 33,
+   "kaempft": 8
+  },
+  "311": {
+   "laeuft": 95,
+   "steht_ohne_ziel": 42,
+   "kaempft": 2
+  },
+  "312": {
+   "laeuft": 97,
+   "steht_ohne_ziel": 39,
+   "kaempft": 3
+  },
+  "330": {
+   "laeuft": 107,
+   "steht_ohne_ziel": 22,
+   "kaempft": 5
+  },
+  "331": {
+   "laeuft": 96,
+   "steht_ohne_ziel": 28,
+   "kaempft": 10
+  },
+  "332": {
+   "laeuft": 89,
+   "steht_ohne_ziel": 43,
+   "kaempft": 2
+  },
+  "333": {
+   "laeuft": 114,
+   "steht_ohne_ziel": 20
+  },
+  "334": {
+   "laeuft": 105,
+   "steht_ohne_ziel": 29
+  },
+  "335": {
+   "laeuft": 105,
+   "steht_ohne_ziel": 29
+  },
+  "336": {
+   "laeuft": 97,
+   "steht_ohne_ziel": 25,
+   "kaempft": 12
+  },
+  "385": {
+   "laeuft": 70
+  },
+  "386": {
+   "laeuft": 20
+  }
+ }
+}

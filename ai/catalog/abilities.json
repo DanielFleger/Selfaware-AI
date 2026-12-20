@@ -1,0 +1,558 @@
+{
+ "_about": "Ability catalog of the new SamurAI (Daniel 20.12.2026: rebuild from scratch; 'sie zieht sich wissen aus dem Lexikon, sie hat eine datei für die Fähigkeiten und eine Datei für Fairness wie ein grundgesetz'; 'fähigkeiten ersetzten/erweitern/entfernen/hinzufügnee können'). An ability is a building block, not a tactic or strategy (Daniel: 'Ja genau'); tactics and strategies come later, per area. Knowledge is not copied here: 'lexicon' points into the shc-lexicon repo (mostly data/research/shc_wiki/<file>, some data/research/worker_states/ or auge_plan/, or a page part). status: covered = the lexicon holds what the ability needs, partly = some of it. 'daniel' = his note on the capability sheet of 20.12.2026, verbatim. Each AI picks abilities in ai/<name>/ai.json. First version 20.12.2026 by SAI from the sheets SAI_2026-12-20_faehigkeiten-aus-lexikon-2 and -antworten-ordner-2 plus the lexicon state 7d96388; checked by a checker the same day.",
+ "areas": {
+  "economy": "Wirtschaft",
+  "economy_scaling": "Wirtschaft scaling",
+  "military": "Militär",
+  "military_scaling": "Militär scaling",
+  "oddities_chance": "Sonderbarkeiten / Zufall",
+  "seeing": "Sehen (frei)",
+  "space_paths": "Raum und Wege (frei)",
+  "opponents": "Gegner verstehen (frei)"
+ },
+ "abilities": [
+  {
+   "id": "eco.popularity_forecast",
+   "area": "economy",
+   "name": "Forecast popularity",
+   "does": "Compute next week's popularity change from tax, rations, food kinds, ale, religion, fear factor, crowding and fair - and the reset to 75 with fewer than 4 people and popularity under 50.",
+   "lexicon": [
+    "popularity_rules.json",
+    "part 4"
+   ],
+   "status": "covered",
+   "daniel": "und events (was im mp aber erstmal nicht wichtig ist in shc)",
+   "notes": "Scenario events are in popularity_rules.json 'events' (single player only)."
+  },
+  {
+   "id": "eco.gold_for_popularity",
+   "area": "economy",
+   "name": "Trade gold for popularity",
+   "does": "Set tax and rations each week so gold and popularity stay where the plan needs them (base game tables).",
+   "lexicon": [
+    "popularity_rules.json taxes, food"
+   ],
+   "status": "covered",
+   "daniel": null
+  },
+  {
+   "id": "eco.food_demand",
+   "area": "economy",
+   "name": "Compute food demand",
+   "does": "Population x 3 x ration factor per tick, one unit eaten per 15000; from that the number of farms needed.",
+   "lexicon": [
+    "popularity_rules.json food"
+   ],
+   "status": "covered",
+   "daniel": null
+  },
+  {
+   "id": "eco.chain_yield",
+   "area": "economy",
+   "name": "Compute the yield of each chain",
+   "does": "Goods per trip, walking and waiting times per worker and building, with the fear factor and the +50 skirmish productivity.",
+   "lexicon": [
+    "buildings/*.json production",
+    "worker_states/worker_model.rs",
+    "exe_data.json (animation lengths)"
+   ],
+   "status": "covered",
+   "daniel": null,
+   "notes": "Animation lengths are in the lexicon (exe_data.json); the earlier 'missing' was wrong."
+  },
+  {
+   "id": "eco.placement_check",
+   "area": "economy",
+   "name": "Check a building spot like the game",
+   "does": "Ground, deposits, fertile land, height, distance to enemy units and buildings, free entrance, the free woodcutter hut - before the order, not by trying.",
+   "lexicon": [
+    "map_rules.json",
+    "building_properties.json",
+    "observations_rules.json free_woodcutter"
+   ],
+   "status": "covered",
+   "daniel": null
+  },
+  {
+   "id": "eco.peasants_workers",
+   "area": "economy",
+   "name": "Steer peasants and workers",
+   "does": "Campfire places, order of worker assignment, idle workers; know that a worker without a path vanishes.",
+   "lexicon": [
+    "part 1",
+    "part 3",
+    "observations_rules.json vanishing_peasants"
+   ],
+   "status": "covered",
+   "daniel": null
+  },
+  {
+   "id": "eco.storage",
+   "area": "economy",
+   "name": "Steer storage",
+   "does": "Room per good; a full store loses goods.",
+   "lexicon": [
+    "part 2 stockpile, granary, armory"
+   ],
+   "status": "covered",
+   "daniel": null
+  },
+  {
+   "id": "eco.trade",
+   "area": "economy",
+   "name": "Trade",
+   "does": "Buy and sell at the market; prices per 5 pieces.",
+   "lexicon": [
+    "part 2 marketplace"
+   ],
+   "status": "covered",
+   "daniel": null
+  },
+  {
+   "id": "eco.fear_factor_dial",
+   "area": "economy",
+   "name": "Use the fear factor as a dial",
+   "does": "Bad things: more goods per trip, less popularity, weaker troops (x 0.75 at -5); good things: breaks for workers, more popularity, stronger troops (x 1.25 at +5).",
+   "lexicon": [
+    "fear_factor.json",
+    "melee_rules.json"
+   ],
+   "status": "covered",
+   "daniel": null
+  },
+  {
+   "id": "eco.weapon_chain",
+   "area": "economy",
+   "name": "Run the weapon and armour chain",
+   "does": "Wood, iron and cows into the workshops, the result into the armory; the tanner needs cows from the dairy farms.",
+   "lexicon": [
+    "part 2"
+   ],
+   "status": "covered",
+   "daniel": null
+  },
+  {
+   "id": "eco.ale_religion",
+   "area": "economy",
+   "name": "Ale and religion",
+   "does": "Coverage, flagons per ale, a blessing lasts 8000 ticks.",
+   "lexicon": [
+    "popularity_rules.json ale, religion"
+   ],
+   "status": "covered",
+   "daniel": null
+  },
+  {
+   "id": "ecs.growth",
+   "area": "economy_scaling",
+   "name": "Plan growth",
+   "does": "Steer the peasant clock, housing and popularity of at least 50 so the population grows without standing still.",
+   "lexicon": [
+    "popularity_rules.json arrivals"
+   ],
+   "status": "covered",
+   "daniel": null
+  },
+  {
+   "id": "ecs.bottleneck",
+   "area": "economy_scaling",
+   "name": "Find the bottleneck",
+   "does": "Which chain limits right now (example from the code: in a mill only one miller grinds, the others wait).",
+   "lexicon": [
+    "part 2"
+   ],
+   "status": "partly",
+   "daniel": null
+  },
+  {
+   "id": "ecs.layout_throughput",
+   "area": "economy_scaling",
+   "name": "Lay out for high throughput",
+   "does": "Short paths between workshop, store and armory; trees near woodcutters; quarry near ox tether - and see faster wood when several near trees exist, not only one.",
+   "lexicon": [
+    "part 2 woodcutter (searches the whole map for the nearest adult tree)"
+   ],
+   "status": "partly",
+   "daniel": "aber wie aktuell gehandelt wird entspricht das noch nicht für höchsten durchsatz- ein holzfäller pro baum heißt auch die ki wäre blind für schnelleres holz wenn es nur einen nahen baum gibt. daher teils"
+  },
+  {
+   "id": "ecs.payback",
+   "area": "economy_scaling",
+   "name": "Cost, payback and use over time of each further building",
+   "does": "Time to first yield, payback time and yield over time per building - from worker assignment (every 200 ticks), the walk from the campfire and the work cycle. Whether a placed building stands at once (no build time) is not in the lexicon - to check.",
+   "lexicon": [
+    "part 1",
+    "part 2",
+    "worker_model.rs"
+   ],
+   "status": "partly",
+   "daniel": "nicht nur bauzeiten sondern auch amortisierungsraten und nutzen auf zeit"
+  },
+  {
+   "id": "ecs.seasoning",
+   "area": "economy_scaling",
+   "name": "Stagger apple orchards (seasoning)",
+   "does": "Build apple orchards in groups with offset seasons.",
+   "lexicon": [
+    "part 11 tactics_rules.json seasoning"
+   ],
+   "status": "covered",
+   "daniel": "Seasoning wurde aber schon exzessiv in mehreren session gerechnet und getestet",
+   "notes": "Earlier sessions computed and tested it (per Daniel); the lexicon holds the code side."
+  },
+  {
+   "id": "ecs.storage_growth",
+   "area": "economy_scaling",
+   "name": "Extend storage",
+   "does": "A further store must touch an existing one; with 32 empty stockpile places (8 empty granaries or armories) no new one.",
+   "lexicon": [
+    "map_rules.json distance"
+   ],
+   "status": "covered",
+   "daniel": null
+  },
+  {
+   "id": "mil.combat_forecast",
+   "area": "military",
+   "name": "Forecast a fight",
+   "does": "Melee: table value per pair taken off every tick while the enemy is in reach (no strike rhythm); missiles: damage per target, a third upwards; with fear factor, height and siege damage.",
+   "lexicon": [
+    "units.json",
+    "melee_rules.json",
+    "spread_rules.json",
+    "siege_rules.json"
+   ],
+   "status": "partly",
+   "daniel": "163 lesen",
+   "notes": "The '163 not read' was a wrong count; how often a unit strikes is answered (every tick). Still unknown: 49 code tables per unit in units.json (e.g. DAT_SomeUnitStatMatrix4/5, field65) - nobody has shown they do not matter for fights."
+  },
+  {
+   "id": "mil.travel_time",
+   "area": "military",
+   "name": "Compute travel times",
+   "does": "Wait per move, uphill costs, moat, marsh and ford slow down, mixed groups walk at the slowest member's pace.",
+   "lexicon": [
+    "sight_terrain_rules.json terrain_movement",
+    "tunnel_rules.json speed levels"
+   ],
+   "status": "partly",
+   "daniel": null,
+   "notes": "Open in the lexicon: which tiles carry LogicLayer bit 0x800000 (switches the uphill rules off) and what the unit field SA is."
+  },
+  {
+   "id": "mil.position",
+   "area": "military",
+   "name": "Choose a position",
+   "does": "Range is flat; the line of sight is height-checked over every tile (hills, buildings, big trees block); from more than 54 above, nearby cover is skipped; shooting more than 30 upwards does a third.",
+   "lexicon": [
+    "sight_terrain_rules.json line_of_sight",
+    "unit_ranges.json",
+    "spread_rules.json (a third upwards)"
+   ],
+   "status": "covered",
+   "daniel": "sichtlinine lesen"
+  },
+  {
+   "id": "mil.stack_spread",
+   "area": "military",
+   "name": "Stack or spread",
+   "does": "Any number of units can stand on one tile; a missile hits the first unit in the tile's list whose height window fits; melee attackers each take one enemy; fire hurts every unit on the tile.",
+   "lexicon": [
+    "eye_catalog.json UnitLayer",
+    "spread_rules.json",
+    "melee_rules.json",
+    "part 11 stacking"
+   ],
+   "status": "covered",
+   "daniel": "mit allen einhitne- außerdem weiß ich nicht ob staple 9-12 stimmt meiner erfahrung nach können theoretisch unendlich viele einheiten auf ein feld",
+   "notes": "Code: no limit per tile (Daniel was right); 9-12 was only what one move order gave in a spearman test."
+  },
+  {
+   "id": "mil.fire_weapon",
+   "area": "military",
+   "name": "Use fire as a weapon",
+   "does": "What burns, how fire spreads (four directions, one stage weaker per step, offset table), base fire damage 100 per tick; a fire reaching another player's building lights it, a player's own fire lights only his own parade grounds and campground (factor 4) - the campfire building itself never burns.",
+   "lexicon": [
+    "fire_rules.json",
+    "spread_rules.json fire"
+   ],
+   "status": "covered",
+   "daniel": "nicht nur ein kornspeicher kann feuer auf das lagerfeuer springen lassen, wie das feuer springt sollte auch klar sein"
+  },
+  {
+   "id": "mil.disease",
+   "area": "military",
+   "name": "Use disease as weapon and defence",
+   "does": "Throw cows; healers lower the damage.",
+   "lexicon": [
+    "part 10"
+   ],
+   "status": "covered",
+   "daniel": null
+  },
+  {
+   "id": "mil.siege",
+   "area": "military",
+   "name": "Besiege",
+   "does": "Wall height is its health; stones hit 3 x 3; ram 50 per swing (at picture 10 of 21); tunnels target walls and small towers only; a human player's siege tower docks and lets 4 engineers out (an AI's only leaves its group); repair.",
+   "lexicon": [
+    "siege_rules.json",
+    "tunnel_rules.json",
+    "spread_rules.json"
+   ],
+   "status": "covered",
+   "daniel": "dann diese auch lesen, zudem auch deren leben reichweite besonderheiten beim steinschuss ob diese vorhersehbar seind/berechnebar etc."
+  },
+  {
+   "id": "mil.defend",
+   "area": "military",
+   "name": "Defend",
+   "does": "Tower places, caged dogs, killing pits, pitch ditches, fire watch.",
+   "lexicon": [
+    "part 2",
+    "part 3"
+   ],
+   "status": "covered",
+   "daniel": null
+  },
+  {
+   "id": "mil.recruit",
+   "area": "military",
+   "name": "Recruit",
+   "does": "Cost, a free peasant, the right building; barracks and mercenary post need no worker.",
+   "lexicon": [
+    "recruit_tables.json",
+    "part 2"
+   ],
+   "status": "covered",
+   "daniel": null
+  },
+  {
+   "id": "mil.lords",
+   "area": "military",
+   "name": "Protect the own lord, kill the enemy's",
+   "does": "When a lord dies his castle, people and units vanish; his teammate stays; a team is out when all its lords are dead.",
+   "lexicon": [
+    "part 8"
+   ],
+   "status": "covered",
+   "daniel": "Wenn du mit team seine komplette burg/einheite/bauern meinst ja. Nicht sein teammate der stirbt nicht dadurch"
+  },
+  {
+   "id": "mil.assassins",
+   "area": "military",
+   "name": "Lead assassins hidden",
+   "does": "Enemies see an assassin only within 20 tiles of one of their soldiers (half transparent from 15) or while it fights; peasants never reveal it.",
+   "lexicon": [
+    "sight_terrain_rules.json assassin"
+   ],
+   "status": "covered",
+   "daniel": "Editor sollte sich verhandeln wie im echten spiel. Liga ist erstmal irrelevant ich würde eh in vanilla testen nicht in liga. Wenn wir das richtig aufziehen sollten sich die werte eh automatisch neu verteilen je nach balance"
+  },
+  {
+   "id": "mil.freeze_ai",
+   "area": "military",
+   "name": "Freeze an AI's building",
+   "does": "Destroying (not damaging) an AI building by a direct unit blow stops all its new buildings for about ResourceRebuildDelay - 2 days (ResourceRebuildDelay is 8-80 per lord, so about 6-78 days); recruiting, trading, taxes and attacks go on.",
+   "lexicon": [
+    "ai_rules.json",
+    "ai_lords.json (ResourceRebuildDelay)"
+   ],
+   "status": "covered",
+   "daniel": "stimmt das? Was meinst du mit schlag auf ein gebäude? Schaden oder zerstören? und was heißt stoppen, kann die ki dann nicht mehr rekurieren oder keine gebäude setzten oder nur dieses gebäude nicht?",
+   "notes": "Answered 20.12.2026 (sheet antworten-ordner point 3): destroyed, not damaged; only building stops."
+  },
+  {
+   "id": "mil.read_opponent_raids",
+   "area": "military",
+   "name": "Foresee raids of a computer opponent",
+   "does": "The SHC AI picks a random building and walks to its entrance. Only for computer opponents - human opponents are read from what is seen.",
+   "lexicon": [
+    "ai_rules.json",
+    "part 6"
+   ],
+   "status": "covered",
+   "daniel": "Gut aber ich würde hier SHC KI nochmal trennen von spielern nicht dass das verwirrt wird- Die KI soll ja sowohl gegen andere SHC kis als auch gegen menschen spielen"
+  },
+  {
+   "id": "mis.army_from_economy",
+   "area": "military_scaling",
+   "name": "Derive the army from the economy",
+   "does": "How many troops per month gold and weapons allow - and that scaling changes the economy again over time.",
+   "lexicon": [
+    "part 2",
+    "part 4"
+   ],
+   "status": "partly",
+   "daniel": "das ist auch äußers komplex, da sclaing das während der zeit wieder beeinflusst"
+  },
+  {
+   "id": "mis.siege_engines",
+   "area": "military_scaling",
+   "name": "Build siege engines and tunnels",
+   "does": "Siege tent, progress per engineer up to 320, full crew; tunnel construction site only where a target is in reach.",
+   "lexicon": [
+    "recruit_tables.json",
+    "tunnel_rules.json"
+   ],
+   "status": "covered",
+   "daniel": "Das nachlesen, gleiches bei tunnelern"
+  },
+  {
+   "id": "mis.multitask",
+   "area": "military_scaling",
+   "name": "Spread many squads over many targets",
+   "does": "Several mixed squads at once (for example assassins and slaves together).",
+   "lexicon": [],
+   "status": "partly",
+   "daniel": "Gut, multitasking wird der dreh und angelpunkt der ki",
+   "notes": "The lexicon gives the values; the spreading itself is the AI's core (Daniel)."
+  },
+  {
+   "id": "mis.man_towers",
+   "area": "military_scaling",
+   "name": "Man towers",
+   "does": "Places per tower: 5, 16, 25, 36; stone keep 49, stronghold 121 (11 x 11). The limits are checked only for a human's mouse order; by order more men fit (allowed, fairness F4).",
+   "lexicon": [
+    "part 2"
+   ],
+   "status": "covered",
+   "daniel": "welcher tum hat 121 platz? der grße bergfried?",
+   "notes": "Yes, the big keep (Stronghold), not a tower."
+  },
+  {
+   "id": "mis.waves",
+   "area": "military_scaling",
+   "name": "Reckon with attack waves of a computer opponent",
+   "does": "The SHC AI attacks from AttForceBase plus a bonus.",
+   "lexicon": [
+    "part 6"
+   ],
+   "status": "covered",
+   "daniel": "das ist auch ki wissen"
+  },
+  {
+   "id": "odd.chance",
+   "area": "oddities_chance",
+   "name": "Plan the game's chance as a range",
+   "does": "Fire offset, cloud directions, tree stages, spread of shots per weapon, the AI's lots - plan as a range, not a fixed value.",
+   "lexicon": [
+    "spread_rules.json",
+    "fire_rules.json",
+    "part 10"
+   ],
+   "status": "covered",
+   "daniel": null
+  },
+  {
+   "id": "odd.quirks",
+   "area": "oddities_chance",
+   "name": "Use and avoid quirks",
+   "does": "A full store loses goods; workers without a path vanish; the free woodcutter hut (no free marketplace found in the lexicon); popularity reset to 75; troops cost 0 gold when the option is off.",
+   "lexicon": [
+    "observations_rules.json",
+    "funfacts_rules.json",
+    "part 2 (stores, barracks: troops 0 gold)"
+   ],
+   "status": "covered",
+   "daniel": "nicht nur mehr alle einheiten bei vollem lager/kornspeicher/waffenkammer. Gleiches gilt bei bauern die despawnen wenn sie den weg nicht finden. Holzfäller oder Markt können in gewsisen modi nichts kosten sowei ich weiß wenn du kein holz oder weniger als für eine holzfällerhütte notwendig wäre anholz hast  und keine holzfällerhütte hast bekommst du eine gratis. Und wenn 0 belibeheit hast und minimale bevölkerung (<4 soweit ich wieß) und dann rekrutierst wird deine belibehit sofort wieder 75."
+  },
+  {
+   "id": "odd.events",
+   "area": "oddities_chance",
+   "name": "Scenario events",
+   "does": "Plague, lions, bandits, fire, marriage, jester - single player maps only.",
+   "lexicon": [
+    "popularity_rules.json events"
+   ],
+   "status": "covered",
+   "daniel": null
+  },
+  {
+   "id": "odd.base_or_mod",
+   "area": "oddities_chance",
+   "name": "Know which balance runs",
+   "does": "Base game first; with a balance mod load its values - the values should follow the balance by themselves.",
+   "lexicon": [
+    "code_abgleich.json (what a mod changes)"
+   ],
+   "status": "partly",
+   "daniel": null
+  },
+  {
+   "id": "odd.ticks",
+   "area": "oddities_chance",
+   "name": "Measure in ticks, never seconds",
+   "does": "A tick lasts 1000 / speed ms (whole ms); from 501 to 1000 every speed is the same; the PC limits the real rate; place limits like drawbridges not on raised ground, distance to enemy and signposts.",
+   "lexicon": [
+    "observations_rules.json speed_limit",
+    "map_rules.json"
+   ],
+   "status": "covered",
+   "daniel": "versellbar aber verliert seine wirkung ab 825 das ist schon gemessen soweit ich weiß. Wissen dass manche gebäude nicht gebaut werden können z.B. Zugbrücken auf anhebungen. Gebäude bis zu einer gewissen abstand zum gegner/wegweiser",
+   "notes": "Code: no effect above 500 (up to 1000). Daniel's 825 is from his memory ('soweit ich weiß'; 04.11.2026: 'max 830 soweit ichs noch weiß'), not measured here."
+  },
+  {
+   "id": "see.eye",
+   "area": "seeing",
+   "name": "Read the game (the eye)",
+   "does": "Own state (gold, goods per place, popularity parts, peasant clock, housing, fear factor, coverages), every unit (kind, owner, place, health, state, target, load), every building, every map layer (ground kinds, heights, trees, animals, fire, clouds) and everything that blocks building or is attacked on its own (chickens, animals) - each field with a counter-check in the game before the brain uses it.",
+   "lexicon": [
+    "eye_catalog.json",
+    "sight_terrain_rules.json"
+   ],
+   "status": "covered",
+   "daniel": "was noch fehlt sind alle entitäten die interagieren könnenz .B. weil man da nicht bauen kann oder die automatisch angegriffen werden könnne wie z.B. hühner auf dem boden, Bodenbeschaffungen (Pech/Stein/eisen/anhöhe etc)-"
+  },
+  {
+   "id": "see.hidden_from_enemy",
+   "area": "seeing",
+   "name": "Know what the enemy can see",
+   "does": "Where own units notice, chase and hide: noticing has no range, chasing 5 / 25 tiles by stance, looks every 64/128/256 ticks; units in buildings and tunnels are hidden; the assassin rule.",
+   "lexicon": [
+    "sight_terrain_rules.json noticing, assassin"
+   ],
+   "status": "covered",
+   "daniel": null
+  },
+  {
+   "id": "spc.paths",
+   "area": "space_paths",
+   "name": "Find paths",
+   "does": "Connected areas (PathConnectionLayer: same area = reachable); a wall line is built whole or not at all; towers only in castle range and 7 tiles from enemy buildings. How the game's path search itself works (directions, whether it crosses tree tiles) is not in the lexicon.",
+   "lexicon": [
+    "eye_catalog.json",
+    "map_rules.json",
+    "part 2 (wall lines)"
+   ],
+   "status": "partly",
+   "daniel": null
+  },
+  {
+   "id": "opp.computer_ai",
+   "area": "opponents",
+   "name": "Understand a computer opponent",
+   "does": "Build rhythm, tax mood, recruiting and attack target of the SHC AI from its rules - kept apart from human opponents.",
+   "lexicon": [
+    "ai_rules.json",
+    "ai_lords.json",
+    "part 6"
+   ],
+   "status": "covered",
+   "daniel": null
+  },
+  {
+   "id": "opp.human",
+   "area": "opponents",
+   "name": "Understand a human opponent",
+   "does": "Read a human opponent only from what a player can see (fairness).",
+   "lexicon": [
+    "eye_catalog.json",
+    "sight_terrain_rules.json"
+   ],
+   "status": "partly",
+   "daniel": null,
+   "notes": "Depends on the fairness rules (fairness.json), which Daniel still decides."
+  }
+ ]
+}

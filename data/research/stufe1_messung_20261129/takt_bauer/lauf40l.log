@@ -1,0 +1,7 @@
+{"step": "vorgaben", "laufart": "farmzahl_frei", "used": ["karte", "startgueter", "wertung", "dauer", "farmzahl", "verkauf", "holzkauf_abriss", "huetten", "nachklicken", "lesetakt"], "time": "20:10:12"}
+{"step": "start", "state": {"antwortet": true, "ansicht": 14, "text": "Partie laeuft (angehalten)", "gameover": 0, "pause": 1, "tick": 0}, "time": "20:10:13"}
+{"step": "kern", "answer": ["[selfaware-runtime]: KERN goods: detours installed (gain 0x0041C310, loss 0x0041BD70)", "[selfaware-runtime]: KERN goods: gold hooks installed (9)", "[selfaware-runtime]: KERN goods: refund detour installed (0x00421D70)", "[selfaware-runtime]: KERN bau: build hooks insta
+{"step": "tempo", "answer": "[selfaware-runtime]: TEMPO: 100 -> 1000 (Ticks je Sekunde = Tempowert).", "time": "20:10:13"}
+{"step": "plan", "entries": 46, "sent_at_start": 6, "time": "20:10:14"}
+{"step": "result", "ticks": 19200, "wall_s": 54.5, "year0": 1181, "year": 1183, "two_years": true, "food_produced": 1332, "journal_lines": 569, "journal": {"bau": 40, "steht": 46, "abgelehnt": 0, "kauf": 18, "verkauf": 244, "zuzug": 42, "uhr_voll": 1, "fehler": 0, "halt": 0}, "time": "20:11:08"}
+exit 0

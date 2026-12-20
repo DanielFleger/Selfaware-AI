@@ -1,0 +1,62 @@
+[
+ {
+  "rechteck": [
+   0,
+   0,
+   399,
+   399
+  ],
+  "felder": 160000,
+  "befehl_s": 0.186,
+  "lesen_s": 0.087,
+  "zelle": 160000
+ },
+ {
+  "rechteck": [
+   230,
+   160,
+   260,
+   190
+  ],
+  "felder": 961,
+  "befehl_s": 0.032,
+  "lesen_s": 0.009,
+  "zelle": 961
+ },
+ {
+  "rechteck": [
+   236,
+   162,
+   254,
+   180
+  ],
+  "felder": 361,
+  "befehl_s": 0.03,
+  "lesen_s": 0.004,
+  "zelle": 361
+ },
+ {
+  "rechteck": [
+   0,
+   0,
+   399,
+   399
+  ],
+  "felder": 160000,
+  "befehl_s": 0.155,
+  "lesen_s": 0.082,
+  "zelle": 160000
+ },
+ {
+  "rechteck": [
+   230,
+   160,
+   260,
+   190
+  ],
+  "felder": 961,
+  "befehl_s": 0.036,
+  "lesen_s": 0.009,
+  "zelle": 961
+ }
+]

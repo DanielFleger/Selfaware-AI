@@ -1,0 +1,23 @@
+{
+ "out": "~/Documents/DD-Berichte/SAI/SAI_2026-11-30_lauf40s-ergebnis.html",
+ "kennung": "SAI", "bereich": "SamurAI", "datum": "30.11.2026 22:26",
+ "titel": "Lauf mit Plan S: 1374 Äpfel – neuer Bestwert, aber 39 unter der Vorhersage",
+ "aufgabe": "Daniel 22:25: „Gerne“ (Lauf mit Plan S) und „hast du dann ein allgmeines verständnis von egal welcher konstellation von egal wie vielen farmen?“.",
+ "speicher": "sai-lauf40s-ergebnis-2026-11-30",
+ "ergebnis": "Plan S brachte 1374 Äpfel: neuer Bestwert, 42 mehr als 1332 (40l) und 56 mehr als 1318 (40m–40r). Die Vorhersage 1413 lag aber 2,8 % zu hoch – unter der erwarteten Spanne 1393 bis 1422. Auch mit den echten Bautakten des Laufs sagt die Simulation 1413: die Abweichung steckt im Bauern-Teil, genau dort, wo die Suche ihren Vorteil gefunden hat.",
+ "projekt": "Selfaware-AI #367", "sitzung": "SAI", "personen": "dfl",
+ "auftragsdatei": "data/research/stufe1_messung_20261129/takt_bauer/lauf40s/ (erwartung_vor_dem_lauf.md, kern_bauen.txt, sim_eingabe.txt), lauf40s.log; farmzahl/weg40_spielcode/plan40s.txt.takt.json",
+ "schlagwort": "nahrung",
+ "frage": {"text": "Darf ich Plan S noch einmal mit Schritt- und Zustands-Mitschrift fahren (Lauf 40t), um Bauer für Bauer zu sehen, wo die Simulation 39 Äpfel zu viel verspricht?", "rat": "Ja – erst wenn das Modell auch die Pläne trifft, die die Suche bevorzugt, kann die Suche ihm trauen; mit der Mitschrift ist die Stelle in einem Lauf zu finden."},
+ "punkte": [
+  {"titel": "Ergebnis gegen Erwartung", "hint": "Ergebnis-Zeile lauf40s.log (22:26); Erwartung lauf40s/erwartung_vor_dem_lauf.md (22:2x).",
+   "html": "<table><tr><th>Erwartet</th><th>Gemessen</th></tr><tr><td>1393 bis 1422 Äpfel</td><td><b>1374</b> – nicht erfüllt (2,8 % unter der Vorhersage)</td></tr><tr><td>deutlich über 1332</td><td>+42 – erfüllt, neuer Bestwert</td></tr><tr><td>0 Ablehnungen</td><td>0 – erfüllt; Plan fertig bei Takt 7091</td></tr></table>",
+   "rat": ""},
+  {"titel": "Wo die Abweichung steckt", "hint": "bauer_pruef.exe mit den Bautakten, Arbeitsbeginnen und Baum-Zufallszahlen dieses Laufs (22:26).",
+   "html": "<ul><li>Auch mit allem, was der Lauf selbst liefert, sagt die Simulation 1413 – die Wirtschaft (Bautakte, Zuzug) war also richtig vorhergesagt, die 39 Äpfel fehlen im Bauern-Teil.</li><li>Die Suche hat einen Plan bevorzugt, den das Modell zu gut bewertet: das ist zu erwarten, sie sucht gezielt dort, wo das Modell viel verspricht. In diesem Lauf lief die Schritt-Mitschrift nicht mit – wo genau, zeigt erst ein Lauf mit Mitschrift.</li></ul>",
+   "rat": "Plan S mit Mitschrift fahren, Bauer für Bauer vergleichen, Regel nachbauen."},
+  {"titel": "Deine Frage: gilt das für jeden Aufbau?", "hint": "",
+   "html": "<ul><li><b>Ja für die Regeln des Bauern:</b> Baumwahl, vier Plätze am Baum, Pflücken, Wege um Gebäude, untätig bei unerreichbarem Platz – aus dem Spielcode, für jede Zahl und Lage von Apfelfarmen; geprüft an 10 und 40 Farmen in drei Aufbauten (höchstens 1,9 %).</li><li><b>Noch nicht:</b> andere Karten (Lagerfeuer, Bergfried, Abladeplatz einmal aus dem Spiel lesen), mehrere Kornspeicher, Gebäude, die Pausen auslösen, andere Bauern (Milch, Weizen, Hopfen), der erste Pflückplatz (gemessen statt verstanden) – und dieser Lauf zeigt: es gibt noch eine Regel, die in Plan S stärker wirkt.</li></ul>",
+   "rat": ""}
+ ]
+}

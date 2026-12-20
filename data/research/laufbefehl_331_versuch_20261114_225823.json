@@ -1,0 +1,164 @@
+{
+ "zweck": "Laufbefehl an 331 nach (246,174) wie bei Takt 2566 in Partie 18",
+ "vorher_speicher": {
+  "laufx": 231,
+  "laufy": 173,
+  "planx": 231,
+  "plany": 173,
+  "gruppe": 1249,
+  "wegindex": 1,
+  "weglaenge": 30,
+  "zustand": 101
+ },
+ "vorher_kern": {
+  "takt": 2726,
+  "x": 205,
+  "y": 202,
+  "zustand": 101,
+  "laufx": 231,
+  "laufy": 173,
+  "planx": 231,
+  "plany": 173,
+  "gruppe": 1249,
+  "wegindex": 1,
+  "weglaenge": 30,
+  "logikzustand": 2,
+  "laufmerker": 0,
+  "sammelgang": 0,
+  "teleport": 0,
+  "sammelmerker": 0,
+  "beweglich": 1,
+  "merker413": 0
+ },
+ "zugpruefung_cmd": {
+  "zugpruefung": {
+   "nr": 331,
+   "x": 246,
+   "y": 174
+  }
+ },
+ "zugpruefung": [
+  "[villagestudio]: ZUGPRUEFUNG 331: Gruppe 1249, Besitzer 1, bei (205,202) Gebiet 1 -> (246,174) Gebiet 0 | Spieler 1: kannHin=0 kannNav=0; Spieler 1: kannHin=0 kannNav=0 | giveTribeMoveInstruction=nicht gerufen"
+ ],
+ "befehl_cmd": {
+  "angriff": {
+   "einheiten": [
+    331
+   ],
+   "lauf": [
+    246,
+    174
+   ]
+  }
+ },
+ "befehl_antwort": [
+  "[villagestudio]: ANGRIFF eingereiht Tick 2726: 1 Einheiten, Schlange 1",
+  "[villagestudio]: QUITTUNG 14363759073"
+ ],
+ "weiter_antwort": [
+  "[villagestudio]: logik: Spiel fortgesetzt.",
+  "[villagestudio]: ANGRIFF Tick 2727: 1 Einheiten, Gruppe 1243, Art 17, Ziel 246 (uid 174) - Auswahl=true Befehl=true"
+ ],
+ "pause_antwort": [
+  "[villagestudio]: logik: Spiel pausiert."
+ ],
+ "sekunden_ohne_pause": 0.06,
+ "nachher": [
+  {
+   "speicher": {
+    "laufx": 231,
+    "laufy": 173,
+    "planx": 231,
+    "plany": 173,
+    "gruppe": 1243,
+    "wegindex": 2,
+    "weglaenge": 30,
+    "zustand": 101
+   },
+   "kern": {
+    "takt": 2731,
+    "x": 205,
+    "y": 202,
+    "zustand": 101,
+    "laufx": 231,
+    "laufy": 173,
+    "planx": 231,
+    "plany": 173,
+    "gruppe": 1243,
+    "wegindex": 2,
+    "weglaenge": 30,
+    "logikzustand": 2,
+    "laufmerker": 0,
+    "sammelgang": 0,
+    "teleport": 0,
+    "sammelmerker": 0,
+    "beweglich": 1,
+    "merker413": 0
+   }
+  },
+  {
+   "speicher": {
+    "laufx": 231,
+    "laufy": 173,
+    "planx": 231,
+    "plany": 173,
+    "gruppe": 1243,
+    "wegindex": 2,
+    "weglaenge": 30,
+    "zustand": 101
+   },
+   "kern": {
+    "takt": 2731,
+    "x": 205,
+    "y": 202,
+    "zustand": 101,
+    "laufx": 231,
+    "laufy": 173,
+    "planx": 231,
+    "plany": 173,
+    "gruppe": 1243,
+    "wegindex": 2,
+    "weglaenge": 30,
+    "logikzustand": 2,
+    "laufmerker": 0,
+    "sammelgang": 0,
+    "teleport": 0,
+    "sammelmerker": 0,
+    "beweglich": 1,
+    "merker413": 0
+   }
+  },
+  {
+   "speicher": {
+    "laufx": 231,
+    "laufy": 173,
+    "planx": 231,
+    "plany": 173,
+    "gruppe": 1243,
+    "wegindex": 2,
+    "weglaenge": 30,
+    "zustand": 101
+   },
+   "kern": {
+    "takt": 2731,
+    "x": 205,
+    "y": 202,
+    "zustand": 101,
+    "laufx": 231,
+    "laufy": 173,
+    "planx": 231,
+    "plany": 173,
+    "gruppe": 1243,
+    "wegindex": 2,
+    "weglaenge": 30,
+    "logikzustand": 2,
+    "laufmerker": 0,
+    "sammelgang": 0,
+    "teleport": 0,
+    "sammelmerker": 0,
+    "beweglich": 1,
+    "merker413": 0
+   }
+  }
+ ]
+}

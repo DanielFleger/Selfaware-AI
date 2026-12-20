@@ -1,0 +1,19 @@
+{
+ "zugpruefung": [
+  "[villagestudio]: ZUGPRUEFUNG 331: Gruppe 1247, Besitzer 1, bei (244,202) Gebiet 1 -> (250,202) Gebiet 1 | Spieler 1: kannHin=1 kannNav=1; Spieler 1: kannHin=1 kannNav=1 | giveTribeMoveInstruction=nicht gerufen"
+ ],
+ "wegebene": [
+  ".#.##.#....",
+  "...........",
+  "...........",
+  "...........",
+  ".........#.",
+  "...........",
+  "...........",
+  "#.#........",
+  ".#.........",
+  "......#....",
+  "..........#"
+ ],
+ "gebiet_250_202": 1
+}

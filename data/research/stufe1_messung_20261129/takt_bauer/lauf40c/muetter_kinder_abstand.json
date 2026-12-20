@@ -1,0 +1,192 @@
+{
+ "gemessen": "30.11.2026 19:36",
+ "lauf": "lauf40c Ende (Takt 19200)",
+ "huetten": [
+  [
+   217,
+   308
+  ],
+  [
+   193,
+   300
+  ],
+  [
+   178,
+   290
+  ],
+  [
+   221,
+   306
+  ]
+ ],
+ "muetter_kinder": [
+  {
+   "typ": 63,
+   "x": 222,
+   "y": 311,
+   "naechste_huette": [
+    217,
+    308
+   ],
+   "abstand": 2
+  },
+  {
+   "typ": 63,
+   "x": 221,
+   "y": 312,
+   "naechste_huette": [
+    217,
+    308
+   ],
+   "abstand": 1
+  },
+  {
+   "typ": 64,
+   "x": 189,
+   "y": 365,
+   "naechste_huette": [
+    217,
+    308
+   ],
+   "abstand": 54
+  },
+  {
+   "typ": 64,
+   "x": 201,
+   "y": 313,
+   "naechste_huette": [
+    193,
+    300
+   ],
+   "abstand": 10
+  },
+  {
+   "typ": 64,
+   "x": 178,
+   "y": 353,
+   "naechste_huette": [
+    217,
+    308
+   ],
+   "abstand": 42
+  },
+  {
+   "typ": 64,
+   "x": 178,
+   "y": 352,
+   "naechste_huette": [
+    217,
+    308
+   ],
+   "abstand": 41
+  },
+  {
+   "typ": 64,
+   "x": 219,
+   "y": 312,
+   "naechste_huette": [
+    217,
+    308
+   ],
+   "abstand": 1
+  },
+  {
+   "typ": 63,
+   "x": 180,
+   "y": 294,
+   "naechste_huette": [
+    178,
+    290
+   ],
+   "abstand": 1
+  },
+  {
+   "typ": 64,
+   "x": 179,
+   "y": 295,
+   "naechste_huette": [
+    178,
+    290
+   ],
+   "abstand": 2
+  },
+  {
+   "typ": 63,
+   "x": 223,
+   "y": 310,
+   "naechste_huette": [
+    221,
+    306
+   ],
+   "abstand": 1
+  },
+  {
+   "typ": 64,
+   "x": 204,
+   "y": 313,
+   "naechste_huette": [
+    193,
+    300
+   ],
+   "abstand": 10
+  },
+  {
+   "typ": 64,
+   "x": 178,
+   "y": 346,
+   "naechste_huette": [
+    217,
+    308
+   ],
+   "abstand": 39
+  },
+  {
+   "typ": 64,
+   "x": 188,
+   "y": 357,
+   "naechste_huette": [
+    217,
+    308
+   ],
+   "abstand": 46
+  },
+  {
+   "typ": 64,
+   "x": 204,
+   "y": 312,
+   "naechste_huette": [
+    193,
+    300
+   ],
+   "abstand": 9
+  },
+  {
+   "typ": 64,
+   "x": 207,
+   "y": 329,
+   "naechste_huette": [
+    217,
+    308
+   ],
+   "abstand": 18
+  }
+ ],
+ "abstaende": [
+  1,
+  1,
+  1,
+  1,
+  2,
+  2,
+  9,
+  10,
+  10,
+  18,
+  39,
+  41,
+  42,
+  46,
+  54
+ ],
+ "hinweis": "ein einziger Augenblick am Laufende; abstand = freie Felder zwischen Einheit und Huettenflaeche (0 = auf dem Rand)"
+}

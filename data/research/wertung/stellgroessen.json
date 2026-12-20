@@ -1,0 +1,36 @@
+{
+ "risikofreude": 0.0,
+ "zeit": "2026-11-16 21:04:40",
+ "wer": "Sitzung SAI",
+ "grund": "nach Probe 11 zurueck auf 0 (Test von 80 % Risiko beendet)",
+ "verlauf": [
+  {
+   "zeit": "2026-11-16 20:01:49",
+   "wer": "Seite",
+   "grund": "auf der Seite gesetzt",
+   "alt": 0.0,
+   "neu": 3.0
+  },
+  {
+   "zeit": "2026-11-16 20:01:56",
+   "wer": "Seite",
+   "grund": "auf der Seite gesetzt",
+   "alt": 3.0,
+   "neu": 0.0
+  },
+  {
+   "zeit": "2026-11-16 21:02:10",
+   "wer": "Sitzung SAI",
+   "grund": "Daniel 20:52 \"teste jetzt mal 80% risiko\" - als Regler +8 gelesen (angekuendigt 20:53); nach Probe 11 zurueck auf 0",
+   "alt": 0.0,
+   "neu": 8.0
+  },
+  {
+   "zeit": "2026-11-16 21:04:40",
+   "wer": "Sitzung SAI",
+   "grund": "nach Probe 11 zurueck auf 0 (Test von 80 % Risiko beendet)",
+   "alt": 8.0,
+   "neu": 0.0
+  }
+ ]
+}

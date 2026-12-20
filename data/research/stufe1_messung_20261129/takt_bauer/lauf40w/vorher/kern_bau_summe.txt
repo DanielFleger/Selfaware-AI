@@ -1,0 +1,5 @@
+kern_bau tick 19101 - Summe je spieler art(1 pruefung, 2 platziert) zusammenhang(1 bau, 2 vorschau, 0 sonst) fail grund
+spieler 1 art 1 zusammenhang 1 fail 0 grund 0: 46
+spieler 1 art 1 zusammenhang 1 fail 1 grund 0: 6084
+spieler 1 art 2 zusammenhang 0 fail 0 grund 0: 46
+spieler 1 art 2 zusammenhang 0 fail 1 grund 0: 6084

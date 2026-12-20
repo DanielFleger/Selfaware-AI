@@ -1,0 +1,159 @@
+{
+ "fehler": [
+  {
+   "art": "F2 steht",
+   "takt": 6154,
+   "einheit": 333,
+   "typ": 24,
+   "ort": [
+    192,
+    240
+   ],
+   "text": "Gebaeude bei (193, 234) in 6 Feldern seit 606 Takten ohne Weg und ohne Kampf"
+  },
+  {
+   "art": "F2 steht",
+   "takt": 6154,
+   "einheit": 334,
+   "typ": 24,
+   "ort": [
+    192,
+    240
+   ],
+   "text": "Gebaeude bei (193, 234) in 6 Feldern seit 606 Takten ohne Weg und ohne Kampf"
+  }
+ ],
+ "takt": 6154,
+ "konsole": "aufstellung_20261111_230341_raid_wirkung_pp_gegnerki2_tempo200_einheitenmax20_i2_konsole.txt",
+ "gruppe": [
+  [
+   309,
+   22
+  ],
+  [
+   310,
+   22
+  ],
+  [
+   311,
+   22
+  ],
+  [
+   312,
+   22
+  ],
+  [
+   313,
+   22
+  ],
+  [
+   331,
+   24
+  ],
+  [
+   332,
+   24
+  ],
+  [
+   333,
+   24
+  ],
+  [
+   334,
+   24
+  ],
+  [
+   335,
+   24
+  ],
+  [
+   336,
+   24
+  ],
+  [
+   337,
+   24
+  ],
+  [
+   393,
+   71
+  ],
+  [
+   404,
+   71
+  ]
+ ],
+ "hoechst": 14,
+ "zustaende": {
+  "309": {
+   "laeuft": 60,
+   "steht_ohne_ziel": 85,
+   "kaempft": 6,
+   "steht_mit_ziel": 1
+  },
+  "310": {
+   "laeuft": 48,
+   "steht_ohne_ziel": 96,
+   "kaempft": 7,
+   "steht_mit_ziel": 1
+  },
+  "311": {
+   "laeuft": 63,
+   "steht_ohne_ziel": 82,
+   "kaempft": 7
+  },
+  "312": {
+   "laeuft": 58,
+   "steht_ohne_ziel": 94
+  },
+  "313": {
+   "laeuft": 54,
+   "steht_ohne_ziel": 92,
+   "kaempft": 6
+  },
+  "331": {
+   "laeuft": 39,
+   "steht_ohne_ziel": 6,
+   "kaempft": 94,
+   "steht_mit_ziel": 8
+  },
+  "332": {
+   "laeuft": 44,
+   "steht_ohne_ziel": 15,
+   "kaempft": 78,
+   "steht_mit_ziel": 10
+  },
+  "333": {
+   "laeuft": 51,
+   "steht_ohne_ziel": 5,
+   "kaempft": 65,
+   "steht_mit_ziel": 26
+  },
+  "334": {
+   "laeuft": 55,
+   "steht_ohne_ziel": 5,
+   "kaempft": 62,
+   "steht_mit_ziel": 25
+  },
+  "335": {
+   "laeuft": 23,
+   "steht_ohne_ziel": 124
+  },
+  "336": {
+   "laeuft": 22,
+   "steht_ohne_ziel": 125
+  },
+  "337": {
+   "laeuft": 14,
+   "steht_ohne_ziel": 133
+  },
+  "393": {
+   "laeuft": 51,
+   "steht_ohne_ziel": 5
+  },
+  "404": {
+   "laeuft": 10,
+   "steht_ohne_ziel": 1
+  }
+ }
+}

@@ -1,0 +1,26 @@
+{
+ "out": "~/Documents/DD-Berichte/SAI/SAI_2026-11-30_plan40w-erwartung.html",
+ "kennung": "SAI", "bereich": "SamurAI", "datum": "30.11.2026 19:56",
+ "titel": "Rust-Suche und neuer 40-Farmen-Plan: Markt und Hütten aus dem Weg",
+ "aufgabe": "Daniel 19:29 „markt und häuser blockieren die farmen beim maximal nah bauen. bitte fixe das“, 19:36 „Ja, so“, 19:48 „in den kern übertragen und messen … wenn ja weiter in rust“.",
+ "speicher": "sai-plan40w-erwartung-2026-11-30",
+ "ergebnis": "Modell und Plansuche laufen in Rust, gleiche Ergebnisse wie Python, die Suche rund 900-mal so schnell. Neuer Plan mit Markt und Hütten am Rand: Modell 1419. Gespielt ist er noch nicht.",
+ "projekt": "Selfaware-AI #367", "sitzung": "SAI", "personen": "dfl",
+ "auftragsdatei": "data/research/stufe1_messung_20261129/takt_bauer/lauf40w/erwartung_vor_dem_lauf.md",
+ "schlagwort": "nahrung",
+ "frage": {"text": "Darf ich den neuen Plan (plan40w_takt) mit Kern 184 einmal spielen?", "rat": "Ja – er prüft beides: ob Markt und Hütten am Rand die Sperren beseitigen und ob mehr als 1278 herauskommt."},
+ "punkte": [
+  {"titel": "Rust ist schneller – gemessen", "hint": "modell.rs, suche.rs, Programm plansuche (Kern-Paket).",
+   "html": "<ul><li><b>Eine Plan-Bewertung</b> (40 Farmen, 2 Einstellungen): Rust 0,0019 s, Python 0,21 s.</li><li><b>Plansuche</b>: Rust 150 Generationen in 2,03 s (0,014 s je Generation), Python 13 s je Generation.</li><li><b>Gleiche Ergebnisse</b>: 6 von 6 Vergleichsplänen gleich bewertet (Äpfel und Summe der Liefertakte); 300 von 300 Plänen gleich als gültig/ungültig beurteilt; den besten Plan bewerten beide mit 1465,5. Gegenproben: eine geänderte Regel macht den jeweiligen Test rot.</li><li>Kern: 257 Tests grün, die Spiel-DLL baut weiter.</li></ul>",
+   "rat": "Plansuche ab jetzt in Rust."},
+  {"titel": "Der neue Plan", "hint": "Deine Vorgabe markt_huetten_weg (Wortlaut 19:29 / 19:36); Abstand „neben“ = höchstens 2 Felder aus der Messung am Ende von Lauf 40c.",
+   "html": "<ul><li>Markt bei (175,288), Hütten bei (214,280), (229,281), (180,289), (235,302) – alle weiter vom Kornspeicher-Eingang weg als jede Farm.</li><li>Jede Hütte kommt in der Bau-Reihenfolge nach den Farmen neben ihr.</li><li>Modell je Takt: <b>1419</b> (alter Plan: 1362 im Modell, 1278 gemessen).</li></ul>",
+   "rat": "Spielen."},
+  {"titel": "Erwartung für den Lauf", "hint": "Vor dem Start aufgeschrieben: lauf40w/erwartung_vor_dem_lauf.md.",
+   "html": "<ul><li><b>Äpfel</b>: zwischen etwa 1332 und 1419 – 1332 hieße, das Modell liegt so hoch wie beim alten Plan (1278 zu 1362); auf jeden Fall über 1278.</li><li><b>Keine langen Sperren</b> durch Mütter und Kinder in der Mitschrift des Bau-Zählers.</li><li>Wie bisher: Holz 40 bei Takt 800, Beliebtheit 10000, keine Widersprüche der Gegenprobe.</li></ul>",
+   "rat": "Liegt das Ergebnis unter 1278, erkläre ich es aus der Mitschrift, bevor ich etwas ändere."},
+  {"titel": "Offen", "hint": "",
+   "html": "<ul><li>Die Hütten-Reihenfolge (takt_erwartung) und das Modell je Takt (economy_takt) rechnen noch in Python.</li><li>Der Regel-Riegel prüft Schreiben über Write/Edit, nicht über Bash-Skripte – die neue Vorgabe habe ich darum von Hand mit seiner Prüfung gegen die Mitschrift geprüft (bestanden).</li><li>Nichts im SamurAI-Repo committet.</li></ul>",
+   "rat": "Als Nächstes auch das Modell je Takt nach Rust."}
+ ]
+}

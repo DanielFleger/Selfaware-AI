@@ -1,0 +1,49 @@
+{
+ "out": "~/Documents/DD-Berichte/SAI/SAI_2026-12-20_offene-punkte-streuung.html",
+ "kennung": "SAI",
+ "bereich": "SamurAI",
+ "datum": "20.12.2026",
+ "titel": "Streuung im Lexikon, offene Punkte geschlossen, Antwort zum Stapeln",
+ "aufgabe": "Daniel 20.12.2026: „ja hochladen dann alle offenen punkte machen u.a. Streuung“; dazu „warum brauchen merceneray post und barracks ienen worker? das wäre mir neu“ und seine Notiz zu Punkt 3: „welche menge an Stacking/Schaden bräuchte es das ein knubble literally nicht zerstörbar ist“.",
+ "speicher": "sai-offene-punkte-streuung-2026-12-20",
+ "ergebnis": "Das Lexikon ist hochgeladen (c23a7c8). Danach: Die Streuungs-Forschung liegt jetzt im Lexikon und gilt fürs Grundspiel – nur Schaden und Reichweiten sind Liga-Werte. Die offenen Punkte aus Teil 13 sind bis auf drei gelesen. Unterkünfte und Söldnerposten haben wirklich keinen Arbeiter; das ist auf beiden Seiten berichtigt. Ein Prüfer fand 15 Punkte, alle behoben. Dieser zweite Stand ist nur lokal gesichert.",
+ "projekt": "shc-lexicon / UCP-Wiki",
+ "sitzung": "SAI: Lexikon hochladen, offene Punkte, Streuung",
+ "personen": "dfl",
+ "auftragsdatei": "shc-lexicon lokal (nach c23a7c8) · UCP-Wiki Zweig docs/buildings 0c2a977 · Ansicht SAI_2026-12-20_ucp-gebaeudeseite-ansicht-2.html",
+ "schlagwort": "lexikon",
+ "frage": {
+  "text": "Soll ich auch diesen zweiten Stand des Lexikons (Streuung, offene Punkte) auf GitHub hochladen?",
+  "rat": "Ja: Er ist vom Prüfer angegriffen und berichtigt, und die Streuung gehört genau dorthin."
+ },
+ "punkte": [
+  {
+   "titel": "Unterkünfte und Söldnerposten: kein Arbeiter",
+   "hint": "updateNeededEmployeeCount @ 0040f620, checkBuildingsNeedPeasants @ 00422b80",
+   "marke": "erledigt",
+   "rat": "Danke für den Hinweis – die „1“ hätte ich nicht als Arbeiterzahl zeigen dürfen, solange ihre Bedeutung nicht gelesen war.",
+   "html": "<p>Du hattest recht. Die Tabelle sagt 1, aber beide Gebäude haben keine Arbeiterart, und der Code überspringt sie an zwei Stellen ausdrücklich. Die 1 löst nur den Hinweis „keine Bauern“ beim Setzen aus. Gebäudeseite und Lexikon zeigen jetzt „–“ mit der Fundstelle.</p>"
+  },
+  {
+   "titel": "Streuung: jetzt im Lexikon, gilt fürs Grundspiel",
+   "hint": "spread_rules.json, Lexikon Teil 13 „Schüsse“",
+   "marke": "erledigt",
+   "rat": "So lassen; die alte Kopie in Selfaware-AI fällt mit dem Neuaufbau weg (die jetzige KI lädt sie noch).",
+   "html": "<ul><li>Die 48 Dateien vom 04.11. sind Byte für Byte ins Lexikon kopiert.</li><li>Grundspiel-Prüfung über den Liga-Code-Abgleich: Zielpunkt, Streuung, Flug, Trefferfenster und Zufallsfüllung ändert die Liga nicht. Sie ändert Schaden, Reichweiten und die Zielbewertung – diese Zahlen von damals sind Liga-Werte.</li><li>Feuerschaden im Grundspiel: 100 je Takt (Flamme 50), Burgherr 25, Feuerwerfer 10, Feuerwache 1 – gemessen hatten wir mit Liga 75/37.</li><li>Zufall: Die Tabelle wird je Spiel aus der Uhrzeit neu gefüllt; den nächsten Einschlag vorhersagen ginge nur, wenn man jede Zahl im Takt mitrechnet – Fairness-Frage für dich.</li></ul>"
+  },
+  {
+   "titel": "Offene Punkte aus Teil 13",
+   "hint": "melee_rules, sight_terrain_rules, tunnel_rules",
+   "marke": "erledigt",
+   "rat": "Die drei Reste brauchen entweder eine Karte im Spiel oder lange Lesearbeit – ich schlage sie nicht als Nächstes vor.",
+   "html": "<ul><li><b>Nahkampf-Reihenfolge:</b> aus der Spieldatei gelesen – zuerst, was in Blickrichtung steht; in Blickrichtung 6 wird ein äußeres Feld nie geprüft (Tabellenfehler, im Spiel nicht ausprobiert).</li><li><b>Tempostufen:</b> Das ist die Grund-Wartezeit je Schritt (Katapult 6, Turm und Rammbock 3, fast alle 1).</li><li><b>Belagerungsturm:</b> fährt ans freie Feld neben der Mauer, dockt an; bei einem Menschen steigen 4 Baumeister aus, ein KI-Turm verlässt nur seine Gruppe.</li><li><b>Bäume:</b> Wer ein Baumfeld betritt, entfernt den Baum; ob man Baumfelder überhaupt betreten kann, ist offen.</li><li><b>Pechgraben:</b> meldet der KI einen Feind nur im Feldzug, nicht im Gefecht.</li><li><b>Noch offen:</b> wie ein menschlicher Tunnelbauer seine Öffnung setzt, Rammbock Zug um Zug, wem Hühner und Kühe auf einer echten Karte gehören.</li></ul>"
+  },
+  {
+   "titel": "Deine Frage: Wie viel Stapeln macht einen Knubbel unzerstörbar?",
+   "hint": "gerechnet aus melee_rules.json und units.json, nicht im Spiel gemessen",
+   "marke": "offen",
+   "rat": "Wenn dich die Zahl interessiert, wäre eine kleine Messung im Sandkasten der Beleg – das frage ich dich vorher, weil dafür das Spiel starten muss.",
+   "html": "<p>Ganz unzerstörbar geht nach dem Code nicht, praktisch fast:</p><ul><li>Jeder Kämpfer schlägt in jedem Takt einen Gegner in seiner Reichweite, alle Treffer eines Takts zählen. 1000 Streitkolbenkämpfer (je 25 gegen einen Schwertkämpfer) machen 25.000 je Takt – so viel Leben hat ein europäischer Schwertkämpfer. Gegen Lanzenträger (10.000 Leben, je 75) reichen 134.</li><li>Ob der Angreifer dann noch zuschlägt, hängt an der Reihenfolge im Takt: Die Einheiten werden nach ihrer Nummer abgearbeitet. Kommt der Knubbel zuerst dran, stirbt der Angreifer, bevor er trifft. Kommt der Angreifer zuerst, trifft er genau einmal.</li><li>Der Angreifer trifft immer nur eine Einheit des Knubbels; ein Streitkolbenkämpfer hat 15.000 Leben, ein einzelner Treffer tötet ihn also nie.</li><li>Fernkampf und Feuer sind davon nicht betroffen: Pfeile treffen weiter, und Feuer schadet jeder Einheit auf dem Feld.</li></ul>"
+  }
+ ]
+}

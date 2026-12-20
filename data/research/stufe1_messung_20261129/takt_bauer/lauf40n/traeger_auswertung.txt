@@ -1,0 +1,14 @@
+abgelegt-zeilen 439 bauern mit voll 40
+wo leer (haeufigste): [((195, 324), 439)]
+summe dauer 147841 modell mit ablegen 142857 modell ohne ablegen 136272
+abstand_ab n mittel_dauer mittel_abstand takte_je_feld(ohne_ablegen) anteil_schraeg
+0 21 61.8 3.1 14.89 0.32
+5 48 132.8 7.0 16.83 0.78
+10 95 217.6 12.2 16.64 0.47
+15 75 291.6 16.8 16.5 0.53
+20 41 382.5 22.0 16.74 0.52
+25 94 458.1 26.8 16.52 0.51
+30 31 537.3 31.5 16.57 0.48
+35 32 649.8 38.1 16.65 0.47
+40 2 713.0 41.0 17.02 0.76
+voller zyklus je bauer: n 410 median 1202 min 390 max 2634

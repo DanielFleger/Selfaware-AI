@@ -1,0 +1,553 @@
+plan tick 1 spieler 1 eintraege 46
+beliebt tick 1 -1 -> 10000
+ohne_arbeit tick 1 -1 -> 0 (leute 0)
+steht tick 1 nr 0 typ 19 (193,320) versuche 1
+steht tick 1 nr 1 typ 26 (175,288) versuche 1
+steht tick 1 nr 2 typ 1 (214,280) versuche 1
+steht tick 1 nr 5 typ 32 (198,322) versuche 1
+steht tick 1 nr 6 typ 32 (197,311) versuche 1
+steht tick 1 nr 7 typ 32 (186,310) versuche 1
+wartet tick 1 nr 3: Gold fuer den Bau fehlt (holz 0 gold -45)
+bau tick 19 nr 3 typ 1 (229,281) holz 5 gold 0 versuch 1
+wartet tick 19 nr 4: noch nicht dran (Takt ab im Plan) (holz 5 gold 5)
+steht tick 20 nr 3 typ 1 (229,281) versuche 1
+verkauf tick 23 aepfel 5 von 6 (reserve 1 fuer 0 leute, platz 26)
+verkauf tick 43 aepfel 5 von 6 (reserve 1 fuer 0 leute, platz 26)
+verkauf tick 63 aepfel 5 von 6 (reserve 1 fuer 0 leute, platz 26)
+zuzug tick 200 uhr 49 -> 0 leute 1 platz 26
+ohne_arbeit tick 200 0 -> 1 (leute 1)
+zuzug tick 400 uhr 49 -> 0 leute 2 platz 26
+ohne_arbeit tick 400 1 -> 2 (leute 2)
+bau tick 407 nr 4 typ 32 (188,326) holz 3 gold 15 versuch 1
+bau tick 407 nr 8 typ 32 (178,330) holz 3 gold 15 versuch 1
+wartet tick 407 nr 9: noch nicht dran (Takt ab im Plan) (holz 35 gold 147)
+steht tick 408 nr 4 typ 32 (188,326) versuche 1
+steht tick 408 nr 8 typ 32 (178,330) versuche 1
+ohne_arbeit tick 529 2 -> 1 (leute 2)
+zuzug tick 600 uhr 49 -> 0 leute 3 platz 26
+ohne_arbeit tick 600 1 -> 2 (leute 3)
+ohne_arbeit tick 729 2 -> 1 (leute 3)
+zuzug tick 800 uhr 49 -> 0 leute 4 platz 26
+monat tick 800 holz 29 gold 120 aepfel 5 leute 4 platz 26 beliebt 10000 uhr 0 ohne_arbeit 2
+ohne_arbeit tick 800 1 -> 2 (leute 4)
+ohne_arbeit tick 929 2 -> 1 (leute 4)
+zuzug tick 1000 uhr 49 -> 0 leute 5 platz 26
+ohne_arbeit tick 1000 1 -> 2 (leute 5)
+bau tick 1036 nr 9 typ 32 (176,315) holz 3 gold 15 versuch 1
+bau tick 1036 nr 10 typ 32 (176,305) holz 3 gold 15 versuch 1
+bau tick 1036 nr 11 typ 32 (207,312) holz 3 gold 15 versuch 1
+bau tick 1036 nr 12 typ 32 (208,322) holz 3 gold 15 versuch 1
+bau tick 1036 nr 13 typ 32 (168,328) holz 3 gold 15 versuch 1
+bau tick 1036 nr 14 typ 32 (199,332) holz 3 gold 15 versuch 1
+bau tick 1036 nr 15 typ 32 (207,302) holz 3 gold 15 versuch 1
+bau tick 1036 nr 16 typ 32 (189,336) holz 3 gold 15 versuch 1
+wartet tick 1036 nr 17: Gold fuer den Bau fehlt (holz 29 gold 120)
+steht tick 1037 nr 9 typ 32 (176,315) versuche 1
+steht tick 1037 nr 10 typ 32 (176,305) versuche 1
+steht tick 1037 nr 11 typ 32 (207,312) versuche 1
+steht tick 1037 nr 12 typ 32 (208,322) versuche 1
+steht tick 1037 nr 13 typ 32 (168,328) versuche 1
+steht tick 1037 nr 14 typ 32 (199,332) versuche 1
+steht tick 1037 nr 15 typ 32 (207,302) versuche 1
+steht tick 1037 nr 16 typ 32 (189,336) versuche 1
+ohne_arbeit tick 1129 2 -> 1 (leute 5)
+zuzug tick 1200 uhr 49 -> 0 leute 6 platz 26
+ohne_arbeit tick 1200 1 -> 2 (leute 6)
+ohne_arbeit tick 1329 2 -> 1 (leute 6)
+zuzug tick 1400 uhr 49 -> 0 leute 7 platz 26
+ohne_arbeit tick 1400 1 -> 2 (leute 7)
+ohne_arbeit tick 1529 2 -> 1 (leute 7)
+zuzug tick 1600 uhr 49 -> 0 leute 8 platz 26
+monat tick 1600 holz 5 gold 0 aepfel 4 leute 8 platz 26 beliebt 10000 uhr 0 ohne_arbeit 2
+ohne_arbeit tick 1600 1 -> 2 (leute 8)
+verkauf tick 1662 aepfel 5 von 6 (reserve 1 fuer 8 leute, platz 26)
+bau tick 1663 nr 17 typ 32 (196,301) holz 3 gold 15 versuch 1
+wartet tick 1663 nr 18: Gold fuer den Bau fehlt (holz 5 gold 15)
+steht tick 1664 nr 17 typ 32 (196,301) versuche 1
+ohne_arbeit tick 1729 2 -> 1 (leute 8)
+zuzug tick 1800 uhr 49 -> 0 leute 9 platz 26
+ohne_arbeit tick 1800 1 -> 2 (leute 9)
+ohne_arbeit tick 1929 2 -> 1 (leute 9)
+zuzug tick 2000 uhr 49 -> 0 leute 10 platz 26
+ohne_arbeit tick 2000 1 -> 2 (leute 10)
+verkauf tick 2124 aepfel 5 von 6 (reserve 1 fuer 10 leute, platz 26)
+wartet tick 2125 nr 18: Holz fehlt, Gold reicht nicht fuer Bau und Holz (holz 2 gold 15)
+ohne_arbeit tick 2129 2 -> 1 (leute 10)
+zuzug tick 2200 uhr 49 -> 0 leute 11 platz 26
+ohne_arbeit tick 2200 1 -> 2 (leute 11)
+verkauf tick 2274 aepfel 5 von 7 (reserve 2 fuer 11 leute, platz 26)
+kauf tick 2275 holz 1x5 fuer 15 gold (fuer nr 18, hat holz 2 gold 30)
+wartet tick 2275 nr 18: Holz gekauft, Bau im naechsten Takt (holz 2 gold 30)
+bau tick 2276 nr 18 typ 32 (209,332) holz 3 gold 15 versuch 1
+wartet tick 2276 nr 19: Gold fuer den Bau fehlt (holz 7 gold 15)
+steht tick 2277 nr 18 typ 32 (209,332) versuche 1
+ohne_arbeit tick 2329 2 -> 1 (leute 11)
+zuzug tick 2400 uhr 49 -> 0 leute 12 platz 26
+monat tick 2400 holz 4 gold 0 aepfel 3 leute 12 platz 26 beliebt 10000 uhr 0 ohne_arbeit 2
+ohne_arbeit tick 2400 1 -> 2 (leute 12)
+ohne_arbeit tick 2529 2 -> 1 (leute 12)
+zuzug tick 2600 uhr 49 -> 0 leute 13 platz 26
+ohne_arbeit tick 2600 1 -> 2 (leute 13)
+verkauf tick 2602 aepfel 5 von 7 (reserve 2 fuer 13 leute, platz 26)
+bau tick 2603 nr 19 typ 32 (199,342) holz 3 gold 15 versuch 1
+wartet tick 2603 nr 20: Gold fuer den Bau fehlt (holz 4 gold 15)
+steht tick 2604 nr 19 typ 32 (199,342) versuche 1
+ohne_arbeit tick 2729 2 -> 1 (leute 13)
+zuzug tick 2800 uhr 49 -> 0 leute 14 platz 26
+ohne_arbeit tick 2800 1 -> 2 (leute 14)
+verkauf tick 2915 aepfel 5 von 7 (reserve 2 fuer 14 leute, platz 26)
+wartet tick 2916 nr 20: Holz fehlt, Gold reicht nicht fuer Bau und Holz (holz 1 gold 15)
+ohne_arbeit tick 2929 2 -> 1 (leute 14)
+zuzug tick 3000 uhr 49 -> 0 leute 15 platz 26
+ohne_arbeit tick 3000 1 -> 2 (leute 15)
+verkauf tick 3064 aepfel 5 von 7 (reserve 2 fuer 15 leute, platz 26)
+kauf tick 3065 holz 1x5 fuer 15 gold (fuer nr 20, hat holz 1 gold 30)
+wartet tick 3065 nr 20: Holz gekauft, Bau im naechsten Takt (holz 1 gold 30)
+bau tick 3066 nr 20 typ 32 (165,294) holz 3 gold 15 versuch 1
+wartet tick 3066 nr 21: Gold fuer den Bau fehlt (holz 6 gold 15)
+steht tick 3067 nr 20 typ 32 (165,294) versuche 1
+ohne_arbeit tick 3129 2 -> 1 (leute 15)
+zuzug tick 3200 uhr 49 -> 0 leute 16 platz 26
+monat tick 3200 holz 3 gold 0 aepfel 4 leute 16 platz 26 beliebt 10000 uhr 0 ohne_arbeit 2
+ohne_arbeit tick 3200 1 -> 2 (leute 16)
+verkauf tick 3309 aepfel 5 von 7 (reserve 2 fuer 16 leute, platz 26)
+bau tick 3310 nr 21 typ 32 (175,294) holz 3 gold 15 versuch 1
+wartet tick 3310 nr 22: Gold fuer den Bau fehlt (holz 3 gold 15)
+steht tick 3311 nr 21 typ 32 (175,294) versuche 1
+ohne_arbeit tick 3329 2 -> 1 (leute 16)
+zuzug tick 3400 uhr 49 -> 0 leute 17 platz 26
+ohne_arbeit tick 3400 1 -> 2 (leute 17)
+verkauf tick 3511 aepfel 5 von 7 (reserve 2 fuer 17 leute, platz 26)
+wartet tick 3512 nr 22: Holz fehlt, Gold reicht nicht fuer Bau und Holz (holz 0 gold 15)
+ohne_arbeit tick 3529 2 -> 1 (leute 17)
+verkauf tick 3573 aepfel 5 von 7 (reserve 2 fuer 17 leute, platz 26)
+kauf tick 3574 holz 1x5 fuer 15 gold (fuer nr 22, hat holz 0 gold 30)
+wartet tick 3574 nr 22: Holz gekauft, Bau im naechsten Takt (holz 0 gold 30)
+bau tick 3575 nr 22 typ 32 (165,304) holz 3 gold 15 versuch 1
+wartet tick 3575 nr 23: Gold fuer den Bau fehlt (holz 5 gold 15)
+steht tick 3576 nr 22 typ 32 (165,304) versuche 1
+zuzug tick 3600 uhr 49 -> 0 leute 18 platz 26
+ohne_arbeit tick 3600 1 -> 2 (leute 18)
+ohne_arbeit tick 3729 2 -> 1 (leute 18)
+zuzug tick 3800 uhr 49 -> 0 leute 19 platz 26
+ohne_arbeit tick 3800 1 -> 2 (leute 19)
+verkauf tick 3861 aepfel 5 von 7 (reserve 2 fuer 19 leute, platz 26)
+wartet tick 3862 nr 23: Holz fehlt, Gold reicht nicht fuer Bau und Holz (holz 2 gold 15)
+ohne_arbeit tick 3929 2 -> 1 (leute 19)
+verkauf tick 3946 aepfel 5 von 7 (reserve 2 fuer 19 leute, platz 26)
+kauf tick 3947 holz 1x5 fuer 15 gold (fuer nr 23, hat holz 2 gold 30)
+wartet tick 3947 nr 23: Holz gekauft, Bau im naechsten Takt (holz 2 gold 30)
+bau tick 3948 nr 23 typ 32 (165,314) holz 3 gold 15 versuch 1
+wartet tick 3948 nr 24: Gold fuer den Bau fehlt (holz 7 gold 15)
+steht tick 3949 nr 23 typ 32 (165,314) versuche 1
+zuzug tick 4000 uhr 49 -> 0 leute 20 platz 26
+monat tick 4000 holz 4 gold 0 aepfel 3 leute 20 platz 26 beliebt 10000 uhr 0 ohne_arbeit 2
+ohne_arbeit tick 4000 1 -> 2 (leute 20)
+verkauf tick 4089 aepfel 5 von 7 (reserve 2 fuer 20 leute, platz 26)
+bau tick 4090 nr 24 typ 32 (207,292) holz 3 gold 15 versuch 1
+wartet tick 4090 nr 25: Gold fuer den Bau fehlt (holz 4 gold 15)
+steht tick 4091 nr 24 typ 32 (207,292) versuche 1
+ohne_arbeit tick 4129 2 -> 1 (leute 20)
+verkauf tick 4167 aepfel 5 von 7 (reserve 2 fuer 20 leute, platz 26)
+wartet tick 4168 nr 25: Holz fehlt, Gold reicht nicht fuer Bau und Holz (holz 1 gold 15)
+zuzug tick 4200 uhr 49 -> 0 leute 21 platz 26
+ohne_arbeit tick 4200 1 -> 2 (leute 21)
+ohne_arbeit tick 4329 2 -> 1 (leute 21)
+verkauf tick 4383 aepfel 5 von 7 (reserve 2 fuer 21 leute, platz 26)
+kauf tick 4384 holz 1x5 fuer 15 gold (fuer nr 25, hat holz 1 gold 30)
+wartet tick 4384 nr 25: Holz gekauft, Bau im naechsten Takt (holz 1 gold 30)
+bau tick 4385 nr 25 typ 32 (217,292) holz 3 gold 15 versuch 1
+wartet tick 4385 nr 26: Gold fuer den Bau fehlt (holz 6 gold 15)
+steht tick 4386 nr 25 typ 32 (217,292) versuche 1
+zuzug tick 4400 uhr 49 -> 0 leute 22 platz 26
+ohne_arbeit tick 4400 1 -> 2 (leute 22)
+verkauf tick 4409 aepfel 5 von 7 (reserve 2 fuer 22 leute, platz 26)
+bau tick 4410 nr 26 typ 32 (218,312) holz 3 gold 15 versuch 1
+wartet tick 4410 nr 27: Gold fuer den Bau fehlt (holz 3 gold 15)
+steht tick 4411 nr 26 typ 32 (218,312) versuche 1
+ohne_arbeit tick 4529 2 -> 1 (leute 22)
+verkauf tick 4597 aepfel 5 von 7 (reserve 2 fuer 22 leute, platz 26)
+wartet tick 4598 nr 27: Holz fehlt, Gold reicht nicht fuer Bau und Holz (holz 0 gold 15)
+zuzug tick 4600 uhr 49 -> 0 leute 23 platz 26
+ohne_arbeit tick 4600 1 -> 2 (leute 23)
+ohne_arbeit tick 4729 2 -> 1 (leute 23)
+verkauf tick 4758 aepfel 5 von 7 (reserve 2 fuer 23 leute, platz 26)
+kauf tick 4759 holz 1x5 fuer 15 gold (fuer nr 27, hat holz 0 gold 30)
+wartet tick 4759 nr 27: Holz gekauft, Bau im naechsten Takt (holz 0 gold 30)
+bau tick 4760 nr 27 typ 32 (163,338) holz 3 gold 15 versuch 1
+wartet tick 4760 nr 28: Gold fuer den Bau fehlt (holz 5 gold 15)
+steht tick 4761 nr 27 typ 32 (163,338) versuche 1
+zuzug tick 4800 uhr 49 -> 0 leute 24 platz 26
+monat tick 4800 holz 2 gold 0 aepfel 5 leute 24 platz 26 beliebt 10000 uhr 0 ohne_arbeit 2
+ohne_arbeit tick 4800 1 -> 2 (leute 24)
+verkauf tick 4819 aepfel 5 von 8 (reserve 3 fuer 24 leute, platz 26)
+wartet tick 4820 nr 28: Holz fehlt, Gold reicht nicht fuer Bau und Holz (holz 2 gold 15)
+ohne_arbeit tick 4929 2 -> 1 (leute 24)
+verkauf tick 4990 aepfel 5 von 8 (reserve 3 fuer 24 leute, platz 26)
+kauf tick 4991 holz 1x5 fuer 15 gold (fuer nr 28, hat holz 2 gold 30)
+wartet tick 4991 nr 28: Holz gekauft, Bau im naechsten Takt (holz 2 gold 30)
+bau tick 4992 nr 28 typ 32 (189,346) holz 3 gold 15 versuch 1
+wartet tick 4992 nr 29: Gold fuer den Bau fehlt (holz 7 gold 15)
+steht tick 4993 nr 28 typ 32 (189,346) versuche 1
+zuzug tick 5000 uhr 49 -> 0 leute 25 platz 26
+ohne_arbeit tick 5000 1 -> 2 (leute 25)
+verkauf tick 5046 aepfel 5 von 8 (reserve 3 fuer 25 leute, platz 26)
+bau tick 5047 nr 29 typ 32 (185,290) holz 3 gold 15 versuch 1
+wartet tick 5047 nr 30: Gold fuer den Bau fehlt (holz 4 gold 15)
+steht tick 5048 nr 29 typ 32 (185,290) versuche 1
+verkauf tick 5076 aepfel 5 von 8 (reserve 3 fuer 25 leute, platz 26)
+wartet tick 5077 nr 30: Holz fehlt, Gold reicht nicht fuer Bau und Holz (holz 1 gold 15)
+ohne_arbeit tick 5129 2 -> 1 (leute 25)
+zuzug tick 5200 uhr 49 -> 0 leute 26 platz 26
+ohne_arbeit tick 5200 1 -> 2 (leute 26)
+verkauf tick 5283 aepfel 5 von 8 (reserve 3 fuer 26 leute, platz 26)
+kauf tick 5284 holz 1x5 fuer 15 gold (fuer nr 30, hat holz 1 gold 30)
+wartet tick 5284 nr 30: Holz gekauft, Bau im naechsten Takt (holz 1 gold 30)
+bau tick 5285 nr 30 typ 32 (195,290) holz 3 gold 15 versuch 1
+wartet tick 5285 nr 31: Holz fehlt, Gold reicht nicht fuer Bau und Holz (holz 6 gold 15)
+steht tick 5286 nr 30 typ 32 (195,290) versuche 1
+ohne_arbeit tick 5329 2 -> 1 (leute 26)
+verkauf tick 5337 aepfel 5 von 8 (reserve 3 fuer 26 leute, platz 26)
+kauf tick 5338 holz 1x5 fuer 15 gold (fuer nr 31, hat holz 3 gold 15)
+wartet tick 5338 nr 31: Holz gekauft, Bau im naechsten Takt (holz 3 gold 15)
+bau tick 5339 nr 31 typ 1 (180,289) holz 5 gold 0 versuch 1
+wartet tick 5339 nr 32: Gold fuer den Bau fehlt (holz 8 gold 0)
+steht tick 5340 nr 31 typ 1 (180,289) versuche 1
+verkauf tick 5377 aepfel 5 von 8 (reserve 3 fuer 26 leute, platz 34)
+bau tick 5378 nr 32 typ 32 (219,322) holz 3 gold 15 versuch 1
+wartet tick 5378 nr 33: Gold fuer den Bau fehlt (holz 3 gold 15)
+steht tick 5379 nr 32 typ 32 (219,322) versuche 1
+zuzug tick 5400 uhr 49 -> 0 leute 27 platz 34
+ohne_arbeit tick 5400 1 -> 2 (leute 27)
+ohne_arbeit tick 5529 2 -> 1 (leute 27)
+verkauf tick 5562 aepfel 5 von 8 (reserve 3 fuer 27 leute, platz 34)
+wartet tick 5563 nr 33: Holz fehlt, Gold reicht nicht fuer Bau und Holz (holz 0 gold 15)
+zuzug tick 5600 uhr 49 -> 0 leute 28 platz 34
+monat tick 5600 holz 0 gold 15 aepfel 3 leute 28 platz 34 beliebt 10000 uhr 0 ohne_arbeit 2
+ohne_arbeit tick 5600 1 -> 2 (leute 28)
+ohne_arbeit tick 5729 2 -> 1 (leute 28)
+zuzug tick 5800 uhr 49 -> 0 leute 29 platz 34
+ohne_arbeit tick 5800 1 -> 2 (leute 29)
+verkauf tick 5809 aepfel 5 von 8 (reserve 3 fuer 29 leute, platz 34)
+kauf tick 5810 holz 1x5 fuer 15 gold (fuer nr 33, hat holz 0 gold 30)
+wartet tick 5810 nr 33: Holz gekauft, Bau im naechsten Takt (holz 0 gold 30)
+bau tick 5811 nr 33 typ 32 (219,332) holz 3 gold 15 versuch 1
+wartet tick 5811 nr 34: Gold fuer den Bau fehlt (holz 5 gold 15)
+steht tick 5812 nr 33 typ 32 (219,332) versuche 1
+verkauf tick 5863 aepfel 5 von 8 (reserve 3 fuer 29 leute, platz 34)
+wartet tick 5864 nr 34: Holz fehlt, Gold reicht nicht fuer Bau und Holz (holz 2 gold 15)
+verkauf tick 5895 aepfel 5 von 8 (reserve 3 fuer 29 leute, platz 34)
+kauf tick 5896 holz 1x5 fuer 15 gold (fuer nr 34, hat holz 2 gold 30)
+wartet tick 5896 nr 34: Holz gekauft, Bau im naechsten Takt (holz 2 gold 30)
+bau tick 5897 nr 34 typ 32 (219,342) holz 3 gold 15 versuch 1
+wartet tick 5897 nr 35: Gold fuer den Bau fehlt (holz 7 gold 15)
+steht tick 5898 nr 34 typ 32 (219,342) versuche 1
+verkauf tick 5928 aepfel 5 von 8 (reserve 3 fuer 29 leute, platz 34)
+ohne_arbeit tick 5929 2 -> 1 (leute 29)
+bau tick 5929 nr 35 typ 32 (157,324) holz 3 gold 15 versuch 1
+wartet tick 5929 nr 36: Gold fuer den Bau fehlt (holz 4 gold 15)
+steht tick 5930 nr 35 typ 32 (157,324) versuche 1
+zuzug tick 6000 uhr 49 -> 0 leute 30 platz 34
+ohne_arbeit tick 6000 1 -> 2 (leute 30)
+ohne_arbeit tick 6129 2 -> 1 (leute 30)
+zuzug tick 6200 uhr 49 -> 0 leute 31 platz 34
+ohne_arbeit tick 6200 1 -> 2 (leute 31)
+verkauf tick 6229 aepfel 5 von 8 (reserve 3 fuer 31 leute, platz 34)
+wartet tick 6230 nr 36: Holz fehlt, Gold reicht nicht fuer Bau und Holz (holz 1 gold 15)
+verkauf tick 6245 aepfel 5 von 8 (reserve 3 fuer 31 leute, platz 34)
+kauf tick 6246 holz 1x5 fuer 15 gold (fuer nr 36, hat holz 1 gold 30)
+wartet tick 6246 nr 36: Holz gekauft, Bau im naechsten Takt (holz 1 gold 30)
+bau tick 6247 nr 36 typ 32 (199,352) holz 3 gold 15 versuch 1
+wartet tick 6247 nr 37: Gold fuer den Bau fehlt (holz 6 gold 15)
+steht tick 6248 nr 36 typ 32 (199,352) versuche 1
+verkauf tick 6285 aepfel 5 von 8 (reserve 3 fuer 31 leute, platz 34)
+bau tick 6286 nr 37 typ 32 (219,352) holz 3 gold 15 versuch 1
+wartet tick 6286 nr 38: Gold fuer den Bau fehlt (holz 3 gold 15)
+steht tick 6287 nr 37 typ 32 (219,352) versuche 1
+ohne_arbeit tick 6329 2 -> 1 (leute 31)
+verkauf tick 6339 aepfel 5 von 8 (reserve 3 fuer 31 leute, platz 34)
+wartet tick 6340 nr 38: Holz fehlt, Gold reicht nicht fuer Bau und Holz (holz 0 gold 15)
+verkauf tick 6393 aepfel 5 von 8 (reserve 3 fuer 31 leute, platz 34)
+kauf tick 6394 holz 1x5 fuer 15 gold (fuer nr 38, hat holz 0 gold 30)
+wartet tick 6394 nr 38: Holz gekauft, Bau im naechsten Takt (holz 0 gold 30)
+bau tick 6395 nr 38 typ 32 (155,284) holz 3 gold 15 versuch 1
+wartet tick 6395 nr 39: Gold fuer den Bau fehlt (holz 5 gold 15)
+steht tick 6396 nr 38 typ 32 (155,284) versuche 1
+zuzug tick 6400 uhr 49 -> 0 leute 32 platz 34
+monat tick 6400 holz 2 gold 0 aepfel 4 leute 32 platz 34 beliebt 10000 uhr 0 ohne_arbeit 2
+ohne_arbeit tick 6400 1 -> 2 (leute 32)
+verkauf tick 6445 aepfel 5 von 8 (reserve 3 fuer 32 leute, platz 34)
+wartet tick 6446 nr 39: Holz fehlt, Gold reicht nicht fuer Bau und Holz (holz 2 gold 15)
+verkauf tick 6483 aepfel 5 von 8 (reserve 3 fuer 32 leute, platz 34)
+kauf tick 6484 holz 1x5 fuer 15 gold (fuer nr 39, hat holz 2 gold 30)
+wartet tick 6484 nr 39: Holz gekauft, Bau im naechsten Takt (holz 2 gold 30)
+bau tick 6485 nr 39 typ 32 (165,284) holz 3 gold 15 versuch 1
+wartet tick 6485 nr 40: Gold fuer den Bau fehlt (holz 7 gold 15)
+steht tick 6486 nr 39 typ 32 (165,284) versuche 1
+verkauf tick 6511 aepfel 5 von 8 (reserve 3 fuer 32 leute, platz 34)
+bau tick 6512 nr 40 typ 32 (155,294) holz 3 gold 15 versuch 1
+wartet tick 6512 nr 41: Gold fuer den Bau fehlt (holz 4 gold 15)
+steht tick 6513 nr 40 typ 32 (155,294) versuche 1
+ohne_arbeit tick 6529 2 -> 1 (leute 32)
+zuzug tick 6600 uhr 49 -> 0 leute 33 platz 34
+ohne_arbeit tick 6600 1 -> 2 (leute 33)
+verkauf tick 6705 aepfel 5 von 8 (reserve 3 fuer 33 leute, platz 34)
+wartet tick 6706 nr 41: Holz fehlt, Gold reicht nicht fuer Bau und Holz (holz 1 gold 15)
+ohne_arbeit tick 6729 2 -> 1 (leute 33)
+verkauf tick 6768 aepfel 5 von 8 (reserve 3 fuer 33 leute, platz 34)
+kauf tick 6769 holz 1x5 fuer 15 gold (fuer nr 41, hat holz 1 gold 30)
+wartet tick 6769 nr 41: Holz gekauft, Bau im naechsten Takt (holz 1 gold 30)
+bau tick 6770 nr 41 typ 32 (225,302) holz 3 gold 15 versuch 1
+wartet tick 6770 nr 42: Holz fehlt, Gold reicht nicht fuer Bau und Holz (holz 6 gold 15)
+steht tick 6771 nr 41 typ 32 (225,302) versuche 1
+zuzug tick 6800 uhr 49 -> 0 leute 34 platz 34
+ohne_arbeit tick 6800 1 -> 2 (leute 34)
+ohne_arbeit tick 6929 2 -> 1 (leute 34)
+uhr_voll tick 7000 leute 34 platz 34: ein Bauer wartet auf einen Wohnplatz
+verkauf tick 7051 aepfel 5 von 8 (reserve 3 fuer 34 leute, platz 34)
+kauf tick 7052 holz 1x5 fuer 15 gold (fuer nr 42, hat holz 3 gold 15)
+wartet tick 7052 nr 42: Holz gekauft, Bau im naechsten Takt (holz 3 gold 15)
+bau tick 7053 nr 42 typ 1 (235,302) holz 5 gold 0 versuch 1
+wartet tick 7053 nr 43: Gold fuer den Bau fehlt (holz 8 gold 0)
+steht tick 7054 nr 42 typ 1 (235,302) versuche 1
+zuzug tick 7056 uhr 50 -> 0 leute 35 platz 42
+uhr_frei tick 7056 nach 56 takten
+ohne_arbeit tick 7056 1 -> 2 (leute 35)
+verkauf tick 7102 aepfel 5 von 8 (reserve 3 fuer 35 leute, platz 42)
+bau tick 7103 nr 43 typ 32 (155,304) holz 3 gold 15 versuch 1
+wartet tick 7103 nr 44: Gold fuer den Bau fehlt (holz 3 gold 15)
+steht tick 7104 nr 43 typ 32 (155,304) versuche 1
+ohne_arbeit tick 7129 2 -> 1 (leute 35)
+verkauf tick 7163 aepfel 5 von 8 (reserve 3 fuer 35 leute, platz 42)
+wartet tick 7164 nr 44: Holz fehlt, Gold reicht nicht fuer Bau und Holz (holz 0 gold 15)
+verkauf tick 7179 aepfel 5 von 8 (reserve 3 fuer 35 leute, platz 42)
+kauf tick 7180 holz 1x5 fuer 15 gold (fuer nr 44, hat holz 0 gold 30)
+wartet tick 7180 nr 44: Holz gekauft, Bau im naechsten Takt (holz 0 gold 30)
+bau tick 7181 nr 44 typ 32 (155,314) holz 3 gold 15 versuch 1
+wartet tick 7181 nr 45: Gold fuer den Bau fehlt (holz 5 gold 15)
+steht tick 7182 nr 44 typ 32 (155,314) versuche 1
+monat tick 7200 holz 2 gold 0 aepfel 2 leute 35 platz 42 beliebt 10000 uhr 36 ohne_arbeit 1
+verkauf tick 7229 aepfel 5 von 8 (reserve 3 fuer 35 leute, platz 42)
+wartet tick 7230 nr 45: Holz fehlt, Gold reicht nicht fuer Bau und Holz (holz 2 gold 15)
+zuzug tick 7256 uhr 49 -> 0 leute 36 platz 42
+ohne_arbeit tick 7256 1 -> 2 (leute 36)
+verkauf tick 7299 aepfel 5 von 9 (reserve 4 fuer 36 leute, platz 42)
+kauf tick 7300 holz 1x5 fuer 15 gold (fuer nr 45, hat holz 2 gold 30)
+wartet tick 7300 nr 45: Holz gekauft, Bau im naechsten Takt (holz 2 gold 30)
+bau tick 7301 nr 45 typ 32 (209,348) holz 3 gold 15 versuch 1
+steht tick 7302 nr 45 typ 32 (209,348) versuche 1
+plan_fertig tick 7302
+ohne_arbeit tick 7329 2 -> 1 (leute 36)
+verkauf tick 7367 aepfel 5 von 9 (reserve 4 fuer 36 leute, platz 42)
+verkauf tick 7446 aepfel 5 von 9 (reserve 4 fuer 36 leute, platz 42)
+zuzug tick 7456 uhr 49 -> 0 leute 37 platz 42
+ohne_arbeit tick 7456 1 -> 2 (leute 37)
+ohne_arbeit tick 7529 2 -> 1 (leute 37)
+verkauf tick 7547 aepfel 5 von 9 (reserve 4 fuer 37 leute, platz 42)
+verkauf tick 7648 aepfel 5 von 9 (reserve 4 fuer 37 leute, platz 42)
+zuzug tick 7656 uhr 49 -> 0 leute 38 platz 42
+ohne_arbeit tick 7656 1 -> 2 (leute 38)
+ohne_arbeit tick 7729 2 -> 1 (leute 38)
+verkauf tick 7740 aepfel 5 von 9 (reserve 4 fuer 38 leute, platz 42)
+verkauf tick 7784 aepfel 5 von 9 (reserve 4 fuer 38 leute, platz 42)
+zuzug tick 7856 uhr 49 -> 0 leute 39 platz 42
+ohne_arbeit tick 7856 1 -> 2 (leute 39)
+verkauf tick 7913 aepfel 5 von 9 (reserve 4 fuer 39 leute, platz 42)
+ohne_arbeit tick 7929 2 -> 1 (leute 39)
+verkauf tick 7937 aepfel 5 von 9 (reserve 4 fuer 39 leute, platz 42)
+monat tick 8000 holz 4 gold 120 aepfel 6 leute 39 platz 42 beliebt 10000 uhr 36 ohne_arbeit 1
+verkauf tick 8022 aepfel 5 von 9 (reserve 4 fuer 39 leute, platz 42)
+verkauf tick 8055 aepfel 5 von 9 (reserve 4 fuer 39 leute, platz 42)
+zuzug tick 8056 uhr 49 -> 0 leute 40 platz 42
+ohne_arbeit tick 8056 1 -> 2 (leute 40)
+verkauf tick 8117 aepfel 5 von 9 (reserve 4 fuer 40 leute, platz 42)
+ohne_arbeit tick 8129 2 -> 1 (leute 40)
+zuzug tick 8256 uhr 49 -> 0 leute 41 platz 42
+ohne_arbeit tick 8256 1 -> 2 (leute 41)
+verkauf tick 8262 aepfel 5 von 9 (reserve 4 fuer 41 leute, platz 42)
+ohne_arbeit tick 8329 2 -> 1 (leute 41)
+verkauf tick 8417 aepfel 5 von 9 (reserve 4 fuer 41 leute, platz 42)
+zuzug tick 8456 uhr 49 -> 0 leute 42 platz 42
+ohne_arbeit tick 8456 1 -> 2 (leute 42)
+verkauf tick 8459 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 8485 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 8523 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 8569 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+uhr_voll tick 8656 leute 42 platz 42: ein Bauer wartet auf einen Wohnplatz
+verkauf tick 8656 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+monat tick 8800 holz 4 gold 270 aepfel 7 leute 42 platz 42 beliebt 10000 uhr 50 ohne_arbeit 2
+verkauf tick 8871 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 8955 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 8983 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 9018 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 9045 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 9143 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 9226 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 9253 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 9263 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 9327 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 9365 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 9386 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 9545 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 9585 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+monat tick 9600 holz 4 gold 480 aepfel 5 leute 42 platz 42 beliebt 10000 uhr 50 ohne_arbeit 2
+verkauf tick 9696 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 9783 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 9828 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 9851 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 9910 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 9977 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 10004 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 10120 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 10137 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 10209 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 10331 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 10383 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 10395 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+monat tick 10400 holz 4 gold 675 aepfel 5 leute 42 platz 42 beliebt 10000 uhr 50 ohne_arbeit 2
+verkauf tick 10516 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 10561 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 10576 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 10599 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 10804 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 10839 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 10924 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 11090 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 11113 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 11132 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+monat tick 11200 holz 4 gold 825 aepfel 9 leute 42 platz 42 beliebt 10000 uhr 50 ohne_arbeit 2
+verkauf tick 11200 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 11208 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 11262 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 11291 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 11321 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 11403 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 11500 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 11581 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 11623 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 11679 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 11709 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 11736 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 11810 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 11897 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 11954 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+monat tick 12000 holz 4 gold 1050 aepfel 5 leute 42 platz 42 beliebt 10000 uhr 50 ohne_arbeit 2
+verkauf tick 12069 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 12242 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 12321 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 12412 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 12494 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 12522 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 12532 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 12627 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 12654 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 12679 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 12716 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+monat tick 12800 holz 4 gold 1215 aepfel 7 leute 42 platz 42 beliebt 10000 uhr 50 ohne_arbeit 2
+verkauf tick 12922 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 13011 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 13048 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 13101 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 13125 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 13161 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 13211 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 13258 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 13324 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 13356 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 13417 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 13427 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 13460 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 13547 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+monat tick 13600 holz 4 gold 1425 aepfel 8 leute 42 platz 42 beliebt 10000 uhr 50 ohne_arbeit 2
+verkauf tick 13616 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 13696 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 13736 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 13865 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 13989 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 14060 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 14124 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 14223 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 14229 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 14369 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+monat tick 14400 holz 4 gold 1575 aepfel 5 leute 42 platz 42 beliebt 10000 uhr 50 ohne_arbeit 2
+verkauf tick 14425 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 14525 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 14544 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 14588 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 14629 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 14646 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 14677 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 14720 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 14787 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 14808 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 15004 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 15122 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 15151 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 15194 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+monat tick 15200 holz 4 gold 1785 aepfel 4 leute 42 platz 42 beliebt 10000 uhr 50 ohne_arbeit 2
+verkauf tick 15277 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 15323 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 15355 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 15431 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 15465 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 15492 aepfel 5 von 10 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 15520 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 15545 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 15554 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 15589 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 15832 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 15862 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+monat tick 16000 holz 4 gold 1965 aepfel 6 leute 42 platz 42 beliebt 10000 uhr 50 ohne_arbeit 2
+verkauf tick 16039 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 16141 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 16207 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 16256 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 16348 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 16438 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 16458 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 16513 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 16614 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 16646 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 16751 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+monat tick 16800 holz 4 gold 2130 aepfel 4 leute 42 platz 42 beliebt 10000 uhr 50 ohne_arbeit 2
+verkauf tick 16820 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 16856 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 16884 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 16897 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 16972 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 17109 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 17152 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 17229 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 17268 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 17309 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 17345 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 17389 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 17407 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 17421 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 17482 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 17533 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+monat tick 17600 holz 4 gold 2370 aepfel 5 leute 42 platz 42 beliebt 10000 uhr 50 ohne_arbeit 2
+verkauf tick 17830 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 17930 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 17980 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 18072 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 18246 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 18265 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 18281 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 18294 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+monat tick 18400 holz 4 gold 2490 aepfel 6 leute 42 platz 42 beliebt 10000 uhr 50 ohne_arbeit 2
+verkauf tick 18423 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 18545 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 18625 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 18635 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 18655 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 18725 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 18735 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 18770 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 18790 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 18825 aepfel 5 von 10 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 18835 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 18847 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 18911 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+verkauf tick 19161 aepfel 5 von 9 (reserve 4 fuer 42 leute, platz 42)
+monat tick 19200 holz 4 gold 2700 aepfel 5 leute 42 platz 42 beliebt 10000 uhr 50 ohne_arbeit 2

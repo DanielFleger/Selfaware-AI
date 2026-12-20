@@ -1,0 +1,26 @@
+{
+ "out": "~/Documents/DD-Berichte/SAI/SAI_2026-11-30_schraeg-probe-v2.html",
+ "kennung": "SAI", "bereich": "SamurAI", "datum": "30.11.2026 20:44",
+ "titel": "Schräge Schritte erklären die Lücke nicht – sie hängt am Standort des Kornspeichers",
+ "aufgabe": "Daniel 20:41: „Ja, prüfen“ (ob schräge Schritte die Lücke in 40w, 40l, 40m erklären).",
+ "speicher": "sai-schraeg-probe-2026-11-30",
+ "ergebnis": "Widerlegt: Wer schräge Schritte teurer rechnet, trifft zwar die drei 40er-Läufe mit einer Pflückzeit, verfehlt aber die 11 älteren Läufe doppelt so stark. Die Lücke tritt nur in den 4 Läufen auf, deren Kornspeicher bei (193,320) steht – in keinem der 11 Läufe mit Kornspeicher bei (190,336).",
+ "projekt": "Selfaware-AI #367", "sitzung": "SAI", "personen": "dfl",
+ "auftragsdatei": "data/research/stufe1_messung_20261129/schraeg_probe/ (alte_laeufe.py, alte_laeufe.txt, ergebnis_verzug329.txt, ergebnis_verzug0.txt); takt_bauer/lauf40w|40l|40m/vergleich_diag.txt; Programme crates/samurai-kern/src/bin/schraeg.rs, vergleich.rs",
+ "schlagwort": "nahrung",
+ "frage": {"text": "Soll ich messen, wo die Bauern am Kornspeicher (193,320) ihre Äpfel wirklich abladen und wie lange sie dort brauchen – dafür ein kurzer Lauf mit dem Plan von 40l, in dem der Kern bei jeder Lieferung Ort und Takt des Bauern mitschreibt?", "rat": "Ja – das ist die einzige Eigenschaft, die alle vier Ausreißer teilen; das Modell nimmt für diesen Standort einen Eingang an, der dort nie gemessen wurde."},
+ "punkte": [
+  {"titel": "Die drei 40er-Läufe allein", "hint": "vergleich.exe … diag, je Lauf: lauf40w|40l|40m/vergleich_diag.txt (20:44).",
+   "html": "<table><tr><th>Kosten schräger Schritt</th><th>passende Pflückzeit 40w / 40l / 40m</th></tr><tr><td>1,0 (heute)</td><td>133 / 118 / 123</td></tr><tr><td>1,2</td><td>113 / 104 / 106</td></tr><tr><td>1,4</td><td>94 / 88 / 92</td></tr><tr><td>1,5</td><td><b>85 / 83 / 85</b></td></tr><tr><td>2,0</td><td>57 / 52 / 54</td></tr></table><p>Für sich allein sah 1,5 überzeugend aus.</p>",
+   "rat": "Gegenprobe an den älteren Läufen nötig."},
+  {"titel": "Gegenprobe: 11 ältere Läufe mit 10 Farmen", "hint": "schraeg.exe alte_laeufe.txt 329 (Wartezeit der Bauern wie gelernt); lauf_r3 und lauf_r3_nachgestellt ausgelassen – dort wurden damals Ablehnungen nicht erkannt (r3_nachgestellt: 2 refused).",
+   "html": "<table><tr><th>Kosten schräger Schritt</th><th>gemeinsame Pflückzeit</th><th>Fehlersumme über 11 Läufe</th></tr><tr><td>1,0 (heute)</td><td>106</td><td><b>87</b></td></tr><tr><td>1,2</td><td>84</td><td>129</td></tr><tr><td>1,5</td><td>60</td><td>186</td></tr><tr><td>2,0</td><td>45</td><td>501</td></tr></table><ul><li>Mit 1,5 bräuchten die alten Läufe Pflückzeit 60, die neuen 84 – das passt nicht zusammen. Ohne Wartezeit der Bauern dasselbe Bild (108 gegen 195, ergebnis_verzug0.txt).</li></ul>",
+   "rat": "Die heutige Regel (schräg = gerade) bleibt; das Modell ist unverändert."},
+  {"titel": "Was die Ausreißer gemeinsam haben", "hint": "Fehler je Lauf mit heutiger Regel und Pflückzeit 106 (ergebnis_verzug329.txt); Standorte aus alte_laeufe.txt.",
+   "html": "<ul><li>10 der 11 alten Läufe trifft das Modell auf höchstens 18 Äpfel. Der eine Ausreißer ist <b>lauf_voll</b>: Modell 39 zu hoch (8 %).</li><li>lauf_voll ist der einzige alte Lauf mit dem Kornspeicher bei <b>(193,320)</b> – genau dort steht er in 40w, 40l und 40m, die alle 5 bis 7 % unter dem Modell liegen. Alle anderen alten Läufe: Kornspeicher bei (190,336).</li><li>Die Farmenzahl ist es nicht (lauf_voll hat 10 Farmen wie die übrigen), der Kern auch nicht (lauf_voll lief ohne Kern).</li><li>Der Abladeplatz wurde nur für (190,336) gemessen (Eingang 192,340, Lagebild 29.11.); für (193,320) nimmt das Modell denselben Versatz an – nicht gemessen.</li></ul>",
+   "rat": "Den Abladeplatz bei (193,320) messen."},
+  {"titel": "Offen", "hint": "",
+   "html": "<ul><li>Ob es der Abladeplatz ist oder etwas anderes an diesem Standort (Weg um Gebäude herum, Gelände), ist nicht gemessen.</li><li>Neu im Modell: ein Schalter für die Kosten schräger Schritte, Standard wie bisher (alle 264 Tests grün); nur die Prüfprogramme ändern ihn.</li><li>Nichts im SamurAI-Repo committet. Das Spiel läuft noch.</li></ul>",
+   "rat": ""}
+ ]
+}

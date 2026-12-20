@@ -1,0 +1,6 @@
+diag 10 gemeinsamer_pick 110 fehlersumme 108 eigene_picks [147, 147, 110, 104, 108, 115, 115, 130, 104, 104, 108] spanne 43 fehler_je_lauf [3, 3, 0, -12, 0, 12, 12, 51, -9, -6, 0]
+diag 12 gemeinsamer_pick 92 fehlersumme 141 eigene_picks [121, 121, 85, 83, 85, 92, 92, 117, 79, 79, 87] spanne 42 fehler_je_lauf [3, 3, -3, -6, -6, 0, 0, 78, -18, -15, -9]
+diag 14 gemeinsamer_pick 68 fehlersumme 177 eigene_picks [96, 96, 63, 63, 65, 72, 72, 107, 58, 64, 67] spanne 49 fehler_je_lauf [3, 3, -6, -3, -9, 3, 3, 126, -12, -6, 3]
+diag 15 gemeinsamer_pick 60 fehlersumme 195 eigene_picks [83, 83, 56, 56, 55, 62, 62, 105, 54, 54, 59] spanne 51 fehler_je_lauf [3, 3, -9, -6, -9, 3, 3, 129, -18, -12, 0]
+diag 17 gemeinsamer_pick 46 fehlersumme 312 eigene_picks [57, 57, 41, 40, 40, 41, 41, 94, 40, 40, 42] spanne 54 fehler_je_lauf [30, 30, -6, -18, -9, -6, -6, 156, -24, -21, -6]
+diag 20 gemeinsamer_pick 45 fehlersumme 480 eigene_picks [45, 45, 40, 41, 40, 40, 40, 80, 40, 40, 41] spanne 40 fehler_je_lauf [0, 0, -42, -51, -48, -33, -33, 120, -63, -48, -42]

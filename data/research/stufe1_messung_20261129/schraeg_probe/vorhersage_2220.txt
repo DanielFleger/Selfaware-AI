@@ -1,0 +1,9 @@
+verzug 329 lager (176, 356) feste sperren 23
+plan ../../data/research/stufe1_messung_20261129/farmzahl/weg40_lern/best.txt.takt.json eintraege 46 spiel 1318
+plan ../../data/research/stufe1_messung_20261129/farmzahl/weg40_rust/plan40w_takt.json eintraege 46 spiel 1249
+plan ../../data/research/stufe1_messung_20261129/farmzahl/plan40_takt.json eintraege 46 spiel 1278
+plan ../../data/research/stufe1_messung_20261129/takt_bauer/lauf10p/plan_lauf_r2.json eintraege 12 spiel 402
+../../data/research/stufe1_messung_20261129/farmzahl/weg40_lern/best.txt.takt.json spiel 1318 alt 1398 (+6.1 %) neu 1310 (-0.6 %) 0.210 s
+../../data/research/stufe1_messung_20261129/farmzahl/weg40_rust/plan40w_takt.json spiel 1249 alt 1350 (+8.1 %) neu 1267 (+1.4 %) 0.175 s
+../../data/research/stufe1_messung_20261129/farmzahl/plan40_takt.json spiel 1278 alt 1356 (+6.1 %) neu 1275 (-0.2 %) 0.109 s
+../../data/research/stufe1_messung_20261129/takt_bauer/lauf10p/plan_lauf_r2.json spiel 402 alt 399 (-0.7 %) neu 402 (+0.0 %) 0.008 s

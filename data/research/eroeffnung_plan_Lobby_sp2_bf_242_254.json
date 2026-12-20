@@ -1,0 +1,167 @@
+{
+ "lager_max": 45,
+ "lager": [
+  252,
+  226
+ ],
+ "lager_mitte": [
+  255,
+  229
+ ],
+ "holz_je_1000_ticks": 37.3,
+ "holz_in_20000_ticks": 593,
+ "holzfaeller": [
+  [
+   255,
+   201
+  ],
+  [
+   268,
+   251
+  ],
+  [
+   268,
+   255
+  ],
+  [
+   274,
+   254
+  ],
+  [
+   271,
+   255
+  ],
+  [
+   253,
+   232
+  ],
+  [
+   265,
+   257
+  ]
+ ],
+ "holz_lebensdauer": [
+  {
+   "stelle": [
+    255,
+    201
+   ],
+   "eingang": [
+    256,
+    204
+   ],
+   "holz_je_1000_ticks": 5.4,
+   "geliefert_in_20000_ticks": 107,
+   "baeume_leer_nach_ticks": null
+  },
+  {
+   "stelle": [
+    268,
+    251
+   ],
+   "eingang": [
+    269,
+    254
+   ],
+   "holz_je_1000_ticks": 5.2,
+   "geliefert_in_20000_ticks": 103,
+   "baeume_leer_nach_ticks": null
+  },
+  {
+   "stelle": [
+    268,
+    255
+   ],
+   "eingang": [
+    269,
+    258
+   ],
+   "holz_je_1000_ticks": 4.9,
+   "geliefert_in_20000_ticks": 97,
+   "baeume_leer_nach_ticks": null
+  },
+  {
+   "stelle": [
+    274,
+    254
+   ],
+   "eingang": [
+    275,
+    257
+   ],
+   "holz_je_1000_ticks": 4.8,
+   "geliefert_in_20000_ticks": 95,
+   "baeume_leer_nach_ticks": null
+  },
+  {
+   "stelle": [
+    271,
+    255
+   ],
+   "eingang": [
+    272,
+    258
+   ],
+   "holz_je_1000_ticks": 4.7,
+   "geliefert_in_20000_ticks": 94,
+   "baeume_leer_nach_ticks": null
+  },
+  {
+   "stelle": [
+    253,
+    232
+   ],
+   "eingang": [
+    254,
+    235
+   ],
+   "holz_je_1000_ticks": 7.6,
+   "geliefert_in_20000_ticks": 54,
+   "baeume_leer_nach_ticks": 7104
+  },
+  {
+   "stelle": [
+    265,
+    257
+   ],
+   "eingang": [
+    266,
+    260
+   ],
+   "holz_je_1000_ticks": 4.8,
+   "geliefert_in_20000_ticks": 41,
+   "baeume_leer_nach_ticks": 8709
+  }
+ ],
+ "kornspeicher": null,
+ "aepfel": [],
+ "aepfel_status": "Nahrung aus nahrungswahl.py",
+ "aepfel_weg_summe": 0,
+ "huetten": [
+  [
+   243,
+   261
+  ]
+ ],
+ "stein": {
+  "steinbruch": [
+   232,
+   268
+  ],
+  "ochsen": [
+   239,
+   265
+  ]
+ },
+ "arbeiter": 11,
+ "holz_kosten": 75,
+ "holz_rest": 75,
+ "gold_kosten": 0,
+ "start": "Lobby_sp2_bf_242_254",
+ "spielstand": "live",
+ "bergfried_eingang": [
+  245,
+  261
+ ],
+ "karte": "Lobby"
+}

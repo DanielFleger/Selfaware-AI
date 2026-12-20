@@ -1,0 +1,22 @@
+{
+ "out": "~/Documents/DD-Berichte/SAI/SAI_2026-12-01_gold-oase-kettenprobe.html",
+ "kennung": "SAI", "bereich": "SamurAI", "datum": "01.12.2026 18:26",
+ "titel": "Gold-Lauf Oase – Ketten-Probe: vorbereitet, wartet auf den Spielstart",
+ "aufgabe": "Daniel 01.12. 18:23: „sollte eigentlich egal sein welche startressourcen sind … du kannst ihm theoreitsch auch 100k gold unalle ressourcen geben die du willst. Aber wir können auch erstmal mit 50 holz und 0 gold anfangen kein Problem.“",
+ "speicher": "sai-gold-oase-kettenprobe-2026-12-01",
+ "ergebnis": "Der Gold-Lauf startet wie das Spiel ihn gibt: Burgenbau, 50 Holz, 0 Gold. Für die Messung jeder Kette bekommt nur die Probe-Partie Gold gesetzt (Modulbefehl „gold“), damit jedes Gebäude einmal steht. Das Mess-Skript ist fertig; das Spiel läuft nicht mehr (kein Prozess) und braucht dein Ja zum Starten.",
+ "projekt": "Selfaware-AI (Gold-Lauf Oase)", "sitzung": "SAI", "personen": "dfl",
+ "auftragsdatei": "Skript: Selfaware-AI/data/research/gold_oase_20261130/probe_ketten.py · Mitschrift wird probe_ketten.jsonl",
+ "schlagwort": "gold",
+ "frage": {"text": "Darf ich das Spiel starten (Burgenbau, Eine prächtige Oase, Team-Liga-Instanz) und die Ketten-Probe laufen lassen – Probe-Bergfried, 20.000 Gold nur für die Probe, 16 Gebäude, Messung bis Takt 16.000?", "rat": "Ja – danach habe ich je Kette gemessen, wie viel Ware pro Zeit kommt; das ist die Grundlage für die Gold-Rechnung."},
+ "punkte": [
+  {"titel": "1. Was die Probe baut", "hint": "Je Gebäude die erlaubte Ecke (Platzprüfung des Spiels), die dem Lager bzw. Bergfried am nächsten ist und nichts überdeckt.",
+   "html": "<p>Markt, Kornspeicher (+50 Brot gekauft, damit die Leute bleiben), 2 Hütten, Getreidefarm → Mühle → Bäckerei, Hopfenfarm → Brauerei, Steinbruch + Ochsenkarren (ganz im Westen), Eisenmine (ganz im Südosten), Bogenmacher, Schmiede, Lanzenmacher, Rüstungsschmied. Fehlendes Holz, Stein, Eisen kauft die Probe vor jedem Bau genau passend am Markt (Spielbefehl 38).</p>", "rat": ""},
+  {"titel": "2. Was gemessen wird", "hint": "Alle 100 Takte, jede Zeile als Probe markiert.",
+   "html": "<ul><li>Alle Waren und Gold, Leute, Beliebtheit.</li><li>Jeder Arbeiter: Art, Ort, Zustand, Ladung – daraus je Kette: wie lange ein Gang dauert und wie viel er bringt (wie beim Apfelbauern).</li></ul>", "rat": ""},
+  {"titel": "3. Erwartung", "hint": "Nur was schon gemessen ist; alles andere misst die Probe erst.",
+   "html": "<ul><li>Gold nach dem Setzen = 20.000 (der Befehl schreibt die Zahl, im Lauf vom 30.11. nicht benutzt – wird gelesen).</li><li>Alle 16 Gebäude stehen (sonst steht der Ort in der Mitschrift als abgelehnt).</li><li>Holzfäller: 12 Holz je Gang (gemessen 30.11., probe_journal.jsonl). Für alle anderen Ketten gibt es noch keine Zahl – nicht gemessen.</li></ul>", "rat": ""},
+  {"titel": "4. Holzfäller blieben am Lager stehen – Spielcode gelesen", "hint": "UpdateWoodcutter 0x0054C710 (research/native/dekomp_holzfaeller_lager.c).",
+   "html": "<ul><li>Abgelesen: Ein Lagerfeld nimmt höchstens 48 Holz (Grenze 0x30 im Code). Nach dem Abliefern geht der Holzfäller in den Zustand „zurück zur Hütte“ (Zustand 10); dort fragt das Spiel zuerst, ob er Pause macht.</li><li>Warum er 4100 Takte stand (Mitschrift 30.11., Takt 4900–9000), ist damit noch nicht belegt – die Probe zeichnet die Holzfäller wieder mit auf.</li></ul>", "rat": ""}
+ ]
+}

@@ -1,0 +1,20 @@
+ausgelassen lauf_r3
+ausgelassen lauf_r3_nachgestellt
+laeufe 11
+diag 10 gemeinsamer_pick 106 fehlersumme 87 eigene_picks [68, 68, 106, 102, 105, 113, 113, 124, 103, 104, 105] spanne 56 fehler_je_lauf [0, 0, 0, -3, 0, 18, 18, 39, 0, -6, -3]
+diag 12 gemeinsamer_pick 84 fehlersumme 129 eigene_picks [63, 63, 81, 79, 78, 94, 94, 116, 79, 79, 84] spanne 53 fehler_je_lauf [0, 0, 0, 3, 0, 15, 15, 93, -3, 0, 0]
+diag 14 gemeinsamer_pick 65 fehlersumme 165 eigene_picks [59, 59, 59, 65, 60, 72, 72, 107, 58, 64, 65] spanne 49 fehler_je_lauf [0, 0, -6, 0, -9, 9, 9, 120, -9, 0, -3]
+diag 15 gemeinsamer_pick 60 fehlersumme 186 eigene_picks [57, 57, 54, 52, 53, 58, 58, 102, 47, 54, 55] spanne 55 fehler_je_lauf [0, 0, -12, -6, -9, 0, 0, 123, -18, -12, -6]
+diag 17 gemeinsamer_pick 52 fehlersumme 300 eigene_picks [52, 52, 41, 45, 40, 40, 40, 91, 40, 40, 40] spanne 51 fehler_je_lauf [0, 0, -27, -27, -30, -9, -9, 117, -36, -24, -21]
+diag 20 gemeinsamer_pick 45 fehlersumme 501 eigene_picks [45, 45, 40, 40, 40, 40, 40, 80, 40, 40, 41] spanne 40 fehler_je_lauf [0, 0, -45, -63, -51, -39, -39, 102, -66, -54, -42]
+lauf fester_plan_lauf1 food 252
+lauf fester_plan_lauf2 food 252
+lauf lauf_innen food 405
+lauf lauf_r1 food 411
+lauf lauf_r2 food 402
+lauf lauf_r3_nachklicken food 387
+lauf lauf_r3_nachklicken_mess food 387
+lauf lauf_voll food 510
+lauf spiel_s1 food 396
+lauf spiel_s2 food 402
+lauf spiel_s3 food 402

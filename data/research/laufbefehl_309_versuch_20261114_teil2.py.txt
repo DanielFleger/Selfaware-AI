@@ -1,0 +1,35 @@
+# Teil 2: der Laufbefehl an 309 liegt eingereiht (Takt 3669, Spiel pausiert, kein Takt laeuft) - Pause kurz auf, bis das Spiel ihn
+# ausfuehrt ('ANGRIFF Tick'), sofort wieder Pause; dann 309 aus Speicher und Kern.
+import json, os, time
+from selfaware import workspace
+from selfaware.tools.experiments.schlag_messen import exclusive
+exclusive()
+from selfaware.game.ucp.laden import befehl, peek
+import selfaware.game.kern_leitung as KL
+from selfaware.game.ucp.befehl import SPIEL
+N = 309
+U = 0x0138854C + N * 1168
+def i16(w, hi=False):
+    v = (w >> 16) & 0xFFFF if hi else w & 0xFFFF
+    return v - 0x10000 if v & 0x8000 else v
+def lies():
+    a, b, c, d, e = peek(U + 0xC8)[0], peek(U + 0x2DC)[0], peek(U + 0x2D8)[0], peek(U + 0xFA)[0], peek(U + 704)[0]
+    return {"laufx": i16(a), "laufy": i16(a, 1), "planx": i16(b), "plany": i16(b, 1), "gruppe": i16(c), "wegindex": i16(d),
+            "weglaenge": i16(d, 1), "zustand": i16(e)}
+le = KL.Leitung(SPIEL)
+def kern():
+    w = le.lesen(); e = w.einheiten[N]
+    return {"takt": w.tick, **{k: e.get(k) for k in ("x", "y", "zustand", "laufx", "laufy", "planx", "plany", "gruppe", "wegindex", "weglaenge")}}
+aus = {"zweck": "Teil 2: Pause kurz auf, bis der eingereihte Laufbefehl an 309 nach (186,154) ausgefuehrt ist", "vorher": kern()}
+t0 = time.time()
+aus["weiter_antwort"] = [z for z in befehl({"pause": False}, 5.0, bis="ANGRIFF Tick") if "ANGRIFF" in z or "fortgesetzt" in z]
+aus["pause_antwort"] = [z for z in befehl({"pause": True}, 1.0, bis="pausiert") if "pausiert" in z]
+aus["sekunden_ohne_pause"] = round(time.time() - t0, 2)
+aus["nachher"] = []
+for i in range(3):
+    time.sleep(0.5)
+    aus["nachher"].append({"speicher": lies(), "kern": kern()})
+print(json.dumps(aus, indent=1))
+pfad = os.path.join(workspace.DATA, "laufbefehl_309_versuch_20261114_%s_teil2.json" % time.strftime("%H%M%S"))
+json.dump(aus, open(pfad, "w", encoding="utf-8"), indent=1)
+print("->", pfad)

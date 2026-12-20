@@ -1,0 +1,101 @@
+{
+ "zweck": "Teil 2: Pause kurz auf, bis der eingereihte Laufbefehl an 309 nach (186,154) ausgefuehrt ist",
+ "vorher": {
+  "takt": 3669,
+  "x": 183,
+  "y": 159,
+  "zustand": 101,
+  "laufx": 181,
+  "laufy": 145,
+  "planx": 181,
+  "plany": 145,
+  "gruppe": 1243,
+  "wegindex": 1,
+  "weglaenge": 15
+ },
+ "weiter_antwort": [
+  "[villagestudio]: logik: Spiel fortgesetzt.",
+  "[villagestudio]: ANGRIFF Tick 3670: 1 Einheiten, Gruppe 1241, Art 17, Ziel 186 (uid 154) - Auswahl=true Befehl=true"
+ ],
+ "pause_antwort": [
+  "[villagestudio]: logik: Spiel pausiert."
+ ],
+ "sekunden_ohne_pause": 0.08,
+ "nachher": [
+  {
+   "speicher": {
+    "laufx": 186,
+    "laufy": 154,
+    "planx": 186,
+    "plany": 154,
+    "gruppe": 1241,
+    "wegindex": 0,
+    "weglaenge": 5,
+    "zustand": 101
+   },
+   "kern": {
+    "takt": 3677,
+    "x": 182,
+    "y": 158,
+    "zustand": 101,
+    "laufx": 186,
+    "laufy": 154,
+    "planx": 186,
+    "plany": 154,
+    "gruppe": 1241,
+    "wegindex": 0,
+    "weglaenge": 5
+   }
+  },
+  {
+   "speicher": {
+    "laufx": 186,
+    "laufy": 154,
+    "planx": 186,
+    "plany": 154,
+    "gruppe": 1241,
+    "wegindex": 0,
+    "weglaenge": 5,
+    "zustand": 101
+   },
+   "kern": {
+    "takt": 3677,
+    "x": 182,
+    "y": 158,
+    "zustand": 101,
+    "laufx": 186,
+    "laufy": 154,
+    "planx": 186,
+    "plany": 154,
+    "gruppe": 1241,
+    "wegindex": 0,
+    "weglaenge": 5
+   }
+  },
+  {
+   "speicher": {
+    "laufx": 186,
+    "laufy": 154,
+    "planx": 186,
+    "plany": 154,
+    "gruppe": 1241,
+    "wegindex": 0,
+    "weglaenge": 5,
+    "zustand": 101
+   },
+   "kern": {
+    "takt": 3677,
+    "x": 182,
+    "y": 158,
+    "zustand": 101,
+    "laufx": 186,
+    "laufy": 154,
+    "planx": 186,
+    "plany": 154,
+    "gruppe": 1241,
+    "wegindex": 0,
+    "weglaenge": 5
+   }
+  }
+ ]
+}

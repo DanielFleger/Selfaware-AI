@@ -1,0 +1,56 @@
+{
+ "out": "~/Documents/DD-Berichte/SAI/SAI_2026-12-20_taktiken-wirtschaft-probe.html",
+ "kennung": "SAI",
+ "bereich": "SamurAI Neuanfang",
+ "datum": "20.12.2026",
+ "titel": "Probestück: Taktiken und Strategien der Wirtschaft, dazu das Sichern",
+ "aufgabe": "Daniel 20.12.2026: „2- alles ungesicherte sichern“ und „1. Taktiken und strateien - bitte jetzt anfangne“; vorher zum Neuanfang: „Wenn diese stehen dann Wirtschaft Taktiken, Wirtschaft Stragien (gleiches würt militär und Sonderbarkeiten/Zufall). Aber so strategien/Taktiken entstehen meist nochmal neu wenn man mehr Theoretsiches wissen hat.“",
+ "speicher": "sai-taktiken-wirtschaft-probe-2026-12-20",
+ "ergebnis": "Alles Ungesicherte liegt auf GitHub, auf dem Zweig sicherung/2026-12-20 (547d977b); main ist noch unberührt, siehe Punkt 1. Für die Taktiken zeige ich dir zuerst ein Probestück der Wirtschaft: 8 Taktiken und 3 Strategien aus den Fähigkeiten, mit Zahlen aus dem Lexikon (Grundspiel). Ein Prüfer hat alle Zahlen am Spielcode nachgerechnet und 3 harte Fehler gefunden; sie sind berichtigt. In ai/ ist noch nichts angelegt; erst wenn dir die Form passt, übertrage ich sie auf Militär und Sonderbarkeiten/Zufall.",
+ "projekt": "Selfaware-AI",
+ "sitzung": "SAI: Sichern, dann Taktiken und Strategien",
+ "personen": "dfl",
+ "auftragsdatei": "Sicherung: Selfaware-AI Zweig sicherung/2026-12-20 (83e301bb Code, d7d1594d Lauf-Daten, 547d977b Zusammenführung); Datenordner Selfaware-AI-daten (20 Dateien über 50 MB). Grundlage der Taktiken: ai/catalog/abilities.json, shc-lexicon b901868 (popularity_rules.json, fear_factor.json, tactics_rules.json, observations_rules.json)",
+ "schlagwort": "samurai",
+ "frage": {
+  "text": "Passt dir die Form (Taktik = kurzer Zug mit Auslöser, Handgriff, Wirkung, Kosten; Strategie = Plan mit Phasen und Umschaltpunkten), damit ich sie auf Militär und Sonderbarkeiten/Zufall übertrage?",
+  "rat": "Ja: So lässt sich jede Taktik einzeln messen, und eine Strategie ist nur noch eine Reihenfolge von Taktiken mit Umschaltpunkten."
+ },
+ "punkte": [
+  {
+   "titel": "Sichern: erledigt, eine Frage zu main",
+   "hint": "auf GitHub",
+   "marke": "frage",
+   "rat": "Der alte Kern-Code bleibt nur auf dem Sicherungszweig; main bekommt ai/, Blätter und Lauf-Daten.",
+   "html": "<ul><li><b>Gesichert:</b> ai/ (Fähigkeiten, Fairness), alle Blätter, die Kern- und Nahrungs-Arbeit vom 29./30.11. und 1703 Lauf-Dateien unter 50 MB. Die 20 Dateien über 50 MB (rund 1,7 GB) liegen nach der Repo-Regel im Datenordner Selfaware-AI-daten; dessen Prüfung ist grün.</li><li><b>Zusammengeführt</b> mit dem Stand auf GitHub (Lexikon-Umzug), zwei Konflikte gelöst. ruff ist grün, der Rust-Kern baut, 1457 von 1460 Python-Tests sind grün.</li><li><b>Die 3 roten Tests</b> wachen über Regeln, die nach dem 30.11. kamen: 10 Kern-Dateien stehen nicht auf der Modulkarte, und der Code hat 35 deutsche Namen mehr, als die Englisch-Regel erlaubt. Deshalb liegt alles auf dem Zweig <code>sicherung/2026-12-20</code>, nicht auf main.</li><li><b>Mein Rat:</b> Da wir die KI neu aufbauen, bleibt der alte Kern-Code nur auf dem Sicherungszweig. Auf main kommen ai/, die Blätter und die Lauf-Daten; dann bleibt main grün.</li></ul>"
+  },
+  {
+   "titel": "Was ich unter Taktik und Strategie verstehe",
+   "hint": "Vorschlag",
+   "marke": "frage",
+   "rat": "So übernehmen.",
+   "html": "<ul><li><b>Taktik:</b> ein kurzer, wiederholbarer Zug mit <i>Auslöser</i> (wann), <i>Handgriff</i> (was, aus welchen Fähigkeiten), <i>Wirkung</i> mit Zahl aus dem Lexikon, <i>Kosten</i> und <i>Gegenzug</i>. Eine Taktik lässt sich einzeln messen.</li><li><b>Strategie:</b> ein Plan für ein Spiel oder eine lange Phase, mit <i>Ziel</i>, <i>wann sie passt</i> (Karte, Startgold, Gegner), <i>Phasen</i> aus Taktiken und <i>Umschaltpunkten</i>.</li><li><b>Stand je Eintrag:</b> <i>Idee</i>, <i>gerechnet</i> (aus dem Lexikon), <i>getestet</i> (im Spiel gemessen) oder <i>von dir</i> bestätigt.</li><li><b>Beliebtheit</b> steht in zwei Maßen: je Woche (so rechnet das Spiel) und in Klammern so, wie das Spiel sie anzeigt (je Monat, 4 Wochen).</li></ul>"
+  },
+  {
+   "titel": "8 Taktiken der Wirtschaft",
+   "hint": "gerechnet, Grundspiel",
+   "marke": "frage",
+   "rat": "Gegen deine Erfahrung lesen.",
+   "html": "<ol><li><b>„Niedrige Steuern“ zuerst</b> – <i>gerechnet</i>. Je Monat bringt eine Steuerstufe (s − 1) × Einwohner × 0,2 Gold. Von „Keine Steuern“ (+0,25 je Woche, im Spiel +1) auf „Niedrige Steuern“ (−0,5, im Spiel −2) kostet −0,75 je Woche und bringt bei 100 Einwohnern 60 Gold im Monat. Jede weitere Stufe bringt nur 20 Gold mehr für −0,5 bis −1 je Woche. Im Gefecht ändert der Vorteil-Regler das Steuer-Gold (Mensch ×1,5 bzw. ×1,2).</li><li><b>Beliebtheit gegen Nahrung tauschen</b> – <i>gerechnet</i>. „Extra-Rationen“ statt „Volle Rationen“ geben +1 je Woche (im Spiel +4) und kosten bei 100 Einwohnern knapp 8 Nahrung mehr im Monat (rund 16 statt 24). Das lohnt, solange 8 Nahrung billiger sind als die Steuer, die das Plus erlaubt (Marktpreise fehlen noch).</li><li><b>Angstfaktor auf Arbeit drehen</b> – <i>gerechnet</i>. Böse Dinge bis Stufe −5: mehr Ware je Gang (nicht schnelleres Arbeiten), Beliebtheit −1,25 je Woche (im Spiel −5), Nah- und Fernkampf ×0,75. Nötig sind 5 × (Einwohner / 16 abgerundet + 1) böse Dinge, bei 100 Einwohnern 35. <b>Wichtig:</b> Im Gefecht und im Mehrspieler bekommen die meisten Arbeiter schon +50 % dazu; dort steigt die Ware von 150 % auf 200 %, also nur um ein Drittel. Getreidefarm, Mühle und Bäcker beim Brot bekommen den Zuschlag nicht; bei ihnen sind es 100 % auf 150 %. Du hast am 30.11. für die Gold-Karte „negativen Angstfaktor bauen“ genannt – gilt das allgemein?</li><li><b>Seasoning</b> – <i>gerechnet</i>, laut deiner Notiz in Sitzungen getestet. Zwei Gruppen Obstgärten: Gruppe B setzen, wenn die Bäume von A reif werden. Reif sind dann 96 % der Zeit statt 48 %; wie viel mehr Äpfel ankommen, ist im Lexikon nicht gemessen.</li><li><b>Fremde Äpfel ernten</b> – <i>gerechnet, nicht getestet</i>. Ein Apfelbauer nimmt den nächsten reifen Baum jedes Besitzers in weniger als 30 Feldern von dort, wo er gerade steht. Ein eigener Obstgarten neben fremden erntet also mit. Einen sicheren Gegenzug über Abstand gibt es nicht, weil der Bauer herumläuft.</li><li><b>Kurze Wege</b> – <i>Idee, Rechnung folgt</i>. Vorratslager und Kornspeicher an die Höfe, Bäume nah an Holzfäller. Wie viel ein Feld weniger Weg bringt, rechnet das Arbeiter-Modell. Du hast am 30.11. beschrieben, dass der Weltrekord das Vorratslager versetzt – noch so?</li><li><b>Gratis-Holzfällerhütte</b> – <i>aus dem Code</i>. Wer keine Holzfällerhütte und weniger als 3 Holz hat, setzt eine umsonst, außer im „Sturmfrei“-Modus. Der Gewinn ist einmalig 3 Holz; reißt man sie ab, gibt es nichts zurück.</li><li><b>Beliebtheits-Neustart</b> – <i>aus dem Code, Notfall</i>. Mit weniger als 4 Einwohnern und Beliebtheit unter 50 setzt das Spiel sie einmal je Woche auf 75. Laut Lexikon zählt die Armee nicht zu den Einwohnern; Rekrutieren senkt die Zahl also.</li></ol>"
+  },
+  {
+   "titel": "3 Strategien der Wirtschaft",
+   "hint": "Idee, aus Taktiken gebaut",
+   "marke": "frage",
+   "rat": "Gegen deine Erfahrung lesen.",
+   "html": "<ol><li><b>Wachstum zuerst, dann umschalten.</b> <i>Ziel:</i> später viel statt früh wenig. <i>Phasen:</i> Holz, Äpfel mit Seasoning und kurze Wege, bis die Einwohner nicht mehr wachsen; dann „Niedrige Steuern“ und Werkstätten aus dem Überschuss. <i>Umschaltpunkt:</i> wenn das Gold je Takt den Bedarf für das nächste Ziel deckt. Du hast am 06.10. kurzes und langes Ziel unterschieden – ist das noch dein Bild?</li><li><b>Brot-Gold.</b> Nach deiner Beschreibung des Weltrekord-Laufs vom 30.11.: Holz kaufen für mehr Holzfäller, Getreidefarm–Mühle–Bäckerei nah am Kornspeicher, Angstfaktor auf Arbeit, Starteisen verarbeiten und verkaufen. Du hast dazu gesagt, je nach Karte sei eine andere Strategie sinnvoll – für welche Karten soll sie gelten?</li><li><b>Ausquetschen am Ende.</b> Wenn nur Gold bis zu einem festen Zeitpunkt zählt: hohe Steuern und Rationen herunter. Keine Rationen kosten −2 je Woche (im Spiel −8), dazu fällt der Bonus für Nahrungsarten weg (bis −0,75, im Spiel −3); „Grausamste Steuern“ kosten −6 je Woche (im Spiel −24). Die Strategie rechnet rückwärts, wie viele Wochen die Beliebtheit trägt. Du hast am 30.11. gesagt, das sei generft und darum nicht so lukrativ – lieber weglassen?</li></ol>"
+  },
+  {
+   "titel": "Was der Prüfer gefunden hat und was noch fehlt",
+   "hint": "3 Fehler berichtigt",
+   "marke": "offen",
+   "rat": "Behoben; der Rest folgt nach deinem Urteil zur Form.",
+   "html": "<ul><li><b>Berichtigt:</b> Der Steuerschritt kostet −0,75 statt −0,5 je Woche, weil „Keine Steuern“ selbst +0,25 gibt. Die Ausnahme der Gratis-Hütte ist der „Sturmfrei“-Modus, nicht „Belagerung“; das stand so auch falsch im Lexikon und ist dort berichtigt (noch nicht hochgeladen). Den Angstfaktor-Zuschlag im Gefecht hatte ich übersehen.</li><li><b>Dazu kleinere Punkte:</b> Beliebtheit jetzt in beiden Maßen, die Spielnamen „Obstgarten“, „Getreidefarm“, „Volle Rationen“ und „Niedrige Steuern“, Seasoning ohne gemessenen Mehrertrag, und deine Einwände stehen als Frage dabei.</li><li><b>Fehlt noch:</b> Marktpreise für Taktik 2 und „Holz kaufen“, die Wege-Rechnung für „Kurze Wege“.</li><li><b>Ablage:</b> Ich schlage <code>ai/catalog/tactics.json</code> und <code>ai/catalog/strategies.json</code> neben den Fähigkeiten vor; jede KI wählt ihre Auswahl in <code>ai/&lt;name&gt;/ai.json</code>.</li></ul>"
+  }
+ ]
+}

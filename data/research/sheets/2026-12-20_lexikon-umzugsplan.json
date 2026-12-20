@@ -1,0 +1,56 @@
+{
+ "out": "~/Documents/DD-Berichte/SAI/SAI_2026-12-20_lexikon-umzugsplan-2.html",
+ "kennung": "SAI",
+ "bereich": "SamurAI",
+ "datum": "20.12.2026",
+ "titel": "Umzugsplan: das Lexikon bekommt ein eigenes Repo (shc-lexicon)",
+ "aufgabe": "Daniel 20.12.2026: „Warum ist das lexikon ein teil der selfaware AI? SIe ist komplett unabhängig davon eigentlich, die Selfaware zieht nur davon ihr wissen.“ – dann „ja schreib den umzugsplan / Ich gbee jetzt shconmal mien ja für das neue repo“.",
+ "speicher": "sai-lexikon-umzugsplan-2026-12-20",
+ "ergebnis": "Das Lexikon zieht mit seiner Git-Geschichte in ein eigenes Repo shc-lexicon neben Selfaware-AI. In git sind das heute 21 MB, mit der ganzen Geschichte 45 MB gepackt (2353 Dateifassungen). Dazu kommen 136 MB Bilder, Töne und Videos, die nicht in git gehören und als Dateien mitziehen. Es nimmt alles Spielwissen mit: die Lexikon-Daten, die ausgelesenen Spielcode-Dateien, seine Werkzeuge, die Seite und die Wiki-Pläne. SamurAI liest das Wissen danach über eine Pfad-Einstellung. Bis du den Plan freigibst, ist nichts verschoben. Offen ist noch eine Entscheidung: ob das neue Repo öffentlich oder privat sein soll.",
+ "projekt": "Selfaware-AI → shc-lexicon",
+ "sitzung": "SAI: Umzugsplan Lexikon-Repo",
+ "personen": "dfl",
+ "auftragsdatei": "gemessen am Repo Selfaware-AI, Stand b451661d, 20.12.2026 (git ls-files, git grep, Import-Verfolgung ab worker_knowledge_sheet.py)",
+ "schlagwort": "lexikon",
+ "frage": {
+  "text": "Soll das neue Repo DanielFleger/shc-lexicon öffentlich sein (wie Selfaware-AI heute) oder zuerst privat?",
+  "rat": "Zuerst privat: Im Lexikon steckt ausgelesener Spielcode, und ein privates Repo lässt sich jederzeit öffentlich stellen, ein öffentliches lässt sich nicht mehr zurückholen. Der Pull Request beim UCP-Wiki braucht das Repo nicht, er bringt seine Seite selbst mit."
+ },
+ "punkte": [
+  {
+   "titel": "Was umzieht",
+   "hint": "git ls-files je Ordner; Import-Verfolgung: 17 der 62 Python-Werkzeuge baut die Seite direkt ein, die anderen 45 erzeugen ihre Daten",
+   "marke": "ansehen",
+   "html": "<ul><li><code>data/research/shc_wiki/</code> – die Lexikon-Daten (203 Dateien, 4,2 MB)</li><li><code>data/research/worker_states/</code> – ausgelesener Spielcode und Spieldaten (73 Dateien, 6,1 MB)</li><li><code>data/research/funktionswissen/</code> – Funktionswissen aus dem Spielcode (1 275 Dateien, 5,1 MB; dazu eine Datei, die noch nicht in git ist)</li><li><code>tools/research/</code> – alle 79 Werkzeuge: Seitenbau, Datenerzeuger, Ghidra-Skripte, Wiki-Server, UCP-Wiki-Export</li><li><code>docs/research/Worker_Knowledge.html</code> – die Seite (6,1 MB; sie verweist auf 1355 Bild-, Ton- und Videodateien, alle auf der Platte vorhanden)</li><li><b>die Bilder, Töne und Videos der Seite</b>: <code>docs/research/shc_wiki/</code> (2019 Dateien, 89 MB), <code>unit_frames/</code> (454, 33 MB), <code>worker_frames/</code> (301, 14 MB), <code>building_videos/</code> (15, 0,4 MB) – zusammen rund 136 MB. Sie liegen nach deiner Regel vom 02.12.2026 bewusst <b>nicht in git</b>, weil sie dem Spiel gehören. Die Werkzeuge erzeugen sie neu. Sie ziehen als Dateien mit um, und die .gitignore-Zeilen kommen mit ins neue Repo.</li><li>die Wiki-Pläne <code>docs/plans/Plan_SHC_Wiki_*.md</code>, <code>Plan_Worker_Wiki_Bilder.md</code> und ihre drei Bilder</li><li>aus dem Auge-Lauf nur die beiden Vergleichsdateien Liga gegen Grundspiel (<code>code_abgleich.json</code>, <code>daten_abgleich.txt</code>), weil das Lexikon sie als Quelle nennt</li></ul><p>Die Pfade bleiben im neuen Repo zunächst gleich (<code>data/research/…</code>, <code>tools/research/…</code>), damit kein Werkzeug brechen kann. Englische, aufgeräumte Ordnernamen kommen danach als eigener Schritt.</p>",
+   "rat": "Ansehen."
+  },
+  {
+   "titel": "Was in Selfaware-AI bleibt",
+   "hint": "",
+   "marke": "ansehen",
+   "html": "<ul><li>Der KI-Code (<code>src/</code>, <code>crates/</code>), die Tests, die Partien, das Auge und der neue KI-Ordner <code>ai/</code>.</li><li>SamurAIs eigene Messbücher: <code>docs/research/Wissensregister.md</code>, <code>Spielwissen.md</code>, <code>Handbuch.html</code>. Das Lexikon verweist auf sie. Ob sie später ins Lexikon gehören, entscheidest du – vorerst bleiben sie.</li><li>Die alten Blätter (<code>data/research/sheets</code>): Das sind Berichte, und sie bleiben, wie sie sind.</li></ul>",
+   "rat": "Ansehen; die Messbücher bleiben erst einmal, wo sie sind."
+  },
+  {
+   "titel": "Was an SamurAI hängt und umgestellt werden muss",
+   "hint": "git grep nach den Lexikon-Pfaden in src, crates, tests",
+   "marke": "ansehen",
+   "html": "<ul><li><b>10 Dateien</b> lesen heute die Spielcode-Daten aus dem Repo: <code>crates/samurai-kern/src/welt.rs</code>, acht Werkzeuge unter <code>src/selfaware/tools/</code> (food_model, goods_ways_sheet, eraser_proof, green_map, market_probe, siege_that_mangonel_probe, siege_that_probe, wall_rows_castle_builder) und der Test <code>tests/test_logik_knopf_kartenwahl.py</code>.</li><li>Sie bekommen eine Pfad-Einstellung <code>SHC_LEXICON_PATH</code> mit der Vorgabe <code>../shc-lexicon</code> – so wie heute schon der Datenordner. Fehlt das Lexikon dort, halten sie mit einer klaren Meldung an, statt still falsch zu rechnen.</li><li>Umgekehrt braucht das Lexikon keinen SamurAI-Code: Kein Werkzeug bindet <code>selfaware</code> ein. Es nennt nur drei Stellen als Quelle (<code>worker_model.rs</code>, <code>laufmodell.py</code>, Wissensregister); die bleiben Verweise auf SamurAI.</li></ul>",
+   "rat": "Ansehen."
+  },
+  {
+   "titel": "Ablauf in 7 Schritten, jeder mit Prüfung",
+   "hint": "die Git-Geschichte mit dem eingebauten git filter-branch auf einer frischen Kopie (git-filter-repo ist nicht installiert; das spart einen Download)",
+   "marke": "freigeben",
+   "html": "<ol><li><b>Ruhe herstellen:</b> Ich sehe nach, dass keine andere Sitzung gerade am Lexikon arbeitet, und committe die eine noch fehlende Funktionswissen-Datei. Prüfung: <code>git status</code> zeigt in den Umzugspfaden nichts Offenes.</li><li><b>Geschichte herauslösen:</b> In einer frischen Kopie von Selfaware-AI bleiben nur die Umzugspfade samt Geschichte. Prüfung: Die Dateiliste ist Datei für Datei gleich der heutigen, jede Prüfsumme stimmt. Gegenprobe: Eine absichtlich entfernte Datei muss als Abweichung gemeldet werden.</li><li><b>Neues Repo:</b> <code>Tools\\shc-lexicon</code> anlegen und auf GitHub DanielFleger/shc-lexicon hochladen (öffentlich oder privat, je nach deiner Antwort). Prüfung: <code>git ls-remote</code> zeigt denselben Stand wie das lokale Repo.</li><li><b>Bilder mitnehmen und Seite im neuen Repo bauen:</b> Die vier Bildordner werden auf derselben Platte verschoben. Prüfung: Alle 1355 Verweise der Seite finden ihre Datei, die neu gebaute Seite ist byteweise gleich der heutigen, und der Wiki-Server zeigt sie im Browser mit Bildern an (deutsch, alle 20 Links des Einstiegs). Gegenprobe: Ein fehlendes Bild muss die Prüfung rot machen.</li><li><b>SamurAI umstellen:</b> Die 10 Dateien lesen über <code>SHC_LEXICON_PATH</code>. Prüfung: Alle Tests sind grün. Gegenprobe: Mit einem falschen Pfad muss der Test rot werden.</li><li><b>Aus Selfaware-AI entfernen</b> (<code>git rm</code>, nach deiner Regel: Die Geschichte ist das Archiv). Prüfung: <code>git grep</code> findet die alten Pfade nur noch in Blättern und Plänen.</li><li><b>Nachziehen:</b> Wegweiser <code>START_HERE.md</code>, Gedächtnis-Notizen, Wiki-Server-Start, Weg des UCP-Wiki-Exports. Danach committen und pushen, zuerst nur das neue Repo, dann Selfaware-AI.</li></ol>",
+   "rat": "Freigeben."
+  },
+  {
+   "titel": "Risiken",
+   "hint": "",
+   "marke": "ansehen",
+   "html": "<ul><li><b>Größe:</b> Selfaware-AI hat 1354 Commits und rund 1,4 GB auf GitHub, das Herauslösen kann eine Weile dauern. Es läuft auf einer Kopie, dein Arbeitsordner bleibt bis Schritt 6 unberührt.</li><li><b>Andere Sitzungen:</b> Liegen im alten Repo noch fremde, nicht gesicherte Dateien, fasse ich sie nicht an. Ich stage nur Dateien einzeln.</li><li><b>Doppelte Quelle während des Umzugs:</b> Zwischen Schritt 3 und 6 liegt das Lexikon zweimal vor. Dazwischen ändert niemand etwas daran.</li><li><b>Öffentlich:</b> siehe die Frage oben.</li></ul>",
+   "rat": "Ansehen."
+  }
+ ]
+}

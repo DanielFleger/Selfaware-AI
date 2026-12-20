@@ -1,0 +1,63 @@
+{
+ "out": "~/Documents/DD-Berichte/SAI/SAI_2026-11-30_plan-takt-bauer.html",
+ "kennung": "SAI",
+ "bereich": "SamurAI",
+ "datum": "30.11.2026 18:08",
+ "titel": "Plan: Takt-Bauer – die KI liest in jedem Takt und baut sofort",
+ "aufgabe": "Daniel 30.11. ~18:04 auf meinen Satz „Dort kann die KI in jedem Takt Holz, Gold und die Zuzugs-Uhr lesen und sofort bauen, ohne das Spiel anzuhalten. Das ist noch nicht gebaut.“: „das hört sich geil an bitte so bauen danke. Ja plan vorzeigen“",
+ "speicher": "sai-plan-takt-bauer-2026-11-30",
+ "ergebnis": "Plan in sechs Schritten mit je einer Prüfung und Gegenprobe. Eine Frage vor dem Bau: Kern statt logik.lua. Gebaut ist nichts, gelaufen ist nichts.",
+ "projekt": "Selfaware-AI #367",
+ "sitzung": "SAI",
+ "personen": "dfl",
+ "auftragsdatei": "docs/plans/Plan_Takt_Bauer.md (Arbeitsdatei)",
+ "schlagwort": "nahrung",
+ "frage": {
+  "text": "Darf der Takt-Bauer in den Rust-Kern statt in logik.lua? Mein Satz von vorhin hat logik.lua genannt; beide laufen in jedem Takt.",
+  "rat": "Ja, in den Kern: Er liest Holz, Gold und Äpfel schon heute in jedem Takt, kann jeden Spielbefehl absetzen, und du hast am 20.10. „absolute Kontrolle in jedem Tick“ für ihn entschieden. In logik.lua entstünde ein zweiter Weg zum selben Ziel."
+ },
+ "punkte": [
+  {
+   "titel": "Was der Takt-Bauer in jedem Takt tut",
+   "hint": "Name von mir: „Takt-Bauer“ ist der Teil der KI, der während des Laufs baut, kauft und verkauft – ohne das Spiel anzuhalten.",
+   "html": "<ol><li><b>Lesen:</b> Holz, Gold, Äpfel, Beliebtheit, Leute, freie Wohnplätze und die Zuzugs-Uhr. Die Uhr ist ein Feld des eigenen Lagerplatzes (<code>campgroundVclock</code>, Gebäude +72, <code>data/research/struktur_Building.txt</code> Zeile 55).</li><li><b>Nächster Bau im Plan:</b> Steht er schon, kommt der nächste. Wurde er im letzten Takt geschickt und steht nicht, wird er nachgeklickt.</li><li><b>Holz fehlt, Gold reicht:</b> Holz kaufen (Befehl 38). Den Preis liest er aus dem Spiel (Preisliste 0x0117CFD4, gelesen 29.11.), nicht aus einer festen Zahl. Gebaut wird im Takt danach, wenn das Holz im Lager steht.</li><li><b>Verkaufen</b> nach deiner Regel (siehe Punkt 4).</li><li><b>Mitschreiben</b> (siehe Punkt 5).</li></ol><p>Was, wo und in welcher Reihenfolge gebaut wird, legt weiter der Plan vor Takt 1 fest. Neu ist nur: <b>Wann</b> jeder Bau kommt, entscheidet der Takt-Bauer – im frühesten Takt, in dem er geht. Das Spiel wird im Lauf nur noch am Ende angehalten.</p>",
+   "rat": "So bauen. Das ist genau dein „jeder Takt“, und die Halte an den Monatsenden, die ich gewählt hatte, fallen weg."
+  },
+  {
+   "titel": "Wo er hingehört: Rust-Kern statt logik.lua",
+   "hint": "Heute gelesen: crates/samurai-kern/src/lib.rs (Takt), leitung.rs (Vorräte), haende.rs (befehl_absetzen), docs/plans/Plan_Kern.md Zeile 25.",
+   "html": "<ul><li>Der Kern läuft in jedem Takt, und zwar <b>nach</b> dem Takt des Spiels (Plan_Kern.md, Messung Zeile 25). Damit sieht er die fertig gerechneten Werte. Mitten im Takt stehen z. B. die Wohnplätze kurz auf 0 (Wissensstand 13z, Falle).</li><li>Er liest die Vorräte aller Spieler schon heute in jedem Takt (<code>leitung.rs</code>).</li><li>Er kann jeden Spielbefehl absetzen (<code>befehl_absetzen</code>), auf demselben Weg wie logik.lua.</li><li>Eine neue Fassung lässt sich ohne Neustart des Spiels laden (Kern-Stufe S0, gemessen).</li><li>Was mehr Aufwand ist: Rust muss übersetzt werden. Die Werkzeuge dafür sind da, Kern 181 wurde am 29.11. gebaut.</li></ul>",
+   "rat": "Kern. Er ist die Stelle, die du für Kontrolle in jedem Takt bestimmt hast; ein zweiter Takt-Entscheider in logik.lua wäre ein doppelter Weg."
+  },
+  {
+   "titel": "Hütten so, wie du sie willst",
+   "hint": "Dein Wortlaut ~17:5x: „... schauen wann man das nötige geld hat holz zu kaufen bzw. ob man das holz noch zur verfügung hat und dann schonmal das haus zu bauen sodass sofort wenn der bauer spawned er in diesem momentan zum farmer werden kann framegenau?“",
+   "html": "<ul><li>Eine Hütte ist ein <b>eigener Eintrag</b> im Bauplan, nicht mehr an Farmen gekoppelt.</li><li>Sie wird im ersten Takt gebaut, in dem ihr Holz da ist – eigenes oder mit Gold gekauftes.</li><li>Wo sie in der Reihenfolge steht, entscheidet die Plansuche vor Takt 1, genau wie bei den Farmen.</li><li>In der Liste der erlaubten Laufvorgaben trage ich deinen Wortlaut als gültig für „Farmzahl frei“ ein. Meine alte Regel („Hütte, wenn die nächste Farm keinen Bauern hätte“) fällt weg.</li></ul>",
+   "rat": "So bauen."
+  },
+  {
+   "titel": "Verkaufen, damit die Beliebtheit bei 100 bleibt – jetzt je Takt",
+   "hint": "Dein Wortlaut 17:40: „so viel äpfel [verkaufen] dass deine beliebheit bei 100 bliebt“. Quellen: Wissensstand 13z (Beliebtheit nur beim Wochenwechsel, Woche = 200 Takte gemessen), 13ac (Verbrauch).",
+   "html": "<ul><li>Das Spiel rechnet die Beliebtheit <b>nur beim Wochenwechsel</b> (<code>updatePopularity</code> 0x0045B830, abgelesen). Eine Woche dauert 200 Takte (gemessen, Wissensstand Zeile 2800).</li><li>Gegessen wird nach einer festen Regel: je Takt Leute × 3, ein Apfel je 15.000 (Wissensstand 13ac).</li><li>Regel für den Takt-Bauer: Er behält, was bis zum <b>übernächsten</b> Wochenwechsel gegessen wird, und verkauft den Rest. So steht beim Wochenwechsel noch Essen im Lager.</li><li><b>Abgeleitet, nicht gemessen</b> ist, dass beim Wochenwechsel Essen im Lager stehen muss. Darum schreibt der Kern bei jedem Wochenwechsel die Beliebtheit mit; fällt sie unter 100, ist die Regel falsch und ich melde es.</li></ul><p>Bisher galt mein eigener Zeitraum „bis zum nächsten Monatshalt“. Den hatte ich nur gewählt, weil Python nur an den Halten etwas sah.</p>",
+   "rat": "So bauen; die Prüfung bei jedem Wochenwechsel zeigt im ersten Lauf, ob es hält."
+  },
+  {
+   "titel": "Was er mitschreibt – auch die letzten 1–2 %",
+   "hint": "Für deinen Punkt „wartende Bewohner essen mit“.",
+   "html": "<p>Mitschrift <code>ucp/villagestudio/kern_bauen.txt</code>, je Takt, in dem etwas passiert:</p><ul><li>jeder geschickte, stehende und abgelehnte Bau; jeder Kauf und Verkauf;</li><li>jeder neue Bauer (die Zuzugs-Uhr springt);</li><li>jeder Takt, in dem die Uhr bei 4000 steht, weil kein Wohnplatz frei ist – dann wartet ein Bauer auf ein Haus;</li><li>wie viele Leute gerade ohne Arbeit mitessen.</li></ul><p>Daraus sieht man nach dem Lauf schwarz auf weiß, wo Takte verloren gingen.</p>",
+   "rat": "So bauen."
+  },
+  {
+   "titel": "Reihenfolge des Baus, je Schritt mit Prüfung",
+   "hint": "Ausführlich in docs/plans/Plan_Takt_Bauer.md.",
+   "html": "<ol><li><b>Entscheidung im Kern als reine Rechnung</b> (<code>bauen.rs</code>) mit Tests ohne Spiel. Jeder Test hat seine Gegenprobe: bauen, wenn Holz da ist (Holz und Gold fehlen: nichts); richtig viel Holz kaufen (Gold fehlt: kein Kauf); Abgelehntes nachklicken (steht: kein zweiter Bau); Hütte ohne offene Farm; Verkauf lässt die Reserve stehen; jeder andere Gebäudetyp als Farm, Kornspeicher, Markt und Hütte wird abgewiesen.</li><li><b>Anschluss im Kern:</b> Der Bauplan kommt aus einer Datei (<code>ucp/villagestudio/kern_bauplan.txt</code>). Fehlt sie, arbeitet der Kern wie heute. Neue Fassung 182, ohne Neustart geladen. Gegenprobe: ohne Datei bleibt die Mitschrift leer.</li><li><b>Lauf-Skript</b> bekommt die Art „Kern“: Plan in die Datei schreiben, starten, nur am Ende anhalten, Ergebnis und Mitschrift lesen, Datei danach wegräumen (das ist der Rückweg).</li><li><b>Liste der erlaubten Laufvorgaben:</b> Hütten (dein Wortlaut), Lesetakt „jeder Takt“, Verkaufs-Reserve wie in Punkt 4.</li><li><b>Modell</b> entscheidet auch je Takt wie der Kern, damit die Erwartung zum Lauf passt.</li><li><b>Erwartung</b> für die Pläne mit 20 und 40 Farmen samt Hütten rechnen und dir zeigen. Gespielt wird erst nach deinem Ja.</li></ol>",
+   "rat": "In dieser Reihenfolge; Schritt 1 zuerst, weil dort alle Regeln ohne Spiel prüfbar sind."
+  },
+  {
+   "titel": "Was sich gegenüber Stufe 1 ändert und was schiefgehen kann",
+   "hint": "Blatt vom 29.11. 20:57 (Plan Stufe 1), mein Rat dort: „in Stufe 1 entscheidet die KI nur einmal, vor dem Start“.",
+   "html": "<ul><li><b>Änderung:</b> Was, wo und in welcher Reihenfolge bleibt vor Takt 1 fest. Wann gebaut wird, entscheidet die KI jetzt im Lauf. Das ist ein Stück dessen, was am 29.11. erst Stufe 2 sein sollte.</li><li><b>Absender:</b> Der Kern befiehlt nur, wenn der Absender-Umbau in logik.lua aktiv ist. Das prüfe ich vor Schritt 2 im Protokoll des Spiels.</li><li><b>Lagerplatz:</b> Welche Gebäudenummer der eigene Lagerplatz trägt, habe ich noch nicht gelesen. Das kommt vor Schritt 2.</li><li><b>Baukosten:</b> Ich will sie aus der Kostentabelle des Spiels lesen. Die Adresse suche ich im Dekompilat; finde ich sie nicht, braucht es einen Messlauf, und dafür frage ich dich.</li><li><b>Kauf und Bau im selben Takt:</b> In welcher Reihenfolge das Spiel die beiden Befehle ausführt, ist nicht gemessen. Darum wird erst gekauft und im Takt danach gebaut; das kostet je Kauf einen Takt.</li></ul>",
+   "rat": "Diese Punkte kläre ich beim Bauen selbst; nur ein Messlauf im Spiel käme als Frage zu dir."
+  }
+ ]
+}

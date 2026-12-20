@@ -1,0 +1,291 @@
+{
+ "laden": [
+  "[villagestudio]: KERN laden: geladen samurai_kern_27.dll, Version 27 (vorher: samurai_kern.dll Version 25)"
+ ],
+ "erst": "Groesse 459172, erwartet 489172",
+ "takt": 3684,
+ "einheiten": 14,
+ "gleich": 14,
+ "vergleich": [
+  {
+   "nr": 3,
+   "typ": 55,
+   "kern": {
+    "logikzustand": 2,
+    "laufmerker": 0,
+    "sammelgang": 0,
+    "teleport": 0,
+    "sammelmerker": 0,
+    "beweglich": 1
+   },
+   "speicher": {
+    "logikzustand": 2,
+    "laufmerker": 0,
+    "sammelgang": 0,
+    "teleport": 0,
+    "sammelmerker": 0,
+    "beweglich": 1
+   }
+  },
+  {
+   "nr": 308,
+   "typ": 22,
+   "kern": {
+    "logikzustand": 2,
+    "laufmerker": 0,
+    "sammelgang": 0,
+    "teleport": 0,
+    "sammelmerker": 0,
+    "beweglich": 1
+   },
+   "speicher": {
+    "logikzustand": 2,
+    "laufmerker": 0,
+    "sammelgang": 0,
+    "teleport": 0,
+    "sammelmerker": 0,
+    "beweglich": 1
+   }
+  },
+  {
+   "nr": 309,
+   "typ": 22,
+   "kern": {
+    "logikzustand": 2,
+    "laufmerker": 0,
+    "sammelgang": 0,
+    "teleport": 0,
+    "sammelmerker": 0,
+    "beweglich": 1
+   },
+   "speicher": {
+    "logikzustand": 2,
+    "laufmerker": 0,
+    "sammelgang": 0,
+    "teleport": 0,
+    "sammelmerker": 0,
+    "beweglich": 1
+   }
+  },
+  {
+   "nr": 310,
+   "typ": 22,
+   "kern": {
+    "logikzustand": 2,
+    "laufmerker": 0,
+    "sammelgang": 0,
+    "teleport": 0,
+    "sammelmerker": 0,
+    "beweglich": 1
+   },
+   "speicher": {
+    "logikzustand": 2,
+    "laufmerker": 0,
+    "sammelgang": 0,
+    "teleport": 0,
+    "sammelmerker": 0,
+    "beweglich": 1
+   }
+  },
+  {
+   "nr": 311,
+   "typ": 22,
+   "kern": {
+    "logikzustand": 2,
+    "laufmerker": 0,
+    "sammelgang": 0,
+    "teleport": 0,
+    "sammelmerker": 0,
+    "beweglich": 1
+   },
+   "speicher": {
+    "logikzustand": 2,
+    "laufmerker": 0,
+    "sammelgang": 0,
+    "teleport": 0,
+    "sammelmerker": 0,
+    "beweglich": 1
+   }
+  },
+  {
+   "nr": 312,
+   "typ": 22,
+   "kern": {
+    "logikzustand": 2,
+    "laufmerker": 0,
+    "sammelgang": 0,
+    "teleport": 0,
+    "sammelmerker": 0,
+    "beweglich": 1
+   },
+   "speicher": {
+    "logikzustand": 2,
+    "laufmerker": 0,
+    "sammelgang": 0,
+    "teleport": 0,
+    "sammelmerker": 0,
+    "beweglich": 1
+   }
+  },
+  {
+   "nr": 330,
+   "typ": 24,
+   "kern": {
+    "logikzustand": 2,
+    "laufmerker": 0,
+    "sammelgang": 0,
+    "teleport": 0,
+    "sammelmerker": 0,
+    "beweglich": 1
+   },
+   "speicher": {
+    "logikzustand": 2,
+    "laufmerker": 0,
+    "sammelgang": 0,
+    "teleport": 0,
+    "sammelmerker": 0,
+    "beweglich": 1
+   }
+  },
+  {
+   "nr": 331,
+   "typ": 24,
+   "kern": {
+    "logikzustand": 2,
+    "laufmerker": 0,
+    "sammelgang": 0,
+    "teleport": 0,
+    "sammelmerker": 0,
+    "beweglich": 1
+   },
+   "speicher": {
+    "logikzustand": 2,
+    "laufmerker": 0,
+    "sammelgang": 0,
+    "teleport": 0,
+    "sammelmerker": 0,
+    "beweglich": 1
+   }
+  },
+  {
+   "nr": 332,
+   "typ": 24,
+   "kern": {
+    "logikzustand": 2,
+    "laufmerker": 0,
+    "sammelgang": 0,
+    "teleport": 0,
+    "sammelmerker": 0,
+    "beweglich": 1
+   },
+   "speicher": {
+    "logikzustand": 2,
+    "laufmerker": 0,
+    "sammelgang": 0,
+    "teleport": 0,
+    "sammelmerker": 0,
+    "beweglich": 1
+   }
+  },
+  {
+   "nr": 333,
+   "typ": 24,
+   "kern": {
+    "logikzustand": 2,
+    "laufmerker": 0,
+    "sammelgang": 0,
+    "teleport": 0,
+    "sammelmerker": 0,
+    "beweglich": 1
+   },
+   "speicher": {
+    "logikzustand": 2,
+    "laufmerker": 0,
+    "sammelgang": 0,
+    "teleport": 0,
+    "sammelmerker": 0,
+    "beweglich": 1
+   }
+  },
+  {
+   "nr": 334,
+   "typ": 24,
+   "kern": {
+    "logikzustand": 2,
+    "laufmerker": 0,
+    "sammelgang": 0,
+    "teleport": 0,
+    "sammelmerker": 0,
+    "beweglich": 1
+   },
+   "speicher": {
+    "logikzustand": 2,
+    "laufmerker": 0,
+    "sammelgang": 0,
+    "teleport": 0,
+    "sammelmerker": 0,
+    "beweglich": 1
+   }
+  },
+  {
+   "nr": 335,
+   "typ": 24,
+   "kern": {
+    "logikzustand": 2,
+    "laufmerker": 0,
+    "sammelgang": 0,
+    "teleport": 0,
+    "sammelmerker": 0,
+    "beweglich": 1
+   },
+   "speicher": {
+    "logikzustand": 2,
+    "laufmerker": 0,
+    "sammelgang": 0,
+    "teleport": 0,
+    "sammelmerker": 0,
+    "beweglich": 1
+   }
+  },
+  {
+   "nr": 336,
+   "typ": 24,
+   "kern": {
+    "logikzustand": 2,
+    "laufmerker": 0,
+    "sammelgang": 0,
+    "teleport": 0,
+    "sammelmerker": 0,
+    "beweglich": 1
+   },
+   "speicher": {
+    "logikzustand": 2,
+    "laufmerker": 0,
+    "sammelgang": 0,
+    "teleport": 0,
+    "sammelmerker": 0,
+    "beweglich": 1
+   }
+  },
+  {
+   "nr": 386,
+   "typ": 71,
+   "kern": {
+    "logikzustand": 2,
+    "laufmerker": 0,
+    "sammelgang": 0,
+    "teleport": 0,
+    "sammelmerker": 0,
+    "beweglich": 1
+   },
+   "speicher": {
+    "logikzustand": 2,
+    "laufmerker": 0,
+    "sammelgang": 0,
+    "teleport": 0,
+    "sammelmerker": 0,
+    "beweglich": 1
+   }
+  }
+ ]
+}

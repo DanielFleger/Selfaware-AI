@@ -1,0 +1,157 @@
+{
+ "zweck": "Laufbefehl an 309 nach (186,154) wie bei Takt 3404 in Partie 15",
+ "vorher_speicher": {
+  "laufx": 181,
+  "laufy": 145,
+  "planx": 181,
+  "plany": 145,
+  "gruppe": 1243,
+  "wegindex": 1,
+  "weglaenge": 15,
+  "zustand": 101
+ },
+ "vorher_kern": {
+  "takt": 3669,
+  "x": 183,
+  "y": 159,
+  "zustand": 101,
+  "laufx": 181,
+  "laufy": 145,
+  "planx": 181,
+  "plany": 145,
+  "gruppe": 1243,
+  "wegindex": 1,
+  "weglaenge": 15
+ },
+ "zugpruefung_cmd": {
+  "zugpruefung": {
+   "nr": 309,
+   "x": 186,
+   "y": 154
+  }
+ },
+ "zugpruefung": [
+  "[villagestudio]: ZUGPRUEFUNG 309: Gruppe 1243, Besitzer 1, bei (183,159) Gebiet 1 -> (186,154) Gebiet 1 | Spieler 1: kannHin=1 kannNav=1; Spieler 1: kannHin=1 kannNav=1 | giveTribeMoveInstruction=nicht gerufen"
+ ],
+ "befehl_cmd": {
+  "angriff": {
+   "einheiten": [
+    309
+   ],
+   "lauf": [
+    186,
+    154
+   ]
+  }
+ },
+ "befehl_antwort": [
+  "[villagestudio]: ANGRIFF eingereiht Tick 3669: 1 Einheiten, Schlange 1",
+  "[villagestudio]: QUITTUNG 14363713937"
+ ],
+ "nachher": [
+  {
+   "s": 0.5,
+   "speicher": {
+    "laufx": 181,
+    "laufy": 145,
+    "planx": 181,
+    "plany": 145,
+    "gruppe": 1243,
+    "wegindex": 1,
+    "weglaenge": 15,
+    "zustand": 101
+   },
+   "kern": {
+    "takt": 3669,
+    "x": 183,
+    "y": 159,
+    "zustand": 101,
+    "laufx": 181,
+    "laufy": 145,
+    "planx": 181,
+    "plany": 145,
+    "gruppe": 1243,
+    "wegindex": 1,
+    "weglaenge": 15
+   }
+  },
+  {
+   "s": 1.0,
+   "speicher": {
+    "laufx": 181,
+    "laufy": 145,
+    "planx": 181,
+    "plany": 145,
+    "gruppe": 1243,
+    "wegindex": 1,
+    "weglaenge": 15,
+    "zustand": 101
+   },
+   "kern": {
+    "takt": 3669,
+    "x": 183,
+    "y": 159,
+    "zustand": 101,
+    "laufx": 181,
+    "laufy": 145,
+    "planx": 181,
+    "plany": 145,
+    "gruppe": 1243,
+    "wegindex": 1,
+    "weglaenge": 15
+   }
+  },
+  {
+   "s": 1.5,
+   "speicher": {
+    "laufx": 181,
+    "laufy": 145,
+    "planx": 181,
+    "plany": 145,
+    "gruppe": 1243,
+    "wegindex": 1,
+    "weglaenge": 15,
+    "zustand": 101
+   },
+   "kern": {
+    "takt": 3669,
+    "x": 183,
+    "y": 159,
+    "zustand": 101,
+    "laufx": 181,
+    "laufy": 145,
+    "planx": 181,
+    "plany": 145,
+    "gruppe": 1243,
+    "wegindex": 1,
+    "weglaenge": 15
+   }
+  },
+  {
+   "s": 2.0,
+   "speicher": {
+    "laufx": 181,
+    "laufy": 145,
+    "planx": 181,
+    "plany": 145,
+    "gruppe": 1243,
+    "wegindex": 1,
+    "weglaenge": 15,
+    "zustand": 101
+   },
+   "kern": {
+    "takt": 3669,
+    "x": 183,
+    "y": 159,
+    "zustand": 101,
+    "laufx": 181,
+    "laufy": 145,
+    "planx": 181,
+    "plany": 145,
+    "gruppe": 1243,
+    "wegindex": 1,
+    "weglaenge": 15
+   }
+  }
+ ]
+}
