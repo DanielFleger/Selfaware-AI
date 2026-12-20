@@ -1,0 +1,26 @@
+{
+ "out": "~/Documents/DD-Berichte/SAI/SAI_2026-11-30_apfelbauer-spielcode.html",
+ "kennung": "SAI", "bereich": "SamurAI", "datum": "30.11.2026 21:29",
+ "titel": "Apfelbauer nach dem Spielcode: 10 Farmen auf 0,7 % genau, bei 40 Farmen fehlt noch eine Wartezeit",
+ "aufgabe": "Daniel 21:13: „Ja, nachbauen“; Ziel 20:55: „100% oder so nah wie möglich an 100% vorhersage in dem szenario und in jedem“.",
+ "speicher": "sai-apfelbauer-spielcode-2026-11-30",
+ "ergebnis": "Bäume, Baumwahl, Pflücken und Wege um Gebäude sind nach dem Spielcode nachgebaut und Bauer für Bauer geprüft. 10 Farmen: Simulation 399, Spiel 402. 40 Farmen: 1442 statt 1318 – dort stehen Bauern 73-mal rund 412 Takte zu Hause, obwohl ein reifer Baum in Reichweite ist; die Ursache ist noch nicht gemessen.",
+ "projekt": "Selfaware-AI #367", "sitzung": "SAI", "personen": "dfl",
+ "auftragsdatei": "docs/plans/Plan_Apfelbauer_Spielcode.md; crates/samurai-kern/src/bauer_sim.rs, bin/bauer_pruef.rs; schraeg_probe/sim_eingabe.py, karte_lesen.py, karte_40q.json; takt_bauer/lauf10q|lauf40o/bauer_pruef_schritt1.txt, bauer_pruef_schritt3.txt",
+ "schlagwort": "nahrung",
+ "frage": {"text": "Darf ich Lauf 40r fahren (Plan von 40o, mit Schalter für die Schritt-Zeilen; Kern 190 schreibt dazu jeden Zustandswechsel der Apfelbauern), um die 412-Takte-Wartezeiten zu messen?", "rat": "Ja – das ist die letzte große Lücke bei 40 Farmen; ohne den Zustand des Bauern bleibt jede Erklärung geraten."},
+ "punkte": [
+  {"titel": "Was nach dem Spielcode nachgebaut ist", "hint": "research/native/dekomp_apfel.c, dekomp_baum_004f3610.c; Plan in docs/plans/Plan_Apfelbauer_Spielcode.md.",
+   "html": "<ul><li><b>Bäume:</b> 80 von 80 Bäumen aus Lauf 10q enden genau in der Stufe des Spiels (trees_end.json).</li><li><b>Baumwahl:</b> der nächste reife Baum unter 30 Feldern, bei gleichem Abstand die kleinste Nummer.</li><li><b>Pflücken:</b> viermal derselbe Baum von vier Plätzen daneben; 75 Takte je Baum (gemessen in den Schritt-Zeilen von 10q und 40o, Median 75,25). Der erste Platz liegt gemessen rechts unterhalb – mit dem Platz aus dem Code (links) wird die Simulation schlechter (418 statt 408 bei 402).</li><li><b>Wege:</b> kürzester Weg um die Grundflächen der Gebäude (Bauernhaus 3×3, Kornspeicher 4×4, Markt 5×5, Hütte 4×4 – aus der Karte von Lauf 40q). Die 439 Wege mit Äpfeln in 40o trifft das im Median auf 0 Takte (gerade Linie: 13,7 im Mittel daneben).</li></ul>",
+   "rat": ""},
+  {"titel": "Prüfung Bauer für Bauer", "hint": "bauer_pruef.exe, Ausgaben bauer_pruef_schritt1.txt (gerade Linie) und bauer_pruef_schritt3.txt (mit Wegen), 21:19 und 21:25.",
+   "html": "<table><tr><th>Lauf</th><th>Spiel</th><th>gerade Linie</th><th>mit Wegen</th></tr><tr><td>10q (10 Farmen)</td><td>402</td><td>408 (+1,5 %)</td><td><b>399 (−0,7 %)</b></td></tr><tr><td>40o (40 Farmen)</td><td>1318</td><td>1460 (+11 %)</td><td>1442 (+9,4 %)</td></tr></table><ul><li>40o: 25 von 40 Bauern liegen in ihren Runden nah am Spiel; 11 Bauern macht die Simulation 3 bis 5 Runden zu viel.</li></ul>",
+   "rat": ""},
+  {"titel": "Die Lücke bei 40 Farmen", "hint": "Schritt-Zeilen 40o: Zeit zu Hause bis zum Losgehen, 742 Fälle (21:27).",
+   "html": "<ul><li>73-mal stand ein Bauer zu Hause rund 412 oder 810 Takte, bevor er losging (in 10q nur einmal). In allen 73 Fällen war nach dem nachgebauten Baum-Kalender ein reifer Baum in Reichweite.</li><li>Pausen sind es nicht: Laut Spielcode (ConsiderHavingABreakNow, SetRestingForUnit) geht ein Arbeiter nur in Pause, wenn es „gute Dinge“ gibt – hier gibt es keine.</li><li>Der Heimweg selbst kostet nichts extra (Median 9 Takte über der Luftlinie, höchstens 46).</li></ul>",
+   "rat": "Den Zustand des Bauern in diesen Pausen messen (Kern 190)."},
+  {"titel": "Offen", "hint": "",
+   "html": "<ul><li>Kern 190 ist gebaut und getestet (271 Tests grün, Gegenprobe rot), aber noch nicht im Spiel gelaufen.</li><li>Die Plansuche nutzt die neue Simulation noch nicht – erst wenn auch 40 Farmen stimmen.</li><li>Nichts im SamurAI-Repo committet. Das Spiel läuft noch.</li></ul>",
+   "rat": ""}
+ ]
+}

@@ -66,7 +66,55 @@ def valid(plan):
     ring = (ex - 1, ey - 1, 3)
     if overlap(ring, keep) or any(overlap(ring, c) for c in boxes[1:]):
         return False
+    if plan.get("markt_huetten_weg"):
+        # vorgabe: markt_huetten_weg - market and huts lie farther from the granary entry than every farm
+        nah = max(abstand((ex, ey), (x, y, FARM)) for x, y, _ in plan["farms"])
+        weg = [(mx, my, MARKET_SIZE)] + [(x, y, HOVEL_SIZE) for x, y in plan.get("hovels", [])]
+        if any(abstand((ex, ey), b) <= nah for b in weg):  # vorgabe: markt_huetten_weg
+            return False
     return True
+
+
+def abstand(p, box):
+    """Tiles from point p to the nearest tile of the square box (x, y, size), counted like a king's move."""
+    x, y, s = box
+    return max(x - p[0], 0, p[0] - (x + s - 1), y - p[1], p[1] - (y + s - 1))
+
+
+def aus_dem_weg(plan):
+    """Daniel 19:29/19:36 (vorgabe markt_huetten_weg): start positions for market and huts outside the farms - for each, the first
+    free spot on the rings around the granary entry, from just beyond the farthest farm outwards. Returns None if none is valid."""
+    p = json.loads(json.dumps(plan))
+    p["markt_huetten_weg"] = True
+    gx, gy = p["granary"]
+    ex, ey = gx + M.GRANARY_ENTRY_OFFSET[0], gy + M.GRANARY_ENTRY_OFFSET[1]
+    nah = max(abstand((ex, ey), (x, y, FARM)) for x, y, _ in p["farms"])
+    anzahl_huetten = len(p.get("hovels", []))
+    p["hovels"] = []                                  # placed one after the other, so a hut not yet moved does not block the check
+    stuecke = [("market", MARKET_SIZE)] + [("hovels", HOVEL_SIZE)] * anzahl_huetten
+    for art, s in stuecke:
+        if art == "hovels":
+            p["hovels"].append(None)
+        gefunden = False
+        for d in range(nah + 1, 400):  # fakt: data/research/struktur_TileMapState.txt (400 map rows, LogicLayer of 80400 tiles)
+            for y in range(ey - d - s, ey + d + 1):
+                for x in range(ex - d - s, ex + d + 1):
+                    if abstand((ex, ey), (x, y, s)) != d:
+                        continue
+                    if art == "market":
+                        p["market"] = [x, y]
+                    else:
+                        p["hovels"][-1] = [x, y]
+                    if valid(p):
+                        gefunden = True
+                        break
+                if gefunden:
+                    break
+            if gefunden:
+                break
+        if not gefunden:
+            return None
+    return p
 
 
 def two_groups(plan):
@@ -92,7 +140,13 @@ def mutate(plan, r):
     if k < 0.2:
         p["granary"] = [p["granary"][0] + r.randint(-6, 6), p["granary"][1] + r.randint(-6, 6)]
     elif k < 0.3:
-        p["market"] = [p["market"][0] + r.randint(-8, 8), p["market"][1] + r.randint(-8, 8)]
+        # vorgabe: markt_huetten_weg - huts move like the market (same step), one of them chosen at random
+        wer = r.randrange(1 + len(p.get("hovels", [])))
+        if not wer:
+            p["market"] = [p["market"][0] + r.randint(-8, 8), p["market"][1] + r.randint(-8, 8)]
+        else:
+            h = p["hovels"][wer - 1]
+            p["hovels"][wer - 1] = [h[0] + r.randint(-8, 8), h[1] + r.randint(-8, 8)]
     elif k < 0.65:
         i = r.randrange(len(p["farms"]))
         x, y, t = p["farms"][i]
@@ -141,6 +195,13 @@ def main(folder, generations="150", seed="1", *seed_files):
         start = {"granary": d.get("granary", [190, 336]), "market": d.get("market", [200, 336]), "farms": d["farms"]}
         if os.environ.get("FOOD_TWO_GROUPS"):         # Daniel's form: 5 near at 0, 5 outside at one delta
             start["delta"] = int(os.environ["FOOD_TWO_GROUPS"])
+        if d.get("hovels"):
+            start["hovels"] = d["hovels"]
+        if os.environ.get("FOOD_MARKT_HUETTEN_WEG"):  # vorgabe: markt_huetten_weg (Daniel 30.11.2026 19:29 / 19:36)
+            start = aus_dem_weg(start)
+            if start is None:
+                print("no free spot for market or a hut outside the farms", flush=True)
+                return 2
         seeds.append(start)
     with io.open(os.path.join(folder, "suche.jsonl"), "w", encoding="utf-8") as j:
         pop = search(seeds, int(generations), int(seed), j)

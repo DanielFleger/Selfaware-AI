@@ -59,6 +59,80 @@ EAT_UNIT = 15000        # source: same rule - one apple per 15000 of the counter
 FULL_POPULARITY = 10000  # source: popularity 100 is 10000 in the status line (measured 29.11., beliebt=10000)
 
 
+# Takt-Bauer in the Kern (#367, docs/plans/Plan_Takt_Bauer.md; Daniel 30.11.2026 18:04 "bitte so bauen", 18:11 "Ja, in den Kern"):
+# the Kern reads stock, gold and the arrival clock every tick and builds, buys wood and sells apples itself - no holds in the run.
+KERN_DLL = "samurai_kern_190.dll"  # source: VERSION 190 in crates/samurai-kern/src/lib.rs, built 30.11.2026 21:28 (+ Zustandswechsel der Apfelbauern mit Schalter schritte)
+END_TICKS = 19200  # time: two year changes, measured 29.11.2026 20:29 (food_model.END)
+# kind -> (mapper, BuildingType, size); types from data/research/enums_einheit_gebaeude.txt (farm 32, granary 19, market 26, hovel 1)
+KIND = {"farm": (FARM, 32, 10), "huette": (HOVEL[0], 1, HOVEL[1]), "granary": (GRANARY[1], 19, GRANARY[3]),
+        "market": (MARKET[1], 26, MARKET[3])}
+KERN_FILES = ("kern_bauplan.txt", "kern_bauplan.geladen.txt", "kern_bauen.txt")
+
+
+def kern_plan_text(reihe, sent, schritte=False):
+    """The Kern's plan file (bauen.rs Plan::lesen): one line "mapper typ x y size rotation sent ab" per entry of reihe
+    [[kind, x, y, ab], ...] in plan order; sent = indices the run script already sent while the game was held at tick 0.
+    schritte (plan key "schritte": true, Daniel 30.11.2026 21:03 "gut dann mache schalter dafür"): the line "schritte 1" turns on the
+    farmers' step lines in the Kern (about 30,000 per run with 40 farmers) - for measuring runs only."""
+    out = ["# Takt-Bauer plan (#367) - food_speed_run.kern_plan_text", "spieler %d" % SP] + (["schritte 1"] if schritte else [])
+    for i, (kind, x, y, ab) in enumerate(reihe):
+        mapper, typ, size = KIND[kind]
+        out.append("%d %d %d %d %d %d %d %d" % (mapper, typ, x, y, size, drehwert(mapper), 1 if i in sent else 0, ab))
+    return "\n".join(out) + "\n"
+
+
+def kern_dir():
+    return os.path.join(W.B.SPIEL, "ucp", "villagestudio")
+
+
+def run_kern(folder, row, plan_doc, note):
+    """One run with the Takt-Bauer: start, load Kern 182, send the tick-0 entries while held (builds at tick 0 cost no wood, measured
+    29.11.), write the plan file, run to the end with ONE hold, read the score and move the Kern's journal into the run folder."""
+    reihe = [list(e) for e in plan_doc["reihe"]]
+    for name in KERN_FILES:                      # a file of an earlier run must not steer this one: moved into the run folder
+        old = os.path.join(kern_dir(), name)
+        if os.path.exists(old):
+            os.replace(old, os.path.join(folder, "vorher_" + name))
+            note(step="moved_old_kern_file", name=name)
+    note(step="start", state=shc.castle_builder_start(int(row)))
+    answer = W.B.sende({"kern": {"laden": KERN_DLL}}, 3.0, "KERN")  # time: cap only, returns on the KERN line
+    note(step="kern", answer=answer)
+    if KERN_DLL.split("_")[-1].split(".")[0] not in str(answer):
+        note(step="abort", reason="Kern %s not loaded" % KERN_DLL)
+        return 2
+    note(step="tempo", answer=shc.tempo_setzen(TEMPO_TOP))
+    start = [i for i, e in enumerate(reihe) if e[3] == 0]   # ab 0 = sent while held at tick 0, like every run before
+    for i in start:
+        kind, x, y, _ = reihe[i]
+        mapper, _, size = KIND[kind]
+        shc.senden([{"player": SP, "baue": {"mapper": mapper, "x": x, "y": y, "groesse": size, "richtung": drehwert(mapper)}}],
+                   2.0)  # time: cap only, returns on the receipt
+    io.open(os.path.join(kern_dir(), "kern_bauplan.txt"), "w", encoding="utf-8", newline="\n").write(kern_plan_text(reihe, set(start), bool(plan_doc.get("schritte"))))
+    note(step="plan", entries=len(reihe), sent_at_start=len(start))
+    year0 = shc.lesen([(YEAR, 1)])[YEAR][0]
+    tick0 = shc.zustand()["tick"]
+    t0 = time.time()
+    shc.senden([{"tickpause": {"bei": tick0 + END_TICKS}}], 2.0)  # time: cap only, returns on the receipt
+    size = os.path.getsize(W.B.LOG)
+    shc.senden([{"pause": False}], 2.0)  # time: cap only, returns on the receipt
+    wait_for_hold(size)
+    shc.senden([{"tickpause": "aus"}, {"pause": True}], 2.0)  # time: cap only, returns on the receipt
+    r = shc.lesen([(YEAR, 1), (FOOD_PRODUCED, 1)])
+    tick = shc.zustand()["tick"]
+    for name in KERN_FILES[1:]:
+        src = os.path.join(kern_dir(), name)
+        if os.path.exists(src):
+            os.replace(src, os.path.join(folder, name))
+    journal = os.path.join(folder, "kern_bauen.txt")
+    lines = io.open(journal, encoding="utf-8").read().splitlines() if os.path.exists(journal) else []
+    count = {k: sum(1 for z in lines if z.startswith(k + " ")) for k in ("bau", "steht", "abgelehnt", "kauf", "verkauf", "zuzug",
+                                                                         "uhr_voll", "fehler", "halt")}
+    note(step="result", ticks=tick - tick0, wall_s=round(time.time() - t0, 1), year0=year0, year=r[YEAR][0],
+         two_years=r[YEAR][0] == year0 + 2, food_produced=r[FOOD_PRODUCED][0], journal_lines=len(lines), journal=count)
+    io.open(os.path.join(folder, "trees_end.json"), "w", encoding="utf-8").write(json.dumps(trees(), indent=1))
+    return 0
+
+
 def farm_spots():
     """10x10 farms on a grid north of the keep (keep 175/345), nearest to the granary first; every spot stays inside the map
     (row y holds x from |y-199| to 399-|y-200|, measured 29.11.2026 for the 400x400 map) with a margin."""
@@ -206,12 +280,17 @@ def main(folder, row="7", order="near", stagger="0", probe="0", retry="0"):
     laufart = plan_doc.get("laufart", "zehn_farmen")
     used = ["karte", "startgueter", "wertung", "dauer", "farmzahl", "verkauf"] + (["nachklicken"] if int(retry) else [])
     used += (["holzkauf_abriss"] if plan_doc.get("economy") else []) + (["huetten"] if plan_doc.get("hovels") else [])
+    kern = bool(plan_doc.get("takt_bauer"))
+    if kern:                                     # the Kern retries, buys wood, places huts and reads every tick
+        used += [k for k in ("nachklicken", "holzkauf_abriss", "huetten", "lesetakt") if k not in used]
     gaps = missing_vorgaben(laufart, used)
     if gaps:
         note(step="abort", reason="Vorgabe nicht fuer diesen Lauf erlaubt - Daniel fragen", laufart=laufart, missing=gaps)
         return 3
     by_popularity = laufart == "farmzahl_frei"
     note(step="vorgaben", laufart=laufart, used=used)
+    if kern:
+        return run_kern(folder, row, plan_doc, note)
     note(step="start", state=shc.castle_builder_start(int(row)))
     note(step="tempo", answer=shc.tempo_setzen(TEMPO_TOP))
     built = []

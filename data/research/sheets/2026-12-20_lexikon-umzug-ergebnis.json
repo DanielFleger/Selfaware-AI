@@ -1,0 +1,56 @@
+{
+ "out": "~/Documents/DD-Berichte/SAI/SAI_2026-12-20_lexikon-umzug-ergebnis.html",
+ "kennung": "SAI",
+ "bereich": "SamurAI",
+ "datum": "20.12.2026",
+ "titel": "Lexikon-Umzug erledigt: shc-lexicon ist ein eigenes Repo",
+ "aufgabe": "Daniel 20.12.2026 „ja starte den umzug“ (Plan SAI_2026-12-20_lexikon-umzugsplan-2, öffentlich, mit Geschichte); dazu „wen nes steht macht es glaube ich sinn auch krarilotus einzuladen damit er weiß dass es voran geht“.",
+ "speicher": "sai-lexikon-umzug-ergebnis-2026-12-20",
+ "ergebnis": "Das Lexikon liegt jetzt mit seiner Git-Geschichte in github.com/DanielFleger/shc-lexicon (öffentlich) und im Ordner Tools\\shc-lexicon, die Bilder liegen daneben. Selfaware-AI ist es los und liest es über SHC_LEXICON_PATH. Ein Prüfer hat drei echte Lücken gefunden; alle sind behoben und von einer frischen Kopie aus GitHub bestätigt. Offen sind noch die Einladung an Krarilotus und dein lokaler Selfaware-AI-Ordner.",
+ "projekt": "shc-lexicon / Selfaware-AI",
+ "sitzung": "SAI: Lexikon-Umzug nach shc-lexicon",
+ "personen": "dfl",
+ "auftragsdatei": "shc-lexicon main 89932f49 · Selfaware-AI main f3330b5b · Prüferbericht im Sitzungsverlauf · Mess-Skripte lex_vergleich.py, lex_refs.py, snapshot_check.py (Sitzungs-Notizblock)",
+ "schlagwort": "lexikon",
+ "frage": {
+  "text": "Soll ich Krarilotus (GitHub-Name Krarilotus, von ihm stammt das UCP-Wiki-Issue #10) jetzt mit Schreibrechten zu shc-lexicon einladen, oder schickst du ihm zuerst nur den Link und deine Fragen?",
+  "rat": "Erst den Link und deine Fragen schicken (das machst du selbst, zum Beispiel im Discord): Lesen kann er das öffentliche Repo ohnehin, eine Einladung gibt ihm Schreibrechte. Einladen erst, wenn er mitschreiben will."
+ },
+ "punkte": [
+  {
+   "titel": "Was jetzt wo liegt",
+   "hint": "git ls-remote je Repo, 20.12.2026",
+   "marke": "erledigt",
+   "html": "<ul><li><b>shc-lexicon</b> (<code>Tools\\shc-lexicon</code>, GitHub öffentlich, Stand 89932f49): Lexikon-Daten, ausgelesener Spielcode, Funktionswissen, 79 Werkzeuge, die Seite, die Wiki-Pläne, die acht OpenSHC-Enum-Dateien, eine Kopie von <code>worker_model.rs</code>, der Test der KI-Lord-Werte. In git sind das 12,8 MB gepackt, die Geschichte umfasst 125 Commits. Dazu liegen 2789 Bild-, Ton- und Videodateien daneben, nach deiner Regel nicht in git.</li><li><b>Selfaware-AI</b> (GitHub Stand f3330b5b): 1643 Lexikon-Dateien und sechs Enum-Dateien mit <code>git rm</code> entfernt – die Geschichte bleibt das Archiv. Neu ist <code>workspace.LEXICON</code> / <code>lexicon_file()</code> (Vorgabe <code>..\\shc-lexicon</code>). <code>partie_lernen.py</code> liest die Einheitennamen jetzt darüber: 79 Namen gelesen, und mit falschem Pfad hält es laut an.</li><li><b>Wiki:</b> Der Server läuft aus dem neuen Ordner (127.0.0.1:8771), der Starteintrag <code>shc-wiki</code> ist umgestellt, <code>START_HERE.md</code> nennt das neue Repo.</li></ul>",
+   "rat": "Nichts zu entscheiden."
+  },
+  {
+   "titel": "Womit es belegt ist",
+   "hint": "Prüfungen mit Gegenprobe",
+   "marke": "erledigt",
+   "html": "<ul><li><b>Dateien:</b> Alle 1642 Dateien haben dieselbe Prüfsumme wie in Selfaware-AI, keine fehlt, keine ist zu viel. Gegenprobe: Eine entfernte Datei wird gemeldet.</li><li><b>Seite:</b> Im neuen Repo neu gebaut ist sie byteweise gleich. Das gilt auch in einer frischen Kopie von GitHub.</li><li><b>Bilder:</b> Alle 1355 Verweise der Seite finden ihre Datei. Gegenprobe: Ein verstecktes Bild wird gemeldet.</li><li><b>Im Browser:</b> Die Seite erscheint deutsch, mit Einstieg und Bildern; 732 Bilder sind geladen, 0 kaputt, alle 20 Links des Einstiegs treffen.</li><li><b>Tests Selfaware-AI:</b> 1446 grün, 1 übersprungen, 2 rot. Die beiden roten liegen nur am Hilfsordner: Der Datenordner liegt nicht daneben, und ein Vermerk kam erst im letzten Commit dazu – danach ist der Test grün. Die Code-Prüfregeln (ruff check, ruff format) sind jetzt ohne Befund. <b>Die GitHub-Prüfung zu f3330b5b ist grün</b> (Lauf 50617592084) – das erste Mal seit 53ca92e8.</li></ul>",
+   "rat": "Nichts zu entscheiden."
+  },
+  {
+   "titel": "Was der Prüfer gefunden hat – und was ich daraus gemacht habe",
+   "hint": "3 rot, 7 gelb, mehrere grau; behoben in shc-lexicon 89932f49 und Selfaware-AI f3330b5b",
+   "marke": "erledigt",
+   "html": "<ol><li><b>Rot – Zeilenenden:</b> Im neuen Repo fehlte <code>.gitattributes</code>. Ein frischer Klon unter Windows hätte 716 Dateien umgeschrieben, die Prüfsummen-Liste des Funktionswissens wäre bei 439 von 980 Einträgen gebrochen. Jetzt übernommen; im frischen Klon weichen nur noch die 14 Einträge ab, die schon vorher abwichen (diese Dateien wurden nach dem Schnappschuss geändert, das ist nicht neu).</li><li><b>Rot – worker_model.rs:</b> Teil 15 der Seite zeigt eine Datei, die in Selfaware-AI nie committet war. Das Lexikon hat jetzt eine eigene Kopie, die Seite lässt sich überall nachbauen. Die Datei im Selfaware-AI-Ordner gehört zu nicht gesicherter Kern-Arbeit einer anderen Sitzung; die habe ich nicht angefasst.</li><li><b>Rot – Enum-Dateien:</b> Lexikon-Werkzeuge lasen acht <code>enum_*.txt</code> aus Selfaware-AI. Diese Dateien liegen jetzt im Lexikon. Die zwei, die nie in git waren, sind im alten Ordner in den Papierkorb gegangen, der Eintrag dort ist nachgesehen.</li><li><b>Gelb:</b> Meine Erklärung der roten Tests stimmte nur halb. Ein relativer Codepfad machte 11 Tests falsch rot; der neue Lauf mit absolutem Pfad steht oben. Die GitHub-Prüfung war seit 53ca92e8 rot, die Formatierung ist jetzt behoben. Vier Gedächtnis-Notizen sind nachgezogen. Die Liga-Abgleichsdateien sind im Lexikon nur ein Stand vom 03.11.; ihr Erzeuger bleibt in Selfaware-AI, das steht jetzt im README.</li><li><b>Nicht behoben, nur gemeldet:</b> Im Lexikon zeigen einige Quellenangaben auf Selfaware-AI-Dateien (Wissensregister, laufmodell.py, Messdateien) ohne Repo-Namen. Außerdem steht in 6 Commit-Köpfen der alten Geschichte eine private E-Mail-Adresse von Krarilotus. Beides war schon im öffentlichen Selfaware-AI so; neu ist nur die zweite Kopie.</li></ol>",
+   "rat": "Nichts zu entscheiden."
+  },
+  {
+   "titel": "Dein lokaler Selfaware-AI-Ordner",
+   "hint": "git status im Ordner: Stand b451661d, über 1500 offene Änderungen anderer Sitzungen",
+   "marke": "offen",
+   "html": "<ul><li>Gepusht habe ich über einen getrennten Arbeitsordner. Dein lokaler Ordner steht deshalb noch auf dem alten Stand und enthält das Lexikon als verfolgte Dateien. Dort liegen viele nicht gesicherte Änderungen anderer Sitzungen, darunter Kern-Dateien wie <code>welt.rs</code> und <code>lib.rs</code>.</li><li>Bis dieser Ordner den neuen Stand holt, zeigt seine <code>datenordner.json</code> die alten Laufdaten noch unter dem alten Pfad. Den Datenordner selbst habe ich schon umgestellt, eine Datenordner-Prüfung dort meldet also bis dahin Fehlendes.</li><li>Beim Holen kann es an <code>welt.rs</code> eine kleine Überschneidung geben: Ich habe dort eine Quellenangabe geändert, und dieselbe Datei hat offene Änderungen einer anderen Sitzung.</li><li>Ich habe den Ordner bewusst nicht angefasst, weil darin fremde Arbeit offen ist.</li></ul>",
+   "rat": "Die Sitzung, der die offenen Kern-Änderungen gehören, holt den neuen Stand als Nächstes – ich fasse ihn nicht an."
+  },
+  {
+   "titel": "Krarilotus: Einladung und Fragen",
+   "hint": "GitHub: Krarilotus, Name auf GitHub öffentlich; Issue #10 „Gameplay reference“ beim UCP-Wiki stammt von ihm; dein Pull Request #18 (Feuer) bezieht sich darauf",
+   "marke": "freigeben",
+   "html": "<ul><li><b>Einladen</b> heißt auf GitHub Schreibrechte – Lesen kann er das öffentliche Repo schon. Ich lade ihn erst ein, wenn du es sagst.</li><li><b>Fragen, die du ihm stellen könntest</b> (nur ein Vorschlag, schreib mir, was dir wichtig ist, dann formuliere ich sie in deinen Worten):<ol><li>Wie soll das UCP-Wiki aufgebaut sein – eine Seite je Spielbereich wie bei Feuer (#18), oder lieber kurze Regeln mit Link auf das Lexikon?</li><li>Grundspiel oder Liga: Welche Werte will das UCP-Wiki zeigen, und wie sollen Abweichungen markiert werden?</li><li>Reichen Fundstellen im Spielcode (Funktion, Adresse, Zeilen) als Beleg, oder will er Messungen im Spiel?</li><li>Darf das UCP-Wiki auf shc-lexicon verlinken, und will er dort mitschreiben?</li></ol></li></ul>",
+   "rat": "Erst Link und Fragen schicken, einladen danach."
+  }
+ ]
+}

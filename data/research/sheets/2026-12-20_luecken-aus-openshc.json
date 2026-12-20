@@ -1,0 +1,56 @@
+{
+ "out": "~/Documents/DD-Berichte/SAI/SAI_2026-12-20_luecken-aus-openshc.html",
+ "kennung": "SAI",
+ "bereich": "shc-lexicon",
+ "datum": "20.12.2026",
+ "titel": "Lücken aus OpenSHC gefüllt – erste Runde, und wie viel noch offen ist",
+ "aufgabe": "Daniel 20.12.2026: „Ja, alle füllen“ – auf die Frage, ob ich alle übrigen Lexikon-Lücken mit OpenSHC füllen soll; dazu seine Notiz: „ich würde halt einfach alle lücken einfüllen und die ganzen namen und ekrlärungen einfach als zweite quelle nehmen“.",
+ "speicher": "sai-luecken-openshc-2026-12-20",
+ "ergebnis": "Die Namen und Erklärungen aus OpenSHC stehen jetzt als zweite Quelle im Lexikon: eine Namensliste für 110 namenlose Stellen, davon haben 84 in OpenSHC einen echten Namen, dazu die Bedeutung von vier Einheiten-Tabellen und zwölf weitere beantwortete Stellen – jede im eigenen Spielcode nachgeprüft. Beim Nachzählen zeigte sich aber: Auf der Lexikon-Seite stehen noch 65 verschiedene Sätze mit „nicht gelesen“, nicht 19, wie ich vorher gezählt hatte. Gesichert und hochgeladen ist noch nichts.",
+ "projekt": "shc-lexicon",
+ "sitzung": "SAI: Lexikon-Lücken aus OpenSHC füllen",
+ "personen": "dfl",
+ "auftragsdatei": "shc-lexicon (nicht gesichert): tools/research/openshc_names.py, data/research/openshc_names.json, data/research/shc_wiki/openshc_rules.json (neu); geändert: Teil 13 der Seite (gaps_section.py), castle_notes.py, storage_capacity.py, worker_knowledge_sheet.py, ai_rules, observations_rules, map_rules, storage, buildings_spec, de.json, buildings/ und pages/",
+ "schlagwort": "lexikon",
+ "frage": {
+  "text": "Soll ich die übrigen 65 offenen Sätze alle abarbeiten oder nur die, die der neuen KI beim Spielen helfen?",
+  "rat": "Erst die, die der KI helfen (Spielregeln, Kampf, Wirtschaft, KI-Gegner), danach den Rest. Bilder, Farben und Animationsdetails bringen der KI wenig, kosten aber am meisten Zeit."
+ },
+ "punkte": [
+  {
+   "titel": "Namensliste: 110 namenlose Stellen, 84 mit echtem OpenSHC-Namen",
+   "hint": "data/research/openshc_names.json, Teil 13 der Seite",
+   "marke": "erledigt",
+   "rat": "Als Nachschlag nutzen.",
+   "html": "<p>Wo das Lexikon nur einen Platzhalter hatte (etwa <code>someCount48</code> oder <code>field419</code>), steht jetzt der Name aus OpenSHC daneben – gefunden über dieselbe Speicherstelle, dieselbe Adresse oder denselben Wert. Kurzformen wie <code>field419</code>, die es in vielen Strukturen gibt, löst das Werkzeug über die Spielfunktionen auf, die das Lexikon an derselben Stelle nennt, statt zu raten. Ergebnis: 84 neue Namen, 9 heißen in beiden Quellen gleich, 17 sind auch in OpenSHC namenlos. Ein Name ist ein Hinweis; Bedeutungen, die das Lexikon übernimmt, sind im Code nachgeprüft.</p>"
+  },
+  {
+   "titel": "Vier Einheiten-Tabellen erklärt",
+   "hint": "openshc_rules.json",
+   "marke": "erledigt",
+   "rat": "Für die KI wichtig: große Einheiten, Tiere und Stadtvolk, Grabenausheber.",
+   "html": "<ul><li><b>Große Einheiten</b> (Belagerungsgeräte, Arbeitsochse, Kuh): Sie belegen in jedem Takt die Felder um sich herum.</li><li><b>Tiere und Stadtvolk:</b> Diese Kennung entscheidet unter anderem, gegen wen ein Soldat direkt neben sich kämpft, und wer im Mörderloch keinen Schaden nimmt.</li><li><b>Grabenausheber:</b> Bogenschütze, Lanzenträger, Pikenier, Streitkolbenkämpfer, Baumeister und Sklave. Ein Computerspieler schickt davon nur, wenn seine KI-Einstellung es erlaubt, und nie Baumeister, Bogen- oder Armbrustschützen.</li><li><b>Die vierte Tabelle</b> nutzen nur Burgherr, Burgfräulein und Barde, wenn sie zu einer eigenen Einheit gehen.</li></ul>"
+  },
+  {
+   "titel": "Zwölf weitere Stellen beantwortet",
+   "hint": "je im eigenen Spielcode nachgeprüft",
+   "marke": "erledigt",
+   "rat": "Gegen deine Spielerfahrung lesen, vor allem die Gratis-Holzfällerhütte und die Zugbrücke.",
+   "html": "<ul><li><b>Gratis-Holzfällerhütte:</b> Sie wird beim Setzen markiert; reißt man sie ab, gibt es nichts zurück. Das stand vorher 62-mal als „Bedeutung nicht gelesen“ im Lexikon.</li><li><b>Computer-KI räumt wöchentlich auf</b> (unerreichbare Gebäude und Nicht-Soldaten weg) – nur solange keine ihrer Zugbrücken oben ist oder sich bewegt.</li><li><b>Einheiten auf der Mauer:</b> Sie gelten als eingesperrt, wenn jedes erreichbare Feld Mauer, Torhaus oder Bergfried ist.</li><li><b>Turm-Felder:</b> Die Türme zeichnen bestimmte Felder in einem Zug.</li><li><b>Pech:</b> Ein Ersatzplatz hält die Startwaren und den Handels-Schalter für Pech.</li><li><b>Baumarten:</b> Olive, Dattel, Kokos, Kirsche; Art 15 ist der Apfelbaum.</li><li><b>Namen:</b> die Ereignis-Countdowns (Pest bis Narr) und weitere Zähler.</li></ul>"
+  },
+  {
+   "titel": "Noch offen: 65 Sätze mit „nicht gelesen“",
+   "hint": "gezählt auf der neu gebauten Seite",
+   "marke": "offen",
+   "rat": "Zuerst die Spielregeln, die der KI helfen; Bilder, Farben und Animationen danach.",
+   "html": "<p>Die Seite enthält noch 65 verschiedene Sätze mit „nicht gelesen“. Grob drei Arten:</p><ul><li><b>Spielregeln, wichtig für die KI:</b> zum Beispiel was die Einheitenfeld-Marke SA bedeutet, was der Burg-Zähler der KI bewirkt, wie die Belagerungsgeräte außer dem Katapult gebaut werden, ob die Nachbar-Suche Tiere sieht.</li><li><b>Liga-Fragen:</b> Dazu weiß OpenSHC nichts, die bleiben offen oder brauchen den Liga-Code.</li><li><b>Bilder, Farben, Animationen:</b> zum Beispiel welche Farbe die Lobby wählt oder welche Bildvariante eine Werkstatt bekommt – viele Sätze, wenig Nutzen für die KI.</li></ul><p>Meine vorige Zahl 19 hatte nur ein engeres Suchwort gezählt.</p>"
+  },
+  {
+   "titel": "Prüfer",
+   "hint": "Prüfer 20.12.2026",
+   "marke": "erledigt",
+   "rat": "Behoben.",
+   "html": "<p>Ein echter Fehler: Im Erzeuger der Zugbrücken-Notiz stand die deutsche Hälfte noch alt, der nächste Lauf hätte sie zurückgedreht – jetzt per Probelauf belegt, dass Erzeuger und Daten gleich sind. Dazu fehlten 41 Kurzformen in der Namensliste, Bedingungen bei den Grabenaushebern und beim Pech, und die Zählsätze auf der Seite waren zu grob. Alles berichtigt; ein selbst erfundenes Wort („Fallgrube“) hat der Seitenbau angehalten, jetzt steht „Mörderloch“.</p>"
+  }
+ ]
+}

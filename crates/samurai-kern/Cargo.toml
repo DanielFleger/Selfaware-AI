@@ -5,7 +5,7 @@ edition = "2024"
 description = "SamurAI-Kern im Spiel (Backlog B-115): laeuft als DLL im Stronghold-Prozess, liest jeden Takt die Spielstrukturen direkt"
 
 [lib]
-crate-type = ["cdylib"]
+crate-type = ["cdylib", "rlib"]   # rlib: the plan search program src/bin/plansuche.rs uses modell.rs and suche.rs (30.11.2026)
 
 [profile.release]
 panic = "unwind"   # B-145: Fehler im Kern fangen statt das Spiel mitzureissen (geschuetzt() in lib.rs)

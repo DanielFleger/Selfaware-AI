@@ -1,0 +1,24 @@
+{
+ "out": "~/Documents/DD-Berichte/SAI/SAI_2026-12-01_gold-oase-messung.html",
+ "kennung": "SAI", "bereich": "SamurAI", "datum": "01.12.2026 00:01",
+ "titel": "Gold-Lauf Oase – Probe-Bergfried: Burgenbau gibt 50 Holz und 0 Gold",
+ "aufgabe": "Daniel 23:58: „Ja, messen“ – Probe-Bergfried in der Messpartie setzen und je Kette ein Gebäude messen (Blatt SAI_2026-11-30_gold-oase-werte.html).",
+ "speicher": "sai-gold-oase-messung-2026-12-01",
+ "ergebnis": "Bei Burgenbau auf der Oase bekommt man nach dem Bergfried 50 Holz, 0 Gold und keine Nahrung (zweimal gelesen). Mit 0 Gold lassen sich Farmen (15 Gold), Hopfen (35 Gold) und Waffenmacher nicht bauen – die Ketten-Messung bleibt beim Holz stehen. Holzfäller gemessen: 12 Holz je Gang, aber nach dem Abliefern blieben alle am Lager stehen (noch nicht verstanden).",
+ "projekt": "Selfaware-AI (Gold-Lauf Oase)", "sitzung": "SAI", "personen": "dfl",
+ "auftragsdatei": "Belege: Selfaware-AI/data/research/gold_oase_20261130/probe_journal.jsonl (jede Zeile probe=true), probe_bergfried.py, probe_holz.py",
+ "schlagwort": "gold",
+ "frage": {"text": "Die 3000 Gold gibt es bei Burgenbau nicht (gemessen: 0 Gold, 50 Holz). Soll der Gold-Lauf als „Eigenes Gefecht“ allein auf der Oase laufen (Gold-Regler, Friedenszeit 10 Minuten wie beim Weltrekord) statt als Burgenbau? (time: Daniels Vorgabe 23:38)", "rat": "Ja, Eigenes Gefecht – nur dort gibt es Gold-Regler und Friedenszeit. Ob der Regler genau 3000 Gold gibt, habe ich noch nicht nachgesehen; das lese ich in der Lobby, bevor du den Start freigibst."},
+ "punkte": [
+  {"titel": "1. Startbestand bei Burgenbau (gemessen)", "hint": "Probe-Bergfried bei (207,181), mitten am fruchtbaren Land; Spiel setzte selbst Lagerfeuer und Lager (4 Felder) dazu.",
+   "html": "<ul><li>Direkt nach dem Bergfried 3 Holz, bei Takt 200 49 Holz, ab Takt 800 50 Holz – Gold 0, alle anderen Waren 0 (STATUS-Zeile und Vorratsbefehl stimmen überein).</li><li>Leute: 3 bei Takt 800, 10 ab Takt 2400 (Wohnplätze 10 = Bergfried).</li></ul>", "rat": ""},
+  {"titel": "2. Holzfäller (gemessen, Probe)", "hint": "2 Hütten bestellt bei Takt 800; Mitschrift alle 200 bzw. 100 Takte mit Ort, Zustand und Ladung jedes Holzfällers.",
+   "html": "<ul><li>Erster Gang: Hütte bestellt Takt 800 → Holzfäller ab Takt 1000 unterwegs → fällt ab etwa 1800 → trägt 12 Holz ab etwa 4400 → am Lager etwa 4850. Rund 4000 Takte vom Bestellen bis zur ersten Lieferung.</li><li>Zweite Gruppe (8 Hütten ab Takt 4800): fällen ab etwa 5300–5700, tragen 12 Holz ab etwa 7700–8300; Holz 24 → 84 bis Takt 8900.</li><li><b>Offen:</b> Nach dem Abliefern stehen alle Holzfäller am Lager in Zustand 10 – die ersten zwei von Takt 4900 bis 9000 ohne zurückzugehen. Ursache noch nicht gelesen; das ist der nächste Blick in den Spielcode.</li></ul>", "rat": ""},
+  {"titel": "3. Eigener Fehler", "hint": "",
+   "html": "<p>Beim Weitermessen hat mein Skript mit „0 Hütten“ alle passenden Plätze bestellt; das Spiel baute davon 8 (so weit das Holz reichte). Folge nur für die Probe: 10 statt 2 Holzfäller ab Takt 4800 – die Messung der zweiten Gruppe ist trotzdem verwertbar. Behoben in probe_holz.py (0 baut jetzt nichts).</p>", "rat": ""},
+  {"titel": "4. Was mit 0 Gold nicht geht", "hint": "Kosten aus dem Spiel (Blatt gold-oase-werte).",
+   "html": "<ul><li>Getreidefarm 15 Gold, Hopfenfarm 35 Gold, Bogenmacher 100 Gold, Lanzenmacher 50 Gold – ohne Gold nicht baubar.</li><li>Gold käme nur über Holzverkauf (5 Gold je 5 Holz) – das wäre ein anderer Lauf als dein Weltrekord-Weg.</li></ul>", "rat": ""},
+  {"titel": "Stand", "hint": "",
+   "html": "<p>Messpartie hält bei Takt 9000. Nichts committet (Selfaware-AI: nur auf deinen Befehl). Wissensstand 13ae berichtigt und gepusht (village-studio 58ad1a6).</p>", "rat": ""}
+ ]
+}

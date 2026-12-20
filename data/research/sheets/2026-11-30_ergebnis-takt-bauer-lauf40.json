@@ -1,0 +1,69 @@
+{
+ "out": "~/Documents/DD-Berichte/SAI/SAI_2026-11-30_ergebnis-takt-bauer-lauf40.html",
+ "kennung": "SAI",
+ "bereich": "SamurAI",
+ "datum": "30.11.2026 18:37",
+ "titel": "Lauf 40 Farmen mit Takt-Bauer: 1284 Äpfel",
+ "aufgabe": "Daniel 30.11. 18:29: „Gut los gehts“ – dazu: offene Punkte bekommen eine Erwartung; der Prüfer darf immer noch einen eigenen Platz haben, solange er nur das Mindeste prüft.",
+ "speicher": "sai-ergebnis-takt-bauer-lauf40-2026-11-30",
+ "ergebnis": "1284 Äpfel in zwei Jahren (bisher bester Lauf mit 40 Farmen: 768). Beide vorher aufgeschriebenen Erwartungen erfüllt. Eine Farm hing 6412 Takte – Ursache noch nicht gemessen, der Kern schreibt sie ab Fassung 183 mit.",
+ "projekt": "Selfaware-AI #367",
+ "sitzung": "SAI",
+ "personen": "dfl",
+ "auftragsdatei": "docs/plans/Plan_Takt_Bauer.md (Abschnitt „Run lauf40“)",
+ "schlagwort": "nahrung",
+ "frage": {
+  "text": "Darf ich denselben Plan (40 Farmen) noch einmal spielen, jetzt mit Kern 183, der bei jeder Ablehnung mitschreibt, welche Einheiten auf der Baufläche stehen?",
+  "rat": "Ja – erwartet: wieder 1284 (das Spiel war bei gleichem Plan bisher gleich, 252/252, 282/282, 387/387) und auf der Fläche von Farm 26 Apfelbauern. Dann wissen wir, was die 6412 Takte kostet, bevor wir die Plansuche auf das neue Modell umstellen."
+ },
+ "punkte": [
+  {
+   "titel": "Ergebnis",
+   "hint": "Beleg: data/research/stufe1_messung_20261129/takt_bauer/lauf40.log (Zeile result) und lauf40/kern_bauen.txt.",
+   "html": "<table><tr><th></th><th>Äpfel (finalFoodProduced)</th></tr><tr><td><b>Lauf 40 Farmen mit Takt-Bauer (heute 18:30–18:32)</b></td><td><b>1284</b></td></tr><tr><td>Gleicher Farm-Plan, alter Weg mit Monatshalten (29.11.)</td><td>768</td></tr><tr><td>Modell je Takt (neu)</td><td>1362; mit der späten Farm 26 wie im Lauf: 1353</td></tr><tr><td>Meine Erwartung vor dem Lauf</td><td>~870 – falsch, siehe Punkt 4</td></tr></table><p>Zwei Jahre genau (Jahr 1181 → 1183), 46 von 46 Bauten stehen – 9 davon schickte das Lauf-Skript im Takt 0 (kostenloses Holz), 37 setzte der Kern selbst; er meldete 0 Fehler. Gedauert hat der Lauf 103 Sekunden, angehalten wurde nur am Ende.</p>",
+   "rat": "Neuer Bestwert; der Takt-Bauer bleibt der Weg für alle weiteren Läufe."
+  },
+  {
+   "titel": "Die beiden Erwartungen von vor dem Lauf",
+   "hint": "Vorher aufgeschrieben: lauf40/erwartung_vor_dem_lauf.md (18:3x, vor dem Start).",
+   "html": "<ul><li><b>Hütten im Takt 0 kosten kein Holz:</b> erwartet Holz 40 bei Takt 800, gemessen <b>40</b>. Erfüllt.</li><li><b>Beliebtheit bleibt 100:</b> erwartet 10000 in jeder Monatszeile, gemessen <b>10000 in allen 24</b>. Erfüllt, obwohl der Kern ab Takt 23 Äpfel verkauft und meist nur 2 bis 8 im Lager liegen.</li></ul>",
+   "rat": "Beides ist jetzt gemessen; die Verkaufsregel (zwei Wochen Reserve) hält."
+  },
+  {
+   "titel": "Farm 26 hing 6412 Takte",
+   "hint": "Farm bei (217,312), Eintrag 26 von 46. Alle 6412 Ablehnungen des Laufs betreffen nur sie.",
+   "html": "<ul><li>Geschickt ab Takt 4096, abgelehnt von 4097 bis 10508, gestanden ab <b>10509</b>. Die Einträge dahinter liefen weiter, der letzte stand bei Takt 6945.</li><li>Mit einem anderen Bau des Plans überschneidet sie sich nicht (nachgerechnet).</li><li><b>Ursache nicht gemessen.</b> Erwartung aus dem Spiel-Code: Eine Einheit auf der Fläche sperrt den Bau (alles außer einem Huhn, gelesen 29.11.), und Apfelbauern laufen durch fremde Farmen (gemessen 29.11., 147 von 147). Ich erwarte also Apfelbauern auf der Fläche.</li><li>Kern 183 schreibt bei jeder Ablehnung mit, welche Einheiten dort stehen (Typ, Ort, Besitzer). Damit misst der nächste Lauf das.</li><li>Kosten: Im Modell macht die späte Farm 9 Äpfel aus (1362 → 1353). Während sie hing, wartete außerdem ein Bauer ohne Arbeit.</li></ul>",
+   "rat": "Mit Kern 183 denselben Plan noch einmal spielen und die Sperre messen."
+  },
+  {
+   "titel": "Meine Erwartung lag daneben – und die Regel dazu",
+   "hint": "Gedächtnis: feedback_metafragen_vor_dem_bau.md, Nachtrag 18:40.",
+   "html": "<p>Ich hatte das neue Modell mit dem Fehler des alten Wegs heruntergerechnet (768 gemessen / 1203 gerechnet). Der alte Fehler kam aber gerade daher, dass Gold bis zum Monatshalt wartete. Genau das schafft der Takt-Bauer ab. Das neue Modell liegt nur rund 5 % zu hoch (1353 gegen 1284).</p><p><b>Neue Regel:</b> Einen Korrekturfaktor aus einem alten Modellfehler übertrage ich nur, wenn die Änderung dessen Ursache nicht berührt. Sonst nenne ich Modellwert und Spanne und rate keinen Faktor.</p>",
+   "rat": "Künftig Modellwert und Spanne zeigen; das neue Modell ist jetzt brauchbar für die Plansuche."
+  },
+  {
+   "titel": "Zuzugs-Uhr: anderer Maßstab als gedacht",
+   "hint": "Gemessen in lauf40/kern_bauen.txt (Zeilen zuzug und monat).",
+   "html": "<ul><li>Das Feld des Lagerplatzes (+72) zählt von 0 bis 49. Bei jedem neuen Bauer springt es auf 0, genau alle 200 Takte. Sind die Wohnplätze voll, bleibt es bei 50 stehen (ab Takt 8800, 42 Leute bei 42 Plätzen).</li><li>Meine Schwelle 4000 kam aus dem Wissensstand (13z „2000 bis 4000“). Sie gehört zu einem anderen Zähler, darum kam die Meldung „Bauer wartet auf Wohnplatz“ nie. Kern 183 nimmt 50.</li><li>Neu sichtbar: Ab Takt 8400 essen 2 bis 3 Leute ohne Arbeit mit. Das sind 42 Plätze für 40 Farmen, dazu einer, der auf Farm 26 wartete. Das sind deine „letzten 1–2 %“.</li></ul>",
+   "rat": "In der Plansuche die Hütten so legen, dass die Plätze genau zu den Farmen passen."
+  },
+  {
+   "titel": "Prüfer: eigener Platz neben den 5 Helfern",
+   "hint": "Portal-Repo, Commit lokal (vom PC wird nicht gepusht): tools/master/hooks/helfer-freigabe.py, tests/test_helfer_freigabe.py, Grundgesetz P9.2.",
+   "html": "<ul><li>Der Wächter lässt einen Prüfer jetzt auch dann starten, wenn schon 5 Helfer laufen. Ein zweiter Prüfer zugleich bleibt gesperrt, und für die anderen Helfer gilt weiter höchstens 5 ohne ihn.</li><li>Tests: 3 neue. Mit dem alten Wächter werden sie rot, mit dem neuen sind alle 120 grün. Der neue Wächter ist in <code>~/.claude/hooks</code> eingespielt.</li><li>P9.2 trägt deinen Wortlaut. Den Prüfer habe ich nur mit den fünf Kernaussagen dieses Laufs beauftragt, also mit dem Mindesten. Sein Ergebnis steht in Punkt 7.</li></ul>",
+   "rat": "So lassen; der Commit im Portal-Repo geht mit deinem nächsten Push vom Mac mit."
+  },
+  {
+   "titel": "Was der Prüfer gefunden hat",
+   "hint": "Prüfer 18:34–18:36, eigener Platz neben den 5 Helfern.",
+   "html": "<p>Auftrag: nur fünf Kernaussagen mit Beleg. Ergebnis, von mir nachgesehen:</p><ul><li><b>Hält:</b> 1284 in genau zwei Jahren (auch Gegenrechnung: 20 Start + 1284 = 1175 verkauft + 5 Rest + 124 gegessen); Erwartungen Holz 40 und Beliebtheit 10000 erfüllt, Erwartungsdatei vor dem Start gespeichert; jede Speicherstelle des Kerns passt zu ihrer Quelle.</li><li><b>Hielt nicht:</b> „Der Kern hat alles selbst gebaut“ – 9 der 46 schickte das Lauf-Skript im Takt 0. Im Blatt berichtigt.</li><li><b>Lücke:</b> Die Quelle von Kern 182 (mit dem der Lauf lief) war nicht aufbewahrt. Jetzt liegt die Quelle von 183 neben den Belegen, mit der Liste, was sich gegenüber 182 geändert hat (nur Uhr-Schwelle und Mitschrift bei Ablehnungen).</li><li><b>Modell:</b> Es kennt keine abgelehnten Bauten – genau das kostete bei Farm 26 die 6412 Takte. Sonst gleiche Regeln wie der Kern.</li></ul>",
+   "rat": "Behoben, was zu beheben war; dass das Modell Ablehnungen nicht kennt, klärt erst die Messung der Ursache (Frage oben)."
+  },
+  {
+   "titel": "Was als Nächstes ansteht",
+   "hint": "Nach Nutzen geordnet.",
+   "html": "<ol><li><b>Sperre an Farm 26 messen</b> (Frage oben): ein Lauf, gleicher Plan, Kern 183.</li><li><b>Plansuche auf das neue Modell umstellen</b> (Farmzahl, Hüttenplätze, Reihenfolge): Das Modell liegt jetzt bei rund 5 %, vorher bei 57 % zu hoch.</li><li><b>Alten Weg wegräumen</b> (deine Regel: neuer Weg geht, alter weg). Das ist der Python-Weg mit Monatshalten, der Holz kauft, Hütten an Farmen koppelt und an den Halten verkauft (<code>econ_build</code> in food_speed_run.py). Er leistet nichts, was der Takt-Bauer nicht auch kann; die Läufe mit 10 Farmen ohne Wirtschaft brauchen ihn nicht. Ich räume ihn auf dein Ja in einen datierten Ordner.</li><li>Nichts ist im SamurAI-Repo committet (nur auf deinen Befehl).</li></ol>",
+   "rat": "Erst 1, dann 2; 3 auf dein Ja."
+  }
+ ]
+}

@@ -1,0 +1,42 @@
+{
+ "out": "~/Documents/DD-Berichte/SAI/SAI_2026-12-20_luecken-runde-2.html",
+ "kennung": "SAI",
+ "bereich": "shc-lexicon",
+ "datum": "20.12.2026",
+ "titel": "Lexikon-Lücken: Grundspiel fertig, nur noch Liga-Code offen",
+ "aufgabe": "Daniel 20.12.2026: „Alle 65“ – auf die Frage, ob erst die KI-wichtigen Lücken oder gleich alle 65 offenen Sätze gefüllt werden.",
+ "speicher": "sai-luecken-runde2-2026-12-20",
+ "ergebnis": "Alle offenen Stellen zum Grundspiel sind beantwortet, jede im OpenSHC-Code gelesen und, wo es ging, im eigenen Spielcode nachgeprüft. Auf der Lexikon-Seite stehen jetzt noch 45 Stellen mit „nicht gelesen“ statt 381 (18 statt 53 verschiedene Sätze). Fast alles Übrige betrifft die Team-Liga, deren Code als Maschinen-Patches in den UCP-Modulen liegt. Ein Prüfer fand 5 Fehler in meiner Arbeit, alle sind berichtigt. Gesichert und hochgeladen ist noch nichts.",
+ "projekt": "shc-lexicon",
+ "sitzung": "SAI: alle 65 Lexikon-Lücken füllen",
+ "personen": "dfl",
+ "auftragsdatei": "shc-lexicon (nicht gesichert): Daten unter data/research/shc_wiki, worker_states/open_points_answers.json; Erzeuger unit_sections.py, unit_origin.py, castle_notes.py, castle_parts.py, recruit_tables.py, help_texts.py, game_section.py, map_picture_check.py, storage_capacity.py",
+ "schlagwort": "lexikon",
+ "frage": {
+  "text": "Soll ich jetzt den Liga-Code lesen, um die übrigen Liga-Sätze zu füllen?",
+  "rat": "Ja, aber erst nach dem Sichern dieses Stands: Der Liga-Code ist ein eigener Arbeitsgang (Maschinen-Patches in den UCP-Modulen), und die neue KI spielt erst im Grundspiel."
+ },
+ "punkte": [
+  {
+   "titel": "Was jetzt im Lexikon steht (Auswahl, wichtig für die KI)",
+   "hint": "alle im Code gelesen",
+   "marke": "erledigt",
+   "rat": "Gegen deine Spielerfahrung lesen.",
+   "html": "<ul><li><b>Pech anzünden:</b> Bogenschützen schaffen es nur mit einer Kohlenpfanne in der Nähe; ohne schießen sie einen gewöhnlichen Pfeil.</li><li><b>Verfolgen nach Haltung:</b> Nur Nahkämpfer und der berittene Bogenschütze verfolgen Feinde von selbst, andere Fernkämpfer nie.</li><li><b>Grabenausheben:</b> 64 Takte je Durchgang (Pikenier 60), 4 Durchgänge je Feld; eine Einheit mit Graben-Marke stört dabei nicht.</li><li><b>Computer-KI:</b> Die Warnung „Der Feind ist in der Burg!“; die wöchentliche Aufräumregel nur ohne erhobene Zugbrücke.</li><li><b>Einheiten-Tabellen:</b> Alle acht unbekannten Tabellen auf den Einheitenseiten sind erklärt.</li><li><b>Herkunft:</b> Woher Burgfräulein, Barde, Geist (ab 40 Leuten am Schrein), Stadtvolk und Tiere kommen.</li><li><b>Weiteres:</b> Werkstatt-Bilder richten sich nach Mauern, Belagerungszelte (Mannschaft je Gerät), Spielerfarbe folgt dem Platz, die Einzelspieler-Bedingungen.</li></ul>"
+  },
+  {
+   "titel": "Was der Prüfer gefunden hat",
+   "hint": "21 Punkte, 5 davon Fehler",
+   "marke": "erledigt",
+   "rat": "Behoben.",
+   "html": "<ul><li>„4 Käsereien“ und „2 Schenken“ zählen auf allen Karten außer eigenen Karten – ich hatte das Gegenteil geschrieben.</li><li>Meine 48 Takte waren das Zuschütten, nicht das Ausheben.</li><li>Eine Einheiten-Tabelle zählt die arbeitenden Leute, nicht die ganze Bevölkerung.</li><li>Die Bedingungen 20-23 haben doch Knöpfe im Editor.</li><li>Ein selbst erfundenes deutsches Wort („Sieg-Zeitgeber“), jetzt „Sieg-Timer“ wie im Spiel.</li></ul><p>Dazu 16 kleinere Ungenauigkeiten, darunter der berittene Bogenschütze, der doch nach Haltung verfolgt.</p>"
+  },
+  {
+   "titel": "Was noch offen ist",
+   "hint": "45 Stellen, 18 Sätze",
+   "marke": "offen",
+   "rat": "Liga-Code als eigener Schritt; die alten Berichte bleiben unverändert.",
+   "html": "<ul><li><b>Team-Liga (35 Stellen):</b> Was die geänderten Maschinenbefehle in den Animationen bewirken, der Graben-Fix, die Liga-Entscheidungen beim Rennen und beim Hausbau, der Hofnarr der Liga, die Feuerkorb-Prüfung. Der Code liegt in den UCP-Modulen der Team-Liga, nicht in OpenSHC.</li><li><b>Heiler (1):</b> eine UCP-Option, ebenfalls Maschinen-Patch.</li><li><b>Alte Berichte (6):</b> Sätze in den Volltext-Berichten von Teil 15; das sind Zeitdokumente, ich lasse sie unverändert.</li><li><b>Zwei ehrliche Grenzen (2):</b> was mit einer Einheit auf einem Feld ohne Mauer-Bits danach passiert; die übrigen Schreiber der Truppen-Kennung.</li></ul>"
+  }
+ ]
+}

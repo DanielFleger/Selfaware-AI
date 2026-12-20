@@ -1,0 +1,56 @@
+{
+ "out": "~/Documents/DD-Berichte/SAI/SAI_2026-12-20_faehigkeiten-antworten-ordner-2.html",
+ "kennung": "SAI",
+ "bereich": "SamurAI",
+ "datum": "20.12.2026",
+ "titel": "Neuanfang: Antworten zu den Lücken, meine Fehler darin, Vorschlag für den KI-Ordner",
+ "aufgabe": "Daniel 20.12.2026 zum Blatt SAI_2026-12-20_faehigkeiten-aus-lexikon-2: „Ja genau“ (Fähigkeiten = Bausteine); Fragen zu Kampfwerten, Bauzeiten, Animationslängen; „sichtlinie fehlen komplette die müssen noch rein vor allem auch Terrain und Bewegung darüber“; „Verhalten der Liga KI ist nicht so wichtig“; „Ich würde das in einem Ordner aufbauen - sie zieht sich wissen aus dem Lexikon, sie hat eine datei für die Fähigkeiten und eine Datei für Fairness wie ein grundgesetz“; dazu Notizen an jedem Punkt.",
+ "speicher": "sai-faehigkeiten-antworten-ordner-2026-12-20",
+ "ergebnis": "Deine Fragen haben fünf Fehler in meiner Liste aufgedeckt, alle sind berichtigt. Die Kampfwerte sind im Lexikon vollständig, die Animationslängen stehen dort auch, und eine Bauzeit gibt es nicht. Echte Lücken sind: Sichtlinie, Gelände, Verstecken, die Schlagrate im Nahkampf sowie Belagerungsgeräte und Tunnelbauer. Für den Ordner schlage ich vor: ein gemeinsamer Katalog der Fähigkeiten und Fairness-Regeln, dazu je KI ein Ordner (alle Namen und Inhalte englisch, nach deiner Regel), der aus beiden Katalogen auswählt.",
+ "projekt": "Selfaware-AI (Neuanfang)",
+ "sitzung": "SAI: Neuanfang",
+ "personen": "dfl",
+ "auftragsdatei": "Vorblatt: SAI_2026-12-20_faehigkeiten-aus-lexikon-2.html · Notizen: Selfaware-AI/docs/plans/new_start_lexicon_notes.md · Lexikon: docs/research/Worker_Knowledge.html",
+ "schlagwort": "samurai",
+ "frage": {
+  "text": "Soll ich den Ordner ai/ so anlegen (gemeinsamer Katalog für Fähigkeiten und Fairness, je KI ein eigener Ordner) und dort die Fähigkeiten samt deinen Notizen eintragen?",
+  "rat": "Ja – dann ist die Liste ab sofort die Datei, aus der die KI lädt, und eine zweite KI entsteht nur durch eine andere Auswahl. Die Fairness-Regeln trage ich zunächst nur als offene Liste ein; was Cheat ist und was Allgemeinwissen, legst du fest."
+ },
+ "punkte": [
+  {
+   "titel": "Deine Fragen: Kampfwerte, Bauzeiten, Animationslängen",
+   "hint": "gezählt im Lexikon-Text 20.12.2026; Code: processDamageToBuilding @ 00516b80, aiDecideOnNewBuildings @ 004f15c0",
+   "marke": "erledigt",
+   "html": "<ul><li><b>Kampfwerte:</b> Gemeint hatte ich Einheit gegen Einheit (auch gegen Bauern und Arbeiter): Leben, Schaden je Nahkampfschlag für 78 Ziele, Schaden durch Pfeil, Bolzen und Stein, Reichweite, Schaden an Gebäuden, Mauern und Türmen. <b>Das steht im Lexikon vollständig</b>, für das Grundspiel und die Liga. Meine Zahl „163 nicht gelesen“ war falsch: Ich hatte jedes „nicht gelesen“ der Seite gezählt. Davon sind 49 unbekannte Code-Tabellen je Einheit, der Rest sind Randnotizen (Lobbyfarben, Animationsänderungen der Liga). Wirklich offen ist nur, <b>wie oft</b> eine Einheit im Nahkampf zuschlägt – ohne das lässt sich kein Kampf in Takten rechnen.</li><li><b>Bauzeiten:</b> Die gibt es nicht. Ein Gebäude steht, sobald es gesetzt ist; nur Belagerungsgeräte haben eine Bauphase (Zelt bis 320). Die Lücke hatte ich aus einem älteren Blatt übernommen, ohne sie zu prüfen. Was wirklich zählt, ist dein Punkt: <b>Zeit bis zum ersten Ertrag und Amortisierung</b>. Die Bausteine dafür stehen im Lexikon: Arbeitervergabe alle 200 Takte, Weg vom Lagerfeuer, Arbeitszyklus.</li><li><b>Animationslängen:</b> Sie stehen drin. Das Lexikon nennt sie in Teil 13 selbst als „später geschlossen“ (exe_data.json, 01.12.). Auch das war mein Fehler.</li></ul>",
+   "rat": "Nichts zu entscheiden."
+  },
+  {
+   "titel": "Weitere Fehler in meiner Liste, berichtigt",
+   "hint": "deine Notizen zu Militär 10, Militär-Scaling 4, Militär 4",
+   "marke": "erledigt",
+   "html": "<ul><li><b>Lord stirbt (Militär 10):</b> Ich hatte „sein ganzes Team ist weg“ geschrieben. Richtig: <b>seine</b> Burg, seine Leute und Einheiten verschwinden; der Teamkamerad bleibt. Ein Team ist erst draußen, wenn alle seine Lords tot sind (Lexikon Teil 8).</li><li><b>121 Plätze (Scaling 4):</b> Das ist der große Bergfried (Bollwerk, 11 × 11), kein Turm. Die Türme haben 5, 16, 25 und 36 Plätze, der Steinerne Bergfried 49.</li><li><b>Stapeln (Militär 4):</b> Du hast recht. Laut Code gibt es keine Grenze je Feld, die Einheiten eines Feldes stehen in einer Liste. Die 9 bis 12 sind nur, was <b>ein</b> Bewegungsbefehl je Einheit in den Messungen ergeben hat (nur Lanzenträger).</li><li><b>Feuer aufs Lagerfeuer (Militär 5):</b> Richtig, es braucht nicht den Kornspeicher. Jedes Feuer springt auf ein Lagerfeuer oder einen Exerzierplatz des Gegners, und wie Feuer springt, steht in Teil 3: vier Richtungen, je Schritt eine Stufe schwächer, 0 bis 2 Felder Versatz, Glut ab 400 Brennzeit.</li></ul>",
+   "rat": "Nichts zu entscheiden; geht so in die Fähigkeitendatei."
+  },
+  {
+   "titel": "Deine Frage zu Militär 12: Was stoppt die KI genau?",
+   "hint": "processDamageToBuilding @ 00516b80 Zeilen 186-204; aiDecideOnNewBuildings @ 004f15c0 Zeilen 25-34",
+   "marke": "erledigt",
+   "html": "<ul><li><b>Auslöser:</b> Ein Gebäude der KI wird <b>zerstört</b> (Schaden allein reicht nicht), und zwar durch den direkten Schlag einer Einheit: Soldaten, auch Bogenschützen im Nahkampf, der Lord, Mönche, Sklaven, Tunnelbauer und der Rammbock. Durch Geschosse, Feuer oder Tunnel ausgelöst wird es nicht.</li><li><b>Wirkung:</b> Die KI setzt <b>kein neues Gebäude</b> – weder Rohstoffgebäude noch Teile ihres Burgplans –, bis ihr Zähler ResourceRebuildDelay erreicht. Der Zähler steigt einmal je KI-Tag (50 Takte), bei den 16 Lords sind das 8 bis 80 Tage.</li><li><b>Was weiterläuft:</b> Rekrutieren, Handeln, Steuern und Angriffe. Das steht in eigenen Funktionen, die der Zähler nicht anhält.</li><li>Gilt in der Grundspiel-Fassung; die Liga lese ich, wie du sagst, nicht weiter.</li></ul>",
+   "rat": "Nichts zu entscheiden."
+  },
+  {
+   "titel": "Echte Lücken jetzt (für die Lexikon-Arbeit)",
+   "hint": "Suche im Lexikon-Text 20.12. nach line of sight, hidden, free hut, 825: nur computeLineOfSightDistance als Name, sonst kein Treffer",
+   "marke": "offen",
+   "html": "<ol><li><b>Sicht und Gelände (neuer Teil):</b> Sichtlinie (computeLineOfSightDistance); Höhe von Gelände und Gebäuden; wer von wo sieht und schießt; Bewegung über Gelände; wo sich Einheiten verstecken, ohne entdeckt zu werden – für Angriff, Verstecken und Wegfindung.</li><li><b>Wie oft eine Einheit im Nahkampf zuschlägt</b> (Soldaten und Arbeiter).</li><li><b>Belagerungsgeräte und Tunnelbauer</b> Zug um Zug: Leben, Reichweite, Bauphase, Bewegung, ob ein Steinwurf vorhersehbar ist (Streuung, Flugzeit).</li><li><b>Deine Beobachtungen, die im Lexikon fehlen</b> (dort nicht gefunden): ein Holzfäller gratis, wenn kein Holz und keine Hütte da sind; Spieltempo ab 825 ohne Wirkung; Bauern, die verschwinden, wenn sie den Weg nicht finden (für KI-Einheiten steht es drin, für Spieler nicht).</li><li><b>Was das Auge alles sehen muss:</b> alle Dinge, mit denen man etwas tun kann oder die etwas sperren (Hühner, Tiere, Bodenarten Pech/Stein/Eisen, Anhöhen).</li><li>Die Liga-KI und Liga-Werte lese ich nicht weiter (dein Wort: Grundspiel testen, Werte sollen sich je Balance neu ergeben).</li></ol>",
+   "rat": "Mit Punkt 1 anfangen, sobald der Ordner steht – er betrifft Auge, Militär und Wege zugleich."
+  },
+  {
+   "titel": "Vorschlag: der KI-Ordner",
+   "hint": "dein Wortlaut: „sie zieht sich wissen aus dem Lexikon, sie hat eine datei für die Fähigkeiten und eine Datei für Fairness wie ein grundgesetz“",
+   "marke": "freigeben",
+   "html": "<pre>Selfaware-AI/ai/\n  catalog/\n    abilities.json      alle Fähigkeiten: Kennung, Bereich, was sie tut,\n                        Lexikon-Teil, Stand (ganz/teils/fehlt), deine Notizen\n    fairness.json       alle Regeln: Kennung, Satz, Art (Spielregel /\n                        Spielerwissen / Cheat), wer sie festgelegt hat\n  samurai/\n    ai.json             welche Fähigkeiten an, welche Fairness-Regeln gelten\n  (später z. B. slaves_only/, anything_goes/ - nur eine andere Auswahl)</pre><ul><li><b>Wissen:</b> Die KI liest direkt aus <code>data/research/shc_wiki</code>. Nichts wird kopiert, damit es nur eine Quelle gibt.</li><li><b>Getrennt</b> wie von dir gewollt: Fähigkeiten und Fairness lassen sich je KI ein- und ausschalten, ersetzen und erweitern.</li><li><b>Zuerst nur Daten, kein Code.</b> Die alte <code>src/selfaware</code> bleibt unberührt, bis du den Neuanfang abgenommen hast.</li></ul>",
+   "rat": "Freigeben."
+  }
+ ]
+}

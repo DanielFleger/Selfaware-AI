@@ -1,0 +1,63 @@
+{
+ "out": "~/Documents/DD-Berichte/SAI/SAI_2026-12-20_faehigkeiten-katalog.html",
+ "kennung": "SAI",
+ "bereich": "SamurAI",
+ "datum": "20.12.2026",
+ "titel": "Fähigkeiten- und Fairness-Katalog angelegt – vier Fairness-Fragen an dich",
+ "aufgabe": "Daniel 20.12.2026: „mach mit der Fähigkeitenliste weiter“.",
+ "speicher": "sai-faehigkeiten-katalog-2026-12-20",
+ "ergebnis": "Die Fähigkeitenliste steht jetzt als Daten im abgesprochenen Ordner: 45 Fähigkeiten mit deinen 21 Notizen im Wortlaut, 35 vom Lexikon ganz abgedeckt, 10 teils. Daneben die Fairness-Datei mit deinen 7 Regeln aus Oktober und November und 4 offenen Fragen. Bevor Taktiken und Strategien kommen, brauche ich deine Entscheidungen zur Fairness – vor allem, ob SamurAI die Regeln der Computer-KI aus dem Code nutzen darf. Noch nicht gesichert.",
+ "projekt": "Selfaware-AI (Neuanfang)",
+ "sitzung": "SAI: Fähigkeitenliste weiter",
+ "personen": "dfl",
+ "auftragsdatei": "Selfaware-AI/ai/catalog/abilities.json, ai/catalog/fairness.json, ai/samurai/ai.json (neu, nicht gesichert)",
+ "schlagwort": "neuaufbau",
+ "frage": {
+  "text": "Darf SamurAI gegen Computer-Gegner deren Regeln aus dem Spielcode nutzen (welches Gebäude sie für Raids wählen, ab wann sie angreifen, dass ein zerstörtes Gebäude ihr Bauen stoppt)? Am 27.10. hast du verborgenes Gegnerwissen verboten; heute hast du dazu „das ist auch ki wissen“ geschrieben und wolltest Computer-KI und Menschen getrennt halten.",
+  "rat": "Für Computer-Gegner erlauben, für Menschen gibt es diese Regeln ohnehin nicht: Ein guter Spieler lernt das Verhalten der Computer-KI mit der Zeit selbst. Damit wäre es Spielerwissen, kein Schummeln – aber das entscheidest du."
+ },
+ "punkte": [
+  {
+   "titel": "Was jetzt im Ordner steht",
+   "hint": "Selfaware-AI/ai/",
+   "marke": "erledigt",
+   "rat": "So lassen; gesichert wird nach deinem Wort.",
+   "html": "<ul><li><b>catalog/abilities.json:</b> 45 Fähigkeiten in den fünf Bereichen plus Sehen, Raum und Wege, Gegner verstehen. Je Fähigkeit: was sie tut, wo im Lexikon das Wissen steht, wie weit es reicht, und deine Notiz im Wortlaut (21 Stück; der Prüfer hat jede gegen deinen Text gelesen).</li><li><b>catalog/fairness.json:</b> deine Regeln F1–F7 mit Datum und Wortlaut, dazu die offenen Fragen Q1–Q4.</li><li><b>samurai/ai.json:</b> welche Fähigkeiten und Regeln SamurAI nimmt. Was an einer offenen Frage hängt, ist aus, bis du entschieden hast.</li><li>Nur Daten, kein Code; die alte KI bleibt unberührt.</li></ul>"
+  },
+  {
+   "titel": "10 Fähigkeiten nur teils abgedeckt",
+   "hint": "status partly in abilities.json",
+   "marke": "offen",
+   "rat": "Die meisten davon sind keine Lexikon-Lücken, sondern genau die Denkarbeit der KI (Engpass finden, Multitasking, Armee aus der Wirtschaft) – die entsteht mit den Taktiken.",
+   "html": "<ul><li><b>Denkarbeit der KI:</b> Engpass finden, Aufbau für Durchsatz, Amortisierung, Armee aus der Wirtschaft, viele Trupps gleichzeitig, menschliche Gegner lesen.</li><li><b>Kleine Wissenslücken:</b> 49 unbekannte Code-Tabellen je Einheit (ob sie im Kampf zählen), wie die Wegsuche des Spiels genau sucht, ein namenloses Feld-Kennzeichen beim Bergauflaufen, ob ein Gebäude sofort steht.</li><li><b>Balance:</b> erst Grundspiel; welche Werte eine Balance-Mod ändert, steht im Liga-Abgleich.</li></ul>"
+  },
+  {
+   "titel": "Fairness-Frage Q2: unsichtbare Meuchelmörder",
+   "hint": "fairness.json Q2",
+   "marke": "offen",
+   "rat": "Nur nutzen, was der Bildschirm zeigt – wie ein Mensch.",
+   "html": "<p>Die Position eines gegnerischen Meuchelmörders steht immer im Speicher, der Bildschirm versteckt ihn aber bis 20 Felder. Darf SamurAI ihn trotzdem sehen?</p>"
+  },
+  {
+   "titel": "Fairness-Frage Q3: Zufall vorhersagen",
+   "hint": "fairness.json Q3",
+   "marke": "offen",
+   "rat": "Verbieten; erforscht ist es trotzdem (deine Regel F7).",
+   "html": "<p>Wer den Zufallszeiger des Spiels liest und jede Zahl im Takt mitrechnet, kann den nächsten Einschlag eines Schusses vorhersagen. Darf SamurAI das?</p>"
+  },
+  {
+   "titel": "Fairness-Frage Q4 und die Balance",
+   "hint": "fairness.json Q4, ai.json balance",
+   "marke": "offen",
+   "rat": "Q4: jeden Fall einzeln mit dir klären, wenn er auftaucht. Balance: Grundspiel als Standard.",
+   "html": "<ul><li><b>Q4:</b> Grenzen, die nur der Mausklick prüft und die ein Mensch nicht umgehen kann (außer der Turmgrenze, die du schon erlaubt hast) – wie bisher je Fall fragen?</li><li><b>Balance:</b> Du hast „ich würde eh in vanilla testen nicht in liga“ beim Meuchelmörder-Test geschrieben. Gilt das als Standard für die ganze KI?</li></ul>"
+  },
+  {
+   "titel": "Was der Prüfer gefunden hat",
+   "hint": "Prüfer 20.12.2026",
+   "marke": "erledigt",
+   "rat": "Behoben.",
+   "html": "<ul><li>Deine 21 Notizen: alle exakt und an der richtigen Stelle.</li><li>Berichtigt: die Dauer des KI-Baustopps (etwa 6–78 Tage, nicht 8–80), zwei Fairness-Zitate jetzt in deinem genauen Wortlaut statt der geglätteten Fassung aus meinem Gedächtnis, das Feuer springt aufs <i>eigene</i> Lagerfeuer, nur dein eigener Belagerungsturm lässt Baumeister aussteigen, deine 825 als „soweit ich weiß“ statt als Messung, und vier Fähigkeiten von „ganz“ auf „teils“ zurückgestuft.</li></ul>"
+  }
+ ]
+}

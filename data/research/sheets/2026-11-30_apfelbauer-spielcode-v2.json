@@ -1,0 +1,26 @@
+{
+ "out": "~/Documents/DD-Berichte/SAI/SAI_2026-11-30_apfelbauer-spielcode-v2.html",
+ "kennung": "SAI", "bereich": "SamurAI", "datum": "30.11.2026 21:36",
+ "titel": "Apfelbauer nach dem Spielcode: alle Läufe auf höchstens 2 % genau",
+ "aufgabe": "Daniel 21:13: „Ja, nachbauen“; 21:29: „Ja, fahren“ (Lauf 40r); Ziel 20:55: „100% oder so nah wie möglich an 100% vorhersage in dem szenario und in jedem“.",
+ "speicher": "sai-apfelbauer-spielcode-v2-2026-11-30",
+ "ergebnis": "Die Wartezeit war kein Herumtrödeln: Liegt der erste Pflückplatz auf einem Gebäude oder auf einem anderen Baum, kann das Spiel den Bauern nicht hinschicken – er steht 395 Takte untätig. Mit dieser Regel trifft die Simulation 10 Läufe in drei verschiedenen Aufbauten auf höchstens 1,9 %, die meisten auf unter 1 %.",
+ "projekt": "Selfaware-AI #367", "sitzung": "SAI", "personen": "dfl",
+ "auftragsdatei": "docs/plans/Plan_Apfelbauer_Spielcode.md; crates/samurai-kern/src/bauer_sim.rs, bin/bauer_pruef.rs; schraeg_probe/bauer_sim_vergleich_2131.txt; takt_bauer/lauf40r/ (Kern 190, Zustands-Zeilen)",
+ "schlagwort": "nahrung",
+ "frage": {"text": "Soll ich als Nächstes die Plansuche auf die neue Simulation umstellen – Bautakte und Ankunft der Bauern aus dem Wirtschaftsmodell, dann einen neuen Plan suchen und dessen Ergebnis vor dem Lauf vorhersagen?", "rat": "Ja – erst dann nützt die genaue Simulation dem eigentlichen Ziel: der Plan, der am meisten Äpfel bringt, mit einer Vorhersage, die stimmt."},
+ "punkte": [
+  {"titel": "Die Ursache der Wartezeiten", "hint": "Lauf 40r (Kern 190, Zustand +0x2C0 jedes Bauern), ausgewertet 21:31–21:33.",
+   "html": "<ul><li>Die Wartezeit ist der Zustand „untätig“ und dauert immer genau 395 Takte (107 von 107 Fällen).</li><li>Untätig wurde der Bauer, wenn sein erster Pflückplatz auf einem Gebäude lag (78-mal) oder auf dem Feld eines anderen Baums (31-mal) – benachbarte Farmen setzen ihre Bäume genau 2 Felder versetzt. Ging er los, war der Platz in 548 von 552 Fällen frei.</li><li>Im Spielcode: kann das Spiel kein Ziel setzen, wird der Bauer untätig. Pausen gibt es nur mit Gebäuden, die die Leute zufriedener machen – hier keine.</li></ul>",
+   "rat": "Im Plan sollte kein Pflückplatz auf einem Gebäude oder Baum liegen – das kostet heute Äpfel."},
+  {"titel": "Simulation gegen Spiel", "hint": "bauer_pruef.exe mit den Bautakten und Arbeitsbeginnen des jeweiligen Laufs; bauer_sim_vergleich_2131.txt (21:36). „Mittelwert“: Zufallszahl der Bäume unbekannt, wie vor einem Lauf.",
+   "html": "<table><tr><th>Lauf</th><th>Spiel</th><th>Simulation</th><th>mit Mittelwert</th></tr><tr><td>10q (10 Farmen)</td><td>402</td><td>399</td><td>402</td></tr><tr><td>40o (40 Farmen)</td><td>1318</td><td>1316</td><td>1306</td></tr><tr><td>40w (anderer Aufbau)</td><td>1249</td><td>1260</td><td>1239</td></tr><tr><td>40l</td><td>1332</td><td>1313</td><td>1303</td></tr><tr><td>40c (ältester Plan)</td><td>1278</td><td>1260</td><td>1257</td></tr><tr><td>40 (ältester Plan)</td><td>1284</td><td>1260</td><td>1260</td></tr></table><ul><li>Das alte Modell lag bei 40o 68 Äpfel daneben, die neue Simulation 2.</li></ul>",
+   "rat": ""},
+  {"titel": "Was jetzt nach dem Spielcode läuft", "hint": "bauer_sim.rs, 272 Tests grün, jede Regel mit Gegenprobe.",
+   "html": "<ul><li>Bäume reifen genau nach dem Spiel (80 von 80 Bäumen getroffen).</li><li>Baumwahl, viermal derselbe Baum von vier Plätzen, 75 Takte Pflücken (gemessen).</li><li>Wege um Gebäudeflächen (Bauernhaus 3×3, Kornspeicher 4×4, Markt 5×5, Hütte 4×4).</li><li>Untätig 395 Takte, wenn der erste Platz nicht erreichbar ist.</li></ul>",
+   "rat": ""},
+  {"titel": "Offen", "hint": "",
+   "html": "<ul><li>Die Simulation braucht noch die echten Bautakte und Arbeitsbeginne aus dem Lauf; für eine Vorhersage vor dem Lauf müssen sie aus dem Wirtschaftsmodell kommen (nächster Schritt).</li><li>Warum der erste Platz rechts unterhalb liegt statt links wie im Code, ist nicht verstanden – gemessen und so übernommen.</li><li>Nichts im SamurAI-Repo committet. Das Spiel läuft noch.</li></ul>",
+   "rat": ""}
+ ]
+}

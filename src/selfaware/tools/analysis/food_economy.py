@@ -132,3 +132,113 @@ def simulate(plan, pick, walk=M.WALK, end=M.END, rounds=8):
             break
         built, hovels = new, new_h
     return food, built, hovels, log
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------
+# Takt-Bauer (#367, docs/plans/Plan_Takt_Bauer.md, Daniel 30.11.2026 18:04 "bitte so bauen", 18:11 "Ja, in den Kern"): the same rules
+# as crates/samurai-kern/src/bauen.rs, decided every tick, so the expectation fits a run with the Kern.
+TAKT_COSTS = {"farm": FARM_COST, "huette": (HOVEL_WOOD, 0), "granary": (GRANARY_WOOD, 0), "market": (0, 0)}
+RESERVE_TICKS = 400  # time: two weeks of 200 ticks (Wissensstand.md:2800, measured) - bauen.rs RESERVE_TAKTE
+ARRIVAL_FASTEST = 200  # time: one peasant per 2000 / 10 per tick (Wissensstand 13z, measured 02.11.) - bauen.rs ZUZUG_TAKTE
+
+
+def reserve(people, room):
+    """bauen.rs reserve(): apples eaten in the next RESERVE_TICKS ticks by the people there and those who can still arrive."""
+    soon = min(people + RESERVE_TICKS // ARRIVAL_FASTEST, max(room, people))
+    return -(-soon * EAT_PER_TICK * RESERVE_TICKS // EAT_UNIT)
+
+
+def economy_takt(reihe, deliveries, end=M.END):
+    """reihe [[kind, x, y, ab], ...] in plan order. Every tick like the Kern: entries in order, each in the first tick it can be paid
+    (wood bought with gold on the tick before, a command runs on the next tick), sales down to the two-week reserve, peasants every
+    ARRIVAL ticks while there is room (keep 10, every hut 8). Entries with ab 0 go at tick 0 for gold only (measured 29.11.).
+    Returns the tick each entry stands (None = never), the hut ticks and a monthly log."""
+    wood, gold, apples = START["wood"], START["gold"], START["apples"]
+    ready = [None] * len(reihe)
+    huts_at_start = []
+    for i, (kind, _, _, ab) in enumerate(reihe):
+        if ab == 0 and gold >= TAKT_COSTS[kind][1]:
+            gold -= TAKT_COSTS[kind][1]
+            ready[i] = 1                                   # sent while held at tick 0, runs on tick 1
+            if kind == "huette":
+                huts_at_start.append(1)
+    deliveries = sorted(deliveries)
+    d, eat_acc, people, room = 0, 0, 0, KEEP_ROOM
+    next_arrival = ARRIVAL
+    gold_next, wood_next = 0, 0                            # sales and buys land one tick later
+    huts, log = list(huts_at_start), []
+    first_open = 0
+    for t in range(1, end + 1):
+        gold += gold_next
+        wood += wood_next
+        gold_next = wood_next = 0
+        while d < len(deliveries) and deliveries[d] <= t:
+            apples += 3
+            d += 1
+        room = KEEP_ROOM + HOVEL_ROOM * sum(1 for i, e in enumerate(reihe) if e[0] == "huette" and ready[i] is not None and ready[i] <= t)
+        if people < room and t >= next_arrival:
+            people += 1
+            next_arrival = t + ARRIVAL
+        elif people >= room:
+            next_arrival = max(next_arrival, t)            # the clock stands full: the next one comes the tick a place is free
+        eat_acc += people * EAT_PER_TICK
+        while eat_acc >= EAT_UNIT and apples > 0:
+            apples -= 1
+            eat_acc -= EAT_UNIT
+        market = any(e[0] == "market" and ready[i] is not None and ready[i] <= t for i, e in enumerate(reihe))
+        while first_open < len(reihe) and ready[first_open] is not None:
+            first_open += 1
+        for i in range(first_open, len(reihe)):
+            if ready[i] is not None:
+                continue
+            kind, _, _, ab = reihe[i]
+            kw, kg = TAKT_COSTS[kind]
+            if t < ab or gold < kg:
+                break
+            missing = kw - wood
+            if missing > 0:
+                clicks = -(-missing // WOOD_BATCH)
+                if not market or gold - kg < clicks * WOOD_BATCH_GOLD:
+                    break
+                gold -= clicks * WOOD_BATCH_GOLD
+                wood_next += clicks * WOOD_BATCH
+                break
+            wood -= kw
+            gold -= kg
+            ready[i] = t + 1
+            if kind == "huette":
+                huts.append(t + 1)
+        if market:
+            n = sell_amount(apples)
+            if n > 0 and apples - n >= reserve(people, room):
+                apples -= n
+                gold_next += n * APPLE_GOLD
+        if t % MONTH == 0:
+            log.append({"tick": t, "gold": gold, "wood": wood, "apples": apples, "people": people,
+                        "built": sum(r is not None for r in ready)})
+    return ready, huts, log
+
+
+def simulate_takt(plan, pick, walk=M.WALK, end=M.END, rounds=8):
+    """plan: {"granary": [x, y], "reihe": [[kind, x, y, ab], ...]}. Farm build ticks and hut ticks from economy_takt, harvest from
+    food_model.run_farmers; repeated until both stop changing (like simulate). Returns food, ready ticks, hut ticks, log."""
+    g = tuple(plan["granary"])
+    entry = (g[0] + M.GRANARY_ENTRY_OFFSET[0], g[1] + M.GRANARY_ENTRY_OFFSET[1])
+    reihe = [list(e) for e in plan["reihe"]]
+    farm_idx = [i for i, e in enumerate(reihe) if e[0] == "farm"]
+    farms = [(reihe[i][1], reihe[i][2], reihe[i][3]) for i in farm_idx]
+    dl, food, ready, huts, log = [], 0, None, [], []
+    for _ in range(rounds):
+        new_ready, new_huts, log = economy_takt(reihe, dl, end)
+        if new_ready == ready and new_huts == huts:
+            break
+        ready, huts = new_ready, new_huts
+        built = [ready[i] if ready[i] is not None else end for i in farm_idx]
+        order = sorted(range(len(farms)), key=lambda k: (built[k], k))
+        by_rank = arrivals(len(farms), huts, end)
+        arr = [0] * len(farms)
+        for rank, k in enumerate(order):
+            arr[k] = by_rank[rank]
+        dl = []
+        food, _ = M.run_farmers(farms, pick, walk, end, entry, built, arrivals=arr, deliveries=dl)
+    return food, ready, huts, log

@@ -1,0 +1,45 @@
+{
+ "out": "~/Documents/DD-Berichte/SAI/SAI_2026-11-30_ergebnis-bau-zaehler-lauf40b-v2.html",
+ "kennung": "SAI",
+ "bereich": "SamurAI",
+ "datum": "30.11.2026 19:30",
+ "titel": "Bau-Zähler im Spiel: Farm 26 sperrten Mütter und Kinder",
+ "aufgabe": "Daniel 19:23: „Ja, starten“ (Spiel neu starten, neue logik.lua, 40-Farmen-Plan mit Kern 184).",
+ "speicher": "sai-ergebnis-bau-zaehler-lauf40b-2026-11-30",
+ "ergebnis": "Bau-Zähler arbeitet im Spiel, Gegenprobe ohne einen einzigen Widerspruch. Ursache der hängenden Farm gemessen: Mütter und Kinder an der Hütte nebenan. Ergebnis 1278 statt erwartet 1284 – Ursache der Abweichung offen.",
+ "projekt": "Selfaware-AI #368",
+ "sitzung": "SAI",
+ "personen": "dfl",
+ "auftragsdatei": "data/research/stufe1_messung_20261129/takt_bauer/lauf40b/ (erwartung_vor_dem_lauf.md, kern_bau.txt, kern_bauen.txt)",
+ "schlagwort": "bauen",
+ "frage": {
+  "text": "Darf ich denselben Lauf noch einmal genauso spielen (Spiel neu starten, Kern 184), um zu sehen, ob 1278 wiederkommt?",
+  "rat": "Ja – kommt wieder 1278, ist ein frischer Spielstart gleichbleibend und die 6 Äpfel Unterschied kommen vom Neustart; kommt etwas anderes, ist das Spiel nach einem Neustart nicht gleichbleibend, und dann muss jeder Plan mehrmals gespielt werden."
+ },
+ "punkte": [
+  {
+   "titel": "Erwartung gegen Messung",
+   "hint": "Erwartung vor dem Start: lauf40b/erwartung_vor_dem_lauf.md. Belege: lauf40b.log, lauf40b/kern_bau.txt, kern_bauen.txt.",
+   "html": "<table><tr><th>Erwartet</th><th>Gemessen</th><th></th></tr><tr><td>Haken aktiv</td><td>„KERN bau: build hooks installed“ im Spiel-Protokoll</td><td>erfüllt</td></tr><tr><td>jeder Bau als „platziert … gebaut“</td><td>46 gebaut, dazu 6084 Ablehnungen</td><td>erfüllt</td></tr><tr><td>keine Widersprüche der Gegenprobe</td><td>0 × „grund_unbekannt“, 0 × „nachbildung_zu_streng“ bei 6084 abgelehnten echten Bauversuchen (grep -c '^pruefung.*fail 1' kern_bau.txt)</td><td>erfüllt</td></tr><tr><td>Holz 40 bei Takt 800, Beliebtheit 10000 jeden Monat</td><td>Holz 40; 24 von 24 Monaten 10000</td><td>erfüllt</td></tr><tr><td><b>1284 Äpfel</b> (die Haken lesen nur)</td><td><b>1278</b></td><td><b>nicht erfüllt</b> – siehe Punkt 3</td></tr></table>",
+   "rat": "Der Bau-Zähler ist im Spiel belegt; die Abweichung beim Ergebnis kläre ich als Nächstes."
+  },
+  {
+   "titel": "Was Farm 26 sperrte – gemessen",
+   "hint": "Je abgelehnter Versuch die Einheiten auf der Fläche, gezählt über alle Ablehnungen (lauf40b/kern_bau.txt).",
+   "html": "<ul><li>Farm 26 bei (217,312) wurde von Takt 4097 bis 10173 abgelehnt (6077-mal, grep '(217,312)'). Jedes Mal standen <b>eigene Mütter (Typ 63) und Kinder (Typ 64)</b> auf der Fläche, in 96 Fällen zusätzlich ein Apfelbauer (Typ 13).</li><li>Die Hütte bei (217,308) grenzt direkt an die Farmfläche, die bei y = 312 beginnt. Mütter und Kinder halten sich an ihren Hütten auf und stehen damit dauernd auf der Fläche.</li><li>Dasselbe passierte kurz bei einer zweiten Farm (219,322) ab Takt 5236: ein Kind (7 Ablehnungen).</li><li>Meine erste Erwartung („Apfelbauern“) war also falsch. Deine Warnung (jede Entität kann sperren) traf genau zu.</li></ul>",
+   "rat": "In der Plansuche Hütten nicht direkt an Farmflächen legen (Abstand) – oder die Farm vor der Hütte bauen."
+  },
+  {
+   "titel": "Abweichung 1278 statt 1284 – offen",
+   "hint": "Verglichen: trees_end.json beider Läufe, Bau-Takte beider Mitschriften.",
+   "html": "<ul><li>Die Apfelbäume sind in beiden Läufen gleich (320 von 320 mit demselben Zufallswert).</li><li>Die Bau-Takte sind bis Eintrag 20 gleich; ab Eintrag 21 weichen sie um wenige Takte ab (2936 statt 2938). Vor Takt 2936 lief also etwas anders.</li><li>Zwei Erklärungen, keine gemessen: (a) der frische Spielstart – lauf40 lief im länger laufenden Spiel, lauf40b nach einem Neustart; (b) die Haken des Bau-Zählers.</li><li>Farm 26 stand diesmal früher (10174 statt 10509) – das hätte eher mehr Äpfel bringen sollen.</li></ul>",
+   "rat": "Denselben Lauf noch einmal nach einem Neustart spielen (Frage oben); das trennt (a) von (b)."
+  },
+  {
+   "titel": "Was der Bau-Zähler jetzt kann",
+   "hint": "",
+   "html": "<p>Bei jedem Bauversuch jedes Spielers steht in <code>kern_bau.txt</code>, ob gebaut wurde und, wenn nicht, welche Felder warum sperrten. In <code>kern_bau_summe.txt</code> stehen die Summen aller Prüfungen, auch die der Vorschau und der KI-Suche. Damit ist ab jetzt nachlesbar, warum je etwas gebaut oder nicht gebaut wurde – dein „Abfallprodukt“.</p>",
+   "rat": "Als Nächstes die Testkarte mit je einem Fall pro Sperrgrund (Holzfäller fern der Burg, Farm auf Stein, Kaserne neben Feind)."
+  }
+ ]
+}

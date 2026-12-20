@@ -1,0 +1,26 @@
+{
+ "out": "~/Documents/DD-Berichte/SAI/SAI_2026-11-30_lauf40n-messung.html",
+ "kennung": "SAI", "bereich": "SamurAI", "datum": "30.11.2026 20:50",
+ "titel": "Lauf 40n: Abladeplatz stimmt – die Bauern laufen 16,6 statt 16 Takte je Feld",
+ "aufgabe": "Daniel 20:44: „Ja, messen“ (wo und wie lange die Bauern am Kornspeicher (193,320) brauchen).",
+ "speicher": "sai-lauf40n-messung-2026-11-30",
+ "ergebnis": "Der Abladeplatz ist genau der des Modells (alle 439 Ablagen bei 195,324). Mit Äpfeln laufen die Bauern aber 16,6 Takte je Feld statt der 16 im Modell – jeder Weg zum Kornspeicher ist im Schnitt rund 11 Takte länger, zusammen 3,5 %.",
+ "projekt": "Selfaware-AI #367", "sitzung": "SAI", "personen": "dfl",
+ "auftragsdatei": "data/research/stufe1_messung_20261129/takt_bauer/lauf40n/ (erwartung_vor_dem_lauf.md, kern_bauen.txt, traeger_auswertung.txt); schraeg_probe/ (gebaeude_lauf40m.json, eingang_lesen.py, traeger_auswerten.py); Kern 187 (src/traeger.rs)",
+ "schlagwort": "nahrung",
+ "frage": {"text": "Soll das Modell mit der gemessenen Laufzeit 16,6 Takte je Feld (statt 16) rechnen und die Pflückzeit neu an alle 15 Läufe angepasst werden – nur im Modell, ohne Spiellauf?", "rat": "Ja – die 16 stammten von einem einzigen Bauern über 7 Felder ohne Äpfel; 16,6 sind an 439 Wegen mit Äpfeln gemessen. Danach zeigt sich, wie viel von der Lücke bleibt."},
+ "punkte": [
+  {"titel": "Abladeplatz und Eingänge: wie im Modell", "hint": "Gebäudedaten aus dem Speicher gelesen (nur lesen) um 20:46: schraeg_probe/gebaeude_lauf40m.json.",
+   "html": "<ul><li>Kornspeicher (193,320): Eingang (195,324) – genau die Annahme des Modells.</li><li>Alle 40 Farmen: Eingang (x+1, y+3) – wie im Modell.</li><li>Im Lauf 40n luden alle 439 Lieferungen bei (195,324) ab.</li></ul>",
+   "rat": "Der Abladeplatz ist nicht die Ursache."},
+  {"titel": "Wie lange der Weg mit Äpfeln dauert", "hint": "Kern 187 schreibt je Bauer 'voll' und 'abgelegt'; Auswertung traeger_auswerten.py und eine Ausgleichsrechnung über 439 Wege (20:50).",
+   "html": "<table><tr><th></th><th>Spiel</th><th>Modell</th></tr><tr><td>Takte je Feld</td><td><b>16,6</b> (gerade 16,3, schräg 17,0)</td><td>16</td></tr><tr><td>am Ende (Ablegen)</td><td>14 Takte</td><td>15 Takte</td></tr><tr><td>alle 439 Wege zusammen</td><td>147.841 Takte</td><td>142.857 Takte</td></tr></table><ul><li>Je Weg im Schnitt rund 11 Takte länger, zusammen 3,5 %. In jedem Abstandsbereich zwischen 16,5 und 17,0 Takte je Feld – kein Ausreißer.</li><li>Schräg kostet nur wenig mehr als gerade (17,0 zu 16,3) – passt zur widerlegten Schräg-Vermutung.</li><li>Die bisherigen 16 Takte stammen von einem einzigen Bauern über 7 Felder ohne Äpfel (29.11. 22:06).</li></ul>",
+   "rat": "Die Laufzeit im Modell ist zu knapp."},
+  {"titel": "Lauf 40n gegen die Erwartung", "hint": "Erwartung lauf40n/erwartung_vor_dem_lauf.md (20:48); Ergebnis-Zeile lauf40n.log (20:49:50).",
+   "html": "<table><tr><th>Erwartet</th><th>Gemessen</th></tr><tr><td>1304 bis 1346 Äpfel</td><td><b>1318</b> – erfüllt</td></tr><tr><td>Zeilen voll/abgelegt je Bauer</td><td>439 Ablagen, 40 Bauern – erfüllt</td></tr><tr><td>0 Ablehnungen, Beliebtheit voll</td><td>erfüllt</td></tr></table><ul><li>40n ist Takt für Takt gleich wie 40m: alle 46 Bautakte und jede einzelne Lieferung. Warum 40l (1332) davon abwich, ist offen.</li><li>Die Lieferungs-Summe ist jetzt 1318 = Spielwert (Kern 186 behebt die Doppelzählung, gegengeprüft); 439 Ablagen × 3 = 1317.</li></ul>",
+   "rat": ""},
+  {"titel": "Offen", "hint": "",
+   "html": "<ul><li>Der Rückweg und das Pflücken sind noch nicht einzeln gemessen; voller Kreislauf je Bauer: Median 1202 Takte (410 Kreisläufe).</li><li>Das Modell rechnet Laufzeiten in ganzen Takten je Feld; für 16,6 braucht es Zehntel – kleiner Umbau.</li><li>Nichts im SamurAI-Repo committet (neu: traeger.rs, vergleich.rs, schraeg.rs, Kern 185–187). Das Spiel läuft noch.</li></ul>",
+   "rat": ""}
+ ]
+}

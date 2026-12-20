@@ -1,0 +1,26 @@
+{
+ "out": "~/Documents/DD-Berichte/SAI/SAI_2026-11-30_lauf40w-ergebnis.html",
+ "kennung": "SAI", "bereich": "SamurAI", "datum": "30.11.2026 20:01",
+ "titel": "Lauf 40w: Sperren weg, aber 1249 – die Suche rechnet ohne Wirtschaft",
+ "aufgabe": "Daniel 19:56: „Ja starte und mache alles in rust“.",
+ "speicher": "sai-lauf40w-ergebnis-2026-11-30",
+ "ergebnis": "Alles Rechnen ist in Rust (gleich wie Python). Lauf 40w: 0 Sperren, Plan bei Takt 7302 fertig, aber 1249 Äpfel – unter der Erwartung. Ursache: Die Plansuche bewertet ohne Wirtschaft.",
+ "projekt": "Selfaware-AI #367", "sitzung": "SAI", "personen": "dfl",
+ "auftragsdatei": "data/research/stufe1_messung_20261129/takt_bauer/lauf40w/ (erwartung_vor_dem_lauf.md, kern_bauen.txt, kern_bau.txt)",
+ "schlagwort": "nahrung",
+ "frage": {"text": "Soll die Plansuche in Rust jeden Plan mit dem Modell je Takt bewerten (mit Gold, Holz und Hütten), statt nur mit den Farmen?", "rat": "Ja – das ist der Grund für die Abweichung, und in Rust ist das schnell genug: das Einordnen aller vier Hütten mit dem Modell je Takt dauerte gemessen 0,074 Sekunden."},
+ "punkte": [
+  {"titel": "Alles in Rust – gleiche Ergebnisse", "hint": "modell.rs, suche.rs, takt.rs, Programm plansuche.",
+   "html": "<ul><li>Modell je Takt (Wirtschaft, Zuzug, Bauen, Verkaufen): 6 von 6 Vergleichsfällen mit Python gleich – Äpfel, jeder Bau- und Hüttentakt.</li><li>Hütten-Reihenfolge: gleich wie Python, gemessen 0,074 Sekunden (Python: mehrere Minuten, nicht gestoppt).</li><li>Plansuche: 150 Generationen in 2,03 Sekunden (Python: 13 Sekunden je Generation, aus den Dateizeiten seiner Suche).</li></ul>",
+   "rat": "Rust bleibt der Weg."},
+  {"titel": "Lauf 40w gegen die Erwartung", "hint": "Erwartung vor dem Start: lauf40w/erwartung_vor_dem_lauf.md.",
+   "html": "<table><tr><th>Erwartet</th><th>Gemessen</th></tr><tr><td>keine langen Sperren</td><td><b>0 Ablehnungen</b> (Lauf 40b: 6084) – erfüllt</td></tr><tr><td>1332–1419 Äpfel, mehr als 1278</td><td><b>1249</b> – nicht erfüllt</td></tr><tr><td>Holz 40 bei Takt 800</td><td>29 – nicht erfüllt</td></tr><tr><td>Beliebtheit 10000, keine Widersprüche</td><td>24 von 24 Monaten, 0 Widersprüche – erfüllt</td></tr></table>",
+   "rat": "Der Fix gegen die Sperren wirkt; das Ergebnis klärt Punkt 3."},
+  {"titel": "Warum weniger Äpfel", "hint": "Aus lauf40w/kern_bauen.txt und plan40w_takt.json.",
+   "html": "<ul><li>Die zweite Hütte (229,281) war für Takt 1 geplant; der Kern baute sie bei Takt 19 und zahlte 5 Holz – nur Bauten im Takt 0 sind gratis.</li><li>27 von 40 Farmen standen später als im Modell, oft 100 bis 500 Takte; das Gold stand bei Takt 1600, 2400 und 3200 auf 0. Das Geld aus Äpfeln kommt im Spiel später als im Modell (erster Apfelbauer bei Takt 560, im Modell 360 Takte früher – gemessen 30.11. 17:32).</li><li><b>Der Kern:</b> Die Plansuche bewertet einen Plan, als stünde jede Farm zum geplanten Takt – ohne Gold und Holz. Je stärker sie auf dieses Modell hin sucht, desto weiter kann sie im Spiel danebenliegen.</li></ul>",
+   "rat": "Plansuche mit dem Modell je Takt bewerten und das Modell an die beiden gemessenen Verspätungen anpassen."},
+  {"titel": "Offen", "hint": "",
+   "html": "<ul><li>Ob dicht gepackte Farmen bei 40 Farmen mehr bringen (deine Frage 19:59), rechne ich gerade im Modell nach – Ergebnis im Chat.</li><li>Nichts im SamurAI-Repo committet.</li></ul>",
+   "rat": "Nach deinem Ja zuerst die Suche mit Wirtschaft bauen, dann Erwartung zeigen."}
+ ]
+}

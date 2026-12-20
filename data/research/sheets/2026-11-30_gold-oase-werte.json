@@ -1,0 +1,24 @@
+{
+ "out": "~/Documents/DD-Berichte/SAI/SAI_2026-11-30_gold-oase-werte.html",
+ "kennung": "SAI", "bereich": "SamurAI", "datum": "30.11.2026 23:57",
+ "titel": "Gold-Lauf Oase – Schritt 1: Werte und Karte aus dem Spiel gelesen",
+ "aufgabe": "Daniel 23:53: „Ja, starten“ – Burgenbau-Partie auf „Eine prächtige Oase“ nur zum Lesen und Messen (Plan-Blatt SAI_2026-11-30_gold-oase-plan.html, Schritt 1).",
+ "speicher": "sai-gold-oase-werte-2026-11-30",
+ "ergebnis": "Kosten und Preise im Spiel sind gleich der Liga-Datei liga_ai.json (die steht damit als Quelle fest). Die Karte ist gelesen: Stein ganz im Westen, Eisen ganz im Südosten, fruchtbares Land in der Mitte und im Norden. Bei Burgenbau steht noch kein Bergfried – Gold und Startwaren kommen erst, wenn er gesetzt ist.",
+ "projekt": "Selfaware-AI (Gold-Lauf Oase)", "sitzung": "SAI", "personen": "dfl",
+ "auftragsdatei": "Belege: Selfaware-AI/data/research/gold_oase_20261130/ (werte_takt0.json, platz/, karte.json, 03_oase_karte.png)",
+ "schlagwort": "gold",
+ "frage": {"text": "Darf ich in dieser Messpartie einen Bergfried als Probe setzen (mittig am fruchtbaren Land) und dann je Kette ein Gebäude bauen und messen – Holz, Weizen→Mühle→Bäcker, Hopfen→Brauerei, Stein, Eisen, Waffen? Noch kein Gold-Lauf; der echte Bergfried-Platz wird danach berechnet.", "rat": "Ja – ohne Bergfried gibt es keine Startwaren und keine Arbeiter, also auch keine Ketten-Messung."},
+ "punkte": [
+  {"titel": "1. Partie steht", "hint": "Gestartet 23:53 über das Burgenbau-Menü, Zeile 0 = Eine prächtige Oase.",
+   "html": "<ul><li>Spiel hält bei Takt 5 (gelesen: STATUS t=5 pause=1).</li><li>Auf der Karte stehen nur 6 Wegweiser (Gebäudetyp 52) – kein Bergfried, kein Lagerfeuer. Gold, Leute, alle Waren = 0 (STATUS-Zeile). Der Bergfried wird bei Burgenbau also selbst gesetzt; erst dann kommt der Startbestand.</li></ul>", "rat": ""},
+  {"titel": "2. Kosten und Preise: Spiel = Liga-Datei", "hint": "Gelesen im laufenden Spiel (werte_lesen.py, kosten_lesen.py), verglichen mit ucp/plugins/Mod-KI-Team-Liga-2.0.2/resources/balance/liga_ai.json.",
+   "html": "<p>Baukosten (Holz / Stein / Eisen / Gold):</p><ul><li>Holzfäller 5 / – / – / – · Steinbruch 25 · Eisenmine 20 / 6 · Ochsenkarren 5</li><li>Getreidefarm 13 + 15 Gold · Hopfenfarm 10 + 35 Gold · Mühle 18 · Bäckerei 10 / 3 · Brauerei 16 · Wirtshaus 16 / 12 + 50 Gold</li><li>Bogenmacher 18 + 100 Gold · Schmiede 20 / 8 · Lanzenmacher 10 / 3 + 50 Gold · Rüstungsschmied 20 / 12 / 6 · Hütte 5 · Galgen 40 Gold</li></ul><p>Verkaufspreis je 5 Stück (Kauf in Klammern): Bier 120 (240) · Hopfen 90 (180) · Mehl 75 (145) · Weizen 50 (115) · Brot 20 (40) · Eisen 135 (270) · Stein 25 (50) · Holz 5 (15) · Armbrust 150 (270) · Bogen 90 (180) · Streitkolben 150 (300) · Schwert 155 (350) · Rüstung 180 (400) · Pike 90 (180) · Speer 45 (90) · Leder 50 (160).</p><p><b>Nebenfund:</b> Im Wissensstand 13ae stand die Adresse der Kostentabelle falsch (Rechenfehler 0x011249F4 statt 0x01124CF4). Berichtigt und gepusht (village-studio 58ad1a6); der Kern rechnete schon richtig.</p>", "rat": ""},
+  {"titel": "3. Liga-Regeln für Gold (aus liga_ai.json, im Spiel noch nicht gemessen)", "hint": "Diese Werte stehen nur in der Datei; ob das Spiel sie so anwendet, zeigt erst der Messlauf.",
+   "html": "<ul><li>Steuern: 12 Stufen, Gold je Kopf bis 4,00, Beliebtheit bis −1000 (Einheit noch zu messen).</li><li>Angstfaktor: Beliebtheit −175 … +175, Arbeitstempo 180 % bei ganz böse bis 60 % bei ganz gut.</li><li>Rationen: −250 / −125 / +125 / +250; Sorten +25 / +75 / +125.</li><li>Bier: Schwellen 20/40/80/100 %, 120 Krüge je Bier.</li></ul>", "rat": ""},
+  {"titel": "4. Karte", "hint": "Aus der Platzprüfung des Spiels für 24 Gebäudetypen auf allen 160.000 Feldern (je unter 1 s).",
+   "html": "<p><img src='SAI_2026-11-30_oase-karte.png' style='max-width:100%;image-rendering:pixelated'></p><p>Spielkoordinaten (nicht die gedrehte Minikarte). Grün = Getreide/Hopfen erlaubt (9.752 Ecken), grau = Steinbruch (786, Feld x 41–70, y 168–215, ganz im Westen), rot = Eisenmine (128, x 279–292, y 259–300, im Südosten), sand = bebaubar, dunkel = Bäume/Wasser/Fels, weiße Kreuze = die 6 Wegweiser. Pech: keine Stelle.</p><p>Folge: Stein und Eisen liegen rund 250 Felder auseinander – der Bergfried-Platz ist ein echter Abwägungsfall (Wege zu Feldern, Stein, Eisen).</p>", "rat": ""},
+  {"titel": "Noch offen in Schritt 1", "hint": "",
+   "html": "<ul><li>Startbestand nach dem Bergfried (Gold, Waren) – braucht einen gesetzten Bergfried.</li><li>Produktionszeiten je Gebäude – werden in Schritt 2 gemessen, nicht geraten.</li><li>Lage der Bäume für die Holzfäller.</li></ul>", "rat": ""}
+ ]
+}

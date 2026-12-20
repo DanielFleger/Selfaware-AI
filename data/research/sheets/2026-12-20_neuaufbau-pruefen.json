@@ -1,0 +1,49 @@
+{
+ "out": "~/Documents/DD-Berichte/SAI/SAI_2026-12-20_neuaufbau-pruefen.html",
+ "kennung": "SAI",
+ "bereich": "SamurAI",
+ "datum": "20.12.2026",
+ "titel": "SamurAI neu aufbauen statt Kleinigkeiten fixen – was dafür und was dagegen spricht",
+ "aufgabe": "Daniel 20.12.2026: „Das Handbuch sollte doch jetzt fertig sein, was sprichtj etzt dagegen die smaurai ki nochmal komplett von vorne aufzuziehen anstatt kleinigkeiten zu fixen?“",
+ "speicher": "sai-neuaufbau-pruefen-2026-12-20",
+ "ergebnis": "Den Entscheidungsteil neu zu bauen lohnt sich, und das Handbuch macht es erst möglich. Ganz von vorne würde aber Teile wegwerfen, die funktionieren: den Zugang zum Spiel und die Messwerkzeuge. Dagegen spricht im Kern nur eines: Ohne festen Prüfstand merkt niemand, ob der Neubau besser spielt als der alte Stand. Mein Rat: erst Prüfstand und Fähigkeitenliste, dann den neuen Kern daneben bauen und erst umschalten, wenn er gleichzieht.",
+ "projekt": "Selfaware-AI",
+ "sitzung": "SAI: Neuaufbau prüfen",
+ "personen": "dfl",
+ "auftragsdatei": "Gemessen am Repo Selfaware-AI, Stand b451661d (20.12.2026): src/selfaware, docs/research/Worker_Knowledge.html, data/research/lernen · Ziele: Gedächtnis „SHC Endziel“ (06./11.10.), „SamurAI-Erfolgsmaß“ (04.11., 16.11.), „neu schreiben statt patchen“ (12.08.)",
+ "schlagwort": "samurai",
+ "frage": {
+  "text": "Soll ich als ersten Schritt den Prüfstand bauen (feste Szenarien, alter Stand als Messlatte) und die Liste aller Fähigkeiten des alten Stands schreiben?",
+  "rat": "Ja. Beides braucht man ohnehin, ob neu gebaut wird oder nicht, und erst damit lässt sich ein Neubau überhaupt beurteilen."
+ },
+ "punkte": [
+  {
+   "titel": "Was heute da ist",
+   "hint": "wc -l je Paket unter src/selfaware; grep -cE '^\\s*(if|elif) ' erstes_spiel.py; grep -ciE 'grumpy|oase|nomade|streitkolben|gardist|kriegsf'",
+   "marke": "erledigt",
+   "html": "<ul><li><b>Rund 75 000 Zeilen</b> Python. Davon sind 44 000 Mess- und Prüfwerkzeuge (<code>tools/</code>), der Rest ist der Spieler selbst.</li><li>Das „Gehirn“ steckt nicht dort, wo der Bauplan es vorsieht: <code>strategy</code> hat 181 Zeilen und <code>learning</code> 1 259; nur 3 Dateien binden sie ein. Gespielt wird aus <b>einer Datei</b>, <code>runtime/live/erstes_spiel.py</code>, mit <b>4 591 Zeilen, 628 Wenn-dann-Zweigen</b> und 80 Stellen, die einen Karten- oder Gegnernamen nennen. Dazu kommt <code>micro/tasks/assassinen.py</code> mit 3 296 Zeilen.</li><li>Das ist das Gegenteil deines Endziels vom 06.10. („die KI lernt selbst, nicht wir für sie“): Jede Partie hat neue Handregeln dazugebracht.</li><li>Was gut läuft: Spielzugang (Speicher lesen, Befehlsbrücke, Kern-DLL), das Auge, Lageprotokolle und die Wertung. Das sind die Teile mit den meisten Tests (113 Testdateien).</li></ul>",
+   "rat": "Nichts zu entscheiden."
+  },
+  {
+   "titel": "Was für den Neubau spricht",
+   "hint": "Daniels Regel 1 (12.08.): lieber neu schreiben als auf schlechtem Code herumhauen",
+   "marke": "erledigt",
+   "html": "<ul><li>Die alten Regeln entstanden <b>vor dem Handbuch</b>: Oft wurde geraten, wo heute eine nachgelesene Regel mit Fundstelle steht (Feuer, Seuche, Beliebtheit, Steuern, Belagerung, KI-Verhalten).</li><li>Die Handbuch-Daten liegen maschinenlesbar vor (<code>data/research/shc_wiki/*.json</code>). Ein neuer Kern kann direkt aus ihnen rechnen, statt Zahlen im Code zu tragen.</li><li>Ein Kern, der von Anfang an „messen → bewerten → wählen“ macht, passt zum Endziel. Weitere Wenn-dann-Zweige in <code>erstes_spiel.py</code> führen davon weg.</li></ul>",
+   "rat": "Nichts zu entscheiden."
+  },
+  {
+   "titel": "Was dagegen spricht (die stärksten Gründe)",
+   "hint": "Gedächtnis „Archiv vor gibt es nicht“ (24.11.); Erfolgsmaß 16./17.11.; Seitentext gezählt: „nicht gelesen“ 163-mal",
+   "marke": "ansehen",
+   "html": "<ol><li><b>Kein fester Prüfstand.</b> Bestwerte des alten Stands: Probe 35b mit 347 Gegnergold, Probe 36 Sieg bei Takt 22 482. Sie kamen aber nicht wiederholbar (1 von 5 Läufen). Ohne feste Szenarien und mehrere Läufe je Fassung kann niemand sagen, ob ein Neubau besser oder schlechter spielt.</li><li><b>Wissen steckt in den Flicken.</b> Beim Umzug am 15.11. ging der Mauer-Durchbruch verloren, und am 24.11. habe ich dir deshalb fälschlich gesagt, das könne die KI nicht. Ein Neubau ohne Liste aller Fähigkeiten verliert so etwas wieder.</li><li><b>Das Handbuch ist nicht überall fertig.</b> Im Seitentext steht „nicht gelesen“ 163-mal, fast alles in den Einheiten-Tabellen: Unterkünfte 32, Söldnerposten 26, Belagerungsgeräte 24. Genau diese Werte braucht die Kampfplanung.</li><li><b>Zeit ohne Fortschritt im Spiel:</b> Bis der neue Kern gleichzieht, spielt nur der alte. Wie lange das dauert, habe ich nicht geschätzt.</li></ol><p>Nicht dagegen spricht der Aufwand selbst: den können wir tragen.</p>",
+   "rat": "Ansehen: Punkt 1 ist der einzige echte Grund gegen einen Sprung ins Kalte."
+  },
+  {
+   "titel": "Mein Rat: neuer Kern, alter Spielzugang, Umschalten erst nach Messung",
+   "hint": "Freelancer-Weg: erst ein Stück zeigen, dann übertragen",
+   "marke": "freigeben",
+   "html": "<ol><li><b>Prüfstand und Fähigkeitenliste.</b> Ich lege 3 feste Szenarien an, mit deinem Erfolgsmaß (Gegnergold unter 500, frühester Lord-Kill), mehreren Läufen je Fassung und dem alten Stand als Messlatte. Dazu schreibe ich alles auf, was der alte Stand kann, jeweils mit Fundstelle. Jede Partie startet erst mit deinem Ja.</li><li><b>Ein Probestück:</b> Ein Teil des neuen Kerns, zum Beispiel die Eröffnung und Wirtschaft, wird frisch gebaut, rechnet aus den Handbuch-Daten und tritt auf dem Prüfstand gegen den alten an. Du siehst das Ergebnis, bevor es weitergeht.</li><li><b>Übertragen:</b> Erst nach deinem Ja kommt der Rest Teil für Teil dazu. Umgeschaltet wird erst, wenn der neue Kern auf dem Prüfstand mindestens gleichzieht. Spielzugang, Auge, Wertung und Kern-DLL bleiben.</li><li>Nebenher die 163 offenen Handbuch-Stellen, die die Kampfplanung braucht.</li></ol>",
+   "rat": "Freigeben: mit Schritt 1 anfangen."
+  }
+ ]
+}

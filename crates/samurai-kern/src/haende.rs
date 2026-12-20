@@ -792,6 +792,18 @@ pub fn absetzen(a: Auftrag, einheiten: &[i32], platz: i32) -> Result<(i32, Vec<i
     }
 }
 
+/// Takt-Bauer (#367, bauen.rs): a plain game command (28 build, 38 buy/sell) for player `platz`, sent the same way as a group order -
+/// the active player slot is swapped for the call like in absetzen(), the entry is stamped with the sender (B-94).
+pub fn spielbefehl(nr: i32, werte: [i32; 6], platz: i32) -> Result<(), String> {
+    unsafe {
+        let alt_ich = lies::<i32>(SLOT_ICH);
+        schreib::<i32>(SLOT_ICH, platz);
+        let r = befehl_absetzen(nr, werte, platz);
+        schreib::<i32>(SLOT_ICH, alt_ich);
+        r
+    }
+}
+
 unsafe fn absetzen_innen(a: Auftrag, einheiten: &[i32], platz: i32, alte_auswahl: &[i32; AUSWAHL_WORTE])
                          -> Result<(i32, Vec<i32>), String> {
     unsafe {

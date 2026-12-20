@@ -1,0 +1,29 @@
+{
+ "out": "~/Documents/DD-Berichte/SAI/SAI_2026-11-30_gold-oase-plan.html",
+ "kennung": "SAI", "bereich": "SamurAI", "datum": "30.11.2026 23:49",
+ "titel": "Plan: möglichst viel Gold auf „Eine prächtige Oase“ in der Friedenszeit",
+ "aufgabe": "Daniel 23:38: Prächtige Oase, Friedenszeit 10 Minuten, möglichst viel Gold, Erwartung mindestens 15k (time: Daniels Vorgabe 23:38); 23:45 Burgenbau allein, 3000 Gold, Weltrekord-Weg; 23:46 „wir spielen nicht vanilla … custom werte“.",
+ "speicher": "sai-gold-oase-plan-2026-11-30",
+ "ergebnis": "Vier Schritte: erst die echten Liga-Werte und die Karte aus dem Spiel lesen, dann jede Kette (Holz, Brot, Bier, Waffen, Stein/Eisen) wie den Apfelbauern messen, dann eine Gold-Rechnung mit Steuern und Beliebtheit bauen, dann den Bauplan suchen und mit Erwartung fahren. Erstes Ziel: mindestens 15.000 Gold.",
+ "projekt": "Selfaware-AI (Gold-Lauf Oase)", "sitzung": "SAI", "personen": "dfl",
+ "auftragsdatei": "Gedaechtnis project_samurai_gold_oase.md; Werkzeuge: kartenpaket.py, bauer_sim.rs, Kern 190 (Schritt- und Zustandszeilen)",
+ "schlagwort": "gold",
+ "frage": {"text": "Darf ich für Schritt 1 eine Burgenbau-Partie auf „Eine prächtige Oase“ starten (allein, 3000 Gold, Team-Liga-Instanz) und darin nur lesen und messen – noch kein Gold-Lauf?", "rat": "Ja – ohne die echten Werte eurer Liga wäre jede Vorhersage geraten."},
+ "punkte": [
+  {"titel": "1. Werte und Karte aus dem Spiel lesen", "hint": "Nichts aus dem Grundspiel übernehmen (Daniel 23:46).",
+   "html": "<ul><li>Kosten, Verkaufspreise, Produktionszeiten und Arbeiter je Gebäude aus dem Speicher (Kostentabelle 0x011249F4 und Preisliste 0x0117CFD4 schon bekannt, Wissensstand 13ae; Produktionszeiten neu zu finden).</li><li>Karte über die Platzprüfung des Spiels: wo Bergfried, Lager, Kornspeicher, Farmen, Steinbruch, Eisenmine stehen dürfen; wo Stein, Eisen, Bäume liegen.</li></ul>",
+   "rat": "Braucht eine Burgenbau-Partie auf der Oase (dein Ja)."},
+  {"titel": "2. Jede Kette messen wie den Apfelbauern", "hint": "Gleiche Methode: Spielcode lesen, Schritt-Mitschrift, nachbauen, gegen Lauf prüfen.",
+   "html": "<ul><li>Holzfäller, Weizenfarm → Mühle → Bäcker, Hopfen → Brauerei, Eisen → Waffenschmiede, Steinbruch.</li><li>Je Kette: wie viel Ware pro Zeit, Wege, Wartezeiten, Engpässe (wie beim Apfelbauern die Untätig-Regel).</li></ul>",
+   "rat": "Mit der Kette anfangen, die laut den gelesenen Werten am meisten Gold je Arbeiter bringt."},
+  {"titel": "3. Gold-Rechnung", "hint": "",
+   "html": "<ul><li>Einnahmen: Verkauf (Brot, Bier, Waffen, Stein, Eisen), Steuern bis −24 mit der Beliebtheit (Angstfaktor, Rationen, Schenken).</li><li>Die Einschläfern-Variante (bis etwa 300 Leute, dann Steuern −24, Rationen null) als eigene Rechnung – im UCP abgeschwächt, darum gegen den Brot-Weg vergleichen.</li></ul>",
+   "rat": ""},
+  {"titel": "4. Bauplan suchen und fahren", "hint": "Wie beim Apfel-Szenario: erst Erwartung, dann Lauf.",
+   "html": "<ul><li>Bergfried-Platz einmal berechnen, dann Bau-Reihenfolge und Lagen suchen.</li><li>Vor jedem Lauf die Erwartung zeigen; Lauf nur mit deinem Ja.</li><li>Erstes Ziel mindestens 15.000 Gold (deine Vorgabe), Weltrekord 33.750 (aus deiner Nachricht, nicht selbst geprüft).</li></ul>",
+   "rat": ""},
+  {"titel": "Risiken", "hint": "",
+   "html": "<ul><li>Fünf Ketten statt einer – jede braucht ihren Messlauf; die Apfelbauer-Methode ist bewährt, aber jede Kette kostet eigene Arbeit.</li><li>Ob der Takt-Bauer im Kern alle Gebäude bauen darf, ist zu prüfen (heute erlaubt er nur Kornspeicher, Markt, Apfelfarm, Hütte).</li></ul>",
+   "rat": ""}
+ ]
+}

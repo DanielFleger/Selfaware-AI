@@ -1,0 +1,63 @@
+{
+ "out": "~/Documents/DD-Berichte/SAI/SAI_2026-11-30_plan-bau-zaehler.html",
+ "kennung": "SAI",
+ "bereich": "SamurAI",
+ "datum": "30.11.2026 19:08",
+ "titel": "Plan: Bau-Zähler – warum etwas gebaut wurde oder nicht",
+ "aufgabe": "Daniel 19:01: „... für warum kann etwas nicht gebaut werden/kann etwas gebaut werden und ort wirklich mal ALLE gründe auflisten von terrain über darf nicht gebaut werden wegen wegweiser oder feindlichen einheiten etc.“ – 19:03: „ja plan zeigen“ und die Frage nach Holzfällerhütte und Ochsenjoch.",
+ "speicher": "sai-plan-bau-zaehler-2026-11-30",
+ "ergebnis": "Plan in sechs Schritten (0 bis 5). Im Spiel-Code gelesen: das Spiel führt selbst einen Sperrgrund; Holzfäller und Ochsenjoch sind eine Ausnahme-Gruppe. Gebaut und gemessen ist nichts.",
+ "projekt": "Selfaware-AI #367",
+ "sitzung": "SAI",
+ "personen": "dfl",
+ "auftragsdatei": "docs/plans/Plan_Bau_Zaehler.md (Arbeitsdatei)",
+ "schlagwort": "bauen",
+ "frage": {
+  "text": "Soll ich den Bau-Zähler so bauen – zuerst Schritt 0 (alle Prüfungen und Sperrgründe des Spiels vollständig nachlesen), dann die Haken im Kern?",
+  "rat": "Ja, in dieser Reihenfolge; Schritt 0 allein liefert schon die vollständige Liste, die du willst, und jeder spätere Schritt prüft sich gegen sie."
+ },
+ "punkte": [
+  {
+   "titel": "Holzfällerhütte und Ochsenjoch: eine Ausnahme-Gruppe im Code",
+   "hint": "Gelesen in checkBuildingCanBePlacedHere 0x005037B0 (data/research/funktionswissen/eingang/spiel_100.txt). Nicht gemessen.",
+   "html": "<p>Deine Erinnerung stimmt, und es steht ausdrücklich im Code: Eine Gruppe von Gebäuden springt sofort zur Prüfung der einzelnen Felder und überspringt drei Prüfungen.</p><ul><li><b>Die Gruppe:</b> Holzfällerhütte, Ochsenjoch, Steinbruch, Tunnel, alle vier Farmen (Weizen, Hopfen, Apfel, Milch), Eisenmine, Pechgrube, Steinhalde.</li><li><b>Was sie überspringen:</b> „Feind zu nah“, „Wegweiser in der Nähe“, den Burgbereich (nur im Mehrspieler) und eine weitere Nähe-Prüfung (findSomeSuitableLocationUnk).</li><li><b>Was trotzdem gilt:</b> die Prüfung je Feld (Punkt 3) und der Boden (Punkt 4).</li></ul><p>Deshalb kann man sie „gefühlt überall“ bauen. Im Bau-Zähler steht die Gruppe als eigene Spalte.</p>",
+   "rat": "Im Testlauf (Schritt 5) einmal belegen: Holzfällerhütte weit weg von der Burg und neben einem Feind."
+  },
+  {
+   "titel": "Das Spiel führt selbst einen Sperrgrund",
+   "hint": "Feld buildingPlacementFailReason; im Lauf K (02.11.) kamen die Werte 3, 17, 22 und 23 vor (gemessen).",
+   "html": "<ul><li><code>buildingPlacementFail</code>: 0 = geht, 1 = gesperrt, 2 = gesperrt am Kartenrand oder außerhalb der Karte.</li><li><code>buildingPlacementFailReason</code>: der Grund, den das Spiel einträgt. Gesehen im Code: 0x11 (Feind zu nah u. a.), 0x12 (außerhalb des Burgbereichs), 0x15 (Wegweiser), 0x16 und 0x17 (Boden), 1000 (zu viele Hundezwinger), „kein Eisenerz“, „kein Ölsumpf“, „nicht neben Lager / Kornspeicher / Waffenkammer“, „kann man dort nicht bauen“.</li><li>Die vollständige Liste mit dem Text, den das Spiel dazu zeigt, fehlt noch → Schritt 0.</li></ul>",
+   "rat": "Diesen Grund des Spiels bei jedem Versuch mitschreiben – er ist die Hauptspalte des Zählers."
+  },
+  {
+   "titel": "Prüfung je Feld: jede Entität, nicht nur Apfelbauern",
+   "hint": "isBuildingPlacementAllowedAtTile 0x004F9A60 (spiel_096.txt); dein Hinweis 18:59.",
+   "html": "<ul><li><b>Jede Einheit</b> auf dem Feld sperrt – eigene, feindliche, Tiere, Lord, Narr, Bauern. Ausnahme im Code: Für einen menschlichen Spieler sperrt ein <b>Huhn nicht</b>. Für einen KI-Spieler sperren nur der Lord und auswählbare fremde Einheiten.</li><li>Ein anderes Gebäude, Bäume, Feldflächen von Farmen (auch stillgelegte), Wasser, Fluss, Mauern und Tore, Furt, Graben, Sumpf.</li><li>Höhe: zu hoch oder zu großer Unterschied (bei Farmen mit eigener Warnung).</li><li>Kartenrand und Felder außerhalb der Karte.</li></ul>",
+   "rat": "Je gesperrtem Feld den Zweig mitschreiben, bei Einheiten mit Art und Besitzer."
+  },
+  {
+   "titel": "Boden und Nachbarschaft",
+   "hint": "Gelesen in derselben Funktion; nicht gemessen.",
+   "html": "<ul><li><b>Farmen:</b> Jedes Feld muss fruchtbar sein (0x16), und es braucht mindestens 50 Grasfelder (0x17). Das betrifft unsere Apfelfarmen direkt.</li><li><b>Eisenmine:</b> mehr als 3 Felder Eisenerz. <b>Pechgrube:</b> mindestens ein Feld Ölsumpf.</li><li><b>Lager, Kornspeicher, Waffenkammer:</b> neben dem vorhandenen gleicher Art.</li></ul>",
+   "rat": "Mit in die Tabelle von Schritt 0."
+  },
+  {
+   "titel": "Noch nicht gelesen",
+   "hint": "Ehrlich offen – Schritt 0 schließt das.",
+   "html": "<ul><li>Die Rohstoff-Prüfung (<code>checkRequiredResourcesForBuildingOrPlanToBuy</code> 0x00457B80) und was nach der Prüfung beim Bauen passiert (<code>placeBuilding</code> 0x005162D0).</li><li>Die Hilfsprüfungen im Einzelnen: Feind zu nah, Wegweiser, Burgbereich, Gegner-Gebäude in Reichweite, die Nähe-Prüfung und die Höchstzahlen.</li><li>Die vollständige Liste der Sperrgründe mit Nummer, Name und Text.</li></ul>",
+   "rat": "Zuerst diese Lücken schließen, bevor ein Haken gesetzt wird."
+  },
+  {
+   "titel": "So würde ich bauen (Schritte 0 bis 5)",
+   "hint": "Wie der Warenzähler: Haken im Spiel, alle Spieler, Gegenprobe.",
+   "html": "<ol start=\"0\"><li><b>Bestandsaufnahme:</b> alle Prüfungen und Gründe in einer Tabelle (Prüfung · Grund · für welche Gebäude · Spielart · Quelle). Fertig, wenn jeder Wert, den der Code setzen kann, darin steht.</li><li><b>Haken im Kern</b> am Ende der Bauprüfung, an der Rohstoff-Prüfung und am Bauen. Je Versuch: Spieler, Gebäude, Ort, gebaut ja/nein, Grund des Spiels, Aufrufer. Die Vorschau beim Mauszeiger ruft die Prüfung bei jeder Bewegung auf; sie wird getrennt gezählt.</li><li><b>Je gesperrtem Feld der Zweig</b> mit Einheit, Art und Besitzer. <b>Gegenprobe:</b> Mein Urteil je Feld muss dem des Spiels gleichen; jede Abweichung steht als „Grund unbekannt“ da – dann fehlt ein Zweig.</li><li><b>Ausgabe</b> <code>kern_bau.txt</code>: eine Zeile je Versuch, Summe je Grund, alle Spieler (wie der Warenzähler).</li><li><b>Tests ohne Spiel</b> für jeden Zweig, jeder mit Gegenprobe.</li><li><b>Testlauf</b> auf einer Testkarte (nur mit deinem Ja, Erwartung vorher): je Grund ein Versuch, z. B. Holzfäller weit weg von der Burg (erwartet: gebaut), Farm auf Stein (erwartet: 0x16), Kaserne neben Feind (erwartet: 0x11), Farm unter einer laufenden Einheit (erwartet: Zweig „Einheit“). Danach der Lauf zu Farm 26 mit dem vollen Zähler.</li></ol>",
+   "rat": "So bauen, in dieser Reihenfolge."
+  },
+  {
+   "titel": "Was schiefgehen kann",
+   "hint": "",
+   "html": "<ul><li><b>logik.lua:</b> Die Haken setzt wie beim Warenzähler logik.lua. Die aktive Fassung im Modul ändert sich, vorher sichere ich sie.</li><li><b>KI-Spieler</b> prüfen viele Plätze je Takt. Die Rechenzeit des Kerns je Takt messe ich vorher und nachher.</li><li><b>Eigene Nachbildung</b> der Feld-Prüfung könnte vom Spiel abweichen. Die Gegenprobe in Schritt 2 fängt das bei jedem Versuch.</li><li><b>Backlog:</b> Der Zähler wird ein eigener Punkt (Issue). Das Backlog-Werkzeug lief heute nicht (uv-Fassung passt nicht); das kläre ich beim Anlegen.</li></ul>",
+   "rat": "Mit diesen Sicherungen bauen."
+  }
+ ]
+}

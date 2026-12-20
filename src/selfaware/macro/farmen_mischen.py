@@ -36,6 +36,37 @@ def lies_karte(pfad):
     x0, y0 = int(kopf["x0"]), int(kopf["y0"])
     return {(x0 + i, y0 + j) for j, r in enumerate(z[1:]) for i, c in enumerate(r) if c == "+"}
 
+def baeume_der_apfelfarm(x, y):
+    """The 8 apple trees of a farm with its corner at (x, y): (x+1+4i, y+1+4j) without the house corner (Wissensstand 13af)."""
+    return [(x + 1 + 4 * i, y + 1 + 4 * j) for j in range(3) for i in range(3) if (i, j) != (0, 0)]
+
+
+def pflueckplatz_konflikte(var):
+    """Pairs of apple farms that may not both be built: a farmer's first picking spot (tree + (2,2), measured 30.11.2026 on
+    lauf10q/lauf40o) on the other farm's tree or farm house (3x3 at its corner) makes him stand idle 395 ticks each time
+    (lauf40r: 107 of 107 cases, Wissensstand 13af). Packed side by side (corners 10 apart) the right trees' spots hit the neighbour's
+    trees or house only when the neighbour stands 2 tiles lower or higher (spots lie 2 off the tree rows) - side by side at the same
+    height they do not touch. var: {(sorte, x, y): BoolVar}; only apple farms count."""
+    belegt = {}
+    for (s, x, y), v in var.items():
+        if s != "apfel":
+            continue
+        for t in baeume_der_apfelfarm(x, y):
+            belegt.setdefault(t, []).append(v)
+        for a in range(3):
+            for b in range(3):
+                belegt.setdefault((x + a, y + b), []).append(v)
+    paare = []
+    for (s, x, y), v in var.items():
+        if s != "apfel":
+            continue
+        for tx, ty in baeume_der_apfelfarm(x, y):
+            for w in belegt.get((tx + 2, ty + 2), []):
+                if w is not v:
+                    paare.append((v, w))
+    return paare
+
+
 def mische(karten, mitte, umkreis, sorten, sekunden=30.0, kerne=8):
     """karten: {sorte: set((x,y))}; sorten: {sorte: {wert, min, max, ziel}}. Gibt ein Ergebnis-dict."""
     # Karten lesen wird auch vom Echtzeit-Planer gebraucht und benoetigt keinen Optimierer. OR-Tools deshalb erst
@@ -59,6 +90,8 @@ def mische(karten, mitte, umkreis, sorten, sekunden=30.0, kerne=8):
     for liste in feld.values():                       # je Feld hoechstens eine Farm
         if len(liste) > 1:
             m.AddAtMostOne(liste)
+    for a_var, b_var in pflueckplatz_konflikte(var):  # Daniel 30.11.2026 23:38 "ja bitte einbauen" (Vorschlag 1)
+        m.AddBoolOr([a_var.Not(), b_var.Not()])
     anzahl = {}
     for s, opt in sorten.items():
         vs = [v for k, v in var.items() if k[0] == s]

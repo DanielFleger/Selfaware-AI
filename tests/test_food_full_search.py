@@ -56,3 +56,19 @@ def test_search_stops_after_stall_generations_without_a_better_plan():
         S.STALL = old
     gens = [_json.loads(x)["generation"] for x in out.getvalue().splitlines()]
     assert len(gens) < 200
+
+
+def test_markt_und_huetten_aus_dem_weg():
+    # vorgabe markt_huetten_weg (Daniel 30.11.2026 19:29 "markt und häuser blockieren die farmen beim maximal nah bauen", 19:36 "Ja, so")
+    import json
+    d = json.load(open("data/research/stufe1_messung_20261129/farmzahl/plan40.json", encoding="utf-8"))
+    start = {"granary": d["granary"], "market": d["market"], "farms": d["farms"], "hovels": d["hovels"]}
+    assert S.valid(start)
+    assert not S.valid(dict(start, markt_huetten_weg=True))     # the plan of 29.11. had huts and market between the farms
+    w = S.aus_dem_weg(start)
+    assert w is not None and S.valid(w)
+    gx, gy = w["granary"]
+    e = (gx + S.M.GRANARY_ENTRY_OFFSET[0], gy + S.M.GRANARY_ENTRY_OFFSET[1])
+    nah = max(S.abstand(e, (x, y, S.FARM)) for x, y, _ in w["farms"])
+    assert all(S.abstand(e, (x, y, S.HOVEL_SIZE)) > nah for x, y in w["hovels"])
+    assert S.abstand(e, (w["market"][0], w["market"][1], S.MARKET_SIZE)) > nah

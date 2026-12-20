@@ -4868,12 +4868,153 @@
    "ausgelagert": "2026-11-15"
   },
   {
+   "pfad": "data/research/erstes_spiel_log2_sp2.txt",
+   "bytes": 51076389,
+   "sha256": "83ce6d9b5339a937f417e74d1e56dd062391c85b82979a53d492bdd70aaad166",
+   "stempel": "",
+   "ausgelagert": "2026-12-20",
+   "hinweis": "nach dem Commit weitergeschrieben; im Repo steht die committete Fassung"
+  },
+  {
    "pfad": "data/research/lage_20261115_130357_i2_sp2.jsonl.gz",
    "bytes": 306121087,
    "sha256": "fd459984f6f1ca643e8e2725815e9fe1b4c8fdaccbf0176da7e64ba0bcbacca1",
    "stempel": "20261115_130357",
    "ausgelagert": "2026-11-15",
    "hinweis": "nach dem Commit weitergeschrieben; im Repo steht die committete Fassung"
+  },
+  {
+   "pfad": "data/research/lage_20261118_204547_i2_sp2.jsonl.gz",
+   "bytes": 79554532,
+   "sha256": "0798acdaa69985d01e07bc12ee709e1f7ad9325c4d88df9a896a781625a74e7a",
+   "stempel": "20261118_204547",
+   "ausgelagert": "2026-12-20"
+  },
+  {
+   "pfad": "data/research/lage_20261118_210851_i2_sp2.jsonl.gz",
+   "bytes": 65574963,
+   "sha256": "3a0d876242716868bbe658def19f6bc2fb93bdbe6e9d89a8fdfbe77b32163752",
+   "stempel": "20261118_210851",
+   "ausgelagert": "2026-12-20"
+  },
+  {
+   "pfad": "data/research/lage_20261118_213236_i2_sp2.jsonl.gz",
+   "bytes": 83381202,
+   "sha256": "4deeee41ca14047e271ac208c8bbdbd454a086d7898c929745ff4cae1e41075c",
+   "stempel": "20261118_213236",
+   "ausgelagert": "2026-12-20"
+  },
+  {
+   "pfad": "data/research/lage_20261118_220018_i2_sp2.jsonl.gz",
+   "bytes": 123806371,
+   "sha256": "e37277a90f51f53e44637022456436adeb723c715d75937b8bea13b3cebe5288",
+   "stempel": "20261118_220018",
+   "ausgelagert": "2026-12-20"
+  },
+  {
+   "pfad": "data/research/lage_20261118_221838_i2_sp2.jsonl.gz",
+   "bytes": 156684225,
+   "sha256": "4068e34fce7e2ca5c19be6874a34d1032b0a41a153a18c40bef973394e48ccec",
+   "stempel": "20261118_221838",
+   "ausgelagert": "2026-12-20"
+  },
+  {
+   "pfad": "data/research/lage_20261122_160159_i2_sp2.jsonl.gz",
+   "bytes": 83198459,
+   "sha256": "6400b1039d9c2772afa84f9bff11f228e85aa3201f5f4d20d7536e22b2f2b700",
+   "stempel": "20261122_160159",
+   "ausgelagert": "2026-12-20"
+  },
+  {
+   "pfad": "data/research/lage_20261122_165831_i2_sp2.jsonl.gz",
+   "bytes": 70279313,
+   "sha256": "4bf920de7d3d8239c57dc283df96883f44fbf730c7e75850d40eb8340f34ff85",
+   "stempel": "20261122_165831",
+   "ausgelagert": "2026-12-20"
+  },
+  {
+   "pfad": "data/research/lage_20261122_171957_i2_sp2.jsonl.gz",
+   "bytes": 57192618,
+   "sha256": "be5fd43ee0de97241c7d4b338c460bcbad21af962e0273bc6cc5b26d0cdb7dea",
+   "stempel": "20261122_171957",
+   "ausgelagert": "2026-12-20"
+  },
+  {
+   "pfad": "data/research/lage_20261122_175245_i2_sp2.jsonl.gz",
+   "bytes": 55435210,
+   "sha256": "f410b4d0cf82c6aa031581bd982a8f8e3bf780dd84fff406b85bb7b93242a65e",
+   "stempel": "20261122_175245",
+   "ausgelagert": "2026-12-20"
+  },
+  {
+   "pfad": "data/research/lage_20261122_190006_i2_sp2.jsonl.gz",
+   "bytes": 54862934,
+   "sha256": "9214a5c080eb3ec0e9fdbf7a79abf6b0d8e5704057a73ebafca842fb48d76199",
+   "stempel": "20261122_190006",
+   "ausgelagert": "2026-12-20"
+  },
+  {
+   "pfad": "data/research/lage_20261123_222552_i2_sp3.jsonl.gz",
+   "bytes": 87125157,
+   "sha256": "4ec11df6d19850837be99d0618175b5bb7cfe9459b18c8433b50e784c0c82da4",
+   "stempel": "20261123_222552",
+   "ausgelagert": "2026-12-20"
+  },
+  {
+   "pfad": "data/research/lage_20261124_195153_i2_sp3.jsonl.gz",
+   "bytes": 52042812,
+   "sha256": "19dd58a6e60ea24a9f0b03409f2bf952c758d8d8d19c5b00356e49a6a10bc75f",
+   "stempel": "20261124_195153",
+   "ausgelagert": "2026-12-20"
+  },
+  {
+   "pfad": "data/research/lage_20261124_215448_i2_sp3.jsonl.gz",
+   "bytes": 52414685,
+   "sha256": "77ee6f22500bb343611d80b9503bbc3829ac354bbaae5419ae651154b9662491",
+   "stempel": "20261124_215448",
+   "ausgelagert": "2026-12-20"
+  },
+  {
+   "pfad": "data/research/lage_20261124_221719_i2_sp3.jsonl.gz",
+   "bytes": 56886168,
+   "sha256": "465a5aa864b1985a7fb5aed1f30b581adbed8da3ec6d97b48ff3f0166458cab9",
+   "stempel": "20261124_221719",
+   "ausgelagert": "2026-12-20"
+  },
+  {
+   "pfad": "data/research/lage_20261124_224244_i2_sp3.jsonl.gz",
+   "bytes": 268783780,
+   "sha256": "37adccf3791e3d487e4ac7a97cb7e18addc35b5407c3fc022862e72c9d09bf9d",
+   "stempel": "20261124_224244",
+   "ausgelagert": "2026-12-20"
+  },
+  {
+   "pfad": "data/research/lage_20261124_233648_i2_sp3.jsonl.gz",
+   "bytes": 103788754,
+   "sha256": "1a14eacf8dc14836cffe0c96ff31d95103d260f735bd34bafb3398c4eb16fc89",
+   "stempel": "20261124_233648",
+   "ausgelagert": "2026-12-20"
+  },
+  {
+   "pfad": "data/research/partie_1v2_20261123/spur_ende.txt",
+   "bytes": 98096816,
+   "sha256": "7bd7d44cd81f9a6fbb32525e0ccbc2a178a9f06a08d87305b67d6b4263db7dea",
+   "stempel": "",
+   "ausgelagert": "2026-12-20"
+  },
+  {
+   "pfad": "data/research/partie_1v2_20261123/spur_stand.txt",
+   "bytes": 62680643,
+   "sha256": "6c5f456ebdffe1e1ba2bf9e5f147c779222492f7207903c794ae1be6eee04d41",
+   "stempel": "",
+   "ausgelagert": "2026-12-20"
+  },
+  {
+   "pfad": "data/research/partie_20261124_224241_lenker_sp3.txt",
+   "bytes": 51265979,
+   "sha256": "501ce634ce638f940b7c7302d953c520d08ca5dd2760900ad2e109f96f7409d6",
+   "stempel": "20261124_224241",
+   "ausgelagert": "2026-12-20"
   },
   {
    "pfad": "data/research/samurai_kern_20261115_003941_i2.log",

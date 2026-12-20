@@ -1,0 +1,49 @@
+{
+ "out": "~/Documents/DD-Berichte/SAI/SAI_2026-12-20_restliche-offene-punkte.html",
+ "kennung": "SAI",
+ "bereich": "SamurAI",
+ "datum": "20.12.2026",
+ "titel": "Restliche offene Punkte im Lexikon gelesen",
+ "aufgabe": "Daniel 20.12.2026: „mach die restlichen offenen punkte auch noch“.",
+ "speicher": "sai-restliche-offene-punkte-2026-12-20",
+ "ergebnis": "Von den 8 offenen Punkten in Teil 13 sind 6 im Spielcode beantwortet; offen bleiben zwei kleine (ein namenloses Feld-Kennzeichen und ein Liga-Haken im Baumenü beim Feuerkorb). Ein Prüfer fand 5 falsche Aussagen in meinem Stand; alle sind berichtigt. Lokal gesichert, noch nicht hochgeladen.",
+ "projekt": "shc-lexicon",
+ "sitzung": "SAI: restliche offene Punkte im Lexikon",
+ "personen": "dfl",
+ "auftragsdatei": "shc-lexicon lokal (nach 7323e75): tunnel_rules, eye_catalog, melee_rules, sight_terrain_rules, spread_rules, Teil 13 der Seite",
+ "schlagwort": "lexikon",
+ "frage": {
+  "text": "Soll ich diesen dritten Lexikon-Stand auf GitHub hochladen?",
+  "rat": "Ja: vom Prüfer angegriffen und berichtigt, gleiche Art Inhalt wie die beiden Stände davor."
+ },
+ "punkte": [
+  {
+   "titel": "Tunnel des Spielers und Rammbock",
+   "hint": "tunnel_rules.json",
+   "marke": "erledigt",
+   "rat": "So lassen.",
+   "html": "<ul><li><b>Tunnel:</b> Sind nur Tunnelbauer gewählt, setzt man eine Baustelle. Erlaubt ist sie nur, wo die Tunnelsuche von dort in 76 Suchschritten ein feindliches Mauerstück oder einen kleinen Turm erreicht. Der Tunnelbauer gräbt sich dort ein und legt dann die Öffnung an.</li><li><b>Rammbock:</b> Ein Schwung hat 21 Bilder (aus der Spieldatei gelesen); der Schaden fällt bei Bild 10, mitten im Schwung: 50 im Grundspiel, 125 in der Liga, an Mauern je nach Nachbarn x 1,5 oder x 0,5. Gerechnet dauert ein Schwung etwa 84 Takte (nicht gemessen).</li></ul>"
+  },
+  {
+   "titel": "Wem die Tiere gehören",
+   "hint": "eye_catalog.json",
+   "marke": "erledigt",
+   "rat": "Im Code gelesen; auf einer echten Karte nicht nachgeprüft.",
+   "html": "<ul><li>Hirsche, Wölfe und Hasen gehören niemandem und sind Feinde aller. Kamele gehören auch niemandem, stehen aber in keiner Feindliste.</li><li>Hühner gehören einem Spieler (mit Bergfried und Lagerfeuer) und erscheinen an seiner Bäckerei, Mühle oder seinem Kornspeicher – mehr Nahrung, mehr Hühner, höchstens 10. Angreifen tun sie nur andere Teams.</li><li>Kühe gehören dem Besitzer des Milchhofs.</li><li>Berichtigt: Ich hatte „Bären“ geschrieben – im Spiel sind es Kamele.</li></ul>"
+  },
+  {
+   "titel": "Belagerungsgeräte im Nahkampf, Geschossschaden, Bäume",
+   "hint": "melee_rules.json, spread_rules.json, sight_terrain_rules.json",
+   "marke": "erledigt",
+   "rat": "So lassen.",
+   "html": "<ul><li>Belagerungsgeräte bekommen Nahkampfschaden je Takt wie Soldaten; unbemannte Geräte außer Rammböcken greift niemand von selbst an. Ein angedockter Belagerungsturm ist zusätzlich ein Gebäude – Schaden daran geht auf sein Leben.</li><li>Grundspiel-Geschossschaden je Ziel steht jetzt dabei (z. B. Pfeil gegen Pikenier 1000, gegen Lanzenträger 3500).</li><li>Einheiten stehen auf Baumfeldern und treten dort den Baum weg.</li></ul>"
+  },
+  {
+   "titel": "Was offen bleibt",
+   "hint": "Lexikon Teil 13, „Noch nicht gelesen“",
+   "marke": "offen",
+   "rat": "Beides ist für die KI kaum wichtig; ich würde es offen lassen.",
+   "html": "<ul><li>Welche Felder das namenlose Kennzeichen 0x800000 tragen (es schaltet die Bergauf-Regeln ab).</li><li>Der Feuerkorb im Baumenü: Die Liga hat dort 7 Stellen geändert, die nicht gelesen sind.</li></ul>"
+  }
+ ]
+}

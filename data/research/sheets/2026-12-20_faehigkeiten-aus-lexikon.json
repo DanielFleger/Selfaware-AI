@@ -1,0 +1,77 @@
+{
+ "out": "~/Documents/DD-Berichte/SAI/SAI_2026-12-20_faehigkeiten-aus-lexikon-2.html",
+ "kennung": "SAI",
+ "bereich": "SamurAI",
+ "datum": "20.12.2026",
+ "titel": "Neuanfang: meine Fähigkeitenliste aus dem Lexikon, und was im Lexikon noch fehlt",
+ "aufgabe": "Daniel 20.12.2026: „Also reihenfolge: Du liest das lexikon / Wir schreiben beide parallel eine fägikeiten liste freie topics aber mindestens mit den Bereichen Wirtschaft, Wirtschaft scaling, Militär, Militär Scaling, Sonderbarkeiten/ Zufall / Wenn diese stehen dann Wirtschaft Taktiken, Wirtschaft Stragien (gleiches würt militär und Sonderbarkeiten/Zufall)“ und „wenn du das lexikon mal liest dann merkst du selbst was noch fehlen könnte“.",
+ "speicher": "sai-faehigkeiten-aus-lexikon-2026-12-20",
+ "ergebnis": "Ich habe das Lexikon gelesen und daraus meine Liste geschrieben: 40 Fähigkeiten in den fünf Bereichen und drei freie Themen (Sehen, Raum und Wege, Gegner verstehen). Bei jeder Fähigkeit steht, auf welchen Teil des Lexikons sie sich stützt und ob er dafür reicht. Lücken gibt es vor allem bei Kampfwerten, Bauzeiten und Zeitangaben – genau dort, wo die KI rechnen muss. Taktiken und Strategien sind bewusst noch nicht drin. Deine Liste kommt daneben, dann führen wir beide zusammen.",
+ "projekt": "Selfaware-AI (Neuanfang)",
+ "sitzung": "SAI: Neuanfang – Lexikon lesen, Fähigkeitenliste",
+ "personen": "dfl",
+ "auftragsdatei": "Lesenotizen je Lexikon-Teil: Selfaware-AI/docs/plans/Neuanfang_Lexikon_Notizen.md (nicht committet) · Lexikon: docs/research/Worker_Knowledge.html, Stand 733a42e7 · Daten: data/research/shc_wiki/*.json",
+ "schlagwort": "samurai",
+ "frage": {
+  "text": "Meinst du mit Fähigkeitenliste das, was die neue SamurAI können muss – die Bausteine, aus denen später Taktiken und Strategien werden –, so wie ich sie hier geschrieben habe?",
+  "rat": "Ja – so lässt sich jede Fähigkeit einzeln bauen und prüfen, und die Taktiken danach setzen sie nur zusammen. Die Liste dessen, was der alte Stand kann, brauchen wir trotzdem, aber als Prüfliste, damit beim Neuanfang nichts verloren geht."
+ },
+ "punkte": [
+  {
+   "titel": "Was ich gelesen habe – und was nicht",
+   "hint": "Lexikon englisch, 133 Abschnitte; Lesekopie ohne Bild-, Ton- und Animationszeilen: 1 275 662 Zeichen",
+   "marke": "erledigt",
+   "html": "<ul><li><b>Ganz gelesen:</b> Start, Teile 0 und 1 sowie 4 bis 13 und 15 (die Regeln). Von den Teilen 2 und 3 (Gebäude und Einheiten) jede Regelzeile; Zeilen, die in jedem Abschnitt gleich lauten, habe ich nur einmal gelesen.</li><li><b>Nur als Aufbau gelesen:</b> die Zahlentabellen (Einheitenwerte, KI-Charakterwerte, Beliebtheitstabellen, Startwaren). Die KI lädt sie später direkt aus <code>data/research/shc_wiki</code>.</li><li><b>Nicht gelesen:</b> Teil 14, die Rohberichte der Helfer (111 129 Zeichen). Teil 2 ist aus ihnen gebaut.</li><li>Notizen je Teil, mit dem, was die KI dafür können oder sehen muss: <code>docs/plans/Neuanfang_Lexikon_Notizen.md</code>.</li></ul>",
+   "rat": "Nichts zu entscheiden."
+  },
+  {
+   "titel": "Wirtschaft (11 Fähigkeiten)",
+   "hint": "Teile 1, 2, 4, 7; Kennzeichen: ganz = das Lexikon reicht, teils = Lücke, siehe letzter Punkt",
+   "marke": "ansehen",
+   "html": "<ol><li><b>Beliebtheit vorausrechnen:</b> die Änderung der nächsten Woche aus Steuer, Rationen, Nahrungsarten, Bier, Religion, Angstfaktor und Überfüllung. Teil 4 – ganz.</li><li><b>Gold gegen Beliebtheit tauschen:</b> Steuer und Rationen jede Woche passend stellen, mit Grundspiel- und Liga-Tabelle. Teil 4 – ganz.</li><li><b>Nahrungsbedarf rechnen:</b> Bevölkerung × 3 × Rationsfaktor je Takt, 15 000 = eine Einheit; daraus die Zahl der Höfe. Teil 4 – ganz.</li><li><b>Ertrag jeder Kette rechnen:</b> Waren je Gang, Lauf- und Wartezeiten (die Formeln stehen schon in <code>worker_model.rs</code>). Teile 1, 2 – teils, die Animationslängen fehlen.</li><li><b>Bauplatz prüfen wie das Spiel:</b> Boden, Vorkommen, fruchtbares Land, Höhe, Abstand zum Gegner, freier Eingang – vor dem Befehl, nicht durch Ausprobieren. Teile 2, 7 – ganz.</li><li><b>Bauern und Arbeiter lenken:</b> Plätze am Lagerfeuer, Reihenfolge der Arbeiter-Vergabe, Leerlauf. Teile 1, 3 – ganz.</li><li><b>Lager lenken:</b> Platz je Ware; ist ein Lager voll, geht die Ware verloren. Teil 2 – ganz.</li><li><b>Handeln:</b> Preise gelten je 5 Stück, die Liga hat eigene Preise. Teil 2 – ganz.</li><li><b>Angstfaktor als Stellrad:</b> mehr Ertrag und mehr Kampfkraft gegen weniger Beliebtheit. Teil 4 – ganz; die Länge der Liga-Pausen ist nicht gemessen.</li><li><b>Waffen- und Rüstungskette:</b> Holz, Eisen und Kühe gehen in die Werkstätten, das Ergebnis in die Waffenkammer (50 Plätze). Der Gerber braucht Kühe aus den Käsereien. Teil 2 – ganz.</li><li><b>Bier und Religion:</b> Abdeckung, 160 Krüge je Bier (Liga 120), ein Segen hält 8000 Takte. Teil 4 – ganz.</li></ol>",
+   "rat": "Ansehen und mit deiner Liste vergleichen."
+  },
+  {
+   "titel": "Wirtschaft-Scaling (6 Fähigkeiten)",
+   "hint": "Teile 2, 4, 7, 11",
+   "marke": "ansehen",
+   "html": "<ol><li><b>Wachstum planen:</b> Bauernuhr, Wohnraum und Beliebtheit von mindestens 50 so lenken, dass die Bevölkerung ohne Stillstand wächst. Teil 4 – ganz.</li><li><b>Engpass finden:</b> welche Kette gerade begrenzt. Ein Beispiel aus dem Code: In einer Mühle mahlt immer nur ein Müller, die anderen warten. Teil 2 – teils.</li><li><b>Aufbau für hohen Durchsatz:</b> Wege zwischen Werkstatt, Lager und Waffenkammer, Bäume am Holzfäller (er sucht über die ganze Karte), Steinbruch am Ochsenjoch. Teil 2 – teils.</li><li><b>Kosten und Nutzen jedes weiteren Gebäudes:</b> Teil 2 – fehlt, weil es für Bauzeiten keine belegte Quelle gibt.</li><li><b>Apfelgruppen versetzt bauen (Seasoning):</b> Teil 11 – gerechnet, nicht gemessen.</li><li><b>Lager erweitern:</b> Jedes weitere Lager muss an ein bestehendes grenzen; ab 32 leeren Plätzen gibt es kein neues. Teil 7 – ganz.</li></ol>",
+   "rat": "Ansehen."
+  },
+  {
+   "titel": "Militär (13 Fähigkeiten)",
+   "hint": "Teile 3, 5, 6, 8, 9, 10, 11",
+   "marke": "ansehen",
+   "html": "<ol><li><b>Kampf vorausrechnen:</b> Schaden je Einheitenpaar aus der Nahkampftabelle (78 Ziele) und den Geschosswerten, mit Angstfaktor, Höhe und Belagerungsschaden; Grundspiel und Liga getrennt. Teil 3 – teils: 163 Zellen „nicht gelesen“.</li><li><b>Laufzeiten rechnen:</b> Tempostufe je Art, Zuschläge für Boden, Wasser und Schlamm; eine gemischte Gruppe läuft im Tempo der langsamsten Einheit. Teil 3 – ganz.</li><li><b>Stellung wählen:</b> Die Reichweite zählt flach; wer von mehr als 30 Höhe unten schießt, macht nur ein Drittel Schaden. Teil 3 – teils, die Sichtlinie ist nicht gelesen.</li><li><b>Stapeln oder verteilen:</b> Einzelbefehle stapeln 9 bis 12 Einheiten auf einem Feld, ein Gruppenbefehl verteilt sie. Geschosse treffen nur die erste Einheit auf einem Feld. Teil 11 – gemessen nur mit Lanzenträgern.</li><li><b>Feuer als Waffe:</b> was brennt; Glut; Feuerballiste unter 50 Leben; Sklaven; Öl; der Kornspeicher, dessen Feuer auf das Lagerfeuer springt. Teile 5, 3 – ganz.</li><li><b>Seuche als Waffe und Schutz:</b> Kühe werfen, Heiler senken den Schaden auf 80/60/40 %. Teil 10 – ganz.</li><li><b>Belagern:</b> Bei Mauern ist die Höhe das Leben, Nachbarfelder zählen mit; Steinschleudern treffen 3 × 3 Felder; dazu Rammbock, Tunnel, Reparatur. Teil 9 – teils, die Bewegung der Geräte ist nicht gelesen.</li><li><b>Verteidigen:</b> Turmplätze, Hundezwinger (lösen ab Truppenwert 25 aus, Liga 16), Mördergruben (18 000 Schaden), Pechgräben, Feuerwache. Teile 2, 3 – ganz.</li><li><b>Rekrutieren:</b> Kosten, ein freier Bauer, das passende Gebäude; höchstens 4 Ritter je Stall. Teile 2, 3 – ganz.</li><li><b>Den Lord schützen und den gegnerischen töten:</b> Stirbt ein Lord, ist sein ganzes Team weg. Teil 8 – ganz.</li><li><b>Assassinen verdeckt führen:</b> Bogenschützen entdecken sie ab etwa 20 Feldern, Schleuderer ab 15, Feuerwerfer ab 10. Teil 3 – nur im Editor getestet, nicht in der Liga.</li><li><b>Die KI einfrieren:</b> Ein direkter Schlag auf eines ihrer Gebäude stoppt ihr ganzes Bauen für 8 bis 80 Tage, je nach Lord. Teil 6 – ganz.</li><li><b>Gegner-Raids vorhersehen:</b> Die KI wählt ein zufälliges Gebäude und läuft zu dessen Eingang. Teile 2, 6 – ganz.</li></ol>",
+   "rat": "Ansehen."
+  },
+  {
+   "titel": "Militär-Scaling (5 Fähigkeiten)",
+   "hint": "Teile 2, 6",
+   "marke": "ansehen",
+   "html": "<ol><li><b>Armee aus der Wirtschaft ableiten:</b> wie viele Truppen je Monat Gold und Waffen hergeben. Teile 2, 4 – teils.</li><li><b>Belagerungsgeräte bauen:</b> Zelt, Fortschritt je Ingenieur bis 320, volle Besatzung. Teil 2 – teils, nur das Katapult ist einzeln gelesen.</li><li><b>Viele Trupps auf viele Ziele verteilen,</b> auch gemischt (Assassinen und Sklaven zusammen): Das Lexikon gibt dafür die Werte, die Verteilung selbst ist schon Taktik.</li><li><b>Türme besetzen:</b> Platzgrenzen je Turm (5 bis 121); KI-Befehle prüft das Spiel nicht. Teil 2 – ganz.</li><li><b>Mit Wellen rechnen:</b> Die KI greift ab AttForceBase plus Zuschlag an; in der Liga liegt die Obergrenze des Zuschlags bei 3000 statt 200. Teil 6 – ganz.</li></ol>",
+   "rat": "Ansehen."
+  },
+  {
+   "titel": "Sonderbarkeiten und Zufall (5 Fähigkeiten)",
+   "hint": "Teile 2, 4, 5, 6, 10, 12",
+   "marke": "ansehen",
+   "html": "<ol><li><b>Den Zufall des Spiels einrechnen:</b> Feuer springt 0 bis 2 Felder versetzt, Seuchenwolken wechseln die Richtung, Bäume haben Wachstumsstufen, die KI zieht ihren Rekrutierzweck und ihre Angriffsart per Los. Diese Dinge plant die KI als Bandbreite, nicht als festen Wert.</li><li><b>Eigenheiten nutzen und meiden:</b> Ein volles Lager verliert Ware. Mehl geht verloren, wenn das Lager voll ist. Beim großen Torhaus liegt der Eingang falsch. Apfelbauern pflücken auch beim Gegner. Truppen kosten 0 Gold, wenn die Option aus ist.</li><li><b>Ereignisse:</b> Pest, Löwen, Banditen, Dürre, Hochzeit – nur in Einzelspielerkarten.</li><li><b>Grundspiel oder Liga erkennen</b> und die richtige Tabelle laden; was der Rebalancer erst zur Laufzeit schreibt (Tempo, Produktivität), live lesen.</li><li><b>In Takten messen, nie in Sekunden:</b> 40 Takte je Sekunde bei Standardtempo, in der Liga ist das Tempo von 10 bis 1000 verstellbar.</li></ol>",
+   "rat": "Ansehen."
+  },
+  {
+   "titel": "Frei: Sehen, Raum und Wege, Gegner verstehen (3 Themen und die Fairness-Grenze)",
+   "hint": "Daniel 20.12.: „ich glaube nicht dass das auge wirklich ganz steht“",
+   "marke": "ansehen",
+   "html": "<ul><li><b>Sehen (neues Auge):</b><ul><li>Was die KI lesen muss: die eigene Lage (Gold, Waren je Platz, Beliebtheit samt Teilen, Bauernuhr, Wohnraum, Angstfaktor, Abdeckungen), jede Einheit (Art, Besitzer, Ort, Leben, Zustand, Ziel, Last), jedes Gebäude (Leben, brennt, Abklingzeit, Eingang, Arbeiter, Bestand) und die Karte (Boden, Höhe, Bäume, Wild, Feuer, Wolken).</li><li>Mein Vorschlag: Jedes Feld bekommt eine Gegenprobe im Spiel, bevor das Gehirn es benutzt.</li><li>Dass Einheiten „wild random“ handeln, spricht eher gegen Gehirn und Hände als gegen das Auge. Ungeprüft – das zeigt erst diese Gegenprobe.</li></ul></li><li><b>Raum und Wege:</b> Wegesuche in 8 Richtungen; zwischen Gebäuden, die sich nur an der Ecke berühren, bleibt der Durchgang offen. Eine Mauerlinie wird ganz oder gar nicht gebaut. Türme nur in Burgreichweite und mit 7 Feldern Abstand zu Gegnergebäuden.</li><li><b>Gegner verstehen:</b> Bautakt, Steuerlaune und Angriffsziel lassen sich aus den KI-Regeln vorhersagen.</li><li><b>Fairness:</b> Nach deiner Regel darf SamurAI nur Spielerwissen nutzen. Die inneren Werte der KI (ihr Gold, ihre Laune) dienen nur der Wertung, nie der Entscheidung. Was ein Spieler vom Gegner sieht, sagt das Lexikon nicht – siehe Lücke 11.</li></ul>",
+   "rat": "Ansehen; beim Sehen schlage ich die Gegenprobe je Feld vor."
+  },
+  {
+   "titel": "Was im Lexikon noch fehlt (nach Wichtigkeit für die Liste)",
+   "hint": "aus den Abschnitten „Not read yet“, „not measured“ und den Lücken, die beim Lesen aufgefallen sind",
+   "marke": "offen",
+   "html": "<ol><li><b>Kampfwerte:</b> 163-mal „nicht gelesen“, vor allem bei Unterkünften (32), Söldnerposten (26) und Belagerungsgeräten (24). Dazu: wie oft eine Einheit zuschlägt. Gefragt bei Militär 1.</li><li><b>Bauzeiten:</b> keine belegte Quelle. Gefragt bei Scaling 4.</li><li><b>Animationslängen</b> je Arbeiter und Gebäude: Sie stecken in der exe und sind nicht ausgelesen. Ohne sie bleiben die Zeiten der Ketten ungenau.</li><li><b>Sichtlinie</b> (computeLineOfSightDistance) und Schüsse auf Gebäude und Mauern: nicht gelesen.</li><li><b>Belagerungsgeräte Zug um Zug,</b> Belagerungsturm, Grabentempo: nicht gelesen.</li><li><b>KI-Teile, die das Lexikon selbst als offen nennt:</b> Belagerung und Tunnel, Raids im Detail, Ausfälle, Patrouillen, die AIV-Burgpläne. Alle Liga-Haken sind nicht ausgewertet – das betrifft Ziel- und Rekrutierwahl.</li><li><b>Liga-Werte zur Laufzeit:</b> Tempo und Produktivität setzt der Rebalancer erst im Spiel, sie müssen dort gemessen werden.</li><li><b>Arabischer Außenposten;</b> ob Brandpfeile brennen.</li><li><b>Gemessen fehlt:</b> Seasoning, Stapeln mit anderen Einheiten, Assassinen-Entdeckung in der Liga, Länge der Liga-Pausen.</li><li><b>Wie die Liga-KI-Charaktere spielen:</b> Die Liga tauscht die 16 Lords gegen eigene Charaktere; deren Werte stehen nicht im Lexikon.</li><li><b>Was ein Spieler vom Gegner sieht:</b> Dazu steht im Lexikon nichts. Für die Fairness-Grenze ist das die wichtigste offene Frage.</li></ol>",
+   "rat": "Nichts sofort. Wenn die Liste steht, schlage ich die Lücken 1, 2, 3 und 11 als Erstes vor."
+  }
+ ]
+}

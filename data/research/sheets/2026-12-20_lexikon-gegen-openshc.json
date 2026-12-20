@@ -1,0 +1,56 @@
+{
+ "out": "~/Documents/DD-Berichte/SAI/SAI_2026-12-20_lexikon-gegen-openshc.html",
+ "kennung": "SAI",
+ "bereich": "shc-lexicon",
+ "datum": "20.12.2026",
+ "titel": "Lexikon gegen OpenSHC: fast alles doppelt belegt, sechs Lücken geschlossen",
+ "aufgabe": "Daniel 20.12.2026: „ja abgleichen und schon richtig einordnern aufdem pc danke“ – auf die Frage, ob ich das Lexikon gegen den OpenSHC-Code abgleichen soll.",
+ "speicher": "sai-lexikon-openshc-2026-12-20",
+ "ergebnis": "OpenSHC hat fast jede Spielfunktion, auf die das Lexikon sich stützt, als lesbaren C++-Code nachgebaut und Byte für Byte mit dem Spiel verglichen – damit hat das Lexikon eine zweite, unabhängig geprüfte Quelle. Sechs Stellen, die im Lexikon als „nicht gelesen“ standen, sind jetzt beantwortet, jede zusätzlich im eigenen Spielcode nachgeprüft. Ein Widerspruch zwischen Lexikon und OpenSHC fand sich nicht. Lokal gesichert ist nichts, hochgeladen auch nicht.",
+ "projekt": "shc-lexicon",
+ "sitzung": "SAI: Lexikon gegen OpenSHC abgleichen",
+ "personen": "dfl",
+ "auftragsdatei": "shc-lexicon: tools/research/openshc_crossref.py, data/research/openshc_crossref.json (neu); geändert: sight_terrain_rules, eye_catalog, ai_rules, buildings_spec, de.json, buildings/ und pages/ (Waffenkammer, Bergfriede), castle_notes.py, Seite · OpenSHC: SHC Modding\\Work\\openshc-reference (011380812)",
+ "schlagwort": "lexikon",
+ "frage": {
+  "text": "Soll ich diesen Stand im Lexikon sichern und hochladen?",
+  "rat": "Ja: alle Änderungen sind vom Prüfer angegriffen und berichtigt, die Seite ist neu gebaut, keine Übersetzung fehlt."
+ },
+ "punkte": [
+  {
+   "titel": "Wo OpenSHC liegt",
+   "hint": "SHC Modding\\Work\\openshc-reference",
+   "marke": "erledigt",
+   "rat": "So lassen.",
+   "html": "<p>Es lag schon auf deinem PC, im Hilfsordner neben dem Spielcode-Export. Ich habe es auf den neuesten Stand gebracht (erste Alpha vom 19.12. plus 7 Änderungen) und am Ort gelassen, weil zwei Dateien in Selfaware-AI dorthin zeigen. Im Wegweiser <code>KI\\START_HERE.md</code> steht es mit Stand und dem neuen Abgleich-Werkzeug. Daraus wird nur gelesen, nichts ausgeführt.</p>"
+  },
+  {
+   "titel": "Wie viel OpenSHC vom Lexikon abdeckt",
+   "hint": "data/research/openshc_crossref.json",
+   "marke": "erledigt",
+   "rat": "Als Nachschlag nutzen: zu jeder Spielfunktion des Lexikons steht dort die OpenSHC-Datei.",
+   "html": "<p>Das Lexikon nennt 416 Code-Adressen in der Form „@ 00…“. Ausgezählt aus OpenSHCs eigener Statusliste, nichts selbst gebaut:</p><ul><li><b>328</b> Funktionen sauber byte-gleich nachgebaut</li><li><b>34</b> byte-gleich mit Vermerk (z. B. nur mit einem Bauschalter)</li><li><b>51</b> nachgebaut, aber der Maschinencode weicht noch ab – meist nur die Registerwahl, die Logik ist gleich</li><li><b>0</b> Funktionen fehlen; die übrigen <b>3</b> Adressen sind Datentabellen</li></ul><p>Grenze: Adressen, die das Lexikon anders schreibt (z. B. die 15 Funktionen der KI-Burgherren), sind nicht mitgezählt – mindestens 39 weitere.</p>"
+  },
+  {
+   "titel": "Sechs Lücken geschlossen",
+   "hint": "je im eigenen Spielcode nachgeprüft",
+   "marke": "erledigt",
+   "rat": "Gegen deine Spielerfahrung lesen, vor allem Leiter und Nahkampf gegen Tiere.",
+   "html": "<ul><li><b>Leiterfeld:</b> Das namenlose Feldzeichen 0x800000 markiert das Feld einer angelegten Leiter. Dort gilt kein Bergauf und kein Bergab, man läuft mit einfachem Tempo.</li><li><b>Bäume:</b> Auch die normale Wegsuche geht nicht über Baumfelder, nicht nur die Tunnelsuche.</li><li><b>Karte:</b> Die Raute liegt als 400 Reihen mit 2, 4 … 400, 400 … 4, 2 Feldern im Speicher.</li><li><b>Nahkampf gegen Tiere direkt daneben:</b> Ein Soldat schlägt Löwe, Hase, Kuh, Arbeitsochse und Hunde, nie Hirsch, Kamel, Huhn, Vögel, Mutter, Kind, Jongleur oder Feuerschlucker. Ob er die Tiere überhaupt als Nachbarn bemerkt, bleibt offen.</li><li><b>Computer-KI „zu wenig Vorrat“:</b> kein Marktplatz und zu wenig Holz dafür ohne voll besetzte Holzfällerhütte; oder kein Kornspeicher und zu wenig Holz bei höchstens einer solchen Hütte; oder kein Gold, keine Nahrung und Beliebtheit 25 oder weniger.</li><li><b>Waffenkammer:</b> Sie verteilt die Start-Waffen nicht, solange eine Sperre läuft; die setzt das Spiel auf 160, wenn der Spieler einen Burgherrn getötet und geplündert hat, und zählt sie dann herunter.</li></ul>"
+  },
+  {
+   "titel": "Was OpenSHC zusätzlich bietet",
+   "hint": "für die neue KI",
+   "marke": "offen",
+   "rat": "Beim Bau der neuen KI OpenSHC als Nachschlag neben das Lexikon stellen – dort stehen viele Spielzahlen mit Namen und Erklärung.",
+   "html": "<ul><li>Benannte Spielzahlen mit Erklärung, z. B. die Wertung, nach der ein Soldat sein Nahkampfziel wählt, oder ab welcher Einheitenzahl Einheiten seltener nach Gegnern sehen.</li><li>Vier eigene Wiki-Seiten (Gegner bemerken, Markt der Computer-KI, Wegnetz, Gebiete) – alle passen zum Lexikon.</li><li>Kein Liga-Wissen: OpenSHC kennt nur das Grundspiel.</li></ul>"
+  },
+  {
+   "titel": "Was der Prüfer gefunden hat",
+   "hint": "Prüfer 20.12.2026",
+   "marke": "erledigt",
+   "rat": "Behoben.",
+   "html": "<p>Vier falsche Aussagen in meinem ersten Stand, alle berichtigt: Soldaten schlagen einen feindlichen Jagdhund doch (und Hühner nicht); bei der KI-Vorratsregel zählt die voll besetzte Holzfällerhütte, nicht „ein Gebäude ohne Arbeiter“; die drei „fehlenden Funktionen“ waren Datentabellen; und der Waffenkammer-Text hätte den nächsten Lauf des Erzeugers nicht überlebt – er steht jetzt überall gleich. Dazu fünf Übertreibungen, unter anderem „die einzige Stelle, die das Leiter-Bit setzt“ – richtig ist: die einzige Spielregel.</p>"
+  }
+ ]
+}

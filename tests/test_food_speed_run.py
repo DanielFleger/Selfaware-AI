@@ -102,10 +102,12 @@ def test_same_tick_keeps_the_plan_order(tmp_path):
 
 
 def test_whitelist_stops_a_run_with_a_rule_not_allowed_for_it():
-    # Daniel 30.11.2026 17:45: only what is marked for this run; the hovel rule is mine, marked 'fragen'
+    # Daniel 30.11.2026 17:45: only what is marked for this run; huts and "every tick" are Daniel's words for farmzahl_frei (~17:5x,
+    # ~17:59, 18:04), not for the ten-farm runs
     base = ["karte", "startgueter", "wertung", "dauer", "farmzahl", "verkauf", "nachklicken"]
     assert F.missing_vorgaben("zehn_farmen", base) == []
-    assert F.missing_vorgaben("farmzahl_frei", base + ["holzkauf_abriss", "huetten"]) == ["huetten"]
+    assert F.missing_vorgaben("farmzahl_frei", base + ["holzkauf_abriss", "huetten", "lesetakt"]) == []
+    assert F.missing_vorgaben("zehn_farmen", base + ["huetten", "lesetakt"]) == ["huetten", "lesetakt"]
     assert F.missing_vorgaben("zehn_farmen", ["strategie_haelfte"]) == []
     assert F.missing_vorgaben("farmzahl_frei", ["strategie_haelfte"]) == ["strategie_haelfte"]
 
@@ -115,3 +117,27 @@ def test_keep_what_the_people_eat_until_the_next_month_hold():
     assert F.keep_for_popularity(26) == 5
     assert F.keep_for_popularity(10) == 2
     assert F.keep_for_popularity(0) == 0
+
+
+def test_kern_plan_file_has_eight_numbers_per_entry_and_marks_the_start():
+    # bauen.rs Plan::lesen: "mapper typ x y size rotation sent ab"; entries sent while held at tick 0 carry sent 1
+    text = F.kern_plan_text([["granary", 193, 320, 0], ["farm", 188, 326, 0], ["huette", 193, 300, 0], ["farm", 230, 300, 1040]], {0, 1})
+    rows = [z.split() for z in text.splitlines() if z and not z.startswith("#")]
+    assert rows[0] == ["spieler", "1"]
+    assert [len(r) for r in rows[1:]] == [8, 8, 8, 8]
+    assert [r[6] for r in rows[1:]] == ["1", "1", "0", "0"]
+    assert [(r[0], r[1]) for r in rows[1:]] == [("80", "19"), ("72", "32"), ("54", "1"), ("72", "32")]
+    assert rows[4][7] == "1040"
+    # Kern 189: step lines only when the plan asks for them
+    assert "schritte 1" not in text
+    assert F.kern_plan_text([["farm", 188, 326, 0]], set(), schritte=True).splitlines()[2] == "schritte 1"
+
+
+def test_kind_table_matches_the_guard_in_the_kern():
+    # one list, two languages (GG 161): every building the run script may put in a plan must pass bauen.rs ERLAUBT, and nothing else
+    import os
+    import re
+    rs = open(os.path.join(os.path.dirname(__file__), "..", "crates", "samurai-kern", "src", "bauen.rs"), encoding="utf-8").read()
+    line = [z for z in rs.splitlines() if z.startswith("pub const ERLAUBT")][0]
+    allowed = {(int(a), int(b)) for a, b in re.findall(r"\((\d+), (\d+)\)", line)}
+    assert {(m, t) for m, t, _ in F.KIND.values()} == allowed

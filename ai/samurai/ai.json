@@ -1,0 +1,21 @@
+{
+ "_about": "SamurAI's selection: which abilities from ai/catalog/abilities.json are on and which fairness rules from ai/catalog/fairness.json apply. Another AI gets its own folder with another selection (Daniel 20.12.2026). Data only - no code reads this yet.",
+ "name": "SamurAI",
+ "lexicon": "the shc-lexicon checkout, set by SHC_LEXICON_PATH (in Selfaware-AI origin/main since ee5bc672; this local checkout is older)",
+ "balance": "base game first; a balance mod such as the Liga comes later as its own values (Daniel 20.12.2026, answer 'Ja, Grundspiel' to: 'Gilt das Grundspiel als Standard für die ganze neue KI?')",
+ "abilities": "all",
+ "fairness": [
+  "F1",
+  "F2",
+  "F3",
+  "F4",
+  "F5",
+  "F6",
+  "F7",
+  "F8",
+  "F9",
+  "F10",
+  "F11"
+ ],
+ "fairness_open": []
+}

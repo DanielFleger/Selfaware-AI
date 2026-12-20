@@ -7,9 +7,9 @@ use std::fs::File;
 use std::io::{BufWriter, Write};
 
 /// DAT_UnitsState 0x01387F38: +0 maxUnitCount; Einheiten ab 0x0138854C, je 1.168 Byte, 2.500 Plaetze (Spielkarte 2)
-const UNITS_STATE: usize = 0x0138_7F38;
-const UNITS: usize = 0x0138_854C;
-const UNIT_GROESSE: usize = 1168;
+pub(crate) const UNITS_STATE: usize = 0x0138_7F38;
+pub(crate) const UNITS: usize = 0x0138_854C;
+pub(crate) const UNIT_GROESSE: usize = 1168;
 /// Kern 148 (Daniel 23.11.2026 19:46 "arbeiter sind ausdruecklich keine ienheiten ... Eine einheit ist etwas steuerbares", FAIRNESS F13):
 /// DAT_UNIT_MOVABLE 0x00B4E820, je Art ein i32 - 0 = der Spieler kann die Art nicht steuern (Arbeiter). Nur fuer sie liest der Kern den Weg
 const STEUERBAR: usize = 0x00B4_E820;
@@ -699,6 +699,11 @@ pub fn graben_vergleich(vorher: &[u8], jetzt: &[u8]) -> GrabenAenderung {
         }
     }
     a
+}
+
+/// Kern 184 (bau.rs): the row table (first x, number of the first tile) of all 400 map rows, read from translationMatrix.
+pub fn zeilen_lesen() -> Vec<(i32, i32)> {
+    (0..KARTE_ZEILEN).map(|y| unsafe { (i32_bei(ZEILEN + y * 12), i32_bei(ZEILEN + y * 12 + 4)) }).collect()
 }
 
 /// (x, y) -> Feldnummer, nur innerhalb der Zeilenbreite (sonst None)

@@ -1,0 +1,42 @@
+{
+ "out": "~/Documents/DD-Berichte/SAI/SAI_2026-12-20_liga-code-gelesen.html",
+ "kennung": "SAI",
+ "bereich": "shc-lexicon",
+ "datum": "20.12.2026",
+ "titel": "Liga-Code gelesen: alle Liga-Lücken im Lexikon geschlossen",
+ "aufgabe": "Daniel 20.12.2026: „Ja, Liga lesen“ – auf die Frage, ob ich jetzt den Liga-Code lese, um die übrigen Liga-Sätze im Lexikon zu füllen.",
+ "speicher": "sai-liga-code-2026-12-20",
+ "ergebnis": "Ich habe den Code der drei Liga-Module gelesen, die ins Spiel eingreifen: Rebalancer, running-units und ucp2-legacy. Jede offene Liga-Stelle im Lexikon ist jetzt beantwortet. Auf der Seite stehen noch 9 statt 45 Stellen mit „nicht gelesen“, keine davon zur Liga. Der Prüfer fand 5 Fehler und 7 kleinere Punkte, alle sind berichtigt. Gesichert und hochgeladen ist noch nichts.",
+ "projekt": "shc-lexicon",
+ "sitzung": "SAI: Liga-Code für Lexikon lesen",
+ "personen": "dfl",
+ "auftragsdatei": "shc-lexicon (nicht gesichert): neues Werkzeug tools/research/liga_patch_sources.py mit data/research/worker_states/liga_patch_sources.json; geändert unit_sections.py, unit_frames_spec.py, popularity_rules.json, spread_rules.json, Apotheke, de.json, Animationsdaten, Seite",
+ "schlagwort": "lexikon",
+ "frage": {
+  "text": "Soll ich diesen Stand des Lexikons sichern und auf GitHub hochladen?",
+  "rat": "Ja: Die Seite baut fehlerfrei, alle Bilder sind da, und der Prüfer-Stand ist eingearbeitet."
+ },
+ "punkte": [
+  {
+   "titel": "Was die Liga wirklich ändert",
+   "hint": "im Modul-Code gelesen",
+   "marke": "erledigt",
+   "rat": "Gegen deine Liga-Erfahrung lesen.",
+   "html": "<ul><li><b>Rennen:</b> Lanzenträger, Streitkolbenkämpfer, Schleuderschützen und Sklaven rennen bei Menschen immer. Bei Computer-Gegnern entscheidet deren KI-Datei; Rotkaeppchen lässt ihre Lanzenträger wie im Grundspiel gehen.</li><li><b>Graben-Fix:</b> Er schützt Einheiten beim <i>Zuschütten</i> vor dem Verschwinden, nicht beim Ausheben.</li><li><b>Hausbau der Computer-KI:</b> Sie baut, sobald höchstens 5 Plätze frei sind und weniger als 8 Bauern am Lagerfeuer warten, und reißt über den Abriss-Weg nie eine Hütte ab.</li><li><b>Heiler (Apotheke):</b> Er heilt eigene Verwundete im Umkreis von 40 um seine Apotheke, 3000 Leben je Heilung. Nebenwirkung, nur im Code gelesen: Solange er aktiv ist, bekommen Burgherr und Burgfräulein seine Suche.</li><li><b>Hofnarr (Barde):</b> Er läuft wie im Grundspiel.</li><li><b>Baumenü:</b> Gedrückt halten setzt mehr Gebäude am Stück; im Mehrspieler liegen zwischen zwei Setzungen 100 ms statt 200 ms (gelesen im Code bei 0x445dbc). Das Belagerungszelt bleibt gewählt.</li><li><b>Stärke von Tribok und Mangonel:</b> Den Liga-Wert schreibt der Rebalancer nie, er wirkt also nicht.</li><li><b>21 Einheiten:</b> Die geänderten Maschinenbefehle sind Schaden an Gebäuden, Befestigungen und Mauern, Reichweiten, das Rennen und zwei Fixes. Das neue Werkzeug ordnet jeden Befehl seiner Modul-Zeile zu.</li></ul>"
+  },
+  {
+   "titel": "Was der Prüfer gefunden hat",
+   "hint": "5 Fehler, 7 kleinere Punkte",
+   "marke": "erledigt",
+   "rat": "Behoben.",
+   "html": "<ul><li>Den Graben-Fix hatte ich verkehrt herum beschrieben: Zustand 125 ist das Zuschütten (OpenSHC US_FILL_MOAT), der Export nennt ihn irreführend US_DIG.</li><li>„Rennen bei jedem Spieler“ stimmte nicht; jetzt steht die Zählung der 18 KI-Dateien drin.</li><li>Der Zufall des Heilers ist 0–7 statt 0–15 und kommt bei ihm gar nicht vor.</li><li>„Keine davon ändert eine Animation“ war falsch, denn das Rennen wechselt das Bild-Blatt.</li><li>Sechs Mauerschaden-Befehle hatte ich als Gebäudeschaden geführt.</li></ul><p>Dazu kleinere Punkte: falsche Modul-Zeilen bei gleichen Suchmustern (Werkzeug neu gebaut), Spielmodus statt „globaler Wert“, „Wassertrog“ statt „Wasserkübel“ und weitere.</p>"
+  },
+  {
+   "titel": "Was offen bleibt",
+   "hint": "9 Stellen",
+   "marke": "offen",
+   "rat": "Bewusst so gelassen.",
+   "html": "<ul><li><b>Alte Berichte (7 Sätze):</b> Sie stehen in den Volltext-Berichten und bleiben als Zeitdokument unverändert.</li><li><b>Zwei ehrliche Grenzen:</b> was mit einer Einheit auf einem Feld ohne Mauer-Bits danach passiert; die übrigen Schreiber der Truppen-Kennung.</li><li><b>Nicht im Spiel ausprobiert:</b> die Nebenwirkung des Heilers auf Burgherr und Burgfräulein.</li><li><b>Außerhalb der 21 Soldaten:</b> Bei Arbeitern und Werkstätten ordnet das Werkzeug 49 geänderte Befehle noch keinem Modul zu. Davon steht nichts auf der Seite.</li></ul>"
+  }
+ ]
+}

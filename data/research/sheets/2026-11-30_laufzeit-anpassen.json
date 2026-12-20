@@ -1,0 +1,26 @@
+{
+ "out": "~/Documents/DD-Berichte/SAI/SAI_2026-11-30_laufzeit-anpassen.html",
+ "kennung": "SAI", "bereich": "SamurAI", "datum": "30.11.2026 20:53",
+ "titel": "Laufzeit 16,6 im Modell: die 40er-Läufe stimmen fast genau, die alten 10-Farmen-Läufe werden schlechter",
+ "aufgabe": "Daniel 20:51: „ja anpassen dann sollte es ja eigentlich 100% stimmen“.",
+ "speicher": "sai-laufzeit-anpassen-2026-11-30",
+ "ergebnis": "Nicht 100 %. Mit der gemessenen Laufzeit und einer neu angepassten Pflückzeit trifft das Modell 40m und 40n auf 2 Äpfel, 40w auf 14, 40l auf 21 – aber die alten Läufe mit dem Kornspeicher bei (190,336) liegen jetzt bis zu 48 Äpfel zu tief. Über alle 15 Läufe ist der Fehler 4,0 %; nur die Pflückzeit neu anpassen (Laufzeit 16) gibt sogar 3,4 %. Ich habe die Standardwerte des Modells darum NICHT umgestellt.",
+ "projekt": "Selfaware-AI #367", "sitzung": "SAI", "personen": "dfl",
+ "auftragsdatei": "data/research/stufe1_messung_20261129/schraeg_probe/pflueck_fit_163_170.txt, pflueck_fit_160_160.txt; Programm crates/samurai-kern/src/bin/pflueck_fit.rs; Schalter für die Laufzeit in modell.rs",
+ "schlagwort": "nahrung",
+ "frage": {"text": "Soll ich als Nächstes messen, ob die Bauern auch ohne Äpfel (Heimweg, Weg zu den Bäumen) und an beiden Standorten gleich schnell laufen – mit derselben Bauern-Mitschrift, einmal mit Kornspeicher bei (190,336) und einmal bei (193,320)?", "rat": "Ja – die Läufe teilen sich klar in zwei Gruppen nach Standort; solange ich nicht weiß, was den Unterschied macht, wäre jede Zahl im Modell nur ein Mittelwert, der beide Gruppen verfehlt."},
+ "punkte": [
+  {"titel": "Vorher und nachher, je Lauf", "hint": "pflueck_fit.exe mit der in 40n gemessenen Laufzeit (gerade 16,3, schräg 17,0) gegen 15 Läufe, Ausgabe pflueck_fit_163_170.txt (20:52). Abweichung = Modell minus Spiel.",
+   "html": "<table><tr><th>Lauf</th><th>Spiel</th><th>vorher</th><th>nachher</th></tr><tr><td>lauf40m / 40n</td><td>1318</td><td>+68</td><td><b>+2</b></td></tr><tr><td>lauf40l</td><td>1332</td><td>+51</td><td>−21</td></tr><tr><td>lauf40w</td><td>1249</td><td>+95</td><td>+14</td></tr><tr><td>lauf_voll</td><td>510</td><td>+42</td><td>+18</td></tr><tr><td>lauf_r2</td><td>402</td><td>−3</td><td>−48</td></tr><tr><td>lauf_innen</td><td>405</td><td>−6</td><td>−39</td></tr><tr><td>lauf_r1</td><td>411</td><td>−21</td><td>−36</td></tr><tr><td>spiel_s1</td><td>396</td><td>−12</td><td>−33</td></tr><tr><td>Summe aller 15</td><td></td><td>402</td><td>270</td></tr></table><p>vorher = Laufzeit 16, Pflückzeit 110; nachher = Laufzeit 16,3/17,0, gemeinsame Pflückzeit 117 (angepasst, nicht gemessen).</p>",
+   "rat": "Besser für die 40er, schlechter für die alten Läufe."},
+  {"titel": "Zwei Gruppen", "hint": "Spalte eigener_pick in pflueck_fit_163_170.txt: die Pflückzeit, mit der das Modell den einzelnen Lauf genau trifft (angepasst, nicht gemessen).",
+   "html": "<ul><li>Kornspeicher bei (190,336), 8 Läufe ohne die zwei festen Pläne: Pflückzeit 94 bis 108.</li><li>Kornspeicher bei (193,320), 5 Läufe (lauf_voll und die vier 40er): 113 bis 124.</li><li>Die zwei Läufe mit festem Plan (252 Äpfel) sagen hier nichts.</li><li>Es bleibt also etwas, das am Standort hängt und das die Laufzeit mit Äpfeln allein nicht erklärt.</li></ul>",
+   "rat": ""},
+  {"titel": "Vermutungen (nicht gemessen)", "hint": "",
+   "html": "<ul><li>Gemessen ist nur der Weg mit Äpfeln zum Kornspeicher. Heimweg und Weg zu den Bäumen können anders sein – die alte 16 stammt von einem Bauern ohne Äpfel.</li><li>Gelände: Der Kern kennt eine Hang-Regel des Spiels für die Laufzeit (Kern 147, bei Assassinen belegt). Ob sie für Bauern gilt und ob der Standort (193,320) hügeliger ist, ist nicht gemessen.</li></ul>",
+   "rat": "Erst messen, dann ins Modell."},
+  {"titel": "Was jetzt im Modell steht", "hint": "modell.rs, 265 Tests grün.",
+   "html": "<ul><li>Neuer Schalter für die Laufzeit in Zehnteln (gerade/schräg). Standard ist aus – das Modell, die Plansuche und der Kern rechnen wie vorher.</li><li>Nichts im SamurAI-Repo committet. Das Spiel läuft noch.</li></ul>",
+   "rat": ""}
+ ]
+}
