@@ -1,0 +1,49 @@
+{
+ "out": "~/Documents/DD-Berichte/SAI/SAI_2026-12-19_tools-archiv-pruefen.html",
+ "kennung": "SAI",
+ "bereich": "SamurAI",
+ "datum": "19.12.2026",
+ "titel": "Tools/_archiv: was noch gebraucht wird, bevor der Ordner in den Papierkorb geht",
+ "aufgabe": "Bitte von MPG (Sitzung „MPG: Archiv-Ordner aufräumen und SAI benachrichtigen“, 19.12.2026) nach deiner neuen Regel vom 19.12. (CLAUDE-persoenlich.md: keine Archiv-Ordner mehr; was in git steht, wird gelöscht, alles andere kommt in den Papierkorb): Tools/_archiv prüfen, Gebrauchtes übernehmen, Ordner in den Papierkorb, Notizen nachziehen. Dein Wortlaut zur Regel: „ich hätte die dine einfahc gelöscht die man nicht mehr braucht“.",
+ "speicher": "sai-tools-archiv-pruefen-2026-12-19",
+ "ergebnis": "Tools/_archiv/2026-11-15 hat 31 395 Dateien (ohne git-Innereien). 17 324 davon liegen Wort für Wort in der git-Geschichte von Selfaware-AI oder VillageStudio, an einem Zweig. Kein Programm im Repo liest aus dem Ordner. Nur an einer Stelle steckt etwas, das es sonst nirgends gibt: rund 5,8 GB alte Aufzeichnungen von Läufen aus dem Oktober. Dazu kommen 1,9 GB Bau-Ausgaben, die man neu erzeugen kann. Angefasst ist noch nichts.",
+ "projekt": "Selfaware-AI",
+ "sitzung": "SAI: Tools/_archiv prüfen",
+ "personen": "dfl",
+ "auftragsdatei": "Ordner: Tools/_archiv/2026-11-15 · Mess-Skripte und Listen: Sitzungs-Notizblock archiv_inhalt.py, archiv_crlf.py, archiv_erreichbar.py, archiv_rest2.json · Regel: ~/.claude/CLAUDE-persoenlich.md Zeile 57-73",
+ "schlagwort": "aufräumen",
+ "frage": {
+  "text": "Darf ich die 2 219 alten Aufzeichnungen (5,8 GB, nur im Archiv vorhanden) nach Tools/Selfaware-AI-daten verschieben und danach den ganzen Ordner Tools/_archiv (16,8 GB) in den Papierkorb legen?",
+  "rat": "Ja. Für große Aufzeichnungen ist Selfaware-AI-daten der vorgesehene Ort, und ins Repo passen sie nicht (Regel dort: Lageprotokoll unter 50 MB). Laut partien.jsonl (1 Zeile) ist aus diesen Läufen nie Lernstoff geworden, also gibt es sie sonst nirgends. Das Verschieben auf demselben Laufwerk geht sofort, und der Papierkorb auf C: fasst 97 GB."
+ },
+ "punkte": [
+  {
+   "titel": "Was im Ordner liegt",
+   "hint": "du -sm, find -type f; Ordner vom 15.11.2026 (B-192)",
+   "marke": "erledigt",
+   "html": "<ul><li><b>16 832 MB</b> in 10 Unterordnern: der alte Arbeitsstand (Tools_Selfaware-AI-alter-stand, 7,2 GB), Codex-Kopien (Work_sai-live 4,1 GB, Work_sai 1,1 GB), Kern-Kopien (Tools_/Work_Selfaware-AI-kern), Auge-Arbeitsordner, zwei VillageStudio-Kopien, notiz-reste.</li><li>In <b>keiner</b> der 8 git-Kopien steht ein Commit, den die Repos Selfaware-AI oder VillageStudio nicht haben (Abgleich jeder Zweig-Spitze mit <code>git cat-file -e</code>). 4 der Kopien waren Arbeitsbäume des alten Desktop-Pfads; ihr Zweig <code>codex/auge</code> steht im Repo.</li><li>Kein Code im Repo liest aus <code>Tools/_archiv</code> (<code>git grep _archiv</code>: nur 3 repo-eigene Ordnernamen und 2 Testnamen).</li></ul>",
+   "rat": "Nichts zu entscheiden."
+  },
+  {
+   "titel": "Inhalt Datei für Datei gegen git abgeglichen",
+   "hint": "Prüfsumme jeder Datei, roh und mit Windows-Zeilenenden nach LF, gegen alle Objekte an Zweigen, Etiketten und Fernzweigen",
+   "marke": "erledigt",
+   "html": "<ul><li><b>17 324 Dateien</b> (rund 7 GB) liegen genau so in der git-Geschichte und hängen an einem Zweig, sie gehen also nicht verloren.</li><li>Gegenprobe: Der erste Durchlauf verglich ohne Zeilenende-Ausgleich und meldete viel zu viel als „nirgends“, darunter alle 125 Dateien der VillageStudio-lua-Kopie. Mit Ausgleich sind es 0. Diese bekannte Abweichung hat die Messung also erfasst.</li><li>3 Dateien (6 MB, <code>daten/_vor_pull_20261018</code>) waren nur als lose Objekte in git, an keinem Zweig. Sie zählen deshalb zum Rest unten.</li></ul>",
+   "rat": "Nichts zu entscheiden."
+  },
+  {
+   "titel": "Was es nur im Archiv gibt",
+   "hint": "14 071 Dateien, 7,7 GB; Abgleich zusätzlich mit Tools/Selfaware-AI-daten (Größe, dann SHA-256): 0 Treffer, gleiche Dateinamen: 0, denn der Datenordner hat nur Läufe vom 02.–15.11.",
+   "marke": "freigeben",
+   "html": "<ul><li><b>Bau-Ausgaben und Zwischenspeicher</b>, 1 860 MB, 11 852 Dateien (build/, Paket-Zwischenspeicher, __pycache__, target/): lassen sich neu erzeugen, also <b>Papierkorb</b>.</li><li><b>Alte Aufzeichnungen aus dem Oktober</b>, 5 805 MB, 2 219 Dateien, fast alles aus dem alten <code>daten/</code>-Ordner:<ul><li>Bildschirm-Abbilder (.npz): 3 448 MB, 29 Dateien</li><li>Lageprotokolle: 986 MB, 295</li><li>andere Laufprotokolle (.jsonl/.gz): 894 MB, 511</li><li>Bilder: 251 MB, 281</li><li>Messungen und Berichte (.json/.txt/.csv): 156 MB, 857, darunter die Abnahme der Auge-Prüfung vom 29.10.</li><li>Spielstände (.sav): 38 MB, 37, zum Beispiel „B140 Burg Franz“</li><li>Mitschriften (konsole): 26 MB, 180; die übrigen 300 Mitschriften stehen schon in git</li></ul></li><li>Vorschlag: nach <code>Tools/Selfaware-AI-daten/laeufe_bis_2026-11-15/</code> mit den alten Unterpfaden verschieben und dort in <code>data/research/datenordner.json</code> eintragen. Danach geht der ganze Ordner <code>Tools/_archiv</code> in den Papierkorb.</li></ul>",
+   "rat": "Freigeben: verschieben, dann Papierkorb."
+  },
+  {
+   "titel": "Was danach nachgezogen wird",
+   "hint": "Gedächtnis-Notizen und Repo",
+   "marke": "offen",
+   "html": "<ul><li>4 Notizen nennen den Ordner (Archiv vor „gibt es nicht“, Codex-Zweig, Rust-Kern, SamurAI-Ordnung). Sie zeigen danach auf die git-Geschichte und auf <code>Selfaware-AI-daten/laeufe_bis_2026-11-15</code>.</li><li>Der Arbeitsbaum-Eintrag <code>codex/auge</code> im Repo zeigt noch auf den alten Desktop-Pfad (gesperrt). Ich gebe ihn mit <code>git worktree remove</code> frei; der Zweig bleibt.</li><li>Nebenbei gefunden, nicht Teil des Auftrags: Im Repo liegen noch 3 eigene Archiv-Ordner (<code>data/research/wertung/_archiv/</code>, <code>tools/research/_archiv_20261201/</code>, <code>docs/research/worker_frames/_archiv_20261201_index_plus_1/</code>). Unter die neue Regel fallen sie auch; das nehme ich als eigenen Schritt, wenn du willst.</li></ul>",
+   "rat": "Nach deinem Ja erledige ich das in derselben Runde."
+  }
+ ]
+}
