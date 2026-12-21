@@ -24,8 +24,10 @@ def test_archivierte_instanzen_brechen_laut_ab(wahl):
 
 
 def test_unbekannte_instanz_bricht_ab():
+    # "vanilla" was the unknown name here until 21.12.2026; since then it is instance 6 (clean 1.41, Daniel: "ja so machen")
     with pytest.raises(RuntimeError, match="gibt es nicht"):
-        I.eintrag("vanilla")
+        I.eintrag("keine-solche-instanz")
+    assert I.eintrag("vanilla")["nummer"] == 6
 
 
 def test_keine_selbst_gebauten_instanzpfade_im_code():

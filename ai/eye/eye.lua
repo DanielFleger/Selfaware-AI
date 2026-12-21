@@ -1,7 +1,7 @@
 --[[ SamurAI eye (new start, Daniel 21.12.2026: "2. ja bitte" - show live what the AI sees).
 
-Runs inside the game as part of the villagestudio bridge: logik.lua calls tick() every game tick; once per game day this file
-writes ucp/villagestudio/eye.json with what a player of the game state can be read: per player gold, goods, popularity with its
+Runs inside the game as part of the villagestudio bridge: logik.lua calls tick() every game tick, and every game tick this file
+(Daniel 21.12.2026: "Jeden takt") writes ucp/villagestudio/eye.json with what a player of the game state can be read: per player gold, goods, popularity with its
 parts, population, housing, peasant clock, taxes, rations, fear factor, army; and every unit and building counted by owner and
 type. It only reads memory, it never writes into the game.
 
@@ -20,7 +20,6 @@ local BUILDINGS   = 0x00F98534  -- # source: symbols.json DAT_BuildingsState 0xF
 local BUILDING_SIZE = 0x32C     -- # source: types.json Building length 812
 local BUILDING_COUNT = 0x00F98528  -- # source: logik.lua gebaeudeAnzahl reads GEBAEUDE + 8
 local TICK        = 0x0117CADC  -- # source: logik.lua TICKZAEHLER
-local EVERY       = 50          -- # time: one game day is 50 ticks (popularity_rules.json calendar day_ticks)
 local OUT         = "ucp/villagestudio/eye.json"
 local MAP_NAME    = 0x01A22F9C  -- # source: symbols.json DAT_MapName (GameSynchronyState.mapName, char[1000]); read "The Valley" 21.12.2026
 
@@ -32,7 +31,8 @@ local P = {
 }
 local GOODS = 1232  -- # source: types.json PlayerData currentResources int[25] at +1232 (logik.lua SD_WAREN 0x4D0)
 
-local lastDay = -1
+local lastTick = -1
+local cost = { n = 0, last = 0, max = 0, sum = 0 }  -- os.clock per write, measured in the game itself
 
 local function int(a) return core.readInteger(a) or 0 end
 local function word(a) return core.readSmallInteger(a) or 0 end
@@ -92,14 +92,15 @@ local function snapshot(tick)
     if c == 0 then break end
     chars[#chars + 1] = string.char(c)
   end
-  return { tick = tick, map = table.concat(chars), players = players, units = units, buildings = buildings, max_units = maxUnits, building_slots = nb }
+  return { cost = cost, tick = tick, map = table.concat(chars), players = players, units = units, buildings = buildings, max_units = maxUnits, building_slots = nb }
 end
 
 function M.tick()
   local t = int(TICK)
-  local day = t // EVERY
-  if day == lastDay then return end
-  lastDay = day
+  if t == lastTick then return end
+  lastTick = t
+  local clock = type(os) == "table" and os.clock or nil
+  local t0 = clock and clock() or 0
   local ok, data = pcall(snapshot, t)
   if not ok then return end
   -- write to a side file and swap it in, so the page never reads half a file; without os.rename write directly
@@ -111,6 +112,11 @@ function M.tick()
   if swap then
     pcall(os.remove, OUT)
     pcall(os.rename, OUT .. ".tmp", OUT)
+  end
+  if clock then  -- cost of this write in microseconds, shown with the next one
+    local us = math.floor((clock() - t0) * 1000000)
+    cost.n = cost.n + 1; cost.last = us; cost.sum = cost.sum + us
+    if us > cost.max then cost.max = us end
   end
 end
 

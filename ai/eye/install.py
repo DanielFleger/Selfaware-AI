@@ -22,7 +22,7 @@ if "eyeTick" in s:
     print("hook already there")
 else:
     hook = nl.join([
-        "-- 21.12.2026 SamurAI eye (Daniel: '2. ja bitte'): ucp/villagestudio/eye.lua, loaded once, writes eye.json once a day",
+        "-- 21.12.2026 SamurAI eye (Daniel: '2. ja bitte'): ucp/villagestudio/eye.lua, loaded once, writes eye.json every game tick",
         "local eyeModule = nil",
         "local function eyeTick()",
         "  if eyeModule == nil then",

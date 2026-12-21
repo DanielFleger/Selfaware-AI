@@ -1,114 +1,278 @@
-"""Watch a game start and report every error myself (Daniel 21.12.2026: "es würde sehr helfen wenn du die error meldungen selbst
-liest un isansiehst danke").
+"""Watch a game from its start to its end and report every error myself (Daniel 21.12.2026: "es würde sehr helfen wenn du
+die error meldungen selbst liest un isansiehst danke").
 
-    py -3 tools/windows/start_check.py [seconds]      instance from SHC_INSTANZ (default vanilla)
+    py -3 tools/windows/start_check.py        run it in the background right after a start; it ends when the game ends
 
-Prints, as soon as they appear: ERR/FATAL lines of ucp3-error-log.log and ucp3.log, every window of the game process whose
-title is not the game's own (error boxes like "FATAL" or "Error"), and whether the bridge reports "villagestudio aktiv".
-Exit 0 = bridge active and no error, 1 = an error was seen, 2 = time ran out without either.
+Instance from SHC_INSTANZ (default vanilla). The check never looks on a clock (Daniel 21.12.2026 on the waiting times: "Es muss
+sofort klappen", "es soll nicht darauf achten es gbti einen pusher der zeigt ob das spiel läuft oder nicht"). It sleeps until
+Windows wakes it for one of these events, prints one line at once, and so is the pusher that shows whether the game runs:
+  - a file in the game folder changes (ucp3.log, ucp3-error-log.log): new ERR/FATAL lines, "villagestudio aktiv";
+  - a window is shown that belongs to the game process, or whose title starts with "Stronghold Crusader.exe" (a Windows
+    "system error" box such as a missing DLL), and is not the game's own window;
+  - the game process ends: its exit code; an exception code (0xC0000000 and up) means a crash;
+  - Windows writes an "Application Error" (event 1000) for this game folder: the crash place. It is printed if it has arrived
+    when the game ends; the check does not wait for it, because Windows does not always write one.
+Exit 0 = the game ended normally after the bridge was active, 1 = an error, a crash or an end without the bridge.
+
+Limits: it learns that the game process started from the first file the game writes into its folder (UCP's log at every start);
+a game that ends cleanly before writing anything is not seen. A game that hangs while loading wakes nothing, so the check keeps
+sleeping and reports nothing - nothing happened that it could react to.
 """
 
+import ctypes
 import io
 import json
 import os
-import subprocess
+import re
 import sys
-import time
+from ctypes import wintypes
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 INSTANCES = os.path.join(os.path.dirname(REPO), "VillageStudio", "lib", "instanzen.json")
-WAIT = 90  # time: UCP3 needed 26 s to its config check on the first vanilla start (ucp3.log 21.12.2026), so 90 s is room
-STABLE = 20  # time: the clean 1.41 crashed about 1 s after "villagestudio aktiv" (21.12.2026 22:00:44), 20 s covers that
-PS_LIMIT = 30  # time: one window listing by PowerShell took under 5 s in tests; 30 s only guards against a hang
+EXE = "Stronghold Crusader.exe"
+GAME_TITLES = ("", "Stronghold Crusader", "Crusader")  # the game's own windows (main window, hidden helpers)
+LOGS = ("ucp3-error-log.log", "ucp3.log")
 
-PS = (
-    "Add-Type 'using System;using System.Text;using System.Runtime.InteropServices;public class W{"
-    "public delegate bool P(IntPtr h,IntPtr l);[DllImport(\"user32.dll\")]public static extern bool EnumWindows(P p,IntPtr l);"
-    "[DllImport(\"user32.dll\")]public static extern int GetWindowText(IntPtr h,StringBuilder s,int n);"
-    "[DllImport(\"user32.dll\")]public static extern uint GetWindowThreadProcessId(IntPtr h,out uint p);"
-    "[DllImport(\"user32.dll\")]public static extern bool IsWindowVisible(IntPtr h);}';"
-    "$ids=@(Get-Process 'Stronghold Crusader' -ErrorAction SilentlyContinue | % Id);"
-    "[W]::EnumWindows({param($h,$l) $p=0;[void][W]::GetWindowThreadProcessId($h,[ref]$p);"
-    "if($ids -contains $p -and [W]::IsWindowVisible($h)){$s=New-Object Text.StringBuilder 256;[void][W]::GetWindowText($h,$s,256);"
-    "Write-Output ('{0}|{1}' -f $p,$s.ToString())};$true},[IntPtr]::Zero) | Out-Null"
-)
+INFINITE = 0xFFFFFFFF  # source: WinBase.h INFINITE - sleep until the next event, without a clock
+QS_ALLINPUT = 0x04FF  # source: WinUser.h QS_ALLINPUT
+EVENT_OBJECT_SHOW = 0x8002  # source: WinUser.h EVENT_OBJECT_SHOW
+WINEVENT_OUTOFCONTEXT = 0  # source: WinUser.h WINEVENT_OUTOFCONTEXT
+FILE_NOTIFY = 0x01 | 0x08 | 0x10  # source: WinNT.h FILE_NOTIFY_CHANGE_FILE_NAME | _SIZE | _LAST_WRITE
+EVT_FUTURE = 1  # source: winevt.h EvtSubscribeToFutureEvents
+EVT_RENDER_XML = 1  # source: winevt.h EvtRenderEventXml
+SYNCHRONIZE_QUERY = 0x00100000 | 0x1000  # source: WinNT.h SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION
+BAD_HANDLE = ctypes.c_void_p(-1).value  # source: WinBase.h INVALID_HANDLE_VALUE
+DATA = re.compile(r"<Data(?: Name='([^']*)')?>([^<]*)</Data>")  # event XML: <Data Name='AppName'>Stronghold Crusader.exe</Data>
+
+k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+u32 = ctypes.WinDLL("user32", use_last_error=True)
+wevt = ctypes.WinDLL("wevtapi", use_last_error=True)
+H = wintypes.HANDLE
+k32.FindFirstChangeNotificationW.restype = H
+k32.FindFirstChangeNotificationW.argtypes = [wintypes.LPCWSTR, wintypes.BOOL, wintypes.DWORD]
+k32.FindNextChangeNotification.argtypes = [H]
+k32.FindCloseChangeNotification.argtypes = [H]
+k32.CreateEventW.restype = H
+k32.CreateEventW.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.BOOL, wintypes.LPCWSTR]
+k32.OpenProcess.restype = H
+k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+k32.GetExitCodeProcess.argtypes = [H, ctypes.POINTER(wintypes.DWORD)]
+k32.QueryFullProcessImageNameW.argtypes = [H, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)]
+k32.CreateToolhelp32Snapshot.restype = H
+k32.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+k32.CloseHandle.argtypes = [H]
+u32.MsgWaitForMultipleObjects.argtypes = [wintypes.DWORD, ctypes.POINTER(H), wintypes.BOOL, wintypes.DWORD, wintypes.DWORD]
+u32.MsgWaitForMultipleObjects.restype = wintypes.DWORD
+u32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+u32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+u32.GetAncestor.argtypes = [wintypes.HWND, wintypes.UINT]
+u32.GetAncestor.restype = wintypes.HWND
+u32.PeekMessageW.argtypes = [ctypes.POINTER(wintypes.MSG), wintypes.HWND, wintypes.UINT, wintypes.UINT, wintypes.UINT]
+u32.TranslateMessage.argtypes = [ctypes.POINTER(wintypes.MSG)]
+u32.DispatchMessageW.argtypes = [ctypes.POINTER(wintypes.MSG)]
+WINEVENTPROC = ctypes.WINFUNCTYPE(None, H, wintypes.DWORD, wintypes.HWND, wintypes.LONG, wintypes.LONG, wintypes.DWORD,
+                                  wintypes.DWORD)
+u32.SetWinEventHook.argtypes = [wintypes.DWORD, wintypes.DWORD, wintypes.HMODULE, WINEVENTPROC, wintypes.DWORD,
+                                wintypes.DWORD, wintypes.DWORD]
+u32.SetWinEventHook.restype = H
+u32.UnhookWinEvent.argtypes = [H]
+wevt.EvtSubscribe.restype = H
+wevt.EvtSubscribe.argtypes = [H, H, wintypes.LPCWSTR, wintypes.LPCWSTR, H, ctypes.c_void_p, ctypes.c_void_p, wintypes.DWORD]
+wevt.EvtNext.argtypes = [H, wintypes.DWORD, ctypes.POINTER(H), wintypes.DWORD, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD)]
+wevt.EvtRender.argtypes = [H, H, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p, ctypes.POINTER(wintypes.DWORD),
+                           ctypes.POINTER(wintypes.DWORD)]
+wevt.EvtClose.argtypes = [H]
+
+
+class PROCESSENTRY32W(ctypes.Structure):
+    _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("th32ProcessID", wintypes.DWORD),
+                ("th32DefaultHeapID", ctypes.c_size_t), ("th32ModuleID", wintypes.DWORD), ("cntThreads", wintypes.DWORD),
+                ("th32ParentProcessID", wintypes.DWORD), ("pcPriClassBase", ctypes.c_long), ("dwFlags", wintypes.DWORD),
+                ("szExeFile", ctypes.c_wchar * 260)]
+
+
+k32.Process32FirstW.argtypes = [H, ctypes.POINTER(PROCESSENTRY32W)]
+k32.Process32NextW.argtypes = [H, ctypes.POINTER(PROCESSENTRY32W)]
 
 
 def folder():
+    if os.environ.get("START_CHECK_FOLDER"):  # a stand-in game folder, for the checks of this script itself
+        return os.path.normcase(os.path.normpath(os.environ["START_CHECK_FOLDER"]))
     want = os.environ.get("SHC_INSTANZ", "vanilla")
     lst = json.load(io.open(INSTANCES, encoding="utf-8"))
     for e in lst["instanzen"]:
         if want in (e["name"], str(e["nummer"])):
-            return os.path.join(lst["stamm"], e["ordner"])
+            return os.path.normcase(os.path.normpath(os.path.join(lst["stamm"], e["ordner"])))
     sys.exit("instance %r not in %s" % (want, INSTANCES))
 
 
-def windows():
-    """Titles of all visible windows of 'Stronghold Crusader' processes (an error box is its own window with its own title)."""
-    run = subprocess.run(["powershell", "-NoProfile", "-Command", PS], capture_output=True, text=True, timeout=PS_LIMIT)
-    return [line.strip() for line in run.stdout.splitlines() if "|" in line]
+def game_process(base):
+    """(pid, handle) of the running game started from this instance's folder, else (None, None)."""
+    snap = k32.CreateToolhelp32Snapshot(2, 0)  # TH32CS_SNAPPROCESS
+    e = PROCESSENTRY32W()
+    e.dwSize = ctypes.sizeof(e)
+    ok = k32.Process32FirstW(snap, ctypes.byref(e))
+    found = (None, None)
+    while ok:
+        if e.szExeFile.lower() == EXE.lower():
+            h = k32.OpenProcess(SYNCHRONIZE_QUERY, False, e.th32ProcessID)
+            if h:
+                buf = ctypes.create_unicode_buffer(1024)
+                n = wintypes.DWORD(1024)
+                if k32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(n)) and \
+                        os.path.normcase(os.path.dirname(buf.value)) == base:
+                    found = (e.th32ProcessID, h)
+                    break
+                k32.CloseHandle(h)
+        ok = k32.Process32NextW(snap, ctypes.byref(e))
+    k32.CloseHandle(snap)
+    return found
 
 
-def alive():
-    out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq Stronghold Crusader.exe"], capture_output=True, text=True).stdout
-    return "Stronghold Crusader.exe" in out
+class Check:
+    def __init__(self, base):
+        self.base = base
+        self.errors, self.active, self.done, self.code = 0, False, False, None
+        self.seen = set()
+        self.pid, self.proc = game_process(base)
+        # a log that exists before the game runs is the last start's; once the game runs, its log is read from the top
+        self.offset = {n: (0 if self.pid else self._size(n)) for n in LOGS}
 
+    def _size(self, name):
+        p = os.path.join(self.base, name)
+        return os.path.getsize(p) if os.path.exists(p) else 0
 
-def crashes(since):
-    """Windows 'Application Error' entries (event 1000) of the game since the given time."""
-    ps = ("Get-WinEvent -FilterHashtable @{LogName='Application'; Id=1000; StartTime=(Get-Date).AddSeconds(-%d)} "
-          "-ErrorAction SilentlyContinue | Where-Object { $_.Message -match 'Stronghold' } | "
-          "ForEach-Object { ($_.Message -split [char]10)[0..4] -join ' | ' }" % int(time.time() - since + 5))
-    run = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True, timeout=PS_LIMIT)
-    return [line.strip() for line in run.stdout.splitlines() if line.strip()]
+    def say(self, line):
+        print(line, flush=True)
 
+    def read_logs(self):
+        for name in LOGS:
+            p = os.path.join(self.base, name)
+            if not os.path.exists(p):
+                continue
+            if os.path.getsize(p) < self.offset[name]:  # UCP wrote the file anew: a new start
+                self.offset[name] = 0
+            with io.open(p, "rb") as f:
+                f.seek(self.offset[name])
+                raw = f.read()
+            end = raw.rfind(b"\n") + 1  # only whole lines; a line still being written is read with the next change
+            self.offset[name] += end
+            for line in raw[:end].decode("utf-8", "replace").splitlines():
+                if ("ERR|" in line or "FATAL" in line) and line not in self.seen:
+                    self.seen.add(line)
+                    self.errors += 1
+                    self.say("ERROR in %s: %s" % (name, line.strip()))
+                if "villagestudio aktiv" in line and not self.active:
+                    self.active = True
+                    self.say("OK: villagestudio aktiv")
 
-def stable(started):
-    """After the bridge reports active, the game must stay alive for STABLE seconds; a crash is read from the event log."""
-    end = time.time() + STABLE
-    while time.time() < end:
-        if not alive():
-            for c in crashes(started):
-                print("CRASH: " + c)
-            print("CRASH: the game ended within %d s after the bridge was active" % STABLE)
+    def window_shown(self, hwnd):
+        if u32.GetAncestor(hwnd, 2) != hwnd:  # GA_ROOT: only top-level windows
+            return
+        buf = ctypes.create_unicode_buffer(256)
+        u32.GetWindowTextW(hwnd, buf, 256)
+        title = buf.value
+        pid = wintypes.DWORD()
+        u32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        ours = self.pid is not None and pid.value == self.pid
+        # a Windows error box about the game is titled "<program> - <error>", e.g. "Stronghold Crusader.exe - Systemfehler"
+        about_us = title.lower().startswith(EXE.lower())
+        if title in GAME_TITLES or not (ours or about_us):
+            return
+        key = (pid.value, title)
+        if key not in self.seen:
+            self.seen.add(key)
+            self.errors += 1
+            self.say("WINDOW: process %d shows '%s'" % (pid.value, title))
+
+    def crash_events(self, sub):
+        arr = (H * 1)()
+        got = wintypes.DWORD()
+        # 0 = EvtNext returns at once when no event is left; it is no waiting time
+        while wevt.EvtNext(sub, 1, arr, 0, 0, ctypes.byref(got)):
+            need, props = wintypes.DWORD(), wintypes.DWORD()
+            wevt.EvtRender(None, arr[0], EVT_RENDER_XML, 0, None, ctypes.byref(need), ctypes.byref(props))
+            buf = ctypes.create_unicode_buffer(need.value // 2 + 1)
+            wevt.EvtRender(None, arr[0], EVT_RENDER_XML, need.value, buf, ctypes.byref(need), ctypes.byref(props))
+            wevt.EvtClose(arr[0])
+            data = {name or str(i): value for i, (name, value) in enumerate(DATA.findall(buf.value))}
+            path = os.path.normcase(os.path.dirname(data.get("AppPath", "")))
+            if data.get("AppName", "").lower() == EXE.lower() and path == self.base:
+                self.errors += 1
+                self.say("CRASH (Windows event 1000): exception %s at %s+%s" % (
+                    data.get("ExceptionCode", "?"), data.get("ModuleName", "?"), data.get("FaultingOffset", "?")))
+
+    def process_ended(self):
+        code = wintypes.DWORD()
+        k32.GetExitCodeProcess(self.proc, ctypes.byref(code))
+        k32.CloseHandle(self.proc)
+        self.proc = None
+        self.code = code.value
+        if self.code >= 0xC0000000:  # an exception code: the game crashed
+            self.say("CRASH: game ended with exception code 0x%08X" % self.code)
+            self.errors += 1
+        else:
+            self.say("GAME ENDED with exit code %d" % self.code)
+            if not self.active or self.code != 0:
+                self.errors += 1
+        self.done = True
+
+    def run(self):
+        change = k32.FindFirstChangeNotificationW(self.base, False, FILE_NOTIFY)
+        if change in (None, BAD_HANDLE):
+            self.say("cannot watch %s (error %d)" % (self.base, ctypes.get_last_error()))
             return 1
-        time.sleep(2)  # time: look every 2 s
-    print("OK: villagestudio aktiv, no error, game still running after %d s" % STABLE)
-    return 0
+        signal = k32.CreateEventW(None, False, False, None)
+        sub = wevt.EvtSubscribe(None, signal, "Application", "*[System[(EventID=1000)]]", None, None, None, EVT_FUTURE)
 
+        def on_show(hook, ev, hwnd, obj, child, thread, stamp):
+            if obj == 0 and child == 0 and hwnd:  # OBJID_WINDOW, the window itself
+                self.window_shown(hwnd)
 
-def main(argv):
-    wait = int(argv[0]) if argv else WAIT
-    base = folder()
-    seen, errors, active = set(), 0, False
-    started = time.time()
-    end = started + wait
-    while time.time() < end:
-        for name in ("ucp3-error-log.log", "ucp3.log"):
-            p = os.path.join(base, name)
-            # only a log written after this check began: UCP rewrites both at every start, older lines are the last start's
-            if os.path.exists(p) and os.path.getmtime(p) >= started - 1:
-                for line in io.open(p, encoding="utf-8", errors="replace"):
-                    if ("ERR|" in line or "FATAL" in line) and line not in seen:
-                        seen.add(line)
-                        errors += 1
-                        print("ERROR in %s: %s" % (name, line.strip()))
-                    if "villagestudio aktiv" in line:
-                        active = True
-        for w in windows():
-            pid, title = w.split("|", 1)
-            if title not in ("", "Stronghold Crusader") and w not in seen:
-                seen.add(w)
-                errors += 1
-                print("WINDOW: process %s shows '%s'" % (pid, title))
-        if errors:
-            return 1
-        if active:
-            return stable(started)
-        time.sleep(2)  # time: look every 2 s
-    print("no error and no 'villagestudio aktiv' within %d s" % wait)
-    return 2
+        callback = WINEVENTPROC(on_show)
+        hook = u32.SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, None, callback, 0, 0, WINEVENT_OUTOFCONTEXT)
+        if not hook or not sub:
+            self.say("cannot watch windows or crash reports (hook %s, subscription %s)" % (bool(hook), bool(sub)))
+            self.errors += 1
+        self.say("watching %s (game %s)" % (self.base, "running, pid %d" % self.pid if self.pid else "not running yet"))
+        self.read_logs()
+        msg = wintypes.MSG()
+        while not self.done and not self.errors:
+            handles = [change, signal] + ([self.proc] if self.proc else [])
+            arr = (H * len(handles))(*handles)
+            r = u32.MsgWaitForMultipleObjects(len(handles), arr, False, INFINITE, QS_ALLINPUT)
+            if r == 0:
+                if not k32.FindNextChangeNotification(change):
+                    self.say("the game folder can no longer be watched (error %d)" % ctypes.get_last_error())
+                    self.errors += 1
+                if self.proc is None and self.code is None:
+                    self.pid, self.proc = game_process(self.base)
+                    if self.pid:
+                        self.say("game process %d started" % self.pid)
+                self.read_logs()
+            elif r == 1:
+                self.crash_events(sub)
+            elif r == 2 and len(handles) == 3:
+                self.read_logs()
+                self.process_ended()
+                self.crash_events(sub)  # a crash report that has already arrived
+            elif r == len(handles):
+                while u32.PeekMessageW(ctypes.byref(msg), None, 0, 0, 1):  # PM_REMOVE; delivers the window events
+                    u32.TranslateMessage(ctypes.byref(msg))
+                    u32.DispatchMessageW(ctypes.byref(msg))
+            else:
+                self.say("wait failed (%d), error %d" % (r, ctypes.get_last_error()))
+                self.errors += 1
+        if hook:
+            u32.UnhookWinEvent(hook)
+        if sub:
+            wevt.EvtClose(sub)
+        k32.FindCloseChangeNotification(change)
+        k32.CloseHandle(signal)
+        if self.proc:
+            k32.CloseHandle(self.proc)
+        return 1 if self.errors else 0
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(Check(folder()).run())
