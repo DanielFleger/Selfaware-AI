@@ -1,0 +1,63 @@
+{
+ "out": "~/Documents/DD-Berichte/SAI/SAI_2026-12-20_taktiken-katalog.html",
+ "kennung": "SAI",
+ "bereich": "SamurAI Neuanfang",
+ "datum": "20.12.2026",
+ "titel": "Taktiken und Strategien für alle Bereiche, Ausquetschen nachgerechnet",
+ "aufgabe": "Daniel 20.12.2026 zum Probestück: alle Punkte „PASST VON MIR“, mit den Notizen „Ja wr kann das vorratslager versetzten das ist aber map abhängig und auch sicherheitsabhängig. Außerdem negativ angstfaktor kommt eben mit positivem und negativem das müsste abgewägt werden“ und „ausquetschen sieht gut aus vor allem im base game aber wie gesagt das solltest du nachrechnen nicht ich nur behaupten ich kann nur spuren legen. Auf neue kreative lösungen wäre es schön dass die ki dann selbst kommt bzw. du“.",
+ "speicher": "sai-taktiken-katalog-2026-12-20",
+ "ergebnis": "Die Form aus dem Probestück steht jetzt für alle Bereiche: 28 Taktiken und 7 Strategien in ai/catalog, auf GitHub main (45b4b1ae). Jede Taktik hat jetzt ein Feld zum Abwägen, und deine Sätze gelten als Spur („track“), nicht als Bestätigung. Das Ausquetschen ist nachgerechnet und lohnt sich deutlich. Neu für dich sind 10 Militär-, 4 Scaling- und 5 Zufalls-Taktiken, 4 Strategien und 3 eigene Ideen; ein Prüfer fand darin 4 Fehler, alle berichtigt.",
+ "projekt": "Selfaware-AI",
+ "sitzung": "SAI: main sichern, Taktiken für alle Bereiche",
+ "personen": "dfl",
+ "auftragsdatei": "Selfaware-AI main 45b4b1ae: ai/catalog/tactics.json, ai/catalog/strategies.json, ai/samurai/ai.json, ai/reckonings/squeeze_sim.py; vorher f49769b2 (Fähigkeiten, Fairness, Blätter, Lauf-Daten auf main)",
+ "schlagwort": "samurai",
+ "frage": {
+  "text": "Sind die neuen Militär- und Zufalls-Taktiken als Spuren für den Bau der KI so brauchbar?",
+  "rat": "Ja als Startbestand: Jede ist an eine Fähigkeit und eine Lexikon-Regel gebunden; was nur Idee ist, steht als Idee da und wird im Spiel gemessen, bevor die KI sich darauf verlässt."
+ },
+ "punkte": [
+  {
+   "titel": "Ausquetschen nachgerechnet",
+   "hint": "gerechnet, nicht im Spiel getestet",
+   "marke": "frage",
+   "rat": "Als Strategie behalten.",
+   "html": "<p>Gefecht, 100 Einwohner, Häuser voll, „Grausamste Steuern“ und keine Rationen: Die Beliebtheit fällt 8 je Woche (im Spiel −32 je Monat).</p><ul><li><b>Gold:</b> 200 je Monat statt 60 bei „Niedrige Steuern“, über 24 Wochen rund 1150–1200 statt 360. Dazu werden rund 16 Nahrung im Monat nicht gegessen.</li><li><b>Leute:</b> Der erste geht in Woche 13 (ab Beliebtheit 75 schon in Woche 10, mit +4 je Woche aus Bier und Glauben erst in Woche 22). Nach 24 Wochen sind 88–98 von 100 übrig.</li><li><b>Wer geht:</b> zuerst Bauern am Lagerfeuer, dann Arbeiter in fester Reihenfolge – Heiler, Priester, Wirt, Brauer, Gerber, Rüstungsmacher, Schmied …, Nahrungsarbeiter zuletzt. Der Bonus aus Bier und Glauben geht also zuerst.</li><li><b>Steuern</b> werden auch bei Beliebtheit 0 gezahlt.</li><li><b>Offen:</b> was die schrumpfende Arbeiterschaft an Ware kostet. Das ist nicht gerechnet.</li></ul><p>Meine eigene Idee „Häuser voll vor dem Ausquetschen“ bringt dabei fast nichts, nur rund 1 Einwohner und unter 10 Gold je 24 Wochen. Ich habe sie mit dieser Zahl stehen lassen.</p>"
+  },
+  {
+   "titel": "Militär: 10 Taktiken",
+   "hint": "neu für dich",
+   "marke": "frage",
+   "rat": "Gegen deine Erfahrung lesen.",
+   "html": "<ol><li><b>Kornspeicher anzünden</b> – <i>Spur von dir, 17.11.</i> Feuerpfeile zünden laut Code kein Gebäude an, nur Pechgräben. Anzünden geht mit Sklaven (jeder zweite Schlag) oder der Feuerballista (unter 50 Leben). Feuerwerfer-Feuer ist zu schwach, um auf den Lagerplatz zu springen. Ein brennender Kornspeicher verliert 1 Leben je 20 Takte (rund 6000 Takte bis zum Einsturz, gelesen in updateBuildings), und ein Feuerwächter löscht ihn sofort. In den Läufen 34 und 35b brannten Kornspeicher und Lagerfeuer gleichzeitig; wie sie entzündet wurden, ist nicht aufgeschrieben.</li><li><b>Breit raiden</b> – <i>Spur von dir, 18.11.</i> je Ziel die kleinste Gruppe, viele Ziele zugleich.</li><li><b>Computer-Gegner einfrieren</b> – <i>gerechnet, nur gegen die Computer-KI (F8)</i>. Ein Gebäude durch einen Schlag zerstören stoppt alle neuen Bauten für etwa 6–78 Tage.</li><li><b>Für den Nahkampf stapeln, gegen Feuer verteilen</b> – <i>Idee</i>. Ein Geschoss trifft nur eine Einheit, Stapeln hilft gegen Pfeile also weder noch. Feuer trifft alle auf dem Feld.</li><li><b>Meuchelmörder auf blinden Wegen</b> – <i>gerechnet</i>. Mehr als 20 Felder Abstand zu jedem feindlichen Soldaten halten; Bauern verraten nichts.</li><li><b>Nicht nach oben schießen</b> – <i>gerechnet</i>. Mehr als 30 Höhe nach oben macht nur ein Drittel Schaden.</li><li><b>Gute Dinge vor der Schlacht</b> – <i>gerechnet</i>. Bei +5 macht der Kampf ×1,25. Wie viel Ware dabei verloren geht, ist nicht gemessen.</li><li><b>Der Burgherr zuerst</b> – <i>Spur von dir, 24.11.</i></li><li><b>Computer-Raid am Eingang abfangen</b> – <i>Idee, nur Computer-KI</i>. Ein Teil der KI-Trupps läuft zum Eingang eines zufällig gewählten Gebäudes; welches, lässt sich nicht vorhersagen.</li><li><b>Durchbruch mit Rammbock oder Tunnel</b> – <i>gerechnet</i>. Der Rammbock macht 50 je Schwung; Tunnel gehen nur unter Mauern und kleine Türme.</li></ol>"
+  },
+  {
+   "titel": "Militär-Scaling (4) und Zufall/Sonderbarkeiten (5)",
+   "hint": "neu für dich",
+   "marke": "frage",
+   "rat": "Gegen deine Erfahrung lesen.",
+   "html": "<ul><li><b>Scaling:</b> Umschalten am Kipppunkt (Spur von dir, 06.10.); viele Trupps zugleich (dein „Dreh- und Angelpunkt“); Wachturm per Befehl überfüllen – nur der Wachturm (F4), andere Türme erst nach deiner Antwort je Fall (F11); nächste Computer-Welle vorbereiten (Idee, nur Computer-KI).</li><li><b>Zufall/Sonderbarkeiten:</b> Schüsse als Streubereich planen, mit F10 auch vorhersagen (Idee); volle Lager meiden – im Lexikon steht nur der Fall, dass der Müller sein Mehl verliert (Idee); Wege offen halten, sonst verschwinden Arbeiter (gerechnet); <i>eigene Idee</i> „Weg abschneiden“: Gegen die Computer-KI entfernt das Spiel einmal je Woche jedes KI-Gebäude, dessen Eingang vom Lagerplatz unerreichbar ist (F8); Spieltempo: 501 bis 1000 laufen gleich schnell (1 ms je Takt laut Code), deine 825 ist hier nicht gemessen.</li></ul>"
+  },
+  {
+   "titel": "4 neue Strategien",
+   "hint": "neu für dich",
+   "marke": "frage",
+   "rat": "Gegen deine Erfahrung lesen.",
+   "html": "<ol><li><b>Raid-Rennen, dann der Burgherr</b> (Spur von dir, 16.–23.11.): breit raiden, Kornspeicher anzünden, Computer einfrieren; zurück zum Halten, sobald unser Burgherr bedroht ist; dann Meuchelmörder und Durchbruch.</li><li><b>Halten, wachsen, zuschlagen</b> (eigene Idee): gegen frühe Raids erst halten, dann „Wachstum zuerst“, dann mit guten Dingen und vielen Trupps belagern.</li><li><b>Rush</b> (deine Worte vom 23.11.: „manche schneller gerusht werden als andere“): nur, wenn der Gegner es zulässt; abbrechen, sobald die Kampfvorhersage sagt, dass der Burgherr nicht rechtzeitig fällt.</li><li><b>Die Regeln der Computer-KI nutzen</b> (Idee, nur F8): einfrieren, Raids abfangen, Wellen vorbereiten.</li></ol>"
+  },
+  {
+   "titel": "Was der Prüfer gefunden hat",
+   "hint": "4 Fehler, 11 kleinere Punkte",
+   "marke": "erledigt",
+   "rat": "Behoben.",
+   "html": "<ul><li>Der Kornspeicher lässt sich nicht mit Feuerpfeilen anzünden; die Taktik nennt jetzt Sklaven und Feuerballista.</li><li>„Häuser voll“ bringt beim Ausquetschen nur das 1,4-Fache, nicht das Doppelte.</li><li>Den Rush-Satz hatte ich aus meinen Notizen statt aus deinem Wortlaut; jetzt steht dein Satz da.</li><li>Ich hatte Einträge als „von dir bestätigt“ geführt, die du nie gesehen hast. Jetzt steht „Spur von dir“ (track), und nur die 8+3 Einträge des Probestücks tragen „von dir gesehen“.</li><li>Dazu: Feuer-Ausnahmen, Raid-Regel der KI, Platzierungsgrenzen, Turmgrenze nur Wachturm, Zitate im Wortlaut, Spieltempo.</li></ul>"
+  },
+  {
+   "titel": "Noch offen",
+   "hint": "ohne Frage an dich",
+   "marke": "offen",
+   "rat": "Nächster Schritt.",
+   "html": "<ul><li><b>Lexikon:</b> Die Korrektur „Sturmfrei“-Modus ist lokal berichtigt, aber noch nicht hochgeladen; dafür brauche ich dein Ja.</li><li><b>Messen statt glauben:</b> Die Taktiken mit Stand „Idee“ sollten im Spiel gemessen werden, bevor die KI sich darauf verlässt, zuerst Kornspeicher anzünden und Ausquetschen.</li><li><b>Fehlende Zahlen:</b> Marktpreise und die Wege-Rechnung für „Kurze Wege“.</li></ul>"
+  }
+ ]
+}
