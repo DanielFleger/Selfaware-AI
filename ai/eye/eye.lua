@@ -22,6 +22,7 @@ local BUILDING_COUNT = 0x00F98528  -- # source: logik.lua gebaeudeAnzahl reads G
 local TICK        = 0x0117CADC  -- # source: logik.lua TICKZAEHLER
 local EVERY       = 50          -- # time: one game day is 50 ticks (popularity_rules.json calendar day_ticks)
 local OUT         = "ucp/villagestudio/eye.json"
+local MAP_NAME    = 0x01A22F9C  -- # source: symbols.json DAT_MapName (GameSynchronyState.mapName, char[1000]); read "The Valley" 21.12.2026
 
 -- PlayerData offsets in bytes (types.json PlayerData, Ghidra export)
 local P = {
@@ -85,7 +86,13 @@ local function snapshot(tick)
       buildings[key] = (buildings[key] or 0) + 1
     end
   end
-  return { tick = tick, players = players, units = units, buildings = buildings, max_units = maxUnits, building_slots = nb }
+  local chars = {}
+  for i = 0, 63 do
+    local c = core.readByte(MAP_NAME + i) or 0
+    if c == 0 then break end
+    chars[#chars + 1] = string.char(c)
+  end
+  return { tick = tick, map = table.concat(chars), players = players, units = units, buildings = buildings, max_units = maxUnits, building_slots = nb }
 end
 
 function M.tick()
