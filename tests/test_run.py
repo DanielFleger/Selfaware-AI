@@ -5,6 +5,7 @@ one. Several cases come from the checker's findings of 23.12.2026."""
 
 import importlib.util
 import re
+import sys
 from pathlib import Path
 
 import pytest
@@ -404,6 +405,7 @@ def test_a_given_place_is_played_without_taking_over():
     assert [b["mapper"] for b in bridge.builds()] == [51]
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="the lock is a named mutex of Windows")
 def test_a_second_samurai_for_the_same_game_gets_no_lock():
     name = "SamurAI-test-%d" % id(run)
     first = run.only_one(name)
