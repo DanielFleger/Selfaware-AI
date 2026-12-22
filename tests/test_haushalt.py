@@ -34,6 +34,37 @@ def test_forecast_adds_tax_ration_variety_and_the_measured_rest():
     )  # -25 tax, +250 double rations, +25 two kinds, -40 rest
 
 
+def test_every_tax_level_moves_popularity_by_its_league_value():
+    budget = Haushalt()
+    st = state(5000, apfel=10)  # one kind of food, normal rations: only the tax counts
+    steps = [budget.vorhersage(st, level, 2) - 5000 for level in range(12)]
+    assert steps == [225, 125, 25, -25, -75, -125, -200, -275, -375, -500, -750, -1000]
+
+
+def test_every_ration_and_every_number_of_food_kinds_counts_with_its_league_value():
+    budget = Haushalt()
+    one_kind = state(5000, apfel=10)
+    assert [budget.vorhersage(one_kind, 2, ration) - 5025 for ration in range(5)] == [
+        -250,
+        -125,
+        0,
+        125,
+        250,
+    ]
+    foods = (
+        {"apfel": 1},
+        {"apfel": 1, "brot": 1},
+        {"apfel": 1, "brot": 1, "kaese": 1},
+        {"apfel": 1, "brot": 1, "kaese": 1, "fleisch": 1},
+    )
+    assert [budget.vorhersage(state(5000, **food), 2, 2) - 5025 for food in foods] == [
+        0,
+        25,
+        75,
+        125,
+    ]
+
+
 def test_without_food_the_ration_setting_does_not_count():
     budget = Haushalt()
     assert budget.vorhersage(state(5000), 2, 4) == 4775
@@ -129,6 +160,33 @@ def test_the_week_is_reckoned_with_the_food_of_the_round_before():
     assert budget.rest == 0  # +25 tax level 2 and +25 for two kinds explain the +50
 
 
+def test_a_week_with_double_rations_is_reckoned_with_double_rations():
+    budget = Haushalt()
+    budget.stufe, budget.ration = 2, 4
+    budget.beobachte(state(6000, t=100, apfel=10))
+    budget.beobachte(state(6275, t=300, apfel=10))  # +25 tax level 2, +250 double rations
+    assert budget.rest == 0
+    assert budget.schritte[-1][5] == 4
+
+
+def test_a_week_before_any_ration_was_set_is_reckoned_with_normal_rations():
+    budget = Haushalt()
+    budget.stufe = 3
+    budget.beobachte(state(6000, t=100, apfel=10))
+    budget.beobachte(state(5975, t=300, apfel=10))  # -25 tax level 3, normal rations
+    assert budget.rest == 0
+    assert budget.schritte[-1][5] == 2
+
+
+def test_a_step_that_ends_just_above_the_bottom_is_still_measured():
+    budget = Haushalt()
+    budget.stufe, budget.ration = 2, 2
+    budget.beobachte(state(30, t=100, apfel=10))
+    budget.beobachte(state(1, t=300, apfel=10))  # the table says +25, the step was -29
+    assert budget.rest_gemessen == 1
+    assert budget.rest == -54
+
+
 def test_a_week_without_food_is_reckoned_with_no_rations():
     budget = Haushalt()
     budget.stufe, budget.ration = 2, 4
@@ -162,6 +220,17 @@ def test_no_step_without_a_change_and_the_lowest_popularity_is_kept():
     assert "55.00" in budget.bericht()
 
 
+def test_report_counts_only_steps_whose_rest_was_measured():
+    budget = Haushalt()
+    assert "0 Wochenschritte" in budget.bericht()
+    assert "0.00" in budget.bericht()
+    budget.stufe, budget.ration = 2, 2
+    budget.beobachte(state(9900, t=100, apfel=10))
+    budget.beobachte(state(9925, t=300, apfel=10))  # a measured step
+    budget.beobachte(state(10000, t=500, apfel=10))  # a capped one
+    assert "2 Wochenschritte, 1 mit gemessenem Rest" in budget.bericht()
+
+
 def test_decides_at_the_start_after_a_step_and_once_a_week():
     budget = Haushalt()
     assert budget.jetzt_entscheiden(state(8000, t=1000, apfel=10), 5000) is True  # nothing set yet
@@ -174,6 +243,32 @@ def test_decides_at_the_start_after_a_step_and_once_a_week():
     assert (
         budget.jetzt_entscheiden(state(8000, t=1001, apfel=10), 5000) is True
     )  # right after the weekly step
+
+
+def test_a_fresh_household_decides_at_once_even_when_level_and_ration_are_set():
+    budget = Haushalt()
+    budget.stufe, budget.ration = 2, 2  # the time of the last decision is untouched: long ago
+    assert budget.jetzt_entscheiden(state(8000, t=0, apfel=10), 5000) is True
+
+
+def test_decides_when_only_one_of_level_and_ration_is_set():
+    budget = Haushalt()
+    budget.entschieden = 1000
+    budget.stufe = 2
+    assert budget.jetzt_entscheiden(state(8000, t=1001, apfel=10), 5000) is True
+    budget.stufe, budget.ration = None, 2
+    assert budget.jetzt_entscheiden(state(8000, t=1001, apfel=10), 5000) is True
+
+
+def test_a_state_without_time_and_popularity_counts_both_as_zero():
+    budget = Haushalt()
+    assert budget.vorhersage({"apfel": 1}, 2, 2) == 25
+    budget.beobachte({"apfel": 1})
+    assert budget.vor[:2] == (0, 0)
+    budget.stufe, budget.ration, budget.entschieden = 2, 2, -199
+    assert (
+        budget.jetzt_entscheiden({"apfel": 1, "beliebt": 9000}, 5000) is False
+    )  # no time given: time zero, 199 since
 
 
 def test_decides_out_of_turn_only_when_the_running_setting_would_break_the_rule():
