@@ -29,9 +29,8 @@ the active task; register that task before changing focus.
 ## Tests
 
 One file:  `py -3.11 -m pytest -q -p no:cacheprovider tests/test_<name>.py`
-What a change can hit (two calls, both every time; read both results - the return code is only the second call's):
-  `py -3.11 -m pytest -q --testmon ; py -3.11 -m pytest -q tests/test_no_fixed_waits.py tests/test_time_values_only_sink.py`
-Whole suite:  `py -3.11 -m pytest -q -p no:cacheprovider` - once before a commit, not after every change.
+What a change can hit:  `py -3.11 -m pytest -q --testmon`
+Whole suite:  `DD_ALLE_TESTS="vor dem Sichern" py -3.11 -m pytest -q -p no:cacheprovider` - once before a commit, not after every change.
   The selection sees only Python code that the test process itself runs. It misses code that runs in a helper process
   (the launcher tests in `tests/test_organization.py`), source files a test reads as text (for example
   `tests/test_architecture.py`, `tests/test_joch.py`) and data, docs or settings a test reads. After such a change: the whole suite.
