@@ -30,19 +30,23 @@ from ctypes import wintypes
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 INSTANCES = os.path.join(os.path.dirname(REPO), "VillageStudio", "lib", "instanzen.json")
 EXE = "Stronghold Crusader.exe"
-GAME_TITLES = ("", "Stronghold Crusader", "Crusader")  # the game's own windows (main window, hidden helpers)
+# the game's own windows (main window, hidden helpers)
+GAME_TITLES = ("", "Stronghold Crusader", "Crusader")
 LOGS = ("ucp3-error-log.log", "ucp3.log")
 
 INFINITE = 0xFFFFFFFF  # source: WinBase.h INFINITE - sleep until the next event, without a clock
 QS_ALLINPUT = 0x04FF  # source: WinUser.h QS_ALLINPUT
 EVENT_OBJECT_SHOW = 0x8002  # source: WinUser.h EVENT_OBJECT_SHOW
 WINEVENT_OUTOFCONTEXT = 0  # source: WinUser.h WINEVENT_OUTOFCONTEXT
-FILE_NOTIFY = 0x01 | 0x08 | 0x10  # source: WinNT.h FILE_NOTIFY_CHANGE_FILE_NAME | _SIZE | _LAST_WRITE
+FILE_NOTIFY = 0x01 | 0x08 | 0x10  # source: WinNT.h FILE_NOTIFY_CHANGE_FILE_NAME|SIZE|LAST_WRITE
 EVT_FUTURE = 1  # source: winevt.h EvtSubscribeToFutureEvents
 EVT_RENDER_XML = 1  # source: winevt.h EvtRenderEventXml
-SYNCHRONIZE_QUERY = 0x00100000 | 0x1000  # source: WinNT.h SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION
+SYNCHRONIZE = 0x00100000  # source: WinNT.h SYNCHRONIZE
+QUERY_LIMITED = 0x1000  # source: WinNT.h PROCESS_QUERY_LIMITED_INFORMATION
+SYNCHRONIZE_QUERY = SYNCHRONIZE | QUERY_LIMITED
 BAD_HANDLE = ctypes.c_void_p(-1).value  # source: WinBase.h INVALID_HANDLE_VALUE
-DATA = re.compile(r"<Data(?: Name='([^']*)')?>([^<]*)</Data>")  # event XML: <Data Name='AppName'>Stronghold Crusader.exe</Data>
+# event XML: <Data Name='AppName'>Stronghold Crusader.exe</Data>
+DATA = re.compile(r"<Data(?: Name='([^']*)')?>([^<]*)</Data>")
 
 k32 = ctypes.WinDLL("kernel32", use_last_error=True)
 u32 = ctypes.WinDLL("user32", use_last_error=True)
@@ -57,38 +61,101 @@ k32.CreateEventW.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.BOOL, wint
 k32.OpenProcess.restype = H
 k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
 k32.GetExitCodeProcess.argtypes = [H, ctypes.POINTER(wintypes.DWORD)]
-k32.QueryFullProcessImageNameW.argtypes = [H, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)]
+k32.QueryFullProcessImageNameW.argtypes = [
+    H,
+    wintypes.DWORD,
+    wintypes.LPWSTR,
+    ctypes.POINTER(wintypes.DWORD),
+]
 k32.CreateToolhelp32Snapshot.restype = H
 k32.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
 k32.CloseHandle.argtypes = [H]
-u32.MsgWaitForMultipleObjects.argtypes = [wintypes.DWORD, ctypes.POINTER(H), wintypes.BOOL, wintypes.DWORD, wintypes.DWORD]
+u32.MsgWaitForMultipleObjects.argtypes = [
+    wintypes.DWORD,
+    ctypes.POINTER(H),
+    wintypes.BOOL,
+    wintypes.DWORD,
+    wintypes.DWORD,
+]
 u32.MsgWaitForMultipleObjects.restype = wintypes.DWORD
 u32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
 u32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
 u32.GetAncestor.argtypes = [wintypes.HWND, wintypes.UINT]
 u32.GetAncestor.restype = wintypes.HWND
-u32.PeekMessageW.argtypes = [ctypes.POINTER(wintypes.MSG), wintypes.HWND, wintypes.UINT, wintypes.UINT, wintypes.UINT]
+u32.PeekMessageW.argtypes = [
+    ctypes.POINTER(wintypes.MSG),
+    wintypes.HWND,
+    wintypes.UINT,
+    wintypes.UINT,
+    wintypes.UINT,
+]
 u32.TranslateMessage.argtypes = [ctypes.POINTER(wintypes.MSG)]
 u32.DispatchMessageW.argtypes = [ctypes.POINTER(wintypes.MSG)]
-WINEVENTPROC = ctypes.WINFUNCTYPE(None, H, wintypes.DWORD, wintypes.HWND, wintypes.LONG, wintypes.LONG, wintypes.DWORD,
-                                  wintypes.DWORD)
-u32.SetWinEventHook.argtypes = [wintypes.DWORD, wintypes.DWORD, wintypes.HMODULE, WINEVENTPROC, wintypes.DWORD,
-                                wintypes.DWORD, wintypes.DWORD]
+WINEVENTPROC = ctypes.WINFUNCTYPE(
+    None,
+    H,
+    wintypes.DWORD,
+    wintypes.HWND,
+    wintypes.LONG,
+    wintypes.LONG,
+    wintypes.DWORD,
+    wintypes.DWORD,
+)
+u32.SetWinEventHook.argtypes = [
+    wintypes.DWORD,
+    wintypes.DWORD,
+    wintypes.HMODULE,
+    WINEVENTPROC,
+    wintypes.DWORD,
+    wintypes.DWORD,
+    wintypes.DWORD,
+]
 u32.SetWinEventHook.restype = H
 u32.UnhookWinEvent.argtypes = [H]
 wevt.EvtSubscribe.restype = H
-wevt.EvtSubscribe.argtypes = [H, H, wintypes.LPCWSTR, wintypes.LPCWSTR, H, ctypes.c_void_p, ctypes.c_void_p, wintypes.DWORD]
-wevt.EvtNext.argtypes = [H, wintypes.DWORD, ctypes.POINTER(H), wintypes.DWORD, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD)]
-wevt.EvtRender.argtypes = [H, H, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p, ctypes.POINTER(wintypes.DWORD),
-                           ctypes.POINTER(wintypes.DWORD)]
+wevt.EvtSubscribe.argtypes = [
+    H,
+    H,
+    wintypes.LPCWSTR,
+    wintypes.LPCWSTR,
+    H,
+    ctypes.c_void_p,
+    ctypes.c_void_p,
+    wintypes.DWORD,
+]
+wevt.EvtNext.argtypes = [
+    H,
+    wintypes.DWORD,
+    ctypes.POINTER(H),
+    wintypes.DWORD,
+    wintypes.DWORD,
+    ctypes.POINTER(wintypes.DWORD),
+]
+wevt.EvtRender.argtypes = [
+    H,
+    H,
+    wintypes.DWORD,
+    wintypes.DWORD,
+    ctypes.c_void_p,
+    ctypes.POINTER(wintypes.DWORD),
+    ctypes.POINTER(wintypes.DWORD),
+]
 wevt.EvtClose.argtypes = [H]
 
 
 class PROCESSENTRY32W(ctypes.Structure):
-    _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("th32ProcessID", wintypes.DWORD),
-                ("th32DefaultHeapID", ctypes.c_size_t), ("th32ModuleID", wintypes.DWORD), ("cntThreads", wintypes.DWORD),
-                ("th32ParentProcessID", wintypes.DWORD), ("pcPriClassBase", ctypes.c_long), ("dwFlags", wintypes.DWORD),
-                ("szExeFile", ctypes.c_wchar * 260)]
+    _fields_ = [
+        ("dwSize", wintypes.DWORD),
+        ("cntUsage", wintypes.DWORD),
+        ("th32ProcessID", wintypes.DWORD),
+        ("th32DefaultHeapID", ctypes.c_size_t),
+        ("th32ModuleID", wintypes.DWORD),
+        ("cntThreads", wintypes.DWORD),
+        ("th32ParentProcessID", wintypes.DWORD),
+        ("pcPriClassBase", ctypes.c_long),
+        ("dwFlags", wintypes.DWORD),
+        ("szExeFile", ctypes.c_wchar * 260),
+    ]
 
 
 k32.Process32FirstW.argtypes = [H, ctypes.POINTER(PROCESSENTRY32W)]
@@ -96,7 +163,9 @@ k32.Process32NextW.argtypes = [H, ctypes.POINTER(PROCESSENTRY32W)]
 
 
 def folder():
-    if os.environ.get("START_CHECK_FOLDER"):  # a stand-in game folder, for the checks of this script itself
+    if os.environ.get(
+        "START_CHECK_FOLDER"
+    ):  # a stand-in game folder, for the checks of this script itself
         return os.path.normcase(os.path.normpath(os.environ["START_CHECK_FOLDER"]))
     want = os.environ.get("SHC_INSTANZ", "vanilla")
     lst = json.load(io.open(INSTANCES, encoding="utf-8"))
@@ -119,8 +188,10 @@ def game_process(base):
             if h:
                 buf = ctypes.create_unicode_buffer(1024)
                 n = wintypes.DWORD(1024)
-                if k32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(n)) and \
-                        os.path.normcase(os.path.dirname(buf.value)) == base:
+                if (
+                    k32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(n))
+                    and os.path.normcase(os.path.dirname(buf.value)) == base
+                ):
                     found = (e.th32ProcessID, h)
                     break
                 k32.CloseHandle(h)
@@ -155,7 +226,9 @@ class Check:
             with io.open(p, "rb") as f:
                 f.seek(self.offset[name])
                 raw = f.read()
-            end = raw.rfind(b"\n") + 1  # only whole lines; a line still being written is read with the next change
+            end = (
+                raw.rfind(b"\n") + 1
+            )  # only whole lines; a line still being written is read with the next change
             self.offset[name] += end
             for line in raw[:end].decode("utf-8", "replace").splitlines():
                 if ("ERR|" in line or "FATAL" in line) and line not in self.seen:
@@ -191,16 +264,34 @@ class Check:
         # 0 = EvtNext returns at once when no event is left; it is no waiting time
         while wevt.EvtNext(sub, 1, arr, 0, 0, ctypes.byref(got)):
             need, props = wintypes.DWORD(), wintypes.DWORD()
-            wevt.EvtRender(None, arr[0], EVT_RENDER_XML, 0, None, ctypes.byref(need), ctypes.byref(props))
+            wevt.EvtRender(
+                None, arr[0], EVT_RENDER_XML, 0, None, ctypes.byref(need), ctypes.byref(props)
+            )
             buf = ctypes.create_unicode_buffer(need.value // 2 + 1)
-            wevt.EvtRender(None, arr[0], EVT_RENDER_XML, need.value, buf, ctypes.byref(need), ctypes.byref(props))
+            wevt.EvtRender(
+                None,
+                arr[0],
+                EVT_RENDER_XML,
+                need.value,
+                buf,
+                ctypes.byref(need),
+                ctypes.byref(props),
+            )
             wevt.EvtClose(arr[0])
-            data = {name or str(i): value for i, (name, value) in enumerate(DATA.findall(buf.value))}
+            data = {
+                name or str(i): value for i, (name, value) in enumerate(DATA.findall(buf.value))
+            }
             path = os.path.normcase(os.path.dirname(data.get("AppPath", "")))
             if data.get("AppName", "").lower() == EXE.lower() and path == self.base:
                 self.errors += 1
-                self.say("CRASH (Windows event 1000): exception %s at %s+%s" % (
-                    data.get("ExceptionCode", "?"), data.get("ModuleName", "?"), data.get("FaultingOffset", "?")))
+                self.say(
+                    "CRASH (Windows event 1000): exception %s at %s+%s"
+                    % (
+                        data.get("ExceptionCode", "?"),
+                        data.get("ModuleName", "?"),
+                        data.get("FaultingOffset", "?"),
+                    )
+                )
 
     def process_ended(self):
         code = wintypes.DWORD()
@@ -223,18 +314,28 @@ class Check:
             self.say("cannot watch %s (error %d)" % (self.base, ctypes.get_last_error()))
             return 1
         signal = k32.CreateEventW(None, False, False, None)
-        sub = wevt.EvtSubscribe(None, signal, "Application", "*[System[(EventID=1000)]]", None, None, None, EVT_FUTURE)
+        sub = wevt.EvtSubscribe(
+            None, signal, "Application", "*[System[(EventID=1000)]]", None, None, None, EVT_FUTURE
+        )
 
         def on_show(hook, ev, hwnd, obj, child, thread, stamp):
             if obj == 0 and child == 0 and hwnd:  # OBJID_WINDOW, the window itself
                 self.window_shown(hwnd)
 
         callback = WINEVENTPROC(on_show)
-        hook = u32.SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, None, callback, 0, 0, WINEVENT_OUTOFCONTEXT)
+        hook = u32.SetWinEventHook(
+            EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, None, callback, 0, 0, WINEVENT_OUTOFCONTEXT
+        )
         if not hook or not sub:
-            self.say("cannot watch windows or crash reports (hook %s, subscription %s)" % (bool(hook), bool(sub)))
+            self.say(
+                "cannot watch windows or crash reports (hook %s, subscription %s)"
+                % (bool(hook), bool(sub))
+            )
             self.errors += 1
-        self.say("watching %s (game %s)" % (self.base, "running, pid %d" % self.pid if self.pid else "not running yet"))
+        self.say(
+            "watching %s (game %s)"
+            % (self.base, "running, pid %d" % self.pid if self.pid else "not running yet")
+        )
         self.read_logs()
         msg = wintypes.MSG()
         while not self.done and not self.errors:
@@ -243,7 +344,10 @@ class Check:
             r = u32.MsgWaitForMultipleObjects(len(handles), arr, False, INFINITE, QS_ALLINPUT)
             if r == 0:
                 if not k32.FindNextChangeNotification(change):
-                    self.say("the game folder can no longer be watched (error %d)" % ctypes.get_last_error())
+                    self.say(
+                        "the game folder can no longer be watched (error %d)"
+                        % ctypes.get_last_error()
+                    )
                     self.errors += 1
                 if self.proc is None and self.code is None:
                     self.pid, self.proc = game_process(self.base)
@@ -257,7 +361,9 @@ class Check:
                 self.process_ended()
                 self.crash_events(sub)  # a crash report that has already arrived
             elif r == len(handles):
-                while u32.PeekMessageW(ctypes.byref(msg), None, 0, 0, 1):  # PM_REMOVE; delivers the window events
+                while u32.PeekMessageW(
+                    ctypes.byref(msg), None, 0, 0, 1
+                ):  # PM_REMOVE; delivers the window events
                     u32.TranslateMessage(ctypes.byref(msg))
                     u32.DispatchMessageW(ctypes.byref(msg))
             else:
