@@ -11,9 +11,10 @@ The order, each step only if the wood is there:
   4. nobody is free, houses are full -> a hovel (more people can come)
   5. otherwise                       -> nothing
 
-"Free" is a peasant at the fire for whom no workplace is open. A new workplace does not get its worker at once (measured
-22.12.2026, probe 1: the hut stood, a game day later all peasants still sat at the fire), so a workplace without its
-worker counts as an open job and takes one peasant off the free ones - otherwise she would build one workplace per view.
+"Free" is a peasant at the fire for whom no workplace is open. A new workplace does not get its worker at once (read from
+the eye on 23.12.2026 at tick 201 of the first probe match: her hut stood, four peasants sat at the fire, no woodcutter
+yet; the reading is not kept in an evidence file). So a workplace without its worker counts as an open job and takes one
+peasant off the free ones - otherwise she would build one workplace per view. Other free peasants still get workplaces.
 
 Costs come from the game (ai/hands asks its cost table), never from this file.
 """

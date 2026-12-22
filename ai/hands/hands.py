@@ -5,6 +5,11 @@ Befehl", 19.10.2026). A queued command is not an effect: on 22.12.2026 a build o
 "abgesetzt=true" and built nothing. So every build is confirmed at the eye - the count of that building for her place has
 to rise (see confirmed()).
 
+Two things the bridge can do wrong are told apart from an empty answer, because acting on them would be a mistake:
+- no answer at all (the channel gives up after its own cap): NoAnswer. Nothing is concluded from it.
+- a build that went into the queue without her place as its sender: NotStamped. It may act for the human, so the caller
+  has to stop.
+
 The functions that read the bridge's lines are plain text work and are tested without the game (tests/test_hands.py).
 """
 
@@ -28,8 +33,17 @@ WIDEN = 2  # source: own choice SAI 23.12.2026, not measured - each wider place 
 
 PAIR = re.compile(r"\((\d+),(\d+)\)")
 BUILDING = re.compile(r"GEBAEUDE (\d+): Typ (\d+), Spieler (\d+), Ort \((-?\d+),(-?\d+)\)")
-LORD = re.compile(r"LORD \d+: Spieler (\d+) bei \((\d+),(\d+)\)")
 COST = re.compile(r"KOSTEN Typ (\d+): Holz (\d+)->(\d+)")
+
+
+class NoAnswer(Exception):
+    """The bridge did not answer a command. `wide` is True for a place search beyond the bridge's own radius."""
+
+    wide = False
+
+
+class NotStamped(Exception):
+    """A build went into the game's queue without her place as its sender."""
 
 
 def take_over_commands(slot):
@@ -51,17 +65,12 @@ def free_places(lines):
     return places
 
 
-def lords(lines):
-    """{place: (x, y)} of every lord the bridge lists."""
-    return {
-        int(m.group(1)): (int(m.group(2)), int(m.group(3))) for m in map(LORD.search, lines) if m
-    }
-
-
 def buildings(lines):
-    """[(number, x, y)] of every building the bridge lists (answer to "gebaeude")."""
+    """[(number, owner, x, y)] of every building the bridge lists (answer to "gebaeude")."""
     found = [BUILDING.search(line) for line in lines]
-    return [(int(m.group(1)), int(m.group(4)), int(m.group(5))) for m in found if m]
+    return [
+        (int(m.group(1)), int(m.group(3)), int(m.group(4)), int(m.group(5))) for m in found if m
+    ]
 
 
 def wood_cost(lines):
@@ -83,11 +92,16 @@ def trees(text):
     return found
 
 
+def distance(a, b):
+    """Chessboard distance, as the game's place search counts its rings."""
+    return max(abs(a[0] - b[0]), abs(a[1] - b[1]))
+
+
 def nearest(points, origin):
-    """The point nearest to origin (chessboard distance, as the game's place search counts), or None."""
+    """The point nearest to origin, or None."""
     if not points:
         return None
-    return min(points, key=lambda p: max(abs(p[0] - origin[0]), abs(p[1] - origin[1])))
+    return min(points, key=lambda p: distance(p, origin))
 
 
 def count(view, slot, building_type):
@@ -107,39 +121,54 @@ class Hands:
         self.send = send
         self.slot = slot
 
-    def take_over(self):
-        return [line for command in take_over_commands(self.slot) for line in self.send([command])]
+    def ask(self, command, word):
+        """Send one command and return the answer; NoAnswer when no line of the answer holds `word`."""
+        lines = self.send([command])
+        if not any(word in line for line in lines):
+            raise NoAnswer(word)
+        return lines
 
-    def lord(self):
-        return lords(self.send([{"lords": True}])).get(self.slot)
+    def take_over(self):
+        """The three writes, each one answered by the bridge, or NoAnswer."""
+        for command in take_over_commands(self.slot):
+            self.ask(command, "POKE 0x%08X" % command["poke"])
 
     def cost(self, building_type):
-        return wood_cost(self.send([{"kosten": {"typ": building_type}}]))
+        return wood_cost(self.ask({"kosten": {"typ": building_type}}, "KOSTEN"))
 
-    def where(self, building_type):
-        """[(number, x, y)] of her buildings of this type, from the game's building list."""
-        return buildings(self.send([{"gebaeude": {"spieler": self.slot, "typ": building_type}}]))
+    def where(self, building_type, everyone=False):
+        """[(number, owner, x, y)] of the buildings of this type: hers, or everyone's."""
+        query = {"typ": building_type}
+        if not everyone:
+            query["spieler"] = self.slot
+        return buildings(self.ask({"gebaeude": query}, "GEBAEUDE:"))
 
-    def places(self, building, around, radius=None):
+    def places(self, building, around, radius, most):
+        """Up to `most` free places around a point, nearest first."""
         search = {"spieler": self.slot, "mapper": building["mapper"], "groesse": building["b"]}
-        search.update({"x": around[0], "y": around[1]})
-        if radius is not None:
-            search["r"] = radius
-        return free_places(self.send([{"platzsuche": search}]))
+        search.update({"x": around[0], "y": around[1], "r": radius, "max": most})
+        return free_places(self.ask({"platzsuche": search}, "PLATZSUCHE"))
 
-    def place(self, building, around, skip=()):
-        """The nearest place the game calls free and that is not in skip, or None. Looks in the bridge's own radius first
-        and widens the search until it covers the whole map."""
-        radius = BRIDGE_RADIUS
+    def place(self, building, around, skip=(), reach=MAP_TILES):
+        """The nearest place the game calls free and that is not in skip, or None when there is none within `reach`.
+        Looks in the bridge's own radius first and widens the search step by step. The bridge stops at the number of
+        places asked for, so one more than the skipped ones is asked for - else the same nearest ones come back."""
+        radius = min(BRIDGE_RADIUS, reach)
         while True:
-            free = [p for p in self.places(building, around, radius) if p not in skip]
+            try:
+                free = self.places(building, around, radius, len(skip) + 1)
+            except NoAnswer as error:
+                error.wide = radius > BRIDGE_RADIUS
+                raise
+            free = [p for p in free if p not in skip]
             if free:
                 return free[0]
-            if radius >= MAP_TILES:
+            if radius >= reach:
                 return None
-            radius *= WIDEN
+            radius = min(radius * WIDEN, reach)
 
     def build(self, building, place):
+        """Queue the build. True when the game took it; NotStamped when it went in without her place as the sender."""
         order = {
             "mapper": building["mapper"],
             "x": place[0],
@@ -147,9 +176,12 @@ class Hands:
             "groesse": building["b"],
         }
         order["richtung"] = 0
-        return self.send([{"player": self.slot, "baue": order}])
+        text = " ".join(self.ask({"player": self.slot, "baue": order}, "BAUE"))
+        if "nicht gestempelt" in text:
+            raise NotStamped(text)
+        return "abgesetzt=true" in text
 
     def tree_list(self, read_file):
         """All trees of the map. The bridge writes them into its folder abzug; read_file returns that file's text."""
-        self.send([{"rohstoffkarte": {"x0": 0, "y0": 0, "x1": 0, "y1": 0}}])
+        self.ask({"rohstoffkarte": {"x0": 0, "y0": 0, "x1": 0, "y1": 0}}, "ROHSTOFFKARTE")
         return trees(read_file("baeume.txt"))

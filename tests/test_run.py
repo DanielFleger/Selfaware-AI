@@ -1,22 +1,25 @@
 """SamurAI's player (ai/run.py, class Player): what she sends for a row of views, with a stand-in for the bridge.
 
-The stand-in answers with the bridge's own line formats (probe match of 22.12.2026). No game, no clock: every test hands
-her views one by one."""
+The stand-in answers in the bridge's own line formats (logik.lua). No game, no clock: every test hands her views one by
+one. Several cases come from the checker's findings of 23.12.2026."""
 
 import importlib.util
+import re
 from pathlib import Path
+
+import pytest
 
 PATH = Path(__file__).resolve().parent.parent / "ai" / "run.py"
 spec = importlib.util.spec_from_file_location("samurai_run", PATH)
 run = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(run)
+hands = run.hands
 
 TABLE = {
-    "BT_STONEKEEP": {"mapper": 1, "b": 7, "laufzeit": 41},
-    "BT_WOODCUTTERSHUT": {"mapper": 51, "b": 3, "laufzeit": 3},
-    "BT_GRANARY": {"mapper": 80, "b": 4, "laufzeit": 19},
-    "BT_APPLEFARM": {"mapper": 72, "b": 10, "laufzeit": 32},
-    "BT_HOVEL": {"mapper": 54, "b": 4, "laufzeit": 1},
+    "BT_WOODCUTTERSHUT": {"mapper": 51, "b": 3, "laufzeit": 3, "name": "Holzfaellerhuette"},
+    "BT_GRANARY": {"mapper": 80, "b": 4, "laufzeit": 19, "name": "Kornspeicher"},
+    "BT_APPLEFARM": {"mapper": 72, "b": 10, "laufzeit": 32, "name": "Apfelplantage"},
+    "BT_HOVEL": {"mapper": 54, "b": 4, "laufzeit": 1, "name": "Huette"},
 }
 COSTS = {
     3: 3,
@@ -27,51 +30,100 @@ COSTS = {
 TREES = (
     "nr art zustand x y stufe rest voll groesse\n1 10 2 300 200 4 0 0 0\n2 10 2 100 100 4 0 0 0\n"
 )
+HOME = (
+    134,
+    135,
+)  # source: her keep in probe 2 of 23.12.2026 (probe2_samurai_lauf.txt, "Ihr Bergfried steht bei")
+OTHER = (
+    344,
+    195,
+)  # source: where the other castle's lord stood in probe 1 of 22.12.2026 (probe1_ergebnis.txt)
 
 
 class Bridge:
-    """Stands in for the bridge: remembers every command and answers in the bridge's line formats."""
+    """Stands in for the bridge: remembers every command and answers in the bridge's line formats.
 
-    def __init__(self, free=True, keep=True):
+    free: how many free places lie in a row east of a search's centre. silent: {command word: how many times it gets no
+    answer}. keep: the keep type both players have. refuse / unstamped: what happens to builds."""
+
+    def __init__(self, free=40, silent=None, keep=41, refuse=0, unstamped=False):
         self.sent, self.free, self.keep = [], free, keep
+        self.silent = dict(silent or {})
+        self.refuse, self.unstamped = refuse, unstamped
 
     def __call__(self, commands):
         self.sent += commands
         c = commands[0]
-        if "gebaeude" in c:
-            if not self.keep:
-                return ["[villagestudio]: GEBAEUDE: 0 gefunden."]
-            return [
-                "[villagestudio]: GEBAEUDE 7: Typ 41, Spieler 2, Ort (340,196), Eingang (343,199)"
+        word = [
+            w
+            for w in ("poke", "gebaeude", "kosten", "rohstoffkarte", "platzsuche", "baue")
+            if w in c
+        ][0]
+        if word == "platzsuche" and self.silent.get("wide") and c[word]["r"] > hands.BRIDGE_RADIUS:
+            return ["[villagestudio]: QUITTUNG 1"]
+        if self.silent.get(word, 0) > 0:
+            self.silent[word] -= 1
+            return ["[villagestudio]: QUITTUNG 1"]
+        if word == "poke":
+            return ["[villagestudio]: POKE 0x%08X: 17 -> %d" % (c["poke"], c["wert"])]
+        if word == "gebaeude":
+            keeps = {2: HOME, 1: OTHER} if c[word]["typ"] == self.keep else {}
+            keeps = {s: xy for s, xy in keeps.items() if c[word].get("spieler") in (None, s)}
+            lines = [
+                "[villagestudio]: GEBAEUDE %d: Typ %d, Spieler %d, Ort (%d,%d), Eingang (0,0)"
+                % ((s + 5, self.keep, s) + xy)
+                for s, xy in keeps.items()
             ]
-        if "kosten" in c:
-            typ = c["kosten"]["typ"]
+            return lines + ["[villagestudio]: GEBAEUDE: %d gefunden." % len(keeps)]
+        if word == "kosten":
+            typ = c[word]["typ"]
             return [
                 "[villagestudio]: KOSTEN Typ %d: Holz %d->%d, Stein 0->0"
                 % (typ, COSTS[typ], COSTS[typ])
             ]
-        if "platzsuche" in c:
-            p = c["platzsuche"]
+        if word == "rohstoffkarte":
+            return [
+                "[villagestudio]: ROHSTOFFKARTE (0,0)-(0,0): .=1; Baeume 2 von maxTreeCount 3 -> abzug/rohstoffe.txt, baeume.txt"
+            ]
+        if word == "platzsuche":
+            p = c[word]
+            free = [(p["x"] + i, p["y"]) for i in range(1, self.free + 1) if i <= p["r"]][
+                : p["max"]
+            ]
             head = "[villagestudio]: PLATZSUCHE Mapper %d Groesse %d um (%d,%d): " % (
                 p["mapper"],
                 p["groesse"],
                 p["x"],
                 p["y"],
             )
-            if not self.free:
-                return [head + "0 frei von 961 geprueft: "]
             return [
                 head
-                + "2 frei von 9 geprueft: (%d,%d) (%d,%d)"
-                % (p["x"] + 1, p["y"], p["x"] + 2, p["y"])
+                + "%d frei von 9 geprueft: " % len(free)
+                + " ".join("(%d,%d)" % f for f in free)
             ]
-        return ["[villagestudio]: QUITTUNG 1"]
+        lines = []
+        if self.unstamped:
+            lines.append(
+                "[villagestudio]: ABSENDER: Eintrag 5 passt nicht (Art 28, Zustand 0) - Befehl 28 nicht gestempelt"
+            )
+        taken = "true"
+        if self.refuse > 0:
+            self.refuse -= 1
+            taken = "false"
+        b = c[word]
+        return lines + [
+            "[villagestudio]: BAUE Tick 9: Mapper %d bei (%d,%d), Groesse %d, Drehung 0 - abgesetzt=%s"
+            % (b["mapper"], b["x"], b["y"], b["groesse"], taken)
+        ]
 
     def builds(self):
         return [c["baue"] for c in self.sent if "baue" in c]
 
     def searches(self):
         return [c["platzsuche"] for c in self.sent if "platzsuche" in c]
+
+    def pokes(self):
+        return [c["poke"] for c in self.sent if "poke" in c]
 
 
 def view(
@@ -84,10 +136,12 @@ def view(
     population=4,
     housing=10,
     map_name="A",
+    keep=41,
+    her_keeps=1,
 ):
     units = {"2:1": peasants, "1:1": 4}
     units.update(workers or {})
-    built = {"2:41": 1, "1:41": 1}
+    built = {"2:%d" % keep: her_keeps, "1:%d" % keep: 1}
     built.update(buildings or {})
     you = {"slot": 1, "ai_type": 0, "goods": [0, 50] + [0] * 22, "population": 4, "housing": 10}
     her = {
@@ -119,14 +173,28 @@ def taken_over(bridge, **more):
     return p, said
 
 
-def test_she_takes_only_the_place_that_shows_samurai_and_confirms_it_in_the_next_view():
+def test_she_takes_only_the_place_that_shows_samurai_and_repeats_until_the_eye_confirms_it():
     bridge = Bridge()
     p, said = player(bridge)
     p.step(view(1, ai_type=run.SAMURAI))
-    assert [c["poke"] for c in bridge.sent] == [0x0191DE18, 0x011654E0, 0x0191DE84]
+    assert bridge.pokes() == [0x0191DE18, 0x011654E0, 0x0191DE84]
     assert p.slot is None
     p.step(view(2, ai_type=run.SAMURAI))
+    assert bridge.pokes() == [0x0191DE18, 0x011654E0, 0x0191DE84] * 2
     assert p.slot is None and not bridge.builds()
+    p.step(view(3, ai_type=0))
+    assert p.slot == 2
+    assert len([line for line in said if "übernimmt" in line]) == 1
+
+
+def test_a_take_over_that_got_no_answer_is_tried_again_at_the_next_view():
+    bridge = Bridge(silent={"poke": 1})
+    p, said = player(bridge)
+    with pytest.raises(hands.NoAnswer):
+        p.step(view(1, ai_type=run.SAMURAI))
+    assert p.slot is None
+    p.step(view(2, ai_type=run.SAMURAI))
+    assert bridge.pokes()[-3:] == [0x0191DE18, 0x011654E0, 0x0191DE84]
     p.step(view(3, ai_type=0))
     assert p.slot == 2
 
@@ -140,20 +208,32 @@ def test_in_a_match_without_her_she_sends_nothing():
     assert len([line for line in said if "nicht als Gegner" in line]) == 1
 
 
+def test_with_two_samurais_she_plays_the_first_place_and_says_so_once():
+    bridge = Bridge()
+    p, said = player(bridge)
+    both = view(1, ai_type=run.SAMURAI)
+    both["players"][0]["ai_type"] = run.SAMURAI
+    p.step(both)
+    p.step(both)
+    assert set(bridge.pokes()) == {0x0191DE10 + 4, 0x0115BDF8 + 0x39F4 + 0x2300, 0x0191DE7C + 4}
+    assert len([line for line in said if "2 SamurAIs" in line]) == 1
+
+
 def test_the_first_hut_goes_next_to_the_nearest_tree_and_nothing_follows_until_the_eye_shows_it():
     bridge = Bridge()
     p, said = taken_over(bridge)
     p.step(view(3))
-    assert bridge.builds() == [{"mapper": 51, "x": 301, "y": 200, "groesse": 3, "richtung": 0}]
+    assert bridge.builds() == [{"mapper": 51, "x": 101, "y": 100, "groesse": 3, "richtung": 0}]
     p.step(view(4))
     p.step(view(5))
     assert len(bridge.builds()) == 1
     p.step(view(6, wood=47, buildings={"2:3": 1}))
     assert [b["mapper"] for b in bridge.builds()] == [51, 80]
-    assert bridge.builds()[1]["x"] == 341
+    assert (bridge.builds()[1]["x"], bridge.builds()[1]["y"]) == (HOME[0] + 1, HOME[1])
+    assert any("Kornspeicher" in line for line in said)
 
 
-def test_a_workplace_without_its_worker_holds_the_next_one_back():
+def test_a_workplace_without_its_worker_takes_one_free_peasant():
     bridge = Bridge()
     p, said = taken_over(bridge)
     both = {"2:3": 1, "2:19": 1}
@@ -175,23 +255,134 @@ def test_without_wood_she_builds_nothing_and_asks_the_game_for_no_place():
     assert bridge.builds() == [] and bridge.searches() == []
 
 
+def test_she_looks_no_farther_than_half_the_way_to_the_nearest_other_castle():
+    bridge = Bridge(free=0)
+    p, said = taken_over(bridge)
+    p.step(view(3))
+    half = hands.distance(HOME, OTHER) // 2
+    assert p.reach == half
+    radii = [s["r"] for s in bridge.searches()]
+    assert radii[0] == hands.BRIDGE_RADIUS and radii[-1] == half and max(radii) == half
+    assert bridge.builds() == []
+
+
 def test_no_free_place_is_said_once_and_not_searched_again_every_view():
-    bridge = Bridge(free=False)
+    bridge = Bridge(free=0)
     p, said = taken_over(bridge)
     p.step(view(3))
     searched = len(bridge.searches())
-    assert searched > 0 and bridge.builds() == []
     p.step(view(4))
     p.step(view(5))
     assert len(bridge.searches()) == searched
     assert len([line for line in said if "keinen freien Platz" in line]) == 1
 
 
-def test_without_a_keep_she_does_not_build():
-    bridge = Bridge(keep=False)
+def test_a_near_search_without_an_answer_is_asked_again_and_not_taken_as_no_place():
+    bridge = Bridge(silent={"platzsuche": 1})
+    p, said = taken_over(bridge)
+    with pytest.raises(hands.NoAnswer):
+        p.step(view(3))
+    assert p.no_place == set() and bridge.builds() == []
+    p.step(view(4))
+    assert [b["mapper"] for b in bridge.builds()] == [51]
+
+
+def test_a_wide_search_without_an_answer_leaves_that_building_out_and_is_not_repeated():
+    bridge = Bridge(free=0, silent={"wide": True})
     p, said = taken_over(bridge)
     p.step(view(3))
-    assert bridge.builds() == []
+    searched = len(bridge.searches())
+    assert searched == 2 and bridge.searches()[0]["r"] == hands.BRIDGE_RADIUS
+    p.step(view(4))
+    assert len(bridge.searches()) == searched
+    assert len([line for line in said if "ohne Antwort" in line]) == 1
+
+
+def test_without_a_keep_she_does_not_build_and_a_lost_keep_stops_her():
+    bridge = Bridge()
+    p, said = taken_over(bridge)
+    p.step(view(3, her_keeps=0))
+    assert bridge.builds() == [] and p.home is None
+
+    bridge = Bridge()
+    p, said = taken_over(bridge)
+    p.step(view(3))
+    p.step(view(4, wood=47, buildings={"2:3": 1}))
+    built = len(bridge.builds())
+    for tick in (5, 6, 7):
+        p.step(view(tick, wood=40, buildings={"2:3": 1, "2:19": 1}, her_keeps=0))
+    assert len(bridge.builds()) == built
+    assert len([line for line in said if "Bergfried steht nicht mehr" in line]) == 1
+
+
+def test_the_other_keep_types_are_found_too():
+    for keep in run.KEEPS:
+        bridge = Bridge(keep=keep)
+        p, said = player(bridge)
+        p.step(view(1, ai_type=run.SAMURAI, keep=keep))
+        p.step(view(2, keep=keep))
+        p.step(view(3, keep=keep))
+        assert p.home == HOME and len(bridge.builds()) == 1
+
+
+def test_a_build_without_her_stamp_stops_her_for_the_match():
+    bridge = Bridge(unstamped=True)
+    p, said = taken_over(bridge)
+    p.step(view(3))
+    assert p.stopped and len(bridge.builds()) == 1
+    sent = len(bridge.sent)
+    for tick in (4, 5, 60):
+        p.step(view(tick))
+    assert len(bridge.sent) == sent
+    assert len([line for line in said if "HALT" in line]) == 1
+    p.step(view(1, ai_type=run.SAMURAI))
+    assert not p.stopped
+
+
+def test_a_build_the_game_refuses_goes_to_the_next_place():
+    bridge = Bridge(refuse=1)
+    p, said = taken_over(bridge)
+    p.step(view(3))
+    assert p.order is None
+    p.step(view(4))
+    assert [(b["x"], b["y"]) for b in bridge.builds()] == [(101, 100), (102, 100)]
+
+
+def test_a_build_without_an_answer_stays_noted_so_that_no_second_order_goes_out():
+    limit = 5
+    bridge = Bridge(silent={"baue": 1})
+    p, said = taken_over(bridge, order_ticks=limit)
+    with pytest.raises(hands.NoAnswer):
+        p.step(view(3))
+    assert p.order is not None
+    p.step(view(4))
+    p.step(view(3 + limit))
+    assert len(bridge.builds()) == 1
+    p.step(view(4 + limit))
+    assert [(b["x"], b["y"]) for b in bridge.builds()] == [(101, 100), (102, 100)]
+
+
+def test_an_open_order_stays_open_without_a_limit():
+    bridge = Bridge()
+    p, said = taken_over(bridge)
+    p.step(view(3))
+    for tick in range(4, 300):
+        p.step(view(tick))
+    assert len(bridge.builds()) == 1
+
+
+def test_with_the_limit_many_failed_places_do_not_lock_the_building_out():
+    # checker, 23.12.2026: the bridge hands back only as many places as asked for; with the nearest ones failed she must
+    # still reach the ones behind them
+    limit = 2
+    bridge = Bridge()
+    p, said = taken_over(bridge, order_ticks=limit)
+    tick = 3
+    for _ in range(12):
+        p.step(view(tick))
+        tick += limit + 1
+    assert [b["x"] for b in bridge.builds()] == list(range(101, 113))
+    assert p.no_place == set()
 
 
 def test_a_new_match_starts_from_nothing():
@@ -205,29 +396,11 @@ def test_a_new_match_starts_from_nothing():
     assert len(bridge.builds()) == 1
 
 
-def test_an_open_order_stays_open_without_a_limit_and_moves_to_the_next_place_with_one():
-    bridge = Bridge()
-    p, said = taken_over(bridge)
-    p.step(view(3))
-    for tick in range(4, 300):
-        p.step(view(tick))
-    assert len(bridge.builds()) == 1
-
-    bridge = Bridge()
-    limit = 5
-    p, said = taken_over(bridge, order_ticks=limit)
-    p.step(view(3))
-    p.step(view(3 + limit))
-    assert len(bridge.builds()) == 1
-    p.step(view(4 + limit))
-    assert [(b["x"], b["y"]) for b in bridge.builds()] == [(301, 200), (302, 200)]
-
-
 def test_a_given_place_is_played_without_taking_over():
     bridge = Bridge()
     p, said = player(bridge, slot=2)
     p.step(view(200))
-    assert not [c for c in bridge.sent if "poke" in c]
+    assert not bridge.pokes()
     assert [b["mapper"] for b in bridge.builds()] == [51]
 
 
@@ -237,6 +410,17 @@ def test_a_second_samurai_for_the_same_game_gets_no_lock():
     assert first is not None
     assert run.only_one(name) is None
     assert run.only_one(name + "-other") is not None
+
+
+def test_the_command_file_is_emptied(tmp_path):
+    (tmp_path / "befehl.json").write_text(
+        '{"befehle": [{"beenden": true, "id": 1}], "id": 2}', encoding="ascii"
+    )
+    run.empty_commands(str(tmp_path))
+    assert (tmp_path / "befehl.json").read_text(encoding="ascii") == "{}"
+    text = PATH.read_text(encoding="utf-8")
+    # called twice: before she starts the game, and when the game has ended
+    assert len(re.findall(r"^ +empty_commands\(bridge\)$", text, re.M)) == 2
 
 
 def test_the_limit_for_an_open_order_comes_from_the_one_place_for_limits():

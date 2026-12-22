@@ -11,10 +11,16 @@ How she plays: the eye in the game (ai/eye) writes a view every game tick. For e
 names the next building or nothing, and the hands (ai/hands/hands.py) send the command through the bridge. A build counts
 only when the eye shows it; until then no second order goes out.
 
-She sleeps until Windows reports a change in the game's folder or the game ends. There is no clock in here.
+She sleeps until Windows reports a change in the game's folder or the game ends; this file sets no time of its own. Two
+times from elsewhere act on her:
+- the command channel (selfaware.game.ucp.shc, older code) gives up on an answer after its own cap. A command without an
+  answer is not taken as an empty answer: she asks again at the next view. Only a wide place search that stays without
+  an answer leaves that building out for the match, because asking again would run the same long search in the game.
+- an order the eye does not confirm in time counts as failed, and she takes the next place. That limit is Daniel's
+  decision: src/selfaware/limits.py, BUILD_ORDER_TICKS. Without that entry an order stays open.
 
-An order the eye does not confirm in time counts as failed, and she takes the next place. How long that is, is a time
-limit and so Daniel's decision: src/selfaware/limits.py, BUILD_ORDER_TICKS. Without that entry an order stays open.
+What she does not do yet: military, market, defence, learning. A starter that is started in the middle of a match she
+already took over only watches - the game no longer shows which place was hers.
 """
 
 import ctypes
@@ -43,7 +49,11 @@ hands = load("samurai_hands", "ai", "hands", "hands.py")
 growth = load("samurai_growth", "ai", "brain", "growth.py")
 
 SAMURAI = 17  # source: measured 22.12.2026, probe 1 - the eye shows aiType 17 on the abbot's place, which is SamurAI's
-KEEP = "BT_STONEKEEP"
+KEEPS = (
+    40,
+    41,
+    42,
+)  # source: shc-lexicon building_types.json, the types of M_MAPPER_KEEP1, KEEP2 and KEEP3
 PLAN = (growth.HUT, growth.GRANARY, growth.APPLE_FARM, growth.HOVEL)
 NO_MESSAGES = (
     0  # source: WinUser.h, wake mask 0 - only the handles end the sleep, no window message
@@ -75,6 +85,8 @@ class Player:
 
     def new_match(self):
         self.slot = self.taking = self.hands = self.home = self.trees = self.order = None
+        self.reach = hands.MAP_TILES
+        self.stopped = False
         self.cost, self.no_place, self.bad, self.told = {}, set(), set(), set()
 
     def name(self, code):
@@ -97,6 +109,8 @@ class Player:
                 self.hands = hands.Hands(self.send, self.slot)
                 self.say("SamurAI spielt Platz %d (vorgegeben, schon übernommen)." % self.slot)
         self.last = view
+        if self.stopped:
+            return None
         if self.slot is None:
             return self.find_place(view)
         if not self.ready(view):
@@ -104,31 +118,67 @@ class Player:
         return self.play(view)
 
     def find_place(self, view):
+        """Take over the place that shows SamurAI. The writes are repeated at every view until the eye shows the place
+        without a computer player; writing the same three values again changes nothing."""
         players = {p["slot"]: p for p in view["players"]}
-        if self.taking is not None:
-            if players[self.taking]["ai_type"] == 0:
-                self.slot = self.taking
-                self.say("Platz %d übernommen (im Spiel bestätigt)." % self.slot)
+        if self.taking is not None and players.get(self.taking, {}).get("ai_type") == 0:
+            self.slot = self.taking
+            self.say("Platz %d übernommen (im Spiel bestätigt)." % self.slot)
             return None
-        mine = [slot for slot, p in players.items() if p["ai_type"] == SAMURAI]
+        mine = sorted(slot for slot, p in players.items() if p["ai_type"] == SAMURAI)
         if not mine:
-            self.once("In diesem Gefecht ist SamurAI nicht als Gegner gewählt. Sie schaut nur zu.")
+            self.once(
+                "In diesem Gefecht ist SamurAI nicht als Gegner gewählt. Sie schaut nur zu. (Wurde dieses Fenster "
+                "mitten in einer Partie neu gestartet, spielt sie erst im nächsten Gefecht wieder.)"
+            )
             return None
+        if len(mine) > 1:
+            self.once(
+                "In diesem Gefecht sitzen %d SamurAIs. Sie spielt nur Platz %d."
+                % (len(mine), mine[0])
+            )
+        if self.taking is None:
+            self.say("SamurAI sitzt auf Platz %d und übernimmt ihn." % mine[0])
         self.taking = mine[0]
         self.hands = hands.Hands(self.send, self.taking)
-        self.say("SamurAI sitzt auf Platz %d und übernimmt ihn." % self.taking)
         self.hands.take_over()
         return "take over"
 
+    def keep_types(self, view, slot=None):
+        """The keep types the eye shows: for one place, or for anyone."""
+        owners = {}
+        for key, number in view["buildings"].items():
+            owner, kind = (int(part) for part in key.split(":"))
+            if kind in KEEPS and number > 0:
+                owners.setdefault(kind, set()).add(owner)
+        return sorted(kind for kind, who in owners.items() if slot is None or slot in who)
+
     def ready(self, view):
-        """Her keep, the trees and the building costs, asked once per match."""
+        """Her keep, how far she may look for a place, the trees and the building costs - asked once per match."""
         if self.home is None:
-            keeps = self.hands.where(self.table[KEEP]["laufzeit"])
-            if not keeps:
-                self.once("SamurAI hat noch keinen Bergfried und baut noch nicht.")
+            mine = self.keep_types(view, self.slot)
+            if not mine:
+                self.once("SamurAI hat keinen Bergfried und baut nicht.")
                 return False
-            self.home = keeps[0][1:]
-            self.say("Ihr Bergfried steht bei (%d,%d)." % self.home)
+            keeps = self.hands.where(mine[0])
+            if not keeps:
+                return False
+            home = keeps[0][2:]
+            others = [
+                b for kind in self.keep_types(view) for b in self.hands.where(kind, everyone=True)
+            ]
+            others = [b[2:] for b in others if b[1] != self.slot]
+            if others:
+                # her half of the way to the nearest other castle (own rule SAI 23.12.2026, not measured): farther out
+                # the land is someone else's, and an empty search over the whole map would hold the game for long
+                self.reach = max(
+                    hands.BRIDGE_RADIUS, min(hands.distance(home, o) for o in others) // 2
+                )
+            self.home = home
+            self.say(
+                "Ihr Bergfried steht bei (%d,%d). Sie sucht Bauplätze bis %d Felder weit."
+                % (home + (self.reach,))
+            )
         if self.trees is None:
             self.trees = self.hands.tree_list(self.read_file)
             self.say("%d Bäume auf der Karte gelesen." % len(self.trees))
@@ -143,6 +193,9 @@ class Player:
 
     def play(self, view):
         tick = view["tick"]
+        if not self.keep_types(view, self.slot):
+            self.once("SamurAIs Bergfried steht nicht mehr. Sie baut nicht weiter.")
+            return None
         if self.order:
             o = self.order
             if hands.confirmed(o["before"], view, self.slot, self.types[o["code"]]):
@@ -167,15 +220,44 @@ class Player:
         around = self.home
         if code == growth.HUT:
             around = hands.nearest(self.trees, self.home) or self.home
-        place = self.hands.place(self.table[code], around, self.bad)
+        try:
+            place = self.hands.place(self.table[code], around, self.bad, self.reach)
+        except hands.NoAnswer as error:
+            if not error.wide:
+                raise
+            self.no_place.add(code)
+            self.say(
+                "Takt %d: Die weite Platzsuche für %s blieb ohne Antwort. Sie lässt %s in diesem Gefecht aus."
+                % (tick, self.name(code), self.name(code))
+            )
+            return None
         if place is None:
             self.no_place.add(code)
             self.say(
-                "Takt %d: Das Spiel bietet keinen freien Platz für %s." % (tick, self.name(code))
+                "Takt %d: Das Spiel bietet im Umkreis von %d Feldern keinen freien Platz für %s."
+                % (tick, self.reach, self.name(code))
             )
             return None
-        self.hands.build(self.table[code], place)
+        # the order is noted before it is sent: if the channel fails after the game took the command, no second one goes out
         self.order = {"code": code, "place": place, "tick": tick, "before": view}
+        try:
+            taken = self.hands.build(self.table[code], place)
+        except hands.NotStamped:
+            self.stopped = True
+            self.say(
+                "Takt %d: HALT. Der Bauauftrag für %s ging ohne SamurAIs Absender ins Spiel und kann für einen anderen "
+                "Spieler gelten. Sie sendet in diesem Gefecht nichts mehr."
+                % (tick, self.name(code))
+            )
+            return None
+        if not taken:
+            self.say(
+                "Takt %d: Das Spiel hat den Bauauftrag für %s bei (%d,%d) nicht angenommen. Nächster Platz."
+                % ((tick, self.name(code)) + place)
+            )
+            self.bad.add(place)
+            self.order = None
+            return None
         self.say(
             "Takt %d: baut %s bei (%d,%d). Holz %d, Bauern am Feuer %d, unbesetzte Arbeitsplätze %d, Bevölkerung %d von %d."
             % (
@@ -210,6 +292,14 @@ def read_eye(path):
         return None
 
 
+def empty_commands(bridge):
+    """A fresh game runs whatever command it finds in the bridge's file (the bridge's init.lua reads it once at load). On
+    23.12.2026 that was the "beenden" of the session before: the game closed itself right after its start. So the file is
+    emptied before she starts the game and when the game has ended; tools/windows/spiel_starten.ps1 empties it too."""
+    with io.open(os.path.join(bridge, "befehl.json"), "w", encoding="ascii") as f:
+        f.write("{}")
+
+
 def say(text):
     line = "%s  %s" % (datetime.datetime.now().strftime("%d.%m.%Y %H:%M:%S"), text)
     print(line, flush=True)
@@ -234,15 +324,17 @@ def main(argv):
     lock = only_one("SamurAI-" + os.environ["SHC_INSTANZ"])
     if lock is None:
         say("SamurAI läuft für dieses Spiel schon. Dieses Fenster kann zu.")
+        try:  # keep the window open so that the line can be read; without a keyboard there is nothing to keep open
+            if sys.stdin and sys.stdin.isatty():
+                input("Eingabetaste schließt dieses Fenster. ")
+        except EOFError:
+            pass
         return 1
     say("SamurAI startet (Spielordner %s)." % base)
     pid, proc = check.game_process(base)
     if not proc and "--attach" not in argv:
         say("Das Spiel läuft noch nicht. Ich starte es.")
-        # A fresh game runs whatever command it finds in the bridge's file. On 23.12.2026 that was the "beenden" of the
-        # session before: the game closed itself right after its start. tools/windows/spiel_starten.ps1 empties the file too.
-        with io.open(os.path.join(bridge, "befehl.json"), "w", encoding="ascii") as f:
-            f.write("{}")
+        empty_commands(bridge)
         os.startfile(os.path.join(base, check.EXE), arguments="--ucp-no-security", cwd=base)
     try:
         names = load("eye_page", "ai", "eye", "eye_page.py").names()[1]
@@ -254,7 +346,6 @@ def main(argv):
         names = {}
 
     def read_file(name):
-        os.makedirs(os.path.join(bridge, "abzug"), exist_ok=True)
         return io.open(os.path.join(bridge, "abzug", name), encoding="utf-8").read()
 
     os.makedirs(os.path.join(bridge, "abzug"), exist_ok=True)
@@ -276,6 +367,7 @@ def main(argv):
     say(
         "SamurAI wartet auf ein Gefecht, in dem sie als Gegner gewählt ist (letzter Kopf in der Auswahl)."
     )
+    trouble = None
     while True:
         if not proc:
             pid, proc = check.game_process(base)
@@ -285,6 +377,7 @@ def main(argv):
         arr = (check.H * len(handles))(*handles)
         woke = u32.MsgWaitForMultipleObjects(len(handles), arr, False, check.INFINITE, NO_MESSAGES)
         if woke == len(handles) - 1 and proc:
+            empty_commands(bridge)
             say("Das Spiel ist beendet. SamurAI hört auf.")
             return 0
         if not k32.FindNextChangeNotification(change):
@@ -299,11 +392,15 @@ def main(argv):
         seen = (view["tick"], view.get("map"))
         try:
             player.step(view)
-        except Exception as error:  # one bad view must not end her; the line says what happened
-            say(
-                "Takt %s: Fehler (%s: %s). SamurAI macht mit der nächsten Ansicht weiter."
-                % (view.get("tick"), type(error).__name__, error)
-            )
+            trouble = None
+        except Exception as error:  # one bad view must not end her; the same trouble is said once, not at every tick
+            text = "%s: %s" % (type(error).__name__, error)
+            if text != trouble:
+                trouble = text
+                say(
+                    "Takt %s: Das ging nicht (%s). SamurAI versucht es mit den nächsten Ansichten wieder."
+                    % (view.get("tick"), text)
+                )
 
 
 if __name__ == "__main__":
