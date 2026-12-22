@@ -5,6 +5,7 @@ data/research/spielstaende/
 # Development environments and generated checks
 .venv/
 .pytest_cache/
+.testmondata*
 .ruff_cache/
 dist/
 build/

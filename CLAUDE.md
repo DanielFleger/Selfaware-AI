@@ -25,3 +25,23 @@ Wissensregister, offene Folgen ins Backlog.
 Read [AGENTS.md](AGENTS.md), [docs/HANDOFF.md](docs/HANDOFF.md), and
 [docs/ORGANIZATION.md](docs/ORGANIZATION.md). Direct user instructions determine
 the active task; register that task before changing focus.
+
+## Tests
+
+One file:  `py -3.11 -m pytest -q -p no:cacheprovider tests/test_<name>.py`
+What a change can hit (two calls, both every time; read both results - the return code is only the second call's):
+  `py -3.11 -m pytest -q --testmon ; py -3.11 -m pytest -q tests/test_no_fixed_waits.py tests/test_time_values_only_sink.py`
+Whole suite:  `py -3.11 -m pytest -q -p no:cacheprovider` - once before a commit, not after every change.
+  The selection sees only Python code that the test process itself runs. It misses code that runs in a helper process
+  (the launcher tests in `tests/test_organization.py`), source files a test reads as text (`tests/test_architecture.py`,
+  `tests/test_english_progress.py`) and data, docs or settings a test reads. After such a change: the whole suite.
+  No PYTHONPATH needed: `pyproject.toml` tells pytest where the code is, `tests/conftest.py` hands it on to helper processes.
+
+- A test waits for the thing itself (value, file, message, element), never a fixed time.
+- If time has to pass (expiry, timer), move the clock in the test.
+- Time limits live in ONE place: `pyproject.toml` for tests, `src/selfaware/limits.py` for code. No number at the call.
+  A run ended by a limit is "hung, not measured", never "failed".
+- Test logic without the game; a run in the game only for what must be seen there.
+- A test that is sometimes red gets `@pytest.mark.flaky_aside` and its cause is found, not repeated until green.
+  The marker is only a label so far: the test still runs. What "set aside" does is not decided yet.
+- After building, state the run time before and after, with the command.

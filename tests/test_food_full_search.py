@@ -52,17 +52,18 @@ def test_outside_the_map_is_refused():
     assert not S.valid(plan(farms=farms))
 
 
-def test_search_stops_after_stall_generations_without_a_better_plan():
+def test_search_stops_after_stall_generations_without_a_better_plan(monkeypatch):
     # Daniel 22:52 "8:19 gebraucht": a search that cannot improve any more stops instead of running all generations
     import io as _io
     import json as _json
 
     out = _io.StringIO()
-    old = S.STALL
-    try:
-        S.STALL = 3
-        S.search([plan()], generations=200, seed=1, journal=out)
-    finally:
-        S.STALL = old
+    # The smallest search that still runs every part of the loop: two plans (so the start has to be filled with a
+    # mutated one), one child per generation. The stall rule does not depend on the population size; with the full
+    # population this one test scored 744 plans, with this one it scores 6.
+    monkeypatch.setattr(S, "POP", 2)
+    monkeypatch.setattr(S, "CHILDREN", 1)
+    monkeypatch.setattr(S, "STALL", 3)  # source: this test's value since 29.11.2026, unchanged
+    S.search([plan()], generations=200, seed=1, journal=out)
     gens = [_json.loads(x)["generation"] for x in out.getvalue().splitlines()]
     assert len(gens) < 200

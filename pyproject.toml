@@ -11,7 +11,7 @@ requires-python = ">=3.11"
 dependencies = []
 
 [project.optional-dependencies]
-dev = ["pytest>=8,<10", "ruff>=0.14,<1", "build>=1.2,<2"]
+dev = ["pytest>=8,<10", "pytest-timeout>=2,<3", "pytest-testmon>=2,<3", "ruff>=0.14,<1", "build>=1.2,<2"]
 legacy = ["PyYAML>=6,<7", "Pillow>=10,<13", "numpy>=2,<3"]
 audit = ["lupa>=2,<3", "capstone>=5,<6"]
 
@@ -27,7 +27,12 @@ exclude = ["/data/**", "**/target/**", "**/__pycache__/**", "*.pyc", "/audit/res
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# pytest finds the code itself; no caller has to set PYTHONPATH (tests/conftest.py hands it on to helper processes)
+pythonpath = ["src"]
 addopts = "-ra --strict-markers"
+# Limit per test, the one place. A test ended by it is "hung, not measured"; on Windows the add-on ends the whole run.
+timeout = 10  # time: Daniel 22.12.2026: "Wenn der test 2 sekunden hat dann reichen mir komplett 10 sekunden" # source: his answer in the SAI chat
+markers = ["flaky_aside: sometimes red, set aside while its cause is searched"]
 
 [tool.ruff]
 target-version = "py311"

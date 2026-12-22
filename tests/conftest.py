@@ -1,12 +1,27 @@
 from __future__ import annotations
 
 import importlib.util
+import os
 import sys
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 
 from selfaware.domain import Command, Entity, EntityRef, Intent, Resources, Session, Snapshot
+
+# pytest finds the code through "pythonpath" in pyproject.toml. Helper processes that tests start in a foreign folder
+# (tests/test_organization.py) find it only through an absolute PYTHONPATH, so it is set here once - no caller has to set
+# anything, and a caller's relative "src" no longer leaves those tests red.
+_SRC = str(Path(__file__).resolve().parent.parent / "src")
+os.environ["PYTHONPATH"] = os.pathsep.join(
+    [_SRC]
+    + [
+        entry
+        for entry in os.environ.get("PYTHONPATH", "").split(os.pathsep)
+        if entry and os.path.normcase(os.path.abspath(entry)) != os.path.normcase(_SRC)
+    ]
+)
 
 # B-167: Diese Testdateien brauchen, was es in der Pruefung auf GitHub nicht gibt - ohne es werden sie nicht gesammelt.
 collect_ignore = []
@@ -20,7 +35,6 @@ if sys.platform != "win32":  # spielcode_rufen laedt Windows-Bibliotheken (ctype
 try:
     import selfaware.game.ucp.befehl  # noqa: F401
 except RuntimeError:
-    import os
     import tempfile
 
     os.environ["SHC_SPIELORDNER"] = tempfile.mkdtemp(prefix="shc_spielordner_test_")
