@@ -64,6 +64,8 @@ def test_search_stops_after_stall_generations_without_a_better_plan(monkeypatch)
     monkeypatch.setattr(S, "POP", 2)
     monkeypatch.setattr(S, "CHILDREN", 1)
     monkeypatch.setattr(S, "STALL", 3)  # source: this test's value since 29.11.2026, unchanged
-    S.search([plan()], generations=200, seed=1, journal=out)
+    # seed 2: with it this small search runs every kind of mutation the full one ran (measured 22.12.2026; with seed 1
+    # the lines that move the granary and the market are never run)
+    S.search([plan()], generations=200, seed=2, journal=out)
     gens = [_json.loads(x)["generation"] for x in out.getvalue().splitlines()]
     assert len(gens) < 200
