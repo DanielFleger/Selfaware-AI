@@ -1,17 +1,17 @@
 {
- "zeit": "24.11.2026 21:54",
- "daniel": "Daniel 24.11.2026 21:54 \"Ja, starten\" auf \"Ganze 1v2-Partie mit allem von heute starten?\" (Aufstellung 23.11. 22:17: Rotkaeppchen/Rattenfaenger oben rechts, SamurAI unten links, Grumpy Neighbors) - Kern 161, Lord-Modul, Brandschutz, Versuch 5",
+ "zeit": "23.12.2026 00:17",
+ "daniel": "du brauchst übrigens kein ja für spielstarten/stoppen/ladne/speichern/einstellen/github hochladen etc. und alles was im blatt passiert hauptsache du gibst mir kurz davor bescheid und machst einfach los.",
  "weg": "menue",
- "verbraucht": true,
  "aufstellung": {
-  "karte": "Liga_Grumpy Neighbors",
-  "kis": [
-   1,
-   2,
-   16
+  "karte": "Dicht gedraengt",
+  "gold": "2000 / 2000 (as the lobby shows)",
+  "spiel": "Normales Spiel",
+  "spieler": [
+   "Mensch (unbespielt)",
+   "SamurAI auf dem Platz des Abts"
   ],
-  "teams": "1,1,2",
-  "plaetze": "oben_rechts,oben_rechts,unten_links",
-  "gold": "normal"
- }
+  "teams": "keine",
+  "positionen": "wie in der Lobby (Bild probe2_lobby_mit_samurai.png)"
+ },
+ "verbraucht": true
 }

@@ -1,0 +1,105 @@
+"""SamurAI's first brain (ai/brain/growth.py): which building the growth phase asks for, without the game."""
+
+import importlib.util
+from pathlib import Path
+
+PATH = Path(__file__).resolve().parent.parent / "ai" / "brain" / "growth.py"
+spec = importlib.util.spec_from_file_location("samurai_growth", PATH)
+growth = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(growth)
+
+HUT, GRANARY, FARM, HOVEL = growth.HUT, growth.GRANARY, growth.APPLE_FARM, growth.HOVEL
+COST = {
+    HUT: 3,
+    GRANARY: 5,
+    FARM: 5,
+    HOVEL: 6,
+}  # source: the game's cost table, read through the bridge on 23.12.2026
+TYPES = {
+    HUT: 3,
+    GRANARY: 19,
+    FARM: 32,
+    HOVEL: 1,
+}  # source: VillageStudio/lib/gebaeude.json, "laufzeit"
+
+
+def s(
+    wood=50,
+    population=5,
+    housing=10,
+    peasants=0,
+    open_jobs=0,
+    huts=1,
+    granaries=1,
+    farms=1,
+    hovels=0,
+):
+    have = {HUT: huts, GRANARY: granaries, FARM: farms, HOVEL: hovels}
+    return {
+        "wood": wood,
+        "population": population,
+        "housing": housing,
+        "peasants": peasants,
+        "open_jobs": open_jobs,
+        "have": have,
+    }
+
+
+def view(units, buildings):
+    you = {"slot": 1, "goods": [0, 50] + [0] * 22, "population": 4, "housing": 10}
+    her = {"slot": 2, "goods": [7, 47] + [0] * 22, "population": 3, "housing": 10}
+    return {"players": [you, her], "units": units, "buildings": buildings}
+
+
+def test_wood_comes_first_then_the_granary():
+    assert growth.next_build(s(huts=0, granaries=0, farms=0), COST) == HUT
+    assert growth.next_build(s(huts=1, granaries=0, farms=0), COST) == GRANARY
+    assert growth.next_build(s(huts=0, granaries=0, farms=0, peasants=3), COST) == HUT
+
+
+def test_a_free_peasant_gets_the_workplace_there_is_less_of():
+    assert growth.next_build(s(peasants=2, huts=1, farms=0), COST) == FARM
+    assert growth.next_build(s(peasants=2, huts=1, farms=1), COST) == HUT
+    assert growth.next_build(s(peasants=1, huts=3, farms=2), COST) == FARM
+
+
+def test_a_peasant_with_an_open_job_is_not_free():
+    assert growth.free(s(peasants=3, open_jobs=1)) == 2
+    assert growth.next_build(s(peasants=1, open_jobs=1, huts=2, farms=1), COST) is None
+    assert growth.next_build(s(peasants=2, open_jobs=1, huts=2, farms=1), COST) == FARM
+    assert growth.next_build(s(peasants=0, open_jobs=2, huts=2, farms=1), COST) is None
+
+
+def test_full_houses_ask_for_a_hovel_only_when_nobody_is_free():
+    assert growth.next_build(s(population=10, housing=10), COST) == HOVEL
+    assert growth.next_build(s(population=11, housing=10), COST) == HOVEL
+    assert growth.next_build(s(population=10, housing=10, peasants=1, farms=1), COST) == HUT
+    assert growth.next_build(s(population=10, housing=10, peasants=1, open_jobs=1), COST) == HOVEL
+    assert growth.next_build(s(population=9, housing=10), COST) is None
+
+
+def test_without_the_wood_nothing_is_built_and_nothing_cheaper_is_taken_instead():
+    assert growth.next_build(s(wood=2, huts=0), COST) is None
+    assert growth.next_build(s(wood=3, huts=0), COST) == HUT
+    assert growth.next_build(s(wood=4, huts=1, granaries=0), COST) is None
+    assert growth.next_build(s(wood=5, population=10, housing=10), COST) is None
+    assert growth.next_build(s(wood=6, population=10, housing=10), COST) == HOVEL
+
+
+def test_the_state_is_read_for_her_place_only():
+    got = growth.state(
+        view({"1:1": 4, "2:1": 3, "2:55": 1, "1:3": 9}, {"2:3": 1, "1:3": 7, "1:32": 2}), 2, TYPES
+    )
+    assert got["wood"] == 47 and got["population"] == 3 and got["housing"] == 10
+    assert got["peasants"] == 3
+    assert got["have"] == {HUT: 1, GRANARY: 0, FARM: 0, HOVEL: 0}
+    assert got["open_jobs"] == 1
+
+
+def test_open_jobs_are_workplaces_minus_the_workers_that_are_there():
+    units = {"2:1": 2, "2:3": 1, "2:13": 3}
+    got = growth.state(view(units, {"2:3": 3, "2:32": 3, "2:19": 1}), 2, TYPES)
+    assert got["open_jobs"] == 2
+    more_workers_than_places = growth.state(view({"2:3": 5}, {"2:3": 3, "2:32": 1}), 2, TYPES)
+    assert more_workers_than_places["open_jobs"] == 1
+    assert growth.state(view({}, {}), 2, TYPES)["open_jobs"] == 0

@@ -1,0 +1,53 @@
+{
+  "out": "~/Documents/DD-Berichte/SAI/SAI_2026-12-22_erste-haende-plan.html",
+  "kennung": "SAI",
+  "bereich": "Selfaware-AI (Neuanfang)",
+  "datum": "22.12.2026",
+  "titel": "Plan: erste Hände für SamurAI und dein Test im Spiel",
+  "aufgabe": "Dein Auftrag vom 22.12.2026 spät: „character im spiel dann erste hände dann schon ein kleiner test im spiel ob ich sebständig ohne deine hilfe die smaurai starten kann und sie kann schon selbständig spiele und ich kann gegen sie spielen“. Dazu: „du brauchst übrigens kein ja für spielstarten/stoppen/ladne/speichern/einstellen/github hochladen etc. und alles was im blatt passiert hauptsache du gibst mir kurz davor bescheid und machst einfach los.“",
+  "speicher": "sai-erste-haende-plan-2026-12-22",
+  "ergebnis": "Schritt 1 von 3 ist fertig: SamurAI erscheint im Vanilla-Spiel mit Name, Titel und Bild auf dem Platz des Abts. Für Schritt 2 muss ich weniger neu bauen als gedacht: Die Brücke im Spiel kann schon für einen anderen Spieler bauen und Steuern setzen, und das Ausschalten der eingebauten KI auf SamurAIs Platz gibt es aus der alten SamurAI. Neu baue ich die Hände, ein erstes kleines Gehirn („Wachstum zuerst“) und den Start per Verknüpfung. Dieses Blatt ist zugleich die Ansage: Was in Punkt 4 steht, mache ich ohne weitere Rückfrage.",
+  "projekt": "Selfaware-AI",
+  "sitzung": "SAI: erste Hände für SamurAI",
+  "personen": "dfl",
+  "auftragsdatei": "Stand: Selfaware-AI 6d8776c8 · gelesen: die Brücke (logik.lua der Vanilla-Instanz, 4270 Zeilen, Abschnitte Absender, Bauen, Spielbefehl, Anwerben, Platzsuche), die Übernahme in der alten SamurAI (runtime/live/erstes_spiel.py, Zeile 527), ai/catalog/strategies.json und tactics.json, die Gebäudetabelle in VillageStudio, meine Notizen „Metafragen vor dem Bau“, „Auge, Gehirn, Hände“, „Partie nur über Menü“ · Beleg für Schritt 1: C:\\Users\\danie\\Documents\\DD-Berichte\\SAI\\belege\\2026-12-23_charakter-und-haende\\",
+  "schlagwort": "haende",
+  "frage": null,
+  "punkte": [
+    {
+      "titel": "Schritt 1 ist fertig: der Charakter im Spiel",
+      "hint": "Name, Titel und Bild stehen in der Lobby der Vanilla-Instanz",
+      "rat": "Zur Kenntnis. Die Beschreibung im Spiel stammt noch vom alten Konzept; einen neuen Text schlage ich dir vor, wenn SamurAI wirklich spielt.",
+      "html": "<ul><li><b>Im Spiel gesehen:</b> In der Gegnerauswahl steht auf dem Platz des Abts der goldene Roboterkopf. In der Lobby heißt der Gegner „SamurAI“ mit dem Titel „Der Lernende“ (Bilder aus dem Spiel selbst vom 22.12. um 23:51: <code>lobby_gegnerauswahl_aus_dem_spiel.png</code>, <code>lobby_mit_samurai.png</code>).</li><li><b>Im Protokoll von UCP:</b> alle neuen Module geladen und eingeschaltet, „Applied AI Options“, keine Meldung über fehlende Bilder oder Texte (<code>ucp3_nach_start_23-50.log</code>).</li><li><b>Wiederholbar:</b> Der Einbau ist ein Befehl im Repo (<code>ai/character/install.py</code>, mit fünf Tests). Auf dem Laptop reicht derselbe Befehl; die Spielkopie im Laptop-Paket hat den Charakter schon.</li><li><b>Was ich dafür kopiert habe:</b> vier UCP-Module und das kleine Zusatzpaket aus der Team-Liga-Instanz, wo SamurAI seit November so auf dem Platz des Abts sitzt.</li></ul>",
+      "marke": "erledigt"
+    },
+    {
+      "titel": "Was schon da ist und was ich neu baue",
+      "hint": "die Hände gibt es in der Brücke schon – neu sind Steuerung, erstes Gehirn und Start",
+      "rat": "Vorschlag: so bauen. Die alte SamurAI (4000 Zeilen in einer Datei) fasse ich nicht an; ich nehme aus ihr nur, was im Spiel belegt ist.",
+      "html": "<p><b>Schon da, in der Brücke im Spiel (gelesen, in der Team-Liga-Instanz belegt, in Vanilla noch nicht ausprobiert):</b></p><ul><li><b>Befehle für einen anderen Spieler:</b> bauen, anwerben, Steuern, Rationen, kaufen und verkaufen. Sie gehen in die Befehlsschlange des Spiels, genau wie ein Klick.</li><li><b>Getrennt von dir:</b> Seit dem 19.10. trägt jeder Befehl seinen Absender. Dein Wunsch damals: „SamurAIs Befehle sollen niemals einen anderen Spieler beeinflussen“.</li><li><b>Platzsuche:</b> Das Spiel sucht selbst einen freien Bauplatz um einen Punkt.</li><li><b>Übernahme:</b> Die alte SamurAI schaltet die eingebaute KI ihres Platzes mit drei Speicherstellen aus. Die leere Burgvorlage sorgt dafür, dass vorher nichts gebaut wird.</li></ul><p><b>Neu, im Ordner <code>ai</code>:</b></p><ul><li><b>Hände</b> (<code>ai/hands</code>): schicken einen Befehl für SamurAIs Platz und prüfen am Auge, ob er angekommen ist. Ein Befehl gilt erst, wenn das Spiel ihn zeigt.</li><li><b>Erstes Gehirn</b> (<code>ai/brain</code>): die Strategie „Wachstum zuerst“ aus dem Katalog, nur ihre erste Phase „wachsen“. Es schaut auf Holz, Nahrung, Bevölkerung und Wohnraum und entscheidet, was als Nächstes gebaut wird. Es gibt keine feste Liste mit Koordinaten.</li><li><b>Start</b> (<code>ai/run.py</code> und eine Verknüpfung auf dem Desktop): startet das Spiel und SamurAI. SamurAI wartet, bis ein Gefecht läuft, in dem du sie in der Lobby gewählt hast, übernimmt ihren Platz und spielt. Endet das Spiel, endet sie auch.</li></ul><p><b>Bewusst nicht in diesem Schritt:</b> Militär, Markt, Verteidigung, Lernen. Greifst du SamurAI im Test an, wehrt sie sich noch nicht.</p>",
+      "marke": "ansehen"
+    },
+    {
+      "titel": "Die Fragen vor dem Bau",
+      "hint": "was „spielt selbständig“ im ersten Test heißt, und die Randfälle",
+      "rat": "Vorschlag: so. Wenn „spielt selbständig“ für dich im ersten Test mehr heißt als eine Wirtschaft aufbauen, schreib es in die Notiz.",
+      "html": "<table><tr><th>Frage</th><th>Antwort für diesen Schritt</th></tr><tr><td>Was heißt „spielt selbständig“?</td><td>SamurAI baut ohne Eingriff eine Wirtschaft auf: Holzfäller, Nahrung, Wohnraum. Die Bevölkerung wächst. Kein Angriff, keine Verteidigung.</td></tr><tr><td>Welchen Spieler spielt sie?</td><td>Den Platz, auf dem du sie in der Lobby gewählt hast. Sie liest ihn aus dem Auge (Art des Gegners), er ist nirgends fest eingetragen.</td></tr><tr><td>Führt das Spiel schon, was sie braucht?</td><td>Ja: Platzsuche, Baukosten und Befehlsschlange kommen aus dem Spiel. Baukosten und Größen lese ich aus dem Wiki und der Gebäudetabelle, nicht aus dem Kopf.</td></tr><tr><td>Wo fehlt dem Auge etwas?</td><td>Es zählt Gebäude und Einheiten je Spieler, kennt aber keine Orte. Für das Bauen braucht es den Ort der eigenen Burg und der Bäume. Das ergänze ich im Auge.</td></tr><tr><td>Randfälle</td><td>Kein Holz: warten. Kein Platz: nächster Platz. Du klickst gleichzeitig: dafür gibt es den Absender je Befehl. Partie endet oder beginnt neu: SamurAI wartet wieder. Zwei SamurAIs in einer Partie: erst einmal nur eine.</td></tr><tr><td>Fairness</td><td>Alle Befehle gehen wie Klicks durch das Spiel. Die Übernahme schreibt drei Speicherstellen, nur um die eingebaute KI auf SamurAIs Platz auszuschalten; einen Vorteil im Spiel gibt das nicht.</td></tr><tr><td>Was kann schiefgehen?</td><td>Die Befehle für einen anderen Spieler sind in Vanilla noch nie gelaufen. Derselbe Spielcode spricht dafür, dass sie gehen; das zeigt Probe 1.</td></tr></table>",
+      "marke": "ansehen"
+    },
+    {
+      "titel": "Was ich im Spiel mache (Ansage)",
+      "hint": "zwei Proben in der Vanilla-Instanz, je mit Erwartung und Abbruchgrund",
+      "rat": "Vorschlag: so. Ich sage dir vor jeder Probe im Chat in einem Satz Bescheid und starte dann.",
+      "html": "<p>Beide Proben laufen in der Vanilla-Instanz über das Menü des Spiels, so wie die Lobby gerade steht: Karte „Dicht gedrängt“, du als Mensch (dein Platz bleibt unbespielt) gegen SamurAI, normales Spiel, 2000 Gold für beide. An deinem Platz, an Tempo und Kamera ändere ich nichts.</p><table><tr><th>Probe</th><th>Was passiert</th><th>Erwartung</th><th>Abbruch</th></tr><tr><td>1 · ein Stück</td><td>Gefecht starten, SamurAIs Platz übernehmen, eine Holzfällerhütte für sie bauen</td><td>Das Auge zeigt für SamurAIs Platz eine Holzfällerhütte mehr, ihr Holz sinkt um die Baukosten, bei dir ändert sich nichts</td><td>Befehl wird nicht quittiert, die Partie endet von selbst, das Spiel stürzt ab oder bei dir ändert sich etwas</td></tr><tr><td>2 · Wachstum</td><td>Das erste Gehirn spielt die Phase „wachsen“ allein</td><td>Holzfäller, Nahrung und Hütten entstehen ohne Eingriff, die Bevölkerung steigt über den Startwert</td><td>Wie oben, oder SamurAI steht still, obwohl Holz und Platz da sind</td></tr></table><p>Nach jeder Probe lese ich das Protokoll der Brücke und das Auge, bevor ich weitermache. Schlägt eine Erwartung fehl, sage ich dir das mit dem Grund aus dem Spielcode, bevor ich etwas ändere.</p>",
+      "marke": "ansehen"
+    },
+    {
+      "titel": "Dein Test: du startest SamurAI allein",
+      "hint": "eine Verknüpfung, dann spielst du ein normales Gefecht gegen sie",
+      "rat": "Vorschlag: so. Den Test machst du; ich sehe nur über die Protokolle zu.",
+      "html": "<ol><li>Du klickst auf dem Desktop die Verknüpfung „SamurAI (Vanilla)“. Sie startet das Spiel und SamurAI.</li><li>Im Spiel: Eigenes Gefecht, Karte und Startplatz nach deiner Wahl, als Gegner SamurAI (der Roboterkopf, letzter Platz in der Auswahl).</li><li>Du startest die Partie. SamurAI übernimmt ihren Platz und baut.</li><li>Woran du merkst, dass es stimmt: Bei SamurAIs Burg entstehen Holzfäller, Plantagen und Hütten, ohne dass du oder ich etwas tun.</li></ol><p>Geprüft ist dieser Ablauf erst, wenn du ihn einmal selbst gemacht hast. Bis dahin steht er hier als Plan.</p>",
+      "marke": "offen"
+    }
+  ]
+}
