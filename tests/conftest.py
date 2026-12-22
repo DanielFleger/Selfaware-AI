@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib.util
+import itertools
 import os
 import sys
 from dataclasses import replace
@@ -92,17 +93,23 @@ def evolve():
     return replace
 
 
+_test_folder_number = itertools.count()
+
+
 @pytest.fixture(autouse=True)
 def _regler_ohne_datei(tmp_path_factory, monkeypatch):
     """Tests lesen nie Daniels echte Regler (data/research/wertung/regler.json, Wertungsseite) - ohne Datei gilt das Verhalten der
     Startgewichte (baukasten/regler.py). Tests, die Regler brauchen, setzen eigene (tests/test_regler_handeln.py)."""
     from selfaware.baukasten import regler as _rg
 
-    monkeypatch.setattr(_rg, "DATEI", str(tmp_path_factory.mktemp("regler") / "keine.json"))
-    monkeypatch.setattr(
-        _rg, "SCHALTER_DATEI", str(tmp_path_factory.mktemp("schalter") / "keine.json")
-    )
-    monkeypatch.setattr(_rg, "STELL_DATEI", str(tmp_path_factory.mktemp("stell") / "keine.json"))
+    # One own folder per test, made directly. tmp_path_factory.mktemp lists the whole temp base of the run on every
+    # call, and this fixture runs for every test.
+    folder = tmp_path_factory.getbasetemp() / "regler_ohne_datei" / str(next(_test_folder_number))
+    for name in ("regler", "schalter", "stell"):
+        (folder / name).mkdir(parents=True)
+    monkeypatch.setattr(_rg, "DATEI", str(folder / "regler" / "keine.json"))
+    monkeypatch.setattr(_rg, "SCHALTER_DATEI", str(folder / "schalter" / "keine.json"))
+    monkeypatch.setattr(_rg, "STELL_DATEI", str(folder / "stell" / "keine.json"))
     _rg.neu_lesen()
     yield
     _rg.neu_lesen()
