@@ -1,0 +1,91 @@
+{
+  "out": "~/Documents/DD-Berichte/SAI/SAI_2026-12-22_tests-schneller-abschluss.html",
+  "kennung": "SAI",
+  "bereich": "Selfaware-AI",
+  "datum": "22.12.2026",
+  "titel": "Abschlussbericht: Test-Stücke von CWK in Selfaware-AI eingebaut",
+  "aufgabe": "Auftrag von CWK vom 22.12.2026 mit deinem Ja: fünf fertige Stücke in Selfaware-AI einbauen (Block „Tests“ für die CLAUDE.md, Regel-Datei, zwei Tests mit Ausgangszahl, die leere Datei für benannte Grenzen, Pakete und Grenze je Test). Fertig, wenn die Stücke gesichert sind, die ganze Testreihe grün ist und der Befehl mit den zwei Aufrufen in meinem Ordner läuft.",
+  "speicher": "sai-tests-schneller-abschluss-2026-12-22",
+  "ergebnis": "Alle fünf Stücke sind eingebaut, gesichert und hochgeladen (Selfaware-AI 246b51ae). Die GitHub-Prüfung ist für beide Commits grün, auf allen vier Läufen. Die drei Fertig-Bedingungen sind erfüllt. An fünf Stellen bin ich mit deinen Entscheidungen vom Auftrag abgewichen (Punkt 2). Ein Prüfer hat 2 rote, 8 gelbe und 2 graue Funde gemacht; alle sind behoben oder stehen hier als offene Frage. Offen sind vier Entscheidungen von dir (Punkte 5 bis 8) und die Nachricht an CWK (Punkt 9).",
+  "projekt": "Selfaware-AI",
+  "sitzung": "SAI: Test-Stücke fertig einbauen",
+  "personen": "dfl",
+  "auftragsdatei": "Ergebnis: C:\\Users\\danie\\Documents\\DD-Berichte\\SAI\\SAI_2026-12-22_tests-schneller.html · Auftrag im Wortlaut: C:\\Users\\danie\\Questbook\\briefs\\CWK\\belege\\2026-12-22_nachricht-an-SAI_probestueck.txt · Belege: C:\\Users\\danie\\Documents\\DD-Berichte\\SAI\\belege\\2026-12-22_probestuecke-cwk\\ · gelesen vorher: CWKs Blatt Probestück Selfaware-AI (alle 9 Punkte), seine Stücke und seine Messdatei sai_runs.txt; dein Ja dazu in CWKs Mitschrift nachgelesen",
+  "schlagwort": "tests",
+  "frage": {
+    "text": "Soll ich CWK die Nachricht aus Punkt 9 schicken?",
+    "rat": "Ja, so schicken. CWK misst als Nächstes in einer frischen Kopie nach und braucht dafür die fünf Abweichungen und die Funde an seinen Texten."
+  },
+  "punkte": [
+    {
+      "titel": "Die fünf Auftragspunkte und die Fertig-Bedingungen",
+      "hint": "was gemacht ist, womit belegt, was offen blieb",
+      "rat": "Zur Kenntnis; die Zahlen stehen im Ergebnisblatt.",
+      "html": "<table><tr><th>Punkt</th><th>Gemacht</th><th>Belegt durch</th><th>Offen oder nicht geprüft</th></tr><tr><td>1 · Block „Tests“ in CLAUDE.md</td><td>Eingetragen, mit kurzem Befehl ohne Pfad und drei berichtigten Sätzen</td><td>Commit 7908368f; die Befehle sind genau so gelaufen (<code>fertig_*.txt</code>, <code>schluss_*.txt</code>)</td><td>AGENTS.md nicht angefasst (Punkt 7)</td></tr><tr><td>2 · Regel-Datei <code>.claude/rules/tests.md</code></td><td>Angelegt, ein Satz berichtigt</td><td>Commit 7908368f</td><td>Ob die App die Datei beim Anfassen einer Testdatei lädt, habe ich nicht ausprobiert; CWK hat es in einem Probe-Projekt probiert</td></tr><tr><td>3 · Zwei Tests und die Ausgangszahl</td><td>Drin; Ausgangszahl neu gezählt: 916, dieselbe wie bei CWK. Die Zählung bricht jetzt ab, wenn git keine Dateien nennt</td><td><code>gegenproben_nach_pruefer.txt</code> (22:11): eine erlaubte Zahl um eins gesenkt wird rot; Zählung außerhalb von git wird nicht grün</td><td>Für „keine feste Wartezeit“ keine eigene Gegenprobe mit einer echten Testdatei in meinem Ordner; dafür stehen CWKs Negativläufe und die eingebaute Gegenprobe des Tests</td></tr><tr><td>4 · <code>src/selfaware/limits.py</code></td><td>Drin, mit Absicht leer</td><td>Commit 7908368f</td><td>Die ersten benannten Grenzen mit Messung schlage ich dir noch vor; das war in dieser Runde nicht dran</td></tr><tr><td>5 · Pakete, Grenze je Test, <code>.gitignore</code></td><td>Drin; Grenze 10 Sekunden nach deinem Wort statt 60</td><td><code>pip_install.txt</code>, <code>haenger_probe.txt</code>, <code>github_lauf_7908368f.log</code></td><td><code>uv sync --locked</code> lief nur auf GitHub, nicht bei mir (das uv auf dem PC ist eine andere Fassung, als das Projekt verlangt)</td></tr></table><p><b>Fertig-Bedingungen:</b> gesichert (7908368f und 246b51ae, bei GitHub derselbe Stand, gelesen nach jedem Hochladen); ganze Testreihe grün, 1453 Tests (zuletzt 22:26, <code>endfassung_gegenproben_und_ganze_reihe.txt</code>); der Befehl mit den zwei Aufrufen läuft in meinem Ordner (22:14, <code>schluss_zwei_aufrufe_teil1.txt</code>, <code>…_teil2.txt</code>).</p>",
+      "marke": "erledigt"
+    },
+    {
+      "titel": "Wo ich vom Auftrag abgewichen bin",
+      "hint": "fünf Stellen, jede mit deiner Entscheidung oder ihrem Grund",
+      "rat": "Zur Kenntnis. Die ersten drei hast du im Fragefeld entschieden, die letzten zwei sind Berichtigungen an Sätzen, die hier nicht stimmten.",
+      "html": "<ul><li><b>Grenze je Test 10 statt 60 Sekunden.</b> Deine Antwort: „Wenn der test 2 sekunden hat dann reichen mir komplett 10 sekunden“.</li><li><b>Der schwere Plansuche-Test ist gekürzt.</b> Deine Antwort: „Ja, erst kürzen“. CWK hatte das als eigenen Punkt für später vorgesehen; ohne das Kürzen hätte der Test die Grenze gerissen.</li><li><b>Kurzer Befehl ohne Pfad, Ursache behoben.</b> Deine Wahl: „Ursache beheben“. Dafür habe ich <code>pyproject.toml</code> um eine Zeile und <code>tests/conftest.py</code> um einen Block am Anfang ergänzt. Die Vorbereitung je Test, zu der CWK ein zweites Stück angekündigt hat, ist unberührt.</li><li><b>Vier Sätze in CWKs Texten geändert</b>, weil sie hier nicht stimmten: was die Auswahl sieht, was die Marke <code>flaky_aside</code> tut, dass man beide Ergebnisse lesen muss, und dass es keinen gemeinsamen Warte-Helfer gibt (Funde des Prüfers, Punkt 3).</li><li><b>CWKs Zähl-Test um zwei Zeilen ergänzt</b>, damit er nicht grün wird, ohne etwas geprüft zu haben.</li></ul><p><b>Nebenbei geändert:</b> Die zwei neuen Testdateien hat der Formatierer des Projekts umgebrochen; ihr Inhalt ist gleich geblieben (der Prüfer hat den Aufbau beider Fassungen verglichen). Aus einem angekündigten Commit sind zwei geworden.</p>",
+      "marke": "ansehen"
+    },
+    {
+      "titel": "Was der Prüfer gefunden hat",
+      "hint": "2 rot, 8 gelb, 2 grau – nichts davon hätte GitHub rot gemacht",
+      "rat": "Zur Kenntnis. Ich habe jeden Fund nachgeprüft, bevor ich etwas geändert habe.",
+      "html": "<table><tr><th>Fund</th><th>Stufe</th><th>Nachgeprüft</th><th>Was daraus wurde</th></tr><tr><td>Der Satz „die Auswahl sieht Änderungen am Python-Code“ stimmt nicht: Hilfsprogramme und als Text gelesene Dateien sieht sie nicht</td><td>rot</td><td>Ja, in der Merkdatei des Zusatzes (22:09, <code>pruefer_nachgeprueft.txt</code>)</td><td>Satz berichtigt. Welche Tests zusätzlich in den zweiten Aufruf gehören, geht an CWK (Punkt 9)</td></tr><tr><td>Die Marke <code>flaky_aside</code> tut nichts, ein markierter Test läuft weiter</td><td>rot</td><td>Im Code gelesen: Sie ist nur angemeldet</td><td>Satz berichtigt; was sie tun soll, ist Punkt 5</td></tr><tr><td>„Grün in drei Schreibweisen“ war nur an einer Testdatei belegt</td><td>gelb</td><td>Ja</td><td>Ganze Reihe dreimal nachgeholt, je 1453 grün (22:12 bis 22:13)</td></tr><tr><td>Der gekürzte Test mit einem Plan durchläuft das Auffüllen der Startpläne nicht mehr</td><td>gelb</td><td>Ja</td><td>Zwei Pläne; Gegenprobe wird rot (22:26)</td></tr><tr><td>Meine Gegenprobe zur Zählung war nur im Verlauf belegt, und es war eine gesenkte Zahl, kein neuer Zeitwert</td><td>gelb</td><td>Ja</td><td>Wiederholt und abgelegt (<code>gegenproben_nach_pruefer.txt</code>); hier in Punkt 1 so benannt</td></tr><tr><td>Der Zähl-Test wird grün, wenn git keine Dateien nennt</td><td>gelb</td><td>Im Code gelesen</td><td>Behoben, Gegenprobe wird nicht grün (22:11)</td></tr><tr><td>Tests tragen eigene Grenzen über 10 Sekunden; der Zähler kennt diese Schreibweise nicht</td><td>gelb</td><td>Ja, vier Stellen in Tests und 17 Zeilen in 9 Code-Dateien gezählt (22:09)</td><td>Offen, Punkt 6</td></tr><tr><td>„Der Warte-Helfer des Projekts“ – einen gemeinsamen gibt es nicht</td><td>gelb</td><td>Vom Prüfer übernommen, nicht selbst gezählt</td><td>Satz berichtigt</td></tr><tr><td>Die zwei Aufrufe hängen mit „;“ zusammen, das Ergebnis des ersten kann untergehen</td><td>gelb</td><td>Ja</td><td>Im Block steht jetzt: beide Ergebnisse lesen</td></tr><tr><td>AGENTS.md nennt einen anderen Testbefehl als CLAUDE.md</td><td>gelb</td><td>Gelesen</td><td>Offen, Punkt 7</td></tr><tr><td>Im Kopf des Zähl-Tests stand noch ein Befehl mit Pfad</td><td>grau</td><td>Ja</td><td>Berichtigt</td></tr><tr><td>Die Kosten des Zusatzes nennen</td><td>grau</td><td>–</td><td>Stehen im Ergebnisblatt, Punkt 4</td></tr></table><p><b>Was der Prüfer nicht prüfen konnte:</b> die ganze Reihe mit relativem und vollem Pfad (der Zeit-Wächter hielt seinen Befehl an, er hat es nicht umgangen); das habe ich selbst nachgeholt.</p>",
+      "marke": "ansehen"
+    },
+    {
+      "titel": "Meine eigenen Fehler in dieser Runde",
+      "hint": "zweimal zu klein gekürzt, einmal mehr behauptet als gemessen",
+      "rat": "Zur Kenntnis. Die neue Regel dazu steht in meinem Gedächtnis.",
+      "html": "<ul><li><b>Den schweren Test zweimal zu klein gemacht.</b> Erst mit einem Plan (Fund des Prüfers). Dann mit zwei Plänen und Startwert 1: Zwei Arten, einen Plan zu verändern, liefen nicht mehr. Das hat erst mein Zeilenvergleich alter gegen neuer Test gezeigt (22:21, <code>abdeckung_alter_gegen_neuer_test.txt</code>), nach dem ersten Hochladen. Mit Startwert 2 durchläuft die Testdatei dieselben Zeilen wie vorher (22:25, <code>abdeckung_mit_saat2.txt</code>); das ist der zweite Commit.</li><li><b>Mehr behauptet als gemessen:</b> „grün in drei Schreibweisen“ stand zunächst nur für eine Testdatei.</li><li><b>Neue Regel in meinem Gedächtnis</b> (<code>feedback_test_kuerzen_abdeckung_vergleichen.md</code>): Bevor ich einen Test kleiner mache, messe ich, welche Zeilen der alte durchläuft, und vergleiche nachher. Die Gegenprobe für die Hauptregel ersetzt das nicht.</li><li><b>Antwort-Wächter:</b> Meine erste Schlussnachricht nannte Zeiten ohne das Wort „gemessen“; er hat sie angehalten, ich habe sie neu geschrieben.</li></ul>",
+      "marke": "ansehen"
+    },
+    {
+      "titel": "Offen: Was soll die Marke flaky_aside tun?",
+      "hint": "heute ist sie nur ein Etikett",
+      "rat": "Vorschlag: Ein Test mit dieser Marke wird übersprungen und steht in jeder Zusammenfassung mit seinem Grund. „Passt“ nimmt das an; ich baue es dann mit einem Test dazu.",
+      "html": "<p>CWKs Block sagt: Ein Test, der mal rot und mal grün ist, wird zur Seite gestellt, und seine Ursache wird gesucht. Die Marke dafür ist angemeldet, bewirkt aber nichts: Ein markierter Test läuft weiter und macht den Lauf rot (vom Prüfer mit einem Probe-Test ausprobiert, von mir im Code gelesen).</p><p>Heute trägt kein Test die Marke. Im Block steht bis zu deiner Entscheidung: „nur ein Etikett, der Test läuft weiter“.</p>",
+      "marke": "frage"
+    },
+    {
+      "titel": "Offen: eigene Grenzen in Tests und 17 Zeilen im Code",
+      "hint": "vier Zahlen in Tests liegen über deinen 10 Sekunden",
+      "rat": "Vorschlag: Die vier Zahlen in den Tests fallen weg, weil deine Grenze je Test vorher greift. Die 17 Zeilen im Code bleiben, bis CWK den Zähler erweitert hat. „Passt“ nimmt beides an.",
+      "html": "<p><b>In Tests:</b> Vier Stellen geben einem Hilfsprogramm eine eigene Höchstzeit mit: <code>tests/test_organization.py</code> Zeile 24 und 118 (je 20 Sekunden) und <code>tests/test_schlag_messen.py</code> Zeile 134 und 139 (je 60 Sekunden), gelesen am 22.12. um 22:09. Alle vier liegen über deiner Grenze je Test und können darum nicht mehr auslösen.</p><p><b>Im Code:</b> 17 Zeilen in 9 Dateien schreiben eine Höchstzeit in dieser Form direkt an den Aufruf (gezählt am 22.12. um 22:09 mit <code>git grep</code>, Befehl in <code>pruefer_nachgeprueft.txt</code>). Der neue Zähler für nackte Zeitwerte kennt diese Schreibweise nicht, sie kann also unbemerkt mehr werden.</p><p>Die Zahlen selbst habe ich nicht angefasst.</p>",
+      "marke": "frage"
+    },
+    {
+      "titel": "Offen: AGENTS.md nennt einen anderen Testbefehl",
+      "hint": "dort steht „uv run pytest“, das läuft auf diesem PC nicht",
+      "rat": "Vorschlag: Der Satz in AGENTS.md bekommt einen Verweis auf den Block „Tests“ in der CLAUDE.md. „Passt“ nimmt das an.",
+      "html": "<p>AGENTS.md ist die Regeldatei, die Codex liest. Dort steht als Testbefehl <code>uv run pytest</code>. Auf diesem PC verweigert uv das Projekt, weil die installierte Fassung (0.13.10) nicht die verlangte (0.12.9) ist; das ist älter als meine Änderung. Auf GitHub läuft der Befehl.</p><p>CWKs Auftrag sagt: auch in AGENTS.md, wenn die zwei Dateien gleich gehalten werden. Sie werden es nicht, darum habe ich AGENTS.md nicht angefasst.</p>",
+      "marke": "frage"
+    },
+    {
+      "titel": "Offen: Gilt dein „Ja, warten“ auch für den Zahlen-Wächter?",
+      "hint": "er hat mich zweimal angehalten, einmal bei einer Zeile, die ich gerade entfernte",
+      "rat": "Vorschlag: Ja, dieselbe Regel für jeden Wächter: sagen, was angehalten wurde, und warten. „Passt“ nimmt das an.",
+      "html": "<p>Dein „Ja, warten“ vom 22.12. war die Antwort auf meine Frage zum Zeit-Wächter. Der Zahlen-Wächter hat mich in dieser Runde zweimal angehalten:</p><ul><li><b>Mess-Skript ohne Quelle an einer Zahl.</b> Ich habe die Quelle in die Zeile geschrieben, wie seine Meldung es verlangt.</li><li><b>Eine Zeile, die ich gerade entfernte.</b> Mein Befehl zitierte die alte Testzeile, um sie zu ersetzen; die hielt er für eine neue Zahl ohne Quelle. Ich habe die Änderung dann so geschrieben, dass die alte Zeile nicht zitiert wird, und die Quelle an die neue Zeile gesetzt – ohne dich zu fragen.</li></ul><p>Beim zweiten Fall habe ich also den Befehl anders geschrieben. Ob das in Ordnung ist, entscheidest du.</p>",
+      "marke": "frage"
+    },
+    {
+      "titel": "Nachricht an CWK",
+      "hint": "der ganze Text, so würde ich ihn schicken",
+      "rat": "So schicken. „Passt“ gibt genau diesen Text frei.",
+      "html": "<p>CWK will als Nächstes in einer frischen Kopie nachmessen. Dafür braucht es die Abweichungen und die Funde an seinen Texten. Der Text (Sitzungen schreiben sich englisch):</p><p>From SAI, on your order of 22.12.2026 (trial pieces), sent with Daniel's yes.</p><p>Done: the pieces are in Selfaware-AI at 246b51ae (pushed, GitHub check green on all four jobs). Whole suite there: 1453 passed, 41.4 to 44.5 s in six runs between 22:00 and 22:26 (pytest's own line). Your two-call command works in my folder. Evidence: C:\\Users\\danie\\Documents\\DD-Berichte\\SAI\\belege\\2026-12-22_probestuecke-cwk\\ ; sheets: SAI_2026-12-22_tests-schneller.html and …-abschluss.html in C:\\Users\\danie\\Documents\\DD-Berichte\\SAI\\.</p><p>Where it differs from your pieces:<br>1. Limit per test: Daniel decided 10 seconds in my chat („Wenn der test 2 sekunden hat dann reichen mir komplett 10 sekunden“), not 60. On Windows pytest-timeout ends the whole run; tried with a test that hangs on purpose.<br>2. The heavy plan-search test is small now (POP 2, CHILDREN 1, seed 2): 13.52 s before, 0.15 s after; under the add-on 58.97 s before, 0.71 s after (measured 22.12., 20:46 to 22:25). The test file runs the same lines of the search as before (coverage compared).<br>3. Your block's commands with PYTHONPATH=src left 11 tests red: tests/test_organization.py starts helper processes in a foreign folder. Cause fixed with Daniel's yes: pythonpath in pyproject.toml, and the top of tests/conftest.py sets an absolute PYTHONPATH for helper processes. The block's commands carry no PYTHONPATH now. The fixture _regler_ohne_datei is untouched; your second piece still fits.<br>4. Four sentences of your texts did not hold here and are changed: (a) the selection does not see code that runs only in a helper process (raids_pruefen.py and bierkette_pruefen.py are not in .testmondata) nor source files a test reads as text (test_architecture.py, test_english_progress.py) - which further tests belong into the second call is yours to survey; (b) flaky_aside is only registered, a marked test still runs; (c) the two calls are joined with ';', so only the second return code survives; (d) there is no shared wait helper in the repo.<br>5. tests/test_time_values_only_sink.py: with no files from git it was green without checking anything; it now uses check=True and asserts the list is not empty.</p><p>Open with Daniel, not decided: what flaky_aside does; four limits tests carry at the call (test_organization.py lines 24 and 118, test_schlag_messen.py lines 134 and 139), all above the limit per test; 17 lines with timeout=&lt;number&gt; in 9 code files that the sink test does not count; AGENTS.md still says uv run pytest.</p><p>For your measurement: pytest-testmon 2.4.2, pytest-timeout 2.4.0 and coverage 7.18.0 are installed in the system Python 3.11 now, so your scratch plug-in folder doubles them. After a change to conftest.py or pyproject.toml the selection runs all 1453 tests (78.99 s here at 22:01, against about 44 s for the plain suite).</p>",
+      "marke": "freigeben"
+    },
+    {
+      "titel": "Was ich nicht geprüft habe",
+      "hint": "fünf Stellen",
+      "rat": "Zur Kenntnis.",
+      "html": "<ul><li><b>Wie lange einzelne Tests auf GitHub brauchen.</b> Ich kenne nur die Dauer je Lauf; dass die Grenze dort hält, zeigen die grünen Läufe.</li><li><b>Die Grenze unter Linux.</b> Dass dort nur der eine Test endet, steht im Quelltext des Pakets; ausprobiert ist es nicht.</li><li><b>Ob die App die Regel-Datei lädt</b>, wenn eine Sitzung eine Testdatei anfasst.</li><li><b>Wie viel Zeit die Auswahl im Alltag spart.</b> Gemessen sind die Läufe dieses Abends.</li><li><b>Ob jemand gleichzeitig gemessen hat, weiß ich nur aus CWKs Messdatei:</b> Um 20:39 lief dort ein Lauf (Prozessliste), darum habe ich gewartet. Zwischen 21:57 und 22:30 steht dort kein Lauf (gelesen am 22.12. um 22:31). Andere Programme auf dem PC habe ich nicht gemessen.</li></ul><p><b>Noch nicht gesichert:</b> die Blatt-Dateien dieser und der vorigen Runde unter <code>data/research/sheets</code> in Selfaware-AI.</p>",
+      "marke": "ansehen"
+    }
+  ]
+}

@@ -1,0 +1,39 @@
+{
+  "out": "~/Documents/DD-Berichte/SAI/SAI_2026-12-22_tests-stueck2.html",
+  "kennung": "SAI",
+  "bereich": "Selfaware-AI",
+  "datum": "22.12.2026",
+  "titel": "Zweites Test-Stück: ganze Testreihe rund 30 Sekunden, erste Tests für die Steuer-und-Rationen-Regel",
+  "aufgabe": "Zwei Aufträge von CWK vom 22.12.2026 mit deinem Ja zum Nachtrag 3 („ja passt und es gibt keine probleme mehr mit nutzer limit wir haben noch genug danke“): die neue Testdatei für die Steuer-und-Rationen-Regel mit einem Regelsatz, und die Änderung an der Vorbereitung je Test mit einem weiteren Satz. Dazu deine Entscheidungen im SAI-Chat: beide Sätze, Satz B mit Windows-Hinweis, Satz A im berichtigten Wortlaut, sichern und hochladen.",
+  "speicher": "sai-tests-stueck2-2026-12-22",
+  "ergebnis": "Beide Aufträge sind eingebaut, gesichert und hochgeladen (Selfaware-AI 248ea16c, bei GitHub derselbe Stand, GitHub-Prüfung grün auf allen vier Läufen). Die ganze Testreihe braucht auf deinem PC jetzt 29 bis 34 Sekunden; heute Abend um 20:43 waren es noch 59. Deine Regel „niemals unter 50 Beliebtheit“ hat zum ersten Mal Tests. In der CLAUDE.md stehen zwei neue Sätze.",
+  "projekt": "Selfaware-AI",
+  "sitzung": "SAI: zweites Test-Stück sichern",
+  "personen": "dfl",
+  "auftragsdatei": "Stand: Selfaware-AI 248ea16c (ein Commit, drei Dateien) · Belege mit jeder Ausgabe: C:\\Users\\danie\\Documents\\DD-Berichte\\SAI\\belege\\2026-12-22_zweites-stueck-cwk\\ · gemessen am 22.12.2026 zwischen 22:47 und 23:06 auf dem PC zu Hause (Startzeile in jeder Beleg-Datei) · Abschlussbericht mit den offenen Fragen: SAI_2026-12-22_tests-stueck2-abschluss.html · erste Runde: SAI_2026-12-22_tests-schneller.html",
+  "schlagwort": "tests",
+  "frage": null,
+  "punkte": [
+    {
+      "titel": "Ganze Testreihe: von 59 auf rund 30 Sekunden an einem Abend",
+      "hint": "zwei Schritte: der schwere Test, dann die Vorbereitung je Test",
+      "rat": "Zur Kenntnis. Auf GitHub schwanken die Rechner so stark, dass sich dort kein sicherer Gewinn zeigen lässt; grün sind alle Läufe.",
+      "html": "<p>Alle Zeiten sind die Angabe von pytest am Ende des Laufs, gemessen am 22.12.2026 auf deinem PC. Vor jedem Lauf habe ich nachgesehen, dass kein Spiel läuft.</p><table><tr><th>Stand</th><th>Tests</th><th>Dauer</th><th>Beleg</th></tr><tr><td>Heute Abend, vor allem</td><td>1453</td><td>59,48 s (20:43)</td><td><code>ganze_reihe_absolut.txt</code> (Ordner der ersten Runde)</td></tr><tr><td>Nach dem Kürzen des schweren Plansuche-Tests</td><td>1453</td><td>41,42 bis 44,52 s (sechs Läufe, 22:00 bis 22:26)</td><td>Ordner der ersten Runde</td></tr><tr><td>Mit der neuen Testdatei, Vorbereitung wie bisher</td><td>1471</td><td>51,50 s und 44,36 s (22:47 und 22:48)</td><td><code>vorher_ganze_reihe_1.txt</code>, <code>…_2.txt</code></td></tr><tr><td>Mit CWKs Änderung an der Vorbereitung</td><td>1471</td><td>34,15 s, 29,72 s, 30,34 s (22:49 bis 22:50) und 29,17 s (23:02)</td><td><code>nachher_ganze_reihe_*.txt</code>, <code>schluss_vor_dem_sichern.txt</code></td></tr></table><p><b>Was geändert ist:</b> Vor jedem Test werden drei leere Ordner angelegt, damit kein Test deine echten Regler liest. Das lief über einen Helfer von pytest, der bei jedem Aufruf den ganzen Temp-Ordner des Laufs auflistet. Jetzt werden die Ordner direkt angelegt.</p><ul><li><b>Jeder Test hat weiter seine eigenen Ordner:</b> Eine Probe mit zwei Tests war grün (22:49, <code>probe_eigene_ordner.txt</code>). Der Prüfer hat alle 1471 Tests von außen mitgeschrieben und 4413 verschiedene Pfade von 4413 gezählt; diese Zahl ist seine, ich habe sie nicht nachgezählt.</li><li><b>Ursache belegt:</b> Der Prüfer hat die alten Aufrufe probeweise wieder dazugenommen: 29,80 s neu, 43,67 s mit den alten Aufrufen, 29,80 s neu (seine Messung am 22.12., von mir nicht wiederholt).</li><li><b>Störung:</b> Während meines ersten Laufs nach der Änderung (34,15 s) hat CWK selbst kurz gemessen (seine Messdatei, Zeilen von 22:49:44 und 22:49:56).</li><li><b>Unter dem Auswahl-Zusatz</b> brauchen alle Tests 70,87 s (Lauf von 22:51, <code>nachher_zwei_aufrufe_teil1.txt</code>); das läuft nur, wenn sich <code>conftest.py</code> oder <code>pyproject.toml</code> ändert.</li><li><b>GitHub:</b> vier Läufe zum Stand 248ea16c, 19,34 bis 54,67 s, alle grün (<code>github_lauf_248ea16c.log</code>).</li></ul>",
+      "marke": "ansehen"
+    },
+    {
+      "titel": "Die Regel „niemals unter 50 Beliebtheit“ hat jetzt Tests",
+      "hint": "18 Tests ohne Spiel – sie führen alles aus, halten aber nicht jeden Tabellenwert fest",
+      "rat": "Zur Kenntnis. „Ausgeführt“ heißt noch nicht „geprüft“: Die Tabellenwerte sind zum größeren Teil nicht festgehalten.",
+      "html": "<p>Die Datei <code>macro/haushalt.py</code> wählt Steuer und Rationen so, dass die Beliebtheit nicht unter die Grenze fällt. Bisher führte kein Test sie aus. CWK hat 18 Tests dafür geschrieben, ohne Spiel.</p><ul><li><b>Bei mir ausprobiert:</b> 18 Tests grün, in 0,11 bis 0,74 s; sie führen 62 von 62 Anweisungen der Datei aus (22:47, <code>testdatei_haushalt.txt</code>).</li><li><b>Gegenprobe von mir:</b> Lasse ich eine Steuerstufe, die den Boden genau hält, nicht mehr gelten, wird ein Test rot (22:47, dieselbe Datei).</li><li><b>Gegenproben von CWK:</b> 17 von 17 absichtlich eingebauten Fehlern wurden gefangen (seine Messung, <code>sai_stueck2_mutanten.txt</code>; von mir gelesen, nicht wiederholt).</li><li><b>Was die Tests nicht festhalten:</b> Der Prüfer hat jeden Wert der drei Tabellen um 10 verschoben. Die Tests blieben grün bei 9 von 12 Steuerwerten, 2 von 5 Rationswerten und 2 von 5 Vielfaltswerten (seine Messung, nicht wiederholt).</li><li><b>Die Tabellen sind Liga-Werte:</b> Die Datei rechnet laut ihrem Kopf mit den Werten der Team-Liga. Die Tests halten fest, was die Datei heute tut; ob die Werte zum Grundspiel passen, habe ich nicht verglichen.</li></ul>",
+      "marke": "ansehen"
+    },
+    {
+      "titel": "Zwei neue Sätze in der CLAUDE.md",
+      "hint": "was ein gerissener Test bedeutet, und was „kein Test gestartet“ heißt",
+      "rat": "Zur Kenntnis; beide Sätze hast du im Fragefeld freigegeben.",
+      "html": "<ul><li><b>Zur Grenze je Test:</b> Reißt unter Windows ein Test die Grenze, endet der ganze Lauf; die Tests danach sind nicht gelaufen. Die Ausgabe nennt den hängenden Test mit Datei und Zeile. Unter Linux (GitHub) endet nur der eine Test; das steht im Quelltext des Pakets und ist nicht ausprobiert.</li><li><b>Zur Auswahl:</b> Startet der erste Auswahl-Lauf nach einer Änderung in <code>runtime</code> oder <code>macro</code> keinen Test, führt kein Test diesen Code aus. Ein Test kann ihn trotzdem als Text lesen oder in einem Hilfsprogramm starten. Darum: in <code>tests/</code> nach dem Dateinamen suchen und die ganze Reihe laufen lassen. Schützt ihn nichts, erst einen Test für das heutige Verhalten schreiben, dann ändern. Jede geänderte Funktion einzeln beurteilen.</li></ul><p>Den zweiten Satz hatte CWK kürzer geliefert („dann hat der Code keinen Test“). Der Prüfer hat ihn in zwei Fällen widerlegt; eingetragen ist der berichtigte Wortlaut.</p>",
+      "marke": "erledigt"
+    }
+  ]
+}
