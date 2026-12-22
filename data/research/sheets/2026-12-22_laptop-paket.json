@@ -1,0 +1,53 @@
+{
+  "out": "~/Documents/DD-Berichte/SAI/SAI_2026-12-22_laptop-paket.html",
+  "kennung": "SAI",
+  "bereich": "Selfaware-AI",
+  "datum": "22.12.2026",
+  "titel": "Laptop-Paket: was auf der Platte liegt und wie du es einrichtest",
+  "aufgabe": "Dein Auftrag vom 22.12.2026 spät: „auf meinem laptop also ja stells zusammen … wir machens einfach auf der platte D:\\ die schon angeschlossen ist da einfach den passenden unterordner rein … Das basegame mit ucp für das starten, dann noch das wiki schätze ich also zumindest was nicht auf github ist. Und das sollte es sein oder noch was?“",
+  "speicher": "sai-laptop-paket-2026-12-22",
+  "ergebnis": "Auf der Platte liegt der Ordner D:\\SamurAI-Laptop_2026-12-22 mit 7,67 GB. Darin ist alles, was der Laptop braucht, auch ohne GitHub: das Grundspiel mit UCP, die vier Code-Ordner samt allem, was GitHub nicht hat, das Spielwissen für Tests und Wiki, deine Blätter und eine Kopie von Claudes Regeln und Gedächtnis. Die Kopie ist geprüft: Dateizahl und Größe stimmen in allen zwölf Teilen mit dem PC überein. Auf dem PC ist nichts verschoben. Eingerichtet ist auf dem Laptop damit noch nichts; die Schritte stehen in Punkt 2.",
+  "projekt": "Selfaware-AI",
+  "sitzung": "SAI: Laptop-Paket auf D: zusammenstellen",
+  "personen": "dfl",
+  "auftragsdatei": "Paket: D:\\SamurAI-Laptop_2026-12-22 · darin kopier-uebersicht.txt (jeder Kopierschritt mit Uhrzeit), pruefung-der-kopie.txt (Vergleich PC gegen Platte von 23:36) und SETUP_FOR_CLAUDE.md (dieselbe Anleitung englisch für die Sitzung auf dem Laptop, mit dem Stand der Arbeit) · Stand der Code-Ordner: Selfaware-AI ac2f6faa, shc-lexicon e36ed9e, VillageStudio 392d6d0",
+  "schlagwort": "laptop",
+  "frage": null,
+  "punkte": [
+    {
+      "titel": "Was im Paket liegt",
+      "hint": "fünf Ordner, zusammen 7,67 GB",
+      "rat": "Zur Kenntnis. Zu deiner Frage „oder noch was?“: Ja, drei Dinge kamen dazu – das Spielwissen, ohne das 210 Tests und die Wiki-Werkzeuge nicht laufen, deine Blätter und Claudes Regeln.",
+      "html": "<table><tr><th>Ordner</th><th>Was es ist</th><th>Größe</th><th>Wofür</th></tr><tr><td><code>1_Spiel</code></td><td>Stronghold Crusader 1.41 HD, sauber, mit UCP und nur unseren Modulen (die Vanilla-Instanz von diesem PC)</td><td>813 MB</td><td>Spiel starten, SamurAI zusehen</td></tr><tr><td><code>2_Code\\Selfaware-AI</code></td><td>der ganze Arbeitsordner mit Geschichte, Stand wie bei GitHub</td><td>6,15 GB</td><td>die KI</td></tr><tr><td><code>2_Code\\shc-lexicon</code></td><td>das Wiki mit allen Bildern und der fertigen Seite</td><td>223 MB</td><td>lesen und weiterschreiben</td></tr><tr><td><code>2_Code\\VillageStudio</code></td><td>Stand wie bei GitHub, dazu sechs geänderte Dateien vom 30.11., die nie gesichert wurden</td><td>72 MB</td><td>die Brücke ins Spiel und die Instanzliste</td></tr><tr><td><code>2_Code\\UCP-Wiki</code></td><td>die drei Entwürfe, die nur lokal liegen</td><td>1 MB</td><td>falls Krarilotus antwortet</td></tr><tr><td><code>3_Spielwissen</code></td><td>der ausgelesene Spielcode (Ghidra-Export) und der Quelltext von OpenSHC</td><td>179 MB</td><td>210 Tests und die Wiki-Werkzeuge lesen ihn</td></tr><tr><td><code>4_Blaetter</code></td><td>alle Blätter der SAI-Sitzungen mit ihren Belegen</td><td>412 MB</td><td>die vier Blätter von heute warten auf deine Abnahme</td></tr><tr><td><code>5_Claude</code></td><td>Kopie von Claudes Regeln, Gedächtnis, Wächtern und Befehlen dieses PCs</td><td>5 MB</td><td>siehe Punkt 4</td></tr></table><p><b>Geprüft:</b> Dateizahl und Größe stimmen in allen zwölf kopierten Teilen mit dem PC überein, und die vier Code-Ordner zeigen auf der Platte denselben Stand wie auf dem PC (verglichen am 22.12. um 23:36, <code>pruefung-der-kopie.txt</code> im Paket). Zwei Abweichungen im ersten Durchgang habe ich nachkopiert: vier Hilfsdateien in VillageStudio, die git mitführt, und eine Beleg-Datei, die erst nach dem Kopieren entstand.</p>",
+      "marke": "erledigt"
+    },
+    {
+      "titel": "So richtest du den Laptop ein",
+      "hint": "sechs Schritte – oder du gibst sie der Sitzung auf dem Laptop",
+      "rat": "Vorschlag: Du steckst die Platte an und sagst der Sitzung auf dem Laptop „richte nach SETUP_FOR_CLAUDE.md ein“. Die Datei liegt im Paket und enthält dieselben Schritte und den Stand der Arbeit.",
+      "html": "<p>Ich gehe von einem Windows-Laptop aus. Auf einem Mac läuft das Spiel mit UCP nicht.</p><ol><li><b>Programme:</b> Python 3.11, Git und Node.js müssen da sein.</li><li><b>Spiel:</b> den Ordner <code>1_Spiel\\Stronghold Crusader Vanilla</code> nach <code>C:\\Program Files (x86)\\Steam\\steamapps\\common\\</code> kopieren. Der Ort muss genau so heißen, weil unsere Instanzliste ihn so nennt. Windows fragt dabei nach Administrator-Rechten.</li><li><b>Code:</b> die vier Ordner aus <code>2_Code</code> nebeneinander in einen Ordner legen, am einfachsten an denselben Ort wie hier.</li><li><b>Spielwissen:</b> den Ordner <code>3_Spielwissen</code> ablegen und Windows einmal sagen, wo der Export liegt (die Einstellung heißt <code>SELFAWARE_GHIDRA_EXPORT</code>).</li><li><b>Python-Pakete:</b> ein Befehl, er steht in <code>SETUP_FOR_CLAUDE.md</code>.</li><li><b>Probe:</b> im Ordner Selfaware-AI die ganze Testreihe laufen lassen. Auf diesem PC sind es 1480 grüne Tests (Lauf vom 22.12. um 23:35).</li></ol><p><b>Spiel starten:</b> <code>Stronghold Crusader.exe</code> im Vanilla-Ordner mit dem Zusatz <code>--ucp-no-security</code>. So macht es hier die Verknüpfung „Stronghold Vanilla (SamurAI)“ auf dem Desktop.</p>",
+      "marke": "ansehen"
+    },
+    {
+      "titel": "Was nicht im Paket ist",
+      "hint": "der große Datenordner und die zwei anderen Spielordner",
+      "rat": "Zur Kenntnis. Für die Arbeit an der neuen KI im Grundspiel brauchst du nichts davon. Sag Bescheid, wenn doch etwas mit soll; auf der Platte ist Platz.",
+      "html": "<ul><li><b>Der Datenordner <code>Selfaware-AI-daten</code></b> mit 20 GB: alte Läufe und Aufzeichnungen, liegt außerhalb von git.</li><li><b>Die Spielordner „Stronghold Crusader Extreme“ (2,4 GB) und „Team-Liga“ (4,7 GB).</b> Einige Wiki-Werkzeuge lesen daraus. Das Wiki lässt sich auf dem Laptop also lesen und weiterschreiben, aber nicht komplett neu bauen.</li><li><b>Die Mitschriften der Sitzungen.</b> Die Sitzung auf dem Laptop kennt diesen Abend nur aus <code>SETUP_FOR_CLAUDE.md</code> und aus den Blättern.</li><li><b>Das Questbook.</b> Es liegt bei GitHub.</li></ul>",
+      "marke": "ansehen"
+    },
+    {
+      "titel": "Claude auf dem Laptop",
+      "hint": "ohne diesen Schritt kennt die Sitzung dort weder deine Regeln noch das Gedächtnis",
+      "rat": "Vorschlag: Die Sitzung auf dem Laptop richtet als ersten Schritt Regeln und Gedächtnis ein und fragt dich vorher, wenn dort schon eigene Regeln liegen. Die Wächter kommen danach, weil sie das Questbook und feste Pfade dieses PCs brauchen. „Passt“ nimmt das an.",
+      "html": "<p>Regeln, Gedächtnis und Wächter liegen auf diesem PC im Benutzerordner, nicht im Projekt. Auf dem Laptop fängt Claude deshalb leer an: keine deiner Regeln, keine Notiz aus dem Gedächtnis (223 Dateien), kein Wächter.</p><p>Im Ordner <code>5_Claude</code> liegt eine Kopie von allem: die zwei Regeldateien, das Gedächtnis, die Wächter, die Befehle und die Einstellungsdatei. Zugangsdaten sind nicht dabei; ich habe die Einstellungsdatei und die Wächter vorher auf Schlüssel und Passwörter durchsucht und nichts gefunden.</p><p>Eingerichtet ist damit nichts. Das ist ein eigener Schritt, weil auf dem Laptop schon eigene Regeln liegen können und die Wächter feste Pfade dieses PCs benutzen.</p>",
+      "marke": "frage"
+    },
+    {
+      "titel": "Was ich nicht ausprobiert habe",
+      "hint": "alles, was erst auf dem Laptop zu sehen ist",
+      "rat": "Zur Kenntnis.",
+      "html": "<ul><li><b>Ob das Spiel auf dem Laptop startet.</b> Auf diesem PC stürzte die saubere Fassung beim Start ab, bis das Grafik-Modul von UCP dazukam; es ist in der Kopie. Auf einem anderen Rechner kann es anders sein.</li><li><b>Wie viele Tests auf dem Laptop grün sind.</b> Tests, die den Team-Liga-Spielordner brauchen, werden dort übersprungen, so wie bei GitHub; gesehen habe ich das nur bei GitHub.</li><li><b>Ob dein Laptop Windows hat.</b> Das habe ich angenommen, nicht nachgesehen.</li><li><b>Ob die Kopie Byte für Byte gleich ist.</b> Verglichen habe ich Dateizahl, Größe und den Stand der Code-Ordner, nicht den Inhalt jeder Datei.</li></ul>",
+      "marke": "ansehen"
+    }
+  ]
+}
