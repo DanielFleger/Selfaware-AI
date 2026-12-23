@@ -103,3 +103,19 @@ def test_open_jobs_are_workplaces_minus_the_workers_that_are_there():
     more_workers_than_places = growth.state(view({"2:3": 5}, {"2:3": 3, "2:32": 1}), 2, TYPES)
     assert more_workers_than_places["open_jobs"] == 1
     assert growth.state(view({}, {}), 2, TYPES)["open_jobs"] == 0
+
+
+def test_a_building_the_map_has_no_place_for_is_passed_over():
+    # probe 3 on 23.12.2026: she kept asking for an apple farm that had no place, and built nothing else
+    assert growth.next_build(s(peasants=2, huts=2, farms=1), COST, {FARM}) == HUT
+    assert growth.next_build(s(peasants=2, huts=1, farms=1), COST, {HUT}) == FARM
+    assert (
+        growth.next_build(
+            s(peasants=2, huts=2, farms=1, population=10, housing=10), COST, {FARM, HUT}
+        )
+        == HOVEL
+    )
+    assert growth.next_build(s(peasants=2, huts=2, farms=1), COST, {FARM, HUT}) is None
+    assert growth.next_build(s(huts=0, granaries=0, farms=0), COST, {HUT}) == GRANARY
+    assert growth.next_build(s(population=10, housing=10), COST, {HOVEL}) is None
+    assert growth.next_build(s(wood=4, peasants=2, huts=2, farms=1), COST, {HUT}) is None

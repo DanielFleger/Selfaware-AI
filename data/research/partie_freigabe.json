@@ -1,17 +1,17 @@
 {
- "zeit": "23.12.2026 00:17",
- "daniel": "du brauchst übrigens kein ja für spielstarten/stoppen/ladne/speichern/einstellen/github hochladen etc. und alles was im blatt passiert hauptsache du gibst mir kurz davor bescheid und machst einfach los.",
+ "zeit": "23.12.2026 08:45",
+ "daniel": "Ja, laufen lassen",
  "weg": "menue",
  "aufstellung": {
-  "karte": "Dicht gedraengt",
-  "gold": "2000 / 2000 (as the lobby shows)",
-  "spiel": "Normales Spiel",
+  "karte": "as the lobby opens (picture probe3_lobby.png)",
+  "gold": "as the lobby shows",
+  "spiel": "as the lobby shows",
   "spieler": [
    "Mensch (unbespielt)",
    "SamurAI auf dem Platz des Abts"
   ],
   "teams": "keine",
-  "positionen": "wie in der Lobby (Bild probe2_lobby_mit_samurai.png)"
+  "positionen": "wie in der Lobby"
  },
  "verbraucht": true
 }

@@ -10,6 +10,7 @@ The order, each step only if the wood is there:
   3. a peasant at the fire is free   -> a workplace for him: an apple farm while there are fewer farms than huts, else a hut
   4. nobody is free, houses are full -> a hovel (more people can come)
   5. otherwise                       -> nothing
+A building the map has no place for is passed over: the next one in this order is taken.
 
 "Free" is a peasant at the fire for whom no workplace is open. A new workplace does not get its worker at once (read from
 the eye on 23.12.2026 at tick 201 of the first probe match: her hut stood, four peasants sat at the fire, no woodcutter
@@ -56,23 +57,28 @@ def free(s):
     return s["peasants"] - s["open_jobs"]
 
 
-def wanted(s):
-    """The building the order above asks for, without looking at the wood."""
+def wanted(s, blocked=()):
+    """The building the order above asks for, without looking at the wood. `blocked` are buildings the map has no place
+    for: she passes them over instead of asking for them again and again (probe 3 on 23.12.2026: with no place left for
+    an apple farm she stood still, although wood, free peasants and full houses were there)."""
     have = s["have"]
-    if have[HUT] == 0:
+    if have[HUT] == 0 and HUT not in blocked:
         return HUT
-    if have[GRANARY] == 0:
+    if have[GRANARY] == 0 and GRANARY not in blocked:
         return GRANARY
     if free(s) > 0:
-        return APPLE_FARM if have[APPLE_FARM] < have[HUT] else HUT
-    if s["population"] >= s["housing"]:
+        order = (APPLE_FARM, HUT) if have[APPLE_FARM] < have[HUT] else (HUT, APPLE_FARM)
+        for code in order:
+            if code not in blocked:
+                return code
+    if s["population"] >= s["housing"] and HOVEL not in blocked:
         return HOVEL
     return None
 
 
-def next_build(s, cost):
+def next_build(s, cost, blocked=()):
     """The next building, or None when nothing is wanted or the wood is missing. `cost` maps a code name to its wood."""
-    want = wanted(s)
+    want = wanted(s, blocked)
     if want is None or s["wood"] < cost[want]:
         return None
     return want

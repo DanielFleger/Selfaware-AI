@@ -49,6 +49,7 @@ hands = load("samurai_hands", "ai", "hands", "hands.py")
 growth = load("samurai_growth", "ai", "brain", "growth.py")
 
 SAMURAI = 17  # source: measured 22.12.2026, probe 1 - the eye shows aiType 17 on the abbot's place, which is SamurAI's
+MATCH_VIEW = 14  # source: selfaware.game.ucp.shc IN_PARTIE; the bridge's state showed view 14 in every probe match
 KEEPS = (
     40,
     41,
@@ -100,6 +101,16 @@ class Player:
             self.say(text)
 
     def step(self, view):
+        # Only a view from a running match counts. The eye also writes when the tick counter moves in the lobby or a menu
+        # (measured 23.12.2026, probe 3: a view with tick 419798 while the lobby was open - she sent the take-over there).
+        if "view" not in view:
+            self.once(
+                "Das Auge im Spiel nennt den Bildschirm nicht (älterer Stand von eye.lua). SamurAI spielt erst, wenn das "
+                "Spiel mit dem neuen Auge neu gestartet ist."
+            )
+            return None
+        if view["view"] != MATCH_VIEW:
+            return None
         first = self.last is None
         if first or view["tick"] < self.last["tick"] or view.get("map") != self.last.get("map"):
             self.new_match()
@@ -169,11 +180,10 @@ class Player:
             ]
             others = [b[2:] for b in others if b[1] != self.slot]
             if others:
-                # her half of the way to the nearest other castle (own rule SAI 23.12.2026, not measured): farther out
-                # the land is someone else's, and an empty search over the whole map would hold the game for long
-                self.reach = max(
-                    hands.BRIDGE_RADIUS, min(hands.distance(home, o) for o in others) // 2
-                )
+                # no farther than the nearest other castle is away (own rule SAI 23.12.2026). Half that way was too
+                # little: in probe 3 the castles stood 62 tiles apart and the next place for an apple farm lay 33 away.
+                # Measured there: a search that checks 4374 places is answered within the channel's usual round trip.
+                self.reach = max(hands.BRIDGE_RADIUS, min(hands.distance(home, o) for o in others))
             self.home = home
             self.say(
                 "Ihr Bergfried steht bei (%d,%d). Sie sucht Bauplätze bis %d Felder weit."
@@ -214,8 +224,8 @@ class Player:
             else:
                 return None
         s = growth.state(view, self.slot, self.types)
-        code = growth.next_build(s, self.cost)
-        if code is None or code in self.no_place:
+        code = growth.next_build(s, self.cost, self.no_place)
+        if code is None:
             return None
         around = self.home
         if code == growth.HUT:
@@ -300,6 +310,23 @@ def empty_commands(bridge):
         f.write("{}")
 
 
+def refresh_eye(bridge):
+    """Put the repo's eye.lua next to the bridge if the one there differs. True when it was replaced. The game loads the
+    file once, so this helps only before the game starts."""
+    source = os.path.join(HERE, "eye", "eye.lua")
+    target = os.path.join(bridge, "eye.lua")
+    new = io.open(source, "rb").read()
+    try:
+        old = io.open(target, "rb").read()
+    except OSError:
+        old = None
+    if old == new:
+        return False
+    with io.open(target, "wb") as f:
+        f.write(new)
+    return True
+
+
 def say(text):
     line = "%s  %s" % (datetime.datetime.now().strftime("%d.%m.%Y %H:%M:%S"), text)
     print(line, flush=True)
@@ -335,6 +362,8 @@ def main(argv):
     if not proc and "--attach" not in argv:
         say("Das Spiel läuft noch nicht. Ich starte es.")
         empty_commands(bridge)
+        if refresh_eye(bridge):
+            say("Das Auge im Spielordner war älter als dieser Stand. Ich habe es erneuert.")
         os.startfile(os.path.join(base, check.EXE), arguments="--ucp-no-security", cwd=base)
     try:
         names = load("eye_page", "ai", "eye", "eye_page.py").names()[1]

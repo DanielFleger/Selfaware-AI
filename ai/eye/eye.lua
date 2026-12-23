@@ -5,6 +5,10 @@ Runs inside the game as part of the villagestudio bridge: logik.lua calls tick()
 parts, population, housing, peasant clock, taxes, rations, fear factor, army; and every unit and building counted by owner and
 type. It only reads memory, it never writes into the game.
 
+Each view also says which screen the game shows (view; 14 is a running match, selfaware.game.ucp.shc IN_PARTIE). The tick
+counter moves outside a match too: on 23.12.2026 a view with tick 419798 was written while the lobby was open, and the
+starter took it for a match. Whoever acts on a view looks at this field first.
+
 Addresses: the same as the bridge's logik.lua (SPIELERDATEN, EINHEITEN, GEBAEUDE, TICKZAEHLER) and the field offsets of the
 Ghidra export types.json (PlayerData, Unit, Building), checked 21.12.2026.
 ]]
@@ -22,6 +26,7 @@ local BUILDING_COUNT = 0x00F98528  -- # source: logik.lua gebaeudeAnzahl reads G
 local TICK        = 0x0117CADC  -- # source: logik.lua TICKZAEHLER
 local OUT         = "ucp/villagestudio/eye.json"
 local MAP_NAME    = 0x01A22F9C  -- # source: symbols.json DAT_MapName (GameSynchronyState.mapName, char[1000]); read "The Valley" 21.12.2026
+local VIEW        = 0x01FE7D1C  -- # source: logik.lua "GameCore liegt bei 0x01FE7D10 ... +0x0C currentMenuViewType"; the bridge's state answer reads the same address
 
 -- PlayerData offsets in bytes (types.json PlayerData, Ghidra export)
 local P = {
@@ -92,7 +97,7 @@ local function snapshot(tick)
     if c == 0 then break end
     chars[#chars + 1] = string.char(c)
   end
-  return { cost = cost, tick = tick, map = table.concat(chars), players = players, units = units, buildings = buildings, max_units = maxUnits, building_slots = nb }
+  return { cost = cost, tick = tick, view = int(VIEW), map = table.concat(chars), players = players, units = units, buildings = buildings, max_units = maxUnits, building_slots = nb }
 end
 
 function M.tick()

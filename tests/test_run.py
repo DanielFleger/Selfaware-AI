@@ -44,7 +44,7 @@ OTHER = (
 class Bridge:
     """Stands in for the bridge: remembers every command and answers in the bridge's line formats.
 
-    free: how many free places lie in a row east of a search's centre. silent: {command word: how many times it gets no
+    free: how many free places lie in a row east of a search's centre (a number, or {mapper: number}). silent: {command word: how many times it gets no
     answer}. keep: the keep type both players have. refuse / unstamped: what happens to builds."""
 
     def __init__(self, free=40, silent=None, keep=41, refuse=0, unstamped=False):
@@ -88,9 +88,8 @@ class Bridge:
             ]
         if word == "platzsuche":
             p = c[word]
-            free = [(p["x"] + i, p["y"]) for i in range(1, self.free + 1) if i <= p["r"]][
-                : p["max"]
-            ]
+            n = self.free.get(p["mapper"], 40) if isinstance(self.free, dict) else self.free
+            free = [(p["x"] + i, p["y"]) for i in range(1, n + 1) if i <= p["r"]][: p["max"]]
             head = "[villagestudio]: PLATZSUCHE Mapper %d Groesse %d um (%d,%d): " % (
                 p["mapper"],
                 p["groesse"],
@@ -139,6 +138,7 @@ def view(
     map_name="A",
     keep=41,
     her_keeps=1,
+    screen=14,
 ):
     units = {"2:1": peasants, "1:1": 4}
     units.update(workers or {})
@@ -154,6 +154,7 @@ def view(
     }
     return {
         "tick": tick,
+        "view": screen,
         "map": map_name,
         "players": [you, her],
         "units": units,
@@ -256,26 +257,45 @@ def test_without_wood_she_builds_nothing_and_asks_the_game_for_no_place():
     assert bridge.builds() == [] and bridge.searches() == []
 
 
-def test_she_looks_no_farther_than_half_the_way_to_the_nearest_other_castle():
+def test_she_looks_no_farther_than_the_nearest_other_castle_is_away():
     bridge = Bridge(free=0)
     p, said = taken_over(bridge)
     p.step(view(3))
-    half = hands.distance(HOME, OTHER) // 2
-    assert p.reach == half
-    radii = [s["r"] for s in bridge.searches()]
-    assert radii[0] == hands.BRIDGE_RADIUS and radii[-1] == half and max(radii) == half
+    far = hands.distance(HOME, OTHER)
+    assert p.reach == far
+    radii = [s["r"] for s in bridge.searches() if s["mapper"] == 51]
+    assert radii[0] == hands.BRIDGE_RADIUS and radii[-1] == far and max(radii) == far
     assert bridge.builds() == []
 
 
-def test_no_free_place_is_said_once_and_not_searched_again_every_view():
+def test_a_building_without_a_place_is_passed_over_and_she_goes_on_with_the_next():
+    # probe 3 on 23.12.2026: no place left for an apple farm - she stood still with wood, free peasants and full houses
+    bridge = Bridge(free={72: 0})
+    p, said = taken_over(bridge)
+    both = {"2:3": 1, "2:19": 1}
+    p.step(view(3, buildings=both))
+    assert bridge.builds() == [] and "BT_APPLEFARM" in p.no_place
+    p.step(view(4, buildings=both))
+    assert [b["mapper"] for b in bridge.builds()] == [51]
+    p.step(view(5, peasants=0, population=10, buildings={"2:3": 2, "2:19": 1}))
+    assert [b["mapper"] for b in bridge.builds()] == [51, 54]
+    assert len([line for line in said if "keinen freien Platz" in line]) == 1
+
+
+def test_no_free_place_is_said_once_per_building_and_not_searched_again_every_view():
     bridge = Bridge(free=0)
     p, said = taken_over(bridge)
     p.step(view(3))
-    searched = len(bridge.searches())
     p.step(view(4))
-    p.step(view(5))
-    assert len(bridge.searches()) == searched
-    assert len([line for line in said if "keinen freien Platz" in line]) == 1
+    assert p.no_place == {"BT_WOODCUTTERSHUT", "BT_GRANARY"}
+    p.step(view(5, population=10))
+    p.step(view(6, population=10))
+    assert p.no_place == set(run.PLAN)
+    searched = len(bridge.searches())
+    for tick in (7, 8, 9):
+        p.step(view(tick, population=10))
+    assert len(bridge.searches()) == searched and bridge.builds() == []
+    assert len([line for line in said if "keinen freien Platz" in line]) == len(run.PLAN)
 
 
 def test_a_near_search_without_an_answer_is_asked_again_and_not_taken_as_no_place():
@@ -292,11 +312,17 @@ def test_a_wide_search_without_an_answer_leaves_that_building_out_and_is_not_rep
     bridge = Bridge(free=0, silent={"wide": True})
     p, said = taken_over(bridge)
     p.step(view(3))
-    searched = len(bridge.searches())
-    assert searched == 2 and bridge.searches()[0]["r"] == hands.BRIDGE_RADIUS
-    p.step(view(4))
-    assert len(bridge.searches()) == searched
-    assert len([line for line in said if "ohne Antwort" in line]) == 1
+    huts = [s for s in bridge.searches() if s["mapper"] == 51]
+    assert (
+        len(huts) == 2
+        and huts[0]["r"] == hands.BRIDGE_RADIUS
+        and p.no_place == {"BT_WOODCUTTERSHUT"}
+    )
+    for tick in (4, 5, 6, 7):
+        p.step(view(tick, population=10))
+    assert len([s for s in bridge.searches() if s["mapper"] == 51]) == 2
+    assert p.no_place == set(run.PLAN)
+    assert len([line for line in said if "ohne Antwort" in line]) == len(run.PLAN)
 
 
 def test_without_a_keep_she_does_not_build_and_a_lost_keep_stops_her():
@@ -431,3 +457,41 @@ def test_the_limit_for_an_open_order_comes_from_the_one_place_for_limits():
     assert isinstance(limits.BUILD_ORDER_TICKS, int) and limits.BUILD_ORDER_TICKS > 0
     text = PATH.read_text(encoding="utf-8")
     assert 'getattr(limits, "BUILD_ORDER_TICKS", None)' in text
+
+
+def test_a_view_from_the_lobby_is_no_match():
+    # probe 3 on 23.12.2026: with SamurAI chosen in the lobby the eye wrote a view (tick 419798) and she sent the take-over
+    bridge = Bridge()
+    p, said = player(bridge)
+    p.step(view(419798, ai_type=run.SAMURAI, screen=20))
+    assert bridge.sent == [] and said == []
+    p.step(view(1, ai_type=run.SAMURAI))
+    assert bridge.pokes() == [0x0191DE18, 0x011654E0, 0x0191DE84]
+    p.step(view(2))
+    p.step(view(3))
+    built = len(bridge.builds())
+    assert built == 1
+    for tick in (4, 9000):
+        p.step(view(tick, ai_type=run.SAMURAI, screen=30))
+    assert len(bridge.builds()) == built and p.slot == 2
+
+
+def test_an_eye_that_does_not_name_the_screen_is_not_played_with():
+    bridge = Bridge()
+    p, said = player(bridge)
+    old = view(1, ai_type=run.SAMURAI)
+    del old["view"]
+    p.step(old)
+    p.step(old)
+    assert bridge.sent == []
+    assert len([line for line in said if "eye.lua" in line]) == 1
+
+
+def test_the_eye_next_to_the_bridge_is_replaced_only_when_it_differs(tmp_path):
+    assert run.refresh_eye(str(tmp_path)) is True
+    source = PATH.parent / "eye" / "eye.lua"
+    assert (tmp_path / "eye.lua").read_bytes() == source.read_bytes()
+    assert run.refresh_eye(str(tmp_path)) is False
+    (tmp_path / "eye.lua").write_bytes(b"-- an older eye")
+    assert run.refresh_eye(str(tmp_path)) is True
+    assert b"view = int(VIEW)" in (tmp_path / "eye.lua").read_bytes()
