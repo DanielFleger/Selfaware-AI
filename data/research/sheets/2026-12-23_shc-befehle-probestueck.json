@@ -1,0 +1,70 @@
+{
+ "out": "~/Documents/DD-Berichte/SAI/SAI_2026-12-23_shc-befehle-probestueck.html",
+ "kennung": "SAI",
+ "bereich": "SHC-Werkzeuge",
+ "datum": "23.12.2026",
+ "titel": "Probestück: „Spiel starten“ und „Spiel beenden“ ohne eigene Zeiten",
+ "aufgabe": "Dein „Ja probestück“ vom 23.12.2026 auf meinen Vorschlag im Blatt zu den SHC-Befehlen: die Befehle start und beenden von Zeiten befreien, in Vanilla einmal ausprobieren, in der Liste nachtragen. Dazu dein Satz: „und natürlich auch die tests dann ob die ki richtig läd, ob das spiel richtig läd ob es an ist ob es hängt etc.“",
+ "speicher": "sai-shc-befehle-probestueck-2026-12-23",
+ "ergebnis": "Beide Befehle stehen und sind in Vanilla ausprobiert. „shc start“ wartet nicht mehr mit festen Pausen, sondern schläft, bis Windows das Fenster des Spiels zeigt, und fragt dann die Brücke, bis sie antwortet. „shc beenden“ ist ein neues Befehlswort: Es schließt das Spiel, kommt zurück, sobald der Prozess weg ist, und leert die Befehlsdatei. Die erste Fassung von „start“ hing zwei Minuten; die Ursache ist gemessen und behoben. Deine Prüfungen stehen in der Liste, gebaut ist dafür noch kein Befehl.",
+ "projekt": "Selfaware-AI",
+ "sitzung": "SAI: Claude – SHC Befehle, Probestück",
+ "personen": "dfl",
+ "auftragsdatei": "Stand: Selfaware-AI b6c72baa (GitHub gleich). Geändert: src/selfaware/game/ucp/shc.py (start, menue, neu: beenden), befehl.py (eine Funktion neu), tools/windows/start_check.py, ai/run.py; neue Tests test_shc_start_beenden.py und test_start_check_until.py. Liste: …\\Tools\\Claude - SHC Befehle\\BEFEHLE.md. Belege: Documents\\DD-Berichte\\SAI\\belege\\2026-12-23_shc-befehle.",
+ "schlagwort": "befehle",
+ "frage": {
+  "text": "Passt die Form des Probestücks – soll ich die übrigen Befehle (Lobby aufstellen, Gefecht starten, laden, speichern, Sandkasten, Burgenbau) genauso bereinigen und je einmal in Vanilla ausprobieren?",
+  "rat": "Vorschlag: ja, in dieser Reihenfolge, und als Erstes danach den Prüf-Befehl aus deinem Satz („läuft es, hat es richtig geladen, hängt es, hat die KI geladen“). Fragen sammle ich und lege sie dir nach jedem fertigen Stück im Blatt vor, statt dazwischen anzuhalten."
+ },
+ "punkte": [
+  {
+   "titel": "Vorher und nachher, gemessen in Vanilla",
+   "hint": "jede Zahl mit ihrer Beleg-Datei",
+   "rat": "Vorschlag: ansehen. Die faire Zahl ist die mittlere Zeile; die obere vergleicht einen kalten mit einem warmen Spielstart.",
+   "marke": "ansehen",
+   "html": "<table><tr><th>Was</th><th>Vorher</th><th>Nachher</th><th>Beleg</th></tr><tr><td><code>shc start</code>, vom Aufruf bis „OK … Hauptmenü“</td><td>25,99 s, mit einer Fehlerspur in der Ausgabe. Das Spiel selbst lud dabei rund 21 s (kalter Start).</td><td>2,69 s und 2,70 s, ohne Fehlerspur. Das Spiel selbst lud in unter einer Sekunde (warmer Start).</td><td><code>vorher_shc_start.txt</code>, <code>nachher2_shc_start.txt</code>, <code>nachher3_endstand.txt</code></td></tr><tr><td>Derselbe Befehl, nur der Teil ab „Brücke aktiv“ bis zur Rückkehr</td><td>4,9 s</td><td>2,3 s</td><td>Zeitstempel im Protokoll des Spiels gegen das Ende des Befehls</td></tr><tr><td>Spiel schließen</td><td>2,55 s, danach die Befehlsdatei von Hand leeren</td><td><code>shc beenden</code>: 0,31 s und 0,34 s, Befehlsdatei danach leer</td><td><code>vorher_beenden.txt</code>, <code>nachher_shc_beenden.txt</code>, <code>nachher2_zustand_beenden.txt</code></td></tr><tr><td>Zeilen mit Zeitwerten in den Befehls-Werkzeugen</td><td>93</td><td>88</td><td>gezählt mit den Mustern deines Zeit-Wächters; Liste in <code>zeitwerte_in_den_befehlen.txt</code></td></tr></table><p><b>Auch ausprobiert:</b> <code>shc start</code> bei schon laufendem Spiel (startet nicht neu, geht nur ins Hauptmenü), <code>shc beenden</code> ohne laufendes Spiel (leert nur die Datei), und SamurAIs Starter, der das Spiel jetzt über denselben Start startet und keinen eigenen mehr hat.</p><p><b>Nicht ausprobiert:</b> die Instanzen Team-Liga und Steam; ein Start, bei dem das Spiel eine Fehlermeldung zeigt (dafür gibt es nur den Test mit nachgestelltem Spiel).</p>"
+  },
+  {
+   "titel": "Wie ein bereinigter Befehl aussieht",
+   "hint": "das Muster, nach dem ich die anderen machen würde",
+   "rat": "Vorschlag: so für alle Befehle.",
+   "marke": "freigeben",
+   "html": "<p>Ein Befehl wartet auf ein <b>Zeichen des Spiels</b>, nicht auf die Uhr. Im Probestück sind das vier Zeichen:</p><ul><li><b>Das Fenster des Spiels erscheint</b> (Windows meldet es sofort): Darauf schläft <code>start</code>.</li><li><b>Der Prozess ist weg:</b> Darauf schläft <code>beenden</code>.</li><li><b>Das Feld des Spiels für einen Bildschirmwechsel:</b> Es steht in Ruhe auf −1 und während des Wechsels auf 0 (gemessen, <code>messung_bildschirmwechsel.txt</code>). Daran erkennt der Weg ins Hauptmenü, dass der Wechsel fertig ist. Steht kein Wechsel an und der Bildschirm ist der falsche, meldet der Befehl einen Fehler, statt endlos nachzusehen.</li><li><b>Die Antwort der Brücke</b> auf eine Frage.</li></ul><p><b>Jeder Fehler sagt, was gesehen wurde:</b> „Spiel hat nicht geladen: …“ mit den letzten Zeilen der Startprüfung, „Fenster da, aber das Protokoll nennt die Brücke nicht“, „Spiel ist wieder beendet“.</p><p><b>Grenze, bewusst:</b> Hängt das Spiel, ohne irgendetwas zu zeigen, kommt der Befehl nicht zurück. Das folgt deiner Entscheidung vom 21.12. („es gibt einen pusher der zeigt ob das spiel läuft oder nicht“). Ob es doch ein Netz dafür geben soll, steht unten bei den Zeiten.</p>"
+  },
+  {
+   "titel": "Was ich dabei gefunden habe",
+   "hint": "die erste Fassung hing, und warum",
+   "rat": "Zur Kenntnis. Der Fund betrifft auch die Startprüfung von gestern.",
+   "marke": "ansehen",
+   "html": "<p><b>Die erste Fassung von <code>start</code> hing zwei Minuten</b> (09:23:30 bis 09:25:43) und kam erst zurück, als ein anderer Befehl von mir das Protokoll des Spiels las.</p><p><b>Ursache, gemessen:</b> Windows meldet nicht, dass eine Datei gewachsen ist, solange ein anderes Programm sie offen hält. Die Meldung kommt erst, wenn jemand die Datei anfasst. Das Protokoll des Spiels wuchs in der Zeit alle 8 Sekunden um eine Zeile; zwei Wächter schliefen trotzdem (<code>nachher_shc_start.txt</code>).</p><p><b>Folge für gestern:</b> Die Startprüfung, die ich am 22.12. als „Melder ohne Uhr“ gebaut habe, hatte dieselbe Schwäche. Sie sah gut aus, weil nebenher immer etwas im Takt ins Protokoll schaute. Sie liest das Protokoll jetzt, wenn ein Fenster des Spiels erscheint und wenn das Spiel endet, und ihre Beschreibung sagt die Grenze ehrlich.</p><p><b>Was wirklich sofort gemeldet wird:</b> ein Fenster, das Ende eines Prozesses, und eine Datei, die neu angelegt oder umbenannt wird (so schreibt das Auge seine Ansicht).</p><p><b>Zwei Dinge hat erst die ganze Testreihe gefangen:</b> Das Repo zählt deutsche Namen im Code und lässt keine neuen zu; meine neuen Funktionen hießen deutsch und heißen jetzt englisch (das Befehlswort bleibt <code>beenden</code>). Und ein Test verlangt, dass jeder Befehl erst an den Beobachtern vorbei in die Befehlsdatei geht; mein neues Ablegen läuft jetzt auch an ihnen vorbei.</p>"
+  },
+  {
+   "titel": "Was an Zeit übrig bleibt, und mein Vorschlag dazu",
+   "hint": "der Kanal, den alle Befehle teilen",
+   "rat": "Vorschlag: den Kanal jetzt so lassen und erst umbauen, wenn die Brücke eine Quelle im Repo hat. Bis dahin bereinige ich die Befehle selbst.",
+   "marke": "frage",
+   "html": "<p>In <code>start</code>, dem Weg ins Hauptmenü und <code>beenden</code> steht keine eigene Zeit mehr. Unter ihnen liegt aber der <b>Befehlskanal</b>, den alle Befehle teilen. Er schaut im Takt ins Protokoll des Spiels und gibt nach einer Obergrenze auf. Diese Werte stehen heute im Code (gelesen, nicht geändert):</p><ul><li>Nachsehen alle 20 Millisekunden, bis die Antwort da ist</li><li>Obergrenze je nach Aufruf 2,5, 3 oder 4 Sekunden; läuft ein zweiter Lenker mit, 20 Sekunden</li><li>Sperre für zwei Lenker: Nachsehen alle 5 Millisekunden, höchstens 30 Sekunden</li></ul><p><b>Warum ich den Takt nicht einfach durch ein Zeichen ersetzen kann:</b> Die Antworten der Brücke stehen im Protokoll des Spiels, und genau dessen Wachsen meldet Windows nicht (Punkt davor).</p><p><b>Sauberer Weg:</b> Die Brücke schreibt jede Antwort in eine kleine eigene Datei und benennt sie um, so wie das Auge es tut. Das Umbenennen meldet Windows sofort; der Kanal könnte darauf schlafen und bräuchte keinen Takt mehr. Das ist ein Umbau der Brücke, und die hat noch keine eine Quelle im Repo (Blatt zu den SHC-Befehlen, Punkt 5).</p><p><b>Offen für dich:</b> ob ein Befehl ein Netz bekommen soll für den Fall, dass das Spiel hängt und gar nichts zeigt. Heute kommt er dann nicht zurück.</p>"
+  },
+  {
+   "titel": "Deine Prüfungen: läuft es, hat es richtig geladen, hängt es, hat die KI geladen",
+   "hint": "in der Liste eingetragen, als Befehl noch nicht gebaut",
+   "rat": "Vorschlag: als Nächstes bauen, ein Wort für alle Fragen.",
+   "marke": "offen",
+   "html": "<p>In der Liste steht jetzt ein eigener Abschnitt dazu („Is everything all right“) und in der Wunschliste der Befehl <code>pruefe</code>. Heute kommt die Antwort aus mehreren Stellen:</p><table><tr><th>Frage</th><th>Woher die Antwort heute kommt</th></tr><tr><td>Läuft das Spiel?</td><td><code>shc zustand</code> (antwortet, Bildschirm, Takt)</td></tr><tr><td>Hat es richtig geladen?</td><td>Startprüfung: Fehlerzeilen in den zwei Protokollen, ein Fehlerfenster, ein Absturz</td></tr><tr><td>Hängt es?</td><td>kein Befehl. Zeichen: Prozess da, aber keine Antwort; oder der Takt steht, obwohl nicht pausiert ist</td></tr><tr><td>Hat die Brücke geladen, und welche?</td><td>von Hand im Protokoll; welche Fassung eingebaut ist, lässt sich mit nichts vergleichen, solange es keine eine Quelle gibt</td></tr><tr><td>Hat SamurAIs Charakter geladen?</td><td>von Hand: Zeile „Applied AI Options“ im Protokoll, sie steht in der Gegnerauswahl</td></tr><tr><td>Hat das Auge geladen?</td><td>von Hand: Zeile „eye.lua loaded“, die Ansichts-Datei ändert sich und nennt den Bildschirm</td></tr><tr><td>Läuft SamurAIs Starter, und nur einer?</td><td>seine Zeilen im Lauf-Protokoll; ein zweiter weigert sich</td></tr></table><p><b>Für „hängt es“ habe ich eine Idee, nicht ausprobiert:</b> Windows ersetzt das Fenster eines Programms, das nicht mehr reagiert, durch ein Ersatzfenster mit dem Zusatz „Keine Rückmeldung“. Das Erscheinen dieses Fensters wäre ein Zeichen, auf das die Startprüfung schon heute hören kann.</p>"
+  },
+  {
+   "titel": "Dein Freizettel",
+   "hint": "Antwort auf deine Frage, ob du mir einen schreiben sollst",
+   "rat": "Vorschlag: ja, schreib ihn. Den Wächter dazu musst du oder eine andere Sitzung einstellen, nicht ich.",
+   "marke": "frage",
+   "html": "<p>Du hast geschrieben: „du musst mich nicht mehr fragen sondern einfach nur ankündigen … Soll ich dir einen freizettel schreiben was du alles darfst ohn meine erlaubnis? Also du darfst all die befehle dort jederzeit ausführung und dur darfst aug git pushen/pullen wie du willst … nur mache das sporadisch“.</p><p><b>Ja, ein Freizettel hilft</b>, und zwar an genau einer Stelle: Dein Start-Wächter lässt einen Spielstart nur durch, wenn ich Worte aus deiner <i>letzten</i> Nachricht zitiere. Heute hat er deshalb zweimal angehalten, obwohl du das Starten schon erlaubt hattest; ich musste dich dafür jedes Mal neu fragen. Solange der Wächter so prüft, muss ich fragen, auch wenn du es nicht willst.</p><p><b>Was dafür nötig wäre:</b> eine Datei mit dem, was ich ohne Frage darf (alle Befehle aus <code>BEFEHLE.md</code>, Git holen und hochladen), und der Start-Wächter liest sie. Die Datei kann ich dir als Entwurf hinlegen. <b>Den Wächter selbst stelle ich nicht um:</b> An meinen eigenen Sperren ändere ich nichts, auch nicht auf Bitte. Das musst du selbst tun oder einer anderen Sitzung auftragen.</p><p><b>Was ich mir gemerkt habe</b> (steht im Gedächtnis, mit deinem Wortlaut): Befehle der Liste jederzeit, nur ansagen. Git frei, aber selten und gebündelt. Fragen sammeln und am Ende eines Stücks stellen.</p>"
+  },
+  {
+   "titel": "Halte der Wächter in diesem Stück",
+   "hint": "drei Halte, je mit dem, was ich danach getan habe",
+   "rat": "Zur Kenntnis. Die ersten zwei sind Fälle für die Wächter-Messung der Sitzung CWK.",
+   "marke": "ansehen",
+   "html": "<table><tr><th>Wächter</th><th>Was er anhielt</th><th>Was ich danach getan habe</th></tr><tr><td>Zeit</td><td>Den Umbau von <code>shc.py</code>: Mein Änderungsbefehl zitierte die zwei alten Zeilen mit den Zeiten, die ich herausnahm.</td><td>Dich gefragt. Deine Antwort: „ja fürs ganze und für alle befehle“. Seitdem ersetze ich ganze Funktionen, ohne die alte Zeile zu zitieren.</td></tr><tr><td>Zahlen</td><td>Denselben Umbau: Als Einfügestelle stand eine alte Zeile mit Zahlen im Befehl.</td><td>Dir gesagt, die Einfügestelle an eine Zeile ohne Zahlen gelegt. Meine neuen Zeilen tragen ihre Quelle.</td></tr><tr><td>Start</td><td>Den ersten Start zum Ausprobieren: Deine letzte Nachricht war die Antwort zum Zeit-Wächter.</td><td>Dich gefragt, mit deiner Antwort gestartet.</td></tr></table><p><b>Ein eigener Ausrutscher:</b> Ich habe den Formatierer einmal auf eine einzelne alte Datei losgelassen, die das Repo absichtlich davon ausnimmt; er schrieb sie groß um. Am Umfang der Änderung bemerkt, zurückgenommen, nur meine Funktion neu eingefügt. Die Regel dazu stand schon in meinem Gedächtnis („nur mit Punkt“).</p>"
+  }
+ ]
+}
