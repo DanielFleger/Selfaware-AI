@@ -295,12 +295,70 @@ def only_one(name):
     return None if ctypes.get_last_error() == ALREADY_EXISTS else handle
 
 
-def read_eye(path):
-    """The eye's view, or None while the eye is just swapping the file in."""
+GENERIC_READ = 0x80000000  # source: WinNT.h GENERIC_READ
+SHARE_ALL = 0x1 | 0x2 | 0x4  # source: WinNT.h FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE
+OPEN_EXISTING = 3  # source: fileapi.h OPEN_EXISTING
+_kernel = []  # kernel32 with CreateFileW declared, made at the first read
+
+
+def open_shared(path):
+    """Open a file for reading without locking it against its writer.
+
+    Python's own open() does not let another program remove or rename the file while it is open. The eye swaps its file
+    in by exactly that (remove the old one, rename the side file), so a reader that held eye.json at that moment made the
+    swap fail: the side file stayed, and in a menu - where the eye is not called again - that view was lost. Measured on
+    the laptop on 23.12.2026: in the game at 19:29:36 with this starter attached, and outside the game with the real
+    eye.lua (DD-Berichte/SAI/belege/2026-12-23_shc-befehle/auge_tausch_mit_leser.txt). Opened with FILE_SHARE_DELETE, the
+    file can be swapped while this handle is open; the handle then still reads the view from before the swap."""
+    if sys.platform != "win32":
+        return io.open(path, "rb")
+    import msvcrt
+
+    if not _kernel:
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.CreateFileW.restype = wintypes.HANDLE
+        k32.CreateFileW.argtypes = [
+            wintypes.LPCWSTR,
+            wintypes.DWORD,
+            wintypes.DWORD,
+            ctypes.c_void_p,
+            wintypes.DWORD,
+            wintypes.DWORD,
+            wintypes.HANDLE,
+        ]
+        k32.CloseHandle.argtypes = [wintypes.HANDLE]
+        _kernel.append(k32)
+    k32 = _kernel[0]
+    handle = k32.CreateFileW(path, GENERIC_READ, SHARE_ALL, None, OPEN_EXISTING, 0, None)
+    if handle in (None, ctypes.c_void_p(-1).value):  # WinBase.h INVALID_HANDLE_VALUE
+        raise ctypes.WinError(ctypes.get_last_error())
     try:
-        return json.load(io.open(path, encoding="utf-8"))
+        return io.open(msvcrt.open_osfhandle(handle, os.O_RDONLY), "rb")
+    except Exception:
+        k32.CloseHandle(handle)
+        raise
+
+
+def read_eye(path):
+    """(view, written): the eye's view and the moment its file was written - the file's own time stamp in nanoseconds,
+    taken from the very handle the view is read from. (None, None) while the eye is just swapping the file in."""
+    try:
+        with open_shared(path) as file:
+            written = os.fstat(file.fileno()).st_mtime_ns
+            return json.loads(file.read().decode("utf-8")), written
     except (OSError, ValueError):
-        return None
+        return None, None
+
+
+def mark(view, written):
+    """What tells one view of the eye from another: the moment its file was written, and its tick, map and screen.
+
+    A view is new when the eye wrote its file again - also with the same tick, map and screen. That is a saved game
+    loaded at the tick the last view stood at. Measured on the laptop on 23.12.2026 (pruefe_probelauf_laptop.txt, steps 8
+    and 9): she had attached to a match held at tick 318, the save was loaded twice, the eye wrote tick 318 on the match
+    screen again each time, and she took it for the view she already knew and said nothing. Tick, map and screen stay in
+    the mark for a file system that keeps time too coarsely to tell two writes apart."""
+    return (written, view["tick"], view.get("map"), view.get("view"))
 
 
 def refresh_eye(bridge):
@@ -381,9 +439,10 @@ def main(argv):
     )
     # as a partner: a look with shc beside her (pruefe, zustand) must not lock her out of the command channel
     atexit.register(shc.share_channel().freigeben)
-    stale = read_eye(eye_file)
-    # a view is new when its tick, its map or its screen is: the eye also writes when only the screen changed
-    seen = (stale["tick"], stale.get("map"), stale.get("view")) if stale and slot is None else None
+    stale, written = read_eye(eye_file)
+    # what lies in the file when she starts is not new: it can be the last view of an earlier game run. Everything the
+    # eye writes from now on is new (mark) - also a view with the same tick, map and screen as this one
+    seen = mark(stale, written) if stale and slot is None else None
     change = k32.FindFirstChangeNotificationW(base, True, check.FILE_NOTIFY)
     if change in (None, check.BAD_HANDLE):
         say("Ich kann den Spielordner nicht beobachten (Fehler %d)." % ctypes.get_last_error())
@@ -410,10 +469,10 @@ def main(argv):
                 % ctypes.get_last_error()
             )
             return 1
-        view = read_eye(eye_file)
-        if view is None or (view["tick"], view.get("map"), view.get("view")) == seen:
+        view, written = read_eye(eye_file)
+        if view is None or mark(view, written) == seen:
             continue
-        seen = (view["tick"], view.get("map"), view.get("view"))
+        seen = mark(view, written)
         try:
             player.step(view)
             trouble = None

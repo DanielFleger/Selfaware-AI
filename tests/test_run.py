@@ -4,11 +4,17 @@ The stand-in answers in the bridge's own line formats (logik.lua). No game, no c
 one. Several cases come from the checker's findings of 23.12.2026."""
 
 import importlib.util
+import json
+import os
 import sys
 from pathlib import Path
 
 import pytest
 
+EYE_TICK, EYE_VIEW = (
+    0x0117CADC,
+    0x01FE7D1C,
+)  # source: ai/eye/eye.lua TICK and VIEW (the same addresses)
 PATH = Path(__file__).resolve().parent.parent / "ai" / "run.py"
 spec = importlib.util.spec_from_file_location("samurai_run", PATH)
 run = importlib.util.module_from_spec(spec)
@@ -494,8 +500,9 @@ def test_the_eye_next_to_the_bridge_is_replaced_only_when_it_differs(tmp_path):
 
 def starter_run(monkeypatch, tmp_path, views):
     """The starter's own loop (run.main) against stand-ins for Windows, the start check, the tool and the player.
-    `views` is what the eye's file holds at each read: the first one before the loop, then one per wake-up; None stands
-    for a read that fell into the eye's swap of the file. After the last view the game ends. Returns what happened."""
+    `views` is what each read of the eye's file gives, as (view, written): the first one before the loop, then one per
+    wake-up. `written` stands for the file's time stamp - the same number means the same write of the eye. None stands
+    for a read that fell into the eye's swap of the file. After the last read the game ends. Returns what happened."""
     from selfaware.game.ucp import shc
 
     happened = {"said": [], "stepped": [], "channel": [], "at_exit": [], "emptied": 0, "started": 0}
@@ -570,7 +577,7 @@ def starter_run(monkeypatch, tmp_path, views):
     monkeypatch.setattr(run, "say", happened["said"].append)
     monkeypatch.setattr(run, "only_one", lambda name: "lock handle")
     monkeypatch.setattr(run, "building_table", lambda: TABLE)
-    monkeypatch.setattr(run, "read_eye", lambda path: next(reads))
+    monkeypatch.setattr(run, "read_eye", lambda path: next(reads) or (None, None))
     monkeypatch.setattr(run, "Player", Watcher)
     monkeypatch.setattr(run.atexit, "register", happened["at_exit"].append)
     monkeypatch.setattr(shc, "starter_lock_name", lambda: "SamurAI-test")
@@ -586,30 +593,94 @@ def test_the_starter_takes_the_channel_as_a_partner_and_gives_it_back_at_its_end
 ):
     # the checker's R1 of 23.12.2026: she sent without being a partner, so a look with shc beside her locked her out
     # ("KANAL BELEGT"), and an order that never went out stayed noted as given
-    happened = starter_run(monkeypatch, tmp_path, [view(1, screen=41)])
+    happened = starter_run(monkeypatch, tmp_path, [(view(1, screen=41), 1)])
     assert happened["channel"] == ["taken as a partner before wake-up 1"]
     for at_her_end in happened["at_exit"]:
         at_her_end()
     assert happened["channel"][1:] == ["given back"]
 
 
-def test_a_view_is_new_when_its_tick_its_map_or_its_screen_is(monkeypatch, tmp_path):
-    # the checker's R5 of 23.12.2026: a saved game loaded through the menu stands at its tick - the eye writes the same
-    # tick again with the match screen, and she skipped that view because the tick was not new
+def test_a_view_is_new_when_the_eye_wrote_its_file_again_also_at_the_same_tick_map_and_screen(
+    monkeypatch, tmp_path
+):
+    # measured in the game on the laptop on 23.12.2026 (pruefe_probelauf_laptop.txt, steps 8 and 9): she had attached to
+    # a match held at tick 318, the save was loaded at that very tick, the eye wrote tick 318 on the match screen again -
+    # and she took it for the view she had found at her start. It is also the case behind the checker's R5 on the PC.
     views = [
-        view(50, screen=41),  # what the file held when she started: nothing new
-        view(50, screen=41),
-        view(50, screen=14),  # the same tick, now the match screen
-        view(50, screen=14),
+        (view(318), 1),  # what lay in the file when she started: not new
+        (
+            view(318),
+            1,
+        ),  # Windows reported a change in the game's folder, but the eye's file is still that write
+        (view(318), 2),  # the eye wrote the same tick, map and screen again: the loaded game
         None,  # a read that fell into the eye's swap of the file
-        view(50, screen=14, map_name="B"),  # the next match, held at the same tick on another map
-        view(51, screen=14, map_name="B"),
+        (view(318), 2),
+        (view(319), 3),
+    ]
+    happened = starter_run(monkeypatch, tmp_path, views)
+    assert happened["stepped"] == [(318, "A", 14), (319, "A", 14)]
+
+
+def test_tick_map_and_screen_tell_views_apart_where_the_files_time_cannot(monkeypatch, tmp_path):
+    # the checker's R5 of 23.12.2026: the same tick written again with the match screen was skipped. Every read here has
+    # the same time stamp, as on a file system that keeps time too coarsely.
+    views = [
+        (view(50, screen=41), 1),  # what the file held when she started: nothing new
+        (view(50, screen=41), 1),
+        (view(50, screen=14), 1),  # the same tick, now the match screen
+        (view(50, screen=14), 1),
+        (
+            view(50, screen=14, map_name="B"),
+            1,
+        ),  # the next match, held at the same tick on another map
+        (view(51, screen=14, map_name="B"), 1),
     ]
     happened = starter_run(monkeypatch, tmp_path, views)
     assert happened["stepped"] == [(50, "A", 14), (50, "B", 14), (51, "B", 14)]
 
 
 def test_when_the_game_ends_she_empties_the_command_file_and_stops(monkeypatch, tmp_path):
-    happened = starter_run(monkeypatch, tmp_path, [view(1, screen=41)])
+    happened = starter_run(monkeypatch, tmp_path, [(view(1, screen=41), 1)])
     assert (happened["code"], happened["emptied"], happened["started"]) == (0, 1, 0)
     assert happened["said"][-1] == "Das Spiel ist beendet. SamurAI hört auf."
+
+
+def test_the_eyes_file_is_read_together_with_the_moment_it_was_written(tmp_path):
+    file = tmp_path / "eye.json"
+    assert run.read_eye(str(file)) == (None, None)  # no file yet
+    file.write_text(json.dumps(view(7)), encoding="utf-8")
+    assert run.read_eye(str(file)) == (view(7), os.stat(file).st_mtime_ns)
+    file.write_text('{"tick": 7, "vi', encoding="utf-8")  # a file that is not whole
+    assert run.read_eye(str(file)) == (None, None)
+
+
+def test_reading_the_eyes_file_does_not_make_the_eyes_swap_fail(tmp_path, monkeypatch):
+    # measured on the laptop on 23.12.2026: with the starter attached, the eye's swap failed when the screen changed
+    # (19:29:36, the side file stayed and the view was lost); outside the game the real eye.lua showed why - a reader
+    # that holds eye.json the way Python's own open() does blocks the eye's remove and rename
+    # (DD-Berichte/SAI/belege/2026-12-23_shc-befehle/auge_tausch_mit_leser.txt). The real eye runs here; only the
+    # game's memory is a stand-in.
+    lupa = pytest.importorskip("lupa")
+    folder = tmp_path / "ucp" / "villagestudio"
+    folder.mkdir(parents=True)
+    monkeypatch.chdir(tmp_path)
+    memory = {EYE_TICK: 318, EYE_VIEW: 14}
+    lua = lupa.LuaRuntime(unpack_returned_tuples=True)
+    core = lua.eval("{}")
+    core.readInteger = core.readSmallInteger = core.readByte = lambda address: memory.get(
+        address, 0
+    )
+    core.readString = lambda address: ""
+    lua.globals().core = core
+    eye = lua.execute((PATH.parent / "eye" / "eye.lua").read_text(encoding="utf-8"))
+    eye.tick()
+    with run.open_shared(str(folder / "eye.json")) as she_reads:
+        memory[EYE_VIEW] = (
+            41  # just then the game changes its screen, and the eye swaps the new view in
+        )
+        eye.tick()
+        assert json.loads((folder / "eye.json").read_text(encoding="utf-8"))["view"] == 41
+        assert not (folder / "eye.json.tmp").exists()
+        assert (
+            json.loads(she_reads.read())["view"] == 14
+        )  # her handle still holds the view from before the swap
