@@ -14,6 +14,13 @@ lupa = pytest.importorskip("lupa")
 
 EYE = Path(__file__).resolve().parent.parent / "ai" / "eye" / "eye.lua"
 TICK, VIEW = 0x0117CADC, 0x01FE7D1C  # source: ai/eye/eye.lua TICK and VIEW (the same addresses)
+MAP_NAME = 0x01A22F9C  # source: ai/eye/eye.lua MAP_NAME (the same address)
+
+
+def name_the_map(memory, name):
+    """Put the map's name into the stand-in memory, byte by byte with a zero at its end, as the game holds it."""
+    for place, letter in enumerate(name.encode("ascii") + b"\0"):
+        memory[MAP_NAME + place] = letter
 
 
 globals_of = []  # the Lua globals of the eye under test: fail_swaps = how many swaps of the file fail next
@@ -86,3 +93,55 @@ def test_a_view_whose_swap_failed_is_written_again_at_the_next_call(eye):
     assert read()["view"] == 41  # the swap failed: the old view still stands
     tick()  # nothing changed in the game - but the view was never written
     assert (read()["tick"], read()["view"]) == (50, 14)
+
+
+def test_after_a_failed_swap_the_next_match_at_the_same_tick_and_screen_is_written(eye):
+    # the checker's R4 of 23.12.2026, with the real eye.lua: match A held at tick 1, that swap fails, then match B is
+    # held at tick 1 too - tick and screen equal the view that was never written, and the file kept map A for good
+    tick, memory, read = eye
+    memory.update({TICK: 0, VIEW: 41})
+    name_the_map(memory, "A")
+    tick()
+    memory.update({TICK: 1, VIEW: 14})
+    globals_of[0].fail_swaps = 1
+    tick()
+    assert (read()["tick"], read()["view"], read()["map"]) == (
+        0,
+        41,
+        "A",
+    )  # the view of match A was lost
+    name_the_map(memory, "B")  # the next match stands at the same tick on the same screen
+    tick()
+    assert (read()["tick"], read()["view"], read()["map"]) == (1, 14, "B")
+
+
+def test_after_a_failed_swap_a_game_back_at_the_last_written_tick_and_screen_is_written_too(eye):
+    # match A is written at tick 1; the way back to the menu is the view whose swap fails; match B then stands at tick 1
+    # on the match screen - the very tick and screen of the last view that WAS written. The view before the failed one
+    # must not count as "the last one" either, or the file keeps map A.
+    tick, memory, read = eye
+    memory.update({TICK: 1, VIEW: 14})
+    name_the_map(memory, "A")
+    tick()
+    assert (read()["tick"], read()["view"], read()["map"]) == (1, 14, "A")
+    memory[VIEW] = 41
+    globals_of[0].fail_swaps = 1
+    tick()
+    memory[VIEW] = 14
+    name_the_map(memory, "B")
+    tick()
+    assert (read()["tick"], read()["view"], read()["map"]) == (1, 14, "B")
+
+
+def test_a_swap_that_keeps_failing_is_tried_again_at_every_call_and_ends_when_it_works(eye):
+    # a reader that keeps the file open: no view is counted as written until one really is (the checker's Y6)
+    tick, memory, read = eye
+    memory.update({TICK: 7, VIEW: 14})
+    tick()
+    memory[TICK] = 8
+    globals_of[0].fail_swaps = 3
+    for _ in range(3):
+        tick()
+        assert read()["tick"] == 7
+    tick()
+    assert read()["tick"] == 8 and globals_of[0].fail_swaps == 0

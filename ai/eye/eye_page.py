@@ -206,14 +206,16 @@ def serve(src, unit_names, building_names, lords):
                 data = read_eye(src)
                 if data:
                     self.send(data)
-                    last = (data["tick"], data.get("view"))
+                    last = (data["tick"], data.get("map"), data.get("view"))
                 while True:
                     k32.WaitForSingleObject(change, INFINITE)  # sleeps until the eye writes again
                     k32.FindNextChangeNotification(change)
                     data = read_eye(src)
-                    if data and (data["tick"], data.get("view")) != last:  # the eye also writes a new screen
+                    # new is a view whose tick, map or screen is new - the same key as SamurAI's starter (ai/run.py): the
+                    # eye also writes when only the screen changes, and the next match can stand at the same tick
+                    if data and (data["tick"], data.get("map"), data.get("view")) != last:
                         self.send(data)
-                        last = (data["tick"], data.get("view"))
+                        last = (data["tick"], data.get("map"), data.get("view"))
             except (ConnectionError, OSError):  # the page was closed
                 pass
             finally:

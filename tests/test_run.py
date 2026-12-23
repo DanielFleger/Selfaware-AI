@@ -490,3 +490,126 @@ def test_the_eye_next_to_the_bridge_is_replaced_only_when_it_differs(tmp_path):
     (tmp_path / "eye.lua").write_bytes(b"-- an older eye")
     assert run.refresh_eye(str(tmp_path)) is True
     assert b"view = int(VIEW)" in (tmp_path / "eye.lua").read_bytes()
+
+
+def starter_run(monkeypatch, tmp_path, views):
+    """The starter's own loop (run.main) against stand-ins for Windows, the start check, the tool and the player.
+    `views` is what the eye's file holds at each read: the first one before the loop, then one per wake-up; None stands
+    for a read that fell into the eye's swap of the file. After the last view the game ends. Returns what happened."""
+    from selfaware.game.ucp import shc
+
+    happened = {"said": [], "stepped": [], "channel": [], "at_exit": [], "emptied": 0, "started": 0}
+    reads = iter(views)
+    folder_changed, game_ended = 0, 1  # the place of each handle in the list the loop sleeps on
+    woken = []
+
+    class Kernel:
+        @staticmethod
+        def FindFirstChangeNotificationW(folder, subtree, what):
+            return "change handle"
+
+        @staticmethod
+        def FindNextChangeNotification(handle):
+            return True
+
+    class User:
+        @staticmethod
+        def MsgWaitForMultipleObjects(count, handles, wait_all, how_long, wake_mask):
+            woken.append(count)
+            return folder_changed if len(woken) < len(views) else game_ended
+
+    class Handles(list):
+        """Stands in for a ctypes handle array: (H * n)(*handles)."""
+
+        def __mul__(self, count):
+            return lambda *handles: list(handles)
+
+    class Check:
+        k32, u32, H = Kernel, User, Handles()
+        FILE_NOTIFY = INFINITE = None
+        BAD_HANDLE = object()
+
+        @staticmethod
+        def folder():
+            return str(tmp_path)
+
+        @staticmethod
+        def game_process(base):
+            return 4711, "game handle"
+
+    class Channel:
+        @staticmethod
+        def freigeben():
+            happened["channel"].append("given back")
+
+    class Watcher:
+        """Stands in for the player: remembers which views reached her."""
+
+        def __init__(self, *args):
+            pass
+
+        def step(self, view):
+            happened["stepped"].append((view["tick"], view.get("map"), view.get("view")))
+
+    def load(name, *parts):
+        if name == "start_check":
+            return Check
+        raise OSError("no lexicon in this test")  # she says so and goes on with the code names
+
+    def share_channel():
+        happened["channel"].append("taken as a partner before wake-up %d" % (len(woken) + 1))
+        return Channel
+
+    def count(what):
+        def call():
+            happened[what] += 1
+
+        return call
+
+    monkeypatch.setattr(run, "load", load)
+    monkeypatch.setattr(run, "say", happened["said"].append)
+    monkeypatch.setattr(run, "only_one", lambda name: "lock handle")
+    monkeypatch.setattr(run, "building_table", lambda: TABLE)
+    monkeypatch.setattr(run, "read_eye", lambda path: next(reads))
+    monkeypatch.setattr(run, "Player", Watcher)
+    monkeypatch.setattr(run.atexit, "register", happened["at_exit"].append)
+    monkeypatch.setattr(shc, "starter_lock_name", lambda: "SamurAI-test")
+    monkeypatch.setattr(shc, "share_channel", share_channel)
+    monkeypatch.setattr(shc, "start_process", count("started"))
+    monkeypatch.setattr(shc, "empty_command_file", count("emptied"))
+    happened["code"] = run.main([])
+    return happened
+
+
+def test_the_starter_takes_the_channel_as_a_partner_and_gives_it_back_at_its_end(
+    monkeypatch, tmp_path
+):
+    # the checker's R1 of 23.12.2026: she sent without being a partner, so a look with shc beside her locked her out
+    # ("KANAL BELEGT"), and an order that never went out stayed noted as given
+    happened = starter_run(monkeypatch, tmp_path, [view(1, screen=41)])
+    assert happened["channel"] == ["taken as a partner before wake-up 1"]
+    for at_her_end in happened["at_exit"]:
+        at_her_end()
+    assert happened["channel"][1:] == ["given back"]
+
+
+def test_a_view_is_new_when_its_tick_its_map_or_its_screen_is(monkeypatch, tmp_path):
+    # the checker's R5 of 23.12.2026: a saved game loaded through the menu stands at its tick - the eye writes the same
+    # tick again with the match screen, and she skipped that view because the tick was not new
+    views = [
+        view(50, screen=41),  # what the file held when she started: nothing new
+        view(50, screen=41),
+        view(50, screen=14),  # the same tick, now the match screen
+        view(50, screen=14),
+        None,  # a read that fell into the eye's swap of the file
+        view(50, screen=14, map_name="B"),  # the next match, held at the same tick on another map
+        view(51, screen=14, map_name="B"),
+    ]
+    happened = starter_run(monkeypatch, tmp_path, views)
+    assert happened["stepped"] == [(50, "A", 14), (50, "B", 14), (51, "B", 14)]
+
+
+def test_when_the_game_ends_she_empties_the_command_file_and_stops(monkeypatch, tmp_path):
+    happened = starter_run(monkeypatch, tmp_path, [view(1, screen=41)])
+    assert (happened["code"], happened["emptied"], happened["started"]) == (0, 1, 0)
+    assert happened["said"][-1] == "Das Spiel ist beendet. SamurAI hört auf."
