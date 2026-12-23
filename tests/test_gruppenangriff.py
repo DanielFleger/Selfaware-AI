@@ -345,10 +345,18 @@ def test_partie_setzt_tempo_100_und_prueft_die_quittung(monkeypatch):
         def __init__(self, antwort):
             self.antwort, self.gesendet = antwort, []
 
-        def sende(self, befehl, warte, bis=None):
+        def sende(
+            self, befehl, warte=None, bis=None
+        ):  # since 23.12.2026 the tool names no time of its own here
             self.gesendet.append(befehl)
             return self.antwort
 
+    # since 23.12.2026 the speed is only set while a match shows (in a menu the bridge would never answer)
+    monkeypatch.setattr(
+        shc,
+        "zustand",
+        lambda: {"antwortet": True, "ansicht": shc.IN_PARTIE, "text": "Partie laeuft"},
+    )
     k = Kanal(["[selfaware-runtime]: TEMPO: 200 -> 100 (Ticks je Sekunde = Tempowert)."])
     monkeypatch.setattr(shc, "_kanal", lambda: k)
     assert "200 -> 100" in shc.tempo_setzen(spieler=3) and k.gesendet == [

@@ -1,17 +1,18 @@
 {
- "zeit": "23.12.2026 08:45",
- "daniel": "Ja, laufen lassen",
+ "zeit": "23.12.2026 10:29",
+ "daniel": "Ja, alle bereinigen",
+ "frage": "Passt die Form des Probestuecks - soll ich die uebrigen Befehle (Lobby aufstellen, Gefecht starten, laden, speichern, Sandkasten, Burgenbau) genauso bereinigen und je einmal in Vanilla ausprobieren?",
  "weg": "menue",
  "aufstellung": {
-  "karte": "as the lobby opens (picture probe3_lobby.png)",
-  "gold": "as the lobby shows",
-  "spiel": "as the lobby shows",
+  "zweck": "PROBE: Befehle starten/speichern/laden ausprobieren, es wird nicht gespielt",
+  "karte": "Close Encounters",
+  "gold": "Regler 3 (Vorgabe des Befehls)",
   "spieler": [
    "Mensch (unbespielt)",
-   "SamurAI auf dem Platz des Abts"
+   "Ratte"
   ],
   "teams": "keine",
-  "positionen": "wie in der Lobby"
+  "positionen": "wie die Lobby sie setzt"
  },
  "verbraucht": true
 }

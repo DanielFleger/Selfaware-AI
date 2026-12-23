@@ -15,13 +15,19 @@ REST, UNDER_WAY = shc.NO_CHANGE, 0
 
 
 def looks(monkeypatch, rows):
-    """lesen() hands out one (screen, change field) row per look; zustand() says what the last look saw."""
+    """lesen() hands out one (screen, change field) row per look; the state comes from that same look."""
     seen = []
 
     def lesen(stellen):
         row = rows[min(len(seen), len(rows) - 1)]
         seen.append(row)
-        return {shc.ANSICHT: [row[0]], shc.SCREEN_CHANGE: [row[1]]}
+        return {
+            shc.ANSICHT: [row[0]],
+            shc.SCREEN_CHANGE: [row[1]],
+            shc.GAMEOVER: [0],
+            shc.PAUSE: [1],
+            shc.TICK: [0],
+        }
 
     monkeypatch.setattr(shc, "lesen", lesen)
     monkeypatch.setattr(
@@ -76,7 +82,12 @@ def test_menue_pauses_and_changes_in_one_call_and_names_no_time(monkeypatch):
     monkeypatch.setattr(
         shc,
         "until_screen",
-        lambda wanted: {"antwortet": True, "ansicht": wanted, "pause": 0, "text": "Hauptmenue"},
+        lambda wanted, loading=False: {
+            "antwortet": True,
+            "ansicht": wanted,
+            "pause": 0,
+            "text": "Hauptmenue",
+        },
     )
     assert "Hauptmenue" in shc.menue()
     assert sent[0] == (([{"pause": True}, {"menue": shc.HAUPTMENUE}],), {})

@@ -81,6 +81,37 @@ NO_CHANGE = (
 )
 
 
+# The lobby and the editor by the game's own screen numbers, and the lobby's own marks for the map choice. Measured in
+# vanilla on 23.12.2026: DD-Berichte/SAI/belege/2026-12-23_shc-befehle/messung_zeichen_menues.txt
+LOBBY = 20  # source: measured 23.12.2026 (messung_zeichen_menues.txt), also 15.11.2026 21:29
+EDITOR = 12  # source: the command {"menue": 12} names it; measured 23.12.2026 (same file)
+MAP_SCROLL = (
+    0x01A24A64  # source: game code 0x004410D0, measured 23.12.2026: scroll offset of the map list
+)
+MAP_ROW = (
+    0x01A24A6C  # source: game code 0x004410D0, measured 23.12.2026: chosen row of the map list
+)
+MAP_READ = (
+    0x00B960B0  # source: game code 0x004410D0, measured 23.12.2026: entry whose map the lobby read
+)
+
+
+# The game's own field for the dialog on screen. While it saves or loads, the game shows its progress box; when the
+# file is written or the saved game stands, the field is back at "no dialog". Measured in vanilla on 23.12.2026:
+# DD-Berichte/SAI/belege/2026-12-23_shc-befehle/messung_zeichen_speichern_laden.txt
+MODAL = 0x01126604  # source: game code 0x004916C0 (currentModalDialog), measured 23.12.2026
+MODAL_BUSY = 14  # source: measured 23.12.2026 (same file): the progress box while saving or loading
+
+
+# The dialogs by the game's own numbers, and the number of maps in the list on screen.
+MODAL_LOAD = 9  # source: measured 23.12.2026 (messung_zeichen_speichern_laden.txt): the load dialog
+MODAL_SAVE = 10  # source: measured 23.12.2026 (same file): the save dialog
+MODAL_QUESTION = 11  # source: measured 23.12.2026 (same file): the game asks "overwrite?"
+MAP_COUNT = (
+    0x01A24A68  # source: game code 0x00442C30 (a table click is dropped if scroll + row >= this)
+)
+
+
 class Fehler(RuntimeError):
     pass
 
@@ -91,16 +122,19 @@ def _kanal():
     return B
 
 
-def senden(liste, warte=2.5, bis=None):
+def senden(liste, warte=None, bis=None):
     """Befehlsliste (mit ids) in EINEM Aufruf schicken - im Menue kommen Knoepfe nur als Liste an (Partie-starten.md, gemessen
-    15.11.). Gibt die neuen Modul-Logzeilen zurueck."""
+    15.11.). Gibt die neuen Modul-Logzeilen zurueck. Ohne Angabe gilt die eine Obergrenze des Kanals (befehl.sende); gibt ein
+    Aufrufer selbst eine an (alte Messskripte), wird sie durchgereicht."""
     B = _kanal()
     for c in liste:
         c.setdefault("id", B.neue_id())
+    if warte is None:
+        return B.sende({"befehle": liste}, bis=bis)
     return B.sende({"befehle": liste}, warte, bis=bis)
 
 
-def lesen(stellen, warte=4.0):
+def lesen(stellen, warte=None):
     """Mehrere Speicherstellen in EINEM Befehl lesen: stellen = [(adresse, worte)] -> {adresse: [int, ...]} (vorzeichenlos)."""
     z = senden(
         [{"peek": a, "worte": n} for a, n in stellen], warte, bis="PEEK 0x%08X" % stellen[-1][0]
@@ -217,12 +251,10 @@ def team_klicks(teams):
 # ---------------------------------------------------------------- Spiel
 
 
-def zustand():
-    """dict: antwortet, ansicht, text, gameover, pause, tick."""
-    try:
-        w = lesen([(ANSICHT, 1), (GAMEOVER, 1), (PAUSE, 1), (TICK, 1)])
-    except Exception as e:  # Kanal antwortet nicht: Spiel aus oder Modul nicht aktiv
-        return {"antwortet": False, "text": "Spiel antwortet nicht (%s)" % str(e)[:80]}
+def state_of(w):
+    """The dict of zustand() from one answer of the game (words read at ANSICHT, GAMEOVER, PAUSE, TICK and, if read, MODAL).
+    "dialog" is the dialog on screen (0 = none): while one is open the game counts no ticks although its pause field may
+    read 0 (game code 0x0046BD20, isGameHaltingMenuOpen)."""
     a, g, p, t = w[ANSICHT][0], w[GAMEOVER][0], w[PAUSE][0], w[TICK][0]
     if a == IN_PARTIE:
         text = (
@@ -232,7 +264,24 @@ def zustand():
         text = {HAUPTMENUE: "Hauptmenue", ENDBILD: "Endbildschirm (Partie vorbei)"}.get(
             a, "Ansicht %d" % a
         )
-    return {"antwortet": True, "ansicht": a, "text": text, "gameover": g, "pause": p, "tick": t}
+    return {
+        "antwortet": True,
+        "ansicht": a,
+        "text": text,
+        "gameover": g,
+        "pause": p,
+        "tick": t,
+        "dialog": w.get(MODAL, [0])[0],
+    }
+
+
+def zustand():
+    """dict: antwortet, ansicht, text, gameover, pause, tick, dialog."""
+    try:
+        w = lesen([(ANSICHT, 1), (GAMEOVER, 1), (PAUSE, 1), (TICK, 1), (MODAL, 1)])
+    except Exception as e:  # Kanal antwortet nicht: Spiel aus oder Modul nicht aktiv
+        return {"antwortet": False, "text": "Spiel antwortet nicht (%s)" % str(e)[:80]}
+    return state_of(w)
 
 
 def partie_sicher(z=None):
@@ -330,35 +379,81 @@ def start():
     return "Spiel %sHauptmenue: %s" % (text, zustand()["text"])
 
 
-def warte_ansicht(soll, frist=5.0):
-    """Statt fester Wartezeit: alle 0,05 s nachsehen, bis die Ansicht soll ist (Daniel 15.11. 21:25 "jede sekunde hier entsprechend
-    stunden"; gemessen 21:29: ein Menue-Befehl ist nach 0,3 s quittiert). soll: Zahl oder Pruefung auf die Ansicht."""
-    pruefe = soll if callable(soll) else (lambda a: a == soll)
-    ende = time.time() + frist
+def ask(places):
+    """lesen for a game that may be silent because it loads a map or a saved game: it is asked again as long as its
+    process runs. No clock of its own - every try ends with the channel's own cap, and every silent try is said aloud.
+    Raises when the game is gone. A game that hangs for good keeps this asking (Daniel 21.12.2026: no waiting times)."""
     while True:
-        z = zustand()
-        if z.get("antwortet") and pruefe(z["ansicht"]):
-            return z
-        if time.time() > ende:
-            raise Fehler("Ansicht %s nach %.0f s nicht erreicht: %s" % (soll, frist, z))
-        time.sleep(0.05)
+        try:
+            return lesen(places)
+        except Fehler as e:
+            pid = game_process_id()
+            if not pid:
+                raise Fehler("Spiel ist beendet (%s)" % e) from None
+            print(
+                "Spiel (Prozess %d) antwortet gerade nicht - frage wieder: %s" % (pid, e),
+                flush=True,
+            )
 
 
 def until_screen(wanted):
     """Come back when the game shows the wanted screen - by the game's own sign, not by the clock. `wanted`: a screen number
     or a check on it. While the game says a change is under way, look again; every look is answered by the game one
-    picture later. If no change is under way and the screen is not the wanted one, the change did not happen: Fehler.
-    Replaces warte_ansicht (which looks again on a clock) step by step; start and menue use it since 23.12.2026."""
+    picture later. If no change is under way and the screen is not the wanted one, the change did not happen: Fehler, and
+    it names every look. A game that is silent meanwhile (it loads a map) is asked again as long as it runs (ask).
+    Measured 23.12.2026 for the main menu, the lobby, the castle builder's map choice, every editor step and the match
+    start: the change field is set in the very answer to the command and back at rest when the new screen shows. The
+    buttons for saving and loading do NOT set it - they show the game's progress box (MODAL_BUSY)."""
     fits = wanted if callable(wanted) else (lambda a: a == wanted)
+    seen = []
     while True:
-        w = lesen([(ANSICHT, 1), (SCREEN_CHANGE, 1)])
+        w = ask(
+            [(ANSICHT, 1), (GAMEOVER, 1), (PAUSE, 1), (TICK, 1), (MODAL, 1), (SCREEN_CHANGE, 1)]
+        )
+        seen.append(
+            "%d/%s" % (w[ANSICHT][0], "-" if w[SCREEN_CHANGE][0] == NO_CHANGE else "change")
+        )
         if fits(w[ANSICHT][0]):
-            return zustand()
+            return state_of(w)  # the state from the same answer, no second look
         if w[SCREEN_CHANGE][0] == NO_CHANGE:
             raise Fehler(
-                "Bildschirm %d, der gewuenschte kam nicht und kein Wechsel ist unterwegs"
-                % w[ANSICHT][0]
+                "Bildschirm %d, der gewuenschte kam nicht und kein Wechsel ist unterwegs (gesehen: %s)"
+                % (w[ANSICHT][0], ", ".join(seen))
             )
+
+
+def held(z):
+    """The game stands at its first tick: paused and not past START_TICK. A game that still runs towards the tick pause is
+    looked at again; it counts its ticks up, so this ends: the pause has fired or the tick is past it. A game that cannot
+    count is an error at once: a dialog is open (the game halts then without setting its pause field, game code
+    0x0046BD20), the match is over, another screen shows, or no answer comes. So is a later tick."""
+
+    def runs_towards_the_pause(s):
+        return (
+            s.get("antwortet")
+            and s["ansicht"] == IN_PARTIE
+            and not s["gameover"]
+            and not s.get("dialog")
+            and s["pause"] != 1
+            and s["tick"] <= START_TICK
+        )
+
+    while runs_towards_the_pause(z):
+        z = zustand()
+    if not (
+        z.get("antwortet")
+        and z["ansicht"] == IN_PARTIE
+        and z["pause"] == 1
+        and z["tick"] <= START_TICK
+    ):
+        raise Fehler("nicht bei Takt %d angehalten: %s" % (START_TICK, z))
+    return z
+
+
+def disarm_tick_pause():
+    """Leave no tick pause armed. One that did not fire stops the NEXT game at its first tick (measured 23.12.2026: armed by
+    a failed castle builder start, it paused the editor that was opened afterwards)."""
+    senden([{"tickpause": "aus"}])
 
 
 def menue():
@@ -428,7 +523,7 @@ def kartenliste(neu=False):
     k = lesen([(KARTEN_INDEX, 200)])[KARTEN_INDEX]
     n = next((i for i, v in enumerate(k) if v == 0 and i > 0), len(k))
     stellen = [(KARTEN_NAME + kk * NAME_LAENGE, 10) for kk in k[:n]]
-    namen = lesen(stellen, 6.0)
+    namen = lesen(stellen)
     erg = [text_von(namen[a]) for a, _ in stellen], k[:n]
     try:
         with open(pfad, "w", encoding="utf-8") as f:
@@ -439,6 +534,14 @@ def kartenliste(neu=False):
 
 
 def karten(teil=""):
+    """Names of the skirmish maps. Only with the lobby open: the castle builder's maps and the saved games stand at the
+    same place in the game's memory, and this command reads and remembers whatever list is there (measured 23.12.2026)."""
+    z = zustand()
+    if z.get("ansicht") != LOBBY:
+        raise Fehler(
+            "die Gefechtskarten stehen nur bei offener Lobby im Speicher (jetzt: %s). Erst: shc aufstellen karte=... kis=..."
+            % z.get("text")
+        )
     namen = kartenliste(neu=True)[0]
     zeigen = [(i, nm) for i, nm in enumerate(namen) if teil.lower() in nm.lower()]
     return "%d Karten%s: %s" % (
@@ -448,14 +551,19 @@ def karten(teil=""):
     )
 
 
-def lesen_nach(befehle, warte=3.0):
-    """Befehle und peeks in EINEM Aufruf; gibt die gelesenen Stellen {adresse: [worte]} (vorzeichenlos)."""
-    aus = {}
-    for zeile in senden(befehle, warte):
-        m = re.search(r"PEEK 0x([0-9A-F]{8}): ([0-9A-F ]+)", zeile)
+def peeks_in(lines):
+    """{address: [words]} (unsigned) from the bridge's PEEK lines."""
+    found = {}
+    for line in lines:
+        m = re.search(r"PEEK 0x([0-9A-F]{8}): ([0-9A-F ]+)", line)
         if m:
-            aus[int(m.group(1), 16)] = [int(w, 16) & 0xFFFFFFFF for w in m.group(2).split()]
-    return aus
+            found[int(m.group(1), 16)] = [int(w, 16) & 0xFFFFFFFF for w in m.group(2).split()]
+    return found
+
+
+def lesen_nach(befehle, warte=None):
+    """Befehle und peeks in EINEM Aufruf; gibt die gelesenen Stellen {adresse: [worte]} (vorzeichenlos)."""
+    return peeks_in(senden(befehle, warte))
 
 
 def lobby():
@@ -477,7 +585,8 @@ def lobby():
 
 def aufstellen(karte, kis, teams="", plaetze="", art="1", gold="3", _wieder=False):
     """Lobby wie ein Mensch aufstellen: Hauptmenue -> Eigenes Gefecht, Karte, KIs, Teams, Schilder. Startet NICHT (das macht
-    starten mit Daniels Freigabe). Prueft am Ende Karte, Belegung und Teams aus dem Speicher."""
+    starten mit Daniels Freigabe). Prueft am Ende Karte, Belegung und Teams aus dem Speicher. Seit 23.12.2026 ohne eigene
+    Zeiten: den Bildschirmwechsel und die gelesene Karte zeigt das Spiel selbst an (until_screen, MAP_READ)."""
     ki = [int(x) for x in str(kis).split(",") if x.strip()]
     tm = [int(x) for x in str(teams).split(",") if x.strip()] if teams else []
     pl = [x for x in str(plaetze).split(",") if x.strip()] if plaetze else []
@@ -488,13 +597,18 @@ def aufstellen(karte, kis, teams="", plaetze="", art="1", gold="3", _wieder=Fals
     t0 = time.time()
     if zustand().get("ansicht") != HAUPTMENUE:
         menue()
-    senden([{"kreuzzug": 2}], 3.0)
-    warte_ansicht(
-        lambda a: a != HAUPTMENUE
-    )  # Lobby (Ansicht 20, gemessen 21:29)  # eigener Aufruf, sonst zu frueh (gemessen 15.11.)
+    senden([{"kreuzzug": 2}])
+    until_screen(LOBBY)
     namen, kliste = kartenliste()
-    n, roll, zeile = karten_eintrag(namen, karte)
-    # Aufruf 1: Karte, Spielart, Gold-Regler; im selben Aufruf die gemerkte Liste und die Platzzahl der Karte pruefen
+    try:
+        n, roll, zeile = karten_eintrag(namen, karte)
+    except Fehler:
+        # Die gemerkte Liste kann die eines anderen Bildschirms sein: Burgenbau-Karten und Spielstaende stehen an derselben
+        # Stelle im Speicher (gemessen 23.12.2026). Die Lobby ist jetzt offen - ihre Liste frisch lesen und noch einmal suchen.
+        namen, kliste = kartenliste(neu=True)
+        n, roll, zeile = karten_eintrag(namen, karte)
+    # Aufruf 1: Karte, Spielart, Gold-Regler; im selben Aufruf die gemerkte Liste pruefen und lesen, welchen Eintrag die Lobby
+    # gewaehlt hat, wessen Karte sie gelesen hat und wo deren Schilder stehen
     a = lesen_nach(
         [
             {"peek": KARTEN_INDEX + 4 * n, "worte": 1},
@@ -504,8 +618,17 @@ def aufstellen(karte, kis, teams="", plaetze="", art="1", gold="3", _wieder=Fals
             {"knopf": "LobbyMenu_SkirmishTypeAndBalance", "nr": 9 + int(gold)},
             {"peek": SPIELART, "worte": 1},
             {"peek": VORTEIL, "worte": 1},
+            {"peek": MAP_SCROLL, "worte": 1},
+            {"peek": MAP_ROW, "worte": 1},
+            {"peek": MAP_READ, "worte": 1},
+            {"peek": SCHILDER, "worte": 16},
         ]
     )
+    missing = [
+        hex(x) for x in (SPIELART, VORTEIL, MAP_SCROLL, MAP_ROW, MAP_READ, SCHILDER) if x not in a
+    ]
+    if missing:
+        raise Fehler("keine Antwort auf peek %s (Lobby)" % ", ".join(missing))
     if a.get(KARTEN_INDEX + 4 * n, [None])[0] != kliste[n]:
         if _wieder:
             raise Fehler(
@@ -516,15 +639,23 @@ def aufstellen(karte, kis, teams="", plaetze="", art="1", gold="3", _wieder=Fals
             neu=True
         )  # gemerkte Liste veraltet (neue Karten) - neu lesen und noch einmal aufstellen
         return aufstellen(karte, kis, teams, plaetze, art, gold, _wieder=True)
-    # Schilder erst lesen, wenn die neue Karte steht - im selben Aufruf wie die Kartenwahl stehen noch die alten (gemessen 21:50:
-    # "0 Plaetze" auf Battle Brother's Strife)
-    ende = time.time() + 3.0
-    while True:
-        sch = lesen([(SCHILDER, 16)])[SCHILDER]
-        platz = sum(1 for i in range(8) if sch[2 * i] != 0xFFFFFFFF)
-        if platz or time.time() > ende:
-            break
-        time.sleep(0.05)
+    if a[MAP_SCROLL][0] + a[MAP_ROW][0] != n:
+        raise Fehler(
+            "Karte '%s' (Eintrag %d) ist nicht gewaehlt: die Lobby steht auf Rollstand %d, Zeile %d"
+            % (namen[n], n, a[MAP_SCROLL][0], a[MAP_ROW][0])
+        )
+    # Die Schilder gehoeren erst zur neuen Karte, wenn die Lobby deren Kopf gelesen hat; sie merkt sich den Eintrag (MAP_READ).
+    # In Vanilla steht er schon im selben Aufruf (gemessen 23.12.2026). Sonst wieder hinsehen: die Wahl steht, also liest die
+    # Lobby die Karte - das endet. (Am 15.11. standen im selben Aufruf noch keine Schilder: "0 Plaetze".)
+    while a[MAP_READ][0] != n:
+        a.update(lesen([(MAP_READ, 1), (MAP_SCROLL, 1), (MAP_ROW, 1), (SCHILDER, 16)]))
+        if a[MAP_SCROLL][0] + a[MAP_ROW][0] != n:
+            raise Fehler(
+                "die Kartenwahl wurde inzwischen geaendert: Rollstand %d, Zeile %d statt Eintrag %d"
+                % (a[MAP_SCROLL][0], a[MAP_ROW][0], n)
+            )
+    sch = a[SCHILDER]
+    platz = sum(1 for i in range(8) if sch[2 * i] != 0xFFFFFFFF)
     if len(ki) > platz:
         raise Fehler("Karte '%s' hat %d Plaetze, verlangt sind %d KIs" % (namen[n], platz, len(ki)))
     if (a[SPIELART][0], a[VORTEIL][0]) != (int(art), int(gold)):
@@ -546,7 +677,7 @@ def aufstellen(karte, kis, teams="", plaetze="", art="1", gold="3", _wieder=Fals
         befehle += [{"knopf": "Roundtable_Main", "nr": s} for s in klicks] + [
             {"knopf": "Roundtable_Main", "nr": 100}
         ]
-    senden(befehle, 3.0)
+    senden(befehle)
     lb = lobby()
     if tm:
         ist = lb["teams"][1 : 1 + len(ki)]
@@ -575,7 +706,7 @@ def aufstellen(karte, kis, teams="", plaetze="", art="1", gold="3", _wieder=Fals
                 {"knopf": "LobbyMenu_LobbyscreenStartButtonClick", "nr": -201},
             ]
         if b:
-            senden(b, 3.0)
+            senden(b)
         lb = lobby()
         ist = {z: s for s, z in lb["belegung"].items()}
         falsch = {z: (soll[z], ist.get(z)) for z in range(len(ki)) if ist.get(z) != soll[z]}
@@ -597,20 +728,22 @@ def aufstellen(karte, kis, teams="", plaetze="", art="1", gold="3", _wieder=Fals
 
 
 def starten():
-    """Start-Knopf - startsperre.py laesst ihn nur mit Daniels Freigabe durch; haelt bei Takt 1."""
+    """Start-Knopf - die Startsperre laesst ihn nur mit Daniels Freigabe durch. Die Tick-Pause des Spiels, im selben Aufruf
+    VOR dem Knopf scharf gemacht, haelt bei Takt 1. Seit 23.12.2026 ohne eigene Zeiten: gewartet wird auf den
+    Spielbildschirm, und geprueft wird, dass das Spiel dort steht (held). Danach bleibt keine Tick-Pause scharf."""
     z = senden(
-        [{"tickpause": {"bei": 1}}, {"knopf": "LobbyMenu_LobbyscreenStartButtonClick", "nr": 4}],
-        3.0,
+        [
+            {"tickpause": {"bei": START_TICK}},
+            {"knopf": "LobbyMenu_LobbyscreenStartButtonClick", "nr": 4},
+        ]
     )
     if any("STARTSPERRE" in x and "verbraucht" not in x for x in z):
         raise Fehler("Startsperre: %s" % [x for x in z if "STARTSPERRE" in x][-1][-200:])
-    ende = time.time() + 30
-    while time.time() < ende:
-        s = zustand()
-        if s.get("ansicht") == IN_PARTIE and s.get("tick", 0) >= 1:
-            return "Partie gestartet, haelt bei Takt %d: %s" % (s["tick"], s["text"])
-        time.sleep(0.5)
-    raise Fehler("Partie nach 30 s nicht gestartet: %s" % zustand())
+    try:
+        s = held(until_screen(IN_PARTIE))
+    finally:
+        disarm_tick_pause()
+    return "Partie gestartet, haelt bei Takt %d: %s" % (s["tick"], s["text"])
 
 
 def speichern(name):
@@ -624,58 +757,88 @@ def speichern(name):
     return "gespeichert als '%s' (%s)" % (name, os.path.basename(str(pfad)))
 
 
+def log_since(position):
+    """The game's log from a position on (the bridge's lines after a command)."""
+    with open(_kanal().LOG, encoding="utf-8", errors="replace") as f:
+        f.seek(position)
+        return f.read()
+
+
 def laden(name):
     """Spielstand IMMER ueber das Hauptmenue laden (aus der laufenden Partie geladen setzte die Niederlage-Pruefung gameOver 1,
-    gemessen 05.10.); haelt beim ersten Takt und prueft die Partie."""
+    gemessen 05.10.); haelt beim ersten Takt und prueft die Partie. Seit 23.12.2026 ohne eigene Zeiten: der Lade-Dialog
+    fuellt seine Liste im selben Aufruf, waehrend des Ladens zeigt das Spiel sein Fortschritts-Fenster (MODAL_BUSY), und die
+    Lade-Pause der Bruecke meldet sich selbst im Protokoll."""
     from selfaware.game.ucp import laden as LD
 
     menue()
-    senden(
-        [{"hauptmenue": 8}, {"optionen": 2}], 3.0
-    )  # Einstellungen, dann Lade-Dialog - in EINEM Aufruf
-    anzahl = 0
-    ende = time.time() + 5.0
-    while not 0 < anzahl <= 500:
-        anzahl = lesen([(LD.ANZAHL, 1)])[LD.ANZAHL][0]
-        if time.time() > ende:
-            raise Fehler("Lade-Dialog nicht offen (Anzahl %d)" % anzahl)
+    # Einstellungen, dann Lade-Dialog - in EINEM Aufruf; im selben Aufruf stehen die Zahl der Spielstaende und der Dialog
+    # (gemessen 23.12.2026: die Zahl stimmt dort schon mit den Dateien im Ordner ueberein)
+    a = lesen_nach(
+        [
+            {"hauptmenue": 8},
+            {"optionen": 2},
+            {"peek": LD.ANZAHL, "worte": 1},
+            {"peek": MODAL, "worte": 1},
+        ]
+    )
+    anzahl, dialog = a.get(LD.ANZAHL, [0])[0], a.get(MODAL, [None])[0]
+    if dialog != MODAL_LOAD or not 0 < anzahl <= 500:
+        raise Fehler(
+            "Lade-Dialog nicht offen oder keine Spielstaende (Dialog %s, Anzahl %d)"
+            % (dialog, anzahl)
+        )
     k = lesen([(LD.LISTE, anzahl)])[LD.LISTE]
     stellen = [(LD.NAMEN + kk * LD.NAMENSLAENGE, 10) for kk in k]
-    roh = lesen(stellen, 6.0)  # alle Namen in EINEM Befehl (vorher ein Befehl je Name)
+    roh = lesen(stellen)  # alle Namen in EINEM Befehl (vorher ein Befehl je Name)
     namen = [text_von(roh[a]) for a, _ in stellen]
     if name not in namen:
         raise Fehler("'%s' steht nicht in der Liste (%d Spielstaende)" % (name, len(namen)))
     n = namen.index(name)
     roll = max(0, n - 15)
-    antwort = senden(
+    position = os.path.getsize(_kanal().LOG)
+    busy = lesen_nach(
         [
             {"ladepause": True},
             {"poke": LD.SCROLL, "wert": roll},
             {"poke": LD.MARKIERT, "wert": n - roll},
             {"laden": 2},
-        ],
-        8.0,
-        bis="LADEPAUSE: Laden erkannt",
-    )
-    senden(
-        [{"pause": True}, {"ladepause": "aus"}], 2.0
-    )  # Sicherheitsnetz, nichts scharf zuruecklassen
-    # Als Partner wartet der Kanal nur auf die Quittung, die vor der Lade-Meldung kommt (gemessen 22:04) - im Protokoll weiterlesen
-    erkannt = any("LADEPAUSE: Laden erkannt" in x for x in antwort)
-    frist = time.time() + 8.0
-    while not erkannt and time.time() < frist:
-        with open(_kanal().LOG, encoding="utf-8", errors="replace") as f:
-            f.seek(max(0, os.path.getsize(_kanal().LOG) - 20000))
-            erkannt = "LADEPAUSE: Laden erkannt" in f.read()
-        time.sleep(0.1)
-    if not erkannt:
-        raise Fehler("die Lade-Pause hat kein Laden erkannt - Stand unsicher: %s" % zustand())
+            {"peek": MODAL, "worte": 1},
+        ]
+    ).get(MODAL, [None])[0]
+    if busy != MODAL_BUSY:
+        senden([{"ladepause": "aus"}])
+        raise Fehler("Lade-Knopf ohne Wirkung: Dialog %s statt des Fortschritts-Fensters" % busy)
+    # Das Spiel laedt, solange sein Fortschritts-Fenster steht; dabei antwortet es nicht (ask fragt wieder).
+    while busy == MODAL_BUSY:
+        busy = ask([(MODAL, 1)])[MODAL][0]
+    first = z = zustand()
+    if busy or z.get("ansicht") != IN_PARTIE:
+        senden([{"pause": True}, {"ladepause": "aus"}])
+        raise Fehler("nach dem Laden steht keine Partie (Dialog %d): %s" % (busy, z))
+    # Die Lade-Pause schreibt ihre Zeile im ersten Takt nach dem Laden. Kommt eine Antwort noch davor, wird wieder
+    # hingesehen. Das endet: die Zeile steht da, oder das Spiel steht ohne sie, oder es laeuft ohne sie weiter, oder
+    # es kann nicht weiterzaehlen (ein Dialog ist offen, keine Partie mehr, keine Antwort).
+    while "LADEPAUSE: Laden erkannt" not in log_since(position):
+        look = zustand()
+        stands = (
+            look.get("pause") == 1 and z.get("pause") == 1 and look.get("tick") == z.get("tick")
+        )
+        runs = look.get("pause") != 1 and look.get("tick", 0) > first["tick"]
+        cannot_count = (
+            not look.get("antwortet") or look.get("ansicht") != IN_PARTIE or look.get("dialog")
+        )
+        if cannot_count or stands or runs:
+            senden([{"pause": True}, {"ladepause": "aus"}])
+            raise Fehler("die Lade-Pause hat kein Laden erkannt - Stand unsicher: %s" % look)
+        z = look
+    senden([{"pause": True}, {"ladepause": "aus"}])  # Sicherheitsnetz, nichts scharf zuruecklassen
     t1 = zustand()
-    time.sleep(0.3)
     z = partie_sicher()
-    if z["tick"] != t1["tick"] or z["pause"] != 1:
+    if z["tick"] != t1.get("tick") or z["pause"] != 1:
         raise Fehler(
-            "Spiel steht nicht still (Tick %d / %d, Pause %d)" % (t1["tick"], z["tick"], z["pause"])
+            "Spiel steht nicht still (Tick %s / %d, Pause %d)"
+            % (t1.get("tick"), z["tick"], z["pause"])
         )
     return "'%s' geladen, haelt bei Takt %d: %s" % (name, z["tick"], z["text"])
 
@@ -685,78 +848,100 @@ START_TICK = 1
 
 
 def castle_builder_start(row):
-    """Castle builder (main menu button 3) -> map choice row -> start (0x41), held at tick 1 by the game itself.
+    """Castle builder (main menu button 3) -> map choice row -> start (0x41), held before its first tick by the game itself.
 
     Daniel 29.11.2026 19:53: "Welche werte hast du genommen ... damit du das im naechsten mal nicht wieder machst ... Ich will
-    das am liebsten festschreiben". At 19:50 the start was polled from outside (state every 0.5 s, then pause): 689 ms between
-    start button and pause, the game stood at tick 44. The logik's tick pause, armed in the menu, stops the game inside the game
-    loop at tick 1 (tickPauseTick: "Im Menue gesetzt, greift es beim naechsten Gefecht ab Tick 1"). It is armed in the same
-    command list BEFORE the start button, and the result is checked: anything after tick 1 raises.
-    Measured 19:54:37 (game log): the pause fired WHILE the start button loaded the map (counter briefly 26, origin not
-    measured); the game then began at tick 0, already paused. So the check waits until the game view is there - reading the
-    state right after the button (still the map choice view, tick 0) proved nothing and reported success.
-    row: line in the map list (MapTable Nr, relative to the scroll offset)."""
+    das am liebsten festschreiben". The bridge's tick pause, armed in the menu, stops the game inside the game loop at tick 1
+    (tickPauseTick: "Im Menue gesetzt, greift es beim naechsten Gefecht ab Tick 1"). It is armed in the same command list
+    BEFORE the start button - never by looking from outside and pausing afterwards (that left the game at a later tick).
+    Measured 29.11.2026 (game log): the pause can fire WHILE the start button loads the map; the game then begins at tick 0,
+    already paused. So the check waits for the game screen and then asks whether the game stands there (held); reading the
+    state right after the button (still the map choice, tick 0) proved nothing and reported success.
+    Since 23.12.2026 without time values of its own (until_screen), the row is checked against the list on screen, a bridge
+    that does not know the two buttons is named, and no tick pause stays armed. row: line in the map list (MapTable Nr,
+    relative to the scroll offset)."""
+    row = int(row)
     menue()
-    senden([{"hauptmenue": 3}], 3.0)  # time: cap only, befehl.sende returns on the QUITTUNG receipt
-    warte_ansicht(
-        MAP_CHOICE, frist=10.0
-    )  # time: cap only, the map choice opened within 2 s at 19:50 (game log)
-    senden(
-        [{"knopf": "SingleplayerMapChoice_MapTable", "nr": int(row)}], 2.0
-    )  # time: cap only, returns on the receipt
-    answer = senden(
+    senden([{"hauptmenue": 3}])
+    until_screen(MAP_CHOICE)
+    lines = senden(
         [
-            {"tickpause": {"bei": START_TICK}},
-            {"knopf": "SingleplayerMapChoice_ButtonsAndHands", "nr": 0x41},
-        ],
-        30.0,
-        bis="TICKPAUSE: angehalten",
-    )  # time: cap only; start to pause took 63 ms at 19:54:37 (game log)
-    if not any("TICKPAUSE: angehalten" in z for z in answer):
-        raise Fehler("castle builder start: tick pause did not fire: %s" % zustand())
-    z = warte_ansicht(
-        IN_PARTIE, frist=30.0
-    )  # time: cap only; game view 14 stood 0.8 s after the start at 19:50 (STATUS line 19:50:27.589)
-    if z["pause"] != 1 or z["tick"] > START_TICK:
-        raise Fehler("castle builder start: not held at tick %d: %s" % (START_TICK, z))
-    return z
+            {"peek": MAP_COUNT, "worte": 1},
+            {"peek": MAP_SCROLL, "worte": 1},
+            {"knopf": "SingleplayerMapChoice_MapTable", "nr": row},
+            {"peek": MAP_ROW, "worte": 1},
+        ]
+    )
+    refused_by_bridge(lines)
+    a = peeks_in(lines)
+    count, scroll, chosen = (a.get(x, [None])[0] for x in (MAP_COUNT, MAP_SCROLL, MAP_ROW))
+    # the game drops a click on a row past the end of the list without a word (game code 0x00442C30)
+    if None in (count, scroll, chosen) or scroll + row >= count or chosen != row:
+        raise Fehler(
+            "Zeile %d steht nicht in der Burgenbau-Kartenliste (%s Karten, Rollstand %s, gewaehlt ist Zeile %s)"
+            % (row, count, scroll, chosen)
+        )
+    try:
+        refused_by_bridge(
+            senden(
+                [
+                    {"tickpause": {"bei": START_TICK}},
+                    {"knopf": "SingleplayerMapChoice_ButtonsAndHands", "nr": 0x41},
+                ]
+            )
+        )
+        return held(until_screen(IN_PARTIE))
+    finally:
+        disarm_tick_pause()
+
+
+def refused_by_bridge(lines):
+    """Raise when the bridge of this installation does not know a button (its own line says so). Measured 23.12.2026:
+    no installed bridge knew the castle builder's two buttons; only the vanilla one was given them."""
+    unknown = [line for line in lines if "KNOPF: unbekannter Handler" in line]
+    if unknown:
+        raise Fehler(
+            "die Bruecke dieser Installation kennt den Knopf nicht: %s" % unknown[-1][-120:]
+        )
 
 
 def editor(groesse="4", kartentyp="3"):
-    """Sandbox im Spiel: Eigene Szenarien -> Neue Karte -> Landschaftseditor; Zeit laeuft, keine KI, keine Arbeiter (Rezept aus
-    dem alten Werkzeug, gemessen 21.10. 19 s). groesse: Knopf der Kartengroesse (1 = 160x160, 4 = 400x400).
+    """Sandbox im Spiel: Eigene Szenarien -> Neue Karte -> Landschaftseditor; Zeit laeuft, keine KI, keine Arbeiter.
+    groesse: Knopf der Kartengroesse (1 = 160x160, 4 = 400x400).
     kartentyp: Knopf in NewMapMaptype_Buttons (Original rest_049/0x0042F2B0): 1 = MT_JUST_BUILD (nur bauen, Einzelspieler),
-    2 = MT_INVASION, 3 = Mehrspieler-Karte (Vorgabe wie bisher, U2_mapType_singleOrMulti = 1)."""
+    2 = MT_INVASION, 3 = Mehrspieler-Karte (Vorgabe wie bisher, U2_mapType_singleOrMulti = 1).
+    Seit 23.12.2026 ohne eigene Zeiten: jeder Schritt wartet auf seinen Bildschirm (until_screen), und dass die Zeit laeuft,
+    zeigt der Taktzaehler des Spiels."""
     menue()
     schritte = [
         ({"hauptmenue": 9}, 44, "Eigene Szenarien"),
         ({"knopf": "CustomScenarios_Main", "nr": 2}, 18, "Kartentyp"),
         ({"knopf": "NewMapMaptype_Buttons", "nr": int(kartentyp)}, 31, "Kartengroesse"),
         ({"knopf": "NewMapMapsize_Buttons", "nr": int(groesse)}, 17, "Karteneigenschaften"),
-        ({"menue": 12}, None, "Landschaftseditor"),
+        ({"menue": EDITOR}, EDITOR, "Landschaftseditor"),
     ]
     weg = []
     for b, soll, name in schritte:
-        vorher = zustand().get("ansicht")
-        senden([b], 3.0)
+        senden([b])
         try:
-            a = warte_ansicht(soll if soll is not None else (lambda x, v=vorher: x != v))["ansicht"]
+            a = until_screen(soll)["ansicht"]
         except Fehler as e:
             raise Fehler(
                 "Editor-Weg haengt bei '%s' (%s): %s" % (name, ", ".join(weg), e)
             ) from None
         weg.append("%s=%s" % (name, a))
-    senden([{"pause": False}], 2.0)
+    senden([{"pause": False}])
     t0 = zustand()["tick"]
-    ende = time.time() + 3.0
     z = zustand()
-    while z["tick"] <= t0 and time.time() < ende:
-        time.sleep(0.1)
+    # Die Zeit laeuft, sobald der Taktzaehler weiter ist. Angehalten, nicht mehr im Editor oder mit offenem Dialog kann
+    # er nicht weiterlaufen (bei offenem Dialog zaehlt das Spiel nicht, auch wenn sein Pause-Feld 0 zeigt).
+    while z["tick"] <= t0:
+        if z["pause"] == 1 or z["ansicht"] != EDITOR or z.get("dialog"):
+            raise Fehler(
+                "im Editor laeuft die Zeit nicht (Tick %d -> %d, Pause %d, Ansicht %d, Dialog %s, %s)"
+                % (t0, z["tick"], z["pause"], z["ansicht"], z.get("dialog"), ", ".join(weg))
+            )
         z = zustand()
-    if z["tick"] <= t0:
-        raise Fehler(
-            "im Editor laeuft die Zeit nicht (Tick %d -> %d, %s)" % (t0, z["tick"], ", ".join(weg))
-        )
     # 24.11.2026 20:42: nach einer Partie mit ansicht_als(3) blieb "ich" auf 3 - das Modul schrieb das Lagebild nach abzug_sp3/, die
     # Sandkasten-Werkzeuge lasen das alte abzug/lagebild.txt (Takt 38175 der Partie) und warteten ewig. Im Sandkasten ist "ich" Spieler 1.
     weg.append(ansicht_als(1))
@@ -781,8 +966,7 @@ def setze(spieler="1", typ="26", x="200", y="200", anzahl="1"):
                     "anzahl": int(anzahl),
                 }
             }
-        ],
-        1.5,
+        ]
     )
     for zeile in z:
         m = re.search(r"Nummern ([0-9,]+)", zeile)
@@ -816,13 +1000,13 @@ def spielende(n="5"):
 
 
 def stopp():
-    """Daniel 15.11.2026 22:26 "Dein stop kam viel zu spaet, locker 30 sekunden, es sollte instant gehen": EIN Pause-Befehl als
-    Allererstes (in der Partie quittiert nach ~0,04 s), erst danach Lenker beenden - der wuerde ein stehendes Spiel sonst fortsetzen."""
+    """Daniel 15.11.2026 22:26 "Dein stop kam viel zu spaet ... es sollte instant gehen": EIN Pause-Befehl als Allererstes, erst
+    danach Lenker beenden - der wuerde ein stehendes Spiel sonst fortsetzen. Die gemessene Dauer steht in der Antwort."""
     t0 = time.time()
-    senden([{"pause": True}], 2.0)
+    senden([{"pause": True}])
     dt = time.time() - t0
     weg = lenker_stoppen()
-    senden([{"pause": True}], 2.0)
+    senden([{"pause": True}])
     return "angehalten nach %.2f s, %d Lenker beendet: %s" % (dt, weg, zustand()["text"])
 
 
@@ -1011,9 +1195,18 @@ def lenker_stoppen():
 
 
 def einheiten_zaehlen():
-    """{(besitzer, typ): anzahl} aller lebenden Einheiten (logik.lua einheitenroh)."""
+    """{(besitzer, typ): anzahl} aller lebenden Einheiten (logik.lua einheitenroh). Die Liste gilt nur als vollstaendig, wenn
+    nach ihrer Kopfzeile ("ROH:") die Quittung der Bruecke steht - sie ist die letzte Zeile eines Befehls. Ohne sie Fehler
+    statt einer zu kleinen Zahl. (Die Bruecke quittiert das Paket, nicht den einzelnen Befehl darin: gemessen 23.12.2026.)"""
+    lines = senden([{"einheitenroh": 2500, "player": 1}])
+    head = next((i for i, line in enumerate(lines) if "ROH:" in line), None)
+    if head is None or not any("QUITTUNG" in line for line in lines[head:]):
+        raise Fehler(
+            "Einheitenliste unvollstaendig: Kopfzeile oder Quittung der Bruecke fehlt (%d Zeilen)"
+            % len(lines)
+        )
     zaehl = {}
-    for zeile in senden([{"einheitenroh": 2500, "player": 1}], 8.0):
+    for zeile in lines[head:]:
         m = re.search(r"\]\s*zustand=(-?\d+) typ=(\d+) owner=(\d+)", zeile)
         if m:
             k = (int(m.group(3)), int(m.group(2)))
@@ -1027,9 +1220,14 @@ TEMPO_SOLL = int(os.environ.get("SAMURAI_TEMPO", "100"))
 
 
 def tempo_setzen(soll=None, spieler=1):
-    """Tempo setzen und die Modul-Zeile 'TEMPO: alt -> soll' (bzw. schon soll) abwarten; ohne sie: Fehler."""
+    """Tempo setzen; die Modul-Zeile 'TEMPO: alt -> soll' steht in der Antwort (sie kommt vor der Quittung), ohne sie: Fehler.
+    Nur in einer Partie oder im Editor: im Menue nimmt die Bruecke den Befehl nicht an (gemessen 23.12.2026) - dann sofort
+    Fehler, statt die Obergrenze des Kanals abzusitzen."""
     soll = TEMPO_SOLL if soll is None else soll
-    zeilen = _kanal().sende({"player": spieler, "tempo": soll}, 3.0, "TEMPO %d" % soll)
+    z = zustand()
+    if z.get("ansicht") not in (IN_PARTIE, EDITOR):
+        raise Fehler("Tempo geht nur in einer Partie oder im Editor (jetzt: %s)" % z.get("text"))
+    zeilen = _kanal().sende({"player": spieler, "tempo": soll})
     t = " ".join(z for z in zeilen if "TEMPO" in z)
     if not re.search(r"TEMPO: \d+ -> %d\b" % soll, t):
         raise Fehler(
@@ -1046,7 +1244,7 @@ ICH_ADRESSE = 0x01A275DC
 
 def ansicht_als(spieler):
     """'ich' auf den Platz eines SamurAI stellen (Krone, Gold, Anzeigen wie beim Spielen) und zuruecklesen; Rueckweg: ansicht_als(0)."""
-    senden([{"poke": ICH_ADRESSE, "wert": int(spieler)}], 2.0)
+    senden([{"poke": ICH_ADRESSE, "wert": int(spieler)}])
     ist = lesen([(ICH_ADRESSE, 1)]).get(ICH_ADRESSE, [None])[0]
     if ist != int(spieler):
         raise Fehler("Ansicht als Spieler %s nicht gesetzt (gelesen %s)" % (spieler, ist))

@@ -77,7 +77,7 @@ def main(folder):
     note(step="before_button", view=before, **read())
     shc.senden([{"knopf": "UnusedCreateSiege_SiegeThat", "nr": 6}], 3.0)
     try:
-        view = shc.warte_ansicht(lambda v: v != before, frist=30.0)["ansicht"]
+        view = shc.until_screen(lambda v: v != before)["ansicht"]
     except Exception as e:  # the view may stay - the mode value decides
         view = "unchanged: %s" % e
     state = read()

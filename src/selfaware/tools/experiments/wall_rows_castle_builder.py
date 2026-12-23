@@ -283,7 +283,7 @@ def prepare(sp, folder, note):
     )
     before = shc.zustand().get("ansicht")
     shc.senden([{"knopf": "MapEditorProperties_MainButtons", "nr": 0x1F}], 3.0)
-    view = shc.warte_ansicht(lambda v: v != before, frist=30.0)["ansicht"]
+    view = shc.until_screen(lambda v: v != before)["ansicht"]
     note(step="play_test", view_before=before, view_after=view, test_map=keep_test_map(folder))
     kern = os.environ.get(
         "SAI_KERN"

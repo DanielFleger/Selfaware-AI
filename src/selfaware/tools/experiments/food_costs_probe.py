@@ -103,7 +103,7 @@ def main(folder):
         note(step="placed", what=name, at=at, mapper=mapper)
     before = shc.zustand().get("ansicht")
     shc.senden([{"knopf": "MapEditorProperties_MainButtons", "nr": 0x1F}], 3.0)
-    view = shc.warte_ansicht(lambda v: v != before, frist=30.0)["ansicht"]
+    view = shc.until_screen(lambda v: v != before)["ansicht"]
     saved = None
     for src in W.AUTO_MAPS:
         if os.path.exists(src):
