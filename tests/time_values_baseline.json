@@ -1,14 +1,14 @@
 {
-  "counted_at_commit": "0fb9421d",
+  "counted_at_commit": "762372a7",
   "allowed": {
     "data/research | channel": 65,
     "data/research | deadline": 12,
     "data/research | pause": 35,
     "research/engine_knowledge | channel": 16,
     "research/engine_knowledge | pause": 5,
-    "src/selfaware/game/ucp | channel": 59,
-    "src/selfaware/game/ucp | deadline": 10,
-    "src/selfaware/game/ucp | pause": 18,
+    "src/selfaware/game/ucp | channel": 31,
+    "src/selfaware/game/ucp | deadline": 4,
+    "src/selfaware/game/ucp | pause": 9,
     "src/selfaware/learning | pause": 1,
     "src/selfaware/macro | channel": 8,
     "src/selfaware/micro | channel": 2,
