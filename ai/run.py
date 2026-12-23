@@ -302,14 +302,6 @@ def read_eye(path):
         return None
 
 
-def empty_commands(bridge):
-    """A fresh game runs whatever command it finds in the bridge's file (the bridge's init.lua reads it once at load). On
-    23.12.2026 that was the "beenden" of the session before: the game closed itself right after its start. So the file is
-    emptied before she starts the game and when the game has ended; tools/windows/spiel_starten.ps1 empties it too."""
-    with io.open(os.path.join(bridge, "befehl.json"), "w", encoding="ascii") as f:
-        f.write("{}")
-
-
 def refresh_eye(bridge):
     """Put the repo's eye.lua next to the bridge if the one there differs. True when it was replaced. The game loads the
     file once, so this helps only before the game starts."""
@@ -361,10 +353,9 @@ def main(argv):
     pid, proc = check.game_process(base)
     if not proc and "--attach" not in argv:
         say("Das Spiel läuft noch nicht. Ich starte es.")
-        empty_commands(bridge)
         if refresh_eye(bridge):
             say("Das Auge im Spielordner war älter als dieser Stand. Ich habe es erneuert.")
-        os.startfile(os.path.join(base, check.EXE), arguments="--ucp-no-security", cwd=base)
+        shc.start_process()  # the one start of the game: empties the bridge's command file, starts the exe
     try:
         names = load("eye_page", "ai", "eye", "eye_page.py").names()[1]
     except Exception as error:  # the lexicon is missing: she plays, the lines show code names
@@ -406,7 +397,7 @@ def main(argv):
         arr = (check.H * len(handles))(*handles)
         woke = u32.MsgWaitForMultipleObjects(len(handles), arr, False, check.INFINITE, NO_MESSAGES)
         if woke == len(handles) - 1 and proc:
-            empty_commands(bridge)
+            shc.empty_command_file()  # her last command must not run in the next game
             say("Das Spiel ist beendet. SamurAI hört auf.")
             return 0
         if not k32.FindNextChangeNotification(change):

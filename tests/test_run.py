@@ -4,7 +4,6 @@ The stand-in answers in the bridge's own line formats (logik.lua). No game, no c
 one. Several cases come from the checker's findings of 23.12.2026."""
 
 import importlib.util
-import re
 import sys
 from pathlib import Path
 
@@ -440,15 +439,11 @@ def test_a_second_samurai_for_the_same_game_gets_no_lock():
     assert run.only_one(name + "-other") is not None
 
 
-def test_the_command_file_is_emptied(tmp_path):
-    (tmp_path / "befehl.json").write_text(
-        '{"befehle": [{"beenden": true, "id": 1}], "id": 2}', encoding="ascii"
-    )
-    run.empty_commands(str(tmp_path))
-    assert (tmp_path / "befehl.json").read_text(encoding="ascii") == "{}"
+def test_she_starts_the_game_and_empties_the_command_file_through_the_one_tool():
+    # no second way to start the game: the starter uses shc.py (Daniel 23.12.2026, no own builds beside the commands)
     text = PATH.read_text(encoding="utf-8")
-    # called twice: before she starts the game, and when the game has ended
-    assert len(re.findall(r"^ +empty_commands\(bridge\)$", text, re.M)) == 2
+    assert "shc.start_process()" in text and "shc.empty_command_file()" in text
+    assert "os.startfile" not in text and "befehl.json" not in text
 
 
 def test_the_limit_for_an_open_order_comes_from_the_one_place_for_limits():

@@ -6,7 +6,9 @@ die error meldungen selbst liest un isansiehst danke").
 Instance from SHC_INSTANZ (default vanilla). The check never looks on a clock (Daniel 21.12.2026 on the waiting times: "Es muss
 sofort klappen", "es soll nicht darauf achten es gbti einen pusher der zeigt ob das spiel läuft oder nicht"). It sleeps until
 Windows wakes it for one of these events, prints one line at once, and so is the pusher that shows whether the game runs:
-  - a file in the game folder changes (ucp3.log, ucp3-error-log.log): new ERR/FATAL lines, "villagestudio aktiv";
+  - the game writes a new file into its folder (UCP's log at every start): the game process is found;
+  - a window of the game process is shown - its own window too: the logs are read then (ucp3.log, ucp3-error-log.log):
+    new ERR/FATAL lines, "villagestudio aktiv";
   - a window is shown that belongs to the game process, or whose title starts with "Stronghold Crusader.exe" (a Windows
     "system error" box such as a missing DLL), and is not the game's own window;
   - the game process ends: its exit code; an exception code (0xC0000000 and up) means a crash;
@@ -17,6 +19,10 @@ Exit 0 = the game ended normally after the bridge was active, 1 = an error, a cr
 Limits: it learns that the game process started from the first file the game writes into its folder (UCP's log at every start);
 a game that ends cleanly before writing anything is not seen. A game that hangs while loading wakes nothing, so the check keeps
 sleeping and reports nothing - nothing happened that it could react to.
+Windows does NOT wake it when the game's log merely grows: a change to a file that another program holds open is reported
+only once someone touches the file (measured 23.12.2026: two checks slept through two minutes of new log lines and woke
+the moment another command read the log). So a line in the log is seen at the next real event - a window of the game, its
+end - not when it is written.
 """
 
 import ctypes
@@ -205,6 +211,9 @@ class Check:
         self.base = base
         self.errors, self.active, self.done, self.code = 0, False, False, None
         self.seen = set()
+        self.lines = []  # everything said so far, for a caller that wants the reason of a failure
+        self.until, self.found = None, False
+        self.window = False  # the game's own window has been shown
         self.pid, self.proc = game_process(base)
         # a log that exists before the game runs is the last start's; once the game runs, its log is read from the top
         self.offset = {n: (0 if self.pid else self._size(n)) for n in LOGS}
@@ -214,6 +223,7 @@ class Check:
         return os.path.getsize(p) if os.path.exists(p) else 0
 
     def say(self, line):
+        self.lines.append(line)
         print(line, flush=True)
 
     def read_logs(self):
@@ -238,6 +248,8 @@ class Check:
                 if "villagestudio aktiv" in line and not self.active:
                     self.active = True
                     self.say("OK: villagestudio aktiv")
+                if self.until and self.until in line:
+                    self.found = True
 
     def window_shown(self, hwnd):
         if u32.GetAncestor(hwnd, 2) != hwnd:  # GA_ROOT: only top-level windows
@@ -247,7 +259,14 @@ class Check:
         title = buf.value
         pid = wintypes.DWORD()
         u32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        if self.pid is None and self.code is None:
+            self.pid, self.proc = game_process(self.base)
         ours = self.pid is not None and pid.value == self.pid
+        if ours:
+            # a window of the game is a sign from the game itself: read its logs now (their growth alone wakes nothing)
+            self.read_logs()
+            if title in GAME_TITLES:
+                self.window = True
         # a Windows error box about the game is titled "<program> - <error>", e.g. "Stronghold Crusader.exe - Systemfehler"
         about_us = title.lower().startswith(EXE.lower())
         if title in GAME_TITLES or not (ours or about_us):
@@ -308,7 +327,11 @@ class Check:
                 self.errors += 1
         self.done = True
 
-    def run(self):
+    def run(self, until=None, window=False):
+        """Watch until the game ends or an error shows. With `until` (a text): also stop as soon as a line of the game's
+        logs holds that text. With `window`: also stop once the game's own window has been shown - for a caller that
+        goes on from there (shc.start)."""
+        self.until, self.found = until, False
         change = k32.FindFirstChangeNotificationW(self.base, False, FILE_NOTIFY)
         if change in (None, BAD_HANDLE):
             self.say("cannot watch %s (error %d)" % (self.base, ctypes.get_last_error()))
@@ -338,7 +361,7 @@ class Check:
         )
         self.read_logs()
         msg = wintypes.MSG()
-        while not self.done and not self.errors:
+        while not self.done and not self.errors and not self.found and not (window and self.window):
             handles = [change, signal] + ([self.proc] if self.proc else [])
             arr = (H * len(handles))(*handles)
             r = u32.MsgWaitForMultipleObjects(len(handles), arr, False, INFINITE, QS_ALLINPUT)
@@ -377,6 +400,9 @@ class Check:
         k32.CloseHandle(signal)
         if self.proc:
             k32.CloseHandle(self.proc)
+            self.proc = (
+                None  # a later run finds the process again instead of sleeping on a closed handle
+            )
         return 1 if self.errors else 0
 
 

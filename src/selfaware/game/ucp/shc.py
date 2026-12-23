@@ -17,6 +17,7 @@ Aufruf:  uv run selfaware run shc <befehl> [schluessel=wert ...]     (Instanz ue
   zustand                      was laeuft gerade (Ansicht, Takt, Pause, Spielende)
   start                        Spiel starten (falls es nicht laeuft) und sofort ins Hauptmenue
   menue                        laufende oder beendete Partie -> Hauptmenue, angehalten
+  beenden                      Spiel schliessen und die Befehlsdatei leeren; kommt zurueck, wenn der Prozess weg ist
   karten [teil=...]            Kartenliste der Lobby (englische Namen, z. B. Kykladen = Cyclades)
   aufstellen karte=Cyclades kis=8,16,16 [teams=0,1,1] [plaetze=oben_rechts,unten,unten] [art=1] [gold=3]
                                art = Spielart 1 Normal, 2 (mittel), 3 Deathmatch; gold = Regler 1 (menschlicher Vorteil)
@@ -66,6 +67,18 @@ MAUS_X, MAUS_Y = 0xF2C9C0, 0xF2C9C4
 TREFFER_DX, TREFFER_DY = 583, 19  # Trefferpunkt = Schild + Rand + (583, 19)
 LEER = 0xF6
 WOERTER = {"oben": (0, -1), "unten": (0, 1), "links": (-1, 0), "rechts": (1, 0)}
+
+
+# Screen change: the game's own field for a change under way (GameCore 0x01FE7D10, logik.lua at "menue"). Measured in vanilla
+# on 23.12.2026 (DD-Berichte/SAI/belege/2026-12-23_shc-befehle/messung_bildschirmwechsel.txt): at rest it reads -1; in the
+# answer to the change command it reads 0 and the screen is still the old one; one answer later it reads -1 again and the
+# screen is the new one.
+SCREEN_CHANGE = (
+    0x01FE7D14  # source: logik.lua "GameCore liegt bei 0x01FE7D10 ... +0x04 menuSwitchDelay"
+)
+NO_CHANGE = (
+    0xFFFFFFFF  # source: measured 23.12.2026, the field reads -1 at rest (read without sign)
+)
 
 
 class Fehler(RuntimeError):
@@ -235,37 +248,86 @@ def _instanz_nummer():
     return instanzen.eintrag()["nummer"]
 
 
+def _start_check():
+    """tools/windows/start_check.py as a module: the watcher that sleeps until the game shows something."""
+    import importlib.util
+
+    path = os.path.join(workspace.ROOT, "tools", "windows", "start_check.py")
+    spec = importlib.util.spec_from_file_location("start_check", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def game_folder():
+    """The game folder of the chosen instance, as the command channel knows it."""
+    return _kanal().SPIEL
+
+
+def game_process_id(check=None):
+    """Process number of the game started from this instance's folder, or None."""
+    check = check or _start_check()
+    pid, handle = check.game_process(os.path.normcase(os.path.normpath(game_folder())))
+    if handle:
+        check.k32.CloseHandle(handle)
+    return pid
+
+
+def empty_command_file():
+    """A fresh game runs whatever stands in the bridge's command file. Measured 23.12.2026: a "beenden" left there closed
+    the next game right after its start. So the file is emptied before a start and after closing."""
+    with open(_kanal().BEFEHL, "w", encoding="ascii") as file:
+        file.write("{}")
+
+
+def start_process():
+    """Only the start of the game: empty the command file, start the exe. Waits for nothing."""
+    empty_command_file()
+    folder = game_folder()
+    os.startfile(
+        os.path.join(folder, "Stronghold Crusader.exe"), arguments="--ucp-no-security", cwd=folder
+    )
+
+
 def start():
-    """Spiel starten (falls es nicht antwortet) und SOFORT ins Hauptmenue - im selben Aufruf."""
+    """Start the game (if it does not run) and go straight to the main menu - in one call.
+
+    It sets no time of its own (Daniel 21.12.2026: "es gibt einen pusher der zeigt ob das spiel laeuft oder nicht";
+    23.12.2026: clean the commands of their times). The start check sleeps until Windows shows the game's own window -
+    or an error window, or the end of the game, which ends this call with FEHLER and what was seen. Then the bridge is
+    asked for the game's state until it answers; each question is one round trip of the command channel, which still
+    has its own cap (the shared part, not cleaned yet). The asking ends with FEHLER when the game is gone or its log
+    never named the bridge. A game that hangs without showing anything wakes nothing: then this call does not come back.
+
+    Not the log's growth: Windows reports a change to a file the game holds open only when someone touches the file
+    (measured 23.12.2026, nachher_shc_start.txt - the first version of this command slept until another command read
+    the log)."""
+    check = _start_check()
+    text = "lief schon; "
+    if not game_process_id(check):
+        folder = os.path.normcase(os.path.normpath(game_folder()))
+        watcher = check.Check(
+            folder
+        )  # made before the start: the logs of the last start do not count
+        start_process()
+        watcher.run(window=True)
+        if not watcher.window:
+            raise Fehler("Spiel hat nicht geladen: %s" % "; ".join(watcher.lines[-4:]))
+        while not zustand()["antwortet"]:
+            watcher.read_logs()
+            if not watcher.active:
+                raise Fehler(
+                    "Fenster des Spiels ist da, aber sein Protokoll nennt die Bruecke nicht (villagestudio aktiv fehlt)"
+                )
+            if not game_process_id(check):
+                raise Fehler("Spiel ist wieder beendet: %s" % "; ".join(watcher.lines[-4:]))
+        text = "gestartet (Prozess %s), Bruecke antwortet; " % watcher.pid
     z = zustand()
     if not z["antwortet"]:
-        skript = os.path.join(workspace.ROOT, "tools", "windows", "spiel_starten.ps1")
-        subprocess.run(
-            [
-                "powershell",
-                "-NoProfile",
-                "-ExecutionPolicy",
-                "Bypass",
-                "-File",
-                skript,
-                "-Instanz",
-                str(_instanz_nummer()),
-                "-Rechts",
-            ],
-            check=False,
-            capture_output=True,
-            text=True,
-            timeout=120,
-        )
-        ende = time.time() + 120
-        while time.time() < ende and not z["antwortet"]:
-            time.sleep(0.3)
-            z = zustand()
-        if not z["antwortet"]:
-            raise Fehler("Spiel antwortet 120 s nach dem Start nicht")
+        raise Fehler("Spiel laeuft, antwortet aber nicht: %s" % z["text"])
     if z["ansicht"] != HAUPTMENUE:
         menue()
-    return "Spiel laeuft, Hauptmenue: %s" % zustand()["text"]
+    return "Spiel %sHauptmenue: %s" % (text, zustand()["text"])
 
 
 def warte_ansicht(soll, frist=5.0):
@@ -282,23 +344,68 @@ def warte_ansicht(soll, frist=5.0):
         time.sleep(0.05)
 
 
+def until_screen(wanted):
+    """Come back when the game shows the wanted screen - by the game's own sign, not by the clock. `wanted`: a screen number
+    or a check on it. While the game says a change is under way, look again; every look is answered by the game one
+    picture later. If no change is under way and the screen is not the wanted one, the change did not happen: Fehler.
+    Replaces warte_ansicht (which looks again on a clock) step by step; start and menue use it since 23.12.2026."""
+    fits = wanted if callable(wanted) else (lambda a: a == wanted)
+    while True:
+        w = lesen([(ANSICHT, 1), (SCREEN_CHANGE, 1)])
+        if fits(w[ANSICHT][0]):
+            return zustand()
+        if w[SCREEN_CHANGE][0] == NO_CHANGE:
+            raise Fehler(
+                "Bildschirm %d, der gewuenschte kam nicht und kein Wechsel ist unterwegs"
+                % w[ANSICHT][0]
+            )
+
+
 def menue():
     """Laufende oder beendete Partie (oder Startbild, Editor) -> Hauptmenue, angehalten. Angehalten, damit ein folgendes Laden
-    im ersten Takt stehen bleibt (05.10.: ohne Pause setzte die Niederlage-Pruefung gameOver 1)."""
+    im ersten Takt stehen bleibt (05.10.: ohne Pause setzte die Niederlage-Pruefung gameOver 1). Seit 23.12.2026 ohne eigene
+    Zeiten: der Wechsel wird am Zeichen des Spiels erkannt (until_screen)."""
     vorher = zustand()
     if not vorher.get("antwortet"):
         raise Fehler(vorher["text"])
     z = vorher
     if vorher["ansicht"] != HAUPTMENUE:
-        # Anhalten und Wechsel in EINEM Aufruf (gemessen 21:31: im Menue kostet jeder Aufruf 0,33 s, in der Partie 0,04 s)
-        senden([{"pause": True}, {"menue": HAUPTMENUE}], 3.0)
-        z = warte_ansicht(HAUPTMENUE)
+        # Anhalten und Wechsel in EINEM Aufruf
+        senden([{"pause": True}, {"menue": HAUPTMENUE}])
+        z = until_screen(HAUPTMENUE)
     if z["pause"] != 1:
-        senden([{"pause": True}], 2.0)
+        senden([{"pause": True}])
         z = zustand()
         if z["pause"] != 1:
             raise Fehler("Spiel laesst sich nicht anhalten: %s" % z)
     return "Ansicht %d -> Hauptmenue, angehalten" % vorher["ansicht"]
+
+
+def close_game():
+    """Close the game and leave nothing behind: the bridge's own "beenden", then sleep until the process is gone, then
+    empty the command file - else the next game would run the "beenden" again and close itself (measured 23.12.2026).
+
+    No answer is waited for: the bridge ends the game inside the command, so no receipt can come (measured 23.12.2026,
+    vorher_beenden.txt: the channel sat out its whole cap). The sign that it worked is the end of the process. A game that
+    does not take the command keeps running: then this call does not come back."""
+    check = _start_check()
+    pid, handle = check.game_process(os.path.normcase(os.path.normpath(game_folder())))
+    if not pid:
+        empty_command_file()
+        return "Spiel lief nicht; Befehlsdatei geleert"
+    try:
+        check.k32.WaitForSingleObject.argtypes = [
+            check.wintypes.HANDLE,
+            check.wintypes.DWORD,
+        ]
+        _kanal().put_down([{"beenden": True}])
+        check.k32.WaitForSingleObject(handle, check.INFINITE)
+        code = check.wintypes.DWORD()
+        check.k32.GetExitCodeProcess(handle, check.ctypes.byref(code))
+    finally:
+        check.k32.CloseHandle(handle)
+    empty_command_file()
+    return "Spiel beendet (Prozess %d, Rueckgabewert %d), Befehlsdatei geleert" % (pid, code.value)
 
 
 def _kartenliste_datei():
@@ -1022,6 +1129,7 @@ BEFEHLE = {
     "zustand": zustand_text,
     "start": start,
     "menue": menue,
+    "beenden": close_game,
     "karten": karten,
     "aufstellen": aufstellen,
     "starten": starten,

@@ -235,6 +235,27 @@ def sende(befehl, warte=3.0, bis=None):
     return pruefe(zeilen) if STRENG else zeilen
 
 
+NO_GAME_ACTION = {"peek", "worte", "beenden", "id"}
+
+
+def put_down(commands):
+    """Write a list of commands with fresh numbers and come back at once; the last number is returned. The bridge answers
+    it with "QUITTUNG <number>". For callers that learn the outcome in another way than by this channel's look at the log
+    (shc.close_game sleeps until the game's process is gone). Only for commands that are no game action - a state question
+    or closing the game; everything else goes through sende() and its guards. The observers see it like every command."""
+    other = [k for c in commands for k in c if k not in NO_GAME_ACTION]
+    if other:
+        raise RuntimeError("put_down takes only state questions and 'beenden', not: %s" % ", ".join(sorted(set(other))))
+    packet = {"befehle": [dict(c, id=neue_id()) for c in commands], "id": neue_id()}
+    for beobachter in BEOBACHTER:
+        try:
+            beobachter(packet)
+        except Exception:
+            pass
+    io.open(BEFEHL, "wb").write(json.dumps(packet).encode("utf-8"))
+    return packet["id"]
+
+
 AUSGEFUEHRT = re.compile(r"(ANGRIFF|HALTEN) Tick (\d+): (\d+) Einheiten")
 
 
