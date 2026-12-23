@@ -15,6 +15,8 @@ Jede Ausgabe beginnt mit "OK:" oder "FEHLER:"; Rueckgabewert 0 bzw. 1.
 
 Aufruf:  uv run selfaware run shc <befehl> [schluessel=wert ...]     (Instanz ueber SHC_INSTANZ, Vorgabe team-liga)
   zustand                      was laeuft gerade (Ansicht, Takt, Pause, Spielende)
+  pruefe                       alles auf einen Blick, ohne zu warten: laeuft das Spiel, hat es richtig geladen, haengt es,
+                               Bruecke, Charakter, Auge, Starter, Befehlsdatei - je eine Zeile OK / FEHLER / --
   start                        Spiel starten (falls es nicht laeuft) und sofort ins Hauptmenue
   menue                        laufende oder beendete Partie -> Hauptmenue, angehalten
   beenden                      Spiel schliessen und die Befehlsdatei leeren; kommt zurueck, wenn der Prozess weg ist
@@ -282,6 +284,430 @@ def zustand():
     except Exception as e:  # Kanal antwortet nicht: Spiel aus oder Modul nicht aktiv
         return {"antwortet": False, "text": "Spiel antwortet nicht (%s)" % str(e)[:80]}
     return state_of(w)
+
+
+# The bridge's own lines for a failure of its code. UCP writes them as WARN, not as ERR.
+# source: read on 23.12.2026 in the vanilla bridge's init.lua - its log calls for: syntax error in logik.lua, logik.lua
+# failed while loading, logik.lua failed in its tick function, logik.lua not loaded, menu hook not set
+BRIDGE_TROUBLE = (
+    "logik.lua hat einen Syntaxfehler",
+    "logik.lua lief auf einen Fehler",
+    "logik.lua everyTick:",
+    "logik.lua ist nicht geladen",
+    "konnte NICHT gesetzt werden",
+)
+# The bridge logs a failure of the eye only when it loads it. An error while the eye runs is swallowed (pcall(eyeTick)
+# in logik.lua, read 23.12.2026): the sign for a running eye is its file, never the log.
+EYE_TROUBLE = "eye.lua: "
+
+
+def instance_name():
+    """The name of the instance this call works on (SHC_INSTANZ, else the list's default)."""
+    from selfaware.game.ucp import instanzen
+
+    return instanzen.eintrag()["name"]
+
+
+def starter_lock_name():
+    """The name of the Windows lock SamurAI's starter (ai/run.py) holds for this instance, so that only one runs."""
+    return "SamurAI-" + instance_name()
+
+
+def share_channel():
+    """Take the command channel as a partner and return it. Every caller that sends beside another sender does this -
+    the tool itself for each word, and SamurAI's starter. Measured 15.11. and again 23.12.2026: a sender that is no
+    partner gets "KANAL BELEGT" while another process has noted itself; partners are sorted by the lock per command."""
+    channel = _kanal()
+    channel.PARTNER = True
+    channel.belege()
+    return channel
+
+
+def read_text(path):
+    """A file's text, or "" when it is not there."""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            return f.read()
+    except OSError:
+        return ""
+
+
+def first_stamp(log):
+    """The moment of a UCP log's first dated line (seconds since 1970), or None: when that start began to write."""
+    m = re.search(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\.(\d{3})", log, re.M)
+    if not m:
+        return None
+    return time.mktime(time.strptime(m.group(1), "%Y-%m-%d %H:%M:%S")) + int(m.group(2)) / 1000
+
+
+def health():
+    """Daniel 23.12.2026: "ob die ki richtig läd, ob das spiel richtig läd ob es an ist ob es hängt" - one look at
+    everything. One line per question: OK, FEHLER, or -- for what does not apply right now (the game is off, no match
+    runs). Any FEHLER makes the whole answer an error. Every line says what was looked at.
+
+    It changes nothing in the game. Its questions to the bridge go through the command channel like every command: they
+    stand in the command file afterwards (which is therefore read first).
+    It waits for nothing - with one exception it cannot avoid: a bridge that the log calls active and that stays silent
+    costs the channel's own cap for one question. The bridge is asked once (twice in a match or the editor, for the
+    eye), and not at all when the game's window is not in order or the log shows a failure of the bridge.
+
+    Where the answers come from: the process list and the windows of the game (Windows itself says whether a window
+    reacts), UCP's two logs, Windows' own crash reports for a game that is off, the files next to the bridge, and the
+    starter's lock."""
+    import json
+
+    check = _start_check()
+    name = instance_name()
+    folder = game_folder()
+    base = os.path.normcase(os.path.normpath(folder))
+    bridge = os.path.join(folder, "ucp", "villagestudio")
+    rows = []
+
+    def row(verdict, question, finding):
+        rows.append("%-6s %-16s %s" % (verdict, question, finding))
+
+    pid = game_process_id(check)
+    started = check.process_started(pid) if pid else None
+    command = read_text(_kanal().BEFEHL).strip()  # before any question of this look overwrites it
+    logs = {log_name: read_text(os.path.join(folder, log_name)) for log_name in check.LOGS}
+    stamp = first_stamp(logs.get("ucp3.log", ""))
+    # a log that began before the running process did is the previous start's: this game has not written its own yet
+    old_log = bool(pid and started and stamp and stamp < started)
+    if old_log:
+        logs = {}
+    log = logs.get("ucp3.log", "")
+    errors = {}  # a line stands in both logs: counted once, by what it says
+    for log_name, text in logs.items():
+        for line in text.splitlines():
+            if check.is_error(line):
+                errors.setdefault(
+                    line.split("|", 1)[-1].strip(), "%s: %s" % (log_name, line.strip()[-160:])
+                )
+    errors = list(errors.values())
+    lines = log.splitlines()
+    warnings = [x.strip()[-160:] for x in lines if "WARN|" in x]
+    bridge_trouble = [x.strip()[-160:] for x in lines if any(t in x for t in BRIDGE_TROUBLE)]
+    eye_trouble = [x.strip()[-160:] for x in lines if EYE_TROUBLE in x and "WARN|" in x]
+    extensions = re.findall(r"enabling extension: (\S+) version: (\S+)", log)
+    names = [extension for extension, _ in extensions]
+    last = "" if pid else " (Protokoll des letzten Starts)"
+    not_yet = "dieses Spiel hat sein Protokoll noch nicht geschrieben (im Ordner liegt noch das des vorigen Starts)"
+
+    # is it on
+    reacts = False
+    if not pid:
+        row("--", "Ist es an", "nein, das Spiel laeuft nicht (starten: shc start)")
+    else:
+        own, other = check.game_windows(pid)
+        if other:
+            row(
+                "FEHLER",
+                "Ist es an",
+                "Prozess %d laeuft, und ein weiteres Fenster ist offen: %s (ein Fehlerfenster von Windows nennt nur den Programmnamen, nicht die Installation)"
+                % (pid, "; ".join(other)),
+            )
+        elif not own:
+            row("FEHLER", "Ist es an", "Prozess %d laeuft, zeigt aber noch kein Fenster" % pid)
+        elif any(hung for _, hung in own):
+            row(
+                "FEHLER",
+                "Ist es an",
+                "Prozess %d laeuft, aber Windows meldet: sein Fenster reagiert nicht" % pid,
+            )
+        else:
+            reacts = True
+            row("OK", "Ist es an", "ja, Prozess %d, sein Fenster reagiert" % pid)
+
+    # did it load right
+    crashes = check.crashes_since(base, stamp) if stamp and not pid else []
+    warned = ""
+    if warnings:
+        warned = "; %d Warnzeilen (WARN), die letzte: %s" % (len(warnings), warnings[-1])
+    if old_log:
+        row("--", "Richtig geladen", not_yet)
+    elif crashes:
+        row(
+            "FEHLER",
+            "Richtig geladen",
+            "der letzte Start endete mit einem Absturz: %s (Windows-Bericht vom %s)"
+            % (crashes[0][1], time.strftime("%d.%m.%Y %H:%M:%S", time.localtime(crashes[0][0]))),
+        )
+    elif errors:
+        row(
+            "FEHLER",
+            "Richtig geladen",
+            "%d Fehlerzeilen%s, die letzte: %s" % (len(errors), last, errors[-1]),
+        )
+    elif not log:
+        row("--", "Richtig geladen", "kein ucp3.log im Spielordner")
+    else:
+        row(
+            "OK" if pid else "--",
+            "Richtig geladen",
+            "keine Fehlerzeile (ERR, FATL) in %s%s; %d Erweiterungen eingeschaltet%s%s"
+            % (
+                " und ".join(check.LOGS),
+                last,
+                len(extensions),
+                "" if pid else "; kein Absturzbericht von Windows seit diesem Start",
+                warned,
+            ),
+        )
+
+    # the bridge: its own lines in the log, and one question to it
+    z = None
+    enabled = "villagestudio" in names
+    active = "villagestudio aktiv" in log
+    source = read_text(os.path.join(bridge, "logik.lua"))
+    facts = "logik.lua fehlt neben der Bruecke"
+    if source:
+        facts = "logik.lua %d Zeilen vom %s, Burgenbau-Knoepfe: %s" % (
+            source.count("\n") + 1,
+            time.strftime(
+                "%d.%m.%Y %H:%M",
+                time.localtime(os.path.getmtime(os.path.join(bridge, "logik.lua"))),
+            ),
+            "ja" if "SingleplayerMapChoice_MapTable" in source else "nein",
+        )
+    if old_log:
+        row("--", "Bruecke", "%s; nicht gefragt; %s" % (not_yet, facts))
+    elif bridge_trouble:
+        row(
+            "FEHLER",
+            "Bruecke",
+            "sie meldet selbst einen Fehler%s: %s; %s" % (last, bridge_trouble[-1], facts),
+        )
+    elif not pid and enabled and not active:
+        row(
+            "FEHLER",
+            "Bruecke",
+            "beim letzten Start eingeschaltet, aber nie aktiv gemeldet ('villagestudio aktiv' fehlt); %s"
+            % facts,
+        )
+    elif not pid:
+        row("--", "Bruecke", "Spiel ist aus; %s" % facts)
+    elif active and not reacts:
+        row(
+            "--",
+            "Bruecke",
+            "laut Protokoll aktiv; nicht gefragt, weil das Fenster nicht in Ordnung ist; %s"
+            % facts,
+        )
+    elif active:
+        z = zustand()
+        if z.get("antwortet"):
+            row(
+                "OK",
+                "Bruecke",
+                "antwortet: %s (Bildschirm %d, Takt %d, Pause %d, Dialog %d); %s"
+                % (z["text"], z["ansicht"], z["tick"], z["pause"], z.get("dialog", 0), facts),
+            )
+        else:
+            row(
+                "FEHLER",
+                "Bruecke",
+                "laut Protokoll aktiv, antwortet aber nicht: %s; %s" % (z["text"], facts),
+            )
+    elif not reacts:
+        row(
+            "--",
+            "Bruecke",
+            "noch nicht aktiv gemeldet, und das Fenster ist nicht in Ordnung (laedt das Spiel noch?); %s"
+            % facts,
+        )
+    elif enabled:
+        row(
+            "FEHLER",
+            "Bruecke",
+            "eingeschaltet, aber nicht aktiv gemeldet ('villagestudio aktiv' fehlt im Protokoll); %s"
+            % facts,
+        )
+    else:
+        row(
+            "FEHLER",
+            "Bruecke",
+            "nicht eingeschaltet: im Protokoll fehlt die Erweiterung villagestudio; %s" % facts,
+        )
+    answers = bool(z and z.get("antwortet"))
+
+    # does it hang: the two signs together - what Windows says about the window, and whether the bridge answered
+    if not pid:
+        row("--", "Haengt es", "Spiel ist aus")
+    elif reacts and answers:
+        row(
+            "OK",
+            "Haengt es",
+            "nein: das Fenster reagiert und die Bruecke hat geantwortet (ob die Spielzeit laeuft, zeigen Pause und Dialog in der Zeile Bruecke)",
+        )
+    elif reacts and z is not None:
+        row("FEHLER", "Haengt es", "unklar: das Fenster reagiert, aber die Bruecke antwortet nicht")
+    elif reacts:
+        row(
+            "--",
+            "Haengt es",
+            "das Fenster reagiert; die Bruecke wurde nicht gefragt (siehe Zeile Bruecke)",
+        )
+    else:
+        row("FEHLER", "Haengt es", "ja oder noch am Laden: siehe 'Ist es an'")
+
+    # SamurAI's character
+    trouble = [x.strip()[-160:] for x in lines if "has no portrait" in x or "Problems with" in x]
+    if old_log:
+        row("--", "Charakter", not_yet)
+    elif "aiSwapper" not in names or "Selfaware-AI" not in names:
+        row(
+            "--",
+            "Charakter",
+            "kein Charakter-Modul eingeschaltet (aiSwapper und Selfaware-AI stehen nicht beide im Protokoll)",
+        )
+    elif trouble:
+        row(
+            "FEHLER",
+            "Charakter",
+            "%d Meldungen zu Bild oder Texten, die letzte: %s" % (len(trouble), trouble[-1]),
+        )
+    elif "[aiSwapper]: Applied AI Options." not in log:
+        row(
+            "FEHLER" if pid else "--",
+            "Charakter",
+            "Module eingeschaltet, aber 'Applied AI Options' steht nicht im Protokoll",
+        )
+    else:
+        row(
+            "OK" if pid else "--",
+            "Charakter",
+            "geladen%s: aiSwapper hat die KI-Optionen gesetzt, keine Meldung zu Bild oder Texten"
+            % last,
+        )
+
+    # the eye
+    eye_file = os.path.join(bridge, "eye.json")
+    in_game = answers and z["ansicht"] in (IN_PARTIE, EDITOR)
+    if not os.path.exists(os.path.join(bridge, "eye.lua")):
+        row("--", "Auge", "nicht eingebaut (keine eye.lua neben der Bruecke)")
+    elif eye_trouble:
+        row(
+            "FEHLER",
+            "Auge",
+            "die Bruecke konnte das Auge nicht laden%s: %s" % (last, eye_trouble[-1]),
+        )
+    elif not in_game:
+        loaded = "Spiel ist aus"
+        if pid:
+            loaded = "in diesem Spielstart %s geladen" % (
+                "schon" if "eye.lua loaded" in log else "noch nicht"
+            )
+        row(
+            "--",
+            "Auge",
+            "eingebaut; geprueft wird es nur in einer Partie oder im Editor (%s)" % loaded,
+        )
+    else:
+        eye = None
+        for _ in (
+            "first look",
+            "once more",
+        ):  # the eye swaps its file in at every tick: one read can fall into that
+            try:
+                eye = json.loads(read_text(eye_file))
+                break
+            except ValueError:
+                pass
+        written = os.path.getmtime(eye_file) if os.path.exists(eye_file) else None
+        # The eye writes at every tick before the bridge answers. So its file, read between two answers of the bridge,
+        # must show the game's screen and a tick between the two answers - and it must be newer than this game's start.
+        after = zustand()
+        if not after.get("antwortet"):
+            row(
+                "FEHLER",
+                "Auge",
+                "die zweite Frage an die Bruecke blieb ohne Antwort: %s" % after["text"],
+            )
+        elif after["ansicht"] != z["ansicht"]:
+            row(
+                "--",
+                "Auge",
+                "nicht pruefbar: der Bildschirm wechselte zwischen den zwei Fragen (%d, dann %d) - noch einmal rufen"
+                % (z["ansicht"], after["ansicht"]),
+            )
+        elif not eye:
+            row("FEHLER", "Auge", "eye.json fehlt oder ist nicht lesbar (zweimal gelesen)")
+        elif started and written and written < started:
+            row(
+                "FEHLER",
+                "Auge",
+                "eye.json ist aelter als dieser Spielstart: das Auge hat in diesem Spiel noch nicht geschrieben",
+            )
+        elif eye.get("view") == z["ansicht"] and z["tick"] <= eye.get("tick", -1) <= after["tick"]:
+            row(
+                "OK",
+                "Auge",
+                "schreibt mit: Takt %d, Bildschirm %d (Spiel davor Takt %d, danach Takt %d)"
+                % (eye["tick"], eye["view"], z["tick"], after["tick"]),
+            )
+        else:
+            row(
+                "FEHLER",
+                "Auge",
+                "steht: eye.json Takt %s, Bildschirm %s - das Spiel war davor bei Takt %d, danach bei Takt %d, Bildschirm %d"
+                % (eye.get("tick"), eye.get("view"), z["tick"], after["tick"], after["ansicht"]),
+            )
+
+    # SamurAI's starter
+    if check.lock_held(starter_lock_name()):
+        row(
+            "OK",
+            "Starter",
+            "SamurAIs Starter laeuft (ai/run.py haelt die Sperre %s)" % starter_lock_name(),
+        )
+    else:
+        row(
+            "--",
+            "Starter",
+            "SamurAIs Starter laeuft nicht (Verknuepfung 'SamurAI (Vanilla)' oder ai/run.py)",
+        )
+
+    # the command file, as it stood before this look asked anything
+    try:
+        packet = json.loads(command) if command else {}
+    except ValueError:
+        packet = None
+    words = []
+    if isinstance(packet, dict):
+        parts = [packet] + [c for c in (packet.get("befehle") or []) if isinstance(c, dict)]
+        words = sorted({k for c in parts for k in c if k not in ("id", "befehle", "player")})
+    if packet is None:
+        row("FEHLER", "Befehlsdatei", "nicht lesbar: %s" % command[:80])
+    elif not words:
+        row("OK", "Befehlsdatei", "leer")
+    elif "beenden" in words and pid:
+        row(
+            "FEHLER",
+            "Befehlsdatei",
+            "darin steht 'beenden': dieses Spiel schliesst sich gerade oder beim naechsten Lesen der Datei",
+        )
+    elif "beenden" in words:
+        row(
+            "FEHLER",
+            "Befehlsdatei",
+            "darin liegt noch 'beenden': ein von Hand gestartetes Spiel schliesst sich sofort wieder (shc beenden leert sie)",
+        )
+    elif pid:
+        row("OK", "Befehlsdatei", "zuletzt gesendet (vor diesem Blick): %s" % ", ".join(words))
+    else:
+        row(
+            "--",
+            "Befehlsdatei",
+            "nicht leer (%s): ein von Hand gestartetes Spiel fuehrt das beim Start aus; shc start leert sie vorher"
+            % ", ".join(words),
+        )
+
+    wrong = sum(1 for r in rows if r.startswith("FEHLER"))
+    table = "\n" + "\n".join("  " + r for r in rows)
+    head = "Instanz %s%s: " % (name, "" if pid else ", Spiel ist aus")
+    if wrong:
+        raise Fehler("%s%d von %d Punkten nicht in Ordnung%s" % (head, wrong, len(rows), table))
+    return "%skein Fehler in %d Punkten%s" % (head, len(rows), table)
 
 
 def partie_sicher(z=None):
@@ -1325,6 +1751,7 @@ def losspielen(pruef_takt="410"):
 
 BEFEHLE = {
     "zustand": zustand_text,
+    "pruefe": health,
     "start": start,
     "menue": menue,
     "beenden": close_game,
@@ -1352,11 +1779,9 @@ def main(argv=None):
     except ValueError:
         print("FEHLER: Angaben als schluessel=wert, z. B. karte=Cyclades", flush=True)
         return 1
-    B = _kanal()
+    B = share_channel()
     # Immer als Partner (je Befehl gesperrt): ein shc-Aufruf neben einem laufenden Lenker darf ihm den Kanal nicht wegnehmen -
     # gemessen 15.11. 21:50: 'shc zustand' belegte den Kanal, der Lenker brach mit KANAL BELEGT ab, SamurAI stand still
-    B.PARTNER = True
-    B.belege()
     try:
         print("OK:", BEFEHLE[argv[0]](**args), flush=True)
         return 0

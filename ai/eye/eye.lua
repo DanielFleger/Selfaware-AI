@@ -36,8 +36,8 @@ local P = {
 }
 local GOODS = 1232  -- # source: types.json PlayerData currentResources int[25] at +1232 (logik.lua SD_WAREN 0x4D0)
 
-local lastTick = -1
-local cost = { n = 0, last = 0, max = 0, sum = 0 }  -- os.clock per write, measured in the game itself
+local lastTick, lastView = -1, -1
+local cost = { n = 0, last = 0, max = 0, sum = 0 }  -- os.clock per write that was swapped in, measured in the game itself
 
 local function int(a) return core.readInteger(a) or 0 end
 local function word(a) return core.readSmallInteger(a) or 0 end
@@ -101,9 +101,10 @@ local function snapshot(tick)
 end
 
 function M.tick()
-  local t = int(TICK)
-  if t == lastTick then return end
-  lastTick = t
+  local t, v = int(TICK), int(VIEW)
+  -- every game tick, and whenever the screen changes while the tick stands: after a saved game was loaded, the one view
+  -- of that tick still said "main menu" and no other followed while the game was held (measured 23.12.2026, shc pruefe)
+  if t == lastTick and v == lastView then return end
   local clock = type(os) == "table" and os.clock or nil
   local t0 = clock and clock() or 0
   local ok, data = pcall(snapshot, t)
@@ -116,8 +117,13 @@ function M.tick()
   f:close()
   if swap then
     pcall(os.remove, OUT)
-    pcall(os.rename, OUT .. ".tmp", OUT)
+    local called, renamed = pcall(os.rename, OUT .. ".tmp", OUT)
+    -- a reader that has the file open at this moment makes the swap fail (measured 23.12.2026: a side file was left
+    -- over). The view is then NOT counted as written, and neither is the one before it: the next call writes,
+    -- whatever tick and screen it finds - also when that is the first call of the next match at the same tick.
+    if not (called and renamed) then lastTick, lastView = -1, -1; return end
   end
+  lastTick, lastView = t, v
   if clock then  -- cost of this write in microseconds, shown with the next one
     local us = math.floor((clock() - t0) * 1000000)
     cost.n = cost.n + 1; cost.last = us; cost.sum = cost.sum + us

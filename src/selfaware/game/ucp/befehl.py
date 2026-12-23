@@ -103,8 +103,11 @@ def belege():
     io.open(LAUF, "w").write(str(os.getpid()) + (" partner" if PARTNER else ""))
 
 def freigeben():
+    """Gibt die eigene Meldung wieder frei - auch die als Partner ("<pid> partner"). 23.12.2026: die blieb liegen, und
+    wer danach ohne Partner-Modus sendete, bekam KANAL BELEGT (gemessen: jeder shc-Aufruf sperrte so SamurAIs Starter
+    und eine Abfrage aus einem zweiten Prozess aus)."""
     try:
-        if io.open(LAUF).read().strip() == str(os.getpid()):
+        if io.open(LAUF).read().split()[:1] == [str(os.getpid())]:
             os.remove(LAUF)
     except OSError:
         pass

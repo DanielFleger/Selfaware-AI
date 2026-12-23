@@ -1,10 +1,10 @@
 {
- "zeit": "23.12.2026 10:29",
- "daniel": "Ja, alle bereinigen",
- "frage": "Passt die Form des Probestuecks - soll ich die uebrigen Befehle (Lobby aufstellen, Gefecht starten, laden, speichern, Sandkasten, Burgenbau) genauso bereinigen und je einmal in Vanilla ausprobieren?",
+ "zeit": "23.12.2026 11:10",
+ "daniel": "Ja, Prüf-Befehl",
+ "frage": "Soll ich als Nächstes den Prüf-Befehl bauen? - dazu Daniels Zwischenfrage: hast du auch sowas wie sofortiges spiel pausieren uind ingame laden schon getestet?",
  "weg": "menue",
  "aufstellung": {
-  "zweck": "PROBE: Befehle starten/speichern/laden ausprobieren, es wird nicht gespielt",
+  "zweck": "PROBE: pruefe, stopp und laden in einer laufenden Partie ausprobieren, es wird nicht gespielt",
   "karte": "Close Encounters",
   "gold": "Regler 3 (Vorgabe des Befehls)",
   "spieler": [

@@ -23,6 +23,7 @@ What she does not do yet: military, market, defence, learning. A starter that is
 already took over only watches - the game no longer shows which place was hers.
 """
 
+import atexit
 import ctypes
 import datetime
 import importlib.util
@@ -340,7 +341,7 @@ def main(argv):
     bridge = os.path.join(base, "ucp", "villagestudio")
     eye_file = os.path.join(bridge, "eye.json")
     slot = int(argv[argv.index("--slot") + 1]) if "--slot" in argv else None
-    lock = only_one("SamurAI-" + os.environ["SHC_INSTANZ"])
+    lock = only_one(shc.starter_lock_name())
     if lock is None:
         say("SamurAI läuft für dieses Spiel schon. Dieses Fenster kann zu.")
         try:  # keep the window open so that the line can be read; without a keyboard there is nothing to keep open
@@ -378,8 +379,11 @@ def main(argv):
         getattr(limits, "BUILD_ORDER_TICKS", None),
         slot,
     )
+    # as a partner: a look with shc beside her (pruefe, zustand) must not lock her out of the command channel
+    atexit.register(shc.share_channel().freigeben)
     stale = read_eye(eye_file)
-    seen = (stale["tick"], stale.get("map")) if stale and slot is None else None
+    # a view is new when its tick, its map or its screen is: the eye also writes when only the screen changed
+    seen = (stale["tick"], stale.get("map"), stale.get("view")) if stale and slot is None else None
     change = k32.FindFirstChangeNotificationW(base, True, check.FILE_NOTIFY)
     if change in (None, check.BAD_HANDLE):
         say("Ich kann den Spielordner nicht beobachten (Fehler %d)." % ctypes.get_last_error())
@@ -407,9 +411,9 @@ def main(argv):
             )
             return 1
         view = read_eye(eye_file)
-        if view is None or (view["tick"], view.get("map")) == seen:
+        if view is None or (view["tick"], view.get("map"), view.get("view")) == seen:
             continue
-        seen = (view["tick"], view.get("map"))
+        seen = (view["tick"], view.get("map"), view.get("view"))
         try:
             player.step(view)
             trouble = None

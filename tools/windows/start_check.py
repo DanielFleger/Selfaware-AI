@@ -206,6 +206,148 @@ def game_process(base):
     return found
 
 
+def is_error(line):
+    """A line of UCP's logs that reports an error. UCP's logger names its levels INFO, WARN, ERR and FATL (read in
+    ucp.dll on 23.12.2026; a line never says FATAL as a level, the word is kept for a message that carries it)."""
+    return "ERR|" in line or "FATL|" in line or "FATAL" in line
+
+
+class FILETIME(ctypes.Structure):
+    _fields_ = [("low", wintypes.DWORD), ("high", wintypes.DWORD)]
+
+
+FILETIME_PER_SECOND = 10_000_000  # source: Windows API, a FILETIME counts tenths of a microsecond
+FILETIME_AT_1970 = (
+    116_444_736_000_000_000  # source: Windows API docs, the FILETIME of 1970-01-01 (the Unix start)
+)
+EVT_QUERY_NEWEST_FIRST = (
+    0x1 | 0x200
+)  # source: winevt.h EvtQueryChannelPath | EvtQueryReverseDirection
+k32.GetProcessTimes.argtypes = [H] + [ctypes.POINTER(FILETIME)] * 4
+wevt.EvtQuery.restype = H
+wevt.EvtQuery.argtypes = [H, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD]
+EVENT_TIME = re.compile(r"TimeCreated SystemTime='([^']+)'")
+
+
+def process_started(pid):
+    """When this process was started (seconds since 1970, the clock of time.time); None if it cannot be read."""
+    handle = k32.OpenProcess(QUERY_LIMITED, False, pid)
+    if not handle:
+        return None
+    made, ended, kernel, user = FILETIME(), FILETIME(), FILETIME(), FILETIME()
+    ok = k32.GetProcessTimes(
+        handle, ctypes.byref(made), ctypes.byref(ended), ctypes.byref(kernel), ctypes.byref(user)
+    )
+    k32.CloseHandle(handle)
+    if not ok:
+        return None
+    return (((made.high << 32) | made.low) - FILETIME_AT_1970) / FILETIME_PER_SECOND
+
+
+def event_xml(event):
+    """One Windows event as its XML text."""
+    need, props = wintypes.DWORD(), wintypes.DWORD()
+    wevt.EvtRender(None, event, EVT_RENDER_XML, 0, None, ctypes.byref(need), ctypes.byref(props))
+    buf = ctypes.create_unicode_buffer(need.value // 2 + 1)
+    wevt.EvtRender(
+        None, event, EVT_RENDER_XML, need.value, buf, ctypes.byref(need), ctypes.byref(props)
+    )
+    return buf.value
+
+
+def crash_text(xml, base):
+    """What an "Application Error" event says about the game in this folder, or None if it is about something else."""
+    data = {name or str(i): value for i, (name, value) in enumerate(DATA.findall(xml))}
+    path = os.path.normcase(os.path.dirname(data.get("AppPath", "")))
+    if data.get("AppName", "").lower() != EXE.lower() or path != base:
+        return None
+    return "exception %s at %s+%s" % (
+        data.get("ExceptionCode", "?"),
+        data.get("ModuleName", "?"),
+        data.get("FaultingOffset", "?"),
+    )
+
+
+def event_time(xml):
+    """When Windows stored this event (seconds since 1970), or None."""
+    import datetime
+
+    stamp = EVENT_TIME.search(xml)
+    if not stamp:
+        return None
+    head, _, fraction = stamp.group(1).rstrip("Z").partition(".")
+    return datetime.datetime.fromisoformat(
+        head + "." + (fraction + "000000")[:6] + "+00:00"
+    ).timestamp()
+
+
+def crashes_since(base, since):
+    """Windows' crash reports (Application Error, event 1000) about the game in this folder that are newer than `since`
+    (seconds since 1970), newest first, as (when, text). Read from the event log as it stands - nothing is waited for."""
+    found = []
+    query = wevt.EvtQuery(None, "Application", "*[System[(EventID=1000)]]", EVT_QUERY_NEWEST_FIRST)
+    if not query:
+        return found
+    arr = (H * 1)()
+    got = wintypes.DWORD()
+    # INFINITE: come back when the next stored event is at hand; at the end of the log EvtNext says "no more" at once
+    while wevt.EvtNext(query, 1, arr, INFINITE, 0, ctypes.byref(got)):
+        xml = event_xml(arr[0])
+        wevt.EvtClose(arr[0])
+        when = event_time(xml)
+        if when is None:
+            continue
+        if when < since:
+            break  # newest first: everything from here on is older
+        report = crash_text(xml, base)
+        if report:
+            found.append((when, report))
+    wevt.EvtClose(query)
+    return found
+
+
+WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+u32.EnumWindows.argtypes = [WNDENUMPROC, wintypes.LPARAM]
+u32.IsWindowVisible.argtypes = [wintypes.HWND]
+u32.IsHungAppWindow.argtypes = [wintypes.HWND]
+k32.OpenMutexW.restype = H
+k32.OpenMutexW.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.LPCWSTR]
+
+
+def game_windows(pid):
+    """What is on screen for this game right now: (own, other). own = the game's own visible windows as (title, hung),
+    hung being Windows' own judgement that the window does not react (IsHungAppWindow). other = titles of every other
+    visible window of the game process and of Windows' error boxes about the game ("Stronghold Crusader.exe - ...")."""
+    own, other = [], []
+
+    @WNDENUMPROC
+    def each(hwnd, _):
+        if not u32.IsWindowVisible(hwnd):
+            return True
+        buf = ctypes.create_unicode_buffer(256)
+        u32.GetWindowTextW(hwnd, buf, 256)
+        title = buf.value
+        owner = wintypes.DWORD()
+        u32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
+        if owner.value == pid and title in GAME_TITLES:
+            own.append((title, bool(u32.IsHungAppWindow(hwnd))))
+        elif owner.value == pid or title.lower().startswith(EXE.lower()):
+            other.append(title)
+        return True
+
+    u32.EnumWindows(each, 0)
+    return own, other
+
+
+def lock_held(name):
+    """True while some process holds the named lock of Windows (SamurAI's starter holds one per instance)."""
+    handle = k32.OpenMutexW(SYNCHRONIZE, False, name)
+    if not handle:
+        return False
+    k32.CloseHandle(handle)
+    return True
+
+
 class Check:
     def __init__(self, base):
         self.base = base
@@ -241,7 +383,7 @@ class Check:
             )  # only whole lines; a line still being written is read with the next change
             self.offset[name] += end
             for line in raw[:end].decode("utf-8", "replace").splitlines():
-                if ("ERR|" in line or "FATAL" in line) and line not in self.seen:
+                if is_error(line) and line not in self.seen:
                     self.seen.add(line)
                     self.errors += 1
                     self.say("ERROR in %s: %s" % (name, line.strip()))
@@ -282,35 +424,11 @@ class Check:
         got = wintypes.DWORD()
         # 0 = EvtNext returns at once when no event is left; it is no waiting time
         while wevt.EvtNext(sub, 1, arr, 0, 0, ctypes.byref(got)):
-            need, props = wintypes.DWORD(), wintypes.DWORD()
-            wevt.EvtRender(
-                None, arr[0], EVT_RENDER_XML, 0, None, ctypes.byref(need), ctypes.byref(props)
-            )
-            buf = ctypes.create_unicode_buffer(need.value // 2 + 1)
-            wevt.EvtRender(
-                None,
-                arr[0],
-                EVT_RENDER_XML,
-                need.value,
-                buf,
-                ctypes.byref(need),
-                ctypes.byref(props),
-            )
+            report = crash_text(event_xml(arr[0]), self.base)
             wevt.EvtClose(arr[0])
-            data = {
-                name or str(i): value for i, (name, value) in enumerate(DATA.findall(buf.value))
-            }
-            path = os.path.normcase(os.path.dirname(data.get("AppPath", "")))
-            if data.get("AppName", "").lower() == EXE.lower() and path == self.base:
+            if report:
                 self.errors += 1
-                self.say(
-                    "CRASH (Windows event 1000): exception %s at %s+%s"
-                    % (
-                        data.get("ExceptionCode", "?"),
-                        data.get("ModuleName", "?"),
-                        data.get("FaultingOffset", "?"),
-                    )
-                )
+                self.say("CRASH (Windows event 1000): " + report)
 
     def process_ended(self):
         code = wintypes.DWORD()

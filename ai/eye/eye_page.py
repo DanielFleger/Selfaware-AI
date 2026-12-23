@@ -206,14 +206,14 @@ def serve(src, unit_names, building_names, lords):
                 data = read_eye(src)
                 if data:
                     self.send(data)
-                    last = data["tick"]
+                    last = (data["tick"], data.get("view"))
                 while True:
                     k32.WaitForSingleObject(change, INFINITE)  # sleeps until the eye writes again
                     k32.FindNextChangeNotification(change)
                     data = read_eye(src)
-                    if data and data["tick"] != last:
+                    if data and (data["tick"], data.get("view")) != last:  # the eye also writes a new screen
                         self.send(data)
-                        last = data["tick"]
+                        last = (data["tick"], data.get("view"))
             except (ConnectionError, OSError):  # the page was closed
                 pass
             finally:
