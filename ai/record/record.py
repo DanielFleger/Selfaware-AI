@@ -154,6 +154,7 @@ REASONS = (  # why an order to her fighters was given: ai/brain/army.py REASONS,
     "ally_threatened",
     "threat_at_ally",
     "strong_enough",
+    "with_the_ally",
     "enemy_on_the_way",
     "lord_not_seen",
     "lord_in_reach",
@@ -169,7 +170,7 @@ WORDS = frozenset(
     open_jobs have around answer order_tick result how human_entry current_ai segment parent all_knowing units
     buildings columns rows verb mode to target unit_type number level reason melee ranged threats gold
     idle_peasants coming popularity change shown food food_change growing ware stock kept purpose missing
-    size against building""".split()
+    size against building allies""".split()
 )
 TEXTS = frozenset(
     """kind language match time_utc written_by commit instance folder name version map wanted answer result

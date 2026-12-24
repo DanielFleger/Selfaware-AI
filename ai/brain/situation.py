@@ -180,6 +180,17 @@ def read(view, units, keeps, me):
         },
         # every enemy fighter she sees, with his tile: what her fighters may run into on their way
         "hostile": {u["nr"]: spot(u) for u in hostile},
+        # enemy place -> how many fighters of her allies stand at his keep: an ally of hers is attacking there
+        "allies_at": {
+            place: sum(
+                1
+                for u in seen
+                if u["owner"] in allies
+                and u["type"] in MELEE + RANGED
+                and distance(spot(u), keeps[place]) <= THREAT_RADIUS
+            )
+            for place in enemies
+        },
         # enemy place -> the numbers of his granaries in the game's list of buildings; her starter fills it from the
         # list of buildings when it has one (anybody sees where a granary stands)
         "stores": {},

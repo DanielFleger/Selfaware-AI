@@ -279,3 +279,19 @@ def test_an_enemy_assassin_is_seen_only_near_one_of_her_soldiers():
     # a peasant of hers beside him does not show him: peasants and workers do not count
     worker = unit(2, 2, PEASANT, hidden["x"], hidden["y"])
     assert 50 not in read([HER_LORD, hidden, worker])["hostile"]
+
+
+def test_fighters_of_an_ally_at_an_enemys_keep_are_counted_there():
+    # he attacks that enemy: her host goes with him (ai/brain/army.py)
+    reach = situation.THREAT_RADIUS
+    units = [
+        HER_LORD,
+        unit(60, 1, MONK, *beside(3, 5)),  # two fighters of her ally at the keep of place 3
+        unit(61, 1, ARCHER, *beside(3, reach)),
+        unit(62, 1, MONK, *beside(3, reach + 1)),  # one too far away
+        unit(63, 1, PEASANT, *beside(3, 2)),  # a peasant of his
+        unit(64, 2, MONK, *beside(3, 2)),  # her own fighter
+        unit(65, 4, MONK, *beside(3, 2)),  # the other enemy's
+    ]
+    assert read(units)["allies_at"] == {3: 2, 4: 0}
+    assert read()["allies_at"] == {3: 0, 4: 0} and read(None)["allies_at"] == {3: 0, 4: 0}

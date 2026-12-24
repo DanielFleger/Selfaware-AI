@@ -3939,3 +3939,24 @@ def test_when_no_lord_is_seen_before_the_enemys_castle_she_says_that_and_not_tha
         "Takt %d: Vor der Burg von Platz 1 ist kein Lord zu sehen. Ihre %d Nahkämpfer gehen an seinen Bergfried."
         % (late + 950, len(host))
     )
+
+
+def test_when_her_ally_stands_at_an_enemys_keep_she_goes_with_him_and_says_so():
+    # Daniel 24.12.2026: "Natürlich auch in einem team arbeiten kann"
+    world, bridge, said, notes = World(), Bridge(keeps=FOUR_KEEPS), [], Notes()
+    p = run.Player(bridge, TABLE, world, said.append, slot=2, journal=notes)
+    for tick in (1, 2):
+        p.step(team_view(tick, entries=(1, 1)))
+    late = run.army.NO_LORD_ATTACK_BEFORE
+    host = monks(10, FOUR_KEEPS[2])
+    p.step(team_scene(late, world, host))
+    assert [o for o in orders(notes, "move")] == []  # ten are no host
+    enemy = FOUR_KEEPS[3]
+    his = [(800 + i, 1, SPEARMAN, enemy[0] + 5, enemy[1]) for i in range(run.army.ATTACK_SIZE - 10)]
+    p.step(team_scene(late + 10, world, host + his))
+    assert said[-1] == (
+        "Takt %d: Ein Verbündeter steht mit %d Kämpfern vor der Burg von Platz 3. Sie zieht mit 10 Nahkämpfern mit."
+        % (late + 10, len(his))
+    )
+    assert orders(notes, "move")[0]["because"]["reason"] == "with_the_ally"
+    assert bridge.walks()[-1][0] == [nr for nr, *_ in host]

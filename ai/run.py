@@ -1092,6 +1092,11 @@ class Player:
                 "Takt %d: Vor der Burg von Platz %d ist kein Lord zu sehen. Ihre %d Nahkämpfer gehen an seinen "
                 "Bergfried." % (tick, because["place"], sent)
             )
+        if mode == "march" and because["reason"] == "with_the_ally":
+            return (
+                "Takt %d: Ein Verbündeter steht mit %d Kämpfern vor der Burg von Platz %d. Sie zieht mit %d "
+                "Nahkämpfern mit." % (tick, because["allies"], because["place"], sent)
+            )
         if mode == "march":
             return "Takt %d: Sie zieht mit %d Nahkämpfern gegen Platz %d." % (
                 tick,

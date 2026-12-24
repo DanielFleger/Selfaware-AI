@@ -35,6 +35,12 @@ A host that walks to one tile walks in single file, and where two such hosts met
 of two columns (team probe 9, 24.12.2026, Daniel's picture of 22:42). So on its way the host goes together for the
 enemy fighter nearest to its middle - the catalog's mil.stack_vs_arrows_spread_vs_fire: all on one target for melee.
 
+She plays in a team (Daniel 24.12.2026: "nicht nur blind was macht sondern auch dynmisch auf die anderen
+spieler/umgebung eingehe.t Natürlich auch in einem team arbeiten kann"): when fighters of an ally stand at an enemy's
+keep, her host is for THAT enemy, and they count for being strong enough - she goes with him. Left to themselves, two
+players of her kind only faced each other: each recruited for a host as big as the other's fighters and neither ever
+had it (team probe 13, 24.12.2026: 89 recruits for the host, no march in 14000 ticks).
+
 Her slaves have no part in the host (situation.py, RAIDERS). Their purpose is fire: when her host stands before the
 enemy's castle, they go and attack his granary - a slave lights a building (the catalog's mil.burn_granary, Daniel
 17.11.2026: "noch besser ist übrigens den kornspeicher anzuzünden"). Alone they do not get there: three slaves sent at a
@@ -96,6 +102,7 @@ REASONS = (
     "ally_threatened",  # on the way to an ally with enemies at his keep
     "threat_at_ally",  # arrived there: at the enemy
     "strong_enough",  # on the way to the nearest enemy keep
+    "with_the_ally",  # on the way to the enemy keep an ally of hers attacks: together they are strong enough
     "enemy_on_the_way",  # enemy fighters near the host on its way: all at one of them
     "lord_not_seen",  # arrived there, but the list of units does not name its lord: on to the keep
     "lord_in_reach",  # arrived there: at the lord
@@ -115,9 +122,13 @@ PURPOSES = (
 
 
 def target(s):
-    """The enemy her host is for: the one whose keep is nearest to hers. None without an enemy or a home."""
+    """The enemy her host is for: the one an ally of hers attacks - where most of the ally's fighters stand at an
+    enemy's keep -, else the one whose keep is nearest to hers. None without an enemy or a home."""
     if not s["enemies"] or s["home"] is None:
         return None
+    struck = {place: there for place, there in s.get("allies_at", {}).items() if there}
+    if struck:
+        return max(struck, key=lambda p: (struck[p], -p))
     return min(s["enemies"], key=lambda p: (distance(s["home"], s["keeps"][p]), p))
 
 
@@ -307,11 +318,12 @@ class Council:
         her around. With 24 against the Snake's 74 fighters she would have set off in team probe 12 (24.12.2026)."""
         party = enemy = None
         if s["enemies"] and s["tick"] >= NO_LORD_ATTACK_BEFORE:
-            enemy = target(s)
+            enemy = self._goal(s)
             melee = s["army"]["melee"]
             if self._spent(s, ("march", enemy), melee):
                 self.party = None
-            enough = len(melee) >= host_size(s, enemy)
+            with_her = s.get("allies_at", {}).get(enemy, 0)
+            enough = len(melee) + with_her >= host_size(s, enemy)
             party = self._send(("march", enemy), melee, melee if enough else [])
         if party is None:
             self.party = None
@@ -322,7 +334,8 @@ class Council:
         keep = s["keeps"][enemy]
         tile = staging_tile(s["home"], keep)
         if not self._arrived(s, tile):
-            return "march", party, self._order(s, "move", tile, "strong_enough", enemy)
+            why = "with_the_ally" if s.get("allies_at", {}).get(enemy) else "strong_enough"
+            return "march", party, self._order(s, "move", tile, why, enemy)
         lord = s["enemy_lords"].get(enemy)
         if lord is None:
             return "march", party, self._order(s, "move", beside(keep), "lord_not_seen", enemy)
@@ -353,6 +366,15 @@ class Council:
         if self.foe not in close:
             self.foe = min(close, key=lambda nr: (distance(close[nr], here), nr), default=None)
         return self.foe
+
+    def _goal(self, s):
+        """The enemy her host goes against: the one it has set off against while his keep stands - an ally who has
+        left that keep again, or another enemy who has become the nearer one, does not turn a host around that is on
+        its way -, else her target."""
+        party = self.party
+        if party and party["goal"][0] == "march" and party["goal"][1] in s["enemies"]:
+            return party["goal"][1]
+        return target(s)
 
     def _spent(self, s, goal, melee):
         """True when the party with this goal will not do what it was sent for and a whole new host stands beside what
@@ -396,5 +418,6 @@ class Council:
             "melee": len(s["army"]["melee"]),
             "ranged": len(s["army"]["ranged"]),
             "threats": len(s["threats"].get(place, ())),
+            "allies": s.get("allies_at", {}).get(place, 0),
         }
         return {"verb": verb, AIM[verb]: aim, "because": because}

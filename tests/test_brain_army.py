@@ -431,6 +431,11 @@ def test_without_a_keep_of_her_own_she_orders_nothing():
     assert army.Council().decide(picture(keeps={1: KEEPS[1], 3: KEEPS[3]})) == []
 
 
+def allies_at(place, count, first=900):
+    """Fighters of her ally standing at an enemy's keep."""
+    return [unit(first + i, ALLY, MONK, off(KEEPS[place], 5)) for i in range(count)]
+
+
 def every_kind_of_order():
     council = army.Council()
     danger = [raider(701, ALLY)]
@@ -451,6 +456,8 @@ def every_kind_of_order():
         for order in council.decide(s):
             assert council.mode in army.MODES
             yield order
+    # and with an ally of hers at the enemy's keep, a host that would be too small alone
+    yield from army.Council().decide(picture(HOST[:10], tick=LATE, others=allies_at(NEAREST, 20)))
 
 
 def test_every_order_tells_its_reason_and_the_numbers_it_rests_on():
@@ -777,3 +784,57 @@ def test_a_new_host_beside_what_is_left_of_a_spent_one_has_to_be_strong_enough_t
     )
     council.decide(stuck)
     assert council.party["units"] == left  # a host of 24 more is not enough against 29 fighters
+
+
+# --- she plays in a team: with an ally at an enemy's keep she goes with him (Daniel 24.12.2026; team probe 13) ---
+
+
+def test_with_an_ally_at_the_enemys_keep_his_fighters_count_for_being_strong_enough():
+    # two players of her kind only faced each other: each wanted a host as big as the other's fighters (probe 13)
+    few = HOST[:10]
+    council = on_guard(few)
+    assert council.decide(picture(few, tick=LATE)) == []  # ten are no host
+    with_him = picture(few, tick=LATE, others=allies_at(NEAREST, army.ATTACK_SIZE - 10))
+    orders = council.decide(with_him)
+    assert short(orders) == [("move", few, STAGE)] and council.mode == "march"
+    told = orders[0]["because"]
+    assert (told["reason"], told["allies"], told["place"]) == (
+        "with_the_ally",
+        army.ATTACK_SIZE - 10,
+        NEAREST,
+    )
+
+
+def test_together_they_still_have_to_be_as_many_as_the_enemy_has_fighters():
+    few = HOST[:10]
+    council = on_guard(few)
+    one_short = picture(few, tick=LATE, others=allies_at(NEAREST, army.ATTACK_SIZE - 11))
+    assert council.decide(one_short) == [] and council.mode == "guard"
+
+
+def test_her_host_is_for_the_enemy_her_ally_attacks_also_when_another_one_is_nearer():
+    snake = 4
+    council = on_guard(HOST)
+    there = picture(HOST, tick=LATE, others=allies_at(snake, 3))
+    assert army.target(there) == snake and army.target(picture(HOST, tick=LATE)) == NEAREST
+    orders = council.decide(there)
+    assert short(orders) == [("move", HOST, army.staging_tile(HOME, KEEPS[snake]))]
+
+
+def test_before_daniels_tick_she_does_not_march_with_an_ally_either():
+    council = on_guard(HOST)
+    assert council.decide(picture(HOST, tick=EARLY, others=allies_at(NEAREST, 30))) == []
+
+
+def test_a_host_on_its_way_with_an_ally_goes_on_when_the_ally_has_left_that_keep():
+    # else it would walk towards one castle and turn around whenever the ally's raid is over
+    snake = 4
+    council = on_guard(HOST)
+    council.decide(picture(HOST, tick=LATE, others=allies_at(snake, 3)))
+    on_the_way = picture(HOST, at=(250, 230), tick=LATE + 500)  # no ally there any more
+    assert council.decide(on_the_way) == [] and council.mode == "march"
+    assert council.party["goal"] == ("march", snake)
+    # when that keep is gone, the next enemy is her target again
+    keeps = {place: at for place, at in KEEPS.items() if place != snake}
+    after = picture(HOST, at=(250, 230), tick=LATE + 900, keeps=keeps)
+    assert short(council.decide(after)) == [("move", HOST, STAGE)]
