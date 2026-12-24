@@ -104,9 +104,28 @@ def test_err_and_fatl_lines_are_errors_and_warnings_are_not():
     )
 
 
+def system_clock_tick(check):
+    """The length of one tick of Windows' system clock in seconds, as Windows itself reports it."""
+    import ctypes
+    from ctypes import wintypes
+
+    adjustment, increment, disabled = wintypes.DWORD(), wintypes.DWORD(), wintypes.BOOL()
+    assert check.k32.GetSystemTimeAdjustment(
+        ctypes.byref(adjustment), ctypes.byref(increment), ctypes.byref(disabled)
+    )
+    return increment.value / check.FILETIME_PER_SECOND  # the increment counts like a FILETIME
+
+
 def test_the_start_of_a_process_is_told_on_the_clock_of_time_time():
-    # shc pruefe compares it with the first line of UCP's log and with the eye's file, both on that clock
+    # shc pruefe compares it with the first line of UCP's log and with the eye's file, both on that clock.
+    # Windows stamps the start of a process and time.time() reads the system clock at different points of its tick, so
+    # the two do not agree to the last digit. Measured on 24.12.2026: on GitHub's Windows machine a start lay 0.0009 s
+    # BEFORE the reading taken before it (the check of commit 8c99f5dc was red on that), on the laptop up to 0.0062 s
+    # AFTER the reading taken after it, in 39 of 200 processes (DD-Berichte/SAI/belege/2026-12-23_shc-befehle/
+    # startzeit_zwei_uhren.txt). One tick of the system clock on either side covers both; a start time on the wrong
+    # clock (another start year, another unit) is off by far more.
     check = load()
+    tick = system_clock_tick(check)
     before = time.time()
     child = subprocess.Popen(
         [sys.executable, "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE
@@ -116,7 +135,8 @@ def test_the_start_of_a_process_is_told_on_the_clock_of_time_time():
         started = check.process_started(child.pid)
     finally:
         child.communicate(b"")  # its input ends, so the child ends
-    assert before <= started <= after
+    assert tick > 0
+    assert before - tick <= started <= after + tick
 
 
 def test_a_process_that_cannot_be_opened_has_no_start_time():
