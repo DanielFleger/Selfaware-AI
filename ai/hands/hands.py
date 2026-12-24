@@ -76,6 +76,7 @@ COMMANDS = (  # every command word her hands send; her starter looks for them in
     "angriff",
     "laufDirekt",
     "wegtest",
+    "peek",
 )
 ORCHARD_KIND = 15  # source: measured 24.12.2026 (the tree list of team probe 8, Green Haven at tick 7000): the 304
 # rows of kind 15 lay inside her apple farms, eight to a farm at the offsets 1, 5 and 9, in the stages 0, 1, 3, 4, 5
@@ -105,6 +106,20 @@ PAIR = re.compile(r"\((\d+),(\d+)\)")
 WAY = re.compile(r"WEGTEST (\d+): ([01]+)")
 BUILDING = re.compile(r"GEBAEUDE (\d+): Typ (\d+), Spieler (\d+), Ort \((-?\d+),(-?\d+)\)")
 COST = re.compile(r"KOSTEN Typ (\d+): Holz (\d+)->(\d+)")
+FULL_COST = re.compile(
+    r"KOSTEN Typ (\d+): Holz (\d+)->(\d+), Stein (\d+)->(\d+), Eisen (\d+)->(\d+), Pech (\d+)->(\d+), Gold (\d+)->(\d+)"
+)  # source: logik.lua kostenBefehl - what it costs before and after the command; she writes nothing, so both are the same
+COST_PARTS = ("wood", "stone", "iron", "pitch", "gold")
+PEEKED = re.compile(r"PEEK 0x([0-9A-F]{8}): ([0-9A-F ]+)")
+SALE_PRICES = 0x00617228  # source: shc-lexicon tools/research/goods_read.py - RenderingDefinedData (VA 0x005C2A6C) + 0x547BC,
+# DAT_SalesPricePerResource int[25]: the gold a lot of five pieces of each ware sells for at the market, by the ware's
+# number. Anybody reads these prices in the market's panel. Two of them she has seen paid in vanilla (24.12.2026, team
+# probe 9: wood 5, fruit 20)
+WARE_COUNT = 25  # source: the same table's length
+STONE_TILE, IRON_TILE = (
+    "b",
+    "i",
+)  # source: logik.lua rohstoffkarte - "b Stein (LogicLayer 0x20000), i Eisen (0x80000)"
 
 
 class NoAnswer(Exception):
@@ -206,6 +221,46 @@ def wood_cost(lines):
         if m:
             return int(m.group(2))
     return None
+
+
+def full_cost(lines):
+    """Everything a building costs - {"wood", "stone", "iron", "pitch", "gold"} - as the game's own table says it, or
+    None if the bridge did not answer with a cost."""
+    for line in lines:
+        m = FULL_COST.search(line)
+        if m:
+            return dict(zip(COST_PARTS, (int(m.group(i)) for i in (2, 4, 6, 8, 10)), strict=True))
+    return None
+
+
+def sale_prices(lines):
+    """{ware: the gold a lot of five pieces sells for} from the answer to her look at the game's table of sale
+    prices; a ware that sells for nothing is left out. Empty when the bridge did not answer with the table."""
+    for line in lines:
+        m = PEEKED.search(line)
+        if m and int(m.group(1), 16) == SALE_PRICES:
+            words = [int(word, 16) for word in m.group(2).split()]
+            return {ware: price for ware, price in enumerate(words) if price}
+    return {}
+
+
+def deposits(text):
+    """{"stone": [(x, y), ...], "iron": [...]} - the tiles of stone and of iron ore in the bridge's resource map
+    (abzug/rohstoffe.txt: a head line with the rectangle, then a row of characters for every y). A tile a building
+    stands on reads as building, so a quarry hides the stone under it."""
+    lines = text.splitlines()
+    head = dict(part.split("=", 1) for part in lines[0].split() if "=" in part) if lines else {}
+    found = {"stone": [], "iron": []}
+    if "x0" not in head or "y0" not in head:
+        return found
+    x0, y0 = int(head["x0"]), int(head["y0"])
+    for dy, row in enumerate(lines[1:]):
+        for dx, sign in enumerate(row):
+            if sign == STONE_TILE:
+                found["stone"].append((x0 + dx, y0 + dy))
+            elif sign == IRON_TILE:
+                found["iron"].append((x0 + dx, y0 + dy))
+    return found
 
 
 def trees(text):
@@ -323,6 +378,23 @@ class Hands:
 
     def cost(self, building_type):
         return wood_cost(self.ask({"kosten": {"typ": building_type}}, "KOSTEN"))
+
+    def price(self, building_type):
+        """Everything a building costs (full_cost)."""
+        return full_cost(self.ask({"kosten": {"typ": building_type}}, "KOSTEN"))
+
+    def prices(self):
+        """What a lot of each ware sells for at the market (sale_prices)."""
+        return sale_prices(self.ask({"peek": SALE_PRICES, "worte": WARE_COUNT}, "PEEK"))
+
+    def resources(self, read_file, around, reach):
+        """Where stone and iron ore lie within `reach` tiles of a tile (deposits). The bridge writes the map into its
+        folder abzug; the trees' file is written anew with it."""
+        low = [max(0, around[axis] - reach) for axis in (0, 1)]
+        high = [min(MAP_TILES - 1, around[axis] + reach) for axis in (0, 1)]
+        square = {"x0": low[0], "y0": low[1], "x1": high[0], "y1": high[1]}
+        self.ask({"rohstoffkarte": square}, "ROHSTOFFKARTE")
+        return deposits(read_file("rohstoffe.txt"))
 
     def where(self, building_type, everyone=False):
         """[(number, owner, x, y)] of the buildings of this type: hers, or everyone's."""

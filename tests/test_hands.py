@@ -220,11 +220,12 @@ def test_every_command_her_hands_send_stands_in_the_list_her_starter_checks():
     def send(commands):
         # the sender of a command, the value of a poke, and for whom and from where the look at everything reckons
         # belong to a command; they are no command words
-        beside = ("player", "wert", "fuer", "von")
+        # belong to a command, and so does the number of words of a look into the game's memory
+        beside = ("player", "wert", "fuer", "von", "worte")
         sent.extend(word for command in commands for word in command if word not in beside)
         return [
             "POKE 0x0191DE18 POKE 0x011654E0 GEBAEUDE: KOSTEN Typ 3: Holz 3->3 PLATZSUCHE geprueft: (1,1) BAUE "
-            "abgesetzt=true ROHSTOFFKARTE LAGEBILD WERBE SPIELBEFEHL WEGTEST 7: 1 ANGRIFF eingereiht"
+            "abgesetzt=true ROHSTOFFKARTE LAGEBILD WERBE SPIELBEFEHL WEGTEST 7: 1 ANGRIFF eingereiht PEEK"
         ]
 
     h = hands.Hands(send, 2)
@@ -239,7 +240,96 @@ def test_every_command_her_hands_send_stands_in_the_list_her_starter_checks():
     h.set_level(hands.TAX, 3)
     h.move([7], (5, 5))
     h.attack([7], 9)
+    h.prices()
     assert set(sent) == set(hands.COMMANDS)
+
+
+COST_LINE = "KOSTEN Typ %d: Holz %d->%d, Stein %d->%d, Eisen 0->0, Pech 0->0, Gold %d->%d"  # source: logik.lua kostenBefehl
+
+
+def test_everything_a_building_costs_is_read_from_the_games_own_table():
+    sent = []
+
+    def answers(commands):
+        sent.extend(commands)
+        return lines(COST_LINE % (12, 20, 20, 0, 0, 100, 100))  # a fletcher's workshop in vanilla
+
+    assert hands.Hands(answers, 2).price(12) == {
+        "wood": 20,
+        "stone": 0,
+        "iron": 0,
+        "pitch": 0,
+        "gold": 100,
+    }
+    assert sent == [{"kosten": {"typ": 12}}]
+    assert (
+        hands.full_cost(lines("KOSTEN Typ 3: Holz 3->3")) is None
+    )  # a bridge that names the wood only
+    with pytest.raises(hands.NoAnswer):
+        hands.Hands(lambda commands: lines("QUITTUNG 1"), 2).price(12)
+
+
+def test_the_markets_sale_prices_are_read_from_the_game_by_the_number_of_the_ware():
+    # the table of the base game as shc-lexicon goods.json has it: a lot of wood (ware 2) sells for 5, of stone (4)
+    # for 35, of iron (6) for 115, of fruit (13) for 20
+    words = [
+        0,
+        0,
+        5,
+        40,
+        35,
+        0,
+        115,
+        50,
+        50,
+        40,
+        20,
+        20,
+        20,
+        20,
+        50,
+        0,
+        50,
+        75,
+        150,
+        50,
+        90,
+        150,
+        150,
+        60,
+        150,
+    ]
+    sent = []
+
+    def answers(commands):
+        sent.extend(commands)
+        return lines(
+            "PEEK 0x%08X: %s" % (hands.SALE_PRICES, " ".join("%08X" % word for word in words))
+        )
+
+    prices = hands.Hands(answers, 2).prices()
+    assert sent == [{"peek": hands.SALE_PRICES, "worte": hands.WARE_COUNT}]
+    assert (prices[2], prices[4], prices[6], prices[13], prices[17]) == (5, 35, 115, 20, 75)
+    assert 0 not in prices and 15 not in prices  # what sells for nothing is no ware of the market
+    assert hands.sale_prices(lines("PEEK 0x00000010: 00000005")) == {}  # another place in memory
+
+
+def test_stone_and_iron_ore_are_found_in_the_bridges_resource_map():
+    # logik.lua rohstoffkarte: a head line with the rectangle, then a row for every y; b stone, i iron, B a building
+    text = "x0=100 y0=200 x1=104 y1=202\n..b.G\n.bbB.\ni...w\n"
+    sent = []
+
+    def answers(commands):
+        sent.extend(commands)
+        return lines("ROHSTOFFKARTE (95,195)-(105,205): b=3 i=1 -> abzug/rohstoffe.txt, baeume.txt")
+
+    found = hands.Hands(answers, 2).resources(lambda name: text, (100, 200), 5)
+    assert found == {"stone": [(102, 200), (101, 201), (102, 201)], "iron": [(100, 202)]}
+    assert sent == [{"rohstoffkarte": {"x0": 95, "y0": 195, "x1": 105, "y1": 205}}]
+    assert hands.deposits("") == {"stone": [], "iron": []}
+    # at the edge of the map the rectangle ends with the map
+    hands.Hands(answers, 2).resources(lambda name: text, (3, 398), 10)
+    assert sent[-1] == {"rohstoffkarte": {"x0": 0, "y0": 388, "x1": 13, "y1": 399}}
 
 
 def lines(*texts):
