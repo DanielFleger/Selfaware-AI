@@ -815,10 +815,11 @@ def starter_run(
         if seats_fail:
             raise OSError("the folder is read-only")
         happened["seats"].append(("held", slot, "games started before: %d" % happened["started"]))
-        return "the held file"
+        return ["the held file"]
 
     def release_seats(held, folder):
-        happened["seats"].append(("released", held))
+        happened["seats"].append(("released", list(held)))
+        del held[:]
 
     monkeypatch.setattr(run, "load", load)
     monkeypatch.setattr(run, "say", happened["said"].append)
@@ -1610,12 +1611,18 @@ def test_she_gives_the_eye_her_order_before_the_game_is_started_and_takes_it_bac
     happened = starter_run(monkeypatch, tmp_path, A_MENU, game=NO_GAME_YET)
     assert happened["seats"] == [
         ("held", None, "games started before: 0"),
-        ("released", "the held file"),
+        ("released", ["the held file"]),
     ]
     assert happened["started"] == 1
-    for at_her_end in happened["at_exit"]:  # also when she ends another way
+
+
+def test_her_order_is_also_taken_back_when_she_ends_another_way(monkeypatch, tmp_path):
+    # she can end without the game having ended (her window is closed with a key, an error): what is registered for
+    # her end lets the order go - handed the very thing she holds
+    happened = starter_run(monkeypatch, tmp_path, A_MENU, game=NO_GAME_YET)
+    for at_her_end in happened["at_exit"]:
         at_her_end()
-    assert happened["seats"].count(("released", "the held file")) == 2
+    assert happened["seats"][1:] == [("released", ["the held file"]), ("released", [])]
 
 
 def test_started_with_a_place_she_names_that_place_to_the_eye_and_says_which_she_plays(
@@ -1673,8 +1680,15 @@ def test_the_order_she_holds_can_be_read_by_others_but_not_written_until_she_let
         assert refused.value.errno == 13  # what the eye looks for (ai/eye/eye.lua DENIED)
     finally:
         run.release_seats(held, str(tmp_path))
-    assert not file.exists()
-    run.release_seats(held, str(tmp_path))  # a second time does no harm
+    assert not file.exists() and held == []
+    other = os.open(
+        str(tmp_path / "another file"), os.O_CREAT | os.O_RDWR
+    )  # may get the number her file had
+    try:
+        run.release_seats(held, str(tmp_path))  # a second time: it closes nothing
+        os.write(other, b"still open")
+    finally:
+        os.close(other)
 
 
 @windows_only

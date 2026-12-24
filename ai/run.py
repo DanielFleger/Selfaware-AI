@@ -734,9 +734,10 @@ def seat_order(slot):
 
 def hold_seats(bridge, slot):
     """Write the order for the eye and keep the file open for as long as this program runs; returns what to hand to
-    release_seats. Others may read the file, nobody else may write it: by that the eye tells an order of a starter that
-    runs from one left over by a starter that was closed or died - Windows gives the file free when this program ends,
-    however it ends. An order nobody holds is not followed, so no built-in computer player is silenced by an old file."""
+    release_seats (a list with the open file's number). Others may read the file, nobody else may write it: by that the
+    eye tells an order of a starter that runs from one left over by a starter that was closed or died - Windows gives the
+    file free when this program ends, however it ends. An order nobody holds is not followed, so no built-in computer
+    player is silenced by an old file."""
     import msvcrt
 
     path = os.path.join(bridge, SEATS)
@@ -745,17 +746,21 @@ def hold_seats(bridge, slot):
     handle = k32.CreateFileW(path, access, SHARE_READ, None, CREATE_ALWAYS, 0, None)
     if handle in (None, ctypes.c_void_p(-1).value):  # WinBase.h INVALID_HANDLE_VALUE
         raise ctypes.WinError(ctypes.get_last_error())
-    held = msvcrt.open_osfhandle(handle, 0)
-    os.write(held, seat_order(slot).encode("ascii"))
-    return held
+    number = msvcrt.open_osfhandle(handle, 0)
+    os.write(number, seat_order(slot).encode("ascii"))
+    return [number]
 
 
 def release_seats(held, bridge):
-    """She is gone: the order ends. Safe to call twice."""
-    for end in (lambda: os.close(held), lambda: os.remove(os.path.join(bridge, SEATS))):
+    """She is gone: the order ends. Safe to call twice - the file's number is taken out of `held` at the first call, so
+    a second one cannot close whatever file got that number since."""
+    if not held:
+        return
+    number = held.pop()
+    for end in (lambda: os.close(number), lambda: os.remove(os.path.join(bridge, SEATS))):
         try:
             end()
-        except (OSError, TypeError):
+        except OSError:
             pass
 
 
@@ -817,7 +822,7 @@ def main(argv):
     try:
         held = hold_seats(bridge, slot)
     except OSError as error:
-        held = None
+        held = []
         say(
             "Ich kann dem Auge im Spiel meinen Platz nicht nennen (%s). Nach einem Laden trage ich ihn selbst wieder "
             "ein; bis dahin spielt dort kurz der eingebaute Computerspieler." % error

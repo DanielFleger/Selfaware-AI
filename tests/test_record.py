@@ -509,7 +509,9 @@ def test_a_snapshot_can_be_read_as_soon_as_it_is_written_also_from_a_writer_that
         assert [line["tick"] for line in record.read(path)] == list(range(1, tick + 1))
     with pytest.raises(EOFError):  # the stream has no end mark yet - as after a kill
         gzip.open(path).read()
+    stream = j.stream.file  # held here, so that nothing but the end itself can close it
     j.close()
+    assert stream.closed
     assert len(gzip.open(path).read().splitlines()) == 3
 
 
@@ -585,3 +587,27 @@ def test_closing_twice_and_closing_without_a_match_do_no_harm(tmp_path):
     )  # after an end she can still write: a further stream in the same file
     j.close()
     assert [line["tick"] for line in record.read(record.snapshot_path(j.record.path))] == [1, 2]
+
+
+def test_every_match_has_its_own_file_of_snapshots(tmp_path):
+    j = journal(tmp_path)
+    j.enter(VIEW, PLACES)
+    j.note("snapshot", **snapshot(1))
+    j.enter(dict(VIEW, seed=OTHER_SEED), PLACES)  # the next match
+    j.note("snapshot", **snapshot(7))
+    j.close()
+    streams = sorted(path for path in tmp_path.iterdir() if path.name.endswith(record.SNAPSHOTS))
+    assert [[line["tick"] for line in record.read(str(path))] for path in streams] == [[1], [7]]
+
+
+def test_a_stream_that_cannot_be_ended_does_not_end_her(tmp_path):
+    j = journal(tmp_path)
+    j.enter(VIEW, PLACES)
+
+    def no_room():
+        raise OSError("No space left on device")
+
+    j.stream.close = no_room
+    j.close()
+    j.note("event", tick=2, name="place_taken", place=2)  # her lines still go into the record
+    assert len(record.read(j.record.path)) == 2
