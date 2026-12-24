@@ -28,6 +28,15 @@ LORD = 55  # source: src/selfaware/execution/lordschutz.py line 21, type 55
 RANGED = (22, 23, 70, 72, 74, 76)  # source: altbestand 2, the unit table
 MELEE = (24, 25, 26, 27, 28, 37, 71, 73, 75)  # source: altbestand 2, the unit table
 
+RAIDERS = (
+    71,
+)  # source: altbestand 2, the unit table - slaves. They light buildings (the catalog's
+# mil.burn_granary, Daniel 17.11.2026) and do 10 damage a blow where a swordsman does 100 (the PC's notes on the
+# lord): in a host they only die - all six of each place were gone 2400 ticks after the march of team probe 9
+ASSASSIN = 73  # source: the same table
+ASSASSIN_SEEN = 20  # source: ai/catalog/tactics.json mil.assassin_blind_path - an assassin is seen only within 20
+# tiles of an enemy soldier, or while he fights (fairness F9: she sees of them what the screen shows)
+
 PARTS = ("pop_food", "pop_crowding", "pop_fear", "pop_ale", "pop_religion", "pop_fair")
 
 THREAT_RADIUS = (
@@ -79,6 +88,15 @@ def is_threat(unit, keeps):
     return unit["type"] in MELEE + RANGED
 
 
+def shows(unit, soldiers):
+    """Whether she sees an enemy unit. Anybody sees every unit of the map - but an assassin only within ASSASSIN_SEEN
+    tiles of one of her soldiers (that he also shows while he fights she does not use: she does not read what a
+    unit does)."""
+    if unit["type"] != ASSASSIN:
+        return True
+    return any(distance(spot(unit), tile) <= ASSASSIN_SEEN for tile in soldiers)
+
+
 def near(keep, units):
     """The units within the threat radius of a keep, the nearest first."""
     close = [u for u in units if distance(spot(u), keep) <= THREAT_RADIUS]
@@ -123,7 +141,10 @@ def read(view, units, keeps, me):
     seen = [{key: u[key] for key in ("nr", "owner", "type", "x", "y")} for u in units or ()]
     mine = [u for u in seen if u["owner"] == me]
     own = [u for u in units or () if u["owner"] == me]  # with what units_seen() added for her own
-    hostile = [u for u in seen if u["owner"] in enemies and is_threat(u, keeps)]
+    soldiers = [spot(u) for u in mine if u["type"] in MELEE + RANGED + (LORD,)]
+    hostile = [
+        u for u in seen if u["owner"] in enemies and is_threat(u, keeps) and shows(u, soldiers)
+    ]
     threats = {place: near(keeps[place], hostile) for place in [me] + allies if place in keeps}
     her_units = owned(view["units"], me)
     goods = her["goods"]
@@ -140,6 +161,7 @@ def read(view, units, keeps, me):
         "wood": goods[WOOD],
         "stone": goods[STONE],
         "food": sum(goods[ware] for ware in FOOD),
+        "fruit": goods[FOOD[-1]],
         "popularity": her["popularity"] / HUNDREDTHS,
         "weekly_change_without_tax": sum(her[part] for part in PARTS) / HUNDREDTHS,
         "population": her["population"],
@@ -150,9 +172,14 @@ def read(view, units, keeps, me):
         "buildings": owned(view["buildings"], me),
         "units": her_units,  # her own, type -> number; there also when she is blind
         "army": {
-            "melee": sorted(u["nr"] for u in mine if u["type"] in MELEE),
+            "melee": sorted(
+                u["nr"] for u in mine if u["type"] in MELEE and u["type"] not in RAIDERS
+            ),
             "ranged": sorted(u["nr"] for u in mine if u["type"] in RANGED),
+            "raiders": sorted(u["nr"] for u in mine if u["type"] in RAIDERS),
         },
+        # every enemy fighter she sees, with his tile: what her fighters may run into on their way
+        "hostile": {u["nr"]: spot(u) for u in hostile},
         "positions": {u["nr"]: spot(u) for u in mine if u["type"] in MELEE + RANGED},
         "idle": sorted(u["nr"] for u in own if u.get("idle") and u["type"] in MELEE + RANGED),
         "busy_peasants": sum(1 for u in own if u.get("busy")),

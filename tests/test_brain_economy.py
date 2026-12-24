@@ -10,13 +10,14 @@ spec = importlib.util.spec_from_file_location("samurai_economy", PATH)
 economy = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(economy)
 
-growth, POST = economy.growth, economy.POST
+growth, POST, MARKET = economy.growth, economy.POST, economy.MARKET
 TYPES = {
     growth.HUT: 3,
     growth.GRANARY: 19,
     growth.APPLE_FARM: 32,
     growth.HOVEL: 1,
     POST: 8,
+    MARKET: 26,
 }  # source: VillageStudio/lib/gebaeude.json, "laufzeit"
 COST = {
     growth.HUT: 3,
@@ -24,7 +25,8 @@ COST = {
     growth.APPLE_FARM: 5,
     growth.HOVEL: 6,
     POST: 10,
-}  # source: the game's cost table, read 23.12.2026; the post from altbestand 2
+    MARKET: 5,
+}  # source: the game's cost table, read 23.12.2026; post and market read in team probe 9 of 24.12.2026
 ENOUGH = economy.POST_AFTER_PEOPLE
 ME = 3
 
@@ -55,13 +57,24 @@ def test_while_the_wood_for_the_post_is_missing_she_goes_on_growing():
     assert build(wood=COST[POST] - 1, units=idle) == growth.APPLE_FARM
 
 
-def test_she_never_builds_a_second_post():
-    assert build(buildings={3: 1, 19: 1, 8: 1}) is None
+def test_she_never_builds_a_second_post_and_after_the_post_comes_one_market():
+    assert build(buildings={3: 1, 19: 1, 8: 1}) == MARKET
+    assert build(buildings={3: 1, 19: 1, 8: 1, 26: 1}) is None
+    assert build(buildings={3: 1, 19: 1, 8: 1}, wood=COST[MARKET] - 1) is None
+
+
+def test_the_market_waits_for_the_post():
+    # with wood for the market but not for the post she goes on growing: the post is what she needs first
+    idle = {"%d:3" % ME: 1, "%d:1" % ME: 2}
+    assert build(wood=COST[POST] - 1, units=idle) == growth.APPLE_FARM
+    assert (
+        build(blocked={POST}) == MARKET
+    )  # a post the map has no place for does not hold the market up
 
 
 def test_a_post_the_map_has_no_place_for_is_passed_over():
     idle = {"%d:3" % ME: 1, "%d:1" % ME: 2}
-    assert build(blocked={POST}, units=idle) == growth.APPLE_FARM
+    assert build(blocked={POST, MARKET}, units=idle) == growth.APPLE_FARM
 
 
 def test_before_she_has_the_people_the_growth_phase_decides_as_before():
@@ -73,56 +86,95 @@ def test_empty_tables_that_arrive_as_lists_are_read_as_empty():
     assert build(people=4, buildings={}, units=[]) == growth.HUT
 
 
-def tax(popularity, change=0.0, people=4, housing=10):
-    """Her tax level. By default her houses are not full: people can still come."""
-    s = {"popularity": popularity, "weekly_change_without_tax": change}
-    return economy.tax_level(dict(s, population=people, housing=housing))
+def tax(popularity, change=0.0, growing=True):
+    """Her tax level while her castle grows, or after it has stopped growing."""
+    return economy.tax_level(
+        {"popularity": popularity, "weekly_change_without_tax": change}, growing
+    )
 
 
 @pytest.mark.parametrize(
     "popularity, change, level",
     [
         (100.0, 0.0, 3),  # nothing to spare: no tax (it reads +0.25 a week)
-        (60.0, 0.0, 3),  # how popular she is does not count while people can still come
         (100.0, 0.5, 4),  # level 4 costs 0.5
         (100.0, 0.49, 3),
         (100.0, 2.0, 7),  # double rations pay for level 7
         (100.0, 6.0, 11),
         (100.0, 50.0, 11),  # there is no level above 11
+        (95.0, 2.0, 7),  # the top speed of arrivals begins at 95
+        (94.9, 2.0, 3),  # below it her popularity shall climb back first
+        (60.0, 6.0, 3),
     ],
 )
-def test_the_tax_is_the_highest_her_other_gains_pay_for(popularity, change, level):
+def test_while_she_grows_the_tax_is_the_highest_her_other_gains_pay_for(popularity, change, level):
     assert tax(popularity, change) == level
 
 
-@pytest.mark.parametrize("popularity, change", [(50.0, -1.0), (20.0, -5.0), (100.0, -0.25)])
-def test_when_her_popularity_falls_anyway_she_takes_no_tax_but_never_pays_her_people(
-    popularity, change
-):
-    assert tax(popularity, change) == economy.NO_TAX
+@pytest.mark.parametrize("popularity, change", [(100.0, -1.0), (20.0, -5.0), (100.0, -0.25)])
+@pytest.mark.parametrize("growing", [True, False])
+def test_when_her_popularity_falls_anyway_she_never_pays_her_people(popularity, change, growing):
+    assert tax(popularity, change, growing) >= economy.NO_TAX
 
 
 @pytest.mark.parametrize(
-    "popularity, change, people, level",
+    "popularity, change, level",
     [
-        (
-            100.0,
-            0.0,
-            10,
-            4,
-        ),  # houses full, room above fifty: low taxes (ai/catalog/tactics.json eco.tax_low_first)
-        (100.0, 0.0, 12, 4),  # more people than room
-        (100.0, 0.0, 9, 3),  # people can still come: popularity is what brings them
-        (50.5, 0.0, 10, 4),  # a week of low taxes costs half a point: 50 is left
-        (50.4, 0.0, 10, 3),  # one week would take her below fifty, and people would leave
-        (60.0, -11.0, 10, 3),  # she loses elsewhere already
-        (100.0, 2.0, 10, 7),  # what her other gains pay for is more than low taxes: that stays
+        (100.0, 0.0, 4),  # room above fifty: low taxes (ai/catalog/tactics.json eco.tax_low_first)
+        (50.5, 0.0, 4),  # a week of low taxes costs half a point: 50 is left
+        (50.4, 0.0, 3),  # one week would take her below fifty, and people would leave
+        (60.0, -11.0, 3),  # she loses elsewhere already
+        (100.0, 2.0, 7),  # what her other gains pay for is more than low taxes: that stays
+        (60.0, 2.0, 7),  # nobody comes any more: the top speed of arrivals does not count now
     ],
 )
-def test_with_full_houses_and_room_above_fifty_she_takes_low_taxes(
-    popularity, change, people, level
+def test_when_she_has_stopped_growing_she_takes_at_least_low_taxes_while_there_is_room_above_fifty(
+    popularity, change, level
 ):
-    assert tax(popularity, change, people=people) == level
+    assert tax(popularity, change, growing=False) == level
+
+
+def rations(level, food, grown, people=100):
+    return economy.ration_level({"rations": level, "food": food, "population": people}, grown)
+
+
+def test_a_hundred_people_eat_twenty_nine_units_a_month_at_normal_rations_reckoned_as_a_computer_players():
+    # 100 x 3 a tick, x 1.8 for a computer player, one unit per 15000, 800 ticks (shc-lexicon popularity_rules.json)
+    assert round(economy.eaten_a_month(100, economy.NORMAL), 1) == 28.8
+    assert economy.eaten_a_month(100, 3) == 1.5 * economy.eaten_a_month(100, economy.NORMAL)
+    assert economy.eaten_a_month(100, economy.DOUBLE) == 2 * economy.eaten_a_month(
+        100, economy.NORMAL
+    )
+    assert economy.eaten_a_month(100, 0) == 0
+
+
+@pytest.mark.parametrize(
+    "level, food, grown, wanted",
+    [
+        (
+            2,
+            44,
+            15,
+            3,
+        ),  # grown by what extra rations eat more (14.4), and 44 units hold a month of them (43.2)
+        (2, 44, 14, 2),  # grown by less than that: the higher level would eat her stock up
+        (2, 43, 15, 2),  # one unit short of a month
+        (2, 500, 0, 2),  # a stock that does not grow is not eaten up
+        (2, 500, -3, 2),
+        (3, 58, 15, 4),  # and one step further the month after (57.6)
+        (3, 58, 14, 3),
+        (4, 900, 50, 4),  # double is the top
+        (4, 57, -1, 3),  # shrinking and no longer a month of double rations: one step down
+        (4, 58, -1, 4),  # shrinking, but it still holds a month
+        (3, 10, -1, 2),
+        (2, 0, -9, 2),  # below normal she never goes
+        (0, 0, None, 2),  # what the game left at none is set back
+        (1, 500, 20, 2),
+        (4, 0, None, 4),  # no month behind her: what stands stays
+    ],
+)
+def test_her_ration_level_for_the_month_that_begins(level, food, grown, wanted):
+    assert rations(level, food, grown) == wanted
 
 
 def test_her_peasants_are_the_ones_at_the_camp_fire_when_she_has_the_list_of_units():
@@ -135,3 +187,32 @@ def test_her_peasants_are_the_ones_at_the_camp_fire_when_she_has_the_list_of_uni
     )  # without the list: the eye's 4
     assert build(wood=COST[POST] - 1, units=counted_by_the_eye, at_the_fire=0) is None
     assert build(wood=COST[POST] - 1, units=counted_by_the_eye, at_the_fire=1) == growth.APPLE_FARM
+
+
+def sold(buildings, built_with=None, **castle):
+    s = {"buildings": buildings, "population": 10, "fruit": 0, "food": 0, "wood": 0}
+    return economy.surplus(dict(s, **castle), COST, built_with)
+
+
+def test_without_a_market_she_has_nothing_to_sell():
+    assert sold({}, built_with=0, fruit=500, food=500, wood=500) == []
+
+
+def test_fruit_beyond_a_month_of_double_rations_is_for_sale():
+    # ten people eat 5.76 units a month at double rations, reckoned as a computer player's: she keeps 6
+    fruit = economy.FRUIT_WARE
+    assert sold({26: 1}, fruit=11, food=11) == [(fruit, 11, 6)]
+    assert sold({26: 1}, fruit=10, food=10) == []  # a lot less would leave 5
+    assert sold({26: 1}, fruit=4, food=50) == []  # less than a lot of fruit: the rest is other food
+    assert sold({26: 1}, fruit=11, food=30) == [(fruit, 11, 6)]
+
+
+def test_wood_is_sold_only_beyond_what_she_built_with_in_the_month_before():
+    # team probe 9 (24.12.2026): with only her dearest building kept she sold 30 of her start wood and then built
+    # nothing for 2000 ticks
+    wood, dearest = economy.WOOD_WARE, max(COST.values())
+    assert sold({26: 1}, wood=500) == []  # no month of this match behind her: no wood is sold
+    assert sold({26: 1}, built_with=0, wood=dearest + 5) == [(wood, dearest + 5, dearest)]
+    assert sold({26: 1}, built_with=0, wood=dearest + 4) == []
+    assert sold({26: 1}, built_with=60, wood=64) == []
+    assert sold({26: 1}, built_with=60, wood=65) == [(wood, 65, 60)]

@@ -105,14 +105,15 @@ def test_the_army_is_her_own_fighters_without_the_lord_and_the_peasants():
     units = [unit(9, 2, MONK, *at), unit(5, 2, SWORDSMAN, *at), unit(7, 2, ARCHER, *at)]
     units += [HER_LORD, unit(2, 2, PEASANT, *at), unit(3, 1, MONK, *at)]
     s = read(units)
-    assert s["army"] == {"melee": [5, 9], "ranged": [7]}
+    assert s["army"] == {"melee": [5, 9], "ranged": [7], "raiders": []}
     assert s["positions"] == dict.fromkeys((5, 7, 9), at)
 
 
 @pytest.mark.parametrize("units", [None, []])
 def test_without_the_list_of_units_she_is_blind_and_sees_no_army_and_no_threat(units):
     s = read(units)
-    assert s["blind"] and s["army"] == {"melee": [], "ranged": []} and s["threats"] == {}
+    assert s["blind"] and s["threats"] == {} and s["hostile"] == {}
+    assert s["army"] == {"melee": [], "ranged": [], "raiders": []}
     assert not read()["blind"]
 
 
@@ -238,3 +239,41 @@ def test_the_picture_names_her_idle_fighters_and_counts_her_peasants_at_the_fire
     )  # not the ones away, and not the one who still stands at her keep
     assert read()["idle"] == [] and read()["busy_peasants"] == 0 and read()["waiting_peasants"] == 0
     assert read(units=None)["waiting_peasants"] is None  # without the list she does not know
+
+
+SLAVE, ASSASSIN = situation.RAIDERS[0], situation.ASSASSIN
+
+
+def test_her_slaves_are_no_part_of_her_host():
+    # team probe 9 (24.12.2026): all six start slaves of each place marched with the swordsmen and were gone
+    at = KEEPS[HERS]
+    s = read([HER_LORD, unit(5, 2, SWORDSMAN, *at), unit(6, 2, SLAVE, *at), unit(8, 2, SLAVE, *at)])
+    assert s["army"] == {"melee": [5], "ranged": [], "raiders": [6, 8]}
+    assert s["positions"][6] == at  # where they stand she knows: a raid will need it
+
+
+def test_an_enemys_slave_at_her_keep_is_a_threat_all_the_same():
+    raider = unit(40, 4, SLAVE, *beside(HERS, 3))  # he lights buildings
+    assert read([HER_LORD, raider])["threats"] == {2: [raider]}
+
+
+def test_every_enemy_fighter_she_sees_is_named_with_his_tile_wherever_he_stands():
+    far = unit(
+        30, 3, MONK, 200, 200
+    )  # between the castles: no threat at a keep, but her host may run into him
+    friend = unit(31, 1, MONK, 201, 200)
+    s = read([HER_LORD, far, friend, unit(32, 3, PEASANT, 202, 200)])
+    assert s["hostile"] == {30: (200, 200)} and s["threats"] == {}
+
+
+def test_an_enemy_assassin_is_seen_only_near_one_of_her_soldiers():
+    # ai/catalog/fairness.json F9 and tactics.json mil.assassin_blind_path: 20 tiles
+    seen = situation.ASSASSIN_SEEN
+    hidden = unit(50, 4, ASSASSIN, *beside(HERS, seen + 1))
+    shown = unit(51, 4, ASSASSIN, *beside(HERS, seen))
+    s = read([HER_LORD, hidden, shown])  # her lord stands at her keep
+    assert s["hostile"] == {51: (shown["x"], shown["y"])}
+    assert [u["nr"] for u in s["threats"][2]] == [51]
+    # a peasant of hers beside him does not show him: peasants and workers do not count
+    worker = unit(2, 2, PEASANT, hidden["x"], hidden["y"])
+    assert 50 not in read([HER_LORD, hidden, worker])["hostile"]

@@ -4,6 +4,7 @@ Both decide from the picture of situation.read. The council's rules, the first t
   1. defend         enemy fighters at her keep              -> all melee units attack one of them
   2. help           enemy fighters at an ally's keep        -> half of the melee units go there and fight them
   3. march, assault late enough and strong enough           -> to the nearest enemy keep, then at its lord
+     clash          enemy fighters near the host on its way -> the whole host at one of them
   4. guard          otherwise                               -> everybody at home
 Whoever has no part in 1 to 3 guards at home; the ranged units always do.
 
@@ -21,6 +22,12 @@ order has not moved a unit, the same order will not move it either.
 An enemy her men were sent at and did not get to - an archer on a wall, a unit behind water: the game takes such an
 order and nothing happens (hands.py, head) - goes out of her reckoning while he stands there: her men take the next
 one, and he alone does not keep her at home.
+
+A host that walks to one tile walks in single file, and where two such hosts met, one man fought one man at the head
+of two columns (team probe 9, 24.12.2026, Daniel's picture of 22:42). So on its way the host goes together for the
+enemy fighter nearest to its middle - the catalog's mil.stack_vs_arrows_spread_vs_fire: all on one target for melee.
+
+Her slaves have no part in any of this (situation.py, RAIDERS).
 
 Rule 1 is the catalog's mil.lord_first (Daniel 24.11.2026: "die nummer 1 prio immer noc hder lord"): her lord stands at
 her keep, and every melee unit she has comes to it, also the ones she had sent out.
@@ -58,6 +65,8 @@ ARRIVED = 8  # source: own choice SAI 24.12.2026, not measured - Daniel's to dec
 QUEUE_STEP = 20  # source: the bridge's logik.lua, angriffSchlangeTick ("if not fertig and t - w.tick < 20 then return
 # end"): an order for units that has gone out holds the next one in the bridge's queue back for at most 20 ticks. So an
 # order at place n of that queue has gone into the game after n times that
+CLASH = 24  # source: the PC's notes (Wissensregister S11, game command 70): a unit in the aggressive stance goes for an
+# enemy within 24 tiles by itself. Not measured in vanilla - Daniel's to decide
 BESIDE_KEEP = (
     3,
     13,
@@ -65,13 +74,14 @@ BESIDE_KEEP = (
 # +3,+12 from a keep's place and is no destination; this is the first tile below it. Her hands still ask the game for
 # the nearest tile it takes - a building may stand there later
 
-MODES = ("guard", "defend", "help", "march", "assault")
+MODES = ("guard", "defend", "help", "march", "clash", "assault")
 REASONS = (
     "guard_home",  # nothing else to do for these units
     "threat_at_home",  # an enemy fighter stands at her keep
     "ally_threatened",  # on the way to an ally with enemies at his keep
     "threat_at_ally",  # arrived there: at the enemy
     "strong_enough",  # on the way to the nearest enemy keep
+    "enemy_on_the_way",  # enemy fighters near the host on its way: all at one of them
     "lord_not_seen",  # arrived there, but the list of units does not name its lord: on to the keep
     "lord_in_reach",  # arrived there: at the lord
 )
@@ -127,7 +137,8 @@ class Council:
         self.prey = None  # the enemy fighter that is attacked now
         # enemy unit -> (the tick of her last order to attack it, that order's place in the bridge's queue)
         self.struck = {}
-        self.out_of_reach = set()  # enemy fighters her men were sent at and did not get to
+        self.out_of_reach = {}  # enemy fighters her men were sent at and did not get to -> the tile they stand at
+        self.foe = None  # the enemy fighter her host fights on its way
 
     def decide(self, s):
         """The new orders for this picture. Without the list of units she changes nothing and forgets nothing."""
@@ -165,10 +176,12 @@ class Council:
 
     def _weed(self, s):
         """Take an enemy out of her reckoning when the men she sent at him still stand where they got that order, with
-        nothing to do, after the game has had the order: they cannot get at him. He comes back into it when he has
-        left the keeps she watches and returns."""
-        hostile = {u["nr"] for found in s["threats"].values() for u in found}
-        self.out_of_reach &= hostile
+        nothing to do, after the game has had the order: they cannot get at him. He comes back into it as soon as he
+        stands at another tile, or has been away."""
+        hostile = s["hostile"]
+        self.out_of_reach = {
+            nr: tile for nr, tile in self.out_of_reach.items() if hostile.get(nr) == tile
+        }
         for target, (since, place) in list(self.struck.items()):
             sent = [nr for nr, aim in self.given.items() if aim == ("attack", target)]
             if not sent:
@@ -178,7 +191,7 @@ class Council:
                 nr in s["idle"] and s["positions"][nr] == self.stood.get(nr) for nr in sent
             )
             if unmoved and target in hostile and s["tick"] - since >= QUEUE_STEP * place:
-                self.out_of_reach.add(target)
+                self.out_of_reach[target] = hostile[target]
 
     def _stalled(self, s, nr, aim):
         """True for a unit that stands with nothing to do, short of what it was sent for, at another tile than the one
@@ -240,6 +253,9 @@ class Council:
         if party is None:
             self.party = None
             return "guard", [], None
+        foe = self._foe(s, party)
+        if foe is not None:
+            return "clash", party, self._order(s, "attack", foe, "enemy_on_the_way", enemy)
         keep = s["keeps"][enemy]
         tile = staging_tile(s["home"], keep)
         if not self._arrived(s, tile):
@@ -248,6 +264,19 @@ class Council:
         if lord is None:
             return "march", party, self._order(s, "move", beside(keep), "lord_not_seen", enemy)
         return "assault", party, self._order(s, "attack", lord, "lord_in_reach", enemy)
+
+    def _foe(self, s, party):
+        """The enemy fighter her host goes for on its way: the one it fights already while he is near, else the
+        nearest to the middle of the host within CLASH tiles. None when nobody is that near - then it walks on."""
+        here = centre(party, s["positions"])
+        close = {
+            nr: tile
+            for nr, tile in s["hostile"].items()
+            if distance(tile, here) <= CLASH and nr not in self.out_of_reach
+        }
+        if self.foe not in close:
+            self.foe = min(close, key=lambda nr: (distance(close[nr], here), nr), default=None)
+        return self.foe
 
     def _spent(self, s, goal, melee):
         """True when the party with this goal will not do what it was sent for and a whole new host stands beside what

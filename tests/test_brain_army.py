@@ -372,6 +372,7 @@ def every_kind_of_order():
         picture(HOST, others=danger),
         picture(HOST, at=army.beside(KEEPS[ALLY]), others=danger),
         picture(HOST, tick=LATE),
+        picture(HOST, at=(200, 200), tick=LATE, others=[unit(950, 4, MONK, (203, 200))]),
         picture(HOST, at=STAGE, tick=LATE),
         picture(HOST, at=STAGE, tick=LATE, others=[THE_LORD]),
     ):
@@ -535,3 +536,71 @@ def test_what_is_left_of_a_lost_assault_gives_way_too_once_it_stands_with_nothin
     spent = stopped(left + MORE, STAGE, left, tick=LATE + 900, others=[THE_LORD])
     council.decide(spent)
     assert council.party["units"] == sorted(left + MORE)
+
+
+# --- the host fights together on its way (team probe 9, 24.12.2026: two hosts met in single file) ---
+
+ON_THE_WAY = (200, 200)
+
+
+def marching(tick=LATE + 100, at=ON_THE_WAY, others=()):
+    """A council whose host is on its march, and the picture of it at a tile on its way."""
+    council = on_guard(HOST)
+    council.decide(picture(HOST, tick=LATE))
+    return council, picture(HOST, at=at, tick=tick, others=list(others))
+
+
+def foe(nr, tiles, kind=MONK, owner=4):
+    return unit(nr, owner, kind, off(ON_THE_WAY, tiles))
+
+
+def test_an_enemy_fighter_near_her_host_on_its_way_is_attacked_by_the_whole_host():
+    council, met = marching(others=[foe(701, army.CLASH), foe(702, 5)])
+    assert short(council.decide(met)) == [
+        ("attack", HOST, 702)
+    ]  # the nearest to the middle of the host
+    assert council.mode == "clash"
+
+
+def test_an_enemy_farther_than_that_does_not_stop_the_march():
+    council, met = marching(others=[foe(701, army.CLASH + 1)])
+    assert council.decide(met) == [] and council.mode == "march"  # they have their marching orders
+
+
+def test_the_host_stays_at_the_enemy_it_fights_while_he_is_near_and_takes_the_next_when_he_is_gone():
+    council, met = marching(others=[foe(701, 5), foe(702, 9)])
+    council.decide(met)
+    nearer = picture(HOST, at=ON_THE_WAY, tick=LATE + 110, others=[foe(701, 6), foe(702, 2)])
+    assert council.decide(nearer) == []
+    gone = picture(HOST, at=ON_THE_WAY, tick=LATE + 120, others=[foe(702, 2)])
+    assert short(council.decide(gone)) == [("attack", HOST, 702)]
+
+
+def test_when_no_enemy_is_near_any_more_the_host_walks_on():
+    council, met = marching(others=[foe(701, 5)])
+    council.decide(met)
+    clear = picture(HOST, at=ON_THE_WAY, tick=LATE + 200)
+    assert short(council.decide(clear)) == [("move", HOST, STAGE)] and council.mode == "march"
+
+
+def test_peasants_and_allies_on_the_way_are_nobodys_enemy():
+    council, met = marching(others=[foe(701, 3, kind=1), foe(702, 3, owner=1)])
+    assert council.decide(met) == []
+
+
+def test_an_enemy_the_host_cannot_get_at_does_not_hold_it_on_its_way():
+    council, met = marching(others=[foe(701, 5)])
+    council.decide(met)
+    stuck = stopped(HOST, ON_THE_WAY, HOST, tick=LATE + 100 + army.QUEUE_STEP, others=[foe(701, 5)])
+    assert short(council.decide(stuck)) == [("move", HOST, STAGE)]
+    # he stays out of her reckoning while he stands at that tile, and counts again from another one
+    assert council.decide(picture(HOST, at=ON_THE_WAY, tick=LATE + 200, others=[foe(701, 5)])) == []
+    moved = picture(HOST, at=ON_THE_WAY, tick=LATE + 300, others=[foe(701, 4)])
+    assert short(council.decide(moved)) == [("attack", HOST, 701)]
+
+
+def test_her_slaves_get_no_order_from_her_council():
+    slave = unit(60, HERS, situation.RAIDERS[0], HOME)
+    council = army.Council()
+    orders = council.decide(picture(others=[slave]))
+    assert 60 not in [nr for order in orders for nr in order["units"]]

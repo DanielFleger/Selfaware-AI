@@ -77,6 +77,13 @@ COMMANDS = (  # every command word her hands send; her starter looks for them in
     "laufDirekt",
     "wegtest",
 )
+ORCHARD_KIND = 15  # source: measured 24.12.2026 (the tree list of team probe 8, Green Haven at tick 7000): the 304
+# rows of kind 15 lay inside her apple farms, eight to a farm at the offsets 1, 5 and 9, in the stages 0, 1, 3, 4, 5
+TRADE, SELL = (
+    38,
+    1,
+)  # source: altbestand 4 (ProcessBuyOrSell 0x00465E60) - game command 38 with the values [0 buy / 1 sell, ware]:
+# five pieces per command. Not tried in vanilla before 24.12.2026
 TAX, RATIONS = (
     34,
     35,
@@ -207,21 +214,31 @@ def trees(text):
     were fellable (counted 24.12.2026 in the list of team probe 7). A woodcutter takes a tree only in state 2, below
     the last stage of its growth and with wood left - read in the game's code on 04.10.2026 (findTree 0x004F3B90,
     docs/research/Spielwissen.md)."""
+    found = []
+    for x, y, state, stage, wood, kind in tree_rows(
+        text, ("x", "y", "zustand", "stufe", "rest", "art")
+    ):
+        if kind != ORCHARD_KIND and state == FELLABLE_STATE and stage < GROWN_OUT and wood > 0:
+            found.append((x, y))
+    return found
+
+
+def tree_rows(text, wanted):
+    """The numbers of the columns `wanted` for every row of the bridge's tree list; nothing when one is missing."""
     lines = text.splitlines()
     names = lines[0].split() if lines else []
-    wanted = ("x", "y", "zustand", "stufe", "rest")
     if any(name not in names for name in wanted):
         return []
     at = [names.index(name) for name in wanted]
-    found = []
-    for line in lines[1:]:
-        parts = line.split()
-        if len(parts) <= max(at):
-            continue
-        x, y, state, stage, wood = (int(parts[i]) for i in at)
-        if state == FELLABLE_STATE and stage < GROWN_OUT and wood > 0:
-            found.append((x, y))
-    return found
+    rows = [line.split() for line in lines[1:]]
+    return [[int(parts[i]) for i in at] for parts in rows if len(parts) > max(at)]
+
+
+def apple_trees(text):
+    """{(x, y): stage} of every apple tree in the bridge's tree list. An apple tree runs through the stages 0 to 5;
+    apples are picked in stage 3 only (shc-lexicon tactics_rules.json, seasoning)."""
+    rows = tree_rows(text, ("x", "y", "art", "stufe"))
+    return {(x, y): stage for x, y, kind, stage in rows if kind == ORCHARD_KIND}
 
 
 def distance(a, b):
@@ -378,6 +395,12 @@ class Hands:
         order = {"player": self.slot, "spielbefehl": {"nr": command, "werte": [level]}}
         return "abgesetzt=true" in self.stamped(self.ask(order, "SPIELBEFEHL"))
 
+    def sell(self, ware):
+        """Sell one lot (five pieces) of a ware at her market, like the click. True when the game took the command -
+        which is not yet a sale: her stock and her gold show that."""
+        order = {"player": self.slot, "spielbefehl": {"nr": TRADE, "werte": [SELL, ware]}}
+        return "abgesetzt=true" in self.stamped(self.ask(order, "SPIELBEFEHL"))
+
     def target(self, unit, tile):
         """The tile nearest to `tile` that the game takes as a destination for this unit of hers, or None when it takes
         none within WIDE rings. Asked of the bridge's way test, the rings close by first; the test puts the unit's own
@@ -433,6 +456,11 @@ class Hands:
             look["von"] = list(around)
         self.ask(look, "LAGEBILD")
         return read_file("lagebild.txt"), read_file("gebaeude.txt")
+
+    def orchards(self, read_file):
+        """{(x, y): stage} of every apple tree of the map, read anew (apple_trees)."""
+        self.ask({"rohstoffkarte": {"x0": 0, "y0": 0, "x1": 0, "y1": 0}}, "ROHSTOFFKARTE")
+        return apple_trees(read_file("baeume.txt"))
 
     def tree_list(self, read_file):
         """All trees of the map. The bridge writes them into its folder abzug; read_file returns that file's text."""

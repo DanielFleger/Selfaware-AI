@@ -29,6 +29,7 @@ TABLE = {
     "BT_APPLEFARM": {"mapper": 72, "b": 10, "laufzeit": 32, "name": "Apfelplantage"},
     "BT_HOVEL": {"mapper": 54, "b": 4, "laufzeit": 1, "name": "Huette"},
     "BT_MERCENARYPOST": {"mapper": 86, "b": 5, "laufzeit": 8, "name": "Soeldnerposten"},
+    "BT_MARKETPLACE": {"mapper": 77, "b": 5, "laufzeit": 26, "name": "Marktplatz"},
 }
 COSTS = {
     3: 3,
@@ -36,8 +37,10 @@ COSTS = {
     32: 5,
     1: 6,
     8: 10,
+    26: 5,
 }  # source: the game's cost table, read through the bridge on 23.12.2026 ("kosten"); the post's 10 wood from the older
-# notes (belege/2026-12-24_team-partie/altbestand_fuer_team-partie.md, section 2), not read from the game yet
+# notes (belege/2026-12-24_team-partie/altbestand_fuer_team-partie.md, section 2); post 10 and market 5 read from the
+# game in team probe 9 of 24.12.2026 (the event costs_read of her record)
 TREES = "nr art zustand x y stufe rest voll groesse\n1 2 2 300 200 3 9 9 3\n2 2 2 100 100 3 9 9 3\n"
 HOME = (
     134,
@@ -230,6 +233,13 @@ class Bridge:
             if "spielbefehl" in c
         ]
 
+    def sales(self):
+        """The ware of every lot she sold at the market."""
+        trades = [c["spielbefehl"] for c in self.sent if "spielbefehl" in c]
+        return [
+            t["werte"][1] for t in trades if t["nr"] == hands.TRADE and t["werte"][0] == hands.SELL
+        ]
+
     def walks(self):
         """(units, tile) of every move she sent."""
         orders = [c["angriff"] for c in self.sent if "angriff" in c]
@@ -264,6 +274,7 @@ def view(
     popularity=60,
     teams=(1, 2),
     spare=0,
+    food=0,
 ):
     """A view of the eye with two castles: a human on place 1, and on place 2 whoever `sits` there, as (AI type,
     computer player), with its human entry: 1 (the default) is a computer place that is hers - its AI type reads 0
@@ -304,6 +315,7 @@ def view(
     )  # a computer place with the entry at 1: by her two writes its AI type reads 0
     goods = [0, wood] + [0] * 22
     goods[14] = gold  # source: ai/brain/situation.py GOLD
+    goods[12] = food  # source: ai/brain/situation.py FOOD - fruit, the last of the four kinds
     her = dict(
         castle,
         slot=2,
@@ -571,11 +583,16 @@ def test_no_free_place_is_said_once_per_building_and_not_searched_again_every_vi
     p.step(view(3))
     p.step(view(4))
     assert p.no_place == {"BT_WOODCUTTERSHUT", "BT_GRANARY"}
-    for tick in (5, 6, 7):  # with ten people the mercenary post is asked for as well
+    for tick in (
+        5,
+        6,
+        7,
+        8,
+    ):  # with ten people the mercenary post and the market are asked for as well
         p.step(view(tick, population=10))
     assert p.no_place == set(run.PLAN)
     searched = len(bridge.searches())
-    for tick in (8, 9, 10):
+    for tick in (9, 10, 11):
         p.step(view(tick, population=10))
     assert len(bridge.searches()) == searched and bridge.builds() == []
     assert len([line for line in said if "keinen freien Platz" in line]) == len(run.PLAN)
@@ -601,7 +618,7 @@ def test_a_wide_search_without_an_answer_leaves_that_building_out_and_is_not_rep
         and huts[0]["r"] == hands.BRIDGE_RADIUS
         and p.no_place == {"BT_WOODCUTTERSHUT"}
     )
-    for tick in (4, 5, 6, 7):
+    for tick in (4, 5, 6, 7, 8):
         p.step(view(tick, population=10))
     assert len([s for s in bridge.searches() if s["mapper"] == 51]) == 2
     assert p.no_place == set(run.PLAN)
@@ -1851,7 +1868,7 @@ def test_what_she_finds_at_her_place_is_written_down_once():
     p.step(view(4))
     found = [e for e in notes.of("event") if e["name"] not in ("place_taking", "place_taken")]
     costs = {"BT_WOODCUTTERSHUT": 3, "BT_GRANARY": 5, "BT_APPLEFARM": 5, "BT_HOVEL": 6}
-    costs["BT_MERCENARYPOST"] = 10
+    costs.update({"BT_MERCENARYPOST": 10, "BT_MARKETPLACE": 5})
     assert found == [
         {  # her keep is looked for first, before anything is written into the game
             "tick": 1,
@@ -2743,15 +2760,17 @@ def archers(count, first=60):
     return [(first + i, 2, ARCHER, HOME[0] + i, HOME[1]) for i in range(count)]
 
 
-def seated(bridge=None, world=None, **more):
-    """She holds place 2 of a match of two castles and has taken stock: the next view is one she plays."""
+def seated(bridge=None, world=None, first=None, **more):
+    """She holds place 2 of a match of two castles and has taken stock: the next view is one she plays. `first` is
+    what her castle shows at these first views, as view() takes it (the books of her first month begin there)."""
     bridge, world = bridge or Bridge(), world or World()
     said, notes, locked = [], Notes(), []
     more.setdefault("lock", lambda tick, units, place: locked.append((tick, len(units), place)))
     p = run.Player(bridge, TABLE, world, said.append, journal=notes, **more)
-    p.step(view(1, entry=GONE, wood=0))
+    first = dict({"wood": 0}, **(first or {}))
+    p.step(view(1, entry=GONE, **first))
     for _taken_then_stock in (1, 2):
-        p.step(view(2, wood=0))
+        p.step(view(2, **first))
     del bridge.sent[:], said[:]
     return p, said, notes, bridge, world, locked
 
@@ -2791,7 +2810,7 @@ def test_the_tax_is_set_once_when_her_rule_names_another_level_than_the_eye_show
             "tick": 3,
             "verb": "tax",
             "level": 7,
-            "because": {"popularity": 10000, "change": 200, "shown": 3},
+            "because": {"popularity": 10000, "change": 200, "growing": True, "shown": 3},
             "answer": "queued",
         }
     ]
@@ -2806,49 +2825,89 @@ def test_with_nothing_to_spare_she_takes_no_tax_however_popular_she_is():
     assert bridge.levels() == [(hands.TAX, 3)]
 
 
+def test_while_her_castle_grows_and_her_popularity_is_below_the_top_speed_of_arrivals_she_takes_no_tax():
+    # shc-lexicon popularity_rules.json arrivals: the peasant clock runs fastest from a popularity of 95
+    p, said, notes, bridge, world, locked = seated()
+    p.step(scene(3, world, popularity=94, spare=2))
+    assert bridge.levels() == []
+    p.step(scene(4, world, popularity=94, spare=2, tax=7))  # a tax that stands there is taken away
+    assert bridge.levels() == [(hands.TAX, 3)]
+
+
 def test_a_level_the_game_changed_back_is_set_again():
     p, said, notes, bridge, world, locked = seated()
-    p.step(scene(3, world, spare=2))
-    p.step(scene(4, world, spare=2, tax=7))
-    p.step(scene(5, world, spare=2, tax=5))  # somebody else set it
+    p.step(scene(3, world, popularity=100, spare=2))
+    p.step(scene(4, world, popularity=100, spare=2, tax=7))
+    p.step(scene(5, world, popularity=100, spare=2, tax=5))  # somebody else set it
     assert bridge.levels() == [(hands.TAX, 7), (hands.TAX, 7)]
 
 
 def test_a_level_command_the_game_did_not_take_goes_out_again_with_the_next_view():
     # the checker's finding R11 of 24.12.2026: she kept the level as asked for and never asked again
     p, said, notes, bridge, world, locked = seated(Bridge(not_taken={"spielbefehl": 1}))
-    p.step(scene(3, world, spare=2))
+    p.step(scene(3, world, popularity=100, spare=2))
     assert [o["answer"] for o in orders(notes, "tax")] == ["refused"]
     assert "Takt 3: Das Spiel hat den Befehl für die Steuer (Stufe 7) nicht angenommen." in said
-    p.step(scene(4, world, spare=2))
+    p.step(scene(4, world, popularity=100, spare=2))
     assert bridge.levels() == [(hands.TAX, 7), (hands.TAX, 7)]
     assert [o["answer"] for o in orders(notes, "tax")] == ["refused", "queued"]
-    p.step(scene(5, world, spare=2))  # taken now; the eye does not show it yet: not a third time
+    p.step(
+        scene(5, world, popularity=100, spare=2)
+    )  # taken now; the eye does not show it yet: not a third time
     assert len(bridge.levels()) == 2
 
 
 def test_a_level_set_back_to_the_very_level_it_had_before_her_command_is_set_again():
     p, said, notes, bridge, world, locked = seated()
-    p.step(scene(3, world, spare=2))  # level 3 shown: she asks for 7
-    p.step(scene(4, world, spare=2, tax=7))  # the eye shows it
-    p.step(scene(5, world, spare=2))  # level 3 again, as before her command
+    p.step(scene(3, world, popularity=100, spare=2))  # level 3 shown: she asks for 7
+    p.step(scene(4, world, popularity=100, spare=2, tax=7))  # the eye shows it
+    p.step(scene(5, world, popularity=100, spare=2))  # level 3 again, as before her command
     assert bridge.levels() == [(hands.TAX, 7), (hands.TAX, 7)]
 
 
-def test_with_full_houses_and_room_above_fifty_she_takes_low_taxes_without_any_other_gain():
-    # ai/catalog/tactics.json eco.tax_low_first; with her rule before, she had no gold after her start gold was spent
-    low = run.economy.LOW_TAX
-    p, said, notes, bridge, world, locked = seated()
-    p.step(scene(3, world, popularity=60, population=10, housing=10))
-    assert bridge.levels() == [(hands.TAX, low)]
-    p, said, notes, bridge, world, locked = seated()
-    p.step(
-        scene(3, world, popularity=60, population=9, housing=10)
-    )  # people can still come: no tax
-    assert bridge.levels() == []
-    p, said, notes, bridge, world, locked = seated()
-    p.step(scene(3, world, popularity=50, population=10, housing=10))  # no room above fifty
-    assert bridge.levels() == []
+MONTH = run.economy.MONTH_TICKS
+
+
+def taxes(bridge):
+    return [level for command, level in bridge.levels() if command == hands.TAX]
+
+
+def rations(bridge):
+    return [level for command, level in bridge.levels() if command == hands.RATIONS]
+
+
+@pytest.mark.parametrize(
+    "people, housing, taxed",
+    [
+        (
+            (10, 10),
+            10,
+            True,
+        ),  # a month without one person more, and nobody can come: the harvest begins
+        ((10, 10), 11, False),  # a house has room: people shall come as fast as they can
+        ((10, 11), 11, False),  # one more than a month ago: she is still growing
+    ],
+)
+def test_when_her_castle_has_stopped_growing_she_takes_low_taxes_without_any_other_gain(
+    people, housing, taxed
+):
+    # ai/catalog: eco.growth_first goes from grow to harvest "when the population stops growing", and eco.tax_low_first.
+    # With low taxes whenever her houses were full, the tax flipped with every new hovel (team probe 8, 24.12.2026)
+    castle = {"popularity": 100, "population": people[0], "housing": housing}
+    p, said, notes, bridge, world, locked = seated(first=castle)
+    p.step(scene(3, world, **castle))
+    assert taxes(bridge) == []  # no month of this match lies behind her: she counts as growing
+    p.step(scene(MONTH + 1, world, **dict(castle, population=people[1])))
+    assert taxes(bridge) == ([run.economy.LOW_TAX] if taxed else [])
+    if taxed:
+        assert orders(notes, "tax")[-1]["because"]["growing"] is False
+
+
+def test_after_her_harvest_has_begun_her_popularity_needs_room_above_fifty_for_low_taxes():
+    castle = {"popularity": 50, "population": 10, "housing": 10}
+    p, said, notes, bridge, world, locked = seated(first=castle)
+    p.step(scene(MONTH + 1, world, **castle))
+    assert taxes(bridge) == []
 
 
 def test_rations_the_game_left_at_none_are_set_back_to_normal():
@@ -2856,20 +2915,225 @@ def test_rations_the_game_left_at_none_are_set_back_to_normal():
     p, said, notes, bridge, world, locked = seated()
     p.step(scene(3, world, rations=0))
     assert bridge.levels() == [(hands.RATIONS, 2)]
-    assert said == ["Takt 3: stellt die Rationen von Stufe 0 auf Stufe 2."]
-    assert [o["because"] for o in orders(notes, "rations")] == [{"shown": 0}]
+    assert said == ["Takt 3: stellt die Rationen von Stufe 0 auf Stufe 2. Nahrung im Lager: 0."]
+    assert [o["because"] for o in orders(notes, "rations")] == [{"food": 0, "shown": 0}]
+
+
+def test_rations_above_normal_that_she_finds_when_she_comes_are_left_until_her_first_month_is_over():
+    # measured 24.12.2026 (team probe 8, step 6): she came into a match the built-in player had played with double
+    # rations and a tax of 8, and set both back at her first view - for a popularity of 99 the built-in player had
+    castle = {"rations": 4, "food": 200, "population": 10}
+    p, said, notes, bridge, world, locked = seated(first=castle)
+    p.step(scene(3, world, **castle))
+    assert rations(bridge) == []
+
+
+def test_the_month_she_comes_into_a_match_in_settles_nothing_about_her_rations():
+    # in a fresh match the start goods arrive in it: 59 units of food that looked like a harvest, and her rations
+    # went up on them (team probe 9, 24.12.2026, tick 842)
+    p, said, notes, bridge, world, locked = seated(first={"food": 0, "population": 10})
+    p.step(scene(MONTH + 1, world, food=59, population=10))
+    assert rations(bridge) == []
+
+
+def in_her_second_month(**castle):
+    """She has seen a whole month begin: the first view of the month after the one she came in."""
+    p, said, notes, bridge, world, locked = seated(first=castle)
+    p.step(scene(MONTH + 1, world, **castle))
+    del bridge.sent[:], said[:]
+    return p, said, notes, bridge, world
+
+
+def test_once_a_month_her_rations_go_one_step_up_while_her_food_grows_and_holds_a_month_of_the_higher_level():
+    # ai/catalog/tactics.json eco.rations_for_tax
+    p, said, notes, bridge, world = in_her_second_month(food=40, population=10)
+    p.step(scene(MONTH + 400, world, food=60, population=10))  # the same month: nothing
+    assert rations(bridge) == []
+    p.step(scene(2 * MONTH + 1, world, food=70, population=10))  # 30 more than at the month's start
+    assert rations(bridge) == [3]
+    assert (
+        "Takt %d: stellt die Rationen von Stufe 2 auf Stufe 3. Nahrung im Lager: 70."
+        % (2 * MONTH + 1)
+        in said
+    )
+    assert orders(notes, "rations")[-1]["because"] == {"food": 70, "food_change": 30, "shown": 2}
+    p.step(scene(2 * MONTH + 50, world, food=90, population=10, rations=3))  # one step a month
+    assert rations(bridge) == [3]
+    p.step(scene(3 * MONTH + 1, world, food=90, population=10, rations=3))
+    assert rations(bridge) == [3, 4]
+    p.step(scene(4 * MONTH + 1, world, food=120, population=10, rations=4))  # double is the top
+    assert rations(bridge) == [3, 4]
+
+
+@pytest.mark.parametrize(
+    "food_then, food_now, people",
+    [
+        (40, 40, 10),  # her stock did not grow
+        (40, 30, 10),
+        (
+            1,
+            2,
+            100,
+        ),  # it grew, but two units do not feed a hundred people for a month at extra rations
+    ],
+)
+def test_her_rations_stay_normal_while_her_food_does_not_grow_or_would_not_last(
+    food_then, food_now, people
+):
+    castle = {"population": people, "housing": people + 5}
+    p, said, notes, bridge, world = in_her_second_month(food=food_then, **castle)
+    p.step(scene(2 * MONTH + 1, world, **dict(castle, food=food_now)))
+    assert rations(bridge) == []
+
+
+def test_her_rations_go_one_step_down_when_her_food_shrinks_and_no_longer_holds_a_month():
+    castle = {"population": 100, "housing": 110, "rations": 4}
+    p, said, notes, bridge, world = in_her_second_month(food=30, **castle)
+    p.step(scene(2 * MONTH + 1, world, **dict(castle, food=20)))
+    assert rations(bridge) == [3]
+    # a stock that shrinks but still holds a month stays as it is
+    p, said, notes, bridge, world = in_her_second_month(food=900, **castle)
+    p.step(scene(2 * MONTH + 1, world, **dict(castle, food=800)))
+    assert rations(bridge) == []
+
+
+def test_a_load_to_an_earlier_month_starts_her_books_anew():
+    castle = {"population": 10, "food": 10}
+    p, said, notes, bridge, world, locked = seated(first=castle)
+    p.step(scene(2 * MONTH + 5, world, **castle))  # a month went by, nothing changed
+    p.step(
+        scene(MONTH + 5, world, **dict(castle, food=90))
+    )  # the tick went back: no month has ended
+    p.step(scene(MONTH + 9, world, **dict(castle, food=95)))
+    assert rations(bridge) == []
+
+
+MARKET = {"2:8": 1, "2:26": 1}  # a mercenary post and a market of hers
+FRUIT, WOOD = run.economy.FRUIT_WARE, run.economy.WOOD_WARE
+
+
+def test_with_ten_people_and_a_post_she_builds_one_market():
+    p, said, notes, bridge, world, locked = seated()
+    p.step(scene(3, world, wood=50, population=10, buildings=POST))
+    assert [b["mapper"] for b in bridge.builds()] == [TABLE["BT_MARKETPLACE"]["mapper"]]
+    p, said, notes, bridge, world, locked = seated()
+    p.step(scene(3, world, wood=50, population=10, buildings=MARKET))
+    assert TABLE["BT_MARKETPLACE"]["mapper"] not in [b["mapper"] for b in bridge.builds()]
+
+
+def test_fruit_beyond_a_month_of_double_rations_is_sold_a_lot_at_a_time_and_said_once():
+    # ten people eat 5.76 units a month at double rations, reckoned as a computer player's: she keeps 6
+    p, said, notes, bridge, world, locked = seated(first={"food": 11, "population": 10})
+    p.step(scene(3, world, food=11, population=10, buildings=MARKET))
+    assert bridge.sales() == [FRUIT]
+    assert said == [
+        "Takt 3: verkauft ab jetzt am Markt, was sie an Äpfeln nicht braucht (Vorrat 11, sie behält 6)."
+    ]
+    assert orders(notes, "sell") == [
+        {
+            "tick": 3,
+            "verb": "sell",
+            "ware": FRUIT,
+            "number": 5,
+            "because": {"stock": 11, "kept": 6, "gold": 0},
+            "answer": "queued",
+        }
+    ]
+    p.step(
+        scene(4, world, food=11, population=10, buildings=MARKET)
+    )  # the lot is not off her stock yet
+    assert bridge.sales() == [FRUIT]
+    p.step(scene(5, world, food=16, population=10, buildings=MARKET))  # another stock: the next lot
+    assert bridge.sales() == [FRUIT, FRUIT] and len(said) == 1
+    p.step(
+        scene(6, world, food=10, population=10, buildings=MARKET)
+    )  # 10 - 5 is less than she keeps
+    assert bridge.sales() == [FRUIT, FRUIT]
+
+
+def test_without_a_market_nothing_is_sold():
+    p, said, notes, bridge, world, locked = seated(first={"food": 500, "population": 10})
+    p.step(scene(3, world, food=500, wood=0, population=9, buildings=POST))
+    assert bridge.sales() == []
+
+
+def test_wood_is_sold_beyond_what_she_built_with_in_the_month_before_and_none_in_her_first_month():
+    # team probe 9 (24.12.2026): she sold 30 of her start wood in the first 1600 ticks and then built nothing for
+    # 2000 ticks, with seven idle peasants
+    dearest = max(COSTS.values())
+    plenty = {"wood": dearest + 5, "buildings": MARKET}
+    p, said, notes, bridge, world, locked = seated(first={"wood": dearest + 5})
+    p.step(scene(3, world, **plenty))
+    assert bridge.sales() == []  # no month of this match behind her
+    p.step(
+        scene(MONTH + 1, world, **plenty)
+    )  # she built nothing in that month: her dearest building is kept
+    assert bridge.sales() == [WOOD]
+    assert said[-1] == (
+        "Takt %d: verkauft ab jetzt am Markt, was sie an Holz nicht braucht (Vorrat %d, sie behält %d)."
+        % (MONTH + 1, dearest + 5, dearest)
+    )
+
+
+def test_the_wood_of_a_month_of_building_is_kept_the_month_after():
+    p, said, notes, bridge, world, locked = seated()
+    p.step(scene(3, world, wood=50, population=10))  # the post: 10 wood
+    p.step(scene(4, world, wood=40, population=10, buildings=POST))  # the market: 5 wood
+    built = p.wood_built
+    assert built >= COSTS[8] + COSTS[26]
+    quiet = {"peasants": 0, "population": 4, "buildings": MARKET}  # nothing more to build
+    p.step(scene(MONTH + 1, world, wood=built + 4, **quiet))
+    assert (
+        p.wood_before == built and bridge.sales() == []
+    )  # a lot less would leave less than she built with
+    p.step(scene(MONTH + 2, world, wood=built + 5, **quiet))
+    assert bridge.sales() == [WOOD]
+
+
+def test_what_she_sold_of_her_food_counts_as_grown_when_her_rations_are_settled_and_she_names_the_months_sales():
+    # else selling would keep her stock level and her rations would never go up
+    castle = {"population": 10, "buildings": MARKET}
+    p, said, notes, bridge, world = in_her_second_month(food=11, **castle)
+    p.step(scene(MONTH + 3, world, food=12, **castle))  # one lot sold in this month
+    assert bridge.sales() == [FRUIT]
+    # at the next month's start she has one unit less than at this one's
+    p.step(scene(2 * MONTH + 1, world, food=10, **castle))
+    assert rations(bridge) == [3]
+    assert orders(notes, "rations")[-1]["because"]["food_change"] == 4
+    assert "Takt %d: Im letzten Monat am Markt verkauft: 5 Äpfel." % (2 * MONTH + 1) in said
+
+
+def test_a_sale_without_her_stamp_stops_her_for_the_match():
+    bridge = Bridge(unstamped_orders=("spielbefehl",))
+    p, said, notes, bridge, world, locked = seated(bridge, first={"food": 50, "population": 10})
+    p.step(scene(3, world, food=50, population=10, buildings=MARKET))
+    assert p.stopped and orders(notes, "sell")[0]["answer"] == "not_stamped"
+    assert said[0].startswith(
+        "Takt 3: HALT. Ein Verkauf am Markt ging ohne SamurAIs Absender ins Spiel"
+    )
+
+
+def test_a_sale_the_game_did_not_take_is_said_once_and_tried_again():
+    bridge = Bridge(not_taken={"spielbefehl": 2})
+    p, said, notes, bridge, world, locked = seated(bridge, first={"food": 50, "population": 10})
+    for tick in (3, 4, 5):
+        p.step(scene(tick, world, food=50, population=10, buildings=MARKET))
+    assert [o["answer"] for o in orders(notes, "sell")] == ["refused", "refused", "queued"]
+    assert [line for line in said if "nimmt den Verkauf" in line] == [
+        "Das Spiel nimmt den Verkauf von Äpfeln am Markt nicht an. Sie versucht es weiter."
+    ]
 
 
 def test_a_tax_command_without_her_stamp_stops_her_for_the_match():
     p, said, notes, bridge, world, locked = seated(Bridge(unstamped_orders=("spielbefehl",)))
-    p.step(scene(3, world, spare=2, rations=0))
+    p.step(scene(3, world, popularity=100, spare=2, rations=0))
     assert len(bridge.levels()) == 1 and p.stopped  # the rations are not sent after that
     assert [o["answer"] for o in orders(notes)] == ["not_stamped"] and "stopped" in notes.events()
     assert said == [
         "Takt 3: HALT. Der Befehl für die Steuer ging ohne SamurAIs Absender ins Spiel und kann für einen anderen "
         "Spieler gelten. Sie sendet in diesem Gefecht nichts mehr."
     ]
-    p.step(scene(4, world, spare=2, rations=0))
+    p.step(scene(4, world, popularity=100, spare=2, rations=0))
     assert len(bridge.levels()) == 1
 
 
@@ -3388,6 +3652,134 @@ def test_a_place_that_would_cover_the_tile_in_front_of_a_door_is_passed_over():
     assert built["x"] == door[0] + 2  # and it is the nearest place that does so
 
 
+TREE_HEAD = "nr art zustand x y stufe rest voll groesse"
+FARM_AT, SECOND_FARM = (160, 100), (180, 100)
+
+
+def orchard_rows(corner, grown, first=500):
+    """The rows of the eight apple trees of a farm in the bridge's tree list, all in one stage."""
+    spots = [(dx, dy) for dx in (1, 5, 9) for dy in (1, 5, 9) if (dx, dy) != (1, 1)]
+    return [
+        "%d 15 2 %d %d %d 0 0 3" % (first + i, corner[0] + dx, corner[1] + dy, grown)
+        for i, (dx, dy) in enumerate(spots)
+    ]
+
+
+def farming(world, stages, wood=50):
+    """A view in which her brain asks for an apple farm: two huts, a granary, a free peasant and wood - and one farm
+    standing for every stage of `stages`, the oldest first. A monk of hers makes her ask for the lists."""
+    spots = [FARM_AT, SECOND_FARM][: len(stages)]
+    farm = TABLE["BT_APPLEFARM"]["laufzeit"]
+    world.buildings = [(40 + i, 2, farm, x, y, 0, 0) for i, (x, y) in enumerate(spots)]
+    rows = ["1 2 2 300 200 3 9 9 3"]
+    for i, (spot, grown) in enumerate(zip(spots, stages, strict=True)):
+        rows += orchard_rows(spot, grown, 500 + 10 * i)
+    world.trees = TREE_HEAD + "\n" + "\n".join(rows) + "\n"
+    stands = {"2:3": len(stages) + 1, "2:19": 1, "2:%d" % farm: len(stages)}
+    workers = {"2:3": len(stages) + 1, "2:13": len(stages)}
+    return {"wood": wood, "peasants": 1, "buildings": stands, "workers": workers}
+
+
+def kinds_built(bridge):
+    names = {building["mapper"]: name for name, building in TABLE.items()}
+    return [names[b["mapper"]] for b in bridge.builds()]
+
+
+def test_her_first_apple_farm_is_planted_at_once_and_begins_her_first_group():
+    p, said, notes, bridge, world, locked = seated()
+    p.step(scene(3, world, monks(1), **farming(world, [])))
+    assert kinds_built(bridge) == ["BT_APPLEFARM"]
+    assert p.group_first == (bridge.builds()[0]["x"], bridge.builds()[0]["y"])
+
+
+def test_while_the_trees_of_her_group_are_young_more_farms_join_it():
+    p, said, notes, bridge, world, locked = seated()
+    p.step(scene(3, world, monks(1), **farming(world, [0])))
+    assert kinds_built(bridge) == ["BT_APPLEFARM"]
+    assert p.group_first is None  # the group is the one that stands; nothing new began
+    assert not [line for line in said if "Apfelplantagen" in line]
+
+
+@pytest.mark.parametrize("ripening", [1, 2, 4, 5])
+def test_while_the_trees_of_her_group_are_not_ripe_she_plants_no_farm_and_builds_what_comes_next(
+    ripening,
+):
+    # ai/catalog/tactics.json eco.seasoning; Daniel 24.12.2026: "keine geseasonten farmen"
+    p, said, notes, bridge, world, locked = seated()
+    p.step(scene(3, world, monks(1), **farming(world, [ripening])))
+    assert kinds_built(bridge) == ["BT_WOODCUTTERSHUT"]
+    assert said[0] == (
+        "Takt 3: wartet mit neuen Apfelplantagen, bis die Bäume ihrer letzten Gruppe reif sind (Stufe %d, reif "
+        "ist Stufe 3)." % ripening
+    )
+
+
+def test_when_the_trees_of_her_group_are_ripe_the_next_group_begins():
+    p, said, notes, bridge, world, locked = seated()
+    p.step(scene(3, world, monks(1), **farming(world, [3])))
+    assert kinds_built(bridge) == ["BT_APPLEFARM"]
+    assert said[0] == (
+        "Takt 3: Die Bäume ihrer letzten Gruppe sind reif. Sie pflanzt die nächste Gruppe Apfelplantagen."
+    )
+    assert p.group_first == (bridge.builds()[0]["x"], bridge.builds()[0]["y"])
+
+
+def test_without_knowing_her_groups_she_goes_by_her_newest_farm():
+    # she came into a match that was under way: the older farm is ripe, the newer one is ripening
+    p, said, notes, bridge, world, locked = seated()
+    p.step(scene(3, world, monks(1), **farming(world, [3, 1])))
+    assert kinds_built(bridge) == ["BT_WOODCUTTERSHUT"]
+    p, said, notes, bridge, world, locked = seated()
+    p.step(scene(3, world, monks(1), **farming(world, [1, 3])))
+    assert kinds_built(bridge) == ["BT_APPLEFARM"]
+
+
+def test_the_group_she_began_is_judged_by_its_first_farm_not_by_its_newest():
+    # the first farm of her group still stands in stage 0 while a later one of the same group is found ripening:
+    # more farms may join (a group is open for as long as its first farm is young)
+    p, said, notes, bridge, world, locked = seated()
+    p.group_first = FARM_AT
+    p.step(scene(3, world, monks(1), **farming(world, [0, 1])))
+    assert kinds_built(bridge) == ["BT_APPLEFARM"]
+
+
+def test_the_trees_are_looked_at_once_a_game_week_and_when_a_farm_has_come():
+    p, said, notes, bridge, world, locked = seated()
+    p.no_place.add(
+        "BT_WOODCUTTERSHUT"
+    )  # nothing else to build: every view asks whether a farm may be planted
+    week = run.economy.WEEK_TICKS
+
+    def tree_lists():
+        return len([c for c in bridge.sent if "rohstoffkarte" in c])
+
+    before = tree_lists()
+    for tick in (week + 1, week + 2, week + 3):
+        p.step(scene(tick, world, monks(1), **farming(world, [1])))
+    assert bridge.builds() == [] and tree_lists() == before + 1
+    p.step(scene(2 * week + 1, world, monks(1), **farming(world, [1])))
+    assert tree_lists() == before + 2
+    p.step(scene(2 * week + 2, world, monks(1), **farming(world, [1, 1])))  # a farm more
+    assert tree_lists() == before + 3
+    assert len([line for line in said if "wartet mit neuen Apfelplantagen" in line]) == 1
+
+
+def test_without_the_list_of_buildings_no_farm_is_held_back():
+    p, said, notes, bridge, world, locked = seated()
+    more = farming(world, [1])
+    p.step(scene(3, world, **more))  # nobody to lead: no list of buildings at this view
+    assert kinds_built(bridge) == ["BT_APPLEFARM"]
+
+
+def test_a_first_farm_of_a_group_that_was_not_built_is_forgotten():
+    p, said, notes, bridge, world, locked = seated(order_ticks=5)
+    p.step(scene(3, world, monks(1), **farming(world, [])))
+    assert p.group_first is not None
+    p.step(scene(20, world, monks(1), **farming(world, [])))  # the eye never showed it
+    assert "not_built" in [o["result"] for o in notes.of("outcome")]
+    assert p.group_first != (bridge.builds()[0]["x"], bridge.builds()[0]["y"])
+
+
 def test_without_the_list_of_buildings_she_takes_the_place_the_game_offers():
     p, said, notes, bridge, world, locked = seated()
     p.step(scene(3, world, wood=50))  # nobody to lead and no snapshot due: no list is asked for
@@ -3415,3 +3807,22 @@ def test_peasants_who_have_just_come_and_still_stand_at_her_keep_are_not_free_ye
         FARM["mapper"]
     ]  # three at the fire: one of them gets a farm
     assert orders(notes, "recruit")[0]["because"]["idle_peasants"] == 3
+
+
+def test_a_host_that_meets_enemies_on_its_way_says_so_and_goes_for_one_of_them_together():
+    # team probe 9 (24.12.2026): two hosts met in single file and fought one man against one man
+    p, said, notes, bridge, world, locked = seated()
+    late = run.army.NO_LORD_ATTACK_BEFORE
+    host = monks(run.army.ATTACK_SIZE)
+    p.step(scene(late, world, host))
+    on_the_way = (HOME[0] + 60, HOME[1])
+    walking = [(nr, owner, kind, on_the_way[0], on_the_way[1]) for nr, owner, kind, x, y in host]
+    foe = (700, 1, SPEARMAN, on_the_way[0] + 4, on_the_way[1])
+    p.step(scene(late + 100, world, walking + [foe]))
+    assert bridge.attacks() == [([nr for nr, *_ in host], 700)]
+    assert said[-1] == (
+        "Takt %d: Ihr Heer trifft auf dem Weg zu Platz 1 auf Gegner. Alle %d greifen gemeinsam einen an."
+        % (late + 100, len(host))
+    )
+    told = orders(notes, "attack")[-1]
+    assert (told["mode"], told["because"]["reason"]) == ("clash", "enemy_on_the_way")

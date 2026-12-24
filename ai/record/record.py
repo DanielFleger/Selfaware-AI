@@ -113,6 +113,7 @@ VERBS = (
     "recruit",  # "number" units of "unit_type"
     "tax",  # the tax level "level"
     "rations",  # the ration level "level"
+    "sell",  # "number" pieces of the ware "ware" at her market
     "guard",  # "units" walk to the tile "to" and stay there
     "move",  # "units" walk to the tile "to", on their way to something
     "attack",  # "units" attack the unit "target"
@@ -128,6 +129,7 @@ MODES = (
     "defend",
     "help",
     "march",
+    "clash",
     "assault",
 )  # how her council plays: ai/brain/army.py MODES
 REASONS = (  # why an order to her fighters was given: ai/brain/army.py REASONS, where each is explained
@@ -136,6 +138,7 @@ REASONS = (  # why an order to her fighters was given: ai/brain/army.py REASONS,
     "ally_threatened",
     "threat_at_ally",
     "strong_enough",
+    "enemy_on_the_way",
     "lord_not_seen",
     "lord_in_reach",
 )
@@ -149,7 +152,7 @@ WORDS = frozenset(
     version map seed seat tick places place ai_type population housing home reach trees costs wanted because wood peasants
     open_jobs have around answer order_tick result how human_entry current_ai segment parent all_knowing units
     buildings columns rows verb mode to target unit_type number level reason melee ranged threats gold
-    idle_peasants coming popularity change shown""".split()
+    idle_peasants coming popularity change shown food food_change growing ware stock kept""".split()
 )
 TEXTS = frozenset(
     """kind language match time_utc written_by commit instance folder name version map wanted answer result
@@ -160,7 +163,7 @@ FIELDS = {  # what a line of each kind may carry beside its kind
     "event": "tick name place how human_entry current_ai home reach trees costs segment parent".split(),
     "decision": "tick wanted because around place answer".split(),
     "outcome": "tick order_tick wanted place unit_type number result".split(),
-    "order": "tick verb mode units around to target unit_type number level because answer".split(),
+    "order": "tick verb mode units around to target unit_type number level ware because answer".split(),
     "snapshot": "tick all_knowing units buildings".split(),
 }
 CODE_NAME = re.compile(r"^[A-Z][A-Z0-9_]*$")  # a name of the game's own code, like BT_GRANARY

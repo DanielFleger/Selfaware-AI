@@ -18,6 +18,12 @@ The rules, and where each building is looked for:
   everything else   around her keep
   and no building may cover the tile in front of a door or a tile next to that one - of another building, or its own
 
+And when an apple farm may be planted at all (the catalog's eco.seasoning, Daniel 04.10.2026: "nebeneinanderliegende
+Plantagen genau dann setzen, wenn eine von Frühling in Sommer wechselt"): her farms are planted in groups. A group is
+open while the trees of its first farm are young (stage 0); the next group begins when they are ripe (stage 3) - its
+trees then ripen as the trees before them stop bearing, and the groups take turns. While the trees of the group's
+first farm are ripening (stages 1 and 2) or have borne (4 and 5) no farm is planted.
+
 This file names the spot a place search starts from and says whether a place the game offers is allowed. The search
 itself and the building are the hands' (ai/hands/hands.py). What to build is the business of growth.py and economy.py.
 
@@ -27,6 +33,11 @@ In the catalog (ai/catalog/tactics.json) these are eco.short_paths and odd.keep_
 DOOR_ROOM = 1  # source: own choice SAI 24.12.2026, not measured - Daniel's to decide; tiles around the tile in front of a door that stay free
 HUTS_PER_TREE = 3  # source: Daniel 06.10.2026 (docs/research/Spielwissen.md, "Drei Holzfaeller je Baum"): a grown tree holds nine units of wood, a woodcutter takes three a trip
 AT_A_TREE = 6  # source: own choice SAI 24.12.2026, not measured - Daniel's to decide; tiles around a tree in which huts and trees count as standing at it
+YOUNG, RIPE = (
+    0,
+    3,
+)  # source: shc-lexicon tactics_rules.json seasoning - an apple tree runs through the stages 0 to 5 in a circle (500,
+# 300, 200, 1000, 40 and 40 tree updates); apples are picked in stage 3 only
 FARMLAND = 25  # source: measured 24.12.2026 (team probe 5, place 2 at tick 3000): her nine farms stood 4 to 20 tiles from her granary; tiles around a granary that are kept for farms
 
 
@@ -66,6 +77,33 @@ def owned(table, place, building_type):
     at = [columns.index(name) for name in ("owner", "type", "x", "y")]
     rows = [[row[i] for i in at] for row in table["rows"]]
     return [(x, y) for owner, kind, x, y in rows if owner == place and kind == building_type]
+
+
+def by_age(table, place, building_type):
+    """The corner tiles of a place's buildings of one type, the oldest first - by the game's running mark of its
+    buildings where the table has it, else by the building's slot in the game's list."""
+    columns = table["columns"]
+    age = columns.index("uid" if "uid" in columns else "number")
+    at = [columns.index(name) for name in ("owner", "type", "x", "y")]
+    rows = sorted((row[age], [row[i] for i in at]) for row in table["rows"])
+    return [(x, y) for _, (owner, kind, x, y) in rows if owner == place and kind == building_type]
+
+
+def stage(farm, size, apple_trees):
+    """The stage most apple trees of the farm at `farm` are in; None when no apple tree stands inside it.
+    `apple_trees` maps a tile to the stage of the apple tree there."""
+    inside = [
+        grown
+        for (x, y), grown in apple_trees.items()
+        if farm[0] <= x < farm[0] + size and farm[1] <= y < farm[1] + size
+    ]
+    return max(sorted(set(inside)), key=inside.count) if inside else None
+
+
+def orchard_open(first_stage):
+    """(may an apple farm be planted now, does it begin a new group) from the stage of the trees of the first farm of
+    her newest group; a stage nobody could read holds nothing up."""
+    return first_stage in (None, YOUNG, RIPE), first_stage == RIPE
 
 
 def footprints(table, sizes):

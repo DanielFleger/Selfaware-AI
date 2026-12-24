@@ -534,3 +534,35 @@ def test_a_search_without_an_answer_says_whether_it_was_a_wide_one():
     with pytest.raises(hands.NoAnswer) as far:
         hands.Hands(silent_when_wide, 2).place(HUT, (344, 195))
     assert far.value.wide is True
+
+
+def test_a_sale_is_one_trade_command_for_her_place_with_sell_and_the_ware():
+    # altbestand 4: game command 38, values [0 buy / 1 sell, ware], five pieces per command
+    sent = []
+
+    def bridge(commands):
+        sent.extend(commands)
+        return ["[villagestudio]: SPIELBEFEHL Tick 9: Nr 38 Werte [1] - abgesetzt=true"]
+
+    assert hands.Hands(bridge, 2).sell(13) is True
+    assert sent == [{"player": 2, "spielbefehl": {"nr": 38, "werte": [1, 13]}}]
+    refused = ["[villagestudio]: SPIELBEFEHL Tick 9: Nr 38 Werte [1] - abgesetzt=false"]
+    assert hands.Hands(lambda commands: refused, 2).sell(13) is False
+
+
+def test_the_apple_trees_of_the_list_come_with_their_stage_and_no_woodcutter_is_sent_to_one():
+    # measured 24.12.2026 (team probe 8): the rows of kind 15 are the trees of apple farms
+    text = (
+        TREE_HEAD
+        + "\n"
+        + "\n".join(
+            [
+                "1 15 2 145 237 3 9 9 3",  # an apple tree, ripe - it reads like a tree with wood left
+                "2 15 2 149 233 0 0 0 3",
+                "3 2 2 100 100 3 9 9 3",  # a tree a woodcutter fells
+            ]
+        )
+    )
+    assert hands.apple_trees(text) == {(145, 237): 3, (149, 233): 0}
+    assert hands.trees(text) == [(100, 100)]
+    assert hands.apple_trees("nr x y\n1 2 3\n") == {}  # a list without the columns names none

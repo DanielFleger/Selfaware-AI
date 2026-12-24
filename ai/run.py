@@ -103,7 +103,18 @@ KEEPS = (
     41,
     42,
 )  # source: shc-lexicon building_types.json, the types of M_MAPPER_KEEP1, KEEP2 and KEEP3
-PLAN = (growth.HUT, growth.GRANARY, growth.APPLE_FARM, growth.HOVEL, economy.POST)
+PLAN = (
+    growth.HUT,
+    growth.GRANARY,
+    growth.APPLE_FARM,
+    growth.HOVEL,
+    economy.POST,
+    economy.MARKET,
+)
+WARES = {
+    economy.FRUIT_WARE: ("Äpfel", "Äpfeln"),
+    economy.WOOD_WARE: ("Holz", "Holz"),
+}  # her lines name them in German: "5 Äpfel", "an Äpfeln"
 RECRUITS = {  # her lines name them in German; the numbers are the game's unit types (ai/brain/army.py)
     army.ARAB_ARCHER: "arabische Bogenschützen",
     army.ARAB_SWORDSMAN: "arabische Schwertkämpfer",
@@ -212,6 +223,19 @@ class Player:
             None,
         )  # what her fighters were last told, and how she last said she plays
         self.levels = {}  # "tax" / "rations" -> (the level the eye showed, the level she asked for)
+        # her books by the game's month: what stood at her first view of the month that runs, whether her castle grew
+        # in the month before, and the ration level she has settled on for this month
+        self.month, self.growing, self.rations = None, True, None
+        # her apple farms (eco.seasoning): the first farm of the group she is planting; what she last found - (week
+        # and number of farms, may she plant, does that begin a group) -; and what she last said about it
+        self.group_first, self.season, self.season_said = None, None, None
+        # what she sold: ware -> her stock when the game took her last lot (no second lot before the eye shows the
+        # first one gone), the pieces of food and of every ware sold in the month that runs, and the wares she has
+        # said she sells
+        self.sold, self.sold_food, self.sales, self.selling = {}, 0, {}, set()
+        # the wood her builds of the month that runs took, and of the month before (None: no month behind her)
+        self.wood_built, self.wood_before = 0, None
+        self.ended = None  # the month that ended with this view (books)
         self.asked = (
             None  # her last recruit order until her next view tells what the game took of it
         )
@@ -725,15 +749,18 @@ class Player:
         picture = situation.read(view, units, self.standing(view), self.slot)
         if units:
             self.lock(tick, units, self.slot)
-        self.doors, self.built, self.stores, self.huts = None, [], [], []
+        self.doors, self.built, self.stores, self.huts, self.farms = None, [], [], [], None
         if seen:
             listed = seen["buildings"]
             self.doors = layout.doors(listed)
             self.built = layout.footprints(listed, self.sizes)
             self.stores = layout.owned(listed, self.slot, self.types[growth.GRANARY])
             self.huts = layout.owned(listed, self.slot, self.types[growth.HUT])
+            self.farms = layout.by_age(listed, self.slot, self.types[growth.APPLE_FARM])
+        self.books(view, picture)
         built = self.build(view, picture)
         self.provide(view, picture)
+        self.trade(view, picture)
         self.muster(view, picture)
         self.lead(view, picture)
         return built
@@ -750,20 +777,75 @@ class Player:
         )
         self.note("event", tick, name="stopped", place=self.slot)
 
+    def month_ended(self, view, picture):
+        """At her first view of a new game month: by how much her food stock and her people changed since her first
+        view of the month before - {"food": ..., "people": ..., "whole": ...}. "whole" is False for the month she
+        came into the match in: she did not see its beginning, and in a fresh match the start goods arrive in it
+        (BEFEHLE.md section 16: 2000 gold at about tick 800). Else None; also at her first view of a match and after
+        a load to an earlier month."""
+        now = {
+            "index": view["tick"] // economy.MONTH_TICKS,
+            "food": picture["food"],
+            "people": picture["population"],
+        }
+        before, self.month = self.month, now
+        if before is None or now["index"] < before["index"]:
+            now["first"] = True
+            return None
+        if now["index"] == before["index"]:
+            self.month = before
+            return None
+        return {
+            "food": now["food"] - before["food"],
+            "people": now["people"] - before["people"],
+            "whole": not before.get("first"),
+        }
+
+    def books(self, view, picture):
+        """Her books by the game's month, closed at her first view of a new month and before anything else is done
+        in it: whether her castle grew, what she sold, the wood she built with, and - from a month she saw begin -
+        the ration level for the month that begins. `self.ended` holds the month that has just ended for this view
+        (month_ended), None at every other view and for the month she came into the match in: the start goods that
+        trickle in then are no harvest."""
+        ended = self.month_ended(view, picture)
+        if ended:
+            self.growing = ended["people"] > 0
+            ended["food"] += self.sold_food  # what she sold of it she had grown too
+            if self.sales:
+                sold = ", ".join(
+                    "%d %s" % (n, WARES[ware][0]) for ware, n in sorted(self.sales.items())
+                )
+                self.say("Takt %d: Im letzten Monat am Markt verkauft: %s." % (view["tick"], sold))
+            self.sold_food, self.sales = 0, {}
+            self.wood_built, self.wood_before = 0, self.wood_built
+            if not ended["whole"]:
+                ended = None
+        if self.rations is None or ended:
+            self.rations = economy.ration_level(picture, ended["food"] if ended else None)
+        self.ended = ended
+
     def provide(self, view, picture):
         """The tax and the rations of her castle: one command each when her rule names another level than the eye
         shows. On a place that is hers both stay as she sets them (measured 24.12.2026, team probe 3, steps 3 and 6).
         A level the game took is not asked for again while the eye shows the same level as before; a command the game
-        did not take goes out again at the next view."""
+        did not take goes out again at the next view.
+        The rations are settled once for each game month, from what her food stock did in the month before
+        (economy.ration_level); the tax follows at every view from what her popularity gains elsewhere."""
         tick = view["tick"]
         hundredths = situation.HUNDREDTHS  # as the game counts popularity
+        ended = self.ended
+        growing = self.growing or picture["population"] < picture["housing"]
         taxed = {
             "popularity": round(picture["popularity"] * hundredths),
             "change": round(picture["weekly_change_without_tax"] * hundredths),
+            "growing": growing,
         }
+        fed = {"food": picture["food"]}
+        if ended:
+            fed["food_change"] = ended["food"]
         rules = (
-            ("tax", hands.TAX, picture["tax_level"], economy.tax_level(picture), taxed),
-            ("rations", hands.RATIONS, picture["rations"], economy.RATIONS, {}),
+            ("tax", hands.TAX, picture["tax_level"], economy.tax_level(picture, growing), taxed),
+            ("rations", hands.RATIONS, picture["rations"], self.rations, fed),
         )
         for verb, command, shown, level, because in rules:
             if level == shown:
@@ -802,7 +884,43 @@ class Player:
                 )
             else:
                 self.say(
-                    "Takt %d: stellt die Rationen von Stufe %d auf Stufe %d." % (tick, shown, level)
+                    "Takt %d: stellt die Rationen von Stufe %d auf Stufe %d. Nahrung im Lager: %d."
+                    % (tick, shown, level, picture["food"])
+                )
+
+    def trade(self, view, picture):
+        """Sell what she has no use for at her market (economy.surplus), one lot of a ware per view. After a lot the
+        game took, no second one of that ware goes out before the eye shows another stock: the first is not off it yet."""
+        tick = view["tick"]
+        if self.stopped:
+            return
+        for ware, stock, kept in economy.surplus(picture, self.cost, self.wood_before):
+            if self.sold.get(ware) == stock:
+                continue
+            because = {"stock": stock, "kept": kept, "gold": picture["gold"]}
+            order = {"verb": "sell", "ware": ware, "number": economy.LOT, "because": because}
+            try:
+                taken = self.hands.sell(ware)
+            except hands.NotStamped:
+                self.note("order", tick, answer="not_stamped", **order)
+                self.halt(tick, "Ein Verkauf am Markt")
+                return
+            self.note("order", tick, answer="queued" if taken else "refused", **order)
+            if not taken:
+                self.once(
+                    "Das Spiel nimmt den Verkauf von %s am Markt nicht an. Sie versucht es weiter."
+                    % WARES[ware][1]
+                )
+                continue
+            self.sold[ware] = stock
+            self.sales[ware] = self.sales.get(ware, 0) + economy.LOT
+            if ware == economy.FRUIT_WARE:
+                self.sold_food += economy.LOT
+            if ware not in self.selling:
+                self.selling.add(ware)
+                self.say(
+                    "Takt %d: verkauft ab jetzt am Markt, was sie an %s nicht braucht (Vorrat %d, sie behält %d)."
+                    % (tick, WARES[ware][1], stock, kept)
                 )
 
     def muster(self, view, picture):
@@ -930,6 +1048,11 @@ class Player:
                 sent,
                 because["place"],
             )
+        if mode == "clash":
+            return (
+                "Takt %d: Ihr Heer trifft auf dem Weg zu Platz %d auf Gegner. Alle %d greifen gemeinsam einen an."
+                % (tick, because["place"], sent)
+            )
         if mode == "assault":
             return "Takt %d: Sie greift mit %d Nahkämpfern den Lord von Platz %d an." % (
                 tick,
@@ -985,6 +1108,41 @@ class Player:
                 "Takt %d: Die Lord-Sperre des Befehlskanals hat den Angriff auf Einheit %d verworfen."
                 % (tick, order["target"])
             )
+
+    def orchard(self, tick):
+        """(may an apple farm be planted now, does it begin a new group) - the catalog's eco.seasoning, layout.py says
+        how. The first farm of her newest group is the one she began it with; when she does not know it (she came
+        into a match that was under way), her newest farm. Looked at once a game week and whenever the number of her
+        farms has changed; without the list of buildings at this view nothing is held back."""
+        if self.farms is None:
+            return True, False
+        if not self.farms:
+            return True, True
+        key = (tick // economy.WEEK_TICKS, len(self.farms))
+        if self.season and self.season[0] == key:
+            return self.season[1:]
+        first = self.group_first
+        if first is not None and first not in self.farms:
+            return True, False  # the group's first farm is ordered and not built yet
+        first = first or self.farms[-1]
+        size = self.table[growth.APPLE_FARM]["b"]
+        grown = layout.stage(first, size, self.hands.orchards(self.read_file))
+        planting, begins = layout.orchard_open(grown)
+        self.season = (key, planting, begins)
+        said = "waits" if not planting else "begins" if begins else None
+        if said and said != self.season_said:
+            if not planting:
+                self.say(
+                    "Takt %d: wartet mit neuen Apfelplantagen, bis die Bäume ihrer letzten Gruppe reif sind "
+                    "(Stufe %d, reif ist Stufe %d)." % (tick, grown, layout.RIPE)
+                )
+            else:
+                self.say(
+                    "Takt %d: Die Bäume ihrer letzten Gruppe sind reif. Sie pflanzt die nächste Gruppe "
+                    "Apfelplantagen." % tick
+                )
+        self.season_said = said
+        return planting, begins
 
     def site(self, code):
         """The tile the search for a building's place starts from (ai/brain/layout.py says why): a woodcutter's hut at
@@ -1042,11 +1200,21 @@ class Player:
                 )
                 self.came_of(tick, o, "not_built")
                 self.bad.add(o["place"])
+                if o["place"] == self.group_first:
+                    self.group_first = None
                 self.order = None
             else:
                 return None
         s = economy.counted(picture, view, self.slot, self.types)
         code = economy.next_build(picture, s, self.cost, self.no_place)
+        begins = False
+        if code == growth.APPLE_FARM:
+            planting, begins = self.orchard(tick)
+            if (
+                not planting
+            ):  # the trees of her newest group are not ripe yet: whatever comes after the farm
+                held_back = self.no_place | {growth.APPLE_FARM}
+                code = economy.next_build(picture, s, self.cost, held_back)
         if code is None:
             return None
         around = self.home
@@ -1091,6 +1259,9 @@ class Player:
             self.order = None
             return None
         self.decided(tick, code, s, around, place, "queued")
+        self.wood_built += self.cost[code]
+        if begins:
+            self.group_first = place
         self.say(
             "Takt %d: baut %s bei (%d,%d). Holz %d, Bauern am Feuer %d, unbesetzte Arbeitsplätze %d, Bevölkerung %d von %d."
             % (

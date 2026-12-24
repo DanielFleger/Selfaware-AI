@@ -1,12 +1,22 @@
-"""SamurAI's economy: what to build next, and how high the tax may be.
+"""SamurAI's economy: what to build next, how much her people eat and how high the tax may be.
 
 The four buildings of the growth phase stay where they are (growth.py, next to this file). This adds one mercenary post,
-the only building she needs to recruit, and the tax that pays for the recruits.
+the only building she needs to recruit, and the gold that pays for the recruits.
+
+The gold follows the strategy eco.growth_first of the catalog (ai/catalog/strategies.json; Daniel 06.10. and
+20.12.2026 "ja genau"): while her castle grows, her people shall come as fast as they can, so her popularity must not
+fall - she takes the tax her other gains pay for (ecs.growth: the game's table of arrivals gives the top speed from a
+popularity of 95). Those gains she makes from food: more rations for popularity, and the popularity for tax
+(eco.rations_for_tax). When her castle has stopped growing she takes low taxes also without a gain, as long as her
+popularity has room above 50 (eco.tax_low_first).
+What she has no use for she sells at a market (the catalog's ability eco.trade): fruit beyond what her people eat in
+a month at double rations, wood beyond her dearest building.
 
 "altbestand" in the comments is DD-Berichte/SAI/belege/2026-12-24_team-partie/altbestand_fuer_team-partie.md.
 """
 
 import importlib.util
+import math
 import os
 
 
@@ -24,6 +34,16 @@ growth = _beside("growth")
 POST = "BT_MERCENARYPOST"  # VillageStudio/lib/gebaeude.json, "laufzeitName" of the entry with mapper 86
 POST_TYPE = 8  # source: the same entry, "laufzeit"
 POST_AFTER_PEOPLE = 10  # source: own choice SAI 24.12.2026, not measured - Daniel's to decide
+MARKET = (
+    "BT_MARKETPLACE"  # VillageStudio/lib/gebaeude.json, "laufzeitName" of the entry with mapper 77
+)
+MARKET_TYPE = 26  # source: the same entry, "laufzeit"
+LOT = 5  # source: altbestand 4 (ProcessBuyOrSell 0x00465E60) - a trade command buys or sells five pieces
+WOOD_WARE, FRUIT_WARE = (
+    2,
+    13,
+)  # source: altbestand 4 (the game's goods table) - ware numbers as the trade command
+# takes them; the eye's list holds ware n at entry n - 1
 NO_TAX = 3  # source: measured 24.12.2026, team probe 3 - the level every castle starts with; it reads +25 hundredths a
 # week. Below it the castle pays its people gold
 LOW_TAX = 4  # source: ai/catalog/tactics.json eco.tax_low_first - 'Niedrige Steuern', the cheapest gold per popularity
@@ -43,9 +63,31 @@ TAX_CHANGE = (
     -600,
 )  # source: altbestand 4, vanilla - popularity per week at tax level 0 to 11, in hundredths
 HUNDREDTHS = 100  # source: altbestand 4, the game counts popularity in hundredths
-RATIONS = 2  # source: altbestand 4, the ration levels 0 to 4 - 2 is the normal one. She keeps it there: on a computer
-# place the game may have set none before she came (measured 24.12.2026, team probe 3: level 0 at tick 300 on a place
-# without a granary), and on a place that is hers nobody sets it back for her
+NORMAL, DOUBLE = (
+    2,
+    4,
+)  # source: shc-lexicon popularity_rules.json food.rations - the ration levels 0 to 4: none, half,
+# normal, extra, double. Below normal she never goes: on a computer place the game may have set none before she came
+# (measured 24.12.2026, team probe 3: level 0 at tick 300 on a place without a granary), and she sets that back
+MONTH_TICKS = (
+    800  # source: the same file, food.month_ticks (calendar: a week has 200 ticks, a month 4 weeks)
+)
+WEEK_TICKS = 200  # source: the same file, calendar.week_ticks
+FOOD_PER_PERSON = (
+    3  # source: the same file, food.per_person - what each person adds to the food clock per tick
+)
+FOOD_CLOCK = 15000  # source: the same file, food.unit_clock - one unit of food is eaten each time the clock passes it
+AI_FOOD_PERCENT = 180  # source: the same file, food.per_person_ai_percent - a computer player's people eat that much.
+# Whether the game counts a place she holds as one is not measured: she reckons with it, the careful side
+RATION_SHARE = (
+    (0, 1),
+    (1, 2),
+    (1, 1),
+    (3, 2),
+    (2, 1),
+)  # source: the same file, food.rations - numerator and denominator of what is eaten at level 0 to 4
+TOP_ARRIVALS_FROM = 95  # source: the same file, arrivals.skirmish - the peasant clock runs at its top step (40) from
+# index 19, and the index is the popularity / 5
 
 
 def numbers(view, me, types):
@@ -68,22 +110,86 @@ def counted(s, view, me, types):
 
 def next_build(s, reckoned, cost, blocked=()):
     """The code name of the next building, or None. `s` is the picture of situation.read, `reckoned` the numbers of
-    counted(); `cost` maps a code name to its wood, the mercenary post among them. The post comes first as soon as she
-    has the people and the wood for it. While the wood is missing she goes on growing and does not save up for it."""
-    ready = s["population"] >= POST_AFTER_PEOPLE and s["wood"] >= cost[POST]
-    if ready and not s["buildings"].get(POST_TYPE) and POST not in blocked:
+    counted(); `cost` maps a code name to its wood, the mercenary post and the market among them. The post comes
+    first as soon as she has the people and the wood for it, the market after it. While the wood is missing she goes
+    on growing and does not save up for either."""
+    people, have = s["population"] >= POST_AFTER_PEOPLE, s["buildings"]
+    if people and s["wood"] >= cost[POST] and not have.get(POST_TYPE) and POST not in blocked:
         return POST
+    post_settled = have.get(POST_TYPE) or POST in blocked
+    if people and post_settled and s["wood"] >= cost[MARKET] and not have.get(MARKET_TYPE):
+        if MARKET not in blocked:
+            return MARKET
     return growth.next_build(reckoned, cost, blocked)
 
 
-def tax_level(s):
-    """The tax level: what her other gains in popularity pay for - and 'Niedrige Steuern' as soon as her houses are
-    full and her popularity has room above 50 (the catalog's tactic eco.tax_low_first, seen by Daniel 20.12.2026: the
-    first step is the cheapest gold per popularity). She never pays her people gold (the levels below NO_TAX).
-    Two earlier rules of 24.12.2026 and what the game showed: the highest level that kept the popularity at 60 took
+def surplus(s, cost, built_with=None):
+    """What she can sell a lot of right now: [(ware, her stock of it, what she keeps)]. Fruit beyond what her people
+    eat in a month at double rations - so her rations can always go a step up (ration_level). Wood beyond what she
+    built with in the month before (`built_with`) and beyond the dearest building of her plan: "nur so viel lagern,
+    wie der nächste Bau braucht" (Daniel 15.11.2026, the PC's notes) - and her next builds are many while she grows.
+    Without a month behind her (`built_with` None) she sells no wood: in team probe 9 (24.12.2026) she sold 30 of her
+    start wood in the first 1600 ticks and then built nothing for 2000 ticks, with seven idle peasants.
+    Nothing without a market."""
+    if not s["buildings"].get(MARKET_TYPE):
+        return []
+    found = []
+    kept = math.ceil(eaten_a_month(s["population"], DOUBLE))
+    if s["fruit"] >= LOT and s["food"] - LOT >= kept:
+        found.append((FRUIT_WARE, s["fruit"], kept))
+    if built_with is not None:
+        kept = max(built_with, max(cost.values()))
+        if s["wood"] - LOT >= kept:
+            found.append((WOOD_WARE, s["wood"], kept))
+    return found
+
+
+def eaten_a_month(population, level):
+    """Units of food that many people eat in a game month at a ration level (the game's food clock)."""
+    num, den = RATION_SHARE[level]
+    return (
+        population
+        * FOOD_PER_PERSON
+        * AI_FOOD_PERCENT
+        * num
+        * MONTH_TICKS
+        / (100 * den * FOOD_CLOCK)
+    )
+
+
+def ration_level(s, grown):
+    """The ration level for the game month that begins - the catalog's tactic eco.rations_for_tax: food she has to
+    spare buys popularity, and tax_level() turns that popularity into gold. `grown` is by how much her food stock
+    changed in the month that has ended; None while no month of this match lies behind her - then what stands stays.
+    One step up when her stock grew by at least what the higher level eats more in a month, and holds a month at
+    that level; one step down when it shrank and no longer holds a month at this level. A level below normal is set
+    back to normal at once."""
+    level = s["rations"]
+    if level < NORMAL:
+        return NORMAL
+    if grown is None:
+        return level
+    if level < DOUBLE:
+        more = eaten_a_month(s["population"], level + 1)
+        if grown >= more - eaten_a_month(s["population"], level) and s["food"] >= more:
+            return level + 1
+    if level > NORMAL and grown < 0 and s["food"] < eaten_a_month(s["population"], level):
+        return level - 1
+    return level
+
+
+def tax_level(s, growing=True):
+    """The tax level. She never pays her people gold (the levels below NO_TAX).
+    While her castle grows (`growing`: people can still come, or more of them lived there at the end of the last month
+    than at its start): the highest level her other gains in popularity pay for - and no tax at all while her
+    popularity is below the top speed of arrivals, so that it climbs back.
+    When it has stopped growing: that level, and at least 'Niedrige Steuern' while her popularity has room above 50
+    (eco.tax_low_first: the first step is the cheapest gold per popularity).
+    Three earlier rules of 24.12.2026 and what the game showed: the highest level that kept the popularity at 60 took
     level 11 at the first tick and let the popularity fall from 100 to 60 within 1400 ticks (team probe 4); no tax
-    without other gains left her without any gold after her start gold was spent - no recruit after tick 3040 in a
-    match of 20000 ticks (team probe 5, the checker's reading)."""
+    without other gains left her without any gold after her start gold was spent (team probe 5, the checker's
+    reading); low taxes whenever her houses were full flipped the tax with every new hovel, 13 orders in 6000 ticks
+    (team probe 8)."""
     spare = s["weekly_change_without_tax"]
     held = [
         level
@@ -91,8 +197,9 @@ def tax_level(s):
         if level >= NO_TAX and spare + change / HUNDREDTHS >= 0
     ]
     level = max(held, default=NO_TAX)
-    full = s["population"] >= s["housing"]
+    if growing:
+        return level if s["popularity"] >= TOP_ARRIVALS_FROM else NO_TAX
     after_a_week = s["popularity"] + spare + TAX_CHANGE[LOW_TAX] / HUNDREDTHS
-    if level < LOW_TAX and full and after_a_week >= PEOPLE_STAY_FROM:
+    if level < LOW_TAX and after_a_week >= PEOPLE_STAY_FROM:
         level = LOW_TAX
     return level

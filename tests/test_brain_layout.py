@@ -157,3 +157,57 @@ def test_a_buildings_own_door_lies_below_the_middle_of_its_lower_side():
 def test_the_tile_in_front_of_the_new_buildings_own_door_must_lie_in_no_building(place, free):
     built = layout.footprints(BUILDINGS, SIZES)
     assert layout.door_is_free(place, 4, built) is free
+
+
+# --- when an apple farm may be planted (ai/catalog/tactics.json eco.seasoning) ---
+
+
+def orchard(corner, grown):
+    """The eight apple trees of a farm, all in one stage: at the offsets 1, 5 and 9 without the corner (measured
+    24.12.2026 in the tree list of team probe 8)."""
+    spots = [(dx, dy) for dx in (1, 5, 9) for dy in (1, 5, 9) if (dx, dy) != (1, 1)]
+    return {(corner[0] + dx, corner[1] + dy): grown for dx, dy in spots}
+
+
+def test_a_farms_stage_is_the_stage_most_of_its_own_trees_are_in():
+    trees = {**orchard((144, 232), 3), **orchard((154, 232), 0)}
+    assert layout.stage((144, 232), 10, trees) == 3
+    assert layout.stage((154, 232), 10, trees) == 0
+    trees[(145, 237)] = 4  # one tree is a step ahead of the others
+    assert layout.stage((144, 232), 10, trees) == 3
+    assert layout.stage((200, 200), 10, trees) is None  # no apple tree stands inside
+
+
+@pytest.mark.parametrize(
+    "first_stage, planting, begins",
+    [
+        (None, True, False),  # a stage nobody could read holds nothing up
+        (0, True, False),  # the group she is planting is young: more farms join it
+        (1, False, False),  # its trees are ripening: wait for them
+        (2, False, False),
+        (3, True, True),  # ripe: the next group begins, its trees will bear when these stop
+        (4, False, False),
+        (5, False, False),
+    ],
+)
+def test_farms_are_planted_while_the_group_is_young_and_again_when_its_trees_are_ripe(
+    first_stage, planting, begins
+):
+    assert layout.orchard_open(first_stage) == (planting, begins)
+
+
+def test_her_buildings_of_one_type_come_oldest_first():
+    columns = ["number", "owner", "type", "x", "y", "uid"]
+    rows = [
+        [7, 2, 32, 164, 240, 91],
+        [3, 2, 32, 144, 232, 40],
+        [5, 1, 32, 10, 10, 50],
+        [4, 2, 3, 1, 1, 60],
+    ]
+    assert layout.by_age({"columns": columns, "rows": rows}, 2, 32) == [(144, 232), (164, 240)]
+    # a slot of the game's list is used again: the running mark says which building is newer
+    rows = [[3, 2, 32, 164, 240, 91], [7, 2, 32, 144, 232, 40]]
+    assert layout.by_age({"columns": columns, "rows": rows}, 2, 32) == [(144, 232), (164, 240)]
+    # without that mark the slot has to do
+    rows = [row[:5] for row in rows]
+    assert layout.by_age({"columns": columns[:5], "rows": rows}, 2, 32) == [(164, 240), (144, 232)]
