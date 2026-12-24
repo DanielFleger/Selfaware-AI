@@ -35,8 +35,10 @@ times from elsewhere act on her:
 
 She writes down every match (Daniel 24.12.2026: "Sie sollte immer mitschreiben"): one record per match in
 data/research/matches, English only - the game and its balance, the places, every decision with the numbers it rests
-on, what the game answered and whether the eye confirmed it (ai/record/record.py). Her lines in this window stay
-German; they are for Daniel to read.
+on, what the game answered and whether the eye confirmed it (ai/record/record.py). As often as
+src/selfaware/limits.py says (SNAPSHOT_TICKS, Daniel's to decide: at every tick she sees) she writes the list of every
+unit and building of the map into a file next to the record - for the statistics, marked as all-knowing, and not looked
+at for her play. Her lines in this window stay German; they are for Daniel to read.
 
 What she does not do yet: military, market, defence, learning.
 """
@@ -111,7 +113,8 @@ class Player:
 
     `journal` keeps the match's record (record.Journal); without one she plays the same and writes nothing down.
     `since` is the second, by this computer's clock, from which she has been watching: a match that began later she has
-    seen from its start (the game marks a match with the second it was started, the view's "seed")."""
+    seen from its start (the game marks a match with the second it was started, the view's "seed").
+    `snapshot_ticks` is how many ticks lie between two lists of every unit and building in the record; None: no list."""
 
     def __init__(
         self,
@@ -124,8 +127,10 @@ class Player:
         slot=None,
         journal=None,
         since=None,
+        snapshot_ticks=None,
     ):
         self.send, self.table, self.read_file, self.say = send, table, read_file, say
+        self.snapshot_ticks = snapshot_ticks
         self.names = names or {}
         self.order_ticks = order_ticks
         self.types = {name: table[name]["laufzeit"] for name in PLAN}
@@ -141,7 +146,7 @@ class Player:
         self.slot = self.how = self.hands = self.home = self.trees = self.order = None
         self.reach = hands.MAP_TILES
         self.stopped = self.watching = self.taking = self.sat = self.costs_noted = False
-        self.came, self.memory = "fresh", []
+        self.came, self.memory, self.snapped = "fresh", [], None
         self.cost, self.no_place, self.bad, self.told = {}, set(), set(), set()
 
     def name(self, code):
@@ -185,9 +190,11 @@ class Player:
         return ([p for p in view["players"] if p["slot"] == self.slot] or [None])[0]
 
     def closing(self):
-        """The game has ended: the last line of the record of the match she was in."""
+        """The game has ended: the last line of the record of the match she was in, and the end of its snapshots."""
         if self.last is not None:
             self.note("event", self.last["tick"], name="game_closed")
+        if self.journal is not None:
+            self.journal.close()
 
     def step(self, view):
         # Only a view from a running match counts. The eye also writes when the tick counter moves in the lobby or a menu
@@ -215,7 +222,27 @@ class Player:
         sat = self.sat
         if not (self.seated(view) and sat and self.ready(view)):
             return None  # the view that shows the place as hers ends with that: she takes stock and plays from the next
-        return self.play(view)
+        built = self.play(view)
+        self.snapshot(view)
+        return built
+
+    def snapshot(self, view):
+        """Beside the record: every unit and every building of the map as the game holds them now - once when she has
+        come into a match, then whenever the set number of ticks has passed (limits.SNAPSHOT_TICKS, Daniel's to set;
+        without that entry she takes none). She does not look at these lists for her play: they hold what no player sees.
+        The tick of a try is noted before the list is asked for, so a list that cannot be had is not asked for again at
+        every view."""
+        tick = view["tick"]
+        if self.journal is None or self.snapshot_ticks is None:
+            return
+        if self.snapped is not None and tick - self.snapped < self.snapshot_ticks:
+            return
+        self.snapped = tick
+        units, buildings = self.hands.everything(self.read_file, self.home)
+        taken, units = record.tables.table(units, record.tables.UNIT_COLUMNS)
+        buildings = record.tables.table(buildings, record.tables.BUILDING_COLUMNS)[1]
+        at = tick if taken is None else taken
+        self.note("snapshot", at, all_knowing=True, units=units, buildings=buildings)
 
     def came_in(self, view):
         """True when this view is her first of a match - or of the match as a load left it."""
@@ -825,6 +852,7 @@ def main(argv):
         slot,
         journal=record.Journal(MATCHES, game_description(base), utc_now, new_id, say, commit()),
         since=since,
+        snapshot_ticks=getattr(limits, "SNAPSHOT_TICKS", None),
     )
     # as a partner: a look with shc beside her (pruefe, zustand) must not lock her out of the command channel
     atexit.register(shc.share_channel().freigeben)

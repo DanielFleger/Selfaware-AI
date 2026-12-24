@@ -5,6 +5,7 @@ import datetime
 import gzip
 import importlib.util
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -401,3 +402,186 @@ def test_a_record_that_tells_of_a_later_tick_shows_that_the_match_was_loaded():
     lines = [{"kind": "header", "tick": 1}, line(100), {"kind": "event", "name": "place_unknown"}]
     assert record.later_than(lines, 99)
     assert not record.later_than(lines, 100) and not record.later_than(lines, 5000)
+
+
+# --- every unit and building of the map, at one tick ---
+
+UNITS = {
+    "columns": ["number", "owner", "type", "health"],
+    "rows": [[1, 2, 22, 20000], [2, 1, 24, 15000]],
+}
+BUILDINGS = {"columns": ["number", "owner", "type", "x", "y"], "rows": [[1, 1, 41, 336, 186]]}
+
+
+def test_a_snapshot_goes_into_the_record_with_both_tables_and_reads_back(tmp_path):
+    r = record.Record(str(tmp_path / "m.jsonl.gz"))
+    r.line("snapshot", tick=1000, all_knowing=True, units=UNITS, buildings=BUILDINGS)
+    (line,) = record.read(r.path)
+    assert (line["units"], line["buildings"], line["all_knowing"]) == (UNITS, BUILDINGS, True)
+
+
+@pytest.mark.parametrize("marked", [{}, {"all_knowing": False}, {"all_knowing": 1}])
+def test_a_snapshot_that_is_not_marked_all_knowing_is_refused(tmp_path, marked):
+    # Daniel 04.11.2026: she may use only what a human can see - so what no player sees has to be told apart in the file
+    r = record.Record(str(tmp_path / "m.jsonl.gz"))
+    with pytest.raises(ValueError, match="all_knowing"):
+        r.line("snapshot", tick=1, units=UNITS, buildings=BUILDINGS, **marked)
+
+
+@pytest.mark.parametrize(
+    "part, column",
+    [("units", "besitzer"), ("units", "entry_x"), ("buildings", "leben"), ("buildings", "walk_x")],
+)
+def test_a_snapshot_with_a_column_the_tables_do_not_name_is_refused(tmp_path, part, column):
+    # a German column of the bridge, or a column of the other table
+    tables = {"units": UNITS, "buildings": BUILDINGS}
+    tables[part] = dict(tables[part], columns=tables[part]["columns"] + [column])
+    r = record.Record(str(tmp_path / "m.jsonl.gz"))
+    with pytest.raises(ValueError, match=column):
+        r.line("snapshot", tick=1, all_knowing=True, **tables)
+
+
+@pytest.mark.parametrize(
+    "tables",
+    [
+        {"units": UNITS},
+        {"buildings": BUILDINGS},
+        {"units": UNITS, "buildings": {"columns": ["number"]}},
+        {"units": [[1, 2]], "buildings": BUILDINGS},
+    ],
+)
+def test_a_snapshot_without_both_tables_whole_is_refused(tmp_path, tables):
+    r = record.Record(str(tmp_path / "m.jsonl.gz"))
+    with pytest.raises(ValueError, match="no table of"):
+        r.line("snapshot", tick=1, all_knowing=True, **tables)
+
+
+def test_text_in_a_row_of_a_snapshot_is_refused(tmp_path):
+    r = record.Record(str(tmp_path / "m.jsonl.gz"))
+    spoiled = dict(UNITS, rows=[[1, 2, "Bogenschuetze", 20000]])
+    with pytest.raises(ValueError, match="holds no text"):
+        r.line("snapshot", tick=1, all_knowing=True, units=spoiled, buildings=BUILDINGS)
+
+
+# --- the snapshots of a match: a file of their own next to its record ---
+
+
+def snapshot(tick):
+    """A list as she takes one a tick after the other: the same units, one of them a tile further."""
+    units = {
+        "columns": ["number", "owner", "type", "x", "y"],
+        "rows": [[n, 2, 22, 100 + n, 200] for n in range(60)],
+    }
+    units["rows"][0][3] = 100 + tick
+    return dict(tick=tick, all_knowing=True, units=units, buildings=BUILDINGS)
+
+
+def test_the_snapshots_of_a_match_go_into_the_file_next_to_its_record(tmp_path):
+    j = journal(tmp_path)
+    j.enter(VIEW, PLACES)
+    j.note("snapshot", **snapshot(1))
+    j.note("event", tick=2, name="place_taken", place=2)
+    j.note("snapshot", **snapshot(2))
+    j.close()
+    of_the_match, its_snapshots = sorted(tmp_path.iterdir())
+    assert its_snapshots.name == "match_20261224T135901Z_vanilla_0123abcd.snapshots.jsonl.gz"
+    assert str(its_snapshots) == record.snapshot_path(str(of_the_match))
+    assert [line["kind"] for line in record.read(str(of_the_match))] == ["header", "event"]
+    assert [line["tick"] for line in record.read(str(its_snapshots))] == [1, 2]
+
+
+def test_a_match_without_a_snapshot_has_no_such_file(tmp_path):
+    j = journal(tmp_path)
+    j.enter(VIEW, PLACES)
+    j.close()
+    assert len(list(tmp_path.iterdir())) == 1
+
+
+def test_a_snapshot_can_be_read_as_soon_as_it_is_written_also_from_a_writer_that_never_ended(
+    tmp_path,
+):
+    # her starter is killed: the stream has no end mark, and still every line that was written reads back
+    j = journal(tmp_path)
+    j.enter(VIEW, PLACES)
+    for tick in (1, 2, 3):
+        j.note("snapshot", **snapshot(tick))
+        path = record.snapshot_path(j.record.path)
+        assert [line["tick"] for line in record.read(path)] == list(range(1, tick + 1))
+    with pytest.raises(EOFError):  # the stream has no end mark yet - as after a kill
+        gzip.open(path).read()
+    j.close()
+    assert len(gzip.open(path).read().splitlines()) == 3
+
+
+def test_snapshots_of_one_tick_after_the_other_pack_against_each_other(tmp_path):
+    # one a tick: nearly the same list each time. As lines of the record itself they would take the full size each.
+    def size_with(lists):
+        folder = tmp_path / str(lists)
+        j = journal(folder)
+        j.enter(VIEW, PLACES)
+        for tick in range(lists):
+            j.note("snapshot", **snapshot(tick))
+        j.close()
+        return (
+            (folder / "match_20261224T135901Z_vanilla_0123abcd.snapshots.jsonl.gz").stat().st_size
+        )
+
+    one, fifty = size_with(1), size_with(50)
+    assert fifty < 10 * one
+
+
+def test_coming_back_into_a_match_its_snapshots_go_on_in_the_same_file(tmp_path):
+    j = journal(tmp_path)
+    j.enter(VIEW, PLACES)
+    j.note("snapshot", **snapshot(1))
+    j.close()
+    again = journal(tmp_path)
+    path, lines = again.find(SEED)
+    again.resume(path, lines, 1)
+    again.note("snapshot", **snapshot(2))
+    again.close()
+    assert len(list(tmp_path.iterdir())) == 2
+    assert [line["tick"] for line in record.read(record.snapshot_path(path))] == [1, 2]
+
+
+def test_the_file_of_snapshots_is_not_taken_for_a_record(tmp_path):
+    j = journal(tmp_path)
+    j.enter(VIEW, PLACES)
+    j.note("snapshot", **snapshot(1))
+    j.close()
+    path, lines = journal(tmp_path).find(SEED)
+    assert path.endswith("0123abcd.jsonl.gz") and lines[0]["kind"] == "header"
+
+
+def test_snapshots_that_cannot_be_written_are_said_once_and_she_goes_on(tmp_path):
+    said = []
+    j = journal(tmp_path, said)
+    j.enter(VIEW, PLACES)
+    blocked = record.snapshot_path(j.record.path)
+    os.mkdir(blocked)  # a folder where the file should be
+    j.note("snapshot", **snapshot(1))
+    j.note("snapshot", **snapshot(2))
+    j.note("event", tick=3, name="place_taken", place=2)
+    assert len(said) == 1 and said[0].startswith("Ich kann die Aufzeichnung nicht schreiben (")
+
+
+def test_a_snapshot_that_is_not_a_whole_one_is_her_own_mistake_and_is_not_swallowed(tmp_path):
+    j = journal(tmp_path)
+    j.enter(VIEW, PLACES)
+    with pytest.raises(ValueError):
+        j.note("snapshot", tick=1, units=UNITS, buildings=BUILDINGS)
+    assert len(list(tmp_path.iterdir())) == 1  # and nothing of it was written
+
+
+def test_closing_twice_and_closing_without_a_match_do_no_harm(tmp_path):
+    j = journal(tmp_path)
+    j.close()
+    j.enter(VIEW, PLACES)
+    j.note("snapshot", **snapshot(1))
+    j.close()
+    j.close()
+    j.note(
+        "snapshot", **snapshot(2)
+    )  # after an end she can still write: a further stream in the same file
+    j.close()
+    assert [line["tick"] for line in record.read(record.snapshot_path(j.record.path))] == [1, 2]

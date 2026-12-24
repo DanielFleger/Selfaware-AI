@@ -31,6 +31,7 @@ COMMANDS = (  # every command word her hands send; her starter looks for them in
     "rohstoffkarte",
     "platzsuche",
     "baue",
+    "lagebild",
 )
 EYE_HOOK = "eyeTick"  # source: ai/eye/install.py - the name of the piece it puts into a bridge so that the eye is loaded
 
@@ -215,6 +216,16 @@ class Hands:
         if "nicht gestempelt" in text:
             raise NotStamped(text)
         return "abgesetzt=true" in text
+
+    def everything(self, read_file, around=None):
+        """Every unit and every building of the map, as the texts of the bridge's two tables (abzug/lagebild.txt and
+        abzug/gebaeude.txt). `around` is the tile from which the bridge reckons what her units can walk to.
+        An all-knowing look: it is for the record of a match, never for what she decides."""
+        look = {"lagebild": True, "fuer": self.slot}
+        if around is not None:
+            look["von"] = list(around)
+        self.ask(look, "LAGEBILD")
+        return read_file("lagebild.txt"), read_file("gebaeude.txt")
 
     def tree_list(self, read_file):
         """All trees of the map. The bridge writes them into its folder abzug; read_file returns that file's text."""

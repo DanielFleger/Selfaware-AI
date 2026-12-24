@@ -77,7 +77,15 @@ class Bridge:
         c = commands[0]
         word = [
             w
-            for w in ("poke", "gebaeude", "kosten", "rohstoffkarte", "platzsuche", "baue")
+            for w in (
+                "poke",
+                "gebaeude",
+                "kosten",
+                "rohstoffkarte",
+                "platzsuche",
+                "baue",
+                "lagebild",
+            )
             if w in c
         ][0]
         if word == "platzsuche" and self.silent.get("wide") and c[word]["r"] > hands.BRIDGE_RADIUS:
@@ -87,6 +95,10 @@ class Bridge:
             return ["[villagestudio]: QUITTUNG 1"]
         if word == "poke":
             return ["[villagestudio]: POKE 0x%08X: 17 -> %d" % (c["poke"], c["wert"])]
+        if word == "lagebild":
+            return [
+                "[villagestudio]: LAGEBILD Tick 9: 2 Einheiten, 1 Gebaeude, 0 Bodenfeuer -> abzug/lagebild.txt"
+            ]
         if word == "gebaeude":
             keeps = {2: HOME, 1: OTHER} if c[word]["typ"] == self.keep else {}
             keeps = {s: xy for s, xy in keeps.items() if c[word].get("spieler") in (None, s)}
@@ -774,6 +786,7 @@ def starter_run(
             happened["slot"] = args[-1]
             happened["journal"] = more.get("journal")
             happened["since"] = more.get("since")
+            happened["snapshot_ticks"] = more.get("snapshot_ticks")
 
         def closing(self):
             happened["said_before_closing"] = len(happened["said"])
@@ -887,7 +900,7 @@ def test_when_the_game_ends_she_empties_the_command_file_and_stops(monkeypatch, 
 
 
 NO_GAME_YET = ((None, None), (4711, "game handle"))  # the game is found only at the second look
-A_MENU_VIEW = [(view(1, screen=41), 1)]
+A_MENU = [(view(1, screen=41), 1)]
 
 
 def test_without_a_running_game_she_starts_it_through_the_one_tool(monkeypatch, tmp_path):
@@ -921,7 +934,7 @@ def test_the_view_that_lies_in_the_file_at_her_start_is_never_taken_for_the_runn
 
 
 def test_the_place_she_is_started_with_reaches_the_player(monkeypatch, tmp_path):
-    happened = starter_run(monkeypatch, tmp_path, A_MENU_VIEW, argv=["--slot", "2"])
+    happened = starter_run(monkeypatch, tmp_path, A_MENU, argv=["--slot", "2"])
     assert happened["slot"] == 2
 
 
@@ -1041,6 +1054,9 @@ class Notes:
 
     def note(self, kind, **fields):
         self.lines.append((kind, fields))
+
+    def close(self):
+        self.lines.append(("closed", {}))
 
     def of(self, kind):
         return [fields for of_kind, fields in self.lines if of_kind == kind]
@@ -1463,12 +1479,12 @@ def test_a_place_without_a_keep_and_a_keep_that_is_lost_are_each_written_down_on
 def test_the_end_of_the_game_is_the_last_line_of_the_match_she_was_in():
     notes = Notes()
     p, said = player(Bridge(), journal=notes)
-    p.closing()  # no match yet: nothing to close
-    assert notes.lines == []
+    p.closing()  # no match yet: nothing to write down
+    assert notes.of("event") == []
     p.step(view(1, entry=GONE))
     p.step(view(8))
     p.closing()
-    assert notes.lines[-1] == ("event", {"tick": 8, "name": "game_closed"})
+    assert notes.lines[-2:] == [("event", {"tick": 8, "name": "game_closed"}), ("closed", {})]
 
 
 def test_a_match_she_plays_gives_a_record_that_reads_back(tmp_path):
@@ -1553,8 +1569,6 @@ def test_without_git_she_runs_and_names_no_commit(monkeypatch):
 
 
 # --- before she plays in a game, and the order she gives the eye there ---
-
-A_MENU = [(view(1, screen=41), 1)]
 
 
 @pytest.mark.parametrize("word", hands.COMMANDS)
@@ -1689,3 +1703,159 @@ def test_the_real_eye_follows_her_order_while_she_holds_it_and_not_one_that_is_l
     (folder / run.SEATS).write_text(run.seat_order(None), encoding="ascii")  # an order nobody holds
     tick()
     assert memory[entry] == GONE
+
+
+# --- every unit and building of the map into the record, as often as Daniel sets ---
+
+UNIT_TABLE = "tick %d\nnr besitzer typ x y leben\n1 2 22 337 190 20000\n2 1 24 260 255 15000\n"
+BUILDING_TABLE = "nr besitzer typ x y leben uid\n1 1 41 336 186 0 3826\n"
+
+
+def files(tick=9, units=UNIT_TABLE):
+    """What the bridge's folder gives her: the trees, and the two tables of a look at everything."""
+    texts = {"baeume.txt": TREES, "lagebild.txt": units % tick, "gebaeude.txt": BUILDING_TABLE}
+    return texts.__getitem__
+
+
+def looker(every, bridge=None, read=None, **more):
+    """She holds place 2 of a fresh match and keeps a record, with `every` ticks between two looks at everything."""
+    bridge, notes, said = bridge or Bridge(), Notes(), []
+    p = run.Player(
+        bridge, TABLE, read or files(), said.append, journal=notes, snapshot_ticks=every, **more
+    )
+    p.step(view(1, entry=GONE))
+    p.step(view(2))
+    return p, bridge, notes
+
+
+def looks(bridge):
+    return [c for c in bridge.sent if "lagebild" in c]
+
+
+def test_without_a_number_of_ticks_she_never_asks_for_the_list_of_everything():
+    # how often is Daniel's to decide (src/selfaware/limits.py, SNAPSHOT_TICKS); until then no list
+    p, bridge, notes = looker(None)
+    for tick in (3, 400, 9000):
+        p.step(view(tick))
+    assert looks(bridge) == [] and notes.of("snapshot") == []
+
+
+def test_coming_into_a_match_she_writes_down_every_unit_and_building_with_english_columns():
+    p, bridge, notes = looker(500)
+    p.step(view(3))
+    assert looks(bridge) == [{"lagebild": True, "fuer": 2, "von": list(HOME)}]
+    (taken,) = notes.of("snapshot")
+    assert (
+        taken["tick"] == 9 and taken["all_knowing"] is True
+    )  # the tick the bridge took the list at
+    assert taken["units"] == {
+        "columns": ["number", "owner", "type", "x", "y", "health"],
+        "rows": [[1, 2, 22, 337, 190, 20000], [2, 1, 24, 260, 255, 15000]],
+    }
+    assert taken["buildings"]["columns"][-1] == "uid" and taken["buildings"]["rows"] == [
+        [1, 1, 41, 336, 186, 0, 3826]
+    ]
+
+
+def test_the_next_list_follows_when_the_set_number_of_ticks_has_passed():
+    p, bridge, notes = looker(500)
+    for tick in (3, 4, 250, 502):
+        p.step(view(tick))
+    assert len(looks(bridge)) == 1
+    p.step(view(503))
+    p.step(view(504))
+    assert len(looks(bridge)) == 2 and len(notes.of("snapshot")) == 2
+
+
+def test_coming_back_into_a_match_she_takes_a_list_at_once():
+    p, bridge, notes = looker(500)
+    p.step(view(3))
+    p.step(view(3, kept=1))  # the match was loaded at this very tick
+    p.step(view(4, kept=1))
+    assert len(looks(bridge)) == 2
+
+
+def test_she_plays_before_she_looks_so_a_list_that_cannot_be_had_costs_no_move():
+    bridge = Bridge(silent={"lagebild": 1})
+    p, bridge, notes = looker(500, bridge)
+    with pytest.raises(hands.NoAnswer):
+        p.step(view(3))
+    assert [b["mapper"] for b in bridge.builds()] == [
+        51
+    ]  # the hut of this view went out all the same
+
+
+def test_a_list_that_could_not_be_had_is_not_asked_for_again_at_every_view():
+    # the game works for every such list; asking at every view would slow it down
+    bridge = Bridge(silent={"lagebild": 1})
+    p, bridge, notes = looker(500, bridge)
+    with pytest.raises(hands.NoAnswer):
+        p.step(view(3))
+    for tick in (4, 5, 6):
+        p.step(view(tick))
+    assert len(looks(bridge)) == 1
+    p.step(view(504))
+    assert len(looks(bridge)) == 2 and len(notes.of("snapshot")) == 1
+
+
+def test_a_column_of_the_bridge_without_an_english_name_is_an_error_and_nothing_is_written_down():
+    # the plan's counter-check of 24.12.2026: it must not slip into the record under its German name
+    unknown = "tick %d\nnr besitzer wegindex\n1 2 3\n"
+    p, bridge, notes = looker(500, read=files(units=unknown))
+    with pytest.raises(ValueError, match="wegindex"):
+        p.step(view(3))
+    assert notes.of("snapshot") == []
+
+
+def test_without_a_record_she_does_not_ask_the_game_for_the_list():
+    bridge, said = Bridge(), []
+    p = run.Player(bridge, TABLE, files(), said.append, snapshot_ticks=500)
+    for tick, entry in ((1, GONE), (2, 1), (3, 1)):
+        p.step(view(tick, entry=entry))
+    assert looks(bridge) == []
+
+
+def test_a_match_she_only_watches_gets_no_list():
+    bridge, notes, said = Bridge(), Notes(), []
+    p = run.Player(bridge, TABLE, files(), said.append, journal=notes, snapshot_ticks=500)
+    for tick in (1, 2, 3):
+        p.step(view(tick, entry=GONE, sits=RATS))
+    assert bridge.sent == []
+
+
+def test_a_real_record_takes_the_list_she_writes_down(tmp_path):
+    # the real journal: the line has to pass the record's own list of names
+    said = []
+    journal = run.record.Journal(
+        str(tmp_path), GAME, lambda: WHEN, lambda: "0123abcd4567", said.append
+    )
+    p = run.Player(Bridge(), TABLE, files(), said.append, journal=journal, snapshot_ticks=500)
+    for tick, entry in ((1, GONE), (2, 1), (3, 1)):
+        p.step(view(tick, entry=entry))
+    p.closing()
+    of_the_match, its_snapshots = sorted(tmp_path.iterdir())
+    assert its_snapshots.name == of_the_match.name.replace(".jsonl.gz", ".snapshots.jsonl.gz")
+    (taken,) = run.record.read(str(its_snapshots))
+    assert len(taken["units"]["rows"]) == 2 and taken["all_knowing"] is True
+    assert "snapshot" not in [line["kind"] for line in run.record.read(str(of_the_match))]
+
+
+def test_daniels_number_for_the_list_stands_in_the_one_place_for_limits():
+    # Daniel 24.12.2026: "jeden takt, später wenn man merkt dass es keinen mehrgewinn bietet auch weniger"
+    from selfaware import limits
+
+    assert isinstance(limits.SNAPSHOT_TICKS, int) and limits.SNAPSHOT_TICKS > 0
+
+
+def test_how_often_she_takes_the_list_comes_from_the_one_place_for_limits(monkeypatch, tmp_path):
+    from selfaware import limits
+
+    monkeypatch.setattr(limits, "SNAPSHOT_TICKS", 1234, raising=False)
+    assert starter_run(monkeypatch, tmp_path, A_MENU)["snapshot_ticks"] == 1234
+
+
+def test_while_no_number_is_set_in_the_limits_the_starter_hands_her_none(monkeypatch, tmp_path):
+    from selfaware import limits
+
+    monkeypatch.delattr(limits, "SNAPSHOT_TICKS", raising=False)
+    assert starter_run(monkeypatch, tmp_path, A_MENU)["snapshot_ticks"] is None

@@ -157,12 +157,13 @@ def test_every_command_her_hands_send_stands_in_the_list_her_starter_checks():
     sent = []
 
     def send(commands):
-        # "player" (the sender) and "wert" (the value of a poke) belong to a command; they are no command words
-        sent.extend(
-            word for command in commands for word in command if word not in ("player", "wert")
-        )
+        # the sender of a command, the value of a poke, and for whom and from where the look at everything reckons
+        # belong to a command; they are no command words
+        beside = ("player", "wert", "fuer", "von")
+        sent.extend(word for command in commands for word in command if word not in beside)
         return [
-            "POKE 0x0191DE18 GEBAEUDE: KOSTEN Typ 3: Holz 3->3 PLATZSUCHE geprueft: (1,1) BAUE abgesetzt=true ROHSTOFFKARTE"
+            "POKE 0x0191DE18 GEBAEUDE: KOSTEN Typ 3: Holz 3->3 PLATZSUCHE geprueft: (1,1) BAUE abgesetzt=true "
+            "ROHSTOFFKARTE LAGEBILD"
         ]
 
     h = hands.Hands(send, 2)
@@ -172,7 +173,37 @@ def test_every_command_her_hands_send_stands_in_the_list_her_starter_checks():
     h.places(HUT, (1, 1), 15, 1)
     h.build(HUT, (1, 1))
     h.tree_list(lambda name: "")
+    h.everything(lambda name: "", (1, 1))
     assert set(sent) == set(hands.COMMANDS)
+
+
+LOOKED = "[villagestudio]: LAGEBILD Tick 1000: 84 Einheiten, 32 Gebaeude, 0 Bodenfeuer -> abzug/lagebild.txt, gebaeude.txt, feuer.txt"
+
+
+def test_the_look_at_everything_asks_for_her_place_and_gives_back_the_two_tables_the_bridge_wrote():
+    # the answer line is the bridge's own (probe of 24.12.2026, step 13)
+    sent = []
+    files = {"lagebild.txt": "tick 1000\nnr besitzer\n", "gebaeude.txt": "nr besitzer\n"}
+
+    def send(commands):
+        sent.extend(commands)
+        return [LOOKED]
+
+    h = hands.Hands(send, 2)
+    assert h.everything(files.get, (336, 193)) == (files["lagebild.txt"], files["gebaeude.txt"])
+    assert sent == [{"lagebild": True, "fuer": 2, "von": [336, 193]}]
+    h.everything(files.get)
+    assert sent[1] == {
+        "lagebild": True,
+        "fuer": 2,
+    }  # without a keep the bridge takes its own tile to reckon from
+
+
+def test_a_look_at_everything_without_the_bridges_answer_reads_no_old_tables():
+    read = []
+    with pytest.raises(hands.NoAnswer):
+        hands.Hands(lambda commands: [RECEIPT], 2).everything(read.append, (1, 1))
+    assert read == []
 
 
 def test_a_bridge_loads_the_eye_only_with_the_piece_the_installer_puts_in():

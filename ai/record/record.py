@@ -13,6 +13,14 @@ A line has a "kind":
   event     something that happened (EVENTS)
   decision  what her brain asked for, the numbers it looked at, where, and what the game answered (ANSWERS)
   outcome   whether the eye showed the building of an order (RESULTS)
+  snapshot  every unit and every building of the map at one tick, as two tables with English column names
+            (ai/record/tables.py). It is marked "all_knowing": it holds what no player sees - the other castles'
+            stores, every unit's target (Daniel 04.11.2026: she may use only what a human can see).
+
+Snapshots do not stand in the record itself but in a file of their own next to it (snapshot_path): she takes one at
+every tick she sees (Daniel 24.12.2026: "jeden takt, später wenn man merkt dass es keinen mehrgewinn bietet auch
+weniger"), so they are by far the most of what is written, and the record stays small enough to be read whole whenever
+she comes into a match. Whoever learns from records for her play reads the records and never opens those files.
 
 One match, one record - through saves and loads (Daniel 24.12.2026: "es soll übernehmen können egal welches spiel geladne
 wird und dir richtigen befehle lesen können"). A match is known by its "seed": the game's random start value, which the
@@ -28,17 +36,32 @@ refused, so no word of the bridge's German answers and no field invented in pass
 """
 
 import gzip
+import importlib.util
 import io
 import json
 import os
 import re
 import zlib
 
+
+def _beside(name):
+    """A module that lies next to this file. This file is loaded by its path, not as part of a package."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), name + ".py")
+    spec = importlib.util.spec_from_file_location("samurai_" + name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+tables = _beside("tables")
+
 FORMAT = 1  # source: own count SAI 24.12.2026 - the first shape of a record; a reader looks at this number first
 ID_LETTERS = 8  # source: own choice SAI 24.12.2026 - letters of the match id in the file name; the whole id is in the header
 EXE = "Stronghold Crusader.exe"  # the program that runs in every instance (tools/windows/start_check.py, EXE)
+ENDING = ".jsonl.gz"  # of a record's file name
+SNAPSHOTS = ".snapshots.jsonl.gz"  # of the file with a match's snapshots: the record's name with this ending instead
 
-KINDS = ("header", "event", "decision", "outcome")
+KINDS = ("header", "event", "decision", "outcome", "snapshot")
 EVENTS = (
     "place_taking",  # she writes the human entry of a computer place
     "place_taken",  # the eye shows the place as hers
@@ -72,11 +95,12 @@ HOWS = (
 WORDS = frozenset(
     """kind format language match time_utc written_by commit game instance folder exe_bytes extensions name
     version map seed tick places place ai_type population housing home reach trees costs wanted because wood peasants
-    open_jobs have around answer order_tick result how human_entry current_ai segment""".split()
+    open_jobs have around answer order_tick result how human_entry current_ai segment all_knowing units
+    buildings columns rows""".split()
 )
 TEXTS = frozenset(
     """kind language match time_utc written_by commit instance folder name version map wanted answer result
-    how""".split()
+    how columns""".split()
 )  # the only fields that may hold text; every other field holds numbers, lists or further fields
 CODE_NAME = re.compile(r"^[A-Z][A-Z0-9_]*$")  # a name of the game's own code, like BT_GRANARY
 EXTENSION = re.compile(r"-\s*extension:\s*(\S+)\s*\n\s*version:\s*(\S+)")
@@ -116,6 +140,16 @@ def check(line):
             raise ValueError("%r is no %s of a record's %s" % (line.get(field), field, kind))
     if "how" in line and line["how"] not in HOWS:
         raise ValueError("%r is no way she comes to a place (HOWS)" % (line["how"],))
+    if kind == "snapshot":
+        if line.get("all_knowing") is not True:
+            raise ValueError("a snapshot holds what no player sees and has to be marked all_knowing")
+        for part, names in (("units", tables.UNIT_NAMES), ("buildings", tables.BUILDING_NAMES)):
+            table = line.get(part)
+            if not isinstance(table, dict) or set(table) != {"columns", "rows"}:
+                raise ValueError("a snapshot has no table of %s with columns and rows" % part)
+            unknown = [name for name in table["columns"] if name not in names]
+            if unknown:
+                raise ValueError("%r is no column of a snapshot's %s (ai/record/tables.py)" % (unknown, part))
 
 
 class Record:
@@ -132,6 +166,40 @@ class Record:
         os.makedirs(os.path.dirname(self.path), exist_ok=True)
         with io.open(self.path, "ab") as file:
             file.write(gzip.compress((text + "\n").encode("ascii")))
+
+
+def snapshot_path(path):
+    """Where the snapshots of the match lie whose record is at `path`."""
+    stem = path[: -len(ENDING)] if path.endswith(ENDING) else path
+    return stem + SNAPSHOTS
+
+
+class Stream:
+    """The snapshots of one match, in the file next to its record.
+
+    One snapshot is nearly the one a tick before. Written as ONE gzip stream they pack against each other; a gzip
+    member of its own per line, as the record has them, cannot do that. After every line the stream is flushed so far
+    that a reader gets the line (zlib's sync flush). A starter that dies leaves a stream without its end mark: read()
+    takes such a file and gives every line that was written."""
+
+    def __init__(self, path):
+        self.path, self.file = path, None
+
+    def line(self, **fields):
+        line = dict(kind="snapshot", **fields)
+        check(line)
+        if self.file is None:
+            os.makedirs(os.path.dirname(self.path), exist_ok=True)
+            self.file = gzip.open(self.path, "ab")  # a further stream at the end of what is there
+        text = json.dumps(line, ensure_ascii=True, separators=(",", ":"))
+        self.file.write((text + "\n").encode("ascii"))
+        self.file.flush()
+
+    def close(self):
+        """End the stream with its end mark. Safe to call twice."""
+        file, self.file = self.file, None
+        if file is not None:
+            file.close()
 
 
 def read(path, most=None):
@@ -161,7 +229,7 @@ def new_path(folder, instance, now, ident):
     """Where a new record goes: match_<UTC time>_<instance>_<first letters of its id>.jsonl.gz."""
     name = re.sub(r"[^a-z0-9-]", "-", str(instance).lower())
     stamp = now.strftime("%Y%m%dT%H%M%SZ")
-    return os.path.join(folder, "match_%s_%s_%s.jsonl.gz" % (stamp, name, ident[:ID_LETTERS]))
+    return os.path.join(folder, "match_%s_%s_%s%s" % (stamp, name, ident[:ID_LETTERS], ENDING))
 
 
 def extensions(config):
@@ -230,7 +298,7 @@ class Journal:
     def __init__(self, folder, game, now, new_id, say, commit=None):
         self.folder, self.game, self.now, self.new_id = folder, game, now, new_id
         self.say, self.commit = say, commit
-        self.record = None
+        self.record = self.stream = None
 
     def find(self, seed):
         """(path, lines) of the newest record of this game for the match with this mark, or None."""
@@ -254,7 +322,7 @@ class Journal:
         """A new record for the match this view belongs to, with its header."""
         ident = self.new_id()
         now = self.now()
-        self.record = Record(new_path(self.folder, self.game["instance"], now, ident))
+        self.open(new_path(self.folder, self.game["instance"], now, ident))
         self.note(
             "header",
             format=FORMAT,
@@ -273,16 +341,34 @@ class Journal:
     def resume(self, path, lines, tick):
         """Go on in the record of a match she has come back into. Its parts are counted: the first is 1."""
         segment = 2 + len([line for line in lines if line.get("name") == "resumed"])
-        self.record = Record(path)
+        self.open(path)
         self.note("event", tick=tick, name="resumed", segment=segment)
 
+    def open(self, path):
+        """From here her lines go into the record at `path`, and her snapshots into the file next to it."""
+        self.close()
+        self.record, self.stream = Record(path), Stream(snapshot_path(path))
+
+    def close(self):
+        """End what is open of the match she was in (the stream of its snapshots). Her lines still go into its record."""
+        if self.stream is not None:
+            try:
+                self.stream.close()
+            except OSError:
+                pass
+
     def note(self, kind, **fields):
-        """One line into the record of the match she is in; without one, nothing."""
+        """One line into the record of the match she is in - a snapshot into the file next to it; without a match,
+        nothing."""
         if self.record is None:
             return
         try:
-            self.record.line(kind, **fields)
+            if kind == "snapshot":
+                self.stream.line(**fields)
+            else:
+                self.record.line(kind, **fields)
         except OSError as error:
+            self.close()
             self.record = None
             self.say(
                 "Ich kann die Aufzeichnung nicht schreiben (%s). Ich spiele weiter; diese Partie fehlt in der "
