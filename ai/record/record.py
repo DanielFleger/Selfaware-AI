@@ -17,7 +17,7 @@ A line has a "kind":
             (ai/record/tables.py). It is marked "all_knowing": it holds what no player sees - the other castles'
             stores, every unit's target (Daniel 04.11.2026: she may use only what a human can see).
 
-Snapshots do not stand in the record itself but in a file of their own next to it (snapshot_path): she takes one at
+Snapshots do not stand in the record itself but in files of their own next to it (snapshot_path): she takes one at
 every tick she sees (Daniel 24.12.2026: "jeden takt, später wenn man merkt dass es keinen mehrgewinn bietet auch
 weniger"), so they are by far the most of what is written, and the record stays small enough to be read whole whenever
 she comes into a match. Whoever learns from records for her play reads the records and never opens those files.
@@ -26,13 +26,24 @@ One match, one record - through saves and loads (Daniel 24.12.2026: "es soll üb
 wird und dir richtigen befehle lesen können"). A match is known by its "seed": the game's random start value, which the
 lobby's start button sets from the clock and a saved game keeps (ai/eye/eye.lua SEED; measured 24.12.2026 in two matches
 and four saves: the second the match was started, the same after every load). It is a mark for finding the record, no
-knowledge about the match. When she comes into a match whose record exists, she goes on in it after an event "resumed".
-If the match was loaded, lines above that event can carry a later tick: they tell a way the match went before and that
-the load undid (standing_lines).
+knowledge about the match.
 
-Nothing gets into a record by accident: every field name stands in WORDS, every word she can put into "name", "answer",
-"result" and "how" in its own list, and text may stand only in the fields of TEXTS. A line with anything else is
-refused, so no word of the bridge's German answers and no field invented in passing ends up in a record.
+A record has PARTS. The first begins with the header; every time she comes back into the match an event "resumed" begins
+the next (its field "segment" is the part's number). A match that is loaded goes on from an earlier point, so the parts
+form a tree and not a row: the part she is in now grew out of one earlier part, at the tick she came back at. Which one
+the game does not tell her - it never says which save was loaded. She reckons it when she comes back (coming_back,
+grew_out_of) and writes it into the "resumed" line as "parent"; whoever reads the record follows what she wrote. It is
+a reckoning and can be wrong: without a sign of a load she takes the match to have gone on from the part she was last
+in, and a part tells of its way only as far as its last line (a starter that is closed writes no last line).
+coming_back() gives the lines that led to the match as she finds it, snapshots() the lists of the match as its last
+part left it - what other ways of the match wrote is left out.
+The snapshots of each part lie in a file of their own (…snapshots-<part>.jsonl.gz): a file is written by one starter
+from its beginning to its end and never added to later, so a starter that dies harms nothing that follows.
+
+Nothing gets into a record by accident: every kind of line has its list of fields (FIELDS), every field name inside
+stands in WORDS, every word she can put into "name", "answer", "result" and "how" in its own list, "wanted" is a name of
+the game's own code, and text may stand only in the fields of TEXTS. A line with anything else is refused, so no word
+of the bridge's German answers and no field invented in passing ends up in a record.
 """
 
 import gzip
@@ -59,7 +70,7 @@ FORMAT = 1  # source: own count SAI 24.12.2026 - the first shape of a record; a 
 ID_LETTERS = 8  # source: own choice SAI 24.12.2026 - letters of the match id in the file name; the whole id is in the header
 EXE = "Stronghold Crusader.exe"  # the program that runs in every instance (tools/windows/start_check.py, EXE)
 ENDING = ".jsonl.gz"  # of a record's file name
-SNAPSHOTS = ".snapshots.jsonl.gz"  # of the file with a match's snapshots: the record's name with this ending instead
+SNAPSHOTS = ".snapshots-%d.jsonl.gz"  # of a file with snapshots: the record's name with this ending and the part's number
 
 KINDS = ("header", "event", "decision", "outcome", "snapshot")
 EVENTS = (
@@ -67,6 +78,7 @@ EVENTS = (
     "place_taken",  # the eye shows the place as hers
     "place_unknown",  # she cannot tell which place is hers: she only watches
     "place_refused",  # the place she was to take is neither a human's nor a computer player's: she writes nothing
+    "place_given_back",  # she does not play in this game: the place the eye had made hers has its computer player again
     "no_keep",  # her place has no keep: she does not build
     "keep_found",  # where her keep stands and how far she looks for building places
     "eye_mismatch",  # the eye shows a keep where the game's own list names none: she does not play in this game
@@ -95,13 +107,20 @@ HOWS = (
 WORDS = frozenset(
     """kind format language match time_utc written_by commit game instance folder exe_bytes extensions name
     version map seed tick places place ai_type population housing home reach trees costs wanted because wood peasants
-    open_jobs have around answer order_tick result how human_entry current_ai segment all_knowing units
+    open_jobs have around answer order_tick result how human_entry current_ai segment parent all_knowing units
     buildings columns rows""".split()
 )
 TEXTS = frozenset(
     """kind language match time_utc written_by commit instance folder name version map wanted answer result
     how columns""".split()
 )  # the only fields that may hold text; every other field holds numbers, lists or further fields
+FIELDS = {  # what a line of each kind may carry beside its kind
+    "header": "format language match time_utc written_by commit game map seed tick places".split(),
+    "event": "tick name place how human_entry current_ai home reach trees costs segment parent".split(),
+    "decision": "tick wanted because around place answer".split(),
+    "outcome": "tick order_tick wanted place result".split(),
+    "snapshot": "tick all_knowing units buildings".split(),
+}
 CODE_NAME = re.compile(r"^[A-Z][A-Z0-9_]*$")  # a name of the game's own code, like BT_GRANARY
 EXTENSION = re.compile(r"-\s*extension:\s*(\S+)\s*\n\s*version:\s*(\S+)")
 LISTED = (
@@ -130,6 +149,11 @@ def check(line):
     kind = line.get("kind")
     if kind not in KINDS:
         raise ValueError("a record has no lines of the kind %r" % (kind,))
+    strange = sorted(set(line) - {"kind"} - set(FIELDS[kind]))
+    if strange:
+        raise ValueError("a record's %s carries no field %s (ai/record/record.py, FIELDS)" % (kind, strange))
+    if "wanted" in line and not (isinstance(line["wanted"], str) and CODE_NAME.match(line["wanted"])):
+        raise ValueError("%r is no name of the game's own code for what she wanted" % (line["wanted"],))
     for name, value in _fields(line):
         if not isinstance(name, str) or not (name in WORDS or CODE_NAME.match(name)):
             raise ValueError("%r is no field of a record (ai/record/record.py, WORDS)" % (name,))
@@ -168,29 +192,49 @@ class Record:
             file.write(gzip.compress((text + "\n").encode("ascii")))
 
 
-def snapshot_path(path):
-    """Where the snapshots of the match lie whose record is at `path`."""
+def snapshot_path(path, part=1):
+    """Where the snapshots of one part of the match lie whose record is at `path`."""
     stem = path[: -len(ENDING)] if path.endswith(ENDING) else path
-    return stem + SNAPSHOTS
+    return stem + SNAPSHOTS % part
+
+
+def snapshot_files(path):
+    """[(part, file)] of the snapshot files that exist for the record at `path`, in the order of the parts."""
+    stem = path[: -len(ENDING)] if path.endswith(ENDING) else path
+    found = []
+    try:
+        names = os.listdir(os.path.dirname(path) or ".")
+    except OSError:
+        return found
+    shape = re.compile(re.escape(os.path.basename(stem)) + re.escape(SNAPSHOTS).replace("%d", r"(\d+)") + "$")
+    for name in names:
+        fits = shape.match(name)
+        if fits:
+            found.append((int(fits.group(1)), os.path.join(os.path.dirname(path), name)))
+    return sorted(found)
 
 
 class Stream:
-    """The snapshots of one match, in the file next to its record.
+    """The snapshots of one part of a match, in a file next to the record.
 
     One snapshot is nearly the one a tick before. Written as ONE gzip stream they pack against each other; a gzip
     member of its own per line, as the record has them, cannot do that. After every line the stream is flushed so far
-    that a reader gets the line (zlib's sync flush). A starter that dies leaves a stream without its end mark: read()
-    takes such a file and gives every line that was written."""
+    that a reader gets the line (zlib's sync flush). A starter that dies leaves a stream without its end mark: each()
+    takes such a file and gives every line that was written. Nothing may be written behind such a stream - a reader
+    would never get to it (measured by the checker on 24.12.2026: of 800 lists 399 came back). So the file must not
+    be there yet when this stream begins it; the next part gets the next file."""
 
     def __init__(self, path):
-        self.path, self.file = path, None
+        self.path, self.file, self.begun = path, None, False
 
     def line(self, **fields):
         line = dict(kind="snapshot", **fields)
         check(line)
         if self.file is None:
             os.makedirs(os.path.dirname(self.path), exist_ok=True)
-            self.file = gzip.open(self.path, "ab")  # a further stream at the end of what is there
+            # "x": a file that is there was begun by someone else. After her own end mark she may go on behind it.
+            self.file = gzip.open(self.path, "ab" if self.begun else "xb")
+            self.begun = True
         text = json.dumps(line, ensure_ascii=True, separators=(",", ":"))
         self.file.write((text + "\n").encode("ascii"))
         self.file.flush()
@@ -202,18 +246,24 @@ class Stream:
             file.close()
 
 
-def read(path, most=None):
-    """The lines of a record, in order - all of them, or the first `most`. A last line that was cut off (the writer
-    died in it) is left out, and so is a file that cannot be read."""
-    lines = []
+def each(path):
+    """The lines of a record or of a file of snapshots, one after the other, without holding the file in memory. A last
+    line that was cut off (the writer died in it) is left out, and so is a file that cannot be read."""
     try:
         with gzip.open(path, "rt", encoding="ascii") as file:
             for text in file:
-                lines.append(json.loads(text))
-                if most is not None and len(lines) >= most:
-                    break
+                yield json.loads(text)
     except (OSError, EOFError, zlib.error, ValueError):
-        pass
+        return
+
+
+def read(path, most=None):
+    """The lines of a record, in order - all of them, or the first `most`."""
+    lines = []
+    for line in each(path):
+        lines.append(line)
+        if most is not None and len(lines) >= most:
+            break
     return lines
 
 
@@ -264,16 +314,100 @@ def describe_game(folder, instance):
     }
 
 
-def standing_lines(lines, tick):
-    """The lines that tell how the match came to stand at this tick. Whenever she came back into the match at a tick T
-    ("resumed"), it went on from there: what an earlier way of it wrote after T did not happen in the match that
-    stands now. The header is not among them when it began later than this tick; it is always lines[0]."""
-    kept = []
+def led_to(part, tick):
+    """True when this part can have led to the match as it stood at `tick`: it began before that tick. A part that
+    began at this very tick and went on came out of the same save and tells nothing of how the match got there (seen
+    in the probe match of 24.12.2026: one save loaded twice). One that began AND ended at this tick was left at the
+    tick it was come back into: the match may simply have stood, and what it wrote is kept."""
+    return part["start"] < tick or part["start"] == part["end"] == tick
+
+
+def grew_out_of(earlier, tick, loaded=False):
+    """The part, among these earlier ones, that a part beginning at `tick` is taken to grow out of; None when nothing
+    she wrote leads there. The game does not tell which save was loaded, so this is a reckoning:
+    - without a sign of a load: the part she was last in, when it can have led here (led_to) - the match went on from
+      it, with her or without her, or stands at a tick that part had passed;
+    - else - a load is known (`loaded`), or the match stands before that part began: the latest part that can have led
+      here and told of this tick, else the latest that can have led here."""
+    if not loaded and earlier and led_to(earlier[-1], tick):
+        return earlier[-1]
+    leading = [old for old in earlier if led_to(old, tick)]
+    reaching = [old for old in leading if tick <= old["end"]]
+    return (reaching or leading or [None])[-1]
+
+
+def parts(lines):
+    """The parts of a record, in the order they were written: [{"number", "start", "end", "lines", "parent"}].
+    "start" is the tick the part began at, "end" the latest tick its own lines tell of, "parent" the number of the part
+    it grew out of (None for the first, and for a part nothing earlier leads to) - as she wrote it down when she came
+    back into the match. A "resumed" without that field (the records of 24.12.2026) is reckoned from the ticks."""
+    found = []
     for line in lines:
-        if line.get("name") == "resumed":
-            kept = [old for old in kept if old.get("tick") is None or old["tick"] <= line["tick"]]
-        kept.append(line)
-    return [line for line in kept if line.get("tick") is None or line["tick"] <= tick]
+        if line.get("name") == "resumed" or not found:
+            number = line.get("segment") if line.get("name") == "resumed" else 1
+            start = line.get("tick", 0)
+            found.append({"number": number or len(found) + 1, "start": start, "end": start, "lines": []})
+        part = found[-1]
+        part["lines"].append(line)
+        part["end"] = max(part["end"], line.get("tick", part["end"]))
+    for index, part in enumerate(found):
+        first = part["lines"][0]
+        if first.get("name") == "resumed" and "parent" in first:
+            part["parent"] = first["parent"]
+        else:
+            parent = grew_out_of(found[:index], part["start"])
+            part["parent"] = parent["number"] if parent else None
+    return found
+
+
+def _way(found, part, up_to=None):
+    """[(part, tick up to which it counts)] from the first part on the way to `part`, which itself counts up to `up_to`
+    (None: all of it). Each part before counts up to the tick the next one grew out of it."""
+    by_number = {one["number"]: one for one in found}
+    way = []
+    while part is not None and all(part is not taken for taken, _ in way):
+        way.append((part, up_to))
+        up_to = part["start"]
+        part = by_number.get(part["parent"])
+    return way[::-1]
+
+
+def standing(lines):
+    """The way to the match as the record's last part left it: [(part, tick up to which that part counts)] from the
+    first part of that way to the last part, for which the tick is None (all of it counts)."""
+    found = parts(lines)
+    return _way(found, found[-1]) if found else []
+
+
+def coming_back(lines, tick, loaded=False, seen_to=None):
+    """She comes back into the match of these lines at `tick`; `loaded` when she has seen that it was loaded, `seen_to`
+    the latest tick this starter has seen of the match (the part she was last in then went that far, whatever its last
+    line says). Gives (parent, memory, went_back): the number of the part the one that begins now grows out of
+    (grew_out_of; None when nothing she wrote leads here), the lines that tell how the match came to stand here - of
+    each part on the way only what it wrote up to the tick the next one grew out of it; what other ways of the match
+    wrote did not happen in the match that stands - and True when the match stood further once on that way, or she was
+    last in another way of it: it was loaded."""
+    found = parts(lines)
+    if found and seen_to is not None:
+        found[-1]["end"] = max(found[-1]["end"], seen_to)
+    parent = grew_out_of(found, tick, loaded)
+    memory = []
+    for part, up_to in _way(found, parent, tick):
+        memory += [line for line in part["lines"] if line.get("tick", 0) <= up_to]
+    went_back = bool(found) and (parent is not found[-1] or parent["end"] > tick)
+    return (parent["number"] if parent else None), memory, went_back
+
+
+def snapshots(path, lines):
+    """The snapshots of the match as it stands now, in order, one after the other (they are not held in memory):
+    `lines` are the lines of the record at `path`."""
+    files = dict(snapshot_files(path))
+    for part, up_to in standing(lines):
+        if part["number"] not in files:
+            continue
+        for snapshot in each(files[part["number"]]):
+            if up_to is None or snapshot["tick"] <= up_to:
+                yield snapshot
 
 
 def her_place(lines):
@@ -282,9 +416,11 @@ def her_place(lines):
     return places[-1] if places else None
 
 
-def later_than(lines, tick):
-    """True when these lines tell of a later tick than this one: the match stood further once, so it was loaded."""
-    return any(line.get("tick", tick) > tick for line in lines)
+def stopped(lines):
+    """True when she stopped sending in this match, on whichever way of it: a build had gone into the game without her
+    place as its sender. That holds for the match ("Sie sendet in diesem Gefecht nichts mehr"), also after a load to a
+    tick before it - which way a load leads back to cannot always be told, and the safe side is to stay stopped."""
+    return any(line.get("name") == "stopped" for line in lines)
 
 
 class Journal:
@@ -300,8 +436,11 @@ class Journal:
         self.say, self.commit = say, commit
         self.record = self.stream = None
 
-    def find(self, seed):
-        """(path, lines) of the newest record of this game for the match with this mark, or None."""
+    def find(self, seed, map_name=None):
+        """(path, lines) of the newest record of this game for the match with this mark, or None. A record that names
+        another map is not this match's, whatever its mark (a match started without the lobby's start button keeps the
+        mark of the game run); a map that is not named on one side - it is empty after a load in a fresh game run -
+        decides nothing."""
         if seed is None:
             return None
         try:
@@ -315,6 +454,8 @@ class Journal:
                 continue
             if (head.get("game") or {}).get("instance") != self.game["instance"]:
                 continue
+            if map_name and head.get("map") and head["map"] != map_name:
+                continue
             return path, read(path)
         return None
 
@@ -322,7 +463,7 @@ class Journal:
         """A new record for the match this view belongs to, with its header."""
         ident = self.new_id()
         now = self.now()
-        self.open(new_path(self.folder, self.game["instance"], now, ident))
+        self.open(new_path(self.folder, self.game["instance"], now, ident), 1)
         self.note(
             "header",
             format=FORMAT,
@@ -338,16 +479,17 @@ class Journal:
             places=places,
         )
 
-    def resume(self, path, lines, tick):
-        """Go on in the record of a match she has come back into. Its parts are counted: the first is 1."""
+    def resume(self, path, lines, tick, parent):
+        """Go on in the record of a match she has come back into: its next part begins. The parts are counted, the first
+        is 1; `parent` is the number of the part this one grows out of (coming_back), written down with it."""
         segment = 2 + len([line for line in lines if line.get("name") == "resumed"])
-        self.open(path)
-        self.note("event", tick=tick, name="resumed", segment=segment)
+        self.open(path, segment)
+        self.note("event", tick=tick, name="resumed", segment=segment, parent=parent)
 
-    def open(self, path):
-        """From here her lines go into the record at `path`, and her snapshots into the file next to it."""
+    def open(self, path, part):
+        """From here her lines go into the record at `path`, and her snapshots into the file of this part next to it."""
         self.close()
-        self.record, self.stream = Record(path), Stream(snapshot_path(path))
+        self.record, self.stream = Record(path), Stream(snapshot_path(path, part))
 
     def close(self):
         """End what is open of the match she was in (the stream of its snapshots). Her lines still go into its record."""

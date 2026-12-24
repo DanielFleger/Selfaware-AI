@@ -12,6 +12,7 @@ import datetime
 import gzip
 import json
 import os
+import sys
 
 import pytest
 
@@ -63,26 +64,44 @@ NO_BUILDINGS = {"columns": list(rec.tables.BUILDING_COLUMNS.values()), "rows": [
 BOTH_LORDS = units((1, 1, LORD, 100000), (2, 2, LORD, 100000))
 
 
-def record_match(data, at, ticks=(100, 200), instance="vanilla", place=2):
+def record_match(data, at, ticks=(100, 200), instance="vanilla", place=2, then=(), left=True):
     """A record of the new SamurAI in the data folder, written with her own journal: begun at the UTC time `at`, her
-    place taken at tick 1 (None: no place of hers), and a snapshot with both lords at each of `ticks`. Gives its name."""
+    place taken at tick 1 (None: no place of hers), and a snapshot with both lords at each of `ticks`. `then` are
+    further parts of the match: for each, a starter that has seen the match loaded comes back into it at the first tick
+    named and takes a snapshot at each of the others. `left`: she left the match (her last line says so); without it
+    the record ends as that of a match she is still in. Gives the record's name."""
     said = []
     game = {"instance": instance, "folder": "c:/game", "exe_bytes": 8383664, "extensions": []}
-    journal = rec.Journal(
-        str(data / "matches"), game, lambda: at, lambda: "0123abcd4567", said.append
-    )
-    journal.enter(
-        {"tick": 1, "map": "Close Encounters", "seed": SEED}, [{"place": 1, "ai_type": 0}]
-    )
+
+    def journal():
+        return rec.Journal(
+            str(data / "matches"), game, lambda: at, lambda: "0123abcd4567", said.append
+        )
+
+    first = journal()
+    first.enter({"tick": 1, "map": "Close Encounters", "seed": SEED}, [{"place": 1, "ai_type": 0}])
     if place is not None:
-        journal.note("event", tick=1, name="place_taken", place=place, how="shown")
+        first.note("event", tick=1, name="place_taken", place=place, how="shown")
     for tick in ticks:
-        journal.note(
+        first.note(
             "snapshot", tick=tick, all_knowing=True, units=BOTH_LORDS, buildings=NO_BUILDINGS
         )
-    journal.close()
+    if ticks and (left or then):
+        first.note("event", tick=ticks[-1], name="match_left")
+    first.close()
+    for back_at, *more in then:
+        again = journal()
+        path, lines = again.find(SEED)
+        again.resume(path, lines, back_at, rec.coming_back(lines, back_at, loaded=True)[0])
+        for tick in more:
+            again.note(
+                "snapshot", tick=tick, all_knowing=True, units=BOTH_LORDS, buildings=NO_BUILDINGS
+            )
+        if left:
+            again.note("event", tick=(more or [back_at])[-1], name="match_left")
+        again.close()
     assert said == []
-    return os.path.basename(journal.record.path)
+    return os.path.basename(first.record.path)
 
 
 def older_match(data, name):
@@ -148,9 +167,9 @@ def test_every_match_tells_when_it_began_as_a_stamp_the_page_can_put_in_order(da
     assert [game["stempel"] for game in WS.spiele()["spiele"]] == [stamps[newer], stamps[older]]
 
 
-def test_the_file_of_a_records_snapshots_is_no_match_of_its_own(data):
-    name = record_match(data, EVENING)
-    assert len(os.listdir(data / "matches")) == 2
+def test_the_files_of_a_records_snapshots_are_no_matches_of_their_own(data):
+    name = record_match(data, EVENING, then=[(150, 250)])
+    assert len(os.listdir(data / "matches")) == 3  # the record and the snapshots of its two parts
     assert [match["datei"] for match in WS.partien()] == [name]
 
 
@@ -241,10 +260,19 @@ def test_a_record_without_a_single_snapshot_is_shown_as_an_empty_rating(data):
 
 def test_a_match_that_was_loaded_is_rated_as_it_stands_now(data):
     # ticks 100 to 300, then loaded at 150: what the earlier way wrote from 150 on did not happen in this match
-    name = record_match(data, EVENING, ticks=(100, 200, 300, 150, 250))
+    name = record_match(data, EVENING, ticks=(100, 200, 300), then=[(150, 250)])
     rounds = list(W.zeilen(WS.source(name)))
-    assert [tick for tick, _units, _buildings, _intents in rounds] == [100, 150, 250]
+    assert [tick for tick, _units, _buildings, _intents in rounds] == [100, 250]
     assert WS.partie(name)["letzter_takt"] == 250
+
+
+def test_an_older_save_loaded_and_then_a_newer_one_is_rated_along_the_way_that_led_there(data):
+    # the checker's finding of 24.12.2026: lists of two ways of the match were rated as one
+    name = record_match(
+        data, EVENING, ticks=(100, 3000, 4500, 5000), then=[(1000, 2000), (4600, 4700)]
+    )
+    rounds = list(W.zeilen(WS.source(name)))
+    assert [tick for tick, _units, _buildings, _intents in rounds] == [100, 3000, 4500, 4700]
 
 
 def test_the_rounds_of_a_record_come_under_the_names_the_reckoning_uses(data):
@@ -261,12 +289,20 @@ def test_the_rounds_of_a_record_come_under_the_names_the_reckoning_uses(data):
 def test_the_rating_of_a_record_is_reckoned_again_when_its_snapshots_have_grown(data):
     name = record_match(data, EVENING, ticks=(100,))
     assert WS.partie(name)["letzter_takt"] == 100
-    snapshots = rec.snapshot_path(WS.source(name))
-    more = rec.Stream(snapshots)
-    more.line(tick=400, all_knowing=True, units=BOTH_LORDS, buildings=NO_BUILDINGS)
-    more.close()
+    record_match_goes_on = rec.Journal(
+        str(data / "matches"), {"instance": "vanilla"}, lambda: EVENING, lambda: "x", print
+    )
+    path, lines = record_match_goes_on.find(SEED)
+    record_match_goes_on.resume(path, lines, 100, rec.coming_back(lines, 100)[0])
+    record_match_goes_on.note(
+        "snapshot", tick=400, all_knowing=True, units=BOTH_LORDS, buildings=NO_BUILDINGS
+    )
+    record_match_goes_on.close()
     later = os.path.getmtime(WS._zwischen_pfad(name)) + 5  # the clock of the file system, moved on
-    os.utime(snapshots, (later, later))
+    (_first, of_the_first_part), (_second, of_the_part_she_is_in) = rec.snapshot_files(path)
+    os.utime(of_the_part_she_is_in, (later, later))
+    for older in (path, of_the_first_part):  # the snapshots of the part she is in alone tell
+        os.utime(older, (later - 60, later - 60))
     assert WS.partie(name)["letzter_takt"] == 400
 
 
@@ -282,7 +318,7 @@ def test_a_rating_that_is_up_to_date_is_not_reckoned_again(data, monkeypatch, ti
 @pytest.mark.parametrize(
     "name",
     [
-        "match_20261224T161745Z_vanilla_0123abcd.snapshots.jsonl.gz",
+        "match_20261224T161745Z_vanilla_0123abcd.snapshots-1.jsonl.gz",
         "matches/match_20261224T161745Z_vanilla_0123abcd.jsonl.gz",
         "../match_20261224T161745Z_vanilla_0123abcd.jsonl.gz",
         "match_20261224T161745Z_vanilla_9999ffff.jsonl.gz",
@@ -311,7 +347,7 @@ def test_the_overview_of_all_games_carries_each_games_balance(data):
 def test_the_reckoning_tells_a_record_from_its_snapshots_and_from_an_older_file(data):
     hers = WS.source(record_match(data, EVENING))
     assert W.is_record(hers)
-    assert not W.is_record(rec.snapshot_path(hers))
+    assert not W.is_record(rec.snapshot_path(hers, 1))
     assert not W.is_record(str(data / older_match(data, "lage_20261117_190000_i2_sp2.jsonl.gz")))
 
 
@@ -320,3 +356,122 @@ def test_the_place_a_match_is_reckoned_for_comes_from_the_record_itself(data):
     assert (W.spieler_aus_name(hers), W.player_assumed(hers)) == (2, False)
     unknown = WS.source(record_match(data, NOON, place=None))
     assert (W.spieler_aus_name(unknown), W.player_assumed(unknown)) == (1, True)
+
+
+# --- a match she is still playing, and files that are none of hers ---
+
+
+def test_the_match_she_is_in_is_neither_stored_nor_listed_among_the_finished_games(
+    data, monkeypatch
+):
+    # the checker's finding of 24.12.2026: a half-played match of hers stood under "Spiele" and was rated anew every
+    # 30 seconds. The page's own promise (Daniel 17.11.2026): a game appears "nur nachdem das spiel fertig ist".
+    finished = record_match(data, NOON)
+    running = record_match(data, EVENING, left=False)
+    monkeypatch.setattr(WS, "starter_runs", lambda instance: instance == "vanilla")
+    assert WS.laufende_dateien() == {running}
+    assert WS.alle_rechnen() == 1
+    listed = WS.spiele()
+    assert [game["datei"] for game in listed["spiele"]] == [finished]
+    assert listed["stand"]["laufend"] == [running]
+    assert WS.partie(running)["laufend"] is True  # it can be looked at, nothing is stored
+    assert not os.path.exists(WS._zwischen_pfad(running)) and WS.alle_rechnen() == 0
+
+    monkeypatch.setattr(
+        WS, "starter_runs", lambda instance: False
+    )  # she has ended: the game is finished
+    assert WS.laufende_dateien() == set() and WS.alle_rechnen() == 1
+    assert [game["datei"] for game in WS.spiele()["spiele"]] == [running, finished]
+
+
+def test_a_match_she_has_left_is_a_finished_game_at_once_also_while_her_window_stays_open(
+    data, monkeypatch
+):
+    # Daniel plays a match against her, it ends, the game shows the main menu and her starter waits for the next match
+    left = record_match(data, EVENING)
+    monkeypatch.setattr(WS, "starter_runs", lambda instance: True)
+    assert WS.laufende_dateien() == set()
+    assert WS.alle_rechnen() == 1 and [game["datei"] for game in WS.spiele()["spiele"]] == [left]
+
+
+def test_her_starter_for_one_game_makes_no_match_of_another_game_a_running_one(data, monkeypatch):
+    elsewhere = record_match(data, EVENING, instance="team-liga", left=False)
+    monkeypatch.setattr(WS, "starter_runs", lambda instance: instance == "vanilla")
+    assert WS.laufende_dateien() == set()
+    assert WS.alle_rechnen() == 1 and [game["datei"] for game in WS.spiele()["spiele"]] == [
+        elsewhere
+    ]
+
+
+def test_of_several_records_of_a_game_the_one_written_last_is_the_match_she_is_in(
+    data, monkeypatch
+):
+    # she can be in an older match again (it was loaded): its name is the older one, its file the newer one
+    older = record_match(data, NOON, left=False)
+    newer = record_match(
+        data, EVENING, left=False
+    )  # its starter died: no last line, and nobody writes it any more
+    later = os.path.getmtime(WS.source(newer)) + 60
+    os.utime(WS.source(older), (later, later))
+    monkeypatch.setattr(WS, "starter_runs", lambda instance: True)
+    assert WS.laufende_dateien() == {older}
+
+
+def test_asked_about_one_record_alone_it_is_still_measured_against_all_records_of_its_game(
+    data, monkeypatch
+):
+    older = record_match(data, NOON, left=False)  # its starter died: nobody writes it any more
+    newer = record_match(data, EVENING, left=False)
+    later = os.path.getmtime(WS.source(older)) + 60
+    os.utime(WS.source(newer), (later, later))
+    monkeypatch.setattr(WS, "starter_runs", lambda instance: True)
+    assert WS.laufende_dateien([older]) == set() and WS.laufende_dateien([newer]) == {newer}
+
+
+def test_a_record_whose_last_line_says_the_game_was_closed_is_a_finished_game(data, monkeypatch):
+    name = record_match(data, EVENING, left=False)
+    rec.Record(WS.source(name)).line("event", tick=200, name="game_closed")
+    monkeypatch.setattr(
+        WS, "starter_runs", lambda instance: True
+    )  # her next starter, for the next game run
+    assert WS.laufende_dateien() == set()
+
+
+def test_a_file_whose_name_carries_no_real_time_does_not_stop_the_list(data):
+    # the checker's finding of 24.12.2026: one such name made the whole list of matches fail
+    (data / "matches" / "match_20261399T999999Z_vanilla_0123abcd.jsonl.gz").write_bytes(b"whatever")
+    name = record_match(data, EVENING)
+    assert [match["datei"] for match in WS.partien()] == [name]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="her starter and its lock are Windows' part")
+def test_the_page_sees_her_starter_by_the_lock_it_holds_for_its_game():
+    import ctypes
+
+    from selfaware.game.ucp import shc
+
+    game = "test-%d" % os.getpid()
+    assert shc.starter_lock_name(game) == "SamurAI-" + game
+    assert not WS.starter_runs(game)
+    k32 = ctypes.WinDLL("kernel32")
+    k32.CreateMutexW.restype = ctypes.c_void_p
+    k32.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_wchar_p]
+    k32.CloseHandle.argtypes = [ctypes.c_void_p]
+    held = k32.CreateMutexW(
+        None, False, shc.starter_lock_name(game)
+    )  # what ai/run.py only_one does at her start
+    try:
+        assert WS.starter_runs(game) and not WS.starter_runs(game + "-another")
+    finally:
+        k32.CloseHandle(held)
+    assert not WS.starter_runs(game)
+
+
+def test_the_lock_of_her_starter_is_named_after_the_game_it_plays_in(monkeypatch):
+    from selfaware.game.ucp import shc
+
+    monkeypatch.setenv("SHC_INSTANZ", "vanilla")
+    assert (
+        shc.starter_lock_name() == "SamurAI-vanilla"
+        and shc.starter_lock_name("team-liga") == "SamurAI-team-liga"
+    )

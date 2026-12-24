@@ -210,7 +210,8 @@ async function start() {
     const balancen = [...new Set(p.map((x) => x.balance))].sort();
     $("#balance").innerHTML = `<option value="alle">alle Balancen (${p.length})</option>` + balancen.map((b) => `<option value="${esc(b)}">${esc(b)} (${p.filter((x) => x.balance === b).length})</option>`).join("");
     $("#balance").onchange = async () => { S.balance = $("#balance").value; fuellePartien();
-      if (S.partie && !inBalance(S.partie)) await ladePartie((S.partien.filter(inBalance)[0] || {}).datei); else if (S.ansicht === "spiele") zeichneSpiele(); };
+      if (S.partie && !inBalance(S.partie)) await ladePartie((S.partien.filter(inBalance)[0] || {}).datei);
+      if (S.ansicht === "spiele") zeichneSpiele(); };  // auch wenn die erste Partie der Balance nicht lesbar war: die Liste folgt dem Filter
     fuellePartien();
     $("#partie").onchange = () => ladePartie($("#partie").value);
     const a = adresseLesen(); if (a.ansicht) zeige(a.ansicht, true);

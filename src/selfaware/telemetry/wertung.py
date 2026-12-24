@@ -292,7 +292,7 @@ _RECORD_MODULE = []
 def is_record(path):
     """True for a record of the new SamurAI - one file per match, English, in data/research/matches."""
     name = os.path.basename(path)
-    return bool(RECORD.match(name)) and ".snapshots." not in name
+    return bool(RECORD.match(name)) and ".snapshots" not in name
 
 
 def record_module():
@@ -317,17 +317,13 @@ def record_place(path):
 def record_rounds(path):
     """The rounds of a match from a record of the new SamurAI, in the shape zeilen() gives: her snapshots (every unit
     and building of the map at a tick), with the columns under the names this module reckons with. A record has no
-    logbook of intents. A match that was loaded holds snapshots of the way it went before the load too; only the match
-    as it stands is given: a snapshot at a tick that is not later than the one before undoes what came from there on."""
+    logbook of intents. A match that was loaded holds snapshots of the ways it went before too; only the match as it
+    stands is given (the record knows its parts and which grew out of which: record.snapshots). The snapshots are read
+    one after the other and not held here - she takes one at every tick she sees."""
     rec = record_module()
     units = {english: german for german, english in rec.tables.UNIT_COLUMNS.items()}
     buildings = {english: german for german, english in rec.tables.BUILDING_COLUMNS.items()}
-    standing = []
-    for snapshot in rec.read(rec.snapshot_path(path)):
-        while standing and standing[-1]["tick"] >= snapshot["tick"]:
-            standing.pop()
-        standing.append(snapshot)
-    for snapshot in standing:
+    for snapshot in rec.snapshots(path, rec.read(path)):
         tables = []
         for part, names in (("units", units), ("buildings", buildings)):
             columns = [names[column] for column in snapshot[part]["columns"]]
@@ -370,6 +366,17 @@ def player_assumed(path):
     return re.search(r"_sp\d+", os.path.basename(path)) is None
 
 
+def with_next(rounds):
+    """(round, the round after it or None) for every round, holding two of them at a time."""
+    before = None
+    for one in rounds:
+        if before is not None:
+            yield before, one
+        before = one
+    if before is not None:
+        yield before, None
+
+
 class _Einheit:
     def __init__(self, nr, typ, t):
         self.nr, self.typ, self.von, self.bis = nr, typ, t, t
@@ -409,13 +416,16 @@ def messen(pfad, sp=None):
     vor = None
     kill_takt = None
     t = None
-    alle_zeilen = list(zeilen(pfad))
+    # The rounds are read twice and never held all at once: a record of the new SamurAI has a list of every unit and
+    # building at every tick she sees (Daniel 24.12.2026), and a long match held whole does not fit into memory (the
+    # checker on 24.12.2026: 600 lists of 500 units took 278 MB).
     # Das Logbuch je Einheit gibt es seit 12.11. (161 von 222 Aufzeichnungen haben keins): ohne Logbuch sind Denken und geplantes Warten
     # nicht messbar - die Mengen bleiben dann leer, statt allen "ohne Absicht" anzurechnen
-    logbuch = any(z[3] for z in alle_zeilen)
+    logbuch = False
     # Lords je Spieler: wer war dabei, wann fiel wer (Lord fehlt oder hat 0 Leben) - daraus das Ergebnis fuer uns
     lord_da, lord_tod = {}, {}
-    for t_, E_, _B, _I in alle_zeilen:
+    for t_, E_, _B, I_ in zeilen(pfad):
+        logbuch = logbuch or bool(I_)
         lebt = {
             e["besitzer"]
             for e in E_.values()
@@ -426,8 +436,7 @@ def messen(pfad, sp=None):
         for b in lord_da:
             if b not in lebt and b not in lord_tod:
                 lord_tod[b] = t_
-    for i_z, (t, E, B, ints) in enumerate(alle_zeilen):
-        nach = alle_zeilen[i_z + 1] if i_z + 1 < len(alle_zeilen) else None
+    for (t, E, B, ints), nach in with_next(zeilen(pfad)):
         # eigene Einheiten: Leben einer Einheit = solange Nummer und Art gleich bleiben
         lebend = {}
         for nr, e in E.items():

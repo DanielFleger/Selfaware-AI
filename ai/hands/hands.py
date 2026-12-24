@@ -61,6 +61,11 @@ def take_over_commands(slot):
     return [{"poke": HUMAN_ENTRY + slot * 4, "wert": 1}]
 
 
+def give_back_commands(slot):
+    """The one write that gives a computer place back to its built-in computer player: its human entry gone again."""
+    return [{"poke": HUMAN_ENTRY + slot * 4, "wert": -1}]
+
+
 def seat(player):
     """How a place reads for the game, from the eye's view of it:
       "human"     a human sits there (entry 1, no computer player) - she can act for it without writing anything
@@ -167,6 +172,11 @@ class Hands:
     def take_over(self):
         """The write that makes the place hers, answered by the bridge, or NoAnswer."""
         for command in take_over_commands(self.slot):
+            self.ask(command, "POKE 0x%08X" % command["poke"])
+
+    def give_back(self):
+        """The write that hands the place back to its built-in computer player, answered by the bridge, or NoAnswer."""
+        for command in give_back_commands(self.slot):
             self.ask(command, "POKE 0x%08X" % command["poke"])
 
     def cost(self, building_type):

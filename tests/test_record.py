@@ -123,20 +123,23 @@ def test_a_word_or_a_kind_that_is_not_listed_is_refused(tmp_path, kind, fields):
     assert not (tmp_path / "m.jsonl.gz").exists()
 
 
+DECIDED = {"tick": 1, "wanted": "BT_HOVEL", "answer": "queued"}
+
+
 @pytest.mark.parametrize(
-    "fields",
+    "kind, fields",
     [
-        {"place": "Platz 2"},  # a number field
-        {"because": {"wood": "viel"}},  # deep inside
-        {"around": [100, "hundert"]},  # inside a list
-        {"extensions": [{"name": "aiSwapper", "folder": 7, "tick": "eins"}]},
+        ("event", {"tick": 1, "name": "place_taken", "place": "Platz 2"}),  # a number field
+        ("decision", dict(DECIDED, because={"wood": "viel"})),  # deep inside
+        ("decision", dict(DECIDED, around=[100, "hundert"])),  # inside a list
+        ("header", {"tick": 1, "game": {"extensions": [{"name": "aiSwapper", "tick": "eins"}]}}),
     ],
 )
-def test_text_in_a_field_that_holds_none_is_refused(tmp_path, fields):
+def test_text_in_a_field_that_holds_none_is_refused(tmp_path, kind, fields):
     # 24.12.2026: the list of instances has a German note on each game's mod; it went into a header as it was
     r = record.Record(str(tmp_path / "m.jsonl.gz"))
-    with pytest.raises(ValueError):
-        r.line("event", tick=1, name="place_taken", **fields)
+    with pytest.raises(ValueError, match="holds no text"):
+        r.line(kind, **fields)
     assert not (tmp_path / "m.jsonl.gz").exists()
 
 
@@ -301,6 +304,25 @@ def test_a_match_with_another_mark_has_no_record(tmp_path):
     assert journal(tmp_path).find(OTHER_SEED) is None
 
 
+def test_a_record_that_names_another_map_is_not_this_matchs_whatever_its_mark(tmp_path):
+    # the checker's finding of 24.12.2026: a match started without the lobby's start button keeps the mark of the game
+    # run - then the map tells two such matches apart
+    j = journal(tmp_path)
+    j.enter(VIEW, PLACES)
+    assert journal(tmp_path).find(SEED, "The Valley") is None
+    assert journal(tmp_path).find(SEED, "Close Encounters") is not None
+
+
+def test_a_map_that_is_not_named_on_one_side_decides_nothing(tmp_path):
+    # measured 24.12.2026: after a load in a fresh game run the game names no map
+    j = journal(tmp_path)
+    j.enter(VIEW, PLACES)
+    assert journal(tmp_path).find(SEED, "") is not None and journal(tmp_path).find(SEED) is not None
+    k = journal(tmp_path / "other", ids=("ffff0000aaaa",))
+    k.enter(dict(VIEW, map=""), PLACES)
+    assert journal(tmp_path / "other").find(SEED, "Close Encounters") is not None
+
+
 def test_without_a_mark_no_record_is_found(tmp_path):
     j = journal(tmp_path)
     j.enter(dict(VIEW, seed=None), PLACES)  # written with an eye that named no mark
@@ -334,26 +356,38 @@ def test_other_files_in_the_folder_and_a_missing_folder_are_no_records(tmp_path)
     assert journal(tmp_path).find(SEED) is None
 
 
+def come_back(folder, tick, loaded=False):
+    """A further starter comes into the match of the record in `folder` at this tick - `loaded` when it has seen that
+    the match was loaded; gives its journal."""
+    again = journal(folder)
+    path, lines = again.find(SEED)
+    again.resume(path, lines, tick, record.coming_back(lines, tick, loaded)[0])
+    return again
+
+
 def test_going_on_in_a_record_adds_to_the_same_file_and_counts_its_parts(tmp_path):
     j = journal(tmp_path)
     j.enter(VIEW, PLACES)
     j.note("event", tick=9000, name="keep_lost", place=2)
     for tick in (8960, 300):
-        again = journal(tmp_path)
-        path, lines = again.find(SEED)
-        again.resume(path, lines, tick)
+        again = come_back(tmp_path, tick)
         again.note("event", tick=tick + 1, name="place_taken", place=2)
     (file,) = tmp_path.iterdir()
     resumed = [line for line in record.read(str(file)) if line.get("name") == "resumed"]
-    assert resumed == [
-        {"kind": "event", "tick": 8960, "name": "resumed", "segment": 2},
-        {"kind": "event", "tick": 300, "name": "resumed", "segment": 3},
+    assert resumed == [  # each with the part she took it to grow out of
+        {"kind": "event", "tick": 8960, "name": "resumed", "segment": 2, "parent": 1},
+        {"kind": "event", "tick": 300, "name": "resumed", "segment": 3, "parent": 1},
     ]
     assert len(record.read(str(file))) == 6
 
 
 def line(tick, name="keep_found", **more):
     return dict({"kind": "event", "tick": tick, "name": name}, **more)
+
+
+def led_here(lines, tick, loaded=False):
+    """The lines that tell how the match came to stand at this tick, as she reckons them when she comes back there."""
+    return record.coming_back(lines, tick, loaded)[1]
 
 
 def test_what_was_written_after_the_tick_she_came_back_at_did_not_happen_in_the_match_that_stands():
@@ -365,26 +399,25 @@ def test_what_was_written_after_the_tick_she_came_back_at_did_not_happen_in_the_
         line(400),
         line(700),
     ]
-    standing = record.standing_lines(lines, 800)
-    assert [(entry.get("name"), entry["tick"]) for entry in standing] == [
+    assert [(entry.get("name"), entry["tick"]) for entry in led_here(lines, 800)] == [
         (None, 1),
         ("keep_found", 100),
         ("resumed", 300),
         ("keep_found", 400),
         ("keep_found", 700),
     ]
-    assert [entry["tick"] for entry in record.standing_lines(lines, 350)] == [1, 100, 300]
+    assert [entry["tick"] for entry in led_here(lines, 350)] == [1, 100, 300]
 
 
 def test_coming_back_at_the_tick_she_left_at_undoes_nothing():
     # the starter was started again while the match went on: no load
     lines = [line(100), line(900), line(900, "resumed"), line(950)]
-    assert [entry["tick"] for entry in record.standing_lines(lines, 1000)] == [100, 900, 900, 950]
+    assert [entry["tick"] for entry in led_here(lines, 1000)] == [100, 900, 900, 950]
 
 
 def test_two_loads_one_after_the_other_each_undo_what_came_after_their_tick():
     lines = [line(100), line(900), line(500, "resumed"), line(600), line(200, "resumed"), line(250)]
-    assert [entry["tick"] for entry in record.standing_lines(lines, 9999)] == [100, 200, 250]
+    assert [entry["tick"] for entry in led_here(lines, 9999)] == [100, 200, 250]
 
 
 def test_her_place_is_the_last_one_the_eye_showed_as_taken():
@@ -398,10 +431,183 @@ def test_her_place_is_the_last_one_the_eye_showed_as_taken():
     assert record.her_place(lines[:1]) is None and record.her_place([]) is None
 
 
-def test_a_record_that_tells_of_a_later_tick_shows_that_the_match_was_loaded():
-    lines = [{"kind": "header", "tick": 1}, line(100), {"kind": "event", "name": "place_unknown"}]
-    assert record.later_than(lines, 99)
-    assert not record.later_than(lines, 100) and not record.later_than(lines, 5000)
+def test_the_record_tells_a_load_from_a_mere_return_by_how_far_the_part_she_was_last_in_reached():
+    # the checker's finding of 24.12.2026: what an earlier way of the match reached must not count - else every return
+    # from a menu was called a load
+    lines = [
+        {"kind": "header", "tick": 1},
+        line(5000),
+        line(1000, "resumed", segment=2, parent=1),
+        line(1200, "match_left"),
+    ]
+    parent, memory, went_back = record.coming_back(lines, 1201)
+    assert parent == 2 and not went_back
+    assert [entry["tick"] for entry in memory] == [1, 1000, 1200]
+    assert record.coming_back(lines, 1100)[2]  # a tick that part had passed already: it was loaded
+    assert record.coming_back(lines[:2], 4000) == (1, lines[:1], True)
+    assert record.coming_back([], 5) == (None, [], False)
+
+
+def test_a_stop_counts_for_the_match_on_whichever_way_of_it_it_stands():
+    lines = [
+        {"kind": "header", "tick": 1},
+        line(600, "stopped", place=2),
+        line(300, "resumed", segment=2),
+    ]
+    assert record.stopped(lines) and not record.stopped(lines[:1])
+
+
+def way_a_then_b():
+    """Way A runs to tick 5000 (a save at 4500); the save of tick 1000 is loaded and way B runs to 1990."""
+    return [
+        {"kind": "header", "tick": 1},
+        line(900, place=1),
+        line(3000, place=2),
+        line(5000, place=3),
+        line(1000, "resumed", segment=2, parent=1),
+        line(1990, place=4),
+    ]
+
+
+def keeps_found(lines):
+    return [entry.get("place") for entry in lines if entry.get("name") == "keep_found"]
+
+
+def test_a_load_she_has_seen_to_a_tick_only_an_earlier_way_told_of_leads_back_to_that_way():
+    # the checker's finding of 24.12.2026 (an older save loaded, then a newer one): way B's lines counted and way A's
+    # were gone
+    parent, memory, went_back = record.coming_back(way_a_then_b(), 4500, loaded=True)
+    assert parent == 1 and went_back and keeps_found(memory) == [1, 2]
+
+
+def test_without_a_sign_of_a_load_the_match_went_on_from_the_part_she_was_last_in():
+    # the game does not tell her which save was loaded. A menu, her starter started again, a match that went on while
+    # she was away: all of them look like this, and all of them go on from the part she was last in.
+    parent, memory, went_back = record.coming_back(way_a_then_b(), 4500)
+    assert parent == 2 and not went_back and keeps_found(memory) == [1, 4]
+
+
+def test_a_load_to_a_tick_no_part_told_of_goes_on_from_the_part_she_was_last_in():
+    assert record.coming_back(way_a_then_b(), 6000, loaded=True)[0] == 2
+
+
+def three_ways(third_from, third_to):
+    """Way A to tick 5000, the save of tick 1000 loaded (way B to 4800), and a third part out of way B."""
+    return [
+        {"kind": "header", "tick": 1},
+        line(5000),
+        line(1000, "resumed", segment=2, parent=1),
+        line(4800),
+        line(third_from, "resumed", segment=3, parent=2),
+        line(third_to),
+    ]
+
+
+def test_when_the_match_stands_before_the_part_she_was_last_in_the_latest_part_that_told_of_the_tick_is_taken():
+    assert (
+        record.coming_back(three_ways(3000, 3500), 2000)[0] == 2
+    )  # both earlier ways told of tick 2000
+
+
+def test_of_two_earlier_ways_that_told_of_the_tick_a_load_she_has_seen_leads_to_the_later_one():
+    assert record.coming_back(three_ways(2000, 2500), 4500, loaded=True)[0] == 2
+
+
+def test_a_part_that_told_of_the_tick_goes_before_a_later_one_that_did_not():
+    lines = [
+        {"kind": "header", "tick": 1},
+        line(900),
+        line(600, "resumed", segment=2, parent=1),
+        line(700),
+        line(850, "resumed", segment=3, parent=1),
+        line(870),
+    ]
+    assert (
+        record.coming_back(lines, 800)[0] == 1
+    )  # the match stands before part 3; part 2 told of tick 700 only
+
+
+def test_what_this_starter_has_seen_of_the_match_counts_for_the_part_she_was_last_in():
+    # her last line there is of tick 1990, but she has seen the match up to tick 2400 - a save of tick 2300 is that way's
+    assert record.coming_back(way_a_then_b(), 2300, loaded=True)[0] == 1
+    parent, memory, went_back = record.coming_back(way_a_then_b(), 2300, loaded=True, seen_to=2400)
+    assert parent == 2 and went_back
+    assert not record.coming_back(way_a_then_b(), 2400, seen_to=2400)[
+        2
+    ]  # back at the tick she left at: no load
+
+
+def test_whoever_reads_the_record_follows_the_part_she_wrote_down_and_not_the_ticks():
+    back_in_a = way_a_then_b() + [line(4500, "resumed", segment=3, parent=1), line(4600, place=5)]
+    assert [part["parent"] for part in record.parts(back_in_a)] == [None, 1, 1]
+    assert keeps_found(led_here(back_in_a, 9999)) == [1, 2, 5]
+    # the same lines without what she wrote: reckoned from the ticks, the match went on from way B
+    unwritten = [{k: v for k, v in entry.items() if k != "parent"} for entry in back_in_a]
+    assert [part["parent"] for part in record.parts(unwritten)] == [None, 1, 2]
+
+
+def test_a_part_she_wrote_down_as_grown_out_of_nothing_stands_alone():
+    lines = [{"kind": "header", "tick": 1}, line(100), line(50, "resumed", segment=2, parent=None)]
+    assert [part["parent"] for part in record.parts(lines)] == [None, None]
+    assert [entry["tick"] for entry in led_here(lines, 60)] == [50]
+
+
+def test_a_match_that_went_on_while_she_was_not_there_grows_out_of_the_part_she_was_last_in():
+    # her starter was closed at tick 500, the match went on, she comes back at tick 800: no part reaches that tick
+    lines = [{"kind": "header", "tick": 1}, line(500), line(800, "resumed", segment=2), line(850)]
+    assert [entry["tick"] for entry in led_here(lines, 9999)] == [1, 500, 800, 850]
+
+
+def test_of_two_parts_that_both_reach_the_tick_she_came_back_at_the_later_one_is_taken():
+    # which save was loaded is not written anywhere: the later way is the guess, and it is one
+    lines = [
+        {"kind": "header", "tick": 1},
+        line(5000, place=1),
+        line(1000, "resumed", segment=2),
+        line(4800, place=2),
+        line(4500, "resumed", segment=3),
+    ]
+    assert [part["parent"] for part in record.parts(lines)] == [None, 1, 2]
+
+
+def test_a_part_that_nothing_earlier_leads_to_stands_alone():
+    # she first came into the match at tick 5000; a save of tick 300 is loaded - of that stretch she knows nothing
+    lines = [
+        {"kind": "header", "tick": 5000},
+        line(5100),
+        line(300, "resumed", segment=2),
+        line(350),
+    ]
+    assert [entry["tick"] for entry in led_here(lines, 9999)] == [300, 350]
+    assert record.coming_back(lines[:2], 300) == (
+        None,
+        [],
+        True,
+    )  # coming there: nothing leads here, it was loaded
+
+
+def test_the_same_save_loaded_twice_leads_back_to_the_part_the_save_was_made_in_both_times():
+    # seen in the probe match of 24.12.2026: saved at tick 600, loaded in the same game run and in a fresh one
+    lines = [
+        {"kind": "header", "tick": 1},
+        line(900, "match_left"),
+        line(600, "resumed", segment=2),
+        line(1000, "game_closed"),
+        line(600, "resumed", segment=3),
+        line(3600, "game_closed"),
+    ]
+    assert [part["parent"] for part in record.parts(lines)] == [None, 1, 1]
+
+
+def test_a_part_she_left_at_the_tick_she_had_come_in_at_leads_on_when_she_comes_back_at_that_tick():
+    # the match stood (her starter was ended and started again while the game was held): what she wrote there is kept
+    lines = [
+        {"kind": "header", "tick": 1},
+        line(1, place=7),
+        line(1, "resumed", segment=2),
+    ]
+    assert [part["parent"] for part in record.parts(lines)] == [None, 1]
+    assert keeps_found(led_here(lines, 9999)) == [7]
 
 
 # --- every unit and building of the map, at one tick ---
@@ -484,8 +690,9 @@ def test_the_snapshots_of_a_match_go_into_the_file_next_to_its_record(tmp_path):
     j.note("snapshot", **snapshot(2))
     j.close()
     of_the_match, its_snapshots = sorted(tmp_path.iterdir())
-    assert its_snapshots.name == "match_20261224T135901Z_vanilla_0123abcd.snapshots.jsonl.gz"
-    assert str(its_snapshots) == record.snapshot_path(str(of_the_match))
+    assert its_snapshots.name == "match_20261224T135901Z_vanilla_0123abcd.snapshots-1.jsonl.gz"
+    assert str(its_snapshots) == record.snapshot_path(str(of_the_match), 1)
+    assert record.snapshot_files(str(of_the_match)) == [(1, str(its_snapshots))]
     assert [line["kind"] for line in record.read(str(of_the_match))] == ["header", "event"]
     assert [line["tick"] for line in record.read(str(its_snapshots))] == [1, 2]
 
@@ -518,32 +725,109 @@ def test_a_snapshot_can_be_read_as_soon_as_it_is_written_also_from_a_writer_that
 def test_snapshots_of_one_tick_after_the_other_pack_against_each_other(tmp_path):
     # one a tick: nearly the same list each time. As lines of the record itself they would take the full size each.
     def size_with(lists):
-        folder = tmp_path / str(lists)
-        j = journal(folder)
+        j = journal(tmp_path / str(lists))
         j.enter(VIEW, PLACES)
         for tick in range(lists):
             j.note("snapshot", **snapshot(tick))
         j.close()
-        return (
-            (folder / "match_20261224T135901Z_vanilla_0123abcd.snapshots.jsonl.gz").stat().st_size
-        )
+        return os.path.getsize(record.snapshot_path(j.record.path, 1))
 
     one, fifty = size_with(1), size_with(50)
     assert fifty < 10 * one
 
 
-def test_coming_back_into_a_match_its_snapshots_go_on_in_the_same_file(tmp_path):
+def test_coming_back_into_a_match_its_snapshots_go_into_the_file_of_the_next_part(tmp_path):
     j = journal(tmp_path)
     j.enter(VIEW, PLACES)
     j.note("snapshot", **snapshot(1))
     j.close()
-    again = journal(tmp_path)
-    path, lines = again.find(SEED)
-    again.resume(path, lines, 1)
+    again = come_back(tmp_path, 1)
     again.note("snapshot", **snapshot(2))
     again.close()
-    assert len(list(tmp_path.iterdir())) == 2
-    assert [line["tick"] for line in record.read(record.snapshot_path(path))] == [1, 2]
+    path = again.record.path
+    assert [part for part, file in record.snapshot_files(path)] == [1, 2]
+    assert [taken["tick"] for taken in record.snapshots(path, record.read(path))] == [1, 2]
+
+
+def test_a_starter_that_died_harms_no_snapshot_that_is_written_after_it(tmp_path):
+    # the checker's finding of 24.12.2026: a stream without its end mark, and behind it a new one in the same file -
+    # of 800 lists 399 came back. Now what follows a starter that died goes into a file of its own.
+    killed = journal(tmp_path)
+    killed.enter(VIEW, PLACES)
+    for tick in (1, 2, 3):
+        killed.note("snapshot", **snapshot(tick))
+    # she is not ended: no end mark is written, as after a kill. Her handle stays open while the next one writes.
+    again = come_back(tmp_path, 3)
+    for tick in (4, 5):
+        again.note("snapshot", **snapshot(tick))
+    again.close()
+    path = again.record.path
+    assert [taken["tick"] for taken in record.snapshots(path, record.read(path))] == [1, 2, 3, 4, 5]
+    killed.close()
+
+
+def test_a_file_of_snapshots_that_is_there_already_is_not_written_behind(tmp_path):
+    said = []
+    j = journal(tmp_path, said)
+    j.enter(VIEW, PLACES)
+    left_over = record.snapshot_path(j.record.path, 1)
+    with open(left_over, "wb") as file:
+        file.write(b"a stream somebody else began")
+    j.note("snapshot", **snapshot(1))
+    with open(left_over, "rb") as file:
+        assert file.read() == b"a stream somebody else began"
+    assert len(said) == 1 and said[0].startswith("Ich kann die Aufzeichnung nicht schreiben (")
+
+
+def test_the_snapshots_of_a_loaded_match_are_those_of_the_match_as_it_stands(tmp_path):
+    # way A to tick 300, the save of tick 100 loaded (way B to 250), then a save of tick 280 of way A
+    j = journal(tmp_path)
+    j.enter(VIEW, PLACES)
+    for tick in (100, 200, 300):
+        j.note("snapshot", **snapshot(tick))
+    j.note("event", tick=300, name="match_left")
+    j.close()
+    b = come_back(tmp_path, 100)
+    for tick in (150, 250):
+        b.note("snapshot", **snapshot(tick))
+    b.note("event", tick=250, name="match_left")
+    b.close()
+    back = come_back(tmp_path, 280, loaded=True)  # she saw the load: only way A told of tick 280
+    back.note("snapshot", **snapshot(290))
+    back.close()
+    path = back.record.path
+    assert [taken["tick"] for taken in record.snapshots(path, record.read(path))] == [100, 200, 290]
+
+
+def test_a_part_in_which_she_took_no_list_leaves_no_gap_in_what_follows(tmp_path):
+    j = journal(tmp_path)
+    j.enter(VIEW, PLACES)
+    j.note("snapshot", **snapshot(1))
+    j.close()
+    come_back(tmp_path, 5).close()  # she came and went, and took no list
+    again = come_back(tmp_path, 9)
+    again.note("snapshot", **snapshot(10))
+    again.close()
+    path = again.record.path
+    assert [part for part, file in record.snapshot_files(path)] == [1, 3]
+    assert [taken["tick"] for taken in record.snapshots(path, record.read(path))] == [1, 10]
+
+
+def test_snapshots_are_handed_out_one_after_the_other_and_not_all_read_first(tmp_path, monkeypatch):
+    # she takes one at every tick she sees: a whole match must not have to fit into memory to be read
+    j = journal(tmp_path)
+    j.enter(VIEW, PLACES)
+    for tick in range(1, 31):
+        j.note("snapshot", **snapshot(tick))
+    j.close()
+    path = j.record.path
+    lines = record.read(path)
+    taken_apart, take_apart = [], json.loads
+    monkeypatch.setattr(
+        record.json, "loads", lambda text: taken_apart.append(1) or take_apart(text)
+    )
+    first = next(record.snapshots(path, lines))
+    assert first["tick"] == 1 and len(taken_apart) == 1
 
 
 def test_the_file_of_snapshots_is_not_taken_for_a_record(tmp_path):
@@ -596,7 +880,7 @@ def test_every_match_has_its_own_file_of_snapshots(tmp_path):
     j.enter(dict(VIEW, seed=OTHER_SEED), PLACES)  # the next match
     j.note("snapshot", **snapshot(7))
     j.close()
-    streams = sorted(path for path in tmp_path.iterdir() if path.name.endswith(record.SNAPSHOTS))
+    streams = sorted(path for path in tmp_path.iterdir() if ".snapshots-" in path.name)
     assert [[line["tick"] for line in record.read(str(path))] for path in streams] == [[1], [7]]
 
 
@@ -611,3 +895,51 @@ def test_a_stream_that_cannot_be_ended_does_not_end_her(tmp_path):
     j.close()
     j.note("event", tick=2, name="place_taken", place=2)  # her lines still go into the record
     assert len(record.read(j.record.path)) == 2
+
+
+# --- every kind of line has its own fields ---
+
+
+@pytest.mark.parametrize(
+    "kind, fields",
+    [
+        # the checker's three of 24.12.2026: each was taken, because a word was looked at only in its own kind of line
+        ("decision", dict(DECIDED, result="nicht gebaut")),
+        (
+            "outcome",
+            {
+                "tick": 1,
+                "order_tick": 1,
+                "wanted": "BT_HOVEL",
+                "result": "confirmed",
+                "answer": "abgesetzt=true",
+            },
+        ),
+        ("event", {"tick": 1, "name": "place_taken", "map": "Das ist deutsch"}),
+        ("header", {"tick": 1, "name": "place_taken"}),
+        (
+            "snapshot",
+            {
+                "tick": 1,
+                "all_knowing": True,
+                "units": UNITS,
+                "buildings": BUILDINGS,
+                "wanted": "BT_HOVEL",
+            },
+        ),
+    ],
+)
+def test_a_field_that_belongs_to_another_kind_of_line_is_refused(tmp_path, kind, fields):
+    r = record.Record(str(tmp_path / "m.jsonl.gz"))
+    with pytest.raises(ValueError, match="carries no field"):
+        r.line(kind, **fields)
+    assert not (tmp_path / "m.jsonl.gz").exists()
+
+
+@pytest.mark.parametrize("wanted", ["Holzfaellerhuette", "bt_hovel", "", None, 3])
+def test_what_she_wanted_is_named_as_the_games_own_code_names_it(tmp_path, wanted):
+    r = record.Record(str(tmp_path / "m.jsonl.gz"))
+    with pytest.raises(ValueError, match="own code"):
+        r.line("decision", **dict(DECIDED, wanted=wanted))
+    with pytest.raises(ValueError, match="own code"):
+        r.line("outcome", tick=1, order_tick=1, wanted=wanted, place=[1, 1], result="confirmed")

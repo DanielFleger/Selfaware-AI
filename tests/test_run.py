@@ -462,11 +462,15 @@ def test_a_wide_search_without_an_answer_leaves_that_building_out_and_is_not_rep
     assert len([line for line in said if "ohne Antwort" in line]) == len(run.PLAN)
 
 
-def test_without_a_keep_she_does_not_build_and_a_lost_keep_stops_her():
+def test_a_place_without_a_keep_is_not_taken_and_a_keep_that_is_lost_stops_her():
     bridge = Bridge()
-    p, said = taken_over(bridge)
-    p.step(view(3, her_keeps=0))
-    assert bridge.builds() == [] and p.home is None
+    p, said = player(bridge)
+    for tick in (1, 2):
+        p.step(view(tick, entry=GONE, her_keeps=0))
+    assert (
+        bridge.sent == [] and p.home is None
+    )  # nothing is asked or written for a castle that is not there
+    assert len([line for line in said if "keinen Bergfried" in line]) == 1
 
     bridge = Bridge()
     p, said = taken_over(bridge)
@@ -574,13 +578,12 @@ def test_another_mark_another_map_or_an_earlier_tick_is_a_match_she_comes_into_a
     p, said = taken_over(bridge)
     p.step(view(3))
     p.step(view(4, wood=47, buildings={"2:3": 1}))
-    assert p.home is not None
+    assert p.trees is not None and p.cost
     tick = then.pop("tick")
-    p.step(
-        view(tick, **then)
-    )  # her seat reads as held there too: the tick, the map or the mark alone tell
+    # her seat reads as held there too: the tick, the map or the mark alone tell
+    p.step(view(tick, **then))
     assert len([line for line in said if line.startswith("Gefecht auf der Karte")]) == 2
-    assert p.home is None and p.order is None
+    assert p.trees is None and p.order is None and not p.cost
 
 
 def test_a_seat_the_eye_put_back_while_she_sat_is_a_load_and_she_comes_into_the_match_anew():
@@ -625,22 +628,78 @@ def test_a_place_that_is_already_hers_and_that_daniel_named_is_played_without_a_
     assert [b["mapper"] for b in bridge.builds()] == [51]
 
 
-def test_a_keep_the_eye_shows_and_the_games_own_list_does_not_name_stops_her_in_that_game():
-    # her addresses do not fit this game (another program, another balance): she must not act on such a view
+def test_a_keep_the_eye_shows_and_the_games_own_list_does_not_name_stops_her_before_she_writes_anything():
+    # her addresses do not fit this game (another program, another balance). The checker's finding of 24.12.2026: she
+    # looked only after she had silenced the computer player there, and nothing gave the place back.
+    released = []
     # the game's list knows keeps of type 40 only; the eye shows type 41 at her place
     bridge, notes = Bridge(keep=40), Notes()
-    p, said = taken_over(bridge, journal=notes)
-    p.step(view(3))
+    p, said = player(
+        bridge, journal=notes, release=lambda: released.append("the order for the eye")
+    )
+    p.step(view(1, entry=GONE))
     asked = len(bridge.sent)
-    p.step(view(4))
-    assert bridge.builds() == [] and bridge.searches() == []
+    for tick in (2, 3, 4):
+        p.step(view(tick, entry=GONE))
+    assert bridge.pokes() == [] and bridge.builds() == [] and bridge.searches() == []
     assert len(bridge.sent) == asked  # and she does not ask that game again at every view
-    assert notes.events().count("eye_mismatch") == 1
+    assert notes.events() == ["eye_mismatch"] and released == ["the order for the eye"]
     telling = [line for line in said if line.startswith("Auge und Spiel widersprechen sich")]
     assert telling == [
         "Auge und Spiel widersprechen sich: Das Auge zeigt auf Platz 2 einen Bergfried, die Liste des Spiels nennt dort "
         "keinen. Ich spiele in diesem Spiel nicht."
     ]
+
+
+def test_in_a_game_she_does_not_play_a_place_the_eye_made_hers_goes_back_to_its_computer_player():
+    # with her starter's order held, the eye in the game makes her place hers at the first tick - before she has looked
+    released = []
+    bridge, notes = Bridge(keep=40), Notes()
+    p, said = player(
+        bridge, journal=notes, release=lambda: released.append("the order for the eye")
+    )
+    p.step(view(1))  # the place reads as held
+    p.step(view(2, entry=GONE))  # the eye shows it as the computer player's again
+    p.step(view(3, entry=GONE))
+    assert [c for c in bridge.sent if "poke" in c] == [{"poke": 0x0191DE18, "wert": -1}]
+    assert "Platz 2 gebe ich dem eingebauten Computerspieler zurück." in said
+    assert notes.events() == ["eye_mismatch", "place_given_back"]
+    assert released and not p.leaving
+
+
+def test_giving_her_place_back_is_tried_again_until_the_eye_shows_it_given_back():
+    # the write can stay without an answer: the castle must not be left with nobody playing it
+    bridge, notes = Bridge(keep=40, silent={"poke": 1}), Notes()
+    p, said = player(bridge, journal=notes)
+    with pytest.raises(hands.NoAnswer):
+        p.step(view(1))
+    p.step(view(2))  # still held: the write goes out again, and is answered
+    p.step(view(3, entry=GONE))
+    p.step(view(4, entry=GONE))
+    assert [c["wert"] for c in bridge.sent if "poke" in c] == [-1, -1]
+    assert said.count("Platz 2 gebe ich dem eingebauten Computerspieler zurück.") == 1
+    assert notes.events() == ["eye_mismatch", "place_given_back"] and not p.leaving
+
+
+def test_a_place_the_eye_still_shows_as_hers_is_written_again_but_said_and_written_down_once():
+    # the eye's next view can be from before her write: the place still reads as held there
+    bridge, notes = Bridge(keep=40), Notes()
+    p, said = player(bridge, journal=notes)
+    for tick in (1, 2):
+        p.step(view(tick))
+    assert [c["wert"] for c in bridge.sent if "poke" in c] == [-1, -1]
+    assert said.count("Platz 2 gebe ich dem eingebauten Computerspieler zurück.") == 1
+    assert notes.events() == ["eye_mismatch", "place_given_back"]
+
+
+def test_a_humans_place_she_was_told_is_never_written_also_when_she_does_not_play_in_the_game():
+    released = []
+    bridge = Bridge(keep=40)
+    p, said = player(bridge, slot=2, release=lambda: released.append("the order for the eye"))
+    for tick in (1, 2):
+        p.step(view(tick, sits=HUMANS))
+    assert bridge.pokes() == [] and released == ["the order for the eye"]
+    assert not [line for line in said if "gebe ich" in line]
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="the lock is a named mutex of Windows")
@@ -787,6 +846,7 @@ def starter_run(
             happened["journal"] = more.get("journal")
             happened["since"] = more.get("since")
             happened["snapshot_ticks"] = more.get("snapshot_ticks")
+            happened["release"] = more.get("release")
 
         def closing(self):
             happened["said_before_closing"] = len(happened["said"])
@@ -1043,14 +1103,16 @@ class Notes:
         self.lines = []
         self.known = known or {}
 
-    def find(self, seed):
+    def find(self, seed, map_name=None):
+        self.asked = (seed, map_name)
         return ("the record", self.known[seed]) if seed in self.known else None
 
     def enter(self, view, places):
         header = {"map": view.get("map"), "seed": view.get("seed"), "tick": view["tick"]}
         self.lines.append(("header", dict(header, places=places)))
 
-    def resume(self, path, lines, tick):
+    def resume(self, path, lines, tick, parent):
+        self.grew_out_of = parent
         self.lines.append(("event", {"tick": tick, "name": "resumed"}))
 
     def note(self, kind, **fields):
@@ -1091,7 +1153,7 @@ def test_taking_her_place_is_written_down_when_she_sends_it_and_when_the_eye_con
     for tick, entry in ((1, GONE), (2, GONE), (3, 1)):
         p.step(view(tick, entry=entry))
     taken = {"human_entry": 1, "current_ai": run.HER_COMPUTER}
-    assert notes.of("event")[:2] == [
+    assert [event for event in notes.of("event") if event["name"].startswith("place_")] == [
         {"tick": 1, "name": "place_taking", "place": 2, "how": "shown"},
         dict(taken, tick=3, name="place_taken", place=2, how="shown"),
     ]
@@ -1112,7 +1174,9 @@ def test_a_place_daniel_named_is_written_down_as_told():
     p, said = player(Bridge(), slot=2, journal=notes)
     p.step(view(7, sits=HUMANS))
     taken = {"tick": 7, "name": "place_taken", "place": 2, "how": "told"}
-    assert notes.of("event")[0] == dict(taken, human_entry=1, current_ai=0)
+    assert [event for event in notes.of("event") if event["name"] == "place_taken"] == [
+        dict(taken, human_entry=1, current_ai=0)
+    ]
 
 
 def test_a_place_she_refuses_is_written_down_once():
@@ -1192,7 +1256,7 @@ def test_a_match_that_was_under_way_and_has_no_record_is_taken_and_she_says_so()
     assert telling == [
         "Zu dieser Partie habe ich keine Aufzeichnung. Ich übernehme Platz 2 und fange mit dem an, was dasteht."
     ]
-    assert notes.events()[:2] == ["place_taken", "no_record"]
+    assert notes.events()[:3] == ["keep_found", "place_taken", "no_record"]
     assert len(notes.of("header")) == 1 and [b["mapper"] for b in bridge.builds()] == [51]
 
 
@@ -1209,7 +1273,11 @@ def test_with_the_record_of_the_match_she_goes_on_in_it_and_writes_no_second_hea
     p, said = player(Bridge(), journal=notes, since=SEED + 60)
     p.step(view(8960))
     assert "Diese Partie kenne ich aus meiner Aufzeichnung. Ich spiele Platz 2 weiter." in said
-    assert notes.of("header") == [] and notes.events()[:2] == ["resumed", "place_taken"]
+    assert notes.of("header") == [] and notes.events()[:3] == [
+        "resumed",
+        "keep_found",
+        "place_taken",
+    ]
     assert not [line for line in said if "keine Aufzeichnung" in line or "geladen" in line]
 
 
@@ -1252,12 +1320,7 @@ def test_the_record_gives_her_back_a_computer_players_place_she_held():
     p, said = player(bridge, journal=notes)
     p.step(view(8960, entry=GONE, sits=RATS))
     assert bridge.pokes() == [0x0191DE18] and p.how == "record"
-    assert notes.of("event")[1] == {
-        "tick": 8960,
-        "name": "place_taking",
-        "place": 2,
-        "how": "record",
-    }
+    assert {"tick": 8960, "name": "place_taking", "place": 2, "how": "record"} in notes.of("event")
 
 
 def test_the_record_does_not_give_her_a_humans_place():
@@ -1273,7 +1336,9 @@ def test_the_record_does_not_give_her_a_humans_place():
     )
 
 
-def test_the_place_the_record_names_goes_before_the_one_that_shows_samurai():
+def test_the_place_that_shows_samurai_goes_before_the_one_the_record_names():
+    # the eye in the game keeps the first place of her own kind (her starter's order): she plays that one, so that no
+    # second castle is silenced for her (the checker's finding of 24.12.2026)
     record_of_it = [lines_of()[0], dict(TAKEN, place=1, how="told")]
     p, said = player(Bridge(), journal=Notes({SEED: record_of_it}))
     both = view(8960)
@@ -1281,7 +1346,7 @@ def test_the_place_the_record_names_goes_before_the_one_that_shows_samurai():
         ai_type=RATS[0], current_ai=RATS[1]
     )  # place 1: the Rat's, held; place 2 shows SamurAI
     p.step(both)
-    assert p.slot == 1 and p.how == "record"
+    assert p.slot == 2 and p.how == "shown"
 
 
 def test_from_the_record_she_knows_again_which_places_did_not_work():
@@ -1349,13 +1414,14 @@ def test_a_match_in_which_she_stopped_sending_stays_stopped_when_she_comes_back(
     assert len([line for line in said if line.startswith("HALT aus der Aufzeichnung")]) == 1
 
 
-def test_loaded_before_the_tick_at_which_she_stopped_she_plays_again():
+def test_a_stop_holds_for_the_match_also_when_it_is_loaded_at_a_tick_before_it():
+    # which way of a match a load leads back to cannot always be told (the checker, 24.12.2026): the safe side
     stop = {"kind": "event", "tick": 600, "name": "stopped", "place": 2}
     bridge = Bridge()
     p, said = player(bridge, journal=Notes({SEED: lines_of(stop)}))
-    for tick in (300, 301):
+    for tick in (300, 301, 302):
         p.step(view(tick))
-    assert not p.stopped and [b["mapper"] for b in bridge.builds()] == [51]
+    assert p.stopped and bridge.sent == []
 
 
 def test_what_the_record_tells_of_a_later_tick_did_not_happen_in_the_match_that_stands_now():
@@ -1382,6 +1448,185 @@ def test_on_another_place_than_the_record_names_she_takes_nothing_from_it():
     assert "Platz 2 übernommen (im Spiel bestätigt)." in said
 
 
+def test_what_she_decided_while_she_held_another_place_says_nothing_about_this_one():
+    # the checker's finding of 24.12.2026: place 2, then place 3 (no place there for a hut), then place 2 again - and she
+    # left the hut out on place 2
+    record_of_it = lines_of(
+        decision(50, "refused", (101, 100)),
+        dict(TAKEN, tick=400, place=3, how="told"),
+        decision(450, "no_place", None),
+        decision(460, "refused", (102, 100)),
+        decision(470, "queued", (103, 100)),
+        dict(TAKEN, tick=900),
+    )
+    bridge = Bridge()
+    p, said = player(bridge, journal=Notes({SEED: record_of_it}))
+    for tick in (8960, 8961):
+        p.step(view(tick))
+    assert p.no_place == set()
+    assert [(b["x"], b["y"]) for b in bridge.builds()] == [
+        (102, 100)
+    ]  # (101,100) was refused on HER place
+
+
+def test_coming_back_from_a_menu_at_the_tick_she_left_is_not_called_a_load():
+    # the checker's finding of 24.12.2026: the record once reached tick 5000, the match was loaded at 1000 - and after
+    # that every visit to a menu was called a load
+    record_of_it = lines_of(
+        decision(5000, "refused", (101, 100)),
+        {"kind": "event", "tick": 1000, "name": "resumed", "segment": 2},
+        dict(TAKEN, tick=1000),
+        {"kind": "event", "tick": 1200, "name": "match_left"},
+    )
+    p, said = player(Bridge(), journal=Notes({SEED: record_of_it}))
+    p.step(view(1201))
+    assert "Diese Partie kenne ich aus meiner Aufzeichnung. Ich spiele Platz 2 weiter." in said
+    assert not [line for line in said if "geladen" in line]
+
+
+def two_ways():
+    """Her record of a match: way A to tick 5000, where the game refused her (101,100) at tick 3000; the save of tick
+    1000 loaded, and on way B the game refused her (102,100) at tick 1500."""
+    return lines_of(
+        decision(3000, "refused", (101, 100)),
+        decision(5000, "no_place", None, wanted="BT_HOVEL"),
+        {"kind": "event", "tick": 1000, "name": "resumed", "segment": 2, "parent": 1},
+        dict(TAKEN, tick=1000),
+        decision(1500, "refused", (102, 100)),
+    )
+
+
+def in_way_b_then(kept):
+    """She is in way B of two_ways() without wood to build, the game shows a menu, and then the match stands at tick
+    4500 - with the eye's count of seats it has put back at `kept` (it stood at 0)."""
+    notes, bridge = Notes({SEED: two_ways()}), Bridge()
+    p, said = player(bridge, journal=notes)
+    for tick in (1990, 1991):
+        p.step(view(tick, wood=0))
+    p.step(view(1991, wood=0, screen=41))
+    for tick in (4500, 4501):
+        p.step(view(tick, kept=kept))
+    return p, said, notes, bridge
+
+
+def test_a_load_she_has_seen_to_a_tick_only_an_earlier_way_told_of_brings_that_ways_memory_back():
+    # the checker's finding of 24.12.2026: an older save loaded, later a newer one - and she went on with what she had
+    # written on the way of the older one
+    p, said, notes, bridge = in_way_b_then(
+        kept=1
+    )  # the eye has put her seat back: the match was loaded
+    assert notes.grew_out_of == 1
+    assert (
+        "Diese Partie wurde geladen. Ich habe Platz 2 wieder als besetzt eingetragen und spiele weiter."
+        in said
+    )
+    assert [(b["x"], b["y"]) for b in bridge.builds()] == [
+        (102, 100)
+    ]  # (101,100) was refused on THIS way
+
+
+def test_without_a_sign_of_a_load_she_goes_on_from_the_way_she_was_last_in():
+    # back from a menu. An earlier way of the match told of this tick too; that alone is no sign of a load.
+    p, said, notes, bridge = in_way_b_then(kept=0)
+    assert notes.grew_out_of == 2
+    assert not [line for line in said if "geladen" in line]
+    assert [(b["x"], b["y"]) for b in bridge.builds()] == [
+        (101, 100)
+    ]  # (102,100) was refused on this way
+
+
+def test_a_save_of_the_tick_she_last_saw_is_of_the_way_she_was_in_whatever_her_last_line_says():
+    # she writes a line only when she decides something; the match she watches goes on in between
+    notes, bridge = Notes({SEED: two_ways()}), Bridge()
+    p, said = player(bridge, journal=notes)
+    for tick in (1990, 2400):
+        p.step(view(tick, wood=0))
+    p.step(view(2400, wood=0, screen=41))
+    p.step(
+        view(2300, kept=1)
+    )  # a save of tick 2300 is loaded; way A told of that tick, her lines of way B did not
+    assert notes.grew_out_of == 2
+
+
+def test_a_view_of_another_match_is_no_load_of_the_match_she_comes_into():
+    known = [dict(lines_of()[0], seed=OTHER_SEED), TAKEN]
+    p, said = player(Bridge(), journal=Notes({OTHER_SEED: known}))
+    p.step(view(5000))
+    p.step(view(5001))
+    p.step(
+        view(100, seed=OTHER_SEED)
+    )  # the next match, at an earlier tick than the last one stood at
+    assert "Diese Partie kenne ich aus meiner Aufzeichnung. Ich spiele Platz 2 weiter." in said
+    assert not [line for line in said if "geladen" in line]
+
+
+def test_a_load_to_the_very_tick_she_left_at_is_still_said_as_a_load():
+    # the record cannot show it: the match stands where the part she was in left it. The eye's count can.
+    p, said = player(Bridge(), journal=Notes({SEED: lines_of()}))
+    for tick in (300, 301):
+        p.step(view(tick, wood=0))
+    p.step(view(301, wood=0, screen=41))
+    p.step(view(301, kept=1))
+    assert (
+        "Diese Partie wurde geladen. Ich habe Platz 2 wieder als besetzt eingetragen und spiele weiter."
+        in said
+    )
+
+
+@pytest.mark.parametrize(
+    "broken",
+    [
+        {
+            "kind": "event",
+            "tick": "früh",
+            "name": "resumed",
+            "segment": 2,
+        },  # a tick that is no number
+        ["no", "line", "at", "all"],
+    ],
+)
+def test_a_record_she_cannot_read_does_not_keep_her_from_the_match(broken):
+    # the checker's finding of 24.12.2026: with such a record she came into the match anew at every view and never played
+    notes = Notes({SEED: lines_of(broken)})
+    bridge = Bridge()
+    p, said = player(bridge, journal=notes)
+    for tick in (8960, 8961, 8962):
+        p.step(view(tick))
+    assert len([line for line in said if line.startswith("Gefecht auf der Karte")]) == 1
+    assert (
+        len(
+            [
+                line
+                for line in said
+                if line.startswith("Die Aufzeichnung dieser Partie kann ich nicht lesen")
+            ]
+        )
+        == 1
+    )
+    assert len(notes.of("header")) == 1 and [b["mapper"] for b in bridge.builds()] == [51]
+
+
+def test_a_record_whose_decisions_she_cannot_read_gives_her_nothing_and_she_plays_from_what_stands():
+    spoiled = {"kind": "decision", "tick": 50, "wanted": "BT_HOVEL"}  # no answer in it
+    bridge = Bridge()
+    p, said = player(
+        bridge, journal=Notes({SEED: lines_of(decision(40, "refused", (101, 100)), spoiled)})
+    )
+    for tick in (8960, 8961):
+        p.step(view(tick))
+    assert len([line for line in said if "nicht ganz lesen" in line]) == 1
+    assert [(b["x"], b["y"]) for b in bridge.builds()] == [
+        (101, 100)
+    ]  # nothing is taken from a record read in part
+
+
+def test_she_looks_for_the_record_of_the_match_with_its_mark_and_its_map():
+    notes = Notes()
+    p, said = player(Bridge(), journal=notes)
+    p.step(view(1, entry=GONE, map_name="Close Encounters"))
+    assert notes.asked == (SEED, "Close Encounters")
+
+
 def test_what_she_finds_at_her_place_is_written_down_once():
     notes = Notes()
     p, said = taken_over(Bridge(), journal=notes)
@@ -1390,8 +1635,8 @@ def test_what_she_finds_at_her_place_is_written_down_once():
     found = [e for e in notes.of("event") if e["name"] not in ("place_taking", "place_taken")]
     costs = {"BT_WOODCUTTERSHUT": 3, "BT_GRANARY": 5, "BT_APPLEFARM": 5, "BT_HOVEL": 6}
     assert found == [
-        {
-            "tick": 3,
+        {  # her keep is looked for first, before anything is written into the game
+            "tick": 1,
             "name": "keep_found",
             "place": 2,
             "home": list(HOME),
@@ -1467,14 +1712,17 @@ def test_that_she_stopped_after_a_build_without_her_stamp_is_written_down():
 
 def test_a_place_without_a_keep_and_a_keep_that_is_lost_are_each_written_down_once():
     notes = Notes()
+    p, said = player(Bridge(), journal=notes)
+    for tick in (1, 2, 3):
+        p.step(view(tick, entry=GONE, her_keeps=0))
+    assert notes.events() == ["no_keep"]
+
+    notes = Notes()
     p, said = taken_over(Bridge(), journal=notes)
-    p.step(view(3, her_keeps=0))
-    p.step(view(4, her_keeps=0))
-    assert notes.events().count("no_keep") == 1
     p.step(view(5))
     p.step(view(6, her_keeps=0))
     p.step(view(7, her_keeps=0))
-    assert notes.events().count("keep_lost") == 1
+    assert notes.events().count("keep_lost") == 1 and "no_keep" not in notes.events()
 
 
 def test_the_end_of_the_game_is_the_last_line_of_the_match_she_was_in():
@@ -1512,9 +1760,9 @@ def test_a_match_she_plays_gives_a_record_that_reads_back(tmp_path):
         "event",
     ]
     assert [line["name"] for line in lines if line["kind"] == "event"] == [
+        "keep_found",
         "place_taking",
         "place_taken",
-        "keep_found",
         "trees_read",
         "costs_read",
         "game_closed",
@@ -1812,6 +2060,42 @@ def test_a_list_that_could_not_be_had_is_not_asked_for_again_at_every_view():
     assert len(looks(bridge)) == 2 and len(notes.of("snapshot")) == 1
 
 
+def test_with_a_list_at_every_tick_a_bridge_that_never_answers_is_asked_ever_more_rarely():
+    # Daniel's setting is a list at every tick. The checker's finding of 24.12.2026: then a list that could not be had
+    # WAS asked for at every view - 10 requests in 10 views, each of which can hold her up for the channel's whole wait
+    bridge = Bridge(silent={"lagebild": 1000})
+    p, bridge, notes = looker(1, bridge)
+    asked_at = []
+    for tick in range(3, 40):
+        before = len(looks(bridge))
+        try:
+            p.step(view(tick))
+        except hands.NoAnswer:
+            pass
+        if len(looks(bridge)) > before:
+            asked_at.append(tick)
+    assert asked_at == [3, 6, 11, 20, 37]  # 2, 4, 8, 16 views let pass in between
+    assert len(bridge.builds()) >= 1  # and she played all the same
+
+
+def test_after_a_list_that_came_she_asks_at_every_tick_again_and_starts_her_count_of_failures_anew():
+    bridge = Bridge(silent={"lagebild": 1})
+    p, bridge, notes = looker(1, bridge)
+    with pytest.raises(hands.NoAnswer):
+        p.step(view(3))
+    for tick in range(4, 12):
+        p.step(view(tick))
+    assert len(notes.of("snapshot")) == 6  # views 4 and 5 passed, then one at each of 6 to 11
+    bridge.silent["lagebild"] = (
+        1  # one more that cannot be had: she lets two views pass again, not four
+    )
+    with pytest.raises(hands.NoAnswer):
+        p.step(view(12))
+    for tick in (13, 14, 15):
+        p.step(view(tick))
+    assert len(notes.of("snapshot")) == 7
+
+
 def test_a_column_of_the_bridge_without_an_english_name_is_an_error_and_nothing_is_written_down():
     # the plan's counter-check of 24.12.2026: it must not slip into the record under its German name
     unknown = "tick %d\nnr besitzer wegindex\n1 2 3\n"
@@ -1819,6 +2103,20 @@ def test_a_column_of_the_bridge_without_an_english_name_is_an_error_and_nothing_
     with pytest.raises(ValueError, match="wegindex"):
         p.step(view(3))
     assert notes.of("snapshot") == []
+
+
+def test_a_table_she_cannot_read_is_not_asked_for_again_at_the_next_view_either():
+    # with a list at every tick: the same table would come again, and the same error, at every view
+    unknown = "tick %d\nnr besitzer wegindex\n1 2 3\n"
+    p, bridge, notes = looker(1, read=files(units=unknown))
+    with pytest.raises(ValueError, match="wegindex"):
+        p.step(view(3))
+    for tick in (4, 5):
+        p.step(view(tick))
+    assert len(looks(bridge)) == 1
+    with pytest.raises(ValueError, match="wegindex"):
+        p.step(view(6))
+    assert len(looks(bridge)) == 2
 
 
 def test_without_a_record_she_does_not_ask_the_game_for_the_list():
@@ -1848,7 +2146,7 @@ def test_a_real_record_takes_the_list_she_writes_down(tmp_path):
         p.step(view(tick, entry=entry))
     p.closing()
     of_the_match, its_snapshots = sorted(tmp_path.iterdir())
-    assert its_snapshots.name == of_the_match.name.replace(".jsonl.gz", ".snapshots.jsonl.gz")
+    assert its_snapshots.name == of_the_match.name.replace(".jsonl.gz", ".snapshots-1.jsonl.gz")
     (taken,) = run.record.read(str(its_snapshots))
     assert len(taken["units"]["rows"]) == 2 and taken["all_knowing"] is True
     assert "snapshot" not in [line["kind"] for line in run.record.read(str(of_the_match))]
@@ -1866,6 +2164,17 @@ def test_how_often_she_takes_the_list_comes_from_the_one_place_for_limits(monkey
 
     monkeypatch.setattr(limits, "SNAPSHOT_TICKS", 1234, raising=False)
     assert starter_run(monkeypatch, tmp_path, A_MENU)["snapshot_ticks"] == 1234
+
+
+def test_the_starter_hands_her_the_way_to_take_her_order_back(monkeypatch, tmp_path):
+    happened = starter_run(
+        monkeypatch, tmp_path, [(view(1, screen=41), 1), (view(1, screen=41), 2)]
+    )
+    held_then = [entry for entry in happened["seats"] if entry[0] == "released"]
+    happened["release"]()
+    assert (
+        len([entry for entry in happened["seats"] if entry[0] == "released"]) == len(held_then) + 1
+    )
 
 
 def test_while_no_number_is_set_in_the_limits_the_starter_hands_her_none(monkeypatch, tmp_path):

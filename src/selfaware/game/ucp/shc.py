@@ -308,9 +308,10 @@ def instance_name():
     return instanzen.eintrag()["name"]
 
 
-def starter_lock_name():
-    """The name of the Windows lock SamurAI's starter (ai/run.py) holds for this instance, so that only one runs."""
-    return "SamurAI-" + instance_name()
+def starter_lock_name(instance=None):
+    """The name of the Windows lock SamurAI's starter (ai/run.py) holds for an instance, so that only one runs - for
+    the instance this call works on, or for the one named."""
+    return "SamurAI-" + (instance or instance_name())
 
 
 def share_channel():

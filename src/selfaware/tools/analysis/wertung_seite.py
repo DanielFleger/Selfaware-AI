@@ -178,16 +178,55 @@ def source(name):
 
 
 def changed(name):
-    """When a match's file was last written. For a record also the file of its snapshots: it is what the rating reads,
-    and it grows while the record itself stands."""
+    """When a match's file was last written. For a record also the files of its snapshots: they are what the rating
+    reads, and they grow while the record itself stands."""
     path = source(name)
     written = os.path.getmtime(path)
     if RECORD_OK.match(name):
-        try:
-            written = max(written, os.path.getmtime(W.record_module().snapshot_path(path)))
-        except OSError:
-            pass
+        for _part, file in W.record_module().snapshot_files(path):
+            try:
+                written = max(written, os.path.getmtime(file))
+            except OSError:
+                pass
     return written
+
+
+def starter_runs(instance):
+    """True while the new SamurAI's starter runs for this game instance: it holds a lock of Windows for as long as it
+    runs (ai/run.py only_one). She runs on Windows only."""
+    if sys.platform != "win32":
+        return False
+    from selfaware.game.ucp import shc
+
+    return bool(shc._start_check().lock_held(shc.starter_lock_name(instance)))
+
+
+def still_in(name):
+    """True when a record's last line does not tell that she left the match. She writes "match_left" when the game
+    leaves the match screen (menu, load, end of the match) and "game_closed" when the game ends."""
+    lines = W.record_module().read(source(name))
+    return bool(lines) and lines[-1].get("name") not in ("match_left", "game_closed")
+
+
+def running_records(names):
+    """The records among these names that are still being written. The new SamurAI does not write partie_laufend.json
+    as the earlier controller did. While her starter runs for a game instance, the record of that instance that was
+    written last is the match she is in - unless its last line says she left it: a match she has left for the main menu
+    is a finished game at once, also while her window stays open. (A match she left for a menu of the match itself
+    shows as finished until she is back in it.) A running record is neither stored as reckoned nor listed among the
+    finished games. "Written last" is reckoned over all records of the instance, also when only one name is asked
+    about."""
+    by_instance = {}
+    for match in _liste():
+        if RECORD_OK.match(match["datei"]):
+            by_instance.setdefault(balance(match["datei"]), []).append(match["datei"])
+    running = set()
+    for instance, records in by_instance.items():
+        if instance != UNKNOWN and starter_runs(instance):
+            latest = max(records, key=changed)
+            if still_in(latest):
+                running.add(latest)
+    return running & set(names)
 
 
 def balance(name):
@@ -239,7 +278,10 @@ def _liste():
         if not m:
             continue
         # a record's name carries world time; the older files carry this computer's time - shown and sorted as that
-        begun = time.localtime(calendar.timegm(time.strptime(m.group(1), "%Y%m%dT%H%M%SZ")))
+        try:
+            begun = time.localtime(calendar.timegm(time.strptime(m.group(1), "%Y%m%dT%H%M%SZ")))
+        except (ValueError, OverflowError, OSError):
+            continue  # a name with a time that is none: no record of hers, and no reason for the whole list to fail
         stamp = time.strftime("%Y%m%d_%H%M%S", begun)
         aus.append(
             {
@@ -293,9 +335,17 @@ def _lenker_lebt(pid):
 
 
 def laufende_dateien(namen=None):
-    """Lageprotokolle des Spiels, das gerade laeuft oder pausiert ist (Daniel 17.11.2026 20:54 "nur nachdem das spiel fertig ist"):
-    solange ein Lenker aus partie_laufend.json (lenker_pids) lebt, gehoert jede Aufzeichnung dazu, die ab dessen 'zeit' angelegt wurde
-    (bei zwei SamurAI-Plaetzen sind es zwei). Lebt keiner mehr, ist das Spiel fertig: leere Menge."""
+    """Aufzeichnungen des Spiels, das gerade laeuft oder pausiert ist (Daniel 17.11.2026 20:54 "nur nachdem das spiel fertig ist"):
+    die Lageprotokolle des frueheren Lenkers (_laufende_lagen) und die Aufzeichnung, in die die neue SamurAI gerade schreibt
+    (running_records)."""
+    namen = [x["datei"] for x in _liste()] if namen is None else namen
+    return _laufende_lagen(namen) | running_records(namen)
+
+
+def _laufende_lagen(namen):
+    """Lageprotokolle des frueheren Lenkers: solange ein Lenker aus partie_laufend.json (lenker_pids) lebt, gehoert jede
+    Aufzeichnung dazu, die ab dessen 'zeit' angelegt wurde (bei zwei SamurAI-Plaetzen sind es zwei). Lebt keiner mehr, ist das
+    Spiel fertig: leere Menge."""
     try:
         with open(LAUFEND, encoding="utf-8") as f:
             d = json.load(f)
@@ -303,7 +353,7 @@ def laufende_dateien(namen=None):
         return set()
     if not any(_lenker_lebt(p) for p in d.get("lenker_pids") or []):
         return set()
-    namen = [x["datei"] for x in _liste()] if namen is None else namen
+    namen = [n for n in namen if not RECORD_OK.match(n)]
     ab = re.sub(r"\D", "", str(d.get("zeit") or ""))  # "2026-11-17 20:43:47" -> "20261117204347"
     if len(ab) != 14:  # Zeit nicht lesbar: wenigstens die juengste Aufzeichnung gilt als laufend
         return set(sorted(namen, key=_stempel)[-1:])

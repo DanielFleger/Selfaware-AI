@@ -103,6 +103,23 @@ def test_taking_over_is_one_write_the_human_entry_and_needs_its_answer():
         hands.Hands(lambda commands: [RECEIPT], 2).take_over()
 
 
+def test_giving_a_place_back_is_one_write_the_human_entry_gone_again():
+    # for a game she finds she cannot play in: the place the eye made hers has its built-in computer player again
+    assert hands.give_back_commands(2) == [{"poke": 0x0191DE18, "wert": -1}]
+    sent = []
+
+    def answers(commands):
+        sent.extend(commands)
+        return [
+            "[villagestudio]: POKE 0x%08X: 1 -> %d" % (commands[0]["poke"], commands[0]["wert"])
+        ]
+
+    hands.Hands(answers, 2).give_back()
+    assert sent == [{"poke": 0x0191DE18, "wert": -1}]
+    with pytest.raises(hands.NoAnswer):
+        hands.Hands(lambda commands: [RECEIPT], 2).give_back()
+
+
 def place(entry, computer, kind):
     return {"human_entry": entry, "current_ai": computer, "ai_type": kind}
 

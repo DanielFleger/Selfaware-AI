@@ -4,6 +4,7 @@ punkte sie wofuer bekommen hat"). Jede Messgroesse an einer kleinen Partie im ec
 import gzip
 import json
 import os
+import weakref
 
 import pytest
 
@@ -403,3 +404,54 @@ def test_seite_rechnet_nur_fertige_spiele_nach(tmp_path, monkeypatch):
     lebt[4711] = True
     laufend.write_text(json.dumps({"zeit": "2026-11-17 21:00:00", "lenker_pids": [4711]}), "utf-8")
     assert WS.laufende_dateien() == set()
+
+
+class Watched(dict):
+    """A table of units whose life in memory can be watched (a plain dict cannot be)."""
+
+
+def test_the_reckoning_never_holds_more_than_a_few_rounds_of_a_match(tmp_path, monkeypatch):
+    # a record of the new SamurAI has a list at every tick she sees (Daniel 24.12.2026); held all at once a long match
+    # does not fit into memory (the checker on 24.12.2026: 600 lists of 500 units took 278 MB)
+    names = E_KOPF.split()
+    spear = dict(zip(names, (int(v) for v in _e(10, SP, 24, 199, 101, 12500).split()), strict=True))
+    lord = dict(zip(names, (int(v) for v in LORD_FEIND.split()), strict=True))
+    handed_out, held_at_once = [], []
+
+    def rounds(path):
+        for tick in range(1000, 1200):
+            units = Watched({10: dict(spear), 900: dict(lord)})
+            handed_out.append(weakref.ref(units))
+            held_at_once.append(sum(1 for one in handed_out if one() is not None))
+            yield tick, units, {}, {}
+
+    monkeypatch.setattr(W, "zeilen", rounds)
+    result = W.messen(str(tmp_path / "lage_20261116_120000_i2_sp2.jsonl.gz"))
+    assert (
+        result["letzter_takt"] == 1199 and len(handed_out) == 400
+    )  # the 200 rounds are read twice
+    # the round before, this one, the one after, the one being read - and the last one of the first reading
+    assert max(held_at_once) <= 5
+
+
+def test_every_round_comes_with_the_one_after_it():
+    assert list(W.with_next(iter("abc"))) == [("a", "b"), ("b", "c"), ("c", None)]
+    assert list(W.with_next(iter(""))) == []
+
+
+def test_with_a_logbook_of_intents_the_share_of_rounds_with_a_reason_is_reckoned(tmp_path):
+    # what the reckoning did before it stopped holding all rounds at once (24.12.2026), written down as it was: a
+    # recording that carries intents says so, and a unit that had a reason in every round gets the full share
+    intent = {10: ("ATTACK_BUILDING", "B7", "best_value_per_tick")}
+    hut = [_g(7, 1, 1, 200, 100, 100, 77)]
+    p = _partie(
+        tmp_path,
+        [
+            (1000, [_e(10, SP, 24, 199, 101, 12500, 107), LORD_FEIND], hut, intent),
+            (1100, [_e(10, SP, 24, 199, 101, 12500, 107), LORD_FEIND], hut, intent),
+            (1200, [_e(10, SP, 24, 199, 101, 12500, 2), LORD_FEIND], [], {}),
+        ],
+    )
+    result = W.messen(p)
+    assert result["logbuch"] is True
+    assert _einheit(result, 10)["menge"]["mit_grund"] == 1.0
