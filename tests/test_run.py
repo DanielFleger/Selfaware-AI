@@ -47,7 +47,6 @@ OTHER = (
 )  # source: where the other castle's lord stood in probe 1 of 22.12.2026 (probe1_ergebnis.txt)
 GAME = {  # source: the vanilla instance on the laptop, 24.12.2026 (the size of its program, one of its extensions)
     "instance": "vanilla",
-    "mod": None,
     "folder": "c:/game",
     "exe_bytes": 8383664,
     "extensions": [{"name": "aiSwapper", "version": "1.3.0"}],
@@ -1014,11 +1013,13 @@ def test_when_the_game_ends_she_closes_the_record_before_her_last_line(monkeypat
 def test_the_game_is_described_from_the_list_of_instances(monkeypatch, tmp_path):
     from selfaware.game.ucp import instanzen
 
-    entry = {"name": "team-liga", "mod": "Team-Liga", "nummer": 2}
+    # the list's note on an instance's mod is German free text: it must not get into a record
+    entry = {"name": "team-liga", "mod": "keine (nur villagestudio)", "nummer": 2}
     monkeypatch.setattr(instanzen, "eintrag", lambda wahl=None: entry)
     (tmp_path / run.record.EXE).write_bytes(b"x" * 5)
     game = run.game_description(str(tmp_path))
-    assert (game["instance"], game["mod"], game["exe_bytes"]) == ("team-liga", "Team-Liga", 5)
+    assert (game["instance"], game["exe_bytes"]) == ("team-liga", 5)
+    assert "keine" not in str(game) and "mod" not in game
 
 
 def test_the_commit_she_runs_from_is_asked_of_git(monkeypatch):

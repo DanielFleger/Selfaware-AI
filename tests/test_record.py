@@ -16,7 +16,6 @@ spec.loader.exec_module(record)
 WHEN = datetime.datetime(2026, 12, 24, 13, 59, 1, tzinfo=datetime.timezone.utc)
 GAME = {  # source: the vanilla instance on the laptop, 24.12.2026 (the size of its program, one of its extensions)
     "instance": "vanilla",
-    "mod": None,
     "folder": "c:/game",
     "exe_bytes": 8383664,
     "extensions": [{"name": "aiSwapper", "version": "1.3.0"}],
@@ -153,8 +152,8 @@ def test_a_config_without_the_full_part_gives_the_list_it_has_and_one_without_a_
 def test_a_game_is_described_by_its_instance_its_program_and_its_extensions(tmp_path):
     (tmp_path / record.EXE).write_bytes(b"x" * 321)
     (tmp_path / "ucp-config.yml").write_text(CONFIG, encoding="utf-8")
-    game = record.describe_game(str(tmp_path), "team-liga", "Team-Liga")
-    assert game["instance"] == "team-liga" and game["mod"] == "Team-Liga"
+    game = record.describe_game(str(tmp_path), "team-liga")
+    assert game["instance"] == "team-liga"
     assert game["folder"] == str(tmp_path) and game["exe_bytes"] == 321
     assert [e["name"] for e in game["extensions"]] == [
         "winProcHandler",
@@ -167,7 +166,6 @@ def test_a_folder_without_program_and_config_is_described_as_far_as_it_goes(tmp_
     game = record.describe_game(str(tmp_path), "vanilla")
     assert game == {
         "instance": "vanilla",
-        "mod": None,
         "folder": str(tmp_path),
         "exe_bytes": None,
         "extensions": [],

@@ -53,7 +53,7 @@ ANSWERS = (
 )
 RESULTS = ("confirmed", "not_built")
 WORDS = frozenset(
-    """kind format language match time_utc written_by commit game instance mod folder exe_bytes extensions name
+    """kind format language match time_utc written_by commit game instance folder exe_bytes extensions name
     version map tick places place ai_type population housing home reach trees costs wanted because wood peasants
     open_jobs have around answer order_tick result""".split()
 )
@@ -132,9 +132,10 @@ def extensions(config):
     return [{"name": name, "version": version} for name, version in EXTENSION.findall(order[1])]
 
 
-def describe_game(folder, instance, mod=None):
-    """What tells one game and one balance from another, for a record's header: the instance and its mod as the list of
-    instances names them, the game's folder, the size of the program that runs, and the extensions it loads."""
+def describe_game(folder, instance):
+    """What tells one game and one balance from another, for a record's header: the instance as the list of instances
+    names it, the game's folder, the size of the program that runs, and the extensions it loads. The list's own note on
+    an instance's mod is left out: it is German free text ("keine (nur villagestudio)"), and the extensions say it."""
     try:
         size = os.path.getsize(os.path.join(folder, EXE))
     except OSError:
@@ -146,7 +147,6 @@ def describe_game(folder, instance, mod=None):
         config = ""
     return {
         "instance": instance,
-        "mod": mod,
         "folder": folder,
         "exe_bytes": size,
         "extensions": extensions(config),

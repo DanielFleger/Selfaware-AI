@@ -488,8 +488,7 @@ def game_description(base):
     """What tells this game and its balance from another one, for the header of a record."""
     from selfaware.game.ucp import instanzen
 
-    entry = instanzen.eintrag()
-    return record.describe_game(base, entry["name"], entry.get("mod"))
+    return record.describe_game(base, instanzen.eintrag()["name"])
 
 
 def utc_now():
