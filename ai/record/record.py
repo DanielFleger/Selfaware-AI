@@ -145,6 +145,7 @@ PURPOSES = (  # what a recruit, a building or an order for her castle is for (Da
     "income",  # a workplace whose ware she already sells: it is built for the gold
     "gold",  # the tax, and a sale at her market: gold for the fighters she needs
     "popularity",  # the rations: popularity that carries the tax
+    "reserve",  # the tax, a sale: gold kept for her next need while none is open
 )
 REASONS = (  # why an order to her fighters was given: ai/brain/army.py REASONS, where each is explained
     "guard_home",
@@ -237,6 +238,12 @@ def check(line):
         raise ValueError("%r is no way she comes to a place (HOWS)" % (line["how"],))
     if "mode" in line and line["mode"] not in MODES:
         raise ValueError("%r is no way her council plays (MODES)" % (line["mode"],))
+    # nothing without a purpose (Daniel 24.12.2026: "die einheiten haben ja eine intention ... Genauso auch alle
+    # bfehle und alle ausgaben"): what she decides to build names it, and so does every order - an order to her
+    # fighters by its reason
+    reasoned = "reason" in (line.get("because") or {})
+    if (kind == "decision" or (kind == "order" and not reasoned)) and "purpose" not in line:
+        raise ValueError("a record's %s without a purpose is not written down" % kind)
     if "purpose" in line and line["purpose"] not in PURPOSES:
         raise ValueError("%r is no purpose of hers (PURPOSES)" % (line["purpose"],))
     for name, value in _fields(line):

@@ -101,7 +101,12 @@ def test_a_field_deep_inside_a_line_is_looked_at_too(tmp_path):
 def test_the_games_own_code_names_may_stand_as_field_names(tmp_path):
     r = record.Record(str(tmp_path / "m.jsonl.gz"))
     r.line(
-        "decision", tick=1, wanted="BT_HOVEL", because={"have": {"BT_GRANARY": 1}}, answer="queued"
+        "decision",
+        tick=1,
+        wanted="BT_HOVEL",
+        purpose="room",
+        because={"have": {"BT_GRANARY": 1}},
+        answer="queued",
     )
     assert record.read(r.path)[0]["because"] == {"have": {"BT_GRANARY": 1}}
 
@@ -196,7 +201,14 @@ def test_recruits_the_tax_and_the_rations_are_orders_too_and_what_came_of_recrui
     r = record.Record(str(tmp_path / "m.jsonl.gz"))
     counted = {"gold": 1750, "idle_peasants": 6, "have": 0}
     r.line(
-        "order", tick=340, verb="recruit", unit_type=70, number=2, because=counted, answer="queued"
+        "order",
+        tick=340,
+        verb="recruit",
+        unit_type=70,
+        number=2,
+        purpose="keep_guard",
+        because=counted,
+        answer="queued",
     )
     r.line("outcome", tick=341, order_tick=340, unit_type=70, number=2, result="recruited")
     r.line("outcome", tick=341, order_tick=340, unit_type=70, number=0, result="not_recruited")
@@ -204,11 +216,20 @@ def test_recruits_the_tax_and_the_rations_are_orders_too_and_what_came_of_recrui
         "order",
         tick=596,
         verb="tax",
+        purpose="reserve",
         level=8,
         because={"popularity": 96, "change": 0, "shown": 3},
         answer="queued",
     )
-    r.line("order", tick=596, verb="rations", level=2, because={"shown": 0}, answer="refused")
+    r.line(
+        "order",
+        tick=596,
+        verb="rations",
+        purpose="popularity",
+        level=2,
+        because={"shown": 0},
+        answer="refused",
+    )
     assert [line["kind"] for line in record.read(r.path)] == [
         "order",
         "outcome",
@@ -218,12 +239,37 @@ def test_recruits_the_tax_and_the_rations_are_orders_too_and_what_came_of_recrui
     ]
 
 
+def test_what_she_decides_and_orders_is_not_written_down_without_a_purpose(tmp_path):
+    # Daniel 24.12.2026: "die einheiten haben ja eine intention sonst dürfen sie nicht gebaut werden ... Genauso auch
+    # alle bfehle und alle ausgaben". The second checker's P10: a recruit and a build went into the record without one
+    r = record.Record(str(tmp_path / "m.jsonl.gz"))
+    lines = [
+        ("decision", dict(tick=1, wanted="BT_HOVEL", because={}, answer="queued")),
+        (
+            "order",
+            dict(
+                tick=1, verb="recruit", unit_type=70, number=2, because={"gold": 9}, answer="queued"
+            ),
+        ),
+        ("order", dict(tick=1, verb="tax", level=4, because={"shown": 3}, answer="queued")),
+    ]
+    for kind, fields in lines:
+        with pytest.raises(ValueError):
+            r.line(kind, **fields)
+    assert not (tmp_path / "m.jsonl.gz").exists()
+    r.line("order", **ATTACK)  # an order to her fighters names its reason instead
+    for kind, fields in lines:
+        r.line(kind, purpose="reserve", **fields)
+    assert len(record.read(r.path)) == 4
+
+
 @pytest.mark.parametrize(
     "fields",
     [
         dict(ATTACK, verb="retreat"),  # a verb that is not listed
         dict(ATTACK, answer="eingereiht"),
         dict(ATTACK, mode="panic"),
+        dict(ATTACK, purpose="fun"),  # a purpose that is not listed
         dict(
             ATTACK, because=dict(BECAUSE, reason="because")
         ),  # a reason that is not listed, deep inside

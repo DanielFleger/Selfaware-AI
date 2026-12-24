@@ -2,7 +2,8 @@
 
 It looks at what the eye shows for her place and names the next building, or nothing. It is a small stand-in written by
 hand, so that the hands have something to do and Daniel can watch her play (Daniel 22.12.2026: "erste haende dann schon
-ein kleiner test im spiel"). It does not learn and it knows no military, no market and no defence.
+ein kleiner test im spiel"). It does not learn. The mercenary post, the market, the tax and the army are the business
+of economy.py and army.py, next to this file.
 
 The order, each step only if the wood is there:
   1. no woodcutter's hut             -> a woodcutter's hut (wood is what everything else is built from)

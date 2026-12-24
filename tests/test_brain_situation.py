@@ -168,6 +168,17 @@ def test_the_fighters_of_each_enemy_are_counted_without_lord_peasants_and_slaves
     assert s["enemy_fighters"] == {3: 14, 4: 6}
 
 
+def test_assassins_she_does_not_see_do_not_count_among_an_enemys_fighters():
+    # the eye counts every unit of a place, the hidden ones too; she reckons only with the ones she sees
+    # (ai/catalog/fairness.json F9; the second checker's P11: 40 hidden assassins made her host 40 strong)
+    seen = situation.ASSASSIN_SEEN
+    hidden = unit(50, 4, ASSASSIN, *beside(HERS, seen + 1))
+    shown = unit(51, 4, ASSASSIN, *beside(HERS, seen))
+    counts = {"4:%d" % ASSASSIN: 2, "4:22": 6}
+    s = read([HER_LORD, hidden, shown], the_view=view(counts))
+    assert s["enemy_fighters"] == {3: 0, 4: 7}
+
+
 def test_of_the_bridges_table_only_what_anybody_sees_of_a_unit_is_taken_along():
     # the table holds health and targets too (ai/record/tables.py); they are for the record of a match, not for her play
     table = {

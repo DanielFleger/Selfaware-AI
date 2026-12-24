@@ -91,6 +91,7 @@ def test_only_trees_a_woodcutter_fells_are_read():
         "4 2 2 10 10 4 9 9 3",  # stage 4: passed over
         "5 1 2 20 20 1 2 9 1",  # a young tree with wood
         "6 2 3 30 30 3 9 9 3",  # another state
+        "7 2 2 40 40 3 0 9 3",  # felled empty: no wood left in it
     ]
     assert hands.trees(TREE_HEAD + "\n".join(rows) + "\n") == [(186, 197), (20, 20)]
 

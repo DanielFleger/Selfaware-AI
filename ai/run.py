@@ -48,10 +48,11 @@ src/selfaware/limits.py says (SNAPSHOT_TICKS, Daniel's to decide: at every tick 
 unit and building of the map into a file next to the record - for the statistics, marked as all-knowing, and not looked
 at for her play. Her lines in this window stay German; they are for Daniel to read.
 
-What she does not do yet: market, walls and towers, siege engines, learning.
+What she does not do yet: walls and towers, siege engines, learning.
 """
 
 import atexit
+import contextlib
 import ctypes
 import datetime
 import importlib.util
@@ -93,6 +94,10 @@ HER_COMPUTER = (
     SAMURAI - 1
 )  # source: measured 24.12.2026 - the Rat read aiType 2 and computer player (currentAI) 1; hers by the same rule
 SEATS = "seats.txt"  # next to the bridge; the same file ai/eye/eye.lua reads (SEATS there)
+RECRUIT_SHOWN_WITHIN = (
+    64  # source: measured 24.12.2026, team probes 2 to 7 (BEFEHLE.md section 7) - the eye shows a
+)
+# recruit 32 to 64 ticks after the command
 BACK_OFF = 2  # source: own choice SAI 24.12.2026, not measured - after each list of everything that could not be had she lets twice as many views pass before she asks again
 GENERIC_WRITE = 0x40000000  # source: WinNT.h GENERIC_WRITE
 SHARE_READ = 0x1  # source: WinNT.h FILE_SHARE_READ
@@ -131,6 +136,7 @@ PURPOSE_TEXT = {  # what a purpose is called in her lines (ai/record/record.py P
     "selling": "Überschuss verkaufen",
     "income": "Waren zum Verkauf",
     "gold": "Gold für die Kämpfer, die sie braucht",
+    "reserve": "Rücklage an Gold - gerade ist kein Bedarf offen",
     "popularity": "Beliebtheit, die die Steuer trägt",
 }
 NO_MESSAGES = (
@@ -140,6 +146,9 @@ ALREADY_EXISTS = 183  # source: WinError.h ERROR_ALREADY_EXISTS
 LOG = os.path.join(
     os.path.expanduser("~"), "Documents", "DD-Berichte", "SAI", "SAI_samurai_lauf.txt"
 )
+# what the command channel prints for every order to units ("BEFEHL Tick ..."): into a file of its own, not into
+# her window - a quarter of the lines there were such lines (the second checker's P17, team probe 13)
+COMMAND_LOG = LOG.replace("_lauf.txt", "_befehle.txt")
 
 
 def building_table():
@@ -254,6 +263,9 @@ class Player:
         )
         # unit type -> recruits the game took that the eye does not show yet / the eye's count at her last view
         self.coming, self.shown = {}, {}
+        # a recruit order of which neither her gold nor her fire showed anything, until the eye tells (settle)
+        self.doubt = None
+        self.open_needs = []  # what she needs fighters for at this view (army.needs); empty while she is blind
         self.no_way = {}  # (verb, tile) of an order the game took no tile for -> (first unit, its tile) at that time
         # (unit type, free peasants, units of that type) of a recruit order nobody came of
         self.turned_down = None
@@ -780,9 +792,10 @@ class Player:
                 }
         self.books(view, picture)
         built = self.build(view, picture)
+        self.open_needs = []
+        self.muster(view, picture)
         self.provide(view, picture)
         self.trade(view, picture)
-        self.muster(view, picture)
         self.lead(view, picture)
         return built
 
@@ -830,7 +843,10 @@ class Player:
         trickle in then are no harvest."""
         ended = self.month_ended(view, picture)
         if ended:
-            self.growing = ended["people"] > 0
+            # settled once a month, like the rations: while it also followed the free room in her houses at every
+            # view, each new hovel turned it on and full houses turned it off again - five tax changes within 200
+            # ticks in team probe 12 (the second checker's P9, 24.12.2026)
+            self.growing = ended["people"] > 0 or picture["population"] < picture["housing"]
             ended["food"] += self.sold_food  # what she sold of it she had grown too
             if self.sales:
                 sold = ", ".join(
@@ -855,7 +871,9 @@ class Player:
         tick = view["tick"]
         hundredths = situation.HUNDREDTHS  # as the game counts popularity
         ended = self.ended
-        growing = self.growing or picture["population"] < picture["housing"]
+        growing = self.growing
+        week = tick // economy.WEEK_TICKS
+        gold_for = "gold" if self.open_needs else "reserve"
         taxed = {
             "popularity": round(picture["popularity"] * hundredths),
             "change": round(picture["weekly_change_without_tax"] * hundredths),
@@ -868,12 +886,12 @@ class Player:
             ("tax", hands.TAX, picture["tax_level"], economy.tax_level(picture, growing), taxed),
             ("rations", hands.RATIONS, picture["rations"], self.rations, fed),
         )
-        purposes = {"tax": "gold", "rations": "popularity"}
+        purposes = {"tax": gold_for, "rations": "popularity"}
         for verb, command, shown, level, because in rules:
             if level == shown:
                 self.levels.pop(verb, None)  # the eye shows what she wants: nothing is open
                 continue
-            if self.stopped or self.levels.get(verb) == (shown, level):
+            if self.stopped or self.levels.get(verb) == (shown, level, week):
                 continue
             because = dict(because, shown=shown)
             try:
@@ -891,7 +909,7 @@ class Player:
                 self.halt(tick, "Der Befehl für %s" % LEVELS[verb])
                 return
             if taken:  # only a command the game took is not sent again while the eye shows the same
-                self.levels[verb] = (shown, level)
+                self.levels[verb] = (shown, level, week)
             answer = "queued" if taken else "refused"
             self.note(
                 "order",
@@ -909,19 +927,21 @@ class Player:
                 )
             elif verb == "tax":
                 self.say(
-                    "Takt %d: stellt die Steuer von Stufe %d auf Stufe %d. Beliebtheit %d, ohne Steuer %+.1f je Woche."
+                    "Takt %d: stellt die Steuer von Stufe %d auf Stufe %d. Zweck: %s. Beliebtheit %d, ohne Steuer "
+                    "%+.1f je Woche."
                     % (
                         tick,
                         shown,
                         level,
+                        PURPOSE_TEXT[gold_for],
                         picture["popularity"],
                         picture["weekly_change_without_tax"],
                     )
                 )
             else:
                 self.say(
-                    "Takt %d: stellt die Rationen von Stufe %d auf Stufe %d. Nahrung im Lager: %d."
-                    % (tick, shown, level, picture["food"])
+                    "Takt %d: stellt die Rationen von Stufe %d auf Stufe %d. Zweck: %s. Nahrung im Lager: %d."
+                    % (tick, shown, level, PURPOSE_TEXT["popularity"], picture["food"])
                 )
 
     def trade(self, view, picture):
@@ -930,12 +950,13 @@ class Player:
         tick = view["tick"]
         if self.stopped:
             return
+        gold_for = "gold" if self.open_needs else "reserve"
         for ware, stock, kept in economy.surplus(picture, self.cost, self.wood_before):
             if self.sold.get(ware) == stock:
                 continue
             because = {"stock": stock, "kept": kept, "gold": picture["gold"]}
             order = {"verb": "sell", "ware": ware, "number": economy.LOT, "because": because}
-            order["purpose"] = "gold"
+            order["purpose"] = gold_for
             try:
                 taken = self.hands.sell(ware)
             except hands.NotStamped:
@@ -956,8 +977,8 @@ class Player:
             if ware not in self.selling:
                 self.selling.add(ware)
                 self.say(
-                    "Takt %d: verkauft ab jetzt am Markt, was sie an %s nicht braucht (Vorrat %d, sie behält %d)."
-                    % (tick, WARES[ware][1], stock, kept)
+                    "Takt %d: verkauft ab jetzt am Markt, was sie an %s nicht braucht (Vorrat %d, sie behält %d). "
+                    "Zweck: %s." % (tick, WARES[ware][1], stock, kept, PURPOSE_TEXT[gold_for])
                 )
 
     def muster(self, view, picture):
@@ -987,29 +1008,29 @@ class Player:
             taken = min(asked["number"], max(0, by_gold, by_fire))
             self.asked = None
             self.coming[kind] = self.coming.get(kind, 0) + taken
-            self.note(
-                "outcome",
-                tick,
-                order_tick=asked["tick"],
-                unit_type=kind,
-                number=taken,
-                result="recruited" if taken else "not_recruited",
-            )
-            if not taken:
+            if self.doubt and self.doubt["type"] == kind:
+                self.doubt["known"] += taken  # these she can account for
+            if taken:
+                self.recruited(tick, asked, taken)
+            else:
+                # neither her gold nor her fire shows a recruit. That is no proof: gold that came in at the same
+                # moment hides the price, and a peasant who came hides the one who left (the second checker's
+                # P13: at least four of five such lines in team probe 10 were wrong). The eye tells (settle)
                 self.turned_down = (kind, free, have.get(kind, 0))
-                self.say(
-                    "Takt %d: Von %d %s hat das Spiel keinen angeworben."
-                    % (tick, asked["number"], RECRUITS[kind])
-                )
+                if not self.doubt:
+                    known = have.get(kind, 0) + self.coming.get(kind, 0)
+                    self.doubt = dict(asked, known=known)
         away = picture["busy_peasants"]
         for kind in sorted(self.coming):
             came = max(0, have.get(kind, 0) - self.shown.get(kind, 0))
             self.coming[kind] = min(max(0, self.coming[kind] - came), away)
             away -= self.coming[kind]
         self.shown = dict(have)
+        self.settle(tick, have)
         reckoned = dict(picture, idle_peasants=free, units=dict(have), coming=dict(self.coming))
         for kind, number in self.coming.items():
             reckoned["units"][kind] = have.get(kind, 0) + number
+        self.open_needs = army.needs(reckoned)
         wanted = army.recruit(reckoned)
         if wanted is None:
             return
@@ -1049,6 +1070,37 @@ class Player:
             "Takt %d: wirbt %d %s an. Zweck: %s (es fehlen %d von %d). Gold %d, freie Bauern %d."
             % (tick, taken, RECRUITS[kind], what_for, need["missing"], need["size"], gold, free)
         )
+
+    def recruited(self, tick, order, number):
+        """Into the record: how many recruits of an order the game took."""
+        self.note(
+            "outcome",
+            tick,
+            order_tick=order["tick"],
+            unit_type=order["type"],
+            number=number,
+            result="recruited" if number else "not_recruited",
+        )
+
+    def settle(self, tick, have):
+        """A recruit order of which her gold and her fire showed nothing: somebody was recruited after all when
+        the eye shows more units of that kind than she can account for; nobody was when none has shown after
+        the time a recruit takes to show and nobody else of that kind is on his way."""
+        doubt = self.doubt
+        if not doubt:
+            return
+        kind = doubt["type"]
+        more = have.get(kind, 0) + self.coming.get(kind, 0) - doubt["known"]
+        if more > 0:
+            self.doubt = self.turned_down = None
+            self.recruited(tick, doubt, min(doubt["number"], more))
+        elif tick - doubt["tick"] > RECRUIT_SHOWN_WITHIN and not self.coming.get(kind):
+            self.doubt = None
+            self.recruited(tick, doubt, 0)
+            self.say(
+                "Takt %d: Von %d %s hat das Spiel keinen angeworben."
+                % (tick, doubt["number"], RECRUITS[kind])
+            )
 
     def lead(self, view, picture):
         """Her fighters: what her council decides for this picture (ai/brain/army.py), handed to the game order by
@@ -1197,7 +1249,10 @@ class Player:
             return self.season[1:]
         first = self.group_first
         if first is not None and first not in self.farms:
-            return True, False  # the group's first farm is ordered and not built yet
+            # she comes here only while no order waits for the eye (build): the first farm of the group stood
+            # and is gone. Her newest farm speaks for the group now - else this read as "ordered and not built
+            # yet" for good, and no farm was held back any more (the second checker's P12)
+            first = self.group_first = None
         first = first or self.farms[-1]
         size = self.table[growth.APPLE_FARM]["b"]
         grown = layout.stage(first, size, self.hands.orchards(self.read_file))
@@ -1658,6 +1713,19 @@ def release_seats(held, bridge):
             pass
 
 
+def drop_seat(held, bridge, others):
+    """One of her places gives up while she goes on playing others: the order for the eye is written anew and
+    names the others, each by its number - the order "every place of her kind" would hold the place that gave up
+    too, and the eye would hand it back to her at every view (the second checker's P16). With no other place the
+    order ends."""
+    if not held or not others:
+        release_seats(held, bridge)
+        return
+    os.lseek(held[0], 0, os.SEEK_SET)
+    os.truncate(held[0], 0)
+    os.write(held[0], " ".join("%d:*" % place for place in sorted(others)).encode("ascii"))
+
+
 def game_description(base):
     """What tells this game and its balance from another one, for the header of a record."""
     from selfaware.game.ucp import instanzen
@@ -1752,7 +1820,11 @@ def main(argv):
         """Through the command channel - but nothing into a game that has ended (ended() says why)."""
         if ended(k32, running["process"]):
             raise hands.NoAnswer("the game has ended")
-        return shc.senden(commands)
+        with (
+            io.open(COMMAND_LOG, "a", encoding="utf-8") as lines,
+            contextlib.redirect_stdout(lines),
+        ):
+            return shc.senden(commands)
 
     def lord_lock(tick, units, place):
         """Daniel's lord rules of 11.10.2026 sit in the command channel (selfaware.execution.lordschutz: no attack
@@ -1776,7 +1848,9 @@ def main(argv):
             journal=record.Journal(MATCHES, game, utc_now, new_id, speak, head, seat=place),
             since=since,
             snapshot_ticks=getattr(limits, "SNAPSHOT_TICKS", None),
-            release=lambda: release_seats(held, bridge),
+            release=lambda: drop_seat(
+                held, bridge, [p for p in player.players if p not in (None, place)]
+            ),
             how=how,
             lock=lord_lock,
             seat_kept=seat_kept,

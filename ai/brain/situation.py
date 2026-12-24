@@ -208,8 +208,11 @@ def read(view, units, keeps, me):
             place: sum(
                 number
                 for kind, number in owned(view["units"], place).items()
-                if kind in MELEE + RANGED and kind not in RAIDERS
+                if kind in MELEE + RANGED and kind not in RAIDERS + (ASSASSIN,)
             )
+            # his assassins only as far as she sees them: the eye's count holds the hidden ones too (fairness F9,
+            # the second checker's P11)
+            + sum(1 for u in hostile if u["owner"] == place and u["type"] == ASSASSIN)
             for place in enemies
         },
     }

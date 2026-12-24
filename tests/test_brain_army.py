@@ -88,6 +88,15 @@ def test_every_recruit_is_for_a_need_that_is_open_and_the_order_names_it():
     }
 
 
+def test_gold_is_not_spent_on_a_later_need_while_her_most_urgent_one_waits(monkeypatch):
+    # the guard of her keep comes first: while she cannot pay an archer she recruits no swordsman either, however
+    # cheap he is - the gold would be gone when the archer is due
+    monkeypatch.setitem(army.PRICE, 75, 10)
+    short = army.GOLD_RESERVE + army.PRICE[ARCHER] - 1
+    assert recruit(gold=short) is None
+    assert recruit(gold=short, archers=army.GUARD_SIZE) == (75, army.WAVE)
+
+
 def test_with_her_guard_and_her_host_complete_she_recruits_nobody_however_much_gold_she_has():
     # team probes 9 and 10 (24.12.2026): she recruited swordsmen without end, 51 melee units at tick 12000
     guard, host = army.GUARD_SIZE, army.ATTACK_SIZE
