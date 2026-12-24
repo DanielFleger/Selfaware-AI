@@ -1,4 +1,4 @@
-"""Install SamurAI's character (name, picture, texts, empty castle) into a game instance.
+"""Install SamurAI's character (name, picture, texts, empty castle, start troops) into a game instance.
 
     py -3 ai/character/install.py            instance from SHC_INSTANZ, default vanilla
 
@@ -33,7 +33,9 @@ CHARACTER = "SamurAI"
 SLOT = "abbot"  # aiSwapper's name of the lobby place; Daniel 15.11.2026: SamurAI sits on the Abbot's place
 PLUGIN, PLUGIN_VERSION = "Selfaware-AI", "0.2.0"
 PLUGIN_FOLDER = "%s-%s" % (PLUGIN, PLUGIN_VERSION)
-SWAPPED_PARTS = ("lines", "portrait", "aiv")
+# startTroops: Daniel 24.12.2026 "einfac[h] die default arabischen starteinheiten" - the troops the game gives a human
+# with the Arabian lord, read from the game's own table (assets/ai/SamurAI/QUELLE_starttruppen.txt says where)
+SWAPPED_PARTS = ("lines", "portrait", "aiv", "startTroops")
 # what aiSwapper needs, in loading order, with the versions the team-liga instance runs (its ucp-config.yml, 22.12.2026)
 MODULES = (
     ("gmResourceModifier", "0.2.0"),
@@ -105,11 +107,27 @@ def copy_modules(target, source):
     return done
 
 
+def switched(meta):
+    """The character's meta file with every swapped part switched on. aiSwapper swaps a part only when the character
+    says so in its own meta file as well as the config - with the switch off it keeps the Abbot's part and says
+    nothing. The file in assets is not touched: it is kept as it came (docs/relocations.json)."""
+    new = copy.deepcopy(meta)
+    for part in SWAPPED_PARTS:
+        new.setdefault("switched", {})[part] = True
+    return new
+
+
 def build_plugin(target):
     to = os.path.join(target, "ucp", "plugins", PLUGIN_FOLDER)
     shutil.copytree(os.path.join(HERE, "plugin"), to, dirs_exist_ok=True)
     character = os.path.join(REPO, "assets", "ai", CHARACTER)
-    shutil.copytree(character, os.path.join(to, "resources", "ai", CHARACTER), dirs_exist_ok=True)
+    installed = os.path.join(to, "resources", "ai", CHARACTER)
+    shutil.copytree(character, installed, dirs_exist_ok=True)
+    meta = os.path.join(installed, "meta.json")
+    new = switched(json.load(io.open(meta, encoding="utf-8")))
+    io.open(meta, "w", encoding="utf-8", newline="\n").write(
+        json.dumps(new, indent=2, ensure_ascii=False) + "\n"
+    )
     return to
 
 

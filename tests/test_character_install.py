@@ -35,7 +35,7 @@ def test_the_abbots_texts_picture_and_castle_are_swapped_in_both_parts():
     cfg = install.merged(vanilla())
     for part in ("config-sparse", "config-full"):
         swap = cfg[part]["modules"]["aiSwapper"]["config"]["ai"]["abbot"]
-        assert sorted(swap) == ["aiv", "lines", "portrait"]
+        assert sorted(swap) == ["aiv", "lines", "portrait", "startTroops"]
         for entry in swap.values():
             assert entry == {
                 "contents": {
@@ -78,3 +78,25 @@ def test_another_swap_in_the_config_is_kept():
     cfg["config-full"]["modules"]["aiSwapper"] = {"config": {"ai": {"rat": other}}}
     ai = install.merged(cfg)["config-full"]["modules"]["aiSwapper"]["config"]["ai"]
     assert ai["rat"] == other and "abbot" in ai
+
+
+def test_every_swapped_part_is_switched_on_in_the_installed_meta_file_and_the_given_one_stays():
+    # aiSwapper swaps a part only when the character's meta file says so too; with the switch off it silently keeps
+    # the Abbot's start troops (read in aiSwapper 1.3.0, scripts/troops.lua, 24.12.2026)
+    meta = {"name": "SamurAI", "switched": {"lines": True, "startTroops": False, "speech": False}}
+    new = install.switched(meta)
+    assert all(new["switched"][part] is True for part in install.SWAPPED_PARTS)
+    assert new["switched"]["speech"] is False and new["name"] == "SamurAI"
+    assert meta["switched"]["startTroops"] is False
+    assert install.switched({"name": "x"})["switched"] == dict.fromkeys(install.SWAPPED_PARTS, True)
+
+
+def test_the_characters_start_troops_are_the_default_arabian_ones():
+    # Daniel 24.12.2026: "einfac[h] die default arabischen starteinheiten" - read from the game's own table
+    import json
+
+    path = PATH.parent.parent.parent / "assets" / "ai" / "SamurAI" / "character.json"
+    troops = json.loads(path.read_text(encoding="utf-8"))["startTroops"]
+    assert troops["normal"] == {"ArabArcher": 6, "Slave": 6}
+    assert troops["crusader"] == {"ArabArcher": 50, "ArabSwordsman": 10}
+    assert troops["deathmatch"] == troops["normal"]

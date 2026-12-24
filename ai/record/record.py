@@ -11,8 +11,11 @@ The text is plain ASCII; what the game itself names (a map) is kept, escaped.
 A line has a "kind":
   header    the game, its balance, the map, the mark of the match, the places that hold a keep - the first line
   event     something that happened (EVENTS)
-  decision  what her brain asked for, the numbers it looked at, where, and what the game answered (ANSWERS)
-  outcome   whether the eye showed the building of an order (RESULTS)
+  decision  the building her brain asked for, the numbers it looked at, where, and what the game answered (ANSWERS)
+  outcome   whether the eye showed the building of an order, or the recruits of one (RESULTS)
+  order     what she told her units or her castle beyond building (VERBS): recruits, the tax, the rations, and where
+            her fighters go or whom they attack - with the way she plays just then (MODES), the numbers the order rests
+            on, and what the game answered (ORDER_ANSWERS)
   snapshot  every unit and every building of the map at one tick, as two tables with English column names
             (ai/record/tables.py). It is marked "all_knowing": it holds what no player sees - the other castles'
             stores, every unit's target (Daniel 04.11.2026: she may use only what a human can see).
@@ -22,11 +25,12 @@ every tick she sees (Daniel 24.12.2026: "jeden takt, später wenn man merkt dass
 weniger"), so they are by far the most of what is written, and the record stays small enough to be read whole whenever
 she comes into a match. Whoever learns from records for her play reads the records and never opens those files.
 
-One match, one record - through saves and loads (Daniel 24.12.2026: "es soll übernehmen können egal welches spiel geladne
+One match and one of her places, one record - through saves and loads (Daniel 24.12.2026: "es soll übernehmen können egal welches spiel geladne
 wird und dir richtigen befehle lesen können"). A match is known by its "seed": the game's random start value, which the
 lobby's start button sets from the clock and a saved game keeps (ai/eye/eye.lua SEED; measured 24.12.2026 in two matches
 and four saves: the second the match was started, the same after every load). It is a mark for finding the record, no
-knowledge about the match.
+knowledge about the match. Where her program plays several places of one match (Daniel 24.12.2026: a team that "hat auch
+eine samurai"), each place has a record of its own; the header names the place as "seat".
 
 A record has PARTS. The first begins with the header; every time she comes back into the match an event "resumed" begins
 the next (its field "segment" is the part's number). A match that is loaded goes on from an earlier point, so the parts
@@ -72,7 +76,7 @@ EXE = "Stronghold Crusader.exe"  # the program that runs in every instance (tool
 ENDING = ".jsonl.gz"  # of a record's file name
 SNAPSHOTS = ".snapshots-%d.jsonl.gz"  # of a file with snapshots: the record's name with this ending and the part's number
 
-KINDS = ("header", "event", "decision", "outcome", "snapshot")
+KINDS = ("header", "event", "decision", "outcome", "order", "snapshot")
 EVENTS = (
     "place_taking",  # she writes the human entry of a computer place
     "place_taken",  # the eye shows the place as hers
@@ -98,7 +102,42 @@ ANSWERS = (
     "no_place",  # the game offers no free place within her reach
     "no_answer",  # a wide place search stayed without an answer
 )
-RESULTS = ("confirmed", "not_built")
+RESULTS = (
+    "confirmed",  # the eye shows the building
+    "not_built",  # it did not show it in time
+    "recruited",  # the recruits of an order have come: the eye shows "number" more units of that kind
+    "not_recruited",  # nobody came of it
+)
+VERBS = (
+    "recruit",  # "number" units of "unit_type"
+    "tax",  # the tax level "level"
+    "rations",  # the ration level "level"
+    "guard",  # "units" walk to the tile "to" and stay there
+    "move",  # "units" walk to the tile "to", on their way to something
+    "attack",  # "units" attack the unit "target"
+)
+ORDER_ANSWERS = (
+    "queued",  # the game took it into its command queue
+    "refused",  # the game did not take it, or the command channel's lord lock took it out
+    "no_way",  # the game takes no tile near "around" as a destination: nothing was sent
+    "not_stamped",  # it went in without her place as its sender
+)
+MODES = (
+    "guard",
+    "defend",
+    "help",
+    "march",
+    "assault",
+)  # how her council plays: ai/brain/army.py MODES
+REASONS = (  # why an order to her fighters was given: ai/brain/army.py REASONS, where each is explained
+    "guard_home",
+    "threat_at_home",
+    "ally_threatened",
+    "threat_at_ally",
+    "strong_enough",
+    "lord_not_seen",
+    "lord_in_reach",
+)
 HOWS = (
     "told",  # Daniel named the place when he started her
     "record",  # the record of the match names it
@@ -106,19 +145,21 @@ HOWS = (
 )
 WORDS = frozenset(
     """kind format language match time_utc written_by commit game instance folder exe_bytes extensions name
-    version map seed tick places place ai_type population housing home reach trees costs wanted because wood peasants
+    version map seed seat tick places place ai_type population housing home reach trees costs wanted because wood peasants
     open_jobs have around answer order_tick result how human_entry current_ai segment parent all_knowing units
-    buildings columns rows""".split()
+    buildings columns rows verb mode to target unit_type number level reason melee ranged threats gold
+    idle_peasants popularity change shown""".split()
 )
 TEXTS = frozenset(
     """kind language match time_utc written_by commit instance folder name version map wanted answer result
-    how columns""".split()
+    how columns verb mode reason""".split()
 )  # the only fields that may hold text; every other field holds numbers, lists or further fields
 FIELDS = {  # what a line of each kind may carry beside its kind
-    "header": "format language match time_utc written_by commit game map seed tick places".split(),
+    "header": "format language match time_utc written_by commit game map seed seat tick places".split(),
     "event": "tick name place how human_entry current_ai home reach trees costs segment parent".split(),
     "decision": "tick wanted because around place answer".split(),
-    "outcome": "tick order_tick wanted place result".split(),
+    "outcome": "tick order_tick wanted place unit_type number result".split(),
+    "order": "tick verb mode units around to target unit_type number level because answer".split(),
     "snapshot": "tick all_knowing units buildings".split(),
 }
 CODE_NAME = re.compile(r"^[A-Z][A-Z0-9_]*$")  # a name of the game's own code, like BT_GRANARY
@@ -127,6 +168,8 @@ LISTED = (
     ("event", "name", EVENTS),
     ("decision", "answer", ANSWERS),
     ("outcome", "result", RESULTS),
+    ("order", "verb", VERBS),
+    ("order", "answer", ORDER_ANSWERS),
 )
 
 
@@ -151,9 +194,15 @@ def check(line):
         raise ValueError("a record has no lines of the kind %r" % (kind,))
     strange = sorted(set(line) - {"kind"} - set(FIELDS[kind]))
     if strange:
-        raise ValueError("a record's %s carries no field %s (ai/record/record.py, FIELDS)" % (kind, strange))
-    if "wanted" in line and not (isinstance(line["wanted"], str) and CODE_NAME.match(line["wanted"])):
-        raise ValueError("%r is no name of the game's own code for what she wanted" % (line["wanted"],))
+        raise ValueError(
+            "a record's %s carries no field %s (ai/record/record.py, FIELDS)" % (kind, strange)
+        )
+    if "wanted" in line and not (
+        isinstance(line["wanted"], str) and CODE_NAME.match(line["wanted"])
+    ):
+        raise ValueError(
+            "%r is no name of the game's own code for what she wanted" % (line["wanted"],)
+        )
     for name, value in _fields(line):
         if not isinstance(name, str) or not (name in WORDS or CODE_NAME.match(name)):
             raise ValueError("%r is no field of a record (ai/record/record.py, WORDS)" % (name,))
@@ -164,16 +213,25 @@ def check(line):
             raise ValueError("%r is no %s of a record's %s" % (line.get(field), field, kind))
     if "how" in line and line["how"] not in HOWS:
         raise ValueError("%r is no way she comes to a place (HOWS)" % (line["how"],))
+    if "mode" in line and line["mode"] not in MODES:
+        raise ValueError("%r is no way her council plays (MODES)" % (line["mode"],))
+    for name, value in _fields(line):
+        if name == "reason" and value not in REASONS:
+            raise ValueError("%r is no reason for an order to her fighters (REASONS)" % (value,))
     if kind == "snapshot":
         if line.get("all_knowing") is not True:
-            raise ValueError("a snapshot holds what no player sees and has to be marked all_knowing")
+            raise ValueError(
+                "a snapshot holds what no player sees and has to be marked all_knowing"
+            )
         for part, names in (("units", tables.UNIT_NAMES), ("buildings", tables.BUILDING_NAMES)):
             table = line.get(part)
             if not isinstance(table, dict) or set(table) != {"columns", "rows"}:
                 raise ValueError("a snapshot has no table of %s with columns and rows" % part)
             unknown = [name for name in table["columns"] if name not in names]
             if unknown:
-                raise ValueError("%r is no column of a snapshot's %s (ai/record/tables.py)" % (unknown, part))
+                raise ValueError(
+                    "%r is no column of a snapshot's %s (ai/record/tables.py)" % (unknown, part)
+                )
 
 
 class Record:
@@ -206,7 +264,9 @@ def snapshot_files(path):
         names = os.listdir(os.path.dirname(path) or ".")
     except OSError:
         return found
-    shape = re.compile(re.escape(os.path.basename(stem)) + re.escape(SNAPSHOTS).replace("%d", r"(\d+)") + "$")
+    shape = re.compile(
+        re.escape(os.path.basename(stem)) + re.escape(SNAPSHOTS).replace("%d", r"(\d+)") + "$"
+    )
     for name in names:
         fits = shape.match(name)
         if fits:
@@ -302,7 +362,9 @@ def describe_game(folder, instance):
     except OSError:
         size = None
     try:
-        with io.open(os.path.join(folder, "ucp-config.yml"), encoding="utf-8", errors="replace") as f:
+        with io.open(
+            os.path.join(folder, "ucp-config.yml"), encoding="utf-8", errors="replace"
+        ) as f:
             config = f.read()
     except OSError:
         config = ""
@@ -346,7 +408,9 @@ def parts(lines):
         if line.get("name") == "resumed" or not found:
             number = line.get("segment") if line.get("name") == "resumed" else 1
             start = line.get("tick", 0)
-            found.append({"number": number or len(found) + 1, "start": start, "end": start, "lines": []})
+            found.append(
+                {"number": number or len(found) + 1, "start": start, "end": start, "lines": []}
+            )
         part = found[-1]
         part["lines"].append(line)
         part["end"] = max(part["end"], line.get("tick", part["end"]))
@@ -431,16 +495,17 @@ class Journal:
     from the statistics (her line and this behaviour: Daniel's yes to the plan of 24.12.2026). A name that is not listed
     is a mistake in her own code and is not caught here."""
 
-    def __init__(self, folder, game, now, new_id, say, commit=None):
+    def __init__(self, folder, game, now, new_id, say, commit=None, seat=None):
         self.folder, self.game, self.now, self.new_id = folder, game, now, new_id
-        self.say, self.commit = say, commit
+        self.say, self.commit, self.seat = say, commit, seat
         self.record = self.stream = None
 
     def find(self, seed, map_name=None):
         """(path, lines) of the newest record of this game for the match with this mark, or None. A record that names
         another map is not this match's, whatever its mark (a match started without the lobby's start button keeps the
         mark of the game run); a map that is not named on one side - it is empty after a load in a fresh game run -
-        decides nothing."""
+        decides nothing. A journal that keeps the record of one place (seat) takes no record of another place: one
+        whose header names another seat, or - records from before 24.12.2026 name none - in which she held another."""
         if seed is None:
             return None
         try:
@@ -456,7 +521,12 @@ class Journal:
                 continue
             if map_name and head.get("map") and head["map"] != map_name:
                 continue
-            return path, read(path)
+            lines = read(path)
+            if self.seat is not None:
+                theirs = head.get("seat") if head.get("seat") is not None else her_place(lines)
+                if theirs not in (None, self.seat):
+                    continue
+            return path, lines
         return None
 
     def enter(self, view, places):
@@ -475,6 +545,7 @@ class Journal:
             game=self.game,
             map=view.get("map"),
             seed=view.get("seed"),
+            seat=self.seat,
             tick=view["tick"],
             places=places,
         )

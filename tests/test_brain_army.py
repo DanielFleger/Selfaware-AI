@@ -1,0 +1,432 @@
+"""SamurAI's army (ai/brain/army.py): whom she recruits, and the orders of her council.
+
+Four places as in the team match of 24.12.2026: the human (1) and SamurAI (2) against SamurAI (3) and the Snake (4).
+The pictures come from the real ai/brain/situation.py, so the two files are tested together."""
+
+import importlib.util
+from pathlib import Path
+
+import pytest
+
+BRAIN = Path(__file__).resolve().parent.parent / "ai" / "brain"
+
+
+def load(name):
+    spec = importlib.util.spec_from_file_location("samurai_" + name, BRAIN / (name + ".py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+army, situation = load("army"), load("situation")
+
+KEEPS = {
+    1: (73, 207),
+    2: (131, 268),
+    3: (272, 139),
+    4: (322, 198),
+}  # source: measured 24.12.2026 on the map Green Haven
+TEAMS = {1: 1, 2: 1, 3: 2, 4: 2}
+MONK, ARCHER, LORD = 37, 70, 55
+HERS, ALLY, NEAREST = 2, 1, 3  # the keep of place 3 is nearer to hers than the Snake's
+HOME, FRONT = KEEPS[HERS], army.beside(KEEPS[HERS])
+EARLY, LATE = 500, army.NO_LORD_ATTACK_BEFORE
+STAGE = army.staging_tile(HOME, KEEPS[NEAREST])
+ARCHERS = [901, 902]
+HOST = list(range(101, 101 + army.ATTACK_SIZE))  # just enough melee units to attack
+LORD_NR = 803
+
+
+# --- recruiting ---
+
+
+def recruit(gold=5000, idle=20, archers=0, post=1):
+    s = {"gold": gold, "idle_peasants": idle, "buildings": {8: post} if post else {}}
+    return army.recruit(dict(s, units={ARCHER: archers} if archers else {}))
+
+
+def test_she_recruits_nobody_without_a_mercenary_post():
+    assert recruit(post=0) is None and recruit() is not None
+
+
+def test_she_recruits_the_archers_of_the_guard_first_and_then_swordsmen():
+    size = army.GUARD_SIZE
+    assert recruit() == (70, army.WAVE)
+    assert recruit(archers=size - 1) == (70, 1)
+    assert recruit(archers=size) == (75, army.WAVE)
+
+
+def test_the_gold_reserve_is_never_touched():
+    reserve = army.GOLD_RESERVE
+    assert recruit(gold=reserve + 74) is None
+    assert recruit(gold=reserve + 75) == (70, 1)
+    assert recruit(gold=reserve + 79, archers=army.GUARD_SIZE) is None
+    assert recruit(gold=reserve + 160, archers=army.GUARD_SIZE) == (75, 2)
+    assert recruit(gold=0) is None
+
+
+def test_some_peasants_stay_for_the_economy():
+    kept = army.PEASANTS_KEPT
+    assert recruit(idle=0) is None and recruit(idle=kept) is None
+    assert recruit(idle=kept + 2) == (70, 2)
+
+
+# --- the council ---
+
+
+def unit(nr, owner, kind, at):
+    return {"nr": nr, "owner": owner, "type": kind, "x": at[0], "y": at[1]}
+
+
+def off(at, tiles):
+    return at[0] + tiles, at[1]
+
+
+def picture(
+    melee=(101, 102, 103), at=HOME, others=(), tick=EARLY, ranged=ARCHERS, keeps=KEEPS, blind=False
+):
+    """What she sees: her melee units all standing `at` one tile, her archers at home, and the `others`."""
+    names = ("popularity", "population", "housing", "tax_level", "rations", "pop_tax")
+    empty = dict.fromkeys(names + situation.PARTS, 0)
+    players = [dict(empty, slot=p, team=team, goods=[0] * 24) for p, team in TEAMS.items()]
+    units = [unit(nr, HERS, MONK, at) for nr in melee] + [unit(1, HERS, LORD, HOME)]
+    units += [unit(nr, HERS, ARCHER, HOME) for nr in ranged] + list(others)
+    view = {"tick": tick, "players": players, "units": [], "buildings": []}
+    return situation.read(view, None if blind else units, keeps, HERS)
+
+
+def raider(nr, place=HERS, tiles=5, kind=MONK):
+    """An enemy fighter near the keep of a place."""
+    return unit(nr, 4, kind, off(KEEPS[place], tiles))
+
+
+THE_LORD = unit(LORD_NR, NEAREST, LORD, KEEPS[NEAREST])
+
+
+def short(orders):
+    """The orders without their numbers: (verb, units, where or whom)."""
+    return [
+        (o["verb"], o["units"], *[o[key] for key in ("at", "to", "target") if key in o])
+        for o in orders
+    ]
+
+
+def on_guard(melee=(101, 102, 103), **more):
+    """A council whose units have their guard orders."""
+    council = army.Council()
+    council.decide(picture(melee, **more))
+    return council
+
+
+def assaulting():
+    council = on_guard(HOST)
+    council.decide(picture(HOST, tick=LATE, others=[THE_LORD]))
+    council.decide(picture(HOST, at=STAGE, tick=LATE + 1, others=[THE_LORD]))
+    assert council.mode == "assault"
+    return council
+
+
+def test_with_nothing_going_on_the_melee_guards_beside_the_keep_and_the_archers_at_it():
+    council = army.Council()
+    assert short(council.decide(picture())) == [
+        ("guard", [101, 102, 103], FRONT),
+        ("guard", ARCHERS, HOME),
+    ]
+    assert council.mode == "guard"
+
+
+def test_a_guard_order_is_given_once_and_a_new_unit_gets_its_own():
+    council = on_guard()
+    assert council.decide(picture()) == []
+    assert short(council.decide(picture([101, 102, 103, 104]))) == [("guard", [104], FRONT)]
+
+
+def test_a_threat_at_home_is_attacked_by_the_melee():
+    council = on_guard()
+    orders = council.decide(picture(others=[raider(701, tiles=9), raider(702, tiles=4)]))
+    assert short(orders) == [("attack", [101, 102, 103], 702)]
+    assert council.mode == "defend"
+
+
+def test_an_attack_is_not_ordered_twice_also_when_another_enemy_comes_nearer():
+    council = on_guard()
+    council.decide(picture(others=[raider(701, tiles=9)]))
+    assert council.decide(picture(others=[raider(701, tiles=8)])) == []
+    assert council.decide(picture(others=[raider(701, tiles=7), raider(702, tiles=2)])) == []
+
+
+def test_when_the_attacked_enemy_is_gone_the_next_one_is_attacked():
+    council = on_guard()
+    council.decide(picture(others=[raider(701, tiles=4), raider(702, tiles=9)]))
+    orders = council.decide(picture(others=[raider(702, tiles=9)]))
+    assert short(orders) == [("attack", [101, 102, 103], 702)]
+
+
+def test_when_the_threat_at_home_is_gone_the_melee_guards_again():
+    council = on_guard()
+    council.decide(picture(others=[raider(701)]))
+    assert short(council.decide(picture())) == [("guard", [101, 102, 103], FRONT)]
+    assert council.mode == "guard"
+
+
+def test_an_ally_in_danger_gets_half_of_the_melee_rounded_up():
+    council = on_guard()
+    orders = council.decide(picture(others=[raider(701, ALLY)]))
+    assert short(orders) == [("move", [101, 102], army.beside(KEEPS[ALLY]))]
+    assert council.mode == "help"
+
+
+def test_the_helpers_attack_the_enemy_at_the_allys_keep_once_they_are_there():
+    council = on_guard()
+    danger = [raider(701, ALLY, 9), raider(702, ALLY, 4)]
+    council.decide(picture(others=danger))
+    there = army.beside(KEEPS[ALLY])
+    just_not = off(there, army.ARRIVED + 1)
+    assert council.decide(picture(at=just_not, others=danger)) == []
+    orders = council.decide(picture(at=off(there, army.ARRIVED), others=danger))
+    assert short(orders) == [("attack", [101, 102], 702)]
+    # the fight leads them away from the tile: they are not sent back to it
+    assert council.decide(picture(at=off(there, 20), others=danger)) == []
+
+
+def test_when_the_ally_is_safe_the_helpers_guard_at_home_again():
+    council = on_guard()
+    council.decide(picture(others=[raider(701, ALLY)]))
+    assert short(council.decide(picture())) == [("guard", [101, 102], FRONT)]
+    assert council.mode == "guard"
+
+
+def test_the_helpers_stay_the_same_units_when_her_army_changes_meanwhile():
+    council = on_guard()
+    danger = [raider(701, ALLY)]
+    council.decide(picture(others=danger))
+    orders = council.decide(picture([101, 102, 103, 104, 105, 106], others=danger))
+    assert short(orders) == [("guard", [104, 105, 106], FRONT)]
+    assert council.decide(picture([101, 102], others=danger)) == []
+
+
+def test_a_threat_at_home_goes_before_the_help_for_an_ally():
+    council = on_guard()
+    council.decide(picture(others=[raider(701, ALLY)]))
+    orders = council.decide(picture(others=[raider(701, ALLY), raider(702)]))
+    assert short(orders) == [("attack", [101, 102, 103], 702)]
+    assert council.mode == "defend"
+
+
+def test_without_melee_units_an_ally_in_danger_changes_nothing():
+    council = on_guard(())
+    assert council.decide(picture((), others=[raider(701, ALLY)])) == []
+
+
+def test_before_daniels_tick_nobody_marches():
+    council = on_guard(HOST)
+    assert council.decide(picture(HOST, tick=LATE - 1, others=[THE_LORD])) == []
+    assert council.mode == "guard"
+    council.decide(picture(HOST, tick=LATE, others=[THE_LORD]))
+    assert council.mode == "march"
+
+
+def test_with_too_few_melee_units_she_does_not_march():
+    council = on_guard(HOST[1:])
+    assert council.decide(picture(HOST[1:], tick=LATE, others=[THE_LORD])) == []
+
+
+def test_the_march_leads_to_a_tile_before_the_nearest_enemy_keep_and_is_ordered_once():
+    council = on_guard(HOST)
+    orders = council.decide(picture(HOST, tick=LATE, others=[THE_LORD]))
+    assert short(orders) == [("move", HOST, STAGE)]
+    assert army.distance(STAGE, KEEPS[NEAREST]) == army.STAGING
+    on_the_way = picture(HOST, at=(200, 200), tick=LATE + 100, others=[THE_LORD])
+    assert council.decide(on_the_way) == [] and council.mode == "march"
+
+
+def test_of_two_enemy_keeps_equally_far_the_lower_place_is_the_goal():
+    keeps = {2: (100, 100), 3: (100, 200), 4: (200, 100)}
+    council = on_guard(HOST, keeps=keeps)
+    orders = council.decide(picture(HOST, at=(100, 100), tick=LATE, keeps=keeps))
+    assert short(orders) == [("move", HOST, (100, 200 - army.STAGING))]
+
+
+def test_at_the_tile_before_the_keep_the_enemy_lord_is_attacked_and_they_stay_at_it():
+    council = on_guard(HOST)
+    council.decide(picture(HOST, tick=LATE, others=[THE_LORD]))
+    orders = council.decide(picture(HOST, at=STAGE, tick=LATE + 1, others=[THE_LORD]))
+    assert short(orders) == [("attack", HOST, LORD_NR)] and council.mode == "assault"
+    # at the keep they are far from the tile again: no way back, no second order
+    at_the_lord = picture(HOST, at=KEEPS[NEAREST], tick=LATE + 2, others=[THE_LORD])
+    assert council.decide(at_the_lord) == [] and council.mode == "assault"
+
+
+def test_a_few_who_fell_behind_do_not_hold_the_others_back():
+    council = on_guard(HOST)
+    council.decide(picture(HOST, tick=LATE, others=[THE_LORD]))
+    s = picture(HOST, at=STAGE, tick=LATE + 1, others=[THE_LORD])
+    s["positions"].update(dict.fromkeys(HOST[:3], HOME))
+    council.decide(s)
+    assert council.mode == "assault"
+
+
+def test_a_lord_the_list_does_not_name_is_looked_for_at_his_keep():
+    council = on_guard(HOST)
+    council.decide(picture(HOST, tick=LATE))
+    orders = council.decide(picture(HOST, at=STAGE, tick=LATE + 1))
+    assert short(orders) == [("move", HOST, army.beside(KEEPS[NEAREST]))]
+    assert council.mode == "march"
+    seen = picture(HOST, at=KEEPS[NEAREST], tick=LATE + 2, others=[THE_LORD])
+    assert short(council.decide(seen)) == [("attack", HOST, LORD_NR)]
+
+
+def test_losses_do_not_turn_the_assault_around_and_recruits_guard_at_home():
+    council = assaulting()
+    left = HOST[2:] + [300]
+    s = picture(left, at=KEEPS[NEAREST], tick=LATE + 2, others=[THE_LORD])
+    assert short(council.decide(s)) == [("guard", [300], FRONT)]
+    assert council.mode == "assault"
+
+
+def test_an_assault_breaks_off_when_home_is_threatened():
+    council = assaulting()
+    s = picture(HOST, at=KEEPS[NEAREST], tick=LATE + 2, others=[THE_LORD, raider(701)])
+    assert short(council.decide(s)) == [("attack", HOST, 701)]
+    assert council.mode == "defend"
+
+
+def test_after_a_broken_off_assault_she_sets_off_anew_from_the_tile_before_the_keep():
+    council = assaulting()
+    council.decide(picture(HOST, tick=LATE + 2, others=[THE_LORD, raider(701)]))
+    orders = council.decide(picture(HOST, tick=LATE + 3, others=[THE_LORD]))
+    assert short(orders) == [("move", HOST, STAGE)] and council.mode == "march"
+
+
+def test_an_ally_in_danger_ends_the_march_half_helps_and_half_goes_home():
+    council = on_guard(HOST)
+    council.decide(picture(HOST, tick=LATE, others=[THE_LORD]))
+    s = picture(HOST, at=(200, 200), tick=LATE + 1, others=[THE_LORD, raider(701, ALLY)])
+    half = len(HOST) // 2
+    assert short(council.decide(s)) == [
+        ("move", HOST[:half], army.beside(KEEPS[ALLY])),
+        ("guard", HOST[half:], FRONT),
+    ]
+
+
+def test_when_the_enemys_keep_is_gone_the_next_one_is_the_goal():
+    council = assaulting()
+    keeps = {place: at for place, at in KEEPS.items() if place != NEAREST}
+    s = picture(HOST, at=KEEPS[NEAREST], tick=LATE + 2, keeps=keeps)
+    assert short(council.decide(s)) == [("move", HOST, army.staging_tile(HOME, KEEPS[4]))]
+
+
+def test_without_an_enemy_left_everybody_goes_home():
+    council = assaulting()
+    s = picture(HOST, at=KEEPS[NEAREST], tick=LATE + 2, keeps={1: KEEPS[1], 2: KEEPS[2]})
+    assert short(council.decide(s)) == [("guard", HOST, FRONT)] and council.mode == "guard"
+
+
+def test_an_enemy_lord_at_her_keep_is_not_attacked_before_daniels_tick():
+    # Daniel 11.10.2026: the enemy lord takes no damage in the first year of the game (lordschutz.py)
+    visitor = unit(LORD_NR, 4, LORD, off(HOME, 5))
+    council = on_guard()
+    assert council.decide(picture(others=[visitor])) == [] and council.mode == "guard"
+    orders = council.decide(picture(others=[visitor], tick=LATE))
+    assert short(orders) == [("attack", [101, 102, 103], LORD_NR)]
+
+
+def test_an_order_that_could_not_be_handed_to_the_game_comes_again_with_the_next_picture():
+    council = on_guard()
+    danger = picture(others=[raider(701)])
+    first = council.decide(danger)
+    assert council.decide(danger) == []  # given: not named a second time
+    council.forget([101, 103])
+    again = council.decide(danger)
+    assert short(again) == [("attack", [101, 103], 701)]
+    assert again[0]["because"]["reason"] == first[0]["because"]["reason"]
+
+
+def test_her_own_lord_never_gets_an_order():
+    orders = army.Council().decide(picture(others=[raider(701)]))
+    assert 1 not in [nr for order in orders for nr in order["units"]]
+
+
+def test_a_unit_that_is_gone_is_forgotten():
+    council = on_guard()
+    council.decide(picture([101, 102]))
+    assert short(council.decide(picture())) == [("guard", [103], FRONT)]
+
+
+def test_when_she_is_blind_she_orders_nothing_and_forgets_nothing():
+    council = on_guard()
+    assert council.decide(picture(blind=True)) == []
+    assert council.decide(picture()) == []
+
+
+def test_without_a_keep_of_her_own_she_orders_nothing():
+    assert army.Council().decide(picture(keeps={1: KEEPS[1], 3: KEEPS[3]})) == []
+
+
+def every_kind_of_order():
+    council = army.Council()
+    danger = [raider(701, ALLY)]
+    for s in (
+        picture(HOST),
+        picture(HOST, others=[raider(702)]),
+        picture(HOST, others=danger),
+        picture(HOST, at=army.beside(KEEPS[ALLY]), others=danger),
+        picture(HOST, tick=LATE),
+        picture(HOST, at=STAGE, tick=LATE),
+        picture(HOST, at=STAGE, tick=LATE, others=[THE_LORD]),
+    ):
+        for order in council.decide(s):
+            assert council.mode in army.MODES
+            yield order
+
+
+def test_every_order_tells_its_reason_and_the_numbers_it_rests_on():
+    told = [order["because"] for order in every_kind_of_order()]
+    assert {because.pop("reason") for because in told} == set(army.REASONS)
+    assert all(type(number) is int for because in told for number in because.values())
+
+
+@pytest.mark.parametrize("keep", [HOME, off(HOME, army.STAGING), off(HOME, 3)])
+def test_a_keep_nearer_than_the_staging_way_is_attacked_from_home(keep):
+    assert army.staging_tile(HOME, keep) == HOME
+
+
+def stopped(units, at, idle, **more):
+    """A picture in which the units named `idle` stand with nothing to do."""
+    return dict(picture(units, at=at, **more), idle=list(idle))
+
+
+def test_a_unit_that_stands_short_of_the_tile_it_was_sent_to_gets_its_order_again():
+    # measured 24.12.2026 (team probe 4): monks stood where a fight on the march had ended, and never walked on
+    council = on_guard(HOST)
+    council.decide(picture(HOST, tick=LATE, others=[THE_LORD]))
+    half_way = (200, 200)
+    walking = picture(HOST, at=half_way, tick=LATE + 100, others=[THE_LORD])
+    assert council.decide(walking) == []  # on their way: nothing
+    stuck = stopped(HOST, half_way, HOST[:3], tick=LATE + 200, others=[THE_LORD])
+    assert short(council.decide(stuck)) == [("move", HOST[:3], STAGE)]
+    # at the same tile again: the order did not move them, it is not given a third time
+    assert council.decide(stuck) == []
+
+
+def test_a_unit_that_stands_at_its_tile_is_left_alone():
+    council = on_guard()
+    assert council.decide(stopped([101, 102, 103], FRONT, [101, 102, 103])) == []
+    near = off(FRONT, army.ARRIVED)
+    assert council.decide(stopped([101, 102, 103], near, [101, 102, 103])) == []
+
+
+def test_a_guard_that_a_fight_led_away_is_sent_back_to_its_tile():
+    council = on_guard()
+    away = off(FRONT, army.ARRIVED + 5)
+    assert short(council.decide(stopped([101, 102, 103], away, [102]))) == [("guard", [102], FRONT)]
+
+
+def test_a_unit_that_stands_while_its_target_lives_is_sent_at_it_again_once_per_tile():
+    council = on_guard()
+    danger = [raider(701)]
+    council.decide(picture(others=danger))
+    moved = off(HOME, 3)
+    again = council.decide(stopped([101, 102, 103], moved, [101], others=danger))
+    assert short(again) == [("attack", [101], 701)]
+    assert council.decide(stopped([101, 102, 103], moved, [101], others=danger)) == []

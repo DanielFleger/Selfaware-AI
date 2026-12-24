@@ -28,6 +28,7 @@ PLAYERS, PLAYER_SIZE, AI_TYPE = (
 )  # source: ai/eye/eye.lua PLAYERS, PLAYER_SIZE and P.ai_type (the same numbers)
 MAP_NAME = 0x01A22F9C  # source: ai/eye/eye.lua MAP_NAME (the same address)
 SEED = 0x01A279C4  # source: ai/eye/eye.lua SEED (the same address)
+TEAMS = 0x0117D548  # source: ai/eye/eye.lua TEAMS (the same address)
 MATCH, MENU, LOBBY = (
     14,
     41,
@@ -130,15 +131,47 @@ def test_her_own_kind_of_place_gets_its_entry_back_wherever_it_sits(eye):
     assert memory[FULL_ID + 2 * 4] == GONE  # the Rat is not hers: it plays on
 
 
-def test_of_two_places_of_her_kind_only_the_first_is_kept(eye):
-    # she plays the first one; the other stays with the built-in computer player
+def test_every_place_of_her_kind_is_kept(eye):
+    # Daniel 24.12.2026: he and SamurAI against a team that "hat auch eine samurai" - her program plays each of them
     tick, memory, read, writes, seats = eye
     seats("*:%d" % SAMURAI)
     sit(memory, 3, SAMURAI)
+    sit(memory, 4, RAT)
     sit(memory, 6, SAMURAI)
     tick()
     tick()
-    assert writes == [(FULL_ID + 3 * 4, 1)] and memory[FULL_ID + 6 * 4] == GONE
+    assert (
+        writes == [(FULL_ID + 3 * 4, 1), (FULL_ID + 6 * 4, 1)] and memory[FULL_ID + 4 * 4] == GONE
+    )
+    assert read()["seats_kept"] == 2
+
+
+def test_an_order_for_every_place_and_every_kind_is_no_order(eye):
+    # it would silence every computer player of the match
+    tick, memory, read, writes, seats = eye
+    seats("*:*")
+    sit(memory, 3, SAMURAI)
+    sit(memory, 4, RAT)
+    tick()
+    assert writes == []
+
+
+def test_several_orders_in_one_file_are_each_followed(eye):
+    tick, memory, read, writes, seats = eye
+    seats("2:* 5:*")
+    sit(memory, 2, RAT)
+    sit(memory, 3, RAT)
+    sit(memory, 5, SAMURAI)
+    tick()
+    assert writes == [(FULL_ID + 2 * 4, 1), (FULL_ID + 5 * 4, 1)]
+
+
+def test_every_view_shows_the_team_of_each_place(eye):
+    tick, memory, read, writes, seats = eye
+    for place, team in ((1, 1), (2, 1), (3, 2), (4, 2)):
+        memory[TEAMS + place * 4] = team
+    tick()
+    assert [p["team"] for p in read()["players"][:4]] == [1, 1, 2, 2]
 
 
 def test_a_place_daniel_named_gets_its_entry_back_whoever_sits_there(eye):
@@ -164,6 +197,53 @@ def test_a_seat_named_with_its_computer_player_is_kept_only_while_that_one_sits_
     assert writes == [(FULL_ID + 2 * 4, 1)]
 
 
+def test_a_place_that_is_hers_by_both_writes_gets_its_entry_back_and_keeps_its_ai_type(eye):
+    # a save of a place she holds reads entry -1 and AI type 0 after a load (measured 24.12.2026, team probe 3, step 7)
+    tick, memory, read, writes, seats = eye
+    seats("*:%d" % SAMURAI)
+    sit(memory, 2, SAMURAI, kind=0)
+    tick()
+    assert writes == [(FULL_ID + 2 * 4, 1)]
+    assert memory[PLAYERS + 2 * PLAYER_SIZE + AI_TYPE] == 0
+    assert read()["seats_kept"] == 1
+
+
+@pytest.mark.parametrize(
+    "order", [None, ("*:%d" % SAMURAI, False), ("3:*", True), ("*:%d" % RAT, True)]
+)
+def test_a_place_she_held_that_no_starter_keeps_gets_its_computer_player_back(eye, order):
+    # else the castle stands there and nobody plays it: 9 buildings and not one more in 1000 ticks (the same probe);
+    # with the AI type written back its computer player built again (step 8)
+    tick, memory, read, writes, seats = eye
+    if order:
+        seats(*order)
+    sit(memory, 2, SAMURAI, kind=0)
+    tick()
+    assert writes == [(PLAYERS + 2 * PLAYER_SIZE + AI_TYPE, SAMURAI + 1)]
+    assert memory[FULL_ID + 2 * 4] == GONE and read()["seats_kept"] == 0
+
+
+def test_a_place_she_holds_is_left_as_it_is(eye):
+    tick, memory, read, writes, seats = eye
+    sit(memory, 2, SAMURAI, entry=1, kind=0)
+    sit(memory, 4, RAT)  # a computer player plays elsewhere, so the eye does look
+    tick()
+    assert writes == []
+
+
+def test_of_two_places_she_held_the_named_one_is_kept_and_the_other_gets_its_computer_player_back(
+    eye,
+):
+    tick, memory, read, writes, seats = eye
+    seats("2:*")
+    sit(memory, 2, SAMURAI, kind=0)
+    sit(memory, 3, SAMURAI, kind=0)
+    tick()
+    assert sorted(writes) == sorted(
+        [(FULL_ID + 2 * 4, 1), (PLAYERS + 3 * PLAYER_SIZE + AI_TYPE, SAMURAI + 1)]
+    )
+
+
 @pytest.mark.parametrize("named", ["2:*", "2:0", "*:0", "*:*"])
 def test_a_place_without_a_computer_player_is_never_entered(eye, named):
     # the eye must not make a place take part that the game itself does not count
@@ -176,7 +256,7 @@ def test_a_place_without_a_computer_player_is_never_entered(eye, named):
 
 @pytest.mark.parametrize(
     "computer, kind",
-    [(SAMURAI, 0), (SAMURAI, SAMURAI), (17, 18), (200, 201), (0, 1)],
+    [(SAMURAI, 1), (SAMURAI, SAMURAI), (17, 18), (200, 201), (0, 1)],
 )
 def test_a_place_whose_fields_do_not_read_as_a_computer_players_place_is_never_written(
     eye, computer, kind

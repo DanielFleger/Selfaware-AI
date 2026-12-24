@@ -18,6 +18,9 @@ config-sparse:
             aiv:
               contents:
                 suggested-value: *id001
+            startTroops:
+              contents:
+                suggested-value: *id001
   load-order:
   - extension: aiSwapper
     version: 1.3.0

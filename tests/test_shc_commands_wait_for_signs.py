@@ -652,3 +652,77 @@ def test_the_cleaned_commands_hold_no_bare_time_value_and_no_pause():
     for function in cleaned:
         assert bare_values(inspect.getsource(function)) == [], function.__name__
     assert not hasattr(shc, "warte_ansicht")  # the wait that looked again on a clock is gone
+
+
+# ---------------------------------------------------------------- teams for every player (24.12.2026)
+
+
+def team_lobby(monkeypatch, team_bytes):
+    """A lobby with four places that takes every click; its team bytes (index = player number) read as given."""
+    answer = lobby_answer()
+    answer[shc.SCHILDER] = [10, 10, 20, 20, 30, 30, 40, 40] + [NO_PLACE] * 8
+    sent, looked = lobby_game(monkeypatch, answer)
+    occupied = {1: 0, 2: 1, 3: 2, 4: 3}
+    monkeypatch.setattr(
+        shc,
+        "lobby",
+        lambda: {"belegung": occupied, "schilder": {}, "rand": (0, 0), "teams": team_bytes},
+    )
+    return sent
+
+
+def round_table(sent):
+    return [c["nr"] for commands in sent for c in commands if c.get("knopf") == "Roundtable_Main"]
+
+
+def test_teams_for_every_player_put_the_human_and_the_last_ki_into_teams(monkeypatch):
+    # Daniel 24.12.2026: he and SamurAI against SamurAI and the Snake - one entry more than there are KIs
+    sent = team_lobby(monkeypatch, [0, 1, 1, 2, 2, 0, 0, 0, 0])
+    text = shc.aufstellen("C", "16,16,2", teams="1,1,2,2")
+    assert round_table(sent) == [1, 2, 3, 4, 100]  # seats 1+2, then 3+4, then the table is closed
+    assert "Teams [1, 1, 2, 2]" in text
+
+
+def test_teams_that_do_not_stand_as_asked_are_an_error_also_for_the_last_player(monkeypatch):
+    team_lobby(monkeypatch, [0, 1, 1, 2, 0, 0, 0, 0, 0])  # the last KI got no team
+    with pytest.raises(shc.Fehler, match="Teams stehen nicht wie verlangt"):
+        shc.aufstellen("C", "16,16,2", teams="1,1,2,2")
+
+
+def test_two_players_without_a_team_are_not_taken_for_allies(monkeypatch):
+    team_lobby(monkeypatch, [0, 0, 0, 1, 1, 0, 0, 0, 0])
+    assert "Teams [0, 0, 1, 1]" in shc.aufstellen("C", "16,16,2", teams="0,0,1,1")
+
+
+def test_a_number_of_teams_that_fits_neither_form_is_refused_before_anything_is_clicked(
+    monkeypatch,
+):
+    sent = team_lobby(monkeypatch, [0] * 9)
+    with pytest.raises(shc.Fehler, match="teams braucht 3 Eintraege"):
+        shc.aufstellen("C", "16,16,2", teams="1,1")
+    assert sent == []
+
+
+def test_places_for_every_player_are_checked_for_the_last_player_too(monkeypatch):
+    # Daniel 24.12.2026: "die teams sollen auf einer seite sein" - four players, four places
+    sent = team_lobby(monkeypatch, [0, 1, 1, 2, 2, 0, 0, 0, 0])
+    shields = {1: (31, 41), 2: (164, 157), 7: (30, 100), 8: (165, 99)}
+    standing = {"belegung": {1: 0, 7: 1, 8: 2, 2: 3}, "schilder": shields, "rand": (0, 0)}
+    monkeypatch.setattr(shc, "lobby", lambda: dict(standing, teams=[0, 1, 1, 2, 2, 0, 0, 0, 0]))
+    text = shc.aufstellen("C", "16,16,2", teams="1,1,2,2", plaetze="s1,s7,s8,s2")
+    assert "Schilder {1: 0, 7: 1, 8: 2, 2: 3}" in text and not round_table(sent) == []
+
+    standing["belegung"] = {
+        1: 0,
+        7: 1,
+        8: 3,
+        2: 2,
+    }  # the last two stand the other way round, and no move changes it
+    with pytest.raises(shc.Fehler, match="Schilder stehen nicht wie verlangt"):
+        shc.aufstellen("C", "16,16,2", teams="1,1,2,2", plaetze="s1,s7,s8,s2")
+
+
+def test_a_number_of_places_that_fits_neither_form_is_refused(monkeypatch):
+    team_lobby(monkeypatch, [0] * 9)
+    with pytest.raises(shc.Fehler, match="plaetze braucht 3 Eintraege"):
+        shc.aufstellen("C", "16,16,2", plaetze="s1,s2")

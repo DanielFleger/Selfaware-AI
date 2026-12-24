@@ -143,6 +143,114 @@ def test_text_in_a_field_that_holds_none_is_refused(tmp_path, kind, fields):
     assert not (tmp_path / "m.jsonl.gz").exists()
 
 
+BECAUSE = {
+    "reason": "threat_at_home",
+    "tick": 9,
+    "place": 2,
+    "melee": 12,
+    "ranged": 2,
+    "threats": 3,
+}
+ATTACK = {
+    "tick": 9,
+    "verb": "attack",
+    "mode": "defend",
+    "units": [30, 31],
+    "target": 116,
+    "because": BECAUSE,
+    "answer": "queued",
+}
+
+
+def test_an_order_to_her_fighters_is_written_with_its_mode_its_reason_and_its_numbers(tmp_path):
+    r = record.Record(str(tmp_path / "m.jsonl.gz"))
+    r.line("order", **ATTACK)
+    r.line(
+        "order",
+        tick=9,
+        verb="guard",
+        mode="guard",
+        units=[30],
+        around=[134, 281],
+        to=[134, 281],
+        because=dict(BECAUSE, reason="guard_home"),
+        answer="queued",
+    )
+    r.line(
+        "order",
+        tick=9,
+        verb="move",
+        mode="help",
+        units=[30],
+        around=[76, 220],
+        to=None,
+        because=dict(BECAUSE, reason="ally_threatened"),
+        answer="no_way",
+    )
+    assert [line["verb"] for line in record.read(r.path)] == ["attack", "guard", "move"]
+
+
+def test_recruits_the_tax_and_the_rations_are_orders_too_and_what_came_of_recruits_is_an_outcome(
+    tmp_path,
+):
+    r = record.Record(str(tmp_path / "m.jsonl.gz"))
+    counted = {"gold": 1750, "idle_peasants": 6, "have": 0}
+    r.line(
+        "order", tick=340, verb="recruit", unit_type=70, number=2, because=counted, answer="queued"
+    )
+    r.line("outcome", tick=341, order_tick=340, unit_type=70, number=2, result="recruited")
+    r.line("outcome", tick=341, order_tick=340, unit_type=70, number=0, result="not_recruited")
+    r.line(
+        "order",
+        tick=596,
+        verb="tax",
+        level=8,
+        because={"popularity": 96, "change": 0, "shown": 3},
+        answer="queued",
+    )
+    r.line("order", tick=596, verb="rations", level=2, because={"shown": 0}, answer="refused")
+    assert [line["kind"] for line in record.read(r.path)] == [
+        "order",
+        "outcome",
+        "outcome",
+        "order",
+        "order",
+    ]
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        dict(ATTACK, verb="retreat"),  # a verb that is not listed
+        dict(ATTACK, answer="eingereiht"),
+        dict(ATTACK, mode="panic"),
+        dict(
+            ATTACK, because=dict(BECAUSE, reason="because")
+        ),  # a reason that is not listed, deep inside
+        dict(
+            ATTACK, health=100
+        ),  # a field an order does not carry: what no player sees must not slip in
+        {key: value for key, value in ATTACK.items() if key != "verb"},
+    ],
+)
+def test_an_order_with_a_word_that_is_not_listed_is_refused(tmp_path, fields):
+    r = record.Record(str(tmp_path / "m.jsonl.gz"))
+    with pytest.raises(ValueError):
+        r.line("order", **fields)
+    assert not (tmp_path / "m.jsonl.gz").exists()
+
+
+def test_the_records_words_for_her_council_are_the_councils_own():
+    # the record keeps its own lists, so that it needs no other part of her to be read; they must not drift apart
+    spec = importlib.util.spec_from_file_location(
+        "samurai_army", PATH.parent.parent / "brain" / "army.py"
+    )
+    army = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(army)
+    assert record.MODES == army.MODES and record.REASONS == army.REASONS
+    assert set(army.AIM) <= set(record.VERBS)
+
+
 def test_how_she_came_to_a_place_is_one_of_the_listed_ways(tmp_path):
     r = record.Record(str(tmp_path / "m.jsonl.gz"))
     for how in record.HOWS:
@@ -247,6 +355,7 @@ def test_entering_a_match_writes_a_header_with_the_game_the_map_and_the_places(t
             "game": GAME,
             "map": "Close Encounters",
             "seed": SEED,
+            "seat": None,
             "tick": 1,
             "places": PLACES,
         }
@@ -943,3 +1052,37 @@ def test_what_she_wanted_is_named_as_the_games_own_code_names_it(tmp_path, wante
         r.line("decision", **dict(DECIDED, wanted=wanted))
     with pytest.raises(ValueError, match="own code"):
         r.line("outcome", tick=1, order_tick=1, wanted=wanted, place=[1, 1], result="confirmed")
+
+
+# --- one record per place she plays (24.12.2026) ---
+
+
+def seat_journal(folder, seat, ident="0123abcd4567"):
+    return record.Journal(str(folder), GAME, lambda: WHEN, lambda: ident, print, seat=seat)
+
+
+def test_a_journal_for_one_place_writes_that_place_into_the_header(tmp_path):
+    j = seat_journal(tmp_path, 3)
+    j.enter(VIEW, PLACES)
+    assert record.read(j.record.path)[0]["seat"] == 3
+
+
+def test_two_places_of_one_match_each_find_their_own_record(tmp_path):
+    # Daniel 24.12.2026: he and SamurAI against a team that "hat auch eine samurai" - her program plays both
+    for seat, ident in ((2, "aaaa00000000"), (3, "bbbb00000000")):
+        j = seat_journal(tmp_path, seat, ident)
+        j.enter(VIEW, PLACES)
+        j.note("event", tick=5, name="place_taken", place=seat)
+    for seat in (2, 3):
+        path, lines = seat_journal(tmp_path, seat).find(SEED)
+        assert lines[0]["seat"] == seat and record.her_place(lines) == seat
+    assert seat_journal(tmp_path, 4).find(SEED) is None
+
+
+def test_a_record_from_before_places_were_named_belongs_to_the_place_she_held_in_it(tmp_path):
+    j = journal(tmp_path)
+    j.enter(VIEW, PLACES)
+    j.note("event", tick=5, name="place_taken", place=2)
+    assert record.read(j.record.path)[0]["seat"] is None
+    assert seat_journal(tmp_path, 2).find(SEED) is not None
+    assert seat_journal(tmp_path, 3).find(SEED) is None

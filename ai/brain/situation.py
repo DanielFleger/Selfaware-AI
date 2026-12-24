@@ -1,0 +1,167 @@
+"""The linked eyes: one picture of the match for one SamurAI place.
+
+Daniel 24.12.2026: "dass die ki nicht nur blind was macht sondern auch dynmisch auf die anderen spieler/umgebung
+eingehe.t Natürlich auch in einem team arbeiten kann". read() puts together what the economy (economy.py) and the army
+(army.py) decide from; it decides nothing itself.
+
+Fair play (Daniel 04.11.2026: "SamurAI darf alles, was ein Mensch kann"): the eye's view holds the gold, goods and
+popularity of every player. This is the one place that picks out her own, so nothing of another player's can reach a
+decision. Of the others she knows what anybody sees on the map: where their units stand, whose they are, of which type.
+Of her own units she knows more, as their owner does: whether a fighter stands with nothing to do, whether a peasant
+sits at the camp fire, and whether one is on his way to become a soldier.
+
+"altbestand" in the comments is DD-Berichte/SAI/belege/2026-12-24_team-partie/altbestand_fuer_team-partie.md.
+"""
+
+WOOD, STONE = 1, 3  # source: ai/eye/eye.lua writes ware 1 to 24 as a list; wood is ware 2, stone 4
+FOOD = (
+    9,
+    10,
+    11,
+    12,
+)  # source: the same list; bread 10, cheese 11, meat 12, fruit 13 (altbestand 4)
+GOLD = 14  # source: the same list; gold is ware 15 (offset +0x50C, altbestand 4)
+HUNDREDTHS = 100  # source: altbestand 4, the game counts popularity in hundredths
+
+PEASANT = 1  # source: shc-lexicon units.json, type 1 UT_PEASANT "peasants wait at the campground"
+LORD = 55  # source: src/selfaware/execution/lordschutz.py line 21, type 55
+RANGED = (22, 23, 70, 72, 74, 76)  # source: altbestand 2, the unit table
+MELEE = (24, 25, 26, 27, 28, 37, 71, 73, 75)  # source: altbestand 2, the unit table
+
+PARTS = ("pop_food", "pop_crowding", "pop_fear", "pop_ale", "pop_religion", "pop_fair")
+
+THREAT_RADIUS = (
+    40  # source: altbestand 3, arrows reach 40 tiles - from there on he can shoot at the keep
+)
+LORD_AT_HOME = 10  # source: own choice SAI 24.12.2026, not measured - Daniel's to decide; tiles from his own keep
+RECRUITED = (
+    109,
+    0,
+)  # source: measured 24.12.2026 in the lists of the records of team probes 4 and 5: a peasant she had just recruited
+# read state 109 (three of place 2 at tick 718, 30 ticks after her order), a tick or so later state 0 (two of place 2
+# at tick 633), and then was a soldier. Her other peasants read 4, 5, 7 or 8
+AT_THE_FIRE = (
+    7,
+    8,
+)  # source: measured 24.12.2026 in the lists of the record of team probe 7 (place 2): at tick 3000 all eight of her
+# peasants around the camp fire read 7 or 8, and recruits came from peasants in these states. At every view from tick
+# 547 to 2061 three more peasants read state 5 and one state 4 - they stood at her keep the whole time, no recruit
+# order ever took one of them, and the eye's count of her peasants holds them too
+FIGHTING = (
+    106,
+    107,
+)  # source: src/selfaware/execution/kampfschutz.py KAMPF_EINHEIT and KAMPF_GEBAEUDE (measured 12./13.11.2026)
+
+
+def counts(table):
+    """The view's "owner:type" -> number. The eye writes an empty table as an empty list."""
+    return table if isinstance(table, dict) else {}
+
+
+def owned(table, place):
+    """One place's part of such a table: type -> number."""
+    split = ((key.split(":"), number) for key, number in counts(table).items())
+    return {int(kind): number for (owner, kind), number in split if int(owner) == place}
+
+
+def distance(a, b):
+    """Chessboard distance, as ai/hands/hands.py counts it."""
+    return max(abs(a[0] - b[0]), abs(a[1] - b[1]))
+
+
+def spot(unit):
+    return unit["x"], unit["y"]
+
+
+def is_threat(unit, keeps):
+    """A fighter; a lord only when he has left his own keep."""
+    if unit["type"] == LORD:
+        return distance(spot(unit), keeps[unit["owner"]]) > LORD_AT_HOME
+    return unit["type"] in MELEE + RANGED
+
+
+def near(keep, units):
+    """The units within the threat radius of a keep, the nearest first."""
+    close = [u for u in units if distance(spot(u), keep) <= THREAT_RADIUS]
+    return sorted(close, key=lambda u: (distance(spot(u), keep), u["nr"]))
+
+
+def units_seen(table, me=None):
+    """The rows of the bridge's table of every unit (ai/record/tables.py: English column names, rows of numbers) as
+    read() takes them. Only what anybody sees of a unit is taken along - its number, owner, type and tile; the table
+    holds more (health, targets), which is for the record of a match and not for her play.
+    The units of the place `me` carry three things more, which their owner sees: "idle" - it stands where it wanted to
+    go and does not fight -, "recruit" - a peasant on his way to become a soldier - and "waits" - a peasant at the
+    camp fire, free for a workplace or to be recruited."""
+    columns = table["columns"]
+    at = [columns.index(name) for name in ("number", "owner", "type", "x", "y")]
+    own = None if me is None else [columns.index(name) for name in ("state", "walk_x", "walk_y")]
+    seen = []
+    for row in table["rows"]:
+        unit = dict(zip(("nr", "owner", "type", "x", "y"), (row[i] for i in at), strict=True))
+        if own and unit["owner"] == me:
+            state, walk_x, walk_y = (row[i] for i in own)
+            unit["idle"] = (walk_x, walk_y) == spot(unit) and state not in FIGHTING
+            unit["recruit"] = unit["type"] == PEASANT and state in RECRUITED
+            unit["waits"] = unit["type"] == PEASANT and state in AT_THE_FIRE
+        seen.append(unit)
+    return seen
+
+
+def read(view, units, keeps, me):
+    """The picture for the place `me`. `units`: every unit of the map as {"nr", "owner", "type", "x", "y"}; None or
+    empty when the list could not be had ("blind"). `keeps`: place -> (x, y) of the keeps that stand NOW; a place
+    without one is nobody."""
+    players = {p["slot"]: p for p in view["players"]}
+    her = players[me]
+    others = sorted(place for place in keeps if place != me)
+    allies = [place for place in others if players[place]["team"] == her["team"]]
+    enemies = [place for place in others if players[place]["team"] != her["team"]]
+    # only what anybody sees of a unit goes on from here, whatever else the list holds (health, targets)
+    seen = [{key: u[key] for key in ("nr", "owner", "type", "x", "y")} for u in units or ()]
+    mine = [u for u in seen if u["owner"] == me]
+    own = [u for u in units or () if u["owner"] == me]  # with what units_seen() added for her own
+    hostile = [u for u in seen if u["owner"] in enemies and is_threat(u, keeps)]
+    threats = {place: near(keeps[place], hostile) for place in [me] + allies if place in keeps}
+    her_units = owned(view["units"], me)
+    goods = her["goods"]
+    return {
+        "me": me,
+        "tick": view["tick"],
+        "blind": not units,
+        "team": her["team"],
+        "allies": allies,
+        "enemies": enemies,
+        "home": keeps.get(me),
+        "keeps": dict(keeps),
+        "gold": goods[GOLD],
+        "wood": goods[WOOD],
+        "stone": goods[STONE],
+        "food": sum(goods[ware] for ware in FOOD),
+        "popularity": her["popularity"] / HUNDREDTHS,
+        "weekly_change_without_tax": sum(her[part] for part in PARTS) / HUNDREDTHS,
+        "population": her["population"],
+        "housing": her["housing"],
+        "tax_level": her["tax_level"],
+        "rations": her["rations"],
+        "idle_peasants": her_units.get(PEASANT, 0),
+        "buildings": owned(view["buildings"], me),
+        "units": her_units,  # her own, type -> number; there also when she is blind
+        "army": {
+            "melee": sorted(u["nr"] for u in mine if u["type"] in MELEE),
+            "ranged": sorted(u["nr"] for u in mine if u["type"] in RANGED),
+        },
+        "positions": {u["nr"]: spot(u) for u in mine if u["type"] in MELEE + RANGED},
+        "idle": sorted(u["nr"] for u in own if u.get("idle") and u["type"] in MELEE + RANGED),
+        "recruits": sum(1 for u in own if u.get("recruit")),
+        # her peasants at the camp fire; None while she has no list - the eye's own count of her peasants is too high
+        "waiting_peasants": sum(1 for u in own if u.get("waits")) if units else None,
+        "threats": {place: found for place, found in threats.items() if found},
+        "enemy_lords": {
+            u["owner"]: u["nr"] for u in seen if u["type"] == LORD and u["owner"] in enemies
+        },
+        "enemy_fighters": {
+            place: sum(owned(view["units"], place).get(kind, 0) for kind in MELEE + RANGED)
+            for place in enemies
+        },
+    }

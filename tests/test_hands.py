@@ -86,38 +86,53 @@ def test_a_build_counts_only_when_the_eye_shows_one_more():
     assert not hands.confirmed({"buildings": {"2:3": 2}}, {"buildings": {"2:3": 1}}, 2, 3)
 
 
-def test_taking_over_is_one_write_the_human_entry_and_needs_its_answer():
-    # measured 24.12.2026: the entry alone silences the built-in computer player, and a save of that state loads. The two
-    # further writes of the older take-over (AI type and computer player to 0) made a loaded match end within 9 ticks.
-    commands = hands.take_over_commands(2)
-    assert commands == [{"poke": 0x0191DE18, "wert": 1}]
+AI_TYPE_OF_2 = 0x011654E0  # source: the address the bridge named when the AI type of place 2 was written (team probe 3, 24.12.2026: "POKE 0x011654E0: 17 -> 0")
+
+
+def poked(commands):
+    """The bridge's answer to writes: one line each."""
+    return ["[villagestudio]: POKE 0x%08X: 9 -> %d" % (c["poke"], c["wert"]) for c in commands]
+
+
+def test_taking_over_is_two_writes_in_one_list_the_entry_first_and_needs_both_answers():
+    # measured 24.12.2026 (team probe 3): with the entry alone the game still set the place's tax and called its units
+    # back; with the AI type at 0 as well it left both to her. The computer player stays named: it keeps the place in
+    # the match after a load.
+    assert hands.take_over_commands(2) == [
+        {"poke": 0x0191DE18, "wert": 1},
+        {"poke": AI_TYPE_OF_2, "wert": 0},
+    ]
+    sent = []
 
     def answers(commands):
-        return [
-            "[villagestudio]: POKE 0x%08X: -1 -> %d" % (commands[0]["poke"], commands[0]["wert"]),
-            RECEIPT,
-        ]
+        sent.append(commands)
+        return poked(commands) + [RECEIPT]
 
     hands.Hands(answers, 2).take_over()
+    assert [[c["poke"] for c in commands] for commands in sent] == [[0x0191DE18, AI_TYPE_OF_2]]
     with pytest.raises(hands.NoAnswer):
         hands.Hands(lambda commands: [RECEIPT], 2).take_over()
+    with pytest.raises(hands.NoAnswer):  # one of the two writes without its answer is no take-over
+        hands.Hands(lambda commands: poked(commands[:1]), 2).take_over()
 
 
-def test_giving_a_place_back_is_one_write_the_human_entry_gone_again():
-    # for a game she finds she cannot play in: the place the eye made hers has its built-in computer player again
-    assert hands.give_back_commands(2) == [{"poke": 0x0191DE18, "wert": -1}]
+def test_giving_a_place_back_writes_the_ai_type_one_above_its_computer_player_then_the_entry_gone():
+    # for a game she finds she cannot play in: the place has its built-in computer player again (team probe 3, step 8)
+    assert hands.give_back_commands(2, 16) == [
+        {"poke": AI_TYPE_OF_2, "wert": 17},
+        {"poke": 0x0191DE18, "wert": -1},
+    ]
+    assert hands.give_back_commands(2, 1)[0] == {"poke": AI_TYPE_OF_2, "wert": 2}
     sent = []
 
     def answers(commands):
         sent.extend(commands)
-        return [
-            "[villagestudio]: POKE 0x%08X: 1 -> %d" % (commands[0]["poke"], commands[0]["wert"])
-        ]
+        return poked(commands)
 
-    hands.Hands(answers, 2).give_back()
-    assert sent == [{"poke": 0x0191DE18, "wert": -1}]
+    hands.Hands(answers, 2).give_back(16)
+    assert [(c["poke"], c["wert"]) for c in sent] == [(AI_TYPE_OF_2, 17), (0x0191DE18, -1)]
     with pytest.raises(hands.NoAnswer):
-        hands.Hands(lambda commands: [RECEIPT], 2).give_back()
+        hands.Hands(lambda commands: [RECEIPT], 2).give_back(16)
 
 
 def place(entry, computer, kind):
@@ -129,14 +144,20 @@ def place(entry, computer, kind):
     [
         ((1, 0, 0), "human"),  # measured 24.12.2026: the human's place
         ((-1, 1, 2), "computer"),  # the Rat's place
-        ((1, 1, 2), "held"),  # the Rat's place with the entry written
+        ((1, 1, 2), "half"),  # the Rat's place with the entry written
+        ((1, 1, 0), "held"),  # and with its AI type at 0 as well: hers
         ((-1, 16, 17), "computer"),
-        ((1, 16, 17), "held"),
+        ((1, 16, 17), "half"),
+        ((1, 16, 0), "held"),  # measured 24.12.2026, team probe 3, step 6
+        (
+            (-1, 16, 0),
+            "orphan",
+        ),  # the same place after a load with nobody keeping the seat (step 7)
         ((-1, 0, 0), None),  # her older three-write take-over after a load: nobody for the game
         ((0, 0, 0), None),
         ((7, 1, 2), None),  # another entry: a player of a network game
-        ((-1, 16, 0), None),  # the fields do not agree
-        ((-1, 16, 16), None),
+        ((7, 16, 0), None),
+        ((-1, 16, 16), None),  # the fields do not agree
         ((1, 0, 17), None),
         ((-1, 17, 18), None),  # no such computer player
         ((-1, 200, 201), None),
@@ -179,8 +200,8 @@ def test_every_command_her_hands_send_stands_in_the_list_her_starter_checks():
         beside = ("player", "wert", "fuer", "von")
         sent.extend(word for command in commands for word in command if word not in beside)
         return [
-            "POKE 0x0191DE18 GEBAEUDE: KOSTEN Typ 3: Holz 3->3 PLATZSUCHE geprueft: (1,1) BAUE abgesetzt=true "
-            "ROHSTOFFKARTE LAGEBILD"
+            "POKE 0x0191DE18 POKE 0x011654E0 GEBAEUDE: KOSTEN Typ 3: Holz 3->3 PLATZSUCHE geprueft: (1,1) BAUE "
+            "abgesetzt=true ROHSTOFFKARTE LAGEBILD WERBE SPIELBEFEHL WEGTEST 7: 1 ANGRIFF eingereiht"
         ]
 
     h = hands.Hands(send, 2)
@@ -191,7 +212,184 @@ def test_every_command_her_hands_send_stands_in_the_list_her_starter_checks():
     h.build(HUT, (1, 1))
     h.tree_list(lambda name: "")
     h.everything(lambda name: "", (1, 1))
+    h.recruit(70, 1)
+    h.set_level(hands.TAX, 3)
+    h.move([7], (5, 5))
+    h.attack([7], 9)
     assert set(sent) == set(hands.COMMANDS)
+
+
+def lines(*texts):
+    return ["[villagestudio]: " + text for text in texts]
+
+
+RECRUITED = "WERBE Tick 340: Typ 70 in Gebaeude 0 - abgesetzt=%s"  # source: logik.lua "werbe"; read in team probe 3
+
+
+def test_recruits_go_out_one_command_each_with_her_place_and_the_taken_ones_are_counted():
+    sent = []
+
+    def answers(commands):
+        sent.extend(commands)
+        return lines(RECRUITED % "true", RECRUITED % "false", RECRUITED % "true")
+
+    assert hands.Hands(answers, 2).recruit(70, 3) == 2
+    assert [(c["player"], c["werbe"]) for c in sent] == [(2, {"typ": 70, "gebaeude": 0})] * 3
+    assert len({id(c) for c in sent}) == 3  # the channel gives every command its own number
+    with pytest.raises(hands.NoAnswer):
+        hands.Hands(lambda commands: [RECEIPT], 2).recruit(70, 1)
+
+
+TAXED = "SPIELBEFEHL Tick 596: Nr 34 Werte [8] - abgesetzt=%s"  # source: team probe 3, step 3
+
+
+def test_the_tax_goes_out_as_the_games_command_34_with_her_place():
+    sent = []
+
+    def answers(commands):
+        sent.extend(commands)
+        return lines(TAXED % "true")
+
+    assert hands.Hands(answers, 2).set_level(hands.TAX, 8) is True
+    assert [(c["player"], c["spielbefehl"]) for c in sent] == [(2, {"nr": 34, "werte": [8]})]
+    assert hands.Hands(lambda commands: lines(TAXED % "false"), 2).set_level(hands.TAX, 8) is False
+    with pytest.raises(hands.NoAnswer):
+        hands.Hands(lambda commands: [RECEIPT], 2).set_level(hands.TAX, 8)
+
+
+UNSTAMPED = "ABSENDER: Eintrag 5 passt nicht (Art 31, Zustand 0) - Befehl 31 nicht gestempelt"
+
+
+@pytest.mark.parametrize(
+    "act, answer",
+    [
+        (lambda h: h.recruit(70, 1), RECRUITED % "true"),
+        (lambda h: h.set_level(hands.TAX, 8), TAXED % "true"),
+        (lambda h: h.attack([7], 9), "ANGRIFF eingereiht Tick 9: 1 Einheiten, Schlange 1"),
+    ],
+)
+def test_a_command_that_went_in_without_her_stamp_stops_her_whatever_it_was(act, answer):
+    # without her place as its sender it acts for the human: it would spend his gold or move his units
+    with pytest.raises(hands.NotStamped):
+        act(hands.Hands(lambda commands: lines(UNSTAMPED, answer), 2))
+
+
+def test_the_tiles_around_a_tile_come_nearest_first_and_stay_on_the_map():
+    around = hands.rings((5, 5), 1)
+    assert around[0] == (5, 5) and len(around) == 9
+    assert set(around[1:5]) == {
+        (4, 5),
+        (6, 5),
+        (5, 4),
+        (5, 6),
+    }  # the four that touch it before the corners
+    assert len(hands.rings((5, 5), 2)) == 25
+    corner = hands.rings((0, 0), 1)
+    assert sorted(corner) == [(0, 0), (0, 1), (1, 0), (1, 1)]
+    edge = hands.rings((hands.MAP_TILES - 1, 7), 1)
+    assert all(x < hands.MAP_TILES for x, y in edge) and len(edge) == 6
+
+
+def test_the_way_test_is_read_for_the_unit_asked_about():
+    answer = lines("WEGTEST 30: 1011 (Typ 37, altes Laufziel (137,275) zurueck)")
+    assert hands.way_bits(answer, 30) == "1011"
+    assert hands.way_bits(answer, 31) is None
+    assert hands.way_bits(lines("WEGTEST 30: keine eigene Einheit"), 30) is None
+
+
+def way_test(refused, sent):
+    """Stands in for the bridge's way test and its queue: takes every tile but the `refused` ones."""
+
+    def answers(commands):
+        sent.extend(commands)
+        out = []
+        for c in commands:
+            if "wegtest" in c:
+                bits = "".join("0" if tuple(p) in refused else "1" for p in c["wegtest"]["punkte"])
+                out.append(
+                    "WEGTEST %d: %s (Typ 37, altes Laufziel (1,1) zurueck)"
+                    % (c["wegtest"]["nr"], bits)
+                )
+            if "laufDirekt" in c:
+                out.append("LAUFDIREKT: true")
+            if "angriff" in c:
+                out.append(
+                    "ANGRIFF eingereiht Tick 9: %d Einheiten, Schlange 1"
+                    % len(c["angriff"]["einheiten"])
+                )
+        return lines(*out)
+
+    return answers
+
+
+FIRE = {
+    (134, 278),
+    (133, 279),
+    (134, 279),
+    (135, 279),
+    (134, 280),
+}  # source: the camp fire in front of her keep, team probe 3 (way test, 24.12.2026)
+
+
+def test_a_move_goes_to_the_nearest_tile_the_game_takes_the_direct_way_with_her_place():
+    sent = []
+    h = hands.Hands(way_test(FIRE, sent), 2)
+    assert h.move([30, 31], (140, 284)) == (140, 284)  # a tile the game takes: straight there
+    walk = [c for c in sent if "angriff" in c][-1]
+    assert walk == {"player": 2, "angriff": {"einheiten": [30, 31], "lauf": [140, 284]}}
+    assert sent[sent.index(walk) - 1] == {"laufDirekt": True}  # in the same list, right before
+    spot = h.move([30, 31], (134, 279))  # the middle of the camp fire: the nearest tile beside it
+    assert spot not in FIRE and hands.distance(spot, (134, 279)) == 1
+    assert [c for c in sent if "angriff" in c][-1]["angriff"]["lauf"] == list(spot)
+    assert all(c["wegtest"]["nr"] == 30 and c["player"] == 2 for c in sent if "wegtest" in c)
+
+
+def test_where_the_game_takes_no_tile_near_there_nothing_is_sent():
+    sent = []
+    everything = set(hands.rings((50, 50), hands.WIDE))
+    assert hands.Hands(way_test(everything, sent), 2).move([30], (50, 50)) is None
+    assert [c for c in sent if "angriff" in c or "laufDirekt" in c] == []
+    asked = [len(c["wegtest"]["punkte"]) for c in sent]
+    assert asked == [
+        (2 * hands.NEAR + 1) ** 2,
+        (2 * hands.WIDE + 1) ** 2,
+    ]  # close by first, then wide
+
+
+def test_a_tile_just_beyond_the_first_rings_is_found_by_the_wide_test():
+    sent = []
+    close = set(hands.rings((50, 50), hands.NEAR))
+    spot = hands.Hands(way_test(close, sent), 2).move([30], (50, 50))
+    assert hands.distance(spot, (50, 50)) == hands.NEAR + 1
+
+
+def test_a_way_test_for_a_unit_that_is_not_hers_finds_no_tile_and_one_without_an_answer_is_no_answer():
+    refuses = lambda commands: lines("WEGTEST 30: keine eigene Einheit")  # noqa: E731
+    assert hands.Hands(refuses, 2).move([30], (5, 5)) is None
+    with pytest.raises(hands.NoAnswer):
+        hands.Hands(lambda commands: [RECEIPT], 2).move([30], (5, 5))
+
+
+def test_an_attack_goes_out_as_one_order_on_a_unit_and_needs_the_queues_answer():
+    sent = []
+    h = hands.Hands(way_test(set(), sent), 2)
+    assert h.attack([36, 37, 38], 116) is True
+    assert sent == [{"player": 2, "angriff": {"einheiten": [36, 37, 38], "ziel": 116}}]
+    with pytest.raises(hands.NoAnswer):
+        hands.Hands(lambda commands: [RECEIPT], 2).attack([36], 116)
+
+
+def test_an_attack_the_lord_lock_took_out_is_not_given_and_one_it_only_trimmed_is():
+    # selfaware.execution.lordschutz answers in the channel, before anything reaches the game
+    barred = [
+        "LORDSPERRE: Angriff auf den gegnerischen Lord 11 vor Tick 9600 verworfen (Tick 900, 1 Einheiten)"
+    ]
+    assert hands.Hands(lambda commands: barred, 2).attack([32], 11) is False
+    trimmed = [
+        "LORDSPERRE: unser Lord aus dem Angriff auf den gegnerischen Lord genommen (Tick 9700)"
+    ]
+    trimmed += lines("ANGRIFF eingereiht Tick 9700: 3 Einheiten, Schlange 1")
+    assert hands.Hands(lambda commands: trimmed, 2).attack([7, 32, 33, 34], 11) is True
 
 
 LOOKED = "[villagestudio]: LAGEBILD Tick 1000: 84 Einheiten, 32 Gebaeude, 0 Bodenfeuer -> abzug/lagebild.txt, gebaeude.txt, feuer.txt"

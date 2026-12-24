@@ -4,9 +4,12 @@ Daniel 22.12.2026: "ein kleiner test im spiel ob ich selbstaendig ohne deine hil
 schon selbstaendig spiele und ich kann gegen sie spielen".
 
     py -3.11 ai/run.py                   starts the game if it is not running, then plays every skirmish she is chosen in
+                                         - every place that shows SamurAI, as Daniel's ally or on the other side
     py -3.11 ai/run.py --attach          never starts the game
     py -3.11 ai/run.py --slot 2          she plays place 2 of the match that runs or is loaded - also a place that
                                          another computer player or a human played before
+    py -3.11 ai/run.py --also 1          she plays every place that shows SamurAI and place 1 as well - for a probe
+                                         match in which nobody sits on the human's place
     py -3.11 ai/run.py --instance NAME   another game than the base game (a name from VillageStudio/lib/instanzen.json)
 
 Which game: --instance, else the instance in SHC_INSTANZ, else the base game "vanilla" (Daniel 20.12.2026: tests in the
@@ -18,13 +21,17 @@ match, a loaded one, one that ran before this window opened - always the same wa
 marks a match with the second it was started and a saved game keeps that mark, so she finds the record of exactly this
 match and goes on in it; without one she says so and starts from what stands. Then her place: the one named with
 --slot, else the one that shows SamurAI, else the computer player's place the record names. Before she writes anything
-she looks whether her keep stands in the game's own list. A computer place becomes hers by one write, its human entry.
-A load takes that entry away; the eye in the game puts it back in the same tick, for the seat named in the bridge's
-seats.txt - an order this program writes and holds open while it runs.
+she looks whether her keep stands in the game's own list. A computer place becomes hers by two writes, its human entry
+and its AI type (ai/hands/hands.py says what each does). A load takes the entry away; the eye in the game puts it back
+in the same tick, for the seats named in the bridge's seats.txt - an order this program writes and holds open while it
+runs. A place she held that no starter keeps gets its built-in computer player back from the eye.
 
-How she plays: the eye in the game (ai/eye) writes a view every game tick. For each view the brain (ai/brain/growth.py)
-names the next building or nothing, and the hands (ai/hands/hands.py) send the command through the bridge. A build counts
-only when the eye shows it; until then no second order goes out.
+How she plays: the eye in the game (ai/eye) writes a view every game tick. For each view her brain (ai/brain) puts one
+picture together (situation.py: her castle, her allies and enemies by the teams, where every unit of the map stands)
+and decides from it: the next building or none (economy.py over growth.py), the tax and the rations, whom to recruit
+and what her fighters do (army.py: guard, defend her keep, help an ally, march and attack). The hands
+(ai/hands/hands.py) send the commands through the bridge. A build counts only when the eye shows it, and a recruit
+when her gold shows it; until then no second order goes out. Her fighters get an order only when it changes.
 
 She sleeps until Windows reports a change in the game's folder or the game ends; this file sets no time of its own. Two
 times from elsewhere act on her:
@@ -41,7 +48,7 @@ src/selfaware/limits.py says (SNAPSHOT_TICKS, Daniel's to decide: at every tick 
 unit and building of the map into a file next to the record - for the statistics, marked as all-knowing, and not looked
 at for her play. Her lines in this window stay German; they are for Daniel to read.
 
-What she does not do yet: military, market, defence, learning.
+What she does not do yet: market, walls and towers, siege engines, learning.
 """
 
 import atexit
@@ -71,12 +78,20 @@ def load(name, *parts):
 
 
 hands = load("samurai_hands", "ai", "hands", "hands.py")
-growth = load("samurai_growth", "ai", "brain", "growth.py")
+economy = load("samurai_economy", "ai", "brain", "economy.py")
+growth = economy.growth
+situation = load("samurai_situation", "ai", "brain", "situation.py")
+army = load("samurai_army", "ai", "brain", "army.py")
+layout = load("samurai_layout", "ai", "brain", "layout.py")
 record = load("samurai_record", "ai", "record", "record.py")
 
-MATCHES = os.path.join(REPO, "data", "research", "matches")  # one record per match (ai/record/record.py)
+MATCHES = os.path.join(
+    REPO, "data", "research", "matches"
+)  # one record per match (ai/record/record.py)
 SAMURAI = 17  # source: measured 22.12.2026, probe 1 - the eye shows aiType 17 on the abbot's place, which is SamurAI's
-HER_COMPUTER = SAMURAI - 1  # source: measured 24.12.2026 - the Rat read aiType 2 and computer player (currentAI) 1; hers by the same rule
+HER_COMPUTER = (
+    SAMURAI - 1
+)  # source: measured 24.12.2026 - the Rat read aiType 2 and computer player (currentAI) 1; hers by the same rule
 SEATS = "seats.txt"  # next to the bridge; the same file ai/eye/eye.lua reads (SEATS there)
 BACK_OFF = 2  # source: own choice SAI 24.12.2026, not measured - after each list of everything that could not be had she lets twice as many views pass before she asks again
 GENERIC_WRITE = 0x40000000  # source: WinNT.h GENERIC_WRITE
@@ -88,7 +103,12 @@ KEEPS = (
     41,
     42,
 )  # source: shc-lexicon building_types.json, the types of M_MAPPER_KEEP1, KEEP2 and KEEP3
-PLAN = (growth.HUT, growth.GRANARY, growth.APPLE_FARM, growth.HOVEL)
+PLAN = (growth.HUT, growth.GRANARY, growth.APPLE_FARM, growth.HOVEL, economy.POST)
+RECRUITS = {  # her lines name them in German; the numbers are the game's unit types (ai/brain/army.py)
+    army.ARAB_ARCHER: "arabische Bogenschützen",
+    army.ARAB_SWORDSMAN: "arabische Schwertkämpfer",
+}
+LEVELS = {"tax": "die Steuer", "rations": "die Rationen"}
 NO_MESSAGES = (
     0  # source: WinUser.h, wake mask 0 - only the handles end the sleep, no window message
 )
@@ -118,7 +138,11 @@ class Player:
     seen from its start (the game marks a match with the second it was started, the view's "seed").
     `snapshot_ticks` is how many ticks lie between two lists of every unit and building in the record; None: no list.
     `release` takes back the order her starter gave the eye in the game (which seat to keep hers); she calls it when
-    she finds that she cannot play in this game."""
+    she finds that she cannot play in this game.
+    `slot` is the place she is to play and `how` the way it came to her: "told" (Daniel named it) or "shown" (the game
+    shows SamurAI there and her program plays every such place, Seats). Without a slot she looks for her place.
+    `lock(tick, units, place)` is told the units of every view she leads fighters in, before her orders go out: the
+    command channel's lord lock needs them to know the lords (her starter hands in selfaware.execution.lordschutz)."""
 
     def __init__(
         self,
@@ -133,14 +157,17 @@ class Player:
         since=None,
         snapshot_ticks=None,
         release=None,
+        how="told",
+        lock=None,
     ):
         self.send, self.table, self.read_file, self.say = send, table, read_file, say
         self.snapshot_ticks = snapshot_ticks
         self.release = release or (lambda: None)
+        self.lock = lock or (lambda tick, units, place: None)
         self.names = names or {}
         self.order_ticks = order_ticks
         self.types = {name: table[name]["laufzeit"] for name in PLAN}
-        self.fixed_slot = slot
+        self.fixed_slot, self.fixed_how = slot, how
         self.journal = journal
         self.since = since
         self.met = {}  # the matches she came into while this program ran: mark -> the latest tick she saw there
@@ -151,10 +178,25 @@ class Player:
     def new_match(self):
         self.slot = self.how = self.hands = self.home = self.trees = self.order = None
         self.reach = hands.MAP_TILES
-        self.stopped = self.watching = self.leaving = self.taking = self.sat = self.costs_noted = False
+        self.stopped = self.watching = self.leaving = self.taking = self.sat = self.costs_noted = (
+            False
+        )
         self.came, self.memory, self.snapped = "fresh", [], None
         self.lists_failed = self.views_to_wait = 0
         self.cost, self.no_place, self.bad, self.told = {}, set(), set(), set()
+        self.castles = {}  # place -> the tile of its keep, asked of the game once per match
+        self.doors, self.stores = (
+            None,
+            [],
+        )  # of this view: the tile in front of every door, and where her granaries stand
+        self.council, self.mode = (
+            army.Council(),
+            None,
+        )  # what her fighters were last told, and how she last said she plays
+        self.levels = {}  # "tax" / "rations" -> (the level the eye showed, the level she asked for)
+        self.asked = None  # her last recruit order while its recruits have not come yet
+        # (unit type, free peasants, units of that type) of a recruit order nobody came of
+        self.turned_down = None
 
     def name(self, code):
         """The game's German name; where the lexicon has none (it then hands back the code name), the building table's."""
@@ -185,6 +227,9 @@ class Player:
             {
                 "place": p["slot"],
                 "ai_type": p["ai_type"],
+                "current_ai": p[
+                    "current_ai"
+                ],  # on a place that is hers the AI type reads 0; this names who sat there
                 "population": p["population"],
                 "housing": p["housing"],
             }
@@ -195,6 +240,12 @@ class Player:
     def her(self, view):
         """Her place as this view shows it, or None."""
         return ([p for p in view["players"] if p["slot"] == self.slot] or [None])[0]
+
+    def leave(self):
+        """The game left the match she was in (a menu, a load, the end) - or her place is no longer hers to play."""
+        if self.last is not None and not self.outside:
+            self.note("event", self.last["tick"], name="match_left")
+        self.outside = True
 
     def closing(self):
         """The game has ended: the last line of the record of the match she was in, and the end of its snapshots."""
@@ -213,9 +264,7 @@ class Player:
             )
             return None
         if view["view"] != MATCH_VIEW:
-            if self.last is not None and not self.outside:
-                self.note("event", self.last["tick"], name="match_left")
-            self.outside = True
+            self.leave()
             return None
         if self.came_in(view):
             self.enter(view, self.load_seen(view))
@@ -235,37 +284,65 @@ class Player:
         sat = self.sat
         if not (self.seated(view) and sat and self.supplied(view)):
             return None  # the view that shows the place as hers ends with that: she takes stock and plays from the next
-        built = self.play(view)
-        self.snapshot(view)
+        seen, trouble = self.look(view)
+        self.snapshot(seen)
+        built = self.play(view, seen)
+        if trouble is not None:
+            raise trouble  # said like any other trouble of a view - after she has played what needs no list
         return built
 
-    def snapshot(self, view):
-        """Beside the record: every unit and every building of the map as the game holds them now - once when she has
-        come into a match, then whenever the set number of ticks has passed (limits.SNAPSHOT_TICKS, Daniel's to set;
-        without that entry she takes none). She does not look at these lists for her play: they hold what no player sees.
+    def leads(self, view):
+        """True while the eye shows fighters of hers or a post to recruit some at: only then is there anybody to lead
+        or to wait for."""
+        mine = situation.owned(view["units"], self.slot)
+        if any(mine.get(kind) for kind in situation.MELEE + situation.RANGED):
+            return True
+        return bool(situation.owned(view["buildings"], self.slot).get(army.POST_TYPE))
+
+    def look(self, view):
+        """(lists, trouble): every unit and every building of the map as the game holds them now - two tables with
+        English column names, the tick they are of, and whether a snapshot is due - or no lists, and why not.
+        She asks for them when a snapshot for the record is due (once when she has come into a match, then whenever the
+        set number of ticks has passed: limits.SNAPSHOT_TICKS, Daniel's to set; without that entry none), and at every
+        view while she has fighters to lead. For her play only what anybody sees of a unit is taken from them
+        (situation.units_seen); everything else is for the record, where it is marked as all-knowing.
         A list that cannot be had (no answer, or a table she cannot read) is not asked for again at the next view: an
         unanswered command holds her up for as long as the command channel waits. She lets views pass first - twice as
         many after every further failure."""
         tick = view["tick"]
-        if self.journal is None or self.snapshot_ticks is None:
-            return
+        recording = self.journal is not None and self.snapshot_ticks is not None
+        if not (recording or self.leads(view)):
+            return None, None
         if self.views_to_wait > 0:
             self.views_to_wait -= 1
-            return
-        if self.snapped is not None and tick - self.snapped < self.snapshot_ticks:
-            return
-        self.snapped = tick
+            return None, None
+        due = recording and (self.snapped is None or tick - self.snapped >= self.snapshot_ticks)
+        if not (due or self.leads(view)):
+            return None, None
+        if due:
+            self.snapped = tick
         try:
             units, buildings = self.hands.everything(self.read_file, self.home)
             taken, units = record.tables.table(units, record.tables.UNIT_COLUMNS)
             buildings = record.tables.table(buildings, record.tables.BUILDING_COLUMNS)[1]
-        except (hands.NoAnswer, ValueError):
+        except (hands.NoAnswer, ValueError) as error:
             self.lists_failed += 1
             self.views_to_wait = BACK_OFF**self.lists_failed
-            raise
+            return None, error
         self.lists_failed = 0
         at = tick if taken is None else taken
-        self.note("snapshot", at, all_knowing=True, units=units, buildings=buildings)
+        return {"tick": at, "units": units, "buildings": buildings, "due": due}, None
+
+    def snapshot(self, seen):
+        """Beside the record: the lists she has just had, when a snapshot is due. They hold what no player sees."""
+        if seen and seen["due"]:
+            self.note(
+                "snapshot",
+                seen["tick"],
+                all_knowing=True,
+                units=seen["units"],
+                buildings=seen["buildings"],
+            )
 
     def came_in(self, view):
         """True when this view is her first of a match - or of the match as a load left it."""
@@ -282,7 +359,11 @@ class Player:
         count went up), or the place reads as the computer player's again. False says nothing: on a human's place, or
         while the eye keeps no seat for her, a load to a later tick leaves no sign."""
         last = self.last
-        if last is None or view.get("seed") != last.get("seed") or view.get("map") != last.get("map"):
+        if (
+            last is None
+            or view.get("seed") != last.get("seed")
+            or view.get("map") != last.get("map")
+        ):
             return False
         if view["tick"] < last["tick"]:
             return True
@@ -290,7 +371,7 @@ class Player:
             return False
         if view.get("seats_kept", 0) != last.get("seats_kept", 0):
             return True
-        return hands.seat(self.her(view) or {}) == "computer"
+        return hands.seat(self.her(view) or {}) in ("computer", "orphan")
 
     def enter(self, view, loaded=False):
         """She comes into a match. Whatever she knew of the one before is dropped, and the record is settled first: the
@@ -337,16 +418,17 @@ class Player:
         place she plays only when Daniel names it, each time. The place that shows SamurAI goes before the record's: it
         is the one the eye in the game keeps hers (her starter's order "*:16"), so no other castle is silenced for her."""
         players = {p["slot"]: p for p in view["players"]}
-        if any("human_entry" not in p for p in players.values()) or "seed" not in view:
+        old = any("human_entry" not in p or "team" not in p for p in players.values())
+        if old or "seed" not in view:
             self.once(
                 "Das Auge im Spiel nennt die Plätze nicht genau genug (älterer Stand von eye.lua). SamurAI spielt erst, "
                 "wenn das Spiel mit dem neuen Auge neu gestartet ist."
             )
             return False
-        mine = sorted(slot for slot, p in players.items() if p["ai_type"] == SAMURAI)
+        mine = sorted(slot for slot, p in players.items() if p["current_ai"] == HER_COMPUTER)
         noted = record.her_place(self.memory)
         if self.fixed_slot is not None:
-            self.slot, self.how = self.fixed_slot, "told"
+            self.slot, self.how = self.fixed_slot, self.fixed_how
         elif mine:
             if len(mine) > 1:
                 self.once(
@@ -354,7 +436,7 @@ class Player:
                     % (len(mine), mine[0])
                 )
             self.slot, self.how = mine[0], "shown"
-        elif noted in players and hands.seat(players[noted]) in ("computer", "held"):
+        elif noted in players and hands.seat(players[noted]) in hands.COMPUTER_SEATS:
             self.slot, self.how = noted, "record"
         else:
             if self.once(
@@ -381,14 +463,14 @@ class Player:
     def seated(self, view):
         """Make her place hers; True once the eye shows it so.
 
-        A computer place is hers when its human entry is 1: that one write silences the built-in computer player, and
-        the place stays in the match (hands.seat). She sends the write at every view that shows the entry gone; after a
-        load the eye in the game has usually put it back before she looks (ai/eye/eye.lua, keep_seats). A human's place
-        needs no write."""
+        A computer place is hers when its human entry is 1 and its AI type 0 (hands.seat, "held"): the built-in
+        computer player is silent, the game leaves tax, rations and units to her, and the place stays in the match. She
+        sends both writes at every view that shows one of them missing; after a load the eye in the game has usually
+        put the entry back before she looks (ai/eye/eye.lua, keep_seats). A human's place needs no write."""
         tick = view["tick"]
         player = self.her(view) or {}
         reads = hands.seat(player)
-        if reads == "computer":
+        if reads in ("computer", "half", "orphan"):
             if not self.taking:
                 self.taking = True
                 self.say("SamurAI sitzt auf Platz %d und übernimmt ihn." % self.slot)
@@ -400,9 +482,7 @@ class Player:
         self.sat = True
         goes_on = record.her_place(self.memory) == self.slot
         if self.came == "unrecorded":
-            line = (
-                "Zu dieser Partie habe ich keine Aufzeichnung. Ich übernehme Platz %d und fange mit dem an, was dasteht."
-            )
+            line = "Zu dieser Partie habe ich keine Aufzeichnung. Ich übernehme Platz %d und fange mit dem an, was dasteht."
         elif goes_on and self.came == "loaded" and reads == "held":
             line = "Diese Partie wurde geladen. Ich habe Platz %d wieder als besetzt eingetragen und spiele weiter."
         elif goes_on and self.came == "loaded":
@@ -487,10 +567,11 @@ class Player:
         made hers goes back to its built-in computer player - else that castle would stand with nobody playing it. She
         comes here at every view until the eye shows the place as given back: the write can stay without an answer."""
         self.release()
-        if hands.seat(self.her(view) or {}) != "held":
+        hers = self.her(view) or {}
+        if hands.seat(hers) not in hands.SILENT:
             self.leaving = False
             return
-        self.hands.give_back()
+        self.hands.give_back(hers["current_ai"])
         if self.once("Platz %d gebe ich dem eingebauten Computerspieler zurück." % self.slot):
             self.note("event", view["tick"], name="place_given_back", place=self.slot)
 
@@ -516,10 +597,12 @@ class Player:
                 self.let_go(view)
                 return False
             home = keeps[0][2:]
-            others = [
+            everyone = [
                 b for kind in self.keep_types(view) for b in self.hands.where(kind, everyone=True)
             ]
-            others = [b[2:] for b in others if b[1] != self.slot]
+            self.castles = {owner: (x, y) for number, owner, x, y in everyone}
+            self.castles[self.slot] = home
+            others = [tile for owner, tile in self.castles.items() if owner != self.slot]
             if others:
                 # no farther than the nearest other castle is away (own rule SAI 23.12.2026). Half that way was too
                 # little: in probe 3 the castles stood 62 tiles apart and the next place for an apple farm lay 33 away.
@@ -581,12 +664,286 @@ class Player:
             result=result,
         )
 
-    def play(self, view):
+    def standing(self, view):
+        """place -> the tile of its keep, for the keeps that stand now. The tiles were asked of the game once
+        (located); which of them still stand the eye shows at every view."""
+        return {place: tile for place, tile in self.castles.items() if self.keep_types(view, place)}
+
+    def play(self, view, seen=None):
+        """One view of the match as her place: the picture of it, then what she builds, the tax and the rations, whom
+        she recruits and what her fighters do. `seen` are the lists of this view (look), or None - then she is blind
+        for the units and her fighters keep the orders they have."""
         tick = view["tick"]
         if not self.keep_types(view, self.slot):
             if self.once("SamurAIs Bergfried steht nicht mehr. Sie baut nicht weiter."):
                 self.note("event", tick, name="keep_lost", place=self.slot)
             return None
+        # the list is looked at for her play only while there is somebody to lead or to wait for
+        leading = seen is not None and self.leads(view)
+        units = situation.units_seen(seen["units"], self.slot) if leading else None
+        picture = situation.read(view, units, self.standing(view), self.slot)
+        if units:
+            self.lock(tick, units, self.slot)
+        self.doors = layout.doors(seen["buildings"]) if seen else None
+        granary = self.types[growth.GRANARY]
+        self.stores = layout.owned(seen["buildings"], self.slot, granary) if seen else []
+        built = self.build(view, picture)
+        self.provide(view, picture)
+        self.muster(view, picture)
+        self.lead(view, picture)
+        return built
+
+    def halt(self, tick, what):
+        """A command went into the game without her place as its sender: it may act for another player - spend his
+        gold, move his units. She sends nothing more in this match."""
+        self.stopped = True
+        self.say(
+            "Takt %d: HALT. %s ging ohne SamurAIs Absender ins Spiel und kann für einen anderen Spieler gelten. Sie "
+            "sendet in diesem Gefecht nichts mehr." % (tick, what)
+        )
+        self.note("event", tick, name="stopped", place=self.slot)
+
+    def provide(self, view, picture):
+        """The tax and the rations of her castle: one command each when her rule names another level than the eye
+        shows. On a place that is hers both stay as she sets them (measured 24.12.2026, team probe 3, steps 3 and 6).
+        A level she has asked for is not asked for again while the eye shows the same level as before."""
+        tick = view["tick"]
+        hundredths = situation.HUNDREDTHS  # as the game counts popularity
+        taxed = {
+            "popularity": round(picture["popularity"] * hundredths),
+            "change": round(picture["weekly_change_without_tax"] * hundredths),
+        }
+        rules = (
+            ("tax", hands.TAX, picture["tax_level"], economy.tax_level(picture), taxed),
+            ("rations", hands.RATIONS, picture["rations"], economy.RATIONS, {}),
+        )
+        for verb, command, shown, level, because in rules:
+            if self.stopped or level == shown or self.levels.get(verb) == (shown, level):
+                continue
+            because = dict(because, shown=shown)
+            try:
+                taken = self.hands.set_level(command, level)
+            except hands.NotStamped:
+                self.note(
+                    "order", tick, verb=verb, level=level, because=because, answer="not_stamped"
+                )
+                self.halt(tick, "Der Befehl für %s" % LEVELS[verb])
+                return
+            self.levels[verb] = (shown, level)
+            answer = "queued" if taken else "refused"
+            self.note("order", tick, verb=verb, level=level, because=because, answer=answer)
+            if not taken:
+                self.say(
+                    "Takt %d: Das Spiel hat den Befehl für %s (Stufe %d) nicht angenommen."
+                    % (tick, LEVELS[verb], level)
+                )
+            elif verb == "tax":
+                self.say(
+                    "Takt %d: stellt die Steuer von Stufe %d auf Stufe %d. Beliebtheit %d, ohne Steuer %+.1f je Woche."
+                    % (
+                        tick,
+                        shown,
+                        level,
+                        picture["popularity"],
+                        picture["weekly_change_without_tax"],
+                    )
+                )
+            else:
+                self.say(
+                    "Takt %d: stellt die Rationen von Stufe %d auf Stufe %d." % (tick, shown, level)
+                )
+
+    def muster(self, view, picture):
+        """Whom she recruits: one wave at a time. A recruit walks to the post first and counts as a peasant until he is
+        there; the list of units shows him on his way (situation.py, RECRUIT). While one is on his way she orders
+        nobody - only then is the eye's count of her units the whole of it, and nobody is ordered twice. What came of
+        an order is written down when its recruits have come: how many more units of that kind the eye shows. Her gold
+        is a second sign: the game takes a recruit's gold in the tick of the command, so while gold has gone and nobody
+        has come she waits, whatever state the list shows (income in between can hide that; then the first sign alone
+        counts). Without the list of units she cannot tell whether anybody is on his way, and orders nobody."""
+        tick = view["tick"]
+        if picture["blind"] or self.stopped:
+            return
+        have, on_the_way = picture["units"], picture["recruits"]
+        s = economy.counted(picture, view, self.slot, self.types)
+        free = s["peasants"] - s["open_jobs"]  # peasants at the fire no workplace waits for
+        asked = self.asked
+        if asked:
+            if tick <= asked["tick"] or on_the_way:
+                return
+            kind = asked["type"]
+            came = max(0, have.get(kind, 0) - asked["have"])
+            paid = asked["gold"] - picture["gold"] >= army.PRICE[kind] / 2
+            if paid and not came:
+                return  # her gold went, nobody is there yet: they are on their way in a state she does not know
+            self.asked = None
+            self.note(
+                "outcome",
+                tick,
+                order_tick=asked["tick"],
+                unit_type=kind,
+                number=came,
+                result="recruited" if came else "not_recruited",
+            )
+            if not came:
+                self.turned_down = (kind, free, have.get(kind, 0))
+                self.say(
+                    "Takt %d: Von %d %s ist keiner gekommen."
+                    % (tick, asked["number"], RECRUITS[kind])
+                )
+        if on_the_way:
+            return  # recruits she did not order in this run of hers (a loaded match): the same rule
+        wanted = army.recruit(dict(picture, idle_peasants=free))
+        if wanted is None:
+            return
+        kind, number = wanted
+        if self.turned_down == (kind, free, have.get(kind, 0)):
+            return  # nobody came of the last order, and nothing has changed since
+        because = {"gold": picture["gold"], "idle_peasants": free, "have": have.get(kind, 0)}
+        order = {"verb": "recruit", "unit_type": kind, "number": number, "because": because}
+        try:
+            taken = self.hands.recruit(kind, number)
+        except hands.NotStamped:
+            self.note("order", tick, answer="not_stamped", **order)
+            self.halt(tick, "Der Befehl zum Anwerben")
+            return
+        self.note("order", tick, answer="queued" if taken else "refused", **order)
+        if not taken:
+            self.turned_down = (kind, free, have.get(kind, 0))
+            self.say(
+                "Takt %d: Das Spiel hat den Befehl zum Anwerben (%d %s) nicht angenommen."
+                % (tick, number, RECRUITS[kind])
+            )
+            return
+        self.asked = {
+            "type": kind,
+            "number": taken,
+            "tick": tick,
+            "have": have.get(kind, 0),
+            "gold": picture["gold"],
+        }
+        self.say(
+            "Takt %d: wirbt %d %s an. Gold %d, freie Bauern %d."
+            % (tick, taken, RECRUITS[kind], picture["gold"], free)
+        )
+
+    def lead(self, view, picture):
+        """Her fighters: what her council decides for this picture (ai/brain/army.py), handed to the game order by
+        order. An order goes out once; one that could not be handed over is taken back, so that the next picture
+        brings it again. She says how she plays when that changes."""
+        if self.stopped:
+            return
+        tick = view["tick"]
+        orders = self.council.decide(picture)
+        mode = self.council.mode
+        if orders and mode != self.mode:
+            self.mode = mode
+            self.say(self.plays(tick, mode, orders[0], picture))
+        for done, order in enumerate(orders):
+            try:
+                self.hand_on(tick, mode, order)
+            except hands.NoAnswer:
+                for missed in orders[done:]:
+                    self.council.forget(missed["units"])
+                raise
+            if self.stopped:
+                return
+
+    def plays(self, tick, mode, order, picture):
+        """Her line for Daniel when the way she plays changes; `order` is the first order of the new way."""
+        melee, shooters = (len(picture["army"][part]) for part in ("melee", "ranged"))
+        because, sent = order["because"], len(order["units"])
+        if mode == "defend":
+            return "Takt %d: Feinde an ihrem Bergfried (%d). Ihre %d Nahkämpfer greifen an." % (
+                tick,
+                because["threats"],
+                sent,
+            )
+        if mode == "help":
+            return (
+                "Takt %d: Feinde am Bergfried von Platz %d (%d). Sie schickt %d von %d Nahkämpfern zu Hilfe."
+                % (tick, because["place"], because["threats"], sent, melee)
+            )
+        if mode == "march":
+            return "Takt %d: Sie zieht mit %d Nahkämpfern gegen Platz %d." % (
+                tick,
+                sent,
+                because["place"],
+            )
+        if mode == "assault":
+            return "Takt %d: Sie greift mit %d Nahkämpfern den Lord von Platz %d an." % (
+                tick,
+                sent,
+                because["place"],
+            )
+        return "Takt %d: Ihre Kämpfer stehen Wache am Bergfried (%d Nahkämpfer, %d Schützen)." % (
+            tick,
+            melee,
+            shooters,
+        )
+
+    def hand_on(self, tick, mode, order):
+        """One order of her council to the game, and into the record with what the game answered."""
+        verb, units = order["verb"], order["units"]
+        told = {"verb": verb, "mode": mode, "units": units, "because": order["because"]}
+        try:
+            if verb == "attack":
+                told["target"] = order["target"]
+                given = self.hands.attack(units, order["target"])
+                told["answer"] = "queued" if given else "refused"
+            else:  # to guard at a tile or to move to one: both are a walk there
+                around = order[army.AIM[verb]]
+                told["around"] = list(around)
+                spot = self.hands.move(units, around)
+                told["to"] = None if spot is None else list(spot)
+                told["answer"] = "queued" if spot else "no_way"
+        except hands.NotStamped:
+            self.note("order", tick, answer="not_stamped", **told)
+            self.halt(tick, "Ein Befehl an ihre Einheiten")
+            return
+        self.note("order", tick, **told)
+        if told["answer"] == "no_way":
+            self.once(
+                "Takt %d: Das Spiel nimmt bei (%d,%d) kein Feld als Ziel an. Die Einheiten bleiben, wo sie sind."
+                % ((tick,) + tuple(around))
+            )
+        elif told["answer"] == "refused":
+            self.once(
+                "Takt %d: Die Lord-Sperre des Befehlskanals hat den Angriff auf Einheit %d verworfen."
+                % (tick, order["target"])
+            )
+
+    def site(self, code):
+        """The tile the search for a building's place starts from (ai/brain/layout.py says why): a woodcutter's hut at
+        trees that stand now, an apple farm at her granary, the granary where apple farms can stand, everything else
+        at her keep."""
+        if code == growth.HUT:
+            self.trees = self.hands.tree_list(self.read_file)
+            return layout.grove(self.trees, self.home, self.stores) or self.home
+        if code == growth.APPLE_FARM and self.stores:
+            return hands.nearest(self.stores, self.home)
+        if code == growth.GRANARY and growth.APPLE_FARM not in self.no_place:
+            farm, test = self.table[growth.APPLE_FARM], self.allowed(growth.APPLE_FARM)
+            try:
+                return self.hands.place(farm, self.home, (), self.reach, test) or self.home
+            except hands.NoAnswer:
+                return (
+                    self.home
+                )  # no answer about the farms: the granary is not kept waiting for it
+        return self.home
+
+    def allowed(self, code):
+        """The test a place for this building has to pass: it leaves every door free. None while she has no list of the
+        buildings of this view - then she takes the place the game offers, as before."""
+        if self.doors is None:
+            return None
+        size, door_tiles = self.table[code]["b"], self.doors
+        return lambda place: layout.clear_of_doors(place, size, door_tiles)
+
+    def build(self, view, picture):
+        """The next building, if her brain names one and no order waits for the eye; the code name of what she has
+        ordered, else None."""
+        tick = view["tick"]
         if self.order:
             o = self.order
             if hands.confirmed(o["before"], view, self.slot, self.types[o["code"]]):
@@ -606,15 +963,16 @@ class Player:
                 self.order = None
             else:
                 return None
-        s = growth.state(view, self.slot, self.types)
-        code = growth.next_build(s, self.cost, self.no_place)
+        s = economy.counted(picture, view, self.slot, self.types)
+        code = economy.next_build(picture, s, self.cost, self.no_place)
         if code is None:
             return None
         around = self.home
-        if code == growth.HUT:
-            around = hands.nearest(self.trees, self.home) or self.home
         try:
-            place = self.hands.place(self.table[code], around, self.bad, self.reach)
+            around = self.site(code)
+            place = self.hands.place(
+                self.table[code], around, self.bad, self.reach, self.allowed(code)
+            )
         except hands.NoAnswer as error:
             if not error.wide:
                 raise
@@ -638,14 +996,8 @@ class Player:
         try:
             taken = self.hands.build(self.table[code], place)
         except hands.NotStamped:
-            self.stopped = True
-            self.say(
-                "Takt %d: HALT. Der Bauauftrag für %s ging ohne SamurAIs Absender ins Spiel und kann für einen anderen "
-                "Spieler gelten. Sie sendet in diesem Gefecht nichts mehr."
-                % (tick, self.name(code))
-            )
             self.decided(tick, code, s, around, place, "not_stamped")
-            self.note("event", tick, name="stopped", place=self.slot)
+            self.halt(tick, "Der Bauauftrag für %s" % self.name(code))
             return None
         if not taken:
             self.say(
@@ -674,6 +1026,127 @@ class Player:
         return code
 
 
+class Seats:
+    """Every place her program plays in the match that runs (Daniel 24.12.2026: he and SamurAI against a team that
+    "hat auch eine samurai"): one Player for each place that shows SamurAI - each deciding for itself, with a record of
+    its own - or one Player for the place Daniel named with --slot. Where no place shows SamurAI and none was named,
+    one Player looks for her place as before (the match's record, else she says that she finds none).
+    `also` are places she plays as well, whoever sits there (--also: the human's place in a probe match).
+    `make(place, how, say)` builds a Player; `say` prints a line for Daniel."""
+
+    def __init__(self, make, say, slot=None, also=()):
+        self.make, self.say, self.slot, self.also = make, say, slot, tuple(also)
+        # place -> Player; None: the one that looks for her place. One stands ready from the start: for the place Daniel
+        # named, else the one that looks for her place - until a match shows where SamurAI sits
+        self.players = {}
+        self.players[slot] = make(slot, "told", self.voice(slot))
+        self.named = None  # the match for which she has said which places she plays
+        self.trouble = {}  # place -> the trouble last said for it, so that the same line does not come at every view
+
+    def places(self, view):
+        """The places she plays in the match this view shows."""
+        if self.slot is not None:
+            return [self.slot]
+        players = view.get("players") or []
+        shown = {p["slot"] for p in players if p.get("current_ai") == HER_COMPUTER}
+        return sorted(shown | set(self.also)) or [None]
+
+    def voice(self, place):
+        """What a Player says goes out with her place in front as soon as she plays more than one."""
+
+        def say(text):
+            several = place is not None and len(self.players) > 1
+            self.say("Platz %d: %s" % (place, text) if several else text)
+
+        return say
+
+    def step(self, view):
+        if (
+            view.get("view") != MATCH_VIEW
+        ):  # a menu, the lobby, or an eye that does not name the screen
+            for player in self.players.values():
+                player.step(view)
+            return
+        wanted = self.places(view)
+        for place in [place for place in self.players if place not in wanted]:
+            self.players.pop(place).leave()
+        for place in wanted:
+            if place not in self.players:
+                how = "told" if self.slot is not None or place in self.also else "shown"
+                self.players[place] = self.make(place, how, self.voice(place))
+        self.name_places(view, wanted)
+        for place in wanted:
+            try:
+                self.players[place].step(view)
+                self.trouble.pop(place, None)
+            except Exception as error:  # one place's trouble must not stop the others; said once, not at every view
+                text = "%s: %s" % (type(error).__name__, error)
+                if self.trouble.get(place) != text:
+                    self.trouble[place] = text
+                    self.voice(place)(
+                        "Takt %s: Das ging nicht (%s). SamurAI versucht es mit den nächsten Ansichten wieder."
+                        % (view.get("tick"), text)
+                    )
+
+    def name_places(self, view, wanted):
+        """Once per match, when she plays more than one place: which ones, and who is on whose side."""
+        match = (view.get("seed"), view.get("map"))
+        if len(wanted) < 2 or self.named == match:
+            return
+        self.named = match
+        line = "In diesem Gefecht spiele ich die Plätze %s." % " und ".join(
+            [", ".join(str(p) for p in wanted[:-1]), str(wanted[-1])]
+        )
+        sides = allies(view)
+        if sides:
+            parts = []
+            for place in wanted:
+                mates = [str(p) for p in sides.get(place, [])]
+                if mates:
+                    parts.append("Platz %d ist im Team mit Platz %s" % (place, " und ".join(mates)))
+                else:
+                    parts.append("Platz %d spielt allein" % place)
+            line += " " + "; ".join(parts) + "."
+        self.say(line)
+
+    def closing(self):
+        for player in self.players.values():
+            player.closing()
+
+
+def allies(view):
+    """{place: [the other places on its side]} for every place that holds a keep, from the team numbers the eye shows
+    (players with the same number are allies - the game's own test). Empty when the eye does not show teams."""
+    held = set()
+    for key, number in view["buildings"].items():
+        owner, kind = (int(part) for part in key.split(":"))
+        if kind in KEEPS and number > 0:
+            held.add(owner)
+    teams = {
+        p["slot"]: p["team"] for p in view.get("players") or [] if "team" in p and p["slot"] in held
+    }
+    return {
+        place: sorted(p for p in teams if p != place and teams[p] == team)
+        for place, team in teams.items()
+    }
+
+
+WAIT_OBJECT_0 = (
+    0  # source: WinBase.h WAIT_OBJECT_0 - what a wait answers for a process that has ended
+)
+
+
+def ended(k32, process):
+    """True when the game's process has ended. Asked before every command of hers: a command into a game that is gone
+    waits for its answer as long as the command channel allows. Measured 24.12.2026 (team probe 5): the game was
+    closed while she played three places, and her program went on for minutes - every command of every place waited
+    20 seconds and was said to have failed."""
+    if not process:
+        return False
+    k32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    return k32.WaitForSingleObject(process, 0) == WAIT_OBJECT_0
+
+
 def only_one(name):
     """A named lock of Windows. None when another SamurAI already holds it - two of them would both build for her place."""
     k32 = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -684,7 +1157,9 @@ def only_one(name):
 
 
 GENERIC_READ = 0x80000000  # source: WinNT.h GENERIC_READ
-SHARE_ALL = 0x1 | 0x2 | 0x4  # source: WinNT.h FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE
+SHARE_ALL = (
+    0x1 | 0x2 | 0x4
+)  # source: WinNT.h FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE
 OPEN_EXISTING = 3  # source: fileapi.h OPEN_EXISTING
 _kernel = []  # kernel32 with CreateFileW declared, made at the first use
 
@@ -737,9 +1212,15 @@ def read_eye(path):
     try:
         with open_shared(path) as file:
             written = os.fstat(file.fileno()).st_mtime_ns
-            return json.loads(file.read().decode("utf-8")), written
+            view = json.loads(file.read().decode("utf-8"))
     except (OSError, ValueError):
         return None, None
+    # the eye writes an empty table as a list (Lua knows one kind of table): on 24.12.2026 a view of tick 23 with four
+    # castles and no unit counted yet stopped her for that view ("'list' object has no attribute 'get'")
+    for table in ("units", "buildings"):
+        if isinstance(view, dict) and not isinstance(view.get(table), dict):
+            view[table] = {}
+    return view, written
 
 
 def mark(view, written):
@@ -803,13 +1284,15 @@ def game_trouble(bridge):
     return lines
 
 
-def seat_order(slot):
-    """Which seat the eye in the game keeps hers (ai/eye/eye.lua, keep_seats): the place Daniel named, whichever
-    computer player sits there, else the first place of her own kind."""
-    return "%d:*" % slot if slot is not None else "*:%d" % HER_COMPUTER
+def seat_order(slot, also=()):
+    """Which seats the eye in the game keeps hers (ai/eye/eye.lua, keep_seats): the place Daniel named, whichever
+    computer player sits there; else every place of her own kind, and the places she plays as well."""
+    if slot is not None:
+        return "%d:*" % slot
+    return " ".join(["*:%d" % HER_COMPUTER] + ["%d:*" % place for place in also])
 
 
-def hold_seats(bridge, slot):
+def hold_seats(bridge, slot, also=()):
     """Write the order for the eye and keep the file open for as long as this program runs; returns what to hand to
     release_seats (a list with the open file's number). Others may read the file, nobody else may write it: by that the
     eye tells an order of a starter that runs from one left over by a starter that was closed or died - Windows gives the
@@ -824,7 +1307,7 @@ def hold_seats(bridge, slot):
     if handle in (None, ctypes.c_void_p(-1).value):  # WinBase.h INVALID_HANDLE_VALUE
         raise ctypes.WinError(ctypes.get_last_error())
     number = msvcrt.open_osfhandle(handle, 0)
-    os.write(number, seat_order(slot).encode("ascii"))
+    os.write(number, seat_order(slot, also).encode("ascii"))
     return [number]
 
 
@@ -868,7 +1351,9 @@ def commit():
 
 
 def main(argv):
-    since = int(time.time())  # what the game marks a match with is this clock's second (Player, `since`)
+    since = int(
+        time.time()
+    )  # what the game marks a match with is this clock's second (Player, `since`)
     if "--instance" in argv:  # the tool reads the instance from here at every call
         os.environ["SHC_INSTANZ"] = argv[argv.index("--instance") + 1]
     from selfaware import limits
@@ -880,6 +1365,7 @@ def main(argv):
     bridge = os.path.join(base, "ucp", "villagestudio")
     eye_file = os.path.join(bridge, "eye.json")
     slot = int(argv[argv.index("--slot") + 1]) if "--slot" in argv else None
+    also = [int(argv[at + 1]) for at, word in enumerate(argv) if word == "--also"]
     lock = only_one(shc.starter_lock_name())
     if lock is None:
         say("SamurAI läuft für dieses Spiel schon. Dieses Fenster kann zu.")
@@ -897,7 +1383,7 @@ def main(argv):
         return 1
     # before the game is started: the eye keeps her seat from the first tick of the first match, also a loaded one
     try:
-        held = hold_seats(bridge, slot)
+        held = hold_seats(bridge, slot, also)
     except OSError as error:
         held = []
         say(
@@ -906,6 +1392,7 @@ def main(argv):
         )
     atexit.register(release_seats, held, bridge)
     pid, proc = check.game_process(base)
+    running = {"process": proc}  # the game's process as the loop below knows it, for send()
     if not proc and "--attach" not in argv:
         say("Das Spiel läuft noch nicht. Ich starte es.")
         if refresh_eye(bridge):
@@ -924,19 +1411,42 @@ def main(argv):
         return io.open(os.path.join(bridge, "abzug", name), encoding="utf-8").read()
 
     os.makedirs(os.path.join(bridge, "abzug"), exist_ok=True)
-    player = Player(
-        shc.senden,
-        building_table(),
-        read_file,
-        say,
-        names,
-        getattr(limits, "BUILD_ORDER_TICKS", None),
-        slot,
-        journal=record.Journal(MATCHES, game_description(base), utc_now, new_id, say, commit()),
-        since=since,
-        snapshot_ticks=getattr(limits, "SNAPSHOT_TICKS", None),
-        release=lambda: release_seats(held, bridge),
-    )
+    table, game, head = building_table(), game_description(base), commit()
+
+    def send(commands):
+        """Through the command channel - but nothing into a game that has ended (ended() says why)."""
+        if ended(k32, running["process"]):
+            raise hands.NoAnswer("the game has ended")
+        return shc.senden(commands)
+
+    def lord_lock(tick, units, place):
+        """Daniel's lord rules of 11.10.2026 sit in the command channel (selfaware.execution.lordschutz: no attack
+        order on an enemy lord before its tick, her own lord never in one). The lock acts only on lords it knows; the
+        older controller told it every round, and so does she."""
+        from selfaware.execution import lordschutz
+
+        known = {u["nr"]: {"typ": u["type"], "besitzer": u["owner"]} for u in units}
+        lordschutz.aktualisieren(tick, known, place)
+
+    def make(place, how, speak):
+        """A Player for one place of the match, with the record of that place."""
+        return Player(
+            send,
+            table,
+            read_file,
+            speak,
+            names,
+            getattr(limits, "BUILD_ORDER_TICKS", None),
+            place,
+            journal=record.Journal(MATCHES, game, utc_now, new_id, speak, head, seat=place),
+            since=since,
+            snapshot_ticks=getattr(limits, "SNAPSHOT_TICKS", None),
+            release=lambda: release_seats(held, bridge),
+            how=how,
+            lock=lord_lock,
+        )
+
+    player = Seats(make, say, slot, also)
     # as a partner: a look with shc beside her (pruefe, zustand) must not lock her out of the command channel
     atexit.register(shc.share_channel().freigeben)
     stale, written = read_eye(eye_file)
@@ -951,7 +1461,8 @@ def main(argv):
         return 1
     if slot is None:
         say(
-            "SamurAI wartet auf ein Gefecht, in dem sie als Gegner gewählt ist (letzter Kopf in der Auswahl)."
+            "SamurAI wartet auf ein Gefecht, in dem sie gewählt ist - als Gegner oder als Verbündete (letzter Kopf in "
+            "der Auswahl)." + ("".join(" Platz %d spielt sie auch." % place for place in also))
         )
     else:
         say("SamurAI wartet auf ein Gefecht und spielt dort Platz %d." % slot)
@@ -959,6 +1470,7 @@ def main(argv):
     while True:
         if not proc:
             pid, proc = check.game_process(base)
+            running["process"] = proc
             if proc:
                 say("Das Spiel läuft (Prozess %d)." % pid)
         handles = [change] + ([proc] if proc else [])

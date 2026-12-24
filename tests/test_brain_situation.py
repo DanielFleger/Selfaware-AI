@@ -1,0 +1,227 @@
+"""The linked eyes (ai/brain/situation.py): what one SamurAI place makes of the eye's view and the list of units.
+
+Four places as in the team match of 24.12.2026: the human (1) and SamurAI (2) against SamurAI (3) and the Snake (4)."""
+
+import importlib.util
+from pathlib import Path
+
+import pytest
+
+PATH = Path(__file__).resolve().parent.parent / "ai" / "brain" / "situation.py"
+spec = importlib.util.spec_from_file_location("samurai_situation", PATH)
+situation = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(situation)
+
+KEEPS = {
+    1: (73, 207),
+    2: (131, 268),
+    3: (272, 139),
+    4: (322, 198),
+}  # source: measured 24.12.2026 on the map Green Haven
+TEAMS = {1: 1, 2: 1, 3: 2, 4: 2, 5: 3, 6: 4, 7: 5, 8: 6}  # empty places have a number too
+MONK, ARCHER, SWORDSMAN, LORD, PEASANT = 37, 70, 75, 55, 1
+HERS = 2
+
+
+def place(slot, **more):
+    goods = [0] * 24
+    goods[14] = 7000 + slot  # everybody's gold is another number, so that a mix-up shows
+    entry = {"slot": slot, "team": TEAMS[slot], "popularity": 7550, "population": 12, "housing": 18}
+    parts = {"pop_tax": -300, "pop_food": 100, "pop_crowding": -50, "pop_fear": 25}
+    parts.update(pop_ale=0, pop_religion=50, pop_fair=0)
+    return dict(entry, tax_level=8, rations=2, goods=goods, **parts) | more
+
+
+def view(units=None, buildings=None, **her):
+    players = [place(slot, **(her if slot == HERS else {})) for slot in range(1, 9)]
+    tables = {"units": units or {}, "buildings": buildings or {}}
+    return dict(tables, tick=500, players=players)
+
+
+def unit(nr, owner, kind, x, y):
+    return {"nr": nr, "owner": owner, "type": kind, "x": x, "y": y}
+
+
+def beside(slot, tiles):
+    return KEEPS[slot][0] + tiles, KEEPS[slot][1]
+
+
+HER_LORD = unit(1, HERS, LORD, *KEEPS[HERS])
+
+
+def read(units=(HER_LORD,), the_view=None, keeps=KEEPS, me=HERS):
+    return situation.read(the_view or view(), units, keeps, me)
+
+
+def test_allies_and_enemies_are_told_by_the_team_numbers():
+    s = read()
+    assert (s["me"], s["team"], s["allies"], s["enemies"]) == (2, 1, [1], [3, 4])
+    other = read(me=3)
+    assert (other["team"], other["allies"], other["enemies"]) == (2, [4], [1, 2])
+
+
+def test_a_place_without_a_keep_is_nobody():
+    s = read(keeps={2: KEEPS[2], 4: KEEPS[4]})
+    assert (s["allies"], s["enemies"]) == ([], [4])
+
+
+def test_without_a_keep_of_her_own_she_has_no_home():
+    assert read(keeps={1: KEEPS[1], 3: KEEPS[3]})["home"] is None
+
+
+def test_her_own_economy_is_read_in_the_units_a_player_sees():
+    goods = [0] * 24
+    for index, number in ((1, 40), (3, 30), (9, 1), (10, 2), (11, 4), (12, 8), (14, 1500)):
+        goods[index] = number
+    s = read(the_view=view({"2:1": 3, "1:1": 9}, {"2:8": 1, "2:3": 2, "3:8": 5}, goods=goods))
+    assert (s["wood"], s["stone"], s["food"], s["gold"]) == (40, 30, 15, 1500)
+    assert (s["popularity"], s["tax_level"], s["rations"]) == (75.5, 8, 2)
+    assert (s["population"], s["housing"], s["idle_peasants"]) == (12, 18, 3)
+    assert s["buildings"] == {8: 1, 3: 2}
+
+
+def test_the_weekly_change_leaves_the_tax_out():
+    assert read()["weekly_change_without_tax"] == 1.25
+
+
+def test_nothing_of_another_players_treasury_or_popularity_is_in_the_picture():
+    secret = 987654
+    spied = view()
+    for player in spied["players"]:
+        if player["slot"] != HERS:
+            hidden = set(player) - {"slot", "team", "goods"}
+            player.update(dict.fromkeys(hidden, secret), goods=[secret] * 24)
+    assert str(secret) not in str(read(the_view=spied))
+    assert read(the_view=spied) == read()
+
+
+def test_health_and_target_of_another_players_unit_do_not_get_into_the_picture():
+    raider = dict(unit(9, 4, ARCHER, *beside(HERS, 5)), health=987654, target=1)
+    assert read([raider])["threats"] == {2: [unit(9, 4, ARCHER, *beside(HERS, 5))]}
+
+
+def test_the_army_is_her_own_fighters_without_the_lord_and_the_peasants():
+    at = KEEPS[HERS]
+    units = [unit(9, 2, MONK, *at), unit(5, 2, SWORDSMAN, *at), unit(7, 2, ARCHER, *at)]
+    units += [HER_LORD, unit(2, 2, PEASANT, *at), unit(3, 1, MONK, *at)]
+    s = read(units)
+    assert s["army"] == {"melee": [5, 9], "ranged": [7]}
+    assert s["positions"] == dict.fromkeys((5, 7, 9), at)
+
+
+@pytest.mark.parametrize("units", [None, []])
+def test_without_the_list_of_units_she_is_blind_and_sees_no_army_and_no_threat(units):
+    s = read(units)
+    assert s["blind"] and s["army"] == {"melee": [], "ranged": []} and s["threats"] == {}
+    assert not read()["blind"]
+
+
+def test_empty_tables_that_arrive_as_lists_are_read_as_empty():
+    bare = dict(view(), units=[], buildings=[])
+    s = read(the_view=bare)
+    assert (s["buildings"], s["idle_peasants"], s["enemy_fighters"]) == ({}, 0, {3: 0, 4: 0})
+
+
+def test_enemy_fighters_near_her_keep_and_near_an_allys_keep_are_threats_nearest_first():
+    far = situation.THREAT_RADIUS
+    units = [
+        unit(20, 3, ARCHER, *beside(2, far)),
+        unit(21, 4, MONK, *beside(2, 3)),
+        unit(22, 4, MONK, *beside(1, -5)),
+        unit(23, 4, MONK, *beside(2, far + 1)),
+        unit(24, 1, MONK, *beside(2, 1)),
+        unit(25, 4, PEASANT, *beside(2, 1)),
+        unit(26, 0, MONK, *beside(2, 1)),
+    ]
+    threats = read(units)["threats"]
+    assert {slot: [u["nr"] for u in found] for slot, found in threats.items()} == {
+        2: [21, 20],
+        1: [22],
+    }
+
+
+def test_an_enemy_at_an_enemys_keep_threatens_nobody():
+    assert read([unit(20, 3, MONK, *KEEPS[4])])["threats"] == {}
+
+
+def test_a_lord_is_a_threat_only_away_from_his_own_keep():
+    near = dict(KEEPS)
+    near[3] = beside(
+        2, 30
+    )  # a castle so near that its lord at home stands within the threat radius
+    at_home = unit(30, 3, LORD, *near[3])
+    away = unit(30, 3, LORD, *beside(2, 5))
+    assert read([at_home], keeps=near)["threats"] == {}
+    assert [u["nr"] for u in read([away], keeps=near)["threats"][2]] == [30]
+
+
+def test_the_enemy_lords_are_named_by_their_unit_numbers():
+    units = [HER_LORD, unit(30, 3, LORD, *KEEPS[3]), unit(31, 1, LORD, *KEEPS[1])]
+    assert read(units)["enemy_lords"] == {3: 30}
+
+
+def test_the_fighters_of_each_enemy_are_counted_without_lord_and_peasants():
+    s = read(the_view=view({"3:37": 12, "3:70": 2, "3:55": 1, "4:1": 8, "4:22": 6, "1:24": 7}))
+    assert s["enemy_fighters"] == {3: 14, 4: 6}
+
+
+def test_of_the_bridges_table_only_what_anybody_sees_of_a_unit_is_taken_along():
+    # the table holds health and targets too (ai/record/tables.py); they are for the record of a match, not for her play
+    table = {
+        "columns": ["number", "owner", "type", "x", "y", "health", "state", "target_unit"],
+        "rows": [[30, 2, 37, 138, 276, 900, 101, 116], [116, 4, 24, 344, 218, 350, 124, 0]],
+    }
+    seen = situation.units_seen(table)
+    assert seen == [unit(30, 2, MONK, 138, 276), unit(116, 4, 24, 344, 218)]
+    assert situation.units_seen({"columns": table["columns"], "rows": []}) == []
+
+
+def test_the_columns_of_the_table_may_stand_in_any_order():
+    table = {"columns": ["y", "x", "type", "owner", "number"], "rows": [[276, 138, 37, 2, 30]]}
+    assert situation.units_seen(table) == [unit(30, 2, MONK, 138, 276)]
+
+
+OWN = {
+    "columns": ["number", "owner", "type", "x", "y", "state", "walk_x", "walk_y"],
+    "rows": [
+        [30, 2, 37, 138, 276, 1, 138, 276],  # a monk of hers who stands where he wanted to go
+        [31, 2, 37, 140, 276, 1, 146, 284],  # one on his way
+        [32, 2, 37, 141, 276, 106, 141, 276],  # one who fights where he stands
+        [56, 2, 1, 136, 278, 109, 136, 278],  # a peasant she has just recruited (team probe 4)
+        [57, 2, 1, 136, 279, 0, 136, 279],  # one a moment later: state 0 (team probe 5)
+        [
+            52,
+            2,
+            1,
+            134,
+            277,
+            5,
+            134,
+            277,
+        ],  # one of those who stand at her keep the whole match (team probe 7)
+        [53, 2, 1, 136, 278, 8, 136, 278],  # a peasant at the camp fire
+        [54, 2, 1, 133, 280, 7, 134, 281],  # and one walking to it
+        [116, 4, 24, 344, 218, 1, 344, 218],  # somebody else's unit standing still
+    ],
+}
+
+
+def test_of_her_own_units_she_also_knows_who_stands_idle_and_who_is_a_recruit_on_his_way():
+    seen = {u["nr"]: u for u in situation.units_seen(OWN, HERS)}
+    assert [nr for nr, u in seen.items() if u.get("idle")] == [30, 56, 57, 52, 53]
+    assert [nr for nr, u in seen.items() if u.get("recruit")] == [56, 57]
+    assert [nr for nr, u in seen.items() if u.get("waits")] == [53, 54]
+    # of the others only what anybody sees
+    assert "idle" not in seen[116] and "recruit" not in seen[116]
+    # nobody asked for: nothing more than the five
+    assert "idle" not in situation.units_seen(OWN)[0]
+
+
+def test_the_picture_names_her_idle_fighters_and_counts_her_recruits_on_their_way():
+    s = read(situation.units_seen(OWN, HERS) + [HER_LORD])
+    assert s["idle"] == [30] and s["recruits"] == 2  # the idle peasants are no fighters
+    assert (
+        s["waiting_peasants"] == 2
+    )  # not the recruits, and not the one who only stands at her keep
+    assert read()["idle"] == [] and read()["recruits"] == 0 and read()["waiting_peasants"] == 0
+    assert read(units=None)["waiting_peasants"] is None  # without the list she does not know

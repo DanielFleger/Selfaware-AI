@@ -22,6 +22,9 @@ Aufruf:  uv run selfaware run shc <befehl> [schluessel=wert ...]     (Instanz ue
   beenden                      Spiel schliessen und die Befehlsdatei leeren; kommt zurueck, wenn der Prozess weg ist
   karten [teil=...]            Kartenliste der Lobby (englische Namen, z. B. Kykladen = Cyclades)
   aufstellen karte=Cyclades kis=8,16,16 [teams=0,1,1] [plaetze=oben_rechts,unten,unten] [art=1] [gold=3]
+                               (teams und plaetze: je Spieler, der Mensch zuerst; ein Eintrag mehr als KIs = alle
+                               Spieler, z. B. kis=16,16,2 teams=1,1,2,2 plaetze=s1,s7,s8,s2: der Mensch und die erste KI
+                               links, die beiden anderen rechts)
                                art = Spielart 1 Normal, 2 (mittel), 3 Deathmatch; gold = Regler 1 (menschlicher Vorteil)
                                bis 5 (Computervorteil), 3 ausgeglichen. Gemessen 15.11. 21:38: 20 verschiedene in je 2,8-3,6 s
                                Lobby aufstellen: KIs in dieser Reihenfolge = Spieler 1, 2, 3 ...; teams gleiche Zahl = verbuendet
@@ -1019,8 +1022,21 @@ def aufstellen(karte, kis, teams="", plaetze="", art="1", gold="3", _wieder=Fals
     pl = [x for x in str(plaetze).split(",") if x.strip()] if plaetze else []
     if not ki:
         raise Fehler("kis=... fehlt (KI-Nummern je Spieler, z. B. kis=8,16,16)")
-    if tm and len(tm) != len(ki) or pl and len(pl) != len(ki):
-        raise Fehler("teams und plaetze brauchen je %d Eintraege (einen je KI)" % len(ki))
+    # teams: one entry per player, player 1 (the human) first - as many as there are KIs (players 1 to n, the form since
+    # 15.11.2026) or one more (every player; needed to put the last KI into a team: Daniel 24.12.2026, he and SamurAI
+    # against SamurAI and the Snake)
+    if tm and len(tm) not in (len(ki), len(ki) + 1):
+        raise Fehler(
+            "teams braucht %d Eintraege (Spieler 1 bis %d) oder %d (alle Spieler, der Mensch zuerst)"
+            % (len(ki), len(ki), len(ki) + 1)
+        )
+    # plaetze: like teams - one entry per player, the human first; one more than there are KIs places every player
+    # (Daniel 24.12.2026: "die teams sollen auf einer seite sein")
+    if pl and len(pl) not in (len(ki), len(ki) + 1):
+        raise Fehler(
+            "plaetze braucht %d Eintraege (Spieler 1 bis %d) oder %d (alle Spieler, der Mensch zuerst)"
+            % (len(ki), len(ki), len(ki) + 1)
+        )
     t0 = time.time()
     if zustand().get("ansicht") != HAUPTMENUE:
         menue()
@@ -1107,11 +1123,11 @@ def aufstellen(karte, kis, teams="", plaetze="", art="1", gold="3", _wieder=Fals
     senden(befehle)
     lb = lobby()
     if tm:
-        ist = lb["teams"][1 : 1 + len(ki)]
+        ist = lb["teams"][1 : 1 + len(tm)]
         gleich = all(
-            (tm[a] == tm[b]) == (ist[a] == ist[b] and tm[a] > 0)
-            for a in range(len(ki))
-            for b in range(len(ki))
+            (tm[a] == tm[b] and tm[a] > 0) == (ist[a] == ist[b] and ist[a] > 0)
+            for a in range(len(tm))
+            for b in range(len(tm))
             if a != b
         )
         if not gleich:
@@ -1136,7 +1152,7 @@ def aufstellen(karte, kis, teams="", plaetze="", art="1", gold="3", _wieder=Fals
             senden(b)
         lb = lobby()
         ist = {z: s for s, z in lb["belegung"].items()}
-        falsch = {z: (soll[z], ist.get(z)) for z in range(len(ki)) if ist.get(z) != soll[z]}
+        falsch = {z: (soll[z], ist.get(z)) for z in range(len(pl)) if ist.get(z) != soll[z]}
         if falsch:
             raise Fehler("Schilder stehen nicht wie verlangt (Spieler: soll, ist): %s" % falsch)
     return (
@@ -1147,7 +1163,7 @@ def aufstellen(karte, kis, teams="", plaetze="", art="1", gold="3", _wieder=Fals
             art,
             gold,
             ki,
-            lb["teams"][1 : 1 + len(ki)],
+            lb["teams"][1 : 2 + len(ki)],
             lb["belegung"],
             zuege,
         )

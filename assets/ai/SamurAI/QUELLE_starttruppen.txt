@@ -1,0 +1,8 @@
+character.json (Starttruppen): Daniel 24.12.2026 "einfac[h] die default arabischen starteinheiten".
+Die Zahlen sind die Starttruppen, die das Spiel einem Menschen mit dem arabischen Lord gibt - abgelesen am 24.12.2026
+aus der Tabelle in Stronghold Crusader.exe (Vanilla 1.41; Zeile 19 der Starttruppen-Tabelle ab 0x615308, je Spielart
+20 Zahlen): normal 6 arabische Bogenschuetzen + 6 Sklaven, Kreuzzug 50 arabische Bogenschuetzen + 10 arabische
+Schwertkaempfer, Deathmatch 6 + 6. Im Spiel gezaehlt am 24.12.2026 21:17 (Vanilla, Spielart 1, Gold-Regler 3): 6 + 6
+auf beiden SamurAI-Plaetzen. Leseskript und Notiz: Documents/DD-Berichte/SAI/belege/2026-12-24_team-partie/
+starttruppen_arabisch.md. Den Schalter startTroops in meta.json setzt der Installer beim Installieren
+(ai/character/install.py, switched) - meta.json selbst bleibt, wie sie kam.
