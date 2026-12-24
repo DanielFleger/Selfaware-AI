@@ -161,8 +161,10 @@ def test_the_enemy_lords_are_named_by_their_unit_numbers():
     assert read(units)["enemy_lords"] == {3: 30}
 
 
-def test_the_fighters_of_each_enemy_are_counted_without_lord_and_peasants():
-    s = read(the_view=view({"3:37": 12, "3:70": 2, "3:55": 1, "4:1": 8, "4:22": 6, "1:24": 7}))
+def test_the_fighters_of_each_enemy_are_counted_without_lord_peasants_and_slaves():
+    # what a host against him has to beat; his slaves light buildings and do not stand in a fight
+    counts = {"3:37": 12, "3:70": 2, "3:55": 1, "3:71": 6, "4:1": 8, "4:22": 6, "1:24": 7}
+    s = read(the_view=view(counts))
     assert s["enemy_fighters"] == {3: 14, 4: 6}
 
 

@@ -28,6 +28,7 @@ KEEPS = {
 }  # source: measured 24.12.2026 on the map Green Haven
 TEAMS = {1: 1, 2: 1, 3: 2, 4: 2}
 MONK, ARCHER, LORD = 37, 70, 55
+SLAVE = situation.RAIDERS[0]
 HERS, ALLY, NEAREST = 2, 1, 3  # the keep of place 3 is nearer to hers than the Snake's
 HOME, FRONT = KEEPS[HERS], army.beside(KEEPS[HERS])
 EARLY, LATE = 500, army.NO_LORD_ATTACK_BEFORE
@@ -40,20 +41,87 @@ LORD_NR = 803
 # --- recruiting ---
 
 
-def recruit(gold=5000, idle=20, archers=0, post=1):
+def castle(gold=5000, idle=20, archers=0, post=1, melee=0, enemy_fighters=0, coming=0, alone=False):
+    """What recruit() looks at: her gold, her free peasants, her post, her archers and melee units, the swordsmen the
+    game took that the eye does not show yet, and how many fighters her nearest enemy has. `alone`: no enemy at all."""
     s = {"gold": gold, "idle_peasants": idle, "buildings": {8: post} if post else {}}
-    return army.recruit(dict(s, units={ARCHER: archers} if archers else {}))
+    s.update(units={ARCHER: archers} if archers else {}, army={"melee": list(range(melee))})
+    s.update(home=HOME, keeps=KEEPS, enemies=[] if alone else [NEAREST, 4], coming={75: coming})
+    return dict(s, enemy_fighters={NEAREST: enemy_fighters, 4: 99})
+
+
+def recruit(**more):
+    wanted = army.recruit(castle(**more))
+    return wanted and wanted[:2]
 
 
 def test_she_recruits_nobody_without_a_mercenary_post():
     assert recruit(post=0) is None and recruit() is not None
 
 
-def test_she_recruits_the_archers_of_the_guard_first_and_then_swordsmen():
+def test_she_recruits_the_archers_of_the_guard_first_and_then_swordsmen_for_the_host():
     size = army.GUARD_SIZE
     assert recruit() == (70, army.WAVE)
     assert recruit(archers=size - 1) == (70, 1)
     assert recruit(archers=size) == (75, army.WAVE)
+
+
+def test_every_recruit_is_for_a_need_that_is_open_and_the_order_names_it():
+    # Daniel 24.12.2026: "die einheiten haben ja eine intention sonst dürfen sie nicht gebaut werden"
+    guard, host = army.GUARD_SIZE, army.ATTACK_SIZE
+    kind, number, need = army.recruit(castle())
+    assert need == {
+        "purpose": "keep_guard",
+        "unit_type": 70,
+        "size": guard,
+        "missing": guard,
+        "against": None,
+    }
+    kind, number, need = army.recruit(castle(archers=guard, melee=host - 3))
+    assert (kind, number) == (75, 3)
+    assert need == {
+        "purpose": "host",
+        "unit_type": 75,
+        "size": host,
+        "missing": 3,
+        "against": NEAREST,
+    }
+
+
+def test_with_her_guard_and_her_host_complete_she_recruits_nobody_however_much_gold_she_has():
+    # team probes 9 and 10 (24.12.2026): she recruited swordsmen without end, 51 melee units at tick 12000
+    guard, host = army.GUARD_SIZE, army.ATTACK_SIZE
+    assert recruit(gold=99999, archers=guard, melee=host) is None
+    assert recruit(gold=99999, archers=guard, melee=host - 1) == (75, 1)
+    assert army.needs(castle(archers=guard, melee=host)) == []
+
+
+def test_the_host_is_as_big_as_the_enemy_it_is_for_has_fighters_and_never_smaller_than_it_takes_to_set_off():
+    guard, host = army.GUARD_SIZE, army.ATTACK_SIZE
+    strong = castle(archers=guard, melee=host, enemy_fighters=host + 10)
+    assert army.host_size(strong, NEAREST) == host + 10
+    assert army.needs(strong)[0]["missing"] == 10
+    weak = castle(archers=guard, melee=host, enemy_fighters=3)
+    assert army.host_size(weak, NEAREST) == host and army.needs(weak) == []
+    # the fighters of an enemy farther away do not count: the host is for the nearest one
+    assert army.target(strong) == NEAREST
+
+
+def test_swordsmen_the_game_took_already_count_for_the_host():
+    guard, host = army.GUARD_SIZE, army.ATTACK_SIZE
+    assert recruit(archers=guard, melee=host - 4, coming=4) is None
+    assert recruit(archers=guard, melee=host - 4, coming=3) == (75, 1)
+
+
+def test_without_an_enemy_there_is_nothing_a_host_would_be_for():
+    assert recruit(archers=army.GUARD_SIZE, alone=True) is None
+    assert recruit(alone=True) == (70, army.WAVE)  # her keep is guarded all the same
+
+
+def test_while_her_guard_is_short_no_gold_goes_into_the_host():
+    # the most urgent need first: an archer costs 75, a swordsman 80
+    reserve = army.GOLD_RESERVE
+    assert recruit(gold=reserve + 74, archers=1) is None
 
 
 def test_the_gold_reserve_is_never_touched():
@@ -106,7 +174,7 @@ THE_LORD = unit(LORD_NR, NEAREST, LORD, KEEPS[NEAREST])
 def short(orders):
     """The orders without their numbers: (verb, units, where or whom)."""
     return [
-        (o["verb"], o["units"], *[o[key] for key in ("at", "to", "target") if key in o])
+        (o["verb"], o["units"], *[o[key] for key in ("at", "to", "target", "building") if key in o])
         for o in orders
     ]
 
@@ -375,6 +443,10 @@ def every_kind_of_order():
         picture(HOST, at=(200, 200), tick=LATE, others=[unit(950, 4, MONK, (203, 200))]),
         picture(HOST, at=STAGE, tick=LATE),
         picture(HOST, at=STAGE, tick=LATE, others=[THE_LORD]),
+        dict(
+            picture(HOST, at=STAGE, tick=LATE, others=[THE_LORD, unit(60, HERS, SLAVE, HOME)]),
+            stores={NEAREST: [45]},
+        ),
     ):
         for order in council.decide(s):
             assert council.mode in army.MODES
@@ -604,3 +676,104 @@ def test_her_slaves_get_no_order_from_her_council():
     council = army.Council()
     orders = council.decide(picture(others=[slave]))
     assert 60 not in [nr for order in orders for nr in order["units"]]
+
+
+# --- her slaves and the enemy's granary (ai/catalog/tactics.json mil.burn_granary; team probe 11, 24.12.2026) ---
+
+SLAVES = [61, 62]
+GRANARY = 45
+
+
+def with_slaves(council_picture, stores=None):
+    """The picture with two slaves of hers standing at home, and the enemy's granaries as her starter fills them in."""
+    return dict(council_picture, stores={NEAREST: [GRANARY, 46]} if stores is None else stores)
+
+
+def slaves():
+    return [unit(nr, HERS, SLAVE, HOME) for nr in SLAVES]
+
+
+def burning(orders):
+    return [o for o in short(orders) if o[0] == "burn"]
+
+
+def test_when_her_host_has_come_before_the_enemys_castle_her_slaves_attack_his_granary():
+    council = on_guard(HOST)
+    council.decide(with_slaves(picture(HOST, tick=LATE, others=slaves())))
+    there = with_slaves(picture(HOST, at=STAGE, tick=LATE + 900, others=slaves() + [THE_LORD]))
+    orders = council.decide(there)
+    assert burning(orders) == [("burn", SLAVES, GRANARY)]
+    told = [o for o in orders if o["verb"] == "burn"][0]["because"]
+    assert (told["reason"], told["place"]) == ("host_at_the_enemy", NEAREST)
+    assert burning(council.decide(there)) == []  # the order is given once
+
+
+def test_before_her_host_is_there_her_slaves_get_no_order():
+    # alone they do not get through: three slaves sent at a granary were seen and killed, nothing burnt (probe 11)
+    council = on_guard(HOST)
+    at_home = with_slaves(picture(HOST, tick=EARLY, others=slaves()))
+    assert [o for o in council.decide(at_home) if set(o["units"]) & set(SLAVES)] == []
+    on_the_way = with_slaves(picture(HOST, at=(200, 200), tick=LATE + 300, others=slaves()))
+    council.decide(with_slaves(picture(HOST, tick=LATE, others=slaves())))
+    assert burning(council.decide(on_the_way)) == []
+
+
+def test_without_a_granary_of_the_enemy_in_her_list_her_slaves_stand_where_they_are():
+    council = on_guard(HOST)
+    council.decide(with_slaves(picture(HOST, tick=LATE, others=slaves()), stores={}))
+    there = with_slaves(picture(HOST, at=STAGE, tick=LATE + 900, others=slaves()), stores={})
+    assert burning(council.decide(there)) == []
+    assert burning(council.decide(dict(there, stores={NEAREST: []}))) == []
+
+
+def test_a_slave_who_stands_with_nothing_to_do_short_of_the_granary_is_sent_at_it_again():
+    council = on_guard(HOST)
+    council.decide(with_slaves(picture(HOST, tick=LATE, others=slaves())))
+    there = with_slaves(picture(HOST, at=STAGE, tick=LATE + 900, others=slaves() + [THE_LORD]))
+    council.decide(there)
+    moved = [unit(61, HERS, SLAVE, (250, 150)), unit(62, HERS, SLAVE, HOME)]
+    later = with_slaves(picture(HOST, at=STAGE, tick=LATE + 1500, others=moved + [THE_LORD]))
+    assert burning(council.decide(dict(later, idle=[61]))) == [("burn", [61], GRANARY)]
+
+
+def test_her_melee_units_at_home_gather_for_the_host_and_her_shooters_guard_the_keep():
+    # Daniel 12.11.2026: "es sollte immer eine Begründung geben, selbst 'warten um für Push zu sammeln'"
+    council = army.Council()
+    orders = council.decide(picture())
+    reasons = {o["verb"] + str(len(o["units"])): o["because"]["reason"] for o in orders}
+    assert reasons == {"guard3": "gather_for_strike", "guard2": "guard_home"}
+
+
+# --- strong enough to set off: as many melee units as the enemy has fighters (team probe 12, 24.12.2026) ---
+
+
+def facing(fighters, melee=HOST, **more):
+    """The picture with the nearest enemy having so many fighters (the Snake's do not count: she is farther away)."""
+    return dict(picture(melee, **more), enemy_fighters={NEAREST: fighters, 4: 99})
+
+
+def test_she_does_not_set_off_against_an_enemy_who_has_more_fighters_than_she_has_melee_units():
+    # after place 3 had fallen she would have set off with 24 against the Snake's 74
+    council = on_guard(HOST)
+    orders = council.decide(facing(len(HOST) + 1, tick=LATE))
+    assert [o for o in short(orders) if o[0] == "move"] == [] and council.mode == "guard"
+    orders = council.decide(facing(len(HOST), tick=LATE))
+    assert short(orders) == [("move", HOST, STAGE)] and council.mode == "march"
+
+
+def test_once_her_host_is_on_its_way_more_fighters_of_the_enemy_do_not_call_it_back():
+    council = on_guard(HOST)
+    council.decide(facing(len(HOST), tick=LATE))
+    grown = facing(len(HOST) + 20, at=(200, 200), tick=LATE + 300)
+    assert council.decide(grown) == [] and council.mode == "march"
+
+
+def test_a_new_host_beside_what_is_left_of_a_spent_one_has_to_be_strong_enough_too():
+    council = on_guard(HOST)
+    council.decide(picture(HOST, tick=LATE))
+    left, strong = HOST[:1], len(MORE) + 5
+    stuck = dict(
+        picture(left + MORE, at=(200, 200), tick=LATE + 600), enemy_fighters={NEAREST: strong, 4: 0}
+    )
+    council.decide(stuck)
+    assert council.party["units"] == left  # a host of 24 more is not enough against 29 fighters

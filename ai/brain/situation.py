@@ -180,6 +180,9 @@ def read(view, units, keeps, me):
         },
         # every enemy fighter she sees, with his tile: what her fighters may run into on their way
         "hostile": {u["nr"]: spot(u) for u in hostile},
+        # enemy place -> the numbers of his granaries in the game's list of buildings; her starter fills it from the
+        # list of buildings when it has one (anybody sees where a granary stands)
+        "stores": {},
         "positions": {u["nr"]: spot(u) for u in mine if u["type"] in MELEE + RANGED},
         "idle": sorted(u["nr"] for u in own if u.get("idle") and u["type"] in MELEE + RANGED),
         "busy_peasants": sum(1 for u in own if u.get("busy")),
@@ -189,8 +192,13 @@ def read(view, units, keeps, me):
         "enemy_lords": {
             u["owner"]: u["nr"] for u in seen if u["type"] == LORD and u["owner"] in enemies
         },
+        # what a host against him has to beat: his melee units and shooters. His slaves are not counted (RAIDERS)
         "enemy_fighters": {
-            place: sum(owned(view["units"], place).get(kind, 0) for kind in MELEE + RANGED)
+            place: sum(
+                number
+                for kind, number in owned(view["units"], place).items()
+                if kind in MELEE + RANGED and kind not in RAIDERS
+            )
             for place in enemies
         },
     }

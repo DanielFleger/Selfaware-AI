@@ -90,6 +90,23 @@ TOP_ARRIVALS_FROM = 95  # source: the same file, arrivals.skirmish - the peasant
 # index 19, and the index is the popularity / 5
 
 
+PURPOSE = {
+    growth.HUT: "wood",  # wood is what she builds with
+    growth.GRANARY: "food_store",  # food has nowhere to go without it
+    growth.APPLE_FARM: "food",  # food for her people - and with it popularity, and with that tax
+    growth.HOVEL: "room",  # more people can come
+    POST: "recruiting",  # the only building she needs to recruit
+    MARKET: "selling",  # what she has no use for becomes gold
+}  # what each building of her plan is for (Daniel 24.12.2026: no expense without a purpose)
+GOODS_OF = {growth.HUT: WOOD_WARE, growth.APPLE_FARM: FRUIT_WARE}  # the ware a workplace brings
+
+
+def purpose(code, selling=()):
+    """What she builds this building for. A workplace whose ware she already sells at her market is built for the
+    gold it brings ("income"): she has enough of the ware itself."""
+    return "income" if GOODS_OF.get(code) in selling else PURPOSE[code]
+
+
 def numbers(view, me, types):
     """growth.state for a view as the eye writes it: an empty table of units or buildings arrives as an empty list."""
     tables = {key: view[key] or {} for key in ("units", "buildings")}

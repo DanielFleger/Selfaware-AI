@@ -120,6 +120,19 @@ RECRUITS = {  # her lines name them in German; the numbers are the game's unit t
     army.ARAB_SWORDSMAN: "arabische Schwertkämpfer",
 }
 LEVELS = {"tax": "die Steuer", "rations": "die Rationen"}
+PURPOSE_TEXT = {  # what a purpose is called in her lines (ai/record/record.py PURPOSES)
+    "keep_guard": "Wache am Bergfried",
+    "host": "Heer gegen Platz %d",
+    "wood": "Holz zum Bauen",
+    "food_store": "Lager für ihre Nahrung",
+    "food": "Nahrung für ihre Leute",
+    "room": "Wohnraum, damit mehr Leute kommen",
+    "recruiting": "Kämpfer anwerben",
+    "selling": "Überschuss verkaufen",
+    "income": "Waren zum Verkauf",
+    "gold": "Gold für die Kämpfer, die sie braucht",
+    "popularity": "Beliebtheit, die die Steuer trägt",
+}
 NO_MESSAGES = (
     0  # source: WinUser.h, wake mask 0 - only the handles end the sleep, no window message
 )
@@ -705,11 +718,13 @@ class Player:
         return True
 
     def decided(self, tick, code, numbers, around, place, answer):
-        """Into the record: what her brain asked for, the numbers it looked at, where, and what the game answered."""
+        """Into the record: what her brain asked for and what for, the numbers it looked at, where, and what the game
+        answered."""
         self.note(
             "decision",
             tick,
             wanted=code,
+            purpose=economy.purpose(code, self.selling),
             because=numbers,
             around=list(around),
             place=None if place is None else list(place),
@@ -757,6 +772,12 @@ class Player:
             self.stores = layout.owned(listed, self.slot, self.types[growth.GRANARY])
             self.huts = layout.owned(listed, self.slot, self.types[growth.HUT])
             self.farms = layout.by_age(listed, self.slot, self.types[growth.APPLE_FARM])
+            if picture["home"] is not None:
+                granary = self.types[growth.GRANARY]
+                picture["stores"] = {
+                    enemy: layout.numbered(listed, enemy, granary, picture["home"])
+                    for enemy in picture["enemies"]
+                }
         self.books(view, picture)
         built = self.build(view, picture)
         self.provide(view, picture)
@@ -847,6 +868,7 @@ class Player:
             ("tax", hands.TAX, picture["tax_level"], economy.tax_level(picture, growing), taxed),
             ("rations", hands.RATIONS, picture["rations"], self.rations, fed),
         )
+        purposes = {"tax": "gold", "rations": "popularity"}
         for verb, command, shown, level, because in rules:
             if level == shown:
                 self.levels.pop(verb, None)  # the eye shows what she wants: nothing is open
@@ -858,14 +880,28 @@ class Player:
                 taken = self.hands.set_level(command, level)
             except hands.NotStamped:
                 self.note(
-                    "order", tick, verb=verb, level=level, because=because, answer="not_stamped"
+                    "order",
+                    tick,
+                    verb=verb,
+                    purpose=purposes[verb],
+                    level=level,
+                    because=because,
+                    answer="not_stamped",
                 )
                 self.halt(tick, "Der Befehl für %s" % LEVELS[verb])
                 return
             if taken:  # only a command the game took is not sent again while the eye shows the same
                 self.levels[verb] = (shown, level)
             answer = "queued" if taken else "refused"
-            self.note("order", tick, verb=verb, level=level, because=because, answer=answer)
+            self.note(
+                "order",
+                tick,
+                verb=verb,
+                purpose=purposes[verb],
+                level=level,
+                because=because,
+                answer=answer,
+            )
             if not taken:
                 self.say(
                     "Takt %d: Das Spiel hat den Befehl für %s (Stufe %d) nicht angenommen."
@@ -899,6 +935,7 @@ class Player:
                 continue
             because = {"stock": stock, "kept": kept, "gold": picture["gold"]}
             order = {"verb": "sell", "ware": ware, "number": economy.LOT, "because": because}
+            order["purpose"] = "gold"
             try:
                 taken = self.hands.sell(ware)
             except hands.NotStamped:
@@ -931,7 +968,8 @@ class Player:
         Three things keep that count from going wrong for good: whatever the eye shows more of than at her last view
         has come; the count never holds more than she has peasants away from fire and keep (a recruit who died on his
         way, or a soldier who fell as another came, drops out of it by that); and no order waits for another.
-        Without the list of units she does not know her peasants at the fire, and orders nobody."""
+        Without the list of units she does not know her peasants at the fire, and orders nobody.
+        She recruits only for a need that is open (army.needs): the order names it in the record and in her line."""
         tick = view["tick"]
         if picture["blind"] or self.stopped:
             return
@@ -969,13 +1007,13 @@ class Player:
             self.coming[kind] = min(max(0, self.coming[kind] - came), away)
             away -= self.coming[kind]
         self.shown = dict(have)
-        reckoned = dict(picture, idle_peasants=free, units=dict(have))
+        reckoned = dict(picture, idle_peasants=free, units=dict(have), coming=dict(self.coming))
         for kind, number in self.coming.items():
             reckoned["units"][kind] = have.get(kind, 0) + number
         wanted = army.recruit(reckoned)
         if wanted is None:
             return
-        kind, number = wanted
+        kind, number, need = wanted
         if self.turned_down == (kind, free, have.get(kind, 0)):
             return  # the game took nobody of her last order, and nothing has changed since
         because = {
@@ -983,8 +1021,15 @@ class Player:
             "idle_peasants": free,
             "have": have.get(kind, 0),
             "coming": self.coming.get(kind, 0),
+            "missing": need["missing"],
+            "size": need["size"],
+            "against": need["against"],
         }
         order = {"verb": "recruit", "unit_type": kind, "number": number, "because": because}
+        order["purpose"] = need["purpose"]
+        what_for = PURPOSE_TEXT[need["purpose"]]
+        if need["against"] is not None:
+            what_for = what_for % need["against"]
         try:
             taken = self.hands.recruit(kind, number)
         except hands.NotStamped:
@@ -1001,8 +1046,8 @@ class Player:
             return
         self.asked = {"type": kind, "number": taken, "tick": tick, "gold": gold, "fire": fire}
         self.say(
-            "Takt %d: wirbt %d %s an. Gold %d, freie Bauern %d."
-            % (tick, taken, RECRUITS[kind], gold, free)
+            "Takt %d: wirbt %d %s an. Zweck: %s (es fehlen %d von %d). Gold %d, freie Bauern %d."
+            % (tick, taken, RECRUITS[kind], what_for, need["missing"], need["size"], gold, free)
         )
 
     def lead(self, view, picture):
@@ -1042,6 +1087,11 @@ class Player:
                 "Takt %d: Feinde am Bergfried von Platz %d (%d). Sie schickt %d von %d Nahkämpfern zu Hilfe."
                 % (tick, because["place"], because["threats"], sent, melee)
             )
+        if mode == "march" and because["reason"] == "lord_not_seen":
+            return (
+                "Takt %d: Vor der Burg von Platz %d ist kein Lord zu sehen. Ihre %d Nahkämpfer gehen an seinen "
+                "Bergfried." % (tick, because["place"], sent)
+            )
         if mode == "march":
             return "Takt %d: Sie zieht mit %d Nahkämpfern gegen Platz %d." % (
                 tick,
@@ -1059,10 +1109,20 @@ class Player:
                 sent,
                 because["place"],
             )
-        return "Takt %d: Ihre Kämpfer stehen Wache am Bergfried (%d Nahkämpfer, %d Schützen)." % (
-            tick,
-            melee,
-            shooters,
+        enemy = army.target(picture)
+        if enemy is None or not melee:
+            return (
+                "Takt %d: Ihre Kämpfer stehen Wache am Bergfried (%d Nahkämpfer, %d Schützen)."
+                % (
+                    tick,
+                    melee,
+                    shooters,
+                )
+            )
+        return (
+            "Takt %d: Wache am Bergfried: %d Schützen. Nahkämpfer: %d, sie sammeln sich dort für das Heer gegen "
+            "Platz %d (dafür braucht sie %d)."
+            % (tick, shooters, melee, enemy, army.host_size(picture, enemy))
         )
 
     def hand_on(self, tick, mode, order, positions):
@@ -1078,6 +1138,15 @@ class Player:
                 told["answer"] = "queued" if given else "refused"
                 if given:
                     self.council.queued(order["target"], self.hands.queue)
+            elif verb == "burn":
+                told["building"] = order["building"]
+                self.hands.raze(units, order["building"])
+                told["answer"] = "queued"
+                self.once(
+                    "Takt %d: Ihr Heer steht vor der Burg von Platz %d. Ihre %d Sklaven ziehen los und greifen "
+                    "dort den Kornspeicher an, damit er brennt."
+                    % (tick, order["because"]["place"], len(units))
+                )
             else:  # to guard at a tile or to move to one: both are a walk there
                 around = order[army.AIM[verb]]
                 asked, first = (verb, tuple(around)), (units[0], positions.get(units[0]))
@@ -1263,12 +1332,14 @@ class Player:
         if begins:
             self.group_first = place
         self.say(
-            "Takt %d: baut %s bei (%d,%d). Holz %d, Bauern am Feuer %d, unbesetzte Arbeitsplätze %d, Bevölkerung %d von %d."
+            "Takt %d: baut %s bei (%d,%d). Zweck: %s. Holz %d, Bauern am Feuer %d, unbesetzte Arbeitsplätze %d, "
+            "Bevölkerung %d von %d."
             % (
                 tick,
                 self.name(code),
                 place[0],
                 place[1],
+                PURPOSE_TEXT[economy.purpose(code, self.selling)],
                 s["wood"],
                 s["peasants"],
                 s["open_jobs"],

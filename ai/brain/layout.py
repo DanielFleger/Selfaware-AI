@@ -89,6 +89,17 @@ def by_age(table, place, building_type):
     return [(x, y) for _, (owner, kind, x, y) in rows if owner == place and kind == building_type]
 
 
+def numbered(table, place, building_type, home):
+    """The numbers the game's list gives a place's buildings of one type, the one nearest to `home` first."""
+    columns = table["columns"]
+    at = [columns.index(name) for name in ("number", "owner", "type", "x", "y")]
+    rows = [[row[i] for i in at] for row in table["rows"]]
+    mine = [
+        (nr, (x, y)) for nr, owner, kind, x, y in rows if owner == place and kind == building_type
+    ]
+    return [nr for nr, tile in sorted(mine, key=lambda found: (distance(found[1], home), found[0]))]
+
+
 def stage(farm, size, apple_trees):
     """The stage most apple trees of the farm at `farm` are in; None when no apple tree stands inside it.
     `apple_trees` maps a tile to the stage of the apple tree there."""

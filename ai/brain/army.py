@@ -1,9 +1,17 @@
 """SamurAI's army: whom to recruit, and what her fighters do.
 
+Nothing here happens without a purpose (Daniel 12.11.2026: "Ohne Auftrag ist für mich das Schlimmste - es sollte immer
+eine Begründung geben, selbst 'warten um für Push zu sammeln'"; 24.12.2026, watching her recruit swordsman after
+swordsman: "die einheiten haben ja eine intention sonst dürfen sie nicht gebaut werden das ist schon seit monaten
+beschlossen. Genauso auch alle bfehle und alle ausgaben"). She recruits only for a need that is open (needs): the guard
+of her keep, and the host against one enemy - as many melee units as he has fighters. Every order carries its reason
+(REASONS), also the one to stand at home: her shooters guard the keep, her melee units gather there for the host.
+
 Both decide from the picture of situation.read. The council's rules, the first that fits:
   1. defend         enemy fighters at her keep              -> all melee units attack one of them
   2. help           enemy fighters at an ally's keep        -> half of the melee units go there and fight them
   3. march, assault late enough and strong enough           -> to the nearest enemy keep, then at its lord
+                    (strong enough: as many melee units as that enemy has fighters, host_size)
      clash          enemy fighters near the host on its way -> the whole host at one of them
   4. guard          otherwise                               -> everybody at home
 Whoever has no part in 1 to 3 guards at home; the ranged units always do.
@@ -27,7 +35,12 @@ A host that walks to one tile walks in single file, and where two such hosts met
 of two columns (team probe 9, 24.12.2026, Daniel's picture of 22:42). So on its way the host goes together for the
 enemy fighter nearest to its middle - the catalog's mil.stack_vs_arrows_spread_vs_fire: all on one target for melee.
 
-Her slaves have no part in any of this (situation.py, RAIDERS).
+Her slaves have no part in the host (situation.py, RAIDERS). Their purpose is fire: when her host stands before the
+enemy's castle, they go and attack his granary - a slave lights a building (the catalog's mil.burn_granary, Daniel
+17.11.2026: "noch besser ist übrigens den kornspeicher anzuzünden"). Alone they do not get there: three slaves sent at a
+granary from the start were seen 40 tiles before her keep and killed, nothing burnt (team probe 11, 24.12.2026; the
+PC's notes say the same of the League: of 170 lone slaves 141 died). The game takes the order from any distance, and
+they walk by themselves (the same probe: 114 tiles).
 
 Rule 1 is the catalog's mil.lord_first (Daniel 24.11.2026: "die nummer 1 prio immer noc hder lord"): her lord stands at
 her keep, and every melee unit she has comes to it, also the ones she had sent out.
@@ -76,7 +89,9 @@ BESIDE_KEEP = (
 
 MODES = ("guard", "defend", "help", "march", "clash", "assault")
 REASONS = (
-    "guard_home",  # nothing else to do for these units
+    "guard_home",  # her shooters: they guard her keep and her lord
+    "gather_for_strike",  # her melee units at home: they gather for the host against the nearest enemy
+    "host_at_the_enemy",  # her slaves: the host stands before his castle, they go and light his granary
     "threat_at_home",  # an enemy fighter stands at her keep
     "ally_threatened",  # on the way to an ally with enemies at his keep
     "threat_at_ally",  # arrived there: at the enemy
@@ -89,18 +104,59 @@ AIM = {
     "guard": "at",
     "move": "to",
     "attack": "target",
+    "burn": "building",
 }  # which field of an order says where it leads
 
 
+PURPOSES = (
+    "keep_guard",  # archers who guard her keep and her lord
+    "host",  # melee units for the host against one enemy
+)  # what she recruits for; without one of them open nobody is recruited
+
+
+def target(s):
+    """The enemy her host is for: the one whose keep is nearest to hers. None without an enemy or a home."""
+    if not s["enemies"] or s["home"] is None:
+        return None
+    return min(s["enemies"], key=lambda p: (distance(s["home"], s["keeps"][p]), p))
+
+
+def host_size(s, enemy):
+    """How many melee units the host against `enemy` needs: as many as he has fighters - she counts them as anybody
+    can -, and never fewer than it takes to set off."""
+    return max(ATTACK_SIZE, s["enemy_fighters"].get(enemy, 0))
+
+
+def needs(s):
+    """What she needs fighters for, the most urgent first: [{"purpose", "unit_type", "missing", "size", "against"}].
+    `s` is the picture with the recruits the game took already counted as there: her archers in "units", her
+    swordsmen on their way in "coming"."""
+    found = []
+    archers = s["units"].get(ARAB_ARCHER, 0)
+    if archers < GUARD_SIZE:
+        need = {"purpose": "keep_guard", "unit_type": ARAB_ARCHER, "size": GUARD_SIZE}
+        found.append(dict(need, missing=GUARD_SIZE - archers, against=None))
+    enemy = target(s)
+    if enemy is not None:
+        size = host_size(s, enemy)
+        melee = len(s["army"]["melee"]) + s.get("coming", {}).get(ARAB_SWORDSMAN, 0)
+        if melee < size:
+            need = {"purpose": "host", "unit_type": ARAB_SWORDSMAN, "size": size}
+            found.append(dict(need, missing=size - melee, against=enemy))
+    return found
+
+
 def recruit(s):
-    """(unit type, how many) or None. First the archers who guard the keep, then swordsmen."""
+    """(unit type, how many, the need they are for) or None. Only for her most urgent open need: gold and peasants are
+    not spent on a later one while it waits, and with no need open nobody is recruited."""
     if not s["buildings"].get(POST_TYPE):
         return None
-    missing = GUARD_SIZE - s["units"].get(ARAB_ARCHER, 0)
-    kind, most = (ARAB_ARCHER, missing) if missing > 0 else (ARAB_SWORDSMAN, WAVE)
-    affordable = (s["gold"] - GOLD_RESERVE) // PRICE[kind]
-    number = min(WAVE, most, affordable, s["idle_peasants"] - PEASANTS_KEPT)
-    return (kind, number) if number > 0 else None
+    for need in needs(s):
+        kind = need["unit_type"]
+        affordable = (s["gold"] - GOLD_RESERVE) // PRICE[kind]
+        number = min(WAVE, need["missing"], affordable, s["idle_peasants"] - PEASANTS_KEPT)
+        return (kind, number, need) if number > 0 else None
+    return None
 
 
 def distance(a, b):
@@ -144,16 +200,21 @@ class Council:
         """The new orders for this picture. Without the list of units she changes nothing and forgets nothing."""
         if s["blind"] or s["home"] is None:
             return []
-        melee, ranged = s["army"]["melee"], s["army"]["ranged"]
-        self.given = {nr: aim for nr, aim in self.given.items() if nr in melee + ranged}
+        melee, ranged, raiders = (s["army"][part] for part in ("melee", "ranged", "raiders"))
+        mine = melee + ranged + raiders
+        self.given = {nr: aim for nr, aim in self.given.items() if nr in mine}
         self.stood = {nr: tile for nr, tile in self.stood.items() if nr in self.given}
         self.mode, sent, task = self._task(s)
         rest = [nr for nr in melee if nr not in sent]
+        waiting = "gather_for_strike" if target(s) is not None else "guard_home"
         plan = [
             (sent, task),
-            (rest, self._order(s, "guard", beside(s["home"]), "guard_home", s["me"])),
+            (rest, self._order(s, "guard", beside(s["home"]), waiting, s["me"])),
             (ranged, self._order(s, "guard", s["home"], "guard_home", s["me"])),
         ]
+        raid = self._raid(s)
+        if raid:
+            plan.append(raid)
         orders = []
         for units, order in plan:
             if not units:
@@ -200,7 +261,7 @@ class Council:
         if nr not in s["idle"] or here == self.stood.get(nr):
             return False
         verb, goal = aim
-        return verb == "attack" or distance(here, goal) > ARRIVED
+        return verb in ("attack", "burn") or distance(here, goal) > ARRIVED
 
     def forget(self, units):
         """These units did not get the order decide() named for them: the next picture names it again."""
@@ -242,14 +303,16 @@ class Council:
         return "help", party, self._order(s, "attack", target, "threat_at_ally", ally)
 
     def _campaign(self, s):
-        """March and assault. ATTACK_SIZE counts for setting off; losses on the way do not turn her around."""
+        """March and assault. The size of the host (host_size) counts for setting off; losses on the way do not turn
+        her around. With 24 against the Snake's 74 fighters she would have set off in team probe 12 (24.12.2026)."""
         party = enemy = None
         if s["enemies"] and s["tick"] >= NO_LORD_ATTACK_BEFORE:
-            enemy = min(s["enemies"], key=lambda p: (distance(s["home"], s["keeps"][p]), p))
+            enemy = target(s)
             melee = s["army"]["melee"]
             if self._spent(s, ("march", enemy), melee):
                 self.party = None
-            party = self._send(("march", enemy), melee, melee if len(melee) >= ATTACK_SIZE else [])
+            enough = len(melee) >= host_size(s, enemy)
+            party = self._send(("march", enemy), melee, melee if enough else [])
         if party is None:
             self.party = None
             return "guard", [], None
@@ -264,6 +327,19 @@ class Council:
         if lord is None:
             return "march", party, self._order(s, "move", beside(keep), "lord_not_seen", enemy)
         return "assault", party, self._order(s, "attack", lord, "lord_in_reach", enemy)
+
+    def _raid(self, s):
+        """Her slaves: (they, their order) or None. Once her host has come to its tile before the enemy's castle they
+        attack his granary - nearest to her own keep first where he has several. Without a host there, without a
+        granary of his in the list of buildings, or without slaves: nothing, they stand where they are."""
+        slaves, party = s["army"]["raiders"], self.party
+        if not slaves or not party or party["goal"][0] != "march" or not party["arrived"]:
+            return None
+        enemy = party["goal"][1]
+        stores = s["stores"].get(enemy)
+        if not stores:
+            return None
+        return slaves, self._order(s, "burn", stores[0], "host_at_the_enemy", enemy)
 
     def _foe(self, s, party):
         """The enemy fighter her host goes for on its way: the one it fights already while he is near, else the
@@ -285,7 +361,7 @@ class Council:
         if not self.party or self.party["goal"] != goal:
             return False
         alive = [nr for nr in self.party["units"] if nr in melee]
-        if len(melee) - len(alive) < ATTACK_SIZE:
+        if len(melee) - len(alive) < host_size(s, goal[1]):
             return False
         return not self.party["arrived"] or all(nr in s["idle"] for nr in alive)
 

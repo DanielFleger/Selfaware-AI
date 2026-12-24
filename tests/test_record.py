@@ -248,6 +248,7 @@ def test_the_records_words_for_her_council_are_the_councils_own():
     army = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(army)
     assert record.MODES == army.MODES and record.REASONS == army.REASONS
+    assert set(army.PURPOSES) <= set(record.PURPOSES)
     assert set(army.AIM) <= set(record.VERBS)
 
 

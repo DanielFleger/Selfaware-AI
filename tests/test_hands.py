@@ -566,3 +566,19 @@ def test_the_apple_trees_of_the_list_come_with_their_stage_and_no_woodcutter_is_
     assert hands.apple_trees(text) == {(145, 237): 3, (149, 233): 0}
     assert hands.trees(text) == [(100, 100)]
     assert hands.apple_trees("nr x y\n1 2 3\n") == {}  # a list without the columns names none
+
+
+def test_an_attack_on_a_building_is_one_order_for_her_place_with_the_buildings_number():
+    # team probe 11 (24.12.2026): the game took it for slaves 114 tiles away, and they walked there by themselves
+    sent = []
+
+    def bridge(commands):
+        sent.extend(commands)
+        return ["[villagestudio]: ANGRIFF eingereiht Tick 700: 3 Einheiten, Schlange 3"]
+
+    h = hands.Hands(bridge, 2)
+    h.raze([74, 75, 76], 45)
+    assert sent == [{"player": 2, "angriff": {"einheiten": [74, 75, 76], "gebaeude": 45}}]
+    assert h.queue == 3
+    with pytest.raises(hands.NoAnswer):
+        hands.Hands(lambda commands: ["[villagestudio]: QUITTUNG 1"], 2).raze([74], 45)

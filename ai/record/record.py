@@ -117,6 +117,7 @@ VERBS = (
     "guard",  # "units" walk to the tile "to" and stay there
     "move",  # "units" walk to the tile "to", on their way to something
     "attack",  # "units" attack the unit "target"
+    "burn",  # "units" attack the building "building": her slaves light it
 )
 ORDER_ANSWERS = (
     "queued",  # the game took it into its command queue
@@ -132,8 +133,23 @@ MODES = (
     "clash",
     "assault",
 )  # how her council plays: ai/brain/army.py MODES
+PURPOSES = (  # what a recruit, a building or an order for her castle is for (Daniel 24.12.2026: nothing without one)
+    "keep_guard",  # recruits: archers who guard her keep and her lord (ai/brain/army.py PURPOSES)
+    "host",  # recruits: melee units for the host against the place "against"
+    "wood",  # a building: wood is what she builds with (ai/brain/economy.py PURPOSE)
+    "food_store",
+    "food",
+    "room",
+    "recruiting",
+    "selling",
+    "income",  # a workplace whose ware she already sells: it is built for the gold
+    "gold",  # the tax, and a sale at her market: gold for the fighters she needs
+    "popularity",  # the rations: popularity that carries the tax
+)
 REASONS = (  # why an order to her fighters was given: ai/brain/army.py REASONS, where each is explained
     "guard_home",
+    "gather_for_strike",
+    "host_at_the_enemy",
     "threat_at_home",
     "ally_threatened",
     "threat_at_ally",
@@ -152,18 +168,19 @@ WORDS = frozenset(
     version map seed seat tick places place ai_type population housing home reach trees costs wanted because wood peasants
     open_jobs have around answer order_tick result how human_entry current_ai segment parent all_knowing units
     buildings columns rows verb mode to target unit_type number level reason melee ranged threats gold
-    idle_peasants coming popularity change shown food food_change growing ware stock kept""".split()
+    idle_peasants coming popularity change shown food food_change growing ware stock kept purpose missing
+    size against building""".split()
 )
 TEXTS = frozenset(
     """kind language match time_utc written_by commit instance folder name version map wanted answer result
-    how columns verb mode reason""".split()
+    how columns verb mode reason purpose""".split()
 )  # the only fields that may hold text; every other field holds numbers, lists or further fields
 FIELDS = {  # what a line of each kind may carry beside its kind
     "header": "format language match time_utc written_by commit game map seed seat tick places".split(),
     "event": "tick name place how human_entry current_ai home reach trees costs segment parent".split(),
-    "decision": "tick wanted because around place answer".split(),
+    "decision": "tick wanted purpose because around place answer".split(),
     "outcome": "tick order_tick wanted place unit_type number result".split(),
-    "order": "tick verb mode units around to target unit_type number level ware because answer".split(),
+    "order": "tick verb mode purpose units around to target building unit_type number level ware because answer".split(),
     "snapshot": "tick all_knowing units buildings".split(),
 }
 CODE_NAME = re.compile(r"^[A-Z][A-Z0-9_]*$")  # a name of the game's own code, like BT_GRANARY
@@ -219,6 +236,8 @@ def check(line):
         raise ValueError("%r is no way she comes to a place (HOWS)" % (line["how"],))
     if "mode" in line and line["mode"] not in MODES:
         raise ValueError("%r is no way her council plays (MODES)" % (line["mode"],))
+    if "purpose" in line and line["purpose"] not in PURPOSES:
+        raise ValueError("%r is no purpose of hers (PURPOSES)" % (line["purpose"],))
     for name, value in _fields(line):
         if name == "reason" and value not in REASONS:
             raise ValueError("%r is no reason for an order to her fighters (REASONS)" % (value,))

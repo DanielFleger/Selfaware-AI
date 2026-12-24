@@ -447,6 +447,14 @@ class Hands:
         self.queued(lines)
         return True
 
+    def raze(self, units, building):
+        """Order her units to attack a building, by its number in the game's list (the bridge's "angriff" with
+        "gebaeude": game command 36, kind 9). Measured 24.12.2026 (team probe 11): the game took the order for three
+        slaves 114 tiles away, and they walked to the tiles before its door by themselves. A slave lights the building
+        he attacks (ai/catalog/tactics.json mil.burn_granary; not seen in vanilla yet)."""
+        strike = {"player": self.slot, "angriff": {"einheiten": list(units), "gebaeude": building}}
+        self.queued(self.send([strike]))
+
     def everything(self, read_file, around=None):
         """Every unit and every building of the map, as the texts of the bridge's two tables (abzug/lagebild.txt and
         abzug/gebaeude.txt). `around` is the tile from which the bridge reckons what her units can walk to.

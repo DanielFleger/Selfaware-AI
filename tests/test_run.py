@@ -1890,6 +1890,7 @@ def test_a_build_order_is_written_down_with_her_numbers_and_then_what_came_of_it
         {
             "tick": 3,
             "wanted": "BT_WOODCUTTERSHUT",
+            "purpose": "wood",
             "because": run.growth.state(view(3), 2, p.types),
             "around": [100, 100],
             "place": [101, 100],
@@ -2809,6 +2810,7 @@ def test_the_tax_is_set_once_when_her_rule_names_another_level_than_the_eye_show
         {
             "tick": 3,
             "verb": "tax",
+            "purpose": "gold",
             "level": 7,
             "because": {"popularity": 10000, "change": 200, "growing": True, "shown": 3},
             "answer": "queued",
@@ -3033,6 +3035,7 @@ def test_fruit_beyond_a_month_of_double_rations_is_sold_a_lot_at_a_time_and_said
         {
             "tick": 3,
             "verb": "sell",
+            "purpose": "gold",
             "ware": FRUIT,
             "number": 5,
             "because": {"stock": 11, "kept": 6, "gold": 0},
@@ -3152,7 +3155,8 @@ def test_she_reads_from_her_gold_what_the_game_took_of_an_order_and_counts_those
     p.step(scene(3, world, gold=2000, peasants=10, buildings=POST))
     assert bridge.recruits() == [ARCHER] * wave
     assert said == [
-        "Takt 3: wirbt %d arabische Bogenschützen an. Gold 2000, freie Bauern 10." % wave
+        "Takt 3: wirbt %d arabische Bogenschützen an. Zweck: Wache am Bergfried (es fehlen %d von %d). Gold 2000, "
+        "freie Bauern 10." % (wave, guard, guard)
     ]
     # her next view: the gold is gone, five peasants have left the fire. She does not wait for them to arrive: the
     # rest of the guard is asked for at once, as far as her peasants go
@@ -3162,10 +3166,12 @@ def test_she_reads_from_her_gold_what_the_game_took_of_an_order_and_counts_those
         {"tick": 4, "order_tick": 3, "unit_type": ARCHER, "number": wave, "result": "recruited"}
     ]
     assert bridge.recruits() == [ARCHER] * guard
+    because = {"have": 0, "size": guard, "against": None}
     assert [o["because"] for o in orders(notes, "recruit")] == [
-        {"gold": 2000, "idle_peasants": 10, "have": 0, "coming": 0},
-        {"gold": paid, "idle_peasants": 5, "have": 0, "coming": wave},
+        dict(because, gold=2000, idle_peasants=10, coming=0, missing=guard),
+        dict(because, gold=paid, idle_peasants=5, coming=wave, missing=guard - wave),
     ]
+    assert [o["purpose"] for o in orders(notes, "recruit")] == ["keep_guard", "keep_guard"]
     # all eight on their way: the guard counts as full, and the two peasants left at the fire stay there
     rest = paid - (guard - wave) * price
     p.step(scene(5, world, recruits(guard), gold=rest, peasants=10, buildings=POST))
@@ -3339,13 +3345,17 @@ def test_her_fighters_get_their_guard_orders_once_and_the_lord_lock_is_told_the_
         ([60], HOME),
     ]  # the melee before the keep, the shooter at it
     assert locked == [(3, len(host), 2)]
-    assert said == ["Takt 3: Ihre Kämpfer stehen Wache am Bergfried (3 Nahkämpfer, 1 Schützen)."]
+    assert said == [
+        "Takt 3: Wache am Bergfried: 1 Schützen. Nahkämpfer: 3, sie sammeln sich dort für das Heer gegen Platz 1 "
+        "(dafür braucht sie %d)." % run.army.ATTACK_SIZE
+    ]
     guard = orders(notes, "guard")
     assert [(o["units"], o["around"], o["to"], o["answer"], o["mode"]) for o in guard] == [
         ([30, 31, 32], list(front), list(front), "queued", "guard"),
         ([60], list(HOME), list(HOME), "queued", "guard"),
     ]
-    assert guard[0]["because"]["reason"] == "guard_home"
+    # her melee units gather for the host against the other place, her shooter guards the keep
+    assert [g["because"]["reason"] for g in guard] == ["gather_for_strike", "guard_home"]
     p.step(scene(4, world, host))
     assert len(bridge.walks()) == 2 and len(said) == 1  # an order is given once
 
@@ -3437,7 +3447,10 @@ def test_enemy_fighters_at_her_keep_are_attacked_by_her_melee_units_and_she_says
     )
     p.step(scene(5, world, host))  # the raider is gone
     assert bridge.walks()[-1] == ([30, 31, 32], run.army.beside(HOME))
-    assert said[-1] == "Takt 5: Ihre Kämpfer stehen Wache am Bergfried (3 Nahkämpfer, 0 Schützen)."
+    assert said[-1] == (
+        "Takt 5: Wache am Bergfried: 0 Schützen. Nahkämpfer: 3, sie sammeln sich dort für das Heer gegen Platz 1 "
+        "(dafür braucht sie %d)." % run.army.ATTACK_SIZE
+    )
 
 
 def test_a_unit_of_her_own_team_at_her_keep_is_no_enemy():
@@ -3826,3 +3839,103 @@ def test_a_host_that_meets_enemies_on_its_way_says_so_and_goes_for_one_of_them_t
     )
     told = orders(notes, "attack")[-1]
     assert (told["mode"], told["because"]["reason"]) == ("clash", "enemy_on_the_way")
+
+
+# --- nothing without a purpose (Daniel 24.12.2026: "die einheiten haben ja eine intention sonst dürfen sie nicht
+# gebaut werden ... Genauso auch alle bfehle und alle ausgaben") ---
+
+
+def test_with_her_guard_and_her_host_complete_she_recruits_nobody_and_keeps_her_gold():
+    p, said, notes, bridge, world, locked = seated()
+    host = monks(run.army.ATTACK_SIZE) + archers(run.army.GUARD_SIZE)
+    p.step(scene(3, world, host, gold=5000, peasants=10, buildings=POST))
+    assert bridge.recruits() == [] and orders(notes, "recruit") == []
+
+
+def test_a_swordsman_is_recruited_for_the_host_against_the_enemy_and_her_line_says_so():
+    p, said, notes, bridge, world, locked = seated()
+    need = run.army.ATTACK_SIZE
+    host = monks(need - 2) + archers(run.army.GUARD_SIZE)
+    p.step(scene(3, world, host, gold=5000, peasants=10, buildings=POST))
+    assert bridge.recruits() == [SWORDSMAN] * 2
+    told = orders(notes, "recruit")[0]
+    assert (told["purpose"], told["because"]["against"], told["because"]["missing"]) == (
+        "host",
+        1,
+        2,
+    )
+    assert (
+        "Takt 3: wirbt 2 arabische Schwertkämpfer an. Zweck: Heer gegen Platz 1 (es fehlen 2 von %d). Gold 5000, "
+        "freie Bauern 10." % need
+    ) in said
+
+
+def test_every_build_names_what_it_is_for_in_her_line_and_in_the_record():
+    notes = Notes()
+    p, said = taken_over(Bridge(), journal=notes)
+    p.step(view(3))
+    assert said[-1].startswith(
+        "Takt 3: baut Holzfaellerhuette bei (101,100). Zweck: Holz zum Bauen. Holz 50,"
+    )
+    assert notes.of("decision")[0]["purpose"] == "wood"
+
+
+def test_a_workplace_whose_ware_she_already_sells_is_built_for_the_gold_it_brings():
+    assert run.economy.purpose("BT_WOODCUTTERSHUT") == "wood"
+    assert run.economy.purpose("BT_WOODCUTTERSHUT", {run.economy.WOOD_WARE}) == "income"
+    assert run.economy.purpose("BT_APPLEFARM", {run.economy.WOOD_WARE}) == "food"
+    assert (
+        run.economy.purpose("BT_HOVEL", {run.economy.WOOD_WARE, run.economy.FRUIT_WARE}) == "room"
+    )
+
+
+def test_every_purpose_she_can_name_has_its_words_and_stands_in_the_records_list():
+    named = (
+        set(run.army.PURPOSES)
+        | set(run.economy.PURPOSE.values())
+        | {"income", "gold", "popularity"}
+    )
+    assert named == set(run.record.PURPOSES) == set(run.PURPOSE_TEXT)
+
+
+def test_her_slaves_attack_the_enemys_granary_when_her_host_stands_before_his_castle():
+    # ai/catalog/tactics.json mil.burn_granary; the order itself was taken in vanilla in team probe 11 (24.12.2026)
+    p, said, notes, bridge, world, locked = seated()
+    late = run.army.NO_LORD_ATTACK_BEFORE
+    granary = TABLE["BT_GRANARY"]["laufzeit"]
+    world.buildings = [(45, 1, granary, OTHER[0] + 9, OTHER[1], 0, 0)]
+    host = monks(run.army.ATTACK_SIZE)
+    slaves = [(61, 2, 71, HOME[0], HOME[1] + 1), (62, 2, 71, HOME[0] + 1, HOME[1] + 1)]
+    p.step(scene(late, world, host + slaves))
+    stage = run.army.staging_tile(HOME, OTHER)
+    arrived = [(nr, owner, kind, stage[0], stage[1]) for nr, owner, kind, x, y in host]
+    p.step(scene(late + 900, world, arrived + slaves))
+    strikes = [c["angriff"] for c in bridge.sent if "angriff" in c and "gebaeude" in c["angriff"]]
+    assert strikes == [{"einheiten": [61, 62], "gebaeude": 45}]
+    told = orders(notes, "burn")[0]
+    assert (told["building"], told["units"], told["because"]["reason"]) == (
+        45,
+        [61, 62],
+        "host_at_the_enemy",
+    )
+    assert (
+        "Takt %d: Ihr Heer steht vor der Burg von Platz 1. Ihre 2 Sklaven ziehen los und greifen dort den "
+        "Kornspeicher an, damit er brennt." % (late + 900)
+    ) in said
+
+
+def test_when_no_lord_is_seen_before_the_enemys_castle_she_says_that_and_not_that_she_sets_off():
+    # team probe 12 (24.12.2026): 'Sie zieht mit 19 Nahkämpfern gegen Platz 3' came when his lord had just fallen
+    p, said, notes, bridge, world, locked = seated()
+    late = run.army.NO_LORD_ATTACK_BEFORE
+    host = monks(run.army.ATTACK_SIZE)
+    p.step(scene(late, world, host + [(5, 1, LORD, *OTHER)]))
+    stage = run.army.staging_tile(HOME, OTHER)
+    arrived = [(nr, owner, kind, stage[0], stage[1]) for nr, owner, kind, x, y in host]
+    p.step(scene(late + 900, world, arrived + [(5, 1, LORD, *OTHER)]))
+    assert said[-1].startswith("Takt %d: Sie greift mit" % (late + 900))
+    p.step(scene(late + 950, world, arrived))  # his lord is not in the list any more
+    assert said[-1] == (
+        "Takt %d: Vor der Burg von Platz 1 ist kein Lord zu sehen. Ihre %d Nahkämpfer gehen an seinen Bergfried."
+        % (late + 950, len(host))
+    )
