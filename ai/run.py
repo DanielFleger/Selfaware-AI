@@ -19,6 +19,11 @@ times from elsewhere act on her:
 - an order the eye does not confirm in time counts as failed, and she takes the next place. That limit is Daniel's
   decision: src/selfaware/limits.py, BUILD_ORDER_TICKS. Without that entry an order stays open.
 
+She writes down every match (Daniel 24.12.2026: "Sie sollte immer mitschreiben"): one record per match in
+data/research/matches, English only - the game and its balance, the places, every decision with the numbers it rests
+on, what the game answered and whether the eye confirmed it (ai/record/record.py). Her lines in this window stay
+German; they are for Daniel to read.
+
 What she does not do yet: military, market, defence, learning. A starter that is started in the middle of a match she
 already took over only watches - the game no longer shows which place was hers.
 """
@@ -30,7 +35,9 @@ import importlib.util
 import io
 import json
 import os
+import subprocess
 import sys
+import uuid
 from ctypes import wintypes
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -48,7 +55,9 @@ def load(name, *parts):
 
 hands = load("samurai_hands", "ai", "hands", "hands.py")
 growth = load("samurai_growth", "ai", "brain", "growth.py")
+record = load("samurai_record", "ai", "record", "record.py")
 
+MATCHES = os.path.join(REPO, "data", "research", "matches")  # one record per match (ai/record/record.py)
 SAMURAI = 17  # source: measured 22.12.2026, probe 1 - the eye shows aiType 17 on the abbot's place, which is SamurAI's
 MATCH_VIEW = 14  # source: selfaware.game.ucp.shc IN_PARTIE; the bridge's state showed view 14 in every probe match
 KEEPS = (
@@ -74,21 +83,25 @@ def building_table():
 
 
 class Player:
-    """SamurAI in the running game. step() takes one view of the eye; everything she does goes through `send`."""
+    """SamurAI in the running game. step() takes one view of the eye; everything she does goes through `send`.
+    `journal` keeps the match's record (record.Journal); without one she plays the same and writes nothing down."""
 
-    def __init__(self, send, table, read_file, say, names=None, order_ticks=None, slot=None):
+    def __init__(
+        self, send, table, read_file, say, names=None, order_ticks=None, slot=None, journal=None
+    ):
         self.send, self.table, self.read_file, self.say = send, table, read_file, say
         self.names = names or {}
         self.order_ticks = order_ticks
         self.types = {name: table[name]["laufzeit"] for name in PLAN}
         self.fixed_slot = slot
+        self.journal = journal
         self.last = None
         self.new_match()
 
     def new_match(self):
         self.slot = self.taking = self.hands = self.home = self.trees = self.order = None
         self.reach = hands.MAP_TILES
-        self.stopped = False
+        self.stopped = self.costs_noted = False
         self.cost, self.no_place, self.bad, self.told = {}, set(), set(), set()
 
     def name(self, code):
@@ -97,9 +110,40 @@ class Player:
         return self.table[code].get("name", code) if name.startswith("BT_") else name
 
     def once(self, text):
-        if text not in self.told:
-            self.told.add(text)
-            self.say(text)
+        """Say a line once per match. True when it was said now."""
+        if text in self.told:
+            return False
+        self.told.add(text)
+        self.say(text)
+        return True
+
+    def note(self, kind, tick, **fields):
+        """One line into the match's record, if she keeps one."""
+        if self.journal is not None:
+            self.journal.note(kind, tick=tick, **fields)
+
+    def places(self, view):
+        """The places that hold a keep, as the record's header names them."""
+        held = set()
+        for key, number in view["buildings"].items():
+            owner, kind = (int(part) for part in key.split(":"))
+            if kind in KEEPS and number > 0:
+                held.add(owner)
+        return [
+            {
+                "place": p["slot"],
+                "ai_type": p["ai_type"],
+                "population": p["population"],
+                "housing": p["housing"],
+            }
+            for p in view["players"]
+            if p["slot"] in held
+        ]
+
+    def closing(self):
+        """The game has ended: the last line of the record of the match she was in."""
+        if self.last is not None:
+            self.note("event", self.last["tick"], name="game_closed")
 
     def step(self, view):
         # Only a view from a running match counts. The eye also writes when the tick counter moves in the lobby or a menu
@@ -116,10 +160,13 @@ class Player:
         if first or view["tick"] < self.last["tick"] or view.get("map") != self.last.get("map"):
             self.new_match()
             self.say("Gefecht auf der Karte „%s“ (Takt %d)." % (view.get("map"), view["tick"]))
+            if self.journal is not None:
+                self.journal.enter(view, self.places(view))
             if self.fixed_slot is not None:
                 self.slot = self.fixed_slot
                 self.hands = hands.Hands(self.send, self.slot)
                 self.say("SamurAI spielt Platz %d (vorgegeben, schon übernommen)." % self.slot)
+                self.note("event", view["tick"], name="place_given", place=self.slot)
         self.last = view
         if self.stopped:
             return None
@@ -136,13 +183,15 @@ class Player:
         if self.taking is not None and players.get(self.taking, {}).get("ai_type") == 0:
             self.slot = self.taking
             self.say("Platz %d übernommen (im Spiel bestätigt)." % self.slot)
+            self.note("event", view["tick"], name="place_taken", place=self.slot)
             return None
         mine = sorted(slot for slot, p in players.items() if p["ai_type"] == SAMURAI)
         if not mine:
-            self.once(
+            if self.once(
                 "In diesem Gefecht ist SamurAI nicht als Gegner gewählt. Sie schaut nur zu. (Wurde dieses Fenster "
                 "mitten in einer Partie neu gestartet, spielt sie erst im nächsten Gefecht wieder.)"
-            )
+            ):
+                self.note("event", view["tick"], name="not_chosen")
             return None
         if len(mine) > 1:
             self.once(
@@ -151,6 +200,7 @@ class Player:
             )
         if self.taking is None:
             self.say("SamurAI sitzt auf Platz %d und übernimmt ihn." % mine[0])
+            self.note("event", view["tick"], name="place_taking", place=mine[0])
         self.taking = mine[0]
         self.hands = hands.Hands(self.send, self.taking)
         self.hands.take_over()
@@ -170,7 +220,8 @@ class Player:
         if self.home is None:
             mine = self.keep_types(view, self.slot)
             if not mine:
-                self.once("SamurAI hat keinen Bergfried und baut nicht.")
+                if self.once("SamurAI hat keinen Bergfried und baut nicht."):
+                    self.note("event", view["tick"], name="no_keep", place=self.slot)
                 return False
             keeps = self.hands.where(mine[0])
             if not keeps:
@@ -190,9 +241,18 @@ class Player:
                 "Ihr Bergfried steht bei (%d,%d). Sie sucht Bauplätze bis %d Felder weit."
                 % (home + (self.reach,))
             )
+            self.note(
+                "event",
+                view["tick"],
+                name="keep_found",
+                place=self.slot,
+                home=list(home),
+                reach=self.reach,
+            )
         if self.trees is None:
             self.trees = self.hands.tree_list(self.read_file)
             self.say("%d Bäume auf der Karte gelesen." % len(self.trees))
+            self.note("event", view["tick"], name="trees_read", trees=len(self.trees))
         for code in PLAN:
             if code not in self.cost:
                 cost = self.hands.cost(self.types[code])
@@ -200,12 +260,39 @@ class Player:
                     self.once("Das Spiel nennt keine Baukosten für %s." % self.name(code))
                     return False
                 self.cost[code] = cost
+        if not self.costs_noted:
+            self.costs_noted = True
+            self.note("event", view["tick"], name="costs_read", costs=dict(self.cost))
         return True
+
+    def decided(self, tick, code, numbers, around, place, answer):
+        """Into the record: what her brain asked for, the numbers it looked at, where, and what the game answered."""
+        self.note(
+            "decision",
+            tick,
+            wanted=code,
+            because=numbers,
+            around=list(around),
+            place=None if place is None else list(place),
+            answer=answer,
+        )
+
+    def came_of(self, tick, order, result):
+        """Into the record: whether the eye showed the building of an order."""
+        self.note(
+            "outcome",
+            tick,
+            order_tick=order["tick"],
+            wanted=order["code"],
+            place=list(order["place"]),
+            result=result,
+        )
 
     def play(self, view):
         tick = view["tick"]
         if not self.keep_types(view, self.slot):
-            self.once("SamurAIs Bergfried steht nicht mehr. Sie baut nicht weiter.")
+            if self.once("SamurAIs Bergfried steht nicht mehr. Sie baut nicht weiter."):
+                self.note("event", tick, name="keep_lost", place=self.slot)
             return None
         if self.order:
             o = self.order
@@ -214,12 +301,14 @@ class Player:
                     "Takt %d: %s steht (bestätigt, Befehl war bei Takt %d)."
                     % (tick, self.name(o["code"]), o["tick"])
                 )
+                self.came_of(tick, o, "confirmed")
                 self.order = None
             elif self.order_ticks is not None and tick - o["tick"] > self.order_ticks:
                 self.say(
                     "Takt %d: %s bei (%d,%d) ist nicht entstanden. Nächster Platz."
                     % ((tick, self.name(o["code"])) + o["place"])
                 )
+                self.came_of(tick, o, "not_built")
                 self.bad.add(o["place"])
                 self.order = None
             else:
@@ -241,6 +330,7 @@ class Player:
                 "Takt %d: Die weite Platzsuche für %s blieb ohne Antwort. Sie lässt %s in diesem Gefecht aus."
                 % (tick, self.name(code), self.name(code))
             )
+            self.decided(tick, code, s, around, None, "no_answer")
             return None
         if place is None:
             self.no_place.add(code)
@@ -248,6 +338,7 @@ class Player:
                 "Takt %d: Das Spiel bietet im Umkreis von %d Feldern keinen freien Platz für %s."
                 % (tick, self.reach, self.name(code))
             )
+            self.decided(tick, code, s, around, None, "no_place")
             return None
         # the order is noted before it is sent: if the channel fails after the game took the command, no second one goes out
         self.order = {"code": code, "place": place, "tick": tick, "before": view}
@@ -260,15 +351,19 @@ class Player:
                 "Spieler gelten. Sie sendet in diesem Gefecht nichts mehr."
                 % (tick, self.name(code))
             )
+            self.decided(tick, code, s, around, place, "not_stamped")
+            self.note("event", tick, name="stopped", place=self.slot)
             return None
         if not taken:
             self.say(
                 "Takt %d: Das Spiel hat den Bauauftrag für %s bei (%d,%d) nicht angenommen. Nächster Platz."
                 % ((tick, self.name(code)) + place)
             )
+            self.decided(tick, code, s, around, place, "refused")
             self.bad.add(place)
             self.order = None
             return None
+        self.decided(tick, code, s, around, place, "queued")
         self.say(
             "Takt %d: baut %s bei (%d,%d). Holz %d, Bauern am Feuer %d, unbesetzte Arbeitsplätze %d, Bevölkerung %d von %d."
             % (
@@ -389,6 +484,33 @@ def say(text):
         pass
 
 
+def game_description(base):
+    """What tells this game and its balance from another one, for the header of a record."""
+    from selfaware.game.ucp import instanzen
+
+    entry = instanzen.eintrag()
+    return record.describe_game(base, entry["name"], entry.get("mod"))
+
+
+def utc_now():
+    return datetime.datetime.now(datetime.timezone.utc)
+
+
+def new_id():
+    return uuid.uuid4().hex
+
+
+def commit():
+    """The commit this starter runs from, or None when git does not say."""
+    try:
+        answer = subprocess.run(
+            ["git", "-C", REPO, "rev-parse", "HEAD"], capture_output=True, text=True
+        )
+    except OSError:
+        return None
+    return answer.stdout.strip() or None
+
+
 def main(argv):
     from selfaware import limits
     from selfaware.game.ucp import shc
@@ -436,6 +558,7 @@ def main(argv):
         names,
         getattr(limits, "BUILD_ORDER_TICKS", None),
         slot,
+        journal=record.Journal(MATCHES, game_description(base), utc_now, new_id, say, commit()),
     )
     # as a partner: a look with shc beside her (pruefe, zustand) must not lock her out of the command channel
     atexit.register(shc.share_channel().freigeben)
@@ -461,6 +584,7 @@ def main(argv):
         woke = u32.MsgWaitForMultipleObjects(len(handles), arr, False, check.INFINITE, NO_MESSAGES)
         if woke == len(handles) - 1 and proc:
             shc.empty_command_file()  # her last command must not run in the next game
+            player.closing()
             say("Das Spiel ist beendet. SamurAI hört auf.")
             return 0
         if not k32.FindNextChangeNotification(change):

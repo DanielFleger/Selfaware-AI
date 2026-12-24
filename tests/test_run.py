@@ -3,6 +3,7 @@
 The stand-in answers in the bridge's own line formats (logik.lua). No game, no clock: every test hands her views one by
 one. Several cases come from the checker's findings of 23.12.2026."""
 
+import datetime
 import importlib.util
 import json
 import os
@@ -44,6 +45,14 @@ OTHER = (
     344,
     195,
 )  # source: where the other castle's lord stood in probe 1 of 22.12.2026 (probe1_ergebnis.txt)
+GAME = {  # source: the vanilla instance on the laptop, 24.12.2026 (the size of its program, one of its extensions)
+    "instance": "vanilla",
+    "mod": None,
+    "folder": "c:/game",
+    "exe_bytes": 8383664,
+    "extensions": [{"name": "aiSwapper", "version": "1.3.0"}],
+}
+WHEN = datetime.datetime(2026, 12, 24, 13, 59, 1, tzinfo=datetime.timezone.utc)
 
 
 class Bridge:
@@ -556,8 +565,12 @@ def starter_run(monkeypatch, tmp_path, views, argv=(), game=((4711, "game handle
     class Watcher:
         """Stands in for the player: remembers the place she was given and which views reached her."""
 
-        def __init__(self, *args):
+        def __init__(self, *args, **more):
             happened["slot"] = args[-1]
+            happened["journal"] = more.get("journal")
+
+        def closing(self):
+            happened["said_before_closing"] = len(happened["said"])
 
         def step(self, view):
             if view["tick"] in fails:
@@ -585,6 +598,9 @@ def starter_run(monkeypatch, tmp_path, views, argv=(), game=((4711, "game handle
     monkeypatch.setattr(run, "building_table", lambda: TABLE)
     monkeypatch.setattr(run, "read_eye", lambda path: next(reads) or (None, None))
     monkeypatch.setattr(run, "Player", Watcher)
+    monkeypatch.setattr(run, "MATCHES", str(tmp_path / "matches"))  # no record goes into the repo
+    monkeypatch.setattr(run, "game_description", lambda base: dict(GAME, folder=base))
+    monkeypatch.setattr(run, "commit", lambda: "abc1234")
     monkeypatch.setattr(run.atexit, "register", happened["at_exit"].append)
     monkeypatch.setattr(shc, "starter_lock_name", lambda: "SamurAI-test")
     monkeypatch.setattr(shc, "share_channel", share_channel)
@@ -774,3 +790,252 @@ def test_reading_the_eyes_file_does_not_make_the_eyes_swap_fail(tmp_path, monkey
         assert (
             json.loads(she_reads.read())["view"] == 14
         )  # her handle still holds the view from before the swap
+
+
+class Notes:
+    """Stands in for the journal: keeps what she writes down, in order."""
+
+    def __init__(self):
+        self.lines = []
+
+    def enter(self, view, places):
+        header = {"map": view.get("map"), "tick": view["tick"], "places": places}
+        self.lines.append(("header", header))
+
+    def note(self, kind, **fields):
+        self.lines.append((kind, fields))
+
+    def of(self, kind):
+        return [fields for of_kind, fields in self.lines if of_kind == kind]
+
+    def events(self):
+        return [fields["name"] for fields in self.of("event")]
+
+
+def test_entering_a_match_is_written_down_with_the_places_that_hold_a_keep():
+    notes = Notes()
+    p, said = player(Bridge(), journal=notes)
+    p.step(view(1, ai_type=run.SAMURAI, screen=41))  # a menu is no match: nothing to write down
+    assert notes.lines == []
+    p.step(view(1, ai_type=run.SAMURAI))
+    you = {"place": 1, "ai_type": 0, "population": 4, "housing": 10}
+    her = {"place": 2, "ai_type": run.SAMURAI, "population": 4, "housing": 10}
+    assert notes.lines[0] == ("header", {"map": "A", "tick": 1, "places": [you, her]})
+
+
+def test_a_place_without_a_keep_is_not_named_in_the_header():
+    notes = Notes()
+    p, said = player(Bridge(), journal=notes)
+    p.step(view(1, her_keeps=0))
+    assert [place["place"] for place in notes.of("header")[0]["places"]] == [1]
+
+
+def test_taking_her_place_is_written_down_when_she_sends_it_and_when_the_eye_confirms_it():
+    notes = Notes()
+    p, said = player(Bridge(), journal=notes)
+    for tick, ai_type in ((1, run.SAMURAI), (2, run.SAMURAI), (3, 0)):
+        p.step(view(tick, ai_type=ai_type))
+    assert notes.of("event") == [
+        {"tick": 1, "name": "place_taking", "place": 2},
+        {"tick": 3, "name": "place_taken", "place": 2},
+    ]
+
+
+def test_a_match_without_her_is_written_down_as_not_chosen_once():
+    notes = Notes()
+    p, said = player(Bridge(), journal=notes)
+    for tick in (1, 2, 3):
+        p.step(view(tick, ai_type=5))
+    assert notes.of("event") == [{"tick": 1, "name": "not_chosen"}]
+
+
+def test_a_place_she_was_started_with_is_written_down_as_given():
+    notes = Notes()
+    p, said = player(Bridge(), slot=2, journal=notes)
+    p.step(view(7))
+    assert notes.of("event")[0] == {"tick": 7, "name": "place_given", "place": 2}
+
+
+def test_what_she_finds_at_her_place_is_written_down_once():
+    notes = Notes()
+    p, said = taken_over(Bridge(), journal=notes)
+    p.step(view(3))
+    p.step(view(4))
+    found = [e for e in notes.of("event") if e["name"] not in ("place_taking", "place_taken")]
+    costs = {"BT_WOODCUTTERSHUT": 3, "BT_GRANARY": 5, "BT_APPLEFARM": 5, "BT_HOVEL": 6}
+    assert found == [
+        {
+            "tick": 3,
+            "name": "keep_found",
+            "place": 2,
+            "home": list(HOME),
+            "reach": hands.distance(HOME, OTHER),
+        },
+        {"tick": 3, "name": "trees_read", "trees": 2},
+        {"tick": 3, "name": "costs_read", "costs": costs},
+    ]
+
+
+def test_a_build_order_is_written_down_with_her_numbers_and_then_what_came_of_it():
+    notes = Notes()
+    p, said = taken_over(Bridge(), journal=notes)
+    p.step(view(3))
+    assert notes.of("decision") == [
+        {
+            "tick": 3,
+            "wanted": "BT_WOODCUTTERSHUT",
+            "because": run.growth.state(view(3), 2, p.types),
+            "around": [100, 100],
+            "place": [101, 100],
+            "answer": "queued",
+        }
+    ]
+    assert notes.of("outcome") == []
+    p.step(view(9, buildings={"2:3": 1}))
+    assert notes.of("outcome") == [
+        {
+            "tick": 9,
+            "order_tick": 3,
+            "wanted": "BT_WOODCUTTERSHUT",
+            "place": [101, 100],
+            "result": "confirmed",
+        }
+    ]
+
+
+def test_an_order_the_eye_never_shows_is_written_down_as_not_built():
+    notes = Notes()
+    p, said = taken_over(Bridge(), journal=notes, order_ticks=30)
+    p.step(view(3))
+    p.step(view(40))
+    assert [(o["order_tick"], o["result"]) for o in notes.of("outcome")] == [(3, "not_built")]
+
+
+@pytest.mark.parametrize(
+    "bridge, answer, place",
+    [
+        (lambda: Bridge(refuse=1), "refused", [101, 100]),
+        (lambda: Bridge(free=0), "no_place", None),
+        (lambda: Bridge(free=0, silent={"wide": True}), "no_answer", None),
+        (lambda: Bridge(unstamped=True), "not_stamped", [101, 100]),
+    ],
+)
+def test_what_the_game_answered_to_a_build_is_written_down(bridge, answer, place):
+    notes = Notes()
+    p, said = taken_over(bridge(), journal=notes)
+    p.step(view(3))
+    first = notes.of("decision")[0]
+    assert (first["wanted"], first["answer"], first["place"]) == (
+        "BT_WOODCUTTERSHUT",
+        answer,
+        place,
+    )
+
+
+def test_that_she_stopped_after_a_build_without_her_stamp_is_written_down():
+    notes = Notes()
+    p, said = taken_over(Bridge(unstamped=True), journal=notes)
+    p.step(view(3))
+    assert notes.of("event")[-1] == {"tick": 3, "name": "stopped", "place": 2}
+
+
+def test_a_place_without_a_keep_and_a_keep_that_is_lost_are_each_written_down_once():
+    notes = Notes()
+    p, said = taken_over(Bridge(), journal=notes)
+    p.step(view(3, her_keeps=0))
+    p.step(view(4, her_keeps=0))
+    assert notes.events().count("no_keep") == 1
+    p.step(view(5))
+    p.step(view(6, her_keeps=0))
+    p.step(view(7, her_keeps=0))
+    assert notes.events().count("keep_lost") == 1
+
+
+def test_the_end_of_the_game_is_the_last_line_of_the_match_she_was_in():
+    notes = Notes()
+    p, said = player(Bridge(), journal=notes)
+    p.closing()  # no match yet: nothing to close
+    assert notes.lines == []
+    p.step(view(1, ai_type=run.SAMURAI))
+    p.step(view(8))
+    p.closing()
+    assert notes.lines[-1] == ("event", {"tick": 8, "name": "game_closed"})
+
+
+def test_a_match_she_plays_gives_a_record_that_reads_back(tmp_path):
+    # the real journal and the real file: every line she writes has to pass the record's own list of names
+    said = []
+    journal = run.record.Journal(
+        str(tmp_path), GAME, lambda: WHEN, lambda: "0123abcd4567", said.append, "abc1234"
+    )
+    p = run.Player(Bridge(), TABLE, lambda name: TREES, said.append, journal=journal)
+    for tick, more in (
+        (1, {"ai_type": run.SAMURAI}),
+        (2, {}),
+        (3, {}),
+        (9, {"buildings": {"2:3": 1}}),
+    ):
+        p.step(view(tick, **more))
+    p.closing()
+    (file,) = tmp_path.iterdir()
+    lines = run.record.read(str(file))
+    assert [line["kind"] for line in lines] == ["header"] + ["event"] * 5 + [
+        "decision",
+        "outcome",
+        "decision",
+        "event",
+    ]
+    assert [line["name"] for line in lines if line["kind"] == "event"] == [
+        "place_taking",
+        "place_taken",
+        "keep_found",
+        "trees_read",
+        "costs_read",
+        "game_closed",
+    ]
+    assert lines[0]["game"] == GAME and [place["place"] for place in lines[0]["places"]] == [1, 2]
+
+
+def test_the_starter_gives_her_a_journal_for_the_records_of_this_game(monkeypatch, tmp_path):
+    happened = starter_run(monkeypatch, tmp_path, [(view(1, screen=41), 1)])
+    journal = happened["journal"]
+    assert journal.folder == str(tmp_path / "matches")
+    assert journal.game == dict(GAME, folder=str(tmp_path)) and journal.commit == "abc1234"
+    assert journal.now().tzinfo is datetime.timezone.utc
+    assert journal.new_id() != journal.new_id()
+
+
+def test_when_the_game_ends_she_closes_the_record_before_her_last_line(monkeypatch, tmp_path):
+    happened = starter_run(monkeypatch, tmp_path, [(view(1, screen=41), 1)])
+    last = happened["said"][happened["said_before_closing"] :]
+    assert last == ["Das Spiel ist beendet. SamurAI hört auf."]
+
+
+def test_the_game_is_described_from_the_list_of_instances(monkeypatch, tmp_path):
+    from selfaware.game.ucp import instanzen
+
+    entry = {"name": "team-liga", "mod": "Team-Liga", "nummer": 2}
+    monkeypatch.setattr(instanzen, "eintrag", lambda wahl=None: entry)
+    (tmp_path / run.record.EXE).write_bytes(b"x" * 5)
+    game = run.game_description(str(tmp_path))
+    assert (game["instance"], game["mod"], game["exe_bytes"]) == ("team-liga", "Team-Liga", 5)
+
+
+def test_the_commit_she_runs_from_is_asked_of_git(monkeypatch):
+    class Answer:
+        stdout = "abc1234\n"
+
+    asked = []
+    monkeypatch.setattr(
+        run.subprocess, "run", lambda command, **how: asked.append(command) or Answer
+    )
+    assert run.commit() == "abc1234"
+    assert asked[0][:2] == ["git", "-C"] and asked[0][-2:] == ["rev-parse", "HEAD"]
+
+
+def test_without_git_she_runs_and_names_no_commit(monkeypatch):
+    def no_git(command, **how):
+        raise OSError("git is not installed")
+
+    monkeypatch.setattr(run.subprocess, "run", no_git)
+    assert run.commit() is None
