@@ -68,14 +68,36 @@ def test_the_wood_cost_is_read_from_the_games_answer():
     assert hands.wood_cost([RECEIPT]) is None
 
 
+TREE_HEAD = "nr art zustand x y stufe rest voll groesse\n"  # the head of abzug/baeume.txt (team probe 7, 24.12.2026)
+
+
 def test_trees_are_read_from_the_bridges_list():
     text = (
-        "nr art zustand x y stufe rest voll groesse\n1 10 2 33 230 4 0 0 0\n2 10 2 39 236 4 0 0 0\n"
-    )
+        TREE_HEAD + "3 2 2 33 230 3 9 9 3\n6 2 2 39 236 3 9 9 3\n"
+    )  # two rows as the list of team probe 7 has them
     assert hands.trees(text) == [(33, 230), (39, 236)]
     assert hands.nearest(hands.trees(text), (40, 240)) == (39, 236)
     assert hands.nearest([], (40, 240)) is None
     assert hands.distance((134, 135), (344, 195)) == 210
+
+
+def test_only_trees_a_woodcutter_fells_are_read():
+    # the list also holds bushes and the trees of apple farms: on Green Haven 227 of 1292 rows were fellable (team
+    # probe 7). A woodcutter takes state 2, a stage below 4 and wood left (docs/research/Spielwissen.md)
+    rows = [
+        "1 19 4 92 261 4 0 0 0",  # a bush (the first row of that list)
+        "2 15 2 371 200 3 0 0 1",  # a tree of an apple farm: no wood in it
+        "3 2 2 186 197 3 9 9 3",  # a grown tree
+        "4 2 2 10 10 4 9 9 3",  # stage 4: passed over
+        "5 1 2 20 20 1 2 9 1",  # a young tree with wood
+        "6 2 3 30 30 3 9 9 3",  # another state
+    ]
+    assert hands.trees(TREE_HEAD + "\n".join(rows) + "\n") == [(186, 197), (20, 20)]
+
+
+def test_a_tree_list_without_the_columns_she_needs_names_no_tree():
+    assert hands.trees("nr art x y\n1 2 5 5\n") == []
+    assert hands.trees("") == []
 
 
 def test_a_build_counts_only_when_the_eye_shows_one_more():

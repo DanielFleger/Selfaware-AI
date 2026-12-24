@@ -90,6 +90,8 @@ MAP_TILES = (
     400  # source: logik.lua rohstoffkarte, default x1/y1 399 - the largest map is 400 tiles wide
 )
 WIDEN = 2  # source: own choice SAI 23.12.2026, not measured - each wider place search doubles the radius
+FELLABLE_STATE = 2  # source: docs/research/Spielwissen.md (findTree 0x004F3B90, read 04.10.2026) - the state of a tree a woodcutter takes
+GROWN_OUT = 4  # source: the same note - trees in stage 4 are passed over
 CHOICE = 24  # source: own choice SAI 24.12.2026, not measured - places a search asks for at once when a place has to pass a test of hers
 
 PAIR = re.compile(r"\((\d+),(\d+)\)")
@@ -106,6 +108,12 @@ class NoAnswer(Exception):
 
 class NotStamped(Exception):
     """A command went into the game's queue without her place as its sender."""
+
+
+QUEUED = re.compile(
+    r"ANGRIFF eingereiht Tick \d+: \d+ Einheiten, Schlange (\d+)"
+)  # logik.lua, the order's answer
+UNSTAMPED = "nicht gestempelt"  # source: logik.lua befehlAbsetzen, "ABSENDER: Eintrag ... - Befehl %d nicht gestempelt"
 
 
 def ai_type_address(slot):
@@ -194,12 +202,25 @@ def wood_cost(lines):
 
 
 def trees(text):
-    """(x, y) of every tree in the bridge's tree list (abzug/baeume.txt: nr art zustand x y ...)."""
+    """(x, y) of every tree a woodcutter fells, from the bridge's tree list (abzug/baeume.txt, a line of column names
+    and a row per tree). The list also holds bushes and the trees of apple farms: on Green Haven 227 of its 1292 rows
+    were fellable (counted 24.12.2026 in the list of team probe 7). A woodcutter takes a tree only in state 2, below
+    the last stage of its growth and with wood left - read in the game's code on 04.10.2026 (findTree 0x004F3B90,
+    docs/research/Spielwissen.md)."""
+    lines = text.splitlines()
+    names = lines[0].split() if lines else []
+    wanted = ("x", "y", "zustand", "stufe", "rest")
+    if any(name not in names for name in wanted):
+        return []
+    at = [names.index(name) for name in wanted]
     found = []
-    for line in text.splitlines()[1:]:
+    for line in lines[1:]:
         parts = line.split()
-        if len(parts) >= 5 and parts[3].isdigit() and parts[4].isdigit():
-            found.append((int(parts[3]), int(parts[4])))
+        if len(parts) <= max(at):
+            continue
+        x, y, state, stage, wood = (int(parts[i]) for i in at)
+        if state == FELLABLE_STATE and stage < GROWN_OUT and wood > 0:
+            found.append((x, y))
     return found
 
 
@@ -250,6 +271,7 @@ class Hands:
     def __init__(self, send, slot):
         self.send = send
         self.slot = slot
+        self.queue = 1  # the place of her last order for units in the bridge's queue (queued)
 
     def ask(self, command, word):
         """Send one command and return the answer; NoAnswer when no line of the answer holds `word`."""
@@ -278,7 +300,7 @@ class Hands:
     def stamped(self, lines):
         """The bridge's lines as one text; NotStamped when a command of them went in without her place as its sender."""
         text = " ".join(lines)
-        if "nicht gestempelt" in text:
+        if UNSTAMPED in text:
             raise NotStamped(text)
         return text
 
@@ -304,10 +326,10 @@ class Hands:
         step by step. The bridge stops at the number of places asked for, so more are asked for than have been passed
         over - else the same nearest ones come back."""
         radius = min(BRIDGE_RADIUS, reach)
-        passed = set(skip)
+        passed, more = set(skip), CHOICE if fits else 1
         while True:
             try:
-                free = self.places(building, around, radius, len(passed) + (CHOICE if fits else 1))
+                free = self.places(building, around, radius, len(passed) + more)
             except NoAnswer as error:
                 error.wide = radius > BRIDGE_RADIUS
                 raise
@@ -317,7 +339,10 @@ class Hands:
                 return allowed[0]
             passed.update(fresh)
             if fresh:
-                continue  # every new one was passed over: the ones behind them, in the same radius
+                # every new one was passed over: the ones behind them, in the same radius - twice as many each time,
+                # so that a test that refuses a whole stretch of land does not ask a few places at a time for ever
+                more *= WIDEN
+                continue
             if radius >= reach:
                 return None
             radius = min(radius * WIDEN, reach)
@@ -368,13 +393,20 @@ class Hands:
 
     def queued(self, lines):
         """An order for units went into the bridge's queue, or NoAnswer. The bridge works its queue off in the ticks
-        after; what the game then did with the order no answer tells her."""
-        if "ANGRIFF eingereiht" not in self.stamped(lines):
+        after; what the game then did with the order no answer tells her. `queue` keeps the order's place in that
+        queue as the bridge names it (1: it goes out next)."""
+        text = self.stamped(lines)
+        if "ANGRIFF eingereiht" not in text:
             raise NoAnswer("ANGRIFF")
+        found = QUEUED.search(text)
+        self.queue = int(found.group(1)) if found else 1
 
     def move(self, units, tile):
         """Send her units to a tile, each straight there. Returns the tile they were sent to - the nearest one the game
-        takes for the first of them - or None when it takes none near there, and then nothing was sent."""
+        takes for the first of them - or None when it takes none near there, and then nothing was sent.
+        No stop order goes before it. Measured 24.12.2026 (team probe 2, step 3g): a monk called back from an attack
+        walked home on this order alone; while he walked, his state and his target still read as the attack. Whether
+        such a unit turns to that target again once it is home has not been seen."""
         spot = self.target(units[0], tile)
         if spot is None:
             return None

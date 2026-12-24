@@ -223,10 +223,41 @@ def test_a_place_she_held_that_no_starter_keeps_gets_its_computer_player_back(ey
     assert memory[FULL_ID + 2 * 4] == GONE and read()["seats_kept"] == 0
 
 
-def test_a_place_she_holds_is_left_as_it_is(eye):
+@pytest.mark.parametrize("order", ["*:%d" % SAMURAI, "2:*"])
+def test_a_place_she_holds_is_left_as_it_is_while_her_starter_names_it(eye, order):
     tick, memory, read, writes, seats = eye
+    seats(order)
     sit(memory, 2, SAMURAI, entry=1, kind=0)
-    sit(memory, 4, RAT)  # a computer player plays elsewhere, so the eye does look
+    sit(memory, 4, RAT)
+    tick()
+    assert writes == []
+
+
+@pytest.mark.parametrize(
+    "order", [None, ("*:%d" % SAMURAI, False), ("3:*", True), ("*:%d" % RAT, True)]
+)
+def test_a_place_she_held_when_her_program_went_away_in_a_running_match_gets_its_computer_player_back(
+    eye, order
+):
+    # the checker's finding R4 of 24.12.2026: her window closed in the middle of a match, and the castles she had
+    # held stood there with nobody playing them - entry 1 and AI type 0, which no load had touched. Built on that
+    # finding; in the game it is seen for a load only (team probes 3 and 6)
+    tick, memory, read, writes, seats = eye
+    if order:
+        seats(*order)
+    sit(memory, 2, SAMURAI, entry=1, kind=0)
+    tick()
+    assert writes == [(PLAYERS + 2 * PLAYER_SIZE + AI_TYPE, SAMURAI + 1), (FULL_ID + 2 * 4, GONE)]
+    assert read()["seats_kept"] == 0
+    tick()
+    assert len(writes) == 2  # it reads as a computer player's place now: nothing more
+
+
+def test_a_humans_place_is_never_given_to_a_computer_player(eye):
+    # the human's own place reads entry 1 and AI type 0 too - but no computer player
+    tick, memory, read, writes, seats = eye
+    sit(memory, 1, 0, entry=1)
+    sit(memory, 4, RAT)
     tick()
     assert writes == []
 

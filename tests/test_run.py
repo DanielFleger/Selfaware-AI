@@ -38,9 +38,7 @@ COSTS = {
     8: 10,
 }  # source: the game's cost table, read through the bridge on 23.12.2026 ("kosten"); the post's 10 wood from the older
 # notes (belege/2026-12-24_team-partie/altbestand_fuer_team-partie.md, section 2), not read from the game yet
-TREES = (
-    "nr art zustand x y stufe rest voll groesse\n1 10 2 300 200 4 0 0 0\n2 10 2 100 100 4 0 0 0\n"
-)
+TREES = "nr art zustand x y stufe rest voll groesse\n1 2 2 300 200 3 9 9 3\n2 2 2 100 100 3 9 9 3\n"
 HOME = (
     134,
     135,
@@ -76,7 +74,8 @@ class Bridge:
     free: how many free places lie in a row east of a search's centre (a number, or {mapper: number}). silent: {command word: how many times it gets no
     answer}. keep: the keep type both players have. refuse / unstamped: what happens to builds.
     no_way: tiles the game does not take as a destination. unstamped_orders: the words of commands beyond building
-    that go in without her stamp. turned_down: how many recruits of an order the game takes none of ("all") or a number."""
+    that go in without her stamp. late_warning: the words of commands whose answer carries the bridge's warning about an
+    EARLIER command that went in without her stamp. not_taken: {command word: how many times the game does not take it}."""
 
     def __init__(
         self,
@@ -88,7 +87,11 @@ class Bridge:
         keeps=None,
         no_way=(),
         unstamped_orders=(),
+        late_warning=(),
+        not_taken=None,
     ):
+        self.late_warning, self.not_taken = tuple(late_warning), dict(not_taken or {})
+        self.queue = 1  # the place the bridge names for an order for units in its queue
         self.sent, self.free, self.keep = [], free, keep
         self.keeps = keeps or {2: HOME, 1: OTHER}  # where each place's keep stands
         self.silent = dict(silent or {})
@@ -101,6 +104,15 @@ class Bridge:
         return [line for c in commands for line in self.answer(c)]
 
     def answer(self, c):
+        """reply(), with the warning in front for the words of `late_warning`: the bridge stamps an order for units
+        when it works its queue off, and its warning then stands in whatever answer comes next."""
+        word = [w for w in hands.COMMANDS if w in c][0]
+        late = [
+            "[villagestudio]: ABSENDER: Eintrag 5 passt nicht (Art 28, Zustand 0) - Befehl 28 nicht gestempelt"
+        ]
+        return (late if word in self.late_warning else []) + self.reply(c)
+
+    def reply(self, c):
         word = [w for w in hands.COMMANDS if w in c][0]
         if word == "platzsuche" and self.silent.get("wide") and c[word]["r"] > hands.BRIDGE_RADIUS:
             return ["[villagestudio]: QUITTUNG 1"]
@@ -143,9 +155,13 @@ class Bridge:
                 % c[word]["typ"]
             ]
         if word == "spielbefehl":
+            taken = "true"
+            if self.not_taken.get(word, 0) > 0:
+                self.not_taken[word] -= 1
+                taken = "false"
             return [
-                "[villagestudio]: SPIELBEFEHL Tick 9: Nr %d Werte [%d] - abgesetzt=true"
-                % (c[word]["nr"], c[word]["werte"][0])
+                "[villagestudio]: SPIELBEFEHL Tick 9: Nr %d Werte [%d] - abgesetzt=%s"
+                % (c[word]["nr"], c[word]["werte"][0], taken)
             ]
         if word == "laufDirekt":
             return ["[villagestudio]: LAUFDIREKT: true"]
@@ -157,8 +173,8 @@ class Bridge:
             ]
         if word == "angriff":
             return [
-                "[villagestudio]: ANGRIFF eingereiht Tick 9: %d Einheiten, Schlange 1"
-                % len(c[word]["einheiten"])
+                "[villagestudio]: ANGRIFF eingereiht Tick 9: %d Einheiten, Schlange %d"
+                % (len(c[word]["einheiten"]), self.queue)
             ]
         if word == "platzsuche":
             p = c[word]
@@ -403,7 +419,9 @@ def test_in_a_match_without_her_she_sends_nothing_and_asks_for_her_place_once():
     ]
 
 
-def test_with_two_samurais_she_plays_the_first_place_and_says_so_once():
+def test_a_player_that_looks_for_its_place_on_its_own_takes_the_first_that_shows_samurai():
+    # her starter makes one Player for each such place and names it its place (Seats; the tests of the team match
+    # further down): this one stands alone, and must not say that she plays one place only
     bridge = Bridge()
     p, said = player(bridge)
     both = view(1, entry=GONE)
@@ -411,7 +429,7 @@ def test_with_two_samurais_she_plays_the_first_place_and_says_so_once():
     p.step(both)
     p.step(both)
     assert set(bridge.pokes()) == {hands.HUMAN_ENTRY + 4, hands.ai_type_address(1)}
-    assert len([line for line in said if "2 SamurAIs" in line]) == 1
+    assert not [line for line in said if "SamurAIs" in line]
 
 
 def without_the_places_fields(old):
@@ -995,6 +1013,11 @@ def starter_run(
             happened["since"] = more.get("since")
             happened["snapshot_ticks"] = more.get("snapshot_ticks")
             happened["release"] = more.get("release")
+            happened["seat_kept"] = more.get("seat_kept")
+            self.stopped = False
+
+        def halt(self, tick, what):
+            self.stopped = True
 
         def closing(self):
             happened["said_before_closing"] = len(happened["said"])
@@ -1578,6 +1601,24 @@ def test_an_order_the_record_calls_confirmed_is_not_open_any_more():
     assert notes.of("outcome") == []  # and the hut is not written down as confirmed a second time
 
 
+def test_the_outcome_of_a_recruit_order_does_not_close_a_build_order_of_the_same_tick():
+    # the checker's finding R14 of 24.12.2026: both kinds of outcome name the tick of their order
+    took = {
+        "kind": "outcome",
+        "tick": 8955,
+        "order_tick": 8950,
+        "unit_type": ARCHER,
+        "number": 2,
+        "result": "recruited",
+    }
+    notes = Notes({SEED: lines_of(decision(8950, "queued", (101, 100), have=1), took)})
+    bridge = Bridge()
+    p, said = player(bridge, journal=notes)
+    for tick in (8960, 8961, 8962):
+        p.step(view(tick, buildings={"2:3": 1}))
+    assert bridge.builds() == [] and notes.of("outcome") == []  # the second hut is still awaited
+
+
 def test_a_match_in_which_she_stopped_sending_stays_stopped_when_she_comes_back():
     # "Sie sendet in diesem Gefecht nichts mehr": starting her window again must not be a way around that stop
     stop = {"kind": "event", "tick": 60, "name": "stopped", "place": 2}
@@ -2058,15 +2099,53 @@ def test_started_with_a_place_she_names_that_place_to_the_eye_and_says_which_she
     assert "SamurAI wartet auf ein Gefecht und spielt dort Platz 3." in happened["said"]
 
 
-def test_an_order_she_cannot_give_the_eye_is_said_and_she_plays_all_the_same(monkeypatch, tmp_path):
+def test_an_order_she_cannot_give_the_eye_is_said_and_her_players_are_told(monkeypatch, tmp_path):
+    # without the order the eye hands every held place back to its computer player (ai/eye/eye.lua, keep_seats)
     views = [(view(1, screen=41), 1), (view(5), 2)]
     happened = starter_run(monkeypatch, tmp_path, views, seats_fail=True)
-    telling = [line for line in happened["said"] if "meinen Platz nicht nennen" in line]
+    telling = [line for line in happened["said"] if "nicht nennen" in line]
     assert telling == [
-        "Ich kann dem Auge im Spiel meinen Platz nicht nennen (the folder is read-only). Nach einem Laden trage ich ihn "
-        "selbst wieder ein; bis dahin spielt dort kurz der eingebaute Computerspieler."
+        "Ich kann dem Auge im Spiel meine Plätze nicht nennen (the folder is read-only). Es gäbe jeden Platz eines "
+        "Computerspielers, den ich übernehme, sofort an ihn zurück. Ich spiele darum nur Plätze, auf denen kein "
+        "Computerspieler sitzt."
     ]
+    assert happened["seat_kept"] is False
     assert happened["stepped"] == [(5, "A", 14)] and happened["code"] == 0
+
+
+def test_with_her_order_given_her_players_are_told_that_their_seats_are_kept(monkeypatch, tmp_path):
+    assert starter_run(monkeypatch, tmp_path, A_MENU)["seat_kept"] is True
+
+
+def test_without_her_order_for_the_eye_she_takes_no_computer_players_place():
+    bridge, notes = Bridge(), Notes()
+    p, said = player(bridge, journal=notes, seat_kept=False)
+    for tick in (700, 701, 702):
+        p.step(view(tick, entry=GONE))
+    assert bridge.pokes() == [] and bridge.builds() == []
+    assert [line for line in said if "nicht nennen" in line] == [
+        "Platz 2 ist der Platz eines Computerspielers. Ich kann dem Auge im Spiel meine Plätze nicht nennen; es gäbe "
+        "ihn sofort an den Computerspieler zurück. Ich spiele ihn nicht."
+    ]
+    assert not [line for line in said if "übernimmt" in line]
+    assert "seat_not_kept" in notes.events()
+
+
+def test_without_her_order_for_the_eye_a_place_she_already_held_is_not_played_either():
+    # the eye will hand it back to its computer player: she must not build for a place that is not hers a tick later
+    bridge = Bridge()
+    p, said = player(bridge, seat_kept=False)
+    for tick in (700, 701, 702):
+        p.step(view(tick))  # entry 1 and AI type 0: held
+    assert bridge.pokes() == [] and bridge.builds() == []
+
+
+def test_without_her_order_for_the_eye_she_still_plays_a_place_no_computer_player_sits_on():
+    bridge = Bridge()
+    p, said = player(bridge, slot=2, seat_kept=False)
+    for tick in (700, 701, 702):
+        p.step(view(tick, sits=HUMANS))
+    assert [b["mapper"] for b in bridge.builds()] == [51]
 
 
 def test_the_order_names_the_place_daniel_told_her_or_else_the_first_place_of_her_own_kind():
@@ -2455,6 +2534,28 @@ def test_each_of_her_places_builds_at_its_own_keep():
     assert senders == [2, 3]
 
 
+def test_when_one_of_her_places_is_stopped_for_a_command_without_her_stamp_they_all_stop():
+    # the warning may have been about any place's order: the bridge names no place in it
+    class OnlyPlaceTwo(Bridge):
+        def reply(self, c):
+            self.unstamped = c.get("player") == 2 and "baue" in c
+            return Bridge.reply(self, c)
+
+    table, said, notes, bridge = seats(OnlyPlaceTwo(keeps=FOUR_KEEPS))
+    for tick, entries in ((1, (GONE, GONE)), (2, (1, 1)), (3, (1, 1)), (4, (1, 1))):
+        table.step(team_view(tick, entries))
+    assert table.players[2].stopped and table.players[3].stopped
+    halts = [line for line in said if line.startswith("Platz 3: ") and "HALT" in line]
+    assert (
+        len(halts) == 1 and "Ein Befehl eines ihrer Plätze ging ohne SamurAIs Absender" in halts[0]
+    )
+    sent = len(bridge.sent)
+    table.step(team_view(5, (1, 1)))
+    assert len(bridge.sent) == sent
+    for place in (2, 3):
+        assert "stopped" in notes[place].events()
+
+
 def test_she_says_once_which_places_she_plays_and_who_is_on_whose_side():
     table, said, notes, bridge = seats()
     for tick in (1, 2, 3):
@@ -2566,7 +2667,8 @@ MONK, ARCHER, SWORDSMAN, LORD, SPEARMAN = (
 )  # source: ai/brain/situation.py MELEE, RANGED and LORD
 UNIT_HEAD = "nr besitzer typ x y leben zustand zieleinheit laufx laufy"  # some of the columns of abzug/lagebild.txt (ai/record/tables.py)
 POST = {"2:8": 1}  # a mercenary post of hers (building type 8)
-ON_HIS_WAY = situation.RECRUITED[0]  # a peasant on his way to become a soldier
+ON_HIS_WAY = 109  # source: team probe 4 (24.12.2026) - a peasant walking to the post read this state; one walking to a
+# workplace reads it too, so it only says: neither at the fire nor at the keep
 AT_THE_FIRE = situation.AT_THE_FIRE[1]  # a peasant sitting at the camp fire
 
 
@@ -2712,6 +2814,43 @@ def test_a_level_the_game_changed_back_is_set_again():
     assert bridge.levels() == [(hands.TAX, 7), (hands.TAX, 7)]
 
 
+def test_a_level_command_the_game_did_not_take_goes_out_again_with_the_next_view():
+    # the checker's finding R11 of 24.12.2026: she kept the level as asked for and never asked again
+    p, said, notes, bridge, world, locked = seated(Bridge(not_taken={"spielbefehl": 1}))
+    p.step(scene(3, world, spare=2))
+    assert [o["answer"] for o in orders(notes, "tax")] == ["refused"]
+    assert "Takt 3: Das Spiel hat den Befehl für die Steuer (Stufe 7) nicht angenommen." in said
+    p.step(scene(4, world, spare=2))
+    assert bridge.levels() == [(hands.TAX, 7), (hands.TAX, 7)]
+    assert [o["answer"] for o in orders(notes, "tax")] == ["refused", "queued"]
+    p.step(scene(5, world, spare=2))  # taken now; the eye does not show it yet: not a third time
+    assert len(bridge.levels()) == 2
+
+
+def test_a_level_set_back_to_the_very_level_it_had_before_her_command_is_set_again():
+    p, said, notes, bridge, world, locked = seated()
+    p.step(scene(3, world, spare=2))  # level 3 shown: she asks for 7
+    p.step(scene(4, world, spare=2, tax=7))  # the eye shows it
+    p.step(scene(5, world, spare=2))  # level 3 again, as before her command
+    assert bridge.levels() == [(hands.TAX, 7), (hands.TAX, 7)]
+
+
+def test_with_full_houses_and_room_above_fifty_she_takes_low_taxes_without_any_other_gain():
+    # ai/catalog/tactics.json eco.tax_low_first; with her rule before, she had no gold after her start gold was spent
+    low = run.economy.LOW_TAX
+    p, said, notes, bridge, world, locked = seated()
+    p.step(scene(3, world, popularity=60, population=10, housing=10))
+    assert bridge.levels() == [(hands.TAX, low)]
+    p, said, notes, bridge, world, locked = seated()
+    p.step(
+        scene(3, world, popularity=60, population=9, housing=10)
+    )  # people can still come: no tax
+    assert bridge.levels() == []
+    p, said, notes, bridge, world, locked = seated()
+    p.step(scene(3, world, popularity=50, population=10, housing=10))  # no room above fifty
+    assert bridge.levels() == []
+
+
 def test_rations_the_game_left_at_none_are_set_back_to_normal():
     # measured 24.12.2026 (team probe 3): a computer place without a granary read rations 0 at tick 300
     p, said, notes, bridge, world, locked = seated()
@@ -2741,37 +2880,37 @@ def test_without_a_post_or_without_gold_to_spare_she_recruits_nobody():
     assert bridge.recruits() == []
 
 
-def test_she_recruits_one_wave_at_a_time_and_waits_until_its_recruits_have_come():
+def test_she_reads_from_her_gold_what_the_game_took_of_an_order_and_counts_those_recruits_as_there():
     # a recruit walks to the post first and counts as a peasant until he is there (measured 24.12.2026, team probes 3
-    # and 4); the list of units shows him on his way
+    # and 4); the game takes his gold in the tick of the command
     p, said, notes, bridge, world, locked = seated()
-    wave, guard = run.army.WAVE, run.army.GUARD_SIZE
+    wave, guard, price = run.army.WAVE, run.army.GUARD_SIZE, run.army.PRICE[ARCHER]
     p.step(scene(3, world, gold=2000, peasants=10, buildings=POST))
     assert bridge.recruits() == [ARCHER] * wave
     assert said == [
         "Takt 3: wirbt %d arabische Bogenschützen an. Gold 2000, freie Bauern 10." % wave
     ]
-    p.step(
-        scene(4, world, recruits(wave), gold=1625, peasants=10, buildings=POST)
-    )  # all of them on their way
-    p.step(
-        scene(5, world, recruits(2) + archers(3), gold=1625, peasants=7, buildings=POST)
-    )  # two still are
-    assert len(bridge.recruits()) == wave and notes.of("outcome") == []
-    p.step(scene(6, world, archers(wave), gold=1625, peasants=5, buildings=POST))
+    # her next view: the gold is gone, five peasants have left the fire. She does not wait for them to arrive: the
+    # rest of the guard is asked for at once, as far as her peasants go
+    paid = 2000 - wave * price
+    p.step(scene(4, world, recruits(wave), gold=paid, peasants=10, buildings=POST))
     assert notes.of("outcome") == [
-        {"tick": 6, "order_tick": 3, "unit_type": ARCHER, "number": wave, "result": "recruited"}
+        {"tick": 4, "order_tick": 3, "unit_type": ARCHER, "number": wave, "result": "recruited"}
     ]
-    assert (
-        bridge.recruits() == [ARCHER] * guard
-    )  # in the same view the rest of the guard, as far as peasants go
+    assert bridge.recruits() == [ARCHER] * guard
     assert [o["because"] for o in orders(notes, "recruit")] == [
-        {"gold": 2000, "idle_peasants": 10, "have": 0},
-        {"gold": 1625, "idle_peasants": 5, "have": wave},
+        {"gold": 2000, "idle_peasants": 10, "have": 0, "coming": 0},
+        {"gold": paid, "idle_peasants": 5, "have": 0, "coming": wave},
     ]
+    # all eight on their way: the guard counts as full, and the two peasants left at the fire stay there
+    rest = paid - (guard - wave) * price
+    p.step(scene(5, world, recruits(guard), gold=rest, peasants=10, buildings=POST))
+    p.step(scene(6, world, archers(guard), gold=rest, peasants=2, buildings=POST))
+    assert bridge.recruits() == [ARCHER] * guard
+    assert not [line for line in said if "keinen" in line]
 
 
-def test_peasants_with_a_workplace_waiting_for_them_and_recruits_on_their_way_are_not_free():
+def test_peasants_with_a_workplace_waiting_for_them_are_not_free():
     p, said, notes, bridge, world, locked = seated()
     # ten peasants at the fire; two huts wait for their woodcutters: eight are free, and two of those stay at the fire
     p.step(scene(3, world, gold=2000, peasants=10, buildings=dict(POST, **{"2:3": 2})))
@@ -2790,15 +2929,15 @@ def test_after_the_guard_of_archers_she_recruits_swordsmen():
     assert bridge.recruits() == [SWORDSMAN] * run.army.WAVE
 
 
-def test_an_order_nobody_came_of_is_said_and_not_given_again_until_something_changes():
+def test_an_order_the_game_took_nobody_of_is_said_and_not_given_again_until_something_changes():
     p, said, notes, bridge, world, locked = seated()
     wave = run.army.WAVE
     p.step(scene(3, world, gold=2000, peasants=10, buildings=POST))
     p.step(
         scene(4, world, gold=2000, peasants=10, buildings=POST)
-    )  # nobody on his way, nobody there
+    )  # no gold gone, nobody gone from the fire
     assert notes.of("outcome")[-1]["result"] == "not_recruited"
-    assert "Takt 4: Von %d arabische Bogenschützen ist keiner gekommen." % wave in said
+    assert "Takt 4: Von %d arabische Bogenschützen hat das Spiel keinen angeworben." % wave in said
     p.step(scene(5, world, gold=2000, peasants=10, buildings=POST))
     assert (
         len(bridge.recruits()) == wave
@@ -2807,40 +2946,96 @@ def test_an_order_nobody_came_of_is_said_and_not_given_again_until_something_cha
     assert len(bridge.recruits()) == 2 * wave
 
 
-def test_while_her_gold_has_gone_and_nobody_has_come_she_waits_whatever_the_list_shows():
-    # the list of units can show a recruit in a state she does not know (measured 24.12.2026, team probe 5: 'Von 2 ...
-    # sind 0 gekommen' one tick after the order - both came). The game takes his gold in the tick of the command.
+@pytest.mark.parametrize(
+    "gold_gone, left_the_fire, taken",
+    [
+        (5 * 75, 0, 5),  # the gold alone: as many peasants came to the fire as left it
+        (
+            5 * 75 - 40,
+            0,
+            4,
+        ),  # her start goods trickled in meanwhile (team probe 3): the gold says one less
+        (5 * 75 - 40, 5, 5),  # - but five have left the fire
+        (2 * 75, 2, 2),  # the game took two of five
+        (
+            1000,
+            9,
+            5,
+        ),  # she paid for something else too, and peasants went to work: never more than she asked for
+        (-30, 0, 0),  # more gold than before, nobody gone
+    ],
+)
+def test_what_the_game_took_is_what_her_gold_or_the_peasants_gone_from_the_fire_say_whichever_is_more(
+    gold_gone, left_the_fire, taken
+):
     p, said, notes, bridge, world, locked = seated()
-    wave, price = run.army.WAVE, run.army.PRICE[ARCHER]
     p.step(scene(3, world, gold=2000, peasants=10, buildings=POST))
-    paid = 2000 - wave * price
-    p.step(
-        scene(4, world, gold=paid, peasants=10, buildings=POST)
-    )  # paid; nobody on his way, nobody there
-    p.step(scene(5, world, gold=paid, peasants=10, buildings=POST))
-    assert notes.of("outcome") == [] and len(bridge.recruits()) == wave
-    p.step(scene(6, world, archers(wave), gold=paid, peasants=5, buildings=POST))
-    assert notes.of("outcome")[0]["number"] == wave
-
-
-def test_part_of_a_wave_that_came_is_written_down_as_that_part():
-    p, said, notes, bridge, world, locked = seated()
-    p.step(scene(3, world, gold=2000, peasants=10, buildings=POST))
-    p.step(scene(4, world, archers(2), gold=1850, peasants=8, buildings=POST))
-    assert notes.of("outcome")[-1] == {
+    p.step(scene(4, world, gold=2000 - gold_gone, peasants=10 - left_the_fire, buildings=POST))
+    assert notes.of("outcome")[0] == {
         "tick": 4,
         "order_tick": 3,
         "unit_type": ARCHER,
-        "number": 2,
-        "result": "recruited",
+        "number": taken,
+        "result": "recruited" if taken else "not_recruited",
     }
-    assert not [line for line in said if "gekommen" in line]  # she says it only when nobody came
 
 
-def test_recruits_she_finds_on_their_way_in_a_match_she_comes_into_are_waited_for_too():
+def test_the_view_of_the_order_itself_tells_nothing_about_it():
     p, said, notes, bridge, world, locked = seated()
-    p.step(scene(3, world, recruits(1), gold=2000, peasants=10, buildings=POST))
-    assert bridge.recruits() == []
+    p.step(scene(3, world, gold=2000, peasants=10, buildings=POST))
+    p.step(
+        scene(3, world, gold=2000, peasants=10, buildings=POST)
+    )  # the eye wrote the same tick again
+    assert notes.of("outcome") == [] and len(bridge.recruits()) == run.army.WAVE
+
+
+@pytest.mark.parametrize(
+    "shown, on_their_way, next_one",
+    [
+        (
+            8,
+            0,
+            SWORDSMAN,
+        ),  # all eight came: the guard is full, the free peasant becomes the first swordsman
+        (
+            7,
+            0,
+            ARCHER,
+        ),  # one never arrived and nobody is on his way any more: he is asked for again
+        (7, 1, SWORDSMAN),  # one is still walking: he counts
+    ],
+)
+def test_a_recruit_who_never_arrives_drops_out_of_her_count(shown, on_their_way, next_one):
+    # the checker's finding R3 of 24.12.2026: with her first way of counting, a recruit killed on his way kept her
+    # waiting for him to the end of the match
+    p, said, notes, bridge, world, locked = seated()
+    wave, guard, price = run.army.WAVE, run.army.GUARD_SIZE, run.army.PRICE[ARCHER]
+    p.step(scene(3, world, gold=2000, peasants=10, buildings=POST))
+    paid = 2000 - wave * price
+    p.step(scene(4, world, recruits(wave), gold=paid, peasants=10, buildings=POST))
+    rest = paid - (guard - wave) * price
+    p.step(scene(5, world, recruits(guard), gold=rest, peasants=10, buildings=POST))
+    assert len(bridge.recruits()) == guard
+    # three peasants at the fire now: one is free beyond the two she keeps there
+    there = archers(shown) + recruits(on_their_way)
+    p.step(scene(6, world, there, gold=rest, peasants=3 + on_their_way, buildings=POST))
+    assert bridge.recruits()[guard:] == [next_one]
+
+
+def test_a_soldier_who_falls_while_a_recruit_arrives_does_not_hide_the_recruits_still_walking():
+    # the eye shows three archers before and after: one fell, one came. Of her five recruits four are still away
+    p, said, notes, bridge, world, locked = seated()
+    wave, price = run.army.WAVE, run.army.PRICE[ARCHER]
+    p.step(scene(3, world, archers(3), gold=2000, peasants=7, buildings=POST))
+    paid = 2000 - wave * price
+    p.step(scene(4, world, archers(3) + recruits(wave), gold=paid, peasants=7, buildings=POST))
+    assert (
+        len(bridge.recruits()) == wave
+    )  # eight with the ones coming; two peasants stay at the fire
+    p.step(scene(5, world, archers(3) + recruits(4), gold=paid, peasants=7, buildings=POST))
+    assert bridge.recruits() == [ARCHER] * (
+        wave + 1
+    )  # 3 + 4 = 7: one archer more, from the three at the fire
 
 
 def test_without_the_list_of_units_she_recruits_nobody():
@@ -2915,6 +3110,51 @@ def test_where_the_game_takes_no_tile_at_all_nothing_is_sent_and_she_says_so_onc
         "Takt 3: Das Spiel nimmt bei (%d,%d) kein Feld als Ziel an. Die Einheiten bleiben, wo sie sind."
         % front
     ]
+
+
+def test_an_order_the_game_took_no_tile_for_is_asked_again_only_when_something_has_changed():
+    # the checker's finding R7 of 24.12.2026: her council held such an order as given, and it never came again
+    front = run.army.beside(HOME)
+    p, said, notes, bridge, world, locked = seated(
+        Bridge(no_way=set(hands.rings(front, hands.WIDE)))
+    )
+    p.step(scene(3, world, monks(2)))
+    asked = len([c for c in bridge.sent if "wegtest" in c])
+    p.step(
+        scene(4, world, monks(2))
+    )  # the same units at the same tiles: the game would answer the same
+    assert len([c for c in bridge.sent if "wegtest" in c]) == asked
+    assert len(orders(notes, "guard")) == 1
+    bridge.no_way.clear()  # the way is free now
+    moved = [(30, 2, MONK, HOME[0] + 5, HOME[1]), (31, 2, MONK, HOME[0] + 1, HOME[1])]
+    p.step(scene(5, world, moved))  # the first of them stands elsewhere: she asks again
+    assert [units for units, spot in bridge.walks()] == [[30, 31]]
+    assert [o["answer"] for o in orders(notes, "guard")] == ["no_way", "queued"]
+
+
+def test_a_warning_that_comes_with_a_later_answer_stops_her_too():
+    # the bridge stamps an order for units only when it works its queue off, a tick or more after it answered the
+    # command: its warning then stands in the answer to whatever is asked next (the checker's finding R8, 24.12.2026)
+    p, said, notes, bridge, world, locked = seated(Bridge(late_warning=("lagebild",)))
+    p.step(scene(3, world, monks(2), spare=2))
+    assert p.stopped and "stopped" in notes.events()
+    assert bridge.walks() == [] and bridge.levels() == []
+    assert said == [
+        "Takt 3: HALT. Ein Befehl ging ohne SamurAIs Absender ins Spiel und kann für einen anderen Spieler gelten. "
+        "Sie sendet in diesem Gefecht nichts mehr."
+    ]
+    sent = len(bridge.sent)
+    p.step(scene(4, world, monks(2), spare=2))
+    assert len(bridge.sent) == sent
+
+
+def test_her_council_is_told_where_an_attack_order_stands_in_the_bridges_queue():
+    p, said, notes, bridge, world, locked = seated()
+    host = monks(3)
+    p.step(scene(3, world, host))
+    bridge.queue = 4
+    p.step(scene(4, world, host + [(700, 1, SPEARMAN, HOME[0] + 6, HOME[1])]))
+    assert p.council.struck == {700: (4, 4)}  # ordered at tick 4, fourth in the bridge's queue
 
 
 def test_enemy_fighters_at_her_keep_are_attacked_by_her_melee_units_and_she_says_so():
@@ -3091,7 +3331,7 @@ def test_a_hut_is_not_looked_for_in_the_wood_at_her_granary():
     world.buildings = [(9, 2, GRANARY["laufzeit"], store[0], store[1], 0, 0)]
     palms = [(store[0] + 2 + i % 5, store[1] + i // 5) for i in range(20)]
     wood = [(HOME[0] - 50 + i % 5, HOME[1] + i // 5) for i in range(20)]
-    rows = ["%d 10 2 %d %d 4 0 0 0" % (number, x, y) for number, (x, y) in enumerate(palms + wood)]
+    rows = ["%d 2 2 %d %d 3 9 9 3" % (number, x, y) for number, (x, y) in enumerate(palms + wood)]
     world.trees = "nr art zustand x y stufe rest voll groesse\n" + "\n".join(rows) + "\n"
     # one peasant is free and she has as many huts as farms: the next workplace is a hut
     stands = {"2:19": 1, "2:3": 1, "2:32": 1}
@@ -3100,16 +3340,35 @@ def test_a_hut_is_not_looked_for_in_the_wood_at_her_granary():
     assert searched(bridge, HUT) == [min(wood, key=lambda tree: hands.distance(tree, HOME))]
 
 
-def test_for_every_hut_she_reads_the_trees_anew_and_goes_where_many_stand():
-    # trees get cut: nine huts stood in one block where none was left (measured 24.12.2026, team probe 4)
+def test_for_every_hut_she_reads_the_trees_anew_and_goes_to_the_nearest_tree_with_room():
+    # trees get felled: nine huts stood in one block where none was left (measured 24.12.2026, team probe 4). And a
+    # tree has room for three huts (Daniel 06.10.2026)
     p, said, notes, bridge, world, locked = seated()
     lone = (HOME[0] + 3, HOME[1])
     wood = [(HOME[0] + 40 + i % 5, HOME[1] + i // 5) for i in range(20)]
-    rows = ["%d 10 2 %d %d 4 0 0 0" % (number, x, y) for number, (x, y) in enumerate([lone] + wood)]
+    rows = ["%d 2 2 %d %d 3 9 9 3" % (number, x, y) for number, (x, y) in enumerate([lone] + wood)]
     world.trees = "nr art zustand x y stufe rest voll groesse\n" + "\n".join(rows) + "\n"
     asked = len([c for c in bridge.sent if "rohstoffkarte" in c])
     p.step(scene(3, world, monks(1), wood=50))
     assert len([c for c in bridge.sent if "rohstoffkarte" in c]) == asked + 1
+    assert searched(bridge, HUT) == [lone]
+    # three huts stand at that tree: the next one goes to the wood
+    p, said, notes, bridge, world, locked = seated()
+    world.trees = "nr art zustand x y stufe rest voll groesse\n" + "\n".join(rows) + "\n"
+    world.buildings = [
+        (20 + i, 2, HUT["laufzeit"], lone[0] + i, lone[1] + 2, 0, 0) for i in range(3)
+    ]
+    p.step(
+        scene(
+            3,
+            world,
+            monks(1),
+            wood=50,
+            peasants=1,
+            buildings={"2:3": 3, "2:19": 1, "2:32": 3},
+            workers={"2:3": 3, "2:13": 3},
+        )
+    )
     assert searched(bridge, HUT) == [min(wood, key=lambda tree: hands.distance(tree, HOME))]
 
 
@@ -3136,9 +3395,10 @@ def test_without_the_list_of_buildings_she_takes_the_place_the_game_offers():
     assert (bridge.builds()[0]["x"], bridge.builds()[0]["y"]) == (101, 100)
 
 
-def test_peasants_who_only_stand_at_her_keep_get_no_workplace_and_are_not_recruited():
-    # measured 24.12.2026 (team probe 7): three peasants in state 5 and one in state 4 stood at her keep from tick 547
-    # to 2061; the eye counts them, no recruit order ever took one
+def test_peasants_who_have_just_come_and_still_stand_at_her_keep_are_not_free_yet():
+    # the lists of team probes 5 and 7 (24.12.2026): a new peasant stands at the keep in state 4 or 5 first - half of
+    # them for 161 to 174 ticks - and walks to the fire then. The eye counts him from the start; workers and recruits
+    # came from the peasants at the fire
     p, said, notes, bridge, world, locked = seated()
     standing = [
         (400 + i, 2, 1, HOME[0] + 3, HOME[1] + 9, 5, HOME[0] + 3, HOME[1] + 9) for i in range(4)

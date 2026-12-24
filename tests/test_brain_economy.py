@@ -73,15 +73,17 @@ def test_empty_tables_that_arrive_as_lists_are_read_as_empty():
     assert build(people=4, buildings={}, units=[]) == growth.HUT
 
 
-def tax(popularity, change=0.0):
-    return economy.tax_level({"popularity": popularity, "weekly_change_without_tax": change})
+def tax(popularity, change=0.0, people=4, housing=10):
+    """Her tax level. By default her houses are not full: people can still come."""
+    s = {"popularity": popularity, "weekly_change_without_tax": change}
+    return economy.tax_level(dict(s, population=people, housing=housing))
 
 
 @pytest.mark.parametrize(
     "popularity, change, level",
     [
         (100.0, 0.0, 3),  # nothing to spare: no tax (it reads +0.25 a week)
-        (60.0, 0.0, 3),  # how popular she is does not count, only what she gains
+        (60.0, 0.0, 3),  # how popular she is does not count while people can still come
         (100.0, 0.5, 4),  # level 4 costs 0.5
         (100.0, 0.49, 3),
         (100.0, 2.0, 7),  # double rations pay for level 7
@@ -100,9 +102,33 @@ def test_when_her_popularity_falls_anyway_she_takes_no_tax_but_never_pays_her_pe
     assert tax(popularity, change) == economy.NO_TAX
 
 
+@pytest.mark.parametrize(
+    "popularity, change, people, level",
+    [
+        (
+            100.0,
+            0.0,
+            10,
+            4,
+        ),  # houses full, room above fifty: low taxes (ai/catalog/tactics.json eco.tax_low_first)
+        (100.0, 0.0, 12, 4),  # more people than room
+        (100.0, 0.0, 9, 3),  # people can still come: popularity is what brings them
+        (50.5, 0.0, 10, 4),  # a week of low taxes costs half a point: 50 is left
+        (50.4, 0.0, 10, 3),  # one week would take her below fifty, and people would leave
+        (60.0, -11.0, 10, 3),  # she loses elsewhere already
+        (100.0, 2.0, 10, 7),  # what her other gains pay for is more than low taxes: that stays
+    ],
+)
+def test_with_full_houses_and_room_above_fifty_she_takes_low_taxes(
+    popularity, change, people, level
+):
+    assert tax(popularity, change, people=people) == level
+
+
 def test_her_peasants_are_the_ones_at_the_camp_fire_when_she_has_the_list_of_units():
-    # measured 24.12.2026 (team probe 7): the eye counts four peasants who stand at her keep for the whole match; with
-    # them she built workplaces for people she did not have
+    # the lists of team probes 5 and 7 (24.12.2026): the eye also counts the peasants who have just come and still
+    # stand at her keep, and the ones on their way to a workplace; with them she built workplaces and asked for
+    # recruits she had no free people for
     counted_by_the_eye = {"%d:3" % ME: 1, "%d:1" % ME: 4}
     assert (
         build(wood=COST[POST] - 1, units=counted_by_the_eye) == growth.APPLE_FARM

@@ -187,8 +187,18 @@ OWN = {
         [30, 2, 37, 138, 276, 1, 138, 276],  # a monk of hers who stands where he wanted to go
         [31, 2, 37, 140, 276, 1, 146, 284],  # one on his way
         [32, 2, 37, 141, 276, 106, 141, 276],  # one who fights where he stands
-        [56, 2, 1, 136, 278, 109, 136, 278],  # a peasant she has just recruited (team probe 4)
-        [57, 2, 1, 136, 279, 0, 136, 279],  # one a moment later: state 0 (team probe 5)
+        [
+            56,
+            2,
+            1,
+            136,
+            278,
+            109,
+            136,
+            278,
+        ],  # a peasant away from fire and keep: on his way to the post
+        # or to a workplace, or just appeared - all three read 109 (team probes 4, 5 and 7)
+        [57, 2, 1, 136, 279, 0, 136, 279],  # a recruit a moment later: state 0 (team probe 5)
         [
             52,
             2,
@@ -198,7 +208,7 @@ OWN = {
             5,
             134,
             277,
-        ],  # one of those who stand at her keep the whole match (team probe 7)
+        ],  # one who has just come and still stands at her keep (team probes 5 and 7)
         [53, 2, 1, 136, 278, 8, 136, 278],  # a peasant at the camp fire
         [54, 2, 1, 133, 280, 7, 134, 281],  # and one walking to it
         [116, 4, 24, 344, 218, 1, 344, 218],  # somebody else's unit standing still
@@ -206,22 +216,25 @@ OWN = {
 }
 
 
-def test_of_her_own_units_she_also_knows_who_stands_idle_and_who_is_a_recruit_on_his_way():
+def test_of_her_own_units_she_also_knows_who_stands_idle_and_which_peasants_wait_or_are_away():
     seen = {u["nr"]: u for u in situation.units_seen(OWN, HERS)}
     assert [nr for nr, u in seen.items() if u.get("idle")] == [30, 56, 57, 52, 53]
-    assert [nr for nr, u in seen.items() if u.get("recruit")] == [56, 57]
     assert [nr for nr, u in seen.items() if u.get("waits")] == [53, 54]
+    assert [nr for nr, u in seen.items() if u.get("busy")] == [
+        56,
+        57,
+    ]  # neither at the fire nor at the keep
     # of the others only what anybody sees
-    assert "idle" not in seen[116] and "recruit" not in seen[116]
+    assert "idle" not in seen[116] and "busy" not in seen[116]
     # nobody asked for: nothing more than the five
     assert "idle" not in situation.units_seen(OWN)[0]
 
 
-def test_the_picture_names_her_idle_fighters_and_counts_her_recruits_on_their_way():
+def test_the_picture_names_her_idle_fighters_and_counts_her_peasants_at_the_fire_and_away():
     s = read(situation.units_seen(OWN, HERS) + [HER_LORD])
-    assert s["idle"] == [30] and s["recruits"] == 2  # the idle peasants are no fighters
+    assert s["idle"] == [30] and s["busy_peasants"] == 2  # the idle peasants are no fighters
     assert (
         s["waiting_peasants"] == 2
-    )  # not the recruits, and not the one who only stands at her keep
-    assert read()["idle"] == [] and read()["recruits"] == 0 and read()["waiting_peasants"] == 0
+    )  # not the ones away, and not the one who still stands at her keep
+    assert read()["idle"] == [] and read()["busy_peasants"] == 0 and read()["waiting_peasants"] == 0
     assert read(units=None)["waiting_peasants"] is None  # without the list she does not know

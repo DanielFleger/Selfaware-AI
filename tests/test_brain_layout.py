@@ -66,38 +66,94 @@ def trees_at(corner, count):
     return [(corner[0] + i % 5, corner[1] + i // 5) for i in range(count)]
 
 
-def test_a_hut_goes_to_the_nearest_tree_that_stands_among_many():
-    lone = (HOME[0] + 4, HOME[1])
-    wood = trees_at((HOME[0] + 50, HOME[1]), layout.GROVE)
-    far = trees_at((HOME[0] + 150, HOME[1]), 40)
-    spot = layout.grove([lone] + far + wood, HOME)
-    assert spot in wood and spot == min(wood, key=lambda tree: layout.distance(tree, HOME))
-
-
-def test_where_no_tree_stands_among_many_the_nearest_tree_is_taken_and_without_trees_none():
-    few = trees_at((HOME[0] + 50, HOME[1]), layout.GROVE - 1)
-    lone = (HOME[0] + 4, HOME[1])
-    assert layout.grove(few + [lone], HOME) == lone
+def test_a_hut_goes_to_the_tree_nearest_to_her_keep():
+    near, far = (HOME[0] + 30, HOME[1]), (HOME[0] + 50, HOME[1])
+    assert layout.grove([far, near], HOME) == near
     assert layout.grove([], HOME) is None
 
 
-def test_trees_in_the_squares_around_count_for_a_tree_at_the_edge_of_its_square():
-    # two halves of one wood on both sides of a line between two squares are one wood
-    cell = layout.GROVE_CELL
-    left = [(10 * cell - 1, 5 * cell + i % cell) for i in range(layout.GROVE // 2)]
-    right = [(10 * cell, 5 * cell + i % cell) for i in range(layout.GROVE - layout.GROVE // 2)]
-    assert layout.grove(left + right + [(1, 1)], (0, 0)) in left + right
+def test_a_tree_has_room_for_three_huts_and_the_next_hut_goes_to_the_next_tree():
+    # Daniel 06.10.2026: a tree gives three loads - three huts close to a tree are better than scattered ones
+    near, far = (HOME[0] + 30, HOME[1]), (HOME[0] + 50, HOME[1])
+    huts = [(near[0] + i, near[1] + 2) for i in range(layout.HUTS_PER_TREE)]
+    assert layout.grove([far, near], HOME, huts=huts[:-1]) == near
+    assert layout.grove([far, near], HOME, huts=huts) == far
 
 
-def test_a_hut_does_not_go_into_the_wood_at_her_granary_where_farms_can_stand():
-    # measured 24.12.2026 (team probe 5): six of nine huts stood between her farms - the palms there are a wood too
+def test_two_trees_at_one_spot_have_room_for_six_huts():
+    pair = [(HOME[0] + 30, HOME[1]), (HOME[0] + 31, HOME[1])]
+    far = (HOME[0] + 50, HOME[1])
+    huts = [(pair[0][0], pair[0][1] + 1 + i % 3) for i in range(2 * layout.HUTS_PER_TREE - 1)]
+    assert layout.grove(pair + [far], HOME, huts=huts) in pair
+    assert layout.grove(pair + [far], HOME, huts=huts + [(pair[0][0] + 2, pair[0][1])]) == far
+
+
+def test_where_every_tree_has_its_huts_the_nearest_tree_is_taken():
+    tree = (HOME[0] + 30, HOME[1])
+    huts = [(tree[0], tree[1] + 1)] * layout.HUTS_PER_TREE
+    assert layout.grove([tree], HOME, huts=huts) == tree
+
+
+def test_a_tree_beyond_her_reach_is_taken_only_when_none_stands_within():
+    within, beyond = (HOME[0] + 55, HOME[1]), (HOME[0] + 70, HOME[1])
+    full = [(within[0], within[1] + 1)] * layout.HUTS_PER_TREE
+    assert layout.grove([beyond, within], HOME, reach=60) == within
+    assert (
+        layout.grove([beyond, within], HOME, huts=full, reach=60) == within
+    )  # no room left: still the one in reach
+    assert layout.grove([beyond], HOME, reach=60) == beyond
+
+
+def test_a_hut_does_not_go_to_the_trees_at_her_granary_where_farms_can_stand():
+    # measured 24.12.2026 (team probe 5): six of nine huts stood between her farms - the palms there are trees too
     granary = (HOME[0] + 25, HOME[1] - 18)
     palms = trees_at((granary[0] + 3, granary[1] + 3), 40)
-    wood = trees_at((HOME[0] - 40, HOME[1]), layout.GROVE)
-    assert layout.grove(palms + wood, HOME) in palms  # without a granary the nearer wood wins
+    wood = trees_at((HOME[0] - 40, HOME[1]), 12)
+    assert layout.grove(palms + wood, HOME) in palms  # without a granary the nearer trees win
     assert layout.grove(palms + wood, HOME, [granary]) in wood
     edge = (granary[0] + layout.FARMLAND, granary[1])
     assert (
         layout.grove([edge], HOME, [granary]) is None
     )  # the last tile of the farmland is still farmland
     assert layout.grove([(edge[0] + 1, edge[1])], HOME, [granary]) == (edge[0] + 1, edge[1])
+
+
+SIZES = {
+    41: 7,
+    19: 4,
+    3: 3,
+    32: 10,
+}  # source: VillageStudio/lib/gebaeude.json, "b" of keep, granary, hut, apple farm
+
+
+def test_the_footprints_are_corner_and_side_of_every_building_and_an_unknown_type_is_one_tile():
+    built = layout.footprints(BUILDINGS, SIZES)
+    assert (131, 268, 7) in built and (127, 264, 4) in built and (10, 10, 1) in built
+    assert len(built) == len(BUILDINGS["rows"])
+
+
+def test_a_buildings_own_door_lies_below_the_middle_of_its_lower_side():
+    # read in the lists of team probes 4 and 7: hut +1,+3; hovel and granary +2,+4; mercenary post +2,+5; keep +3,+7
+    assert layout.own_door((117, 277), 3) == (118, 280)
+    assert layout.own_door((127, 268), 4) == (129, 272)
+    assert layout.own_door((138, 260), 5) == (140, 265)
+    assert layout.own_door((131, 268), 7) == (134, 275)
+
+
+@pytest.mark.parametrize(
+    "place, free",
+    [
+        ((100, 100), True),  # open ground
+        (
+            (127, 260),
+            False,
+        ),  # a hovel right above the granary: its door would face the granary's wall
+        ((127, 259), False),  # the tile in front of its door would touch the granary
+        ((127, 258), True),  # one tile of room between
+        ((122, 261), True),  # beside it, the door looks past the granary
+        ((129, 263), False),  # the tile next to its door lies in the keep
+    ],
+)
+def test_the_tile_in_front_of_the_new_buildings_own_door_must_lie_in_no_building(place, free):
+    built = layout.footprints(BUILDINGS, SIZES)
+    assert layout.door_is_free(place, 4, built) is free

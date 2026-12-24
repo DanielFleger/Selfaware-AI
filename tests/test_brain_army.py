@@ -430,3 +430,108 @@ def test_a_unit_that_stands_while_its_target_lives_is_sent_at_it_again_once_per_
     again = council.decide(stopped([101, 102, 103], moved, [101], others=danger))
     assert short(again) == [("attack", [101], 701)]
     assert council.decide(stopped([101, 102, 103], moved, [101], others=danger)) == []
+
+
+# --- an enemy her men cannot get at, and a party that is spent (the checker's findings R6 and R7, 24.12.2026) ---
+
+AT_HOME = [101, 102, 103]
+
+
+def test_an_enemy_her_men_cannot_get_at_goes_out_of_her_reckoning_and_they_take_the_next_one():
+    # measured 24.12.2026 (team probe 3): the game takes an attack on an archer on a tower, and nothing happens. Such
+    # a prey pinned all her melee units for the rest of the match
+    council = on_guard()
+    danger = [raider(701, tiles=4), raider(702, tiles=9)]
+    council.decide(picture(others=danger))  # all three at 701, from where they stand
+    gone_out = EARLY + army.QUEUE_STEP
+    early = stopped(AT_HOME, HOME, AT_HOME, tick=gone_out - 1, others=danger)
+    assert council.decide(early) == []  # the bridge may still hold the order
+    still = stopped(AT_HOME, HOME, AT_HOME, tick=gone_out, others=danger)
+    assert short(council.decide(still)) == [("attack", AT_HOME, 702)]
+    assert council.mode == "defend"
+
+
+def test_an_order_far_back_in_the_bridges_queue_is_given_the_time_the_orders_before_it_may_take():
+    council = on_guard()
+    danger = [raider(701, tiles=4), raider(702, tiles=9)]
+    council.decide(picture(others=danger))
+    council.queued(701, 3)  # two orders go out before it
+    after_one = stopped(AT_HOME, HOME, AT_HOME, tick=EARLY + army.QUEUE_STEP, others=danger)
+    assert council.decide(after_one) == []
+    after_three = stopped(AT_HOME, HOME, AT_HOME, tick=EARLY + 3 * army.QUEUE_STEP, others=danger)
+    assert short(council.decide(after_three)) == [("attack", AT_HOME, 702)]
+
+
+@pytest.mark.parametrize(
+    "at, idle",
+    [
+        (HOME, [101, 102]),  # one of them fights or walks
+        (off(HOME, 2), AT_HOME),  # they have moved since the order: it was taken
+    ],
+)
+def test_while_one_of_her_men_moves_or_fights_the_enemy_stays_her_prey(at, idle):
+    council = on_guard()
+    danger = [raider(701, tiles=4), raider(702, tiles=9)]
+    council.decide(picture(others=danger))
+    later = stopped(AT_HOME, at, idle, tick=EARLY + 5 * army.QUEUE_STEP, others=danger)
+    orders = council.decide(later)
+    assert not [o for o in short(orders) if o[-1] == 702]  # nobody is sent at the other one
+    assert council.prey == 701
+
+
+def test_an_enemy_out_of_reach_alone_does_not_keep_her_from_marching():
+    council = on_guard(HOST)
+    danger = [raider(701)]
+    council.decide(picture(HOST, tick=LATE, others=danger))  # home goes first: all at him
+    still = stopped(HOST, HOME, HOST, tick=LATE + army.QUEUE_STEP, others=danger)
+    assert short(council.decide(still)) == [("move", HOST, STAGE)]
+    assert council.mode == "march"
+
+
+def test_an_enemy_who_went_away_and_comes_back_is_a_threat_again():
+    council = on_guard()
+    danger = [raider(701)]
+    council.decide(picture(others=danger))
+    out_of_reach = stopped(AT_HOME, HOME, AT_HOME, tick=EARLY + army.QUEUE_STEP, others=danger)
+    assert short(council.decide(out_of_reach)) == [("guard", AT_HOME, FRONT)]
+    assert council.decide(picture(tick=EARLY + 100, others=danger)) == []  # he still stands there
+    council.decide(picture(tick=EARLY + 200))  # gone
+    back = council.decide(picture(tick=EARLY + 300, others=danger))
+    assert short(back) == [("attack", AT_HOME, 701)]
+
+
+MORE = list(range(301, 301 + army.ATTACK_SIZE))  # a whole second host
+
+
+def test_a_party_that_never_came_to_its_tile_gives_way_to_a_whole_new_host():
+    # one monk left of the first host, standing where a fight on the march ended: he kept everybody else at home
+    council = on_guard(HOST)
+    council.decide(picture(HOST, tick=LATE))
+    half_way = (200, 200)
+    left = HOST[:1]
+    few = picture(left + MORE[:-1], at=half_way, tick=LATE + 500)
+    assert [
+        o for o in short(council.decide(few)) if o[0] == "move"
+    ] == []  # one short of a new host
+    enough = picture(left + MORE, at=half_way, tick=LATE + 600)
+    moves = [o for o in short(council.decide(enough)) if o[0] == "move"]
+    assert moves == [
+        ("move", MORE, STAGE)
+    ]  # the new ones set off; the old one keeps the order he has
+    assert council.party["units"] == sorted(left + MORE)
+
+
+def test_what_is_left_of_a_lost_assault_gives_way_too_once_it_stands_with_nothing_to_do():
+    council = on_guard(HOST)
+    council.decide(picture(HOST, tick=LATE))
+    council.decide(
+        picture(HOST, at=STAGE, tick=LATE + 400, others=[THE_LORD])
+    )  # arrived: at the lord
+    left = HOST[:2]
+    fighting = picture(left + MORE, at=STAGE, tick=LATE + 800, others=[THE_LORD])
+    assert (
+        council.decide(fighting) != [] and council.party["units"] == left
+    )  # the new ones guard at home
+    spent = stopped(left + MORE, STAGE, left, tick=LATE + 900, others=[THE_LORD])
+    council.decide(spent)
+    assert council.party["units"] == sorted(left + MORE)

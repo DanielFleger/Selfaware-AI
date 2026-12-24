@@ -7,22 +7,26 @@ Until then every building but the first woodcutter's hut went to the free place 
 (measured 24.12.2026, team probe 4, place 2 at tick 2992): nine huts in one block where the trees were long cut, and
 eight apple farms 20 to 40 tiles from her granary.
 
-Three rules, and where each building is looked for:
+The rules, and where each building is looked for:
   the granary       next to where apple farms can stand - the fertile ground is where it is, so the granary goes to it
   an apple farm     around her granary: the shorter the farmer's way, the more apples
-  a woodcutter      at trees that stand now, where there are many of them, the nearest such place to her keep -
-                    but not at her granary: the palms of the fertile ground are a wood too, and a hut there takes
-                    ground a farm could use (measured 24.12.2026, team probe 5: six of nine huts stood between her farms)
+  a woodcutter      at a tree he can fell, the nearest to her keep that still has room: up to three huts for every
+                    tree around (Daniel 06.10.2026: a tree gives three loads, "Drei Hütten dicht um einen Baum sind
+                    besser als verstreut") - within her reach, and not at her granary: the palms of the fertile ground
+                    are trees too, and a hut there takes ground a farm could use (measured 24.12.2026, team probe 5:
+                    six of nine huts stood between her farms)
   everything else   around her keep
-  and no building may cover the tile in front of a door, or a tile next to that one
+  and no building may cover the tile in front of a door or a tile next to that one - of another building, or its own
 
 This file names the spot a place search starts from and says whether a place the game offers is allowed. The search
 itself and the building are the hands' (ai/hands/hands.py). What to build is the business of growth.py and economy.py.
+
+In the catalog (ai/catalog/tactics.json) these are eco.short_paths and odd.keep_paths_open.
 """
 
 DOOR_ROOM = 1  # source: own choice SAI 24.12.2026, not measured - Daniel's to decide; tiles around the tile in front of a door that stay free
-GROVE_CELL = 6  # source: own choice SAI 24.12.2026, not measured - Daniel's to decide; the side of the squares trees are counted in
-GROVE = 12  # source: own choice SAI 24.12.2026, not measured - Daniel's to decide; trees in a square and the eight around it that make a place worth a woodcutter
+HUTS_PER_TREE = 3  # source: Daniel 06.10.2026 (docs/research/Spielwissen.md, "Drei Holzfaeller je Baum"): a grown tree holds nine units of wood, a woodcutter takes three a trip
+AT_A_TREE = 6  # source: own choice SAI 24.12.2026, not measured - Daniel's to decide; tiles around a tree in which huts and trees count as standing at it
 FARMLAND = 25  # source: measured 24.12.2026 (team probe 5, place 2 at tick 3000): her nine farms stood 4 to 20 tiles from her granary; tiles around a granary that are kept for farms
 
 
@@ -64,24 +68,52 @@ def owned(table, place, building_type):
     return [(x, y) for owner, kind, x, y in rows if owner == place and kind == building_type]
 
 
-def grove(trees, home, granaries=()):
-    """The tree to build a woodcutter's hut at: the one nearest to her keep that stands among many - at least GROVE
-    trees in its square of the map and the eight around it - and not within FARMLAND tiles of one of her granaries.
-    Where no tree stands among so many, the nearest tree; None without trees (or with trees on her farmland only)."""
-    trees = [tree for tree in trees if all(distance(tree, store) > FARMLAND for store in granaries)]
-    if not trees:
-        return None
-    squares = {}
-    for x, y in trees:
-        key = (x // GROVE_CELL, y // GROVE_CELL)
-        squares[key] = squares.get(key, 0) + 1
+def footprints(table, sizes):
+    """(x, y, side) of every building of the bridge's table: its corner with the lowest x and y, and how many tiles a
+    side it covers. `sizes` maps a building type to its side; a type it does not know counts as one tile."""
+    columns = table["columns"]
+    at = [columns.index(name) for name in ("type", "x", "y")]
+    rows = [[row[i] for i in at] for row in table["rows"]]
+    return [(x, y, sizes.get(kind, 1)) for kind, x, y in rows]
 
-    def around(tree):
-        cx, cy = tree[0] // GROVE_CELL, tree[1] // GROVE_CELL
-        return sum(squares.get((cx + dx, cy + dy), 0) for dx in (-1, 0, 1) for dy in (-1, 0, 1))
+
+def own_door(place, size):
+    """The tile in front of the door a building gets when nothing is in its way: below the middle of its lower side
+    (read 24.12.2026 in the lists of team probes 4 and 7: hut +1,+3; hovel and granary +2,+4; mercenary post +2,+5;
+    keep +3,+7). Where that tile is taken the game gives the building a door on another side."""
+    return place[0] + size // 2, place[1] + size
+
+
+def door_is_free(place, size, built):
+    """True when the tile in front of the new building's own door, and the tiles next to that one, lie in no building
+    that stands (`built`: footprints())."""
+    door_x, door_y = own_door(place, size)
+    for x, y, side in built:
+        if (
+            x - DOOR_ROOM <= door_x < x + side + DOOR_ROOM
+            and y - DOOR_ROOM <= door_y < y + side + DOOR_ROOM
+        ):
+            return False
+    return True
+
+
+def grove(trees, home, granaries=(), huts=(), reach=None):
+    """The tree to build a woodcutter's hut at: the one nearest to her keep that still has room for a hut - fewer than
+    HUTS_PER_TREE huts of hers for every tree that stands at it. `trees` are the trees a woodcutter fells (hands.trees),
+    `huts` where her huts stand. Trees within FARMLAND tiles of one of her granaries are left to the farms, and trees
+    beyond `reach` are taken only when none stands within. Where every tree has its huts, the nearest tree; None
+    without trees."""
+    trees = [tree for tree in trees if all(distance(tree, store) > FARMLAND for store in granaries)]
+    within = [tree for tree in trees if reach is None or distance(tree, home) <= reach] or trees
+    if not within:
+        return None
+
+    def room(tree):
+        wood = sum(1 for other in trees if distance(other, tree) <= AT_A_TREE)
+        cutters = sum(1 for hut in huts if distance(hut, tree) <= AT_A_TREE)
+        return cutters < HUTS_PER_TREE * wood
 
     def near(tree):
         return (distance(tree, home), tree)
 
-    dense = [tree for tree in trees if around(tree) >= GROVE]
-    return min(dense or trees, key=near)
+    return min([tree for tree in within if room(tree)] or within, key=near)

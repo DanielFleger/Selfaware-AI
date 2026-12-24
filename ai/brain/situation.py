@@ -34,19 +34,18 @@ THREAT_RADIUS = (
     40  # source: altbestand 3, arrows reach 40 tiles - from there on he can shoot at the keep
 )
 LORD_AT_HOME = 10  # source: own choice SAI 24.12.2026, not measured - Daniel's to decide; tiles from his own keep
-RECRUITED = (
-    109,
-    0,
-)  # source: measured 24.12.2026 in the lists of the records of team probes 4 and 5: a peasant she had just recruited
-# read state 109 (three of place 2 at tick 718, 30 ticks after her order), a tick or so later state 0 (two of place 2
-# at tick 633), and then was a soldier. Her other peasants read 4, 5, 7 or 8
+AT_THE_KEEP = (
+    4,
+    5,
+)  # source: the lists in the records of team probes 5 and 7 (24.12.2026), read by the checker of that evening
+# (belege/2026-12-24_team-partie/pruefer, pruef_standing.py): a peasant who has just come stands at the keep in these
+# states first - 48 of place 2 did so in probe 7, half of them for 161 to 174 ticks, the longest for 221 - and then
+# walks to the fire. The eye's count of her peasants holds them too
 AT_THE_FIRE = (
     7,
     8,
-)  # source: measured 24.12.2026 in the lists of the record of team probe 7 (place 2): at tick 3000 all eight of her
-# peasants around the camp fire read 7 or 8, and recruits came from peasants in these states. At every view from tick
-# 547 to 2061 three more peasants read state 5 and one state 4 - they stood at her keep the whole time, no recruit
-# order ever took one of them, and the eye's count of her peasants holds them too
+)  # source: the same lists - at tick 3000 of probe 7 all eight peasants of place 2 around the camp fire read 7 or 8;
+# her recruits and the workers of new workplaces came from peasants in these states
 FIGHTING = (
     106,
     107,
@@ -91,8 +90,10 @@ def units_seen(table, me=None):
     read() takes them. Only what anybody sees of a unit is taken along - its number, owner, type and tile; the table
     holds more (health, targets), which is for the record of a match and not for her play.
     The units of the place `me` carry three things more, which their owner sees: "idle" - it stands where it wanted to
-    go and does not fight -, "recruit" - a peasant on his way to become a soldier - and "waits" - a peasant at the
-    camp fire, free for a workplace or to be recruited."""
+    go and does not fight -, "waits" - a peasant at the camp fire, free for a workplace or to be recruited - and
+    "busy" - a peasant who is neither there nor standing at the keep where the new ones stand: he is on his way to a
+    workplace or to become a soldier (both read state 109 for a while, and so does a peasant who has just appeared -
+    the state alone does not tell a recruit)."""
     columns = table["columns"]
     at = [columns.index(name) for name in ("number", "owner", "type", "x", "y")]
     own = None if me is None else [columns.index(name) for name in ("state", "walk_x", "walk_y")]
@@ -102,8 +103,9 @@ def units_seen(table, me=None):
         if own and unit["owner"] == me:
             state, walk_x, walk_y = (row[i] for i in own)
             unit["idle"] = (walk_x, walk_y) == spot(unit) and state not in FIGHTING
-            unit["recruit"] = unit["type"] == PEASANT and state in RECRUITED
-            unit["waits"] = unit["type"] == PEASANT and state in AT_THE_FIRE
+            peasant = unit["type"] == PEASANT
+            unit["waits"] = peasant and state in AT_THE_FIRE
+            unit["busy"] = peasant and state not in AT_THE_FIRE + AT_THE_KEEP
         seen.append(unit)
     return seen
 
@@ -153,7 +155,7 @@ def read(view, units, keeps, me):
         },
         "positions": {u["nr"]: spot(u) for u in mine if u["type"] in MELEE + RANGED},
         "idle": sorted(u["nr"] for u in own if u.get("idle") and u["type"] in MELEE + RANGED),
-        "recruits": sum(1 for u in own if u.get("recruit")),
+        "busy_peasants": sum(1 for u in own if u.get("busy")),
         # her peasants at the camp fire; None while she has no list - the eye's own count of her peasants is too high
         "waiting_peasants": sum(1 for u in own if u.get("waits")) if units else None,
         "threats": {place: found for place, found in threats.items() if found},

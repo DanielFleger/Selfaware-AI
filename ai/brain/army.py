@@ -18,6 +18,13 @@ thousands of ticks where a fight on the march had ended, and the host never came
 with nothing to do, short of what it was sent for, gets its order again - once for the tile it stands at: where an
 order has not moved a unit, the same order will not move it either.
 
+An enemy her men were sent at and did not get to - an archer on a wall, a unit behind water: the game takes such an
+order and nothing happens (hands.py, head) - goes out of her reckoning while he stands there: her men take the next
+one, and he alone does not keep her at home.
+
+Rule 1 is the catalog's mil.lord_first (Daniel 24.11.2026: "die nummer 1 prio immer noc hder lord"): her lord stands at
+her keep, and every melee unit she has comes to it, also the ones she had sent out.
+
 To guard is to walk to a tile and stand there. On a place that is hers the game leaves her units where she sent them
 (measured 24.12.2026, team probe 3, step 6), so nothing has to hold them.
 
@@ -48,6 +55,9 @@ STAGING = (
     25  # source: altbestand 5 (L115), the final assault that won began 25 tiles before the lord
 )
 ARRIVED = 8  # source: own choice SAI 24.12.2026, not measured - Daniel's to decide
+QUEUE_STEP = 20  # source: the bridge's logik.lua, angriffSchlangeTick ("if not fertig and t - w.tick < 20 then return
+# end"): an order for units that has gone out holds the next one in the bridge's queue back for at most 20 ticks. So an
+# order at place n of that queue has gone into the game after n times that
 BESIDE_KEEP = (
     3,
     13,
@@ -115,6 +125,9 @@ class Council:
             None  # the units sent out: {"goal": (mode, place), "units": [...], "arrived": bool}
         )
         self.prey = None  # the enemy fighter that is attacked now
+        # enemy unit -> (the tick of her last order to attack it, that order's place in the bridge's queue)
+        self.struck = {}
+        self.out_of_reach = set()  # enemy fighters her men were sent at and did not get to
 
     def decide(self, s):
         """The new orders for this picture. Without the list of units she changes nothing and forgets nothing."""
@@ -140,8 +153,32 @@ class Council:
                 continue
             self.given.update(dict.fromkeys(new, aim))
             self.stood.update({nr: s["positions"][nr] for nr in new})
+            if order["verb"] == "attack":
+                self.struck[order["target"]] = (s["tick"], 1)
             orders.append(dict(order, units=new))
         return orders
+
+    def queued(self, target, place):
+        """Her starter tells where the order to attack `target` stands in the bridge's queue: 1 - it goes out next."""
+        if target in self.struck:
+            self.struck[target] = (self.struck[target][0], max(1, place))
+
+    def _weed(self, s):
+        """Take an enemy out of her reckoning when the men she sent at him still stand where they got that order, with
+        nothing to do, after the game has had the order: they cannot get at him. He comes back into it when he has
+        left the keeps she watches and returns."""
+        hostile = {u["nr"] for found in s["threats"].values() for u in found}
+        self.out_of_reach &= hostile
+        for target, (since, place) in list(self.struck.items()):
+            sent = [nr for nr, aim in self.given.items() if aim == ("attack", target)]
+            if not sent:
+                del self.struck[target]
+                continue
+            unmoved = all(
+                nr in s["idle"] and s["positions"][nr] == self.stood.get(nr) for nr in sent
+            )
+            if unmoved and target in hostile and s["tick"] - since >= QUEUE_STEP * place:
+                self.out_of_reach.add(target)
 
     def _stalled(self, s, nr, aim):
         """True for a unit that stands with nothing to do, short of what it was sent for, at another tile than the one
@@ -161,6 +198,7 @@ class Council:
     def _task(self, s):
         """(mode, the units with a task, their order) - the first rule that fits. No units: everybody guards."""
         melee = s["army"]["melee"]
+        self._weed(s)
         threats = {place: self._targets(s, found) for place, found in s["threats"].items()}
         threats = {place: found for place, found in threats.items() if found}
         if s["me"] in threats:
@@ -174,7 +212,8 @@ class Council:
     def _targets(self, s, threats):
         """Whom she may attack: before Daniel's tick no enemy lord, also not one who comes to her."""
         early = s["tick"] < NO_LORD_ATTACK_BEFORE
-        return [u for u in threats if not (early and u["type"] == LORD)]
+        within = [u for u in threats if u["nr"] not in self.out_of_reach]
+        return [u for u in within if not (early and u["type"] == LORD)]
 
     def _help(self, s, threats):
         helped = self.party["goal"][1] if self.party else None
@@ -195,6 +234,8 @@ class Council:
         if s["enemies"] and s["tick"] >= NO_LORD_ATTACK_BEFORE:
             enemy = min(s["enemies"], key=lambda p: (distance(s["home"], s["keeps"][p]), p))
             melee = s["army"]["melee"]
+            if self._spent(s, ("march", enemy), melee):
+                self.party = None
             party = self._send(("march", enemy), melee, melee if len(melee) >= ATTACK_SIZE else [])
         if party is None:
             self.party = None
@@ -207,6 +248,17 @@ class Council:
         if lord is None:
             return "march", party, self._order(s, "move", beside(keep), "lord_not_seen", enemy)
         return "assault", party, self._order(s, "attack", lord, "lord_in_reach", enemy)
+
+    def _spent(self, s, goal, melee):
+        """True when the party with this goal will not do what it was sent for and a whole new host stands beside what
+        is left of it: it has not come to its tile, or everybody left of it stands with nothing to do. Else one man
+        stuck on the way, or the last one left of a lost assault, would keep all the others at home for good."""
+        if not self.party or self.party["goal"] != goal:
+            return False
+        alive = [nr for nr in self.party["units"] if nr in melee]
+        if len(melee) - len(alive) < ATTACK_SIZE:
+            return False
+        return not self.party["arrived"] or all(nr in s["idle"] for nr in alive)
 
     def _send(self, goal, melee, fresh):
         """The living units of the party with this goal, or `fresh` ones as a new party. None when there is nobody."""

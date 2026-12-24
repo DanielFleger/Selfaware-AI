@@ -133,10 +133,13 @@ end
 -- (isAIPlayer = entry -1 and currentAI not 0), and currentAI keeps the place in the match (checkSkirmishGameDefeat
 -- counts a place whose entry is not -1 or whose currentAI is not 0). Loading a saved game takes the entry away. So the
 -- eye puts the entry back in the very tick it finds it gone - for the seats her starter names.
--- A place she held that no starter names any more would stand there with nobody playing it: entry -1, AI type 0
--- (measured 24.12.2026, team probe 3, step 7: a save of such a place loaded without her - 9 buildings and not one more
--- in 1000 ticks). The eye writes its AI type back, one above its computer player, and the built-in computer player
--- plays the place again (step 8). So a save made while she played loads as an ordinary match when she is not there.
+-- A place she held that no running starter names any more would stand there with nobody playing it. After a load it
+-- reads entry -1, AI type 0 (measured 24.12.2026, team probe 3, step 7: a save of such a place loaded without her - 9
+-- buildings and not one more in 1000 ticks); when her program was closed or died in the middle of a match it reads
+-- entry 1, AI type 0. The eye writes its AI type back, one above its computer player, and takes the entry away: the
+-- built-in computer player plays the place again (step 8, and probe 6 for the load). So a save made while she played
+-- loads as an ordinary match when she is not there, and a match she drops out of goes on with the game's own players.
+-- (The second case, entry 1, was built on the checker's finding R4 of that evening and is not yet seen in the game.)
 --
 -- Which seats: her starter says it in seats.txt, as place:computer player; several orders may stand in the file.
 --   "*:16"  her own kind - EVERY place the computer player 16 sits on (Daniel 24.12.2026: he and SamurAI against a
@@ -175,12 +178,18 @@ end
 
 local function keep_seats()
   if int(VIEW) ~= MATCH then return end
-  local gone = false  -- is there a computer place at all whose entry is -1? Else the file is not even looked at
+  -- is there a computer place at all that may need a write - its entry gone, or held by her? Else the file is not
+  -- even looked at
+  local look = false
   for sp = 1, 8 do
-    if int(FULL_ID + sp * 4) == -1 and computer(sp) then gone = true break end
+    if computer(sp) and (int(FULL_ID + sp * 4) == -1 or int(PLAYERS + sp * PLAYER_SIZE + P.ai_type) == 0) then
+      look = true
+      break
+    end
   end
-  if not gone then return end
+  if not look then return end
   local text = order() or ""
+  local named_by_her = {}  -- the computer places a running starter's order names
   for place, kind in text:gmatch("([%*%d]+):([%*%d]+)") do
     local named, wanted = tonumber(place), tonumber(kind)
     local first, last = named, named
@@ -188,18 +197,27 @@ local function keep_seats()
     if first and first >= 1 and last <= 8 and (wanted or kind == "*") then
       for sp = first, last do
         local ai = computer(sp)
-        if ai and (ai == wanted or (named and kind == "*")) and int(FULL_ID + sp * 4) == -1 then
-          core.writeInteger(FULL_ID + sp * 4, 1)
-          kept = kept + 1
+        if ai and (ai == wanted or (named and kind == "*")) then
+          named_by_her[sp] = true
+          if int(FULL_ID + sp * 4) == -1 then
+            core.writeInteger(FULL_ID + sp * 4, 1)
+            kept = kept + 1
+          end
         end
       end
     end
   end
-  -- whatever still reads entry -1 and AI type 0 is a place she held that nobody keeps: its computer player comes back
+  -- a place with AI type 0 that no running starter names is one she held and has left - after a load (entry -1), or
+  -- because her program was closed or died in the middle of a match (entry still 1). Its computer player comes back:
+  -- the AI type one above it, and the entry gone.
   for sp = 1, 8 do
     local ai = computer(sp)
     local kind = PLAYERS + sp * PLAYER_SIZE + P.ai_type
-    if ai and int(FULL_ID + sp * 4) == -1 and int(kind) == 0 then core.writeInteger(kind, ai + 1) end
+    local entry = int(FULL_ID + sp * 4)
+    if ai and not named_by_her[sp] and int(kind) == 0 and (entry == -1 or entry == 1) then
+      core.writeInteger(kind, ai + 1)
+      if entry == 1 then core.writeInteger(FULL_ID + sp * 4, -1) end
+    end
   end
 end
 

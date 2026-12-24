@@ -12,7 +12,7 @@ A line has a "kind":
   header    the game, its balance, the map, the mark of the match, the places that hold a keep - the first line
   event     something that happened (EVENTS)
   decision  the building her brain asked for, the numbers it looked at, where, and what the game answered (ANSWERS)
-  outcome   whether the eye showed the building of an order, or the recruits of one (RESULTS)
+  outcome   whether the eye showed the building of an order, or how many recruits of one the game took (RESULTS)
   order     what she told her units or her castle beyond building (VERBS): recruits, the tax, the rations, and where
             her fighters go or whom they attack - with the way she plays just then (MODES), the numbers the order rests
             on, and what the game answered (ORDER_ANSWERS)
@@ -83,6 +83,7 @@ EVENTS = (
     "place_unknown",  # she cannot tell which place is hers: she only watches
     "place_refused",  # the place she was to take is neither a human's nor a computer player's: she writes nothing
     "place_given_back",  # she does not play in this game: the place the eye had made hers has its computer player again
+    "seat_not_kept",  # her order for the eye could not be written: she takes no computer player's place
     "no_keep",  # her place has no keep: she does not build
     "keep_found",  # where her keep stands and how far she looks for building places
     "eye_mismatch",  # the eye shows a keep where the game's own list names none: she does not play in this game
@@ -105,8 +106,8 @@ ANSWERS = (
 RESULTS = (
     "confirmed",  # the eye shows the building
     "not_built",  # it did not show it in time
-    "recruited",  # the recruits of an order have come: the eye shows "number" more units of that kind
-    "not_recruited",  # nobody came of it
+    "recruited",  # the game took "number" recruits of an order: her gold, or the peasants gone from the fire, show it
+    "not_recruited",  # it took none
 )
 VERBS = (
     "recruit",  # "number" units of "unit_type"
@@ -148,7 +149,7 @@ WORDS = frozenset(
     version map seed seat tick places place ai_type population housing home reach trees costs wanted because wood peasants
     open_jobs have around answer order_tick result how human_entry current_ai segment parent all_knowing units
     buildings columns rows verb mode to target unit_type number level reason melee ranged threats gold
-    idle_peasants popularity change shown""".split()
+    idle_peasants coming popularity change shown""".split()
 )
 TEXTS = frozenset(
     """kind language match time_utc written_by commit instance folder name version map wanted answer result
