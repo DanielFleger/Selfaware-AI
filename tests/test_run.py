@@ -498,15 +498,19 @@ def test_the_eye_next_to_the_bridge_is_replaced_only_when_it_differs(tmp_path):
     assert b"view = int(VIEW)" in (tmp_path / "eye.lua").read_bytes()
 
 
-def starter_run(monkeypatch, tmp_path, views):
+def starter_run(monkeypatch, tmp_path, views, argv=(), game=((4711, "game handle"),), fails=()):
     """The starter's own loop (run.main) against stand-ins for Windows, the start check, the tool and the player.
     `views` is what each read of the eye's file gives, as (view, written): the first one before the loop, then one per
     wake-up. `written` stands for the file's time stamp - the same number means the same write of the eye. None stands
-    for a read that fell into the eye's swap of the file. After the last read the game ends. Returns what happened."""
+    for a read that fell into the eye's swap of the file. After the last read the game ends. `argv` is what she is
+    started with. `game` is what the start check answers each time it is asked for the game's process; its last answer
+    is repeated. `fails` are the ticks whose view the player cannot take. Returns what happened."""
     from selfaware.game.ucp import shc
 
     happened = {"said": [], "stepped": [], "channel": [], "at_exit": [], "emptied": 0, "started": 0}
     reads = iter(views)
+    processes = list(game)
+    (tmp_path / "ucp" / "villagestudio").mkdir(parents=True)  # the bridge's folder in the game
     folder_changed, game_ended = 0, 1  # the place of each handle in the list the loop sleeps on
     woken = []
 
@@ -542,7 +546,7 @@ def starter_run(monkeypatch, tmp_path, views):
 
         @staticmethod
         def game_process(base):
-            return 4711, "game handle"
+            return processes.pop(0) if len(processes) > 1 else processes[0]
 
     class Channel:
         @staticmethod
@@ -550,12 +554,14 @@ def starter_run(monkeypatch, tmp_path, views):
             happened["channel"].append("given back")
 
     class Watcher:
-        """Stands in for the player: remembers which views reached her."""
+        """Stands in for the player: remembers the place she was given and which views reached her."""
 
         def __init__(self, *args):
-            pass
+            happened["slot"] = args[-1]
 
         def step(self, view):
+            if view["tick"] in fails:
+                raise RuntimeError("this view cannot be taken")
             happened["stepped"].append((view["tick"], view.get("map"), view.get("view")))
 
     def load(name, *parts):
@@ -584,7 +590,7 @@ def starter_run(monkeypatch, tmp_path, views):
     monkeypatch.setattr(shc, "share_channel", share_channel)
     monkeypatch.setattr(shc, "start_process", count("started"))
     monkeypatch.setattr(shc, "empty_command_file", count("emptied"))
-    happened["code"] = run.main([])
+    happened["code"] = run.main(list(argv))
     return happened
 
 
@@ -645,6 +651,101 @@ def test_when_the_game_ends_she_empties_the_command_file_and_stops(monkeypatch, 
     assert happened["said"][-1] == "Das Spiel ist beendet. SamurAI hört auf."
 
 
+NO_GAME_YET = ((None, None), (4711, "game handle"))  # the game is found only at the second look
+
+
+def test_without_a_running_game_she_starts_it_through_the_one_tool(monkeypatch, tmp_path):
+    happened = starter_run(monkeypatch, tmp_path, [(view(1, screen=41), 1)], game=NO_GAME_YET)
+    assert (
+        happened["started"] == 1
+        and "Das Spiel läuft noch nicht. Ich starte es." in happened["said"]
+    )
+    assert "Das Spiel läuft (Prozess 4711)." in happened["said"]
+
+
+def test_started_to_attach_she_never_starts_the_game(monkeypatch, tmp_path):
+    happened = starter_run(
+        monkeypatch, tmp_path, [(view(1, screen=41), 1)], argv=["--attach"], game=NO_GAME_YET
+    )
+    assert happened["started"] == 0
+    assert (
+        "Das Spiel läuft (Prozess 4711)." in happened["said"]
+    )  # she waits until someone else starts it
+
+
+def test_with_a_given_place_she_takes_the_view_that_lies_there_at_her_start(monkeypatch, tmp_path):
+    # --slot is for a match she already holds: the view in the file is the match itself, not an old one
+    views = [(view(200), 1), (view(200), 1), (view(201), 2)]
+    happened = starter_run(monkeypatch, tmp_path, views, argv=["--slot", "2"])
+    assert happened["slot"] == 2
+    assert happened["stepped"] == [(200, "A", 14), (201, "A", 14)]
+
+
+def test_a_view_she_cannot_take_does_not_end_her_and_is_said_once(monkeypatch, tmp_path):
+    views = [(view(1, screen=41), 1), (view(5), 2), (view(6), 3), (view(7), 4)]
+    happened = starter_run(monkeypatch, tmp_path, views, fails={5, 6})
+    assert happened["stepped"] == [(7, "A", 14)] and happened["code"] == 0
+    trouble = [line for line in happened["said"] if "Das ging nicht" in line]
+    assert len(trouble) == 1 and trouble[0].startswith("Takt 5:")
+
+
+def real_eye(tmp_path, monkeypatch, memory):
+    """The real ai/eye/eye.lua with `memory` standing in for the game's memory; it writes below tmp_path.
+    Returns (its tick function, the folder it writes into)."""
+    lupa = pytest.importorskip("lupa")
+    folder = tmp_path / "ucp" / "villagestudio"
+    folder.mkdir(parents=True)
+    monkeypatch.chdir(tmp_path)
+    lua = lupa.LuaRuntime(unpack_returned_tuples=True)
+    core = lua.eval("{}")
+    core.readInteger = core.readSmallInteger = core.readByte = lambda address: memory.get(
+        address, 0
+    )
+    core.readString = lambda address: ""
+    lua.globals().core = core
+    eye = lua.execute((PATH.parent / "eye" / "eye.lua").read_text(encoding="utf-8"))
+    return eye.tick, folder
+
+
+def test_the_eye_can_swap_its_file_while_she_is_in_the_middle_of_reading_it(tmp_path, monkeypatch):
+    # the checker's finding of 24.12.2026: the test further down holds the file with open_shared itself, so read_eye
+    # could go back to Python's own open() and no test would notice. Here read_eye holds the file: the eye swaps at the
+    # moment the text is read and not yet taken apart.
+    memory = {EYE_TICK: 318, EYE_VIEW: 14}
+    tick, folder = real_eye(tmp_path, monkeypatch, memory)
+    tick()
+    take_apart, swapped = json.loads, []
+
+    def loads(text):
+        if not swapped:
+            swapped.append(True)
+            memory[EYE_VIEW] = 41  # the game changes its screen, and the eye swaps the new view in
+            tick()
+        return take_apart(text)
+
+    monkeypatch.setattr(run.json, "loads", loads)
+    seen, _ = run.read_eye(str(folder / "eye.json"))
+    assert swapped and seen["view"] == 14  # what she read is the view from before the swap
+    assert not (folder / "eye.json.tmp").exists()  # the swap worked: no side file was left
+    assert run.read_eye(str(folder / "eye.json"))[0]["view"] == 41
+
+
+def test_reading_the_eyes_file_leaves_no_handle_open(tmp_path, monkeypatch):
+    file = tmp_path / "eye.json"
+    file.write_text(json.dumps(view(7)), encoding="utf-8")
+    opened, really_open = [], run.open_shared
+
+    def open_shared(path):
+        opened.append(really_open(path))
+        return opened[-1]
+
+    monkeypatch.setattr(run, "open_shared", open_shared)
+    run.read_eye(str(file))
+    file.write_text('{"tick": 7, "vi', encoding="utf-8")  # also when the file is not whole
+    run.read_eye(str(file))
+    assert [handle.closed for handle in opened] == [True, True]
+
+
 def test_the_eyes_file_is_read_together_with_the_moment_it_was_written(tmp_path):
     file = tmp_path / "eye.json"
     assert run.read_eye(str(file)) == (None, None)  # no file yet
@@ -660,25 +761,14 @@ def test_reading_the_eyes_file_does_not_make_the_eyes_swap_fail(tmp_path, monkey
     # that holds eye.json the way Python's own open() does blocks the eye's remove and rename
     # (DD-Berichte/SAI/belege/2026-12-23_shc-befehle/auge_tausch_mit_leser.txt). The real eye runs here; only the
     # game's memory is a stand-in.
-    lupa = pytest.importorskip("lupa")
-    folder = tmp_path / "ucp" / "villagestudio"
-    folder.mkdir(parents=True)
-    monkeypatch.chdir(tmp_path)
     memory = {EYE_TICK: 318, EYE_VIEW: 14}
-    lua = lupa.LuaRuntime(unpack_returned_tuples=True)
-    core = lua.eval("{}")
-    core.readInteger = core.readSmallInteger = core.readByte = lambda address: memory.get(
-        address, 0
-    )
-    core.readString = lambda address: ""
-    lua.globals().core = core
-    eye = lua.execute((PATH.parent / "eye" / "eye.lua").read_text(encoding="utf-8"))
-    eye.tick()
+    tick, folder = real_eye(tmp_path, monkeypatch, memory)
+    tick()
     with run.open_shared(str(folder / "eye.json")) as she_reads:
         memory[EYE_VIEW] = (
             41  # just then the game changes its screen, and the eye swaps the new view in
         )
-        eye.tick()
+        tick()
         assert json.loads((folder / "eye.json").read_text(encoding="utf-8"))["view"] == 41
         assert not (folder / "eye.json.tmp").exists()
         assert (

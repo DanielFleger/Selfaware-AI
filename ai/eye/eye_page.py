@@ -211,8 +211,10 @@ def serve(src, unit_names, building_names, lords):
                     k32.WaitForSingleObject(change, INFINITE)  # sleeps until the eye writes again
                     k32.FindNextChangeNotification(change)
                     data = read_eye(src)
-                    # new is a view whose tick, map or screen is new - the same key as SamurAI's starter (ai/run.py): the
-                    # eye also writes when only the screen changes, and the next match can stand at the same tick
+                    # new is a view whose tick, map or screen is new: the eye also writes when only the screen changes,
+                    # and the next match can stand at the same tick. SamurAI's starter goes further since 23.12.2026
+                    # (ai/run.py, mark): it also takes a view that was written again with the same tick, map and
+                    # screen, and it reads the file without blocking the eye's swap. This page does neither yet.
                     if data and (data["tick"], data.get("map"), data.get("view")) != last:
                         self.send(data)
                         last = (data["tick"], data.get("map"), data.get("view"))

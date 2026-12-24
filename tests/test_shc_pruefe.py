@@ -94,17 +94,18 @@ def game(
     given moment. Returns the list that grows with every question to the bridge."""
     files = tmp_path / "ucp" / "villagestudio"
     files.mkdir(parents=True)
-    (tmp_path / "ucp3.log").write_text("\n".join(log) + "\n", encoding="utf-8")
-    (tmp_path / "ucp3-error-log.log").write_text(
-        "".join(line + "\n" for line in error_log), encoding="utf-8"
-    )
+    if log is not None:  # None: the game folder holds no log at all
+        (tmp_path / "ucp3.log").write_text("\n".join(log) + "\n", encoding="utf-8")
+        (tmp_path / "ucp3-error-log.log").write_text(
+            "".join(line + "\n" for line in error_log), encoding="utf-8"
+        )
     (files / "logik.lua").write_text(bridge, encoding="utf-8")
     (files / "befehl.json").write_text(command, encoding="ascii")
     if eye is not None:
         (files / "eye.lua").write_text("return {}", encoding="utf-8")
         (files / "eye.json").write_text(json.dumps(eye), encoding="utf-8")
     windows = windows or Windows()
-    written = (tmp_path / "ucp3.log").stat().st_mtime
+    written = (files / "befehl.json").stat().st_mtime
     apart = 1000  # far more than a test runs, so "before" and "after" can never be mixed up
     windows.started = {"before the files": written - apart, "after the files": written + apart}.get(
         started, started
@@ -253,6 +254,26 @@ def test_a_line_that_stands_in_both_logs_is_counted_once(monkeypatch, tmp_path):
     assert "2 Fehlerzeilen" in rows(str(error.value))["Richtig geladen"]
 
 
+def test_an_error_that_stands_only_in_the_error_log_counts_too(monkeypatch, tmp_path):
+    game(monkeypatch, tmp_path, error_log=["2026-12-23 ERR| [main]: failed to load extension: x"])
+    with failed() as error:
+        shc.health()
+    line = rows(str(error.value))["Richtig geladen"]
+    assert line.startswith("FEHLER") and "1 Fehlerzeilen" in line and "ucp3-error-log.log" in line
+
+
+def test_a_game_folder_without_a_log_is_not_called_loaded_right(monkeypatch, tmp_path):
+    # without a log nothing says that the bridge is on either: that line is the error, this one does not apply
+    game(monkeypatch, tmp_path, log=None, state=None)
+    with failed() as error:
+        shc.health()
+    answer = rows(str(error.value))
+    assert (
+        answer["Richtig geladen"].startswith("--") and "kein ucp3.log" in answer["Richtig geladen"]
+    )
+    assert answer["Bruecke"].startswith("FEHLER")
+
+
 def test_warning_lines_are_counted_and_shown_but_are_no_error(monkeypatch, tmp_path):
     # the line the bridge writes at every start with an emptied command file (in the start logs of the home PC and of
     # the laptop, 23.12.2026)
@@ -358,6 +379,33 @@ def test_a_failure_the_bridge_reports_itself_is_an_error_and_it_is_not_asked(
     assert line.startswith("FEHLER") and trouble in line
 
 
+def test_a_failure_the_bridge_reported_at_the_last_start_is_an_error_when_the_game_is_off(
+    monkeypatch, tmp_path
+):
+    trouble = shc.BRIDGE_TROUBLE[0]
+    game(
+        monkeypatch,
+        tmp_path,
+        pid=None,
+        state=None,
+        log=LOG + ["WARN| [villagestudio]: %s x" % trouble],
+    )
+    with failed() as error:
+        shc.health()
+    line = rows(str(error.value))["Bruecke"]
+    assert line.startswith("FEHLER") and trouble in line and "Protokoll des letzten Starts" in line
+
+
+def test_a_bridge_that_is_not_switched_on_is_named_as_that(monkeypatch, tmp_path):
+    # the extension does not stand in the log at all - another fault than "switched on, but never active"
+    log = [line for line in LOG if "villagestudio" not in line]
+    game(monkeypatch, tmp_path, state=None, log=log)
+    with failed() as error:
+        shc.health()
+    line = rows(str(error.value))["Bruecke"]
+    assert line.startswith("FEHLER") and "nicht eingeschaltet" in line
+
+
 def test_a_last_start_that_never_got_the_bridge_up_is_an_error_when_the_game_is_off(
     monkeypatch, tmp_path
 ):
@@ -383,6 +431,23 @@ def test_the_character_is_judged_by_the_swappers_own_lines(monkeypatch, tmp_path
     with pytest.raises(shc.Fehler, match="has no portrait") as error:
         shc.health()
     assert verdicts(str(error.value))["Charakter"] == "FEHLER"
+
+
+@pytest.mark.parametrize("pid, verdict", [(4711, "FEHLER"), (None, "--")])
+def test_character_modules_without_the_swappers_options_line_did_not_load(
+    monkeypatch, tmp_path, pid, verdict
+):
+    # Daniel's own question, "ob die ki richtig läd": both modules are on, but the swapper never set the AI options.
+    # For a game that is off it is the last start's log and no verdict about now.
+    log = [line for line in LOG if "Applied AI Options" not in line]
+    game(monkeypatch, tmp_path, pid=pid, state=MENU if pid else None, log=log)
+    if verdict == "FEHLER":
+        with failed() as error:
+            shc.health()
+        line = rows(str(error.value))["Charakter"]
+        assert line.startswith("FEHLER") and "Applied AI Options" in line
+    else:
+        assert verdicts(shc.health())["Charakter"] == "--"
 
 
 def test_without_the_character_modules_the_line_does_not_apply(monkeypatch, tmp_path):
