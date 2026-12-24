@@ -52,6 +52,13 @@ GAME = {  # source: the vanilla instance on the laptop, 24.12.2026 (the size of 
     "extensions": [{"name": "aiSwapper", "version": "1.3.0"}],
 }
 WHEN = datetime.datetime(2026, 12, 24, 13, 59, 1, tzinfo=datetime.timezone.utc)
+SEED = 1798114976  # source: the mark of the probe match started 24.12.2026 13:22:56 (SAI_2026-12-24_probe_partie-kennzeichen.txt)
+OTHER_SEED = 1798050411  # source: the mark of the Rat match of 23.12.2026 19:26:51 (the same probe)
+GONE = -1  # source: measured 24.12.2026 - the human entry of a computer place, and of any place after a load
+HERS = (run.SAMURAI, run.HER_COMPUTER)  # (AI type, computer player) of the place that shows SamurAI
+RATS = (2, 1)  # source: measured 24.12.2026 - the Rat's place read AI type 2 and computer player 1
+HUMANS = (0, 0)  # source: measured 24.12.2026 - the human's place
+NOBODY = (0, 0)  # with the entry gone: what her older three-write take-over read after a load
 
 
 class Bridge:
@@ -141,7 +148,8 @@ class Bridge:
 
 def view(
     tick,
-    ai_type=0,
+    entry=1,
+    sits=HERS,
     wood=50,
     peasants=4,
     workers=None,
@@ -152,15 +160,30 @@ def view(
     keep=41,
     her_keeps=1,
     screen=14,
+    seed=SEED,
+    kept=0,
 ):
+    """A view of the eye with two castles: a human on place 1, and on place 2 whoever `sits` there, as (AI type,
+    computer player), with its human entry: 1 (the default) is a computer place she holds, GONE one whose built-in
+    computer player plays. `seed` is the mark of the match, `kept` how often the eye has put a seat back."""
     units = {"2:1": peasants, "1:1": 4}
     units.update(workers or {})
     built = {"2:%d" % keep: her_keeps, "1:%d" % keep: 1}
     built.update(buildings or {})
-    you = {"slot": 1, "ai_type": 0, "goods": [0, 50] + [0] * 22, "population": 4, "housing": 10}
+    you = {
+        "slot": 1,
+        "ai_type": 0,
+        "current_ai": 0,
+        "human_entry": 1,
+        "goods": [0, 50] + [0] * 22,
+        "population": 4,
+        "housing": 10,
+    }
     her = {
         "slot": 2,
-        "ai_type": ai_type,
+        "ai_type": sits[0],
+        "current_ai": sits[1],
+        "human_entry": entry,
         "goods": [0, wood] + [0] * 22,
         "population": population,
         "housing": housing,
@@ -169,6 +192,8 @@ def view(
         "tick": tick,
         "view": screen,
         "map": map_name,
+        "seed": seed,
+        "seats_kept": kept,
         "players": [you, her],
         "units": units,
         "buildings": built,
@@ -182,56 +207,143 @@ def player(bridge, **more):
 
 
 def taken_over(bridge, **more):
+    """She has come into a fresh match and holds place 2: the game showed her there, she wrote its entry, the eye
+    confirmed it."""
     p, said = player(bridge, **more)
-    p.step(view(1, ai_type=run.SAMURAI))
+    p.step(view(1, entry=GONE))
     p.step(view(2))
     return p, said
 
 
-def test_she_takes_only_the_place_that_shows_samurai_and_repeats_until_the_eye_confirms_it():
+def test_she_takes_the_place_that_shows_samurai_by_one_write_and_repeats_it_until_the_eye_confirms():
     bridge = Bridge()
     p, said = player(bridge)
-    p.step(view(1, ai_type=run.SAMURAI))
-    assert bridge.pokes() == [0x0191DE18, 0x011654E0, 0x0191DE84]
-    assert p.slot is None
-    p.step(view(2, ai_type=run.SAMURAI))
-    assert bridge.pokes() == [0x0191DE18, 0x011654E0, 0x0191DE84] * 2
-    assert p.slot is None and not bridge.builds()
-    p.step(view(3, ai_type=0))
-    assert p.slot == 2
+    p.step(view(1, entry=GONE))
+    assert bridge.pokes() == [0x0191DE18]
+    assert not p.sat
+    p.step(view(2, entry=GONE))
+    assert bridge.pokes() == [0x0191DE18] * 2
+    assert not p.sat and not bridge.builds()
+    p.step(view(3))
+    assert p.sat and p.slot == 2
     assert len([line for line in said if "übernimmt" in line]) == 1
+    assert "Platz 2 übernommen (im Spiel bestätigt)." in said
+
+
+def test_a_place_the_eye_in_the_game_has_already_made_hers_needs_no_write_of_her_own():
+    # with her starter running, the eye puts the entry in at the first tick of the match (ai/eye/eye.lua, keep_seats)
+    bridge = Bridge()
+    p, said = player(bridge)
+    p.step(view(1, kept=1))
+    assert bridge.pokes() == [] and p.sat
+    assert "Platz 2 übernommen (im Spiel bestätigt)." in said
 
 
 def test_a_take_over_that_got_no_answer_is_tried_again_at_the_next_view():
     bridge = Bridge(silent={"poke": 1})
     p, said = player(bridge)
     with pytest.raises(hands.NoAnswer):
-        p.step(view(1, ai_type=run.SAMURAI))
-    assert p.slot is None
-    p.step(view(2, ai_type=run.SAMURAI))
-    assert bridge.pokes()[-3:] == [0x0191DE18, 0x011654E0, 0x0191DE84]
-    p.step(view(3, ai_type=0))
-    assert p.slot == 2
+        p.step(view(1, entry=GONE))
+    assert not p.sat
+    p.step(view(2, entry=GONE))
+    assert bridge.pokes() == [0x0191DE18] * 2
+    p.step(view(3))
+    assert p.sat
 
 
-def test_in_a_match_without_her_she_sends_nothing():
+def test_in_a_match_without_her_she_sends_nothing_and_asks_for_her_place_once():
     bridge = Bridge()
     p, said = player(bridge)
     for tick in (1, 2, 3):
-        p.step(view(tick, ai_type=5))
+        p.step(view(tick, entry=GONE, sits=RATS))
     assert bridge.sent == []
-    assert len([line for line in said if "nicht als Gegner" in line]) == 1
+    asking = [line for line in said if "Ich finde meinen Platz in dieser Partie nicht" in line]
+    assert asking == [
+        "Ich finde meinen Platz in dieser Partie nicht. Sag mir den Platz, dann übernehme ich ihn. Bis dahin schaue "
+        "ich nur zu."
+    ]
 
 
 def test_with_two_samurais_she_plays_the_first_place_and_says_so_once():
     bridge = Bridge()
     p, said = player(bridge)
-    both = view(1, ai_type=run.SAMURAI)
-    both["players"][0]["ai_type"] = run.SAMURAI
+    both = view(1, entry=GONE)
+    both["players"][0].update(ai_type=HERS[0], current_ai=HERS[1], human_entry=GONE)
     p.step(both)
     p.step(both)
-    assert set(bridge.pokes()) == {0x0191DE10 + 4, 0x0115BDF8 + 0x39F4 + 0x2300, 0x0191DE7C + 4}
+    assert set(bridge.pokes()) == {0x0191DE10 + 4}
     assert len([line for line in said if "2 SamurAIs" in line]) == 1
+
+
+def without_the_places_fields(old):
+    for place in old["players"]:
+        del place["human_entry"], place["current_ai"]
+
+
+def without_the_mark(old):
+    del old["seed"]
+
+
+@pytest.mark.parametrize("older", [without_the_places_fields, without_the_mark])
+def test_a_view_of_an_older_eye_is_not_played_with_and_she_says_so_once(older):
+    # the eye of before 24.12.2026 names neither the entry of a place nor the mark of the match
+    bridge = Bridge()
+    p, said = player(bridge)
+    for tick in (1, 2, 3):
+        old = view(tick, entry=GONE)
+        older(old)
+        p.step(old)
+    assert bridge.sent == []
+    assert len([line for line in said if "älterer Stand von eye.lua" in line]) == 1
+
+
+@pytest.mark.parametrize("sits", [RATS, HERS])
+def test_a_place_daniel_named_is_taken_whoever_the_computer_player_there_is(sits):
+    # measured 24.12.2026: with the entry written, the Rat built nothing more
+    bridge = Bridge()
+    p, said = player(bridge, slot=2)
+    p.step(view(700, entry=GONE, sits=sits))
+    assert bridge.pokes() == [0x0191DE18] and not bridge.builds()
+    p.step(view(701, sits=sits))
+    assert p.sat and p.how == "told"
+    p.step(view(702, sits=sits))
+    assert [b["mapper"] for b in bridge.builds()] == [51]
+
+
+def test_a_humans_place_daniel_named_is_played_without_any_write():
+    bridge = Bridge()
+    p, said = player(bridge, slot=2)
+    p.step(view(700, sits=HUMANS))
+    p.step(view(701, sits=HUMANS))
+    assert bridge.pokes() == []
+    assert (
+        "SamurAI spielt Platz 2. Dort sitzt kein Computerspieler; es war nichts umzustellen."
+        in said
+    )
+    assert [b["mapper"] for b in bridge.builds()] == [51]
+
+
+def test_the_place_daniel_named_wins_over_the_one_that_shows_samurai():
+    bridge = Bridge()
+    p, said = player(bridge, slot=1)
+    p.step(view(1, entry=GONE))
+    assert p.slot == 1 and p.how == "told" and bridge.pokes() == []
+
+
+@pytest.mark.parametrize("entry, sits", [(GONE, NOBODY), (1, (0, 16)), (GONE, (17, 17)), (7, RATS)])
+def test_a_place_that_reads_as_neither_a_humans_nor_a_computer_players_is_left_alone(entry, sits):
+    # a save of her older three-write take-over reads so after a load; and where the eye's addresses do not fit a game,
+    # the three fields do not agree. Nothing is written there.
+    bridge = Bridge()
+    p, said = player(bridge, slot=2)
+    for tick in (9000, 9001):
+        p.step(view(tick, entry=entry, sits=sits))
+    assert bridge.sent == []
+    refusing = [line for line in said if "weder der Platz eines Menschen noch" in line]
+    assert refusing == [
+        "Platz 2 ist für das Spiel weder der Platz eines Menschen noch der eines Computerspielers. Ich schreibe nichts "
+        "und schaue nur zu."
+    ]
 
 
 def test_the_first_hut_goes_next_to_the_nearest_tree_and_nothing_follows_until_the_eye_shows_it():
@@ -359,7 +471,7 @@ def test_the_other_keep_types_are_found_too():
     for keep in run.KEEPS:
         bridge = Bridge(keep=keep)
         p, said = player(bridge)
-        p.step(view(1, ai_type=run.SAMURAI, keep=keep))
+        p.step(view(1, entry=GONE, keep=keep))
         p.step(view(2, keep=keep))
         p.step(view(3, keep=keep))
         assert p.home == HOME and len(bridge.builds()) == 1
@@ -375,7 +487,7 @@ def test_a_build_without_her_stamp_stops_her_for_the_match():
         p.step(view(tick))
     assert len(bridge.sent) == sent
     assert len([line for line in said if "HALT" in line]) == 1
-    p.step(view(1, ai_type=run.SAMURAI))
+    p.step(view(1, entry=GONE))  # the next match
     assert not p.stopped
 
 
@@ -430,18 +542,93 @@ def test_a_new_match_starts_from_nothing():
     p, said = taken_over(bridge)
     p.step(view(3))
     assert p.order is not None
-    p.step(view(1, ai_type=5))
+    p.step(view(1, entry=GONE, sits=RATS, seed=OTHER_SEED))  # a match without her
     assert p.slot is None and p.order is None and p.home is None
-    p.step(view(2, ai_type=5, map_name="B"))
+    p.step(view(2, entry=GONE, sits=RATS, seed=OTHER_SEED, map_name="B"))
     assert len(bridge.builds()) == 1
 
 
-def test_a_given_place_is_played_without_taking_over():
+@pytest.mark.parametrize(
+    "then",
+    [
+        {"tick": 2, "seed": OTHER_SEED},  # another match, also when its tick is the higher one
+        {"tick": 900, "seed": OTHER_SEED},
+        {"tick": 900, "map_name": "B"},
+        {"tick": 1},  # the same match at an earlier tick: it was loaded
+    ],
+)
+def test_another_mark_another_map_or_an_earlier_tick_is_a_match_she_comes_into_anew(then):
+    bridge = Bridge()
+    p, said = taken_over(bridge)
+    p.step(view(3))
+    p.step(view(4, wood=47, buildings={"2:3": 1}))
+    assert p.home is not None
+    tick = then.pop("tick")
+    p.step(
+        view(tick, **then)
+    )  # her seat reads as held there too: the tick, the map or the mark alone tell
+    assert len([line for line in said if line.startswith("Gefecht auf der Karte")]) == 2
+    assert p.home is None and p.order is None
+
+
+def test_a_seat_the_eye_put_back_while_she_sat_is_a_load_and_she_comes_into_the_match_anew():
+    # the same tick, map, mark and screen as before: a save loaded at the very tick it was made. Only a load takes the
+    # entry away, so the eye's count is the sign.
+    bridge = Bridge()
+    p, said = taken_over(bridge)
+    p.step(view(3))
+    assert p.order is not None
+    p.step(view(3, kept=1))
+    assert len([line for line in said if line.startswith("Gefecht auf der Karte")]) == 2
+    assert p.order is None and p.sat
+
+
+def test_a_seat_that_is_gone_while_she_sat_is_a_load_too_and_she_writes_it_again():
+    # the eye did not put it back (no order held, or a place the record gave her): she does it herself
+    bridge = Bridge()
+    p, said = taken_over(bridge)
+    p.step(view(3))
+    pokes = len(bridge.pokes())
+    p.step(view(3, entry=GONE))
+    assert len(bridge.pokes()) == pokes + 1 and not p.sat
+    assert len([line for line in said if line.startswith("Gefecht auf der Karte")]) == 2
+
+
+def test_the_eyes_first_take_of_her_seat_is_no_second_coming_into_the_match():
+    bridge = Bridge()
+    p, said = player(bridge)
+    p.step(view(1, entry=GONE))
+    p.step(view(2, kept=1))
+    p.step(view(3, kept=1))
+    assert len([line for line in said if line.startswith("Gefecht auf der Karte")]) == 1
+    assert len(bridge.builds()) == 1
+
+
+def test_a_place_that_is_already_hers_and_that_daniel_named_is_played_without_a_write():
     bridge = Bridge()
     p, said = player(bridge, slot=2)
     p.step(view(200))
+    p.step(view(201))
     assert not bridge.pokes()
     assert [b["mapper"] for b in bridge.builds()] == [51]
+
+
+def test_a_keep_the_eye_shows_and_the_games_own_list_does_not_name_stops_her_in_that_game():
+    # her addresses do not fit this game (another program, another balance): she must not act on such a view
+    # the game's list knows keeps of type 40 only; the eye shows type 41 at her place
+    bridge, notes = Bridge(keep=40), Notes()
+    p, said = taken_over(bridge, journal=notes)
+    p.step(view(3))
+    asked = len(bridge.sent)
+    p.step(view(4))
+    assert bridge.builds() == [] and bridge.searches() == []
+    assert len(bridge.sent) == asked  # and she does not ask that game again at every view
+    assert notes.events().count("eye_mismatch") == 1
+    telling = [line for line in said if line.startswith("Auge und Spiel widersprechen sich")]
+    assert telling == [
+        "Auge und Spiel widersprechen sich: Das Auge zeigt auf Platz 2 einen Bergfried, die Liste des Spiels nennt dort "
+        "keinen. Ich spiele in diesem Spiel nicht."
+    ]
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="the lock is a named mutex of Windows")
@@ -472,23 +659,23 @@ def test_a_view_from_the_lobby_is_no_match():
     # probe 3 on 23.12.2026: with SamurAI chosen in the lobby the eye wrote a view (tick 419798) and she sent the take-over
     bridge = Bridge()
     p, said = player(bridge)
-    p.step(view(419798, ai_type=run.SAMURAI, screen=20))
+    p.step(view(419798, entry=GONE, screen=20))
     assert bridge.sent == [] and said == []
-    p.step(view(1, ai_type=run.SAMURAI))
-    assert bridge.pokes() == [0x0191DE18, 0x011654E0, 0x0191DE84]
+    p.step(view(1, entry=GONE))
+    assert bridge.pokes() == [0x0191DE18]
     p.step(view(2))
     p.step(view(3))
     built = len(bridge.builds())
     assert built == 1
     for tick in (4, 9000):
-        p.step(view(tick, ai_type=run.SAMURAI, screen=30))
-    assert len(bridge.builds()) == built and p.slot == 2
+        p.step(view(tick, entry=GONE, screen=30))
+    assert len(bridge.builds()) == built and bridge.pokes() == [0x0191DE18]
 
 
 def test_an_eye_that_does_not_name_the_screen_is_not_played_with():
     bridge = Bridge()
     p, said = player(bridge)
-    old = view(1, ai_type=run.SAMURAI)
+    old = view(1, entry=GONE)
     del old["view"]
     p.step(old)
     p.step(old)
@@ -506,19 +693,38 @@ def test_the_eye_next_to_the_bridge_is_replaced_only_when_it_differs(tmp_path):
     assert b"view = int(VIEW)" in (tmp_path / "eye.lua").read_bytes()
 
 
-def starter_run(monkeypatch, tmp_path, views, argv=(), game=((4711, "game handle"),), fails=()):
+BRIDGE = (
+    "\n".join("  if cmd.%s ~= nil then" % word for word in hands.COMMANDS)
+    + "\nlocal function eyeTick()"
+)
+
+
+def starter_run(
+    monkeypatch,
+    tmp_path,
+    views,
+    argv=(),
+    game=((4711, "game handle"),),
+    fails=(),
+    bridge=BRIDGE,
+    seats_fail=False,
+):
     """The starter's own loop (run.main) against stand-ins for Windows, the start check, the tool and the player.
     `views` is what each read of the eye's file gives, as (view, written): the first one before the loop, then one per
     wake-up. `written` stands for the file's time stamp - the same number means the same write of the eye. None stands
     for a read that fell into the eye's swap of the file. After the last read the game ends. `argv` is what she is
     started with. `game` is what the start check answers each time it is asked for the game's process; its last answer
-    is repeated. `fails` are the ticks whose view the player cannot take. Returns what happened."""
+    is repeated. `fails` are the ticks whose view the player cannot take. `bridge` is the text of the game's logik.lua,
+    None for a game without one. With `seats_fail` the order for the eye cannot be written. Returns what happened."""
     from selfaware.game.ucp import shc
 
     happened = {"said": [], "stepped": [], "channel": [], "at_exit": [], "emptied": 0, "started": 0}
+    happened["seats"] = []
     reads = iter(views)
     processes = list(game)
     (tmp_path / "ucp" / "villagestudio").mkdir(parents=True)  # the bridge's folder in the game
+    if bridge is not None:
+        (tmp_path / "ucp" / "villagestudio" / "logik.lua").write_text(bridge, encoding="utf-8")
     folder_changed, game_ended = 0, 1  # the place of each handle in the list the loop sleeps on
     woken = []
 
@@ -567,6 +773,7 @@ def starter_run(monkeypatch, tmp_path, views, argv=(), game=((4711, "game handle
         def __init__(self, *args, **more):
             happened["slot"] = args[-1]
             happened["journal"] = more.get("journal")
+            happened["since"] = more.get("since")
 
         def closing(self):
             happened["said_before_closing"] = len(happened["said"])
@@ -591,6 +798,15 @@ def starter_run(monkeypatch, tmp_path, views, argv=(), game=((4711, "game handle
 
         return call
 
+    def hold_seats(folder, slot):
+        if seats_fail:
+            raise OSError("the folder is read-only")
+        happened["seats"].append(("held", slot, "games started before: %d" % happened["started"]))
+        return "the held file"
+
+    def release_seats(held, folder):
+        happened["seats"].append(("released", held))
+
     monkeypatch.setattr(run, "load", load)
     monkeypatch.setattr(run, "say", happened["said"].append)
     monkeypatch.setattr(run, "only_one", lambda name: "lock handle")
@@ -600,7 +816,11 @@ def starter_run(monkeypatch, tmp_path, views, argv=(), game=((4711, "game handle
     monkeypatch.setattr(run, "MATCHES", str(tmp_path / "matches"))  # no record goes into the repo
     monkeypatch.setattr(run, "game_description", lambda base: dict(GAME, folder=base))
     monkeypatch.setattr(run, "commit", lambda: "abc1234")
-    monkeypatch.setattr(run.atexit, "register", happened["at_exit"].append)
+    monkeypatch.setattr(run, "hold_seats", hold_seats)
+    monkeypatch.setattr(run, "release_seats", release_seats)
+    monkeypatch.setattr(
+        run.atexit, "register", lambda call, *args: happened["at_exit"].append(lambda: call(*args))
+    )
     monkeypatch.setattr(shc, "starter_lock_name", lambda: "SamurAI-test")
     monkeypatch.setattr(shc, "share_channel", share_channel)
     monkeypatch.setattr(shc, "start_process", count("started"))
@@ -667,6 +887,7 @@ def test_when_the_game_ends_she_empties_the_command_file_and_stops(monkeypatch, 
 
 
 NO_GAME_YET = ((None, None), (4711, "game handle"))  # the game is found only at the second look
+A_MENU_VIEW = [(view(1, screen=41), 1)]
 
 
 def test_without_a_running_game_she_starts_it_through_the_one_tool(monkeypatch, tmp_path):
@@ -688,12 +909,20 @@ def test_started_to_attach_she_never_starts_the_game(monkeypatch, tmp_path):
     )  # she waits until someone else starts it
 
 
-def test_with_a_given_place_she_takes_the_view_that_lies_there_at_her_start(monkeypatch, tmp_path):
-    # --slot is for a match she already holds: the view in the file is the match itself, not an old one
-    views = [(view(200), 1), (view(200), 1), (view(201), 2)]
-    happened = starter_run(monkeypatch, tmp_path, views, argv=["--slot", "2"])
+@pytest.mark.parametrize("argv", [[], ["--slot", "2"]])
+def test_the_view_that_lies_in_the_file_at_her_start_is_never_taken_for_the_running_match(
+    monkeypatch, tmp_path, argv
+):
+    # measured in the game on 24.12.2026 (SAI_2026-12-24_probe_uebernahme-neu.txt, step 11): started with a place, she
+    # took the last view of the game run before (tick 1400) for the match and sent her take-over into a starting game
+    views = [(view(1400), 1), (view(1400), 1), (view(1, screen=41), 2), (view(700), 3)]
+    happened = starter_run(monkeypatch, tmp_path, views, argv=argv)
+    assert happened["stepped"] == [(1, "A", 41), (700, "A", 14)]
+
+
+def test_the_place_she_is_started_with_reaches_the_player(monkeypatch, tmp_path):
+    happened = starter_run(monkeypatch, tmp_path, A_MENU_VIEW, argv=["--slot", "2"])
     assert happened["slot"] == 2
-    assert happened["stepped"] == [(200, "A", 14), (201, "A", 14)]
 
 
 def test_a_view_she_cannot_take_does_not_end_her_and_is_said_once(monkeypatch, tmp_path):
@@ -717,6 +946,7 @@ def real_eye(tmp_path, monkeypatch, memory):
         address, 0
     )
     core.readString = lambda address: ""
+    core.writeInteger = memory.__setitem__
     lua.globals().core = core
     eye = lua.execute((PATH.parent / "eye" / "eye.lua").read_text(encoding="utf-8"))
     return eye.tick, folder
@@ -792,14 +1022,22 @@ def test_reading_the_eyes_file_does_not_make_the_eyes_swap_fail(tmp_path, monkey
 
 
 class Notes:
-    """Stands in for the journal: keeps what she writes down, in order."""
+    """Stands in for the journal: keeps what she writes down, in order. `known` are the lines of the record she has of
+    a match, by the match's mark."""
 
-    def __init__(self):
+    def __init__(self, known=None):
         self.lines = []
+        self.known = known or {}
+
+    def find(self, seed):
+        return ("the record", self.known[seed]) if seed in self.known else None
 
     def enter(self, view, places):
-        header = {"map": view.get("map"), "tick": view["tick"], "places": places}
-        self.lines.append(("header", header))
+        header = {"map": view.get("map"), "seed": view.get("seed"), "tick": view["tick"]}
+        self.lines.append(("header", dict(header, places=places)))
+
+    def resume(self, path, lines, tick):
+        self.lines.append(("event", {"tick": tick, "name": "resumed"}))
 
     def note(self, kind, **fields):
         self.lines.append((kind, fields))
@@ -811,15 +1049,16 @@ class Notes:
         return [fields["name"] for fields in self.of("event")]
 
 
-def test_entering_a_match_is_written_down_with_the_places_that_hold_a_keep():
+def test_entering_a_match_is_written_down_with_its_mark_and_the_places_that_hold_a_keep():
     notes = Notes()
     p, said = player(Bridge(), journal=notes)
-    p.step(view(1, ai_type=run.SAMURAI, screen=41))  # a menu is no match: nothing to write down
+    p.step(view(1, entry=GONE, screen=41))  # a menu is no match: nothing to write down
     assert notes.lines == []
-    p.step(view(1, ai_type=run.SAMURAI))
+    p.step(view(1, entry=GONE))
     you = {"place": 1, "ai_type": 0, "population": 4, "housing": 10}
     her = {"place": 2, "ai_type": run.SAMURAI, "population": 4, "housing": 10}
-    assert notes.lines[0] == ("header", {"map": "A", "tick": 1, "places": [you, her]})
+    header = {"map": "A", "seed": SEED, "tick": 1, "places": [you, her]}
+    assert notes.lines[0] == ("header", header)
 
 
 def test_a_place_without_a_keep_is_not_named_in_the_header():
@@ -832,27 +1071,298 @@ def test_a_place_without_a_keep_is_not_named_in_the_header():
 def test_taking_her_place_is_written_down_when_she_sends_it_and_when_the_eye_confirms_it():
     notes = Notes()
     p, said = player(Bridge(), journal=notes)
-    for tick, ai_type in ((1, run.SAMURAI), (2, run.SAMURAI), (3, 0)):
-        p.step(view(tick, ai_type=ai_type))
-    assert notes.of("event") == [
-        {"tick": 1, "name": "place_taking", "place": 2},
-        {"tick": 3, "name": "place_taken", "place": 2},
+    for tick, entry in ((1, GONE), (2, GONE), (3, 1)):
+        p.step(view(tick, entry=entry))
+    taken = {"human_entry": 1, "current_ai": run.HER_COMPUTER}
+    assert notes.of("event")[:2] == [
+        {"tick": 1, "name": "place_taking", "place": 2, "how": "shown"},
+        dict(taken, tick=3, name="place_taken", place=2, how="shown"),
     ]
 
 
-def test_a_match_without_her_is_written_down_as_not_chosen_once():
+def test_a_match_without_her_is_written_down_and_that_she_did_not_find_her_place_once():
+    # also a match she only watches gets its record (Daniel 24.12.2026: "Sie sollte immer mitschreiben")
     notes = Notes()
     p, said = player(Bridge(), journal=notes)
     for tick in (1, 2, 3):
-        p.step(view(tick, ai_type=5))
-    assert notes.of("event") == [{"tick": 1, "name": "not_chosen"}]
+        p.step(view(tick, entry=GONE, sits=RATS))
+    assert len(notes.of("header")) == 1
+    assert notes.of("event") == [{"tick": 1, "name": "place_unknown"}]
 
 
-def test_a_place_she_was_started_with_is_written_down_as_given():
+def test_a_place_daniel_named_is_written_down_as_told():
     notes = Notes()
     p, said = player(Bridge(), slot=2, journal=notes)
-    p.step(view(7))
-    assert notes.of("event")[0] == {"tick": 7, "name": "place_given", "place": 2}
+    p.step(view(7, sits=HUMANS))
+    taken = {"tick": 7, "name": "place_taken", "place": 2, "how": "told"}
+    assert notes.of("event")[0] == dict(taken, human_entry=1, current_ai=0)
+
+
+def test_a_place_she_refuses_is_written_down_once():
+    notes = Notes()
+    p, said = player(Bridge(), slot=2, journal=notes)
+    for tick in (9000, 9001):
+        p.step(view(tick, entry=GONE, sits=NOBODY))
+    refused = {"tick": 9000, "name": "place_refused", "place": 2, "how": "told"}
+    assert notes.of("event") == [refused]
+
+
+def test_leaving_the_match_screen_is_written_down_once_with_the_last_tick_of_the_match():
+    notes = Notes()
+    p, said = taken_over(Bridge(), journal=notes)
+    for tick in (500, 501):
+        p.step(view(tick, screen=41))
+    assert [e for e in notes.of("event") if e["name"] == "match_left"] == [
+        {"tick": 2, "name": "match_left"}
+    ]
+
+
+# --- coming into a match that was under way: with her record of it, and without ---
+
+TAKEN = {"kind": "event", "tick": 2, "name": "place_taken", "place": 2, "how": "shown"}
+
+
+def lines_of(*more):
+    """A record of the match with the mark SEED: its header, her place taken at tick 2, and what else is given."""
+    header = {"kind": "header", "seed": SEED, "tick": 1, "map": "A"}
+    return [header, TAKEN] + list(more)
+
+
+def decision(tick, answer, place, wanted="BT_WOODCUTTERSHUT", have=0):
+    numbers = {"have": dict.fromkeys(TABLE, 0)}
+    numbers["have"][wanted] = have
+    spot = None if place is None else list(place)
+    return {
+        "kind": "decision",
+        "tick": tick,
+        "wanted": wanted,
+        "because": numbers,
+        "place": spot,
+        "answer": answer,
+    }
+
+
+def outcome(tick, order_tick, result, place, wanted="BT_WOODCUTTERSHUT"):
+    return {
+        "kind": "outcome",
+        "tick": tick,
+        "order_tick": order_tick,
+        "wanted": wanted,
+        "place": list(place),
+        "result": result,
+    }
+
+
+def test_a_match_she_sees_from_its_start_is_taken_without_a_word_about_a_record():
+    notes = Notes()
+    p, said = taken_over(
+        Bridge(), journal=notes, since=SEED - 60
+    )  # she watched before the match was started
+    assert not [line for line in said if "Aufzeichnung" in line]
+    assert "no_record" not in notes.events()
+
+
+def test_a_match_that_was_under_way_and_has_no_record_is_taken_and_she_says_so():
+    # Daniel 24.12.2026: "Uahc übernehmen können wenn sie keine vorigen spiele kennt aber das laut sagen"
+    notes = Notes()
+    bridge = Bridge()
+    p, said = player(
+        bridge, journal=notes, since=SEED + 60
+    )  # the match was started before she watched
+    for tick in (8960, 8961):
+        p.step(view(tick))
+    telling = [line for line in said if "Aufzeichnung" in line]
+    assert telling == [
+        "Zu dieser Partie habe ich keine Aufzeichnung. Ich übernehme Platz 2 und fange mit dem an, was dasteht."
+    ]
+    assert notes.events()[:2] == ["place_taken", "no_record"]
+    assert len(notes.of("header")) == 1 and [b["mapper"] for b in bridge.builds()] == [51]
+
+
+def test_a_match_she_left_and_comes_back_into_without_its_record_is_under_way_too():
+    # she saw its start, but nothing was written down (no journal): coming back, she starts from what stands
+    p, said = taken_over(Bridge(), since=SEED - 60)
+    p.step(view(500, screen=41))
+    p.step(view(300))
+    assert len([line for line in said if "keine Aufzeichnung" in line]) == 1
+
+
+def test_with_the_record_of_the_match_she_goes_on_in_it_and_writes_no_second_header():
+    notes = Notes({SEED: lines_of()})
+    p, said = player(Bridge(), journal=notes, since=SEED + 60)
+    p.step(view(8960))
+    assert "Diese Partie kenne ich aus meiner Aufzeichnung. Ich spiele Platz 2 weiter." in said
+    assert notes.of("header") == [] and notes.events()[:2] == ["resumed", "place_taken"]
+    assert not [line for line in said if "keine Aufzeichnung" in line or "geladen" in line]
+
+
+def test_a_match_that_stood_further_once_was_loaded_and_she_says_so():
+    # the record tells of tick 9000; the match now stands at 8960
+    record_of_it = lines_of(decision(9000, "refused", (101, 100)))
+    notes = Notes({SEED: record_of_it})
+    p, said = player(Bridge(), journal=notes)
+    p.step(view(8960))
+    assert (
+        "Diese Partie wurde geladen. Ich habe Platz 2 wieder als besetzt eingetragen und spiele weiter."
+        in said
+    )
+
+
+def test_a_loaded_match_on_a_humans_place_is_said_without_an_entry_she_did_not_write():
+    taken = dict(TAKEN, how="told")
+    record_of_it = [lines_of()[0], taken, decision(9000, "refused", (101, 100))]
+    p, said = player(Bridge(), slot=2, journal=Notes({SEED: record_of_it}))
+    p.step(view(8960, sits=HUMANS))
+    assert "Diese Partie wurde geladen. Ich spiele Platz 2 weiter." in said
+
+
+def test_coming_back_into_a_match_she_left_at_a_later_tick_is_a_load_also_when_the_record_ends_earlier():
+    notes = Notes({SEED: lines_of()})
+    p, said = taken_over(
+        Bridge(), journal=Notes()
+    )  # she is in the match, its record is not found yet
+    p.step(view(700))
+    p.journal = notes
+    p.step(view(500))
+    assert len([line for line in said if line.startswith("Diese Partie wurde geladen.")]) == 1
+
+
+def test_the_record_gives_her_back_a_computer_players_place_she_held():
+    # she had taken the Rat's place because Daniel named it; the match is loaded and nobody names the place again
+    taken = dict(TAKEN, how="told")
+    notes = Notes({SEED: [lines_of()[0], taken]})
+    bridge = Bridge()
+    p, said = player(bridge, journal=notes)
+    p.step(view(8960, entry=GONE, sits=RATS))
+    assert bridge.pokes() == [0x0191DE18] and p.how == "record"
+    assert notes.of("event")[1] == {
+        "tick": 8960,
+        "name": "place_taking",
+        "place": 2,
+        "how": "record",
+    }
+
+
+def test_the_record_does_not_give_her_a_humans_place():
+    # she had played Daniel's place once because he named it. Loading the match, he may sit there himself.
+    taken = dict(TAKEN, how="told")
+    notes = Notes({SEED: [lines_of()[0], taken]})
+    bridge = Bridge()
+    p, said = player(bridge, journal=notes)
+    p.step(view(8960, sits=HUMANS))
+    assert bridge.sent == [] and p.slot is None
+    assert (
+        len([line for line in said if "Ich finde meinen Platz in dieser Partie nicht" in line]) == 1
+    )
+
+
+def test_the_place_the_record_names_goes_before_the_one_that_shows_samurai():
+    record_of_it = [lines_of()[0], dict(TAKEN, place=1, how="told")]
+    p, said = player(Bridge(), journal=Notes({SEED: record_of_it}))
+    both = view(8960)
+    both["players"][0].update(
+        ai_type=RATS[0], current_ai=RATS[1]
+    )  # place 1: the Rat's, held; place 2 shows SamurAI
+    p.step(both)
+    assert p.slot == 1 and p.how == "record"
+
+
+def test_from_the_record_she_knows_again_which_places_did_not_work():
+    record_of_it = lines_of(
+        decision(50, "refused", (101, 100)),
+        decision(60, "queued", (102, 100)),
+        outcome(95, 60, "not_built", (102, 100)),
+    )
+    bridge = Bridge()
+    p, said = player(bridge, journal=Notes({SEED: record_of_it}))
+    p.step(view(8960))
+    p.step(view(8961))
+    assert [(b["x"], b["y"]) for b in bridge.builds()] == [(103, 100)]
+
+
+def test_from_the_record_she_knows_again_which_buildings_the_map_has_no_place_for():
+    record_of_it = lines_of(
+        decision(50, "no_place", None), decision(60, "no_answer", None, wanted="BT_GRANARY")
+    )
+    bridge = Bridge()
+    p, said = player(bridge, journal=Notes({SEED: record_of_it}))
+    for tick in (8960, 8961, 8962):
+        p.step(view(tick))
+    assert p.no_place == {"BT_WOODCUTTERSHUT", "BT_GRANARY"}
+    assert not [s for s in bridge.searches() if s["mapper"] in (51, 80)]
+
+
+def test_an_order_the_eye_had_not_confirmed_is_still_open_after_she_comes_back():
+    # she had one hut and ordered the second; the match was saved before the eye showed it
+    record_of_it = lines_of(decision(8950, "queued", (101, 100), have=1))
+    notes = Notes({SEED: record_of_it})
+    bridge = Bridge()
+    p, said = player(bridge, journal=notes)
+    for tick in (8960, 8961, 8962):
+        p.step(view(tick, buildings={"2:3": 1}))
+    assert (
+        bridge.builds() == [] and notes.of("outcome") == []
+    )  # still awaited, and not ordered a second time
+    p.step(view(8970, wood=47, buildings={"2:3": 2}))
+    confirmed = notes.of("outcome")[0]
+    assert (confirmed["order_tick"], confirmed["result"]) == (8950, "confirmed")
+
+
+def test_an_order_the_record_calls_confirmed_is_not_open_any_more():
+    record_of_it = lines_of(
+        decision(50, "queued", (101, 100)), outcome(70, 50, "confirmed", (101, 100))
+    )
+    bridge, notes = Bridge(), Notes({SEED: record_of_it})
+    p, said = player(bridge, journal=notes)
+    for tick in (8960, 8961):
+        p.step(view(tick, buildings={"2:3": 1}))
+    assert [b["mapper"] for b in bridge.builds()] == [80]  # she goes on with the granary
+    assert notes.of("outcome") == []  # and the hut is not written down as confirmed a second time
+
+
+def test_a_match_in_which_she_stopped_sending_stays_stopped_when_she_comes_back():
+    # "Sie sendet in diesem Gefecht nichts mehr": starting her window again must not be a way around that stop
+    stop = {"kind": "event", "tick": 60, "name": "stopped", "place": 2}
+    record_of_it = lines_of(decision(60, "not_stamped", (101, 100)), stop)
+    bridge = Bridge()
+    p, said = player(bridge, journal=Notes({SEED: record_of_it}))
+    for tick in (8960, 8961, 8962):
+        p.step(view(tick))
+    assert bridge.sent == [] and p.stopped
+    assert len([line for line in said if line.startswith("HALT aus der Aufzeichnung")]) == 1
+
+
+def test_loaded_before_the_tick_at_which_she_stopped_she_plays_again():
+    stop = {"kind": "event", "tick": 600, "name": "stopped", "place": 2}
+    bridge = Bridge()
+    p, said = player(bridge, journal=Notes({SEED: lines_of(stop)}))
+    for tick in (300, 301):
+        p.step(view(tick))
+    assert not p.stopped and [b["mapper"] for b in bridge.builds()] == [51]
+
+
+def test_what_the_record_tells_of_a_later_tick_did_not_happen_in_the_match_that_stands_now():
+    # the match was loaded at tick 300: the place that was refused at tick 500 is free again in this match
+    record_of_it = lines_of(decision(500, "refused", (101, 100)))
+    bridge = Bridge()
+    p, said = player(bridge, journal=Notes({SEED: record_of_it}))
+    p.step(view(300))
+    p.step(view(301))
+    assert [(b["x"], b["y"]) for b in bridge.builds()] == [(101, 100)]
+
+
+def test_on_another_place_than_the_record_names_she_takes_nothing_from_it():
+    record_of_it = [
+        lines_of()[0],
+        dict(TAKEN, place=1, how="told"),
+        decision(50, "refused", (101, 100)),
+    ]
+    bridge = Bridge()
+    p, said = player(bridge, slot=2, journal=Notes({SEED: record_of_it}))
+    p.step(view(8960))
+    p.step(view(8961))
+    assert [(b["x"], b["y"]) for b in bridge.builds()] == [(101, 100)]
+    assert "Platz 2 übernommen (im Spiel bestätigt)." in said
 
 
 def test_what_she_finds_at_her_place_is_written_down_once():
@@ -955,7 +1465,7 @@ def test_the_end_of_the_game_is_the_last_line_of_the_match_she_was_in():
     p, said = player(Bridge(), journal=notes)
     p.closing()  # no match yet: nothing to close
     assert notes.lines == []
-    p.step(view(1, ai_type=run.SAMURAI))
+    p.step(view(1, entry=GONE))
     p.step(view(8))
     p.closing()
     assert notes.lines[-1] == ("event", {"tick": 8, "name": "game_closed"})
@@ -969,7 +1479,7 @@ def test_a_match_she_plays_gives_a_record_that_reads_back(tmp_path):
     )
     p = run.Player(Bridge(), TABLE, lambda name: TREES, said.append, journal=journal)
     for tick, more in (
-        (1, {"ai_type": run.SAMURAI}),
+        (1, {"entry": GONE}),
         (2, {}),
         (3, {}),
         (9, {"buildings": {"2:3": 1}}),
@@ -1040,3 +1550,142 @@ def test_without_git_she_runs_and_names_no_commit(monkeypatch):
 
     monkeypatch.setattr(run.subprocess, "run", no_git)
     assert run.commit() is None
+
+
+# --- before she plays in a game, and the order she gives the eye there ---
+
+A_MENU = [(view(1, screen=41), 1)]
+
+
+@pytest.mark.parametrize("word", hands.COMMANDS)
+def test_in_a_game_whose_bridge_lacks_one_of_her_commands_she_says_which_and_does_not_play(
+    monkeypatch, tmp_path, word
+):
+    # Daniel 24.12.2026: "fixe dass es auch bei anderen balances funtkioniert nicht nur team liga"
+    older = BRIDGE.replace("cmd.%s ~= nil" % word, "cmd.something_else ~= nil")
+    happened = starter_run(monkeypatch, tmp_path, A_MENU, game=NO_GAME_YET, bridge=older)
+    assert (
+        "Dieses Spiel versteht den Befehl „%s“ nicht. Ich spiele hier nicht." % word
+        in happened["said"]
+    )
+    assert happened["code"] == 1
+    # and nothing was touched there: no start, no order for the eye, no place at the command channel
+    assert (happened["started"], happened["seats"], happened["channel"]) == (0, [], [])
+
+
+def test_in_a_game_whose_bridge_does_not_load_the_eye_she_does_not_play(monkeypatch, tmp_path):
+    # measured 24.12.2026: Daniel's own game on the laptop has a bridge of 08.11. with her commands, but no eye
+    blind = BRIDGE.replace("eyeTick", "tick")
+    happened = starter_run(monkeypatch, tmp_path, A_MENU, game=NO_GAME_YET, bridge=blind)
+    assert happened["said"][-1] == (
+        "Die Brücke dieses Spiels lädt das Auge nicht (ai/eye/install.py baut es ein). Ich spiele hier nicht."
+    )
+    assert (happened["code"], happened["started"], happened["seats"]) == (1, 0, [])
+
+
+def test_in_a_game_folder_without_a_bridge_she_does_not_play(monkeypatch, tmp_path):
+    happened = starter_run(monkeypatch, tmp_path, A_MENU, game=NO_GAME_YET, bridge=None)
+    assert happened["said"][-1].startswith("In diesem Spielordner liegt keine Brücke (")
+    assert happened["said"][-1].endswith("logik.lua fehlt). Ich spiele hier nicht.")
+    assert (happened["code"], happened["started"], happened["seats"]) == (1, 0, [])
+
+
+def test_she_gives_the_eye_her_order_before_the_game_is_started_and_takes_it_back_when_the_game_ends(
+    monkeypatch, tmp_path
+):
+    happened = starter_run(monkeypatch, tmp_path, A_MENU, game=NO_GAME_YET)
+    assert happened["seats"] == [
+        ("held", None, "games started before: 0"),
+        ("released", "the held file"),
+    ]
+    assert happened["started"] == 1
+    for at_her_end in happened["at_exit"]:  # also when she ends another way
+        at_her_end()
+    assert happened["seats"].count(("released", "the held file")) == 2
+
+
+def test_started_with_a_place_she_names_that_place_to_the_eye_and_says_which_she_plays(
+    monkeypatch, tmp_path
+):
+    happened = starter_run(monkeypatch, tmp_path, A_MENU, argv=["--slot", "3"])
+    assert happened["seats"][0][:2] == ("held", 3)
+    assert "SamurAI wartet auf ein Gefecht und spielt dort Platz 3." in happened["said"]
+
+
+def test_an_order_she_cannot_give_the_eye_is_said_and_she_plays_all_the_same(monkeypatch, tmp_path):
+    views = [(view(1, screen=41), 1), (view(5), 2)]
+    happened = starter_run(monkeypatch, tmp_path, views, seats_fail=True)
+    telling = [line for line in happened["said"] if "meinen Platz nicht nennen" in line]
+    assert telling == [
+        "Ich kann dem Auge im Spiel meinen Platz nicht nennen (the folder is read-only). Nach einem Laden trage ich ihn "
+        "selbst wieder ein; bis dahin spielt dort kurz der eingebaute Computerspieler."
+    ]
+    assert happened["stepped"] == [(5, "A", 14)] and happened["code"] == 0
+
+
+def test_the_order_names_the_place_daniel_told_her_or_else_the_first_place_of_her_own_kind():
+    assert run.seat_order(3) == "3:*"
+    assert run.seat_order(None) == "*:%d" % run.HER_COMPUTER
+
+
+def test_the_player_gets_the_second_from_which_she_has_been_watching(monkeypatch, tmp_path):
+    clock = iter([1798114000.75])
+    monkeypatch.setattr(run.time, "time", lambda: next(clock))
+    happened = starter_run(monkeypatch, tmp_path, A_MENU)
+    assert happened["since"] == 1798114000
+
+
+def test_another_game_than_the_base_game_is_named_when_she_is_started(monkeypatch, tmp_path):
+    monkeypatch.setenv("SHC_INSTANZ", "vanilla")
+    starter_run(monkeypatch, tmp_path, A_MENU, argv=["--instance", "team-liga"])
+    assert (
+        os.environ["SHC_INSTANZ"] == "team-liga"
+    )  # where the tool reads the instance at every call
+
+
+windows_only = pytest.mark.skipif(
+    sys.platform != "win32", reason="who holds a file is Windows' part"
+)
+
+
+@windows_only
+def test_the_order_she_holds_can_be_read_by_others_but_not_written_until_she_lets_go(tmp_path):
+    held = run.hold_seats(str(tmp_path), None)
+    file = tmp_path / run.SEATS
+    try:
+        assert file.read_text(encoding="ascii") == "*:%d" % run.HER_COMPUTER
+        with pytest.raises(PermissionError) as refused:
+            open(file, "r+")
+        assert refused.value.errno == 13  # what the eye looks for (ai/eye/eye.lua DENIED)
+    finally:
+        run.release_seats(held, str(tmp_path))
+    assert not file.exists()
+    run.release_seats(held, str(tmp_path))  # a second time does no harm
+
+
+@windows_only
+def test_the_real_eye_follows_her_order_while_she_holds_it_and_not_one_that_is_left_over(
+    tmp_path, monkeypatch
+):
+    # the whole way outside the game: her real order file, Windows, and the real eye.lua with Lua's own io.open
+    full_id, current_ai, players = (
+        0x0191DE10,
+        0x0191DE7C,
+        0x0115BDF8,
+    )  # source: ai/eye/eye.lua (the same addresses)
+    entry = full_id + 2 * 4
+    memory = {EYE_TICK: 318, EYE_VIEW: 14, entry: GONE, current_ai + 2 * 4: run.HER_COMPUTER}
+    memory[players + 2 * 0x39F4 + 8960] = (
+        run.SAMURAI
+    )  # source: ai/eye/eye.lua PLAYER_SIZE and P.ai_type
+    tick, folder = real_eye(tmp_path, monkeypatch, memory)
+    held = run.hold_seats(str(folder), None)
+    try:
+        tick()
+        assert memory[entry] == 1
+    finally:
+        run.release_seats(held, str(folder))
+    memory[entry] = GONE  # the next load takes the entry away
+    (folder / run.SEATS).write_text(run.seat_order(None), encoding="ascii")  # an order nobody holds
+    tick()
+    assert memory[entry] == GONE

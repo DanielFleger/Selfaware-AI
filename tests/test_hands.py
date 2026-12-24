@@ -86,31 +86,98 @@ def test_a_build_counts_only_when_the_eye_shows_one_more():
     assert not hands.confirmed({"buildings": {"2:3": 2}}, {"buildings": {"2:3": 1}}, 2, 3)
 
 
-def test_taking_over_writes_the_human_entry_first_and_needs_all_three_answers():
-    # the three places the bridge named on 22.12.2026 for place 2: 0x0191DE18, 0x011654E0, 0x0191DE84
+def test_taking_over_is_one_write_the_human_entry_and_needs_its_answer():
+    # measured 24.12.2026: the entry alone silences the built-in computer player, and a save of that state loads. The two
+    # further writes of the older take-over (AI type and computer player to 0) made a loaded match end within 9 ticks.
     commands = hands.take_over_commands(2)
-    assert [c["poke"] for c in commands] == [0x0191DE18, 0x011654E0, 0x0191DE84]
-    assert [c["wert"] for c in commands] == [1, 0, 0]
-
-    sent = []
+    assert commands == [{"poke": 0x0191DE18, "wert": 1}]
 
     def answers(commands):
-        sent.append(commands[0]["poke"])
         return [
-            "[villagestudio]: POKE 0x%08X: 17 -> %d" % (commands[0]["poke"], commands[0]["wert"]),
+            "[villagestudio]: POKE 0x%08X: -1 -> %d" % (commands[0]["poke"], commands[0]["wert"]),
             RECEIPT,
         ]
 
     hands.Hands(answers, 2).take_over()
-    assert sent == [0x0191DE18, 0x011654E0, 0x0191DE84]
-
-    def second_is_silent(commands):
-        if commands[0]["poke"] == 0x011654E0:
-            return []
-        return answers(commands)
-
     with pytest.raises(hands.NoAnswer):
-        hands.Hands(second_is_silent, 2).take_over()
+        hands.Hands(lambda commands: [RECEIPT], 2).take_over()
+
+
+def place(entry, computer, kind):
+    return {"human_entry": entry, "current_ai": computer, "ai_type": kind}
+
+
+@pytest.mark.parametrize(
+    "fields, reads",
+    [
+        ((1, 0, 0), "human"),  # measured 24.12.2026: the human's place
+        ((-1, 1, 2), "computer"),  # the Rat's place
+        ((1, 1, 2), "held"),  # the Rat's place with the entry written
+        ((-1, 16, 17), "computer"),
+        ((1, 16, 17), "held"),
+        ((-1, 0, 0), None),  # her older three-write take-over after a load: nobody for the game
+        ((0, 0, 0), None),
+        ((7, 1, 2), None),  # another entry: a player of a network game
+        ((-1, 16, 0), None),  # the fields do not agree
+        ((-1, 16, 16), None),
+        ((1, 0, 17), None),
+        ((-1, 17, 18), None),  # no such computer player
+        ((-1, 200, 201), None),
+    ],
+)
+def test_a_place_reads_as_a_computer_players_only_when_its_three_fields_agree(fields, reads):
+    assert hands.seat(place(*fields)) == reads
+
+
+def test_a_view_of_an_older_eye_without_these_fields_names_no_seat():
+    assert hands.seat({"slot": 2, "ai_type": 17}) is None
+
+
+BRIDGE = "\n".join("  if cmd.%s ~= nil then" % word for word in hands.COMMANDS)
+
+
+def test_a_bridge_that_knows_every_command_of_her_hands_lacks_none():
+    assert hands.unknown_commands(BRIDGE) == []
+
+
+@pytest.mark.parametrize("word", hands.COMMANDS)
+def test_a_command_the_bridge_does_not_know_is_named(word):
+    bridge = BRIDGE.replace("cmd.%s ~= nil" % word, "cmd.other ~= nil")
+    assert hands.unknown_commands(bridge) == [word]
+
+
+def test_a_word_that_only_stands_in_a_comment_of_the_bridge_is_not_known():
+    assert hands.unknown_commands(
+        "-- baue, poke, gebaeude, kosten, rohstoffkarte, platzsuche"
+    ) == list(hands.COMMANDS)
+
+
+def test_every_command_her_hands_send_stands_in_the_list_her_starter_checks():
+    # the list is what she looks for in a game's bridge: a command sent but not listed would go unchecked
+    sent = []
+
+    def send(commands):
+        # "player" (the sender) and "wert" (the value of a poke) belong to a command; they are no command words
+        sent.extend(
+            word for command in commands for word in command if word not in ("player", "wert")
+        )
+        return [
+            "POKE 0x0191DE18 GEBAEUDE: KOSTEN Typ 3: Holz 3->3 PLATZSUCHE geprueft: (1,1) BAUE abgesetzt=true ROHSTOFFKARTE"
+        ]
+
+    h = hands.Hands(send, 2)
+    h.take_over()
+    h.cost(3)
+    h.where(3)
+    h.places(HUT, (1, 1), 15, 1)
+    h.build(HUT, (1, 1))
+    h.tree_list(lambda name: "")
+    assert set(sent) == set(hands.COMMANDS)
+
+
+def test_a_bridge_loads_the_eye_only_with_the_piece_the_installer_puts_in():
+    assert hands.loads_eye("local function eyeTick() end")
+    assert not hands.loads_eye("-- a bridge of 08.11.2026 without the eye")
 
 
 def test_commands_carry_her_place_and_an_answer_without_its_word_is_no_answer():

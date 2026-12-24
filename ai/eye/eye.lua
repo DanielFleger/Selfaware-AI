@@ -3,7 +3,12 @@
 Runs inside the game as part of the villagestudio bridge: logik.lua calls tick() every game tick, and every game tick this file
 (Daniel 21.12.2026: "Jeden takt") writes ucp/villagestudio/eye.json with what a player of the game state can be read: per player gold, goods, popularity with its
 parts, population, housing, peasant clock, taxes, rations, fear factor, army; and every unit and building counted by owner and
-type. It only reads memory, it never writes into the game.
+type. It reads memory - with one exception, the seats SamurAI holds (keep_seats below, Daniel 24.12.2026: "ja im auge").
+
+Each view also carries the mark of the match (seed): the game's random start value, which the lobby's start button sets
+from the clock (game code 00442640) and which a saved game keeps. Measured 24.12.2026 in two matches and four saves: the
+second the match was started, the same after every load. SamurAI finds the record of a loaded match by it; it is no
+knowledge about the match and her brain does not get it.
 
 Each view also says which screen the game shows (view; 14 is a running match, selfaware.game.ucp.shc IN_PARTIE). The tick
 counter moves outside a match too: on 23.12.2026 a view with tick 419798 was written while the lobby was open, and the
@@ -27,6 +32,13 @@ local TICK        = 0x0117CADC  -- # source: logik.lua TICKZAEHLER
 local OUT         = "ucp/villagestudio/eye.json"
 local MAP_NAME    = 0x01A22F9C  -- # source: symbols.json DAT_MapName (GameSynchronyState.mapName, char[1000]); read "The Valley" 21.12.2026
 local VIEW        = 0x01FE7D1C  -- # source: logik.lua "GameCore liegt bei 0x01FE7D10 ... +0x0C currentMenuViewType"; the bridge's state answer reads the same address
+local MATCH       = 14          -- # source: selfaware.game.ucp.shc IN_PARTIE, the screen of a running match
+local FULL_ID     = 0x0191DE10  -- # source: symbols.json DAT_CurrentPlayerFullIDArray (types.json GameSynchronyState +1704, int[9]); ai/hands/hands.py HUMAN_ENTRY
+local CURRENT_AI  = 0x0191DE7C  -- # source: types.json GameSynchronyState currentAIArray +1812, int[9]
+local SEATS       = "ucp/villagestudio/seats.txt"
+local SEED        = 0x01A279C4  -- # source: symbols.json SEC_RNG.seed; measured 24.12.2026 (DD-Berichte/SAI/belege/2026-12-24_bau-mitschreiben/SAI_2026-12-24_probe_partie-kennzeichen.txt)
+local COMPUTER_PLAYERS = 16     -- # source: the lobby's computer players, 1 (the Rat, read 24.12.2026) to 16 (the Abbot, whose place is SamurAI's)
+local DENIED      = 13          -- # source: errno.h EACCES - io.open's answer when another program holds a file and does not share that access
 
 -- PlayerData offsets in bytes (types.json PlayerData, Ghidra export)
 local P = {
@@ -37,6 +49,7 @@ local P = {
 local GOODS = 1232  -- # source: types.json PlayerData currentResources int[25] at +1232 (logik.lua SD_WAREN 0x4D0)
 
 local lastTick, lastView = -1, -1
+local kept = 0  -- how often the eye has put a human entry back since the game started; every view shows it
 local cost = { n = 0, last = 0, max = 0, sum = 0 }  -- os.clock per write that was swapped in, measured in the game itself
 
 local function int(a) return core.readInteger(a) or 0 end
@@ -45,7 +58,17 @@ local function word(a) return core.readSmallInteger(a) or 0 end
 local function json(v)
   local t = type(v)
   if t == "number" then return tostring(math.floor(v)) end
-  if t == "string" then return '"' .. v:gsub('[%c"\\]', "") .. '"' end
+  if t == "string" then
+    -- the game holds text with one byte per letter (Windows-1252). A byte above 127 is written as the letter of that
+    -- number, so the file stays valid JSON whatever a map is called; control letters, quotes and backslashes are left out
+    local parts = {}
+    for i = 1, #v do
+      local c = v:byte(i)
+      if c >= 128 then parts[#parts + 1] = string.format("\\u%04x", c)
+      elseif c >= 32 and c ~= 34 and c ~= 92 and c ~= 127 then parts[#parts + 1] = string.char(c) end
+    end
+    return '"' .. table.concat(parts) .. '"'
+  end
   if t == "table" then
     if #v > 0 or next(v) == nil then
       local parts = {}
@@ -65,6 +88,8 @@ local function snapshot(tick)
     local base = PLAYERS + sp * PLAYER_SIZE
     local p = { slot = sp }
     for name, off in pairs(P) do p[name] = int(base + off) end
+    p.human_entry = int(FULL_ID + sp * 4)  -- 1: a human steers the place (or SamurAI from outside); -1: nobody does
+    p.current_ai = int(CURRENT_AI + sp * 4)  -- the computer player the lobby put there, 0 for none
     local goods = {}
     for rt = 1, 24 do goods[#goods + 1] = int(base + GOODS + rt * 4) end
     p.goods = goods
@@ -97,10 +122,75 @@ local function snapshot(tick)
     if c == 0 then break end
     chars[#chars + 1] = string.char(c)
   end
-  return { cost = cost, tick = tick, view = int(VIEW), map = table.concat(chars), players = players, units = units, buildings = buildings, max_units = maxUnits, building_slots = nb }
+  return { cost = cost, tick = tick, view = int(VIEW), map = table.concat(chars), seed = int(SEED), players = players, units = units, buildings = buildings, max_units = maxUnits, building_slots = nb, seats_kept = kept }
+end
+
+-- The one thing the eye writes into the game: the seat SamurAI holds.
+-- She steers a computer place by its human entry alone. With the entry at 1 the game no longer runs the built-in
+-- computer player there (isAIPlayer = entry -1 and currentAI not 0), and currentAI keeps the place in the match
+-- (checkSkirmishGameDefeat counts a place whose entry is not -1 or whose currentAI is not 0). Loading a saved game takes
+-- the entry away, and the built-in player plays again (measured 24.12.2026, probe "one entry": ten bowmen and a castle
+-- economy 1440 ticks after the load). So the eye puts the entry back in the very tick it finds it gone.
+--
+-- Which seat: her starter says it in seats.txt, as place:computer player.
+--   "*:16"  her own kind - the first place the computer player 16 sits on
+--   "3:*"   the place Daniel named when he started her - whichever computer player sits there
+-- Three things keep this from doing harm:
+-- - The order counts only while her starter runs. The starter holds the file open and lets others only read it; an
+--   order nobody holds is left over from a starter that was closed or died, and is not followed. Else a built-in
+--   computer player silenced by an old file would be an opponent that does nothing.
+-- - Only a place whose three fields read as a computer player's place is written: human entry -1, a computer player
+--   from 1 to 16, and the place's AI type one above it (measured: the Rat 1 and 2). In a game these addresses do not
+--   fit, that does not come together by chance.
+-- - A place without a computer player is never written: the eye makes no place take part that the game does not count.
+
+-- the computer player of a place whose fields agree, else nil
+local function computer(sp)
+  local ai = int(CURRENT_AI + sp * 4)
+  if ai < 1 or ai > COMPUTER_PLAYERS then return nil end
+  if int(PLAYERS + sp * PLAYER_SIZE + P.ai_type) ~= ai + 1 then return nil end
+  return ai
+end
+
+-- the text of the order her starter holds, or nil
+local function order()
+  local free, _, code = io.open(SEATS, "r+")
+  if free then free:close() return nil end   -- it can be opened for writing: nobody holds it
+  if code ~= DENIED then return nil end      -- there is no such file
+  local f = io.open(SEATS, "r")
+  if not f then return nil end
+  local text = f:read("*a") or ""
+  f:close()
+  return text
+end
+
+local function keep_seats()
+  if int(VIEW) ~= MATCH then return end
+  local gone = false  -- is there a computer place at all whose entry is -1? Else the file is not even looked at
+  for sp = 1, 8 do
+    if int(FULL_ID + sp * 4) == -1 and computer(sp) then gone = true break end
+  end
+  if not gone then return end
+  local text = order()
+  if not text then return end
+  for place, kind in text:gmatch("([%*%d]+):([%*%d]+)") do
+    local sp, ai = tonumber(place), tonumber(kind)
+    if place == "*" and ai then
+      for i = 1, 8 do
+        if computer(i) == ai then sp = i break end
+      end
+    elseif sp and sp >= 1 and sp <= 8 and kind == "*" then
+      ai = computer(sp)
+    end
+    if sp and ai and sp >= 1 and sp <= 8 and computer(sp) == ai and int(FULL_ID + sp * 4) == -1 then
+      core.writeInteger(FULL_ID + sp * 4, 1)
+      kept = kept + 1
+    end
+  end
 end
 
 function M.tick()
+  pcall(keep_seats)  -- first, and at every call: also while tick and screen stand
   local t, v = int(TICK), int(VIEW)
   -- every game tick, and whenever the screen changes while the tick stands: after a saved game was loaded, the one view
   -- of that tick still said "main menu" and no other followed while the game was held (measured 23.12.2026, shc pruefe)

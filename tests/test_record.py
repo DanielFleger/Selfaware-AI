@@ -4,6 +4,7 @@ writes one per match. The files go to pytest's own folder. No game and no clock:
 import datetime
 import gzip
 import importlib.util
+import json
 from pathlib import Path
 
 import pytest
@@ -39,7 +40,9 @@ config-full:
   - extension: Selfaware-AI
     version: 0.2.0
 """
-VIEW = {"tick": 1, "map": "Close Encounters"}
+SEED = 1798114976  # source: the mark of the probe match started 24.12.2026 13:22:56 (SAI_2026-12-24_probe_partie-kennzeichen.txt)
+OTHER_SEED = 1798050411  # source: the mark of the Rat match of 23.12.2026 19:26:51 (the same probe)
+VIEW = {"tick": 1, "map": "Close Encounters", "seed": SEED}
 PLACES = [{"place": 2, "ai_type": 17, "population": 0, "housing": 0}]
 
 
@@ -119,6 +122,57 @@ def test_a_word_or_a_kind_that_is_not_listed_is_refused(tmp_path, kind, fields):
     assert not (tmp_path / "m.jsonl.gz").exists()
 
 
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"place": "Platz 2"},  # a number field
+        {"because": {"wood": "viel"}},  # deep inside
+        {"around": [100, "hundert"]},  # inside a list
+        {"extensions": [{"name": "aiSwapper", "folder": 7, "tick": "eins"}]},
+    ],
+)
+def test_text_in_a_field_that_holds_none_is_refused(tmp_path, fields):
+    # 24.12.2026: the list of instances has a German note on each game's mod; it went into a header as it was
+    r = record.Record(str(tmp_path / "m.jsonl.gz"))
+    with pytest.raises(ValueError):
+        r.line("event", tick=1, name="place_taken", **fields)
+    assert not (tmp_path / "m.jsonl.gz").exists()
+
+
+def test_how_she_came_to_a_place_is_one_of_the_listed_ways(tmp_path):
+    r = record.Record(str(tmp_path / "m.jsonl.gz"))
+    for how in record.HOWS:
+        r.line("event", tick=1, name="place_taken", place=2, how=how)
+    with pytest.raises(ValueError):
+        r.line("event", tick=1, name="place_taken", place=2, how="geraten")
+    assert len(record.read(r.path)) == len(record.HOWS)
+
+
+def test_the_header_of_a_record_is_read_without_the_rest_of_the_file(tmp_path, monkeypatch):
+    # she looks through every record when she comes into a match: one line of each, however long they are
+    j = journal(tmp_path)
+    j.enter(VIEW, PLACES)
+    j.note("event", tick=1, name="place_taking", place=2)
+    j.note("event", tick=2, name="place_taken", place=2)
+    (file,) = tmp_path.iterdir()
+    taken_apart, take_apart = [], json.loads
+    monkeypatch.setattr(
+        record.json, "loads", lambda text: taken_apart.append(text) or take_apart(text)
+    )
+    assert record.header(str(file))["seed"] == SEED
+    assert len(taken_apart) == 1
+    assert [line["kind"] for line in record.read(str(file), most=2)] == ["header", "event"]
+
+
+def test_a_file_that_does_not_begin_with_a_header_has_none(tmp_path):
+    r = record.Record(str(tmp_path / "m.jsonl.gz"))
+    r.line("event", tick=1, name="place_taking", place=2)
+    (tmp_path / "broken.jsonl.gz").write_bytes(b"no gzip at all")
+    assert record.header(r.path) is None
+    assert record.header(str(tmp_path / "broken.jsonl.gz")) is None
+    assert record.header(str(tmp_path / "missing.jsonl.gz")) is None
+
+
 def test_a_record_is_plain_ascii_also_when_the_game_names_a_map_otherwise(tmp_path):
     r = record.Record(str(tmp_path / "m.jsonl.gz"))
     r.line("header", map="Dicht gedrängt", tick=1)
@@ -188,6 +242,7 @@ def test_entering_a_match_writes_a_header_with_the_game_the_map_and_the_places(t
             "commit": "abc1234",
             "game": GAME,
             "map": "Close Encounters",
+            "seed": SEED,
             "tick": 1,
             "places": PLACES,
         }
@@ -224,3 +279,125 @@ def test_a_name_that_is_not_listed_is_her_own_mistake_and_is_not_swallowed(tmp_p
     j.enter(VIEW, PLACES)
     with pytest.raises(ValueError):
         j.note("event", tick=1, name="place_taken", platz=2)
+
+
+# --- one match, one record: through saves and loads ---
+
+
+def test_the_record_of_a_match_is_found_by_the_mark_of_the_match(tmp_path):
+    j = journal(tmp_path)
+    j.enter(VIEW, PLACES)
+    j.note("event", tick=2, name="place_taken", place=2)
+    path, lines = journal(tmp_path).find(SEED)
+    assert [line["kind"] for line in lines] == ["header", "event"]
+    assert path == str(next(tmp_path.iterdir()))
+
+
+def test_a_match_with_another_mark_has_no_record(tmp_path):
+    # the counter-check of the plan: the record of another match on the same map must not be taken
+    j = journal(tmp_path)
+    j.enter(VIEW, PLACES)
+    assert journal(tmp_path).find(OTHER_SEED) is None
+
+
+def test_without_a_mark_no_record_is_found(tmp_path):
+    j = journal(tmp_path)
+    j.enter(dict(VIEW, seed=None), PLACES)  # written with an eye that named no mark
+    assert journal(tmp_path).find(None) is None
+
+
+def test_the_record_of_the_same_mark_in_another_game_is_not_this_games(tmp_path):
+    # numbers of two balances are never mixed: a record belongs to the instance that wrote it
+    ids = iter(["0123abcd4567"])
+    other = dict(GAME, instance="team-liga")
+    elsewhere = record.Journal(str(tmp_path), other, lambda: WHEN, lambda: next(ids), print)
+    elsewhere.enter(VIEW, PLACES)
+    assert journal(tmp_path).find(SEED) is None
+
+
+def test_of_two_records_with_the_same_mark_the_newer_one_is_taken(tmp_path):
+    # a match started without the lobby's start button keeps the mark of the game run (read in the game's code)
+    later = WHEN + datetime.timedelta(hours=1)
+    times, ids = iter([WHEN, later]), iter(["0123abcd4567", "89ef0123aaaa"])
+    j = record.Journal(str(tmp_path), GAME, lambda: next(times), lambda: next(ids), print)
+    j.enter(VIEW, PLACES)
+    j.enter(VIEW, PLACES)
+    path, lines = journal(tmp_path).find(SEED)
+    assert lines[0]["match"] == "89ef0123aaaa"
+
+
+def test_other_files_in_the_folder_and_a_missing_folder_are_no_records(tmp_path):
+    assert journal(tmp_path / "nothing_here").find(SEED) is None
+    (tmp_path / "match_broken.jsonl.gz").write_bytes(b"no gzip at all")
+    (tmp_path / "notes.txt").write_text("seed %d" % SEED, encoding="ascii")
+    assert journal(tmp_path).find(SEED) is None
+
+
+def test_going_on_in_a_record_adds_to_the_same_file_and_counts_its_parts(tmp_path):
+    j = journal(tmp_path)
+    j.enter(VIEW, PLACES)
+    j.note("event", tick=9000, name="keep_lost", place=2)
+    for tick in (8960, 300):
+        again = journal(tmp_path)
+        path, lines = again.find(SEED)
+        again.resume(path, lines, tick)
+        again.note("event", tick=tick + 1, name="place_taken", place=2)
+    (file,) = tmp_path.iterdir()
+    resumed = [line for line in record.read(str(file)) if line.get("name") == "resumed"]
+    assert resumed == [
+        {"kind": "event", "tick": 8960, "name": "resumed", "segment": 2},
+        {"kind": "event", "tick": 300, "name": "resumed", "segment": 3},
+    ]
+    assert len(record.read(str(file))) == 6
+
+
+def line(tick, name="keep_found", **more):
+    return dict({"kind": "event", "tick": tick, "name": name}, **more)
+
+
+def test_what_was_written_after_the_tick_she_came_back_at_did_not_happen_in_the_match_that_stands():
+    lines = [
+        {"kind": "header", "tick": 1},
+        line(100),
+        line(900),  # the match went on to tick 900 ...
+        line(300, "resumed"),  # ... and was loaded at tick 300
+        line(400),
+        line(700),
+    ]
+    standing = record.standing_lines(lines, 800)
+    assert [(entry.get("name"), entry["tick"]) for entry in standing] == [
+        (None, 1),
+        ("keep_found", 100),
+        ("resumed", 300),
+        ("keep_found", 400),
+        ("keep_found", 700),
+    ]
+    assert [entry["tick"] for entry in record.standing_lines(lines, 350)] == [1, 100, 300]
+
+
+def test_coming_back_at_the_tick_she_left_at_undoes_nothing():
+    # the starter was started again while the match went on: no load
+    lines = [line(100), line(900), line(900, "resumed"), line(950)]
+    assert [entry["tick"] for entry in record.standing_lines(lines, 1000)] == [100, 900, 900, 950]
+
+
+def test_two_loads_one_after_the_other_each_undo_what_came_after_their_tick():
+    lines = [line(100), line(900), line(500, "resumed"), line(600), line(200, "resumed"), line(250)]
+    assert [entry["tick"] for entry in record.standing_lines(lines, 9999)] == [100, 200, 250]
+
+
+def test_her_place_is_the_last_one_the_eye_showed_as_taken():
+    lines = [
+        line(1, "place_taking", place=2),
+        line(2, "place_taken", place=2),
+        line(50, "place_taken", place=5),
+        line(60, "keep_found", place=7),
+    ]
+    assert record.her_place(lines) == 5
+    assert record.her_place(lines[:1]) is None and record.her_place([]) is None
+
+
+def test_a_record_that_tells_of_a_later_tick_shows_that_the_match_was_loaded():
+    lines = [{"kind": "header", "tick": 1}, line(100), {"kind": "event", "name": "place_unknown"}]
+    assert record.later_than(lines, 99)
+    assert not record.later_than(lines, 100) and not record.later_than(lines, 5000)

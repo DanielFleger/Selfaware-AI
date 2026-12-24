@@ -15,15 +15,24 @@ The functions that read the bridge's lines are plain text work and are tested wi
 
 import re
 
-# The built-in computer player of a place is switched off by three writes, human entry first - the other order ended the
-# match after three ticks (runtime/live/erstes_spiel.py uebernehmen_start; written in vanilla on 22.12.2026, probe 1).
-HUMAN_ENTRY = 0x0191DE10  # source: erstes_spiel.py uebernehmen_start, one int per place
-PLAYER_DATA = 0x0115BDF8  # source: erstes_spiel.py uebernehmen_start, start of the players' data
-PLAYER_STEP = 0x39F4  # source: erstes_spiel.py uebernehmen_start, size of one player's data
-AI_TYPE = 0x2300  # source: erstes_spiel.py uebernehmen_start, PlayerData.aiType
-CURRENT_AI = (
-    0x0191DE7C  # source: erstes_spiel.py uebernehmen_start, currentAIArray, one int per place
+# The built-in computer player of a place is switched off by ONE write, its human entry. The game runs a computer player
+# where the entry is -1 and a computer player is named (isAIPlayer, game code 0x004010B0), and it counts a place as
+# taking part where the entry is not -1 OR a computer player is named (checkSkirmishGameDefeat, 0x00486600). Measured in
+# vanilla on 24.12.2026 (DD-Berichte/SAI/belege/2026-12-24_bau-mitschreiben/SAI_2026-12-24_probe_ein-eintrag.txt): with
+# the entry alone the Rat built nothing for 1480 ticks; a save of that state loaded, also as the first load of a game run.
+# Until that day she wrote three fields (entry 1, PlayerData.aiType 0, currentAI 0, as the older controller did). The
+# place then had no computer player any more, a load took the entry away, and the game ended the match within 9 ticks.
+HUMAN_ENTRY = 0x0191DE10  # source: Ghidra export symbols.json DAT_CurrentPlayerFullIDArray, one int per place
+COMPUTER_PLAYERS = range(1, 17)  # source: the lobby's computer players, 1 (the Rat, read 24.12.2026) to 16 (the Abbot)
+COMMANDS = (  # every command word her hands send; her starter looks for them in a game's bridge before she plays there
+    "poke",
+    "gebaeude",
+    "kosten",
+    "rohstoffkarte",
+    "platzsuche",
+    "baue",
 )
+EYE_HOOK = "eyeTick"  # source: ai/eye/install.py - the name of the piece it puts into a bridge so that the eye is loaded
 
 BRIDGE_RADIUS = 15  # source: logik.lua platzsuche, "tonumber(p.r) or 15" - the radius of a place search without r
 MAP_TILES = (
@@ -47,12 +56,38 @@ class NotStamped(Exception):
 
 
 def take_over_commands(slot):
-    """The three writes that switch the built-in computer player of this place off."""
-    return [
-        {"poke": HUMAN_ENTRY + slot * 4, "wert": 1},
-        {"poke": PLAYER_DATA + slot * PLAYER_STEP + AI_TYPE, "wert": 0},
-        {"poke": CURRENT_AI + slot * 4, "wert": 0},
-    ]
+    """The one write that makes a computer place hers: its human entry."""
+    return [{"poke": HUMAN_ENTRY + slot * 4, "wert": 1}]
+
+
+def seat(player):
+    """How a place reads for the game, from the eye's view of it:
+      "human"     a human sits there (entry 1, no computer player) - she can act for it without writing anything
+      "held"      a computer place whose entry is 1: its built-in computer player is silent, she holds it
+      "computer"  a computer place whose entry is -1: its built-in computer player plays
+      None        anything else, and nothing is written there. A place with entry -1 and no computer player does not
+                  take part for the game (a save of her older three-write take-over reads so after a load); other
+                  entries are network players.
+    A computer place is one whose two other fields agree: a computer player from 1 to 16, and the place's AI type one
+    above it (measured 24.12.2026: the Rat reads 1 and 2). Where the eye's addresses do not fit a game, these fields do
+    not come together, and she takes no place there.
+    """
+    entry, current, kind = (player.get(name) for name in ("human_entry", "current_ai", "ai_type"))
+    if current == 0 and kind == 0:
+        return "human" if entry == 1 else None
+    if current in COMPUTER_PLAYERS and kind == current + 1:
+        return {1: "held", -1: "computer"}.get(entry)
+    return None
+
+
+def unknown_commands(bridge):
+    """The command words of COMMANDS that a game's bridge does not know, from the text of its logik.lua."""
+    return [word for word in COMMANDS if "cmd.%s ~= nil" % word not in bridge]
+
+
+def loads_eye(bridge):
+    """True when a game's bridge loads the eye (ai/eye/install.py has put its piece into that logik.lua)."""
+    return EYE_HOOK in bridge
 
 
 def free_places(lines):
@@ -129,7 +164,7 @@ class Hands:
         return lines
 
     def take_over(self):
-        """The three writes, each one answered by the bridge, or NoAnswer."""
+        """The write that makes the place hers, answered by the bridge, or NoAnswer."""
         for command in take_over_commands(self.slot):
             self.ask(command, "POKE 0x%08X" % command["poke"])
 

@@ -1,11 +1,25 @@
-"""Start SamurAI in the vanilla game and let her play.
+"""Start SamurAI and let her play.
 
 Daniel 22.12.2026: "ein kleiner test im spiel ob ich selbstaendig ohne deine hilfe die samurai starten kann und sie kann
 schon selbstaendig spiele und ich kann gegen sie spielen".
 
-    py -3.11 ai/run.py             starts the game if it is not running, then plays every skirmish she is chosen in
-    py -3.11 ai/run.py --attach    never starts the game
-    py -3.11 ai/run.py --slot 2    she already holds place 2 of the running match (for probes)
+    py -3.11 ai/run.py                   starts the game if it is not running, then plays every skirmish she is chosen in
+    py -3.11 ai/run.py --attach          never starts the game
+    py -3.11 ai/run.py --slot 2          she plays place 2 of the match that runs or is loaded - also a place that
+                                         another computer player or a human played before
+    py -3.11 ai/run.py --instance NAME   another game than the base game (a name from VillageStudio/lib/instanzen.json)
+
+Which game: --instance, else the instance in SHC_INSTANZ, else the base game "vanilla" (Daniel 20.12.2026: tests in the
+base game). Before she starts or changes anything in a game she looks whether its bridge knows every command her hands
+send and loads the eye; in a match she does not act when the eye and the game's own list disagree (#371).
+
+Coming into a match (Daniel 24.12.2026: "es soll übernehmen können egal welches spiel geladne wird", #370): a fresh
+match, a loaded one, one that ran before this window opened - always the same way. First the match's record: the game
+marks a match with the second it was started and a saved game keeps that mark, so she finds the record of exactly this
+match and goes on in it; without one she says so and starts from what stands. Then her place: the one named with
+--slot, else the computer player's place the record names, else the one that shows SamurAI. A computer place becomes
+hers by one write, its human entry. A load takes that entry away; the eye in the game puts it back in the same tick, for
+the seat named in the bridge's seats.txt - an order this program writes and holds open while it runs.
 
 How she plays: the eye in the game (ai/eye) writes a view every game tick. For each view the brain (ai/brain/growth.py)
 names the next building or nothing, and the hands (ai/hands/hands.py) send the command through the bridge. A build counts
@@ -24,8 +38,7 @@ data/research/matches, English only - the game and its balance, the places, ever
 on, what the game answered and whether the eye confirmed it (ai/record/record.py). Her lines in this window stay
 German; they are for Daniel to read.
 
-What she does not do yet: military, market, defence, learning. A starter that is started in the middle of a match she
-already took over only watches - the game no longer shows which place was hers.
+What she does not do yet: military, market, defence, learning.
 """
 
 import atexit
@@ -37,6 +50,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 import uuid
 from ctypes import wintypes
 
@@ -59,6 +73,11 @@ record = load("samurai_record", "ai", "record", "record.py")
 
 MATCHES = os.path.join(REPO, "data", "research", "matches")  # one record per match (ai/record/record.py)
 SAMURAI = 17  # source: measured 22.12.2026, probe 1 - the eye shows aiType 17 on the abbot's place, which is SamurAI's
+HER_COMPUTER = SAMURAI - 1  # source: measured 24.12.2026 - the Rat read aiType 2 and computer player (currentAI) 1; hers by the same rule
+SEATS = "seats.txt"  # next to the bridge; the same file ai/eye/eye.lua reads (SEATS there)
+GENERIC_WRITE = 0x40000000  # source: WinNT.h GENERIC_WRITE
+SHARE_READ = 0x1  # source: WinNT.h FILE_SHARE_READ
+CREATE_ALWAYS = 2  # source: fileapi.h CREATE_ALWAYS
 MATCH_VIEW = 14  # source: selfaware.game.ucp.shc IN_PARTIE; the bridge's state showed view 14 in every probe match
 KEEPS = (
     40,
@@ -84,10 +103,27 @@ def building_table():
 
 class Player:
     """SamurAI in the running game. step() takes one view of the eye; everything she does goes through `send`.
-    `journal` keeps the match's record (record.Journal); without one she plays the same and writes nothing down."""
+
+    Whenever she comes into a match - a fresh one, a loaded one, one that ran before her window opened - she goes the same
+    way (Daniel 24.12.2026: "es soll übernehmen können egal welches spiel geladne wird"): find the match's record or begin
+    one, which place is hers, make it hers, take stock of what stands, play. Nothing is kept from the match before; what
+    she knew of this match comes back from its record.
+
+    `journal` keeps the match's record (record.Journal); without one she plays the same and writes nothing down.
+    `since` is the second, by this computer's clock, from which she has been watching: a match that began later she has
+    seen from its start (the game marks a match with the second it was started, the view's "seed")."""
 
     def __init__(
-        self, send, table, read_file, say, names=None, order_ticks=None, slot=None, journal=None
+        self,
+        send,
+        table,
+        read_file,
+        say,
+        names=None,
+        order_ticks=None,
+        slot=None,
+        journal=None,
+        since=None,
     ):
         self.send, self.table, self.read_file, self.say = send, table, read_file, say
         self.names = names or {}
@@ -95,13 +131,17 @@ class Player:
         self.types = {name: table[name]["laufzeit"] for name in PLAN}
         self.fixed_slot = slot
         self.journal = journal
+        self.since = since
+        self.met = {}  # the matches she came into while this program ran: mark -> the latest tick she saw there
         self.last = None
+        self.outside = False
         self.new_match()
 
     def new_match(self):
-        self.slot = self.taking = self.hands = self.home = self.trees = self.order = None
+        self.slot = self.how = self.hands = self.home = self.trees = self.order = None
         self.reach = hands.MAP_TILES
-        self.stopped = self.costs_noted = False
+        self.stopped = self.watching = self.taking = self.sat = self.costs_noted = False
+        self.came, self.memory = "fresh", []
         self.cost, self.no_place, self.bad, self.told = {}, set(), set(), set()
 
     def name(self, code):
@@ -140,6 +180,10 @@ class Player:
             if p["slot"] in held
         ]
 
+    def her(self, view):
+        """Her place as this view shows it, or None."""
+        return ([p for p in view["players"] if p["slot"] == self.slot] or [None])[0]
+
     def closing(self):
         """The game has ended: the last line of the record of the match she was in."""
         if self.last is not None:
@@ -155,56 +199,193 @@ class Player:
             )
             return None
         if view["view"] != MATCH_VIEW:
+            if self.last is not None and not self.outside:
+                self.note("event", self.last["tick"], name="match_left")
+            self.outside = True
             return None
-        first = self.last is None
-        if first or view["tick"] < self.last["tick"] or view.get("map") != self.last.get("map"):
-            self.new_match()
-            self.say("Gefecht auf der Karte „%s“ (Takt %d)." % (view.get("map"), view["tick"]))
-            if self.journal is not None:
-                self.journal.enter(view, self.places(view))
-            if self.fixed_slot is not None:
-                self.slot = self.fixed_slot
-                self.hands = hands.Hands(self.send, self.slot)
-                self.say("SamurAI spielt Platz %d (vorgegeben, schon übernommen)." % self.slot)
-                self.note("event", view["tick"], name="place_given", place=self.slot)
+        if self.came_in(view):
+            self.enter(view)
+        self.outside = False
         self.last = view
-        if self.stopped:
+        self.met[view.get("seed")] = view["tick"]
+        if self.stopped or self.watching:
             return None
-        if self.slot is None:
-            return self.find_place(view)
-        if not self.ready(view):
+        if self.slot is None and not self.find_place(view):
             return None
+        sat = self.sat
+        if not (self.seated(view) and sat and self.ready(view)):
+            return None  # the view that shows the place as hers ends with that: she takes stock and plays from the next
         return self.play(view)
 
+    def came_in(self, view):
+        """True when this view is her first of a match - or of the match as a load left it."""
+        last = self.last
+        if last is None or self.outside:
+            return True
+        if view.get("seed") != last.get("seed") or view.get("map") != last.get("map"):
+            return True  # another match
+        if view["tick"] < last["tick"]:
+            return True  # the same match at an earlier tick
+        if not self.sat:
+            return False
+        # she sat, and her seat was gone: only a load takes it away. Either the eye has put it back in that very tick
+        # (its count went up), or the place reads as the computer player's again.
+        if view.get("seats_kept", 0) != last.get("seats_kept", 0):
+            return True
+        return hands.seat(self.her(view) or {}) == "computer"
+
+    def enter(self, view):
+        """She comes into a match. Whatever she knew of the one before is dropped, and the record is settled first: the
+        one that tells of this very match, found by the mark the game gives a match, or a new one.
+        self.came says how she came: "fresh" (she sees the match from its start), "unrecorded" (it was under way and she
+        has no record of it), "resumed" (she has its record) or "loaded" (she has its record, and the match stood further
+        once than it does now)."""
+        seed, tick = view.get("seed"), view["tick"]
+        before = self.met.get(seed)
+        self.new_match()
+        self.say("Gefecht auf der Karte „%s“ (Takt %d)." % (view.get("map"), tick))
+        found = self.journal.find(seed) if self.journal is not None else None
+        if found:
+            path, lines = found
+            went_back = record.later_than(lines, tick) or (before is not None and before > tick)
+            self.came = "loaded" if went_back else "resumed"
+            self.memory = record.standing_lines(lines, tick)
+            self.journal.resume(path, lines, tick)
+            return
+        from_start = self.since is None or (seed is not None and seed >= self.since)
+        self.came = "fresh" if before is None and from_start else "unrecorded"
+        if self.journal is not None:
+            self.journal.enter(view, self.places(view))
+
     def find_place(self, view):
-        """Take over the place that shows SamurAI. The writes are repeated at every view until the eye shows the place
-        without a computer player; writing the same three values again changes nothing."""
+        """Which place is hers: the one Daniel named when he started her, else the one the match's record names, else
+        the one that shows SamurAI. True when she has one. A place she is not sure of is never guessed - she could build
+        for the human's castle. For the same reason the record gives her back only a computer player's place: a human's
+        place she plays only when Daniel names it, each time."""
         players = {p["slot"]: p for p in view["players"]}
-        if self.taking is not None and players.get(self.taking, {}).get("ai_type") == 0:
-            self.slot = self.taking
-            self.say("Platz %d übernommen (im Spiel bestätigt)." % self.slot)
-            self.note("event", view["tick"], name="place_taken", place=self.slot)
-            return None
-        mine = sorted(slot for slot, p in players.items() if p["ai_type"] == SAMURAI)
-        if not mine:
-            if self.once(
-                "In diesem Gefecht ist SamurAI nicht als Gegner gewählt. Sie schaut nur zu. (Wurde dieses Fenster "
-                "mitten in einer Partie neu gestartet, spielt sie erst im nächsten Gefecht wieder.)"
-            ):
-                self.note("event", view["tick"], name="not_chosen")
-            return None
-        if len(mine) > 1:
+        if any("human_entry" not in p for p in players.values()) or "seed" not in view:
             self.once(
-                "In diesem Gefecht sitzen %d SamurAIs. Sie spielt nur Platz %d."
-                % (len(mine), mine[0])
+                "Das Auge im Spiel nennt die Plätze nicht genau genug (älterer Stand von eye.lua). SamurAI spielt erst, "
+                "wenn das Spiel mit dem neuen Auge neu gestartet ist."
             )
-        if self.taking is None:
-            self.say("SamurAI sitzt auf Platz %d und übernimmt ihn." % mine[0])
-            self.note("event", view["tick"], name="place_taking", place=mine[0])
-        self.taking = mine[0]
-        self.hands = hands.Hands(self.send, self.taking)
-        self.hands.take_over()
-        return "take over"
+            return False
+        mine = sorted(slot for slot, p in players.items() if p["ai_type"] == SAMURAI)
+        noted = record.her_place(self.memory)
+        if self.fixed_slot is not None:
+            self.slot, self.how = self.fixed_slot, "told"
+        elif noted in players and hands.seat(players[noted]) in ("computer", "held"):
+            self.slot, self.how = noted, "record"
+        elif mine:
+            if len(mine) > 1:
+                self.once(
+                    "In diesem Gefecht sitzen %d SamurAIs. Sie spielt nur Platz %d."
+                    % (len(mine), mine[0])
+                )
+            self.slot, self.how = mine[0], "shown"
+        else:
+            if self.once(
+                "Ich finde meinen Platz in dieser Partie nicht. Sag mir den Platz, dann übernehme ich ihn. Bis dahin "
+                "schaue ich nur zu."
+            ):
+                self.note("event", view["tick"], name="place_unknown")
+            return False
+        self.hands = hands.Hands(self.send, self.slot)
+        return True
+
+    def seated(self, view):
+        """Make her place hers; True once the eye shows it so.
+
+        A computer place is hers when its human entry is 1: that one write silences the built-in computer player, and
+        the place stays in the match (hands.seat). She sends the write at every view that shows the entry gone; after a
+        load the eye in the game has usually put it back before she looks (ai/eye/eye.lua, keep_seats). A human's place
+        needs no write. A place that is neither is left alone."""
+        tick = view["tick"]
+        player = self.her(view) or {}
+        reads = hands.seat(player)
+        if reads == "computer":
+            if not self.taking:
+                self.taking = True
+                self.say("SamurAI sitzt auf Platz %d und übernimmt ihn." % self.slot)
+                self.note("event", tick, name="place_taking", place=self.slot, how=self.how)
+            self.hands.take_over()
+            return False
+        if reads is None:
+            if self.once(
+                "Platz %d ist für das Spiel weder der Platz eines Menschen noch der eines Computerspielers. Ich schreibe "
+                "nichts und schaue nur zu." % self.slot
+            ):
+                self.note("event", tick, name="place_refused", place=self.slot, how=self.how)
+            self.watching = True
+            return False
+        if self.sat:
+            return True
+        self.sat = True
+        goes_on = record.her_place(self.memory) == self.slot
+        if self.came == "unrecorded":
+            line = (
+                "Zu dieser Partie habe ich keine Aufzeichnung. Ich übernehme Platz %d und fange mit dem an, was dasteht."
+            )
+        elif goes_on and self.came == "loaded" and reads == "held":
+            line = "Diese Partie wurde geladen. Ich habe Platz %d wieder als besetzt eingetragen und spiele weiter."
+        elif goes_on and self.came == "loaded":
+            line = "Diese Partie wurde geladen. Ich spiele Platz %d weiter."
+        elif goes_on:
+            line = "Diese Partie kenne ich aus meiner Aufzeichnung. Ich spiele Platz %d weiter."
+        elif reads == "human":
+            line = "SamurAI spielt Platz %d. Dort sitzt kein Computerspieler; es war nichts umzustellen."
+        else:
+            line = "Platz %d übernommen (im Spiel bestätigt)."
+        self.say(line % self.slot)
+        self.note(
+            "event",
+            tick,
+            name="place_taken",
+            place=self.slot,
+            how=self.how,
+            human_entry=player["human_entry"],
+            current_ai=player["current_ai"],
+        )
+        if self.came == "unrecorded":
+            self.note("event", tick, name="no_record", place=self.slot)
+        if goes_on:
+            self.recall(self.memory)
+        return True
+
+    def recall(self, lines):
+        """What the record tells her of the match as it stands now: the places that did not work, the buildings the map
+        had no place for, an order the eye had not confirmed yet - and that she stopped sending in this match. That stop
+        ("Sie sendet in diesem Gefecht nichts mehr") holds for the match, not for one run of this program."""
+        waiting = None
+        if any(line.get("name") == "stopped" for line in lines):
+            self.stopped = True
+            self.say(
+                "HALT aus der Aufzeichnung: In diesem Gefecht ging ein Bauauftrag ohne SamurAIs Absender ins Spiel. Sie "
+                "sendet hier weiter nichts."
+            )
+        for line in lines:
+            spot = tuple(line["place"]) if line["kind"] != "event" and line.get("place") else None
+            if line["kind"] == "decision":
+                if line["answer"] == "queued":
+                    waiting = line
+                elif line["answer"] == "refused":
+                    self.bad.add(spot)
+                elif line["answer"] in ("no_place", "no_answer") and line["wanted"] in self.types:
+                    self.no_place.add(line["wanted"])
+            elif line["kind"] == "outcome":
+                if waiting and waiting["tick"] == line["order_tick"]:
+                    waiting = None
+                if line["result"] == "not_built":
+                    self.bad.add(spot)
+        if waiting and waiting["wanted"] in self.types:
+            code = waiting["wanted"]
+            count = waiting["because"]["have"].get(code, 0)
+            before = {"buildings": {"%d:%d" % (self.slot, self.types[code]): count}}
+            self.order = {
+                "code": code,
+                "place": tuple(waiting["place"]),
+                "tick": waiting["tick"],
+                "before": before,
+            }
 
     def keep_types(self, view, slot=None):
         """The keep types the eye shows: for one place, or for anyone."""
@@ -225,6 +406,14 @@ class Player:
                 return False
             keeps = self.hands.where(mine[0])
             if not keeps:
+                # the eye and the game's own list do not agree: her addresses do not fit this game (another program,
+                # another balance). She must not act on a view she cannot trust.
+                if self.once(
+                    "Auge und Spiel widersprechen sich: Das Auge zeigt auf Platz %d einen Bergfried, die Liste des "
+                    "Spiels nennt dort keinen. Ich spiele in diesem Spiel nicht." % self.slot
+                ):
+                    self.note("event", view["tick"], name="eye_mismatch", place=self.slot)
+                self.watching = True
                 return False
             home = keeps[0][2:]
             others = [
@@ -393,7 +582,25 @@ def only_one(name):
 GENERIC_READ = 0x80000000  # source: WinNT.h GENERIC_READ
 SHARE_ALL = 0x1 | 0x2 | 0x4  # source: WinNT.h FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE
 OPEN_EXISTING = 3  # source: fileapi.h OPEN_EXISTING
-_kernel = []  # kernel32 with CreateFileW declared, made at the first read
+_kernel = []  # kernel32 with CreateFileW declared, made at the first use
+
+
+def kernel():
+    if not _kernel:
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.CreateFileW.restype = wintypes.HANDLE
+        k32.CreateFileW.argtypes = [
+            wintypes.LPCWSTR,
+            wintypes.DWORD,
+            wintypes.DWORD,
+            ctypes.c_void_p,
+            wintypes.DWORD,
+            wintypes.DWORD,
+            wintypes.HANDLE,
+        ]
+        k32.CloseHandle.argtypes = [wintypes.HANDLE]
+        _kernel.append(k32)
+    return _kernel[0]
 
 
 def open_shared(path):
@@ -409,21 +616,7 @@ def open_shared(path):
         return io.open(path, "rb")
     import msvcrt
 
-    if not _kernel:
-        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
-        k32.CreateFileW.restype = wintypes.HANDLE
-        k32.CreateFileW.argtypes = [
-            wintypes.LPCWSTR,
-            wintypes.DWORD,
-            wintypes.DWORD,
-            ctypes.c_void_p,
-            wintypes.DWORD,
-            wintypes.DWORD,
-            wintypes.HANDLE,
-        ]
-        k32.CloseHandle.argtypes = [wintypes.HANDLE]
-        _kernel.append(k32)
-    k32 = _kernel[0]
+    k32 = kernel()
     handle = k32.CreateFileW(path, GENERIC_READ, SHARE_ALL, None, OPEN_EXISTING, 0, None)
     if handle in (None, ctypes.c_void_p(-1).value):  # WinBase.h INVALID_HANDLE_VALUE
         raise ctypes.WinError(ctypes.get_last_error())
@@ -484,6 +677,61 @@ def say(text):
         pass
 
 
+def game_trouble(bridge):
+    """What keeps her from playing in this game, as lines for Daniel; none when its bridge fits. Looked at before she
+    starts or changes anything there (#371)."""
+    try:
+        with io.open(os.path.join(bridge, "logik.lua"), encoding="utf-8", errors="replace") as f:
+            text = f.read()
+    except OSError:
+        return [
+            "In diesem Spielordner liegt keine Brücke (%s fehlt). Ich spiele hier nicht."
+            % os.path.join(bridge, "logik.lua")
+        ]
+    lines = [
+        "Dieses Spiel versteht den Befehl „%s“ nicht. Ich spiele hier nicht." % word
+        for word in hands.unknown_commands(text)
+    ]
+    if not hands.loads_eye(text):
+        lines.append(
+            "Die Brücke dieses Spiels lädt das Auge nicht (ai/eye/install.py baut es ein). Ich spiele hier nicht."
+        )
+    return lines
+
+
+def seat_order(slot):
+    """Which seat the eye in the game keeps hers (ai/eye/eye.lua, keep_seats): the place Daniel named, whichever
+    computer player sits there, else the first place of her own kind."""
+    return "%d:*" % slot if slot is not None else "*:%d" % HER_COMPUTER
+
+
+def hold_seats(bridge, slot):
+    """Write the order for the eye and keep the file open for as long as this program runs; returns what to hand to
+    release_seats. Others may read the file, nobody else may write it: by that the eye tells an order of a starter that
+    runs from one left over by a starter that was closed or died - Windows gives the file free when this program ends,
+    however it ends. An order nobody holds is not followed, so no built-in computer player is silenced by an old file."""
+    import msvcrt
+
+    path = os.path.join(bridge, SEATS)
+    k32 = kernel()
+    access = GENERIC_READ | GENERIC_WRITE
+    handle = k32.CreateFileW(path, access, SHARE_READ, None, CREATE_ALWAYS, 0, None)
+    if handle in (None, ctypes.c_void_p(-1).value):  # WinBase.h INVALID_HANDLE_VALUE
+        raise ctypes.WinError(ctypes.get_last_error())
+    held = msvcrt.open_osfhandle(handle, 0)
+    os.write(held, seat_order(slot).encode("ascii"))
+    return held
+
+
+def release_seats(held, bridge):
+    """She is gone: the order ends. Safe to call twice."""
+    for end in (lambda: os.close(held), lambda: os.remove(os.path.join(bridge, SEATS))):
+        try:
+            end()
+        except (OSError, TypeError):
+            pass
+
+
 def game_description(base):
     """What tells this game and its balance from another one, for the header of a record."""
     from selfaware.game.ucp import instanzen
@@ -511,6 +759,9 @@ def commit():
 
 
 def main(argv):
+    since = int(time.time())  # what the game marks a match with is this clock's second (Player, `since`)
+    if "--instance" in argv:  # the tool reads the instance from here at every call
+        os.environ["SHC_INSTANZ"] = argv[argv.index("--instance") + 1]
     from selfaware import limits
     from selfaware.game.ucp import shc
 
@@ -530,6 +781,21 @@ def main(argv):
             pass
         return 1
     say("SamurAI startet (Spielordner %s)." % base)
+    unfit = game_trouble(bridge)
+    if unfit:
+        for line in unfit:
+            say(line)
+        return 1
+    # before the game is started: the eye keeps her seat from the first tick of the first match, also a loaded one
+    try:
+        held = hold_seats(bridge, slot)
+    except OSError as error:
+        held = None
+        say(
+            "Ich kann dem Auge im Spiel meinen Platz nicht nennen (%s). Nach einem Laden trage ich ihn selbst wieder "
+            "ein; bis dahin spielt dort kurz der eingebaute Computerspieler." % error
+        )
+    atexit.register(release_seats, held, bridge)
     pid, proc = check.game_process(base)
     if not proc and "--attach" not in argv:
         say("Das Spiel läuft noch nicht. Ich starte es.")
@@ -558,20 +824,26 @@ def main(argv):
         getattr(limits, "BUILD_ORDER_TICKS", None),
         slot,
         journal=record.Journal(MATCHES, game_description(base), utc_now, new_id, say, commit()),
+        since=since,
     )
     # as a partner: a look with shc beside her (pruefe, zustand) must not lock her out of the command channel
     atexit.register(shc.share_channel().freigeben)
     stale, written = read_eye(eye_file)
     # what lies in the file when she starts is not new: it can be the last view of an earlier game run. Everything the
-    # eye writes from now on is new (mark) - also a view with the same tick, map and screen as this one
-    seen = mark(stale, written) if stale and slot is None else None
+    # eye writes from now on is new (mark) - also a view with the same tick, map and screen as this one. That holds for
+    # a place Daniel named too: on 24.12.2026 she took such a view for the running match when started with --slot, and
+    # sent her take-over into a game that was just starting (SAI_2026-12-24_probe_uebernahme-neu.txt, step 11).
+    seen = mark(stale, written) if stale else None
     change = k32.FindFirstChangeNotificationW(base, True, check.FILE_NOTIFY)
     if change in (None, check.BAD_HANDLE):
         say("Ich kann den Spielordner nicht beobachten (Fehler %d)." % ctypes.get_last_error())
         return 1
-    say(
-        "SamurAI wartet auf ein Gefecht, in dem sie als Gegner gewählt ist (letzter Kopf in der Auswahl)."
-    )
+    if slot is None:
+        say(
+            "SamurAI wartet auf ein Gefecht, in dem sie als Gegner gewählt ist (letzter Kopf in der Auswahl)."
+        )
+    else:
+        say("SamurAI wartet auf ein Gefecht und spielt dort Platz %d." % slot)
     trouble = None
     while True:
         if not proc:
@@ -584,6 +856,7 @@ def main(argv):
         if woke == len(handles) - 1 and proc:
             shc.empty_command_file()  # her last command must not run in the next game
             player.closing()
+            release_seats(held, bridge)
             say("Das Spiel ist beendet. SamurAI hört auf.")
             return 0
         if not k32.FindNextChangeNotification(change):
