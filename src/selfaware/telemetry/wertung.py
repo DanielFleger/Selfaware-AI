@@ -283,10 +283,67 @@ def _ziel(intent):
     return ("P", (int(m.group(1)), int(m.group(2)))) if m else None
 
 
+RECORD = re.compile(
+    r"^match_.+\.jsonl\.gz$"
+)  # a record of the new SamurAI (ai/record/record.py, new_path)
+_RECORD_MODULE = []
+
+
+def is_record(path):
+    """True for a record of the new SamurAI - one file per match, English, in data/research/matches."""
+    name = os.path.basename(path)
+    return bool(RECORD.match(name)) and ".snapshots." not in name
+
+
+def record_module():
+    """ai/record/record.py, loaded by its path: ai/ is no package. It is the one place that knows a record's shape."""
+    if not _RECORD_MODULE:
+        import importlib.util
+
+        path = os.path.join(workspace.ROOT, "ai", "record", "record.py")
+        spec = importlib.util.spec_from_file_location("samurai_record", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _RECORD_MODULE.append(module)
+    return _RECORD_MODULE[0]
+
+
+def record_place(path):
+    """The place the record names as SamurAI's own, or None."""
+    rec = record_module()
+    return rec.her_place(rec.read(path))
+
+
+def record_rounds(path):
+    """The rounds of a match from a record of the new SamurAI, in the shape zeilen() gives: her snapshots (every unit
+    and building of the map at a tick), with the columns under the names this module reckons with. A record has no
+    logbook of intents. A match that was loaded holds snapshots of the way it went before the load too; only the match
+    as it stands is given: a snapshot at a tick that is not later than the one before undoes what came from there on."""
+    rec = record_module()
+    units = {english: german for german, english in rec.tables.UNIT_COLUMNS.items()}
+    buildings = {english: german for german, english in rec.tables.BUILDING_COLUMNS.items()}
+    standing = []
+    for snapshot in rec.read(rec.snapshot_path(path)):
+        while standing and standing[-1]["tick"] >= snapshot["tick"]:
+            standing.pop()
+        standing.append(snapshot)
+    for snapshot in standing:
+        tables = []
+        for part, names in (("units", units), ("buildings", buildings)):
+            columns = [names[column] for column in snapshot[part]["columns"]]
+            rows = [dict(zip(columns, row, strict=True)) for row in snapshot[part]["rows"]]
+            tables.append({row["nr"]: row for row in rows})
+        yield snapshot["tick"], tables[0], tables[1], {}
+
+
 def zeilen(pfad):
-    """(Takt, Einheiten {nr: dict}, Gebaeude {nr: dict}, Logbuch {nr: dict}) je Zeile des Lageprotokolls."""
+    """(Takt, Einheiten {nr: dict}, Gebaeude {nr: dict}, Logbuch {nr: dict}) je Zeile des Lageprotokolls - oder je
+    Liste einer Aufzeichnung der neuen SamurAI (record_rounds)."""
     from selfaware.telemetry.lageprotokoll import intents_lesen
 
+    if is_record(pfad):
+        yield from record_rounds(pfad)
+        return
     with gzip.open(pfad, "rt", encoding="utf-8") as f:
         for z in f:
             r = json.loads(z)
@@ -298,9 +355,19 @@ def zeilen(pfad):
 
 def spieler_aus_name(pfad):
     """Spieler des Lenkers aus dem Dateinamen (_sp2); fehlt er (Aufzeichnungen bis 15.11., 183 von 222), gilt 1 - angenommen, nicht
-    gemessen: die Kurzfassung traegt dann spieler_angenommen."""
+    gemessen: die Kurzfassung traegt dann spieler_angenommen. A record of the new SamurAI names her place itself."""
+    if is_record(pfad):
+        return record_place(pfad) or 1
     m = re.search(r"_sp(\d+)", os.path.basename(pfad))
     return int(m.group(1)) if m else 1
+
+
+def player_assumed(path):
+    """True when the player a match is reckoned for is only assumed: no _sp in an older file's name, no place taken in a
+    record."""
+    if is_record(path):
+        return record_place(path) is None
+    return re.search(r"_sp\d+", os.path.basename(path)) is None
 
 
 class _Einheit:
@@ -706,7 +773,7 @@ def messen(pfad, sp=None):
             {"nr": b, "lord_tod": lord_tod.get(b), "wir": b == sp} for b in sorted(lord_da)
         ],
         "ergebnis": ergebnis,
-        "spieler_angenommen": re.search(r"_sp\d+", os.path.basename(pfad)) is None,
+        "spieler_angenommen": player_assumed(pfad),
         "ohne_taeter": {k: round(v, 3) for k, v in ohne_taeter.items()},
         "einheiten": [
             {

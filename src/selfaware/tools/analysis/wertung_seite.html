@@ -31,6 +31,7 @@ button, input, select { font: inherit; }
 .kopf .auge { font: 600 12px/1 "Barlow Condensed", Barlow, sans-serif; letter-spacing: .14em; text-transform: uppercase; color: #f3c58e; }
 .kopf select { background: rgba(255,255,255,.12); color: #fff; border: 1px solid rgba(255,255,255,.35); border-radius: var(--rund-pille); padding: 5px 14px; max-width: 520px; cursor: pointer; }
 .kopf select option { color: var(--tinte); }
+.kopf .wahl { display: flex; gap: 8px; align-items: center; min-width: 0; }
 .duell { display: flex; align-items: center; gap: 18px; margin-top: 14px; flex-wrap: wrap; }
 .spieler { display: flex; align-items: center; gap: 12px; background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.18); border-radius: 14px; padding: 8px 16px 8px 8px; min-width: 250px; }
 .spieler.wir { border-color: rgba(243,197,142,.7); }
@@ -140,7 +141,7 @@ details.regler select { border: 1px solid var(--linie); border-radius: 6px; padd
 </head>
 <body>
 <header class="kopf">
-  <div class="oben"><div class="auge">SamurAI · Wertungsmesser · Prototyp</div><select id="partie" title="Partie wählen (neueste zuerst)"></select></div>
+  <div class="oben"><div class="auge">SamurAI · Wertungsmesser · Prototyp</div><span class="wahl"><select id="balance" title="Balance wählen: das Spiel, in dem die Partie lief"></select><select id="partie" title="Partie wählen (neueste zuerst)"></select></span></div>
   <div class="duell" id="duell"></div>
 </header>
 <nav class="reiter">
@@ -160,7 +161,11 @@ details.regler select { border: 1px solid var(--linie); border-radius: 6px; padd
 "use strict";
 const S = { partien: [], partie: null, regler: [], mg: {}, verlauf: [], ansicht: "einheiten", sort: { k: "gesamt", ab: true },
   artSort: { k: "summe", ab: true }, spSort: { k: "zeit", ab: true }, suche: "", art: "alle", offen: new Set(), spiele: null,
-  historie: [], wahl: new Set(), spFilter: { aufstellung: false, logbuch: false }, anzeige: "punkte" };
+  historie: [], wahl: new Set(), spFilter: { aufstellung: false, logbuch: false }, anzeige: "punkte", balance: "alle" };
+// Wann ein Spiel begann, als sortierbarer Stempel: der Server nennt ihn; aeltere Antworten tragen ihn nur im Dateinamen
+const stempelVon = (x) => x.stempel || (x.datei.match(/\d{8}_\d{6}/) || [""])[0];
+const kurzDatei = (d) => d.replace(/^(lage|match)_/, "").replace(".jsonl.gz", "");
+const inBalance = (x) => S.balance === "alle" || x.balance === S.balance;
 // Rohwert in echter Einheit (Daniel 18:37 "in absolut wie viel ... gebaeudeschaden ... wie viele gebaeude ... ticks")
 const roh = (e, mg) => (e.roh || {})[mg] || 0;
 const rohText = (x) => (Math.abs(x) < 0.005 ? '<span class="null">·</span>' : zahl(x, Math.abs(x) >= 100 ? 0 : 2));
@@ -202,11 +207,19 @@ async function start() {
   try {
     const [p, r] = await Promise.all([holen("/api/partien"), holen("/api/regler")]);
     S.partien = p; regAnnehmen(r);
-    $("#partie").innerHTML = p.map((x) => `<option value="${esc(x.datei)}">${esc(x.zeit)} · ${x.kill_takt ? "Kill " + zahl(x.kill_takt, 0) : "kein Kill"} · ${esc(x.datei.replace("lage_", "").replace(".jsonl.gz", ""))}</option>`).join("");
+    const balancen = [...new Set(p.map((x) => x.balance))].sort();
+    $("#balance").innerHTML = `<option value="alle">alle Balancen (${p.length})</option>` + balancen.map((b) => `<option value="${esc(b)}">${esc(b)} (${p.filter((x) => x.balance === b).length})</option>`).join("");
+    $("#balance").onchange = async () => { S.balance = $("#balance").value; fuellePartien();
+      if (S.partie && !inBalance(S.partie)) await ladePartie((S.partien.filter(inBalance)[0] || {}).datei); else if (S.ansicht === "spiele") zeichneSpiele(); };
+    fuellePartien();
     $("#partie").onchange = () => ladePartie($("#partie").value);
     const a = adresseLesen(); if (a.ansicht) zeige(a.ansicht, true);
     await ladePartie(a.partie && p.some((x) => x.datei === a.partie) ? a.partie : (p[0] || {}).datei, true);
   } catch (ex) { fehler("Laden fehlgeschlagen: " + ex.message); }
+}
+function fuellePartien() {
+  $("#partie").innerHTML = S.partien.filter(inBalance).map((x) => `<option value="${esc(x.datei)}">${esc(x.zeit)} · ${esc(x.balance)} · ${x.kill_takt ? "Kill " + zahl(x.kill_takt, 0) : "kein Kill"} · ${esc(kurzDatei(x.datei))}</option>`).join("");
+  if (S.partie) $("#partie").value = S.partie.partie + ".jsonl.gz";
 }
 function regAnnehmen(r) { S.regler = r.regler; S.mg = r.messgroessen; S.verlauf = r.verlauf; S.handeln = r.handeln || { an: false }; S.stell = r.stell || null; }
 async function ladePartie(datei, ersetzen) {
@@ -233,7 +246,7 @@ function kopf() {
      <div class="kachel"><b class="zahl">${zahl(P.einheiten.length, 0)}</b><span>Kämpfer gewertet</span></div>
      <div class="kachel"><b class="zahl">${summe > 0 ? "+" : ""}${zahl(summe)}</b><span>Punkte gesamt</span></div>
      <div class="kachel" title="Zerstörungen, für die das Protokoll keinen eigenen Täter zeigt"><b class="zahl">${zahl(P.ohne_taeter.gebaeude_zerstoert, 0)}</b><span>Gebäude ohne Täter</span></div></div>`;
-  $("#stand").textContent = (P.logbuch ? "" : "ohne Logbuch: Denken und geplantes Warten nicht messbar · ") + (P.spieler_angenommen ? "Spieler angenommen · " : "") + "bis Takt " + zahl(P.letzter_takt, 0) + " · Rechnung v" + P.version;
+  $("#stand").textContent = (P.balance ? "Balance " + P.balance + " · " : "") + (P.partie.startsWith("match_") ? "Aufzeichnung der neuen SamurAI · " : "") + (P.logbuch ? "" : "ohne Logbuch: Denken und geplantes Warten nicht messbar · ") + (P.spieler_angenommen ? "Spieler angenommen · " : "") + "bis Takt " + zahl(P.letzter_takt, 0) + " · Rechnung v" + P.version;
 }
 
 // ---- Einheiten ----
@@ -330,17 +343,17 @@ function zeichneSpiele() {
   const v = $("#v-spiele");
   if (!S.spiele) { v.innerHTML = '<div class="leer">lade alle Spiele …</div>'; ladeSpiele(); return; }
   const st = S.spiele.stand;
-  let L = S.spiele.spiele.map(spielZeile);
+  let L = S.spiele.spiele.filter(inBalance).map(spielZeile);
   const jetzt = S.partie ? aufstellungText(S.partie) : "";
   if (S.spFilter.aufstellung && jetzt) L = L.filter((z) => aufstellungText(z.x) === jetzt);
   if (S.spFilter.logbuch) L = L.filter((z) => z.x.logbuch);
   const typen = [...new Set(L.flatMap((z) => z.arten.map((a) => a.typ)))].sort((a, b) => a - b);
   const namen = new Map(L.flatMap((z) => z.arten.map((a) => [a.typ, a.name])));
-  const k = S.spSort, w = (z) => k.k === "zeit" ? (z.x.datei.match(/\d{8}_\d{6}/) || [""])[0] : k.k === "summe" ? z.summe : k.k === "kill" ? (z.x.kill_takt || 1e9) : k.k.startsWith("t") ? ((z.arten.find((a) => a.typ === Number(k.k.slice(1))) || {}).je ?? -1e9) : 0;
+  const k = S.spSort, w = (z) => k.k === "zeit" ? stempelVon(z.x) : k.k === "summe" ? z.summe : k.k === "kill" ? (z.x.kill_takt || 1e9) : k.k.startsWith("t") ? ((z.arten.find((a) => a.typ === Number(k.k.slice(1))) || {}).je ?? -1e9) : 0;
   L.sort((a, b) => { const A = w(a), B = w(b), c = typeof A === "string" ? A.localeCompare(B) : A - B; return k.ab ? -c : c; });
   const max = Math.max(1e-9, ...L.map((z) => Math.abs(z.summe)));
   const pf = (s) => `<span class="pf">${k.k === s ? (k.ab ? "▼" : "▲") : ""}</span>`;
-  const stempel = (z) => (z.x.datei.match(/\d{8}_\d{6}/) || [""])[0];
+  const stempel = (z) => stempelVon(z.x);
   const zeilen = L.map((z, i) => {
     const x = z.x, gew = S.wahl.has(x.datei);
     const gegner = (x.spieler_anzeige || []).map((s) => `<span class="mini" title="${esc(s.name)}${s.lord_tod ? " – Lord gefallen bei Takt " + s.lord_tod : ""}">${s.bild ? `<span class="bild" style="background-image:url('${esc(s.bild)}');background-size:cover"></span>` : `<span class="bild">${esc(s.name.slice(0, 2))}</span>`}${esc(s.name)}${s.lord_tod ? " ✝" : ""}</span>`).join(' <span class="hinweis">gegen</span> ');
@@ -349,7 +362,7 @@ function zeichneSpiele() {
       const c = S.historie.filter((c2) => c2.zeit && c2.zeit < stempel(L[i - 1]) && c2.zeit >= stempel(z));
       if (c.length) hist = `<tr class="historie"><td colspan="${7 + typen.length}">Danach geändert: ${c.slice(0, 6).map((c2) => `<code>${esc(c2.hash)}</code>${esc(c2.text.slice(0, 90))}`).join(" · ")}${c.length > 6 ? " · … " + (c.length - 6) + " weitere" : ""}</td></tr>`; }
     return hist + `<tr class="zeile" data-d="${esc(x.datei)}" title="Klicken: dieses Spiel öffnen"><td><input type="checkbox" data-w="${esc(x.datei)}" ${gew ? "checked" : ""} title="zum Vergleich wählen"></td>
-      <td class="l zahl">${esc(x.zeit)}</td><td class="l">${gegner || '<span class="hinweis">–</span>'}</td><td class="l"><span class="marke ${x.ergebnis}">${ERG[x.ergebnis] || x.ergebnis}</span>${x.logbuch ? "" : ' <span class="hinweis" title="ohne Logbuch: Denken und geplantes Warten nicht messbar">ohne Logbuch</span>'}</td>
+      <td class="l zahl">${esc(x.zeit)} <span class="hinweis">${esc(x.balance || "")}</span></td><td class="l">${gegner || '<span class="hinweis">–</span>'}</td><td class="l"><span class="marke ${x.ergebnis}">${ERG[x.ergebnis] || x.ergebnis}</span>${x.logbuch ? "" : ' <span class="hinweis" title="ohne Logbuch: Denken und geplantes Warten nicht messbar">ohne Logbuch</span>'}</td>
       <td class="zahl">${x.kill_takt ? zahl(x.kill_takt, 0) : "–"}</td><td class="zahl gesamt">${pkt(z.summe)}</td><td class="balken-z">${balken(z.summe, max)}</td>
       ${typen.map((t) => { const a = z.arten.find((y) => y.typ === t); return `<td class="zahl">${a ? pkt(a.je) + (z.beste && z.beste.typ === t ? ' <span class="stern" title="beste Art dieses Spiels (Punkte je Einheit)">★</span>' : "") : '<span class="null">·</span>'}</td>`; }).join("")}</tr>`;
   }).join("");

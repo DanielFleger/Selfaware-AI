@@ -18,6 +18,7 @@ Liefert lokal (nur 127.0.0.1) eine Seite und diese Wege:
 Neue Spiele rechnet der Server selbst nach, sobald ihr Lenker beendet ist (alle nachsehen= Sekunden, Vorgabe NACHSEHEN_S).
 Aufruf: python -m selfaware.tools.analysis.wertung_seite [port=8771] [nachsehen=30]"""
 
+import calendar
 import glob
 import json
 import os
@@ -40,6 +41,11 @@ UCP_BILD = os.path.join(
 )
 # alle Aufzeichnungen seit 06.10., auch ohne _sp und mit Vorsilbe (lage_ablauf_fein_...) - nie mit Pfadteilen
 NAME_OK = re.compile(r"^lage_[A-Za-z0-9_]*?\d{8}_\d{6}_i\w+\.jsonl\.gz$")
+# a record of the new SamurAI (ai/record/record.py, new_path): match_<UTC time>_<instance>_<id>.jsonl.gz - never a path,
+# and not the file of snapshots next to it
+RECORD_OK = re.compile(r"^match_(\d{8}T\d{6}Z)_[a-z0-9-]+_[0-9a-f]+\.jsonl\.gz$")
+MATCHES = "matches"  # the folder of those records below workspace.DATA (ai/run.py MATCHES)
+UNKNOWN = "unbekannt"  # the balance of a match whose file does not tell it
 SPERRE = threading.Lock()
 BILDER = os.path.join(
     workspace.DATA, "wertung", "bilder"
@@ -119,7 +125,10 @@ def _plugin(sp):
 
 def spieler_anzeige(name, erg):
     """Je Spieler mit Lord: Nummer, Name, Bild, wann sein Lord fiel, ob wir es sind. Namen nur aus aufstellungen.json (belegt) -
-    sonst 'Spieler N' (Daniel 18:16: wer gegen wen, wer gestorben, wer gewonnen)."""
+    sonst 'Spieler N' (Daniel 18:16: wer gegen wen, wer gestorben, wer gewonnen). Eine Aufzeichnung der neuen SamurAI
+    sagt selbst, welcher Platz ihrer ist (record_players)."""
+    if RECORD_OK.match(name):
+        return record_players(name, erg)
     try:
         auf = (
             json.load(open(AUFSTELLUNGEN, encoding="utf-8"))
@@ -156,9 +165,90 @@ def _bild(k, name):
     return None
 
 
-def _liste():
-    """Alle Lageprotokolle, neueste zuerst - nur Name und Zeit aus dem Dateinamen, ohne eine Zwischenrechnung zu lesen."""
+def known(name):
+    """True for the file name of a match the page can show: an older Lageprotokoll or a record of the new SamurAI."""
+    return bool(NAME_OK.match(name or "") or RECORD_OK.match(name or ""))
+
+
+def source(name):
+    """Where the file of a match lies."""
+    if RECORD_OK.match(name):
+        return os.path.join(workspace.DATA, MATCHES, name)
+    return os.path.join(workspace.DATA, name)
+
+
+def changed(name):
+    """When a match's file was last written. For a record also the file of its snapshots: it is what the rating reads,
+    and it grows while the record itself stands."""
+    path = source(name)
+    written = os.path.getmtime(path)
+    if RECORD_OK.match(name):
+        try:
+            written = max(written, os.path.getmtime(W.record_module().snapshot_path(path)))
+        except OSError:
+            pass
+    return written
+
+
+def balance(name):
+    """The balance a match was played in, as the name of its game instance - numbers of two balances are never mixed
+    (Daniel 24.12.2026: "fixe dass es auch bei anderen balances funtkioniert nicht nur team liga"). A record names its
+    instance in its header. An older Lageprotokoll carries the instance's number in its name (_i2); the list of
+    instances names it. A file that does not tell is "unbekannt" - it is shown all the same."""
+    if RECORD_OK.match(name):
+        head = W.record_module().header(source(name)) or {}
+        instance = (head.get("game") or {}).get("instance")
+        return instance if isinstance(instance, str) and instance else UNKNOWN
+    number = re.search(r"_i(\d+)", name)
+    if not number:
+        return UNKNOWN
+    try:
+        from selfaware.game.ucp import instanzen
+
+        listed = instanzen.liste()
+    except Exception:
+        return UNKNOWN
+    for entry in listed.get("instanzen", []):
+        if str(entry.get("nummer")) == number.group(1) and entry.get("name"):
+            return entry["name"]
+    if any(str(entry.get("nummer")) == number.group(1) for entry in listed.get("archiv", [])):
+        return "Instanz %s (Archiv)" % number.group(1)
+    return UNKNOWN
+
+
+def record_players(name, erg):
+    """Who played in a record of the new SamurAI: her own place is the one the record names (the rating's "wir"). The
+    other players' names a record does not carry yet, so a plain name stands there instead of none."""
     aus = []
+    for sp in erg.get("spieler_liste") or []:
+        hers = bool(sp.get("wir")) and not erg.get("spieler_angenommen")
+        who = "SamurAI" if hers else "Spieler %d" % sp["nr"]
+        aus.append(
+            dict(sp, name=who, platz=None, bild=_bild({}, who) if hers else None, belegt=hers)
+        )
+    return aus
+
+
+def _liste():
+    """Alle Lageprotokolle und alle Aufzeichnungen der neuen SamurAI, neueste zuerst - nur Name und Zeit aus dem
+    Dateinamen, ohne eine Zwischenrechnung zu lesen."""
+    aus = []
+    for p in glob.glob(os.path.join(workspace.DATA, MATCHES, "match_*.jsonl.gz")):
+        n = os.path.basename(p)
+        m = RECORD_OK.match(n)
+        if not m:
+            continue
+        # a record's name carries world time; the older files carry this computer's time - shown and sorted as that
+        begun = time.localtime(calendar.timegm(time.strptime(m.group(1), "%Y%m%dT%H%M%SZ")))
+        stamp = time.strftime("%Y%m%d_%H%M%S", begun)
+        aus.append(
+            {
+                "datei": n,
+                "zeit": time.strftime("%d.%m.%Y %H:%M", begun),
+                "stempel": stamp,
+                "sortier": stamp + n,
+            }
+        )
     for p in glob.glob(os.path.join(workspace.DATA, "lage_*.jsonl.gz")):
         n = os.path.basename(p)
         if not NAME_OK.match(n):
@@ -169,7 +259,10 @@ def _liste():
             if m
             else ""
         )
-        aus.append({"datei": n, "zeit": zeit, "sortier": (m.group(0) if m else "") + n})
+        stamp = (
+            m.group(0) if m else ""
+        )  # when the match began, by this computer's clock: for the page's order
+        aus.append({"datei": n, "zeit": zeit, "stempel": stamp, "sortier": stamp + n})
     return sorted(aus, key=lambda x: x["sortier"], reverse=True)
 
 
@@ -180,7 +273,8 @@ def partien():
         aus.append(
             dict(
                 x,
-                groesse_kb=os.path.getsize(os.path.join(workspace.DATA, x["datei"])) // 1024,
+                groesse_kb=os.path.getsize(source(x["datei"])) // 1024,
+                balance=balance(x["datei"]),
                 kill_takt=z.get("kill_takt") if z else None,
                 einheiten=len(z["einheiten"]) if z else None,
             )
@@ -227,9 +321,8 @@ def _zwischen_pfad(name):
 
 def _zwischen_lesen(name):
     p = _zwischen_pfad(name)
-    quelle = os.path.join(workspace.DATA, name)
     try:
-        if os.path.getmtime(p) >= os.path.getmtime(quelle):
+        if os.path.getmtime(p) >= changed(name):
             with open(p, encoding="utf-8") as f:
                 return json.load(f)
     except (OSError, ValueError):
@@ -238,14 +331,20 @@ def _zwischen_lesen(name):
 
 
 def partie(name):
-    if not NAME_OK.match(name or "") or not os.path.exists(os.path.join(workspace.DATA, name)):
+    z = _partie(name)
+    z["balance"] = balance(name)
+    return z
+
+
+def _partie(name):
+    if not known(name) or not os.path.exists(source(name)):
         raise ValueError("unbekannte Partie: %r" % name)
     z = _zwischen_lesen(name)
     if z is not None:
         z["spieler_anzeige"] = spieler_anzeige(name, z)
     if z is None and name in laufende_dateien([name]):
         # das Spiel laeuft noch oder ist pausiert: ansehen ja, aber nichts ablegen - sonst stuende es halb gerechnet in "Spiele"
-        z = W.messen(os.path.join(workspace.DATA, name))
+        z = W.messen(source(name))
         z["laufend"] = True
         z["spieler_anzeige"] = spieler_anzeige(name, z)
         return z
@@ -253,7 +352,7 @@ def partie(name):
         with SPERRE:
             z = _zwischen_lesen(name)
             if z is None:
-                z = W.messen(os.path.join(workspace.DATA, name))
+                z = W.messen(source(name))
                 os.makedirs(ZWISCHEN, exist_ok=True)
                 with open(_zwischen_pfad(name), "w", encoding="utf-8") as f:
                     json.dump(z, f, ensure_ascii=False)
@@ -271,7 +370,7 @@ def kurz(name):
     """Kurzfassung eines Spiels (wertung.kurzfassung), None solange es noch nicht gerechnet ist."""
     p = _kurz_pfad(name)
     try:
-        if os.path.getmtime(p) >= os.path.getmtime(os.path.join(workspace.DATA, name)):
+        if os.path.getmtime(p) >= changed(name):
             with open(p, encoding="utf-8") as f:
                 return json.load(f)
     except (OSError, ValueError):
@@ -300,6 +399,8 @@ def spiele():
                     k,
                     datei=x["datei"],
                     zeit=x["zeit"],
+                    stempel=x["stempel"],
+                    balance=balance(x["datei"]),
                     spieler_anzeige=spieler_anzeige(x["datei"], k),
                 )
             )
@@ -361,9 +462,7 @@ def einheit_bilder():
 def _aktuell(name):
     """Zwischenrechnung liegt vor und ist nicht aelter als ihr Protokoll? (nur Zeiten vergleichen, nichts lesen)"""
     try:
-        return os.path.getmtime(_zwischen_pfad(name)) >= os.path.getmtime(
-            os.path.join(workspace.DATA, name)
-        )
+        return os.path.getmtime(_zwischen_pfad(name)) >= changed(name)
     except OSError:
         return False
 
@@ -374,11 +473,7 @@ def alle_rechnen():
     liste = [x["datei"] for x in _liste()]
     laufend = laufende_dateien(liste)
     offen = [
-        n
-        for n in liste
-        if n not in laufend
-        and not _aktuell(n)
-        and KAPUTT.get(n) != os.path.getmtime(os.path.join(workspace.DATA, n))
+        n for n in liste if n not in laufend and not _aktuell(n) and KAPUTT.get(n) != changed(n)
     ]
     if not offen:
         return 0
@@ -390,7 +485,7 @@ def alle_rechnen():
                 KAPUTT.pop(n, None)
             except Exception as ex:  # ein kaputtes Protokoll haelt die anderen nicht auf - es steht in der Liste der Fehler
                 # erst wieder versuchen, wenn sich die Datei aendert - sonst kaeme derselbe Fehler alle 30 s neu dazu
-                KAPUTT[n] = os.path.getmtime(os.path.join(workspace.DATA, n))
+                KAPUTT[n] = changed(n)
                 STAND["fehler"] = [f for f in STAND["fehler"] if not f.startswith(n + ":")]
                 STAND["fehler"].append("%s: %s: %s" % (n, type(ex).__name__, ex))
             STAND["fertig"] += 1
@@ -438,6 +533,17 @@ def stell_antwort():
     }
 
 
+def stell_or_none():
+    """The box "Schlaues Risiko" belongs to the earlier SamurAI: its modules load the command channel of their game
+    instance, and that breaks off where the instance's folder is missing (measured on the laptop, 24.12.2026: "Instanz
+    team-liga (2) gibt es nicht" - and with it the whole page did not load). The statistics do not need it: without
+    it this one box stays away."""
+    try:
+        return stell_antwort()
+    except RuntimeError:
+        return None
+
+
 def regler_antwort():
     handeln = RG.handeln_lesen()
     # Regler-Verlauf und Schalter-Verlauf in einer Liste, neueste zuerst (ADR-072)
@@ -474,7 +580,7 @@ def regler_antwort():
         ]
     )
     return {
-        "stell": stell_antwort(),
+        "stell": stell_or_none(),
         "handeln": {k: handeln.get(k) for k in ("an", "zeit", "wer", "grund")},
         "regler": W.regler_lesen(),
         "messgroessen": {
