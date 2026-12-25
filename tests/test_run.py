@@ -5086,23 +5086,16 @@ def test_with_ale_in_her_store_she_builds_an_inn_when_the_tax_it_carries_pays_fo
     assert 92 not in [b["mapper"] for b in bridge.builds()]
 
 
-def test_a_chapel_comes_once_when_a_peasant_is_free_and_her_reckoning_has_no_workplace_for_him(
-    monkeypatch,
-):
+def test_she_builds_no_chapel_one_gave_her_popularity_nothing(monkeypatch):
+    # team probe 22 (25.12.2026): a chapel on each of her places from tick 2600 and 3300 on, 250 gold each - and at tick
+    # 19557 the eye's pop_religion read 0 with 112 and 113 people
     p, said, notes, bridge, world, locked = comfortable(monkeypatch)
-    p.no_place = set(TABLE)  # the map has no place left for any workplace of hers
+    p.no_place = set(
+        TABLE
+    )  # the map has no place left for any workplace of hers: a peasant is free, and gold lies there
     guard = archers(run.army.GUARD_SIZE)
-    rich = run.army.GOLD_RESERVE + 250
-    p.step(scene(3, world, guard, gold=rich - 1, **CONTENT))
-    assert bridge.builds() == []  # one gold short of a chapel beside her reserve
-    p.step(scene(4, world, guard, gold=rich, **CONTENT))
-    assert [b["mapper"] for b in bridge.builds()] == [95]
-    assert notes.of("decision")[-1]["purpose"] == "popularity"
-    with_chapel = dict(CONTENT, buildings=dict(CONTENT["buildings"], **{"2:36": 1}))
-    p.step(scene(5, world, guard, gold=rich + 500, **with_chapel))
-    assert [b["mapper"] for b in bridge.builds()] == [
-        95
-    ]  # one chapel: she has no number yet for what it brings
+    p.step(scene(4, world, guard, gold=run.army.GOLD_RESERVE + 2000, **CONTENT))
+    assert bridge.builds() == []
 
 
 def test_wood_is_bought_for_the_armoury_of_a_chain_she_knows_to_pay():

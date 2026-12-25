@@ -1888,12 +1888,14 @@ class Player:
         An inn: when ale lies in her store and one more inn pays by her reckoning - the tax level her popularity then
         carries brings more gold a month than its innkeeper would bring in the best chain she knows (economy.inn_pays;
         the game's rules for ale and tax from shc-lexicon popularity_rules.json). The ale her inns need she keeps.
-        A chapel: one, and only when a peasant of hers is free and her reckoning names no workplace for him (`idle`) -
-        what a chapel's priest does for her popularity she has no number for yet; her record shows it afterwards."""
+        A chapel she does not build: one chapel on each of her places, standing from tick 2600 and 3300 on, gave
+        her popularity nothing at tick 19557 with 112 and 113 people (team probe 22, 25.12.2026: the eye's
+        pop_religion read 0 - the game's first step is a quarter of her people blessed), for 250 gold each. How
+        many chapels a step takes is not measured; `idle` is kept for the day it is."""
         if self.prices is None:
             return None
         have, gold = s["have"], self.gold_to_spare(picture)
-        inn, chapel = economy.INN, economy.CHAPEL
+        inn = economy.INN
         if inn in self.price:
             self.keep[works.ALE] = have.get(inn, 0) + 1
             worths = [self.value(ware) for ware in works.CHAINS]
@@ -1905,9 +1907,6 @@ class Player:
                 and economy.inn_pays(picture, have.get(inn, 0), worker, self.growing)
             ):
                 return inn
-        if chapel in self.price and idle and not have.get(chapel) and chapel not in self.no_place:
-            if self.price[chapel]["gold"] <= gold:
-                return chapel
         return None
 
     def gold_to_spare(self, picture):
