@@ -606,15 +606,41 @@
    "seen_by_daniel": false
   },
   {
+   "id": "eco.opening_order",
+   "area": "economy_scaling",
+   "name": "Opening: stores first, then people, then walls and weapons",
+   "when": "The first months of a match, no castle handed to her.",
+   "do": "In the very first tick: the old stockpile down, the new one between iron and stone (or wood) with room for a weapons industry. Then granary, market, hovels and about ten woodcutters spread over the near wood around the stockpile. Then apple farms, a second row later for seasoning. Then inns and bought ale. Then low walls far out around the whole ground, behind them a moat 3 to 4 tiles wide and one gatehouse with a drawbridge. While the men dig: 3 to 4 armouries and workshops in blocks of four.",
+   "effect": "Daniel's order from many matches (experience); not measured against the one she plays. The start wood of 100 pays for it: granary 5, market 5, four hovels 24, ten woodcutters 30, seven apple farms 35 make 99 (base game costs).",
+   "cost": "The start wood; the mercenary post (10 wood) waits until the woodcutters stand.",
+   "weigh": "He also plays the apple farms before the woodcutters. Wood runs out, he says, so iron and stone decide the place of the stockpile; what the move is worth on the map at hand is reckoned in eco.stockpile_between_stone_and_iron. For the first thing to move he wrote 'granary'; that is the stockpile: no granary stands at the start (her own snapshots of 25.12.2026, tick 71). All the start wood into woodcutters and none into hovels froze the people for 4,600 ticks (Wissensregister.md L13).",
+   "counter": "An early raid on stores that no wall covers yet.",
+   "uses": [
+    "ecs.growth",
+    "ecs.layout_throughput",
+    "eco.placement_check",
+    "ecs.seasoning",
+    "eco.storage"
+   ],
+   "lexicon": [
+    "army_rules.json stockpile_place",
+    "army_rules.json workshop_blocks",
+    "army_rules.json ale_stock"
+   ],
+   "status": "track",
+   "source": "daniel 25.12.2026 (his answers on raids, castle, opening and control)",
+   "seen_by_daniel": false
+  },
+  {
    "id": "eco.stockpile_between_stone_and_iron",
    "area": "economy",
    "name": "Stockpile between stone and iron",
-   "when": "Her start wood is built with, and a place with room for the block, its extensions and her workshops lies between stone and iron (near the wheat too when she plans bread).",
-   "do": "Sell or build with what the old stockpile holds, tear it down empty, place the new one at once; everything that works from it goes beside it.",
-   "effect": "Team-Liga, 06.10.2026: 10 to 40 men in 3,665 instead of 5,349 ticks (-31 %). The earlier SamurAI did it: src/selfaware/macro/economy.py, standort.py.",
-   "cost": "Up to four pieces that are neither sold nor built with are lost; nobody can deliver between the two orders.",
+   "when": "The first tick of a match - or later, once what lies in the old one is sold or built with. A place with room for the block, its extensions and her workshops lies between stone and iron (near the wheat too when she plans bread).",
+   "do": "Reckon the yield of every ware she lives on for the old place and for the possible new ones and take the best. Then tear the old stockpile down and place the new one at once; everything that works from it goes beside it. In any case put the ox tethers right beside the stone pile.",
+   "effect": "In the first tick it holds nothing yet: the start goods come in one by one, one piece every 4 ticks, first the wood, then the stone (UpdateStockpile @ 00412360; 49 stone at tick 596 in her own matches). What lies in it is gone when it is torn down: 10 wood after 40 ticks, all 100 after 400. What has not come in yet waits for the new one. Team-Liga, 06.10.2026: 10 to 40 macemen in 3,665 instead of 5,349 ticks (-31 %) with the stockpile on the green land beside the dairy farms and bought iron; it was the leather's way that got short. For each ware ask who sets the pace, never take a mean over all buildings. Green Haven, places 2 and 3, straight lines, matches of 25.12.2026: iron 43 / 44, stone 47 / 50, the nearest ten trees 44 / 45 tiles from the start stockpile; from the place between iron and stone 3, 3 and 33. Iron: about 9 % more here (3 to 16 % by match and place). A mine makes a load every 1,700 ticks and the fetcher keeps up with it to about 50 tiles; beyond that the way sets the pace (1,900 ticks at 58 to 60 tiles, 2,100 farther off). Stone: 1.4 times at most, for a quarry breaks a stone every 250 ticks (8 of them are 12 on the ox) and 72 % were fetched; a tether right beside the pile should get there without moving anything (60 to 66 % of its man's time went into carrying over 8 tiles). Wood: 1.1 times a man there, 1.4 times beside the trees, where the ore lies 80 to 110 tiles off. The other gain is room for the workshops. The earlier SamurAI did it: src/selfaware/macro/economy.py, standort.py.",
+   "cost": "Later: up to four pieces that are neither sold nor built with; nobody can deliver between the two orders.",
    "weigh": "While a stockpile stands the game takes another one only beside it. The command to tear down has not been tried in the base game.",
-   "counter": "A store far from the keep is easier to raid.",
+   "counter": "A store far from the keep is easier to raid: that place lies 49 to 50 tiles from her keep. If no place is clearly better for the wares she lives on, the stockpile stays at the keep.",
    "uses": [
     "ecs.layout_throughput",
     "eco.storage",
@@ -625,7 +651,76 @@
     "army_rules.json stockpile_place"
    ],
    "status": "track",
-   "source": "daniel 25.12.2026 (his explanation of units, raids, castle, economy and team play)",
+   "source": "daniel 25.12.2026 (his explanation and his answers of that day)",
+   "seen_by_daniel": false
+  },
+  {
+   "id": "eco.workshop_blocks",
+   "area": "economy",
+   "name": "Workshops in blocks of four beside the stockpile",
+   "when": "The start economy runs, and wood or iron comes in beyond what she builds with.",
+   "do": "3 to 4 armouries edge to edge; then blocks of four workshops as near to the stockpile as they fit, one tile free between them, no entrance blocked (it turns with the building); in the end about 24 workshops. Crossbows from wood; armour when iron lies near; a few swordsmiths (4 to 8); pikes for her own pikemen; maces when she goes for macemen.",
+   "effect": "Gold a man brings in 1,000 ticks by sale price with the stores beside the workshop: armour 77, crossbow 63, mace 49, pike 44, spear 41, sword 40, bow 35; with both stores side by side 5 tiles away 55, 31, 39, 25, 25, 33, 20 (reckoned).",
+   "cost": "The workshops, a man each, the raw material.",
+   "weigh": "Reckoned are only the earnings. How many armouries, workshops and swordsmiths is Daniel's experience; in 1,000 ticks with the stores side by side a swordsmith makes 40 gold and the armourer 77, out of one iron both make 45. Bought iron brings nothing at fear factor 0: 45 gold for goods of 45 gold; every point below brings 3 gold a round, 15 at -5. Daniel sees swordsmiths ahead of crossbows for gold; by the reckoning that begins at about 5 tiles of way.",
+   "counter": "Fire: workshops burn, and blocks stand close together.",
+   "uses": [
+    "eco.weapon_chain",
+    "eco.placement_check",
+    "ecs.layout_throughput",
+    "eco.chain_yield",
+    "ecs.payback"
+   ],
+   "lexicon": [
+    "army_rules.json workshops",
+    "army_rules.json workshop_blocks",
+    "army_rules.json market_prices"
+   ],
+   "status": "computed",
+   "source": "daniel 25.12.2026 (his answers on raids, castle, opening and control)",
+   "seen_by_daniel": false
+  },
+  {
+   "id": "eco.ale_stock",
+   "area": "economy",
+   "name": "Hold a few barrels of ale, no more",
+   "when": "Inns stand and the ale is bought.",
+   "do": "Keep 3 to 4 barrels for 6 to 8 inns; buy the next lot when the store falls below that.",
+   "effect": "An inn serves 30 people, full cover is worth +8 popularity a month. 8 inns drain 1.1 barrels a month, so four barrels last over three months.",
+   "cost": "20 gold a barrel, in lots of five.",
+   "weigh": "Every innkeeper first fetches up to 3 barrels, so the first lots are gone at once.",
+   "counter": "-",
+   "uses": [
+    "eco.ale_religion",
+    "eco.trade"
+   ],
+   "lexicon": [
+    "army_rules.json ale_stock"
+   ],
+   "status": "computed",
+   "source": "daniel 25.12.2026 (his answers on raids, castle, opening and control)",
+   "seen_by_daniel": false
+  },
+  {
+   "id": "eco.buy_leather_armour",
+   "area": "economy",
+   "name": "Buy leather armour instead of making it",
+   "when": "She arms crossbowmen or macemen.",
+   "do": "Buy the leather armour at the market; the farm ground goes to apples, wheat or hops.",
+   "effect": "No dairy farm and no tanner.",
+   "cost": "25 gold a man.",
+   "weigh": "Daniel: in the base game it is too cheap to spend farm ground on (experience; not reckoned against the tanner's chain).",
+   "counter": "-",
+   "uses": [
+    "eco.trade",
+    "eco.weapon_chain"
+   ],
+   "lexicon": [
+    "army_rules.json market_prices",
+    "army_rules.json european_cost"
+   ],
+   "status": "track",
+   "source": "daniel 25.12.2026 (his answers on raids, castle, opening and control)",
    "seen_by_daniel": false
   },
   {
@@ -636,7 +731,7 @@
    "do": "Do not sell the weapons and armour of the men she would lose; recruit again right after the fight.",
    "effect": "European units need gold and weapons: with both in store the refill waits for peasants only.",
    "cost": "The gold those weapons would have brought (30 for a crossbow, mace, sword or iron armour).",
-   "weigh": "Daniel: sell what is not needed; keep weapons only 'manchmal'.",
+   "weigh": "Daniel sells what is not needed and keeps weapons only now and then (experience).",
    "counter": "-",
    "uses": [
     "eco.weapon_chain",
@@ -644,7 +739,7 @@
     "eco.trade"
    ],
    "lexicon": [
-    "army_rules.json economy_ale_and_weapons",
+    "army_rules.json market_prices",
     "army_rules.json european_cost"
    ],
    "status": "track",
@@ -654,24 +749,27 @@
   {
    "id": "eco.population_play",
    "area": "economy",
-   "name": "Play the population",
-   "when": "Late, with an engineers' guild, much gold and houses full.",
-   "do": "Buy many laddermen, dismiss them, set the tax to the highest level, stop food and ale, and put the people who are left into troops.",
-   "effect": "A dismissed soldier is a peasant again and pays tax: 2 gold a head and month at the highest level (600 with 300 people).",
-   "cost": "4 gold a ladderman; popularity falls by 6 a week and people leave.",
-   "weigh": "Belongs to eco.squeeze_end. How long it lasts is not measured.",
-   "counter": "-",
+   "name": "Population strategy",
+   "when": "A map with fixed resources and a castle that can be held, best with peace time: an anti-assassin wall and a moat behind it stand early. Or late, as the last push.",
+   "do": "Hundreds of woodcutters for wood and hovels, popularity at 95 or more as long as people come. Then put the woodcutters to sleep (wood into mills and water pots: three jobs each), no rations, ale asleep, the highest tax - and turn the free peasants into soldiers with the gold that comes in. Laddermen can be bought and dismissed: each is a taxpayer again.",
+   "effect": "At most 480 people in ten minutes. 480 people pay 960 gold a month at the highest tax, and even at the worst popularity only one leaves every 250 ticks. Daniel: a professional reaches 330 to 360, some over 400 (experience).",
+   "cost": "The highest tax alone takes 24 popularity a month; 4 gold a ladderman.",
+   "weigh": "Belongs to eco.squeeze_end. The moment to switch decides it and is not reckoned yet.",
+   "counter": "A raid while everybody is still a woodcutter.",
    "uses": [
     "ecs.growth",
     "eco.popularity_forecast",
+    "eco.peasants_workers",
     "mil.recruit"
    ],
    "lexicon": [
-    "army_rules.json population_strategy",
+    "army_rules.json population_growth",
+    "army_rules.json sleeping_buildings",
+    "army_rules.json highest_tax",
     "army_rules.json ladderman"
    ],
    "status": "track",
-   "source": "daniel 25.12.2026 (his explanation of units, raids, castle, economy and team play)",
+   "source": "daniel 25.12.2026 (his explanation and his answers of that day)",
    "seen_by_daniel": false
   },
   {
@@ -696,30 +794,78 @@
     "army_rules.json slinger",
     "army_rules.json pikeman"
    ],
-   "status": "track",
-   "source": "daniel 25.12.2026 (his explanation of units, raids, castle, economy and team play)",
+   "status": "computed",
+   "source": "daniel 25.12.2026 (his explanation and his answers of that day)",
    "seen_by_daniel": false
   },
   {
    "id": "mil.horse_archer_kite",
    "area": "military",
    "name": "Horse archers: ride on right after the shot",
-   "when": "Horse archers against towers, foot soldiers or siege engines.",
-   "do": "Order the shot, and the moment it has left the bow order the next tile out of the enemy's reach; come back for the next shot.",
-   "effect": "10.7 ticks a tile, the fastest unit; a shot every 78 ticks, the shortest of all archers, and it shoots while it rides; range 54.",
+   "when": "Early in small groups against workers; later many against foot soldiers, siege engines and men on towers.",
+   "do": "Order the shot, and the moment it has left the bow (about 54 ticks into it) order the next tile with sight of the target and out of the enemy's reach. Diagonally away when shots are in the air; break her own shot off only to dodge.",
+   "effect": "10.7 ticks a tile, with the knight the fastest unit; a shot every 78 ticks, and it shoots while it rides; range 54.",
    "cost": "80 gold each; 2 bolts kill one.",
-   "weigh": "Tested on the PC: the horse archer shoots while it rides, the crossbowman does not (Wissensregister.md S31). Needs an order for each unit at the right tick: a new move order before the arrow leaves (about 54 ticks into the shot) cancels it (read in the code, giveTribeMoveInstruction @ 005263a0 line 461).",
-   "counter": "Crossbowmen on towers, many at once.",
+   "weigh": "Tested on the PC: the horse archer shoots while it rides, the crossbowman does not (Wissensregister.md S31). A new move order before the arrow leaves cancels it (read in the code, giveTribeMoveInstruction @ 005263a0 line 461), so every unit needs its order at the right tick. That 100 to 200 of them storm even a fully manned Wolf castle is Daniel's experience, not measured.",
+   "counter": "Mangonels (seven stones a shot, spread), crossbowmen on towers.",
    "uses": [
     "mil.travel_time",
     "mil.position",
     "spc.paths"
    ],
    "lexicon": [
-    "army_rules.json horse_archer"
+    "army_rules.json horse_archer",
+    "army_rules.json dodging"
    ],
    "status": "track",
-   "source": "daniel 25.12.2026 (his explanation of units, raids, castle, economy and team play)",
+   "source": "daniel 25.12.2026 (his explanation and his answers of that day)",
+   "seen_by_daniel": false
+  },
+  {
+   "id": "mil.dodge_shots",
+   "area": "military",
+   "name": "Step aside once the shots are off",
+   "when": "Fast units walk or fight in reach of archers.",
+   "do": "Change direction after the enemy has shot: diagonally across his line, better still zigzag with a turn on every tile.",
+   "effect": "Of the arrows from 8 / 12 / 16 tiles these hit a single slave: straight at the archers 92 / 86 / 78 %, diagonally 69 / 49 / 32 %, zigzag towards them 25 / 2 / 1 %. Zigzag keeps 94 to 97 % of the way. In a group the arrow that misses its man hits the neighbour: eight slaves from 12 tiles on straight 87 %, zigzag side by side 38 %, zigzag with 5 tiles between them 4.5 %.",
+   "cost": "An order for each turn; in a group one for each man, and 5 tiles between them.",
+   "weigh": "Reckoned for every tick of runs recorded in the Team-Liga (all 1,407 arrows really shot came out right), European archers on level open ground; bolts, sling stones and the stones of engines are not checked. A man who walks (16 ticks a tile) is hit by 100 / 94 / 87 % straight at the archers, 90 / 76 / 39 % straight across, 66 / 74 / 44 % diagonally and 52 / 29 / 4 % on the zigzag towards them.",
+   "counter": "Many shooters at different moments, mangonels.",
+   "uses": [
+    "mil.travel_time",
+    "mil.position",
+    "spc.paths"
+   ],
+   "lexicon": [
+    "army_rules.json dodging"
+   ],
+   "status": "tested",
+   "source": "daniel 25.12.2026 (his answers on raids, castle, opening and control)",
+   "seen_by_daniel": false
+  },
+  {
+   "id": "mil.heap_behind_a_shield",
+   "area": "military",
+   "name": "One heap with a shield in it and one a tile ahead",
+   "when": "A heap of melee units has to cross ground under arrows.",
+   "do": "One portable shield on the heap's own tile for all sides, a second one a tile ahead towards the main group of shooters. Order them with free speeds (a human's double click on the target): then shield, slaves and macemen all take 12 ticks a tile. On a plain order the others walk (16) and the shield runs ahead.",
+   "effect": "In the heap it catches three of four arrows and bolts over all directions, of sling stones from the ground 58 %, whatever its number: 99 to 100 % of those that come at 22 degrees or more to the rows of tiles, because big engines are hit from the diagonal neighbour tile already. Below 15 degrees only 4 of 10 and hardly any sling stone from the ground: there the smallest unit number is hit first. One tile ahead it catches these, too, but only from its own direction. It stands 400 arrows or 134 bolts. Reckoned with the game's flight path for a standing heap on flat ground, arrows and bolts up to 54 tiles, sling stones up to 22, shooters up to 200 high.",
+   "cost": "5 gold and an engineer (30 gold) each.",
+   "weigh": "Not tried in a match; whether the shield in front keeps its one tile on the march is not measured. With one shield only: in the heap when the shooters stand at a slant or on several sides, in front when they stand in a row with the heap. Fire hits everybody on the tile.",
+   "counter": "Fire, a catapult's stone (the shield is gone at once), spread melee.",
+   "uses": [
+    "mil.stack_spread",
+    "mis.siege_engines",
+    "mil.position"
+   ],
+   "lexicon": [
+    "army_rules.json heap_and_shield",
+    "army_rules.json portable_shield",
+    "army_rules.json maceman",
+    "army_rules.json mixed_groups"
+   ],
+   "status": "computed",
+   "source": "daniel 25.12.2026 (his answers on raids, castle, opening and control)",
    "seen_by_daniel": false
   },
   {
@@ -728,7 +874,7 @@
    "name": "Shields ahead of the shooters",
    "when": "Her shooters have to stand in reach of enemy shooters.",
    "do": "Portable shields in one group with horse archers or archers, on the side the shots come from.",
-   "effect": "A shield takes 200 arrows or 67 bolts and walks as fast as an archer.",
+   "effect": "A shield takes 400 arrows or 134 bolts and is as fast as an archer. In a mixed group nobody but the shield runs (16 ticks a tile) unless the order gives free speeds (double click).",
    "cost": "5 gold and an engineer (30 gold) each; an engineers' guild.",
    "weigh": "They do no damage.",
    "counter": "Melee units, fire, catapults.",
@@ -738,7 +884,8 @@
    ],
    "lexicon": [
     "army_rules.json portable_shield",
-    "army_rules.json horse_archer"
+    "army_rules.json horse_archer",
+    "army_rules.json mixed_groups"
    ],
    "status": "track",
    "source": "daniel 25.12.2026 (his explanation of units, raids, castle, economy and team play)",
@@ -762,7 +909,7 @@
    "lexicon": [
     "army_rules.json slinger"
    ],
-   "status": "track",
+   "status": "computed",
    "source": "daniel 25.12.2026 (his explanation of units, raids, castle, economy and team play)",
    "seen_by_daniel": false
   },
@@ -793,9 +940,9 @@
    "name": "Fire throwers behind a narrow gap",
    "when": "Attackers have to come through a narrow place to her keep.",
    "do": "A handful of fire throwers behind it, out of melee reach; throw when they stand close together in it.",
-   "effect": "Almost every unit on a burning tile loses 50 health a tick (the lord 12, a fire thrower 5), however many stand there: an archer lasts 5 seconds, a European swordsman 12.5.",
+   "effect": "Almost every unit in the flame loses 50 health a tick (the lord 12, a fire thrower 5), however many stand there: an archer lasts 5 seconds, a European swordsman 12.5.",
    "cost": "100 gold each; range 11; 1 bolt kills one.",
-   "weigh": "'10 against 1000' is Daniel's word, not measured.",
+   "weigh": "The flame spares nobody on the tile, her own men neither, and it lights her ally's buildings. That ten of them beat a mass of swordsmen is Daniel's experience, not measured.",
    "counter": "Shooters from afar, spreading out.",
    "uses": [
     "mil.fire_weapon",
@@ -818,7 +965,7 @@
    "do": "Pikemen first to draw the arrows; behind them the strong ones in one clump: assassins, macemen, monks, Arabian swordsmen.",
    "effect": "50 arrows for a pikeman against 15 for a maceman and 10 for an assassin.",
    "cost": "20 gold, pike and iron armour each; 24 ticks a tile, so the fast ones wait.",
-   "weigh": "Pikemen also dig moats, fastest of all.",
+   "weigh": "Pikemen also dig moats, fastest of all. Daniel: most players underrate pikemen and macemen (experience).",
    "counter": "Crossbows (17 bolts), fire.",
    "uses": [
     "mil.combat_forecast",
@@ -830,51 +977,76 @@
     "army_rules.json maceman"
    ],
    "status": "track",
-   "source": "daniel 25.12.2026 (his explanation of units, raids, castle, economy and team play)",
+   "source": "daniel 25.12.2026 (his explanation and his answers of that day)",
+   "seen_by_daniel": false
+  },
+  {
+   "id": "mil.against_the_snake",
+   "area": "military",
+   "name": "Arabian swordsmen against the Snake",
+   "when": "The enemy is the Snake, or somebody who fields only light units.",
+   "do": "Arabian swordsmen as the core. Decide first what for: kill it fast, or only ruin its economy and let it die out while she grows or fights somebody stronger.",
+   "effect": "In close combat he takes 100 to 200 a tick off them, they 10 to 20 off him; reckoned one beats nine spearmen who come one after another. 67 arrows until he falls.",
+   "cost": "80 gold each; 32 ticks a tile, slow at breaking walls.",
+   "weigh": "Daniel: about 10 are enough early, 20 to 30 against its finished castle (experience, not measured).",
+   "counter": "Its catapults: a stone kills him at once.",
+   "uses": [
+    "mil.combat_forecast",
+    "mil.recruit",
+    "opp.computer_ai"
+   ],
+   "lexicon": [
+    "army_rules.json against_the_snake",
+    "army_rules.json arabian_swordsman"
+   ],
+   "status": "track",
+   "source": "daniel 25.12.2026 (his answers on raids, castle, opening and control)",
    "seen_by_daniel": false
   },
   {
    "id": "mil.assassins_take_the_gatehouse",
    "area": "military",
    "name": "Assassins open the gate",
-   "when": "A closed castle whose gatehouse few men guard.",
-   "do": "Assassins over the wall by a way no soldier comes within 20 tiles of, take the gatehouse; the other units stand ready to walk in.",
-   "effect": "Makes room for her own units without breaking a wall.",
+   "when": "A closed castle with a gatehouse nobody stands on.",
+   "do": "Assassins over the wall beside the gatehouse by a way no soldier comes within 20 tiles of, onto its roof; the other units stand ready to walk in.",
+   "effect": "The game looks every 10 ticks: a gatehouse with an enemy on it or in its gateway and nobody of the owner's team there changes sides and opens - no wall has to be broken. Riders take an open gate the same way.",
    "cost": "60 gold each.",
-   "weigh": "Assassins show within 20 tiles of an enemy soldier.",
-   "counter": "Soldiers at the gate, dogs.",
+   "weigh": "They climb from the ground onto a wall only, never onto the gatehouse itself. They show within 20 tiles of an enemy soldier. Read in the code, not tried.",
+   "counter": "One soldier on the gatehouse or in its gateway, a low wall before the high one that touches no tower and no gatehouse, dogs.",
    "uses": [
     "mil.assassins",
     "mil.siege",
     "spc.paths"
    ],
    "lexicon": [
-    "army_rules.json assassin_sneaks"
+    "army_rules.json assassin_sneaks",
+    "army_rules.json gatehouse_taken"
    ],
-   "status": "track",
-   "source": "daniel 25.12.2026 (his explanation of units, raids, castle, economy and team play)",
+   "status": "computed",
+   "source": "daniel 25.12.2026 (his explanation and his answers of that day)",
    "seen_by_daniel": false
   },
   {
    "id": "mil.fire_into_the_camp",
    "area": "military",
-   "name": "Fire that jumps into the camp",
-   "when": "His buildings stand close together and no well of his stands near.",
-   "do": "Light a building from which the fire reaches the next ones - hovels, granary, armoury, workshops; several places at once.",
-   "effect": "Without a fire watch a building burns until it falls. Daniel: most AIs and humans hardly recover.",
+   "name": "Fire onto the campfire place, men beside it",
+   "when": "His buildings stand close to the campfire place and no well of his stands near.",
+   "do": "Light a building beside the place and the ones next to it, several at once; leave a few men within 15 tiles.",
+   "effect": "The peasants who arrive burn there (dead after 25 ticks): no workers, no recruits. While an enemy stands nearer than 15 tiles (skirmish) a human can tear nothing down there and place only what needs no distance (farms, iron mine, quarry, ox tether, pitch rig, woodcutter's hut) and, from 3 tiles on, stockpile, granary, armoury and siege engines.",
    "cost": "Slaves at 5 gold.",
-   "weigh": "The stockpile itself is not among the buildings that burn.",
-   "counter": "Wells and water pots, gaps between buildings, tearing burning ones down.",
+   "weigh": "The stockpile does not burn, and a fire thrower's flame does not light the place. The fire goes out by itself and comes back only while something beside it burns. For computer players the building stop is not read.",
+   "counter": "Gaps around the campfire place, wells and water pots, tearing the neighbours down in time.",
    "uses": [
     "mil.fire_weapon",
     "mis.multitask"
    ],
    "lexicon": [
     "army_rules.json fire_reaches_the_camp",
-    "army_rules.json raid_units"
+    "army_rules.json enemies_stop_building",
+    "army_rules.json arabian_cost"
    ],
-   "status": "track",
-   "source": "daniel 25.12.2026 (his explanation of units, raids, castle, economy and team play)",
+   "status": "computed",
+   "source": "daniel 25.12.2026 (his explanation and his answers of that day)",
    "seen_by_daniel": false
   },
   {
@@ -901,6 +1073,31 @@
    "seen_by_daniel": false
   },
   {
+   "id": "mil.wear_down_from_all_sides",
+   "area": "military",
+   "name": "Wear a castle down from several sides",
+   "when": "A closed castle that does not fall to the first attack.",
+   "do": "Many trebuchets with shields before them, from several sides at once; look for the weak spot at the flanks, fill the moat there, and send slaves and others in as soon as a gap is open - burning a finished economy can end the match.",
+   "effect": "Daniel's experience. A slave fills a moat tile in within about 220 ticks (Team-Liga); four strokes a tile, of 48 ticks for slave and spearman, 64 for archer, maceman and engineer, 60 for the pikeman.",
+   "cost": "150 gold and 3 engineers a trebuchet.",
+   "weigh": "Needs her to lead several groups to one moment.",
+   "counter": "A moat edge to edge, wells, a sally at the engines.",
+   "uses": [
+    "mis.siege_engines",
+    "mil.siege",
+    "mis.multitask",
+    "mil.fire_weapon"
+   ],
+   "lexicon": [
+    "army_rules.json trebuchet",
+    "army_rules.json portable_shield",
+    "army_rules.json moat"
+   ],
+   "status": "track",
+   "source": "daniel 25.12.2026 (his answers on raids, castle, opening and control)",
+   "seen_by_daniel": false
+  },
+  {
    "id": "mil.fire_ballista_finish",
    "area": "military",
    "name": "Fire ballistas finish what is damaged",
@@ -917,7 +1114,7 @@
    "lexicon": [
     "army_rules.json fire_ballista"
    ],
-   "status": "track",
+   "status": "computed",
    "source": "daniel 25.12.2026 (his explanation of units, raids, castle, economy and team play)",
    "seen_by_daniel": false
   },
@@ -938,8 +1135,99 @@
    "lexicon": [
     "army_rules.json knight"
    ],
-   "status": "track",
+   "status": "computed",
    "source": "daniel 25.12.2026 (his explanation of units, raids, castle, economy and team play)",
+   "seen_by_daniel": false
+  },
+  {
+   "id": "mil.castle_in_rings",
+   "area": "military",
+   "name": "A castle in rings, the economy inside",
+   "when": "Stone comes in, and the ground around her stores is free.",
+   "do": "From outside in: low wall, moat 3 to 4 tiles wide, crenellated wall and stone wall, big towers at the corners; the gatehouses two behind each other, the way through one tile wide; stores and workshops inside, the keep in the middle. Pitch ditches and killing pits before the wall, fire throwers on gatehouses, towers and keep, ballistas and mangonels on the towers. Fit the line to the ground and take stone and iron in where it goes.",
+   "effect": "Up on the wall only a third of the damage from below counts, nothing burns there, riders cannot follow; nobody walks over a finished moat.",
+   "cost": "Stone, engineers, and about 256 ticks of digging a moat tile and man.",
+   "weigh": "The model is the castle of the Udwin AI from Daniel's pictures; he finds it steady but clumsy and would build more freely.",
+   "counter": "Trebuchets (range 85), filling the moat, assassins through any gap.",
+   "uses": [
+    "mil.defend",
+    "mis.man_towers",
+    "eco.placement_check",
+    "spc.paths"
+   ],
+   "lexicon": [
+    "army_rules.json on_the_wall",
+    "army_rules.json moat",
+    "army_rules.json defence_kit",
+    "army_rules.json against_assassins"
+   ],
+   "status": "track",
+   "source": "daniel 25.12.2026 (his answers on raids, castle, opening and control)",
+   "seen_by_daniel": false
+  },
+  {
+   "id": "mil.low_wall_before_the_high_one",
+   "area": "military",
+   "name": "A low wall before the high one stops assassins",
+   "when": "Her castle has a high wall and the enemy can have assassins.",
+   "do": "A low wall on every tile outside that touches the high wall squarely - or a finished moat there. It touches no gatehouse, and a tower only where the two meet corner to corner: let the tower stand flush with the outer face of the high wall and end the low wall at its corner. Where a tower sticks out, leave one tile of finished moat between it and the low wall.",
+   "effect": "Assassins climb from the ground only and never from wall to wall; from the low wall (60) nobody steps onto a stone wall (90), as a step from wall to wall is 16 at most. Onto a tower or gatehouse beside the wall they walk at any height, also diagonally, and from there onto the high wall; only the tower's corner tile blocks the way.",
+   "cost": "The stone of the low wall.",
+   "weigh": "Two crenellated walls behind each other do not stop them: a crenellated wall has battlements on every second tile only. One gap is enough for an assassin. The first hit on a stone wall tile takes 20 off its height, then the step from the low wall is small enough: repair it. Read in the code and reckoned with its rules, not tried.",
+   "counter": "Breaking the low wall.",
+   "uses": [
+    "mil.defend",
+    "eco.placement_check"
+   ],
+   "lexicon": [
+    "army_rules.json against_assassins"
+   ],
+   "status": "computed",
+   "source": "daniel 25.12.2026 (his answers on raids, castle, opening and control)",
+   "seen_by_daniel": false
+  },
+  {
+   "id": "mil.guard_every_gatehouse",
+   "area": "military",
+   "name": "One soldier on every gatehouse",
+   "when": "She has a gatehouse, also inside her castle.",
+   "do": "One soldier of her own on each gatehouse at all times; when one was taken, clear the enemy off and send a man up.",
+   "effect": "The gatehouse cannot change sides while one of her team stands on it or in its gateway.",
+   "cost": "One soldier a gatehouse.",
+   "weigh": "Read in the code, not tried.",
+   "counter": "Shooters who kill that one man: two are safer.",
+   "uses": [
+    "mil.defend",
+    "mis.man_towers"
+   ],
+   "lexicon": [
+    "army_rules.json gatehouse_taken"
+   ],
+   "status": "computed",
+   "source": "daniel 25.12.2026 (his answers on raids, castle, opening and control)",
+   "seen_by_daniel": false
+  },
+  {
+   "id": "mil.catapults_behind_a_low_wall",
+   "area": "military",
+   "name": "Catapults behind the low wall",
+   "when": "Attackers gather before her wall.",
+   "do": "Catapults 4 or 5 tiles behind a low wall; trebuchets anywhere, also right behind a high wall.",
+   "effect": "From there nearly every stone clears the low wall to targets from 20 tiles on, about three of four at 15 tiles; over a stone wall only if that stands 15 tiles or more in front and the target 55 or more away, over a crenellated wall 20 and 65 (reckoned, level ground).",
+   "cost": "150 gold and 2 engineers a catapult.",
+   "weigh": "A stone that is lower than the wall is gone there. It does her own low wall no harm, but the first two on a tile of her own stone wall take 20 height each.",
+   "counter": "His own engines, a rush on the wall.",
+   "uses": [
+    "mis.siege_engines",
+    "mil.defend",
+    "mil.position"
+   ],
+   "lexicon": [
+    "army_rules.json shots_over_walls",
+    "army_rules.json catapult"
+   ],
+   "status": "computed",
+   "source": "daniel 25.12.2026 (his answers on raids, castle, opening and control)",
    "seen_by_daniel": false
   },
   {
@@ -948,18 +1236,18 @@
    "name": "Wall the lord in, a moat around him",
    "when": "She has stone, and her keep's surroundings are free.",
    "do": "Walls around the lord, a moat around the walls.",
-   "effect": "Attackers have to break through or climb.",
+   "effect": "Attackers have to break through, climb or fill the moat.",
    "cost": "Stone and men who dig (archer, spearman, pikeman, maceman, engineer, slave).",
-   "weigh": "Daniel: moat and walls are probably the hardest part. Assassins climb walls.",
-   "counter": "Assassins, siege towers, rams, tunnels.",
+   "weigh": "Daniel: moat and walls are probably the hardest part. A moat only holds edge to edge.",
+   "counter": "Siege towers, rams, tunnels, trebuchets.",
    "uses": [
     "mil.defend",
     "mil.lords",
     "spc.paths"
    ],
    "lexicon": [
-    "army_rules.json lord_walled_in",
-    "army_rules.json castle_is_hardest"
+    "army_rules.json moat",
+    "army_rules.json against_assassins"
    ],
    "status": "track",
    "source": "daniel 25.12.2026 (his explanation of units, raids, castle, economy and team play)",
@@ -970,8 +1258,8 @@
    "area": "military",
    "name": "Big towers with engines, crossbows, braziers and pitch",
    "when": "Her castle has stone and weapons.",
-   "do": "Big square or round towers with mangonels and ballistas, crossbowmen and archers on them; braziers beside the archers, pitch ditches before the wall; killing pits, now and then war dogs.",
-   "effect": "Archers beside a brazier light pitch ditches.",
+   "do": "Big square or round towers with mangonels and ballistas, crossbowmen and archers on them; fire throwers on gatehouses and keep; braziers beside the archers, pitch ditches before the wall; killing pits, now and then war dogs.",
+   "effect": "Archers beside a brazier light pitch ditches. A mangonel throws 7 stones a shot.",
    "cost": "Stone, engineers, weapons.",
    "weigh": "-",
    "counter": "Trebuchets (range 85).",
@@ -981,21 +1269,22 @@
     "mil.fire_weapon"
    ],
    "lexicon": [
-    "army_rules.json defence_kit"
+    "army_rules.json defence_kit",
+    "army_rules.json on_the_wall"
    ],
    "status": "track",
-   "source": "daniel 25.12.2026 (his explanation of units, raids, castle, economy and team play)",
+   "source": "daniel 25.12.2026 (his explanation and his answers of that day)",
    "seen_by_daniel": false
   },
   {
    "id": "mis.raid_early",
    "area": "military_scaling",
    "name": "Raid at the start",
-   "when": "The first game months.",
-   "do": "Raid as soon as a target can be reached without being shot at - or when what burns is worth more than the slaves who fall.",
-   "effect": "Daniel: at the start every building is worth more.",
-   "cost": "5 gold a slave.",
-   "weigh": "Against two Snakes no economy building stood outside their shooters' reach in the first 8,800 ticks (Daniel's match of 25.12.2026).",
+   "when": "The first game months, before his castle is closed.",
+   "do": "Slaves and assassins as soon as they can be had, horse archers in small groups at his workers.",
+   "effect": "Daniel: at the start every building is worth more; later his economy is walled in and gold lies in store (experience).",
+   "cost": "5 gold a slave, 60 an assassin, 80 a horse archer.",
+   "weigh": "Against two Snakes no economy building stood outside their shooters' reach in the first 8,800 ticks (Daniel's match of 25.12.2026): a raid that waits for a safe target does not start - see mis.sacrifice_for_more.",
    "counter": "Shooters over the farms.",
    "uses": [
     "mis.multitask",
@@ -1003,11 +1292,102 @@
     "mil.combat_forecast"
    ],
    "lexicon": [
-    "army_rules.json raid_timing",
-    "army_rules.json raid_units"
+    "army_rules.json arabian_cost",
+    "army_rules.json assassin_sneaks",
+    "army_rules.json horse_archer"
    ],
    "status": "track",
-   "source": "daniel 25.12.2026 (his explanation of units, raids, castle, economy and team play)",
+   "source": "daniel 25.12.2026 (his explanation and his answers of that day)",
+   "seen_by_daniel": false
+  },
+  {
+   "id": "mis.raid_targets_by_worth",
+   "area": "military_scaling",
+   "name": "The building he misses most first",
+   "when": "A raid can reach more than one building.",
+   "do": "Granary, armoury, market and the places he recruits at first; then quarries, iron mines, food, ale and weapon workshops; hovels in between.",
+   "effect": "Without market no trade, without mercenary post or barracks no new soldiers (read for computer players); whoever can hand out no food loses 8 popularity a month, a human too.",
+   "cost": "-",
+   "weigh": "The order is Daniel's experience. The later in the match, the less a building brings.",
+   "counter": "Walls around them, soldiers beside them, gold in store to build again.",
+   "uses": [
+    "mis.multitask",
+    "opp.computer_ai",
+    "opp.human"
+   ],
+   "lexicon": [
+    "army_rules.json raid_targets"
+   ],
+   "status": "track",
+   "source": "daniel 25.12.2026 (his answers on raids, castle, opening and control)",
+   "seen_by_daniel": false
+  },
+  {
+   "id": "mis.quick_through_the_fire",
+   "area": "military_scaling",
+   "name": "Quick where shots cannot be avoided",
+   "when": "Every way to the target lies in reach of his shooters.",
+   "do": "The way with the least time in their reach and the fewest walls and buildings to break; turn once the shots are off; walk on top of the walls where one can.",
+   "effect": "On a wall more than 30 above the shooter only a third of the damage counts, nothing burns there and riders cannot follow.",
+   "cost": "Some of the men.",
+   "weigh": "Which way is quickest depends on how his shooters stand: reckon it from the map of ways, not from a straight line.",
+   "counter": "Shooters spread over the towers, a moat.",
+   "uses": [
+    "spc.paths",
+    "mil.travel_time",
+    "mil.combat_forecast"
+   ],
+   "lexicon": [
+    "army_rules.json on_the_wall",
+    "army_rules.json dodging"
+   ],
+   "status": "track",
+   "source": "daniel 25.12.2026 (his answers on raids, castle, opening and control)",
+   "seen_by_daniel": false
+  },
+  {
+   "id": "mis.sacrifice_for_more",
+   "area": "military_scaling",
+   "name": "Give up a few for more",
+   "when": "A few cheap units can open what the others cannot do without them: sight, a fire, a drawn shot, a filled moat tile, the last blow at a granary.",
+   "do": "Reckon what they cost and what they open for the plan; send them when it opens more, and write that intention down with the order.",
+   "effect": "Daniel: safe targets are overrated; an earlier SamurAI could do it (src/selfaware/micro/tasks/assassinen.py _rest_anteil: the work left at a building; telemetry/wertung.py 'vorstoss').",
+   "cost": "The units, 5 gold a slave.",
+   "weigh": "Today her raids go only where nobody reaches them. A loss without a gain that was named before stays a mistake.",
+   "counter": "-",
+   "uses": [
+    "mil.combat_forecast",
+    "mis.multitask",
+    "mil.travel_time"
+   ],
+   "lexicon": [],
+   "status": "track",
+   "source": "daniel 25.12.2026 (his answers on raids, castle, opening and control)",
+   "seen_by_daniel": false
+  },
+  {
+   "id": "mis.strike_when_peace_ends",
+   "area": "military_scaling",
+   "name": "Strike right after the peace time",
+   "when": "A match with peace time, from its end to about 3 minutes later.",
+   "do": "In the last minutes stop building for the economy, sell the crossbows for gold and recruit in groups: about 50 shields, 50 horse archers, 60 pikemen, two groups of 40 assassins. Or rush a wall with a ram that has no moat behind it yet.",
+   "effect": "Daniel's experience from matches with fixed resources.",
+   "cost": "4,000 gold for 50 horse archers, 4,800 for 80 assassins; the pikemen need pikes and iron armour.",
+   "weigh": "Players often limit horse archers to 50 by agreement. Without peace time it goes differently: walls at once, defend, raid, grow, overwhelm later.",
+   "counter": "A moat behind the wall before the time is up.",
+   "uses": [
+    "mis.army_from_economy",
+    "mil.siege",
+    "mis.multitask"
+   ],
+   "lexicon": [
+    "army_rules.json portable_shield",
+    "army_rules.json horse_archer",
+    "army_rules.json pikeman",
+    "army_rules.json battering_ram"
+   ],
+   "status": "track",
+   "source": "daniel 25.12.2026 (his answers on raids, castle, opening and control)",
    "seen_by_daniel": false
   },
   {
@@ -1016,17 +1396,15 @@
    "name": "Split the roles in a team",
    "when": "She has an ally who builds an army.",
    "do": "One of the two goes for ranged units, the other for melee units; she looks at what her ally has and takes the other half.",
-   "effect": "Together a mixed army sooner than each alone.",
+   "effect": "Together a mixed army sooner than each alone (experience).",
    "cost": "-",
-   "weigh": "Daniel: 'Manchmal'.",
+   "weigh": "Daniel: now and then, not always.",
    "counter": "-",
    "uses": [
     "mis.army_from_economy",
     "opp.human"
    ],
-   "lexicon": [
-    "army_rules.json team_roles"
-   ],
+   "lexicon": [],
    "status": "track",
    "source": "daniel 25.12.2026 (his explanation of units, raids, castle, economy and team play)",
    "seen_by_daniel": false
@@ -1037,9 +1415,9 @@
    "name": "Share, and hand over before the end",
    "when": "An ally lacks what she has too much of - or her own castle falls.",
    "do": "Send gold, weapons or resources; when she cannot hold her keep any more, send everything to her ally first.",
-   "effect": "An ally with her goods may turn the match around.",
+   "effect": "An ally with her goods may turn the match around (experience).",
    "cost": "What she sends.",
-   "weigh": "Game command 113, sub kind 2, moves gold and goods from player to player (docs/research/Wissensregister.md S53, tested on the PC 04.11.2026); BEFEHLE.md section 13, not tried in the base game.",
+   "weigh": "Game command 113, sub kind 2, moves gold and goods from player to player (docs/research/Wissensregister.md S53, tested on the PC 04.11.2026); BEFEHLE.md section 13, not tried in the base game. Goods for which the ally has no room as a whole lot are lost: the sender pays, nothing arrives. So ask for his room first and send no more, as the game's own menu does.",
    "counter": "-",
    "uses": [
     "eco.trade",

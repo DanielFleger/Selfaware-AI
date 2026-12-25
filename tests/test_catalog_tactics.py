@@ -49,5 +49,4 @@ def test_the_tactics_of_daniels_explanation_point_at_entries_the_lexicon_has():
         "swordsman",
         "engineer_and_tunneler",
         "siege_tower",
-        "battering_ram",
     }
