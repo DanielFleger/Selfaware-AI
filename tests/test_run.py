@@ -7134,3 +7134,16 @@ def test_bought_wood_that_came_and_was_built_with_is_not_on_its_way_any_more_at_
     p.step(scene(2 * MONTH + 1, world, guard, wood=2, gold=200, **castle))
     # two woodcutters brought nothing in that month, and nothing is carried into the next one
     assert p.sums.get(W.WOOD) in (None, [0]) and p.bought == {}
+
+
+def test_a_purchase_on_its_way_does_not_make_the_months_harvest_smaller():
+    stands = dict(MARKET, **{"2:3": 2, "2:19": 1})
+    castle = {"peasants": 0, "food": 50, "workers": {"2:3": 2}, "buildings": stands, "gold": 200}
+    first = {key: castle[key] for key in ("workers", "buildings")}
+    p, said, notes, bridge, world, locked = seated(order_ticks=100, known={}, first=first)
+    guard, late = archers(run.army.GUARD_SIZE), 2 * MONTH - 10
+    p.step(scene(MONTH + 1, world, guard, wood=2, **castle))
+    p.step(scene(late, world, guard, wood=10, **castle))  # her two woodcutters brought eight pieces
+    p.bought_at, p.bought = (10, late, 5), {W.WOOD: 5}
+    p.step(scene(2 * MONTH + 1, world, guard, wood=10, **castle))
+    assert p.sums[W.WOOD] == [4.0] and p.bought == {W.WOOD: 5}

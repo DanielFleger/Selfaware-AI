@@ -2549,7 +2549,7 @@ def test_a_slave_under_way_is_not_sent_to_and_fro_by_a_shooter_who_shifts_at_the
     council, first = army.Council(), SLAVES[0]
     council.decide(dict(picture(others=slaves()), unguarded=open_to_her, shooters=[]))
     walking = dict(picture(others=slaves()), unguarded=open_to_her, raided={77: (4, goal)})
-    walking["positions"] = {**walking["positions"], first: (HOME[0] + 60, HOME[1])}
+    walking["positions"] = {**walking["positions"], first: (HOME[0] + 110, HOME[1])}
     for step in range(6):
         # the shooter's reach ends 1 to 4 tiles beside the straight way: inside the margin, never on the way itself
         at = (HOME[0] + 120, HOME[1] + reach + 1 + 3 * (step % 2))
@@ -2582,3 +2582,67 @@ def test_a_slave_under_way_goes_on_to_a_building_somebody_has_come_to_until_he_i
     gone.lit = {first: 77}
     gone.decide(at(60, raided={}))
     assert gone.lit == {}
+
+
+def test_a_man_is_taken_off_the_enemy_with_most_to_spare_not_off_the_nearest_one():
+    foes = [
+        unit(700, NEAREST, SWORDSMAN, off(HOME, 4)),
+        unit(701, NEAREST, SWORDSMAN, off(HOME, -4)),
+    ]
+    council = on_guard(HOST[:8])
+    council.decide(picture(HOST[:8], others=foes))
+    at = {foe: sorted(nr for nr, his in council.marks.items() if his == foe) for foe in (700, 701)}
+    assert [len(men) for men in at.values()] == [4, 4]
+    # one of the four at the first enemy falls, and an archer comes who takes one man
+    alive = [nr for nr in HOST[:8] if nr != at[700][0]]
+    archer = unit(702, NEAREST, ARCHER, off(HOME, 12))
+    council.decide(picture(alive, others=foes + [archer]))
+    men = sorted(council.marks.values())
+    assert [men.count(foe) for foe in (700, 701, 702)] == [3, 3, 1]
+
+
+def test_her_shooters_stay_on_her_keep_while_an_enemy_lord_stands_at_it():
+    # a lord is in no band of fighters: that somebody stands at her keep is what holds her shooters there
+    band = [unit(700 + i, NEAREST, SWORDSMAN, (OUT[0] + 3 + i, OUT[1])) for i in range(2)]
+    lord = unit(LORD_NR, NEAREST, LORD, off(HOME, 5))
+    seen = dict(moving_picture(band + [lord], None), tick=LATE)
+    orders = guards().decide(seen)
+    assert {o["because"]["reason"] for o in orders} == {"threat_at_home"}
+    assert "move" in {
+        o["verb"] for o in guards().decide(dict(moving_picture(band, None), tick=LATE))
+    }
+
+
+def test_her_men_do_not_leave_while_an_army_that_only_stands_near_would_take_her_keep_without_them():
+    west = off(HOME, -70)
+    raiders = [unit(700 + i, NEAREST, SWORDSMAN, (west[0] - 3 - i, west[1])) for i in range(8)]
+    camp = [unit(800 + i, 4, SWORDSMAN, (HOME[0] + 60, HOME[1] - 10 + i)) for i in range(20)]
+    seen = moving_picture(raiders + camp, None, estate=[west])
+    assert [band["heads_for"] for band in seen["bands"]] == [None, None]
+    orders = guards().decide(seen)
+    assert not [o for o in orders if o["verb"] == "attack"]
+    # her shooters are not held back: nobody is on his way to her keep
+    assert [o["verb"] for o in orders] == ["move"]
+
+
+def test_a_slave_under_way_goes_on_while_the_danger_lies_far_ahead_of_him():
+    goal = off(HOME, 200)
+    council, first = army.Council(), SLAVES[0]
+    council.decide(dict(picture(others=slaves()), unguarded=[(77, 4, goal)], shooters=[]))
+    guard = off(HOME, 120)  # a swordsman on his way, 24 tiles around whom nobody sets off through
+
+    def at(tiles):
+        seen = dict(picture(others=slaves()), unguarded=[(77, 4, goal)], raided={77: (4, goal)})
+        seen["hostile"] = {700: guard}
+        seen["positions"] = {**seen["positions"], first: off(HOME, tiles)}
+        return seen
+
+    caught_at = 120 - (army.CLASH - army.watch.MARGIN)
+    council.decide(at(caught_at - army.AHEAD - 1))
+    assert council.lit == {first: 77}
+    council.decide(at(caught_at - army.AHEAD))
+    assert council.lit == {}
+    # from her keep nobody sets off on that way at all
+    fresh = army.Council()
+    fresh.decide(at(0))
+    assert fresh.lit == {}
