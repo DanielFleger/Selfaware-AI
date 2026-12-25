@@ -2108,8 +2108,6 @@ class Player:
         tick = view["tick"]
         if self.stopped:
             return
-        if self.market_shut == tick // economy.MONTH_TICKS:
-            return  # the market took no purchase of hers this game month
         if self.bought_at is not None:
             wood, since = self.bought_at
             open_still = self.order_ticks is None or tick - since <= self.order_ticks

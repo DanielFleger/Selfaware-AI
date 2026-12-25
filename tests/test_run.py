@@ -5213,6 +5213,13 @@ def test_gold_for_a_host_she_does_not_raise_is_free_and_a_view_without_the_lists
     assert p.gold_to_spare(blind) == 5000 - run.army.GOLD_RESERVE - chest
     p.held = {1: host + 20}
     assert p.gold_to_spare(seen) == 5000 - run.army.GOLD_RESERVE
+    # an open need that is not her host holds its gold back; her host's gold is set aside once, by the chest
+    p.held = {}
+    three_archers = {"purpose": "keep_guard", "unit_type": ARCHER, "missing": 3}
+    for_her_host = {"purpose": "host", "unit_type": SWORDSMAN, "missing": host}
+    p.open_needs = [three_archers, for_her_host]
+    spare = 5000 - run.army.GOLD_RESERVE - chest - 3 * run.army.PRICE[ARCHER]
+    assert p.gold_to_spare(seen) == spare
 
 
 def test_a_chain_with_people_in_it_that_brings_nothing_for_her_last_months_is_worth_nothing():
@@ -5429,3 +5436,86 @@ def test_with_as_many_men_as_his_castle_takes_there_is_nothing_to_hold_and_her_l
     assert (
         len([line for line in said if "Er zieht mit" in line]) == 1
     )  # said once in this game month
+
+
+def test_a_pit_waits_while_a_building_of_hers_was_ordered_at_this_view():
+    # her pits take the wood she has no better use for at that moment
+    p, said, notes, bridge, world, castle = ringed()
+    view_now = scene(8, world, KEEPERS, wood=6, **castle)
+    units = run.situation.units_seen(
+        run.record.tables.table(world("lagebild.txt"), run.record.tables.UNIT_COLUMNS)[1], 2
+    )
+    picture = run.situation.read(view_now, units, {2: HOME, 1: OTHER}, 2)
+    p.pits(8, picture, STORE, GRANARY["b"], True)
+    assert pit_orders(bridge) == []
+    p.pits(8, picture, STORE, GRANARY["b"], False)
+    assert len(pit_orders(bridge)) == 1
+
+
+# --- five rules the third checker found no test for (his P19, 25.12.2026) ---
+
+
+def test_her_reckoning_looks_ahead_to_the_day_her_host_is_due_and_from_then_on_as_far_as_a_building_may_take():
+    p, said, notes, bridge, world, locked = seated()
+    due = run.army.NO_LORD_ATTACK_BEFORE - run.army.ATTACK_SIZE * run.army.ticks_per_peasant(100)
+    assert p.months_left({"popularity": 100, "tick": 0}) == due / MONTH
+    for tick in (due, due + 5 * MONTH):
+        assert p.months_left({"popularity": 100, "tick": tick}) == run.economy.PAYBACK_MONTHS
+
+
+def test_wood_for_a_workplace_pays_back_with_all_who_work_there():
+    # a quarry takes three people: all three bring what a worker of the chain brings
+    p, said, notes, bridge, world, locked = seated()
+    quarry = run.works.QUARRY
+    crew = run.works.WORKS[quarry]["crew"]
+    early = {"popularity": 100, "tick": 0}
+    months, a_worker, wood_costs = p.months_left(early), 3.0, 4.0
+    p.sums[W.STONE], p.buying = [a_worker], {**p.buying, W.WOOD: wood_costs}
+    pieces = int(
+        a_worker * crew * months // wood_costs
+    )  # the most wood their gold of that time buys
+    assert crew > 1 and pieces > a_worker * months // wood_costs
+    chosen = (quarry, W.STONE, "worth")
+    p.cost = {**p.cost, quarry: pieces}
+    assert p.pays_back(quarry, chosen, early) == months
+    p.cost = {**p.cost, quarry: pieces + 1}
+    assert p.pays_back(quarry, chosen, early) is None
+
+
+def test_wood_that_came_from_the_market_alone_is_no_harvest_of_her_woodcutters():
+    castle = {"buildings": dict(MARKET, **WORKED), "workers": AT_WORK}
+    p, said, notes, bridge, world, locked = seated(known={}, first=castle)
+    quiet = dict(castle, peasants=0)
+    p.step(scene(MONTH + 1, world, wood=10, food=20, **quiet))
+    p.bought = {W.WOOD: 10}  # two lots from the market
+    p.step(scene(MONTH + 100, world, wood=20, food=20, **quiet))  # they have come
+    p.step(scene(2 * MONTH + 1, world, wood=20, food=20, **quiet))
+    assert notes.of("month") == [] and p.value(W.WOOD) is None
+
+
+def test_wood_she_sold_in_the_month_was_brought_by_her_woodcutters_too():
+    castle = {"buildings": dict(MARKET, **WORKED), "workers": AT_WORK}
+    p, said, notes, bridge, world, locked = seated(known={}, first=castle)
+    quiet = dict(castle, peasants=0)
+    p.step(scene(MONTH + 1, world, wood=10, food=20, **quiet))
+    p.step(scene(MONTH + 100, world, wood=10, food=20, **quiet))
+    p.sales = {W.WOOD: 5}  # a lot went at her market
+    p.step(scene(2 * MONTH + 1, world, wood=12, food=20, **quiet))
+    assert notes.of("month")[0]["made"]["wood"] == 7  # two more in her store, and the five she sold
+
+
+def test_a_workplace_built_for_its_worth_does_not_use_up_the_months_trial():
+    p, said, notes, bridge, world, locked = seated(known={W.WOOD: 1.0, W.SPEARS: 12.8})
+    stands = {"2:3": 1, "2:19": 1, "2:11": 1}  # a hut, her granary and an armoury
+    plenty = {"peasants": 1, "food": 500, "workers": {"2:3": 1}, "popularity": 100}
+    plenty["gold"] = run.army.GOLD_RESERVE + 200
+    # wood for a poleturner, not for a trial beside it: she builds what she knows
+    p.step(scene(3, world, buildings=stands, wood=12, **plenty))
+    assert kinds_built(bridge) == ["BT_POLETURNER"]
+    assert notes.of("decision")[-1]["because"]["why"] == "worth" and p.trial_month is None
+    # the same month, with wood to spare: the trial of a new chain is still hers to begin
+    turned = dict(stands, **{"2:14": 1})
+    working = dict(plenty, workers={"2:3": 1, "2:18": 1})
+    p.step(scene(4, world, buildings=turned, wood=100, **working))
+    assert kinds_built(bridge)[1:] == ["BT_APPLEFARM"]
+    assert notes.of("decision")[-1]["because"]["why"] == "trial"

@@ -152,6 +152,9 @@ def test_her_host_is_raised_to_what_stands_at_his_castle_and_only_when_her_gold_
 def test_the_gold_for_the_host_she_would_raise_now_is_set_aside_from_the_time_it_is_due():
     guard, host, price = army.GUARD_SIZE, army.ATTACK_SIZE, army.PRICE[75]
     assert army.chest(castle(archers=guard, melee=host - 4)) == 4 * price
+    # four short, people content: a peasant comes every 100 ticks, so those four are due 400 ticks before the day -
+    # not at tick 8000, though a whole host could be due by then
+    assert army.chest(castle(archers=guard, melee=host - 4, tick=8000)) == 0
     # no more than the fewest she goes against a lord with: a bigger host she raises when her gold pays all of it
     # (the third checker's P2, 25.12.2026: against 100 swordsmen 8240 gold lay locked and her economy bought nothing)
     assert army.chest(castle(archers=guard, melee=host, enemy_fighters=host + 10)) == 0
@@ -1402,3 +1405,14 @@ def test_every_number_an_order_rests_on_is_a_word_the_record_of_a_match_knows():
     spec.loader.exec_module(record)
     orders = list(every_kind_of_order())
     assert orders and all(set(order["because"]) <= record.WORDS for order in orders)
+
+
+def test_what_is_left_of_a_lost_assault_is_no_host_that_cannot_get_at_his_lord():
+    # two men left of 24, standing idle where they got the order to go at him, and no whole new host beside them:
+    # they have lost - that is not "her men cannot get at him", and she goes against him again
+    council = assaulting()
+    left = HOST[:2]
+    waited = LATE + 1 + 5 * army.QUEUE_STEP
+    orders = council.decide(stopped(left, STAGE, left, tick=waited, others=[THE_LORD]))
+    assert [order for order in orders if order["because"]["reason"] == "lord_out_of_reach"] == []
+    assert council.walled == {}
