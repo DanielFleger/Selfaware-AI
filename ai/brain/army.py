@@ -732,9 +732,8 @@ class Council:
         party = self._send(("march", enemy), free, with_her, heads, fresh)
         if party is None:
             return []
-        self.party.setdefault(
-            "needed", strike_size(s, enemy)
-        )  # what his castle took when this host set off
+        # what his castle took when this host set off
+        self.party.setdefault("needed", strike_size(s, enemy))
         if stuck:
             self.party = None
             self.turned[enemy] = (month, len(party))

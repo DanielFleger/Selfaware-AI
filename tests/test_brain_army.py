@@ -1455,6 +1455,12 @@ def test_her_defence_answers_what_comes_at_her_not_everything_he_has_in_the_fiel
         beside_her_archers({SWORDSMAN: 9}),
     )
     assert 0 < beside_her_archers({SWORDSMAN: 9}) < beside_her_archers(twenty[4])
+    # the same by heads, for a picture without the kinds: three more than her guard in the field, nobody coming
+    guard = army.GUARD_SIZE
+    by_heads = castle(archers=guard, tick=EARLY, afield=guard + 3)
+    assert army.recruit(by_heads)[:2] == (75, 3)
+    assert army.recruit(dict(by_heads, approaching={NEAREST: 0, 4: 0})) is None
+    assert army.recruit(dict(by_heads, approaching={NEAREST: 0, 4: guard + 2}))[:2] == (75, 2)
 
 
 # --- after team probe 29 (25.12.2026): with just enough, one more man at his castle turned her host around ---

@@ -5596,6 +5596,11 @@ def test_what_her_people_ate_in_the_month_was_brought_by_her_farms_too():
     p.sold_food = 5
     p.step(scene(3 * MONTH + 1, world, food=50, **fed))
     assert notes.of("month")[1]["made"]["fruit"] == 32 - 10 + 5
+    # a month in which her people grew from 100 to 150: they ate as 125 do
+    more = dict(fed, population=150, housing=150)
+    p.step(scene(3 * MONTH + 100, world, food=50, **more))
+    p.step(scene(4 * MONTH + 1, world, food=50, **more))
+    assert notes.of("month")[2]["made"]["fruit"] == 40  # 125 x 3 x 2 x 800 / 15000
 
 
 def test_the_food_her_people_ate_is_shared_among_her_kinds_of_food_as_she_saw_them_come_in():
