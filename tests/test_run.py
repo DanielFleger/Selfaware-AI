@@ -4797,7 +4797,9 @@ def test_a_hold_ends_when_his_castle_is_no_stronger_than_her_host_whoever_was_he
     p, said, notes, bridge, world, locked = seated()
     p.held, p.raised, p.raising = {1: host + 19, 4: 30}, {1: host, 4: 20}, (4, host)
     quiet = {"peasants": 0, "buildings": POST}
-    p.step(scene(late, world, guard + swordsmen(host), gold=50000, **quiet))
+    # four of her host have fallen meanwhile: she is short of men, and still the hold ends - his castle is no
+    # stronger than what she raised her host to
+    p.step(scene(late, world, guard + swordsmen(host - 4), gold=250, **quiet))
     released = notes.of("event")[-1]
     assert (released["name"], released["place"], released["before"]) == (
         "host_released",
@@ -5427,13 +5429,3 @@ def test_with_as_many_men_as_his_castle_takes_there_is_nothing_to_hold_and_her_l
     assert (
         len([line for line in said if "Er zieht mit" in line]) == 1
     )  # said once in this game month
-
-
-def test_what_he_answered_her_hosts_with_is_part_of_the_host_she_raises():
-    guard = archers(run.army.GUARD_SIZE)
-    late, host = run.army.NO_LORD_ATTACK_BEFORE, run.army.ATTACK_SIZE
-    p, said, notes, bridge, world, locked = seated()
-    p.council.answered = {1: 5}
-    p.step(scene(late, world, guard, gold=9000, peasants=10, buildings=POST))
-    assert "Heer gegen Platz 1 (es fehlen %d von %d)" % (host + 5, host + 5) in " ".join(said)
-    assert p.raising == (1, host + 5)

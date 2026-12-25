@@ -1527,8 +1527,6 @@ class Player:
         reckoned = dict(picture, idle_peasants=free, units=dict(have), coming=dict(self.coming))
         for kind, number in self.coming.items():
             reckoned["units"][kind] = have.get(kind, 0) + number
-        # what he answered her hosts with while they walked (strike_size counts it in)
-        reckoned["answered"] = dict(self.council.answered)
         reckoned["held"] = self.hold(tick, reckoned)
         self.open_needs = army.needs(reckoned)
         host = next((need for need in self.open_needs if need["purpose"] == "host"), None)
@@ -1710,17 +1708,6 @@ class Player:
             if self.stopped:
                 return
 
-    @staticmethod
-    def margin_said(because):
-        """The end of her line about a host that turns back: what she takes from it for the next one."""
-        more = because.get("answered", 0)
-        if not more:
-            return ""
-        return (
-            " Gegen ihn zieht sie künftig erst mit %d mehr los, als ihre Rechnung beim Abmarsch verlangt - so "
-            "viele hat er bisher nachgezogen, während ihr Heer unterwegs war." % more
-        )
-
     def announce(self, tick, order, picture, back_on_guard):
         """Her line for Daniel about an order - once for each thing her fighters do: not again while the next
         orders of that kind have the same reason and lead to the same place. Of her guard at home she speaks
@@ -1780,8 +1767,8 @@ class Player:
         if because["reason"] == "outnumbered":
             return (
                 "Takt %d: An der Burg von Platz %d stehen jetzt %d Kämpfer und sein Lord, ihr Heer hat %d: Nach "
-                "ihrer Rechnung gewinnt es dort nicht. Es kehrt um.%s"
-                % (tick, because["place"], because["defence"], sent, self.margin_said(because))
+                "ihrer Rechnung gewinnt es dort nicht. Es kehrt um."
+                % (tick, because["place"], because["defence"], sent)
             )
         if because["reason"] == "lord_out_of_reach":
             return (

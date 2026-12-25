@@ -235,26 +235,19 @@ def garrison(s, enemy):
     return there
 
 
-def fewest(s, enemy):
-    """The fewest swordsmen that win against who stands at his castle now, his lord among them, by the reckoning
-    of a fight (battle.py) - the men he has sent away do not stand in her way -, and never fewer than she goes
-    against a lord with. Without the list of units: as many as he has fighters at his castle, or all his
-    fighters."""
+def strike_size(s, enemy):
+    """How many swordsmen it takes to set off against him now: the fewest that win against who stands at his
+    castle, his lord among them, by the reckoning of a fight (battle.py) - the men he has sent away do not stand
+    in her way -, and never fewer than she goes against a lord with. Without the list of units: as many as he
+    has fighters at his castle, or all his fighters.
+    Tried and taken out again on 25.12.2026 (team probe 26): to add what his castle took more at her turning back
+    than at her setting off. Two players of her kind raised each other to 83 and 56 swordsmen by tick 24000 with it
+    (41 and 36 without, team probe 25) - a bigger host only makes the defender recruit more while it walks."""
     there = garrison(s, enemy)
     if there is None:
         at_home = s.get("defence", {}).get(enemy)
         return max(ATTACK_SIZE, s["enemy_fighters"].get(enemy, 0) if at_home is None else at_home)
     return max(ATTACK_SIZE, battle.needed(there, ARAB_SWORDSMAN, FIGHT))
-
-
-def strike_size(s, enemy):
-    """How many swordsmen it takes to set off against him now: the fewest that win at his castle (fewest), and
-    on top as many as his castle took more when her hosts turned back than when they had set off ("answered", her
-    council's count): he recruits while she walks. Her own losses on the way are not in it - what is left of a
-    host gives way to a new one (_spent).
-    Final probe of the night (team probe 25, 25.12.2026): 11 times a host set off with just enough, the defender
-    recruited while it walked (about 6200 ticks between the keeps of places 2 and 3), and 10 times it turned back."""
-    return fewest(s, enemy) + s.get("answered", {}).get(enemy, 0)
 
 
 def ticks_per_peasant(popularity):
@@ -448,15 +441,11 @@ class Council:
         self.torch = None  # the building her slaves are lighting
         self.turned = {}  # enemy -> (the game month in which her host last turned back from him, its size then)
         self.walled = {}  # enemy -> the tile his lord stood at when her host stood before him and could not get at him
-        # enemy -> how many more swordsmen his castle took when her hosts turned back than when they set off, summed;
-        # and what his castle took when the host that is out set off
-        self.answered, self.party_needed = {}, ATTACK_SIZE
 
     def decide(self, s):
         """The new orders for this picture. Without the list of units she changes nothing and forgets nothing."""
         if s["blind"] or s["home"] is None:
             return []
-        s = dict(s, answered=dict(self.answered))
         melee, ranged, raiders = (s["army"][part] for part in ("melee", "ranged", "raiders"))
         mine = melee + ranged + raiders
         self.given = {nr: aim for nr, aim in self.given.items() if nr in mine}
@@ -726,15 +715,10 @@ class Council:
         if lord is not None and enemy not in self.walled and self._stands_before(s, lord):
             self.walled[enemy] = s.get("lord_tiles", {}).get(enemy)
         stuck = enemy in self.walled
-        # and with as many more as he has answered her hosts with so far (strike_size counts them in)
-        enough = not self.answered.get(enemy) or len(free) + with_her >= strike_size(s, enemy)
-        fresh = not busy and odds is not False and not again and not stuck and enough
+        fresh = not busy and odds is not False and not again and not stuck
         party = self._send(("march", enemy), free, with_her, heads, fresh)
         if party is None:
             return []
-        if "needed" not in self.party:
-            self.party["needed"] = fewest(s, enemy)  # what his castle took when this host set off
-        self.party_needed = self.party["needed"]
         if stuck:
             self.party = None
             self.turned[enemy] = (month, len(party))
@@ -749,12 +733,7 @@ class Council:
             if (len(party) + with_her < there) if odds is None else not odds:
                 self.party = None
                 self.turned[enemy] = (month, len(party))
-                # so many more his castle takes now than when she set off: the next host against him sets off
-                # with them on top
-                more = max(0, fewest(s, enemy) - self.party_needed)
-                self.answered[enemy] = self.answered.get(enemy, 0) + more
                 order = self._order(s, "guard", "guard", beside(home), "outnumbered", enemy)
-                order["because"]["answered"] = self.answered[enemy]
                 return [(party, order)]
         foe = self._foe(s, party)
         if foe is not None:

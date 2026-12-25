@@ -1393,57 +1393,12 @@ def test_while_she_helps_an_ally_no_new_host_sets_off():
     assert council.party is None and council.helpers is not None
 
 
-# --- after the final probe of the night (team probe 25, 25.12.2026): what he recruits while she walks ---
-
-
-def swords(count, his, at=HOME, tick=LATE):
-    """Her `count` swordsmen standing `at` one tile, and `his` swordsmen at the nearest enemy's castle."""
-    men = list(range(101, 101 + count))
-    s = picture(men, at=at, tick=tick)
-    s["kinds"] = {**s["kinds"], **dict.fromkeys(men, SWORDSMAN)}
-    there = {"defence": {NEAREST: his, 4: 0}, "enemy_fighters": {NEAREST: his, 4: 0}}
-    return men, dict(s, defence_kinds={NEAREST: {SWORDSMAN: his}, 4: {}}, **there)
-
-
-def takes(his):
-    """The fewest swordsmen that win against so many swordsmen and a lord at a castle."""
-    return max(
-        army.ATTACK_SIZE, army.battle.needed({SWORDSMAN: his, LORD: 1}, SWORDSMAN, army.FIGHT)
-    )
-
-
-def test_what_he_recruited_while_her_host_walked_is_on_top_the_next_time_she_sets_off():
-    # 11 times a host set off with just enough, the defender recruited while it walked (about 6200 ticks between the
-    # keeps of places 2 and 3), and 10 times it turned back
-    first, later = 24, 28
-    assert army.ATTACK_SIZE < takes(first) < takes(later)
-    men, at_first = swords(takes(first), first)
-    council = on_guard(men)
-    assert ("move", men, STAGE) in short(council.decide(at_first))
-    back = council.decide(swords(takes(first), later, at=off(HOME, 5), tick=LATE + 50)[1])
-    answer = takes(later) - takes(first)
-    assert (
-        back[0]["because"]["reason"] == "outnumbered" and back[0]["because"]["answered"] == answer
-    )
-    assert council.answered == {NEAREST: answer}
-    # the next game month his castle is as it was at first: her men would win there - but not with his answer on top
-    month = army.MONTH_TICKS
-    again = short(council.decide(swords(takes(first), first, tick=LATE + month)[1]))
-    assert [order for order in again if order[0] == "move"] == []
-    more, with_them = swords(takes(later), first, tick=LATE + 2 * month)
-    assert ("move", more, STAGE) in short(council.decide(with_them))
-    assert army.strike_size(dict(with_them, answered=council.answered), NEAREST) == takes(later)
-
-
-def test_her_own_losses_on_the_way_are_no_answer_of_his():
-    # what is left of a host turns back - his castle takes no more than when it set off: nothing comes on top
-    men, at_first = swords(takes(24), 24)
-    council = on_guard(men)
-    council.decide(at_first)
-    left = men[:5]
-    remnant = swords(takes(24), 24, at=(200, 200), tick=LATE + 500)[1]
-    for nr in men[5:]:
-        del remnant["positions"][nr], remnant["kinds"][nr]
-    remnant["army"] = dict(remnant["army"], melee=left)
-    back = council.decide(remnant)
-    assert back[0]["because"]["reason"] == "outnumbered" and council.answered == {NEAREST: 0}
+def test_every_number_an_order_rests_on_is_a_word_the_record_of_a_match_knows():
+    # team probe 26 (25.12.2026): a new number in the order of a host that turns back was no word of the record. Six
+    # times her starter could not write that order down ("Das ging nicht"), and it did not go out to her men
+    path = BRAIN.parent / "record" / "record.py"
+    spec = importlib.util.spec_from_file_location("samurai_record_words", path)
+    record = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(record)
+    orders = list(every_kind_of_order())
+    assert orders and all(set(order["because"]) <= record.WORDS for order in orders)
