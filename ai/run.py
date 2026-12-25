@@ -399,6 +399,11 @@ class Player:
         # her books by the game's month: what stood at her first view of the month that runs, whether her castle grew
         # in the month before, and the ration level she has settled on for this month
         self.month, self.growing, self.rations = None, True, None
+        # the pieces of food her farms brought in the month that ended (None: no whole month yet), the gold a month
+        # her household leaves by her reckoning, the inns that pay now, whether she brews her ale herself, and for
+        # each ware she bought beside wood the stock and tick of a purchase that has not shown in her store yet
+        self.food_brought, self.gold_left, self.inns_due, self.own_ale = None, None, 0, False
+        self.awaited = {}
         # her apple farms (eco.seasoning): the first farm of the group she is planting; what she last found - (week
         # and number of farms, may she plant, does that begin a group) -; and what she last said about it
         self.group_first, self.season, self.season_said = None, None, None
@@ -1056,6 +1061,7 @@ class Player:
         built = self.build(view, picture)
         self.fortify(view, picture, built)
         self.provide(view, picture)
+        self.supply(view, picture)
         self.trade(view, picture)
         self.lead(view, picture)
         return built
@@ -1145,8 +1151,30 @@ class Player:
             if not ended["whole"]:
                 ended = None
         if self.rations is None or ended:
-            self.rations = economy.ration_level(picture, ended["food"] if ended else None)
+            made = None
+            if ended:
+                # what her farms brought: what her stock grew by and what she sold of it (ended["food"]) and what
+                # her people ate meanwhile, by the game's food clock
+                people = picture["population"] - ended["people"] / 2
+                made = ended["food"] + economy.eaten_a_month(
+                    people, picture["rations"], economy.HELD_FOOD_PERCENT
+                )
+            self.food_brought = made
+            self.rations, _tax, gold = economy.household(
+                picture, self.growing, self.food_price(picture), made=made
+            )
+            # only a level she reckoned from a month of her own names its gold
+            self.gold_left = None if made is None else gold
         self.ended = ended
+
+    def food_price(self, picture):
+        """What the market pays for a piece of the food she has most of. 0 without a market or before she has read
+        its prices: food she cannot sell costs her nothing to eat."""
+        if not self.prices or not picture["buildings"].get(economy.MARKET_TYPE):
+            return 0
+        goods = picture["goods"]
+        kind = max(works.FOOD, key=lambda ware: (goods.get(ware, 0), ware))
+        return self.prices.get(kind, 0)
 
     def close_month(self, view, picture, whole, ended=None):
         """What a worker of each chain brought in the game month that has ended: the pieces of the chain's ware that
@@ -1226,8 +1254,9 @@ class Player:
     def food_made(self, picture, ended, workers):
         """ware -> the pieces of food her farms and bakers brought in the month that ends, by her books: what her
         stock of food grew by, what she sold of it, and what her people ate in that time - by the game's food clock,
-        at the rate of a human's people (the least it can be; whether the game lets her people eat like a computer
-        player's is not measured). Shared among her kinds of food as she saw them come in.
+        at the rate of a human's people (economy.HELD_FOOD_PERCENT: by the game's code a place she holds does not
+        eat like a computer player's; read 25.12.2026, not measured). Shared among her kinds of food as she saw
+        them come in.
         Without it she saw almost none of her harvest: her people eat between two of her views what a farmer brings
         in that time. Team probe 27 (25.12.2026): 154 people at double rations, 30 to 50 apples sold a month - and
         her month ends said an apple farmer brought 2 to 6 gold, half an apple to one and a half."""
@@ -1443,8 +1472,8 @@ class Player:
         shows. On a place that is hers both stay as she sets them (measured 24.12.2026, team probe 3, steps 3 and 6).
         A level the game took is not asked for again while the eye shows the same level as before; a command the game
         did not take goes out again at the next view.
-        The rations are settled once for each game month, from what her food stock did in the month before
-        (economy.ration_level); the tax follows at every view from what her popularity gains elsewhere."""
+        The rations are settled once for each game month, with the tax they then carry: the pair that leaves most
+        gold (economy.household); the tax follows at every view from what her popularity gains elsewhere."""
         tick = view["tick"]
         hundredths = situation.HUNDREDTHS  # as the game counts popularity
         ended = self.ended
@@ -1459,6 +1488,8 @@ class Player:
         fed = {"food": picture["food"]}
         if ended:
             fed["food_change"] = ended["food"]
+        if self.gold_left is not None:
+            fed["gold"] = round(self.gold_left)
         rules = (
             ("tax", hands.TAX, picture["tax_level"], economy.tax_level(picture, growing), taxed),
             ("rations", hands.RATIONS, picture["rations"], self.rations, fed),
@@ -1516,9 +1547,16 @@ class Player:
                     )
                 )
             else:
+                reckoned = ""
+                if self.gold_left is not None:
+                    reckoned = (
+                        " Nach ihrer Rechnung bleibt so am meisten Gold im Monat: %+d (die Steuer, die ihre "
+                        "Beliebtheit dann trägt, weniger die Nahrung, die ihre Leute essen)."
+                        % round(self.gold_left)
+                    )
                 self.say(
-                    "Takt %d: stellt die Rationen von Stufe %d auf Stufe %d. Zweck: %s. Nahrung im Lager: %d."
-                    % (tick, shown, level, PURPOSE_TEXT["popularity"], picture["food"])
+                    "Takt %d: stellt die Rationen von Stufe %d auf Stufe %d. Zweck: %s. Nahrung im Lager: %d.%s"
+                    % (tick, shown, level, PURPOSE_TEXT["popularity"], picture["food"], reckoned)
                 )
 
     def trade(self, view, picture):
@@ -2116,10 +2154,8 @@ class Player:
                     continue
                 code, new = store, True
             offers[ware] = {"code": code, "wood": self.price[code]["wood"], "new": new}
-        level = max(picture["rations"], economy.NORMAL)
-        lasting = economy.eaten_a_month(picture["population"], level) * economy.HARVEST_MONTHS
         worths = {ware: self.value(ware) for ware in works.CHAINS}
-        hungry = picture["food"] < lasting
+        hungry = self.hungry(picture)
         # one new chain a game month: its first workplace takes a peasant and wood that bring nothing yet
         trial = self.trial_month != picture["tick"] // economy.MONTH_TICKS
         dear = self.dear(picture, worths)
@@ -2141,30 +2177,169 @@ class Player:
 
     def comforts(self, picture, s, idle):
         """The building she builds for popularity now, or None (Daniel 24.12.2026, 23:42: "bierwirtschaft und
-        religion"; 10.11.2026: "Schenke, wenn Bier im Lager ist").
-        An inn: when ale lies in her store and one more inn pays by her reckoning - the tax level her popularity then
-        carries brings more gold a month than its innkeeper would bring in the best chain she knows (economy.inn_pays;
-        the game's rules for ale and tax from shc-lexicon popularity_rules.json). The ale her inns need she keeps.
+        religion"; 10.11.2026: "Brauerei, wenn Hopfen im Lager ist, Schenke, wenn Bier im Lager ist").
+        An inn: as many as leave most gold by her household reckoning (economy.inns_that_pay: the best rations and
+        tax her popularity then carries, less what her innkeepers would bring elsewhere and what their ale costs
+        her) - each of them once ale lies in her store. The ale she buys at her market (supply) unless a barrel of
+        her own costs her less by her books (ale_source, economy.brews): then a hop farm and, with hops in her
+        store, a brewery - one of each, and a further brewery while her hops pile up.
+        Until 25.12.2026 an inn was reckoned against the tax alone and only once ale lay in her store, and the ale
+        chain was built "for sale" when its barrels at the market's price beat every other chain - never, after
+        team probe 31 had put 0.6 gold a worker into her file of experience. In that probe three inns of place 3
+        had carried her tax from level 7 to 8, and her books credited nobody with it.
         A chapel she does not build: one chapel on each of her places, standing from tick 2600 and 3300 on, gave
         her popularity nothing at tick 19557 with 112 and 113 people (team probe 22, 25.12.2026: the eye's
         pop_religion read 0 - the game's first step is a quarter of her people blessed), for 250 gold each. How
         many chapels a step takes is not measured; `idle` is kept for the day it is."""
-        if self.prices is None:
+        self.inns_due, self.own_ale = 0, False
+        inn = economy.INN
+        if self.prices is None or inn not in self.price:
             return None
         have, gold = s["have"], self.gold_to_spare(picture)
-        inn = economy.INN
-        if inn in self.price:
-            self.keep[works.ALE] = have.get(inn, 0) + 1
-            worths = [self.value(ware) for ware in works.CHAINS]
-            worker = max((worth for worth in worths if worth is not None), default=0)
-            if (
-                inn not in self.no_place
-                and picture["goods"].get(works.ALE, 0) >= 1
-                and self.price[inn]["gold"] <= gold
-                and economy.inn_pays(picture, have.get(inn, 0), worker, self.growing)
-            ):
-                return inn
+        standing = have.get(inn, 0)
+        worths = [self.value(ware) for ware in works.CHAINS]
+        worker = max((worth for worth in worths if worth is not None), default=0)
+        barrel, self.own_ale = self.ale_source(picture, worker)
+        more = economy.inns_that_pay(
+            picture,
+            standing,
+            self.growing,
+            self.food_price(picture),
+            worker,
+            barrel,
+            made=self.food_brought,
+        )
+        self.inns_due = more
+        self.keep[works.ALE] = standing + more + 1  # the ale her inns need she does not sell
+        ale = picture["goods"].get(works.ALE, 0)
+        if more and ale >= 1 and inn not in self.no_place and self.price[inn]["gold"] <= gold:
+            return inn
+        if self.own_ale and (more or standing) and ale < 1:
+            stage = works.stage(works.ALE, have, picture["goods"], self.piled)
+            source = works.CHAINS[works.ALE][0]
+            if stage not in self.no_place and (stage != source or not have.get(source)):
+                return stage
         return None
+
+    def ale_source(self, picture, worker):
+        """(what a barrel of ale costs her, whether she brews it herself): the market's price to buy one - or, when
+        a barrel of her own costs her less by her books (economy.brews), the work that goes into it: what a worker
+        of her best chain (`worker`) brings in the time her ale chain takes for a barrel."""
+        buy = (self.buying or {}).get(works.ALE)
+        sale, value = self.prices.get(works.ALE), self.value(works.ALE)
+        full = -(-picture["population"] // economy.INN_COVERS)
+        chain = len(works.CHAINS[works.ALE])
+        own = economy.brews(value, sale, buy, worker, full * economy.drunk_a_month(), chain)
+        if own and value and sale:
+            return worker * sale / value, True
+        return buy or 0, own
+
+    def hungry(self, picture):
+        """Whether her farms feed her people too little: in the month that ended they brought less than her people
+        eat at the ration level her household would take if food were no limit - then her best chain of food comes
+        first (works.choose). Before a whole month lies behind her her stock tells: food that does not last until a
+        new farm bears (economy.HARVEST_MONTHS).
+        Until 25.12.2026 the stock told always; since she sells her food down to economy.FOOD_KEPT pieces it would
+        read "hungry" at every view."""
+        level = max(picture["rations"], economy.NORMAL)
+        if self.food_brought is None:
+            lasting = economy.eaten_a_month(picture["population"], level) * economy.HARVEST_MONTHS
+            return picture["food"] < lasting
+        every = float("inf")
+        wanted = economy.household(picture, self.growing, self.food_price(picture), made=every)[0]
+        eaten = economy.eaten_a_month(
+            picture["population"], max(wanted, level), economy.HELD_FOOD_PERCENT
+        )
+        return self.food_brought < eaten
+
+    def supply(self, view, picture):
+        """What she buys at her market beside wood (stock_up): ale for her inns, and food when her granary stands
+        empty. One lot at a time, and none again before the eye shows the last one in her store.
+        Ale: while inns of hers stand or pay (comforts), none lies in her store and she does not brew it herself.
+        Daniel 25.12.2026: in the base game players buy ale instead of a hop farm and a brewery, "[his words, kept local]" - a barrel costs 20 gold there and an inn pours one in 7.2 game months, while her own chain
+        brought three barrels in 17 months of team probe 31. Which of the two it is she reckons from the game's
+        prices (ale_source).
+        Food: only with an empty granary. By the base game's prices a bought piece costs 8 gold, a head eats for
+        1.28 gold a month and pays 1.20 gold of tax at level 7 - buying is for the gap, not for a living (Daniel
+        25.12.2026: "im notfall ... Essen kaufen"). The cheapest kind the market sells."""
+        tick = view["tick"]
+        market = picture["buildings"].get(economy.MARKET_TYPE)
+        if self.stopped or not self.buying or not market:
+            return
+        if self.market_shut == tick // economy.MONTH_TICKS:
+            return  # the market took no purchase of hers this game month
+        goods, spare = picture["goods"], self.gold_to_spare(picture)
+        # a purchase is awaited until the eye shows more of the ware than before it, or the time for it is over
+        self.awaited = {
+            ware: (before, since)
+            for ware, (before, since) in self.awaited.items()
+            if goods.get(ware, 0) <= before
+            and (self.order_ticks is None or tick - since <= self.order_ticks)
+        }
+        wanted = []
+        if economy.INN in self.types and not self.own_ale:
+            standing = picture["buildings"].get(self.types[economy.INN], 0)
+            if (standing or self.inns_due) and goods.get(works.ALE, 0) < 1:
+                wanted.append((works.ALE, "popularity", standing))
+        if picture["food"] <= 0 and picture["rations"] > 0:
+            kind = economy.cheapest_food(self.buying)
+            if kind is not None:
+                wanted.append((kind, "food", 0))
+        for ware, purpose, standing in wanted:
+            price, stock = self.buying.get(ware), goods.get(ware, 0)
+            if ware in self.awaited:
+                continue  # her last purchase has not shown in her store yet
+            # an empty granary does not wait for her fighters: only her reserve is kept back from the food
+            free = spare if ware == works.ALE else picture["gold"] - army.GOLD_RESERVE
+            if not price or free < price * economy.LOT:
+                continue
+            because = {"stock": stock, "gold": picture["gold"]}
+            order = {"verb": "buy", "ware": ware, "because": because, "purpose": purpose}
+            try:
+                taken = self.hands.buy(ware)
+            except hands.NotStamped:
+                self.note("order", tick, answer="not_stamped", number=0, **order)
+                self.halt(tick, "Ein Kauf am Markt")
+                return
+            answer, number = ("queued", economy.LOT) if taken else ("refused", 0)
+            self.note("order", tick, answer=answer, number=number, **order)
+            if not taken:
+                self.market_shut = tick // economy.MONTH_TICKS
+                self.once(
+                    "Das Spiel nimmt den Kauf von %s am Markt nicht an. Sie versucht es im nächsten Monat wieder."
+                    % WARES[ware][1]
+                )
+                return
+            self.awaited[ware] = (stock, tick)
+            self.bought[ware] = self.bought.get(ware, 0) + economy.LOT
+            spare -= price * economy.LOT
+            if ware != works.ALE:
+                self.say(
+                    "Takt %d: Ihr Kornspeicher ist leer. Sie kauft %s am Markt (%g Gold das Stück, %d Stück). "
+                    "Zweck: %s." % (tick, WARES[ware][0], price, economy.LOT, PURPOSE_TEXT[purpose])
+                )
+                continue
+            if standing:
+                why = "Ihre %d Schenken brauchen es, und im Lager liegt keines" % standing
+            else:
+                why = (
+                    "Nach ihrer Rechnung lohnen sich %d Schenken, und eine Schenke kommt erst, wenn Bier im "
+                    % (self.inns_due)
+                )
+                why += "Lager liegt"
+            own, sale = self.value(works.ALE), self.prices.get(works.ALE)
+            brewed = ""
+            if own and sale:
+                worths = [self.value(chain) for chain in works.CHAINS]
+                worker = max((worth for worth in worths if worth is not None), default=0)
+                brewed = (
+                    " Ein Fass aus eigener Brauerei kostete sie nach ihren Büchern rund %d Gold an Arbeit."
+                    % (round(worker * sale / own))
+                )
+            self.say(
+                "Takt %d: kauft Bier am Markt (%g Gold das Fass, %d Fässer): %s. Zweck: %s.%s"
+                % (tick, price, economy.LOT, why, PURPOSE_TEXT[purpose], brewed)
+            )
 
     def fire_watch(self, picture, s):
         """The tile her next well goes to, or None. Only a fire watch puts a burning building out, and every well

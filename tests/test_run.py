@@ -409,14 +409,16 @@ def view(
     spare=0,
     food=0,
     wares=None,
+    ale=0,
 ):
     """A view of the eye with two castles: a human on place 1, and on place 2 whoever `sits` there, as (AI type,
     computer player), with its human entry: 1 (the default) is a computer place that is hers - its AI type reads 0
     then - and GONE one whose built-in computer player plays. `kind` puts another AI type there (17 with the entry at
     1: the entry alone). `seed` is the mark of the match, `kept` how often the eye has put a seat back.
     Her castle by default as her rules leave it alone: no tax (level 3), normal rations, and nothing she gains in
-    popularity elsewhere (`spare`, in points a week - her tax rule takes what that pays for). `teams` are the team
-    numbers of place 1 and place 2."""
+    popularity elsewhere (`spare`, in points a week - her tax rule takes what that pays for; the stand-in puts it into
+    the part for her food, as the game does with what double rations give). `ale`: what her working inns give, in
+    points a week. `teams` are the team numbers of place 1 and place 2."""
     units = {"2:1": peasants, "1:1": 4}
     units.update(workers or {})
     built = {"2:%d" % keep: her_keeps, "1:%d" % keep: 1}
@@ -468,6 +470,7 @@ def view(
         rations=rations,
         popularity=popularity * 100,
         pop_food=spare * 100,
+        pop_ale=ale * 100,
     )
     return {
         "tick": tick,
@@ -3185,25 +3188,25 @@ def in_her_second_month(**castle):
     return p, said, notes, bridge, world
 
 
-def test_once_a_month_her_rations_go_one_step_up_while_her_food_grows_and_holds_a_month_of_the_higher_level():
-    # ai/catalog/tactics.json eco.rations_for_tax
+def test_at_a_months_start_she_takes_the_ration_level_that_leaves_most_gold_of_those_her_farms_feed():
+    # economy.household (25.12.2026): ten people, no market - food she cannot sell costs her nothing to eat, and double
+    # rations carry the highest tax. Her farms brought 30 pieces and what her people ate (1.6): every level is open
     p, said, notes, bridge, world = in_her_second_month(food=40, population=10)
     p.step(scene(MONTH + 400, world, food=60, population=10))  # the same month: nothing
     assert rations(bridge) == []
     p.step(scene(2 * MONTH + 1, world, food=70, population=10))  # 30 more than at the month's start
-    assert rations(bridge) == [3]
+    assert rations(bridge) == [4]
     assert (
-        "Takt %d: stellt die Rationen von Stufe 2 auf Stufe 3. Zweck: %s. Nahrung im Lager: 70."
-        % (2 * MONTH + 1, run.PURPOSE_TEXT["popularity"])
-        in said
+        "Takt %d: stellt die Rationen von Stufe 2 auf Stufe 4. Zweck: %s. Nahrung im Lager: 70. Nach ihrer Rechnung "
+        "bleibt so am meisten Gold im Monat: +12 (die Steuer, die ihre Beliebtheit dann trägt, weniger die Nahrung, "
+        "die ihre Leute essen)." % (2 * MONTH + 1, run.PURPOSE_TEXT["popularity"]) in said
     )
-    assert orders(notes, "rations")[-1]["because"] == {"food": 70, "food_change": 30, "shown": 2}
-    p.step(scene(2 * MONTH + 50, world, food=90, population=10, rations=3))  # one step a month
-    assert rations(bridge) == [3]
-    p.step(scene(3 * MONTH + 1, world, food=90, population=10, rations=3))
-    assert rations(bridge) == [3, 4]
-    p.step(scene(4 * MONTH + 1, world, food=120, population=10, rations=4))  # double is the top
-    assert rations(bridge) == [3, 4]
+    wanted = {"food": 70, "food_change": 30, "shown": 2, "gold": 12}
+    assert orders(notes, "rations")[-1]["because"] == wanted
+    p.step(
+        scene(2 * MONTH + 50, world, food=90, population=10, rations=4)
+    )  # settled for this month
+    assert rations(bridge) == [4]
 
 
 @pytest.mark.parametrize(
@@ -3227,12 +3230,14 @@ def test_her_rations_stay_normal_while_her_food_does_not_grow_or_would_not_last(
     assert rations(bridge) == []
 
 
-def test_her_rations_go_one_step_down_when_her_food_shrinks_and_no_longer_holds_a_month():
+def test_her_rations_come_down_to_what_her_farms_feed_when_her_stock_no_longer_holds_a_month():
+    # a hundred people at double rations eat 32 pieces a month; her farms brought 22 and 20 lie in her store. Normal
+    # rations (16) her farms feed
     castle = {"population": 100, "housing": 110, "rations": 4}
     p, said, notes, bridge, world = in_her_second_month(food=30, **castle)
     p.step(scene(2 * MONTH + 1, world, **dict(castle, food=20)))
-    assert rations(bridge) == [3]
-    # a stock that shrinks but still holds a month stays as it is
+    assert rations(bridge) == [2]
+    # a stock that shrinks but still holds a month of double rations stays as it is
     p, said, notes, bridge, world = in_her_second_month(food=900, **castle)
     p.step(scene(2 * MONTH + 1, world, **dict(castle, food=800)))
     assert rations(bridge) == []
@@ -3262,13 +3267,13 @@ def test_with_ten_people_and_a_post_she_builds_one_market():
     assert TABLE["BT_MARKETPLACE"]["mapper"] not in [b["mapper"] for b in bridge.builds()]
 
 
-def test_fruit_beyond_a_month_of_double_rations_is_sold_a_lot_at_a_time_and_said_once():
-    # ten people eat 5.76 units a month at double rations, reckoned as a computer player's: she keeps 6
-    p, said, notes, bridge, world, locked = seated(first={"food": 11, "population": 10})
-    p.step(scene(3, world, food=11, population=10, buildings=MARKET))
+def test_food_beyond_thirty_pieces_is_sold_a_lot_at_a_time_and_said_once():
+    # Daniel 25.12.2026: "[his words, kept local]" (economy.FOOD_KEPT)
+    p, said, notes, bridge, world, locked = seated(first={"food": 35, "population": 10})
+    p.step(scene(3, world, food=35, population=10, buildings=MARKET))
     assert bridge.sales() == [FRUIT]
     assert said == [
-        "Takt 3: verkauft ab jetzt am Markt, was sie an Äpfeln nicht braucht (Vorrat 11, sie behält 6). Zweck: %s."
+        "Takt 3: verkauft ab jetzt am Markt, was sie an Äpfeln nicht braucht (Vorrat 35, sie behält 30). Zweck: %s."
         % run.PURPOSE_TEXT["gold"]
     ]
     assert orders(notes, "sell") == [
@@ -3278,19 +3283,19 @@ def test_fruit_beyond_a_month_of_double_rations_is_sold_a_lot_at_a_time_and_said
             "purpose": "gold",
             "ware": FRUIT,
             "number": 5,
-            "because": {"stock": 11, "kept": 6, "gold": 0},
+            "because": {"stock": 35, "kept": 30, "gold": 0},
             "answer": "queued",
         }
     ]
     p.step(
-        scene(4, world, food=11, population=10, buildings=MARKET)
+        scene(4, world, food=35, population=10, buildings=MARKET)
     )  # the lot is not off her stock yet
     assert bridge.sales() == [FRUIT]
-    p.step(scene(5, world, food=16, population=10, buildings=MARKET))  # another stock: the next lot
+    p.step(scene(5, world, food=40, population=10, buildings=MARKET))  # another stock: the next lot
     assert bridge.sales() == [FRUIT, FRUIT] and len(said) == 1
     p.step(
-        scene(6, world, food=10, population=10, buildings=MARKET)
-    )  # 10 - 5 is less than she keeps
+        scene(6, world, food=34, population=10, buildings=MARKET)
+    )  # 34 - 5 is less than she keeps
     assert bridge.sales() == [FRUIT, FRUIT]
 
 
@@ -3334,15 +3339,15 @@ def test_the_wood_of_a_month_of_building_is_kept_the_month_after():
     assert bridge.sales() == [WOOD]
 
 
-def test_what_she_sold_of_her_food_counts_as_grown_when_her_rations_are_settled_and_she_names_the_months_sales():
-    # else selling would keep her stock level and her rations would never go up
+def test_what_she_sold_of_her_food_counts_as_brought_when_her_rations_are_settled_and_she_names_the_months_sales():
+    # else selling would keep her stock level and her farms would read as bringing nothing
     castle = {"population": 10, "buildings": MARKET}
-    p, said, notes, bridge, world = in_her_second_month(food=11, **castle)
-    p.step(scene(MONTH + 3, world, food=12, **castle))  # one lot sold in this month
+    p, said, notes, bridge, world = in_her_second_month(food=35, **castle)
+    p.step(scene(MONTH + 3, world, food=36, **castle))  # one lot sold in this month
     assert bridge.sales() == [FRUIT]
-    # at the next month's start she has one unit less than at this one's
-    p.step(scene(2 * MONTH + 1, world, food=10, **castle))
-    assert rations(bridge) == [3]
+    # at the next month's start she has one unit less than at this one's: her farms brought 4 and what was eaten
+    p.step(scene(2 * MONTH + 1, world, food=34, **castle))
+    assert rations(bridge) == [4]
     assert orders(notes, "rations")[-1]["because"]["food_change"] == 4
     assert "Takt %d: Im letzten Monat am Markt verkauft: 5 Äpfel." % (2 * MONTH + 1) in said
 
@@ -5095,17 +5100,23 @@ COMFORT_TABLE = dict(
     BT_INN={"mapper": 92, "b": 5, "laufzeit": 22, "name": "Schenke"},
     BT_CHAPEL={"mapper": 95, "b": 6, "laufzeit": 36, "name": "Kapelle"},
 )  # source: VillageStudio/lib/gebaeude.json and shc-lexicon mapper_types.json
-MODEST = {**KNOWN, 13: 5.0, 2: 1.0}  # no chain of hers brings more than five gold a worker a month
+MODEST = {
+    **KNOWN,
+    13: 5.0,
+    2: 1.0,
+    14: 0.6,
+}  # no chain of hers brings more than five gold a worker a month - and her ale chain 0.6, its barrels at the
+# price the market pays: what her file of experience says since team probe 31 (25.12.2026)
 
 
-def comfortable(monkeypatch, **more):
+def comfortable(monkeypatch, known=MODEST, **more):
     """A castle whose game knows inns and chapels, at their costs as vanilla named them on 25.12.2026 (team probe
     19): an inn 20 wood and 100 gold, a chapel 250 gold."""
     monkeypatch.setitem(COSTS, 22, 20)
     monkeypatch.setitem(GOLD_COSTS, 22, 100)
     monkeypatch.setitem(COSTS, 36, 0)
     monkeypatch.setitem(GOLD_COSTS, 36, 250)
-    return seated(table=COMFORT_TABLE, known=MODEST, **more)
+    return seated(table=COMFORT_TABLE, known=known, **more)
 
 
 CONTENT = {"population": 60, "housing": 80, "popularity": 100, "spare": 2, "food": 500, "wood": 50}
@@ -5116,7 +5127,8 @@ def test_with_ale_in_her_store_she_builds_an_inn_when_the_tax_it_carries_pays_fo
     monkeypatch,
 ):
     # 60 people who gain two points a week carry tax level 7; with one inn (half of them covered, one point more) level
-    # 8: 12 gold a month more than now, and no worker of hers brings more than five
+    # 8, with two level 9: 12 gold a month more for each, and an innkeeper costs her five (a worker of her best
+    # chain) and 2.8 for the ale he pours (a barrel at 20 gold in 7.2 months) - both inns pay
     p, said, notes, bridge, world, locked = comfortable(monkeypatch)
     rich = run.army.GOLD_RESERVE + 500
     guard = archers(run.army.GUARD_SIZE)
@@ -5125,11 +5137,23 @@ def test_with_ale_in_her_store_she_builds_an_inn_when_the_tax_it_carries_pays_fo
     decision = notes.of("decision")[-1]
     assert (decision["wanted"], decision["purpose"]) == ("BT_INN", "popularity")
     assert "baut Schenke" in " ".join(said) and "Zweck: Beliebtheit" in " ".join(said)
-    assert p.keep[W.ALE] == 1  # the ale her first inn takes stays in her store
-    # no ale in her store: no inn (Daniel 10.11.2026: "Schenke, wenn Bier im Lager ist")
+    assert (
+        p.keep[W.ALE] == 3
+    )  # the ale her two inns take stays in her store, and a barrel beside it
+    assert bridge.buys() == []  # ale lies there: nothing to buy
+    # no ale in her store: no inn (Daniel 10.11.2026: "Schenke, wenn Bier im Lager ist") - she buys a lot of it
     p, said, notes, bridge, world, locked = comfortable(monkeypatch)
     p.step(scene(3, world, guard, gold=rich, **CONTENT))
     assert 92 not in [b["mapper"] for b in bridge.builds()]
+    assert bridge.buys() == [W.ALE]
+    assert (
+        "Takt 3: kauft Bier am Markt (20 Gold das Fass, 5 Fässer): Nach ihrer Rechnung lohnen sich 2 Schenken, und "
+        "eine Schenke kommt erst, wenn Bier im Lager liegt. Zweck: %s. Ein Fass aus eigener Brauerei kostete sie "
+        "nach ihren Büchern rund 83 Gold an Arbeit." % run.PURPOSE_TEXT["popularity"] in said
+    )
+    bought = orders(notes, "buy")[-1]
+    assert (bought["ware"], bought["number"], bought["purpose"]) == (W.ALE, 5, "popularity")
+    assert bought["because"] == {"stock": 0, "gold": rich}
     # not the gold for it beside her reserve: no inn
     p, said, notes, bridge, world, locked = comfortable(monkeypatch)
     p.step(scene(3, world, guard, gold=run.army.GOLD_RESERVE + 99, wares={W.ALE: 2}, **CONTENT))
@@ -5942,3 +5966,179 @@ def test_her_line_about_enemies_at_her_keep_counts_only_the_men_sent_at_them():
         "Takt 4: 2 Sklaven von Platz 1 sind an ihren Gebäuden. 2 von 4 Nahkämpfern greifen sie an."
         in said
     )
+
+
+# --- one reckoning for rations, ale and tax; ale and food from the market (25.12.2026, backlog #375) ---
+
+FED = {"population": 150, "housing": 150, "popularity": 100, "food": 100}
+
+
+def test_with_ale_for_all_she_goes_from_double_rations_to_normal_ones_and_says_what_is_left():
+    # the table of 25.12.2026: with ale for all, normal rations and tax level 7 leave 0.56 gold a head and month - 84
+    # for 150 people - and double rations with level 9 leave 0.32. `spare=2`: what double rations show in the game
+    castle = dict(FED, rations=4, spare=2, ale=2, buildings=MARKET)
+    p, said, notes, bridge, world = in_her_second_month(**castle)
+    p.step(scene(2 * MONTH + 1, world, **castle))
+    assert rations(bridge) == [2]
+    assert "Nach ihrer Rechnung bleibt so am meisten Gold im Monat: +84 " in " ".join(said)
+    assert orders(notes, "rations")[-1]["because"]["gold"] == 84
+
+
+def test_without_ale_her_double_rations_stay():
+    # -0.08 gold a head and month, and every other level leaves less
+    castle = dict(FED, rations=4, spare=2, buildings=MARKET)
+    p, said, notes, bridge, world = in_her_second_month(**castle)
+    p.step(scene(2 * MONTH + 1, world, **castle))
+    assert rations(bridge) == []
+
+
+def test_ale_for_her_inns_is_bought_a_lot_at_a_time_and_not_again_before_it_shows(monkeypatch):
+    p, said, notes, bridge, world, locked = comfortable(monkeypatch, order_ticks=50)
+    rich = run.army.GOLD_RESERVE + 500
+    guard = archers(run.army.GUARD_SIZE)
+    p.step(scene(3, world, guard, gold=rich, **CONTENT))
+    assert bridge.buys() == [W.ALE]
+    p.step(scene(4, world, guard, gold=rich, **CONTENT))  # the lot has not shown in her store yet
+    assert bridge.buys() == [W.ALE]
+    # it shows - and her inns have taken it all: with inns standing and none in her store, the next lot
+    with_inns = dict(CONTENT, buildings=dict(CONTENT["buildings"], **{"2:22": 2}))
+    p.step(scene(5, world, guard, gold=rich, wares={W.ALE: 5}, **with_inns))
+    assert bridge.buys() == [W.ALE]
+    p.step(scene(6, world, guard, gold=rich, **with_inns))
+    assert bridge.buys() == [W.ALE, W.ALE]
+    assert "Ihre 2 Schenken brauchen es, und im Lager liegt keines" in said[-1]
+    # in her books a bought barrel is no harvest
+    assert p.bought[W.ALE] == 10
+
+
+def test_no_ale_is_bought_without_the_gold_beside_her_reserve_or_without_inns_that_pay(monkeypatch):
+    guard = archers(run.army.GUARD_SIZE)
+    p, said, notes, bridge, world, locked = comfortable(monkeypatch)
+    p.step(scene(3, world, guard, gold=run.army.GOLD_RESERVE + 99, **CONTENT))  # a lot costs 100
+    assert bridge.buys() == []
+    # an innkeeper who brings more elsewhere: no inn pays, and no ale is bought
+    p, said, notes, bridge, world, locked = seated(table=COMFORT_TABLE, known={**MODEST, 13: 12.5})
+    monkeypatch.setitem(COSTS, 22, 20)
+    monkeypatch.setitem(GOLD_COSTS, 22, 100)
+    p.step(scene(3, world, guard, gold=run.army.GOLD_RESERVE + 500, **CONTENT))
+    assert W.ALE not in bridge.buys()
+
+
+def test_with_dear_ale_at_the_market_she_builds_a_hop_farm_for_her_inns_instead_of_buying(
+    monkeypatch,
+):
+    # the same books in two balances (Daniel 25.12.2026: "dynamisch erkannt und berechnet"): a worker of her ale chain
+    # brings 2 gold a month at the price the market pays, 10 a barrel. A barrel to buy at 20 makes that 4 - less than
+    # the 5 of her best chain: she buys. At 150 a barrel it is 30: she brews
+    books = {**MODEST, W.ALE: 2.0}
+    guard = archers(run.army.GUARD_SIZE)
+    rich = run.army.GOLD_RESERVE + 2000
+    p, said, notes, bridge, world, locked = comfortable(monkeypatch, known=books)
+    p.step(scene(3, world, guard, gold=rich, **CONTENT))
+    assert bridge.buys() == [W.ALE] and not p.own_ale and "BT_HOPFARM" not in kinds_built(bridge)
+    dear = list(BUY_WORDS)
+    dear[W.ALE] = 750
+    monkeypatch.setattr(sys.modules[__name__], "BUY_WORDS", dear)
+    p, said, notes, bridge, world, locked = comfortable(monkeypatch, known=books)
+    p.step(scene(3, world, guard, gold=rich, **CONTENT))
+    assert bridge.buys() == [] and p.own_ale
+    assert kinds_built(bridge) == ["BT_HOPFARM"]
+    decision = notes.of("decision")[-1]
+    assert (decision["wanted"], decision["purpose"]) == ("BT_HOPFARM", "popularity")
+    # with a hop farm of hers and hops in her store: the brewery (Daniel 10.11.2026). Two peasants at her fire: one
+    # is for the hop farm, which has no farmer yet
+    p, said, notes, bridge, world, locked = comfortable(monkeypatch, known=books)
+    farmed = dict(CONTENT, buildings=dict(CONTENT["buildings"], **{"2:31": 1}), peasants=2)
+    p.step(scene(3, world, guard, gold=rich, wares={W.HOPS: 3}, **farmed))
+    assert kinds_built(bridge) == ["BT_BREWERY"]
+    # a hop farm stands and no hops lie there yet: she waits for them - no second farm, and no ale from the market
+    p, said, notes, bridge, world, locked = comfortable(monkeypatch, known=books)
+    p.step(scene(3, world, guard, gold=rich, **farmed))
+    assert "BT_HOPFARM" not in kinds_built(bridge) and bridge.buys() == []
+
+
+def test_with_an_empty_granary_she_buys_a_lot_of_the_cheapest_food_and_says_so():
+    # Daniel 25.12.2026: "im notfall ... Essen kaufen"
+    p, said, notes, bridge, world, locked = seated(order_ticks=50)
+    castle = {"population": 30, "buildings": MARKET, "gold": run.army.GOLD_RESERVE + 100}
+    p.step(scene(3, world, food=0, **castle))
+    assert bridge.buys() == [FRUIT]
+    assert (
+        "Takt 3: Ihr Kornspeicher ist leer. Sie kauft Äpfel am Markt (8 Gold das Stück, 5 Stück). Zweck: %s."
+        % (run.PURPOSE_TEXT["food"])
+        in said
+    )
+    bought = orders(notes, "buy")[-1]
+    assert (bought["ware"], bought["purpose"], bought["because"]["stock"]) == (FRUIT, "food", 0)
+    p.step(scene(4, world, food=0, **castle))  # not again before it shows
+    assert bridge.buys() == [FRUIT]
+    p.step(scene(5, world, food=5, **castle))  # food lies there: nothing to buy
+    assert bridge.buys() == [FRUIT]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"gold": 0},  # no gold beside her reserve
+        {"buildings": {}},  # no market
+        {"food": 1},  # her granary is not empty
+        {"rations": 0},  # without rations nobody eats
+    ],
+)
+def test_no_food_is_bought_while_her_granary_holds_some_or_she_cannot_pay(change):
+    p, said, notes, bridge, world, locked = seated()
+    castle = {"population": 30, "buildings": MARKET, "gold": run.army.GOLD_RESERVE + 100, "food": 0}
+    p.step(scene(3, world, **dict(castle, **change)))
+    assert bridge.buys() == []
+
+
+def test_hungry_is_what_her_farms_bring_against_what_her_people_eat_once_a_month_lies_behind_her():
+    # since she sells her food down to 30 pieces a stock tells nothing: "hungry" by her stock would hold at every view
+    castle = {"population": 100, "housing": 100, "popularity": 100, "food": 31, "buildings": MARKET}
+    p, said, notes, bridge, world = in_her_second_month(**castle)
+    with_ale = run.situation.read(view(MONTH + 5, ale=2, **castle), None, {2: HOME, 1: OTHER}, 2)
+    without = run.situation.read(view(MONTH + 5, **castle), None, {2: HOME, 1: OTHER}, 2)
+    # no whole month yet: 31 pieces do not last until a new farm bears
+    assert p.food_brought is None and p.hungry(with_ale)
+    p.step(
+        scene(2 * MONTH + 1, world, **castle)
+    )  # her stock stood still: her farms brought what was eaten (16)
+    assert round(p.food_brought) == 16
+    # with ale for all her household takes normal rations, and those her farms feed
+    assert not p.hungry(with_ale)
+    # without ale it would take double rations (32 pieces a month): her farms are too few for that
+    assert p.hungry(without)
+    p.food_brought = 15
+    assert p.hungry(with_ale)
+
+
+def test_without_a_market_her_double_rations_stay_also_with_ale():
+    # food she cannot sell costs her nothing to eat: double rations and ale together carry the highest tax
+    castle = dict(FED, rations=4, spare=2, ale=2)
+    p, said, notes, bridge, world = in_her_second_month(**castle)
+    p.step(scene(2 * MONTH + 1, world, **castle))
+    assert rations(bridge) == []
+
+
+def test_her_picture_names_what_her_food_gives_her_popularity():
+    seen = run.situation.read(view(3, spare=2, ale=1), None, {2: HOME, 1: OTHER}, 2)
+    assert (seen["food_part"], seen["ale"], seen["weekly_change_without_tax"]) == (2.0, 1.0, 3.0)
+
+
+def test_a_market_that_takes_no_purchase_is_left_alone_for_the_game_month(monkeypatch):
+    p, said, notes, bridge, world, locked = comfortable(monkeypatch)
+    bridge.not_taken = {"spielbefehl": 1}
+    rich = run.army.GOLD_RESERVE + 500
+    guard = archers(run.army.GUARD_SIZE)
+    p.step(scene(3, world, guard, gold=rich, tax=7, **CONTENT))
+    assert (
+        orders(notes, "buy")[-1]["answer"] == "refused" and orders(notes, "buy")[-1]["number"] == 0
+    )
+    assert "Das Spiel nimmt den Kauf von Bier am Markt nicht an" in " ".join(said)
+    asked = len(bridge.buys())
+    p.step(
+        scene(4, world, guard, gold=rich, tax=7, **CONTENT)
+    )  # the same game month: she does not ask again
+    assert len(bridge.buys()) == asked
+    p.step(scene(MONTH + 1, world, guard, gold=rich, tax=7, **CONTENT))  # the next one: she does
+    assert len(bridge.buys()) == asked + 1

@@ -143,10 +143,6 @@ def test_when_she_has_stopped_growing_she_takes_at_least_low_taxes_while_there_i
     assert tax(popularity, change, growing=False) == level
 
 
-def rations(level, food, grown, people=100):
-    return economy.ration_level({"rations": level, "food": food, "population": people}, grown)
-
-
 def test_a_hundred_people_eat_twenty_nine_units_a_month_at_normal_rations_reckoned_as_a_computer_players():
     # 100 x 3 a tick, x 1.8 for a computer player, one unit per 15000, 800 ticks (shc-lexicon popularity_rules.json)
     assert round(economy.eaten_a_month(100, economy.NORMAL), 1) == 28.8
@@ -155,35 +151,6 @@ def test_a_hundred_people_eat_twenty_nine_units_a_month_at_normal_rations_reckon
         100, economy.NORMAL
     )
     assert economy.eaten_a_month(100, 0) == 0
-
-
-@pytest.mark.parametrize(
-    "level, food, grown, wanted",
-    [
-        (
-            2,
-            44,
-            15,
-            3,
-        ),  # grown by what extra rations eat more (14.4), and 44 units hold a month of them (43.2)
-        (2, 44, 14, 2),  # grown by less than that: the higher level would eat her stock up
-        (2, 43, 15, 2),  # one unit short of a month
-        (2, 500, 0, 2),  # a stock that does not grow is not eaten up
-        (2, 500, -3, 2),
-        (3, 58, 15, 4),  # and one step further the month after (57.6)
-        (3, 58, 14, 3),
-        (4, 900, 50, 4),  # double is the top
-        (4, 57, -1, 3),  # shrinking and no longer a month of double rations: one step down
-        (4, 58, -1, 4),  # shrinking, but it still holds a month
-        (3, 10, -1, 2),
-        (2, 0, -9, 2),  # below normal she never goes
-        (0, 0, None, 2),  # what the game left at none is set back
-        (1, 500, 20, 2),
-        (4, 0, None, 4),  # no month behind her: what stands stays
-    ],
-)
-def test_her_ration_level_for_the_month_that_begins(level, food, grown, wanted):
-    assert rations(level, food, grown) == wanted
 
 
 def test_her_peasants_are_the_ones_at_the_camp_fire_when_she_has_the_list_of_units():
@@ -207,13 +174,17 @@ def test_without_a_market_she_has_nothing_to_sell():
     assert sold({}, built_with=0, fruit=500, food=500, wood=500) == []
 
 
-def test_fruit_beyond_a_month_of_double_rations_is_for_sale():
-    # ten people eat 5.76 units a month at double rations, reckoned as a computer player's: she keeps 6
-    fruit = economy.FRUIT_WARE
-    assert sold({26: 1}, fruit=11, food=11) == [(fruit, 11, 6)]
-    assert sold({26: 1}, fruit=10, food=10) == []  # a lot less would leave 5
+def test_food_beyond_thirty_pieces_is_for_sale():
+    # Daniel 25.12.2026: "[his words, kept local]" - a granary the enemy tears down loses no costly food, and the gold
+    # is a cushion. Until then she kept what her people eat in a month at double rations
+    fruit, kept = economy.FRUIT_WARE, economy.FOOD_KEPT
+    assert kept == 30
+    assert sold({26: 1}, fruit=35, food=35) == [(fruit, 35, kept)]
+    assert sold({26: 1}, fruit=34, food=34) == []  # a lot less would leave 29
     assert sold({26: 1}, fruit=4, food=50) == []  # less than a lot of fruit: the rest is other food
-    assert sold({26: 1}, fruit=11, food=30) == [(fruit, 11, 6)]
+    assert sold({26: 1}, fruit=11, food=60) == [(fruit, 11, kept)]
+    # how many people she has does not move that number
+    assert sold({26: 1}, fruit=35, food=35, population=300) == [(fruit, 35, kept)]
 
 
 def test_wood_is_sold_only_beyond_what_she_built_with_in_the_month_before():
@@ -246,13 +217,13 @@ def test_of_her_food_the_kind_she_has_most_of_is_sold_first():
     bread, fruit = economy.works.BREAD, economy.works.FRUIT
     castle = {"buildings": {26: 1}, "population": 10, "wood": 0}
     plenty = dict(castle, food=40, goods={bread: 25, fruit: 15})
-    assert economy.surplus(plenty, COST) == [(bread, 25, 6)]
+    assert economy.surplus(plenty, COST) == [(bread, 25, economy.FOOD_KEPT)]
     assert economy.surplus(dict(castle, food=40, goods={bread: 15, fruit: 25}), COST) == [
-        (fruit, 25, 6)
+        (fruit, 25, economy.FOOD_KEPT)
     ]
     assert (
-        economy.surplus(dict(castle, food=10, goods={bread: 5, fruit: 5}), COST) == []
-    )  # a lot would leave 5
+        economy.surplus(dict(castle, food=34, goods={bread: 17, fruit: 17}), COST) == []
+    )  # a lot would leave 29
 
 
 def test_stone_iron_weapons_and_ale_are_for_sale_lot_by_lot_beyond_what_she_keeps():
@@ -285,9 +256,35 @@ def test_stone_iron_weapons_and_ale_are_for_sale_lot_by_lot_beyond_what_she_keep
     )
 
 
-def test_an_inn_pays_when_the_tax_its_ale_carries_brings_more_than_its_innkeeper_would():
-    # the game's rules (shc-lexicon popularity_rules.json): a working inn covers 30 people; 25, 50, 75 and 100 % of her
-    # people covered give 50, 100, 150 and 200 hundredths a week; a month's tax is (level - 1) x population x 0.2 gold
+# --- one reckoning for rations, ale and tax (25.12.2026, backlog #375) -------------------------------------------
+# The game's rules, shc-lexicon popularity_rules.json: rations none to double give -8, -4, 0, +4, +8 a month; ale
+# for all +8; the tax levels 3 to 11 give +1 and take 2, 4, 6, 8, 12, 16, 20, 24. A month's tax is (level - 1) x
+# people x 0.2 gold; a head eats 0.16 pieces of food a month at normal rations. The whole table:
+# Documents/DD-Berichte/SAI/SAI_2026-12-25_plan-bier-beliebtheit.html
+
+APPLE = 4.0  # source: shc-lexicon goods.json - the market pays 20 gold for five pieces of any food
+
+
+def household_of(
+    rations=economy.DOUBLE, ale=0.0, people=150, popularity=100, food=500, rest=0.0, bonus=0.0
+):
+    """A picture with the parts of her popularity as the game shows them at that ration level."""
+    food_part = economy.RATION_CHANGE[rations] / 100 + bonus
+    return {
+        "population": people,
+        "popularity": popularity,
+        "rations": rations,
+        "food": food,
+        "food_part": food_part,
+        "ale": ale,
+        "weekly_change_without_tax": rest + food_part + ale,
+    }
+
+
+PLENTY = 10_000  # pieces of food her farms brought in the month: every ration level is open
+
+
+def test_the_game_s_rules_for_ale_and_tax_as_she_holds_them():
     assert [economy.ale_gain(inns, 60) for inns in (0, 1, 2, 3)] == [0, 100, 200, 200]
     assert (
         economy.ale_gain(1, 100) == 50
@@ -299,27 +296,193 @@ def test_an_inn_pays_when_the_tax_its_ale_carries_brings_more_than_its_innkeeper
         and economy.tax_gold(3, 100) == 0
         and economy.tax_gold(2, 100) == 0
     )
-    # 60 people who gain two points a week carry level 7 (72 gold a month); with one inn level 8 (84), with two level
-    # 9 (96): 12 gold a month for each innkeeper
-    s = {"population": 60, "popularity": 100, "weekly_change_without_tax": 2.0, "ale": 0}
-    assert economy.inn_pays(s, 0, worker=11.9) and not economy.inn_pays(s, 0, worker=12.1)
-    one = dict(
-        s, weekly_change_without_tax=3.0, ale=1.0
-    )  # her first inn works: its point is in her weekly gain
-    assert economy.inn_pays(one, 1, worker=11.9) and not economy.inn_pays(one, 1, worker=12.1)
-    full = dict(s, weekly_change_without_tax=4.0, ale=2.0)
-    assert not economy.inn_pays(full, 2, worker=0)  # everybody is covered: nothing more to gain
-    # the steps are coarse: with 100 people one inn covers 30 % (50 hundredths - no tax level more), two cover 60 %
-    # (100 - one level more: 20 gold a month for two innkeepers)
-    big = dict(s, population=100)
-    assert economy.inn_pays(big, 0, worker=9.9) and not economy.inn_pays(big, 0, worker=10.1)
-    # while her popularity is below the top speed of arrivals she takes no tax at all: an inn brings no gold then
-    assert not economy.inn_pays(dict(s, popularity=80), 0, worker=0)
+    assert economy.RATION_CHANGE == (-200, -100, 0, 100, 200)
+    assert round(economy.eaten_a_month(100, economy.NORMAL, economy.HELD_FOOD_PERCENT), 2) == 16.0
+    assert round(economy.drunk_a_month(), 3) == 0.139  # an inn pours a barrel in 7.2 game months
 
 
-def test_what_her_inns_give_now_is_not_counted_twice_when_she_reckons_another_one():
-    # 60 people; her one inn works, and its point a week is all she gains: tax level 5. A second inn would carry level
-    # 7: 24 gold a month more. Counted twice, her first inn's point would put her at level 7 already and the second
-    # inn would bring 12
-    one = {"population": 60, "popularity": 100, "weekly_change_without_tax": 1.0, "ale": 1.0}
-    assert economy.inn_pays(one, 1, worker=20.0) and not economy.inn_pays(one, 1, worker=24.1)
+@pytest.mark.parametrize("stands", range(5))
+def test_without_ale_double_rations_and_tax_level_seven_leave_most(stands):
+    # the table: -0.08 gold a head and month - the tax about pays for the food. From every level she comes there
+    level, tax, gold = economy.household(household_of(stands), True, APPLE, made=PLENTY)
+    assert (level, tax) == (economy.DOUBLE, 7)
+    assert round(gold, 1) == round(-0.08 * 150, 1)
+
+
+@pytest.mark.parametrize("stands", range(5))
+def test_with_ale_for_all_normal_rations_and_tax_level_seven_leave_most(stands):
+    # the table: +0.56 gold a head and month (Daniel 25.12.2026: "[his words, kept local]")
+    level, tax, gold = economy.household(household_of(stands, ale=2.0), True, APPLE, made=PLENTY)
+    assert (level, tax) == (economy.NORMAL, 7)
+    assert round(gold, 1) == round(0.56 * 150, 1)
+
+
+@pytest.mark.parametrize(
+    "ale, taxes",
+    [
+        (0.0, [None, None, 3, 5, 7]),  # without ale nothing holds below normal rations
+        (2.0, [3, 5, 7, 8, 9]),
+    ],
+)
+def test_the_tax_level_each_ration_level_carries(ale, taxes):
+    s = household_of(economy.NORMAL, ale=ale)
+    for level, wanted in enumerate(taxes):
+        spare = economy.carried(s, level, ale)
+        tax = economy.tax_level(dict(s, weekly_change_without_tax=spare), True)
+        holds = spare + economy.TAX_CHANGE[tax] / 100 >= 0
+        assert (tax if holds else None) == wanted
+
+
+def test_she_goes_up_only_to_a_level_her_farms_feed():
+    people = 150
+    normal, extra = (economy.eaten_a_month(people, level, 100) for level in (economy.NORMAL, 3))
+    s = household_of(economy.NORMAL)
+    # her farms brought what her people eat at normal rations and one piece less than extra rations take
+    assert economy.household(s, True, APPLE, made=extra - 1)[:2] == (economy.NORMAL, 3)
+    assert economy.household(s, True, APPLE, made=extra)[:2] == (3, 5)
+    # down is always open: double rations stand, her farms no longer feed them - and less than normal is worth less
+    assert economy.household(household_of(economy.DOUBLE), True, APPLE, made=normal)[:2] == (
+        economy.DOUBLE,
+        7,
+    )
+
+
+def test_without_a_month_behind_her_the_level_stays_and_one_below_normal_goes_to_normal():
+    assert economy.household(household_of(3), True, APPLE)[:2] == (3, 5)
+    assert economy.household(household_of(0), True, APPLE)[0] == economy.NORMAL
+    assert economy.household(household_of(1, ale=2.0), True, APPLE)[0] == economy.NORMAL
+
+
+def test_food_she_cannot_sell_costs_her_nothing_to_eat():
+    # no market: with ale for all the double rations stay and carry tax level 9
+    assert economy.household(household_of(economy.DOUBLE, ale=2.0), True, 0, made=PLENTY)[:2] == (
+        economy.DOUBLE,
+        9,
+    )
+
+
+def test_while_her_popularity_has_to_climb_she_takes_the_level_that_gains_most():
+    low = household_of(economy.NORMAL, ale=2.0, popularity=80)
+    assert economy.household(low, True, APPLE, made=PLENTY)[:2] == (economy.DOUBLE, economy.NO_TAX)
+    # a castle that no longer grows takes its tax at any popularity (tax_level): there the gold decides
+    assert economy.household(low, False, APPLE, made=PLENTY)[:2] == (economy.NORMAL, 7)
+
+
+def test_when_no_level_holds_her_popularity_she_takes_the_one_that_loses_least():
+    crowded = household_of(economy.NORMAL, rest=-5.0)
+    assert economy.household(crowded, True, APPLE, made=PLENTY)[:2] == (
+        economy.DOUBLE,
+        economy.NO_TAX,
+    )
+
+
+def test_the_bonus_for_several_kinds_of_food_stays_except_without_rations():
+    s = household_of(economy.NORMAL, bonus=0.5)
+    assert economy.carried(s, economy.DOUBLE, 0) == 2.5
+    assert economy.carried(s, 1, 0) == -0.5
+    assert economy.carried(s, 0, 0) == -2.0  # the game gives none then
+    assert economy.carried(s, economy.NORMAL, 2.0) == 2.5
+
+
+def test_with_an_empty_granary_every_ration_level_reads_the_same():
+    empty = dict(
+        household_of(economy.DOUBLE), food=0, food_part=-2.0, weekly_change_without_tax=-2.0
+    )
+    assert {economy.carried(empty, level, 0) for level in range(5)} == {-2.0}
+
+
+def test_what_her_inns_give_now_is_not_counted_twice():
+    # her five inns work: their two points are in her weekly gain, and the reckoning for "with ale" names them itself
+    s = household_of(economy.NORMAL, ale=2.0)
+    assert economy.carried(s, economy.NORMAL, 2.0) == 2.0
+    assert economy.carried(s, economy.NORMAL, 0.0) == 0.0
+
+
+WORKER, BARREL = (
+    7.8,
+    20.0,
+)  # an apple farmer by her books of 25.12.2026; a barrel at the market (goods.json)
+
+
+def test_she_builds_as_many_inns_as_leave_most_gold():
+    # 150 people: five inns cover all. Ale is worth 0.64 gold a head and month (96), five innkeepers and their ale
+    # cost 5 x (7.8 + 2.78) = 52.9: all five
+    s = household_of(economy.DOUBLE)
+    assert economy.inns_that_pay(s, 0, True, APPLE, WORKER, BARREL, made=PLENTY) == 5
+    assert economy.inns_that_pay(s, 3, True, APPLE, WORKER, BARREL, made=PLENTY) == 2
+    # 20 people: one inn covers them, 12.8 gold against 10.6
+    assert (
+        economy.inns_that_pay(household_of(people=20), 0, True, APPLE, WORKER, BARREL, made=PLENTY)
+        == 1
+    )
+    # an innkeeper who would bring more elsewhere than the ale is worth: none
+    assert economy.inns_that_pay(s, 0, True, APPLE, 25.0, BARREL, made=PLENTY) == 0
+    # dear ale: none either
+    assert economy.inns_that_pay(s, 0, True, APPLE, WORKER, 200.0, made=PLENTY) == 0
+
+
+def test_inns_that_stand_and_cover_everybody_leave_nothing_more_to_gain():
+    covered = household_of(economy.NORMAL, ale=2.0)
+    assert economy.inns_that_pay(covered, 5, True, APPLE, WORKER, BARREL, made=PLENTY) == 0
+
+
+def test_no_inn_while_her_popularity_has_to_climb():
+    # no tax then, and the rations are for the climb: an inn brings no gold
+    low = household_of(economy.NORMAL, popularity=80)
+    assert economy.inns_that_pay(low, 0, True, APPLE, WORKER, BARREL, made=PLENTY) == 0
+    # also when innkeeper and ale cost her nothing: of numbers that leave the same she takes the smallest
+    assert economy.inns_that_pay(low, 0, True, APPLE, 0.0, 0.0, made=PLENTY) == 0
+
+
+def test_the_steps_of_coverage_are_coarse_one_inn_for_many_people_brings_nothing_alone():
+    # 150 people: one inn covers 20 % - no step; her reckoning looks at every number and takes five at once
+    s = household_of(economy.DOUBLE)
+    gain = economy.household(s, True, APPLE, ale=economy.ale_gain(1, 150) / 100, made=PLENTY)[2]
+    assert gain == economy.household(s, True, APPLE, made=PLENTY)[2]
+
+
+@pytest.mark.parametrize(
+    "value, buy, brews",
+    [
+        (
+            0.6,
+            20.0,
+            False,
+        ),  # the base game: her barrels at 20 gold make her chain worth 1.2 a worker, apples bring 7.8
+        (0.6, 100.0, False),  # 6 gold a worker
+        (0.6, 200.0, True),  # dear ale as in a mod: 12 gold a worker
+        (4.0, 20.0, True),  # a chain that brings 8 gold a worker at the market's price to buy
+    ],
+)
+def test_she_brews_when_a_barrel_of_her_own_costs_less_than_one_from_the_market(value, buy, brews):
+    assert economy.brews(value, 10.0, buy, WORKER, monthly=0.7, chain=2) is brews
+
+
+def test_without_a_number_for_her_own_ale_she_tries_it_once_the_market_costs_more_than_two_workers():
+    # five inns pour 0.69 barrels a month: 13.9 gold at the market, two workers bring 15.6 elsewhere - she buys
+    assert not economy.brews(
+        None, 10.0, BARREL, WORKER, monthly=5 * economy.drunk_a_month(), chain=2
+    )
+    # seven inns: 19.4 gold
+    assert economy.brews(None, 10.0, BARREL, WORKER, monthly=7 * economy.drunk_a_month(), chain=2)
+
+
+def test_without_a_market_price_she_can_only_brew():
+    assert economy.brews(0.6, 10.0, 0, WORKER, monthly=0.7, chain=2)
+    assert economy.brews(None, 10.0, None, WORKER, monthly=0.0, chain=2)
+
+
+def test_the_cheapest_food_the_market_sells_is_what_she_buys_for_an_empty_granary():
+    w = economy.works
+    assert (
+        economy.cheapest_food({w.BREAD: 8.0, w.FRUIT: 8.0}) == w.FRUIT
+    )  # the same price: what she grows
+    assert economy.cheapest_food({w.BREAD: 6.0, w.FRUIT: 8.0}) == w.BREAD
+    assert economy.cheapest_food({w.WOOD: 4.0}) is None
+
+
+def test_of_two_levels_that_leave_the_same_gold_she_keeps_the_one_that_stands():
+    # no market, and so much else that lifts her popularity that every ration level carries the highest tax
+    s = household_of(economy.NORMAL, rest=10.0)
+    assert economy.household(s, False, 0, made=PLENTY)[:2] == (economy.NORMAL, 11)
+    assert economy.household(household_of(3, rest=10.0), False, 0, made=PLENTY)[0] == 3
