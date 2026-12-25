@@ -283,3 +283,35 @@ def test_stone_iron_weapons_and_ale_are_for_sale_lot_by_lot_beyond_what_she_keep
         12,
         7,
     )
+
+
+def test_an_inn_pays_when_the_tax_its_ale_carries_brings_more_than_its_innkeeper_would():
+    # the game's rules (shc-lexicon popularity_rules.json): a working inn covers 30 people; 25, 50, 75 and 100 % of her
+    # people covered give 50, 100, 150 and 200 hundredths a week; a month's tax is (level - 1) x population x 0.2 gold
+    assert [economy.ale_gain(inns, 60) for inns in (0, 1, 2, 3)] == [0, 100, 200, 200]
+    assert (
+        economy.ale_gain(1, 100) == 50
+        and economy.ale_gain(1, 200) == 0
+        and economy.ale_gain(3, 0) == 0
+    )
+    assert (
+        economy.tax_gold(7, 100) == 120
+        and economy.tax_gold(3, 100) == 0
+        and economy.tax_gold(2, 100) == 0
+    )
+    # 60 people who gain two points a week carry level 7 (72 gold a month); with one inn level 8 (84), with two level
+    # 9 (96): 12 gold a month for each innkeeper
+    s = {"population": 60, "popularity": 100, "weekly_change_without_tax": 2.0, "ale": 0}
+    assert economy.inn_pays(s, 0, worker=11.9) and not economy.inn_pays(s, 0, worker=12.1)
+    one = dict(
+        s, weekly_change_without_tax=3.0, ale=1.0
+    )  # her first inn works: its point is in her weekly gain
+    assert economy.inn_pays(one, 1, worker=11.9) and not economy.inn_pays(one, 1, worker=12.1)
+    full = dict(s, weekly_change_without_tax=4.0, ale=2.0)
+    assert not economy.inn_pays(full, 2, worker=0)  # everybody is covered: nothing more to gain
+    # the steps are coarse: with 100 people one inn covers 30 % (50 hundredths - no tax level more), two cover 60 %
+    # (100 - one level more: 20 gold a month for two innkeepers)
+    big = dict(s, population=100)
+    assert economy.inn_pays(big, 0, worker=9.9) and not economy.inn_pays(big, 0, worker=10.1)
+    # while her popularity is below the top speed of arrivals she takes no tax at all: an inn brings no gold then
+    assert not economy.inn_pays(dict(s, popularity=80), 0, worker=0)

@@ -2957,7 +2957,7 @@ def seated(bridge=None, world=None, first=None, **more):
     said, notes, locked = [], Notes(), []
     more.setdefault("lock", lambda tick, units, place: locked.append((tick, len(units), place)))
     more.setdefault("known", KNOWN)
-    p = run.Player(bridge, TABLE, world, said.append, journal=notes, **more)
+    p = run.Player(bridge, more.pop("table", TABLE), world, said.append, journal=notes, **more)
     first = dict({"wood": 0}, **(first or {}))
     p.step(view(1, entry=GONE, **first))
     for _taken_then_stock in (1, 2):
@@ -5031,3 +5031,90 @@ def test_her_picture_names_who_stands_where_by_kind_for_the_reckoning_of_a_fight
     assert run.army.garrison(picture, 1) == {SWORDSMAN: 3, LORD: 1}  # his lord is there too
     blind = run.situation.read(view_now, None, {2: HOME, 1: OTHER}, 2)
     assert blind["defence_kinds"] == {} and run.army.garrison(blind, 1) is None
+
+
+# --- inns and a chapel: popularity that carries the tax (Daniel 24.12.2026, 23:42: "bierwirtschaft und religion") ---
+
+COMFORT_TABLE = dict(
+    TABLE,
+    BT_INN={"mapper": 92, "b": 5, "laufzeit": 22, "name": "Schenke"},
+    BT_CHAPEL={"mapper": 95, "b": 6, "laufzeit": 36, "name": "Kapelle"},
+)  # source: VillageStudio/lib/gebaeude.json and shc-lexicon mapper_types.json
+MODEST = {**KNOWN, 13: 5.0, 2: 1.0}  # no chain of hers brings more than five gold a worker a month
+
+
+def comfortable(monkeypatch, **more):
+    """A castle whose game knows inns and chapels, at their costs as vanilla named them on 25.12.2026 (team probe
+    19): an inn 20 wood and 100 gold, a chapel 250 gold."""
+    monkeypatch.setitem(COSTS, 22, 20)
+    monkeypatch.setitem(GOLD_COSTS, 22, 100)
+    monkeypatch.setitem(COSTS, 36, 0)
+    monkeypatch.setitem(GOLD_COSTS, 36, 250)
+    return seated(table=COMFORT_TABLE, known=MODEST, **more)
+
+
+CONTENT = {"population": 60, "housing": 80, "popularity": 100, "spare": 2, "food": 500, "wood": 50}
+CONTENT.update(buildings=dict(MARKET, **{"2:3": 1, "2:19": 1}), workers={"2:3": 1}, peasants=1)
+
+
+def test_with_ale_in_her_store_she_builds_an_inn_when_the_tax_it_carries_pays_for_its_innkeeper(
+    monkeypatch,
+):
+    # 60 people who gain two points a week carry tax level 7; with one inn (half of them covered, one point more) level
+    # 8: 12 gold a month more than now, and no worker of hers brings more than five
+    p, said, notes, bridge, world, locked = comfortable(monkeypatch)
+    rich = run.army.GOLD_RESERVE + 500
+    guard = archers(run.army.GUARD_SIZE)
+    p.step(scene(3, world, guard, gold=rich, wares={W.ALE: 2}, **CONTENT))
+    assert [b["mapper"] for b in bridge.builds()] == [92]
+    decision = notes.of("decision")[-1]
+    assert (decision["wanted"], decision["purpose"]) == ("BT_INN", "popularity")
+    assert "baut Schenke" in " ".join(said) and "Zweck: Beliebtheit" in " ".join(said)
+    assert p.keep[W.ALE] == 1  # the ale her first inn takes stays in her store
+    # no ale in her store: no inn (Daniel 10.11.2026: "Schenke, wenn Bier im Lager ist")
+    p, said, notes, bridge, world, locked = comfortable(monkeypatch)
+    p.step(scene(3, world, guard, gold=rich, **CONTENT))
+    assert 92 not in [b["mapper"] for b in bridge.builds()]
+    # not the gold for it beside her reserve: no inn
+    p, said, notes, bridge, world, locked = comfortable(monkeypatch)
+    p.step(scene(3, world, guard, gold=run.army.GOLD_RESERVE + 99, wares={W.ALE: 2}, **CONTENT))
+    assert 92 not in [b["mapper"] for b in bridge.builds()]
+    # a chain of hers brings more than the inn's tax: the peasant goes there
+    monkeypatch.setitem(COSTS, 22, 20)
+    p, said, notes, bridge, world, locked = seated(table=COMFORT_TABLE, known={**MODEST, 13: 12.5})
+    p.step(scene(3, world, guard, gold=rich, wares={W.ALE: 2}, **CONTENT))
+    assert 92 not in [b["mapper"] for b in bridge.builds()]
+
+
+def test_a_chapel_comes_once_when_a_peasant_is_free_and_her_reckoning_has_no_workplace_for_him(
+    monkeypatch,
+):
+    p, said, notes, bridge, world, locked = comfortable(monkeypatch)
+    p.no_place = set(TABLE)  # the map has no place left for any workplace of hers
+    guard = archers(run.army.GUARD_SIZE)
+    rich = run.army.GOLD_RESERVE + 250
+    p.step(scene(3, world, guard, gold=rich - 1, **CONTENT))
+    assert bridge.builds() == []  # one gold short of a chapel beside her reserve
+    p.step(scene(4, world, guard, gold=rich, **CONTENT))
+    assert [b["mapper"] for b in bridge.builds()] == [95]
+    assert notes.of("decision")[-1]["purpose"] == "popularity"
+    with_chapel = dict(CONTENT, buildings=dict(CONTENT["buildings"], **{"2:36": 1}))
+    p.step(scene(5, world, guard, gold=rich + 500, **with_chapel))
+    assert [b["mapper"] for b in bridge.builds()] == [
+        95
+    ]  # one chapel: she has no number yet for what it brings
+
+
+def test_wood_is_bought_for_the_armoury_of_a_chain_she_knows_to_pay():
+    # team probe 21 (25.12.2026, place 2 at tick 5764): "Das ging nicht (KeyError: 'BT_ARMORY')" - her reckoning had
+    # named the armoury before the first poleturner, and the question whether its workers bring the wood's gold back
+    # looked for workers an armoury does not have
+    stands = dict(MARKET, **{"2:3": 1, "2:19": 1})
+    short = {"wood": 2, "peasants": 1, "food": 500, "buildings": stands, "workers": {"2:3": 1}}
+    short["popularity"] = 100
+    spears_best = {**KNOWN, W.FRUIT: 1.0, W.SPEARS: 12.8, W.WOOD: 1.0}
+    p, said, notes, bridge, world, locked = seated(known=spears_best)
+    guard = archers(run.army.GUARD_SIZE)
+    p.step(scene(3, world, guard, gold=run.army.GOLD_RESERVE + 500, **short))
+    assert bridge.buys() == [W.WOOD] and "Für Waffenkammer fehlen ihr 3 Holz" in " ".join(said)
+    assert not [line for line in said if "Das ging nicht" in line]

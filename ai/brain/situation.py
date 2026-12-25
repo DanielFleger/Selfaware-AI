@@ -201,6 +201,9 @@ def read(view, units, keeps, me):
         "fruit": goods[FOOD[-1]],
         "popularity": her["popularity"] / HUNDREDTHS,
         "weekly_change_without_tax": sum(her[part] for part in PARTS) / HUNDREDTHS,
+        # what her working inns and her blessed people add to it, in points a week
+        "ale": her["pop_ale"] / HUNDREDTHS,
+        "religion": her["pop_religion"] / HUNDREDTHS,
         "population": her["population"],
         "housing": her["housing"],
         "tax_level": her["tax_level"],

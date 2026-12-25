@@ -110,6 +110,18 @@ TOP_ARRIVALS_FROM = 95  # source: the same file, arrivals.skirmish - the peasant
 # index 19, and the index is the popularity / 5
 
 
+INN, CHAPEL = (
+    "BT_INN",
+    "BT_CHAPEL",
+)  # VillageStudio/lib/gebaeude.json and shc-lexicon mapper_types.json
+INN_COVERS = 30  # source: shc-lexicon popularity_rules.json, ale.per_inn 3000: a working inn covers 30 people fully
+ALE_STEPS = (
+    (100, 200),
+    (75, 150),
+    (50, 100),
+    (25, 50),
+)  # source: the same file, parts "ale" - from this share of her people covered (%), so many hundredths a week
+TAX_GOLD = 0.2  # source: the same file, taxes.monthly - a month's tax is (level - 1) x population x 0.2 gold
 PURPOSE = {
     growth.HUT: "wood",  # wood is what she builds with
     growth.GRANARY: "food_store",  # food has nowhere to go without it
@@ -118,6 +130,8 @@ PURPOSE = {
     POST: "recruiting",  # the only building she needs to recruit
     works.ARMOURY: "weapon_store",  # the weapons her workshops make lie there until she sells them
     MARKET: "selling",  # what she has no use for becomes gold
+    INN: "popularity",  # ale for her people: popularity that carries the tax
+    CHAPEL: "popularity",  # a priest who blesses her people: popularity that carries the tax
 }  # what each building of her plan is for (Daniel 24.12.2026: no expense without a purpose)
 GOODS_OF = {growth.HUT: WOOD_WARE, growth.APPLE_FARM: FRUIT_WARE}  # the ware a workplace brings
 
@@ -211,6 +225,35 @@ def eaten_a_month(population, level):
         * MONTH_TICKS
         / (100 * den * FOOD_CLOCK)
     )
+
+
+def ale_gain(inns, population):
+    """What so many working inns add to her popularity, in hundredths a week (the game's steps by coverage)."""
+    if population <= 0:
+        return 0
+    covered = min(100, inns * INN_COVERS * 100 // population)
+    return next((gain for share, gain in ALE_STEPS if covered >= share), 0)
+
+
+def tax_gold(level, population):
+    """The gold a month a tax level brings (the game's own rule); nothing at the levels without a tax."""
+    return (level - 1) * population * TAX_GOLD if level > NO_TAX else 0
+
+
+def inn_pays(s, inns, worker, growing=True):
+    """Whether one more inn pays: with it - or with as many more as the next step of coverage takes, the steps
+    are coarse - her popularity carries a tax level that brings more gold a month than their innkeepers would
+    bring elsewhere (`worker`: the gold a month of a worker in the best chain she knows). `s` is the picture: its
+    weekly gain without tax holds what her working inns give now ("ale")."""
+    people = s["population"]
+    without = s["weekly_change_without_tax"] - s.get("ale", 0)
+
+    def gold(number):
+        spare = without + ale_gain(number, people) / HUNDREDTHS
+        return tax_gold(tax_level(dict(s, weekly_change_without_tax=spare), growing), people)
+
+    now, full = gold(inns), -(-people // INN_COVERS)
+    return any(gold(inns + more) - now > more * worker for more in range(1, full - inns + 1))
 
 
 def ration_level(s, grown):

@@ -148,6 +148,10 @@ PURPOSE_OF = {
 }  # why her reckoning named a workplace (ai/brain/works.py, choose) -> the purpose in her record
 RECENT = 3  # source: own choice SAI 25.12.2026, not measured - Daniel's to decide: the month ends of a chain her
 # reckoning looks back on
+COMFORTS = (
+    economy.INN,
+    economy.CHAPEL,
+)  # what she builds for popularity, where the game's table has it
 EXPERIENCE = "worths.jsonl"  # next to her records: one line for every month end she has counted (close_month)
 PRIOR = os.path.join(
     HERE, "catalog", "worths.json"
@@ -267,6 +271,7 @@ class Player:
         self.names = names or {}
         self.order_ticks = order_ticks
         self.types = {name: table[name]["laufzeit"] for name in PLAN}
+        self.types.update({name: table[name]["laufzeit"] for name in COMFORTS if name in table})
         self.pile_type = table[STOCKPILE]["laufzeit"]
         self.sizes = {b["laufzeit"]: b["b"] for b in table.values() if "laufzeit" in b and "b" in b}
         self.fixed_slot, self.fixed_how = slot, how
@@ -819,7 +824,7 @@ class Player:
             self.trees = self.hands.tree_list(self.read_file)
             self.say("%d Bäume auf der Karte gelesen." % len(self.trees))
             self.note("event", tick, name="trees_read", trees=len(self.trees))
-        for code in PLAN:
+        for code in PLAN + tuple(code for code in COMFORTS if code in self.types):
             if code not in self.price:
                 price = self.hands.price(self.types[code])
                 if price is None:
@@ -1877,6 +1882,34 @@ class Player:
             return {}
         return {works.WOOD: worth * buying / sale}
 
+    def comforts(self, picture, s, idle):
+        """The building she builds for popularity now, or None (Daniel 24.12.2026, 23:42: "bierwirtschaft und
+        religion"; 10.11.2026: "Schenke, wenn Bier im Lager ist").
+        An inn: when ale lies in her store and one more inn pays by her reckoning - the tax level her popularity then
+        carries brings more gold a month than its innkeeper would bring in the best chain she knows (economy.inn_pays;
+        the game's rules for ale and tax from shc-lexicon popularity_rules.json). The ale her inns need she keeps.
+        A chapel: one, and only when a peasant of hers is free and her reckoning names no workplace for him (`idle`) -
+        what a chapel's priest does for her popularity she has no number for yet; her record shows it afterwards."""
+        if self.prices is None:
+            return None
+        have, gold = s["have"], self.gold_to_spare(picture)
+        inn, chapel = economy.INN, economy.CHAPEL
+        if inn in self.price:
+            self.keep[works.ALE] = have.get(inn, 0) + 1
+            worths = [self.value(ware) for ware in works.CHAINS]
+            worker = max((worth for worth in worths if worth is not None), default=0)
+            if (
+                inn not in self.no_place
+                and picture["goods"].get(works.ALE, 0) >= 1
+                and self.price[inn]["gold"] <= gold
+                and economy.inn_pays(picture, have.get(inn, 0), worker, self.growing)
+            ):
+                return inn
+        if chapel in self.price and idle and not have.get(chapel) and chapel not in self.no_place:
+            if self.price[chapel]["gold"] <= gold:
+                return chapel
+        return None
+
     def gold_to_spare(self, picture):
         """Her gold beyond her reserve, beyond what her open needs for fighters take, and beyond what the host she
         would raise now costs (army.chest): that gold waits for its day."""
@@ -1893,6 +1926,10 @@ class Player:
         the building she builds next with the wood `picture` and `s` name; (None, None, False) when there is none.
         `own`: her own wood, when those two count in the wood her gold can buy."""
         work = self.choice(picture, s, own=own)
+        comfort = self.comforts(picture, s, work is None)
+        if comfort is not None:
+            if economy.next_build(picture, s, self.cost, self.no_place, comfort) == comfort:
+                return comfort, None, False
         code = economy.next_build(picture, s, self.cost, self.no_place, work and work[0])
         begins = False
         if code == growth.APPLE_FARM:
@@ -1981,7 +2018,9 @@ class Player:
         months = self.months_left(picture)
         if months <= 0:
             return None
-        if not chosen or chosen[2] != "worth":
+        if not chosen or chosen[2] != "worth" or code not in works.WORKS:
+            # also the armoury her reckoning names before the first workshop of a chain she knows to pay: nobody
+            # works in it, and without it the workshop cannot come (team probe 21, 25.12.2026: KeyError here)
             return months
         value = self.value(chosen[1])
         if not value or value <= 0:

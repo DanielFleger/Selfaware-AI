@@ -46,6 +46,10 @@ def data(tmp_path, monkeypatch):
     monkeypatch.setattr(W, "VERLAUF_DATEI", str(tmp_path / "verlauf.jsonl"))
     monkeypatch.setattr(RG, "SCHALTER_DATEI", str(tmp_path / "schalter.json"))
     monkeypatch.setattr(RG, "STELL_DATEI", str(tmp_path / "stell.json"))
+    # no starter of hers runs, whatever runs on this computer: the page asks Windows for her starter's lock, and
+    # with a probe match running beside the tests a record without a last line read as "she is still in it" -
+    # its rating was not kept, and a test was red once (25.12.2026, whole suite beside team probe 21)
+    monkeypatch.setattr(WS, "starter_runs", lambda instance: False)
     return folder
 
 
