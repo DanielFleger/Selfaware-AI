@@ -227,3 +227,19 @@ def test_her_buildings_of_one_type_come_oldest_first():
     # without that mark the slot has to do
     rows = [row[:5] for row in rows]
     assert layout.by_age({"columns": columns[:5], "rows": rows}, 2, 32) == [(164, 240), (144, 232)]
+
+
+def test_her_next_well_goes_to_her_keep_first_and_then_to_the_building_farthest_from_every_well():
+    home, reach = (100, 100), layout.WELL_REACH
+    near, far, farther = (100 + reach, 100), (100, 100 + reach + 1), (100 - reach - 9, 100)
+    assert (
+        layout.uncovered([home, near], [], reach, home) == home
+    )  # no well yet: the middle of her castle
+    assert (
+        layout.uncovered([home, near], [home], reach, home) is None
+    )  # all of it within reach of her well
+    assert layout.uncovered([home, near, far], [home], reach, home) == far
+    assert layout.uncovered([home, near, far, farther], [home], reach, home) == farther
+    # a well at the farthest one covers that part: now the other one is the farthest from every well
+    assert layout.uncovered([home, near, far, farther], [home, farther], reach, home) == far
+    assert layout.uncovered([], [home], reach, home) is None

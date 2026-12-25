@@ -376,7 +376,14 @@ def needs(s):
         purpose, size, against, missing = max(wanted, key=lambda w: (w[3], w[0] == "host"))
         if missing > 0:
             need = {"purpose": purpose, "unit_type": ARAB_SWORDSMAN, "size": size}
-            found.append(dict(need, missing=missing, against=against))
+            entry = dict(need, missing=missing, against=against)
+            raid = next((at for at, other in enumerate(found) if other["purpose"] == "raid"), None)
+            if purpose == "defence" and raid is not None:
+                # her keep before her raids: the peasants at her fire go to her defence first. Team probe 38
+                # (25.12.2026): while 24 swordsmen came at her she recruited 14 slaves, with 1 to 18 peasants free
+                found.insert(raid, entry)
+            else:
+                found.append(entry)
     return found
 
 
@@ -483,6 +490,7 @@ class Council:
         self.party = None  # her host: {"goal": ("march", place), "units": [...], "arrived": bool}
         self.helpers = None  # the units sent to an ally: {"goal": ("help", place), "units": [...], "arrived": bool}
         self.prey = {}  # place whose keep is threatened -> the enemy fighter attacked there now
+        self.marks = {}  # her man at home -> the enemy fighter at her keep he goes at (_spread)
         # enemy unit -> (the tick of her last order to attack it, that order's place in the bridge's queue)
         self.struck = {}
         self.out_of_reach = {}  # enemy fighters her men were sent at and did not get to -> the tile they stand at
@@ -603,6 +611,8 @@ class Council:
         self.prey = {place: nr for place, nr in self.prey.items() if place in threats}
         self._adopt(s)
         plan, taken, busy, seen = [], set(), False, ()
+        if s["me"] not in threats:
+            self.marks = {}
         if s["me"] in threats:
             found = threats[s["me"]]
             foe = self._prey(s["me"], found)
@@ -623,7 +633,10 @@ class Council:
                 )
                 guard = at_home + others[: max(0, len(found) - len(at_home))]
                 busy = True
-            if guard:
+            if guard and busy:
+                taken.update(guard)
+                plan += self._spread(s, guard, found, foe)
+            elif guard:
                 taken.update(guard)
                 order = self._order(s, "defend", "attack", foe, "threat_at_home", s["me"])
                 plan.append((guard, order))
@@ -684,6 +697,52 @@ class Council:
         here = centre(out[enemy], positions)
         arrived = distance(here, keeps[enemy]) <= distance(tile, keeps[enemy]) + ARRIVED
         self.party = {"goal": ("march", enemy), "units": out[enemy], "arrived": arrived}
+
+    def _spread(self, s, guard, found, prey):
+        """Her men at home against the fighters at her keep: [(units, order)], an order for each enemy who gets men.
+        Each of them gets so many of her men as win against one of his kind by the reckoning of a fight - the nearest
+        of hers, and her prey and then the enemy nearest to her keep first. Men who are left over then are dealt out
+        evenly. A man keeps his enemy while that one stands at her keep: else every picture would send him elsewhere.
+        Until 25.12.2026 all of them went at one enemy, and at the next one a picture later. Her record of the
+        assault of team probe 38: up to 23 attackers at her keep, and in 3700 ticks her 17 orders named 5 of them -
+        34 swordsmen and 8 archers fell to 24 swordsmen who went at her lord; in team probe 39 two assaults left her
+        lord with 6300 of 150000 health."""
+        positions, home = s["positions"], s["home"]
+        there = {unit["nr"]: (unit["x"], unit["y"]) for unit in found}
+        kind = {unit["nr"]: unit["type"] for unit in found}
+        order = sorted(there, key=lambda nr: (nr != prey, distance(there[nr], home), nr))
+        mine = set(guard)
+        self.marks = {nr: foe for nr, foe in self.marks.items() if nr in mine and foe in there}
+        at = {foe: [] for foe in order}
+        for nr, foe in self.marks.items():
+            at[foe].append(nr)
+        free = [nr for nr in guard if nr not in self.marks]
+
+        def give(foe, number):
+            free.sort(key=lambda nr: (distance(positions[nr], there[foe]), nr))
+            for nr in free[:number]:
+                self.marks[nr] = foe
+                at[foe].append(nr)
+            del free[:number]
+
+        takes = {}
+        for foe in order:
+            if not free:
+                break
+            if kind[foe] not in takes:
+                takes[kind[foe]] = max(1, battle.needed({kind[foe]: 1}, ARAB_SWORDSMAN, FIGHT))
+            # an enemy who has more of her men than that already - the left-over ones of an earlier picture - takes
+            # none of the free ones before each of the others has his
+            give(foe, max(0, takes[kind[foe]] - len(at[foe])))
+        turn = 0
+        while free:
+            give(order[turn % len(order)], 1)
+            turn += 1
+        return [
+            (sorted(at[foe]), self._order(s, "defend", "attack", foe, "threat_at_home", s["me"]))
+            for foe in order
+            if at[foe]
+        ]
 
     def _targets(self, s, threats):
         """Whom she may attack: before Daniel's tick no enemy lord, also not one who comes to her."""

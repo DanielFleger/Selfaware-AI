@@ -160,6 +160,7 @@ PURPOSES = (  # what a recruit, a building or an order for her castle is for (Da
     "weapon_store",  # an armoury: the weapons her workshops make lie there until she sells them
     "reserve",  # the tax, a sale: gold kept for her next need while none is open
     "castle",  # a wall or a killing pit: it keeps what she has (ai/brain/castle.py)
+    "fire_watch",  # a well: its fire watch puts her burning buildings out (ai/run.py, fire_watch)
 )
 REASONS = (  # why an order to her fighters was given: ai/brain/army.py REASONS, where each is explained
     "guard_home",

@@ -5801,3 +5801,106 @@ def test_she_says_why_her_host_stays_at_home_once_a_game_month():
     p.step(scene(late + MONTH, world, units, gold=300, **home))
     assert len([text for text in said if "Ihr Heer bleibt zu Hause" in text]) == 2
     assert not [o for o in bridge.sent if "march" in str(o)]
+
+
+def test_her_line_counts_all_her_men_and_says_over_how_many_enemies_they_are_spread():
+    # 25.12.2026: her men at home are dealt out over the enemies at her keep - the line named only the first order
+    p, said, notes, bridge, world, locked = seated()
+    host = monks(4)
+    p.step(scene(3, world, host))
+    raiders = [(700, 1, SPEARMAN, HOME[0] + 6, HOME[1]), (701, 1, SPEARMAN, HOME[0] + 9, HOME[1])]
+    p.step(scene(4, world, host + raiders))
+    assert sorted(len(units) for units, _target in bridge.attacks()) == [2, 2]
+    assert {target for _units, target in bridge.attacks()} == {700, 701}
+    line = "Takt 4: Feinde an ihrem Bergfried (2). 4 von 4 Nahkämpfern greifen sie an, verteilt auf 2 von ihnen."
+    assert said[-1] == line
+
+
+# --- wells: the fire watch that puts her burning buildings out (25.12.2026, after the long probes 34 to 41) ---
+
+WELL_TABLE = dict(TABLE, BT_WELL={"mapper": 330, "b": 3, "laufzeit": 27, "name": "Brunnen"})
+# source: VillageStudio/lib/gebaeude.json (M_MAPPER_WELL)
+OPENED = {"buildings": dict(MARKET, **{"2:3": 1, "2:19": 1}), "workers": {"2:3": 1}, "food": 500}
+ENOUGH = run.army.GOLD_RESERVE + 30
+
+
+def watered(monkeypatch, buildings=(), **more):
+    """A castle whose game knows the well - no wood and 30 gold, as vanilla named it on 25.12.2026 (team probe 19) -,
+    with the buildings named in the eye's list, her guard to lead (so she reads that list) and her opening done."""
+    monkeypatch.setitem(COSTS, 27, 0)
+    monkeypatch.setitem(GOLD_COSTS, 27, 30)
+    world = World()
+    world.buildings = list(buildings)
+    return seated(world=world, table=WELL_TABLE, **more)
+
+
+def wells_built(bridge):
+    return [b for b in bridge.builds() if b["mapper"] == 330]
+
+
+def test_after_her_opening_she_builds_a_well_at_her_keep_and_says_what_for(monkeypatch):
+    # the long probes of 25.12.2026: buildings burned at 13 to 44 of 100 of her views, and no well stood anywhere
+    p, said, notes, bridge, world, locked = watered(monkeypatch)
+    p.step(scene(3, world, KEEPERS, gold=ENOUGH, peasants=1, **OPENED))
+    assert len(wells_built(bridge)) == 1
+    search = [s for s in bridge.searches() if s["mapper"] == 330][-1]
+    assert (search["x"], search["y"]) == HOME
+    decision = notes.of("decision")[-1]
+    assert (decision["wanted"], decision["purpose"]) == ("BT_WELL", "fire_watch")
+    line = [text for text in said if "baut Brunnen" in text][-1]
+    assert "Zweck: Feuerwache für ihre Gebäude" in line
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"gold": ENOUGH - 1},  # the gold for it is missing
+        {"peasants": 0},  # no peasant is free: a well takes one as its fire watch
+        {"buildings": dict(POST, **{"2:3": 1, "2:19": 1})},  # no market yet: her opening goes first
+    ],
+)
+def test_no_well_before_her_opening_is_done_or_without_a_free_peasant_or_the_gold(
+    monkeypatch, change
+):
+    p, said, notes, bridge, world, locked = watered(monkeypatch)
+    castle = dict(dict(OPENED, gold=ENOUGH, peasants=1), **change)
+    p.step(scene(3, world, KEEPERS, **castle))
+    assert wells_built(bridge) == []
+
+
+def test_a_part_of_her_castle_far_from_every_well_gets_a_well_of_its_own(monkeypatch):
+    reach = run.layout.WELL_REACH
+    near, far = (HOME[0] + reach, HOME[1]), (HOME[0], HOME[1] + reach + 1)
+    hers = [(40, 2, 27, HOME[0], HOME[1], 0, 0), (41, 2, 3, near[0], near[1], 0, 0)]
+    covered = dict(
+        OPENED, buildings=dict(OPENED["buildings"], **{"2:27": 1}), gold=ENOUGH, peasants=1
+    )
+    # every building of hers has a well within reach: no second one
+    p, said, notes, bridge, world, locked = watered(monkeypatch, hers)
+    p.step(scene(3, world, KEEPERS, **covered))
+    assert wells_built(bridge) == []
+    # a hut one tile farther than that from her well: a well for it, looked for at that hut
+    p, said, notes, bridge, world, locked = watered(
+        monkeypatch, hers + [(42, 2, 3, far[0], far[1], 0, 0)]
+    )
+    p.step(scene(3, world, KEEPERS, **covered))
+    assert len(wells_built(bridge)) == 1
+    search = [s for s in bridge.searches() if s["mapper"] == 330][-1]
+    assert (search["x"], search["y"]) == far
+
+
+def test_a_well_that_does_not_come_about_twice_in_a_row_is_left_for_the_game_month(monkeypatch):
+    # she gives one building order at a time: a building that never comes about would hold every other one back
+    p, said, notes, bridge, world, locked = watered(monkeypatch, order_ticks=10)
+    castle = dict(OPENED, gold=ENOUGH, peasants=1)
+    p.step(scene(3, world, KEEPERS, **castle))
+    p.step(scene(20, world, KEEPERS, **castle))  # the first did not come about: the next place
+    assert len(wells_built(bridge)) == 2 and "BT_WELL" not in p.no_place
+    p.step(scene(40, world, KEEPERS, **castle))  # nor the second
+    assert len(wells_built(bridge)) == 2 and "BT_WELL" in p.no_place
+    gave_up = "ist ein Brunnen nicht entstanden. Sie fragt im nächsten Monat wieder danach."
+    assert len([text for text in said if gave_up in text]) == 1
+    p.step(scene(60, world, KEEPERS, **castle))
+    assert len(wells_built(bridge)) == 2
+    p.step(scene(MONTH + 1, world, KEEPERS, **castle))  # the next game month: asked again
+    assert len(wells_built(bridge)) == 3

@@ -187,3 +187,28 @@ def grove(trees, home, granaries=(), huts=(), reach=None, ordered=None, full=())
         return (distance(tree, home), tree)
 
     return min([tree for tree in within if room(tree)], key=near, default=None)
+
+
+WELL_REACH = 40  # source: own choice SAI 25.12.2026, not measured - Daniel's to decide: a part of her castle that lies
+# farther than this from each of her wells gets a well of its own. The same 40 tiles by which a fighter "stands at a
+# keep" (situation.py THREAT_RADIUS). How far a fire watch gets before a fire has gone on to the next building is
+# not measured
+
+
+def uncovered(buildings, wells, reach, home):
+    """Where her next well goes, or None when every building of hers has a well within `reach`: at her keep while she
+    has none - the middle of her castle -, else at the building of hers that lies farthest from every well.
+    A fire watch walks to the nearest burning building of her team however far it is (shc-lexicon fire_rules.json,
+    read from the game's code); what a well near a building gains is his way there. In team probe 41 (25.12.2026) a
+    fire that began at one quarry had six buildings alight 370 ticks later and 62, all her hovels among them, after
+    2800."""
+    if not wells:
+        return home
+
+    def off(tile):
+        return min(distance(tile, well) for well in wells)
+
+    far = max(buildings, key=lambda tile: (off(tile), tile), default=None)
+    if far is None or off(far) <= reach:
+        return None
+    return far

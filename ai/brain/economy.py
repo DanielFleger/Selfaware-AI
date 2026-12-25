@@ -114,6 +114,7 @@ INN, CHAPEL = (
     "BT_INN",
     "BT_CHAPEL",
 )  # VillageStudio/lib/gebaeude.json and shc-lexicon mapper_types.json
+WELL = "BT_WELL"  # VillageStudio/lib/gebaeude.json, "laufzeitName" of the entry with mapper 330 (M_MAPPER_WELL)
 INN_COVERS = 30  # source: shc-lexicon popularity_rules.json, ale.per_inn 3000: a working inn covers 30 people fully
 ALE_STEPS = (
     (100, 200),
@@ -132,6 +133,7 @@ PURPOSE = {
     MARKET: "selling",  # what she has no use for becomes gold
     INN: "popularity",  # ale for her people: popularity that carries the tax
     CHAPEL: "popularity",  # a priest who blesses her people: popularity that carries the tax
+    WELL: "fire_watch",  # its fire watch is the only one who puts a burning building out
 }  # what each building of her plan is for (Daniel 24.12.2026: no expense without a purpose)
 GOODS_OF = {growth.HUT: WOOD_WARE, growth.APPLE_FARM: FRUIT_WARE}  # the ware a workplace brings
 
