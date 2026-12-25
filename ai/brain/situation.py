@@ -354,6 +354,24 @@ def read(view, units, keeps, me, moves=None):
         ),
         # ally -> how many of his own fighters stand at his keep: an ally who holds his own needs nobody of hers
         "guards": {place: at_his_keep(place) for place in allies},
+        # ... and who they are, by kind - his lord with them: what fights beside the men she sends him. Empty while
+        # she has no list of the units
+        "guard_kinds": (
+            {
+                place: by_kind(
+                    [
+                        u
+                        for u in seen
+                        if u["owner"] == place
+                        and u["type"] in MELEE + RANGED + (LORD,)
+                        and at_keep(u)
+                    ]
+                )
+                for place in allies
+            }
+            if units
+            else {}
+        ),
         # where the enemy shooters she sees stand and how far each of them shoots: [(tile, range)]
         "shooters": [(spot(u), RANGE[u["type"]]) for u in hostile if u["type"] in RANGE],
         # the enemies' economy buildings nobody guards, nearest to her keep first; her starter fills it from the

@@ -370,6 +370,7 @@ class Player:
         return sent
 
     def new_match(self):
+        self.unclaim()
         self.slot = self.how = self.hands = self.home = self.trees = self.order = None
         self.reach = hands.MAP_TILES
         self.stopped = self.watching = self.leaving = self.taking = self.sat = self.costs_noted = (
@@ -532,6 +533,14 @@ class Player:
         if self.last is not None and not self.outside:
             self.note("event", self.last["tick"], name="match_left")
         self.outside = True
+        self.unclaim()
+
+    def unclaim(self):
+        """Her place gives the buildings its slaves went at free: it has left the match, lost its keep, or begins a
+        new match - the game gives a building's number to the next building, and a place that is gone raids nothing."""
+        place = getattr(self, "slot", None)
+        if place is not None:
+            self.board.pop(place, None)
 
     def closing(self):
         """The game has ended: the last line of the record of the match she was in, and the end of its snapshots."""
@@ -1074,6 +1083,7 @@ class Player:
         if not self.keep_types(view, self.slot):
             if self.once("SamurAIs Bergfried steht nicht mehr. Sie baut nicht weiter."):
                 self.note("event", tick, name="keep_lost", place=self.slot)
+            self.unclaim()
             return None
         # the list is looked at for her play only while there is somebody to lead or to wait for
         leading = seen is not None and self.leads(view)

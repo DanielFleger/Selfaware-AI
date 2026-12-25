@@ -6829,3 +6829,26 @@ def test_fighters_at_a_farm_of_hers_far_from_her_keep_are_attacked_and_her_shoot
     lines = len(said)
     p.step(scene(4, world, monks(8) + guard + band))
     assert len(bridge.attacks()) == 1 and len(said) == lines and len(bridge.sent) >= sent
+
+
+def test_a_place_that_leaves_the_match_or_loses_its_keep_gives_its_buildings_free():
+    board = {}
+    hut = TABLE["BT_WOODCUTTERSHUT"]["laufzeit"]
+    far = (OTHER[0], OTHER[1] - 70)
+    slaves = [(61, 2, 71, HOME[0], HOME[1] + 1)]
+    p, said, notes, bridge, world, locked = seated(board=board)
+    world.buildings = [(46, 1, hut, far[0], far[1], 0, 0)]
+    p.step(scene(3, world, monks(1) + slaves))
+    assert board == {2: {46}}
+    p.leave()
+    assert board == {}
+    # the same for a keep that is lost, and for a new match
+    p, said, notes, bridge, world, locked = seated(board=board)
+    world.buildings = [(46, 1, hut, far[0], far[1], 0, 0)]
+    p.step(scene(3, world, monks(1) + slaves))
+    assert board == {2: {46}}
+    p.step(view(4, keep=0))
+    assert board == {}
+    board[2] = {46}
+    p.new_match()
+    assert board == {}

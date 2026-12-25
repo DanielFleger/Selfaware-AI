@@ -390,16 +390,36 @@ def test_an_ally_in_danger_gets_as_many_of_her_melee_units_as_he_is_short_of():
 
 
 def test_an_ally_who_holds_his_own_gets_nobody():
-    his = [unit(801, ALLY, MONK, off(KEEPS[ALLY], 2)), unit(802, ALLY, ARCHER, KEEPS[ALLY])]
+    his = [unit(801 + i, ALLY, MONK, off(KEEPS[ALLY], 2 + i)) for i in range(2)]
+    his.append(unit(803, ALLY, ARCHER, KEEPS[ALLY]))
+    beside_him = {MONK: 2, ARCHER: 1}
+    # two monks and an archer of his against one monk: by the reckoning of a fight he wins - nobody goes
+    assert army.battle.needed({MONK: 1}, SWORDSMAN, army.FIGHT, beside=beside_him) == 0
     council = on_guard()
-    two = [raider(701, ALLY), raider(702, ALLY, tiles=6)]
-    assert council.decide(picture(others=two + his)) == []
+    assert council.decide(picture(others=[raider(701, ALLY)] + his)) == []
     assert council.mode == "guard"
-    # one more enemy than he has fighters there: one of hers goes
-    more = two + [raider(703, ALLY, tiles=7)]
-    assert short(council.decide(picture(others=more + his))) == [
-        ("move", [101], army.beside(KEEPS[ALLY]))
+    # four monks against his three: as many of hers go as it takes to win beside them
+    four = [raider(701 + i, ALLY, tiles=5 + i) for i in range(4)]
+    takes = army.battle.needed({MONK: 4}, SWORDSMAN, army.FIGHT, beside=beside_him)
+    assert 0 < takes <= 3
+    assert short(council.decide(picture(others=four + his))) == [
+        ("move", [101, 102, 103][:takes], army.beside(KEEPS[ALLY]))
     ]
+
+
+def test_the_help_for_an_ally_is_reckoned_as_a_fight_not_by_heads():
+    # Daniel's match of 25.12.2026: "Am Bergfried von Platz 1 stehen 10 Feinde und 9 eigene Kämpfer. Sie schickt 1
+    # von 45 Nahkämpfern zu Hilfe." - ten swordsmen beside nine archers are no even match
+    his = [unit(801 + i, ALLY, ARCHER, KEEPS[ALLY]) for i in range(9)]
+    ten = [unit(701 + i, 4, SWORDSMAN, off(KEEPS[ALLY], 3 + i % 4)) for i in range(10)]
+    takes = army.battle.needed({SWORDSMAN: 10}, SWORDSMAN, army.FIGHT, beside={ARCHER: 9})
+    assert takes > 1
+    council = on_guard(HOST)
+    orders = council.decide(picture(HOST, others=ten + his))
+    assert [(o["verb"], len(o["units"])) for o in orders] == [("move", min(takes, len(HOST)))]
+    # without the kinds of the units she counts heads, as before: ten against nine, one of hers
+    bare = dict(picture(HOST, others=ten + his), guard_kinds={})
+    assert [len(o["units"]) for o in on_guard(HOST).decide(bare)] == [1]
 
 
 def test_the_helpers_attack_the_enemy_at_the_allys_keep_once_they_are_there():

@@ -48,8 +48,8 @@ einheiten vom angriff anzuziehen"):
            sets off all the same
   sortie   enemy fighters at her buildings away from her keep, while nobody stands at her keep: as many of her men
            as win against the whole band, and her shooters to where they reach it (_sortie)
-  help     enemy fighters at an ally's keep: as many of her melee units as he is short of - his own fighters there
-           count. An ally who holds his own gets nobody. They come from the men at home; from a host on its way
+  help     enemy fighters at an ally's keep: as many of her melee units as he is short of - by the reckoning of a
+           fight beside his own fighters there. An ally who holds his own gets nobody. They come from the men at home; from a host on its way
            only what it has beyond what it takes to strike
   march    late enough, at least as many melee units free as she goes against a lord with, and the reckoning of
            the fight (battle.py) says they win against what stands AT HIS CASTLE (so she strikes while his army
@@ -904,12 +904,23 @@ class Council:
 
     def _help(self, s, threats, taken):
         """Help for an ally: as many melee units as he is short of against the enemy fighters at his keep - the ones
-        who stand at home first, then the nearest of a host that has not arrived yet. Nobody when he holds his own."""
+        who stand at home first, then the nearest of a host that has not arrived yet. Nobody when he holds his own.
+        What he is short of is reckoned as a fight: the fewest of her swordsmen that win against the enemies at his
+        keep beside his own fighters there, his lord among them (battle.needed). Until 25.12.2026 heads were
+        counted against heads - in Daniel's match of that noon ten enemies stood at his keep beside nine of his own,
+        and each of her places sent "1 von 45 Nahkämpfern". Without the kinds of the units: heads, as before."""
         melee, positions, home = s["army"]["melee"], s["positions"], s["home"]
-        short = {
-            place: len(found) - s.get("guards", {}).get(place, 0)
-            for place, found in threats.items()
-        }
+        beside_him = s.get("guard_kinds", {})
+
+        def lacking(place, found):
+            if place not in beside_him:
+                return len(found) - s.get("guards", {}).get(place, 0)
+            his = {}
+            for foe in found:
+                his[foe["type"]] = his.get(foe["type"], 0) + 1
+            return battle.needed(his, ARAB_SWORDSMAN, FIGHT, beside=beside_him[place])
+
+        short = {place: lacking(place, found) for place, found in threats.items()}
         short = {place: number for place, number in short.items() if number > 0}
         if not short:
             self.helpers = None

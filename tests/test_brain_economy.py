@@ -492,3 +492,13 @@ def test_of_two_levels_that_leave_the_same_gold_she_keeps_the_one_that_stands():
     s = household_of(economy.NORMAL, rest=10.0)
     assert economy.household(s, False, 0, made=PLENTY)[:2] == (economy.NORMAL, 11)
     assert economy.household(household_of(3, rest=10.0), False, 0, made=PLENTY)[0] == 3
+
+
+def test_no_rations_are_open_whatever_her_books_say_her_farms_brought():
+    # a harvest reckoned below nothing (a stock that fell by more than her people ate): "none" stays open, so that
+    # the reckoning always has a level to name. Found 25.12.2026 by the random inputs of the sixth checker's script
+    s = household_of(economy.NORMAL)
+    s["food"] = 0
+    level, tax, gold, by = economy.household(s, True, APPLE, made=-5)
+    assert level == 0
+    assert economy.inns_that_pay(s, 0, True, APPLE, 5.0, 20.0, made=-5) >= 0

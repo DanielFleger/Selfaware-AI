@@ -312,7 +312,7 @@ def household(
         for level in range(len(RATION_CHANGE)):
             eaten = eaten_a_month(people, level, percent)
             lacking = max(0, eaten - made)
-            if not lacking or (level <= now and s["food"] >= eaten):
+            if not eaten or not lacking or (level <= now and s["food"] >= eaten):
                 levels[level] = 0
             elif buy and level <= NORMAL and lacking * buy <= gold:
                 # she buys up to normal rations, never beyond: buying is for the gap
