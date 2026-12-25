@@ -253,3 +253,12 @@ def test_for_the_hungry_only_a_workplace_that_feeds_them_soon_comes_first():
         W.IRON,
         "worth",
     )
+
+
+def test_a_chain_is_whole_only_when_every_workplace_of_it_has_somebody_at_work():
+    # the fourth checker's Q4 (25.12.2026): a hop farm without a brewery cannot bring ale yet
+    hop_farmer, brewer = W.WORKS[W.HOP_FARM]["worker"], W.WORKS[W.BREWERY]["worker"]
+    assert not W.complete(W.ALE, {hop_farmer: 1}) and W.complete(W.ALE, {hop_farmer: 1, brewer: 1})
+    quarry, ox = W.WORKS[W.QUARRY]["worker"], W.WORKS[W.OX_TETHER]["worker"]
+    assert not W.complete(W.STONE, {quarry: 3}) and W.complete(W.STONE, {quarry: 3, ox: 1})
+    assert W.complete(W.WOOD, {W.WORKS[W.HUT]["worker"]: 1}) and not W.complete(W.WOOD, {})

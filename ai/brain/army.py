@@ -9,20 +9,25 @@ beschossen zu werden"): every number below is counted from the picture of situat
 
 WHOM SHE RECRUITS (needs), the most urgent first:
   keep_guard  archers at her keep
-  defence     as many fighters as the strongest enemy has IN THE FIELD, away from his own castle: she answers an
-              army that has set off. One that stands at its castle she answers with the gold in her treasury, not
-              with men who stand idle - when both of her places answered the Snake's whole army head for head, their
-              start gold was gone by tick 3000 (team probe 15, 25.12.2026). An army on its way across the map
-              gives her the time: recruits show after 32 to 64 ticks, a march takes thousands
+  defence     swordsmen against the army of an enemy that COMES AT HER: his fighters who have left his castle and to
+              whom her keep is the nearest of all keeps (situation.py) - as many as win against them beside her
+              shooters, by the reckoning of a fight; of several armies the one that takes most of hers. Only her
+              men at her keep count for it. An army that stands at its castle, has just set off or goes at another
+              castle she does not answer with men who stand idle: when both of her places answered the Snake's
+              whole army head for head, their start gold was gone by tick 3000 (team probe 15, 25.12.2026), and
+              when every host that walked out made the other place recruit, 79 of 91 swordsmen were recruited
+              so (team probe 27). An army that comes gives her the time: recruits show after 32 to 64 ticks
               The slaves of an enemy at her buildings are answered too, a melee unit for each: both of her places
               lost apple farms to the other's torches all through team probe 18, and nobody went for the slaves
   raid        slaves, while a building of an enemy's economy stands unguarded: five gold each, and six of them set
               four buildings on fire (team probe 15)
-  host        melee units against one enemy, as many as stand AT HIS CASTLE now and never fewer than she goes
+  host        melee units against one enemy, as many as win against who stands AT HIS CASTLE now and never fewer
+              than she goes
               against a lord with - once the time has come (so long before the tick from which she may attack a
               lord as her peasants take to arrive), and only when her gold pays all the missing ones at once: a
               host that is complete sets off, one that is not stands idle. When he answers - more at his castle
-              than she raised her host to - she does not raise on (her starter, run.py: hold): two players of
+              than she raised her host to - she does not raise on and only fills her host up to that size again
+              (her starter, run.py: hold): two players of
               her kind raised each other man by man to 90 swordsmen who stood at home, and all their gold with
               them (team probe 17, 25.12.2026). The gold her next host costs she sets aside (chest)
 A need that is open takes the peasants at her fire before a workplace does (her starter, run.py): in team probe 14
@@ -31,9 +36,10 @@ her workplaces took every peasant, and Daniel's ally stood without one swordsman
 WHAT HER FIGHTERS DO (Council.decide) - several things at once, each with as many units as it takes (Daniel 19.10.2026:
 "nur zum Verteidigen ist das Overkill ... danach besser verteilen um auch zu raiden"; 25.12.2026: "ohne unnötige
 einheiten vom angriff anzuziehen"):
-  defend   enemy fighters at her keep: one melee unit for each of them, the ones at home first; only when those are
-           not enough are the nearest of her host called back - and of a host only the men who have not yet come
-           half its way: the others would come too late and go on. One slave no longer turns her host around
+  defend   enemy fighters at her keep: everybody at home goes at them; only when those are fewer than the enemies
+           are the nearest of her host called back - and of a host only the men who have not yet come half its
+           way: the others would come too late and go on. Against slaves alone a man for each, and her host
+           sets off all the same
   help     enemy fighters at an ally's keep: as many of her melee units as he is short of - his own fighters there
            count. An ally who holds his own gets nobody. They come from the men at home; from a host on its way
            only what it has beyond what it takes to strike
@@ -221,7 +227,10 @@ def target(s):
     struck = {place: there for place, there in s.get("allies_at", {}).items() if there}
     if struck:
         return max(struck, key=lambda p: (struck[p], -p))
-    return min(s["enemies"], key=lambda p: (distance(s["home"], s["keeps"][p]), p))
+    # an enemy whose lord her men could not get at ("walled", her council's list) is left out while another one is
+    # left: one lord out of reach ended her attacks on everybody (the fourth checker's Q5, 25.12.2026)
+    open_to_her = [p for p in s["enemies"] if p not in s.get("walled", ())] or s["enemies"]
+    return min(open_to_her, key=lambda p: (distance(s["home"], s["keeps"][p]), p))
 
 
 def garrison(s, enemy):
@@ -321,8 +330,14 @@ def needs(s):
         worst = max(lit, key=lambda p: (lit[p], -p))
         wanted.append(("defence", lit[worst], worst, lit[worst] - guard))
     enemy = target(s)
-    if enemy is not None and enemy not in s.get("held", ()):
+    if enemy is not None:
         size = strike_size(s, enemy)
+        held = s.get("held", ())
+        if enemy in held:
+            # she does not raise her host beyond what she raised it to - but she fills it up to that again: after a
+            # lost host she had no men, counted as "stood at 24, he answered", and a new host cost her far more
+            # to begin (the fourth checker's Q8, 25.12.2026). A list that names no size: no host
+            size = min(size, held[enemy]) if isinstance(held, dict) else 0
         missing = size - everybody
         if host_due(s, missing) and missing * PRICE[ARAB_SWORDSMAN] <= s["gold"] - GOLD_RESERVE:
             wanted.append(("host", size, enemy, missing))
@@ -336,13 +351,13 @@ def needs(s):
 
 def chest(s):
     """The gold she sets aside for her host: the price of the melee units she is short of the fewest she goes
-    against a lord with - from the time that host can be due, and not against an enemy she holds against. A bigger
-    host she raises when her gold pays all of it (needs); until then the rest of her gold works in her economy.
-    0 before that time and without an enemy.
+    against a lord with - from the time that host can be due; also while she holds against him: she fills her host
+    up to what she raised it to. A bigger host she raises when her gold pays all of it (needs); until then the rest
+    of her gold works in her economy. 0 before that time and without an enemy.
     The third checker's P2 (25.12.2026): the chest grew with the enemy's garrison without a limit (8240 gold
     against 100 swordsmen), also while she held, and with her people unhappy it locked her start gold at tick 0."""
     enemy = target(s)
-    if enemy is None or enemy in s.get("held", ()):
+    if enemy is None:
         return 0
     melee = len(s["army"]["melee"]) + s.get("coming", {}).get(ARAB_SWORDSMAN, 0)
     missing = min(strike_size(s, enemy), ATTACK_SIZE) - melee
@@ -444,11 +459,6 @@ class Council:
         self.torch = None  # the building her slaves are lighting
         self.turned = {}  # enemy -> (the game month in which her host last turned back from him, its size then)
         self.walled = {}  # enemy -> the tile his lord stood at when her host stood before him and could not get at him
-        # enemy -> how many more swordsmen his castle took when her hosts turned back than when they had set off,
-        # summed: so many more than her reckoning asks for she has before the next host sets off against him. It
-        # does not make her raise a bigger host (strike_size stays what it is): that only made the defender recruit
-        # more - 83 and 56 swordsmen at tick 24000 in team probe 26
-        self.answered = {}
 
     def decide(self, s):
         """The new orders for this picture. Without the list of units she changes nothing and forgets nothing."""
@@ -464,6 +474,8 @@ class Council:
         self.walled = {
             place: tile for place, tile in self.walled.items() if tiles.get(place) == tile
         }
+        # target() leaves those enemies out while another one is left
+        s = dict(s, walled=tuple(self.walled))
         plan = self._tasks(s)
         used = {nr for units, _order in plan for nr in units}
         rest = [nr for nr in melee if nr not in used]
@@ -696,7 +708,16 @@ class Council:
         from the order to go at his lord on, losses do not turn it around.
         Team probe 24 (25.12.2026): 24 swordsmen gathered half the way, the reckoning said "not enough" against
         24 swordsmen, 9 archers and his lord - and the rule of the evening before, "past half the way she goes
-        on", sent them in. All 24 fell; he had 14 swordsmen left (reckoned: 15)."""
+        on", sent them in. All 24 fell; he had 14 swordsmen left (reckoned: 15).
+        An assault whose men all stand idle where they got the order to go at him has ended. That order goes out
+        once more - an order the game dropped looks the same. When they stand idle again she reckons anew: what is
+        left of a lost assault turns back; a host that would win and cannot get at him goes home, and none sets off
+        against him while he stands at that tile (the fourth checker's Q3 and Q6, 25.12.2026: with one man shot her
+        host stood before his keep for the rest of the match; and one late order marked a lord as out of reach).
+        Tried twice and taken out again that morning: to ask for as many more men as his castle took more at her
+        turning back than at her setting off. As a part of the host she raises it made two players of her kind
+        raise each other to 83 and 56 swordsmen (team probe 26); as a gate before setting off it was a dead end -
+        she recruits to what her reckoning asks for and never had the men on top (the fourth checker's Q1 and Q2)."""
         free = [nr for nr in s["army"]["melee"] if nr not in taken]
         if not s["enemies"] or s["tick"] < NO_LORD_ATTACK_BEFORE:
             self.party = None
@@ -717,38 +738,38 @@ class Council:
         back = self.turned.get(enemy)
         # in that game month only a bigger host sets off against him
         again = back is not None and back[0] == month and len(free) <= back[1]
-        # and not against a lord her men stood before and could not get at, while he stands at that tile (P8: such
-        # a host stood there for the rest of the match and kept the next one at home; not seen in a game)
-        lord = s["enemy_lords"].get(enemy)
-        if lord is not None and enemy not in self.walled and self._stands_before(s, lord):
-            self.walled[enemy] = s.get("lord_tiles", {}).get(enemy)
+        # and not against a lord her men stood before and could not get at, while he stands at that tile
         stuck = enemy in self.walled
-        # and with as many more as he added while her hosts walked so far: with just enough, one more man at his
-        # castle turned her around (team probe 29, 25.12.2026: set off with 28 against a castle that took 28, back
-        # 700 ticks later when it took 29 - 8 hosts set off, 7 turned back)
-        more = self.answered.get(enemy, 0)
-        enough = not more or len(free) + with_her >= strike_size(s, enemy) + more
-        fresh = not busy and odds is not False and not again and not stuck and enough
+        fresh = not busy and odds is not False and not again and not stuck
         party = self._send(("march", enemy), free, with_her, heads, fresh)
         if party is None:
             return []
-        # what his castle took when this host set off
-        self.party.setdefault("needed", strike_size(s, enemy))
+        lord = s["enemy_lords"].get(enemy)
+        stalled = (
+            bool(self.party.get("assault"))
+            and lord is not None
+            and self._idle_before(s, party, lord)
+        )
+        if stalled and not self.party.get("asked_again"):
+            self.party["asked_again"] = True
+            for nr in party:
+                self.given.pop(nr, None)  # the same order counts as new: it goes out once more
+            stalled = False
+        if stalled and self._odds(s, party, enemy) is not False:
+            self.walled[enemy] = s.get("lord_tiles", {}).get(enemy)
+            stuck = True
         if stuck:
             self.party = None
             self.turned[enemy] = (month, len(party))
             return [
                 (party, self._order(s, "guard", "guard", beside(home), "lord_out_of_reach", enemy))
             ]
-        if not self.party.get("assault"):
+        if stalled or not self.party.get("assault"):
             # fewer than stand at his castle now - not fewer than she set off with: a host of 24 that had lost one
             # man turned back from 11 defenders (team probe 20, 25.12.2026)
             there = s.get("defence", {}).get(enemy, s["enemy_fighters"].get(enemy, 0))
             odds = self._odds(s, party, enemy)
             if (len(party) + with_her < there) if odds is None else not odds:
-                # her own losses on the way are not in it: what is left of a host gives way to a new one (_spent)
-                added = max(0, strike_size(s, enemy) - self.party["needed"])
-                self.answered[enemy] = self.answered.get(enemy, 0) + added
                 self.party = None
                 self.turned[enemy] = (month, len(party))
                 order = self._order(s, "guard", "guard", beside(home), "outnumbered", enemy)
@@ -763,7 +784,6 @@ class Council:
         self.party["assault"] = True  # from here on she goes on
         if lord is None:
             return [(party, self._order(s, "march", "move", beside(keep), "lord_not_seen", enemy))]
-        self.party.setdefault("at_lord", len(party))  # so many got the order to go at him
         return [(party, self._order(s, "assault", "attack", lord, "lord_in_reach", enemy))]
 
     def _raid(self, s):
@@ -834,17 +854,19 @@ class Council:
         self.party = {"goal": goal, "units": list(free), "arrived": False}
         return list(free)
 
-    def _stands_before(self, s, lord):
-        """Whether the men she sent at his lord cannot get at him: all of them stand with nothing to do at the tile
-        where they got that order, after the game has had it (as _weed tells it of an enemy fighter - a lord at his
-        own keep is not in that list) - and none of the men who got it has fallen: what is left of a lost assault
-        stands idle too, and gives way to a new host (_spent)."""
+    def _idle_before(self, s, party, lord):
+        """Whether her host stands before his lord with nothing to do: every man of it stands idle at the tile where
+        he got the order to go at him, after the game has had that order (as _weed tells it of an enemy fighter - a
+        lord at his own keep is not in that list)."""
         since = self.struck.get(lord)
-        sent = [nr for nr, aim in self.given.items() if aim == ("attack", lord)]
-        whole = self.party is not None and len(sent) >= self.party.get("at_lord", len(sent) + 1)
-        if since is None or not whole or s["tick"] - since[0] < QUEUE_STEP * since[1]:
+        if since is None or s["tick"] - since[0] < QUEUE_STEP * since[1]:
             return False
-        return all(nr in s["idle"] and s["positions"].get(nr) == self.stood.get(nr) for nr in sent)
+        return all(
+            self.given.get(nr) == ("attack", lord)
+            and nr in s["idle"]
+            and s["positions"].get(nr) == self.stood.get(nr)
+            for nr in party
+        )
 
     def _odds(self, s, units, enemy):
         """Whether these units of hers, with the fighters of her allies at his keep, win against who stands at his

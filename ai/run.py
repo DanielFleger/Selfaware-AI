@@ -355,6 +355,7 @@ class Player:
         # ware -> the whole months a chain has been staffed and brought nothing; the game month in which the
         # market took no purchase of hers; the gold set aside for her host at her last view with the lists
         self.barren, self.market_shut, self.chest_seen = {}, None, 0
+        self.food_low = None  # the least food in her store at her views of the game month that runs
         self.no_place_said = set()  # the buildings she has said "no free place" of in this match
         self.pit_tiles, self.pit_asked, self.pit_bad = None, {}, set()
         self.full = (
@@ -1098,8 +1099,11 @@ class Player:
                 if gain > 0:
                     self.made[ware] = self.made.get(ware, 0) + gain
         self.seen_goods = dict(goods)
+        low = picture["food"] if self.food_low is None else min(self.food_low, picture["food"])
         if ended or self.staff is None:
             self.close_month(view, picture, bool(ended and ended["whole"]), ended)
+            low = picture["food"]  # the least food in her store at her views of the month that runs
+        self.food_low = low
         if ended:
             # settled once a month, like the rations: while it also followed the free room in her houses at every
             # view, each new hovel turned it on and full houses turned it off again - five tax changes within 200
@@ -1143,7 +1147,7 @@ class Player:
             wood_price = self.prices.get(works.WOOD, 0)
             if self.bought.get(works.WOOD) and self.buying:
                 wood_price = self.buying.get(works.WOOD, wood_price)
-            food = self.food_made(picture, ended)
+            food = self.food_made(picture, ended, workers)
             for ware in works.CHAINS:
                 # what she bought came into her store too: it is no harvest
                 pieces = max(0, self.made.get(ware, 0) - self.bought.get(ware, 0))
@@ -1153,6 +1157,8 @@ class Player:
                 if not self.staff[ware] or ware not in self.prices:
                     continue
                 if not pieces and ware not in self.sums:
+                    if not works.complete(ware, workers):
+                        continue  # a workplace of the chain is still missing or empty: it cannot bring yet
                     # after RECENT whole months with people in it and nothing brought, those months are her last
                     # months (the third checker's P14: a number she was told - 9.9 for iron - stood for six
                     # staffed mines that brought nothing in 12 months, and she went on building them)
@@ -1191,7 +1197,7 @@ class Player:
         self.staff, self.made, self.month_goods = staff, {}, dict(picture["goods"])
         self.bought, self.bought_at = {}, None
 
-    def food_made(self, picture, ended):
+    def food_made(self, picture, ended, workers):
         """ware -> the pieces of food her farms and bakers brought in the month that ends, by her books: what her
         stock of food grew by, what she sold of it, and what her people ate in that time - by the game's food clock,
         at the rate of a human's people (the least it can be; whether the game lets her people eat like a computer
@@ -1199,8 +1205,15 @@ class Player:
         Without it she saw almost none of her harvest: her people eat between two of her views what a farmer brings
         in that time. Team probe 27 (25.12.2026): 154 people at double rations, 30 to 50 apples sold a month - and
         her month ends said an apple farmer brought 2 to 6 gold, half an apple to one and a half."""
-        kinds = [w for w in works.FOOD if w in works.CHAINS and (self.staff or {}).get(w)]
-        if not ended or not kinds:
+        # only kinds whose whole chain is at work can have brought food, and only a store that never stood empty
+        # at her views tells that her people ate their fill: with nothing in it the clock credited farmers who
+        # brought nothing with 21 to 32 gold a month, and a lone wheat farm with 64 (the fourth checker's Q7)
+        kinds = [
+            w
+            for w in works.FOOD
+            if w in works.CHAINS and (self.staff or {}).get(w) and works.complete(w, workers)
+        ]
+        if not ended or not kinds or not self.food_low:
             return {}
         people = picture["population"] - ended["people"] / 2  # the mean of that month
         eaten = economy.eaten_a_month(people, picture["rations"], percent=100)
@@ -1574,6 +1587,9 @@ class Player:
         reckoned = dict(picture, idle_peasants=free, units=dict(have), coming=dict(self.coming))
         for kind, number in self.coming.items():
             reckoned["units"][kind] = have.get(kind, 0) + number
+        reckoned["walled"] = tuple(
+            self.council.walled
+        )  # enemies whose lord her men could not get at
         reckoned["held"] = self.hold(tick, reckoned)
         self.open_needs = army.needs(reckoned)
         host = next((need for need in self.open_needs if need["purpose"] == "host"), None)
@@ -1634,11 +1650,17 @@ class Player:
             result="recruited" if number else "not_recruited",
         )
 
+    def held_at(self):
+        """enemy -> the size she raised her host to, for the enemies she holds against: up to there she fills it
+        again (army.needs)."""
+        return {place: self.raised.get(place, 0) for place in self.held}
+
     def hold(self, tick, s):
         """The enemies she does not raise her host against now. She raises it to what stands at his castle. When
         her host stands at that size and more stands at his castle than she raised it to, he answers her man for
         man, and raising on is a race nobody wins: two players of her kind brought each other to 90 swordsmen who
-        stood at home, and all their gold with them (team probe 17, 25.12.2026). So she holds - her gold stays hers -
+        stood at home, and all their gold with them (team probe 17, 25.12.2026). So she holds - she fills her host up
+        to that size again and goes no further -
         until his castle is no stronger than what she raised her host to (his army has left it, or has fallen), or
         until her gold pays, at once and beside her reserve, for the whole host his castle takes now and once more
         for as many as he answered with: then she can out-pay his next answer too. What she has sets off as soon as
@@ -1652,7 +1674,7 @@ class Player:
         self.raised = {place: size for place, size in self.raised.items() if place in enemies}
         enemy = army.target(s)
         if enemy is None:
-            return tuple(self.held)
+            return self.held_at()
         kind = army.ARAB_SWORDSMAN
         have = len(s["army"]["melee"]) + s.get("coming", {}).get(kind, 0)
         if self.raising and self.raising[0] == enemy and have >= self.raising[1]:
@@ -1660,7 +1682,7 @@ class Player:
             self.raising = None
         raised = self.raised.get(enemy)
         if raised is None:
-            return tuple(self.held)
+            return self.held_at()
         size = army.strike_size(s, enemy)
         # what he answered with, and the men she is short of against his castle now. With none short there is
         # nothing to hold: in the final probe of the night (team probe 25) she "held" and "raised again" seven
@@ -1706,10 +1728,11 @@ class Player:
                 self.say(
                     "Takt %d: Gegen die Burg von Platz %d braucht sie nach ihrer Rechnung jetzt %d Schwertkämpfer "
                     "- mehr als die %d, auf die sie ihr Heer aufgestellt hat: Er zieht mit. Sie rüstet nicht "
-                    "weiter auf und behält ihr Gold, bis seine Burg schwächer ist oder ihr Gold für das ganze "
-                    "Heer und seinen Nachzug reicht." % (tick, enemy, size, raised)
+                    "weiter auf und füllt ihr Heer nur wieder bis dahin auf, bis seine Burg schwächer ist oder "
+                    "ihr Gold für das ganze Heer und seinen Nachzug reicht."
+                    % (tick, enemy, size, raised)
                 )
-        return tuple(self.held)
+        return self.held_at()
 
     def settle(self, tick, have):
         """A recruit order of which her gold and her fire showed nothing: somebody was recruited after all when
@@ -1754,16 +1777,6 @@ class Player:
                 raise
             if self.stopped:
                 return
-
-    def lesson(self, enemy):
-        """The end of her line about a host that turns back: what she takes from it for the next one."""
-        more = self.council.answered.get(enemy, 0)
-        if not more:
-            return ""
-        return (
-            " Gegen ihn zieht sie künftig erst los, wenn sie %d mehr hat, als ihre Rechnung verlangt - so viele hat er "
-            "bisher nachgezogen, während ihr Heer unterwegs war." % more
-        )
 
     def announce(self, tick, order, picture, back_on_guard):
         """Her line for Daniel about an order - once for each thing her fighters do: not again while the next
@@ -1824,8 +1837,8 @@ class Player:
         if because["reason"] == "outnumbered":
             return (
                 "Takt %d: An der Burg von Platz %d stehen jetzt %d Kämpfer und sein Lord, ihr Heer hat %d: Nach "
-                "ihrer Rechnung gewinnt es dort nicht. Es kehrt um.%s"
-                % (tick, because["place"], because["defence"], sent, self.lesson(because["place"]))
+                "ihrer Rechnung gewinnt es dort nicht. Es kehrt um."
+                % (tick, because["place"], because["defence"], sent)
             )
         if because["reason"] == "lord_out_of_reach":
             return (
@@ -2108,7 +2121,8 @@ class Player:
         if not picture["blind"]:
             # at a view without the lists the chest of her last view with them holds (the third checker's P17: at
             # such a view the gold for her host was free, and she bought wood with it)
-            reckoned = dict(picture, coming=self.coming, held=tuple(self.held))
+            reckoned = dict(picture, coming=self.coming, held=self.held_at())
+            reckoned["walled"] = tuple(self.council.walled)
             self.chest_seen = army.chest(reckoned)
         return picture["gold"] - army.GOLD_RESERVE - wanted - self.chest_seen
 

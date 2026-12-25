@@ -76,6 +76,7 @@ def test_full_houses_ask_for_a_hovel_before_a_workplace_while_fewer_are_free_tha
     # team probes 21, 22 and 24 (25.12.2026): a hovel only when nobody was free - with 5 to 10 peasants always at
     # her fire she stood at "114 of 114" people for 3000 ticks
     room = growth.HOVEL_ROOM
+    assert room == 8  # a hovel houses eight (shc-lexicon buildings/hovel.json, population_provided)
     full = {"population": 40, "housing": 40}
     assert growth.next_build(s(**full), COST) == HOVEL
     assert growth.next_build(s(population=41, housing=40), COST) == HOVEL

@@ -149,6 +149,13 @@ def stage(product, have, goods, rising=()):
     return stages[0]
 
 
+def complete(ware, workers):
+    """Whether every workplace of the chain that ends in this ware has somebody at work: only then can the chain
+    bring its ware. A hop farm without a brewery, a wheat farm without mill and bakery or a quarry without an ox
+    brings nothing yet - that says nothing about the chain (the fourth checker's Q4, 25.12.2026)."""
+    return all(at_work(code, workers) > 0 for code in CHAINS[ware])
+
+
 def worth(pieces, price, people, taken=0):
     """The gold one worker of a chain brought in a month: `pieces` of its ware at `price` each, less the gold
     `taken` (what its workshop took from her stockpile to make them, WOOD_TAKEN), shared among the `people` who

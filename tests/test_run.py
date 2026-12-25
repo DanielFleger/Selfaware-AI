@@ -4775,7 +4775,7 @@ def test_she_holds_only_once_her_host_stands_and_he_has_answered_and_goes_on_whe
         host,
         castle,
     )
-    assert "Er zieht mit" in said[-1] and "behält ihr Gold" in said[-1]
+    assert "Er zieht mit" in said[-1] and "füllt ihr Heer nur wieder bis dahin auf" in said[-1]
     sent = len(bridge.recruits())
     p.step(scene(late + 300, world, standing, gold=pays_his_answer_too - 1, **rich))
     assert (
@@ -5211,8 +5211,10 @@ def test_gold_for_a_host_she_does_not_raise_is_free_and_a_view_without_the_lists
     chest = host * run.army.PRICE[SWORDSMAN]
     assert p.gold_to_spare(seen) == 5000 - run.army.GOLD_RESERVE - chest
     assert p.gold_to_spare(blind) == 5000 - run.army.GOLD_RESERVE - chest
-    p.held = {1: host + 20}
-    assert p.gold_to_spare(seen) == 5000 - run.army.GOLD_RESERVE
+    # while she holds she still saves for filling her host up again (the fourth checker's Q8)
+    p.held, p.raised = {1: host + 20}, {1: host}
+    assert p.held_at() == {1: host}
+    assert p.gold_to_spare(seen) == 5000 - run.army.GOLD_RESERVE - chest
     # an open need that is not her host holds its gold back; her host's gold is set aside once, by the chest
     p.held = {}
     three_archers = {"purpose": "keep_guard", "unit_type": ARCHER, "missing": 3}
@@ -5225,15 +5227,21 @@ def test_gold_for_a_host_she_does_not_raise_is_free_and_a_view_without_the_lists
 def test_a_chain_with_people_in_it_that_brings_nothing_for_her_last_months_is_worth_nothing():
     # P14: told 9.9 for iron, six staffed mines, 12 months without a piece - the number stood, and she built on.
     # Two months may be its first corn growing (the test above); RECENT such months are her last months
-    castle = {"buildings": dict(WORKED, **{"2:30": 1}), "workers": dict(AT_WORK, **{"2:11": 1})}
-    p, said, notes, bridge, world, locked = seated(known={W.BREAD: 9.9}, first=castle)
+    # an iron mine with its miner and its fetcher, and beside it a wheat farm without mill and bakery
+    worked = dict(WORKED, **{"2:5": 1, "2:30": 1})
+    castle = {"buildings": worked, "workers": dict(AT_WORK, **{"2:31": 1, "2:32": 1, "2:11": 1})}
+    told = {W.IRON: 9.9, W.BREAD: 9.9}
+    p, said, notes, bridge, world, locked = seated(known=told, first=castle)
     quiet = dict(castle, peasants=0)
     for month in range(1, run.RECENT + 1):
-        assert p.value(W.BREAD) == 9.9
+        assert p.value(W.IRON) == 9.9
         p.step(scene(month * MONTH + 1, world, food=20, **quiet))
         p.step(scene(month * MONTH + 100, world, food=20, **quiet))
     p.step(scene((run.RECENT + 1) * MONTH + 1, world, food=20, **quiet))
-    assert p.value(W.BREAD) == 0.0 and notes.of("month")[-1]["worth"]["bread"] == 0.0
+    assert p.value(W.IRON) == 0.0 and notes.of("month")[-1]["worth"]["iron"] == 0.0
+    # the fourth checker's Q4: a chain whose last workshop does not stand cannot bring its ware yet - a hop farm
+    # without a brewery was rated at 0 after three months, and the brewery never came (team probe 30)
+    assert p.value(W.BREAD) == 9.9 and "bread" not in notes.of("month")[-1]["worth"]
 
 
 def test_the_wood_a_workshop_takes_from_her_stockpile_is_no_gain_of_its_chain():
@@ -5604,7 +5612,9 @@ def test_what_her_people_ate_in_the_month_was_brought_by_her_farms_too():
 
 
 def test_the_food_her_people_ate_is_shared_among_her_kinds_of_food_as_she_saw_them_come_in():
-    castle = {"buildings": dict(WORKED, **{"2:17": 1}), "workers": dict(AT_WORK, **{"2:16": 1})}
+    # a wheat farm, a mill and a bakery, each with its worker: the whole chain of bread is at work
+    worked = dict(WORKED, **{"2:30": 1, "2:34": 1, "2:17": 1})
+    castle = {"buildings": worked, "workers": dict(AT_WORK, **{"2:11": 1, "2:15": 1, "2:16": 1})}
     p, said, notes, bridge, world, locked = seated(known={}, first=castle)
     fed = well_fed(castle)
     p.step(scene(MONTH + 1, world, food=60, wares={W.BREAD: 20}, **fed))
@@ -5621,11 +5631,66 @@ def test_her_rations_still_reckon_with_what_a_computer_players_people_eat():
     assert run.economy.eaten_a_month(100, 4) == 32 * run.economy.AI_FOOD_PERCENT / 100
 
 
-def test_her_line_about_a_host_that_turns_back_names_what_she_waits_for_the_next_time():
+# --- the fourth checker's findings in her starter (25.12.2026) ---
+
+
+def test_a_store_that_stood_empty_tells_nothing_of_what_her_people_ate():
+    # Q7: with nothing in her store the food clock credited farmers who brought nothing with 21 to 32 gold a month
+    castle = {"buildings": WORKED, "workers": AT_WORK}
+    p, said, notes, bridge, world, locked = seated(known={}, first=castle)
+    fed = well_fed(castle)
+    for tick in (MONTH + 1, MONTH + 100, 2 * MONTH + 1):
+        p.step(scene(tick, world, food=0, **fed))
+    assert all("fruit" not in month["made"] for month in notes.of("month"))
+    # one view of an empty store in a month is enough: then only what she saw come in counts
+    p.step(scene(2 * MONTH + 100, world, food=3, **fed))  # three apples came
+    p.step(scene(3 * MONTH + 1, world, food=3, **fed))
+    assert notes.of("month")[-1]["made"]["fruit"] == 3
+
+
+def test_food_whose_chain_is_not_whole_gets_no_share_of_what_her_people_ate():
+    # Q7: a lone wheat farm was credited with 64 gold a worker
+    worked = dict(WORKED, **{"2:30": 1})
+    castle = {"buildings": worked, "workers": dict(AT_WORK, **{"2:11": 1})}
+    p, said, notes, bridge, world, locked = seated(known={}, first=castle)
+    fed = well_fed(castle)
+    for tick in (MONTH + 1, MONTH + 100, 2 * MONTH + 1):
+        p.step(scene(tick, world, food=60, **fed))
+    made = notes.of("month")[0]["made"]
+    assert made["fruit"] == 32 and "bread" not in made
+
+
+def test_what_she_saw_come_into_her_store_counts_when_her_books_of_food_show_less():
+    castle = {"buildings": WORKED, "workers": AT_WORK}
+    p, said, notes, bridge, world, locked = seated(known={}, first=castle)
+    fed = well_fed(castle)
+    p.step(scene(MONTH + 1, world, food=60, **fed))
+    p.step(scene(MONTH + 100, world, food=100, **fed))  # 40 apples came in before her eyes
+    p.step(
+        scene(2 * MONTH + 1, world, food=43, **fed)
+    )  # 17 fewer than at the start: her books say 32 - 17
+    assert notes.of("month")[0]["made"]["fruit"] == 40
+
+
+def test_her_host_stands_with_the_men_who_are_on_their_way_to_her_post_counted_in():
     p, said, notes, bridge, world, locked = seated()
-    assert p.lesson(1) == ""
-    p.council.answered = {1: 4}
-    assert p.lesson(1) == (
-        " Gegen ihn zieht sie künftig erst los, wenn sie 4 mehr hat, als ihre Rechnung verlangt - so viele hat er "
-        "bisher nachgezogen, während ihr Heer unterwegs war."
+    late, host = run.army.NO_LORD_ATTACK_BEFORE, run.army.ATTACK_SIZE
+    guard = archers(run.army.GUARD_SIZE)
+    view_now = scene(late, world, guard + swordsmen(host - 4), gold=5000)
+    units = run.situation.units_seen(
+        run.record.tables.table(world("lagebild.txt"), run.record.tables.UNIT_COLUMNS)[1], 2
     )
+    seen = run.situation.read(view_now, units, {2: HOME, 1: OTHER}, 2)
+    p.raising = (1, host)
+    assert p.hold(late, dict(seen, coming={SWORDSMAN: 3})) == {} and p.raised == {}
+    p.hold(late, dict(seen, coming={SWORDSMAN: 4}))
+    assert p.raised == {1: host} and p.raising is None
+
+
+def test_a_granary_that_stands_elsewhere_forgets_the_pit_tiles_of_the_old_one():
+    p, said, notes, bridge, world, castle = ringed()
+    p.pit_bad = {(STORE[0] - 1, STORE[1] - 1)}
+    there = (STORE[0] + 30, STORE[1])
+    world.buildings = [(9, 2, GRANARY["laufzeit"], there[0], there[1], 0, 0)]
+    p.step(scene(8, world, KEEPERS, **castle))
+    assert p.pit_bad == set() and p.ring_at == there
