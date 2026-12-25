@@ -366,6 +366,7 @@ class Player:
         self.held, self.raising = {}, None
         self.raised = {}  # enemy -> the size her host stood at when she had raised it against him
         self.hold_said = {}  # ("held" or "released", enemy) -> the game month she last said it in
+        self.kept_said = None  # (enemy, game month) of her last line "her host stays at home"
         # hut of hers -> the tree she ordered it for; trees no place is left at; her stockpiles and her quarries
         # in the list of this view; ware -> the pieces she keeps of it
         self.hut_tree, self.full_trees, self.piles, self.quarries, self.keep = {}, set(), [], [], {}
@@ -1773,6 +1774,15 @@ class Player:
             return
         tick = view["tick"]
         orders = self.council.decide(picture)
+        kept = self.council.kept_home
+        if kept and self.kept_said != (kept[0], tick // economy.MONTH_TICKS):
+            # once a game month for each enemy: why her host, that could set off, stays
+            self.kept_said = (kept[0], tick // economy.MONTH_TICKS)
+            self.say(
+                "Takt %d: Ihr Heer bleibt zu Hause: Auf sie kommt ein Heer von Platz %d zu (%d Kämpfer), das ihre "
+                "Burg ohne ihr Heer nähme. Sie zieht erst los, wenn es fort ist."
+                % (tick, kept[0], kept[1])
+            )
         # what her fighters no longer do she has no word about any more: the next raid or threat is said again
         self.said_of = {m: at for m, at in self.said_of.items() if m in self.council.playing}
         back_on_guard = self.council.mode == "guard" and self.top != "guard"

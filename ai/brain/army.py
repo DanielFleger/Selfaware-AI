@@ -492,6 +492,10 @@ class Council:
         # enemy -> (the tile his lord stood at when her host stood before him and could not get at him, how many
         # they were)
         self.walled = {}
+        # (enemy, how many of his fighters come at her) at a picture at which that alone kept her host from setting
+        # off - her starter says so (Daniel 12.11.2026: "Ohne Auftrag ist für mich das Schlimmste - es sollte immer
+        # eine Begründung geben")
+        self.kept_home = None
 
     def decide(self, s):
         """The new orders for this picture. Without the list of units she changes nothing and forgets nothing."""
@@ -516,6 +520,7 @@ class Council:
         }
         # target() leaves those enemies out while another one is left
         s = dict(s, walled=tuple(self.walled))
+        self.kept_home = None
         plan = self._tasks(s)
         used = {nr for units, _order in plan for nr in units}
         rest = [nr for nr in melee if nr not in used]
@@ -785,6 +790,12 @@ class Council:
         # nor while an army comes at her that the men she would leave at home do not beat (outmatched_at_home)
         pinned = outmatched_at_home(s, free)
         fresh = not busy and odds is not False and not again and not stuck and not pinned
+        marching = bool(self.party) and self.party["goal"] == ("march", enemy)
+        if pinned and not fresh and not marching and len(free) + with_her >= heads:
+            if not busy and odds is not False and not again and not stuck:
+                coming = s.get("approaching", {})
+                worst = max(coming, key=lambda place: (coming[place], -place))
+                self.kept_home = (worst, coming[worst])
         party = self._send(("march", enemy), free, with_her, heads, fresh)
         if party is None:
             return []

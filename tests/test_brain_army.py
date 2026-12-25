@@ -1599,9 +1599,14 @@ def test_her_host_does_not_set_off_while_an_army_comes_at_her_that_would_take_he
     assert army.outmatched_at_home(s, HOST) and not army.outmatched_at_home(s)
     council = on_guard(HOST, ranged=GUARD)
     assert [o for o in short(council.decide(s)) if o[0] == "move"] == [] and council.party is None
+    assert council.kept_home == (NEAREST, 10)  # her starter says why she stays
     # he is gone: she sets off
     gone = picture(HOST, tick=LATE + 1, others=[THE_LORD], ranged=GUARD)
-    assert ("move", HOST, STAGE) in short(council.decide(gone))
+    assert ("move", HOST, STAGE) in short(council.decide(gone)) and council.kept_home is None
+    # too few men for a host of her own: it is not his army that keeps her at home
+    few = on_guard(HOST[1:], ranged=GUARD)
+    few.decide(picture(HOST[1:], tick=LATE, others=[THE_LORD] + coming_at_her(10), ranged=GUARD))
+    assert few.kept_home is None
 
 
 def test_a_few_men_who_come_at_her_do_not_hold_her_host_at_home():
@@ -1619,7 +1624,7 @@ def test_a_host_on_its_way_goes_on_when_an_army_comes_at_her_and_a_picture_that_
     others = [THE_LORD] + coming_at_her(30)
     on = picture(HOST, at=(200, 200), tick=LATE + 100, others=others, ranged=GUARD)
     assert army.outmatched_at_home(on, HOST)
-    assert council.decide(on) == [] and council.mode == "march"
+    assert council.decide(on) == [] and council.mode == "march" and council.kept_home is None
     untold = {key: value for key, value in on.items() if key != "approaching_kinds"}
     assert not army.outmatched_at_home(untold, HOST)
 

@@ -5781,3 +5781,23 @@ def test_released_from_a_hold_she_sets_out_for_the_size_his_castle_takes_now_als
     assert p.hold(late, seen) == {}
     assert p.raising is None and p.raised == {}
     assert notes.of("event")[-1]["name"] == "host_released"
+
+
+def test_she_says_why_her_host_stays_at_home_once_a_game_month():
+    # team probe 34 (25.12.2026): 44 swordsmen set off while 51 of his stood before her castle. Now she stays - and
+    # says so (Daniel 12.11.2026: every waiting has its reason)
+    late, host = run.army.NO_LORD_ATTACK_BEFORE, run.army.ATTACK_SIZE
+    his = [
+        (700 + i, 1, SWORDSMAN, HOME[0] + 60, HOME[1] + i % 5) for i in range(12)
+    ]  # on their way to her
+    units = archers(run.army.GUARD_SIZE) + swordsmen(host) + his
+    p, said, notes, bridge, world, locked = seated()
+    home = {"peasants": 0, "buildings": POST}
+    p.step(scene(late, world, units, gold=300, **home))
+    line = [text for text in said if "Ihr Heer bleibt zu Hause" in text]
+    assert len(line) == 1 and "von Platz 1 zu (12 Kämpfer)" in line[0]
+    p.step(scene(late + 50, world, units, gold=300, **home))
+    assert len([text for text in said if "Ihr Heer bleibt zu Hause" in text]) == 1
+    p.step(scene(late + MONTH, world, units, gold=300, **home))
+    assert len([text for text in said if "Ihr Heer bleibt zu Hause" in text]) == 2
+    assert not [o for o in bridge.sent if "march" in str(o)]
