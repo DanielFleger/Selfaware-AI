@@ -1693,11 +1693,12 @@ def test_each_enemy_at_her_keep_gets_as_many_as_win_against_one_of_his_kind_befo
     alone = army.battle.needed({SWORDSMAN: 1}, SWORDSMAN, army.FIGHT)
     assert alone == 2  # by her table one swordsman does not win against one
     foes = [unit(700 + i, NEAREST, SWORDSMAN, off(HOME, 4 + i)) for i in range(3)]
-    men = HOST[:5]
+    men = HOST[:4]
     council = on_guard(men)
     orders = short(council.decide(picture(men, others=foes)))
-    # five men, three swordsmen: two, two and the one who is left - the nearest to her keep first
-    assert [(len(order[1]), order[-1]) for order in orders] == [(2, 700), (2, 701), (1, 702)]
+    # four men, three swordsmen: two for each of the two nearest to her keep - and nobody for the third: one man
+    # alone does not win against him
+    assert [(len(order[1]), order[-1]) for order in orders] == [(2, 700), (2, 701)]
     # with more men than that takes the rest is dealt out evenly
     council = on_guard(HOST)
     orders = short(council.decide(picture(HOST, others=foes)))
@@ -1767,3 +1768,16 @@ def test_an_enemy_who_has_more_of_her_men_than_he_takes_gets_no_new_ones_before_
     assert (
         sorted(nr for order in orders for nr in order[1]) == fresh
     )  # nobody of the eight gets a new order
+
+
+def test_the_men_of_hers_who_stand_nearest_to_an_enemy_go_at_him():
+    east = unit(700, NEAREST, SWORDSMAN, off(HOME, 4))
+    west = unit(701, NEAREST, SWORDSMAN, off(HOME, -6))
+    men = HOST[:4]
+    council = on_guard(men)
+    seen = picture(men, others=[east, west])
+    seen["positions"].update(
+        {101: off(HOME, -5), 102: off(HOME, -4), 103: off(HOME, 3), 104: off(HOME, 2)}
+    )
+    # the enemy nearest to her keep is served first - by the two who stand beside him, not by the first two of her list
+    assert short(council.decide(seen)) == [("attack", [103, 104], 700), ("attack", [101, 102], 701)]

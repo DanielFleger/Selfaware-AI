@@ -5904,3 +5904,41 @@ def test_a_well_that_does_not_come_about_twice_in_a_row_is_left_for_the_game_mon
     assert len(wells_built(bridge)) == 2
     p.step(scene(MONTH + 1, world, KEEPERS, **castle))  # the next game month: asked again
     assert len(wells_built(bridge)) == 3
+
+
+def test_a_well_that_came_about_starts_the_count_of_missed_wells_anew(monkeypatch):
+    far = (HOME[0], HOME[1] + run.layout.WELL_REACH + 1)
+    hut = (42, 2, 3, far[0], far[1], 0, 0)
+    p, said, notes, bridge, world, locked = watered(monkeypatch, [hut], order_ticks=10)
+    castle = dict(OPENED, gold=ENOUGH, peasants=1)
+    p.step(scene(3, world, KEEPERS, **castle))
+    p.step(scene(20, world, KEEPERS, **castle))  # her first well did not come about: the next place
+    assert len(wells_built(bridge)) == 2
+    world.buildings.append((40, 2, 27, HOME[0], HOME[1], 0, 0))  # the second one stands
+    with_well = dict(castle, buildings=dict(OPENED["buildings"], **{"2:27": 1}))
+    p.step(
+        scene(30, world, KEEPERS, **with_well)
+    )  # ... and the hut far from it gets one of its own
+    assert len(wells_built(bridge)) == 3
+    p.step(
+        scene(50, world, KEEPERS, **with_well)
+    )  # that one did not come about - the first miss since
+    assert len(wells_built(bridge)) == 4 and "BT_WELL" not in p.no_place
+
+
+def test_her_line_about_enemies_at_her_keep_counts_only_the_men_sent_at_them():
+    # a slave at her keep and two at a farm far from it, at the same view: two orders to defend, two reasons
+    p, said, notes, bridge, world, locked = seated()
+    farm = (HOME[0] + run.army.HOME_RADIUS + 15, HOME[1])  # out of sight of her keep
+    world.buildings = [(45, 2, TABLE["BT_APPLEFARM"]["laufzeit"], farm[0], farm[1], 0, 0)]
+    host = monks(4)
+    p.step(scene(3, world, host))
+    at_farm = [(700 + i, 1, 71, farm[0] + 3 + i, farm[1]) for i in range(2)]
+    at_keep = [(710, 1, 71, HOME[0] - 4, HOME[1])]
+    p.step(scene(4, world, host + at_farm + at_keep))
+    assert bridge.attacks() == [([30], 710), ([32, 33], 700)]
+    assert "Takt 4: Feinde an ihrem Bergfried (1). 1 von 4 Nahkämpfern greifen sie an." in said
+    assert (
+        "Takt 4: 2 Sklaven von Platz 1 sind an ihren Gebäuden. 2 von 4 Nahkämpfern greifen sie an."
+        in said
+    )

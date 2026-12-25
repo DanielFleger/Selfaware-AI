@@ -635,7 +635,7 @@ class Council:
                 busy = True
             if guard and busy:
                 taken.update(guard)
-                plan += self._spread(s, guard, found, foe)
+                plan += self._spread(s, guard, found)
             elif guard:
                 taken.update(guard)
                 order = self._order(s, "defend", "attack", foe, "threat_at_home", s["me"])
@@ -698,11 +698,13 @@ class Council:
         arrived = distance(here, keeps[enemy]) <= distance(tile, keeps[enemy]) + ARRIVED
         self.party = {"goal": ("march", enemy), "units": out[enemy], "arrived": arrived}
 
-    def _spread(self, s, guard, found, prey):
+    def _spread(self, s, guard, found):
         """Her men at home against the fighters at her keep: [(units, order)], an order for each enemy who gets men.
         Each of them gets so many of her men as win against one of his kind by the reckoning of a fight - the nearest
-        of hers, and her prey and then the enemy nearest to her keep first. Men who are left over then are dealt out
-        evenly. A man keeps his enemy while that one stands at her keep: else every picture would send him elsewhere.
+        of hers, and the enemy nearest to her keep first: that is where her lord stands. With fewer men than that
+        takes the enemies farthest from her keep get nobody - one man who does not win against his enemy is lost for
+        nothing. Men who are left over are dealt out evenly. A man keeps his enemy while that one stands at her
+        keep: else every picture would send him elsewhere.
         Until 25.12.2026 all of them went at one enemy, and at the next one a picture later. Her record of the
         assault of team probe 38: up to 23 attackers at her keep, and in 3700 ticks her 17 orders named 5 of them -
         34 swordsmen and 8 archers fell to 24 swordsmen who went at her lord; in team probe 39 two assaults left her
@@ -710,7 +712,7 @@ class Council:
         positions, home = s["positions"], s["home"]
         there = {unit["nr"]: (unit["x"], unit["y"]) for unit in found}
         kind = {unit["nr"]: unit["type"] for unit in found}
-        order = sorted(there, key=lambda nr: (nr != prey, distance(there[nr], home), nr))
+        order = sorted(there, key=lambda nr: (distance(there[nr], home), nr))
         mine = set(guard)
         self.marks = {nr: foe for nr, foe in self.marks.items() if nr in mine and foe in there}
         at = {foe: [] for foe in order}
@@ -738,10 +740,10 @@ class Council:
         while free:
             give(order[turn % len(order)], 1)
             turn += 1
+        # an enemy nobody goes at gets an order without men: decide() passes it over
         return [
             (sorted(at[foe]), self._order(s, "defend", "attack", foe, "threat_at_home", s["me"]))
             for foe in order
-            if at[foe]
         ]
 
     def _targets(self, s, threats):
