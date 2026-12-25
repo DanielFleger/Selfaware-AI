@@ -79,6 +79,13 @@ def owned(table, place, building_type):
     return [(x, y) for owner, kind, x, y in rows if owner == place and kind == building_type]
 
 
+def tiles_of(table, place):
+    """The corner tile of every building a place owns, from the same table."""
+    columns = table["columns"]
+    owner, x, y = (columns.index(name) for name in ("owner", "x", "y"))
+    return [(row[x], row[y]) for row in table["rows"] if row[owner] == place]
+
+
 def of_places(table, places, types):
     """[(number, owner, corner tile)] of every building of these types that one of these places owns, from the same
     table."""

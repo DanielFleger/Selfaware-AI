@@ -79,11 +79,14 @@ WORKS = {
     BREWERY: {"makes": ALE, "from": HOPS, "worker": 17, "crew": 1},
     QUARRY: {"makes": STONE, "worker": 7, "crew": 3},
     OX_TETHER: {"makes": STONE, "serves": QUARRY, "per": OXEN_PER_QUARRY, "worker": 8, "crew": 1},
-    IRON_MINE: {"makes": IRON, "worker": 31, "crew": 2},
+    IRON_MINE: {"makes": IRON, "worker": 31, "helper": 32, "crew": 2},
     FLETCHER: {"makes": BOWS, "worker": 4, "crew": 1},
     POLETURNER: {"makes": SPEARS, "worker": 18, "crew": 1},
 }  # source: shc-lexicon buildings/<name>.json - "workers.unit_type" and "employees.game" of each workplace; what it
-# makes and from what: the same files' notes on the worker (read from the game's code)
+# makes and from what: the same files' notes on the worker (read from the game's code). "helper": the unit type of the
+# rest of a crew that is not all of one kind - an iron mine has a miner and an iron fetcher (iron_mine.json,
+# employees; team probe 18, 25.12.2026: 13 mines with 13 units of type 31 and 13 of type 32 - while she counted
+# the miners alone, every mine was a workplace short of a worker for good, and its peasant was held back for it)
 CHAINS = {
     WOOD: (HUT,),
     FRUIT: (APPLE_FARM,),
@@ -100,10 +103,16 @@ STORE = {
 }  # a workshop whose ware lies in an armoury: she builds one before the first of them
 
 
+def at_work(code, workers):
+    """How many units of hers are of the kinds that work at this kind of workplace. `workers`: unit type -> units."""
+    work = WORKS[code]
+    return workers.get(work["worker"], 0) + workers.get(work.get("helper"), 0)
+
+
 def open_jobs(have, workers):
     """Workplaces that wait for a worker. `have`: code name -> buildings of hers; `workers`: unit type -> units."""
     return sum(
-        max(0, have.get(code, 0) * work["crew"] - workers.get(work["worker"], 0))
+        max(0, have.get(code, 0) * work["crew"] - at_work(code, workers))
         for code, work in WORKS.items()
     )
 
@@ -111,7 +120,7 @@ def open_jobs(have, workers):
 def staffed(product, have, workers):
     """How many people work in the chain that ends in `product`."""
     return sum(
-        min(have.get(code, 0) * WORKS[code]["crew"], workers.get(WORKS[code]["worker"], 0))
+        min(have.get(code, 0) * WORKS[code]["crew"], at_work(code, workers))
         for code in CHAINS[product]
     )
 
@@ -139,48 +148,62 @@ def worth(pieces, price, people):
     return pieces * price / people if people else None
 
 
-def choose(offers, worths, wood, hungry=False, trying=()):
+def choose(offers, worths, wood, hungry=False, trying=(), own=None, dear=None, trial=True):
     """The workplace for a free peasant: (code name, the chain's ware, why) or None.
     `offers`: ware -> {"code", "wood", "new"} - for every chain the map has a place for and she can pay the gold of,
     the workplace stage() names, the wood it costs, and whether she has no such workplace yet. `worths`: ware -> the
-    gold a worker of that chain brings in a month; a chain without a number is not known. `hungry`: her people eat
-    more than she has for a month. `trying`: the chains she has begun and has no number for yet.
+    gold a worker of that chain brings in a month; a chain without a number is not known. `wood`: the wood she can
+    pay with - her own and what her spare gold buys at her market; `own`: her own wood alone (None: all of it is
+    hers). `hungry`: her people eat more than she has for a month. `trying`: the chains she has begun and has no
+    number for yet. `trial`: whether she may begin a new chain now (her starter allows one a game month). `dear`:
+    ware -> what a worker of that chain is worth while she has to buy its ware: his pieces at the price the market
+    takes from her.
     Why: "food" - she is hungry, and this is her best chain of food; "trial" - a workplace of a chain she has no
-    number for; "worth" - the chain whose workers bring most; "wood" - a woodcutter, because the workplace she
-    wants costs more wood than she has. None: nothing to add, or she waits for wood."""
+    number for; "worth" - the chain whose workers bring most; "wood" - a woodcutter instead of the workplace her
+    reckoning names: she would have to buy the wood for that one, and what a woodcutter saves her at the market is
+    at least what a worker of that chain brings. None: nothing to add, or she waits for wood."""
+    own = wood if own is None else own
     food = {ware: offer for ware, offer in offers.items() if ware in FOOD}
-    want = _best(food, worths, trying, wood) if hungry else None
+    want = _best(food, worths, trying, wood, trial) if hungry else None
     why = "food"
     if want is None:
-        want = _best(offers, worths, trying, wood)
+        want = _best(offers, worths, trying, wood, trial)
         why = None if want is None else "trial" if worths.get(want) is None else "worth"
     if want is None:
         return None
+    hut = offers.get(WOOD)
+    if (
+        why == "worth"
+        and want != WOOD
+        and offers[want]["wood"] > own
+        and hut
+        and hut["wood"] <= own
+    ):
+        if (dear or {}).get(WOOD, 0) >= worths[want]:
+            return hut["code"], WOOD, "wood"
     if offers[want]["wood"] <= wood:
         return offers[want]["code"], want, why
-    hut = offers.get(WOOD)
-    if hut and want != WOOD and hut["wood"] <= wood:
-        return hut["code"], WOOD, "wood"
     return None
 
 
-def _best(offers, worths, trying=(), wood=None):
+def _best(offers, worths, trying=(), wood=None, trial=True):
     """The chain to add to. A chain under trial goes on as soon as its pile has reached a workplace she has not built
-    yet. Else a new chain is tried - the cheapest first -, but only one at a time: while a trial waits for its
-    number, her free peasants go to the chain she knows to bring most. In team probe 16 (25.12.2026) every chain was
-    under trial at once and her peasants waited for numbers: 26 people at tick 20000 instead of 92.
-    Only while she knows no chain at all are several tried side by side. And a new trial begins only with wood to
-    spare: enough for it and for a workplace of the best chain she knows - a trial never takes the wood of what
-    she knows to pay."""
+    yet. Else a new chain is tried, the cheapest first - when her starter allows one (`trial`: one a game month) and
+    she has the wood for it and for a workplace of the best chain she knows beside it. Every workplace of a trial is
+    built once: while it waits for its number her free peasants go to the chain she knows to bring most. Only while
+    she knows no chain at all is a new one begun whenever a peasant is free.
+    In team probe 16 (25.12.2026) every chain was under trial at once and nothing was known: her peasants waited for
+    numbers - 26 people at tick 20000 instead of 92. With one trial at a time (team probe 17) a wheat farm held
+    every other trial back for 7000 ticks, and stone and iron were never tried."""
     unknown = [ware for ware, offer in offers.items() if worths.get(ware) is None and offer["new"]]
     known = [ware for ware in offers if worths.get(ware) is not None]
     going = [ware for ware in unknown if ware in trying]
     fresh = [ware for ware in unknown if ware not in trying]
     best = max(known, key=lambda ware: (worths[ware], -ware), default=None)
-    trials = going or ([] if trying and known else fresh)
+    trials = going or (fresh if trial or best is None else [])
     if trials:
-        trial = min(trials, key=lambda ware: (offers[ware]["wood"], ware))
-        beside = offers[best]["wood"] if best is not None and trial not in going else 0
-        if wood is None or offers[trial]["wood"] + beside <= wood:
-            return trial
+        trial_ware = min(trials, key=lambda ware: (offers[ware]["wood"], ware))
+        beside = offers[best]["wood"] if best is not None and trial_ware not in going else 0
+        if wood is None or offers[trial_ware]["wood"] + beside <= wood:
+            return trial_ware
     return best

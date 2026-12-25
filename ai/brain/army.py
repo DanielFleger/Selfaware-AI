@@ -14,8 +14,17 @@ WHOM SHE RECRUITS (needs), the most urgent first:
               with men who stand idle - when both of her places answered the Snake's whole army head for head, their
               start gold was gone by tick 3000 (team probe 15, 25.12.2026). An army on its way across the map
               gives her the time: recruits show after 32 to 64 ticks, a march takes thousands
-  host        melee units against one enemy, as many as he has fighters - only once the time has come: so long
-              before the tick from which she may attack a lord as her peasants take to arrive
+              The slaves of an enemy at her buildings are answered too, a melee unit for each: both of her places
+              lost apple farms to the other's torches all through team probe 18, and nobody went for the slaves
+  raid        slaves, while a building of an enemy's economy stands unguarded: five gold each, and six of them set
+              four buildings on fire (team probe 15)
+  host        melee units against one enemy, as many as stand AT HIS CASTLE now and never fewer than she goes
+              against a lord with - once the time has come (so long before the tick from which she may attack a
+              lord as her peasants take to arrive), and only when her gold pays all the missing ones at once: a
+              host that is complete sets off, one that is not stands idle. When he answers - more at his castle
+              than she raised her host to - she does not raise on (her starter, run.py: hold): two players of
+              her kind raised each other man by man to 90 swordsmen who stood at home, and all their gold with
+              them (team probe 17, 25.12.2026). The gold her next host costs she sets aside (chest)
 A need that is open takes the peasants at her fire before a workplace does (her starter, run.py): in team probe 14
 her workplaces took every peasant, and Daniel's ally stood without one swordsman until tick 7028 with 2764 gold.
 
@@ -71,13 +80,22 @@ import math
 import statistics
 
 POST_TYPE = 8  # source: VillageStudio/lib/gebaeude.json, "laufzeit" of BT_MERCENARYPOST
-ARAB_ARCHER, ARAB_SWORDSMAN = 70, 75  # source: altbestand 2, the unit table
-PRICE = {ARAB_ARCHER: 75, ARAB_SWORDSMAN: 80}  # source: altbestand 2, vanilla gold
+ARAB_ARCHER, ARAB_SWORDSMAN, SLAVE = 70, 75, 71  # source: altbestand 2, the unit table
+PRICE = {
+    ARAB_ARCHER: 75,
+    ARAB_SWORDSMAN: 80,
+    SLAVE: 5,
+}  # source: altbestand 2 and shc-lexicon recruit_tables.json, vanilla gold at the mercenary post
 LORD = 55  # source: src/selfaware/execution/lordschutz.py line 21, type 55
 
 GOLD_RESERVE = 200  # source: own choice SAI 24.12.2026, not measured - Daniel's to decide
 GUARD_SIZE = 8  # source: own choice SAI 24.12.2026, not measured - Daniel's to decide
 WAVE = 5  # source: altbestand 2, the older controller recruited in waves of at most 5
+RAID_SIZE = (
+    6  # source: the six slaves every castle starts with (the default Arabian start troops, Daniel
+)
+# 24.12.2026): the six of place 2 set four buildings on fire in team probe 15. Not measured what number is best -
+# Daniel's to decide
 
 NO_LORD_ATTACK_BEFORE = (
     9600  # source: Daniel 11.10.2026, src/selfaware/execution/lordschutz.py line 14 (BIS)
@@ -134,6 +152,7 @@ REASONS = (
     "host_at_the_enemy",  # her slaves: the host stands before his castle, they go and light his granary
     "unguarded_building",  # her slaves: a building of his that no fighter stands at and no shooter reaches
     "threat_at_home",  # an enemy fighter stands at her keep
+    "torch_at_home",  # slaves of an enemy are at her buildings: they come to light them
     "ally_threatened",  # on the way to an ally with more enemies at his keep than he has fighters there
     "threat_at_ally",  # arrived there: at the enemy
     "strong_enough",  # on the way to an enemy keep
@@ -161,6 +180,7 @@ RANK = (
 
 PURPOSES = (
     "keep_guard",  # archers who guard her keep and her lord
+    "raid",  # slaves who light the buildings of an enemy's economy that nobody guards
     "defence",  # melee units: as many fighters as her strongest enemy has
     "host",  # melee units for the host against one enemy
 )  # what she recruits for; without one of them open nobody is recruited
@@ -180,12 +200,6 @@ def target(s):
     if struck:
         return max(struck, key=lambda p: (struck[p], -p))
     return min(s["enemies"], key=lambda p: (distance(s["home"], s["keeps"][p]), p))
-
-
-def host_size(s, enemy):
-    """How many melee units she recruits for a host against this enemy: as many as he has fighters, wherever they
-    stand, and never fewer than she goes against a lord with."""
-    return max(ATTACK_SIZE, s["enemy_fighters"].get(enemy, 0))
 
 
 def strike_size(s, enemy):
@@ -214,22 +228,36 @@ def host_due(s, missing):
 def needs(s):
     """What she needs fighters for, the most urgent first: [{"purpose", "unit_type", "missing", "size", "against"}].
     `s` is the picture with the recruits the game took already counted as there: her archers in "units", her
-    swordsmen on their way in "coming"."""
+    swordsmen and slaves on their way in "coming". "held": the enemies she does not raise her host against now
+    (her starter, run.py: hold)."""
     found = []
     archers = s["units"].get(ARAB_ARCHER, 0)
     if archers < GUARD_SIZE:
         need = {"purpose": "keep_guard", "unit_type": ARAB_ARCHER, "size": GUARD_SIZE}
         found.append(dict(need, missing=GUARD_SIZE - archers, against=None))
-    melee = len(s["army"]["melee"]) + s.get("coming", {}).get(ARAB_SWORDSMAN, 0)
+    coming = s.get("coming", {})
+    slaves = len(s["army"].get("raiders", ())) + coming.get(SLAVE, 0)
+    open_to_her = s.get("unguarded", ())
+    if open_to_her and slaves < RAID_SIZE:
+        need = {"purpose": "raid", "unit_type": SLAVE, "size": RAID_SIZE}
+        found.append(dict(need, missing=RAID_SIZE - slaves, against=open_to_her[0][1]))
+    melee = len(s["army"]["melee"]) + coming.get(ARAB_SWORDSMAN, 0)
     wanted = []
     field = {place: s.get("field", {}).get(place, 0) for place in s["enemies"]}
     if field:
         strongest = max(field, key=lambda p: (field[p], -p))
         wanted.append(("defence", field[strongest] - len(s["army"]["ranged"]), strongest))
+    lit = {}
+    for unit in s.get("torches", ()):
+        lit[unit["owner"]] = lit.get(unit["owner"], 0) + 1
+    if lit:
+        worst = max(lit, key=lambda p: (lit[p], -p))
+        wanted.append(("defence", lit[worst], worst))
     enemy = target(s)
-    if enemy is not None:
-        size = host_size(s, enemy)
-        if host_due(s, size - melee):
+    if enemy is not None and enemy not in s.get("held", ()):
+        size = strike_size(s, enemy)
+        missing = size - melee
+        if host_due(s, missing) and missing * PRICE[ARAB_SWORDSMAN] <= s["gold"] - GOLD_RESERVE:
             wanted.append(("host", size, enemy))
     if wanted:
         purpose, size, against = max(wanted, key=lambda w: (w[1], w[0] == "host"))
@@ -237,6 +265,18 @@ def needs(s):
             need = {"purpose": purpose, "unit_type": ARAB_SWORDSMAN, "size": size}
             found.append(dict(need, missing=size - melee, against=against))
     return found
+
+
+def chest(s):
+    """The gold she sets aside for the host she would raise now: the price of the melee units she is short of to
+    strike at the enemy her host is for - from the time that host is due. 0 before that time and without an
+    enemy."""
+    enemy = target(s)
+    if enemy is None:
+        return 0
+    melee = len(s["army"]["melee"]) + s.get("coming", {}).get(ARAB_SWORDSMAN, 0)
+    missing = strike_size(s, enemy) - melee
+    return max(0, missing) * PRICE[ARAB_SWORDSMAN] if host_due(s, missing) else 0
 
 
 def recruit(s):
@@ -284,6 +324,18 @@ def staging_tile(home, keep, shooters=()):
 def centre(units, positions):
     """The middle of a group. The median: a few who fell behind do not hold the others back (altbestand 5, L116)."""
     return tuple(statistics.median(positions[nr][axis] for nr in units) for axis in (0, 1))
+
+
+def torches(units, enemies, buildings):
+    """The slaves of her enemies who are at her buildings: every one within CLASH tiles of a building of hers.
+    `units`: the units anybody sees, each with "nr", "owner", "type", "x", "y"; `buildings`: the tiles of hers."""
+    return [
+        unit
+        for unit in units
+        if unit["owner"] in enemies
+        and unit["type"] == SLAVE
+        and any(distance((unit["x"], unit["y"]), tile) <= CLASH for tile in buildings)
+    ]
 
 
 def unguarded(buildings, home, hostile, shooters):
@@ -413,6 +465,7 @@ class Council:
             foe = self._prey(s["me"], threats[s["me"]])
             order = self._order(s, "defend", "attack", foe, "threat_at_home", s["me"])
             plan.append((guard, order))
+        plan += self._douse(s, taken)
         self._drop(taken)
         allies = {place: found for place, found in threats.items() if place != s["me"]}
         plan += self._help(s, allies, taken)
@@ -625,6 +678,29 @@ class Council:
         here = centre(group["units"], s["positions"])
         group["arrived"] = group["arrived"] or distance(here, tile) <= ARRIVED
         return group["arrived"]
+
+    def _douse(self, s, taken):
+        """Against the slaves of an enemy at her buildings: as many of her melee units as there are slaves - the
+        ones at home who are nearest to them -, all at the slave nearest to her keep. The rest stay where they
+        are: a handful of slaves does not empty her keep."""
+        torches = [u for u in s.get("torches", ()) if u["nr"] not in self.out_of_reach]
+        if not torches:
+            return []
+        positions, home = s["positions"], s["home"]
+        first = min(torches, key=lambda u: (distance((u["x"], u["y"]), home), u["nr"]))
+        there = (first["x"], first["y"])
+        free = [
+            nr
+            for nr in s["army"]["melee"]
+            if nr not in taken and distance(positions[nr], home) <= HOME_RADIUS
+        ]
+        nearest = sorted(free, key=lambda nr: (distance(positions[nr], there), nr))
+        squad = sorted(nearest[: len(torches)])
+        if not squad:
+            return []
+        taken.update(squad)
+        order = self._order(s, "defend", "attack", first["nr"], "torch_at_home", first["owner"])
+        return [(squad, order)]
 
     def _prey(self, place, threats):
         """The threat attacked at this keep already, while it is one; else the nearest to the keep."""

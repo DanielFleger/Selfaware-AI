@@ -104,6 +104,8 @@ RATION_SHARE = (
 HARVEST_MONTHS = 2.25  # source: shc-lexicon tactics_rules.json seasoning - an apple tree is ripe 500 + 300 + 200 tree updates after
 # it was planted, about one update a tick (measured 24.12.2026, team probe 8): 1000 ticks, a game month and a quarter.
 # Food that does not last that long and a month of harvest on top does not last until a new farm feeds her people
+PAYBACK_MONTHS = 12  # source: own choice SAI 25.12.2026, not measured - Daniel's to decide: gold she turns into wood
+# once the gold for her host is set aside has to be back within a game year
 TOP_ARRIVALS_FROM = 95  # source: the same file, arrivals.skirmish - the peasant clock runs at its top step (40) from
 # index 19, and the index is the popularity / 5
 

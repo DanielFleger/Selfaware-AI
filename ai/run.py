@@ -58,7 +58,6 @@ import datetime
 import importlib.util
 import io
 import json
-import math
 import os
 import subprocess
 import sys
@@ -146,6 +145,8 @@ PURPOSE_OF = {
     "food": "food",
     "wood": "wood",
 }  # why her reckoning named a workplace (ai/brain/works.py, choose) -> the purpose in her record
+RECENT = 3  # source: own choice SAI 25.12.2026, not measured - Daniel's to decide: the month ends of a chain her
+# reckoning looks back on
 EXPERIENCE = "worths.jsonl"  # next to her records: one line for every month end she has counted (close_month)
 PRIOR = os.path.join(
     HERE, "catalog", "worths.json"
@@ -170,12 +171,14 @@ RAIDED = tuple(works.WORKS) + (growth.GRANARY, growth.HOVEL, economy.MARKET)
 RECRUITS = {  # her lines name them in German; the numbers are the game's unit types (ai/brain/army.py)
     army.ARAB_ARCHER: "arabische Bogenschützen",
     army.ARAB_SWORDSMAN: "arabische Schwertkämpfer",
+    army.SLAVE: "Sklaven",
 }
 LEVELS = {"tax": "die Steuer", "rations": "die Rationen"}
 PURPOSE_TEXT = {  # what a purpose is called in her lines (ai/record/record.py PURPOSES)
     "keep_guard": "Wache am Bergfried",
     "defence": "Abwehr: so viele Kämpfer, wie Platz %d hat",
     "host": "Heer gegen Platz %d",
+    "raid": "Feuer an unbewachten Gebäuden von Platz %d",
     "wood": "Holz zum Bauen",
     "food_store": "Lager für ihre Nahrung",
     "food": "Nahrung für ihre Leute",
@@ -307,6 +310,12 @@ class Player:
         # ware -> (gold a worker of its chain brought, summed over the months counted in this match; how many
         # months); and what her earlier matches say (learn)
         self.sums, self.known = {}, {}
+        # the piles that grew in her last month with no new workshop at them, the piles she fed a new one from in
+        # this month, and the month she last began a new chain in
+        self.piled, self.fed, self.trial_month = set(), set(), None
+        # the enemies she does not raise her host against now (-> the fighters at his castle when she stopped),
+        # and (enemy, size) of the host she last raised
+        self.held, self.raising = {}, None
         # hut of hers -> the tree she ordered it for; trees no place is left at; her stockpiles and her quarries
         # in the list of this view; ware -> the pieces she keeps of it
         self.hut_tree, self.full_trees, self.piles, self.quarries, self.keep = {}, set(), [], [], {}
@@ -851,17 +860,23 @@ class Player:
             )
             return
         best = sorted(self.known, key=lambda ware: -self.known[ware])
-        self.say(
-            "Aus %d Monaten früherer Partien weiß sie, was ein Arbeiter im Monat bringt: %s."
-            % (months, ", ".join("%s %d Gold" % (WARES[w][0], round(self.known[w])) for w in best))
+        where = (
+            "%d Monaten früherer Partien" % months
+            if months
+            else "früheren Messungen in diesem Spiel"
         )
+        numbers = ", ".join("%s %d Gold" % (WARES[w][0], round(self.known[w])) for w in best)
+        self.say("Aus %s weiß sie, was ein Arbeiter im Monat bringt: %s." % (where, numbers))
 
     def value(self, ware):
-        """The gold a worker of the chain that ends in this ware brings in a month: the mean of the months she has
-        counted in this match; before the first of them, what her earlier matches say; None when she has no number."""
-        if ware in self.sums:
-            total, months = self.sums[ware]
-            return total / months
+        """The gold a worker of the chain that ends in this ware brings in a month: the mean of her last months
+        counted in this match - RECENT of them, because a chain's first workplaces say little about its next one: a
+        forest thins, and the farms near her granary are taken first. Before her first month, what her earlier
+        matches say; None when she has no number."""
+        months = self.sums.get(ware)
+        if months:
+            recent = months[-RECENT:]
+            return sum(recent) / len(recent)
         return self.known.get(ware)
 
     def decided(self, tick, code, numbers, around, place, answer, chosen=None):
@@ -958,6 +973,8 @@ class Player:
                     picture["hostile"],
                     picture["shooters"],
                 )
+                mine = layout.tiles_of(listed, self.slot)
+                picture["torches"] = army.torches(units or (), picture["enemies"], mine)
         self.books(view, picture)
         self.open_needs, self.mustered = [], 0
         self.muster(view, picture)
@@ -1018,6 +1035,7 @@ class Player:
             again
         ):  # her first view of the match, or a load to an earlier month: nothing to count on from
             self.made, self.seen_goods, self.staff, self.month_goods = {}, None, None, None
+            self.piled, self.fed = set(), set()
         if self.seen_goods is not None:
             for ware, pieces in goods.items():
                 gain = pieces - self.seen_goods.get(ware, 0)
@@ -1047,11 +1065,14 @@ class Player:
 
     def close_month(self, view, picture, whole):
         """What a worker of each chain brought in the game month that has ended: the pieces of the chain's ware that
-        came into her store, at the market's price, shared among the people who worked in the chain - the mean of
-        their number at the month's start and at its end. Only a month she saw whole counts, and a chain only from
-        the first month in which its ware came in: a wheat farm whose first corn still grows is not a chain that
-        brings nothing. Into the record, into the file of her month ends (her experience for later matches), and
-        said."""
+        came into her store, at the price the market pays, shared among the people who worked in the chain - the
+        mean of their number at the month's start and at its end. Only a month she saw whole counts, and a chain
+        only from the first month in which its ware came in: a wheat farm whose first corn still grows is not a
+        chain that brings nothing. Into the record, into the file of her month ends (her experience for later
+        matches), and said.
+        And which piles have grown in that month though no new workshop began to take from them (`piled`): only
+        from such a pile she feeds another workshop (works.stage) - in team probe 17 (25.12.2026) 18 bakeries stood
+        at the flour of one wheat farm, built while that pile was above its level of the month's start."""
         tick = view["tick"]
         have = economy.numbers(view, self.slot, self.types)["have"]
         workers = situation.owned(view["units"], self.slot)
@@ -1059,19 +1080,17 @@ class Player:
         worth, people, made = {}, {}, {}
         if whole and self.staff is not None and self.prices:
             for ware in works.CHAINS:
-                # what she bought came into her store too: it is no harvest. And a ware she had to buy is worth what
-                # she paid for it - a woodcutter saves her that
-                paid = self.bought.get(ware, 0)
-                pieces = max(0, self.made.get(ware, 0) - paid)
+                # what she bought came into her store too: it is no harvest
+                pieces = max(0, self.made.get(ware, 0) - self.bought.get(ware, 0))
+                if ware == works.WOOD:
+                    pieces = max(pieces, self.wood_made(picture))
                 if not self.staff[ware] or ware not in self.prices:
                     continue
                 if not pieces and ware not in self.sums:
                     continue
                 crew = (self.staff[ware] + staff[ware]) / 2
-                price = self.buying.get(ware, self.prices[ware]) if paid else self.prices[ware]
-                gold = works.worth(pieces, price, crew)
-                total, months = self.sums.get(ware, (0, 0))
-                self.sums[ware] = (total + gold, months + 1)
+                gold = works.worth(pieces, self.prices[ware], crew)
+                self.sums.setdefault(ware, []).append(gold)
                 name = works.NAMES[ware]
                 worth[name], people[name], made[name] = round(gold, 1), crew, pieces
         if worth:
@@ -1092,8 +1111,23 @@ class Player:
                     ),
                 )
             )
+        if self.month_goods is not None:
+            start = self.month_goods
+            grown = {w for w, pieces in picture["goods"].items() if pieces > start.get(w, 0)}
+            self.piled = grown - self.fed
+        self.fed = set()
         self.staff, self.made, self.month_goods = staff, {}, dict(picture["goods"])
         self.bought = {}
+
+    def wood_made(self, picture):
+        """The wood her woodcutters brought in the month that ends, by her own books: what her stock grew by and
+        what she built with and sold, less what she bought. The workshops that turn wood into weapons take theirs
+        unseen, so it was at least this much - and at least what she saw come in between two views (close_month
+        takes the larger of the two; in team probe 17 each of them fell short in other months)."""
+        start = (self.month_goods or {}).get(works.WOOD, 0)
+        grown = picture["goods"].get(works.WOOD, 0) - start
+        out = self.wood_built + self.sales.get(works.WOOD, 0)
+        return max(0, grown + out - self.bought.get(works.WOOD, 0))
 
     def provide(self, view, picture):
         """The tax and the rations of her castle: one command each when her rule names another level than the eye
@@ -1270,7 +1304,11 @@ class Player:
         reckoned = dict(picture, idle_peasants=free, units=dict(have), coming=dict(self.coming))
         for kind, number in self.coming.items():
             reckoned["units"][kind] = have.get(kind, 0) + number
+        reckoned["held"] = self.hold(tick, reckoned)
         self.open_needs = army.needs(reckoned)
+        host = next((need for need in self.open_needs if need["purpose"] == "host"), None)
+        if host:
+            self.raising = (host["against"], host["size"])
         wanted = army.recruit(reckoned)
         if wanted is None:
             return
@@ -1322,6 +1360,35 @@ class Player:
             number=number,
             result="recruited" if number else "not_recruited",
         )
+
+    def hold(self, tick, s):
+        """The enemies she does not raise her host against now. She raises it to what stands at his castle. When
+        more stands there than she raised it to, he answers her man for man, and raising on is a race nobody wins:
+        two players of her kind brought each other to 90 swordsmen who stood at home, and all their gold with them
+        (team probe 17, 25.12.2026). So she holds - her gold stays hers - until his castle is no stronger than what
+        she raised her host to: his army has left it, or has fallen. What she has sets off as soon as it is enough
+        (army.py, Council), and then she raises again."""
+        enemy = army.target(s)
+        if enemy is None or not self.raising or self.raising[0] != enemy:
+            return tuple(self.held)
+        size, raised = army.strike_size(s, enemy), self.raising[1]
+        if enemy in self.held and size <= raised:
+            before = self.held.pop(enemy)
+            self.raising = None
+            self.note("event", tick, name="host_released", place=enemy, castle=size, before=before)
+            self.say(
+                "Takt %d: An der Burg von Platz %d stehen nur noch %d Kämpfer (vorher %d). Sie stellt ihr Heer "
+                "wieder auf." % (tick, enemy, s.get("defence", {}).get(enemy, size), before)
+            )
+        elif enemy not in self.held and size > raised:
+            self.held[enemy] = size
+            self.note("event", tick, name="host_held", place=enemy, castle=size, before=raised)
+            self.say(
+                "Takt %d: An der Burg von Platz %d stehen jetzt %d Kämpfer - mehr als die %d, auf die sie ihr Heer "
+                "aufgestellt hat: Er zieht mit. Sie rüstet nicht weiter auf und behält ihr Gold, bis seine Burg "
+                "schwächer ist." % (tick, enemy, size, raised)
+            )
+        return tuple(self.held)
 
     def settle(self, tick, have):
         """A recruit order of which her gold and her fire showed nothing: somebody was recruited after all when
@@ -1390,6 +1457,11 @@ class Player:
         """Her line for Daniel about what her fighters do; `order` is the order that begins it."""
         melee, shooters = (len(picture["army"][part]) for part in ("melee", "ranged"))
         because, sent = order["because"], len(order["units"])
+        if mode == "defend" and because["reason"] == "torch_at_home":
+            return (
+                "Takt %d: %d Sklaven von Platz %d sind an ihren Gebäuden. %d von %d Nahkämpfern greifen sie an."
+                % (tick, len(picture["torches"]), because["place"], sent, melee)
+            )
         if mode == "defend":
             return (
                 "Takt %d: Feinde an ihrem Bergfried (%d). %d von %d Nahkämpfern greifen sie an."
@@ -1462,7 +1534,7 @@ class Player:
         return (
             "Takt %d: Wache am Bergfried: %d Schützen. Nahkämpfer: %d, sie sammeln sich dort für das Heer gegen "
             "Platz %d (dafür braucht sie %d)."
-            % (tick, shooters, melee, enemy, army.host_size(picture, enemy))
+            % (tick, shooters, melee, enemy, army.strike_size(picture, enemy))
         )
 
     def hand_on(self, tick, mode, order, positions):
@@ -1605,17 +1677,16 @@ class Player:
             return bool(self.quarries)
         return True
 
-    def choice(self, picture, s, without=()):
+    def choice(self, picture, s, without=(), own=None):
         """(code name, ware, why) of the workplace her reckoning names for a free peasant (ai/brain/works.py), or None.
         A chain is offered when the map has the place its next workplace needs and she can pay what that costs
         beside wood: the gold beyond her reserve and beyond what her open needs for fighters take, and the stone.
         She is hungry while her food would not last until a farm planted now has borne for a month.
-        `without`: chains she does not add to now (her apple farms while their trees ripen)."""
+        `without`: chains she does not add to now (her apple farms while their trees ripen). `own`: her own wood,
+        when `picture` counts in the wood her gold can buy."""
         if self.prices is None:
             return None
         have, goods = s["have"], picture["goods"]
-        start = self.month_goods or {}
-        rising = [ware for ware, pieces in goods.items() if pieces > start.get(ware, pieces)]
         gold = self.gold_to_spare(picture)
         offers, trying = {}, []
         for ware, stages in works.CHAINS.items():
@@ -1623,7 +1694,7 @@ class Player:
                 trying.append(ware)  # begun, and no number yet
             if ware in without or ware not in self.prices:
                 continue
-            code = works.stage(ware, have, goods, rising)
+            code = works.stage(ware, have, goods, self.piled)
             price = self.price[code]
             if code in self.no_place or not self.has_site(code):
                 continue
@@ -1643,53 +1714,81 @@ class Player:
         lasting = economy.eaten_a_month(picture["population"], level) * economy.HARVEST_MONTHS
         worths = {ware: self.value(ware) for ware in works.CHAINS}
         hungry = picture["food"] < lasting
-        return works.choose(offers, worths, picture["wood"], hungry, trying)
+        # one new chain a game month: its first workplace takes a peasant and wood that bring nothing yet
+        trial = self.trial_month != picture["tick"] // economy.MONTH_TICKS
+        dear = self.dear(picture, worths)
+        return works.choose(offers, worths, picture["wood"], hungry, trying, own, dear, trial)
+
+    def dear(self, picture, worths):
+        """What a woodcutter is worth while she has to buy wood: his pieces at the price her market takes for them
+        (Daniel 24.12.2026: "kostenrechnen"). In team probe 17 (25.12.2026) she built a hut whenever wood was
+        short: 59 huts on one place, and her own record shows 1 to 2.5 pieces a woodcutter a month from the 13th
+        hut on. Nothing without a market, the two prices and a number for her woodcutters."""
+        sale, buying = (self.prices or {}).get(works.WOOD), (self.buying or {}).get(works.WOOD)
+        worth = worths.get(works.WOOD)
+        if not sale or not buying or worth is None:
+            return {}
+        if not picture["buildings"].get(economy.MARKET_TYPE):
+            return {}
+        return {works.WOOD: worth * buying / sale}
 
     def gold_to_spare(self, picture):
-        """Her gold beyond her reserve and beyond what her open needs for fighters take."""
-        wanted = sum(need["missing"] * army.PRICE[need["unit_type"]] for need in self.open_needs)
-        return picture["gold"] - army.GOLD_RESERVE - wanted
+        """Her gold beyond her reserve, beyond what her open needs for fighters take, and beyond what the host she
+        would raise now costs (army.chest): that gold waits for its day."""
+        wanted = sum(
+            need["missing"] * army.PRICE[need["unit_type"]]
+            for need in self.open_needs
+            if need["purpose"] != "host"
+        )
+        chest = 0 if picture["blind"] else army.chest(dict(picture, coming=self.coming))
+        return picture["gold"] - army.GOLD_RESERVE - wanted - chest
 
-    def wish(self, picture, s, tick):
+    def wish(self, picture, s, tick, own=None):
         """(code name, the choice of her reckoning it comes from or None, whether it begins a group of apple farms):
-        the building she builds next with the wood `picture` and `s` name; (None, None, False) when there is none."""
-        work = self.choice(picture, s)
+        the building she builds next with the wood `picture` and `s` name; (None, None, False) when there is none.
+        `own`: her own wood, when those two count in the wood her gold can buy."""
+        work = self.choice(picture, s, own=own)
         code = economy.next_build(picture, s, self.cost, self.no_place, work and work[0])
         begins = False
         if code == growth.APPLE_FARM:
             planting, begins = self.orchard(tick)
             if not planting:
                 # the trees of her newest group are not ripe yet: what her reckoning names without her apples
-                work = self.choice(picture, s, without=(works.FRUIT,))
+                work = self.choice(picture, s, without=(works.FRUIT,), own=own)
                 held_back = self.no_place | {growth.APPLE_FARM}
                 code = economy.next_build(picture, s, self.cost, held_back, work and work[0])
         chosen = work if work and code is not None and work[0] == code else None
         return code, chosen, begins
 
-    def stock_up(self, view, picture, s):
-        """Buy the wood her next building lacks (Daniel 24.12.2026, 23:42: "kostenrechnen"). Wood is what holds her
-        economy back: a woodcutter 32 tiles from her stockpile brings one load of 18 pieces in about 4000 ticks, and
-        in team probe 16 (25.12.2026) 2300 gold lay unused at tick 5000 while she had 0 to 9 wood.
-        She buys one lot at a time, with gold she can spare (gold_to_spare), for the building she would build if
-        wood were no question - when that building brings the gold back before her host is due (pays_back)."""
+    def wood_budget(self, picture):
+        """Her wood, and what the gold she can spare buys at her market (gold_to_spare). She plans her next building
+        with all of it (Daniel 24.12.2026, 23:42: "kostenrechnen"): wood is what holds her economy back - a
+        woodcutter 32 tiles from her stockpile brings one load of 18 pieces in about 4000 ticks, and in team probe
+        16 (25.12.2026) 2300 gold lay unused at tick 5000 beside 0 to 9 wood."""
+        price = (self.buying or {}).get(works.WOOD)
+        spare = self.gold_to_spare(picture)
+        if not price or spare <= 0 or not picture["buildings"].get(economy.MARKET_TYPE):
+            return picture["wood"]
+        return picture["wood"] + int(spare // (price * economy.LOT)) * economy.LOT
+
+    def months_left(self, picture):
+        """The game months her reckoning looks ahead when gold is to be turned into wood: until her host is due - by
+        then the gold has to be back. From then on what that host costs is set aside (gold_to_spare), and the rest
+        has to be back within economy.PAYBACK_MONTHS."""
+        pace = army.ticks_per_peasant(picture["popularity"]) or 0
+        due = army.NO_LORD_ATTACK_BEFORE - army.ATTACK_SIZE * pace
+        left = (due - picture["tick"]) / economy.MONTH_TICKS
+        return left if left > 0 else economy.PAYBACK_MONTHS
+
+    def stock_up(self, view, picture, code, chosen):
+        """Buy a lot of the wood the building she wants lacks. One lot at a time, and no second one before the eye
+        shows the first in her store."""
         tick = view["tick"]
-        if self.stopped or not self.buying or not picture["buildings"].get(economy.MARKET_TYPE):
+        if self.stopped or self.bought_at == (picture["wood"], picture["gold"]):
             return
-        rich = dict(picture, wood=math.inf)
-        code, chosen, _begins = self.wish(rich, dict(s, wood=math.inf), tick)
-        if code is None:
-            return
-        short = self.cost[code] - picture["wood"]
-        price = self.buying.get(works.WOOD)
-        if short <= 0 or not price:
-            return
-        lots = math.ceil(short / economy.LOT)
-        months = self.pays_back(code, chosen, picture)
-        if months is None or lots * economy.LOT * price > self.gold_to_spare(picture):
-            return
-        if self.bought_at == (picture["wood"], picture["gold"]):
-            return  # her last lot is not in her store yet
-        because = {"short": short, "gold": picture["gold"], "months_left": round(months, 1)}
+        short, price = self.cost[code] - picture["wood"], self.buying[works.WOOD]
+        because = {"short": short, "gold": picture["gold"]}
+        because["months_left"] = round(self.months_left(picture), 1)
         order = {"verb": "buy", "ware": works.WOOD, "number": economy.LOT, "because": because}
         order["purpose"] = "wood"
         try:
@@ -1723,18 +1822,16 @@ class Player:
     def pays_back(self, code, chosen, picture):
         """How many game months are left until her host is due, when wood bought for this building brings its gold
         back within them; else None. A workplace her reckoning named for its worth: what its workers bring in that
-        time against what its wood costs at the market. A trial is not bought for. Everything else - a hovel, the
-        granary, the post, the market, her first hut, food while she is hungry, a woodcutter - she cannot go on
-        without."""
-        pace = army.ticks_per_peasant(picture["popularity"]) or 0
-        due = army.NO_LORD_ATTACK_BEFORE - army.ATTACK_SIZE * pace
-        months = (due - picture["tick"]) / economy.MONTH_TICKS
+        time against what its wood costs at the market. Everything else she cannot go on without, or wants to know:
+        a hovel, the granary, the post, the market, her first hut, food while she is hungry, a woodcutter, and the
+        trial of a chain she has no number for (her reckoning begins one only with wood to spare, works.py)."""
+        months = self.months_left(picture)
         if months <= 0:
             return None
-        if not chosen or chosen[2] in ("food", "wood"):
+        if not chosen or chosen[2] != "worth":
             return months
         value = self.value(chosen[1])
-        if chosen[2] == "trial" or not value or value <= 0:
+        if not value or value <= 0:
             return None
         cost = self.cost[code] * self.buying[works.WOOD]
         return months if cost <= value * works.WORKS[code]["crew"] * months else None
@@ -1797,6 +1894,7 @@ class Player:
                     % ((tick, self.name(o["code"])) + o["place"])
                 )
                 self.came_of(tick, o, "not_built")
+                self.wood_built = max(0, self.wood_built - self.cost[o["code"]])
                 self.bad.add(o["place"])
                 self.hut_tree.pop(o["place"], None)
                 if o["place"] == self.group_first:
@@ -1808,9 +1906,20 @@ class Player:
         # a need for fighters that is open comes before a new workplace: the peasants she has just asked the post
         # for are not free (the second checker's P1, team probe 14)
         s["peasants"] = max(0, s["peasants"] - self.mustered)
-        code, chosen, begins = self.wish(picture, s, tick)
+        # she builds what she would build with all the wood her spare gold can buy at her market; while the wood
+        # itself is short she buys it, lot by lot
+        budget = self.wood_budget(picture)
+        own = picture["wood"]
+        code, chosen, begins = self.wish(
+            dict(picture, wood=budget), dict(s, wood=budget), tick, own
+        )
+        if code is not None and self.cost[code] > picture["wood"]:
+            if self.pays_back(code, chosen, picture) is not None:
+                self.stock_up(view, picture, code, chosen)
+                return None
+            # not worth buying for: what her own wood allows
+            code, chosen, begins = self.wish(picture, s, tick)
         if code is None:
-            self.stock_up(view, picture, s)
             return None
         around, at_tree = self.home, False
         try:
@@ -1862,6 +1971,13 @@ class Player:
             return None
         self.decided(tick, code, s, around, place, "queued", chosen)
         self.wood_built += self.cost[code]
+        if chosen and chosen[2] == "trial":
+            self.trial_month = tick // economy.MONTH_TICKS
+        source = works.WORKS.get(code, {}).get("from")
+        if source is not None:
+            # the pile this workshop takes from has one more taker: whether it still grows, her next month end tells
+            self.fed.add(source)
+            self.piled.discard(source)
         if at_tree:
             self.hut_tree[place] = around
         if begins:

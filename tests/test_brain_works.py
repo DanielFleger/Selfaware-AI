@@ -125,15 +125,37 @@ def test_a_chain_she_has_no_number_for_is_tried_once_the_cheapest_first():
     assert W.choose({W.BREAD: offer(W.WHEAT_FARM, 15, False)}, {}, wood=50) is None
 
 
-def test_when_the_workplace_she_wants_costs_more_wood_than_she_has_a_woodcutter_comes_first():
+def test_a_woodcutter_comes_instead_while_his_wood_is_worth_more_at_the_market_than_a_worker_of_that_chain():
+    # Daniel 24.12.2026: "kostenrechnen". Team probe 17 (25.12.2026): a hut whenever wood was short - 59 huts on one
+    # place, and by her own record 1 to 2.5 pieces a woodcutter a month from the 13th hut on
     offers = {W.WOOD: offer(W.HUT, 3, False), W.IRON: offer(W.IRON_MINE, 20, False)}
-    worths = {W.WOOD: 9.0, W.IRON: 110.0}
-    assert W.choose(offers, worths, wood=19) == (W.HUT, W.WOOD, "wood")
-    assert W.choose(offers, worths, wood=20) == (W.IRON_MINE, W.IRON, "worth")
-    assert W.choose(offers, worths, wood=2) is None  # not even a hut: she waits
+    worths = {W.WOOD: 9.0, W.IRON: 30.0}
+    assert W.choose(offers, worths, wood=20) == (
+        W.IRON_MINE,
+        W.IRON,
+        "worth",
+    )  # her own wood is enough
+    # she would have to buy the wood for the mine, and what a woodcutter saves her is at least what a miner brings
+    hut, mine = (W.HUT, W.WOOD, "wood"), (W.IRON_MINE, W.IRON, "worth")
+    assert W.choose(offers, worths, wood=40, own=19, dear={W.WOOD: 30.0}) == hut
+    # his wood is worth less than that: she buys it (her starter), and the miner earns it
+    assert W.choose(offers, worths, wood=40, own=19, dear={W.WOOD: 29.9}) == mine
+    # no gold to buy with: a hut when it pays, else she waits for the wood of the huts she has
+    assert W.choose(offers, worths, wood=19, dear={W.WOOD: 30.0}) == hut
+    assert W.choose(offers, worths, wood=19, dear={W.WOOD: 29.9}) is None
     assert (
-        W.choose({W.IRON: offer(W.IRON_MINE, 20, False)}, worths, wood=19) is None
-    )  # no tree has room
+        W.choose(offers, worths, wood=19) is None
+    )  # no market, no number: nothing says a hut pays
+    assert W.choose(offers, worths, wood=2, dear={W.WOOD: 99.0}) is None  # not even a hut
+    lone = {W.IRON: offer(W.IRON_MINE, 20, False)}
+    assert W.choose(lone, worths, wood=19, dear={W.WOOD: 99.0}) is None  # no tree has room
+    # a chain she tries is not put off for a hut: she wants its number
+    tried = {W.WOOD: offer(W.HUT, 3, False), W.IRON: offer(W.IRON_MINE, 20)}
+    assert W.choose(tried, {W.WOOD: 9.0}, wood=40, own=19, dear={W.WOOD: 99.0}) == (
+        W.IRON_MINE,
+        W.IRON,
+        "trial",
+    )
 
 
 def test_while_her_people_eat_more_than_she_has_her_best_chain_of_food_comes_first():
@@ -153,30 +175,56 @@ def test_while_her_people_eat_more_than_she_has_her_best_chain_of_food_comes_fir
     # a food chain she does not know is tried when she is hungry, the cheapest first
     fresh = {W.FRUIT: offer(W.APPLE_FARM, 5), W.BREAD: offer(W.WHEAT_FARM, 15)}
     assert W.choose(fresh, {}, wood=50, hungry=True) == (W.APPLE_FARM, W.FRUIT, "food")
-    # hungry and short of the wood for the farm: a woodcutter first, as for any other workplace
+    # hungry and short of the wood for the farm: no hut is put before her food, whatever a woodcutter is worth
     short = dict(offers, **{})
     short[W.WOOD] = offer(W.HUT, 3, False)
-    assert W.choose(short, worths, wood=4, hungry=True) == (W.HUT, W.WOOD, "wood")
+    assert W.choose(short, worths, wood=4, hungry=True, dear={W.WOOD: 999.0}) is None
+    assert W.choose(short, worths, wood=40, own=4, hungry=True, dear={W.WOOD: 999.0}) == (
+        W.WHEAT_FARM,
+        W.BREAD,
+        "food",
+    )
 
 
-def test_only_one_chain_is_under_trial_at_a_time_and_her_peasants_go_to_what_she_knows_meanwhile():
-    # team probe 16 (25.12.2026): with every chain under trial at once her peasants waited for numbers - 26 people at
-    # tick 20000 instead of 92
+def test_a_trial_begins_only_with_wood_to_spare_and_every_workplace_of_it_is_built_once():
+    # team probe 16 (25.12.2026): every chain under trial and nothing known - her peasants waited for numbers, 26
+    # people at tick 20000 instead of 92. Team probe 17: one trial at a time - a wheat farm held every other trial
+    # back for 7000 ticks
     offers = {W.FRUIT: offer(W.APPLE_FARM, 5, False), W.BREAD: offer(W.WHEAT_FARM, 15)}
     offers[W.ALE] = offer(W.HOP_FARM, 15)
     worths = {W.FRUIT: 12.8}
-    assert W.choose(offers, worths, wood=50) == (
-        W.WHEAT_FARM,
-        W.BREAD,
-        "trial",
-    )  # no trial under way: one begins
-    begun = offers | {W.BREAD: offer(W.WHEAT_FARM, 15, False)}
-    assert W.choose(begun, worths, wood=50, trying=[W.BREAD]) == (W.APPLE_FARM, W.FRUIT, "worth")
-    # its pile has reached the mill: the trial goes on before anything else
-    piled = offers | {W.BREAD: offer(W.MILL, 20)}
-    assert W.choose(piled, worths, wood=50, trying=[W.BREAD]) == (W.MILL, W.BREAD, "trial")
-    # a new trial begins only with wood for it and for a workplace of the best chain she knows
+    # wood for the trial and for a workplace of the best chain she knows, or the trial waits
     assert W.choose(offers, worths, wood=19) == (W.APPLE_FARM, W.FRUIT, "worth")
     assert W.choose(offers, worths, wood=20) == (W.WHEAT_FARM, W.BREAD, "trial")
-    # while she knows no chain at all, several are tried side by side
-    assert W.choose(begun, {}, wood=50, trying=[W.BREAD]) == (W.HOP_FARM, W.ALE, "trial")
+    # the wheat farm stands and waits for its first corn: the next chain is tried, then what she knows
+    begun = offers | {W.BREAD: offer(W.WHEAT_FARM, 15, False)}
+    assert W.choose(begun, worths, wood=50, trying=[W.BREAD]) == (W.HOP_FARM, W.ALE, "trial")
+    both = begun | {W.ALE: offer(W.HOP_FARM, 15, False)}
+    assert W.choose(both, worths, wood=50, trying=[W.BREAD, W.ALE]) == (
+        W.APPLE_FARM,
+        W.FRUIT,
+        "worth",
+    )
+    # its pile has reached the mill: a trial that is under way goes on before anything else, whatever wood is left
+    piled = both | {W.BREAD: offer(W.MILL, 20)}
+    assert W.choose(piled, worths, wood=20, trying=[W.BREAD, W.ALE]) == (W.MILL, W.BREAD, "trial")
+    # one new chain a game month (her starter says when): in a month that has had its trial, what she knows
+    assert W.choose(offers, worths, wood=50, trial=False) == (W.APPLE_FARM, W.FRUIT, "worth")
+    # a trial that is under way goes on in any month
+    going = W.choose(piled, worths, wood=20, trying=[W.BREAD, W.ALE], trial=False)
+    assert going == (W.MILL, W.BREAD, "trial")
+    # and while she knows no chain at all, a new one is begun whenever a peasant is free
+    assert W.choose(offers, {}, wood=50, trial=False) == (W.WHEAT_FARM, W.BREAD, "trial")
+
+
+def test_an_iron_mine_is_staffed_by_a_miner_and_an_iron_fetcher():
+    # team probe 18 (25.12.2026): 13 mines with 13 units of type 31 and 13 of type 32. While she counted the miners
+    # alone, every mine was a workplace short of a worker for good - and a peasant of hers was held back for each
+    have = {W.IRON_MINE: 2}
+    assert W.open_jobs(have, {31: 2, 32: 2}) == 0
+    assert W.open_jobs(have, {31: 2, 32: 1}) == 1
+    assert W.open_jobs(have, {}) == 4
+    assert W.staffed(W.IRON, have, {31: 2, 32: 1}) == 3
+    assert (
+        W.at_work(W.HUT, {3: 5, 32: 9}) == 5
+    )  # a workplace with one kind of worker counts that kind alone

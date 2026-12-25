@@ -92,6 +92,8 @@ EVENTS = (
     "prices_read",  # what a piece of each ware sells for at the market, as the game says it
     "deposits_read",  # how many tiles of stone and of iron ore lie in her reach
     "experience_read",  # what a worker of each chain brought in her earlier matches: "worth", from "months" month ends
+    "host_held",  # the enemy "place" has more fighters at his castle ("castle") than she raised her host to ("before"): she raises no further
+    "host_released",  # his castle is no stronger than her host again ("castle", "before": when she stopped)
     "keep_lost",  # her keep is gone: she builds no more
     "stopped",  # a build went into the game without her place as its sender: she sends nothing more
     "no_record",  # she came into a match that was under way and has no record of it
@@ -143,6 +145,7 @@ PURPOSES = (  # what a recruit, a building or an order for her castle is for (Da
     "keep_guard",  # recruits: archers who guard her keep and her lord (ai/brain/army.py PURPOSES)
     "defence",  # recruits: melee units, as many fighters as her strongest enemy "against" has
     "host",  # recruits: melee units for the host against the place "against"
+    "raid",  # recruits: slaves who light the unguarded buildings of the place "against"
     "wood",  # a building: wood is what she builds with (ai/brain/economy.py PURPOSE)
     "food_store",
     "food",
@@ -163,6 +166,7 @@ REASONS = (  # why an order to her fighters was given: ai/brain/army.py REASONS,
     "host_at_the_enemy",
     "unguarded_building",
     "threat_at_home",
+    "torch_at_home",
     "ally_threatened",
     "threat_at_ally",
     "strong_enough",
@@ -199,7 +203,7 @@ WORDS = frozenset(
     buildings columns rows verb mode to target unit_type number level reason melee ranged threats gold
     idle_peasants coming popularity change shown food food_change growing ware stock kept purpose missing
     size against building allies defence index made people worth prices months stone iron chain why hops
-    wheat bread fruit ale flour bows spears months_left short""".split()
+    wheat bread fruit ale flour bows spears months_left short castle before""".split()
 )
 TEXTS = frozenset(
     """kind language match time_utc written_by commit instance folder name version map wanted answer result
@@ -207,7 +211,7 @@ TEXTS = frozenset(
 )  # the only fields that may hold text; every other field holds numbers, lists or further fields
 FIELDS = {  # what a line of each kind may carry beside its kind
     "header": "format language match time_utc written_by commit game map seed seat tick places".split(),
-    "event": "tick name place how human_entry current_ai home reach trees costs segment parent prices stone iron months worth".split(),
+    "event": "tick name place how human_entry current_ai home reach trees costs segment parent prices stone iron months worth castle before".split(),
     "decision": "tick wanted purpose because around place answer".split(),
     "outcome": "tick order_tick wanted place unit_type number result".split(),
     "order": "tick verb mode purpose units around to target building unit_type number level ware because answer".split(),

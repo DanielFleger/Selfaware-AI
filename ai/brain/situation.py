@@ -236,6 +236,9 @@ def read(view, units, keeps, me):
         # the enemies' economy buildings nobody guards, nearest to her keep first; her starter fills it from the
         # list of buildings when it has one (ai/brain/army.py, unguarded)
         "unguarded": [],
+        # the slaves of her enemies who are at her buildings - they come to light them; her starter fills it from
+        # the list of buildings when it has one (ai/brain/army.py, torches)
+        "torches": [],
         # enemy place -> the numbers of his granaries in the game's list of buildings; her starter fills it from the
         # list of buildings when it has one (anybody sees where a granary stands)
         "stores": {},
