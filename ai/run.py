@@ -179,6 +179,8 @@ COMFORTS = (
     economy.CHAPEL,
 )  # what she builds for popularity, where the game's table has it
 SAFETY = (economy.WELL,)  # what she builds against fire, where the game's table has it
+# what brings and carries nothing: it stands in her living quarter, away from her stockpile (layout.quarter)
+QUARTER = (growth.HOVEL, economy.INN, economy.MARKET)
 STORES = (
     STOCKPILE,
 )  # what she builds so that her wares have somewhere to lie, where the table has it
@@ -186,10 +188,15 @@ PURCHASE_TRIES = (
     2  # source: own choice SAI 25.12.2026, not measured - Daniel's to decide: after so many
 )
 # lots of ale in a row that did not arrive in her store she leaves ale for this game month
-INN_MONTHS = 24  # source: own choice SAI 25.12.2026, not measured - Daniel's to decide: the game months within
-# which the price of an inn has to come back. An inn stands for the rest of the match; by the base game's prices one
-# that covers 30 people brings 9 to 16 gold a month beyond its ale and costs 180 (100 gold, 20 wood at 4): back in 11
-# to 20 months. With the 9 to 12 months she allows gold turned into wood (months_left) no inn would ever pay
+DURABLE_MONTHS = 24  # source: own choice SAI 25.12.2026, not measured - Daniel's to decide: the game months within
+# which the price of a building that costs gold has to come back - an inn, a workshop. Such a building stands for
+# the rest of the match. By the base game's prices an inn that covers 30 people brings 9 to 16 gold a month beyond
+# its ale and costs 180 (100 gold, 20 wood at 4): back in 11 to 20 months - with the 9 to 12 months she allows gold
+# turned into wood (months_left) no inn would ever pay. A poleturner costs 140 and brought 1 to 3 gold a month in
+# Daniel's match of 25.12.2026: back in 47 to 140 months - she built 31 of them on one place
+BOOKS = 2  # the version of her books. A month end she wrote down with other books says nothing to her now
+# (experience): until 25.12.2026 her stockpile kept its four parts, and a chain whose ware found no part - ale,
+# flour, hops, often iron - brought nothing she could count. 1820 such month ends lie in her file
 WELL_TRIES = 2  # source: own choice SAI 25.12.2026, not measured - Daniel's to decide: after so many wells in a row
 # that did not come about she leaves the well for this game month. A building that never comes about would hold
 # every other one back: she gives one building order at a time
@@ -212,6 +219,7 @@ WARES = {
     works.HOPS: ("Hopfen", "Hopfen"),
     works.WHEAT: ("Getreide", "Getreide"),
     works.FLOUR: ("Mehl", "Mehl"),
+    works.CROSSBOWS: ("Armbrüste", "Armbrüsten"),
 }  # her lines name them in German: "5 Äpfel", "an Äpfeln"
 # what her slaves light: the buildings of an enemy's economy (ai/brain/army.py, unguarded)
 RAIDED = tuple(works.WORKS) + (growth.GRANARY, growth.HOVEL, economy.MARKET)
@@ -302,12 +310,16 @@ class Player:
         game_key=None,
         known=None,
         stance="conquer",
+        retool=False,
     ):
         self.send, self.table, self.read_file, self.say = self.watched(send), table, read_file, say
         self.seat_kept = seat_kept
         # whether she goes for the lords ("conquer") or defends and raids only ("defend"): ai/samurai/ai.json, read
         # by her starter; ai/brain/army.py says what each means
         self.stance = stance
+        # whether she sets her fletchers to crossbows (ai/samurai/ai.json, "retool_fletchers"): off until Daniel has
+        # seen the command - it is read from the PC's notes and has not been tried on a fletcher or in the base game
+        self.retool = retool
         # the file her month ends are written to (her experience for later matches) and what tells this game and
         # its balance from another one in it
         self.experience, self.game_key = experience, game_key
@@ -390,6 +402,14 @@ class Player:
         # at that level; the game months in a row in which she set out to brew and no barrel came; whether a
         # barrel of her own has come in this match
         self.fed_by, self.food_short, self.ale_dry, self.ale_seen = None, 0, 0, False
+        # her fletchers in the list of this view - (number, uid) each -, the ones of them she has set to
+        # crossbows, and whether the game refused that command in this match
+        self.fletchers, self.retooled, self.retool_off = [], set(), False
+        # enemy -> the kinds of the largest army he has had in the field in this match (army.watch_chest)
+        self.field_most = {}
+        self.quarter_at = (
+            None  # the middle of her living quarter, once she knows where her stockpile lies
+        )
         self.food_low = None  # the least food in her store at her views of the game month that runs
         self.no_place_said = set()  # the buildings she has said "no free place" of in this match
         self.pit_tiles, self.pit_asked, self.pit_bad = None, {}, set()
@@ -1048,6 +1068,12 @@ class Player:
         units = situation.units_seen(seen["units"], self.slot) if leading else None
         picture = situation.read(view, units, self.standing(view), self.slot)
         picture["stance"] = self.stance
+        # the largest army each enemy has had in the field in this match, by kind: what her defence reckons with
+        # while she only defends (army.watch_chest)
+        for place, kinds in picture["field_kinds"].items():
+            if sum(kinds.values()) > sum(self.field_most.get(place, {}).values()):
+                self.field_most[place] = dict(kinds)
+        picture["field_most"] = self.field_most
         if self.stance == "defend":
             self.once(
                 "Vorgabe für diese Partie: Sie verteidigt und raidet nur. Sie stellt kein Heer auf und zieht gegen "
@@ -1058,6 +1084,7 @@ class Player:
         self.doors, self.built, self.stores, self.huts, self.farms = None, [], [], [], None
         self.wells, self.own_tiles = [], None
         self.piles, self.quarries, self.slots = [], [], None
+        self.fletchers = []
         if seen:
             listed = seen["buildings"]
             self.doors = layout.doors(listed)
@@ -1069,6 +1096,7 @@ class Player:
             self.quarries = layout.by_age(listed, self.slot, self.types[works.QUARRY])
             self.own_tiles = layout.tiles_of(listed, self.slot)
             self.slots = layout.parts(listed, self.slot, self.pile_type)
+            self.fletchers = layout.marked(listed, self.slot, self.types[works.FLETCHER])
             if layout.burning(listed, self.slot):
                 self.burned = True
             if economy.WELL in self.types:
@@ -1094,6 +1122,7 @@ class Player:
         self.open_needs, self.mustered = [], 0
         self.muster(view, picture)
         built = self.build(view, picture)
+        self.tools(view, picture)
         self.fortify(view, picture, built)
         self.provide(view, picture)
         self.supply(view, picture)
@@ -1279,8 +1308,15 @@ class Player:
                     if self.barren[ware] < RECENT:
                         continue
                 crew = (self.staff[ware] + staff[ware]) / 2
-                taken = pieces * works.WOOD_TAKEN.get(ware, 0) * wood_price
-                gold = works.worth(pieces, self.prices[ware], crew, taken)
+                income = pieces * self.prices[ware]
+                wood = pieces * works.WOOD_TAKEN.get(ware, 0)
+                for other in works.ALSO_MADE.get(ware, ()):
+                    # the other ware a workshop of this chain makes: her fletchers' crossbows count for their chain
+                    more = max(0, self.made.get(other, 0) - self.bought.get(other, 0))
+                    income += more * self.prices.get(other, 0)
+                    wood += more * works.WOOD_TAKEN.get(other, 0)
+                    pieces += more
+                gold = works.worth(1, income, crew, wood * wood_price)
                 self.sums.setdefault(ware, []).append(gold)
                 name = works.NAMES[ware]
                 worth[name], people[name], made[name] = round(gold, 1), crew, pieces
@@ -1288,7 +1324,7 @@ class Player:
             index = tick // economy.MONTH_TICKS
             self.note("month", tick, index=index, made=made, people=people, worth=worth)
             row = {"game": self.game_key, "map": view.get("map"), "tick": tick}
-            remember(self.experience, dict(row, worth=worth, people=people))
+            remember(self.experience, dict(row, worth=worth, people=people, books=BOOKS))
             best = sorted(
                 (ware for ware in works.CHAINS if works.NAMES[ware] in worth), key=self.value
             )
@@ -1640,7 +1676,23 @@ class Player:
         # (the second checker's P14: a store that came back to the same number stopped her sales for good)
         self.sold = {ware: stock for ware, stock in self.sold.items() if goods.get(ware) == stock}
         gold_for = "gold" if self.open_needs else "reserve"
-        for ware, stock, kept in economy.surplus(picture, self.cost, self.wood_before, self.keep):
+        # an army comes at her and her gold does not pay the men against it: she sells what lies in her store - the
+        # stone of her wall and the ale of her inns too, and her wood down to her dearest building (Daniel
+        # 19.10.2026, of the opening he won with: "alles verkauft um Einheiten auszubilden")
+        short = [
+            need
+            for need in self.open_needs
+            if need["purpose"] == "defence"
+            and need["missing"] * army.PRICE[need["unit_type"]]
+            > picture["gold"] - army.GOLD_RESERVE
+        ]
+        kept_wares, built_with = ({}, 0) if short else (self.keep, self.wood_before)
+        if short and self.once_for("emergency_sale", tick // economy.MONTH_TICKS):
+            self.say(
+                "Takt %d: Auf sie kommt ein Heer zu, und ihr Gold reicht nicht für die Abwehr (es fehlen %d "
+                "Kämpfer). Sie verkauft, was im Lager liegt." % (tick, short[0]["missing"])
+            )
+        for ware, stock, kept in economy.surplus(picture, self.cost, built_with, kept_wares):
             if self.sold.get(ware) == stock:
                 continue
             pieces = economy.lot(stock)
@@ -2139,7 +2191,8 @@ class Player:
         the nearest tree that can be felled now and has room for another hut, an apple farm at her granary, the
         granary where apple farms can stand, a quarry and an iron mine at the nearest stone and ore, an ox tether at
         her newest quarry, a field, a mill, a workshop and the armoury at her stockpile (that is where their wares lie),
-        everything else at her keep."""
+        a further block of her stockpile towards what is carried into it, a hovel, an inn and the market in her living
+        quarter, everything else at her keep."""
         if code == economy.WELL and self.well_at is not None:
             return self.well_at
         if code == growth.HUT:
@@ -2165,7 +2218,16 @@ class Player:
             return hands.nearest(self.piles, self.home)
         if code == STOCKPILE:
             return self.pile_site()
+        if code in QUARTER:
+            return self.living_quarter()
         return self.home
+
+    def living_quarter(self):
+        """The tile her hovels, her inns and her market are looked for around (layout.quarter). Found once for a match,
+        at her first view with her stockpile in the list: a view without the list must not send a house to her keep."""
+        if self.quarter_at is None and self.piles:
+            self.quarter_at = layout.quarter(self.home, hands.nearest(self.piles, self.home))
+        return self.quarter_at or self.home
 
     def tree_with_room(self):
         """The tree her next woodcutter's hut goes to, from the trees she last read; None when no tree in her reach has
@@ -2213,6 +2275,8 @@ class Player:
             price = self.price[code]
             if code in self.no_place or not self.has_site(code):
                 continue
+            if price["gold"] and not self.comes_back(code, ware):
+                continue
             if price["gold"] > max(0, gold) or price["stone"] > picture["stone"]:
                 continue
             if price["iron"] or price["pitch"]:
@@ -2231,7 +2295,76 @@ class Player:
         trial = self.trial_month != picture["tick"] // economy.MONTH_TICKS
         dear = self.dear(picture, worths)
         soon = works.feeds_soon(offers, have)
-        return works.choose(offers, worths, picture["wood"], hungry, trying, own, dear, trial, soon)
+        return works.choose(
+            offers, worths, picture["wood"], hungry, trying, own, dear, trial, soon, self.prices
+        )
+
+    def comes_back(self, code, ware):
+        """Whether the price of a workplace that costs gold comes back: what its crew brings in DURABLE_MONTHS by
+        her books is at least its gold and its wood at what the market takes for wood. True for a chain she has no
+        number for - its first workplace is a trial, and what it brings she counts.
+        Daniel 25.12.2026, watching her castle: "[his words, kept local]" - 31 poleturners on one place, 140 gold each, for 1 to 3 gold
+        a worker and month by her own month ends."""
+        value = self.value(ware)
+        if value is None:
+            return True
+        price = self.price[code]
+        wood = (self.buying or {}).get(works.WOOD) or self.prices.get(works.WOOD, 0)
+        cost = price["gold"] + price["wood"] * wood
+        return value * works.WORKS[code]["crew"] * DURABLE_MONTHS >= cost
+
+    def tools(self, view, picture):
+        """Her fletchers make crossbows where a crossbow leaves more gold than a bow - its price less the wood it
+        takes, at what the market takes for wood (Daniel 25.12.2026: "[his words, kept local]"). One command for each fletcher she has not set yet (hands.produce,
+        the click on the crossbow in his panel). What that brings her month ends count: his crossbows are the
+        ware of his chain like his bows.
+        Only when her selection says so (`retool`): the command is read from the PC's notes and has not been tried
+        on a fletcher or in the base game. A command the game refuses ends it for this match."""
+        if not self.retool or self.retool_off or self.stopped or not self.prices:
+            return
+        wood = (self.buying or {}).get(works.WOOD) or self.prices.get(works.WOOD, 0)
+
+        def left(ware):
+            return self.prices.get(ware, 0) - works.WOOD_TAKEN[ware] * wood
+
+        if left(works.CROSSBOWS) <= left(works.BOWS):
+            return
+        tick = view["tick"]
+        for number, uid in self.fletchers:
+            if (number, uid) in self.retooled:
+                continue
+            because = {"gold": picture["gold"]}
+            order = {"verb": "retool", "building": number, "ware": works.CROSSBOWS}
+            order.update(purpose="income", because=because)
+            try:
+                taken = self.hands.produce(number, works.CROSSBOWS, uid)
+            except hands.NotStamped:
+                self.note("order", tick, answer="not_stamped", **order)
+                self.halt(tick, "Der Befehl für eine Werkstatt")
+                return
+            self.note("order", tick, answer="queued" if taken else "refused", **order)
+            if not taken:
+                self.retool_off = True
+                self.say(
+                    "Takt %d: Das Spiel hat den Befehl nicht angenommen, einen Bogenmacher auf Armbrüste "
+                    "umzustellen. Ihre Bogenmacher bauen in diesem Gefecht weiter Bögen." % tick
+                )
+                return
+            self.retooled.add((number, uid))
+            if self.once_for("retool", "crossbows"):
+                self.say(
+                    "Takt %d: stellt ihre Bogenmacher auf Armbrüste um: Eine Armbrust lässt %d Gold (Preis %d, "
+                    "%d Holz zu %g), ein Bogen %d. Zweck: %s."
+                    % (
+                        tick,
+                        left(works.CROSSBOWS),
+                        self.prices.get(works.CROSSBOWS, 0),
+                        works.WOOD_TAKEN[works.CROSSBOWS],
+                        wood,
+                        left(works.BOWS),
+                        PURPOSE_TEXT["income"],
+                    )
+                )
 
     def dear(self, picture, worths):
         """What a woodcutter is worth while she has to buy wood: his pieces at the price her market takes for them
@@ -2287,7 +2420,7 @@ class Player:
             barrel,
             made=self.food_brought,
             price=price,
-            months=INN_MONTHS,
+            months=DURABLE_MONTHS,
             buy=self.food_cost(picture),
             gold=max(0, picture["gold"] - army.GOLD_RESERVE),
         )
@@ -3240,8 +3373,8 @@ def experience(path, game):
             row = json.loads(line)
         except ValueError:
             continue  # a line a closed program left half written
-        if row.get("game") != game:
-            continue
+        if row.get("game") != game or row.get("books") != BOOKS:
+            continue  # another game - or other books: a month end from before her stockpile grew (BOOKS)
         months += 1
         for name, gold in row.get("worth", {}).items():
             if name in wares:
@@ -3277,6 +3410,15 @@ def chosen_stance(path):
     except (OSError, ValueError, AttributeError):
         return "conquer"
     return stance if stance in army.STANCES else "conquer"
+
+
+def retools(path):
+    """Whether her selection file switches the crossbows on ("retool_fletchers": true). Off for a file that cannot
+    be read or does not say so."""
+    try:
+        return json.load(io.open(path, encoding="utf-8")).get("retool_fletchers") is True
+    except (OSError, ValueError, AttributeError):
+        return False
 
 
 def told(path, game):
@@ -3422,6 +3564,7 @@ def main(argv):
             game_key=game_key,
             known=told(PRIOR, game_key),
             stance=stance,
+            retool=retools(SELECTION),
         )
 
     player = Seats(make, say, slot, also)

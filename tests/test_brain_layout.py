@@ -243,3 +243,19 @@ def test_her_next_well_goes_to_her_keep_first_and_then_to_the_building_farthest_
     # a well at the farthest one covers that part: now the other one is the farthest from every well
     assert layout.uncovered([home, near, far, farther], [home, farther], reach, home) == far
     assert layout.uncovered([], [home], reach, home) is None
+
+
+# --- her living quarter (25.12.2026: Daniel, watching her castle) ---
+
+
+def test_her_living_quarter_lies_on_the_side_of_her_keep_away_from_her_stockpile():
+    home = (130, 268)
+    # her stockpile east of her keep: the quarter lies as far west as QUARTER_OFF says
+    assert layout.quarter(home, (138, 268)) == (130 - layout.QUARTER_OFF, 268)
+    # south-east of it: north-west, the longer side of the way decides how far
+    assert layout.quarter(home, (138, 272)) == (
+        130 - layout.QUARTER_OFF,
+        268 - layout.QUARTER_OFF // 2,
+    )
+    # without a stockpile she knows of, or with one on her keep's own tile: her keep
+    assert layout.quarter(home, None) == home and layout.quarter(home, home) == home

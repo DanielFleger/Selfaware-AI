@@ -15,6 +15,8 @@ The rules, and where each building is looked for:
                     besser als verstreut") - within her reach, and not at her granary: the palms of the fertile ground
                     are trees too, and a hut there takes ground a farm could use (measured 24.12.2026, team probe 5:
                     six of nine huts stood between her farms)
+  a hovel, an inn,  in her living quarter: around one tile on the side of her keep away from her stockpile (quarter)
+  the market
   everything else   around her keep
   and no building may cover the tile in front of a door or a tile next to that one - of another building, or its own
 
@@ -84,6 +86,19 @@ def tiles_of(table, place):
     columns = table["columns"]
     owner, x, y = (columns.index(name) for name in ("owner", "x", "y"))
     return [(row[x], row[y]) for row in table["rows"] if row[owner] == place]
+
+
+def marked(table, place, building_type):
+    """[(number, uid)] of a place's buildings of one type, from the same table: the building's slot in the game's
+    list and the game's running mark of it - a command about one building names both. 0 for a table without marks."""
+    columns = table["columns"]
+    at = [columns.index(name) for name in ("number", "owner", "type")]
+    mark = columns.index("uid") if "uid" in columns else None
+    return [
+        (row[at[0]], 0 if mark is None else row[mark])
+        for row in table["rows"]
+        if row[at[1]] == place and row[at[2]] == building_type
+    ]
 
 
 def burning(table, place):
@@ -229,6 +244,26 @@ def grove(trees, home, granaries=(), huts=(), reach=None, ordered=None, full=())
         return (distance(tree, home), tree)
 
     return min([tree for tree in within if room(tree)], key=near, default=None)
+
+
+QUARTER_OFF = 16  # source: own choice SAI 25.12.2026, not measured - Daniel's to decide: how far from her keep, on
+# the side away from her stockpile, the middle of her living quarter lies. A keep covers 7 tiles and its camp fire
+# lies below it; her stockpile stood 4 to 10 tiles from her keep in the probe matches
+
+
+def quarter(home, pile):
+    """The tile her houses are looked for around: QUARTER_OFF tiles from her keep on the side away from her
+    stockpile. What brings and carries nothing - hovels, inns, the market - stands there together, and the ground
+    at her stockpile stays for what works from it (Daniel 04.10.2026: buildings without weight for the economy
+    farther away, that saves room at the stockpile; 06.10.2026: workshops at the stockpile, "nothing else there";
+    25.12.2026: "[his words, kept local]"). Her keep itself when she does not know where her stockpile lies."""
+    if pile is None:
+        return home
+    away = (home[0] - pile[0], home[1] - pile[1])
+    far = max(abs(away[0]), abs(away[1]))
+    if not far:
+        return home
+    return tuple(round(home[axis] + QUARTER_OFF * away[axis] / far) for axis in (0, 1))
 
 
 WELL_REACH = 40  # source: own choice SAI 25.12.2026, not measured - Daniel's to decide: a part of her castle that lies

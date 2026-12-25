@@ -4411,9 +4411,9 @@ def test_with_gold_to_spare_a_workshop_is_tried_too_and_its_armoury_comes_first(
     rich = {"wood": 50, "peasants": 1, "food": 50, "gold": run.army.GOLD_RESERVE + 100}
     p.step(scene(3, world, buildings=tried, workers=busy, **rich))
     assert kinds_built(bridge) == ["BT_ARMORY"]
-    # with the armoury standing: the cheaper of the two workshops
+    # with the armoury standing: of the two workshops the one whose ware sells dearer - a bow 15 gold, a spear 10
     p.step(scene(4, world, buildings=dict(tried, **{"2:11": 1}), workers=busy, **rich))
-    assert kinds_built(bridge) == ["BT_ARMORY", "BT_POLETURNER"]
+    assert kinds_built(bridge) == ["BT_ARMORY", "BT_FLETCHER"]
     # one gold short of a workshop: neither it nor its armoury
     p, said, notes, bridge, world, locked = seated(known={})
     poor = dict(rich, gold=run.army.GOLD_RESERVE + 99)
@@ -4470,11 +4470,16 @@ def test_a_chain_counts_only_from_the_first_month_in_which_its_ware_came_in():
 
 def test_her_month_ends_are_her_experience_in_the_next_match(tmp_path):
     path = str(tmp_path / "matches" / "worths.jsonl")
-    run.remember(path, {"game": "vanilla:1", "worth": {"fruit": 24.0, "wood": 12.0}})
-    run.remember(path, {"game": "vanilla:1", "worth": {"fruit": 36.0}})
+    books = run.BOOKS
     run.remember(
-        path, {"game": "liga:2", "worth": {"fruit": 999.0}}
-    )  # another game, another balance
+        path, {"game": "vanilla:1", "books": books, "worth": {"fruit": 24.0, "wood": 12.0}}
+    )
+    run.remember(path, {"game": "vanilla:1", "books": books, "worth": {"fruit": 36.0}})
+    # another game, another balance
+    run.remember(path, {"game": "liga:2", "books": books, "worth": {"fruit": 999.0}})
+    # a month end written down with other books - from before her stockpile grew - says nothing to her now
+    run.remember(path, {"game": "vanilla:1", "worth": {"fruit": 500.0, "ale": 0.6}})
+    run.remember(path, {"game": "vanilla:1", "books": books - 1, "worth": {"fruit": 500.0}})
     with open(path, "a", encoding="utf-8") as lines:
         lines.write(
             '{"game": "vanilla:1", "worth": {"fru'
@@ -5292,7 +5297,7 @@ def test_the_wood_a_workshop_takes_from_her_stockpile_is_no_gain_of_its_chain():
     # P15: bows and spears were reckoned as if their wood were free. A spear takes 1 wood, a bow 2 (read from the
     # game's code, shc-lexicon worker_states) - at what the market pays for wood, or at what it costs her there in
     # a month in which she bought wood
-    assert run.works.WOOD_TAKEN == {W.SPEARS: 1, W.BOWS: 2}
+    assert run.works.WOOD_TAKEN == {W.SPEARS: 1, W.BOWS: 2, W.CROSSBOWS: 3}
     castle = {"buildings": {"2:3": 1, "2:19": 1, "2:14": 1}, "workers": {"2:3": 1, "2:18": 1}}
     p, said, notes, bridge, world, locked = seated(known={}, first=castle)
     quiet = dict(castle, peasants=0)
@@ -6498,3 +6503,232 @@ def test_her_stance_is_read_from_her_selection_file(tmp_path):
     assert run.chosen_stance(str(tmp_path / "missing.json")) == "conquer"
     # the file of this repo names the stance Daniel set on 25.12.2026
     assert run.chosen_stance(run.SELECTION) == "defend"
+
+
+# --- economy, step 2 (25.12.2026): a workshop only when its gold comes back; crossbows ---
+
+SHOP_TABLE = (
+    COMFORT_TABLE  # the table of the comfort tests: fletcher and poleturner are in every table
+)
+ARMED = {"2:3": 1, "2:19": 1, "2:11": 1, "2:26": 1}  # hut, granary, armoury and market stand
+SHOP_HANDS = {"2:3": 1}
+
+
+def test_a_workshop_her_books_know_to_bring_too_little_is_not_built_and_one_without_a_number_is_tried():
+    # Daniel 25.12.2026: "[his words, kept local]" - 31 of them on one place, 140 gold
+    # each, for 1 to 3 gold a worker and month. A poleturner costs 100 gold and 10 wood (at 4): by 2 gold a month
+    # that comes back in 70 months, not in run.DURABLE_MONTHS
+    rich = {"wood": 50, "peasants": 1, "food": 500, "gold": run.army.GOLD_RESERVE + 500}
+    # every other chain brings one gold: by its worth alone the peasant would go to her spears
+    poor_spears = {**dict.fromkeys(KNOWN, 1.0), W.SPEARS: 2.0}
+    good_spears = {**poor_spears, W.SPEARS: 6.0}
+    p, said, notes, bridge, world, locked = seated(known=poor_spears)
+    assert not p.comes_back("BT_POLETURNER", W.SPEARS)
+    # with a number that pays - 140 gold in 24 months takes 5.9 a month - it comes back
+    p, said, notes, bridge, world, locked = seated(known=good_spears)
+    assert p.comes_back("BT_POLETURNER", W.SPEARS)
+    # without a number for the chain: its first workplace is a trial
+    p, said, notes, bridge, world, locked = seated(known={})
+    assert p.comes_back("BT_POLETURNER", W.SPEARS)
+    # and in her choice: with spears at 2 gold her reckoning names no poleturner, at 6 gold it does
+    p, said, notes, bridge, world, locked = seated(known=poor_spears)
+    p.step(scene(3, world, buildings=ARMED, workers=SHOP_HANDS, **rich))
+    assert "BT_POLETURNER" not in kinds_built(bridge)
+    p, said, notes, bridge, world, locked = seated(known=good_spears)
+    p.step(scene(3, world, buildings=ARMED, workers=SHOP_HANDS, **rich))
+    assert kinds_built(bridge) == ["BT_POLETURNER"]
+
+
+def fletchers(world, count=2):
+    """Fletchers of hers in the eye's list, each with the game's mark of it (uid)."""
+    world.buildings = [(70 + i, 2, 12, HOME[0] + 10 + 5 * i, HOME[1], 0, 0) for i in range(count)]
+
+
+def retools(bridge):
+    """The game commands that set what a workshop makes: [building number, ware, uid] each."""
+    sent = [c["spielbefehl"] for c in bridge.sent if "spielbefehl" in c]
+    return [s["werte"] for s in sent if s["nr"] == hands.PRODUCE]
+
+
+def test_her_fletchers_are_set_to_crossbows_only_when_her_selection_says_so():
+    guard = archers(run.army.GUARD_SIZE)
+    castle = {"buildings": dict(ARMED, **{"2:12": 2}), "workers": {"2:3": 1, "2:4": 2}}
+    # off, as her selection file has it until Daniel has seen the command: nothing is sent
+    p, said, notes, bridge, world, locked = seated()
+    fletchers(world)
+    p.step(scene(3, world, guard, **castle))
+    assert retools(bridge) == [] and not p.retool
+    # on: one command for each fletcher, once - a crossbow leaves 30 - 3 x 4 = 18 gold, a bow 15 - 2 x 4 = 7.
+    # This stand-in's list has no column for the game's mark of a building: it goes out as 0
+    p, said, notes, bridge, world, locked = seated(retool=True)
+    fletchers(world)
+    p.step(scene(3, world, guard, **castle))
+    assert retools(bridge) == [[70, W.CROSSBOWS, 0], [71, W.CROSSBOWS, 0]]
+    line = [text for text in said if "stellt ihre Bogenmacher auf Armbrüste um" in text]
+    assert len(line) == 1 and "Eine Armbrust lässt 18 Gold" in line[0] and "ein Bogen 7" in line[0]
+    order = orders(notes, "retool")[-1]
+    told = (order["building"], order["ware"], order["purpose"], order["answer"])
+    assert told == (71, W.CROSSBOWS, "income", "queued")
+    p.step(scene(4, world, guard, **castle))
+    assert len(retools(bridge)) == 2  # not again
+    # a third fletcher comes: one command for him
+    world.buildings.append((72, 2, 12, HOME[0] + 30, HOME[1], 0, 0))
+    p.step(scene(5, world, guard, **dict(castle, buildings=dict(ARMED, **{"2:12": 3}))))
+    assert [values[0] for values in retools(bridge)] == [70, 71, 72]
+
+
+def test_a_command_for_a_workshop_the_game_refuses_ends_it_for_the_match():
+    guard = archers(run.army.GUARD_SIZE)
+    castle = {"buildings": dict(ARMED, **{"2:12": 2}), "workers": {"2:3": 1, "2:4": 2}, "tax": 3}
+    p, said, notes, bridge, world, locked = seated(
+        Bridge(not_taken={"spielbefehl": 1}), retool=True
+    )
+    fletchers(world)
+    p.step(scene(3, world, guard, **castle))
+    assert len(retools(bridge)) == 1 and p.retool_off
+    assert "Ihre Bogenmacher bauen in diesem Gefecht weiter Bögen." in " ".join(said)
+    p.step(scene(4, world, guard, **castle))
+    assert len(retools(bridge)) == 1
+
+
+def test_no_fletcher_is_set_to_crossbows_where_a_bow_leaves_more(monkeypatch):
+    # another balance: a crossbow sells for less than its wood and a bow's gain
+    cheap = list(SALE_WORDS)
+    cheap[W.CROSSBOWS] = 60
+    monkeypatch.setattr(sys.modules[__name__], "SALE_WORDS", cheap)
+    p, said, notes, bridge, world, locked = seated(retool=True)
+    fletchers(world)
+    castle = {"buildings": dict(ARMED, **{"2:12": 2}), "workers": {"2:3": 1, "2:4": 2}}
+    p.step(scene(3, world, archers(run.army.GUARD_SIZE), **castle))
+    assert retools(bridge) == []
+
+
+def test_the_crossbows_of_her_fletchers_count_for_their_chain_at_the_crossbows_price():
+    # a fletcher (unit type 4) and his armoury; in the month three crossbows and one bow came into her store
+    castle = {"buildings": {"2:3": 1, "2:19": 1, "2:12": 1, "2:11": 1}}
+    castle["workers"] = {"2:3": 1, "2:4": 1}
+    p, said, notes, bridge, world, locked = seated(known={}, first=castle)
+    quiet = dict(castle, peasants=0)
+    p.step(scene(MONTH + 1, world, **quiet))
+    p.step(scene(MONTH + 100, world, wares={W.CROSSBOWS: 3, W.BOWS: 1}, **quiet))
+    p.step(scene(2 * MONTH + 1, world, wares={W.CROSSBOWS: 3, W.BOWS: 1}, **quiet))
+    month = notes.of("month")[-1]
+    # 3 x 30 and 1 x 15 gold, less the wood they took - 3 x 3 and 1 x 2 pieces at the 1 gold the market pays
+    assert month["made"]["bows"] == 4 and month["worth"]["bows"] == 105 - 11
+
+
+def test_whether_she_retools_is_read_from_her_selection_file(tmp_path):
+    chosen = tmp_path / "ai.json"
+    for text, wanted in (
+        ('{"retool_fletchers": true}', True),
+        ('{"retool_fletchers": false}', False),
+        ('{"retool_fletchers": "yes"}', False),
+        ("{}", False),
+        ("not json", False),
+    ):
+        chosen.write_text(text, encoding="utf-8")
+        assert run.retools(str(chosen)) is wanted
+    # the file of this repo: off until Daniel has seen the command
+    assert run.retools(run.SELECTION) is False
+
+
+# --- her living quarter (25.12.2026): hovels, inns and the market stand apart from her stockpile ---
+
+
+def test_a_hovel_is_looked_for_in_her_living_quarter_and_at_her_keep_while_she_does_not_know_her_stockpile():
+    # Daniel 25.12.2026: "[his words, kept local]"
+    guard = archers(run.army.GUARD_SIZE)
+    full = {"population": 8, "housing": 8, "wood": 20, "buildings": {"2:3": 1, "2:19": 1}}
+    hovel = TABLE["BT_HOVEL"]["mapper"]
+    p, said, notes, bridge, world, locked = seated()
+    world.buildings = [
+        (15, 2, 10, HOME[0] + 8, HOME[1], 0, 0)
+    ]  # her stockpile lies east of her keep
+    p.step(scene(3, world, guard, **full))
+    search = [s for s in bridge.searches() if s["mapper"] == hovel][-1]
+    assert (search["x"], search["y"]) == (HOME[0] - run.layout.QUARTER_OFF, HOME[1])
+    # a later view without the list of buildings: the quarter she found stays
+    p.order = None
+    p.step(scene(4, world, **full))
+    search = [s for s in bridge.searches() if s["mapper"] == hovel][-1]
+    assert (search["x"], search["y"]) == (HOME[0] - run.layout.QUARTER_OFF, HOME[1])
+    # a castle whose stockpile she has never seen in a list: at her keep, as before
+    p, said, notes, bridge, world, locked = seated()
+    p.step(scene(3, world, **full))
+    search = [s for s in bridge.searches() if s["mapper"] == hovel][-1]
+    assert (search["x"], search["y"]) == HOME
+
+
+def test_what_works_from_her_stockpile_is_not_sent_to_her_living_quarter():
+    p, said, notes, bridge, world, locked = seated()
+    p.piles = [(HOME[0] + 8, HOME[1])]
+    there = (HOME[0] - run.layout.QUARTER_OFF, HOME[1])
+    assert [p.site(code) for code in run.QUARTER if code in p.types] == [
+        there
+    ] * 2  # hovel and market
+    assert p.site("BT_MILL") == (HOME[0] + 8, HOME[1]) and p.site("BT_MERCENARYPOST") == HOME
+
+
+# --- economy, step 3 (25.12.2026): her start gold goes into her economy; she sells for her defence ---
+
+
+def test_the_largest_army_an_enemy_has_had_in_the_field_is_kept_for_her_defence_reckoning():
+    guard = archers(run.army.GUARD_SIZE)
+    p, said, notes, bridge, world, locked = seated(stance="defend")
+    out = [
+        (400 + i, 1, MONK, HOME[0] + 100 + i, HOME[1]) for i in range(5)
+    ]  # five of his men away from his castle
+    p.step(scene(3, world, guard + out, gold=3000))
+    assert p.field_most == {1: {MONK: 5}}
+    p.step(
+        scene(4, world, guard + out[:2], gold=3000)
+    )  # three of them are gone again: the five stay her measure
+    assert p.field_most == {1: {MONK: 5}}
+    p.step(scene(5, world, guard, gold=3000))
+    assert p.field_most == {1: {MONK: 5}}
+
+
+def test_when_an_army_comes_and_her_gold_is_short_she_sells_what_lies_in_her_store_and_says_so():
+    # Daniel 19.10.2026, of the opening he won with: "alles verkauft um Einheiten auszubilden"
+    guard = archers(run.army.GUARD_SIZE)
+    p, said, notes, bridge, world, locked = seated(stance="defend")
+    p.keep[W.STONE] = 40  # the stone of her wall, which she keeps at other times
+    castle = {"buildings": dict(MARKET, **POST), "peasants": 5, "wares": {W.STONE: 40}}
+    # twelve of his men, nearer to her keep than to any other: an army that comes at her
+    army_ = [(400 + i, 1, MONK, HOME[0] + 60 + i, HOME[1]) for i in range(12)]
+    p.step(scene(3, world, guard, gold=run.army.GOLD_RESERVE + 50, **castle))
+    assert bridge.sales() == []  # no army: the stone of her wall stays
+    p.step(scene(4, world, guard + army_, gold=run.army.GOLD_RESERVE + 50, **castle))
+    assert bridge.sales() == [W.STONE]
+    assert "Sie verkauft, was im Lager liegt." in " ".join(said)
+
+
+def test_which_chain_she_has_no_number_for_is_tried_first():
+    # Daniel 25.12.2026: "[his words, kept local]" - by the cheapest
+    # building first, stone and iron came in her fifth and sixth game month
+    offers = {
+        W.IRON: {"code": "BT_IRONMINE", "wood": 20, "new": True},
+        W.BREAD: {"code": "BT_WHEATFARM", "wood": 15, "new": True},
+        W.STONE: {"code": "BT_QUARRY", "wood": 20, "new": True},
+        W.SPEARS: {"code": "BT_POLETURNER", "wood": 10, "new": True},
+        W.BOWS: {"code": "BT_FLETCHER", "wood": 20, "new": True},
+    }
+    prices = {W.IRON: 23.0, W.BREAD: 4.0, W.STONE: 7.0, W.SPEARS: 10.0, W.BOWS: 15.0}
+    choose = run.works.choose
+
+    def order(worths):
+        """The chains in the order she would begin them, each once."""
+        left, found = dict(offers), []
+        while left:
+            found.append(choose(left, worths, 500, dearest=prices)[1])
+            del left[found[-1]]
+        return found
+
+    # with no number for any food her people's food goes first; then what lies in the map's ground, the dearer
+    # ware first; then the workshops by what their ware sells for
+    assert order({}) == [W.BREAD, W.IRON, W.STONE, W.BOWS, W.SPEARS]
+    # she knows what her apples bring: no chain of food jumps the queue
+    fed = {W.FRUIT: 5.0}
+    assert order(fed) == [W.IRON, W.STONE, W.BOWS, W.SPEARS, W.BREAD]
+    # a chain that is under trial already goes on before a new one begins
+    assert choose(offers, fed, 500, trying=(W.SPEARS,), dearest=prices)[1] == W.SPEARS

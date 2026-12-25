@@ -127,6 +127,7 @@ VERBS = (
     "attack",  # "units" attack the unit "target"
     "burn",  # "units" attack the building "building": her slaves light it
     "wall",  # a drag of "number" tiles of wall from the tile "around" to the tile "to"
+    "retool",  # the workshop "building" makes the ware "ware" from now on
 )
 ORDER_ANSWERS = (
     "queued",  # the game took it into its command queue
@@ -209,7 +210,7 @@ WORDS = frozenset(
     buildings columns rows verb mode to target unit_type number level reason melee ranged threats gold
     idle_peasants coming popularity change shown food food_change growing ware stock kept purpose missing
     size against building allies defence index made people worth prices months stone iron chain why hops
-    wheat bread fruit ale flour bows spears months_left short castle before""".split()
+    wheat bread fruit ale flour bows spears crossbows months_left short castle before""".split()
 )
 TEXTS = frozenset(
     """kind language match time_utc written_by commit instance folder name version map wanted answer result

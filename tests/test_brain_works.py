@@ -99,22 +99,22 @@ def test_a_free_peasant_goes_to_the_chain_whose_workers_bring_most():
     assert W.choose({}, worths, wood=50) is None
 
 
-def test_a_chain_she_has_no_number_for_is_tried_once_the_cheapest_first():
+def test_a_chain_she_has_no_number_for_is_tried_once_her_food_first_then_what_lies_in_the_ground():
     offers = {W.WOOD: offer(W.HUT, 3, False), W.BREAD: offer(W.WHEAT_FARM, 15)}
     offers[W.IRON] = offer(W.IRON_MINE, 20)
     worths = {W.WOOD: 9.0}
+    # she has a number for no food: a chain of food goes first, her people eat
     assert W.choose(offers, worths, wood=50) == (W.WHEAT_FARM, W.BREAD, "trial")
     # the wheat farm stands and no wheat lies there yet: the bread chain waits for its pile, the next chain is tried
     tried = offers | {W.BREAD: offer(W.WHEAT_FARM, 15, False)}
     assert W.choose(tried, worths, wood=50) == (W.IRON_MINE, W.IRON, "trial")
-    # with wheat in her store the pile names the mill, which she has not tried yet
+    # with wheat in her store the pile names the mill, which she has not tried yet: still her food first
     piled = tried | {W.BREAD: offer(W.MILL, 20)}
-    assert W.choose(piled, worths, wood=50) == (
-        W.IRON_MINE,
-        W.IRON,
-        "trial",
-    )  # 20 and 20: the ware's number decides
-    assert W.choose((piled | {W.IRON: offer(W.IRON_MINE, 20, False)}), worths, wood=50) == (
+    assert W.choose(piled, worths, wood=50) == (W.MILL, W.BREAD, "trial")
+    # once she has a number for a food, what lies in the map's ground goes before the mill
+    fed = {**worths, W.FRUIT: 5.0}
+    assert W.choose(piled, fed, wood=50) == (W.IRON_MINE, W.IRON, "trial")
+    assert W.choose((piled | {W.IRON: offer(W.IRON_MINE, 20, False)}), fed, wood=50) == (
         W.MILL,
         W.BREAD,
         "trial",

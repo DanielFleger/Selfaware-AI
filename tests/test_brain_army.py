@@ -1897,21 +1897,21 @@ def test_while_she_only_defends_enemies_at_her_keep_are_attacked_as_before():
     assert [(len(order[1]), order[-1]) for order in orders] == [(8, 700), (8, 701), (8, 702)]
 
 
-def test_the_gold_for_her_defence_is_what_the_swordsmen_against_an_enemys_whole_army_would_cost():
+def test_the_gold_for_her_defence_is_what_the_swordsmen_against_his_largest_army_so_far_would_cost():
     s = castle(gold=5000, archers=army.GUARD_SIZE, melee=4)
     s.update(stance="defend", home_kinds={ARCHER: army.GUARD_SIZE})
-    s.update(defence_kinds={NEAREST: {SWORDSMAN: 10}, 4: {SWORDSMAN: 2}})
-    s.update(field_kinds={NEAREST: {SWORDSMAN: 6}, 4: {}})
-    whole = {SWORDSMAN: 16}
-    takes = army.battle.needed(whole, SWORDSMAN, army.FIGHT, beside={ARCHER: army.GUARD_SIZE})
+    # no enemy has had fighters in the field in this match: nothing is kept, whatever stands at his castle
+    s.update(defence_kinds={NEAREST: {SWORDSMAN: 30}, 4: {SWORDSMAN: 2}})
+    assert army.chest(s) == 0 and army.chest(dict(s, field_most={})) == 0
+    # the largest army each of them has sent out so far: the one that takes most of hers decides
+    shown = {NEAREST: {SWORDSMAN: 16}, 4: {SWORDSMAN: 3}}
+    takes = army.battle.needed(shown[NEAREST], SWORDSMAN, army.FIGHT, beside=s["home_kinds"])
     assert takes > 4
-    assert army.chest(s) == (takes - 4) * army.PRICE[SWORDSMAN]
+    sent = dict(s, field_most=shown)
+    assert army.chest(sent) == (takes - 4) * army.PRICE[SWORDSMAN]
     # the men on their way to her post count too, and with enough of them nothing is kept
-    assert army.chest(dict(s, coming={SWORDSMAN: 3})) == (takes - 7) * army.PRICE[SWORDSMAN]
-    assert army.chest(dict(s, coming={SWORDSMAN: takes})) == 0
-    # without the list of units she knows nobody's army: nothing (her starter keeps what she reckoned last)
-    assert army.chest(dict(s, defence_kinds={}, field_kinds={})) == 0
+    assert army.chest(dict(sent, coming={SWORDSMAN: 3})) == (takes - 7) * army.PRICE[SWORDSMAN]
+    assert army.chest(dict(sent, coming={SWORDSMAN: takes})) == 0
     # in the stance "conquer" the chest is the one of her host, as before
-    assert army.chest(dict(s, stance="conquer")) == army.chest(
-        {k: v for k, v in s.items() if k != "stance"}
-    )
+    plain = {key: value for key, value in sent.items() if key != "stance"}
+    assert army.chest(dict(sent, stance="conquer")) == army.chest(plain)

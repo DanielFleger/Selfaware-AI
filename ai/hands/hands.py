@@ -126,6 +126,9 @@ BUY_PRICES = 0x006171C0  # source: the same tool - RenderingDefinedData + 0x5475
 # the gold a lot of five pieces of each ware costs at the market, by the ware's number. Not seen paid in vanilla yet
 BUY = 0  # source: the PC's notes (docs/research/Wissensregister.md, ProcessBuyOrSell): the first value of the trade
 # command - 0 buys, 1 sells. A buy takes five pieces and needs a market, the gold and room in the store
+PRODUCE = 33  # source: the PC's notes (docs/plans/Plan_Streitkolben.md lines 80 to 82: the game's command table,
+# ClickSetBuildingProductionType -> SetBuildingProductionType) - game command 33 with the values [building number,
+# ware, building uid]
 STONE_TILE, IRON_TILE = (
     "b",
     "i",
@@ -502,6 +505,17 @@ class Hands:
         """Sell one lot (five pieces) of a ware at her market, like the click. True when the game took the command -
         which is not yet a sale: her stock and her gold show that."""
         order = {"player": self.slot, "spielbefehl": {"nr": TRADE, "werte": [SELL, ware]}}
+        return "abgesetzt=true" in self.stamped(self.ask(order, "SPIELBEFEHL"))
+
+    def produce(self, building, ware, uid):
+        """Set what a workshop makes, like the click on the ware in its panel. True when the game took the command.
+        `building`: its slot in the game's list, `uid`: the game's running mark of it (both in the list of buildings).
+        Read, not tried: the PC's notes measured this command on a blacksmith in the Team-Liga (06.10.2026); on a
+        fletcher and in the base game nobody has sent it yet."""
+        order = {
+            "player": self.slot,
+            "spielbefehl": {"nr": PRODUCE, "werte": [building, ware, uid]},
+        }
         return "abgesetzt=true" in self.stamped(self.ask(order, "SPIELBEFEHL"))
 
     def buy(self, ware):

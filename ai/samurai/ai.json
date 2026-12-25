@@ -5,6 +5,8 @@
  "balance": "base game first; a balance mod such as the Liga comes later as its own values (Daniel 20.12.2026, answer 'Ja, Grundspiel' to: 'Gilt das Grundspiel als Standard für die ganze neue KI?')",
  "stance": "defend",
  "stance_note": "\"defend\": she defends and raids, raises no host and goes against no lord. \"conquer\": she raises a host and goes for the lords (as until 25.12.2026). Daniel 25.12.2026: \"[his words, kept local].\" What each word does: the head of ai/brain/army.py.",
+ "retool_fletchers": false,
+ "retool_note": "true: she sets her fletchers to crossbows where a crossbow leaves more gold than a bow (ai/run.py, tools). OFF until Daniel has seen the command: game command 33 [building number, ware 18, building uid] is read from the PC's notes (measured on a blacksmith in the Team-Liga, 06.10.2026) and has not been tried on a fletcher or in the base game (BEFEHLE.md section 13; Daniel 23.12.2026: a missing command goes before him first).",
  "abilities": "all",
  "fairness": [
   "F1",

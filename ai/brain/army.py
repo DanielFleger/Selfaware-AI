@@ -34,8 +34,9 @@ A need that is open takes the peasants at her fire before a workplace does (her 
 her workplaces took every peasant, and Daniel's ally stood without one swordsman until tick 7028 with 2764 gold.
 
 HER STANCE (ai/samurai/ai.json, "stance"; Daniel 25.12.2026: "[his words, kept local]"):
-  defend   she defends and raids. She raises no host and goes against no lord; the gold her defence would cost if
-           an enemy's whole army came at her she keeps (watch_chest) - she recruits when it comes, not before
+  defend   she defends and raids. She raises no host and goes against no lord; the gold her defence would cost
+           against the largest army an enemy has sent out so far she keeps (watch_chest) - she recruits when one
+           comes, not before
   conquer  as described here: a host against one enemy, and his lord
 
 WHAT HER FIGHTERS DO (Council.decide) - several things at once, each with as many units as it takes (Daniel 19.10.2026:
@@ -426,22 +427,21 @@ def chest(s):
 
 def watch_chest(s):
     """The gold she keeps for her defence while she goes against no lord: the price of the swordsmen she would be
-    short of if the whole army of an enemy came at her now - as many as win against all his fighters beside her
-    shooters, by the reckoning of a fight, less her men at home and the ones on their way to her post. Of several
-    enemies the one that takes most. She does not recruit them before an army comes (needs): recruits show 32 to
-    64 ticks after the order, and an army walks for thousands of ticks - until then the gold is hers to count on,
-    and the peasants work. 0 while she has no list of the units.
-    Not measured in the game: whether the time an army takes is always enough, and what the Snake sends at once -
-    its whole army is the careful side."""
-    at_castle, afield = s.get("defence_kinds"), s.get("field_kinds")
-    if not at_castle and not afield:
-        return 0
+    short of against the largest army an enemy has had in the field in this match (`field_most`: enemy -> the
+    kinds of that army; her starter keeps it) - as many as win against it beside her shooters, by the reckoning of
+    a fight, less her men at home and the ones on their way to her post. Of several enemies the one that takes
+    most. She does not recruit them before an army comes (needs): recruits show 32 to 64 ticks after the order,
+    and an army walks for thousands of ticks - until then the peasants work. 0 while no enemy has had fighters in
+    the field: her start gold goes into her economy (Daniel 25.12.2026: "[his words, kept local]"; 19.10.2026, of the opening he won with: "alles verkauft um
+    Einheiten auszubilden" - when an army comes and her gold is short she sells what lies in her store, run.py).
+    For an hour on 25.12.2026 this was the price against an enemy's WHOLE army, his garrison with it: against two
+    castles that start with their troops that locked about half of her start gold at tick 0.
+    Not measured in the game: whether the time an army takes is always enough."""
+    shown = s.get("field_most") or {}
     have = at_home(s) + s.get("coming", {}).get(ARAB_SWORDSMAN, 0)
     worst = 0
     for place in s["enemies"]:
-        his = dict((at_castle or {}).get(place, {}))
-        for kind, number in (afield or {}).get(place, {}).items():
-            his[kind] = his.get(kind, 0) + number
+        his = shown.get(place)
         if his:
             takes = battle.needed(his, ARAB_SWORDSMAN, FIGHT, beside=s.get("home_kinds"))
             worst = max(worst, takes)

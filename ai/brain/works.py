@@ -89,9 +89,18 @@ WORKS = {
 # the miners alone, every mine was a workplace short of a worker for good, and its peasant was held back for it)
 # the pieces of wood a workshop takes from her stockpile for one piece of its ware. Without it bows and spears were
 # reckoned as if their wood were free (the third checker's P15, 25.12.2026)
+CROSSBOWS = (
+    18  # source: shc-lexicon goods.json, "rt" - beside the bow (17) and before the spear (19)
+)
+NAMES[CROSSBOWS] = "crossbows"
+ALSO_MADE = {
+    BOWS: (CROSSBOWS,)
+}  # a fletcher makes bows or crossbows, whichever his panel is set to (shc-lexicon help_texts.json: "clicking on the
+# bow or crossbow icon will change production to that weapon on the next production cycle"): both count for his chain
 WOOD_TAKEN = {
     SPEARS: 1,
     BOWS: 2,
+    CROSSBOWS: 3,
 }  # source: shc-lexicon data/research/worker_states/helper_1_woodcutter_fletcher_poleturner.md, read from the
 # game's code: "Wood needed: 1 for RT_SPEAR, 2 otherwise" (line 419), "2 for RT_BOW, 3 otherwise" (line 311)
 CHAINS = {
@@ -104,6 +113,11 @@ CHAINS = {
     BOWS: (FLETCHER,),
     SPEARS: (POLETURNER,),
 }  # the ware a chain ends in -> its workplaces, from the source to the last workshop
+FROM_THE_MAP = (
+    STONE,
+    IRON,
+)  # the chains whose first workplace stands on a deposit of the map (Daniel 15.11.2026: "alle sichtbaren Ressourcen
+# auf dem Feld genutzt werden, also alle Steinbrueche und Eisenminen")
 STORE = {
     FLETCHER: ARMOURY,
     POLETURNER: ARMOURY,
@@ -176,7 +190,16 @@ def worth(pieces, price, people, taken=0):
 
 
 def choose(
-    offers, worths, wood, hungry=False, trying=(), own=None, dear=None, trial=True, feeding=None
+    offers,
+    worths,
+    wood,
+    hungry=False,
+    trying=(),
+    own=None,
+    dear=None,
+    trial=True,
+    feeding=None,
+    dearest=None,
 ):
     """The workplace for a free peasant: (code name, the chain's ware, why) or None.
     `offers`: ware -> {"code", "wood", "new"} - for every chain the map has a place for and she can pay the gold of,
@@ -187,7 +210,8 @@ def choose(
     number for yet. `trial`: whether she may begin a new chain now (her starter allows one a game month). `dear`:
     ware -> what a worker of that chain is worth while she has to buy its ware: his pieces at the price the market
     takes from her. `feeding`: the chains of food that feed her people soon (None: every one) - only those come
-    first while she is hungry.
+    first while she is hungry. `dearest`: ware -> what a piece of it sells for - of the chains she has no number
+    for, the one whose ware sells dearest is tried first.
     Why: "food" - she is hungry, and this is her best chain of food; "trial" - a workplace of a chain she has no
     number for; "worth" - the chain whose workers bring most; "wood" - a woodcutter instead of the workplace her
     reckoning names: she would have to buy the wood for that one, and what a woodcutter saves her at the market is
@@ -198,10 +222,10 @@ def choose(
         for ware, offer in offers.items()
         if ware in FOOD and (feeding is None or ware in feeding)
     }
-    want = _best(food, worths, trying, wood, trial) if hungry else None
+    want = _best(food, worths, trying, wood, trial, dearest) if hungry else None
     why = "food"
     if want is None:
-        want = _best(offers, worths, trying, wood, trial)
+        want = _best(offers, worths, trying, wood, trial, dearest)
         why = None if want is None else "trial" if worths.get(want) is None else "worth"
     if want is None:
         return None
@@ -220,9 +244,13 @@ def choose(
     return None
 
 
-def _best(offers, worths, trying=(), wood=None, trial=True):
+def _best(offers, worths, trying=(), wood=None, trial=True, dearest=None):
     """The chain to add to. A chain under trial goes on as soon as its pile has reached a workplace she has not built
-    yet. Else a new chain is tried, the cheapest first - when her starter allows one (`trial`: one a game month) and
+    yet. Else a new chain is tried: a chain of food while she has a number for none (her people eat), then what lies
+    in the map's ground (FROM_THE_MAP), then the chain whose ware sells dearest (`dearest`: ware -> price), of two
+    such the cheaper to build. Until 25.12.2026 the cheapest to build came first: stone and iron in her fifth and
+    sixth month, and Daniel saw "[his words, kept local]". A new chain is
+    begun when her starter allows one (`trial`: one a game month) and
     she has the wood for it and for a workplace of the best chain she knows beside it. Every workplace of a trial is
     built once: while it waits for its number her free peasants go to the chain she knows to bring most. Only while
     she knows no chain at all is a new one begun whenever a peasant is free.
@@ -236,7 +264,20 @@ def _best(offers, worths, trying=(), wood=None, trial=True):
     best = max(known, key=lambda ware: (worths[ware], -ware), default=None)
     trials = going or (fresh if trial or best is None else [])
     if trials:
-        trial_ware = min(trials, key=lambda ware: (offers[ware]["wood"], ware))
+        price = dearest or {}
+        unfed = all(worths.get(ware) is None for ware in FOOD)
+
+        def rank(ware):
+            first = ware in FOOD and unfed
+            return (
+                not first,
+                ware not in FROM_THE_MAP,
+                -price.get(ware, 0),
+                offers[ware]["wood"],
+                ware,
+            )
+
+        trial_ware = min(trials, key=rank)
         beside = offers[best]["wood"] if best is not None and trial_ware not in going else 0
         if wood is None or offers[trial_ware]["wood"] + beside <= wood:
             return trial_ware

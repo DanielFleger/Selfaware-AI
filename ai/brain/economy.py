@@ -50,6 +50,7 @@ SOLD_WHOLE = (
     works.STONE,
     works.IRON,
     works.BOWS,
+    works.CROSSBOWS,
     works.SPEARS,
     works.ALE,
 )  # wares she has no use for herself: every lot of them is for sale
