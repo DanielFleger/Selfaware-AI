@@ -604,6 +604,453 @@
    "status": "computed",
    "source": "lexicon; daniel 20.12.2026",
    "seen_by_daniel": false
+  },
+  {
+   "id": "eco.stockpile_between_stone_and_iron",
+   "area": "economy",
+   "name": "Stockpile between stone and iron",
+   "when": "Her start wood is built with, and a place with room for the block, its extensions and her workshops lies between stone and iron (near the wheat too when she plans bread).",
+   "do": "Sell or build with what the old stockpile holds, tear it down empty, place the new one at once; everything that works from it goes beside it.",
+   "effect": "Team-Liga, 06.10.2026: 10 to 40 men in 3,665 instead of 5,349 ticks (-31 %). The earlier SamurAI did it: src/selfaware/macro/economy.py, standort.py.",
+   "cost": "Up to four pieces that are neither sold nor built with are lost; nobody can deliver between the two orders.",
+   "weigh": "While a stockpile stands the game takes another one only beside it. The command to tear down has not been tried in the base game.",
+   "counter": "A store far from the keep is easier to raid.",
+   "uses": [
+    "ecs.layout_throughput",
+    "eco.storage",
+    "eco.placement_check",
+    "spc.paths"
+   ],
+   "lexicon": [
+    "army_rules.json stockpile_place"
+   ],
+   "status": "track",
+   "source": "daniel 25.12.2026 (his explanation of units, raids, castle, economy and team play)",
+   "seen_by_daniel": false
+  },
+  {
+   "id": "eco.keep_weapons_for_refill",
+   "area": "economy",
+   "name": "Keep weapons to refill after a fight",
+   "when": "Before a fight she expects to lose men in, with weapons in her armoury.",
+   "do": "Do not sell the weapons and armour of the men she would lose; recruit again right after the fight.",
+   "effect": "European units need gold and weapons: with both in store the refill waits for peasants only.",
+   "cost": "The gold those weapons would have brought (30 for a crossbow, mace, sword or iron armour).",
+   "weigh": "Daniel: sell what is not needed; keep weapons only 'manchmal'.",
+   "counter": "-",
+   "uses": [
+    "eco.weapon_chain",
+    "mil.recruit",
+    "eco.trade"
+   ],
+   "lexicon": [
+    "army_rules.json economy_ale_and_weapons",
+    "army_rules.json european_cost"
+   ],
+   "status": "track",
+   "source": "daniel 25.12.2026 (his explanation of units, raids, castle, economy and team play)",
+   "seen_by_daniel": false
+  },
+  {
+   "id": "eco.population_play",
+   "area": "economy",
+   "name": "Play the population",
+   "when": "Late, with an engineers' guild, much gold and houses full.",
+   "do": "Buy many laddermen, dismiss them, set the tax to the highest level, stop food and ale, and put the people who are left into troops.",
+   "effect": "A dismissed soldier is a peasant again and pays tax: 2 gold a head and month at the highest level (600 with 300 people).",
+   "cost": "4 gold a ladderman; popularity falls by 6 a week and people leave.",
+   "weigh": "Belongs to eco.squeeze_end. How long it lasts is not measured.",
+   "counter": "-",
+   "uses": [
+    "ecs.growth",
+    "eco.popularity_forecast",
+    "mil.recruit"
+   ],
+   "lexicon": [
+    "army_rules.json population_strategy",
+    "army_rules.json ladderman"
+   ],
+   "status": "track",
+   "source": "daniel 25.12.2026 (his explanation of units, raids, castle, economy and team play)",
+   "seen_by_daniel": false
+  },
+  {
+   "id": "mil.counter_pick",
+   "area": "military",
+   "name": "The right unit against each kind",
+   "when": "She recruits or picks targets and sees what the enemy has.",
+   "do": "Crossbows against Arabian swordsmen, knights, swordsmen and pikemen; Arabian swordsmen against archers, spearmen and slaves; assassins in close combat against knights and European swordsmen; slingers against workers.",
+   "effect": "Hits until the unit falls - Arabian swordsman 67 arrows or 3 bolts, knight 134 or 8, swordsman 167 or 12, pikeman 50 or 17. A tick in close combat against knights: assassin 80, swordsman 50, maceman 25.",
+   "cost": "Crossbows need weapons and leather armour and shoot every 228 ticks, an archer every 129.",
+   "weigh": "-",
+   "counter": "The enemy mixes his army.",
+   "uses": [
+    "mil.combat_forecast",
+    "mil.recruit",
+    "eco.weapon_chain"
+   ],
+   "lexicon": [
+    "army_rules.json crossbowman",
+    "army_rules.json arabian_swordsman",
+    "army_rules.json assassin_strength",
+    "army_rules.json slinger",
+    "army_rules.json pikeman"
+   ],
+   "status": "track",
+   "source": "daniel 25.12.2026 (his explanation of units, raids, castle, economy and team play)",
+   "seen_by_daniel": false
+  },
+  {
+   "id": "mil.horse_archer_kite",
+   "area": "military",
+   "name": "Horse archers: ride on right after the shot",
+   "when": "Horse archers against towers, foot soldiers or siege engines.",
+   "do": "Order the shot, and the moment it has left the bow order the next tile out of the enemy's reach; come back for the next shot.",
+   "effect": "10.7 ticks a tile, the fastest unit; a shot every 78 ticks, the shortest of all archers, and it shoots while it rides; range 54.",
+   "cost": "80 gold each; 2 bolts kill one.",
+   "weigh": "Tested on the PC: the horse archer shoots while it rides, the crossbowman does not (Wissensregister.md S31). Needs an order for each unit at the right tick: a new move order before the arrow leaves (about 54 ticks into the shot) cancels it (read in the code, giveTribeMoveInstruction @ 005263a0 line 461).",
+   "counter": "Crossbowmen on towers, many at once.",
+   "uses": [
+    "mil.travel_time",
+    "mil.position",
+    "spc.paths"
+   ],
+   "lexicon": [
+    "army_rules.json horse_archer"
+   ],
+   "status": "track",
+   "source": "daniel 25.12.2026 (his explanation of units, raids, castle, economy and team play)",
+   "seen_by_daniel": false
+  },
+  {
+   "id": "mil.shield_and_horse_archers",
+   "area": "military",
+   "name": "Shields ahead of the shooters",
+   "when": "Her shooters have to stand in reach of enemy shooters.",
+   "do": "Portable shields in one group with horse archers or archers, on the side the shots come from.",
+   "effect": "A shield takes 200 arrows or 67 bolts and walks as fast as an archer.",
+   "cost": "5 gold and an engineer (30 gold) each; an engineers' guild.",
+   "weigh": "They do no damage.",
+   "counter": "Melee units, fire, catapults.",
+   "uses": [
+    "mis.siege_engines",
+    "mil.position"
+   ],
+   "lexicon": [
+    "army_rules.json portable_shield",
+    "army_rules.json horse_archer"
+   ],
+   "status": "track",
+   "source": "daniel 25.12.2026 (his explanation of units, raids, castle, economy and team play)",
+   "seen_by_daniel": false
+  },
+  {
+   "id": "mil.slingers_at_workers",
+   "area": "military",
+   "name": "Slingers at the economy spots",
+   "when": "Enemy workers walk where no archer of his reaches.",
+   "do": "A few slingers beside the way of the workers; shoot, leave when somebody comes, come back.",
+   "effect": "One stone kills most workers, two a woodcutter, quarry worker or smith; a shot every 57 ticks, the shortest of all.",
+   "cost": "12 gold each.",
+   "weigh": "Range 22 tiles only.",
+   "counter": "Any archer.",
+   "uses": [
+    "mil.travel_time",
+    "see.hidden_from_enemy",
+    "spc.paths"
+   ],
+   "lexicon": [
+    "army_rules.json slinger"
+   ],
+   "status": "track",
+   "source": "daniel 25.12.2026 (his explanation of units, raids, castle, economy and team play)",
+   "seen_by_daniel": false
+  },
+  {
+   "id": "mil.arabian_archers_on_economy",
+   "area": "military",
+   "name": "Arabian archers in numbers against the economy",
+   "when": "She has gold for many of them, and his farms lie at the edge of his castle.",
+   "do": "Many Arabian archers from their full range, steered away from whoever comes at them.",
+   "effect": "A shot every 90 ticks, the European archer's every 129.",
+   "cost": "75 gold each.",
+   "weigh": "-",
+   "counter": "Horse archers, crossbowmen behind shields.",
+   "uses": [
+    "mil.position",
+    "mil.travel_time"
+   ],
+   "lexicon": [
+    "army_rules.json arabian_archer"
+   ],
+   "status": "track",
+   "source": "daniel 25.12.2026 (his explanation of units, raids, castle, economy and team play)",
+   "seen_by_daniel": false
+  },
+  {
+   "id": "mil.fire_throwers_hold_a_gap",
+   "area": "military",
+   "name": "Fire throwers behind a narrow gap",
+   "when": "Attackers have to come through a narrow place to her keep.",
+   "do": "A handful of fire throwers behind it, out of melee reach; throw when they stand close together in it.",
+   "effect": "Almost every unit on a burning tile loses 50 health a tick (the lord 12, a fire thrower 5), however many stand there: an archer lasts 5 seconds, a European swordsman 12.5.",
+   "cost": "100 gold each; range 11; 1 bolt kills one.",
+   "weigh": "'10 against 1000' is Daniel's word, not measured.",
+   "counter": "Shooters from afar, spreading out.",
+   "uses": [
+    "mil.fire_weapon",
+    "mil.defend",
+    "mil.stack_spread",
+    "spc.paths"
+   ],
+   "lexicon": [
+    "army_rules.json fire_thrower"
+   ],
+   "status": "track",
+   "source": "daniel 25.12.2026 (his explanation of units, raids, castle, economy and team play)",
+   "seen_by_daniel": false
+  },
+  {
+   "id": "mil.pike_front",
+   "area": "military",
+   "name": "Pikemen in front, the clump behind",
+   "when": "An attack or a stand under arrows.",
+   "do": "Pikemen first to draw the arrows; behind them the strong ones in one clump: assassins, macemen, monks, Arabian swordsmen.",
+   "effect": "50 arrows for a pikeman against 15 for a maceman and 10 for an assassin.",
+   "cost": "20 gold, pike and iron armour each; 24 ticks a tile, so the fast ones wait.",
+   "weigh": "Pikemen also dig moats, fastest of all.",
+   "counter": "Crossbows (17 bolts), fire.",
+   "uses": [
+    "mil.combat_forecast",
+    "mil.stack_spread",
+    "eco.weapon_chain"
+   ],
+   "lexicon": [
+    "army_rules.json pikeman",
+    "army_rules.json maceman"
+   ],
+   "status": "track",
+   "source": "daniel 25.12.2026 (his explanation of units, raids, castle, economy and team play)",
+   "seen_by_daniel": false
+  },
+  {
+   "id": "mil.assassins_take_the_gatehouse",
+   "area": "military",
+   "name": "Assassins open the gate",
+   "when": "A closed castle whose gatehouse few men guard.",
+   "do": "Assassins over the wall by a way no soldier comes within 20 tiles of, take the gatehouse; the other units stand ready to walk in.",
+   "effect": "Makes room for her own units without breaking a wall.",
+   "cost": "60 gold each.",
+   "weigh": "Assassins show within 20 tiles of an enemy soldier.",
+   "counter": "Soldiers at the gate, dogs.",
+   "uses": [
+    "mil.assassins",
+    "mil.siege",
+    "spc.paths"
+   ],
+   "lexicon": [
+    "army_rules.json assassin_sneaks"
+   ],
+   "status": "track",
+   "source": "daniel 25.12.2026 (his explanation of units, raids, castle, economy and team play)",
+   "seen_by_daniel": false
+  },
+  {
+   "id": "mil.fire_into_the_camp",
+   "area": "military",
+   "name": "Fire that jumps into the camp",
+   "when": "His buildings stand close together and no well of his stands near.",
+   "do": "Light a building from which the fire reaches the next ones - hovels, granary, armoury, workshops; several places at once.",
+   "effect": "Without a fire watch a building burns until it falls. Daniel: most AIs and humans hardly recover.",
+   "cost": "Slaves at 5 gold.",
+   "weigh": "The stockpile itself is not among the buildings that burn.",
+   "counter": "Wells and water pots, gaps between buildings, tearing burning ones down.",
+   "uses": [
+    "mil.fire_weapon",
+    "mis.multitask"
+   ],
+   "lexicon": [
+    "army_rules.json fire_reaches_the_camp",
+    "army_rules.json raid_units"
+   ],
+   "status": "track",
+   "source": "daniel 25.12.2026 (his explanation of units, raids, castle, economy and team play)",
+   "seen_by_daniel": false
+  },
+  {
+   "id": "mil.heavy_battery",
+   "area": "military",
+   "name": "Catapults and trebuchets in masses",
+   "when": "She attacks a castle.",
+   "do": "Several catapults or trebuchets beyond the reach of his archers, all at the same tower, gate or store; soldiers beside them.",
+   "effect": "Range 75 and 85 tiles, a bow 54. A stone takes up to 110 (catapult) or 330 (trebuchet) off a big building; whoever it hits is dead at once, a siege tower too, only the lord loses just 50.",
+   "cost": "150 gold and 2 or 3 engineers each.",
+   "weigh": "Their stones hurt her own men too. On the PC a catapult shot every 130 ticks, a trebuchet every 296, so over time the trebuchet does about 1.3 times as much. A human's catapult does not reload by itself, and with one man short nobody gets in (Wissensregister.md S32, S12).",
+   "counter": "Knights, a sally.",
+   "uses": [
+    "mis.siege_engines",
+    "mil.siege",
+    "mil.position"
+   ],
+   "lexicon": [
+    "army_rules.json catapult",
+    "army_rules.json trebuchet"
+   ],
+   "status": "track",
+   "source": "daniel 25.12.2026 (his explanation of units, raids, castle, economy and team play)",
+   "seen_by_daniel": false
+  },
+  {
+   "id": "mil.fire_ballista_finish",
+   "area": "military",
+   "name": "Fire ballistas finish what is damaged",
+   "when": "Enemy buildings with little health left, outside his walls.",
+   "do": "Fire ballistas on buildings that others have damaged.",
+   "effect": "10 a hit; under 50 health the building is set on fire.",
+   "cost": "150 gold and 2 engineers each; 48 ticks a tile.",
+   "weigh": "They do nothing to walls, towers and gatehouses.",
+   "counter": "Knights, horse archers.",
+   "uses": [
+    "mis.siege_engines",
+    "mil.fire_weapon"
+   ],
+   "lexicon": [
+    "army_rules.json fire_ballista"
+   ],
+   "status": "track",
+   "source": "daniel 25.12.2026 (his explanation of units, raids, castle, economy and team play)",
+   "seen_by_daniel": false
+  },
+  {
+   "id": "mil.knights_against_engines",
+   "area": "military",
+   "name": "Knights ride down siege engines",
+   "when": "Enemy engines stand before her castle or on their way.",
+   "do": "A few knights at the engines, not at the soldiers beside them.",
+   "effect": "80 a tick: a catapult lasts 125 ticks for one knight. 10.7 ticks a tile.",
+   "cost": "40 gold, sword, iron armour and a horse each.",
+   "weigh": "Only 30 a tick on a trebuchet. They cannot get onto walls.",
+   "counter": "Fire ballistas (the fourth bolt kills a knight), pikemen.",
+   "uses": [
+    "mil.defend",
+    "mis.siege_engines"
+   ],
+   "lexicon": [
+    "army_rules.json knight"
+   ],
+   "status": "track",
+   "source": "daniel 25.12.2026 (his explanation of units, raids, castle, economy and team play)",
+   "seen_by_daniel": false
+  },
+  {
+   "id": "mil.wall_the_lord_in",
+   "area": "military",
+   "name": "Wall the lord in, a moat around him",
+   "when": "She has stone, and her keep's surroundings are free.",
+   "do": "Walls around the lord, a moat around the walls.",
+   "effect": "Attackers have to break through or climb.",
+   "cost": "Stone and men who dig (archer, spearman, pikeman, maceman, engineer, slave).",
+   "weigh": "Daniel: moat and walls are probably the hardest part. Assassins climb walls.",
+   "counter": "Assassins, siege towers, rams, tunnels.",
+   "uses": [
+    "mil.defend",
+    "mil.lords",
+    "spc.paths"
+   ],
+   "lexicon": [
+    "army_rules.json lord_walled_in",
+    "army_rules.json castle_is_hardest"
+   ],
+   "status": "track",
+   "source": "daniel 25.12.2026 (his explanation of units, raids, castle, economy and team play)",
+   "seen_by_daniel": false
+  },
+  {
+   "id": "mil.tower_battery",
+   "area": "military",
+   "name": "Big towers with engines, crossbows, braziers and pitch",
+   "when": "Her castle has stone and weapons.",
+   "do": "Big square or round towers with mangonels and ballistas, crossbowmen and archers on them; braziers beside the archers, pitch ditches before the wall; killing pits, now and then war dogs.",
+   "effect": "Archers beside a brazier light pitch ditches.",
+   "cost": "Stone, engineers, weapons.",
+   "weigh": "-",
+   "counter": "Trebuchets (range 85).",
+   "uses": [
+    "mis.man_towers",
+    "mil.defend",
+    "mil.fire_weapon"
+   ],
+   "lexicon": [
+    "army_rules.json defence_kit"
+   ],
+   "status": "track",
+   "source": "daniel 25.12.2026 (his explanation of units, raids, castle, economy and team play)",
+   "seen_by_daniel": false
+  },
+  {
+   "id": "mis.raid_early",
+   "area": "military_scaling",
+   "name": "Raid at the start",
+   "when": "The first game months.",
+   "do": "Raid as soon as a target can be reached without being shot at - or when what burns is worth more than the slaves who fall.",
+   "effect": "Daniel: at the start every building is worth more.",
+   "cost": "5 gold a slave.",
+   "weigh": "Against two Snakes no economy building stood outside their shooters' reach in the first 8,800 ticks (Daniel's match of 25.12.2026).",
+   "counter": "Shooters over the farms.",
+   "uses": [
+    "mis.multitask",
+    "mil.travel_time",
+    "mil.combat_forecast"
+   ],
+   "lexicon": [
+    "army_rules.json raid_timing",
+    "army_rules.json raid_units"
+   ],
+   "status": "track",
+   "source": "daniel 25.12.2026 (his explanation of units, raids, castle, economy and team play)",
+   "seen_by_daniel": false
+  },
+  {
+   "id": "mis.team_split_roles",
+   "area": "military_scaling",
+   "name": "Split the roles in a team",
+   "when": "She has an ally who builds an army.",
+   "do": "One of the two goes for ranged units, the other for melee units; she looks at what her ally has and takes the other half.",
+   "effect": "Together a mixed army sooner than each alone.",
+   "cost": "-",
+   "weigh": "Daniel: 'Manchmal'.",
+   "counter": "-",
+   "uses": [
+    "mis.army_from_economy",
+    "opp.human"
+   ],
+   "lexicon": [
+    "army_rules.json team_roles"
+   ],
+   "status": "track",
+   "source": "daniel 25.12.2026 (his explanation of units, raids, castle, economy and team play)",
+   "seen_by_daniel": false
+  },
+  {
+   "id": "mis.team_share_and_bequeath",
+   "area": "military_scaling",
+   "name": "Share, and hand over before the end",
+   "when": "An ally lacks what she has too much of - or her own castle falls.",
+   "do": "Send gold, weapons or resources; when she cannot hold her keep any more, send everything to her ally first.",
+   "effect": "An ally with her goods may turn the match around.",
+   "cost": "What she sends.",
+   "weigh": "Game command 113, sub kind 2, moves gold and goods from player to player (docs/research/Wissensregister.md S53, tested on the PC 04.11.2026); BEFEHLE.md section 13, not tried in the base game.",
+   "counter": "-",
+   "uses": [
+    "eco.trade",
+    "mil.combat_forecast"
+   ],
+   "lexicon": [
+    "army_rules.json team_shares"
+   ],
+   "status": "track",
+   "source": "daniel 25.12.2026 (his explanation of units, raids, castle, economy and team play)",
+   "seen_by_daniel": false
   }
  ]
 }
