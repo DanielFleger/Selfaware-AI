@@ -68,9 +68,6 @@ def state(view, slot, types):
     }
 
 
-HOVEL_ROOM = 8  # source: shc-lexicon buildings/hovel.json, population_provided.game (DAT_BUILDING_NumberOfPopulationProvided[1])
-
-
 def free(s):
     """Peasants at the fire for whom no workplace is open."""
     return s["peasants"] - s["open_jobs"]
@@ -88,12 +85,12 @@ def wanted(s, blocked=(), work=None):
         return GRANARY
     idle = free(s)
     full = s["population"] >= s["housing"] and HOVEL not in blocked
-    # her houses are full and fewer peasants are free than a hovel brings: the hovel first - they get their
-    # workplaces while it fills. And a hovel too when no workplace can be named: people at her fire pay tax and
-    # can be recruited. Until 25.12.2026 a hovel came only when nobody was free: with 5 to 10 peasants always at
-    # her fire her castle stood at "114 of 114" people for 3000 ticks (team probes 21, 22 and 24)
-    if idle > 0 and work is not None and not (full and idle < HOVEL_ROOM):
-        return work
+    # her houses are full: the hovel first, however many peasants are free - people come only while there is room,
+    # everybody at her fire pays tax and can be recruited, and a hovel costs less wood than any workplace.
+    # Until 25.12.2026 a hovel came only when nobody was free: with 5 to 10 peasants always at her fire her castle
+    # stood at "114 of 114" people for 3000 ticks (team probes 21, 22 and 24). Then for two hours: the hovel first
+    # only while fewer than eight were free - and once her books of food named an apple farm for every free
+    # peasant, she stood at "42 of 42" from tick 4300 to 7300 with up to 23 of them at her fire (team probe 31)
     if full:
         return HOVEL
     return work if idle > 0 else None

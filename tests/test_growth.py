@@ -72,20 +72,15 @@ def test_a_peasant_with_an_open_job_is_not_free():
     assert growth.next_build(s(peasants=0, open_jobs=2), COST, work=FARM) is None
 
 
-def test_full_houses_ask_for_a_hovel_before_a_workplace_while_fewer_are_free_than_a_hovel_brings():
+def test_full_houses_ask_for_a_hovel_before_any_workplace_however_many_peasants_are_free():
     # team probes 21, 22 and 24 (25.12.2026): a hovel only when nobody was free - with 5 to 10 peasants always at
-    # her fire she stood at "114 of 114" people for 3000 ticks
-    room = growth.HOVEL_ROOM
-    assert room == 8  # a hovel houses eight (shc-lexicon buildings/hovel.json, population_provided)
+    # her fire she stood at "114 of 114" people for 3000 ticks. Team probe 31: a hovel first only while fewer than
+    # eight were free - "42 of 42" for 3000 ticks with up to 23 peasants at her fire, each waiting for an apple farm
     full = {"population": 40, "housing": 40}
     assert growth.next_build(s(**full), COST) == HOVEL
     assert growth.next_build(s(population=41, housing=40), COST) == HOVEL
-    assert growth.next_build(s(peasants=1, **full), COST, work=HUT) == HOVEL
-    assert growth.next_build(s(peasants=room - 1, **full), COST, work=HUT) == HOVEL
-    # as many free as a hovel brings: they get their workplaces first
-    assert growth.next_build(s(peasants=room, **full), COST, work=HUT) == HUT
-    # no workplace can be named: a hovel all the same - people at her fire pay tax and can be recruited
-    assert growth.next_build(s(peasants=room + 5, **full), COST) == HOVEL
+    for peasants in (1, 7, 8, 23):
+        assert growth.next_build(s(peasants=peasants, **full), COST, work=HUT) == HOVEL
     assert growth.next_build(s(peasants=1, open_jobs=1, **full), COST) == HOVEL
     # room is left in her houses: no hovel
     assert growth.next_build(s(population=39, housing=40), COST) is None
