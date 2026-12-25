@@ -116,6 +116,10 @@ SALE_PRICES = 0x00617228  # source: shc-lexicon tools/research/goods_read.py - R
 # number. Anybody reads these prices in the market's panel. Two of them she has seen paid in vanilla (24.12.2026, team
 # probe 9: wood 5, fruit 20)
 WARE_COUNT = 25  # source: the same table's length
+BUY_PRICES = 0x006171C0  # source: the same tool - RenderingDefinedData + 0x54754, DAT_BuyPricePerResource int[26]:
+# the gold a lot of five pieces of each ware costs at the market, by the ware's number. Not seen paid in vanilla yet
+BUY = 0  # source: the PC's notes (docs/research/Wissensregister.md, ProcessBuyOrSell): the first value of the trade
+# command - 0 buys, 1 sells. A buy takes five pieces and needs a market, the gold and room in the store
 STONE_TILE, IRON_TILE = (
     "b",
     "i",
@@ -233,12 +237,13 @@ def full_cost(lines):
     return None
 
 
-def sale_prices(lines):
+def sale_prices(lines, table=SALE_PRICES):
     """{ware: the gold a lot of five pieces sells for} from the answer to her look at the game's table of sale
-    prices; a ware that sells for nothing is left out. Empty when the bridge did not answer with the table."""
+    prices (or of buying prices: `table`); a ware that sells for nothing is left out. Empty when the bridge did
+    not answer with the table."""
     for line in lines:
         m = PEEKED.search(line)
-        if m and int(m.group(1), 16) == SALE_PRICES:
+        if m and int(m.group(1), 16) == table:
             words = [int(word, 16) for word in m.group(2).split()]
             return {ware: price for ware, price in enumerate(words) if price}
     return {}
@@ -387,6 +392,11 @@ class Hands:
         """What a lot of each ware sells for at the market (sale_prices)."""
         return sale_prices(self.ask({"peek": SALE_PRICES, "worte": WARE_COUNT}, "PEEK"))
 
+    def buying_prices(self):
+        """What a lot of each ware costs at the market."""
+        answer = self.ask({"peek": BUY_PRICES, "worte": WARE_COUNT + 1}, "PEEK")
+        return sale_prices(answer, BUY_PRICES)
+
     def resources(self, read_file, around, reach):
         """Where stone and iron ore lie within `reach` tiles of a tile (deposits). The bridge writes the map into its
         folder abzug; the trees' file is written anew with it."""
@@ -471,6 +481,12 @@ class Hands:
         """Sell one lot (five pieces) of a ware at her market, like the click. True when the game took the command -
         which is not yet a sale: her stock and her gold show that."""
         order = {"player": self.slot, "spielbefehl": {"nr": TRADE, "werte": [SELL, ware]}}
+        return "abgesetzt=true" in self.stamped(self.ask(order, "SPIELBEFEHL"))
+
+    def buy(self, ware):
+        """Buy one lot (five pieces) of a ware at her market, like the click. True when the game took the command -
+        which is not yet a purchase: her stock and her gold show that."""
+        order = {"player": self.slot, "spielbefehl": {"nr": TRADE, "werte": [BUY, ware]}}
         return "abgesetzt=true" in self.stamped(self.ask(order, "SPIELBEFEHL"))
 
     def target(self, unit, tile):

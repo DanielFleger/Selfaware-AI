@@ -148,9 +148,35 @@ def test_while_her_people_eat_more_than_she_has_her_best_chain_of_food_comes_fir
         W.IRON,
         "worth",
     )
+    # both food chains stand and wait for their first pile: nothing to add to them, so the best of the others
+    assert W.choose(offers, {W.IRON: 110.0}, wood=50, hungry=True) == (W.IRON_MINE, W.IRON, "worth")
     # a food chain she does not know is tried when she is hungry, the cheapest first
-    assert (
-        W.choose(offers, {W.IRON: 110.0}, wood=50, hungry=True) is None
-    )  # both stand and wait for their pile
     fresh = {W.FRUIT: offer(W.APPLE_FARM, 5), W.BREAD: offer(W.WHEAT_FARM, 15)}
     assert W.choose(fresh, {}, wood=50, hungry=True) == (W.APPLE_FARM, W.FRUIT, "food")
+    # hungry and short of the wood for the farm: a woodcutter first, as for any other workplace
+    short = dict(offers, **{})
+    short[W.WOOD] = offer(W.HUT, 3, False)
+    assert W.choose(short, worths, wood=4, hungry=True) == (W.HUT, W.WOOD, "wood")
+
+
+def test_only_one_chain_is_under_trial_at_a_time_and_her_peasants_go_to_what_she_knows_meanwhile():
+    # team probe 16 (25.12.2026): with every chain under trial at once her peasants waited for numbers - 26 people at
+    # tick 20000 instead of 92
+    offers = {W.FRUIT: offer(W.APPLE_FARM, 5, False), W.BREAD: offer(W.WHEAT_FARM, 15)}
+    offers[W.ALE] = offer(W.HOP_FARM, 15)
+    worths = {W.FRUIT: 12.8}
+    assert W.choose(offers, worths, wood=50) == (
+        W.WHEAT_FARM,
+        W.BREAD,
+        "trial",
+    )  # no trial under way: one begins
+    begun = offers | {W.BREAD: offer(W.WHEAT_FARM, 15, False)}
+    assert W.choose(begun, worths, wood=50, trying=[W.BREAD]) == (W.APPLE_FARM, W.FRUIT, "worth")
+    # its pile has reached the mill: the trial goes on before anything else
+    piled = offers | {W.BREAD: offer(W.MILL, 20)}
+    assert W.choose(piled, worths, wood=50, trying=[W.BREAD]) == (W.MILL, W.BREAD, "trial")
+    # a new trial begins only with wood for it and for a workplace of the best chain she knows
+    assert W.choose(offers, worths, wood=19) == (W.APPLE_FARM, W.FRUIT, "worth")
+    assert W.choose(offers, worths, wood=20) == (W.WHEAT_FARM, W.BREAD, "trial")
+    # while she knows no chain at all, several are tried side by side
+    assert W.choose(begun, {}, wood=50, trying=[W.BREAD]) == (W.HOP_FARM, W.ALE, "trial")

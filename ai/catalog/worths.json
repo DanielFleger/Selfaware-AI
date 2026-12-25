@@ -1,0 +1,10 @@
+{
+  "_about": "What a worker of each chain of workplaces brought in a game month, counted by SamurAI herself from her own stock in probe matches (ai/run.py, close_month): the pieces of the chain's ware that came into her store, at the market's price, shared among the people who worked in the chain. She is told these numbers before she has month ends of her own in a game; her own month ends replace them (data/research/matches/worths.jsonl). Daniel 25.12.2026: nothing on a guess - what she reckons with has been seen.",
+  "measured": [
+    {
+      "game": "vanilla:8383664",
+      "source": "team probe 16, 25.12.2026 01:51 to 01:55, Green Haven, places 2 and 3, ticks 1600 to 20000: 46 place-months (DD-Berichte/SAI/belege/2026-12-24_team-partie/SAI_2026-12-25_team_probe16_worths.jsonl). Fruit: two apple farms a place. Wood at its sale price of 1 gold a piece - she bought none in that probe. Stone, spears, bread, ale and iron are left out: one ox tether instead of two, a poleturner without wood, and no bread, ale or iron before the probe ended.",
+      "worth": {"fruit": 12.8, "wood": 0.9}
+    }
+  ]
+}

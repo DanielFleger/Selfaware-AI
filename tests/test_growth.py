@@ -57,23 +57,27 @@ def test_wood_comes_first_then_the_granary():
     assert growth.next_build(s(huts=0, granaries=0, farms=0, peasants=3), COST) == HUT
 
 
-def test_a_free_peasant_gets_the_workplace_there_is_less_of():
-    assert growth.next_build(s(peasants=2, huts=1, farms=0), COST) == FARM
-    assert growth.next_build(s(peasants=2, huts=1, farms=1), COST) == HUT
-    assert growth.next_build(s(peasants=1, huts=3, farms=2), COST) == FARM
+def test_a_free_peasant_gets_the_workplace_her_reckoning_names():
+    # until 25.12.2026: a hut or an apple farm in turn - 12 huts at tick 1500 with 2 wood in store (team probe 15)
+    assert growth.next_build(s(peasants=2), COST, work=FARM) == FARM
+    assert growth.next_build(s(peasants=2), COST, work=HUT) == HUT
+    assert growth.next_build(s(peasants=2), COST) is None  # it names none: he stays at the fire
+    assert growth.next_build(s(peasants=0), COST, work=FARM) is None  # nobody is free
 
 
 def test_a_peasant_with_an_open_job_is_not_free():
     assert growth.free(s(peasants=3, open_jobs=1)) == 2
-    assert growth.next_build(s(peasants=1, open_jobs=1, huts=2, farms=1), COST) is None
-    assert growth.next_build(s(peasants=2, open_jobs=1, huts=2, farms=1), COST) == FARM
-    assert growth.next_build(s(peasants=0, open_jobs=2, huts=2, farms=1), COST) is None
+    assert growth.next_build(s(peasants=1, open_jobs=1), COST, work=FARM) is None
+    assert growth.next_build(s(peasants=2, open_jobs=1), COST, work=FARM) == FARM
+    assert growth.next_build(s(peasants=0, open_jobs=2), COST, work=FARM) is None
 
 
 def test_full_houses_ask_for_a_hovel_only_when_nobody_is_free():
     assert growth.next_build(s(population=10, housing=10), COST) == HOVEL
     assert growth.next_build(s(population=11, housing=10), COST) == HOVEL
-    assert growth.next_build(s(population=10, housing=10, peasants=1, farms=1), COST) == HUT
+    assert growth.next_build(s(population=10, housing=10, peasants=1), COST, work=HUT) == HUT
+    # somebody is free and her reckoning names no workplace: more people would only sit at the fire too
+    assert growth.next_build(s(population=10, housing=10, peasants=1), COST) is None
     assert growth.next_build(s(population=10, housing=10, peasants=1, open_jobs=1), COST) == HOVEL
     assert growth.next_build(s(population=9, housing=10), COST) is None
 
@@ -107,15 +111,9 @@ def test_open_jobs_are_workplaces_minus_the_workers_that_are_there():
 
 def test_a_building_the_map_has_no_place_for_is_passed_over():
     # probe 3 on 23.12.2026: she kept asking for an apple farm that had no place, and built nothing else
-    assert growth.next_build(s(peasants=2, huts=2, farms=1), COST, {FARM}) == HUT
-    assert growth.next_build(s(peasants=2, huts=1, farms=1), COST, {HUT}) == FARM
-    assert (
-        growth.next_build(
-            s(peasants=2, huts=2, farms=1, population=10, housing=10), COST, {FARM, HUT}
-        )
-        == HOVEL
-    )
-    assert growth.next_build(s(peasants=2, huts=2, farms=1), COST, {FARM, HUT}) is None
+    # which workplaces the map has a place for her reckoning knows (run.py): a blocked one is not named
     assert growth.next_build(s(huts=0, granaries=0, farms=0), COST, {HUT}) == GRANARY
     assert growth.next_build(s(population=10, housing=10), COST, {HOVEL}) is None
-    assert growth.next_build(s(wood=4, peasants=2, huts=2, farms=1), COST, {HUT}) is None
+    assert (
+        growth.next_build(s(wood=4, peasants=2), COST, {HUT}, work=FARM) is None
+    )  # a farm costs 5

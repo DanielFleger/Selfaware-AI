@@ -88,10 +88,26 @@ def test_two_trees_at_one_spot_have_room_for_six_huts():
     assert layout.grove(pair + [far], HOME, huts=huts + [(pair[0][0] + 2, pair[0][1])]) == far
 
 
-def test_where_every_tree_has_its_huts_the_nearest_tree_is_taken():
+def test_where_every_tree_has_its_huts_no_hut_is_built():
+    # the second checker's P3: "the nearest tree" then got hut after hut, up to 64
     tree = (HOME[0] + 30, HOME[1])
     huts = [(tree[0], tree[1] + 1)] * layout.HUTS_PER_TREE
-    assert layout.grove([tree], HOME, huts=huts) == tree
+    assert layout.grove([tree], HOME, huts=huts) is None
+
+
+def test_a_hut_counts_at_the_tree_it_was_ordered_for_wherever_it_came_to_stand():
+    # the game finds the place for a hut, and it can lie far from the tree: in team probe 12 the huts ordered for one
+    # tree stood 19 tiles from it at the median. Counted by where they stood, the tree had room for ever
+    near, far = (HOME[0] + 30, HOME[1]), (HOME[0] + 50, HOME[1])
+    huts = [(near[0], near[1] + 15 + i) for i in range(layout.HUTS_PER_TREE)]
+    assert (
+        layout.grove([far, near], HOME, huts=huts) == near
+    )  # where they stand they count at no tree
+    ordered = dict.fromkeys(huts, near)
+    assert layout.grove([far, near], HOME, huts=huts, ordered=ordered) == far
+    # a tree no place is left at is passed over, whatever huts it has
+    assert layout.grove([far, near], HOME, full=[near]) == far
+    assert layout.grove([near], HOME, full=[near]) is None
 
 
 def test_a_tree_beyond_her_reach_is_taken_only_when_none_stands_within():
@@ -99,8 +115,8 @@ def test_a_tree_beyond_her_reach_is_taken_only_when_none_stands_within():
     full = [(within[0], within[1] + 1)] * layout.HUTS_PER_TREE
     assert layout.grove([beyond, within], HOME, reach=60) == within
     assert (
-        layout.grove([beyond, within], HOME, huts=full, reach=60) == within
-    )  # no room left: still the one in reach
+        layout.grove([beyond, within], HOME, huts=full, reach=60) is None
+    )  # no room left in reach: no hut
     assert layout.grove([beyond], HOME, reach=60) == beyond
 
 

@@ -157,12 +157,15 @@ def door_is_free(place, size, built):
     return True
 
 
-def grove(trees, home, granaries=(), huts=(), reach=None):
+def grove(trees, home, granaries=(), huts=(), reach=None, ordered=None, full=()):
     """The tree to build a woodcutter's hut at: the one nearest to her keep that still has room for a hut - fewer than
     HUTS_PER_TREE huts of hers for every tree that stands at it. `trees` are the trees a woodcutter fells (hands.trees),
     `huts` where her huts stand. Trees within FARMLAND tiles of one of her granaries are left to the farms, and trees
-    beyond `reach` are taken only when none stands within. Where every tree has its huts, the nearest tree; None
-    without trees."""
+    beyond `reach` are taken only when none stands within. `ordered` maps a hut of hers to the tree she ordered it
+    for: the hut counts at that tree, wherever the game found the place for it - else a hut that came to stand
+    farther away was never counted, and the tree had room for ever (the second checker's P3: up to 64 huts for one
+    tree). `full` are trees no place is left at. None when no tree has room: then no hut is built."""
+    ordered = ordered or {}
     trees = [tree for tree in trees if all(distance(tree, store) > FARMLAND for store in granaries)]
     within = [tree for tree in trees if reach is None or distance(tree, home) <= reach] or trees
     if not within:
@@ -170,10 +173,10 @@ def grove(trees, home, granaries=(), huts=(), reach=None):
 
     def room(tree):
         wood = sum(1 for other in trees if distance(other, tree) <= AT_A_TREE)
-        cutters = sum(1 for hut in huts if distance(hut, tree) <= AT_A_TREE)
-        return cutters < HUTS_PER_TREE * wood
+        cutters = sum(1 for hut in huts if distance(ordered.get(hut, hut), tree) <= AT_A_TREE)
+        return tree not in full and cutters < HUTS_PER_TREE * wood
 
     def near(tree):
         return (distance(tree, home), tree)
 
-    return min([tree for tree in within if room(tree)] or within, key=near)
+    return min([tree for tree in within if room(tree)], key=near, default=None)

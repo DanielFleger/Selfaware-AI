@@ -76,7 +76,7 @@ EXE = "Stronghold Crusader.exe"  # the program that runs in every instance (tool
 ENDING = ".jsonl.gz"  # of a record's file name
 SNAPSHOTS = ".snapshots-%d.jsonl.gz"  # of a file with snapshots: the record's name with this ending and the part's number
 
-KINDS = ("header", "event", "decision", "outcome", "order", "snapshot")
+KINDS = ("header", "event", "decision", "outcome", "order", "month", "snapshot")
 EVENTS = (
     "place_taking",  # she writes the human entry of a computer place
     "place_taken",  # the eye shows the place as hers
@@ -89,6 +89,9 @@ EVENTS = (
     "eye_mismatch",  # the eye shows a keep where the game's own list names none: she does not play in this game
     "trees_read",  # how many trees the map has
     "costs_read",  # what her buildings cost, as the game says it
+    "prices_read",  # what a piece of each ware sells for at the market, as the game says it
+    "deposits_read",  # how many tiles of stone and of iron ore lie in her reach
+    "experience_read",  # what a worker of each chain brought in her earlier matches: "worth", from "months" month ends
     "keep_lost",  # her keep is gone: she builds no more
     "stopped",  # a build went into the game without her place as its sender: she sends nothing more
     "no_record",  # she came into a match that was under way and has no record of it
@@ -102,6 +105,7 @@ ANSWERS = (
     "not_stamped",  # it went in without her place as its sender
     "no_place",  # the game offers no free place within her reach
     "no_answer",  # a wide place search stayed without an answer
+    "tree_full",  # no place is left at the tree she wanted the hut at: the next one goes to another tree
 )
 RESULTS = (
     "confirmed",  # the eye shows the building
@@ -114,6 +118,7 @@ VERBS = (
     "tax",  # the tax level "level"
     "rations",  # the ration level "level"
     "sell",  # "number" pieces of the ware "ware" at her market
+    "buy",  # "number" pieces of the ware "ware" at her market
     "guard",  # "units" walk to the tile "to" and stay there
     "move",  # "units" walk to the tile "to", on their way to something
     "attack",  # "units" attack the unit "target"
@@ -147,6 +152,8 @@ PURPOSES = (  # what a recruit, a building or an order for her castle is for (Da
     "income",  # a workplace whose ware she already sells: it is built for the gold
     "gold",  # the tax, and a sale at her market: gold for the fighters she needs
     "popularity",  # the rations: popularity that carries the tax
+    "trial",  # a workplace of a chain she has no number for yet: she builds it once and counts
+    "weapon_store",  # an armoury: the weapons her workshops make lie there until she sells them
     "reserve",  # the tax, a sale: gold kept for her next need while none is open
 )
 REASONS = (  # why an order to her fighters was given: ai/brain/army.py REASONS, where each is explained
@@ -164,6 +171,22 @@ REASONS = (  # why an order to her fighters was given: ai/brain/army.py REASONS,
     "lord_not_seen",
     "lord_in_reach",
 )
+WHYS = (
+    "worth",
+    "trial",
+    "food",
+    "wood",
+)  # why her reckoning named a workplace: ai/brain/works.py, choose
+CHAINS = (
+    "wood",
+    "fruit",
+    "bread",
+    "ale",
+    "stone",
+    "iron",
+    "bows",
+    "spears",
+)  # the wares her chains of workplaces end in: ai/brain/works.py, CHAINS and NAMES
 HOWS = (
     "told",  # Daniel named the place when he started her
     "record",  # the record of the match names it
@@ -175,18 +198,20 @@ WORDS = frozenset(
     open_jobs have around answer order_tick result how human_entry current_ai segment parent all_knowing units
     buildings columns rows verb mode to target unit_type number level reason melee ranged threats gold
     idle_peasants coming popularity change shown food food_change growing ware stock kept purpose missing
-    size against building allies defence""".split()
+    size against building allies defence index made people worth prices months stone iron chain why hops
+    wheat bread fruit ale flour bows spears months_left short""".split()
 )
 TEXTS = frozenset(
     """kind language match time_utc written_by commit instance folder name version map wanted answer result
-    how columns verb mode reason purpose""".split()
+    how columns verb mode reason purpose chain why""".split()
 )  # the only fields that may hold text; every other field holds numbers, lists or further fields
 FIELDS = {  # what a line of each kind may carry beside its kind
     "header": "format language match time_utc written_by commit game map seed seat tick places".split(),
-    "event": "tick name place how human_entry current_ai home reach trees costs segment parent".split(),
+    "event": "tick name place how human_entry current_ai home reach trees costs segment parent prices stone iron months worth".split(),
     "decision": "tick wanted purpose because around place answer".split(),
     "outcome": "tick order_tick wanted place unit_type number result".split(),
     "order": "tick verb mode purpose units around to target building unit_type number level ware because answer".split(),
+    "month": "tick index made people worth".split(),
     "snapshot": "tick all_knowing units buildings".split(),
 }
 CODE_NAME = re.compile(r"^[A-Z][A-Z0-9_]*$")  # a name of the game's own code, like BT_GRANARY
@@ -251,6 +276,10 @@ def check(line):
     if "purpose" in line and line["purpose"] not in PURPOSES:
         raise ValueError("%r is no purpose of hers (PURPOSES)" % (line["purpose"],))
     for name, value in _fields(line):
+        if name == "why" and value not in WHYS:
+            raise ValueError("%r is no way her reckoning names a workplace (WHYS)" % (value,))
+        if name == "chain" and value not in CHAINS:
+            raise ValueError("%r is no chain of workplaces (CHAINS)" % (value,))
         if name == "reason" and value not in REASONS:
             raise ValueError("%r is no reason for an order to her fighters (REASONS)" % (value,))
     if kind == "snapshot":

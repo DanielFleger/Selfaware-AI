@@ -31,9 +31,18 @@ ENOUGH = economy.POST_AFTER_PEOPLE
 ME = 3
 
 
-def build(people=ENOUGH, wood=50, buildings=None, blocked=(), units=None, at_the_fire=None):
+def build(
+    people=ENOUGH,
+    wood=50,
+    buildings=None,
+    blocked=(),
+    units=None,
+    at_the_fire=None,
+    work=growth.APPLE_FARM,
+):
     """What she builds next on place 3 with one hut and one granary, nobody idle and room for more people.
-    `at_the_fire` is what the list of units shows of her peasants; None: she has no list."""
+    `at_the_fire` is what the list of units shows of her peasants; None: she has no list. `work` is the workplace
+    her reckoning names for a free peasant (ai/brain/works.py)."""
     have = {3: 1, 19: 1} if buildings is None else buildings
     her = {"slot": ME, "goods": [0, wood] + [0] * 22, "population": people, "housing": people + 8}
     you = {"slot": 1, "goods": [0, 999] + [0] * 22, "population": 99, "housing": 99}
@@ -43,7 +52,7 @@ def build(people=ENOUGH, wood=50, buildings=None, blocked=(), units=None, at_the
     }
     s = {"population": people, "wood": wood, "buildings": have, "waiting_peasants": at_the_fire}
     reckoned = economy.counted(s, dict(tables, players=[you, her]), ME, TYPES)
-    return economy.next_build(s, reckoned, COST, blocked)
+    return economy.next_build(s, reckoned, COST, blocked, work)
 
 
 def test_she_builds_the_post_as_soon_as_she_has_the_people_and_the_wood():
@@ -214,5 +223,63 @@ def test_wood_is_sold_only_beyond_what_she_built_with_in_the_month_before():
     assert sold({26: 1}, wood=500) == []  # no month of this match behind her: no wood is sold
     assert sold({26: 1}, built_with=0, wood=dearest + 5) == [(wood, dearest + 5, dearest)]
     assert sold({26: 1}, built_with=0, wood=dearest + 4) == []
-    assert sold({26: 1}, built_with=60, wood=64) == []
-    assert sold({26: 1}, built_with=60, wood=65) == [(wood, 65, 60)]
+    assert sold({26: 1}, built_with=60, wood=69) == []  # from a stock of 50 on a sale takes ten
+    assert sold({26: 1}, built_with=60, wood=70) == [(wood, 70, 60)]
+
+
+def test_a_sale_takes_more_pieces_from_a_bigger_stock():
+    # shc-lexicon buildings/marketplace.json (the market's code); only lots of five were seen in vanilla so far
+    assert [economy.lot(stock) for stock in (3, 5, 49, 50, 99, 100, 199, 200, 900)] == [
+        3,
+        5,
+        5,
+        10,
+        10,
+        20,
+        20,
+        50,
+        50,
+    ]
+
+
+def test_of_her_food_the_kind_she_has_most_of_is_sold_first():
+    bread, fruit = economy.works.BREAD, economy.works.FRUIT
+    castle = {"buildings": {26: 1}, "population": 10, "wood": 0}
+    plenty = dict(castle, food=40, goods={bread: 25, fruit: 15})
+    assert economy.surplus(plenty, COST) == [(bread, 25, 6)]
+    assert economy.surplus(dict(castle, food=40, goods={bread: 15, fruit: 25}), COST) == [
+        (fruit, 25, 6)
+    ]
+    assert (
+        economy.surplus(dict(castle, food=10, goods={bread: 5, fruit: 5}), COST) == []
+    )  # a lot would leave 5
+
+
+def test_stone_iron_weapons_and_ale_are_for_sale_lot_by_lot_beyond_what_she_keeps():
+    w = economy.works
+    castle = {"buildings": {26: 1}, "population": 10, "wood": 0, "food": 0}
+    goods = {
+        w.STONE: 12,
+        w.IRON: 5,
+        w.BOWS: 4,
+        w.SPEARS: 7,
+        w.ALE: 0,
+        w.WHEAT: 30,
+        w.FLOUR: 30,
+        w.HOPS: 30,
+    }
+    assert economy.surplus(dict(castle, goods=goods), COST) == [
+        (w.STONE, 12, 0),
+        (w.IRON, 5, 0),
+        (w.SPEARS, 7, 0),
+    ]  # fewer than five bows are no lot; wheat, flour and hops are worked up, not sold
+    kept = economy.surplus(dict(castle, goods=goods), COST, keep={w.STONE: 8})
+    assert (w.STONE, 12, 8) not in kept and [ware for ware, _stock, _kept in kept] == [
+        w.IRON,
+        w.SPEARS,
+    ]
+    assert economy.surplus(dict(castle, goods=dict(goods, **{})), COST, keep={w.STONE: 7})[0] == (
+        w.STONE,
+        12,
+        7,
+    )

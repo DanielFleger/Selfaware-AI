@@ -30,6 +30,7 @@ def _beside(name):
 
 
 growth = _beside("growth")
+works = growth.works
 
 POST = "BT_MERCENARYPOST"  # VillageStudio/lib/gebaeude.json, "laufzeitName" of the entry with mapper 86
 POST_TYPE = 8  # source: the same entry, "laufzeit"
@@ -39,6 +40,20 @@ MARKET = (
 )
 MARKET_TYPE = 26  # source: the same entry, "laufzeit"
 LOT = 5  # source: altbestand 4 (ProcessBuyOrSell 0x00465E60) - a trade command buys or sells five pieces
+SALE_STEPS = (
+    (200, 50),
+    (100, 20),
+    (50, 10),
+    (5, 5),
+)  # source: shc-lexicon buildings/marketplace.json (the market's code) - from a stock of so many pieces on, one
+# sale takes so many. Lots of five were seen in vanilla (team probe 9, 24.12.2026), the larger ones not yet
+SOLD_WHOLE = (
+    works.STONE,
+    works.IRON,
+    works.BOWS,
+    works.SPEARS,
+    works.ALE,
+)  # wares she has no use for herself: every lot of them is for sale
 WOOD_WARE, FRUIT_WARE = (
     2,
     13,
@@ -86,6 +101,9 @@ RATION_SHARE = (
     (3, 2),
     (2, 1),
 )  # source: the same file, food.rations - numerator and denominator of what is eaten at level 0 to 4
+HARVEST_MONTHS = 2.25  # source: shc-lexicon tactics_rules.json seasoning - an apple tree is ripe 500 + 300 + 200 tree updates after
+# it was planted, about one update a tick (measured 24.12.2026, team probe 8): 1000 ticks, a game month and a quarter.
+# Food that does not last that long and a month of harvest on top does not last until a new farm feeds her people
 TOP_ARRIVALS_FROM = 95  # source: the same file, arrivals.skirmish - the peasant clock runs at its top step (40) from
 # index 19, and the index is the popularity / 5
 
@@ -96,6 +114,7 @@ PURPOSE = {
     growth.APPLE_FARM: "food",  # food for her people - and with it popularity, and with that tax
     growth.HOVEL: "room",  # more people can come
     POST: "recruiting",  # the only building she needs to recruit
+    works.ARMOURY: "weapon_store",  # the weapons her workshops make lie there until she sells them
     MARKET: "selling",  # what she has no use for becomes gold
 }  # what each building of her plan is for (Daniel 24.12.2026: no expense without a purpose)
 GOODS_OF = {growth.HUT: WOOD_WARE, growth.APPLE_FARM: FRUIT_WARE}  # the ware a workplace brings
@@ -125,11 +144,12 @@ def counted(s, view, me, types):
     return reckoned
 
 
-def next_build(s, reckoned, cost, blocked=()):
+def next_build(s, reckoned, cost, blocked=(), work=None):
     """The code name of the next building, or None. `s` is the picture of situation.read, `reckoned` the numbers of
     counted(); `cost` maps a code name to its wood, the mercenary post and the market among them. The post comes
     first as soon as she has the people and the wood for it, the market after it. While the wood is missing she goes
-    on growing and does not save up for either."""
+    on growing and does not save up for either. `work` is the workplace her reckoning names for a free peasant
+    (ai/brain/works.py)."""
     people, have = s["population"] >= POST_AFTER_PEOPLE, s["buildings"]
     if people and s["wood"] >= cost[POST] and not have.get(POST_TYPE) and POST not in blocked:
         return POST
@@ -137,27 +157,44 @@ def next_build(s, reckoned, cost, blocked=()):
     if people and post_settled and s["wood"] >= cost[MARKET] and not have.get(MARKET_TYPE):
         if MARKET not in blocked:
             return MARKET
-    return growth.next_build(reckoned, cost, blocked)
+    return growth.next_build(reckoned, cost, blocked, work)
 
 
-def surplus(s, cost, built_with=None):
+def lot(stock):
+    """How many pieces one sale takes from a stock of so many (SALE_STEPS); what is left of fewer than five."""
+    for least, pieces in SALE_STEPS:
+        if stock >= least:
+            return pieces
+    return stock
+
+
+def surplus(s, cost, built_with=None, keep=None):
     """What she can sell a lot of right now: [(ware, her stock of it, what she keeps)]. Fruit beyond what her people
     eat in a month at double rations - so her rations can always go a step up (ration_level). Wood beyond what she
     built with in the month before (`built_with`) and beyond the dearest building of her plan: "nur so viel lagern,
     wie der nächste Bau braucht" (Daniel 15.11.2026, the PC's notes) - and her next builds are many while she grows.
     Without a month behind her (`built_with` None) she sells no wood: in team probe 9 (24.12.2026) she sold 30 of her
     start wood in the first 1600 ticks and then built nothing for 2000 ticks, with seven idle peasants.
+    Of her food the kind she has most of goes first, so that her people keep eating every kind she has. Stone, iron,
+    weapons and ale she has no use for herself: every lot beyond what she keeps of them (`keep`: ware -> pieces).
     Nothing without a market."""
     if not s["buildings"].get(MARKET_TYPE):
         return []
-    found = []
+    goods = s.get("goods") or {FRUIT_WARE: s["fruit"], WOOD_WARE: s["wood"]}
+    keep, found = keep or {}, []
     kept = math.ceil(eaten_a_month(s["population"], DOUBLE))
-    if s["fruit"] >= LOT and s["food"] - LOT >= kept:
-        found.append((FRUIT_WARE, s["fruit"], kept))
+    kind = max(works.FOOD, key=lambda ware: (goods.get(ware, 0), ware))
+    stock = goods.get(kind, 0)
+    if stock >= LOT and s["food"] - lot(stock) >= kept:
+        found.append((kind, stock, kept))
     if built_with is not None:
         kept = max(built_with, max(cost.values()))
-        if s["wood"] - LOT >= kept:
+        if s["wood"] - lot(s["wood"]) >= kept:
             found.append((WOOD_WARE, s["wood"], kept))
+    for ware in SOLD_WHOLE:
+        stock, kept = goods.get(ware, 0), keep.get(ware, 0)
+        if stock >= LOT and stock - lot(stock) >= kept:
+            found.append((ware, stock, kept))
     return found
 
 
