@@ -1635,9 +1635,10 @@ def test_after_a_fight_the_order_to_go_at_his_lord_may_be_given_once_more():
     council = assaulting()
     idle_before_him(council, HOST, WAITED)  # they stand idle: the order once more
     assert council.party["asked_again"]
+    # a fight while his lord is not in the list of units (in her assault nothing else takes her host off him)
     foe = unit(777, NEAREST, MONK, off(STAGE, 1))
-    fight = stopped(HOST, STAGE, [], tick=WAITED + 1, others=[THE_LORD, foe])
-    assert short(council.decide(fight)) == [("attack", HOST, 777)]
+    fight = stopped(HOST, STAGE, [], tick=WAITED + 1, others=[foe])
+    assert ("attack", HOST, 777) in short(council.decide(fight))
     assert not council.party["asked_again"]
     idle_before_him(
         council, HOST, 3 * WAITED
@@ -1646,3 +1647,22 @@ def test_after_a_fight_the_order_to_go_at_his_lord_may_be_given_once_more():
         council, HOST, 4 * WAITED
     )  # idle again: once more, and nothing is concluded yet
     assert short(again) == [("attack", HOST, LORD_NR)] and council.walled == {}
+
+
+def test_once_the_assault_has_begun_a_defender_near_her_host_does_not_take_it_off_his_lord():
+    # the long probes of 25.12.2026: one order to go at his lord, then order after order "everybody at this one
+    # defender" while he recruited - no lord fell in any probe. Daniel 24.11.2026: the lord is priority number one
+    council = assaulting()
+    defender = unit(777, NEAREST, MONK, off(KEEPS[NEAREST], 3))
+    at_his_keep = picture(
+        HOST, at=off(KEEPS[NEAREST], 2), tick=LATE + 2, others=[THE_LORD, defender]
+    )
+    assert (
+        council.decide(at_his_keep) == [] and council.mode == "assault"
+    )  # the order stands: his lord
+    # on her way there, before the assault, her host fights whom it meets - together
+    council = on_guard(HOST)
+    council.decide(picture(HOST, tick=LATE, others=[THE_LORD]))
+    met = unit(778, NEAREST, MONK, (201, 200))
+    on_the_way = picture(HOST, at=(200, 200), tick=LATE + 100, others=[THE_LORD, met])
+    assert short(council.decide(on_the_way)) == [("attack", HOST, 778)]

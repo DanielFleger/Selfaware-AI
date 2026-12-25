@@ -750,7 +750,7 @@ class Council:
         the fighters of an ally at that enemy's keep counted in, and is at least as many as she goes against a lord
         with. On its way and at the tile where it gathers before his castle - outside his arrows - it looks again:
         when the reckoning says it does not win there now, it turns back. Only the assault itself is not broken off:
-        from the order to go at his lord on, losses do not turn it around.
+        from the order to go at his lord on, losses do not turn it around, and no defender takes it off him.
         Team probe 24 (25.12.2026): 24 swordsmen gathered half the way, the reckoning said "not enough" against
         24 swordsmen, 9 archers and his lord - and the rule of the evening before, "past half the way she goes
         on", sent them in. All 24 fell; he had 14 swordsmen left (reckoned: 15).
@@ -829,7 +829,13 @@ class Council:
                 self.turned[enemy] = (month, len(party))
                 order = self._order(s, "guard", "guard", beside(home), "outnumbered", enemy)
                 return [(party, order)]
-        foe = self._foe(s, party)
+        # once the assault has begun his lord stays the goal (Daniel 24.11.2026: the lord is priority number one):
+        # a defender near her host no longer takes the whole host off him. Her records of four assaults in the long
+        # probes of 25.12.2026 (team probes 34, 35 and 37): one order to go at his lord, then 6 to 15 orders
+        # "everybody at this one defender" while he recruited - 64 swordsmen became 24, 30 became 20, and no lord
+        # fell in any probe. By her own table 24 swordsmen at a lord alone fell him in about 60 ticks
+        in_assault = bool(self.party.get("assault")) and lord is not None
+        foe = None if in_assault else self._foe(s, party)
         if foe is not None:
             # after a fight the order to go at his lord is a new one and may be given once more: with one re-order
             # for the life of a host a later order the game dropped read as "out of reach" (the fifth checker's S7)
