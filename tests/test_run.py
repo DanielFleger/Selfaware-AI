@@ -5694,3 +5694,18 @@ def test_a_granary_that_stands_elsewhere_forgets_the_pit_tiles_of_the_old_one():
     world.buildings = [(9, 2, GRANARY["laufzeit"], there[0], there[1], 0, 0)]
     p.step(scene(8, world, KEEPERS, **castle))
     assert p.pit_bad == set() and p.ring_at == there
+
+
+def test_no_building_of_hers_is_placed_on_the_tiles_her_granarys_wall_takes():
+    # team probes 31 and 32 (25.12.2026): an apple farm right beside the new granary stood on the fourth side of its
+    # wall - that side never came
+    p, said, notes, bridge, world, castle = walled(stone=0)
+    p.step(scene(3, world, KEEPERS, **castle))
+    assert p.stores == [STORE]
+    fits = p.allowed("BT_APPLEFARM")
+    x, y = STORE
+    assert not fits((x + 4, y)) and not fits(
+        (x - 10, y - 10)
+    )  # on its east side; on its north-west corner
+    far = (x + 40, y + 40)
+    assert fits(far) and p.allowed("BT_GRANARY")(far)

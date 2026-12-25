@@ -2254,7 +2254,8 @@ class Player:
         return True
 
     def allowed(self, code):
-        """The test a place for this building has to pass: it leaves every door free, the building's own too (a
+        """The test a place for this building has to pass: it keeps off the tiles of the wall around her granary; it
+        leaves every door free, the building's own too (a
         farm's door lies inside its own field); and a farm keeps off the stone and the iron ore - the game turns the
         free ground around a new farm into scrub, and what lay there is gone (shc-lexicon map_rules.json). None while
         she has no list of the buildings of this view and no deposit to look after - then she takes the place the
@@ -2265,11 +2266,17 @@ class Player:
             if farm and self.deposits
             else set()
         )
-        if self.doors is None and not ore:
+        # the tiles around her granary are kept for its wall and its pits (castle.reserved)
+        ring = None
+        if self.stores and code != growth.GRANARY:
+            ring = (self.stores[0], self.table[growth.GRANARY]["b"])
+        if self.doors is None and not ore and ring is None:
             return None
         size, doors, built = self.table[code]["b"], self.doors, self.built
 
         def fits(place):
+            if ring and castle.reserved(place, size, *ring):
+                return False
             if ore and any(
                 (x, y) in ore
                 for x in range(place[0] - size, place[0] + 2 * size)

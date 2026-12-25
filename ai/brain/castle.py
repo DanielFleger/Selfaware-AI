@@ -61,3 +61,16 @@ def stone(length):
 def open_sides(granary, size, standing):
     """The sides of the ring that are not whole yet. `standing`: the tiles that carry a wall."""
     return [side for side in sides(granary, size) if any(t not in standing for t in tiles(side))]
+
+
+def reserved(place, length, granary, size):
+    """Whether a building of `length` tiles a side whose first tile is `place` would stand on a tile her granary's
+    wall or one of its pits takes (or on the granary itself): the square one tile wider than the granary on every
+    side. Team probes 31 and 32 (25.12.2026): once her books named an apple farm as her first workplace, it was built
+    right beside the new granary, on the tiles of the wall's fourth side - that side never came (30 tries a probe),
+    and with it no pits."""
+    low = (granary[0] - 1, granary[1] - 1)
+    high = (granary[0] + size, granary[1] + size)
+    return all(
+        place[axis] <= high[axis] and place[axis] + length - 1 >= low[axis] for axis in (0, 1)
+    )
