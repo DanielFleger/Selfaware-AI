@@ -57,7 +57,7 @@ def state(view, slot, types):
     # every kind of unit that works at one of her workplaces: an iron mine has two kinds (works.py, "helper")
     kinds = {
         work[key] for work in works.WORKS.values() for key in ("worker", "helper") if key in work
-    }
+    } | {work["worker"] for work in works.SERVICES.values()}
     workers = {kind: units.get("%d:%d" % (slot, kind), 0) for kind in kinds}
     return {
         "wood": player["goods"][WOOD],

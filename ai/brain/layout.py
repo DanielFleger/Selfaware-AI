@@ -86,6 +86,48 @@ def tiles_of(table, place):
     return [(row[x], row[y]) for row in table["rows"] if row[owner] == place]
 
 
+def burning(table, place):
+    """How many buildings of a place burn, from the same table; 0 for a table without that column."""
+    columns = table["columns"]
+    if "fire" not in columns:
+        return 0
+    owner, fire = columns.index("owner"), columns.index("fire")
+    return sum(1 for row in table["rows"] if row[owner] == place and row[fire] > 0)
+
+
+def parts(table, place, pile_type):
+    """The parts of a place's stockpile, from the same table: [(ware, pieces, limit, corner tile)]. A stockpile block
+    has four parts, and each holds one kind of ware (shc-lexicon buildings/stockpile.json, read from the game's
+    code: 48 pieces of wood, stone or iron, 16 of hops, ale or pitch, 32 of wheat or flour). The table lists every
+    part as a building of its own. None for a table without those columns."""
+    columns = table["columns"]
+    names = ("owner", "type", "good", "stock", "stock_limit", "x", "y")
+    if any(name not in columns for name in names):
+        return None
+    at = [columns.index(name) for name in names]
+    rows = [[row[i] for i in at] for row in table["rows"]]
+    return [
+        (good, stock, limit, (x, y))
+        for owner, kind, good, stock, limit, x, y in rows
+        if owner == place and kind == pile_type
+    ]
+
+
+def room_for(parts, ware, pieces):
+    """Whether so many pieces of a ware find room in a stockpile: a part that is empty, or one that holds this ware
+    and has that much room left. True while nothing is known about the parts (`parts` None)."""
+    if parts is None:
+        return True
+    return any(
+        stock == 0 or (good == ware and stock + pieces <= limit) for good, stock, limit, _ in parts
+    )
+
+
+def free_parts(parts):
+    """How many parts of a stockpile are empty; None while nothing is known about them."""
+    return None if parts is None else sum(1 for _, stock, _, _ in parts if stock == 0)
+
+
 def of_places(table, places, types):
     """[(number, owner, corner tile)] of every building of these types that one of these places owns, from the same
     table."""
@@ -195,19 +237,22 @@ WELL_REACH = 40  # source: own choice SAI 25.12.2026, not measured - Daniel's to
 # not measured
 
 
-def uncovered(buildings, wells, reach, home):
+def uncovered(buildings, wells, reach, home, skip=()):
     """Where her next well goes, or None when every building of hers has a well within `reach`: at her keep while she
     has none - the middle of her castle -, else at the building of hers that lies farthest from every well.
-    A fire watch walks to the nearest burning building of her team however far it is (shc-lexicon fire_rules.json,
-    read from the game's code); what a well near a building gains is his way there. In team probe 41 (25.12.2026) a
-    fire that began at one quarry had six buildings alight 370 ticks later and 62, all her hovels among them, after
-    2800."""
+    `skip`: buildings she found no place for a well at - they are passed over.
+    A fire watch walks to the nearest burning building of her team that he can walk to (shc-lexicon
+    fire_rules.json, read from the game's code); what a well near a building gains is his way there. The distance
+    here is counted over the tiles, not along his way: a quarry behind water is not covered by a well on this
+    side, and she does not know it. In team probe 41 (25.12.2026) a fire that began at one quarry had six buildings
+    alight 370 ticks later and 62, all her hovels among them, after 2800."""
     if not wells:
         return home
 
     def off(tile):
         return min(distance(tile, well) for well in wells)
 
+    buildings = [tile for tile in buildings if tile not in skip]
     far = max(buildings, key=lambda tile: (off(tile), tile), default=None)
     if far is None or off(far) <= reach:
         return None

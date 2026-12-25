@@ -33,6 +33,11 @@ WHOM SHE RECRUITS (needs), the most urgent first:
 A need that is open takes the peasants at her fire before a workplace does (her starter, run.py): in team probe 14
 her workplaces took every peasant, and Daniel's ally stood without one swordsman until tick 7028 with 2764 gold.
 
+HER STANCE (ai/samurai/ai.json, "stance"; Daniel 25.12.2026: "[his words, kept local]"):
+  defend   she defends and raids. She raises no host and goes against no lord; the gold her defence would cost if
+           an enemy's whole army came at her she keeps (watch_chest) - she recruits when it comes, not before
+  conquer  as described here: a host against one enemy, and his lord
+
 WHAT HER FIGHTERS DO (Council.decide) - several things at once, each with as many units as it takes (Daniel 19.10.2026:
 "nur zum Verteidigen ist das Overkill ... danach besser verteilen um auch zu raiden"; 25.12.2026: "ohne unnötige
 einheiten vom angriff anzuziehen"):
@@ -214,9 +219,17 @@ PURPOSES = (
 )  # what she recruits for; without one of them open nobody is recruited
 
 
+STANCES = ("conquer", "defend")  # ai/samurai/ai.json, "stance" - explained in the head of this file
+
+
 def distance(a, b):
     """Chessboard distance, as ai/hands/hands.py counts it."""
     return max(abs(a[0] - b[0]), abs(a[1] - b[1]))
+
+
+def defends_only(s):
+    """Whether she goes against no lord in this match (her stance, in the head of this file)."""
+    return s.get("stance") == "defend"
 
 
 def target(s):
@@ -360,7 +373,7 @@ def needs(s):
     if lit:
         worst = max(lit, key=lambda p: (lit[p], -p))
         wanted.append(("defence", lit[worst], worst, lit[worst] - guard))
-    enemy = target(s)
+    enemy = None if defends_only(s) else target(s)
     if enemy is not None:
         size = strike_size(s, enemy)
         held = s.get("held", ())
@@ -378,9 +391,12 @@ def needs(s):
             need = {"purpose": purpose, "unit_type": ARAB_SWORDSMAN, "size": size}
             entry = dict(need, missing=missing, against=against)
             raid = next((at for at, other in enumerate(found) if other["purpose"] == "raid"), None)
-            if purpose == "defence" and raid is not None:
+            defending = any(what == "defence" and lacking > 0 for what, _, _, lacking in wanted)
+            if defending and raid is not None:
                 # her keep before her raids: the peasants at her fire go to her defence first. Team probe 38
-                # (25.12.2026): while 24 swordsmen came at her she recruited 14 slaves, with 1 to 18 peasants free
+                # (25.12.2026): while 24 swordsmen came at her she recruited 14 slaves, with 1 to 18 peasants free.
+                # Also while her host is short of more men than her defence: the swordsmen are the same men (the
+                # sixth checker's T5 - the better her gold, the sooner she had recruited slaves instead)
                 found.insert(raid, entry)
             else:
                 found.append(entry)
@@ -393,7 +409,10 @@ def chest(s):
     a bigger host costs beyond that is not set aside: she raises it when her gold pays all of it (needs); until then
     the rest of her gold works in her economy. 0 before that time and without an enemy.
     The third checker's P2 (25.12.2026): the chest grew with the enemy's garrison without a limit (8240 gold
-    against 100 swordsmen), also while she held, and with her people unhappy it locked her start gold at tick 0."""
+    against 100 swordsmen), also while she held, and with her people unhappy it locked her start gold at tick 0.
+    While she only defends (her stance): the gold her defence would cost (watch_chest)."""
+    if defends_only(s):
+        return watch_chest(s)
     enemy = target(s)
     if enemy is None:
         return 0
@@ -403,6 +422,30 @@ def chest(s):
     if s["tick"] < earliest or not host_due(s, missing):
         return 0
     return max(0, missing) * PRICE[ARAB_SWORDSMAN]
+
+
+def watch_chest(s):
+    """The gold she keeps for her defence while she goes against no lord: the price of the swordsmen she would be
+    short of if the whole army of an enemy came at her now - as many as win against all his fighters beside her
+    shooters, by the reckoning of a fight, less her men at home and the ones on their way to her post. Of several
+    enemies the one that takes most. She does not recruit them before an army comes (needs): recruits show 32 to
+    64 ticks after the order, and an army walks for thousands of ticks - until then the gold is hers to count on,
+    and the peasants work. 0 while she has no list of the units.
+    Not measured in the game: whether the time an army takes is always enough, and what the Snake sends at once -
+    its whole army is the careful side."""
+    at_castle, afield = s.get("defence_kinds"), s.get("field_kinds")
+    if not at_castle and not afield:
+        return 0
+    have = at_home(s) + s.get("coming", {}).get(ARAB_SWORDSMAN, 0)
+    worst = 0
+    for place in s["enemies"]:
+        his = dict((at_castle or {}).get(place, {}))
+        for kind, number in (afield or {}).get(place, {}).items():
+            his[kind] = his.get(kind, 0) + number
+        if his:
+            takes = battle.needed(his, ARAB_SWORDSMAN, FIGHT, beside=s.get("home_kinds"))
+            worst = max(worst, takes)
+    return max(0, worst - have) * PRICE[ARAB_SWORDSMAN]
 
 
 def recruit(s):
@@ -532,7 +575,8 @@ class Council:
         plan = self._tasks(s)
         used = {nr for units, _order in plan for nr in units}
         rest = [nr for nr in melee if nr not in used]
-        waiting = "gather_for_strike" if target(s) is not None else "guard_home"
+        gathers = target(s) is not None and not defends_only(s)
+        waiting = "gather_for_strike" if gathers else "guard_home"
         plan.append((rest, self._order(s, "guard", "guard", beside(s["home"]), waiting, s["me"])))
         plan.append((ranged, self._order(s, "guard", "guard", s["home"], "guard_home", s["me"])))
         plan.append(self._raid(s))
@@ -703,8 +747,12 @@ class Council:
         Each of them gets so many of her men as win against one of his kind by the reckoning of a fight - the nearest
         of hers, and the enemy nearest to her keep first: that is where her lord stands. With fewer men than that
         takes the enemies farthest from her keep get nobody - one man who does not win against his enemy is lost for
-        nothing. Men who are left over are dealt out evenly. A man keeps his enemy while that one stands at her
-        keep: else every picture would send him elsewhere.
+        nothing: they go to the enemies who have theirs. Men who are left over are dealt out evenly over those. A
+        man keeps his enemy while that one stands at her keep: else every picture would send him elsewhere - but
+        the men an enemy has beyond what he takes are taken off him when another enemy has too few and nobody is
+        free (the sixth checker's T1, 25.12.2026: the first attacker within 40 tiles got all her men, and the ones
+        who came after him got nobody until he had fallen - at 18 of 22 attackers nobody went, by her record of
+        team probe 38).
         Until 25.12.2026 all of them went at one enemy, and at the next one a picture later. Her record of the
         assault of team probe 38: up to 23 attackers at her keep, and in 3700 ticks her 17 orders named 5 of them -
         34 swordsmen and 8 archers fell to 24 swordsmen who went at her lord; in team probe 39 two assaults left her
@@ -719,6 +767,11 @@ class Council:
         for nr, foe in self.marks.items():
             at[foe].append(nr)
         free = [nr for nr in guard if nr not in self.marks]
+        by_kind = {}
+        for foe in order:
+            if kind[foe] not in by_kind:
+                by_kind[kind[foe]] = max(1, battle.needed({kind[foe]: 1}, ARAB_SWORDSMAN, FIGHT))
+        takes = {foe: by_kind[kind[foe]] for foe in order}
 
         def give(foe, number):
             free.sort(key=lambda nr: (distance(positions[nr], there[foe]), nr))
@@ -727,18 +780,31 @@ class Council:
                 at[foe].append(nr)
             del free[:number]
 
-        takes = {}
-        for foe in order:
-            if not free:
+        # the men an enemy has beyond what he takes - the left-over ones of an earlier picture - are taken off him
+        # while another enemy has fewer than he takes and no free man is left for that one: the man farthest from
+        # him first, of the enemy who has most to spare
+        short = sum(max(0, takes[foe] - len(at[foe])) for foe in order) - len(free)
+        while short > 0:
+            rich = max(order, key=lambda foe: (len(at[foe]) - takes[foe], -order.index(foe)))
+            if len(at[rich]) <= takes[rich]:
                 break
-            if kind[foe] not in takes:
-                takes[kind[foe]] = max(1, battle.needed({kind[foe]: 1}, ARAB_SWORDSMAN, FIGHT))
-            # an enemy who has more of her men than that already - the left-over ones of an earlier picture - takes
-            # none of the free ones before each of the others has his
-            give(foe, max(0, takes[kind[foe]] - len(at[foe])))
+            gone = max(at[rich], key=lambda nr: (distance(positions[nr], there[rich]), nr))
+            at[rich].remove(gone)
+            del self.marks[gone]
+            free.append(gone)
+            short -= 1
+        for foe in order:
+            want = takes[foe] - len(at[foe])
+            if want <= 0:
+                continue
+            if len(free) < want:
+                break  # too few are left to win against him: they go to the enemies who have theirs
+            give(foe, want)
+        # the rest evenly over the enemies who have as many as they take; when none has, all at the nearest to her keep
+        served = [foe for foe in order if len(at[foe]) >= takes[foe]] or order[:1]
         turn = 0
         while free:
-            give(order[turn % len(order)], 1)
+            give(served[turn % len(served)], 1)
             turn += 1
         # an enemy nobody goes at gets an order without men: decide() passes it over
         return [
@@ -825,7 +891,8 @@ class Council:
         raise each other to 83 and 56 swordsmen (team probe 26); as a gate before setting off it was a dead end -
         she recruits to what her reckoning asks for and never had the men on top (the fourth checker's Q1 and Q2)."""
         free = [nr for nr in s["army"]["melee"] if nr not in taken]
-        if not s["enemies"] or s["tick"] < NO_LORD_ATTACK_BEFORE:
+        if not s["enemies"] or s["tick"] < NO_LORD_ATTACK_BEFORE or defends_only(s):
+            # no host before Daniel's tick, and none at all while she only defends (her stance)
             self.party = None
             return []
         enemy = self._goal(s)

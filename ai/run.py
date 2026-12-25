@@ -179,6 +179,17 @@ COMFORTS = (
     economy.CHAPEL,
 )  # what she builds for popularity, where the game's table has it
 SAFETY = (economy.WELL,)  # what she builds against fire, where the game's table has it
+STORES = (
+    STOCKPILE,
+)  # what she builds so that her wares have somewhere to lie, where the table has it
+PURCHASE_TRIES = (
+    2  # source: own choice SAI 25.12.2026, not measured - Daniel's to decide: after so many
+)
+# lots of ale in a row that did not arrive in her store she leaves ale for this game month
+INN_MONTHS = 24  # source: own choice SAI 25.12.2026, not measured - Daniel's to decide: the game months within
+# which the price of an inn has to come back. An inn stands for the rest of the match; by the base game's prices one
+# that covers 30 people brings 9 to 16 gold a month beyond its ale and costs 180 (100 gold, 20 wood at 4): back in 11
+# to 20 months. With the 9 to 12 months she allows gold turned into wood (months_left) no inn would ever pay
 WELL_TRIES = 2  # source: own choice SAI 25.12.2026, not measured - Daniel's to decide: after so many wells in a row
 # that did not come about she leaves the well for this game month. A building that never comes about would hold
 # every other one back: she gives one building order at a time
@@ -186,6 +197,7 @@ EXPERIENCE = "worths.jsonl"  # next to her records: one line for every month end
 PRIOR = os.path.join(
     HERE, "catalog", "worths.json"
 )  # what she is told before she has month ends of her own
+SELECTION = os.path.join(HERE, "samurai", "ai.json")  # her selection: among other things her stance
 WARES = {
     works.FRUIT: ("Äpfel", "Äpfeln"),
     works.WOOD: ("Holz", "Holz"),
@@ -228,6 +240,7 @@ PURPOSE_TEXT = {  # what a purpose is called in her lines (ai/record/record.py P
     "castle": "Schutz für ihren Kornspeicher",
     "fire_watch": "Feuerwache für ihre Gebäude - nur sie löscht, wenn eines brennt",
     "popularity": "Beliebtheit, die die Steuer trägt",
+    "goods_store": "Platz im Lager - jedes Feld fasst nur eine Ware, und was keinen Platz findet, kommt nicht an",
 }
 NO_MESSAGES = (
     0  # source: WinUser.h, wake mask 0 - only the handles end the sleep, no window message
@@ -288,9 +301,13 @@ class Player:
         experience=None,
         game_key=None,
         known=None,
+        stance="conquer",
     ):
         self.send, self.table, self.read_file, self.say = self.watched(send), table, read_file, say
         self.seat_kept = seat_kept
+        # whether she goes for the lords ("conquer") or defends and raids only ("defend"): ai/samurai/ai.json, read
+        # by her starter; ai/brain/army.py says what each means
+        self.stance = stance
         # the file her month ends are written to (her experience for later matches) and what tells this game and
         # its balance from another one in it
         self.experience, self.game_key = experience, game_key
@@ -303,7 +320,7 @@ class Player:
         self.order_ticks = order_ticks
         self.types = {name: table[name]["laufzeit"] for name in PLAN}
         self.types.update(
-            {name: table[name]["laufzeit"] for name in COMFORTS + SAFETY if name in table}
+            {name: table[name]["laufzeit"] for name in COMFORTS + SAFETY + STORES if name in table}
         )
         # her wells, the corner tile of every building of hers (None without the list), the tile her next well goes
         # to, and how many wells in a row did not come about
@@ -364,7 +381,15 @@ class Player:
         self.ring_at, self.ring_whole, self.ring_looked = None, False, None
         # ware -> the whole months a chain has been staffed and brought nothing; the game month in which the
         # market took no purchase of hers; the gold set aside for her host at her last view with the lists
-        self.barren, self.market_shut, self.chest_seen = {}, None, 0
+        self.barren, self.shut, self.chest_seen = {}, {}, 0
+        # the parts of her stockpile in the list of this view (None without it); whether a ware she wanted to
+        # buy found no room there at her last view; lots in a row that did not arrive, by ware; whether a
+        # building of hers has burned in this match; the buildings she found no place for a well at this month
+        self.slots, self.no_room, self.missed, self.burned, self.dry = None, False, {}, False, set()
+        # what she chose her rations by (economy.household); the pieces of food a month her farms leave open
+        # at that level; the game months in a row in which she set out to brew and no barrel came; whether a
+        # barrel of her own has come in this match
+        self.fed_by, self.food_short, self.ale_dry, self.ale_seen = None, 0, 0, False
         self.food_low = None  # the least food in her store at her views of the game month that runs
         self.no_place_said = set()  # the buildings she has said "no free place" of in this match
         self.pit_tiles, self.pit_asked, self.pit_bad = None, {}, set()
@@ -401,7 +426,8 @@ class Player:
         self.month, self.growing, self.rations = None, True, None
         # the pieces of food her farms brought in the month that ended (None: no whole month yet), the gold a month
         # her household leaves by her reckoning, the inns that pay now, whether she brews her ale herself, and for
-        # each ware she bought beside wood the stock and tick of a purchase that has not shown in her store yet
+        # each ware she bought beside wood the stock, the tick and the pieces of a purchase that has not shown in
+        # her store yet
         self.food_brought, self.gold_left, self.inns_due, self.own_ale = None, None, 0, False
         self.awaited = {}
         # her apple farms (eco.seasoning): the first farm of the group she is planting; what she last found - (week
@@ -882,7 +908,7 @@ class Player:
             self.trees = self.hands.tree_list(self.read_file)
             self.say("%d Bäume auf der Karte gelesen." % len(self.trees))
             self.note("event", tick, name="trees_read", trees=len(self.trees))
-        for code in PLAN + tuple(code for code in COMFORTS + SAFETY if code in self.types):
+        for code in PLAN + tuple(c for c in COMFORTS + SAFETY + STORES if c in self.types):
             if code not in self.price:
                 price = self.hands.price(self.types[code])
                 if price is None:
@@ -1021,11 +1047,17 @@ class Player:
         leading = seen is not None and self.leads(view)
         units = situation.units_seen(seen["units"], self.slot) if leading else None
         picture = situation.read(view, units, self.standing(view), self.slot)
+        picture["stance"] = self.stance
+        if self.stance == "defend":
+            self.once(
+                "Vorgabe für diese Partie: Sie verteidigt und raidet nur. Sie stellt kein Heer auf und zieht gegen "
+                "keinen Lord. Das Gold, das ihre Abwehr kosten würde, hält sie zurück."
+            )
         if units:
             self.lock(tick, units, self.slot)
         self.doors, self.built, self.stores, self.huts, self.farms = None, [], [], [], None
         self.wells, self.own_tiles = [], None
-        self.piles, self.quarries = [], []
+        self.piles, self.quarries, self.slots = [], [], None
         if seen:
             listed = seen["buildings"]
             self.doors = layout.doors(listed)
@@ -1036,6 +1068,9 @@ class Player:
             self.piles = layout.owned(listed, self.slot, self.pile_type)
             self.quarries = layout.by_age(listed, self.slot, self.types[works.QUARRY])
             self.own_tiles = layout.tiles_of(listed, self.slot)
+            self.slots = layout.parts(listed, self.slot, self.pile_type)
+            if layout.burning(listed, self.slot):
+                self.burned = True
             if economy.WELL in self.types:
                 self.wells = layout.owned(listed, self.slot, self.types[economy.WELL])
             pit = self.table.get(castle.PIT)
@@ -1124,7 +1159,13 @@ class Player:
                 if gain > 0:
                     self.made[ware] = self.made.get(ware, 0) + gain
         self.seen_goods = dict(goods)
+        # of the month that ends with this view, before close_month empties her counts: the food she saw
+        # come in, the food she bought, and the barrels that came beyond the ones she bought
+        food_in = sum(self.made.get(ware, 0) for ware in works.FOOD)
+        food_bought = sum(self.bought.get(ware, 0) for ware in works.FOOD)
+        brewed = self.made.get(works.ALE, 0) - self.bought.get(works.ALE, 0)
         low = picture["food"] if self.food_low is None else min(self.food_low, picture["food"])
+        month_low = low  # the least food in her store at her views of the month that ends
         if ended or self.staff is None:
             # the view that closes the month counts for it too (the fifth checker's S9: a store empty at the close
             # still read as "never empty")
@@ -1147,6 +1188,14 @@ class Player:
             # what the map had no place for a month ago she asks for again: fire and the axe make room
             self.no_place -= self.full
             self.full = set()
+            self.dry = set()
+            # her own ale: a barrel that came beyond the ones she bought was brewed; RECENT months in a row
+            # of brewing without one end the try (ale_source) - until 25.12.2026 a brewery that could not
+            # run kept her from buying ale for good, and her inns stood dry (the sixth checker's T6)
+            if brewed > 0:
+                self.ale_seen, self.ale_dry = True, 0
+            elif self.own_ale:
+                self.ale_dry += 1
             self.wood_built, self.wood_before = 0, self.wood_built
             if not ended["whole"]:
                 ended = None
@@ -1154,17 +1203,27 @@ class Player:
             made = None
             if ended:
                 # what her farms brought: what her stock grew by and what she sold of it (ended["food"]) and what
-                # her people ate meanwhile, by the game's food clock
+                # her people ate meanwhile, by the game's food clock - less what she bought, which is no harvest.
+                # A store that stood empty at one of her views: her people did not eat their fill, and all she
+                # knows is what she saw come in (the sixth checker's T4: with no farm at all her books said
+                # 17 pieces brought, she was "not hungry" and lived on bought food)
                 people = picture["population"] - ended["people"] / 2
-                made = ended["food"] + economy.eaten_a_month(
-                    people, picture["rations"], economy.HELD_FOOD_PERCENT
-                )
+                eaten = economy.eaten_a_month(people, picture["rations"])
+                grown = ended["food"] + eaten if month_low > 0 else max(ended["food"], food_in)
+                made = max(0, grown - food_bought)
             self.food_brought = made
-            self.rations, _tax, gold = economy.household(
-                picture, self.growing, self.food_price(picture), made=made
+            self.rations, _tax, gold, self.fed_by = economy.household(
+                picture,
+                self.growing,
+                self.food_price(picture),
+                made=made,
+                buy=self.food_cost(picture),
+                gold=max(0, picture["gold"] - army.GOLD_RESERVE),
             )
             # only a level she reckoned from a month of her own names its gold
             self.gold_left = None if made is None else gold
+            fill = economy.eaten_a_month(picture["population"], self.rations)
+            self.food_short = 0 if made is None else max(0, fill - made)
         self.ended = ended
 
     def food_price(self, picture):
@@ -1249,7 +1308,9 @@ class Player:
             self.piled = grown - self.fed
         self.fed = set()
         self.staff, self.made, self.month_goods = staff, {}, dict(picture["goods"])
-        self.bought, self.bought_at = {}, None
+        # what she bought and has not seen in her store yet comes in in the month that begins: it is bought there
+        self.bought = {ware: pieces for ware, (_, _, pieces) in self.awaited.items()}
+        self.bought_at = None
 
     def food_made(self, picture, ended, workers):
         """ware -> the pieces of food her farms and bakers brought in the month that ends, by her books: what her
@@ -1548,11 +1609,19 @@ class Player:
                 )
             else:
                 reckoned = ""
-                if self.gold_left is not None:
+                if self.gold_left is not None and self.fed_by == "gold":
                     reckoned = (
                         " Nach ihrer Rechnung bleibt so am meisten Gold im Monat: %+d (die Steuer, die ihre "
                         "Beliebtheit dann trägt, weniger die Nahrung, die ihre Leute essen)."
                         % round(self.gold_left)
+                    )
+                elif self.gold_left is not None:
+                    # she took the level that gains most popularity, not the one that leaves most gold (the
+                    # sixth checker's T13: her line named "am meisten Gold" with -192 beside 0)
+                    reckoned = (
+                        " So steigt ihre Beliebtheit am schnellsten; nach ihrer Rechnung bleiben dabei im "
+                        "Monat %+d Gold (die Steuer, die ihre Beliebtheit dann trägt, weniger die Nahrung, "
+                        "die ihre Leute essen)." % round(self.gold_left)
                     )
                 self.say(
                     "Takt %d: stellt die Rationen von Stufe %d auf Stufe %d. Zweck: %s. Nahrung im Lager: %d.%s"
@@ -1736,7 +1805,7 @@ class Player:
         enemies = set(s["enemies"])
         self.held = {place: size for place, size in self.held.items() if place in enemies}
         self.raised = {place: size for place, size in self.raised.items() if place in enemies}
-        enemy = army.target(s)
+        enemy = None if army.defends_only(s) else army.target(s)
         if enemy is None:
             return self.held_at()
         kind = army.ARAB_SWORDSMAN
@@ -2094,6 +2163,8 @@ class Player:
             return self.quarries[-1]
         if code in AT_THE_STOCKPILE and self.piles:
             return hands.nearest(self.piles, self.home)
+        if code == STOCKPILE:
+            return self.pile_site()
         return self.home
 
     def tree_with_room(self):
@@ -2125,7 +2196,7 @@ class Player:
         """(code name, ware, why) of the workplace her reckoning names for a free peasant (ai/brain/works.py), or None.
         A chain is offered when the map has the place its next workplace needs and she can pay what that costs
         beside wood: the gold beyond her reserve and beyond what her open needs for fighters take, and the stone.
-        She is hungry while her food would not last until a farm planted now has borne for a month.
+        She is hungry while her farms bring less than her people eat (hungry).
         `without`: chains she does not add to now (her apple farms while their trees ripen). `own`: her own wood,
         when `picture` counts in the wood her gold can buy."""
         if self.prices is None:
@@ -2198,8 +2269,15 @@ class Player:
         have, gold = s["have"], self.gold_to_spare(picture)
         standing = have.get(inn, 0)
         worths = [self.value(ware) for ware in works.CHAINS]
-        worker = max((worth for worth in worths if worth is not None), default=0)
-        barrel, self.own_ale = self.ale_source(picture, worker)
+        best = max((worth for worth in worths if worth is not None), default=0)
+        barrel, self.own_ale = self.ale_source(picture, best)
+        # an innkeeper costs her what he would bring elsewhere - nothing while peasants sit at her fire whom no
+        # workplace waits for (the sixth checker's T7: the best chain's number made good inns look poor then)
+        worker = 0 if idle and growth.free(s) > 0 else best
+        # what a new inn costs her: its gold, and its wood at the market's price. The barrels its keeper fetches
+        # first are no part of it: they are the ale of its first months, and that is reckoned by the month
+        wood = (self.buying or {}).get(works.WOOD, 0)
+        price = self.price[inn]["gold"] + self.price[inn]["wood"] * wood
         more = economy.inns_that_pay(
             picture,
             standing,
@@ -2208,6 +2286,10 @@ class Player:
             worker,
             barrel,
             made=self.food_brought,
+            price=price,
+            months=INN_MONTHS,
+            buy=self.food_cost(picture),
+            gold=max(0, picture["gold"] - army.GOLD_RESERVE),
         )
         self.inns_due = more
         self.keep[works.ALE] = standing + more + 1  # the ale her inns need she does not sell
@@ -2230,6 +2312,8 @@ class Player:
         full = -(-picture["population"] // economy.INN_COVERS)
         chain = len(works.CHAINS[works.ALE])
         own = economy.brews(value, sale, buy, worker, full * economy.drunk_a_month(), chain)
+        if buy and self.ale_dry >= RECENT:
+            own = False  # so many months of brewing brought no barrel: she buys
         if own and value and sale:
             return worker * sale / value, True
         return buy or 0, own
@@ -2252,71 +2336,147 @@ class Player:
         )
         return self.food_brought < eaten
 
+    def food_cost(self, picture):
+        """What the market takes for a piece of its cheapest food; 0 without a market or its prices - then she
+        cannot buy any."""
+        if not self.buying or not picture["buildings"].get(economy.MARKET_TYPE):
+            return 0
+        kind = economy.cheapest_food(self.buying)
+        return self.buying[kind] if kind is not None else 0
+
+    def food_lots(self, picture):
+        """How many lots of food she buys now: one when her granary stands empty; and while her farms bring less
+        than her people eat at the ration level she has settled on (books: `food_short`), as many as bring her
+        stock to what they eat in a game week. None while she has settled on no rations."""
+        level = picture["rations"] if self.rations is None else self.rations
+        if level <= 0:
+            return 0
+        if self.food_short > 0:
+            weeks = economy.MONTH_TICKS // economy.WEEK_TICKS
+            gap = economy.eaten_a_month(picture["population"], level) / weeks - picture["food"]
+            if gap > 0:
+                return int(-(-gap // economy.LOT))
+        return 1 if picture["food"] <= 0 else 0
+
+    def arrived(self, tick, goods):
+        """Her purchases that have not shown in her store yet: one that shows now has arrived; one whose time is
+        over has not. Nobody takes a barrel of ale out of her store within that time, so a lot of ale that does not
+        show did not arrive: it leaves her books of the month, and after PURCHASE_TRIES of them in a row she leaves
+        ale for this game month. Food her people eat between two of her views: of a lot of food that does not show
+        she cannot tell, and it stays in her books."""
+        waiting = {}
+        for ware, (before, since, pieces) in self.awaited.items():
+            if goods.get(ware, 0) > before:
+                self.missed.pop(ware, None)
+            elif self.order_ticks is None or tick - since <= self.order_ticks:
+                waiting[ware] = (before, since, pieces)
+            elif ware == works.ALE:
+                self.bought[ware] = max(0, self.bought.get(ware, 0) - pieces)
+                self.missed[ware] = self.missed.get(ware, 0) + 1
+                self.note("outcome", tick, order_tick=since, ware=ware, result="not_arrived")
+                if self.missed[ware] >= PURCHASE_TRIES:
+                    self.missed[ware] = 0
+                    self.shut[ware] = tick // economy.MONTH_TICKS
+                    self.say(
+                        "Takt %d: Zum %d. Mal in Folge ist gekauftes Bier nicht in ihrem Lager angekommen. Sie "
+                        "fragt im nächsten Monat wieder danach." % (tick, PURCHASE_TRIES)
+                    )
+        self.awaited = waiting
+
     def supply(self, view, picture):
-        """What she buys at her market beside wood (stock_up): ale for her inns, and food when her granary stands
-        empty. One lot at a time, and none again before the eye shows the last one in her store.
-        Ale: while inns of hers stand or pay (comforts), none lies in her store and she does not brew it herself.
-        Daniel 25.12.2026: in the base game players buy ale instead of a hop farm and a brewery, "[his words, kept local]" - a barrel costs 20 gold there and an inn pours one in 7.2 game months, while her own chain
-        brought three barrels in 17 months of team probe 31. Which of the two it is she reckons from the game's
-        prices (ale_source).
-        Food: only with an empty granary. By the base game's prices a bought piece costs 8 gold, a head eats for
-        1.28 gold a month and pays 1.20 gold of tax at level 7 - buying is for the gap, not for a living (Daniel
-        25.12.2026: "im notfall ... Essen kaufen"). The cheapest kind the market sells."""
+        """What she buys at her market beside wood (stock_up): food when her granary runs dry, and ale for her inns.
+        One purchase of a ware at a time, and none again before the eye shows the last one in her store.
+        Food first - an empty granary does not wait for ale. She buys it when her granary stands empty, and a game
+        week ahead while her farms bring less than her people eat at the ration level she has settled on (books:
+        her household reckoned that level with what the missing pieces cost at the market) - the cheapest kind the
+        market sells. Only her reserve is kept back from it. By the base game's prices a bought piece costs 8 gold,
+        a head eats for 1.28 gold a month and pays 1.20 gold of tax at level 7: buying is for the gap, not for a
+        living (Daniel 25.12.2026: "im notfall ... Essen kaufen").
+        Ale: while inns of hers stand or pay (comforts) and none lies in her store - also while she tries her own
+        ale chain without a number for it (ale_source), until a barrel of her own has come. Daniel 25.12.2026: in the base game players buy ale
+        instead of a hop farm and a brewery, "[his words, kept local]". A barrel needs room in her stockpile:
+        an empty part, or one that holds ale and has room. Without it she buys none and her next building is
+        another stockpile block (wish). The sixth checker's T2 (25.12.2026): with her four parts full she
+        "bought" a lot at every view, nothing arrived, and no inn was ever built - seen in Daniel's match of that
+        noon: the first two purchases of each place did not arrive.
+        A ware the market took no purchase of is left for this game month - that ware only (T11: a refused lot of
+        ale had stopped the food for an empty granary too)."""
         tick = view["tick"]
         market = picture["buildings"].get(economy.MARKET_TYPE)
+        self.no_room = False
         if self.stopped or not self.buying or not market:
             return
-        if self.market_shut == tick // economy.MONTH_TICKS:
-            return  # the market took no purchase of hers this game month
+        month = tick // economy.MONTH_TICKS
         goods, spare = picture["goods"], self.gold_to_spare(picture)
-        # a purchase is awaited until the eye shows more of the ware than before it, or the time for it is over
-        self.awaited = {
-            ware: (before, since)
-            for ware, (before, since) in self.awaited.items()
-            if goods.get(ware, 0) <= before
-            and (self.order_ticks is None or tick - since <= self.order_ticks)
-        }
-        wanted = []
-        if economy.INN in self.types and not self.own_ale:
+        self.arrived(tick, goods)
+        wanted = []  # (ware, purpose, lots, her inns)
+        lots, kind = self.food_lots(picture), economy.cheapest_food(self.buying)
+        if lots and kind is not None:
+            wanted.append((kind, "food", lots, 0))
+        if economy.INN in self.types:
             standing = picture["buildings"].get(self.types[economy.INN], 0)
-            if (standing or self.inns_due) and goods.get(works.ALE, 0) < 1:
-                wanted.append((works.ALE, "popularity", standing))
-        if picture["food"] <= 0 and picture["rations"] > 0:
-            kind = economy.cheapest_food(self.buying)
-            if kind is not None:
-                wanted.append((kind, "food", 0))
-        for ware, purpose, standing in wanted:
+            # she brews, and a barrel of her own has come or her books know what her ale chain brings: then her
+            # brewery fills her inns. While she only tries the chain she buys beside it (the sixth checker's T6)
+            brewed = self.own_ale and (self.ale_seen or self.value(works.ALE) is not None)
+            if (standing or self.inns_due) and goods.get(works.ALE, 0) < 1 and not brewed:
+                wanted.append((works.ALE, "popularity", 1, standing))
+        for ware, purpose, lots, standing in wanted:
             price, stock = self.buying.get(ware), goods.get(ware, 0)
-            if ware in self.awaited:
-                continue  # her last purchase has not shown in her store yet
+            if ware in self.awaited or self.shut.get(ware) == month or not price:
+                continue
+            if ware == works.ALE and not layout.room_for(self.slots, ware, economy.LOT):
+                self.no_room = True
+                if self.once_for("no_room", month):
+                    self.say(
+                        "Takt %d: Für Bier ist in ihrem Lager kein Feld frei - jedes Feld fasst nur eine Ware. Sie "
+                        "kauft keines, bevor ihr Lager einen weiteren Block hat." % tick
+                    )
+                continue
             # an empty granary does not wait for her fighters: only her reserve is kept back from the food
             free = spare if ware == works.ALE else picture["gold"] - army.GOLD_RESERVE
-            if not price or free < price * economy.LOT:
+            lots = min(lots, int(free // (price * economy.LOT)))
+            if lots <= 0:
                 continue
             because = {"stock": stock, "gold": picture["gold"]}
             order = {"verb": "buy", "ware": ware, "because": because, "purpose": purpose}
-            try:
-                taken = self.hands.buy(ware)
-            except hands.NotStamped:
-                self.note("order", tick, answer="not_stamped", number=0, **order)
-                self.halt(tick, "Ein Kauf am Markt")
-                return
-            answer, number = ("queued", economy.LOT) if taken else ("refused", 0)
-            self.note("order", tick, answer=answer, number=number, **order)
-            if not taken:
-                self.market_shut = tick // economy.MONTH_TICKS
+            bought = 0
+            for _lot in range(lots):
+                try:
+                    taken = self.hands.buy(ware)
+                except hands.NotStamped:
+                    self.note(
+                        "order", tick, answer="not_stamped", number=bought * economy.LOT, **order
+                    )
+                    self.halt(tick, "Ein Kauf am Markt")
+                    return
+                if not taken:
+                    break
+                bought += 1
+            pieces = bought * economy.LOT
+            self.note(
+                "order", tick, answer="queued" if bought else "refused", number=pieces, **order
+            )
+            if not bought:
+                self.shut[ware] = month
                 self.once(
                     "Das Spiel nimmt den Kauf von %s am Markt nicht an. Sie versucht es im nächsten Monat wieder."
                     % WARES[ware][1]
                 )
-                return
-            self.awaited[ware] = (stock, tick)
-            self.bought[ware] = self.bought.get(ware, 0) + economy.LOT
-            spare -= price * economy.LOT
+                continue
+            self.awaited[ware] = (stock, tick, pieces)
+            self.bought[ware] = self.bought.get(ware, 0) + pieces
+            spare -= price * pieces
             if ware != works.ALE:
+                empty = picture["food"] <= 0
+                why = (
+                    "Ihr Kornspeicher ist leer."
+                    if empty
+                    else "Ihre Höfe bringen weniger, als ihre Leute essen (Vorrat %d)."
+                    % picture["food"]
+                )
                 self.say(
-                    "Takt %d: Ihr Kornspeicher ist leer. Sie kauft %s am Markt (%g Gold das Stück, %d Stück). "
-                    "Zweck: %s." % (tick, WARES[ware][0], price, economy.LOT, PURPOSE_TEXT[purpose])
+                    "Takt %d: %s Sie kauft %s am Markt (%g Gold das Stück, %d Stück). Zweck: %s."
+                    % (tick, why, WARES[ware][0], price, pieces, PURPOSE_TEXT[purpose])
                 )
                 continue
             if standing:
@@ -2338,15 +2498,46 @@ class Player:
                 )
             self.say(
                 "Takt %d: kauft Bier am Markt (%g Gold das Fass, %d Fässer): %s. Zweck: %s.%s"
-                % (tick, price, economy.LOT, why, PURPOSE_TEXT[purpose], brewed)
+                % (tick, price, pieces, why, PURPOSE_TEXT[purpose], brewed)
             )
+
+    def pile_due(self):
+        """Whether her stockpile needs another block: none of its parts is empty, or a ware she wanted to buy found
+        no room in it at her last view. Each part holds one kind of ware, and a ware that finds no part is lost or
+        keeps its carrier standing (docs/research/Spielwissen.md, measured on the PC). Her stockpile kept its four
+        parts through every probe match: wood, stone, iron and one more - a mine or a brewery beyond that brought
+        nothing she could count (the sixth checker's T2: at 188 to 386 of 639 views after tick 9600 no part was
+        free; a brewer stood at his brewery with a finished barrel for 2900 ticks)."""
+        free = layout.free_parts(self.slots)
+        return bool(self.slots) and (self.no_room or free == 0)
+
+    def pile_site(self):
+        """Where the search for another stockpile block starts: a block's side beyond the part of her stockpile that
+        lies nearest to what is carried into it from afar - her nearest stone, else her nearest iron ore, else the
+        tree her next woodcutter goes to -, so that her stockpile grows towards it (Daniel 06.10.2026: a stockpile
+        near the resources is worth more than one at the keep). The game takes a further block only where it
+        touches one of hers (shc-lexicon buildings/stockpile.json): the nearest place it offers is the one."""
+        if not self.piles:
+            return self.home
+        far = None
+        for kind in ("stone", "iron"):
+            if far is None and self.deposits and self.deposits[kind]:
+                far = hands.nearest(self.deposits[kind], self.home)
+        far = far or self.tree_with_room() or self.home
+        part = hands.nearest(self.piles, far)
+        side = self.table[STOCKPILE]["b"]
+
+        def towards(a, b):
+            return a + side * ((b > a) - (b < a))
+
+        return towards(part[0], far[0]), towards(part[1], far[1])
 
     def fire_watch(self, picture, s):
         """The tile her next well goes to, or None. Only a fire watch puts a burning building out, and every well
-        has one: he walks to the nearest burning building of her team, however far that is (shc-lexicon
+        has one: he walks to the nearest burning building of her team that he can walk to (shc-lexicon
         fire_rules.json, read from the game's code). After her opening - her market and her post stand -, with a
         peasant free and the gold for it, she builds one at her keep and one more for every part of her castle that
-        lies farther than layout.WELL_REACH from each of her wells.
+        lies farther than layout.WELL_REACH from each of her wells (wish says when).
         The long probes of 25.12.2026 (team probes 34 to 41): on both of her places buildings burned at 13 to 44 of
         100 of her views, the first between tick 4500 and 8800, and no well stood anywhere. Twice a fire that began
         at one outlying building took a whole town - 62 buildings alight 2800 ticks after the first, all 24 hovels
@@ -2359,7 +2550,7 @@ class Player:
             return None
         if growth.free(s) <= 0 or self.price[well]["gold"] > self.gold_to_spare(picture):
             return None
-        return layout.uncovered(self.own_tiles, self.wells, layout.WELL_REACH, self.home)
+        return layout.uncovered(self.own_tiles, self.wells, layout.WELL_REACH, self.home, self.dry)
 
     def no_well(self, tick, code):
         """A well that did not come about: after WELL_TRIES in a row she leaves it for this game month."""
@@ -2394,14 +2585,23 @@ class Player:
     def wish(self, picture, s, tick, own=None):
         """(code name, the choice of her reckoning it comes from or None, whether it begins a group of apple farms):
         the building she builds next with the wood `picture` and `s` name; (None, None, False) when there is none.
-        `own`: her own wood, when those two count in the wood her gold can buy."""
+        `own`: her own wood, when those two count in the wood her gold can buy.
+        A stockpile block comes before everything else when her stockpile has no part free (pile_due): it costs
+        nothing and takes no peasant, and without it what her people make has nowhere to lie.
+        Her first well comes as soon as she can have one. A further well only when nothing else is wanted, or once
+        a building of hers has burned: the sixth checker's T8 (25.12.2026) - three to four wells went out one after
+        the other ahead of hovels, farms and workplaces, each with a peasant (Daniel's match of that noon: four to
+        five wells on each place from tick 644 on)."""
         work = self.choice(picture, s, own=own)
         comfort = self.comforts(picture, s, work is None)
+        pile = STOCKPILE in self.price and STOCKPILE not in self.no_place
+        if pile and self.pile_due():
+            return STOCKPILE, None, False
         if comfort is not None:
             if economy.next_build(picture, s, self.cost, self.no_place, comfort) == comfort:
                 return comfort, None, False
         self.well_at = self.fire_watch(picture, s)
-        if self.well_at is not None:
+        if self.well_at is not None and (not self.wells or self.burned):
             return economy.WELL, None, False
         code = economy.next_build(picture, s, self.cost, self.no_place, work and work[0])
         begins = False
@@ -2412,6 +2612,8 @@ class Player:
                 work = self.choice(picture, s, without=(works.FRUIT,), own=own)
                 held_back = self.no_place | {growth.APPLE_FARM}
                 code = economy.next_build(picture, s, self.cost, held_back, work and work[0])
+        if code is None and self.well_at is not None:
+            return economy.WELL, None, False
         chosen = work if work and code is not None and work[0] == code else None
         return code, chosen, begins
 
@@ -2424,7 +2626,7 @@ class Player:
         spare = self.gold_to_spare(picture)
         if not price or spare <= 0 or not picture["buildings"].get(economy.MARKET_TYPE):
             return picture["wood"]
-        if self.market_shut == picture["tick"] // economy.MONTH_TICKS:
+        if self.shut.get(works.WOOD) == picture["tick"] // economy.MONTH_TICKS:
             # the market took no purchase of hers this game month: she plans with the wood she has (the third
             # checker's P17: 57 tries and no building, though her 4 wood paid for a hut)
             return picture["wood"]
@@ -2434,6 +2636,10 @@ class Player:
         """The game months her reckoning looks ahead when gold is to be turned into wood: until her host is due - by
         then the gold has to be back. From then on what that host costs is set aside (gold_to_spare), and the rest
         has to be back within economy.PAYBACK_MONTHS."""
+        if army.defends_only(picture):
+            return (
+                economy.PAYBACK_MONTHS
+            )  # no host is due: the gold for her defence is set aside all along
         pace = army.ticks_per_peasant(picture["popularity"]) or 0
         due = army.NO_LORD_ATTACK_BEFORE - army.ATTACK_SIZE * pace
         left = (due - picture["tick"]) / economy.MONTH_TICKS
@@ -2472,7 +2678,7 @@ class Player:
         answer = "queued" if bought else "refused"
         self.note("order", tick, answer=answer, number=bought * economy.LOT, **order)
         if not bought:
-            self.market_shut = tick // economy.MONTH_TICKS
+            self.shut[works.WOOD] = tick // economy.MONTH_TICKS
             self.once(
                 "Das Spiel nimmt den Kauf von Holz am Markt nicht an. Sie baut diesen Monat mit dem Holz, das sie "
                 "hat, und versucht es im nächsten wieder."
@@ -2558,7 +2764,7 @@ class Player:
                 return True
             if not layout.clear_of_doors(place, size, doors):
                 return False
-            return farm or layout.door_is_free(place, size, built)
+            return farm or code == STOCKPILE or layout.door_is_free(place, size, built)
 
         return fits
 
@@ -2617,6 +2823,10 @@ class Player:
             # a hut stands at its tree or not at all: the search ends where the tree's surroundings end
             at_tree = code == growth.HUT and around != self.home
             reach = layout.AT_A_TREE if at_tree else self.reach
+            if code == economy.WELL:
+                # a well farther from its building than its reach covers nothing there: the next one was
+                # ordered at once, 20 wells in one game month for one hut (the sixth checker's T8)
+                reach = min(reach, layout.WELL_REACH)
             place = self.hands.place(self.table[code], around, self.bad, reach, self.allowed(code))
         except hands.NoAnswer as error:
             if not error.wide:
@@ -2633,6 +2843,11 @@ class Player:
                 around
             )  # no place is left at this tree: her next hut goes to another one
             self.decided(tick, code, s, around, None, "tree_full", chosen)
+            return None
+        if place is None and code == economy.WELL and around != self.home:
+            # no place for a well within its reach of this building: she passes the building over this month
+            self.dry.add(around)
+            self.decided(tick, code, s, around, None, "no_place", chosen)
             return None
         if place is None:
             self.no_place.add(code)
@@ -3054,6 +3269,16 @@ def remember(path, row):
         pass
 
 
+def chosen_stance(path):
+    """Her stance from her selection file (ai/samurai/ai.json, "stance"): "defend" or "conquer". A file that cannot
+    be read or names neither: "conquer", as she played before the file had the word."""
+    try:
+        stance = json.load(io.open(path, encoding="utf-8")).get("stance")
+    except (OSError, ValueError, AttributeError):
+        return "conquer"
+    return stance if stance in army.STANCES else "conquer"
+
+
 def told(path, game):
     """{ware: the gold a worker of its chain brings in a month} as measured for this game before (ai/catalog/
     worths.json: every entry names the probe matches it was counted in). Nothing for a game that has no entry."""
@@ -3150,6 +3375,9 @@ def main(argv):
 
     os.makedirs(os.path.join(bridge, "abzug"), exist_ok=True)
     table, game, head = building_table(), game_description(base), commit()
+    stance = chosen_stance(SELECTION)
+    if stance == "defend":
+        say("Vorgabe aus ai/samurai/ai.json: Sie verteidigt und raidet nur (stance: defend).")
     game_key = "%s:%s" % (game.get("instance"), game.get("exe_bytes"))
 
     def send(commands):
@@ -3193,6 +3421,7 @@ def main(argv):
             experience=os.path.join(MATCHES, EXPERIENCE),
             game_key=game_key,
             known=told(PRIOR, game_key),
+            stance=stance,
         )
 
     player = Seats(make, say, slot, also)

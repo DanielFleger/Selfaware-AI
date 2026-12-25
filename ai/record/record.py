@@ -114,6 +114,7 @@ RESULTS = (
     "not_built",  # it did not show it in time
     "recruited",  # the game took "number" recruits of an order: her gold, or the peasants gone from the fire, show it
     "not_recruited",  # it took none
+    "not_arrived",  # a lot of the ware "ware" she bought did not show in her store in time
 )
 VERBS = (
     "recruit",  # "number" units of "unit_type"
@@ -161,6 +162,7 @@ PURPOSES = (  # what a recruit, a building or an order for her castle is for (Da
     "reserve",  # the tax, a sale: gold kept for her next need while none is open
     "castle",  # a wall or a killing pit: it keeps what she has (ai/brain/castle.py)
     "fire_watch",  # a well: its fire watch puts her burning buildings out (ai/run.py, fire_watch)
+    "goods_store",  # a stockpile block: room for her wares, each part holds one kind (ai/run.py, pile_due)
 )
 REASONS = (  # why an order to her fighters was given: ai/brain/army.py REASONS, where each is explained
     "guard_home",
@@ -217,7 +219,7 @@ FIELDS = {  # what a line of each kind may carry beside its kind
     "header": "format language match time_utc written_by commit game map seed seat tick places".split(),
     "event": "tick name place how human_entry current_ai home reach trees costs segment parent prices stone iron months worth castle before".split(),
     "decision": "tick wanted purpose because around place answer".split(),
-    "outcome": "tick order_tick wanted place unit_type number result".split(),
+    "outcome": "tick order_tick wanted place unit_type number ware result".split(),
     "order": "tick verb mode purpose units around to target building unit_type number level ware because answer".split(),
     "month": "tick index made people worth".split(),
     "snapshot": "tick all_knowing units buildings".split(),

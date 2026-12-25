@@ -350,11 +350,16 @@ def test_a_threat_at_home_is_attacked_by_the_melee():
     assert council.mode == "defend"
 
 
-def test_an_attack_is_not_ordered_twice_also_when_another_enemy_comes_nearer():
+def test_an_attack_is_not_ordered_twice_and_a_new_enemy_gets_a_man_the_first_one_has_to_spare():
     council = on_guard()
     council.decide(picture(others=[raider(701, tiles=9)]))
     assert council.decide(picture(others=[raider(701, tiles=8)])) == []
-    assert council.decide(picture(others=[raider(701, tiles=7), raider(702, tiles=2)])) == []
+    # another enemy comes nearer: one of her men wins against a monk, so one of the three is taken off the first
+    # (until 25.12.2026 nobody changed his enemy, and the one who came later got no man - the sixth checker's T1)
+    both = [raider(701, tiles=7), raider(702, tiles=2)]
+    orders = short(council.decide(picture(others=both)))
+    assert [(verb, len(units), whom) for verb, units, whom in orders] == [("attack", 1, 702)]
+    assert council.decide(picture(others=both)) == []
 
 
 def test_when_the_attacked_enemy_is_gone_the_next_one_is_attacked():
@@ -1781,3 +1786,132 @@ def test_the_men_of_hers_who_stand_nearest_to_an_enemy_go_at_him():
     )
     # the enemy nearest to her keep is served first - by the two who stand beside him, not by the first two of her list
     assert short(council.decide(seen)) == [("attack", [103, 104], 700), ("attack", [101, 102], 701)]
+
+
+# --- the sixth checker's findings on her defence (25.12.2026): T1, T5 and T12 ---
+
+
+def test_attackers_who_come_after_the_first_get_the_men_he_has_beyond_what_he_takes():
+    # the first attacker within her radius gets everybody; a picture later eleven more stand at her keep and she has
+    # no man without an enemy
+    first = unit(700, NEAREST, SWORDSMAN, off(HOME, 38))
+    council = on_guard(HOST)
+    council.decide(picture(HOST, others=[first]))
+    assert set(council.marks.values()) == {700} and len(council.marks) == len(HOST)
+    late = [unit(701 + i, NEAREST, SWORDSMAN, off(HOME, 2 + i % 3)) for i in range(11)]
+    orders = short(council.decide(picture(HOST, others=[first] + late)))
+    men = {foe: sum(1 for mark in council.marks.values() if mark == foe) for foe in range(700, 712)}
+    # two win against a swordsman: each of the twelve has his two now, and nobody stands without an enemy
+    assert set(men.values()) == {2} and len(council.marks) == len(HOST)
+    # only the men who changed their enemy got an order: the two who stay at the first one did not
+    assert sorted(nr for order in orders for nr in order[1]) == sorted(
+        nr for nr, foe in council.marks.items() if foe != 700
+    )
+    # and nothing moves at the next picture
+    assert council.decide(picture(HOST, others=[first] + late)) == []
+
+
+def test_men_are_taken_off_an_enemy_only_while_another_has_too_few_and_never_below_what_he_takes():
+    first = unit(700, NEAREST, SWORDSMAN, off(HOME, 4))
+    men = HOST[:8]
+    council = on_guard(men)
+    council.decide(picture(men, others=[first]))
+    second = unit(701, NEAREST, SWORDSMAN, off(HOME, 6))
+    council.decide(picture(men, others=[first, second]))
+    at = [sum(1 for mark in council.marks.values() if mark == foe) for foe in (700, 701)]
+    assert at == [6, 2]  # two were taken off the first one - as many as the second takes, not more
+    # with only two men, both stay at the first enemy: no one is taken off an enemy who has just what he takes
+    pair = on_guard(HOST[:2])
+    pair.decide(picture(HOST[:2], others=[first]))
+    assert short(pair.decide(picture(HOST[:2], others=[first, second]))) == []
+    assert set(pair.marks.values()) == {700}
+
+
+def test_a_man_who_does_not_win_alone_goes_with_the_others_and_not_at_an_enemy_of_his_own():
+    foes = [unit(700 + i, NEAREST, SWORDSMAN, off(HOME, 4 + i)) for i in range(2)]
+    men = HOST[:3]
+    council = on_guard(men)
+    orders = short(council.decide(picture(men, others=foes)))
+    # three men, two swordsmen who take two each: all three at the one nearest to her keep
+    assert [(len(order[1]), order[-1]) for order in orders] == [(3, 700)]
+    # one man against one swordsman: nobody has what he takes, so he goes at the nearest to her keep all the same
+    alone = on_guard(HOST[:1])
+    assert short(alone.decide(picture(HOST[:1], others=foes))) == [("attack", HOST[:1], 700)]
+
+
+def test_her_swordsmen_come_before_her_raid_also_while_her_host_is_short_of_more_men_than_her_defence():
+    # thirty swordsmen come at her, she has twenty, and forty fighters stand at his castle: the entry is for her
+    # host (twenty short), and it still goes before the slaves
+    coming = {NEAREST: {SWORDSMAN: 30}}
+    s = dict(
+        castle(
+            gold=5000,
+            archers=army.GUARD_SIZE,
+            melee=20,
+            enemy_fighters=40,
+            unguarded=[(9, NEAREST)],
+        ),
+        approaching_kinds=coming,
+        approaching={NEAREST: 30},
+    )
+    found = [(need["purpose"], need["unit_type"]) for need in army.needs(s)]
+    assert found == [("host", army.ARAB_SWORDSMAN), ("raid", army.SLAVE)]
+    assert army.recruit(s)[0] == army.ARAB_SWORDSMAN
+    # without an army that comes at her the raid goes first, as before
+    calm = dict(s, approaching_kinds={NEAREST: {}}, approaching={NEAREST: 0})
+    assert [need["purpose"] for need in army.needs(calm)] == ["raid", "host"]
+
+
+# --- her stance "defend" (Daniel 25.12.2026: "[his words, kept local]") ---
+
+
+def test_while_she_only_defends_she_raises_no_host_and_still_guards_raids_and_answers_an_army():
+    rich = castle(gold=5000, archers=army.GUARD_SIZE, enemy_fighters=40, unguarded=[(9, NEAREST)])
+    assert [need["purpose"] for need in army.needs(rich)] == ["raid", "host"]
+    watching = dict(rich, stance="defend")
+    assert [need["purpose"] for need in army.needs(watching)] == ["raid"]
+    # an army that comes at her is answered as before
+    coming = dict(watching, approaching_kinds={NEAREST: {SWORDSMAN: 30}}, approaching={NEAREST: 30})
+    assert [need["purpose"] for need in army.needs(coming)] == ["defence", "raid"]
+    # and her guard of archers comes first, as before
+    bare = dict(castle(gold=5000, enemy_fighters=40), stance="defend")
+    assert [need["purpose"] for need in army.needs(bare)] == ["keep_guard"]
+
+
+def test_while_she_only_defends_her_men_stay_at_home_whatever_stands_at_his_castle():
+    council = on_guard(HOST)
+    late = dict(picture(HOST, tick=LATE, others=[THE_LORD]), stance="defend")
+    assert council.decide(late) == [] and council.party is None and council.mode == "guard"
+    # the same picture without the stance: her host sets off
+    assert short(on_guard(HOST).decide(picture(HOST, tick=LATE, others=[THE_LORD])))[0][0] == "move"
+    # a council that begins in this stance tells her men that they guard, not that they gather for a strike
+    fresh = army.Council()
+    orders = fresh.decide(late)
+    assert {order["because"]["reason"] for order in orders} == {"guard_home"}
+
+
+def test_while_she_only_defends_enemies_at_her_keep_are_attacked_as_before():
+    council = on_guard(HOST)
+    foes = [unit(700 + i, NEAREST, SWORDSMAN, off(HOME, 4 + i)) for i in range(3)]
+    orders = short(council.decide(dict(picture(HOST, tick=LATE, others=foes), stance="defend")))
+    assert [(len(order[1]), order[-1]) for order in orders] == [(8, 700), (8, 701), (8, 702)]
+
+
+def test_the_gold_for_her_defence_is_what_the_swordsmen_against_an_enemys_whole_army_would_cost():
+    s = castle(gold=5000, archers=army.GUARD_SIZE, melee=4)
+    s.update(stance="defend", home_kinds={ARCHER: army.GUARD_SIZE})
+    s.update(defence_kinds={NEAREST: {SWORDSMAN: 10}, 4: {SWORDSMAN: 2}})
+    s.update(field_kinds={NEAREST: {SWORDSMAN: 6}, 4: {}})
+    whole = {SWORDSMAN: 16}
+    takes = army.battle.needed(whole, SWORDSMAN, army.FIGHT, beside={ARCHER: army.GUARD_SIZE})
+    assert takes > 4
+    assert army.chest(s) == (takes - 4) * army.PRICE[SWORDSMAN]
+    # the men on their way to her post count too, and with enough of them nothing is kept
+    assert army.chest(dict(s, coming={SWORDSMAN: 3})) == (takes - 7) * army.PRICE[SWORDSMAN]
+    assert army.chest(dict(s, coming={SWORDSMAN: takes})) == 0
+    # without the list of units she knows nobody's army: nothing (her starter keeps what she reckoned last)
+    assert army.chest(dict(s, defence_kinds={}, field_kinds={})) == 0
+    # in the stance "conquer" the chest is the one of her host, as before
+    assert army.chest(dict(s, stance="conquer")) == army.chest(
+        {k: v for k, v in s.items() if k != "stance"}
+    )

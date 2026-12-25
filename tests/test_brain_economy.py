@@ -143,9 +143,12 @@ def test_when_she_has_stopped_growing_she_takes_at_least_low_taxes_while_there_i
     assert tax(popularity, change, growing=False) == level
 
 
-def test_a_hundred_people_eat_twenty_nine_units_a_month_at_normal_rations_reckoned_as_a_computer_players():
-    # 100 x 3 a tick, x 1.8 for a computer player, one unit per 15000, 800 ticks (shc-lexicon popularity_rules.json)
-    assert round(economy.eaten_a_month(100, economy.NORMAL), 1) == 28.8
+def test_a_hundred_people_eat_sixteen_units_a_month_at_normal_rations_and_a_computer_players_sixty_percent_of_that():
+    # 100 x 3 a tick, one unit per 15000, 800 ticks (shc-lexicon popularity_rules.json). A computer player's people
+    # add 1.8 a head in place of 3 (the game's code, 00458ad0: "(iVar2 * 0xb4) / 100" replaces "iVar2 * 3") - until
+    # 25.12.2026 that was read as 180 % of a human's (the sixth checker's T9)
+    assert round(economy.eaten_a_month(100, economy.NORMAL), 1) == 16.0
+    assert round(economy.eaten_a_month(100, economy.NORMAL, economy.AI_FOOD_PERCENT), 1) == 9.6
     assert economy.eaten_a_month(100, 3) == 1.5 * economy.eaten_a_month(100, economy.NORMAL)
     assert economy.eaten_a_month(100, economy.DOUBLE) == 2 * economy.eaten_a_month(
         100, economy.NORMAL
@@ -304,7 +307,8 @@ def test_the_game_s_rules_for_ale_and_tax_as_she_holds_them():
 @pytest.mark.parametrize("stands", range(5))
 def test_without_ale_double_rations_and_tax_level_seven_leave_most(stands):
     # the table: -0.08 gold a head and month - the tax about pays for the food. From every level she comes there
-    level, tax, gold = economy.household(household_of(stands), True, APPLE, made=PLENTY)
+    level, tax, gold, by = economy.household(household_of(stands), True, APPLE, made=PLENTY)
+    assert by == "gold"
     assert (level, tax) == (economy.DOUBLE, 7)
     assert round(gold, 1) == round(-0.08 * 150, 1)
 
@@ -312,7 +316,9 @@ def test_without_ale_double_rations_and_tax_level_seven_leave_most(stands):
 @pytest.mark.parametrize("stands", range(5))
 def test_with_ale_for_all_normal_rations_and_tax_level_seven_leave_most(stands):
     # the table: +0.56 gold a head and month (Daniel 25.12.2026: "[his words, kept local]")
-    level, tax, gold = economy.household(household_of(stands, ale=2.0), True, APPLE, made=PLENTY)
+    level, tax, gold, _by = economy.household(
+        household_of(stands, ale=2.0), True, APPLE, made=PLENTY
+    )
     assert (level, tax) == (economy.NORMAL, 7)
     assert round(gold, 1) == round(0.56 * 150, 1)
 

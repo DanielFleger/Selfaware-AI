@@ -108,6 +108,14 @@ STORE = {
     FLETCHER: ARMOURY,
     POLETURNER: ARMOURY,
 }  # a workshop whose ware lies in an armoury: she builds one before the first of them
+INN, WELL = "BT_INN", "BT_WELL"  # VillageStudio/lib/gebaeude.json, "laufzeitName"
+SERVICES = {
+    INN: {"worker": 36, "crew": 1},
+    WELL: {"worker": 53, "crew": 1},
+}  # source: shc-lexicon buildings/inn.json and well.json, "workers.unit_type" and "employees.game" - buildings that
+# take a peasant and bring no ware: the innkeeper and the fire watch. Until 25.12.2026 they were in no count of open
+# jobs: the peasant an inn or a well waited for read as free, and the next workplace or the post took him (the sixth
+# checker's T15)
 
 
 def at_work(code, workers):
@@ -118,9 +126,13 @@ def at_work(code, workers):
 
 def open_jobs(have, workers):
     """Workplaces that wait for a worker. `have`: code name -> buildings of hers; `workers`: unit type -> units."""
-    return sum(
+    jobs = sum(
         max(0, have.get(code, 0) * work["crew"] - at_work(code, workers))
         for code, work in WORKS.items()
+    )
+    return jobs + sum(
+        max(0, have.get(code, 0) * work["crew"] - workers.get(work["worker"], 0))
+        for code, work in SERVICES.items()
     )
 
 

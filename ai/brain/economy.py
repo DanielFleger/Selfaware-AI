@@ -9,8 +9,8 @@ fall - she takes the tax her other gains pay for (ecs.growth: the game's table o
 popularity of 95). Those gains she makes from food: more rations for popularity, and the popularity for tax
 (eco.rations_for_tax). When her castle has stopped growing she takes low taxes also without a gain, as long as her
 popularity has room above 50 (eco.tax_low_first).
-What she has no use for she sells at a market (the catalog's ability eco.trade): fruit beyond what her people eat in
-a month at double rations, wood beyond her dearest building.
+What she has no use for she sells at a market (the catalog's ability eco.trade): food beyond FOOD_KEPT pieces, wood
+beyond her dearest building.
 
 "altbestand" in the comments is DD-Berichte/SAI/belege/2026-12-24_team-partie/altbestand_fuer_team-partie.md.
 """
@@ -81,8 +81,9 @@ NORMAL, DOUBLE = (
     2,
     4,
 )  # source: shc-lexicon popularity_rules.json food.rations - the ration levels 0 to 4: none, half,
-# normal, extra, double. Below normal she never goes: on a computer place the game may have set none before she came
-# (measured 24.12.2026, team probe 3: level 0 at tick 300 on a place without a granary), and she sets that back
+# normal, extra, double. Before a game month of her own lies behind her she does not go below normal: on a computer
+# place the game may have set none before she came (measured 24.12.2026, team probe 3: level 0 at tick 300 on a place
+# without a granary), and she sets that back. After that her household reckoning may name any level
 MONTH_TICKS = (
     800  # source: the same file, food.month_ticks (calendar: a week has 200 ticks, a month 4 weeks)
 )
@@ -91,9 +92,11 @@ FOOD_PER_PERSON = (
     3  # source: the same file, food.per_person - what each person adds to the food clock per tick
 )
 FOOD_CLOCK = 15000  # source: the same file, food.unit_clock - one unit of food is eaten each time the clock passes it
-AI_FOOD_PERCENT = 180  # source: the same file, food.per_person_ai_percent - a computer player's people eat that much.
-# A place she holds does not count as one by the game's code (HELD_FOOD_PERCENT below); where she asks whether a
-# stock lasts she still reckons with this, the careful side
+AI_FOOD_PERCENT = 60  # source: the game's code, function 00458ad0 processFoodConsumption, lines 33 and 37 of the PC's
+# reference export: "*piVar4 = iVar2 * 3" for everybody, and for a computer player "*piVar4 = (iVar2 * 0xb4) / 100"
+# in its place - 1.8 a head instead of 3, so 60 % of what a human's people eat. The lexicon's
+# food.per_person_ai_percent (180) is that 0xb4. Until 25.12.2026 this read "180 % of a human's" (the sixth checker's
+# T9). A place she holds is no computer player by the game's code (HELD_FOOD_PERCENT below) - she does not use this
 RATION_SHARE = (
     (0, 1),
     (1, 2),
@@ -115,6 +118,7 @@ INN, CHAPEL = (
     "BT_CHAPEL",
 )  # VillageStudio/lib/gebaeude.json and shc-lexicon mapper_types.json
 WELL = "BT_WELL"  # VillageStudio/lib/gebaeude.json, "laufzeitName" of the entry with mapper 330 (M_MAPPER_WELL)
+PILE = "BT_STOCKPILE"  # the same file, "laufzeitName" of the entry with mapper 52 (M_MAPPER_STORES)
 INN_COVERS = 30  # source: shc-lexicon popularity_rules.json, ale.per_inn 3000: a working inn covers 30 people fully
 ALE_STEPS = (
     (100, 200),
@@ -152,6 +156,7 @@ PURPOSE = {
     works.BREWERY: "popularity",
     CHAPEL: "popularity",  # a priest who blesses her people: popularity that carries the tax
     WELL: "fire_watch",  # its fire watch is the only one who puts a burning building out
+    PILE: "goods_store",  # another block of her stockpile: each of its parts holds one kind of ware
 }  # what each building of her plan is for (Daniel 24.12.2026: no expense without a purpose)
 GOODS_OF = {growth.HUT: WOOD_WARE, growth.APPLE_FARM: FRUIT_WARE}  # the ware a workplace brings
 
@@ -235,10 +240,10 @@ def surplus(s, cost, built_with=None, keep=None):
     return found
 
 
-def eaten_a_month(population, level, percent=AI_FOOD_PERCENT):
-    """Units of food that many people eat in a game month at a ration level (the game's food clock). `percent`: 180
-    for a computer player's people - what she reckons with for her rations, the careful side there; 100 is what
-    a human's people eat, the least it can be (her books of what her farms brought take that one)."""
+def eaten_a_month(population, level, percent=HELD_FOOD_PERCENT):
+    """Units of food that many people eat in a game month at a ration level (the game's food clock). `percent`: 100
+    is what a human's people eat, and by the game's code the people of a place she holds (HELD_FOOD_PERCENT); a
+    computer player's people eat AI_FOOD_PERCENT of that."""
     num, den = RATION_SHARE[level]
     return population * FOOD_PER_PERSON * percent * num * MONTH_TICKS / (100 * den * FOOD_CLOCK)
 
@@ -271,19 +276,28 @@ def carried(s, rations, ale):
     return rest + RATION_CHANGE[rations] / HUNDREDTHS + bonus + ale
 
 
-def household(s, growing, food_price, ale=None, made=None, percent=HELD_FOOD_PERCENT):
-    """(rations, tax, gold): the ration level and the tax level that leave most gold a game month, and that gold -
+def household(
+    s, growing, food_price, ale=None, made=None, percent=HELD_FOOD_PERCENT, buy=0, gold=0
+):
+    """(rations, tax, gold, by): the ration level and the tax level that leave most gold a game month, that gold -
     the tax her popularity then carries (tax_level) less the food her people then eat, at what the market pays for a
-    piece of it (`food_price`; 0 without a market: food she cannot sell costs her nothing to eat). One reckoning in
-    place of three rules that knew nothing of each other (rations, tax, inn - until 25.12.2026).
+    piece of it (`food_price`; 0 without a market: food she cannot sell costs her nothing to eat) -, and what she
+    chose by: "gold", or "popularity" when she took the level that gains most a week. One reckoning in place of
+    three rules that knew nothing of each other (rations, tax, inn - until 25.12.2026).
     `ale`: what her inns give a week, in points - as the eye shows it unless given. `made`: the pieces of food her
     farms brought in the month that ended. A level is open when her people eat no more at it than that - or, for
-    the level that stands and the ones below it, while her stock holds a month of it. No rations are always open.
+    the level that stands and the ones below it, while her stock holds a month of it - or when she can buy what her
+    farms leave open, up to normal rations: `buy` is what the market takes for a piece of its cheapest food (0: she
+    cannot buy), `gold` what she can spend on it in a month. What she buys is reckoned at that price. No rations
+    are always open.
     None while no month of this match lies behind her: the level stays, one below normal goes to normal (on a
     computer place the game may have set none before she came - team probe 3, 24.12.2026).
     Only levels at which her popularity does not fall count. While it has to climb - below the top speed of
     arrivals while her castle grows; tax_level takes no tax then - or when no level holds it, she takes the level
     that gains most a week.
+    The sixth checker's T3 (25.12.2026): without a harvest and with less than a month in store "none" was the only
+    open level; her popularity fell to 0 beside 20000 gold, and normal rations would have cost 128 gold a month
+    (Daniel 25.12.2026: "im notfall ... Essen kaufen").
     By the game's rules for a castle with one kind of food and nothing else that moves her popularity: without ale
     double rations and tax level 7 (-0.08 gold a head and month), with ale for all normal rations and tax level 7
     (+0.56) - Daniel 25.12.2026 names that one as the best for gold. The table:
@@ -291,30 +305,34 @@ def household(s, growing, food_price, ale=None, made=None, percent=HELD_FOOD_PER
     now, people = s["rations"], s["population"]
     ale = s.get("ale", 0) if ale is None else ale
     if made is None:
-        levels = [max(now, NORMAL)]
+        levels = {max(now, NORMAL): 0}
     else:
-        eats = [eaten_a_month(people, level, percent) for level in range(len(RATION_CHANGE))]
-        levels = [
-            level
-            for level, eaten in enumerate(eats)
-            if not eaten or eaten <= made or (level <= now and s["food"] >= eaten)
-        ]
+        levels = {}  # level -> the pieces she has to buy for a month of it
+        for level in range(len(RATION_CHANGE)):
+            eaten = eaten_a_month(people, level, percent)
+            lacking = max(0, eaten - made)
+            if not lacking or (level <= now and s["food"] >= eaten):
+                levels[level] = 0
+            elif buy and level <= NORMAL and lacking * buy <= gold:
+                # she buys up to normal rations, never beyond: buying is for the gap
+                levels[level] = lacking
     found = []
-    for level in levels:
+    for level, bought in levels.items():
         spare = carried(s, level, ale)
         tax = tax_level(dict(s, weekly_change_without_tax=spare), growing)
-        gold = tax_gold(tax, people) - eaten_a_month(people, level, percent) * food_price
-        found.append((level, tax, gold, spare + TAX_CHANGE[tax] / HUNDREDTHS))
+        own = eaten_a_month(people, level, percent) - bought
+        left = tax_gold(tax, people) - own * food_price - bought * buy
+        found.append((level, tax, left, spare + TAX_CHANGE[tax] / HUNDREDTHS))
     holding = [entry for entry in found if entry[3] >= 0]
     climbing = growing and s["popularity"] < TOP_ARRIVALS_FROM
     if climbing or not holding:
-        level, tax, gold, _change = max(found, key=lambda entry: (entry[3], entry[0]))
-    else:
-        # of two that leave the same gold the one nearer to what stands, then the higher level
-        level, tax, gold, _change = max(
-            holding, key=lambda entry: (entry[2], -abs(entry[0] - now), entry[0])
-        )
-    return level, tax, gold
+        level, tax, left = max(found, key=lambda entry: (entry[3], entry[0]))[:3]
+        return level, tax, left, "popularity"
+    # of two that leave the same gold the one nearer to what stands, then the higher level
+    level, tax, left = max(holding, key=lambda entry: (entry[2], -abs(entry[0] - now), entry[0]))[
+        :3
+    ]
+    return level, tax, left, "gold"
 
 
 def drunk_a_month():
@@ -322,22 +340,38 @@ def drunk_a_month():
     return MONTH_TICKS / (FLAGONS * ALE_RATE)
 
 
-def inns_that_pay(s, inns, growing, food_price, worker, barrel, made=None):
+def inns_that_pay(
+    s,
+    inns,
+    growing,
+    food_price,
+    worker,
+    barrel,
+    made=None,
+    price=0,
+    months=PAYBACK_MONTHS,
+    buy=0,
+    gold=0,
+):
     """How many inns more pay now; 0 when none does. With them her household (the best rations and tax her
     popularity then carries) leaves more gold a month than now - after what their innkeepers would bring elsewhere
-    (`worker`: the gold a month of a worker in the best chain she knows) and what the ale they pour costs her
-    (`barrel`: the gold a barrel costs her, bought or brewed). The steps of coverage are coarse: she looks at every
-    number of inns up to one for every 30 of her people and takes the one that leaves most.
+    (`worker`: the gold a month of a worker in the best chain she knows; 0 while peasants sit at her fire whom no
+    workplace waits for), what the ale they pour costs her (`barrel`: the gold a barrel costs her, bought or
+    brewed), and what a new inn costs to build (`price`), spread over the game months within which that has to come
+    back (`months`). The steps of coverage are coarse: she looks at every number of inns up to one for every 30 of her
+    people and takes the one that leaves most. `buy`, `gold`: as household takes them.
     Until 25.12.2026 an inn was reckoned against the tax alone, and only once ale lay in her store - which it never
     did: her books paid the ale chain by the market price of its barrels (0.6 gold a worker and month), and she
-    built no hop farm."""
+    built no hop farm. And the price of an inn was left out: for 100 people four inns cost 720 gold and brought 22
+    gold a month (the sixth checker's T7); in Daniel's match of that noon she built her first inn with 14 people."""
     people = s["population"]
     full = -(-people // INN_COVERS)
 
     def left(number):
         gain = ale_gain(number, people) / HUNDREDTHS
-        gold = household(s, growing, food_price, ale=gain, made=made)[2]
-        return gold - number * (worker + drunk_a_month() * barrel)
+        month = household(s, growing, food_price, ale=gain, made=made, buy=buy, gold=gold)[2]
+        running = number * (worker + drunk_a_month() * barrel)
+        return month - running - (number - inns) * price / months
 
     best = max(range(inns, full + 1), key=lambda number: (left(number), -number), default=inns)
     return best - inns
