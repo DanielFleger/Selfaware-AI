@@ -3229,20 +3229,25 @@ def test_she_reads_from_her_gold_what_the_game_took_of_an_order_and_counts_those
 
 def test_peasants_with_a_workplace_waiting_for_them_are_not_free():
     p, said, notes, bridge, world, locked = seated()
-    # ten peasants at the fire; two huts wait for their woodcutters: eight are free, and two of those stay at the fire
+    # ten peasants at the fire; two huts wait for their woodcutters: eight are free
     p.step(scene(3, world, gold=2000, peasants=10, buildings=dict(POST, **{"2:3": 2})))
     assert len(bridge.recruits()) == run.army.WAVE
     assert orders(notes, "recruit")[0]["because"]["idle_peasants"] == 8
     p, said, notes, bridge, world, locked = seated()
     p.step(scene(3, world, gold=2000, peasants=4, buildings=dict(POST, **{"2:3": 2})))
-    assert (
-        bridge.recruits() == []
-    )  # four at the fire, two of them are waited for, two stay: nobody to recruit
+    # four at the fire, two of them are waited for: the other two go to the post
+    assert bridge.recruits() == [ARCHER] * 2
 
 
-def test_after_the_guard_of_archers_she_recruits_swordsmen():
+def test_after_the_guard_of_archers_she_recruits_swordsmen_once_her_host_is_due():
+    # her host is due so long before the tick from which she may attack a lord as its peasants take to arrive
+    # (ai/brain/army.py, host_due); an enemy without fighters gives her nothing to answer before that
+    guard = archers(run.army.GUARD_SIZE)
     p, said, notes, bridge, world, locked = seated()
-    p.step(scene(3, world, archers(run.army.GUARD_SIZE), gold=2000, peasants=10, buildings=POST))
+    p.step(scene(3, world, guard, gold=2000, peasants=10, buildings=POST))
+    assert bridge.recruits() == []
+    late = run.army.NO_LORD_ATTACK_BEFORE
+    p.step(scene(late, world, guard, gold=2000, peasants=10, buildings=POST))
     assert bridge.recruits() == [SWORDSMAN] * run.army.WAVE
 
 
@@ -3346,36 +3351,31 @@ def test_the_view_of_the_order_itself_tells_nothing_about_it():
 
 
 @pytest.mark.parametrize(
-    "shown, on_their_way, next_one",
+    "shown, on_their_way, next_ones",
     [
-        (
-            8,
-            0,
-            SWORDSMAN,
-        ),  # all eight came: the guard is full, the free peasant becomes the first swordsman
-        (
-            7,
-            0,
-            ARCHER,
-        ),  # one never arrived and nobody is on his way any more: he is asked for again
-        (7, 1, SWORDSMAN),  # one is still walking: he counts
+        # all eight came: the guard is full, the three free peasants become the first swordsmen
+        (8, 0, [SWORDSMAN] * 3),
+        # one never arrived and nobody is on his way any more: he is asked for again
+        (7, 0, [ARCHER]),
+        (7, 1, [SWORDSMAN] * 3),  # one is still walking: he counts
     ],
 )
-def test_a_recruit_who_never_arrives_drops_out_of_her_count(shown, on_their_way, next_one):
+def test_a_recruit_who_never_arrives_drops_out_of_her_count(shown, on_their_way, next_ones):
     # the checker's finding R3 of 24.12.2026: with her first way of counting, a recruit killed on his way kept her
     # waiting for him to the end of the match
     p, said, notes, bridge, world, locked = seated()
     wave, guard, price = run.army.WAVE, run.army.GUARD_SIZE, run.army.PRICE[ARCHER]
-    p.step(scene(3, world, gold=2000, peasants=10, buildings=POST))
+    late = run.army.NO_LORD_ATTACK_BEFORE  # her host is due: after the guard come swordsmen
+    p.step(scene(late, world, gold=2000, peasants=10, buildings=POST))
     paid = 2000 - wave * price
-    p.step(scene(4, world, recruits(wave), gold=paid, peasants=10, buildings=POST))
+    p.step(scene(late + 1, world, recruits(wave), gold=paid, peasants=10, buildings=POST))
     rest = paid - (guard - wave) * price
-    p.step(scene(5, world, recruits(guard), gold=rest, peasants=10, buildings=POST))
+    p.step(scene(late + 2, world, recruits(guard), gold=rest, peasants=guard, buildings=POST))
     assert len(bridge.recruits()) == guard
-    # three peasants at the fire now: one is free beyond the two she keeps there
+    # three peasants at the fire now
     there = archers(shown) + recruits(on_their_way)
-    p.step(scene(6, world, there, gold=rest, peasants=3 + on_their_way, buildings=POST))
-    assert bridge.recruits()[guard:] == [next_one]
+    p.step(scene(late + 3, world, there, gold=rest, peasants=3 + on_their_way, buildings=POST))
+    assert bridge.recruits()[guard:] == next_ones
 
 
 def test_a_soldier_who_falls_while_a_recruit_arrives_does_not_hide_the_recruits_still_walking():
@@ -3524,7 +3524,7 @@ def test_enemy_fighters_at_her_keep_are_attacked_by_her_melee_units_and_she_says
     raider = (700, 1, SPEARMAN, HOME[0] + 6, HOME[1])
     p.step(scene(4, world, host + [raider]))
     assert bridge.attacks() == [([30, 31, 32], 700)]
-    assert said[-1] == "Takt 4: Feinde an ihrem Bergfried (1). Ihre 3 Nahkämpfer greifen an."
+    assert said[-1] == "Takt 4: Feinde an ihrem Bergfried (1). 3 von 3 Nahkämpfern greifen sie an."
     attack = orders(notes, "attack")[0]
     assert (attack["target"], attack["mode"], attack["because"]["reason"]) == (
         700,
@@ -3547,7 +3547,7 @@ def test_a_unit_of_her_own_team_at_her_keep_is_no_enemy():
     assert bridge.attacks() == []
 
 
-def test_an_ally_with_enemies_at_his_keep_gets_half_of_her_melee_units():
+def test_an_ally_with_enemies_at_his_keep_gets_as_many_of_her_melee_units_as_he_is_short_of():
     world, bridge, said, notes = World(), Bridge(keeps=FOUR_KEEPS), [], Notes()
     p = run.Player(bridge, TABLE, world, said.append, slot=2, journal=notes)
     for tick in (1, 2):
@@ -3557,10 +3557,10 @@ def test_an_ally_with_enemies_at_his_keep_gets_half_of_her_melee_units():
     ally = FOUR_KEEPS[1]
     raider = (700, 4, SPEARMAN, ally[0] + 5, ally[1])
     p.step(team_scene(4, world, host + [raider]))
-    assert bridge.walks()[-1] == ([30, 31], run.army.beside(ally))
-    assert (
-        said[-1]
-        == "Takt 4: Feinde am Bergfried von Platz 1 (1). Sie schickt 2 von 4 Nahkämpfern zu Hilfe."
+    assert bridge.walks()[-1] == ([30], run.army.beside(ally))
+    assert said[-1] == (
+        "Takt 4: Am Bergfried von Platz 1 stehen 1 Feinde und 0 eigene Kämpfer. Sie schickt 1 von 4 "
+        "Nahkämpfern zu Hilfe."
     )
     assert orders(notes, "move")[0]["because"]["reason"] == "ally_threatened"
 
@@ -3928,9 +3928,9 @@ def test_peasants_who_have_just_come_and_still_stand_at_her_keep_are_not_free_ye
             4, world, standing, wood=50, gold=2000, peasants=7, buildings=stands, workers={"2:3": 1}
         )
     )
-    assert [b["mapper"] for b in bridge.builds()] == [
-        FARM["mapper"]
-    ]  # three at the fire: one of them gets a farm
+    # three at the fire: the guard of her keep is short and she has the gold, so they go to the post - a need that
+    # is open comes before a new workplace (the second checker's P1)
+    assert bridge.builds() == [] and bridge.recruits() == [ARCHER] * 3
     assert orders(notes, "recruit")[0]["because"]["idle_peasants"] == 3
 
 
@@ -3968,7 +3968,8 @@ def test_a_swordsman_is_recruited_for_the_host_against_the_enemy_and_her_line_sa
     p, said, notes, bridge, world, locked = seated()
     need = run.army.ATTACK_SIZE
     host = monks(need - 2) + archers(run.army.GUARD_SIZE)
-    p.step(scene(3, world, host, gold=5000, peasants=10, buildings=POST))
+    late = run.army.NO_LORD_ATTACK_BEFORE
+    p.step(scene(late, world, host, gold=5000, peasants=10, buildings=POST))
     assert bridge.recruits() == [SWORDSMAN] * 2
     told = orders(notes, "recruit")[0]
     assert (told["purpose"], told["because"]["against"], told["because"]["missing"]) == (
@@ -3977,8 +3978,8 @@ def test_a_swordsman_is_recruited_for_the_host_against_the_enemy_and_her_line_sa
         2,
     )
     assert (
-        "Takt 3: wirbt 2 arabische Schwertkämpfer an. Zweck: Heer gegen Platz 1 (es fehlen 2 von %d). Gold 5000, "
-        "freie Bauern 10." % need
+        "Takt %d: wirbt 2 arabische Schwertkämpfer an. Zweck: Heer gegen Platz 1 (es fehlen 2 von %d). Gold "
+        "5000, freie Bauern 10." % (late, need)
     ) in said
 
 
@@ -4010,6 +4011,32 @@ def test_every_purpose_she_can_name_has_its_words_and_stands_in_the_records_list
     assert named == set(run.record.PURPOSES) == set(run.PURPOSE_TEXT)
 
 
+def test_her_slaves_light_a_building_of_the_enemys_that_nobody_guards_and_she_says_so():
+    # Daniel 25.12.2026: nothing on a guess - who stands where is in the list, and so is how far each shooter shoots
+    p, said, notes, bridge, world, locked = seated()
+    hut = TABLE["BT_WOODCUTTERSHUT"]["laufzeit"]
+    far = (OTHER[0] + 70, OTHER[1])  # farther from the enemy's keep than his archer shoots
+    world.buildings = [
+        (45, 1, hut, OTHER[0] + 9, OTHER[1], 0, 0),
+        (46, 1, hut, far[0], far[1], 0, 0),
+    ]
+    slaves = [(61, 2, 71, HOME[0], HOME[1] + 1), (62, 2, 71, HOME[0] + 1, HOME[1] + 1)]
+    archer = [(800, 1, ARCHER, OTHER[0], OTHER[1])]
+    p.step(scene(3, world, monks(1) + slaves + archer))
+    strikes = [c["angriff"] for c in bridge.sent if "angriff" in c and "gebaeude" in c["angriff"]]
+    assert strikes == [{"einheiten": [61, 62], "gebaeude": 46}]
+    told = orders(notes, "burn")[0]
+    assert (told["mode"], told["because"]["reason"], told["because"]["place"]) == (
+        "raid",
+        "unguarded_building",
+        1,
+    )
+    assert (
+        "Takt 3: Ihre 2 Sklaven ziehen los und zünden ein Gebäude von Platz 1 an. Dort steht kein Kämpfer, und "
+        "kein Schütze reicht hin."
+    ) in said
+
+
 def test_her_slaves_attack_the_enemys_granary_when_her_host_stands_before_his_castle():
     # ai/catalog/tactics.json mil.burn_granary; the order itself was taken in vanilla in team probe 11 (24.12.2026)
     p, said, notes, bridge, world, locked = seated()
@@ -4018,10 +4045,13 @@ def test_her_slaves_attack_the_enemys_granary_when_her_host_stands_before_his_ca
     world.buildings = [(45, 1, granary, OTHER[0] + 9, OTHER[1], 0, 0)]
     host = monks(run.army.ATTACK_SIZE)
     slaves = [(61, 2, 71, HOME[0], HOME[1] + 1), (62, 2, 71, HOME[0] + 1, HOME[1] + 1)]
-    p.step(scene(late, world, host + slaves))
-    stage = run.army.staging_tile(HOME, OTHER)
+    # an archer on the enemy's keep reaches his granary: alone her slaves do not go there
+    archer = [(800, 1, ARCHER, OTHER[0], OTHER[1])]
+    p.step(scene(late, world, host + slaves + archer))
+    assert not [c for c in bridge.sent if "angriff" in c and "gebaeude" in c["angriff"]]
+    stage = run.army.staging_tile(HOME, OTHER, [(OTHER, run.situation.RANGE[ARCHER])])
     arrived = [(nr, owner, kind, stage[0], stage[1]) for nr, owner, kind, x, y in host]
-    p.step(scene(late + 900, world, arrived + slaves))
+    p.step(scene(late + 900, world, arrived + slaves + archer))
     strikes = [c["angriff"] for c in bridge.sent if "angriff" in c and "gebaeude" in c["angriff"]]
     assert strikes == [{"einheiten": [61, 62], "gebaeude": 45}]
     told = orders(notes, "burn")[0]

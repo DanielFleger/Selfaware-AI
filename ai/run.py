@@ -84,6 +84,7 @@ growth = economy.growth
 situation = load("samurai_situation", "ai", "brain", "situation.py")
 army = load("samurai_army", "ai", "brain", "army.py")
 layout = load("samurai_layout", "ai", "brain", "layout.py")
+works = load("samurai_works", "ai", "brain", "works.py")
 record = load("samurai_record", "ai", "record", "record.py")
 
 MATCHES = os.path.join(
@@ -120,6 +121,8 @@ WARES = {
     economy.FRUIT_WARE: ("Äpfel", "Äpfeln"),
     economy.WOOD_WARE: ("Holz", "Holz"),
 }  # her lines name them in German: "5 Äpfel", "an Äpfeln"
+# what her slaves light: the buildings of an enemy's economy (ai/brain/army.py, unguarded)
+RAIDED = tuple(works.WORKS) + (growth.GRANARY, growth.HOVEL, economy.MARKET)
 RECRUITS = {  # her lines name them in German; the numbers are the game's unit types (ai/brain/army.py)
     army.ARAB_ARCHER: "arabische Bogenschützen",
     army.ARAB_SWORDSMAN: "arabische Schwertkämpfer",
@@ -127,6 +130,7 @@ RECRUITS = {  # her lines name them in German; the numbers are the game's unit t
 LEVELS = {"tax": "die Steuer", "rations": "die Rationen"}
 PURPOSE_TEXT = {  # what a purpose is called in her lines (ai/record/record.py PURPOSES)
     "keep_guard": "Wache am Bergfried",
+    "defence": "Abwehr: so viele Kämpfer, wie Platz %d hat",
     "host": "Heer gegen Platz %d",
     "wood": "Holz zum Bauen",
     "food_store": "Lager für ihre Nahrung",
@@ -240,10 +244,12 @@ class Player:
         # of this view, from the list of every building: the tile in front of every door, every building's footprint,
         # and where her granaries and her woodcutters' huts stand
         self.doors, self.built, self.stores, self.huts = None, [], [], []
-        self.council, self.mode = (
-            army.Council(),
-            None,
-        )  # what her fighters were last told, and how she last said she plays
+        # what her fighters were last told; what she last said of each thing they do - mode -> (reason, place,
+        # building) -; what her council played first of all at her last view; the tick of her last line about her guard
+        self.council, self.said_of, self.top, self.guard_said = army.Council(), {}, None, None
+        self.mustered = (
+            0  # the recruits she asked for at this view: their peasants are no workplace's
+        )
         self.levels = {}  # "tax" / "rations" -> (the level the eye showed, the level she asked for)
         # her books by the game's month: what stood at her first view of the month that runs, whether her castle grew
         # in the month before, and the ration level she has settled on for this month
@@ -790,10 +796,17 @@ class Player:
                     enemy: layout.numbered(listed, enemy, granary, picture["home"])
                     for enemy in picture["enemies"]
                 }
+                raided = {self.table[code]["laufzeit"] for code in RAIDED if code in self.table}
+                picture["unguarded"] = army.unguarded(
+                    layout.of_places(listed, picture["enemies"], raided),
+                    picture["home"],
+                    picture["hostile"],
+                    picture["shooters"],
+                )
         self.books(view, picture)
-        built = self.build(view, picture)
-        self.open_needs = []
+        self.open_needs, self.mustered = [], 0
         self.muster(view, picture)
+        built = self.build(view, picture)
         self.provide(view, picture)
         self.trade(view, picture)
         self.lead(view, picture)
@@ -1049,7 +1062,7 @@ class Player:
         order = {"verb": "recruit", "unit_type": kind, "number": number, "because": because}
         order["purpose"] = need["purpose"]
         what_for = PURPOSE_TEXT[need["purpose"]]
-        if need["against"] is not None:
+        if "%d" in what_for:
             what_for = what_for % need["against"]
         try:
             taken = self.hands.recruit(kind, number)
@@ -1066,6 +1079,7 @@ class Player:
             )
             return
         self.asked = {"type": kind, "number": taken, "tick": tick, "gold": gold, "fire": fire}
+        self.mustered = taken
         self.say(
             "Takt %d: wirbt %d %s an. Zweck: %s (es fehlen %d von %d). Gold %d, freie Bauern %d."
             % (tick, taken, RECRUITS[kind], what_for, need["missing"], need["size"], gold, free)
@@ -1110,13 +1124,15 @@ class Player:
             return
         tick = view["tick"]
         orders = self.council.decide(picture)
-        mode = self.council.mode
-        if orders and mode != self.mode:
-            self.mode = mode
-            self.say(self.plays(tick, mode, orders[0], picture))
+        # what her fighters no longer do she has no word about any more: the next raid or threat is said again
+        self.said_of = {m: at for m, at in self.said_of.items() if m in self.council.playing}
+        back_on_guard = self.council.mode == "guard" and self.top != "guard"
+        if orders:  # a view without an order tells nothing: before her first fighters there is nothing to say
+            self.top = self.council.mode
         for done, order in enumerate(orders):
+            self.announce(tick, order, picture, back_on_guard)
             try:
-                self.hand_on(tick, mode, order, picture["positions"])
+                self.hand_on(tick, order["mode"], order, picture["positions"])
             except hands.NoAnswer:
                 for missed in orders[done:]:
                     self.council.forget(missed["units"])
@@ -1124,20 +1140,61 @@ class Player:
             if self.stopped:
                 return
 
+    def announce(self, tick, order, picture, back_on_guard):
+        """Her line for Daniel about an order - once for each thing her fighters do: not again while the next
+        orders of that kind have the same reason and lead to the same place. Of her guard at home she speaks
+        when guarding is all her fighters do again (`back_on_guard`), once. That a host turns back is said
+        every time."""
+        mode, because = order["mode"], order["because"]
+        if because["reason"] == "outnumbered":
+            pass
+        elif mode == "guard":
+            if not back_on_guard or self.guard_said == tick:
+                return
+            self.guard_said = tick
+        else:
+            about = (because["reason"], because["place"], order.get("building"))
+            if self.said_of.get(mode) == about:
+                return
+            self.said_of[mode] = about
+        self.say(self.plays(tick, mode, order, picture))
+
     def plays(self, tick, mode, order, picture):
-        """Her line for Daniel when the way she plays changes; `order` is the first order of the new way."""
+        """Her line for Daniel about what her fighters do; `order` is the order that begins it."""
         melee, shooters = (len(picture["army"][part]) for part in ("melee", "ranged"))
         because, sent = order["because"], len(order["units"])
         if mode == "defend":
-            return "Takt %d: Feinde an ihrem Bergfried (%d). Ihre %d Nahkämpfer greifen an." % (
-                tick,
-                because["threats"],
-                sent,
+            return (
+                "Takt %d: Feinde an ihrem Bergfried (%d). %d von %d Nahkämpfern greifen sie an."
+                % (tick, because["threats"], sent, melee)
             )
         if mode == "help":
             return (
-                "Takt %d: Feinde am Bergfried von Platz %d (%d). Sie schickt %d von %d Nahkämpfern zu Hilfe."
-                % (tick, because["place"], because["threats"], sent, melee)
+                "Takt %d: Am Bergfried von Platz %d stehen %d Feinde und %d eigene Kämpfer. Sie schickt %d von %d "
+                "Nahkämpfern zu Hilfe."
+                % (
+                    tick,
+                    because["place"],
+                    because["threats"],
+                    picture["guards"].get(because["place"], 0),
+                    sent,
+                    melee,
+                )
+            )
+        if mode == "raid" and because["reason"] == "host_at_the_enemy":
+            return (
+                "Takt %d: Ihr Heer steht vor der Burg von Platz %d. Ihre %d Sklaven ziehen los und greifen dort den "
+                "Kornspeicher an, damit er brennt." % (tick, because["place"], sent)
+            )
+        if mode == "raid":
+            return (
+                "Takt %d: Ihre %d Sklaven ziehen los und zünden ein Gebäude von Platz %d an. Dort steht kein "
+                "Kämpfer, und kein Schütze reicht hin." % (tick, sent, because["place"])
+            )
+        if because["reason"] == "outnumbered":
+            return (
+                "Takt %d: An der Burg von Platz %d stehen jetzt %d Kämpfer, ihr Heer hat %d. Es kehrt um."
+                % (tick, because["place"], because["defence"], sent)
             )
         if mode == "march" and because["reason"] == "lord_not_seen":
             return (
@@ -1150,10 +1207,9 @@ class Player:
                 "Nahkämpfern mit." % (tick, because["allies"], because["place"], sent)
             )
         if mode == "march":
-            return "Takt %d: Sie zieht mit %d Nahkämpfern gegen Platz %d." % (
-                tick,
-                sent,
-                because["place"],
+            return (
+                "Takt %d: Sie zieht mit %d Nahkämpfern gegen Platz %d. An seiner Burg stehen %d Kämpfer."
+                % (tick, sent, because["place"], because["defence"])
             )
         if mode == "clash":
             return (
@@ -1199,11 +1255,6 @@ class Player:
                 told["building"] = order["building"]
                 self.hands.raze(units, order["building"])
                 told["answer"] = "queued"
-                self.once(
-                    "Takt %d: Ihr Heer steht vor der Burg von Platz %d. Ihre %d Sklaven ziehen los und greifen "
-                    "dort den Kornspeicher an, damit er brennt."
-                    % (tick, order["because"]["place"], len(units))
-                )
             else:  # to guard at a tile or to move to one: both are a walk there
                 around = order[army.AIM[verb]]
                 asked, first = (verb, tuple(around)), (units[0], positions.get(units[0]))
@@ -1335,6 +1386,9 @@ class Player:
             else:
                 return None
         s = economy.counted(picture, view, self.slot, self.types)
+        # a need for fighters that is open comes before a new workplace: the peasants she has just asked the post
+        # for are not free (the second checker's P1, team probe 14)
+        s["peasants"] = max(0, s["peasants"] - self.mustered)
         code = economy.next_build(picture, s, self.cost, self.no_place)
         begins = False
         if code == growth.APPLE_FARM:

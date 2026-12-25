@@ -132,9 +132,11 @@ MODES = (
     "march",
     "clash",
     "assault",
+    "raid",
 )  # how her council plays: ai/brain/army.py MODES
 PURPOSES = (  # what a recruit, a building or an order for her castle is for (Daniel 24.12.2026: nothing without one)
     "keep_guard",  # recruits: archers who guard her keep and her lord (ai/brain/army.py PURPOSES)
+    "defence",  # recruits: melee units, as many fighters as her strongest enemy "against" has
     "host",  # recruits: melee units for the host against the place "against"
     "wood",  # a building: wood is what she builds with (ai/brain/economy.py PURPOSE)
     "food_store",
@@ -150,7 +152,9 @@ PURPOSES = (  # what a recruit, a building or an order for her castle is for (Da
 REASONS = (  # why an order to her fighters was given: ai/brain/army.py REASONS, where each is explained
     "guard_home",
     "gather_for_strike",
+    "outnumbered",
     "host_at_the_enemy",
+    "unguarded_building",
     "threat_at_home",
     "ally_threatened",
     "threat_at_ally",
@@ -171,7 +175,7 @@ WORDS = frozenset(
     open_jobs have around answer order_tick result how human_entry current_ai segment parent all_knowing units
     buildings columns rows verb mode to target unit_type number level reason melee ranged threats gold
     idle_peasants coming popularity change shown food food_change growing ware stock kept purpose missing
-    size against building allies""".split()
+    size against building allies defence""".split()
 )
 TEXTS = frozenset(
     """kind language match time_utc written_by commit instance folder name version map wanted answer result

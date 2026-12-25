@@ -168,6 +168,32 @@ def test_the_fighters_of_each_enemy_are_counted_without_lord_peasants_and_slaves
     assert s["enemy_fighters"] == {3: 14, 4: 6}
 
 
+def test_she_sees_who_stands_at_which_castle_and_how_far_the_enemys_shooters_reach():
+    # Daniel 25.12.2026: "das auge ist komplett nur muss es halt schlau in ein gehirn ... gebracht werden"
+    near = situation.THREAT_RADIUS
+    units = [
+        HER_LORD,
+        unit(40, 3, MONK, *beside(3, 2)),  # at his own castle
+        unit(41, 3, ARCHER, *KEEPS[3]),  # a shooter at his own castle
+        unit(42, 3, MONK, *beside(3, near + 1)),  # away from it
+        unit(43, 3, SLAVE, *beside(3, 1)),  # his slaves are no fighters
+        unit(44, 1, MONK, *beside(1, 3)),  # her ally's fighter at his own keep
+        unit(45, 1, MONK, *beside(1, near + 1)),
+    ]
+    s = read(units)
+    assert s["defence"] == {3: 2, 4: 0}
+    assert s["guards"] == {1: 1}
+    assert s["shooters"] == [(KEEPS[3], situation.RANGE[ARCHER])]
+    assert s["unguarded"] == []  # her starter fills it from the list of buildings
+    assert read([])["defence"] == {}  # without the list she does not know who stands where
+
+
+def test_every_ware_of_hers_is_in_the_picture_by_the_number_the_market_knows_it_by():
+    s = read()
+    assert s["goods"][15] == 7000 + HERS  # gold is ware 15; everybody's is another number
+    assert sorted(s["goods"]) == list(range(1, 25))
+
+
 def test_assassins_she_does_not_see_do_not_count_among_an_enemys_fighters():
     # the eye counts every unit of a place, the hidden ones too; she reckons only with the ones she sees
     # (ai/catalog/fairness.json F9; the second checker's P11: 40 hidden assassins made her host 40 strong)

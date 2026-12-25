@@ -37,6 +37,17 @@ ASSASSIN = 73  # source: the same table
 ASSASSIN_SEEN = 20  # source: ai/catalog/tactics.json mil.assassin_blind_path - an assassin is seen only within 20
 # tiles of an enemy soldier, or while he fights (fairness F9: she sees of them what the screen shows)
 
+RANGE = {
+    22: 54,
+    23: 54,
+    70: 54,
+    72: 22,
+    74: 54,
+    76: 11,
+}  # source: shc-lexicon unit_ranges.json, "base" - how far each kind of shooter shoots in the base game, in tiles
+# (sight_terrain_rules.json: the game compares the squared distance in tiles with the squared range). Anybody sees
+# where a shooter stands and knows how far his kind shoots
+
 PARTS = ("pop_food", "pop_crowding", "pop_fear", "pop_ale", "pop_religion", "pop_fair")
 
 THREAT_RADIUS = (
@@ -148,6 +159,19 @@ def read(view, units, keeps, me):
     threats = {place: near(keeps[place], hostile) for place in [me] + allies if place in keeps}
     her_units = owned(view["units"], me)
     goods = her["goods"]
+    fighters = [
+        u for u in seen if u["type"] in MELEE + RANGED and u["type"] not in RAIDERS + (ASSASSIN,)
+    ]
+    fighters += [u for u in hostile if u["type"] == ASSASSIN]  # the assassins she sees
+
+    def at_his_keep(place):
+        """How many fighters of a place stand at its own keep."""
+        return sum(
+            1
+            for u in fighters
+            if u["owner"] == place and distance(spot(u), keeps[place]) <= THREAT_RADIUS
+        )
+
     return {
         "me": me,
         "tick": view["tick"],
@@ -160,6 +184,8 @@ def read(view, units, keeps, me):
         "gold": goods[GOLD],
         "wood": goods[WOOD],
         "stone": goods[STONE],
+        # every ware of hers by the number the market knows it by (the eye lists ware n at entry n - 1)
+        "goods": {ware: pieces for ware, pieces in enumerate(goods, start=1)},
         "food": sum(goods[ware] for ware in FOOD),
         "fruit": goods[FOOD[-1]],
         "popularity": her["popularity"] / HUNDREDTHS,
@@ -191,6 +217,16 @@ def read(view, units, keeps, me):
             )
             for place in enemies
         },
+        # enemy place -> how many of his fighters stand at his own castle: what a host that strikes now has to
+        # beat. Empty while she has no list of the units
+        "defence": {place: at_his_keep(place) for place in enemies} if units else {},
+        # ally -> how many of his own fighters stand at his keep: an ally who holds his own needs nobody of hers
+        "guards": {place: at_his_keep(place) for place in allies},
+        # where the enemy shooters she sees stand and how far each of them shoots: [(tile, range)]
+        "shooters": [(spot(u), RANGE[u["type"]]) for u in hostile if u["type"] in RANGE],
+        # the enemies' economy buildings nobody guards, nearest to her keep first; her starter fills it from the
+        # list of buildings when it has one (ai/brain/army.py, unguarded)
+        "unguarded": [],
         # enemy place -> the numbers of his granaries in the game's list of buildings; her starter fills it from the
         # list of buildings when it has one (anybody sees where a granary stands)
         "stores": {},

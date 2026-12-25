@@ -79,6 +79,17 @@ def owned(table, place, building_type):
     return [(x, y) for owner, kind, x, y in rows if owner == place and kind == building_type]
 
 
+def of_places(table, places, types):
+    """[(number, owner, corner tile)] of every building of these types that one of these places owns, from the same
+    table."""
+    columns = table["columns"]
+    at = [columns.index(name) for name in ("number", "owner", "type", "x", "y")]
+    rows = [[row[i] for i in at] for row in table["rows"]]
+    return [
+        (nr, owner, (x, y)) for nr, owner, kind, x, y in rows if owner in places and kind in types
+    ]
+
+
 def by_age(table, place, building_type):
     """The corner tiles of a place's buildings of one type, the oldest first - by the game's running mark of its
     buildings where the table has it, else by the building's slot in the game's list."""
