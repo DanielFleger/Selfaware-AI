@@ -117,3 +117,12 @@ def test_a_building_the_map_has_no_place_for_is_passed_over():
     assert (
         growth.next_build(s(wood=4, peasants=2), COST, {HUT}, work=FARM) is None
     )  # a farm costs 5
+
+
+def test_an_iron_mine_counts_its_miner_and_its_iron_fetcher():
+    # team probe 19 (25.12.2026): the fetchers (unit type 32) were not among the units her count looked at, and every
+    # mine read as one worker short for good - "unbesetzte Arbeitsplätze 7" with six mines, all of them staffed
+    types = dict(TYPES, **{growth.works.IRON_MINE: 5})
+    staffed = growth.state(view({"2:31": 2, "2:32": 2}, {"2:5": 2}), 2, types)
+    assert staffed["open_jobs"] == 0
+    assert growth.state(view({"2:31": 2, "2:32": 1}, {"2:5": 2}), 2, types)["open_jobs"] == 1

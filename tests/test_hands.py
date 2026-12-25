@@ -225,7 +225,7 @@ def test_every_command_her_hands_send_stands_in_the_list_her_starter_checks():
         sent.extend(word for command in commands for word in command if word not in beside)
         return [
             "POKE 0x0191DE18 POKE 0x011654E0 GEBAEUDE: KOSTEN Typ 3: Holz 3->3 PLATZSUCHE geprueft: (1,1) BAUE "
-            "abgesetzt=true ROHSTOFFKARTE LAGEBILD WERBE SPIELBEFEHL WEGTEST 7: 1 ANGRIFF eingereiht PEEK"
+            "abgesetzt=true ROHSTOFFKARTE LAGEBILD WERBE SPIELBEFEHL WEGTEST 7: 1 ANGRIFF eingereiht PEEK WEGKARTE"
         ]
 
     h = hands.Hands(send, 2)
@@ -241,6 +241,7 @@ def test_every_command_her_hands_send_stands_in_the_list_her_starter_checks():
     h.move([7], (5, 5))
     h.attack([7], 9)
     h.prices()
+    h.walls(lambda name: "tick 1 x0=1 y0=1 x1=1 y1=1\n0:0:0:0:8:0\n", (1, 1), (1, 1))
     assert set(sent) == set(hands.COMMANDS)
 
 
@@ -673,3 +674,25 @@ def test_an_attack_on_a_building_is_one_order_for_her_place_with_the_buildings_n
     assert h.queue == 3
     with pytest.raises(hands.NoAnswer):
         hands.Hands(lambda commands: ["[villagestudio]: QUITTUNG 1"], 2).raze([74], 45)
+
+
+def test_a_wall_is_dragged_like_the_click_and_what_stands_is_read_from_the_games_map_of_ways():
+    # tried in vanilla 25.12.2026 (team probes 19 and 20): game command 25 put eight tiles of height 98 in one drag,
+    # and each of them carried the wall bit (0x100) in the bridge's map of ways
+    sent = []
+
+    def send(commands):
+        sent.extend(commands)
+        return ["SPIELBEFEHL Tick 3: Nr 25 Werte [10] - abgesetzt=true WEGKARTE Tick 3"]
+
+    h = hands.Hands(send, 2)
+    assert h.wall((10, 20), (13, 20), 4) is True
+    assert sent[0] == {"player": 2, "spielbefehl": {"nr": 25, "werte": [10, 20, 13, 20, 25, 4]}}
+    ways = (
+        "tick 5 x0=9 y0=19 x1=11 y1=20\n"
+        "1:0:0:0:8:0 1:0:0:100:98:0 0:7:0:8100:68:19\n"
+        "1:0:0:40008000:0:0 1:0:0:0:8:0 1:0:0:c000:8:0\n"
+    )
+    assert h.walls(lambda name: ways, (9, 19), (11, 20)) == {(10, 19), (11, 19)}
+    assert sent[1] == {"wegkarte": {"x0": 9, "y0": 19, "x1": 11, "y1": 20}}
+    assert hands.wall_tiles("tick 5 x0=0 y0=0 x1=0 y1=0\n1:0:0:0:8:0\n") == set()

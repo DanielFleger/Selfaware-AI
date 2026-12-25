@@ -164,6 +164,17 @@ def read(view, units, keeps, me):
     ]
     fighters += [u for u in hostile if u["type"] == ASSASSIN]  # the assassins she sees
 
+    def at_keep(unit):
+        """Whether a fighter stands at the keep of his own place."""
+        return distance(spot(unit), keeps[unit["owner"]]) <= THREAT_RADIUS
+
+    def by_kind(group):
+        """unit type -> how many of these units."""
+        found = {}
+        for unit in group:
+            found[unit["type"]] = found.get(unit["type"], 0) + 1
+        return found
+
     def at_his_keep(place):
         """How many fighters of a place stand at its own keep."""
         return sum(
@@ -243,6 +254,39 @@ def read(view, units, keeps, me):
         # list of buildings when it has one (anybody sees where a granary stands)
         "stores": {},
         "positions": {u["nr"]: spot(u) for u in mine if u["type"] in MELEE + RANGED},
+        # for the reckoning of a fight (ai/brain/battle.py): the kind of each fighter of hers; her shooters and her
+        # lord, who fight beside her men at home; and by kind who stands at each enemy's castle, who of his is in
+        # the field, and who of her allies stands at his keep. Empty while she has no list of the units
+        "kinds": {u["nr"]: u["type"] for u in mine if u["type"] in MELEE + RANGED},
+        "home_kinds": by_kind([u for u in mine if u["type"] in RANGED + (LORD,)]),
+        "defence_kinds": (
+            {
+                place: by_kind([u for u in fighters if u["owner"] == place and at_keep(u)])
+                for place in enemies
+            }
+            if units
+            else {}
+        ),
+        "field_kinds": (
+            {
+                place: by_kind([u for u in fighters if u["owner"] == place and not at_keep(u)])
+                for place in enemies
+            }
+            if units
+            else {}
+        ),
+        "allies_at_kinds": {
+            place: by_kind(
+                [
+                    u
+                    for u in seen
+                    if u["owner"] in allies
+                    and u["type"] in MELEE + RANGED
+                    and distance(spot(u), keeps[place]) <= THREAT_RADIUS
+                ]
+            )
+            for place in enemies
+        },
         "idle": sorted(u["nr"] for u in own if u.get("idle") and u["type"] in MELEE + RANGED),
         "busy_peasants": sum(1 for u in own if u.get("busy")),
         # her peasants at the camp fire; None while she has no list - the eye's own count of her peasants is too high

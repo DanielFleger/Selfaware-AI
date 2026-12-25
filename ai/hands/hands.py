@@ -77,6 +77,7 @@ COMMANDS = (  # every command word her hands send; her starter looks for them in
     "laufDirekt",
     "wegtest",
     "peek",
+    "wegkarte",
 )
 ORCHARD_KIND = 15  # source: measured 24.12.2026 (the tree list of team probe 8, Green Haven at tick 7000): the 304
 # rows of kind 15 lay inside her apple farms, eight to a farm at the offsets 1, 5 and 9, in the stages 0, 1, 3, 4, 5
@@ -89,6 +90,11 @@ TAX, RATIONS = (
     34,
     35,
 )  # source: logik.lua spielbefehl, "34 Steuern (Stufe), 35 Rationen (Stufe)"; 34 tried 24.12.2026 (probe 3, step 3)
+WALL_ORDER = 25  # source: src/selfaware/macro/kornring.py (the game's ClickPlaceWall: x1, y1, x2, y2, mapper, tiles);
+# tried in vanilla 25.12.2026 (team probes 19 and 20): eight tiles of height 98 in one drag for 4 stone
+HIGH_WALL = 25  # source: VillageStudio/lib/gebaeude.json, the mapper of the stone wall
+WALL_BIT = 0x100  # source: src/selfaware/macro/kornring.py MAUERBIT (LogicLayer, wall or gatehouse); every tile of
+# the walls dragged in team probes 19 and 20 carried it in the bridge's map of ways
 NEAR = 3  # source: own choice SAI 24.12.2026, not measured - rings around a tile she first asks the way test for
 WIDE = 12  # source: measured 24.12.2026 (probe 3, step 4): a way test of 25 x 25 tiles, rings 0 to 12, was answered in one round trip
 EYE_HOOK = "eyeTick"  # source: ai/eye/install.py - the name of the piece it puts into a bridge so that the eye is loaded
@@ -266,6 +272,21 @@ def deposits(text):
             elif sign == IRON_TILE:
                 found["iron"].append((x0 + dx, y0 + dy))
     return found
+
+
+def wall_tiles(text):
+    """The tiles of the bridge's map of ways (abzug/wegkarte.txt) that carry a wall. Its first line names the
+    rectangle, each further line a row of it: a tile as "link:building:area:logic:height:type", the first and the
+    fourth in hex."""
+    lines = text.splitlines()
+    head = dict(part.split("=") for part in lines[0].split() if "=" in part)
+    x0, y0 = int(head["x0"]), int(head["y0"])
+    return {
+        (x0 + dx, y0 + dy)
+        for dy, row in enumerate(lines[1:])
+        for dx, cell in enumerate(row.split())
+        if int(cell.split(":")[3], 16) & WALL_BIT
+    }
 
 
 def trees(text):
@@ -488,6 +509,20 @@ class Hands:
         which is not yet a purchase: her stock and her gold show that."""
         order = {"player": self.slot, "spielbefehl": {"nr": TRADE, "werte": [BUY, ware]}}
         return "abgesetzt=true" in self.stamped(self.ask(order, "SPIELBEFEHL"))
+
+    def wall(self, start, end, tiles):
+        """Drag a high wall from one tile to another, like the click. True when the game took the command - which
+        is not yet a wall: the game drops the whole drag when somebody stands on a tile of it or an enemy is near
+        (read from its code on the PC, src/selfaware/macro/kornring.py). walls() tells."""
+        values = [start[0], start[1], end[0], end[1], HIGH_WALL, tiles]
+        order = {"player": self.slot, "spielbefehl": {"nr": WALL_ORDER, "werte": values}}
+        return "abgesetzt=true" in self.stamped(self.ask(order, "SPIELBEFEHL"))
+
+    def walls(self, read_file, low, high):
+        """The tiles between two corners that carry a wall, read from the game's map of ways."""
+        square = {"x0": low[0], "y0": low[1], "x1": high[0], "y1": high[1]}
+        self.ask({"wegkarte": square}, "WEGKARTE")
+        return wall_tiles(read_file("wegkarte.txt"))
 
     def target(self, unit, tile):
         """The tile nearest to `tile` that the game takes as a destination for this unit of hers, or None when it takes

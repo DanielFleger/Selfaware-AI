@@ -200,6 +200,10 @@ class Bridge:
         self.refuse, self.unstamped = refuse, unstamped
         self.no_way, self.unstamped_orders = set(no_way), tuple(unstamped_orders)
         self.prices = list(SALE_WORDS)  # what a lot of each ware sells for, by its number
+        self.world = (
+            None  # the files of the bridge this stand-in writes to, when a test has both (seated)
+        )
+        self.drags_fail = 0  # so many wall drags the game takes and then drops whole
 
     def __call__(self, commands):
         """Every command of a list is answered, as the bridge does it."""
@@ -248,6 +252,13 @@ class Bridge:
             table = BUY_WORDS if c[word] == hands.BUY_PRICES else self.prices
             words = " ".join("%08X" % price for price in table)
             return ["[villagestudio]: PEEK 0x%08X: %s" % (c[word], words)]
+        if word == "wegkarte":
+            if self.world is not None:
+                square = c[word]
+                self.world.asked_ways = ((square["x0"], square["y0"]), (square["x1"], square["y1"]))
+            return [
+                "[villagestudio]: WEGKARTE Tick 9 (0,0)-(0,0): 1 Felder, 1 mit Weg -> abzug/wegkarte.txt"
+            ]
         if word == "rohstoffkarte":
             return [
                 "[villagestudio]: ROHSTOFFKARTE (0,0)-(0,0): .=1; Baeume 2 von maxTreeCount 3 -> abzug/rohstoffe.txt, baeume.txt"
@@ -263,6 +274,16 @@ class Bridge:
                 % c[word]["typ"]
             ]
         if word == "spielbefehl":
+            values = c[word]["werte"]
+            if c[word]["nr"] == hands.WALL_ORDER and self.world is not None:
+                if self.drags_fail > 0:
+                    self.drags_fail -= 1
+                else:
+                    self.world.walls |= {
+                        (x, y)
+                        for x in range(values[0], values[2] + 1)
+                        for y in range(values[1], values[3] + 1)
+                    }
             taken = "true"
             if self.not_taken.get(word, 0) > 0:
                 self.not_taken[word] -= 1
@@ -694,11 +715,12 @@ def test_a_building_without_a_place_is_passed_over_and_she_goes_on_with_the_next
     p.step(view(3, buildings=both))
     assert bridge.builds() == [] and "BT_APPLEFARM" in p.no_place
     p.step(view(4, buildings=both))
-    # her store is empty, so food comes first: with no place for apples, a wheat farm
-    assert [b["mapper"] for b in bridge.builds()] == [70]
-    farmed = {"2:3": 1, "2:19": 1, "2:30": 1}
-    p.step(view(5, peasants=0, population=9, housing=9, buildings=farmed))
-    assert [b["mapper"] for b in bridge.builds()] == [70, 54]
+    # her store is empty, but a wheat farm alone feeds nobody (team probe 19, 25.12.2026): with no place for apples
+    # she goes on with what her reckoning names next - by what this Player is told, a woodcutter's hut
+    assert [b["mapper"] for b in bridge.builds()] == [51]
+    more = {"2:3": 2, "2:19": 1}
+    p.step(view(5, peasants=0, population=9, housing=9, buildings=more))
+    assert [b["mapper"] for b in bridge.builds()] == [51, 54]
     assert len([line for line in said if "keinen freien Platz" in line]) == 1
 
 
@@ -2843,6 +2865,10 @@ class World:
         self.buildings = []  # (number, owner, type, x, y, door x, door y) each
         self.trees = TREES
         self.resources = NO_DEPOSITS
+        self.walls, self.asked_ways = (
+            set(),
+            ((0, 0), (0, 0)),
+        )  # tiles that carry a wall; the rectangle asked for
 
     def __call__(self, name):
         if name == "lagebild.txt":
@@ -2857,7 +2883,23 @@ class World:
             return "\n".join(["nr besitzer typ x y leben ex ey"] + rows) + "\n"
         if name == "rohstoffe.txt":
             return self.resources
+        if name == "wegkarte.txt":
+            return self.way_map()
         return self.trees
+
+    def way_map(self):
+        """The bridge's map of ways for the rectangle last asked for: a wall bit where a wall of `walls` stands."""
+        (x0, y0), (x1, y1) = self.asked_ways
+        rows = [
+            " ".join(
+                "1:0:0:%x:8:0" % (0x100 if (x, y) in self.walls else 0) for x in range(x0, x1 + 1)
+            )
+            for y in range(y0, y1 + 1)
+        ]
+        return (
+            "\n".join(["tick %d x0=%d y0=%d x1=%d y1=%d" % (self.tick, x0, y0, x1, y1)] + rows)
+            + "\n"
+        )
 
 
 def counted(units):
@@ -2911,6 +2953,7 @@ def seated(bridge=None, world=None, first=None, **more):
     """She holds place 2 of a match of two castles and has taken stock: the next view is one she plays. `first` is
     what her castle shows at these first views, as view() takes it (the books of her first month begin there)."""
     bridge, world = bridge or Bridge(), world or World()
+    bridge.world = world
     said, notes, locked = [], Notes(), []
     more.setdefault("lock", lambda tick, units, place: locked.append((tick, len(units), place)))
     more.setdefault("known", KNOWN)
@@ -4168,7 +4211,7 @@ def test_every_purpose_she_can_name_has_its_words_and_stands_in_the_records_list
     named = (
         set(run.army.PURPOSES)
         | set(run.economy.PURPOSE.values())
-        | {"income", "gold", "popularity", "reserve"}
+        | {"income", "gold", "popularity", "reserve", "castle"}
         | set(run.PURPOSE_OF.values())
     )
     assert named == set(run.record.PURPOSES) == set(run.PURPOSE_TEXT)
@@ -4610,7 +4653,10 @@ def test_wood_is_bought_for_a_workplace_only_when_its_workers_bring_the_gold_bac
     good_mine = {**KNOWN, W.IRON: 60.0}
     p, said, notes, bridge, world, locked = seated(world=with_deposits(World()), known=good_mine)
     p.step(scene(3, world, monks(1) + archers(run.army.GUARD_SIZE), gold=rich, **idle))
-    assert bridge.buys() == [W.WOOD]
+    # every lot the mine lacks at once: 18 pieces are four lots of five (team probe 19, 25.12.2026 - lot by lot her
+    # poleturners took the wood from her stockpile before it came together)
+    assert bridge.buys() == [W.WOOD] * 4
+    assert orders(notes, "buy")[0]["number"] == 20
     # the trial of a chain she has no number for is bought for too: she wants to know, and her gold lies idle
     p, said, notes, bridge, world, locked = seated(known={W.WOOD: 1.0, W.FRUIT: 12.8})
     farmed = dict(idle, buildings=dict(stands, **{"2:32": 1}), workers={"2:3": 1, "2:13": 1})
@@ -4693,19 +4739,16 @@ def test_she_does_not_raise_her_host_on_when_the_enemy_answers_and_raises_again_
     assert p.raising == (1, host)  # against place 1, to the fewest she goes against a lord with
     # he answers: more fighters at his castle than she raised her host to
     paid = 9000 - wave * run.army.PRICE[SWORDSMAN]
-    his = monks(host + 6, at=OTHER, owner=1, first=500)
+    his = [(500 + i, 1, SWORDSMAN, OTHER[0] + i % 9, OTHER[1] + i // 9) for i in range(host + 6)]
     p.step(scene(late + 100, world, guard + recruits(wave) + his, gold=paid, **rich))
     held = notes.of("event")[-1]
-    assert (held["name"], held["place"], held["castle"], held["before"]) == (
-        "host_held",
-        1,
-        host + 6,
-        host,
-    )
+    # 30 swordsmen and his lord at his castle: by the reckoning of the fight that takes more than 30 of hers
+    assert (held["name"], held["place"], held["before"]) == ("host_held", 1, host)
+    assert held["castle"] > host + 6
     assert len(bridge.recruits()) == wave  # nobody more, though her gold would pay them
     assert "Er zieht mit" in said[-1] and "behält ihr Gold" in said[-1]
     p.step(scene(late + 200, world, guard + recruits(wave) + his, gold=paid, **rich))
-    assert len(bridge.recruits()) == wave and len(notes.of("event")) == len(notes.of("event"))
+    assert len(bridge.recruits()) == wave
     assert [e["name"] for e in notes.of("event")].count("host_held") == 1  # said once
     # his army has left his castle: it is no stronger than her host was raised for, and she raises again
     p.step(scene(late + 300, world, guard + recruits(wave), gold=paid, **rich))
@@ -4813,7 +4856,7 @@ def test_with_a_market_she_buys_the_wood_when_a_woodcutter_would_bring_less_than
         bridge.builds() == [] and bridge.buys() == []
     )  # no gold: she waits for the wood of the hut she has
     p.step(scene(4, world, guard, gold=run.army.GOLD_RESERVE + 500, **short))
-    assert bridge.builds() == [] and bridge.buys() == [W.WOOD]
+    assert bridge.builds() == [] and bridge.buys() == [W.WOOD] * 2  # six pieces short: two lots
     assert "Für Lanzenmacher fehlen ihr" in said[-1]
     # five pieces a month are worth twenty gold there - more than a poleturner brings: a hut, gold or no gold
     p, said, notes, bridge, world, locked = seated(known={**spears_best, W.WOOD: 5.0})
@@ -4842,3 +4885,149 @@ def test_slaves_of_the_enemy_at_her_farms_are_attacked_by_as_many_of_her_men_and
         "torch_at_home",
         1,
     )
+
+
+def test_what_the_map_had_no_place_for_she_asks_for_again_the_next_month_and_says_it_once():
+    # fire and the axe make room: in team probe 19 (25.12.2026) apple farms, wheat farms and iron mines were left out
+    # for the rest of the match after one "no place", and place 3 built nothing for its nine free peasants
+    bridge = Bridge(free={72: 0})
+    p, said = taken_over(bridge)
+    both = {"2:3": 1, "2:19": 1}
+    p.step(view(3, buildings=both))
+    assert "BT_APPLEFARM" in p.no_place and p.full == {"BT_APPLEFARM"}
+    p.step(view(MONTH + 1, buildings=both, peasants=0))
+    assert "BT_APPLEFARM" not in p.no_place and p.full == set()
+    p.step(view(MONTH + 2, buildings=both))
+    assert "BT_APPLEFARM" in p.no_place  # asked again, and still none
+    assert len([line for line in said if "keinen freien Platz für" in line]) == 1
+    assert "Sie fragt jeden Monat wieder danach." in " ".join(said)
+
+
+# --- her castle: the wall around her granary (Daniel 18.10.2026; tried in vanilla 25.12.2026, team probes 19, 20) ---
+
+STORE = (HOME[0] + 20, HOME[1])  # where her granary stands in these tests
+KEEPERS = archers(
+    8
+)  # her guard: with fighters to lead she reads the list of buildings at every view
+
+
+def walled(stone=8, wood=0, **more):
+    """A castle of hers with a granary at STORE, the stone and the wood named, and nothing else to do."""
+    world = World()
+    world.buildings = [(9, 2, GRANARY["laufzeit"], STORE[0], STORE[1], 0, 0)]
+    p, said, notes, bridge, world, locked = seated(world=world, **more)
+    castle = {"buildings": {"2:3": 1, "2:19": 1}, "workers": {"2:3": 1}, "peasants": 0, "food": 500}
+    castle["wares"] = {W.STONE: stone}
+    return p, said, notes, bridge, world, dict(castle, wood=wood)
+
+
+def drags(bridge):
+    return [
+        c["spielbefehl"]["werte"] for c in bridge.sent if c.get("spielbefehl", {}).get("nr") == 25
+    ]
+
+
+def test_she_walls_her_granary_in_side_by_side_and_leaves_the_corners_open():
+    p, said, notes, bridge, world, castle = walled()
+    x, y = STORE
+    for tick in (3, 4, 5, 6, 7):
+        p.step(scene(tick, world, KEEPERS, **castle))
+    assert drags(bridge) == [
+        [x, y - 1, x + 3, y - 1, 25, 4],
+        [x, y + 4, x + 3, y + 4, 25, 4],
+        [x - 1, y, x - 1, y + 3, 25, 4],
+        [x + 4, y, x + 4, y + 3, 25, 4],
+    ]
+    corners = {(x - 1, y - 1), (x + 4, y - 1), (x - 1, y + 4), (x + 4, y + 4)}
+    assert not corners & world.walls and len(world.walls) == 16
+    told = orders(notes, "wall")
+    assert [(o["purpose"], o["number"], o["answer"]) for o in told] == [("castle", 4, "queued")] * 4
+    assert "Zweck: Schutz für ihre Nahrung - die Ecken bleiben offen" in " ".join(said)
+    assert p.ring_done  # this game's table has no killing pit: the wall is all there is
+    sent = len(bridge.sent)
+    p.step(scene(8, world, KEEPERS, **castle))
+    more = [c for c in bridge.sent[sent:] if "wegkarte" in c or "spielbefehl" in c]
+    assert more == []  # finished: the ring is neither asked for nor built at again
+
+
+def test_the_stone_for_the_wall_is_not_sold_and_without_it_no_drag_is_sent():
+    # 50 pieces of stone went at her market at tick 607 of team probe 17 - the stone her wall takes
+    p, said, notes, bridge, world, castle = walled(stone=1)
+    p.step(scene(3, world, KEEPERS, **castle))
+    assert drags(bridge) == [] and [c for c in bridge.sent if "wegkarte" in c] == []
+    assert p.keep[W.STONE] == 8  # two for each side of four tiles
+    p, said, notes, bridge, world, castle = walled(stone=3)
+    p.step(scene(3, world, KEEPERS, **castle))
+    p.step(scene(4, world, KEEPERS, **dict(castle, wares={W.STONE: 1})))
+    assert len(drags(bridge)) == 1 and p.keep[W.STONE] == 6  # one side stands, three are open
+
+
+def test_a_drag_that_came_to_nothing_is_sent_again_the_next_month_and_another_side_goes_on():
+    # the game drops the whole drag when somebody stands on one of its tiles (read from its code on the PC)
+    p, said, notes, bridge, world, castle = walled()
+    p.order_ticks = 10
+    bridge.drags_fail = 1
+    p.step(scene(3, world, KEEPERS, **castle))
+    p.step(scene(4, world, KEEPERS, **castle))  # within the time a build takes to show: she waits
+    assert len(drags(bridge)) == 1
+    p.step(scene(20, world, KEEPERS, **castle))
+    assert "ist nicht entstanden. Sie versucht es im nächsten Monat wieder." in " ".join(said)
+    assert [d[:4] for d in drags(bridge)][1][1] == STORE[1] + 4  # the next side meanwhile
+    for tick in (40, 60, 80):
+        p.step(scene(tick, world, KEEPERS, **castle))
+    assert (
+        len(drags(bridge)) == 4 and not p.ring_done
+    )  # three sides stand, the first waits for its month
+    p.step(scene(MONTH + 1, world, KEEPERS, **castle))
+    assert drags(bridge)[-1][:4] == [STORE[0], STORE[1] - 1, STORE[0] + 3, STORE[1] - 1]
+
+
+def test_with_the_wall_whole_a_killing_pit_comes_to_each_corner_when_she_has_wood_and_nothing_else_to_build():
+    table = dict(TABLE, BT_KILLINGPIT={"mapper": 98, "b": 1, "laufzeit": 67, "name": "Fallgrube"})
+    world = World()
+    world.buildings = [(9, 2, GRANARY["laufzeit"], STORE[0], STORE[1], 0, 0)]
+    bridge = Bridge()
+    bridge.world = world
+    said, notes = [], Notes()
+    p = run.Player(bridge, table, world, said.append, journal=notes, known=KNOWN)
+    first = {"wood": 0}
+    p.step(view(1, entry=GONE, **first))
+    for _taken_then_stock in (1, 2):
+        p.step(view(2, **first))
+    castle = {"buildings": {"2:3": 1, "2:19": 1}, "workers": {"2:3": 1}, "peasants": 0, "food": 500}
+    castle["wares"] = {W.STONE: 8}
+    for tick in (3, 4, 5, 6):
+        p.step(scene(tick, world, KEEPERS, **castle))
+    assert len(world.walls) == 16
+    p.step(scene(7, world, KEEPERS, **castle))
+    assert [b for b in bridge.builds() if b["mapper"] == 98] == []  # no wood for a pit
+    x, y = STORE
+    for i, tick in enumerate((8, 9, 10, 11)):
+        p.step(scene(tick, world, KEEPERS, wood=6, **castle))
+        pits = [(b["x"], b["y"]) for b in bridge.builds() if b["mapper"] == 98]
+        world.buildings.append((50 + i, 2, 67, pits[-1][0], pits[-1][1], 0, 0))
+    assert pits == [(x - 1, y - 1), (x + 4, y - 1), (x - 1, y + 4), (x + 4, y + 4)]
+    decision = [d for d in notes.of("decision") if d["wanted"] == "BT_KILLINGPIT"][0]
+    assert (decision["purpose"], decision["answer"]) == ("castle", "queued")
+    p.step(scene(12, world, KEEPERS, wood=6, **castle))
+    assert p.ring_done and "eingemauert, an 4 Ecken liegen Fallgruben" in said[-1]
+
+
+def test_her_picture_names_who_stands_where_by_kind_for_the_reckoning_of_a_fight():
+    p, said, notes, bridge, world, locked = seated()
+    his_home = [(500 + i, 1, SWORDSMAN, OTHER[0] + i, OTHER[1]) for i in range(3)]
+    his_field = [(600, 1, ARCHER, HOME[0] + 60, HOME[1])]
+    mine = archers(2) + monks(1)
+    view_now = scene(3, world, mine + his_home + his_field)
+    units = run.situation.units_seen(
+        run.record.tables.table(world("lagebild.txt"), run.record.tables.UNIT_COLUMNS)[1], 2
+    )
+    picture = run.situation.read(view_now, units, {2: HOME, 1: OTHER}, 2)
+    assert picture["defence_kinds"] == {1: {SWORDSMAN: 3}} and picture["field_kinds"] == {
+        1: {ARCHER: 1}
+    }
+    assert picture["home_kinds"] == {ARCHER: 2, LORD: 1}
+    assert sorted(picture["kinds"].values()) == sorted([ARCHER, ARCHER, MONK])
+    assert run.army.garrison(picture, 1) == {SWORDSMAN: 3, LORD: 1}  # his lord is there too
+    blind = run.situation.read(view_now, None, {2: HOME, 1: OTHER}, 2)
+    assert blind["defence_kinds"] == {} and run.army.garrison(blind, 1) is None

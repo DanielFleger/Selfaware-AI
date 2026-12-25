@@ -228,3 +228,28 @@ def test_an_iron_mine_is_staffed_by_a_miner_and_an_iron_fetcher():
     assert (
         W.at_work(W.HUT, {3: 5, 32: 9}) == 5
     )  # a workplace with one kind of worker counts that kind alone
+
+
+def test_for_the_hungry_only_a_workplace_that_feeds_them_soon_comes_first():
+    # with her apple farms held back she built six wheat farms "against hunger" by tick 5000, and no mill (team probe
+    # 19, 25.12.2026)
+    wheat, bakery = {W.BREAD: offer(W.WHEAT_FARM, 15, False)}, {W.BREAD: offer(W.BAKERY, 10)}
+    apples = {W.FRUIT: offer(W.APPLE_FARM, 5, False)}
+    assert W.feeds_soon(apples, {}) == {W.FRUIT}  # a farm whose harvest they eat
+    assert W.feeds_soon(wheat, {}) == set()  # a wheat farm alone feeds nobody
+    assert W.feeds_soon(wheat, {W.WHEAT_FARM: 3, W.MILL: 1}) == set()
+    assert W.feeds_soon(bakery, {W.MILL: 1}) == {W.BREAD}  # the workshop that bakes
+    assert W.feeds_soon(wheat, {W.BAKERY: 1}) == {W.BREAD}  # more corn for bakers who stand
+    assert W.feeds_soon({W.IRON: offer(W.IRON_MINE, 20)}, {}) == set()
+    # she is hungry and only a wheat farm is on offer as food: it does not come before what her reckoning names
+    offers = dict(wheat, **{})
+    offers[W.IRON] = offer(W.IRON_MINE, 20, False)
+    worths = {W.BREAD: 60.0, W.IRON: 30.0}
+    hungry = {"wood": 50, "hungry": True}
+    assert W.choose(offers, worths, **hungry) == (W.WHEAT_FARM, W.BREAD, "food")
+    assert W.choose(offers, worths, feeding=set(), **hungry) == (W.WHEAT_FARM, W.BREAD, "worth")
+    assert W.choose(offers, {W.BREAD: 1.0, W.IRON: 30.0}, feeding=set(), **hungry) == (
+        W.IRON_MINE,
+        W.IRON,
+        "worth",
+    )

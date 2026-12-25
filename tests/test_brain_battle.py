@@ -1,0 +1,66 @@
+"""SamurAI's reckoning of a fight (ai/brain/battle.py) from the game's own table (ai/catalog/fight.json)."""
+
+import importlib.util
+from pathlib import Path
+
+PATH = Path(__file__).resolve().parent.parent / "ai" / "brain" / "battle.py"
+spec = importlib.util.spec_from_file_location("samurai_battle", PATH)
+battle = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(battle)
+
+T = battle.numbers()
+SWORD, ARCHER, SLAVE, LORD, MONK = 75, 70, 71, 55, 37  # source: ai/catalog/fight.json, "names"
+
+
+def test_the_table_is_the_games_own():
+    # shc-lexicon units.json (DAT_BASE_HP, DAT_MELEE_DAMAGE): an Arabian swordsman has 20000 points and strikes for 100
+    # a tick, a lord has 150000 and strikes for 150
+    assert T["health"][SWORD] == 20000 and T["melee"][SWORD][SWORD] == 100
+    assert T["health"][LORD] == 150000 and T["melee"][LORD][SWORD] == 150
+    assert set(T["melee"]) == set(T["health"]) and all(
+        set(row) == set(T["health"]) for row in T["melee"].values()
+    )
+
+
+def test_equal_groups_wear_each_other_out_and_the_bigger_one_wins_with_more_than_the_difference():
+    mine, his = battle.fight({SWORD: 10}, {SWORD: 10}, T)
+    assert mine == his
+    mine, his = battle.fight({SWORD: 12}, {SWORD: 10}, T)
+    assert his == {} and mine[SWORD] > 2  # everybody strikes at once: numbers count more than once
+
+
+def test_a_lord_is_worth_several_swordsmen_and_an_archer_far_less_than_one():
+    # her council counted an archer like a swordsman and the lord like nobody (team probe 20, 25.12.2026)
+    lord = battle.needed({LORD: 1}, SWORD, T)
+    assert 2 <= lord <= 5
+    assert not battle.wins(
+        {MONK: 1}, {LORD: 1}, T
+    )  # one man who is left of a host does not go on against a lord
+    archers = battle.needed({ARCHER: 9}, SWORD, T)
+    assert (
+        archers <= 3
+    )  # nine of them: 108000 points of health, and each strikes a swordsman for 20 a tick
+    assert battle.wins(
+        {SWORD: 23}, {SWORD: 3, ARCHER: 8, LORD: 1}, T
+    )  # the host that turned back in team probe 20
+
+
+def test_the_fewest_that_win_fight_beside_what_she_has():
+    his = {SWORD: 20}
+    alone = battle.needed(his, SWORD, T)
+    assert (
+        alone == 21
+        and battle.wins({SWORD: alone}, his, T)
+        and not battle.wins({SWORD: alone - 1}, his, T)
+    )
+    with_help = battle.needed(his, SWORD, T, beside={LORD: 1, ARCHER: 8})
+    assert with_help < alone
+    assert battle.needed({}, SWORD, T) == 0  # nobody to fight
+    assert battle.needed({SWORD: 9999}, SWORD, T, most=64) == 64  # not even so many
+
+
+def test_kinds_the_table_does_not_hold_take_no_part():
+    mine, his = battle.fight(
+        {SWORD: 2, 1: 50}, {SLAVE: 1}, T
+    )  # 50 peasants (unit type 1) beside her two men
+    assert mine == {SWORD: 2} and his == {}

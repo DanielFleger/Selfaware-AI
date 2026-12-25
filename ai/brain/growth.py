@@ -53,10 +53,11 @@ def state(view, slot, types):
     have = {
         name: view["buildings"].get("%d:%d" % (slot, number), 0) for name, number in types.items()
     }
-    workers = {
-        work["worker"]: units.get("%d:%d" % (slot, work["worker"]), 0)
-        for work in works.WORKS.values()
+    # every kind of unit that works at one of her workplaces: an iron mine has two kinds (works.py, "helper")
+    kinds = {
+        work[key] for work in works.WORKS.values() for key in ("worker", "helper") if key in work
     }
+    workers = {kind: units.get("%d:%d" % (slot, kind), 0) for kind in kinds}
     return {
         "wood": player["goods"][WOOD],
         "population": player["population"],

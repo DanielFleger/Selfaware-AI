@@ -76,8 +76,24 @@ A council belongs to one match as it stands. After a load or in a new match a ne
 "altbestand" in the comments is DD-Berichte/SAI/belege/2026-12-24_team-partie/altbestand_fuer_team-partie.md.
 """
 
+import importlib.util
 import math
+import os
 import statistics
+
+
+def _beside(name):
+    """A module that lies beside this file, loaded by its path as her starter loads this one."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), name + ".py")
+    spec = importlib.util.spec_from_file_location("samurai_" + name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+battle = _beside("battle")
+FIGHT = battle.numbers()  # the game's own table of health and melee damage (ai/catalog/fight.json)
+LORD = 55  # source: ai/brain/situation.py LORD
 
 POST_TYPE = 8  # source: VillageStudio/lib/gebaeude.json, "laufzeit" of BT_MERCENARYPOST
 ARAB_ARCHER, ARAB_SWORDSMAN, SLAVE = 70, 75, 71  # source: altbestand 2, the unit table
@@ -111,6 +127,7 @@ QUEUE_STEP = 20  # source: the bridge's logik.lua, angriffSchlangeTick ("if not 
 # order at place n of that queue has gone into the game after n times that
 CLASH = 24  # source: the PC's notes (Wissensregister S11, game command 70): a unit in the aggressive stance goes for an
 # enemy within 24 tiles by itself. Not measured in vanilla - Daniel's to decide
+KEEP_TILES = 7  # source: shc-lexicon mapper_types.json, M_MAPPER_KEEP2 (the keep of a skirmish castle): 7 by 7 tiles
 HOME_RADIUS = 40  # source: ai/brain/situation.py THREAT_RADIUS - what stands that near a keep stands at that keep
 BESIDE_KEEP = (
     3,
@@ -202,12 +219,27 @@ def target(s):
     return min(s["enemies"], key=lambda p: (distance(s["home"], s["keeps"][p]), p))
 
 
+def garrison(s, enemy):
+    """Who stands at an enemy's castle, by kind, his lord among them - what a host that strikes now has to beat.
+    None while she has no list of the units."""
+    found = s.get("defence_kinds", {}).get(enemy)
+    if found is None:
+        return None
+    there = dict(found)
+    there[LORD] = there.get(LORD, 0) + 1
+    return there
+
+
 def strike_size(s, enemy):
-    """How many it takes to set off against him now: as many as he has fighters at his castle - the ones he has
-    sent away do not stand in her way -, and never fewer than she goes against a lord with. Without the count of
-    who stands at his castle: all his fighters."""
-    at_home = s.get("defence", {}).get(enemy)
-    return max(ATTACK_SIZE, s["enemy_fighters"].get(enemy, 0) if at_home is None else at_home)
+    """How many swordsmen it takes to set off against him now: the fewest that win against who stands at his
+    castle, his lord among them, by the reckoning of a fight (battle.py) - the men he has sent away do not stand
+    in her way -, and never fewer than she goes against a lord with. Without the list of units: as many as he
+    has fighters at his castle, or all his fighters."""
+    there = garrison(s, enemy)
+    if there is None:
+        at_home = s.get("defence", {}).get(enemy)
+        return max(ATTACK_SIZE, s["enemy_fighters"].get(enemy, 0) if at_home is None else at_home)
+    return max(ATTACK_SIZE, battle.needed(there, ARAB_SWORDSMAN, FIGHT))
 
 
 def ticks_per_peasant(popularity):
@@ -246,7 +278,13 @@ def needs(s):
     field = {place: s.get("field", {}).get(place, 0) for place in s["enemies"]}
     if field:
         strongest = max(field, key=lambda p: (field[p], -p))
-        wanted.append(("defence", field[strongest] - len(s["army"]["ranged"]), strongest))
+        afield = s.get("field_kinds", {}).get(strongest)
+        if afield:
+            # the fewest swordsmen that win against his army at her keep, beside her shooters and her lord
+            size = battle.needed(afield, ARAB_SWORDSMAN, FIGHT, beside=s.get("home_kinds"))
+        else:
+            size = field[strongest] - len(s["army"]["ranged"])
+        wanted.append(("defence", size, strongest))
     lit = {}
     for unit in s.get("torches", ()):
         lit[unit["owner"]] = lit.get(unit["owner"], 0) + 1
@@ -434,6 +472,11 @@ class Council:
         if nr not in s["idle"] or here == self.stood.get(nr):
             return False
         verb, goal = aim
+        if verb == "guard" and goal == s["home"]:
+            # her shooters stand on the keep, not somewhere near it: two of her eight archers stood at the mercenary
+            # post to the end of team probe 19 (25.12.2026) - their order had come while they were still walking
+            # there as recruits, and was lost
+            return distance(here, goal) > KEEP_TILES
         if verb == "guard":
             return distance(here, s["home"]) > HOME_RADIUS
         return verb in ("attack", "burn") or distance(here, goal) > ARRIVED
@@ -585,13 +628,21 @@ class Council:
         with_her = s.get("allies_at", {}).get(enemy, 0)
         if self._spent(s, ("march", enemy), free):
             self.party = None
-        party = self._send(("march", enemy), free, with_her, strike_size(s, enemy))
+        odds = self._odds(s, free, enemy)
+        # with the reckoning of the fight: the fewest she goes against a lord with, and the reckoning has to say
+        # she wins; without it (no list of units), as many heads as stand at his castle
+        heads = strike_size(s, enemy) if odds is None else ATTACK_SIZE
+        party = self._send(("march", enemy), free, with_her, heads, not taken and odds is not False)
         if party is None:
             return []
         here = centre(party, s["positions"])
         halfway = distance(here, keep) <= distance(home, keep) / 2
         if not self.party["arrived"] and not halfway:
-            if len(party) + with_her < strike_size(s, enemy):
+            # fewer than stand at his castle now - not fewer than she set off with: a host of 24 that had lost one
+            # man turned back from 11 defenders (team probe 20, 25.12.2026)
+            there = s.get("defence", {}).get(enemy, s["enemy_fighters"].get(enemy, 0))
+            odds = self._odds(s, party, enemy)
+            if (len(party) + with_her < there) if odds is None else not odds:
                 self.party = None
                 order = self._order(s, "guard", "guard", beside(home), "outnumbered", enemy)
                 return [(party, order)]
@@ -659,19 +710,32 @@ class Council:
             return False
         return not self.party["arrived"] or all(nr in s["idle"] for nr in alive)
 
-    def _send(self, goal, free, with_her, wanted):
+    def _send(self, goal, free, with_her, wanted, whole=True):
         """The living units of the party with this goal; else every free melee unit as a new party, when they and the
-        ally's fighters there are as many as it takes. None when there is nobody to send."""
+        ally's fighters there are as many as it takes. None when there is nobody to send. `whole`: none of her men is
+        busy elsewhere - only then a new party sets off: with her men at home after one slave, the single man who
+        stood away from her keep marched against a castle alone (team probe 19, 25.12.2026)."""
         if self.party and self.party["goal"] == goal:
             alive = [nr for nr in self.party["units"] if nr in free]
             if alive:
                 self.party["units"] = alive
                 return alive
         self.party = None
-        if not free or len(free) + with_her < wanted:
+        if not free or not whole or len(free) + with_her < wanted:
             return None
         self.party = {"goal": goal, "units": list(free), "arrived": False}
         return list(free)
+
+    def _odds(self, s, units, enemy):
+        """Whether these units of hers, with the fighters of her allies at his keep, win against who stands at his
+        castle - by the reckoning of a fight (battle.py). None while she has no list of the units."""
+        kinds, there = s.get("kinds"), garrison(s, enemy)
+        if not kinds or there is None:
+            return None
+        mine = dict(s.get("allies_at_kinds", {}).get(enemy, {}))
+        for nr in units:
+            mine[kinds[nr]] = mine.get(kinds[nr], 0) + 1
+        return battle.wins(mine, there, FIGHT)
 
     def _arrived(self, s, group, tile):
         """Whether a party has been at the tile. It stays true: fighting leads the party away from there again."""
@@ -689,10 +753,13 @@ class Council:
         positions, home = s["positions"], s["home"]
         first = min(torches, key=lambda u: (distance((u["x"], u["y"]), home), u["nr"]))
         there = (first["x"], first["y"])
+        out = (
+            set(self.party["units"]) if self.party else set()
+        )  # her host, also while it is still near her keep
         free = [
             nr
             for nr in s["army"]["melee"]
-            if nr not in taken and distance(positions[nr], home) <= HOME_RADIUS
+            if nr not in taken and nr not in out and distance(positions[nr], home) <= HOME_RADIUS
         ]
         nearest = sorted(free, key=lambda nr: (distance(positions[nr], there), nr))
         squad = sorted(nearest[: len(torches)])

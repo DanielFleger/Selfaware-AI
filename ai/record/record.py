@@ -125,6 +125,7 @@ VERBS = (
     "move",  # "units" walk to the tile "to", on their way to something
     "attack",  # "units" attack the unit "target"
     "burn",  # "units" attack the building "building": her slaves light it
+    "wall",  # a drag of "number" tiles of wall from the tile "around" to the tile "to"
 )
 ORDER_ANSWERS = (
     "queued",  # the game took it into its command queue
@@ -158,6 +159,7 @@ PURPOSES = (  # what a recruit, a building or an order for her castle is for (Da
     "trial",  # a workplace of a chain she has no number for yet: she builds it once and counts
     "weapon_store",  # an armoury: the weapons her workshops make lie there until she sells them
     "reserve",  # the tax, a sale: gold kept for her next need while none is open
+    "castle",  # a wall or a killing pit: it keeps what she has (ai/brain/castle.py)
 )
 REASONS = (  # why an order to her fighters was given: ai/brain/army.py REASONS, where each is explained
     "guard_home",

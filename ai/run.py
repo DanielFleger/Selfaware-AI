@@ -84,6 +84,7 @@ growth = economy.growth
 situation = load("samurai_situation", "ai", "brain", "situation.py")
 army = load("samurai_army", "ai", "brain", "army.py")
 layout = load("samurai_layout", "ai", "brain", "layout.py")
+castle = load("samurai_castle", "ai", "brain", "castle.py")
 works = load("samurai_works", "ai", "brain", "works.py")
 record = load("samurai_record", "ai", "record", "record.py")
 
@@ -190,6 +191,7 @@ PURPOSE_TEXT = {  # what a purpose is called in her lines (ai/record/record.py P
     "weapon_store": "Lager für die Waffen, die sie verkauft",
     "gold": "Gold für die Kämpfer, die sie braucht",
     "reserve": "Rücklage an Gold - gerade ist kein Bedarf offen",
+    "castle": "Schutz für ihren Kornspeicher",
     "popularity": "Beliebtheit, die die Steuer trägt",
 }
 NO_MESSAGES = (
@@ -313,6 +315,15 @@ class Player:
         # the piles that grew in her last month with no new workshop at them, the piles she fed a new one from in
         # this month, and the month she last began a new chain in
         self.piled, self.fed, self.trial_month = set(), set(), None
+        # the ring around her granary: (side, tick) of the drag she waits for, side -> the month a drag of it came
+        # to nothing, whether it is finished; and its pits: where they lie, tile -> tick of an order, tiles the
+        # game put none on
+        self.ring_asked, self.ring_waits, self.ring_done = None, {}, False
+        self.no_place_said = set()  # the buildings she has said "no free place" of in this match
+        self.pit_tiles, self.pit_asked, self.pit_bad = None, {}, set()
+        self.full = (
+            set()
+        )  # the buildings the map had no place for in this game month (a part of no_place)
         # the enemies she does not raise her host against now (-> the fighters at his castle when she stopped),
         # and (enemy, size) of the host she last raised
         self.held, self.raising = {}, None
@@ -960,6 +971,8 @@ class Player:
             self.farms = layout.by_age(listed, self.slot, self.types[growth.APPLE_FARM])
             self.piles = layout.owned(listed, self.slot, self.pile_type)
             self.quarries = layout.by_age(listed, self.slot, self.types[works.QUARRY])
+            pit = self.table.get(castle.PIT)
+            self.pit_tiles = layout.owned(listed, self.slot, pit["laufzeit"]) if pit else None
             if picture["home"] is not None:
                 granary = self.types[growth.GRANARY]
                 picture["stores"] = {
@@ -979,6 +992,7 @@ class Player:
         self.open_needs, self.mustered = [], 0
         self.muster(view, picture)
         built = self.build(view, picture)
+        self.fortify(view, picture, built)
         self.provide(view, picture)
         self.trade(view, picture)
         self.lead(view, picture)
@@ -1056,6 +1070,9 @@ class Player:
                 )
                 self.say("Takt %d: Im letzten Monat am Markt verkauft: %s." % (view["tick"], sold))
             self.sold_food, self.sales = 0, {}
+            # what the map had no place for a month ago she asks for again: fire and the axe make room
+            self.no_place -= self.full
+            self.full = set()
             self.wood_built, self.wood_before = 0, self.wood_built
             if not ended["whole"]:
                 ended = None
@@ -1128,6 +1145,132 @@ class Player:
         grown = picture["goods"].get(works.WOOD, 0) - start
         out = self.wood_built + self.sales.get(works.WOOD, 0)
         return max(0, grown + out - self.bought.get(works.WOOD, 0))
+
+    def fortify(self, view, picture, built):
+        """Her castle, as far as her brain has one (ai/brain/castle.py): a wall around her granary with the corners
+        left open, and a killing pit at each corner (Daniel 18.10.2026). She keeps the stone for it (trade does not
+        sell it), each side is one drag like a player's, and what stands she reads from the game's own map of ways -
+        only while she has the stone for a side or waits for a drag she has sent. A drag that came to nothing (the
+        game drops the whole drag when somebody stands on a tile of it) she sends again the next game month."""
+        tick = view["tick"]
+        size = self.table[growth.GRANARY]["b"]
+        if self.ring_done:
+            self.keep.pop(works.STONE, None)
+            return
+        side_stone = castle.stone(size)
+        self.keep[works.STONE] = max(
+            self.keep.get(works.STONE, 0), side_stone * len(castle.sides((0, 0), size))
+        )
+        if self.stopped or picture["blind"] or not self.stores:
+            return
+        if picture["stone"] < side_stone and not self.ring_asked:
+            return
+        granary = self.stores[0]
+        low, high = (granary[0] - 1, granary[1] - 1), (granary[0] + size, granary[1] + size)
+        ring = castle.sides(granary, size)
+        still_open = castle.open_sides(granary, size, self.hands.walls(self.read_file, low, high))
+        self.keep[works.STONE] = side_stone * len(still_open)
+        month = tick // economy.MONTH_TICKS
+        if self.ring_asked:
+            side, asked = self.ring_asked
+            if side not in still_open:
+                self.say(
+                    "Takt %d: Die Mauer an Seite %d ihres Kornspeichers steht (%d von 4 Seiten)."
+                    % (tick, ring.index(side) + 1, len(ring) - len(still_open))
+                )
+            elif self.order_ticks is not None and tick - asked <= self.order_ticks:
+                return
+            else:
+                self.ring_waits[side] = month
+                self.say(
+                    "Takt %d: Die Mauer an Seite %d ihres Kornspeichers ist nicht entstanden. Sie versucht es im "
+                    "nächsten Monat wieder." % (tick, ring.index(side) + 1)
+                )
+            self.ring_asked = None
+        ready = [side for side in still_open if self.ring_waits.get(side) != month]
+        if ready and picture["stone"] >= side_stone:
+            side = ready[0]
+            order = {
+                "verb": "wall",
+                "purpose": "castle",
+                "number": size,
+                "because": {"stone": picture["stone"]},
+            }
+            order.update(around=list(side[0]), to=list(side[1]))
+            try:
+                taken = self.hands.wall(side[0], side[1], size)
+            except hands.NotStamped:
+                self.note("order", tick, answer="not_stamped", **order)
+                self.halt(tick, "Der Befehl für eine Mauer")
+                return
+            self.note("order", tick, answer="queued" if taken else "refused", **order)
+            if taken:
+                self.ring_asked = (side, tick)
+                self.say(
+                    "Takt %d: zieht eine Mauer an ihrem Kornspeicher (Seite %d von 4, %d Felder, %d Stein). Zweck: "
+                    "Schutz für ihre Nahrung - die Ecken bleiben offen, dort kommen ihre Bauern durch."
+                    % (tick, ring.index(side) + 1, size, side_stone)
+                )
+            return
+        if not still_open:
+            self.pits(tick, picture, granary, size, built)
+
+    def pits(self, tick, picture, granary, size, built):
+        """A killing pit at each open corner of her granary's ring, one a view and only when no building of hers was
+        ordered at this view: they wait for wood she has no better use for at that moment."""
+        pit = self.table.get(castle.PIT)
+        if pit is None or self.pit_tiles is None:
+            self.ring_done = (
+                pit is None
+            )  # a game whose table has no killing pit: the wall is all there is
+            return
+        for tile, asked in list(self.pit_asked.items()):
+            if tile in self.pit_tiles:
+                del self.pit_asked[tile]
+            elif self.order_ticks is None or tick - asked > self.order_ticks:
+                del self.pit_asked[tile]
+                self.pit_bad.add(tile)  # the game put no pit there
+        missing = [
+            tile
+            for tile in castle.corners(granary, size)
+            if tile not in self.pit_tiles
+            and tile not in self.pit_bad
+            and tile not in self.pit_asked
+        ]
+        if not missing:
+            if not self.pit_asked:
+                self.ring_done = True
+                self.say(
+                    "Takt %d: Ihr Kornspeicher ist eingemauert, an %d Ecken liegen Fallgruben."
+                    % (tick, len([t for t in castle.corners(granary, size) if t in self.pit_tiles]))
+                )
+            return
+        if built or self.order or picture["wood"] < castle.PIT_WOOD:
+            return
+        tile = missing[0]
+        decision = {
+            "wanted": castle.PIT,
+            "purpose": "castle",
+            "place": list(tile),
+            "around": list(granary),
+        }
+        decision["because"] = {"wood": picture["wood"]}
+        try:
+            taken = self.hands.build(pit, tile)
+        except hands.NotStamped:
+            self.note("decision", tick, answer="not_stamped", **decision)
+            self.halt(tick, "Der Bauauftrag für eine Fallgrube")
+            return
+        self.note("decision", tick, answer="queued" if taken else "refused", **decision)
+        if not taken:
+            self.pit_bad.add(tile)
+            return
+        self.pit_asked[tile] = tick
+        self.wood_built += castle.PIT_WOOD
+        self.say(
+            "Takt %d: baut eine Fallgrube an einer Ecke ihres Kornspeichers bei (%d,%d). Zweck: Wer dort zu ihrer "
+            "Nahrung will, fällt hinein - ihre eigenen Leute nicht." % ((tick,) + tile)
+        )
 
     def provide(self, view, picture):
         """The tax and the rations of her castle: one command each when her rule names another level than the eye
@@ -1377,16 +1520,16 @@ class Player:
             self.raising = None
             self.note("event", tick, name="host_released", place=enemy, castle=size, before=before)
             self.say(
-                "Takt %d: An der Burg von Platz %d stehen nur noch %d Kämpfer (vorher %d). Sie stellt ihr Heer "
-                "wieder auf." % (tick, enemy, s.get("defence", {}).get(enemy, size), before)
+                "Takt %d: Gegen die Burg von Platz %d braucht sie nach ihrer Rechnung nur noch %d Schwertkämpfer "
+                "(vorher %d). Sie stellt ihr Heer wieder auf." % (tick, enemy, size, before)
             )
         elif enemy not in self.held and size > raised:
             self.held[enemy] = size
             self.note("event", tick, name="host_held", place=enemy, castle=size, before=raised)
             self.say(
-                "Takt %d: An der Burg von Platz %d stehen jetzt %d Kämpfer - mehr als die %d, auf die sie ihr Heer "
-                "aufgestellt hat: Er zieht mit. Sie rüstet nicht weiter auf und behält ihr Gold, bis seine Burg "
-                "schwächer ist." % (tick, enemy, size, raised)
+                "Takt %d: Gegen die Burg von Platz %d braucht sie nach ihrer Rechnung jetzt %d Schwertkämpfer - "
+                "mehr als die %d, auf die sie ihr Heer aufgestellt hat: Er zieht mit. Sie rüstet nicht weiter auf "
+                "und behält ihr Gold, bis seine Burg schwächer ist." % (tick, enemy, size, raised)
             )
         return tuple(self.held)
 
@@ -1492,7 +1635,8 @@ class Player:
             )
         if because["reason"] == "outnumbered":
             return (
-                "Takt %d: An der Burg von Platz %d stehen jetzt %d Kämpfer, ihr Heer hat %d. Es kehrt um."
+                "Takt %d: An der Burg von Platz %d stehen jetzt %d Kämpfer und sein Lord, ihr Heer hat %d: Nach "
+                "ihrer Rechnung gewinnt es dort nicht. Es kehrt um."
                 % (tick, because["place"], because["defence"], sent)
             )
         if mode == "march" and because["reason"] == "lord_not_seen":
@@ -1717,7 +1861,8 @@ class Player:
         # one new chain a game month: its first workplace takes a peasant and wood that bring nothing yet
         trial = self.trial_month != picture["tick"] // economy.MONTH_TICKS
         dear = self.dear(picture, worths)
-        return works.choose(offers, worths, picture["wood"], hungry, trying, own, dear, trial)
+        soon = works.feeds_soon(offers, have)
+        return works.choose(offers, worths, picture["wood"], hungry, trying, own, dear, trial, soon)
 
     def dear(self, picture, worths):
         """What a woodcutter is worth while she has to buy wood: his pieces at the price her market takes for them
@@ -1781,30 +1926,38 @@ class Player:
         return left if left > 0 else economy.PAYBACK_MONTHS
 
     def stock_up(self, view, picture, code, chosen):
-        """Buy a lot of the wood the building she wants lacks. One lot at a time, and no second one before the eye
-        shows the first in her store."""
+        """Buy the wood the building she wants lacks - every lot of it at once, and nothing again before the eye shows
+        the wood in her store. Lot by lot, a view apart, the wood never came together: her poleturners took each lot
+        from her stockpile before the next one came (team probe 19, 25.12.2026: wood for a mill bought from tick
+        18441 on, no mill by tick 20000)."""
         tick = view["tick"]
         if self.stopped or self.bought_at == (picture["wood"], picture["gold"]):
             return
         short, price = self.cost[code] - picture["wood"], self.buying[works.WOOD]
+        lots = -(-short // economy.LOT)
         because = {"short": short, "gold": picture["gold"]}
         because["months_left"] = round(self.months_left(picture), 1)
-        order = {"verb": "buy", "ware": works.WOOD, "number": economy.LOT, "because": because}
-        order["purpose"] = "wood"
-        try:
-            taken = self.hands.buy(works.WOOD)
-        except hands.NotStamped:
-            self.note("order", tick, answer="not_stamped", **order)
-            self.halt(tick, "Ein Kauf am Markt")
-            return
-        self.note("order", tick, answer="queued" if taken else "refused", **order)
-        if not taken:
+        order = {"verb": "buy", "ware": works.WOOD, "because": because, "purpose": "wood"}
+        bought = 0
+        for _lot in range(lots):
+            try:
+                taken = self.hands.buy(works.WOOD)
+            except hands.NotStamped:
+                self.note("order", tick, answer="not_stamped", number=bought * economy.LOT, **order)
+                self.halt(tick, "Ein Kauf am Markt")
+                return
+            if not taken:
+                break
+            bought += 1
+        answer = "queued" if bought else "refused"
+        self.note("order", tick, answer=answer, number=bought * economy.LOT, **order)
+        if not bought:
             self.once(
                 "Das Spiel nimmt den Kauf von Holz am Markt nicht an. Sie versucht es weiter."
             )
             return
         self.bought_at = (picture["wood"], picture["gold"])
-        self.bought[works.WOOD] = self.bought.get(works.WOOD, 0) + economy.LOT
+        self.bought[works.WOOD] = self.bought.get(works.WOOD, 0) + bought * economy.LOT
         if self.once_for("buying", code):
             self.say(
                 "Takt %d: kauft Holz am Markt (%g Gold das Stück): Für %s fehlen ihr %d Holz, und ihr Gold liegt "
@@ -1946,10 +2099,13 @@ class Player:
             return None
         if place is None:
             self.no_place.add(code)
-            self.say(
-                "Takt %d: Das Spiel bietet im Umkreis von %d Feldern keinen freien Platz für %s."
-                % (tick, self.reach, self.name(code))
-            )
+            self.full.add(code)
+            if code not in self.no_place_said:
+                self.no_place_said.add(code)
+                self.say(
+                    "Takt %d: Das Spiel bietet im Umkreis von %d Feldern keinen freien Platz für %s. Sie fragt "
+                    "jeden Monat wieder danach." % (tick, self.reach, self.name(code))
+                )
             self.decided(tick, code, s, around, None, "no_place", chosen)
             return None
         # the order is noted before it is sent: if the channel fails after the game took the command, no second one goes out

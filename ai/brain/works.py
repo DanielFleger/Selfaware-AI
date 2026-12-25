@@ -148,7 +148,9 @@ def worth(pieces, price, people):
     return pieces * price / people if people else None
 
 
-def choose(offers, worths, wood, hungry=False, trying=(), own=None, dear=None, trial=True):
+def choose(
+    offers, worths, wood, hungry=False, trying=(), own=None, dear=None, trial=True, feeding=None
+):
     """The workplace for a free peasant: (code name, the chain's ware, why) or None.
     `offers`: ware -> {"code", "wood", "new"} - for every chain the map has a place for and she can pay the gold of,
     the workplace stage() names, the wood it costs, and whether she has no such workplace yet. `worths`: ware -> the
@@ -157,13 +159,18 @@ def choose(offers, worths, wood, hungry=False, trying=(), own=None, dear=None, t
     hers). `hungry`: her people eat more than she has for a month. `trying`: the chains she has begun and has no
     number for yet. `trial`: whether she may begin a new chain now (her starter allows one a game month). `dear`:
     ware -> what a worker of that chain is worth while she has to buy its ware: his pieces at the price the market
-    takes from her.
+    takes from her. `feeding`: the chains of food that feed her people soon (None: every one) - only those come
+    first while she is hungry.
     Why: "food" - she is hungry, and this is her best chain of food; "trial" - a workplace of a chain she has no
     number for; "worth" - the chain whose workers bring most; "wood" - a woodcutter instead of the workplace her
     reckoning names: she would have to buy the wood for that one, and what a woodcutter saves her at the market is
     at least what a worker of that chain brings. None: nothing to add, or she waits for wood."""
     own = wood if own is None else own
-    food = {ware: offer for ware, offer in offers.items() if ware in FOOD}
+    food = {
+        ware: offer
+        for ware, offer in offers.items()
+        if ware in FOOD and (feeding is None or ware in feeding)
+    }
     want = _best(food, worths, trying, wood, trial) if hungry else None
     why = "food"
     if want is None:
@@ -207,3 +214,18 @@ def _best(offers, worths, trying=(), wood=None, trial=True):
         if wood is None or offers[trial_ware]["wood"] + beside <= wood:
             return trial_ware
     return best
+
+
+def feeds_soon(offers, have):
+    """The chains of food whose offered workplace feeds her people soon: a farm whose harvest they eat, the last
+    workshop of a longer chain, or any workplace of a chain whose last workshop stands. A wheat farm alone feeds
+    nobody: with her apple farms held back she built six of them "against hunger" by tick 5000, and no mill (team
+    probe 19, 25.12.2026)."""
+    soon = set()
+    for ware, offer in offers.items():
+        if ware not in FOOD:
+            continue
+        last = CHAINS[ware][-1]
+        if offer["code"] == last or have.get(last):
+            soon.add(ware)
+    return soon
