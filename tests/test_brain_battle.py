@@ -72,3 +72,12 @@ def test_a_fight_that_nobody_ends_is_no_win():
     assert battle.fight({1: 3}, {2: 2}, harmless) == ({1: 3}, {2: 2})
     assert not battle.wins({1: 3}, {2: 2}, harmless) and not battle.wins({2: 2}, {1: 3}, harmless)
     assert battle.needed({2: 2}, 1, harmless, most=16) == 16
+
+
+def test_the_search_for_the_fewest_goes_on_between_the_powers_of_two_up_to_the_most_she_asks_about():
+    # the third checker's P20 (25.12.2026): everything above 256 came back as `most` (500) - 260 swordsmen and a
+    # lord gave 500, though 280 win
+    his = {SWORD: 260, LORD: 1}
+    fewest = battle.needed(his, SWORD, T)
+    assert 260 < fewest < battle.MOST
+    assert battle.wins({SWORD: fewest}, his, T) and not battle.wins({SWORD: fewest - 1}, his, T)

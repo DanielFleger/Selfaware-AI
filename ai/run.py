@@ -340,6 +340,7 @@ class Player:
         # and (enemy, size) of the host she last raised
         self.held, self.raising = {}, None
         self.raised = {}  # enemy -> the size her host stood at when she had raised it against him
+        self.hold_said = {}  # ("held" or "released", enemy) -> the game month she last said it in
         # hut of hers -> the tree she ordered it for; trees no place is left at; her stockpiles and her quarries
         # in the list of this view; ware -> the pieces she keeps of it
         self.hut_tree, self.full_trees, self.piles, self.quarries, self.keep = {}, set(), [], [], {}
@@ -1213,10 +1214,8 @@ class Player:
                 if t not in set(self.pit_tiles) | self.pit_bad
             ]
             if gone:
-                self.ring_done, self.ring_whole = (
-                    False,
-                    True,
-                )  # a pit has done its work: a new one comes
+                # a pit has done its work: a new one comes
+                self.ring_done, self.ring_whole = False, True
         whole = self.ring_done or self.ring_whole
         if not whole:
             self.keep[works.STONE] = max(
@@ -1528,6 +1527,8 @@ class Player:
         reckoned = dict(picture, idle_peasants=free, units=dict(have), coming=dict(self.coming))
         for kind, number in self.coming.items():
             reckoned["units"][kind] = have.get(kind, 0) + number
+        # what he answered her hosts with while they walked (strike_size counts it in)
+        reckoned["answered"] = dict(self.council.answered)
         reckoned["held"] = self.hold(tick, reckoned)
         self.open_needs = army.needs(reckoned)
         host = next((need for need in self.open_needs if need["purpose"] == "host"), None)
@@ -1616,38 +1617,53 @@ class Player:
         if raised is None:
             return tuple(self.held)
         size = army.strike_size(s, enemy)
-        answer = size - raised
-        if enemy in self.held and size <= raised:
-            before = self.held.pop(enemy)
-            self.note("event", tick, name="host_released", place=enemy, castle=size, before=before)
-            self.say(
-                "Takt %d: Gegen die Burg von Platz %d braucht sie nach ihrer Rechnung nur noch %d Schwertkämpfer "
-                "(vorher %d). Sie stellt ihr Heer wieder auf." % (tick, enemy, size, before)
-            )
-        elif enemy in self.held:
-            pays = (size - have + answer) * army.PRICE[kind] <= s["gold"] - army.GOLD_RESERVE
-            if pays:
+        # what he answered with, and the men she is short of against his castle now. With none short there is
+        # nothing to hold: in the final probe of the night (team probe 25) she "held" and "raised again" seven
+        # times within 500 ticks while she had more men than his castle took
+        answer, short = size - raised, size - have
+        month = tick // economy.MONTH_TICKS
+        if enemy in self.held:
+            pays = (short + answer) * army.PRICE[kind] <= s["gold"] - army.GOLD_RESERVE
+            if size <= raised or short <= 0 or pays:
                 before = self.held.pop(enemy)
-                del self.raised[
-                    enemy
-                ]  # she raises anew: the new size counts once her host stands at it
                 self.note(
                     "event", tick, name="host_released", place=enemy, castle=size, before=before
                 )
-                self.say(
-                    "Takt %d: Gegen die Burg von Platz %d braucht sie %d Schwertkämpfer. Ihr Gold (%d) zahlt jetzt "
-                    "das ganze Heer und noch einmal so viele, wie er nachgezogen hat (%d): Sie rüstet wieder auf."
-                    % (tick, enemy, size, s["gold"], answer)
-                )
-        elif size > raised:
+                if size <= raised:
+                    line = (
+                        "Takt %d: Gegen die Burg von Platz %d braucht sie nach ihrer Rechnung nur noch %d "
+                        "Schwertkämpfer (vorher %d). Sie stellt ihr Heer wieder auf."
+                        % (tick, enemy, size, before)
+                    )
+                elif short <= 0:
+                    line = (
+                        "Takt %d: Gegen die Burg von Platz %d braucht sie %d Schwertkämpfer, und so viele hat sie "
+                        "(%d). Sie hält nicht mehr inne." % (tick, enemy, size, have)
+                    )
+                else:
+                    # she raises anew: the new size counts once her host stands at it
+                    del self.raised[enemy]
+                    line = (
+                        "Takt %d: Gegen die Burg von Platz %d braucht sie %d Schwertkämpfer. Ihr Gold (%d) zahlt "
+                        "jetzt das ganze Heer und noch einmal so viele, wie er nachgezogen hat (%d): Sie rüstet "
+                        "wieder auf." % (tick, enemy, size, s["gold"], answer)
+                    )
+                if (
+                    self.hold_said.get(("released", enemy)) != month
+                ):  # her window: once a game month
+                    self.hold_said[("released", enemy)] = month
+                    self.say(line)
+        elif size > raised and short > 0:
             self.held[enemy] = size
             self.note("event", tick, name="host_held", place=enemy, castle=size, before=raised)
-            self.say(
-                "Takt %d: Gegen die Burg von Platz %d braucht sie nach ihrer Rechnung jetzt %d Schwertkämpfer - "
-                "mehr als die %d, auf die sie ihr Heer aufgestellt hat: Er zieht mit. Sie rüstet nicht weiter auf "
-                "und behält ihr Gold, bis seine Burg schwächer ist oder ihr Gold für das ganze Heer und seinen "
-                "Nachzug reicht." % (tick, enemy, size, raised)
-            )
+            if self.hold_said.get(("held", enemy)) != month:
+                self.hold_said[("held", enemy)] = month
+                self.say(
+                    "Takt %d: Gegen die Burg von Platz %d braucht sie nach ihrer Rechnung jetzt %d Schwertkämpfer "
+                    "- mehr als die %d, auf die sie ihr Heer aufgestellt hat: Er zieht mit. Sie rüstet nicht "
+                    "weiter auf und behält ihr Gold, bis seine Burg schwächer ist oder ihr Gold für das ganze "
+                    "Heer und seinen Nachzug reicht." % (tick, enemy, size, raised)
+                )
         return tuple(self.held)
 
     def settle(self, tick, have):
@@ -1693,6 +1709,17 @@ class Player:
                 raise
             if self.stopped:
                 return
+
+    @staticmethod
+    def margin_said(because):
+        """The end of her line about a host that turns back: what she takes from it for the next one."""
+        more = because.get("answered", 0)
+        if not more:
+            return ""
+        return (
+            " Gegen ihn zieht sie künftig erst mit %d mehr los, als ihre Rechnung beim Abmarsch verlangt - so "
+            "viele hat er bisher nachgezogen, während ihr Heer unterwegs war." % more
+        )
 
     def announce(self, tick, order, picture, back_on_guard):
         """Her line for Daniel about an order - once for each thing her fighters do: not again while the next
@@ -1753,8 +1780,8 @@ class Player:
         if because["reason"] == "outnumbered":
             return (
                 "Takt %d: An der Burg von Platz %d stehen jetzt %d Kämpfer und sein Lord, ihr Heer hat %d: Nach "
-                "ihrer Rechnung gewinnt es dort nicht. Es kehrt um."
-                % (tick, because["place"], because["defence"], sent)
+                "ihrer Rechnung gewinnt es dort nicht. Es kehrt um.%s"
+                % (tick, because["place"], because["defence"], sent, self.margin_said(because))
             )
         if because["reason"] == "lord_out_of_reach":
             return (

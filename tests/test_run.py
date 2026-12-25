@@ -5372,3 +5372,68 @@ def test_a_finished_ring_is_looked_at_once_a_game_month_and_a_side_that_is_gone_
     p.step(scene(MONTH + 1, world, KEEPERS, **castle))
     assert drags(bridge)[4][:4] == [x, y - 1, x + 3, y - 1] and not p.ring_done
     assert "fehlt wieder ein Stück (1 von 4 Seiten offen)" in " ".join(said)
+
+
+def test_without_the_time_an_order_may_stay_open_a_drag_that_shows_nothing_yet_is_waited_for():
+    # P18: the head of run.py says "without that entry an order stays open" - a drag counted as failed at the next view
+    p, said, notes, bridge, world, castle = walled()
+    assert p.order_ticks is None
+    bridge.drags_fail = 1
+    for tick in (3, 4, 5):
+        p.step(scene(tick, world, KEEPERS, **castle))
+    assert len(drags(bridge)) == 1 and p.ring_asked is not None
+
+
+def test_a_purchase_that_never_showed_in_her_store_is_forgotten_when_the_game_month_ends():
+    p, said, notes, bridge, world, locked = seated()
+    stands = dict(MARKET, **{"2:3": 1, "2:19": 1})
+    idle = {"peasants": 1, "food": 50, "workers": {"2:3": 1}, "buildings": stands}
+    spare = run.army.GOLD_RESERVE + 60
+    guard = archers(run.army.GUARD_SIZE)
+    for tick in (3, 4, 400):
+        p.step(scene(tick, world, guard, wood=2, gold=spare, **idle))
+    assert (
+        bridge.buys() == [W.WOOD] and p.order_ticks is None
+    )  # no time limit: she waits for the wood
+    p.step(scene(MONTH + 3, world, guard, wood=2, gold=spare, **idle))
+    assert bridge.buys() == [W.WOOD, W.WOOD]
+
+
+def test_with_as_many_men_as_his_castle_takes_there_is_nothing_to_hold_and_her_lines_come_once_a_game_month():
+    # the final probe of the night (team probe 25): seven times within 500 ticks she "held" and "raised again",
+    # while she had more men than his castle took
+    guard, his, castle = held_scene()
+    late, host = run.army.NO_LORD_ATTACK_BEFORE, run.army.ATTACK_SIZE
+    p, said, notes, bridge, world, locked = seated()
+    p.raised = {1: host}
+    quiet = {"peasants": 0, "buildings": POST}
+
+    def events(name):
+        return [e for e in notes.of("event") if e["name"] == name]
+
+    p.step(scene(late, world, guard + swordsmen(castle) + his, gold=300, **quiet))
+    assert p.held == {} and events("host_held") == []
+    p.step(scene(late + 50, world, guard + swordsmen(castle - 1) + his, gold=300, **quiet))
+    assert (
+        p.held == {1: castle} and len(events("host_held")) == 1
+    )  # one man short: he has answered her
+    p.step(scene(late + 100, world, guard + swordsmen(castle) + his, gold=300, **quiet))
+    assert (
+        p.held == {}
+        and "und so viele hat sie (%d). Sie hält nicht mehr inne." % castle in " ".join(said)
+    )
+    p.step(scene(late + 150, world, guard + swordsmen(castle - 1) + his, gold=300, **quiet))
+    assert p.held == {1: castle} and len(events("host_held")) == 2
+    assert (
+        len([line for line in said if "Er zieht mit" in line]) == 1
+    )  # said once in this game month
+
+
+def test_what_he_answered_her_hosts_with_is_part_of_the_host_she_raises():
+    guard = archers(run.army.GUARD_SIZE)
+    late, host = run.army.NO_LORD_ATTACK_BEFORE, run.army.ATTACK_SIZE
+    p, said, notes, bridge, world, locked = seated()
+    p.council.answered = {1: 5}
+    p.step(scene(late, world, guard, gold=9000, peasants=10, buildings=POST))
+    assert "Heer gegen Platz 1 (es fehlen %d von %d)" % (host + 5, host + 5) in " ".join(said)
+    assert p.raising == (1, host + 5)
