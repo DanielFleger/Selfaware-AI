@@ -5614,3 +5614,13 @@ def test_the_food_her_people_ate_is_shared_among_her_kinds_of_food_as_she_saw_th
 def test_her_rations_still_reckon_with_what_a_computer_players_people_eat():
     # the careful side for her rations: 180 percent (economy.AI_FOOD_PERCENT); for what her farms brought the least
     assert run.economy.eaten_a_month(100, 4) == 32 * run.economy.AI_FOOD_PERCENT / 100
+
+
+def test_her_line_about_a_host_that_turns_back_names_what_she_waits_for_the_next_time():
+    p, said, notes, bridge, world, locked = seated()
+    assert p.lesson(1) == ""
+    p.council.answered = {1: 4}
+    assert p.lesson(1) == (
+        " Gegen ihn zieht sie künftig erst los, wenn sie 4 mehr hat, als ihre Rechnung verlangt - so viele hat er "
+        "bisher nachgezogen, während ihr Heer unterwegs war."
+    )

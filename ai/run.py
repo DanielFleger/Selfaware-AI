@@ -1755,6 +1755,16 @@ class Player:
             if self.stopped:
                 return
 
+    def lesson(self, enemy):
+        """The end of her line about a host that turns back: what she takes from it for the next one."""
+        more = self.council.answered.get(enemy, 0)
+        if not more:
+            return ""
+        return (
+            " Gegen ihn zieht sie künftig erst los, wenn sie %d mehr hat, als ihre Rechnung verlangt - so viele hat er "
+            "bisher nachgezogen, während ihr Heer unterwegs war." % more
+        )
+
     def announce(self, tick, order, picture, back_on_guard):
         """Her line for Daniel about an order - once for each thing her fighters do: not again while the next
         orders of that kind have the same reason and lead to the same place. Of her guard at home she speaks
@@ -1814,8 +1824,8 @@ class Player:
         if because["reason"] == "outnumbered":
             return (
                 "Takt %d: An der Burg von Platz %d stehen jetzt %d Kämpfer und sein Lord, ihr Heer hat %d: Nach "
-                "ihrer Rechnung gewinnt es dort nicht. Es kehrt um."
-                % (tick, because["place"], because["defence"], sent)
+                "ihrer Rechnung gewinnt es dort nicht. Es kehrt um.%s"
+                % (tick, because["place"], because["defence"], sent, self.lesson(because["place"]))
             )
         if because["reason"] == "lord_out_of_reach":
             return (

@@ -1455,3 +1455,55 @@ def test_her_defence_answers_what_comes_at_her_not_everything_he_has_in_the_fiel
         beside_her_archers({SWORDSMAN: 9}),
     )
     assert 0 < beside_her_archers({SWORDSMAN: 9}) < beside_her_archers(twenty[4])
+
+
+# --- after team probe 29 (25.12.2026): with just enough, one more man at his castle turned her host around ---
+
+
+def swords(count, his, at=HOME, tick=LATE):
+    """Her `count` swordsmen standing `at` one tile, and `his` swordsmen at the nearest enemy's castle."""
+    men = list(range(101, 101 + count))
+    s = picture(men, at=at, tick=tick)
+    s["kinds"] = {**s["kinds"], **dict.fromkeys(men, SWORDSMAN)}
+    there = {"defence": {NEAREST: his, 4: 0}, "enemy_fighters": {NEAREST: his, 4: 0}}
+    return men, dict(s, defence_kinds={NEAREST: {SWORDSMAN: his}, 4: {}}, **there)
+
+
+def takes(his):
+    """The fewest swordsmen that win against so many swordsmen and a lord at a castle."""
+    return max(
+        army.ATTACK_SIZE, army.battle.needed({SWORDSMAN: his, LORD: 1}, SWORDSMAN, army.FIGHT)
+    )
+
+
+def test_what_he_added_while_her_host_walked_she_has_on_top_before_the_next_one_sets_off():
+    first, later = 24, 28
+    assert army.ATTACK_SIZE < takes(first) < takes(later)
+    men, at_first = swords(takes(first), first)
+    council = on_guard(men)
+    assert ("move", men, STAGE) in short(council.decide(at_first))
+    back = council.decide(swords(takes(first), later, at=off(HOME, 5), tick=LATE + 50)[1])
+    added = takes(later) - takes(first)
+    assert back[0]["because"]["reason"] == "outnumbered" and council.answered == {NEAREST: added}
+    # the next game month his castle is as it was at first: her men would win there - she waits for the men on top
+    month = army.MONTH_TICKS
+    again = short(council.decide(swords(takes(first), first, tick=LATE + month)[1]))
+    assert [order for order in again if order[0] == "move"] == []
+    more, with_them = swords(takes(first) + added, first, tick=LATE + 2 * month)
+    assert ("move", more, STAGE) in short(council.decide(with_them))
+    # the host she raises stays what her reckoning asks for: a bigger one only makes the defender recruit more
+    assert army.strike_size(with_them, NEAREST) == takes(first)
+
+
+def test_her_own_losses_on_the_way_are_nothing_he_added():
+    # what is left of a host turns back - his castle takes no more than when it set off: nothing comes on top
+    men, at_first = swords(takes(24), 24)
+    council = on_guard(men)
+    council.decide(at_first)
+    left = men[:5]
+    remnant = swords(takes(24), 24, at=(200, 200), tick=LATE + 500)[1]
+    for nr in men[5:]:
+        del remnant["positions"][nr], remnant["kinds"][nr]
+    remnant["army"] = dict(remnant["army"], melee=left)
+    back = council.decide(remnant)
+    assert back[0]["because"]["reason"] == "outnumbered" and council.answered == {NEAREST: 0}

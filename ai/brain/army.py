@@ -444,6 +444,11 @@ class Council:
         self.torch = None  # the building her slaves are lighting
         self.turned = {}  # enemy -> (the game month in which her host last turned back from him, its size then)
         self.walled = {}  # enemy -> the tile his lord stood at when her host stood before him and could not get at him
+        # enemy -> how many more swordsmen his castle took when her hosts turned back than when they had set off,
+        # summed: so many more than her reckoning asks for she has before the next host sets off against him. It
+        # does not make her raise a bigger host (strike_size stays what it is): that only made the defender recruit
+        # more - 83 and 56 swordsmen at tick 24000 in team probe 26
+        self.answered = {}
 
     def decide(self, s):
         """The new orders for this picture. Without the list of units she changes nothing and forgets nothing."""
@@ -718,10 +723,18 @@ class Council:
         if lord is not None and enemy not in self.walled and self._stands_before(s, lord):
             self.walled[enemy] = s.get("lord_tiles", {}).get(enemy)
         stuck = enemy in self.walled
-        fresh = not busy and odds is not False and not again and not stuck
+        # and with as many more as he added while her hosts walked so far: with just enough, one more man at his
+        # castle turned her around (team probe 29, 25.12.2026: set off with 28 against a castle that took 28, back
+        # 700 ticks later when it took 29 - 8 hosts set off, 7 turned back)
+        more = self.answered.get(enemy, 0)
+        enough = not more or len(free) + with_her >= strike_size(s, enemy) + more
+        fresh = not busy and odds is not False and not again and not stuck and enough
         party = self._send(("march", enemy), free, with_her, heads, fresh)
         if party is None:
             return []
+        self.party.setdefault(
+            "needed", strike_size(s, enemy)
+        )  # what his castle took when this host set off
         if stuck:
             self.party = None
             self.turned[enemy] = (month, len(party))
@@ -734,6 +747,9 @@ class Council:
             there = s.get("defence", {}).get(enemy, s["enemy_fighters"].get(enemy, 0))
             odds = self._odds(s, party, enemy)
             if (len(party) + with_her < there) if odds is None else not odds:
+                # her own losses on the way are not in it: what is left of a host gives way to a new one (_spent)
+                added = max(0, strike_size(s, enemy) - self.party["needed"])
+                self.answered[enemy] = self.answered.get(enemy, 0) + added
                 self.party = None
                 self.turned[enemy] = (month, len(party))
                 order = self._order(s, "guard", "guard", beside(home), "outnumbered", enemy)
