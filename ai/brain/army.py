@@ -224,12 +224,17 @@ def target(s):
     enemy's keep -, else the one whose keep is nearest to hers. None without an enemy or a home."""
     if not s["enemies"] or s["home"] is None:
         return None
-    struck = {place: there for place, there in s.get("allies_at", {}).items() if there}
+    # an enemy whose lord her men could not get at ("walled", her council's list) is left out while another one is
+    # left: one lord out of reach ended her attacks on everybody (the fourth checker's Q5, 25.12.2026) - also where
+    # an ally of hers stands at his keep: with one man of an ally there she went for nobody (the fifth checker's S2)
+    open_to_her = [p for p in s["enemies"] if p not in s.get("walled", ())] or s["enemies"]
+    struck = {
+        place: there
+        for place, there in s.get("allies_at", {}).items()
+        if there and place in open_to_her
+    }
     if struck:
         return max(struck, key=lambda p: (struck[p], -p))
-    # an enemy whose lord her men could not get at ("walled", her council's list) is left out while another one is
-    # left: one lord out of reach ended her attacks on everybody (the fourth checker's Q5, 25.12.2026)
-    open_to_her = [p for p in s["enemies"] if p not in s.get("walled", ())] or s["enemies"]
     return min(open_to_her, key=lambda p: (distance(s["home"], s["keeps"][p]), p))
 
 
@@ -282,6 +287,32 @@ def at_home(s):
         return len(melee)
     return sum(
         1 for nr in melee if nr in positions and distance(positions[nr], home) <= HOME_RADIUS
+    )
+
+
+def outmatched_at_home(s, leaving=()):
+    """Whether an army that comes at her wins against who stays at her keep once `leaving` have marched off: her
+    lord, her shooters there and her melee units at home who are not among `leaving` - by the reckoning of a fight,
+    as she reckons a castle of his before she goes at it (garrison). False while the picture does not tell whose
+    men come at her, and for men who take no part in a fight. A few men do not hold her host at home: her keep
+    holds against them without it.
+    Team probe 34 (25.12.2026, the long one): at tick 55461 her 44 swordsmen set off against place 3, whose castle
+    stood nearly empty - because his 51 swordsmen stood before hers. The two hosts met outside her walls, away from
+    her archers; she lost all 44 and, within 5000 ticks, most of her town."""
+    coming = s.get("approaching_kinds")
+    kinds, positions, home = s.get("kinds"), s.get("positions"), s.get("home")
+    if not coming or not kinds or not positions or home is None:
+        return False
+    staying = dict(s.get("home_kinds") or {})
+    staying[LORD] = staying.get(LORD, 0) + 1
+    gone = set(leaving)
+    for nr in s["army"]["melee"]:
+        if nr not in gone and nr in positions and distance(positions[nr], home) <= HOME_RADIUS:
+            staying[kinds[nr]] = staying.get(kinds[nr], 0) + 1
+    return any(
+        bool(battle.fight({}, his, FIGHT)[1]) and not battle.wins(staying, his, FIGHT)
+        for his in coming.values()
+        if his
     )
 
 
@@ -351,9 +382,9 @@ def needs(s):
 
 def chest(s):
     """The gold she sets aside for her host: the price of the melee units she is short of the fewest she goes
-    against a lord with - from the time that host can be due; also while she holds against him: she fills her host
-    up to what she raised it to. A bigger host she raises when her gold pays all of it (needs); until then the rest
-    of her gold works in her economy. 0 before that time and without an enemy.
+    against a lord with (ATTACK_SIZE) - from the time that host can be due, also while she holds against him. What
+    a bigger host costs beyond that is not set aside: she raises it when her gold pays all of it (needs); until then
+    the rest of her gold works in her economy. 0 before that time and without an enemy.
     The third checker's P2 (25.12.2026): the chest grew with the enemy's garrison without a limit (8240 gold
     against 100 swordsmen), also while she held, and with her people unhappy it locked her start gold at tick 0."""
     enemy = target(s)
@@ -458,7 +489,9 @@ class Council:
         self.foe = None  # the enemy fighter her host fights on its way
         self.torch = None  # the building her slaves are lighting
         self.turned = {}  # enemy -> (the game month in which her host last turned back from him, its size then)
-        self.walled = {}  # enemy -> the tile his lord stood at when her host stood before him and could not get at him
+        # enemy -> (the tile his lord stood at when her host stood before him and could not get at him, how many
+        # they were)
+        self.walled = {}
 
     def decide(self, s):
         """The new orders for this picture. Without the list of units she changes nothing and forgets nothing."""
@@ -471,8 +504,15 @@ class Council:
         self._bury(melee)
         self._weed(s)
         tiles = s.get("lord_tiles", {})
+        # an enemy stays "walled" until his lord is seen away from where he stood then: a lord who stepped one tile,
+        # or one the list did not name at a view, was "in reach" again, and host after host walked there and back
+        # (the fifth checker's S8, 25.12.2026)
         self.walled = {
-            place: tile for place, tile in self.walled.items() if tiles.get(place) == tile
+            place: stood
+            for place, stood in self.walled.items()
+            if tiles.get(place) is None
+            or stood[0] is None
+            or distance(tiles[place], stood[0]) <= ARRIVED
         }
         # target() leaves those enemies out while another one is left
         s = dict(s, walled=tuple(self.walled))
@@ -739,8 +779,12 @@ class Council:
         # in that game month only a bigger host sets off against him
         again = back is not None and back[0] == month and len(free) <= back[1]
         # and not against a lord her men stood before and could not get at, while he stands at that tile
-        stuck = enemy in self.walled
-        fresh = not busy and odds is not False and not again and not stuck
+        # - unless she comes with more men than stood before him then (the fifth checker's S6: with every enemy
+        # walled she never attacked again, for the rest of the match)
+        stuck = enemy in self.walled and len(free) <= self.walled[enemy][1]
+        # nor while an army comes at her that the men she would leave at home do not beat (outmatched_at_home)
+        pinned = outmatched_at_home(s, free)
+        fresh = not busy and odds is not False and not again and not stuck and not pinned
         party = self._send(("march", enemy), free, with_her, heads, fresh)
         if party is None:
             return []
@@ -756,7 +800,7 @@ class Council:
                 self.given.pop(nr, None)  # the same order counts as new: it goes out once more
             stalled = False
         if stalled and self._odds(s, party, enemy) is not False:
-            self.walled[enemy] = s.get("lord_tiles", {}).get(enemy)
+            self.walled[enemy] = (s.get("lord_tiles", {}).get(enemy), len(party))
             stuck = True
         if stuck:
             self.party = None
@@ -776,6 +820,9 @@ class Council:
                 return [(party, order)]
         foe = self._foe(s, party)
         if foe is not None:
+            # after a fight the order to go at his lord is a new one and may be given once more: with one re-order
+            # for the life of a host a later order the game dropped read as "out of reach" (the fifth checker's S7)
+            self.party["asked_again"] = False
             return [(party, self._order(s, "clash", "attack", foe, "enemy_on_the_way", enemy))]
         tile = staging_tile(home, keep, s.get("shooters", ()))
         if not self._arrived(s, self.party, tile):

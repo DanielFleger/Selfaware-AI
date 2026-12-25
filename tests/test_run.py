@@ -5709,3 +5709,75 @@ def test_no_building_of_hers_is_placed_on_the_tiles_her_granarys_wall_takes():
     )  # on its east side; on its north-west corner
     far = (x + 40, y + 40)
     assert fits(far) and p.allowed("BT_GRANARY")(far)
+    # the fifth checker's S5: at a view without the list of buildings the granary she walled last keeps its ring -
+    # one building there costs a side of the wall and the pits for the match
+    assert p.ring_at == STORE
+    p.stores, p.doors = [], None
+    unlisted = p.allowed("BT_APPLEFARM")
+    assert unlisted is not None and not unlisted((x + 4, y)) and unlisted(far)
+
+
+# --- the fifth checker's findings in her starter (25.12.2026, morning) ---
+
+
+def test_an_empty_month_of_a_chain_that_is_not_whole_says_nothing_also_after_the_chain_has_brought():
+    # S3: the fix for Q4 held only for a chain that had never brought anything - after one good month every month
+    # without a brewery went into her books, and into her file of experience, as 0 ("Bier 1 Gold" at the start of
+    # team probes 32 and 33, and no workplace of bread or ale in either)
+    whole = {
+        "buildings": dict(WORKED, **{"2:31": 1, "2:18": 1}),  # a hop farm and a brewery
+        "workers": dict(AT_WORK, **{"2:12": 1, "2:17": 1}),
+    }
+    p, said, notes, bridge, world, locked = seated(known={}, first=whole)
+    brewing = dict(whole, peasants=0)
+    p.step(scene(MONTH + 1, world, food=20, **brewing))
+    p.step(scene(MONTH + 100, world, food=20, wares={W.ALE: 4}, **brewing))
+    p.step(scene(2 * MONTH + 1, world, food=20, wares={W.ALE: 4}, **brewing))
+    good = p.value(W.ALE)
+    assert good and notes.of("month")[-1]["worth"]["ale"] == good
+    months = len(notes.of("month"))
+    # the brewery is gone, the hop farm goes on
+    lone = {"buildings": dict(WORKED, **{"2:31": 1}), "workers": dict(AT_WORK, **{"2:12": 1})}
+    lone = dict(lone, peasants=0)
+    for month in range(2, 3 + run.RECENT):
+        p.step(scene(month * MONTH + 100, world, food=20, wares={W.ALE: 4}, **lone))
+        p.step(scene((month + 1) * MONTH + 1, world, food=20, wares={W.ALE: 4}, **lone))
+    assert p.value(W.ALE) == good
+    assert all("ale" not in month["worth"] for month in notes.of("month")[months:])
+
+
+def test_a_store_that_is_empty_at_the_view_that_closes_the_month_tells_nothing_either():
+    # S9: the closing view was not looked at - three pieces all month and none at the close read as "her people ate
+    # their fill", 29 apples to her farmers
+    castle = {"buildings": WORKED, "workers": AT_WORK}
+    p, said, notes, bridge, world, locked = seated(known={}, first=castle)
+    fed = well_fed(castle)
+    p.step(scene(MONTH + 1, world, food=3, **fed))
+    p.step(scene(MONTH + 100, world, food=3, **fed))
+    p.step(scene(2 * MONTH + 1, world, food=0, **fed))
+    assert all("fruit" not in month["made"] for month in notes.of("month"))
+
+
+def test_released_from_a_hold_she_sets_out_for_the_size_his_castle_takes_now_also_after_a_loss():
+    # S4: after a loss while she held, the size she "set out for" was still the old one - a few recruits later she
+    # was held again at that old size
+    guard, his, castle = held_scene()
+    late, host, price = (
+        run.army.NO_LORD_ATTACK_BEFORE,
+        run.army.ATTACK_SIZE,
+        run.army.PRICE[SWORDSMAN],
+    )
+    p, said, notes, bridge, world, locked = seated()
+    left = host - 4
+    gold = run.army.GOLD_RESERVE + (castle - left + castle - host) * price
+    view_now = scene(
+        late, world, guard + swordsmen(left) + his, gold=gold, peasants=10, buildings=POST
+    )
+    units = run.situation.units_seen(
+        run.record.tables.table(world("lagebild.txt"), run.record.tables.UNIT_COLUMNS)[1], 2
+    )
+    seen = dict(run.situation.read(view_now, units, {2: HOME, 1: OTHER}, 2), coming={})
+    p.held, p.raised, p.raising = {1: castle}, {1: host}, (1, host)
+    assert p.hold(late, seen) == {}
+    assert p.raising is None and p.raised == {}
+    assert notes.of("event")[-1]["name"] == "host_released"

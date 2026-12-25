@@ -1101,6 +1101,9 @@ class Player:
         self.seen_goods = dict(goods)
         low = picture["food"] if self.food_low is None else min(self.food_low, picture["food"])
         if ended or self.staff is None:
+            # the view that closes the month counts for it too (the fifth checker's S9: a store empty at the close
+            # still read as "never empty")
+            self.food_low = low
             self.close_month(view, picture, bool(ended and ended["whole"]), ended)
             low = picture["food"]  # the least food in her store at her views of the month that runs
         self.food_low = low
@@ -1156,9 +1159,13 @@ class Player:
                 pieces = max(pieces, food.get(ware, 0))
                 if not self.staff[ware] or ware not in self.prices:
                     continue
+                if not pieces and not works.complete(ware, workers):
+                    # a workplace of the chain is missing or empty: it cannot bring, and such a month says nothing
+                    # about the chain - also after it has brought before (the fifth checker's S3, 25.12.2026: one
+                    # good month, and every month without a brewery went into her books and her file of experience
+                    # as 0 - "Bier 1 Gold", and she built neither bread nor ale in team probes 32 and 33)
+                    continue
                 if not pieces and ware not in self.sums:
-                    if not works.complete(ware, workers):
-                        continue  # a workplace of the chain is still missing or empty: it cannot bring yet
                     # after RECENT whole months with people in it and nothing brought, those months are her last
                     # months (the third checker's P14: a number she was told - 9.9 for iron - stood for six
                     # staffed mines that brought nothing in 12 months, and she went on building them)
@@ -1708,8 +1715,12 @@ class Player:
                         "(%d). Sie hält nicht mehr inne." % (tick, enemy, size, have)
                     )
                 else:
-                    # she raises anew: the new size counts once her host stands at it
+                    # she raises anew: the new size counts once her host stands at it - and it is the size she sets
+                    # out for now: with the old one left in "raising" she was held again at once after a loss (the
+                    # fifth checker's S4)
                     del self.raised[enemy]
+                    if self.raising and self.raising[0] == enemy:
+                        self.raising = None
                     line = (
                         "Takt %d: Gegen die Burg von Platz %d braucht sie %d Schwertkämpfer. Ihr Gold (%d) zahlt "
                         "jetzt das ganze Heer und noch einmal so viele, wie er nachgezogen hat (%d): Sie rüstet "
@@ -1871,7 +1882,7 @@ class Player:
                 sent,
                 because["place"],
             )
-        enemy = army.target(picture)
+        enemy = army.target(dict(picture, walled=tuple(self.council.walled)))
         if enemy is None or not melee:
             return (
                 "Takt %d: Ihre Kämpfer stehen Wache am Bergfried (%d Nahkämpfer, %d Schützen)."
@@ -2268,8 +2279,11 @@ class Player:
         )
         # the tiles around her granary are kept for its wall and its pits (castle.reserved)
         ring = None
-        if self.stores and code != growth.GRANARY:
-            ring = (self.stores[0], self.table[growth.GRANARY]["b"])
+        # at a view without the list of buildings: the granary she walled last (the fifth checker's S5 - without it
+        # a building went onto the ring whenever the list was missing)
+        granary = self.stores[0] if self.stores else self.ring_at
+        if granary is not None and code != growth.GRANARY:
+            ring = (granary, self.table[growth.GRANARY]["b"])
         if self.doors is None and not ore and ring is None:
             return None
         size, doors, built = self.table[code]["b"], self.doors, self.built

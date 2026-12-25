@@ -134,3 +134,19 @@ def test_an_iron_mine_counts_its_miner_and_its_iron_fetcher():
     staffed = growth.state(view({"2:31": 2, "2:32": 2}, {"2:5": 2}), 2, types)
     assert staffed["open_jobs"] == 0
     assert growth.state(view({"2:31": 2, "2:32": 1}, {"2:5": 2}), 2, types)["open_jobs"] == 1
+
+
+def test_with_full_houses_and_too_little_wood_for_a_hovel_the_workplace_she_can_pay_goes_first():
+    # the fifth checker's S10 (25.12.2026): 5 wood, full houses, no gold - no building in 3000 ticks, though an apple
+    # farm costs just that
+    full = dict(population=10, housing=10, peasants=2)
+    assert COST[HOVEL] == 6 and COST[FARM] == 5
+    assert growth.next_build(s(wood=5, **full), COST, (), work=FARM) == FARM
+    assert growth.next_build(s(wood=6, **full), COST, (), work=FARM) == HOVEL
+    assert (
+        growth.next_build(s(wood=5, **full), COST, ()) is None
+    )  # her reckoning names no workplace
+    assert growth.next_build(s(wood=4, **full), COST, (), work=FARM) is None
+    # and the hovel goes first however many are free - 24 is what a camp fire holds (team probes 32 to 34)
+    crowded = s(wood=6, population=40, housing=40, peasants=24)
+    assert growth.wanted(crowded, (), FARM) == HOVEL

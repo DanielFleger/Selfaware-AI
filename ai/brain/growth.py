@@ -7,9 +7,10 @@ economy.py and army.py, next to this file; which workplace a free peasant gets i
 The order, each step only if the wood is there:
   1. no woodcutter's hut             -> a woodcutter's hut (wood is what everything else is built from)
   2. no granary                      -> a granary (food has nowhere to go without it)
-  3. a peasant at the fire is free   -> the workplace her reckoning names for him (`work`, ai/brain/works.py: the
+  3. her houses are full             -> a hovel (people come only while there is room), however many peasants are
+                                        free; while the wood for it is missing, step 4
+  4. a peasant at the fire is free   -> the workplace her reckoning names for him (`work`, ai/brain/works.py: the
                                         chain whose workers bring most). Nothing while it names none
-  4. nobody is free, houses are full -> a hovel (more people can come)
   5. otherwise                       -> nothing
 A building the map has no place for is passed over.
 
@@ -86,7 +87,7 @@ def wanted(s, blocked=(), work=None):
     idle = free(s)
     full = s["population"] >= s["housing"] and HOVEL not in blocked
     # her houses are full: the hovel first, however many peasants are free - people come only while there is room,
-    # everybody at her fire pays tax and can be recruited, and a hovel costs less wood than any workplace.
+    # and everybody at her fire pays tax and can be recruited.
     # Until 25.12.2026 a hovel came only when nobody was free: with 5 to 10 peasants always at her fire her castle
     # stood at "114 of 114" people for 3000 ticks (team probes 21, 22 and 24). Then for two hours: the hovel first
     # only while fewer than eight were free - and once her books of food named an apple farm for every free
@@ -99,6 +100,10 @@ def wanted(s, blocked=(), work=None):
 def next_build(s, cost, blocked=(), work=None):
     """The next building, or None when nothing is wanted or the wood is missing. `cost` maps a code name to its wood."""
     want = wanted(s, blocked, work)
+    if want == HOVEL and s["wood"] < cost[HOVEL] and work is not None and free(s) > 0:
+        # full houses and too little wood for a hovel: the workplace she can pay goes first - with 5 wood, full
+        # houses and no gold she built nothing, though an apple farm costs just that (the fifth checker's S10)
+        want = work
     if want is None or s["wood"] < cost[want]:
         return None
     return want
