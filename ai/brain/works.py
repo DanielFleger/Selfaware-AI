@@ -251,7 +251,9 @@ def _best(offers, worths, trying=(), wood=None, trial=True, dearest=None):
     such the cheaper to build. Until 25.12.2026 the cheapest to build came first: stone and iron in her fifth and
     sixth month, and Daniel saw "[his words, kept local]". A new chain is
     begun when her starter allows one (`trial`: one a game month) and
-    she has the wood for it and for a workplace of the best chain she knows beside it. Every workplace of a trial is
+    she has the wood for it and for a workplace of the best chain she knows beside it: the first one of that order
+    she has the wood for - with only the very first one asked, a quarry she could not pay held back every other
+    trial (the seventh checker's U14). Every workplace of a trial is
     built once: while it waits for its number her free peasants go to the chain she knows to bring most. Only while
     she knows no chain at all is a new one begun whenever a peasant is free.
     In team probe 16 (25.12.2026) every chain was under trial at once and nothing was known: her peasants waited for
@@ -277,10 +279,10 @@ def _best(offers, worths, trying=(), wood=None, trial=True, dearest=None):
                 ware,
             )
 
-        trial_ware = min(trials, key=rank)
-        beside = offers[best]["wood"] if best is not None and trial_ware not in going else 0
-        if wood is None or offers[trial_ware]["wood"] + beside <= wood:
-            return trial_ware
+        for ware in sorted(trials, key=rank):
+            beside = offers[best]["wood"] if best is not None and ware not in going else 0
+            if wood is None or offers[ware]["wood"] + beside <= wood:
+                return ware
     return best
 
 

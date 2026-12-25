@@ -259,3 +259,17 @@ def test_her_living_quarter_lies_on_the_side_of_her_keep_away_from_her_stockpile
     )
     # without a stockpile she knows of, or with one on her keep's own tile: her keep
     assert layout.quarter(home, None) == home and layout.quarter(home, home) == home
+
+
+def test_only_her_own_stockpile_and_her_own_fires_are_read_from_the_table():
+    # the seventh checker's U19: an enemy's stockpile and his fires counted as hers, and no test saw it
+    names = ("number", "owner", "type", "x", "y", "fire", "good", "stock", "stock_limit")
+    rows = [
+        (1, 2, 10, 50, 50, 0, 2, 20, 48),
+        (2, 3, 10, 90, 90, 0, 0, 0, 0),
+        (3, 3, 30, 95, 95, 1, 0, 0, 0),
+    ]
+    table = {"columns": names, "rows": rows}
+    assert layout.parts(table, 2, 10) == [(2, 20, 48, (50, 50))]
+    assert layout.free_parts(layout.parts(table, 2, 10)) == 0
+    assert layout.burning(table, 2) == 0 and layout.burning(table, 3) == 1

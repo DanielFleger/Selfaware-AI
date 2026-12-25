@@ -71,9 +71,10 @@ PARTS = ("pop_food", "pop_crowding", "pop_fear", "pop_ale", "pop_religion", "pop
 
 THREAT_RADIUS = 40  # source: own choice SAI 24.12.2026 - what stands this near a keep stands at that keep. The number
 # came from altbestand 3 ("arrows reach 40 tiles", the Team-Liga); in the base game an Arabian archer shoots 54 tiles
-# (RANGE above; measured 25.12.2026 from her own records: 271 shots with a target in the list, the farthest 56.6
-# tiles - belege/2026-12-25_verteidigung/SAI_2026-12-25_schussweite_messung.txt). A shooter who stands farther
-# from a keep than this and reaches it is a threat there all the same (near)
+# (RANGE above). Held against her records on 25.12.2026: rows of the Snake's archers who were shooting at a unit in the
+# same list - 849 of them, 99 of 100 within 56 tiles, the farthest 58.6 (the seventh checker, pruefer7/skripte/
+# g2_zielart.py; the list is read a moment after the shot). A shooter who reaches her keep from farther off than
+# this radius is answered like a band at her buildings (ai/brain/army.py, _sortie), not like an enemy at her keep
 LORD_AT_HOME = 10  # source: own choice SAI 24.12.2026, not measured - Daniel's to decide; tiles from his own keep
 AT_THE_KEEP = (
     4,
@@ -150,10 +151,11 @@ def reaches(unit, tile):
 
 
 def near(keep, units):
-    """The units within the threat radius of a keep, and the shooters who stand farther off and reach it - the
-    nearest first. Until 25.12.2026 a shooter 41 to 54 tiles from her keep was nobody's business: he shot at it,
-    and no man of hers went at him."""
-    close = [u for u in units if distance(spot(u), keep) <= THREAT_RADIUS or reaches(u, keep)]
+    """The units within the threat radius of a keep, the nearest first. For three hours on 25.12.2026 a shooter who
+    reached the keep from farther off counted too: then everybody at home went at him, by the recorded lists 9 of 10
+    men at one archer 54 tiles away, and before an enemy's own castle 24 men into 30 swordsmen (the seventh checker's
+    U4). He is met by as many as it takes now (ai/brain/army.py, _sortie)."""
+    close = [u for u in units if distance(spot(u), keep) <= THREAT_RADIUS]
     return sorted(close, key=lambda u: (distance(spot(u), keep), u["nr"]))
 
 
@@ -214,8 +216,10 @@ def read(view, units, keeps, me, moves=None):
     # the enemy fighters who have left their own castles, in bands, and where each band is heading by its course
     afield = [u for u in fighters if u["owner"] in enemies and not at_keep(u)]
     bands, band_of = [], {}
+    by_number = {u["nr"]: u for u in afield}
     for band in watch.bands(afield, moves):
         goal = watch.heads_for(band, keeps, THREAT_RADIUS) if watch.walks(band["move"]) else None
+        members = [by_number[nr] for nr in band["units"]]
         told = {
             "owner": band["owner"],
             "units": band["units"],
@@ -225,16 +229,23 @@ def read(view, units, keeps, me, moves=None):
             "walks": watch.walks(band["move"]),
             "heads_for": goal[0] if goal else None,
             "ticks": round(goal[1]) if goal else None,
+            # one of them stands at her keep; a shooter among them reaches it from where he stands
+            "at_her_keep": me in keeps
+            and any(distance(spot(u), keeps[me]) <= THREAT_RADIUS for u in members),
+            "reaches_her": me in keeps and any(reaches(u, keeps[me]) for u in members),
         }
         bands.append(told)
         band_of.update(dict.fromkeys(band["units"], told))
 
     def comes_at_her(unit):
         """Whether a fighter who has left his own castle comes at her. A band that walks comes at the castle its
-        course leads to (watch.heads_for): at hers from the tick it sets off, and not at hers while it marches at
-        another castle past her. A band that stands, one she does not know the move of, and one whose course leads
-        to no castle: of all keeps on the map hers is the nearest to it - the rule until 25.12.2026, by which an
-        army counted only once it was past half its way, and her recruits came that much later.
+        course leads to (watch.heads_for), and not at hers while it marches at another castle past her. A band
+        that stands, one she does not know the move of, and one whose course leads to no castle: of all keeps on the
+        map hers is the nearest to it - the rule for everybody until 25.12.2026, by which an army counted only once
+        it was past half its way, and her recruits came that much later.
+        A band of which one man stands at her keep comes at her whatever its course says, unless it walks home to its
+        own castle: 21 swordsmen 43 tiles from her keep, shifting by a tile or two, read as "not coming" at two of
+        four views (the seventh checker's U3, record of team probe 31).
         A band on course for her that is still far off counts only from the tick at which she has to begin
         recruiting against it (alarm): her record of team probe 38 through this rule without that limit - bands of
         4 to 9 fighters on course for her castle 2900 to 6300 ticks away, which then turned elsewhere.
@@ -247,11 +258,20 @@ def read(view, units, keeps, me, moves=None):
         here = spot(unit)
         nearest = min(keeps, key=lambda place: (distance(here, keeps[place]), place != me)) == me
         band = band_of.get(unit["nr"])
-        if band is None or band["heads_for"] is None:
+        if band is None:
+            return nearest
+        if band["heads_for"] == unit["owner"]:
+            return False
+        if band["at_her_keep"]:
+            return True
+        if band["heads_for"] is None:
             return nearest
         if band["heads_for"] != me:
             return False
         return nearest or band["ticks"] <= alarm(len(band["units"]))
+
+    for band in bands:
+        band["comes"] = any(comes_at_her(by_number[nr]) for nr in band["units"])
 
     def by_kind(group):
         """unit type -> how many of these units."""
@@ -306,6 +326,8 @@ def read(view, units, keeps, me, moves=None):
         },
         # every enemy fighter she sees, with his tile: what her fighters may run into on their way
         "hostile": {u["nr"]: spot(u) for u in hostile},
+        # ... and what kind of fighter he is
+        "hostile_kinds": {u["nr"]: u["type"] for u in hostile},
         # the slaves among them: they light buildings and fight nobody - a host on its way does not stop for one
         "slaves": sorted(u["nr"] for u in hostile if u["type"] in RAIDERS),
         # enemy place -> the tile his lord stands at
@@ -377,6 +399,8 @@ def read(view, units, keeps, me, moves=None):
         # the enemies' economy buildings nobody guards, nearest to her keep first; her starter fills it from the
         # list of buildings when it has one (ai/brain/army.py, unguarded)
         "unguarded": [],
+        # every economy building of theirs that stands, guarded or not: number -> (place, tile); filled with it
+        "raided": {},
         # the slaves of her enemies who are at her buildings - they come to light them; her starter fills it from
         # the list of buildings when it has one (ai/brain/army.py, torches)
         "torches": [],

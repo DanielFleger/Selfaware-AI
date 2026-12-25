@@ -7,7 +7,7 @@ stood. Whether an army "comes at her" was a question of place - of all keeps her
 own men were sent was judged by the tile they were sent to alone.
 
 This file adds what two views tell together:
-  how a unit moves        from where it stood at her view before: tiles a tick, in x and in y (Watch.look)
+  how a unit moves        from where it stood about 200 ticks ago: tiles a tick, in x and in y (Watch.look)
   who moves together      bands - the fighters of one place that stand in a chain (bands)
   where a band is heading the point of its course that lies nearest to a castle, and when it is there if it goes on
                           as it goes (approach, heads_for). A course is a straight line here: the game leads a unit
@@ -38,38 +38,66 @@ FASTEST = 0.25  # source: own choice SAI 25.12.2026 - tiles a tick. The fastest 
 # the next unit when it has died, and a "move" faster than this is such a change of hands, not a walk
 STANDS = 0.01  # source: own choice SAI 25.12.2026 - tiles a tick. Slower than a tile in 100 ticks is standing: the
 # slowest walker measured takes 44 ticks for a tile (Arab swordsmen in the base game, team probe 21)
+LOOK_BACK = 200  # source: the seventh checker's U5 (25.12.2026, belege/2026-12-25_verteidigung/pruefer7, c5_raster.py)
+# - ticks. The list names whole tiles: from one view to the next, 24 ticks apart, one man on a dead straight march at
+# her keep read "hers" at 22 % of the views and another castle at 25 %. That is the span he proposes; not measured in
+# the game
+STRIKES = 24  # source: ai/brain/army.py CLASH - within so many tiles a unit in the aggressive stance goes for an enemy
+# by itself (the PC's notes, Wissensregister S11; not measured in the base game)
 MARGIN = 6  # source: own choice SAI 25.12.2026, not measured - Daniel's to decide: tiles beside a straight way that
-# count as the way. The game's way lies beside the straight line where something stands in it; by how much is not
-# measured in the base game
+# count as the way. The game's way lies farther beside the straight line than that: in 772 recorded walks of 40 tiles
+# and more the farthest point lay 8 to 11 tiles beside it in the middle of the walks, 20 to 22 at nine of ten, 39 at
+# the most (the seventh checker's U9, c3_wege.py). So a way that reads "clear" can still lead under fire - of 498
+# such walks 9 did
 
 
 class Watch:
-    """Where every unit stood at her last view with the list of units, and how each has moved since the view before.
-    A watch belongs to one match as it stands: after a load or in a new match a new one is needed."""
+    """Where every unit stood at her last views with the list of units, and how each has moved over about the last
+    LOOK_BACK ticks. A watch belongs to one match as it stands: after a load or in a new match a new one is needed."""
 
     def __init__(self):
         self.tick = None
-        self.at = {}  # (number, owner, type) -> the tile it stood at
-        self.moves = {}  # number -> (tiles a tick in x, in y) since the view before
+        self.trail = {}  # (number, owner, type) -> [(tick, tile)] of her views, the oldest first
+        self.moves = {}  # number -> (tiles a tick in x, in y)
 
     def look(self, tick, units):
-        """Take the list of a view - each unit with "nr", "owner", "type", "x", "y" - and return {number: move} for
-        every unit that stood in the list of the view before too. A unit is the same one when its slot, its owner
-        and its type are the same and it has not moved faster than anybody walks. Nothing is known of how anybody
-        moves at her first list, after a list older than MEMORY, and after a tick that is not later than the last."""
+        """Take a list - each unit with "nr", "owner", "type", "x", "y"; `tick` is the list's own - and return
+        {number: move} for every unit that stood in the list before too. A unit is the same one when its slot, its
+        owner and its type are the same and it has not moved faster than anybody walks. Its move is measured from
+        the latest list that is LOOK_BACK ticks old or older, else from the oldest one she has of it. A unit that
+        has stood at one tile for as long as the slowest walker never does stands, whatever it did before. Nothing
+        is known of how anybody moves at her first list, after a list older than MEMORY, and after a tick that lies
+        before the last; the same list once more tells nothing new, and what she knew stays."""
         span = None if self.tick is None else tick - self.tick
+        if span == 0:
+            return self.moves
         known = span is not None and 0 < span <= MEMORY
-        now, moves = {}, {}
+        trail, moves = {}, {}
         for unit in units:
             key = (unit["nr"], unit["owner"], unit["type"])
             here = (unit["x"], unit["y"])
-            now[key] = here
-            before = self.at.get(key)
-            if known and before is not None:
-                move = ((here[0] - before[0]) / span, (here[1] - before[1]) / span)
-                if math.hypot(*move) <= FASTEST:
-                    moves[unit["nr"]] = move
-        self.tick, self.at, self.moves = tick, now, moves
+            steps = self.trail.get(key, []) if known else []
+            if steps and math.dist(here, steps[-1][1]) > FASTEST * span:
+                steps = []  # the slot has changed hands
+            steps = steps + [(tick, here)]
+            while len(steps) > 2 and tick - steps[1][0] >= LOOK_BACK:
+                steps = steps[1:]
+            trail[key] = steps
+            if len(steps) < 2:
+                continue
+            since, before = steps[0]
+            here_since = tick
+            for then, tile in reversed(steps):
+                if tile != here:
+                    break
+                here_since = then
+            if (tick - here_since) * STANDS >= 1:
+                moves[unit["nr"]] = (0.0, 0.0)
+            else:
+                moves[unit["nr"]] = tuple(
+                    (here[axis] - before[axis]) / (tick - since) for axis in (0, 1)
+                )
+        self.tick, self.trail, self.moves = tick, trail, moves
         return moves
 
 
@@ -148,18 +176,26 @@ def approach(centre, move, point, within):
 
 
 def heads_for(band, places, within):
-    """The place a band is heading for: of `places` ({name: tile}) the one its course leads nearest to, among those
-    it comes within `within` tiles of - (name, ticks until it is that near, how near its course leads). None for a
-    band that stands, one nothing is known of, and one whose course leads to none of them."""
+    """The place a band is heading for: of `places` ({name: tile}) one whose keep its course leads towards and comes
+    within `within` tiles of - (name, ticks until it is that near, how near its course leads). Of several the first
+    one its course leads into (within STRIKES tiles of its keep: that near it goes for whoever stands there), and
+    only when it leads into none the one it passes nearest. None for a band that stands, one nothing is known of,
+    and one whose course leads to none of them.
+    Until 25.12.2026, 16:30, the one the course leads nearest to, however far behind the others it lay: an army 506
+    ticks from her keep whose course led 16 tiles past it and on into her ally's castle was "his", also while it
+    stood at her keep (the seventh checker's U3)."""
     found = []
     for name, tile in places.items():
         there = approach(band["centre"], band["move"], tile, within)
-        if there is not None:
-            found.append((there[1], there[0], name))
-    if not found:
-        return None
-    nearest, ticks, name = min(found, key=lambda entry: (entry[0], entry[1], str(entry[2])))
-    return name, ticks, nearest
+        if there is None:
+            continue
+        way = [tile[axis] - band["centre"][axis] for axis in (0, 1)]
+        if way[0] * band["move"][0] + way[1] * band["move"][1] <= 0:
+            continue  # it walks away from there
+        ticks, nearest = there
+        into = nearest <= STRIKES
+        found.append((not into, ticks if into else nearest, str(name), (name, ticks, nearest)))
+    return min(found)[3] if found else None
 
 
 def under_fire(tile, shooters, margin=0):
@@ -168,12 +204,25 @@ def under_fire(tile, shooters, margin=0):
     return sum(1 for at, reach in shooters if math.dist(tile, at) <= reach + margin)
 
 
+def beside(point, start, goal):
+    """How far a point lies from the straight line between two tiles."""
+    along = (goal[0] - start[0], goal[1] - start[1])
+    square = along[0] * along[0] + along[1] * along[1]
+    share = 0.0
+    if square:
+        share = ((point[0] - start[0]) * along[0] + (point[1] - start[1]) * along[1]) / square
+        share = min(1.0, max(0.0, share))
+    return math.dist(point, (start[0] + along[0] * share, start[1] + along[1] * share))
+
+
 def exposed(start, goal, shooters, margin=MARGIN):
     """(how many tiles of the straight way from `start` to `goal` an enemy shooter reaches, how far along that way
     the first of them lies - None when none does, the most shooters that reach one tile of it). The way is the
     straight line with `margin` tiles to either side: the game's own way she does not read yet (the head of this
     file). 0 tiles for a way no shooter reaches."""
     length = max(abs(goal[0] - start[0]), abs(goal[1] - start[1]))
+    # only those who reach the straight line at all are asked tile by tile
+    shooters = [one for one in shooters if beside(one[0], start, goal) <= one[1] + margin]
     reached, first, most = 0, None, 0
     for step in range(length + 1):
         share = step / length if length else 0

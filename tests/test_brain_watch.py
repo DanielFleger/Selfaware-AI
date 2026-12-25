@@ -133,3 +133,73 @@ def test_which_tiles_of_a_straight_way_an_enemy_shooter_reaches():
 @pytest.mark.parametrize("name", ["GROUP", "MEMORY", "FASTEST", "STANDS", "MARGIN"])
 def test_the_numbers_of_her_watch_are_named(name):
     assert getattr(watch, name) > 0
+
+
+# --- the seventh checker's findings (25.12.2026) ---
+
+
+def test_the_course_of_one_man_on_a_straight_march_does_not_change_from_view_to_view():
+    # U5: the list names whole tiles. Measured from one view to the next, 24 ticks apart, a man who needs 44 ticks for
+    # a tile read "hers" at 22 of 100 views and another castle at 25
+    places = {2: (100, 37), 1: (100, -60), 4: (-100, 0)}
+    seen, read = watch.Watch(), []
+    for tick in range(0, 3000, 24):
+        walked = tick / 44
+        length = (100**2 + 37**2) ** 0.5
+        here = (int(100 * walked / length), int(37 * walked / length))
+        moves = seen.look(tick, [unit(1, 4, here)])
+        band = watch.bands([unit(1, 4, here)], moves)[0]
+        goal = watch.heads_for(band, places, 40)
+        read.append(goal and goal[0])
+    settled = read[watch.LOOK_BACK // 24 + 1 :]
+    assert settled and set(settled) == {2}
+
+
+def test_a_move_is_measured_over_the_ticks_she_looks_back_and_a_turn_shows_within_them():
+    seen = watch.Watch()
+    for step in range(11):  # east, a tile in 20 ticks
+        moves = seen.look(100 + 20 * step, [unit(1, 4, (50 + step, 80))])
+    assert moves[1] == (0.05, 0.0) and len(seen.trail[(1, 4, SWORDSMAN)]) == 11
+    for step in range(1, 11):  # then north
+        moves = seen.look(300 + 20 * step, [unit(1, 4, (60, 80 - step))])
+    assert moves[1] == (0.0, -0.05)
+    # no more is kept than it takes to look back
+    assert seen.trail[(1, 4, SWORDSMAN)][0][0] == 500 - watch.LOOK_BACK
+
+
+def test_a_unit_that_has_stood_at_one_tile_for_longer_than_the_slowest_walker_stands():
+    seen = watch.Watch()
+    for step in range(5):
+        seen.look(100 + 20 * step, [unit(1, 4, (50 + step, 80))])
+    assert watch.walks(seen.moves[1])
+    seen.look(180 + 80, [unit(1, 4, (54, 80))])
+    assert watch.walks(seen.moves[1])  # 80 ticks at a tile: he may still be on his way to the next
+    assert seen.look(180 + 100, [unit(1, 4, (54, 80))]) == {1: (0.0, 0.0)}
+
+
+def test_the_same_list_once_more_changes_nothing_of_what_she_knows():
+    seen = watch.Watch()
+    seen.look(100, [unit(1, 4, (50, 80))])
+    seen.look(140, [unit(1, 4, (52, 80))])
+    assert seen.look(140, [unit(1, 4, (52, 80))]) == {1: (0.05, 0.0)}
+    assert seen.look(180, [unit(1, 4, (54, 80))]) == {1: (0.05, 0.0)}
+
+
+def test_a_band_heads_for_the_castle_it_comes_into_first_not_for_one_it_passes_or_leaves():
+    band = {"centre": (0, 0), "move": (0.05, 0.0)}
+    # U3: her keep 16 tiles beside the course, her ally's straight on it but far behind: hers first
+    assert watch.heads_for(band, {2: (90, 16), 1: (170, 0)}, 40)[0] == 2
+    # passed at 35 tiles it is not the goal while the course leads into another one
+    assert watch.heads_for(band, {2: (90, 35), 1: (170, 0)}, 40)[0] == 1
+    # the course leads into none: the one it passes nearest
+    assert watch.heads_for(band, {2: (90, 35), 1: (170, 30)}, 40)[0] == 1
+    # a castle it walks away from is no goal, however near it still stands
+    assert watch.heads_for(band, {3: (-10, 0), 1: (170, 0)}, 40)[0] == 1
+    assert watch.heads_for(band, {3: (-10, 0)}, 40) is None
+
+
+def test_how_far_a_point_lies_beside_a_way():
+    assert watch.beside((5, 3), (0, 0), (10, 0)) == 3
+    assert watch.beside((-4, 3), (0, 0), (10, 0)) == 5  # before its beginning: to the beginning
+    assert watch.beside((13, 4), (0, 0), (10, 0)) == 5
+    assert watch.beside((3, 4), (0, 0), (0, 0)) == 5

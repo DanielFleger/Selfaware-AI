@@ -202,8 +202,8 @@ BOOKS = 2  # the version of her books. A month end she wrote down with other boo
 # (experience): until 25.12.2026 her stockpile kept its four parts, and a chain whose ware found no part - ale,
 # flour, hops, often iron - brought nothing she could count. 1820 such month ends lie in her file
 WELL_TRIES = 2  # source: own choice SAI 25.12.2026, not measured - Daniel's to decide: after so many wells in a row
-# that did not come about she leaves the well for this game month. A building that never comes about would hold
-# every other one back: she gives one building order at a time
+# that did not come about, or so many stockpile blocks, she leaves that building for this game month. One that never
+# comes about would hold every other one back: she gives one building order at a time
 EXPERIENCE = "worths.jsonl"  # next to her records: one line for every month end she has counted (close_month)
 PRIOR = os.path.join(
     HERE, "catalog", "worths.json"
@@ -342,9 +342,9 @@ class Player:
         self.types.update(
             {name: table[name]["laufzeit"] for name in COMFORTS + SAFETY + STORES if name in table}
         )
-        # her wells, the corner tile of every building of hers (None without the list), the tile her next well goes
-        # to, and how many wells in a row did not come about
-        self.wells, self.own_tiles, self.well_at, self.well_missed = [], None, None, 0
+        # her wells, the corner tile of every building of hers (None without the list), the tile her next well goes to
+        self.wells, self.own_tiles, self.well_at = [], None, None
+        self.not_come = {}  # a well or a stockpile block -> how often in a row it did not come about
         self.pile_type = table[STOCKPILE]["laufzeit"]
         self.sizes = {b["laufzeit"]: b["b"] for b in table.values() if "laufzeit" in b and "b" in b}
         self.fixed_slot, self.fixed_how = slot, how
@@ -1089,20 +1089,22 @@ class Player:
         leading = seen is not None and self.leads(view)
         units = situation.units_seen(seen["units"], self.slot) if leading else None
         # how everybody has moved since her view before: only a view with the list of units tells
-        moves = self.watch.look(tick, units) if units else None
+        # - by the list's own tick: it is read some ticks after the view (the seventh checker's U16)
+        moves = self.watch.look(seen["tick"], units) if units else None
         picture = situation.read(view, units, self.standing(view), self.slot, moves)
         self.sighted(tick, picture)
         picture["stance"] = self.stance
-        # the largest army each enemy has had in the field in this match, by kind: what her defence reckons with
-        # while she only defends (army.watch_chest)
+        # the army of each enemy that would have taken most of her men, of all he has had in the field in this
+        # match, by kind: what her defence reckons with while she only defends (army.watch_need)
         for place, kinds in picture["field_kinds"].items():
-            if sum(kinds.values()) > sum(self.field_most.get(place, {}).values()):
+            if army.harder(kinds, self.field_most.get(place)):
                 self.field_most[place] = dict(kinds)
         picture["field_most"] = self.field_most
         if self.stance == "defend":
             self.once(
                 "Vorgabe für diese Partie: Sie verteidigt und raidet nur. Sie stellt kein Heer auf und zieht gegen "
-                "keinen Lord. Das Gold, das ihre Abwehr kosten würde, hält sie zurück."
+                "keinen Lord. Gold hält sie nur so viel zurück, wie die Abwehr gegen das stärkste Heer kostet, "
+                "das sie bei einem Gegner sieht."
             )
         if units:
             self.lock(tick, units, self.slot)
@@ -1135,8 +1137,10 @@ class Player:
                     for enemy in picture["enemies"]
                 }
                 raided = {self.table[code]["laufzeit"] for code in RAIDED if code in self.table}
+                theirs = layout.of_places(listed, picture["enemies"], raided)
+                picture["raided"] = {number: (owner, tile) for number, owner, tile in theirs}
                 picture["unguarded"] = army.unguarded(
-                    layout.of_places(listed, picture["enemies"], raided),
+                    theirs,
                     picture["home"],
                     picture["hostile"],
                     picture["shooters"],
@@ -1144,6 +1148,10 @@ class Player:
                 mine = layout.tiles_of(listed, self.slot)
                 picture["torches"] = army.torches(units or (), picture["enemies"], mine)
                 picture["estate"] = mine
+        # the buildings her other places' slaves go at are theirs (Daniel 25.12.2026: "[his words, kept local]")
+        picture["claimed"] = set().union(
+            *(taken for place, taken in self.board.items() if place != self.slot)
+        )
         self.books(view, picture)
         self.open_needs, self.mustered = [], 0
         self.muster(view, picture)
@@ -1234,11 +1242,17 @@ class Player:
                 if gain > 0:
                     self.made[ware] = self.made.get(ware, 0) + gain
         self.seen_goods = dict(goods)
+        if self.bought_at is not None and goods.get(works.WOOD, 0) > self.bought_at[0]:
+            self.bought_at = (
+                None  # it has come: what she builds with it makes her store no "still on its way"
+            )
         # of the month that ends with this view, before close_month empties her counts: the food she saw
-        # come in, the food she bought, and the barrels that came beyond the ones she bought
+        # come in, the food she bought, and the barrels that came beyond the ones she bought - what she has bought
+        # and not seen come in yet is not in her store, and belongs to the month in which it comes
         food_in = sum(self.made.get(ware, 0) for ware in works.FOOD)
-        food_bought = sum(self.bought.get(ware, 0) for ware in works.FOOD)
-        brewed = self.made.get(works.ALE, 0) - self.bought.get(works.ALE, 0)
+        came = self.bought_and_come(goods, view["tick"])
+        food_bought = sum(came.get(ware, 0) for ware in works.FOOD)
+        brewed = self.made.get(works.ALE, 0) - came.get(works.ALE, 0)
         low = picture["food"] if self.food_low is None else min(self.food_low, picture["food"])
         month_low = low  # the least food in her store at her views of the month that ends
         if ended or self.staff is None:
@@ -1301,6 +1315,24 @@ class Player:
             self.food_short = 0 if made is None else max(0, fill - made)
         self.ended = ended
 
+    def on_the_way(self, goods, tick):
+        """ware -> the pieces of her last purchase of it that have not shown in her store yet and whose time is not
+        over."""
+        bought = dict(self.awaited)
+        if self.bought_at is not None:
+            bought[works.WOOD] = self.bought_at
+        return {
+            ware: pieces
+            for ware, (before, since, pieces) in bought.items()
+            if goods.get(ware, 0) <= before
+            and (self.order_ticks is None or tick - since <= self.order_ticks)
+        }
+
+    def bought_and_come(self, goods, tick):
+        """ware -> the pieces she bought in the month that runs, without the ones still on their way."""
+        waiting = self.on_the_way(goods, tick)
+        return {w: max(0, pieces - waiting.get(w, 0)) for w, pieces in self.bought.items()}
+
     def food_price(self, picture):
         """What the market pays for a piece of the food she has most of. 0 without a market or before she has read
         its prices: food she cannot sell costs her nothing to eat."""
@@ -1323,6 +1355,11 @@ class Player:
         tick = view["tick"]
         have = economy.numbers(view, self.slot, self.types)["have"]
         workers = situation.owned(view["units"], self.slot)
+        # a purchase that has not shown in her store yet comes in in the month that begins: it is bought there. Until
+        # the seventh checker's U10 (25.12.2026) it was taken off this month's harvest and off the next one's too -
+        # and wood was bought a second time at once
+        waiting = self.on_the_way(picture["goods"], tick)
+        self.bought = self.bought_and_come(picture["goods"], tick)
         staff = {ware: works.staffed(ware, have, workers) for ware in works.CHAINS}
         worth, people, made = {}, {}, {}
         if whole and self.staff is not None and self.prices:
@@ -1390,9 +1427,11 @@ class Player:
             self.piled = grown - self.fed
         self.fed = set()
         self.staff, self.made, self.month_goods = staff, {}, dict(picture["goods"])
-        # what she bought and has not seen in her store yet comes in in the month that begins: it is bought there
-        self.bought = {ware: pieces for ware, (_, _, pieces) in self.awaited.items()}
-        self.bought_at = None
+        if self.order_ticks is None:
+            # nothing says how long she waits for wood that does not come: the month's end is the limit then
+            self.bought_at = None
+            waiting.pop(works.WOOD, None)
+        self.bought = waiting
 
     def food_made(self, picture, ended, workers):
         """ware -> the pieces of food her farms and bakers brought in the month that ends, by her books: what her
@@ -1729,6 +1768,7 @@ class Player:
             need
             for need in self.open_needs
             if need["purpose"] == "defence"
+            and any(picture["approaching"].values())
             and need["missing"] * army.PRICE[need["unit_type"]]
             > picture["gold"] - army.GOLD_RESERVE
         ]
@@ -1996,10 +2036,6 @@ class Player:
         if self.stopped:
             return
         tick = view["tick"]
-        # the buildings her other places' slaves go at are theirs (Daniel 25.12.2026: "[his words, kept local]")
-        picture["claimed"] = set().union(
-            *(taken for place, taken in self.board.items() if place != self.slot)
-        )
         orders = self.council.decide(picture)
         kept = self.council.kept_home
         if kept and self.kept_said != (kept[0], tick // economy.MONTH_TICKS):
@@ -2571,10 +2607,10 @@ class Player:
 
     def arrived(self, tick, goods):
         """Her purchases that have not shown in her store yet: one that shows now has arrived; one whose time is
-        over has not. Nobody takes a barrel of ale out of her store within that time, so a lot of ale that does not
-        show did not arrive: it leaves her books of the month, and after PURCHASE_TRIES of them in a row she leaves
-        ale for this game month. Food her people eat between two of her views: of a lot of food that does not show
-        she cannot tell, and it stays in her books."""
+        over has not. A lot of ale is five barrels, and an innkeeper fetches one at a time: a lot that does not show
+        in her store at any view of that time did not arrive - it leaves her books of the month, and after
+        PURCHASE_TRIES of them in a row she leaves ale for this game month. Food her people eat between two of her
+        views: of a lot of food that does not show she cannot tell, and it stays in her books."""
         waiting = {}
         for ware, (before, since, pieces) in self.awaited.items():
             if goods.get(ware, 0) > before:
@@ -2763,35 +2799,49 @@ class Player:
             return None
         return layout.uncovered(self.own_tiles, self.wells, layout.WELL_REACH, self.home, self.dry)
 
-    def no_well(self, tick, code):
-        """A well that did not come about: after WELL_TRIES in a row she leaves it for this game month."""
-        if code != economy.WELL:
+    def came_to_nothing(self, tick, code):
+        """A well or a stockpile block that did not come about: after WELL_TRIES in a row she leaves it for this game
+        month. Both go before other buildings, so that one the game never grants would hold back all the others (the
+        seventh checker's U11: 40 orders for a block at 40 views, and nothing else)."""
+        name = {economy.WELL: "ein Brunnen", STOCKPILE: "ein weiterer Lagerplatz"}.get(code)
+        if name is None:
             return
-        self.well_missed += 1
-        if self.well_missed >= WELL_TRIES:
-            self.well_missed = 0
+        self.not_come[code] = self.not_come.get(code, 0) + 1
+        if self.not_come[code] >= WELL_TRIES:
+            del self.not_come[code]
             self.no_place.add(code)
             self.full.add(code)
             self.say(
-                "Takt %d: Zum %d. Mal in Folge ist ein Brunnen nicht entstanden. Sie fragt im nächsten Monat "
-                "wieder danach." % (tick, WELL_TRIES)
+                "Takt %d: Zum %d. Mal in Folge ist %s nicht entstanden. Sie fragt im nächsten Monat wieder "
+                "danach." % (tick, WELL_TRIES, name)
             )
 
     def gold_to_spare(self, picture):
         """Her gold beyond her reserve, beyond what her open needs for fighters take, and beyond what the host she
-        would raise now costs (army.chest): that gold waits for its day."""
-        wanted = sum(
-            need["missing"] * army.PRICE[need["unit_type"]]
-            for need in self.open_needs
-            if need["purpose"] != "host"
-        )
+        would raise now costs (army.chest): that gold waits for its day. While she only defends that chest holds the
+        price of the same swordsmen an open need for her defence names: the larger of the two counts, not both (the
+        seventh checker's U6: 2720 gold set aside for 17 men who cost 1360)."""
+
+        def price(purposes):
+            return sum(
+                need["missing"] * army.PRICE[need["unit_type"]]
+                for need in self.open_needs
+                if need["purpose"] in purposes
+            )
+
+        others = {need["purpose"] for need in self.open_needs} - {"host", "defence"}
+        wanted, defence = price(others), price({"defence"})
         if not picture["blind"]:
             # at a view without the lists the chest of her last view with them holds (the third checker's P17: at
             # such a view the gold for her host was free, and she bought wood with it)
             reckoned = dict(picture, coming=self.coming, held=self.held_at())
             reckoned["walled"] = tuple(self.council.walled)
             self.chest_seen = army.chest(reckoned)
-        return picture["gold"] - army.GOLD_RESERVE - wanted - self.chest_seen
+        if army.defends_only(picture):
+            kept = max(self.chest_seen, defence)
+        else:
+            kept = self.chest_seen + defence
+        return picture["gold"] - army.GOLD_RESERVE - wanted - kept
 
     def wish(self, picture, s, tick, own=None):
         """(code name, the choice of her reckoning it comes from or None, whether it begins a group of apple farms):
@@ -2865,7 +2915,7 @@ class Player:
         if self.stopped:
             return
         if self.bought_at is not None:
-            wood, since = self.bought_at
+            wood, since, _pieces = self.bought_at
             open_still = self.order_ticks is None or tick - since <= self.order_ticks
             if picture["wood"] <= wood and open_still:
                 return  # her last purchase has not shown in her store yet (her gold may have changed meanwhile)
@@ -2895,7 +2945,7 @@ class Player:
                 "hat, und versucht es im nächsten wieder."
             )
             return
-        self.bought_at = (picture["wood"], tick)
+        self.bought_at = (picture["wood"], tick, bought * economy.LOT)
         self.bought[works.WOOD] = self.bought.get(works.WOOD, 0) + bought * economy.LOT
         if self.once_for("buying", code):
             self.say(
@@ -2991,8 +3041,7 @@ class Player:
                     % (tick, self.name(o["code"]), o["tick"])
                 )
                 self.came_of(tick, o, "confirmed")
-                if o["code"] == economy.WELL:
-                    self.well_missed = 0
+                self.not_come.pop(o["code"], None)
                 self.order = None
             elif self.order_ticks is not None and tick - o["tick"] > self.order_ticks:
                 self.say(
@@ -3000,7 +3049,7 @@ class Player:
                     % ((tick, self.name(o["code"])) + o["place"])
                 )
                 self.came_of(tick, o, "not_built")
-                self.no_well(tick, o["code"])
+                self.came_to_nothing(tick, o["code"])
                 self.wood_built = max(0, self.wood_built - self.cost[o["code"]])
                 self.bad.add(o["place"])
                 self.hut_tree.pop(o["place"], None)
@@ -3085,7 +3134,7 @@ class Player:
                 % ((tick, self.name(code)) + place)
             )
             self.decided(tick, code, s, around, place, "refused", chosen)
-            self.no_well(tick, code)
+            self.came_to_nothing(tick, code)
             self.bad.add(place)
             self.order = None
             return None
@@ -3134,9 +3183,17 @@ class Seats:
         # place -> Player; None: the one that looks for her place. One stands ready from the start: for the place Daniel
         # named, else the one that looks for her place - until a match shows where SamurAI sits
         self.players = {}
-        self.players[slot] = make(slot, "told", self.voice(slot))
+        # place -> the enemy buildings its slaves go at: one list for all of her places, so that no two of them go at
+        # the same one (Daniel 25.12.2026: "[his words, kept local]")
+        self.board = {}
+        self.seat(slot, "told")
         self.named = None  # the match for which she has said which places she plays
         self.trouble = {}  # place -> the trouble last said for it, so that the same line does not come at every view
+
+    def seat(self, place, how):
+        """A Player for a place, with the list all her places share."""
+        self.players[place] = self.make(place, how, self.voice(place))
+        self.players[place].board = self.board
 
     def places(self, view):
         """The places she plays in the match this view shows."""
@@ -3168,7 +3225,7 @@ class Seats:
         for place in wanted:
             if place not in self.players:
                 how = "told" if self.slot is not None or place in self.also else "shown"
-                self.players[place] = self.make(place, how, self.voice(place))
+                self.seat(place, how)
         self.name_places(view, wanted)
         for place in wanted:
             try:
@@ -3596,7 +3653,6 @@ def main(argv):
     os.makedirs(os.path.join(bridge, "abzug"), exist_ok=True)
     table, game, head = building_table(), game_description(base), commit()
     stance = chosen_stance(SELECTION)
-    board = {}  # which buildings the slaves of each of her places go at (Player, `board`)
     if stance == "defend":
         say("Vorgabe aus ai/samurai/ai.json: Sie verteidigt und raidet nur (stance: defend).")
     game_key = "%s:%s" % (game.get("instance"), game.get("exe_bytes"))
@@ -3644,7 +3700,6 @@ def main(argv):
             known=told(PRIOR, game_key),
             stance=stance,
             retool=retools(SELECTION),
-            board=board,
         )
 
     player = Seats(make, say, slot, also)

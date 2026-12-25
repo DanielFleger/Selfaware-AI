@@ -290,7 +290,7 @@ def household(
     the level that stands and the ones below it, while her stock holds a month of it - or when she can buy what her
     farms leave open, up to normal rations: `buy` is what the market takes for a piece of its cheapest food (0: she
     cannot buy), `gold` what she can spend on it in a month. What she buys is reckoned at that price. No rations
-    are always open.
+    are always open: nobody eats then, and a store never holds less than nothing.
     None while no month of this match lies behind her: the level stays, one below normal goes to normal (on a
     computer place the game may have set none before she came - team probe 3, 24.12.2026).
     Only levels at which her popularity does not fall count. While it has to climb - below the top speed of
@@ -312,7 +312,7 @@ def household(
         for level in range(len(RATION_CHANGE)):
             eaten = eaten_a_month(people, level, percent)
             lacking = max(0, eaten - made)
-            if not eaten or not lacking or (level <= now and s["food"] >= eaten):
+            if not lacking or (level <= now and s["food"] >= eaten):
                 levels[level] = 0
             elif buy and level <= NORMAL and lacking * buy <= gold:
                 # she buys up to normal rations, never beyond: buying is for the gap

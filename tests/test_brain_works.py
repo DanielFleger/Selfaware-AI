@@ -262,3 +262,16 @@ def test_a_chain_is_whole_only_when_every_workplace_of_it_has_somebody_at_work()
     quarry, ox = W.WORKS[W.QUARRY]["worker"], W.WORKS[W.OX_TETHER]["worker"]
     assert not W.complete(W.STONE, {quarry: 3}) and W.complete(W.STONE, {quarry: 3, ox: 1})
     assert W.complete(W.WOOD, {W.WORKS[W.HUT]["worker"]: 1}) and not W.complete(W.WOOD, {})
+
+
+def test_the_first_new_chain_she_has_the_wood_for_is_tried_when_the_very_first_one_is_too_dear():
+    # the seventh checker's U14: a quarry at the head of the order, 15 to 24 wood - and no trial at all
+    offers = {
+        works.STONE: {"code": works.QUARRY, "wood": 20, "new": True},
+        works.SPEARS: {"code": works.POLETURNER, "wood": 10, "new": True},
+        works.FRUIT: {"code": works.APPLE_FARM, "wood": 5, "new": False},
+    }
+    worths, prices = {works.FRUIT: 5.0}, {works.STONE: 7.0, works.SPEARS: 10.0}
+    assert works.choose(offers, worths, 25, dearest=prices)[1:] == (works.STONE, "trial")
+    assert works.choose(offers, worths, 24, dearest=prices)[1:] == (works.SPEARS, "trial")
+    assert works.choose(offers, worths, 14, dearest=prices)[1:] == (works.FRUIT, "worth")
