@@ -300,13 +300,16 @@ def needs(s):
     guard = at_home(s) + on_their_way
     wanted = []  # (purpose, size, against, how many are missing)
     afield = []
+    # his fighters who come at her (situation: comes_at_her); a picture that does not tell, all he has in the field
+    kinds_of = s.get("approaching_kinds", s.get("field_kinds", {}))
+    heads_of = s.get("approaching", s.get("field", {}))
     for place in s["enemies"]:
-        kinds = s.get("field_kinds", {}).get(place)
+        kinds = kinds_of.get(place)
         if kinds:
             # the fewest swordsmen that win against his army at her keep, beside her shooters
             size = battle.needed(kinds, ARAB_SWORDSMAN, FIGHT, beside=s.get("home_kinds"))
         else:
-            size = s.get("field", {}).get(place, 0) - len(s["army"]["ranged"])
+            size = heads_of.get(place, 0) - len(s["army"]["ranged"])
         afield.append((size, -place))
     if afield:
         size, place = max(afield)

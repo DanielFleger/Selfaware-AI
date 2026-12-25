@@ -168,6 +168,17 @@ def read(view, units, keeps, me):
         """Whether a fighter stands at the keep of his own place."""
         return distance(spot(unit), keeps[unit["owner"]]) <= THREAT_RADIUS
 
+    def comes_at_her(unit):
+        """Whether a fighter who has left his own castle comes at her: of all keeps on the map hers is the nearest to
+        him. An army that has just set off, turns back half way or goes at another castle is not coming at her.
+        Final probes of the night (team probes 25 and 27, 25.12.2026): every host that left its castle made the other
+        place recruit for its defence at once - 79 of 91 swordsmen in probe 27 were recruited so, and those men stayed:
+        two players of her kind stood at 44 and 41 swordsmen at tick 24000."""
+        if me not in keeps or at_keep(unit):
+            return False
+        here = spot(unit)
+        return min(keeps, key=lambda place: (distance(here, keeps[place]), place != me)) == me
+
     def by_kind(group):
         """unit type -> how many of these units."""
         found = {}
@@ -244,6 +255,23 @@ def read(view, units, keeps, me):
         "field": (
             {
                 place: sum(1 for u in fighters if u["owner"] == place) - at_his_keep(place)
+                for place in enemies
+            }
+            if units
+            else {}
+        ),
+        # enemy place -> how many of those come at her (comes_at_her): what her defence at home has to meet
+        "approaching": (
+            {
+                place: sum(1 for u in fighters if u["owner"] == place and comes_at_her(u))
+                for place in enemies
+            }
+            if units
+            else {}
+        ),
+        "approaching_kinds": (
+            {
+                place: by_kind([u for u in fighters if u["owner"] == place and comes_at_her(u)])
                 for place in enemies
             }
             if units

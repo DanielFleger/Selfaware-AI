@@ -5565,7 +5565,7 @@ def test_the_games_german_texts_count_as_missing_when_the_lexicons_helper_does_n
 
 def test_the_purpose_of_a_recruit_for_her_defence_names_what_she_defends_against():
     assert run.PURPOSE_TEXT["defence"] % 3 == (
-        "Abwehr gegen Platz 3 (sein Heer im Feld oder seine Brandstifter an ihren Gebäuden)"
+        "Abwehr gegen Platz 3 (sein Heer auf dem Weg zu ihr oder seine Brandstifter an ihren Gebäuden)"
     )
 
 

@@ -207,7 +207,7 @@ RECRUITS = {  # her lines name them in German; the numbers are the game's unit t
 LEVELS = {"tax": "die Steuer", "rations": "die Rationen"}
 PURPOSE_TEXT = {  # what a purpose is called in her lines (ai/record/record.py PURPOSES)
     "keep_guard": "Wache am Bergfried",
-    "defence": "Abwehr gegen Platz %d (sein Heer im Feld oder seine Brandstifter an ihren Gebäuden)",
+    "defence": "Abwehr gegen Platz %d (sein Heer auf dem Weg zu ihr oder seine Brandstifter an ihren Gebäuden)",
     "host": "Heer gegen Platz %d",
     "raid": "Feuer an unbewachten Gebäuden von Platz %d",
     "wood": "Holz zum Bauen",

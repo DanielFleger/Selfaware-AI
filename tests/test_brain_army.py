@@ -1416,3 +1416,42 @@ def test_what_is_left_of_a_lost_assault_is_no_host_that_cannot_get_at_his_lord()
     orders = council.decide(stopped(left, STAGE, left, tick=waited, others=[THE_LORD]))
     assert [order for order in orders if order["because"]["reason"] == "lord_out_of_reach"] == []
     assert council.walled == {}
+
+
+# --- after the final probes of the night (team probes 25 and 27, 25.12.2026): only an army that comes at her ---
+
+
+def test_her_picture_tells_which_of_his_fighters_in_the_field_come_at_her():
+    # every host that left its castle made the other place recruit for its defence at once: 79 of 91 swordsmen in
+    # team probe 27 were recruited so, and two players of her kind stood at 44 and 41 swordsmen at tick 24000
+    out = situation.THREAT_RADIUS + 10
+    his = [
+        unit(
+            701, NEAREST, MONK, off(KEEPS[NEAREST], -out)
+        ),  # has left his castle, still nearer to it than to hers
+        unit(702, NEAREST, MONK, off(HOME, out)),  # her keep is the nearest of all to him
+        unit(703, NEAREST, MONK, off(KEEPS[ALLY], -out)),  # he goes at her ally
+        unit(704, NEAREST, MONK, KEEPS[NEAREST]),  # at home
+    ]
+    s = picture(others=his)
+    assert s["field"][NEAREST] == 3 and s["field_kinds"][NEAREST] == {MONK: 3}
+    assert s["approaching"][NEAREST] == 1 and s["approaching_kinds"][NEAREST] == {MONK: 1}
+    assert s["approaching"][4] == 0 and s["approaching_kinds"][4] == {}
+
+
+def test_her_defence_answers_what_comes_at_her_not_everything_he_has_in_the_field():
+    twenty = {4: {SWORDSMAN: 20}}
+    told_nothing = keep_with(
+        0, HOME, twenty
+    )  # a picture that does not tell who comes at her: all in the field
+    assert army.needs(told_nothing)[0]["missing"] == beside_her_archers(twenty[4])
+    nobody = dict(told_nothing, approaching_kinds={4: {}}, approaching={4: 0})
+    assert army.needs(nobody) == []
+    nine = dict(told_nothing, approaching_kinds={4: {SWORDSMAN: 9}}, approaching={4: 9})
+    need = army.needs(nine)[0]
+    assert (need["purpose"], need["against"], need["missing"]) == (
+        "defence",
+        4,
+        beside_her_archers({SWORDSMAN: 9}),
+    )
+    assert 0 < beside_her_archers({SWORDSMAN: 9}) < beside_her_archers(twenty[4])
