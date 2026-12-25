@@ -220,6 +220,15 @@ def read(view, units, keeps, me):
         # enemy place -> how many of his fighters stand at his own castle: what a host that strikes now has to
         # beat. Empty while she has no list of the units
         "defence": {place: at_his_keep(place) for place in enemies} if units else {},
+        # enemy place -> how many of his fighters stand away from his own castle: an army that has set off
+        "field": (
+            {
+                place: sum(1 for u in fighters if u["owner"] == place) - at_his_keep(place)
+                for place in enemies
+            }
+            if units
+            else {}
+        ),
         # ally -> how many of his own fighters stand at his keep: an ally who holds his own needs nobody of hers
         "guards": {place: at_his_keep(place) for place in allies},
         # where the enemy shooters she sees stand and how far each of them shoots: [(tile, range)]

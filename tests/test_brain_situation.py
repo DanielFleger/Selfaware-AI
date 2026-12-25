@@ -182,10 +182,13 @@ def test_she_sees_who_stands_at_which_castle_and_how_far_the_enemys_shooters_rea
     ]
     s = read(units)
     assert s["defence"] == {3: 2, 4: 0}
+    assert s["field"] == {3: 1, 4: 0}  # one of his fighters has left his castle
     assert s["guards"] == {1: 1}
     assert s["shooters"] == [(KEEPS[3], situation.RANGE[ARCHER])]
     assert s["unguarded"] == []  # her starter fills it from the list of buildings
-    assert read([])["defence"] == {}  # without the list she does not know who stands where
+    assert (
+        read([])["defence"] == {} == read([])["field"]
+    )  # without the list she does not know who stands where
 
 
 def test_every_ware_of_hers_is_in_the_picture_by_the_number_the_market_knows_it_by():

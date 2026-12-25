@@ -9,8 +9,11 @@ beschossen zu werden"): every number below is counted from the picture of situat
 
 WHOM SHE RECRUITS (needs), the most urgent first:
   keep_guard  archers at her keep
-  defence     as many fighters as her strongest enemy has: she answers an army she sees, and builds none against
-              an enemy who has none (two players of her kind used to recruit against each other from the first tick)
+  defence     as many fighters as the strongest enemy has IN THE FIELD, away from his own castle: she answers an
+              army that has set off. One that stands at its castle she answers with the gold in her treasury, not
+              with men who stand idle - when both of her places answered the Snake's whole army head for head, their
+              start gold was gone by tick 3000 (team probe 15, 25.12.2026). An army on its way across the map
+              gives her the time: recruits show after 32 to 64 ticks, a march takes thousands
   host        melee units against one enemy, as many as he has fighters - only once the time has come: so long
               before the tick from which she may attack a lord as her peasants take to arrive
 A need that is open takes the peasants at her fire before a workplace does (her starter, run.py): in team probe 14
@@ -219,10 +222,10 @@ def needs(s):
         found.append(dict(need, missing=GUARD_SIZE - archers, against=None))
     melee = len(s["army"]["melee"]) + s.get("coming", {}).get(ARAB_SWORDSMAN, 0)
     wanted = []
-    fighters = {place: s["enemy_fighters"].get(place, 0) for place in s["enemies"]}
-    if fighters:
-        strongest = max(fighters, key=lambda p: (fighters[p], -p))
-        wanted.append(("defence", fighters[strongest] - len(s["army"]["ranged"]), strongest))
+    field = {place: s.get("field", {}).get(place, 0) for place in s["enemies"]}
+    if field:
+        strongest = max(field, key=lambda p: (field[p], -p))
+        wanted.append(("defence", field[strongest] - len(s["army"]["ranged"]), strongest))
     enemy = target(s)
     if enemy is not None:
         size = host_size(s, enemy)

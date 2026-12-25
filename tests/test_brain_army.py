@@ -52,17 +52,18 @@ def castle(
     alone=False,
     tick=LATE,
     popularity=100,
-    other=0,
+    afield=0,
 ):
     """What recruit() looks at: her gold, her free peasants, her post, her archers and melee units, the swordsmen the
-    game took that the eye does not show yet, how many fighters her nearest enemy has (`other`: the one farther away),
-    the tick and her popularity. `alone`: no enemy at all."""
+    game took that the eye does not show yet, how many fighters her nearest enemy has, how many the one farther away
+    has in the field (`afield`), the tick and her popularity. `alone`: no enemy at all."""
     s = {"gold": gold, "idle_peasants": idle, "buildings": {8: post} if post else {}}
     army_now = {"melee": list(range(melee)), "ranged": list(range(900, 900 + archers))}
     s.update(units={ARCHER: archers} if archers else {}, army=army_now)
     s.update(home=HOME, keeps=KEEPS, enemies=[] if alone else [NEAREST, 4], coming={75: coming})
     s.update(tick=tick, popularity=popularity)
-    return dict(s, enemy_fighters={NEAREST: enemy_fighters, 4: other})
+    s.update(field={NEAREST: 0, 4: afield})
+    return dict(s, enemy_fighters={NEAREST: enemy_fighters, 4: afield})
 
 
 def recruit(**more):
@@ -151,24 +152,27 @@ def test_she_recruits_no_host_before_its_time_has_come():
     assert recruit(archers=guard, tick=late, popularity=40) == (75, army.WAVE)
 
 
-def test_she_answers_an_army_she_sees_with_as_many_fighters_and_none_she_does_not_see():
+def test_she_answers_an_army_that_has_left_its_castle_with_as_many_fighters():
     # two players of her kind recruited against each other from the first tick (team probe 13: 89 recruits for a host
-    # that never set off). Now: as many fighters as her strongest enemy has - her archers count -, at any tick
+    # that never set off), and against the Snake's army at its castle both spent their start gold by tick 3000 (team
+    # probe 15). Now: as many fighters as her strongest enemy has in the field - her archers count -, at any tick
     guard = army.GUARD_SIZE
     assert (
         recruit(archers=guard, tick=EARLY) is None
     )  # the enemy has no fighters: nothing to answer
-    assert recruit(archers=guard, tick=EARLY, enemy_fighters=guard) is None  # her guard is as many
-    kind, number, need = army.recruit(castle(archers=guard, tick=EARLY, other=guard + 3))
+    # an army that stands at its own castle is answered with the gold in her treasury, not with idle men
+    assert recruit(archers=guard, tick=EARLY, enemy_fighters=guard + 30) is None
+    assert recruit(archers=guard, tick=EARLY, afield=guard) is None  # her guard is as many
+    kind, number, need = army.recruit(castle(archers=guard, tick=EARLY, afield=guard + 3))
     assert (kind, number) == (75, 3)
     assert need == {
         "purpose": "defence",
         "unit_type": 75,
         "size": 3,
         "missing": 3,
-        "against": 4,  # the stronger of the two, though he is the one farther away
+        "against": 4,  # the one with the army in the field, though he is the one farther away
     }
-    assert recruit(archers=guard, melee=3, tick=EARLY, other=guard + 3) is None
+    assert recruit(archers=guard, melee=3, tick=EARLY, afield=guard + 3) is None
 
 
 def test_swordsmen_the_game_took_already_count_for_the_host():
