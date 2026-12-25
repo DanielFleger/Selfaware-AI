@@ -220,6 +220,12 @@ def read(view, units, keeps, me):
         },
         # every enemy fighter she sees, with his tile: what her fighters may run into on their way
         "hostile": {u["nr"]: spot(u) for u in hostile},
+        # the slaves among them: they light buildings and fight nobody - a host on its way does not stop for one
+        "slaves": sorted(u["nr"] for u in hostile if u["type"] in RAIDERS),
+        # enemy place -> the tile his lord stands at
+        "lord_tiles": {
+            u["owner"]: spot(u) for u in seen if u["type"] == LORD and u["owner"] in enemies
+        },
         # enemy place -> how many fighters of her allies stand at his keep: an ally of hers is attacking there
         "allies_at": {
             place: sum(
@@ -257,11 +263,12 @@ def read(view, units, keeps, me):
         # list of buildings when it has one (anybody sees where a granary stands)
         "stores": {},
         "positions": {u["nr"]: spot(u) for u in mine if u["type"] in MELEE + RANGED},
-        # for the reckoning of a fight (ai/brain/battle.py): the kind of each fighter of hers; her shooters and her
-        # lord, who fight beside her men at home; and by kind who stands at each enemy's castle, who of his is in
+        # for the reckoning of a fight (ai/brain/battle.py): the kind of each fighter of hers; her shooters, who
+        # fight beside her men at home - not her lord: a fight that leaves him alone is not won (the third
+        # checker's P5, 25.12.2026); and by kind who stands at each enemy's castle, who of his is in
         # the field, and who of her allies stands at his keep. Empty while she has no list of the units
         "kinds": {u["nr"]: u["type"] for u in mine if u["type"] in MELEE + RANGED},
-        "home_kinds": by_kind([u for u in mine if u["type"] in RANGED + (LORD,)]),
+        "home_kinds": by_kind([u for u in mine if u["type"] in RANGED]),
         "defence_kinds": (
             {
                 place: by_kind([u for u in fighters if u["owner"] == place and at_keep(u)])

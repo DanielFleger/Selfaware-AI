@@ -64,3 +64,11 @@ def test_kinds_the_table_does_not_hold_take_no_part():
         {SWORD: 2, 1: 50}, {SLAVE: 1}, T
     )  # 50 peasants (unit type 1) beside her two men
     assert mine == {SWORD: 2} and his == {}
+
+
+def test_a_fight_that_nobody_ends_is_no_win():
+    # a table made up for this test - no kind of the game is like this: two kinds that cannot hurt each other
+    harmless = {"health": {1: 100, 2: 100}, "melee": {1: {1: 0, 2: 0}, 2: {1: 0, 2: 0}}}
+    assert battle.fight({1: 3}, {2: 2}, harmless) == ({1: 3}, {2: 2})
+    assert not battle.wins({1: 3}, {2: 2}, harmless) and not battle.wins({2: 2}, {1: 3}, harmless)
+    assert battle.needed({2: 2}, 1, harmless, most=16) == 16

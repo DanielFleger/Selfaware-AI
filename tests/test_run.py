@@ -1742,6 +1742,9 @@ def test_from_the_record_she_knows_again_which_buildings_the_map_has_no_place_fo
         p.step(view(tick))
     assert p.no_place == {"BT_WOODCUTTERSHUT", "BT_GRANARY"}
     assert not [s for s in bridge.searches() if s["mapper"] in (51, 80)]
+    # "no place" is asked again the next game month, as in the match itself; a search that got no answer is not
+    # (the third checker's P13, 25.12.2026: after a restart or a load "no place" held for the rest of the match)
+    assert p.full == {"BT_WOODCUTTERSHUT"}
 
 
 def test_an_order_the_eye_had_not_confirmed_is_still_open_after_she_comes_back():
@@ -4727,34 +4730,82 @@ def test_what_she_is_told_before_her_own_month_ends_comes_from_the_catalog_for_t
 # --- after team probe 17 (25.12.2026): no race of hosts, piles, one trial a month, wood by reckoning ---
 
 
-def test_she_does_not_raise_her_host_on_when_the_enemy_answers_and_raises_again_when_his_castle_is_weaker():
-    # two players of her kind raised each other man by man to 90 swordsmen who stood at home, and all their gold
-    # with them (team probe 17)
+def swordsmen(count, first=200):
+    """Swordsmen of hers who stand at her keep."""
+    return [(first + i, 2, SWORDSMAN, HOME[0] + i % 8, HOME[1] + 2 + i // 8) for i in range(count)]
+
+
+def held_scene():
     guard = archers(run.army.GUARD_SIZE)
+    host = run.army.ATTACK_SIZE
+    his = [(500 + i, 1, SWORDSMAN, OTHER[0] + i % 9, OTHER[1] + i // 9) for i in range(host + 6)]
+    # 30 swordsmen and his lord at his castle: by the reckoning of the fight that takes more than 30 of hers
+    castle = run.army.battle.needed({SWORDSMAN: host + 6, LORD: 1}, SWORDSMAN, run.army.FIGHT)
+    return guard, his, castle
+
+
+def test_she_holds_only_once_her_host_stands_and_he_has_answered_and_goes_on_when_her_gold_pays_his_answer_too():
+    # two players of her kind raised each other man by man to 90 swordsmen who stood at home, and all their gold
+    # with them (team probe 17). The third checker's P3 (25.12.2026): she held before the host she had begun stood
+    # at all - one more man at his castle, and she never raised a host for the rest of the match
+    guard, his, castle = held_scene()
     late, host, wave = run.army.NO_LORD_ATTACK_BEFORE, run.army.ATTACK_SIZE, run.army.WAVE
+    price = run.army.PRICE[SWORDSMAN]
     p, said, notes, bridge, world, locked = seated()
     rich = {"peasants": 10, "buildings": POST}
     p.step(scene(late, world, guard, gold=9000, **rich))
     assert bridge.recruits() == [SWORDSMAN] * wave
     assert p.raising == (1, host)  # against place 1, to the fewest she goes against a lord with
-    # he answers: more fighters at his castle than she raised her host to
-    paid = 9000 - wave * run.army.PRICE[SWORDSMAN]
-    his = [(500 + i, 1, SWORDSMAN, OTHER[0] + i % 9, OTHER[1] + i // 9) for i in range(host + 6)]
-    p.step(scene(late + 100, world, guard + recruits(wave) + his, gold=paid, **rich))
+    # more fighters at his castle while her host still comes together: no answer to a host - she goes on
+    p.step(
+        scene(late + 100, world, guard + swordsmen(wave) + his, gold=9000 - wave * price, **rich)
+    )
+    assert [e["name"] for e in notes.of("event")].count("host_held") == 0
+    assert len(bridge.recruits()) == 2 * wave and p.raising == (1, host) and p.raised == {}
+    # her host stands at the size she set out for, and his castle takes more than that: he answers her
+    assert castle > host + 6
+    answer = castle - host
+    pays_his_answer_too = run.army.GOLD_RESERVE + (castle - host + answer) * price
+    standing = guard + swordsmen(host) + his
+    p.step(scene(late + 200, world, standing, gold=pays_his_answer_too - 1, **rich))
     held = notes.of("event")[-1]
-    # 30 swordsmen and his lord at his castle: by the reckoning of the fight that takes more than 30 of hers
-    assert (held["name"], held["place"], held["before"]) == ("host_held", 1, host)
-    assert held["castle"] > host + 6
-    assert len(bridge.recruits()) == wave  # nobody more, though her gold would pay them
+    assert (held["name"], held["place"], held["before"], held["castle"]) == (
+        "host_held",
+        1,
+        host,
+        castle,
+    )
     assert "Er zieht mit" in said[-1] and "behält ihr Gold" in said[-1]
-    p.step(scene(late + 200, world, guard + recruits(wave) + his, gold=paid, **rich))
-    assert len(bridge.recruits()) == wave
+    sent = len(bridge.recruits())
+    p.step(scene(late + 300, world, standing, gold=pays_his_answer_too - 1, **rich))
+    assert (
+        len(bridge.recruits()) == sent
+    )  # nobody more, though her gold would pay the men she is short of
     assert [e["name"] for e in notes.of("event")].count("host_held") == 1  # said once
-    # his army has left his castle: it is no stronger than her host was raised for, and she raises again
-    p.step(scene(late + 300, world, guard + recruits(wave), gold=paid, **rich))
-    assert notes.of("event")[-1]["name"] == "host_released"
-    assert len(bridge.recruits()) == 2 * wave
-    assert p.held == {}
+    # her gold pays the whole host and once more what he answered with: she raises again, to the new size
+    p.step(scene(late + 400, world, standing, gold=pays_his_answer_too, **rich))
+    assert notes.of("event")[-1]["name"] == "host_released" and p.held == {} and p.raised == {}
+    assert len(bridge.recruits()) == sent + wave and p.raising == (1, castle)
+    assert "Sie rüstet wieder auf" in " ".join(said)
+
+
+def test_a_hold_ends_when_his_castle_is_no_stronger_than_her_host_whoever_was_her_target_in_between():
+    # the third checker's P4: she held against one enemy, another was her target in between (`raising` named him),
+    # and the hold never ended - with his castle empty and 50000 gold. What is no enemy of hers is forgotten
+    guard = archers(run.army.GUARD_SIZE)
+    late, host = run.army.NO_LORD_ATTACK_BEFORE, run.army.ATTACK_SIZE
+    p, said, notes, bridge, world, locked = seated()
+    p.held, p.raised, p.raising = {1: host + 19, 4: 30}, {1: host, 4: 20}, (4, host)
+    quiet = {"peasants": 0, "buildings": POST}
+    p.step(scene(late, world, guard + swordsmen(host), gold=50000, **quiet))
+    released = notes.of("event")[-1]
+    assert (released["name"], released["place"], released["before"]) == (
+        "host_released",
+        1,
+        host + 19,
+    )
+    assert p.held == {} and p.raised == {1: host}
+    assert "nur noch %d Schwertkämpfer (vorher %d)" % (host, host + 19) in " ".join(said)
 
 
 def test_the_gold_her_host_costs_is_not_turned_into_wood_once_it_is_due():
@@ -5026,7 +5077,9 @@ def test_her_picture_names_who_stands_where_by_kind_for_the_reckoning_of_a_fight
     assert picture["defence_kinds"] == {1: {SWORDSMAN: 3}} and picture["field_kinds"] == {
         1: {ARCHER: 1}
     }
-    assert picture["home_kinds"] == {ARCHER: 2, LORD: 1}
+    # her shooters fight beside her men at home - her lord is not counted: a fight he alone outlives is not won
+    # (the third checker's P5, 25.12.2026)
+    assert picture["home_kinds"] == {ARCHER: 2}
     assert sorted(picture["kinds"].values()) == sorted([ARCHER, ARCHER, MONK])
     assert run.army.garrison(picture, 1) == {SWORDSMAN: 3, LORD: 1}  # his lord is there too
     blind = run.situation.read(view_now, None, {2: HOME, 1: OTHER}, 2)
@@ -5111,3 +5164,211 @@ def test_wood_is_bought_for_the_armoury_of_a_chain_she_knows_to_pay():
     p.step(scene(3, world, guard, gold=run.army.GOLD_RESERVE + 500, **short))
     assert bridge.buys() == [W.WOOD] and "Für Waffenkammer fehlen ihr 3 Holz" in " ".join(said)
     assert not [line for line in said if "Das ging nicht" in line]
+
+
+def test_without_a_market_a_woodcutters_wood_is_worth_what_the_market_pays_and_no_hut_comes_for_want_of_wood():
+    # what he "saves her at the market" needs a market: without one there is nothing she could buy wood at
+    stands = {"2:3": 1, "2:19": 1, "2:11": 1}  # a hut, her granary and an armoury - no market
+    short = {"wood": 4, "peasants": 1, "food": 500, "buildings": stands, "workers": {"2:3": 1}}
+    short["popularity"] = 100
+    spears_best = {**KNOWN, W.FRUIT: 1.0, W.SPEARS: 12.8, W.WOOD: 5.0}
+    p, said, notes, bridge, world, locked = seated(known=spears_best)
+    guard = archers(run.army.GUARD_SIZE)
+    p.step(scene(3, world, guard, gold=run.army.GOLD_RESERVE + 500, **short))
+    assert bridge.builds() == [] and bridge.buys() == []
+
+
+def test_the_worth_of_a_chain_is_the_mean_of_her_last_months():
+    # a forest thins, and the farms near her granary are taken first: a chain's first months say little of its next
+    # workplace
+    p, said, notes, bridge, world, locked = seated(known={W.WOOD: 9.0})
+    assert (
+        p.value(W.WOOD) == 9.0 and p.value(W.IRON) is None
+    )  # before her first month: what she was told
+    p.sums[W.WOOD] = [9.0, 9.0, 9.0, 1.0, 2.0, 3.0]
+    assert p.value(W.WOOD) == 2.0
+    p.sums[W.WOOD] = [4.0]
+    assert p.value(W.WOOD) == 4.0
+
+
+# --- the third checker's findings in her starter (25.12.2026) ---
+
+
+def test_gold_for_a_host_she_does_not_raise_is_free_and_a_view_without_the_lists_frees_none():
+    # P2: against an enemy she held against, the gold for that host stayed locked and her economy bought nothing.
+    # P17: at a view without the lists the chest read as empty, and she bought wood with her host's gold
+    p, said, notes, bridge, world, locked = seated()
+    late, host = run.army.NO_LORD_ATTACK_BEFORE, run.army.ATTACK_SIZE
+    view_now = scene(late, world, archers(run.army.GUARD_SIZE), gold=5000)
+    units = run.situation.units_seen(
+        run.record.tables.table(world("lagebild.txt"), run.record.tables.UNIT_COLUMNS)[1], 2
+    )
+    seen = run.situation.read(view_now, units, {2: HOME, 1: OTHER}, 2)
+    blind = run.situation.read(view_now, None, {2: HOME, 1: OTHER}, 2)
+    p.open_needs, p.coming = [], {}
+    chest = host * run.army.PRICE[SWORDSMAN]
+    assert p.gold_to_spare(seen) == 5000 - run.army.GOLD_RESERVE - chest
+    assert p.gold_to_spare(blind) == 5000 - run.army.GOLD_RESERVE - chest
+    p.held = {1: host + 20}
+    assert p.gold_to_spare(seen) == 5000 - run.army.GOLD_RESERVE
+
+
+def test_a_chain_with_people_in_it_that_brings_nothing_for_her_last_months_is_worth_nothing():
+    # P14: told 9.9 for iron, six staffed mines, 12 months without a piece - the number stood, and she built on.
+    # Two months may be its first corn growing (the test above); RECENT such months are her last months
+    castle = {"buildings": dict(WORKED, **{"2:30": 1}), "workers": dict(AT_WORK, **{"2:11": 1})}
+    p, said, notes, bridge, world, locked = seated(known={W.BREAD: 9.9}, first=castle)
+    quiet = dict(castle, peasants=0)
+    for month in range(1, run.RECENT + 1):
+        assert p.value(W.BREAD) == 9.9
+        p.step(scene(month * MONTH + 1, world, food=20, **quiet))
+        p.step(scene(month * MONTH + 100, world, food=20, **quiet))
+    p.step(scene((run.RECENT + 1) * MONTH + 1, world, food=20, **quiet))
+    assert p.value(W.BREAD) == 0.0 and notes.of("month")[-1]["worth"]["bread"] == 0.0
+
+
+def test_the_wood_a_workshop_takes_from_her_stockpile_is_no_gain_of_its_chain():
+    # P15: bows and spears were reckoned as if their wood were free. A spear takes 1 wood, a bow 2 (read from the
+    # game's code, shc-lexicon worker_states) - at what the market pays for wood, or at what it costs her there in
+    # a month in which she bought wood
+    assert run.works.WOOD_TAKEN == {W.SPEARS: 1, W.BOWS: 2}
+    castle = {"buildings": {"2:3": 1, "2:19": 1, "2:14": 1}, "workers": {"2:3": 1, "2:18": 1}}
+    p, said, notes, bridge, world, locked = seated(known={}, first=castle)
+    quiet = dict(castle, peasants=0)
+    p.step(scene(MONTH + 1, world, wood=10, **quiet))
+    p.step(scene(MONTH + 100, world, wood=10, wares={W.SPEARS: 4}, **quiet))
+    p.step(scene(2 * MONTH + 1, world, wood=10, wares={W.SPEARS: 4}, **quiet))
+    sells, wood, costs = p.prices[W.SPEARS], p.prices[W.WOOD], p.buying[W.WOOD]
+    assert p.value(W.SPEARS) == 4 * (sells - wood) == notes.of("month")[-1]["worth"]["spears"]
+    p.bought = {W.WOOD: 5}
+    p.step(scene(2 * MONTH + 100, world, wood=10, wares={W.SPEARS: 8}, **quiet))
+    p.step(scene(3 * MONTH + 1, world, wood=10, wares={W.SPEARS: 8}, **quiet))
+    assert notes.of("month")[-1]["worth"]["spears"] == 4 * (sells - costs)
+
+
+def test_gold_that_changes_before_bought_wood_shows_lets_no_second_purchase_out():
+    # P17: "nothing again before the eye shows the wood" - but her gold going from 700 to 701 with the wood still
+    # not in her store let a second lot out
+    p, said, notes, bridge, world, locked = seated()
+    stands = dict(MARKET, **{"2:3": 1, "2:19": 1})
+    idle = {"peasants": 1, "food": 50, "workers": {"2:3": 1}, "buildings": stands}
+    spare = run.army.GOLD_RESERVE + 60
+    guard = archers(run.army.GUARD_SIZE)
+    p.step(scene(3, world, guard, wood=2, gold=spare, **idle))
+    assert bridge.buys() == [W.WOOD]
+    p.step(scene(4, world, guard, wood=2, gold=spare + 1, **idle))
+    assert bridge.buys() == [W.WOOD]
+    p.step(scene(5, world, guard, wood=7, gold=spare - 20, **idle))  # it has come
+    assert kinds_built(bridge) == ["BT_APPLEFARM"]
+
+
+def test_a_market_that_takes_no_purchase_is_not_asked_again_that_game_month_and_she_plans_with_her_own_wood():
+    # P17: 57 tries at a market that refused for good, and no building in all that time
+    p, said, notes, bridge, world, locked = seated(Bridge(not_taken={"spielbefehl": 1}))
+    stands = dict(MARKET, **{"2:3": 1, "2:19": 1})
+    idle = {"peasants": 1, "food": 50, "workers": {"2:3": 1}, "buildings": stands}
+    spare = run.army.GOLD_RESERVE + 60
+    guard = archers(run.army.GUARD_SIZE)
+    p.step(scene(3, world, guard, wood=2, gold=spare, **idle))
+    assert bridge.buys() == [W.WOOD] and p.market_shut == 0
+    assert "Sie baut diesen Monat mit dem Holz, das sie hat" in " ".join(said)
+    for tick in (4, 5, 6):
+        p.step(scene(tick, world, guard, wood=2, gold=spare, **idle))
+    assert bridge.buys() == [W.WOOD]
+    p.step(scene(MONTH + 3, world, guard, wood=2, gold=spare, **idle))
+    assert bridge.buys() == [W.WOOD, W.WOOD]  # the next month she asks again
+
+
+PITS = dict(TABLE, BT_KILLINGPIT={"mapper": 98, "b": 1, "laufzeit": 67, "name": "Fallgrube"})
+
+
+def ringed(table=PITS):
+    """Her granary at STORE with its wall whole, in a game whose table has killing pits; nothing else to do."""
+    world = World()
+    world.buildings = [(9, 2, GRANARY["laufzeit"], STORE[0], STORE[1], 0, 0)]
+    bridge = Bridge()
+    bridge.world = world
+    said, notes = [], Notes()
+    p = run.Player(bridge, table, world, said.append, journal=notes, known=KNOWN)
+    p.step(view(1, entry=GONE, wood=0))
+    for _taken_then_stock in (1, 2):
+        p.step(view(2, wood=0))
+    castle = {"buildings": {"2:3": 1, "2:19": 1}, "workers": {"2:3": 1}, "peasants": 0, "food": 500}
+    castle["wares"] = {W.STONE: 8}
+    for tick in (3, 4, 5, 6, 7):
+        p.step(scene(tick, world, KEEPERS, **castle))
+    assert len(world.walls) == 16 and p.ring_whole
+    return p, said, notes, bridge, world, castle
+
+
+def pit_orders(bridge):
+    return [(b["x"], b["y"]) for b in bridge.builds() if b["mapper"] == 98]
+
+
+def test_with_the_wall_whole_she_keeps_no_stone_and_the_pits_come_all_the_same():
+    # P12: with the wall whole she sold the rest of her stone - and with fewer than 2 pieces left the pits never
+    # came, though a pit takes no stone
+    p, said, notes, bridge, world, castle = ringed()
+    assert W.STONE not in p.keep
+    sold = dict(castle, wares={W.STONE: 0})
+    p.step(scene(8, world, KEEPERS, wood=6, **sold))
+    x, y = STORE
+    assert pit_orders(bridge) == [(x - 1, y - 1)]
+
+
+def test_a_pit_that_did_not_come_about_took_no_wood_and_without_a_time_limit_its_order_stays_open():
+    # P16: four pits that did not come read as 24 wood her one woodcutter had brought. P18: without the time an
+    # order may stay open (limits.py) a pit counted as failed at the very next view
+    p, said, notes, bridge, world, castle = ringed()
+    x, y = STORE
+    p.step(scene(8, world, KEEPERS, wood=6, **castle))
+    assert p.wood_built == run.castle.PIT_WOOD and p.order_ticks is None
+    p.step(scene(9, world, KEEPERS, wood=0, **castle))
+    assert p.pit_bad == set() and (x - 1, y - 1) in p.pit_asked
+    p.order_ticks = 10
+    p.step(scene(30, world, KEEPERS, wood=0, **castle))
+    assert p.pit_bad == {(x - 1, y - 1)} and p.wood_built == 0
+
+
+def test_a_pit_that_has_done_its_work_is_dug_again():
+    p, said, notes, bridge, world, castle = ringed()
+    for i, tick in enumerate((8, 9, 10, 11)):
+        p.step(scene(tick, world, KEEPERS, wood=6, **castle))
+        world.buildings.append((50 + i, 2, 67, *pit_orders(bridge)[-1], 0, 0))
+    p.step(scene(12, world, KEEPERS, wood=6, **castle))
+    assert p.ring_done and len(pit_orders(bridge)) == 4
+    world.buildings = [
+        b for b in world.buildings if b[0] != 50
+    ]  # somebody fell into the first one: it is gone
+    p.step(scene(13, world, KEEPERS, wood=6, **castle))
+    assert pit_orders(bridge)[-1] == pit_orders(bridge)[0] and len(pit_orders(bridge)) == 5
+
+
+def test_a_granary_that_stands_elsewhere_gets_its_own_ring_and_the_open_drag_of_the_old_one_is_dropped():
+    # P9: a drag sent and not yet settled, her granary burnt and built anew elsewhere - and every view from then on
+    # ended in an error before her tax, her trade and her fighters were looked at
+    p, said, notes, bridge, world, castle = walled()
+    bridge.drags_fail = 1
+    p.step(scene(3, world, KEEPERS, **castle))
+    assert p.ring_asked is not None and len(drags(bridge)) == 1
+    there = (STORE[0] + 30, STORE[1])
+    world.buildings = [(9, 2, GRANARY["laufzeit"], there[0], there[1], 0, 0)]
+    for tick in (4, 5, 6, 7, 8):
+        p.step(scene(tick, world, KEEPERS, **castle))
+    new = [d[:2] for d in drags(bridge)[1:]]
+    assert new[0] == [there[0], there[1] - 1] and len(new) == 4 and p.ring_done
+
+
+def test_a_finished_ring_is_looked_at_once_a_game_month_and_a_side_that_is_gone_is_drawn_again():
+    # P18: a ring once finished was never looked at again
+    p, said, notes, bridge, world, castle = walled()
+    for tick in (3, 4, 5, 6, 7):
+        p.step(scene(tick, world, KEEPERS, **castle))
+    assert p.ring_done and len(drags(bridge)) == 4
+    x, y = STORE
+    world.walls -= {(x + i, y - 1) for i in range(4)}  # its north side is gone
+    p.step(scene(8, world, KEEPERS, **castle))
+    assert len(drags(bridge)) == 4  # the same game month: she does not look
+    p.step(scene(MONTH + 1, world, KEEPERS, **castle))
+    assert drags(bridge)[4][:4] == [x, y - 1, x + 3, y - 1] and not p.ring_done
+    assert "fehlt wieder ein Stück (1 von 4 Seiten offen)" in " ".join(said)

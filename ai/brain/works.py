@@ -87,6 +87,13 @@ WORKS = {
 # rest of a crew that is not all of one kind - an iron mine has a miner and an iron fetcher (iron_mine.json,
 # employees; team probe 18, 25.12.2026: 13 mines with 13 units of type 31 and 13 of type 32 - while she counted
 # the miners alone, every mine was a workplace short of a worker for good, and its peasant was held back for it)
+# the pieces of wood a workshop takes from her stockpile for one piece of its ware. Without it bows and spears were
+# reckoned as if their wood were free (the third checker's P15, 25.12.2026)
+WOOD_TAKEN = {
+    SPEARS: 1,
+    BOWS: 2,
+}  # source: shc-lexicon data/research/worker_states/helper_1_woodcutter_fletcher_poleturner.md, read from the
+# game's code: "Wood needed: 1 for RT_SPEAR, 2 otherwise" (line 419), "2 for RT_BOW, 3 otherwise" (line 311)
 CHAINS = {
     WOOD: (HUT,),
     FRUIT: (APPLE_FARM,),
@@ -142,10 +149,11 @@ def stage(product, have, goods, rising=()):
     return stages[0]
 
 
-def worth(pieces, price, people):
-    """The gold one worker of a chain brought in a month: `pieces` of its ware at `price` each, shared among the
-    `people` who work in it. None without anybody in it."""
-    return pieces * price / people if people else None
+def worth(pieces, price, people, taken=0):
+    """The gold one worker of a chain brought in a month: `pieces` of its ware at `price` each, less the gold
+    `taken` (what its workshop took from her stockpile to make them, WOOD_TAKEN), shared among the `people` who
+    work in it. None without anybody in it."""
+    return (pieces * price - taken) / people if people else None
 
 
 def choose(

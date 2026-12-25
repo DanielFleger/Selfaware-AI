@@ -315,3 +315,11 @@ def test_an_inn_pays_when_the_tax_its_ale_carries_brings_more_than_its_innkeeper
     assert economy.inn_pays(big, 0, worker=9.9) and not economy.inn_pays(big, 0, worker=10.1)
     # while her popularity is below the top speed of arrivals she takes no tax at all: an inn brings no gold then
     assert not economy.inn_pays(dict(s, popularity=80), 0, worker=0)
+
+
+def test_what_her_inns_give_now_is_not_counted_twice_when_she_reckons_another_one():
+    # 60 people; her one inn works, and its point a week is all she gains: tax level 5. A second inn would carry level
+    # 7: 24 gold a month more. Counted twice, her first inn's point would put her at level 7 already and the second
+    # inn would bring 12
+    one = {"population": 60, "popularity": 100, "weekly_change_without_tax": 1.0, "ale": 1.0}
+    assert economy.inn_pays(one, 1, worker=20.0) and not economy.inn_pays(one, 1, worker=24.1)

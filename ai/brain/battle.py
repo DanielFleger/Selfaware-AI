@@ -12,7 +12,11 @@ reach somebody: every tick every unit strikes, a side's strikes fall on the othe
 stand, and the units of a kind fall one after the other.
 
 What this leaves out, and what therefore is not known from it: arrows (a shooter counts as the melee fighter he is),
-walls, who reaches whom, and the keep a lord stands on. It has not been held against a fight in the game yet.
+walls, who reaches whom, and the keep a lord stands on. Held against fights in the game on 25.12.2026: in team
+probe 23, on open ground, 15 swordsmen against 10 left 12 (reckoned 11), 20 against 10 left 18 (17), 10 against 20
+Arabian archers left 7 (8); in team probe 24, 24 swordsmen at a castle with 24 swordsmen, 9 archers and its lord
+all fell and left the defender 14 swordsmen (reckoned 15) - and all 9 archers on the keep, of whom the reckoning
+had 5 fall. Not measured: a lord alone, walls, other kinds.
 """
 
 import json
@@ -21,6 +25,8 @@ import os
 
 STEP = 10  # source: own choice SAI 25.12.2026 - so many game ticks are reckoned in one go; it changes how fine the
 # reckoning is, not what the game does
+MOST = 500  # source: own choice SAI 25.12.2026 - the most units of one kind the reckoning asks about; no castle of
+# the probe matches held a tenth of that
 LONGEST = 20000  # source: own choice SAI 25.12.2026 - game ticks after which a fight that nobody wins is left as it is
 
 
@@ -85,7 +91,7 @@ def wins(mine, his, table):
     return bool(left) and not theirs
 
 
-def needed(his, kind, table, beside=None, most=500):
+def needed(his, kind, table, beside=None, most=MOST):
     """The fewest units of one kind that win against `his`, fighting beside the units `beside`; `most` when not even
     so many do."""
     beside = dict(beside or {})
@@ -99,9 +105,9 @@ def needed(his, kind, table, beside=None, most=500):
     if not fight({}, his, table)[1] or enough(0):
         return 0  # nobody to fight, or what she has is enough
     while not enough(high):
-        low, high = high, high * 2
         if high >= most:
             return most
+        low, high = high, min(high * 2, most)
     while high - low > 1:
         middle = (low + high) // 2
         low, high = (low, middle) if enough(middle) else (middle, high)

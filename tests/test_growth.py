@@ -72,14 +72,26 @@ def test_a_peasant_with_an_open_job_is_not_free():
     assert growth.next_build(s(peasants=0, open_jobs=2), COST, work=FARM) is None
 
 
-def test_full_houses_ask_for_a_hovel_only_when_nobody_is_free():
-    assert growth.next_build(s(population=10, housing=10), COST) == HOVEL
-    assert growth.next_build(s(population=11, housing=10), COST) == HOVEL
-    assert growth.next_build(s(population=10, housing=10, peasants=1), COST, work=HUT) == HUT
-    # somebody is free and her reckoning names no workplace: more people would only sit at the fire too
-    assert growth.next_build(s(population=10, housing=10, peasants=1), COST) is None
-    assert growth.next_build(s(population=10, housing=10, peasants=1, open_jobs=1), COST) == HOVEL
-    assert growth.next_build(s(population=9, housing=10), COST) is None
+def test_full_houses_ask_for_a_hovel_before_a_workplace_while_fewer_are_free_than_a_hovel_brings():
+    # team probes 21, 22 and 24 (25.12.2026): a hovel only when nobody was free - with 5 to 10 peasants always at
+    # her fire she stood at "114 of 114" people for 3000 ticks
+    room = growth.HOVEL_ROOM
+    full = {"population": 40, "housing": 40}
+    assert growth.next_build(s(**full), COST) == HOVEL
+    assert growth.next_build(s(population=41, housing=40), COST) == HOVEL
+    assert growth.next_build(s(peasants=1, **full), COST, work=HUT) == HOVEL
+    assert growth.next_build(s(peasants=room - 1, **full), COST, work=HUT) == HOVEL
+    # as many free as a hovel brings: they get their workplaces first
+    assert growth.next_build(s(peasants=room, **full), COST, work=HUT) == HUT
+    # no workplace can be named: a hovel all the same - people at her fire pay tax and can be recruited
+    assert growth.next_build(s(peasants=room + 5, **full), COST) == HOVEL
+    assert growth.next_build(s(peasants=1, open_jobs=1, **full), COST) == HOVEL
+    # room is left in her houses: no hovel
+    assert growth.next_build(s(population=39, housing=40), COST) is None
+    assert growth.next_build(s(population=39, housing=40, peasants=2), COST, work=HUT) == HUT
+    assert growth.next_build(s(population=39, housing=40, peasants=2), COST) is None
+    # the map has no place for a hovel: the workplace
+    assert growth.wanted(s(peasants=1, **full), blocked={HOVEL}, work=HUT) == HUT
 
 
 def test_without_the_wood_nothing_is_built_and_nothing_cheaper_is_taken_instead():
