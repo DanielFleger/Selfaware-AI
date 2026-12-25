@@ -214,17 +214,12 @@ def surplus(s, cost, built_with=None, keep=None):
     return found
 
 
-def eaten_a_month(population, level):
-    """Units of food that many people eat in a game month at a ration level (the game's food clock)."""
+def eaten_a_month(population, level, percent=AI_FOOD_PERCENT):
+    """Units of food that many people eat in a game month at a ration level (the game's food clock). `percent`: 180
+    for a computer player's people - what she reckons with for her rations, the careful side there; 100 is what
+    a human's people eat, the least it can be (her books of what her farms brought take that one)."""
     num, den = RATION_SHARE[level]
-    return (
-        population
-        * FOOD_PER_PERSON
-        * AI_FOOD_PERCENT
-        * num
-        * MONTH_TICKS
-        / (100 * den * FOOD_CLOCK)
-    )
+    return population * FOOD_PER_PERSON * percent * num * MONTH_TICKS / (100 * den * FOOD_CLOCK)
 
 
 def ale_gain(inns, population):

@@ -82,6 +82,20 @@ def names():
     return units, buildings, lords
 
 
+def german_texts():
+    """Whether the game's German texts can be read on this machine: the lexicon's German helper loads. On Daniel's laptop it
+    does not (25.12.2026): it reads cr.tex from the Team-Liga game, which is not installed there - names() then hands back
+    English names."""
+    try:
+        sys.path.insert(0, os.path.join(LEXICON, "tools", "research"))
+        import wiki_de
+
+        wiki_de.German()
+        return True
+    except Exception:  # the helper or one of the files it reads is missing
+        return False
+
+
 def counts(table, owner, label):
     rows = sorted(((label.get(int(k.split(":")[1]), "Typ " + k.split(":")[1]), n) for k, n in table.items()
                    if int(k.split(":")[0]) == owner), key=lambda r: -r[1])

@@ -5490,7 +5490,9 @@ def test_wood_that_came_from_the_market_alone_is_no_harvest_of_her_woodcutters()
     p.bought = {W.WOOD: 10}  # two lots from the market
     p.step(scene(MONTH + 100, world, wood=20, food=20, **quiet))  # they have come
     p.step(scene(2 * MONTH + 1, world, wood=20, food=20, **quiet))
-    assert notes.of("month") == [] and p.value(W.WOOD) is None
+    assert p.value(W.WOOD) is None and all(
+        "wood" not in month["made"] for month in notes.of("month")
+    )
 
 
 def test_wood_she_sold_in_the_month_was_brought_by_her_woodcutters_too():
@@ -5519,3 +5521,96 @@ def test_a_workplace_built_for_its_worth_does_not_use_up_the_months_trial():
     p.step(scene(4, world, buildings=turned, wood=100, **working))
     assert kinds_built(bridge)[1:] == ["BT_APPLEFARM"]
     assert notes.of("decision")[-1]["because"]["why"] == "trial"
+
+
+# --- her lines on a machine without the game's German texts (Daniel's laptop, 25.12.2026) ---
+
+
+class NamePage:
+    """Stands in for ai/eye/eye_page.py."""
+
+    def __init__(self, german):
+        self.german = german
+
+    def german_texts(self):
+        return self.german
+
+    def names(self):
+        return {}, {1: "Hovel" if not self.german else "Hütte"}, {}
+
+
+def test_without_the_games_german_texts_her_lines_take_the_names_of_the_building_table():
+    # her lines said "Hovel", "Apple farm" and "Ox tether": the lexicon hands back English names when it cannot read
+    # the game's German texts
+    said = []
+    assert run.building_names(said.append, NamePage(True)) == {1: "Hütte"} and said == []
+    assert run.building_names(said.append, NamePage(False)) == {}
+    assert "deutschen Texte des Spiels kann ich auf diesem Rechner nicht lesen" in said[0]
+    # with no name from the lexicon a building is called as the building table calls it
+    p, lines, notes, bridge, world, locked = seated()
+    assert (
+        p.names == {} and p.name("BT_APPLEFARM") == TABLE["BT_APPLEFARM"]["name"] == "Apfelplantage"
+    )
+
+
+def test_the_games_german_texts_count_as_missing_when_the_lexicons_helper_does_not_load(
+    tmp_path, monkeypatch
+):
+    page = run.load("eye_page_for_this_test", "ai", "eye", "eye_page.py")
+    monkeypatch.setattr(page, "LEXICON", str(tmp_path))  # a lexicon without its German helper
+    monkeypatch.delitem(sys.modules, "wiki_de", raising=False)
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    assert page.german_texts() is False
+
+
+def test_the_purpose_of_a_recruit_for_her_defence_names_what_she_defends_against():
+    assert run.PURPOSE_TEXT["defence"] % 3 == (
+        "Abwehr gegen Platz 3 (sein Heer im Feld oder seine Brandstifter an ihren Gebäuden)"
+    )
+
+
+# --- her books of food: what her people ate was brought too (after team probe 27, 25.12.2026) ---
+
+
+def well_fed(castle):
+    """Her castle with 100 people at double rations: by the game's food clock a human's people eat 32 units of food
+    a month then (100 people x 3 a tick x 2 x 800 ticks / 15000)."""
+    assert run.economy.eaten_a_month(100, 4, percent=100) == 32
+    return dict(castle, peasants=0, population=100, housing=100, rations=4)
+
+
+def test_what_her_people_ate_in_the_month_was_brought_by_her_farms_too():
+    # 154 people at double rations and 30 to 50 apples sold a month - and her month ends said an apple farmer brought
+    # half an apple to one and a half: her people eat between two of her views what a farmer brings in that time
+    castle = {"buildings": WORKED, "workers": AT_WORK}
+    p, said, notes, bridge, world, locked = seated(known={}, first=castle)
+    fed = well_fed(castle)
+    for tick in (MONTH + 1, MONTH + 100, 2 * MONTH + 1):
+        p.step(
+            scene(tick, world, food=60, **fed)
+        )  # her stock stands where it stood: all they ate was brought
+    month = notes.of("month")[0]
+    assert month["made"]["fruit"] == 32 and month["worth"]["fruit"] == 32 * p.prices[W.FRUIT]
+    # the next month her stock shrinks by ten, and she sold five: 32 eaten, 10 less in store, 5 sold
+    p.step(scene(2 * MONTH + 100, world, food=55, **fed))
+    p.sold_food = 5
+    p.step(scene(3 * MONTH + 1, world, food=50, **fed))
+    assert notes.of("month")[1]["made"]["fruit"] == 32 - 10 + 5
+
+
+def test_the_food_her_people_ate_is_shared_among_her_kinds_of_food_as_she_saw_them_come_in():
+    castle = {"buildings": dict(WORKED, **{"2:17": 1}), "workers": dict(AT_WORK, **{"2:16": 1})}
+    p, said, notes, bridge, world, locked = seated(known={}, first=castle)
+    fed = well_fed(castle)
+    p.step(scene(MONTH + 1, world, food=60, wares={W.BREAD: 20}, **fed))
+    p.step(
+        scene(MONTH + 100, world, food=63, wares={W.BREAD: 21}, **fed)
+    )  # three apples and a loaf came
+    p.step(scene(2 * MONTH + 1, world, food=60, wares={W.BREAD: 20}, **fed))
+    made = notes.of("month")[0]["made"]
+    assert (made["fruit"], made["bread"]) == (24, 8)  # of 32 brought: three in four apples
+
+
+def test_her_rations_still_reckon_with_what_a_computer_players_people_eat():
+    # the careful side for her rations: 180 percent (economy.AI_FOOD_PERCENT); for what her farms brought the least
+    assert run.economy.eaten_a_month(100, 4) == 32 * run.economy.AI_FOOD_PERCENT / 100

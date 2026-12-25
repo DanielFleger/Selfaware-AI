@@ -73,6 +73,30 @@ os.environ.setdefault("SHC_INSTANZ", "vanilla")
 sys.path.insert(0, os.path.join(REPO, "src"))
 
 
+def building_names(say, page=None):
+    """The game's German building names by type, from the lexicon (ai/eye/eye_page.py). {} when the game's German
+    texts cannot be read on this machine: her lines then carry the German names of the building table and not the
+    lexicon's English ones. On Daniel's laptop the lexicon reads the German texts from the Team-Liga game, which is
+    not installed there - her lines said "Hovel", "Apple farm" and "Ox tether" (team probes 15 to 27, 25.12.2026)."""
+    try:
+        page = page or load("eye_page", "ai", "eye", "eye_page.py")
+        if not page.german_texts():
+            say(
+                "Die deutschen Texte des Spiels kann ich auf diesem Rechner nicht lesen. Gebäude heißen in meinen "
+                "Zeilen wie in der Gebäudetabelle."
+            )
+            return {}
+        return page.names()[1]
+    except (
+        Exception
+    ) as error:  # the lexicon is missing: she plays, the lines show the table's names
+        say(
+            "Die deutschen Gebäudenamen fehlen (%s). Es stehen die Namen aus der Gebäudetabelle da."
+            % error
+        )
+        return {}
+
+
 def load(name, *parts):
     spec = importlib.util.spec_from_file_location(name, os.path.join(REPO, *parts))
     module = importlib.util.module_from_spec(spec)
@@ -183,7 +207,7 @@ RECRUITS = {  # her lines name them in German; the numbers are the game's unit t
 LEVELS = {"tax": "die Steuer", "rations": "die Rationen"}
 PURPOSE_TEXT = {  # what a purpose is called in her lines (ai/record/record.py PURPOSES)
     "keep_guard": "Wache am Bergfried",
-    "defence": "Abwehr: so viele Kämpfer, wie Platz %d hat",
+    "defence": "Abwehr gegen Platz %d (sein Heer im Feld oder seine Brandstifter an ihren Gebäuden)",
     "host": "Heer gegen Platz %d",
     "raid": "Feuer an unbewachten Gebäuden von Platz %d",
     "wood": "Holz zum Bauen",
@@ -1075,7 +1099,7 @@ class Player:
                     self.made[ware] = self.made.get(ware, 0) + gain
         self.seen_goods = dict(goods)
         if ended or self.staff is None:
-            self.close_month(view, picture, bool(ended and ended["whole"]))
+            self.close_month(view, picture, bool(ended and ended["whole"]), ended)
         if ended:
             # settled once a month, like the rations: while it also followed the free room in her houses at every
             # view, each new hovel turned it on and full houses turned it off again - five tax changes within 200
@@ -1098,7 +1122,7 @@ class Player:
             self.rations = economy.ration_level(picture, ended["food"] if ended else None)
         self.ended = ended
 
-    def close_month(self, view, picture, whole):
+    def close_month(self, view, picture, whole, ended=None):
         """What a worker of each chain brought in the game month that has ended: the pieces of the chain's ware that
         came into her store, at the price the market pays, shared among the people who worked in the chain - the
         mean of their number at the month's start and at its end. Only a month she saw whole counts, and a chain
@@ -1119,11 +1143,13 @@ class Player:
             wood_price = self.prices.get(works.WOOD, 0)
             if self.bought.get(works.WOOD) and self.buying:
                 wood_price = self.buying.get(works.WOOD, wood_price)
+            food = self.food_made(picture, ended)
             for ware in works.CHAINS:
                 # what she bought came into her store too: it is no harvest
                 pieces = max(0, self.made.get(ware, 0) - self.bought.get(ware, 0))
                 if ware == works.WOOD:
                     pieces = max(pieces, self.wood_made(picture))
+                pieces = max(pieces, food.get(ware, 0))
                 if not self.staff[ware] or ware not in self.prices:
                     continue
                 if not pieces and ware not in self.sums:
@@ -1164,6 +1190,27 @@ class Player:
         self.fed = set()
         self.staff, self.made, self.month_goods = staff, {}, dict(picture["goods"])
         self.bought, self.bought_at = {}, None
+
+    def food_made(self, picture, ended):
+        """ware -> the pieces of food her farms and bakers brought in the month that ends, by her books: what her
+        stock of food grew by, what she sold of it, and what her people ate in that time - by the game's food clock,
+        at the rate of a human's people (the least it can be; whether the game lets her people eat like a computer
+        player's is not measured). Shared among her kinds of food as she saw them come in.
+        Without it she saw almost none of her harvest: her people eat between two of her views what a farmer brings
+        in that time. Team probe 27 (25.12.2026): 154 people at double rations, 30 to 50 apples sold a month - and
+        her month ends said an apple farmer brought 2 to 6 gold, half an apple to one and a half."""
+        kinds = [w for w in works.FOOD if w in works.CHAINS and (self.staff or {}).get(w)]
+        if not ended or not kinds:
+            return {}
+        people = picture["population"] - ended["people"] / 2  # the mean of that month
+        eaten = economy.eaten_a_month(people, picture["rations"], percent=100)
+        brought = ended["food"] + self.sold_food + eaten
+        seen = {w: self.made.get(w, 0) for w in kinds}
+        everything = sum(seen.values())
+        return {
+            w: int(brought * (seen[w] / everything if everything else 1 / len(kinds)))
+            for w in kinds
+        }
 
     def wood_made(self, picture):
         """The wood her woodcutters brought in the month that ends, by her own books: what her stock grew by and
@@ -2790,14 +2837,7 @@ def main(argv):
         if refresh_eye(bridge):
             say("Das Auge im Spielordner war älter als dieser Stand. Ich habe es erneuert.")
         shc.start_process()  # the one start of the game: empties the bridge's command file, starts the exe
-    try:
-        names = load("eye_page", "ai", "eye", "eye_page.py").names()[1]
-    except Exception as error:  # the lexicon is missing: she plays, the lines show code names
-        say(
-            "Die deutschen Gebäudenamen fehlen (%s). Es stehen die Namen aus dem Spielcode da."
-            % error
-        )
-        names = {}
+    names = building_names(say)
 
     def read_file(name):
         return io.open(os.path.join(bridge, "abzug", name), encoding="utf-8").read()
