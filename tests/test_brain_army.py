@@ -670,6 +670,8 @@ def every_kind_of_order():
     yield from army.Council().decide(lone)
     # slaves of an enemy at her buildings
     yield from army.Council().decide(dict(picture(), torches=[unit(990, 4, SLAVE, FAR_FARM)]))
+    # fighters of an enemy at her buildings away from her keep
+    yield from army.Council().decide(raided_far_out(HOST)[0])
     # her host before a lord it cannot get at
     council = assaulting()
     waited = LATE + 1 + 5 * army.QUEUE_STEP
@@ -946,27 +948,88 @@ def test_when_her_host_has_come_before_the_enemys_castle_her_slaves_attack_his_g
     assert burning(council.decide(there)) == []  # the order is given once
 
 
-def test_her_slaves_light_a_building_nobody_guards_the_nearest_first_and_stay_at_it():
-    # Daniel 18.11.2026 (the PC's notes): the least guarded building of his economy first, the smallest group
+def test_each_of_her_slaves_lights_a_building_of_his_own_the_nearest_first_and_stays_at_it():
+    # Daniel 18.11.2026 (the PC's notes): the least guarded building of his economy first, "es sollte nur so viel
+    # drauf wie es braucht"; 25.12.2026: "[his words, kept local]"
     open_to_her = [(77, 4, (300, 150)), (78, 3, (310, 150))]
+    first, second = SLAVES[0], SLAVES[1]
     council = army.Council()
     orders = council.decide(dict(picture(others=slaves()), unguarded=open_to_her))
-    assert burning(orders) == [("burn", SLAVES, 77)]
+    assert burning(orders)[:2] == [("burn", [first], 77), ("burn", [second], 78)]
     told = [o for o in orders if o["verb"] == "burn"][0]
     assert (told["mode"], told["because"]["reason"], told["because"]["place"]) == (
         "raid",
         "unguarded_building",
         4,
     )
-    # another one has become the nearest: they stay at theirs while it is open to her
+    assert council.plan_raids() == [[first], [second]]
+    # another one has become the nearest: each stays at his while it is open to her
     swapped = dict(picture(others=slaves()), unguarded=open_to_her[::-1])
     assert burning(council.decide(swapped)) == []
-    # theirs is gone, or guarded now: the next one
+    # the first one's building is gone, or guarded now: he takes none of the second one's - home, or a free one
     left = dict(picture(others=slaves()), unguarded=open_to_her[1:])
-    assert burning(council.decide(left)) == [("burn", SLAVES, 78)]
+    assert burning(council.decide(left)) == []
+    more = dict(picture(others=slaves()), unguarded=open_to_her[1:] + [(79, 3, (320, 150))])
+    assert burning(council.decide(more)) == [("burn", [first], 79)]
     # nothing is open to her any more: home
     home = council.decide(dict(picture(others=slaves()), unguarded=[]))
-    assert [(o["verb"], o["units"], o["at"]) for o in home] == [("guard", SLAVES, HOME)]
+    back = [(o["verb"], o["units"], o["at"]) for o in home if set(o["units"]) & set(SLAVES)]
+    assert back == [("guard", [first, second], HOME)]
+
+
+def test_with_more_slaves_than_buildings_open_to_her_the_others_stand_at_her_keep():
+    three = slaves() + [unit(63, HERS, SLAVE, HOME)]
+    council = army.Council()
+    orders = council.decide(dict(picture(others=three), unguarded=[(77, 4, (300, 150))]))
+    assert burning(orders) == [("burn", [SLAVES[0]], 77)]
+    waiting = [o["units"] for o in orders if o["verb"] == "guard" and 63 in o["units"]]
+    assert waiting == [[SLAVES[1], 63]]
+
+
+def test_a_building_another_place_of_hers_goes_at_is_left_to_that_place():
+    # Daniel 25.12.2026, watching both of her places raid: "[his words, kept local]"
+    open_to_her = [(77, 4, (300, 150)), (78, 3, (310, 150))]
+    council = army.Council()
+    seen = dict(picture(others=slaves()), unguarded=open_to_her, claimed={77})
+    assert burning(council.decide(seen)) == [("burn", [SLAVES[0]], 78)]
+    assert 77 not in council.lit.values()
+
+
+def test_a_building_whose_way_a_shooter_reaches_is_left_alone_also_when_its_own_tile_is_out_of_his_reach():
+    # Daniel 25.12.2026: "[his words, kept local]" - the
+    # hut stands beyond his archer, and the straight way to it leads past him
+    beyond = (HOME[0] + 200, HOME[1])
+    archer_at = (HOME[0] + 100, HOME[1] + 10)
+    reach = situation.RANGE[ARCHER]
+    assert army.math.dist(beyond, archer_at) > reach  # the building itself is out of his reach
+    safe = (HOME[0], HOME[1] - 90)  # another one, away from him
+    open_to_her = [(77, 4, beyond), (78, 4, safe)]
+    council = army.Council()
+    seen = dict(picture(others=slaves()), unguarded=open_to_her, shooters=[(archer_at, reach)])
+    assert burning(council.decide(seen)) == [("burn", [SLAVES[0]], 78)]
+    # the same two buildings with no shooter on the way: both are gone at
+    council = army.Council()
+    calm = dict(picture(others=slaves()), unguarded=open_to_her, shooters=[])
+    assert [order[-1] for order in burning(council.decide(calm))] == [77, 78]
+
+
+def test_a_slave_under_way_turns_to_another_building_or_home_when_a_shooter_comes_to_reach_his_way():
+    # the way is looked at again at every view, from where the slave stands then (Daniel 11.11.2026: "er sollte
+    # immer adjustieren sollte im lauf eine gefahr in den weg kommen")
+    goal = (HOME[0] + 200, HOME[1])
+    open_to_her = [(77, 4, goal)]
+    council = army.Council()
+    first = SLAVES[0]
+    council.decide(dict(picture(others=slaves()), unguarded=open_to_her, shooters=[]))
+    assert council.lit == {first: 77}
+    # half way there an archer has come to stand ahead of him
+    walking = dict(picture(others=slaves()), unguarded=open_to_her)
+    walking["positions"] = {**walking["positions"], first: (HOME[0] + 100, HOME[1])}
+    ahead = [((HOME[0] + 150, HOME[1] + 5), situation.RANGE[ARCHER])]
+    orders = council.decide(dict(walking, shooters=ahead))
+    assert council.lit == {} and burning(orders) == []
+    home = [o for o in orders if o["verb"] == "guard" and first in o["units"]]
+    assert home and home[0]["at"] == HOME
 
 
 def test_a_building_is_open_to_her_slaves_only_where_no_fighter_stands_and_no_shooter_reaches():
@@ -1915,3 +1978,152 @@ def test_the_gold_for_her_defence_is_what_the_swordsmen_against_his_largest_army
     # in the stance "conquer" the chest is the one of her host, as before
     plain = {key: value for key, value in sent.items() if key != "stance"}
     assert army.chest(dict(sent, stance="conquer")) == army.chest(plain)
+
+
+# --- who comes at her: by the course of a band, from her watch (25.12.2026) ---
+
+
+def seen_with(others, moves, keeps=KEEPS):
+    """Her picture with these other units and how they have moved since her view before."""
+    names = ("popularity", "population", "housing", "tax_level", "rations", "pop_tax")
+    empty = dict.fromkeys(names + situation.PARTS, 0)
+    players = [dict(empty, slot=p, team=team, goods=[0] * 24) for p, team in TEAMS.items()]
+    units = [unit(1, HERS, LORD, HOME)] + list(others)
+    view = {"tick": LATE, "players": players, "units": [], "buildings": []}
+    return situation.read(view, units, keeps, HERS, moves)
+
+
+def towards(start, goal, pace=0.05):
+    """A move of `pace` tiles a tick from one tile straight at another."""
+    way = (goal[0] - start[0], goal[1] - start[1])
+    length = (way[0] ** 2 + way[1] ** 2) ** 0.5
+    return (pace * way[0] / length, pace * way[1] / length)
+
+
+def test_a_band_on_course_for_her_counts_from_the_tick_she_has_to_begin_recruiting_against_it():
+    # six swordsmen of place 3: alarm(6) is twice (6 x 24 + 64) = 416 ticks
+    assert situation.alarm(6) == 416
+    snake = KEEPS[4]
+    # 50 tiles from her keep and nearer to their own castle's side of the map... but on course for her, a tile in
+    # 20 ticks: within 40 tiles of her keep in about 200 ticks - they count
+    start = (HOME[0] + 50, HOME[1])
+    band = [unit(700 + i, NEAREST, SWORDSMAN, (start[0], start[1] + i)) for i in range(6)]
+    moves = dict.fromkeys(range(700, 706), towards(start, HOME))
+    s = seen_with(band, moves)
+    assert s["approaching"][NEAREST] == 6 and s["bands"][0]["heads_for"] == HERS
+    assert 150 < s["bands"][0]["ticks"] < 250
+    # the same six on the same course from far off, nearer to the Snake's keep than to hers: not yet
+    far = (snake[0] - 30, snake[1])
+    band = [unit(700 + i, NEAREST, SWORDSMAN, (far[0], far[1] + i)) for i in range(6)]
+    moves = dict.fromkeys(range(700, 706), towards(far, HOME))
+    s = seen_with(band, moves)
+    assert s["bands"][0]["heads_for"] == HERS and s["bands"][0]["ticks"] > 416
+    assert s["approaching"][NEAREST] == 0
+
+
+def test_a_band_that_marches_at_another_castle_past_her_is_not_coming_at_her():
+    # nearer to her keep than to any other, and on course for her ally's castle
+    start = (HOME[0] + 45, HOME[1] - 20)
+    band = [unit(700 + i, NEAREST, SWORDSMAN, (start[0], start[1] + i)) for i in range(6)]
+    marching = dict.fromkeys(range(700, 706), towards(start, KEEPS[ALLY]))
+    s = seen_with(band, marching)
+    assert s["bands"][0]["heads_for"] == ALLY and s["approaching"][NEAREST] == 0
+    # the same band standing there, or one she does not know the move of: hers is the nearest keep - it counts
+    assert seen_with(band, dict.fromkeys(range(700, 706), (0.0, 0.0)))["approaching"][NEAREST] == 6
+    assert seen_with(band, None)["approaching"][NEAREST] == 6
+
+
+def test_a_shooter_who_reaches_her_keep_from_beyond_her_radius_is_a_threat_there():
+    reach = situation.RANGE[ARCHER]
+    assert reach > situation.THREAT_RADIUS
+    archer = unit(700, NEAREST, ARCHER, (HOME[0] + reach, HOME[1]))
+    swordsman = unit(701, NEAREST, SWORDSMAN, (HOME[0] + reach, HOME[1] + 1))
+    beyond = unit(702, NEAREST, ARCHER, (HOME[0] + reach + 1, HOME[1]))
+    s = seen_with([archer, swordsman, beyond], None)
+    assert [u["nr"] for u in s["threats"][HERS]] == [700]
+
+
+# --- her buildings away from her keep (25.12.2026): "dort verteidigen, wo angegriffen wird" ---
+
+OUT = off(
+    HOME, 70
+)  # a farm of hers 70 tiles east of her keep: beyond her radius, and beyond her archers' reach
+
+
+def raided_far_out(men, raiders=3, kind=SWORDSMAN, tick=EARLY):
+    """(her picture, the raiders): so many enemy fighters stand at a building of hers far from her keep."""
+    band = [unit(700 + i, NEAREST, kind, (OUT[0] + 3 + i, OUT[1])) for i in range(raiders)]
+    return dict(picture(men, tick=tick, others=band), estate=[OUT]), band
+
+
+def test_fighters_at_her_buildings_far_from_her_keep_get_as_many_of_her_men_as_win_against_them():
+    seen, band = raided_far_out(HOST)
+    takes = army.battle.needed({SWORDSMAN: 3}, SWORDSMAN, army.FIGHT)
+    assert 3 < takes < len(HOST)
+    council = on_guard(HOST)
+    orders = council.decide(seen)
+    out = [o for o in orders if o["because"]["reason"] == "raid_at_home" and o["verb"] == "attack"]
+    assert [
+        (len(o["units"]), o["target"], o["because"]["place"], o["because"]["threats"]) for o in out
+    ] == [(takes, 700, NEAREST, 3)]
+    assert council.mode == "defend"
+    # the others stay where they are, and nothing is ordered again while the band stands there
+    assert council.decide(seen) == []
+    # the one they were at has fallen: the same men at the next one
+    left = dict(picture(HOST, others=band[1:]), estate=[OUT])
+    again = [o for o in council.decide(left) if o["verb"] == "attack"]
+    assert [(sorted(o["units"]), o["target"]) for o in again] == [(sorted(out[0]["units"]), 701)]
+    # the band is gone: they guard at home again
+    home = council.decide(dict(picture(HOST), estate=[OUT]))
+    assert [(o["verb"], sorted(o["units"])) for o in home if o["verb"] == "guard"][0] == (
+        "guard",
+        sorted(out[0]["units"]),
+    )
+
+
+def test_a_band_she_does_not_beat_with_her_men_at_home_gets_nobody():
+    seen, band = raided_far_out(HOST[:2], raiders=6)
+    council = on_guard(HOST[:2])
+    assert council.decide(seen) == [] and council.outing is None
+
+
+def test_enemies_at_her_keep_come_first_nobody_goes_out_to_her_farms_then():
+    seen, band = raided_far_out(HOST)
+    at_keep = unit(800, NEAREST, SWORDSMAN, off(HOME, 5))
+    both = dict(picture(HOST, others=band + [at_keep]), estate=[OUT])
+    orders = on_guard(HOST).decide(both)
+    assert {o["because"]["reason"] for o in orders} == {"threat_at_home"}
+    # and fighters who stand far from all her buildings are nobody's business
+    elsewhere = dict(picture(HOST, others=band), estate=[off(HOME, -70)])
+    assert on_guard(HOST).decide(elsewhere) == []
+
+
+def test_her_shooters_go_with_them_to_where_they_reach_a_band_that_does_not_shoot_back():
+    seen, band = raided_far_out(HOST)
+    reach = seen["reach"]
+    assert reach == situation.RANGE[ARCHER]
+    orders = on_guard(HOST).decide(seen)
+    sally = [o for o in orders if o["verb"] == "move"]
+    assert [(o["units"], o["mode"], o["because"]["reason"]) for o in sally] == [
+        (ARCHERS, "defend", "raid_at_home")
+    ]
+    # on the straight line from the band to her keep, SALLY_MARGIN tiles inside their reach
+    centre = (OUT[0] + 4, OUT[1])
+    there = sally[0]["to"]
+    assert there[1] == HOME[1] and round(centre[0] - there[0]) == reach - army.SALLY_MARGIN
+    # a band with a shooter of its own: they stay on her keep
+    mixed, _band = raided_far_out(HOST, kind=ARCHER)
+    assert not [o for o in on_guard(HOST).decide(mixed) if o["verb"] == "move"]
+    # a band they reach from her keep: they stay too
+    near_farm = off(
+        HOME, 41
+    )  # the band stands 41 to 43 tiles from her keep: inside their reach less the margin
+    close = [unit(700 + i, NEAREST, SWORDSMAN, (near_farm[0] + i, near_farm[1])) for i in range(3)]
+    reached = dict(picture(HOST, others=close), estate=[near_farm])
+    orders = on_guard(HOST).decide(reached)
+    assert [o["verb"] for o in orders if o["because"]["reason"] == "raid_at_home"] == ["attack"]
+    # when the band is gone her shooters guard her keep again
+    council = on_guard(HOST)
+    council.decide(seen)
+    back = council.decide(dict(picture(HOST), estate=[OUT]))
+    assert ("guard", ARCHERS, HOME) in [(o["verb"], o["units"], o["at"]) for o in back]

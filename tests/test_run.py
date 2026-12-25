@@ -4237,30 +4237,55 @@ def test_every_purpose_she_can_name_has_its_words_and_stands_in_the_records_list
     assert named == set(run.record.PURPOSES) == set(run.PURPOSE_TEXT)
 
 
-def test_her_slaves_light_a_building_of_the_enemys_that_nobody_guards_and_she_says_so():
+def test_her_slaves_light_buildings_of_the_enemys_that_nobody_guards_each_his_own_and_she_says_so():
     # Daniel 25.12.2026: nothing on a guess - who stands where is in the list, and so is how far each shooter shoots
     p, said, notes, bridge, world, locked = seated()
     hut = TABLE["BT_WOODCUTTERSHUT"]["laufzeit"]
-    far = (OTHER[0] + 70, OTHER[1])  # farther from the enemy's keep than his archer shoots
+    # farther from the enemy's keep than his archer shoots, and on a way from her keep that he does not reach
+    far = (OTHER[0], OTHER[1] - 70)
     world.buildings = [
         (45, 1, hut, OTHER[0] + 9, OTHER[1], 0, 0),
         (46, 1, hut, far[0], far[1], 0, 0),
+        (47, 1, hut, far[0] - 10, far[1], 0, 0),
     ]
     slaves = [(61, 2, 71, HOME[0], HOME[1] + 1), (62, 2, 71, HOME[0] + 1, HOME[1] + 1)]
     archer = [(800, 1, ARCHER, OTHER[0], OTHER[1])]
     p.step(scene(3, world, monks(1) + slaves + archer))
     strikes = [c["angriff"] for c in bridge.sent if "angriff" in c and "gebaeude" in c["angriff"]]
-    assert strikes == [{"einheiten": [61, 62], "gebaeude": 46}]
+    # the nearer of the two to her keep first; the hut at his keep, in his archer's reach, is left alone
+    assert strikes == [{"einheiten": [61], "gebaeude": 47}, {"einheiten": [62], "gebaeude": 46}]
     told = orders(notes, "burn")[0]
     assert (told["mode"], told["because"]["reason"], told["because"]["place"]) == (
         "raid",
         "unguarded_building",
         1,
     )
+    line = (
+        "Takt 3: 2 ihrer Sklaven ziehen los, jeder an ein eigenes Gebäude von Platz 1 (2 Ziele). An keinem steht "
+        "ein Kämpfer, und kein Schütze reicht hin - auch nicht auf dem Weg dorthin."
+    )
+    assert [text for text in said if "Sklaven" in text] == [
+        line
+    ]  # one line for the raid, not one a building
+    assert p.board == {2: {46, 47}}
+
+
+def test_her_places_share_which_buildings_their_slaves_go_at():
+    board = {}
+    hut = TABLE["BT_WOODCUTTERSHUT"]["laufzeit"]
+    far = (OTHER[0], OTHER[1] - 70)
+    slaves = [(61, 2, 71, HOME[0], HOME[1] + 1)]
+    p, said, notes, bridge, world, locked = seated(board=board)
+    world.buildings = [(46, 1, hut, far[0], far[1], 0, 0), (47, 1, hut, far[0] - 10, far[1], 0, 0)]
+    board[3] = {47}  # another place of hers goes at the nearer one
+    p.step(scene(3, world, monks(1) + slaves))
+    strikes = [c["angriff"] for c in bridge.sent if "angriff" in c and "gebaeude" in c["angriff"]]
+    assert strikes == [{"einheiten": [61], "gebaeude": 46}]
+    assert board == {3: {47}, 2: {46}}
     assert (
-        "Takt 3: Ihre 2 Sklaven ziehen los und zünden ein Gebäude von Platz 1 an. Dort steht kein Kämpfer, und "
-        "kein Schütze reicht hin."
-    ) in said
+        "Takt 3: Einer ihrer Sklaven zieht los und zündet ein Gebäude von Platz 1 an."
+        in " ".join(said)
+    )
 
 
 def test_her_slaves_attack_the_enemys_granary_when_her_host_stands_before_his_castle():
@@ -6732,3 +6757,75 @@ def test_which_chain_she_has_no_number_for_is_tried_first():
     assert order(fed) == [W.IRON, W.STONE, W.BOWS, W.SPEARS, W.BREAD]
     # a chain that is under trial already goes on before a new one begins
     assert choose(offers, fed, 500, trying=(W.SPEARS,), dearest=prices)[1] == W.SPEARS
+
+
+# --- her watch (25.12.2026): she knows how units move from one view to the next ---
+
+
+def test_she_says_that_an_army_is_heading_for_her_castle_once_she_has_to_begin_recruiting_against_it():
+    guard = archers(run.army.GUARD_SIZE)
+    p, said, notes, bridge, world, locked = seated()
+
+    def host(x):
+        return [(400 + i, 1, MONK, x, HOME[1] + i) for i in range(6)]
+
+    p.step(
+        scene(3, world, guard + host(HOME[0] + 60))
+    )  # her first list: nothing is known of how they move
+    assert not [text for text in said if "hält auf ihre Burg zu" in text]
+    p.step(
+        scene(43, world, guard + host(HOME[0] + 58))
+    )  # two tiles nearer in 40 ticks, straight at her keep
+    line = [text for text in said if "hält auf ihre Burg zu" in text]
+    assert line == [
+        "Takt 43: Ein Heer von Platz 1 hält auf ihre Burg zu: 6 Kämpfer. Bei diesem Tempo steht es in rund 362 "
+        "Takten vor ihrem Bergfried."
+    ]
+    p.step(scene(83, world, guard + host(HOME[0] + 56)))  # the same game month: not again
+    assert len([text for text in said if "hält auf ihre Burg zu" in text]) == 1
+    assert p.watch.moves[400] == (-0.05, 0.0)
+
+
+def test_a_new_match_begins_with_a_watch_that_knows_nothing():
+    guard = archers(run.army.GUARD_SIZE)
+    p, said, notes, bridge, world, locked = seated()
+    p.step(scene(3, world, guard))
+    p.step(scene(43, world, guard))
+    assert p.watch.moves
+    before = p.watch
+    p.new_match()
+    assert p.watch is not before and p.watch.moves == {} and p.sightings == set()
+
+
+# --- her buildings away from her keep (25.12.2026): her men and her shooters go out to them ---
+
+
+def test_fighters_at_a_farm_of_hers_far_from_her_keep_are_attacked_and_her_shooters_go_with_her_men():
+    # Daniel 25.12.2026: "[his words, kept local]"
+    p, said, notes, bridge, world, locked = seated()
+    farm = (HOME[0] + 70, HOME[1])
+    world.buildings = [(45, 2, TABLE["BT_APPLEFARM"]["laufzeit"], farm[0], farm[1], 0, 0)]
+    guard = archers(2)
+    band = [(400 + i, 1, MONK, farm[0] + 3 + i, farm[1]) for i in range(2)]
+    p.step(scene(3, world, monks(8) + guard + band))
+    struck = bridge.attacks()
+    assert [target for _units, target in struck] == [400] and len(struck[0][0]) < 8
+    assert (
+        "Takt 3: 2 Kämpfer von Platz 1 sind an ihren Gebäuden, abseits vom Bergfried. %d von 8 Nahkämpfern "
+        "greifen sie an - so viele, wie nach ihrer Rechnung gegen sie gewinnen." % len(struck[0][0])
+    ) in said
+    walked = [(units, tile) for units, tile in bridge.walks() if units == [60, 61]]
+    reach = run.situation.RANGE[ARCHER]
+    assert len(walked) == 1 and walked[0][1][0] == round(
+        farm[0] + 3.5 - (reach - run.army.SALLY_MARGIN)
+    )
+    assert "Ihre 2 Schützen verlassen den Bergfried und rücken bis auf Schussweite" in " ".join(
+        said
+    )
+    told = [o for o in orders(notes) if o.get("because", {}).get("reason") == "raid_at_home"]
+    assert sorted(o["verb"] for o in told) == ["attack", "move"]
+    # the same view again: nothing is said or sent twice
+    sent = len(bridge.sent)
+    lines = len(said)
+    p.step(scene(4, world, monks(8) + guard + band))
+    assert len(bridge.attacks()) == 1 and len(said) == lines and len(bridge.sent) >= sent
