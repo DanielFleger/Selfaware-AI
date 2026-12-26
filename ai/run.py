@@ -2699,15 +2699,21 @@ class Player:
         changed, self.raids_told = self.raids_told[1] != now, (month, now)
         if not changed:
             return
-        worth = sum(
-            raid.WORTH.get(kind, 0) * number
-            for part in ("lit", "spread")
-            for kind, number in tally[part].items()
-        )
+        worth, believed = raids.came(), round(raids.believed(), 2)
+        less = "" if believed == 1 else " Darum glaubt sie der nächsten Rechnung nur zu %d %%."
         self.say(
             "Takt %d: Ihre Raubzüge bisher: %d Sklaven zogen los, %d sind gefallen. %d Gebäude haben sie angezündet, "
-            "auf %d weitere sprang das Feuer über. Das hat die Gegner rund %d Gold gekostet, gerechnet hatte sie mit %d."
-            % (tick, tally["sent"], tally["lost"], burnt, reached, worth, round(tally["gold"]))
+            "auf %d weitere sprang das Feuer über. Das hat die Gegner rund %d Gold gekostet, gerechnet hatte sie mit %d.%s"
+            % (
+                tick,
+                tally["sent"],
+                tally["lost"],
+                burnt,
+                reached,
+                worth,
+                round(tally["gold"]),
+                less and less % round(100 * believed),
+            )
         )
         self.note(
             "event",
@@ -2720,6 +2726,7 @@ class Player:
             worth=worth,
             gold=round(tally["gold"]),
             fall=round(tally["fall"], 1),
+            believed=believed,
         )
 
     def announce(self, tick, order, picture, back_on_guard):

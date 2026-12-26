@@ -108,7 +108,7 @@ EVENTS = (
     # "lost" of them fall; they are at the first house after "ticks"
     "raids",  # what her raids have come to since the match began: "sent" slaves set off, "lost" fell; "lit": the houses
     # they lit, "spread": those their fire took, [building type, number] each, together "worth" so much gold; she had
-    # reckoned with "gold" and with "fall" slaves lost
+    # reckoned with "gold" and with "fall" slaves lost, and believes the next plan as much as "believed" (0 to 1)
     "strike_sent",  # the assassins "units" set off together "against" a place, to the tile "gather" before his castle
     "strikes",  # what her strikes have come to since the match began: "sent" assassins set off, "lost" fell; "razed": the
     # houses they felled, [building type, number] each, together "worth" so much gold
@@ -237,7 +237,7 @@ WORDS = frozenset(
     idle_peasants coming popularity change shown food food_change growing ware stock kept purpose missing
     size against building allies defence index made people worth prices months stone iron chain why hops
     wheat bread fruit ale flour bows spears crossbows months_left short castle before
-    stockpile granary quarter fields lost goals ticks sent lit spread fall gather razed blocks armoury
+    stockpile granary quarter fields lost goals ticks sent lit spread fall believed gather razed blocks armoury
     huts""".split()
 )
 TEXTS = frozenset(
@@ -246,7 +246,7 @@ TEXTS = frozenset(
 )  # the only fields that may hold text; every other field holds numbers, lists or further fields
 FIELDS = {  # what a line of each kind may carry beside its kind
     "header": "format language match time_utc written_by commit game map seed seat tick places".split(),
-    "event": "tick name place how human_entry current_ai home reach trees costs segment parent prices stone iron months worth castle before stockpile granary quarter fields lost units against goals ticks gold sent lit spread fall gather razed blocks armoury huts places".split(),
+    "event": "tick name place how human_entry current_ai home reach trees costs segment parent prices stone iron months worth castle before stockpile granary quarter fields lost units against goals ticks gold sent lit spread fall believed gather razed blocks armoury huts places".split(),
     "decision": "tick wanted purpose because around place answer".split(),
     "outcome": "tick order_tick wanted place unit_type number ware result".split(),
     "order": "tick verb mode purpose units around to target building unit_type number level ware because answer".split(),

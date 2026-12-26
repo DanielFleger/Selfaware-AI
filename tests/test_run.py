@@ -4461,9 +4461,15 @@ def test_her_raids_are_reckoned_up_once_a_month_and_only_when_something_has_chan
     (note,) = [event for event in notes.of("event") if event["name"] == "raids"]
     assert (note["worth"], note["lit"], note["spread"]) == (worth, [[19, 1]], [[26, 1]])
     assert (note["sent"], note["lost"]) == (6, 3)
+    assert note["believed"] == 1 and "Darum" not in line
     # nothing new in the month after: nothing is said
     p.step(scene(2 * month + 5, world, monks(1) + slaves(3, at=(299, 190))))
     assert len([text for text in said if "Raubzüge bisher" in text]) == 1
+    # raids whose plans did not come true: she says how much she still believes them
+    p.council.raids.promised = 3 * (worth + run.raid.TRUST) - run.raid.TRUST
+    p.step(scene(3 * month + 5, world, monks(1) + slaves(2, at=(299, 190))))
+    assert said[-1].endswith(" Darum glaubt sie der nächsten Rechnung nur zu 33 %.")
+    assert [e for e in notes.of("event") if e["name"] == "raids"][-1]["believed"] == 0.33
 
 
 def ways_asked(bridge):

@@ -478,6 +478,9 @@ VAIN = 450  # source: own choice SAI 26.12.2026, not measured - Daniel's to deci
 PAYS = 20  # source: own choice SAI 26.12.2026, not measured - Daniel's to decide: gold a raid has to cost the enemy for each
 # slave before she recruits new ones for it
 SURVEY = 400  # source: own choice SAI 26.12.2026 - ticks for which she goes by one reckoning of what a new squad would bring
+TRUST = 400  # source: own choice SAI 26.12.2026 - Daniel's to decide: gold - she begins a match as if so much had been promised
+# and had come: the plan of one raid (the middle one of 199: 412). Replayed over that night's plans 429 of 2047 slaves would
+# have set off, most of them where the raids did bring something (glaube_nachgespielt.txt)
 
 
 def apart(one, other):
@@ -511,6 +514,8 @@ class Raids:
         self.known = set()  # the slaves of the picture before
         self.sent = []  # the squads that set off at this picture: [(units, Plan, {house: kind} of its goals)]
         self.offered = None  # (the tick, what a wave would bring now: (enemy, gold for each slave, size), or None)
+        self.running = []  # [(slaves, gold)] of the raids that are not over yet: who set off, and what their plan promised
+        self.promised = 0.0  # what the plans of the raids that are over had promised
         # since the start of the match: slaves who set off, slaves lost, houses that burnt while one of hers stood at
         # them and houses their fire took, by kind, and what the plans said they would cost and lose
         self.tally = {"sent": 0, "lost": 0, "lit": {}, "spread": {}, "gold": 0.0, "fall": 0.0}
@@ -521,6 +526,20 @@ class Raids:
         for nr, aim in self.aims.items():
             left[aim] = left.get(aim, 1.0) * (1 - self.chances[nr])
         return {goal: 1 - none for goal, none in left.items()}
+
+    def came(self):
+        """What her raids have cost her enemies so far: the worth of the houses that burnt."""
+        return sum(
+            WORTH.get(kind, 0) * number
+            for part in ("lit", "spread")
+            for kind, number in self.tally[part].items()
+        )
+
+    def believed(self):
+        """How much of what a plan promises she believes: as much as has come true of the raids that are over. In six probe
+        matches of 26.12.2026 her plans promised 98,204 gold and 11,965 came, for 1,716 slaves who fell, and until the last
+        ticks she sent one squad after the other by them (sklaven_gerechnet_gegen_gekommen.txt)."""
+        return min(1.0, (self.came() + TRUST) / (self.promised + TRUST))
 
     def decide(self, s):
         """{slave: house number} of those who go at a house now."""
@@ -557,7 +576,7 @@ class Raids:
         Reckoned anew every SURVEY ticks, from the tile where they gather."""
         if self.offered is None or not 0 <= s["tick"] - self.offered[0] < SURVEY:
             worth = {
-                size: ((found.gold - found.lost * SLAVE_COSTS) / size, found.owner)
+                size: (self._gain(found) / size, found.owner)
                 for size, found in self._plans(s, SIZES, s["gathers"], self.claims()).items()
                 if found
             }
@@ -617,6 +636,10 @@ class Raids:
             for nr in self.out
             if nr in s["army"]["raiders"] and (nr in self.goals or not self._home(s, nr))
         }
+        # a raid is over when nobody of it is out any more: fallen, or home again
+        over = [raid for raid in self.running if not raid[0] & self.out]
+        self.running = [raid for raid in self.running if raid[0] & self.out]
+        self.promised += sum(gold for _units, gold in over)
         for nr, goal in list(self.goals.items()):
             if nr not in s["positions"] or nr not in s["army"]["raiders"]:
                 self._free(nr)
@@ -740,8 +763,12 @@ class Raids:
             self.tally["gold"] += found.gold
             self.tally["fall"] += found.lost
             self.out.update(movers)
+            self.running.append((set(movers), found.gold))
             self.since = None
 
-    @staticmethod
-    def _pays(found, number):
-        return found.gold - found.lost * SLAVE_COSTS >= PAYS * number
+    def _gain(self, found):
+        """What this plan brings, as far as she believes it, less the price of the slaves who fall."""
+        return found.gold * self.believed() - found.lost * SLAVE_COSTS
+
+    def _pays(self, found, number):
+        return self._gain(found) >= PAYS * number

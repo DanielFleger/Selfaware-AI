@@ -105,7 +105,7 @@ SHOTS = {
     "outside": 0.0,
 }  # source: belege/2026-12-26_raubzug/verlust_nach_ring.txt - health each shooter of a castle takes off them in a tick, by how
 # far they are from the lord: when they come, all of his shooters run to the keep (besatzung_im_schlag_probe7.txt)
-INSIDE = 17  # source: the same file - up to so many tiles from him 5.1 to 6.5 for a shooter
+INSIDE = 17  # source: the same file - up to so many tiles from him 4.9 to 8.5 for a shooter
 RING = 23  # source: the same file - and up to so many 1.5 to 2.9. Farther off they lose nothing (womit_verbracht.txt)
 AROUND = 8  # source: own choice SAI 26.12.2026, not measured - Daniel's to decide: houses whose middles are so near to each
 # other are torn down in one go
@@ -120,8 +120,9 @@ SORTIE = 450  # source: the same file - ticks of one man for each spearman who c
 # up 14 men for 260 ticks, 12 at place 4 ten men for 550. In a tick it costs what it costs without them
 # (verlust_nach_seite.txt)
 PLANS = 800  # source: own choice SAI 26.12.2026 - a game month: so often they choose their way anew until they are near
-FALLS = 4600  # source: schlag_bilanz.txt - with so much health left for each of them they begin to fall: 12 men with 67,000 all
-# together, 9 with 41,000. Until then the shots spread over all of them and nearly nobody falls
+FALLS = 4600  # source: own choice SAI 26.12.2026, read off one strike (schlag_bilanz.txt, trial v8a: 12 men with 67,460 health all
+# together) and tried in the game from then on. It counts too many of them: of 64 troops 83 of 100 men were left when half of
+# their health was gone, 66 when two thirds were, and the reckoning says all of them (wie_viele_leben_noch.txt)
 GROWS = 12000  # source: own choice SAI 26.12.2026, not measured - Daniel's to decide: what falls 15 game months later is
 # worth a third
 SOON = 600  # source: own choice SAI 26.12.2026, not measured - Daniel's to decide: what is done so many ticks from now counts
@@ -224,8 +225,7 @@ def grown(there, now, then):
     more = raid.garrison(True, then) / raid.garrison(True, now)
     new = round(raid.garrison(False, then) - raid.garrison(False, now))
     his = {kind: math.ceil(n * more) if kind in SHOOTERS else n for kind, n in there.items()}
-    if new > 0:
-        his[SPEARMAN] = his.get(SPEARMAN, 0) + new
+    his[SPEARMAN] = his.get(SPEARMAN, 0) + new
     return his
 
 
@@ -407,17 +407,14 @@ class Strikes:
             squad.units = left
         self.squads = [squad for squad in self.squads if squad.units]
         self.avoided = {goal: until for goal, until in self.avoided.items() if tick < until}
-        for goal in set(self.goal.values()):
-            men = [nr for nr, his in self.goal.items() if his == goal]
-            if goal[0] == "house":
-                was, now = self.house[goal[1]], s["houses"].get(goal[1])
-                gone = now is None or (now.kind, now.corner) != (was.kind, was.corner)
-                if gone and any(nr in positions and off(positions[nr], was) <= 2 for nr in men):
-                    # by their blows: one of them stood at it
-                    self.tally["razed"][was.kind] = self.tally["razed"].get(was.kind, 0) + 1
-                if gone or now.burns:
-                    self._free(men)
-            elif goal[1] not in s["hostile"] or goal[1] in s.get("unreachable", ()):
+        for number in {number for what, number in self.goal.values() if what == "house"}:
+            men = [nr for nr, his in self.goal.items() if his == ("house", number)]
+            was, now = self.house[number], s["houses"].get(number)
+            gone = now is None or (now.kind, now.corner) != (was.kind, was.corner)
+            if gone and any(nr in positions and off(positions[nr], was) <= 2 for nr in men):
+                # by their blows: one of them stood at it
+                self.tally["razed"][was.kind] = self.tally["razed"].get(was.kind, 0) + 1
+            if gone or now.burns:
                 self._free(men)
         out = self.out
         self._free([nr for nr in self.goal if nr not in out])
@@ -505,6 +502,14 @@ class Strikes:
         """The orders of one squad."""
         positions, foes = s["positions"], self._foes(s)
         houses = self._houses(s, squad.enemy)
+        # a house his lord has come to is nobody's goal any more, nor is one of the enemy they come from
+        self._free(
+            [
+                nr
+                for nr in squad.units
+                if self.goal.get(nr, ("foe",))[0] == "house" and self.goal[nr][1] not in houses
+            ]
+        )
         self._meet(s, squad, foes)
         if not squad.inside and not squad.done:
             self._on_the_way(s, squad, houses)
@@ -534,9 +539,7 @@ class Strikes:
                 orders.append((sorted(men), "raze", goal[1], "strike_house", squad.enemy))
             else:
                 orders.append((sorted(men), "attack", goal[1], "strike_guards", squad.enemy))
-        if loose and squad.inside:
-            orders.append((loose, "move", squad.gather, "strike_holds", squad.enemy))
-        elif loose:
+        if loose:
             for station, men in sorted(self._stations(s, squad, loose).items()):
                 reason = "strike_holds" if squad.outside is None else "strike_leaves"
                 reason = reason if squad.done else "strike_gathers"
@@ -668,7 +671,6 @@ class Strikes:
             self._work(s, squad, {nr: houses[nr] for nr in squad.group})
         else:
             squad.inside, squad.done, squad.outside = False, True, None
-            self._free([nr for nr in squad.units if self.goal.get(nr, ("house",))[0] == "house"])
 
     def _next(self, s, squad, houses):
         """Which of these houses in his castle they go at next, from where they stand and with the health they have; none when
@@ -808,15 +810,13 @@ class Strikes:
         keep = keeps.get(squad.enemy, here)
         order = sorted(units, key=lambda nr: (apart(positions[nr], keep), nr))
         squad.units, go = order[:STAY], order[STAY:]
-        self._free([nr for nr in go if self.goal.get(nr, ("house",))[0] == "house"])
         onward = self._squad(s, go, enemy)
         self.squads.append(onward)
         self.sent.append(onward)
 
-    def _gathered(self, s, squad, men=None):
+    def _gathered(self, s, squad, men):
         """Whether they begin: most of them stand at the tile where they gather, or they have waited long enough for the
-        others - or for a way there. `men`: who may be counted, all of them when it is not said."""
-        men = squad.units if men is None else men
+        others - or for a way there. `men`: who may be counted."""
         there = [nr for nr in men if apart(s["positions"][nr], squad.gather) <= THERE]
         if there and squad.there is None:
             squad.there = s["tick"]
@@ -874,7 +874,7 @@ class Strikes:
         positions = s["positions"]
         free = [nr for nr in squad.units if nr not in self.goal]
         most = len(squad.units) if most is None else most
-        if not free or len(squad.units) - len(free) >= most:
+        if not free:
             return
         blows = {nr: blows_for(house) for nr, house in houses.items()}
         men = {}

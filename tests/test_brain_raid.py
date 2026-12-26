@@ -699,3 +699,192 @@ def test_a_house_carries_the_health_the_list_names():
     assert raid.houses(table, (4,))[7].health == 140
     without = {"columns": table["columns"][:5], "rows": [table["rows"][0][:5]]}
     assert raid.houses(without, (4,))[7].health == 0
+
+
+# --- she believes her plans as much as they have come true (Daniel 24.12.2026: "[his words, kept local]") ---
+
+
+def test_a_raid_that_brought_nothing_makes_her_believe_less_once_it_is_over():
+    raids = raid.Raids()
+    raids.decide(picture(*CLUSTER))
+    promised = raids.sent[0][1].gold
+    assert promised > 0 and raids.believed() == 1
+    # as long as one of them is out it is not over
+    raids.decide(picture(*CLUSTER, at={61: (200, 100)}, tick=1500))
+    assert raids.believed() == 1
+    raids.decide(picture(*CLUSTER, at={}, tick=1600))
+    assert raids.believed() == pytest.approx(raid.TRUST / (promised + raid.TRUST))
+    # counted once
+    raids.decide(picture(*CLUSTER, at={}, tick=1700))
+    assert raids.believed() == pytest.approx(raid.TRUST / (promised + raid.TRUST))
+
+
+def test_what_came_makes_her_believe_more_but_never_more_than_the_plan():
+    raids = raid.Raids()
+    raids.promised = 1000.0
+    raids.tally["lit"] = {GRANARY: 1}
+    raids.tally["spread"] = {MARKET: 1}
+    worth = raid.WORTH[GRANARY] + raid.WORTH[MARKET]
+    assert raids.came() == worth
+    assert raids.believed() == pytest.approx((worth + raid.TRUST) / (1000 + raid.TRUST))
+    raids.tally["lit"] = {GRANARY: 100}
+    assert raids.believed() == 1
+
+
+def test_who_no_longer_believes_her_plans_sends_nobody_and_wants_no_new_slaves():
+    fresh, burnt_child = raid.Raids(), raid.Raids()
+    seen = picture(*CLUSTER)
+    _enemy, gold, size = fresh.offer(seen)
+    burnt_child.promised = 4 * raid.TRUST
+    offer = burnt_child.offer(seen)
+    assert offer is None or offer[1] < gold
+    burnt_child = raid.Raids()
+    burnt_child.promised = 100 * raid.TRUST
+    assert burnt_child.offer(seen) is None
+    assert burnt_child.decide(seen) == {} and burnt_child.waits(seen) == len(SLAVES)
+    assert size == raid.SQUAD and sorted(fresh.decide(seen)) == SLAVES
+
+
+# --- what no test had noticed when it was broken on purpose (reihenweise_kaputt.py, 26.12.2026) ---
+
+
+def test_only_his_shooters_become_more_and_new_blades_stand_at_his_campground():
+    now, then = 1000, 6000
+    more = raid.garrison(True, then) / raid.garrison(True, now)
+    new = raid.garrison(False, then) - raid.garrison(False, now)
+    assert more > 1 and new > 0
+    tile = (raid.CELL * 50 + raid.CELL // 2, raid.CELL * 50 + raid.CELL // 2)
+    for reach, times in ((0, 1), (BOWMAN, more)):
+        quiet, grown = raid.Fear([(tile, reach)]), raid.Fear([(tile, reach)], (), now, then)
+        assert grown.at(tile)[0] == pytest.approx(times * quiet.at(tile)[0])
+    blade = raid.Fear([(tile, 0)]).at(tile)[0]
+    assert raid.Fear([], (), now, then, [tile]).at(tile)[0] == pytest.approx(new * blade)
+
+
+def test_beside_one_of_two_burning_houses_is_beside_a_fire():
+    near, far = house(1, burns=True), house(2, corner=(400, 100), burns=True)
+    assert raid.Fear([], [near, far]).beside_fire((299, 100))
+    assert not raid.Fear([], [near, far]).beside_fire((350, 100))
+
+
+def test_the_middle_one_of_a_squad():
+    assert raid.middle_of([1, 2, 3], {1: (0, 0), 2: (10, 0), 3: (12, 0)}) == 2
+
+
+def test_the_house_a_plan_begins_with_has_a_slave():
+    ways = straight(GATHERS, {one.number: one for one in TOWN})
+    targets = {one.number: one for one in TOWN}
+    takes = {nr: ways[nr][1][-1] + 550 for nr in targets}
+    chances = dict.fromkeys(targets, 0.5)
+    for start in targets:
+        fires = raid.Fires(targets, (), {})
+        plan = raid._together(2, start, targets, takes, chances, fires, raid.GATHER)
+        assert start in plan.goals
+
+
+def test_two_who_go_at_a_house_light_it_more_likely_than_one():
+    raids = raid.Raids()
+    raids.aims, raids.chances = {61: 1, 62: 1, 63: 2}, {61: 0.5, 62: 0.5, 63: 0.25}
+    assert raids.claims() == {1: 0.75, 2: 0.25}
+
+
+def test_who_is_out_waits_for_nothing():
+    raids = raid.Raids()
+    raids.out, raids.goals = {61, 62}, {62: 1, 63: 1}
+    assert raids.waits(picture(*CLUSTER)) == 3
+
+
+def test_when_nobody_waits_any_more_the_time_of_the_next_ones_begins_anew():
+    raids, three = raid.Raids(), everybody(GATHERS, SLAVES[:3])
+    raids.decide(picture(*CLUSTER, at=three, tick=500))
+    raids.decide(picture(*CLUSTER, at={}, tick=600))
+    raids.decide(picture(*CLUSTER, at=three, tick=700))
+    assert raids.decide(picture(*CLUSTER, at=three, tick=500 + raid.PATIENCE)) == {}
+    assert sorted(raids.decide(picture(*CLUSTER, at=three, tick=700 + raid.PATIENCE))) == SLAVES[:3]
+
+
+def test_the_squad_whose_plan_is_the_oldest_comes_first():
+    raids = raid.Raids()
+    raids.out = set(SLAVES)
+    west, east = everybody((150, 100), SLAVES[:3]), everybody((150, 200), SLAVES[3:])
+    raids.planned = {**everybody(400, SLAVES[:2]), 63: 90, **everybody(100, SLAVES[3:])}
+    raids.goals, raids.parts = everybody(1), everybody(9999)
+    raids.aims, raids.chances = everybody(1), everybody(0.1)
+    seen = picture(*CLUSTER, at={**west, **east}, tick=700)
+    raids.decide(seen)
+    assert raids.planned[61] == 700 and raids.planned[64] == 100
+
+
+def test_who_stands_beside_a_house_and_who_only_stands_in_line_with_it():
+    at, side = house(1), house(1).side
+    x, y = at.corner
+    for tile in ((x - 2, y - 2), (x + side + 1, y + side + 1)):
+        assert raid.Raids._at(tile, at)
+    for tile in ((x - 3, y), (x + side + 2, y), (x, y + 60), (x + 60, y)):
+        assert not raid.Raids._at(tile, at)
+
+
+def test_who_went_away_from_his_house_has_his_time_anew():
+    raids = raid.Raids()
+    raids.out = {61}
+    beside, away = {61: (299, 101)}, {61: (290, 101)}
+    one = house(1)
+    for tick, at in ((500, beside), (540, beside), (600, away), (700, beside)):
+        assert raids.decide(picture(one, at=at, tick=tick)) == {61: 1}
+    assert raids.decide(picture(one, at=beside, tick=540 + raid.VAIN)) == {61: 1}
+    assert raids.decide(picture(one, at=beside, tick=700 + raid.VAIN)) == {}
+
+
+def test_a_fire_that_jumped_from_a_house_that_is_not_hers_is_not_hers():
+    raids = raid.Raids()
+    first, second = house(1, burns=True), house(2, MARKET, (300, 108), burns=True)
+    raids.decide(picture(first, house(2, MARKET, (300, 108)), at={}))
+    raids.decide(picture(first, second, at={}, tick=600))
+    assert raids.tally["spread"] == {}
+
+
+def test_the_danger_is_reckoned_for_the_tick_they_come_at(monkeypatch):
+    asked = []
+
+    class Seen(raid.Fear):
+        def __init__(self, foes, fires=(), now=0, then=0, camps=()):
+            asked.append((len(fires), now, then, list(camps)))
+            super().__init__(foes, fires, now, then, camps)
+
+    monkeypatch.setattr(raid, "Fear", Seen)
+    near, far = house(1), house(2, corner=(340, 100))
+    camp = house(7, raid.CAMP, (320, 120))
+    burning = house(3, corner=(300, 200), burns=True)
+    seen = picture(near, far, camp, burning, tick=500)
+    raid.Raids().offer(seen)
+    first = straight(GATHERS, {1: near})[1][1][-1]
+    assert asked == [(1, 500, 500 + first, [(320, 120)])]
+
+
+def test_what_others_go_at_and_what_she_goes_at_count_together(monkeypatch):
+    seen = []
+    monkeypatch.setattr(raid, "plans", lambda *a: seen.append(a[-1]) or dict.fromkeys(a[0]))
+    raids = raid.Raids()
+    raids._plans(picture(*CLUSTER, claimed={1: 0.5, 2: 0.2}), (6,), GATHERS, {1: 0.5})
+    assert seen == [{1: 0.75, 2: 0.2}]
+
+
+def test_who_goes_at_a_house_already_keeps_it_when_the_squad_is_led_anew():
+    raids = raid.Raids()
+    raids.out = set(SLAVES)
+    goals = raids.decide(picture(*CLUSTER, at=left(5), tick=1000))
+    raids.parts = everybody(9999)
+    # the farthest of them were given the hovel before: they keep it though others stand nearer
+    raids.aims = {**goals, **{}}
+    again = raids.decide(picture(*CLUSTER, at=left(5), tick=1000 + raid.AGAIN))
+    assert again == goals
+
+
+def test_the_slaves_who_fall_count_against_a_raid():
+    class Found:
+        gold, lost = 6 * raid.PAYS + 3 * raid.SLAVE_COSTS, 3
+
+    raids = raid.Raids()
+    assert raids._pays(Found, 6)
+    Found.lost = 4
+    assert not raids._pays(Found, 6)
