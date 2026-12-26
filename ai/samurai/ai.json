@@ -5,8 +5,8 @@
  "balance": "base game first; a balance mod such as the Liga comes later as its own values (Daniel 20.12.2026, answer 'Ja, Grundspiel' to: 'Gilt das Grundspiel als Standard für die ganze neue KI?')",
  "stance": "defend",
  "stance_note": "\"defend\": she defends and raids, raises no host and goes against no lord. \"conquer\": she raises a host and goes for the lords (as until 25.12.2026). Daniel 25.12.2026: \"[his words, kept local].\" What each word does: the head of ai/brain/army.py.",
- "retool_fletchers": false,
- "retool_note": "true: she sets her fletchers to crossbows where a crossbow leaves more gold than a bow (ai/run.py, tools). OFF until Daniel says yes to the command: game command 33 [building number, ware 18, building uid], measured on a blacksmith in the Team-Liga on 06.10.2026 and on fletchers in the base game on 26.12.2026 - two of them made 4 crossbows in 5,000 ticks (DD-Berichte/SAI/belege/2026-12-26_werkstaetten/hand1_ergebnis.txt; BEFEHLE.md section 13; Daniel 23.12.2026: a missing command goes before him first).",
+ "retool_fletchers": true,
+ "retool_note": "true: she sets her fletchers to crossbows where a round of crossbows leaves more gold than one of bows (ai/run.py, crossbows_pay). ON since Daniel said yes on 26.12.2026: game command 33 [building number, ware 18, building uid], tried in the base game by hand and in two matches of 26.12.2026 (DD-Berichte/SAI/belege/2026-12-26_werkstaetten/hand1_ergebnis.txt, armbrust_gegen_lanze.txt; BEFEHLE.md section 13). false: her fletchers make bows.",
  "abilities": "all",
  "fairness": [
   "F1",

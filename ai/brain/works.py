@@ -87,8 +87,8 @@ WORKS = {
 # rest of a crew that is not all of one kind - an iron mine has a miner and an iron fetcher (iron_mine.json,
 # employees; team probe 18, 25.12.2026: 13 mines with 13 units of type 31 and 13 of type 32 - while she counted
 # the miners alone, every mine was a workplace short of a worker for good, and its peasant was held back for it)
-# the pieces of wood a workshop takes from her stockpile for one piece of its ware. Without it bows and spears were
-# reckoned as if their wood were free (the third checker's P15, 25.12.2026)
+# the pieces of wood a workshop takes from her stockpile for one round. Without it bows and spears were reckoned as if
+# their wood were free (the third checker's P15, 25.12.2026)
 CROSSBOWS = (
     18  # source: shc-lexicon goods.json, "rt" - beside the bow (17) and before the spear (19)
 )
@@ -212,10 +212,19 @@ def round_ticks(ware, way):
     return WORK_TICKS[ware] + fetching + 2 * to_armoury * A_TILE + A_WARE
 
 
+def a_round(ware, price, wood):
+    """The gold a round of a workshop leaves: its pieces at `price` each, less the wood it takes at `wood` a piece."""
+    return A_ROUND * price - WOOD_TAKEN[ware] * wood
+
+
+def wood_in(ware, pieces):
+    """The wood so many pieces of this ware took from her stockpile; none for a ware no workshop of hers makes of it."""
+    return pieces * WOOD_TAKEN.get(ware, 0) / A_ROUND
+
+
 def by_place(ware, way, price, wood, month):
-    """The gold its worker brings in a month of so many ticks: his pieces at `price`, less their wood at `wood`."""
-    gold = A_ROUND * price - WOOD_TAKEN[ware] * wood
-    return month / round_ticks(ware, way) * gold
+    """The gold its worker brings in a month of so many ticks at a place with this `way`."""
+    return month / round_ticks(ware, way) * a_round(ware, price, wood)
 
 
 def choose(

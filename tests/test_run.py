@@ -5938,9 +5938,9 @@ def test_a_chain_with_people_in_it_that_brings_nothing_for_her_last_months_is_wo
 
 
 def test_the_wood_a_workshop_takes_from_her_stockpile_is_no_gain_of_its_chain():
-    # P15: bows and spears were reckoned as if their wood were free. A spear takes 1 wood, a bow 2 (read from the
-    # game's code, shc-lexicon worker_states) - at what the market pays for wood, or at what it costs her there in
-    # a month in which she bought wood
+    # P15: bows and spears were reckoned as if their wood were free. A round of spears takes 1 wood, one of bows 2 (read
+    # from the game's code, shc-lexicon worker_states), and makes one and a half pieces - at what the market pays for
+    # wood, or at what it costs her there in a month in which she bought wood
     assert run.works.WOOD_TAKEN == {W.SPEARS: 1, W.BOWS: 2, W.CROSSBOWS: 3}
     castle = {"buildings": {"2:3": 1, "2:19": 1, "2:14": 1}, "workers": {"2:3": 1, "2:18": 1}}
     p, said, notes, bridge, world, locked = seated(known={}, first=castle)
@@ -5949,11 +5949,13 @@ def test_the_wood_a_workshop_takes_from_her_stockpile_is_no_gain_of_its_chain():
     p.step(scene(MONTH + 100, world, wood=10, wares={W.SPEARS: 4}, **quiet))
     p.step(scene(2 * MONTH + 1, world, wood=10, wares={W.SPEARS: 4}, **quiet))
     sells, wood, costs = p.prices[W.SPEARS], p.prices[W.WOOD], p.buying[W.WOOD]
-    assert p.value(W.SPEARS) == 4 * (sells - wood) == notes.of("month")[-1]["worth"]["spears"]
+    rounds = 4 / 1.5
+    assert p.value(W.SPEARS) == pytest.approx(4 * sells - rounds * wood)
+    assert notes.of("month")[-1]["worth"]["spears"] == round(4 * sells - rounds * wood, 1)
     p.bought = {W.WOOD: 5}
     p.step(scene(2 * MONTH + 100, world, wood=10, wares={W.SPEARS: 8}, **quiet))
     p.step(scene(3 * MONTH + 1, world, wood=10, wares={W.SPEARS: 8}, **quiet))
-    assert notes.of("month")[-1]["worth"]["spears"] == 4 * (sells - costs)
+    assert notes.of("month")[-1]["worth"]["spears"] == round(4 * sells - rounds * costs, 1)
 
 
 def test_gold_that_changes_before_bought_wood_shows_lets_no_second_purchase_out():
@@ -7221,19 +7223,24 @@ def retools(bridge):
 def test_her_fletchers_are_set_to_crossbows_only_when_her_selection_says_so():
     guard = archers(run.army.GUARD_SIZE)
     castle = {"buildings": dict(ARMED, **{"2:12": 2}), "workers": {"2:3": 1, "2:4": 2}}
-    # off, as her selection file has it until Daniel has seen the command: nothing is sent
+    # off: nothing is sent
     p, said, notes, bridge, world, locked = seated()
     fletchers(world)
     p.step(scene(3, world, guard, **castle))
     assert retools(bridge) == [] and not p.retool
-    # on: one command for each fletcher, once - a crossbow leaves 30 - 3 x 4 = 18 gold, a bow 15 - 2 x 4 = 7.
+    # on: one command for each fletcher, once - a round is one and a half pieces: 45 - 3 x 4 = 33 gold with crossbows,
+    # 22.5 - 2 x 4 = 14.5 with bows.
     # This stand-in's list has no column for the game's mark of a building: it goes out as 0
     p, said, notes, bridge, world, locked = seated(retool=True)
     fletchers(world)
     p.step(scene(3, world, guard, **castle))
     assert retools(bridge) == [[70, W.CROSSBOWS, 0], [71, W.CROSSBOWS, 0]]
     line = [text for text in said if "stellt ihre Bogenmacher auf Armbrüste um" in text]
-    assert len(line) == 1 and "Eine Armbrust lässt 18 Gold" in line[0] and "ein Bogen 7" in line[0]
+    assert (
+        len(line) == 1
+        and "lässt 33 Gold (Preis 30, 3 Holz zu 4)" in line[0]
+        and "mit Bögen 14." in line[0]
+    )
     order = orders(notes, "retool")[-1]
     told = (order["building"], order["ware"], order["purpose"], order["answer"])
     assert told == (71, W.CROSSBOWS, "income", "queued")
@@ -7243,6 +7250,15 @@ def test_her_fletchers_are_set_to_crossbows_only_when_her_selection_says_so():
     world.buildings.append((72, 2, 12, HOME[0] + 30, HOME[1], 0, 0))
     p.step(scene(5, world, guard, **dict(castle, buildings=dict(ARMED, **{"2:12": 3}))))
     assert [values[0] for values in retools(bridge)] == [70, 71, 72]
+
+
+def test_a_halt_earlier_in_the_same_look_sends_no_command_to_her_workshops():
+    p, said, notes, bridge, world, locked = seated(Bridge(unstamped_orders=("werbe",)), retool=True)
+    fletchers(world)
+    castle = {"buildings": dict(ARMED, **{"2:12": 2}), "workers": {"2:3": 1, "2:4": 2}}
+    p.step(scene(3, world, gold=2000, peasants=10, **castle))
+    assert p.stopped and orders(notes, "recruit")[0]["answer"] == "not_stamped"
+    assert retools(bridge) == []
 
 
 def test_a_command_for_a_workshop_the_game_refuses_ends_it_for_the_match():
@@ -7255,20 +7271,25 @@ def test_a_command_for_a_workshop_the_game_refuses_ends_it_for_the_match():
     p.step(scene(3, world, guard, **castle))
     assert len(retools(bridge)) == 1 and p.retool_off
     assert "Ihre Bogenmacher bauen in diesem Gefecht weiter Bögen." in " ".join(said)
+    assert p.made_of(W.BOWS) == W.BOWS  # and she reckons with bows
     p.step(scene(4, world, guard, **castle))
     assert len(retools(bridge)) == 1
 
 
 def test_no_fletcher_is_set_to_crossbows_where_a_bow_leaves_more(monkeypatch):
-    # another balance: a crossbow sells for less than its wood and a bow's gain
-    cheap = list(SALE_WORDS)
-    cheap[W.CROSSBOWS] = 60
-    monkeypatch.setattr(sys.modules[__name__], "SALE_WORDS", cheap)
-    p, said, notes, bridge, world, locked = seated(retool=True)
-    fletchers(world)
+    # another balance: a round with bows leaves 14.5 gold. At 17 gold a piece crossbows leave 25.5 - 12 = 13.5 and at 18
+    # they leave 15 - and what she orders and what she reckons with (made_of) go by the same rule
     castle = {"buildings": dict(ARMED, **{"2:12": 2}), "workers": {"2:3": 1, "2:4": 2}}
-    p.step(scene(3, world, archers(run.army.GUARD_SIZE), **castle))
-    assert retools(bridge) == []
+    for price, makes in ((17, W.BOWS), (18, W.CROSSBOWS)):
+        words = list(SALE_WORDS)
+        words[W.CROSSBOWS] = 5 * price  # the market's list has the price of five
+        monkeypatch.setattr(sys.modules[__name__], "SALE_WORDS", words)
+        p, said, notes, bridge, world, locked = seated(retool=True)
+        fletchers(world)
+        p.step(scene(3, world, archers(run.army.GUARD_SIZE), **castle))
+        assert p.prices[W.CROSSBOWS] == price and p.made_of(W.BOWS) == makes
+        assert len(retools(bridge)) == (2 if makes == W.CROSSBOWS else 0)
+    assert p.made_of(W.SPEARS) == W.SPEARS
 
 
 def test_the_crossbows_of_her_fletchers_count_for_their_chain_at_the_crossbows_price():
@@ -7281,8 +7302,9 @@ def test_the_crossbows_of_her_fletchers_count_for_their_chain_at_the_crossbows_p
     p.step(scene(MONTH + 100, world, wares={W.CROSSBOWS: 3, W.BOWS: 1}, **quiet))
     p.step(scene(2 * MONTH + 1, world, wares={W.CROSSBOWS: 3, W.BOWS: 1}, **quiet))
     month = notes.of("month")[-1]
-    # 3 x 30 and 1 x 15 gold, less the wood they took - 3 x 3 and 1 x 2 pieces at the 1 gold the market pays
-    assert month["made"]["bows"] == 4 and month["worth"]["bows"] == 105 - 11
+    # 3 x 30 and 1 x 15 gold, less the wood they took at the 1 gold the market pays: a round makes one and a half pieces
+    # and takes three pieces of wood for crossbows, two for bows - 6 and 1.3
+    assert month["made"]["bows"] == 4 and month["worth"]["bows"] == round(105 - 6 - 4 / 3, 1)
 
 
 def test_whether_she_retools_is_read_from_her_selection_file(tmp_path):
@@ -7296,8 +7318,8 @@ def test_whether_she_retools_is_read_from_her_selection_file(tmp_path):
     ):
         chosen.write_text(text, encoding="utf-8")
         assert run.retools(str(chosen)) is wanted
-    # the file of this repo: off until Daniel has seen the command
-    assert run.retools(run.SELECTION) is False
+    # the file of this repo: on since Daniel's yes of 26.12.2026
+    assert run.retools(run.SELECTION) is True
 
 
 # --- her living quarter (25.12.2026): hovels, inns and the market stand apart from her stockpile ---

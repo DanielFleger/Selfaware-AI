@@ -431,8 +431,7 @@ class Player:
         # whether she goes for the lords ("conquer") or defends and raids only ("defend"): ai/samurai/ai.json, read
         # by her starter; ai/brain/army.py says what each means
         self.stance = stance
-        # whether she sets her fletchers to crossbows (ai/samurai/ai.json, "retool_fletchers"): off until Daniel has
-        # seen the command - it is read from the PC's notes and has not been tried on a fletcher or in the base game
+        # whether she may set her fletchers to crossbows (ai/samurai/ai.json, "retool_fletchers"; crossbows_pay)
         self.retool = retool
         # place of hers -> {house its slaves go to light: how likely it is lit}: shared by all her places of a match,
         # so that what one of them goes at counts in what the others plan. A Player of its own has a board of its own
@@ -1918,12 +1917,12 @@ class Player:
                         continue
                 crew = (self.staff[ware] + staff[ware]) / 2
                 income = pieces * self.prices[ware]
-                wood = pieces * works.WOOD_TAKEN.get(ware, 0)
+                wood = works.wood_in(ware, pieces)
                 for other in works.ALSO_MADE.get(ware, ()):
                     # the other ware a workshop of this chain makes: her fletchers' crossbows count for their chain
                     more = max(0, self.made.get(other, 0) - self.bought.get(other, 0))
                     income += more * self.prices.get(other, 0)
-                    wood += more * works.WOOD_TAKEN.get(other, 0)
+                    wood += works.wood_in(other, more)
                     pieces += more
                 gold = works.worth(1, income, crew, wood * wood_price)
                 self.sums.setdefault(ware, []).append(gold)
@@ -3223,11 +3222,21 @@ class Player:
         them (probe 9) two more hovels stood there at tick 3000."""
         return CUSHION + PER_HEAD * max(0, GROWN - picture["population"])
 
+    def crossbows_pay(self):
+        """Whether her fletchers are to make crossbows: her selection allows it, the game has not refused the command in
+        this match, and a round with crossbows leaves more gold than one with bows. The one rule for what she orders
+        (tools) and for what she reckons with (made_of)."""
+        if not self.retool or self.retool_off or not self.prices:
+            return False
+        return self.round_gold(works.CROSSBOWS) > self.round_gold(works.BOWS)
+
+    def round_gold(self, ware):
+        """The gold a round with this ware leaves, its wood at what the market takes for it (works.a_round)."""
+        return works.a_round(ware, self.prices.get(ware, 0), self.wood_price())
+
     def made_of(self, ware):
-        """What the workshops of this chain make: a crossbow where her selection sets her fletchers to it (tools)."""
-        return (
-            works.CROSSBOWS if ware == works.BOWS and self.retool and not self.retool_off else ware
-        )
+        """What the workshops of this chain make: her fletchers crossbows where that pays (crossbows_pay)."""
+        return works.CROSSBOWS if ware == works.BOWS and self.crossbows_pay() else ware
 
     def shop_gold(self, ware, place):
         """The gold a month the worker of a workshop at this place of her plan brings (works.by_place), as far as what
@@ -3471,21 +3480,13 @@ class Player:
         return -int(-pieces // 1)
 
     def tools(self, view, picture):
-        """Her fletchers make crossbows where a crossbow leaves more gold than a bow - its price less the wood it
-        takes, at what the market takes for wood (Daniel 25.12.2026: "[his words, kept local]"). One command for each fletcher she has not set yet (hands.produce,
-        the click on the crossbow in his panel). What that brings her month ends count: his crossbows are the
-        ware of his chain like his bows.
-        Only when her selection says so (`retool`): in the base game the command has been tried on fletchers since
-        26.12.2026 (belege/2026-12-26_werkstaetten/hand1_ergebnis.txt: two of them made crossbows), and whether she
-        uses it is Daniel's to decide. A command the game refuses ends it for this match."""
-        if not self.retool or self.retool_off or self.stopped or not self.prices:
-            return
-        wood = (self.buying or {}).get(works.WOOD) or self.prices.get(works.WOOD, 0)
-
-        def left(ware):
-            return self.prices.get(ware, 0) - works.WOOD_TAKEN[ware] * wood
-
-        if left(works.CROSSBOWS) <= left(works.BOWS):
+        """Her fletchers make crossbows where that pays (crossbows_pay): one command for each fletcher she has not set
+        yet (hands.produce, the click on the crossbow in his panel). What that brings her month ends count: his
+        crossbows are the ware of his chain like his bows. Daniel said yes to the command on 26.12.2026.
+        Measured in probes 10 to 15 (belege/2026-12-26_werkstaetten/armbrust_gegen_lanze.txt): with the same way to the
+        wood a workshop brings 20 to 30 of 100 more gold a month with crossbows than with spears.
+        A command the game refuses ends it for this match."""
+        if self.stopped or not self.crossbows_pay():
             return
         tick = view["tick"]
         for number, uid in self.fletchers:
@@ -3511,15 +3512,15 @@ class Player:
             self.retooled.add((number, uid))
             if self.once_for("retool", "crossbows"):
                 self.say(
-                    "Takt %d: stellt ihre Bogenmacher auf Armbrüste um: Eine Armbrust lässt %d Gold (Preis %d, "
-                    "%d Holz zu %g), ein Bogen %d. Zweck: %s."
+                    "Takt %d: stellt ihre Bogenmacher auf Armbrüste um: Ein Arbeitsgang bringt im Schnitt eineinhalb "
+                    "Armbrüste und lässt %d Gold (Preis %d, %d Holz zu %g), mit Bögen %d. Zweck: %s."
                     % (
                         tick,
-                        left(works.CROSSBOWS),
+                        self.round_gold(works.CROSSBOWS),
                         self.prices.get(works.CROSSBOWS, 0),
                         works.WOOD_TAKEN[works.CROSSBOWS],
-                        wood,
-                        left(works.BOWS),
+                        self.wood_price(),
+                        self.round_gold(works.BOWS),
                         PURPOSE_TEXT["income"],
                     )
                 )

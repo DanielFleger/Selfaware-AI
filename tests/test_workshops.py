@@ -270,6 +270,31 @@ def test_what_a_workshop_brings_is_said_with_its_place_and_what_it_makes(town):
     assert len(armoury) == 1 and "die Werkstätten dafür kommen gleich danach" in armoury[0]
 
 
+def test_every_fletcher_she_builds_is_set_to_crossbows_once_and_only_beyond_her_cushion_of_gold():
+    castle, before, asked_at = Town(rich=0), [], []
+    p, _said = opening.playing(castle, **CROSSBOWS)
+    cushion = p.growth_gold
+
+    def noted(picture):
+        asked_at.append((picture["gold"], cushion(picture)))
+        return cushion(picture)
+
+    p.growth_gold = noted
+
+    def income(castle, p):
+        castle.gold += 60  # 1,600 a month: past her cushion some time in the third one
+        ordered = [line for line in p.journal.of("decision") if line["wanted"] == "BT_FLETCHER"]
+        before.extend(asked_at[-1:] * (len(ordered) - len(before)))
+
+    opening.play(castle, p, 3000, watch=income)
+    fletchers = [b[0] for b in castle.standing if b[1] == FLETCHER]
+    asked = [line for line in p.journal.of("order") if line["verb"] == "retool"]
+    assert len(fletchers) >= 2 and sorted(line["building"] for line in asked) == sorted(fletchers)
+    assert {line["ware"] for line in asked} == {works.CROSSBOWS}
+    price = p.price[works.FLETCHER]["gold"]
+    assert before and all(gold >= kept + price for gold, kept in before)
+
+
 # trees around the place where the game puts her stockpile, and nothing that draws it away from there
 NEAR = {
     "trees": [(HOME[0] + 5 + 3 * i, HOME[1] + 8 + 3 * j) for i in range(7) for j in range(5)],
@@ -473,6 +498,8 @@ def test_the_tiles_of_the_wall_around_her_granary_are_no_place_for_a_workshop():
 
 def test_a_workshop_is_due_only_after_its_first_round():
     p, _said = opening.playing(Town(), **CROSSBOWS)
+    assert p.made_of(works.BOWS) == works.BOWS  # no price is read yet
+    p.prices, p.buying = {works.BOWS: 15, works.CROSSBOWS: 30, works.WOOD: 1}, {works.WOOD: 4}
     old, young, unknown = (10, 10), (20, 20), (30, 30)
     p.corners = {FLETCHER: [old, young, unknown]}
     p.shop_ways = {old: (5, 5), young: (5, 5)}
