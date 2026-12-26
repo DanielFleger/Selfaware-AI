@@ -18,8 +18,8 @@ What a strike does:
             arrows on the way
   the way   (_route) around his castle, out of reach of his shooters, to the place from which they will tear most down;
             a place farther off has to bring more. A few of them tear down what stands beside the way. At that place they
-            wait for each other and go in together: what a castle takes off them in a tick is the same for two of them
-            and for ten (verlust_je_takt.txt)
+            wait for each other and go in together: what a castle takes off them in a tick hardly grows with their
+            number, 113 health for two of them and 135 for ten and more (verlust_je_takt.txt)
   inside    (_inside) all of them go from one group of houses that stand together to the next, to the one that brings most
             in a tick. It is reckoned with the health they have left and with what each of his shooters takes off them, by
             how far they are from the lord: his shooters all run to the keep when they come (SHOTS). Among these houses
@@ -257,8 +257,8 @@ class Strikes:
     """Her assassins. decide() says for every one of them who is out what he does now; the others stay with her other
     fighters at home (army.py). It takes these things of the picture: "me", "tick", "positions", "kinds", "army", "home",
     "keeps", "enemies", "threats", "approaching", "hostile" and "hostile_kinds", "lord_tiles", "defence_kinds", "houses",
-    "idle", "roads" (ai/brain/roads.py), "unreachable" - the enemy fighters her men could not get at - and "struck": enemy
-    -> the assassins of her other places who are out against him."""
+    "idle", "roads", "around" and "stands" (ai/brain/roads.py), "unreachable" - the enemy fighters her men could not get
+    at - and "struck": enemy -> the assassins of her other places who are out against him."""
 
     def __init__(self):
         self.squads = []
@@ -344,6 +344,7 @@ class Strikes:
         if s.get("houses") is None:
             return []
         self._look(s)
+        self._beaten(s)
         if not self.begun:
             self._adopt(s)
             self.begun = True
@@ -434,6 +435,37 @@ class Strikes:
             elif tick - heard >= AGAIN:
                 self.still[nr][1] = tick
                 self.again.add(nr)
+
+    def _beaten(self, s):
+        """An enemy whose keep has fallen while they were out against him, by another player's hand: they go on to the
+        nearest one who is left when they are enough for a strike. Else they are her fighters at home again."""
+        gone = [
+            squad
+            for squad in self.squads
+            if squad.enemy not in s["keeps"] or squad.enemy not in s["enemies"]
+        ]
+        for squad in gone:
+            self.squads.remove(squad)
+            self._free(squad.units)
+            enemy = self._nearest(s, squad) if len(squad.units) >= SMALLEST else None
+            if enemy is not None:
+                self._onward(s, squad.units, enemy)
+
+    def _nearest(self, s, squad):
+        """The nearest other enemy who still has houses to tear down, or None."""
+        here = s["positions"][raid.middle_of(squad.units, s["positions"])]
+        others = [
+            place
+            for place in s["enemies"]
+            if place != squad.enemy and place in s["keeps"] and self._houses(s, place)
+        ]
+        return min(others, key=lambda place: (apart(here, s["keeps"][place]), place), default=None)
+
+    def _onward(self, s, units, enemy):
+        """These go on from one castle to the next."""
+        squad = self._squad(s, units, enemy)
+        self.squads.append(squad)
+        self.sent.append(squad)
 
     def _free(self, units):
         for nr in list(units):
@@ -548,7 +580,7 @@ class Strikes:
 
     def _on_the_way(self, s, squad, houses):
         """Until they are all where they go in: whoever comes by a house outside, where nobody shoots, tears it down. Then all
-        of them go in at once: what his castle takes off them in a tick is the same for two of them and for ten
+        of them go in at once: what his castle takes off them in a tick hardly grows with their number
         (verlust_je_takt.txt)."""
         positions, lord = s["positions"], self._lord(s, squad.enemy)
         near = min(apart(positions[nr], lord) for nr in squad.units)
@@ -594,17 +626,24 @@ class Strikes:
         return [*([out] if out != here else []), *best[STAGE:-STAGE:STAGE], best[-1]], len(best)
 
     def _out(self, s, here):
-        """The tile from which their way leads: where they stand, or, in reach of the shooters around an enemy lord, the first
-        tile out of it straight away from him."""
+        """The tile from which their way leads: where they stand, or, in reach of the shooters around an enemy lord, a tile
+        out of it that somebody can stand on - straight away from him, or the nearest one to that."""
+        stands = s.get("stands") or (lambda tile: True)
         for place in s["enemies"]:
             if place in s["keeps"] and self._hurt(s, place)["inside"]:
-                lord = self._lord(s, place)
+                lord, wide = self._lord(s, place), RING + AWAY
                 far = apart(here, lord)
                 if far <= RING + 2:
-                    wide = (RING + AWAY) / max(far, 1)
-                    return tuple(
-                        round(at + (now - at) * wide) for now, at in zip(here, lord, strict=True)
+                    out = tuple(
+                        round(at + (now - at) * wide / max(far, 1))
+                        for now, at in zip(here, lord, strict=True)
                     )
+                    if stands(out):
+                        return out
+                    side = range(-wide, wide + 1)
+                    edge = {(x, y) for x in side for y in side if max(abs(x), abs(y)) == wide}
+                    found = [tile for x, y in edge if stands(tile := (lord[0] + x, lord[1] + y))]
+                    return min(found, key=lambda tile: (apart(tile, out), tile), default=here)
         return here
 
     def _shut(self, s, here):
@@ -661,8 +700,8 @@ class Strikes:
         return gold + COSTS * self._alive(men, health - self._leaving(lord, at, hurt))
 
     def _inside(self, s, squad, houses):
-        """Inside all of them go together from one group of houses to the next: they are hit as much whether they are two or
-        ten, and his spearmen come upon all of them at once. When no group is worth it any more they leave: whoever comes
+        """Inside all of them go together from one group of houses to the next: they are hit little less when they are few,
+        and his spearmen come upon all of them at once. When no group is worth it any more they leave: whoever comes
         out goes on tearing down what stands outside, where nobody shoots at him."""
         squad.group = {nr for nr in squad.group if nr in houses}
         if not squad.group:
@@ -797,22 +836,14 @@ class Strikes:
     def _go_on(self, s, squad):
         """They are done with a castle: all but STAY of them set off against the nearest enemy who still has houses to tear
         down, if they are enough for a strike."""
-        units, positions, keeps = squad.units, s["positions"], s["keeps"]
-        here = positions[raid.middle_of(units, positions)]
-        others = [
-            place
-            for place in s["enemies"]
-            if place != squad.enemy and place in keeps and self._houses(s, place)
-        ]
-        if len(units) - STAY < SMALLEST or not others:
+        units, positions = squad.units, s["positions"]
+        enemy = self._nearest(s, squad)
+        if len(units) - STAY < SMALLEST or enemy is None:
             return
-        enemy = min(others, key=lambda place: (apart(here, keeps[place]), place))
-        keep = keeps.get(squad.enemy, here)
+        keep = s["keeps"][squad.enemy]
         order = sorted(units, key=lambda nr: (apart(positions[nr], keep), nr))
         squad.units, go = order[:STAY], order[STAY:]
-        onward = self._squad(s, go, enemy)
-        self.squads.append(onward)
-        self.sent.append(onward)
+        self._onward(s, go, enemy)
 
     def _gathered(self, s, squad, men):
         """Whether they begin: most of them stand at the tile where they gather, or they have waited long enough for the

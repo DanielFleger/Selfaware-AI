@@ -204,6 +204,10 @@ def houses(table, enemies):
         if owner in enemies and kind in WORTH:
             burns = bool(fire is not None and row[fire])
             left = row[health] if health is not None else 0
+            if health is not None and left is not None and left <= 0:
+                # its last blow has fallen, and it is still in the list for this tick. In probe 14 of 26.12.2026 the strike
+                # divided by the blows it still took: none
+                continue
             found[number] = House(number, owner, kind, (x, y), burns, left)
     return found
 
@@ -405,8 +409,9 @@ def plan(number, roads, targets, fear, burning=(), sent=None):
     return plans((number,), roads, targets, fear, burning, sent)[number]
 
 
-def plans(sizes, roads, targets, fear, burning=(), sent=None):
-    """{size: the best a squad of so many slaves can do now, or None} (plan)."""
+def plans(sizes, roads, targets, fear, burning=(), sent=None, held=()):
+    """{size: the best a squad of so many slaves can do now, or None} (plan). `held`: the houses they are on their way to
+    already. They keep to them unless something else is STAYS times as good."""
     there = {nr: house for nr, house in targets.items() if nr in roads and house.kind != CAMP}
     if not there:
         return dict.fromkeys(sizes)
@@ -425,6 +430,16 @@ def plans(sizes, roads, targets, fear, burning=(), sent=None):
             ),
             key=lambda plan: plan.score,
         )
+        own = {nr: there[nr] for nr in held if nr in there}
+        if own and not set(best.goals) <= set(own):
+            tries = (
+                _together(number, nr, own, takes, chances, fires, math.inf)
+                for nr in first
+                if nr in own
+            )
+            same = max(tries, key=lambda plan: plan.score)
+            if same.score > 0 and best.score < STAYS * same.score:
+                best = same
         found[number] = best if best.score > 0 else None
     return found
 
@@ -475,12 +490,21 @@ CANDIDATES = 40  # source: own choice SAI 26.12.2026 - so many houses of each en
 FIREPROOF = 2000  # source: shc-lexicon fire_rules.json - ticks for which a house that was put out does not burn again
 VAIN = 450  # source: own choice SAI 26.12.2026, not measured - Daniel's to decide: ticks a slave stands at a house that does
 # not burn before she takes it for one he cannot light. Nine of ten burn within 278 (feuer_zahlen.txt)
+STAYS = 1.5  # source: own choice SAI 26.12.2026, not measured - Daniel's to decide: a new goal has to be so many times as good
+# as the one a squad is on its way to before it turns round
+LIT_BY = 200  # source: belege/2026-12-26_raubzug/feuer_zahlen.txt - three of four houses burn within 199 ticks of a slave's first
+# look at them: one that begins to burn so long after he was there is his
+SLAVE_PACE = (
+    10  # source: belege/2026-12-26_raubzug, plan_an_der_partie.py - ticks a slave needs for a tile
+)
 PAYS = 20  # source: own choice SAI 26.12.2026, not measured - Daniel's to decide: gold a raid has to cost the enemy for each
 # slave before she recruits new ones for it
 SURVEY = 400  # source: own choice SAI 26.12.2026 - ticks for which she goes by one reckoning of what a new squad would bring
 TRUST = 400  # source: own choice SAI 26.12.2026 - Daniel's to decide: gold - she begins a match as if so much had been promised
-# and had come: the plan of one raid (the middle one of 199: 412). Replayed over that night's plans 429 of 2047 slaves would
-# have set off, most of them where the raids did bring something (glaube_nachgespielt.txt)
+# and had come: the plan of one raid (the middle one of 199: 412)
+FORGETS = 4000  # source: own choice SAI 26.12.2026 - Daniel's to decide: ticks, five game months, after which half of what she has
+# seen of her raids counts: his guards fall and his army leaves, so she tries it again. Replayed over that night's plans 641
+# of 2047 slaves would have set off, for 6353 of the 11965 gold that came (glaube_nachgespielt.txt)
 
 
 def apart(one, other):
@@ -507,7 +531,14 @@ class Raids:
         self.parts = {}  # slave whose squad still goes together -> the tick at which it is to part
         self.planned = {}  # slave -> the tick his squad was last planned at
         self.there = {}  # slave -> the tick since when he stands at his house
+        self.last = {}  # slave with a goal -> (the tile, the tick) she last saw him at
+        # house -> (the tick at which a slave sent to light it was last at it, or fell so near that he may have been, whether
+        # she saw him there)
+        self.stood = {}
         self.out = set()  # the slaves who have set off from her keep
+        self.homeward = (
+            set()
+        )  # those of them who have given up: they get no new house before they are back
         self.since = None  # the tick since when slaves wait at her keep
         self.burnt = {}  # house -> the last tick she saw it burn
         self.vain = {}  # house -> until when nobody goes there: a slave stood at it, and it did not burn
@@ -515,7 +546,9 @@ class Raids:
         self.sent = []  # the squads that set off at this picture: [(units, Plan, {house: kind} of its goals)]
         self.offered = None  # (the tick, what a wave would bring now: (enemy, gold for each slave, size), or None)
         self.running = []  # [(slaves, gold)] of the raids that are not over yet: who set off, and what their plan promised
-        self.promised = 0.0  # what the plans of the raids that are over had promised
+        # what the plans of the raids that are over had promised, and what her raids have brought: what is FORGETS ticks ago
+        # counts half (believed)
+        self.promised, self.brought, self.seen = 0.0, 0.0, None  # the tick they are faded to
         # since the start of the match: slaves who set off, slaves lost, houses that burnt while one of hers stood at
         # them and houses their fire took, by kind, and what the plans said they would cost and lose
         self.tally = {"sent": 0, "lost": 0, "lit": {}, "spread": {}, "gold": 0.0, "fall": 0.0}
@@ -537,9 +570,9 @@ class Raids:
 
     def believed(self):
         """How much of what a plan promises she believes: as much as has come true of the raids that are over. In six probe
-        matches of 26.12.2026 her plans promised 98,204 gold and 11,965 came, for 1,716 slaves who fell, and until the last
-        ticks she sent one squad after the other by them (sklaven_gerechnet_gegen_gekommen.txt)."""
-        return min(1.0, (self.came() + TRUST) / (self.promised + TRUST))
+        matches of 26.12.2026 her plans promised 98,204 gold, and houses worth 13,365 burnt, for 1,716 slaves who fell; until
+        the last ticks she sent one squad after the other by them (verbrannt_gegen_gezaehlt.txt)."""
+        return min(1.0, (self.brought + TRUST) / (self.promised + TRUST))
 
     def decide(self, s):
         """{slave: house number} of those who go at a house now."""
@@ -547,13 +580,26 @@ class Raids:
         self.sent = []
         self.tally["lost"] += len(self.known - set(slaves))
         self.known = set(slaves)
+        if self.seen is None:
+            # she has come into a match with slaves in the field already: whoever stands nearer to a house of an enemy than
+            # to her keep is on a raid. They were sent home from beside his granary (the eleventh checker's R13, 26.12.2026)
+            self.out |= {
+                nr
+                for nr in slaves
+                if any(
+                    apart(house.corner, positions[nr]) < apart(s["home"], positions[nr])
+                    for house in s["houses"].values()
+                )
+            }
         self._look(s)
         waiting = [nr for nr in slaves if self._waits(nr) and self._home(s, nr)]
         if not waiting:
             self.since = None
         elif self.since is None:
             self.since = tick
-        due = self._squads([nr for nr in slaves if nr in self.out], positions)
+        due = self._squads(
+            [nr for nr in slaves if nr in self.out and nr not in self.homeward], positions
+        )
         if waiting:
             size = self._size(s)
             if len(waiting) >= size or tick - self.since >= PATIENCE:
@@ -606,24 +652,26 @@ class Raids:
     def _look(self, s):
         """What has become of the houses and of the slaves at them since the picture before."""
         houses, tick = s["houses"], s["tick"]
+        fades = 0.5 ** (max(0, tick - (self.seen or tick)) / FORGETS)
+        self.promised, self.brought, self.seen = self.promised * fades, self.brought * fades, tick
+        self._visit(s)
         new = [nr for nr, house in houses.items() if house.burns and nr not in self.burnt]
         for number in new:
             kind = houses[number].kind
-            by_hers = any(
-                goal == number
-                and nr in s["positions"]
-                and self._at(s["positions"][nr], houses[number])
-                for nr, goal in self.goals.items()
-            )
             near = any(
                 jumps(houses[other], houses[number])
                 for other in self.burnt
                 if other in houses and self.burnt[other][1]
             )
-            if by_hers or near:
-                part = self.tally["lit" if by_hers else "spread"]
+            stood = number in self.stood
+            if stood or near:
+                # who fell on his way to it beside a fire of hers: that one has jumped, as far as she can tell
+                part = self.tally[
+                    "lit" if stood and (self.stood[number][1] or not near) else "spread"
+                ]
                 part[kind] = part.get(kind, 0) + 1
-            self.burnt[number] = (tick, by_hers or near)
+                self.brought += WORTH.get(kind, 0)
+            self.burnt[number] = (tick, stood or near)
         self.burnt = {
             nr: (tick if houses[nr].burns else last, hers)
             for nr, (last, hers) in self.burnt.items()
@@ -636,6 +684,7 @@ class Raids:
             for nr in self.out
             if nr in s["army"]["raiders"] and (nr in self.goals or not self._home(s, nr))
         }
+        self.homeward &= self.out
         # a raid is over when nobody of it is out any more: fallen, or home again
         over = [raid for raid in self.running if not raid[0] & self.out]
         self.running = [raid for raid in self.running if raid[0] & self.out]
@@ -654,15 +703,33 @@ class Raids:
                 self.vain[goal] = tick + FIREPROOF
                 self._free(nr)
 
+    def _visit(self, s):
+        """At which houses her slaves have been. Most of them fall at the house they light: who is gone since her last look
+        may have been there when he was near enough to it. Counted only while he still stood there, the houses that burnt
+        were 1,880 and 2,135 gold in two probe matches of 26.12.2026, and she knew of 895 and 1,110 (the eleventh
+        checker's R3)."""
+        houses, tick = s["houses"], s["tick"]
+        self.stood = {nr: at for nr, at in self.stood.items() if 0 <= tick - at[0] <= LIT_BY}
+        self.last = {nr: seen for nr, seen in self.last.items() if nr in self.goals}
+        for nr, goal in self.goals.items():
+            here = s["positions"].get(nr) if nr in s["army"]["raiders"] else None
+            if here is not None:
+                self.last[nr] = here, tick
+            if goal in houses and nr in self.last:
+                tile, since = self.last[nr]
+                if self._at(tile, houses[goal], max(0, tick - since) // SLAVE_PACE):
+                    seen = self._at(tile, houses[goal]) or self.stood.get(goal, (0, False))[1]
+                    self.stood[goal] = tick, seen
+
     def _free(self, nr):
         for kept in (self.goals, self.aims, self.chances, self.parts, self.planned, self.there):
             kept.pop(nr, None)
 
     @staticmethod
-    def _at(tile, house):
-        """Whether a slave on this tile stands at the house."""
+    def _at(tile, house, more=0):
+        """Whether a slave on this tile stands at the house, or can have got there with so many tiles more."""
         return all(
-            at - 2 <= here <= at + house.side + 1
+            at - 2 - more <= here <= at + house.side + 1 + more
             for here, at in zip(tile, house.corner, strict=True)
         )
 
@@ -699,14 +766,14 @@ class Raids:
             for nr in self._loose(squad)
         )
 
-    def _plan(self, s, number, start, sent, against=None):
-        return self._plans(s, (number,), start, sent, against)[number]
+    def _plan(self, s, number, start, sent, against=None, held=()):
+        return self._plans(s, (number,), start, sent, against, held)[number]
 
-    def _plans(self, s, sizes, start, sent, against=None):
+    def _plans(self, s, sizes, start, sent, against=None, held=()):
         """{size: the best plan for so many slaves from this tile, or None}, beside what is sent already (claims).
         `against`: the enemy they go at already; they turn to another one only when no house of his can be reached any
         more. Else two squads of her places changed enemies on the way as the houses of both went up, and crossed each
-        other's ways."""
+        other's ways. `held`: the houses they go at already (plans)."""
         houses, tick = s["houses"], s["tick"]
         burning = [house for house in houses.values() if house.burns]
         targets = {
@@ -720,7 +787,9 @@ class Raids:
             if roads and against in owners:
                 break
             his = (nr for nr, h in targets.items() if h.owner == owner and h.kind != CAMP)
-            near = sorted(his, key=lambda nr: (apart(targets[nr].corner, start), nr))[:CANDIDATES]
+            near = sorted(
+                his, key=lambda nr: (nr not in held, apart(targets[nr].corner, start), nr)
+            )[:CANDIDATES]
             roads.update(s["roads"](start, {nr: targets[nr] for nr in near}))
         everybody = dict(s.get("claimed") or {})
         for goal, chance in sent.items():
@@ -728,22 +797,37 @@ class Raids:
         there = tick + min((when[-1] for _tiles, when in roads.values()), default=0)
         camps = [house.corner for house in houses.values() if house.kind == CAMP]
         fear = Fear(s["foes"], burning, tick, there, camps)
-        return plans(sizes, roads, targets, fear, burning, everybody)
+        return plans(sizes, roads, targets, fear, burning, everybody, held)
 
     def _send(self, s, squad, sets_off):
         """A plan for the loose ones of this squad, and each of them his house: the ones who have it already first, then
-        the nearest."""
+        the nearest. Who is on his way goes on to the house he has as long as that stands, unless another one is much
+        better, and who gives up goes home for good. In a probe match of 26.12.2026 13 slaves were sent at five houses in
+        turn and home in between, every few hundred ticks before his shooters, until all of them had fallen and nothing
+        burnt (the eleventh checker's R2)."""
         positions, tick, houses = s["positions"], s["tick"], s["houses"]
         movers = self._loose(squad)
         against = [houses[self.goals[nr]].owner for nr in squad if nr in self.goals]
         had = {nr: self.aims.get(nr) for nr in movers}
+        kept = {nr: (self.goals.get(nr), self.chances.get(nr), self.parts.get(nr)) for nr in movers}
         for nr in movers:
             self._free(nr)
             self.planned[nr] = tick
         start = positions[middle_of(movers, positions)]
         enemy = against[0] if against else None
-        found = self._plan(s, len(movers), start, self.claims(), enemy)
-        if found is None or (sets_off and not self._pays(found, len(movers))):
+        held = {aim for aim in had.values() if aim in houses}
+        found = self._plan(s, len(movers), start, self.claims(), enemy, held)
+        if sets_off and (found is None or not self._pays(found, len(movers))):
+            return
+        if found is None:
+            for nr in movers:
+                if had[nr] in held:
+                    self.aims[nr] = had[nr]
+                    self.goals[nr], self.chances[nr], part = kept[nr]
+                    if part is not None:
+                        self.parts[nr] = part
+                else:
+                    self.homeward.add(nr)
             return
         rest, together = list(movers), len(movers) > 1 and found.ticks > STRIKE
         for goal, number in sorted(found.goals.items(), key=lambda item: (-item[1], item[0])):

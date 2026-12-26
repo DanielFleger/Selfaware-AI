@@ -586,6 +586,7 @@ class Player:
             None  # (game month, what her raids had come to) of her last line about them
         )
         self.strikes_told = None  # the same for her strikes
+        self.failed = {}  # part of her army -> what last went wrong in it, as she has said it
         # hut of hers -> the tree she ordered it for; trees no place is left at; her stockpiles and her quarries
         # in the list of this view; ware -> the pieces she keeps of it
         self.hut_tree, self.full_trees, self.piles, self.quarries, self.keep = {}, set(), [], [], {}
@@ -1343,13 +1344,18 @@ class Player:
                 for house, chance in taken.items():
                     none = 1 - picture["claimed"].get(house, 0.0)
                     picture["claimed"][house] = 1 - none * (1 - chance)
-        # the assassins of the places on her side who are out, by the enemy they are at; and all enemies who have some
+        # the assassins of the places on her side who are out, by the enemy they are at; and the enemies whose men have their
+        # hands full with them: two who were left at his castle for good had taken her the gold for her defence against
+        # him (the eleventh checker, 26.12.2026)
         picture["struck"] = {}
         for place, at in self.fronts.items():
             if place in picture["allies"]:
                 for enemy, number in at.items():
                     picture["struck"][enemy] = picture["struck"].get(enemy, 0) + number
-        picture["engaged"] = set(picture["struck"]) | set(self.council.strikes.struck())
+        out = dict(picture["struck"])
+        for enemy, number in self.council.strikes.struck().items():
+            out[enemy] = out.get(enemy, 0) + number
+        picture["engaged"] = {place for place, n in out.items() if n >= army.strike.SMALLEST}
         self.survey(tick, picture, seen)
         self.settle_builds(view)
         self.books(view, picture)
@@ -1375,6 +1381,7 @@ class Player:
         side = {self.slot, *picture["allies"]}
         picture["roads"] = lambda start, houses: self.roads.to(start, houses, side)
         picture["around"] = lambda start, goals, shut: self.roads.around(start, goals, shut, side)
+        picture["stands"] = self.roads.stands
         raiding = picture["army"]["raiders"] or picture["idle_peasants"] >= army.SPARE
         wanted = raiding or picture["units"].get(army.ASSASSIN)
         if not (picture["houses"] and wanted):
@@ -2391,7 +2398,10 @@ class Player:
         reckoned["strikes_sent"] = strikes.tally["sent"]
         if free >= army.SPARE and picture["houses"]:
             gathers = army.beside(picture["home"])
-            reckoned["raid"] = self.council.raids.offer(dict(picture, gathers=gathers))
+            taken = {**picture["claimed"], **strikes.claims()}
+            reckoned["raid"] = self.council.raids.offer(
+                dict(picture, gathers=gathers, claimed=taken)
+            )
             reckoned["raiders_waiting"] = self.council.raids.waits(picture)
         self.open_needs = army.needs(reckoned)
         host = next((need for need in self.open_needs if need["purpose"] == "host"), None)
@@ -2568,6 +2578,13 @@ class Player:
             return
         tick = view["tick"]
         orders = self.council.decide(picture)
+        for part, what in self.council.trouble:
+            if self.failed.get(part) != what:  # once, not at every view
+                self.failed[part] = what
+                self.say(
+                    "Takt %d: Ihr %s ging nicht (%s). Alle anderen bekommen ihre Befehle weiter."
+                    % (tick, {"strike": "Schlag", "raid": "Raubzug"}[part], what)
+                )
         kept = self.council.kept_home
         if kept and self.kept_said != (kept[0], tick // economy.MONTH_TICKS):
             # once a game month for each enemy: why her host, that could set off, stays

@@ -70,6 +70,13 @@ class Roads:
             self.map.build(self.table)
             self.laid = self.tick
 
+    def stands(self, tile):
+        """Whether somebody can stand on a tile. Before the map is there: yes."""
+        if self.map is None:
+            return True
+        self._lay()
+        return ways.on_map(tile) and bool(self.map.link[ways.cell(tile)])
+
     def around(self, start, goals, shut, team=()):
         """{goal: the tiles of the way there} from a tile to each of these tiles, on ways that touch none of the tiles `shut`.
         A goal no such way leads to is left out."""

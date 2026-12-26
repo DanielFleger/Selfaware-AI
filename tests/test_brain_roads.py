@@ -202,3 +202,14 @@ def test_the_ground_that_was_read_again_gets_the_houses_of_the_list_again(monkey
 
 def test_without_a_house_there_is_no_road():
     assert read().to((200, 200), {}) == {} and roads.Roads().to((200, 200), {}) == {}
+
+
+def test_where_somebody_can_stand():
+    # before the map is there everywhere; then on open ground, and nowhere off the map or under a house
+    assert roads.Roads().stands((5, 5))
+    rock = (200, 200)
+    found = read(rocks={rock})
+    assert found.stands((199, 200)) and not found.stands(rock)
+    assert not found.stands((-1, 200)) and not found.stands((200, 400))
+    built = read(table=buildings([1, 4, MARKET, 210, 210]))
+    assert not built.stands((212, 212)) and built.stands((209, 212))

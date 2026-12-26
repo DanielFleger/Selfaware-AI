@@ -488,8 +488,8 @@ def test_a_house_that_does_not_burn_though_somebody_stands_at_it_is_given_up():
     assert raids.decide(picture(*two, at=beside, tick=540 + raid.VAIN)) == {61: 5}
     # and nobody goes there for as long as a house that was put out does not burn
     again = 540 + raid.VAIN + raid.FIREPROOF
-    assert raids.decide(picture(two[0], at=beside, tick=again - 1)) == {}
-    assert raids.decide(picture(two[0], at=beside, tick=again + raid.AGAIN)) == {61: 1}
+    assert raids.decide(picture(two[0], tick=again - 1)) == {}
+    assert raids.decide(picture(two[0], tick=again + raid.AGAIN)) == dict.fromkeys(SLAVES, 1)
 
 
 def test_a_house_that_was_put_out_is_no_goal_until_it_can_burn_again():
@@ -714,21 +714,38 @@ def test_a_raid_that_brought_nothing_makes_her_believe_less_once_it_is_over():
     assert raids.believed() == 1
     raids.decide(picture(*CLUSTER, at={}, tick=1600))
     assert raids.believed() == pytest.approx(raid.TRUST / (promised + raid.TRUST))
-    # counted once
-    raids.decide(picture(*CLUSTER, at={}, tick=1700))
-    assert raids.believed() == pytest.approx(raid.TRUST / (promised + raid.TRUST))
+    # counted once, and half of it after a while: then she tries it again
+    raids.decide(picture(*CLUSTER, at={}, tick=1600 + raid.FORGETS))
+    assert raids.promised == pytest.approx(promised / 2)
+    raids.decide(picture(*CLUSTER, at={}, tick=1600 + 2 * raid.FORGETS))
+    assert raids.believed() == pytest.approx(raid.TRUST / (promised / 4 + raid.TRUST))
 
 
 def test_what_came_makes_her_believe_more_but_never_more_than_the_plan():
     raids = raid.Raids()
-    raids.promised = 1000.0
-    raids.tally["lit"] = {GRANARY: 1}
-    raids.tally["spread"] = {MARKET: 1}
-    worth = raid.WORTH[GRANARY] + raid.WORTH[MARKET]
-    assert raids.came() == worth
-    assert raids.believed() == pytest.approx((worth + raid.TRUST) / (1000 + raid.TRUST))
-    raids.tally["lit"] = {GRANARY: 100}
+    raids.out = set(SLAVES)
+    beside = left(1)
+    raids.decide(picture(*CLUSTER, at=beside, tick=1000))
+    raids.promised = 2000.0
+    goal = CLUSTER[raids.goals[61] - 1]
+    burning = [house(one.number, one.kind, one.corner, burns=one is goal) for one in CLUSTER]
+    raids.decide(picture(*burning, at=beside, tick=1000))
+    worth = raid.WORTH[goal.kind]
+    assert raids.came() == raids.brought == worth
+    assert raids.believed() == pytest.approx((worth + raid.TRUST) / (2000 + raid.TRUST))
+    # what came is forgotten like what was promised; the tally of the match is not
+    raids.decide(picture(*burning, at={}, tick=1000 + raid.FORGETS))
+    assert (raids.came(), raids.brought) == (worth, pytest.approx(worth / 2))
+    raids.brought = 10 * raids.promised
     assert raids.believed() == 1
+
+
+def test_after_a_load_the_tick_is_smaller_and_nothing_is_forgotten_or_grows():
+    raids = raid.Raids()
+    raids.decide(picture(*CLUSTER, at={}, tick=9000))
+    raids.promised, raids.brought = 800.0, 100.0
+    raids.decide(picture(*CLUSTER, at={}, tick=500))
+    assert (raids.promised, raids.brought) == (800, 100)
 
 
 def test_who_no_longer_believes_her_plans_sends_nobody_and_wants_no_new_slaves():
@@ -863,7 +880,7 @@ def test_the_danger_is_reckoned_for_the_tick_they_come_at(monkeypatch):
 
 def test_what_others_go_at_and_what_she_goes_at_count_together(monkeypatch):
     seen = []
-    monkeypatch.setattr(raid, "plans", lambda *a: seen.append(a[-1]) or dict.fromkeys(a[0]))
+    monkeypatch.setattr(raid, "plans", lambda *a: seen.append(a[5]) or dict.fromkeys(a[0]))
     raids = raid.Raids()
     raids._plans(picture(*CLUSTER, claimed={1: 0.5, 2: 0.2}), (6,), GATHERS, {1: 0.5})
     assert seen == [{1: 0.75, 2: 0.2}]
@@ -888,3 +905,177 @@ def test_the_slaves_who_fall_count_against_a_raid():
     assert raids._pays(Found, 6)
     Found.lost = 4
     assert not raids._pays(Found, 6)
+
+
+def test_who_has_all_his_fighters_already_gets_no_new_ones():
+    late = raid.GARRISON[False][-1][0]
+    fear = raid.Fear([], now=late, then=late + 5000, camps=[THERE])
+    assert fear.at(THERE)[0] == 0
+
+
+def test_a_house_that_still_burns_at_a_late_look_is_counted_once():
+    raids = raid.Raids()
+    raids.goals = {61: 1}
+    beside = everybody((THERE[0] - 1, THERE[1]), [61])
+    for tick in (500, 500 + raid.FIREPROOF + 10, 500 + raid.FIREPROOF + 50):
+        raids.decide(picture(house(1, burns=True), at=beside, tick=tick))
+        raids.goals = {61: 1}
+    assert raids.tally["lit"] == {GRANARY: 1}
+
+
+def test_a_number_that_belongs_to_another_man_of_hers_now_goes_at_no_house():
+    raids = raid.Raids()
+    seen = picture(house(1))
+    raids.decide(seen)
+    assert set(raids.goals) == set(SLAVES)
+    later = picture(house(1), tick=540)
+    later["army"] = {"raiders": SLAVES[1:]}  # 61 still stands there, but he is no slave
+    raids.decide(later)
+    assert 61 not in raids.goals
+
+
+def test_a_small_squad_tries_more_houses_to_begin_with_than_a_wave(monkeypatch):
+    asked = []
+    real = raid._together
+
+    def counted(number, start, *more):
+        asked.append((number, start))
+        return real(number, start, *more)
+
+    monkeypatch.setattr(raid, "_together", counted)
+    many = {n: house(n, HOVEL, (THERE[0] + 8 * n, THERE[1])) for n in range(1, 21)}
+    raid.plans((raid.SQUAD, 2 * raid.SQUAD + 1), straight(KEEP, many), many, raid.Fear([]))
+    starts = [sum(number == size for number, _start in asked) for size in (6, 13)]
+    assert starts == [raid.FIRST, raid.FEWER]
+
+
+@pytest.mark.parametrize(
+    ("last_seen", "burns_after", "counts"),
+    [
+        ((THERE[0] - 1, THERE[1]), 50, True),  # he stood at it
+        (
+            (THERE[0] - 6, THERE[1]),
+            50,
+            True,
+        ),  # five ticks a tile short of it: he can have got there
+        ((THERE[0] - 9, THERE[1]), 50, False),  # he cannot
+        ((THERE[0] - 1, THERE[1]), 50 + raid.LIT_BY, True),
+        ((THERE[0] - 1, THERE[1]), 60 + raid.LIT_BY, False),  # so late it is not his fire
+    ],
+)
+def test_the_fire_of_a_slave_who_fell_at_his_house_is_hers(last_seen, burns_after, counts):
+    # the eleventh checker's R3 (26.12.2026): 895 of 1,880 gold were counted, and she believed her raids too little
+    raids = raid.Raids()
+    beside = house(2, HOVEL, (THERE[0] + 5, THERE[1]))
+    raids.decide(picture(house(1), beside, at={61: last_seen}, tick=1000))
+    raids.goals, raids.out = {61: 1}, {61}
+    raids.decide(picture(house(1), beside, at={61: last_seen}, tick=1000))
+    raids.decide(picture(house(1), beside, at={}, tick=1050))  # he is gone
+    burning = [house(1, burns=True), beside]
+    raids.decide(picture(*burning, at={}, tick=1000 + burns_after))
+    assert raids.tally["lit"] == ({GRANARY: 1} if counts else {})
+    # and what his fire takes is hers, too
+    both = [house(1, burns=True), house(2, HOVEL, (THERE[0] + 5, THERE[1]), burns=True)]
+    raids.decide(picture(*both, at={}, tick=1040 + burns_after))
+    assert raids.tally["spread"] == ({HOVEL: 1} if counts else {})
+    assert raids.brought == pytest.approx(raids.came(), rel=0.02)
+
+
+def test_after_a_load_no_earlier_visit_counts():
+    raids = raid.Raids()
+    raids.stood = {1: (5000, True)}
+    raids.decide(picture(house(1, burns=True), at={}, tick=600))
+    assert raids.tally["lit"] == {} and raids.stood == {}
+
+
+def test_after_a_new_start_slaves_beside_his_house_go_on_with_their_raid():
+    # the eleventh checker's R13 (26.12.2026): they were sent home
+    beside, post = (THERE[0] - 8, THERE[1]), (KEEP[0] + 60, KEEP[1])
+    raids = raid.Raids()
+    told = raids.decide(picture(house(1), at=everybody(beside)))
+    assert told == dict.fromkeys(SLAVES, 1) and raids.sent == []
+    # who is nearer to her keep is a recruit on his way there, also when she sees him first
+    raids = raid.Raids()
+    assert raids.decide(picture(house(1), at=everybody(post))) == {} and raids.out == set()
+    # and that holds for her first look only
+    raids.decide(picture(house(1), at={**everybody(post), 70: beside}, tick=540))
+    assert raids.out == set()
+
+
+# --- a wave on its way keeps to its house (the eleventh checker's R2, 26.12.2026) ---
+
+
+def under_way(*theirs, tick=1000, tiles=150, **more):
+    """Six who are on their way to house 1, and what she tells them at this picture."""
+    raids = raid.Raids()
+    raids.out = set(SLAVES)
+    raids.goals = dict.fromkeys(SLAVES, 1)
+    raids.aims, raids.chances = dict(raids.goals), dict.fromkeys(SLAVES, 0.5)
+    raids.parts = dict.fromkeys(SLAVES, tick + 1200)  # they still go together
+    raids.seen = tick
+    return raids, raids.decide(picture(*theirs, at=left(tiles), tick=tick, **more))
+
+
+def test_a_new_plan_that_finds_nothing_does_not_call_a_wave_back():
+    # so many bowmen that by the reckoning nobody gets there
+    wall = [((290, 100), 26)] * 400
+    assert raid.Raids()._plan(picture(house(1), foes=wall), 6, left(150)[61], {}) is None
+    raids, told = under_way(house(1), foes=wall)
+    assert told == dict.fromkeys(SLAVES, 1) and raids.homeward == set()
+    assert raids.aims == told and raids.chances == dict.fromkeys(SLAVES, 0.5)
+
+
+def test_who_gives_up_goes_home_for_good():
+    # his house burns and there is nothing else: home, and what goes up meanwhile does not turn them round
+    raids, told = under_way(house(1, burns=True))
+    assert told == {} and raids.homeward == set(SLAVES)
+    new = house(5, corner=(300, 200))
+    for tick, tiles in ((1000 + raid.AGAIN, 160), (1000 + 3 * raid.AGAIN, 170)):
+        assert raids.decide(picture(house(1, burns=True), new, at=left(tiles), tick=tick)) == {}
+    back = picture(house(1, burns=True), new, tick=1000 + 5 * raid.AGAIN)
+    assert raids.decide(back) == dict.fromkeys(SLAVES, 5) and raids.homeward == set()
+
+
+@pytest.mark.parametrize(("kind", "goes_at"), [(MARKET, 1), (raid.CAMP, 1), (GRANARY, 2)])
+def test_a_wave_turns_only_for_something_much_better(kind, goes_at):
+    # on their way to a market (150): another house beside the way, as good as it or a granary (250) nearer by a third
+    first = house(1, MARKET)
+    other = house(2, kind, (260 if kind == GRANARY else 296, 130))
+    _raids, told = under_way(first, other)
+    assert set(told.values()) == {goes_at}
+
+
+def test_the_house_a_wave_goes_at_is_among_those_she_asks_the_way_to():
+    # many others are nearer: without it she would not know that it is still to be reached
+    near = [house(10 + n, HUT, (160 + n, 100)) for n in range(raid.CANDIDATES)]
+    asked = []
+
+    def ways(start, houses):
+        asked.append(set(houses))
+        return straight(start, houses)
+
+    under_way(house(1), *near, roads=ways)
+    assert 1 in asked[0] and len(asked[0]) == raid.CANDIDATES
+
+
+def test_a_fire_beside_hers_has_jumped_unless_she_saw_a_slave_at_the_house():
+    beside = (300, 108)
+    for last_seen, lit, spread in (
+        ((299, 101), {GRANARY: 1}, {MARKET: 1}),  # he fell on his way from the one to the other
+        ((299, 109), {GRANARY: 1, MARKET: 1}, {}),  # he had come to it
+    ):
+        raids = raid.Raids()
+        raids.goals, raids.out = {61: 1, 62: 2}, {61, 62}
+        both = {61: (299, 101), 62: last_seen}
+        raids.decide(picture(house(1), house(2, MARKET, beside), at=both, tick=1000))
+        burns = house(1, burns=True)
+        raids.decide(picture(burns, house(2, MARKET, beside), at={62: last_seen}, tick=1020))
+        raids.decide(picture(burns, house(2, MARKET, beside, burns=True), at={}, tick=1080))
+        assert (raids.tally["lit"], raids.tally["spread"]) == (lit, spread)
+
+
+@pytest.mark.parametrize(("health", "stands"), [(100, True), (1, True), (0, False), (-30, False)])
+def test_a_house_whose_last_blow_has_fallen_is_no_house_any_more(health, stands):
+    columns = ["number", "owner", "type", "x", "y", "fire", "health"]
+    rows = [[1, HIS, GRANARY, 300, 100, 0, health]]
+    assert bool(raid.houses({"columns": columns, "rows": rows}, [HIS])) is stands

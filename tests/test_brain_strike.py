@@ -1262,3 +1262,179 @@ def test_with_nothing_to_do_they_stand_where_no_archer_shoots_at_them(foes, stay
     strikes = squad_at_work(men)
     s = picture(men, foes=foes, lord=None)
     assert strikes._stay(s, strikes.squads[0]) == ((230, 100) if stay else (200, 100))
+
+
+# --- an enemy who is beaten while they are out against him (the eleventh checker's R1, 26.12.2026) ---
+
+BEATEN = {
+    "keeps": {ME: HOME, OTHER: FAR},
+    "enemies": [OTHER],
+    "lord_tiles": {},
+    "defence_kinds": {},
+}
+THEIRS = [house(21, GRANARY, (112, 322), owner=OTHER), house(22, MARKET, (90, 338), owner=OTHER)]
+
+
+@pytest.mark.parametrize("where", ["on the way", "inside", "done"])
+def test_when_their_enemy_is_beaten_they_go_on_to_the_next_one(where):
+    men = ring(8, (232, 110))
+    strikes = squad_at_work(men, inside=where == "inside", done=where == "done")
+    strikes.decide(picture(men, tick=LATE))
+    after = strikes.decide(picture(men, houses=THEIRS, tick=LATE + 40, **BEATEN))
+    assert {enemy for *_rest, enemy in after} == {OTHER}
+    assert [(squad.enemy, squad.units) for squad in strikes.squads] == [(OTHER, sorted(men))]
+    assert strikes.sent == strikes.squads and strikes.tally["lost"] == 0
+    assert not any(goal[0] == "house" and goal[1] < 20 for goal in strikes.goal.values())
+
+
+@pytest.mark.parametrize("still", [{"keeps": {ME: HOME, HIS: KEEP}}, {"enemies": [HIS]}, {}])
+def test_with_nobody_left_to_go_at_they_are_her_fighters_at_home_again(still):
+    men = ring(8, (232, 110))
+    strikes = squad_at_work(men)
+    strikes.decide(picture(men, tick=LATE))
+    gone = {"keeps": {ME: HOME}, "enemies": [], "lord_tiles": {}, "defence_kinds": {}, **still}
+    seen = picture(men, tick=LATE + 40, **gone)  # his houses still stand there
+    assert strikes.decide(seen) == [] and strikes.squads == []
+    assert strikes.out == set() and sorted(strikes.waits(seen)) == sorted(men)
+    assert strikes.goal == {}
+
+
+def test_too_few_for_a_strike_go_home_when_their_enemy_is_beaten():
+    for number, on in ((strike.SMALLEST - 1, False), (strike.SMALLEST, True)):
+        men = ring(number, (232, 110))
+        strikes = squad_at_work(men)
+        strikes.decide(picture(men, tick=LATE))
+        strikes.decide(picture(men, houses=THEIRS, tick=LATE + 40, **BEATEN))
+        assert bool(strikes.squads) == on
+
+
+def test_an_enemy_whose_lord_is_not_seen_is_not_beaten():
+    men = ring(8, (232, 110))
+    strikes = squad_at_work(men)
+    strikes.decide(picture(men, lord=None, tick=LATE))
+    assert [squad.enemy for squad in strikes.squads] == [HIS]
+
+
+def test_their_way_begins_on_a_tile_somebody_can_stand_on():
+    # the eleventh checker (26.12.2026): 29 tiles straight away from his lord may lie a rock, a river or the edge of the map
+    strikes, wide = strike.Strikes(), strike.RING + strike.AWAY
+    foes, here, out = {500: (ARCHER, (240, 104))}, (233, 102), (243 - wide, 102)
+    shut = {(out[0], y) for y in range(95, 108)}
+    seen = picture(foes=foes, stands=lambda tile: tile not in shut)
+    assert strikes._out(seen, here) == (out[0], 108)
+    assert strikes._out(picture(foes=foes, stands=lambda tile: False), here) == here
+    assert strikes._out(picture(foes=foes, stands=lambda tile: True), here) == out
+
+
+def test_her_own_squads_and_those_of_her_allies_at_an_enemy_count_together():
+    # six of hers are on their way to him, and so many of an ally's
+    foes = garrison(archers=16, spearmen=8)
+    strikes = strike.Strikes()
+    size = strikes.size(picture(foes=foes), HIS)
+    assert size > strike.SMALLEST + 1
+    strikes.squads = [strike.Squad(range(6), HIS, [(200, 100)], LATE)]
+    assert strikes.offer(picture(foes=foes)) == (HIS, max(strike.SMALLEST, size - 6))
+    for theirs, offer in ((size - 7, (HIS, strike.SMALLEST)), (size - 6, None)):
+        strikes.offered = None
+        assert strikes.offer(picture(foes=foes, struck={HIS: theirs})) == offer
+
+
+# --- what the automatic run of 26.12.2026 found nobody watching (reihenweise_kaputt_strike_lauf2.txt) ---
+
+
+def test_the_nearest_ones_meet_him_whatever_their_numbers():
+    east = 215 + strike.CLOSE
+    men = {101: (east - strike.HELP, 100), **ring(3, (215, 100), first=102)}
+    strikes = squad_at_work(men)
+    orders = strikes.decide(picture(men, foes=comes(strike.CLOSE)))
+    assert [units for units, verb, *_rest in orders if verb == "attack"] == [[102, 103, 104]]
+
+
+def test_on_their_way_they_leave_alone_what_stands_in_reach_of_his_shooters():
+    lord = (243, 102)
+    at = (lord[0] - strike.RING - 4, lord[1])
+    hovel = house(30, HOVEL, (lord[0] - strike.RING + 3, lord[1]))
+    farm = house(31, FARM, (at[0] - 6, lord[1] + 8))
+    assert (strike.zone(lord, hovel), strike.zone(lord, farm)) == ("ring", "outside")
+    men = ring(10, at)
+    route = [(at[0], lord[1] - 60)]
+    assert "raze" not in {
+        verb for verb, _what in told(on_the_way(men, route).decide(picture(men, houses=[hovel])))
+    }
+    orders = told(on_the_way(men, route).decide(picture(men, houses=[hovel, farm])))
+    assert {what for verb, what in orders if verb == "raze"} == {31}
+
+
+def test_when_no_house_of_his_can_be_reached_they_stay_where_they_are():
+    nowhere = {"around": lambda *_a, **_k: {}, "roads": lambda *_a: {}}
+    s = picture(range(101, 110), **nowhere)
+    assert strike.Strikes()._gather(s, range(101, 110), HIS, s["houses"]) == HOME
+
+
+def test_they_leave_the_eyes_of_the_castle_they_come_from_and_stop_before_those_of_the_next():
+    # his lord is left there, and an archer stands before the castle of the other one
+    archer = (FAR[0] + 20, FAR[1] - 20)
+    s = picture(ring(8, (230, 112)), foes={500: (ARCHER, archer)}, **two_castles())
+    theirs = {nr: h for nr, h in s["houses"].items() if h.owner == OTHER}
+    tile = strike.Strikes()._gather(s, range(101, 109), OTHER, theirs)
+    assert strike.apart(tile, archer) == strike.SEEN + strike.SPARE_TILES + 1
+    assert strike.apart(tile, s["lord_tiles"][HIS]) > strike.SEEN + strike.SPARE_TILES
+
+
+def test_outside_they_go_on_to_the_next_farm_when_all_of_them_are_done():
+    near, far = house(6, FARM, (205, 100)), house(7, FARM, (205, 180))
+    men = {101: (204, 100), **ring(5, (205 - strike.NEAR_BY - 6, 100), first=102)}
+    strikes = squad_at_work(men, inside=False, done=True)
+    squad = strikes.squads[0]
+    before = list(squad.route)
+    strikes.decide(picture(men, houses=[near, far]))
+    assert {*strikes.goal.values()} == {("house", 6)} and list(squad.route) == before
+    strikes.decide(picture(men, houses=[far], tick=LATE + 30))
+    assert list(squad.route) != before
+
+
+def test_a_man_who_turns_from_his_house_on_somebody_has_his_time_anew():
+    men, one = ring(4, (215, 100)), [house(1, GRANARY, (216, 100))]
+    strikes = squad_at_work(men)
+    for later in (0, 10, 10 + strike.STUCK - 5):
+        strikes.decide(picture(men, houses=one, idle=[*men], tick=LATE + later))
+    comes_now = dict(houses=one, foes=comes(strike.CLOSE), idle=[*men])
+    for later in (strike.STUCK + 6, strike.STUCK + 30):
+        strikes.decide(picture(men, tick=LATE + later, **comes_now))
+    assert ("foe", 500) not in strikes.avoided and ("foe", 500) in strikes.goal.values()
+
+
+def test_inside_they_finish_the_group_they_have_begun():
+    men = ring(8, (227, 90))
+    strikes = squad_at_work(men)
+    squad, s = strikes.squads[0], picture(men)
+    houses = strikes._houses(s, HIS)
+    better = strikes._next(s, squad, houses)
+    begun = next({nr} for nr in sorted(houses) if nr not in better and houses[nr].kind != raid.CAMP)
+    squad.group = set(begun)
+    strikes._inside(s, squad, houses)
+    assert squad.group == begun
+
+
+def test_a_house_with_enough_men_at_it_draws_nobody_away_from_the_next():
+    houses = {1: house(1, HOVEL, (226, 100)), 8: house(8, HOVEL, (226, 110))}
+    new, there = {110: (225, 104)}, ring(5, (225, 102))
+    alone = squad_at_work(new)
+    alone._work(picture(new), alone.squads[0], houses)
+    assert alone.goal[110] == ("house", 1), "the nearer one"
+    strikes = squad_at_work({**there, **new})
+    strikes.goal = dict.fromkeys(there, ("house", 1))
+    strikes._work(picture({**there, **new}), strikes.squads[0], houses)
+    assert strikes.goal[110] == ("house", 8)
+
+
+def test_what_it_costs_to_leave_his_castle():
+    lord = (243, 102)
+    ring_tiles, inner = strike.RING - strike.INSIDE, strike.INSIDE - 5
+    for far, takes in (
+        (5, 120 * inner + 54 * ring_tiles),
+        (strike.INSIDE, 54 * ring_tiles),
+        (strike.RING, 0),
+    ):
+        at = (lord[0] - far, lord[1])
+        assert strike.Strikes._leaving(lord, at, HURT) == pytest.approx(takes * strike.WALK)

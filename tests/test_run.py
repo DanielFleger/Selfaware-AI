@@ -4631,6 +4631,62 @@ def test_her_places_know_of_each_others_strikes():
     assert 2 not in p.fronts and p.fronts[3] == {1: 4}
 
 
+def test_when_a_strike_goes_wrong_she_says_so_once_and_leads_the_others_on():
+    p, said, notes, bridge, world, locked = seated()
+
+    def broken(_s):
+        raise KeyError(4)
+
+    p.council.strikes.decide = broken
+    raider = [(801, 1, 75, HOME[0] + 6, HOME[1] + 6)]
+    p.step(scene(3, world, monks(4) + raider))
+    p.step(scene(40, world, monks(4) + raider))
+    line = "Ihr Schlag ging nicht (KeyError: 4). Alle anderen bekommen ihre Befehle weiter."
+    assert [text for text in said if "ging nicht" in text] == ["Takt 3: " + line]
+    assert {o["mode"] for o in orders(notes, "attack")} == {"defend"}
+    p.council.raids.decide = broken
+    p.step(scene(80, world, monks(4) + raider + [(90, 2, 71, *HOME)]))
+    assert "Takt 80: " + line.replace("Schlag", "Raubzug") in said
+
+
+@pytest.mark.parametrize(
+    ("hers", "allies", "tied"), [(5, 0, False), (6, 0, True), (3, 3, True), (0, 5, False)]
+)
+def test_an_enemy_has_his_hands_full_with_a_whole_strike_and_not_with_two_who_stayed(
+    hers, allies, tied
+):
+    # the eleventh checker (26.12.2026): two assassins at his castle for good had taken her the gold for her defence
+    p, said, notes, bridge, world, locked = seated()
+    world.buildings = his_houses(*HIS_CASTLE)
+    seen = []
+    p.council.strikes.offer = lambda s: seen.append(set(s["engaged"]))
+    p.council.strikes.struck = lambda: {1: hers} if hers else {}
+    view = scene(3, world, monks(1))
+    p.fronts = {4: {1: allies}}
+    real = run.situation.read
+
+    def with_ally(*told):
+        return dict(real(*told), allies=[4])
+
+    run.situation.read = with_ally
+    try:
+        p.step(view)
+    finally:
+        run.situation.read = real
+    assert seen == [{1} if tied else set()]
+
+
+def test_a_raid_is_offered_without_the_houses_her_own_assassins_are_at():
+    p, said, notes, bridge, world, locked = seated()
+    world.buildings = his_houses(*HIS_CASTLE)
+    asked = []
+    p.council.raids.offer = lambda s: asked.append(s["claimed"])
+    p.council.strikes.claims = lambda: {45: 1.0}
+    p.board = {2: {}, 3: {46: 0.5}}
+    p.step(scene(3, world, monks(1), peasants=run.army.SPARE))
+    assert asked and asked[0] == {45: 1.0, 46: 0.5}
+
+
 def test_all_her_places_share_one_list_of_strikes():
     made = []
 

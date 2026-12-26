@@ -137,9 +137,10 @@ LORD = 55  # source: src/selfaware/execution/lordschutz.py line 21, type 55
 GOLD_RESERVE = 200  # source: own choice SAI 24.12.2026, not measured - Daniel's to decide
 GUARD_SIZE = 8  # source: own choice SAI 24.12.2026, not measured - Daniel's to decide
 WAVE = 5  # source: altbestand 2, the older controller recruited in waves of at most 5
-SPARE = 8  # source: own choice SAI 26.12.2026, not measured - Daniel's to decide: slaves are recruited only while so many
-# peasants stand at her fire whom no work waits for. The fire holds 24; then nobody new comes any more, and the 24 who
-# stood there from tick 7,500 on in the first probes of that night were the bottleneck of both her places
+SPARE = 20  # source: own choice SAI 26.12.2026 - Daniel's to decide: slaves, and assassins after the first strike, are recruited
+# only while so many peasants stand at her fire whom no work waits for. The fire holds 24, then nobody new comes any more:
+# only such a peasant costs her nothing. With 8 the slaves took the people her workplaces would have had: 31 to 90 of them
+# by tick 10,000 in probes 4 to 11 of that night, on place 3 with 135 to 165 people instead of 182 (woher_kommen_die_leute.txt)
 
 NO_LORD_ATTACK_BEFORE = (
     9600  # source: Daniel 11.10.2026, src/selfaware/execution/lordschutz.py line 14 (BIS)
@@ -430,12 +431,19 @@ def needs(s):
     return found
 
 
+FIRST_STRIKE_BEFORE = 4000  # source: own choice SAI 26.12.2026 - Daniel's to decide. The first strikes of that night set off
+# between tick 1,790 and 2,500, against 10 to 12 fighters; from tick 3,500 on he has 37 (raid.GARRISON)
+
+
 def strike_due(s, size):
     """Whether she begins to raise a strike of so many assassins. The first one of a match right away: his houses and his
-    guards are fewest then, and until an army of his comes her gold would only lie there for swordsmen against it. A
-    later one from the peasants she can spare, like her slaves, and when her gold pays all of them beside what she
-    keeps - half a squad stands at her keep for nothing."""
-    if not s.get("strikes_sent"):
+    guards are fewest then. It has its price: 14 men and 840 gold are hovels that wait, and at tick 5000 she has a quarter
+    to a third fewer people than without a strike (the eleventh checker's R8, 26.12.2026: 96 and 91 people, then 68 and
+    61); the Snakes had 11 soldiers at tick 20000 instead of 122 (schlangen_summe.txt). A later one from the peasants she
+    can spare, like her slaves, and when her gold pays all of them beside what she keeps - half a squad stands at her
+    keep for nothing. So it is with the first one she reckons after a load or a new start of her program late in a
+    match: his castle has its guards by then."""
+    if not s.get("strikes_sent") and s["tick"] < FIRST_STRIKE_BEFORE:
         return True
     pays = size * PRICE[ASSASSIN] <= s["gold"] - GOLD_RESERVE - chest(s)
     return s["idle_peasants"] >= SPARE and pays
@@ -628,6 +636,17 @@ class Council:
         # off - her starter says so (Daniel 12.11.2026: "Ohne Auftrag ist für mich das Schlimmste - es sollte immer
         # eine Begründung geben")
         self.kept_home = None
+        self.trouble = []  # what went wrong in a part of her army at this picture: [(which part, what)] (_part)
+
+    def _part(self, name, decide, s):
+        """What her strikes or her raids decide. A part in which something goes wrong gives no orders at this picture, and her
+        starter says so: her defence does not wait for it. An enemy who was beaten while her assassins stood in his
+        castle had taken every order from all her fighters (the eleventh checker's R1, 26.12.2026)."""
+        try:
+            return decide(s)
+        except Exception as error:  # whatever it is: it must not cost her the defence
+            self.trouble.append((name, "%s: %s" % (type(error).__name__, error)))
+            return []
 
     def decide(self, s):
         """The new orders for this picture. Without the list of units she changes nothing and forgets nothing."""
@@ -652,8 +671,8 @@ class Council:
         }
         # target() leaves those enemies out while another one is left
         s = dict(s, walled=tuple(self.walled))
-        self.kept_home = None
-        striking = self._strike(s)
+        self.kept_home, self.trouble = None, []
+        striking = self._part("strike", self._strike, s)
         out = self.strikes.out
         if out:
             # who is on a strike has nothing to do with what follows: her defence, her host and her guard at home
@@ -667,7 +686,7 @@ class Council:
         plan.append((rest, self._order(s, "guard", "guard", beside(s["home"]), waiting, s["me"])))
         on_keep = [nr for nr in ranged if nr not in used]
         plan.append((on_keep, self._order(s, "guard", "guard", s["home"], "guard_home", s["me"])))
-        plan += striking + self._raid(s)
+        plan += striking + self._part("raid", self._raid, s)
         self.playing = {order["mode"] for units, order in plan if units} or {"guard"}
         self.mode = min(self.playing, key=RANK.index)
         orders = []
@@ -1222,7 +1241,9 @@ class Council:
         if s.get("houses") is None:
             return []
         slaves, gathers = s["army"]["raiders"], beside(s["home"])
-        goals = self.raids.decide(dict(s, gathers=gathers))
+        # nor at a house her own assassins are tearing down (strike.py, claims)
+        taken = {**(s.get("claimed") or {}), **self.strikes.claims()}
+        goals = self.raids.decide(dict(s, gathers=gathers, claimed=taken))
         plan = []
         for number in sorted(set(goals.values())):
             squad = sorted(nr for nr, goal in goals.items() if goal == number)

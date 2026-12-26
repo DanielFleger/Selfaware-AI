@@ -2706,3 +2706,43 @@ def test_her_men_do_not_leave_while_an_army_that_only_stands_near_would_take_her
     assert not [o for o in orders if o["verb"] == "attack"]
     # her shooters are not held back: nobody is on his way to her keep
     assert [o["verb"] for o in orders] == ["move"]
+
+
+@pytest.mark.parametrize(("part", "name"), [("strikes", "strike"), ("raids", "raid")])
+def test_what_goes_wrong_in_a_strike_or_a_raid_costs_her_no_other_order(part, name):
+    # the eleventh checker's R1 (26.12.2026): an enemy was beaten while her assassins stood in his castle, and from then on
+    # nobody of hers got an order any more, though a swordsman stood at her keep
+    council = striking()
+
+    def broken(_s):
+        raise KeyError(NEAREST)
+
+    getattr(council, part).decide = broken
+    seen = with_houses(picture(others=[*assassins(off(KEEPS[NEAREST], 30)), raider(701)]))
+    orders = council.decide(seen)
+    assert council.trouble == [(name, "KeyError: %d" % NEAREST)]
+    assert [o["verb"] for o in orders if o["mode"] == "defend"] == ["attack"]
+    assert not [o for o in orders if o["mode"] == name]
+    # it is over with the next picture that goes well
+    setattr(council, part, getattr(army.Council(), part))
+    council.decide(seen)
+    assert council.trouble == []
+
+
+def test_after_a_new_start_late_in_a_match_the_first_strike_is_like_a_later_one():
+    # the eleventh checker (26.12.2026): her tally begins anew, and she raised a strike from her last peasant at once
+    late = army.FIRST_STRIKE_BEFORE
+    assert army.recruit(after_guard(idle=1, tick=late - 1))[:2] == (army.ASSASSIN, 1)
+    assert army.recruit(after_guard(idle=1, tick=late)) is None
+    assert army.recruit(after_guard(idle=army.SPARE, tick=late))[0] == army.ASSASSIN
+
+
+def test_her_slaves_leave_the_house_her_own_assassins_tear_down():
+    council = army.Council()
+    seen = with_houses(picture(others=slaves()), HIS_GRANARY, HIS_MARKET)
+    asked = []
+    council.raids.decide = lambda s: asked.append(s["claimed"]) or {}
+    council.strikes.claims = lambda: {45: 1.0}
+    council.decide(dict(seen, claimed={46: 0.5}))
+    council.decide(seen)
+    assert asked == [{45: 1.0, 46: 0.5}, {45: 1.0}]
