@@ -500,8 +500,17 @@ class Hands:
 
     def areas(self, read_file, around, reach):
         """Which ground the tiles of the square around a tile belong to (area_rows)."""
-        self.ask({"wegkarte": self.square(around, reach)}, "WEGKARTE")
-        return area_rows(read_file("wegkarte.txt"))
+        return area_rows(self._ground(read_file, self.square(around, reach)))
+
+    def _ground(self, read_file, square):
+        """The game's map of ways in a square, as the bridge writes it."""
+        self.ask({"wegkarte": square}, "WEGKARTE")
+        return read_file("wegkarte.txt")
+
+    def ground(self, read_file, low, high):
+        """The game's map of ways between two corners (ai/brain/ways.py reads it). The game stands still while it writes
+        the map: 0.4 seconds for the whole of it."""
+        return self._ground(read_file, {"x0": low[0], "y0": low[1], "x1": high[0], "y1": high[1]})
 
     def tear_down(self, number):
         """Tear down the building with this number, like a click with the tool for it; the game gives back half of what
@@ -651,9 +660,7 @@ class Hands:
 
     def walls(self, read_file, low, high):
         """The tiles between two corners that carry a wall, read from the game's map of ways."""
-        square = {"x0": low[0], "y0": low[1], "x1": high[0], "y1": high[1]}
-        self.ask({"wegkarte": square}, "WEGKARTE")
-        return wall_tiles(read_file("wegkarte.txt"))
+        return wall_tiles(self.ground(read_file, low, high))
 
     def target(self, unit, tile):
         """The tile nearest to `tile` that the game takes as a destination for this unit of hers, or None when it takes

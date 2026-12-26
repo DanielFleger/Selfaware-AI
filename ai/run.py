@@ -114,6 +114,8 @@ economy = load("samurai_economy", "ai", "brain", "economy.py")
 growth = economy.growth
 situation = load("samurai_situation", "ai", "brain", "situation.py")
 army = load("samurai_army", "ai", "brain", "army.py")
+raid = army.raid
+roads = load("samurai_roads", "ai", "brain", "roads.py")
 layout = load("samurai_layout", "ai", "brain", "layout.py")
 castle = load("samurai_castle", "ai", "brain", "castle.py")
 ground = load("samurai_ground", "ai", "brain", "ground.py")
@@ -263,8 +265,42 @@ WARES = {
     works.FLOUR: ("Mehl", "Mehl"),
     works.CROSSBOWS: ("Armbrüste", "Armbrüsten"),
 }  # her lines name them in German: "5 Äpfel", "an Äpfeln"
-# what her slaves light: the buildings of an enemy's economy (ai/brain/army.py, unguarded)
-RAIDED = tuple(works.WORKS) + (growth.GRANARY, growth.HOVEL, economy.MARKET)
+HOUSES = {  # what she calls an enemy's house in her lines; the numbers are the game's building types (ai/brain/raid.py)
+    1: "Hütte",
+    3: "Holzfällerhütte",
+    4: "Ochsenjoch",
+    5: "Eisenmine",
+    6: "Pechgrube",
+    7: "Jägerhütte",
+    8: "Söldnerposten",
+    9: "Kaserne",
+    11: "Waffenkammer",
+    12: "Bogenmacher",
+    13: "Schmied",
+    14: "Lanzenmacher",
+    15: "Rüstungsmacher",
+    16: "Gerber",
+    17: "Bäckerei",
+    18: "Brauerei",
+    19: "Kornspeicher",
+    20: "Steinbruch",
+    22: "Schenke",
+    23: "Apotheker",
+    24: "Ingenieursgilde",
+    25: "Tunnelgräbergilde",
+    26: "Markt",
+    28: "Ölschmelze",
+    30: "Weizenfarm",
+    31: "Hopfenfarm",
+    32: "Apfelplantage",
+    33: "Milchfarm",
+    34: "Mühle",
+    35: "Ställe",
+    36: "Kapelle",
+    37: "Kirche",
+    38: "Kathedrale",
+    raid.CAMP: "Lagerplatz vor dem Bergfried",
+}
 RECRUITS = {  # her lines name them in German; the numbers are the game's unit types (ai/brain/army.py)
     army.ARAB_ARCHER: "arabische Bogenschützen",
     army.ARAB_SWORDSMAN: "arabische Schwertkämpfer",
@@ -275,7 +311,7 @@ PURPOSE_TEXT = {  # what a purpose is called in her lines (ai/record/record.py P
     "keep_guard": "Wache am Bergfried",
     "defence": "Abwehr gegen Platz %d (sein Heer auf dem Weg zu ihr oder seine Brandstifter an ihren Gebäuden)",
     "host": "Heer gegen Platz %d",
-    "raid": "Feuer an unbewachten Gebäuden von Platz %d",
+    "raid": "Raubzug gegen Platz %d",
     "wood": "Holz zum Bauen",
     "food_store": "Lager für ihre Nahrung",
     "food": "Nahrung für ihre Leute",
@@ -363,9 +399,11 @@ class Player:
         # whether she sets her fletchers to crossbows (ai/samurai/ai.json, "retool_fletchers"): off until Daniel has
         # seen the command - it is read from the PC's notes and has not been tried on a fletcher or in the base game
         self.retool = retool
-        # place of hers -> the buildings its slaves go to light: shared by all her places of a match, so that no two
-        # of them send slaves at the same building. A Player of its own has a board of its own
+        # place of hers -> {house its slaves go to light: how likely it is lit}: shared by all her places of a match,
+        # so that what one of them goes at counts in what the others plan. A Player of its own has a board of its own
         self.board = {} if board is None else board
+        # the game's map of ways (ai/brain/roads.py): one for all her places, too
+        self.roads = roads.Roads()
         # the file her month ends are written to (her experience for later matches) and what tells this game and
         # its balance from another one in it
         self.experience, self.game_key = experience, game_key
@@ -490,7 +528,9 @@ class Player:
             0,
             0,
         )  # at this view: her men sent at enemies at her keep, and at how many of them
-        self.raiding = (0, 0)
+        self.raids_told = (
+            None  # (game month, what her raids had come to) of her last line about them
+        )
         # hut of hers -> the tree she ordered it for; trees no place is left at; her stockpiles and her quarries
         # in the list of this view; ware -> the pieces she keeps of it
         self.hut_tree, self.full_trees, self.piles, self.quarries, self.keep = {}, set(), [], [], {}
@@ -1204,27 +1244,18 @@ class Player:
             listed = seen["buildings"]
             self.castle_seen(listed)
             if picture["home"] is not None:
-                granary = self.types[growth.GRANARY]
-                picture["stores"] = {
-                    enemy: layout.numbered(listed, enemy, granary, picture["home"])
-                    for enemy in picture["enemies"]
-                }
-                raided = {self.table[code]["laufzeit"] for code in RAIDED if code in self.table}
-                theirs = layout.of_places(listed, picture["enemies"], raided)
-                picture["raided"] = {number: (owner, tile) for number, owner, tile in theirs}
-                picture["unguarded"] = army.unguarded(
-                    theirs,
-                    picture["home"],
-                    picture["hostile"],
-                    picture["shooters"],
-                )
+                picture["houses"] = raid.houses(listed, picture["enemies"])
                 mine = layout.tiles_of(listed, self.slot)
                 picture["torches"] = army.torches(units or (), picture["enemies"], mine)
                 picture["estate"] = mine
-        # the buildings her other places' slaves go at are theirs (Daniel 25.12.2026: "[his words, kept local]")
-        picture["claimed"] = set().union(
-            *(taken for place, taken in self.board.items() if place != self.slot)
-        )
+        # what her other places' slaves go at counts in her plans (Daniel 25.12.2026: "[his words, kept local]")
+        picture["claimed"] = {}
+        for place, taken in self.board.items():
+            if place != self.slot:
+                for house, chance in taken.items():
+                    none = 1 - picture["claimed"].get(house, 0.0)
+                    picture["claimed"][house] = 1 - none * (1 - chance)
+        self.survey(tick, picture, seen)
         self.settle_builds(view)
         self.books(view, picture)
         self.open_needs, self.mustered = [], 0
@@ -1240,6 +1271,24 @@ class Player:
         self.trade(view, picture)
         self.lead(view, picture)
         return built
+
+    def survey(self, tick, picture, seen):
+        """The map of ways for her raids, as far as it is due, and the roads on it. When the game does not answer, a road
+        is the straight line until she asks again, a game month later."""
+        side = {self.slot, *picture["allies"]}
+        picture["roads"] = lambda start, houses: self.roads.to(start, houses, side)
+        wanted = picture["army"]["raiders"] or picture["idle_peasants"] >= army.SPARE
+        if not (picture["houses"] and wanted):
+            return
+        try:
+            self.roads.look(
+                tick,
+                seen["buildings"],
+                self.foes,
+                lambda low, high: self.hands.ground(self.read_file, low, high),
+            )
+        except (hands.NoAnswer, ValueError):
+            self.note("event", tick, name="ways_unknown")
 
     def divide(self, view, picture):
         """Once a match, before she builds anything: how the ground around her keep is divided (ai/brain/ground.py) -
@@ -2218,6 +2267,10 @@ class Player:
             self.council.walled
         )  # enemies whose lord her men could not get at
         reckoned["held"] = self.hold(tick, reckoned)
+        if free >= army.SPARE and picture["houses"]:
+            gathers = army.beside(picture["home"])
+            reckoned["raid"] = self.council.raids.offer(dict(picture, gathers=gathers))
+            reckoned["raiders_waiting"] = self.council.raids.waits(picture)
         self.open_needs = army.needs(reckoned)
         host = next((need for need in self.open_needs if need["purpose"] == "host"), None)
         if host and (not self.raising or self.raising[0] != host["against"]):
@@ -2408,10 +2461,8 @@ class Player:
             if order["mode"] == "defend" and order["because"]["reason"] == "threat_at_home"
         ]
         self.defending = (sum(len(order["units"]) for order in at_home), len(at_home))
-        # her slaves who go to light a building at this view, and how many buildings: for her line about a raid
-        fires = [o for o in self.council.plan_raids()]
-        self.raiding = (sum(len(units) for units in fires), len(fires))
-        self.board[self.slot] = set(self.council.lit.values())
+        self.board[self.slot] = self.council.raids.claims()
+        self.raids_out(tick)
         # what her fighters no longer do she has no word about any more: the next raid or threat is said again
         self.said_of = {m: at for m, at in self.said_of.items() if m in self.council.playing}
         back_on_guard = self.council.mode == "guard" and self.top != "guard"
@@ -2428,12 +2479,84 @@ class Player:
             if self.stopped:
                 return
 
+    def raids_out(self, tick):
+        """A squad of her slaves sets off: where to, and what she reckons it costs him and her. And once a game month what
+        all her raids have come to - whether they were worth it (Daniel 24.12.2026: "[his words, kept local]")."""
+        raids = self.council.raids
+        sent, raids.sent = raids.sent, []
+        for units, found, kinds in sent:
+            goals = ", ".join(
+                HOUSES[kinds[goal]] + (" (%d)" % number if number > 1 else "")
+                for goal, number in sorted(found.goals.items(), key=lambda g: (-g[1], g[0]))
+            )
+            self.say(
+                "Takt %d: %d Sklaven ziehen zusammen gegen Platz %d los. Ziele: %s. Nach ihrer Rechnung kostet das ihn "
+                "%d Gold, und %d von ihnen fallen (%d Gold)."
+                % (
+                    tick,
+                    len(units),
+                    found.owner,
+                    goals,
+                    round(found.gold),
+                    round(found.lost),
+                    round(found.lost) * raid.SLAVE_COSTS,
+                )
+            )
+            self.note(
+                "event",
+                tick,
+                name="raid_sent",
+                units=units,
+                against=found.owner,
+                goals=[
+                    [goal, kinds[goal], number, round(found.chances[goal], 3)]
+                    for goal, number in sorted(found.goals.items())
+                ],
+                gold=round(found.gold),
+                lost=round(found.lost, 1),
+                ticks=found.ticks,
+            )
+        month, tally = tick // economy.MONTH_TICKS, raids.tally
+        burnt, reached = sum(tally["lit"].values()), sum(tally["spread"].values())
+        now = (tally["sent"], tally["lost"], burnt, reached)
+        if self.raids_told is None:
+            self.raids_told = (month, now)
+        if self.raids_told[0] == month:
+            return
+        changed, self.raids_told = self.raids_told[1] != now, (month, now)
+        if not changed:
+            return
+        worth = sum(
+            raid.WORTH.get(kind, 0) * number
+            for part in ("lit", "spread")
+            for kind, number in tally[part].items()
+        )
+        self.say(
+            "Takt %d: Ihre Raubzüge bisher: %d Sklaven zogen los, %d sind gefallen. %d Gebäude haben sie angezündet, "
+            "auf %d weitere sprang das Feuer über. Das hat die Gegner rund %d Gold gekostet, gerechnet hatte sie mit %d."
+            % (tick, tally["sent"], tally["lost"], burnt, reached, worth, round(tally["gold"]))
+        )
+        self.note(
+            "event",
+            tick,
+            name="raids",
+            sent=tally["sent"],
+            lost=tally["lost"],
+            lit=sorted(map(list, tally["lit"].items())),
+            spread=sorted(map(list, tally["spread"].items())),
+            worth=worth,
+            gold=round(tally["gold"]),
+            fall=round(tally["fall"], 1),
+        )
+
     def announce(self, tick, order, picture, back_on_guard):
         """Her line for Daniel about an order - once for each thing her fighters do: not again while the next
         orders of that kind have the same reason and lead to the same place. Of her guard at home she speaks
         when guarding is all her fighters do again (`back_on_guard`), once. That a host turns back is said
         every time."""
         mode, because = order["mode"], order["because"]
+        if mode == "raid":
+            return  # raids_out has said it, once for a squad
         if because["reason"] in ("outnumbered", "lord_out_of_reach"):
             pass
         elif mode == "guard":
@@ -2441,9 +2564,7 @@ class Player:
                 return
             self.guard_said = tick
         else:
-            # her slaves go at a building each: one line for the raid on a place, not one for every building
-            spread = because["reason"] == "unguarded_building"
-            about = (because["reason"], because["place"], None if spread else order.get("building"))
+            about = (because["reason"], because["place"], order.get("building"))
             if because["reason"] == "raid_at_home":
                 about += (order["verb"],)  # her men's line and her shooters' line, each once
             if self.said_of.get(mode) == about:
@@ -2498,24 +2619,6 @@ class Player:
                     sent,
                     melee,
                 )
-            )
-        if mode == "raid" and because["reason"] == "host_at_the_enemy":
-            return (
-                "Takt %d: Ihr Heer steht vor der Burg von Platz %d. Ihre %d Sklaven ziehen los und greifen dort den "
-                "Kornspeicher an, damit er brennt." % (tick, because["place"], sent)
-            )
-        if mode == "raid" and self.raiding[0] <= 1:
-            return (
-                "Takt %d: Einer ihrer Sklaven zieht los und zündet ein Gebäude von Platz %d an. Dort steht kein "
-                "Kämpfer, und kein Schütze reicht hin - auch nicht auf dem Weg dorthin."
-                % (tick, because["place"])
-            )
-        if mode == "raid":
-            slaves, buildings = self.raiding
-            return (
-                "Takt %d: %d ihrer Sklaven ziehen los, jeder an ein eigenes Gebäude von Platz %d (%d Ziele). An "
-                "keinem steht ein Kämpfer, und kein Schütze reicht hin - auch nicht auf dem Weg dorthin."
-                % (tick, slaves, because["place"], buildings)
             )
         if because["reason"] == "outnumbered":
             return (
@@ -3828,6 +3931,7 @@ class Seats:
         # place -> the enemy buildings its slaves go at: one list for all of her places, so that no two of them go at
         # the same one (Daniel 25.12.2026: "[his words, kept local]")
         self.board = {}
+        self.roads = roads.Roads()  # and one map of ways for all of them (ai/brain/roads.py)
         self.seat(slot, "told")
         self.named = None  # the match for which she has said which places she plays
         self.trouble = {}  # place -> the trouble last said for it, so that the same line does not come at every view
@@ -3835,7 +3939,7 @@ class Seats:
     def seat(self, place, how):
         """A Player for a place, with the list all her places share."""
         self.players[place] = self.make(place, how, self.voice(place))
-        self.players[place].board = self.board
+        self.players[place].board, self.players[place].roads = self.board, self.roads
 
     def places(self, view):
         """The places she plays in the match this view shows."""

@@ -185,7 +185,12 @@ def test_she_sees_who_stands_at_which_castle_and_how_far_the_enemys_shooters_rea
     assert s["field"] == {3: 1, 4: 0}  # one of his fighters has left his castle
     assert s["guards"] == {1: 1}
     assert s["shooters"] == [(KEEPS[3], situation.RANGE[ARCHER])]
-    assert s["unguarded"] == []  # her starter fills it from the list of buildings
+    # what a slave of hers has to fear on his way: every fighter with his tile and how far he shoots, the slaves of the
+    # enemy too - they were among the fighters the danger was measured with
+    away, slave = beside(3, near + 1), beside(3, 1)
+    archer = (KEEPS[3], situation.RANGE[ARCHER])
+    assert sorted(s["foes"]) == sorted([(beside(3, 2), 0), archer, (away, 0), (slave, 0)])
+    assert s["houses"] is None  # her starter fills it from the list of buildings
     assert (
         read([])["defence"] == {} == read([])["field"]
     )  # without the list she does not know who stands where

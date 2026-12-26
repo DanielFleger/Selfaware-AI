@@ -396,17 +396,17 @@ def read(view, units, keeps, me, moves=None):
         ),
         # where the enemy shooters she sees stand and how far each of them shoots: [(tile, range)]
         "shooters": [(spot(u), RANGE[u["type"]]) for u in hostile if u["type"] in RANGE],
-        # the enemies' economy buildings nobody guards, nearest to her keep first; her starter fills it from the
-        # list of buildings when it has one (ai/brain/army.py, unguarded)
-        "unguarded": [],
-        # every economy building of theirs that stands, guarded or not: number -> (place, tile); filled with it
-        "raided": {},
+        # every enemy fighter she sees with his tile and how far he shoots, 0 for one who fights hand to hand: what a
+        # slave of hers has to fear on his way (ai/brain/raid.py)
+        "foes": [
+            (spot(u), RANGE.get(u["type"], 0)) for u in hostile if u["type"] in MELEE + RANGED
+        ],
+        # the houses of her enemies that burn, number -> raid.House; her starter fills it from the list of buildings
+        # when it has one, and names the "roads" to them
+        "houses": None,
         # the slaves of her enemies who are at her buildings - they come to light them; her starter fills it from
         # the list of buildings when it has one (ai/brain/army.py, torches)
         "torches": [],
-        # enemy place -> the numbers of his granaries in the game's list of buildings; her starter fills it from the
-        # list of buildings when it has one (anybody sees where a granary stands)
-        "stores": {},
         "positions": {u["nr"]: spot(u) for u in mine if u["type"] in MELEE + RANGED},
         # for the reckoning of a fight (ai/brain/battle.py): the kind of each fighter of hers; her shooters, who
         # fight beside her men at home - not her lord: a fight that leaves him alone is not won (the third

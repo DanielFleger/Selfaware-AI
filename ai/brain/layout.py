@@ -236,17 +236,6 @@ def free_parts(parts):
     return None if parts is None else sum(1 for _, stock, _, _ in parts if stock == 0)
 
 
-def of_places(table, places, types):
-    """[(number, owner, corner tile)] of every building of these types that one of these places owns, from the same
-    table."""
-    columns = table["columns"]
-    at = [columns.index(name) for name in ("number", "owner", "type", "x", "y")]
-    rows = [[row[i] for i in at] for row in table["rows"]]
-    return [
-        (nr, owner, (x, y)) for nr, owner, kind, x, y in rows if owner in places and kind in types
-    ]
-
-
 def by_age(table, place, building_type):
     """The corner tiles of a place's buildings of one type, the oldest first - by the game's running mark of its
     buildings where the table has it, else by the building's slot in the game's list."""
@@ -255,17 +244,6 @@ def by_age(table, place, building_type):
     at = [columns.index(name) for name in ("owner", "type", "x", "y")]
     rows = sorted((row[age], [row[i] for i in at]) for row in table["rows"])
     return [(x, y) for _, (owner, kind, x, y) in rows if owner == place and kind == building_type]
-
-
-def numbered(table, place, building_type, home):
-    """The numbers the game's list gives a place's buildings of one type, the one nearest to `home` first."""
-    columns = table["columns"]
-    at = [columns.index(name) for name in ("number", "owner", "type", "x", "y")]
-    rows = [[row[i] for i in at] for row in table["rows"]]
-    mine = [
-        (nr, (x, y)) for nr, owner, kind, x, y in rows if owner == place and kind == building_type
-    ]
-    return [nr for nr, tile in sorted(mine, key=lambda found: (distance(found[1], home), found[0]))]
 
 
 def stage(farm, size, apple_trees):

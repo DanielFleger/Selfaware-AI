@@ -99,6 +99,13 @@ EVENTS = (
     "ground_unknown",  # the game did not answer for the free ground: her stockpile stays where it is
     "stockpile_torn_down",  # the one at "stockpile" was torn down, with wares worth "lost" gold in it
     "stockpile_stays",  # it was to move and stays where it is
+    "ways_unknown",  # the game did not give its map of ways: until she asks again her slaves go by the straight line
+    "raid_sent",  # the slaves "units" set off together "against" a place. "goals": the houses they are to light, [number,
+    # building type, slaves, chance that one of them lights it] each; as she reckons it that costs him "gold", and
+    # "lost" of them fall; they are at the first house after "ticks"
+    "raids",  # what her raids have come to since the match began: "sent" slaves set off, "lost" fell; "lit": the houses
+    # they lit, "spread": those their fire took, [building type, number] each, together "worth" so much gold; she had
+    # reckoned with "gold" and with "fall" slaves lost
     "keep_lost",  # her keep is gone: she builds no more
     "stopped",  # a build went into the game without her place as its sender: she sends nothing more
     "no_record",  # she came into a match that was under way and has no record of it
@@ -153,7 +160,7 @@ PURPOSES = (  # what a recruit, a building or an order for her castle is for (Da
     "keep_guard",  # recruits: archers who guard her keep and her lord (ai/brain/army.py PURPOSES)
     "defence",  # recruits: melee units, as many fighters as her strongest enemy "against" has
     "host",  # recruits: melee units for the host against the place "against"
-    "raid",  # recruits: slaves who light the unguarded buildings of the place "against"
+    "raid",  # recruits: slaves who go in squads and light the houses of the place "against" (ai/brain/raid.py)
     "wood",  # a building: wood is what she builds with (ai/brain/economy.py PURPOSE)
     "food_store",
     "food",
@@ -175,8 +182,7 @@ REASONS = (  # why an order to her fighters was given: ai/brain/army.py REASONS,
     "gather_for_strike",
     "outnumbered",
     "lord_out_of_reach",
-    "host_at_the_enemy",
-    "unguarded_building",
+    "raid_pays",
     "threat_at_home",
     "torch_at_home",
     "raid_at_home",
@@ -217,7 +223,7 @@ WORDS = frozenset(
     idle_peasants coming popularity change shown food food_change growing ware stock kept purpose missing
     size against building allies defence index made people worth prices months stone iron chain why hops
     wheat bread fruit ale flour bows spears crossbows months_left short castle before
-    stockpile granary quarter fields lost""".split()
+    stockpile granary quarter fields lost goals ticks sent lit spread fall""".split()
 )
 TEXTS = frozenset(
     """kind language match time_utc written_by commit instance folder name version map wanted answer result
@@ -225,7 +231,7 @@ TEXTS = frozenset(
 )  # the only fields that may hold text; every other field holds numbers, lists or further fields
 FIELDS = {  # what a line of each kind may carry beside its kind
     "header": "format language match time_utc written_by commit game map seed seat tick places".split(),
-    "event": "tick name place how human_entry current_ai home reach trees costs segment parent prices stone iron months worth castle before stockpile granary quarter fields lost".split(),
+    "event": "tick name place how human_entry current_ai home reach trees costs segment parent prices stone iron months worth castle before stockpile granary quarter fields lost units against goals ticks gold sent lit spread fall".split(),
     "decision": "tick wanted purpose because around place answer".split(),
     "outcome": "tick order_tick wanted place unit_type number ware result".split(),
     "order": "tick verb mode purpose units around to target building unit_type number level ware because answer".split(),
