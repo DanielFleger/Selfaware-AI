@@ -661,6 +661,17 @@ def test_one_squeezes_slanted_between_a_tree_and_a_wall():
     assert new(found, m) == {(30, 13)} and not found.leaks(found.built)
 
 
+def test_behind_a_tree_of_the_line_the_moat_goes_on():
+    """In a clearing of hers, too, into which one gets only slanted between the tree and an old wall: a tree shuts no
+    such step."""
+    neck = {"f": (26, 0, 29, 13), "f2": (26, 15, 30, 17), ".2": (26, 14, 29, 14), "t": (30, 14)}
+    clearing = {".3": (31, 14, 34, 14), "W": (31, 15, 34, 15)}
+    drawing = land(61, "#", **{".1": (18, 18, 42, 42), **neck, **clearing, "D": (30, 30)})
+    m, found = plan(drawing, foe=(27, 0), gate=None, same=True)
+    assert new(found, m) == {(x, 14) for x in range(26, 30)}
+    assert {(x, 14) for x in range(31, 34)} <= places(found.strip)
+
+
 def test_where_a_tree_of_the_line_was_felled_a_wall_is_due():
     m, found = plan(tongue(5, t=(30, 0, 30, 17)), 26, foe=(30, 0), gate=None)
     y = max(y for _, y in new(found, m))
@@ -883,6 +894,20 @@ def test_where_the_line_laid_anew_meets_the_old_one_nobody_gets_through(monkeypa
     line = ring._led(net, gate, set(), set(), (old, within))
     walls = {c: ring.WALL for c in line if net.what[c] == ring.FREE}
     assert reached(ring.laid(m, walls, gate=gate), marks["D"]).isdisjoint(net.outside)
+
+
+def test_moat_and_second_wall_stay_behind_the_line_where_it_was_laid_anew(monkeypatch):
+    """Around a gate only a piece of the line is laid anew. At its end, on a slope of three tiles, it goes on slanted
+    from the old line, where that had one more tile before the slanted step: nobody squeezes through between two walls.
+    On a real map (The Dunes, place 2, with a mate) the moat then lay on both sides of the wall, across the way out."""
+    monkeypatch.setattr(ring, "WINDOW", 9)
+    for letter, height in (("A", 25), ("N", 20), ("K", 14)):
+        monkeypatch.setitem(GROUND, letter, (0x8000, height))
+    slope = {"A": (31, 24), "N": (31, 25), "K": (31, 23)}
+    rest = {"foe": (30, 0), "house": ((28, 33, 4),), "room": 5, "gate": spot(30, 17), "same": True}
+    _, found = plan(tongue(25, "#", **slope), **rest)
+    behind = found.strip - found.gate.beside() | found.second.keys()
+    assert behind and behind.isdisjoint(found.beyond)
 
 
 def test_the_gate_can_stand_where_the_enemy_comes_first():

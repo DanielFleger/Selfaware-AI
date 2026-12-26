@@ -34,9 +34,9 @@ narrow for one -, for it stands right in the line, and from the low wall beside 
 it; at the edge of a cliff, where he climbs onto the second wall from its foot; over an old wall that leads from outside
 to within; and beside the keep of a mate, off the roof of which anybody who gets into it steps onto every wall there.
 
-NOT in here, because no map tells it: that the game takes a drag of walls only while no enemy is within 15 tiles of it
-and nobody stands on one of its tiles, and what an enemy who has taken her gate can do. Which rules of the game this
-rests on, and which of them were seen in a match and which only read in its code, stands in
+NOT in here: that the game takes a drag of walls only while no enemy is within 15 tiles of it and nobody stands on it;
+what an enemy who has taken her gate can do; and what it means to a mate - with its one gate a ring across a pass shuts
+him off, too (Ways.way on opened(Ring.built, Ring.gate) tells it). The rules of the game it rests on, seen or read:
 DD-Berichte/SAI/belege/2026-12-26_burgring/notizen_bauregeln_des_spiels.md.
 """
 
@@ -1046,12 +1046,13 @@ def _finish(ring, net, wall, cores, starts, width):
     """Work out the rest of the ring from its line and its gate."""
     m, gate = net.m, ring.gate
     beside = gate.beside() if gate else set()
-    outer = flood(net.walk, net.outside, wall)
-    rim = {c + off for c in outer for off in STRAIGHT if net.what[c + off] == CORNER and net.wall(c + off)}
     kinds = {c: HIGH_WALL if c in net.high else WALL for c in wall}
+    fresh = {c: which for c, which in kinds.items() if net.what[c] != WOODS}
+    net.put({c: CORNER if c in fresh else CLOSED for c in wall})  # nobody squeezes through between two of them
+    inner, outer = flood(net.walk, cores).keys(), flood(net.walk, net.outside)
+    rim = {c + off for c in outer for off in STRAIGHT if net.what[c + off] == CORNER and net.wall(c + off)}
     ring.line = {c: (which, m.height[c] + TALL[which]) for c, which in kinds.items()}
     ring.line.update({c: (WALL if m.logic[c] & LOW_WALL else HIGH_WALL, m.height[c]) for c in rim})
-    fresh = {c: which for c, which in kinds.items() if net.what[c] != WOODS}
     ring.built = built = laid(m, fresh, beside, gate)
     step, shut = walk(built), ring.shut(built)
     lives = [c for c in cores if built.link[c]]
@@ -1062,7 +1063,6 @@ def _finish(ring, net, wall, cores, starts, width):
     ring.field, ring.rim = net.field, net.field - square(net.centre, 1, net.far)
     _weigh(ring, m, starts, lives)
     # the moat, and the second wall where there can be none
-    inner = flood(net.walk, cores, wall).keys()
     lane = gate.block(range(-1, gate.depth + 1), ACROSS) if gate else set()
     ring.strip = (around(ring.line, width) & inner) - cores - lane | beside
     band = around(ring.line, 1) & inner
