@@ -192,8 +192,6 @@ WORKSHOPS = {
     works.POLETURNER: works.SPEARS,
 }  # the workshops that stand in blocks around her stockpile (ai/brain/shops.py) -> the ware their chain is named by
 IN_BLOCKS = (*WORKSHOPS, works.ARMOURY)
-GROWS_BY = 60  # source: reckoned - a game month brings her at most 16 people, one every 50 ticks: two hovels (6 wood) and
-# for each of them a hut (3 wood) are so much wood
 ORE_FREE = 2  # source: own choice SAI 26.12.2026, not measured - Daniel's to decide: so many tiles around stone and iron
 # ore stay free of workshops, for her quarries and mines
 TOLD_BY = 10  # source: own choice SAI 26.12.2026, not measured - Daniel's to decide: once her workshops should have brought
@@ -247,6 +245,12 @@ DURABLE_MONTHS = 24  # source: own choice SAI 25.12.2026, not measured - Daniel'
 # its ale and costs 180 (100 gold, 20 wood at 4): back in 11 to 20 months - with the 9 to 12 months she allows gold
 # turned into wood (months_left) no inn would ever pay. A poleturner costs 140 and brought 1 to 3 gold a month in
 # Daniel's match of 25.12.2026: back in 47 to 140 months - she built 31 of them on one place
+CUSHION = 1500  # source: own choice SAI 26.12.2026 - Daniel's to decide: the price of 18 swordsmen. He sells what he does not
+# need, so that there is always a cushion of gold (Daniel 25.12.2026)
+GROWN = 120  # source: own choice SAI 26.12.2026 - Daniel's to decide: so many people are a castle that has grown up. In probe 9 of
+# that night place 2 had 149 of them at tick 10000 and 164 at 20000, place 3 101 and 114
+PER_HEAD = 20  # source: DD-Berichte/SAI/belege/2026-12-26_werkstaetten/kosten_je_kopf.txt - what her houses and workplaces cost for
+# each person who came, their wood at the market's 4 gold: 20 to 21 gold on all four places of probes 9 and 10
 BOOKS = 2  # the version of her books. A month end she wrote down with other books says nothing to her now
 # (experience): until 25.12.2026 her stockpile kept its four parts, and a chain whose ware found no part - ale,
 # flour, hops, often iron - brought nothing she could count. 1820 such month ends lie in her file
@@ -534,6 +538,7 @@ class Player:
         # the next workshop of its chain brings by its place; what a piece of wood cost her in the month that ended
         # place -> the ways of it as they were last reckoned: what stands is no longer among the plan's places
         self.shop_plan, self.shop_month, self.shop_told, self.shop_ways = None, None, [], {}
+        self.pile_next = None  # the place kept for another block of her stockpile (lay_out)
         self.shop_refused, self.to_clear, self.place_worth = set(), None, {}
         # place -> the gold a month she reckoned with when she ordered the workshop there
         self.place_gold = {}
@@ -591,7 +596,8 @@ class Player:
         self.castles = {}  # place -> the tile of its keep, asked of the game once per match
         # of this view, from the list of every building: the tile in front of every door, every building's footprint,
         # and where her granaries and her woodcutters' huts stand
-        self.doors, self.built, self.stores, self.huts = None, [], [], []
+        self.doors, self.other_doors, self.built = None, None, []
+        self.stores, self.huts = [], []
         # what her fighters were last told; what she last said of each thing they do - mode -> (reason, place,
         # building) -; what her council played first of all at her last view; the tick of her last line about her guard
         self.council, self.said_of, self.top, self.guard_said = army.Council(), {}, None, None
@@ -1315,7 +1321,8 @@ class Player:
             self.lock(tick, units, self.slot)
         # her trees and the places the game has named are asked for once a view
         self.trees_read, self.known_places = False, {}
-        self.doors, self.built, self.stores, self.huts, self.farms = None, [], [], [], None
+        self.doors, self.other_doors, self.built = None, None, []
+        self.stores, self.huts, self.farms = [], [], None
         self.wells, self.own_tiles, self.corners = [], None, None
         self.piles, self.quarries, self.slots = [], [], None
         self.fletchers, self.stone_piles, self.tethers, self.blocks = [], [], [], []
@@ -1511,6 +1518,7 @@ class Player:
         self.hut_numbers = layout.numbered(listed, self.slot, self.types[growth.HUT])
         in_blocks = [self.types[code] for code in IN_BLOCKS]
         self.shop_sites = {at for kind in in_blocks for at in layout.owned(listed, self.slot, kind)}
+        self.other_doors = layout.doors(listed, set(in_blocks))
         self.far_doors = (
             layout.doors(listed, {self.types[growth.HUT], self.pile_type, *in_blocks}) or set()
         )
@@ -3161,7 +3169,7 @@ class Player:
             self.to_clear = clear.pop(ware)
             if bare[ware] is None:
                 del offers[ware]
-            elif chosen[0] != works.ARMOURY:
+            else:
                 worths[ware] = self.shop_gold(ware, bare[ware]) - share[ware]
 
     def comes_back(self, code, ware):
@@ -3185,11 +3193,11 @@ class Player:
         return price["gold"] + price["wood"] * self.wood_price()
 
     def growth_gold(self, picture):
-        """The gold a workshop leaves alone while everybody who comes to her still finds cheap work: a house and a hut
-        for each of them bring her more than the same gold in a workshop. With army.SPARE idle peasants at her fire
-        that work has run out: from then on it is hers to spend."""
-        idle = picture["idle_peasants"] >= army.SPARE
-        return 0 if idle else GROWS_BY * self.wood_price()
+        """The gold a workshop leaves alone: a cushion, and what the people cost who are still to come to her - a place in
+        a house and a workplace for each until they are GROWN. In probe 11 of 26.12.2026 three crossbow makers took the
+        gold she started with on place 3: she ordered her next hovel at tick 4436, for 42 people in 42 places. Without
+        them (probe 9) two more hovels stood there at tick 3000."""
+        return CUSHION + PER_HEAD * max(0, GROWN - picture["population"])
 
     def made_of(self, ware):
         """What the workshops of this chain make: a crossbow where her selection sets her fletchers to it (tools)."""
@@ -3296,6 +3304,7 @@ class Player:
         try:
             low, signs = self.hands.free_ground(self.read_file, maker, 1, middle, reach)
             corner, areas = self.hands.areas(self.read_file, middle, reach)
+            self.pile_next = self.next_pile()
         except hands.NoAnswer:
             self.note("event", tick, name="workshops_unknown")
             return
@@ -3315,7 +3324,10 @@ class Player:
         }
         hers = {area.get(tile) for tile in self.wood_at} - {0, None}
         walked = {tile for tile, n in area.items() if n in hers}
-        kept = [(self.pile_site(), ground.STOCKPILE_SIDE)] if STOCKPILE in self.table else []
+        # the next block of her stockpile needs its place beside this one. On 26.12.2026 her workshops took them all
+        # (probe 10, place 2): the four parts she had were full, and of the iron of her five mines, 24 pieces in 5000
+        # ticks before, 9 came in, then 4, then none (was_kam_herein.txt)
+        kept = [(self.pile_next, ground.STOCKPILE_SIDE)] if self.pile_next else []
         sites = [(order["place"], self.table[order["code"]]["b"]) for order in self.orders]
         sites += kept + [(at, self.table[growth.APPLE_FARM]["b"]) for at in self.fields or ()]
         granary = self.stores[0] if self.stores else None
@@ -3780,6 +3792,21 @@ class Player:
 
         return towards(part[0], far[0]), towards(part[1], far[1])
 
+    def next_pile(self):
+        """Where another block of her stockpile would go now: the place place_for will name for it, None when the game
+        has none. It is asked for, not reckoned: a block has to share an edge with one of hers, and pile_site is only
+        where the search for it starts."""
+        if STOCKPILE not in self.table:
+            return None
+        return self.hands.place(
+            self.table[STOCKPILE],
+            self.pile_site(),
+            self.bad,
+            self.reach,
+            self.allowed(STOCKPILE),
+            self.known_places,
+        )
+
     def fire_watch(self, picture, s):
         """The tile her next well goes to, or None. Only a fire watch puts a burning building out, and every well
         has one: he walks to the nearest burning building of her team that he can walk to (shc-lexicon
@@ -4111,10 +4138,16 @@ class Player:
             yard += [(field, self.table[growth.APPLE_FARM]["b"]) for field in self.fields]
         # until the game has set them it offers her the ground of the buildings she has ordered (layout.clear_of_sites)
         sites = [(order["place"], self.table[order["code"]]["b"]) for order in self.orders]
+        if self.pile_next and code != STOCKPILE:
+            # the place of her next stockpile block: like one that is ordered already, no door may open onto it either
+            sites.append((self.pile_next, ground.STOCKPILE_SIDE))
         foes = self.foes if farm else []
         if self.doors is None and not (ore or ring or sites or yard or foes):
             return None
-        size, doors, built = self.table[code]["b"], self.doors, self.built
+        # the doors of her workshops open onto the lane around their block, and that is all the room they need: with a
+        # tile more for each of them no place for another stockpile block was left beside a finished block
+        doors = self.other_doors if code == STOCKPILE else self.doors
+        size, built = self.table[code]["b"], self.built
         if sites:
             doors = (doors or set()) | {
                 layout.own_door(order["place"], self.table[order["code"]]["b"])

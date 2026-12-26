@@ -132,6 +132,27 @@ def test_begun_blocks_stay_and_new_ones_come_beside_them():
     assert set(shops.cells(stands)[2:]) & set(second.places)
 
 
+def test_the_free_places_of_a_begun_block_count_before_a_new_block_is_begun():
+    ground = field()
+    free, piles = places(ground), [(PILE, PILE_SIDE)]
+    begun = shops.laid(free, ground, [WOOD], piles, wanted=4)
+    assert len(begun) == 1
+    assert shops.laid(free, ground, [WOOD], piles, begun, 4) == begun
+    assert len(shops.laid(free, ground, [WOOD], piles, begun, 5)) == 2
+
+
+def test_a_man_whose_back_is_to_the_stockpile_walks_around_his_block():
+    ground = field()
+    steps = shops.walks([WOOD], ground)
+    for block in ((56, 50), (47, 57), (41, 50), (56, 60)):
+        reckoned = shops._to_stockpile(block, steps)
+        lanes = shops.walks([WOOD], ground - shops.tiles(block, shops.BLOCK))
+        walked = [lanes[shops.door(cell, lanes)] for cell in shops.cells(block)]
+        # along the lane of his block is never shorter than the way he takes, and at most the side of a workshop longer
+        assert all(0 <= a - b <= shops.SIDE for a, b in zip(reckoned, walked, strict=True)), block
+        assert max(reckoned) >= min(reckoned) + shops.SIDE
+
+
 def test_where_no_square_of_four_has_room_part_of_a_block_will_do():
     # a strip of ground one workshop deep below the stockpile, and nothing else
     strip = {(x, y) for x in range(40, 75) for y in range(55, 61)}

@@ -281,10 +281,11 @@ class Castle(stand_in.Bridge):
 
     def corners(self, kind, middle, radius):
         """The corners the search looks at, ring by ring around its middle; for a further stockpile block only those
-        that touch the one that stands, which are the only ones the game would take."""
+        that share an edge with the one that stands, which are the only ones the game would take
+        (hasBuildingAsNeighbour asks the ring of tiles around it, without the four corners)."""
         (x, y), side = middle, PILE_SIDE
         if kind == PILE and self.pile is not None:
-            touching = {(dx, dy) for dx in range(-side, side + 1) for dy in (-side, side)}
+            touching = {(dx, dy) for dx in range(1 - side, side) for dy in (-side, side)}
             touching |= {(dy, dx) for dx, dy in touching}
             offs = [(self.pile[0] + dx - x, self.pile[1] + dy - y) for dx, dy in touching]
             rings = sorted((max(abs(dx), abs(dy)), dy, dx) for dx, dy in offs)
@@ -300,7 +301,7 @@ class Castle(stand_in.Bridge):
         x, y = corner
         if kind == PILE and self.pile is not None:
             off_x, off_y = abs(x - self.pile[0]), abs(y - self.pile[1])
-            if (off_x if off_x > off_y else off_y) != PILE_SIDE:
+            if (off_x if off_x > off_y else off_y) != PILE_SIDE or off_x == off_y:
                 return False
         if kind == FARM and self.fields is not None:
             last_x, last_y = x + side - 1, y + side - 1

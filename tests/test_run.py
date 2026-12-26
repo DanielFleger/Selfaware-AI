@@ -296,6 +296,11 @@ class Bridge:
                 "[villagestudio]: SPIELBEFEHL Tick 1: Nr %d Werte [%d] - abgesetzt=%s"
                 % (c[word]["nr"], c[word]["werte"][0], taken)
             ]
+        if word == "abreissen":
+            return [
+                "[villagestudio]: ABREISSEN Tick 9: Nr %d (Typ 3, uid 9) - abgesetzt=true"
+                % c[word]["nr"]
+            ]
         if word == "laufDirekt":
             return ["[villagestudio]: LAUFDIREKT: true"]
         if word == "wegtest":
@@ -4758,8 +4763,10 @@ def test_with_gold_to_spare_a_workshop_comes_and_its_armoury_first():
     laid_out(p)
     tried = dict(MARKET, **{"2:3": 1, "2:19": 1, "2:32": 1, "2:30": 1, "2:31": 1})
     busy = {"2:3": 1, "2:13": 1, "2:11": 1, "2:12": 1}
-    # its price, and beside it the gold for the house and the hut of whoever comes to her
-    price = run.army.GOLD_RESERVE + 100 + run.GROWS_BY * 4
+    # its price, and beside it her cushion and the houses and workplaces of all who are still to come to her
+    grown = {"population": run.GROWN + 20, "housing": run.GROWN + 30}
+    price = run.army.GOLD_RESERVE + 100 + run.CUSHION
+    price += run.PER_HEAD * (run.GROWN - LATER["population"])
     rich = {"wood": 50, "peasants": 1, "food": 50, "gold": price}
     rich.update(LATER)
     guard = archers(run.army.GUARD_SIZE)  # her guard is complete: her gold is not for fighters
@@ -4773,16 +4780,90 @@ def test_with_gold_to_spare_a_workshop_comes_and_its_armoury_first():
     laid_out(p)
     p.step(scene(3, world, guard, buildings=tried, workers=busy, **dict(rich, gold=price - 1)))
     assert bridge.builds() == []
-    # with army.SPARE idle peasants at her fire the cheap work has run out: its price alone is enough
-    idle = dict(rich, gold=run.army.GOLD_RESERVE + 100, peasants=run.army.SPARE)
-    p, said, notes, bridge, world, locked = seated(known={})
-    laid_out(p)
-    p.step(scene(3, world, guard, buildings=tried, workers=busy, **idle))
-    assert kinds_built(bridge)[:2] == ["BT_ARMORY", "BT_POLETURNER"]
+    # when her people have come the cushion is all it leaves alone - and not less
+    for gold, comes in ((run.CUSHION, True), (run.CUSHION - 1, False)):
+        p, said, notes, bridge, world, locked = seated(known={})
+        laid_out(p)
+        rich.update(grown, gold=run.army.GOLD_RESERVE + 100 + gold)
+        p.step(scene(3, world, guard, buildings=tried, workers=busy, **rich))
+        assert ("BT_POLETURNER" in kinds_built(bridge)) == comes, gold
     # and without ground laid out for them no workshop comes, whatever gold she has
     p, said, notes, bridge, world, locked = seated(known={})
     p.step(scene(3, world, guard, buildings=tried, workers=busy, **dict(rich, gold=5000)))
     assert bridge.builds() == []
+
+
+POOR_CHAINS = dict.fromkeys(
+    KNOWN, 1.0
+)  # every chain brings one gold: her reckoning names none that costs gold
+TURNER = {
+    "wood": 50,
+    "peasants": 1,
+    "food": 500,
+    **LATER,
+}  # one free peasant, and wood for what he gets
+
+
+def test_while_a_better_place_is_cleared_the_bare_one_has_to_hold_its_own():
+    guard = archers(run.army.GUARD_SIZE)
+    # 16 tiles from the wood and from the armoury a man does not bring the price of his workshop back
+    for way, comes in (((2, 1), True), ((16, 16), False)):
+        p, said, notes, bridge, world, locked = seated(known=POOR_CHAINS)
+        laid_out(p)
+        best, bare = p.shop_plan.ways
+        p.shop_plan.ways[bare] = way
+        world.buildings = [(90, 2, 3, best[0], best[1], 0, 0)]  # a hut of hers on the best place
+        p.step(scene(3, world, guard, buildings=ARMED, workers=SHOP_HANDS, gold=5000, **TURNER))
+        assert p.to_clear == best and [
+            c["abreissen"]["nr"] for c in bridge.sent if "abreissen" in c
+        ] == [90]
+        turners = [b for b in bridge.builds() if b["mapper"] == TABLE["BT_POLETURNER"]["mapper"]]
+        assert [(b["x"], b["y"]) for b in turners] == [bare] * comes, way
+
+
+def test_the_price_of_a_workshop_counts_beside_the_other_chains():
+    # an apple farm costs wood alone, a poleturner 140 gold: of what his man brings, 5.8 a month pay for it
+    guard = archers(run.army.GUARD_SIZE)
+    rich = dict(TURNER, gold=5000)
+    for less, first in ((3.0, "BT_APPLEFARM"), (8.0, "BT_POLETURNER")):
+        p, said, notes, bridge, world, locked = seated(known=POOR_CHAINS)
+        laid_out(p)
+        p.known = {**POOR_CHAINS, W.FRUIT: p.shop_gold(W.SPEARS, max(p.shop_plan.ways)) - less}
+        p.step(scene(3, world, guard, buildings=ARMED, workers=SHOP_HANDS, **rich))
+        assert kinds_built(bridge)[:1] == [first]
+
+
+def test_the_wood_her_makers_take_in_a_week_is_not_built_with():
+    # at 4 to 20 of 100 looks her poleturners found none: her builds had taken every piece (26.12.2026)
+    p, said, notes, bridge, world, locked = seated()
+    fletchers(world, 12)
+    p.shop_ways = {(at[3], at[4]): (1, 1) for at in world.buildings}
+    castle = {"buildings": dict(ARMED, **{"2:12": 12}), "workers": {"2:3": 1, "2:4": 12}}
+    castle.update(peasants=1, food=500, gold=run.army.GOLD_RESERVE, **LATER)
+    p.step(scene(3, world, KEEPERS, wood=0, **castle))
+    week, farm = p.shop_wood(run.economy.WEEK_TICKS), COSTS[32]
+    assert week >= farm
+    p.step(scene(4, world, KEEPERS, wood=week, **castle))
+    assert kinds_built(bridge) == []
+    p.step(scene(5, world, KEEPERS, wood=week + farm, **castle))
+    assert kinds_built(bridge)
+
+
+def test_the_wood_her_makers_take_in_a_month_is_not_sold():
+    p, said, notes, bridge, world, locked = seated()
+    fletchers(world)
+    quiet = {"population": 30, "housing": 42, "workers": STAFF, "peasants": 0}
+    quiet["buildings"] = dict(AFTER_OPENING, **{"2:12": 2})
+    p.shop_ways = {(at[3], at[4]): (1, 1) for at in world.buildings}
+    p.wood_most = kept = max(COSTS.values())
+    p.step(scene(3, world, wood=0, **quiet))
+    takes = p.shop_wood(MONTH)
+    assert takes >= 3
+    enough = next(n for n in range(kept, 500) if n - run.economy.lot(n) >= kept + takes)
+    p.step(scene(4, world, wood=enough - 1, **quiet))
+    assert bridge.sales() == []
+    p.step(scene(5, world, wood=enough, **quiet))
+    assert bridge.sales() == [WOOD]
 
 
 def test_at_the_end_of_a_month_she_counts_what_a_worker_of_each_chain_brought():
@@ -5368,7 +5449,7 @@ def test_one_new_chain_is_begun_in_a_game_month():
     stands = dict(MARKET, **{"2:3": 1, "2:19": 1, "2:11": 1})
     # her people are content (peasants come fast, so her host is not due for a long time) and a workshop's gold is there
     plenty = {"wood": 100, "peasants": 1, "food": 500, "workers": {"2:3": 1}, "popularity": 100}
-    plenty["gold"] = run.army.GOLD_RESERVE + 400
+    plenty["gold"] = SHOP_GOLD
     plenty.update(LATER)
     guard = archers(run.army.GUARD_SIZE)
     p.step(scene(3, world, guard, buildings=stands, **plenty))
@@ -5414,13 +5495,13 @@ def test_with_a_market_she_buys_the_wood_when_a_woodcutter_would_bring_less_than
     assert (
         bridge.builds() == [] and bridge.buys() == []
     )  # no gold: she waits for the wood of the hut she has
-    p.step(scene(4, world, guard, gold=run.army.GOLD_RESERVE + 500, **short))
+    p.step(scene(4, world, guard, gold=SHOP_GOLD, **short))
     assert bridge.builds() == [] and bridge.buys() == [W.WOOD] * 2  # six pieces short: two lots
     assert "Für Lanzenmacher fehlen ihr" in said[-1]
     # five pieces a month are worth twenty gold there - more than a poleturner brings: a hut, gold or no gold
     p, said, notes, bridge, world, locked = seated(known={**spears_best, W.WOOD: 5.0})
     laid_out(p)
-    p.step(scene(3, world, guard, gold=run.army.GOLD_RESERVE + 500, **short))
+    p.step(scene(3, world, guard, gold=SHOP_GOLD, **short))
     assert kinds_built(bridge) == ["BT_WOODCUTTERSHUT"] and bridge.buys() == []
     assert notes.of("decision")[-1]["because"]["why"] == "wood"
 
@@ -5700,7 +5781,7 @@ def test_wood_is_bought_for_the_armoury_of_a_chain_she_knows_to_pay():
     p, said, notes, bridge, world, locked = seated(known=spears_best)
     laid_out(p)
     guard = archers(run.army.GUARD_SIZE)
-    p.step(scene(3, world, guard, gold=run.army.GOLD_RESERVE + 500, **short))
+    p.step(scene(3, world, guard, gold=SHOP_GOLD, **short))
     # the armoury (5 wood) and the poleturner behind it (10): thirteen pieces short, three lots
     assert bridge.buys() == [W.WOOD] * 3
     assert (
@@ -5726,7 +5807,7 @@ def test_without_a_market_a_woodcutters_wood_is_worth_what_the_market_pays_and_n
     laid_out(p)
     p.no_place.add("BT_MARKETPLACE")  # the map has no place for one
     guard = archers(run.army.GUARD_SIZE)
-    p.step(scene(3, world, guard, gold=run.army.GOLD_RESERVE + 500, **short))
+    p.step(scene(3, world, guard, gold=SHOP_GOLD, **short))
     assert bridge.builds() == [] and bridge.buys() == []
 
 
@@ -6072,7 +6153,7 @@ def test_a_workplace_built_for_its_worth_does_not_use_up_the_months_trial():
     stands = dict(POST, **{"2:3": 1, "2:19": 1, "2:11": 1})
     p.no_place.add("BT_MARKETPLACE")
     plenty = {"peasants": 1, "food": 500, "workers": {"2:3": 1}, "popularity": 100}
-    plenty["gold"] = run.army.GOLD_RESERVE + 400
+    plenty["gold"] = SHOP_GOLD
     plenty.update(LATER)
     guard = archers(run.army.GUARD_SIZE)
     # wood for a poleturner, not for a trial beside it: she builds what she knows
@@ -7021,6 +7102,8 @@ def test_her_stance_is_read_from_her_selection_file(tmp_path):
 SHOP_TABLE = (
     COMFORT_TABLE  # the table of the comfort tests: fletcher and poleturner are in every table
 )
+# gold enough for a workshop, however few people she has: its price, her cushion and what everybody costs who may still come
+SHOP_GOLD = run.army.GOLD_RESERVE + 100 + run.CUSHION + run.PER_HEAD * run.GROWN
 ARMED = {
     "2:3": 1,
     "2:19": 1,
@@ -7035,7 +7118,7 @@ def test_a_workshop_her_books_know_to_bring_too_little_is_not_built_and_one_with
     # Daniel 25.12.2026: "[his words, kept local]" - 31 of them on one place, 140 gold
     # each, for 1 to 3 gold a worker and month. A poleturner costs 100 gold and 10 wood (at 4): by 2 gold a month
     # that comes back in 70 months, not in run.DURABLE_MONTHS
-    rich = {"wood": 50, "peasants": 1, "food": 500, "gold": run.army.GOLD_RESERVE + 500}
+    rich = {"wood": 50, "peasants": 1, "food": 500, "gold": SHOP_GOLD}
     rich.update(LATER)
     guard = archers(run.army.GUARD_SIZE)
     # every other chain brings one gold: by its worth alone the peasant would go to her spears

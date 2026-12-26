@@ -12,7 +12,7 @@ import test_run as stand_in
 run, hands, W = opening.run, opening.hands, opening.W
 shops, works, economy = run.shops, run.works, run.economy
 HOME, TABLE, SIDE = opening.HOME, opening.TABLE, opening.SIDE
-HUT, FLETCHER, POLETURNER, ARMOURY = 3, 12, 14, 11
+HOVEL, HUT, FLETCHER, POLETURNER, ARMOURY = 1, 3, 12, 14, 11
 SHOPS = (FLETCHER, POLETURNER)
 MONTH = economy.MONTH_TICKS
 RICH = 9000  # more gold than all her workshops cost
@@ -23,20 +23,35 @@ CROSSBOWS = {"known": dict.fromkeys(stand_in.KNOWN, 0.1), "retool": True}
 class Town(opening.Castle):
     """Trees, stone and iron lie 25 to 50 tiles from her keep, so that her stockpile goes there; her farms' fields lie on
     the other side, and nobody goes hungry. `rich`: the gold that comes in at tick 1000. `mute`: the months in which
-    the map of free places stays out."""
+    the map of free places stays out. `swallows`: so many orders for a workshop the game takes and never carries out."""
 
-    def __init__(self, rich=RICH, mute=(), **more):
+    def __init__(self, rich=RICH, mute=(), swallows=0, **more):
         more = {"stone": opening.STONE, "iron": opening.IRON, "bare": True, **more}
         more.setdefault("fields", [((HOME[0] + 10, HOME[1] - 30), (HOME[0] + 60, HOME[1] + 30))])
         super().__init__(**more)
         self.rich, self.mute, self.wood_land = rich, set(mute), set()
         self.gone = []  # (tick, type, corner) of the buildings torn down
+        self.swallows, self.swallowed = swallows, []  # (tick, corner)
+        # when she asked for the ground of her workshops, and whether her opening stood then
+        self.asked_for_shops = []
 
     def tick(self):
         super().tick()
         self.food = 400
         if self.now == 1000:
             self.gold += self.rich
+
+    def set_building(self, number, mapper, corner):
+        if self.swallows and opening.KIND[mapper] in SHOPS:
+            self.swallows -= 1
+            self.swallowed.append((self.now, corner))
+            return
+        super().set_building(number, mapper, corner)
+
+    def put(self, kind, corner):
+        """A building of hers that stands there from now on."""
+        self.standing.append([next(self.numbers), kind, corner[0], corner[1], self.now])
+        self.taken |= shops.tiles(corner, SIDE[kind])
 
     def grow(self, corner, side):
         """A wood on the ground that is free in this square: people walk through it, and nothing can be built there."""
@@ -80,9 +95,10 @@ class Town(opening.Castle):
         return "\n".join(["tick 1 x0=%d y0=%d x1=%d y1=%d" % (x0, y0, x1, y1)] + rows)
 
     def reply(self, c):
-        for_shops = "platzkarte" in c and c["platzkarte"]["groesse"] == 1
-        if for_shops and self.now // MONTH in self.mute:
-            return ["[villagestudio]: QUITTUNG 1"]
+        if "platzkarte" in c and c["platzkarte"]["groesse"] == 1:
+            self.asked_for_shops.append((self.now, opening.opened(self)))
+            if self.now // MONTH in self.mute:
+                return ["[villagestudio]: QUITTUNG 1"]
         return super().reply(c)
 
     def files(self, name):
@@ -116,6 +132,13 @@ def laid(p):
     return [line for line in p.journal.of("event") if line["name"] == "workshops_laid"]
 
 
+def play_until(castle, p, done, latest=3000):
+    """The ticks pass until `done()` says so - and that has to be before the tick `latest`."""
+    while not done():
+        assert castle.now < latest
+        opening.play(castle, p, castle.now + 10)
+
+
 def in_use(castle, blocks):
     stand = set(castle.corners_of(*SHOPS, ARMOURY))
     return {block for block in blocks if stand & set(shops.cells(block))}
@@ -136,6 +159,16 @@ def town():
     return castle, p, said, given
 
 
+def test_within_a_game_month_the_ground_is_asked_for_only_once():
+    # the first test of this file: asked at every view, the town of the others takes longer than a test may
+    castle = Town()
+    p, _said = opening.playing(castle, **CROSSBOWS)
+    play_until(castle, p, lambda: castle.asked_for_shops)
+    first = castle.now // MONTH
+    opening.play(castle, p, castle.now + 4 * opening.VIEW_EVERY)
+    assert castle.now // MONTH == first and len(castle.asked_for_shops) == 1
+
+
 def test_her_workshops_stand_in_blocks_a_lane_apart_around_her_stockpile(town):
     castle, p, _said, _given = town
     stand, blocks = castle.corners_of(*SHOPS), p.shop_plan.blocks
@@ -146,6 +179,32 @@ def test_her_workshops_stand_in_blocks_a_lane_apart_around_her_stockpile(town):
         assert gap(one, shops.BLOCK, other, shops.BLOCK) >= shops.LANE
     assert all(gap(block, shops.BLOCK, castle.pile, 5) >= shops.LANE for block in blocks)
     assert not castle.trouble and not p.stopped
+
+
+def test_the_ground_is_asked_for_once_a_month_and_not_before_her_opening_stands(town):
+    castle, _p, _said, _given = town
+    months = [tick // MONTH for tick, _opened in castle.asked_for_shops]
+    assert months == sorted(set(months)) and len(months) >= 5
+    assert all(stood for _tick, stood in castle.asked_for_shops)
+
+
+def test_where_market_and_post_stand_already_her_opening_comes_first_all_the_same():
+    # a castle she takes over: somebody has built a granary, a market and a post there, and no more
+    castle = Town()
+    x, y = HOME
+    for kind, corner in ((19, (x - 12, y)), (26, (x - 12, y + 8)), (8, (x - 14, y + 16))):
+        castle.put(kind, corner)
+    p, _said = opening.playing(castle, **CROSSBOWS)
+    opening.play(castle, p, 1000)
+    assert castle.asked_for_shops and castle.asked_for_shops[0][0] > 200
+    assert all(stood for _tick, stood in castle.asked_for_shops)
+
+
+def test_the_month_ends_hold_what_came_in_against_what_was_reckoned(town):
+    # the workshops of this town make nothing: each month end says so, and the next workshop is worth less for it
+    _castle, p, _said, _given = town
+    months = p.shop_months[W.BOWS]
+    assert months and all(came == 0 and pieces > 0 for came, pieces in months)
 
 
 def test_every_workshops_man_finds_his_way_to_the_wood_and_to_the_armoury(town):
@@ -165,6 +224,27 @@ def test_nothing_else_is_built_on_the_ground_laid_out_nor_on_its_lanes(town):
     assert others
     for _tick, kind, corner, places in others:
         assert all(gap(corner, SIDE[kind], at, shops.SIDE) >= shops.LANE for at in places)
+
+
+def test_there_is_room_for_another_block_of_her_stockpile_beside_her_workshops(town):
+    # the probe match of 26.12.2026: her workshops stood on every place a second block could have had, the one she had
+    # was full of wood, and the iron of five mines found no room in it
+    castle, p, _said, _given = town
+    side = run.ground.STOCKPILE_SIDE
+    offered = [
+        at
+        for at in castle.corners(opening.PILE, castle.pile, 2 * side)
+        if castle.allows(opening.PILE, at, side)
+    ]
+    fits = p.allowed(run.STOCKPILE)
+    assert any(fits(at) for at in offered) and p.pile_next in offered
+    # it covers no door: the door of a house opens onto the tiles below it
+    houses = [(x, y + SIDE[HOVEL]) for x, y in castle.corners_of(HOVEL)]
+    assert houses and not any(map(fits, houses))
+    # and nothing else goes there: not an ox tether, which may stand on the ground around her stockpile
+    fits = p.allowed(works.OX_TETHER)
+    x, y = p.pile_next
+    assert not any(fits((x + i, y + j)) for i in range(side) for j in range(side))
 
 
 def test_the_armoury_is_ordered_before_the_first_workshop(town):
@@ -236,7 +316,7 @@ def test_a_nearer_place_that_comes_free_is_taken_and_a_block_in_use_stays():
         if castle.now == 210:
             castle.grow((castle.pile[0] - 2, castle.pile[1] + 6), 22)
         stand = len(castle.corners_of(*SHOPS))
-        castle.gold = 1500 if stand < 2 else 99
+        castle.gold = RICH if stand < 2 else 99
 
     opening.play(castle, p, 2300, watch=poor)
     before, used, wood = p.shop_plan, in_use(castle, p.shop_plan.blocks), castle.wood_land
@@ -275,12 +355,12 @@ def test_without_the_gold_for_a_workshop_neither_it_nor_its_armoury_comes_and_no
 
 
 def test_after_a_restart_she_goes_on_with_the_blocks_she_has_begun(tmp_path):
-    castle = Town(rich=300)
+    castle = Town(rich=2800)  # for the first two workshops at tick 1500
     p = opening.restarted(castle, tmp_path, 1500, **CROSSBOWS)
     used = in_use(castle, p.shop_plan.blocks)
     stand = castle.corners_of(*SHOPS)
     assert used and stand
-    castle.gold += 1500
+    castle.gold += RICH
     p = opening.restarted(castle, tmp_path, 2700, **CROSSBOWS)
     assert used <= set(p.shop_plan.blocks) and len(castle.corners_of(*SHOPS)) > len(stand)
     cells = {cell for block in p.shop_plan.blocks for cell in shops.cells(block)}
@@ -320,6 +400,111 @@ def test_a_place_the_game_refuses_is_left_out_until_the_next_month():
 
     opening.play(castle, p, 3 * MONTH - 1, watch=watch)
     assert p.shop_refused == {refused[0]} and refused[0] not in castle.corners_of(*SHOPS)
+    assert not opening.orders_for(castle, refused[0])  # the game was asked for this very place
     assert len(castle.corners_of(*SHOPS)) >= 4  # the others go on
     opening.play(castle, p, 3500)
     assert refused[0] in castle.corners_of(*SHOPS)
+
+
+def test_the_place_of_a_workshop_that_never_came_is_tried_again_the_next_month():
+    castle = Town(swallows=1)
+    p, _said = opening.playing(castle, **CROSSBOWS)
+    play_until(castle, p, lambda: castle.swallowed and castle.swallowed[0][1] in p.shop_refused)
+    (tick, lost), month = castle.swallowed[0], castle.now // MONTH
+    assert lost in p.shop_refused and lost not in p.bad and tick // MONTH == month
+    opening.play(castle, p, (month + 1) * MONTH - 10)
+    assert lost not in castle.corners_of(*SHOPS)
+    opening.play(castle, p, (month + 2) * MONTH)
+    assert lost in castle.corners_of(*SHOPS)
+
+
+@pytest.mark.parametrize("what", ["a door", "ground of an order"])
+def test_a_place_that_must_stay_free_for_another_building_is_no_place_for_a_workshop(what):
+    castle = Town(rich=0)
+    p, _said = opening.playing(castle, **CROSSBOWS)
+    play_until(castle, p, lambda: p.shop_plan)
+    side = SIDE[1]
+    # a square right above one of the places, where a building fits
+    at, corner = next(
+        (at, (at[0], at[1] - side))
+        for at in list(p.shop_plan.ways)
+        if castle.ground_is_free((at[0], at[1] - side), side)
+    )
+    if what == "a door":  # the house's own door lies on the first row of the place below it
+        castle.put(1, corner)
+    else:
+        order = {"code": "BT_HOVEL", "place": at, "tick": castle.now, "count": 99}
+        p.orders.append(order)
+    p.shop_month = None  # as at the turn of the month
+    p.step(castle.view())
+    assert p.shop_plan.ways and at not in p.shop_plan.places
+
+
+def test_the_tiles_of_the_wall_around_her_granary_are_no_place_for_a_workshop():
+    castle = Town(rich=0)
+    p, _said = opening.playing(castle, **CROSSBOWS)
+    play_until(castle, p, lambda: p.shop_plan)
+    granary = next(b for b in castle.standing if b[1] == 19)
+
+    def laid_anew():
+        p.shop_month = None  # as at the turn of the month
+        p.step(castle.view())
+        return p.shop_plan.places
+
+    def one_that_a_house_leaves_free():
+        """(a place of her plan, the square below it): with a house on that square the place stays in her plan."""
+        for at in list(p.shop_plan.ways):
+            below = (at[0], at[1] + shops.SIDE)
+            if castle.ground_is_free(below, SIDE[1]):
+                castle.put(1, below)
+                stays = at in laid_anew()
+                castle.standing.pop()
+                castle.taken -= shops.tiles(below, SIDE[1])
+                if stays:
+                    return at, below
+        raise AssertionError("no place to try it at")
+
+    at, below = one_that_a_house_leaves_free()
+    castle.taken -= shops.tiles(tuple(granary[2:4]), SIDE[19])
+    granary[2:4] = below
+    castle.taken |= shops.tiles(below, SIDE[19])
+    assert p.shop_plan.ways and at not in laid_anew()
+
+
+def test_a_workshop_is_due_only_after_its_first_round():
+    p, _said = opening.playing(Town(), **CROSSBOWS)
+    old, young, unknown = (10, 10), (20, 20), (30, 30)
+    p.corners = {FLETCHER: [old, young, unknown]}
+    p.shop_ways = {old: (5, 5), young: (5, 5)}
+    round_ticks = works.round_ticks(works.CROSSBOWS, (5, 5))
+    p.shop_since = {old: 4000 - round_ticks, young: 4001 - round_ticks}
+    a_month = works.A_ROUND * MONTH / round_ticks
+    assert p.shop_pieces("BT_FLETCHER", 4000) == pytest.approx(a_month)
+    assert p.shop_pieces("BT_FLETCHER", 4001) == pytest.approx(2 * a_month)
+
+
+def test_when_all_her_workshops_stand_no_other_is_ordered_and_the_ground_not_asked_for():
+    castle = Town()
+    p, _said = opening.playing(castle, **CROSSBOWS)
+    wanted, shops.WANTED = shops.WANTED, 3
+    try:
+        opening.play(castle, p, 4000)
+    finally:
+        shops.WANTED = wanted
+    assert len(castle.corners_of(*SHOPS)) == 3
+    built = max(tick for tick, kind, _corner in castle.ordered if kind in SHOPS)
+    assert built < 3 * MONTH and castle.asked_for_shops[-1][0] < built + MONTH
+
+
+def test_a_workshop_keeps_off_the_ore_the_doors_of_others_the_granarys_wall_and_ordered_ground(
+    town,
+):
+    castle, p, _said, _given = town
+    ore = {tile for at in p.deposits.values() for tile in at}
+    for corner in p.shop_plan.places:
+        square = shops.tiles(
+            (corner[0] - run.ORE_FREE, corner[1] - run.ORE_FREE), 4 + 2 * run.ORE_FREE
+        )
+        assert not square & ore
+        assert run.layout.clear_of_doors(corner, shops.SIDE, p.far_doors)
+        assert not run.castle.reserved(corner, shops.SIDE, p.stores[0], run.ground.GRANARY_SIDE)
