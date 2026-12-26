@@ -77,6 +77,15 @@ def recruit(**more):
     return wanted and wanted[:2]
 
 
+def test_whom_she_can_recruit_workplaces_before_her_guard_and_an_alarm_before_workplaces():
+    assert army.at_hand(castle(), 6, 4) == 2
+    assert army.at_hand(castle(), 4, 17) < 0  # more workplaces wait than men sit at her fire
+    quiet, comes = {NEAREST: 0, 4: 0}, {NEAREST: 0, 4: 3}
+    assert army.at_hand(dict(castle(), approaching=quiet, torches=[]), 4, 17) < 0
+    assert army.at_hand(dict(castle(), approaching=comes), 4, 17) == 4
+    assert army.at_hand(dict(castle(), approaching=quiet, torches=[{"nr": 1}]), 4, 17) == 4
+
+
 def test_she_recruits_nobody_without_a_mercenary_post():
     assert recruit(post=0) is None and recruit() is not None
 

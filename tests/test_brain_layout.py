@@ -80,6 +80,28 @@ def test_a_tree_has_room_for_three_huts_and_the_next_hut_goes_to_the_next_tree()
     assert layout.grove([far, near], HOME, huts=huts) == far
 
 
+def test_her_huts_spread_over_the_near_trees_and_then_come_back_to_the_first():
+    # Daniel 25.12.2026: "[his words, kept local]" -
+    # and 06.10.2026: three huts at a tree
+    depot = (HOME[0] - 24, HOME[1])
+    first = (depot[0] - 5, depot[1])
+    second = (
+        depot[0] - 5 - layout.CROWD // 2,
+        depot[1],
+    )  # farther, but by less than one hut at the first tree counts
+    far = (
+        second[0] - layout.HUTS_PER_TREE * layout.CROWD,
+        depot[1],
+    )  # farther than a third hut there counts
+    trees, ordered, taken = [far, second, first], {}, []
+    for number in range(8):
+        tree = layout.grove(trees, HOME, huts=list(ordered), ordered=ordered, depot=depot)
+        ordered[(HOME[0], HOME[1] + number)] = tree
+        taken.append(tree)
+    assert taken[:5] == [first, second, first, second, first]
+    assert taken.count(first) == taken.count(second) == layout.HUTS_PER_TREE
+
+
 def test_two_trees_at_one_spot_have_room_for_six_huts():
     pair = [(HOME[0] + 30, HOME[1]), (HOME[0] + 31, HOME[1])]
     far = (HOME[0] + 50, HOME[1])
@@ -273,3 +295,123 @@ def test_only_her_own_stockpile_and_her_own_fires_are_read_from_the_table():
     assert layout.parts(table, 2, 10) == [(2, 20, 48, (50, 50))]
     assert layout.free_parts(layout.parts(table, 2, 10)) == 0
     assert layout.burning(table, 2) == 0 and layout.burning(table, 3) == 1
+
+
+# --- several orders in one go (25.12.2026) ---
+
+
+def test_the_corner_tiles_of_her_buildings_come_by_type_and_without_anybody_elses():
+    assert layout.corners(BUILDINGS, 2) == {
+        41: {(131, 268)},
+        19: {(127, 264)},
+        3: {(117, 277)},
+        32: {(156, 250)},
+        99: {(10, 10)},
+    }
+    assert layout.corners(BUILDINGS, 1) == {19: {(69, 203)}} and layout.corners(BUILDINGS, 5) == {}
+
+
+@pytest.mark.parametrize(
+    "place, size, free",
+    [
+        ((100, 100), 3, False),  # the very tile
+        ((103, 100), 3, False),  # its last column
+        ((104, 100), 3, True),  # right beside it: buildings may touch
+        ((97, 100), 3, True),
+        ((98, 100), 3, False),
+        ((100, 104), 3, True),
+        ((100, 103), 3, False),
+        ((100, 97), 3, True),
+        ((99, 99), 10, False),  # a big one around it
+        ((104, 104), 3, True),
+        ((110, 90), 3, False),  # the second of the two sites
+        ((110, 100), 3, True),
+    ],
+)
+def test_a_place_that_covers_ground_she_has_ordered_for_another_building_is_passed_over(
+    place, size, free
+):
+    sites = [
+        ((100, 100), 4),
+        ((105, 85), 10),
+    ]  # a granary and an apple farm, ordered and not set yet
+    assert layout.clear_of_sites(place, size, sites) is free
+    assert layout.clear_of_sites(place, size, []) is True
+
+
+def test_the_room_for_a_ware_is_what_its_parts_lack_and_every_empty_part():
+    wood, stone = 2, 4
+    parts = [
+        (wood, 48, 48, (1, 1)),
+        (wood, 12, 48, (3, 1)),
+        (stone, 40, 48, (1, 3)),
+        (0, 0, 0, (3, 3)),
+    ]
+    assert layout.room(parts, wood, 48) == 36 + 48
+    assert layout.room(parts, stone, 48) == 8 + 48
+    assert layout.room(parts[:3], 16, 16) == 0  # ale: every part holds something else
+    assert layout.room([(16, 20, 16, (1, 1))], 16, 16) == 0  # a part above its limit takes nothing
+    assert layout.room(None, wood, 48) is None
+
+
+def test_the_nearest_tree_to_her_stockpile_is_taken_where_she_has_moved_it():
+    near_keep, near_stockpile = (
+        trees_at((HOME[0] + 12, HOME[1]), 4),
+        trees_at((HOME[0] - 30, HOME[1]), 4),
+    )
+    trees = near_keep + near_stockpile
+    assert layout.grove(trees, HOME) in near_keep
+    assert layout.grove(trees, HOME, depot=(HOME[0] - 24, HOME[1])) in near_stockpile
+
+
+PILES = {
+    "columns": ["number", "owner", "type", "x", "y", "stock"],
+    "rows": [
+        [1, 2, 21, 50, 60, 5],
+        [2, 2, 20, 43, 58, 0],
+        [3, 3, 21, 90, 60, 7],
+        [4, 2, 21, 80, 60, 30],
+    ],
+}
+
+
+def test_her_stone_piles_are_read_with_the_stones_that_lie_on_them():
+    assert layout.heaps(PILES, 2, 21) == [((50, 60), 5), ((80, 60), 30)]
+    # a table that names no stock: the piles are known, and nothing waits on them
+    bare = {"columns": PILES["columns"][:5], "rows": [row[:5] for row in PILES["rows"]]}
+    assert layout.heaps(bare, 2, 21) == [((50, 60), 0), ((80, 60), 0)]
+
+
+@pytest.mark.parametrize(
+    "piles, tethers, wanting",
+    [
+        ([((50, 60), 0)], [], [(50, 60)]),  # the first tether goes to every pile
+        (
+            [((50, 60), 0), ((58, 60), 0)],
+            [(48, 60)],
+            [(58, 60)],
+        ),  # two piles side by side: each has its own
+        ([((50, 60), 11)], [(48, 60)], []),  # no whole load waits
+        ([((50, 60), 12)], [(48, 60)], [(50, 60)]),  # one waits for an ox
+        ([((50, 60), 40)], [(48, 60), (53, 60)], []),  # no more than two
+        (
+            [((50, 60), 40), ((80, 60), 0)],
+            [(48, 60)],
+            [(80, 60), (50, 60)],
+        ),  # the one without comes first
+        ([((50, 60), 0)], [(70, 60)], []),  # wherever it stands, its man goes to the nearest pile
+        ([], [(48, 60)], []),
+    ],
+)
+def test_an_ox_tether_goes_to_a_pile_without_one_and_a_second_where_a_load_waits(
+    piles, tethers, wanting
+):
+    assert layout.untethered(piles, tethers, 12, 2) == wanting
+
+
+def test_a_stockpiles_blocks_are_told_from_their_parts():
+    block = [(10, 20), (13, 20), (10, 23), (13, 23)]
+    beside = [(x + 5, y) for x, y in block]
+    assert layout.blocks(block) == [(10, 20)]
+    assert layout.blocks(beside + block) == [(15, 20), (10, 20)]
+    assert layout.blocks(block[:3]) == []

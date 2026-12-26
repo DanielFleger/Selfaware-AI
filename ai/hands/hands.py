@@ -2,8 +2,8 @@
 
 Every command goes into the game's own command queue, like a click, with her place as the sender (logik.lua "Absender je
 Befehl", 19.10.2026). A queued command is not an effect: on 22.12.2026 a build on a place that was not free came back as
-"abgesetzt=true" and built nothing. So every build is confirmed at the eye - the count of that building for her place has
-to rise (see confirmed()) - and a recruit by her gold, which the game takes in the tick of the command (measured
+"abgesetzt=true" and built nothing. So every build is confirmed at the eye - the building stands on the tile it was
+ordered for (ai/run.py, stands) - and a recruit by her gold, which the game takes in the tick of the command (measured
 24.12.2026, probe 3: 150 gold for two Arab archers were gone one tick later; the eye showed the archers 32 to 64 ticks
 after that, a recruit walks to the post first and counts as a peasant until then).
 
@@ -78,6 +78,8 @@ COMMANDS = (  # every command word her hands send; her starter looks for them in
     "wegtest",
     "peek",
     "wegkarte",
+    "platzkarte",
+    "abreissen",
 )
 ORCHARD_KIND = 15  # source: measured 24.12.2026 (the tree list of team probe 8, Green Haven at tick 7000): the 304
 # rows of kind 15 lay inside her apple farms, eight to a farm at the offsets 1, 5 and 9, in the stages 0, 1, 3, 4, 5
@@ -107,9 +109,14 @@ WIDEN = 2  # source: own choice SAI 23.12.2026, not measured - each wider place 
 FELLABLE_STATE = 2  # source: docs/research/Spielwissen.md (findTree 0x004F3B90, read 04.10.2026) - the state of a tree a woodcutter takes
 GROWN_OUT = 4  # source: the same note - trees in stage 4 are passed over
 CHOICE = 24  # source: own choice SAI 24.12.2026, not measured - places a search asks for at once when a place has to pass a test of hers
+SEVERAL = 8  # source: own choice SAI 25.12.2026, not measured - so many times CHOICE for a further building at the same
+# spot: 192 places reach seven tiles around it, room for four hovels of four tiles a side
 
 PAIR = re.compile(r"\((\d+),(\d+)\)")
 WAY = re.compile(r"WEGTEST (\d+): ([01]+)")
+NAMED_TICK = re.compile(
+    r"\bTick (\d+):"
+)  # the tick at which the bridge put a command into the game's queue
 BUILDING = re.compile(r"GEBAEUDE (\d+): Typ (\d+), Spieler (\d+), Ort \((-?\d+),(-?\d+)\)")
 COST = re.compile(r"KOSTEN Typ (\d+): Holz (\d+)->(\d+)")
 FULL_COST = re.compile(
@@ -258,10 +265,22 @@ def sale_prices(lines, table=SALE_PRICES):
     return {}
 
 
+def on_the_map(x, y):
+    """Whether the game's map has this tile. The map is a diamond: the rows in its middle have MAP_TILES tiles, the first
+    and the last one two (the game's table of rows, 0x023372F8, read on 13.11.2026: data/research/kartenraute_400.json).
+    A smaller map lies in the middle of the same rows, its border marked as ground nobody builds on: all 4540 buildings
+    of the game's 91 maps stand where this table puts them (belege/2026-12-25_eroeffnung/kartengroessen.txt).
+    For a tile beside it the bridge's maps show what the game keeps for tiles of OTHER rows: of 3798 tiles of stone in
+    its map of Green Haven 2069 lie beside the map (belege/2026-12-25_eroeffnung/felder_neben_der_karte.txt)."""
+    half = MAP_TILES // 2
+    first = half - 1 - y if y < half else y - half
+    return 0 <= y < MAP_TILES and first <= x < MAP_TILES - first
+
+
 def deposits(text):
     """{"stone": [(x, y), ...], "iron": [...]} - the tiles of stone and of iron ore in the bridge's resource map
     (abzug/rohstoffe.txt: a head line with the rectangle, then a row of characters for every y). A tile a building
-    stands on reads as building, so a quarry hides the stone under it."""
+    stands on reads as building, so a quarry hides the stone under it; one beside the map is none (on_the_map)."""
     lines = text.splitlines()
     head = dict(part.split("=", 1) for part in lines[0].split() if "=" in part) if lines else {}
     found = {"stone": [], "iron": []}
@@ -270,10 +289,9 @@ def deposits(text):
     x0, y0 = int(head["x0"]), int(head["y0"])
     for dy, row in enumerate(lines[1:]):
         for dx, sign in enumerate(row):
-            if sign == STONE_TILE:
-                found["stone"].append((x0 + dx, y0 + dy))
-            elif sign == IRON_TILE:
-                found["iron"].append((x0 + dx, y0 + dy))
+            kind = {STONE_TILE: "stone", IRON_TILE: "iron"}.get(sign)
+            if kind and on_the_map(x0 + dx, y0 + dy):
+                found[kind].append((x0 + dx, y0 + dy))
     return found
 
 
@@ -290,6 +308,37 @@ def wall_tiles(text):
         for dx, cell in enumerate(row.split())
         if int(cell.split(":")[3], 16) & WALL_BIT
     }
+
+
+def area_rows(text):
+    """The number of the ground each tile belongs to, from the same map of ways: (the tile of the first number, rows of
+    numbers). Two tiles with one number are joined by a way for walkers (the game's PathConnectionLayer; it draws it
+    anew at most every 200 ticks); a tile nobody can stand on has 0, and so has one beside the map (on_the_map)."""
+    lines = text.splitlines()
+    head = dict(part.split("=") for part in lines[0].split() if "=" in part)
+    x0, y0 = int(head["x0"]), int(head["y0"])
+    rows = [
+        [
+            int(cell.split(":", 3)[2]) if on_the_map(x0 + dx, y0 + dy) else 0
+            for dx, cell in enumerate(row.split())
+        ]
+        for dy, row in enumerate(lines[1:])
+    ]
+    return (x0, y0), rows
+
+
+def place_rows(text):
+    """The bridge's map of free places (abzug/platzkarte.txt): (the tile of the first sign, rows of signs). A "+" is a
+    tile the building asked for can stand with its corner on, by the game's own check; any other sign names the
+    game's reason why not. That check looks at no edge: a "+" beside the map (on_the_map) is taken off."""
+    lines = text.splitlines()
+    head = dict(part.split("=") for part in lines[0].split() if "=" in part)
+    x0, y0 = int(head["x0"]), int(head["y0"])
+    rows = [
+        "".join(sign if on_the_map(x0 + dx, y0 + dy) else "0" for dx, sign in enumerate(row))
+        for dy, row in enumerate(lines[1:])
+    ]
+    return (x0, y0), rows
 
 
 def trees(text):
@@ -361,11 +410,6 @@ def count(view, slot, building_type):
     return view["buildings"].get("%d:%d" % (slot, building_type), 0)
 
 
-def confirmed(before, after, slot, building_type):
-    """True when the eye shows more buildings of this type for this place than before the command."""
-    return count(after, slot, building_type) > count(before, slot, building_type)
-
-
 class Hands:
     """Commands for one place. `send` takes a list of bridge commands and returns the bridge's lines."""
 
@@ -373,6 +417,7 @@ class Hands:
         self.send = send
         self.slot = slot
         self.queue = 1  # the place of her last order for units in the bridge's queue (queued)
+        self.tick = None  # the tick at which the game took her last order, as far as the bridge named one (stamped)
 
     def ask(self, command, word):
         """Send one command and return the answer; NoAnswer when no line of the answer holds `word`."""
@@ -403,14 +448,27 @@ class Hands:
         text = " ".join(lines)
         if UNSTAMPED in text:
             raise NotStamped(text)
+        named = NAMED_TICK.findall(text)
+        if named:
+            self.tick = int(named[-1])
         return text
 
     def cost(self, building_type):
         return wood_cost(self.ask({"kosten": {"typ": building_type}}, "KOSTEN"))
 
-    def price(self, building_type):
-        """Everything a building costs (full_cost)."""
-        return full_cost(self.ask({"kosten": {"typ": building_type}}, "KOSTEN"))
+    def costs(self, building_types):
+        """{building type: everything it costs} (full_cost), asked in one go; a type the game names no cost for is
+        missing in it. One question for each of 22 types took a second for each of her places when she came into
+        Daniel's match of 25.12.2026 (ucp3.log, 12:03:21 to 12:03:22) - the second in which her start wood arrives."""
+        lines = self.send([{"kosten": {"typ": kind}} for kind in building_types])
+        if not any("KOSTEN" in line for line in lines):
+            raise NoAnswer("KOSTEN")
+        found = {}
+        for line in lines:
+            m = FULL_COST.search(line)
+            if m:
+                found[int(m.group(1))] = full_cost([line])
+        return found
 
     def prices(self):
         """What a lot of each ware sells for at the market (sale_prices)."""
@@ -424,11 +482,35 @@ class Hands:
     def resources(self, read_file, around, reach):
         """Where stone and iron ore lie within `reach` tiles of a tile (deposits). The bridge writes the map into its
         folder abzug; the trees' file is written anew with it."""
+        self.ask({"rohstoffkarte": self.square(around, reach)}, "ROHSTOFFKARTE")
+        return deposits(read_file("rohstoffe.txt"))
+
+    def square(self, around, reach):
+        """The corners of the square `reach` tiles around a tile, inside the map, as the bridge's maps take them."""
         low = [max(0, around[axis] - reach) for axis in (0, 1)]
         high = [min(MAP_TILES - 1, around[axis] + reach) for axis in (0, 1)]
-        square = {"x0": low[0], "y0": low[1], "x1": high[0], "y1": high[1]}
-        self.ask({"rohstoffkarte": square}, "ROHSTOFFKARTE")
-        return deposits(read_file("rohstoffe.txt"))
+        return {"x0": low[0], "y0": low[1], "x1": high[0], "y1": high[1]}
+
+    def free_ground(self, read_file, building, side, around, reach):
+        """Every place for a building of `side` tiles a side in the square around a tile, by the game's own check for
+        `building`, in one question (place_rows). A place search names the nearest ones only."""
+        asked = {"spieler": self.slot, "mapper": building["mapper"], "groesse": side}
+        self.ask({"platzkarte": dict(asked, **self.square(around, reach))}, "PLATZKARTE")
+        return place_rows(read_file("platzkarte.txt"))
+
+    def areas(self, read_file, around, reach):
+        """Which ground the tiles of the square around a tile belong to (area_rows)."""
+        self.ask({"wegkarte": self.square(around, reach)}, "WEGKARTE")
+        return area_rows(read_file("wegkarte.txt"))
+
+    def tear_down(self, number):
+        """Tear down the building with this number, like a click with the tool for it; the game gives back half of what
+        it cost. True when the game took the order into its queue: the building is gone a tick after the game has
+        carried it out. The game's mouse takes no building with an enemy within 15 tiles, the order does not look -
+        her starter does (ai/run.py, foe_near)."""
+        lines = self.ask({"player": self.slot, "abreissen": {"nr": number}}, "ABREISSEN")
+        self.stamped(lines)
+        return any("abgesetzt=true" in line for line in lines if "ABREISSEN" in line)
 
     def where(self, building_type, everyone=False):
         """[(number, owner, x, y)] of the buildings of this type: hers, or everyone's."""
@@ -443,13 +525,27 @@ class Hands:
         search.update({"x": around[0], "y": around[1], "r": radius, "max": most})
         return free_places(self.ask({"platzsuche": search}, "PLATZSUCHE"))
 
-    def place(self, building, around, skip=(), reach=MAP_TILES, fits=None):
-        """The nearest place the game calls free that is not in skip - and that `fits(place)` allows, where a test is
-        given - or None when there is none within `reach`. Looks in the bridge's own radius first and widens the search
-        step by step. The bridge stops at the number of places asked for, so more are asked for than have been passed
-        over - else the same nearest ones come back."""
+    def place(self, building, around, skip=(), reach=MAP_TILES, fits=None, known=None):
+        """The nearest place on the map (on_the_map) the game calls free that is not in skip - and that `fits(place)`
+        allows, where a test is given - or None when there is none within `reach`. Looks in the bridge's own radius
+        first and widens the search step by step. The bridge stops at the number of places asked for, so more are asked for than have been passed
+        over - else the same nearest ones come back.
+        `known`: the places earlier searches of the same view have named, by building and spot - they are looked
+        through before the game is asked again, and written into it: four hovels at one spot are not four questions."""
         radius = min(BRIDGE_RADIUS, reach)
         passed, more = set(skip), CHOICE if fits else 1
+        before = [] if known is None else known.setdefault((building["mapper"], tuple(around)), [])
+
+        def good(spot):
+            return on_the_map(*spot) and (fits is None or fits(spot))
+
+        for p in before:
+            if p not in passed and good(p):
+                return p
+        if before:
+            # another building of a kind at a spot: the places next to the first one overlap it, so many are asked for
+            passed.update(before)
+            more *= SEVERAL
         while True:
             try:
                 free = self.places(building, around, radius, len(passed) + more)
@@ -457,7 +553,8 @@ class Hands:
                 error.wide = radius > BRIDGE_RADIUS
                 raise
             fresh = [p for p in free if p not in passed]
-            allowed = [p for p in fresh if fits is None or fits(p)]
+            before.extend(fresh)
+            allowed = [p for p in fresh if good(p)]
             if allowed:
                 return allowed[0]
             passed.update(fresh)
@@ -471,17 +568,32 @@ class Hands:
             radius = min(radius * WIDEN, reach)
 
     def build(self, building, place):
-        """Queue the build. True when the game took it; NotStamped when it went in without her place as the sender."""
-        order = {
-            "mapper": building["mapper"],
-            "x": place[0],
-            "y": place[1],
-            "groesse": building["b"],
-        }
-        order["richtung"] = 0
-        return "abgesetzt=true" in self.stamped(
-            self.ask({"player": self.slot, "baue": order}, "BAUE")
-        )
+        """Queue one build. True when the game took it; NotStamped when it went in without her place as the sender."""
+        return self.build_all([(building, place)])[0]
+
+    def build_all(self, sites):
+        """Queue several builds in one go: [(building, place)]. For each of them, in their order: True when the game
+        took it into its queue. NotStamped when one of them went in without her place as the sender; NoAnswer when
+        the bridge did not answer for every one - then only the eye tells which of them stand."""
+        orders = [
+            {
+                "player": self.slot,
+                "baue": {
+                    "mapper": building["mapper"],
+                    "x": place[0],
+                    "y": place[1],
+                    "groesse": building["b"],
+                    "richtung": 0,
+                },
+            }
+            for building, place in sites
+        ]
+        lines = self.send(orders)
+        self.stamped(lines)
+        answers = [line for line in lines if "BAUE" in line]
+        if len(answers) != len(orders):
+            raise NoAnswer("BAUE")
+        return ["abgesetzt=true" in line for line in answers]
 
     def recruit(self, unit_type, number):
         """Queue recruits of one type, one command each (the game takes one unit per command). How many commands the
@@ -518,11 +630,16 @@ class Hands:
         }
         return "abgesetzt=true" in self.stamped(self.ask(order, "SPIELBEFEHL"))
 
-    def buy(self, ware):
-        """Buy one lot (five pieces) of a ware at her market, like the click. True when the game took the command -
-        which is not yet a purchase: her stock and her gold show that."""
+    def buy(self, ware, lots=1):
+        """Buy lots (of five pieces each) of a ware at her market, one command each in one go, like so many clicks. How
+        many of them the game took into its queue - which is not yet a purchase: her stock and her gold show that."""
         order = {"player": self.slot, "spielbefehl": {"nr": TRADE, "werte": [BUY, ware]}}
-        return "abgesetzt=true" in self.stamped(self.ask(order, "SPIELBEFEHL"))
+        lines = self.send([dict(order) for _ in range(lots)])
+        self.stamped(lines)
+        answers = [line for line in lines if "SPIELBEFEHL" in line]
+        if not answers:
+            raise NoAnswer("SPIELBEFEHL")
+        return sum("abgesetzt=true" in line for line in answers)
 
     def wall(self, start, end, tiles):
         """Drag a high wall from one tile to another, like the click. True when the game took the command - which

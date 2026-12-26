@@ -7,16 +7,24 @@ Until then every building but the first woodcutter's hut went to the free place 
 (measured 24.12.2026, team probe 4, place 2 at tick 2992): nine huts in one block where the trees were long cut, and
 eight apple farms 20 to 40 tiles from her granary.
 
-The rules, and where each building is looked for:
+The rules, and where each building is looked for. In a match she comes into before anything of hers works from her
+stockpile, ground.py has divided the ground around her keep first: it names the place of her stockpile and of her
+granary, the fields of her first farms and the middle of her living quarter, and nothing else is built on the ground it
+keeps. In every other match the places are the ones named here.
   the granary       next to where apple farms can stand - the fertile ground is where it is, so the granary goes to it
   an apple farm     around her granary: the shorter the farmer's way, the more apples
-  a woodcutter      at a tree he can fell, the nearest to her keep that still has room: up to three huts for every
-                    tree around (Daniel 06.10.2026: a tree gives three loads, "Drei Hütten dicht um einen Baum sind
-                    besser als verstreut") - within her reach, and not at her granary: the palms of the fertile ground
-                    are trees too, and a hut there takes ground a farm could use (measured 24.12.2026, team probe 5:
-                    six of nine huts stood between her farms)
-  a hovel, an inn,  in her living quarter: around one tile on the side of her keep away from her stockpile (quarter)
-  the market
+  a woodcutter      at a tree he can fell, the nearest to the stockpile he carries his wood to that still has room:
+                    his next hut goes to another tree near it before a second one goes to the same (Daniel 25.12.2026:
+                    "[his words, kept local]"), and no more than three huts for every tree (Daniel
+                    06.10.2026: "Drei Holzfaeller je Baum") - within her reach, and not at her granary: the palms of the
+                    fertile ground are trees too, and a hut there takes ground a farm could use (measured 24.12.2026,
+                    team probe 5: six of nine huts stood between her farms); where the fields of her first farms are
+                    kept free (ground.py) it may stand near her granary
+  an ox tether      at a stone pile that wants one (untethered): his man carries the stones from the pile to his ox one
+                    by one. Until 25.12.2026 it stood at the quarry's corner, 3 to 10 tiles from the pile (belege/
+                    2026-12-25_eroeffnung/joch_am_haufen.txt)
+  a hovel, an inn,  in her living quarter: around one tile on the side of her keep away from her stockpile (quarter);
+  the market        with the ground divided an inn stands between her stockpile and her keep
   everything else   around her keep
   and no building may cover the tile in front of a door or a tile next to that one - of another building, or its own
 
@@ -35,6 +43,12 @@ In the catalog (ai/catalog/tactics.json) these are eco.short_paths and odd.keep_
 DOOR_ROOM = 1  # source: own choice SAI 24.12.2026, not measured - Daniel's to decide; tiles around the tile in front of a door that stay free
 HUTS_PER_TREE = 3  # source: Daniel 06.10.2026 (docs/research/Spielwissen.md, "Drei Holzfaeller je Baum"): a grown tree holds nine units of wood, a woodcutter takes three a trip
 AT_A_TREE = 6  # source: own choice SAI 24.12.2026, not measured - Daniel's to decide; tiles around a tree in which huts and trees count as standing at it
+CROWD = 4  # source: reckoned 26.12.2026 for ten and twenty huts on places 2 and 3 of Green Haven (belege/
+# 2026-12-25_eroeffnung/huetten_verteilt.txt): a hut she has already ordered for a tree counts like so many tiles of way.
+# By tick 12000 it makes no difference (0, 4, 8, 12, 20 tiles and one hut a tree lie within 5 in a hundred); by tick
+# 4000 her huts bring a quarter less with 20 tiles than with 0 or 4, because they stand farther from her stockpile
+PART_OFF = 3  # source: seen in every list of buildings of 25.12.2026 - the parts of a stockpile block with its corner at
+# (138,270) have theirs at (138,270), (141,270), (138,273) and (141,273)
 YOUNG, RIPE = (
     0,
     3,
@@ -88,6 +102,29 @@ def tiles_of(table, place):
     return [(row[x], row[y]) for row in table["rows"] if row[owner] == place]
 
 
+def corners(table, place):
+    """{building type: the corner tiles of this place's buildings of it}, from the same table. The game sets a building
+    with this corner on exactly the tile it was ordered for (820 of 829 orders of 25.12.2026; the other nine never
+    came - DD-Berichte/SAI/belege/2026-12-25_eroeffnung/auftrag_gegen_liste.txt)."""
+    columns = table["columns"]
+    owner, kind, x, y = (columns.index(name) for name in ("owner", "type", "x", "y"))
+    found = {}
+    for row in table["rows"]:
+        if row[owner] == place:
+            found.setdefault(row[kind], set()).add((row[x], row[y]))
+    return found
+
+
+def clear_of_sites(place, size, sites):
+    """True when a building of `size` tiles a side at `place` covers no tile of these building sites - [(corner tile,
+    side)] of buildings she has ordered and the game has not set yet: until then it still offers her their ground."""
+    x, y = place
+    return all(
+        x >= left + side or left >= x + size or y >= top + side or top >= y + size
+        for (left, top), side in sites
+    )
+
+
 def marked(table, place, building_type):
     """[(number, uid)] of a place's buildings of one type, from the same table: the building's slot in the game's
     list and the game's running mark of it - a command about one building names both. 0 for a table without marks."""
@@ -128,6 +165,46 @@ def parts(table, place, pile_type):
     ]
 
 
+def blocks(parts):
+    """The corners of the whole stockpile blocks among the corners of a stockpile's parts."""
+    have = set(parts)
+    return [
+        (x, y)
+        for x, y in parts
+        if {(x + PART_OFF, y), (x, y + PART_OFF), (x + PART_OFF, y + PART_OFF)} <= have
+    ]
+
+
+def heaps(table, place, pile_type):
+    """The stone piles of a place's quarries, from the same table: [(corner tile, pieces that lie on it)]. A pile reads
+    no stock while nobody has laid a stone on it yet."""
+    columns = table["columns"]
+    names = ("owner", "type", "x", "y", "stock")
+    if any(name not in columns for name in names):
+        return [(tile, 0) for tile in owned(table, place, pile_type)]
+    at = [columns.index(name) for name in names]
+    rows = [[row[i] for i in at] for row in table["rows"]]
+    return [
+        ((x, y), stock) for owner, kind, x, y, stock in rows if owner == place and kind == pile_type
+    ]
+
+
+def untethered(piles, tethers, load, most):
+    """The stone piles that want an ox tether, the ones with fewest first: [corner tile]. The first tether goes to
+    every pile, a further one - up to `most` - only where a whole load of stones waits for an ox. A tether serves the
+    pile nearest to it: there its man goes for the next stone (shc-lexicon worker_states/helper_4_quarry_ox_iron.md,
+    findQuarryPileThatIsCloseAndHasMostStone)."""
+    served = {tile: 0 for tile, _stock in piles}
+    for tether in tethers if served else ():
+        served[min(served, key=lambda tile: (distance(tile, tether), tile))] += 1
+    wanting = [
+        (served[tile], tile)
+        for tile, stock in piles
+        if served[tile] == 0 or (served[tile] < most and stock >= load)
+    ]
+    return [tile for _number, tile in sorted(wanting)]
+
+
 def room_for(parts, ware, pieces):
     """Whether so many pieces of a ware find room in a stockpile: a part that is empty, or one that holds this ware
     and has that much room left. True while nothing is known about the parts (`parts` None)."""
@@ -135,6 +212,18 @@ def room_for(parts, ware, pieces):
         return True
     return any(
         stock == 0 or (good == ware and stock + pieces <= limit) for good, stock, limit, _ in parts
+    )
+
+
+def room(parts, ware, holds):
+    """How many pieces of a ware her stockpile still takes: what is missing in the parts that hold it, and `holds` for
+    every empty part (the table names no limit for those). None while nothing is known about the parts."""
+    if parts is None:
+        return None
+    return sum(
+        holds if stock == 0 else max(0, limit - stock)
+        for good, stock, limit, _ in parts
+        if stock == 0 or good == ware
     )
 
 
@@ -221,17 +310,25 @@ def door_is_free(place, size, built):
     return True
 
 
-def grove(trees, home, granaries=(), huts=(), reach=None, ordered=None, full=()):
-    """The tree to build a woodcutter's hut at: the one nearest to her keep that still has room for a hut - fewer than
-    HUTS_PER_TREE huts of hers for every tree that stands at it. `trees` are the trees a woodcutter fells (hands.trees),
-    `huts` where her huts stand. Trees within FARMLAND tiles of one of her granaries are left to the farms, and trees
-    beyond `reach` are taken only when none stands within. `ordered` maps a hut of hers to the tree she ordered it
+def hers_to_fell(trees, home, reach=None):
+    """The trees her woodcutters are sent to: those within `reach` of her keep, and all of them only when none stands
+    there. What counts trees for her - where a hut goes, where her stockpile pays - asks here."""
+    return [tree for tree in trees if reach is None or distance(tree, home) <= reach] or list(trees)
+
+
+def grove(trees, home, granaries=(), huts=(), reach=None, ordered=None, full=(), depot=None):
+    """The tree to build a woodcutter's hut at: the one nearest to `depot`, where the wood is carried to - her keep
+    without it -, that still has room for a hut - fewer than HUTS_PER_TREE huts of hers for every tree that stands at
+    it. Every hut she has ordered for a tree makes it count as CROWD tiles farther: her huts spread over the trees near
+    her stockpile (Daniel 25.12.2026: "[his words, kept local]"). `trees` are the trees a woodcutter fells (hands.trees),
+    `huts` where her huts stand. Trees within FARMLAND tiles of one of her granaries are left to the farms, and of the
+    rest she takes hers_to_fell. `ordered` maps a hut of hers to the tree she ordered it
     for: the hut counts at that tree, wherever the game found the place for it - else a hut that came to stand
     farther away was never counted, and the tree had room for ever (the second checker's P3: up to 64 huts for one
     tree). `full` are trees no place is left at. None when no tree has room: then no hut is built."""
     ordered = ordered or {}
     trees = [tree for tree in trees if all(distance(tree, store) > FARMLAND for store in granaries)]
-    within = [tree for tree in trees if reach is None or distance(tree, home) <= reach] or trees
+    within = hers_to_fell(trees, home, reach)
     if not within:
         return None
 
@@ -240,10 +337,14 @@ def grove(trees, home, granaries=(), huts=(), reach=None, ordered=None, full=())
         cutters = sum(1 for hut in huts if distance(ordered.get(hut, hut), tree) <= AT_A_TREE)
         return tree not in full and cutters < HUTS_PER_TREE * wood
 
-    def near(tree):
-        return (distance(tree, home), tree)
+    theirs = [ordered.get(hut) for hut in huts]
 
-    return min([tree for tree in within if room(tree)], key=near, default=None)
+    def near(tree):
+        return (distance(tree, depot or home) + CROWD * theirs.count(tree), tree)
+
+    # the nearest first, and no farther than the first with room: asking all of them took 12 ms with the 227 trees of
+    # Green Haven, several times a view (25.12.2026)
+    return next((tree for tree in sorted(within, key=near) if room(tree)), None)
 
 
 QUARTER_OFF = 16  # source: own choice SAI 25.12.2026, not measured - Daniel's to decide: how far from her keep, on

@@ -1,7 +1,7 @@
 """SamurAI's economy: what to build next, how much her people eat and how high the tax may be.
 
-The four buildings of the growth phase stay where they are (growth.py, next to this file). This adds one mercenary post,
-the only building she needs to recruit, and the gold that pays for the recruits.
+What she builds first, and in which order, is growth.py's business (next to this file). This adds the gold: what she
+sells, how much her people eat and what tax they pay - it is what pays for her recruits and for the wood she buys.
 
 The gold follows the strategy eco.growth_first of the catalog (ai/catalog/strategies.json; Daniel 06.10. and
 20.12.2026 "ja genau"): while her castle grows, her people shall come as fast as they can, so her popularity must not
@@ -31,13 +31,9 @@ def _beside(name):
 growth = _beside("growth")
 works = growth.works
 
-POST = "BT_MERCENARYPOST"  # VillageStudio/lib/gebaeude.json, "laufzeitName" of the entry with mapper 86
-POST_TYPE = 8  # source: the same entry, "laufzeit"
-POST_AFTER_PEOPLE = 10  # source: own choice SAI 24.12.2026, not measured - Daniel's to decide
-MARKET = (
-    "BT_MARKETPLACE"  # VillageStudio/lib/gebaeude.json, "laufzeitName" of the entry with mapper 77
-)
-MARKET_TYPE = 26  # source: the same entry, "laufzeit"
+POST, MARKET = growth.POST, growth.MARKET
+POST_TYPE = 8  # source: VillageStudio/lib/gebaeude.json, "laufzeit" of the entry with mapper 86
+MARKET_TYPE = 26  # source: the same file, "laufzeit" of the entry with mapper 77
 LOT = 5  # source: altbestand 4 (ProcessBuyOrSell 0x00465E60) - a trade command buys or sells five pieces
 SALE_STEPS = (
     (200, 50),
@@ -188,17 +184,13 @@ def counted(s, view, me, types):
 
 def next_build(s, reckoned, cost, blocked=(), work=None):
     """The code name of the next building, or None. `s` is the picture of situation.read, `reckoned` the numbers of
-    counted(); `cost` maps a code name to its wood, the mercenary post and the market among them. The post comes
-    first as soon as she has the people and the wood for it, the market after it. While the wood is missing she goes
-    on growing and does not save up for either. `work` is the workplace her reckoning names for a free peasant
-    (ai/brain/works.py)."""
-    people, have = s["population"] >= POST_AFTER_PEOPLE, s["buildings"]
-    if people and s["wood"] >= cost[POST] and not have.get(POST_TYPE) and POST not in blocked:
-        return POST
-    post_settled = have.get(POST_TYPE) or POST in blocked
-    if people and post_settled and s["wood"] >= cost[MARKET] and not have.get(MARKET_TYPE):
-        if MARKET not in blocked:
-            return MARKET
+    counted(); `cost` maps a code name to its wood. The order is growth.py's, with one exception: while an enemy's
+    army comes at her and she has no mercenary post, the post goes first - without it she can recruit nobody. `work`
+    is the workplace her reckoning names for a free peasant (ai/brain/works.py)."""
+    alarmed = any((s.get("approaching") or {}).values())
+    if alarmed and POST not in blocked and not reckoned["have"].get(POST):
+        if s["wood"] >= cost[POST]:
+            return POST
     return growth.next_build(reckoned, cost, blocked, work)
 
 

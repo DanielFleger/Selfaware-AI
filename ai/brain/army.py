@@ -522,10 +522,20 @@ def watch_chest(s):
     return watch_need(s)[0] * PRICE[ARAB_SWORDSMAN]
 
 
+def at_hand(s, fire, open_jobs):
+    """How many of the peasants at her fire she can recruit: those no workplace waits for. While an army is heading for
+    her castle, or his slaves are at her buildings, every one of them: the game hands out work only once in 200 ticks
+    (DD-Berichte/SAI/belege/2026-12-25_eroeffnung/arbeitsvergabe_takt.txt), the post takes a man at any tick, and a
+    workplace can wait. Without that the 17 workplaces of her opening left no man over: the tenth checker's V1 - with
+    eight archers on their way from tick 500 her first fighter stood there at tick 1200."""
+    alarm = any((s.get("approaching") or {}).values()) or bool(s.get("torches"))
+    return fire if alarm else fire - open_jobs
+
+
 def recruit(s):
     """(unit type, how many, the need they are for) or None. Only for her most urgent open need: gold and peasants are
-    not spent on a later one while it waits, and with no need open nobody is recruited. Every peasant at her fire
-    whom no workplace waits for can go: a need that is open comes before a new workplace."""
+    not spent on a later one while it waits, and with no need open nobody is recruited. Whom of the peasants at her
+    fire she can take, at_hand says: a need that is open comes before a new workplace."""
     if not s["buildings"].get(POST_TYPE):
         return None
     for need in needs(s):

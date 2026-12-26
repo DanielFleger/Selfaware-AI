@@ -26,6 +26,11 @@ and its AI type (ai/hands/hands.py says what each does). A load takes the entry 
 in the same tick, for the seats named in the bridge's seats.txt - an order this program writes and holds open while it
 runs. A place she held that no starter keeps gets its built-in computer player back from the eye.
 
+Her opening (Daniel 25.12.2026: "[his words, kept local]"): before she builds anything she divides the ground around her keep (ai/brain/ground.py)
+and moves her stockpile to where wood, stone and iron bring most (divide, moving). Then come the buildings of growth.py's
+OPENING, as many in one go as her wood pays for, and what they lack she buys with the gold she starts with (build,
+stock_up). In a castle that is under way she moves nothing.
+
 How she plays: the eye in the game (ai/eye) writes a view every game tick. For each view her brain (ai/brain) puts one
 picture together (situation.py: her castle, her allies and enemies by the teams, where every unit of the map stands)
 and decides from it: the next building or none (economy.py over growth.py), the tax and the rations, whom to recruit
@@ -111,6 +116,7 @@ situation = load("samurai_situation", "ai", "brain", "situation.py")
 army = load("samurai_army", "ai", "brain", "army.py")
 layout = load("samurai_layout", "ai", "brain", "layout.py")
 castle = load("samurai_castle", "ai", "brain", "castle.py")
+ground = load("samurai_ground", "ai", "brain", "ground.py")
 works = load("samurai_works", "ai", "brain", "works.py")
 watch = situation.watch
 record = load("samurai_record", "ai", "record", "record.py")
@@ -167,6 +173,35 @@ AT_THE_STOCKPILE = (
     works.POLETURNER,
     works.ARMOURY,
 )  # what is worked up from her stockpile, or carried into it: the shorter the way, the more of it
+IN_USE = (
+    AT_THE_STOCKPILE
+    + (
+        works.QUARRY,
+        works.IRON_MINE,
+        works.OX_TETHER,
+        growth.HUT,
+    )
+)  # what works from her stockpile or into it: with one of them standing she leaves the stockpile where it is (divide)
+IN_THE_YARD = IN_USE + (STOCKPILE,)  # what may stand on the ground kept around her
+# stockpile (ground.yard)
+STONE_PILE = (
+    21  # source: shc-lexicon building_types.json, seen beside every quarry of 25.12.2026 (belege/
+)
+# 2026-12-25_eroeffnung/joch_am_haufen.txt) - the pile a quarry's stone lies on until an ox fetches it
+GROUND_WARES = (
+    works.STONE,
+    works.IRON,
+    works.FRUIT,
+)  # sold as they are: her ground is divided by their price
+LEFT_BEHIND = 40  # source: own choice SAI 25.12.2026, not measured - Daniel's to decide: what lies in her stockpile is
+# lost when she tears it down. The gold ten pieces of wood cost at the market: with more in it she builds first
+FOE_NEAR = 15  # source: the game's rule for the mouse (isEnemyTooClose 0x004A15B0, read 25.12.2026): no building is
+# torn down with an enemy within 15 tiles of it. The order itself does not look, so she does
+LOOKS = 5  # source: own choice SAI 25.12.2026, not measured - so often she asks in one view whether the old stockpile
+# is gone, or whether what she has just ordered stands. The game takes a building away the tick after it has carried
+# the order out, and a question takes about two ticks
+ROUNDS = 3  # source: own choice SAI 26.12.2026, not measured - so often she builds in one view while her stockpile is
+# to move: in the 40 ticks of the first round ten more pieces of wood have come in
 PURPOSE_OF = {
     "worth": "income",
     "trial": "trial",
@@ -203,7 +238,10 @@ BOOKS = 2  # the version of her books. A month end she wrote down with other boo
 # flour, hops, often iron - brought nothing she could count. 1820 such month ends lie in her file
 WELL_TRIES = 2  # source: own choice SAI 25.12.2026, not measured - Daniel's to decide: after so many wells in a row
 # that did not come about, or so many stockpile blocks, she leaves that building for this game month. One that never
-# comes about would hold every other one back: she gives one building order at a time
+# comes about would hold every other one back: both go before her other buildings
+SEARCHES = 5  # source: own choice SAI 25.12.2026, not measured - Daniel's to decide: after so many searches of one view
+# that found no place she looks on at the next one. Each step of a search takes about 47 ms (ucp3.log, 25.12.2026)
+WOOD_IN_A_PART = 48  # source: shc-lexicon buildings/stockpile.json - pieces of wood one part of a stockpile holds
 EXPERIENCE = "worths.jsonl"  # next to her records: one line for every month end she has counted (close_month)
 PRIOR = os.path.join(
     HERE, "catalog", "worths.json"
@@ -371,7 +409,11 @@ class Player:
 
     def new_match(self):
         self.unclaim()
-        self.slot = self.how = self.hands = self.home = self.trees = self.order = None
+        self.slot = self.how = self.hands = self.home = self.trees = None
+        # the buildings she has ordered and the eye has not shown yet, in the order she gave them; the corner tiles of
+        # her buildings by type, from the list of this view (None without it); whether her opening is still under way
+        self.orders, self.corners, self.opening = [], None, False
+        self.trees_read, self.known_places = False, {}
         self.reach = hands.MAP_TILES
         self.stopped = self.watching = self.leaving = self.taking = self.sat = self.costs_noted = (
             False
@@ -422,6 +464,16 @@ class Player:
         self.quarter_at = (
             None  # the middle of her living quarter, once she knows where her stockpile lies
         )
+        # how the ground around her keep is divided (divide, once a match): whether she has looked, where her wares
+        # are carried to, the ground kept around it, where her granary goes; and the move of her stockpile while it
+        # is not done: the building's number, where it goes, the tick it was torn down at
+        self.foes = []  # the tiles of her enemies' keeps
+        self.divided, self.depot_at, self.yard, self.granary_at = False, None, None, None
+        self.stockpile_stood = False  # whether the last list she read showed a stockpile of hers
+        self.move = None
+        self.fields = (
+            None  # the places kept for her first apple farms (None: she has not divided the ground)
+        )
         self.food_low = None  # the least food in her store at her views of the game month that runs
         self.no_place_said = set()  # the buildings she has said "no free place" of in this match
         self.pit_tiles, self.pit_asked, self.pit_bad = None, {}, set()
@@ -442,6 +494,9 @@ class Player:
         # hut of hers -> the tree she ordered it for; trees no place is left at; her stockpiles and her quarries
         # in the list of this view; ware -> the pieces she keeps of it
         self.hut_tree, self.full_trees, self.piles, self.quarries, self.keep = {}, set(), [], [], {}
+        self.grove_seen = (
+            None  # (her trees, what else the answer hangs on, the answer) of tree_with_room
+        )
         self.said_for = {}  # what a line was last said for, by the kind of line (once_for)
         self.castles = {}  # place -> the tile of its keep, asked of the game once per match
         # of this view, from the list of every building: the tile in front of every door, every building's footprint,
@@ -625,16 +680,20 @@ class Player:
         if due:
             self.snapped = tick
         try:
-            units, buildings = self.hands.everything(self.read_file, self.home)
-            taken, units = record.tables.table(units, record.tables.UNIT_COLUMNS)
-            buildings = record.tables.table(buildings, record.tables.BUILDING_COLUMNS)[1]
+            seen = self.lists(tick)
         except (hands.NoAnswer, ValueError) as error:
             self.lists_failed += 1
             self.views_to_wait = BACK_OFF**self.lists_failed
             return None, error
         self.lists_failed = 0
-        at = tick if taken is None else taken
-        return {"tick": at, "units": units, "buildings": buildings, "due": due}, None
+        return dict(seen, due=due), None
+
+    def lists(self, tick):
+        """Every unit and every building of the map as the game holds them at this moment, and the tick they are of."""
+        units, buildings = self.hands.everything(self.read_file, self.home)
+        taken, units = record.tables.table(units, record.tables.UNIT_COLUMNS)
+        buildings = record.tables.table(buildings, record.tables.BUILDING_COLUMNS)[1]
+        return {"tick": tick if taken is None else taken, "units": units, "buildings": buildings}
 
     def snapshot(self, seen):
         """Beside the record: the lists she has just had, when a snapshot is due. They hold what no player sees."""
@@ -818,7 +877,7 @@ class Player:
             try:
                 self.recall(self.memory)
             except (AttributeError, KeyError, TypeError, ValueError) as error:
-                self.order, self.bad, self.no_place = None, set(), set()
+                self.orders, self.bad, self.no_place = [], set(), set()
                 self.say(
                     "Die Aufzeichnung dieser Partie kann ich nicht ganz lesen (%s: %s). Ich fange mit dem an, was "
                     "dasteht." % (type(error).__name__, error)
@@ -827,13 +886,16 @@ class Player:
 
     def recall(self, lines):
         """What the record tells her of the match as it stands now: the places that did not work, the buildings the map
-        had no place for, and an order the eye had not confirmed yet - of the time she held THIS place. A record can tell
+        had no place for, and the orders the eye had not confirmed yet - of the time she held THIS place. A record can tell
         of several places (she was started with one, later with another); what she decided for one says nothing about
         the other."""
-        waiting, holding = None, None
+        waiting, holding = {}, None  # (tick of the order, tile) -> the line that gave it
+        of_the_ground = {}
         for line in lines:
             if line.get("name") == "place_taken":
                 holding = line["place"]
+            if line["kind"] == "event" and holding == self.slot:
+                of_the_ground[line["name"]] = line
             if line["kind"] not in ("decision", "outcome"):
                 continue
             if holding != self.slot:
@@ -841,7 +903,8 @@ class Player:
             spot = tuple(line["place"]) if line.get("place") else None
             if line["kind"] == "decision":
                 if line["answer"] == "queued":
-                    waiting = line
+                    if line["wanted"] in self.types:
+                        waiting[line["tick"], spot] = line
                     if line["wanted"] == growth.HUT and spot and line.get("around"):
                         self.hut_tree[spot] = tuple(line["around"])  # the tree she ordered it for
                 elif line["answer"] == "refused":
@@ -855,20 +918,37 @@ class Player:
             elif (
                 line["kind"] == "outcome" and "wanted" in line
             ):  # of a build; a recruit order's names no building
-                if waiting and waiting["tick"] == line["order_tick"]:
-                    waiting = None
+                waiting.pop((line["order_tick"], spot), None)
                 if line["result"] == "not_built":
                     self.bad.add(spot)
-        if waiting and waiting["wanted"] in self.types:
-            code = waiting["wanted"]
-            count = waiting["because"]["have"].get(code, 0)
-            before = {"buildings": {"%d:%d" % (self.slot, self.types[code]): count}}
-            self.order = {
-                "code": code,
-                "place": tuple(waiting["place"]),
-                "tick": waiting["tick"],
-                "before": before,
+        self.orders = [
+            {
+                "code": line["wanted"],
+                "place": spot,
+                "tick": tick,
+                "count": line["because"]["have"].get(line["wanted"], 0) + 1,
             }
+            for (tick, spot), line in waiting.items()
+        ]
+        self.recall_ground(of_the_ground)
+
+    def recall_ground(self, told):
+        """How she divided the ground around her keep earlier in this match (divide), after a restart or a load. `told`:
+        the name of an event of her record -> its last line. Without it she took a castle with ten huts for one that has
+        just begun, and tore down the stockpile they carry their wood to (the tenth checker's V2: 23 of 26 restarts).
+        A move she had reckoned and not carried out yet is not taken up again: while nothing works from her
+        stockpile she divides the ground anew, and with something at work it stays."""
+        plan, stays = told.get("ground_divided"), "stockpile_stays" in told
+        moves = plan is not None and plan["worth"] != plan["before"]
+        if plan is None or (moves and not stays and "stockpile_torn_down" not in told):
+            return
+        self.divided = True
+        self.quarter_at = tuple(plan["quarter"])
+        self.granary_at = tuple(plan["granary"]) if plan["granary"] else None
+        self.fields = [tuple(field) for field in plan["fields"]]
+        if not stays:
+            self.depot_at = tuple(plan["stockpile"])
+            self.yard = ground.yard(self.depot_at)
 
     def keep_types(self, view, slot=None):
         """The keep types the eye shows: for one place, or for anyone."""
@@ -949,9 +1029,12 @@ class Player:
             self.trees = self.hands.tree_list(self.read_file)
             self.say("%d Bäume auf der Karte gelesen." % len(self.trees))
             self.note("event", tick, name="trees_read", trees=len(self.trees))
-        for code in PLAN + tuple(c for c in COMFORTS + SAFETY + STORES if c in self.types):
-            if code not in self.price:
-                price = self.hands.price(self.types[code])
+        codes = PLAN + tuple(c for c in COMFORTS + SAFETY + STORES if c in self.types)
+        unknown = [code for code in codes if code not in self.price]
+        if unknown:
+            prices = self.hands.costs([self.types[code] for code in unknown])
+            for code in unknown:
+                price = prices.get(self.types[code])
                 if price is None:
                     self.once("Das Spiel nennt keine Baukosten für %s." % self.name(code))
                     return False
@@ -1043,6 +1126,8 @@ class Player:
 
     def what_for(self, code, chosen):
         """The purpose of a build in her line for Daniel."""
+        if code == STOCKPILE and self.without_stockpile():
+            return "ein neues Vorratslager - ohne eines hat nichts, was sie holt und kauft, einen Platz"
         if not chosen:
             return PURPOSE_TEXT[economy.purpose(code, self.selling)]
         ware, why = chosen[1:]
@@ -1094,6 +1179,7 @@ class Player:
         picture = situation.read(view, units, self.standing(view), self.slot, moves)
         self.sighted(tick, picture)
         picture["stance"] = self.stance
+        self.foes = [self.castles[place] for place in picture["enemies"] if place in self.castles]
         # the army of each enemy that would have taken most of her men, of all he has had in the field in this
         # match, by kind: what her defence reckons with while she only defends (army.watch_need)
         for place, kinds in picture["field_kinds"].items():
@@ -1108,28 +1194,15 @@ class Player:
             )
         if units:
             self.lock(tick, units, self.slot)
+        # her trees and the places the game has named are asked for once a view
+        self.trees_read, self.known_places = False, {}
         self.doors, self.built, self.stores, self.huts, self.farms = None, [], [], [], None
-        self.wells, self.own_tiles = [], None
+        self.wells, self.own_tiles, self.corners = [], None, None
         self.piles, self.quarries, self.slots = [], [], None
-        self.fletchers = []
+        self.fletchers, self.stone_piles, self.tethers, self.blocks = [], [], [], []
         if seen:
             listed = seen["buildings"]
-            self.doors = layout.doors(listed)
-            self.built = layout.footprints(listed, self.sizes)
-            self.stores = layout.owned(listed, self.slot, self.types[growth.GRANARY])
-            self.huts = layout.owned(listed, self.slot, self.types[growth.HUT])
-            self.farms = layout.by_age(listed, self.slot, self.types[growth.APPLE_FARM])
-            self.piles = layout.owned(listed, self.slot, self.pile_type)
-            self.quarries = layout.by_age(listed, self.slot, self.types[works.QUARRY])
-            self.own_tiles = layout.tiles_of(listed, self.slot)
-            self.slots = layout.parts(listed, self.slot, self.pile_type)
-            self.fletchers = layout.marked(listed, self.slot, self.types[works.FLETCHER])
-            if layout.burning(listed, self.slot):
-                self.burned = True
-            if economy.WELL in self.types:
-                self.wells = layout.owned(listed, self.slot, self.types[economy.WELL])
-            pit = self.table.get(castle.PIT)
-            self.pit_tiles = layout.owned(listed, self.slot, pit["laufzeit"]) if pit else None
+            self.castle_seen(listed)
             if picture["home"] is not None:
                 granary = self.types[growth.GRANARY]
                 picture["stores"] = {
@@ -1152,10 +1225,14 @@ class Player:
         picture["claimed"] = set().union(
             *(taken for place, taken in self.board.items() if place != self.slot)
         )
+        self.settle_builds(view)
         self.books(view, picture)
         self.open_needs, self.mustered = [], 0
+        self.divide(view, picture)
+        if self.moving(view, picture, seen):
+            return None  # her old stockpile is torn down and not gone yet: the wood the eye still shows is gone with it
         self.muster(view, picture)
-        built = self.build(view, picture)
+        built = self.build_and_move(view, picture)
         self.tools(view, picture)
         self.fortify(view, picture, built)
         self.provide(view, picture)
@@ -1163,6 +1240,272 @@ class Player:
         self.trade(view, picture)
         self.lead(view, picture)
         return built
+
+    def divide(self, view, picture):
+        """Once a match, before she builds anything: how the ground around her keep is divided (ai/brain/ground.py) -
+        where her stockpile, her granary and her living quarter go. Only while nothing of hers works from her
+        stockpile yet: in a castle that is under way it stays where it is, and her houses go where they went before.
+        Three questions about the whole ground at once. One that stays without an answer is not asked again - it is as
+        wide as the widest place search -, and she builds as she did without it."""
+        if self.divided or not self.slots or self.trees is None or not self.deposits:
+            return
+        self.divided = True
+        tick, bare = view["tick"], all(not self.count(view, code) for code in IN_USE)
+        if not bare or len(self.slots) != ground.PARTS:
+            return
+        today = tuple(min(tile[axis] for *_rest, tile in self.slots) for axis in (0, 1))
+        reach = min(self.reach, ground.MAPPED)
+        hut, farm = self.table[growth.HUT], self.table[growth.APPLE_FARM]
+        try:
+            low, places = self.hands.free_ground(
+                self.read_file, hut, ground.STOCKPILE_SIDE, self.home, reach
+            )
+            orchards = self.hands.free_ground(self.read_file, farm, farm["b"], self.home, reach)[1]
+            areas = self.hands.areas(self.read_file, self.home, reach)[1]
+        except hands.NoAnswer:
+            self.say(
+                "Takt %d: Die Frage nach allen freien Plätzen blieb ohne Antwort. Ihr Vorratslager bleibt, wo es "
+                "steht." % tick
+            )
+            self.note("event", tick, name="ground_unknown")
+            return
+        stone, ore = self.deposits["stone"], self.deposits["iron"]
+        middle = tuple(today[axis] + ground.STOCKPILE_SIDE // 2 for axis in (0, 1))
+        land = ground.Land(low, places, orchards, stone + ore, areas, middle)
+        others = [tile for place, tile in self.castles.items() if place != self.slot]
+        worker = max((v for v in map(self.value, works.CHAINS) if v is not None), default=0)
+        prices = {works.NAMES[w]: self.prices.get(w, 0) for w in GROUND_WARES}
+        prices["wood"] = self.buying.get(works.WOOD, self.prices.get(works.WOOD, 0))
+        trees = layout.hers_to_fell(self.trees, self.home, self.reach)
+        worth = ground.Worth(trees, stone, ore, prices, worker)
+        granary = (self.stores + self.ordered_at(growth.GRANARY) + [None])[0]
+        archers = [(keep, max(situation.RANGE.values())) for keep in self.foes]
+        plan = ground.divided(land, worth, today, self.home, others, granary, archers)
+        self.depot_at, self.quarter_at = plan["stockpile"], plan["quarter"]
+        self.granary_at, self.fields = plan["granary"], plan["fields"]
+        self.yard = ground.yard(self.depot_at)
+        gold = [round(plan["before"]), round(plan["gold"])]
+        if plan["moves"]:
+            self.move = {"number": self.blocks[0][0], "from": today, "torn": None, "gold": gold}
+            self.move["empties"] = False
+        else:
+            self.say(
+                "Takt %d: Ihr Vorratslager bleibt, wo es steht: Kein freier Platz bis %d Felder um ihren Bergfried "
+                "bringt bei Holz, Eisen und Stein genug mehr." % (tick, ground.SEARCH)
+            )
+        self.note(
+            "event",
+            tick,
+            name="ground_divided",
+            stockpile=list(self.depot_at),
+            granary=list(self.granary_at) if self.granary_at else None,
+            quarter=list(self.quarter_at),
+            fields=[list(field) for field in self.fields],
+            worth=gold[1],
+            before=gold[0],
+        )
+
+    def moving(self, view, picture, seen):
+        """Her stockpile goes to the place she has reckoned: the old one is torn down, and the new one is ordered
+        before anything else (pile_due) - at this view, as soon as the game offers its place: beside a stockpile
+        that stands it takes no other one. True while the old one is torn down and still there: then she waits.
+        She does not tear it down while more lies in it than she cares to lose: wood she builds with first, and with
+        other wares in it, or once her opening stands, it stays for good. Nor with an enemy near."""
+        move = self.move
+        if move is None:
+            self.where_it_stands()
+        if move is None or self.slots is None:
+            return False
+        tick, still = view["tick"], move["number"] in [number for number, _uid in self.blocks]
+        if move["torn"] is None:
+            if not still:
+                self.move = None  # gone without her: a new one goes to the place she has reckoned (pile_due)
+                return False
+            worth = {}  # what lies in it, by ware, in gold
+            for ware, pieces, _limit, _tile in self.slots:
+                if pieces:
+                    price = max(self.prices.get(ware, 0), (self.buying or {}).get(ware, 0))
+                    worth[ware] = worth.get(ware, 0) + pieces * price
+            lying = sum(worth.values())
+            if lying - worth.get(works.WOOD, 0) > LEFT_BEHIND:
+                self.stays(tick, "Im Lager liegt Ware, mit der sie nicht baut")
+                return False
+            # and what she has bought and not seen come in yet would be lost with it
+            coming = self.on_the_way(picture["goods"], tick)
+            near = self.foe_near(view, picture, seen, move["from"])
+            # with only wood in the way she builds with it, and buys none until the stockpile has moved (build)
+            move["empties"] = not near
+            if lying > LEFT_BEHIND or coming or near:
+                if move.get("begun") and not self.opening:
+                    self.stays(tick, "Ihre ersten Gebäude stehen, und im Lager liegt zu viel")
+                move["begun"] = True
+                return False
+            return self.tear_down(tick, picture, lying)
+        if still:
+            if self.order_ticks is not None and tick - move["torn"] > self.order_ticks:
+                self.stays(tick, "Das Spiel hat es nicht abgerissen")
+                return False
+            return True
+        self.move = None
+        return False
+
+    def castle_seen(self, listed):
+        """Everything she draws from a list of buildings: where hers stand, and which ground is taken. Each look into the
+        list renews all of it, the second look of a view too (look_again): with her stockpile alone renewed there she
+        ordered onto the ground of what had just come to stand (rehearsals of 26.12.2026). The places the game has named
+        are older than the list and forgotten: nothing else says that one of them is taken by now."""
+        self.known_places = {}
+        self.doors = layout.doors(listed)
+        self.built = layout.footprints(listed, self.sizes)
+        self.stores = layout.owned(listed, self.slot, self.types[growth.GRANARY])
+        self.huts = layout.owned(listed, self.slot, self.types[growth.HUT])
+        self.farms = layout.by_age(listed, self.slot, self.types[growth.APPLE_FARM])
+        self.stock_seen(listed)
+        self.quarries = layout.by_age(listed, self.slot, self.types[works.QUARRY])
+        self.own_tiles = layout.tiles_of(listed, self.slot)
+        self.corners = layout.corners(listed, self.slot)
+        self.stone_piles = layout.heaps(listed, self.slot, STONE_PILE)
+        self.tethers = layout.owned(listed, self.slot, self.types[works.OX_TETHER])
+        self.fletchers = layout.marked(listed, self.slot, self.types[works.FLETCHER])
+        if layout.burning(listed, self.slot):
+            self.burned = True
+        if economy.WELL in self.types:
+            self.wells = layout.owned(listed, self.slot, self.types[economy.WELL])
+        pit = self.table.get(castle.PIT)
+        self.pit_tiles = layout.owned(listed, self.slot, pit["laufzeit"]) if pit else None
+
+    def stock_seen(self, listed):
+        """Her stockpile as this list of buildings shows it: its parts and what lies in them. Once it is gone, what the
+        game said of the place for a further block - that one has to touch a block that stands - says nothing of a new
+        one: she had waited for it until the next month (the tenth checker's V10)."""
+        stood = self.stockpile_stood
+        self.piles = layout.owned(listed, self.slot, self.pile_type)
+        self.slots = layout.parts(listed, self.slot, self.pile_type)
+        self.blocks = layout.marked(listed, self.slot, self.pile_type)
+        self.stockpile_stood = bool(self.piles)
+        if stood and not self.piles:
+            self.no_place.discard(STOCKPILE)
+
+    def build_and_move(self, view, picture):
+        """What she orders at this view - and while her stockpile is to move, the move right behind it.
+        The wood of her start comes in a piece every four ticks: at a view 42 ticks after the one before there lies more
+        than she cares to lose (moving), and at the next one again, until her opening stands and the stockpile stays.
+        With the gaps between the views of Daniel's slowest match of 25.12.2026 it moved in 11 of 20 openings on place 2
+        and in 5 of 20 on place 3 (the tenth checker's V3). So she builds with what lies there, looks into the store
+        again, and tears it down in the same view once that wood is used."""
+        built = self.build(view, picture)
+        for _round in range(ROUNDS):
+            if self.move is None or self.move["torn"] is not None:
+                break
+            view, seen = self.look_again(view, picture)
+            if seen is None or self.moving(view, picture, seen):
+                break
+            more = self.build(view, picture)
+            built = built + more
+            if not more:
+                break
+        return built
+
+    def look_again(self, view, picture):
+        """(the view, the lists) once the game has carried out what she ordered at this view, or after LOOKS looks: her
+        buildings and her store as they are then, in the picture too, and the orders that came about settled. No lists
+        when an answer stays out - her next view goes on from there."""
+        for _look in range(LOOKS):
+            try:
+                seen = self.lists(view["tick"])
+            except (hands.NoAnswer, ValueError):
+                return view, None
+            listed = seen["buildings"]
+            stand = set(layout.tiles_of(listed, self.slot))
+            if all(order["place"] in stand for order in self.orders):
+                break
+        self.castle_seen(listed)
+        hers = {"%d:%d" % (self.slot, kind): len(at) for kind, at in self.corners.items()}
+        view = dict(view, buildings={**view["buildings"], **hers})
+        self.settle_builds(view)
+        picture["buildings"] = situation.owned(view["buildings"], self.slot)
+        picture["wood"] = sum(n for ware, n, *_ in self.slots or () if ware == works.WOOD)
+        picture["goods"] = {**picture["goods"], works.WOOD: picture["wood"]}
+        return view, seen
+
+    def where_it_stands(self):
+        """Her stockpile may have come to stand beside the tile she had reckoned: what she carries goes to the one that
+        stands, and the ground around that one is kept."""
+        corners = layout.blocks(self.piles) or self.piles
+        if self.depot_at is None or not corners or self.depot_at in corners:
+            return
+        self.depot_at = hands.nearest(corners, self.depot_at)
+        if self.yard is not None:
+            self.yard = ground.yard(self.depot_at)
+
+    def tear_down(self, tick, picture, lying):
+        """The order itself, and the look whether the old stockpile is gone (moving)."""
+        move = self.move
+        try:
+            taken = self.hands.tear_down(move["number"])
+        except hands.NotStamped:
+            self.halt(tick, "Der Abriss ihres Vorratslagers")
+            return True
+        if not taken:
+            self.stays(tick, "Das Spiel hat den Abriss nicht angenommen")
+            return False
+        move["torn"] = self.given(tick)
+        self.say(
+            "Takt %d: reißt ihr Vorratslager bei (%d,%d) ab und setzt es neu nach (%d,%d). Zweck: kürzere Wege für "
+            "Holz, Eisen und Stein - gerechnet %d statt %d Gold im Monat, wenn alles in ihrer Reichweite genutzt wird. "
+            "Was darin lag, ist verloren: Ware für %d Gold."
+            % ((tick,) + move["from"] + self.depot_at + (move["gold"][1], move["gold"][0], lying))
+        )
+        self.note(
+            "event",
+            tick,
+            name="stockpile_torn_down",
+            stockpile=list(move["from"]),
+            lost=round(lying),
+        )
+        # the game's own list says when it is gone. A free place for the new one does not: right beside a stockpile
+        # that stands it lets a further block stand at any time
+        for _look in range(LOOKS):
+            listed = self.hands.where(self.types[STOCKPILE])
+            if move["number"] not in [number for number, *_rest in listed]:
+                break
+        else:
+            return True
+        # it is gone, and with it what lay in it: the eye shows that at her next view
+        for ware, pieces, _limit, _tile in self.slots:
+            if ware in picture["goods"]:
+                picture["goods"][ware] = max(0, picture["goods"][ware] - pieces)
+        picture["wood"] = picture["stone"] = 0
+        self.move, self.piles, self.slots = None, [], []
+        return False
+
+    def stays(self, tick, why):
+        """Her stockpile stays where it is after all: what she carries goes there."""
+        self.depot_at, self.yard, self.move = self.move["from"], None, None
+        self.say("Takt %d: %s. Ihr Vorratslager bleibt, wo es steht." % (tick, why))
+        self.note("event", tick, name="stockpile_stays")
+
+    def foe_near(self, view, picture, seen, corner):
+        """Whether an enemy's fighter stands within FOE_NEAR tiles of the building with this corner. Her picture holds
+        the units only while she has somebody to lead (play): without, the list of this view is read for this alone."""
+        hostile = picture["hostile"]
+        if seen is not None and not self.leads(view):
+            units = situation.units_seen(seen["units"], self.slot)
+            told = situation.read(view, units, self.standing(view), self.slot, None)
+            hostile = told["hostile"]
+        near = FOE_NEAR + ground.STOCKPILE_SIDE
+        return any(layout.distance(at, corner) <= near for at in hostile.values())
+
+    def count(self, view, code):
+        """How many buildings of this kind the eye shows for her."""
+        return view["buildings"].get("%d:%d" % (self.slot, self.types.get(code, -1)), 0)
+
+    def depot(self):
+        """The tile her wares are carried to: the place she has chosen for her stockpile, else where it stood when she
+        first saw it in the list - a view without the list must not send a hut to other trees -, else her keep."""
+        if self.depot_at is None and self.piles:
+            self.depot_at = hands.nearest(self.piles, self.home)
+        return self.depot_at or self.home
 
     def sighted(self, tick, picture):
         """Her line when an army is heading for her castle: whose it is, how many, and when it is there if it goes
@@ -1242,7 +1585,7 @@ class Player:
                 if gain > 0:
                     self.made[ware] = self.made.get(ware, 0) + gain
         self.seen_goods = dict(goods)
-        if self.bought_at is not None and goods.get(works.WOOD, 0) > self.bought_at[0]:
+        if self.bought_at is not None and self.stock(goods, works.WOOD) > self.bought_at[0]:
             self.bought_at = (
                 None  # it has come: what she builds with it makes her store no "still on its way"
             )
@@ -1285,7 +1628,9 @@ class Player:
                 self.ale_seen, self.ale_dry = True, 0
             elif self.own_ale:
                 self.ale_dry += 1
-            self.wood_built, self.wood_before = 0, self.wood_built
+            # the wood of an order that is still open leaves her store in the month that begins
+            still = self.committed()
+            self.wood_built, self.wood_before = still, self.wood_built - still
             if not ended["whole"]:
                 ended = None
         if self.rations is None or ended:
@@ -1324,9 +1669,17 @@ class Player:
         return {
             ware: pieces
             for ware, (before, since, pieces) in bought.items()
-            if goods.get(ware, 0) <= before
+            if self.stock(goods, ware) <= before
             and (self.order_ticks is None or tick - since <= self.order_ticks)
         }
+
+    def committed(self):
+        """The wood of the buildings she has ordered and the eye does not show yet: it still lies in her store."""
+        return sum(self.cost[order["code"]] for order in self.orders)
+
+    def stock(self, goods, ware):
+        """Her stock of a ware at this view, without the wood her open orders will take."""
+        return goods.get(ware, 0) - (self.committed() if ware == works.WOOD else 0)
 
     def bought_and_come(self, goods, tick):
         """ware -> the pieces she bought in the month that runs, without the ones still on their way."""
@@ -1469,7 +1822,7 @@ class Player:
         takes the larger of the two; in team probe 17 each of them fell short in other months)."""
         start = (self.month_goods or {}).get(works.WOOD, 0)
         grown = picture["goods"].get(works.WOOD, 0) - start
-        out = self.wood_built + self.sales.get(works.WOOD, 0)
+        out = self.wood_built - self.committed() + self.sales.get(works.WOOD, 0)
         return max(0, grown + out - self.bought.get(works.WOOD, 0))
 
     def fortify(self, view, picture, built):
@@ -1577,7 +1930,7 @@ class Player:
                 return
             self.note("order", tick, answer="queued" if taken else "refused", **order)
             if taken:
-                self.ring_asked = (side, tick)
+                self.ring_asked = (side, self.given(tick))
                 self.say(
                     "Takt %d: zieht eine Mauer an ihrem Kornspeicher (Seite %d von 4, %d Felder, %d Stein). Zweck: "
                     "Schutz für ihre Nahrung - die Ecken bleiben offen, dort kommen ihre Bauern durch."
@@ -1590,8 +1943,8 @@ class Player:
             self.pits(tick, picture, granary, size, built)
 
     def pits(self, tick, picture, granary, size, built):
-        """A killing pit at each open corner of her granary's ring, one a view and only when no building of hers was
-        ordered at this view: they wait for wood she has no better use for at that moment."""
+        """A killing pit at each open corner of her granary's ring, one a view and only when her opening is done and no
+        building of hers was ordered at this view: they wait for wood she has no better use for at that moment."""
         pit = self.table.get(castle.PIT)
         if pit is None or self.pit_tiles is None:
             self.ring_done = (
@@ -1622,7 +1975,7 @@ class Player:
                     % (tick, len([t for t in castle.corners(granary, size) if t in self.pit_tiles]))
                 )
             return
-        if built or self.order or picture["wood"] < castle.PIT_WOOD:
+        if built or self.orders or self.opening or picture["wood"] < castle.PIT_WOOD:
             return
         tile = missing[0]
         decision = {
@@ -1642,7 +1995,7 @@ class Player:
         if not taken:
             self.pit_bad.add(tile)
             return
-        self.pit_asked[tile] = tick
+        self.pit_asked[tile] = self.given(tick)
         self.wood_built += castle.PIT_WOOD
         self.say(
             "Takt %d: baut eine Fallgrube an einer Ecke ihres Kornspeichers bei (%d,%d). Zweck: Wer dort zu ihrer "
@@ -1756,7 +2109,9 @@ class Player:
         tick = view["tick"]
         if self.stopped:
             return
-        goods = picture["goods"]
+        # the wood of what she has ordered is not for sale (build has taken it off the picture's)
+        goods = dict(picture["goods"])
+        goods[works.WOOD] = picture["wood"]
         # the stock she remembers of a ware holds a second sale back only while the eye still shows that very stock
         # (the second checker's P14: a store that came back to the same number stopped her sales for good)
         self.sold = {ware: stock for ware, stock in self.sold.items() if goods.get(ware) == stock}
@@ -1825,7 +2180,7 @@ class Player:
         have, gold = picture["units"], picture["gold"]
         s = economy.counted(picture, view, self.slot, self.types)
         fire = s["peasants"]
-        free = fire - s["open_jobs"]  # peasants at the fire no workplace waits for
+        free = army.at_hand(picture, fire, s["open_jobs"])
         asked = self.asked
         if asked:
             if tick <= asked["tick"]:
@@ -2269,17 +2624,23 @@ class Player:
         farms has changed; without the list of buildings at this view nothing is held back."""
         if self.farms is None:
             return True, False
-        if not self.farms:
+        ordered = self.ordered_at(growth.APPLE_FARM)
+        if not self.farms and not ordered:
             return True, True
+        first = self.group_first
+        if first is not None and first not in self.farms + ordered:
+            # neither ordered nor standing: the first farm of the group stood and is gone. Her newest farm speaks
+            # for the group now - else this read as "ordered and not built yet" for good, and no farm was held back
+            # any more (the second checker's P12)
+            first = self.group_first = None
+        if first in ordered or not self.farms:
+            return (
+                True,
+                False,
+            )  # the group she is planting right now: its trees are not in the ground yet
         key = (tick // economy.WEEK_TICKS, len(self.farms))
         if self.season and self.season[0] == key:
             return self.season[1:]
-        first = self.group_first
-        if first is not None and first not in self.farms:
-            # she comes here only while no order waits for the eye (build): the first farm of the group stood
-            # and is gone. Her newest farm speaks for the group now - else this read as "ordered and not built
-            # yet" for good, and no farm was held back any more (the second checker's P12)
-            first = self.group_first = None
         first = first or self.farms[-1]
         size = self.table[growth.APPLE_FARM]["b"]
         grown = layout.stage(first, size, self.hands.orchards(self.read_file))
@@ -2301,19 +2662,25 @@ class Player:
         return planting, begins
 
     def site(self, code):
-        """The tile the search for a building's place starts from (ai/brain/layout.py says why): a woodcutter's hut at
-        the nearest tree that can be felled now and has room for another hut, an apple farm at her granary, the
-        granary where apple farms can stand, a quarry and an iron mine at the nearest stone and ore, an ox tether at
-        her newest quarry, a field, a mill, a workshop and the armoury at her stockpile (that is where their wares lie),
-        a further block of her stockpile towards what is carried into it, a hovel, an inn and the market in her living
-        quarter, everything else at her keep."""
+        """The tile the search for a building's place starts from (ai/brain/layout.py and ground.py say why): a
+        woodcutter's hut at the nearest tree that can be felled now and has room for another hut, an apple farm at her
+        granary, the granary where the farms around it bring most, a quarry and an iron mine at the stone and the ore
+        nearest to her stockpile, an ox tether at a stone pile that wants one, a field, a mill, a workshop and the
+        armoury at her stockpile (that is where their wares lie), a further block of her stockpile towards what is
+        carried into it, an inn between her stockpile and her keep, a hovel and the market in her living quarter,
+        everything else at her keep."""
         if code == economy.WELL and self.well_at is not None:
             return self.well_at
         if code == growth.HUT:
-            self.trees = self.hands.tree_list(self.read_file)
+            if not self.trees_read:
+                self.trees, self.trees_read = self.hands.tree_list(self.read_file), True
             return self.tree_with_room() or self.home
-        if code == growth.APPLE_FARM and self.stores:
-            return hands.nearest(self.stores, self.home)
+        stores = self.stores + self.ordered_at(growth.GRANARY)
+        if code == growth.APPLE_FARM and stores:
+            return hands.nearest(stores, self.home)
+        if code == growth.GRANARY and self.fields is not None:
+            # with no fertile ground of her own it stands at her keep
+            return self.granary_at or self.home
         if code == growth.GRANARY and growth.APPLE_FARM not in self.no_place:
             farm, test = self.table[growth.APPLE_FARM], self.allowed(growth.APPLE_FARM)
             try:
@@ -2323,13 +2690,16 @@ class Player:
                     self.home
                 )  # no answer about the farms: the granary is not kept waiting for it
         if code == works.QUARRY and self.deposits["stone"]:
-            return hands.nearest(self.deposits["stone"], self.home)
+            return hands.nearest(self.deposits["stone"], self.depot())
         if code == works.IRON_MINE and self.deposits["iron"]:
-            return hands.nearest(self.deposits["iron"], self.home)
+            return hands.nearest(self.deposits["iron"], self.depot())
         if code == works.OX_TETHER and self.quarries:
-            return self.quarries[-1]
-        if code in AT_THE_STOCKPILE and self.piles:
-            return hands.nearest(self.piles, self.home)
+            wanting = self.piles_without_ox()
+            return wanting[0] if wanting else self.quarries[-1]
+        if code in AT_THE_STOCKPILE and (self.piles or self.depot_at):
+            return self.depot()
+        if code == economy.INN and self.yard is not None:
+            return ground.beside_the_yard(self.depot_at, self.home, self.table[code]["b"])
         if code == STOCKPILE:
             return self.pile_site()
         if code in QUARTER:
@@ -2337,24 +2707,32 @@ class Player:
         return self.home
 
     def living_quarter(self):
-        """The tile her hovels, her inns and her market are looked for around (layout.quarter). Found once for a match,
-        at her first view with her stockpile in the list: a view without the list must not send a house to her keep."""
+        """The tile her hovels and her market are looked for around: where nothing else needs the ground (divide), else on
+        the side of her keep away from her stockpile (layout.quarter), and there her inns too. Found once for a match, at
+        her first view with her stockpile in the list: a view without the list must not send a house to her keep."""
         if self.quarter_at is None and self.piles:
             self.quarter_at = layout.quarter(self.home, hands.nearest(self.piles, self.home))
         return self.quarter_at or self.home
 
     def tree_with_room(self):
         """The tree her next woodcutter's hut goes to, from the trees she last read; None when no tree in her reach has
-        room for one (ai/brain/layout.py, grove)."""
-        return layout.grove(
-            self.trees or [],
-            self.home,
-            self.stores,
-            self.huts,
-            self.reach,
-            self.hut_tree,
-            self.full_trees,
+        room for one (ai/brain/layout.py, grove). The huts and the granary she has ordered count like the ones that
+        stand. Remembered until one of these changes: a go of several buildings asks for it at every one of them."""
+        trees = self.trees or []
+        now = (
+            # with the places of her farms kept free (divide) a hut may stand near her granary
+            self.stores + self.ordered_at(growth.GRANARY) if self.fields is None else [],
+            self.huts + self.ordered_at(growth.HUT),
+            dict(self.hut_tree),
+            set(self.full_trees),
         )
+        if self.grove_seen is None or self.grove_seen[0] is not trees or self.grove_seen[1] != now:
+            stores, huts, ordered, full = now
+            tree = layout.grove(
+                trees, self.home, stores, huts, self.reach, ordered, full, self.depot()
+            )
+            self.grove_seen = (trees, now, tree)
+        return self.grove_seen[2]
 
     def has_site(self, code):
         """Whether the map has what this workplace needs: a tree with room, stone, iron ore, a quarry of hers."""
@@ -2365,8 +2743,24 @@ class Player:
         if code == works.IRON_MINE:
             return bool(self.deposits["iron"])
         if code == works.OX_TETHER:
-            return bool(self.quarries)
+            # it goes to the stone pile of a quarry (site): not before the eye shows that one
+            return bool(self.quarries) and not self.ordered_at(works.QUARRY)
         return True
+
+    def piles_without_ox(self):
+        """The stone piles of her quarries that want a tether (layout.untethered): the ones she has ordered count."""
+        tethers = self.tethers + self.ordered_at(works.OX_TETHER)
+        return layout.untethered(self.stone_piles, tethers, ground.OX_LOAD, works.OXEN_PER_QUARRY)
+
+    def passed_over(self):
+        """The buildings she passes over now: the map has no place for them, or no tree has room for a hut."""
+        return self.no_place if self.has_site(growth.HUT) else self.no_place | {growth.HUT}
+
+    def ordered_at(self, code):
+        """Where the buildings of this kind will stand that she has ordered and the list of this view does not show
+        yet - without a list, all of them the eye has not confirmed."""
+        listed = (self.corners or {}).get(self.types[code], ())
+        return [o["place"] for o in self.orders if o["code"] == code and o["place"] not in listed]
 
     def choice(self, picture, s, without=(), own=None):
         """(code name, ware, why) of the workplace her reckoning names for a free peasant (ai/brain/works.py), or None.
@@ -2378,6 +2772,10 @@ class Player:
         if self.prices is None:
             return None
         have, goods = s["have"], picture["goods"]
+        if len(self.stone_piles) >= have.get(works.QUARRY, 0) > 0 and not self.piles_without_ox():
+            # every stone pile has the oxen it needs: her stone chain goes on with its next quarry
+            have = dict(have)
+            have[works.OX_TETHER] = works.OXEN_PER_QUARRY * have[works.QUARRY]
         gold = self.gold_to_spare(picture)
         offers, trying = {}, []
         for ware, stages in works.CHAINS.items():
@@ -2658,7 +3056,9 @@ class Player:
         self.arrived(tick, goods)
         wanted = []  # (ware, purpose, lots, her inns)
         lots, kind = self.food_lots(picture), economy.cheapest_food(self.buying)
-        if lots and kind is not None:
+        # only for a granary the eye's picture shows. One that has come to stand within this view (look_again) reads as
+        # empty there, and what she started with is on its way into it: a piece every four ticks (matches of 25.12.2026)
+        if lots and kind is not None and self.count(view, growth.GRANARY):
             wanted.append((kind, "food", lots, 0))
         if economy.INN in self.types:
             standing = picture["buildings"].get(self.types[economy.INN], 0)
@@ -2756,7 +3156,15 @@ class Player:
         nothing she could count (the sixth checker's T2: at 188 to 386 of 639 views after tick 9600 no part was
         free; a brewer stood at his brewery with a finished barrel for 2900 ticks)."""
         free = layout.free_parts(self.slots)
+        if self.ordered_at(STOCKPILE):
+            return False  # one is on its way
+        if self.without_stockpile():
+            return True  # nothing her people make has anywhere to lie: not her start goods either (moving)
         return bool(self.slots) and (self.no_room or free == 0)
+
+    def without_stockpile(self):
+        """Whether the list of this view shows no stockpile of hers: she has torn it down, or an enemy has."""
+        return self.slots is not None and not self.slots
 
     def pile_site(self):
         """Where the search for another stockpile block starts: a block's side beyond the part of her stockpile that
@@ -2765,11 +3173,11 @@ class Player:
         near the resources is worth more than one at the keep). The game takes a further block only where it
         touches one of hers (shc-lexicon buildings/stockpile.json): the nearest place it offers is the one."""
         if not self.piles:
-            return self.home
+            return self.depot_at or self.home
         far = None
         for kind in ("stone", "iron"):
             if far is None and self.deposits and self.deposits[kind]:
-                far = hands.nearest(self.deposits[kind], self.home)
+                far = hands.nearest(self.deposits[kind], self.depot())
         far = far or self.tree_with_room() or self.home
         part = hands.nearest(self.piles, far)
         side = self.table[STOCKPILE]["b"]
@@ -2797,15 +3205,16 @@ class Player:
             return None
         if growth.free(s) <= 0 or self.price[well]["gold"] > self.gold_to_spare(picture):
             return None
-        return layout.uncovered(self.own_tiles, self.wells, layout.WELL_REACH, self.home, self.dry)
+        wells = self.wells + self.ordered_at(well)
+        return layout.uncovered(self.own_tiles, wells, layout.WELL_REACH, self.home, self.dry)
 
     def came_to_nothing(self, tick, code):
         """A well or a stockpile block that did not come about: after WELL_TRIES in a row she leaves it for this game
         month. Both go before other buildings, so that one the game never grants would hold back all the others (the
         seventh checker's U11: 40 orders for a block at 40 views, and nothing else)."""
         name = {economy.WELL: "ein Brunnen", STOCKPILE: "ein weiterer Lagerplatz"}.get(code)
-        if name is None:
-            return
+        if name is None or (code == STOCKPILE and self.without_stockpile()):
+            return  # without any stockpile she goes on asking for one: nothing else can go on
         self.not_come[code] = self.not_come.get(code, 0) + 1
         if self.not_come[code] >= WELL_TRIES:
             del self.not_come[code]
@@ -2843,40 +3252,63 @@ class Player:
             kept = self.chest_seen + defence
         return picture["gold"] - army.GOLD_RESERVE - wanted - kept
 
+    def next_of_opening(self, s, tick):
+        """The next building of her opening (growth.opening), or None when it stands as far as this map allows and as
+        her orchards allow: while the trees of her newest group ripen, no farm is missing (orchard)."""
+        held = self.passed_over()
+        code = growth.opening(s, held)
+        if code == growth.APPLE_FARM and not self.orchard(tick)[0]:
+            code = growth.opening(s, held | {growth.APPLE_FARM})
+        return code
+
     def wish(self, picture, s, tick, own=None):
         """(code name, the choice of her reckoning it comes from or None, whether it begins a group of apple farms):
         the building she builds next with the wood `picture` and `s` name; (None, None, False) when there is none.
         `own`: her own wood, when those two count in the wood her gold can buy.
         A stockpile block comes before everything else when her stockpile has no part free (pile_due): it costs
         nothing and takes no peasant, and without it what her people make has nowhere to lie.
-        Her first well comes as soon as she can have one. A further well only when nothing else is wanted, or once
-        a building of hers has burned: the sixth checker's T8 (25.12.2026) - three to four wells went out one after
-        the other ahead of hovels, farms and workplaces, each with a peasant (Daniel's match of that noon: four to
-        five wells on each place from tick 644 on)."""
+        Inns, wells and the ale for her inns wait until her opening stands: in the openings of Daniel's matches of
+        25.12.2026 an inn, one or two wells and up to three mines took the wood of her second to tenth woodcutter.
+        Her first well comes as soon as she can have one after that. A further well only when nothing else is wanted,
+        or once a building of hers has burned: the sixth checker's T8 (25.12.2026) - three to four wells went out one
+        after the other ahead of hovels, farms and workplaces, each with a peasant (Daniel's match of that noon: four
+        to five wells on each place from tick 644 on)."""
         work = self.choice(picture, s, own=own)
-        comfort = self.comforts(picture, s, work is None)
         pile = STOCKPILE in self.price and STOCKPILE not in self.no_place
+        opening = self.next_of_opening(s, tick) is not None
+        if opening:
+            self.inns_due, self.own_ale, comfort = 0, False, None
+        else:
+            comfort = self.comforts(picture, s, work is None)
         if pile and self.pile_due():
             return STOCKPILE, None, False
         if comfort is not None:
             if economy.next_build(picture, s, self.cost, self.no_place, comfort) == comfort:
                 return comfort, None, False
-        self.well_at = self.fire_watch(picture, s)
-        if self.well_at is not None and (not self.wells or self.burned):
+        self.well_at = None if opening else self.fire_watch(picture, s)
+        if self.well_at is not None:
+            if self.burned or not self.wells + self.ordered_at(economy.WELL):
+                return economy.WELL, None, False
+        code, chosen, begins = self.grows(picture, s, tick, work, own)
+        if code is None and self.well_at is not None:
             return economy.WELL, None, False
-        code = economy.next_build(picture, s, self.cost, self.no_place, work and work[0])
+        return code, chosen, begins
+
+    def grows(self, picture, s, tick, work, own=None):
+        """The part of wish() that makes her castle grow: the next building of her opening, a hovel, or the workplace
+        her reckoning names for a free peasant (`work`, choice)."""
+        held, opening = self.passed_over(), self.next_of_opening(s, tick)
+        code = economy.next_build(picture, s, self.cost, held, work and work[0])
         begins = False
         if code == growth.APPLE_FARM:
             planting, begins = self.orchard(tick)
             if not planting:
                 # the trees of her newest group are not ripe yet: what her reckoning names without her apples
                 work = self.choice(picture, s, without=(works.FRUIT,), own=own)
-                held_back = self.no_place | {growth.APPLE_FARM}
-                code = economy.next_build(picture, s, self.cost, held_back, work and work[0])
-        if code is None and self.well_at is not None:
-            return economy.WELL, None, False
-        chosen = work if work and code is not None and work[0] == code else None
-        return code, chosen, begins
+                held = held | {growth.APPLE_FARM}
+                code = economy.next_build(picture, s, self.cost, held, work and work[0])
+        named = work and code is not None and work[0] == code and code != opening
+        return code, work if named else None, begins
 
     def wood_budget(self, picture):
         """Her wood, and what the gold she can spare buys at her market (gold_to_spare). She plans her next building
@@ -2906,36 +3338,70 @@ class Player:
         left = (due - picture["tick"]) / economy.MONTH_TICKS
         return left if left > 0 else economy.PAYBACK_MONTHS
 
-    def stock_up(self, view, picture, code, chosen):
-        """Buy the wood the building she wants lacks - every lot of it at once, and nothing again before the eye shows
-        the wood in her store. Lot by lot, a view apart, the wood never came together: her poleturners took each lot
-        from her stockpile before the next one came (team probe 19, 25.12.2026: wood for a mill bought from tick
-        18441 on, no mill by tick 20000)."""
+    def shopping(self, picture, s, tick):
+        """[(code, chosen)] and the lots of wood they lack: what she would order next, one after the other, with all the
+        wood her spare gold buys - as far as each of them is worth its wood (pays_back). It ends at the trial of a
+        chain: what that brings she sees first. And at a well: which corner of her castle the next one covers she
+        knows when this one has its place."""
+        price, before = self.buying[works.WOOD], (self.inns_due, self.own_ale, self.well_at)
+        plan, state, wanted, lots = dict(picture), s, [], 0
+        while True:
+            budget = self.wood_budget(plan)
+            code, chosen, _begins = self.wish(
+                dict(plan, wood=budget), dict(state, wood=budget), tick, plan["wood"]
+            )
+            if code is None or code == STOCKPILE:
+                break
+            short = self.cost[code] - plan["wood"]
+            if short > 0:
+                if self.pays_back(code, chosen, plan) is None:
+                    break
+                more = -(-short // economy.LOT)
+                lots += more
+                plan["wood"] += more * economy.LOT
+                plan["gold"] -= more * economy.LOT * price
+            wanted.append((code, chosen))
+            state = self.count_in(plan, state, code)
+            if code == economy.WELL or (chosen and chosen[2] == "trial"):
+                break
+        self.inns_due, self.own_ale, self.well_at = (
+            before  # they speak of what stands, not of a plan
+        )
+        return wanted, lots
+
+    def stock_up(self, view, picture, s):
+        """Buy the wood that what she builds next lacks (shopping) - every lot of it at once, and nothing again before
+        the eye shows the wood in her store. True when nothing more is to be ordered at this view: she has bought,
+        her last purchase is still on its way, or she has stopped.
+        Lot by lot, a view apart, the wood never came together: her poleturners took each lot from her stockpile
+        before the next one came (team probe 19, 25.12.2026: wood for a mill bought from tick 18441 on, no mill by
+        tick 20000). And building by building the gold she started with lay there: 1700 to 2000 pieces up to tick
+        1200 in Daniel's three matches of that noon, with 6 to 9 wood in her store from tick 700 to 2500."""
         tick = view["tick"]
-        if self.stopped:
-            return
         if self.bought_at is not None:
-            wood, since, _pieces = self.bought_at
-            open_still = self.order_ticks is None or tick - since <= self.order_ticks
-            if picture["wood"] <= wood and open_still:
-                return  # her last purchase has not shown in her store yet (her gold may have changed meanwhile)
+            since = self.bought_at[1]
+            if self.order_ticks is None or tick - since <= self.order_ticks:
+                return True  # it has not shown in her store yet (books)
             self.bought_at = None
-        short, price = self.cost[code] - picture["wood"], self.buying[works.WOOD]
-        lots = -(-short // economy.LOT)
-        because = {"short": short, "gold": picture["gold"]}
+        wanted, lots = self.shopping(picture, s, tick)
+        room = layout.room(self.slots, works.WOOD, WOOD_IN_A_PART)  # none without a stockpile
+        if room is not None:
+            lots = min(lots, room // economy.LOT)
+        if not wanted or lots <= 0:
+            return False
+        price, gold = self.buying[works.WOOD], picture["gold"]
+        code, chosen = wanted[0]
+        codes = [name for name, _chosen in wanted]
+        short = sum(self.cost[name] for name in codes) - picture["wood"]
+        because = {"short": short, "gold": gold, "buildings": self.counts(codes)}
         because["months_left"] = round(self.months_left(picture), 1)
         order = {"verb": "buy", "ware": works.WOOD, "because": because, "purpose": "wood"}
-        bought = 0
-        for _lot in range(lots):
-            try:
-                taken = self.hands.buy(works.WOOD)
-            except hands.NotStamped:
-                self.note("order", tick, answer="not_stamped", number=bought * economy.LOT, **order)
-                self.halt(tick, "Ein Kauf am Markt")
-                return
-            if not taken:
-                break
-            bought += 1
+        try:
+            bought = self.hands.buy(works.WOOD, lots)
+        except hands.NotStamped:
+            self.note("order", tick, answer="not_stamped", number=0, **order)
+            self.halt(tick, "Ein Kauf am Markt")
+            return True
         answer = "queued" if bought else "refused"
         self.note("order", tick, answer=answer, number=bought * economy.LOT, **order)
         if not bought:
@@ -2944,22 +3410,40 @@ class Player:
                 "Das Spiel nimmt den Kauf von Holz am Markt nicht an. Sie baut diesen Monat mit dem Holz, das sie "
                 "hat, und versucht es im nächsten wieder."
             )
-            return
-        self.bought_at = (picture["wood"], tick, bought * economy.LOT)
+            return False
+        self.bought_at = (picture["wood"], self.given(tick), bought * economy.LOT)
         self.bought[works.WOOD] = self.bought.get(works.WOOD, 0) + bought * economy.LOT
-        if self.once_for("buying", code):
+        picture["gold"] = max(0, gold - bought * economy.LOT * price)
+        if self.once_for("buying", tuple(codes)):
+            whom = self.name(code) if len(codes) == 1 else "ihre nächsten %d Gebäude" % len(codes)
+            what = "" if len(codes) == 1 else " (%s)" % self.named(codes)
+            purposes = [self.what_for(name, why) for name, why in wanted]
             self.say(
-                "Takt %d: kauft Holz am Markt (%g Gold das Stück): Für %s fehlen ihr %d Holz, und ihr Gold liegt "
-                "sonst nur (%d). Zweck: %s."
+                "Takt %d: kauft %d Holz am Markt (%g Gold das Stück): Für %s%s fehlen ihr %d Holz, und ihr Gold "
+                "liegt sonst nur (%d). Zweck: %s."
                 % (
                     tick,
+                    bought * economy.LOT,
                     price,
-                    self.name(code),
+                    whom,
+                    what,
                     short,
-                    picture["gold"],
-                    self.what_for(code, chosen),
+                    gold,
+                    "; ".join(dict.fromkeys(purposes)),
                 )
             )
+        return True
+
+    def counts(self, codes):
+        """code name -> how often it is named, in the order they come first."""
+        return {code: codes.count(code) for code in dict.fromkeys(codes)}
+
+    def named(self, codes):
+        """Buildings for a line of hers: "4 x Hütte, Kornspeicher"."""
+        return ", ".join(
+            "%d x %s" % (number, self.name(code)) if number > 1 else self.name(code)
+            for code, number in self.counts(codes).items()
+        )
 
     def pays_back(self, code, chosen, picture):
         """How many game months are left until her host is due, when wood bought for this building brings its gold
@@ -2989,12 +3473,13 @@ class Player:
         return True
 
     def allowed(self, code):
-        """The test a place for this building has to pass: it keeps off the tiles of the wall around her granary; it
-        leaves every door free, the building's own too (a
+        """The test a place for this building has to pass: it covers no ground she has ordered another building for;
+        it keeps off the tiles of the wall around her granary; it leaves every door free, the building's own too (a
         farm's door lies inside its own field); and a farm keeps off the stone and the iron ore - the game turns the
-        free ground around a new farm into scrub, and what lay there is gone (shc-lexicon map_rules.json). None while
-        she has no list of the buildings of this view and no deposit to look after - then she takes the place the
-        game offers, as before."""
+        free ground around a new farm into scrub, and what lay there is gone (shc-lexicon map_rules.json) - and off the
+        ground that lies nearer to an enemy's keep than to hers. None while
+        she has no list of the buildings of this view, no order open and no deposit to look after - then she takes
+        the place the game offers, as before."""
         farm = code in FARMS
         ore = (
             set(self.deposits["stone"]) | set(self.deposits["iron"])
@@ -3005,15 +3490,39 @@ class Player:
         ring = None
         # at a view without the list of buildings: the granary she walled last (the fifth checker's S5 - without it
         # a building went onto the ring whenever the list was missing)
-        granary = self.stores[0] if self.stores else self.ring_at
+        ordered = self.ordered_at(growth.GRANARY)
+        granary = (
+            self.stores[0] if self.stores else self.ring_at or (ordered[0] if ordered else None)
+        )
         if granary is not None and code != growth.GRANARY:
             ring = (granary, self.table[growth.GRANARY]["b"])
-        if self.doors is None and not ore and ring is None:
+        # what neither works from her stockpile nor into it keeps off the ground around it (ground.yard), and
+        # everything but an apple farm off the places kept for those
+        yard = [self.yard] if self.yard is not None and code not in IN_THE_YARD else []
+        if self.fields and code != growth.APPLE_FARM:
+            yard += [(field, self.table[growth.APPLE_FARM]["b"]) for field in self.fields]
+        # until the game has set them it offers her the ground of the buildings she has ordered (layout.clear_of_sites)
+        sites = [(order["place"], self.table[order["code"]]["b"]) for order in self.orders]
+        foes = self.foes if farm else []
+        if self.doors is None and not (ore or ring or sites or yard or foes):
             return None
         size, doors, built = self.table[code]["b"], self.doors, self.built
+        if sites:
+            doors = (doors or set()) | {
+                layout.own_door(order["place"], self.table[order["code"]]["b"])
+                for order in self.orders
+                if order["code"] not in FARMS and order["code"] != STOCKPILE
+            }
+            built = list(built) + [(x, y, side) for (x, y), side in sites]
 
         def fits(place):
+            if not layout.clear_of_sites(place, size, sites + yard):
+                return False
             if ring and castle.reserved(place, size, *ring):
+                return False
+            # her farmers do not walk to an enemy's keep: no farm nearer to it than to her own
+            way = layout.distance(place, self.home)
+            if any(layout.distance(place, keep) < way for keep in foes):
                 return False
             if ore and any(
                 (x, y) in ore
@@ -3029,54 +3538,129 @@ class Player:
 
         return fits
 
-    def build(self, view, picture):
-        """The next building, if her brain names one and no order waits for the eye; the code name of what she has
-        ordered, else None."""
-        tick = view["tick"]
-        if self.order:
-            o = self.order
-            if hands.confirmed(o["before"], view, self.slot, self.types[o["code"]]):
-                self.say(
-                    "Takt %d: %s steht (bestätigt, Befehl war bei Takt %d)."
-                    % (tick, self.name(o["code"]), o["tick"])
-                )
-                self.came_of(tick, o, "confirmed")
-                self.not_come.pop(o["code"], None)
-                self.order = None
-            elif self.order_ticks is not None and tick - o["tick"] > self.order_ticks:
+    def stands(self, view, order):
+        """Whether the building of an order stands. The list of this view tells: one of its kind has its corner on
+        the tile it was ordered for (layout.corners). The list is read some ticks after the view: a building of those
+        ticks is on it while the view still counts the wood it took, so the view has to count as many as the list -
+        unless the order's time is over. Without a list the view's own count tells: as many of the kind as there
+        were to be with this one."""
+        seen = view["buildings"].get("%d:%d" % (self.slot, self.types[order["code"]]), 0)
+        if self.corners is None:
+            return seen >= order["count"]
+        listed = self.corners.get(self.types[order["code"]], ())
+        return order["place"] in listed and (seen >= len(listed) or self.overdue(view, order))
+
+    def overdue(self, view, order):
+        """Whether an order has waited longer than an order may stay open (selfaware.limits) - from the tick at which
+        the game took it."""
+        given = order.get("given", order["tick"])
+        return self.order_ticks is not None and view["tick"] - given > self.order_ticks
+
+    def given(self, tick):
+        """The tick at which the game took her last order, as the bridge named it - or the view's, where it named none.
+        Her questions about places take time: in Daniel's matches of 25.12.2026 181 of 830 build orders reached the
+        game more than 30 ticks after the view she had decided at (DD-Berichte/SAI/belege/2026-12-25_eroeffnung/
+        befehl_nach_dem_blick.txt), and a go of several buildings asks for more."""
+        return max(tick, self.hands.tick or 0)
+
+    def settle_builds(self, view):
+        """Her orders that wait for the eye, before anything else is reckoned at this view: those that stand, and
+        those that did not come about."""
+        tick, came = view["tick"], []
+        for order in list(self.orders):
+            if self.stands(view, order):
+                came.append(order)
+                self.came_of(tick, order, "confirmed")
+                self.not_come.pop(order["code"], None)
+                self.orders.remove(order)
+            elif self.overdue(view, order):
                 self.say(
                     "Takt %d: %s bei (%d,%d) ist nicht entstanden. Nächster Platz."
-                    % ((tick, self.name(o["code"])) + o["place"])
+                    % ((tick, self.name(order["code"])) + order["place"])
                 )
-                self.came_of(tick, o, "not_built")
-                self.came_to_nothing(tick, o["code"])
-                self.wood_built = max(0, self.wood_built - self.cost[o["code"]])
-                self.bad.add(o["place"])
-                self.hut_tree.pop(o["place"], None)
-                if o["place"] == self.group_first:
-                    self.group_first = None
-                self.order = None
-            else:
-                return None
+                self.came_of(tick, order, "not_built")
+                self.came_to_nothing(tick, order["code"])
+                self.bad.add(order["place"])
+                self.forget(order)
+        if len(came) == 1:
+            self.say(
+                "Takt %d: %s steht (bestätigt, Befehl war bei Takt %d)."
+                % (tick, self.name(came[0]["code"]), came[0]["tick"])
+            )
+        elif came:
+            first, last = came[0]["tick"], came[-1]["tick"]
+            when = "Takt %d" % first if first == last else "Takt %d bis %d" % (first, last)
+            self.say(
+                "Takt %d: %s stehen (bestätigt, Befehle von %s)."
+                % (tick, self.named([order["code"] for order in came]), when)
+            )
+
+    def forget(self, order):
+        """An order she gives up: it took no wood. A hut that never came counts at no tree (grove goes by the huts that
+        stand and those on order), and a first farm that never came begins no group (orchard)."""
+        self.orders.remove(order)
+        self.wood_built = max(0, self.wood_built - self.cost[order["code"]])
+
+    def count_in(self, picture, s, code):
+        """The numbers of her brain as they are with this building standing: one more of it, its workplaces open, the
+        room it gives - and what it costs taken off the store (`picture`, in place)."""
+        price = self.price[code]
+        for part, spent in (
+            ("wood", self.cost[code]),
+            ("stone", price["stone"]),
+            ("gold", price["gold"]),
+        ):
+            picture[part] = max(0, picture[part] - spent)
+        return dict(growth.counted_in(s, code), wood=picture["wood"])
+
+    def build(self, view, picture):
+        """Everything her own wood pays for at this view, ordered in one go - each building counted as standing when
+        she looks for the next one, like the orders of hers the eye has not shown yet. Where the wood ends she buys
+        what the next ones lack (stock_up). The code names of what she has ordered.
+        Until 25.12.2026 one building at a time, and none before the eye had shown the last: 8 to 16 by tick 1000 in
+        Daniel's three matches of that noon, with up to 2000 gold in her store."""
+        tick = view["tick"]
         s = economy.counted(picture, view, self.slot, self.types)
         # a need for fighters that is open comes before a new workplace: the peasants she has just asked the post
         # for are not free (the second checker's P1, team probe 14)
         s["peasants"] = max(0, s["peasants"] - self.mustered)
-        # she builds what she would build with all the wood her spare gold can buy at her market; while the wood
-        # itself is short she buys it, every lot at once (stock_up)
-        budget = self.wood_budget(picture)
-        own = picture["wood"]
-        code, chosen, begins = self.wish(
-            dict(picture, wood=budget), dict(s, wood=budget), tick, own
-        )
-        if code is not None and self.cost[code] > picture["wood"]:
-            if self.pays_back(code, chosen, picture) is not None:
-                self.stock_up(view, picture, code, chosen)
-                return None
-            # not worth buying for: what her own wood allows
-            code, chosen, begins = self.wish(picture, s, tick)
-        if code is None:
-            return None
+        for order in self.orders:
+            s = self.count_in(picture, s, order["code"])
+        self.opening = self.next_of_opening(s, tick) is not None
+        go, searches = [], 0  # [(order, her numbers at that moment, the spot, the choice)]
+        try:
+            while searches < SEARCHES:
+                # she builds what she would build with all the wood her spare gold can buy at her market
+                budget = self.wood_budget(picture)
+                code, chosen, begins = self.wish(
+                    dict(picture, wood=budget), dict(s, wood=budget), tick, picture["wood"]
+                )
+                if code is not None and self.cost[code] > picture["wood"]:
+                    pays = self.pays_back(code, chosen, picture) is not None
+                    # nothing is bought into a stockpile she is about to tear down
+                    empties = self.move is not None and self.move["empties"]
+                    if pays and not empties and self.stock_up(view, picture, s):
+                        break
+                    # not worth buying for, or no wood to be had: what her own wood allows
+                    code, chosen, begins = self.wish(picture, s, tick)
+                if code is None:
+                    break
+                found = self.placed(tick, code, s, chosen, begins)
+                if found is None:
+                    searches += 1
+                    continue
+                go.append(found)
+                s = self.count_in(picture, s, code)
+        except hands.NoAnswer:
+            # the channel is silent, and nothing of this go has been sent
+            for order, *_rest in go:
+                self.forget(order)
+            raise
+        return self.send_off(tick, go)
+
+    def placed(self, tick, code, s, chosen, begins):
+        """The next building of a go with its place: (order, `s`, the spot it was looked for around, `chosen`), the order
+        noted as open - or None when the game has no place for it."""
         around, at_tree = self.home, False
         try:
             around = self.site(code)
@@ -3087,7 +3671,9 @@ class Player:
                 # a well farther from its building than its reach covers nothing there: the next one was
                 # ordered at once, 20 wells in one game month for one hut (the sixth checker's T8)
                 reach = min(reach, layout.WELL_REACH)
-            place = self.hands.place(self.table[code], around, self.bad, reach, self.allowed(code))
+            place = self.hands.place(
+                self.table[code], around, self.bad, reach, self.allowed(code), self.known_places
+            )
         except hands.NoAnswer as error:
             if not error.wide:
                 raise
@@ -3099,9 +3685,8 @@ class Player:
             self.decided(tick, code, s, around, None, "no_answer", chosen)
             return None
         if place is None and at_tree:
-            self.full_trees.add(
-                around
-            )  # no place is left at this tree: her next hut goes to another one
+            # no place is left at this tree: her next hut goes to another one
+            self.full_trees.add(around)
             self.decided(tick, code, s, around, None, "tree_full", chosen)
             return None
         if place is None and code == economy.WELL and around != self.home:
@@ -3114,32 +3699,24 @@ class Player:
             self.full.add(code)
             if code not in self.no_place_said:
                 self.no_place_said.add(code)
+                further = "weiteren " if s["have"].get(code) else ""
                 self.say(
-                    "Takt %d: Das Spiel bietet im Umkreis von %d Feldern keinen freien Platz für %s. Sie fragt "
-                    "jeden Monat wieder danach." % (tick, self.reach, self.name(code))
+                    "Takt %d: Das Spiel bietet im Umkreis von %d Feldern keinen %sfreien Platz für %s. Sie fragt "
+                    "jeden Monat wieder danach." % (tick, self.reach, further, self.name(code))
                 )
             self.decided(tick, code, s, around, None, "no_place", chosen)
             return None
-        # the order is noted before it is sent: if the channel fails after the game took the command, no second one goes out
-        self.order = {"code": code, "place": place, "tick": tick, "before": view}
-        try:
-            taken = self.hands.build(self.table[code], place)
-        except hands.NotStamped:
-            self.decided(tick, code, s, around, place, "not_stamped", chosen)
-            self.halt(tick, "Der Bauauftrag für %s" % self.name(code))
-            return None
-        if not taken:
-            self.say(
-                "Takt %d: Das Spiel hat den Bauauftrag für %s bei (%d,%d) nicht angenommen. Nächster Platz."
-                % ((tick, self.name(code)) + place)
-            )
-            self.decided(tick, code, s, around, place, "refused", chosen)
-            self.came_to_nothing(tick, code)
-            self.bad.add(place)
-            self.order = None
-            return None
-        self.decided(tick, code, s, around, place, "queued", chosen)
-        self.wood_built += self.cost[code]
+        # the order is noted before it is sent: if the channel fails after the game took the command, no second one
+        # goes out - and the next building of this go keeps off its ground
+        order = {"code": code, "place": place, "tick": tick, "count": s["have"].get(code, 0) + 1}
+        self.orders.append(order)
+        self.wood_built += self.cost[
+            code
+        ]  # also when the bridge does not say whether the game took it
+        if at_tree:
+            self.hut_tree[place] = around
+        if begins:
+            self.group_first = place
         if chosen and chosen[2] == "trial":
             self.trial_month = tick // economy.MONTH_TICKS
         source = works.WORKS.get(code, {}).get("from")
@@ -3147,27 +3724,59 @@ class Player:
             # the pile this workshop takes from has one more taker: whether it still grows, her next month end tells
             self.fed.add(source)
             self.piled.discard(source)
-        if at_tree:
-            self.hut_tree[place] = around
-        if begins:
-            self.group_first = place
-        self.say(
-            "Takt %d: baut %s bei (%d,%d). Zweck: %s. Holz %d, Bauern am Feuer %d, unbesetzte Arbeitsplätze %d, "
-            "Bevölkerung %d von %d."
-            % (
-                tick,
-                self.name(code),
-                place[0],
-                place[1],
-                self.what_for(code, chosen),
-                s["wood"],
-                s["peasants"],
-                s["open_jobs"],
-                s["population"],
-                s["housing"],
+        return order, s, around, chosen
+
+    def send_off(self, tick, go):
+        """The orders of a go into the game, in one list. The code names of those it took."""
+        if self.stopped or not go:
+            for order, *_rest in go:
+                self.forget(order)
+            return []
+        codes = [order["code"] for order, *_rest in go]
+        try:
+            answers = self.hands.build_all(
+                [(self.table[o["code"]], o["place"]) for o, *_rest in go]
             )
-        )
-        return code
+        except hands.NotStamped:
+            for order, s, around, chosen in go:
+                self.decided(tick, order["code"], s, around, order["place"], "not_stamped", chosen)
+            self.halt(tick, "Der Bauauftrag für %s" % self.named(codes))
+            return []
+        built, given = [], self.given(tick)
+        for (order, s, around, chosen), taken in zip(go, answers, strict=True):
+            code, place = order["code"], order["place"]
+            order["given"] = given
+            if not taken:
+                self.say(
+                    "Takt %d: Das Spiel hat den Bauauftrag für %s bei (%d,%d) nicht angenommen. Nächster Platz."
+                    % ((tick, self.name(code)) + place)
+                )
+                self.decided(tick, code, s, around, place, "refused", chosen)
+                self.came_to_nothing(tick, code)
+                self.bad.add(place)
+                self.forget(order)
+                if chosen and chosen[2] == "trial":
+                    self.trial_month = None  # no trial has begun
+                continue
+            self.decided(tick, code, s, around, place, "queued", chosen)
+            built.append(code)
+            self.say(
+                "Takt %d: baut %s bei (%d,%d). Zweck: %s. Holz %d, Bauern am Feuer %d, unbesetzte Arbeitsplätze "
+                "%d, Bevölkerung %d von %d."
+                % (
+                    tick,
+                    self.name(code),
+                    place[0],
+                    place[1],
+                    self.what_for(code, chosen),
+                    s["wood"],
+                    s["peasants"],
+                    s["open_jobs"],
+                    s["population"],
+                    s["housing"],
+                )
+            )
+        return built
 
 
 class Seats:

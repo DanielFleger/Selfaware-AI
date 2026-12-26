@@ -27,72 +27,77 @@ COST = {
     POST: 10,
     MARKET: 5,
 }  # source: the game's cost table, read 23.12.2026; post and market read in team probe 9 of 24.12.2026
-ENOUGH = economy.POST_AFTER_PEOPLE
 ME = 3
+# what stands in a castle whose opening is whole but for its mercenary post, by building type, and who works there
+OPENING = {19: 1, 26: 1, 1: 4, 3: 10, 32: 7}
+STAFF = {"%d:3" % ME: 10, "%d:13" % ME: 7}
+IDLE = dict(STAFF, **{"%d:1" % ME: 2})
 
 
 def build(
-    people=ENOUGH,
+    people=30,
     wood=50,
     buildings=None,
     blocked=(),
     units=None,
     at_the_fire=None,
     work=growth.APPLE_FARM,
+    approaching=None,
 ):
-    """What she builds next on place 3 with one hut and one granary, nobody idle and room for more people.
+    """What she builds next on place 3 with all of her opening but the post, nobody idle and room for more people.
     `at_the_fire` is what the list of units shows of her peasants; None: she has no list. `work` is the workplace
-    her reckoning names for a free peasant (ai/brain/works.py)."""
-    have = {3: 1, 19: 1} if buildings is None else buildings
+    her reckoning names for a free peasant (ai/brain/works.py). `approaching`: the men of each enemy who come at
+    her."""
+    have = OPENING if buildings is None else buildings
     her = {"slot": ME, "goods": [0, wood] + [0] * 22, "population": people, "housing": people + 8}
     you = {"slot": 1, "goods": [0, 999] + [0] * 22, "population": 99, "housing": 99}
     tables = {
-        "units": {"%d:3" % ME: 1} if units is None else units,
+        "units": STAFF if units is None else units,
         "buildings": {"%d:%d" % (ME, kind): number for kind, number in have.items()} or [],
     }
     s = {"population": people, "wood": wood, "buildings": have, "waiting_peasants": at_the_fire}
+    s["approaching"] = approaching
     reckoned = economy.counted(s, dict(tables, players=[you, her]), ME, TYPES)
     return economy.next_build(s, reckoned, COST, blocked, work)
 
 
-def test_she_builds_the_post_as_soon_as_she_has_the_people_and_the_wood():
+def test_the_post_closes_her_opening_and_she_never_builds_a_second_one():
     assert build() == POST
-    assert build(people=ENOUGH - 1) is None
-    assert build(wood=COST[POST]) == POST
-
-
-def test_while_the_wood_for_the_post_is_missing_she_goes_on_growing():
-    idle = {"%d:3" % ME: 1, "%d:1" % ME: 2}
-    assert build(wood=COST[POST] - 1, units=idle) == growth.APPLE_FARM
-
-
-def test_she_never_builds_a_second_post_and_after_the_post_comes_one_market():
-    assert build(buildings={3: 1, 19: 1, 8: 1}) == MARKET
-    assert build(buildings={3: 1, 19: 1, 8: 1, 26: 1}) is None
-    assert build(buildings={3: 1, 19: 1, 8: 1}, wood=COST[MARKET] - 1) is None
-
-
-def test_the_market_waits_for_the_post():
-    # with wood for the market but not for the post she goes on growing: the post is what she needs first
-    idle = {"%d:3" % ME: 1, "%d:1" % ME: 2}
-    assert build(wood=COST[POST] - 1, units=idle) == growth.APPLE_FARM
+    whole = {**OPENING, 8: 1}
     assert (
-        build(blocked={POST}) == MARKET
-    )  # a post the map has no place for does not hold the market up
+        build(buildings=whole) is None and build(buildings=whole, units=IDLE) == growth.APPLE_FARM
+    )
+    assert (
+        build(buildings={**OPENING, 32: 6}) == growth.APPLE_FARM
+    )  # a farm of hers is still missing
+
+
+def test_while_the_wood_for_the_post_is_missing_she_waits_for_it():
+    assert build(wood=COST[POST] - 1, units=IDLE) is None
+    assert build(wood=COST[POST], units=IDLE) == POST
 
 
 def test_a_post_the_map_has_no_place_for_is_passed_over():
-    idle = {"%d:3" % ME: 1, "%d:1" % ME: 2}
-    assert build(blocked={POST, MARKET}, units=idle) == growth.APPLE_FARM
+    assert build(blocked={POST}, units=IDLE) == growth.APPLE_FARM
 
 
-def test_before_she_has_the_people_the_growth_phase_decides_as_before():
-    assert build(people=4, buildings={}) == growth.HUT
-    assert build(people=4, buildings={3: 1}) == growth.GRANARY
+def test_while_an_army_comes_at_her_the_post_goes_before_everything_else():
+    # without a post she can recruit nobody
+    assert build(people=4, buildings={}, approaching={1: 5}) == POST
+    assert build(people=4, buildings={}, approaching={1: 0}) == growth.GRANARY
+    assert build(people=4, buildings={}, approaching={1: 5}, wood=COST[POST] - 1) == growth.GRANARY
+    assert build(people=4, buildings={}, approaching={1: 5}, blocked={POST}) == growth.GRANARY
+    assert build(people=4, buildings={8: 1}, approaching={1: 5}) == growth.GRANARY
+
+
+def test_a_fresh_castle_begins_as_her_opening_says():
+    assert build(people=1, buildings={}) == growth.GRANARY
+    assert build(people=1, buildings={19: 1}) == MARKET
+    assert build(people=1, buildings={19: 1, 26: 1}) == growth.HOVEL
 
 
 def test_empty_tables_that_arrive_as_lists_are_read_as_empty():
-    assert build(people=4, buildings={}, units=[]) == growth.HUT
+    assert build(people=4, buildings={}, units=[]) == growth.GRANARY
 
 
 def tax(popularity, change=0.0, growing=True):
@@ -160,12 +165,11 @@ def test_her_peasants_are_the_ones_at_the_camp_fire_when_she_has_the_list_of_uni
     # the lists of team probes 5 and 7 (24.12.2026): the eye also counts the peasants who have just come and still
     # stand at her keep, and the ones on their way to a workplace; with them she built workplaces and asked for
     # recruits she had no free people for
-    counted_by_the_eye = {"%d:3" % ME: 1, "%d:1" % ME: 4}
-    assert (
-        build(wood=COST[POST] - 1, units=counted_by_the_eye) == growth.APPLE_FARM
-    )  # without the list: the eye's 4
-    assert build(wood=COST[POST] - 1, units=counted_by_the_eye, at_the_fire=0) is None
-    assert build(wood=COST[POST] - 1, units=counted_by_the_eye, at_the_fire=1) == growth.APPLE_FARM
+    counted_by_the_eye = dict(STAFF, **{"%d:1" % ME: 4})
+    castle = {"buildings": {**OPENING, 8: 1}, "units": counted_by_the_eye}
+    assert build(**castle) == growth.APPLE_FARM  # without the list: the eye's 4
+    assert build(at_the_fire=0, **castle) is None
+    assert build(at_the_fire=1, **castle) == growth.APPLE_FARM
 
 
 def sold(buildings, built_with=None, **castle):

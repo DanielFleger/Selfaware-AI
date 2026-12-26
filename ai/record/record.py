@@ -94,6 +94,11 @@ EVENTS = (
     "experience_read",  # what a worker of each chain brought in her earlier matches: "worth", from "months" month ends
     "host_held",  # the enemy "place" has more fighters at his castle ("castle") than she raised her host to ("before"): she raises no further
     "host_released",  # his castle is no stronger than her host again ("castle", "before": when she stopped)
+    "ground_divided",  # where her stockpile, her granary and her living quarter go; "worth" and "before": the gold a month
+    # her stockpile brings there and where the game put it
+    "ground_unknown",  # the game did not answer for the free ground: her stockpile stays where it is
+    "stockpile_torn_down",  # the one at "stockpile" was torn down, with wares worth "lost" gold in it
+    "stockpile_stays",  # it was to move and stays where it is
     "keep_lost",  # her keep is gone: she builds no more
     "stopped",  # a build went into the game without her place as its sender: she sends nothing more
     "no_record",  # she came into a match that was under way and has no record of it
@@ -211,7 +216,8 @@ WORDS = frozenset(
     buildings columns rows verb mode to target unit_type number level reason melee ranged threats gold
     idle_peasants coming popularity change shown food food_change growing ware stock kept purpose missing
     size against building allies defence index made people worth prices months stone iron chain why hops
-    wheat bread fruit ale flour bows spears crossbows months_left short castle before""".split()
+    wheat bread fruit ale flour bows spears crossbows months_left short castle before
+    stockpile granary quarter fields lost""".split()
 )
 TEXTS = frozenset(
     """kind language match time_utc written_by commit instance folder name version map wanted answer result
@@ -219,7 +225,7 @@ TEXTS = frozenset(
 )  # the only fields that may hold text; every other field holds numbers, lists or further fields
 FIELDS = {  # what a line of each kind may carry beside its kind
     "header": "format language match time_utc written_by commit game map seed seat tick places".split(),
-    "event": "tick name place how human_entry current_ai home reach trees costs segment parent prices stone iron months worth castle before".split(),
+    "event": "tick name place how human_entry current_ai home reach trees costs segment parent prices stone iron months worth castle before stockpile granary quarter fields lost".split(),
     "decision": "tick wanted purpose because around place answer".split(),
     "outcome": "tick order_tick wanted place unit_type number ware result".split(),
     "order": "tick verb mode purpose units around to target building unit_type number level ware because answer".split(),

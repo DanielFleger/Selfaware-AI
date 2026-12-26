@@ -101,14 +101,6 @@ def test_a_tree_list_without_the_columns_she_needs_names_no_tree():
     assert hands.trees("") == []
 
 
-def test_a_build_counts_only_when_the_eye_shows_one_more():
-    before = {"buildings": {"2:3": 0, "1:3": 4}}
-    assert hands.confirmed(before, {"buildings": {"2:3": 1, "1:3": 4}}, 2, 3)
-    assert not hands.confirmed(before, {"buildings": {"2:3": 0, "1:3": 5}}, 2, 3)
-    assert not hands.confirmed({"buildings": {}}, {"buildings": {}}, 2, 3)
-    assert not hands.confirmed({"buildings": {"2:3": 2}}, {"buildings": {"2:3": 1}}, 2, 3)
-
-
 AI_TYPE_OF_2 = 0x011654E0  # source: the address the bridge named when the AI type of place 2 was written (team probe 3, 24.12.2026: "POKE 0x011654E0: 17 -> 0")
 
 
@@ -225,7 +217,8 @@ def test_every_command_her_hands_send_stands_in_the_list_her_starter_checks():
         sent.extend(word for command in commands for word in command if word not in beside)
         return [
             "POKE 0x0191DE18 POKE 0x011654E0 GEBAEUDE: KOSTEN Typ 3: Holz 3->3 PLATZSUCHE geprueft: (1,1) BAUE "
-            "abgesetzt=true ROHSTOFFKARTE LAGEBILD WERBE SPIELBEFEHL WEGTEST 7: 1 ANGRIFF eingereiht PEEK WEGKARTE"
+            "abgesetzt=true ROHSTOFFKARTE LAGEBILD WERBE SPIELBEFEHL WEGTEST 7: 1 ANGRIFF eingereiht PEEK WEGKARTE "
+            "PLATZKARTE ABREISSEN"
         ]
 
     h = hands.Hands(send, 2)
@@ -242,32 +235,118 @@ def test_every_command_her_hands_send_stands_in_the_list_her_starter_checks():
     h.attack([7], 9)
     h.prices()
     h.walls(lambda name: "tick 1 x0=1 y0=1 x1=1 y1=1\n0:0:0:0:8:0\n", (1, 1), (1, 1))
+    h.free_ground(lambda name: "mapper=51 groesse=3 x0=1 y0=1 x1=1 y1=1\n+\n", HUT, 3, (1, 1), 0)
+    h.tear_down(80)
     assert set(sent) == set(hands.COMMANDS)
+
+
+def test_the_map_of_free_places_is_asked_for_a_square_inside_the_map_and_read_with_its_first_tile():
+    sent = []
+
+    def send(commands):
+        sent.extend(commands)
+        return ["PLATZKARTE Mapper 51 Groesse 5 (0,199)-(22,221): 3 frei"]
+
+    text = "mapper=51 groesse=5 x0=0 y0=199 x1=22 y1=221\n+3+\n00+\n"
+    low, rows = hands.Hands(send, 2).free_ground(lambda name: text, HUT, 5, (11, 210), 11)
+    assert sent == [
+        {
+            "platzkarte": {
+                "spieler": 2,
+                "mapper": HUT["mapper"],
+                "groesse": 5,
+                "x0": 0,
+                "y0": 199,
+                "x1": 22,
+                "y1": 221,
+            }
+        }
+    ]
+    assert low == (0, 199) and rows == ["+3+", "00+"]
+    # at the edge of the map the square ends with it
+    square = hands.Hands(send, 2).square((3, 395), 11)
+    assert square == {"x0": 0, "y0": 384, "x1": 14, "y1": hands.MAP_TILES - 1}
+
+
+def test_the_ground_of_every_tile_is_read_from_the_map_of_ways():
+    text = "tick 7 x0=10 y0=199 x1=11 y1=200\nff:0:3:0:8:0 ff:0:0:80:8:0\nf:12:3:10000:9:52 1:0:14:0:8:0\n"
+    h = hands.Hands(lambda commands: ["WEGKARTE Tick 7"], 2)
+    assert h.areas(lambda name: text, (10, 199), 1) == ((10, 199), [[3, 0], [3, 14]])
+
+
+@pytest.mark.parametrize(
+    "y, first, last",
+    [(0, 199, 200), (100, 99, 300), (199, 0, 399), (200, 0, 399), (300, 100, 299), (399, 199, 200)],
+)
+def test_the_map_is_a_diamond(y, first, last):
+    """The game's own table of rows, read on 13.11.2026 (data/research/kartenraute_400.json)."""
+    assert [x for x in range(-2, 402) if hands.on_the_map(x, y)] == list(range(first, last + 1))
+    assert not hands.on_the_map(199, -1) and not hands.on_the_map(199, 400)
+
+
+def test_what_the_bridges_maps_show_beside_the_map_is_not_there():
+    """Row 300 of the map begins at x = 100: what the bridge writes for 98 and 99 are tiles of other rows."""
+    ore = "x0=98 y0=300 x1=101 y1=301\nbbbb\niiii\n"
+    assert hands.deposits(ore) == {"stone": [(100, 300), (101, 300)], "iron": [(101, 301)]}
+    ground = "mapper=51 groesse=3 x0=98 y0=300 x1=101 y1=300\n++++\n"
+    assert hands.place_rows(ground) == ((98, 300), ["00++"])
+    ways = (
+        "tick 7 x0=98 y0=300 x1=101 y1=300\nff:0:3:0:8:0 ff:0:3:0:8:0 ff:0:3:0:8:0 ff:0:4:0:8:0\n"
+    )
+    assert hands.area_rows(ways) == ((98, 300), [[0, 0, 3, 4]])
+
+
+def test_a_place_beside_the_map_is_passed_over():
+    free = [(99, 300), (98, 301), (103, 300)]
+
+    def answers(commands):
+        most = commands[0]["platzsuche"]["max"]
+        named = " ".join("(%d,%d)" % place for place in free[:most])
+        return ["PLATZSUCHE Mapper 51 Groesse 3 um (101,300): 3 frei von 9 geprueft: %s" % named]
+
+    assert hands.Hands(answers, 2).place(HUT, (101, 300)) == (103, 300)
+
+
+def test_a_building_is_torn_down_by_its_number_and_a_refusal_is_told():
+    sent, answers = [], ["ABREISSEN Tick 9: Nr 80 (Typ 10, uid 9) - abgesetzt=true"]
+    h = hands.Hands(lambda commands: sent.extend(commands) or answers, 2)
+    assert h.tear_down(80) is True
+    assert sent == [{"player": 2, "abreissen": {"nr": 80}}]
+    answers[:] = ["ABREISSEN Nr 80 abgelehnt: gehoert Spieler 1"]
+    assert h.tear_down(80) is False
+    answers[:] = [
+        "ABSENDER: Eintrag 5 passt nicht - Befehl 28 nicht gestempelt",
+        "ABREISSEN - abgesetzt=true",
+    ]
+    with pytest.raises(hands.NotStamped):
+        h.tear_down(80)
+    answers[:] = ["[villagestudio]: QUITTUNG 1"]
+    with pytest.raises(hands.NoAnswer):
+        h.tear_down(80)
 
 
 COST_LINE = "KOSTEN Typ %d: Holz %d->%d, Stein %d->%d, Eisen 0->0, Pech 0->0, Gold %d->%d"  # source: logik.lua kostenBefehl
 
 
-def test_everything_a_building_costs_is_read_from_the_games_own_table():
+def test_everything_buildings_cost_is_read_from_the_games_own_table_in_one_go():
     sent = []
 
     def answers(commands):
-        sent.extend(commands)
-        return lines(COST_LINE % (12, 20, 20, 0, 0, 100, 100))  # a fletcher's workshop in vanilla
+        sent.append(commands)
+        # a fletcher's workshop and a woodcutter's hut in vanilla; type 99 is a number the game names no cost for
+        return lines(COST_LINE % (12, 20, 20, 0, 0, 100, 100), COST_LINE % (3, 3, 3, 0, 0, 0, 0))
 
-    assert hands.Hands(answers, 2).price(12) == {
-        "wood": 20,
-        "stone": 0,
-        "iron": 0,
-        "pitch": 0,
-        "gold": 100,
+    assert hands.Hands(answers, 2).costs([12, 3, 99]) == {
+        12: {"wood": 20, "stone": 0, "iron": 0, "pitch": 0, "gold": 100},
+        3: {"wood": 3, "stone": 0, "iron": 0, "pitch": 0, "gold": 0},
     }
-    assert sent == [{"kosten": {"typ": 12}}]
+    # one list with a question for each: until 25.12.2026 a list for each, and a second gone at her start
+    assert sent == [[{"kosten": {"typ": 12}}, {"kosten": {"typ": 3}}, {"kosten": {"typ": 99}}]]
     assert (
         hands.full_cost(lines("KOSTEN Typ 3: Holz 3->3")) is None
     )  # a bridge that names the wood only
     with pytest.raises(hands.NoAnswer):
-        hands.Hands(lambda commands: lines("QUITTUNG 1"), 2).price(12)
+        hands.Hands(lambda commands: lines("QUITTUNG 1"), 2).costs([12])
 
 
 def test_the_markets_sale_prices_are_read_from_the_game_by_the_number_of_the_ware():
@@ -585,6 +664,56 @@ def test_a_build_is_taken_refused_unanswered_or_without_her_stamp():
         hands.Hands(lambda c: [warning, QUEUED], 2).build(HUT, (339, 200))
 
 
+def queued(command, taken=True):
+    b = command["baue"]
+    return (
+        "[villagestudio]: BAUE Tick 151: Mapper %d bei (%d,%d), Groesse %d, Drehung 0 - abgesetzt=%s"
+        % (
+            b["mapper"],
+            b["x"],
+            b["y"],
+            b["groesse"],
+            "true" if taken else "false",
+        )
+    )
+
+
+def test_several_builds_go_out_in_one_list_and_each_has_its_own_answer():
+    sent = []
+    granary = {"mapper": 80, "b": 4}
+
+    def bridge(commands):
+        sent.append(commands)
+        return [queued(c, taken=c["baue"]["x"] != 20) for c in commands] + [RECEIPT]
+
+    sites = [(granary, (10, 1)), (HUT, (20, 1)), (HUT, (30, 1))]
+    assert hands.Hands(bridge, 3).build_all(sites) == [True, False, True]
+    assert len(sent) == 1
+    assert [(c["player"], c["baue"]["mapper"], c["baue"]["x"]) for c in sent[0]] == [
+        (3, 80, 10),
+        (3, 51, 20),
+        (3, 51, 30),
+    ]
+
+
+def test_the_tick_at_which_the_game_took_her_last_order_is_kept():
+    h = hands.Hands(lambda c: [QUEUED, RECEIPT], 2)
+    assert h.tick is None
+    h.build(HUT, (339, 200))
+    assert h.tick == 151
+
+
+def test_a_go_with_an_answer_missing_is_no_answer_and_one_without_her_stamp_stops_her():
+    # which of the orders the game took nobody can tell then: only the eye shows it
+    with pytest.raises(hands.NoAnswer):
+        hands.Hands(lambda c: [queued(c[0])], 2).build_all([(HUT, (1, 1)), (HUT, (9, 1))])
+    warning = "[villagestudio]: ABSENDER: Eintrag 5 passt nicht (Art 28, Zustand 0) - Befehl 28 nicht gestempelt"
+    with pytest.raises(hands.NotStamped):
+        hands.Hands(lambda c: [queued(c[0]), warning, queued(c[1])], 2).build_all(
+            [(HUT, (1, 1)), (HUT, (9, 1))]
+        )
+
+
 def test_the_place_search_widens_up_to_its_reach_and_no_further():
     radii = []
 
@@ -615,6 +744,45 @@ def test_skipped_places_do_not_hide_the_ones_behind_them():
     assert h.place(HUT, (100, 100), {(100 + i, 100) for i in range(1, 16)}) == (116, 100)
 
 
+def test_places_a_search_of_this_view_has_named_are_looked_through_before_the_game_is_asked_again():
+    asked, names = [], row(40)
+
+    def bridge(commands):
+        asked.append(commands[0]["platzsuche"])
+        return names(commands)
+
+    h, known, taken = hands.Hands(bridge, 2), {}, []
+
+    def beside(place):  # three tiles wide each: the next one starts where the last one ends
+        return all(abs(place[0] - x) >= 3 for x in taken)
+
+    for _ in range(4):
+        taken.append(h.place(HUT, (100, 100), fits=beside, known=known)[0])
+    assert taken == [101, 104, 107, 110]
+    assert len(asked) == 1  # one question named the places of all four
+    # another building, or the same one at another spot, is a question of its own
+    h.place({"mapper": 54, "b": 4}, (100, 100), fits=beside, known=known)
+    h.place(HUT, (150, 100), known=known)
+    assert [(a["mapper"], a["x"]) for a in asked] == [(51, 100), (54, 100), (51, 150)]
+
+
+def test_when_the_named_places_are_used_up_the_game_is_asked_for_many_more():
+    asked, names = [], row(400)
+
+    def bridge(commands):
+        asked.append(commands[0]["platzsuche"]["max"])
+        return names(commands)
+
+    h, known = hands.Hands(bridge, 2), {}
+    assert h.place(HUT, (100, 100), known=known) == (101, 100)
+    first = asked[-1]
+    # the first one is taken: the next question asks for so many places that a row of buildings finds room
+    assert h.place(HUT, (100, 100), {(101, 100)}, known=known) == (102, 100)
+    assert first == 1 and asked[-1] == 1 + hands.SEVERAL
+    # and a place that was named and is no good any more does not come back from memory
+    assert h.place(HUT, (100, 100), {(101, 100), (102, 100)}, known=known) == (103, 100)
+
+
 def test_a_search_without_an_answer_says_whether_it_was_a_wide_one():
     with pytest.raises(hands.NoAnswer) as near:
         hands.Hands(lambda c: [RECEIPT], 2).place(HUT, (344, 195))
@@ -640,6 +808,21 @@ def test_a_sale_is_one_trade_command_for_her_place_with_sell_and_the_ware():
     assert sent == [{"player": 2, "spielbefehl": {"nr": 38, "werte": [1, 13]}}]
     refused = ["[villagestudio]: SPIELBEFEHL Tick 9: Nr 38 Werte [1] - abgesetzt=false"]
     assert hands.Hands(lambda commands: refused, 2).sell(13) is False
+
+
+def test_lots_are_bought_in_one_list_one_command_each_and_the_ones_the_game_took_are_counted():
+    sent = []
+
+    def bridge(commands):
+        sent.append(commands)
+        line = "[villagestudio]: SPIELBEFEHL Tick 9: Nr 38 Werte [0] - abgesetzt=%s"
+        return [line % ("true" if i < 3 else "false") for i in range(len(commands))]
+
+    assert hands.Hands(bridge, 2).buy(2, 5) == 3
+    assert sent == [[{"player": 2, "spielbefehl": {"nr": 38, "werte": [0, 2]}}] * 5]
+    assert hands.Hands(bridge, 2).buy(2) == 1 and len(sent[-1]) == 1
+    with pytest.raises(hands.NoAnswer):
+        hands.Hands(lambda commands: [RECEIPT], 2).buy(2, 2)
 
 
 def test_the_apple_trees_of_the_list_come_with_their_stage_and_no_woodcutter_is_sent_to_one():

@@ -1,22 +1,34 @@
-"""SamurAI's first brain: the phase "grow" of the strategy eco.growth_first (ai/catalog/strategies.json).
+"""SamurAI's first brain: her opening and the phase "grow" of the strategy eco.growth_first
+(ai/catalog/strategies.json).
 
 It looks at what the eye shows for her place and names the next building, or nothing (Daniel 22.12.2026: "erste haende
-dann schon ein kleiner test im spiel"). The mercenary post, the market, the tax and the army are the business of
-economy.py and army.py, next to this file; which workplace a free peasant gets is reckoned in works.py.
+dann schon ein kleiner test im spiel"). The tax, the rations and the army are the business of economy.py and army.py,
+next to this file; which workplace a free peasant gets is reckoned in works.py. She asks again after every order she
+gives, with that order counted in (ai/run.py), so that all she has the wood for goes out in one go.
 
-The order, each step only if the wood is there:
-  1. no woodcutter's hut             -> a woodcutter's hut (wood is what everything else is built from)
-  2. no granary                      -> a granary (food has nowhere to go without it)
-  3. her houses are full             -> a hovel (people come only while there is room), however many peasants are
-                                        free; while the wood for it is missing, step 4
-  4. a peasant at the fire is free   -> the workplace her reckoning names for him (`work`, ai/brain/works.py: the
+The order (Daniel 25.12.2026, his own opening; the plan he approved that evening):
+  1. no granary                      -> a granary (food has nowhere to go without it)
+  2. no market                       -> a market: from then on her gold buys the wood for the rest
+  3. fewer than ROOM_AHEAD places are free in her houses
+                                     -> a hovel (people come only while there is room), however many peasants are
+                                        free; while the wood for it is missing, step 6
+  4. her castle is still small (OPENING_PEOPLE) and lacks something of OPENING
+                                     -> four hovels, ten woodcutters' huts, seven apple farms, in this order. The
+                                        workplaces stand before their people come: a peasant arrives every 50 ticks at
+                                        best, and an apple tree ripens without a farmer (shc-lexicon
+                                        tactics_rules.json, seasoning)
+  5. no mercenary post               -> a mercenary post
+  6. a peasant at the fire is free   -> the workplace her reckoning names for him (`work`, ai/brain/works.py: the
                                         chain whose workers bring most). Nothing while it names none
-  5. otherwise                       -> nothing
+  7. otherwise                       -> nothing
 A building the map has no place for is passed over.
 
-Until 25.12.2026 step 3 was a hut or an apple farm in turn. With that every free peasant became a woodcutter while her
-orchards ripened: 12 huts at tick 1500 with 2 wood in her store (team probe 15), up to 64 huts for one tree (the second
-checker's P3).
+Until 25.12.2026 a hut came first, then the granary, and a workplace only for a peasant who already sat at her fire; the
+post came with ten people and the market after it. In Daniel's three matches of that noon that made 1 to 3 huts, 1 to 4
+apple farms and one hovel by tick 1000, her houses were full from tick 500 to 560 on, and 1700 to 2000 gold lay unused
+until tick 1200 (evidence: DD-Berichte/SAI/belege/2026-12-25_lexikon-armee/eroeffnung_heute.txt, unbenutzt_heute.txt).
+Before that a free peasant got a hut or an apple farm in turn: 12 huts at tick 1500 with 2 wood in her store (team probe
+15), up to 64 huts for one tree (the second checker's P3).
 
 "Free" is a peasant at the fire for whom no workplace is open. A new workplace does not get its worker at once (read from
 the eye on 23.12.2026 at tick 201 of the first probe match: her hut stood, four peasants sat at the fire, no woodcutter
@@ -45,6 +57,26 @@ WOOD = 1  # source: ai/eye/eye.lua writes ware 1 to 24 as a list; wood is ware 2
 PEASANT = 1  # source: shc-lexicon units.json, type 1 UT_PEASANT "peasants wait at the campground"
 
 HUT, GRANARY, APPLE_FARM, HOVEL = works.HUT, "BT_GRANARY", works.APPLE_FARM, "BT_HOVEL"
+MARKET, POST = (
+    "BT_MARKETPLACE",
+    "BT_MERCENARYPOST",
+)  # VillageStudio/lib/gebaeude.json, "laufzeitName" of the entries with mapper 77 and 86
+KEEP_HOLDS = 10  # source: the eye's "housing" before her first hovel, in all six openings of Daniel's matches of
+# 25.12.2026 (DD-Berichte/SAI/belege/2026-12-25_eroeffnung/wohnraum_am_anfang.txt)
+HOVEL_HOLDS = 8  # source: shc-lexicon buildings/hovel.json, population_provided.game
+OPENING = (
+    (HOVEL, 4),
+    (HUT, 10),
+    (APPLE_FARM, 7),
+)  # source: Daniel 25.12.2026 - granary, market, houses, then woodcutters ("[his words, kept local]"), then apple
+# farms. Four hovels and seven farms are what the 100 wood of the start pay for beside that: 5 + 5 + 24 + 30 + 35 = 99
+OPENING_PEOPLE = (
+    KEEP_HOLDS + HOVEL_HOLDS * dict(OPENING)[HOVEL]
+)  # source: what those houses hold. A castle
+# that has outgrown them - one she takes over in the middle of a match - is not measured by the opening
+ROOM_AHEAD = 5  # source: the plan Daniel approved on 25.12.2026 - a hovel as soon as fewer than five places are free.
+# At her fastest a peasant comes every 50 ticks (processSingleTimeTick 0x0045CA20: the clock starts at 2000 of 4000 and
+# gains 40 a tick), so five places last 250 ticks; an order of hers stood after 10 to 200 (auftrag_gegen_liste.txt)
 
 
 def state(view, slot, types):
@@ -74,36 +106,64 @@ def free(s):
     return s["peasants"] - s["open_jobs"]
 
 
-def wanted(s, blocked=(), work=None):
-    """The building the order above asks for, without looking at the wood. `blocked` are buildings the map has no place
-    for: she passes them over instead of asking for them again and again (probe 3 on 23.12.2026: with no place left for
-    an apple farm she stood still, although wood, free peasants and full houses were there). `work` is the workplace
-    her reckoning names for a free peasant, or None."""
+def opening(s, blocked=()):
+    """The next building of steps 1 to 5 above, without looking at the wood; None when nothing of them is missing.
+    `blocked` are buildings the map has no place for: she passes them over instead of asking for them again and again
+    (probe 3 on 23.12.2026: with no place left for an apple farm she stood still, although wood, free peasants and full
+    houses were there)."""
     have = s["have"]
-    if have[HUT] == 0 and HUT not in blocked:
-        return HUT
-    if have[GRANARY] == 0 and GRANARY not in blocked:
+
+    def lacks(code, number=1):
+        return code not in blocked and have.get(code, 0) < number
+
+    if lacks(GRANARY):
         return GRANARY
-    idle = free(s)
-    full = s["population"] >= s["housing"] and HOVEL not in blocked
-    # her houses are full: the hovel first, however many peasants are free - people come only while there is room,
-    # and everybody at her fire pays tax and can be recruited.
+    if lacks(MARKET):
+        return MARKET
+    # little room left: a hovel first, however many peasants are free - people come only while there is room, and
+    # everybody at her fire pays tax and can be recruited.
     # Until 25.12.2026 a hovel came only when nobody was free: with 5 to 10 peasants always at her fire her castle
     # stood at "114 of 114" people for 3000 ticks (team probes 21, 22 and 24). Then for two hours: the hovel first
     # only while fewer than eight were free - and once her books of food named an apple farm for every free
-    # peasant, she stood at "42 of 42" from tick 4300 to 7300 with up to 23 of them at her fire (team probe 31)
-    if full:
+    # peasant, she stood at "42 of 42" from tick 4300 to 7300 with up to 23 of them at her fire (team probe 31).
+    # Then only once her houses were full - and until the next one stood nobody came
+    if s["housing"] - s["population"] < ROOM_AHEAD and HOVEL not in blocked:
         return HOVEL
-    return work if idle > 0 else None
+    if s["population"] <= OPENING_PEOPLE:
+        for code, number in OPENING:
+            if lacks(code, number):
+                return code
+    return POST if lacks(POST) else None
+
+
+def wanted(s, blocked=(), work=None):
+    """The building the order above asks for, without looking at the wood. `work` is the workplace her reckoning names
+    for a free peasant, or None."""
+    return opening(s, blocked) or (work if free(s) > 0 else None)
 
 
 def next_build(s, cost, blocked=(), work=None):
     """The next building, or None when nothing is wanted or the wood is missing. `cost` maps a code name to its wood."""
     want = wanted(s, blocked, work)
-    if want == HOVEL and s["wood"] < cost[HOVEL] and work is not None and free(s) > 0:
-        # full houses and too little wood for a hovel: the workplace she can pay goes first - with 5 wood, full
-        # houses and no gold she built nothing, though an apple farm costs just that (the fifth checker's S10)
-        want = work
-    if want is None or s["wood"] < cost[want]:
+    if want is None or s["wood"] >= cost[want]:
+        return want
+    if free(s) <= 0:
         return None
-    return want
+    # too little wood for it, and a peasant sits at her fire with nothing to do
+    if want == HOVEL and work is not None and s["wood"] >= cost[work]:
+        # the workplace she can pay goes first - with 5 wood, full houses and no gold she built nothing, though an
+        # apple farm costs just that (the fifth checker's S10)
+        return work
+    if not s["have"].get(HUT) and HUT not in blocked and s["wood"] >= cost[HUT]:
+        # and nobody fells a tree: without a hut that wood may never come
+        return HUT
+    return None
+
+
+def counted_in(s, code):
+    """The state as it is once this building stands: its wood is spent, its workplaces wait for their people."""
+    have = dict(s["have"])
+    have[code] = have.get(code, 0) + 1
+    crew = {**works.WORKS, **works.SERVICES}.get(code, {}).get("crew", 0)
+    room = HOVEL_HOLDS if code == HOVEL else 0
+    return dict(s, have=have, open_jobs=s["open_jobs"] + crew, housing=s["housing"] + room)
