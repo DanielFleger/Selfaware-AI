@@ -24,6 +24,7 @@ The functions that read the bridge's lines are plain text work and are tested wi
 """
 
 import re
+import typing
 
 # A computer place becomes hers by TWO writes: its human entry to 1 and its AI type to 0. The computer player the lobby
 # put there (currentAI) stays named. What each field does, measured in vanilla on 24.12.2026:
@@ -105,12 +106,16 @@ BRIDGE_RADIUS = 15  # source: logik.lua platzsuche, "tonumber(p.r) or 15" - the 
 MAP_TILES = (
     400  # source: logik.lua rohstoffkarte, default x1/y1 399 - the largest map is 400 tiles wide
 )
-WIDEN = 2  # source: own choice SAI 23.12.2026, not measured - each wider place search doubles the radius
 FELLABLE_STATE = 2  # source: docs/research/Spielwissen.md (findTree 0x004F3B90, read 04.10.2026) - the state of a tree a woodcutter takes
 GROWN_OUT = 4  # source: the same note - trees in stage 4 are passed over
-CHOICE = 24  # source: own choice SAI 24.12.2026, not measured - places a search asks for at once when a place has to pass a test of hers
-SEVERAL = 8  # source: own choice SAI 25.12.2026, not measured - so many times CHOICE for a further building at the same
-# spot: 192 places reach seven tiles around it, room for four hovels of four tiles a side
+# source: own choice SAI 26.12.2026 - free places a search asks for at once, and how many times as many when all of them were
+# passed over. Two hundred reach seven tiles around a spot where everything is free: room for four hovels of four tiles a
+# side. In the seven probes of the night before a search named 24 at once and widened its square in steps: 984 to 1842
+# searches a match, up to 26 in one look; with 200 at once in the widest square 462 to 732, up to 14 in one look, reckoned
+# from the games' logs (belege/2026-12-26_raubzug/platzsuchen_sparen.txt). The bridge goes outwards ring by ring and stops
+# at the number asked for, so a wide square costs no more than a narrow one where there is room
+CHOICE = 200
+WIDEN = 2
 
 PAIR = re.compile(r"\((\d+),(\d+)\)")
 WAY = re.compile(r"WEGTEST (\d+): ([01]+)")
@@ -143,9 +148,7 @@ STONE_TILE, IRON_TILE = (
 
 
 class NoAnswer(Exception):
-    """The bridge did not answer a command. `wide` is True for a place search beyond the bridge's own radius."""
-
-    wide = False
+    """The bridge did not answer a command."""
 
 
 class NotStamped(Exception):
@@ -155,7 +158,20 @@ class NotStamped(Exception):
 QUEUED = re.compile(
     r"ANGRIFF eingereiht Tick \d+: \d+ Einheiten, Schlange (\d+)"
 )  # logik.lua, the order's answer
+# source: selfaware.execution.lordschutz, pruefe - an attack taken out of the list; one it only took her own lord out of
+# names nobody
+BARRED = re.compile(r"LORDSPERRE: Angriff auf den gegnerischen Lord (\d+)")
 UNSTAMPED = "nicht gestempelt"  # source: logik.lua befehlAbsetzen, "ABSENDER: Eintrag ... - Befehl %d nicht gestempelt"
+
+
+class Told(typing.NamedTuple):
+    """What became of an order for units: "queued", "refused" (the command channel took it out: an attack on a lord her rules
+    do not allow) or "no_way" (the game takes no tile near there as a destination). `spot` is the tile a walk goes to,
+    `place` the order's place in the bridge's queue: 1, it goes out next."""
+
+    answer: str
+    spot: tuple | None = None
+    place: int = 0
 
 
 def ai_type_address(slot):
@@ -416,7 +432,6 @@ class Hands:
     def __init__(self, send, slot):
         self.send = send
         self.slot = slot
-        self.queue = 1  # the place of her last order for units in the bridge's queue (queued)
         self.tick = None  # the tick at which the game took her last order, as far as the bridge named one (stamped)
 
     def ask(self, command, word):
@@ -536,45 +551,37 @@ class Hands:
 
     def place(self, building, around, skip=(), reach=MAP_TILES, fits=None, known=None):
         """The nearest place on the map (on_the_map) the game calls free that is not in skip - and that `fits(place)`
-        allows, where a test is given - or None when there is none within `reach`. Looks in the bridge's own radius
-        first and widens the search step by step. The bridge stops at the number of places asked for, so more are asked for than have been passed
-        over - else the same nearest ones come back.
-        `known`: the places earlier searches of the same view have named, by building and spot - they are looked
-        through before the game is asked again, and written into it: four hovels at one spot are not four questions."""
-        radius = min(BRIDGE_RADIUS, reach)
-        passed, more = set(skip), CHOICE if fits else 1
-        before = [] if known is None else known.setdefault((building["mapper"], tuple(around)), [])
+        allows, where a test is given - or None when there is none within `reach`. The bridge stops at the number of
+        places asked for, so more are asked for than have been passed over - else the same nearest ones come back.
+        `known`: what earlier searches of the same view have named, by building, spot and reach - it is looked through
+        before the game is asked again, and written into it: four hovels at one spot are not four questions, and a
+        spot without a place is asked about once."""
+        passed, more = set(skip), CHOICE
+        spot = (building["mapper"], tuple(around), reach)
+        # the places named so far, nearest first, and whether these are all there are
+        named, every = (known or {}).get(spot, ([], False))
 
-        def good(spot):
-            return on_the_map(*spot) and (fits is None or fits(spot))
+        def good(place):
+            return place not in passed and on_the_map(*place) and (fits is None or fits(place))
 
-        for p in before:
-            if p not in passed and good(p):
-                return p
-        if before:
-            # another building of a kind at a spot: the places next to the first one overlap it, so many are asked for
-            passed.update(before)
-            more *= SEVERAL
-        while True:
-            try:
-                free = self.places(building, around, radius, len(passed) + more)
-            except NoAnswer as error:
-                error.wide = radius > BRIDGE_RADIUS
-                raise
-            fresh = [p for p in free if p not in passed]
-            before.extend(fresh)
-            allowed = [p for p in fresh if good(p)]
-            if allowed:
-                return allowed[0]
-            passed.update(fresh)
-            if fresh:
-                # every new one was passed over: the ones behind them, in the same radius - twice as many each time,
-                # so that a test that refuses a whole stretch of land does not ask a few places at a time for ever
-                more *= WIDEN
-                continue
-            if radius >= reach:
-                return None
-            radius = min(radius * WIDEN, reach)
+        for place in named:
+            if good(place):
+                return place
+        while not every:
+            passed.update(named)
+            most = len(passed) + more
+            free = self.places(building, around, reach, most)
+            fresh = [place for place in free if place not in passed]
+            named, every = named + fresh, len(free) < most
+            if known is not None:
+                known[spot] = named, every
+            for place in fresh:
+                if good(place):
+                    return place
+            # every new one was passed over: the ones behind them - twice as many each time, so that a test that refuses
+            # a whole stretch of land does not ask a few places at a time for ever
+            more *= WIDEN
+        return None
 
     def build(self, building, place):
         """Queue one build. True when the game took it; NotStamped when it went in without her place as the sender."""
@@ -662,59 +669,78 @@ class Hands:
         """The tiles between two corners that carry a wall, read from the game's map of ways."""
         return wall_tiles(self.ground(read_file, low, high))
 
-    def target(self, unit, tile):
-        """The tile nearest to `tile` that the game takes as a destination for this unit of hers, or None when it takes
-        none within WIDE rings. Asked of the bridge's way test, the rings close by first; the test puts the unit's own
+    def targets(self, walks):
+        """For each walk (units, tile) the tile nearest to `tile` that the game takes as a destination for the first of the
+        units, or None when it takes none within WIDE rings. Asked of the bridge's way test, all walks in one question:
+        the rings close by first, and the wide ones for those that found none there. The test puts the unit's own
         destination back when it is done."""
+        found, left = [None] * len(walks), range(len(walks))
         for radius in (NEAR, WIDE):
-            tiles = rings(tile, radius)
-            test = {"nr": unit, "punkte": [list(t) for t in tiles]}
-            bits = way_bits(self.ask({"player": self.slot, "wegtest": test}, "WEGTEST"), unit)
-            taken = [t for t, bit in zip(tiles, bits or "", strict=False) if bit == "1"]
-            if taken:
-                return taken[0]
-        return None
+            tiles = {i: rings(walks[i][1], radius) for i in left}
+            lines = self.send(
+                [
+                    {
+                        "player": self.slot,
+                        "wegtest": {"nr": walks[i][0][0], "punkte": [list(t) for t in tiles[i]]},
+                    }
+                    for i in left
+                ]
+            )
+            if not any("WEGTEST" in line for line in lines):
+                raise NoAnswer("WEGTEST")
+            for i in left:
+                bits = way_bits(lines, walks[i][0][0]) or ""
+                taken = (t for t, bit in zip(tiles[i], bits, strict=False) if bit == "1")
+                found[i] = next(taken, None)
+            left = [i for i in left if found[i] is None]
+            if not left:
+                break
+        return found
 
-    def queued(self, lines):
-        """An order for units went into the bridge's queue, or NoAnswer. The bridge works its queue off in the ticks
-        after; what the game then did with the order no answer tells her. `queue` keeps the order's place in that
-        queue as the bridge names it (1: it goes out next)."""
-        text = self.stamped(lines)
-        if "ANGRIFF eingereiht" not in text:
+    def order(self, orders):
+        """Her orders for units, all in one list: [(units, what, aim)] - what is "walk" to a tile, attack a "unit" or attack a
+        "building", each by its number. For each of them, in their order, what became of it (Told); NoAnswer when the
+        bridge did not take every one of them into its queue.
+        The bridge gives the game one of them a tick. Handed over one by one, each waited for the answer to the one
+        before it: the last of six came 20 to 33 ticks after the first at 40 ticks a second (befehle_warten.txt in
+        belege/2026-12-26_raubzug) - too late for men who are to be at their houses together.
+        A walk goes straight to the nearest tile the game takes (targets), with no stop order before it. Measured
+        24.12.2026 (team probe 2, step 3g): a monk called back from an attack walked home on this order alone; while he
+        walked, his state and his target still read as the attack. Whether such a unit turns to that target again once
+        it is home has not been seen.
+        A building is attacked by its number in the game's list (the bridge's "angriff" with "gebaeude": game command
+        36, kind 9). Measured 24.12.2026 (team probe 11): the game took the order for three slaves 114 tiles away, and
+        they walked to the tiles before its door by themselves. A slave lights the building he attacks."""
+        walks = [(units, aim) for units, what, aim in orders if what == "walk"]
+        spots = iter(self.targets(walks) if walks else ())
+        told, go = [], []
+        for units, what, aim in orders:
+            to = {"walk": "lauf", "unit": "ziel", "building": "gebaeude"}[what]
+            if what == "walk":
+                aim = next(spots)
+                if aim is None:
+                    told.append(Told("no_way"))
+                    continue
+            told.append(Told("queued", aim if what == "walk" else None))
+            value = list(aim) if what == "walk" else aim
+            go.append({"player": self.slot, "angriff": {"einheiten": list(units), to: value}})
+        if not go:
+            return told
+        straight = [{"laufDirekt": True}] if any("lauf" in c["angriff"] for c in go) else []
+        text = self.stamped(self.send(straight + go))
+        places = [int(place) for place in QUEUED.findall(text)]
+        # Daniel's lord rules of 11.10.2026 sit in the command channel (selfaware.execution.lordschutz): an order against
+        # a lord they do not allow is taken out of the list, and the channel names that lord
+        barred = {int(lord) for lord in BARRED.findall(text)}
+        given = [c for c in go if c["angriff"].get("ziel") not in barred]
+        if len(places) != len(given):
             raise NoAnswer("ANGRIFF")
-        found = QUEUED.search(text)
-        self.queue = int(found.group(1)) if found else 1
-
-    def move(self, units, tile):
-        """Send her units to a tile, each straight there. Returns the tile they were sent to - the nearest one the game
-        takes for the first of them - or None when it takes none near there, and then nothing was sent.
-        No stop order goes before it. Measured 24.12.2026 (team probe 2, step 3g): a monk called back from an attack
-        walked home on this order alone; while he walked, his state and his target still read as the attack. Whether
-        such a unit turns to that target again once it is home has not been seen."""
-        spot = self.target(units[0], tile)
-        if spot is None:
-            return None
-        walk = {"player": self.slot, "angriff": {"einheiten": list(units), "lauf": list(spot)}}
-        self.queued(self.send([{"laufDirekt": True}, walk]))
-        return spot
-
-    def attack(self, units, target):
-        """Order her units to attack a unit. True when the order went into the bridge's queue; False when the command
-        channel's lord lock took the whole order out (Daniel's rules of 11.10.2026, selfaware.execution.lordschutz)."""
-        strike = {"player": self.slot, "angriff": {"einheiten": list(units), "ziel": target}}
-        lines = self.send([strike])
-        if "LORDSPERRE" in " ".join(lines) and "ANGRIFF eingereiht" not in " ".join(lines):
-            return False
-        self.queued(lines)
-        return True
-
-    def raze(self, units, building):
-        """Order her units to attack a building, by its number in the game's list (the bridge's "angriff" with
-        "gebaeude": game command 36, kind 9). Measured 24.12.2026 (team probe 11): the game took the order for three
-        slaves 114 tiles away, and they walked to the tiles before its door by themselves. A slave lights the building
-        he attacks (ai/catalog/tactics.json mil.burn_granary; not seen in vanilla yet)."""
-        strike = {"player": self.slot, "angriff": {"einheiten": list(units), "gebaeude": building}}
-        self.queued(self.send([strike]))
+        answers, left = iter(go), iter(places)
+        for at, one in enumerate(told):
+            if one.answer == "queued":
+                refused = next(answers)["angriff"].get("ziel") in barred
+                told[at] = Told("refused") if refused else one._replace(place=next(left))
+        return told
 
     def everything(self, read_file, around=None):
         """Every unit and every building of the map, as the texts of the bridge's two tables (abzug/lagebild.txt and

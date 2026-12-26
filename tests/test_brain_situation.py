@@ -278,6 +278,32 @@ def test_the_picture_names_her_idle_fighters_and_counts_her_peasants_at_the_fire
 SLAVE, ASSASSIN = situation.RAIDERS[0], situation.ASSASSIN
 
 
+def test_she_knows_where_her_men_go_and_whom_the_game_leads_home_again():
+    # from when he is raised until his first order at an enemy a man is in state 105
+    rows = [
+        [71, 2, SLAVE, 140, 276, 105, 160, 284, 100],
+        [72, 2, ASSASSIN, 141, 276, 105, 141, 276, 100],
+        [73, 2, ASSASSIN, 142, 276, 101, 150, 270, 100],
+        [74, 2, ARCHER, 143, 276, 105, 143, 280, 100],
+        [75, 2, PEASANT, 144, 276, 105, 144, 281, 100],
+        [76, 4, SLAVE, 300, 200, 105, 301, 201, 100],  # not hers
+    ]
+    seen = {u["nr"]: u for u in situation.units_seen(dict(OWN, rows=rows), HERS)}
+    assert {nr: u["goes"] for nr, u in seen.items() if nr < 75} == {
+        71: (160, 284),
+        72: (141, 276),
+        73: (150, 270),
+        74: (143, 280),
+    }
+    assert [seen[nr]["unsent"] for nr in (71, 72, 73)] == [True, True, False]
+    assert not {"goes", "unsent"} & set(seen[76])
+    s = read([*seen.values(), HER_LORD])
+    # in the picture: her fighters, not her peasants; and only who goes at an enemy hand to hand is led home
+    assert sorted(s["goes"]) == [71, 72, 73, 74] and s["goes"][73] == (150, 270)
+    assert s["unsent"] == [71, 72]
+    assert read()["goes"] == {} and read()["unsent"] == []
+
+
 def test_her_slaves_are_no_part_of_her_host():
     # team probe 9 (24.12.2026): all six start slaves of each place marched with the swordsmen and were gone
     at = KEEPS[HERS]

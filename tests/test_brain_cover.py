@@ -1,0 +1,870 @@
+"""Where an enemy's shooters hit her men (ai/brain/cover.py): the line of sight against the port of the game's own formula
+(selfaware/services/sichtlinie_spiel.py), who sees an assassin, and the ways of least harm. The land is made by hand."""
+
+import importlib.util
+import random
+from pathlib import Path
+
+import pytest
+
+from selfaware.services import sichtlinie_spiel as game
+
+ROOT = Path(__file__).resolve().parent.parent
+HEIGHTS = ROOT / "data" / "research" / "sichtformel_20261122" / "hoehentabelle_speicher.txt"
+
+
+def load(name):
+    path = ROOT / "ai" / "brain" / (name + ".py")
+    spec = importlib.util.spec_from_file_location("samurai_" + name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+cover = load("cover")
+ways = cover.ways
+ARCHER, SLINGER, SPEARMAN = 22, 72, 24
+HOVEL, STORE, BARRACKS, TOWER, WALL = 1, 11, 9, 75, 73
+LEFT, TOP, SIDE = 150, 150, 100  # the land lies in the middle of the map
+MIDDLE = 200, 200
+MEADOW, GRASS, STONE = 0x8000, 8, "0:0:1:80:8:0"
+
+
+def meadow(high=None, rocks=(), what=None, left=LEFT, top=TOP):
+    """The map of ways of a meadow as the bridge writes it. `high`: {tile: height}; `rocks`: tiles nobody can stand on; `what`:
+    {tile: (what the game says it is, number and type of the building there)}."""
+    high, what, edge = high or {}, what or {}, (left + SIDE - 1, top + SIDE - 1)
+
+    def word(x, y):
+        if (x, y) in rocks:
+            return STONE
+        if (x, y) in what:
+            bits, number, kind = what[x, y]
+            return f"0:{number}:1:{bits:x}:{high.get((x, y), GRASS)}:{kind}"
+        here, steps = high.get((x, y), GRASS), 0
+        for d, (dx, dy) in enumerate(ways.STEPS):
+            there = x + dx, y + dy
+            inside = left <= there[0] <= edge[0] and top <= there[1] <= edge[1]
+            if inside and there not in rocks and abs(high.get(there, GRASS) - here) <= 16:
+                steps |= 1 << d
+        return f"{steps:x}:0:1:{MEADOW:x}:{here}:0"
+
+    lines = ["tick 1 x0=%d y0=%d x1=%d y1=%d" % (left, top, *edge)]
+    lines += [
+        " ".join(word(x, y) for x in range(left, edge[0] + 1)) for y in range(top, edge[1] + 1)
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def table(houses):
+    """The bridge's list of buildings, from {number: (type, corner)}."""
+    rows = [[number, 4, kind, *corner] for number, (kind, corner) in houses.items()]
+    return {"columns": ["number", "owner", "type", "x", "y"], "rows": rows}
+
+
+def land(houses=None, **more):
+    """The lines of sight over a meadow with these houses on it."""
+    road = ways.Ways()
+    road.read(meadow(**more))
+    road.build(table(houses or {}))
+    return cover.Lines(road)
+
+
+def changed(lines, houses):
+    """These houses are on the map now, and no others: as roads.py does it."""
+    before = {number: cells for number, (_, cells) in lines.map.stands.items()}
+    new, gone = lines.map.build(table(houses))
+    cells = [cell for number in gone for cell in before[number]]
+    lines.laid(cells + [cell for number in new for cell in lines.map.stands[number][1]])
+
+
+def scene(lines, shooters=(), blades=(), lords=(), around=(MIDDLE,), kind=ARCHER):
+    hostile = dict(enumerate([*shooters, *blades], 1))
+    kinds = {nr: kind if nr <= len(shooters) else SPEARMAN for nr in hostile}
+    return cover.Scene(lines, hostile, kinds, list(lords), list(around))
+
+
+def house(number, kind, corner):
+    return cover_house(number, 4, kind, corner)
+
+
+cover_house = load("raid").House
+
+
+class Told:
+    """What the port of the game's formula asks of a map, from the map of ways."""
+
+    def __init__(self, road):
+        self.road = road
+
+    def _of(self, what, tile):
+        return what[ways.cell(tile)] if ways.on_map(tile) else 0
+
+    def logik(self, tile):
+        return self._of(self.road.logic, tile)
+
+    def geb(self, tile):
+        return self._of(self.road.number, tile)
+
+    def hoehe(self, tile):
+        return self._of(self.road.height, tile)
+
+    def typ(self, number):
+        return self.road.stands[number][0] if number in self.road.stands else 0
+
+    def baum(self, tile):
+        return None
+
+
+def hilly():
+    """A land with a hill, a keep, a tower, houses and a piece of wall."""
+    high = {
+        (x, y): 8 + 2 * min(x - 160, 190 - x, y - 160, 190 - y)
+        for x in range(161, 190)
+        for y in range(161, 190)
+    }
+    walls = {30 + at: (WALL, (185 + at, 215)) for at in range(12)}
+    houses = {
+        1: (41, (200, 200)),
+        2: (TOWER, (212, 190)),
+        3: (BARRACKS, (190, 205)),
+        4: (STORE, (215, 208)),
+        5: (HOVEL, (205, 212)),
+        **walls,
+    }
+    return land(houses, high=high)
+
+
+def heights():
+    """{type of a building: how high it stands in a line}, as read from the running game."""
+    rows = [text.split() for text in HEIGHTS.read_text(encoding="utf-8").splitlines()]
+    return {int(row[0]): int(row[1]) for row in rows if len(row) > 1 and "".join(row[:2]).isdigit()}
+
+
+def free_in_the_game(lines):
+    told, table = Told(lines.map), heights()
+    middle = lambda tile: (tile[0] * 8 + 4, tile[1] * 8 + 4, tile)  # noqa: E731
+    return lambda shooter, man: game.schuss_frei(told, table, middle(shooter), middle(man))
+
+
+def test_everything_is_as_high_as_the_game_says():
+    dice, table, what, high = random.Random(4), heights(), {}, {}
+    kinds = [*table, *cover.TOWERS]
+    bits = [0, cover.KEEP, cover.BUILT, cover.WALL, cover.STAIRS]
+    for x in range(LEFT, LEFT + 60):
+        for y in range(TOP, TOP + 60):
+            number = dice.choice([0, len(what) + 1])
+            kind = dice.choice(kinds) if number else 0
+            what[x, y] = MEADOW | dice.choice(bits) | dice.choice(bits), number, kind
+            high[x, y] = dice.randint(0, 40)
+    road = ways.Ways()
+    road.read(meadow(high, what=what))
+    assert len(road.stands) > 1000
+    lines, told = cover.Lines(road), Told(road)
+    tiles = [(x, y) for x in range(LEFT, 230) for y in range(TOP, 230)]
+    for name, mine, game_s in (
+        ("in a line", lines.top, lambda tile: game.feld_hoehe(told, tile, table)),
+        ("under his feet", lines.feet, lambda tile: sum(game.stand_hoehe(told, tile))),
+    ):
+        wrong = [tile for tile in tiles if mine[ways.cell(tile)] != game_s(tile)]
+        assert not wrong, (name, wrong[:3], [what.get(tile) for tile in wrong[:3]])
+
+
+def test_a_line_is_free_exactly_where_the_game_says_so():
+    lines, dice = hilly(), random.Random(1)
+    is_free = free_in_the_game(lines)
+    spot = lambda: (dice.randint(165, 235), dice.randint(165, 235))  # noqa: E731
+    pairs = [(spot(), spot()) for _ in range(1500)]
+    # and who stands on something high or right behind something: there the formula has its odd cases
+    pairs += [((200 + dice.randint(0, 6), 200 + dice.randint(0, 6)), spot()) for _ in range(500)]
+    pairs += [(spot(), (185 + dice.randint(0, 12), 214 + dice.randint(0, 2))) for _ in range(500)]
+    told = [is_free(*pair) for pair in pairs]
+    assert [lines.open(*map(ways.cell, pair)) for pair in pairs] == told
+    assert 0.2 < sum(told) / len(told) < 0.8  # there are enough of both
+
+
+def test_a_line_is_free_where_the_game_says_so_on_any_ground():
+    """Walls with merlons, stairs, keeps, houses and rock thrown together, and lines from one tile to its neighbour on."""
+    dice, what, high = random.Random(5), {}, {}
+    lies = [
+        cover.BUILT,
+        cover.KEEP,
+        cover.WALL,
+        cover.WALL | cover.MERLON,
+        cover.WALL | cover.CRENEL,
+    ]
+    lies += [cover.STAIRS, cover.ROCK]
+    for x in range(180, 220, 2):
+        for y in range(180, 220, 2):
+            if dice.random() < 0.5:
+                bits = dice.choice(lies)
+                number = 0 if bits == cover.ROCK else dice.randint(1, 60)
+                kind = (STORE, TOWER, HOVEL, BARRACKS, WALL)[number % 5] if number else 0
+                for tile in ((x, y), (x + 1, y), (x, y + 1), (x + 1, y + 1)):
+                    what[tile] = MEADOW | bits, number, kind
+                    high[tile] = 8 + dice.choice([0, 0, 8, 24, 60])
+    road = ways.Ways()
+    road.read(meadow(high, what=what))
+    lines = cover.Lines(road)
+    is_free = free_in_the_game(lines)
+    pairs = []
+    for _ in range(4000):
+        x, y, far = (
+            dice.randint(180, 219),
+            dice.randint(180, 219),
+            dice.choice([1, 2, 3, 4, 6, 9, 16]),
+        )
+        pairs.append(((x, y), (x + dice.randint(-far, far), y + dice.randint(-far, far))))
+    told = [is_free(*pair) for pair in pairs]
+    wrong = [
+        p for p, free in zip(pairs, told, strict=True) if lines.open(*map(ways.cell, p)) != free
+    ]
+    assert not wrong, (len(wrong), wrong[:5])
+    assert 0.2 < sum(told) / len(told) < 0.8
+    assert not lines.open(ways.cell(MIDDLE), ways.cell(MIDDLE)), "nobody shoots at his own tile"
+
+
+@pytest.mark.parametrize(
+    "left, top, shooter",
+    [
+        (0, 150, (4, 200)),
+        (300, 150, (394, 200)),
+        (150, 0, (200, 4)),
+        (150, 300, (200, 394)),
+        (150, 150, MIDDLE),
+    ],
+)
+def test_on_a_meadow_a_shooter_sees_all_the_tiles_within_his_reach(left, top, shooter):
+    road = ways.Ways()
+    road.read(meadow(left=left, top=top))
+    seen = [ways.tile_of(cell) for cell in cover.Lines(road).view(ways.cell(shooter), 20)]
+    land = [ways.tile_of(cell) for cell, steps in enumerate(road.link) if steps]
+    off = {(x, y): (x - shooter[0]) ** 2 + (y - shooter[1]) ** 2 for x, y in land}
+    assert len(seen) > 300 and sorted(seen) == [at for at in sorted(off) if 0 < off[at] <= 400]
+
+
+def test_the_quick_view_errs_at_few_tiles():
+    """The keep, the tower, behind the wall, before the barracks, on the hill: at so many of some 700 tiles it takes a covered
+    man for a target or the other way round. More may not become of it: on a played map it is right at 91 of 100."""
+    lines, wrong = hilly(), []
+    for shooter in [(203, 203), (213, 191), (195, 220), (188, 214), (180, 180)]:
+        cell, count = ways.cell(shooter), 0
+        seen = set(lines.view(cell, 30))
+        for x, y in [(x, y) for x in range(-30, 31, 2) for y in range(-30, 31, 2)]:
+            there = ways.cell((shooter[0] + x, shooter[1] + y))
+            if 0 < x * x + y * y <= 900 and lines.map.link[there]:
+                count += (there in seen) != lines.open(cell, there)
+        wrong.append(count)
+    assert all(now <= most for now, most in zip(wrong, [36, 12, 37, 26, 0], strict=True)), wrong
+
+
+@pytest.mark.parametrize("aside, down", [(16, 4), (-16, 4), (4, 16), (4, -16)])
+def test_who_stands_high_shoots_over_what_is_near_him_but_not_with_something_before_the_man(
+    aside, down
+):
+    """He stands on a tower, seven tiles on there is another one, and sixteen tiles on the man. By the game's formula and by
+    the quick view."""
+    step = (aside // 16, 0) if abs(aside) == 16 else (0, down // 16)
+    next_one = MIDDLE[0] + round(aside * 7 / 16), MIDDLE[1] + round(down * 7 / 16)
+    towers = {1: (TOWER, (199, 199)), 2: (TOWER, (next_one[0] - 1, next_one[1] - 1))}
+    (x, y), shooter, exact, quick = (
+        (MIDDLE[0] + aside, MIDDLE[1] + down),
+        ways.cell(MIDDLE),
+        [],
+        [],
+    )
+    for before in range(5):
+        # a mound so many tiles before the man, higher than his breast and lower than the line
+        mound = {(x - step[0] * before, y - step[1] * before): 40} if before else {}
+        lines = land(towers, high=mound)
+        assert lines.open(shooter, ways.cell((x, y))) == free_in_the_game(lines)(MIDDLE, (x, y))
+        exact.append(lines.open(shooter, ways.cell((x, y))))
+        quick.append(ways.cell((x, y)) in set(lines.view(shooter, 20)))
+    assert exact == quick == [True, False, False, False, True]
+
+
+def test_from_a_keep_a_shooter_sees_a_little_farther_down():
+    """His eye is ten higher there than on a hill as high as it: over a bank fifteen tiles off he sees a man behind it."""
+    bank, man = {(215, y): 59 for y in range(195, 215)}, ways.cell((220, 205))
+    hill = land(high={**bank, MIDDLE: GRASS + cover.TOWERS[41]})
+    keep = land({1: (41, (197, 197))}, high=bank)
+    for lines, free in ((hill, False), (keep, True)):
+        assert lines.feet[ways.cell(MIDDLE)] == 100
+        assert lines.open(ways.cell(MIDDLE), man) is free
+        assert (man in set(lines.view(ways.cell(MIDDLE), 30))) is free
+
+
+def test_at_the_edge_of_the_map_he_does_not_see_what_lies_at_the_other_one():
+    road, shooter, meadow_at = ways.Ways(), (394, 200), ways.cell((350, 200))
+    road.read(meadow(left=300))
+    for tile in [(x, y) for x in range(12) for y in range(180, 221)]:
+        for what in (road.link, road.height, road.logic):
+            what[ways.cell(tile)] = what[meadow_at]
+    lines = cover.Lines(road)
+    assert min(ways.tile_of(cell)[0] for cell in lines.view(ways.cell(shooter), 20)) == 374
+    # nor does anybody there see her men at the other one
+    here = scene(lines, shooters=[shooter])
+    assert not here.hidden((399, 201)) and here.hidden((0, 201)) and here.hidden((0, 202))
+
+
+def test_the_rings_of_a_view_are_counted_anew_when_it_is():
+    lines, view = land({1: (STORE, (206, 198))}), (ways.cell(MIDDLE), 20)
+    behind = ways.cell((214, 200))
+    lines.view(*view)
+    assert behind not in lines.rings(view, (10, 21))[1]
+    changed(lines, {})
+    lines.view(*view)
+    assert behind in lines.rings(view, (10, 21))[1]
+
+
+def test_an_exact_look_is_forgotten_when_the_house_is_gone():
+    lines = land({1: (STORE, (200, 200))})
+    line = ways.cell((190, 202)), ways.cell((205, 202))
+    before = lines.open(*line)
+    changed(lines, {})
+    assert (before, lines.open(*line)) == (False, True) and not lines.views
+
+
+def test_a_house_covers_who_stands_behind_it_and_no_longer_when_it_is_down():
+    lines = land({1: (STORE, (200, 200))})
+    shooter, behind, beside = ways.cell((190, 202)), ways.cell((205, 202)), ways.cell((205, 190))
+    assert not lines.open(shooter, behind) and behind not in set(lines.view(shooter, 54))
+    assert lines.open(shooter, beside) and beside in set(lines.view(shooter, 54))
+    changed(lines, {})
+    assert lines.open(shooter, behind) and behind in set(lines.view(shooter, 54))
+    changed(lines, {2: (STORE, (200, 200))})
+    assert not lines.open(shooter, behind) and behind not in set(lines.view(shooter, 54))
+
+
+@pytest.mark.parametrize("corner", [(198, 181), (198, 216), (181, 198), (216, 198)])
+def test_only_what_changes_within_his_reach_is_looked_at_anew(corner):
+    # a storehouse of four by four tiles north, south, west and east of him, 16 tiles off
+    lines, cell = land({1: (STORE, corner)}), ways.cell(MIDDLE)
+    behind = [{181: 170, 216: 230}.get(at, 200) for at in corner]
+    before = [400 - at for at in behind]
+    kept, renewed = lines.view(cell, 15), lines.view(cell, 16)
+    assert lines.open(cell, ways.cell(before)) and not lines.open(cell, ways.cell(behind))
+    fan = lines.fans[16]
+    changed(lines, {})
+    assert list(lines.free) == [(cell, ways.cell(before))]
+    assert lines.view(cell, 15) is kept
+    anew = lines.view(cell, 16)
+    assert anew is not renewed and lines.view(cell, 16) is anew and lines.fans[16] is fan
+    lines.laid(range(cover.CELLS))  # the map of the game was read again: all is as it was
+    assert lines.view(cell, 16) is anew and lines.free
+
+
+def test_the_ground_around_a_tile_ends_at_the_edge_of_the_map():
+    lines, last = land(), ways.WIDE - 5
+    for middle in ((3, 2), (last - 2, 200), (200, last - 1), MIDDLE):
+        around = lines.ground(middle, 6)
+        assert lines.ground(middle, 6) is around and len(around) == cover.CELLS
+        near = {
+            (x, y)
+            for x in range(max(0, middle[0] - 6), min(last, middle[0] + 6) + 1)
+            for y in range(max(0, middle[1] - 6), min(last, middle[1] + 6) + 1)
+        }
+        assert {cell for cell, out in enumerate(around) if not out} == set(map(ways.cell, near))
+
+
+def test_only_so_many_views_are_kept_those_that_were_needed_last(monkeypatch):
+    monkeypatch.setattr(cover, "KEPT", 3)
+    lines, reach = land(), cover.REACH[ARCHER]
+    for x in (190, 191, 192, 190, 193):
+        plain(lines, [(x, 200)])
+    assert list(lines.views) == [(ways.cell((x, 200)), reach) for x in (192, 190, 193)]
+    assert set(lines.split) == set(lines.views), "what was made of a view goes with it"
+    (view, (ends, rings)), *_ = lines.split.items()
+    assert lines.rings(view, ends) is rings
+
+
+def test_a_picture_with_more_shooters_than_views_are_kept_counts_them_all(monkeypatch):
+    monkeypatch.setattr(cover, "KEPT", 3)
+    lines = land()
+    plain(lines, [(190, 200), (190, 201), (190, 202)])
+    here = plain(lines, [(190, 200 + at) for at in range(5)])
+    assert len(here.shots(ways.cell((200, 202)))) == 5
+
+
+def test_who_comes_for_another_shooter_is_reckoned_with_his_own_shots():
+    lines, hits = land(), {}
+    for nr, kind in ((1, ARCHER), (2, SLINGER)):
+        here = cover.Scene(lines, {nr: MIDDLE}, {nr: kind}, [], [MIDDLE], place=2)
+        hits[kind] = here.harm((205, 200))
+    assert hits == {ARCHER: cover.TAKES[ARCHER], SLINGER: cover.TAKES[SLINGER]}
+    assert cover.TAKES[ARCHER] != cover.TAKES[SLINGER]
+
+
+def test_who_is_near_is_measured_as_the_game_does():
+    assert [cover.distance(*off) for off in ((20, 0), (0, 20), (10, 10), (5, 20))] == [
+        20,
+        20,
+        14,
+        20.5,
+    ]
+    assert cover.distance(0, 0) == 0
+    # rows two up to two down, and in each so many tiles to both sides
+    assert cover.ground(2) == [(-2, 0), (-1, 1), (0, 2), (1, 1), (2, 0)]
+
+
+def test_who_stands_at_the_edge_of_the_map_is_reckoned_with_like_any_other():
+    lines, last = land(), ways.WIDE - 5
+    here = scene(lines, blades=[(200, 3), (200, last - 3), (-3, 200)], lords=[(0, 200)])
+    assert len(here.level) == cover.CELLS and here.hidden((390, 199)), "one is not on the map yet"
+    assert here.harm((200, ways.WIDE)) == 0
+    assert not here.hidden((200, 0)) and not here.hidden((200, last)) and here.hidden((200, 60))
+    assert here.harm((0, 199)) == cover.LORD_STRIKES and here.harm((last, 199)) == 0
+
+
+def test_shooters_too_far_from_everything_it_is_about_are_left_out():
+    far, keep = cover.REACH[ARCHER] + cover.NEAR, (170, 200)
+    men = [(MIDDLE[0] + far, 200), (MIDDLE[0] + far + 1, 200), (keep[0] - far, 200)]
+    assert [nr for nr, _, _ in scene(land(), men, around=(MIDDLE, keep)).shooters] == [1, 3]
+
+
+def test_an_assassin_nobody_stands_near_is_not_seen():
+    here = scene(land(), shooters=[MIDDLE])
+    assert here.hidden((227, 200)) and here.harm((227, 200)) == 0
+    assert not here.hidden((226, 200))
+    # the nearer, the surer they see him
+    at = [here.harm((200 + tiles, 200)) for tiles in (26, 23, 20, 18, 5)]
+    assert at == pytest.approx([share * cover.TAKES[ARCHER] for share in (0.2, 0.4, 0.65, 1, 1)])
+
+
+def test_a_shooter_hits_whoever_somebody_else_sees():
+    # the archer stands 40 tiles off, a spearman near the man: he does not strike yet, but he sees him
+    here = scene(land(), shooters=[(160, 200)], blades=[(210, 200)])
+    assert here.harm(MIDDLE) == pytest.approx(cover.TAKES[ARCHER])
+    alone = scene(land(), shooters=[(160, 200)])
+    assert alone.harm(MIDDLE) == 0
+
+
+def test_each_shooter_reaches_as_far_as_the_game_says():
+    lines = land()
+    slings = scene(lines, shooters=[(180, 200)], blades=[(210, 200)], kind=SLINGER)
+    for reckoned in (slings.harm, slings.exactly):
+        assert reckoned((202, 200)) == pytest.approx(cover.TAKES[SLINGER])
+        assert reckoned((203, 200)) == reckoned((200, 218)) == 0
+
+
+def test_who_fights_hand_to_hand_strikes_only_beside_him():
+    here = scene(land(), blades=[MIDDLE], lords=[(230, 200)])
+    assert here.harm((202, 202)) == cover.STRUCK and here.harm((203, 200)) == 0
+    assert here.harm((225, 200)) == cover.LORD_STRIKES and here.harm((224, 200)) == 0
+    # an archer beside him shoots, and strikes nobody
+    assert scene(land(), shooters=[MIDDLE]).harm((201, 200)) == pytest.approx(cover.TAKES[ARCHER])
+
+
+def test_two_shooters_take_twice_as_much_and_behind_a_house_neither():
+    lines = land({1: (STORE, (200, 200))})
+    here = scene(lines, shooters=[(192, 202), (192, 203)], blades=[(210, 202)])
+    assert here.harm((195, 202)) == pytest.approx(2 * cover.TAKES[ARCHER])
+    assert here.harm((205, 202)) == 0
+
+
+def test_the_sides_of_a_house_are_the_tiles_beside_it_without_its_corners():
+    lines = land({1: (HOVEL, (200, 200)), 2: (HOVEL, (204, 200))}, rocks={(201, 199)})
+    here = scene(lines)
+    tiles = {tile for _, tile in here.sides(house(1, HOVEL, (200, 200)))}
+    north = {(200, 199), (202, 199), (203, 199)}  # on the rock nobody stands
+    south, west = {(x, 204) for x in range(200, 204)}, {(199, y) for y in range(200, 204)}
+    assert tiles == north | south | west  # in the east the next house begins
+
+
+def test_beside_a_house_the_line_is_looked_at_exactly():
+    lines = land({1: (STORE, (200, 200))})
+    here = scene(lines, shooters=[(180, 190), (222, 230)], blades=[(210, 202)])
+    for _, tile in here.sides(house(1, STORE, (200, 200))):
+        free = sum(lines.open(ways.cell(at), ways.cell(tile)) for at in ((180, 190), (222, 230)))
+        assert here.exactly(tile) == pytest.approx(free * cover.TAKES[ARCHER])
+    beside = scene(lines, shooters=[(180, 190)], blades=[(196, 190)])
+    assert beside.exactly((195, 190)) == pytest.approx(cover.TAKES[ARCHER] + cover.STRUCK)
+
+
+def test_an_exact_look_is_taken_once_and_only_where_somebody_sees_them():
+    lines, one = land({1: (HOVEL, (200, 200))}), house(1, HOVEL, (200, 200))
+    here = scene(lines, shooters=[(185, 200)])
+    assert here.exactly((240, 200)) == 0 and not lines.free
+    sides, harm = here.sides(one), here.exactly((199, 200))
+    here.shooters.clear()
+    assert harm > 0 and here.exactly((199, 200)) == harm and here.sides(one) is sides
+
+
+def test_only_so_many_shooters_who_have_moved_are_looked_at_anew(monkeypatch):
+    monkeypatch.setattr(cover, "VIEWS", 2)
+    lines = land()
+
+    def look(y):
+        hostile = {nr: (190 + nr, y) for nr in range(5)}
+        cover.Scene(lines, hostile, dict.fromkeys(hostile, ARCHER), [], [MIDDLE], "hers")
+        return len(lines.views)
+
+    assert look(180) == 5  # whom she has never seen before is always looked at
+    # on the way she goes by what each of them saw from where he stood; then two at each picture
+    assert [look(181) for _ in range(5)] == [5, 7, 9, 10, 10]
+
+
+def walled():
+    """A long row of storehouses with a shooter's post in the north of it and a spearman who sees everything."""
+    lines = land({1 + at: (STORE, (176 + 5 * at, 200)) for at in range(8)})
+    return scene(lines, shooters=[(195, 185)] * 6, blades=[(196, 193)], around=[(196, 200)])
+
+
+def test_the_way_of_least_harm_goes_around_behind_the_houses():
+    here = walled()
+    start, goal = (170, 190), (222, 208)
+    careful, hasty = here.tree(start, 1, [[goal]]), here.tree(start, 1000, [[goal]])
+    under_fire = [sum(here.harm(tile) > 0 for tile in tree.way(goal)) for tree in (careful, hasty)]
+    assert under_fire[0] < under_fire[1]
+    assert ways.apart(start, goal) <= len(hasty.way(goal)) - 1 <= len(careful.way(goal)) - 1
+    assert careful.way(goal)[0] == start and careful.way(goal)[-1] == goal
+    assert careful.cost(goal) == pytest.approx(here.costs(careful.way(goal), 1))
+    assert hasty.cost(goal) == pytest.approx(here.costs(hasty.way(goal), 1000))
+
+
+def test_a_tree_ends_when_its_goals_are_met_or_after_so_many_tiles():
+    here = scene(land())
+    near = here.tree(MIDDLE, 1, [[(203, 200)]])
+    assert near.cost((203, 200)) == 3 * cover.PACE and near.cost((240, 200)) is None
+    assert len(here.tree(MIDDLE, 1, most=50).reached()) == 50
+    assert set(near.reached()) >= {(203, 200), MIDDLE}
+
+
+def test_out_of_sight_is_where_nobody_sees_her_men():
+    here = scene(land(), shooters=[MIDDLE])
+    way = here.out((212, 200), 1)
+    assert way[0] == (212, 200) and here.hidden(way[-1]) and not here.hidden(way[-2])
+    assert here.out((240, 200), 1) == [(240, 200)]
+
+
+def test_the_way_out_is_the_one_that_costs_least():
+    rocks = {
+        (x, y) for x in (188, 212) for y in range(180, 221)
+    }  # to the east and the west it is shut
+    lines = land({1: (STORE, (198, 212)), 2: (STORE, (203, 212))}, rocks=rocks)
+    here = scene(lines, shooters=[(190, 185), (194, 186)], blades=[(200, 230), (207, 178)])
+    for start in ((200, 200), (190, 205), (210, 190)):
+        way, tree = here.out(start, 2), here.tree(start, 2)
+        assert not rocks & set(way) and all(map(ways.apart, way, way[1:]))
+        least = min(tree.cost(tile) for tile in tree.reached() if here.hidden(tile))
+        assert here.costs(way, 2) == pytest.approx(least)
+
+
+def test_who_cannot_get_out_of_their_sight_stays():
+    pit = {(x, y) for x in range(198, 203) for y in range(198, 203)} - {MIDDLE}
+    assert scene(land(rocks=pit), shooters=[(190, 200)]).out(MIDDLE, 1) == [MIDDLE]
+
+
+def test_between_two_stations_the_way_of_the_game_costs_hardly_more():
+    here = walled()
+    way = here.tree((170, 190), 1, [[(222, 208)]]).way((222, 208))
+    stations = here.stations(way, 1)
+    assert stations[-1] == (222, 208) and set(stations) <= set(way)
+    at = [0, *(way.index(tile) for tile in stations)]
+    for one, other in zip(at, at[1:], strict=False):
+        assert 0 < other - one <= cover.STAGE
+        walked = here.map.way(cover.ASSASSIN, way[one], way[other]).tiles
+        assert here.costs(walked, 1) <= cover.MORE * here.costs(way[one : other + 1], 1) + 1e-6
+    assert here.stations(way[:1], 1) == []
+
+
+def test_stations_lie_as_far_apart_as_the_way_of_the_game_allows():
+    tiles = [(160 + x, 200) for x in range(61)]
+    short = ways.Ways()
+    short.read(meadow())
+    game_s = lambda one, other: short.way(cover.ASSASSIN, one, other)  # noqa: E731
+    count = lambda way: len(way) - 1  # noqa: E731
+    assert cover.stations(game_s, tiles, count) == [(184, 200), (208, 200), (220, 200)]
+    # farther than twelve tiles the game goes a way that costs too much
+    dear = lambda way: count(way) * (2 if len(way) > 13 and type(way) is tuple else 1)  # noqa: E731
+    way = lambda one, other: type("Way", (), {"tiles": tuple(game_s(one, other).tiles)})  # noqa: E731
+    assert cover.stations(way, tiles, dear) == [(160 + 12 * at, 200) for at in range(1, 6)]
+    # it may cost so much more, but no more than that
+    for share, first in ((1, (184, 200)), (1.01, (161, 200))):
+        more = cover.MORE * share
+        dearer = lambda way, more=more: count(way) * (more if type(way) is tuple else 1)  # noqa: E731
+        assert cover.stations(way, tiles, dearer)[0] == first
+    # it knows none at all: tile by tile
+    assert cover.stations(lambda one, other: None, tiles[:5], count) == tiles[1:5]
+
+
+def test_where_somebody_may_see_them_a_tick_costs_more_though_nobody_shoots():
+    # a spearman in the middle of the straight way: he strikes nobody who keeps three tiles off
+    here = scene(land(), blades=[(200, 200)])
+    start, goal = (170, 203), (230, 203)
+    bold, shy = (here.tree(start, 1, [[goal]], wary=wary).way(goal) for wary in (0, 100))
+    assert here.tree(start, 1, [[goal]], wary=100).cost(goal) == pytest.approx(
+        here.costs(shy, 1, wary=100)
+    )
+    seen = [sum(not here.hidden(tile) for tile in way) for way in (bold, shy)]
+    assert here.costs(bold, 1, wary=100) == cover.PACE * (len(bold) - 1 + 100 * seen[0])
+    assert sum(here.harm(tile) for tile in bold) == 0
+    assert seen[1] < seen[0] and len(shy) > len(bold)
+
+
+def test_a_tree_keeps_within_so_many_tiles_of_a_place():
+    here = scene(land())
+    tree = here.tree(MIDDLE, 1, within=((210, 200), 15))
+    inside = {(x, y) for x in range(195, 226) for y in range(185, 216)}
+    assert set(tree.reached()) == inside
+    assert tree.cost((194, 200)) is None and tree.cost((225, 200)) is not None
+
+
+def test_whom_the_shooters_are_busy_with_draws_their_fire_from_the_others():
+    here = scene(land(), shooters=[(200, 190), (200, 191)], blades=[(200, 205)])
+    start, goal = (190, 195), (194, 195)
+    first, both = here.marks(goal) & -here.marks(goal), here.marks(goal)
+    assert both != first and here.hits(both) == 2 * here.hits(first)
+
+    def cost(**more):
+        return here.tree(start, 0, [[goal]], **more).cost(goal)
+
+    free = cost()
+    assert cost(drawn=first) == pytest.approx(free / 2)
+    assert cost(drawn=both) == 0
+    assert cost(drawn=both, share=0.25) == pytest.approx(free / 4)
+
+
+def test_who_is_so_surely_seen_is_shot_at():
+    here = scene(land(), shooters=[MIDDLE])
+    assert here.marks((220, 200)) and not here.marks((221, 200))
+    assert here.harm((221, 200)) > 0, "now and then one hits him all the same"
+    assert here.hits(here.marks((220, 200))) == pytest.approx(cover.TAKES[ARCHER])
+
+
+def test_across_the_map_they_go_the_game_s_way_to_the_nearest_goal():
+    here = scene(land())
+    way = here.march((170, 200), [(230, 240), (190, 200)], MIDDLE)
+    assert (way[0], way[-1], len(way)) == ((170, 200), (190, 200), 21)
+
+
+def test_with_nobody_in_the_way_they_look_for_it_once(monkeypatch):
+    pit = {(x, y) for x in range(218, 223) for y in range(198, 203)} - {(220, 200)}
+    here, asked = scene(land(rocks=pit)), []
+    monkeypatch.setattr(here.map, "nearest", lambda *a, **more: asked.append(more["closed"]))
+    assert here.march(MIDDLE, [(220, 200)], MIDDLE) is None and asked == [()]
+
+
+def test_across_the_map_they_keep_out_of_the_eyes_of_every_other_castle():
+    keep, start, goal = (270, 200), (160, 160), (160, 240)
+    other = scene(land(), blades=[(160, 200)], around=[start])
+    assert ways.apart((160, 200), keep) > cover.HIS_EYES
+    assert all(other.hidden(tile) for tile in other.march(start, [goal], keep))
+    # his own soldiers are the wave's business: here they go the straight way
+    own = scene(land(), blades=[(215, 200)], around=[start])
+    straight = own.march((215, 160), [(215, 240)], keep)
+    assert len(straight) == 81 and any(not own.hidden(tile) for tile in straight)
+    # when there is no way around him they go all the same
+    blind = scene(land(), blades=[(160, 200)], around=[start])
+    assert blind.march((160, 190), [(160, 210)], keep)[-1] == (160, 210)
+
+
+def test_no_way_leads_to_a_tile_in_the_rock():
+    rocks = {(x, y) for x in range(218, 223) for y in range(198, 203)} - {(220, 200)}
+    here = scene(land(rocks=rocks))
+    assert here.march(MIDDLE, [(220, 200)], (240, 200)) is None
+    assert here.tree(MIDDLE, 1, [[(220, 200)]]).cost((220, 200)) is None
+
+
+def test_a_place_goes_on_from_what_it_knew_of_the_shooters():
+    lines = land()
+
+    def look(hostile, place="hers"):
+        return cover.Scene(lines, hostile, dict.fromkeys(hostile, ARCHER), [], [MIDDLE], place)
+
+    first = look({1: (190, 200), 2: (190, 210)})
+    known = lines.aims["hers"]
+    assert bin(first.marks((200, 200))).count("1") == 2
+    # one of them has gone, another one has come: his bit is given out again
+    after = look({2: (190, 210), 3: (190, 190)})
+    assert lines.aims["hers"] is known and after.who is first.who
+    assert bin(after.marks((200, 200))).count("1") == 2 and after.marks((200, 200)) < 4
+    assert after.harm((200, 200)) == pytest.approx(2 * cover.TAKES[ARCHER])
+    none = look({})
+    assert none.harm((200, 200)) == 0 and not any(none.who)
+    # another place of hers has its own
+    assert look({1: (190, 200)}, "another").who is not known.who
+
+
+def test_a_shooter_who_walks_keeps_his_view_until_he_stands():
+    lines = land()
+
+    def look(x):
+        return cover.Scene(lines, {1: (x, 200)}, {1: ARCHER}, [], [MIDDLE], "hers")
+
+    look(190)
+    first = set(lines.views)
+    look(191)
+    look(192)
+    assert set(lines.views) == first, "he is on his way"
+    look(192)
+    assert set(lines.views) == first | {(ways.cell((192, 200)), cover.REACH[ARCHER])}
+
+
+def test_who_comes_back_is_looked_at_where_he_is_now():
+    # a dead man's number is given out again: the new one stands somewhere else
+    lines = land()
+
+    def look(hostile):
+        return cover.Scene(lines, hostile, dict.fromkeys(hostile, ARCHER), [], [MIDDLE], "hers")
+
+    look({1: (160, 160)})
+    look({})
+    assert look({1: (240, 240)}).marks((241, 240))
+
+
+# --- men whom everybody sees: her slaves ---
+
+RATES = {ARCHER: ((10, 4.0), (30, 2.0), (54, 1.0))}  # (tiles, how many he hits in 1,000 ticks)
+SLAVE_PACE = 10
+
+
+def plain(lines, shooters=(), **more):
+    return cover.Plain(scene(lines, shooters=shooters), RATES, **more)
+
+
+def test_who_of_the_shooters_hits_a_slave_and_how_often():
+    here = plain(land({1: (STORE, (205, 198))}), [(190, 200), (225, 200)])
+    # the storehouse stands between him and the second one
+    ((off, hits),) = here.shots(ways.cell((203, 200))).values()
+    assert (off, hits) == (13, 2)
+    # the nearer the more, and where nobody has a line nobody hits
+    assert [here.falls[ways.cell((x, 200))] for x in (150, 185, 195)] == [1, 4, 4]
+    # 9.9 and 10.6 tiles from the first one, and south of the house the second one sees them, too
+    assert [here.falls[ways.cell(at)] for at in ((183, 207), (182, 207))] == [4 + 1, 2 + 1]
+    free = plain(land(), [(190, 200), (225, 200)])
+    assert sorted(free.shots(ways.cell((203, 200))).values()) == [(13, 2), (22, 2)]
+    assert free.falls[ways.cell((203, 200))] == 4
+
+
+def test_where_they_stay_the_line_is_looked_at_exactly():
+    shooters = [(180, 190), (222, 230)]
+    lines = land({1: (STORE, (200, 200))})
+    here = plain(lines, shooters)
+    for tile in cover.sides(house(1, STORE, (200, 200)), lines.map):
+        cell = ways.cell(tile)
+        free = [at for at in shooters if lines.open(ways.cell(at), cell)]
+        assert len(here.shots(cell, exactly=True)) == len(free)
+
+
+def test_with_so_many_times_the_shooters_so_many_times_as_many_fall():
+    here, more = plain(land(), [(190, 200)]), plain(land(), [(190, 200)], more=1.5)
+    cell = ways.cell((195, 200))
+    assert more.falls[cell] == 1.5 * here.falls[cell] == 6
+    assert more.shots(cell) == {
+        bit: (off, 1.5 * hit) for bit, (off, hit) in here.shots(cell).items()
+    }
+
+
+def test_who_fights_hand_to_hand_kills_around_him_and_the_nearer_the_more():
+    here = plain(land(), near=[((200, 200), ((1, 5.0), (3, 2.0)))])
+    falls = [here.falls[ways.cell((x, 200))] for x in range(200, 205)]
+    assert falls == [5, 5, 2, 2, 0]
+    assert here.falls[ways.cell((200, 197))] == here.falls[ways.cell((200, 203))] == 2
+    assert here.hands[ways.cell((201, 200))] == 5
+    assert not {ways.cell((204, 200)), ways.cell((203, 203))} & set(here.hands)
+    # what he kills there is no shot
+    assert here.shots(ways.cell((201, 200))) == {}
+
+
+def test_who_fights_at_the_edge_of_the_map_kills_nobody_at_the_other_end():
+    last = ways.WIDE - 5
+    here = plain(land(), near=[((200, at), ((3, 2.0),)) for at in (0, last)])
+    assert sum(fall > 0 for fall in here.falls) == len(here.hands) < 2 * 29
+    assert here.falls[ways.cell((200, 0))] == here.falls[ways.cell((200, last))] == 2
+
+
+def test_how_many_have_fallen_on_each_tile_of_a_way():
+    here = plain(land(), [(190, 200)])
+    way = [(182 - x, 200) for x in range(4)]  # 8, 9, 10 and 11 tiles from him
+    assert here.lost(way, SLAVE_PACE) == pytest.approx([0, 0.04, 0.08, 0.10])
+
+
+def test_a_picture_later_the_ground_is_still_as_it_was():
+    seen = scene(land(), shooters=[(190, 200)])
+    here, cell = cover.Plain(seen, RATES), ways.cell((195, 200))
+    before = here.shots(cell)
+    seen.who[cell] = 0
+    assert before and here.shots(cell) == before
+
+
+@pytest.mark.parametrize("within", [None, 40])
+def test_the_ways_from_a_quiet_start_are_the_same_as_when_every_tile_is_sorted(within):
+    """Where nobody shoots the search goes in waves, which is quicker; what comes out may not differ."""
+    houses = {n: (STORE, (185 + 6 * (n % 5), 180 + 9 * (n // 5))) for n in range(1, 16)}
+    lines = land(houses, rocks={(178, y) for y in range(175, 215)})
+    here = plain(lines, [(232, 185), (230, 215), (222, 172)])
+    start, goals = (160, 200), [[(215, 190), (216, 190)], [(200, 215)]]
+    assert here.falls[ways.cell(start)] == 0
+    quick = here.tree(start, 3.0, SLAVE_PACE, goals, within)
+    shut = lines.ground(start, within) if within else None
+    sure = by_sorting(here, start, goals, shut)
+    assert not any(quick.cost(rock) for rock in [(178, y) for y in range(175, 215)])
+    if within:
+        assert quick.cost((200, 215)) == pytest.approx(sure.cost((200, 215)))
+        assert quick.cost((201, 195)) is None and quick.cost((200, 195)) is not None
+    else:
+        costs = [[tree.cost(tile) for tiles in goals for tile in tiles] for tree in (quick, sure)]
+        assert costs[0] == pytest.approx(costs[1]) and None not in costs[0]
+    near = [(x, y) for x in range(162, 200, 4) for y in range(182, 219, 4)]
+    known = [(quick.cost(tile), sure.cost(tile)) for tile in near if sure.cost(tile) is not None]
+    assert len(known) > 50 and all(one == pytest.approx(other) for one, other in known)
+    way = quick.way((200, 215))
+    assert way[0] == start and way[-1] == (200, 215)
+    assert all(ways.apart(one, other) == 1 for one, other in zip(way, way[1:], strict=False))
+
+
+def by_sorting(here, start, goals=(), shut=None):
+    """The same ways as here.tree(start, 3.0, SLAVE_PACE, goals), found tile by tile."""
+    step, spare = here._step(3.0, SLAVE_PACE), cover.ROUND_IT * SLAVE_PACE * 3.0
+    return cover.grow(here.map.link, {ways.cell(start): 0.0}, step, goals, shut=shut, spare=spare)
+
+
+@pytest.mark.parametrize("start", [(195, 200), (160, 160)])
+def test_to_every_tile_he_finds_the_way_that_costs_least(start):
+    """Under fire from the beginning; and from quiet ground through the edge of it."""
+    lines = land({1: (STORE, (200, 200)), 2: (STORE, (206, 200)), 3: (TOWER, (190, 210))})
+    here = plain(lines, [(190, 200), (230, 230), (228, 190)])
+    quick, sure = here.tree(start, 3.0, SLAVE_PACE), by_sorting(here, start)
+    tiles = sure.reached()
+    assert len(tiles) > 9000 and sorted(quick.reached()) == sorted(tiles)
+    assert [quick.cost(at) for at in tiles] == pytest.approx([sure.cost(at) for at in tiles])
+    assert here.tree(start, 3.0, SLAVE_PACE, [[(249, 200)]]).way((249, 200))[0] == start
+
+
+@pytest.mark.parametrize("more", [[], [[(190, 200)]]])
+def test_the_search_ends_a_little_after_the_last_goal_is_met(more):
+    """All of them on quiet ground, or one of them under fire. Of two sides of a house the nearer one counts."""
+    here, start = plain(land(), [(230, 200)]), (160, 200)
+    goals = [[(165, 200), (160, 215)], [(170, 200)], *more]
+    sure, tree = by_sorting(here, start), here.tree(start, 3.0, SLAVE_PACE, goals)
+    under_fire = [at for at in sure.reached() if here.falls[ways.cell(at)]]
+    assert not under_fire.count((170, 200)) and under_fire.count((190, 200))
+    end = max(min(map(sure.cost, tiles)) for tiles in goals) + cover.ROUND_IT * SLAVE_PACE * 3.0
+    found = [at for at in under_fire if tree.cost(at) is not None]
+    assert found == [at for at in under_fire if sure.cost(at) <= end] != []
+
+
+def test_a_goal_nobody_can_stand_at_does_not_keep_them_from_the_others():
+    here = plain(land(), [(230, 230)])
+    for start in ((160, 160), (225, 225)):  # nobody shoots there; and under fire
+        tree = here.tree(start, 3.0, SLAVE_PACE, [[(170, 165)], []])
+        assert tree.cost((170, 165)) is not None
+
+
+def test_some_of_a_squad_part_from_the_others_where_it_costs_least():
+    here = plain(land())
+    road = [(160 + x, 200) for x in range(41)]
+    tree = here.branches(road, 1.0, SLAVE_PACE, [[(190, 210)]], within=25)
+    way = tree.way((190, 210))
+    # ten tiles aside: they leave the road where the way is no longer than along it
+    assert way[0] in road and ways.apart(way[0], (190, 210)) == 10 == len(way) - 1
+    assert tree.cost((190, 210)) == pytest.approx(SLAVE_PACE * (road.index(way[0]) + 10))
+    # and nobody looks farther than so many tiles from the end of the road
+    assert here.branches(road, 1.0, SLAVE_PACE, [[(170, 200)]], within=25).cost((170, 200)) is None
+
+
+def test_beside_a_house_that_is_built_in_nobody_can_stand():
+    around = {(x, y) for x in range(199, 206) for y in range(199, 206)}
+    lines = land({1: (HOVEL, (200, 200))}, rocks=around)
+    assert cover.sides(house(1, HOVEL, (200, 200)), lines.map) == []

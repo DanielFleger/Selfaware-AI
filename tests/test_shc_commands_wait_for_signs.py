@@ -70,7 +70,10 @@ def test_senden_names_no_time_and_hands_a_callers_own_value_on(monkeypatch):
     own = object()
     shc.senden([{"pause": True}])
     shc.senden([{"pause": True}], own, bis="x")
-    assert channel.calls == [((), {"bis": None}), ((own,), {"bis": "x"})]
+    assert [(own_time, more["bis"]) for own_time, more in channel.calls] == [
+        ((), None),
+        ((own,), "x"),
+    ]
 
 
 def test_a_silent_game_is_asked_again_while_its_process_runs(monkeypatch, capsys):

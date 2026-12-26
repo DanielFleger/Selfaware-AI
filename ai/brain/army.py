@@ -153,6 +153,10 @@ STAGING = (
 ARRIVED = 8  # source: own choice SAI 24.12.2026, not measured - Daniel's to decide
 SALLY_MARGIN = 10  # source: own choice SAI 25.12.2026, not measured - Daniel's to decide: how many tiles inside their
 # own reach her shooters stand when they leave her keep for a band at her buildings
+UNHEARD = 2  # source: own choice SAI 26.12.2026: at so many pictures after it an order counts as one the game has not carried
+# out. At the first one it may still wait in the bridge's queue (QUEUE_STEP)
+TAKEN = 2  # source: own choice SAI 26.12.2026: so near to the tile it was sent to a unit walks to that tile - the game moves it
+# on to a free one beside it
 QUEUE_STEP = 20  # source: the bridge's logik.lua, angriffSchlangeTick ("if not fertig and t - w.tick < 20 then return
 # end"): an order for units that has gone out holds the next one in the bridge's queue back for at most 20 ticks. So an
 # order at place n of that queue has gone into the game after n times that
@@ -199,7 +203,10 @@ REASONS = (
     "gather_for_strike",  # her melee units at home: they gather for the host against one enemy
     "outnumbered",  # her host before its assault: by the reckoning of the fight it does not win at his castle now
     "lord_out_of_reach",  # her host stands before his lord and cannot get at him - back home
-    "raid_pays",  # her slaves: lighting these houses costs him more than the slaves who fall for it are worth
+    "sets_out",  # men who have to be sent at a house before they are told to walk (_sent_out)
+    "raid_gathers",  # her slaves on the way to the tile before his castle where they wait for each other
+    "raid_covers",  # each of them on the way to a house of his own, where his shooters hit him least
+    "raid_pays",  # at the house: lighting it costs him more than the slaves who fall for it are worth
     "threat_at_home",  # an enemy fighter stands at her keep
     "torch_at_home",  # slaves of an enemy are at her buildings: they come to light them
     "raid_at_home",  # fighters of an enemy are at her buildings away from her keep
@@ -615,6 +622,9 @@ class Council:
         self.playing = {"guard"}  # everything her fighters do at this picture (MODES)
         self.given = {}  # unit -> (verb, where or whom) of its last order
         self.stood = {}  # unit -> the tile it stood at when it last got an order
+        # unit -> [at which picture it last got one, the tile the game took for it, how many times it was the same as before]
+        self.told = {}
+        self.pictures = 0  # how many she has seen
         self.party = None  # her host: {"goal": ("march", place), "units": [...], "arrived": bool}
         self.helpers = None  # the units sent to an ally: {"goal": ("help", place), "units": [...], "arrived": bool}
         self.prey = {}  # place whose keep is threatened -> the enemy fighter attacked there now
@@ -656,6 +666,8 @@ class Council:
         mine = melee + ranged + raiders
         self.given = {nr: aim for nr, aim in self.given.items() if nr in mine}
         self.stood = {nr: tile for nr, tile in self.stood.items() if nr in self.given}
+        self.told = {nr: told for nr, told in self.told.items() if nr in self.given}
+        self.pictures += 1
         self._bury(melee)
         self._weed(s)
         tiles = s.get("lord_tiles", {})
@@ -690,19 +702,69 @@ class Council:
         self.playing = {order["mode"] for units, order in plan if units} or {"guard"}
         self.mode = min(self.playing, key=RANK.index)
         orders = []
-        for units, order in plan:
-            if not units:
-                continue
+        for units, order in self._sent_out(s, plan):
             aim = (order["verb"], order[AIM[order["verb"]]])
             new = [nr for nr in units if self.given.get(nr) != aim or self._stalled(s, nr, aim)]
             if not new:
                 continue
+            for nr in new:
+                times = self.told[nr][2] + 1 if self.given.get(nr) == aim and nr in self.told else 0
+                self.told[nr] = [self.pictures, None, times]
             self.given.update(dict.fromkeys(new, aim))
             self.stood.update({nr: s["positions"][nr] for nr in new})
             if order["verb"] == "attack":
                 self.struck[order["target"]] = (s["tick"], 1)
             orders.append(dict(order, units=new))
         return orders
+
+    def _sent_out(self, s, plan):
+        """The plan with an order at a house of that enemy in the place of an order to walk, for whoever has to hear one first: a
+        man who has not been sent at an enemy since he was raised - the game would lead him home again from the tile before
+        the castle where he waits for the others (situation.py, RALLYING) -, and a slave who has come to a stop: told to
+        walk on he takes 16 ticks for a tile, sent at a house 12, and so he goes on when he is told to walk at the next
+        picture (DD-Berichte/SAI/belege/2026-12-26_raubzug/heimweg_zustand.txt)."""
+        slaves, idle, unsent = s["army"]["raiders"], s["idle"], s.get("unsent", ())
+        found, first = [], {}
+        for units, order in plan:
+            enemy, his = order["because"]["place"], {}
+            if order["verb"] == "move":
+                his = {
+                    nr: house
+                    for nr, house in (s.get("houses") or {}).items()
+                    if house.owner == enemy and house.kind != raid.CAMP
+                }
+            goes = [
+                nr
+                for nr in units
+                if his
+                and (
+                    nr in unsent
+                    or (
+                        nr in slaves
+                        and nr in idle
+                        and distance(s["positions"][nr], order["to"]) > ARRIVED
+                    )
+                )
+            ]
+            if goes:
+                house = min(his, key=lambda nr, to=order["to"]: (distance(his[nr].corner, to), nr))
+                verb = "burn" if goes[0] in slaves else "raze"
+                # one order for all of them, whatever tile each of them goes to
+                key = order["mode"], verb, enemy
+                if key not in first:
+                    first[key] = [], self._order(s, order["mode"], verb, house, "sets_out", enemy)
+                    found.append(first[key])
+                first[key][0].extend(goes)
+            rest = [nr for nr in units if nr not in goes]
+            if rest:
+                found.append((rest, order))
+        return found
+
+    def taken(self, units, tile):
+        """Her starter tells at which tile the game lets these come to a stand: it is not always the one they were sent to."""
+        for nr in units:
+            if nr in self.told:
+                self.told[nr][1] = tile
 
     def queued(self, target, place):
         """Her starter tells where the order to attack `target` stands in the bridge's queue: 1 - it goes out next."""
@@ -729,8 +791,11 @@ class Council:
                 self.out_of_reach[target] = hostile[target]
 
     def _stalled(self, s, nr, aim):
-        """True for a unit that stands with nothing to do, short of what it was sent for, at another tile than the one
-        at which it last got its order. A unit that guards at home is in its place anywhere around her keep."""
+        """True for a unit that is to hear its order once more: it did not hear it (_lost), or it stands with nothing to do,
+        short of what it was sent for, at another tile than the one at which it last got its order. A unit that guards at
+        home is in its place anywhere around her keep."""
+        if self._lost(s, nr, *aim):
+            return True
         here = s["positions"][nr]
         if nr not in s["idle"] or here == self.stood.get(nr):
             return False
@@ -745,11 +810,26 @@ class Council:
             return distance(here, s["home"]) > (raid.WAITING if slave else HOME_RADIUS)
         return verb in ("attack", "burn", "raze") or distance(here, goal) > ARRIVED
 
+    def _lost(self, s, nr, verb, goal):
+        """Whether the game has not carried out the last order of this unit, as 8 of 100 orders to walk and 4 of 100 at a house
+        in the matches of 26.12.2026 (DD-Berichte/SAI/belege/2026-12-26_raubzug/befehle_verloren.txt): it walks to another
+        tile, or it stands with nothing to do though it was sent at something. When it was the same order before, it
+        gets twice as long to begin."""
+        since, tile, times = self.told.get(nr, (self.pictures, None, 0))
+        if verb == "guard" or self.pictures - since < UNHEARD * 2**times:
+            return False
+        if verb == "move":
+            goes = s.get("goes", {}).get(nr)
+            return goes is not None and distance(goes, tile or goal) > TAKEN
+        if nr in s["army"]["ranged"]:
+            return False  # who shoots stands
+        return nr in s["idle"] or nr in s.get("unsent", ())
+
     def forget(self, units):
         """These units did not get the order decide() named for them: the next picture names it again."""
         for nr in units:
-            self.given.pop(nr, None)
-            self.stood.pop(nr, None)
+            for his in (self.given, self.stood):
+                his.pop(nr, None)
 
     def _tasks(self, s):
         """[(units, order)] for everything that takes melee units, the most urgent first: the defence of her keep,
@@ -1229,27 +1309,30 @@ class Council:
     def _strike(self, s):
         """Her assassins who are out: [(they, their order)] (strike.py says who does what)."""
         told = self.strikes.decide(dict(s, unreachable=self.out_of_reach))
-        self.forget(self.strikes.again)
         return [
             (units, self._order(s, "strike", verb, aim, reason, enemy))
             for units, verb, aim, reason, enemy in told
         ]
 
     def _raid(self, s):
-        """Her slaves: [(they, their order)], an order for each house they go at (raid.py says which); the others gather
-        beside her keep until they are a squad. Without the list of buildings every slave keeps the order he has."""
+        """Her slaves: [(they, their order)] - to a station of their way or at the house they are to light (raid.py says which);
+        the others gather beside her keep until they are a squad. Without the list of buildings every slave keeps the
+        order he has."""
         if s.get("houses") is None:
             return []
         slaves, gathers = s["army"]["raiders"], beside(s["home"])
         # nor at a house her own assassins are tearing down (strike.py, claims)
         taken = {**(s.get("claimed") or {}), **self.strikes.claims()}
-        goals = self.raids.decide(dict(s, gathers=gathers, claimed=taken))
-        plan = []
-        for number in sorted(set(goals.values())):
-            squad = sorted(nr for nr, goal in goals.items() if goal == number)
-            owner = s["houses"][number].owner
-            plan.append((squad, self._order(s, "raid", "burn", number, "raid_pays", owner)))
-        rest = [nr for nr in slaves if nr not in goals]
+        told = {}
+        for nr, order in self.raids.orders(dict(s, gathers=gathers, claimed=taken)).items():
+            told.setdefault(order, []).append(nr)
+        plan = [
+            (sorted(squad), self._order(s, "raid", verb, aim, reason, enemy))
+            for (verb, aim, reason, enemy), squad in sorted(
+                told.items(), key=lambda one: min(one[1])
+            )
+        ]
+        rest = [nr for nr in slaves if not any(nr in squad for squad in told.values())]
         plan.append((rest, self._order(s, "guard", "guard", gathers, "guard_home", s["me"])))
         return plan
 

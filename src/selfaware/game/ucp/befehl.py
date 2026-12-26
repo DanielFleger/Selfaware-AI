@@ -20,6 +20,7 @@ nie einen eigenen Pfad - sonst liest ein Lauf still die Lagebilder einer anderen
 import io, json, os, re, sys, time
 
 from selfaware.game.ucp import instanzen as _instanzen
+from selfaware.game.ucp.shared_file import Growing
 
 # B-192 (15.11.2026): SHC_SPIELORDNER ersetzt den Spielordner - nur fuer Tests auf Rechnern ohne Spiel (CI auf GitHub, siehe
 # tests/conftest.py); der echte Ablauf setzt es nie, dort bricht ein fehlender Ordner weiter sofort ab.
@@ -77,26 +78,63 @@ def neue_id():
     return new_ids(1)[0]
 
 
+# source: own choice SAI 26.12.2026 - so many numbers at most a program that sends for long fetches at once
+BLOCK = 256
+_IN_STOCK = []   # the numbers this program has fetched and not given out yet
+_FETCHED = 0    # how many it has fetched
+
+
 def new_ids(count):
-    """So many numbers at once, for a list of commands: the lock and the file are needed once, not once for each (a number
-    alone costs about 5 ms, measured 26.12.2026)."""
+    """So many numbers at once, for a list of commands. The lock and the file are not needed for each of them (about 5 ms,
+    measured 26.12.2026): a program fetches as many again as it has fetched before, up to BLOCK, so that one that sends
+    once takes one. The game's module only asks that no number comes twice (logik.lua, erledigt); two programs that send
+    beside each other have blocks of their own."""
+    global _FETCHED
+    if count > len(_IN_STOCK):
+        more = max(count - len(_IN_STOCK), min(_FETCHED, BLOCK))
+        _IN_STOCK.extend(_fetch(more))
+        _FETCHED += more
+    numbers = _IN_STOCK[:count]
+    del _IN_STOCK[:count]
+    return numbers
+
+
+# source: _sperren, 19.10.2026 - seconds a lock or the file of the last number is waited for
+PATIENCE = 30
+
+
+def _marker():
+    """The file of the last number, open to be read and written. Somebody may hold it for a moment, a virus scanner say: then it
+    is tried again, as with a lock. Taking it for empty would give numbers out twice, for they run ahead of the clock."""
+    ende = time.time() + PATIENCE
+    while True:
+        try:
+            # read and written through one handle: every file opened costs about 3 ms
+            return io.open(MERKER, "r+" if os.path.exists(MERKER) else "w+")
+        except PermissionError:
+            if time.time() > ende:
+                raise
+            time.sleep(0.005)
+
+
+def _fetch(count):
+    """The next `count` numbers of this player, noted as given for every other program."""
     global _LETZTE
-    if count < 1:
-        return []
     os.makedirs(os.path.dirname(MERKER), exist_ok=True)
     _sperren(NUMBER_LOCK)
     try:
-        try:
-            with io.open(MERKER) as f:
+        with _marker() as f:
+            try:
                 letzte = int(f.read().strip())
-        except (OSError, ValueError):
-            letzte = 0
-        nummer = max(int(time.time()) * 8, letzte + 1, _LETZTE + 1)
-        nummer += (SPIELER - nummer) % 8
-        numbers = [nummer + 8 * n for n in range(count)]
-        _LETZTE = numbers[-1]
-        with io.open(MERKER, "w") as f:
+            except ValueError:
+                letzte = 0
+            nummer = max(int(time.time()) * 8, letzte + 1, _LETZTE + 1)
+            nummer += (SPIELER - nummer) % 8
+            numbers = [nummer + 8 * n for n in range(count)]
+            _LETZTE = numbers[-1]
+            f.seek(0)
             f.write(str(numbers[-1]))
+            f.truncate()
     finally:
         _entsperren(NUMBER_LOCK)
     return numbers
@@ -135,12 +173,20 @@ def freigeben():
     except OSError:
         pass
 
+_NOTE = (None, "")   # (time and size of LAUF when it was read last, what it said)
+
+
 def _kanal_frei():
+    global _NOTE
     try:
-        pid = io.open(LAUF).read().strip()
-        alter = time.time() - os.path.getmtime(LAUF)
+        now = os.stat(LAUF)
+        mark = now.st_mtime_ns, now.st_size
+        if _NOTE[0] != mark:  # read again only when it was written anew
+            with io.open(LAUF) as f:
+                _NOTE = mark, f.read().strip()
     except OSError:
         return
+    pid, alter = _NOTE[1], time.time() - now.st_mtime
     if not pid.split():
         return                                 # 18.10. (1v1-Lauf 1018c): der andere Lenker schreibt die Meldung gerade neu (leer) - IndexError
     if PARTNER and pid.endswith(" partner"):
@@ -152,7 +198,7 @@ def _sperren(lock=None):
     """19.10. (PARTNER): exklusive Sperrdatei je Befehl - verwaist (aelter als 8 s) wird sie entfernt. Ohne Angabe SENDE."""
     lock = lock or SENDE
     os.makedirs(os.path.dirname(lock), exist_ok=True)
-    ende = time.time() + 30
+    ende = time.time() + PATIENCE
     while True:
         try:
             fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
@@ -168,7 +214,7 @@ def _sperren(lock=None):
             except OSError:
                 pass
             if time.time() > ende:
-                raise RuntimeError("SENDESPERRE: %s seit 30 s belegt" % lock)
+                raise RuntimeError("SENDESPERRE: %s seit %d s belegt" % (lock, PATIENCE))
             time.sleep(0.005)
 
 
@@ -191,10 +237,19 @@ def _als_spieler(befehl):
     return b
 
 
-def sende(befehl, warte=3.0, bis=None):
-    """Schickt den Befehl (dict) und gibt die neuen Modul-Logzeilen zurueck.
-    bis = Text, auf den gewartet wird (alle 20 ms nachsehen, hoechstens <warte> s) - statt fest zu warten
-    (04.10.2026: feste Wartezeit machte eine Lenker-Runde 1,1 s lang)."""
+# source: own choice SAI 26.12.2026 - seconds between two looks for the answer. A look reads what the log has grown by; until then
+# the log's size was asked for every 20 ms and the file opened anew twice
+LOOK_AGAIN = 0.001
+_LOG = Growing()   # the game's log, held open from one question to the next
+
+
+def sende(befehl, warte=3.0, bis=None, nummer=None):
+    """Schickt den Befehl (dict) und gibt die neuen Modul-Logzeilen zurueck, davor was eine Sperre dazu gemeldet hat (26.12.2026: nahm
+    die Lord-Sperre einen Angriff aus einer Liste, erfuhr der Aufrufer es nicht, solange noch etwas von ihr uebrig war).
+    bis = Text, auf den gewartet wird (alle LOOK_AGAIN s nachsehen, hoechstens <warte> s) - statt fest zu warten
+    (04.10.2026: feste Wartezeit machte eine Lenker-Runde 1,1 s lang). nummer = die Nummer dieses Befehls, wenn der Aufrufer sie
+    schon geholt hat (new_ids).
+    How long a question takes without the game's own work: belege/2026-12-26_raubzug/kanal_dauer.txt."""
     _kanal_frei()
     # Lord-Sperre fuer jeden Befehlsweg (lordschutz.py; Daniels Regeln 11.10. 16:11 und 16:41)
     import selfaware.execution.lordschutz as lordschutz
@@ -223,31 +278,27 @@ def sende(befehl, warte=3.0, bis=None):
         except Exception:
             pass
     befehl = _als_spieler(dict(befehl))
-    befehl["id"] = neue_id()
+    befehl["id"] = neue_id() if nummer is None else nummer
+    receipt = "QUITTUNG %s" % befehl["id"]
     if PARTNER:
         _sperren()
         # 19.10.: mit Partner immer auf die EIGENE Quittung warten - sonst schreibt der andere Lenker befehl.json, bevor das
         # Modul diesen Befehl gelesen hat (die Quittung ist die letzte Zeile eines Befehls, nach allen Antwortzeilen)
-        bis = "QUITTUNG %s" % befehl["id"]
+        bis = receipt
     try:
-        vorher = os.path.getsize(LOG)
-        io.open(BEFEHL, "wb").write(json.dumps(befehl).encode("utf-8"))
-        if bis is None:
-            # Daniel 05.10. 23:01: "loesch das feste Zeit-Warten - Sekunden sind Killer". Die Logik quittiert jeden Befehl mit
-            # "QUITTUNG <id>" (gleicher Tick); warte ist nur noch die Notbremse, falls keine Quittung kommt (z. B. Hauptmenue).
-            bis = "QUITTUNG %s" % befehl["id"]
+        log = _LOG.from_here_on(LOG)
+        with io.open(BEFEHL, "wb") as f:
+            f.write(json.dumps(befehl).encode("utf-8"))
+        # Daniel 05.10. 23:01: "loesch das feste Zeit-Warten - Sekunden sind Killer". Die Logik quittiert jeden Befehl mit
+        # "QUITTUNG <id>" (gleicher Tick); warte ist nur noch die Notbremse, falls keine Quittung kommt (z. B. Hauptmenue).
+        awaited = (bis or receipt).encode("utf-8")
         # 19.10. (1v1-Probe 2: "keine Antwort auf peek" - der andere Lenker hielt das Modul mit einer Karte mehrere Sekunden)
         ende = time.time() + (max(warte, 20.0) if PARTNER else warte)
-        while time.time() < ende:
-            time.sleep(0.02)
-            if os.path.getsize(LOG) > vorher:
-                with io.open(LOG, encoding="utf-8", errors="replace") as f:
-                    f.seek(vorher)
-                    if bis in f.read():
-                        break
-        with io.open(LOG, encoding="utf-8", errors="replace") as f:
-            f.seek(vorher)
-            neu = f.read()
+        grown = b""
+        while awaited not in grown and time.time() < ende:
+            time.sleep(LOOK_AGAIN)
+            grown += log.read()
+        neu = grown.decode("utf-8", errors="replace")
     finally:
         if PARTNER:
             _entsperren()
@@ -259,7 +310,7 @@ def sende(befehl, warte=3.0, bis=None):
     # Daniel 17.11.2026 17:52 (Befehlsbuch, docs/plans/Plan_Befehlsbuch.md): jeder Befehl an Einheiten auch maschinenlesbar, mit Quelle
     from selfaware.telemetry import befehlsbuch
     befehlsbuch.channel(eintraege)
-    return pruefe(zeilen) if STRENG else zeilen
+    return meld + meld_k + meld_s + (pruefe(zeilen) if STRENG else zeilen)
 
 
 NO_GAME_ACTION = {"peek", "worte", "beenden", "id"}

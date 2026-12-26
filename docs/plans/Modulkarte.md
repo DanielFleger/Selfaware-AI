@@ -172,7 +172,7 @@ Ziel (Daniel 24.11.2026 20:11, `configs/modulziele.json`): dauerziel, zwischenzi
 | Kampfschutz | eigene Datei | dauerziel | an | `execution/kampfschutz.py` |  |
 | Rollen je Einheit | eigene Datei | dauerziel | an | `micro/rollen.py` |  |
 | Steckbrief je Einheitenart | eigene Datei | dauerziel | im Spiel | `baukasten/arten.py` |  |
-| Spielbefehle | eigene Datei | dauerziel | an | `game/ucp/befehl.py`, `game/ucp/instanzen.py`, `game/ucp/bauen.py`, `game/ucp/drehwert.py` |  |
+| Spielbefehle | eigene Datei | dauerziel | an | `game/ucp/befehl.py`, `game/ucp/shared_file.py`, `game/ucp/instanzen.py`, `game/ucp/bauen.py`, `game/ucp/drehwert.py` |  |
 
 ## Augen
 

@@ -5,7 +5,7 @@ Gebaeude/Hoehe"). Port of the decompiled base-game code, line by line - no own r
   computeLineOfSightDistance 0x00402E20 Bresenham in micro units (8 per tile), every 2nd step checked, blocked if the straight line
                                          between the two heights is lower than the tile height
   returnSomeHeight          0x004FF990  tile height = terrain + building height (table 0x005BB910 per building type, read from the
-                                         running game) / tower-keep-gate height / tree height
+                                         running game) / tower-keep-gate height / height of a big rock
   getBuildingHeightForBuildingID 0x00409DB0
   acquireShootTarget        0x0054B0D0  shooter height = standing height + 30, target = standing height + 26
   recomputeUnitStandingHeight 0x0052F0D0 standing height on ground / wall / stairs / building / tower
@@ -15,10 +15,12 @@ UCP3 changes none of these five functions (code_abgleich.json 04.11.2026); acqui
 unit-type switch, not at the heights passed here.
 
 The map is a small interface (Karte): logik(tile), geb(tile) -> building id, hoehe(tile), typ(building id) -> runtime type,
-baum(tile) -> tree value (treeTypeBasedValue1) or None. Tiles are (x, y) in tiles; positions are in micro units (tile * 8 + 4 = middle).
+baum(tile) -> the size of the ROCK on this tile (treeTypeBasedValue1 of an organism with a number over 1999) or None: the name is
+wrong, a tree stops no arrow (read again in 0x004FF990 on 26.12.2026). Tiles are (x, y) in tiles; positions are in micro units
+(tile * 8 + 4 = middle).
 """
 
-L_BAUM_ODER_SPERRE = 0x80  # (char)LogicLayer < 0
+L_BAUM_ODER_SPERRE = 0x80  # (char)LogicLayer < 0: a rock or another obstacle, never a tree
 L_MAUER = 0x100
 L_ZINNE = 0x200
 L_GEBAEUDE = 0x400

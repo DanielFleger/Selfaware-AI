@@ -28,8 +28,12 @@ HUT = {"mapper": 51, "b": 3}
 def row(n):
     """A bridge that knows n free places in a row east of the centre and honours r and max, like logik.lua does."""
 
+    questions = []
+
     def send(commands):
         p = commands[0]["platzsuche"]
+        questions.append(p)
+        assert len(questions) < 50, "she asks for ever"
         free = [(p["x"] + i, p["y"]) for i in range(1, n + 1) if i <= p["r"]][: p["max"]]
         head = "[villagestudio]: PLATZSUCHE Mapper %d Groesse %d um (%d,%d): " % (
             p["mapper"],
@@ -217,8 +221,8 @@ def test_every_command_her_hands_send_stands_in_the_list_her_starter_checks():
         sent.extend(word for command in commands for word in command if word not in beside)
         return [
             "POKE 0x0191DE18 POKE 0x011654E0 GEBAEUDE: KOSTEN Typ 3: Holz 3->3 PLATZSUCHE geprueft: (1,1) BAUE "
-            "abgesetzt=true ROHSTOFFKARTE LAGEBILD WERBE SPIELBEFEHL WEGTEST 7: 1 ANGRIFF eingereiht PEEK WEGKARTE "
-            "PLATZKARTE ABREISSEN"
+            "abgesetzt=true ROHSTOFFKARTE LAGEBILD WERBE SPIELBEFEHL WEGTEST 7: 1 PEEK WEGKARTE ANGRIFF eingereiht "
+            "Tick 9: 1 Einheiten, Schlange 1 PLATZKARTE ABREISSEN"
         ]
 
     h = hands.Hands(send, 2)
@@ -231,8 +235,7 @@ def test_every_command_her_hands_send_stands_in_the_list_her_starter_checks():
     h.everything(lambda name: "", (1, 1))
     h.recruit(70, 1)
     h.set_level(hands.TAX, 3)
-    h.move([7], (5, 5))
-    h.attack([7], 9)
+    h.order([([7], "walk", (5, 5))])
     h.prices()
     h.walls(lambda name: "tick 1 x0=1 y0=1 x1=1 y1=1\n0:0:0:0:8:0\n", (1, 1), (1, 1))
     h.free_ground(lambda name: "mapper=51 groesse=3 x0=1 y0=1 x1=1 y1=1\n+\n", HUT, 3, (1, 1), 0)
@@ -458,7 +461,10 @@ UNSTAMPED = "ABSENDER: Eintrag 5 passt nicht (Art 31, Zustand 0) - Befehl 31 nic
     [
         (lambda h: h.recruit(70, 1), RECRUITED % "true"),
         (lambda h: h.set_level(hands.TAX, 8), TAXED % "true"),
-        (lambda h: h.attack([7], 9), "ANGRIFF eingereiht Tick 9: 1 Einheiten, Schlange 1"),
+        (
+            lambda h: h.order([([7], "unit", 9)]),
+            "ANGRIFF eingereiht Tick 9: 1 Einheiten, Schlange 1",
+        ),
     ],
 )
 def test_a_command_that_went_in_without_her_stamp_stops_her_whatever_it_was(act, answer):
@@ -490,12 +496,15 @@ def test_the_way_test_is_read_for_the_unit_asked_about():
     assert hands.way_bits(lines("WEGTEST 30: keine eigene Einheit"), 30) is None
 
 
-def way_test(refused, sent):
-    """Stands in for the bridge's way test and its queue: takes every tile but the `refused` ones."""
+def way_test(refused, sent, lists=None):
+    """Stands in for the bridge's way test and its queue: takes every tile but the `refused` ones. `sent` gets every
+    command, `lists` the number of commands of every list."""
 
     def answers(commands):
         sent.extend(commands)
-        out = []
+        if lists is not None:
+            lists.append([word for c in commands for word in c if word != "player"])
+        out, place = [], 0
         for c in commands:
             if "wegtest" in c:
                 bits = "".join("0" if tuple(p) in refused else "1" for p in c["wegtest"]["punkte"])
@@ -506,9 +515,10 @@ def way_test(refused, sent):
             if "laufDirekt" in c:
                 out.append("LAUFDIREKT: true")
             if "angriff" in c:
+                place += 1
                 out.append(
-                    "ANGRIFF eingereiht Tick 9: %d Einheiten, Schlange 1"
-                    % len(c["angriff"]["einheiten"])
+                    "ANGRIFF eingereiht Tick 9: %d Einheiten, Schlange %d"
+                    % (len(c["angriff"]["einheiten"]), place)
                 )
         return lines(*out)
 
@@ -524,23 +534,26 @@ FIRE = {
 }  # source: the camp fire in front of her keep, team probe 3 (way test, 24.12.2026)
 
 
-def test_a_move_goes_to_the_nearest_tile_the_game_takes_the_direct_way_with_her_place():
+def test_a_walk_goes_to_the_nearest_tile_the_game_takes_the_direct_way_with_her_place():
     sent = []
     h = hands.Hands(way_test(FIRE, sent), 2)
-    assert h.move([30, 31], (140, 284)) == (140, 284)  # a tile the game takes: straight there
+    # a tile the game takes: straight there
+    assert h.order([([30, 31], "walk", (140, 284))]) == [hands.Told("queued", (140, 284), 1)]
     walk = [c for c in sent if "angriff" in c][-1]
     assert walk == {"player": 2, "angriff": {"einheiten": [30, 31], "lauf": [140, 284]}}
     assert sent[sent.index(walk) - 1] == {"laufDirekt": True}  # in the same list, right before
-    spot = h.move([30, 31], (134, 279))  # the middle of the camp fire: the nearest tile beside it
-    assert spot not in FIRE and hands.distance(spot, (134, 279)) == 1
-    assert [c for c in sent if "angriff" in c][-1]["angriff"]["lauf"] == list(spot)
+    # the middle of the camp fire: the nearest tile beside it
+    [told] = h.order([([30, 31], "walk", (134, 279))])
+    assert told.spot not in FIRE and hands.distance(told.spot, (134, 279)) == 1
+    assert [c for c in sent if "angriff" in c][-1]["angriff"]["lauf"] == list(told.spot)
     assert all(c["wegtest"]["nr"] == 30 and c["player"] == 2 for c in sent if "wegtest" in c)
 
 
 def test_where_the_game_takes_no_tile_near_there_nothing_is_sent():
     sent = []
     everything = set(hands.rings((50, 50), hands.WIDE))
-    assert hands.Hands(way_test(everything, sent), 2).move([30], (50, 50)) is None
+    told = hands.Hands(way_test(everything, sent), 2).order([([30], "walk", (50, 50))])
+    assert told == [hands.Told("no_way")]
     assert [c for c in sent if "angriff" in c or "laufDirekt" in c] == []
     asked = [len(c["wegtest"]["punkte"]) for c in sent]
     assert asked == [
@@ -552,24 +565,80 @@ def test_where_the_game_takes_no_tile_near_there_nothing_is_sent():
 def test_a_tile_just_beyond_the_first_rings_is_found_by_the_wide_test():
     sent = []
     close = set(hands.rings((50, 50), hands.NEAR))
-    spot = hands.Hands(way_test(close, sent), 2).move([30], (50, 50))
-    assert hands.distance(spot, (50, 50)) == hands.NEAR + 1
+    [told] = hands.Hands(way_test(close, sent), 2).order([([30], "walk", (50, 50))])
+    assert hands.distance(told.spot, (50, 50)) == hands.NEAR + 1
 
 
 def test_a_way_test_for_a_unit_that_is_not_hers_finds_no_tile_and_one_without_an_answer_is_no_answer():
     refuses = lambda commands: lines("WEGTEST 30: keine eigene Einheit")  # noqa: E731
-    assert hands.Hands(refuses, 2).move([30], (5, 5)) is None
+    walk = [([30], "walk", (5, 5))]
+    assert hands.Hands(refuses, 2).order(walk) == [hands.Told("no_way")]
     with pytest.raises(hands.NoAnswer):
-        hands.Hands(lambda commands: [RECEIPT], 2).move([30], (5, 5))
+        hands.Hands(lambda commands: [RECEIPT], 2).order(walk)
+
+
+def test_all_her_orders_of_a_picture_go_out_in_one_list_in_their_order():
+    # one by one each waited for the answer to the one before it: of six the last came 20 to 33 ticks after the first
+    # (belege/2026-12-26_raubzug/befehle_warten.txt)
+    sent, asked = [], []
+    h = hands.Hands(way_test(FIRE, sent, asked), 2)
+    told = h.order(
+        [
+            ([30], "walk", (140, 284)),
+            ([31, 32], "unit", 116),
+            ([33], "walk", (134, 279)),
+            ([34], "building", 45),
+        ]
+    )
+    # every walk's way test in one question, then every order behind one switch to the direct way
+    assert asked == [["wegtest", "wegtest"], ["laufDirekt"] + ["angriff"] * 4]
+    assert [c["wegtest"]["nr"] for c in sent if "wegtest" in c] == [30, 33]
+    assert [c["angriff"] for c in sent if "angriff" in c] == [
+        {"einheiten": [30], "lauf": [140, 284]},
+        {"einheiten": [31, 32], "ziel": 116},
+        {"einheiten": [33], "lauf": list(told[2].spot)},
+        {"einheiten": [34], "gebaeude": 45},
+    ]
+    assert [(one.answer, one.place) for one in told] == [
+        ("queued", 1),
+        ("queued", 2),
+        ("queued", 3),
+        ("queued", 4),
+    ]
+
+
+def test_only_the_walks_that_found_no_tile_close_by_are_asked_for_wide_and_one_without_a_way_holds_up_no_other():
+    sent, asked = [], []
+    beyond, nowhere = (50, 50), (200, 200)
+    shut = set(hands.rings(beyond, hands.NEAR)) | set(hands.rings(nowhere, hands.WIDE))
+    h = hands.Hands(way_test(shut, sent, asked), 2)
+    told = h.order([([30], "walk", nowhere), ([31], "walk", (140, 284)), ([32], "walk", beyond)])
+    assert asked == [["wegtest"] * 3, ["wegtest"] * 2, ["laufDirekt", "angriff", "angriff"]]
+    assert [one.answer for one in told] == ["no_way", "queued", "queued"]
+    assert told[1].spot == (140, 284)
+    assert hands.distance(told[2].spot, beyond) == hands.NEAR + 1
+    assert [one.place for one in told] == [0, 1, 2]
+
+
+def test_orders_without_a_walk_ask_for_no_way():
+    sent, asked = [], []
+    hands.Hands(way_test(set(), sent, asked), 2).order([([34], "building", 45), ([35], "unit", 9)])
+    assert asked == [["angriff", "angriff"]]
+
+
+def test_when_the_bridge_takes_fewer_orders_than_she_gave_that_is_no_answer():
+    one = lines("ANGRIFF eingereiht Tick 9: 1 Einheiten, Schlange 1")
+    with pytest.raises(hands.NoAnswer):
+        hands.Hands(lambda commands: one, 2).order([([34], "building", 45), ([35], "building", 46)])
 
 
 def test_an_attack_goes_out_as_one_order_on_a_unit_and_needs_the_queues_answer():
     sent = []
-    h = hands.Hands(way_test(set(), sent), 2)
-    assert h.attack([36, 37, 38], 116) is True
+    attack = [([36, 37, 38], "unit", 116)]
+    assert hands.Hands(way_test(set(), sent), 2).order(attack) == [hands.Told("queued", None, 1)]
     assert sent == [{"player": 2, "angriff": {"einheiten": [36, 37, 38], "ziel": 116}}]
     with pytest.raises(hands.NoAnswer):
-        hands.Hands(lambda commands: [RECEIPT], 2).attack([36], 116)
+        hands.Hands(lambda commands: [RECEIPT], 2).order(attack)
 
 
 def test_an_attack_the_lord_lock_took_out_is_not_given_and_one_it_only_trimmed_is():
@@ -577,12 +646,25 @@ def test_an_attack_the_lord_lock_took_out_is_not_given_and_one_it_only_trimmed_i
     barred = [
         "LORDSPERRE: Angriff auf den gegnerischen Lord 11 vor Tick 9600 verworfen (Tick 900, 1 Einheiten)"
     ]
-    assert hands.Hands(lambda commands: barred, 2).attack([32], 11) is False
+    refused = hands.Told("refused")
+    assert hands.Hands(lambda commands: barred, 2).order([([32], "unit", 11)]) == [refused]
+    # the other orders of the list go out all the same, each with its own place in the queue
+    beside = barred + lines(
+        "ANGRIFF eingereiht Tick 900: 1 Einheiten, Schlange 5",
+        "ANGRIFF eingereiht Tick 900: 2 Einheiten, Schlange 6",
+    )
+    told = hands.Hands(lambda commands: beside, 2).order(
+        [([30], "unit", 12), ([32], "unit", 11), ([33, 34], "building", 45)]
+    )
+    assert told == [hands.Told("queued", None, 5), refused, hands.Told("queued", None, 6)]
+    alone = ["LORDSPERRE: Angriff auf den gegnerischen Lord 11 allein mit unserem Lord verworfen"]
+    assert hands.Hands(lambda commands: alone, 2).order([([7], "unit", 11)]) == [refused]
     trimmed = [
         "LORDSPERRE: unser Lord aus dem Angriff auf den gegnerischen Lord genommen (Tick 9700)"
     ]
     trimmed += lines("ANGRIFF eingereiht Tick 9700: 3 Einheiten, Schlange 1")
-    assert hands.Hands(lambda commands: trimmed, 2).attack([7, 32, 33, 34], 11) is True
+    told = hands.Hands(lambda commands: trimmed, 2).order([([7, 32, 33, 34], "unit", 11)])
+    assert told == [hands.Told("queued", None, 1)]
 
 
 LOOKED = "[villagestudio]: LAGEBILD Tick 1000: 84 Einheiten, 32 Gebaeude, 0 Bodenfeuer -> abzug/lagebild.txt, gebaeude.txt, feuer.txt"
@@ -714,24 +796,18 @@ def test_a_go_with_an_answer_missing_is_no_answer_and_one_without_her_stamp_stop
         )
 
 
-def test_the_place_search_widens_up_to_its_reach_and_no_further():
-    radii = []
+def test_the_place_search_asks_once_for_its_whole_reach_and_no_further():
+    # the bridge goes outwards ring by ring: where it names fewer places than asked for, there are no more
+    asked = []
 
     def empty(commands):
-        radii.append(commands[0]["platzsuche"]["r"])
+        asked.append(commands[0]["platzsuche"]["r"])
+        assert len(asked) < 9, "she asks for ever"
         return [NOTHING]
 
-    assert hands.Hands(empty, 2).place(HUT, (344, 195)) is None
-    assert radii[0] == hands.BRIDGE_RADIUS and radii[-1] == hands.MAP_TILES
-    assert radii == sorted(set(radii))
-
-    radii.clear()
-    assert hands.Hands(empty, 2).place(HUT, (344, 195), reach=100) is None
-    assert radii == [15, 30, 60, 100]
-
-    radii.clear()
-    assert hands.Hands(empty, 2).place(HUT, (344, 195), reach=10) is None
-    assert radii == [10]
+    for reach in (hands.MAP_TILES, 100, 10, 0):
+        assert hands.Hands(empty, 2).place(HUT, (344, 195), reach=reach) is None
+    assert asked == [hands.MAP_TILES, 100, 10, 0]
 
 
 def test_skipped_places_do_not_hide_the_ones_behind_them():
@@ -766,8 +842,8 @@ def test_places_a_search_of_this_view_has_named_are_looked_through_before_the_ga
     assert [(a["mapper"], a["x"]) for a in asked] == [(51, 100), (54, 100), (51, 150)]
 
 
-def test_when_the_named_places_are_used_up_the_game_is_asked_for_many_more():
-    asked, names = [], row(400)
+def test_a_place_that_is_taken_by_now_is_passed_over_without_another_question():
+    asked, names = [], row(280)
 
     def bridge(commands):
         asked.append(commands[0]["platzsuche"]["max"])
@@ -775,25 +851,50 @@ def test_when_the_named_places_are_used_up_the_game_is_asked_for_many_more():
 
     h, known = hands.Hands(bridge, 2), {}
     assert h.place(HUT, (100, 100), known=known) == (101, 100)
-    first = asked[-1]
-    # the first one is taken: the next question asks for so many places that a row of buildings finds room
+    # nor does it come back from memory
     assert h.place(HUT, (100, 100), {(101, 100)}, known=known) == (102, 100)
-    assert first == 1 and asked[-1] == 1 + hands.SEVERAL
-    # and a place that was named and is no good any more does not come back from memory
     assert h.place(HUT, (100, 100), {(101, 100), (102, 100)}, known=known) == (103, 100)
+    assert asked == [hands.CHOICE]
 
 
-def test_a_search_without_an_answer_says_whether_it_was_a_wide_one():
-    with pytest.raises(hands.NoAnswer) as near:
-        hands.Hands(lambda c: [RECEIPT], 2).place(HUT, (344, 195))
-    assert near.value.wide is False
+def test_a_test_that_refuses_a_whole_stretch_of_land_asks_for_twice_as_many_more_each_time():
+    asked, land = [], [(x, y) for y in range(195, 205) for x in range(50, 350)]
 
-    def silent_when_wide(commands):
-        return [NOTHING] if commands[0]["platzsuche"]["r"] == hands.BRIDGE_RADIUS else [RECEIPT]
+    def bridge(commands):
+        asked.append(commands[0]["platzsuche"]["max"])
+        free = land[: asked[-1]]
+        named = " ".join("(%d,%d)" % place for place in free)
+        return ["PLATZSUCHE um (50,195): %d frei von 9 geprueft: %s" % (len(free), named), RECEIPT]
 
-    with pytest.raises(hands.NoAnswer) as far:
-        hands.Hands(silent_when_wide, 2).place(HUT, (344, 195))
-    assert far.value.wide is True
+    behind = land[5 * hands.CHOICE :]
+    found = hands.Hands(bridge, 2).place(HUT, (50, 195), fits=lambda p: p in behind)
+    assert found == behind[0]
+    assert asked == [hands.CHOICE, 3 * hands.CHOICE, 7 * hands.CHOICE]
+
+
+def test_a_spot_whose_places_have_all_been_named_is_not_asked_about_again():
+    asked, names = [], row(3)
+
+    def bridge(commands):
+        asked.append(commands[0]["platzsuche"]["x"])
+        return names(commands)
+
+    h, known = hands.Hands(bridge, 2), {}
+    nowhere = {"fits": lambda place: False, "known": known}
+    assert h.place(HUT, (100, 100), **nowhere) is None
+    assert h.place(HUT, (100, 100), **nowhere) is None
+    assert h.place(HUT, (100, 100), known=known) == (101, 100)
+    assert asked == [100]
+    # a wider reach is another question
+    assert h.place(HUT, (100, 100), reach=50, **nowhere) is None
+    assert asked == [100, 100]
+
+
+def test_a_search_without_an_answer_is_no_answer_and_remembers_nothing():
+    known = {}
+    with pytest.raises(hands.NoAnswer):
+        hands.Hands(lambda c: [RECEIPT], 2).place(HUT, (344, 195), known=known)
+    assert known == {}
 
 
 def test_a_sale_is_one_trade_command_for_her_place_with_sell_and_the_ware():
@@ -851,12 +952,9 @@ def test_an_attack_on_a_building_is_one_order_for_her_place_with_the_buildings_n
         sent.extend(commands)
         return ["[villagestudio]: ANGRIFF eingereiht Tick 700: 3 Einheiten, Schlange 3"]
 
-    h = hands.Hands(bridge, 2)
-    h.raze([74, 75, 76], 45)
+    told = hands.Hands(bridge, 2).order([([74, 75, 76], "building", 45)])
     assert sent == [{"player": 2, "angriff": {"einheiten": [74, 75, 76], "gebaeude": 45}}]
-    assert h.queue == 3
-    with pytest.raises(hands.NoAnswer):
-        hands.Hands(lambda commands: ["[villagestudio]: QUITTUNG 1"], 2).raze([74], 45)
+    assert told == [hands.Told("queued", None, 3)]
 
 
 def test_a_wall_is_dragged_like_the_click_and_what_stands_is_read_from_the_games_map_of_ways():

@@ -102,16 +102,22 @@ EVENTS = (
     "workshops_laid",  # the "blocks" of her workshops around her stockpile, the "armoury"'s place, how many "places" beside it
     "workshops_unknown",  # the game did not answer for the ground around her stockpile: she asks again next month
     "huts_torn_down",  # the "huts" of hers that stood on the "place" her next workshop goes to
-    "ways_unknown",  # the game did not give its map of ways: until she asks again her slaves go by the straight line
+    "ways_unknown",  # the game did not give its map of ways: until she asks again nobody sets off on a raid or a strike
     "raid_sent",  # the slaves "units" set off together "against" a place. "goals": the houses they are to light, [number,
     # building type, slaves, chance that one of them lights it] each; as she reckons it that costs him "gold", and
-    # "lost" of them fall; they are at the first house after "ticks"
+    # "lost" of them fall; they are at the first house after "ticks". "gather": the tile where they wait for each other, None
+    # when their way leads under fire at once
     "raids",  # what her raids have come to since the match began: "sent" slaves set off, "lost" fell; "lit": the houses
     # they lit, "spread": those their fire took, [building type, number] each, together "worth" so much gold; she had
     # reckoned with "gold" and with "fall" slaves lost, and believes the next plan as much as "believed" (0 to 1)
     "strike_sent",  # the assassins "units" set off together "against" a place, to the tile "gather" before his castle
+    "strike_wave",  # the assassins "units" go in "against" a place all at once: "goals" are the houses, [number, type, how
+    # many men], which are "worth" so much gold; "gold" is what she expects of it, less what her losses cost
     "strikes",  # what her strikes have come to since the match began: "sent" assassins set off, "lost" fell; "razed": the
     # houses they felled, [building type, number] each, together "worth" so much gold
+    "slow_look",  # a look took her "seconds": she put so many "questions" to the game and "waited" so many seconds for it.
+    # "parts": the seconds of each part of it (ai/run.py, Player.part). "fighters": beside it, the seconds she looked at
+    # her fighters meanwhile - the game runs on while she is at work on a castle
     "keep_lost",  # her keep is gone: she builds no more
     "stopped",  # a build went into the game without her place as its sender: she sends nothing more
     "no_record",  # she came into a match that was under way and has no record of it
@@ -124,7 +130,7 @@ ANSWERS = (
     "refused",  # the game did not take it
     "not_stamped",  # it went in without her place as its sender
     "no_place",  # the game offers no free place within her reach
-    "no_answer",  # a wide place search stayed without an answer
+    "no_answer",  # the place search stayed without an answer, twice in a row
     "tree_full",  # no place is left at the tree she wanted the hut at: the next one goes to another tree
 )
 RESULTS = (
@@ -191,6 +197,9 @@ REASONS = (  # why an order to her fighters was given: ai/brain/army.py REASONS,
     "gather_for_strike",
     "outnumbered",
     "lord_out_of_reach",
+    "sets_out",
+    "raid_gathers",
+    "raid_covers",
     "raid_pays",
     "threat_at_home",
     "torch_at_home",
@@ -204,6 +213,8 @@ REASONS = (  # why an order to her fighters was given: ai/brain/army.py REASONS,
     "lord_in_reach",
     "strike_gathers",
     "strike_guards",
+    "strike_waits",
+    "strike_covers",
     "strike_house",
     "strike_leaves",
     "strike_holds",
@@ -238,7 +249,7 @@ WORDS = frozenset(
     size against building allies defence index made people worth prices months stone iron chain why hops
     wheat bread fruit ale flour bows spears crossbows months_left short castle before
     stockpile granary quarter fields lost goals ticks sent lit spread fall believed gather razed blocks armoury
-    huts""".split()
+    huts seconds questions waited fighters parts lists books ground recruits workshops defences market""".split()
 )
 TEXTS = frozenset(
     """kind language match time_utc written_by commit instance folder name version map wanted answer result
@@ -246,7 +257,7 @@ TEXTS = frozenset(
 )  # the only fields that may hold text; every other field holds numbers, lists or further fields
 FIELDS = {  # what a line of each kind may carry beside its kind
     "header": "format language match time_utc written_by commit game map seed seat tick places".split(),
-    "event": "tick name place how human_entry current_ai home reach trees costs segment parent prices stone iron months worth castle before stockpile granary quarter fields lost units against goals ticks gold sent lit spread fall believed gather razed blocks armoury huts places".split(),
+    "event": "tick name place how human_entry current_ai home reach trees costs segment parent prices stone iron months worth castle before stockpile granary quarter fields lost units against goals ticks gold sent lit spread fall believed gather razed blocks armoury huts places seconds questions waited fighters parts".split(),
     "decision": "tick wanted purpose because around place answer".split(),
     "outcome": "tick order_tick wanted place unit_type number ware result".split(),
     "order": "tick verb mode purpose units around to target building unit_type number level ware because answer".split(),

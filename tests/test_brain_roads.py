@@ -1,5 +1,6 @@
-"""The map of ways her places share (ai/brain/roads.py): when it is read from the game, and the roads of her slaves on
-it. How the game walks is tested in tests/test_brain_ways.py. A small piece of land drawn by hand stands for the map."""
+"""The map of ways her places share (ai/brain/roads.py): when it is read from the game, that houses come and go on it, and
+that there is something to fear on it. How the game walks is tested in tests/test_brain_ways.py, and what there is to fear
+in tests/test_brain_cover.py. A small piece of land drawn by hand stands for the map."""
 
 import importlib.util
 from pathlib import Path
@@ -17,14 +18,13 @@ def load(name):
 
 
 roads = load("roads")
-raid = roads.raid
 LEFT, TOP, SIDE = 170, 170, 60  # the land lies in the middle of the map
 GRASS, ROCK = (
     "%x:0:1:8000:8:0",
     "0:0:0:80:8:0",
 )  # the words of the bridge: the steps that are open; nobody stands there
 HIS_KEEP, HERS = (215, 215), 2
-MARKET, HOVEL = 26, 1
+MARKET, SLAVE = 26, 71
 EMPTY = {"columns": ["number", "owner", "type", "x", "y"], "rows": []}
 
 
@@ -67,18 +67,9 @@ def read(rocks=(), table=EMPTY, tick=100):
     return found
 
 
-def house(number, corner, kind=HOVEL):
-    return raid.House(number, 4, kind, corner)
-
-
-def test_before_the_map_is_read_a_road_is_the_straight_line_to_the_nearest_side():
-    tiles, when = roads.Roads().to((100, 100), {7: house(7, (110, 100))})[7]
-    assert (tiles[0], tiles[-1], len(tiles)) == ((100, 100), (109, 100), 10)
-    assert when == [roads.PACE * step for step in range(10)]
-
-
-def test_who_stands_at_the_house_already_has_no_way_to_go():
-    assert roads.straight((109, 100), house(7, (110, 100))) == ([(109, 100)], [0])
+def looks(found):
+    """Her places look at the map: the ways as they are now."""
+    return found.scene({}, {}, [], [HIS_KEEP]).map
 
 
 def test_the_whole_map_is_read_once_and_then_the_ground_around_each_enemy_keep_once_a_month():
@@ -116,7 +107,6 @@ def test_a_map_the_game_does_not_give_is_asked_for_again_only_a_month_later():
     found.look(101, EMPTY, [], game)
     found.look(99 + roads.MONTH, EMPTY, [], game)
     assert len(game.asked) == 1 and found.map is None
-    assert found.to((200, 200), {7: house(7, (210, 200))})[7][0][-1] == (209, 200)  # straight on
     game.silent = False
     found.look(100 + roads.MONTH, EMPTY, [], game)
     assert len(game.asked) == 2 and found.map is not None
@@ -129,87 +119,101 @@ def test_after_a_load_the_map_is_read_anew():
     assert game.asked == [((0, 0), (399, 399))] * 2
 
 
-def test_a_road_leads_around_a_rock_and_says_when_a_slave_is_where():
-    wall = {(205, y) for y in range(190, 211)}
-    free = read().to((200, 200), {7: house(7, (210, 198))})[7]
-    around = read(wall).to((200, 200), {7: house(7, (210, 198))})[7]
-    assert free[0][-1] in raid.ring(house(7, (210, 198))) and len(free[0]) == 10
-    assert not wall & set(around[0]) and around[1][-1] > 2 * free[1][-1]
-    for tiles, when in (free, around):
-        assert len(tiles) == len(when) and when[0] == 0 and when == sorted(when)
-
-
-def test_a_house_no_way_leads_to_is_left_out():
-    ring = {(x, y) for x in range(208, 218) for y in range(198, 208)}
-    ring -= {(x, y) for x in range(209, 217) for y in range(199, 207)}
-    shut, free = house(7, (211, 201)), house(8, (190, 200))
-    assert sorted(read(ring).to((200, 200), {7: shut, 8: free})) == [8]
-
-
-def test_when_the_nearest_side_of_a_house_is_shut_in_another_one_is_gone_to():
-    # a rock before each tile of the near side: those tiles are open ground nobody comes to
-    corner = (211, 200)
-    near = {(210, y) for y in range(199, 205)}
-    rocks = {(209, y) for y in range(198, 206)} | {(210, 198), (210, 205)}
-    rocks |= {(211, 199), (211, 204), (211, 198), (211, 205)}
-    standing = buildings((7, 4, HOVEL, *corner))
-    tiles, _when = read(rocks, standing).to((200, 202), {7: house(7, corner)})[7]
-    assert tiles[-1] in set(raid.ring(house(7, corner))) - near
-    assert tiles[-1][0] < corner[0] + 4  # the quickest of them, not one behind the house
-
-
-def test_the_nearest_tile_beside_a_house_somebody_can_stand_on_is_gone_to():
-    corner = (211, 200)
-    beside = sorted(raid.ring(house(7, corner)), key=lambda t: (raid.math.dist(t, (200, 201)), t))
-    tiles, _when = read(set(beside[:2])).to((200, 201), {7: house(7, corner)})[7]
-    assert tiles[-1] == beside[2]
-
-
 def test_houses_of_the_list_stand_in_the_way_until_they_are_gone():
-    corner, goal = (203, 197), {7: house(7, (212, 200))}
-    standing = buildings((3, 4, MARKET, *corner))
-    found = read(table=standing)
+    found = read(table=buildings((3, 4, MARKET, 203, 197)))
     tiles = {(x, y) for x in range(203, 208) for y in range(197, 202)}
-    before = found.to((200, 199), goal)[7]
-    assert not tiles & set(before[0])
+
+    def way():
+        return looks(found).way(SLAVE, (200, 199), (211, 200)).tiles
+
+    before = way()
+    assert not tiles & set(before)
     found.look(200, EMPTY, [], Game())
-    after = found.to((200, 199), goal)[7]
-    assert tiles & set(after[0]) and after[1][-1] < before[1][-1]
+    after = way()
+    assert tiles & set(after) and len(after) <= len(before)
+
+
+def noted(found, monkeypatch):
+    """The lists of buildings that are laid on this map from now on."""
+    laid, build = [], found.map.build
+
+    def keeps(table):
+        laid.append(table)
+        return build(table)
+
+    monkeypatch.setattr(found.map, "build", keeps)
+    return laid
 
 
 def test_the_list_of_buildings_is_laid_on_the_map_once_a_view(monkeypatch):
-    found, laid = read(), []
-    monkeypatch.setattr(found.map, "build", laid.append)
+    found = read()
+    laid = noted(found, monkeypatch)
     for _twice in range(2):
-        found.to((200, 200), {7: house(7, (210, 200))})
+        looks(found)
     assert laid == [EMPTY]
     later = buildings((3, 4, MARKET, 190, 190))
     found.look(140, later, [], Game())
-    found.to((200, 200), {7: house(7, (210, 200))})
+    looks(found)
     assert laid == [EMPTY, later]
 
 
 def test_the_ground_that_was_read_again_gets_the_houses_of_the_list_again(monkeypatch):
     # two of her places at the same tick: for each of them the ground of another keep is due
-    found, laid = read(), []
-    monkeypatch.setattr(found.map, "build", laid.append)
-    later, asked = 100 + roads.MONTH, {7: house(7, (210, 200))}
+    found = read()
+    laid = noted(found, monkeypatch)
     for keep in (HIS_KEEP, (150, 200)):
-        found.look(later, EMPTY, [keep], Game())
-        found.to((200, 200), asked)
+        found.look(100 + roads.MONTH, EMPTY, [keep], Game())
+        looks(found)
     assert len(laid) == 2
 
 
-def test_without_a_house_there_is_no_road():
-    assert read().to((200, 200), {}) == {} and roads.Roads().to((200, 200), {}) == {}
+# --- what her men have to fear ---
+
+ARCHER, SPEARMAN, STORE = 22, 24, 11
 
 
-def test_where_somebody_can_stand():
-    # before the map is there everywhere; then on open ground, and nowhere off the map or under a house
-    assert roads.Roads().stands((5, 5))
-    rock = (200, 200)
-    found = read(rocks={rock})
-    assert found.stands((199, 200)) and not found.stands(rock)
-    assert not found.stands((-1, 200)) and not found.stands((200, 400))
-    built = read(table=buildings([1, 4, MARKET, 210, 210]))
-    assert not built.stands((212, 212)) and built.stands((209, 212))
+def feared(found, tile, archer=(190, 202), place=HERS):
+    """What a man loses in a tick on a tile: an archer, and a spearman near the tile who sees him."""
+    hostile = {1: archer, 2: (tile[0] + 6, tile[1])}
+    around = [tile]
+    return found.scene(hostile, {1: ARCHER, 2: SPEARMAN}, [], around, place).harm(tile)
+
+
+def test_before_the_map_is_there_nobody_knows_what_there_is_to_fear():
+    assert roads.Roads().scene({}, {}, [], [HIS_KEEP]) is None
+
+
+def test_a_house_covers_them_from_the_view_on_at_which_it_stands():
+    store, behind = (1, 4, STORE, 200, 200), (205, 202)
+    found = read()
+    assert feared(found, behind) > 0
+    for tick, table, free in ((140, buildings(store), False), (180, EMPTY, True)):
+        found.look(tick, table, [], Game())
+        assert (feared(found, behind) > 0) is free, tick
+
+
+def test_rocks_that_were_read_again_are_in_the_line_from_then_on():
+    keep, month = (200, 200), roads.MONTH
+    rocks = {(196, y) for y in range(190, 215)}
+    high = land(rocks).replace(ROCK, "0:0:0:80:200:0")
+    found = read()
+    assert feared(found, keep) > 0
+    found.look(100 + month, EMPTY, [keep], Game(high))
+    assert feared(found, keep) == 0
+
+
+def test_every_line_through_the_ground_that_was_read_again_is_looked_at_anew(monkeypatch):
+    found, told = read(), []
+    looks(found)
+    monkeypatch.setattr(found.lines, "laid", lambda places: told.append(sorted(places)))
+    found.look(100 + roads.MONTH, EMPTY, [HIS_KEEP], Game())
+    side = range(215 - roads.AROUND, 215 + roads.AROUND + 1)
+    assert told == [sorted(roads.ways.cell((x, y)) for x in side for y in side)]
+
+
+def test_all_of_her_places_share_one_map_of_lines():
+    found = read()
+    feared(found, (200, 200), place=2)
+    lines = found.lines
+    feared(found, (200, 200), place=3)
+    assert found.lines is lines and set(lines.aims) == {2, 3}

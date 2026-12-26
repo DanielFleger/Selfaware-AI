@@ -133,11 +133,13 @@ def senden(liste, warte=None, bis=None):
     Aufrufer selbst eine an (alte Messskripte), wird sie durchgereicht."""
     B = _kanal()
     without = [c for c in liste if "id" not in c]
-    for c, number in zip(without, B.new_ids(len(without)), strict=True):
+    # one number for each command and one for the list, fetched together: fetching costs two files and a lock
+    *numbers, packet = B.new_ids(len(without) + 1)
+    for c, number in zip(without, numbers, strict=True):
         c["id"] = number
     if warte is None:
-        return B.sende({"befehle": liste}, bis=bis)
-    return B.sende({"befehle": liste}, warte, bis=bis)
+        return B.sende({"befehle": liste}, bis=bis, nummer=packet)
+    return B.sende({"befehle": liste}, warte, bis=bis, nummer=packet)
 
 
 def lesen(stellen, warte=None):

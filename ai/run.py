@@ -77,6 +77,12 @@ REPO = os.path.dirname(HERE)
 os.environ.setdefault("SHC_INSTANZ", "vanilla")
 sys.path.insert(0, os.path.join(REPO, "src"))
 
+from selfaware.game.ucp.shared_file import (  # noqa: E402 - after the path to it is known
+    GENERIC_READ,
+    kernel,
+    open_shared,
+)
+
 
 def building_names(say, page=None):
     """The game's German building names by type, from the lexicon (ai/eye/eye_page.py). {} when the game's German
@@ -131,6 +137,14 @@ SAMURAI = 17  # source: measured 22.12.2026, probe 1 - the eye shows aiType 17 o
 HER_COMPUTER = (
     SAMURAI - 1
 )  # source: measured 24.12.2026 - the Rat read aiType 2 and computer player (currentAI) 1; hers by the same rule
+# what an order for her units goes at, for hands.order; the verbs not named here are walks to a tile
+WHAT = {"attack": "unit", "burn": "building", "raze": "building"}
+SLOW_LOOK = 0.5  # source: own choice SAI 26.12.2026 - seconds: a look that took her so long is written down (slow)
+# source: own choice SAI 26.12.2026, not measured - Daniel's to decide: ticks after which she looks at her fighters again while
+# she is at work on a castle. Without such work the lists of a place lay 32 to 38 ticks apart (middle of each match,
+# belege/2026-12-26_raubzug/blinde_zeit.txt), so that a look without much work is not interrupted
+GLANCE = 40
+SLOW_PART = 0.05  # source: own choice SAI 26.12.2026 - with the parts of it that took so long
 SEATS = "seats.txt"  # next to the bridge; the same file ai/eye/eye.lua reads (SEATS there)
 RECRUIT_SHOWN_WITHIN = (
     64  # source: measured 24.12.2026, team probes 2 to 7 (BEFEHLE.md section 7) - the eye shows a
@@ -425,9 +439,15 @@ class Player:
         stance="conquer",
         retool=False,
         board=None,
+        clock=time.perf_counter,
     ):
         self.send, self.table, self.read_file, self.say = self.watched(send), table, read_file, say
         self.seat_kept = seat_kept
+        # how long the parts of this look took her, and (how many questions she put to the game, how long she waited for it)
+        self.clock, self.took, self.waited = clock, {}, (0, 0.0)
+        # what is done before each question she puts to the game while she is at work on her castle (Seats.glance), and
+        # how long that has taken her in this look
+        self.between, self.at_work, self.glanced = None, False, 0.0
         # whether she goes for the lords ("conquer") or defends and raids only ("defend"): ai/samurai/ai.json, read
         # by her starter; ai/brain/army.py says what each means
         self.stance = stance
@@ -474,7 +494,16 @@ class Player:
         24.12.2026). Whatever she had asked: NotStamped."""
 
         def sent(commands):
-            lines = send(commands)
+            began = self.clock()
+            if self.at_work and self.between is not None:
+                waited = self.waited
+                self.between()  # raises NotStamped when that stops one of her places: then this is not sent either
+                now, self.waited = self.clock(), waited
+                self.glanced, began = self.glanced + now - began, now
+            try:
+                lines = send(commands)
+            finally:
+                self.waited = self.waited[0] + 1, self.waited[1] + self.clock() - began
             if any(hands.UNSTAMPED in line for line in lines):
                 raise hands.NotStamped(" ".join(lines))
             return lines
@@ -493,6 +522,8 @@ class Player:
             False
         )
         self.came, self.memory, self.snapped = "fresh", [], None
+        # the tick at which her fighters were led last, and the picture her council had of it
+        self.led = self.pictured = None
         self.lists_failed = self.views_to_wait = 0
         self.cost, self.no_place, self.bad, self.told = {}, set(), set(), set()
         # everything a building costs, by its code name; what a piece of each ware sells for; where stone and iron
@@ -568,9 +599,9 @@ class Player:
         self.food_low = None  # the least food in her store at her views of the game month that runs
         self.no_place_said = set()  # the buildings she has said "no free place" of in this match
         self.pit_tiles, self.pit_asked, self.pit_bad = None, {}, set()
-        self.full = (
-            set()
-        )  # the buildings the map had no place for in this game month (a part of no_place)
+        # the buildings the map had no place for in this game month (a part of no_place), and those whose last place search
+        # stayed without an answer
+        self.full, self.unanswered = set(), set()
         # the enemies she does not raise her host against now (-> the fighters at his castle when she stopped),
         # and (enemy, size) of the host she last raised
         self.held, self.raising = {}, None
@@ -585,6 +616,9 @@ class Player:
             None  # (game month, what her raids had come to) of her last line about them
         )
         self.strikes_told = None  # the same for her strikes
+        self.over_at = (
+            set()
+        )  # the enemies at whose castle no wave of hers is worth it any more, as she has said
         self.failed = {}  # part of her army -> what last went wrong in it, as she has said it
         # hut of hers -> the tree she ordered it for; trees no place is left at; her stockpiles and her quarries
         # in the list of this view; ware -> the pieces she keeps of it
@@ -739,12 +773,43 @@ class Player:
         sat = self.sat
         if not (self.seated(view) and sat and self.supplied(view)):
             return None  # the view that shows the place as hers ends with that: she takes stock and plays from the next
-        seen, trouble = self.look(view)
-        self.snapshot(seen)
-        built = self.play(view, seen)
+        self.took, self.waited, self.glanced, began = {}, (0, 0.0), 0.0, self.clock()
+        try:
+            with self.part("lists"):
+                seen, trouble = self.look(view)
+                self.snapshot(seen)
+            built = self.play(view, seen)
+        finally:
+            self.slow(view["tick"], self.clock() - began - self.glanced)
         if trouble is not None:
             raise trouble  # said like any other trouble of a view - after she has played what needs no list
         return built
+
+    @contextlib.contextmanager
+    def part(self, name):
+        """A part of a look: how long it took her is added to `took`, without the looks at her fighters in between."""
+        began, glanced = self.clock(), self.glanced
+        try:
+            yield
+        finally:
+            took = self.clock() - began - (self.glanced - glanced)
+            self.took[name] = self.took.get(name, 0.0) + took
+
+    def slow(self, tick, seconds):
+        """A look that took her long is written down with what took the time (without the looks at her fighters in between:
+        `fighters` says how long those took)."""
+        if seconds >= SLOW_LOOK:
+            parts = sorted(self.took.items(), key=lambda part: -part[1])
+            self.note(
+                "event",
+                tick,
+                name="slow_look",
+                seconds=round(seconds, 2),
+                questions=self.waited[0],
+                waited=round(self.waited[1], 2),
+                fighters=round(self.glanced, 2),
+                parts={name: round(took, 2) for name, took in parts if took >= SLOW_PART},
+            )
 
     def leads(self, view):
         """True while the eye shows fighters of hers or a post to recruit some at: only then is there anybody to lead
@@ -1009,10 +1074,9 @@ class Player:
                     left_out.add(spot)
                 elif line["answer"] in ("no_place", "no_answer") and line["wanted"] in self.types:
                     self.no_place.add(line["wanted"])
-                    if line["answer"] == "no_place":
-                        # asked again the next month, as in the match itself (the third checker's P13: after
-                        # a restart or a load "no place" held for the rest of the match)
-                        self.full.add(line["wanted"])
+                    # asked again the next month, as in the match itself (the third checker's P13: after a
+                    # restart or a load "no place" held for the rest of the match)
+                    self.full.add(line["wanted"])
             elif (
                 line["kind"] == "outcome" and "wanted" in line
             ):  # of a build; a recruit order's names no building
@@ -1284,9 +1348,14 @@ class Player:
         return {place: tile for place, tile in self.castles.items() if self.keep_types(view, place)}
 
     def play(self, view, seen=None):
-        """One view of the match as her place: the picture of it, then what she builds, the tax and the rations, whom
-        she recruits and what her fighters do. `seen` are the lists of this view (look), or None - then she is blind
-        for the units and her fighters keep the orders they have."""
+        """One view of the match as her place: the picture of it and what her fighters do, then her castle - what she builds,
+        the tax and the rations, whom she recruits. `seen` are the lists of this view (look), or None - then she is
+        blind for the units and her fighters keep the orders they have.
+        Her fighters come first, and between two questions about her castle they are looked at again (glance): the game
+        runs on while she asks it - 23 to 38 questions of about 0.07 seconds at the beginning of a game month. Her
+        fighters came last until 26.12.2026. In the 14 records of that night the lists of a place lay more than 80
+        ticks apart for 12 to 59 of 100 ticks, 376 at most, and 483 of 953 slaves fell in such a gap (blinde_zeit.txt
+        and fragen_ans_spiel.txt in belege/2026-12-26_raubzug)."""
         tick = view["tick"]
         if self.stopped:
             return None
@@ -1295,6 +1364,56 @@ class Player:
                 self.note("event", tick, name="keep_lost", place=self.slot)
             self.unclaim()
             return None
+        with self.part("fighters"):
+            picture, trouble = self.sight(view, seen), None
+            try:
+                self.lead(view, picture)
+            except hands.NotStamped:
+                raise
+            except Exception as error:
+                # said like any other trouble of a view, but after the rest of it: she does not stop building for it
+                trouble = error
+        if self.stopped:
+            return None
+        self.at_work = True
+        try:
+            built = self.work(view, picture, seen)
+        finally:
+            self.at_work = False
+        if trouble is not None:
+            raise trouble
+        return built
+
+    def glance(self, view):
+        """Her fighters once more, while she or another place of hers is at work on a castle. `view` is what the eye shows by
+        now. Only in the match she plays and only when GLANCE ticks have passed since they were led last: a load, the end of
+        the match, her keep lost - all that is for her next look (take)."""
+        if not self.due(view):
+            return
+        self.led = view["tick"]
+        seen, _trouble = self.look(view)  # when it cannot be had, her next look says so
+        if seen is None:
+            return
+        self.last = view
+        self.snapshot(seen)
+        self.lead(view, self.sight(view, seen))
+
+    def due(self, view):
+        """True when her fighters are to be looked at again in the match this view shows."""
+        last = self.last
+        return bool(
+            self.led is not None
+            and view["tick"] - self.led >= GLANCE
+            and view.get("view") == MATCH_VIEW
+            and (view.get("seed"), view.get("map")) == (last.get("seed"), last.get("map"))
+            and not (self.outside or self.load_seen(view))
+            and self.keep_types(view, self.slot)
+            and self.leads(view)
+        )
+
+    def sight(self, view, seen):
+        """The picture of this view for her fighters, and for what she reckons with on her castle (situation.read)."""
+        tick = view["tick"]
         # the list is looked at for her play only while there is somebody to lead or to wait for
         leading = seen is not None and self.leads(view)
         units = situation.units_seen(seen["units"], self.slot) if leading else None
@@ -1319,23 +1438,12 @@ class Player:
             )
         if units:
             self.lock(tick, units, self.slot)
-        # her trees and the places the game has named are asked for once a view
-        self.trees_read, self.known_places = False, {}
-        self.doors, self.other_doors, self.built = None, None, []
-        self.stores, self.huts, self.farms = [], [], None
-        self.wells, self.own_tiles, self.corners = [], None, None
-        self.piles, self.quarries, self.slots = [], [], None
-        self.fletchers, self.stone_piles, self.tethers, self.blocks = [], [], [], []
-        self.hut_numbers, self.shop_sites, self.far_doors, self.wood_at = {}, set(), set(), []
-        self.to_clear = None
-        if seen:
+        if seen and picture["home"] is not None:
             listed = seen["buildings"]
-            self.castle_seen(listed)
-            if picture["home"] is not None:
-                picture["houses"] = raid.houses(listed, picture["enemies"])
-                mine = layout.tiles_of(listed, self.slot)
-                picture["torches"] = army.torches(units or (), picture["enemies"], mine)
-                picture["estate"] = mine
+            picture["houses"] = raid.houses(listed, picture["enemies"])
+            mine = layout.tiles_of(listed, self.slot)
+            picture["torches"] = army.torches(units or (), picture["enemies"], mine)
+            picture["estate"] = mine
         # what her other places' slaves go at counts in her plans (Daniel 25.12.2026: "[his words, kept local]")
         picture["claimed"] = {}
         for place, taken in self.board.items():
@@ -1356,34 +1464,54 @@ class Player:
             out[enemy] = out.get(enemy, 0) + number
         picture["engaged"] = {place for place, n in out.items() if n >= army.strike.SMALLEST}
         self.survey(tick, picture, seen)
-        self.settle_builds(view)
-        self.books(view, picture)
+        return picture
+
+    def work(self, view, picture, seen):
+        """What this view brings for her castle: her books, her stockpile, whom she recruits, what she builds, her market."""
+        # her trees and the places the game has named are asked for once a view
+        self.trees_read, self.known_places = False, {}
+        self.doors, self.other_doors, self.built = None, None, []
+        self.stores, self.huts, self.farms = [], [], None
+        self.wells, self.own_tiles, self.corners = [], None, None
+        self.piles, self.quarries, self.slots = [], [], None
+        self.fletchers, self.stone_piles, self.tethers, self.blocks = [], [], [], []
+        self.hut_numbers, self.shop_sites, self.far_doors, self.wood_at = {}, set(), set(), []
+        self.to_clear = None
+        if seen:
+            self.castle_seen(seen["buildings"])
+        with self.part("books"):
+            self.settle_builds(view)
+            self.books(view, picture)
         self.open_needs, self.mustered = [], 0
-        self.divide(view, picture)
-        if self.moving(view, picture, seen):
+        with self.part("ground"):
+            self.divide(view, picture)
+            moving = self.moving(view, picture, seen)
+        if moving:
             return None  # her old stockpile is torn down and not gone yet: the wood the eye still shows is gone with it
-        self.muster(view, picture)
-        self.lay_out(view, picture)
-        built = self.build_and_move(view, picture)
-        self.clear_ground(view, picture, seen)
-        self.tools(view, picture)
-        self.fortify(view, picture, built)
-        self.provide(view, picture)
-        self.supply(view, picture)
-        self.trade(view, picture)
-        self.lead(view, picture)
+        with self.part("recruits"):
+            self.muster(view, picture)
+        with self.part("workshops"):
+            self.lay_out(view, picture)
+        with self.part("building"):
+            built = self.build_and_move(view, picture)
+            self.clear_ground(view, picture, seen)
+            self.tools(view, picture)
+        with self.part("defences"):
+            self.fortify(view, picture, built)
+        with self.part("market"):
+            self.provide(view, picture)
+            self.supply(view, picture)
+            self.trade(view, picture)
         return built
 
     def survey(self, tick, picture, seen):
-        """The map of ways for her raids and her strikes, as far as it is due, and the roads on it. When the game does not
-        answer, a road is the straight line until she asks again, a game month later."""
-        side = {self.slot, *picture["allies"]}
-        picture["roads"] = lambda start, houses: self.roads.to(start, houses, side)
-        picture["around"] = lambda start, goals, shut: self.roads.around(start, goals, shut, side)
-        picture["stands"] = self.roads.stands
+        """The map of ways for her raids and her strikes, as far as it is due, and what they have to fear on it. When the game
+        does not answer, nobody sets off until she asks again, a game month later."""
+        picture["scene"] = None
         raiding = picture["army"]["raiders"] or picture["idle_peasants"] >= army.SPARE
-        wanted = raiding or picture["units"].get(army.ASSASSIN)
-        if not (picture["houses"] and wanted):
+        # her assassins need to see where they stand when their enemies have no house left, too
+        wanted = picture["units"].get(army.ASSASSIN) or (raiding and picture["houses"])
+        if picture["houses"] is None or not wanted:
             return
         try:
             self.roads.look(
@@ -1394,6 +1522,33 @@ class Player:
             )
         except (hands.NoAnswer, ValueError):
             self.note("event", tick, name="ways_unknown")
+        if self.roads.map is None:
+            return
+        reckoned = []
+
+        def scene():
+            """What her men have to fear at this picture: reckoned once, and only when one of them needs it."""
+            if not reckoned:
+                # one tile does for all who stand so near to it: it says only which shooters are looked at
+                men = {
+                    tuple(at // 8 * 8 for at in picture["positions"][nr])
+                    for nr, kind in picture["kinds"].items()
+                    if kind in (army.ASSASSIN, army.SLAVE) and nr in picture["positions"]
+                }
+                keeps = [picture["keeps"][e] for e in picture["enemies"] if e in picture["keeps"]]
+                lords = list(picture["lord_tiles"].values())
+                reckoned.append(
+                    self.roads.scene(
+                        picture["hostile"],
+                        picture["hostile_kinds"],
+                        lords,
+                        [*men, *keeps],
+                        self.slot,
+                    )
+                )
+            return reckoned[0]
+
+        picture["scene"] = scene
 
     def divide(self, view, picture):
         """Once a match, before she builds anything: how the ground around her keep is divided (ai/brain/ground.py) -
@@ -2391,17 +2546,18 @@ class Player:
             self.council.walled
         )  # enemies whose lord her men could not get at
         reckoned["held"] = self.hold(tick, reckoned)
-        strikes = self.council.strikes
-        reckoned["strike"] = strikes.offer(picture)
-        reckoned["strikers_waiting"] = len(strikes.waits(picture))
+        # her council may have seen a later picture than this one (glance): it knows men this one does not show
+        latest, strikes = self.pictured, self.council.strikes
+        reckoned["strike"] = strikes.offer(latest)
+        reckoned["strikers_waiting"] = len(strikes.waits(latest))
         reckoned["strikes_sent"] = strikes.tally["sent"]
-        if free >= army.SPARE and picture["houses"]:
-            gathers = army.beside(picture["home"])
-            taken = {**picture["claimed"], **strikes.claims()}
+        if free >= army.SPARE and latest["houses"]:
+            gathers = army.beside(latest["home"])
+            taken = {**latest["claimed"], **strikes.claims()}
             reckoned["raid"] = self.council.raids.offer(
-                dict(picture, gathers=gathers, claimed=taken)
+                dict(latest, gathers=gathers, claimed=taken)
             )
-            reckoned["raiders_waiting"] = self.council.raids.waits(picture)
+            reckoned["raiders_waiting"] = self.council.raids.waits(latest)
         self.open_needs = army.needs(reckoned)
         host = next((need for need in self.open_needs if need["purpose"] == "host"), None)
         if host and (not self.raising or self.raising[0] != host["against"]):
@@ -2570,12 +2726,13 @@ class Player:
             )
 
     def lead(self, view, picture):
-        """Her fighters: what her council decides for this picture (ai/brain/army.py), handed to the game order by
-        order. An order goes out once; one that could not be handed over is taken back, so that the next picture
-        brings it again. She says how she plays when that changes."""
+        """Her fighters: what her council decides for this picture (ai/brain/army.py), handed to the game in one go. An
+        order goes out once; one that could not be handed over is taken back, so that the next picture brings it
+        again. She says how she plays when that changes."""
         if self.stopped:
             return
         tick = view["tick"]
+        self.led, self.pictured = tick, picture
         orders = self.council.decide(picture)
         for part, what in self.council.trouble:
             if self.failed.get(part) != what:  # once, not at every view
@@ -2608,26 +2765,19 @@ class Player:
         back_on_guard = self.council.mode == "guard" and self.top != "guard"
         if orders:  # a view without an order tells nothing: before her first fighters there is nothing to say
             self.top = self.council.mode
-        for done, order in enumerate(orders):
+        for order in orders:
             self.announce(tick, order, picture, back_on_guard)
-            try:
-                self.hand_on(tick, order["mode"], order, picture["positions"])
-            except hands.NoAnswer:
-                for missed in orders[done:]:
-                    self.council.forget(missed["units"])
-                raise
-            if self.stopped:
-                return
+        self.hand_on(tick, orders, picture["positions"])
 
     def strikes_out(self, tick, picture):
-        """Her assassins set off: against whom, and what she reckons with there. And once a game month what her strikes have
-        come to."""
+        """Her assassins set off: against whom, and what she reckons with there. A wave of them begins: which houses, and what
+        she expects of it. And once a game month what her strikes have come to."""
         strikes = self.council.strikes
         for squad in strikes.sent:
             self.say(
                 "Takt %d: %d Meuchelmörder ziehen zusammen gegen Platz %d los. An seiner Burg stehen jetzt %d Kämpfer. "
-                "Sie gehen außen herum nach (%d,%d), wo seine Schützen nicht hinreichen, warten dort aufeinander und "
-                "reißen dann zusammen seine Gebäude ab."
+                "Sie sammeln sich bei (%d,%d), wo sie keiner seiner Soldaten sieht. Dann gehen alle zugleich los, jeder zu "
+                "einem eigenen Gebäude."
                 % (
                     tick,
                     len(squad.units),
@@ -2644,6 +2794,39 @@ class Player:
                 against=squad.enemy,
                 gather=list(squad.gather),
             )
+        for enemy, units, count, gain in strikes.waves:
+            goals = [
+                [number, picture["houses"][number].kind, men]
+                for number, men in sorted(count.items())
+            ]
+            kinds = [kind for _number, kind, _men in goals]
+            worth = sum(raid.WORTH.get(kind, 0) for kind in kinds)
+            names = ", ".join(
+                HOUSES[kind] + (" (%d mal)" % kinds.count(kind) if kinds.count(kind) > 1 else "")
+                for kind in sorted(set(kinds), key=lambda kind: (-raid.WORTH.get(kind, 0), kind))
+            )
+            self.say(
+                "Takt %d: Welle gegen Platz %d: %d Meuchelmörder gehen aus der Deckung zugleich an %d Gebäude: %s. Die sind "
+                "%d Gold wert. Nach Abzug ihrer Verluste rechnet sie mit %d Gold Gewinn."
+                % (tick, enemy, len(units), len(goals), names, worth, round(gain))
+            )
+            self.note(
+                "event",
+                tick,
+                name="strike_wave",
+                units=units,
+                against=enemy,
+                goals=goals,
+                worth=worth,
+                gold=round(gain),
+            )
+        over = {squad.enemy: len(squad.units) for squad in strikes.squads if squad.over}
+        for enemy in sorted(set(over) - self.over_at):
+            self.say(
+                "Takt %d: Für ihre Meuchelmörder bei Platz %d (%d) lohnt sich keine Welle mehr. Sie bleiben dort in "
+                "Deckung: Was er neu baut, reißen sie ab." % (tick, enemy, over[enemy])
+            )
+        self.over_at = set(over)
         month, tally = tick // economy.MONTH_TICKS, strikes.tally
         now = (tally["sent"], tally["lost"], sum(tally["razed"].values()))
         if self.strikes_told is None:
@@ -2669,22 +2852,27 @@ class Player:
         )
 
     def raids_out(self, tick):
-        """A squad of her slaves sets off: where to, and what she reckons it costs him and her. And once a game month what
-        all her raids have come to - whether they were worth it (Daniel 24.12.2026: "[his words, kept local]")."""
+        """A squad of her slaves sets off: where to, where they gather, and what she reckons it costs him and her. And once a
+        game month what all her raids have come to - whether they were worth it (Daniel wants her to judge her own plans,
+        24.12.2026)."""
         raids = self.council.raids
         sent, raids.sent = raids.sent, []
-        for units, found, kinds in sent:
+        for units, found, kinds, gather in sent:
             goals = ", ".join(
                 HOUSES[kinds[goal]] + (" (%d)" % number if number > 1 else "")
                 for goal, number in sorted(found.goals.items(), key=lambda g: (-g[1], g[0]))
             )
             self.say(
-                "Takt %d: %d Sklaven ziehen zusammen gegen Platz %d los. Ziele: %s. Nach ihrer Rechnung kostet das ihn "
+                "Takt %d: %d Sklaven ziehen zusammen gegen Platz %d los.%s Ziele: %s. Nach ihrer Rechnung kostet das ihn "
                 "%d Gold, und %d von ihnen fallen (%d Gold)."
                 % (
                     tick,
                     len(units),
                     found.owner,
+                    " Sie sammeln sich bei (%d,%d), wo sie noch niemand trifft, und gehen dann alle zugleich hinein."
+                    % gather
+                    if gather
+                    else "",
                     goals,
                     round(found.gold),
                     round(found.lost),
@@ -2701,6 +2889,7 @@ class Player:
                     [goal, kinds[goal], number, round(found.chances[goal], 3)]
                     for goal, number in sorted(found.goals.items())
                 ],
+                gather=list(gather) if gather else None,
                 gold=round(found.gold),
                 lost=round(found.lost, 1),
                 ticks=found.ticks,
@@ -2751,8 +2940,14 @@ class Player:
         when guarding is all her fighters do again (`back_on_guard`), once. That a host turns back is said
         every time."""
         mode, because = order["mode"], order["because"]
-        if mode == "raid" or because["reason"] == "strike_gathers":
-            return  # raids_out and strikes_out have said it, once for a squad
+        if mode == "raid" or because["reason"] in (
+            "sets_out",
+            "strike_gathers",
+            "strike_covers",
+            "strike_waits",
+            "strike_holds",
+        ):
+            return  # raids_out and strikes_out have said it, once for a squad and once for a wave
         if because["reason"] in ("outnumbered", "lord_out_of_reach"):
             pass
         elif mode == "guard":
@@ -2897,15 +3092,10 @@ class Player:
                 enemy,
                 HOUSES[picture["houses"][order["building"]].kind],
             )
-        if why == "strike_holds":
-            return (
-                "Takt %d: Für ihre %d Meuchelmörder bei Platz %d ist nichts mehr zu tun. Sie bleiben dort: Was er neu baut, "
-                "reißen sie ab." % (tick, sent, enemy)
-            )
         if why == "strike_leaves":
             return (
-                "Takt %d: %d Meuchelmörder verlassen die Burg von Platz %d: Was dort noch steht, ist weniger wert als sie. "
-                "Draußen reißen sie weiter ab." % (tick, sent, enemy)
+                "Takt %d: %d Meuchelmörder %s bei Platz %d in Deckung, bis die nächste Welle losgeht: Allein ist dort "
+                "kein Gebäude den Beschuss wert." % (tick, sent, "geht" if one else "gehen", enemy)
             )
         return "Takt %d: %d Meuchelmörder %s bei Platz %d eine Wache an (%s)." % (
             tick,
@@ -2915,53 +3105,58 @@ class Player:
             FOES.get(picture["hostile_kinds"].get(order["target"]), "Kämpfer"),
         )
 
-    def hand_on(self, tick, mode, order, positions):
-        """One order of her council to the game, and into the record with what the game answered. An order the game
-        takes no tile for is taken back from the council, so that it comes again - but the game is asked again only
-        when the first of its units is another one or stands elsewhere: the same question would get the same answer."""
-        verb, units = order["verb"], order["units"]
-        told = {"verb": verb, "mode": mode, "units": units, "because": order["because"]}
-        try:
-            if verb == "attack":
-                told["target"] = order["target"]
-                given = self.hands.attack(units, order["target"])
-                told["answer"] = "queued" if given else "refused"
-                if given:
-                    self.council.queued(order["target"], self.hands.queue)
-            elif verb in ("burn", "raze"):
-                told["building"] = order["building"]
-                self.hands.raze(units, order["building"])
-                told["answer"] = "queued"
-            else:  # to guard at a tile or to move to one: both are a walk there
-                around = order[army.AIM[verb]]
-                asked, first = (verb, tuple(around)), (units[0], positions.get(units[0]))
-                if self.no_way.get(asked) == first:
-                    self.council.forget(units)
-                    return
-                told["around"] = list(around)
-                spot = self.hands.move(units, around)
-                told["to"] = None if spot is None else list(spot)
-                told["answer"] = "queued" if spot else "no_way"
-                if spot is None:
-                    self.no_way[asked] = first
-                    self.council.forget(units)
-                else:
-                    self.no_way.pop(asked, None)
-        except hands.NotStamped:
-            self.note("order", tick, answer="not_stamped", **told)
-            self.halt(tick, "Ein Befehl an ihre Einheiten")
+    def hand_on(self, tick, orders, positions):
+        """The orders of her council to the game, all in one go (hands.order), and into the record with what became of each. An
+        order the game takes no tile for is taken back from the council, so that it comes again - but the game is asked
+        again only when the first of its units is another one or stands elsewhere: the same question would get the same
+        answer. When the bridge does not answer for all of them, all of them come again."""
+        go = []
+        for order in orders:
+            verb, units = order["verb"], order["units"]
+            what, aim = WHAT.get(verb, "walk"), order[army.AIM[verb]]
+            first = (units[0], positions.get(units[0]))
+            if what == "walk" and self.no_way.get((verb, tuple(aim))) == first:
+                self.council.forget(units)
+                continue
+            go.append((order, what, aim, first))
+        if not go:
             return
-        self.note("order", tick, **told)
-        if told["answer"] == "no_way":
-            self.once(
-                "Takt %d: Das Spiel nimmt bei (%d,%d) kein Feld als Ziel an. Die Einheiten bleiben, wo sie sind."
-                % ((tick,) + tuple(around))
-            )
-        elif told["answer"] == "refused":
-            self.once(
-                "Takt %d: Die Lord-Sperre des Befehlskanals hat den Angriff auf Einheit %d verworfen."
-                % (tick, order["target"])
-            )
+        try:
+            answers = self.hands.order([(order["units"], what, aim) for order, what, aim, _ in go])
+        except hands.NoAnswer:
+            for order, *_ in go:
+                self.council.forget(order["units"])
+            raise
+        except hands.NotStamped:
+            answers = [hands.Told("not_stamped")] * len(go)
+        for (order, what, aim, first), told in zip(go, answers, strict=True):
+            verb, units = order["verb"], order["units"]
+            line = {name: order[name] for name in ("verb", "mode", "units", "because")}
+            if what == "walk":
+                line["around"] = list(aim)
+                line["to"] = None if told.spot is None else list(told.spot)
+            else:
+                line[army.AIM[verb]] = aim
+            self.note("order", tick, **line, answer=told.answer)
+            if told.answer == "no_way":
+                self.no_way[verb, tuple(aim)] = first
+                self.council.forget(units)
+                self.once(
+                    "Takt %d: Das Spiel nimmt bei (%d,%d) kein Feld als Ziel an. Die Einheiten bleiben, wo sie sind."
+                    % ((tick,) + tuple(aim))
+                )
+            elif told.answer == "refused":
+                self.once(
+                    "Takt %d: Die Lord-Sperre des Befehlskanals hat den Angriff auf Einheit %d verworfen."
+                    % (tick, aim)
+                )
+            elif told.answer == "queued" and what == "walk":
+                self.no_way.pop((verb, tuple(aim)), None)
+                self.council.taken(units, told.spot)
+            elif told.answer == "queued" and what == "unit":
+                self.council.queued(aim, told.place)
+        if answers[0].answer == "not_stamped":
+            self.halt(tick, "Ein Befehl an ihre Einheiten")
 
     def orchard(self, tick):
         """(may an apple farm be planted now, does it begin a new group) - the catalog's eco.seasoning, layout.py says
@@ -4404,16 +4599,21 @@ class Player:
             place = self.hands.place(
                 self.table[code], around, self.bad, reach, self.allowed(code), self.known_places
             )
-        except hands.NoAnswer as error:
-            if not error.wide:
-                raise
+        except hands.NoAnswer:
+            if code not in self.unanswered:
+                self.unanswered.add(code)
+                raise  # her next look asks again
+            # twice in a row: what she wants next must not wait for this one
+            self.unanswered.discard(code)
             self.no_place.add(code)
+            self.full.add(code)
             self.say(
-                "Takt %d: Die weite Platzsuche für %s blieb ohne Antwort. Sie lässt %s in diesem Gefecht aus."
-                % (tick, self.name(code), self.name(code))
+                "Takt %d: Die Platzsuche für %s blieb zweimal ohne Antwort. Sie fragt im nächsten Monat wieder danach."
+                % (tick, self.name(code))
             )
             self.decided(tick, code, s, around, None, "no_answer", chosen)
             return None
+        self.unanswered.discard(code)
         if place is None and at_tree:
             # no place is left at this tree: her next hut goes to another one
             self.full_trees.add(around)
@@ -4512,10 +4712,12 @@ class Seats:
     its own - or one Player for the place Daniel named with --slot. Where no place shows SamurAI and none was named,
     one Player looks for her place as before (the match's record, else she says that she finds none).
     `also` are places she plays as well, whoever sits there (--also: the human's place in a probe match).
-    `make(place, how, say)` builds a Player; `say` prints a line for Daniel."""
+    `make(place, how, say)` builds a Player; `say` prints a line for Daniel. `fresh()` gives what the eye shows by now, or
+    None: with it she looks at the fighters of all her places while one of them is at work on its castle (glance)."""
 
-    def __init__(self, make, say, slot=None, also=()):
+    def __init__(self, make, say, slot=None, also=(), fresh=None, clock=time.perf_counter):
         self.make, self.say, self.slot, self.also = make, say, slot, tuple(also)
+        self.fresh, self.clock, self.glancing, self.next_glance = fresh, clock, False, None
         # place -> Player; None: the one that looks for her place. One stands ready from the start: for the place Daniel
         # named, else the one that looks for her place - until a match shows where SamurAI sits
         self.players = {}
@@ -4533,6 +4735,43 @@ class Seats:
         self.players[place] = self.make(place, how, self.voice(place))
         self.players[place].board, self.players[place].roads = self.board, self.roads
         self.players[place].fronts = self.fronts
+        self.players[place].between = self.glance
+
+    def glance(self):
+        """Between two questions one of her places puts to the game about its castle: the fighters of every place that were
+        led long enough ago are looked at again (Player.glance). Her castle gets at least as much time as these looks took:
+        in a fast game with many men out, the work of a game month would never end otherwise. When one of her places
+        has stopped, the one at work sends nothing more (step)."""
+        began = self.clock()
+        if self.glancing or not self.fresh or (self.next_glance or began) > began:
+            return
+        self.glancing = True
+        try:
+            for place, player in self.players.items():
+                view = self.fresh()
+                if view is None:
+                    return
+                try:
+                    player.glance(view)
+                except hands.NotStamped:
+                    player.halt(view["tick"], "Ein Befehl")
+                except Exception as error:
+                    self.troubled(place, view, error)
+                if player.stopped:
+                    raise hands.NotStamped("place %s" % place)
+        finally:
+            self.glancing, now = False, self.clock()
+            self.next_glance = now + (now - began)
+
+    def troubled(self, place, view, error):
+        """One place's trouble must not stop the others: said once, not at every view."""
+        text = "%s: %s" % (type(error).__name__, error)
+        if self.trouble.get(place) != text:
+            self.trouble[place] = text
+            self.voice(place)(
+                "Takt %s: Das ging nicht (%s). SamurAI versucht es mit den nächsten Ansichten wieder."
+                % (view.get("tick"), text)
+            )
 
     def places(self, view):
         """The places she plays in the match this view shows."""
@@ -4566,23 +4805,24 @@ class Seats:
                 how = "told" if self.slot is not None or place in self.also else "shown"
                 self.seat(place, how)
         self.name_places(view, wanted)
-        for place in wanted:
+        for turn, place in enumerate(wanted):
+            if turn and self.fresh:
+                # the game has run on while she was at work for the place before
+                now = self.fresh()
+                if now is None or any(now.get(n) != view.get(n) for n in ("view", "seed", "map")):
+                    break  # what has become of the match her next view tells
+                view = now
             try:
                 self.players[place].step(view)
                 self.trouble.pop(place, None)
-            except Exception as error:  # one place's trouble must not stop the others; said once, not at every view
-                text = "%s: %s" % (type(error).__name__, error)
-                if self.trouble.get(place) != text:
-                    self.trouble[place] = text
-                    self.voice(place)(
-                        "Takt %s: Das ging nicht (%s). SamurAI versucht es mit den nächsten Ansichten wieder."
-                        % (view.get("tick"), text)
-                    )
-        # a command without her stamp may have been any place's (the bridge stamps an order for units a tick or more
-        # after it took it): when one place has stopped for that, they all stop
-        if any(player.stopped for player in self.players.values()):
-            for player in self.players.values():
-                player.halt(view.get("tick", 0), "Ein Befehl eines ihrer Plätze")
+            except Exception as error:
+                self.troubled(place, view, error)
+            # a command without her stamp may have been any place's (the bridge stamps an order for units a tick or more
+            # after it took it): when one place has stopped for that, they all stop
+            if self.players[place].stopped:
+                for player in self.players.values():
+                    player.halt(view.get("tick", 0), "Ein Befehl eines ihrer Plätze")
+                break
 
     def name_places(self, view, wanted):
         """Once per match, when she plays more than one place: which ones, and who is on whose side."""
@@ -4650,56 +4890,6 @@ def only_one(name):
     k32.CreateMutexW.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR]
     handle = k32.CreateMutexW(None, False, name)
     return None if ctypes.get_last_error() == ALREADY_EXISTS else handle
-
-
-GENERIC_READ = 0x80000000  # source: WinNT.h GENERIC_READ
-SHARE_ALL = (
-    0x1 | 0x2 | 0x4
-)  # source: WinNT.h FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE
-OPEN_EXISTING = 3  # source: fileapi.h OPEN_EXISTING
-_kernel = []  # kernel32 with CreateFileW declared, made at the first use
-
-
-def kernel():
-    if not _kernel:
-        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
-        k32.CreateFileW.restype = wintypes.HANDLE
-        k32.CreateFileW.argtypes = [
-            wintypes.LPCWSTR,
-            wintypes.DWORD,
-            wintypes.DWORD,
-            ctypes.c_void_p,
-            wintypes.DWORD,
-            wintypes.DWORD,
-            wintypes.HANDLE,
-        ]
-        k32.CloseHandle.argtypes = [wintypes.HANDLE]
-        _kernel.append(k32)
-    return _kernel[0]
-
-
-def open_shared(path):
-    """Open a file for reading without locking it against its writer.
-
-    Python's own open() does not let another program remove or rename the file while it is open. The eye swaps its file
-    in by exactly that (remove the old one, rename the side file), so a reader that held eye.json at that moment made the
-    swap fail: the side file stayed, and in a menu - where the eye is not called again - that view was lost. Measured on
-    the laptop on 23.12.2026: in the game at 19:29:36 with this starter attached, and outside the game with the real
-    eye.lua (DD-Berichte/SAI/belege/2026-12-23_shc-befehle/auge_tausch_mit_leser.txt). Opened with FILE_SHARE_DELETE, the
-    file can be swapped while this handle is open; the handle then still reads the view from before the swap."""
-    if sys.platform != "win32":
-        return io.open(path, "rb")
-    import msvcrt
-
-    k32 = kernel()
-    handle = k32.CreateFileW(path, GENERIC_READ, SHARE_ALL, None, OPEN_EXISTING, 0, None)
-    if handle in (None, ctypes.c_void_p(-1).value):  # WinBase.h INVALID_HANDLE_VALUE
-        raise ctypes.WinError(ctypes.get_last_error())
-    try:
-        return io.open(msvcrt.open_osfhandle(handle, os.O_RDONLY), "rb")
-    except Exception:
-        k32.CloseHandle(handle)
-        raise
 
 
 def read_eye(path):
@@ -5041,7 +5231,7 @@ def main(argv):
             retool=retools(SELECTION),
         )
 
-    player = Seats(make, say, slot, also)
+    player = Seats(make, say, slot, also, fresh=lambda: read_eye(eye_file)[0])
     # as a partner: a look with shc beside her (pruefe, zustand) must not lock her out of the command channel
     atexit.register(shc.share_channel().freigeben)
     stale, written = read_eye(eye_file)

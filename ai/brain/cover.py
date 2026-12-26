@@ -1,0 +1,802 @@
+"""Where an enemy's shooters hit her men and where they do not: tile by tile, and the ways on which they are hit least.
+
+What Daniel asked for on 26.12.2026: raiders who take the way on which they are under fire least, as the earlier SamurAI
+reckoned it (src/selfaware/services/sicht.py, sichtlinie_spiel.py, schussfeld.py and micro/wegfuehrung.py).
+
+Two rules of the game decide whether an assassin is hit (shc-lexicon sight_terrain_rules.json, read from its code):
+
+  seen   shooters pass over an assassin who has none of their soldiers within 20 tiles. Workers do not count
+  line   a shooter takes a man only with a free line from his eye to the man's breast. Houses, towers and hills stop it; who
+         stands high on a keep shoots over what lies right before him
+
+Measured in 14 records of seven matches of 26.12.2026 (belege/2026-12-26_raubzug, sicht_auswerten.txt): an assassin whom
+somebody sees loses 7.8 health in a tick, one whom nobody sees 0.7; seen but with no free line to him 1.2. Around the
+houses they tore down the men stood in the line of 8.8 shooters on average. The best tile beside the same house was in the
+line of 1.5, and in 64 of 100 cases in nobody's (deckung_am_haus.txt). His shooters mostly stay where they are: 78 of 100
+stood on the same tile 200 ticks later (wo_stehen_die_schuetzen.txt), so cover holds for the time a house takes.
+
+Lines    keeps what does not change from one picture to the next, for all her places: how high everything on the map is, and
+         which tiles each shooter has a free line to from where he stands
+Scene    is one picture for her assassins: who shoots, who sees, and what a tile or a way costs
+Plain    is the same picture for men whom everybody sees and one arrow kills: her slaves
+grow     finds the ways that cost least, stations the tiles of such a way at which her men hear where to go on to
+
+Nothing here talks to the game, and nothing here decides: strike.py and raid.py ask.
+
+What is NOT here: big rocks, which stop a line too (from three by three tiles on; the map of ways names a rock, not its size, so
+where there are such rocks she takes fewer tiles for covered than there are - Green Haven has none); engines on towers; pitch
+and pits, which nobody can see (docs/FAIRNESS.md, F12). Trees stop nothing."""
+
+import importlib.util
+import math
+import os
+from array import array
+from heapq import heappop, heappush
+
+
+def _beside(name):
+    """A module that lies beside this file, loaded by its path as her starter loads this one."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), name + ".py")
+    spec = importlib.util.spec_from_file_location("samurai_" + name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+ways = _beside("ways")
+CELLS, WIDE = ways.CELLS, ways.WIDE
+# the bits of the map of ways -> the steps allowed there
+STEPS = [tuple(off for off, _ in look) for look in ways.LOOK]
+
+# How far a shooter shoots and what he takes off a man in his line in a tick. source: shc-lexicon unit_ranges.json, base game
+REACH = {22: 54, 23: 54, 70: 54, 74: 54, 72: 22, 76: 11}
+TAKES = {22: 2.1, 70: 2.1, 72: 8.4, 23: 6.0, 74: 3.5, 76: 37.0}
+# source: belege/2026-12-26_raubzug/sicht_auswerten.txt for archers (22, 70) and slingers (72): the best fit over all troops
+# of seven matches. No crossbowman, horse archer or fire thrower was among them: these are the archers' number times what
+# they take against an archer when they shoot all the time (sight_terrain_rules.json) - a guess, not measured
+
+# The game's line of sight. source: arrowShootingRelated 0x00404A10, computeLineOfSightDistance 0x00402E20, returnSomeHeight
+# 0x004FF990, acquireShootTarget 0x0054B0D0 - ported line by line in src/selfaware/services/sichtlinie_spiel.py, which
+# tests/test_brain_cover.py holds this file against
+EYE, BREAST = 30, 26  # so high above what they stand on are a shooter's eye and the middle of a man
+STEEP = 54  # who stands so much higher shoots over what is right before him ...
+# ... over so many eighths of a tile; the smaller number along a row or a column of tiles, or where something higher than the
+# man stands within three tiles before him
+OVER, OVER_LESS = 100, 28
+ROCK, WALL, CRENEL, BUILT, STAIRS = 0x80, 0x100, 0x200, 0x400, 0x800
+MERLON, KEEP = 0x400000, 0x10000000
+OWN = (
+    WALL | CRENEL | MERLON
+)  # while the line runs over these from its beginning on, a shooter stands on them
+TOWERS = {40: 64, 41: 92, 42: 190, 45: 128, 46: 128, 74: 296, 75: 148, 76: 180, 77: 192, 78: 192}
+HIGHER = {45, 46, 61, 74, 75, 76, 77, 78}  # these count 10 more when they stand in a line
+TALL = {
+    **dict.fromkeys((1, 2), 55),
+    **dict.fromkeys((3, 7, 8, 28, 30, 31, 32, 33, 107), 40),
+    **dict.fromkeys((12, 13, 14, 15, 16, 17, 18, 34), 75),
+    **{9: 84, 11: 85, 19: 80, 22: 95, 23: 80, 24: 70, 25: 70, 26: 70, 35: 70, 36: 90, 37: 100},
+    **{38: 100, 69: 200, 70: 65, 106: 84},
+}  # source: data/research/sichtformel_20261122/hoehentabelle_speicher.txt - read from the running game, by building type
+HUT = 7  # a hunter's hut stops no line
+
+# How surely an assassin is seen, by the tiles between him and the nearest of his soldiers: up to so many, in so many of ten ticks
+SEEN = ((26, 0.2), (23, 0.4), (20, 0.65), (18, 1.0))
+# source: belege/2026-12-26_raubzug/sicht_auswerten.txt - what they lost at that distance against what they lost nearer to
+# them. The game asks only every 128 ticks who is near, and the soldiers walk about: that is why it does not end at 20 tiles.
+# From 26 tiles on they lose next to nothing, 0.28 health in a tick
+SURELY = (0.0, *(share for _, share in SEEN))
+SHOWS = 3  # source: the same - who is so surely seen counts as one the shooters shoot at when a wave is played forward (wave.py)
+STRUCK = 20  # source: ai/catalog/fight.json - what a spearman takes off an assassin in a tick when they fight ...
+STRIKES = 2  # source: ai/brain/strike.py - ... and so near he strikes at one of them
+LORD_STRIKES, LORDS_REACH = 150, 5  # source: the same two files - a lord
+
+ASSASSIN = 73  # source: ai/brain/situation.py, the unit table
+PACE = 16  # source: ai/brain/strike.py - ticks an assassin needs for a tile
+STAGE = 24  # source: own choice SAI 26.12.2026 - the longest stretch from one station of a way to the next
+MORE = 1.2  # source: own choice SAI 26.12.2026, not measured - Daniel's to decide: the game's own way from one station to the
+# next may cost so many times what the planned one costs
+ROUND_IT = 10  # source: own choice SAI 26.12.2026 - when the first side of the last house is met, a tree goes on for so many
+# tiles: another side of it may be the one that is covered
+# Who sees a tile so far from a keep stands at another castle.
+HIS_EYES = 66  # source: ai/brain/situation.py THREAT_RADIUS, and 26 tiles more (SEEN)
+NEAR = 35  # source: own choice SAI 26.12.2026 - so many tiles around her men and his keep she looks who shoots there
+VIEWS = 8  # source: own choice SAI 26.12.2026 - so many shooters who have moved are looked at anew at one picture: 12 ms each
+# (linie_vergleich.py). Of the others she goes by what they had a free line to from where they stood before
+KEPT = 400  # source: own choice SAI 26.12.2026 - so many views are kept, for shooters who go back to their posts
+
+
+def fan(reach):
+    """All tiles within `reach` of a shooter, ring by ring: (x and y from him, the number in this list of the tile before it on
+    the line, the step back towards him, its ring)."""
+    number, found = {(0, 0): 0}, []
+    for ring in range(1, reach + 1):
+        side = range(-ring, ring + 1)
+        for x, y in [(x, y) for x in side for y in side if max(abs(x), abs(y)) == ring]:
+            if x * x + y * y > reach * reach:
+                continue
+            before = tuple(
+                int(abs(at) * (ring - 1) / ring + 0.5) * (1 if at > 0 else -1) for at in (x, y)
+            )
+            back = (1 if x > 0 else -1) if abs(y) <= abs(x) else WIDE * (1 if y > 0 else -1)
+            number[x, y] = len(found) + 1
+            found.append((x, y, number[before], back, ring))
+    return found
+
+
+class Lines:
+    """What lies between shooters and men on one map of ways. One such object does for all of her places."""
+
+    def __init__(self, road):
+        self.map = road  # ways.Ways
+        self.top = array("i", bytes(4 * CELLS))  # how high what lies on each cell stands in a line
+        self.feet = array("i", bytes(4 * CELLS))  # and how high somebody stands on it
+        self.fans = {}  # reach -> fan(reach)
+        # (cell, reach) -> the cells that a shooter there has a free line to; those needed last stand last
+        self.views = {}
+        self.old = set()  # the views from before a house came or went within their reach
+        self.aims = {}  # one of her places -> Aim
+        self.grounds = {}  # (tile, how far around it) -> ground()
+        self.free = {}  # (cell of a shooter, cell of a man) -> whether the line between them is free
+        self.split = {}  # view -> (ends, its cells by how far they are from the shooter): rings()
+        self.laid(range(CELLS))
+
+    def laid(self, cells):
+        """These cells of the map have changed: a house came or went, or the game's map was read anew."""
+        logic, height = self.map.logic, self.map.height
+        kinds, numbers = self.map.kind, self.map.number
+        new = []
+        for cell in cells:
+            what, ground, kind = logic[cell], height[cell], kinds[cell]
+            high = stand = ground
+            if what & KEEP:
+                high += TOWERS.get(kind, 0)
+            elif what & BUILT and kind != HUT:
+                high += TOWERS.get(kind, TALL.get(kind, 0)) + 10 * (kind in HIGHER)
+            if what & STAIRS:
+                stand += 12
+            elif what & WALL:
+                stand += 40 if numbers[cell] else 4
+            elif what & BUILT:
+                stand += 2
+            elif what & KEEP:
+                stand += TOWERS.get(kind, 0)
+            if (high, stand) != (self.top[cell], self.feet[cell]):
+                self.top[cell], self.feet[cell] = high, stand
+                new.append(cell)
+        if new and (self.views or self.free):
+            across, down = [cell % WIDE for cell in new], [cell // WIDE for cell in new]
+            low, high = (min(across), min(down)), (max(across), max(down))
+
+            def meets(one, other, spare=0):
+                """Whether the rectangle between two cells, so much larger, meets the one that has changed."""
+                x, y = sorted((one % WIDE, other % WIDE)), sorted((one // WIDE, other // WIDE))
+                return (
+                    x[0] - spare <= high[0]
+                    and x[1] + spare >= low[0]
+                    and y[0] - spare <= high[1]
+                    and y[1] + spare >= low[1]
+                )
+
+            self.old |= {view for view in self.views if meets(view[0], view[0], view[1])}
+            self.free = {pair: free for pair, free in self.free.items() if not meets(*pair)}
+
+    def ground(self, middle, tiles):
+        """For each cell 0 when it lies within so many tiles of the middle, else 2."""
+        if (middle, tiles) not in self.grounds:
+            found = bytearray(b"\2") * CELLS
+            low, high = max(0, middle[0] - tiles), min(WIDE - 5, middle[0] + tiles)
+            for y in range(max(0, middle[1] - tiles), min(WIDE - 5, middle[1] + tiles) + 1):
+                first = ways.cell((low, y))
+                found[first : first + high - low + 1] = bytes(high - low + 1)
+            self.grounds = {(middle, tiles): found}
+        return self.grounds[middle, tiles]
+
+    def view(self, cell, reach):
+        """The cells within reach that a shooter on this one has a free line to and where somebody can stand. One sweep
+        outwards: each tile asks the one before it how steep a line has to be to get so far. It agrees with the game at 91
+        of 100 tiles (schneller_blick_genau.txt)."""
+        view = cell, reach
+        if view not in self.views or view in self.old:
+            if reach not in self.fans:
+                self.fans[reach] = fan(reach)
+            self.views[view] = array("i", self._sweep(self.fans[reach], cell, reach))
+            self.old.discard(view)
+            self.split.pop(view, None)
+        return self.views[view]
+
+    def keep(self, needed):
+        """A picture goes by these views: they all stay, and of the others the last ones, KEPT in all."""
+        for view in needed:
+            self.views[view] = self.views.pop(view)
+        for view in list(self.views)[: max(0, len(self.views) - max(KEPT, len(needed)))]:
+            del self.views[view]
+            self.split.pop(view, None)
+
+    def rings(self, view, ends):
+        """The cells of a view by their distance from the shooter: one list for each of `ends`, those nearer than so many
+        tiles and not in the list before. Kept as long as the view is."""
+        if self.split.get(view, (None,))[0] != ends:
+            at_x, at_y, squares = view[0] % WIDE, view[0] // WIDE, [end * end for end in ends]
+            found = [array("i") for _ in ends]
+            for cell in self.views[view]:
+                x, y = cell % WIDE - at_x, cell // WIDE - at_y
+                for square, ring in zip(squares, found, strict=True):
+                    if x * x + y * y < square:
+                        ring.append(cell)
+                        break
+            self.split[view] = ends, found
+        return self.split[view][1]
+
+    def _sweep(self, around, cell, reach):
+        top, feet, link, numbers = self.top, self.feet, self.map.link, self.map.number
+        at_x, at_y = cell % WIDE, cell // WIDE
+        edge = not (reach <= at_x < WIDE - reach and reach <= at_y < WIDE - reach)
+        stands, own = feet[cell] + EYE, numbers[cell]
+        eye = stands + 10 if self.map.logic[cell] & KEEP else stands
+        never = -math.inf
+        steep, over, found = [never] * (len(around) + 1), [never] * (len(around) + 1), []
+        for number, (x, y, before, back, ring) in enumerate(around, 1):
+            if edge and not (0 <= at_x + x < WIDE and 0 <= at_y + y < WIDE):
+                continue
+            there = cell + y * WIDE + x
+            most, high = steep[before], over[before]
+            if link[there]:
+                man = feet[there] + BREAST
+                line = (man - eye) / ring
+                if line >= most or (
+                    line >= high
+                    and man + STEEP < stands
+                    and not (
+                        (ring > 2 and top[there - back] > man)
+                        or (ring > 3 and top[there - 2 * back] > man)
+                        or (ring > 4 and top[there - 3 * back] > man)
+                    )
+                ):
+                    found.append(there)
+            if not own or numbers[there] != own:
+                line = (top[there] - eye) / ring
+                if line > most:
+                    most = line
+                if line > high and ring > 12:
+                    high = line
+            steep[number], over[number] = most, high
+        return found
+
+    def open(self, shooter, man):
+        """Whether the game lets a shooter on one cell shoot at a man on another: the line is free from one to the other or
+        back. Exact, and slower than a look at view()."""
+        free = self.free.get((shooter, man))
+        if free is None:
+            eye, breast = self.feet[shooter] + EYE, self.feet[man] + BREAST
+            free = self._line(shooter, eye, man, breast) or self._line(man, breast, shooter, eye)
+            self.free[shooter, man] = free
+        return free
+
+    def _line(self, start, high, goal, low):
+        """Whether the line from the middle of one cell, so high, to the middle of another is free. The game walks it in
+        eighths of a tile and checks every second one; all the checks on one tile are done here at once."""
+        top, logic, numbers = self.top, self.map.logic, self.map.number
+        over = OVER if low + STEEP < high else 0
+        if logic[start] & KEEP:
+            high += 10
+        to_x, to_y = goal % WIDE - start % WIDE, goal // WIDE - start // WIDE
+        along, across = (1 if to_x >= 0 else -1), (WIDE if to_y >= 0 else -WIDE)
+        far, side = abs(to_x), abs(to_y)
+        if side > far:
+            along, across, far, side = across, along, side, far
+        if not far:
+            return False  # the game says so: nobody shoots at his own tile
+        if over and (
+            not side or any(low < top[goal - along * step] for step in range(1, min(far - 1, 4)))
+        ):
+            over = OVER_LESS
+        # the eighth at which the next tile begins, counted from the middle of the first: the fourth, or going back the fifth
+        ahead, aside = (4 if along > 0 else 3), (4 if across > 0 else 3)
+        own, begins = numbers[start] or -1, True
+        fall, way = high - low, 8 * far
+        for tile in range(far + 1):
+            first = max(2, 8 * tile - ahead + ahead % 2)
+            last = min(way, 8 * tile - ahead + ahead % 2 + 6)
+            turns = [
+                ((2 * side * 8 * at + way - 1) // (2 * way) + aside) // 8
+                for at in range(first, last + 1, 2)
+            ]
+            begin = first
+            for turn in dict.fromkeys(turns):
+                end = begin + 2 * turns.count(turn) - 2
+                cell = start + along * tile + across * turn
+                what = logic[cell]
+                if not what & OWN:
+                    begins = False
+                if (
+                    begin > over
+                    and (
+                        what & ROCK
+                        or (numbers[cell] != own and not (begins and what & (MERLON | CRENEL)))
+                    )
+                    and (high - end * fall // way if fall >= 0 else high + begin * -fall // way)
+                    < top[cell]
+                ):
+                    return False
+                begin = end + 2
+        return True
+
+
+class Aim:
+    """Which shooters have a free line to which cell, for one of her places: kept from one picture to the next, for most of them
+    stand where they stood."""
+
+    def __init__(self):
+        self.who = [
+            0
+        ] * CELLS  # for each cell the shooters who have a free line to it, one bit for each
+        self.bits = {}  # shooter -> (his bit, the cells of his view, his kind)
+        self.free = []  # the bits nobody has any more
+        self.takes = {
+            0: 0.0
+        }  # some shooters, as bits -> what they take off a man in their line in a tick
+        self.last = {}  # shooter -> (the cell he was on at the last picture, the view she went by)
+
+    def set(self, now):
+        """These are the shooters now: {unit: (the cells he has a free line to, his kind)}."""
+        who = self.who
+        gone = [nr for nr, (_, cells, kind) in self.bits.items() if now.get(nr) != (cells, kind)]
+        for nr in gone:
+            bit, cells, _ = self.bits.pop(nr)
+            self.free.append(bit)
+            keep = ~(1 << bit)
+            for cell in cells:
+                who[cell] &= keep
+        for nr, (cells, kind) in now.items():
+            if nr not in self.bits:
+                bit = self.free.pop() if self.free else len(self.bits)
+                self.bits[nr] = bit, cells, kind
+                mark = 1 << bit
+                for cell in cells:
+                    who[cell] |= mark
+        if gone:
+            self.takes = {0: 0.0}  # their bits may stand for others now
+
+    def hits(self, who):
+        """What these shooters, given as bits, take off a man in their line in a tick."""
+        takes = self.takes.get(who)
+        if takes is None:
+            takes = self.takes[who] = sum(
+                TAKES[kind] for bit, _, kind in self.bits.values() if who >> bit & 1
+            )
+        return takes
+
+
+def distance(across, down):
+    """Tiles between two tiles as the game measures it when it asks who is near: the longer side and two fifths of the
+    shorter one squared over the longer (sight_terrain_rules.json)."""
+    longer, shorter = max(across, down), min(across, down)
+    return longer + 0.4 * shorter * shorter / longer if longer else 0.0
+
+
+def ground(tiles):
+    """[(rows down, tiles to each side)] of the ground so near to somebody."""
+    found = []
+    for down in range(-tiles, tiles + 1):
+        aside = 0
+        while distance(aside + 1, abs(down)) <= tiles:
+            aside += 1
+        found.append((down, aside))
+    return found
+
+
+GROUND = [(level, ground(tiles)) for level, (tiles, _) in enumerate(SEEN, 1)]
+
+
+class Scene:
+    """What her men have to fear at one picture. `hostile` {unit: tile} and `kinds` {unit: kind}: the soldiers of her
+    enemies; `lords`: the tiles of their lords; `around`: the tiles it is about - her men, the keep they go to."""
+
+    def __init__(self, lines, hostile, kinds, lords, around, place=None):
+        """`place`: which of her places asks, so that what does not change is kept for it."""
+        self.lines, self.map = lines, lines.map
+        # how surely somebody there is seen: 0 not at all, else a place in SURELY
+        self.level = bytearray(CELLS)
+        self.fights = {}  # cell -> what those who fight hand to hand take off a man there in a tick
+        self.shooters = []  # (unit, cell, kind), the nearest first
+        self.aim = lines.aims.setdefault(place, Aim()) if place is not None else Aim()
+        self.who, self.hits = self.aim.who, self.aim.hits
+        self.beside = {}  # house number -> sides()
+        self.exact = {}  # tile -> exactly()
+        self._see([*hostile.values(), *lords])
+        for nr, tile in hostile.items():
+            if kinds.get(nr) not in REACH:
+                self._fight(tile, STRUCK, STRIKES)
+        for tile in lords:
+            self._fight(tile, LORD_STRIKES, LORDS_REACH)
+        self._aim(hostile, kinds, around)
+
+    def _see(self, eyes):
+        eyes = {divmod(ways.cell(tile), WIDE) for tile in eyes if ways.on_map(tile)}
+        for level, near in GROUND:
+            for row, middle in eyes:
+                for down, aside in near:
+                    first, end = middle - aside, middle + aside + 1
+                    if first < 0 or end > WIDE:
+                        first, end = max(0, first), min(WIDE, end)
+                    if 0 <= row + down < WIDE:
+                        begin = (row + down) * WIDE
+                        self.level[begin + first : begin + end] = bytes((level,)) * (end - first)
+
+    def _fight(self, tile, takes, reach):
+        for x in range(tile[0] - reach, tile[0] + reach + 1):
+            for y in range(tile[1] - reach, tile[1] + reach + 1):
+                if ways.on_map((x, y)):
+                    cell = ways.cell((x, y))
+                    self.fights[cell] = self.fights.get(cell, 0) + takes
+
+    def _aim(self, hostile, kinds, around):
+        """What every shooter has a free line to. Only VIEWS of those who have moved, or before whom a house came or went, are
+        looked at anew, the nearest first."""
+        lines, left, near, last = self.lines, VIEWS, {}, self.aim.last
+        for nr, tile in hostile.items():
+            reach = REACH.get(kinds.get(nr))
+            if reach and ways.on_map(tile):
+                far = min((ways.apart(tile, other) for other in around), default=0)
+                if far <= reach + NEAR:
+                    near[nr] = far
+        now, self.aim.last = {}, {}
+        for nr in sorted(near, key=lambda nr: (near[nr], nr)):
+            kind, cell = kinds[nr], ways.cell(hostile[nr])
+            view, (stood, before) = (cell, REACH[kind]), last.get(nr, (None, None))
+            known = view in lines.views
+            if not known and before not in lines.views:
+                lines.view(*view)
+            elif (not known or view in lines.old) and stood == cell and left > 0:
+                left -= 1
+                lines.view(*view)
+            elif not known:
+                view = before  # he walks: where he stops she looks
+            self.aim.last[nr] = cell, view
+            self.shooters.append((nr, cell, kind))
+            now[nr] = lines.views[view], kind
+        lines.keep(dict.fromkeys(view for _, view in self.aim.last.values()))
+        self.aim.set(now)
+
+    def harm(self, tile):
+        """The health a man on this tile loses in a tick, or all of them who stand around it."""
+        return self._harm(ways.cell(tile)) if ways.on_map(tile) else 0.0
+
+    def _harm(self, cell):
+        hits = SURELY[self.level[cell]] * self.hits(self.who[cell])
+        return hits + self.fights.get(cell, 0.0)
+
+    def hidden(self, tile):
+        """Whether nobody sees an assassin there, and nobody is about to."""
+        return not self.level[ways.cell(tile)]
+
+    def sides(self, house):
+        """[(what it costs a man in a tick, tile)] of the tiles from which a house can be torn down. They strike from its four
+        sides, never from a corner (3592 looks to 7, daneben_und_schlaegt_nicht.txt)."""
+        if house.number not in self.beside:
+            self.beside[house.number] = [
+                (self._harm(ways.cell(tile)), tile) for tile in sides(house, self.map)
+            ]
+        return self.beside[house.number]
+
+    def exactly(self, tile):
+        """harm() by the game's own line from every shooter to this tile. Beside a house it is the house itself that covers a
+        man, and there the quick view errs at more tiles than elsewhere."""
+        if tile not in self.exact:
+            cell = ways.cell(tile)
+            level, hits = self.level[cell], 0.0
+            if level:
+                hits = SURELY[level] * sum(
+                    TAKES[kind]
+                    for _, shooter, kind in self.shooters
+                    if self._reaches(shooter, cell, kind) and self.lines.open(shooter, cell)
+                )
+            self.exact[tile] = hits + self.fights.get(cell, 0.0)
+        return self.exact[tile]
+
+    @staticmethod
+    def _reaches(shooter, cell, kind):
+        x, y = shooter % WIDE - cell % WIDE, shooter // WIDE - cell // WIDE
+        return x * x + y * y <= REACH[kind] * REACH[kind]
+
+    # --- ways ---
+
+    def marks(self, tile):
+        """The shooters who shoot at a man on this tile, as bits: they have a free line to him, and somebody is near enough to
+        see him."""
+        cell = ways.cell(tile)
+        return self.who[cell] if self.level[cell] >= SHOWS else 0
+
+    def march(self, start, goals, keep):
+        """The game's way to the nearest of these tiles, out of sight of everybody who stands far from this keep where that can
+        be: from one end of the map to the other, quickly. None when no way leads to any of them."""
+        others = [
+            tile
+            for cell, level in enumerate(self.level)
+            if level and ways.apart(tile := ways.tile_of(cell), keep) > HIS_EYES
+        ]
+        start = self.map.footing(tuple(start), start, ASSASSIN)
+        for closed in (others, ()) if others else ((),):
+            way = self.map.nearest(ASSASSIN, start, goals, closed=closed)
+            if way:
+                return list(way.tiles)
+        return None
+
+    def tree(
+        self, start, price, goals=(), most=math.inf, wary=0.0, within=None, drawn=0, share=0.0
+    ):
+        """The ways from a tile on which her men lose least: a Tree. `price`: the health a tick is worth to them, for the way
+        costs them time, too. `goals`: groups of tiles, the sides of one house each. It ends a little after one tile of each
+        group is met, or after so many tiles; without either it covers all the ground they get to.
+        `wary`: what a tick costs besides where somebody sees them. `within`: (a tile, how far around it they may go).
+        `drawn`: the shooters, as bits, who have somebody else to shoot at: of what these take only the `share` counts."""
+        level, who, fights, hits, others = self.level, self.who, self.fights, self.hits, ~drawn
+
+        def step(cell):
+            harm, seen = fights.get(cell, 0.0), level[cell]
+            if seen:
+                shoot = who[cell]
+                take = hits(shoot & others) + share * hits(shoot & drawn)
+                harm += SURELY[seen] * take + wary
+            return PACE * (price + harm)
+
+        start = self.map.footing(tuple(start), start, ASSASSIN)
+        shut = self.lines.ground(*within) if within else None
+        return grow(
+            self.map.link, {ways.cell(start): 0.0}, step, goals, most, shut, ROUND_IT * PACE * price
+        )
+
+    def out(self, start, price):
+        """The way out of their sight on which her men lose least, as tiles; only the start when they are out of it."""
+        start = self.map.footing(tuple(start), start, ASSASSIN)
+        first, link, harm = ways.cell(start), self.map.link, self._harm
+        costs, before, line = {first: 0.0}, {first: None}, [(0.0, first)]
+        while line:
+            cost, cell = heappop(line)
+            if not self.level[cell]:
+                return way_to(cell, before)
+            for off in STEPS[link[cell]]:
+                there = cell + off
+                new = cost + PACE * (price + harm(there))
+                if new < costs.get(there, math.inf):
+                    costs[there], before[there] = new, cell
+                    heappush(line, (new, there))
+        return [start]
+
+    def costs(self, tiles, price, wary=0.0):
+        """What a way costs from its first tile on, by tree()'s reckoning."""
+        cells = [ways.cell(tile) for tile in tiles[1:]]
+        return sum(
+            PACE * (price + self._harm(cell) + wary * (self.level[cell] > 0)) for cell in cells
+        )
+
+    def stations(self, tiles, price, wary=0.0):
+        """The tiles of a way at which her men hear where to go on to (stations())."""
+
+        def costs(way):
+            return self.costs(way, price, wary)
+
+        return stations(lambda one, other: self.map.way(ASSASSIN, one, other), tiles, costs)
+
+
+def sides(house, ground):
+    """The tiles from which a house can be torn down or lit and where somebody can stand: before its four sides, never at a
+    corner (178 of 184 slaves who lit one stood so, sklaven_wo_sie_zuenden.txt)."""
+    (x, y), side = house.corner, house.side
+    row = range(side)
+    tiles = [(x + at, y - 1) for at in row] + [(x + at, y + side) for at in row]
+    tiles += [(x - 1, y + at) for at in row] + [(x + side, y + at) for at in row]
+    return [tile for tile in tiles if ways.on_map(tile) and ground.link[ways.cell(tile)]]
+
+
+class Plain:
+    """The ground of a Scene as it is for men whom everybody sees: her slaves. A shooter has one target at a time and an arrow
+    kills, so what a squad of them loses goes by how many shooters have one of them in their line, and for how long -
+    not by how many they are."""
+
+    def __init__(self, scene, rates, near=(), more=1.0):
+        """`rates` {kind of a shooter: ((tiles, how many he hits in 1,000 ticks when the nearest one in his line is no farther
+        off), ...)}; `more`: so many times as many shooters as she sees. `near` [(tile, rings)]: what stands around a
+        tile besides, by the tiles from it: ((tiles, how many fall there in 1,000 ticks), ...)."""
+        self.map, self.lines = scene.map, scene.lines
+        self.who = list(scene.who)  # as it is now: at the next picture the scene's own changes
+        self.eyes = {}  # a shooter's bit -> (his tile, how he hits, by the square of the tiles to him)
+        falls = self.falls = [0.0] * CELLS  # cell -> how many of a squad fall there in 1,000 ticks
+        for nr, cell, kind in scene.shooters:
+            steps = tuple((end, more * rate) for end, rate in rates[kind])
+            self.eyes[scene.aim.bits[nr][0]] = ways.tile_of(cell), steps
+            split = scene.lines.rings(scene.aim.last[nr][1], tuple(end for end, _ in steps))
+            for (_, rate), cells in zip(steps, split, strict=True):
+                for cell in cells:
+                    falls[cell] += rate
+        hands = self.hands = {}  # cell -> how many of them those who fight hand to hand kill there
+        for tile, steps in near:
+            middle = ways.cell(tile)
+            for off, rate in disc(steps):
+                if 0 <= middle + off < CELLS:
+                    falls[middle + off] += rate
+                    hands[middle + off] = hands.get(middle + off, 0.0) + rate
+
+    def shots(self, cell, exactly=False):
+        """{shooter: (tiles to him, how many he hits in 1,000 ticks)} of all who have a free line to a man on this cell.
+        `exactly`: by the game's own line, for a tile where they stay; the quick view errs beside a house more than
+        elsewhere."""
+        who, (x, y), found = self.who[cell], ways.tile_of(cell), {}
+        for bit, ((at_x, at_y), steps) in self.eyes.items():
+            if exactly or who >> bit & 1:
+                off = math.hypot(x - at_x, y - at_y)
+                rate = next((rate for end, rate in steps if off < end), 0)
+                if rate and (not exactly or self.lines.open(ways.cell((at_x, at_y)), cell)):
+                    found[bit] = off, rate
+        return found
+
+    def tree(self, start, price, pace, goals=(), within=None):
+        """The ways from a tile on which a squad loses least. `price`: what 1,000 ticks are worth, in men; `pace`: ticks for a
+        tile; `goals`: groups of tiles, as in Scene.tree(); `within`: only on the ground so many tiles around the start."""
+        step = self._step(price, pace)
+        shut = self.lines.ground(tuple(start), within) if within is not None else bytes(CELLS)
+        free = bytearray(not (hits or out) for hits, out in zip(self.falls, shut, strict=True))
+        begun = flood(self.map.link, ways.cell(start), free, pace * price, step)
+        spare = ROUND_IT * pace * price
+        return grow(self.map.link, {}, step, goals, shut=shut, spare=spare, begun=begun)
+
+    def branches(self, tiles, price, pace, goals, within):
+        """The same from a row of tiles, for some of a squad that goes there together: with the others until it costs least to
+        part from them. `within`: only on the ground so many tiles around the last one."""
+        starts = {ways.cell(tile): pace * price * number for number, tile in enumerate(tiles)}
+        shut, spare = self.lines.ground(tiles[-1], within), ROUND_IT * pace * price
+        return grow(self.map.link, starts, self._step(price, pace), goals, shut=shut, spare=spare)
+
+    def _step(self, price, pace):
+        falls = self.falls
+        return lambda cell: pace * (price + falls[cell])
+
+    def lost(self, tiles, pace):
+        """How many of a squad have fallen when they are on each of these tiles."""
+        lost, found = 0.0, []
+        for tile in tiles:
+            found.append(lost)
+            lost += pace * self.falls[ways.cell(tile)] / 1000
+        return found
+
+
+def disc(steps, kept={}):  # noqa: B006 - the few there are are kept on purpose
+    """[(cell from the middle, how many fall there)] around somebody who fights hand to hand."""
+    if steps not in kept:
+        far, found = int(steps[-1][0]), []
+        for y in range(-far, far + 1):
+            for x in range(-far, far + 1):
+                off = math.hypot(x, y)
+                rate = next((rate for within, rate in steps if off <= within), 0)
+                if rate:
+                    found.append((y * WIDE + x, rate))
+        kept[steps] = found
+    return kept[steps]
+
+
+def flood(link, start, free, cost, step):
+    """The ways from `start` over `free` ground (a byte for each cell, used up here), where every step costs `cost` and nowhere
+    less: in waves, without sorting, 0.07 instead of 0.25 seconds for a whole map. (What it costs to be on each cell, the cell
+    before it, [(cost, cell)] of the ground beyond at which they arrive, the free cells they come to): grow() goes on from
+    there. `step`: as for grow()."""
+    costs, before, beyond = [math.inf] * CELLS, [None] * CELLS, set()
+    free[start], costs[start], spent = 0, 0.0, 0.0
+    front, reached = [start], [start]
+    while front:
+        spent += cost
+        new = []
+        for cell in front:
+            for off in STEPS[link[cell]]:
+                there = cell + off
+                if free[there]:
+                    free[there] = 0
+                    costs[there], before[there] = spent, cell
+                    new.append(there)
+                elif costs[there] > spent:
+                    other = spent - cost + step(there)
+                    if other < costs[there]:
+                        costs[there], before[there] = other, cell
+                        beyond.add(there)
+        reached += new
+        front = new
+    return costs, before, sorted((costs[cell], cell) for cell in beyond), reached
+
+
+def grow(link, starts, step, goals=(), most=math.inf, shut=None, spare=0.0, begun=None):
+    """The cheapest ways from `starts` {cell: what it costs to be there}: a Tree. `link`: the steps allowed on each cell;
+    `step`: a function, cell -> what a step onto it costs. `goals`: groups of tiles; the search ends when one tile of each
+    group is met and `spare` more has been spent, or after `most` tiles; without either it covers all the ground they
+    get to. `shut`: for each cell something else than 0 where nobody goes. `begun`: what flood() has found already,
+    instead of `starts`."""
+    never = math.inf
+    # 0: not come to yet, 1: its way is found, 2: nobody goes there
+    done = bytearray(shut) if shut else bytearray(CELLS)
+    of = {}  # cell -> the groups it belongs to
+    for number, tiles in enumerate(goals):
+        for tile in tiles:
+            of.setdefault(ways.cell(tile), []).append(number)
+    left, end = {number for numbers in of.values() for number in numbers}, never
+    if begun:
+        costs, before, line, reached = begun
+        for cell in of.keys() & set(reached):
+            left.difference_update(of[cell])
+        if of and not left:
+            end = spare + max(min(costs[ways.cell(at)] for at in tiles) for tiles in goals if tiles)
+    else:
+        costs, before, reached = [never] * CELLS, [None] * CELLS, []
+        for cell, cost in starts.items():
+            costs[cell] = cost
+        line = sorted((cost, cell) for cell, cost in starts.items())
+    steps, met = [0.0] * CELLS, 0
+    while line:
+        cost, cell = heappop(line)
+        if done[cell]:
+            continue
+        if cost > end or met >= most:
+            break
+        done[cell] = 1
+        met += 1
+        if left and cell in of:
+            left.difference_update(of[cell])
+            if not left:
+                end = cost + spare
+        for off in STEPS[link[cell]]:
+            there = cell + off
+            if done[there]:
+                continue
+            new = steps[there]
+            if not new:
+                new = steps[there] = step(there)
+            new += cost
+            if new < costs[there]:
+                costs[there], before[there] = new, cell
+                heappush(line, (new, there))
+    for cell in reached:
+        done[cell] = 1
+    return Tree(costs, before, done)
+
+
+def stations(way, tiles, costs, stage=STAGE):
+    """The tiles of a way at which her men hear where to go on to. Between two of them the game takes its own way, and each is so
+    far on that this one costs hardly more than the planned one. `way`: the game's own way from one tile to another, None
+    when there is none; `costs`: what a row of tiles costs; `stage`: the longest stretch that is tried."""
+    found, at = [], 0
+    while at < len(tiles) - 1:
+        to = min(at + stage, len(tiles) - 1)
+        while to > at + 1:
+            taken = way(tiles[at], tiles[to])
+            if taken and costs(taken.tiles) <= MORE * costs(tiles[at : to + 1]):
+                break
+            to = at + (to - at + 1) // 2
+        found.append(tiles[to])
+        at = to
+    return found
+
+
+def way_to(cell, before):
+    """The tiles from the start to this cell, both of them included. `before`: cell -> the one before it, None at the start."""
+    found = []
+    while cell is not None:
+        found.append(ways.tile_of(cell))
+        cell = before[cell]
+    return found[::-1]
+
+
+class Tree:
+    """The cheapest ways from one tile (Scene.tree)."""
+
+    def __init__(self, costs, before, done):
+        self.costs, self.before, self.done = costs, before, done
+
+    def cost(self, tile):
+        """What the way to a tile costs, None when none was found."""
+        cell = ways.cell(tile)
+        return self.costs[cell] if self.done[cell] == 1 else None
+
+    def reached(self):
+        """All tiles some way leads to."""
+        return [ways.tile_of(cell) for cell, done in enumerate(self.done) if done == 1]
+
+    def way(self, tile):
+        """The tiles from the start to this one, both of them included."""
+        return way_to(ways.cell(tile), self.before)

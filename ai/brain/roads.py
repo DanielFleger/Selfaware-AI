@@ -1,4 +1,5 @@
-"""The map of ways her places share: when it is read from the game, and the roads of her slaves on it.
+"""The map of ways her places share: when it is read from the game, and what her slaves and her assassins have to fear on each
+tile of it (scene).
 
 ways.py knows how the game walks; this module keeps one such map for all of her places in a match. The game stands still
 while it writes the map: 0.4 seconds for the whole of it, 0.03 for a square of 100 tiles a side (belege/
@@ -7,7 +8,6 @@ game month - what walls and moats stand there no other list tells. Houses come a
 she has at every view."""
 
 import importlib.util
-import math
 import os
 
 
@@ -20,25 +20,24 @@ def _beside(name):
     return module
 
 
-ways = _beside("ways")
-raid = _beside("raid")
+cover = _beside("cover")
+ways = cover.ways
 
-SLAVE = 71  # source: ai/brain/situation.py, the unit table
 MONTH = 800  # source: shc-lexicon popularity_rules.json, calendar - so many ticks has a game month
 AROUND = 50  # source: own choice SAI 26.12.2026 - tiles to each side of an enemy keep that are read again every month
 LAST = 399  # source: ai/hands/hands.py MAP_TILES - the last tile of a row
-PACE = 10  # source: belege/2026-12-26_raubzug, plan_an_der_partie.py - ticks a slave needs for a tile: 1533 for 158
 
 
 class Roads:
-    """One map of ways for all her places. Before its first reading, and where the game gives no answer, a road is the
-    straight line."""
+    """One map of ways for all her places. Before its first reading, and where the game gives no answer, there is no scene and
+    nobody of hers sets off."""
 
     def __init__(self):
         self.map = None
         self.read_at = {}  # an enemy keep - None: the whole map - -> the tick it was last read
         self.table, self.tick = None, None  # the list of buildings and the tick it is of
         self.laid = None  # the tick of the list of buildings that is on the map
+        self.lines = None  # cover.Lines: which tiles a shooter has a free line to on this map
 
     def look(self, tick, buildings, keeps, ask):
         """At a view: the list of buildings, and what of the map is due. `keeps`: the tiles of her enemies' keeps;
@@ -63,86 +62,31 @@ class Roads:
             high = tuple(min(LAST, at + AROUND) for at in keep)
             self.map.read(ask(low, high))
             self.laid = None
+            if self.lines is not None:  # walls may have come and gone
+                rows = range(low[1], high[1] + 1)
+                self.lines.laid(
+                    place
+                    for y in rows
+                    for place in range(ways.cell((low[0], y)), ways.cell((high[0], y)) + 1)
+                )
 
     def _lay(self):
         """The list of buildings she saw last on the map."""
         if self.laid != self.tick:
-            self.map.build(self.table)
+            before = dict(self.map.stands)
+            new, gone = self.map.build(self.table)
+            if self.lines is not None and (new or gone):
+                changed = {place for number in gone for place in before[number][1]}
+                changed.update(place for number in new for place in self.map.stands[number][1])
+                self.lines.laid(changed)
             self.laid = self.tick
 
-    def stands(self, tile):
-        """Whether somebody can stand on a tile. Before the map is there: yes."""
+    def scene(self, hostile, kinds, lords, around, place=None):
+        """What her men have to fear from these soldiers and lords (cover.Scene), None before the map is there. `around`:
+        the tiles it is about."""
         if self.map is None:
-            return True
+            return None
         self._lay()
-        return ways.on_map(tile) and bool(self.map.link[ways.cell(tile)])
-
-    def around(self, start, goals, shut, team=()):
-        """{goal: the tiles of the way there} from a tile to each of these tiles, on ways that touch none of the tiles `shut`.
-        A goal no such way leads to is left out."""
-        if self.map is None:
-            found = {goal: line(start, goal) for goal in goals}
-            return {goal: tiles for goal, tiles in found.items() if not {*tiles} & {*shut}}
-        self._lay()
-        near = next(iter(goals), start)
-        begin = self.map.footing(tuple(start), near, SLAVE)
-        feet = {goal: self.map.footing(goal, start, SLAVE) for goal in goals if ways.on_map(goal)}
-        found = self.map.ways(SLAVE, begin, sorted({*feet.values()}), team=set(team), closed=shut)
-        return {goal: found[foot].tiles for goal, foot in feet.items() if found[foot]}
-
-    def to(self, start, houses, team=()):
-        """{number: (tiles, the tick at which a slave is on each)} from a tile to these houses, {number: raid.House}. A
-        house no way leads to is left out. `team`: the places whose gates open for her."""
-        if self.map is None:
-            return {number: straight(start, house) for number, house in houses.items()}
-        self._lay()
-        middle = (
-            [sum(house.corner[axis] for house in houses.values()) / len(houses) for axis in (0, 1)]
-            if houses
-            else start
-        )
-        start = self.map.footing(start, middle, SLAVE)
-        open_tiles = {
-            number: sorted(
-                (
-                    tile
-                    for tile in raid.ring(house)
-                    if ways.on_map(tile) and self.map.link[ways.cell(tile)]
-                ),
-                key=lambda tile: (math.dist(tile, start), tile),
-            )
-            for number, house in houses.items()
-        }
-        found = {}
-        # the nearest tile beside each house first; one that no way leads to may have others that can be reached
-        for pick in (slice(0, 1), slice(1, None, 4)):
-            asked = {
-                number: tiles[pick]
-                for number, tiles in open_tiles.items()
-                if number not in found and tiles[pick]
-            }
-            goals = sorted({tile for tiles in asked.values() for tile in tiles})
-            if not goals:
-                break
-            to = self.map.ways(SLAVE, start, goals, team=set(team))
-            for number, tiles in asked.items():
-                there = [to[tile] for tile in tiles if to[tile]]
-                if there:
-                    way = min(there, key=lambda way: way.ticks)
-                    found[number] = (way.tiles, way.when)
-        return found
-
-
-def straight(start, house):
-    """The straight line to the nearest tile beside a house, and when a slave would be on each tile of it."""
-    tiles = line(start, min(raid.ring(house), key=lambda tile: (math.dist(tile, start), tile)))
-    return tiles, [step * PACE for step in range(len(tiles))]
-
-
-def line(start, goal):
-    """The tiles of the straight line from one tile to another."""
-    steps = raid.apart(start, goal)
-    return [tuple(start)] + [
-        tuple(round(a + (b - a) * step / steps) for a, b in zip(start, goal, strict=True))
-        for step in range(1, steps + 1)
-    ]
+        if self.lines is None:
+            self.lines = cover.Lines(self.map)
+        return cover.Scene(self.lines, hostile, kinds, lords, around, place)

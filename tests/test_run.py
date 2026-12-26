@@ -223,8 +223,6 @@ class Bridge:
 
     def reply(self, c):
         word = [w for w in hands.COMMANDS if w in c][0]
-        if word == "platzsuche" and self.silent.get("wide") and c[word]["r"] > hands.BRIDGE_RADIUS:
-            return ["[villagestudio]: QUITTUNG 1"]
         if self.silent.get(word, 0) > 0:
             self.silent[word] -= 1
             return ["[villagestudio]: QUITTUNG 1"]
@@ -770,7 +768,7 @@ def test_she_looks_no_farther_than_the_nearest_other_castle_is_away():
     assert [(s["x"], s["y"]) for s in huts] == [(100, 100), (300, 200)]
     assert [s["r"] for s in huts] == [run.layout.AT_A_TREE] * 2
     radii = [s["r"] for s in bridge.searches() if s["mapper"] == 77]
-    assert radii[0] == hands.BRIDGE_RADIUS and radii[-1] == far and max(radii) == far
+    assert set(radii) == {far}
     assert bridge.builds() == []
 
 
@@ -841,16 +839,69 @@ def test_when_the_game_falls_silent_in_the_middle_of_a_go_nothing_of_it_is_sent_
     assert len(bridge.builds()) == 10
 
 
-def test_a_wide_search_without_an_answer_leaves_that_building_out_and_is_not_repeated():
-    bridge = Bridge(free=0, silent={"wide": True})
+def test_a_building_whose_search_stays_without_an_answer_twice_in_a_row_waits_for_the_next_month():
+    bridge = Bridge()
     p, said = taken_over(bridge)
-    for tick in range(3, 20):
-        p.step(view(tick, population=10))
-    markets = [s["r"] for s in bridge.searches() if s["mapper"] == 77]
-    assert len(markets) == 2 and markets[0] == hands.BRIDGE_RADIUS
-    asked = {"BT_GRANARY", "BT_MERCENARYPOST", "BT_MARKETPLACE", "BT_APPLEFARM", "BT_HOVEL"}
-    assert asked <= p.no_place
-    assert len([line for line in said if "ohne Antwort" in line]) == len(p.no_place)
+    asked = []
+
+    def silent_about_the_market(commands):
+        market = [c for c in commands if c.get("platzsuche", {}).get("mapper") == 77]
+        asked.extend(market)
+        return ["[villagestudio]: QUITTUNG 1"] if market else bridge(commands)
+
+    p.hands.send = silent_about_the_market
+    with pytest.raises(hands.NoAnswer):
+        p.step(view(3))
+    assert "BT_MARKETPLACE" not in p.no_place and bridge.builds() == []
+    p.step(view(4))
+    assert "BT_MARKETPLACE" in p.no_place and len(asked) == 2
+    # what comes behind it does not wait
+    assert bridge.builds() and 77 not in [b["mapper"] for b in bridge.builds()]
+    assert len([line for line in said if "blieb zweimal ohne Antwort" in line]) == 1
+    p.step(view(5))
+    assert len(asked) == 2
+    month = run.economy.MONTH_TICKS
+    p.hands.send = bridge
+    p.step(view(month + 1))
+    assert "BT_MARKETPLACE" not in p.no_place
+
+
+def test_a_search_that_was_answered_in_between_does_not_count_as_unanswered_twice_in_a_row():
+    bridge = Bridge()
+    p, said = taken_over(bridge)
+    # her first hut stays without an answer; asked again she gets one, and none for the hut after it
+    hut, silent = TABLE[run.growth.HUT]["mapper"], [True, False, True, False]
+
+    def about_the_huts(commands):
+        huts = [c for c in commands if c.get("platzsuche", {}).get("mapper") == hut]
+        return ["[villagestudio]: QUITTUNG 1"] if huts and silent.pop(0) else bridge(commands)
+
+    p.hands.send = about_the_huts
+    for tick in (3, 4):
+        with pytest.raises(hands.NoAnswer):
+            p.step(view(tick))
+    p.step(view(5))
+    assert [b["mapper"] for b in bridge.builds()].count(hut) == 2
+    assert not [line for line in said if "ohne Antwort" in line]
+
+
+def test_a_search_that_was_answered_in_between_begins_the_count_anew():
+    bridge = Bridge()
+    p, said = taken_over(bridge)
+    silent = [True]
+
+    def at_times_silent(commands):
+        market = any(c.get("platzsuche", {}).get("mapper") == 77 for c in commands)
+        return ["[villagestudio]: QUITTUNG 1"] if market and silent[0] else bridge(commands)
+
+    p.hands.send = at_times_silent
+    for tick, is_silent in ((3, True), (4, False), (5, True)):
+        silent[0] = is_silent
+        try:
+            p.step(view(tick))
+        except hands.NoAnswer:
+            assert is_silent
+    assert "BT_MARKETPLACE" not in p.no_place
 
 
 def test_a_place_without_a_keep_is_not_taken_and_a_keep_that_is_lost_stops_her():
@@ -1827,9 +1878,9 @@ def test_from_the_record_she_knows_again_which_buildings_the_map_has_no_place_fo
         p.step(view(tick, wood=10, buildings={"2:26": 1, "2:1": 4}))
     assert p.no_place == {"BT_WOODCUTTERSHUT", "BT_GRANARY"}
     assert {s["mapper"] for s in bridge.searches()} == {72}  # neither a hut nor a granary: a farm
-    # "no place" is asked again the next game month, as in the match itself; a search that got no answer is not
-    # (the third checker's P13, 25.12.2026: after a restart or a load "no place" held for the rest of the match)
-    assert p.full == {"BT_WOODCUTTERSHUT"}
+    # both are asked about again the next game month, as in the match itself (the third checker's P13, 25.12.2026: after
+    # a restart or a load "no place" held for the rest of the match)
+    assert p.full == p.no_place
 
 
 def test_an_order_the_eye_had_not_confirmed_is_still_open_after_she_comes_back():
@@ -3785,6 +3836,8 @@ def test_a_tile_the_game_does_not_take_is_replaced_by_the_nearest_one_it_takes()
     units, spot = bridge.walks()[0]
     assert spot != front and hands.distance(spot, front) == 1
     assert orders(notes, "guard")[0]["to"] == list(spot)
+    # her council knows it: by where they walk it sees whether they have heard the order (army.py, _lost)
+    assert [p.council.told[nr][1] for nr in units] == [spot] * 2
 
 
 def test_where_the_game_takes_no_tile_at_all_nothing_is_sent_and_she_says_so_once():
@@ -3821,6 +3874,10 @@ def test_an_order_the_game_took_no_tile_for_is_asked_again_only_when_something_h
     p.step(scene(5, world, moved))  # the first of them stands elsewhere: she asks again
     assert [units for units, spot in bridge.walks()] == [[30, 31]]
     assert [o["answer"] for o in orders(notes, "guard")] == ["no_way", "queued"]
+    # and the first ones once more, as they stood: there has been a way since
+    p.council.forget([30, 31])
+    p.step(scene(6, world, monks(2)))
+    assert [o["answer"] for o in orders(notes, "guard")] == ["no_way", "queued", "queued"]
 
 
 def test_a_warning_that_comes_with_a_later_answer_stops_her_too():
@@ -4173,7 +4230,7 @@ def test_while_the_trees_of_her_group_are_not_ripe_she_plants_no_farm_and_builds
     p, said, notes, bridge, world, locked = seated()
     p.step(scene(3, world, monks(1), **farming(world, [ripening])))
     assert kinds_built(bridge) == ["BT_WOODCUTTERSHUT"]
-    assert said[0] == (
+    assert said[1] == (  # her guard speaks first
         "Takt 3: wartet mit neuen Apfelplantagen, bis die Bäume ihrer letzten Gruppe reif sind (Stufe %d, reif "
         "ist Stufe 3)." % ripening
     )
@@ -4183,7 +4240,7 @@ def test_when_the_trees_of_her_group_are_ripe_the_next_group_begins():
     p, said, notes, bridge, world, locked = seated()
     p.step(scene(3, world, monks(1), **farming(world, [3])))
     assert kinds_built(bridge) == ["BT_APPLEFARM"]
-    assert said[0] == (
+    assert said[1] == (  # her guard speaks first
         "Takt 3: Die Bäume ihrer letzten Gruppe sind reif. Sie pflanzt die nächste Gruppe Apfelplantagen."
     )
     assert p.group_first == (bridge.builds()[0]["x"], bridge.builds()[0]["y"])
@@ -4293,10 +4350,10 @@ def test_a_host_that_meets_enemies_on_its_way_says_so_and_goes_for_one_of_them_t
     foe = (700, 1, SPEARMAN, on_the_way[0] + 4, on_the_way[1])
     p.step(scene(late + 100, world, walking + [foe]))
     assert bridge.attacks() == [([nr for nr, *_ in host], 700)]
-    assert said[-1] == (
+    assert (
         "Takt %d: Ihr Heer trifft auf dem Weg zu Platz 1 auf Gegner. Alle %d greifen gemeinsam einen an."
         % (late + 100, len(host))
-    )
+    ) in said
     told = orders(notes, "attack")[-1]
     assert (told["mode"], told["because"]["reason"]) == ("clash", "enemy_on_the_way")
 
@@ -4381,68 +4438,106 @@ def fires_ordered(bridge):
     return [(order["einheiten"], order["gebaeude"]) for order in found]
 
 
+def setting_off(p, world, units, tick=3):
+    """The first views until her slaves set off, and the tick of the last one: for some of them she reckons what it brings."""
+    for tick in range(tick, tick + 10):  # noqa: B020
+        p.step(scene(tick, world, units))
+        if p.council.raids.goals:
+            return tick
+    raise AssertionError("they do not set off")
+
+
+def on_raid(notes):
+    """[(verb, where to or which house, reason, units)] of every order to her slaves on a raid."""
+    return [
+        (
+            o["verb"],
+            o["building"] if o["verb"] == "burn" else tuple(o["to"]),
+            o["because"]["reason"],
+            o["units"],
+        )
+        for o in orders(notes)
+        if o["mode"] == "raid"
+    ]
+
+
 def test_her_slaves_go_together_at_what_costs_the_enemy_most_and_she_says_what_she_reckons():
-    # Daniel 25.12.2026: "[his words, kept local]"
     p, said, notes, bridge, world, locked = seated()
     world.buildings = his_houses((45, "BT_GRANARY", GRANARY_1), (46, "BT_WOODCUTTERSHUT", MARKET_1))
-    his_archers = [(800 + i, 1, ARCHER, GRANARY_1[0] + 8, GRANARY_1[1] + i) for i in range(4)]
-    seen = monks(1) + slaves() + his_archers
-    p.step(scene(3, world, seen))
-    assert fires_ordered(bridge) == [([61, 62, 63, 64, 65, 66], 45)]
-    told = orders(notes, "burn")[0]
-    because = told["because"]
-    assert (told["mode"], because["reason"], because["place"]) == ("raid", "raid_pays", 1)
+    x, y = GRANARY_1
+    his_archers = [
+        (800 + i, 1, ARCHER, x + dx, y + dy)
+        for i, (dx, dy) in enumerate([(9, 0), (-6, 2), (2, 9), (2, -6)])
+    ]
+    others, mine = monks(1) + his_archers, slaves()
+    first = setting_off(p, world, others + mine)
+    units = [nr for nr, *_ in mine]
     (sent,) = [event for event in notes.of("event") if event["name"] == "raid_sent"]
-    assert (sent["units"], sent["against"]) == ([61, 62, 63, 64, 65, 66], 1)
+    assert (sent["tick"], sent["units"], sent["against"]) == (first, units, 1)
     ((goal, kind, number, chance),) = sent["goals"]
-    assert (goal, kind, number) == (45, 19, 6) and 0.5 < chance < 0.95 and sent["ticks"] > 1000
-    assert sent["gold"] == round(run.raid.WORTH[19] * (1 - (1 - chance) ** 6))
-    assert sent["lost"] == pytest.approx(6 * (1 - chance), abs=0.06) and sent["lost"] > 0.5
+    assert (goal, kind, number) == (45, 19, 6) and 0.5 < chance < 1 and sent["ticks"] > 1000
+    assert sent["gold"] == pytest.approx(run.raid.WORTH[19] * chance, abs=1)
+    assert 0.5 < sent["lost"] < 6
     lost = round(sent["lost"])
     line = (
-        "Takt 3: 6 Sklaven ziehen zusammen gegen Platz 1 los. Ziele: Kornspeicher (6). Nach ihrer Rechnung kostet das "
-        "ihn %d Gold, und %d von ihnen fallen (%d Gold)." % (sent["gold"], lost, 5 * lost)
+        "Takt %d: 6 Sklaven ziehen zusammen gegen Platz 1 los. Sie sammeln sich bei (%d,%d), wo sie noch niemand "
+        "trifft, und gehen dann alle zugleich hinein. Ziele: Kornspeicher (6). Nach ihrer Rechnung kostet das ihn %d "
+        "Gold, und %d von ihnen fallen (%d Gold)."
+        % (first, *sent["gather"], sent["gold"], lost, 5 * lost)
     )
-    assert said == [line] + [
-        text for text in said if "Sklaven" not in text and "Platz 1" not in text
+    assert [text for text in said if "Sklaven" in text] == [line]
+    assert p.board == {2: {45: pytest.approx(chance, abs=0.01)}}
+    # they stand at her keep: the first order is one at a house (army.py, _sent_out). Then to the tile where they gather, on
+    # together, and at the house
+    assert fires_ordered(bridge) == [(units, 45)]
+    for tick in range(first + 1, first + 2000, 40):
+        if len(fires_ordered(bridge)) > 1:
+            break
+        to = {
+            nr: where for verb, where, _why, men in on_raid(notes) if verb == "move" for nr in men
+        }
+        mine = [(nr, 2, 71, *(to[nr] if to else (x, y - 40)), 101, x, y) for nr in units]
+        p.step(scene(tick, world, others + mine))
+    assert fires_ordered(bridge) == [(units, 45)] * 2
+    reasons = [why for _verb, _where, why, _men in on_raid(notes)]
+    assert sorted(set(reasons), key=reasons.index) == [
+        "sets_out",
+        "raid_gathers",
+        "raid_covers",
+        "raid_pays",
     ]
-    assert p.board == {2: {45: pytest.approx(1, abs=0.01)}}
-    # the next view: nothing is ordered or said again
-    p.step(scene(4, world, seen))
-    assert len(fires_ordered(bridge)) == 1
-    assert len([text for text in said if "Sklaven" in text]) == 1
+    assert [text for text in said if "Sklaven" in text] == [line]
 
 
 def test_her_places_share_which_houses_their_slaves_go_at():
-    # Daniel 25.12.2026, watching both of her places raid: "[his words, kept local]"
+    # a critique of 25.12.2026, both of her places raided: she did not see which goals were taken already
     board = {3: {45: 0.6}, 4: {45: 0.9}}
     p, said, notes, bridge, world, locked = seated(board=board)
     world.buildings = his_houses((45, "BT_GRANARY", GRANARY_1), (46, "BT_MARKETPLACE", MARKET_1))
-    p.step(scene(3, world, monks(1) + slaves()))
-    assert [goal for _units, goal in fires_ordered(bridge)] == [46]
+    last = setting_off(p, world, monks(1) + slaves())
+    assert set(p.council.raids.goals.values()) == {46}
     assert board[3] == {45: 0.6} and sorted(board[2]) == [46]
     seen = []
     p.council.raids.decide = lambda s: seen.append(s["claimed"]) or {}
-    p.step(scene(4, world, monks(1) + slaves()))
+    p.step(scene(last + 1, world, monks(1) + slaves()))
     assert seen == [{45: pytest.approx(1 - 0.4 * 0.1)}]  # the slaves of two places go at it
 
 
 def test_a_squad_is_told_once_also_when_none_of_them_is_left_at_the_next_view():
     p, said, notes, bridge, world, locked = seated()
     world.buildings = his_houses((45, "BT_GRANARY", GRANARY_1))
-    p.step(scene(3, world, slaves()))
-    p.step(scene(4, world))  # nobody to lead: she does not look at the list
+    last = setting_off(p, world, slaves())
+    p.step(scene(last + 1, world))  # nobody to lead: she does not look at the list
     assert len([text for text in said if "ziehen zusammen" in text]) == 1
     assert notes.events().count("raid_sent") == 1
 
 
 def test_her_raids_are_reckoned_up_once_a_month_and_only_when_something_has_changed():
-    # Daniel 24.12.2026: "[his words, kept local]"
     p, said, notes, bridge, world, locked = seated()
     month = run.economy.MONTH_TICKS
     houses = his_houses((45, "BT_GRANARY", GRANARY_1), (46, "BT_MARKETPLACE", (306, 190)))
     world.buildings = houses
-    p.step(scene(3, world, monks(1) + slaves()))
+    setting_off(p, world, monks(1) + slaves())
     there = slaves(4, at=(299, 190))
     p.step(scene(700, world, monks(1) + there))
     world.fires = {45}
@@ -4468,7 +4563,8 @@ def test_her_raids_are_reckoned_up_once_a_month_and_only_when_something_has_chan
     # raids whose plans did not come true: she says how much she still believes them
     p.council.raids.promised = 3 * (worth + run.raid.TRUST) - run.raid.TRUST
     p.step(scene(3 * month + 5, world, monks(1) + slaves(2, at=(299, 190))))
-    assert said[-1].endswith(" Darum glaubt sie der nächsten Rechnung nur zu 33 %.")
+    last = [text for text in said if "Raubzüge bisher" in text][-1]
+    assert last.endswith(" Darum glaubt sie der nächsten Rechnung nur zu 33 %.")
     assert [e for e in notes.of("event") if e["name"] == "raids"][-1]["believed"] == 0.33
 
 
@@ -4492,13 +4588,27 @@ def test_the_map_of_ways_is_read_once_there_is_somebody_to_go_and_somewhere_to_g
     assert ways_asked(bridge)[1:] == [{"x0": x - 50, "y0": y - 50, "x1": 394, "y1": y + 50}]
 
 
-def test_without_the_map_of_ways_her_slaves_go_by_the_straight_line_and_she_notes_it():
+def test_without_the_map_of_ways_her_slaves_stay_at_home_and_she_notes_it_once():
     p, said, notes, bridge, world, locked = seated(bridge=Bridge(silent={"wegkarte": 9}))
     world.buildings = his_houses((45, "BT_GRANARY", GRANARY_1))
-    for tick in (3, 4):
+    for tick in range(3, 15):
         p.step(scene(tick, world, monks(1) + slaves()))
-    assert fires_ordered(bridge) == [([61, 62, 63, 64, 65, 66], 45)]
+    assert on_raid(notes) == [] and p.council.raids.goals == {}
     assert notes.events().count("ways_unknown") == 1
+    assert not [line for line in said if "ging nicht" in line]
+
+
+def test_what_her_men_have_to_fear_is_reckoned_once_a_look(monkeypatch):
+    p, said, notes, bridge, world, locked = seated()
+    world.buildings = his_houses((45, "BT_GRANARY", GRANARY_1), (46, "BT_MARKETPLACE", (306, 190)))
+    reckoned, scene_of = [], p.roads.scene
+    monkeypatch.setattr(p.roads, "scene", lambda *a: reckoned.append(1) or scene_of(*a))
+    most = 0
+    for tick in range(3, 15):
+        del reckoned[:]
+        p.step(scene(tick, world, monks(1) + slaves() + assassins()))
+        most = max(most, len(reckoned))
+    assert most == 1
 
 
 def test_a_raid_that_pays_gets_slaves_from_the_peasants_no_work_waits_for():
@@ -4508,8 +4618,13 @@ def test_a_raid_that_pays_gets_slaves_from_the_peasants_no_work_waits_for():
     more = {"gold": 1000, "buildings": dict(AFTER_OPENING), "workers": STAFF}
     p.step(scene(3, world, guard, peasants=run.army.SPARE - 1, **more))
     assert not [need for need in p.open_needs if need["purpose"] == "raid"]
-    p.step(scene(4, world, guard, peasants=run.army.SPARE, **more))
-    (need,) = [need for need in p.open_needs if need["purpose"] == "raid"]
+    # with them she reckons for some views what a raid would bring
+    for tick in range(4, 14):
+        p.step(scene(tick, world, guard, peasants=run.army.SPARE, **more))
+        need = [need for need in p.open_needs if need["purpose"] == "raid"]
+        if need:
+            break
+    (need,) = need
     assert (need["unit_type"], need["missing"], need["against"]) == (71, run.raid.SQUAD, 1)
     assert [text for text in said if "wirbt 5 Sklaven an. Zweck: Raubzug gegen Platz 1" in text]
 
@@ -4549,10 +4664,26 @@ def test_her_first_strike_is_recruited_from_the_first_peasant_no_work_waits_for(
     assert [text for text in said if "wirbt 2 Meuchelmörder an. " + purpose in text]
 
 
-def test_her_assassins_set_off_together_tear_down_and_she_says_so_once():
+def as_told(notes, units):
+    """The same units where her last orders have brought them: whoever was sent to a tile stands there."""
+    to = {nr: order["to"] for order in orders(notes, "move") for nr in order["units"]}
+    return [(nr, owner, kind, *to.get(nr, (x, y))) for nr, owner, kind, x, y in units]
+
+
+def before_his_castle(p, world):
+    """Six assassins of hers who have set off and stand out of his sight before the houses of HIS_CASTLE."""
+    world.buildings = his_houses(*HIS_CASTLE)
+    p.step(scene(3, world, monks(1) + assassins()))
+    p.council.strikes.squads[0].route = [(270, 186)]
+    return assassins(at=(270, 185))
+
+
+def test_her_assassins_set_off_together_from_station_to_station_and_she_says_so_once():
     p, said, notes, bridge, world, locked = seated()
     world.buildings = his_houses(*HIS_CASTLE)
     p.step(scene(3, world, monks(1) + assassins()))
+    way = p.council.strikes.squads[0].route
+    p.step(scene(33, world, monks(1) + [unit + (101, *way[0]) for unit in assassins()]))
     (line,) = [text for text in said if "Meuchelmörder" in text]
     assert line.startswith(
         "Takt 3: 6 Meuchelmörder ziehen zusammen gegen Platz 1 los. An seiner Burg stehen jetzt 0"
@@ -4560,31 +4691,65 @@ def test_her_assassins_set_off_together_tear_down_and_she_says_so_once():
     (sent,) = [event for event in notes.of("event") if event["name"] == "strike_sent"]
     assert (sent["units"], sent["against"]) == ([71, 72, 73, 74, 75, 76], 1)
     (told,) = [o for o in orders(notes, "move") if o["mode"] == "strike"]
-    assert told["to"] == sent["gather"] and told["because"]["reason"] == "strike_gathers"
+    assert told["units"] == sent["units"] and told["because"]["reason"] == "strike_gathers"
+    assert (told["to"], sent["gather"]) == (list(way[0]), list(way[-1]))
     assert p.fronts == {2: {1: 6}}
-    # there: every man gets a house, some of them the granary beside them; each house is said once
-    there = assassins(at=AT_HIS_GRANARY)
-    p.council.strikes.squads[0].route = [AT_HIS_GRANARY]
-    p.step(scene(2000, world, monks(1) + there))
+
+
+def test_a_wave_of_her_assassins_is_said_and_noted_once_with_its_houses_and_what_she_expects():
+    p, said, notes, bridge, world, locked = seated()
+    there = before_his_castle(p, world)
+    for tick in (2000, 2010):
+        p.step(scene(tick, world, monks(1) + there))
+    worth = sum(run.raid.WORTH[kind] for kind in (19, 26, 1))
+    assert [text for text in said if "Welle" in text] == [
+        "Takt 2000: Welle gegen Platz 1: 3 Meuchelmörder gehen aus der Deckung zugleich an 3 Gebäude: Kornspeicher, "
+        "Markt, Hütte. Die sind %d Gold wert. Nach Abzug ihrer Verluste rechnet sie mit %d Gold Gewinn."
+        % (worth, worth)
+    ]
+    (noted,) = [event for event in notes.of("event") if event["name"] == "strike_wave"]
+    assert (noted["against"], noted["worth"], noted["gold"]) == (1, worth, worth)
+    assert noted["goals"] == [[45, 19, 1], [46, 26, 1], [47, 1, 1]] and len(noted["units"]) == 3
+    # each of them has heard where to go, and why
+    sent = [o for o in orders(notes, "move") if o["because"]["reason"] == "strike_covers"]
+    assert sorted(nr for o in sent for nr in o["units"]) == noted["units"]
+    assert p.board[2] == {45: 1.0, 46: 1.0, 47: 1.0}
+
+
+def test_when_all_of_a_wave_are_there_they_tear_down_and_each_house_is_said_once():
+    p, said, notes, bridge, world, locked = seated()
+    there = before_his_castle(p, world)
+    for tick in (2000, 2100, 2130, 2150):
+        p.step(scene(tick, world, monks(1) + there))
+        there = as_told(notes, there)
     razed = orders(notes, "raze")
-    assert fires_ordered(bridge) == [(o["units"], o["building"]) for o in razed]
     assert {o["because"]["reason"] for o in razed} == {"strike_house"}
-    assert sorted(nr for o in razed for nr in o["units"]) == [71, 72, 73, 74, 75, 76]
-    (men,) = [len(o["units"]) for o in razed if o["building"] == 45]
-    assert men > 1
-    assert "Takt 2000: %d Meuchelmörder reißen bei Platz 1 ab: Kornspeicher." % men in said
-    alone = [o for o in razed if len(o["units"]) == 1]
-    for order in alone:
-        name = run.HOUSES[dict((row[0], row[2]) for row in world.buildings)[order["building"]]]
-        assert "Takt 2000: 1 Meuchelmörder reißt bei Platz 1 ab: %s." % name in said
-    assert p.board[2] == {o["building"]: 1.0 for o in razed}
-    before = len(said)
-    p.step(scene(2030, world, monks(1) + there))
-    assert not [text for text in said[before:] if "Meuchelmörder" in text]
-    # the granary falls and one of them, too; at the month's end she reckons it up
+    assert fires_ordered(bridge) == [(o["units"], o["building"]) for o in razed]
+    assert sorted((o["tick"], o["building"], len(o["units"])) for o in razed) == [
+        (2130, 45, 1),
+        (2130, 46, 1),
+        (2130, 47, 1),
+    ]
+    assert sorted(text for text in said if "ab: " in text) == [
+        "Takt 2130: 1 Meuchelmörder reißt bei Platz 1 ab: %s." % name
+        for name in ("Hütte", "Kornspeicher", "Markt")
+    ]
+
+
+def test_at_the_end_of_a_month_she_reckons_up_what_her_strikes_have_come_to():
+    p, said, notes, bridge, world, locked = seated()
+    there = before_his_castle(p, world)
+    for tick in (2000, 2100, 2130):
+        p.step(scene(tick, world, monks(1) + there))
+        there = as_told(notes, there)
+    # the granary falls, and one of those who wait
+    (at_it,) = [o["units"][0] for o in orders(notes, "raze") if o["building"] == 45]
+    waits = next(nr for nr, *_ in there if all(nr not in o["units"] for o in orders(notes, "raze")))
+    left = [unit for unit in there if unit[0] != waits]
+    assert at_it in [unit[0] for unit in left]
     world.buildings = his_houses(*HIS_CASTLE[1:])
-    p.step(scene(2100, world, monks(1) + there[1:]))
-    p.step(scene(2400, world, monks(1) + there[1:]))
+    for tick in (2190, 2400):
+        p.step(scene(tick, world, monks(1) + left))
     worth = run.raid.WORTH[19]
     assert (
         "Takt 2400: Ihre Meuchelmörder bisher: 6 zogen los, 1 sind gefallen. 1 Gebäude haben sie abgerissen. Das hat "
@@ -4595,7 +4760,7 @@ def test_her_assassins_set_off_together_tear_down_and_she_says_so_once():
     assert (note["sent"], note["lost"], note["razed"], note["worth"]) == (6, 1, [[19, 1]], worth)
 
 
-def test_her_lines_about_guards_and_about_nothing_left_to_do():
+def test_her_lines_about_guards_about_cover_and_about_nothing_left_to_do():
     p, said, notes, bridge, world, locked = seated()
     world.buildings = his_houses(*HIS_CASTLE)
     p.step(scene(3, world, monks(1) + assassins()))
@@ -4608,13 +4773,16 @@ def test_her_lines_about_guards_and_about_nothing_left_to_do():
     world.buildings = []
     bowman, inside = [(802, 1, ARCHER, *OTHER)], assassins(at=(OTHER[0] - 12, OTHER[1]))
     p.step(scene(2100, world, monks(1) + inside + bowman))
-    line = "Takt 2100: 6 Meuchelmörder verlassen die Burg von Platz 1: Was dort noch steht, ist weniger wert als sie."
-    assert [text for text in said if text.startswith(line)]
-    # somewhere outside, and nothing is left there either
-    x, y = p.council.strikes.squads[0].gather
-    p.step(scene(4000, world, monks(1) + assassins(at=(x - 20, y))))
-    line = "Takt 4000: Für ihre 6 Meuchelmörder bei Platz 1 ist nichts mehr zu tun. Sie bleiben dort: Was er neu baut, "
-    assert [text for text in said if text.startswith(line)]
+    # five of them had nothing to do beside the guard: that they go out of sight is said once for a castle
+    line = " Meuchelmörder gehen bei Platz 1 in Deckung, bis die nächste Welle losgeht: "
+    assert [text[:13] for text in said if line in text] == ["Takt 2000: 5 "]
+    assert orders(notes, "move")[-1]["because"]["reason"] == "strike_leaves"
+    # they stand there and he has nothing left: that is said once
+    hidden = as_told(notes, inside)
+    for tick in (4000, 4030, 4500):
+        p.step(scene(tick, world, monks(1) + hidden))
+    line = "Für ihre Meuchelmörder bei Platz 1 (6) lohnt sich keine Welle mehr. Sie bleiben dort in Deckung: "
+    assert [text[:12] for text in said if line in text] == ["Takt 4000: F"]
 
 
 def test_her_places_know_of_each_others_strikes():
@@ -4711,7 +4879,7 @@ def test_when_no_lord_is_seen_before_the_enemys_castle_she_says_that_and_not_tha
     stage = run.army.staging_tile(HOME, OTHER)
     arrived = [(nr, owner, kind, stage[0], stage[1]) for nr, owner, kind, x, y in host]
     p.step(scene(late + 900, world, arrived + [(5, 1, LORD, *OTHER)]))
-    assert said[-1].startswith("Takt %d: Sie greift mit" % (late + 900))
+    assert [text for text in said if text.startswith("Takt %d: Sie greift mit" % (late + 900))]
     p.step(scene(late + 950, world, arrived))  # his lord is not in the list any more
     assert said[-1] == (
         "Takt %d: Vor der Burg von Platz 1 ist kein Lord zu sehen. Ihre %d Nahkämpfer gehen an seinen Bergfried."
@@ -5038,7 +5206,7 @@ def test_a_quarry_goes_to_the_stone_its_ox_tethers_to_the_quarry_and_an_iron_min
     quarry, tether, mine = (TABLE[code] for code in ("BT_QUARRY", "BT_OXTETHER", "BT_IRONMINE"))
     p.step(scene(3, world, monks(1), buildings=stands, workers={"2:3": 1}, **plenty))
     assert searched(bridge, quarry) == [STONE_AT]
-    assert "Stein zum Verkauf - ein Arbeiter dieser Kette bringt 90 Gold im Monat" in said[0]
+    assert "Stein zum Verkauf - ein Arbeiter dieser Kette bringt 90 Gold im Monat" in said[1]
     # the quarry stands: two ox tethers at it before anything else of that chain
     at = (STONE_AT[0] + 1, STONE_AT[1])
     world.buildings = [(50, 2, quarry["laufzeit"], at[0], at[1], 0, 0)]
@@ -5229,7 +5397,7 @@ def test_she_buys_the_wood_her_next_building_lacks_with_gold_she_can_spare():
     )
     assert (
         "Takt 3: kauft 5 Holz am Markt (4 Gold das Stück): Für Apfelplantage fehlen ihr 3 Holz"
-        in said[0]
+        in said[1]
     )
     # the eye still shows the same wood and gold: the lot is not in her store yet, no second one
     p.step(scene(4, world, guard, wood=2, gold=spare, **idle))
@@ -5304,7 +5472,7 @@ def test_wood_is_bought_for_a_workplace_only_when_its_workers_bring_the_gold_bac
     p.step(scene(3, world, archers(run.army.GUARD_SIZE), gold=rich, **farmed))
     assert bridge.buys() == [W.WOOD] * 3
     # of the chains she has no number for the one whose ware sells dearest: ale
-    assert "Für Hopfenfarm fehlen ihr 13 Holz" in said[0] and "Zweck: Probe" in said[0]
+    assert "Für Hopfenfarm fehlen ihr 13 Holz" in said[1] and "Zweck: Probe" in said[1]
 
 
 def test_her_woodcutters_wood_is_counted_from_her_books_and_bought_wood_is_no_harvest():
@@ -7500,16 +7668,16 @@ def test_a_place_that_leaves_the_match_or_loses_its_keep_gives_its_buildings_fre
     board = {}
     p, said, notes, bridge, world, locked = seated(board=board)
     world.buildings = his_houses((46, "BT_GRANARY", GRANARY_1))
-    p.step(scene(3, world, monks(1) + slaves()))
+    last = setting_off(p, world, monks(1) + slaves())
     assert list(board) == [2] and list(board[2]) == [46]
     p.leave()
     assert board == {}
     # the same for a keep that is lost, and for a new match
     p, said, notes, bridge, world, locked = seated(board=board)
     world.buildings = his_houses((46, "BT_GRANARY", GRANARY_1))
-    p.step(scene(3, world, monks(1) + slaves()))
+    last = setting_off(p, world, monks(1) + slaves())
     assert list(board) == [2] and list(board[2]) == [46]
-    p.step(view(4, keep=0))
+    p.step(view(last + 1, keep=0))
     assert board == {}
     board[2] = {46: 0.9}
     p.new_match()
@@ -7724,10 +7892,14 @@ def test_her_slaves_stay_at_their_house_at_the_next_view_though_it_stands_in_the
     board = {}
     p, said, notes, bridge, world, locked = seated(board=board)
     world.buildings = his_houses((45, "BT_GRANARY", GRANARY_1), (46, "BT_MARKETPLACE", MARKET_1))
-    for tick in (3, 4, 3 + run.raid.AGAIN):
-        p.step(scene(tick, world, monks(1) + slaves()))
+    last = setting_off(p, world, monks(1) + slaves())
+    station = GRANARY_1
+    for tick in (last + 1, last + 2, last + run.raid.AGAIN, last + run.raid.AGAIN + 1):
+        walking = [unit + (101, *station) for unit in slaves()]
+        p.step(scene(tick, world, monks(1) + walking))
         assert sorted(board[2]) == [45] and set(p.council.raids.goals.values()) == {45}
-    assert len(orders(notes, "burn")) == 1
+        station = on_raid(notes)[-1][1]
+    assert [why for _verb, _where, why, _men in on_raid(notes)] == ["sets_out", "raid_covers"]
 
 
 def test_what_a_workshop_costs_counts_its_wood_and_its_whole_crew():

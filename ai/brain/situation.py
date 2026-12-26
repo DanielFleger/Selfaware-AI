@@ -92,6 +92,10 @@ FIGHTING = (
     106,
     107,
 )  # source: src/selfaware/execution/kampfschutz.py KAMPF_EINHEIT and KAMPF_GEBAEUDE (measured 12./13.11.2026)
+RALLYING = 105  # source: the game's code, UpdateAssassin (0x005744D0) and UpdateSlave (0x00571C00), case 0x69: a man is in this
+# state from when he is raised until he is sent at an enemy. Wherever he comes to on another order, the game leads him back
+# to the place at her keep where new men gather, within 40 ticks: 17 of 18 assassins who had stood for 200 ticks where she
+# had sent them, and nobody of 147 in another state (DD-Berichte/SAI/belege/2026-12-26_raubzug/heimweg_zustand.txt)
 
 
 def counts(table):
@@ -163,11 +167,11 @@ def units_seen(table, me=None):
     """The rows of the bridge's table of every unit (ai/record/tables.py: English column names, rows of numbers) as
     read() takes them. Only what anybody sees of a unit is taken along - its number, owner, type and tile; the table
     holds more (health, targets), which is for the record of a match and not for her play.
-    The units of the place `me` carry four things more, which their owner sees: their "health"; "idle" - it stands where
-    it wanted to go and does not fight -, "waits" - a peasant at the camp fire, free for a workplace or to be recruited - and
-    "busy" - a peasant who is neither there nor standing at the keep where the new ones stand: he is on his way to a
-    workplace or to become a soldier (both read state 109 for a while, and so does a peasant who has just appeared -
-    the state alone does not tell a recruit)."""
+    The units of the place `me` carry six things more, which their owner sees: their "health"; the tile it "goes" to; "idle" -
+    it stands where it wanted to go and does not fight -, "unsent" - the game leads it home from wherever it walks to (RALLYING) -, "waits" - a peasant at the
+    camp fire, free for a workplace or to be recruited - and "busy" - a peasant who is neither there nor standing at the keep
+    where the new ones stand: he is on his way to a workplace or to become a soldier (both read state 109 for a while, and so
+    does a peasant who has just appeared - the state alone does not tell a recruit)."""
     columns = table["columns"]
     at = [columns.index(name) for name in ("number", "owner", "type", "x", "y")]
     own = ("state", "walk_x", "walk_y", "health")
@@ -177,7 +181,9 @@ def units_seen(table, me=None):
         unit = dict(zip(("nr", "owner", "type", "x", "y"), (row[i] for i in at), strict=True))
         if own and unit["owner"] == me:
             state, walk_x, walk_y, unit["health"] = (row[i] for i in own)
-            unit["idle"] = (walk_x, walk_y) == spot(unit) and state not in FIGHTING
+            unit["goes"] = walk_x, walk_y
+            unit["idle"] = unit["goes"] == spot(unit) and state not in FIGHTING
+            unit["unsent"] = state == RALLYING
             peasant = unit["type"] == PEASANT
             unit["waits"] = peasant and state in AT_THE_FIRE
             unit["busy"] = peasant and state not in AT_THE_FIRE + AT_THE_KEEP
@@ -444,6 +450,8 @@ def read(view, units, keeps, me, moves=None):
             for place in enemies
         },
         "idle": sorted(u["nr"] for u in own if u.get("idle") and u["type"] in MELEE + RANGED),
+        "goes": {u["nr"]: u["goes"] for u in own if "goes" in u and u["type"] in MELEE + RANGED},
+        "unsent": sorted(u["nr"] for u in own if u.get("unsent") and u["type"] in MELEE),
         "health": {u["nr"]: u["health"] for u in own if "health" in u and u["type"] in MELEE},
         "busy_peasants": sum(1 for u in own if u.get("busy")),
         # her peasants at the camp fire; None while she has no list - the eye's own count of her peasants is too high

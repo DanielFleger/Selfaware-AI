@@ -7,12 +7,14 @@ every `shc` call - also the read-only `shc pruefe` - locked SamurAI's starter ou
 the note had grown old. Logic only: the note lies in the test's own folder, nothing is sent."""
 
 import importlib.util
+import io
+import json
 import os
 import threading
 
 import pytest
 
-from selfaware.game.ucp import befehl, shc
+from selfaware.game.ucp import befehl, shared_file, shc
 
 
 @pytest.fixture
@@ -113,6 +115,18 @@ def test_a_number_that_was_given_leaves_no_lock_behind(tmp_path):
     assert os.listdir(tmp_path) == [".last_number"]
 
 
+def test_whatever_stood_in_the_file_of_the_last_number_the_next_program_finds_a_number_there(
+    tmp_path,
+):
+    (tmp_path / ".last_number").write_text(
+        "no number, and longer than any of them", encoding="utf-8"
+    )
+    first, second = (a_program(tmp_path, "program_%d" % n) for n in (1, 2))
+    given = first.neue_id()
+    assert (tmp_path / ".last_number").read_text(encoding="utf-8") == str(given)
+    assert second.neue_id() > given
+
+
 def test_two_programs_never_give_out_the_same_number(tmp_path):
     programs = [a_program(tmp_path, "program_%d" % n) for n in (1, 2)]
     given, together = [[], []], threading.Barrier(2)
@@ -150,10 +164,198 @@ def test_a_list_gets_its_numbers_at_once_and_the_next_one_counts_on(tmp_path):
 
 def test_a_list_of_commands_is_numbered_and_a_number_it_brings_stays(monkeypatch):
     sent = []
+
+    def sende(packet, warte=None, bis=None, nummer=None):
+        sent.append(([c["id"] for c in packet["befehle"]], warte, nummer))
+        return []
+
     monkeypatch.setattr(befehl, "new_ids", lambda count: list(range(100, 100 + count)))
-    monkeypatch.setattr(befehl, "sende", lambda packet, bis=None: sent.append(packet) or [])
+    monkeypatch.setattr(befehl, "sende", sende)
     shc.senden([{"pause": True}, {"tick": 1, "id": 7}, {"pause": False}])
-    assert [c["id"] for c in sent[0]["befehle"]] == [100, 7, 101]
+    shc.senden([{"pause": True}], 5.0)
+    # the last number is the list's own, fetched together with those of its commands
+    assert sent == [([100, 7, 101], None, 102), ([100], 5.0, 101)]
+
+
+def test_a_program_that_sends_for_long_fetches_its_numbers_in_blocks_and_one_that_sends_once_takes_one(
+    tmp_path, monkeypatch
+):
+    programs = [a_program(tmp_path, "program_%d" % n) for n in (1, 2)]
+    fetched = []
+
+    def counting(fetch):
+        def _fetch(count):
+            fetched.append(count)
+            assert len(fetched) < 50, "the file is asked for every number"
+            return fetch(count)
+
+        return _fetch
+
+    for program in programs:
+        monkeypatch.setattr(program, "_fetch", counting(program._fetch))
+    given = [program.neue_id() for _ in range(700) for program in programs]
+    assert len(set(given)) == 1400
+    mine = fetched[::2]
+    assert mine == [1, 1, 2, 4, 8, 16, 32, 64, 128, 256, 256]
+    assert fetched[1::2] == mine
+
+
+class Game:
+    """The game behind the channel: every time the channel waits, a tick passes in which it reads the command file and
+    writes its lines into the log - the receipt last."""
+
+    def __init__(self, folder, monkeypatch):
+        self.command, self.log = folder / "befehl.json", folder / "ucp3.log"
+        self.write("what stood there before QUITTUNG 5")
+        self.read, self.ticks, self.answers = [], 0, {}
+        self.later = 0  # ticks it is busy before it reads the file
+        self.receipt_after, self.owed = (
+            0,
+            [],
+        )  # ticks from an answer to the receipt; [ticks left, line]
+        monkeypatch.setattr(befehl, "BEFEHL", str(self.command))
+        monkeypatch.setattr(befehl, "LOG", str(self.log))
+        monkeypatch.setattr(befehl, "SENDE", str(folder / ".send"))
+        monkeypatch.setattr(befehl, "MERKER", str(folder / ".number"))
+        monkeypatch.setattr(befehl, "NUMBER_LOCK", str(folder / ".number.lock"))
+        monkeypatch.setattr(befehl, "LAUF", str(folder / ".note"))
+        monkeypatch.setattr(befehl, "PARTNER", True)
+        monkeypatch.setattr(befehl, "_IN_STOCK", [])
+        monkeypatch.setattr(befehl, "_LOG", shared_file.Growing())
+        monkeypatch.setattr(befehl.time, "sleep", self.tick)
+
+    def tick(self, _seconds):
+        self.ticks += 1
+        assert self.ticks < 100, "the channel waits for ever"
+        if self.later:
+            self.later -= 1
+            self.write("somebody else's line")
+            return
+        if not self.owed:
+            packet = json.loads(self.command.read_text(encoding="utf-8"))
+            self.read.append(packet)
+            for command in packet["befehle"]:
+                for word, line in self.answers.items():
+                    if word in command:
+                        self.write(line)
+            self.owed = [self.receipt_after, "QUITTUNG %d" % packet["id"]]
+        left, receipt = self.owed
+        self.owed = [left - 1, receipt] if left else []
+        if not left:
+            self.write(receipt)
+
+    def write(self, line):
+        with open(self.log, "a", encoding="utf-8") as log:
+            log.write("2026-12-26 12:00:00.000 | [villagestudio]: %s\n" % line)
+
+
+def test_the_answer_is_what_the_log_has_grown_by_up_to_the_commands_own_receipt(
+    tmp_path, monkeypatch
+):
+    game = Game(tmp_path, monkeypatch)
+    game.answers, game.later = {"peek": "PEEK 0x00000001: 7 ä"}, 3
+    lines = shc.senden([{"peek": 1, "worte": 1}])
+    assert lines[-2:] == [
+        "[villagestudio]: PEEK 0x00000001: 7 ä",
+        "[villagestudio]: QUITTUNG %d" % game.read[0]["id"],
+    ]
+    assert game.ticks == 4 and not any("before" in line for line in lines)
+    assert not (tmp_path / ".send").exists()  # the next one may send
+    # the number fetched for the list is the one it is sent with
+    assert game.read[0]["id"] == game.read[0]["befehle"][0]["id"] + 8
+
+
+@pytest.mark.parametrize(("shared", "ticks", "last"), [(True, 3, "QUITTUNG"), (False, 1, "PEEK")])
+def test_who_shares_the_channel_waits_for_the_receipt_and_who_has_it_alone_for_the_word_he_names(
+    tmp_path, monkeypatch, shared, ticks, last
+):
+    # else the other one would write his command over one the game has not read to its end
+    game = Game(tmp_path, monkeypatch)
+    monkeypatch.setattr(befehl, "PARTNER", shared)
+    game.answers, game.receipt_after = {"peek": "PEEK 1: 7"}, 2
+    lines = shc.senden([{"peek": 1}], bis="PEEK")
+    assert game.ticks == ticks and last in lines[-1]
+
+
+def test_the_log_stays_open_between_two_questions_and_a_new_log_of_the_game_is_noticed(
+    tmp_path, monkeypatch
+):
+    game = Game(tmp_path, monkeypatch)
+    game.answers = {"peek": "PEEK 1: 7"}
+    opened, really_open = [], shared_file.open_shared
+    monkeypatch.setattr(shared_file, "open_shared", lambda p: opened.append(p) or really_open(p))
+    for _ in range(3):
+        assert "PEEK 1: 7" in shc.senden([{"peek": 1}])[0]
+    assert len(opened) == 1
+    # a new run of the game: the old log is put aside while the channel still holds it, and a new one begun
+    os.rename(game.log, tmp_path / "the log before.log")
+    game.log.write_text("begins anew\n", encoding="utf-8")
+    assert "PEEK 1: 7" in shc.senden([{"peek": 1}])[0]
+    assert len(opened) == 2
+    # one that was emptied and written again under the same name
+    game.log.write_text("", encoding="utf-8")
+    assert "PEEK 1: 7" in shc.senden([{"peek": 1}])[0]
+
+
+def test_without_an_answer_the_channel_gives_up_after_its_time_and_lets_the_next_one_send(
+    tmp_path, monkeypatch
+):
+    Game(tmp_path, monkeypatch)
+    now = [1000.0]
+    monkeypatch.setattr(befehl.time, "time", lambda: now[0])
+
+    def nothing_happens(seconds):
+        now[0] += 1
+        assert now[0] < 1100, "the channel waits for ever"
+
+    monkeypatch.setattr(befehl.time, "sleep", nothing_happens)
+    assert shc.senden([{"peek": 1, "worte": 1}]) == []
+    assert now[0] >= 1020 and not (tmp_path / ".send").exists()
+
+
+def test_what_the_lord_lock_takes_out_of_a_list_is_told_with_the_games_answer(
+    tmp_path, monkeypatch
+):
+    # only when nothing was left of the list did the sender learn of it, until 26.12.2026
+    from selfaware.execution import lordschutz
+
+    game = Game(tmp_path, monkeypatch)
+    game.answers = {"angriff": "ANGRIFF eingereiht Tick 900: 1 Einheiten, Schlange 1"}
+    monkeypatch.setattr(lordschutz, "STAND", {"t": 900, "feind": {11}, "eigen": {7}})
+    attack = [{"angriff": {"einheiten": [30], "ziel": nr}} for nr in (12, 11)]
+    lines = shc.senden(attack)
+    assert "gegnerischen Lord 11 vor Tick 9600 verworfen" in lines[0]
+    assert "ANGRIFF eingereiht" in lines[1] and len(game.read[0]["befehle"]) == 1
+    # her own lord alone against him: named as well, whatever the tick
+    monkeypatch.setattr(lordschutz, "STAND", {"t": 9700, "feind": {11}, "eigen": {7}})
+    alone = {"angriff": {"einheiten": [7], "ziel": 11}}
+    lines = shc.senden([alone, {"angriff": {"einheiten": [30], "ziel": 11}}])
+    assert "gegnerischen Lord 11 allein mit unserem Lord verworfen" in lines[0]
+
+
+def test_the_note_of_who_uses_the_channel_is_read_again_only_when_it_was_written_anew(
+    tmp_path, monkeypatch
+):
+    note, read, really_open = tmp_path / ".note", [], io.open
+    monkeypatch.setattr(befehl, "LAUF", str(note))
+    monkeypatch.setattr(befehl, "PARTNER", True)
+    monkeypatch.setattr(befehl, "_NOTE", (None, ""))
+    monkeypatch.setattr(befehl.io, "open", lambda *a, **k: read.append(a) or really_open(*a, **k))
+    befehl._kanal_frei()  # nobody
+    note.write_text("1 partner", encoding="utf-8")
+    read.clear()
+    for _ in range(3):
+        befehl._kanal_frei()
+    assert len(read) == 1
+    note.write_text("1", encoding="utf-8")  # one who shares the channel with nobody
+    read.clear()
+    for _ in range(3):
+        with pytest.raises(RuntimeError, match="KANAL BELEGT"):
+            befehl._kanal_frei()
+    assert len(read) == 1
+    old = os.stat(note).st_mtime - 60
+    os.utime(note, (old, old))  # he has not been heard of for a minute
+    befehl._kanal_frei()
 
 
 def test_a_number_that_cannot_be_written_leaves_no_lock_behind_either(tmp_path, monkeypatch):
@@ -166,6 +368,44 @@ def test_a_number_that_cannot_be_written_leaves_no_lock_behind_either(tmp_path, 
     with pytest.raises(OSError):
         program.neue_id()
     assert os.listdir(tmp_path) == []
+
+
+class Clock:
+    """Time that passes only while somebody waits."""
+
+    def __init__(self):
+        self.now = 1_000_000.0
+
+    def time(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.now += seconds
+
+
+@pytest.mark.parametrize("tries, given", [(3, True), (None, False)])
+def test_a_file_of_the_last_number_that_somebody_holds_is_asked_for_again(
+    tmp_path, monkeypatch, tries, given
+):
+    # taken for empty it would give the numbers of the other program out a second time: they run ahead of the clock
+    other, program, clock = a_program(tmp_path, "one"), a_program(tmp_path, "two"), Clock()
+    last, asked = other.new_ids(5000)[-1], []
+
+    def held(*args, **named):
+        asked.append(clock.now)
+        if tries is None or len(asked) <= tries:
+            raise PermissionError("somebody else holds it")
+        return open(*args, **named)
+
+    monkeypatch.setattr(program, "io", type("Held", (), {"open": staticmethod(held)}))
+    monkeypatch.setattr(program, "time", clock)
+    if given:
+        assert program.neue_id() > last and len(asked) == tries + 1
+    else:
+        with pytest.raises(PermissionError):
+            program.neue_id()
+        assert program.PATIENCE <= asked[-1] - asked[0] <= program.PATIENCE + 1
+    assert os.listdir(tmp_path) == [".last_number"], "no lock is left behind"
 
 
 def test_all_that_belongs_to_the_channel_lies_beside_it_in_the_games_folder():

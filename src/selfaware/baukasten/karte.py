@@ -273,7 +273,7 @@ KARTE = {
         _m("Steckbrief je Einheitenart", "baukasten/arten.py"),
         _m(
             "Spielbefehle",
-            "game/ucp/befehl.py game/ucp/instanzen.py game/ucp/bauen.py game/ucp/drehwert.py",
+            "game/ucp/befehl.py game/ucp/shared_file.py game/ucp/instanzen.py game/ucp/bauen.py game/ucp/drehwert.py",
         ),
     ),
     "augen": (
