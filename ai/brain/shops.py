@@ -1,8 +1,10 @@
 """Where SamurAI's workshops stand: in blocks of four around her stockpile.
 
 Daniel 25.12.2026, watching her castle: "[his words, kept local]". How he builds his own,
-told the same evening: an armoury, then four workshops in a square and the next square a tile apart, as near to the
-stockpile as can be, until two dozen stand - and no entrance may be built over, else the man who works there is gone.
+told the same evening: three or four armouries, then four workshops in a square and the next square a tile apart, as
+near to the stockpile as can be, until two dozen stand - and no entrance may be built over, else the man who works there
+is gone. She does it with one armoury, and begins when her castle has grown (run.py, growth_gold), not while the first
+slaves dig as he does: both are Daniel's to decide.
 
 What a workshop brings hangs on the ways around it: its man fetches the wood from the stockpile a piece at a time -
 one for a spear, two for a bow or a pike, three for a crossbow -, works, carries his ware to the armoury and comes
@@ -111,12 +113,16 @@ def _to_stockpile(block, steps):
     return [None if at is None else ways[at] + steps[lane[out]] for at in doors]
 
 
-def laid(free, ground, wood, piles, begun=(), wanted=WANTED + 1):
+def laid(free, ground, wood, piles, begun=(), wanted=WANTED + 1, others=()):
     """The corners of her blocks: the ones `begun`, and new ones until `wanted` places are free in them - the block whose
     men walk least first, a whole one before a part of one. `free`: the corners the game has a place for a workshop at.
     `ground`: the tiles one can walk on. `wood`: the tiles in her stockpile the wood is fetched at. `piles`: [(corner,
-    side)] of her stockpile's blocks and of ground that is wanted for another one: a lane stays free around them."""
+    side)] of her stockpile's blocks and of ground that is wanted for another one: a lane stays free around them.
+    `others`: tiles from which people go to her stockpile, or by it. A block that would shut one of them off from it is
+    none: beside a crossing of eight tiles between her fire and the wood a plan had closed it (the eleventh checker,
+    26.12.2026)."""
     steps = walks([tile for tile in wood if tile in ground], ground)
+    others = {tile for tile in others if tile in steps}
     blocks = list(begun)
     left = wanted - sum(cell in free for block in blocks for cell in cells(block))
 
@@ -137,10 +143,20 @@ def laid(free, ground, wood, piles, begun=(), wanted=WANTED + 1):
             offers[block] = (sum(FAR + 1 - way for way in far), len(far))
     while left > 0 and offers:
         best = max(offers, key=lambda block: (offers[block], block))
-        left -= offers[best][1]
+        gain = offers.pop(best)
+        if others and _shut(others, [*blocks, best], free, ground, wood):
+            continue
+        left -= gain[1]
         blocks.append(best)
         offers = {block: gain for block, gain in offers.items() if apart(block)}
     return blocks
+
+
+def _shut(others, blocks, free, ground, wood):
+    """Whether one of these tiles has no way to the wood any more once all places of these blocks are built."""
+    built = {t for at in blocks for cell in cells(at) if cell in free for t in tiles(cell, SIDE)}
+    steps = walks([tile for tile in wood if tile in ground], ground - built)
+    return any(tile not in steps and tile not in built for tile in others)
 
 
 def _gap(one, its, other, side):

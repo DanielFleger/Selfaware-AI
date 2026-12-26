@@ -3369,7 +3369,13 @@ class Player:
         armouries = sorted(self.corners.get(self.types[works.ARMOURY], ()))
         store = next(iter(armouries + self.ordered_at(works.ARMOURY)), None)
         blocks = shops.laid(
-            free, walked | under, self.wood_at, piles, begun, wanted + (store is None)
+            free,
+            walked | under,
+            self.wood_at,
+            piles,
+            begun,
+            wanted + (store is None),
+            self.passes(area),
         )
         gone = {tile for block in blocks for tile in shops.tiles(block, shops.BLOCK)}
         lanes = walked.union(*(covered for covered in huts.values() if covered & gone))
@@ -3394,6 +3400,17 @@ class Player:
                 "Plätze, die Waffenkammer bei (%d,%d). Zweck: kurze Wege - wer Waffen baut, läuft sonst die meiste Zeit."
                 % ((tick, len(plan.blocks), len(plan.ways)) + plan.store)
             )
+
+    def passes(self, area):
+        """The tiles whose way to her stockpile stays open when her workshops go up: in front of her other buildings, and on
+        the edge of the ground she looked at every fourth one - there the ways to everything farther off begin."""
+        low, high = (tuple(end(at[k] for at in area) for k in (0, 1)) for end in (min, max))
+        edge = {
+            (x, y)
+            for x, y in area
+            if (x in (low[0], high[0]) and y % 4 == 0) or (y in (low[1], high[1]) and x % 4 == 0)
+        }
+        return edge | (self.other_doors or set())
 
     def clear_ground(self, view, picture, seen):
         """Tears down the huts of hers on the place her reckoning has named for the next workshop (choice): the game

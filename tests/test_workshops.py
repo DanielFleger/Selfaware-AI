@@ -508,3 +508,24 @@ def test_a_workshop_keeps_off_the_ore_the_doors_of_others_the_granarys_wall_and_
         assert not square & ore
         assert run.layout.clear_of_doors(corner, shops.SIDE, p.far_doors)
         assert not run.castle.reserved(corner, shops.SIDE, p.stores[0], run.ground.GRANARY_SIDE)
+
+
+def test_the_ways_from_her_other_buildings_to_her_stockpile_are_handed_to_the_plan(monkeypatch):
+    # the eleventh checker's R7 (26.12.2026): on narrow ground her blocks closed the way between castle and stockpile
+    asked, real = [], opening.run.shops.laid
+
+    def watched(*given):
+        asked.append(given)
+        return real(*given)
+
+    monkeypatch.setattr(opening.run.shops, "laid", watched)
+    castle = Town()
+    p, _said = opening.playing(castle, **CROSSBOWS)
+    play_until(castle, p, lambda: castle.asked_for_shops)
+    area = {(x, y) for x in range(10, 31) for y in range(50, 66)}
+    p.other_doors = {(3, 4)}
+    edge = p.passes(area) - {(3, 4)}
+    assert (3, 4) in p.passes(area) and (10, 52) in edge and (30, 60) in edge and (12, 50) in edge
+    assert all(x in (10, 30) or y in (50, 65) for x, y in edge) and len(edge) == 18
+    others = asked[-1][6]
+    assert len(others) > 20 and others & set(asked[-1][1])

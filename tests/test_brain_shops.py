@@ -178,6 +178,34 @@ def test_a_place_too_far_to_walk_is_none(wall):
     assert shops.laid(free, ground, [WOOD], [(PILE, PILE_SIDE)]) == []
 
 
+@pytest.mark.parametrize("wide", [4, 6, 8])
+def test_no_block_closes_the_only_crossing_between_the_fire_and_the_wood(wide):
+    # the eleventh checker (26.12.2026): a river three tiles beside the stockpile, and one crossing over it
+    river = {(x, y) for x in (58, 59) for y in range(20, 85) if not 48 <= y < 48 + wide}
+    ground, fire = field(shut=river), (72, 50)
+    free, piles = places(ground), [(PILE, PILE_SIDE)]
+
+    def reached(blocks):
+        built = {
+            tile
+            for block in blocks
+            for cell in shops.cells(block)
+            if cell in free
+            for tile in shops.tiles(cell, shops.SIDE)
+        }
+        return fire in shops.walks([WOOD], ground - built)
+
+    assert not reached(shops.laid(free, ground, [WOOD], piles))
+    blocks = shops.laid(free, ground, [WOOD], piles, others={fire, (5, 5)})
+    assert reached(blocks) and len(blocks) >= 5
+    # who could not get there before is no reason to leave a block out, nor one whose tile the block itself covers
+    assert shops.laid(free, ground, [WOOD], piles, others={(5, 5)}) == shops.laid(
+        free, ground, [WOOD], piles
+    )
+    first = shops.laid(free, ground, [WOOD], piles, wanted=4)
+    assert shops.laid(free, ground, [WOOD], piles, wanted=4, others={first[0]}) == first
+
+
 def test_without_wood_to_be_reached_there_is_no_plan():
     ground = field()
     plan, _free = plan_on(ground, wood=[(5, 5)])
@@ -193,3 +221,14 @@ def test_a_place_whose_man_would_be_shut_in_is_left_out():
     }
     plan = shops.Plan([block], places(ground), ground - walls, [WOOD])
     assert plan.ways == {} and plan.places == []
+
+
+def test_a_lane_stays_free_around_every_block_of_her_stockpile():
+    ground = field()
+    second = (PILE[0] + PILE_SIDE, PILE[1])
+    piles = [(PILE, PILE_SIDE), (second, PILE_SIDE)]
+    blocks = shops.laid(places(ground), ground, [WOOD], piles)
+    assert len(blocks) > 4
+    for block in blocks:
+        for pile, side in piles:
+            assert shops._gap(block, shops.BLOCK, pile, side) >= shops.LANE
