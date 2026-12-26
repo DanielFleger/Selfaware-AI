@@ -103,6 +103,21 @@ WOOD_TAKEN = {
     CROSSBOWS: 3,
 }  # source: shc-lexicon data/research/worker_states/helper_1_woodcutter_fletcher_poleturner.md, read from the
 # game's code: "Wood needed: 1 for RT_SPEAR, 2 otherwise" (line 419), "2 for RT_BOW, 3 otherwise" (line 311)
+WORK_TICKS = {
+    SPEARS: 366,
+    BOWS: 600,
+    CROSSBOWS: 550,
+}  # source: measured - the spear in 4,026 rounds of the matches of the night to 25.12.2026, bow and crossbow in a hand test
+# in the base game on 26.12.2026 (DD-Berichte/SAI/belege/2026-12-26_werkstaetten/kreislauf.txt, hand1_ergebnis.txt): the
+# ticks its maker stands at his work for a round
+A_ROUND = 1.5  # source: shc-lexicon army_rules.json, "workshops": pieces a round in every mode but the campaign
+A_TILE, A_LOAD, A_WARE = (
+    25,
+    50,
+    100,
+)  # source: the same measurements - the ticks a tile of his way takes, and what a piece of wood and a finished ware take
+# beside the way (a round of a poleturner: 531 ticks + 25.5 a tile; the crossbow 1,900 with 5 tiles to the wood and
+# 5 to the armoury, reckoned 1,900)
 CHAINS = {
     WOOD: (HUT,),
     FRUIT: (APPLE_FARM,),
@@ -187,6 +202,20 @@ def worth(pieces, price, people, taken=0):
     `taken` (what its workshop took from her stockpile to make them, WOOD_TAKEN), shared among the `people` who
     work in it. None without anybody in it."""
     return (pieces * price - taken) / people if people else None
+
+
+def round_ticks(ware, way):
+    """The ticks a round of a workshop takes: he fetches the wood a piece at a time, works, carries the ware to the
+    armoury and comes back. `way`: (tiles from its entrance to the wood, tiles to the armoury), shops.py."""
+    to_wood, to_armoury = way
+    fetching = WOOD_TAKEN[ware] * (2 * to_wood * A_TILE + A_LOAD)
+    return WORK_TICKS[ware] + fetching + 2 * to_armoury * A_TILE + A_WARE
+
+
+def by_place(ware, way, price, wood, month):
+    """The gold its worker brings in a month of so many ticks: his pieces at `price`, less their wood at `wood`."""
+    gold = A_ROUND * price - WOOD_TAKEN[ware] * wood
+    return month / round_ticks(ware, way) * gold
 
 
 def choose(

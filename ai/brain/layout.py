@@ -62,16 +62,39 @@ def distance(a, b):
     return max(abs(a[0] - b[0]), abs(a[1] - b[1]))
 
 
-def doors(table):
+def doors(table, without=()):
     """The tile in front of the door of every building, from the bridge's table of every building (ai/record/tables.py:
-    English column names, rows of numbers). A building without a door names none (0,0). None for a table that names
-    no doors at all (a bridge older than these columns): then nothing is known about doors."""
+    English column names, rows of numbers) - but of the types in `without`. A building without a door names none (0,0).
+    None for a table that names no doors at all (a bridge older than these columns): then nothing is known about doors."""
     columns = table["columns"]
     if "entry_x" not in columns or "entry_y" not in columns:
         return None
     at = [columns.index(name) for name in ("entry_x", "entry_y")]
-    found = {tuple(row[i] for i in at) for row in table["rows"]}
+    kind = columns.index("type")
+    found = {tuple(row[i] for i in at) for row in table["rows"] if row[kind] not in without}
     return found - {(0, 0)}
+
+
+def fetched_at(table, place, pile_type, ware):
+    """The tiles a place's people fetch this ware at: in front of the parts of its stockpile it lies in, or of all the
+    parts while it lies in none. From the same table."""
+    columns = table["columns"]
+    names = ("owner", "type", "good", "stock", "entry_x", "entry_y")
+    if any(name not in columns for name in names):
+        return []
+    at = [columns.index(name) for name in names]
+    rows = [[row[i] for i in at] for row in table["rows"]]
+    parts = [row for row in rows if row[0] == place and row[1] == pile_type]
+    lying = [row for row in parts if row[2] == ware and row[3] > 0]
+    return [(row[4], row[5]) for row in lying or parts]
+
+
+def numbered(table, place, building_type):
+    """{corner tile: the building's slot in the game's list} of a place's buildings of one type, from the same table."""
+    columns = table["columns"]
+    at = [columns.index(name) for name in ("number", "owner", "type", "x", "y")]
+    rows = [[row[i] for i in at] for row in table["rows"]]
+    return {(x, y): n for n, owner, kind, x, y in rows if owner == place and kind == building_type}
 
 
 def clear_of_doors(place, size, door_tiles):

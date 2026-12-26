@@ -275,3 +275,23 @@ def test_the_first_new_chain_she_has_the_wood_for_is_tried_when_the_very_first_o
     assert works.choose(offers, worths, 25, dearest=prices)[1:] == (works.STONE, "trial")
     assert works.choose(offers, worths, 24, dearest=prices)[1:] == (works.SPEARS, "trial")
     assert works.choose(offers, worths, 14, dearest=prices)[1:] == (works.FRUIT, "worth")
+
+
+def test_a_round_is_the_work_the_ways_to_the_wood_and_the_way_to_the_armoury():
+    # the hand test of 26.12.2026 (hand1_ergebnis.txt): 5 to 6 tiles to the wood, 5 to the armoury - 1,900 ticks a round
+    # of crossbows, 1,950 of bows
+    assert abs(W.round_ticks(W.CROSSBOWS, (5.5, 5)) - 1900) <= 50
+    # each piece of wood is a way of its own: one for a spear, two for a bow, three for a crossbow
+    for ware, pieces in ((W.SPEARS, 1), (W.BOWS, 2), (W.CROSSBOWS, 3)):
+        beside = W.round_ticks(ware, (0, 0))
+        assert W.round_ticks(ware, (10, 0)) - beside == pieces * 2 * 10 * W.A_TILE
+        assert W.round_ticks(ware, (0, 10)) - beside == 2 * 10 * W.A_TILE
+
+
+def test_what_a_workshop_brings_at_its_place_is_its_pieces_less_their_wood():
+    # beside the stockpile a crossbow at 30 gold leaves 45 - 12 a round of 1,875 ticks
+    near = W.by_place(W.CROSSBOWS, (5.5, 5), 30, 4, 800)
+    assert round(near, 1) == round(33 * 800 / 1875, 1)
+    # farther away it brings less, at dearer wood too
+    assert W.by_place(W.CROSSBOWS, (15, 15), 30, 4, 800) < near / 1.8
+    assert W.by_place(W.CROSSBOWS, (5.5, 5), 30, 1, 800) > near

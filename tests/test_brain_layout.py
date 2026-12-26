@@ -29,6 +29,34 @@ def test_the_doors_are_the_tiles_the_table_names_without_the_buildings_that_have
     assert layout.doors(BUILDINGS) == {(134, 275), (126, 267), (120, 277), (157, 253), (68, 206)}
 
 
+def test_the_doors_of_a_type_can_be_left_out():
+    assert layout.doors(BUILDINGS, {19, 41}) == {(120, 277), (157, 253)}
+
+
+STORES = {  # two stockpile parts with wood, an empty one, one with stone, and the ally's wood
+    "columns": ["number", "owner", "type", "x", "y", "good", "stock", "entry_x", "entry_y"],
+    "rows": [
+        [5, 2, 10, 100, 100, 2, 40, 100, 102],
+        [6, 2, 10, 103, 100, 2, 7, 103, 102],
+        [7, 2, 10, 100, 103, 2, 0, 100, 105],
+        [8, 2, 10, 103, 103, 4, 12, 103, 105],
+        [9, 1, 10, 60, 60, 2, 48, 60, 62],
+        [10, 2, 3, 90, 90, 0, 0, 91, 93],
+    ],
+}
+
+
+def test_a_ware_is_fetched_at_the_parts_it_lies_in_and_at_all_of_them_while_it_lies_in_none():
+    assert layout.fetched_at(STORES, 2, 10, 2) == [(100, 102), (103, 102)]
+    assert len(layout.fetched_at(STORES, 2, 10, 6)) == 4
+    assert layout.fetched_at(BUILDINGS, 2, 10, 2) == []  # a table without wares says nothing
+
+
+def test_her_buildings_of_a_type_come_with_their_numbers():
+    assert layout.numbered(BUILDINGS, 2, 3) == {(117, 277): 3}
+    assert layout.numbered(BUILDINGS, 1, 3) == {}
+
+
 def test_a_table_that_names_no_doors_gives_no_knowledge_about_them():
     assert (
         layout.doors({"columns": ["number", "owner", "type", "x", "y"], "rows": [[1, 2, 41, 1, 1]]})

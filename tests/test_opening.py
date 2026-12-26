@@ -865,7 +865,8 @@ def answering(word, lines):
         def reply(self, c):
             if word not in c:
                 return super().reply(c)
-            self.asked += 1
+            # the question about the ground for her workshops (test_workshops.py) is not one of the opening's
+            self.asked += "platzkarte" not in c or c["platzkarte"]["groesse"] > 1
             return lines
 
     return Answering(stone=STONE, iron=IRON, bare=True)
