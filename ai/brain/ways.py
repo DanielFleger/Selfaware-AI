@@ -544,6 +544,8 @@ class Ways:
                 met = self._spread(a, around, shut | self.taken | self.flames, most=most)[1]
             left = around.keys() - met.keys()
             if left and wades:
+                left = self._ashore(a, left)
+            if left and wades:
                 met.update(self._evenly(a, left, shut, self._wet(), self._wet(back=True), WADES))
             elif left:
                 met.update(self._spread(a, left, shut)[1])
@@ -692,6 +694,30 @@ class Ways:
                 link[place] |= bool(out) << d
                 link[other] |= bool(into) << (d + 4) % 8
         return link
+
+    def _ashore(self, a, goals):
+        """Those of the goals to which the game lets a soldier set out who wades: any in a moat, and on land what one
+        gets to on foot from where he stands or from the banks of the water he stands in or beside - over no other
+        water, though he could wade through that as well. source: setDestinationForUnit 0x0053D3D0, 0x004A6DF0"""
+        near, water = {a}, [a]
+        for place in water:
+            for other in (place + off for off in OFF):
+                wet = self.logic[other] & MOAT
+                if other not in near and (wet or not self.logic[other] & CLOSED):
+                    near.add(other)
+                    water += [other] * bool(wet)
+
+        def lands(goal):
+            seen, todo = {goal}, [goal]
+            for place in todo:
+                if place in near:
+                    return True
+                fresh = [place + off for off in CLOCKWISE[self.link[place]] if place + off not in seen]
+                seen.update(fresh)
+                todo += fresh
+            return False
+
+        return {goal for goal in goals if self.logic[goal] & MOAT or lands(goal)}
 
     def _barred(self, team):
         """{cell: steps} through the gates of all places but those of `team`. A gate whose owner no list has told yet

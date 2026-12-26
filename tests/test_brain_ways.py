@@ -927,6 +927,18 @@ def test_into_a_moat_goes_only_who_is_sent_to_dig():
     assert m.way(ARCHER, at["A"], goal, state=DIGGING).tiles == [spot(x, 0) for x in range(5)]
 
 
+def test_to_an_island_he_sets_out_only_from_its_own_water():
+    """source: setDestinationForUnit 0x0053D3D0 looks along the water he stands in or beside
+    (0x004A6DF0); in the trial of 26.12.2026 slaves elsewhere stood idle before an island"""
+    m, _ = board(".m..mmmmm .m..m...m .m..mmmmm")
+    far, near, across, island = spot(2, 1), spot(3, 1), spot(0, 1), spot(5, 1)
+    assert m.way(ARCHER, near, island, state=DIGGING) is not None
+    assert m.way(ARCHER, spot(4, 2), island) is not None  # he stands in that water
+    assert m.way(ARCHER, far, island, state=DIGGING) is None
+    assert m.way(ARCHER, across, island, state=DIGGING) is None  # beside another water ...
+    assert m.way(ARCHER, across, near, state=DIGGING) is not None  # ... and through that
+
+
 def test_who_goes_to_dig_walks_on_land_where_he_can():
     drawing = """Am..
                  ....
