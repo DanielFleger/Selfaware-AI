@@ -132,8 +132,9 @@ def senden(liste, warte=None, bis=None):
     15.11.). Gibt die neuen Modul-Logzeilen zurueck. Ohne Angabe gilt die eine Obergrenze des Kanals (befehl.sende); gibt ein
     Aufrufer selbst eine an (alte Messskripte), wird sie durchgereicht."""
     B = _kanal()
-    for c in liste:
-        c.setdefault("id", B.neue_id())
+    without = [c for c in liste if "id" not in c]
+    for c, number in zip(without, B.new_ids(len(without)), strict=True):
+        c["id"] = number
     if warte is None:
         return B.sende({"befehle": liste}, bis=bis)
     return B.sende({"befehle": liste}, warte, bis=bis)

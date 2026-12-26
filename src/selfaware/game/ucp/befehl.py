@@ -4,7 +4,7 @@
 Die Nummern-Regel ist fest eingebaut (Meilenstein M2.03): Das Modul
 ueberspringt jeden Befehl, dessen 'id' es schon kennt. Darum vergibt dieses
 Werkzeug jede Nummer nur einmal - stetig steigend ueber alle Laeufe hinweg,
-die letzte vergebene steht in .letzte_id neben diesem Skript.
+die letzte vergebene steht in .letzte_id beim Befehlskanal des Spiels (CHANNEL).
 
 Aufruf:    uv run python -m selfaware.game.ucp.befehl '<json>' [wartesekunden]
 Beispiel:  uv run python -m selfaware.game.ucp.befehl '{"player": 1, "tempo": 90}' 3
@@ -17,7 +17,6 @@ Steams Ordner). Ohne Angabe gilt "vorgabe" aus der Liste (team-liga, B-197). And
 nie einen eigenen Pfad - sonst liest ein Lauf still die Lagebilder einer anderen Instanz.
 """
 
-from selfaware import workspace as _workspace
 import io, json, os, re, sys, time
 
 from selfaware.game.ucp import instanzen as _instanzen
@@ -53,10 +52,15 @@ BEOBACHTER = []
 ABZUG  = os.path.join(SPIEL, "ucp", "villagestudio", "abzug" if SPIELER == 1 else "abzug_sp%d" % SPIELER)
 if SPIELER != 1:
     os.makedirs(ABZUG, exist_ok=True)      # das Modul legt keine Ordner an
+# What belongs to the channel lies beside it, in the game's folder: the last number given, the lock around giving one, the lock
+# around sending, the note of who uses the channel. Until 26.12.2026 they lay in the state folder of the checkout, so two
+# programs from two checkouts did not see each other (#382)
+CHANNEL = os.path.dirname(BEFEHL)
 # 18.10. (1v1-Lauf 1018a): je Spieler ein eigener Merker - im gemeinsamen las ein Lenker die kleinere Nummer des anderen und
 # vergab eigene Nummern doppelt (Gegenprobe ids_pruefen: 5.754 doppelte von 6.000)
-MERKER = os.path.join(_workspace.STATE, '.letzte_id' + _ENDUNG + ('' if SPIELER == 1 else '_sp%d' % SPIELER))
-SENDE  = os.path.join(_workspace.STATE, '.sende' + _ENDUNG)   # Sperre je Befehl (PARTNER)
+MERKER = os.path.join(CHANNEL, '.letzte_id' + _ENDUNG + ('' if SPIELER == 1 else '_sp%d' % SPIELER))
+NUMBER_LOCK = MERKER + '.lock'                       # held while a number is given out (new_ids)
+SENDE  = os.path.join(CHANNEL, '.sende' + _ENDUNG)   # Sperre je Befehl (PARTNER)
 
 
 _LETZTE = 0
@@ -65,18 +69,37 @@ _LETZTE = 0
 def neue_id():
     """Befehlsnummer. 18.10. (1v1-Lauf 1018a): beide Lenker zaehlten im selben Merker ohne Sperre hoch - gleiche Nummern,
     das Modul hielt den zweiten Befehl fuer "schon erledigt" und antwortete nicht (Spieler 1: Spieltakt None, Absturz).
-    Jetzt hat jeder Spieler eigene Nummern (Rest SPIELER beim Teilen durch 8, eigener Merker) - steigend und nie dieselbe."""
+    Jetzt hat jeder Spieler eigene Nummern (Rest SPIELER beim Teilen durch 8, eigener Merker) - steigend und nie dieselbe.
+    26.12.2026 (#382): two programs that send for the SAME player (SamurAI's program and the driver of a probe match) read
+    the same last number at the same moment and gave the next one out twice. The module took the driver's "go on" for done
+    and the match stood for 4 min 46 s. Now the number is read and written under a lock: whoever comes second sees the
+    number of the first."""
+    return new_ids(1)[0]
+
+
+def new_ids(count):
+    """So many numbers at once, for a list of commands: the lock and the file are needed once, not once for each (a number
+    alone costs about 5 ms, measured 26.12.2026)."""
     global _LETZTE
-    try:
-        letzte = int(io.open(MERKER).read().strip())
-    except (OSError, ValueError):
-        letzte = 0
-    nummer = max(int(time.time()) * 8, letzte + 1, _LETZTE + 1)
-    nummer += (SPIELER - nummer) % 8
-    _LETZTE = nummer
+    if count < 1:
+        return []
     os.makedirs(os.path.dirname(MERKER), exist_ok=True)
-    io.open(MERKER, "w").write(str(nummer))
-    return nummer
+    _sperren(NUMBER_LOCK)
+    try:
+        try:
+            with io.open(MERKER) as f:
+                letzte = int(f.read().strip())
+        except (OSError, ValueError):
+            letzte = 0
+        nummer = max(int(time.time()) * 8, letzte + 1, _LETZTE + 1)
+        nummer += (SPIELER - nummer) % 8
+        numbers = [nummer + 8 * n for n in range(count)]
+        _LETZTE = numbers[-1]
+        with io.open(MERKER, "w") as f:
+            f.write(str(numbers[-1]))
+    finally:
+        _entsperren(NUMBER_LOCK)
+    return numbers
 
 
 STRENG = False   # True (z. B. im Lenker): Modulfehler in der Antwort brechen sofort laut ab (Daniel 23:48)
@@ -93,7 +116,7 @@ def pruefe(zeilen):
             raise RuntimeError("MODULFEHLER (Antwort des Moduls): " + z[:240])
     return zeilen
 
-LAUF = os.path.join(_workspace.STATE, '.lauf' + _ENDUNG)   # Kanal belegt: "<pid>" - der Lenker frischt sie je Runde auf; je Instanz eine
+LAUF = os.path.join(CHANNEL, '.lauf' + _ENDUNG)   # Kanal belegt: "<pid>" - der Lenker frischt sie je Runde auf; je Instanz eine
 
 def belege():
     """Der Lenker meldet sich als Besitzer des Kanals (je Runde aufrufen). 05.10.: eine Nebenabfrage aus einem zweiten
@@ -125,13 +148,14 @@ def _kanal_frei():
     if pid.split()[0] != str(os.getpid()) and alter < 15:
         raise RuntimeError("KANAL BELEGT: ein Lauf (Prozess %s) benutzt den Befehlskanal von Instanz %d gerade (vor %.0f s gemeldet)" % (pid, INSTANZ, alter))
 
-def _sperren():
-    """19.10. (PARTNER): exklusive Sperrdatei je Befehl - verwaist (aelter als 8 s) wird sie entfernt."""
-    os.makedirs(os.path.dirname(SENDE), exist_ok=True)
+def _sperren(lock=None):
+    """19.10. (PARTNER): exklusive Sperrdatei je Befehl - verwaist (aelter als 8 s) wird sie entfernt. Ohne Angabe SENDE."""
+    lock = lock or SENDE
+    os.makedirs(os.path.dirname(lock), exist_ok=True)
     ende = time.time() + 30
     while True:
         try:
-            fd = os.open(SENDE, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
             os.write(fd, str(os.getpid()).encode())
             os.close(fd)
             return
@@ -139,18 +163,18 @@ def _sperren():
             # 19.10. (1v1-Probe 2): unter Windows meldet O_EXCL "Zugriff verweigert", solange der andere Prozess die Datei
             # gerade loescht - das heisst dasselbe wie "belegt"
             try:
-                if time.time() - os.path.getmtime(SENDE) > 8:
-                    os.remove(SENDE)
+                if time.time() - os.path.getmtime(lock) > 8:
+                    os.remove(lock)
             except OSError:
                 pass
             if time.time() > ende:
-                raise RuntimeError("SENDESPERRE: %s seit 30 s belegt" % SENDE)
+                raise RuntimeError("SENDESPERRE: %s seit 30 s belegt" % lock)
             time.sleep(0.005)
 
 
-def _entsperren():
+def _entsperren(lock=None):
     try:
-        os.remove(SENDE)
+        os.remove(lock or SENDE)
     except OSError:
         pass
 

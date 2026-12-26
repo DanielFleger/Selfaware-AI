@@ -55,9 +55,9 @@ class Channel:
     def __init__(self):
         self.calls, self.number = [], 0
 
-    def neue_id(self):
-        self.number += 1
-        return self.number
+    def new_ids(self, count):
+        self.number += count
+        return list(range(self.number - count + 1, self.number + 1))
 
     def sende(self, packet, *args, **kwargs):
         self.calls.append((args, kwargs))

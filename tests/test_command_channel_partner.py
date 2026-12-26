@@ -1,12 +1,14 @@
 """The command channel is shared, not taken: every word of the one tool (shc.py) notes itself as a partner while it
-runs and gives the note back when it ends.
+runs and gives the note back when it ends. And no two commands of the channel carry the same number.
 
 The checker's finding R1 of 23.12.2026 (DD-Berichte/SAI/belege/2026-12-23_shc-befehle/pruefer_pruefe.md): the note of a
 partner ("<pid> partner") was never given back, because giving back compared the file with the bare process number. So
 every `shc` call - also the read-only `shc pruefe` - locked SamurAI's starter out of the channel ("KANAL BELEGT") until
 the note had grown old. Logic only: the note lies in the test's own folder, nothing is sent."""
 
+import importlib.util
 import os
+import threading
 
 import pytest
 
@@ -88,3 +90,94 @@ def test_after_a_look_with_the_tool_a_sender_that_is_no_partner_is_not_locked_ou
     monkeypatch.setattr(befehl, "PARTNER", False)
     monkeypatch.setattr(befehl.os, "getpid", lambda: -1)  # a process number no real process has
     befehl._kanal_frei()  # raises "KANAL BELEGT" if the look left its note behind
+
+
+# ---- the numbers of the commands (#382)
+# In the probe match of 26.12.2026 SamurAI's program and the driver of the probe sent at the same moment and were given the
+# same numbers; the game's module took the driver's "go on" for done, and the match stood for 4 min 46 s.
+
+
+def a_program(folder, name):
+    """The channel as a program of its own has it: its own copy of the module, the files of the channel shared."""
+    spec = importlib.util.spec_from_file_location(name, befehl.__file__)
+    program = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(program)
+    program.MERKER = str(folder / ".last_number")
+    program.NUMBER_LOCK = str(folder / ".last_number.lock")
+    return program
+
+
+def test_a_number_that_was_given_leaves_no_lock_behind(tmp_path):
+    program = a_program(tmp_path, "program_1")
+    program.neue_id()
+    assert os.listdir(tmp_path) == [".last_number"]
+
+
+def test_two_programs_never_give_out_the_same_number(tmp_path):
+    programs = [a_program(tmp_path, "program_%d" % n) for n in (1, 2)]
+    given, together = [[], []], threading.Barrier(2)
+
+    def draw(mine):
+        for _ in range(60):
+            together.wait()  # both ask at the same moment, every time
+            given[mine].append(programs[mine].neue_id())
+
+    drawers = [threading.Thread(target=draw, args=(n,)) for n in (0, 1)]
+    for drawer in drawers:
+        drawer.start()
+    for drawer in drawers:
+        drawer.join()
+    assert len(set(given[0] + given[1])) == 120
+    assert given[0] == sorted(given[0]) and given[1] == sorted(given[1])
+
+
+def test_the_second_program_counts_on_from_the_first(tmp_path):
+    first, second = (a_program(tmp_path, "program_%d" % n) for n in (1, 2))
+    numbers = [first.neue_id(), second.neue_id(), first.neue_id(), second.neue_id()]
+    assert numbers == sorted(set(numbers))
+
+
+def test_a_list_gets_its_numbers_at_once_and_the_next_one_counts_on(tmp_path):
+    program, other = (a_program(tmp_path, "program_%d" % n) for n in (1, 2))
+    many = program.new_ids(5)
+    assert many == sorted(set(many)) and len(many) == 5
+    assert {number % 8 for number in many} == {
+        program.SPIELER % 8
+    }  # each player's numbers are his own
+    assert other.neue_id() > many[-1]
+    assert program.new_ids(0) == []
+
+
+def test_a_list_of_commands_is_numbered_and_a_number_it_brings_stays(monkeypatch):
+    sent = []
+    monkeypatch.setattr(befehl, "new_ids", lambda count: list(range(100, 100 + count)))
+    monkeypatch.setattr(befehl, "sende", lambda packet, bis=None: sent.append(packet) or [])
+    shc.senden([{"pause": True}, {"tick": 1, "id": 7}, {"pause": False}])
+    assert [c["id"] for c in sent[0]["befehle"]] == [100, 7, 101]
+
+
+def test_a_number_that_cannot_be_written_leaves_no_lock_behind_either(tmp_path, monkeypatch):
+    program = a_program(tmp_path, "program_1")
+
+    def full(*_args, **_named):
+        raise OSError("no space left")
+
+    monkeypatch.setattr(program, "io", type("NoFile", (), {"open": staticmethod(full)}))
+    with pytest.raises(OSError):
+        program.neue_id()
+    assert os.listdir(tmp_path) == []
+
+
+def test_all_that_belongs_to_the_channel_lies_beside_it_in_the_games_folder():
+    # in the state folder of a checkout two programs from two checkouts would not see each other
+    beside = os.path.dirname(befehl.BEFEHL)
+    program = a_program_as_it_is()
+    for path in (program.MERKER, program.NUMBER_LOCK, program.SENDE, program.LAUF):
+        assert os.path.dirname(path) == beside
+
+
+def a_program_as_it_is():
+    spec = importlib.util.spec_from_file_location("program_as_it_is", befehl.__file__)
+    program = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(program)
+    return program
