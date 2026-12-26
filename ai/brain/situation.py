@@ -163,19 +163,20 @@ def units_seen(table, me=None):
     """The rows of the bridge's table of every unit (ai/record/tables.py: English column names, rows of numbers) as
     read() takes them. Only what anybody sees of a unit is taken along - its number, owner, type and tile; the table
     holds more (health, targets), which is for the record of a match and not for her play.
-    The units of the place `me` carry three things more, which their owner sees: "idle" - it stands where it wanted to
-    go and does not fight -, "waits" - a peasant at the camp fire, free for a workplace or to be recruited - and
+    The units of the place `me` carry four things more, which their owner sees: their "health"; "idle" - it stands where
+    it wanted to go and does not fight -, "waits" - a peasant at the camp fire, free for a workplace or to be recruited - and
     "busy" - a peasant who is neither there nor standing at the keep where the new ones stand: he is on his way to a
     workplace or to become a soldier (both read state 109 for a while, and so does a peasant who has just appeared -
     the state alone does not tell a recruit)."""
     columns = table["columns"]
     at = [columns.index(name) for name in ("number", "owner", "type", "x", "y")]
-    own = None if me is None else [columns.index(name) for name in ("state", "walk_x", "walk_y")]
+    own = ("state", "walk_x", "walk_y", "health")
+    own = None if me is None else [columns.index(name) for name in own]
     seen = []
     for row in table["rows"]:
         unit = dict(zip(("nr", "owner", "type", "x", "y"), (row[i] for i in at), strict=True))
         if own and unit["owner"] == me:
-            state, walk_x, walk_y = (row[i] for i in own)
+            state, walk_x, walk_y, unit["health"] = (row[i] for i in own)
             unit["idle"] = (walk_x, walk_y) == spot(unit) and state not in FIGHTING
             peasant = unit["type"] == PEASANT
             unit["waits"] = peasant and state in AT_THE_FIRE
@@ -443,6 +444,7 @@ def read(view, units, keeps, me, moves=None):
             for place in enemies
         },
         "idle": sorted(u["nr"] for u in own if u.get("idle") and u["type"] in MELEE + RANGED),
+        "health": {u["nr"]: u["health"] for u in own if "health" in u and u["type"] in MELEE},
         "busy_peasants": sum(1 for u in own if u.get("busy")),
         # her peasants at the camp fire; None while she has no list - the eye's own count of her peasants is too high
         "waiting_peasants": sum(1 for u in own if u.get("waits")) if units else None,

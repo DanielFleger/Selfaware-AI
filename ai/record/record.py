@@ -202,7 +202,7 @@ REASONS = (  # why an order to her fighters was given: ai/brain/army.py REASONS,
     "strike_gathers",
     "strike_guards",
     "strike_house",
-    "strike_hunt",
+    "strike_leaves",
     "strike_holds",
 )
 WHYS = (

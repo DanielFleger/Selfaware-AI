@@ -64,14 +64,31 @@ class Roads:
             self.map.read(ask(low, high))
             self.laid = None
 
+    def _lay(self):
+        """The list of buildings she saw last on the map."""
+        if self.laid != self.tick:
+            self.map.build(self.table)
+            self.laid = self.tick
+
+    def around(self, start, goals, shut, team=()):
+        """{goal: the tiles of the way there} from a tile to each of these tiles, on ways that touch none of the tiles `shut`.
+        A goal no such way leads to is left out."""
+        if self.map is None:
+            found = {goal: line(start, goal) for goal in goals}
+            return {goal: tiles for goal, tiles in found.items() if not {*tiles} & {*shut}}
+        self._lay()
+        near = next(iter(goals), start)
+        begin = self.map.footing(tuple(start), near, SLAVE)
+        feet = {goal: self.map.footing(goal, start, SLAVE) for goal in goals if ways.on_map(goal)}
+        found = self.map.ways(SLAVE, begin, sorted({*feet.values()}), team=set(team), closed=shut)
+        return {goal: found[foot].tiles for goal, foot in feet.items() if found[foot]}
+
     def to(self, start, houses, team=()):
         """{number: (tiles, the tick at which a slave is on each)} from a tile to these houses, {number: raid.House}. A
         house no way leads to is left out. `team`: the places whose gates open for her."""
         if self.map is None:
             return {number: straight(start, house) for number, house in houses.items()}
-        if self.laid != self.tick:
-            self.map.build(self.table)
-            self.laid = self.tick
+        self._lay()
         middle = (
             [sum(house.corner[axis] for house in houses.values()) / len(houses) for axis in (0, 1)]
             if houses
@@ -111,10 +128,14 @@ class Roads:
 
 def straight(start, house):
     """The straight line to the nearest tile beside a house, and when a slave would be on each tile of it."""
-    goal = min(raid.ring(house), key=lambda tile: (math.dist(tile, start), tile))
+    tiles = line(start, min(raid.ring(house), key=lambda tile: (math.dist(tile, start), tile)))
+    return tiles, [step * PACE for step in range(len(tiles))]
+
+
+def line(start, goal):
+    """The tiles of the straight line from one tile to another."""
     steps = raid.apart(start, goal)
-    tiles = [tuple(start)] + [
+    return [tuple(start)] + [
         tuple(round(a + (b - a) * step / steps) for a, b in zip(start, goal, strict=True))
         for step in range(1, steps + 1)
     ]
-    return tiles, [step * PACE for step in range(len(tiles))]

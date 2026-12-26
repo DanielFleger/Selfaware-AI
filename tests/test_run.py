@@ -4519,7 +4519,7 @@ def test_her_first_strike_is_recruited_from_the_first_peasant_no_work_waits_for(
         1,
     )
     assert [c["werbe"]["typ"] for c in bridge.sent if "werbe" in c] == [73, 73]
-    purpose = "Zweck: Schlag gegen Platz 1 - seine Wachen besiegen, seine Gebäude abreißen"
+    purpose = "Zweck: Schlag gegen Platz 1 - seine Gebäude abreißen"
     assert [text for text in said if "wirbt 2 Meuchelmörder an. " + purpose in text]
 
 
@@ -4538,7 +4538,7 @@ def test_her_assassins_set_off_together_tear_down_and_she_says_so_once():
     assert p.fronts == {2: {1: 6}}
     # there: every man gets a house, some of them the granary beside them; each house is said once
     there = assassins(at=AT_HIS_GRANARY)
-    p.council.strikes.squads[0].gather = AT_HIS_GRANARY
+    p.council.strikes.squads[0].route = [AT_HIS_GRANARY]
     p.step(scene(2000, world, monks(1) + there))
     razed = orders(notes, "raze")
     assert fires_ordered(bridge) == [(o["units"], o["building"]) for o in razed]
@@ -4573,19 +4573,21 @@ def test_her_lines_about_guards_and_about_nothing_left_to_do():
     p, said, notes, bridge, world, locked = seated()
     world.buildings = his_houses(*HIS_CASTLE)
     p.step(scene(3, world, monks(1) + assassins()))
-    p.council.strikes.squads[0].gather = AT_HIS_GRANARY
+    p.council.strikes.squads[0].route = [AT_HIS_GRANARY]
     there = assassins(at=AT_HIS_GRANARY)
     guard = [(801, 1, 72, AT_HIS_GRANARY[0] - 3, AT_HIS_GRANARY[1])]
     p.step(scene(2000, world, monks(1) + there + guard))
     line = "Takt 2000: 1 Meuchelmörder greift bei Platz 1 eine Wache an (Schleuderer)."
     assert line in said
     world.buildings = []
-    far = [(802, 1, ARCHER, OTHER[0] - 20, OTHER[1] + 20)]
-    p.step(scene(2100, world, monks(1) + there + far))
-    line = "Takt 2100: Bei Platz 1 ist kein Gebäude mehr abzureißen. 6 Meuchelmörder greifen die Kämpfer an, die noch da"
+    bowman, inside = [(802, 1, ARCHER, *OTHER)], assassins(at=(OTHER[0] - 12, OTHER[1]))
+    p.step(scene(2100, world, monks(1) + inside + bowman))
+    line = "Takt 2100: 6 Meuchelmörder verlassen die Burg von Platz 1: Was dort noch steht, ist weniger wert als sie."
     assert [text for text in said if text.startswith(line)]
-    p.step(scene(2200, world, monks(1) + there))
-    line = "Takt 2200: Für ihre 6 Meuchelmörder bei Platz 1 ist nichts mehr zu tun. Sie bleiben dort: Was er neu baut, "
+    # somewhere outside, and nothing is left there either
+    x, y = p.council.strikes.squads[0].gather
+    p.step(scene(4000, world, monks(1) + assassins(at=(x - 20, y))))
+    line = "Takt 4000: Für ihre 6 Meuchelmörder bei Platz 1 ist nichts mehr zu tun. Sie bleiben dort: Was er neu baut, "
     assert [text for text in said if text.startswith(line)]
 
 

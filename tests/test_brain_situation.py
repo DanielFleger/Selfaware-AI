@@ -230,36 +230,20 @@ def test_the_columns_of_the_table_may_stand_in_any_order():
 
 
 OWN = {
-    "columns": ["number", "owner", "type", "x", "y", "state", "walk_x", "walk_y"],
+    "columns": ["number", "owner", "type", "x", "y", "state", "walk_x", "walk_y", "health"],
     "rows": [
-        [30, 2, 37, 138, 276, 1, 138, 276],  # a monk of hers who stands where he wanted to go
-        [31, 2, 37, 140, 276, 1, 146, 284],  # one on his way
-        [32, 2, 37, 141, 276, 106, 141, 276],  # one who fights where he stands
-        [
-            56,
-            2,
-            1,
-            136,
-            278,
-            109,
-            136,
-            278,
-        ],  # a peasant away from fire and keep: on his way to the post
-        # or to a workplace, or just appeared - all three read 109 (team probes 4, 5 and 7)
-        [57, 2, 1, 136, 279, 0, 136, 279],  # a recruit a moment later: state 0 (team probe 5)
-        [
-            52,
-            2,
-            1,
-            134,
-            277,
-            5,
-            134,
-            277,
-        ],  # one who has just come and still stands at her keep (team probes 5 and 7)
-        [53, 2, 1, 136, 278, 8, 136, 278],  # a peasant at the camp fire
-        [54, 2, 1, 133, 280, 7, 134, 281],  # and one walking to it
-        [116, 4, 24, 344, 218, 1, 344, 218],  # somebody else's unit standing still
+        [30, 2, 37, 138, 276, 1, 138, 276, 900],  # a monk of hers who stands where he wanted to go
+        [31, 2, 37, 140, 276, 1, 146, 284, 800],  # one on his way
+        [32, 2, 37, 141, 276, 106, 141, 276, 300],  # one who fights where he stands
+        # a peasant away from fire and keep: on his way to the post or to a workplace, or just appeared - all three
+        # read 109 (team probes 4, 5 and 7)
+        [56, 2, 1, 136, 278, 109, 136, 278, 100],
+        [57, 2, 1, 136, 279, 0, 136, 279, 100],  # a recruit a moment later: state 0 (team probe 5)
+        # one who has just come and still stands at her keep (team probes 5 and 7)
+        [52, 2, 1, 134, 277, 5, 134, 277, 100],
+        [53, 2, 1, 136, 278, 8, 136, 278, 100],  # a peasant at the camp fire
+        [54, 2, 1, 133, 280, 7, 134, 281, 100],  # and one walking to it
+        [116, 4, 24, 344, 218, 1, 344, 218, 500],  # somebody else's unit standing still
     ],
 }
 
@@ -272,15 +256,18 @@ def test_of_her_own_units_she_also_knows_who_stands_idle_and_which_peasants_wait
         56,
         57,
     ]  # neither at the fire nor at the keep
+    assert [seen[nr]["health"] for nr in (30, 31, 32)] == [900, 800, 300]
     # of the others only what anybody sees
-    assert "idle" not in seen[116] and "busy" not in seen[116]
+    assert not {"idle", "busy", "health"} & set(seen[116])
     # nobody asked for: nothing more than the five
-    assert "idle" not in situation.units_seen(OWN)[0]
+    assert not {"idle", "health"} & set(situation.units_seen(OWN)[0])
 
 
 def test_the_picture_names_her_idle_fighters_and_counts_her_peasants_at_the_fire_and_away():
     s = read(situation.units_seen(OWN, HERS) + [HER_LORD])
     assert s["idle"] == [30] and s["busy_peasants"] == 2  # the idle peasants are no fighters
+    # what her melee units have left, for the reckoning of a strike; {} while she has no list
+    assert s["health"] == {30: 900, 31: 800, 32: 300} and read()["health"] == {}
     assert (
         s["waiting_peasants"] == 2
     )  # not the ones away, and not the one who still stands at her keep

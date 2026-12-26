@@ -60,8 +60,9 @@ einheiten vom angriff anzuziehen"):
            is away): to a tile before his keep that his shooters do not reach, then all together
   clash    enemy fighters near the host on its way: the whole host at one of them
   assault  arrived there: at his lord
-  strike   her assassins go together to a tile before his castle that nobody sees. From there they beat the guards who
-           see them, group by group, and tear his houses down, those that cost him most first (strike.py)
+  strike   her assassins go around his castle, out of reach of his shooters, to the side from which they tear most
+           down. There they wait for each other and go in together, from one group of houses to the next, and they
+           leave when what is left is worth less than they are (strike.py)
   raid     her slaves go in squads and light the houses of an enemy: those that cost him most for the danger of
            their real way there (raid.py). They may fall on it
   guard    everybody else, at home

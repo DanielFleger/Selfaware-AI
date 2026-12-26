@@ -782,13 +782,16 @@ def every_kind_of_order():
     )
     # her slaves, with a house of an enemy's that is worth a raid
     yield from army.Council().decide(with_houses(picture(others=slaves()), HIS_GRANARY))
-    # her assassins: they set off, fight, tear down, go at who is left, and wait
-    guard = unit(960, NEAREST, MONK, (268, 160))
+    # her assassins: they set off, fight, tear down, leave his castle, and wait
+    there, near = off(KEEPS[NEAREST], 22), off(KEEPS[NEAREST], 10)
+    guard = unit(960, NEAREST, MONK, off(KEEPS[NEAREST], 20))
+    bowman = unit(961, NEAREST, ARCHER, KEEPS[NEAREST])
     for council, seen, theirs in (
         (army.Council(), picture((), others=assassins()), (HIS_GRANARY, HIS_MARKET)),
-        (striking(), picture((), others=assassins(at=(272, 166)) + [guard]), (HIS_GRANARY,)),
-        (striking(), picture((), others=assassins(at=(272, 180)) + [guard]), ()),
-        (striking(), picture((), others=assassins(at=(272, 166))), ()),
+        (striking(), picture((), others=assassins(at=there) + [guard]), (HIS_GRANARY,)),
+        (striking(), picture((), others=assassins(at=(272, 166))), (HIS_GRANARY,)),
+        (striking(), picture((), others=assassins(at=near) + [bowman]), ()),
+        (striking(), picture((), others=assassins(at=there)), ()),
     ):
         yield from council.decide(with_houses(seen, *theirs))
     # slaves of an enemy at her buildings
@@ -1050,7 +1053,7 @@ def striking(units=ASSASSINS):
     council = army.Council()
     council.strikes.begun = True
     council.strikes.squads = [
-        army.strike.Squad(units, NEAREST, KEEPS[NEAREST], EARLY, at_work=True)
+        army.strike.Squad(units, NEAREST, [off(KEEPS[NEAREST], 30)], EARLY, inside=True)
     ]
     return council
 
@@ -1182,10 +1185,10 @@ def test_an_assassin_who_stands_idle_at_his_house_hears_the_order_again():
 
 def test_a_guard_they_did_not_get_at_is_left_alone():
     council, there = striking(), assassins(at=(272, 166))
-    guard = [unit(960, NEAREST, MONK, (268, 160))]
+    guard = [unit(960, NEAREST, MONK, (268, 161))]
     seen = with_houses(picture((), others=there + guard, tick=LATE), HIS_GRANARY)
     assert [o["target"] for o in council.decide(seen) if o["verb"] == "attack"] == [960]
-    council.out_of_reach = {960: (268, 160)}
+    council.out_of_reach = {960: (268, 161)}
     after = council.decide(dict(seen, tick=LATE + 30))
     assert not [o for o in after if o["verb"] == "attack"]
 

@@ -330,7 +330,7 @@ PURPOSE_TEXT = {  # what a purpose is called in her lines (ai/record/record.py P
     "defence": "Abwehr gegen Platz %d (sein Heer auf dem Weg zu ihr oder seine Brandstifter an ihren Gebäuden)",
     "host": "Heer gegen Platz %d",
     "raid": "Raubzug gegen Platz %d",
-    "strike": "Schlag gegen Platz %d - seine Wachen besiegen, seine Gebäude abreißen",
+    "strike": "Schlag gegen Platz %d - seine Gebäude abreißen",
     "wood": "Holz zum Bauen",
     "food_store": "Lager für ihre Nahrung",
     "food": "Nahrung für ihre Leute",
@@ -1307,6 +1307,7 @@ class Player:
         answer, a road is the straight line until she asks again, a game month later."""
         side = {self.slot, *picture["allies"]}
         picture["roads"] = lambda start, houses: self.roads.to(start, houses, side)
+        picture["around"] = lambda start, goals, shut: self.roads.around(start, goals, shut, side)
         raiding = picture["army"]["raiders"] or picture["idle_peasants"] >= army.SPARE
         wanted = raiding or picture["units"].get(army.ASSASSIN)
         if not (picture["houses"] and wanted):
@@ -2523,8 +2524,8 @@ class Player:
         for squad in strikes.sent:
             self.say(
                 "Takt %d: %d Meuchelmörder ziehen zusammen gegen Platz %d los. An seiner Burg stehen jetzt %d Kämpfer. "
-                "Sie sammeln sich bei (%d,%d), wo ihn noch keiner sieht, und schlagen dann seine Wachen und reißen "
-                "seine Gebäude ab."
+                "Sie gehen außen herum nach (%d,%d), wo seine Schützen nicht hinreichen, warten dort aufeinander und "
+                "reißen dann zusammen seine Gebäude ab."
                 % (
                     tick,
                     len(squad.units),
@@ -2792,19 +2793,17 @@ class Player:
                 "Takt %d: Für ihre %d Meuchelmörder bei Platz %d ist nichts mehr zu tun. Sie bleiben dort: Was er neu baut, "
                 "reißen sie ab." % (tick, sent, enemy)
             )
-        foe = FOES.get(picture["hostile_kinds"].get(order["target"]), "Kämpfer")
-        begin = "greift" if one else "greifen"
-        if why == "strike_guards":
-            return "Takt %d: %d Meuchelmörder %s bei Platz %d eine Wache an (%s)." % (
-                tick,
-                sent,
-                begin,
-                enemy,
-                foe,
+        if why == "strike_leaves":
+            return (
+                "Takt %d: %d Meuchelmörder verlassen die Burg von Platz %d: Was dort noch steht, ist weniger wert als sie. "
+                "Draußen reißen sie weiter ab." % (tick, sent, enemy)
             )
-        return (
-            "Takt %d: Bei Platz %d ist kein Gebäude mehr abzureißen. %d Meuchelmörder %s die Kämpfer an, die noch da sind "
-            "(%s)." % (tick, enemy, sent, begin, foe)
+        return "Takt %d: %d Meuchelmörder %s bei Platz %d eine Wache an (%s)." % (
+            tick,
+            sent,
+            "greift" if one else "greifen",
+            enemy,
+            FOES.get(picture["hostile_kinds"].get(order["target"]), "Kämpfer"),
         )
 
     def hand_on(self, tick, mode, order, positions):
