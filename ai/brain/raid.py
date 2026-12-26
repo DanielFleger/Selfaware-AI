@@ -14,17 +14,18 @@ slaves stood at her keep. Now she reckons what a raid costs and what it brings:
   worth    (WORTH) what the house costs him, and what burns with it: fire jumps over up to six free tiles (JUMPS)
   plan     (plan) for a squad the best houses that lie close together, each slave the house where he adds most. A second
            slave goes to a house when the first may well not get there
-  waves    (Raids) the six slaves of the start set off at once, before his houses stand: until tick 2,000 a computer
-           player has twelve shooters and nobody else, from tick 3,500 on twice as many and swordsmen, too (GARRISON).
-           Those she recruits gather at her keep until they are as many as bring the most for each of them (offer). On
-           the way all of them go at one house: sent at different ones the game leads them different ways, and each is
-           alone. Close to it (STRIKE) each gets a house of his own. The plan is made anew when a goal is gone or
-           burns, else every AGAIN ticks. When a house burns its slaves leave the fire for the next one, until nobody
-           is left
+  waves    (Raids) the six slaves of the start set off as soon as the game has brought them (tick 400): until tick 2,000
+           a computer player has twelve shooters and nobody else, from tick 3,500 on twice as many and swordsmen, too
+           (GARRISON). Those she recruits gather at her keep until they are as many as bring the most for each of them
+           (offer). On the way all of them go at one house: sent at different ones the game leads them different ways,
+           and each is alone. Close to it (STRIKE) each gets a house of his own and keeps it until it burns. On the way
+           the plan is made anew every AGAIN ticks. When a house burns its slaves leave the fire for the next one,
+           until nobody is left
 
 The first probe of these raids (26.12.2026, 03:30) sent six at a time, whatever stood there: 70 squads, 423 slaves, 20
 houses lit (belege/2026-12-26_raubzug, trupps_auswerten.py). Danger was reckoned for each slave alone then, by a number
-that falls with the size of the squad.
+that falls with the size of the squad. And of 76 slaves who had come to their house the plan, made anew, sent 54 to
+another one before it burnt (ankunft_probe4.txt).
 
 She goes when that brings more than the slaves are worth who fall on the way. A slave costs five gold.
 
@@ -34,7 +35,6 @@ the roads (roads.py).
 What is NOT here: assassins, horse archers and fire throwers as raiders; ways around a danger (a road is the one the game
 takes); what an enemy does against the raid."""
 
-import collections
 import functools
 import heapq
 import math
@@ -64,19 +64,23 @@ CELL = 4  # source: own choice SAI 26.12.2026 - tiles: the danger is reckoned on
 SLAVE_COSTS = (
     5  # source: shc-lexicon recruit_tables.json, gold at the mercenary post in the base game
 )
+LIFE = 40  # source: own choice SAI 26.12.2026, not measured - Daniel's to decide: gold - what a slave who comes through is worth
+# to her beside that: he goes on to the next house. A wave brings 50 to 90 gold for each slave by her own reckoning, the
+# long way there included (plan_v2_platz2.txt). With his price alone the first six of a match went into the middle of
+# the castle, where 8 in 100 get to a house, and not at the farms outside (probe 5, 26.12.2026)
 
 BOW, SLING, BLADE = "bow", "sling", "blade"
 FAR = 40  # source: ai/brain/situation.py RANGE - bows shoot 54 tiles, slings 22, fire throwers 11
 KILLS = {
-    BOW: ((30, 0.7), (48, 0.3)),
-    SLING: ((22, 0.9),),
-    BLADE: ((4, 1.2), (8, 0.4), (12, 0.2), (16, 0.1)),
+    BOW: ((42, 0.9), (48, 0.4)),
+    SLING: ((22, 1.3),),
+    BLADE: ((4, 2.4), (8, 0.8), (12, 0.4), (16, 0.2), (34, 0.03)),
 }
-# source: belege/2026-12-26_raubzug/trupps_gegen_rechnung.txt - for ONE enemy who has slaves of hers within so many tiles,
-# how many of them fall in 1,000 ticks: by these numbers the 61 squads of the first probe come out nearly right, reckoned
-# from where his men stood when they set off (237 of 369 slaves were alive when they should have been there, 192 of them
-# 150 ticks later). No archer shoots at more than 48 tiles (schuetzen_zustand.txt). From one look at them to the next a
-# shooter kills about twice as many (feuerkraft.txt), a swordsman too (verlust_im_fenster.txt, 78 matches)
+# source: belege/2026-12-26_raubzug - for ONE enemy who has slaves of hers within so many tiles, how many of them fall in
+# 1,000 ticks. From one look to the next an archer within 42 tiles kills 1.3 to 1.6, one within 48 0.3, a slinger 1.2 to
+# 1.9 (feuerkraft.txt); over 150 ticks an archer 0.4 to 0.5, a slinger 1.1 to 1.3 (verlust_im_fenster.txt, probe 4), a
+# swordsman as here (78 matches). The first four squads of six in probes 4 and 5 lost all their men within 600 ticks to
+# six archers and six slingers (ankunft_probe5.txt). No archer shoots at more than 48 tiles (schuetzen_zustand.txt)
 ALONE = 0.02  # source: feuerkraft.txt - deaths in 1,000 ticks for each slave where nobody she knows of is near
 FIRE = 1.9  # source: feuerkraft.txt - near a burning house, for each slave, however many there are
 GARRISON = {
@@ -445,7 +449,7 @@ def _together(number, start, there, takes, chances, before, within):
         goals[goal] = goals.get(goal, 0) + 1
         gold += adds
         lost += 1 - chances[goal]
-        score += (adds - (1 - chances[goal]) * SLAVE_COSTS) / takes[goal]
+        score += (adds - (1 - chances[goal]) * (SLAVE_COSTS + LIFE)) / takes[goal]
     ticks = takes[start] - LIGHTS - PAUSE
     return Plan(goals, chances, gold, lost, ticks, score, start, middle.owner)
 
@@ -456,8 +460,6 @@ WAITING = 20  # source: own choice SAI 26.12.2026, not measured - Daniel's to de
 # goal wait for the others. The game itself calls the men of a computer's place to within 8 tiles of the keep
 PATIENCE = 2400  # source: own choice SAI 26.12.2026, not measured - Daniel's to decide: three game months - in that time as
 # many peasants come to her fire as the biggest wave has slaves. After that they go, however few they are, if it pays
-FRONT = 60  # source: own choice SAI 26.12.2026 - tiles from an enemy's campground at which the slaves who set off before his
-# houses stood turn back when nothing there is worth it: his archers reach 48
 STRIKE = 300  # source: own choice SAI 26.12.2026, not measured - Daniel's to decide: ticks before they are at the house they
 # go at together, about 30 tiles, the slaves of a squad part
 AGAIN = 200  # source: own choice SAI 26.12.2026, not measured - Daniel's to decide: ticks after which a squad on its way is
@@ -482,11 +484,6 @@ def middle_of(units, positions):
     return min(units, key=lambda nr: (math.dist(positions[nr], middle), nr))
 
 
-# a squad sets off: its units, its Plan and {house: kind} of its goals, whom it goes against. Without a plan: before his houses
-# stand (Raids._march). `under_way`: one of those has found its goals
-Start = collections.namedtuple("Start", "units plan kinds against under_way")
-
-
 class Raids:
     """Her slaves. decide() gives every slave who is to light a house its number; the others wait at her keep.
     It takes these things of the picture: "tick", "positions", "army" ("raiders"), "home" (her keep), "gathers" (the tile
@@ -506,11 +503,8 @@ class Raids:
         self.burnt = {}  # house -> the last tick she saw it burn
         self.vain = {}  # house -> until when nobody goes there: a slave stood at it, and it did not burn
         self.known = set()  # the slaves of the picture before
-        self.sent = []  # the squads that set off at this picture: [Start]
+        self.sent = []  # the squads that set off at this picture: [(units, Plan, {house: kind} of its goals)]
         self.offered = None  # (the tick, what a wave would bring now: (enemy, gold for each slave, size), or None)
-        self.early = (
-            set()
-        )  # slaves who set off before the enemy's houses stood and have no plan yet
         # since the start of the match: slaves who set off, slaves lost, houses that burnt while one of hers stood at
         # them and houses their fire took, by kind, and what the plans said they would cost and lose
         self.tally = {"sent": 0, "lost": 0, "lit": {}, "spread": {}, "gold": 0.0, "fall": 0.0}
@@ -617,7 +611,6 @@ class Raids:
             for nr in self.out
             if nr in s["army"]["raiders"] and (nr in self.goals or not self._home(s, nr))
         }
-        self.early &= self.out
         for nr, goal in list(self.goals.items()):
             if nr not in s["positions"] or nr not in s["army"]["raiders"]:
                 self._free(nr)
@@ -708,23 +701,6 @@ class Raids:
         fear = Fear(s["foes"], burning, tick, there, camps)
         return plans(sizes, roads, targets, fear, burning, everybody)
 
-    def _march(self, s, start, against=None):
-        """The campground of the enemy whom slaves from this tile are to walk at before there is a house worth a fire, or
-        None: at the start of a match, as long as they are near him before he has more shooters than at the beginning.
-        `against`: the one they walk at already."""
-        camps = {
-            nr: house
-            for nr, house in s["houses"].items()
-            if house.kind == CAMP
-            and against in (None, house.owner)
-            and apart(start, house.corner) > FRONT
-        }
-        roads = s["roads"](start, camps) if camps and s["tick"] < GARRISON[True][0][0] else {}
-        soonest = min(roads, key=lambda nr: (roads[nr][1][-1], nr), default=None)
-        if soonest is None or s["tick"] + roads[soonest][1][-1] > GARRISON[True][1][0]:
-            return None
-        return soonest
-
     def _send(self, s, squad, sets_off):
         """A plan for the loose ones of this squad, and each of them his house: the ones who have it already first, then
         the nearest."""
@@ -738,17 +714,8 @@ class Raids:
         start = positions[middle_of(movers, positions)]
         enemy = against[0] if against else None
         found = self._plan(s, len(movers), start, self.claims(), enemy)
-        early = bool(self.early.intersection(movers))
-        pays = found is not None and found.gold - found.lost * SLAVE_COSTS >= PAYS * len(movers)
-        if found is None or (not pays and (sets_off or early)):
-            camp = self._march(s, start, enemy)
-            if camp is not None:
-                self.goals.update(dict.fromkeys(movers, camp))
-                self.parts.update(dict.fromkeys(movers, tick + AGAIN))
-                if sets_off:
-                    self._set_off(movers, None, {}, houses[camp].owner, early)
-            if camp is not None or sets_off or found is None:
-                return
+        if found is None or (sets_off and not self._pays(found, len(movers))):
+            return
         rest, together = list(movers), len(movers) > 1 and found.ticks > STRIKE
         for goal, number in sorted(found.goals.items(), key=lambda item: (-item[1], item[0])):
             corner = houses[goal].corner
@@ -759,20 +726,16 @@ class Raids:
                 if together:
                     self.parts[nr] = tick + found.ticks - STRIKE
             rest = rest[number:]
-        if sets_off or early:
-            kinds = {goal: houses[goal].kind for goal in found.goals}
-            self._set_off(movers, found, kinds, found.owner, early)
+        if sets_off:
+            self.sent.append(
+                (sorted(movers), found, {goal: houses[goal].kind for goal in found.goals})
+            )
+            self.tally["sent"] += len(movers)
+            self.tally["gold"] += found.gold
+            self.tally["fall"] += found.lost
+            self.out.update(movers)
+            self.since = None
 
-    def _set_off(self, units, found, kinds, owner, under_way):
-        """A squad leaves her keep, or one that left before there was a house to go at has got its goals: into the list
-        her starter tells of."""
-        self.sent.append(Start(sorted(units), found, kinds, owner, under_way))
-        self.tally["sent"] += 0 if under_way else len(units)
-        self.out.update(units)
-        self.since = None
-        if found is None:
-            self.early.update(units)
-            return
-        self.early.difference_update(units)
-        self.tally["gold"] += found.gold
-        self.tally["fall"] += found.lost
+    @staticmethod
+    def _pays(found, number):
+        return found.gold - found.lost * SLAVE_COSTS >= PAYS * number

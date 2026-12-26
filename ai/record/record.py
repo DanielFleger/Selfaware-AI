@@ -102,11 +102,13 @@ EVENTS = (
     "ways_unknown",  # the game did not give its map of ways: until she asks again her slaves go by the straight line
     "raid_sent",  # the slaves "units" set off together "against" a place. "goals": the houses they are to light, [number,
     # building type, slaves, chance that one of them lights it] each; as she reckons it that costs him "gold", and
-    # "lost" of them fall; they are at the first house after "ticks". No goals: they left before his houses stood
-    "raid_goals",  # slaves who left without goals have some now, on their way: the same fields
+    # "lost" of them fall; they are at the first house after "ticks"
     "raids",  # what her raids have come to since the match began: "sent" slaves set off, "lost" fell; "lit": the houses
     # they lit, "spread": those their fire took, [building type, number] each, together "worth" so much gold; she had
     # reckoned with "gold" and with "fall" slaves lost
+    "strike_sent",  # the assassins "units" set off together "against" a place, to the tile "gather" before his castle
+    "strikes",  # what her strikes have come to since the match began: "sent" assassins set off, "lost" fell; "razed": the
+    # houses they felled, [building type, number] each, together "worth" so much gold
     "keep_lost",  # her keep is gone: she builds no more
     "stopped",  # a build went into the game without her place as its sender: she sends nothing more
     "no_record",  # she came into a match that was under way and has no record of it
@@ -139,6 +141,7 @@ VERBS = (
     "move",  # "units" walk to the tile "to", on their way to something
     "attack",  # "units" attack the unit "target"
     "burn",  # "units" attack the building "building": her slaves light it
+    "raze",  # "units" attack the building "building": her assassins tear it down
     "wall",  # a drag of "number" tiles of wall from the tile "around" to the tile "to"
     "retool",  # the workshop "building" makes the ware "ware" from now on
 )
@@ -156,12 +159,14 @@ MODES = (
     "clash",
     "assault",
     "raid",
+    "strike",
 )  # how her council plays: ai/brain/army.py MODES
 PURPOSES = (  # what a recruit, a building or an order for her castle is for (Daniel 24.12.2026: nothing without one)
     "keep_guard",  # recruits: archers who guard her keep and her lord (ai/brain/army.py PURPOSES)
     "defence",  # recruits: melee units, as many fighters as her strongest enemy "against" has
     "host",  # recruits: melee units for the host against the place "against"
     "raid",  # recruits: slaves who go in squads and light the houses of the place "against" (ai/brain/raid.py)
+    "strike",  # recruits: assassins who go together against the castle of the place "against" (ai/brain/strike.py)
     "wood",  # a building: wood is what she builds with (ai/brain/economy.py PURPOSE)
     "food_store",
     "food",
@@ -194,6 +199,11 @@ REASONS = (  # why an order to her fighters was given: ai/brain/army.py REASONS,
     "enemy_on_the_way",
     "lord_not_seen",
     "lord_in_reach",
+    "strike_gathers",
+    "strike_guards",
+    "strike_house",
+    "strike_hunt",
+    "strike_holds",
 )
 WHYS = (
     "worth",
@@ -224,7 +234,7 @@ WORDS = frozenset(
     idle_peasants coming popularity change shown food food_change growing ware stock kept purpose missing
     size against building allies defence index made people worth prices months stone iron chain why hops
     wheat bread fruit ale flour bows spears crossbows months_left short castle before
-    stockpile granary quarter fields lost goals ticks sent lit spread fall""".split()
+    stockpile granary quarter fields lost goals ticks sent lit spread fall gather razed""".split()
 )
 TEXTS = frozenset(
     """kind language match time_utc written_by commit instance folder name version map wanted answer result
@@ -232,7 +242,7 @@ TEXTS = frozenset(
 )  # the only fields that may hold text; every other field holds numbers, lists or further fields
 FIELDS = {  # what a line of each kind may carry beside its kind
     "header": "format language match time_utc written_by commit game map seed seat tick places".split(),
-    "event": "tick name place how human_entry current_ai home reach trees costs segment parent prices stone iron months worth castle before stockpile granary quarter fields lost units against goals ticks gold sent lit spread fall".split(),
+    "event": "tick name place how human_entry current_ai home reach trees costs segment parent prices stone iron months worth castle before stockpile granary quarter fields lost units against goals ticks gold sent lit spread fall gather razed".split(),
     "decision": "tick wanted purpose because around place answer".split(),
     "outcome": "tick order_tick wanted place unit_type number ware result".split(),
     "order": "tick verb mode purpose units around to target building unit_type number level ware because answer".split(),

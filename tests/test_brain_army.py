@@ -218,6 +218,82 @@ def test_only_peasants_no_work_waits_for_become_slaves():
     assert recruit(archers=guard, tick=EARLY, raid=PAYS, idle=spare - 1) is None
 
 
+STRIKE = (
+    NEAREST,
+    15,
+)  # the next strike as strike.Strikes.offer names it: at whom, and how many assassins
+
+
+def after_guard(**more):
+    """Her castle with its guard complete and a strike worth its price; `more` as castle() takes it, and what the starter
+    adds about strikes."""
+    about = {key: more.pop(key) for key in ("strikers_waiting", "strikes_sent") if key in more}
+    seen = castle(**dict({"archers": army.GUARD_SIZE, "tick": EARLY}, **more))
+    return dict(seen, strike=STRIKE, **about)
+
+
+def test_the_assassins_of_the_first_strike_are_recruited_as_soon_as_no_work_waits_for_a_peasant():
+    kind, number, need = army.recruit(after_guard())
+    assert (kind, number) == (army.ASSASSIN, army.WAVE) and army.PRICE[kind] == 60
+    assert need == {
+        "purpose": "strike",
+        "unit_type": army.ASSASSIN,
+        "size": 15,
+        "missing": 15,
+        "against": NEAREST,
+    }
+    # with a peasant or two, and with gold for a man or two: his castle has fewest guards now
+    assert army.recruit(after_guard(idle=1))[:2] == (army.ASSASSIN, 1)
+    assert army.recruit(after_guard(gold=army.GOLD_RESERVE + 60))[:2] == (army.ASSASSIN, 1)
+    # who waits at her keep and who is on his way there counts
+    some = after_guard(strikers_waiting=12)
+    some["coming"][army.ASSASSIN] = 2
+    assert army.recruit(some)[:2] == (army.ASSASSIN, 1)
+    assert "strike" not in [
+        need["purpose"] for need in army.needs(after_guard(strikers_waiting=15))
+    ]
+    # her guard comes first, and the strike before a raid
+    assert army.recruit(after_guard(archers=0))[0] == ARCHER
+    order = [need["purpose"] for need in army.needs(after_guard(raid=PAYS))]
+    assert order == ["strike", "raid"]
+
+
+def test_a_later_strike_takes_only_peasants_she_can_spare_and_gold_for_all_of_them():
+    pays = army.GOLD_RESERVE + 15 * army.PRICE[army.ASSASSIN]
+    assert (
+        army.recruit(after_guard(strikes_sent=15, gold=pays, idle=army.SPARE))[0] == army.ASSASSIN
+    )
+    assert army.recruit(after_guard(strikes_sent=15, gold=pays - 1, idle=army.SPARE)) is None
+    assert army.recruit(after_guard(strikes_sent=15, gold=pays, idle=army.SPARE - 1)) is None
+    # one that has begun is completed
+    begun = after_guard(strikes_sent=15, strikers_waiting=5, gold=300, idle=1)
+    assert army.recruit(begun)[:2] == (army.ASSASSIN, 1)
+
+
+def test_an_army_on_its_way_to_her_is_met_before_a_strike_is_raised():
+    s = dict(after_guard(melee=1), approaching={NEAREST: 3, 4: 0})
+    s["approaching_kinds"] = {NEAREST: {SWORDSMAN: 3}}
+    order = [need["purpose"] for need in army.needs(s)]
+    assert order.index("defence") < order.index("strike")
+
+
+def test_an_enemy_whose_castle_her_assassins_are_at_keeps_no_gold_of_hers_waiting():
+    # probes of 26.12.2026: 560 gold lay for swordsmen against each Snake from tick 3000 to 8000
+    s = after_guard(tick=EARLY)
+    s["defence_kinds"] = {NEAREST: {SWORDSMAN: 12}, 4: {SWORDSMAN: 4}}
+    assert army.watch_need(s)[1] == NEAREST
+    assert army.watch_need(dict(s, engaged={NEAREST}))[1] == 4
+    assert army.watch_need(dict(s, engaged={NEAREST, 4})) == (0, None, 0)
+
+
+def test_her_assassins_do_not_count_as_men_of_her_host():
+    s = castle(archers=army.GUARD_SIZE, melee=army.ATTACK_SIZE)
+    assert "host" not in [need["purpose"] for need in army.needs(s)]
+    s["kinds"] = {0: army.ASSASSIN, 1: army.ASSASSIN}
+    (need,) = [need for need in army.needs(s) if need["purpose"] == "host"]
+    assert need["missing"] == 2
+
+
 def test_she_recruits_no_host_before_its_time_has_come():
     # the second checker's P4 and Daniel 25.12.2026 (nothing on a guess): swordsmen recruited at tick 1000 stand
     # idle until she may attack a lord. Her host is due so long before that tick as its peasants take to arrive -
@@ -706,6 +782,15 @@ def every_kind_of_order():
     )
     # her slaves, with a house of an enemy's that is worth a raid
     yield from army.Council().decide(with_houses(picture(others=slaves()), HIS_GRANARY))
+    # her assassins: they set off, fight, tear down, go at who is left, and wait
+    guard = unit(960, NEAREST, MONK, (268, 160))
+    for council, seen, theirs in (
+        (army.Council(), picture((), others=assassins()), (HIS_GRANARY, HIS_MARKET)),
+        (striking(), picture((), others=assassins(at=(272, 166)) + [guard]), (HIS_GRANARY,)),
+        (striking(), picture((), others=assassins(at=(272, 180)) + [guard]), ()),
+        (striking(), picture((), others=assassins(at=(272, 166))), ()),
+    ):
+        yield from council.decide(with_houses(seen, *theirs))
     # slaves of an enemy at her buildings
     yield from army.Council().decide(dict(picture(), torches=[unit(990, 4, SLAVE, FAR_FARM)]))
     # fighters of an enemy at her buildings away from her keep
@@ -952,6 +1037,24 @@ GRANARY, MARKET = 19, 26
 HIS_GRANARY = (45, NEAREST, GRANARY, (280, 160))  # number, owner, type, corner of a house
 
 
+HIS_MARKET = (46, NEAREST, MARKET, (280, 169))
+ASSASSINS = [71, 72, 73, 74, 75, 76]
+
+
+def assassins(at=HOME, units=ASSASSINS):
+    return [unit(nr, HERS, army.ASSASSIN, at) for nr in units]
+
+
+def striking(units=ASSASSINS):
+    """A council whose assassins are at work in the castle of the nearest enemy."""
+    council = army.Council()
+    council.strikes.begun = True
+    council.strikes.squads = [
+        army.strike.Squad(units, NEAREST, KEEPS[NEAREST], EARLY, at_work=True)
+    ]
+    return council
+
+
 def slaves(at=HOME, units=SLAVES):
     return [unit(nr, HERS, SLAVE, at) for nr in units]
 
@@ -996,6 +1099,76 @@ def test_six_slaves_get_one_order_at_one_house_and_close_to_it_each_his_own():
     # those who keep the house they go at hear nothing new
     assert [order[-1] for order in parted] == [45 + 46 - first]
     assert set(council.raids.goals.values()) == {45, 46}
+
+
+def test_her_assassins_set_off_together_and_the_others_stay_on_guard():
+    council = army.Council()
+    seen = picture(others=assassins())
+    orders = council.decide(with_houses(seen, HIS_GRANARY, HIS_MARKET))
+    (strike,) = [o for o in orders if o["mode"] == "strike"]
+    assert (strike["verb"], strike["units"]) == ("move", ASSASSINS)
+    assert strike["because"]["reason"] == "strike_gathers" and strike["because"]["place"] == NEAREST
+    assert ("guard", [101, 102, 103], FRONT) in short(orders) and council.mode == "strike"
+    # given once, and again to one who stands on the way with nothing to do
+    half = picture(others=assassins(at=(200, 200)), tick=EARLY + 900)
+    assert not [
+        o
+        for o in council.decide(with_houses(half, HIS_GRANARY, HIS_MARKET))
+        if o["mode"] == "strike"
+    ]
+    stands = dict(half, idle=[72], tick=EARLY + 900 + army.QUEUE_STEP)
+    again = council.decide(with_houses(stands, HIS_GRANARY, HIS_MARKET))
+    assert [o["units"] for o in again if o["mode"] == "strike"] == [[72]]
+
+
+def test_too_few_for_a_strike_they_guard_her_keep_with_the_others():
+    few = assassins(units=ASSASSINS[:5])
+    council = army.Council()
+    orders = council.decide(with_houses(picture(others=few), HIS_GRANARY, HIS_MARKET))
+    assert ("guard", ASSASSINS[:5] + [101, 102, 103], FRONT) in [
+        (verb, sorted(units), at) for verb, units, at in short(orders)
+    ]
+    # and they fight an enemy at her keep like the others
+    near = with_houses(picture(others=few + [raider(702)], tick=EARLY + 1), HIS_GRANARY, HIS_MARKET)
+    fights = [o for o in council.decide(near) if o["mode"] == "defend"]
+    assert set(ASSASSINS[:5]) & {nr for o in fights for nr in o["units"]}
+
+
+def test_who_is_on_a_strike_is_not_called_home_and_not_sent_with_the_host():
+    # hand test of 26.12.2026: her council called assassins home who had just torn a farm down
+    council, there = striking(), assassins(at=(272, 166))
+    orders = council.decide(with_houses(picture(HOST, others=there, tick=LATE), HIS_GRANARY))
+    hers = [o for o in orders if set(o["units"]) & set(ASSASSINS)]
+    assert [(o["verb"], o["building"], sorted(o["units"])) for o in hers] == [
+        ("raze", 45, ASSASSINS)
+    ]
+    # nothing to do: they stay where they are, and hear it once
+    alone = with_houses(picture(HOST, others=there, tick=LATE + 100))
+    hers = [o for o in council.decide(alone) if set(o["units"]) & set(ASSASSINS)]
+    assert [(o["verb"], o["to"]) for o in hers] == [("move", (272, 166))]
+    later = with_houses(picture(HOST, others=there, tick=LATE + 200))
+    assert not [
+        o for o in council.decide(dict(later, idle=ASSASSINS)) if set(o["units"]) & set(ASSASSINS)
+    ]
+
+
+def test_an_assassin_who_stands_idle_at_his_house_hears_the_order_again():
+    council = striking()
+    seen = picture((), others=assassins(at=(272, 166)), tick=LATE)
+    council.decide(with_houses(seen, HIS_GRANARY))
+    there = picture((), others=assassins(at=(279, 165)), tick=LATE + 200)
+    again = council.decide(dict(with_houses(there, HIS_GRANARY), idle=[71, 72]))
+    assert [(o["verb"], o["units"]) for o in again if o["mode"] == "strike"] == [("raze", [71, 72])]
+
+
+def test_a_guard_they_did_not_get_at_is_left_alone():
+    council, there = striking(), assassins(at=(272, 166))
+    guard = [unit(960, NEAREST, MONK, (268, 160))]
+    seen = with_houses(picture((), others=there + guard, tick=LATE), HIS_GRANARY)
+    assert [o["target"] for o in council.decide(seen) if o["verb"] == "attack"] == [960]
+    council.out_of_reach = {960: (268, 160)}
+    after = council.decide(dict(seen, tick=LATE + 30))
+    assert not [o for o in after if o["verb"] == "attack"]
 
 
 def test_a_house_that_burned_down_is_left_for_the_next_one_and_with_none_left_they_come_home():

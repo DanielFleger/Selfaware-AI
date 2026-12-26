@@ -4478,7 +4478,7 @@ def test_without_the_map_of_ways_her_slaves_go_by_the_straight_line_and_she_note
 def test_a_raid_that_pays_gets_slaves_from_the_peasants_no_work_waits_for():
     p, said, notes, bridge, world, locked = seated()
     guard = archers(run.army.GUARD_SIZE)
-    world.buildings = his_houses((45, "BT_GRANARY", GRANARY_1), (46, "BT_MARKETPLACE", (306, 190)))
+    world.buildings = his_houses((45, "BT_GRANARY", GRANARY_1))  # not worth a strike yet
     more = {"gold": 1000, "buildings": dict(AFTER_OPENING), "workers": STAFF}
     p.step(scene(3, world, guard, peasants=run.army.SPARE - 1, **more))
     assert not [need for need in p.open_needs if need["purpose"] == "raid"]
@@ -4490,6 +4490,128 @@ def test_a_raid_that_pays_gets_slaves_from_the_peasants_no_work_waits_for():
 
 def test_every_house_worth_a_raid_has_a_name_in_her_lines():
     assert set(run.raid.WORTH) == set(run.HOUSES)
+
+
+def assassins(count=6, at=HOME, first=71):
+    return [(first + i, 2, 73, at[0], at[1] + 1) for i in range(count)]
+
+
+HIS_CASTLE = (
+    (45, "BT_GRANARY", GRANARY_1),
+    (46, "BT_MARKETPLACE", (306, 190)),
+    (47, "BT_HOVEL", (290, 185)),
+)
+AT_HIS_GRANARY = (299, 191)
+
+
+def test_her_first_strike_is_recruited_from_the_first_peasant_no_work_waits_for():
+    # Daniel asked for raids by assassins from the start of a match on (25.12.2026)
+    p, said, notes, bridge, world, locked = seated()
+    guard = archers(run.army.GUARD_SIZE)
+    world.buildings = his_houses(*HIS_CASTLE)
+    more = {"gold": 1000, "buildings": dict(AFTER_OPENING), "workers": STAFF}
+    p.step(scene(3, world, guard, peasants=2, **more))
+    need = p.open_needs[0]
+    assert (need["purpose"], need["unit_type"], need["size"], need["against"]) == (
+        "strike",
+        73,
+        6,
+        1,
+    )
+    assert [c["werbe"]["typ"] for c in bridge.sent if "werbe" in c] == [73, 73]
+    purpose = "Zweck: Schlag gegen Platz 1 - seine Wachen besiegen, seine Gebäude abreißen"
+    assert [text for text in said if "wirbt 2 Meuchelmörder an. " + purpose in text]
+
+
+def test_her_assassins_set_off_together_tear_down_and_she_says_so_once():
+    p, said, notes, bridge, world, locked = seated()
+    world.buildings = his_houses(*HIS_CASTLE)
+    p.step(scene(3, world, monks(1) + assassins()))
+    (line,) = [text for text in said if "Meuchelmörder" in text]
+    assert line.startswith(
+        "Takt 3: 6 Meuchelmörder ziehen zusammen gegen Platz 1 los. An seiner Burg stehen jetzt 0"
+    )
+    (sent,) = [event for event in notes.of("event") if event["name"] == "strike_sent"]
+    assert (sent["units"], sent["against"]) == ([71, 72, 73, 74, 75, 76], 1)
+    (told,) = [o for o in orders(notes, "move") if o["mode"] == "strike"]
+    assert told["to"] == sent["gather"] and told["because"]["reason"] == "strike_gathers"
+    assert p.fronts == {2: {1: 6}}
+    # there: the granary, and five men are enough for it; each house is said once
+    there = assassins(at=AT_HIS_GRANARY)
+    p.council.strikes.squads[0].gather = AT_HIS_GRANARY
+    p.step(scene(2000, world, monks(1) + there))
+    assert fires_ordered(bridge)[0] == ([71, 72, 73, 74, 75], 45)
+    razed = orders(notes, "raze")
+    assert {o["because"]["reason"] for o in razed} == {"strike_house"}
+    assert (razed[0]["building"], len(razed[0]["units"])) == (45, 5)
+    assert "Takt 2000: 5 Meuchelmörder reißen bei Platz 1 ab: Kornspeicher." in said
+    assert p.board[2][45] == 1.0
+    before = len(said)
+    p.step(scene(2030, world, monks(1) + there))
+    assert not [text for text in said[before:] if "Meuchelmörder" in text]
+    # the granary falls and one of them, too; at the month's end she reckons it up
+    world.buildings = his_houses(*HIS_CASTLE[1:])
+    p.step(scene(2100, world, monks(1) + there[1:]))
+    p.step(scene(2400, world, monks(1) + there[1:]))
+    worth = run.raid.WORTH[19]
+    assert (
+        "Takt 2400: Ihre Meuchelmörder bisher: 6 zogen los, 1 sind gefallen. 1 Gebäude haben sie abgerissen. Das hat "
+        "die Gegner rund %d Gold gekostet." % worth
+    ) in said
+    first, note = [event for event in notes.of("event") if event["name"] == "strikes"]
+    assert (first["sent"], first["lost"], first["razed"], first["worth"]) == (6, 0, [], 0)
+    assert (note["sent"], note["lost"], note["razed"], note["worth"]) == (6, 1, [[19, 1]], worth)
+
+
+def test_her_lines_about_guards_and_about_nothing_left_to_do():
+    p, said, notes, bridge, world, locked = seated()
+    world.buildings = his_houses(*HIS_CASTLE)
+    p.step(scene(3, world, monks(1) + assassins()))
+    p.council.strikes.squads[0].gather = AT_HIS_GRANARY
+    there = assassins(at=AT_HIS_GRANARY)
+    guard = [(801, 1, ARCHER, AT_HIS_GRANARY[0] - 6, AT_HIS_GRANARY[1])]
+    p.step(scene(2000, world, monks(1) + there + guard))
+    line = (
+        "Meuchelmörder greifen bei Platz 1 eine Wache an, die sie sieht (arabischer Bogenschütze)."
+    )
+    assert [text for text in said if text.endswith(line)]
+    world.buildings = []
+    far = [(802, 1, ARCHER, OTHER[0] - 20, OTHER[1] + 20)]
+    p.step(scene(2100, world, monks(1) + there + far))
+    line = "Takt 2100: Bei Platz 1 lohnt sich kein Gebäude mehr. 6 Meuchelmörder greifen die Kämpfer an, die noch da sind"
+    assert [text for text in said if text.startswith(line)]
+    p.step(scene(2200, world, monks(1) + there))
+    line = "Takt 2200: Für ihre 6 Meuchelmörder bei Platz 1 ist nichts mehr zu tun. Sie bleiben dort: Was er neu baut, "
+    assert [text for text in said if text.startswith(line)]
+
+
+def test_her_places_know_of_each_others_strikes():
+    p, said, notes, bridge, world, locked = seated()
+    world.buildings = his_houses(*HIS_CASTLE)
+    p.fronts = {2: {1: 9}, 3: {1: 4}, 1: {2: 7}}
+    seen = []
+    p.council.strikes.offer = lambda s: seen.append((dict(s["struck"]), set(s["engaged"])))
+    p.step(scene(3, world, monks(1)))
+    # place 3 is not of this match: only what her allies have out counts, and her own strike by her council
+    assert seen == [({}, set())]
+    p.fronts[2] = {1: 9}
+    p.unclaim()
+    assert 2 not in p.fronts and p.fronts[3] == {1: 4}
+
+
+def test_all_her_places_share_one_list_of_strikes():
+    made = []
+
+    def make(place, how, say):
+        made.append(player(Bridge())[0])
+        return made[-1]
+
+    seats = run.Seats.__new__(run.Seats)
+    seats.players, seats.make, seats.voice = {}, make, lambda place: None
+    seats.board, seats.fronts, seats.roads = {}, {}, run.roads.Roads()
+    seats.seat(2, "told")
+    seats.seat(3, "told")
+    assert made[0].fronts is made[1].fronts is seats.fronts
 
 
 def test_when_no_lord_is_seen_before_the_enemys_castle_she_says_that_and_not_that_she_sets_off():
