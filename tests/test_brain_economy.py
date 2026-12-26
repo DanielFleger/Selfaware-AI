@@ -194,7 +194,7 @@ def test_food_beyond_thirty_pieces_is_for_sale():
     assert sold({26: 1}, fruit=35, food=35, population=300) == [(fruit, 35, kept)]
 
 
-def test_wood_is_sold_only_beyond_what_she_built_with_in_the_month_before():
+def test_wood_is_sold_only_beyond_the_most_she_built_with_in_a_month():
     # team probe 9 (24.12.2026): with only her dearest building kept she sold 30 of her start wood and then built
     # nothing for 2000 ticks
     wood, dearest = economy.WOOD_WARE, max(COST.values())

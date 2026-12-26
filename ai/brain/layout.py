@@ -191,16 +191,20 @@ def heaps(table, place, pile_type):
 
 def untethered(piles, tethers, load, most):
     """The stone piles that want an ox tether, the ones with fewest first: [corner tile]. The first tether goes to
-    every pile, a further one - up to `most` - only where a whole load of stones waits for an ox. A tether serves the
-    pile nearest to it: there its man goes for the next stone (shc-lexicon worker_states/helper_4_quarry_ox_iron.md,
-    findQuarryPileThatIsCloseAndHasMostStone)."""
+    every pile, a further one - up to `most` - only where a whole load of stones waits for an ox, and one beyond that
+    where two loads do. A tether counts for the pile nearest to it; its man goes by the way and by what lies there
+    (shc-lexicon worker_states/helper_4_quarry_ox_iron.md, findQuarryPileThatIsCloseAndHasMostStone), so where her
+    quarries stand close together he may serve the neighbour: in the first probe match of her new opening
+    (26.12.2026, place 2) 40 stones were left on a pile with two tethers at 6 and 8 tiles."""
     served = {tile: 0 for tile, _stock in piles}
     for tether in tethers if served else ():
         served[min(served, key=lambda tile: (distance(tile, tether), tile))] += 1
     wanting = [
         (served[tile], tile)
         for tile, stock in piles
-        if served[tile] == 0 or (served[tile] < most and stock >= load)
+        if served[tile] == 0
+        or (served[tile] < most and stock >= load)
+        or (served[tile] == most and stock >= 2 * load)
     ]
     return [tile for _number, tile in sorted(wanting)]
 

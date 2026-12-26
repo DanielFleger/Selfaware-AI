@@ -526,7 +526,7 @@ class Player:
         # said she sells
         self.sold, self.sold_food, self.sales, self.selling = {}, 0, {}, set()
         # the wood her builds of the month that runs took, and of the month before (None: no month behind her)
-        self.wood_built, self.wood_before = 0, None
+        self.wood_built, self.wood_most = 0, None
         self.ended = None  # the month that ended with this view (books)
         self.asked = (
             None  # her last recruit order until her next view tells what the game took of it
@@ -1630,7 +1630,8 @@ class Player:
                 self.ale_dry += 1
             # the wood of an order that is still open leaves her store in the month that begins
             still = self.committed()
-            self.wood_built, self.wood_before = still, self.wood_built - still
+            most = max(self.wood_most or 0, self.wood_built - still)
+            self.wood_built, self.wood_most = still, most
             if not ended["whole"]:
                 ended = None
         if self.rations is None or ended:
@@ -2127,7 +2128,7 @@ class Player:
             and need["missing"] * army.PRICE[need["unit_type"]]
             > picture["gold"] - army.GOLD_RESERVE
         ]
-        kept_wares, built_with = ({}, 0) if short else (self.keep, self.wood_before)
+        kept_wares, built_with = ({}, 0) if short else (self.keep, self.wood_most)
         if short and self.once_for("emergency_sale", tick // economy.MONTH_TICKS):
             self.say(
                 "Takt %d: Auf sie kommt ein Heer zu, und ihr Gold reicht nicht für die Abwehr (es fehlen %d "
@@ -2752,6 +2753,22 @@ class Player:
         tethers = self.tethers + self.ordered_at(works.OX_TETHER)
         return layout.untethered(self.stone_piles, tethers, ground.OX_LOAD, works.OXEN_PER_QUARRY)
 
+    def with_oxen(self, have):
+        """Her buildings as her stone chain is to count them (works.stage): with every tether her quarries take while
+        no stone pile wants one - the chain goes on with its next quarry - and with one too few while two loads wait
+        on a pile that wants one, though she has as many as her quarries take; no more than one a quarry beyond that."""
+        quarries = have.get(works.QUARRY, 0)
+        if not len(self.stone_piles) >= quarries > 0:
+            return have
+        wanting, enough = self.piles_without_ox(), works.OXEN_PER_QUARRY * quarries
+        if not wanting:
+            return dict(have, **{works.OX_TETHER: enough})
+        lying = dict(self.stone_piles)
+        waits = any(lying[tile] >= 2 * ground.OX_LOAD for tile in wanting)
+        if waits and enough <= have.get(works.OX_TETHER, 0) < enough + quarries:
+            return dict(have, **{works.OX_TETHER: enough - 1})
+        return have
+
     def passed_over(self):
         """The buildings she passes over now: the map has no place for them, or no tree has room for a hut."""
         return self.no_place if self.has_site(growth.HUT) else self.no_place | {growth.HUT}
@@ -2771,11 +2788,7 @@ class Player:
         when `picture` counts in the wood her gold can buy."""
         if self.prices is None:
             return None
-        have, goods = s["have"], picture["goods"]
-        if len(self.stone_piles) >= have.get(works.QUARRY, 0) > 0 and not self.piles_without_ox():
-            # every stone pile has the oxen it needs: her stone chain goes on with its next quarry
-            have = dict(have)
-            have[works.OX_TETHER] = works.OXEN_PER_QUARRY * have[works.QUARRY]
+        have, goods = self.with_oxen(s["have"]), picture["goods"]
         gold = self.gold_to_spare(picture)
         offers, trying = {}, []
         for ware, stages in works.CHAINS.items():
@@ -3372,7 +3385,10 @@ class Player:
     def stock_up(self, view, picture, s):
         """Buy the wood that what she builds next lacks (shopping) - every lot of it at once, and nothing again before
         the eye shows the wood in her store. True when nothing more is to be ordered at this view: she has bought,
-        her last purchase is still on its way, or she has stopped.
+        her last purchase is still on its way, or she has stopped. None when the map has no place for a building of
+        that list: she plans again without it. In the first probe match of her new opening (26.12.2026, place 3, tick
+        2428) she bought 40 wood for 160 gold for eight apple farms, found no ground for one of them and built nine
+        woodcutters' huts with it.
         Lot by lot, a view apart, the wood never came together: her poleturners took each lot from her stockpile
         before the next one came (team probe 19, 25.12.2026: wood for a mill bought from tick 18441 on, no mill by
         tick 20000). And building by building the gold she started with lay there: 1700 to 2000 pieces up to tick
@@ -3389,6 +3405,9 @@ class Player:
             lots = min(lots, room // economy.LOT)
         if not wanted or lots <= 0:
             return False
+        for code, chosen in {name: (name, why) for name, why in reversed(wanted)}.values():
+            if self.place_for(tick, code, s, chosen) is None:
+                return None
         price, gold = self.buying[works.WOOD], picture["gold"]
         code, chosen = wanted[0]
         codes = [name for name, _chosen in wanted]
@@ -3639,7 +3658,12 @@ class Player:
                     pays = self.pays_back(code, chosen, picture) is not None
                     # nothing is bought into a stockpile she is about to tear down
                     empties = self.move is not None and self.move["empties"]
-                    if pays and not empties and self.stock_up(view, picture, s):
+                    bought = pays and not empties and self.stock_up(view, picture, s)
+                    if bought is None:
+                        # a building on her list has no place: she plans again without it
+                        searches += 1
+                        continue
+                    if bought:
                         break
                     # not worth buying for, or no wood to be had: what her own wood allows
                     code, chosen, begins = self.wish(picture, s, tick)
@@ -3661,6 +3685,33 @@ class Player:
     def placed(self, tick, code, s, chosen, begins):
         """The next building of a go with its place: (order, `s`, the spot it was looked for around, `chosen`), the order
         noted as open - or None when the game has no place for it."""
+        found = self.place_for(tick, code, s, chosen)
+        if found is None:
+            return None
+        place, around, at_tree = found
+        # the order is noted before it is sent: if the channel fails after the game took the command, no second one
+        # goes out - and the next building of this go keeps off its ground
+        order = {"code": code, "place": place, "tick": tick, "count": s["have"].get(code, 0) + 1}
+        self.orders.append(order)
+        self.wood_built += self.cost[
+            code
+        ]  # also when the bridge does not say whether the game took it
+        if at_tree:
+            self.hut_tree[place] = around
+        if begins:
+            self.group_first = place
+        if chosen and chosen[2] == "trial":
+            self.trial_month = tick // economy.MONTH_TICKS
+        source = works.WORKS.get(code, {}).get("from")
+        if source is not None:
+            # the pile this workshop takes from has one more taker: whether it still grows, her next month end tells
+            self.fed.add(source)
+            self.piled.discard(source)
+        return order, s, around, chosen
+
+    def place_for(self, tick, code, s, chosen):
+        """(the place the game has for this building, the spot it was looked for around, whether that is a tree), or None
+        when there is none: then she passes it over - the building, the tree or the well's spot."""
         around, at_tree = self.home, False
         try:
             around = self.site(code)
@@ -3706,25 +3757,7 @@ class Player:
                 )
             self.decided(tick, code, s, around, None, "no_place", chosen)
             return None
-        # the order is noted before it is sent: if the channel fails after the game took the command, no second one
-        # goes out - and the next building of this go keeps off its ground
-        order = {"code": code, "place": place, "tick": tick, "count": s["have"].get(code, 0) + 1}
-        self.orders.append(order)
-        self.wood_built += self.cost[
-            code
-        ]  # also when the bridge does not say whether the game took it
-        if at_tree:
-            self.hut_tree[place] = around
-        if begins:
-            self.group_first = place
-        if chosen and chosen[2] == "trial":
-            self.trial_month = tick // economy.MONTH_TICKS
-        source = works.WORKS.get(code, {}).get("from")
-        if source is not None:
-            # the pile this workshop takes from has one more taker: whether it still grows, her next month end tells
-            self.fed.add(source)
-            self.piled.discard(source)
-        return order, s, around, chosen
+        return place, around, at_tree
 
     def send_off(self, tick, go):
         """The orders of a go into the game, in one list. The code names of those it took."""

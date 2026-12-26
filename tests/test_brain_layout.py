@@ -393,7 +393,9 @@ def test_her_stone_piles_are_read_with_the_stones_that_lie_on_them():
         ),  # two piles side by side: each has its own
         ([((50, 60), 11)], [(48, 60)], []),  # no whole load waits
         ([((50, 60), 12)], [(48, 60)], [(50, 60)]),  # one waits for an ox
-        ([((50, 60), 40)], [(48, 60), (53, 60)], []),  # no more than two
+        ([((50, 60), 23)], [(48, 60), (53, 60)], []),  # two are enough ...
+        ([((50, 60), 24)], [(48, 60), (53, 60)], [(50, 60)]),  # ... while no two loads wait
+        ([((50, 60), 90)], [(48, 60), (53, 60), (55, 60)], []),  # no more than three
         (
             [((50, 60), 40), ((80, 60), 0)],
             [(48, 60)],

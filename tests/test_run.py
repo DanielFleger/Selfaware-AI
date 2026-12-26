@@ -3394,7 +3394,7 @@ def test_without_a_market_nothing_is_sold():
     assert bridge.sales() == []
 
 
-def test_wood_is_sold_beyond_what_she_built_with_in_the_month_before_and_none_in_her_first_month():
+def test_wood_is_sold_beyond_the_most_she_built_with_in_a_month_and_none_in_her_first_month():
     # team probe 9 (24.12.2026): she sold 30 of her start wood in the first 1600 ticks and then built nothing for
     # 2000 ticks, with seven idle peasants
     dearest = max(COSTS.values())
@@ -3425,7 +3425,7 @@ def test_the_wood_of_a_month_of_building_is_kept_the_month_after():
     enough = next(n for n in range(built, 500) if n - run.economy.lot(n) >= built)
     p.step(scene(MONTH + 1, world, wood=enough - 1, **quiet))
     # a lot less would leave less than she keeps
-    assert p.wood_before == built and bridge.sales() == []
+    assert p.wood_most == built and bridge.sales() == []
     p.step(scene(MONTH + 2, world, wood=enough, **quiet))
     assert bridge.sales() == [WOOD]
 
@@ -4724,7 +4724,10 @@ def first_order(bridge):
         (11, [(169, 132)], 1, "BT_QUARRY", STONE_AT),
         # a whole load waits on the pile: a second one
         (12, [(169, 132)], 1, "BT_OXTETHER", (167, 132)),
-        (48, [(169, 132), (165, 132)], 1, "BT_QUARRY", STONE_AT),
+        (23, [(169, 132), (165, 132)], 1, "BT_QUARRY", STONE_AT),
+        # two loads wait though it has two: a third, and no fourth
+        (24, [(169, 132), (165, 132)], 1, "BT_OXTETHER", (167, 132)),
+        (90, [(169, 132), (165, 132), (169, 134)], 1, "BT_QUARRY", STONE_AT),
         # the pile of her second quarry has none yet, though the first has two
         (0, [(169, 132), (165, 132)], 2, "BT_OXTETHER", (187, 132)),
         # there was no free ground at that pile, and all of them came to stand at the first: no fifth one
@@ -4737,6 +4740,13 @@ def test_an_ox_tether_goes_to_the_stone_pile_and_a_second_only_when_a_load_waits
     assert first_order(at_her_quarry(stones, tethers, quarries)) == (ordered, around)
 
 
+def test_there_is_no_more_than_one_ox_tether_a_quarry_beyond_the_two_it_takes():
+    # two loads wait on the first pile; five of hers stand there, then six
+    there = [(169, 132), (165, 132), (189, 132), (185, 132), (189, 134)]
+    assert first_order(at_her_quarry(24, there, quarries=2)) == ("BT_OXTETHER", (167, 132))
+    assert first_order(at_her_quarry(24, there + [(185, 134)], quarries=2))[0] == "BT_QUARRY"
+
+
 def test_two_stone_piles_get_their_ox_tethers_in_one_go_each_its_own():
     bridge = at_her_quarry(0, [], quarries=2, peasants=2)
     assert kinds_built(bridge) == ["BT_OXTETHER"] * 2
@@ -4745,7 +4755,7 @@ def test_two_stone_piles_get_their_ox_tethers_in_one_go_each_its_own():
 
 def test_no_ox_tether_goes_to_an_old_quarry_while_a_new_one_is_on_order():
     # the new one's stone pile shows only when it stands: until then her other peasants go elsewhere
-    bridge = at_her_quarry(48, [(169, 132), (165, 132)], peasants=5)
+    bridge = at_her_quarry(23, [(169, 132), (165, 132)], peasants=5)
     kinds = kinds_built(bridge)
     assert kinds[0] == "BT_QUARRY" and len(kinds) > 1 and "BT_OXTETHER" not in kinds
 
@@ -7534,10 +7544,51 @@ def test_wood_that_an_open_order_will_take_does_not_look_like_the_wood_she_bough
     assert kinds_built(bridge) == ["BT_APPLEFARM"] and bridge.buys() == [W.WOOD]
 
 
+def test_no_wood_is_bought_for_a_building_the_map_has_no_place_for():
+    # the first probe match of her new opening (26.12.2026, place 3, tick 2428): 40 wood for 160 gold, for eight apple
+    # farms she then found no ground for - she built nine woodcutters' huts with it
+    bridge = Bridge(free={FARM["mapper"]: 0})
+    p, said, notes, bridge, world, locked = seated(bridge=bridge)
+    castle = settled(peasants=4, food=50, gold=run.army.GOLD_RESERVE + 500)
+    p.step(scene(3, world, archers(run.army.GUARD_SIZE), wood=2, **castle))
+    listed = [order["because"]["buildings"] for order in orders(notes, "buy")]
+    assert listed and not [names for names in listed if "BT_APPLEFARM" in names]
+    assert "BT_APPLEFARM" in p.no_place
+    assert [line for line in said if "keinen weiteren freien Platz für Apfelplantage" in line]
+
+
+def test_a_list_to_buy_wood_for_that_finds_no_place_ends_after_a_few_searches(monkeypatch):
+    # nothing has a place on this map: as many kinds of building as she may search for at one view, and no more
+    castle = settled(population=40, peasants=9, food=50, gold=run.army.GOLD_RESERVE + 900)
+    asked = {}
+    for most in (2, 4):
+        monkeypatch.setattr(run, "SEARCHES", most)
+        p, said, notes, bridge, world, locked = seated(bridge=Bridge(free=0))
+        before = set(p.no_place)
+        p.step(scene(3, world, archers(run.army.GUARD_SIZE), wood=0, **castle))
+        assert bridge.buys() == [] and bridge.builds() == []
+        asked[most] = len(p.no_place - before) + len(p.full_trees)
+    assert asked == {2: 2, 4: 4}
+
+
+def test_the_wood_of_her_busiest_month_is_kept_after_a_quiet_one():
+    # the first probe match of her new opening (26.12.2026, place 2): 130 wood sold at 1 gold after a quiet month, 100
+    # bought at 4 at the next month's start
+    p, said, notes, bridge, world, locked = seated()
+    p.step(scene(3, world, wood=50))
+    built = p.wood_built
+    assert built == 46
+    p.step(scene(4, world, wood=4, buildings=dict(TOWN, **{"2:3": 4})))
+    quiet = {"population": 30, "housing": 42, "buildings": AFTER_OPENING, "workers": STAFF}
+    for month in (1, 2, 3):
+        p.step(scene(month * MONTH + 1, world, wood=built, **quiet))
+        assert p.wood_most == built and bridge.sales() == [], month
+
+
 def test_a_second_lot_of_wood_is_not_sold_before_the_first_is_off_her_store():
     # ... also while an order is open, whose wood lies in the store the eye shows
     p, said, notes, bridge, world, locked = seated(order_ticks=50)
-    p.wood_before = 0  # a month behind her in which she built nothing
+    p.wood_most = 0  # a month behind her in which she built nothing
     castle = settled(peasants=1, food=30)
     for tick in (3, 4, 5):
         p.step(scene(tick, world, monks(1), wood=60, **castle))
@@ -7549,7 +7600,7 @@ def test_the_wood_of_an_order_that_is_open_at_the_months_end_counts_for_the_next
     p.step(scene(MONTH - 1, world, wood=3, buildings=TOWN))
     assert p.wood_built == 3
     p.step(scene(MONTH + 1, world, wood=3, buildings=TOWN))
-    assert len(p.orders) == 1 and (p.wood_built, p.wood_before) == (3, 0)
+    assert len(p.orders) == 1 and (p.wood_built, p.wood_most) == (3, 0)
 
 
 def test_no_pit_is_dug_while_an_order_is_open_or_before_her_opening_stands():

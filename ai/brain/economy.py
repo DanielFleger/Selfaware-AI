@@ -205,9 +205,12 @@ def lot(stock):
 def surplus(s, cost, built_with=None, keep=None):
     """What she can sell a lot of right now: [(ware, her stock of it, what she keeps)]. Food beyond FOOD_KEPT pieces
     (Daniel 25.12.2026: a granary the enemy tears down loses no costly food, and the gold is a cushion; a ration
-    level is carried by what her farms bring in a month, not by a stock - household). Wood beyond what she
-    built with in the month before (`built_with`) and beyond the dearest building of her plan: "nur so viel lagern,
+    level is carried by what her farms bring in a month, not by a stock - household). Wood beyond the most she has
+    built with in one game month (`built_with`) and beyond the dearest building of her plan: "nur so viel lagern,
     wie der nächste Bau braucht" (Daniel 15.11.2026, the PC's notes) - and her next builds are many while she grows.
+    Until 26.12.2026 it was the month before, and after a quiet month she sold what the next one took: of the wood
+    she sold at 1 gold in 51 long matches she bought three quarters back at 4 (evidence:
+    DD-Berichte/SAI/belege/2026-12-25_eroeffnung/holz_verkauft_und_zurueckgekauft.txt).
     Without a month behind her (`built_with` None) she sells no wood: in team probe 9 (24.12.2026) she sold 30 of her
     start wood in the first 1600 ticks and then built nothing for 2000 ticks, with seven idle peasants.
     Of her food the kind she has most of goes first, so that her people keep eating every kind she has. Stone, iron,
