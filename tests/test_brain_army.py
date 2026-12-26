@@ -186,12 +186,13 @@ def test_the_gold_for_the_host_she_would_raise_now_is_set_aside_from_the_time_it
     assert army.chest(castle(archers=guard, alone=True)) == 0  # nobody to strike at
 
 
-PAYS = (NEAREST, 90.0)  # what a squad of slaves is reckoned to bring now (ai/brain/raid.py, offer)
+# what a wave of slaves is reckoned to bring now (ai/brain/raid.py, offer): from whom, gold for each, how many they are
+PAYS = (NEAREST, 90.0, 9)
 
 
 def test_she_recruits_slaves_for_a_squad_while_a_raid_is_reckoned_to_pay():
     # Daniel 25.12.2026: "[his words, kept local]"
-    guard, size = army.GUARD_SIZE, army.raid.SQUAD
+    guard, size = army.GUARD_SIZE, PAYS[2]
     kind, number, need = army.recruit(castle(archers=guard, tick=EARLY, raid=PAYS))
     assert (kind, number) == (SLAVE, army.WAVE)
     assert need == {

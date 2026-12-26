@@ -102,7 +102,8 @@ EVENTS = (
     "ways_unknown",  # the game did not give its map of ways: until she asks again her slaves go by the straight line
     "raid_sent",  # the slaves "units" set off together "against" a place. "goals": the houses they are to light, [number,
     # building type, slaves, chance that one of them lights it] each; as she reckons it that costs him "gold", and
-    # "lost" of them fall; they are at the first house after "ticks"
+    # "lost" of them fall; they are at the first house after "ticks". No goals: they left before his houses stood
+    "raid_goals",  # slaves who left without goals have some now, on their way: the same fields
     "raids",  # what her raids have come to since the match began: "sent" slaves set off, "lost" fell; "lit": the houses
     # they lit, "spread": those their fire took, [building type, number] each, together "worth" so much gold; she had
     # reckoned with "gold" and with "fall" slaves lost

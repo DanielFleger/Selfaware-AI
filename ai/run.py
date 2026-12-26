@@ -2484,18 +2484,31 @@ class Player:
         all her raids have come to - whether they were worth it (Daniel 24.12.2026: "[his words, kept local]")."""
         raids = self.council.raids
         sent, raids.sent = raids.sent, []
-        for units, found, kinds in sent:
+        for units, found, kinds, owner, under_way in sent:
+            if found is None:  # at the start of a match: he has no house yet
+                self.say(
+                    "Takt %d: %d Sklaven ziehen sofort gegen Platz %d los, solange er erst wenige Schützen hat. Ihre "
+                    "Ziele wählt sie auf dem Weg, wenn seine Häuser stehen."
+                    % (tick, len(units), owner)
+                )
+                self.note("event", tick, name="raid_sent", units=units, against=owner, goals=[])
+                continue
             goals = ", ".join(
                 HOUSES[kinds[goal]] + (" (%d)" % number if number > 1 else "")
                 for goal, number in sorted(found.goals.items(), key=lambda g: (-g[1], g[0]))
             )
             self.say(
-                "Takt %d: %d Sklaven ziehen zusammen gegen Platz %d los. Ziele: %s. Nach ihrer Rechnung kostet das ihn "
-                "%d Gold, und %d von ihnen fallen (%d Gold)."
+                (
+                    "Takt %d: Die %d Sklaven auf dem Weg zu Platz %d haben jetzt Ziele: %s. Nach ihrer Rechnung kostet "
+                    "das ihn %d Gold, und %d von ihnen fallen (%d Gold)."
+                    if under_way
+                    else "Takt %d: %d Sklaven ziehen zusammen gegen Platz %d los. Ziele: %s. Nach ihrer Rechnung kostet "
+                    "das ihn %d Gold, und %d von ihnen fallen (%d Gold)."
+                )
                 % (
                     tick,
                     len(units),
-                    found.owner,
+                    owner,
                     goals,
                     round(found.gold),
                     round(found.lost),
@@ -2505,9 +2518,9 @@ class Player:
             self.note(
                 "event",
                 tick,
-                name="raid_sent",
+                name="raid_goals" if under_way else "raid_sent",
                 units=units,
-                against=found.owner,
+                against=owner,
                 goals=[
                     [goal, kinds[goal], number, round(found.chances[goal], 3)]
                     for goal, number in sorted(found.goals.items())

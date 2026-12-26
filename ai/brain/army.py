@@ -350,11 +350,11 @@ def needs(s):
         need = {"purpose": "keep_guard", "unit_type": ARAB_ARCHER, "size": GUARD_SIZE}
         found.append(dict(need, missing=GUARD_SIZE - archers, against=None))
     coming = s.get("coming", {})
-    # what a squad more would bring (raid.Raids.offer), and who waits for it at her keep already
+    # what a wave more would bring (raid.Raids.offer), and who waits for it at her keep already
     offer, slaves = s.get("raid"), s.get("raiders_waiting", 0) + coming.get(SLAVE, 0)
-    if offer and slaves < raid.SQUAD and s["idle_peasants"] >= SPARE:
-        need = {"purpose": "raid", "unit_type": SLAVE, "size": raid.SQUAD}
-        found.append(dict(need, missing=raid.SQUAD - slaves, against=offer[0]))
+    if offer and slaves < offer[2] and s["idle_peasants"] >= SPARE:
+        need = {"purpose": "raid", "unit_type": SLAVE, "size": offer[2]}
+        found.append(dict(need, missing=offer[2] - slaves, against=offer[0]))
     on_their_way = coming.get(ARAB_SWORDSMAN, 0)
     everybody = len(s["army"]["melee"]) + on_their_way
     guard = at_home(s) + on_their_way

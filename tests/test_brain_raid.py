@@ -48,11 +48,6 @@ def everybody(tile, units=SLAVES):
     return dict.fromkeys(units, tile)
 
 
-def lone(number):
-    """What kills one of so many slaves where nobody she knows of stands near."""
-    return raid.OTHERWISE[0] / number ** raid.OTHERWISE[1]
-
-
 # --- the houses ---
 
 
@@ -117,47 +112,85 @@ def test_a_slave_lights_a_house_from_the_tiles_around_it(kind, side):
 # --- the danger ---
 
 
-@pytest.mark.parametrize("soon", [True, False])
 @pytest.mark.parametrize(
     ("reach", "kind"), [(54, "bow"), (22, "sling"), (11, "sling"), (0, "blade")]
 )
-def test_each_kind_of_fighter_is_feared_as_far_as_it_was_measured_and_less_among_others(
-    reach, kind, soon
-):
+def test_each_kind_of_fighter_is_feared_as_far_as_it_was_measured(reach, kind):
     middle = 102  # the middle of a square of CELL tiles, for which the danger is reckoned once
     fear = raid.Fear([((middle, middle), reach)])
-    rows = raid.RISKS[soon][kind]
-    for within, deaths, power in rows:
-        tile = (middle + within // raid.CELL * raid.CELL, middle)
-        for number in (1, 6):
-            expected = lone(number) + deaths / number**power
-            assert fear.at(tile, number, soon) == pytest.approx(expected)
+    rows = raid.KILLS[kind]
+    for within, kills in rows:
+        assert fear.at((middle + within // raid.CELL * raid.CELL, middle)) == (kills, raid.ALONE)
     beyond = (middle + (rows[-1][0] // raid.CELL + 1) * raid.CELL, middle)
-    assert fear.at(beyond, 1, soon) == pytest.approx(lone(1))
+    assert fear.at(beyond) == (0, raid.ALONE)
+    # each of them kills his own
+    two = raid.Fear([((middle, middle), reach)] * 2)
+    assert two.at((middle, middle))[0] == pytest.approx(2 * rows[0][1])
 
 
-def test_the_fire_beside_a_burning_house_reaches_every_slave_however_many_they_are():
+def test_the_fire_beside_a_burning_house_reaches_every_slave():
     fear = raid.Fear([], [house(1, burns=True)])
     x, y = THERE
-    for number in (1, 6):
-        inside = [(x - raid.HEAT, y), (x + 3 + raid.HEAT, y), (x, y + 3 + raid.HEAT)]
-        assert [fear.at(tile, number) for tile in inside] == [lone(number) + raid.FIRE] * 3
-        outside = [(x - raid.HEAT - 1, y), (x + 4 + raid.HEAT, y), (x, y + 4 + raid.HEAT)]
-        assert [fear.at(tile, number) for tile in outside] == [lone(number)] * 3
+    inside = [(x - raid.HEAT, y), (x + 3 + raid.HEAT, y), (x, y + 3 + raid.HEAT)]
+    assert [fear.at(tile) for tile in inside] == [(0, raid.ALONE + raid.FIRE)] * 3
+    outside = [(x - raid.HEAT - 1, y), (x + 4 + raid.HEAT, y), (x, y + 4 + raid.HEAT)]
+    assert [fear.at(tile) for tile in outside] == [(0, raid.ALONE)] * 3
 
 
-def test_the_chance_to_light_a_house_falls_with_every_tick_in_danger():
+def test_what_a_squad_loses_grows_with_every_tick_in_danger():
     archer = raid.Fear([((102, 102), BOWMAN)])
-    near = (102, 102)
-    now, later = (archer.at(near, 1, soon) for soon in (True, False))
-    assert now != later
-    road = ([near] * 3, [0, raid.SOON, raid.SOON + 100])
-    deaths = raid.SOON * now + (100 + raid.LIGHTS) * later
-    assert archer.chance(road, 1) == pytest.approx(math.exp(-deaths / 1000))
-    # who stands there already has only the lighting before him, and six are safer than one
-    there = ([near], [0])
-    assert archer.chance(there, 1) == pytest.approx(math.exp(-raid.LIGHTS * now / 1000))
-    assert archer.chance(road, 6) > archer.chance(road, 1)
+    near, far = (102, 102), (302, 102)
+    kills = raid.KILLS["bow"][0][1]
+    road = ([far, near, near], [0, 1000, 1100])
+    squad, each = archer.losses(road)
+    assert squad == pytest.approx((1000 + 100 + raid.LIGHTS) * kills / 1000)
+    assert each == pytest.approx((1100 + raid.LIGHTS) * raid.ALONE / 1000)
+    assert archer.losses(road, 0)[0] == pytest.approx(1100 * kills / 1000)
+    # who stands there already has only the lighting before him
+    assert archer.losses(([near], [0]))[0] == pytest.approx(raid.LIGHTS * kills / 1000)
+
+
+def test_the_same_enemies_cost_a_big_squad_a_smaller_share_than_a_small_one():
+    # the first probe of 26.12.2026: 70 squads of six came one after the other, and 349 of 423 slaves fell
+    losses = (4.0, 0.0)
+    chances = [raid.chance(losses, number) for number in (1, 6, 12, 48)]
+    assert (
+        chances == sorted(chances) and chances[0] < 0.02 and chances[1] < 0.4 and chances[3] > 0.9
+    )
+    # what kills each for himself, a fire, does so in a big squad, too
+    assert raid.chance((4.0, 0.5), 48) == pytest.approx(chances[3] * math.exp(-0.5))
+
+
+def test_the_share_that_is_left_is_that_of_a_number_that_falls_by_chance():
+    assert raid.left(0, 6) == 1
+    assert raid.left(10, 1) == pytest.approx(math.exp(-1))  # one slave: nobody may fall
+    fall = [math.exp(-2) * 2**n / math.factorial(n) for n in range(3)]
+    assert raid.left(20, 3) == pytest.approx((3 * fall[0] + 2 * fall[1] + fall[2]) / 3)
+
+
+def test_how_many_fighters_a_computer_player_has_at_a_tick():
+    shooters = raid.GARRISON[True]
+    assert raid.garrison(True, 0) == raid.garrison(True, shooters[0][0]) == shooters[0][1]
+    between = (shooters[0][0] + shooters[1][0]) / 2
+    assert raid.garrison(True, between) == (shooters[0][1] + shooters[1][1]) / 2
+    assert raid.garrison(True, 10**6) == shooters[-1][1]
+    assert raid.garrison(False, 1500) == 0 < raid.garrison(False, 2600)
+
+
+def test_who_comes_later_meets_the_fighters_he_recruits_until_then():
+    camp = (102, 102)
+    now, then = 1500, 3500
+    fear = raid.Fear([(camp, BOWMAN)], (), now, then, [camp])
+    bows = raid.garrison(True, then) / raid.garrison(True, now)
+    assert bows > 1.5
+    swords = raid.garrison(False, then) - raid.garrison(False, now)
+    kills = raid.KILLS["bow"][0][1] * bows + swords * raid.KILLS["blade"][0][1]
+    assert fear.at(camp)[0] == pytest.approx(kills)
+    # far from his campground only the shooters are more
+    off = (camp[0] + 40, camp[1])
+    assert fear.at(off)[0] == pytest.approx(raid.KILLS["bow"][1][1] * bows)
+    # and with no time in between nobody comes
+    assert raid.Fear([(camp, BOWMAN)], (), now, now, [camp]).at(camp)[0] == raid.KILLS["bow"][0][1]
 
 
 # --- what the fire is expected to cost him ---
@@ -211,7 +244,6 @@ def test_without_a_house_or_a_way_there_is_no_plan():
     camp = house(9, raid.CAMP)  # nobody can light the campground itself
     assert raid.plan(6, straight(GATHERS, {9: camp}), {9: camp}, raid.Fear([])) is None
     assert raid.plan(6, {}, {1: house(1)}, raid.Fear([])) is None
-    assert planned(house(1), number=0) is None
 
 
 def test_of_two_houses_equally_far_she_takes_the_one_that_costs_him_more():
@@ -251,11 +283,11 @@ def test_what_many_archers_stand_at_is_left_for_a_lesser_house_nobody_guards():
 
 def test_she_risks_her_slaves_for_what_is_worth_them_and_not_for_a_hut():
     # Daniel 25.12.2026: "[his words, kept local]"
-    guards = [((302, 102), BOWMAN)] * 30
+    guards = [((302, 102), BOWMAN)] * 10
     found = planned(house(1), foes=guards)
     assert found.goals == {1: 6} and found.lost > 3
     assert found.gold > found.lost * raid.SLAVE_COSTS
-    assert planned(house(1, HUT), foes=guards * 2) is None
+    assert planned(house(1, HUT), foes=guards * 3) is None
 
 
 def test_what_slaves_of_hers_go_at_already_counts_in_the_plan_of_the_next_squad():
@@ -275,6 +307,13 @@ def test_a_plan_says_what_it_is_expected_to_cost_him_and_her():
     assert found.score == pytest.approx(net / (found.ticks + raid.LIGHTS + raid.PAUSE))
 
 
+def test_what_a_slave_brings_counts_by_the_time_it_takes_him_and_not_by_that_to_the_first_house():
+    # else a squad of two is sent first at the house next to it, which another slave lights already
+    near, far = house(1, MARKET, (110, 100)), house(2, MARKET, (110 + 5 + raid.GATHER, 100))
+    found = planned(near, far, number=2, start=(100, 100), sent={1: 0.99})
+    assert found.first == 2 and found.goals[2] == 1
+
+
 # --- her squads ---
 
 CLUSTER = (house(1), house(2, MARKET, (300, 108)), house(3, HOVEL, (300, 92)))
@@ -290,9 +329,10 @@ def test_six_slaves_set_off_together_at_one_house():
     goals = raids.decide(picture(*CLUSTER))
     assert sorted(goals) == SLAVES and len(set(goals.values())) == 1
     assert raids.tally["sent"] == 6
-    ((units, found, kinds),) = raids.sent
-    assert units == SLAVES and found.first == goals[61]
-    assert kinds == {number: one.kind for number, one in enumerate(CLUSTER, 1)}
+    (sent,) = raids.sent
+    assert sent.units == SLAVES and sent.plan.first == goals[61]
+    assert sent.kinds == {number: one.kind for number, one in enumerate(CLUSTER, 1)}
+    assert (sent.against, sent.under_way) == (HIS, False)
     # said once
     raids.decide(picture(*CLUSTER, tick=501))
     assert raids.sent == [] and raids.tally["sent"] == 6
@@ -328,11 +368,26 @@ def test_the_plan_is_made_anew_after_a_while_and_not_at_every_picture():
 
     raids = raid.Raids()
     raids.decide(picture(*CLUSTER, roads=ways))
+    asked.clear()
     for later in (1, raid.AGAIN - 1):
         raids.decide(picture(*CLUSTER, at=left(150), tick=500 + later, roads=ways))
-    assert len(asked) == 1
+    assert asked == []
     raids.decide(picture(*CLUSTER, at=left(150), tick=500 + raid.AGAIN, roads=ways))
-    assert asked[1:] == [(149, 101)]
+    assert asked == [(149, 101)]
+
+
+def test_who_is_at_his_house_keeps_it_however_old_the_plan_is():
+    # the first probe of 26.12.2026: of 76 slaves who had come to their house 54 were sent to another one before it
+    # burnt, by a plan that was made anew every AGAIN ticks (ankunft.py) - six of them went to and fro between two farms
+    raids = raid.Raids()
+    raids.out = set(SLAVES)
+    goals = raids.decide(picture(*CLUSTER, at=left(5), tick=2200))
+    assert set(goals.values()) == {1, 2, 3}
+    better = house(4, GRANARY, (300, 96))
+    beside = {nr: (299, CLUSTER[goal - 1].corner[1]) for nr, goal in goals.items()}
+    for later in (100, raid.AGAIN, raid.AGAIN + 40):
+        seen = picture(*CLUSTER, better, at=beside, tick=2200 + later)
+        assert raids.decide(seen) == goals
 
 
 def test_when_a_house_burns_its_slaves_go_on_to_the_next_one_at_the_same_picture():
@@ -341,17 +396,18 @@ def test_when_a_house_burns_its_slaves_go_on_to_the_next_one_at_the_same_picture
     goals = raids.decide(picture(*CLUSTER, at=left(5)))
     his = [nr for nr, goal in goals.items() if goal == 1]
     others = {nr: goal for nr, goal in goals.items() if goal != 1}
-    assert his and others
+    assert his and set(others.values()) == {2, 3}
     tiles = {**left(5), **everybody((299, 101), his)}
-    raids.decide(picture(*CLUSTER, at=tiles, tick=540))
-    burning = (house(1, burns=True), *CLUSTER[1:])
+    fletcher = house(4, FLETCHER, (300, 116))  # nobody goes at it yet
+    raids.decide(picture(*CLUSTER, fletcher, at=tiles, tick=540))
+    burning = (house(1, burns=True), *CLUSTER[1:], fletcher)
     after = raids.decide(picture(*burning, at=tiles, tick=700))
-    assert all(after[nr] in (2, 3) for nr in his)
+    assert after == {**others, **everybody(4, his)}
     assert raids.tally["lit"] == {GRANARY: 1} and raids.tally["spread"] == {}
     # the fire takes the next one, nobody stands at it
-    spread = (*burning[:1], house(2, MARKET, (300, 108), burns=True), CLUSTER[2])
+    spread = (burning[0], house(2, MARKET, (300, 108), burns=True), CLUSTER[2], fletcher)
     last = raids.decide(picture(*spread, at=tiles, tick=720))
-    assert set(last.values()) == {3}
+    assert set(last.values()) == {3, 4}
     assert raids.tally["lit"] == {GRANARY: 1} and raids.tally["spread"] == {MARKET: 1}
 
 
@@ -433,12 +489,12 @@ def test_a_house_that_was_put_out_is_no_goal_until_it_can_burn_again():
 
 def test_a_squad_on_its_way_turns_to_another_enemy_only_when_nothing_of_the_first_is_left():
     raids = raid.Raids()
-    farm = house(1, APPLES)
-    assert raids.decide(picture(farm)) == dict.fromkeys(SLAVES, 1)
+    market = house(1, MARKET)
+    assert raids.decide(picture(market)) == dict.fromkeys(SLAVES, 1)
     # an enemy beside their way has built what costs him more
     near = house(7, GRANARY, (200, 130), owner=OTHER)
     tiles = everybody((180, 100))
-    later = picture(farm, near, at=tiles, tick=500 + raid.AGAIN)
+    later = picture(market, near, at=tiles, tick=500 + raid.AGAIN)
     assert raids.decide(later) == dict.fromkeys(SLAVES, 1)
     gone = picture(near, at=tiles, tick=501 + raid.AGAIN)
     assert raids.decide(gone) == dict.fromkeys(SLAVES, 7)
@@ -446,14 +502,14 @@ def test_a_squad_on_its_way_turns_to_another_enemy_only_when_nothing_of_the_firs
 
 def test_a_squad_turns_to_another_enemy_when_no_way_leads_to_the_first_one_any_more():
     raids = raid.Raids()
-    farm, granary = house(1, APPLES), house(7, GRANARY, (200, 130), owner=OTHER)
-    raids.decide(picture(farm))
+    market, granary = house(1, MARKET), house(7, GRANARY, (200, 130), owner=OTHER)
+    raids.decide(picture(market))
 
     def walled_in(start, houses):
         return straight(start, {nr: one for nr, one in houses.items() if one.owner != HIS})
 
     tiles = everybody((180, 100))
-    later = picture(farm, granary, at=tiles, tick=500 + raid.AGAIN, roads=walled_in)
+    later = picture(market, granary, at=tiles, tick=500 + raid.AGAIN, roads=walled_in)
     assert raids.decide(later) == dict.fromkeys(SLAVES, 7)
 
 
@@ -524,15 +580,168 @@ def test_what_her_slaves_go_at_is_told_to_her_other_places_with_its_chance():
     assert set(other.decide(picture(*two, claimed={1: 0.95})).values()) == {5}
 
 
-def test_what_a_new_squad_would_bring_is_reckoned_from_her_keep_and_kept_for_a_while():
+def test_what_a_new_wave_would_bring_is_reckoned_from_her_keep_and_kept_for_a_while():
     raids = raid.Raids()
     seen = picture(*CLUSTER, at={}, tick=500)
-    enemy, gold = raids.offer(seen)
-    assert enemy == HIS and gold >= raid.PAYS
-    assert raids.offer(picture(at={}, tick=500 + raid.SURVEY - 1)) == (enemy, gold)
+    offer = raids.offer(seen)
+    enemy, gold, size = offer
+    assert enemy == HIS and gold >= raid.PAYS and size == raid.SQUAD
+    assert raids.offer(picture(at={}, tick=500 + raid.SURVEY - 1)) == offer
     assert raids.offer(picture(at={}, tick=500 + raid.SURVEY)) is None
     # after a load the tick is smaller: reckoned anew
-    assert raids.offer(picture(*CLUSTER, at={}, tick=100)) == (enemy, gold)
+    assert raids.offer(picture(*CLUSTER, at={}, tick=500)) == offer
+
+
+TOWN = [
+    house(number, kind, (300 + 12 * (number % 4), 60 + 12 * (number // 4)))
+    for number, kind in enumerate([GRANARY, ARMOURY, MARKET, HOVEL, FLETCHER] * 4)
+]
+GUARDS = [((318, 90), BOWMAN)] * 24
+
+
+def test_against_many_guards_she_reckons_with_a_wave_and_not_with_six():
+    ways = straight(GATHERS, {one.number: one for one in TOWN})
+    targets = {one.number: one for one in TOWN}
+    late = raid.GARRISON[False][-1][0]  # his fighters do not get more any more
+    found = raid.plans(raid.SIZES, ways, targets, raid.Fear(GUARDS))
+    worth = {
+        size: (one.gold - one.lost * raid.SLAVE_COSTS) / size if one else 0
+        for size, one in found.items()
+    }
+    _enemy, gold, size = raid.Raids().offer(picture(*TOWN, at={}, foes=GUARDS, tick=late))
+    assert gold == pytest.approx(worth[size]) and size > raid.SQUAD
+    best = max(worth.values())
+    assert worth[size] >= raid.ENOUGH * best  # nearly as good as the best one
+    assert all(gold < raid.ENOUGH * best for n, gold in worth.items() if n < size)  # no fewer do
+
+
+def test_a_wave_sets_off_when_as_many_wait_as_it_was_reckoned_for():
+    raids, size = raid.Raids(), raid.Raids().offer(picture(*TOWN, at={}, foes=GUARDS))[2]
+    few = everybody(GATHERS, range(1, size))
+    assert raids.decide(picture(*TOWN, at=few, foes=GUARDS, tick=500)) == {}
+    enough = everybody(GATHERS, range(1, size + 1))
+    goals = raids.decide(picture(*TOWN, at=enough, foes=GUARDS, tick=540))
+    assert len(goals) == size and len(set(goals.values())) == 1
+    # and they are sent at more houses than one, farther from each other than those of a small squad
+    (sent,) = raids.sent
+    first = TOWN[sent.plan.first]
+    assert max(raid.gap(first, TOWN[goal]) for goal in sent.plan.goals) > raid.GATHER
+
+
+def test_when_more_wait_than_a_wave_takes_the_others_stay_for_the_next_one():
+    raids = raid.Raids()
+    many = everybody(GATHERS, range(1, 90))
+    seen = picture(*TOWN, at=many, foes=GUARDS, tick=3000)
+    size = raids.offer(seen)[2]
+    assert raid.SQUAD < size < len(many)
+    assert sorted(raids.decide(seen)) == list(range(1, size + 1))
+    # at the next picture the next wave, as long as there is something left that is worth it
+    more = raids.decide(dict(seen, tick=3040))
+    assert len(more) == 2 * size
+
+
+def test_a_big_wave_goes_at_houses_all_over_his_castle_a_small_one_at_those_close_together():
+    ways, targets = straight(GATHERS, dict(enumerate(TOWN))), dict(enumerate(TOWN))
+    found = raid.plans((2 * raid.SQUAD, 2 * raid.SQUAD + 1), ways, targets, raid.Fear([]))
+    widest = [
+        max(raid.gap(TOWN[one.first], TOWN[goal]) for goal in one.goals) for one in found.values()
+    ]
+    assert widest[0] <= raid.GATHER < widest[1] <= raid.WIDE
+
+
+def test_slaves_wait_at_home_while_a_raid_does_not_pay():
+    raids = raid.Raids()
+    hut = picture(house(1, HUT), tick=3000)
+    assert raids.decide(hut) == {} and raids.sent == [] and raids.waits(hut) == 6
+    # out there they take what they find
+    raids = raid.Raids()
+    raids.out = set(SLAVES)
+    assert raids.decide(picture(house(1, HUT), at=left(30), tick=3000)) == everybody(1)
+
+
+def test_of_each_enemy_the_nearest_houses_are_looked_at():
+    asked = []
+
+    def ways(start, houses):
+        asked.append(sorted(houses))
+        return straight(start, houses)
+
+    many = [house(nr, HOVEL, (200 + 5 * nr, 100)) for nr in range(raid.CANDIDATES + 5)]
+    his = house(900, GRANARY, (390, 300), owner=OTHER)
+    raid.Raids().offer(picture(*many, his, at={}, roads=ways))
+    assert asked == [list(range(raid.CANDIDATES)), [900]]
+
+
+# --- the slaves of the start ---
+
+CAMPS = (
+    house(91, raid.CAMP, (300, 100)),
+    house(92, raid.CAMP, (260, 100), owner=OTHER),
+)
+
+
+def test_the_slaves_of_the_start_set_off_at_once_to_the_nearest_enemy_before_he_has_a_house():
+    # Daniel 25.12.2026: "[his words, kept local]". Until tick 2,000 he has a dozen shooters
+    raids = raid.Raids()
+    assert raids.decide(picture(*CAMPS, tick=2)) == everybody(92)
+    assert raids.sent == [raid.Start(SLAVES, None, {}, OTHER, False)]
+    assert raids.tally["sent"] == 6 and raids.claims() == {}
+    # said once, and on the way they still go there
+    on_the_way = everybody((130, 100))
+    assert raids.decide(picture(*CAMPS, at=on_the_way, tick=2 + raid.AGAIN)) == everybody(92)
+    assert raids.sent == []
+
+
+def test_on_the_way_they_get_their_goals_as_soon_as_a_house_is_worth_it():
+    raids = raid.Raids()
+    raids.decide(picture(*CAMPS, tick=2))
+    at = everybody((130, 100))
+    farm, granary = house(5, APPLES, (270, 120), OTHER), house(6, GRANARY, (270, 90), OTHER)
+    # not before their time: the houses are looked at every AGAIN ticks
+    early = picture(*CAMPS, farm, granary, at=at, tick=1 + raid.AGAIN)
+    assert raids.decide(early) == everybody(92)
+    # a farm alone is no reason to leave the way to his castle
+    assert raids.decide(picture(*CAMPS, farm, at=at, tick=2 + raid.AGAIN)) == everybody(92)
+    goals = raids.decide(picture(*CAMPS, farm, granary, at=at, tick=2 + 2 * raid.AGAIN))
+    assert goals == everybody(6)
+    (sent,) = raids.sent
+    assert (sent.units, sent.against, sent.under_way) == (SLAVES, OTHER, True)
+    assert sent.plan.goals == {6: 6} and sent.kinds == {6: GRANARY}
+    assert raids.tally["sent"] == 6 and raids.tally["gold"] == sent.plan.gold
+    # from then on they are a squad like any other
+    raids.decide(picture(*CAMPS, farm, granary, at=at, tick=2 + 3 * raid.AGAIN))
+    assert raids.sent == []
+
+
+def test_close_to_his_camp_they_take_what_there_is():
+    raids = raid.Raids()
+    raids.decide(picture(*CAMPS, tick=2))
+    farm = house(5, APPLES, (270, 120), OTHER)
+    edge = CAMPS[1].corner[0] - raid.FRONT
+    before = picture(*CAMPS, farm, at=everybody((edge - 1, 100)), tick=2 + raid.AGAIN)
+    assert raids.decide(before) == everybody(92)
+    there = picture(*CAMPS, farm, at=everybody((edge, 100)), tick=2 + 2 * raid.AGAIN)
+    assert raids.decide(there) == everybody(5)
+
+
+def test_nobody_sets_off_without_a_house_when_the_enemy_has_more_shooters_by_the_time_they_come():
+    first, second = (row[0] for row in raid.GARRISON[True][:2])
+    way = roads.straight(GATHERS, CAMPS[1])[1][-1]
+    assert way < second - first + 1500
+    late = second - way + 1  # they would come when he has half as many again
+    for tick in (late, first, first + 500):
+        raids = raid.Raids()
+        assert raids.decide(picture(*CAMPS, tick=tick)) == {} and raids.sent == []
+    assert raid.Raids().decide(picture(*CAMPS, tick=min(late, first) - 1)) == everybody(92)
+
+
+def test_who_has_left_and_finds_nothing_goes_home_when_the_time_is_over():
+    raids = raid.Raids()
+    raids.decide(picture(*CAMPS, tick=2))
+    late = raid.GARRISON[True][0][0]
+    assert raids.decide(picture(*CAMPS, at=everybody((190, 100)), tick=late)) == {}
+    home = picture(*CAMPS, tick=late + 900)
+    assert raids.decide(home) == {} and raids.waits(home) == 6 and raids.early == set()
 
 
 def test_a_raid_that_costs_him_little_for_each_slave_gets_no_new_ones():
