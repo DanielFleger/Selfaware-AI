@@ -4536,16 +4536,22 @@ def test_her_assassins_set_off_together_tear_down_and_she_says_so_once():
     (told,) = [o for o in orders(notes, "move") if o["mode"] == "strike"]
     assert told["to"] == sent["gather"] and told["because"]["reason"] == "strike_gathers"
     assert p.fronts == {2: {1: 6}}
-    # there: the granary, and five men are enough for it; each house is said once
+    # there: every man gets a house, some of them the granary beside them; each house is said once
     there = assassins(at=AT_HIS_GRANARY)
     p.council.strikes.squads[0].gather = AT_HIS_GRANARY
     p.step(scene(2000, world, monks(1) + there))
-    assert fires_ordered(bridge)[0] == ([71, 72, 73, 74, 75], 45)
     razed = orders(notes, "raze")
+    assert fires_ordered(bridge) == [(o["units"], o["building"]) for o in razed]
     assert {o["because"]["reason"] for o in razed} == {"strike_house"}
-    assert (razed[0]["building"], len(razed[0]["units"])) == (45, 5)
-    assert "Takt 2000: 5 Meuchelmörder reißen bei Platz 1 ab: Kornspeicher." in said
-    assert p.board[2][45] == 1.0
+    assert sorted(nr for o in razed for nr in o["units"]) == [71, 72, 73, 74, 75, 76]
+    (men,) = [len(o["units"]) for o in razed if o["building"] == 45]
+    assert men > 1
+    assert "Takt 2000: %d Meuchelmörder reißen bei Platz 1 ab: Kornspeicher." % men in said
+    alone = [o for o in razed if len(o["units"]) == 1]
+    for order in alone:
+        name = run.HOUSES[dict((row[0], row[2]) for row in world.buildings)[order["building"]]]
+        assert "Takt 2000: 1 Meuchelmörder reißt bei Platz 1 ab: %s." % name in said
+    assert p.board[2] == {o["building"]: 1.0 for o in razed}
     before = len(said)
     p.step(scene(2030, world, monks(1) + there))
     assert not [text for text in said[before:] if "Meuchelmörder" in text]
@@ -4569,16 +4575,14 @@ def test_her_lines_about_guards_and_about_nothing_left_to_do():
     p.step(scene(3, world, monks(1) + assassins()))
     p.council.strikes.squads[0].gather = AT_HIS_GRANARY
     there = assassins(at=AT_HIS_GRANARY)
-    guard = [(801, 1, ARCHER, AT_HIS_GRANARY[0] - 6, AT_HIS_GRANARY[1])]
+    guard = [(801, 1, 72, AT_HIS_GRANARY[0] - 3, AT_HIS_GRANARY[1])]
     p.step(scene(2000, world, monks(1) + there + guard))
-    line = (
-        "Meuchelmörder greifen bei Platz 1 eine Wache an, die sie sieht (arabischer Bogenschütze)."
-    )
-    assert [text for text in said if text.endswith(line)]
+    line = "Takt 2000: 1 Meuchelmörder greift bei Platz 1 eine Wache an (Schleuderer)."
+    assert line in said
     world.buildings = []
     far = [(802, 1, ARCHER, OTHER[0] - 20, OTHER[1] + 20)]
     p.step(scene(2100, world, monks(1) + there + far))
-    line = "Takt 2100: Bei Platz 1 lohnt sich kein Gebäude mehr. 6 Meuchelmörder greifen die Kämpfer an, die noch da sind"
+    line = "Takt 2100: Bei Platz 1 ist kein Gebäude mehr abzureißen. 6 Meuchelmörder greifen die Kämpfer an, die noch da"
     assert [text for text in said if text.startswith(line)]
     p.step(scene(2200, world, monks(1) + there))
     line = "Takt 2200: Für ihre 6 Meuchelmörder bei Platz 1 ist nichts mehr zu tun. Sie bleiben dort: Was er neu baut, "

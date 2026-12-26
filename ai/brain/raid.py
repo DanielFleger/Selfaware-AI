@@ -175,14 +175,15 @@ SIDE = {
 
 
 class House:
-    """A house of an enemy: its number in the game's list, its owner, its type, its corner in the north-west, and whether
-    it burns."""
+    """A house of an enemy: its number in the game's list, its owner, its type, its corner in the north-west, whether it
+    burns, and its health, 0 when that is not known."""
 
-    __slots__ = ("number", "owner", "kind", "corner", "burns", "side")
+    __slots__ = ("number", "owner", "kind", "corner", "burns", "side", "health")
 
-    def __init__(self, number, owner, kind, corner, burns=False):
+    def __init__(self, number, owner, kind, corner, burns=False, health=0):
         self.number, self.owner, self.kind = number, owner, kind
         self.corner, self.burns, self.side = tuple(corner), burns, SIDE.get(kind, 4)
+        self.health = health
 
     @property
     def worth(self):
@@ -193,12 +194,17 @@ def houses(table, enemies):
     """{number: House} of everything of these places that burns and is worth a raid, from the game's list of buildings.
     His campground is among them: no goal for a slave, but the fire of a house beside it takes it."""
     at = [table["columns"].index(name) for name in ("number", "owner", "type", "x", "y")]
-    fire = table["columns"].index("fire") if "fire" in table["columns"] else None
+    fire, health = (
+        table["columns"].index(name) if name in table["columns"] else None
+        for name in ("fire", "health")
+    )
     found = {}
     for row in table["rows"]:
         number, owner, kind, x, y = (row[i] for i in at)
         if owner in enemies and kind in WORTH:
-            found[number] = House(number, owner, kind, (x, y), bool(fire is not None and row[fire]))
+            burns = bool(fire is not None and row[fire])
+            left = row[health] if health is not None else 0
+            found[number] = House(number, owner, kind, (x, y), burns, left)
     return found
 
 

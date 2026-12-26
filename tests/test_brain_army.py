@@ -1101,6 +1101,25 @@ def test_six_slaves_get_one_order_at_one_house_and_close_to_it_each_his_own():
     assert set(council.raids.goals.values()) == {45, 46}
 
 
+def test_an_assassin_who_stands_idle_on_the_same_tile_hears_his_order_again():
+    # probe 6, 26.12.2026: about half of the orders were never seen to be carried out, and four men stood on their tile
+    council, near = striking(), (278, 173)
+    seen = picture(others=assassins(at=near))
+    first = [o for o in council.decide(with_houses(seen, HIS_MARKET)) if o["verb"] == "raze"]
+    assert first
+    at_it = first[0]["units"]
+
+    def razing(later):
+        still = picture(others=assassins(at=near), tick=EARLY + later)
+        still["idle"] = at_it[:1]
+        orders = council.decide(with_houses(still, HIS_MARKET))
+        return [o["units"] for o in orders if o["verb"] == "raze"]
+
+    assert razing(30) == []
+    assert razing(30 + army.strike.AGAIN) == [at_it[:1]]
+    assert razing(40 + army.strike.AGAIN) == []
+
+
 def test_her_assassins_set_off_together_and_the_others_stay_on_guard():
     council = army.Council()
     seen = picture(others=assassins())

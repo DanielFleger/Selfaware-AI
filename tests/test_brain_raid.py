@@ -689,3 +689,13 @@ def test_a_raid_that_costs_him_little_for_each_slave_gets_no_new_ones():
     cheap = picture(house(1, HUT), at={})
     assert raid.Raids().offer(cheap) is None
     assert raid.plan(6, straight(GATHERS, cheap["houses"]), cheap["houses"], raid.Fear([]))
+
+
+def test_a_house_carries_the_health_the_list_names():
+    table = {
+        "columns": ["number", "owner", "type", "x", "y", "health"],
+        "rows": [[7, 4, 19, 10, 20, 140]],
+    }
+    assert raid.houses(table, (4,))[7].health == 140
+    without = {"columns": table["columns"][:5], "rows": [table["rows"][0][:5]]}
+    assert raid.houses(without, (4,))[7].health == 0

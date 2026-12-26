@@ -2778,10 +2778,12 @@ class Player:
             order["because"]["place"],
             len(order["units"]),
         )
+        one = sent == 1
         if why == "strike_house":
-            return "Takt %d: %d Meuchelmörder reißen bei Platz %d ab: %s." % (
+            return "Takt %d: %d Meuchelmörder %s bei Platz %d ab: %s." % (
                 tick,
                 sent,
+                "reißt" if one else "reißen",
                 enemy,
                 HOUSES[picture["houses"][order["building"]].kind],
             )
@@ -2791,19 +2793,18 @@ class Player:
                 "reißen sie ab." % (tick, sent, enemy)
             )
         foe = FOES.get(picture["hostile_kinds"].get(order["target"]), "Kämpfer")
+        begin = "greift" if one else "greifen"
         if why == "strike_guards":
-            return (
-                "Takt %d: %d Meuchelmörder greifen bei Platz %d eine Wache an, die sie sieht (%s)."
-                % (
-                    tick,
-                    sent,
-                    enemy,
-                    foe,
-                )
+            return "Takt %d: %d Meuchelmörder %s bei Platz %d eine Wache an (%s)." % (
+                tick,
+                sent,
+                begin,
+                enemy,
+                foe,
             )
         return (
-            "Takt %d: Bei Platz %d lohnt sich kein Gebäude mehr. %d Meuchelmörder greifen die Kämpfer an, die noch da sind "
-            "(%s)." % (tick, enemy, sent, foe)
+            "Takt %d: Bei Platz %d ist kein Gebäude mehr abzureißen. %d Meuchelmörder %s die Kämpfer an, die noch da sind "
+            "(%s)." % (tick, enemy, sent, begin, foe)
         )
 
     def hand_on(self, tick, mode, order, positions):

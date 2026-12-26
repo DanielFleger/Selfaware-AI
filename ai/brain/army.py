@@ -1209,6 +1209,7 @@ class Council:
     def _strike(self, s):
         """Her assassins who are out: [(they, their order)] (strike.py says who does what)."""
         told = self.strikes.decide(dict(s, unreachable=self.out_of_reach))
+        self.forget(self.strikes.again)
         return [
             (units, self._order(s, "strike", verb, aim, reason, enemy))
             for units, verb, aim, reason, enemy in told
