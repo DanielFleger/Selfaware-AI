@@ -4,8 +4,8 @@ tile of it (scene).
 ways.py knows how the game walks; this module keeps one such map for all of her places in a match. The game stands still
 while it writes the map: 0.4 seconds for the whole of it, 0.03 for a square of 100 tiles a side (belege/
 2026-12-25_karte-der-wege, measured in play). So the whole map is read once, and the ground around each enemy keep once a
-game month - what walls and moats stand there no other list tells. Houses come and go with the list of buildings, which
-she has at every view."""
+game month - what walls and moats stand there no other list tells -, and her own whenever she builds at her ring (again).
+Houses come and go with the list of buildings, which she has at every view."""
 
 import importlib.util
 import os
@@ -58,17 +58,39 @@ class Roads:
         if old:
             keep = min(old, key=lambda keep: (self.read_at.get(keep, -1), keep))
             self.read_at[keep] = tick
-            low = tuple(max(0, at - AROUND) for at in keep)
-            high = tuple(min(LAST, at + AROUND) for at in keep)
-            self.map.read(ask(low, high))
-            self.laid = None
-            if self.lines is not None:  # walls may have come and gone
-                rows = range(low[1], high[1] + 1)
-                self.lines.laid(
-                    place
-                    for y in rows
-                    for place in range(ways.cell((low[0], y)), ways.cell((high[0], y)) + 1)
-                )
+            self.again([(at - AROUND, at + AROUND) for at in keep], ask)
+
+    def again(self, sides, ask):
+        """Reads the ground between two corners anew: walls and moats may have come and gone. `sides`: (the least, the most) of its
+        tiles in either direction."""
+        low, high = (tuple(min(LAST, max(0, side[n])) for side in sides) for n in (0, 1))
+        rows = [
+            range(ways.cell((low[0], y)), ways.cell((high[0], y)) + 1)
+            for y in range(low[1], high[1] + 1)
+        ]
+
+        def ground():
+            """What a line of fire there goes by."""
+            layers = self.map.height, self.map.logic, self.map.kind
+            return [[layer[row.start : row.stop] for layer in layers] for row in rows]
+
+        before = ground()
+        self.map.read(ask(low, high))
+        self.laid = None
+        if self.lines is not None:
+            self.lines.laid(
+                place
+                for row, was, now in zip(rows, before, ground(), strict=True)
+                if was != now
+                for place, *lies in zip(row, *was, *now, strict=True)
+                if lies[:3] != lies[3:]
+            )
+
+    def lay(self):
+        """The map with the list of buildings she saw last on it, None before its first reading."""
+        if self.map is not None:
+            self._lay()
+        return self.map
 
     def _lay(self):
         """The list of buildings she saw last on the map."""

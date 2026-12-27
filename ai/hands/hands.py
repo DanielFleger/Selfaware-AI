@@ -96,6 +96,15 @@ TAX, RATIONS = (
 WALL_ORDER = 25  # source: src/selfaware/macro/kornring.py (the game's ClickPlaceWall: x1, y1, x2, y2, mapper, tiles);
 # tried in vanilla 25.12.2026 (team probes 19 and 20): eight tiles of height 98 in one drag for 4 stone
 HIGH_WALL = 25  # source: VillageStudio/lib/gebaeude.json, the mapper of the stone wall
+HOUSES_OF_A_RING, GATE_SIDE = (
+    ("gate", "bridge"),
+    5,
+)  # source: ai/brain/ring.py, Part and SIDE - the small gatehouse and its drawbridge
+MOAT_BRUSH, MOAT_BIT = (
+    21,
+    0x40000000,
+)  # source: BEFEHLE.md section 13 - game command 21 with the values [x, y, 0, what lies there as LogicLayer names it, 0 to mark
+# or 1 to take back] marks 3 by 3 tiles for a moat; without the third and the fourth nothing happens (team probes 19 and 20)
 WALL_BIT = 0x100  # source: src/selfaware/macro/kornring.py MAUERBIT (LogicLayer, wall or gatehouse); every tile of
 # the walls dragged in team probes 19 and 20 carried it in the bridge's map of ways
 NEAR = 3  # source: own choice SAI 24.12.2026, not measured - rings around a tile she first asks the way test for
@@ -665,6 +674,45 @@ class Hands:
         order = {"player": self.slot, "spielbefehl": {"nr": WALL_ORDER, "werte": values}}
         return "abgesetzt=true" in self.stamped(self.ask(order, "SPIELBEFEHL"))
 
+    def masonry(self, parts):
+        """Queue parts of her ring (ring.Part) in one go: a drag of wall from its start to its end, or a gatehouse or a bridge with its
+        corner at the start. How many of them the game took into its queue - what stands only the next map of ways tells: it
+        drops a whole drag without a word when somebody stands on it or an enemy is near."""
+        orders = []
+        for part in parts:
+            if part.kind in HOUSES_OF_A_RING:
+                x, y = part.start
+                build = {"mapper": part.mapper, "x": x, "y": y, "groesse": GATE_SIDE}
+                orders.append({"player": self.slot, "baue": dict(build, richtung=part.turn)})
+            else:
+                values = [*part.start, *part.end, part.mapper, part.tiles]
+                wall = {"nr": WALL_ORDER, "werte": values}
+                orders.append({"player": self.slot, "spielbefehl": wall})
+        return self.queue(orders)
+
+    def mark_moat(self, strokes):
+        """Queue strokes of the moat brush: [(the tile in the middle of its 3 by 3, 0 to mark or 1 to take back)]. How many of them the
+        game took into its queue."""
+        return self.queue(
+            [
+                {
+                    "player": self.slot,
+                    "spielbefehl": {"nr": MOAT_BRUSH, "werte": [x, y, 0, MOAT_BIT, back]},
+                }
+                for (x, y), back in strokes
+            ]
+        )
+
+    def queue(self, orders):
+        """Builds and game commands in one list: how many of them the game took into its queue. NoAnswer when the bridge did not
+        answer for every one."""
+        lines = self.send(orders)
+        self.stamped(lines)
+        answers = [line for line in lines if "BAUE" in line or "SPIELBEFEHL" in line]
+        if len(answers) < len(orders):
+            raise NoAnswer("SPIELBEFEHL")
+        return sum("abgesetzt=true" in line for line in answers)
+
     def walls(self, read_file, low, high):
         """The tiles between two corners that carry a wall, read from the game's map of ways."""
         return wall_tiles(self.ground(read_file, low, high))
@@ -699,8 +747,8 @@ class Hands:
 
     def order(self, orders):
         """Her orders for units, all in one list: [(units, what, aim)] - what is "walk" to a tile, attack a "unit" or attack a
-        "building", each by its number. For each of them, in their order, what became of it (Told); NoAnswer when the
-        bridge did not take every one of them into its queue.
+        "building", each by its number, or "dig" the moat marked at a tile. For each of them, in their order, what became of it
+        (Told); NoAnswer when the bridge did not take every one of them into its queue.
         The bridge gives the game one of them a tick. Handed over one by one, each waited for the answer to the one
         before it: the last of six came 20 to 33 ticks after the first at 40 ticks a second (befehle_warten.txt in
         belege/2026-12-26_raubzug) - too late for men who are to be at their houses together.
@@ -715,14 +763,14 @@ class Hands:
         spots = iter(self.targets(walks) if walks else ())
         told, go = [], []
         for units, what, aim in orders:
-            to = {"walk": "lauf", "unit": "ziel", "building": "gebaeude"}[what]
+            to = {"walk": "lauf", "unit": "ziel", "building": "gebaeude", "dig": "graben"}[what]
             if what == "walk":
                 aim = next(spots)
                 if aim is None:
                     told.append(Told("no_way"))
                     continue
             told.append(Told("queued", aim if what == "walk" else None))
-            value = list(aim) if what == "walk" else aim
+            value = list(aim) if what in ("walk", "dig") else aim
             go.append({"player": self.slot, "angriff": {"einheiten": list(units), to: value}})
         if not go:
             return told
@@ -756,6 +804,11 @@ class Hands:
         """{(x, y): stage} of every apple tree of the map, read anew (apple_trees)."""
         self.ask({"rohstoffkarte": {"x0": 0, "y0": 0, "x1": 0, "y1": 0}}, "ROHSTOFFKARTE")
         return apple_trees(read_file("baeume.txt"))
+
+    def tree_kinds(self, read_file):
+        """(x, y, state, kind) of every tree and shrub of the map, read anew."""
+        self.ask({"rohstoffkarte": {"x0": 0, "y0": 0, "x1": 0, "y1": 0}}, "ROHSTOFFKARTE")
+        return tree_rows(read_file("baeume.txt"), ("x", "y", "zustand", "art"))
 
     def tree_list(self, read_file):
         """All trees of the map. The bridge writes them into its folder abzug; read_file returns that file's text."""
