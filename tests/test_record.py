@@ -90,6 +90,14 @@ def test_a_field_that_is_not_listed_is_refused_and_nothing_is_written(tmp_path):
     assert not (tmp_path / "m.jsonl.gz").exists()
 
 
+def test_whatever_a_line_may_carry_is_a_word_of_the_record():
+    """In the probes 23 and 24 (27.12.2026) an order to run was a field of an order and no word: the record refused it 58 times, and each
+    time the rest of that look was lost - her quick hand, the men she wanted to raise, what she wanted to build."""
+    for kind, fields in record.FIELDS.items():
+        assert set(fields) <= record.WORDS, kind
+    assert record.TEXTS <= record.WORDS
+
+
 def test_a_field_deep_inside_a_line_is_looked_at_too(tmp_path):
     r = record.Record(str(tmp_path / "m.jsonl.gz"))
     with pytest.raises(ValueError, match="holz"):

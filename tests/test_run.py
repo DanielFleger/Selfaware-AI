@@ -3150,6 +3150,18 @@ def laid_out(p, way=(1, 1), places=2):
     p.shop_month = 0
 
 
+def test_an_order_to_run_stands_in_the_record_and_the_look_goes_on():
+    p, _said, notes, *_ = seated()
+    asked, at = [], (HOME[0] + 9, HOME[1])
+    p.hands.order = lambda told: asked.extend(told) or [run.hands.Told("queued", at)] * len(told)
+    because = {"reason": "strike_lord", "place": 1}
+    walks = dict(verb="move", mode="strike", units=[30], to=at, because=because)
+    p.hand_on(40, [dict(walks, runs=True), dict(walks, units=[31])], {30: HOME, 31: HOME})
+    assert [(units, what) for units, what, _ in asked] == [([30], "run"), ([31], "walk")]
+    runs, goes = orders(notes, "move")
+    assert runs["runs"] is True and "runs" not in goes and runs["to"] == goes["to"] == list(at)
+
+
 def monks(count, at=HOME, owner=2, first=30):
     return [(first + i, owner, MONK, at[0] + i, at[1]) for i in range(count)]
 
@@ -5412,7 +5424,7 @@ def test_her_places_know_of_the_strikes_of_those_on_her_side(monkeypatch):
     real = run.situation.read
     monkeypatch.setattr(run.situation, "read", lambda *told: dict(real(*told), allies=[4]))
     p.council.strikes.struck = lambda: {1: 3}
-    at_him = {1: run.army.strike.Storming(3, 0.5, True, False, [(9, 9)], [(9, 9)])}
+    at_him = {1: run.army.strike.Storming(3, 0.5, False, [(9, 9)], [(9, 9)])}
     p.fronts = {
         2: Front({1: 3}, {}, {}, {1: 7}),
         4: Front({1: 4, 6: 2}, {1: 1}, at_him, {1: 500}, {6: [(80, 2)]}),

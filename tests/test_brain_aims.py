@@ -801,7 +801,8 @@ def test_a_storm_with_men_who_are_missing_comes_later_and_to_a_castle_that_has_g
     assert storms[6].waits == 0 and storms[6].work > walk
     assert all(aim.waits == aims.wait(s, men - 6) for men, aim in storms.items())
     assert max(storms) > 6
-    assert asked == [walk, *(walk + storms[men].waits for men in sorted(storms))]
+    # those who are there all find the same castle
+    assert asked == [walk, *(walk + storms[men].waits for men in sorted(storms) if men > 6)]
     # who cannot raise anybody reckons with whom she has
     poor = picture(foes=guard(8), means=None)
     assert max(aim.men for aim in aims.Aims().storms(poor, HIS, HOME, 6)) == 6

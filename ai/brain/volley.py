@@ -8,6 +8,8 @@ What it costs was measured in 17 matches with exactly that choice (DD-Berichte/S
 a man nobody aims at loses next to nothing, and a shooter hits three times as often from 8 tiles as from 50. Two who aim at the same
 man do not take twice as much: n of them take n^-0.4 of n times as much."""
 
+import functools
+
 ASSASSIN, ARCHER, SLINGER = 73, 22, 72  # source: ai/brain/situation.py, the unit table
 # What one shooter who aims at an assassin takes off him in a tick, by how many tiles he is away: ((up to so many, health)). source:
 # feuer_je_ziel_fit.txt
@@ -30,6 +32,7 @@ HAND, MORE = (
 FREE = 1.5  # source: the same - whom nobody aims at wins up to so many times the lowest score
 
 
+@functools.lru_cache(maxsize=None)  # a few kinds and tiles, asked for a hundred thousand times when a storm is reckoned
 def rate(kind, far):
     """The health this shooter takes off a man in a tick when he aims at him from so many tiles."""
     steps = RATES[SLINGER if kind == SLINGER else ARCHER]
@@ -50,22 +53,23 @@ def shared(groups):
     if len(groups) == 1:
         return [alone(*groups[0])]
     aimed, took = [0] * len(groups), [0.0] * len(groups)
-    for shooter in sorted({nr for sees, _ in groups for nr in sees}):
+    whom = {}  # shooter -> [(which group he sees, how many they are, his kind, how many tiles)]
+    for at, (sees, men) in enumerate(groups):
+        if men:
+            for shooter, (kind, far) in sees.items():
+                whom.setdefault(shooter, []).append((at, men, kind, far))
+    for shooter in sorted(whom):
         best = lone = None
-        for at, (sees, men) in enumerate(groups):
-            if shooter not in sees or not men:
-                continue
-            mates = aimed[at] // men
-            score = HAND * (EACH * sees[shooter][1] + MATE * mates) + MORE
+        for one in whom[shooter]:
+            mates = aimed[one[0]] // one[1]
+            score = HAND * (EACH * one[3] + MATE * mates) + MORE
             if best is None or score < best[0]:
-                best = score, at
+                best = score, one
             if not mates and (lone is None or score < lone[0]):
-                lone = score, at
-        if best is None:
-            continue
-        at = lone[1] if lone and lone[0] < FREE * best[0] else best[1]
+                lone = score, one
+        at, _, kind, far = lone[1] if lone and lone[0] < FREE * best[0] else best[1]
         aimed[at] += 1
-        took[at] += rate(*groups[at][0][shooter])
+        took[at] += rate(kind, far)
     return [
         health * max(1.0, number / men) ** -FEWER if men else 0.0
         for health, number, (_, men) in zip(took, aimed, groups, strict=True)

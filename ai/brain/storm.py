@@ -135,10 +135,12 @@ class Storm:
     def _groups(self, alive, at):
         """(The groups in which his shooters see them, as for _fire(), and who is in each): who are at most GROUP tiles apart on the way,
         at the place of the one farthest in."""
-        groups, members = [], []
-        for man in sorted(alive, key=lambda man: -at[man]):
+        groups, members, under = [], [], self.under
+        for man in sorted(alive, key=at.__getitem__, reverse=True):
             here = at[man]
-            if here < 0 or not self.under[here]:
+            if here < 0:
+                break
+            if not under[here]:
                 continue
             if groups and groups[-1] - here <= GROUP:
                 members[-1].append(man)
@@ -265,13 +267,14 @@ class Storm:
         """Whether the lord falls to so many of them in full health."""
         return self.played(self.fresh(men), fear, share)[0] <= 0
 
-    def needed(self, fear=1.0, most=MOST, share=0.0):
-        """The fewest men in full health with whom he falls, None when not even `most` do."""
-        low, high = 0, 1
+    def needed(self, fear=1.0, most=MOST, share=0.0, least=1):
+        """The fewest men in full health with whom he falls, None when not even `most` do. `least`: with fewer he does not, as one
+        knows from better luck."""
+        low, high, more = least - 1, least, 1
         while not self.falls(high, fear, share):
             if high >= most:
                 return None
-            low, high = high, min(2 * high, most)
+            low, high, more = high, min(high + more, most), 2 * more
         while high - low > 1:
             middle = (low + high) // 2
             low, high = (low, middle) if self.falls(middle, fear, share) else (middle, high)

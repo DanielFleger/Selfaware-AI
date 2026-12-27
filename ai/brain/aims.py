@@ -419,18 +419,25 @@ class Aims:
         worth = prize(s, enemy, self.stopped(s, enemy))
         there = self.castle(s, enemy, way.entry, s["tick"] + walk, pace=pace)
         # as many as it takes with good luck and with bad, and what lies between the men she has and none at all
-        needs = [
-            there.needed(fear, share=share) for fear, share in zip(self.luck, HIDDEN, strict=True)
-        ]
-        most = max(filter(None, needs), default=0)
-        wanted = {n - helpers for n in [*filter(None, needs), *(most + n for n in MORE)]}
-        found = []
-        for men in sorted({n for n in wanted if n > 0} | parts(have)):
+        needs = []
+        for fear, share in zip(self.luck, HIDDEN, strict=True):
+            needs.append(there.needed(fear, share=share, least=needs[-1] if needs else 1))
+            if needs[-1] is None:
+                break
+        needs = [n for n in needs if n]
+        wanted = {n - helpers for n in [*needs, *(needs[-1] + n for n in MORE)]} if needs else set()
+        # a part of those she has who are fewer than it takes with good luck would fall for nothing
+        fewest = min(wanted, default=math.inf)
+        some = {n for n in parts(have) if n >= fewest or n == have}
+        castles, found = {(s["tick"] + walk, 0): there}, []
+        for men in sorted({n for n in wanted if n > 0} | some):
             waits = wait(s, men - have, slaves - len(s.get("spades", ())))
             if waits == math.inf:
                 break
             then, more = s["tick"] + walk + waits, max(0, men - have)
-            castle = self.castle(s, enemy, way.entry, then, more, pace=pace)
+            if (then, more) not in castles:
+                castles[then, more] = self.castle(s, enemy, way.entry, then, more, pace=pace)
+            castle = castles[then, more]
             gold, chance, lost, ticks = self.expect(castle, castle.fresh(men + helpers), worth)
             if opening:
                 likely = self.opens(enemy)
