@@ -2,6 +2,7 @@
 and whether anybody still gets in. Small maps drawn by hand or thrown at random; steps by the game's own
 rule (ways.Ways)."""
 
+import copy
 import importlib.util
 import random
 from functools import cache
@@ -1489,10 +1490,12 @@ def test_beside_a_bridge_where_no_moat_is_dug_one_gets_in():
     assert told and told <= found.gate.beside()
 
 
+@pytest.mark.parametrize("out", [False, True])
 @pytest.mark.parametrize(("left", "open_"), [(0, False), (1, False), (2, False), (3, True)])
-def test_a_gap_behind_a_moat_that_is_dug_is_none(left, open_):
-    """`left`: so many tiles of the moat, counted from the gap, are land still. On an island one gets no farther."""
-    _, found = usual()
+def test_a_gap_behind_a_moat_that_is_dug_is_none(left, open_, out):
+    """`left`: so many tiles of the moat, counted from the gap, are land still. On an island one gets no farther. `out`:
+    whether these are out of the strip, because the game takes no moat there."""
+    found = copy.copy(usual()[1])
     gap, off = next(
         (c, off)
         for c in sorted(found.line)
@@ -1501,6 +1504,8 @@ def test_a_gap_behind_a_moat_that_is_dug_is_none(left, open_):
     )
     m = dug(found)
     lay(m, {tile_of(gap + k * off): GROUND["."] for k in range(left + 1)})
+    if out:
+        found.strip = found.strip.difference(gap + k * off for k in range(1, left + 1))
     assert found.leaks(m) == ([tile_of(gap)] if open_ else [])
 
 
@@ -2118,8 +2123,24 @@ def test_nobody_steps_onto_the_second_wall_from_a_cliff_outside(monkeypatch):
     _, found = plan(tongue(5, k=(27, 0, 27, 17), **STONY), 26, foe=(30, 0), gate=None)
     (row,) = {y for _, y in places(found.second)}
     assert {x for x, _ in places(found.second)} == {28, 29, 30, 31, 32} and not found.holes
-    assert places(merlons(found)) == {(28, row)} and not found.leaks(dug(found))
-    assert found.leaks(without_merlons(found))
+    assert places(merlons(found)) == {(28, row)} and not found.climbs(dug(found))
+    # an assassin would get down behind a plain wall, people on foot do not
+    plain = without_merlons(found)
+    assert found.climbs(plain) == [spot(28, row)] and not found.leaks(plain)
+
+
+def test_who_stands_on_a_crenel_whose_merlon_came_late_is_not_inside_yet(monkeypatch):
+    """A column farther east the same crenel is one of those. From the cliff one may still step onto it, but on foot
+    nobody gets down behind it - unless the land rises to the top of this wall two tiles farther on."""
+    monkeypatch.setitem(GROUND, "k", (0x8000, 98))
+    monkeypatch.setitem(globals(), "LEFT", LEFT + 1)
+    _, found = plan(tongue(5, k=(27, 0, 27, 17), **STONY), 26, foe=(30, 0), gate=None)
+    m, (late,) = dug(found), merlons(found)
+    assert late in found.second and not found.leaks(m)
+    assert found.climbs(m) == [tile_of(late)], "an assassin gets down"
+    x, y = tile_of(late)
+    lay(m, {(x + 2, y + n): (0x8000, 106 - 16 * n) for n in range(1, 7)})
+    assert found.leaks(m) == [(x - 1, y - 1), (x - 1, y), (x - 1, y + 1)]
 
 
 def test_a_tile_of_the_second_wall_onto_which_one_steps_is_left_out_where_no_merlon_can_be(

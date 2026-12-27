@@ -909,22 +909,18 @@ class Ring:
         return set().union(*(cells for cells in self._gates(m) if not self.within.isdisjoint(around(cells, 1))))
 
     def leaks(self, m):
-        """Where one gets in on this map while her gates are shut: [the tile in the gap]; []: the ring is closed. A gap
-        behind which the moat is dug is none."""
+        """Where one gets in on this map while her gates are shut: [the tiles of the gaps]; []: the ring is closed. A gap
+        behind which the moat is dug is none; a tile somebody took out of `strip` (dig) is ground like any other. Who has
+        stepped from a cliff onto a crenel of the second wall whose merlon came late (loose) is not inside yet: he has to
+        get down from it, too."""
         shut, step = self.shut(m), loose(m)
-        banks = flood(lambda c: [n for n in step(c) if n in self.strip and n in self.within], self.edge)
-        found, seen = set(), set()
-        todo = [(n, n) for c in banks for n in step(c) if n not in self.within and n not in shut]
-        while todo:
-            c, gap = todo.pop()
-            if c in seen:
-                continue
-            seen.add(c)
-            if c in self.beyond:
-                found.add(gap)
-            else:
-                todo += [(n, gap) for n in step(c) if n not in self.within and n not in shut and n not in seen]
-        return sorted(map(tile_of, found))
+
+        def steps(c):
+            return [n for n in step(c) if n not in shut]
+
+        starts = [c for c in self.edge if c not in self.second]
+        gaps = flood(lambda c: steps(c) if c in self.within else (), starts).keys() - self.within
+        return sorted(tile_of(c) for c in gaps if path(steps, [c], self.beyond, self.within))
 
     def climbs(self, m):
         """Where an assassin gets in on this map while her gates are shut: [the first tile inside, or the one on which
