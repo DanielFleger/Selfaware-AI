@@ -617,10 +617,11 @@ class Scene:
             if who >> bit & 1
         }
 
-    def march(self, start, goals, keep):
+    def march(self, start, goals, keep, walls=True):
         """The game's way to the nearest of these tiles, out of sight of everybody who stands far from this keep and around the
         flames where that can be: from one end of the map to the other, quickly. When none leads there on foot, over his
-        walls: so the game leads assassins who are told to attack. As paced() has it. None when no way leads to any of them."""
+        walls (`walls`: not when it is only asked for one on foot): so the game leads assassins who are told to attack. As
+        paced() has it. None when no way leads to any of them."""
         others = [
             tile
             for cell, level in enumerate(self.level)
@@ -643,7 +644,7 @@ class Scene:
             way = least and (next(filter(None, map(led, tries[1:-1])), None) or least)
         if way:
             return self.paced(way.tiles)
-        for closed in tries:
+        for closed in tries if walls else ():
             way = led(closed, climbs=True)
             if way:
                 return self.paced(self._walked(way.tiles, closed))

@@ -1141,6 +1141,39 @@ def test_the_steps_and_the_ticks_of_a_climb_for_a_search_of_her_own():
         assert m.hangs(one, two) is None
 
 
+LOW_WALL = """A.w.B
+              ..w.."""
+
+
+def test_the_steps_over_walls_are_reckoned_once_as_long_as_the_map_stays_as_it_is(monkeypatch):
+    m, _ = walled(LOW_WALL)
+    up, back, top = m.steep(), m.steep(back=True), ways.cell(spot(2, 0))
+    assert up[top] != m.link[top] and back[top] != m.link[top]
+    m.steep()[top] = 0  # what somebody does with his copy
+    # from now on nothing looks like a wall to whoever reckons anew
+    monkeypatch.setattr(ways, "WALL", 0)
+    assert m.steep() == up and m.steep(back=True) == back
+
+
+@pytest.mark.parametrize(
+    ("table", "tile", "what"), [("link", "A", 0), ("logic", "B", ways.WALL), ("number", "B", 7)]
+)
+def test_on_another_map_the_steps_over_walls_are_reckoned_anew(monkeypatch, table, tile, what):
+    m, at = walled(LOW_WALL)
+    up = m.steep()
+    monkeypatch.setattr(ways, "WALL", 0)
+    getattr(m, table)[ways.cell(at[tile])] = what
+    assert m.steep() == m.link != up
+
+
+def test_the_steps_over_walls_of_somebody_else_are_his_own(monkeypatch):
+    m, at = walled(LOW_WALL)
+    up, his = m.steep(), m.link[:]
+    his[ways.cell(at["A"])] = 0
+    monkeypatch.setattr(ways, "WALL", 0)
+    assert m.steep(link=his) == his != up
+
+
 def test_a_wall_is_narrow_for_nobody_who_climbs():
     drawing = """.....w.....
                  .....w.....
