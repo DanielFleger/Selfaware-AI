@@ -688,7 +688,9 @@ class Strikes:
             if place != enemy and place in s["keeps"]:
                 when, men, rate = self.found.get(place, (-math.inf, 1, 0.0))
                 most = rate * len(units) / men if s["tick"] - when < AVOIDED else math.inf
-                for aim in self.aims.offers(s, place, here, len(units), others.get(place, aims.NOBODY)):
+                for aim in self.aims.offers(
+                    s, place, here, len(units), others.get(place, aims.NOBODY)
+                ):
                     # so many more of them may bring down a lord whom those could not
                     known = aim.what == "houses" or len(units) <= men
                     found.append((min(aim.rate, most) if known else aim.rate, aim))
@@ -959,7 +961,10 @@ class Strikes:
             if now > max(then, self._at_work(s, squad, houses)):
                 self._go_at_him(s, squad, scene, press, men)
             return
-        best, leave = max(now, then, by_wave, at_them), self._can_leave(s, scene, squad, free or men)
+        best, leave = (
+            max(now, then, by_wave, at_them),
+            self._can_leave(s, scene, squad, free or men),
+        )
         if middle in leave:  # what those find who are shut in tells nothing about his castle
             self.found[enemy] = tick, len(men), best
         away = None
@@ -1049,7 +1054,7 @@ class Strikes:
         """All of them to the last tile out of sight on the way to these soldiers of his, and from there at them together, each
         at another one as far as there are so many (_begin, _step)."""
         way, last, longest = found.way, found.last, 0
-        stations = scene.stations(way[last:], PRICE * len(men), math.inf) or [way[-1]]
+        stations = scene.stations(way[last:], PRICE * len(men), math.inf, len(men)) or [way[-1]]
         near = sorted(men, key=lambda nr: (apart(s["positions"][nr], way[last]), nr))
         for at, nr in enumerate(near):
             there = through(tree, tuple(s["positions"][nr]), way[: last + 1])
@@ -1094,7 +1099,9 @@ class Strikes:
         # each shooter shoots at one of them: the fire on the way costs them once, the time costs every one of them
         wanted = [beside, *([positions[nr]] for nr in men), *([tile] for tile in entry[:1])]
         for climbs in (False, True):
-            tree = scene.tree(root, PRICE * len(men), wanted, within=around, climbs=climbs)
+            tree = scene.tree(
+                root, PRICE * len(men), wanted, within=around, climbs=climbs, men=len(men)
+            )
             ends = [tile for tile in beside if tree.cost(tile) is not None]
             if ends:
                 break
@@ -1164,8 +1171,8 @@ class Strikes:
         that order leads them over it."""
         ahead = scene.ahead(way)
         if len(ahead) < len(way):
-            return [*scene.stations(ahead, PRICE * men, math.inf), way[-1]]
-        return scene.stations(way, PRICE * men, math.inf) or [way[-1]]
+            return [*scene.stations(ahead, PRICE * men, math.inf, men), way[-1]]
+        return scene.stations(way, PRICE * men, math.inf, men) or [way[-1]]
 
     def _press(self, s, squad):
         """One look at a storm. Until most of them stand on the last tile out of sight they wait, and those of her other places who

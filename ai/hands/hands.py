@@ -24,6 +24,7 @@ The functions that read the bridge's lines are plain text work and are tested wi
 """
 
 import re
+import threading
 import typing
 
 # A computer place becomes hers by TWO writes: its human entry to 1 and its AI type to 0. The computer player the lobby
@@ -150,6 +151,22 @@ BUY = 0  # source: the PC's notes (docs/research/Wissensregister.md, ProcessBuyO
 PRODUCE = 33  # source: the PC's notes (docs/plans/Plan_Streitkolben.md lines 80 to 82: the game's command table,
 # ClickSetBuildingProductionType -> SetBuildingProductionType) - game command 33 with the values [building number,
 # ware, building uid]
+# The game's list of units: the record of unit n lies at UNITS + n * UNIT_SIZE. source: logik.lua, "lagebild"
+UNITS, UNIT_SIZE = 0x0138854C, 1168
+# In the record of a unit, two bytes each: whether it is there, whose it is, whether it falls, what it does, and the number of the
+# unit it really strikes at (measured 06.10.2026). source: the same command of logik.lua
+WHO, OWNER, DYING, STATE, STRIKES_AT = 0x8C, 0x96, 672, 704, 830
+FIGHTS = 106  # source: ai/brain/situation.py FIGHTING - the state of who fights a unit
+MATCH_VIEW = 14  # source: ai/run.py MATCH_VIEW - the screen of a running match
+EVERY = 8  # source: measured 27.12.2026 (belege/2026-12-27_klicken) - ticks after which a man who is held up hears his order again
+# How the bridge's order names what it goes at.
+AIMS = {"walk": "lauf", "unit": "ziel", "building": "gebaeude", "dig": "graben"}
+# So many men at most hear one order to attack a unit. One order gives him as their target to as many of them as there are tiles two
+# away from him on his level; everybody else walks to a tile farther out and stands about there. source: the game's code,
+# pathPlanningForTribe 0x004A79A0 (read by the session WEG): where there are fewer than five such tiles those beside him count, too.
+# Seen 27.12.2026 (belege/2026-12-27_klicken): of 14 men in one order 9 had the lord on his keep as their target, at another keep 6;
+# in orders for five of them all 14
+AT_ONCE = 5
 STONE_TILE, IRON_TILE = (
     "b",
     "i",
@@ -176,11 +193,17 @@ UNSTAMPED = "nicht gestempelt"  # source: logik.lua befehlAbsetzen, "ABSENDER: E
 class Told(typing.NamedTuple):
     """What became of an order for units: "queued", "refused" (the command channel took it out: her own lord alone against
     another one) or "no_way" (the game takes no tile near there as a destination). `spot` is the tile a walk goes to,
-    `place` the order's place in the bridge's queue: 1, it goes out next."""
+    `place` the order's place in the bridge's queue: 1, it goes out next. Of an order in parts (in_parts) that of the last."""
 
     answer: str
     spot: tuple | None = None
     place: int = 0
+
+
+def in_parts(units):
+    """These men in parts, each for an order of its own to attack the same unit (AT_ONCE)."""
+    units = list(units)
+    return [units[at : at + AT_ONCE] for at in range(0, len(units), AT_ONCE)] or [units]
 
 
 def ai_type_address(slot):
@@ -758,12 +781,14 @@ class Hands:
         it is home has not been seen.
         A building is attacked by its number in the game's list (the bridge's "angriff" with "gebaeude": game command
         36, kind 9). Measured 24.12.2026 (team probe 11): the game took the order for three slaves 114 tiles away, and
-        they walked to the tiles before its door by themselves. A slave lights the building he attacks."""
+        they walked to the tiles before its door by themselves. A slave lights the building he attacks.
+        A unit is attacked in parts of a few men (in_parts): only so all of them have it as their target."""
         walks = [(units, aim) for units, what, aim in orders if what == "walk"]
         spots = iter(self.targets(walks) if walks else ())
         told, go = [], []
+        whose = []  # for every command the number of the order it belongs to
         for units, what, aim in orders:
-            to = {"walk": "lauf", "unit": "ziel", "building": "gebaeude", "dig": "graben"}[what]
+            to = AIMS[what]
             if what == "walk":
                 aim = next(spots)
                 if aim is None:
@@ -771,7 +796,9 @@ class Hands:
                     continue
             told.append(Told("queued", aim if what == "walk" else None))
             value = list(aim) if what in ("walk", "dig") else aim
-            go.append({"player": self.slot, "angriff": {"einheiten": list(units), to: value}})
+            for part in in_parts(units) if what == "unit" else [list(units)]:
+                go.append({"player": self.slot, "angriff": {"einheiten": part, to: value}})
+                whose.append(len(told) - 1)
         if not go:
             return told
         straight = [{"laufDirekt": True}] if any("lauf" in c["angriff"] for c in go) else []
@@ -783,11 +810,10 @@ class Hands:
         given = [c for c in go if c["angriff"].get("ziel") not in barred]
         if len(places) != len(given):
             raise NoAnswer("ANGRIFF")
-        answers, left = iter(go), iter(places)
-        for at, one in enumerate(told):
-            if one.answer == "queued":
-                refused = next(answers)["angriff"].get("ziel") in barred
-                told[at] = Told("refused") if refused else one._replace(place=next(left))
+        left = iter(places)
+        for at, command in zip(whose, go, strict=True):
+            refused = command["angriff"].get("ziel") in barred
+            told[at] = Told("refused") if refused else told[at]._replace(place=next(left))
         return told
 
     def everything(self, read_file, around=None):
@@ -814,3 +840,135 @@ class Hands:
         """All trees of the map. The bridge writes them into its folder abzug; read_file returns that file's text."""
         self.ask({"rohstoffkarte": {"x0": 0, "y0": 0, "x1": 0, "y1": 0}}, "ROHSTOFFKARTE")
         return trees(read_file("baeume.txt"))
+
+
+class Goal(typing.NamedTuple):
+    """Whom or what a man of hers has been sent at: `what` - "unit" or "building" -, its number, and `past` - whether he leaves
+    an enemy who still stands for it. Without that he goes on only when the one he fights has fallen."""
+
+    what: str
+    number: int
+    past: bool
+
+
+class Press:
+    """Her quick hand: it keeps her men going while her brain thinks.
+
+    READ in the game's code (processMeleeInitiation 0x00549C70, giveTribeAnInstruction 0x00527C80): whoever walks and has an enemy
+    within two tiles on his level stops and fights him, whatever he has been told, a peasant as well; when that one has
+    fallen he stands on until the picture of his blow has run out. After a new order he is deaf to all that for a few ticks
+    and gets on by about a tile. So he hears his order again as soon as he is held up, as a human clicks again and again.
+
+    Her brain looks at the match every 40 to 50 ticks when it is fast, and tells here who is out for what (send_out). This hand looks
+    only at those, straight in the game's list of units and with one question for all of her places, so that it can do it
+    every few ticks; it decides nothing else. It runs beside the brain in a thread of its own (work); `send` must let one
+    question through at a time."""
+
+    def __init__(self, send):
+        self.send = send
+        self.out = {}  # place -> {number of a man: Goal}; her brain puts a whole new table there at every look
+        self.held = {}  # number -> (place, Goal): who was held up at the last look
+        self.heard = {}  # number -> the tick at which he last heard his order again
+        self.looked = None  # the tick of the last look
+        self.again = {}  # place -> {number: how often he has heard his order again since her brain asked last}
+        self.unstamped = self.trouble = None  # what ended it, what went wrong: her brain says it
+        self.somebody, self.over = threading.Event(), False
+
+    def send_out(self, place, goals):
+        """Her brain tells who of this place is out for what, at every look anew."""
+        self.out[place] = goals
+        if any(self.out.values()):
+            self.somebody.set()
+        else:
+            self.somebody.clear()
+
+    def told(self, place):
+        """{number: how often he has heard his order again} since it was asked last, for the record of the match."""
+        return self.again.pop(place, {})
+
+    def turn(self, tick):
+        """One question to the game: the order again for whom the last look found held up, and a look at everybody who is out."""
+        self.looked = tick
+        men = {
+            nr: (place, goal)
+            for place, goals in list(self.out.items())
+            for nr, goal in goals.items()
+        }
+        groups = {}
+        for nr, goal in self.held.items():
+            if men.get(nr) == goal:  # he may have fallen or have been sent elsewhere since
+                groups.setdefault(goal, []).append(nr)
+        self.heard = {nr: at for nr, at in self.heard.items() if nr in men}
+        self.held, go = {}, []
+        for (place, goal), units in groups.items():
+            for part in in_parts(units) if goal.what == "unit" else [units]:
+                order = {"einheiten": part, AIMS[goal.what]: goal.number}
+                go.append({"player": place, "angriff": order})
+        for nr in men:
+            at = UNITS + nr * UNIT_SIZE
+            go.append({"peek": at + WHO, "worte": 3})
+            go += [{"peek": at + field, "worte": 1} for field in (DYING, STATE, STRIKES_AT)]
+        if not go:
+            return
+        lines = self.send(go)
+        if any(UNSTAMPED in line for line in lines):
+            raise NotStamped(" ".join(lines))
+        for (place, _goal), units in groups.items():
+            count = self.again.setdefault(place, {})
+            for nr in units:
+                self.heard[nr], count[nr] = tick, count.get(nr, 0) + 1
+        read = {}
+        for line in lines:
+            for address, words in PEEKED.findall(line):
+                raw = (int(word, 16).to_bytes(4, "little") for word in words.split())
+                read[int(address, 16)] = b"".join(raw)
+
+        def number(address, offset=0):
+            return int.from_bytes(read[address][offset : offset + 2], "little")
+
+        for nr, (place, goal) in men.items():
+            at = UNITS + nr * UNIT_SIZE
+            if any(at + field not in read for field in (WHO, DYING, STATE, STRIKES_AT)):
+                raise NoAnswer("PEEK")
+            hers = number(at + WHO) and number(at + WHO, OWNER - WHO) == place
+            if not hers or number(at + DYING) or number(at + STATE) != FIGHTS:
+                continue
+            foe = number(at + STRIKES_AT)
+            at_work = goal.what == "unit" and foe == goal.number
+            if at_work or (foe and not goal.past) or tick - self.heard.get(nr, -EVERY) < EVERY:
+                continue
+            self.held[nr] = place, goal
+
+    def due(self, view):
+        """The tick of this view when it is time for a question, else None: in a match, at once when somebody is held up, else
+        when it has gone on far enough since the last look."""
+        if view is None or view.get("view") != MATCH_VIEW:
+            return None
+        tick = view["tick"]
+        since = None if self.looked is None else tick - self.looked
+        # a tick before the last look is another match, or a saved game that was loaded
+        soon = since is None or since < 0 or since >= EVERY // 2
+        return tick if soon or (self.held and since) else None
+
+    def work(self, next_view):
+        """The loop of her quick hand, for a thread of its own, until close(). `next_view()` sleeps until the eye shows something new
+        and gives it, or None. While nobody is out it sleeps. When a question goes wrong nobody hears anything again until
+        her brain has looked once more; a command without her place as its sender ends it."""
+        while self.somebody.wait() and not self.over:
+            tick = self.due(next_view())
+            if tick is None:
+                continue
+            try:
+                self.turn(tick)
+            except NotStamped as error:
+                self.unstamped = str(error)
+                return
+            except Exception as error:  # her brain says it and goes on without this hand
+                self.trouble = "%s: %s" % (type(error).__name__, error)
+                self.out, self.held = {}, {}
+                self.somebody.clear()
+
+    def close(self):
+        """Ends work()."""
+        self.over = True
+        self.somebody.set()

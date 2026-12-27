@@ -236,12 +236,30 @@ def test_the_columns_of_the_table_may_stand_in_any_order():
     assert situation.units_seen(table) == [unit(30, 2, MONK, 138, 276)]
 
 
-OWN = {
-    "columns": ["number", "owner", "type", "x", "y", "state", "walk_x", "walk_y", "health"],
-    "rows": [
+OWN_COLUMNS = (
+    "number",
+    "owner",
+    "type",
+    "x",
+    "y",
+    "state",
+    "walk_x",
+    "walk_y",
+    "health",
+    "melee_target",
+)
+
+
+def table_of(rows):
+    """Her list of units; a row without its last number belongs to somebody who strikes at nobody."""
+    return {"columns": OWN_COLUMNS, "rows": [row + [0] * (10 - len(row)) for row in rows]}
+
+
+OWN = table_of(
+    [
         [30, 2, 37, 138, 276, 1, 138, 276, 900],  # a monk of hers who stands where he wanted to go
         [31, 2, 37, 140, 276, 1, 146, 284, 800],  # one on his way
-        [32, 2, 37, 141, 276, 106, 141, 276, 300],  # one who fights where he stands
+        [32, 2, 37, 141, 276, 106, 141, 276, 300, 116],  # one who fights where he stands
         # a peasant away from fire and keep: on his way to the post or to a workplace, or just appeared - all three
         # read 109 (team probes 4, 5 and 7)
         [56, 2, 1, 136, 278, 109, 136, 278, 100],
@@ -251,8 +269,8 @@ OWN = {
         [53, 2, 1, 136, 278, 8, 136, 278, 100],  # a peasant at the camp fire
         [54, 2, 1, 133, 280, 7, 134, 281, 100],  # and one walking to it
         [116, 4, 24, 344, 218, 1, 344, 218, 500],  # somebody else's unit standing still
-    ],
-}
+    ]
+)
 
 
 def test_of_her_own_units_she_also_knows_who_stands_idle_and_which_peasants_wait_or_are_away():
@@ -290,7 +308,7 @@ def test_who_stands_short_of_where_he_wanted_to_go_halts():
         [74, 2, MONK, 143, 276, 106, 146, 284, 100],  # somebody holds him up
         [76, 4, MONK, 300, 200, 1, 301, 201, 100],  # not hers
     ]
-    seen = {u["nr"]: u for u in situation.units_seen(dict(OWN, rows=rows), HERS)}
+    seen = {u["nr"]: u for u in situation.units_seen(table_of(rows), HERS)}
     assert {nr: u.get("halts") for nr, u in seen.items()} == {
         71: True,
         72: False,
@@ -321,7 +339,7 @@ def test_she_knows_where_her_men_go_and_whom_the_game_leads_home_again():
         [75, 2, PEASANT, 144, 276, 105, 144, 281, 100],
         [76, 4, SLAVE, 300, 200, 105, 301, 201, 100],  # not hers
     ]
-    seen = {u["nr"]: u for u in situation.units_seen(dict(OWN, rows=rows), HERS)}
+    seen = {u["nr"]: u for u in situation.units_seen(table_of(rows), HERS)}
     assert {nr: u["goes"] for nr, u in seen.items() if nr < 75} == {
         71: (160, 284),
         72: (141, 276),
@@ -337,6 +355,32 @@ def test_she_knows_where_her_men_go_and_whom_the_game_leads_home_again():
     assert read()["goes"] == {} and read()["unsent"] == []
 
 
+def test_she_sees_whom_each_of_her_men_fights():
+    # the game stops whoever walks past an enemy, and after that one has fallen he stands on for a while (hands.Press)
+    rows = [
+        [71, 2, ASSASSIN, 140, 276, 106, 160, 284, 100, 116],
+        [72, 2, ASSASSIN, 141, 276, 106, 160, 284, 100, 0],  # his enemy has fallen
+        [
+            73,
+            2,
+            ASSASSIN,
+            142,
+            276,
+            101,
+            160,
+            284,
+            100,
+            116,
+        ],  # walks: whom he struck before does not count
+        [74, 2, ASSASSIN, 143, 276, 107, 160, 284, 100, 0],  # at a house
+        [75, 2, 1, 144, 276, 106, 160, 284, 100, 116],  # a peasant of hers
+    ]
+    seen = situation.units_seen(table_of(rows), HERS)
+    assert [u["fights"] for u in seen] == [116, 0, None, None, 116]
+    assert read([*seen, HER_LORD])["fights"] == {71: 116, 72: 0}
+    assert read()["fights"] == {}
+
+
 def test_she_sees_which_of_her_slaves_only_strolls():
     # he takes 16 ticks for a tile then instead of 12, and goes on so whatever she tells him (schlendern.txt)
     rows = [
@@ -347,7 +391,7 @@ def test_she_sees_which_of_her_slaves_only_strolls():
         [75, 2, ASSASSIN, 144, 276, situation.STANDING, 160, 284, 100],  # walks as fast as ever
         [76, 4, SLAVE, 300, 200, situation.STANDING, 160, 284, 100],  # not hers
     ]
-    seen = situation.units_seen(dict(OWN, rows=rows), HERS)
+    seen = situation.units_seen(table_of(rows), HERS)
     assert read([*seen, HER_LORD])["strolls"] == {71, 72} and read()["strolls"] == set()
 
 

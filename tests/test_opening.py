@@ -359,11 +359,11 @@ class Castle(stand_in.Bridge):
             return self.map_of_ways()
         if name == "lagebild.txt":
             fire = (HOME[0] + 3, HOME[1] + 11)
-            rows = [(7, 2, stand_in.LORD) + HOME + (100, 1, 0) + HOME]
-            rows += [(m[0], 2, m[1]) + fire + (100, m[2], 0) + fire for m in self.people]
-            rows += [(s[0], 2, s[1]) + fire + (100, 1, 0) + fire for s in self.in_arms()]
+            rows = [(7, 2, stand_in.LORD) + HOME + (100, 1, 0) + HOME + (0,)]
+            rows += [(m[0], 2, m[1]) + fire + (100, m[2], 0) + fire + (0,) for m in self.people]
+            rows += [(s[0], 2, s[1]) + fire + (100, 1, 0) + fire + (0,) for s in self.in_arms()]
             rows += [
-                (900 + i, 1, stand_in.ARCHER) + at + (100, 1, 0) + at
+                (900 + i, 1, stand_in.ARCHER) + at + (100, 1, 0) + at + (0,)
                 for i, at in enumerate(self.foes)
             ]
             head = "tick %d\n%s\n" % (self.now, stand_in.UNIT_HEAD)

@@ -315,7 +315,10 @@ class Aims:
         goal, hiding = self.health(s, enemy), self.hiding(s, enemy, more)
         there = storm.comes_at(entry, lord, {0: (lord, ASSASSIN)}) if hiding else []
         where = there[0][0] if there else 0
-        return storm.Storm(sees, shows, comes, FIGHT, ASSASSIN, LORD, fire, goal, hiding, where)
+        burns = [scene.burns(tile) for tile in entry]
+        return storm.Storm(
+            sees, shows, comes, FIGHT, ASSASSIN, LORD, fire, goal, hiding, where, burns
+        )
 
     @staticmethod
     def hiding(s, enemy, more=0):

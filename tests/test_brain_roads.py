@@ -48,6 +48,18 @@ def buildings(*rows):
     return dict(EMPTY, rows=[list(row) for row in rows])
 
 
+def test_what_burns_comes_with_every_look():
+    game, r = Game(), roads.Roads()
+    r.look(0, EMPTY, [], game, "x y\n200 200\n")
+    assert r.scene({}, {}, [], [HIS_KEEP]).burns((200, 200)) == roads.cover.FLAME
+    r.look(50, EMPTY, [], game, "x y\n201 200\n")
+    now = r.scene({}, {}, [], [HIS_KEEP])
+    assert now.burns((201, 200)) == roads.cover.FLAME and now.burns((200, 200)) == 0
+    # who has no such list goes by the houses that burn
+    r.look(100, EMPTY, [], game)
+    assert r.scene({}, {}, [], [HIS_KEEP]).burns((201, 200)) == 0
+
+
 class Game:
     """Answers the question for the map, and keeps who asked for what. `silent`: it gives no answer."""
 

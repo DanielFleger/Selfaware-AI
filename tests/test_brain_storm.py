@@ -153,6 +153,22 @@ def test_nobody_shoots_at_one_who_has_not_come_to_the_way_yet():
     assert behind[2] == ahead[2] and behind[1] == ahead[1] + 20 * storm.STEP
 
 
+def test_a_flame_on_the_way_burns_each_of_them():
+    flame = 100
+    castle, cool = at_him(burns=[0] * 5 + [flame] + [0] * 5), at_him()
+    for men in (20, 40):
+        more = castle.played(castle.fresh(men))[2] - cool.played(cool.fresh(men))[2]
+        assert more == pytest.approx(men * flame * storm.STEP)
+    # nobody burns before he is on the way, and with bad luck they burn as many times as she fears
+    late, soon = castle.played([(-3, FULL)] * 20), castle.played(castle.fresh(20))
+    assert late[2] == pytest.approx(soon[2])
+    assert castle.played(castle.fresh(20), 0.5)[2] == pytest.approx(soon[2] / 2)
+    # who turns back goes through it again
+    assert castle.leaving([(7, FULL), (6, FULL), (3, FULL)]) == 2 * flame * storm.STEP
+    # and where all burn nobody gets there
+    assert not at_him(burns=[flame] * 11).falls(30)
+
+
 def test_to_leave_costs_the_fire_on_the_way_back():
     castle = at_him([0, *[1] * 10])
     assert castle.leaving([(0, FULL)] * 3) == 0

@@ -36,16 +36,17 @@ class Roads:
         self.map = None
         self.read_at = {}  # an enemy keep - None: the whole map - -> the tick it was last read
         self.table, self.tick = None, None  # the list of buildings and the tick it is of
+        self.flames = None  # the bridge's list of the tiles that burn, of the same tick
         self.laid = None  # the tick of the list of buildings that is on the map
         self.lines = None  # cover.Lines: which tiles a shooter has a free line to on this map
 
-    def look(self, tick, buildings, keeps, ask):
+    def look(self, tick, buildings, keeps, ask, flames=None):
         """At a view: the list of buildings, and what of the map is due. `keeps`: the tiles of her enemies' keeps;
         `ask(low, high)` asks the game for the map between two corners and returns what it wrote. What it raises goes on
-        to the caller - and is not asked again before a month is over."""
+        to the caller - and is not asked again before a month is over. `flames`: the bridge's list of the tiles that burn."""
         if self.tick is not None and tick < self.tick:
             self.__init__()  # a load, or another match
-        self.table, self.tick = buildings, tick
+        self.table, self.tick, self.flames = buildings, tick, flames
         if self.map is None:
             if tick - self.read_at.get(None, tick - MONTH) >= MONTH:
                 self.read_at[None] = tick
@@ -101,6 +102,7 @@ class Roads:
                 changed = {place for number in gone for place in before[number][1]}
                 changed.update(place for number in new for place in self.map.stands[number][1])
                 self.lines.laid(changed)
+            self.map.fires(self.flames or "")
             self.laid = self.tick
 
     def scene(self, hostile, kinds, lords, around, place=None, team=None):

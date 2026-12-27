@@ -241,7 +241,8 @@ class Ways:
         self.owner = {}  # number of a building -> its owner, as far as the list of buildings has told
         self.passage = {}  # cell -> steps through a keep's door or an open gate, which the rule (_link) does not know
         self.taken = set()  # the cells where somebody stands (crowd)
-        self.burns = False  # whether a building burns (build)
+        self.burns = False  # whether a building burns (build) ...
+        self.afire = set()  # ... and the numbers of those that do
         self.flames = set()  # the cells that burn (fires)
 
     # ---- the map
@@ -331,7 +332,9 @@ class Ways:
         columns = table["columns"]
         at = [columns.index(name) for name in ("number", "type", "x", "y", "owner")]
         fire = columns.index("fire") if "fire" in columns else None
-        self.burns = fire is not None and any(line[fire] > 0 for line in table["rows"])
+        lit = [] if fire is None else [line for line in table["rows"] if line[fire] > 0]
+        self.afire = {line[at[0]] for line in lit}
+        self.burns = bool(self.afire)
         now, changed = {}, set()
         for line in table["rows"]:
             number, kind, x, y, owner = (line[i] for i in at)

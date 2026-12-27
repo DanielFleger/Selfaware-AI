@@ -573,6 +573,16 @@ class Council:
                 found.append((rest, order))
         return found
 
+    def goals(self):
+        """{man: (verb, whom or which house, whether he goes past whoever stands in his way)} for everybody whose last order sends
+        him at an enemy or at a house. Her assassins on a strike and her slaves have their goal behind the enemy's men; who
+        defends her keep fights whom he meets, and goes on when that one has fallen."""
+        return {
+            nr: (verb, aim, verb != "attack" or nr in self.strikes.out)
+            for nr, (verb, aim) in self.given.items()
+            if AIM[verb] in ("target", "building")
+        }
+
     def taken(self, units, tile):
         """Her starter tells at which tile the game lets these come to a stand: it is not always the one they were sent to."""
         for nr in units:

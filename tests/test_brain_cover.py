@@ -604,6 +604,76 @@ def test_out_of_sight_is_where_nobody_sees_her_men():
     assert here.out((240, 200), 1) == [(240, 200)]
 
 
+def lit(houses, burning, flames=(), **more):
+    """land(), and these of its houses burn, and a flame is on these tiles."""
+    lines = land(houses, **more)
+    rows = [[*row, 500 * (row[0] in burning)] for row in table(houses)["rows"]]
+    lines.map.build({"columns": [*table(houses)["columns"], "fire"], "rows": rows})
+    lines.map.fires("x y\n" + "".join("%d %d\n" % tile for tile in flames))
+    return lines
+
+
+def test_around_a_house_that_burns_everybody_loses_health_up_to_two_steps_from_it():
+    houses = {1: (HOVEL, (200, 200)), 2: (HOVEL, (220, 200))}
+    now = scene(lit(houses, {1}))
+    row = {steps: now.harm((199 - steps, 201)) for steps in range(4)}
+    assert row == {0: cover.HEAT[1], 1: cover.HEAT[2], 2: 0, 3: 0}
+    # up, down, left and right: a corner is two steps away
+    assert now.harm((199, 199)) == cover.HEAT[2] and now.harm((198, 199)) == 0
+    assert now.harm((219, 201)) == 0, "the other house does not burn"
+    assert now.burns((199, 201)) == now.exactly((199, 201)) == cover.HEAT[1]
+    # and of the sides of a house that stands beside it she takes one the flames do not reach
+    beside = scene(lit({1: (HOVEL, (200, 200)), 3: (HOVEL, (205, 200))}, {1}))
+    cost = {tile: harm for harm, tile in beside.sides(house(3, HOVEL, (205, 200)))}
+    assert cost[204, 201] == cover.HEAT[1] and cost[209, 201] == 0
+
+
+def test_where_a_flame_is_it_takes_a_hundred_a_tick_but_not_on_a_wall():
+    wall = {(180, 180): (0x100, 0, 0), (182, 180): (ways.TREE, 0, 0)}
+    now = scene(lit({}, (), [(180, 180), (181, 180), (182, 180)], what=wall))
+    assert [now.burns((x, 180)) for x in range(180, 184)] == [0, cover.FLAME, cover.FLAME, 0]
+    # nor does it pass a wall: behind it stands nobody in the fire
+    behind = {(199, y): (0x100, 0, 0) for y in range(196, 208)}
+    hut = {1: (HOVEL, (200, 200))}
+    assert scene(lit(hut, {1})).burns((198, 201)) == cover.HEAT[2]
+    assert scene(lit(hut, {1}, what=behind)).burns((198, 201)) == 0
+
+
+def test_her_men_go_around_the_flames():
+    lines = lit({1: (HOVEL, (200, 200))}, {1})
+    now, start, goal = scene(lines), (190, 201), (212, 201)
+    around = now.tree(start, 5.0).way(goal)
+    assert not any(now.burns(tile) for tile in around)
+    # out of a fire they go the shortest way
+    out = now.tree((204, 201), 5.0).way((212, 201))
+    assert len(out) == 9
+    # each of them burns: a detour many of them take costs them time, and the fire as many times
+    row = [(x, 199) for x in range(196, 208)]
+    one, many = now.costs(row, 0.0), now.costs(row, 0.0, 9)
+    assert many == pytest.approx(9 * one) and one > 0
+    assert now.costs(row, 5.0, 9) == pytest.approx(9 * one + 11 * 5.0 * cover.PACE)
+
+
+def test_so_many_men_go_farther_around_a_fire_than_one_for_whom_the_same_time_is_worth_as_much():
+    # a street of fire: through it two tiles are hot, around it the way is longer
+    street = [(200, y) for y in range(190, 211)]
+    now = scene(lit({}, (), street))
+    start, goal, price = (195, 200), (205, 200), 60.0
+    through = now.tree(start, price).way(goal)
+    around = now.tree(start, price, men=20).way(goal)
+    assert any(now.burns(tile) for tile in through) and not any(map(now.burns, around))
+
+
+def test_across_the_map_they_go_around_the_flames_too_as_long_as_a_way_leads_around():
+    street = [(200, y) for y in range(190, 211)]
+    now = scene(lit({}, (), street))
+    way = now.march((190, 200), [(210, 200)], (210, 200))
+    assert way[-1] == (210, 200) and not any(map(now.burns, way))
+    whole = [(200, y) for y in range(TOP, TOP + SIDE)]
+    way = scene(lit({}, (), whole)).march((190, 200), [(210, 200)], (210, 200))
+    assert way[-1] == (210, 200)
+
+
 def test_the_way_out_is_the_one_that_costs_least():
     rocks = {
         (x, y) for x in (188, 212) for y in range(180, 221)

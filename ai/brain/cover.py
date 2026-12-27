@@ -80,6 +80,16 @@ TALL = {
 }  # source: data/research/sichtformel_20261122/hoehentabelle_speicher.txt - read from the running game, by building type
 HUT = 7  # a hunter's hut stops no line
 
+# Fire. A burning tile takes so much health off everybody on it in a tick, however many they are - an assassin of 15,000 gets nine tiles
+# far in it -, and lights the four tiles beside it, each a little weaker, so that it reaches two steps from a burning house. source:
+# the game's code, processFireDamageToUnit 0x00532460, UpdateFireEntity 0x00405680
+FLAME = 100
+# The flames around a house come and go: so much did her men lose in a tick in the mean who stood so many steps - up, down, left and
+# right - from a burning house. source: ten records of 27.12.2026 (belege/2026-12-27_feuer/feuer_messen_27.txt): 22 of the 160
+# assassins who fell in them fell in the flames, 19 of one storm in her slaves' own fire
+HEAT = (75, 50, 17)
+FIREPROOF = 0xBA7001B1  # source: 0x00405680 - a flame harms nobody on tiles with one of these bits: walls, towers, keeps, water
+
 # How surely an assassin is seen, by the tiles between him and the nearest of his soldiers: up to so many, in so many of ten ticks
 SEEN = ((26, 0.2), (23, 0.4), (20, 0.65), (18, 1.0))
 # source: belege/2026-12-26_raubzug/sicht_auswerten.txt - what they lost at that distance against what they lost nearer to
@@ -98,7 +108,9 @@ ARM, ABOVE = 2, 33
 
 ASSASSIN = 73  # source: ai/brain/situation.py, the unit table
 PACE = 16  # source: ai/brain/strike.py - ticks an assassin needs for a tile
-AHEAD = 4  # source: ai/brain/strike.py - so many tiles before his station a man hears where to go on to
+AHEAD = (
+    4  # source: ai/brain/strike.py - so many tiles before his station a man hears where to go on to
+)
 STAGE = 24  # source: own choice SAI 26.12.2026 - the longest stretch from one station of a way to the next
 MORE = 1.2  # source: own choice SAI 26.12.2026, not measured - Daniel's to decide: the game's own way from one station to the
 # next may cost so many times what the planned one costs
@@ -428,6 +440,7 @@ class Scene:
             {},
             {0: (0.0, 0)},
         )  # tile -> marks(); marks -> what fire() needs of them
+        self.heat = heat(self.map)
         self.beside = {}  # house number -> sides()
         self.exact = {}  # tile -> exactly()
         self._see([*hostile.values(), *lords])
@@ -491,7 +504,7 @@ class Scene:
 
     def _harm(self, cell):
         hits = SURELY[self.level[cell]] * self.hits(self.who[cell])
-        return hits + self.fights.get(cell, 0.0)
+        return hits + self.fights.get(cell, 0.0) + self.heat.get(cell, 0.0)
 
     def strikes_at(self, tile):
         """The tiles from which a man strikes somebody who stands on this one."""
@@ -528,8 +541,12 @@ class Scene:
                     for _, shooter, kind in self.shooters
                     if self._reaches(shooter, cell, kind) and self.lines.open(shooter, cell)
                 )
-            self.exact[tile] = hits + self.fights.get(cell, 0.0)
+            self.exact[tile] = hits + self.fights.get(cell, 0.0) + self.heat.get(cell, 0.0)
         return self.exact[tile]
+
+    def burns(self, tile):
+        """The health fire takes off everybody on this tile in a tick (heat())."""
+        return self.heat.get(ways.cell(tile), 0.0)
 
     @staticmethod
     def _reaches(shooter, cell, kind):
@@ -600,9 +617,9 @@ class Scene:
         }
 
     def march(self, start, goals, keep):
-        """The game's way to the nearest of these tiles, out of sight of everybody who stands far from this keep where that can
-        be: from one end of the map to the other, quickly. When none leads there on foot, over his walls: so the game leads
-        assassins who are told to attack. As paced() has it. None when no way leads to any of them."""
+        """The game's way to the nearest of these tiles, out of sight of everybody who stands far from this keep and around the
+        flames where that can be: from one end of the map to the other, quickly. When none leads there on foot, over his
+        walls: so the game leads assassins who are told to attack. As paced() has it. None when no way leads to any of them."""
         others = [
             tile
             for cell, level in enumerate(self.level)
@@ -610,8 +627,12 @@ class Scene:
         ]
         start = self.map.footing(tuple(start), start, ASSASSIN)
         gates = [ways.tile_of(cell) for cell in self.gates]
+        tries = [gates]
+        for more in ([ways.tile_of(cell) for cell in self.heat], others):
+            if more:
+                tries.insert(0, more + tries[0])
         for climbs in (False, True):
-            for closed in (others + gates, gates) if others else (gates,):
+            for closed in tries:
                 way = self.map.nearest(ASSASSIN, start, goals, closed=closed, climbs=climbs)
                 if way:
                     return self.paced(self._walked(way.tiles, closed) if climbs else way.tiles)
@@ -628,18 +649,31 @@ class Scene:
         return tiles
 
     def tree(
-        self, start, price, goals=(), most=math.inf, within=None, drawn=0, share=0.0, climbs=False
+        self,
+        start,
+        price,
+        goals=(),
+        most=math.inf,
+        within=None,
+        drawn=0,
+        share=0.0,
+        climbs=False,
+        men=1,
     ):
         """The ways from a tile on which her men lose least: a Tree. `price`: the health a tick is worth to them, for the way
-        costs them time, too. `goals`: groups of tiles, the sides of one house each. It ends a little after one tile of each
-        group is met, or after so many tiles; without either it covers all the ground they get to.
+        costs them time, too; `men`: how many go there together - an arrow hits one of them, a flame all. `goals`: groups of
+        tiles, the sides of one house each. It ends a little after one tile of each group is met, or after so many tiles;
+        without either it covers all the ground they get to.
         `within`: (a tile, how far around it they may go).
         `drawn`: the shooters, as bits, who have somebody else to shoot at: of what these take only the `share` counts.
         `climbs`: over walls, too. The game leads her men so only when no way on foot leads to whom they attack."""
         level, who, fights, hits, others = self.level, self.who, self.fights, self.hits, ~drawn
+        heat = self.heat
 
         def tick(cell):
             harm, seen = fights.get(cell, 0.0), level[cell]
+            if cell in heat:
+                harm += men * heat[cell]
             if seen:
                 shoot = who[cell]
                 take = hits(shoot & others) + share * hits(shoot & drawn)
@@ -771,15 +805,17 @@ class Scene:
             done[cell] = 1
         return Tree(costs, before, done)
 
-    def costs(self, tiles, price):
+    def costs(self, tiles, price, men=1):
         """What a way costs from its first tile on, by tree()'s reckoning."""
-        return sum(PACE * (price + self._harm(ways.cell(tile))) for tile in tiles[1:])
+        cells = [ways.cell(tile) for tile in tiles[1:]]
+        others = (men - 1) * sum(self.heat.get(cell, 0.0) for cell in cells) if self.heat else 0.0
+        return PACE * (sum(price + self._harm(cell) for cell in cells) + others)
 
-    def stations(self, tiles, price, stage=STAGE):
-        """The tiles of a way at which her men hear where to go on to (stations())."""
+    def stations(self, tiles, price, stage=STAGE, men=1):
+        """The tiles of a way at which her men hear where to go on to (stations()); `price` and `men` as for tree()."""
 
         def costs(way):
-            return self.costs(way, price)
+            return self.costs(way, price, men)
 
         return stations(lambda one, other: self.way(ASSASSIN, one, other), tiles, costs, stage)
 
@@ -788,6 +824,20 @@ class Scene:
         shut by then."""
         way = self.map.way(kind, one, other)
         return None if way and any(ways.cell(tile) in self.gates for tile in way.tiles) else way
+
+
+def heat(ground):
+    """{cell: the health a man there loses in a tick by fire}: where a flame is now (FLAME), and around the houses that burn (HEAT)."""
+    found = {cell: FLAME for cell in ground.flames if not ground.logic[cell] & FIREPROOF}
+    lit = [ground.stands[number][1] for number in ground.afire if number in ground.stands]
+    rim, seen = {cell for cells in lit for cell in cells}, set()
+    for takes in HEAT:
+        seen |= rim
+        reached = [cell for cell in rim if not ground.logic[cell] & FIREPROOF]
+        for cell in reached:
+            found[cell] = max(found.get(cell, 0), takes)
+        rim = {cell + off for cell in reached for off in (1, -1, WIDE, -WIDE)} - seen
+    return found
 
 
 def sides(house, ground):

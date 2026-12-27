@@ -5,7 +5,7 @@ With his lord a player loses everything he has. Measured on 24.12.2026 (team pro
 people were gone at the next look. What Daniel asked for on 26.12.2026: everybody at one point, his lord, and then on to the next
 enemy - and no rule with a fixed number of ours says when or with how many: it is reckoned.
 
-All of them leave the last tile where nobody sees them at the same time and go straight at him. Three things cost them men:
+All of them leave the last tile where nobody sees them at the same time and go straight at him. Four things cost them men:
 
   fire      his shooters pick whom they shoot at as the game has it (volley.py): each has somebody else in his sight as long as
             there are enough of them. So many men lose more than a few, but each of them less
@@ -14,6 +14,8 @@ All of them leave the last tile where nobody sees them at the same time and go s
             at a lord none stood still after such a fight (nach_dem_kampf_lord.txt). And when it is his man who has won, he
             goes after the others with what is left of him
   his lord  strikes one man beside him at a time
+
+  flames    a house that burns beside the way, lit by her own slaves mostly, burns all of them who are there at once
 
 Slaves who run ahead of them and draw his arrows were tried and left out: twelve of them bring as much as two men more, and cost
 her twelve of her people (belege/2026-12-26_raubzug/sturm3_sklaven.txt, 6,528 storms).
@@ -87,14 +89,26 @@ class Storm:
     lord. `comes`: comes_at(); `table`: the game's numbers (battle.numbers); `kind`: who goes; `fire`: so many times the shooters
     who stand there now will be there; `goal`: the health his lord has, by the table when nobody says; `hiding`: so many
     assassins of his may stand beside him whom nobody sees, and `where`: the step of the way at which these come (hidden, one
-    of them as in `comes`)."""
+    of them as in `comes`); `burns`: for each tile of the way the health a flame takes off everybody there in a tick."""
 
     def __init__(
-        self, sees, shows, comes, table, kind, lord, fire=1.0, goal=None, hiding=0, where=0
+        self,
+        sees,
+        shows,
+        comes,
+        table,
+        kind,
+        lord,
+        fire=1.0,
+        goal=None,
+        hiding=0,
+        where=0,
+        burns=(),
     ):
         self.sees, self.table, self.kind, self.lord = sees, table, kind, lord
         self.under = [bool(there) and seen for there, seen in zip(sees, shows, strict=True)]
         self.times, self.fires = fire, {}
+        self.burns = [health * STEP for health in burns] if any(burns) else None
         health, melee = table["health"], table["melee"]
         self.full = health[kind]
         self.goal = health[lord] if goal is None else goal
@@ -172,6 +186,10 @@ class Storm:
             for health, those in shot:
                 for man in those:
                     taken[man] = health / len(those)
+            if self.burns:
+                for man in alive:
+                    if at[man] >= 0 and self.burns[at[man]]:
+                        taken[man] = taken.get(man, 0.0) + self.burns[at[man]] * fear
             if there:
                 taken[there[0]] = taken.get(there[0], 0.0) + self.back * fear
             if after:
@@ -217,13 +235,16 @@ class Storm:
         return math.ceil(min(there))
 
     def leaving(self, men):
-        """The health it costs these to turn back now, the way they came: the fire on it, for he who goes last draws it."""
+        """The health it costs these to turn back now, the way they came: the fire on it, for he who goes last draws it, and the
+        flames for each of them."""
         far = max((min(step, len(self.sees) - 1) for step, _ in men), default=0)
         fire = sum(
             self._fire(((at, min(len(men), len(self.sees[at]))),))[0]
             for at in range(far + 1)
             if self.under[at]
         )
+        if self.burns:
+            fire += sum(sum(self.burns[: max(0, step) + 1]) for step, _ in men)
         return min(sum(health for _, health in men), fire)
 
     def falls(self, men, fear=1.0, share=0.0):

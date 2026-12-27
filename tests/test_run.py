@@ -2553,7 +2553,12 @@ BUILDING_TABLE = "nr besitzer typ x y leben uid\n1 1 41 336 186 0 3826\n"
 
 def files(tick=9, units=UNIT_TABLE):
     """What the bridge's folder gives her: the trees, and the two tables of a look at everything."""
-    texts = {"baeume.txt": TREES, "lagebild.txt": units % tick, "gebaeude.txt": BUILDING_TABLE}
+    texts = {
+        "baeume.txt": TREES,
+        "lagebild.txt": units % tick,
+        "gebaeude.txt": BUILDING_TABLE,
+        "feuer.txt": "x y\n",
+    }
     texts["rohstoffe.txt"] = NO_DEPOSITS
     return texts.__getitem__
 
@@ -2988,7 +2993,7 @@ MONK, ARCHER, SWORDSMAN, LORD, SPEARMAN = (
     55,
     24,
 )  # source: ai/brain/situation.py MELEE, RANGED and LORD
-UNIT_HEAD = "nr besitzer typ x y leben zustand zieleinheit laufx laufy"  # some of the columns of abzug/lagebild.txt (ai/record/tables.py)
+UNIT_HEAD = "nr besitzer typ x y leben zustand zieleinheit laufx laufy nahziel"  # some of the columns of abzug/lagebild.txt (ai/record/tables.py)
 POST = {"2:8": 1}  # a mercenary post of hers (building type 8)
 HIS_POST = {"1:8": 1}
 ON_HIS_WAY = 109  # source: team probe 4 (24.12.2026) - a peasant walking to the post read this state; one walking to a
@@ -3001,8 +3006,8 @@ OPEN, WALLED = "ff:0:0:0:8:0", "0:0:0:100:8:0"  # two words of the bridge's map 
 
 class World:
     """What the bridge's files hold: the trees, and every unit of the map as a test sets them - (number, owner, type,
-    x, y) each, standing with nothing to do, or with (state, walk x, walk y) behind. `broken` makes the table of units
-    one she cannot read."""
+    x, y) each, standing with nothing to do, or with (state, walk x, walk y) behind, and behind those whom it strikes at.
+    `broken` makes the table of units one she cannot read."""
 
     def __init__(self):
         self.tick, self.units, self.broken = 0, [], False
@@ -3011,6 +3016,7 @@ class World:
         # limit) each. With neither the table has the older columns only, as most tests need it
         self.fires, self.parts = set(), None
         self.heaps = []  # the stone piles of quarries: (number, owner, x, y, stones on it) each
+        self.flames = []  # the tiles that burn
         self.trees = TREES
         self.resources = NO_DEPOSITS
         self.walls, self.asked_ways = (
@@ -3023,10 +3029,10 @@ class World:
             head = "nr besitzer unbekannt" if self.broken else UNIT_HEAD
             rows = []
             for unit in self.units:
-                state, walk_x, walk_y = unit[5:] or (1, unit[3], unit[4])
+                state, walk_x, walk_y, *struck = unit[5:] or (1, unit[3], unit[4])
                 health = run.army.FIGHT["health"].get(unit[2], 10000)
-                row = unit[:5] + (health, state, walk_x, walk_y)
-                rows.append("%d %d %d %d %d %d %d 0 %d %d" % row)
+                row = unit[:5] + (health, state, walk_x, walk_y, *(struck or (0,)))
+                rows.append("%d %d %d %d %d %d %d 0 %d %d %d" % row)
             return "\n".join(["tick %d" % self.tick, head] + rows) + "\n"
         if name == "gebaeude.txt":
             if self.parts is None and not self.fires and not self.heaps:
@@ -3044,6 +3050,8 @@ class World:
             return self.resources
         if name == "wegkarte.txt":
             return self.way_map()
+        if name == "feuer.txt":
+            return "\n".join(["x y", *("%d %d" % tile for tile in self.flames)]) + "\n"
         return self.trees
 
     def way_map(self):
@@ -4589,6 +4597,18 @@ def test_what_her_men_have_to_fear_is_reckoned_once_a_look(monkeypatch):
     assert most == 1
 
 
+def test_her_men_know_at_every_look_which_tiles_burn():
+    p, said, notes, bridge, world, locked = seated()
+    world.buildings = his_houses((45, "BT_GRANARY", GRANARY_1))
+    p.step(scene(3, world, monks(1) + slaves()))
+    for tick, tile in ((4, (300, 200)), (5, (301, 200))):
+        world.flames = [tile]
+        p.step(scene(tick, world, monks(1) + slaves()))
+        assert p.roads.lay().flames == {run.roads.ways.cell(tile)}
+    # the bridge writes them down together with the units and the buildings
+    assert p.lists(6)["flames"].splitlines() == ["x y", "301 200"]
+
+
 def test_a_raid_that_pays_gets_slaves_from_the_peasants_no_work_waits_for():
     p, said, notes, bridge, world, locked = seated()
     guard = archers(run.army.GUARD_SIZE)
@@ -5267,7 +5287,7 @@ def test_all_her_places_share_one_list_of_strikes():
 
     seats = run.Seats.__new__(run.Seats)
     seats.players, seats.make, seats.voice = {}, make, lambda place: None
-    seats.board, seats.fronts, seats.roads = {}, {}, run.roads.Roads()
+    seats.board, seats.fronts, seats.roads, seats.press = {}, {}, run.roads.Roads(), None
     seats.seat(2, "told")
     seats.seat(3, "told")
     assert made[0].fronts is made[1].fronts is seats.fronts

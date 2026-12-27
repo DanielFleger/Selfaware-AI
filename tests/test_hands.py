@@ -642,6 +642,23 @@ def test_an_attack_goes_out_as_one_order_on_a_unit_and_needs_the_queues_answer()
         hands.Hands(lambda commands: [RECEIPT], 2).order(attack)
 
 
+def test_an_attack_on_a_unit_goes_out_in_parts_so_that_all_of_them_have_it_as_their_target():
+    # one order gives him as target to as few as five men, the others walk to a tile farther out and stand about
+    sent, many = [], list(range(30, 42))
+    told = hands.Hands(way_test(set(), sent), 2).order(
+        [(many, "unit", 116), (many, "building", 45), ([50], "unit", 9)]
+    )
+    given = [c["angriff"] for c in sent]
+    assert [one["einheiten"] for one in given] == [many[:5], many[5:10], many[10:], many, [50]]
+    assert [one.get("ziel") for one in given] == [116, 116, 116, None, 9]
+    # and an order counts as given when the last of its parts goes out
+    assert [(one.answer, one.place) for one in told] == [
+        ("queued", 3),
+        ("queued", 4),
+        ("queued", 5),
+    ]
+
+
 def test_an_attack_the_lord_lock_took_out_is_not_given_and_one_it_only_trimmed_is():
     # selfaware.execution.lordschutz answers in the channel, before anything reaches the game
     barred = [

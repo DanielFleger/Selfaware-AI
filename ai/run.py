@@ -71,6 +71,7 @@ import math
 import os
 import subprocess
 import sys
+import threading
 import time
 import uuid
 from ctypes import wintypes
@@ -466,6 +467,7 @@ class Player:
         # what is done before each question she puts to the game while she is at work on her castle (Seats.glance), and
         # how long that has taken her in this look
         self.between, self.at_work, self.glanced = None, False, 0.0
+        self.press = None  # her quick hand (hands.Press), one for all her places; without it nobody hears an order twice
         # what the storms of her earlier matches cost against what she had reckoned (aims.Aims.learn): one list for all her
         # places, so that what one of them learns the others know at once
         self.learnt = [] if learnt is None else learnt
@@ -757,6 +759,12 @@ class Player:
         if place is not None:
             self.board.pop(place, None)
             self.fronts.pop(place, None)
+            self.rest_hand()
+
+    def rest_hand(self):
+        """Her quick hand has nobody of this place to look after any more."""
+        if self.press is not None:
+            self.press.send_out(self.slot, {})
 
     def closing(self):
         """The game has ended: the last line of the record of the match she was in, and the end of its snapshots."""
@@ -881,11 +889,14 @@ class Player:
         return dict(seen, due=due), None
 
     def lists(self, tick):
-        """Every unit and every building of the map as the game holds them at this moment, and the tick they are of."""
+        """Every unit and every building of the map as the game holds them at this moment, the tiles that burn - as the bridge
+        writes them down with the two -, and the tick they are of."""
         units, buildings = self.hands.everything(self.read_file, self.home)
         taken, units = record.tables.table(units, record.tables.UNIT_COLUMNS)
         buildings = record.tables.table(buildings, record.tables.BUILDING_COLUMNS)[1]
-        return {"tick": tick if taken is None else taken, "units": units, "buildings": buildings}
+        flames = self.read_file("feuer.txt")
+        taken = tick if taken is None else taken
+        return {"tick": taken, "units": units, "buildings": buildings, "flames": flames}
 
     def snapshot(self, seen):
         """Beside the record: the lists she has just had, when a snapshot is due. They hold what no player sees."""
@@ -1693,6 +1704,7 @@ class Player:
                 seen["buildings"],
                 self.foes,
                 lambda low, high: self.hands.ground(self.read_file, low, high),
+                seen.get("flames"),
             )
         except (hands.NoAnswer, ValueError):
             self.note("event", tick, name="ways_unknown")
@@ -2025,6 +2037,7 @@ class Player:
         if self.stopped:
             return
         self.stopped = True
+        self.rest_hand()
         self.say(
             "Takt %d: HALT. %s ging ohne SamurAIs Absender ins Spiel und kann für einen anderen Spieler gelten. Sie "
             "sendet in diesem Gefecht nichts mehr." % (tick, what)
@@ -3130,6 +3143,24 @@ class Player:
         for order in orders:
             self.announce(tick, order, picture, back_on_guard)
         self.hand_on(tick, orders, picture["positions"])
+        self.press_on(tick)
+
+    def press_on(self, tick):
+        """Until her next look her quick hand keeps those going who are out for something (hands.Press): it learns here who that is
+        and at what each of them has been sent. And into the record how many had to hear their order again since her last look."""
+        if self.press is None or self.stopped:
+            return
+        self.press.send_out(
+            self.slot,
+            {
+                nr: hands.Goal(WHAT[verb], aim, past)
+                for nr, (verb, aim, past) in self.council.goals().items()
+            },
+        )
+        again = self.press.told(self.slot)
+        if again:
+            units, times = sorted(again), sum(again.values())
+            self.note("event", tick, name="pressed", units=units, times=times)
 
     def strikes_out(self, tick, picture):
         """Her assassins set off: at what, what she reckons with there, and what else she could have gone at. A wave of them
@@ -5239,8 +5270,12 @@ class Seats:
     `make(place, how, say)` builds a Player; `say` prints a line for Daniel. `fresh()` gives what the eye shows by now, or
     None: with it she looks at the fighters of all her places while one of them is at work on its castle (glance)."""
 
-    def __init__(self, make, say, slot=None, also=(), fresh=None, clock=time.perf_counter):
+    def __init__(
+        self, make, say, slot=None, also=(), fresh=None, clock=time.perf_counter, press=None
+    ):
         self.make, self.say, self.slot, self.also = make, say, slot, tuple(also)
+        self.press = press  # her quick hand
+        self.press_said = None  # what last went wrong with it
         self.fresh, self.clock, self.glancing, self.next_glance = fresh, clock, False, None
         # place -> Player; None: the one that looks for her place. One stands ready from the start: for the place Daniel
         # named, else the one that looks for her place - until a match shows where SamurAI sits
@@ -5260,6 +5295,23 @@ class Seats:
         self.players[place].board, self.players[place].roads = self.board, self.roads
         self.players[place].fronts = self.fronts
         self.players[place].between = self.glance
+        self.players[place].press = self.press
+
+    def hear_press(self, view):
+        """What has become of her quick hand since her last view: a command of it that went in without her stamp stops all her
+        places, any other trouble is said - once, not at every view."""
+        if self.press is None:
+            return
+        if self.press.unstamped:
+            for player in self.players.values():
+                player.halt(view.get("tick", 0), "Ein wiederholter Befehl an ihre Männer")
+        trouble, self.press.trouble = self.press.trouble, None
+        if trouble and trouble != self.press_said:
+            self.press_said = trouble
+            self.say(
+                "Takt %s: Ihre schnelle Hand kam nicht durch (%s). Sie versucht es nach dem nächsten Blick wieder."
+                % (view.get("tick"), trouble)
+            )
 
     def glance(self):
         """Between two questions one of her places puts to the game about its castle: the fighters of every place that were
@@ -5315,6 +5367,7 @@ class Seats:
         return say
 
     def step(self, view):
+        self.hear_press(view)
         if (
             view.get("view") != MATCH_VIEW
         ):  # a menu, the lobby, or an eye that does not name the screen
@@ -5391,6 +5444,7 @@ def allies(view):
     }
 
 
+A_SECOND = 1000  # milliseconds
 WAIT_OBJECT_0 = (
     0  # source: WinBase.h WAIT_OBJECT_0 - what a wait answers for a process that has ended
 )
@@ -5433,6 +5487,18 @@ def read_eye(path):
     return view, written
 
 
+def watch_eye(k32, handle, path):
+    """A call for her quick hand: it sleeps until something has been written in the folder `handle` watches - a second at most, so that it
+    sees when it is over -, and gives what the eye shows then, or None."""
+
+    def shown():
+        k32.WaitForSingleObject(handle, A_SECOND)
+        k32.FindNextChangeNotification(handle)
+        return read_eye(path)[0]
+
+    return shown
+
+
 def mark(view, written):
     """What tells one view of the eye from another: the moment its file was written, and its tick, map and screen.
 
@@ -5461,9 +5527,15 @@ def refresh_eye(bridge):
     return True
 
 
+# one at a time: a question to the game, whichever of her two threads asks it, and a line for Daniel - while a question is on its way what
+# the command channel prints goes into its log (main, send)
+CHANNEL = threading.RLock()
+
+
 def say(text):
     line = "%s  %s" % (datetime.datetime.now().strftime("%d.%m.%Y %H:%M:%S"), text)
-    print(line, flush=True)
+    with CHANNEL:
+        print(line, flush=True)
     try:
         os.makedirs(os.path.dirname(LOG), exist_ok=True)
         with io.open(LOG, "a", encoding="utf-8") as f:
@@ -5725,6 +5797,7 @@ def main(argv):
         if ended(k32, running["process"]):
             raise hands.NoAnswer("the game has ended")
         with (
+            CHANNEL,
             io.open(COMMAND_LOG, "a", encoding="utf-8") as lines,
             contextlib.redirect_stdout(lines),
         ):
@@ -5766,7 +5839,8 @@ def main(argv):
             aside=aside,
         )
 
-    player = Seats(make, say, slot, also, fresh=lambda: read_eye(eye_file)[0])
+    press = hands.Press(send)
+    player = Seats(make, say, slot, also, fresh=lambda: read_eye(eye_file)[0], press=press)
     # as a partner: a look with shc beside her (pruefe, zustand) must not lock her out of the command channel
     atexit.register(shc.share_channel().freigeben)
     stale, written = read_eye(eye_file)
@@ -5779,6 +5853,11 @@ def main(argv):
     if change in (None, check.BAD_HANDLE):
         say("Ich kann den Spielordner nicht beobachten (Fehler %d)." % ctypes.get_last_error())
         return 1
+    # her quick hand works beside this loop and sleeps on the eye's folder by itself (hands.Press)
+    beside = k32.FindFirstChangeNotificationW(bridge, False, check.FILE_NOTIFY)
+    if beside not in (None, check.BAD_HANDLE):
+        shown = watch_eye(k32, beside, eye_file)
+        threading.Thread(target=press.work, args=(shown,), name="quick hand", daemon=True).start()
     if slot is None:
         say(
             "SamurAI wartet auf ein Gefecht, in dem sie gewählt ist - als Gegner oder als Verbündete (letzter Kopf in "
@@ -5797,7 +5876,9 @@ def main(argv):
         arr = (check.H * len(handles))(*handles)
         woke = u32.MsgWaitForMultipleObjects(len(handles), arr, False, check.INFINITE, NO_MESSAGES)
         if woke == len(handles) - 1 and proc:
-            shc.empty_command_file()  # her last command must not run in the next game
+            press.close()
+            with CHANNEL:
+                shc.empty_command_file()  # her last command must not run in the next game
             player.closing()
             release_seats(held, bridge)
             say("Das Spiel ist beendet. SamurAI hört auf.")
