@@ -384,8 +384,8 @@ class Aims:
 
     def raids(self, s, enemy, start, counts, have, helpers=0):
         """[Aim] at his houses with these numbers of men, as far as one can tell from afar: each house from its best side, and on the
-        way in and out the fire he has there. `helpers`: so many are there already, and what falls to them falls without
-        these."""
+        way in and out the fire he has there. `helpers`: so many are there already and go on with it. What falls to them until
+        the others can join them is gone then, and what they would do in the same time without these is not theirs."""
         if self.bare.get(enemy, 0) > s["tick"]:
             return []
         scene, houses, gone = s["scene"](), s.get("houses") or {}, self.stopped(s, enemy)
@@ -394,19 +394,23 @@ class Aims:
             if house.owner != enemy or house.kind == raid.CAMP or house.burns:
                 continue
             marks = [scene.marks(tile) for _, tile in sorted(scene.sides(house))[:MEN]]
-            if marks:
-                sides = [([at] * SEEN_FOR, at) for at in marks]
-                blows = assassin.blows_for(house)
-                offers[nr] = wave.Offer(house.worth, blows, sides, same=house.same).after(gone)
+            sides = [([at] * SEEN_FOR, at) for at in marks]
+            blows = assassin.blows_for(house)
+            offers[nr] = wave.Offer(house.worth, blows, sides, same=house.same).after(gone)
         walk, found = apart(start, s["keeps"][enemy]) * assassin.WALK, []
-        without = waves(offers, helpers, scene.fire, 0.0) if helpers else (0.0, 0.0, 0.0)
+        alone = course(offers, helpers, scene.fire)
         for men in counts:
             waits = wait(s, men - have)
             if waits < math.inf and men > 0:
-                gold, ticks, lost = waves(offers, men + helpers, scene.fire, walk + waits)
-                gold, lost = gold - without[0], max(0.0, lost - without[2])
+                # who comes while a wave is under way goes in with the next one
+                there = next((one for one in alone if one.ticks >= walk + waits), alone[-1])
+                begins = max(walk + waits, there.ticks)
+                gold, ticks, lost = waves(there.left, men + there.men, scene.fire, begins)
+                without = by(alone, begins + ticks)
+                gold, lost = gold - without[0] + there.gold, lost - without[1] + there.lost
                 if gold > 0:
-                    found.append(Aim(enemy, "houses", men, gold, walk + ticks, 0.0, lost, waits))
+                    work = begins - waits + ticks
+                    found.append(Aim(enemy, "houses", men, gold, work, 0.0, max(0.0, lost), waits))
         return found
 
     # --- which of all that ---
@@ -434,7 +438,8 @@ class Aims:
 
     def choose(self, s, have, out=None):
         """The Plan for her men at home: which aim, or which two at once, bring most for a tick. `out`: {enemy: Others}, who is
-        out against him already. Those who are there now may set off for one of them, while the others wait for more."""
+        out against him already. Those who are there now may set off for one of them, while the others wait for more; and who
+        waits for more men for a storm may go at his houses until then (meanwhile)."""
         out = out or {}
         self.under_way = []
         found = {
@@ -466,11 +471,36 @@ class Aims:
         total, first, second = best
         if first is None:
             return Plan()
-        # the gold and the peasants for them are no men yet: whoever is missing is raised first
-        now = first if first.men <= have else None
-        more = second if now else first
+        now, more = first, second
+        if first.men > have:
+            # the gold and the peasants for them are no men yet: whoever is missing is raised first
+            now, more, gain = self.meanwhile(s, first, found[first.enemy], have)
+            total += gain
         men = more.men + (now.men if now else 0) if more else 0
         return Plan(now, more, men if men > have else 0, max(0.0, total - now_best))
+
+    @staticmethod
+    def meanwhile(s, later, offers, have):
+        """(what those at home go at until the others are there who are missing for `later`, that aim for those who come after
+        them, how much more gold for a tick that is than to wait). At his lord: they go at his houses, stay at his castle, and
+        for whoever falls there one more has to be raised. His houses fall with him anyway: as likely as he falls they count
+        only for the time he is without them before - within PAYS_BACK a house brings its owner what it is worth."""
+        best = None, later, 0.0
+        for raids in offers if later.what == "lord" else ():
+            if raids.what != "houses" or raids.men > have:
+                continue
+            follow = later.men - raids.men + raids.lost
+            waits = max(raids.work, wait(s, follow - (have - raids.men)))
+            ends = waits + later.work
+            costs = raids.lost * assassin.COSTS
+            # those who wait at home do nothing either: the rent of these men is no loss
+            his = raids.gold + costs + rent(raids.men, raids.work)
+            early = min(1.0, (ends - raids.work) / PAYS_BACK)
+            gold = later.gold + his * (1 - later.chance * (1 - early)) - costs
+            if gold / ends - later.rate > best[2]:
+                then = later._replace(men=max(0, round(follow)), waits=waits)
+                best = raids, then, gold / ends - later.rate
+        return best
 
     # --- what she learns ---
 
@@ -524,21 +554,51 @@ def parts(have):
     return found
 
 
-def waves(offers, men, hits, before):
-    """(gold, ticks, how many men it costs) of one wave after the other at these houses, as many of them as bring most for the time,
-    the `before` ticks until the first one counted in."""
-    left, alive, gold, ticks, lost = dict(offers), float(men), 0.0, 0.0, 0.0
-    best = (0.0, 0.0, 0.0)
-    while left and alive >= 1:
+class After(typing.NamedTuple):
+    """How things stand after a wave: the ticks until then, the gold it has brought and the men it has cost so far, the houses that are
+    left ({number: wave.Offer}) and how many men are."""
+
+    ticks: float
+    gold: float
+    lost: float
+    left: dict
+    men: float
+
+
+def course(offers, men, hits):
+    """[After] of one wave after the other at these houses, before the first of them and after each, as long as one brings anything."""
+    found = [After(0.0, 0.0, 0.0, dict(offers), float(men))]
+    while found[-1].left and found[-1].men >= 1:
+        ticks, gold, lost, left, alive = found[-1]
         count, gain, costs, takes = wave.plan(
             left, int(alive), alive * FULL, hits, assassin.steps, GOLD, LEAST
         )
         if not count:
             break
-        gold, ticks, lost = gold + gain, ticks + takes, lost + costs / FULL
+        gone, fell = max(left[nr].same for nr in count), costs / FULL
+        left = {nr: offer.after(gone) for nr, offer in left.items() if nr not in count}
+        found.append(After(ticks + takes, gold + gain, lost + fell, left, alive - fell))
+    return found
+
+
+def by(states, ticks):
+    """(the gold, how many men it has cost) of a course by so many ticks: of the wave that is under way then as much as is over."""
+    last = states[0]
+    for one in states:
+        if one.ticks > ticks:
+            share = (ticks - last.ticks) / (one.ticks - last.ticks)
+            return last.gold + share * (one.gold - last.gold), last.lost + share * (
+                one.lost - last.lost
+            )
+        last = one
+    return last.gold, last.lost
+
+
+def waves(offers, men, hits, before):
+    """(gold, ticks, how many men it costs) of one wave after the other at these houses, as many of them as bring most for the time,
+    the `before` ticks until the first one counted in."""
+    best = (0.0, 0.0, 0.0)
+    for ticks, gold, lost, _, _ in course(offers, men, hits)[1:]:
         if best[0] <= 0 or gold * (before + best[1]) >= best[0] * (before + ticks):
             best = gold, ticks, lost
-        alive -= costs / FULL
-        gone = max(left[nr].same for nr in count)
-        left = {nr: offer.after(gone) for nr, offer in left.items() if nr not in count}
     return best

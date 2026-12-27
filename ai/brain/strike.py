@@ -215,6 +215,7 @@ class Squad(march.March):
         self.enemy = enemy
         self.onward = onward  # whether they come from another castle, not from her keep
         self.aim = aim  # what they set off for (aims.Aim), None for those she found in the field
+        self.then = None  # what they go at after that with those who follow them (aims.Aim)
         self.planned = tick  # when their way was chosen
         self.inside = inside  # whether they have gathered at his castle
         self.wave = None  # "gathers" while each goes to his last tile out of sight, "works" from when all of them go in
@@ -589,6 +590,8 @@ class Strikes:
         if battle.outmatched_at_home(s, go, FIGHT):
             return
         squad = self._squad(s, go, aim.enemy, aim)
+        if plan.now and plan.more and plan.more.enemy == aim.enemy:
+            squad.then = plan.more
         self.squads.append(squad)
         self.sent.append(squad)
         self.tally["sent"] += len(squad.units)

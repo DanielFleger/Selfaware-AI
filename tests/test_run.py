@@ -4676,6 +4676,20 @@ def test_her_assassins_set_off_together_from_station_to_station_and_she_says_so_
     assert front == Front({1: 6}, {}, {}, comes={1: [(ticks, 6)]}) and ticks > 0 and number == 6
 
 
+def test_who_goes_at_his_houses_until_the_others_come_for_his_lord_says_so():
+    p, said, notes, bridge, world, locked = seated()
+    world.buildings = his_houses(*HIS_CASTLE)
+    strikes, aims = p.council.strikes, run.army.strike.aims
+    then = aims.Aim(1, "lord", 9, 6000, 900, 1.0, 5.0, 1200)
+    first = aims.Aim(1, "houses", 6, 500, 900)
+    strikes.aims.choose = lambda s, have, out=None: aims.Plan(first, then, 15, 0.5)
+    p.step(scene(3, world, monks(1) + assassins()))
+    (line,) = [text for text in said if "ziehen zusammen gegen" in text]
+    assert line.endswith(
+        "Danach warten sie dort auf Verstärkung (9 Mann) und gehen mit ihr an seinen Lord."
+    )
+
+
 def test_a_wave_of_her_assassins_is_said_and_noted_once_with_its_houses_and_what_she_expects():
     p, said, notes, bridge, world, locked = seated()
     there = before_his_castle(p, world)

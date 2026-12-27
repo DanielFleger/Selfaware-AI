@@ -3274,6 +3274,12 @@ class Player:
             )
             % squad.gather
         )
+        if squad.then:
+            waits, goes = ("wartet er", "geht") if one else ("warten sie", "gehen")
+            lines.append(
+                "Danach %s dort auf Verstärkung (%d Mann) und %s mit ihr an seinen Lord."
+                % (waits, squad.then.men, goes)
+            )
         self.say(" ".join(lines))
         self.note(
             "event",

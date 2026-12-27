@@ -193,6 +193,22 @@ def test_when_there_is_a_second_aim_only_those_go_whom_the_first_one_takes():
     assert asked == [(8, {}), (3, {HIS: aims.Others(5)})]
 
 
+def test_those_who_go_at_his_houses_until_the_others_come_know_whom_they_wait_for():
+    later = goes_for("lord", 6, waits=900)
+    strikes, _ = planned(
+        aims.Plan(goes_for("houses", 5), later, 11, 0.5), aims.Plan(None, later, 6)
+    )
+    strikes.decide(picture(range(101, 106)))
+    (squad,) = strikes.squads
+    assert (len(squad.units), squad.aim.what, squad.then) == (5, "houses", later)
+    # what the others go at who have another enemy before them is not theirs
+    first, second = goes_for("lord", 5), goes_for("houses", 3, enemy=OTHER)
+    strikes, _ = planned(aims.Plan(first, second), aims.Plan(second))
+    s = dict(houses=[*CASTLE, *THEIRS], enemies=[HIS, OTHER])
+    strikes.decide(picture(range(101, 109), **s))
+    assert [squad.then for squad in strikes.squads] == [None]
+
+
 def test_who_waits_for_others_goes_as_soon_as_they_are_there():
     strikes, asked = planned(aims.Plan(None, goes_for("lord", 10, waits=600), 10, 0.5))
     s = picture(range(101, 109))

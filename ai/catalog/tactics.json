@@ -367,7 +367,9 @@
     "mil.defend"
    ],
    "lexicon": [
-    "part 8"
+    "part 8",
+    "army_rules.json how_much_a_lord_takes",
+    "army_rules.json nobody_heals"
    ],
    "status": "track",
    "source": "daniel 24.11.2026",
@@ -1043,7 +1045,8 @@
    "lexicon": [
     "army_rules.json fire_reaches_the_camp",
     "army_rules.json enemies_stop_building",
-    "army_rules.json arabian_cost"
+    "army_rules.json arabian_cost",
+    "army_rules.json beside_a_burning_house"
    ],
    "status": "computed",
    "source": "daniel 25.12.2026 (his explanation and his answers of that day)",
@@ -1091,7 +1094,8 @@
    "lexicon": [
     "army_rules.json trebuchet",
     "army_rules.json portable_shield",
-    "army_rules.json moat"
+    "army_rules.json moat",
+    "army_rules.json nobody_heals"
    ],
    "status": "track",
    "source": "daniel 25.12.2026 (his answers on raids, castle, opening and control)",
@@ -1316,7 +1320,8 @@
     "opp.human"
    ],
    "lexicon": [
-    "army_rules.json raid_targets"
+    "army_rules.json raid_targets",
+    "army_rules.json what_stops_recruiting"
    ],
    "status": "track",
    "source": "daniel 25.12.2026 (his answers on raids, castle, opening and control)",
@@ -1339,7 +1344,8 @@
    ],
    "lexicon": [
     "army_rules.json on_the_wall",
-    "army_rules.json dodging"
+    "army_rules.json dodging",
+    "army_rules.json after_the_fight"
    ],
    "status": "track",
    "source": "daniel 25.12.2026 (his answers on raids, castle, opening and control)",
@@ -1360,7 +1366,9 @@
     "mis.multitask",
     "mil.travel_time"
    ],
-   "lexicon": [],
+   "lexicon": [
+    "army_rules.json whom_shooters_choose"
+   ],
    "status": "track",
    "source": "daniel 25.12.2026 (his answers on raids, castle, opening and control)",
    "seen_by_daniel": false

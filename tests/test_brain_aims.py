@@ -32,6 +32,8 @@ CASTLE = [
     house(4, HOVEL, (238, 186)),
 ]
 THEIRS = [house(21, GRANARY, (235, 160), owner=OTHER), house(22, MARKET, (255, 158), owner=OTHER)]
+# more of his than a few men have done with before others can join them
+VILLAGE = [house(40 + n, POST, (222 + 9 * (n % 6), 214 + 9 * (n // 6))) for n in range(12)]
 
 
 def picture(foes=(), houses=CASTLE, tick=LATE, means=PLENTY, **more):
@@ -452,7 +454,7 @@ def test_the_time_of_her_men_is_worth_something_too():
 
 
 def test_the_houses_of_a_lord_who_is_about_to_fall_are_left_to_fall_with_him():
-    s, reckoning = picture(foes=guard(8)), aims.Aims()
+    s, reckoning = picture(foes=guard(8), houses=[*CASTLE, *VILLAGE]), aims.Aims()
 
     def houses(helpers):
         return [
@@ -529,6 +531,11 @@ def test_where_nothing_was_worth_it_on_the_spot_nothing_is_from_afar():
 def test_what_burns_and_what_nobody_gets_at_is_no_house_to_go_at():
     burning = [house(1, GRANARY, (242, 214), burns=True), house(7, raid.CAMP, (250, 208))]
     assert aims.Aims().raids(picture(houses=burning), HIS, HOME, [8], 8) == []
+    # and one with other houses all around it
+    s = picture(houses=[house(1, GRANARY, (242, 214))])
+    assert aims.Aims().raids(s, HIS, HOME, [8], 8)
+    s["scene"]().sides = lambda _house: []
+    assert aims.Aims().raids(s, HIS, HOME, [8], 8) == []
 
 
 def test_wave_after_wave_as_long_as_it_brings_more_for_the_time():
@@ -823,6 +830,77 @@ def test_what_those_who_are_missing_bring_is_what_she_would_not_have_without_the
     assert plan.gain == pytest.approx(5000 / 500 - 200 / 100)
 
 
+def aim(what, men, gold, work, chance=0.0, lost=0.0, waits=0.0):
+    return aims.Aim(HIS, what, men, gold, work, chance, lost, waits)
+
+
+def test_who_waits_for_a_storm_goes_at_his_houses_until_the_others_are_there(monkeypatch):
+    s = picture(means=PLENTY)
+    # twenty men take him, ten are there: 600 ticks; until then they tear down for 500 gold
+    raids, him = aim("houses", 10, 500, 400), aim("lord", 20, 6000, 1000, 1.0, waits=600.0)
+    reckoning = aims.Aims()
+    monkeypatch.setattr(reckoning, "offers", lambda *_told: [raids, him])
+    plan = reckoning.choose(s, 10)
+    assert (plan.now, plan.more.what, plan.more.men, plan.men) == (raids, "lord", 10, 20)
+    # what she says about it: with those who are missing it is that much more than what the ten could do by themselves
+    early = (1600 - 400) / aims.PAYS_BACK
+    torn = 500 + aims.rent(10, 400)
+    assert plan.gain == pytest.approx((6000 + torn * early) / 1600 - 500 / 400)
+    # with enough of them at home they go at him at once
+    assert reckoning.choose(s, 20).now is him
+
+
+def test_what_falls_with_his_lord_anyway_counts_for_the_time_he_is_without_it():
+    s, houses = picture(means=PLENTY), aim("houses", 10, 960, 400)
+    torn = 960 + aims.rent(10, 400)
+
+    def more(chance, work):
+        him = aim("lord", 20, 6000, work, chance, waits=600.0)
+        now, _, gain = aims.Aims.meanwhile(s, him, [houses], 10)
+        return (gain + him.rate) * (600 + work) - 6000 if now else 0.0
+
+    # his lord falls as sure as anything 1,200 ticks after them, or a whole PAYS_BACK
+    assert more(1.0, 1000) == pytest.approx(torn * 1200 / aims.PAYS_BACK)
+    assert more(1.0, aims.PAYS_BACK) == pytest.approx(torn)
+    # if he may stand after it, too, what they have torn down is a loss to him for good
+    assert more(0.5, 1000) == pytest.approx(torn * (0.5 + 0.5 * 1200 / aims.PAYS_BACK))
+
+
+def test_for_whoever_falls_at_his_houses_one_more_has_to_be_raised_for_his_lord():
+    s, him = picture(means=PLENTY), aim("lord", 20, 6000, 9000, 1.0, waits=600.0)
+    now, then, _ = aims.Aims.meanwhile(s, him, [aim("houses", 10, 900, 400, lost=2.0)], 10)
+    assert now and (then.men, then.waits) == (12, pytest.approx(aims.wait(s, 12)))
+    # two men cost their price and 120 ticks of everything: that much his houses have to bring
+    delay = 2 * assassin.COSTS + 120 * him.rate
+    for gold, goes in ((delay * 1.3, True), (delay * 0.7, False)):
+        net = gold - 2 * assassin.COSTS - aims.rent(10, 400)
+        found = aims.Aims.meanwhile(s, him, [aim("houses", 10, net, 400, lost=2.0)], 10)
+        assert (found[0] is not None) == goes, gold
+
+
+def test_who_stays_at_home_meanwhile_need_not_be_raised_any_more():
+    s, him = picture(means=PLENTY), aim("lord", 20, 6000, 1000, 1.0, waits=600.0)
+    now, then, _ = aims.Aims.meanwhile(s, him, [aim("houses", 6, 500, 400)], 10)
+    # fourteen follow the six, and four of them are at home
+    assert now and (then.men, then.waits) == (14, aims.wait(s, 10))
+
+
+def test_when_the_others_are_there_soon_nobody_goes_at_his_houses_first():
+    s = picture(means=PLENTY)
+    him, houses = aim("lord", 11, 6000, 1000, 1.0, waits=60.0), aim("houses", 10, 500, 2000)
+    # they would be at it for 2,000 ticks, and the one who is missing is there after 60
+    assert aims.Aims.meanwhile(s, him, [houses], 10) == (None, him, 0.0)
+
+
+def test_only_who_is_there_goes_at_his_houses_and_only_before_a_storm():
+    s = picture(means=PLENTY)
+    him, houses = aim("lord", 20, 6000, 1000, 1.0, waits=600.0), aim("houses", 11, 900, 400)
+    assert aims.Aims.meanwhile(s, him, [houses, him], 10) == (None, him, 0.0)
+    # more men for his houses: what a few of them tear down now does not stand any more for all of them
+    many, few = aim("houses", 20, 6000, 1000, waits=600.0), aim("houses", 10, 900, 400)
+    assert aims.Aims.meanwhile(s, many, [few], 10) == (None, many, 0.0)
+
+
 def test_a_wave_leaves_fewer_men_for_the_next_one(monkeypatch):
     # every wave takes one house and costs them six tenths of a man
     asked, full = [], assassin.FULL
@@ -857,11 +935,59 @@ def test_how_many_go_at_his_houses_together_and_how_long_it_is_until_the_first_b
 
     monkeypatch.setattr(aims, "waves", waves)
     walk = aims.apart(HOME, s["keeps"][HIS]) * assassin.WALK
-    (now, later) = reckoning.raids(s, HIS, HOME, [4, 9], 4, helpers=3)
-    waits = aims.wait(s, 5)
-    # those who are there already go on without them; what the others add is theirs
-    assert asked == [(3, 0.0), (4 + 3, walk), (9 + 3, walk + waits)]
+    (now, later) = reckoning.raids(s, HIS, HOME, [4, 9], 4)
+    assert asked == [(4, walk), (9, walk + aims.wait(s, 5))]
     assert (now.gold, later.gold) == (400, 900) and (now.lost, later.lost) == (1.0, 2.25)
+    assert now.work == later.work == walk + 50, "the waiting is told by itself"
+
+
+def test_who_comes_to_those_at_his_houses_goes_in_with_their_next_wave(monkeypatch):
+    s, reckoning, asked = picture(), aims.Aims(), []
+    walk = aims.apart(HOME, s["keeps"][HIS]) * assassin.WALK
+    theirs = [
+        aims.After(0.0, 0, 0.0, "all", 3.0),
+        aims.After(walk - 100, 100, 0.2, "most", 2.8),
+        aims.After(walk + 900, 400, 0.6, "some", 2.4),
+        aims.After(walk + 2900, 800, 1.0, "none", 2.0),
+    ]
+    monkeypatch.setattr(aims, "course", lambda offers, men, hits: theirs)
+
+    def waves(left, men, hits, before):
+        asked.append((left, men, before))
+        return 1000.0, 1000.0, 0.7
+
+    monkeypatch.setattr(aims, "waves", waves)
+    (one,) = reckoning.raids(s, HIS, HOME, [4], 4, helpers=3)
+    assert asked == [("some", 4 + 2.4, walk + 900)] and one.work == walk + 900 + 1000
+    # in the same time the others would have done half of their next wave without them
+    assert (one.gold, one.lost) == (pytest.approx(1000 - 200), pytest.approx(0.7 - 0.2))
+    # whoever is not raised yet comes later still
+    late = aims.wait(s, 2)
+    theirs[2] = theirs[2]._replace(ticks=walk + late / 2)
+    asked.clear()
+    (one,) = reckoning.raids(s, HIS, HOME, [4], 2, helpers=3)
+    assert asked == [("none", 4 + 2.0, walk + 2900)] and one.waits == late < 2900
+    # and to those who have done with it they come when they come
+    del theirs[2:], asked[:]
+    (one,) = reckoning.raids(s, HIS, HOME, [4], 4, helpers=3)
+    assert asked == [("most", 4 + 2.8, walk)] and (one.gold, one.work) == (1000, walk + 1000)
+
+
+def test_two_men_more_at_his_houses_bring_what_would_not_fall_without_them():
+    s, reckoning = picture(houses=[*CASTLE, *VILLAGE]), aims.Aims()
+
+    def more(helpers):
+        return sum(one.gold for one in reckoning.raids(s, HIS, HOME, [2], 2, helpers))
+
+    # the first two take what they can get; of what eight others do anyway nothing is theirs
+    assert more(0) > 2 * more(2) > 2 * more(4) > 0 == more(8)
+
+
+def test_of_a_wave_that_is_under_way_as_much_counts_as_is_over():
+    states = [aims.After(0.0, 0, 0, {}, 5), aims.After(200.0, 100, 1, {}, 4)]
+    states.append(aims.After(300.0, 200, 3, {}, 2))
+    assert [aims.by(states, ticks) for ticks in (0, 100, 200)] == [(0, 0), (50, 0.5), (100, 1)]
+    assert [aims.by(states, ticks) for ticks in (250, 300, 900)] == [(150, 2), (200, 3), (200, 3)]
 
 
 def test_where_nobody_knows_his_lord_there_is_no_way_to_him():
