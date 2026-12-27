@@ -605,6 +605,17 @@ def test_at_his_castle_only_who_fights_hand_to_hand_comes_at_them_and_it_grows_b
     assert {takes for _, _, takes in grown} == {spear}
 
 
+def test_whom_they_have_brought_down_by_then_neither_fights_nor_shoots():
+    s, reckoning = picture(foes=guard(3) | guard(4, ARCHER, first=700)), aims.Aims()
+    entry = reckoning.way(s, HIS, HOME).entry
+    everybody, fewer = (
+        reckoning.castle(s, HIS, entry, LATE, but=fallen) for fallen in ((), (500, 701, 702))
+    )
+    assert (len(everybody.comes), len(fewer.comes)) == (3, 2)
+    shoot = [{nr for seen in castle.sees for nr in seen} for castle in (everybody, fewer)]
+    assert shoot == [{700, 701, 702, 703}, {700, 703}]
+
+
 def test_a_storm_with_men_who_are_missing_comes_later_and_to_a_castle_that_has_grown(monkeypatch):
     s, reckoning, asked = picture(foes=guard(8)), aims.Aims(), []
     walk = (len(reckoning.way(s, HIS, HOME).walk) - 1) * assassin.PACE

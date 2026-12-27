@@ -93,6 +93,7 @@ def test_the_last_enemy_has_fallen_when_one_lord_after_the_other_has():
     looked = [aim(4, 2000.0), aim(4, 900.0, waits=300.0), aim(5, 1000.0, chance=0.5)]
     # at place 4 the faster way, at place 5 two storms
     assert mason.lasts(looked, [4, 5]) == pytest.approx(1200 + 2000)
+    assert mason.lasts(looked, [4]) == pytest.approx(1200)
     assert mason.lasts(looked, []) == 0
 
 
@@ -146,8 +147,11 @@ def test_without_anybody_to_dig_beside_the_bridge_a_wall_shuts_nobody_out_and_is
     assert len(beside) == CREW
     him.look(200, ring.laid(walled, moat=beside))
     assert him.holds == mason.HOLDS["wall"]
-    # once they are dug nobody is needed for it
-    assert due(him, ring.laid(m, moat=beside), fears(99999), crew=0).lay
+    # once they are dug nobody is needed for it, and nobody who stands about is sent there for it
+    for crew in (0, CREW):
+        threat = fears(2 * worth(price(walls(him, m))))  # so little that the wall alone is enough
+        work = due(him, ring.laid(m, moat=beside), threat, crew=crew)
+        assert work.lay and work.men == 0
 
 
 def test_it_saves_no_more_than_comes_in_while_it_holds_an_army_up():
@@ -227,9 +231,31 @@ def test_what_she_lacks_is_bought_when_the_ring_is_worth_that_price_too():
     assert due(him, m, fears(worth(dear * 1.1)), POOR).lack == pytest.approx(needs)
     half = {ware: n / 2 for ware, n in needs.items()}
     assert due(him, m, fears(worth(dear * 1.1)), half).lack == pytest.approx(half)
-    # nor what the market does not sell
+    # nor what the market does not sell - unless she has enough of that
     closed = {STONE: None, WOOD: 4}
     assert due(him, m, fears(worth(dear * 1.1)), POOR, buys=closed).lack[STONE] == 0
+    no_wood, has = {STONE: 14, WOOD: None}, {STONE: 0, WOOD: 1000}
+    assert due(him, m, fears(worth(dear * 1.1)), has, buys=no_wood).lack == {
+        STONE: pytest.approx(needs[STONE]),
+        WOOD: 0,
+    }
+
+
+def test_the_wall_right_before_the_second_one_belongs_to_both():
+    """In the south the ground is stony: no moat can be dug there, so a second wall stands behind the first."""
+    m, found = land.plan(land.meadow(q=(0, 34, 60, 60)))
+    him = mason.Mason()
+    him.ring, m = found, ring.laid(m)
+    parts, before = him.missing(m), ring.around(found.second, 1)
+    assert parts["low"] and parts["back"] and parts["second"]
+    for name in ("low", "back"):
+        for part in parts[name]:
+            touches = not before.isdisjoint(map(cell, ring.course(part.start, part.end)))
+            assert touches == (name == "back")
+    # against assassins alone the rest of the low wall is not needed
+    work = due(him, m, fears(climbers=10**6), more=200)
+    assert set(parts["back"]) | set(parts["second"]) <= set(work.lay)
+    assert set(parts["low"]).isdisjoint(work.lay)
 
 
 def test_behind_the_row_that_closes_the_moat_only_those_dig_who_have_nothing_better_to_do():
@@ -241,7 +267,7 @@ def test_behind_the_row_that_closes_the_moat_only_those_dig_who_have_nothing_bet
     work = due(him, m, fears(climbers=3000), crew=7, more=60)
     assert (work.lay, work.men) == ([], 7)
     done = due(him, land.moated(m, him.ring), fears(climbers=3000), crew=7, more=60)
-    assert (done.lay, done.men) == ([], 0)
+    assert (done.lay, done.men, done.gain) == ([], 0, 0)
 
 
 # --- what is ordered ---
@@ -299,6 +325,12 @@ def test_where_an_enemy_stands_nothing_is_ordered_and_it_counts_as_no_refusal():
         found = him.orders(work, RICH, lambda tile: tile == gate.start)
         assert found == work.lay[1:] or gate not in found
     assert gate in him.orders(work, RICH)
+    # one end of a wall is enough
+    wall = max((part for part in work.lay if part.kind == "wall"), key=lambda part: part.tiles)
+    only = work._replace(lay=[wall])
+    for end in (wall.start, wall.end):
+        assert him.orders(only, RICH, lambda tile, end=end: tile == end) == []
+    assert him.orders(only, RICH) == [wall]
 
 
 # --- the moat ---
@@ -314,15 +346,15 @@ def test_a_marked_tile_can_be_dug_at_once_and_one_without_a_mark_at_the_next_loo
     assert who == [61] and cell(tile) in marked
     assert him.spades(m, {}, []) == {}
     # the game has taken all of them but one, look after look
-    refused = marked[0]
+    refused = next(c for c in marked if c in him.ring.first)
     for _look in range(mason.REFUSED):
         assert refused in him.ring.strip
         seen = ring.laid(ground)
-        for c in marked[1:]:
+        for c in set(marked) - {refused}:
             seen.logic[c] |= ring.PLANNED
         him.strokes(seen, 6)
     assert refused not in him.ring.strip and refused not in him.ring.first
-    assert set(marked[1:]) <= him.ring.strip
+    assert set(marked) - {refused} <= him.ring.strip
 
 
 def test_with_nobody_to_dig_no_ground_is_marked():
@@ -353,6 +385,16 @@ def test_a_moat_alone_holds_an_army_up_for_as_long_as_digging_across_takes():
     built = land.ordered(built, him.ring, back) if back else built
     shut = him.look(100, land.moated(built, him.ring))
     assert (shut, him.holds) == (True, mason.HOLDS["moat"])
+
+
+def test_where_the_second_wall_is_missing_the_moat_holds_nobody_up_yet():
+    m, found = land.plan(land.meadow(q=(0, 34, 60, 60)))
+    him = mason.Mason()
+    him.ring = found
+    walled = land.moated(land.finished(m, found, ("gate", "bridge", "wall", "moat")), found)
+    assert (him.look(100, walled), him.holds) == (False, mason.HOLDS["wall"])
+    both = land.moated(land.finished(m, found), found)
+    assert (him.look(500, both), him.holds) == (True, sum(mason.HOLDS.values()))
 
 
 def test_an_assassin_who_came_in_before_it_closed_is_reckoned_with_for_a_while():
@@ -387,9 +429,11 @@ def on_the_meadow(him, monkeypatch, mates=(), foe=(30, 58), drawing=None, house=
 def test_a_plan_is_made_beside_her_looks_and_then_her_ring_is_there(monkeypatch):
     him = mason.Mason()
     assert not (him.asked or him.planning() or him.ready() or him.none)
+    assert (him.holds, him.shut, him.looked) == (0, False, None)
     on_the_meadow(him, monkeypatch)
     assert him.asked and not him.planning()
     assert him.ready() and not him.none and him.trouble is None
+    assert him.ready(), "it stays there, however often she asks"
     # its gate looks to the south, where her enemy is
     assert him.ring.gate.bridge and him.ring.gate.front[1] > DOOR[1]
     (left, right), (top, bottom) = him.sides()
@@ -434,6 +478,10 @@ def test_a_ring_that_shuts_a_mate_off_from_her_enemy_is_not_built(monkeypatch):
     alone = mason.Mason()
     on_the_meadow(alone, monkeypatch, drawing=drawing, house=(28, 26, 4))
     assert alone.ready() and not him.ready() and him.none and him.trouble is None
+    # on an open meadow he walks around it
+    beside = mason.Mason()
+    on_the_meadow(beside, monkeypatch, [land.spot(30, 2)])
+    assert beside.ready()
 
 
 def test_before_anything_is_ordered_a_ring_is_planned_anew_when_her_town_has_outgrown_it():
