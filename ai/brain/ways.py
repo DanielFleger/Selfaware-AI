@@ -45,6 +45,7 @@ use fits and onward, which know only where he was seen. A foreign worker's goal 
 
 from array import array
 from bisect import bisect_right, insort
+from copy import copy
 from heapq import heappop, heappush
 from itertools import islice
 
@@ -74,6 +75,7 @@ CLOSED = SEA | BORDER | ROCK | BUILT | TREE | RIVER | MERLON | HOPS | DAIRY | MO
 LAID = STOCK | WALL | BUILT | HOPS | DAIRY | KEEP  # what a building puts on its tiles
 SITE = TREE | ROCK | WALL | STAIRS | MERLON | MOAT  # source: placeBuilding 0x005162D0 - what goes when one builds
 CLIFF = 16  # source: 0x004999C0 - a step up or down of more than this is none
+LEVEL = 8  # source: removeMoat 0x005113F0 - the height of a tile whose moat was filled in
 
 # Building types. source: OpenSHC BuildingType.hpp
 STOCKPILE, ARMOURY, GRANARY, ORCHARD, BRIDGE, SIEGE_TOWER, KEEP_DOOR = 10, 11, 19, 32, 49, 69, 73
@@ -511,6 +513,17 @@ class Ways:
             if closed:
                 steps &= ~(1 << slant)
         return steps
+
+    def filled(self, cells):
+        """A copy of the map on which these cells of a moat are land again, low and level. source: removeMoat 0x005113F0"""
+        new = copy(self)
+        new.link, new.logic, new.height = self.link[:], self.logic[:], self.height[:]
+        for place in cells:
+            new.logic[place] &= ~MOAT
+            new.height[place] = LEVEL
+        for place in {place + off for place in cells for off in AROUND}:
+            new._relink(place)
+        return new
 
     # ---- the way
 
