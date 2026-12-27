@@ -222,10 +222,16 @@ class Squad(march.March):
         return self.wave is None and self.poor
 
 
+def strength(units, health):
+    """So many men in full health are these worth. None of them heals: who has a third left does a third of the work, and whoever
+    counts on him as on a whole man sends too few. `health`: {unit: what he has left}."""
+    return sum(health.get(nr, FULL) for nr in units) / FULL
+
+
 class Storming(typing.NamedTuple):
     """Assassins of hers who are at an enemy's lord."""
 
-    men: int
+    men: float  # what they are worth (strength)
     chance: float  # how likely he falls to them
     ready: bool  # whether most of them stand on the last tile out of sight
     runs: bool  # whether they have left it
@@ -248,8 +254,9 @@ class Front(typing.NamedTuple):
     """What her other places have to know of the assassins of one place. Two places at the same castle act as one: each counts the
     men of both when it thinks of his lord, and when one of them begins the other one comes along."""
 
+    # how many: what they are worth (strength)
     out: dict  # enemy -> how many are out against him
-    beside: dict  # enemy -> the tiles of those who are at his castle
+    beside: dict  # enemy -> how many are at his castle
     storms: dict  # enemy at whose lord they are -> Storming
     wounds: dict = {}  # enemy -> the health they have taken off his lord
     comes: dict = {}  # enemy -> [(in how many ticks, how many)] of those who are on the way to his castle
@@ -261,12 +268,15 @@ def heard(fronts, me):
     for place, front in sorted(fronts.items()):
         if place == me:
             continue
-        for name, his in (("struck", front.out), ("wounds", front.wounds)):
+        for name, his in (
+            ("struck", front.out),
+            ("wounds", front.wounds),
+            ("beside", front.beside),
+        ):
             for enemy, number in his.items():
                 s[name][enemy] = s[name].get(enemy, 0) + number
-        for name, his in (("beside", front.beside), ("comes", front.comes)):
-            for enemy, those in his.items():
-                s[name].setdefault(enemy, []).extend(those)
+        for enemy, those in front.comes.items():
+            s["comes"].setdefault(enemy, []).extend(those)
         for enemy, at_him in front.storms.items():
             known = s["stormed"].get(enemy)
             s["stormed"][enemy] = known.and_(at_him) if known else at_him
@@ -303,6 +313,7 @@ class Press:
         # the way from where they gathered, the number of its last tile out of sight, and the ticks all of it takes
         self.way, self.last, self.ticks = entry, 0, 0.0
         self.tree = None  # the ways of all of them from where they gathered (cover.Tree)
+        self.far = None  # how many tiles it is from anywhere to the end of the way in (cover.Scene.to_go), once it runs
         self.chance = reckoned[1]  # how likely he falls, as it stands at this look
         self.luck = None  # so many times the losses she had reckoned did it cost, once it is over
 
@@ -368,27 +379,32 @@ class Strikes:
                 found.setdefault(squad.enemy, []).extend(squad.units)
         return found
 
-    def storms_at(self, positions):
+    def storms_at(self, positions, health):
         """{enemy at whose lord they are: Storming}, for her other places."""
         found = {}
         for squad in self.squads:
             press = squad.storm
             if press:
-                tiles = [tuple(positions[nr]) for nr in squad.units if nr in positions]
+                there = [nr for nr in squad.units if nr in positions]
                 those = Storming(
-                    len(squad.units), press.chance, press.ready, press.runs, press.entry, tiles
+                    strength(there, health),
+                    press.chance,
+                    press.ready,
+                    press.runs,
+                    press.entry,
+                    [tuple(positions[nr]) for nr in there],
                 )
                 found[squad.enemy] = (
                     found[squad.enemy].and_(those) if squad.enemy in found else those
                 )
         return found
 
-    def on_the_way_to(self, enemy, positions, but=None):
+    def on_the_way_to(self, enemy, positions, health, but=None):
         """[(in how many ticks, how many)] of those who are on the way to his castle, without the squad `but`."""
         return [
             (
                 apart(positions[raid.middle_of(squad.units, positions)], squad.gather) * WALK,
-                len(squad.units),
+                strength(squad.units, health),
             )
             for squad in self.squads
             if squad is not but and squad.enemy == enemy and not squad.inside
@@ -407,19 +423,22 @@ class Strikes:
             if squad.storm:
                 gone = 1 - (1 - gone) * (1 - squad.storm.chance)
             else:
-                men += len(squad.units)
+                men += strength(squad.units, s.get("health", {}))
             found[squad.enemy] = aims.Others(men, gone)
-        return found
+        return {enemy: aims.Others(round(men), gone) for enemy, (men, gone) in found.items()}
 
-    def front(self, positions):
+    def front(self, s):
         """All that of them as her other places have to know it (Front)."""
-        beside = {
-            enemy: [positions[nr] for nr in units if nr in positions]
-            for enemy, units in self.at_hand().items()
+        positions, health = s["positions"], s.get("health", {})
+        out = {}
+        for squad in self.squads:
+            out[squad.enemy] = out.get(squad.enemy, 0) + strength(squad.units, health)
+        beside = {enemy: strength(units, health) for enemy, units in self.at_hand().items()}
+        comes = {
+            squad.enemy: self.on_the_way_to(squad.enemy, positions, health) for squad in self.squads
         }
-        comes = {squad.enemy: self.on_the_way_to(squad.enemy, positions) for squad in self.squads}
-        storms = self.storms_at(positions)
-        return Front(self.struck(), beside, storms, dict(self.aims.wounds), comes)
+        storms = self.storms_at(positions, health)
+        return Front(out, beside, storms, dict(self.aims.wounds), comes)
 
     def claims(self):
         """The houses they go at, for the slaves of all her places: {house number: 1.0}."""
@@ -436,7 +455,7 @@ class Strikes:
         """What her men at home do next (aims.Plan), None before the map and the lists are there. Reckoned anew every SURVEY
         ticks, when one of them is gone, when a lord has fallen, and when others have set off for an enemy, are at his lord or have
         left him."""
-        have = len(self._near(s))
+        have = round(strength(self._near(s), s.get("health", {})))
         if s.get("houses") is None or s.get("scene") is None:
             return None
         there = self._others(s)
@@ -521,22 +540,31 @@ class Strikes:
         """Those who wait at her keep set off when that brings more than to wait for others (aims.py), or as soon as those are
         there for whom it was worth waiting. Not while an enemy stands at her keep - then they fight there -, and not while an
         army comes at her that would take her keep without them."""
-        near = self._near(s)
+        near, health = self._near(s), s.get("health", {})
         if not near or s["me"] in s["threats"]:
             return
-        plan = self.plan(s)
-        aim = plan.now or (plan.more if plan.more and len(near) >= plan.men else None)
+        have, plan = round(strength(near, health)), self.plan(s)
+        aim = plan.now or (plan.more if plan.more and have >= plan.men else None)
         if aim is not None and self.planned[0] < s["tick"]:
             self.planned = None  # once more as things stand now, before they go
             plan = self.plan(s)
-            aim = plan.now or (plan.more if plan.more and len(near) >= plan.men else None)
+            aim = plan.now or (plan.more if plan.more and have >= plan.men else None)
         if aim is None:
             return
         # who is there beyond those it takes waits for the next aim - or comes along when there is none
-        number = aim.men if plan.now is None or plan.more else len(near)
-        if battle.outmatched_at_home(s, near[:number], FIGHT):
+        go = near
+        if plan.now is None or plan.more:
+            go = next(
+                (
+                    near[:number]
+                    for number in range(1, len(near))
+                    if round(strength(near[:number], health)) >= aim.men
+                ),
+                near,
+            )
+        if battle.outmatched_at_home(s, go, FIGHT):
             return
-        squad = self._squad(s, near[:number], aim.enemy, aim)
+        squad = self._squad(s, go, aim.enemy, aim)
         self.squads.append(squad)
         self.sent.append(squad)
         self.tally["sent"] += len(squad.units)
@@ -907,19 +935,20 @@ class Strikes:
         this castle, hers and those of her other places, and those she raises for it. What a wave brings in the meantime
         counts, and whom it costs is gone."""
         enemy, tick = squad.enemy, s["tick"]
-        coming = self.on_the_way_to(enemy, s["positions"], but=squad)
+        coming = self.on_the_way_to(enemy, s["positions"], s.get("health", {}), but=squad)
         coming += (s.get("comes") or {}).get(enemy, ())
         plan = self.planned[2] if self.planned else None
         if plan and plan.more and plan.more.enemy == enemy:
             walk = apart(s["home"], s["keeps"][enemy]) * WALK
             coming.append((plan.more.waits + walk, plan.men))
-        best, more = 0.0, 0
+        best, more = 0.0, 0.0
         left = press.men[: max(0, len(men) - math.ceil(wave_.lost / FULL))]
         for ticks, number in sorted(coming):
             more += number
             begins = max(ticks, wave_.ticks)
             castle = self.aims.castle(s, enemy, press.entry, tick + begins)
-            brings = self.aims.expect(castle, left + castle.fresh(more), press.worth - wave_.gain)
+            troop = left + castle.fresh(round(more))
+            brings = self.aims.expect(castle, troop, press.worth - wave_.gain)
             best = max(best, (wave_.gain + brings[0]) / (begins + brings[3]))
         return best
 
@@ -936,7 +965,7 @@ class Strikes:
         """What it brings when all of these go at his lord from here (Press), on the way that costs all of them together least;
         None when no way leads to him. When those of another place are at him already these go in with them, from the same last
         tile out of sight."""
-        beside, positions = aims.beside(lord), s["positions"]
+        beside, positions = scene.strikes_at(lord), s["positions"]
         at_him = (s.get("stormed") or {}).get(enemy)
         entry = at_him.entry if at_him and apart(at_him.entry[-1], lord) <= aims.MOVED else []
         # each shooter shoots at one of them: the fire on the way costs them once, the time costs every one of them
@@ -955,7 +984,7 @@ class Strikes:
         entry = way[last:]
         castle = self.aims.castle(s, enemy, entry, s["tick"] + far)
         troop = [(0, health.get(nr, FULL)) for nr in men]
-        troop += castle.fresh(len((s.get("beside") or {}).get(enemy, ())))
+        troop += castle.fresh(round((s.get("beside") or {}).get(enemy, 0)))
         worth = aims.prize(s, enemy)
         reckoned = self.aims.expect(castle, troop, worth)
         full = self.aims.full(s, enemy)
@@ -995,7 +1024,9 @@ class Strikes:
         scene, health = s["scene"](), s.get("health", {})
         others = (s.get("stormed") or {}).get(squad.enemy)
         mates = others.tiles if others else ()
-        beside = sum(apart(positions[nr], lord) <= 1 for nr in squad.units)
+        theirs = FULL * others.men / len(mates) if mates else 0.0  # what each of these has left
+        reach = set(scene.strikes_at(lord))
+        beside = sum(tuple(positions[nr]) in reach for nr in squad.units)
         if press.beside:
             since, number = press.beside
             blows = (number + beside) / 2 * (tick - since) * FIGHT["melee"][ASSASSIN][LORD]
@@ -1014,10 +1045,14 @@ class Strikes:
             together = press.ready and (not others or others.ready)
             if not (together or found_out or (others and others.runs)):
                 return None
-        troop = [(self._gone(press, positions[nr]), health.get(nr, FULL)) for nr in squad.units]
-        troop += [(self._gone(press, tile), FULL) for tile in mates]
+        if press.far is None:
+            press.far = scene.to_go(press.entry[-1])
+        troop = [
+            (self._gone(press, positions[nr], reach), health.get(nr, FULL)) for nr in squad.units
+        ]
+        troop += [(self._gone(press, tile, reach), theirs) for tile in mates]
         castle = self.aims.castle(s, squad.enemy, press.entry, tick)
-        brings = self.aims.expect(castle, troop, press.worth)
+        brings = self.aims.expect(castle, troop, press.worth, press.runs)
         press.chance = brings[1]
         if brings[0] <= -castle.leaving(troop) * GOLD:
             return self._break_off(s, squad)
@@ -1043,10 +1078,20 @@ class Strikes:
         return None
 
     @staticmethod
-    def _gone(press, here):
-        """Which step of the way in somebody on this tile is at; below 0 when he is still so far behind its first tile."""
+    def _gone(press, here, reach):
+        """Which step of the way in somebody on this tile is at: that of its nearest tile, less the tiles he has to go more than
+        from there; so it is below 0 for who is still behind the first one. Who strikes his lord, from whichever side (`reach`:
+        cover.strikes_at), has come all the way - who stands under him before the wall of his keep has not. The game does not
+        lead all of them the way she reckoned with. In probe 17 (27.12.2026) three of 13 went around the other side of his
+        castle. She counted them by how far they were from the first tile, as farther behind with every step they took, and
+        left a storm she was winning."""
+        if tuple(here) in reach:
+            return len(press.entry) - 1
         near = min(range(len(press.entry)), key=lambda n: (apart(press.entry[n], here), -n))
-        return near if apart(press.entry[near], here) <= CLOSE else -apart(press.entry[0], here)
+        left, from_there = press.far.cost(here), press.far.cost(press.entry[near])
+        if left is None or from_there is None:
+            return near - apart(press.entry[near], here)
+        return near + int(from_there - left)
 
     def _break_off(self, s, squad, rests=RESTS):
         """They leave: it costs more to go on than it brings."""
@@ -1059,8 +1104,9 @@ class Strikes:
         press, squad.storm = squad.storm, None
         if press.runs and (how == "fails" or (how == "wins" and press.beside)):
             others = (s.get("stormed") or {}).get(squad.enemy)
-            health, mates = s.get("health", {}), len(others.tiles) if others else 0
-            left = sum(health.get(nr, FULL) for nr in squad.units) + FULL * mates
+            left = FULL * (
+                strength(squad.units, s.get("health", {})) + (others.men if others else 0)
+            )
             lost = sum(his for _, his in press.men) - left
             lord = press.left if how == "fails" else 0.0
             press.luck = self.aims.learn(press.castle, press.men, lord, max(0.0, lost))
@@ -1313,6 +1359,7 @@ class Strikes:
         his shooters hit them."""
         positions, kinds, foes = s["positions"], s["hostile_kinds"], self._foes(s)
         lord = self._lord(s, squad.enemy)
+        at_lord = set(s["scene"]().strikes_at(lord)) if squad.storm else ()
         far = {
             foe: min(apart(tile, positions[nr]) for nr in squad.units) for foe, tile in foes.items()
         }
@@ -1347,7 +1394,7 @@ class Strikes:
                 if apart(positions[nr], tile) <= HELP
                 and not (self.goal.get(nr, ("",))[0] == "foe" and self.goal[nr][1] in at_him)
                 # who has come to his lord strikes at him, whoever strikes at them
-                and not (squad.storm and apart(positions[nr], lord) <= 1)
+                and tuple(positions[nr]) not in at_lord
             ]
             others.sort(key=lambda nr, at=tile: (apart(positions[nr], at), nr))
             for nr in others[:short]:

@@ -463,11 +463,46 @@ def test_who_fights_hand_to_hand_strikes_only_beside_him():
     assert scene(land(), shooters=[MIDDLE]).harm((201, 200)) == pytest.approx(cover.TAKES[ARCHER])
 
 
+def test_a_man_strikes_two_tiles_far_but_nobody_on_a_keep_from_the_ground_below():
+    x, y = MIDDLE
+    around = {(x + i, y + j) for i in range(-2, 3) for j in range(-2, 3)}
+    assert set(scene(land()).strikes_at(MIDDLE)) == around
+    keep = {(x + i, y + j): (ways.KEEP, 7, 40) for i in range(7) for j in range(7)}
+    edge, reach = (x + 6, y + 5), scene(land({7: (40, MIDDLE)}, what=keep))
+    assert set(reach.strikes_at(edge)) == {(x + i, y + j) for i in (4, 5, 6) for j in (3, 4, 5, 6)}
+    assert not set(reach.strikes_at((x + 7, y + 5))) & set(keep), "nor does he strike down at them"
+    # a slope is no wall
+    hill = scene(land(high={(x + 1, y): GRASS + cover.ABOVE - 1, (x - 1, y): GRASS + cover.ABOVE}))
+    assert set(hill.strikes_at(MIDDLE)) == around - {(x - 1, y)}
+
+
+def test_at_the_edge_of_the_map_only_what_lies_on_it_is_around_somebody():
+    assert set(scene(land(left=0, top=0)).strikes_at((0, 0))) <= {
+        (i, j) for i in range(3) for j in range(3)
+    }
+
+
 def test_two_shooters_take_twice_as_much_and_behind_a_house_neither():
     lines = land({1: (STORE, (200, 200))})
     here = scene(lines, shooters=[(192, 202), (192, 203)], blades=[(210, 202)])
     assert here.harm((195, 202)) == pytest.approx(2 * cover.TAKES[ARCHER])
     assert here.harm((205, 202)) == 0
+
+
+def test_how_many_tiles_somebody_has_still_to_go_goes_by_the_ways_her_men_have():
+    goal = (200, 180)
+    open_ground = scene(land()).to_go(goal)
+    assert open_ground.cost(goal) == 0
+    for here in ((201, 181), (200, 220), (170, 200), (231, 149 + 21)):
+        assert open_ground.cost(here) == ways.apart(here, goal), here
+    # a row of rocks between them, open only in the west: the way round it counts
+    rocks = [(x, 190) for x in range(170, LEFT + SIDE)]
+    around = scene(land(rocks=rocks)).to_go(goal)
+    assert around.cost((200, 200)) == 31 + 31 and around.cost((200, 185)) == 5
+    # nobody gets there through somebody else's gate, for that one shuts
+    shut, open_to_him = (scene(gated(), team=team).to_go(BEHIND) for team in ((2,), (4,)))
+    assert shut.cost(BEFORE) is None and shut.cost((220, 200)) == 10
+    assert open_to_him.cost(BEFORE) == 15
 
 
 def test_the_sides_of_a_house_are_the_tiles_beside_it_without_its_corners():

@@ -665,6 +665,8 @@ def every_kind_of_order():
     yield from army.Council().decide(dict(picture(), torches=[unit(990, 4, SLAVE, FAR_FARM)]))
     # fighters of an enemy at her buildings away from her keep
     yield from army.Council().decide(raided_far_out(MEN)[0])
+    # assassins nobody sees at one of them
+    yield from army.Council().decide(torn_down_unseen(MEN))
     # the swordsmen beside her own lord
     yield from army.Council().decide(by_her_lord())
     # and her assassins at his lord, where all of them have gathered
@@ -1436,6 +1438,7 @@ def test_a_fighter_as_near_to_her_keep_as_to_another_comes_at_her():
 # --- the long probe of 25.12.2026: an army at her door ---
 
 SWORDSMAN = army.ARAB_SWORDSMAN
+ASSASSIN = army.ASSASSIN
 GUARD = list(range(901, 901 + army.GUARD_SIZE))  # the archers of her keep's guard
 
 
@@ -1788,6 +1791,77 @@ def test_fighters_at_her_buildings_far_from_her_keep_get_as_many_of_her_men_as_w
         "guard",
         sorted(out[0]["units"]),
     )
+
+
+def torn_down_unseen(men, raiders=2, at=OUT, others=(), can=9, **more):
+    """Her picture when so many assassins nobody sees tear her farm down; NEAREST can have `can` of them."""
+    unseen = {NEAREST: army.strike.aims.Unseen(can, can, 99)}
+    seen = dict(picture(men, others=others, **more), estate=[OUT], his_assassins=unseen)
+    return dict(seen, struck_unseen=(at, raiders))
+
+
+def hunters(orders):
+    return [o for o in orders if o["because"]["reason"] == "unseen_at_home"]
+
+
+def test_where_nobody_sees_who_tears_her_farm_down_as_many_go_as_beat_so_many_assassins():
+    takes = army.battle.needed({ASSASSIN: 2}, SWORDSMAN, army.FIGHT)
+    assert 0 < takes < len(MEN)
+    council = on_guard(MEN)
+    (told,) = hunters(council.decide(torn_down_unseen(MEN)))
+    assert (told["mode"], told["verb"], told["to"], len(told["units"])) == (
+        "defend",
+        "move",
+        OUT,
+        takes,
+    )
+    assert told["because"]["place"] == NEAREST and council.mode == "defend"
+    assert council.decide(torn_down_unseen(MEN)) == []
+    # nobody strikes any more: they stay there, for whoever came once comes again
+    quiet = dict(torn_down_unseen(MEN), struck_unseen=None)
+    assert council.decide(quiet) == [] and council.hunt["units"] == told["units"]
+    # now at another farm: the same men go there, and one more when there are more of them
+    more = army.battle.needed({ASSASSIN: 4}, SWORDSMAN, army.FIGHT)
+    other = off(OUT, 9)
+    (again,) = hunters(council.decide(torn_down_unseen(MEN, raiders=4, at=other)))
+    assert again["to"] == other and len(again["units"]) == more > takes
+    assert set(told["units"]) <= set(again["units"])
+
+
+def test_when_they_come_out_of_hiding_the_men_who_have_come_go_at_them():
+    council = on_guard(MEN)
+    (told,) = hunters(council.decide(torn_down_unseen(MEN)))
+    his = [unit(700 + i, NEAREST, ASSASSIN, off(OUT, 3 + i)) for i in range(2)]
+    hers = [unit(nr, HERS, MONK, OUT) for nr in told["units"]]
+    at_home = [nr for nr in MEN if nr not in told["units"]]
+    there = torn_down_unseen(at_home, others=his + hers)
+    assert set(there["hostile"]) == {700, 701} and army.distance(OUT, HOME) > army.HOME_RADIUS
+    assert not torn_down_unseen(MEN, others=his)["hostile"], "from her keep nobody sees them"
+    struck = [o for o in council.decide(there) if o["verb"] == "attack"]
+    assert [(o["because"]["reason"], o["target"] in (700, 701)) for o in struck] == [
+        ("raid_at_home", True)
+    ]
+    assert set(struck[0]["units"]) <= set(told["units"])
+
+
+def test_nobody_goes_there_for_nothing():
+    # too few of them are free to win: nobody goes, and she raises the men it takes
+    few = torn_down_unseen(MEN[:1], raiders=6)
+    assert hunters(on_guard(MEN[:1]).decide(few)) == []
+    takes = army.battle.needed({ASSASSIN: 6}, SWORDSMAN, army.FIGHT)
+    (need,) = [n for n in army.needs(few) if n["purpose"] == "defence"]
+    assert (need["size"], need["missing"], need["against"]) == (takes, takes - 1, NEAREST)
+    # none of her enemies can have assassins: it is something else
+    none = torn_down_unseen(MEN, can=0)
+    assert hunters(on_guard(MEN).decide(none)) == []
+    assert not [n for n in army.needs(dict(none, units={})) if n["purpose"] == "defence"]
+    # and an army at her keep comes first: who was out there comes back
+    council = on_guard(MEN)
+    assert hunters(council.decide(torn_down_unseen(MEN)))
+    attacked = torn_down_unseen(MEN, others=[raider(701 + i) for i in range(3)])
+    orders = council.decide(attacked)
+    assert not hunters(orders) and council.hunt is None
+    assert {o["because"]["reason"] for o in orders if o["verb"] == "attack"} == {"threat_at_home"}
 
 
 def test_a_band_she_does_not_beat_with_her_men_at_home_gets_none_of_her_melee_units():

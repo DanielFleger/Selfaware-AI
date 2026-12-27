@@ -60,6 +60,10 @@ FIGHT = assassin.FIGHT
 # castles of 16 matches, played on the map. Tried at the castles they were not measured at: where 0, 1, 2, 3, 4 and 5 of the five
 # say he falls he fell in 1, 17, 39, 60, 80 and 100 of 100
 LUCK = (1.27, 1.45, 1.57, 1.73, 1.91)
+# The same for what a storm that runs has still before it. That is less, so it goes by luck more: from very good to very bad, and
+# in the middle better than a whole storm does. source: belege/2026-12-26_raubzug/sturm_laufend_eichen.txt - 2,053 looks at 183
+# storms in 42 whole matches played by a SamurAI who never left one; tried by sturm_aufgeben_wert.txt
+RUNS = (0.75, 1.1, 1.43, 1.86, 2.71)
 # What part of the assassins he can have waits at his keep, in the same five cases: nobody knows, so each is as likely
 HIDDEN = (0.0, 0.25, 0.5, 0.75, 1.0)
 SEES = (
@@ -201,12 +205,6 @@ def unseen(scene, way):
     return seen.index(True, first) - 1 if True in seen[first:] else len(way) - 1
 
 
-def beside(tile):
-    """The eight tiles around one: from there they reach a lord who stands on it."""
-    x, y = tile
-    return [(x + i, y + j) for j in (-1, 0, 1) for i in (-1, 0, 1) if i or j]
-
-
 NOBODY = Others()
 
 
@@ -226,7 +224,10 @@ class Aims:
     @property
     def luck(self):
         """Five cases from good luck to bad: of those measured (LUCK) and the storms of her own that are over, each of them one."""
-        cases = sorted([*LUCK, *self.learnt])
+        return self._cases(LUCK)
+
+    def _cases(self, measured):
+        cases = sorted([*measured, *self.learnt])
         return [cases[int((2 * n + 1) * len(cases) / 10)] for n in range(5)]
 
     # --- his lord ---
@@ -253,7 +254,7 @@ class Aims:
         if kept and 0 <= tick - kept[0] < PLANS and apart(lord, kept[1]) <= MOVED:
             return kept[2]
         scene = s["scene"]()
-        tiles = scene.march(start, beside(lord), s["keeps"][enemy])
+        tiles = scene.march(start, scene.strikes_at(lord), s["keeps"][enemy])
         last = unseen(scene, tiles) if tiles else 0
         found = Way(tiles[: last + 1], tiles[last:]) if tiles else None
         if start == tuple(s["home"]):
@@ -303,11 +304,11 @@ class Aims:
         there = 0 if near else max(0, his.home - shown)
         return max(0, min(there + more, his.most - shown))
 
-    def expect(self, castle, men, worth):
-        """(the gold it brings, how likely his lord falls, how many men it costs, the ticks it takes) when these men go in, the
-        mean of good luck and bad. `men`: as for Storm.played."""
+    def expect(self, castle, men, worth, runs=False):
+        """(the gold it brings, how likely his lord falls, how many men it costs, the ticks it takes) when these men go in, or go on
+        with a storm that `runs`: the mean of good luck and bad. `men`: as for Storm.played."""
         found = []
-        for fear, share in zip(self.luck, HIDDEN, strict=True):
+        for fear, share in zip(self._cases(RUNS) if runs else self.luck, HIDDEN, strict=True):
             left, ticks, lost = castle.played(men, fear, share)
             falls = left <= 0
             found.append((falls * worth - GOLD * lost, falls, lost / FULL, ticks))

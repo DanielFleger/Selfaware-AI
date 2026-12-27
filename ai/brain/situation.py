@@ -473,6 +473,8 @@ def read(view, units, keeps, me, moves=None):
         "reach": max((RANGE[u["type"]] for u in mine if u["type"] in RANGE), default=0),
         # the tiles of her buildings; her starter fills it from the list of buildings when it has one
         "estate": [],
+        # (the tile, how many men) where somebody nobody sees tears her houses down; her starter fills it (struck_unseen)
+        "struck_unseen": None,
         # what a host against him has to beat: his melee units and shooters. His slaves are not counted (RAIDERS)
         "enemy_fighters": {
             place: sum(

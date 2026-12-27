@@ -89,6 +89,11 @@ SHOWS = 3  # source: the same - who is so surely seen counts as one the shooters
 STRUCK = 20  # source: ai/catalog/fight.json - what a spearman takes off an assassin in a tick when they fight ...
 STRIKES = 2  # source: ai/brain/strike.py - ... and so near he strikes at one of them
 LORD_STRIKES, LORDS_REACH = 150, 5  # source: the same two files - a lord
+# A soldier strikes whoever stands at most so many tiles from him and not so much higher or lower: from the ground nobody reaches
+# a lord on his keep, whether he stands at its edge or not. source: processMeleeInitiation 0x00549C70 (shc-lexicon
+# melee_rules.json). All 304 looks at soldiers who struck a lord were at men on his keep, 275 of them two tiles from him
+# (belege/2026-12-26_raubzug/lord_wie_nah.txt)
+ARM, ABOVE = 2, 33
 
 ASSASSIN = 73  # source: ai/brain/situation.py, the unit table
 PACE = 16  # source: ai/brain/strike.py - ticks an assassin needs for a tile
@@ -468,6 +473,12 @@ class Scene:
         hits = SURELY[self.level[cell]] * self.hits(self.who[cell])
         return hits + self.fights.get(cell, 0.0)
 
+    def strikes_at(self, tile):
+        """The tiles from which a man strikes somebody who stands on this one."""
+        feet, (x, y), arm = self.lines.feet, tile, range(-ARM, ARM + 1)
+        around = [(x + i, y + j) for j in arm for i in arm if ways.on_map((x + i, y + j))]
+        return [one for one in around if abs(feet[ways.cell(one)] - feet[ways.cell(tile)]) < ABOVE]
+
     def hidden(self, tile):
         """Whether nobody sees an assassin there, and nobody is about to."""
         return not self.level[ways.cell(tile)]
@@ -565,6 +576,18 @@ class Scene:
                     costs[there], before[there] = new, cell
                     heappush(line, (new, there))
         return [start]
+
+    def to_go(self, goal):
+        """A Tree whose cost() is the number of tiles somebody has still to go from a tile to this one, by the ways her men have."""
+        free, done = bytearray(b"\x01") * CELLS, bytearray(CELLS)
+        for cell in self.gates:
+            free[cell] = 0
+        costs, before, _, reached = flood(
+            self.map.link, ways.cell(goal), free, 1, lambda _cell: math.inf
+        )
+        for cell in reached:
+            done[cell] = 1
+        return Tree(costs, before, done)
 
     def costs(self, tiles, price):
         """What a way costs from its first tile on, by tree()'s reckoning."""

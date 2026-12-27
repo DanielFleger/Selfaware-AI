@@ -242,6 +242,8 @@ COMFORTS = (
     economy.CHAPEL,
 )  # what she builds for popularity, where the game's table has it
 SAFETY = (economy.WELL,)  # what she builds against fire, where the game's table has it
+LOUDER = 1.5  # source: own choice SAI 27.12.2026 - how often she speaks, not what she does: of her lord's guard again when so many
+# times as many are to stand there (in probe 17 she said it eight times in 1,500 ticks)
 SIGHTED = 4  # source: own choice SAI 25.12.2026, not measured - Daniel's to decide: the fewest fighters in a band that
 # heads for her castle for her to say "an army is coming". Fewer are a patrol or a raid; her defence answers them
 # all the same
@@ -669,6 +671,12 @@ class Player:
         # the assassins of her enemies: number -> whose, of those her last view showed; enemy -> how many she saw fall; enemy ->
         # (how many she had raised, how many he had at his castle) when a soldier of hers last stood before his lord
         self.his_shown, self.his_fell, self.his_home = {}, {}, {}
+        # how many assassins each enemy can have raised: enemy -> as many as she has while he had a mercenary post; her own count
+        # and who had a post at her view before
+        self.his_raised, self.raised_was, self.posts = {}, 0, set()
+        # the houses of hers that lost health with nobody to be seen there: [(tick, tile, how much)] of the last round of blows,
+        # and what each had at her view before
+        self.struck_houses, self.house_health = [], {}
         # a recruit order of which neither her gold nor her fire showed anything, until the eye tells (settle)
         self.doubt = None
         self.open_needs = []  # what she needs fighters for at this view (army.needs); empty while she is blind
@@ -1444,6 +1452,7 @@ class Player:
             mine = layout.tiles_of(listed, self.slot)
             picture["torches"] = army.torches(units or (), picture["enemies"], mine)
             picture["estate"] = mine
+            picture["struck_unseen"] = self.struck_unseen(tick, picture, listed)
         # what the slaves and assassins of her other places on her side go at counts in her plans: no house is gone for twice
         # (Daniel's critique of 25.12.2026)
         picture["claimed"] = {}
@@ -1493,14 +1502,49 @@ class Player:
                 self.his_fell[enemy] = self.his_fell.get(enemy, 0) + 1
         self.his_shown = {nr: living[nr] for nr in picture["hostile"] if nr in living}
 
+    def struck_unseen(self, tick, picture, listed):
+        """(the tile, how many men) where somebody tears her houses down whom nobody sees, or None. A house that loses health, does
+        not burn and has no enemy near it has an assassin at it: anybody can see the damage. Each of them strikes once in a
+        round (assassin.py), so what all of it lost in the last one tells how many they are. In probe 17 (27.12.2026) single
+        ones of them took one of her farms after the other, and she did nothing."""
+        blows = army.strike.assassin
+        hers = raid.houses(listed, [self.slot])
+        for number, house in hers.items():
+            lost = self.house_health.get(number, 0) - house.health
+            seen = any(
+                army.distance(at, house.corner) <= army.CLASH for at in picture["hostile"].values()
+            )
+            if lost > 0 and not house.burns and not seen:
+                self.struck_houses.append((tick, house.corner, lost))
+        self.house_health = {number: house.health for number, house in hers.items()}
+        self.struck_houses = [one for one in self.struck_houses if tick - one[0] < blows.ROUND]
+        if not self.struck_houses:
+            return None
+        lost = sum(health for _tick, _tile, health in self.struck_houses)
+        near = min(
+            self.struck_houses, key=lambda one: (army.distance(one[1], picture["home"]), one)
+        )
+        return near[1], math.ceil(lost / blows.BLOW)
+
     def his_assassins(self, view, picture):
         """enemy -> how many assassins he can have (aims.Unseen). Nobody sees them, so she goes by herself: whoever is no computer
-        player of the game - another SamurAI, a human - can have raised as many as she has in this match; a computer player
-        takes along no more than the game lets him (ai/catalog/fight.json, "assassins"). Less those she has seen fall. And as
-        soon as a soldier of hers stands before his lord she sees who is there: those, and as many as she has raised since."""
+        player of the game - another SamurAI, a human - can have raised as many as she has in this match, but only while he had a
+        mercenary post, and that anybody sees; a computer player takes along no more than the game lets him
+        (ai/catalog/fight.json, "assassins"). Less those she has seen fall. And as soon as a soldier of hers stands before his
+        lord she sees who is there: those, and as many as she has raised since. In probe 17 (27.12.2026) nobody sat on place 1,
+        and she raised a guard against 24 assassins from there."""
         aims, kind, table = army.strike.aims, army.ASSASSIN, army.FIGHT["assassins"]
         living = sum(his == kind for his in picture["kinds"].values())
-        raised = max(self.had.get(kind, 0), living)
+        hers = max(self.had.get(kind, 0), living)
+        more, self.raised_was = max(0, hers - self.raised_was), max(hers, self.raised_was)
+        posts = {
+            enemy
+            for enemy in picture["enemies"]
+            if view["buildings"].get("%d:%d" % (enemy, army.POST_TYPE))
+        }
+        for enemy in posts | self.posts:
+            self.his_raised[enemy] = self.his_raised.get(enemy, 0) + more
+        self.posts = posts
         found = {}
         for p in view["players"]:
             enemy = p["slot"]
@@ -1508,6 +1552,7 @@ class Player:
                 continue
             computer = hands.seat(p) == "computer"
             most = table.get(p["current_ai"], 0) if computer else math.inf
+            raised = self.his_raised.get(enemy, 0)
             number = min(max(0, raised - self.his_fell.get(enemy, 0)), most)
             lord = picture["lord_tiles"].get(enemy)
             if lord and any(
@@ -2641,7 +2686,8 @@ class Player:
         # her council may have seen a later picture than this one (glance): it knows men this one does not show
         latest, strikes = self.pictured, self.council.strikes
         reckoned["strike"] = strikes.offer(latest)
-        reckoned["strikers_waiting"] = len(strikes.waits(latest))
+        waiting = army.strike.strength(strikes.waits(latest), latest.get("health", {}))
+        reckoned["strikers_waiting"] = round(waiting)
         if free >= army.SPARE and latest["houses"]:
             gathers = army.beside(latest["home"])
             taken = {**latest["claimed"], **strikes.claims()}
@@ -2748,7 +2794,7 @@ class Player:
         ]
         self.defending = (sum(len(order["units"]) for order in at_home), len(at_home))
         self.board[self.slot] = {**self.council.raids.claims(), **self.council.strikes.claims()}
-        self.fronts[self.slot] = self.council.strikes.front(picture["positions"])
+        self.fronts[self.slot] = self.council.strikes.front(picture)
         self.strikes_out(tick, picture)
         self.raids_out(tick)
         # what her fighters no longer do she has no word about any more: the next raid or threat is said again
@@ -2780,9 +2826,20 @@ class Player:
                 for kind in sorted(set(kinds), key=lambda kind: (-raid.WORTH.get(kind, 0), kind))
             )
             self.say(
-                "Takt %d: Welle gegen Platz %d: %d Meuchelmörder gehen aus der Deckung zugleich an %d Gebäude: %s. Die sind "
+                "Takt %d: Welle gegen Platz %d: %d Meuchelmörder %s aus der Deckung %san %d Gebäude: %s. %s "
                 "%d Gold wert. Nach Abzug ihrer Verluste rechnet sie mit %d Gold Gewinn."
-                % (tick, enemy, len(units), len(goals), names, worth, round(gain))
+                % (
+                    tick,
+                    enemy,
+                    len(units),
+                    "geht" if len(units) == 1 else "gehen",
+                    "" if len(units) == 1 else "zugleich ",
+                    len(goals),
+                    names,
+                    "Es ist" if len(goals) == 1 else "Die sind",
+                    worth,
+                    round(gain),
+                )
             )
             self.note(
                 "event",
@@ -2831,13 +2888,16 @@ class Player:
         aim, enemy, men = squad.aim, squad.enemy, len(squad.units)
         others = [] if squad.onward else self.council.strikes.aims.looked_at
         others = [one for one in others if (one.enemy, one.what) != (enemy, aim.what)]
-        how = "weiter" if squad.onward else "zusammen"
+        one, how = men == 1, "weiter " if squad.onward else "" if men == 1 else "zusammen "
         lines = [
-            "Takt %d: %d Meuchelmörder ziehen %s gegen %s von Platz %d."
-            % (tick, men, how, AIMS[aim.what][1], enemy),
+            "Takt %d: %d Meuchelmörder %s %sgegen %s von Platz %d."
+            % (tick, men, "zieht" if one else "ziehen", how, AIMS[aim.what][1], enemy),
             "An seiner Burg stehen jetzt %d Kämpfer." % picture["defence"].get(enemy, 0),
-            "Nach ihrer Rechnung ist ihr das %d Gold wert, und %d von ihnen fallen dabei."
-            % (round(aim.gold), round(aim.lost)),
+            "Nach ihrer Rechnung ist ihr das %d Gold wert%s."
+            % (
+                round(aim.gold),
+                "" if one else ", und %d von ihnen fallen dabei" % round(aim.lost),
+            ),
         ]
         if aim.what == "lord":
             lines.append("Er fällt in %d von 100 Fällen." % round(100 * aim.chance))
@@ -2849,7 +2909,12 @@ class Player:
             lines.append("In 100 Takten sind das %d Gold;" % round(100 * aim.rate))
             lines.append("zur Wahl standen auch %s." % ", ".join(choices))
         lines.append(
-            "Sie sammeln sich bei (%d,%d), wo sie keiner seiner Soldaten sieht." % squad.gather
+            (
+                "Er wartet bei (%d,%d), wo ihn keiner seiner Soldaten sieht."
+                if one
+                else "Sie sammeln sich bei (%d,%d), wo sie keiner seiner Soldaten sieht."
+            )
+            % squad.gather
         )
         self.say(" ".join(lines))
         self.note(
@@ -3015,12 +3080,22 @@ class Player:
             return  # raids_out and strikes_out have said it, once for a squad, once for a wave and once for a storm
         if because["reason"] == "guards_lord":
             enemy, number, men = picture["lord_guard"]
-            if men > self.lord_guards:  # each time he needs more of them than ever before
-                self.lord_guards = men
+            if men >= LOUDER * self.lord_guards:
+                self.lord_guards, here = men, len(order["units"])
+                his = army.guard.who_can_come(picture, enemy)
                 self.say(
-                    "Takt %d: %d Schwertkämpfer stellen sich direkt neben ihren Lord, %d sollen es werden. Platz %d kann jetzt "
+                    "Takt %d: %d Schwertkämpfer %s sich direkt neben ihren Lord, %d %s es werden. Platz %s %s jetzt "
                     "%d Meuchelmörder haben, und die sieht man erst kurz vorher."
-                    % (tick, len(order["units"]), men, enemy, number)
+                    % (
+                        tick,
+                        here,
+                        "stellt" if here == 1 else "stellen",
+                        men,
+                        "soll" if men == 1 else "sollen",
+                        " und ".join(map(str, his)),
+                        "kann" if len(his) == 1 else "können zusammen",
+                        number,
+                    )
                 )
             return
         if mode == "guard":
@@ -3057,6 +3132,12 @@ class Player:
                 "Takt %d: %d Sklaven von Platz %d sind an ihren Gebäuden. %d von %d Nahkämpfern greifen sie an."
                 % (tick, len(picture["torches"]), because["place"], sent, melee)
             )
+        if mode == "defend" and because["reason"] == "unseen_at_home":
+            return (
+                "Takt %d: Jemand reißt ihre Gebäude bei (%d,%d) ab, und niemand ist zu sehen: Das sind Meuchelmörder. %d "
+                "Nahkämpfer %s hin, denn vor ihnen werden sie sichtbar."
+                % (tick, *order["to"], sent, "geht" if sent == 1 else "gehen")
+            )
         if mode == "defend" and because["reason"] == "raid_at_home" and order["verb"] == "move":
             return (
                 "Takt %d: Ihre %d Schützen verlassen den Bergfried und rücken bis auf Schussweite an die Kämpfer von "
@@ -3064,10 +3145,20 @@ class Player:
                 % (tick, sent, because["place"])
             )
         if mode == "defend" and because["reason"] == "raid_at_home":
+            there = because["threats"]
             return (
-                "Takt %d: %d Kämpfer von Platz %d sind an ihren Gebäuden, abseits vom Bergfried. %d von %d "
-                "Nahkämpfern greifen sie an - so viele, wie nach ihrer Rechnung gegen sie gewinnen."
-                % (tick, because["threats"], because["place"], sent, melee)
+                "Takt %d: %d Kämpfer von Platz %d %s an ihren Gebäuden, abseits vom Bergfried. %d von %d "
+                "Nahkämpfern %s %s an - so viele, wie nach ihrer Rechnung gegen %s gewinnen."
+                % (
+                    tick,
+                    there,
+                    because["place"],
+                    "ist" if there == 1 else "sind",
+                    sent,
+                    melee,
+                    "greift" if sent == 1 else "greifen",
+                    *["ihn" if there == 1 else "sie"] * 2,
+                )
             )
         if mode == "defend":
             # her men are dealt out over the enemies at her keep (army.py, _spread): the line counts all of them

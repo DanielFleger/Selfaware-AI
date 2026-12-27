@@ -167,6 +167,7 @@ REASONS = (
     "threat_at_home",  # an enemy fighter stands at her keep
     "torch_at_home",  # slaves of an enemy are at her buildings: they come to light them
     "raid_at_home",  # fighters of an enemy are at her buildings away from her keep
+    "unseen_at_home",  # somebody whom nobody sees tears her buildings down: assassins (_hunt)
     "ally_threatened",  # on the way to an ally with more enemies at his keep than he has fighters there
     "threat_at_ally",  # arrived there: at the enemy
     *strike.REASONS,  # her assassins: explained there
@@ -272,6 +273,9 @@ def needs(s):
     for unit in s.get("torches", ()):
         lit[unit["owner"]] = lit.get(unit["owner"], 0) + 1
     wanted += [(number - guard, number, -place) for place, number in lit.items()]
+    unseen = hunted(s)
+    if unseen:
+        wanted.append((unseen[2] - guard, unseen[2], -unseen[1]))
     missing, size, place = max(wanted, default=(0, 0, 0))
     if missing > 0:
         need("defence", ARAB_SWORDSMAN, size, missing, -place)
@@ -399,6 +403,13 @@ def torches(units, enemies, buildings):
     ]
 
 
+def hunted(s):
+    """(the tile, the enemy, how many of her swordsmen beat them) when assassins nobody sees tear her houses down, or None. Whose
+    they are nobody sees either: of him who can have most. When none of her enemies can have any, it is something else."""
+    at, enemy = s.get("struck_unseen"), guard.can_come(s)[0]
+    return (at[0], enemy, swordsmen_against({ASSASSIN: at[1]})) if at and enemy else None
+
+
 class Council:
     """What each of her fighters was last told, and who is out. decide() gives the new orders for a picture; each order
     carries the "mode" of the thing it belongs to, and `mode` names the most urgent of them. `learnt`: what the storms of
@@ -422,6 +433,8 @@ class Council:
         self.strikes = strike.Strikes(learnt)  # her assassins: who is out, and what each goes at
         # her men out against a band at her buildings: {"units": [...], "foe": the fighter they are at} (_sortie)
         self.outing = None
+        # her men out at her houses, for assassins nobody sees: {"units": [...], "tile": where, "enemy": whose} (_hunt)
+        self.hunt = None
         self.sally = None  # the tile her shooters have gone out to (_sally)
         self.by_lord = (
             set()
@@ -652,6 +665,7 @@ class Council:
         taken |= self.by_lord
         plan += self._douse(s, taken, seen)
         plan += self._sortie(s, taken, busy)
+        plan += self._hunt(s, taken, busy)
         self._drop(taken)
         allies = {place: found for place, found in threats.items() if place != s["me"]}
         return plan + self._help(s, allies, taken)
@@ -667,6 +681,34 @@ class Council:
             self.post = lord[0]
         at_home = sorted(swordsmen_at_home(s), key=lambda nr: nr not in self.by_lord)
         self.by_lord = set(at_home[: wanted[2]])
+
+    def _hunt(self, s, taken, busy):
+        """Her men to where somebody nobody sees tears her houses down: [(units, order)] - as many as beat so many assassins, the
+        nearest of those at home. They come out of hiding before them (situation.ASSASSIN_SEEN), and then they are a band at
+        her buildings like any other (_sortie). Her men stay there until she needs them elsewhere, for whoever came once comes
+        again; nobody goes while an army is on its way to her keep, or when too few are free to win."""
+        melee, positions, home = s["army"]["melee"], s["positions"], s["home"]
+        out = [nr for nr in (self.hunt or {}).get("units", ()) if nr in melee and nr not in taken]
+        found, before = hunted(s), self.hunt
+        comes = any(
+            band["at_her_keep"] or band["heads_for"] == s["me"] for band in s.get("bands", ())
+        )
+        self.hunt = None
+        if busy or comes or not (found or out):
+            return []
+        tile, enemy, takes = found or (before["tile"], before["enemy"], len(out))
+        free = [
+            nr
+            for nr in melee
+            if nr not in taken and nr not in out and distance(positions[nr], home) <= HOME_RADIUS
+        ]
+        free.sort(key=lambda nr: (distance(positions[nr], tile), nr))
+        squad = sorted(out + free[: max(0, takes - len(out))])
+        if len(squad) < takes:
+            return []
+        self.hunt = {"units": squad, "tile": tile, "enemy": enemy}
+        taken.update(squad)
+        return [(squad, self._order(s, "defend", "move", tile, "unseen_at_home", enemy))]
 
     def _sortie(self, s, taken, busy):
         """Her fighters against enemy fighters at her buildings away from her keep: [(units, order)].
@@ -725,13 +767,14 @@ class Council:
         gone = [
             nr for nr in (self.outing or {}).get("units", ()) if nr in melee and nr not in taken
         ]
+        hunting = (self.hunt or {}).get("units", ())
         free = sorted(
             (
                 nr
                 for nr in melee
                 if nr not in taken
                 and nr not in gone
-                and distance(positions[nr], home) <= HOME_RADIUS
+                and (nr in hunting or distance(positions[nr], home) <= HOME_RADIUS)
             ),
             key=lambda nr: (math.dist(positions[nr], band["centre"]), nr),
         )

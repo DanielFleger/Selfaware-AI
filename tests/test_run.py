@@ -2990,6 +2990,7 @@ MONK, ARCHER, SWORDSMAN, LORD, SPEARMAN = (
 )  # source: ai/brain/situation.py MELEE, RANGED and LORD
 UNIT_HEAD = "nr besitzer typ x y leben zustand zieleinheit laufx laufy"  # some of the columns of abzug/lagebild.txt (ai/record/tables.py)
 POST = {"2:8": 1}  # a mercenary post of hers (building type 8)
+HIS_POST = {"1:8": 1}
 ON_HIS_WAY = 109  # source: team probe 4 (24.12.2026) - a peasant walking to the post read this state; one walking to a
 # workplace reads it too, so it only says: neither at the fire nor at the keep
 AT_THE_FIRE = situation.AT_THE_FIRE[1]  # a peasant sitting at the camp fire
@@ -3023,7 +3024,7 @@ class World:
             rows = []
             for unit in self.units:
                 state, walk_x, walk_y = unit[5:] or (1, unit[3], unit[4])
-                health = 150000 if unit[2] == LORD else 100
+                health = run.army.FIGHT["health"].get(unit[2], 10000)
                 row = unit[:5] + (health, state, walk_x, walk_y)
                 rows.append("%d %d %d %d %d %d %d 0 %d %d" % row)
             return "\n".join(["tick %d" % self.tick, head] + rows) + "\n"
@@ -4919,12 +4920,28 @@ def test_how_many_assassins_an_enemy_can_have_goes_by_who_plays_him(entry, sits,
     p, *_ = seated()
     p.had = {run.army.ASSASSIN: 12}  # some of them have fallen
     seen = {"kinds": {71: 73, 72: 73, 30: MONK}, "enemies": [2], "lord_tiles": {}}
-    (told,) = p.his_assassins(view(3, entry=entry, sits=sits), seen).values()
+    now = view(3, entry=entry, sits=sits, buildings=POST)
+    (told,) = p.his_assassins(now, seen).values()
     assert (told.all, told.home) == (number, number) and told.most >= number
     assert told.most == {5: 5, 13: 40, 2: 0}.get(sits[1], run.math.inf) or entry == 1
-    p.had = {}  # a match she came into later: those who stand there
-    (told,) = p.his_assassins(view(3, entry=entry, sits=sits), seen).values()
+    p, *_ = seated()  # a match she came into later: those who stand there
+    (told,) = p.his_assassins(now, seen).values()
     assert told.all == told.home == min(number, 2)
+
+
+def test_an_enemy_can_have_as_many_assassins_as_she_raised_while_he_had_a_mercenary_post():
+    # probe 17 of 27.12.2026: nobody sat on place 1, and she raised a guard against 24 assassins from there
+    p, *_ = seated()
+    seen = {"kinds": {}, "enemies": [2], "lord_tiles": {}}
+
+    def told(raised, post):
+        p.had = {run.army.ASSASSIN: raised}
+        return p.his_assassins(view(3, entry=1, buildings=POST if post else None), seen)[2].all
+
+    assert told(5, post=False) == told(9, post=False) == 0
+    assert told(12, post=True) == 3 and told(12, post=True) == 3
+    # it has just been torn down: he may have raised some since her view before
+    assert told(14, post=False) == 5 and told(20, post=False) == 5
 
 
 def test_his_assassins_who_fell_before_her_soldiers_he_has_no_more():
@@ -4935,7 +4952,7 @@ def test_his_assassins_who_fell_before_her_soldiers_he_has_no_more():
     his = [(90 + n, 1, run.army.ASSASSIN, x + 5, y) for n in range(3)]
     far = [(95, 1, run.army.ASSASSIN, x + 5, y + 60)]  # nobody of hers sees this one
     for tick, there in ((3, his + far), (43, his[:1] + far), (83, his[:1]), (123, [])):
-        p.step(scene(tick, world, monks(1) + there))
+        p.step(scene(tick, world, monks(1) + there, buildings=HIS_POST))
     # two of the three she saw, then the one nobody saw, then the third
     assert [told.all for told in seen] == [12, 10, 10, 9]
 
@@ -4948,7 +4965,7 @@ def test_who_is_at_his_castle_she_knows_as_soon_as_a_soldier_of_hers_stands_befo
 
     def told(raised, **more):
         p.had = {run.army.ASSASSIN: raised}
-        return p.his_assassins(view(3, entry=1), dict(seen, **more))[2]
+        return p.his_assassins(view(3, entry=1, buildings=POST), dict(seen, **more))[2]
 
     away = {"positions": {71: (0, 0)}}
     assert told(12, **away)[:2] == (12, 12)
@@ -4972,24 +4989,92 @@ def test_how_many_of_each_kind_have_come_she_counts_also_when_they_fall():
 
 def test_of_the_swordsmen_beside_her_lord_she_speaks_when_he_needs_more_than_ever():
     p, said, notes, bridge, world, locked = seated()
-    p.had = {run.army.ASSASSIN: 9}
+    p.had = {run.army.ASSASSIN: 14}
     swords = [(80 + i, 2, 75, HOME[0], HOME[1]) for i in range(9)]
-    p.step(scene(30, world, swords, gold=900))
+    p.step(scene(30, world, swords, gold=900, buildings=HIS_POST))
     (line,) = [text for text in said if "neben ihren Lord" in text]
     _, number, men = p.pictured["lord_guard"]
-    assert number == 9 and 0 < men < 9
+    assert number == 14 and 0 < men < 9
     assert line == (
-        "Takt 30: %d Schwertkämpfer stellen sich direkt neben ihren Lord, %d sollen es werden. Platz 1 kann jetzt 9 "
+        "Takt 30: %d Schwertkämpfer stellen sich direkt neben ihren Lord, %d sollen es werden. Platz 1 kann jetzt 14 "
         "Meuchelmörder haben, und die sieht man erst kurz vorher." % (men, men)
     )
     (told,) = [o for o in orders(notes, "move") if o["because"]["reason"] == "guards_lord"]
     assert len(told["units"]) == men
-    p.had = {run.army.ASSASSIN: 11}
-    p.step(scene(60, world, swords, gold=900))
-    assert len([text for text in said if "neben ihren Lord" in text]) == 2
-    p.had = {run.army.ASSASSIN: 10}
-    p.step(scene(90, world, swords, gold=900))
-    assert len([text for text in said if "neben ihren Lord" in text]) == 2
+    # a few more than before: not worth a line. Half as many again are
+    for tick, raised, lines in ((60, 15, 1), (90, 24, 2), (120, 24, 2)):
+        p.had = {run.army.ASSASSIN: raised}
+        p.step(scene(tick, world, swords, gold=3000, buildings=HIS_POST))
+        assert len([text for text in said if "neben ihren Lord" in text]) == lines
+    assert p.pictured["lord_guard"][2] >= run.LOUDER * men
+
+
+def test_her_line_about_the_guard_names_all_who_can_send_somebody():
+    p, said, *_ = seated()
+    own = {"act": "guard", "because": {"reason": "guards_lord"}, "mode": "guard", "units": [80]}
+    two = {
+        1: run.army.strike.aims.Unseen(3, 3, run.math.inf),
+        3: run.army.strike.aims.Unseen(3, 3, 5),
+    }
+    none = {4: run.army.strike.aims.Unseen(0, 0, 0), 5: run.army.strike.aims.Unseen(9, 9, 9)}
+    teams = {1: 7, 3: 7, 4: 7, 5: 8}
+    p.announce(
+        9, own, {"lord_guard": (1, 6, 1), "his_assassins": two | none, "teams": teams}, False
+    )
+    assert said[-1] == (
+        "Takt 9: 1 Schwertkämpfer stellt sich direkt neben ihren Lord, 1 soll es werden. Platz 1 und 3 können zusammen "
+        "jetzt 6 Meuchelmörder haben, und die sieht man erst kurz vorher."
+    )
+
+
+def standing_at(number, health, tile, fire=0, owner=2, kind="BT_APPLEFARM"):
+    return [number, owner, TABLE[kind]["laufzeit"], tile[0], tile[1], health, fire]
+
+
+def test_a_house_of_hers_that_loses_health_with_nobody_there_has_assassins_at_it():
+    # probe 17 of 27.12.2026: single assassins took one farm after the other, and she did nothing
+    p, *_ = seated()
+    farm, other = (HOME[0] + 55, HOME[1]), (HOME[0] + 70, HOME[1])
+    columns = ["number", "owner", "type", "x", "y", "health", "fire"]
+    blow, tick = run.army.strike.assassin.BLOW, 1000
+
+    def told(near, far, hostile=None, fire=0, after=40):
+        nonlocal tick
+        tick += after
+        rows = [standing_at(45, near, farm, fire), standing_at(46, far, other)]
+        rows.append(
+            standing_at(47, tick, other, owner=1)
+        )  # his own houses are none of her business
+        seen = {"home": HOME, "hostile": hostile or {}}
+        return p.struck_unseen(tick, seen, {"columns": columns, "rows": rows})
+
+    assert told(900, 900) is None and told(900, 900) is None
+    assert told(900, 900 - blow) == (other, 1)
+    # a second one at the farm nearer to her keep: both of them, and there her men go
+    assert told(900 - blow, 900 - blow) == (farm, 2)
+    # each strikes once in a round: the blows of the last one tell how many they are
+    assert told(900 - 2 * blow, 900 - 2 * blow, after=93) == (farm, 2)
+    # what burns, or has an enemy anybody sees before it, is somebody else's business
+    assert told(100, 900 - 2 * blow, fire=1, after=93) is None
+    assert told(100, 100, hostile={9: (other[0] + run.army.CLASH, other[1])}, after=93) is None
+    assert told(100, 30, hostile={9: (other[0] + run.army.CLASH + 5, other[1])}) == (other, 1)
+
+
+def test_her_men_go_to_the_farm_somebody_nobody_sees_tears_down_and_she_says_so():
+    p, said, notes, bridge, world, locked = seated()
+    farm = (HOME[0] + run.army.HOME_RADIUS + 15, HOME[1])
+    p.struck_unseen = lambda *_told: (farm, 1)
+    p.had = {run.army.ASSASSIN: 3}
+    p.step(scene(3, world, monks(6), buildings=HIS_POST))
+    (told,) = [o for o in orders(notes, "move") if o["because"]["reason"] == "unseen_at_home"]
+    assert (told["mode"], told["because"]["place"], told["around"]) == ("defend", 1, list(farm))
+    number = len(told["units"])
+    assert 0 < number < 6
+    assert (
+        "Takt 3: Jemand reißt ihre Gebäude bei (%d,%d) ab, und niemand ist zu sehen: Das sind Meuchelmörder. %d "
+        "Nahkämpfer %s hin, denn vor ihnen werden sie sichtbar."
+        % (*farm, number, "geht" if number == 1 else "gehen")
+    ) in said
 
 
 def test_how_much_health_a_lord_has_goes_by_who_plays_him():
@@ -5009,15 +5094,15 @@ def test_her_places_know_of_the_strikes_of_those_on_her_side(monkeypatch):
     at_him = {1: run.army.strike.Storming(3, 0.5, True, False, [(9, 9)], [(9, 9)])}
     p.fronts = {
         2: Front({1: 3}, {}, {}, {1: 7}),
-        4: Front({1: 4, 6: 2}, {1: [(9, 9)]}, at_him, {1: 500}, {6: [(80, 2)]}),
+        4: Front({1: 4, 6: 2}, {1: 1}, at_him, {1: 500}, {6: [(80, 2)]}),
     }
     # place 3 is an enemy, also when she plays it: what its men do she sees on the map and nowhere else
-    p.fronts[3] = Front({1: 5}, {1: [(8, 8)]}, {6: at_him[1]}, {1: 9000}, {1: [(80, 5)]})
+    p.fronts[3] = Front({1: 5}, {1: 1}, {6: at_him[1]}, {1: 9000}, {1: [(80, 5)]})
     p.lead = lambda view, picture: seen.append(picture)
     seen = []
     p.step(scene(3, world, monks(1)))
     ((picture),) = seen
-    assert (picture["struck"], picture["beside"]) == ({1: 4, 6: 2}, {1: [(9, 9)]})
+    assert (picture["struck"], picture["beside"]) == ({1: 4, 6: 2}, {1: 1})
     assert (picture["stormed"], picture["out"]) == (at_him, {1: 7, 6: 2})
     assert (picture["wounds"], picture["comes"]) == ({1: 500}, {6: [(80, 2)]})
     assert picture["lords_full"] == run.Player.lords_full(view(3))

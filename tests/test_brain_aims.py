@@ -148,7 +148,7 @@ def test_the_way_to_his_lord_out_of_sight_and_in_to_him():
     scene = s["scene"]()
     assert walk[0] == HOME and walk[-1] == entry[0] and all(map(scene.hidden, walk))
     assert not any(map(scene.hidden, entry[1:]))
-    assert aims.apart(entry[-1], LORD_AT) == 1, "from there they reach him"
+    assert aims.apart(entry[-1], LORD_AT) == 2, "from there they reach him"
 
 
 def test_the_way_from_her_keep_is_kept_until_he_moves_or_a_month_is_over(monkeypatch):
@@ -255,13 +255,14 @@ def test_while_she_waits_for_more_men_he_gets_more_too():
     )
 
 
-def test_what_a_storm_brings_is_the_mean_of_good_luck_and_bad():
+@pytest.mark.parametrize("runs", [False, True])
+def test_what_a_storm_brings_is_the_mean_of_good_luck_and_bad(runs):
     reckoning, castle = aims.Aims(), under_fire()
-    needs = [castle.needed(fear) for fear in aims.LUCK]
+    needs = [castle.needed(fear) for fear in (aims.RUNS if runs else aims.LUCK)]
     assert needs == sorted(needs) and needs[0] < needs[4]
     chances = []
     for men in (needs[0] - 1, needs[0], needs[4]):
-        gold, chance, lost, _ = reckoning.expect(castle, castle.fresh(men), 1000)
+        gold, chance, lost, _ = reckoning.expect(castle, castle.fresh(men), 1000, runs)
         assert chance == sum(men >= need for need in needs) / 5
         assert gold == pytest.approx(1000 * chance - aims.assassin.COSTS * lost)
         chances.append(chance)
@@ -569,10 +570,12 @@ def test_the_last_tile_before_somebody_sees_them(eyes, last):
     assert aims.unseen(scene, list(range(6))) == last
 
 
-def test_from_the_eight_tiles_around_him_they_reach_a_lord():
-    around = aims.beside((10, 20))
-    assert len(around) == len(set(around)) == 8
-    assert {aims.apart(tile, (10, 20)) for tile in around} == {1}
+def test_the_way_to_a_lord_at_the_edge_of_his_keep_does_not_end_under_him(monkeypatch):
+    s = picture()
+    scene, behind = s["scene"](), (LORD_AT[0] + 2, LORD_AT[1])
+    s["scene"] = lambda: scene
+    monkeypatch.setattr(scene, "strikes_at", lambda tile: [behind] if tile == LORD_AT else [])
+    assert aims.Aims().way(s, HIS, HOME).entry[-1] == behind
 
 
 def test_at_his_castle_only_who_fights_hand_to_hand_comes_at_them_and_it_grows_by_those_he_has_most_of():

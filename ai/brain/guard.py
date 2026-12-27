@@ -73,6 +73,12 @@ def can_come(s):
     return most
 
 
+def who_can_come(s, enemy):
+    """The enemies of his team who can have assassins, he among them."""
+    unseen, teams = s.get("his_assassins") or {}, s["teams"]
+    return sorted(e for e, he in unseen.items() if he.all > 0 and teams[e] == teams[enemy])
+
+
 def wanted(s):
     """(the enemy they are for, how many assassins can come, how many swordsmen beside her lord make that too few) - or None when
     he needs none. `s["own_lord"]`: the tile her lord stands on and his health; `s["home_kinds"]`: her shooters. `s["stake"]`: the
