@@ -505,6 +505,30 @@ def test_how_many_tiles_somebody_has_still_to_go_goes_by_the_ways_her_men_have()
     assert open_to_him.cost(BEFORE) == 15
 
 
+@pytest.mark.parametrize("merlon", [0, ways.MERLON])
+def test_over_his_walls_somebody_has_as_far_to_go_as_the_climb_takes(merlon):
+    tiles = {(LINE, y) for y in range(TOP, TOP + SIDE)}
+    here = scene(
+        land(
+            high=dict.fromkeys(tiles, GRASS + 90), what=dict.fromkeys(tiles, (0x100 | merlon, 0, 0))
+        )
+    )
+    on_foot, over = here.to_go(BEHIND), here.to_go(BEHIND, climbs=True)
+    assert over.cost((LINE + 2, 205)) == on_foot.cost((LINE + 2, 205)) == 8
+    assert on_foot.cost(BEFORE) is None and on_foot.cost(MIDDLE) is None
+    # 36 ticks on top and 15 until he is down: two steps and the one of the tile itself
+    assert over.cost(MIDDLE) == 9 + 2 + 1
+    way = here.march(BEFORE, [BEHIND], MIDDLE)
+    # onto a merlon nobody climbs, he only gets down from there
+    assert over.cost(BEFORE) == (None if merlon else len(way) - 1) and (way is None) == bool(merlon)
+
+
+def test_who_climbs_has_no_way_through_his_gate_either():
+    shut, open_to_him = (scene(gated(), team=team) for team in ((2,), (4,)))
+    assert shut.to_go(BEHIND, climbs=True).cost(BEFORE) is None
+    assert open_to_him.to_go(BEHIND, climbs=True).cost(BEFORE) == 15
+
+
 def test_the_sides_of_a_house_are_the_tiles_beside_it_without_its_corners():
     lines = land({1: (HOVEL, (200, 200)), 2: (HOVEL, (204, 200))}, rocks={(201, 199)})
     here = scene(lines)
@@ -676,11 +700,12 @@ def test_across_the_map_they_go_the_game_s_way_to_the_nearest_goal():
     assert (way[0], way[-1], len(way)) == ((170, 200), (190, 200), 21)
 
 
-def test_with_nobody_in_the_way_they_look_for_it_once(monkeypatch):
+def test_with_nobody_in_the_way_they_look_for_it_once_on_foot_and_once_over_walls(monkeypatch):
     pit = {(x, y) for x in range(218, 223) for y in range(198, 203)} - {(220, 200)}
     here, asked = scene(land(rocks=pit)), []
-    monkeypatch.setattr(here.map, "nearest", lambda *a, **more: asked.append(more["closed"]))
-    assert here.march(MIDDLE, [(220, 200)], MIDDLE) is None and asked == [[]]
+    look = lambda *a, **more: asked.append((more["closed"], more["climbs"]))  # noqa: E731
+    monkeypatch.setattr(here.map, "nearest", look)
+    assert here.march(MIDDLE, [(220, 200)], MIDDLE) is None and asked == [([], False), ([], True)]
 
 
 def test_across_the_map_they_keep_out_of_the_eyes_of_every_other_castle():
@@ -710,6 +735,120 @@ def gated(rocks=WALLED):
 
 def goes_through(tiles):
     return any(200 <= x < 205 and 198 <= y < 203 for x, y in tiles)
+
+
+LINE = 200  # a wall, a tile thick and 90 high, runs along it across the whole land
+FOOT = (LINE - 1, 200)
+
+
+def walls(*lines, gaps=(), rise=90):
+    """A land with walls along these lines, but for the gaps in them."""
+    row = [y for y in range(TOP, TOP + SIDE)]
+    high = {(x, y): GRASS + rise for x in lines for y in row if (x, y) not in gaps}
+    return land(high=high, what={tile: (0x100, 0, 0) for tile in high})
+
+
+@pytest.mark.parametrize(("gaps", "over"), [([(LINE, GAP)], False), ((), True)])
+def test_over_a_wall_they_go_only_when_no_way_leads_there_on_foot(gaps, over):
+    here = scene(walls(LINE, gaps=gaps))
+    way = here.march(BEFORE, [BEHIND], MIDDLE)
+    through = next(tile for tile in way if tile[0] == LINE)
+    assert way[-1] == BEHIND and (through != (LINE, GAP)) == over
+    # as far as its foot they walk
+    foot = way[way.index(through) - 1]
+    assert here.ahead(way) == (way[: way.index(foot) + 1] if over else way)
+    trees = [here.tree(BEFORE, 1, [[BEHIND]], climbs=climbs) for climbs in (False, True)]
+    assert [tree.cost(BEHIND) is not None for tree in trees] == [not over, True]
+
+
+def test_told_to_tear_a_house_down_they_go_beside_it_and_who_finds_no_room_there_farther_out():
+    corner = 196, 196
+    here, hovel = scene(land({1: (HOVEL, corner)})), house(1, HOVEL, corner)
+
+    def square(far):
+        row = range(corner[0] - far, corner[0] + hovel.side + far)
+        return {(x, y) for x in row for y in row}
+
+    beside = here.spread(hovel, 1)
+    assert set(beside) == square(1) - square(0) and here.spread(hovel, len(beside)) == beside
+    more = here.spread(hovel, len(beside) + 1)
+    assert set(more) == square(2) - square(0) and more[: len(beside)] == beside
+
+
+@pytest.mark.parametrize(
+    ("off", "over", "team"),
+    [
+        (-18, False, {2, 3}),
+        (-17, True, {2, 3}),
+        (17, True, {2, 3}),
+        (18, False, {2, 3}),
+        (9, False, {2, 4}),
+    ],
+)
+def test_told_to_attack_they_go_around_to_a_gate_that_stands_open_farther_off(off, over, team):
+    line = [(LINE, y) for y in range(TOP, TOP + SIDE) if not 198 <= y < 203]
+    high, what = dict.fromkeys(line, GRASS + 90), {tile: (0x100, 0, 0) for tile in line}
+    lines = land({9: (GATE, (LINE, 198))}, high=high, what=what, gates={9: (LINE, 198)})
+    start, goal = (LINE - 1, 198 + off), (LINE + 40, 198 + off)
+    here = scene(lines, team=team)
+    led = here.led(start, goal)
+    assert bool(led.climbs) == over and goes_through(led.tiles) != over and led.tiles[-1] == goal
+    # a drawbridge goes up with its gate, however near to it they are
+    bridge = [ways.cell((LINE - 5 + n % 5, 198 + n // 5)) for n in range(25)]
+    here.map.stands[8] = ways.BRIDGE, bridge
+    here.gates = here.gates | set(bridge)
+    led = here.led((LINE - 18, 200), goal)
+    assert goes_through(led.tiles) and not led.climbs
+    assert not set(map(ways.cell, led.tiles)).isdisjoint(bridge)
+
+
+@pytest.mark.parametrize(
+    ("rise", "times"), [(90, [1, 1 + 23, 1 + 2, 1, 1]), (160, [1, 1 + 45, 1 + 2, 1 + 2, 1])]
+)
+def test_at_the_foot_of_a_wall_they_are_for_as_long_as_the_climb_takes(rise, times):
+    here = scene(walls(LINE, rise=rise))
+    way = here.paced([(198 + x, 200) for x in range(5)])
+    # 373 or 720 ticks until he is up, 36 more on top before he slides down, for 15 or 33
+    assert [way.count(tile) for tile in dict.fromkeys(way)] == times
+    # on foot a tile counts once, and where tiles do not touch there is nothing to climb
+    assert here.paced([(190, 200), (191, 201)]) == [(190, 200), (191, 201)]
+    assert here.ahead([(190, 200), BEHIND]) == [(190, 200), BEHIND]
+
+
+@pytest.mark.parametrize("shooters", [(), [(190, 206)]])
+def test_a_way_over_a_wall_costs_what_they_lose_while_they_hang_there(shooters):
+    here = scene(walls(LINE), shooters=shooters, blades=[(196, 206)] if shooters else ())
+    tree = here.tree(BEFORE, 1, [[BEHIND]], within=(MIDDLE, 12), climbs=True)
+    tick = lambda tile: 1 + here._harm(ways.cell(tile))  # noqa: E731
+    way = list(dict.fromkeys(tree.way(BEHIND)))
+    at = way.index(next(tile for tile in way if tile[0] == LINE))
+    foot, top, beyond = way[at - 1 : at + 2]
+    on_foot = sum(cover.PACE * tick(tile) for tile in [*way[1:at], *way[at + 2 :]])
+    climb = 373 * tick(foot) + cover.PACE * tick(top) + 36 * tick(top) + cover.PACE * tick(beyond)
+    assert tree.cost(BEHIND) == pytest.approx(on_foot + climb)
+    assert (tick(foot) > 1) == bool(shooters)
+    # and that is the way the tree gives, tile by tile as often as they are there
+    assert tree.way(BEHIND) == here.paced(way) != way
+
+
+def test_out_of_her_own_castle_they_go_by_the_gate_and_not_over_her_wall():
+    door = (190, 215)
+    here = scene(walls(190, LINE, gaps=[door]))
+    way = here.march((185, 200), [BEHIND], MIDDLE)
+    assert [tile for tile in way if tile[0] == 190] == [door] and way[-1] == BEHIND
+    # shut in on all sides they climb hers, too
+    shut = scene(walls(190, LINE)).march((185, 200), [BEHIND], MIDDLE)
+    assert {tile[0] for tile in shut} >= {190, LINE}
+
+
+def test_where_a_wall_can_be_climbed_changes_with_the_houses_beside_it():
+    lines = walls(LINE)
+    foot = ways.cell(FOOT)
+    before = lines.over()[foot]
+    changed(lines, {7: (HOVEL, (LINE - 4, 199))})
+    beside_it = lines.over()[foot]
+    changed(lines, {})
+    assert before and not beside_it and lines.over()[foot] == before
 
 
 @pytest.mark.parametrize(("team", "gets_there"), [({2, 3}, False), ({2, 4}, True), (None, True)])

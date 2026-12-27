@@ -255,7 +255,7 @@ class Aims:
             return kept[2]
         scene = s["scene"]()
         tiles = scene.march(start, scene.strikes_at(lord), s["keeps"][enemy])
-        last = unseen(scene, tiles) if tiles else 0
+        last = unseen(scene, scene.ahead(tiles)) if tiles else 0
         found = Way(tiles[: last + 1], tiles[last:]) if tiles else None
         if start == tuple(s["home"]):
             self.ways[enemy] = tick, lord, found

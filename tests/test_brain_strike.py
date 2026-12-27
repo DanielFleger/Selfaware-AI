@@ -1151,16 +1151,20 @@ def test_who_stands_near_each_other_shares_a_reckoning():
 BESIDE_HIM = {500 + n: (SPEARMAN, (LORD_AT[0] - 2 + n, LORD_AT[1] + 2)) for n in range(4)}
 
 
-def storm(strikes, men, until, tick=LATE, step=32, foes=BESIDE_HIM, changes=None, **more):
+def storm(
+    strikes, men, until, tick=LATE, step=32, foes=BESIDE_HIM, changes=None, ground=MEADOW, **more
+):
     """A storm goes on: every man walks a tile in 16 ticks where he is sent, and whoever stands beside his lord strikes at him;
     nobody strikes back. When he has fallen his keep is gone. `until(orders)` ends it, `changes(tick, foes)` gives the
-    enemies of that look. Returns the last orders."""
+    enemies of that look. Who is told to attack climbs over the walls of the `ground` when no way leads around them, here in
+    as little time as a step takes. Returns the last orders."""
     left, busy, foes = strike.FIGHT["health"][LORD], set(men), dict(foes)
     for now in range(tick, tick + 6000, step):
         foes = changes(now - tick, foes) if changes else foes
         his = dict(foes=foes, enemy_lords={HIS: HIS_LORD}) if left > 0 else BEATEN
         idle = [nr for nr in men if nr not in busy]
         s = picture(men, tick=now, idle=idle, **(more | his))
+        s["scene"] = ground.looks(s)
         orders = strikes.decide(s)
         storm.tick, storm.left, storm.scene = now, left, s["scene"]()
         if until(orders):
@@ -1173,7 +1177,8 @@ def storm(strikes, men, until, tick=LATE, step=32, foes=BESIDE_HIM, changes=None
                     left -= strike.FIGHT["melee"][ASSASSIN][LORD] * step
                     busy.add(nr)
                 elif men[nr] != goal and verb != "raze":
-                    tiles = MEADOW.lines.map.way(ASSASSIN, men[nr], goal).tiles
+                    how = dict(climbs=verb == "attack")
+                    tiles = ground.lines.map.way(ASSASSIN, men[nr], goal, **how).tiles
                     men[nr] = tiles[min(step // strike.PACE, len(tiles) - 1)]
                     busy.add(nr)
     raise AssertionError("it never came to that")
@@ -1228,6 +1233,146 @@ def test_who_comes_at_him_another_way_is_as_near_to_him_as_he_is():
         men[nr] = (x + 9, y)
     storm(strikes, men, lambda _o: True, tick=storm.tick + 32)
     assert strikes.squads[0].storm is press and press.chance >= before > 0
+
+
+# the same land with a wall across it, a tile thick and 90 high, between OUT and his castle
+WALL_AT = 230
+CUT_OFF = Ground((150, 140), (279, 269), {(WALL_AT, y) for y in range(140, 270)})
+
+
+def test_over_a_wall_they_go_at_his_lord_from_its_foot_on_told_to_attack_him():
+    men = ring(16, OUT)
+    strikes, told_there = squad_at_work(men), {}
+
+    def look(orders):
+        for nr in [nr for units, verb, *_rest in orders if verb == "attack" for nr in units]:
+            told_there.setdefault(nr, men[nr])
+        return all(x > WALL_AT for x, _y in men.values())
+
+    storm(strikes, men, look, ground=CUT_OFF)
+    press = strikes.squads[0].storm
+    gather = press.way[press.last]
+    # they have gathered at its foot; whoever is told to walk stays before it, the order to attack comes just there
+    assert gather == press.entry[0] and gather[0] == WALL_AT - 1 and press.entry.count(gather) == 24
+    assert set(told_there) == set(men)
+    assert all(apart(tile, gather) <= strike.AHEAD for tile in told_there.values())
+    storm(strikes, men, lambda _o: press.beside, tick=storm.tick, ground=CUT_OFF)
+
+
+def test_where_the_foot_of_the_wall_is_under_fire_they_walk_there_and_are_told_to_attack_then():
+    # archers of his stand before the wall, and so they have to gather farther off
+    men, archers = ring(16, OUT), {700 + y: (ARCHER, (WALL_AT - 1, y)) for y in (185, 215)}
+    strikes, told_there, sent = squad_at_work(men), {}, set()
+
+    def look(orders):
+        for units, verb, what, reason, _enemy in orders:
+            if reason == "strike_lord":
+                sent.update({what} if verb == "move" else ())
+                told_there.update(
+                    {nr: men[nr] for nr in units if verb == "attack" and nr not in told_there}
+                )
+        return len(told_there) == len(men)
+
+    storm(strikes, men, look, ground=CUT_OFF, foes=BESIDE_HIM | archers)
+    press = strikes.squads[0].storm
+    (foot,) = {tile for tile in press.entry if press.entry.count(tile) == 24}
+    assert foot[0] == WALL_AT - 1 and apart(press.entry[0], foot) > strike.AHEAD
+    assert sent == {foot} and all(apart(tile, foot) <= strike.AHEAD for tile in told_there.values())
+
+
+def test_they_go_around_his_wall_where_a_way_on_foot_leads_to_him():
+    # over the wall it would be shorter, but the game does not lead them over it then
+    gap = [(WALL_AT, y) for y in range(238, 241)]
+    men, ground = ring(16, OUT), Ground(CUT_OFF.low, CUT_OFF.high, CUT_OFF.walls - set(gap))
+    strikes = squad_at_work(men)
+    storm(strikes, men, lambda _o: strikes.squads[0].storm, ground=ground)
+    press = strikes.squads[0].storm
+    assert [tile for tile in press.way if tile[0] == WALL_AT][0] in gap
+    # and whoever stands before it farther north has still to go to the gap
+    storm(strikes, men, lambda _o: press.runs, tick=storm.tick, ground=ground)
+    assert press.far.cost((WALL_AT - 1, 200)) == 38 + press.far.cost(gap[0])
+
+
+def test_where_a_gate_farther_off_would_lead_them_around_a_house_leads_them_over(monkeypatch):
+    men, near_the_wall = ring(16, OUT), house(8, HUT, (WALL_AT + 1, 200))
+    nowhere = house(9, HUT, (100, 100))
+    houses = {h.number: h for h in [*CASTLE, near_the_wall, nowhere]}
+    strikes, told_there, starts = squad_at_work(men), {}, set()
+    # on foot to him, through a gate that stands open somewhere, and to the far side of the hovel; to all of his other houses over
+    # the wall
+    hovel = houses[4]
+
+    def led(_scene, start, goal):
+        starts.add(start)
+        around = goal == LORD_AT or strike.off(goal, hovel) <= 3 and goal[0] > hovel.corner[0]
+        return types.SimpleNamespace(climbs={} if around else {9: (373, 0)})
+
+    monkeypatch.setattr(cover.Scene, "led", led)
+
+    def look(orders):
+        for units, verb, what, reason, _enemy in orders:
+            told_there.update({nr: (verb, what, reason, men[nr]) for nr in units if verb != "move"})
+        return len(told_there) == len(men)
+
+    storm(strikes, men, look, ground=CUT_OFF, houses=houses.values())
+    press = strikes.squads[0].storm
+    assert {one[:3] for one in told_there.values()} == {("raze", 1, "strike_lord")}
+    # asked is from where they are told so
+    assert {apart(start, press.entry[0]) for start in starts} == {strike.AHEAD}
+    assert all(apart(one[3], press.entry[0]) <= strike.AHEAD for one in told_there.values())
+    # whoever is over is told to attack him, and so is everybody once the house has gone
+    first, *others = men
+    men[first] = (WALL_AT + 1, OUT[1] - 5)
+    him = dict(foes=BESIDE_HIM, enemy_lords={HIS: HIS_LORD}, scene=lambda: storm.scene)
+    s = picture(men, tick=storm.tick + 32, houses=houses.values(), **him)
+    assert told(strikes.decide(s)) == {("attack", HIS_LORD): 1, ("raze", 1): len(others)}
+    s = dict(s, tick=storm.tick + 64, houses={2: houses[2]})
+    assert told(strikes.decide(s)) == {("attack", HIS_LORD): len(men)}
+
+
+@pytest.mark.parametrize("ground", [MEADOW, CUT_OFF])
+def test_where_the_order_to_attack_him_leads_them_to_him_they_need_no_house(ground):
+    men = ring(16, OUT)
+    strikes = squad_at_work(men)
+    storm(strikes, men, lambda _o: strikes.squads[0].storm, ground=ground)
+    assert strikes.squads[0].storm.door is None
+
+
+def test_who_stands_at_the_foot_of_a_wall_has_the_whole_climb_before_him():
+    way = [(228, 200), *[(229, 200)] * 24, *[(230, 200)] * 3, (231, 200)]
+    nowhere = types.SimpleNamespace(cost=lambda _tile: None)
+    press = types.SimpleNamespace(entry=way, far=nowhere)
+    gone = [strike.Strikes._gone(press, tile, ()) for tile in dict.fromkeys(way)]
+    assert gone == [0, 1, 25, 28]
+
+
+def test_who_climbs_his_wall_somewhere_else_is_as_near_to_him_as_he_is():
+    men = ring(16, OUT)
+    strikes = squad_at_work(men)
+
+    def runs(_orders):
+        return strikes.squads[0].storm and strikes.squads[0].storm.runs
+
+    storm(strikes, men, runs, ground=CUT_OFF)
+    press = strikes.squads[0].storm
+    x, y = press.entry[0]
+    over = next(n for n, tile in enumerate(press.entry) if tile[0] > WALL_AT)
+
+    def step(*here):
+        return strikes._gone(press, here, ())
+
+    # they climb at the north end of it: up to 20 tiles farther south it is as far to him, nine farther north six tiles more
+    assert [step(x, y + off) for off in (0, 9, 20, -9)] == [0, 0, 0, -6] and step(x - 5, y) == -5
+    assert [step(x + 2, y + off) for off in (0, 9, 20, -9)] == [over, over, over, over - 6]
+
+
+def test_to_houses_behind_a_wall_they_do_not_gather_beyond_it():
+    # so far from his castle nobody sees them behind it either
+    line = {(205, y) for y in range(140, 270)}
+    s = picture(range(101, 107))
+    s["scene"] = Ground(CUT_OFF.low, CUT_OFF.high, line).looks(s)
+    route, _far = strike.Strikes()._route(s, list(range(101, 107)), HIS)
+    assert route[-1][0] < 205
 
 
 def test_when_he_has_fallen_they_go_on_to_the_next_enemy():

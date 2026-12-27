@@ -102,6 +102,10 @@ MORE = 1.2  # source: own choice SAI 26.12.2026, not measured - Daniel's to deci
 # next may cost so many times what the planned one costs
 ROUND_IT = 10  # source: own choice SAI 26.12.2026 - when the first side of the last house is met, a tree goes on for so many
 # tiles: another side of it may be the one that is covered
+# So near to the corner of a gate of his her men find it shut. It shuts for an enemy nearer than 25 tiles to that corner, at most 110
+# ticks after he has come so near, and in these they walk 7 tiles. source: the game's code, 0x004224F0 (every 50 ticks) and
+# 0x00532BA0 (whom it looks at, every 40 or 60); seen 27.12.2026 (belege/2026-12-26_burgring/ergebnisse/r8_im_spiel_6.txt)
+HEARS = 17
 # Who sees a tile so far from a keep stands at another castle.
 HIS_EYES = 66  # source: ai/brain/situation.py THREAT_RADIUS, and 26 tiles more (SEEN)
 NEAR = 35  # source: own choice SAI 26.12.2026 - so many tiles around her men and his keep she looks who shoots there
@@ -143,10 +147,19 @@ class Lines:
         self.grounds = {}  # (tile, how far around it) -> ground()
         self.free = {}  # (cell of a shooter, cell of a man) -> whether the line between them is free
         self.split = {}  # view -> (ends, its cells by how far they are from the shooter): rings()
+        self.climbs = None  # over()
         self.laid(range(CELLS))
+
+    def over(self):
+        """For each cell the steps besides those on foot by which an assassin gets over walls (ways.steep), as bits."""
+        if self.climbs is None:
+            pairs = zip(self.map.steep(), self.map.link, strict=True)
+            self.climbs = [every & ~foot for every, foot in pairs]
+        return self.climbs
 
     def laid(self, cells):
         """These cells of the map have changed: a house came or went, or the game's map was read anew."""
+        self.climbs = None
         logic, height = self.map.logic, self.map.height
         kinds, numbers = self.map.kind, self.map.number
         new = []
@@ -522,7 +535,8 @@ class Scene:
 
     def march(self, start, goals, keep):
         """The game's way to the nearest of these tiles, out of sight of everybody who stands far from this keep where that can
-        be: from one end of the map to the other, quickly. None when no way leads to any of them."""
+        be: from one end of the map to the other, quickly. When none leads there on foot, over his walls: so the game leads
+        assassins who are told to attack. As paced() has it. None when no way leads to any of them."""
         others = [
             tile
             for cell, level in enumerate(self.level)
@@ -530,33 +544,102 @@ class Scene:
         ]
         start = self.map.footing(tuple(start), start, ASSASSIN)
         gates = [ways.tile_of(cell) for cell in self.gates]
-        for closed in (others + gates, gates) if others else (gates,):
-            way = self.map.nearest(ASSASSIN, start, goals, closed=closed)
-            if way:
-                return list(way.tiles)
+        for climbs in (False, True):
+            for closed in (others + gates, gates) if others else (gates,):
+                way = self.map.nearest(ASSASSIN, start, goals, closed=closed, climbs=climbs)
+                if way:
+                    return self.paced(self._walked(way.tiles, closed) if climbs else way.tiles)
         return None
 
-    def tree(self, start, price, goals=(), most=math.inf, within=None, drawn=0, share=0.0):
+    def _walked(self, tiles, closed):
+        """A way over walls, on foot as far as they get so. The game takes a climb for a step like any other: from inside her
+        castle it leads them over her own wall where that is shorter than through her gate."""
+        steps = enumerate(zip(tiles, tiles[1:], strict=False))
+        for at in [at for at, (one, two) in steps if self._hangs(one, two)][::-1]:
+            way = self.map.nearest(ASSASSIN, tiles[0], [tiles[at]], closed=closed)
+            if way:
+                return [*way.tiles, *tiles[at + 1 :]]
+        return tiles
+
+    def tree(
+        self, start, price, goals=(), most=math.inf, within=None, drawn=0, share=0.0, climbs=False
+    ):
         """The ways from a tile on which her men lose least: a Tree. `price`: the health a tick is worth to them, for the way
         costs them time, too. `goals`: groups of tiles, the sides of one house each. It ends a little after one tile of each
         group is met, or after so many tiles; without either it covers all the ground they get to.
         `within`: (a tile, how far around it they may go).
-        `drawn`: the shooters, as bits, who have somebody else to shoot at: of what these take only the `share` counts."""
+        `drawn`: the shooters, as bits, who have somebody else to shoot at: of what these take only the `share` counts.
+        `climbs`: over walls, too. The game leads her men so only when no way on foot leads to whom they attack."""
         level, who, fights, hits, others = self.level, self.who, self.fights, self.hits, ~drawn
 
-        def step(cell):
+        def tick(cell):
             harm, seen = fights.get(cell, 0.0), level[cell]
             if seen:
                 shoot = who[cell]
                 take = hits(shoot & others) + share * hits(shoot & drawn)
                 harm += SURELY[seen] * take
-            return PACE * (price + harm)
+            return price + harm
+
+        def step(cell):
+            return PACE * tick(cell)
+
+        def climb(cell, there):
+            at, after = self.map.hangs(cell, there)
+            return at * tick(cell) + max(PACE, after) * tick(there)
 
         start = self.map.footing(tuple(start), start, ASSASSIN)
         shut = barred(self.lines.ground(*within) if within else bytes(CELLS), self.gates)
-        return grow(
-            self.map.link, {ways.cell(start): 0.0}, step, goals, most, shut, ROUND_IT * PACE * price
-        )
+        begins, spare = {ways.cell(start): 0.0}, ROUND_IT * PACE * price
+        over = (self.lines.over(), climb, self.paced) if climbs else None
+        return grow(self.map.link, begins, step, goals, most, shut, spare, over=over)
+
+    def _hangs(self, one, two):
+        """(The ticks somebody hangs at the wall between two tiles of a way, those until he goes on from the second); None where
+        he walks from the one to the other, and between tiles that do not touch."""
+        one, two = ways.cell(one), ways.cell(two)
+        if two - one not in ways.OFF or self.map.link[one] >> ways.OFF.index(two - one) & 1:
+            return None
+        return self.map.hangs(one, two)
+
+    def paced(self, tiles):
+        """The tiles on which somebody is every PACE ticks who goes this way: the one at the foot of a wall he climbs stands there
+        as often as that takes."""
+        found = list(tiles[:1])
+        for one, two in zip(tiles, tiles[1:], strict=False):
+            at, after = self._hangs(one, two) or (0, 0)
+            found += [one] * (at // PACE) + [two] * (after // PACE + 1)
+        return found
+
+    def spread(self, house, men):
+        """The tiles to which so many men may go whom she tells to tear a house down: those right beside it, and where they are
+        more than these the next rings around it. source: the game's code, 0x004A75B0 and 0x00524930"""
+        (x, y), found, link = house.corner, {}, self.map.link
+        for far in range(1, 14):
+            row = range(-far, house.side + far)
+            for tile in ((x + i, y + j) for i in row for j in row):
+                if ways.on_map(tile) and link[ways.cell(tile)]:
+                    found[tile] = far
+            if len(found) >= men:
+                break
+        return list(found)
+
+    def led(self, start, goal):
+        """The game's own way for assassins who are told on this tile to attack who or what is there: on foot where a way leads to it,
+        through a gate of his that stands open, too - the nearer ones have shut before them -, else over his walls. None when
+        there is none."""
+        shut = []
+        for kind, cells in self.map.stands.values():
+            if kind in ways.GATES and cells[0] in self.gates:
+                if ways.apart(ways.tile_of(cells[0]), start) <= HEARS:
+                    shut += map(ways.tile_of, cells)
+        return self.map.way(ASSASSIN, start, goal, closed=shut, climbs=True)
+
+    def ahead(self, tiles):
+        """As much of a way as they walk before the first wall they climb, the tile at its foot included. An order to walk leads
+        nobody over a wall, only one to attack: they need it there at the latest."""
+        steps = enumerate(zip(tiles, tiles[1:], strict=False))
+        foot = next((at for at, (one, two) in steps if self._hangs(one, two)), None)
+        return tiles if foot is None else tiles[: tiles.index(tiles[foot]) + 1]
 
     def out(self, start, price):
         """The way out of their sight on which her men lose least, as tiles; only the start when they are out of it."""
@@ -577,8 +660,19 @@ class Scene:
                     heappush(line, (new, there))
         return [start]
 
-    def to_go(self, goal):
-        """A Tree whose cost() is the number of tiles somebody has still to go from a tile to this one, by the ways her men have."""
+    def to_go(self, goal, climbs=False):
+        """A Tree whose cost() is the number of tiles somebody has still to go from a tile to this one, by the ways her men have.
+        `climbs`: over walls, too; there one of them counts for as many as paced() makes of it."""
+
+        def climb(cell, there):  # he comes from there
+            hung = self.map.hangs(there, cell)
+            return sum(ticks // PACE for ticks in hung) + 1 if hung else math.inf
+
+        if climbs:
+            pairs = zip(self.map.steep(back=True), self.map.link, strict=True)
+            over = [every & ~foot for every, foot in pairs], climb, None
+            shut = barred(bytes(CELLS), self.gates)
+            return grow(self.map.link, {ways.cell(goal): 0}, lambda _cell: 1, shut=shut, over=over)
         free, done = bytearray(b"\x01") * CELLS, bytearray(CELLS)
         for cell in self.gates:
             free[cell] = 0
@@ -744,12 +838,13 @@ def flood(link, start, free, cost, step):
     return costs, before, sorted((costs[cell], cell) for cell in beyond), reached
 
 
-def grow(link, starts, step, goals=(), most=math.inf, shut=None, spare=0.0, begun=None):
+def grow(link, starts, step, goals=(), most=math.inf, shut=None, spare=0.0, begun=None, over=None):
     """The cheapest ways from `starts` {cell: what it costs to be there}: a Tree. `link`: the steps allowed on each cell;
     `step`: a function, cell -> what a step onto it costs. `goals`: groups of tiles; the search ends when one tile of each
     group is met and `spare` more has been spent, or after `most` tiles; without either it covers all the ground they
     get to. `shut`: for each cell something else than 0 where nobody goes. `begun`: what flood() has found already,
-    instead of `starts`."""
+    instead of `starts`. `over`: the steps besides that lead over walls, as `link`; what one of them costs, a function of its
+    two cells; and Scene.paced."""
     never = math.inf
     # 0: not come to yet, 1: its way is found, 2: nobody goes there
     done = bytearray(shut) if shut else bytearray(CELLS)
@@ -793,9 +888,16 @@ def grow(link, starts, step, goals=(), most=math.inf, shut=None, spare=0.0, begu
             if new < costs[there]:
                 costs[there], before[there] = new, cell
                 heappush(line, (new, there))
+        for off in STEPS[over[0][cell]] if over else ():
+            there = cell + off
+            if not done[there]:
+                new = cost + over[1](cell, there)
+                if new < costs[there]:
+                    costs[there], before[there] = new, cell
+                    heappush(line, (new, there))
     for cell in reached:
         done[cell] = 1
-    return Tree(costs, before, done)
+    return Tree(costs, before, done, over and over[2])
 
 
 def stations(way, tiles, costs, stage=STAGE):
@@ -827,8 +929,8 @@ def way_to(cell, before):
 class Tree:
     """The cheapest ways from one tile (Scene.tree)."""
 
-    def __init__(self, costs, before, done):
-        self.costs, self.before, self.done = costs, before, done
+    def __init__(self, costs, before, done, paced=None):
+        self.costs, self.before, self.done, self.paced = costs, before, done, paced
 
     def cost(self, tile):
         """What the way to a tile costs, None when none was found."""
@@ -840,5 +942,6 @@ class Tree:
         return [ways.tile_of(cell) for cell, done in enumerate(self.done) if done == 1]
 
     def way(self, tile):
-        """The tiles from the start to this one, both of them included."""
-        return way_to(ways.cell(tile), self.before)
+        """The tiles from the start to this one, both of them included; in a tree that leads over walls as Scene.paced() has it."""
+        tiles = way_to(ways.cell(tile), self.before)
+        return self.paced(tiles) if self.paced else tiles
