@@ -2046,6 +2046,7 @@ def test_when_his_lord_has_gone_somewhere_else_before_they_go_in_they_think_anew
     strikes.decide(picture(men, lord=there, tick=LATE + 32, **s))
     again = strikes.squads[0].storm
     assert again is not first and apart(again.entry[-1], there) == 2
+    assert (first.why, again.why) == ("moved", None)
 
 
 def test_a_lord_nobody_gets_to_is_left_alone_for_a_while():
@@ -2059,6 +2060,7 @@ def test_a_lord_nobody_gets_to_is_left_alone_for_a_while():
     assert strikes.squads[0].storm is press
     strikes.decide(picture(at, tick=late, **s))
     assert strikes.squads[0].storm is None and ("lord", HIS_LORD) in strikes.avoided
+    assert press.why == "stuck"
     strikes.decide(picture(at, tick=late + strike.RESTS + strike.WAIT, **s))
     assert strikes.squads[0].storm is None and strikes.squads[0].wave == "gathers"
     # and one her men have found out they do not get at (army.py) from the start
@@ -2391,6 +2393,24 @@ def test_the_wounds_of_a_lord_stay_when_a_storm_is_over_and_her_other_places_hea
     # what the men of her other places have taken off him counts, too: each of them reckons its own blows
     strikes.decide(picture(at, tick=storm.tick + 96, wounds={HIS: 30000}, **s))
     assert strikes.squads[0].storm.left == 105000 - struck - 30000
+
+
+def test_what_her_quick_hand_has_counted_is_what_they_took_off_him_whether_they_stand_beside_him_or_not():
+    men, blow = ring(16, OUT), strike.FIGHT["melee"][ASSASSIN][LORD]
+    strikes = squad_at_work(men)
+    storm(strikes, men, lambda _o: strikes.squads[0].storm.runs)
+    x, y = LORD_AT
+    s = dict(foes=BESIDE_HIM, enemy_lords={HIS: HIS_LORD}, lords_full={HIS: 105000})
+    at = ring(4, (x - 1, y)) | ring(12, OUT, first=105)
+    soldier = next(iter(BESIDE_HIM))
+    for later, blows in ((32, {}), (64, {HIS_LORD: 90.0, soldier: 50.0}), (96, {HIS_LORD: 7.5})):
+        strikes.decide(picture(at, tick=storm.tick + later, blows=blows, **s))
+    assert strikes.aims.wounds == {HIS: round(97.5 * blow)}
+    assert strikes.squads[0].storm.left == 105000 - round(97.5 * blow)
+    # and when nobody of them is out any more, too
+    strikes.squads.clear()
+    strikes.decide(picture(at, tick=storm.tick + 128, blows={HIS_LORD: 10}, idle=[], **s))
+    assert strikes.aims.wounds == {HIS: round(107.5 * blow)}
 
 
 def test_who_stands_beside_him_at_blows_with_somebody_else_takes_nothing_off_him():

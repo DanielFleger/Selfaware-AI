@@ -8,6 +8,7 @@ import pytest
 from open_ground import Ground, cover, load
 
 raid = load("raid")
+SNAKE = 2  # source: ai/catalog/fight.json, "lords"
 ways, apart = cover.ways, raid.apart
 
 MEADOW = Ground((110, 130), (289, 249))
@@ -58,6 +59,7 @@ def picture(*theirs, at=None, tick=500, guards=(), **more):
         "foes": [(tile, cover.REACH.get(kind, 0)) for tile, kind in guards],
         "enemies": (HIS, OTHER),
         "keeps": dict.fromkeys((HIS, OTHER), (240, 190)),
+        "rulers": dict.fromkeys((HIS, OTHER), SNAKE),
         "lord_tiles": {},
         "hostile": {nr: tile for nr, (tile, _kind) in his.items()},
         "hostile_kinds": {nr: kind for nr, (_tile, kind) in his.items()},
@@ -277,33 +279,25 @@ def test_the_share_that_is_left_is_that_of_a_number_that_falls_by_chance():
     assert raid.comes(20, 90, 3) == pytest.approx(some)
 
 
-def test_how_many_fighters_a_computer_player_has_at_a_tick():
-    shooters = raid.GARRISON[True]
-    assert raid.garrison(True, 0) == raid.garrison(True, shooters[0][0]) == shooters[0][1]
-    between = (shooters[0][0] + shooters[1][0]) / 2
-    assert raid.garrison(True, between) == (shooters[0][1] + shooters[1][1]) / 2
-    assert raid.garrison(True, 10**6) == shooters[-1][1]
-    assert raid.garrison(False, 1500) == 0 < raid.garrison(False, 2600)
-
-
 def test_who_comes_later_meets_the_fighters_he_recruits_until_then():
     camp, archer = (240, 190), (200, 190)
     now, then = 1500, 3500
-    later = fear([(archer, ARCHER)], now=now, then=then, camps=[camp])
-    more = raid.garrison(True, then) / raid.garrison(True, now)
-    swords = raid.garrison(False, then) - raid.garrison(False, now)
+    camps, castle = [(camp, SNAKE)], raid.garrison
+    later = fear([(archer, ARCHER)], now=now, then=then, camps=camps)
+    more = castle.at(SNAKE, True, then) / castle.at(SNAKE, True, now)
+    swords = castle.comes(SNAKE, False, now, then)
     assert more > 1.5 and swords > 0
     # at his campground stand the new swordsmen; the shooters become more where they are
     assert later.at((190, 190))[0] == pytest.approx(more * 1.8)
     assert later.at(camp)[0] == pytest.approx(more * 0.28 + swords * 2.4)
     # and with no time in between nobody comes
-    assert fear([(archer, ARCHER)], now=now, then=now, camps=[camp]).at(camp)[0] == pytest.approx(
+    assert fear([(archer, ARCHER)], now=now, then=now, camps=camps).at(camp)[0] == pytest.approx(
         0.28
     )
 
 
 def test_who_has_all_his_fighters_already_gets_no_new_ones():
-    assert fear(now=LATE, then=LATE + 5000, camps=[THERE]).at(THERE)[0] == 0
+    assert fear(now=LATE, then=LATE + 5000, camps=[(THERE, SNAKE)]).at(THERE)[0] == 0
 
 
 # --- what the fire is expected to cost him ---
@@ -1382,9 +1376,27 @@ def test_the_danger_is_reckoned_for_the_tick_they_come_at(monkeypatch):
     near, far = house(1), house(2, corner=(260, 188))
     camp = house(7, raid.CAMP, (240, 200))
     burning = house(3, corner=(230, 230), burns=True)
-    offered(raid.Raids(), picture(near, far, camp, burning, tick=500))
+    offered(raid.Raids(), picture(near, far, camp, burning, tick=500, rulers={camp.owner: SNAKE}))
     first = 500 + raid.SLAVE_PACE * apart(near.corner, GATHERS)
-    assert asked == [(1, 500, first, [(240, 200)])]
+    assert asked == [(1, 500, first, raid.camps_of(picture(camp, rulers={camp.owner: SNAKE})))]
+
+
+def test_where_the_men_stand_whom_he_recruits_and_who_he_is():
+    camp = house(7, raid.CAMP, (240, 200))
+    assert (camp.owner, HIS != OTHER) == (HIS, True)
+    s = picture(house(1), camp, rulers={HIS: SNAKE})
+    # whose campground she does not see has them somewhere; and nobody has a table for a human player
+    assert raid.camps_of(s) == [((240, 200), SNAKE), (None, None)]
+    assert raid.camps_of(dict(s, houses=None, enemies=())) == []
+
+
+def test_whose_campground_she_does_not_see_gets_more_shooters_but_no_fighters_at_a_tile():
+    now, then, archer, camp = 1500, 3500, [((200, 190), ARCHER)], (190, 190)
+    seen = fear(archer, now=now, then=then, camps=[(camp, SNAKE)]).at(camp)[0]
+    unseen = fear(archer, now=now, then=then, camps=[(None, SNAKE)]).at(camp)[0]
+    alone = fear(archer, now=now, then=now).at(camp)[0]
+    more = raid.garrison.at(SNAKE, True, then) / raid.garrison.at(SNAKE, True, now)
+    assert unseen == pytest.approx(more * alone) and 0 < alone < unseen < seen
 
 
 def test_a_house_that_still_burns_at_a_late_look_is_counted_once():

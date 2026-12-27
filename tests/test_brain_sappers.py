@@ -105,7 +105,7 @@ def test_they_go_around_his_men_when_that_pays_but_not_across_the_map_for_one_of
 
 def test_what_he_recruits_until_they_are_there_counts():
     near, later = (opening(archers=BEHIND, tick=tick) for tick in (LATE, 2000))
-    assert raid.garrison(True, 2000 + near.ticks) / raid.garrison(True, 2000) > 1.01
+    assert raid.garrison.comes(None, True, 2000, 2000 + near.ticks) > 0.1
     assert later.lost > near.lost
 
 

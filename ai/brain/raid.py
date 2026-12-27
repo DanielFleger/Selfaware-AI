@@ -27,7 +27,7 @@ What she reckons with now (belege/2026-12-26_raubzug):
 What a raid does:
 
   set off  (Raids) the six slaves of the start as soon as the game has brought them (tick 400): until tick 2,000 a computer
-           player has twelve shooters and nobody else, from tick 3,500 on twice as many and swordsmen, too (GARRISON). Those
+           player has twelve shooters and nobody else, from tick 3,500 on twice as many and swordsmen, too (garrison.py). Those
            she recruits wait at her keep until they are as many as bring the most for each of them (offer)
   gather   at the last tile of the way that nobody hits they wait for each other. There the plan is made anew, and then all of
            them go in at once
@@ -70,6 +70,7 @@ def _beside(name):
 
 
 cover = _beside("cover")
+garrison = _beside("garrison")
 march = _beside("march")
 ways = cover.ways
 
@@ -111,23 +112,6 @@ SHOTS = {
 BLADES = ((4, 2.4), (8, 0.8), (12, 0.4), (16, 0.2), (34, 0.03))
 ALONE = 0.02  # source: feuerkraft.txt - deaths in 1,000 ticks for each slave where nobody she knows of is near
 FIRE = 1.9  # source: feuerkraft.txt - near a burning house, for each slave, however many there are
-GARRISON = {
-    True: ((2000, 12), (2250, 17), (2500, 18), (3000, 22), (3500, 23)),
-    False: (
-        (2000, 0),
-        (2250, 5),
-        (2500, 8),
-        (3000, 12),
-        (3500, 14),
-        (6000, 17),
-        (10000, 25),
-        (15000, 33),
-        (20000, 39),
-    ),
-}  # source: belege/2026-12-26_raubzug/besatzung_waechst.txt - the shooters (True) and the swordsmen and spearmen (False) of a
-# computer player within 60 tiles of his keep, by the tick: the middle one of 54 to 78 castles, all of them Snakes. They
-# hardly differ until tick 5,000. What she sees now grows by this until her slaves are there. The lines of tick 2,250:
-# besatzung_frueh.txt, 13 castles. Until tick 2,000 each of these has six archers and six slingers and nobody else
 HEAT = 2  # source: gefahr_messen.py - up to so many tiles off a house he counted as standing near its fire
 HEATED = 40  # source: own choice SAI 26.12.2026 - so many tiles of a way are looked at for fires, the last ones
 SLAVE = 71  # source: ai/brain/situation.py, the unit table
@@ -294,18 +278,6 @@ def jumps(one, other):
     return share * next((chance for free, chance in table if apart <= free), 0.0)
 
 
-def garrison(shooters, tick):
-    """How many shooters, or how many who fight hand to hand, a computer player has at a tick (GARRISON)."""
-    table = GARRISON[shooters]
-    before = table[0]
-    for after in table:
-        if tick <= after[0]:
-            share = (tick - before[0]) / (after[0] - before[0]) if after[0] > before[0] else 0
-            return before[1] + (after[1] - before[1]) * max(0.0, share)
-        before = after
-    return before[1]
-
-
 @functools.lru_cache(maxsize=4096)
 def left(tenths, number):
     """The share of `number` slaves who are left when tenths / 10 of them are expected to fall. Some fewer or some more
@@ -330,20 +302,32 @@ def comes(tenths, alive, number):
     return min(1.0, found)
 
 
+def camps_of(s):
+    """[(the tile of his campground, None as long as she does not see one, who he is)] of every enemy, for Fear: `s["rulers"]` names
+    the computer lords by place."""
+    camps = {enemy: None for enemy in s.get("enemies", ())}
+    houses = (s.get("houses") or {}).values()
+    camps |= {house.owner: house.corner for house in houses if house.kind == CAMP}
+    return [(tile, (s.get("rulers") or {}).get(enemy)) for enemy, tile in sorted(camps.items())]
+
+
 class Fear:
     """What slaves lose on their way at one picture: `scene` (cover.Scene) says which shooter sees which tile, `foes` [(tile,
     reach)] who fights hand to hand (reach 0). `fires`: houses that burn. `now` and `then`: the tick of the picture and
-    the one at which the slaves are there; what a computer player recruits until then stands at `camps`, the tiles of
-    his campgrounds."""
+    the one at which the slaves are there; what a computer player recruits until then stands at `camps`: [(the tile of
+    his campground, who he is - the number the game gives this lord, None for a human player)]."""
 
     def __init__(self, scene, foes=(), fires=(), now=0, then=0, camps=()):
         self.scene, self.map = scene, scene.map
         self.fires = [(house.corner, house.side) for house in fires]
-        more = garrison(True, then) / garrison(True, now)  # so many times as many shooters
-        new = garrison(False, then) - garrison(False, now)  # so many more swordsmen at each camp
+        # so many times as many shooters: one number for the castles of all of them
+        shoot = sum(garrison.at(lord, True, now) for _, lord in camps)
+        more = 1 + sum(garrison.comes(lord, True, now, then) for _, lord in camps) / max(1, shoot)
         near = [(tile, BLADES) for tile, reach in foes if not reach]
-        if new:
-            near += [(tile, tuple((off, new * rate) for off, rate in BLADES)) for tile in camps]
+        for tile, lord in camps:  # and those who fight hand to hand stand at his camp
+            new = garrison.comes(lord, False, now, then) if tile else 0
+            if new:
+                near.append((tile, tuple((off, new * rate) for off, rate in BLADES)))
         self.plain = cover.Plain(scene, SHOTS, near, more)
         self.known, self.steps = {}, {}
         self.falls = self.plain.falls
@@ -1129,7 +1113,7 @@ class Raids:
         everybody = dict(s.get("claimed") or {})
         for goal, chance in sent.items():
             everybody[goal] = 1 - (1 - everybody.get(goal, 0.0)) * (1 - chance)
-        camps = [house.corner for house in houses.values() if house.kind == CAMP]
+        camps = camps_of(s)
         near = {}
         for owner in {house.owner for house in goals.values()}:
             his = [nr for nr, house in goals.items() if house.owner == owner]

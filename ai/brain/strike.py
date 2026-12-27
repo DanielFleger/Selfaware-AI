@@ -349,6 +349,7 @@ class Press:
         self.door = None  # what leads them over his walls when the order to attack him does not: Strikes._door()
         self.chance = reckoned[1]  # how likely he falls, as it stands at this look
         self.luck = None  # so many times the losses she had reckoned did it cost, once it is over
+        self.why = None  # why they left it before it was over, when that is not what it costs: "moved" or "stuck"
 
 
 class Strikes:
@@ -358,8 +359,10 @@ class Strikes:
     "defence_kinds", "field_kinds", "houses", "idle", "means" (aims.wait), "stake" (aims.prize), "scene" - a function that gives a
     cover.Scene of this picture (ai/brain/roads.py) - "unreachable" - the enemies her men could not get at - "lords_full": enemy ->
     the health the game gives his lord - "claimed": the houses her other men go at - and what her other places have told her
-    (heard): "struck", "beside", "stormed", "wounds", "comes" and "opens". For her slaves who open a castle: "fills" - whether her
-    hands know the order for it -, "spades" - her slaves at her keep whom no raid waits for -, "foes" and "allies"."""
+    (heard): "struck", "beside", "stormed", "wounds", "comes" and "opens". "blows": the number of whom her men strike -> for how many
+    ticks since the last look, all of them together, by her quick hand (hands.Press.struck); without it she reckons that by who
+    stands beside him. For her slaves who open a castle: "fills" - whether her hands know the order for it -, "spades" - her slaves
+    at her keep whom no raid waits for -, "foes" and "allies"."""
 
     def __init__(self, learnt=None):
         self.aims = aims.Aims(learnt)
@@ -506,7 +509,9 @@ class Strikes:
         aims_ += [squad.aim for squad in self.squads if squad.aim and squad.enemy in s["keeps"]]
         says = next((aim.enemy for aim in aims_ if aim.every), None)
         men = strength(self._near(s), s.get("health", {}))
-        ways = {enemy: way for enemy, (_, _, way) in self.aims.ways.items() if way and not way.opening}
+        ways = {
+            enemy: way for enemy, (_, _, way) in self.aims.ways.items() if way and not way.opening
+        }
         return joint.Home(men, tuple(s["home"]), s.get("means"), tuple(ways), self.alone, says)
 
     def claims(self):
@@ -613,6 +618,7 @@ class Strikes:
         gap = s["tick"] - self.looked if self.looked is not None else 0
         self.ahead = min(AHEAD_AT_MOST, max(AHEAD, math.ceil(gap / assassin.RUN) + 1))
         self.looked = s["tick"]
+        self._wounded(s)
         self._look(s)
         self._beaten(s)
         if not self.begun:
@@ -624,6 +630,14 @@ class Strikes:
         for squad in self.squads:  # those who go on to the next enemy are added at the end
             orders += self._lead(s, squad)
         return orders
+
+    def _wounded(self, s):
+        """What her men have taken off his lord since the last look, as her quick hand has counted it (`s["blows"]`)."""
+        for enemy, lord in (s.get("enemy_lords") or {}).items():
+            ticks = (s.get("blows") or {}).get(lord, 0)
+            if ticks:
+                taken = round(ticks * FIGHT["melee"][ASSASSIN][LORD])
+                self.aims.wounds[enemy] = self.aims.wounds.get(enemy, 0) + taken
 
     def _adopt(self, s):
         """She has come into a match with assassins in the field already: whoever stands nearer to an enemy keep than to hers
@@ -1415,7 +1429,7 @@ class Strikes:
         # whoever has come to him since the last look has struck him already: half of that time on average
         since, number = press.beside or (press.looked, 0)
         press.looked = tick
-        if since is not None and number + at_him:
+        if s.get("blows") is None and since is not None and number + at_him:
             blows = (number + at_him) / 2 * (tick - since) * FIGHT["melee"][ASSASSIN][LORD]
             wounds = self.aims.wounds
             wounds[squad.enemy] = wounds.get(squad.enemy, 0) + round(blows)
@@ -1424,6 +1438,7 @@ class Strikes:
             press.beside = tick, at_him
         if not press.runs:
             if apart(lord, press.entry[-1]) > aims.MOVED:  # he has gone somewhere else
+                press.why = "moved"
                 return self._break_off(s, squad, 0)
             waits = [nr for nr in squad.units if nr in self.entry]
             there = [nr for nr in waits if apart(positions[nr], self.path[nr][-1]) <= self.ahead]
@@ -1455,7 +1470,7 @@ class Strikes:
         elif beside:
             press.until = tick + STUCK
         elif tick > press.until:
-            self.avoided["lord", unit] = tick + AVOIDED
+            self.avoided["lord", unit], press.why = tick + AVOIDED, "stuck"
             return self._break_off(s, squad)
         for nr in squad.units:
             if self.goal.get(nr, ("out",))[0] != "lord":

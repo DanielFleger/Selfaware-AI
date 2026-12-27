@@ -8,6 +8,8 @@ import pytest
 from open_ground import Ground, load
 
 aims = load("aims")
+garrison = aims.garrison
+SNAKE = 2  # source: ai/catalog/fight.json, "lords"
 storm, raid, assassin, Others = aims.storm, aims.raid, aims.assassin, aims.Others
 
 MEADOW = Ground((150, 140), (279, 269))
@@ -54,7 +56,7 @@ def picture(foes=(), houses=CASTLE, tick=LATE, means=PLENTY, **more):
         "field_kinds": {},
         "lord_tiles": {HIS: LORD_AT},
         "enemy_lords": {HIS: 900},
-        "snakes": {HIS, OTHER},
+        "rulers": {HIS: SNAKE, OTHER: SNAKE},
         "houses": {h.number: h for h in houses},
         "means": means,
     }
@@ -805,18 +807,18 @@ def test_the_wall_a_way_leads_over_last_is_the_one_that_counts():
     assert aims.climbs(on_foot) is None and not aims.stuck(on_foot, lord)
 
 
-def test_a_snakes_castle_grows_as_those_of_her_matches_did():
+def test_the_castle_of_a_lord_she_knows_grows_as_those_of_her_matches_did():
     foes = guard(4, SWORDSMAN, first=600) | guard(9, ARCHER, first=700)
     s, reckoning = picture(foes=foes, tick=2000), aims.Aims()
-    fighters, shooters = (raid.garrison(kind, 6000) for kind in (False, True))
+    fighters, shooters = (garrison.at(SNAKE, kind, 6000) for kind in (False, True))
     more, times = reckoning.growth(s, HIS, 6000)
-    assert (more, times) == (fighters, 1 + (shooters - raid.garrison(True, 2000)) / 9)
+    assert (more, times) == (fighters, 1 + (shooters - garrison.at(SNAKE, True, 2000)) / 9)
     assert reckoning.growth(dict(s, tick=6000), HIS, 6000) == (0, 1), "she is there already"
 
 
 def test_any_other_castle_gets_half_of_what_it_got_in_the_last_two_months_and_then_half_of_that():
     foes = guard(4, SWORDSMAN, first=600) | guard(9, ARCHER, first=700)
-    s, reckoning = picture(foes=foes, tick=2000, snakes=set()), aims.Aims()
+    s, reckoning = picture(foes=foes, tick=2000, rulers={}), aims.Aims()
     # nothing is known of it at the first look
     assert reckoning.growth(s, HIS, 6000) == (0, 1)
     # four more who fight and three more who shoot, at once or in all of that time
@@ -836,7 +838,7 @@ def test_any_other_castle_gets_half_of_what_it_got_in_the_last_two_months_and_th
 
 
 def test_what_has_come_to_a_castle_since_she_looked_there_last_counts_however_long_ago_that_was():
-    s, reckoning = picture(foes=guard(4, SWORDSMAN), tick=2000, snakes=set()), aims.Aims()
+    s, reckoning = picture(foes=guard(4, SWORDSMAN), tick=2000, rulers={}), aims.Aims()
     reckoning.growth(s, HIS, 6000)
     now = 2000 + 3 * aims.WATCHED
     after = dict(s, tick=now, defence_kinds={HIS: {SWORDSMAN: 8}})
@@ -870,9 +872,9 @@ def test_at_his_castle_only_who_fights_hand_to_hand_comes_at_them_and_it_grows_b
     blows = sorted(takes for _, _, takes in now.comes)
     spear, sword = blows[0], blows[-1]
     assert blows == [spear] * 3 + [sword] * 5 and spear < sword
-    grown = round(raid.garrison(False, 10000) - raid.garrison(False, 2000))
+    grown = round(garrison.comes(SNAKE, False, 2000, 10000))
     assert sorted(takes for _, _, takes in later.comes) == [spear] * 3 + [sword] * (5 + grown)
-    more = raid.garrison(True, 10000) - raid.garrison(True, 2000)
+    more = garrison.comes(SNAKE, True, 2000, 10000)
     assert later.times == pytest.approx(1 + more / 9)
     # nobody there who fights hand to hand: spearmen are what most of them have
     bare = picture(tick=2000)
