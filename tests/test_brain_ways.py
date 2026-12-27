@@ -14,7 +14,7 @@ spec.loader.exec_module(ways)
 # source: ai/brain/ways.py, the numbers of the game's unit types and building types
 PEASANT, WOODCUTTER, FARMER, BAKER = 1, 3, 13, 16
 ARCHER, SPEARMAN, SWORDSMAN, KNIGHT, CATAPULT = 22, 24, 27, 28, 39
-ARAB_ARCHER, SLAVE, HORSE_ARCHER, FIRE_THROWER = 70, 71, 74, 76
+ARAB_ARCHER, SLAVE, ASSASSIN, HORSE_ARCHER, FIRE_THROWER = 70, 71, 73, 74, 76
 IDLE, MARCH, RECRUIT, SHIFT, DIGGING, FILLING = 1, 101, 105, 123, 124, 125
 HUT, STOCKPILE, ARMOURY, BAKERY, GRANARY, GUILD, ORCHARD = 3, 10, 11, 17, 19, 51, 32
 KEEP, GATE, BRIDGE, CAMP, PARADE, PIT, DOOR, TOWER = 41, 46, 49, 55, 56, 67, 73, 74
@@ -52,6 +52,7 @@ GROUND = {  # a letter of a drawing -> what lies there in the bits of the game, 
     "u": (0x900, True, "0", "0"),  # stairs
     "c": (0x400300, False, "0", "0"),  # a merlon
     "g": (0x100, True, "9", "46"),  # an open gate, building 9: as high as the wall, yet one gets in
+    "b": (0x0, True, "5", "49"),  # a drawbridge that is down, building 5
 }
 MEADOW = "\n".join(["." * 20] * 20)
 
@@ -324,9 +325,29 @@ PIECES = {
 }
 
 
+CLIMBED = {  # and two over which an assassin of a saved game climbs, by the plan of steps he carries there
+    "a wall and a gate that is shut": (
+        """a=0:100:98:0 b=0:300:106:0 .=0:0:8:0 c=166:0:8:58 d=166:400:8:58 e=0:400300:106:0 f=12:10000000:8:78
+        g=12:400:8:78 h=10:100:98:45""",
+        """ab.....ccdcc ae.....ccccc ae.....ccccc ffg......... fff......... fff......... fff......... fff.........
+        ffg......... hhhh........ hhhh........ hhhh........ hhhh........ hhhh........ hhhh........ hhhh........""",
+        """15e01ffffffffffffb00bfff 13001ffffffffffffdfe7fff 39000fdfffffffffffffffff 7df8009fffffffffffffffff
+        fffdf01fffffffffffffffff fffff11fffffffffffffffff fffff11fffffffffffffffff fff7e11fffffffffffffffff
+        fffb000fdfffffffffffffff fffdfc709fffffffffffffff fffffff11fffffffffffffff fffffff11ffffffffffffff7
+        fffffff11ffffffffffffff3 fffffff11ffffffffffffff1 fffffff11ffffffffffffff1 d7e7c7c13ffffffffffffff9""",
+    ),
+    "a wall that begins at a gatehouse": (
+        """.=0:0:8:0 a=317:400:8:78 b=317:10000000:8:78 c=0:400300:106:0 d=0:100:98:0 e=0:300:106:0 f=262:100:98:46""",
+        """...abb ...cdd ...edd ...cdd ...edd ...cdd ...edd ...cdd ...cdd ...fff ...fff ...fff""",
+        """fffff1009ff7 fffff1003ff3 fffff10e5ff1 fffff100bff1 fffff10e5ff1 fffff100bff1 fffff10e5ff1 fffff1009ff1
+        fffff1003ff9 fffff11e7ffd fffff11fffff fffff55fffff""",
+    ),
+}
+
+
 def piece(name):
     """The words of such a piece."""
-    legend, land, steps, _, _ = PIECES[name]
+    legend, land, steps, *_ = {**PIECES, **CLIMBED}[name]
     legend = dict(entry.split("=") for entry in legend.split())
     found = []
     for letters, links in zip(rows(land), rows(steps), strict=True):
@@ -493,8 +514,9 @@ def test_the_search_goes_around_tiles_taken_for_blocked():
     assert spot(2, 0) not in m.way(ARCHER, at["A"], at["B"], closed=[spot(2, 0)]).tiles
 
 
-def corridor(steps):
-    """A map with a way of so many steps, one tile wide and all of them straight, and where it begins and ends."""
+def corridor(steps, wall=None):
+    """A map with a way of so many steps, one tile wide and all of them straight, and where it begins and ends. `wall`:
+    the number of the tile where a wall stands across it."""
     x, y, east = 0, 0, 1
     tiles = [(x, y)]
     while len(tiles) <= steps:
@@ -507,7 +529,11 @@ def corridor(steps):
     drawing = [["#"] * 80 for _ in range(y + 1)]
     for x, y in tiles:
         drawing[y][x] = "."
-    m, _ = board("\n".join(map("".join, drawing)), less=dict.fromkeys(tiles, (1, 3, 5, 7)))
+    across = [tiles[wall]] if wall else []
+    for x, y in across:
+        drawing[y][x] = "w"
+    high, less = dict.fromkeys(across, 98), dict.fromkeys(tiles, (1, 3, 5, 7))
+    m, _ = board("\n".join(map("".join, drawing)), high=high, less=less)
     return m, spot(*tiles[0]), spot(*tiles[-1])
 
 
@@ -752,6 +778,369 @@ def test_a_knight_goes_through_a_gate_and_not_the_long_way_around():
     assert spot(2, 3) in m.way(KNIGHT, at["A"], at["B"], team={2}).tiles
 
 
+# ---- over the walls: assassins who climb. source: 0x004A9B20 with 0x00498400 (which way), UpdateAssassin 0x005744D0 (how
+# long)
+
+COURT = """.........
+           ..wwwww..
+           ..w...w..
+           A.w.B.w..
+           ..w...w..
+           ..wwwww..
+           ........."""
+
+
+def walled(drawing, rise=90, letters="wc", **more):
+    """A drawing whose walls stand so high above the ground, as in the game: no step leads up to them. With a "g" among the
+    `letters` the gates are shut."""
+    places = [
+        (x, y) for y, line in enumerate(rows(drawing)) for x, c in enumerate(line) if c in letters
+    ]
+    return board(drawing, high=dict.fromkeys(places, 8 + rise), **more)
+
+
+def test_an_assassin_climbs_into_a_walled_court_and_nobody_else_gets_in():
+    m, at = walled(COURT)
+    way = m.way(ASSASSIN, at["A"], at["B"], climbs=True)
+    # reckoned by hand after the two steps of the game (0x00498400, 0x004A97D0): several ways take four steps
+    assert walked(way, COURT)[3:5] == ["*.w.*.w..", ".***..w.."]
+    assert m.way(SLAVE, at["A"], at["B"], climbs=True) is None
+
+
+def test_he_climbs_only_when_he_is_sent_to():
+    m, at = walled(COURT)  # hands.py sends him to walk
+    assert m.way(ASSASSIN, at["A"], at["B"]) is None
+    assert m.way(ASSASSIN, at["A"], at["B"], alone=True) is None
+    assert m.ways(ASSASSIN, at["A"], [at["B"]]) == {at["B"]: None}
+
+
+@pytest.mark.parametrize(
+    ("others", "climbs"), [([ASSASSIN, ASSASSIN], True), ([ASSASSIN, ARCHER], False)]
+)
+def test_with_others_among_them_assassins_do_not_climb(others, climbs):
+    m, at = walled(COURT)
+    way = m.way(ASSASSIN, at["A"], at["B"], group=others, climbs=True)
+    assert (way is not None) is climbs
+
+
+# reckoned tick by tick after UpdateAssassin (k9_dauer.py): hook and climb, then the slide; 60 is a low wall, 90 a high one, 98
+# a crenel on it. source: 0x005744D0
+@pytest.mark.parametrize(
+    ("rise", "up", "down"),
+    [
+        (17, 95, 1),
+        (35, 95, 2),
+        (36, 95, 2),
+        (44, 119, 4),
+        (45, 143, 4),
+        (48, 152, 5),
+        (55, 173, 7),
+        (60, 209, 8),
+    ]
+    + [
+        (69, 236, 10),
+        (70, 271, 10),
+        (90, 373, 15),
+        (98, 418, 17),
+        (159, 685, 33),
+        (160, 720, 33),
+        (247, 1128, 55),
+    ],
+)
+def test_how_long_he_climbs(rise, up, down):
+    m, at = walled("A.w.B", rise)
+    assert m.way(ASSASSIN, at["A"], at["B"], climbs=True).climbs == {1: (up, 0), 2: (36, down)}
+
+
+def test_while_he_climbs_he_stands_at_the_foot_of_the_wall():
+    m, at = walled("A.w.B")
+    way = m.way(ASSASSIN, at["A"], at["B"], climbs=True)
+    foot, top, below = (spot(x, 0) for x in (1, 2, 3))
+    # a tile takes 16 ticks, and he comes onto the next one to the east after 8; 2 more before he does something new
+    up = 16 + 2 + 373
+    down = up + 2 + 36
+    assert way.when == [0, 8, up, down, down + 15 + 8]
+    assert way.ticks == down + 15 + 16
+    seen = [way.at(ticks) for ticks in (8, up - 1, up, down - 1, down, down + 22)]
+    assert seen == [foot, foot, top, top, below, below]
+
+
+def test_many_climb_at_one_place_one_soon_after_the_other():
+    m, at = walled(COURT)
+    way = m.way(ASSASSIN, at["A"], at["B"], climbs=True)
+    marched = m.march({n: way for n in range(1, 4)})
+    first, *others = (marched[n].ticks for n in range(1, 4))
+    assert first == way.ticks < min(others) < max(others) < way.ticks + 3 * 16
+
+
+def test_up_a_wall_he_climbs_straight_and_never_slantwise():
+    drawing = """A#..
+                 #w..
+                 ...B"""
+    m, at = walled(drawing)
+    assert m.way(ASSASSIN, at["A"], at["B"], climbs=True) is None
+    m, at = walled(drawing.replace("A#", "A."))
+    assert m.way(ASSASSIN, at["A"], at["B"], climbs=True) is not None
+
+
+def test_where_a_merlon_stands_nobody_climbs():
+    drawing = """A........
+                 ccccccwcc
+                 B........"""
+    m, at = walled(drawing)
+    assert walked(m.way(ASSASSIN, at["A"], at["B"], climbs=True), drawing)[1] == "cccccc*cc"
+    m, at = walled(drawing.replace("w", "c"))
+    assert m.way(ASSASSIN, at["A"], at["B"], climbs=True) is None
+
+
+@pytest.mark.parametrize(("beside", "gets_in"), [("##", False), ("w#", False), ("ww", True)])
+def test_onto_a_gatehouse_he_gets_only_from_the_wall_beside_it(beside, gets_in):
+    drawing = """A.........
+                 #1ggggg###
+                 ##ggggg###
+                 ##ggggg###
+                 ##ggggg###
+                 ##ggggg2##
+                 B........."""
+    m, at = walled(drawing.replace("1", beside[0]).replace("2", beside[1]), letters="wg")
+    way = m.way(ASSASSIN, at["A"], at["B"], climbs=True)
+    assert (way is not None) is gets_in
+
+
+def test_beside_a_house_nobody_climbs():
+    # source: 0x00498400 asks for the number of a building on either tile
+    drawing = """A.bbbbb
+                 ..bbbbb
+                 ##bbbbb
+                 ##bbbbb
+                 ##bbbbb
+                 wwwwwww
+                 ......B"""
+    m, at = walled(drawing)
+    assert m.way(ASSASSIN, at["A"], at["B"], climbs=True) is None
+    m, at = walled(drawing.replace("##bbbbb", "..bbbbb"))
+    assert m.way(ASSASSIN, at["A"], at["B"], climbs=True) is not None
+
+
+def test_from_a_moat_nobody_climbs():
+    m, at = walled("mwB .w.")
+    assert m.way(ASSASSIN, spot(0, 0), at["B"], climbs=True) is None
+    assert m.way(ASSASSIN, spot(0, 1), at["B"], climbs=True) is not None
+
+
+def test_into_a_moat_behind_the_wall_nobody_climbs_down():
+    m, at = walled("A.wmB")
+    assert m.way(ASSASSIN, at["A"], at["B"], climbs=True) is None
+
+
+def test_he_goes_on_foot_where_the_game_finds_such_a_way_and_else_over_the_wall():
+    # source: 0x004A9B20 - for a goal two tiles off it looks at (2 + 4) * (2 + 4) * 10 = 360 tiles
+    far = 179
+    drawing = "\n".join(["." * (far + 1), "w" * far + ".", "." * (far + 1)])
+    straight = {(x, y): (1, 3, 5, 7) for x in range(far + 1) for y in range(3)}
+    m, _ = walled(drawing, less=straight)
+    found = m.ways(ASSASSIN, spot(0, 0), [spot(1, 2), spot(0, 2)], climbs=True)
+    assert len(found[spot(1, 2)].tiles) == 360 and not found[spot(1, 2)].climbs
+    assert found[spot(0, 2)].tiles == [spot(0, 0), spot(0, 1), spot(0, 2)]
+
+
+@pytest.mark.parametrize(
+    ("steps", "wall", "found"),
+    [(798, None, True), (799, None, False), (400, 9, True), (401, 9, False)],
+)
+def test_how_far_he_looks_for_a_way(steps, wall, found):
+    # source: 0x00497740 spreads no further than the number 799, over walls 0x00498400 no further than 400
+    m, start, goal = corridor(steps, wall)
+    way = m.way(ASSASSIN, start, goal, climbs=True)
+    assert (way is not None and len(way.tiles) - 1 == steps) is found
+
+
+def test_over_walls_a_slanting_step_counts_no_more_than_a_straight_one():
+    # rows of tiles that touch only at their corners, and a wall between the second and the third: 300 steps
+    zig, zag, turn = ".#" * 75, "#." * 75, "#" * 149 + "w"
+    m, _ = walled("\n".join([zig, zag, turn, zag, zig]))
+    assert len(m.way(ASSASSIN, spot(0, 0), spot(0, 4), climbs=True).tiles) == 301
+
+
+def test_a_real_assassin_goes_over_the_wall_as_the_game_planned_it():
+    # unit 768 of "Tiberias 4 LUL": there is no way on foot into the castle
+    m = real("a wall and a gate that is shut")
+    goal = spot(1, 11)
+    way = m.way(ASSASSIN, spot(5, 15), goal, climbs=True)
+    there = [
+        (5, 15),
+        (6, 14),
+        (7, 13),
+        (8, 12),
+        (9, 11),
+        (10, 10),
+        (11, 9),
+        (10, 8),
+        (9, 7),
+        (8, 6),
+        (7, 5),
+        (6, 4),
+        (5, 3),
+    ]
+    there += [
+        (4, 2),
+        (3, 1),
+        (2, 0),
+        (1, 0),
+        (0, 1),
+        (0, 2),
+        (1, 3),
+        *((1, y) for y in range(4, 12)),
+    ]
+    assert way.tiles == [spot(*tile) for tile in there]
+    assert way.climbs == {15: (418, 0)}  # onto a crenel
+    assert m.way(ASSASSIN, spot(5, 15), goal) is None
+
+
+def test_a_real_assassin_climbs_down_where_the_game_planned_it_though_there_is_a_way_on_foot():
+    # unit 745 of "zigeuner laurin": the search on foot met the goal, but on his way back the game takes climbs as well
+    m = real("a wall that begins at a gatehouse")
+    way = m.way(ASSASSIN, spot(5, 11), spot(0, 0), climbs=True)
+    assert way.tiles == [
+        spot(*tile)
+        for tile in [*((5, y) for y in range(11, 3, -1)), (4, 3), (3, 2), (2, 2), (1, 1), (0, 0)]
+    ]
+    assert way.climbs == {9: (36, 17)}
+    assert not m.way(ASSASSIN, spot(5, 11), spot(0, 0)).climbs
+
+
+def test_a_foreign_gate_shuts_before_him_and_he_climbs_over_it():
+    m, at = behind_the_gate(owner=4)
+    open_to_him = m.way(ASSASSIN, at["A"], at["B"], team={4}, climbs=True)
+    assert not m.way(
+        ASSASSIN, at["A"], at["B"], climbs=True
+    ).climbs  # as long as nobody says whose gate it is
+    way = m.way(ASSASSIN, at["A"], at["B"], team={2, 3}, climbs=True)
+    assert way.tiles == open_to_him.tiles and not open_to_him.climbs
+    onto, off = (way.tiles.index(tile) for tile in (spot(2, 1), spot(2, 5)))
+    assert way.climbs == {onto - 1: (373, 0), off: (36, 15)}
+
+
+def test_before_a_foreign_drawbridge_that_goes_up_he_gets_no_further():
+    drawing = """A.........
+                 ##bbbbb###
+                 ##bbbbb###
+                 ##bbbbb###
+                 ##bbbbb###
+                 ##bbbbb###
+                 ##ggggg###
+                 ##ggggg###
+                 ##ggggg###
+                 ##ggggg###
+                 ##ggggg###
+                 B........."""
+    m, at = board(drawing)
+    m.build(buildings((9, 4, GATE, spot(2, 6)), (5, 4, BRIDGE, spot(2, 1))))
+    assert m.way(ASSASSIN, at["A"], at["B"], team={4}, climbs=True) is not None
+    assert m.way(ASSASSIN, at["A"], at["B"], team={2}, climbs=True) is None
+    assert m.way(ASSASSIN, at["A"], spot(4, 1), team={2}, climbs=True) is None  # not even onto it
+
+
+def test_with_a_gate_shut_from_the_first_he_climbs_the_wall_beside_it():
+    drawing = GATEWAY.replace("##ggggg###", "#wggggg###")
+    m, at = walled(drawing, letters="w")
+    m.build(buildings((9, 4, GATE, spot(2, 1))))
+    gate = [spot(x, y) for x in range(2, 7) for y in range(1, 6)]
+    way = m.way(ASSASSIN, at["A"], at["B"], team={2}, closed=gate, climbs=True)
+    assert walked(way, drawing)[3] == "#*ggggg###"
+    assert len(way.climbs) == 2
+
+
+TOPS = """A....
+          wwwww
+          wwccw
+          ....."""
+
+
+def left_over(m, *steps):
+    """Steps onto a merlon that the game has left when it was built (it takes them away from the merlon's side only)."""
+    for one, two in steps:
+        d = ways.OFF.index(ways.cell(spot(*two)) - ways.cell(spot(*one)))
+        m.link[ways.cell(spot(*one))] |= 1 << d
+
+
+def test_a_step_left_over_onto_a_merlon_costs_the_game_one_order_and_no_way():
+    """On the way back from below the merlon the game comes onto it and no further: that order is lost, but the step is
+    taken away, and the next one gets there. source: 0x004A97D0, 0x00499DC0"""
+    m, at = walled(TOPS)
+    clean = m.way(ASSASSIN, at["A"], spot(2, 3), climbs=True).tiles
+    left_over(m, ((1, 1), (2, 2)), ((2, 1), (2, 2)), ((1, 2), (2, 2)), ((3, 1), (2, 2)))
+    before = m.link[:]
+    assert m.way(ASSASSIN, at["A"], spot(2, 3), climbs=True).tiles == clean
+    # by hand after the game's own search, the merlon left out
+    assert clean == [spot(*place) for place in ((0, 0), (0, 1), (1, 2), (1, 3), (2, 3))]
+    assert m.link == before
+
+
+def test_only_a_step_that_leads_one_way_is_taken_away():
+    m, at = walled("""..m.
+                      Awwm
+                      .wm.""")
+    top, goal, beside = (spot(*place) for place in ((1, 1), (2, 1), (1, 2)))
+    m.link[ways.cell(goal)] &= ~(1 << 6)  # no step leads back west any more
+    # so he comes onto it by the other top, from which one leads there and back
+    assert m.way(ASSASSIN, at["A"], goal, climbs=True).tiles == [at["A"], top, beside, goal]
+
+
+def test_where_the_game_cannot_take_the_step_away_every_order_is_lost():
+    m, at = walled(TOPS)
+    left_over(
+        m, ((1, 2), (2, 2)), ((2, 2), (3, 2))
+    )  # from one merlon onto the next: it only looks at open tiles
+    assert m.way(ASSASSIN, at["A"], spot(3, 3), climbs=True) is None
+    # ... until somebody is sent below the first of them
+    both = m.ways(ASSASSIN, at["A"], [spot(2, 3), spot(3, 3)], climbs=True)
+    assert [len(way.tiles) for way in both.values()] == [5, 6]
+
+
+def test_of_several_goals_the_one_over_the_low_wall_is_the_nearest():
+    drawing = """..w..A..w..
+                 ..w.....w.."""
+    m, at = board(drawing, high={(2, 0): 98, (2, 1): 98, (8, 0): 68, (8, 1): 68})
+    west, east = spot(1, 0), spot(9, 1)
+    found = m.ways(ASSASSIN, at["A"], [west, east], climbs=True)
+    assert {goal: way.tiles for goal, way in found.items()} == {
+        goal: m.way(ASSASSIN, at["A"], goal, climbs=True).tiles for goal in (west, east)
+    }
+    assert m.nearest(ASSASSIN, at["A"], [west, east], climbs=True).tiles[-1] == east
+
+
+def test_the_steps_and_the_ticks_of_a_climb_for_a_search_of_her_own():
+    drawing = """.c.
+                 .w.
+                 .m."""
+    m, _ = walled(drawing)
+    steep, top = m.steep(), ways.cell(spot(1, 1))
+    climbs = {d: steep[top + off] >> (d + 4) % 8 & 1 for d, off in enumerate(ways.OFF)}
+    assert [d for d, up in climbs.items() if up] == [
+        2,
+        6,
+    ]  # from the east and the west, not from the moat in the south
+    assert [d for d in range(8) if steep[top] >> d & 1] == [2, 6]
+    corner, merlon, ground, below, moat = (
+        ways.cell(spot(*place)) for place in ((0, 0), (1, 0), (0, 1), (0, 2), (1, 2))
+    )
+    assert m.hangs(ground, top) == (373, 0) and m.hangs(top, ground) == (36, 15)
+    for one, two in ((moat, top), (top, moat), (corner, merlon), (ground, below)):
+        assert m.hangs(one, two) is None
+
+
+def test_a_wall_is_narrow_for_nobody_who_climbs():
+    drawing = """.....w.....
+                 .....w.....
+                 A.#..w....B
+                 ..#..w.....
+                 ..#..w....."""
+    m, at = walled(drawing)
+    way = m.way(ASSASSIN, at["A"], at["B"], climbs=True)
+    assert m.narrowest(way, climbs=True) == (spot(2, 1), [spot(2, 0), spot(2, 1)])
+
+
 # ---- who stands in the way
 
 ROCK = """.....
@@ -922,7 +1311,7 @@ def test_into_a_moat_goes_only_who_is_sent_to_dig():
     assert m.way(ARCHER, at["A"], goal) is None
     assert (
         m.way(ARCHER, at["A"], goal, state=DIGGING, alone=True) is None
-    )  # hands.move sends him to walk
+    )  # hands.py sends him to walk
     assert m.way(PEASANT, at["A"], goal, state=DIGGING) is None
     assert m.way(ARCHER, at["A"], goal, state=DIGGING).tiles == [spot(x, 0) for x in range(5)]
 

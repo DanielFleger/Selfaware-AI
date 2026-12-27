@@ -3,7 +3,8 @@
 Daniel 25.[his words, kept local]"
 
 Five questions, answered from the game's own map of ways and the list of buildings:
-  which tiles        Ways.way(kind, start, goal): the way tile by tile, or None - it cannot get there
+  which tiles        Ways.way(kind, start, goal): the way tile by tile, or None - it cannot get there;
+                     Ways.way(73, ..., climbs=True): that of assassins, over the walls where there is none on foot
   how long           Way.ticks, and Way.when: the tick at which it comes onto each tile (slopes and water counted);
                      Ways.march(...) for many who set out together: they hold each other up and arrive as a column
   how narrow         Ways.narrowest(way): the place where one gets on over the fewest tiles, and which they are;
@@ -20,19 +21,22 @@ file does not look for "a shortest way" but does what the game does, step for st
 at the functions below): it tries the straight course first; if that is blocked it spreads out from the start, in a
 fixed order of directions, until it meets the goal, and walks back along the falling numbers. A soldier who is sent
 by himself and not with a group spreads out over tiles where nobody stands (Ways.crowd): that is how SamurAI's own
-soldiers walk (hands.move sends one after the other) and every recruit. So do all soldiers sent out while something
+soldiers walk (hands.py sends one after the other) and every recruit. So do all soldiers sent out while something
 burns, around the fires too (Ways.fires), and the straight course is not taken then. A soldier who stands in a moat
-wades along it and out of it, where the map has no steps (Ways._wet). The time is reckoned the same way: move by move,
-as the game counts them; what a soldier was doing when he was sent says whether he runs (`state`). What came out against
-real walks stands in the report of 25.12.2026 (DD-Berichte/SAI/belege/2026-12-25_karte-der-wege).
+wades along it and out of it, where the map has no steps (Ways._wet). Assassins who are sent together, with nobody else
+among them, by a click on the land or to attack, look for a way on foot first and then for one over the walls
+(Ways._over, Ways.steep); those whom hands.py sends to walk do not. The time is reckoned the same way: move by move, as
+the game counts them, and picture by picture while an assassin climbs (Ways.hangs); what a soldier was doing when he
+was sent says whether he runs (`state`). What came out against real walks stands in the reports of 25.12.2026 and, for
+the climbs, of 27.12.2026 (DD-Berichte/SAI/belege/2026-12-25_karte-der-wege, 2026-12-27_klettern).
 
 What a tile allows comes from the game too: one byte a tile, one bit for each of the eight steps off it. The bridge
 writes it ("wegkarte"). Buildings that come and go between two readings are laid on the map from the list of buildings
 (Ways.build), by the game's own rule for these bits (_link).
 
 NOT in here: walls and moats built since the last reading and trees felled since then (no list names them), ladders at a
-wall, assassins who climb, and the moment a unit loses when a stranger crosses its way. Two who walk faster than any
-list tells: an innkeeper whose inn runs dry, and a worker who was a fire watch before, he goes on running.
+wall, and the moment a unit loses when a stranger crosses its way. Two who walk faster than any list tells: an innkeeper
+whose inn runs dry, and a worker who was a fire watch before, he goes on running.
 
 Fair play (docs/FAIRNESS.md): the map of ways follows from what anybody sees (F11). Pits and pitch are hidden in the
 game, so they are dropped when the map is read (F12). The goal of a foreign soldier is not hers to read (R3): for him
@@ -127,7 +131,7 @@ DELAY = {
 OTHERS = 2  # source: the same table - all who are not named above (woodcutter, smith, crossbowman, pikeman, monk ...)
 # ... and how many parts of a step beyond the first it makes in one move when it runs. source: stateBasedSpeed in
 # Update<unit>: a worker always (15, 53), a soldier on the march, some recruits and a slave at the moat; a soldier in
-# any other state keeps the 0 of the moment when he stood still - sent off like that (hands.move) he walks
+# any other state keeps the 0 of the moment when he stood still - sent off like that (hands.py) he walks
 RUN = {**dict.fromkeys((5, 15, 22, 26, 29, 39, 53, 58, 60, 70, 71, 72), 1), 28: 2, 74: 2}
 RECRUITS_RUN = {**dict.fromkeys((70, 71, 72, 73, 76), 1), 74: 2}
 LOADED = {(15, 4), (15, 8)}  # source: UpdateMiller - (type, state): with a sack on his shoulder a miller walks
@@ -146,6 +150,15 @@ LARGE = {9, 39, 40, 41, 50, 51, 58, 59, 60, 61}
 SOLDIERS = {5, *range(22, 31), 37, 55, *range(70, 78)}
 # source: isSelectable in Update<unit> - these take orders; of all others the game's search asks nobody to step aside
 CROWDED = 10  # source: 0x00497B80 - the search over free tiles looks at (tiles between + 4) squared, times this
+
+ASSASSIN = 73
+CLIMBS = 400  # source: 0x00498400 - so many steps the game looks for a way over the walls
+HOOK = (70, 92), (160, 124), (256, 156)  # for walls less high than the first number: the ticks until his hook holds
+UP, REPEAT, LIFTS = 3, 20, (*range(1, 10), 17, 18, 19, 20)  # then every 3 ticks a picture, and 13 of 20 lift him by one
+REACHES = 35  # so far below the top he is there
+START, SLIDES, LANDS = 36, 4, 31  # down: the ticks on top, how far he slides in each, and how low he goes on walking
+# source: UpdateAssassin 0x005744D0 with its pictures at 0x00B59870; so it was with 198 of the 201 climbs in SamurAI's
+# recorded matches that were seen from the ground to the top (r27_aufnahmen.py)
 
 WOODCUTTER = 3
 WORK = {  # type of a worker -> (type of the building he fetches from, type of the building he brings to)
@@ -187,12 +200,17 @@ def apart(a, b):
 
 class Way:
     """A way: `tiles` from the first to the last, `when` the tick after setting out at which the unit comes onto each,
-    `ticks` the tick at which it stands on the last one; `gait` is how it moves (Ways._moves)."""
+    `ticks` the tick at which it stands on the last one; `gait` is how it moves (Ways._moves). `climbs`: {number of a
+    tile of the way: (how many ticks an assassin hangs there, how many more until he goes on from the next one)}."""
 
     __slots__ = ("kind", "tiles", "when", "ticks", "gait")
 
     def __init__(self, kind, tiles, when, ticks, gait):
         self.kind, self.tiles, self.when, self.ticks, self.gait = kind, tiles, when, ticks, gait
+
+    @property
+    def climbs(self):
+        return self.gait[-1]
 
     def at(self, ticks):
         """The tile it stands on so many ticks after setting out; the last one when it has arrived."""
@@ -496,26 +514,34 @@ class Ways:
 
     # ---- the way
 
-    def way(self, kind, start, goal, group=(), team=None, closed=(), alone=False, state=MARCH):
+    def way(self, kind, start, goal, group=(), team=None, closed=(), alone=False, state=MARCH, climbs=False):
         """The way a unit of type `kind` takes from one tile to another, or None: it cannot get there. `start` may be
         the tile the list of units names; is `goal` one, ask for footing(goal, start).
         `group`: the types of the units it is sent with - in a mixed group all keep the pace of the slowest.
         `team`: the places on its side (its owner and his allies). The gates of all others are closed to it, open or
         not, unless there is another way in; without `team` every open gate counts as a way.
         `closed`: tiles to take for blocked - to see what is left when a place is held or built up.
-        `alone`: a soldier who is sent by himself, not with a group (all of SamurAI's own walks, hands.move): he goes
+        `alone`: a soldier who is sent by himself, not with a group (all of SamurAI's own walks, hands.py): he goes
         around those who stand in his way (crowd). Workers and siege engines never do.
         `state`: the unit's state in the list of units. A soldier sent alone keeps his while he walks, and he runs only
         on the march (101); a recruit (105) no slope slows down; who goes to dig a moat (124) wades through what is dug
-        already. Of the workers it makes a difference to a miller: he walks when he is loaded (4 and 8)."""
-        return self.ways(kind, start, (goal,), group, team, closed, alone, state)[goal]
+        already. Of the workers it makes a difference to a miller: he walks when he is loaded (4 and 8).
+        `climbs`: assassins who are sent with nobody but assassins, by a click on the land or to attack - those whom
+        hands.py sends to walk go one by one, and so they plan no climb. Where the game finds no way on foot they go
+        over the walls. The gates of all but `team` shut before they get there: at one that stood open when they set
+        out they climb the gatehouse, but where a drawbridge goes up they get no further, and that is no way. Their way
+        when it is shut from the first is the one with its tiles in `closed`. The first of them who is sent may stand
+        still, and goes when he is told again (_over)."""
+        return self.ways(kind, start, (goal,), group, team, closed, alone, state, climbs)[goal]
 
-    def ways(self, kind, start, goals, group=(), team=None, closed=(), alone=False, state=MARCH):
+    def ways(self, kind, start, goals, group=(), team=None, closed=(), alone=False, state=MARCH, climbs=False):
         """{goal: way or None} to several goals; one search does for all of them."""
-        found = self._courses(kind, start, goals, team, closed, alone, state)
-        return {goal: cells and self._timed(kind, cells, group, state) for goal, cells in found.items()}
+        climbs = climbs and {kind, *group} == {ASSASSIN}
+        found = self._courses(kind, start, goals, team, closed, alone, state, climbs)
+        link = self._once_shut(team) if climbs else None
+        return {goal: cells and self._timed(kind, cells, group, state, link) for goal, cells in found.items()}
 
-    def _courses(self, kind, start, goals, team=None, closed=(), alone=False, state=MARCH):
+    def _courses(self, kind, start, goals, team=None, closed=(), alone=False, state=MARCH, climbs=False):
         """{goal: the cells of the way to it, or None}."""
         found, closed = dict.fromkeys(goals), [*closed]
         if not on_map(start):
@@ -523,7 +549,7 @@ class Ways:
         if self.footing(start, start, kind) != start:
             for side in {self.footing(start, goal) for goal in found}:
                 there = [goal for goal in found if self.footing(start, goal) == side]
-                found.update(self._courses(kind, side, there, team, closed, alone, state))
+                found.update(self._courses(kind, side, there, team, closed, alone, state, climbs))
             return found
         a, shut = cell(start), {cell(tile) for tile in closed}
         # source: setDestinationForUnit 0x0053D3D0, and Update<unit> when the game itself sends him to dig
@@ -533,15 +559,19 @@ class Ways:
             z = cell(goal) if on_map(goal) else None
             if z is None or z in shut or (kind in GROUND_ONLY and self.logic[z] & (KEEP | WALL)):
                 continue  # source: setDestinationForUnit 0x0053D3D0 refuses the order
-            found[goal] = None if wades else self._straight(a, z, shut)
+            found[goal] = None if wades or climbs else self._straight(a, z, shut)
             if found[goal] is None:
                 around[z] = goal
+        if around and climbs:
+            met = self._over(a, around.keys(), shut)
+            found.update((goal, met.get(z)) for z, goal in around.items())
+            return found
         if around:
             met = {}
             afire = self.burns or self.flames
             if (alone or wades or state in (GATHER, FILL) or afire) and kind in SOLDIERS:
                 most = {z: (apart(start, goal) + 4) ** 2 * CROWDED for z, goal in around.items()}
-                met = self._spread(a, around, shut | self.taken | self.flames, most=most)[1]
+                met = self._spread(a, around, shut | self.taken | self.flames, most=most, far=CELLS)[1]
             left = around.keys() - met.keys()
             if left and wades:
                 left = self._ashore(a, left)
@@ -558,7 +588,7 @@ class Ways:
             for z, cells in met.items():
                 found[around[z]] = cells
         if team is not None:
-            link = self._wet() if wades else self.link[:]
+            link = self._wet() if wades else self.link
             found.update(dict.fromkeys(self._locked(a, found, shut, self._barred(team), link)))
         return found
 
@@ -577,7 +607,7 @@ class Ways:
 
     def nearest(self, kind, start, goals, **how):
         """The way to the goal that is reached first, or None when none of them can be reached. `how`: what way() may
-        be told besides (group, team, closed, alone, state)."""
+        be told besides (group, team, closed, alone, state, climbs)."""
         found = self.ways(kind, start, goals, **how).values()
         return min(filter(None, found), key=lambda way: way.ticks, default=None)
 
@@ -598,11 +628,13 @@ class Ways:
             cells.append(a)
         return cells
 
-    def _spread(self, a, goals=(), shut=(), link=None, most=None):
+    def _spread(self, a, goals=(), shut=(), link=None, most=None, far=LONGEST, back=None, lost=None):
         """Spread out from cell `a` over the map until every goal is met: (the number of each cell, {goal: cells of the
         way to it}). A step costs one, a diagonal one two; a cell keeps the first number it gets, though a later one
         could be lower - that is what makes the game's ways its own. `most`: how many cells may be looked at before
-        each goal is. source: 0x00497740, with `most` 0x00497B80"""
+        each goal is; `far`: up to which number it goes; `back`: the steps to come back along, if others than `link`;
+        `lost`: a list for the cells where a way back ends.
+        source: 0x00497740, around those who stand there 0x00497B80"""
         link, look = link or self.link, LOOK
         spread = [0] * CELLS
         for place in shut:
@@ -614,12 +646,12 @@ class Ways:
             if place in left:  # back at once: the game knows no cell it would number after this one
                 order = line.index(place, order)
                 if not most or order < most[place]:
-                    found[place] = self._back(spread, a, place)
+                    found[place] = self._back(spread, a, place, back, lost)
                 left.discard(place)
                 if not left:
                     break
             number = spread[place] + 1
-            if number >= LONGEST and not most:
+            if number >= far:
                 break
             for off, slant in look[link[place]]:
                 other = place + off
@@ -628,9 +660,10 @@ class Ways:
                     add(other)
         return spread, found
 
-    def _back(self, spread, a, z, link=None):
+    def _back(self, spread, a, z, link=None, lost=None):
         """From cell `z` back to `a` along falling numbers: of the steps the tile allows, clockwise from north, each
-        that lies lower than the one before it, by one or two; the last such one is taken. source: 0x004A97D0"""
+        that lies lower than the one before it, by one or two; the last such one is taken. Where there is none (that
+        cell goes into the list `lost`) the game drops the order. source: 0x004A97D0"""
         link = link or self.link
         cells, place = [z], z
         while place != a:
@@ -638,12 +671,91 @@ class Ways:
             for off in CLOCKWISE[link[place]]:
                 if 0 < spread[place + off] < number <= spread[place + off] + 2:
                     best, number = place + off, spread[place + off]
+            if best is None and lost is not None:
+                lost.append(place)
             if best is None or len(cells) > LONGEST:
                 return None
             place = best
             cells.append(place)
         cells.reverse()
         return cells
+
+    def _over(self, a, goals, shut):
+        """{goal: cells of the way} of assassins who climb: on foot where the game finds such a way among as many tiles
+        as it looks at for one around those who stand there - however long it is -, and else over the walls, where
+        every step counts one, a climb too. source: 0x004A9B20 with allAssassinsUnk set, 0x00498400
+        Its way back may end where only a step onto a tile leads and none back, as on a merlon that was built beside a
+        wall: then the game drops the order, but takes that step away, and the next one who is sent gets there. It is
+        his way this gives."""
+        most = {z: (apart(tile_of(a), tile_of(z)) + 4) ** 2 * CROWDED for z in goals}
+        link, met, left = self.link[:], {}, {*goals}
+        while left:
+            back, lost = self.steep(True, link), []
+            found = self._spread(a, left, shut, link, most, back=back, lost=lost)[1]
+            if found.keys() != left:
+                left -= found.keys()
+                found.update(self._evenly(a, left, shut, self.steep(False, link), back, CLIMBS, lost))
+            met.update(found)
+            left = {z for z, cells in found.items() if not cells}
+            if not any([self._mend(link, place) for place in lost]):
+                break
+        return met
+
+    def _mend(self, link, place):
+        """Take the steps of `link` away that lead onto a cell and not back, but for those from closed tiles, as the
+        game does where its way back has ended: whether there were any. source: 0x004A97D0, 0x00499DC0 - this one adds
+        steps, too, where one leads off the cell only; of 3,300 ways none ended at such a one (k8_verloren.py)"""
+        found = False
+        for d, off in enumerate(OFF):
+            other, onto = place + off, 1 << (d + 4) % 8
+            if link[other] & onto and not link[place] >> d & 1 and not self.logic[other] & CLOSED:
+                link[other], found = link[other] & ~onto, True
+        return found
+
+    def steep(self, back=False, link=None):
+        """The map of ways (link) with the steps besides that an assassin plans who climbs: up every wall straight
+        beside him, however high it stands, unless there is a merlon on it, and down again; onto no gatehouse and no
+        tower - there he gets from the wall beside it. `back`: those by which the game follows his way back from its
+        end; there it does not ask what closes a tile. `link`: the steps on foot, if others than the map's.
+        source: 0x00498400, 0x004A97D0"""
+        link, logic, number = (link or self.link)[:], self.logic, self.number
+        for top in [place for place, what in enumerate(logic) if what & WALL and not number[place]]:
+            for d in range(0, 8, 2):
+                foot = top + OFF[d]
+                if logic[foot] & WALL or number[foot]:
+                    continue
+                if back or not logic[foot] & CLOSED:
+                    link[top] |= 1 << d
+                if back or not logic[top] & CLOSED and not logic[foot] & MOAT:
+                    link[foot] |= 1 << (d + 4) % 8
+        return link
+
+    def hangs(self, one, two):
+        """How long an assassin takes from cell `one` to cell `two` beside it where no step leads and one of them is a
+        wall: (the ticks he hangs at the first, the ticks from then on until he walks on from the second), or None: he
+        does not climb there. While he throws his hook and climbs up he stands on the tile at the foot, and on the
+        lower one while he slides down. He asks for neither direction nor building when he gets there: so he climbs a
+        gate that shuts before him. From a moat nobody climbs. source: 0x00497280, UpdateAssassin 0x005744D0"""
+        lies, rise = self.logic[two], self.height[two] - self.height[one]
+        if lies & CLOSED or self.logic[one] & MOAT or not (lies ^ self.logic[one]) & WALL:
+            return None
+        if not lies & WALL:
+            return START, max(1, (-rise - LANDS) // SLIDES + 1)
+        rounds, more = divmod(max(1, rise - REACHES), len(LIFTS))
+        pictures = REPEAT * rounds + (LIFTS[more - 1] if more else 0)
+        return next(ticks for high, ticks in HOOK if rise < high) + UP * pictures, 0
+
+    def _once_shut(self, team):
+        """The steps that are left when the gates of all places but those of `team` are shut, their drawbridges up."""
+        if team is None:
+            return self.link
+        link = _less(self.link, self._barred(team))
+        for number, (kind, cells) in self.stands.items():
+            if kind == BRIDGE and number in self.owner and self.owner[number] not in team:
+                for place in cells:
+                    for d, off in enumerate(OFF):
+                        link[place - off] &= ~(1 << d)
+        return link
 
     def _up(self, place):
         """A tile on top of a wall, a tower or a keep. The way through a gate counts as ground."""
@@ -653,11 +765,12 @@ class Ways:
     def _tops(self):
         return {place for place, what in enumerate(self.logic) if what & (KEEP | WALL) and self._up(place)}
 
-    def _evenly(self, a, goals, shut, link, back, most=CELLS):
+    def _evenly(self, a, goals, shut, link, back, most=CELLS, lost=None):
         """{goal: cells of the way} by the two searches in which a diagonal step counts no more than a straight one:
         around the walls for those who do not go up (source: 0x00498A40, 0x004A9B20 - to a goal to which none leads the
         game lets them walk over the wall after all), and out of a moat (source: 0x00498020). A goal they do not meet is
-        left out. `link`: the steps to spread along, `back`: those to come back along, `most`: how far to spread."""
+        left out. `link`: the steps to spread along, `back`: those to come back along, `most`: how far to spread,
+        `lost`: as in _spread."""
         spread = [0] * CELLS
         for place in shut:
             spread[place] = -1
@@ -665,7 +778,7 @@ class Ways:
         line, found, left = [a], {}, set(goals)
         for place in line:
             if place in left:
-                found[place] = self._back(spread, a, place, back)
+                found[place] = self._back(spread, a, place, back, lost)
                 left.discard(place)
                 if not left:
                     break
@@ -732,8 +845,8 @@ class Ways:
 
     def _locked(self, a, found, shut, barred, link):
         """The goals of {goal: cells of the way} to which the game does not let a unit set out: the way leads through
-        a foreign gate, and with that gate closed there is none - else it may well walk through the open gate. `link`: a
-        copy of the steps it has. source: updateSeparateAreaTileMap 0x004995E0 (all gates closed),
+        a foreign gate, and with that gate closed there is none - else it may well walk through the open gate. `link`:
+        the steps it has. source: updateSeparateAreaTileMap 0x004995E0 (all gates closed),
         findConnectingAreaBetweenTwoAreas 0x004A58A0"""
         through = [
             goal
@@ -742,14 +855,20 @@ class Ways:
         ]
         if not through:
             return through
-        for place, steps in barred.items():
-            link[place] &= ~steps
-        reached = self._spread(a, (), shut, link, most={a: CELLS})[0]
+        reached = self._spread(a, (), shut, _less(link, barred), far=CELLS)[0]
         return [goal for goal in through if not reached[cell(goal)]]
 
     # ---- the time
 
-    def _timed(self, kind, cells, group=(), state=MARCH):
+    def _timed(self, kind, cells, group=(), state=MARCH, link=None):
+        """The way over these cells. `link`: the steps assassins find who climb: every other one of their way is a
+        climb, and where none is possible there is no way."""
+        climbs = {}
+        for i, (one, two) in enumerate(_steps(cells) if link else ()):
+            if not link[one] >> OFF.index(two - one) & 1:
+                climbs[i] = self.hangs(one, two)
+        if None in climbs.values():
+            return None
         delay, run, step = DELAY.get(kind, OTHERS), RUN.get(kind, 0), None
         recruit = kind in SOLDIERS and state == GATHER
         if recruit:
@@ -761,7 +880,7 @@ class Ways:
         if {*group} - {kind} and not recruit:
             # source: computeTribePercentages 0x005270F0 - the pace of a mixed group is that of its slowest
             step = max(DELAY.get(other, OTHERS) for other in (kind, *group))
-        gait = delay, run, kind in TIRES, step, recruit
+        gait = delay, run, kind in TIRES, step, recruit, climbs
         enters = [PARTS * i + ENTERS[two - one] for i, (one, two) in enumerate(_steps(cells))] + [PARTS * len(cells)]
         when, tick, part = [0], 0, 0
         for wait, parts in self._moves(cells, *gait):
@@ -771,19 +890,27 @@ class Ways:
                 when.append(tick)
         return Way(kind, [tile_of(place) for place in cells], when, tick, gait)
 
-    def _moves(self, cells, delay, run, tires, step, recruit):
+    def _moves(self, cells, delay, run, tires, step, recruit, climbs):
         """A walk move by move as the game counts it: (the ticks until the move, the parts of a step it makes). A move
         comes after `slow` ticks and makes one part, more when the unit runs; at every eighth move (every fourth where
         something is built) it looks at the ground anew - uphill and in water it slows down, and on level ground it
         keeps step with a mixed group (`step`) and does not run. A recruit never looks. Which move is the first to look
-        nobody sees (the game counts on from walk to walk): here it is the eighth. source: updateUnits 0x00579300,
-        processUnitMove 0x00578C40, calculateUnitMovementSpeed 0x0052F7E0 and its constants (OpenSHC
-        UnitsStateConstants.hpp), state US_RALLYING in Update<unit>"""
+        nobody sees (the game counts on from walk to walk): here it is the eighth. A step that is a climb (`climbs`) is
+        done with it. source: updateUnits 0x00579300, processUnitMove 0x00578C40, calculateUnitMovementSpeed 0x0052F7E0
+        and its constants (OpenSHC UnitsStateConstants.hpp), state US_RALLYING in Update<unit>; for the climb
+        commitMimmicLocation - over 71 climbs in recorded matches 0 to 6 ticks were left over (k1_schrittdauer.py)"""
         height, logic, kind = self.height, self.logic, self.kind
         part, moves, end = 0, 0, PARTS * (len(cells) - 1)
         high, deep, tired = height[cells[0]], 0, 0
         slow, held = delay if step is None else step, step is not None
         while part < end:
+            if climbs and not part % PARTS and part // PARTS in climbs:
+                i = part // PARTS
+                (hangs, slides), enters = climbs[i], ENTERS[cells[i + 1] - cells[i]]
+                yield slow + 1 + hangs, enters
+                yield slides, PARTS - enters
+                part += PARTS
+                continue
             fast = 0 if tired or held else run
             tired -= tired > 0
             parts = min(fast + 1, end - part)
@@ -919,6 +1046,7 @@ class Ways:
         barred. `closed` and `how`: what way() was told besides."""
         tiles, best, fewest, others = way.tiles, None, most + 1, []
         link = self.link if all(self.link[cell(tile)] for tile in tiles) else self._wet()  # wading through a moat
+        link = self.steep() if way.climbs else link  # up a wall he gets anywhere
         for i, three in enumerate(zip(tiles, tiles[1:], tiles[2:], strict=False), 1):
             found = self.across(*three, fewest, link)
             if not found or len(found) >= fewest or tiles[-1] in found:
@@ -1071,6 +1199,14 @@ def _reached(cells, part):
 
 def _steps(places):
     return zip(places, places[1:], strict=False)
+
+
+def _less(link, barred):
+    """A copy of the steps of `link` without the `barred` {cell: steps}."""
+    link = link[:]
+    for place, steps in barred.items():
+        link[place] &= ~steps
+    return link
 
 
 def _out(link, start, step, turn, first, most):
