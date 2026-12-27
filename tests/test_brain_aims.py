@@ -814,22 +814,33 @@ def test_a_snakes_castle_grows_as_those_of_her_matches_did():
     assert reckoning.growth(dict(s, tick=6000), HIS, 6000) == (0, 1), "she is there already"
 
 
-def test_any_other_castle_goes_on_as_it_has_grown_since_she_first_looked_at_it():
+def test_any_other_castle_gets_half_of_what_it_got_in_the_last_two_months_and_then_half_of_that():
     foes = guard(4, SWORDSMAN, first=600) | guard(9, ARCHER, first=700)
     s, reckoning = picture(foes=foes, tick=2000, snakes=set()), aims.Aims()
-    # nothing is known of its pace at the first look, and one that stands still stays as it is
-    assert (
-        reckoning.growth(s, HIS, 6000) == reckoning.growth(dict(s, tick=6000), HIS, 9000) == (0, 1)
-    )
-    # four more who fight and three more who shoot in 4,000 ticks: half as many again in 2,000
-    grown = dict(s, tick=6000, defence_kinds={HIS: {SWORDSMAN: 8, ARCHER: 12}})
-    assert reckoning.growth(grown, HIS, 8000) == (2, 1 + 1.5 / 12)
-    # four at once are no pace yet
-    soon = dict(grown, tick=2100)
-    assert reckoning.growth(soon, HIS, 2100 + aims.WATCHED)[0] == 4
+    # nothing is known of it at the first look
+    assert reckoning.growth(s, HIS, 6000) == (0, 1)
+    # four more who fight and three more who shoot, at once or in all of that time
+    grown = dict(s, defence_kinds={HIS: {SWORDSMAN: 8, ARCHER: 12}})
+    for tick in (2100, 2000 + aims.WATCHED):
+        now = dict(grown, tick=tick)
+        assert reckoning.growth(now, HIS, tick) == reckoning.growth(now, HIS, 0) == (0, 1)
+        assert reckoning.growth(now, HIS, tick + aims.WATCHED) == (2, 1 + 1.5 / 12)
+        assert reckoning.growth(now, HIS, tick + 2 * aims.WATCHED) == (3, 1 + 2.25 / 12)
+    assert len(reckoning.looks[HIS]) == 3, "one look a tick, however often she asks"
+    # what came longer ago than that says nothing any more
+    later = dict(grown, tick=2101 + 2 * aims.WATCHED)
+    assert reckoning.growth(later, HIS, 9000) == (0, 1)
     # and whom she has killed there does not count the other way
-    fewer = dict(s, tick=6000, defence_kinds={HIS: {ARCHER: 9}})
-    assert reckoning.growth(fewer, HIS, 8000) == (0, 1)
+    fewer = dict(later, tick=later["tick"] + 100, defence_kinds={HIS: {ARCHER: 9}})
+    assert reckoning.growth(fewer, HIS, 9000) == (0, 1)
+
+
+def test_what_has_come_to_a_castle_since_she_looked_there_last_counts_however_long_ago_that_was():
+    s, reckoning = picture(foes=guard(4, SWORDSMAN), tick=2000, snakes=set()), aims.Aims()
+    reckoning.growth(s, HIS, 6000)
+    now = 2000 + 3 * aims.WATCHED
+    after = dict(s, tick=now, defence_kinds={HIS: {SWORDSMAN: 8}})
+    assert reckoning.growth(after, HIS, now + aims.WATCHED) == (2, 1)
 
 
 def test_the_way_to_a_lord_behind_a_wall_is_the_one_the_game_leads_them():
@@ -1311,7 +1322,7 @@ def test_a_storm_behind_slaves_takes_as_long_as_they_do_and_whoever_of_them_fall
     assert [one.gold - other.gold for one, other in zip(usual, dear, strict=True)] == [
         pytest.approx(price)
     ] * len(usual)
-    assert long[-1].work - usual[-1].work == 2000
+    assert long[-1].work - usual[-1].work == pytest.approx(2000)
     assert not {aim.slaves for aim in aims.Aims().storms(picture(), HIS, HOME, 16)} - {0}
 
 
