@@ -739,7 +739,11 @@ class Scene:
         nobody over a wall, only one to attack: they need it there at the latest."""
         steps = enumerate(zip(tiles, tiles[1:], strict=False))
         foot = next((at for at, (one, two) in steps if self._hangs(one, two)), None)
-        return tiles if foot is None else tiles[: tiles.index(tiles[foot]) + 1]
+        if foot is None:
+            return tiles
+        while foot and tiles[foot - 1] == tiles[foot]:  # there he stands as long as he climbs (paced)
+            foot -= 1
+        return tiles[: foot + 1]
 
     def as_led(self, tiles, lord, last=0, early=AHEAD):
         """Her way to his lord as they really go it, as paced() has it; they gather at its tile number `last`. On foot that is the way

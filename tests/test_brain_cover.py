@@ -927,6 +927,18 @@ def test_from_where_they_are_told_to_attack_him_the_game_leads_them_over_his_wal
     assert here.as_led(hers, BEHIND, last, early) == hers[:last] + led_from(here, hers[last])
 
 
+def test_who_comes_by_the_foot_of_the_wall_before_climbs_it_when_he_comes_back():
+    """In a replayed match (27.12.2026) three who stood beside the wall went to where the others waited, and in with them."""
+    here = scene(walls(LINE))
+    hers = by_the_south(here)
+    foot = len(here.ahead(hers)) - 1
+    there_and_back = hers[: foot + 1][::-1] + hers[1:]
+    assert here.ahead(there_and_back) == there_and_back[: 2 * foot + 1]
+    way = here.as_led(there_and_back, BEHIND, foot)
+    assert way[: foot + 1] == there_and_back[: foot + 1]
+    assert way[foot:] == here.as_led(hers, BEHIND)
+
+
 def test_who_starts_nearer_to_the_wall_than_that_is_told_on_the_first_tile():
     here = scene(walls(LINE))
     hers = by_the_south(here, start=(LINE - 3, 229))

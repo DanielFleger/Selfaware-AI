@@ -1281,9 +1281,9 @@ class Strikes:
         way = tree.way(min(ends, key=lambda tile: (tree.cost(tile), tile)))
         # they gather before the first wall they climb: from its foot on they are told to attack
         last = max((n for n, step in enumerate(scene.ahead(way)) if scene.hidden(step)), default=0)
-        if entry and tree.cost(entry[0]) is not None:
-            way = tree.way(entry[0])
-            last, way = len(way) - 1, way + entry[1:]
+        to_them = tree.way(entry[0]) if entry and tree.cost(entry[0]) is not None else []
+        if to_them and scene.ahead(to_them) == to_them:  # else they would climb to get there
+            last, way = len(to_them) - 1, to_them + entry[1:]
         health = s.get("health", {})
         pace = self._pace(s, men)
         far = max(self._left(s, squad, tree, nr, way[: last + 1])[2] for nr in men) * pace

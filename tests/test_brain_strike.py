@@ -1658,6 +1658,40 @@ def test_over_his_wall_they_walk_on_her_way_and_it_is_reckoned_on_the_one_the_ga
     assert {tuple(other.entry[nr][0][-2:]) for nr in men} == {(foot, hers[-1])}
 
 
+def storm_of_others(ground):
+    """Those of her other place who gather at OUT to go at him over the wall, and where they climb it."""
+    men, strikes = ring(16, OUT), squad_at_work(ring(16, OUT))
+    storm(strikes, men, lambda _o: strikes.squads[0].storm, ground=ground)
+    way = strikes.squads[0].storm.way
+    return storming(16, 0.1, entry=way), storm.scene.ahead(way)[-1]
+
+
+def test_who_stands_where_the_others_will_climb_goes_to_them_and_in_with_them():
+    """In a replayed match (27.12.2026) her strikes gave no orders at all in a look like this."""
+    those, foot = storm_of_others(CUT_OFF)
+    men = dict.fromkeys(range(201, 204), foot)
+    strikes = squad_at_work(men)
+    more = dict(stormed={HIS: those}, beside={HIS: 16})
+    storm(strikes, men, lambda _o: strikes.squads[0].storm, ground=CUT_OFF, **more)
+    press = strikes.squads[0].storm
+    assert press.way[press.last] == those.entry[0] and press.way[press.last :] == those.entry
+    assert {strikes.path[nr][-1] for nr in men} == {those.entry[0]}
+
+
+def test_who_would_have_to_climb_to_get_to_the_others_goes_in_on_a_way_of_his_own():
+    inner = WALL_AT + 8
+    walls = CUT_OFF.walls | {(inner, y) for y in range(140, 270)}
+    ground = Ground(CUT_OFF.low, CUT_OFF.high, walls)
+    those = storm_of_others(ground)[0]
+    men = dict.fromkeys(range(201, 204), (WALL_AT + 3, 200))
+    strikes = squad_at_work(men)
+    more = dict(stormed={HIS: those}, beside={HIS: 16})
+    storm(strikes, men, lambda _o: strikes.squads[0].storm, ground=ground, **more)
+    press = strikes.squads[0].storm
+    assert min(x for x, _ in press.way) > WALL_AT and press.last < len(storm.scene.ahead(press.way))
+    assert storm.scene.ahead(press.way)[-1][0] == inner - 1
+
+
 def test_she_reckons_with_the_order_to_attack_him_where_they_are_told():
     assert (cover.AHEAD, cover.PACE) == (strike.AHEAD, strike.PACE)
 
