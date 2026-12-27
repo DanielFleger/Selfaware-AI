@@ -724,7 +724,8 @@ class Player:
         self.lords = set()  # the enemies whose lord she has seen (situation.read)
         # the houses of hers that lost health with nobody to be seen there: [(tick, tile, how much)] of the last round of blows,
         # and what each had at her view before
-        self.struck_houses, self.house_health = [], {}
+        self.struck_houses, self.struck_at = [], []
+        self.houses_were = {}, None  # her houses at her last look, and its tick (struck_unseen)
         # a recruit order of which neither her gold nor her fire showed anything, until the eye tells (settle)
         self.doubt = None
         self.open_needs = []  # what she needs fighters for at this view (army.needs); empty while she is blind
@@ -792,9 +793,10 @@ class Player:
             self.rest_hand()
 
     def rest_hand(self):
-        """Her quick hand has nobody of this place to look after any more."""
+        """Her quick hand has nobody of this place to look after any more, and nobody to raise for it."""
         if self.press is not None:
             self.press.send_out(self.slot, {})
+            self.press.enlist(self.slot, None)
 
     def closing(self):
         """The game has ended: the last line of the record of the match she was in, and the end of its snapshots."""
@@ -1529,6 +1531,10 @@ class Player:
             picture["torches"] = army.torches(units or (), picture["enemies"], mine)
             picture["estate"] = mine
             picture["struck_unseen"] = self.struck_unseen(tick, picture, listed)
+            picture["mine"] = self.houses_were[0]
+            picture["doors"] = layout.doors_of(listed, self.slot)
+            picture["struck_lately"] = [tile for _tick, tile in self.struck_at]
+        picture["posted"] = self.council.afield()
         # what the slaves and assassins of her other places on her side go at counts in her plans: no house is gone for twice
         # (Daniel's critique of 25.12.2026)
         picture["claimed"] = {}
@@ -1598,24 +1604,43 @@ class Player:
         does not burn and has no enemy near it has an assassin at it: anybody can see the damage. Each of them strikes once in
         a round (assassin.py), so the blows of the last one tell how many they are. In probe 17 (27.12.2026) single ones of
         them took one of her farms after the other, and she did nothing. What a fire near by takes is no blow (HEAT): she had
-        sent men against assassins who were none (the thirteenth checker)."""
-        blows = army.strike.assassin
+        sent men against assassins who were none (the thirteenth checker).
+        A house that is gone and did not burn has had its last blows since her look before: two of them fell a farm, in 186 ticks. In
+        probe 34 her looks were farther apart than that, 24 of her farms went, and she saw one of these blows. Of all places those
+        who are nearest to her keep count, and whoever is with them there."""
+        blows, (were, then) = army.strike.assassin, self.houses_were
         hers = raid.houses(listed, [self.slot])
-        for number, house in hers.items():
-            struck, rest = divmod(self.house_health.get(number, 0) - house.health, blows.BLOW)
+        rounds = max(1.0, (tick - then) / blows.ROUND) if then is not None else 1.0
+        found = []
+        for number, house in were.items():
+            now = hers.get(number)
+            struck, rest = divmod(house.health - (now.health if now else 0), blows.BLOW)
+            if now is None:
+                # her huts she takes away herself when their trees are gone
+                struck = 0 if house.kind == self.types[growth.HUT] else blows.blows_for(house)
+                rest = 0
             seen = any(
                 army.distance(at, house.corner) <= army.CLASH for at in picture["hostile"].values()
             )
-            if struck > 0 and rest <= HEAT and not house.burns and not seen:
-                self.struck_houses.append((tick, house.corner, struck))
-        self.house_health = {number: house.health for number, house in hers.items()}
-        self.struck_houses = [one for one in self.struck_houses if tick - one[0] < blows.ROUND]
+            if struck > 0 and rest <= HEAT and not (now or house).burns and not seen:
+                found.append((tick, house.corner, struck / rounds))
+        self.houses_were = hers, tick
+        self.struck_at += [(tick, tile) for _tick, tile, _struck in found]
+        self.struck_at = [one for one in self.struck_at if 0 <= tick - one[0] < RAIDS_COUNT]
+        self.struck_houses = [
+            one for one in self.struck_houses + found if 0 <= tick - one[0] < blows.ROUND
+        ]
         if not self.struck_houses:
             return None
         near = min(
             self.struck_houses, key=lambda one: (army.distance(one[1], picture["home"]), one)
+        )[1]
+        there = sum(
+            struck
+            for _tick, tile, struck in self.struck_houses
+            if army.distance(tile, near) <= army.lookout.COVERS
         )
-        return near[1], sum(struck for _tick, _tile, struck in self.struck_houses)
+        return near, max(1, round(there))
 
     def his_assassins(self, view, picture):
         """enemy -> how many assassins he can have (aims.Unseen). Nobody sees them, so she goes by herself: whoever is no computer
@@ -3163,6 +3188,9 @@ class Player:
         s = economy.counted(picture, view, self.slot, self.types)
         fire = s["peasants"]
         free = army.at_hand(picture, fire, s["open_jobs"])
+        # while the loop of her quick hand runs it raises them, as soon as they come to her fire; else she does it here
+        quick = self.press if self.press is not None and self.press.works else None
+        raised, just_now = self.quickly_raised(tick) if quick else (0, 0)
         asked = self.asked
         if asked:
             if tick <= asked["tick"]:
@@ -3185,7 +3213,7 @@ class Player:
                 if not self.doubt:
                     known = have.get(kind, 0) + self.coming.get(kind, 0)
                     self.doubt = dict(asked, known=known)
-        away = picture["busy_peasants"]
+        away = picture["busy_peasants"] + just_now
         for kind in sorted(self.coming):
             came = max(0, have.get(kind, 0) - self.shown.get(kind, 0))
             self.had[kind] = self.had.get(kind, 0) + came
@@ -3216,12 +3244,14 @@ class Player:
             )
         self.raid_size = reckoned["raid"][2] if reckoned.get("raid") else 0
         self.open_needs = army.needs(reckoned)
-        wanted = army.recruit(reckoned)
+        wanted = army.levy(reckoned, fire) if quick else army.recruit(reckoned)
         if wanted is None:
+            if quick:
+                quick.enlist(self.slot, None)
             return
-        kind, number, need = wanted
+        kind, number, *leaves, need = wanted
         free = reckoned["strike_peasants"] if need["purpose"] == "strike" else free
-        if self.turned_down == (kind, fire, have.get(kind, 0)):
+        if not quick and self.turned_down == (kind, fire, have.get(kind, 0)):
             return  # the game took nobody of her last order, and nothing has changed since
         because = {
             "gold": gold,
@@ -3240,6 +3270,13 @@ class Player:
         if "what" in need:
             order["aim"] = need["what"]
             what_for += ", Ziel: " + AIMS[need["what"]][0]
+        if quick:
+            price, keeps = army.PRICE[kind], army.GOLD_RESERVE
+            told = order, what_for
+            quick.enlist(self.slot, hands.Levy(kind, number, price, *leaves, keeps, raised, told))
+            # the peasants it raises now are no workplace's
+            self.mustered = max(0, min(number, fire - leaves[0], (gold - keeps) // price))
+            return
         try:
             taken = self.hands.recruit(kind, number)
         except hands.NotStamped:
@@ -3256,10 +3293,39 @@ class Player:
             return
         self.asked = {"type": kind, "number": taken, "tick": tick, "gold": gold, "fire": fire}
         self.mustered = taken
+        self.raises(tick, taken, kind, what_for, because)
+
+    def raises(self, tick, number, kind, what_for, because):
+        """Her line for Daniel about men she raises."""
         self.say(
             "Takt %d: wirbt %d %s an. Zweck: %s (es fehlen %d von %d). Gold %d, freie Bauern %d."
-            % (tick, taken, RECRUITS[kind], what_for, need["missing"], need["size"], gold, free)
+            % (
+                tick,
+                number,
+                RECRUITS[kind],
+                what_for,
+                because["missing"],
+                because["size"],
+                because["gold"],
+                because["idle_peasants"],
+            )
         )
+
+    def quickly_raised(self, tick):
+        """Whom her quick hand has raised since her last look (hands.Press.raise_men): into her books, the record and her log, each
+        order with the need it was for. Gives how many it has raised in all - from there on it counts her next levy -, and how many
+        of these her list of units may not show on their way yet."""
+        found, in_all = self.press.recruits(self.slot)
+        for one in found:
+            kind, (order, what_for) = one.levy.kind, one.levy.told
+            self.coming[kind] = self.coming.get(kind, 0) + one.number
+            because = dict(order["because"], gold=one.gold, missing=one.missing)
+            because["idle_peasants"] = one.fire - one.levy.leaves
+            order = dict(order, number=one.number, because=because)
+            self.note("order", one.tick, answer="queued", **order)
+            self.recruited(tick, {"tick": one.tick, "type": kind}, one.number)
+            self.raises(one.tick, one.number, kind, what_for, because)
+        return in_all, sum(one.number for one in found if one.tick >= tick)
 
     def recruited(self, tick, order, number):
         """Into the record: how many recruits of an order the game took."""
@@ -3737,6 +3803,27 @@ class Player:
                         " und ".join(map(str, his)),
                         "kann" if len(his) == 1 else "können zusammen",
                         number,
+                    )
+                )
+            return
+        if because["reason"] == "watches_farms":
+            slaves = order["units"][0] in picture["army"]["raiders"]
+            if self.once_for("scouts" if slaves else "lookouts", True):
+                number = len((self.council.scouts if slaves else self.council.lookouts).at)
+                self.say(
+                    "Takt %d: %d %s %s bis zum nächsten %s draußen an ihren Plantagen und Werkstätten%s. Zweck: Fremde "
+                    "Meuchelmörder sieht sie nur, wenn jemand von ihr in der Nähe steht."
+                    % (
+                        tick,
+                        number,
+                        "Sklaven" if slaves else "Meuchelmörder",
+                        "wartet" if number == 1 else "warten",
+                        "Raubzug" if slaves else "Schlag",
+                        ""
+                        if number == 1
+                        else ", jeder an einem anderen Platz"
+                        if slaves
+                        else ", zu zweit an einem Platz",
                     )
                 )
             return

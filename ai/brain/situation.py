@@ -515,6 +515,13 @@ def read(view, units, keeps, me, moves=None, stuck=(), lords=()):
         "estate": [],
         # (the tile, how many men) where somebody nobody sees tears her houses down; her starter fills it (struck_unseen)
         "struck_unseen": None,
+        # her own houses {number: raid.House}, the tile before the door of each, and where some fell to somebody's hands of late:
+        # her starter fills these, too, for those who wait out there (lookout.py)
+        "mine": {},
+        "doors": {},
+        "struck_lately": [],
+        # her men who are out at these houses: at home all the same. Her starter fills it (army.Council.afield)
+        "posted": (),
         # what a host against him has to beat: his melee units and shooters. His slaves are not counted (RAIDERS)
         "enemy_fighters": {
             place: sum(

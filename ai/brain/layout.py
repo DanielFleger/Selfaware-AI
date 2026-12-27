@@ -75,6 +75,19 @@ def doors(table, without=()):
     return found - {(0, 0)}
 
 
+def doors_of(table, place):
+    """{number of a building of this place: the tile before its door}, from the same table; empty when it names no doors."""
+    columns = table["columns"]
+    if "entry_x" not in columns or "entry_y" not in columns:
+        return {}
+    number, owner, x, y = (columns.index(n) for n in ("number", "owner", "entry_x", "entry_y"))
+    return {
+        row[number]: (row[x], row[y])
+        for row in table["rows"]
+        if row[owner] == place and (row[x], row[y]) != (0, 0)
+    }
+
+
 def fetched_at(table, place, pile_type, ware):
     """The tiles a place's people fetch this ware at: in front of the parts of its stockpile it lies in, or of all the
     parts while it lies in none. From the same table."""

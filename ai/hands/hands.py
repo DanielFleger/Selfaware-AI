@@ -182,6 +182,15 @@ TO_A_TILE = ("walk", "run")  # the orders that lead to a tile
 # Seen 27.12.2026 (belege/2026-12-27_klicken): of 14 men in one order 9 had the lord on his keep as their target, at another keep 6;
 # in orders for five of them all 14
 AT_ONCE = 5
+# The game's tick, and its record of a place, four bytes each: how many peasants sit at its camp fire or walk the last steps to it -
+# the ones the game takes for a soldier (nonEuroRecruit 0x0052EC10, UpdatePeasant 0x0053EAA0) -, and its gold. source: logik.lua,
+# TICKZAEHLER, SPIELERDATEN and "status" (feuer), and ware() with 15 for gold. A human reads both numbers on the screen
+GAME_TICK, PLACES, PLACE_SIZE = 0x0117CADC, 0x0115BDF8, 0x39F4
+AT_FIRE, GOLD = 136, 0x4D0 + 15 * 4
+# So many ticks pass between two counts of the peasants at her fires. source: own choice SAI 27.12.2026: the game hands out work once
+# in 200 ticks (belege/2026-12-25_eroeffnung/arbeitsvergabe_takt.txt), whoever came to the fire since then is gone after it
+COUNTS = 16
+WORKED_OFF = 2  # source: hands.py, head - an order is worked off in the tick after it was queued, and one more to be sure
 STONE_TILE, IRON_TILE = (
     "b",
     "i",
@@ -889,8 +898,34 @@ class Goal(typing.NamedTuple):
     to: tuple | None = None
 
 
+class Levy(typing.NamedTuple):
+    """Whom her quick hand raises for a place until her brain looks again: up to `number` men of `kind`, at `price` gold each, out of
+    the peasants at her fire - but for `leaves` of them, whom the open workplaces get - and with `keeps` gold left. `after`: how
+    many it had raised there in all when her brain reckoned that (Press.recruits). `told` is her brain's own note for its log."""
+
+    kind: int
+    number: int
+    price: int
+    leaves: int = 0
+    keeps: int = 0
+    after: int = 0
+    told: object = None
+
+
+class Raised(typing.NamedTuple):
+    """Men the game has taken of an order of her quick hand: in which tick, how many, for which levy, and what it had seen then: her
+    gold, the peasants at her fire, and how many the levy still lacked."""
+
+    tick: int
+    number: int
+    levy: Levy
+    gold: int
+    fire: int
+    missing: int
+
+
 class Press:
-    """Her quick hand: it keeps her men going while her brain thinks.
+    """Her quick hand: it keeps her men going while her brain thinks, and raises whoever comes to her fire meanwhile (raise_men).
 
     READ in the game's code (processMeleeInitiation 0x00549C70, giveTribeAnInstruction 0x00527C80): whoever walks and has an enemy
     within two tiles on his level stops and fights him, whatever he has been told, a peasant as well; when that one has
@@ -911,14 +946,41 @@ class Press:
         self.again = {}  # place -> {number: how often he has heard his order again since her brain asked last}
         self.unstamped = self.trouble = None  # what ended it, what went wrong: her brain says it
         self.somebody, self.over = threading.Event(), False
+        self.works = False  # whether its loop runs: without it her brain has to raise her men itself, at its looks
+        self.levies = {}  # place -> Levy or None: whom to raise there; her brain puts a new one there at every look
+        self.calls = {}  # place -> Raised: its last order to raise men, until the next count shows what the game took of it
+        self.raised, self.total = (
+            {},
+            {},
+        )  # place -> [Raised] since her brain asked last; how many it has raised there in all
+        self.in_vain = {}  # place -> (her gold, the peasants at her fire) at which the game took nobody
+        self.counted, self.books = (
+            None,
+            threading.Lock(),
+        )  # the tick of the last count; for raised and total
 
     def send_out(self, place, goals):
         """Her brain tells who of this place is out for what, at every look anew."""
         self.out[place] = goals
-        if any(self.out.values()):
+        self._wake()
+
+    def enlist(self, place, levy):
+        """Her brain tells whom to raise for this place from now on, at every look anew; None: nobody."""
+        self.levies[place] = levy
+        self._wake()
+
+    def _wake(self):
+        """Its loop sleeps while nobody is out and nobody is to be raised."""
+        if any(self.out.values()) or any(self.levies.values()):
             self.somebody.set()
         else:
             self.somebody.clear()
+
+    def recruits(self, place):
+        """([Raised] since it was asked last, how many it has raised there in all): for her brain's books, before it gives the next
+        levy."""
+        with self.books:
+            return self.raised.pop(place, []), self.total.get(place, 0)
 
     def told(self, place):
         """{number: how often he has heard his order again} since it was asked last, for the record of the match."""
@@ -987,6 +1049,77 @@ class Press:
                 continue
             self.held[nr] = place, goal
 
+    def raise_men(self, tick):
+        """Whoever has come to her fires since the last count, for every place with a levy: one question how many sit there and what
+        gold she has, and the order to raise them right after it.
+
+        READ in the game's code: a new peasant walks to the fire and stretches there for some 150 ticks before he can be raised
+        (UpdatePeasant 0x0053EAA0, states 4 and 5), and at the next hand-out of work, once in 200 ticks, he goes to a workplace. In the
+        first 1500 ticks of the probes 25, 36 and 37 (27.12.2026) her brain raised 12 to 23 men at its looks; it never lacked
+        gold for more, only peasants (belege/2026-12-26_raubzug/was_das_anwerben_bremst.txt)."""
+        self.counted = tick
+        places = sorted(
+            {place for place, levy in list(self.levies.items()) if levy} | {*self.calls}
+        )
+        if not places:
+            return
+        go = [{"peek": GAME_TICK, "worte": 1}]
+        for place in places:
+            record = PLACES + place * PLACE_SIZE
+            go += [{"peek": record + field, "worte": 1} for field in (AT_FIRE, GOLD)]
+        read = {
+            int(address, 16): int(words.split()[0], 16)
+            for line in self.send(go)
+            for address, words in PEEKED.findall(line)
+        }
+        if len(read) < len(go):
+            raise NoAnswer("PEEK")
+        now, orders = read[GAME_TICK], []
+        for place in places:
+            fire, gold = (read[PLACES + place * PLACE_SIZE + field] for field in (AT_FIRE, GOLD))
+            call = self.calls.get(place)
+            if call:
+                if 0 <= now - call.tick < WORKED_OFF:
+                    continue
+                self._booked(place, self.calls.pop(place), now, gold, fire)
+            levy = self.levies.get(place)
+            if not levy or self.in_vain.get(place) == (gold, fire):
+                continue
+            missing = levy.number - (self.total.get(place, 0) - levy.after)
+            number = min(
+                AT_ONCE, missing, fire - levy.leaves, (gold - levy.keeps) // max(1, levy.price)
+            )
+            if number > 0:
+                self.calls[place] = Raised(now, number, levy, gold, fire, missing)
+                order = {"player": place, "werbe": {"typ": levy.kind, "gebaeude": 0}}
+                orders += [dict(order) for _ in range(number)]
+        if orders:
+            lines = self.send(orders)
+            if any(UNSTAMPED in line for line in lines):
+                raise NotStamped(" ".join(lines))
+
+    def _booked(self, place, call, now, gold, fire):
+        """What the game has taken of this order, from her gold and from the peasants gone from her fire, whichever says more. After a
+        load of an earlier match nobody can tell."""
+        paid = round((call.gold - gold) / max(1, call.levy.price))
+        taken = min(call.number, max(0, paid, call.fire - fire)) if now >= call.tick else 0
+        self.in_vain.pop(place, None)
+        if not taken:
+            self.in_vain[place] = gold, fire
+            return
+        with self.books:
+            self.raised.setdefault(place, []).append(call._replace(number=taken))
+            self.total[place] = self.total.get(place, 0) + taken
+
+    def counts(self, view):
+        """The tick of this view when it is time to count the peasants at her fires again, else None."""
+        if view is None or view.get("view") != MATCH_VIEW:
+            return None
+        if not self.calls and not any(self.levies.values()):
+            return None
+        since = None if self.counted is None else view["tick"] - self.counted
+        return view["tick"] if since is None or since < 0 or since >= COUNTS else None
+
     def due(self, view):
         """The tick of this view when it is time for a question, else None: in a match, at once when somebody is held up, else
         when it has gone on far enough since the last look."""
@@ -1000,21 +1133,26 @@ class Press:
 
     def work(self, next_view):
         """The loop of her quick hand, for a thread of its own, until close(). `next_view()` sleeps until the eye shows something new
-        and gives it, or None. While nobody is out it sleeps. When a question goes wrong nobody hears anything again until
-        her brain has looked once more; a command without her place as its sender ends it."""
-        while self.somebody.wait() and not self.over:
-            tick = self.due(next_view())
-            if tick is None:
-                continue
-            try:
-                self.turn(tick)
-            except NotStamped as error:
-                self.unstamped = str(error)
-                return
-            except Exception as error:  # her brain says it and goes on without this hand
-                self.trouble = "%s: %s" % (type(error).__name__, error)
-                self.out, self.held = {}, {}
-                self.somebody.clear()
+        and gives it, or None. While nobody is out and nobody to be raised it sleeps. When a question goes wrong nobody hears
+        anything again and nobody is raised until her brain has looked once more; a command without her place as its sender ends it."""
+        self.works = True
+        try:
+            while self.somebody.wait() and not self.over:
+                view = next_view()
+                try:
+                    for due, turn in ((self.due, self.turn), (self.counts, self.raise_men)):
+                        tick = due(view)
+                        if tick is not None:
+                            turn(tick)
+                except NotStamped as error:
+                    self.unstamped = str(error)
+                    return
+                except Exception as error:  # her brain says it and goes on without this hand
+                    self.trouble = "%s: %s" % (type(error).__name__, error)
+                    self.out, self.held, self.levies, self.calls = {}, {}, {}, {}
+                    self.somebody.clear()
+        finally:
+            self.works = False
 
     def close(self):
         """Ends work()."""

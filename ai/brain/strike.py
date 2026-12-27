@@ -570,9 +570,9 @@ class Strikes:
         return plan.more.enemy if plan and (plan.men or plan.slaves) else None
 
     def _near(self, s):
-        """Those who wait at her keep, the nearest first."""
-        positions, home = s["positions"], s["home"]
-        near = [nr for nr in self.waits(s) if apart(positions[nr], home) <= JOIN]
+        """Those who wait at her keep or out at her farms (`s["posted"]`, lookout.py), the nearest first."""
+        positions, home, posted = s["positions"], s["home"], s.get("posted") or ()
+        near = [nr for nr in self.waits(s) if nr in posted or apart(positions[nr], home) <= JOIN]
         return sorted(near, key=lambda nr: (apart(positions[nr], home), nr))
 
     # --- what they do ---

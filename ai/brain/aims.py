@@ -323,6 +323,7 @@ class Aims:
         self.trains = {}  # enemy -> which kinds of raid.RECRUITS she has seen at his castle (stopped)
         # enemy -> [how many times slaves of hers have set about opening his castle, how many times it was open then] (opens)
         self.lanes = {}
+        self.scenes = None, {}  # a scene, and what she has looked up in it (seen)
         self.looked_at = []  # the best of each kind at each enemy when she chose last, the best one first (choose)
         self.under_way = []  # and what those who were out already did to a lord then: how likely he falls to them (Aim)
 
@@ -455,18 +456,28 @@ class Aims:
         kind = max(hand, key=lambda kind: (hand[kind], kind), default=SPEARMAN)
         fighters.update({-n: (lord, kind) for n in range(1, round(grown) + 1)})
         comes = storm.comes_at(entry, lord, fighters, pace)
-        sees = [scene.sees(tile) for tile in entry]
+        sees, shows, burns, volleys = self.seen(scene, entry)
         if but:
             sees = [{nr: one for nr, one in seen.items() if nr not in but} for seen in sees]
-        shows = [scene.shows(tile) for tile in entry]
+            volleys = None
         goal, hiding = self.health(s, enemy), self.hiding(s, enemy, more)
         there = storm.comes_at(entry, lord, {0: (lord, ASSASSIN)}, pace) if hiding else []
         where = there[0][0] if there else 0
-        burns = [scene.burns(tile) for tile in entry]
         trap = stuck(entry, lord)
-        return storm.Storm(
-            sees, shows, comes, FIGHT, ASSASSIN, LORD, fire, goal, hiding, where, burns, pace, trap
-        )
+        found = sees, shows, comes, FIGHT, ASSASSIN, LORD, fire, goal, hiding, where, burns, pace
+        return storm.Storm(*found, trap, volleys)
+
+    def seen(self, scene, entry):
+        """(who sees each tile of this way in, whether an assassin is seen there, what a flame takes off him there, and a table for
+        what his shooters take off which groups on it): the same for every number of men and every tick she reckons with, as long
+        as the scene is the same."""
+        if self.scenes[0] is not scene:
+            self.scenes = scene, {}
+        key = tuple(entry)
+        if key not in self.scenes[1]:
+            each = [(scene.sees(tile), scene.shows(tile), scene.burns(tile)) for tile in entry]
+            self.scenes[1][key] = (*(list(part) for part in zip(*each, strict=True)), {})
+        return self.scenes[1][key]
 
     def growth(self, s, enemy, then):
         """(how many more who fight hand to hand stand at his castle at the tick `then`, so many times the shooters who stand there

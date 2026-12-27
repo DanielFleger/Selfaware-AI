@@ -695,6 +695,8 @@ def every_kind_of_order():
     council = army.Council()
     council.strikes.plan, council.strikes.planned = lambda _s: WAITS, (EARLY, frozenset(), WAITS)
     yield from council.decide(with_houses(picture((), others=assassins()), HIS_GRANARY))
+    # they wait out at her farms
+    yield from army.Council().decide(with_farms(picture((), others=assassins())))
     # her slaves: on their way to a house nobody guards, at it, and where they gather because somebody does
     council, orders = set_off(picture(others=slaves()), HIS_GRANARY)
     yield from orders
@@ -2114,7 +2116,7 @@ def test_her_men_do_not_run_at_an_enemys_castle_because_one_of_his_archers_reach
     away = {**KEEPS, NEAREST: (HOME[0] + 110, HOME[1])}
     near_him = dict(picture(MEN, others=others, keeps=away))
     assert not near_him["threats"].get(HERS)
-    takes = army.swordsmen_against({ARCHER: 1, SWORDSMAN: 6})
+    takes = army.battle.needed({ARCHER: 1, SWORDSMAN: 6}, MONK, army.FIGHT)
     orders = on_guard(MEN, keeps=away).decide(near_him)
     assert [len(o["units"]) for o in orders if o["verb"] == "attack"] == [takes]
 
@@ -2135,7 +2137,7 @@ def raided_far_out(men, raiders=3, kind=SWORDSMAN, tick=EARLY):
 
 def test_fighters_at_her_buildings_far_from_her_keep_get_as_many_of_her_men_as_win_against_them():
     seen, band = raided_far_out(MEN)
-    takes = army.battle.needed({SWORDSMAN: 3}, SWORDSMAN, army.FIGHT)
+    takes = army.battle.needed({SWORDSMAN: 3}, MONK, army.FIGHT)
     assert 3 < takes < len(MEN)
     council = on_guard(MEN)
     orders = council.decide(seen)
@@ -2170,7 +2172,7 @@ def hunters(orders):
 
 
 def test_where_nobody_sees_who_tears_her_farm_down_as_many_go_as_beat_so_many_assassins():
-    takes = army.battle.needed({ASSASSIN: 2}, SWORDSMAN, army.FIGHT)
+    takes = army.battle.needed({ASSASSIN: 2}, MONK, army.FIGHT)
     assert 0 < takes < len(MEN)
     council = on_guard(MEN)
     (told,) = hunters(council.decide(torn_down_unseen(MEN)))
@@ -2186,7 +2188,7 @@ def test_where_nobody_sees_who_tears_her_farm_down_as_many_go_as_beat_so_many_as
     quiet = dict(torn_down_unseen(MEN), struck_unseen=None)
     assert council.decide(quiet) == [] and council.hunt["units"] == told["units"]
     # now at another farm: the same men go there, and one more when there are more of them
-    more = army.battle.needed({ASSASSIN: 4}, SWORDSMAN, army.FIGHT)
+    more = army.battle.needed({ASSASSIN: 4}, MONK, army.FIGHT)
     other = off(OUT, 9)
     (again,) = hunters(council.decide(torn_down_unseen(MEN, raiders=4, at=other)))
     assert again["to"] == other and len(again["units"]) == more > takes
@@ -2233,7 +2235,7 @@ def test_a_band_she_does_not_beat_with_her_men_at_home_gets_none_of_her_melee_un
     seen, band = raided_far_out(MEN[:2], raiders=6)
     council = on_guard(MEN[:2])
     orders = council.decide(seen)
-    assert council.outing is None
+    assert council.outings == []
     # her shooters go out all the same: the band has no shooter, and they stand off farther than it goes for them
     assert [(o["verb"], o["units"]) for o in orders] == [("move", ARCHERS)]
     # without shooters of hers nothing is ordered at all
@@ -2410,7 +2412,7 @@ def test_she_does_not_run_out_to_meet_an_army_that_is_on_its_way_to_her_keep():
     seen = moving_picture(host, straight_at(host, HOME))
     assert seen["bands"][0]["heads_for"] == HERS and seen["approaching"][NEAREST] == 20
     council = guards()
-    assert council.decide(seen) == [] and council.outing is None and council.sally is None
+    assert council.decide(seen) == [] and council.outings == [] and council.sally is None
     # the same army standing at her farm is met - if she has the men for it
     standing = moving_picture(host[:8], dict.fromkeys(range(700, 708), (0.0, 0.0)))
     out = [o for o in guards().decide(standing) if o["verb"] == "attack"]
@@ -2426,7 +2428,7 @@ def test_nobody_leaves_for_her_farms_while_another_army_would_take_her_keep_with
     both = moving_picture(raiders + host, {**still, **straight_at(host, HOME)}, estate=[west])
     assert {band["owner"]: band["comes"] for band in both["bands"]}[4]
     council = guards()
-    assert council.decide(both) == [] and council.outing is None
+    assert council.decide(both) == [] and council.outings == []
     # with nobody on his way to her keep the same raiders are met, and her shooters go out too
     alone = moving_picture(raiders, still, estate=[west])
     assert {o["verb"] for o in guards().decide(alone)} == {"attack", "move"}
@@ -2485,7 +2487,7 @@ def test_a_man_at_her_farm_whom_her_men_cannot_get_at_holds_nobody_there():
     assert {o["verb"] for o in council.decide(seen)} == {"attack", "move"}
     council.out_of_reach = {700: (OUT[0] + 3, OUT[1])}
     home = council.decide(seen)
-    assert council.outing is None and council.sally is None
+    assert council.outings == [] and council.sally is None
     assert {o["verb"] for o in home} == {"guard"}
 
 
@@ -2510,17 +2512,147 @@ def test_of_a_sortie_the_nearest_men_at_home_go_and_a_new_one_for_a_man_who_has_
     fewer = dict(fewer, positions={nr: at for nr, at in where.items() if nr != nearest[0]})
     more_men = [o["units"] for o in council.decide(fewer) if o["verb"] == "attack"]
     assert [len(units) for units in more_men] == [1] and more_men[0][0] not in nearest
-    assert len(council.outing["units"]) == takes and set(nearest[1:]) <= set(
-        council.outing["units"]
-    )
+    ((outing),) = council.outings
+    assert len(outing["units"]) == takes and set(nearest[1:]) <= set(outing["units"])
 
 
-def test_of_two_bands_at_her_buildings_the_one_nearer_to_her_keep_is_met():
+def test_each_band_at_her_buildings_gets_its_own_men_the_one_nearest_to_her_keep_first():
+    # until 27.12.2026 only the nearest one did: single assassins stood at farms on all sides of her keep at once
     near, far = off(HOME, -50), OUT
     bands = [unit(700, NEAREST, SWORDSMAN, off(far, 2)), unit(800, 4, SWORDSMAN, off(near, -2))]
-    seen = moving_picture(bands, None, estate=[near, far])
+    seen, one = moving_picture(bands, None, estate=[near, far]), army.swordsmen_against({75: 1})
     council = guards()
-    assert [o["target"] for o in council.decide(seen) if o["verb"] == "attack"] == [800]
+    sent = [(o["target"], o["units"]) for o in council.decide(seen) if o["verb"] == "attack"]
+    assert [target for target, _units in sent] == [800, 700]
+    assert [len(units) for _target, units in sent] == [one, one] and not {*sent[0][1]} & {
+        *sent[1][1]
+    }
+    assert council.decide(seen) == [], "they stay at them"
+    # with men for one of them that one is met, and nobody goes alone at the other
+    few = moving_picture(bands, None, men=MEN[: 2 * one - 1], estate=[near, far])
+    council = guards(MEN[: 2 * one - 1])
+    assert [o["target"] for o in council.decide(few) if o["verb"] == "attack"] == [800]
+    # one of the two has fallen: his men go home, the others stay at theirs
+    council = guards()
+    council.decide(seen)
+    left = moving_picture(bands[:1], None, estate=[near, far])
+    home = council.decide(left)
+    assert {(o["verb"], *o["units"]) for o in home if o["verb"] != "move"} == {
+        ("guard", *sent[0][1])
+    }
+    assert [outing["units"] for outing in council.outings] == [sent[1][1]]
+
+
+def test_who_goes_from_farm_to_farm_toward_her_keep_is_met_when_none_of_hers_falls():
+    # the seventh checker's U1 says of an even fight that it is better fought at her keep; two against one is none
+    raider_, farm = [unit(700, NEAREST, ASSASSIN, off(OUT, 1))], off(OUT, 2)
+    hers = [unit(nr, HERS, ASSASSIN, OUT) for nr in (71, 72)]
+    seen = moving_picture(raider_ + hers, straight_at(raider_, HOME), men=(), estate=[farm])
+    assert [band["heads_for"] for band in seen["bands"]] == [HERS]
+    seen["positions"].update({71: off(HOME, 30), 72: off(HOME, 31)})
+    out = [o for o in army.Council().decide(seen) if o["verb"] == "attack"]
+    assert [(o["units"], o["target"]) for o in out] == [([71, 72], 700)]
+    # one of hers would fall with him: he waits for him at her keep
+    alone = moving_picture(raider_ + hers[:1], straight_at(raider_, HOME), men=(), estate=[farm])
+    alone["positions"][71] = off(HOME, 30)
+    assert not [o for o in army.Council().decide(alone) if o["verb"] == "attack"]
+
+
+# --- where her assassins wait (lookout.py, 27.12.2026) ---
+
+FARMS = [off(HOME, 60), off(HOME, -30)]  # one of them farther out than her keep's own ground
+
+
+def with_farms(seen, **more):
+    """The picture with two farms of hers, one on each side of her keep, and an enemy who can have assassins."""
+    houses = {n: army.raid.House(n, HERS, 32, at, False, 100) for n, at in enumerate(FARMS, 401)}
+    doors = {number: off(house.corner, 1) for number, house in houses.items()}
+    unseen = {NEAREST: army.strike.aims.Unseen(9, 9, 99)}
+    return dict({**seen, "his_assassins": unseen, **more}, mine=houses, doors=doors)
+
+
+def test_her_assassins_wait_in_pairs_out_at_her_farms_and_set_off_from_there():
+    seen = with_farms(picture(others=assassins(units=ASSASSINS[:4])))
+    council = army.Council()
+    posted = [o for o in council.decide(seen) if o["because"]["reason"] == "watches_farms"]
+    assert {(o["mode"], o["verb"], o["to"], len(o["units"])) for o in posted} == {
+        ("guard", "move", off(at, 1), 2) for at in FARMS
+    }
+    assert council.mode == "guard" and all("runs" not in o for o in posted)
+    # who guards her keep, and her archers, stay there
+    assert council.decide(seen) == []
+    # out there they still wait for the strike like those at her keep
+    out = dict(seen, positions={**seen["positions"], **council.lookouts.at})
+    away = dict(out, posted=council.lookouts.at)
+    assert army.distance(HOME, FARMS[0]) > army.strike.JOIN
+    assert sorted(council.strikes._near(away)) == ASSASSINS[:4]
+    assert council.strikes._near(dict(out, posted={})) == []
+
+
+def test_who_waits_far_out_at_her_farms_counts_as_at_home_and_goes_at_who_comes_there():
+    pair, there = ASSASSINS[:2], off(FARMS[0], 1)
+    raider_ = unit(700, NEAREST, ASSASSIN, off(FARMS[0], 9))
+    assert army.distance(there, HOME) > army.HOME_RADIUS
+    seen = with_farms(
+        picture((), others=assassins(at=there, units=pair) + [raider_]), estate=[FARMS[0]]
+    )
+    # somebody of hers whom she has not sent there is on his way somewhere: he is not at home
+    assert army.at_home(seen) == 0 and army.at_home(dict(seen, posted=pair)) == 2
+    council = army.Council()
+    council.lookouts.at = dict.fromkeys(pair, there)
+    (told,) = [o for o in council.decide(seen) if o["verb"] == "attack"]
+    assert (told["units"], told["target"]) == (pair, 700)
+    # while they are at him they still count, and somebody unseen at the next farm is theirs, too
+    assert council.afield() == {*pair} and council.lookouts.at == {}
+    quiet = with_farms(picture((), others=assassins(at=there, units=pair)), estate=[FARMS[0]])
+    (sent,) = hunters(council.decide(dict(quiet, struck_unseen=(FARMS[0], 1))))
+    assert sent["units"] == pair and council.afield() == {*pair}
+
+
+def test_nobody_waits_at_her_farms_for_who_never_comes_unseen():
+    # probe 36 of 27.12.2026: 18 of her 20 men stood there against two Snakes, who have no assassins, instead of at her keep
+    none = {NEAREST: army.strike.aims.Unseen(0, 0, 0)}
+    for unseen in (none, {}):
+        seen = with_farms(picture(others=assassins() + slaves()), houses={}, his_assassins=unseen)
+        orders = army.Council().decide(seen)
+        assert orders and not any(o["because"]["reason"] == "watches_farms" for o in orders)
+
+
+def test_slaves_without_a_raid_wait_one_by_one_at_the_farms_no_pair_sees():
+    pair = assassins(units=ASSASSINS[:2])
+    seen = with_farms(picture(others=pair + slaves(units=SLAVES[:3])), houses={})
+    council = army.Council()
+    posted = [o for o in council.decide(seen) if o["because"]["reason"] == "watches_farms"]
+    (two,) = [o["to"] for o in posted if o["units"] == ASSASSINS[:2]]
+    # the pair at one farm, the slaves at the other
+    (rest,) = [o["to"] for o in posted if set(o["units"]) <= set(SLAVES)]
+    assert {two, rest} == {off(at, 1) for at in FARMS}
+    # out there they still wait for a raid
+    away = {**seen["positions"], **council.lookouts.at, **council.scouts.at}
+    assert army.distance(HOME, FARMS[0]) > army.raid.WAITING
+    out = dict(seen, positions=away, posted=council.afield())
+    assert council.raids.at_home(out) == SLAVES[:3]
+    assert council.raids.at_home(dict(out, posted=())) == []
+
+
+def test_who_was_never_sent_at_an_enemy_runs_out_to_the_farms_and_is_kept_there():
+    # the game leads him home again otherwise (situation.py, RALLYING)
+    seen = with_farms(picture(others=assassins(units=ASSASSINS[:2])), unsent=ASSASSINS[:2])
+    posted = [o for o in army.Council().decide(seen) if o["because"]["reason"] == "watches_farms"]
+    assert [(o["units"], o["runs"]) for o in posted] == [(ASSASSINS[:2], True)]
+
+
+def test_an_army_on_its_way_to_her_keep_calls_them_home():
+    host = [unit(700 + i, NEAREST, SWORDSMAN, off(HOME, 60 + i % 5)) for i in range(20)]
+    hers = assassins(units=ASSASSINS[:4])
+    seen = moving_picture(host + hers, straight_at(host, HOME), estate=[off(HOME, 58)])
+    council = army.Council()
+    council.decide(with_farms(picture(MEN, others=hers)))
+    assert len(council.lookouts.at) == 4
+    home = council.decide(with_farms(seen))
+    assert council.lookouts.at == {}
+    (told,) = [o for o in home if set(ASSASSINS[:4]) <= set(o["units"])]
+    assert (told["verb"], told["at"]) == ("guard", FRONT)
 
 
 def test_a_man_left_alone_at_an_enemy_goes_where_he_makes_up_the_number_that_enemy_takes():

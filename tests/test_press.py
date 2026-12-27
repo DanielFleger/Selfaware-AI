@@ -409,3 +409,231 @@ def test_an_assassin_on_a_strike_and_a_slave_go_past_who_stands_in_their_way_a_d
         3: ("burn", 77, True, None),
         4: ("raze", 78, True, None),
     }
+
+
+class Fires:
+    """The game's camp fires: place -> [peasants there, her gold]; `now`: its tick. An order to raise somebody is worked off after the
+    question it came in; with `full` it takes nobody."""
+
+    def __init__(self, now=100, full=False, **places):
+        self.fires = {int(name[1:]): list(told) for name, told in places.items()}
+        self.now, self.full, self.questions, self.says = now, full, [], []
+
+    def __call__(self, commands):
+        self.questions.append(commands)
+        lines, raised = [], []
+        for command in commands:
+            if "peek" in command:
+                number = self.now
+                if command["peek"] != hands.GAME_TICK:
+                    place, field = divmod(command["peek"] - hands.PLACES, hands.PLACE_SIZE)
+                    number = self.fires[place][{hands.AT_FIRE: 0, hands.GOLD: 1}[field]]
+                lines.append("[villagestudio]: PEEK 0x%08X: %08X" % (command["peek"], number))
+            else:
+                raised.append((command["player"], command["werbe"]["typ"]))
+                lines.append("WERBE Tick 9: Typ %d in Gebaeude 0 - abgesetzt=true" % raised[-1][1])
+        for place, kind in raised:
+            if not self.full and self.fires[place][0]:
+                self.fires[place][0] -= 1
+                self.fires[place][1] -= run.army.PRICE[kind]
+        return lines + self.says
+
+    @property
+    def raised(self):
+        """[(place, kind)] of every order to raise somebody so far."""
+        orders = [c for question in self.questions for c in question if "werbe" in c]
+        return [(c["player"], c["werbe"]["typ"]) for c in orders]
+
+
+ASSASSIN, PRICE = run.army.ASSASSIN, run.army.PRICE[run.army.ASSASSIN]
+
+
+def levy(number=9, **more):
+    return hands.Levy(ASSASSIN, number, PRICE, **more)
+
+
+def counts(hand, game, ticks=hands.COUNTS):
+    """So many ticks later the hand counts the peasants at the fires again."""
+    game.now += ticks
+    hand.raise_men(game.now)
+
+
+def test_whoever_comes_to_her_fire_is_raised_at_the_next_count():
+    game = Fires(p2=[0, 1000])
+    hand = hands.Press(game)
+    hand.enlist(2, levy())
+    counts(hand, game)
+    assert game.raised == []
+    game.fires[2][0] = 2
+    counts(hand, game)
+    assert game.raised == [(2, ASSASSIN)] * 2 and hand.recruits(2) == ([], 0)  # not seen yet
+    before = (game.now, 2, hand.levies[2], 1000, 2, 9)
+    counts(hand, game)
+    assert hand.recruits(2) == ([hands.Raised(*before)], 2)
+    assert hand.recruits(2) == ([], 2)  # told once
+    game.fires[2][0] = 1
+    counts(hand, game)
+    assert len(game.raised) == 3
+
+
+@pytest.mark.parametrize(
+    "fire, gold, more, raises",
+    [
+        (4, 1000, {}, 4),
+        (9, 1000, {}, hands.AT_ONCE),  # so many commands in one go at most
+        (4, 1000, {"number": 3}, 3),
+        (4, 2 * PRICE + 1, {}, 2),  # her gold pays for two
+        (4, 3 * PRICE, {"keeps": 1}, 2),
+        (4, 1000, {"leaves": 3}, 1),  # three workplaces are open
+        (4, 1000, {"leaves": 5}, 0),
+        (4, 1000, {"number": 0}, 0),
+    ],
+)
+def test_it_raises_as_many_as_are_wanted_paid_for_and_free(fire, gold, more, raises):
+    game = Fires(p2=[fire, gold])
+    hand = hands.Press(game)
+    hand.enlist(2, levy(**more))
+    counts(hand, game)
+    assert len(game.raised) == raises
+
+
+def test_it_never_raises_more_than_her_brain_wanted_whatever_it_has_heard_of_them():
+    game = Fires(p2=[3, 1000])
+    hand = hands.Press(game)
+    hand.enlist(2, levy(3))
+    counts(hand, game)
+    # her brain looks now and has not heard of these three: it still lacks three
+    found, in_all = hand.recruits(2)
+    assert (found, in_all, len(game.raised)) == ([], 0, 3)
+    hand.enlist(2, levy(3, after=in_all))
+    game.fires[2][0] = 5
+    counts(hand, game)
+    counts(hand, game)
+    assert len(game.raised) == 3
+    # it has heard of them, and wants two more
+    found, in_all = hand.recruits(2)
+    assert ([one.number for one in found], in_all) == ([3], 3)
+    hand.enlist(2, levy(2, after=in_all))
+    counts(hand, game)
+    counts(hand, game)
+    assert len(game.raised) == 5
+
+
+def test_an_order_the_game_took_nobody_of_is_not_given_again_until_something_changes():
+    game = Fires(full=True, p2=[2, 1000])
+    hand = hands.Press(game)
+    hand.enlist(2, levy())
+    for _count in range(4):
+        counts(hand, game)
+    assert len(game.raised) == 2 and hand.recruits(2) == ([], 0)
+    game.fires[2][0] = 3
+    counts(hand, game)
+    assert len(game.raised) == 5
+
+
+def test_what_the_game_has_not_worked_off_yet_is_not_ordered_twice():
+    game = Fires(p2=[1, 1000], p3=[1, 1000])
+    hand = hands.Press(game)
+    for place in (2, 3):
+        hand.enlist(place, levy())
+    counts(hand, game)
+    game.fires[2][0] = game.fires[3][0] = 1  # as if the order still lay in the queue
+    counts(hand, game, ticks=hands.WORKED_OFF - 1)
+    assert game.raised == [(2, ASSASSIN), (3, ASSASSIN)]
+    counts(hand, game)
+    assert len(game.raised) == 4
+
+
+def test_after_an_earlier_match_was_loaded_an_order_of_before_counts_for_nothing():
+    game = Fires(now=900, p2=[1, 1000])
+    hand = hands.Press(game)
+    hand.enlist(2, levy())
+    counts(hand, game)
+    game.now, game.fires[2] = 50, [0, 100]
+    hand.raise_men(game.now)
+    assert hand.recruits(2) == ([], 0) and not hand.calls
+
+
+def test_it_counts_every_few_ticks_of_a_match_while_somebody_is_wanted():
+    hand = hands.Press(Fires(p2=[0, 0]))
+    assert hand.counts(shows(5)) is None
+    hand.enlist(2, levy())
+    assert hand.counts(shows(5)) == 5 and hand.counts(None) is None
+    assert hand.counts(shows(5, screen=1)) is None
+    hand.raise_men(5)
+    assert hand.counts(shows(5 + hands.COUNTS - 1)) is None
+    assert hand.counts(shows(5 + hands.COUNTS)) == 5 + hands.COUNTS
+    assert hand.counts(shows(3)) == 3  # an earlier match was loaded
+    hand.enlist(2, None)
+    assert hand.counts(shows(900)) is None and not hand.somebody.is_set()
+
+
+def test_its_loop_raises_her_men_too_and_says_when_it_cannot():
+    game = Fires(p2=[1, 1000])
+    hand = hands.Press(game)
+    assert not hand.works
+    hand.enlist(2, levy())
+    hand.work(views(shows(5), shows(6), hand=hand))
+    assert game.raised == [(2, ASSASSIN)] and not hand.works
+    # an answer that lacks something: her brain says it, and nobody is raised until it has looked again
+    game = Fires(p2=[1, 1000])
+    hand = hands.Press(lambda commands: game(commands)[:-1])
+    hand.enlist(2, levy())
+    hand.somebody.clear = hand.close  # it would sleep now
+    hand.work(views(shows(5), hand=hand))
+    assert "PEEK" in hand.trouble and not hand.levies and not game.raised
+    # without her stamp it would be somebody else's gold
+    game = Fires(p2=[1, 1000])
+    game.says = [hands.UNSTAMPED]
+    hand = hands.Press(game)
+    hand.enlist(2, levy())
+    hand.work(views(shows(5), shows(60), hand=hand))
+    assert hand.unstamped and len(game.raised) == 1
+
+
+def test_while_its_loop_runs_her_brain_leaves_the_raising_to_it_and_writes_down_whom_it_raised(
+    monkeypatch,
+):
+    p, said, notes, bridge, world, locked = stand_in.seated()
+    fires = Fires(p2=[0, 1000])
+    p.press = hands.Press(fires)
+    p.press.works = True
+    needs = {"purpose": "strike", "unit_type": ASSASSIN, "size": 9, "missing": 7, "against": 3}
+    needs["what"] = "lord"
+    raises = stand_in.scene(3, world, stand_in.monks(6), buildings=stand_in.HIS_POST)
+    p.step(raises)
+    p.step(stand_in.scene(4, world, stand_in.monks(6), buildings=stand_in.HIS_POST))
+    picture = p.pictured
+    picture["buildings"] = {**picture["buildings"], run.army.POST_TYPE: 1}
+    wants = lambda s: [dict(needs, missing=7 - s["coming"].get(ASSASSIN, 0))]  # noqa: E731
+    monkeypatch.setattr(run.army, "needs", wants)
+    p.raise_men({**raises, "tick": 5}, picture)
+    told = p.press.levies[2]
+    assert (told.kind, told.number, told.price, told.after) == (ASSASSIN, 7, PRICE, 0)
+    assert not [c for c in bridge.sent if "werbe" in c]
+    fires.fires[2][0] = 2
+    for fires.now in (20, 40):
+        p.press.raise_men(fires.now)
+    del said[:], notes.lines[:]
+    # her list of units was read before they were raised: it does not show them on their way yet
+    p.raise_men({**raises, "tick": 20}, picture)
+    assert p.press.levies[2].number == 5 and p.press.levies[2].after == 2
+    assert p.coming == {ASSASSIN: 2}
+    ((_kind, order), (_what, outcome)) = [
+        line for line in notes.lines if line[0] in ("order", "outcome")
+    ]
+    assert (order["tick"], order["verb"], order["number"]) == (20, "recruit", 2)
+    assert (order["because"]["gold"], order["because"]["missing"]) == (1000, 7)
+    assert (outcome["order_tick"], outcome["number"], outcome["result"]) == (20, 2, "recruited")
+    assert len(said) == 1 and said[0].startswith("Takt 20: wirbt 2 Meuchelmörder an. Zweck: ")
+    # at her next look it does: of whom it shows nobody any more nobody comes
+    p.raise_men({**raises, "tick": 60}, dict(picture, busy_peasants=1))
+    assert p.coming == {ASSASSIN: 1} and p.press.levies[2].number == 6
+    # with no need open nobody is raised, and nobody when her place is given up
+    wants = lambda s: []  # noqa: E731
+    monkeypatch.setattr(run.army, "needs", wants)
+    p.raise_men({**raises, "tick": 80}, picture)
+    assert p.press.levies == {2: None}
+    p.press.enlist(2, told)
+    p.rest_hand()
+    assert p.press.levies == {2: None} and not p.press.somebody.is_set()

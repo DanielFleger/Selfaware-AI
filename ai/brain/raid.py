@@ -988,7 +988,7 @@ class Raids:
 
     @staticmethod
     def _home(s, nr):
-        return apart(s["positions"][nr], s["home"]) <= WAITING
+        return nr in s.get("posted", ()) or apart(s["positions"][nr], s["home"]) <= WAITING
 
     def _look(self, s):
         """What has become of the houses and of the slaves at them since the picture before."""

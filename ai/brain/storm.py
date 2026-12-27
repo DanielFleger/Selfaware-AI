@@ -90,7 +90,8 @@ class Storm:
     who stand there now will be there; `goal`: the health his lord has, by the table when nobody says; `hiding`: so many
     assassins of his may stand beside him whom nobody sees, and `where`: the step of the way at which these come (hidden, one
     of them as in `comes`); `burns`: for each tile of the way the health a flame takes off everybody there in a tick; `step`: the
-    ticks they need for a tile of it."""
+    ticks they need for a tile of it; `volleys`: what his shooters take off which groups on this way, one table for all storms on it
+    with the same `sees`."""
 
     def __init__(
         self,
@@ -107,8 +108,11 @@ class Storm:
         burns=(),
         step=STEP,
         stuck=False,
+        volleys=None,
     ):
         self.sees, self.table, self.kind, self.lord = sees, table, kind, lord
+        self.volleys = {} if volleys is None else volleys
+        self.known = {}  # (the men, fear, share) -> how it ends: asked for again and again while she looks for their number
         self.stuck = stuck  # they never get at him on this way (aims.stuck)
         self.under = [bool(there) and seen for there, seen in zip(sees, shows, strict=True)]
         self.times, self.fires, self.step = fire, {}, step
@@ -130,8 +134,10 @@ class Storm:
     def _fire(self, groups):
         """What his shooters take off each of these groups in a step: [(the step they are at, how many)]."""
         if groups not in self.fires:
-            told = [(self.sees[at], men) for at, men in groups]
-            self.fires[groups] = [one * self.step * self.times for one in volley.shared(told)]
+            if groups not in self.volleys:
+                told = [(self.sees[at], men) for at, men in groups]
+                self.volleys[groups] = volley.shared(told)
+            self.fires[groups] = [one * self.step * self.times for one in self.volleys[groups]]
         return self.fires[groups]
 
     def _groups(self, alive, at):
@@ -164,6 +170,12 @@ class Storm:
         All of them fall for nothing where they never get at him (`stuck`).
         `men`: [(the step of the way one of them is at - below 0 when he is still so many steps behind its first tile -, his
         health)]; `fear`: so many times the losses does she reckon with; `share`: this part of those who may hide there does."""
+        key = tuple(men), fear, share
+        if key not in self.known:
+            self.known[key] = self._played(men, fear, share)
+        return self.known[key]
+
+    def _played(self, men, fear, share):
         end = len(self.sees) - 1
         if self.stuck:
             return self.goal, end * self.step, sum(health for _, health in men)

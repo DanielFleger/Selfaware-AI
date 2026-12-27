@@ -5245,6 +5245,75 @@ def test_a_house_of_hers_that_loses_health_with_nobody_there_has_assassins_at_it
     assert told(100, 30, hostile={9: (other[0] + run.army.CLASH + 5, other[1])}) == (other, 1)
 
 
+def test_a_farm_that_is_gone_without_a_fire_was_torn_down_and_she_remembers_where():
+    # probe 34 of 27.12.2026: two blows fell a farm in 186 ticks, her looks were farther apart - 24 farms went, and of all their blows
+    # she had seen one
+    p, *_ = seated()
+    farm, other, hut = ((HOME[0] + right, HOME[1]) for right in (30, 70, 34))
+    columns = ["number", "owner", "type", "x", "y", "health", "fire"]
+    blows = run.army.strike.assassin
+
+    def told(tick, *rows, hostile=None):
+        seen = {"home": HOME, "hostile": hostile or {}}
+        return p.struck_unseen(tick, seen, {"columns": columns, "rows": list(rows)})
+
+    near, far = standing_at(45, 100, farm), standing_at(46, 100, other)
+    wood = standing_at(47, 100, hut, kind="BT_WOODCUTTERSHUT")
+    assert told(1000, near, far, wood) is None and p.struck_at == []
+    # both blows fell within one round: two men; within two rounds: one
+    assert told(1000 + blows.ROUND, far, wood) == (farm, 2)
+    assert told(5000, near, far, wood) is None
+    assert told(5000 + 2 * blows.ROUND, far, wood) == (farm, 1)
+    assert [tile for _tick, tile in p.struck_at] == [farm]
+    # a hut goes when its trees are gone: that is her own doing. And what burnt down was no blow
+    assert told(9000, near, far, wood) is None
+    assert told(9000 + blows.ROUND, near, far) is None
+    assert told(9400, standing_at(45, 60, farm, fire=1), far) is None
+    assert told(9400 + blows.ROUND, far) is None
+    # her men see somebody there: he is a band at her buildings, not a riddle
+    assert told(9800, near, far) is None
+    assert told(9800 + blows.ROUND, far, hostile={9: farm}) is None
+    # two places at once: her men go to the nearer one, as many as those who are there take
+    assert told(12000, near, far) is None and p.struck_at == []
+    assert told(12000 + blows.ROUND) == (farm, 2)
+    assert [tile for _tick, tile in p.struck_at] == [farm, other]
+
+
+def test_she_says_once_a_match_what_her_lookouts_are_for():
+    p, said, notes, bridge, world, locked = seated()
+    order = {"mode": "guard", "units": [71, 72], "to": (1, 2), "verb": "move"}
+    order["because"] = {"reason": "watches_farms", "place": 2}
+    p.council.lookouts.at = {71: (1, 2), 72: (1, 2)}
+    picture = {"army": {"melee": [71, 72], "ranged": [], "raiders": [81]}}
+    said.clear()
+    for tick in (5000, 5400):
+        p.announce(tick, order, picture, True)
+    assert said == [
+        "Takt 5000: 2 Meuchelmörder warten bis zum nächsten Schlag draußen an ihren Plantagen und Werkstätten, zu zweit an "
+        "einem Platz. Zweck: Fremde Meuchelmörder sieht sie nur, wenn jemand von ihr in der Nähe steht."
+    ]
+    # of a slave she says it, too, and nothing about pairs when he is alone out there
+    p.council.scouts.at = {81: (5, 6)}
+    p.announce(5500, dict(order, units=[81]), picture, True)
+    assert said[1:] == [
+        "Takt 5500: 1 Sklaven wartet bis zum nächsten Raubzug draußen an ihren Plantagen und Werkstätten. Zweck: Fremde "
+        "Meuchelmörder sieht sie nur, wenn jemand von ihr in der Nähe steht."
+    ]
+
+
+def test_what_her_lookouts_need_to_know_is_in_her_picture():
+    p, said, notes, bridge, world, locked = seated()
+    p.step(scene(3, world, monks(6), buildings=HIS_POST))
+    told = []
+    p.council.decide = lambda picture: told.append(picture) or []
+    p.struck_at = [(4, (1, 2))]
+    p.step(scene(4, world, monks(6), buildings=HIS_POST))
+    (seen,) = told
+    assert seen["mine"] == p.houses_were[0] and seen["struck_lately"] == [(1, 2)]
+    assert set(seen["doors"]) >= set(seen["mine"]) or not seen["doors"]
+    assert seen["posted"] == p.council.afield()
+
+
 def test_her_men_go_to_the_farm_somebody_nobody_sees_tears_down_and_she_says_so():
     p, said, notes, bridge, world, locked = seated()
     farm = (HOME[0] + run.army.HOME_RADIUS + 15, HOME[1])

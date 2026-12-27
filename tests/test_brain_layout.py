@@ -29,6 +29,18 @@ def test_the_doors_are_the_tiles_the_table_names_without_the_buildings_that_have
     assert layout.doors(BUILDINGS) == {(134, 275), (126, 267), (120, 277), (157, 253), (68, 206)}
 
 
+def test_the_door_of_each_building_of_a_place():
+    columns, rows = BUILDINGS["columns"], BUILDINGS["rows"]
+    number, owner = columns.index("number"), columns.index("owner")
+    hers = layout.doors_of(BUILDINGS, 2)
+    assert hers.keys() <= {row[number] for row in rows if row[owner] == 2}
+    assert set(hers.values()) <= layout.doors(BUILDINGS) and hers
+    assert not set(layout.doors_of(BUILDINGS, 1).items()) & set(hers.items())
+    # a table that names no doors
+    bare = {"columns": ["number", "owner", "type", "x", "y"], "rows": [[1, 2, 41, 1, 1]]}
+    assert layout.doors_of(bare, 2) == {}
+
+
 def test_the_doors_of_a_type_can_be_left_out():
     assert layout.doors(BUILDINGS, {19, 41}) == {(120, 277), (157, 253)}
 

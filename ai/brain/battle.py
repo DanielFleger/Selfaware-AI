@@ -54,7 +54,25 @@ def numbers(path=None):
 
 def fight(mine, his, table):
     """Who is left when the two fight it out: ({kind: number} of mine, {kind: number} of his). Kinds the table does
-    not hold take no part."""
+    not hold take no part. The same few fights are asked about at every look, some hundred times: they are remembered. In probe 37 of
+    27.12.2026 they took 4 of 59 seconds (DD-Berichte/SAI/belege/2026-12-25_eroeffnung/probe/probe37_stichprobe.json)."""
+    sides = (tuple(sorted((k, n) for k, n in side.items() if n > 0)) for side in (mine, his))
+    key = (id(table), *sides)
+    if key not in FOUGHT:
+        if len(FOUGHT) >= REMEMBERS:
+            FOUGHT.clear()
+        FOUGHT[key] = table, _fight(mine, his, table)
+    left, theirs = FOUGHT[key][1]
+    return dict(left), dict(theirs)
+
+
+FOUGHT = {}  # (which table, mine, his) -> (that table, so that no other gets its id; who is left)
+REMEMBERS = (
+    20000  # source: own choice SAI 27.12.2026 - it changes how long a look takes, not what it finds
+)
+
+
+def _fight(mine, his, table):
     health, melee = table["health"], table["melee"]
     pools = [
         {
