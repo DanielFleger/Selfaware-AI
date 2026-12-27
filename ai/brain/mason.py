@@ -5,7 +5,7 @@ tick, no number of houses and no word in a file decides it.
 
   what it saves her   An army that comes finds her men, or it finds her castle. So gold for swordsmen lies ready all the time
                       (`walkers`, army.watch_need) - unless something holds the army up until her income pays for them: a low
-                      wall held ten swordsmen for 2,800 ticks, a moat of three rows holds who can dig for some 400 (HOLDS).
+                      wall held ten swordsmen for 2,800 ticks, a moat of three rows holds who can fill it for some 180 (HOLDS).
                       Assassins nobody sees, and they climb every wall: against them (`climbers`) gold stands beside her lord,
                       and what they tear down is worth what they cost at least, or nobody would send them. They cannot dig: a
                       moat all around stops them for good.
@@ -51,10 +51,15 @@ STONE, WOOD = "stone", "wood"
 # So many tiles longer may the wall get for each field of stone or iron it takes in: 15 pieces of stone. All four around each keep of
 # Green Haven came in for 32 to 40 tiles together (ring_trocken.txt); a mine outside stands still whenever the gate is shut.
 WISH = 60  # source: own choice SAI 27.12.2026, not measured - Daniel's to decide
-DIG = 670  # source: session WEG, 27.12.2026, trials 8 and 9 in the game - the ticks one man digs at a tile of moat
+DIG = 670  # source: session WEG, 26.12.2026, trial 4 in the game - the ticks one man digs at a tile of moat, his ways between them in
+# it: 56 people had 1,139 tiles after 13,563 ticks
 # For how many ticks each of them holds an army up. The wall: ten swordsmen had a hole in a low one after 2,800 and 3,000 ticks
-# (source: session WEG, 26.12.2026, trials 3 and 4 in the game). The moat: as many as find room dig their way across, tile by tile.
-HOLDS = {"wall": 2800, "moat": DIG * ring.WIDTH // ring.CROWD}
+# (source: session WEG, 26.12.2026, trials 3 and 4 in the game). The moat: four strokes of 48 ticks make a tile land again, and with
+# four men at each its three rows hold them for 150 to 200 ticks, their steps in it (source: session WEG, 27.12.2026, read in the
+# game's code, 0x005113F0 and 0x0055DA50 - not tried in the game). Swordsmen and assassins cannot fill it at all.
+HOLDS = {"wall": 2800, "moat": 180}
+# So long after her ring has closed an assassin may still be inside who came in before: nobody sees him, and he walks 50 tiles in it.
+INSIDE = 800  # source: own choice SAI 27.12.2026, not measured - Daniel's to decide
 PAYS_BACK = 9600  # source: ai/brain/aims.py - so many ticks may gold take to come back
 # So many looks in a row is a part ordered and missing still, with no enemy near, before she takes the game to refuse it: a dead body
 # holds a drag up for 250 to 490 ticks (WEG's trials, notizen_bauregeln_des_spiels.md).
@@ -133,6 +138,7 @@ class Mason:
         self.trouble = None  # what went wrong while it was planned
         self.holds = 0  # for how many ticks it holds an army up, 0 while somebody walks in
         self.shut = False  # whether nobody gets in any more, neither on foot nor over the walls, as she last looked
+        self.since = None  # the tick at which she first found it so
         self.looked = None  # the tick of that look
         self.ordered = {}  # (kind, start, end) of a part -> how many looks in a row it was ordered and is missing still
         # the cells of her last strokes; cell -> how many of them left no mark on it
@@ -359,4 +365,9 @@ class Mason:
             else 0
         )
         self.shut = closed and moated and not self.ring.climbs(m)
+        self.since = (tick if self.since is None else self.since) if self.shut else None
         return self.shut
+
+    def safe(self, tick):
+        """Whether no assassin can be on his way to her lord any more: nobody gets in, and who was inside already has come."""
+        return self.since is not None and tick - self.since >= INSIDE

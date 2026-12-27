@@ -353,7 +353,20 @@ def test_a_moat_alone_holds_an_army_up_for_as_long_as_digging_across_takes():
     built = land.ordered(built, him.ring, back) if back else built
     shut = him.look(100, land.moated(built, him.ring))
     assert (shut, him.holds) == (True, mason.HOLDS["moat"])
-    assert mason.HOLDS["moat"] == 670 * 3 // 5
+
+
+def test_an_assassin_who_came_in_before_it_closed_is_reckoned_with_for_a_while():
+    m, him = planned()
+    everything = land.moated(land.finished(m, him.ring), him.ring)
+    assert not him.safe(900)
+    him.look(900, everything)
+    him.look(1300, everything)
+    assert not him.safe(899 + mason.INSIDE) and him.safe(900 + mason.INSIDE)
+    # with a gap in it nobody is safe, and it counts anew from the tick on which it is closed again
+    him.look(5000, m)
+    assert not him.safe(5000)
+    him.look(5400, everything)
+    assert not him.safe(5400 + mason.INSIDE - 1) and him.safe(5400 + mason.INSIDE)
 
 
 # --- the plan ---

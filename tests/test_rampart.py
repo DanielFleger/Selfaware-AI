@@ -386,10 +386,10 @@ def test_a_wall_without_its_moat_stops_an_army_and_no_assassin(play):
 def test_no_man_has_to_stand_beside_her_lord_while_her_ring_is_closed(monkeypatch):
     monkeypatch.setattr(army.guard, "wanted", lambda _picture: (1, 14, 5))
     p, _said, _notes, _bridge, world, _locked = stand_in.seated()
-    for shut in (False, True):
-        p.mason.shut = shut
-        p.step(stand_in.scene(30 + 30 * shut, world, stand_in.monks(1)))
-        assert p.pictured["lord_guard"] == (None if shut else (1, 14, 5))
+    for look, since in enumerate((None, 30, 30 - mason.INSIDE)):
+        p.mason.since = since
+        p.step(stand_in.scene(30 + 30 * look, world, stand_in.monks(1)))
+        assert p.pictured["lord_guard"] == (None if look == 2 else (1, 14, 5))
 
 
 def test_what_holds_an_army_up_frees_the_gold_she_earns_meanwhile():

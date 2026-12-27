@@ -1489,7 +1489,8 @@ class Player:
         picture["stake"] = self.stake(picture, seen)
         picture["his_assassins"] = self.his_assassins(view, picture)
         # no assassin gets to him while her ring is closed
-        picture["lord_guard"] = None if self.mason.shut else army.guard.wanted(picture)
+        safe = self.mason.safe(picture["tick"])
+        picture["lord_guard"] = None if safe else army.guard.wanted(picture)
         picture["moat"] = self.moat()
         picture["means"] = self.means(view, picture)
         self.survey(view, picture, seen)
