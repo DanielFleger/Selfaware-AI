@@ -36,8 +36,10 @@ merlon on it (_merlons): nobody climbs such a tile, and onto every other one he 
 merlon comes a tick after it, and the game reckons the steps no more then (loose) -, so that is to bear one, too. What
 is left Ring.climbs names: over an old wall that leads from outside to within; over a single tile where the game takes
 no crenel; and, after a siege, over a crenel that was shot down in the middle of a row - laid anew between two that
-stand it gets no merlon. Through the open gate he does not come: it shuts for one who is hidden as it does for anybody.
-source: 0x004224F0 with 0x00532BA0 (read)
+stand it gets no merlon. The open gate shuts before one who is hidden as before anybody (source: 0x004224F0 with
+0x00532BA0, read). With a bridge he stands at the water then; without one he who is on his way through climbs the shut
+gate, at one tile, the one before its middle, and hangs there for 370 ticks: that is where her shooters have to aim.
+source: 0x00497280; seen once, 27.12.2026, in a match of SamurAI's (r27_aufnahmen.py)
 
 NOT in here: that the game takes a drag of walls only while no enemy is within 15 tiles of it and nobody stands on it;
 what an enemy who has taken her gate can do; and what it means to a mate - with its one gate a ring across a pass shuts
@@ -931,7 +933,8 @@ class Ring:
         about as high, onto every gate or tower beside one, and down again. A moat that is dug stops him, a merlon does,
         and so does a high wall right behind the low one, unless their tops lie level or he gets at the high one from
         elsewhere. Of a merlon that may have come late it is taken for granted that he still steps onto it from beside
-        (loose): on a map read from the game that names a place too many now and then, never one too few.
+        (loose): on a map read from the game that names a place too many now and then, never one too few. It follows
+        him over the land she may build on, no further out (field).
         source: 0x00498400 with 0x00497280 (read)"""
         there, inside = laid(m, shut=self.shut(m)), self.within | self._roofs(m)
         return sorted({tile_of(n) for _, n in self._entered(there, climb(there), inside, self.rim)})
