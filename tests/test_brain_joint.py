@@ -130,7 +130,9 @@ def test_his_castle_is_reckoned_as_it_will_be_when_they_get_there():
 def test_men_cost_every_place_what_they_would_bring_otherwise():
     def gold(**means):
         s = look(homes={SECOND: home(0, means=MEANS | {"gold": 600, "fire": 10} | means)})
-        return storms(s)[0][1].gold
+        now, later = ({aim.every: aim for _, aim in storms(s)}[every] for every in (10, 20))
+        assert (now.waits, later.waits) == (0, 1)
+        return later.gold
 
     waits = {"jobs": 0.5}  # ten workplaces, for whom there are peasants or not
     assert gold(idle=-10, **waits) < gold(idle=10, **waits), "ten workplaces wait for these ten"
@@ -146,8 +148,11 @@ def test_who_is_on_the_way_to_him_already_counts_but_brings_her_nothing():
 def test_whoever_is_on_the_way_already_need_not_be_raised():
     rich = MEANS | {"gold": 9000}
     s = look(his=60, means=rich, homes={SECOND: home(5, means=rich)})
-    alone, helped = (storms(s, have=5, helpers=number)[0][1].waits for number in (0, 4))
-    assert alone - helped == 100, "two in 50 ticks"
+    alone, helped = (
+        {aim.every: aim.waits for _, aim in storms(s, have=5, helpers=number)} for number in (0, 4)
+    )
+    as_many = alone.keys() & helped.keys()
+    assert as_many and {alone[men] - helped[men] for men in as_many} == {100}, "two in 50 ticks"
 
 
 @pytest.mark.parametrize(
@@ -170,6 +175,34 @@ def test_a_castle_that_slaves_have_to_open_is_left_to_one_place():
     assert joint.storms(aims, reckons, look(), HIS, 10, 0) == []
 
 
+def test_who_waits_where_a_lord_has_fallen_goes_along_and_counts_for_his_own_place():
+    def of_them(place, have):
+        """(What the storm brings, the Aim of her own place) with ten men of this one in the field and nobody else."""
+        ((rate, aim),) = storms(look(homes={}, camps={place: [home(10)]}), have)
+        return rate, aim
+
+    rate, hers = of_them(ME, 4)
+    assert (hers.men, hers.every) == (4, 14) and hers.rate == pytest.approx(rate)
+    as_much, part = of_them(SECOND, 4)
+    assert (as_much, part.every) == (rate, 14) and part.rate == pytest.approx(rate * 4 / 14)
+    assert part.lost == pytest.approx(hers.lost * 4 / 14)
+    rate, hers = of_them(ME, 0)
+    assert (hers.men, hers.every) == (0, 10) and hers.rate == pytest.approx(rate), "nobody at home"
+    assert storms(look(homes={}, camps={SECOND: [home(10)]}), have=0) == [], "nobody of hers"
+    # who cannot get at him does not go along, and is no part of it
+    ((rate, aim),) = storms(look(camps={ME: [home(10, reaches=(OTHER,))]}), have=6)
+    assert aim.every == 16 and aim.rate == pytest.approx(rate * 6 / 16)
+
+
+def test_whom_she_raises_now_is_there_at_her_next_look_at_the_earliest():
+    s = look(homes={SECOND: home(5, means=NOBODY_COMES | {"gold": 600, "fire": 10})})
+
+    def waits(**more):
+        return {aim.every: aim.waits for _, aim in storms(dict(s, **more))}
+
+    assert waits() == {15: 0, 25: 1} and waits(soon=300) == {15: 0, 25: 300}
+
+
 def test_a_place_without_anybody_does_not_ask_the_others_to_go():
     assert storms(look(), have=0) == [] and storms(look(), have=1)
 
@@ -186,6 +219,51 @@ def test_they_go_together_when_that_brings_more_than_each_of_them_does():
     assert (together.now, together.more, together.men) == (None, aim, 10)
     assert together.gain == pytest.approx(rate * 0.1) and together.rate == aim.rate
     assert plan(more, alone=alone) is alone
+
+
+def test_which_lords_a_place_would_bring_down_by_itself():
+    lord, other = aims.Aim(HIS, "lord", 10, 100.0, 1000.0), aims.Aim(OTHER, "lord", 9, 50.0, 1000.0)
+    houses = aims.Aim(OTHER, "houses", 4, 30.0, 1000.0)
+    assert joint.lords(aims.Plan(lord, other)) == {HIS: 0.1, OTHER: 0.05}
+    for plan_ in (aims.Plan(lord), aims.Plan(lord, houses), aims.Plan(houses, lord)):
+        assert joint.lords(plan_) == {HIS: 0.1}
+    assert joint.lords(aims.Plan(houses)) == joint.lords(aims.Plan()) == {}
+
+
+def test_a_lord_at_whom_two_places_would_go_by_themselves_is_paid_for_only_once():
+    s = look()
+    ((rate, aim),) = storms(s)
+
+    def alone(part, enemy=HIS, houses=0.0):
+        """A place that would go at a lord by itself, and at houses besides: parts of what the storm of both brings."""
+        lord = aims.Aim(enemy, "lord", 10, 1000 * rate * part, 1000)
+        there = aims.Aim(enemy, "houses", 4, 1000 * rate * houses, 1000)
+        return aims.Plan(there, lord, rate=lord.rate + there.rate)
+
+    def together(mine, second):
+        homes = {SECOND: home(rate=second.rate, lords=joint.lords(second))}
+        return plan(dict(s, homes=homes), alone=mine)
+
+    assert together(alone(0.9), alone(0.8)).more == aim
+    assert together(alone(0.9), alone(0.8)).gain == pytest.approx(rate * 0.1), "the better of them"
+    assert together(alone(0.8), alone(0.9)).gain == pytest.approx(rate * 0.1)
+    for mine, second in (
+        (alone(0.9), alone(1.1)),
+        (alone(0.9), alone(0.8, enemy=OTHER)),  # two lords fall
+        (alone(0.9, houses=0.2), alone(0.8)),  # and houses are houses
+        (alone(0.9), alone(0.8, houses=0.2)),
+    ):
+        assert together(mine, second) is mine
+
+
+def test_what_those_in_the_field_would_do_by_themselves_counts_too():
+    s = look()
+    ((rate, aim),) = storms(s)
+    alone = aims.Plan(rate=rate * 0.4)
+    for place in (ME, SECOND):
+        less, more = (dict(s, camps={place: [home(0, rate=rate * part)]}) for part in (0.5, 0.7))
+        assert plan(less, alone=alone).gain == pytest.approx(rate * 0.1)
+        assert plan(more, alone=alone) is alone
 
 
 def test_the_place_with_the_lowest_number_says_at_which_lord():
@@ -221,4 +299,7 @@ def test_a_lord_who_falls_to_others_anyway_is_worth_less():
 def test_they_set_off_when_as_many_as_it_takes_are_there():
     aim = aims.Aim(HIS, "lord", 10, 100.0, 1000.0, every=30)
     s = look(homes={SECOND: home(12), THIRD: home(9, reaches=(OTHER,))})
+    assert not joint.all_there(s, aim, 10, 7) and joint.all_there(s, aim, 10, 8)
+    field_ = {ME: [home(5)], SECOND: [home(7), home(9, reaches=(OTHER,))]}
+    s = look(homes={}, camps=field_)
     assert not joint.all_there(s, aim, 10, 7) and joint.all_there(s, aim, 10, 8)

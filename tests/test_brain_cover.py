@@ -806,6 +806,8 @@ def test_with_nobody_in_the_way_they_look_for_it_once_on_foot_and_once_over_wall
     look = lambda *a, **more: asked.append((more["closed"], more["climbs"]))  # noqa: E731
     monkeypatch.setattr(here.map, "nearest", look)
     assert here.march(MIDDLE, [(220, 200)], MIDDLE) is None and asked == [([], False), ([], True)]
+    asked.clear()
+    assert here.march(MIDDLE, [(220, 200)], MIDDLE, walls=False) is None and asked == [([], False)]
 
 
 ON_FOOT, CLIMBS = [(3, False), (1, False), (2, False)], [(3, True), (2, True), (1, True)]

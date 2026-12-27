@@ -490,10 +490,11 @@ class Aims:
         fills = home and s.get("fills")
 
         def look():
-            found = self.marched(s, enemy, start, opening, fills)
-            if found and not found.opening and climbs(found.entry):
-                return self.gathered(s["scene"](), start, lord) or found
-            return found
+            scene = s["scene"]()
+            foot = scene.march(start, scene.strikes_at(lord), s["keeps"][enemy], walls=False)
+            # his walls are all around him: the way over the first of them on the shortest way only where none is better
+            over = None if foot or opening else self.gathered(scene, start, lord)
+            return over or self.marched(s, enemy, start, opening, fills, foot)
 
         # several of her questions in one look begin where a squad stands (strike.py)
         found = look() if opening else self.once(s["scene"](), ("way", enemy, start, fills), look)
@@ -502,12 +503,12 @@ class Aims:
         return found
 
     @staticmethod
-    def marched(s, enemy, start, opening, fills):
+    def marched(s, enemy, start, opening, fills, foot=None):
         """The Way over the last tile out of sight on the shortest way to his lord, or over the ground before the water that slaves
-        fill in, where that is what it takes. None when neither leads to him."""
+        fill in, where that is what it takes. None when neither leads to him. `foot`: the way on foot, when it is known."""
         scene, lord, keep = s["scene"](), s["lord_tiles"][enemy], s["keeps"][enemy]
         beside = scene.strikes_at(lord)
-        tiles = scene.march(start, beside, keep)
+        tiles = foot or scene.march(start, beside, keep)
         if tiles:
             opening = None
         else:

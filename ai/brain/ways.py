@@ -244,6 +244,7 @@ class Ways:
         self.burns = False  # whether a building burns (build) ...
         self.afire = set()  # ... and the numbers of those that do
         self.flames = set()  # the cells that burn (fires)
+        self.climbing = {}  # back -> the map it was reckoned from, and what steep() found there
 
     # ---- the map
 
@@ -735,6 +736,10 @@ class Ways:
         end; there it does not ask what closes a tile. `link`: the steps on foot, if others than the map's.
         source: 0x00498400, 0x004A97D0"""
         link, logic, number = (link or self.link)[:], self.logic, self.number
+        kept = self.climbing.get(back)
+        if kept and kept[0] == (link, logic, number):  # it takes a hundred times as long as this question
+            return kept[1][:]
+        asked = link[:], logic[:], number[:]
         for top in [place for place, what in enumerate(logic) if what & WALL and not number[place]]:
             for d in range(0, 8, 2):
                 foot = top + OFF[d]
@@ -744,6 +749,7 @@ class Ways:
                     link[top] |= 1 << d
                 if back or not logic[top] & CLOSED and not logic[foot] & MOAT:
                     link[foot] |= 1 << (d + 4) % 8
+        self.climbing[back] = asked, link[:]
         return link
 
     def hangs(self, one, two):

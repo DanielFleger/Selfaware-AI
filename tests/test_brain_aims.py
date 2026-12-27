@@ -227,7 +227,9 @@ def test_the_way_from_her_keep_is_kept_until_he_moves_or_a_month_is_over(monkeyp
     def look(tick, lord=LORD_AT, start=HOME):
         s = picture(tick=tick, lord_tiles={HIS: lord})
         march = s["scene"]().march
-        monkeypatch.setattr(s["scene"](), "march", lambda *a: asked.append(tick) or march(*a))
+        monkeypatch.setattr(
+            s["scene"](), "march", lambda *a, **more: asked.append(tick) or march(*a, **more)
+        )
         return reckoning.way(s, HIS, start)
 
     first = look(LATE)
@@ -242,7 +244,9 @@ def test_the_way_from_her_keep_is_kept_until_he_moves_or_a_month_is_over(monkeyp
 def test_who_asks_for_the_same_way_again_in_one_look_gets_the_one_that_was_found(monkeypatch):
     s, asked, reckoning = picture(), [], aims.Aims()
     march = s["scene"]().march
-    monkeypatch.setattr(s["scene"](), "march", lambda *a: asked.append(a[0]) or march(*a))
+    monkeypatch.setattr(
+        s["scene"](), "march", lambda *a, **more: asked.append(a[0]) or march(*a, **more)
+    )
     there, here = (200, 200), (201, 201)
     first = reckoning.way(s, HIS, there)
     assert reckoning.way(s, HIS, here) != first == reckoning.way(s, HIS, there)
@@ -257,21 +261,26 @@ def test_the_way_to_another_lord_and_the_one_that_slaves_open_are_looked_for_by_
     monkeypatch,
 ):
     s, reckoning, asked = picture(), aims.Aims(), []
-    s = dict(s, lord_tiles={HIS: s["lord_tiles"][HIS], OTHER: (100, 100)})
+    s = dict(s, lord_tiles={HIS: LORD_AT, OTHER: (100, 100)}, keeps={HIS: KEEP, OTHER: (100, 100)})
     monkeypatch.setattr(
         reckoning,
         "marched",
-        lambda _s, enemy, _from, opening, _fills: asked.append((enemy, opening)),
+        lambda _s, enemy, _from, opening, *_rest: asked.append((enemy, opening)),
     )
     for enemy, opening in (HIS, None), (OTHER, None), (HIS, "lane"), (HIS, None), (OTHER, None):
         assert reckoning.way(s, enemy, (200, 200), opening) is None
     assert asked == [(HIS, None), (OTHER, None), (HIS, "lane")]
 
 
+# around his lord, and nobody has slaves who fill it in
+POND = {(x, y) for x in range(246, 259) for y in range(196, 209) if aims.apart((x, y), LORD_AT) > 4}
+ON_AN_ISLAND = Ground((150, 140), (279, 269), moats=POND)
+
+
 def test_where_no_way_leads_to_his_lord_his_houses_are_left():
     s = picture()
-    monkey = s["scene"]()
-    monkey.march = lambda *_a: None
+    s["scene"] = ON_AN_ISLAND.looks(s)
+    assert aims.Aims().way(s, HIS, HOME) is None
     found = aims.Aims().offers(s, HIS, HOME, 20)
     assert found and {aim.what for aim in found} == {"houses"}
     # and the same when her men have found out that they do not get at him
@@ -703,7 +712,7 @@ def test_the_houses_of_a_lord_who_is_about_to_fall_are_left_to_fall_with_him():
     assert (few, many) == (0, 1)
     assert max(houses(2)) > 0 and max(houses(40), default=0) <= 0
     # and where no way leads to him he does not fall
-    s["scene"]().march = lambda *_a: None
+    s["scene"] = ON_AN_ISLAND.looks(s)
     assert aims.Aims().falls_to(s, HIS, HOME, 40) == (0, 0)
 
 
@@ -1463,6 +1472,13 @@ def test_without_the_order_for_it_or_from_the_field_nobody_opens_anything():
     way = aims.Aims().way(s, HIS, (200, 200), opening)
     assert way.opening is opening and way.walk[0] == (200, 200)
     assert set(opening.lane.tiles) & set(way.entry)
+
+
+def test_who_goes_behind_slaves_does_not_climb_his_walls_instead(monkeypatch):
+    s = over_water()
+    opening = aims.Aims().way(s, HIS, HOME).opening
+    monkeypatch.setattr(aims.Aims, "gathered", lambda *_told: "over his wall")
+    assert aims.Aims().way(s, HIS, (200, 200), opening).opening is opening
 
 
 def test_where_a_way_leads_in_nobody_needs_slaves():

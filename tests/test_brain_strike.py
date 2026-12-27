@@ -887,6 +887,14 @@ def test_they_do_what_brings_most_for_a_tick(falls, now, then, wave_, hunt, away
         assert squad.poor == (then <= 0) and strikes.aims.bare == {HIS: LATE + strike.AVOIDED}
 
 
+def test_what_wounded_men_find_there_is_what_so_many_fewer_have_found():
+    men = ring(8, OUT)
+    strikes = squad_at_work(men)
+    strikes.decide(picture(men, health=dict.fromkeys(men, strike.FULL / 2)))
+    [(tick, found_by, _rate)] = strikes.found.values()
+    assert (tick, found_by) == (LATE, 4)
+
+
 def test_who_waits_far_from_his_keep_goes_in_all_the_same():
     far = (KEEP[0] - strike.FIELD_ROUND - 12, 200)
     men = ring(3, far)
@@ -2516,6 +2524,7 @@ def test_what_her_other_places_tell_her():
             comes={HIS: [(300, 2)]},
             opens=(HIS,),
             home=strike.joint.Home(4, OUT),
+            camps=(strike.joint.Home(6, FAR),),
         ),
         6: front(
             out={HIS: 3},
@@ -2530,6 +2539,7 @@ def test_what_her_other_places_tell_her():
     assert s["beside"] == {HIS: at_call(2)[HIS] + at_call(1, FAR)[HIS]} and s["opens"] == {HIS}
     assert s["comes"] == {HIS: [(300, 2)]}
     assert s["homes"] == {3: strike.joint.Home(4, OUT)}
+    assert s["camps"] == {3: (strike.joint.Home(6, FAR),)}
     those = s["stormed"][HIS]
     assert (those.men, those.runs) == (8, True)
     assert those.chance == pytest.approx(0.6)
@@ -2557,13 +2567,14 @@ NOBODY_COMES = {"gold": 0, "income": 0.0, "fire": 0, "arrivals": None}
 
 
 def test_what_a_place_tells_the_others_of_those_at_its_keep():
-    alone = aims.Plan(None, goes_for("lord", 9), 9, 1.0, rate=0.4)
-    strikes, _ = planned(alone)
+    lord = goes_for("lord", 9)
+    strikes, _ = planned(aims.Plan(None, lord, 9, 1.0, rate=0.4))
     men = {101: HOME, 102: HOME, 103: OUT}  # the third is far from it
     s = picture(men, means=NOBODY_COMES, health={101: aims.FULL, 102: aims.FULL / 2})
     way = strikes.aims.way(s, HIS, HOME)
     strikes.decide(s)
-    assert way and strikes.front(s).home == (1.5, HOME, NOBODY_COMES, (HIS,), 0.4, None)
+    his = {HIS: lord.rate}
+    assert way and strikes.front(s).home == (1.5, HOME, NOBODY_COMES, (HIS,), 0.4, his, None)
     # a castle that slaves have to open first is nothing the others can count on
     strikes.aims.ways[HIS] = (LATE, LORD_AT, way._replace(opening=object()))
     assert strikes.front(s).home.reaches == ()
@@ -3365,15 +3376,16 @@ def test_who_is_shut_in_goes_nowhere_and_tells_nothing_about_his_castle():
     assert strikes.sent == [] and strikes.aims.bare == {} == strikes.found
 
 
-def test_whoever_goes_on_leaves_word_of_what_it_was_worth_there():
+@pytest.mark.parametrize(("health", "count"), [(strike.FULL, 8), (strike.FULL / 2, 4)])
+def test_whoever_goes_on_leaves_word_of_what_it_was_worth_there(health, count):
     men, hut = ring(8, ASIDE), house(9, HUT, (247, 212))
-    archers = all_around(30)
-    s = picture(men, foes=archers, houses=[hut, *RICH], enemies=[HIS, OTHER])
+    archers, wounds = all_around(30), {"health": dict.fromkeys(men, health)}
+    s = picture(men, foes=archers, houses=[hut, *RICH], enemies=[HIS, OTHER], **wounds)
     s["unreachable"] = dict.fromkeys(archers)
     strikes = squad_at_work(men)
     strikes.decide(s)
     assert [squad.enemy for squad in strikes.squads] == [OTHER]
-    assert strikes.found == {HIS: (LATE, 8, 0.0)}
+    assert strikes.found == {HIS: (LATE, count, 0.0)}
     # those at home may still find his houses worth it: it was these eight who had something better to do
     assert strikes.aims.bare == {}
 
@@ -3537,6 +3549,161 @@ def test_with_nobody_left_to_go_at_they_are_her_fighters_at_home_again(still):
     assert strikes.decide(seen) == [] and strikes.squads == []
     assert strikes.out == set() and sorted(strikes.waits(seen)) == sorted(men)
     assert strikes.goal == {}
+
+
+@pytest.mark.parametrize("struck", [{}, {HIS: 4}])
+def test_who_is_asked_first_whom_she_raises_does_not_forget_those_to_whom_a_lord_has_just_fallen(
+    struck,
+):
+    """Men of her other places may still be out against him: then nothing else has changed since she was asked."""
+    men = ring(8, OUT)
+    strikes = squad_at_work(men)
+    strikes.decide(picture(men, struck=struck))
+    after = picture(men, houses=THEIRS, tick=LATE + 40, struck=struck, **BEATEN)
+    # it reckons for this picture when nobody has told her yet who stands there (army.py)
+    strikes.offer(after)
+    assert {enemy for *_rest, enemy in strikes.decide(after)} == {OTHER}
+
+
+def wait_for(monkeypatch, every, enemy=OTHER, men=0):
+    """All her places go at this lord together as soon as so many of them are there. Returns the pictures of these reckonings."""
+    aim, seen = goes_for("lord", men, enemy=enemy)._replace(every=every), []
+    monkeypatch.setattr(
+        strike.joint, "plan", lambda _a, _r, s, *_rest: seen.append(s) or aims.Plan(None, aim, men)
+    )
+    return seen
+
+
+def fallen(men, **more):
+    """Her strikes at the look at which his lord is gone, with these men at his castle: (strikes, that picture)."""
+    strikes = squad_at_work(men)
+    strikes.decide(picture(men))
+    return strikes, picture(men, houses=THEIRS, tick=LATE + 40, **(BEATEN | more))
+
+
+def test_where_a_lord_has_fallen_they_wait_until_all_of_her_places_can_go_at_the_next_one(
+    monkeypatch,
+):
+    seen = wait_for(monkeypatch, every=20)
+    men = ring(8, OUT)
+    homes = {3: strike.joint.Home(11, ELSEWHERE, None, (OTHER,))}
+    his = BEATEN | {"lord_tiles": {OTHER: (FAR[0] + 2, FAR[1] + 2)}}
+    strikes, s = fallen(men, homes=homes, **his)
+    strikes.aims.way(s, OTHER, HOME)  # she knows how her men get there
+    ((units, verb, tile, reason, enemy),) = strikes.decide(s)
+    assert (units, verb, reason, enemy) == (sorted(men), "move", "strike_holds", HIS)
+    assert s["scene"]().hidden(tile) and apart(tile, OUT) <= 1
+    assert strikes.squads == [] and strikes.out == set(men), "nobody else has them"
+    # she counts them, and tells the others of them
+    (camp,) = seen[-1]["camps"][ME]
+    assert (camp.men, camp.at, camp.reaches) == (8, OUT, (OTHER,)) and seen[-1]["soon"] == 40
+    assert strikes.front(s).camps == (camp,)
+    # one more at her other place, and all of them are there
+    homes = {3: homes[3]._replace(men=12)}
+    s = picture(men, houses=THEIRS, tick=LATE + 80, homes=homes, **his)
+    orders = strikes.decide(s)
+    (squad,) = strikes.squads
+    assert (squad.units, squad.enemy, squad.aim.men) == (sorted(men), OTHER, 8)
+    assert {enemy for *_rest, enemy in orders} == {OTHER} and strikes.front(s).camps == ()
+
+
+@pytest.mark.parametrize(("takes", "sets_off"), [(4, True), (30, False)])
+def test_what_those_at_her_keep_do_alone_is_nothing_to_those_in_the_field(
+    monkeypatch, takes, sets_off
+):
+    """These go on to what brings most for them."""
+    lord = goes_for("lord", 4, enemy=OTHER)
+    monkeypatch.setattr(strike.joint, "plan", lambda *_told: aims.Plan(None, lord, takes))
+    there, at_home = ring(8, OUT), ring(4, HOME, first=201)
+    strikes = squad_at_work(there)
+    strikes.decide(picture(there))
+    strikes.aims.offers = lambda *_told: [goes_for("houses", 8, enemy=OTHER)]
+    strikes.decide(picture(there | at_home, houses=THEIRS, tick=LATE + 40, **BEATEN))
+    sent = {squad.aim.what: squad.units for squad in strikes.squads}
+    assert sent == {"houses": sorted(there)} | ({"lord": sorted(at_home)} if sets_off else {})
+
+
+def test_who_waits_where_somebody_sees_him_goes_out_of_sight(monkeypatch):
+    wait_for(monkeypatch, every=20)
+    men = ring(8, OUT)
+    archers = {700 + n: (ARCHER, (OUT[0] + 9, OUT[1] + n)) for n in range(3)}
+    strikes, s = fallen(men, foes=archers)
+    ((units, verb, tile, *_),) = strikes.decide(s)
+    assert not s["scene"]().hidden(OUT) and s["scene"]().hidden(tile)
+    assert (units, verb) == (sorted(men), "move")
+
+
+def test_who_waits_in_the_field_comes_home_when_somebody_is_at_her_keep(monkeypatch):
+    wait_for(monkeypatch, every=20)
+    men = ring(8, OUT)
+    strikes, s = fallen(men)
+    strikes.decide(s)
+    s = picture(men, houses=THEIRS, tick=LATE + 80, threats={ME: [500]}, **BEATEN)
+    assert strikes.decide(s) == [] and strikes.out == set()
+
+
+def test_whoever_falls_while_they_wait_in_the_field_is_counted(monkeypatch):
+    wait_for(monkeypatch, every=20)
+    men = ring(3, OUT)
+    strikes, s = fallen(men)
+    strikes.decide(s)
+    for left in (2, 0):
+        men = ring(left, OUT)
+        s = picture(men, houses=THEIRS, tick=s["tick"] + 40, **BEATEN)
+        strikes.decide(s)
+        assert strikes.out == set(men) and strikes.tally["lost"] == 3 - left
+    assert strikes.front(s).camps == ()
+
+
+def test_men_of_another_place_beside_a_fallen_lord_wait_there_too(monkeypatch):
+    """That place has not looked since he fell: they are neither at its keep nor on the way."""
+    seen = wait_for(monkeypatch, every=20)
+    there = at_call(4)[HIS] + [(OUT, aims.FULL / 2)]
+    beside = {HIS: there, 6: at_call(3, FAR)[HIS]}
+    strike.Strikes().decide(picture(ring(4, HOME), houses=THEIRS, beside=beside, **BEATEN))
+    camps = [(one.men, one.at, one.reaches) for one in seen[-1]["camps"][0]]
+    assert camps == [(4.5, OUT, ()), (3, FAR, ())]
+    assert seen[-1]["camps"][ME] == []
+    standing = picture(ring(4, HOME), beside=at_call(5))
+    strike.Strikes().decide(standing)
+    assert seen[-1]["camps"] == {ME: []}, "he stands: they are at work there"
+
+
+def test_who_waits_in_the_field_for_her_other_places_goes_along_too(monkeypatch):
+    seen = wait_for(monkeypatch, every=20)
+    theirs = [strike.joint.Home(6, FAR, None, (OTHER,), 0.3, {OTHER: 0.3})]
+    strikes, s = fallen(ring(8, OUT), camps={3: theirs})
+    strikes.decide(s)
+    assert seen[-1]["camps"][3] == theirs and [camp.men for camp in seen[-1]["camps"][ME]] == [8]
+
+
+@pytest.mark.parametrize(
+    ("what", "found", "brings", "lords"),
+    [
+        ("lord", {}, 0.5, {OTHER: 0.5}),
+        ("lord", {OTHER: (LATE, 8, 0.2)}, 0.2, {OTHER: 0.2}),  # that is what they found there
+        ("houses", {}, 0.5, {}),
+    ],
+)
+def test_what_they_would_do_from_the_field_by_themselves_counts_in_what_all_places_do(
+    monkeypatch, what, found, brings, lords
+):
+    seen = wait_for(monkeypatch, every=20)
+    strikes, s = fallen(ring(8, OUT))
+    strikes.found = found
+    strikes.aims.offers = lambda *_told: [goes_for(what, 8, enemy=OTHER)]  # 500 gold in 1,000 ticks
+    strikes.decide(s)
+    (camp,) = seen[-1]["camps"][ME]
+    assert (camp.rate, camp.lords) == (brings, lords)
+
+
+def test_wounded_men_count_at_the_next_castle_for_what_they_have_left():
+    men, asked = ring(8, OUT), []
+    strikes = squad_at_work(men)
+    strikes.aims.offers = lambda _s, enemy, _here, have, _others: asked.append((enemy, have)) or []
+    hurt = dict.fromkeys(men, aims.FULL / 4)
+    strikes._elsewhere(picture(men, health=hurt, enemies=[HIS, OTHER]), sorted(men), HIS)
+    assert asked == [(OTHER, 2)]
 
 
 def test_an_enemy_whose_lord_is_not_seen_is_not_beaten():
