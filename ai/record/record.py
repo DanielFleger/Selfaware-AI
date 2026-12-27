@@ -139,6 +139,8 @@ EVENTS = (
     # no way in, and as many "men" would go in, with those of her other places. "does": what she did then (DOES)
     "strikes",  # what her strikes have come to since the match began: "sent" assassins set off, "lost" fell; "razed": the
     # houses they felled, [building type, number] each, together "worth" so much gold
+    "halted",  # these "units" were in the middle of something when she had another order for them: she stopped them first, and it took so
+    # many "ticks" until they stood (ai/hands/hands.py, Hands.halt)
     "pressed",  # her quick hand (ai/hands/hands.py, Press): since her last look these "units" were held up on their way and heard
     # their order again, "times" times in all
     "slow_look",  # a look took her "seconds": she put so many "questions" to the game and "waited" so many seconds for it.

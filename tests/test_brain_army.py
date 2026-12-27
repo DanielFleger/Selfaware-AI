@@ -1269,6 +1269,39 @@ def test_her_quick_hand_learns_whom_a_running_man_is_to_strike_and_where_that_on
     assert council.goals() == {71: ("attack", 900, True, at), 73: ("attack", 900, False, None)}
 
 
+def test_her_quick_hand_learns_who_goes_to_a_tile_and_is_to_stay_with_the_others():
+    council, at = army.Council(), (300, 120)
+    council.given = {71: ("move", at), 72: ("guard", at), 73: ("attack", 900), 74: ("raze", 5)}
+    council.given[101] = ("guard", HOME)  # an archer: they stand better apart
+    council.melee = (71, 72, 73, 74, 75, 76)
+    council.given[76] = ("move", at)
+    # the game does not always take the tile they were sent to; and who guards at home may stand about
+    council.told = {76: [0, (301, 120), 0], 71: [0, None, 0]}
+    assert council.stays() == {71: at, 76: (301, 120)}
+
+
+def test_who_fights_hand_to_hand_is_known_from_the_last_picture():
+    council = on_guard()
+    council.decide(picture([101, 102]))
+    assert council.melee == (101, 102)
+
+
+def test_an_assassin_who_stands_beside_the_tile_of_all_of_them_is_sent_onto_it():
+    council = army.Council()
+    seen = with_houses(picture(others=assassins()), HIS_GRANARY, HIS_MARKET)
+    (told,) = [o for o in council.decide(seen) if o["mode"] == "strike"]
+    tile = tuple(told["to"])
+    council.taken(ASSASSINS, tile)
+    s = dict(seen, idle=[71, 72, 73], unsent=[])
+    s["positions"] = seen["positions"] | {71: tile, 72: off(tile, 1)}
+    aim = ("move", tile)
+    assert 72 in council.strikes.out
+    assert [council._stalled(s, nr, aim) for nr in (71, 72)] == [False, True]
+    # somebody else may stand near it
+    council.strikes.squads[0].units = [nr for nr in ASSASSINS if nr != 72]
+    assert not council._stalled(s, 72, aim)
+
+
 def test_who_was_never_sent_at_an_enemy_and_is_on_no_strike_is_sent_at_a_house_first():
     # in probe 14 (26.12.2026) the game led 43 assassins home from the tile where they were to wait for the others
     council, far_off = army.Council(), (47, NEAREST, 1, (300, 120))

@@ -1,5 +1,5 @@
-"""His soldiers as something to go at (ai/brain/hunt.py): whom all of her assassins together go for, what that brings and what it
-costs. The numbers are the game's own and those measured for his shooters; the ground and the ways are a straight line."""
+"""His soldiers as something to go at (ai/brain/hunt.py): whom some of her assassins go for, how many of them, what that brings and what
+it costs. The numbers are the game's own and those measured for his shooters; the ground and the ways are a straight line."""
 
 import pytest
 from open_ground import load
@@ -76,8 +76,39 @@ def test_who_stands_away_from_the_others_is_worth_what_he_has_cost_less_what_it_
     assert one.gain == pytest.approx(SOLDIER[SPEARMAN] - hunt.GOLD * one.lost)
     # to the tile from which they strike him, the last hidden one of it, and the ticks there and until they think again
     assert one.way[-1] == (38, 0) and one.last == 10
-    fight = hunt.clash(6 * FULL, {SPEARMAN: 1}, {})[1]
+    fight = hunt.clash(one.men * FULL, {SPEARMAN: 1}, {})[1]
     assert one.ticks == pytest.approx(hunt.LONGER * (38 * PACE + fight + hunt.wave.AFTER))
+
+
+def test_so_many_may_go_a_few_first_and_all_of_them_last():
+    assert hunt.parties(0) == [] and hunt.parties(1) == [1] and hunt.parties(4) == [1, 2, 3, 4]
+    assert hunt.parties(27) == [1, 2, 3, 5, 8, 12, 18, 27]
+
+
+def test_as_many_go_as_it_takes_and_the_others_stay_where_they_are():
+    """In probe 67 (27.12.2026) all 27 at Saladin's castle went after two archers."""
+    archers = {1: (ARCHER, 40), 2: (ARCHER, 41)}
+    (few,) = hunts(archers, men=27)
+    assert 1 <= few.men <= 5 and few.gain > 0
+    # with a dozen swordsmen it takes many
+    (many,) = hunts({nr: (SWORDSMAN, 40) for nr in range(12)}, men=40)
+    assert few.men < many.men and many.men >= 12
+    # those who go are worth what all of them are on average
+    whole = hunt.hunts(Line(), Line(), LORD_AT, {1: (40, 0)}, {1: SPEARMAN}, [FULL, FULL / 3])
+    alone = hunt.hunts(Line(), Line(), LORD_AT, {1: (40, 0)}, {1: SPEARMAN}, [2 * FULL / 3] * 2)
+    assert whole == alone
+
+
+def test_whoever_goes_along_costs_her_a_part_of_a_man_more(monkeypatch):
+    foes = {nr: (SWORDSMAN, 40) for nr in range(4)}
+    (dear,) = hunts(foes, men=30)
+    monkeypatch.setattr(hunt, "STRAYS", 0.0)
+    (cheap,) = hunts(foes, men=30)
+    assert cheap.men == 30 > dear.men, "without that the more go the less it costs"
+    monkeypatch.setattr(hunt, "parties", lambda men: [dear.men])
+    (same,) = hunts(foes, men=30)
+    assert dear.lost - same.lost == pytest.approx(0.13 * dear.men * FULL)
+    assert same.gain - dear.gain == pytest.approx(hunt.GOLD * 0.13 * dear.men * FULL)
 
 
 def test_those_who_stand_near_each_other_are_one_goal_and_who_sees_them_comes_too():
@@ -139,27 +170,26 @@ def test_they_are_told_to_go_at_the_first_of_them_first():
     assert first.at == (2, 3, 1)
 
 
-def test_a_hunt_takes_longer_and_costs_more_than_its_fights(monkeypatch):
+def test_a_hunt_takes_longer_than_its_fights_and_never_costs_more_men_than_go(monkeypatch):
     """In 50 hunts of her probes his soldiers did not stand and wait (jagd_bis_sturm.txt)."""
     foes = {nr: (SWORDSMAN, 60) for nr in range(2)}
     (real,) = hunts(foes)
-    # two at one swordsman lose about one: more than twice as many as they are do not fall
-    (all_,) = hunts({1: (SWORDSMAN, 40)}, men=2)
     monkeypatch.setattr(hunt, "LONGER", 1.0)
-    monkeypatch.setattr(hunt, "DEARER", 1.0)
     (plain,) = hunts(foes)
-    assert (real.ticks, real.lost) == pytest.approx((1.8 * plain.ticks, 2.2 * plain.lost))
-    assert plain.gain - real.gain == pytest.approx(hunt.GOLD * (real.lost - plain.lost))
-    assert all_.lost == 2 * FULL
+    assert real.ticks == pytest.approx(1.8 * plain.ticks) and real.lost == plain.lost
+    monkeypatch.setattr(hunt, "STRAYS", 0.9)
+    (all_,) = hunts({1: (SWORDSMAN, 40)}, men=2)
+    assert all_.lost == all_.men * FULL
 
 
-def test_the_shooters_shoot_while_they_fight_too_but_not_where_nobody_sees_them():
+def test_the_shooters_shoot_while_they_fight_too_but_not_where_nobody_sees_them(monkeypatch):
     farther = {80 + n: (90, 0) for n in range(4)}
+    monkeypatch.setattr(hunt, "parties", lambda men: [men])
     quiet, shot = (hunts({1: (SWORDSMAN, 60)}, line=Line(57, who))[0] for who in ({}, farther))
     fight = hunt.clash(6 * FULL, {SWORDSMAN: 1}, {})[1]
     # one tile of the way in and out lies before their eyes, and the one where they fight
     takes = volley.alone(Line(shooters=farther).sees((58, 0)), 6)
-    assert shot.lost - quiet.lost == pytest.approx(hunt.DEARER * (2 * PACE + fight) * takes)
+    assert shot.lost - quiet.lost == pytest.approx((2 * PACE + fight) * takes)
     assert hunts({1: (SWORDSMAN, 60)}, line=Line(60, farther))[0].lost == quiet.lost
 
 
@@ -171,7 +201,8 @@ def test_who_falls_on_the_way_there_fights_nobody():
     assert hunts(foes, men=12, line=line)[0].lost > 2 * FULL
 
 
-def test_the_way_from_one_to_the_next_takes_them_time_under_fire():
+def test_the_way_from_one_to_the_next_takes_them_time_under_fire(monkeypatch):
+    monkeypatch.setattr(hunt, "parties", lambda men: [men])
     foes = {nr: (ARCHER, 60 + 4 * (nr % 2)) for nr in range(4)}
     (two,), (four,) = hunts(foes, men=2), hunts(foes, men=4)
     his = {ARCHER: 4}

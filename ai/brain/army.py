@@ -491,6 +491,7 @@ class Council:
         # unit -> [at which picture it last got one, the tile the game took for it, how many times it was the same as before]
         self.told = {}
         self.pictures = 0  # how many she has seen
+        self.melee = ()  # her men who fight hand to hand, as the last picture showed them
         self.helpers = None  # the units sent to an ally: {"goal": ("help", place), "units": [...], "arrived": bool}
         self.prey = {}  # place whose keep is threatened -> the enemy fighter attacked there now
         self.marks = {}  # her man at home -> the enemy fighter at her keep he goes at (_spread)
@@ -529,6 +530,7 @@ class Council:
         if s["blind"] or s["home"] is None:
             return []
         melee, ranged, raiders = (s["army"][part] for part in ("melee", "ranged", "raiders"))
+        self.melee = tuple(melee)
         mine = melee + ranged + raiders
         self.given = {nr: aim for nr, aim in self.given.items() if nr in mine}
         self.stood = {nr: tile for nr, tile in self.stood.items() if nr in self.given}
@@ -685,6 +687,17 @@ class Council:
                 found[nr] = "attack", self.strikes.goal[nr][1], True, tile
         return found
 
+    def stays(self):
+        """{unit: tile} of her men who fight hand to hand and have been told last to go to a tile, the one the game took for it: they walk
+        there, or wait on it. Together they are worth more than one here and one there. Her shooters stand better apart, and
+        who guards at home is in his place anywhere around her keep."""
+        found = {}
+        for nr in self.melee:
+            verb, goal = self.given.get(nr, ("", None))
+            if verb == "move":
+                found[nr] = tuple(self.told.get(nr, (0, None))[1] or goal)
+        return found
+
     def taken(self, units, tile):
         """Her starter tells at which tile the game lets these come to a stand: it is not always the one they were sent to."""
         for nr in units:
@@ -733,6 +746,9 @@ class Council:
         if verb == "guard":
             slave = nr in s["army"]["raiders"]
             return distance(here, s["home"]) > (raid.WAITING if slave else HOME_RADIUS)
+        if verb == "move" and nr in self.strikes.out:
+            # those on a strike stand together on one tile, not beside it: from there all of them have the same way
+            return here != (self.told.get(nr, (0, None))[1] or goal)
         return verb in ("attack", "burn", "raze") or distance(here, goal) > ARRIVED
 
     def _lost(self, s, nr, verb, goal):

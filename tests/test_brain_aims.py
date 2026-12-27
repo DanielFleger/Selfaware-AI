@@ -576,7 +576,7 @@ def test_a_storm_is_as_good_as_he_has_fallen_soon():
 def test_she_knows_what_a_storm_from_her_keep_comes_to_and_not_one_from_the_field():
     """strike.Strikes._anew begins anew with these."""
     hers, foes = aims.Aims(), guard(12)
-    s = picture(foes=foes, means=PLENTY)
+    s = both(foes=foes, means=PLENTY)
     found = hers.storms(s, HIS, HOME, 8)
     told = [(aim.men, aim.work, aim.chance, aim.lost) for aim in found]
     assert hers.tried == {HIS: told} and len(told) > 2
@@ -586,12 +586,38 @@ def test_she_knows_what_a_storm_from_her_keep_comes_to_and_not_one_from_the_fiel
 
 def test_men_in_the_field_are_weighed_like_those_at_her_keep_but_wait_for_nobody():
     """They have to make up for whom it costs, and nobody new comes to them there."""
-    s = picture(foes=guard(12), means=None, anew=[PLENTY])
+    s = both(foes=guard(12), means=None, anew=[PLENTY])
     found = {aim.men: aim for aim in aims.Aims().storms(s, HIS, HOME, 30)}
     aim = found[30]
     assert max(found) == 30 and aim.waits == 0
     worth = aims.prize(s, HIS, aims.Aims().stopped(s, HIS))
     assert aim.rate == pytest.approx(worth / aims.over([PLENTY], 0, aim.work, aim.chance, aim.lost))
+
+
+def test_who_falls_with_the_last_lord_is_needed_no_more():
+    """With him the match is won. As long as another lord stands every man who falls has to be raised again."""
+    two, one = both(means=PLENTY), picture(means=PLENTY)
+    assert not aims.last(two, HIS) and aims.last(one, HIS)
+    assert aims.last(dict(two, keeps={ME: HOME, HIS: KEEP}), HIS), "the other one has fallen"
+    # of 30 men 18 fall: when he falls to them in 9 of 10 cases, 3 of these fall for nothing
+    assert aims.missed(two, HIS, 30, 0.9, 18.0) == 18.0
+    assert aims.missed(one, HIS, 30, 0.9, 18.0) == pytest.approx(3.0)
+    assert aims.missed(one, HIS, 30, 0.0, 30.0) == 30.0 and aims.missed(one, HIS, 30, 1.0, 9.0) == 0
+
+
+@pytest.mark.parametrize(
+    ("falls", "ticks"),
+    [
+        (0.0, 1000),  # ten men, one in 100 ticks: 0.6 gold a tick
+        (0.005, 2000),  # and in 200 ticks one of those who wait falls
+        (0.01, math.inf),  # as many as come
+        (0.02, math.inf),
+    ],
+)
+def test_it_takes_longer_to_become_more_when_some_fall_in_the_meantime(falls, ticks):
+    means = [{"gold": 0, "income": 0.6, "fire": 0, "arrivals": 50}]
+    assert aims.again(means, 10, falls) == pytest.approx(ticks)
+    assert aims.again(means, 0, falls) == 0
 
 
 def test_all_her_men_at_once_are_worth_more_than_a_few_now():
@@ -959,7 +985,7 @@ def test_lessons_belong_to_the_reckoning_they_were_measured_with():
         tuple(round(number) for number in castle.played(castle.fresh(men), fear, share))
         for men, fear, share in ((8, 1.0, 0.0), (12, 1.2, 0.5), (16, 1.55, 1.0), (20, 0.9, 0.5))
     ]
-    assert (aims.RECKONING, told) == (3, TOLD)
+    assert (aims.RECKONING, told) == (4, TOLD)
 
 
 TOLD = [(0, 608, 105384), (0, 544, 135645), (0, 640, 224145), (0, 464, 86594)]
@@ -1035,6 +1061,92 @@ def test_the_way_to_where_they_gather_begins_where_they_stand():
     ways_ = {start: reckoning.way(s, HIS, start) for start in (HOME, there)}
     assert all(way.walk[0] == start for start, way in ways_.items())
     assert len(ways_[there].walk) == len(ways_[HOME].walk) - 6
+
+
+# --- one tile for all of hers ---
+
+ALLY = (160, 262)  # the keep of another place of hers
+
+
+def test_all_of_hers_gather_on_one_tile_out_of_sight_that_is_on_the_way_of_who_has_the_longest():
+    s, reckoning = picture(foes=guard(4)), aims.Aims()
+    scene, tile = s["scene"](), reckoning.meeting(s, HIS, [HOME, ALLY], 20)
+    assert scene.hidden(tile) and not scene.harm(tile)
+    ways_ = {start: reckoning._from(scene, start).cost(tile) for start in (HOME, ALLY)}
+    longest = max(ways_, key=ways_.get)
+    entry = reckoning.way_in(scene, tile, LORD_AT)
+    straight = len(scene.march(longest, scene.strikes_at(LORD_AT), KEEP)) - 1
+    assert aims.apart(longest, tile) + len(entry) - 1 <= straight + aims.SAME
+    # and from there it is not far any more: nobody walks in sight for longer than he has to
+    assert entry[0] == tile and not any(map(scene.hidden, entry[2:]))
+
+
+def gap(at):
+    """A long wall in front of his castle, with one gap of three tiles in it."""
+    x = LORD_AT[0] - 18
+    wall = {(x, y) for y in range(140, 270) if abs(y - at) > 1}
+    return Ground((150, 140), (279, 269), wall), x
+
+
+@pytest.mark.parametrize("at", [180, 228])
+def test_where_one_way_through_his_walls_is_open_they_gather_before_that_and_climb_nowhere(at):
+    s, reckoning = picture(), aims.Aims()
+    ground, x = gap(at)
+    s["scene"] = ground.looks(s)
+    tile = reckoning.meeting(s, HIS, [HOME, ALLY], 20)
+    entry = reckoning.way_in(s["scene"](), tile, LORD_AT)
+    assert aims.climbs(entry) is None
+    assert tile[0] >= x or [step for step in entry if step[0] == x and abs(step[1] - at) <= 1]
+
+
+def test_behind_walls_without_a_gap_all_of_them_climb_the_same_one():
+    s, reckoning = picture(), aims.Aims()
+    s["scene"] = box(9).looks(s)
+    tile = reckoning.meeting(s, HIS, [HOME, ALLY], 20)
+    assert s["scene"]().hidden(tile)
+    assert aims.climbs(reckoning.way_in(s["scene"](), tile, LORD_AT))
+
+
+def test_where_every_way_in_is_a_trap_there_is_no_tile_for_all_of_them():
+    s, reckoning = picture(), aims.Aims()
+    x, y = LORD_AT
+    around = {(x + a, y + b) for a in range(-3, 4) for b in range(-3, 4) if 3 in (abs(a), abs(b))}
+    s["scene"] = Ground((150, 140), (279, 269), around).looks(s)
+    assert reckoning.meeting(s, HIS, [HOME, ALLY], 20) is None
+
+
+def test_a_tile_farther_from_him_counts_only_when_the_way_in_from_it_is_much_better(monkeypatch):
+    tiles = [(230, 182), (231, 183), (224, 182), (218, 182), (212, 182), (206, 182)]
+    # the steps of the way in from each of them; the second one is too near to the first to be another
+    steps = dict(
+        zip(tiles, (30, 1, 30 - aims.SAME, 29 - aims.SAME, 28 - aims.SAME, 2), strict=True)
+    )
+    s, reckoning, looked = picture(), aims.Aims(), []
+    monkeypatch.setattr(aims, "gatherings", lambda *_told: tiles)
+    tree = types.SimpleNamespace(cost=lambda _tile: 0.0)
+    reckoning._from = lambda _scene, _start: tree
+    reckoning.way_in = lambda _scene, tile, _lord: (
+        looked.append(tile) or [(200, 250)] * (steps[tile] + 1)
+    )
+    assert reckoning.meeting(s, HIS, [HOME], 20) == (218, 182)
+    assert looked == [tiles[0], *tiles[2:5]] and len(looked) == aims.TRIES
+
+
+def test_her_way_to_him_leads_over_the_tile_on_which_all_of_hers_gather():
+    s, reckoning = picture(), aims.Aims()
+    alone, scene = reckoning.way(s, HIS, HOME), s["scene"]()
+    for tile in ((224, 176), (218, 222)):
+        reckoning.meetings[HIS] = tile
+        way = reckoning.way(s, HIS, HOME)
+        assert way.walk[0] == HOME and way.walk[-1] == tile == way.entry[0]
+        assert way.entry == reckoning.way_in(scene, tile, LORD_AT)
+        assert reckoning.way(s, HIS, HOME) is way, "it is kept"
+    del reckoning.meetings[HIS]
+    assert reckoning.way(s, HIS, HOME) == alone
+    # to one that nobody gets to no way leads: then it is hers alone
+    reckoning.meetings[HIS] = (100, 100)
+    reckoning.way_in = lambda *_told: [(100, 100), LORD_AT]
+    assert reckoning.way(s, HIS, HOME) == alone
 
 
 def test_where_every_way_ends_in_a_wall_right_before_him_no_number_of_men_brings_him_down():

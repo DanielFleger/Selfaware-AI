@@ -11,7 +11,10 @@ storm more to choose from than aims.py knows. In 32 matches against two Snakes p
 
   who         everybody who waits at the keep of a place of hers, and whom these can raise until then; and whoever waits in the field,
               where a lord has fallen to them (Home, strike.Camp)
-  when        now, with all who are there - or as soon as all of them are as many as it takes (ready), when that brings more for a tick
+  when        now, with all who are there - or as soon as all of them are as many as it takes (ready), when that brings more for a tick.
+              When they set off now it may begin as soon as those who have the shortest way are there: the others come after them
+              (begins, late). Until 28.12.2026 it began with the last of them, and so 43 men who had just felled a lord 60 tiles away
+              counted as if they had to come from her keep
   worth it    when it brings more for a tick than all of these places do otherwise, each by itself (each)
   which lord  the place with the lowest number says it (says), and the others go with it
   the way     each from where it waits, as soon as all of them are there (Strikes._due). Before his castle they wait for each other out
@@ -36,6 +39,11 @@ class Home(typing.NamedTuple):
     says: int | None = None  # the enemy at whose lord it wants all of them to go
 
 
+# In steps of so many ticks does she look for the moment at which enough of them are there, when some fall in the meantime. source: own
+# choice SAI 28.12.2026 - it changes how exactly that moment is found, not what counts
+STRIDE = 100
+
+
 def raised(means, ticks, costs):
     """How many more men a place can have in so many ticks: aims.wait() asks it the other way round."""
     if not means:
@@ -45,15 +53,19 @@ def raised(means, ticks, costs):
     return max(0, math.floor(min(by_gold, by_men)))
 
 
-def ready(number, homes, costs, latest):
-    """In how many ticks all of these places together have so many men, math.inf when it is later than `latest`."""
+def ready(number, homes, costs, latest, falls=0.0):
+    """In how many ticks all of these places together have so many men, math.inf when it is later than `latest`. `falls`: so many men
+    a tick fall in the meantime where they wait for the others."""
 
     def have(ticks):
-        return sum(home.men + raised(home.means, ticks, costs) for home in homes)
+        return sum(home.men + raised(home.means, ticks, costs) for home in homes) - falls * ticks
 
     if have(0) >= number:
         return 0
     early, late = 0, math.ceil(latest)
+    if falls:  # there may be fewer again later: the first moment at which it is enough
+        late = next((ticks for ticks in range(STRIDE, late, STRIDE) if have(ticks) >= number), late)
+        early = max(0, late - STRIDE)
     if have(late) < number:
         return math.inf
     while late - early > 1:
@@ -107,9 +119,9 @@ def storms(aims, reckons, s, enemy, have, helpers):
     homes = [Home(have, tuple(s["home"]), s["means"]), *others]
     camps = (s.get("camps") or {}).get(s["me"], ())
     field = sum(camp.men for camp in camps if enemy in camp.reaches)
-    walk = aims.reaches(way, pace)
-    for home in others:
-        walk = max(walk, aims.apart(home.at, keep) * pace * aims.assassin.WINDING)
+    walks = [aims.reaches(way, pace)]
+    walks += [aims.apart(home.at, keep) * pace * aims.assassin.WINDING for home in others]
+    walk = max(walks)
     worth = aims.prize(s, enemy, reckons.stopped(s, enemy))
     needs = reckons.needs(reckons.castle(s, enemy, way.entry, s["tick"] + walk, pace=pace), enemy)
     numbers = {*needs, *(needs[-1] + more for more in aims.MORE)} if needs else ()
@@ -121,25 +133,50 @@ def storms(aims, reckons, s, enemy, have, helpers):
     found, looked_at = [], set()
     for waits in sorted(times) if needs else ():
         men = [home.men + (raised(home.means, waits, costs) if waits else 0) for home in homes]
-        every, then = math.floor(sum(men)), s["tick"] + walk + waits
+        every = math.floor(sum(men))
         if men[0] + field < 1 or every in looked_at:
             continue  # she has nobody to send: the others do it without her. Or all of them are there at once for another number
         looked_at.add(every)
-        castle = reckons.castle(s, enemy, way.entry, then, men[0] - have, pace=pace)
-        troop, means = castle.fresh(every + helpers), [home.means for home in homes if home.means]
-        _, chance, lost, ticks = reckons.expect(castle, troop, worth, planned=True)
-        work = walk + ticks
-        rate = 1 / aims.over(means, waits, work, chance, lost)
-        if helpers:
-            troop = castle.fresh(helpers)
-            _, likely, falls, ticks = reckons.expect(castle, troop, worth, planned=True)
-            rate, lost = rate - 1 / aims.over(means, 0, walk + ticks, likely, falls), lost - falls
-        gold, lost = worth * max(0.0, rate) * (waits + work), max(0.0, lost)
-        for home, its in zip(homes, men, strict=True):
-            gold -= aims.holds_up({"means": home.means}, its - home.men)
-        part = (men[0] + field) / every
-        aim = aims.Aim(enemy, "lord", men[0], gold * part, work, chance, lost * part, waits)
-        found.append((gold / max(1.0, waits + work), aim._replace(every=every + helpers)))
+        means = [home.means for home in homes if home.means]
+        for goes in begins(walks, men) if not waits else [walk]:
+            castle = reckons.castle(
+                s, enemy, way.entry, s["tick"] + goes + waits, men[0] - have, pace=pace
+            )
+            troop = castle.fresh(helpers + every - sum(late(walks, men, goes, pace).values()))
+            for steps, number in late(walks, men, goes, pace).items():
+                troop += [(-steps, aims.FULL)] * number
+            _, chance, lost, ticks = reckons.expect(castle, troop, worth, planned=True)
+            work = goes + ticks
+            costs_her = aims.missed(s, enemy, every + helpers, chance, lost)
+            rate = 1 / aims.over(means, waits, work, chance, costs_her)
+            if helpers:
+                troop = castle.fresh(helpers)
+                _, likely, falls, ticks = reckons.expect(castle, troop, worth, planned=True)
+                costs_her = aims.missed(s, enemy, helpers, likely, falls)
+                rate -= 1 / aims.over(means, 0, goes + ticks, likely, costs_her)
+                lost -= falls
+            gold, lost = worth * max(0.0, rate) * (waits + work), max(0.0, lost)
+            for home, its in zip(homes, men, strict=True):
+                gold -= aims.holds_up({"means": home.means}, its - home.men)
+            part = (men[0] + field) / every
+            aim = aims.Aim(enemy, "lord", men[0], gold * part, work, chance, lost * part, waits)
+            found.append((gold / max(1.0, waits + work), aim._replace(every=every + helpers)))
+    return found
+
+
+def begins(walks, men):
+    """The moments at which a storm may begin when all of them set off now: when those from one place are there, and when those from the
+    farthest one are. `walks`: the ticks each of these places is away from him, `men`: how many come from it."""
+    return sorted({walk for walk, its in zip(walks, men, strict=True) if its >= 1})
+
+
+def late(walks, men, begin, pace):
+    """{so many steps behind: how many} of those who are not there yet when it begins in so many ticks: they come after the others."""
+    found = {}
+    for walk, its in zip(walks, men, strict=True):
+        steps, number = math.ceil((walk - begin) / pace), math.floor(its)
+        if steps > 0 and number:
+            found[steps] = found.get(steps, 0) + number
     return found
 
 

@@ -811,6 +811,7 @@ class Player:
         """Her quick hand has nobody of this place to look after any more, and nobody to raise for it."""
         if self.press is not None:
             self.press.send_out(self.slot, {})
+            self.press.stay(self.slot, {})
             self.press.enlist(self.slot, None)
 
     def closing(self):
@@ -3447,6 +3448,7 @@ class Player:
                 for nr, (verb, aim, past, to) in self.council.goals().items()
             },
         )
+        self.press.stay(self.slot, self.council.stays())
         again = self.press.told(self.slot)
         if again:
             units, times = sorted(again), sum(again.values())
@@ -3557,7 +3559,7 @@ class Player:
         )
 
     def hunts_out(self, tick, picture, enemy, units, found):
-        """Her assassins go at some of his soldiers who stand away from the others, all of them together (ai/brain/hunt.py)."""
+        """Some of her assassins go together at some of his soldiers who stand away from the others (ai/brain/hunt.py)."""
         kinds = [picture["hostile_kinds"].get(nr) for nr in sorted(found.falls)]
         names = ", ".join(
             FOES.get(kind, "Kämpfer")
@@ -3565,9 +3567,13 @@ class Player:
             for kind in sorted(set(kinds), key=lambda kind: (-kinds.count(kind), kind))
         )
         worth = sum(army.strike.aims.SOLDIER.get(kind, 0) for kind in kinds)
+        there = [
+            nr for one in self.council.strikes.squads if one.enemy == enemy for nr in one.units
+        ]
+        waits = len(set(there) - set(units))
         self.say(
             "Takt %d: %d Meuchelmörder %s %sauf %d Soldaten von Platz %d los, %s abseits %s: %s. %s ihn %d Gold gekostet, "
-            "und ohne %s hat es ihr Sturm auf seinen Lord leichter."
+            "und ohne %s hat es ihr Sturm auf seinen Lord leichter.%s"
             % (
                 tick,
                 len(units),
@@ -3581,6 +3587,11 @@ class Player:
                 "Der hat" if len(kinds) == 1 else "Die haben",
                 worth,
                 "ihn" if len(kinds) == 1 else "sie",
+                ""
+                if not waits
+                else " Der andere wartet solange."
+                if waits == 1
+                else " Die anderen %d warten solange zusammen." % waits,
             )
         )
         self.note(
@@ -4045,6 +4056,8 @@ class Player:
                 WHAT.get(verb, "run" if order.get("runs") else "walk"),
                 order[army.AIM[verb]],
             )
+            if verb == "attack" and order["because"]["reason"] == "strike_lord":
+                what = "storm"  # among his walls whoever walks stops first (hands.order)
             first = (units[0], positions.get(units[0]))
             if what in hands.TO_A_TILE and self.no_way.get((verb, tuple(aim))) == first:
                 self.council.forget(units)
@@ -4052,6 +4065,8 @@ class Player:
             go.append((order, what, aim, first))
         if not go:
             return
+        if self.press is not None:  # what her quick hand would still tell them is out of date now
+            self.press.stay(self.slot, {})
         try:
             answers = self.hands.order([(order["units"], what, aim) for order, what, aim, _ in go])
         except hands.NoAnswer:
@@ -4060,6 +4075,9 @@ class Player:
             raise
         except hands.NotStamped:
             answers = [hands.Told("not_stamped")] * len(go)
+        if self.hands.stopped:
+            units, ticks = self.hands.stopped
+            self.note("event", tick, name="halted", units=units, ticks=ticks)
         for (order, what, aim, first), told in zip(go, answers, strict=True):
             verb, units = order["verb"], order["units"]
             line = {name: order[name] for name in ("verb", "mode", "units", "because")}
@@ -4086,7 +4104,7 @@ class Player:
             elif told.answer == "queued" and what in hands.TO_A_TILE:
                 self.no_way.pop((verb, tuple(aim)), None)
                 self.council.taken(units, told.spot)
-            elif told.answer == "queued" and what == "unit":
+            elif told.answer == "queued" and what in hands.AT_UNITS:
                 self.council.queued(aim, told.place)
         if answers[0].answer == "not_stamped":
             self.halt(tick, "Ein Befehl an ihre Einheiten")

@@ -1,7 +1,7 @@
-"""His soldiers as something to go at: her assassins, all of them together, at a few of his who stand away from the others.
+"""His soldiers as something to go at: a few of her assassins together at some of his who stand away from the others.
 
-What Daniel asked for on 26.12.2026: everybody at one point, and that they see to those fighters and shooters of his who would do them
-most harm. What the death of a soldier brings is what he has cost - and that a storm at his lord is worth more without him, which
+What Daniel asked for on 26.12.2026: everybody at one point, while small troops see to those fighters and shooters of his who would do
+them most harm. What the death of a soldier brings is what he has cost - and that a storm at his lord is worth more without him, which
 is most of it: played at 32 castles, a storm of six to nine men brought half as much again once the fighters who stood outside were
 gone, and more than twice as much without the shooters on the ground, too (belege/2026-12-26_raubzug, soldaten_zuerst_grenze.txt).
 
@@ -10,6 +10,9 @@ Three things it costs them, as in a storm (storm.py), and nothing here has a rul
   fire      on the way in, while they fight and on the way out again, by whom his shooters pick (volley.py)
   his men   who are near enough to see them come at them, too: whoever goes at one of his fighters goes at all of these
   time      theirs, which is worth something at his houses and at his lord as well
+
+And whoever goes along is away from the point where all of them are to stand when the storm begins: that costs so much for every one of
+them (STRAYS), and so as many go as it takes, and no more.
 
 strike.py asks here, holds it against everything else there is to have, and leads them."""
 
@@ -39,16 +42,20 @@ FULL, GOLD, PACE = assassin.FULL, assassin.GOLD, assassin.PACE
 NEAR = 8
 # source: own choice SAI 27.12.2026 - ticks; a fight that is not over by then is lost
 LONGEST = 3000
-# So many times the ticks and the losses reckoned here does a hunt really take: his soldiers do not stand and wait, and those who went
-# after them are scattered in front of his castle. source: belege/2026-12-26_raubzug/jagd_bis_sturm.txt (27.12.2026): 50 hunts of ten men and more
-# in the team probes 32 to 61, from when they began until these men stormed or 5,000 ticks had passed: 2,302 ticks instead of 1,269,
-# 5.0 men lost instead of 2.3. In team probe 61, 63 men stood ready at Saladin's castle at tick 4,829 and went after ten soldiers of his
-# instead, for 6 men by this reckoning. 25 fell, and 38 went at him 4,000 ticks later
-LONGER, DEARER = 1.8, 2.2
+# So many times the ticks reckoned here does a hunt really take: his soldiers do not stand and wait. source: belege/2026-12-26_raubzug/
+# jagd_bis_sturm.txt (27.12.2026): 50 hunts of ten men and more in the team probes 32 to 61, from when they began until these men stormed
+# or 5,000 ticks had passed: 2,302 ticks instead of 1,269
+LONGER = 1.8
+# For every man who goes along so much of a man more is lost than is reckoned here: they are scattered in front of his castle
+# afterwards. source: belege/2026-12-26_raubzug/jagd_nach_groesse.txt (27.12.2026): 102 hunts of 1,400 men in the team probes 32 to 67, 4.0 men
+# lost a hunt instead of 2.2. More than reckoned: 1.3 with 5 to 9 men, 1.8 with 10 to 15, 2.3 with 16 to 25, 4.0 with 26 and more. In team
+# probe 61, 63 men stood ready at Saladin's castle at tick 4,829 and went after ten soldiers of his instead: 25 fell, and 38 went at him
+# 4,000 ticks later. All of that is from before they were stopped first when they are called back (hands.Hands.halt)
+STRAYS = 0.13
 
 
 class Hunt(typing.NamedTuple):
-    """All of them at some of his soldiers."""
+    """Some of them at some of his soldiers."""
 
     at: tuple  # at whom they are told to go, the one they come to first at the head
     falls: frozenset  # who of his falls: these, and those who come at them
@@ -57,6 +64,7 @@ class Hunt(typing.NamedTuple):
     ticks: float  # until they can do something else
     way: list  # the tiles there
     last: int  # the number of the last one out of sight
+    men: int  # how many of hers go
 
 
 def clash(health, his, sees, fear=1.0):
@@ -85,11 +93,20 @@ def clash(health, his, sees, fear=1.0):
 volley = storm.volley
 
 
+def parties(men):
+    """How many of so many may go: one, two, three, five, always half as many again, and all of them."""
+    found, number = [], 1
+    while number < men:
+        found.append(number)
+        number += math.ceil(number / 2)
+    return [*found, men] if men else []
+
+
 def hunts(scene, tree, lord, foes, kinds, men, luck=(1.0,)):
     """[Hunt] at everybody of his {unit: tile} to whom the ways of this tree lead, each with those who stand near him, the one that
-    brings most for its time first. `kinds`: {unit: kind}; `lord`: the tile of his lord; `men`: the health of each of hers; `luck`:
-    so many times the losses she reckons does it cost, from good luck to bad. What more often than not they would lose is not
-    among them."""
+    brings most for its time first. `kinds`: {unit: kind}; `lord`: the tile of his lord; `men`: the health of each of hers who could go,
+    and as many of them do as it brings most with; `luck`: so many times the losses she reckons does it cost, from good luck to bad.
+    What more often than not they would lose is not among them."""
     foes = {nr: tile for nr, tile in foes.items() if kinds.get(nr) in FIGHT["melee"][ASSASSIN]}
     ends = {}
     for nr, tile in foes.items():
@@ -108,18 +125,27 @@ def hunts(scene, tree, lord, foes, kinds, men, luck=(1.0,)):
         if falls in known:
             continue
         known.add(falls)
-        one = _reckoned(scene, foes, kinds, men, luck, entry, foes[first], at, falls)
-        if one:
+        ground, best = _ground(scene, foes, kinds, entry, foes[first], at, falls), None
+        for number in parties(len(men)):
+            whole = sum(men) * number / len(men)
+            one = _reckoned(*ground, whole, luck)
+            if one is None:
+                continue
             gain, lost, ticks = one
+            more = min(STRAYS * whole, whole - lost)
+            if best is None or gain - GOLD * more > best[0]:
+                best = gain - GOLD * more, lost + more, ticks, number
+        if best:
+            gain, lost, ticks, number = best
             at.sort(key=lambda nr: (aims.apart(foes[nr], foes[first]), nr))
             ticks = LONGER * (ticks + (len(way) - 1) * PACE + wave.AFTER)
-            more = min(DEARER * lost, sum(men)) - lost
-            found.append(Hunt(tuple(at), falls, gain - GOLD * more, lost + more, ticks, way, last))
+            found.append(Hunt(tuple(at), falls, gain, lost, ticks, way, last, number))
     return sorted(found, key=lambda one: -one.gain / one.ticks)
 
 
-def _reckoned(scene, foes, kinds, men, luck, entry, there, at, falls):
-    """(gain, health lost, ticks of the fight) of a hunt, the mean of good luck and bad; None when with middling luck they lose."""
+def _ground(scene, foes, kinds, entry, there, at, falls):
+    """What a hunt is reckoned from, however many go: (who of his falls {kind: number}, what they are worth, who else sees them at the
+    fight, who sees them step by step on the way in and on the way out, the ticks from one of his to the next)."""
     his = {}
     for nr in falls:
         his[kinds[nr]] = his.get(kinds[nr], 0) + 1
@@ -129,9 +155,14 @@ def _reckoned(scene, foes, kinds, men, luck, entry, there, at, falls):
     others = others if scene.shows(there) else {}
     seen = [scene.sees(tile) for tile in entry[1:] if scene.shows(tile)]
     back = [{nr: one for nr, one in sees.items() if nr not in falls} for sees in seen]
-    # from one of them to the next: as often as there are more of them than of hers
     gap = PACE * sum(aims.apart(foes[nr], there) for nr in at) / len(at)
-    whole, found = sum(men), []
+    return his, worth, others, seen, back, gap
+
+
+def _reckoned(his, worth, others, seen, back, gap, whole, luck):
+    """(gain, health lost, ticks of the fight) of a hunt of men with so much health together, the mean of good luck and bad; None when
+    with middling luck they lose. The others: _ground()."""
+    found = []
     for fear in luck:
         left = whole
         for sees in seen:
@@ -141,7 +172,8 @@ def _reckoned(scene, foes, kinds, men, luck, entry, there, at, falls):
         won, ticks = False, 0.0
         if left > 0:
             number = math.ceil(left / FULL)
-            goes = gap * (math.ceil(len(falls) / number) - 1)
+            # from one of them to the next: as often as there are more of them than of hers
+            goes = gap * (math.ceil(sum(his.values()) / number) - 1)
             won, ticks, costs = clash(left, his, others, fear)
             left -= costs + goes * volley.alone(others, number) * fear
             ticks += goes

@@ -23,13 +23,15 @@ SOON, LATER = hands.EVERY // 2, 10 * hands.EVERY
 
 class Game:
     """The game's list of units: number -> [place, state, whom he strikes at, whether he falls]; `at`: number -> the tile he is on;
-    `silent`: the bridge leaves the last answer out; `mark`: the running number of whoever they strike at."""
+    `goes`: the one he goes to; `moving`: who is in the middle of a step; `silent`: the bridge leaves the last answer out; `mark`:
+    the running number of whoever they strike at."""
 
     def __init__(self, **units):
         self.units = {
             int(name[1:]): list(unit) + [0] * (4 - len(unit)) for name, unit in units.items()
         }
         self.questions, self.silent, self.says, self.at, self.mark = [], False, [], {}, 9
+        self.goes, self.moving = {}, set()
 
     def __call__(self, commands):
         self.questions.append(commands)
@@ -37,6 +39,8 @@ class Game:
         return (lines[:-1] if self.silent else lines) + self.says
 
     def answer(self, command):
+        if "laufDirekt" in command:
+            return "[villagestudio]: LAUFDIREKT: true"
         if "peek" not in command:
             return "[villagestudio]: ANGRIFF eingereiht Tick 9: 1 Einheiten, Schlange 1"
         number, field = divmod(command["peek"] - hands.UNITS, hands.UNIT_SIZE)
@@ -49,6 +53,10 @@ class Game:
             hands.DYING: [falls],
             hands.STATE: [state | 7 << 16],
             hands.STRIKES_AT: [foe | self.mark << 16],
+            hands.WALKS: [2 if number in self.moving else 0],
+            hands.TILE: [
+                x | y << 16 for x, y in (self.at.get(number, (0, 0)), self.goes.get(number, (0, 0)))
+            ],
             hands.PLACE: [
                 sum(
                     (tile * hands.EIGHTHS + 5) << 16 * n
@@ -72,7 +80,7 @@ class Game:
             )
             for question in self.questions
             for c in question
-            if "angriff" in c
+            if "angriff" in c and "lauf" not in c["angriff"]
         ]
 
 
@@ -324,6 +332,145 @@ def test_when_somebody_is_held_up_she_does_not_wait_for_her_next_look():
     assert hand.due(shows(101)) == 101
 
 
+# --- who shares a tile stays on it ---
+
+TOGETHER, BESIDE = (100, 120), (101, 120)
+AT_EASE = hands.FREE[1]
+
+
+def sent_back(game):
+    """[(place, men, tile)] of all whom her quick hand has told to walk."""
+    found = []
+    for question in game.questions:
+        walks = [(c["player"], c["angriff"]) for c in question if "angriff" in c]
+        # by the order that leads each of them straight there, and nothing is ever written into the game
+        assert not walks or question[0] == {"laufDirekt": True}
+        assert not any("poke" in c for c in question)
+        found += [(place, w["einheiten"], tuple(w["lauf"])) for place, w in walks if "lauf" in w]
+    return found
+
+
+def stand_about(game, *numbers, at=BESIDE, goes=None):
+    for nr in numbers:
+        game.at[nr], game.goes[nr] = at, goes or at
+
+
+def test_whoever_has_left_the_tile_of_the_others_is_told_to_go_there_again():
+    game = Game(
+        u10=(2, AT_EASE),  # on the tile
+        u11=(2, AT_EASE),  # the game has sent him to the one beside it
+        u12=(2, AT_EASE),  # still on his way to that one: in the middle of a step he is let go on
+        u13=(2, FIGHTS, OTHER),
+        u14=(4, AT_EASE),  # his number belongs to somebody else by now
+        u15=(2, AT_EASE, 0, 1),  # he falls
+        u16=(2, hands.HANGS[0]),
+        u17=(2, hands.RALLIES),  # a recruit who runs: the bridge leads him
+        u18=(3, AT_EASE),  # of her other place, with a tile of his own
+        u19=(2, WALKS),
+    )
+    stand_about(game, *range(11, 20))
+    stand_about(game, 10, at=TOGETHER)
+    game.moving = {12}
+    hand = hands.Press(game)
+    hand.stay(2, dict.fromkeys([*range(10, 18), 19, 99], TOGETHER))
+    hand.stay(3, {18: (60, 60)})
+    hand.keep_together(500)
+    assert sent_back(game) == [(2, [11, 19], TOGETHER), (3, [18], (60, 60))]
+    # all of them there again: she only looks
+    stand_about(game, *range(11, 18), 19, at=TOGETHER)
+    stand_about(game, 18, at=(60, 60))
+    game.questions.clear()
+    hand.keep_together(516)
+    assert sent_back(game) == [] and len(game.questions) == 1
+    hand.stay(2, {})
+    hand.stay(3, {})
+    hand.keep_together(532)
+    assert len(game.questions) == 1
+
+
+def test_who_is_to_go_there_already_hears_it_only_when_he_has_not_set_off_by_the_next_look():
+    # of men who share a tile one sets off after the other
+    game = Game(u10=(2, AT_EASE), u11=(2, AT_EASE))
+    stand_about(game, 10, 11, goes=TOGETHER)
+    hand = hands.Press(game)
+    hand.stay(2, dict.fromkeys((10, 11), TOGETHER))
+    hand.keep_together(500)
+    assert sent_back(game) == []
+    game.at[11] = (BESIDE[0] + 9, BESIDE[1])
+    hand.keep_together(516)
+    assert sent_back(game) == [(2, [10], TOGETHER)]
+
+
+def test_who_does_not_get_there_hears_it_less_and_less_often():
+    game = Game(u10=(2, AT_EASE))
+    stand_about(game, 10)
+    hand, heard = hands.Press(game), []
+    hand.stay(2, {10: TOGETHER})
+    for look in range(1, 10):
+        game.questions.clear()
+        hand.keep_together(500 + look * hands.ASIDE)
+        heard += [look] * len(sent_back(game))
+    assert heard == [1, 2, 4, 8]
+    # and at once again when he has got somewhere else meanwhile
+    stand_about(game, 10, at=(98, 120))
+    game.questions.clear()
+    hand.keep_together(900)
+    assert sent_back(game) == [(2, [10], TOGETHER)]
+
+
+def test_whom_her_brain_gives_another_order_meanwhile_hears_nothing_of_her_quick_hand():
+    game = Game(u10=(2, AT_EASE), u11=(3, AT_EASE))
+    stand_about(game, 10, 11)
+    hand = hands.Press(game)
+    hand.stay(2, {10: TOGETHER})
+    hand.stay(3, {11: TOGETHER})
+    look = game.answer
+
+    def answer(command):
+        # her brain begins to tell the men of place 2 something else while she looks at them
+        if "peek" in command:
+            hand.stay(2, {})
+        return look(command)
+
+    game.answer = answer
+    hand.keep_together(500)
+    assert sent_back(game) == [(3, [11], TOGETHER)]
+
+
+def test_it_looks_for_them_as_often_as_a_man_takes_a_step():
+    hand = hands.Press(Game(u10=(2, AT_EASE)))
+    assert hand.parts(shows(500)) is None
+    hand.stay(2, {10: TOGETHER})
+    assert hand.somebody.is_set() and hand.parts(shows(500)) == 500
+    assert hand.parts(None) is None and hand.parts(shows(500, screen=3)) is None
+    hand.keep_together(500)
+    assert hand.parts(shows(500 + hands.ASIDE - 1)) is None
+    assert hand.parts(shows(500 + hands.ASIDE)) == 500 + hands.ASIDE
+    assert hand.parts(shows(40)) == 40  # a saved game was loaded
+    hand.stay(2, {})
+    assert not hand.somebody.is_set() and hand.parts(shows(900)) is None
+
+
+def test_its_loop_does_that_too_and_what_goes_wrong_with_it_ends_it():
+    game = Game(u10=(2, AT_EASE))
+    stand_about(game, 10)
+    hand = hands.Press(game)
+    hand.stay(2, {10: TOGETHER})
+    hand.work(views(shows(100), shows(110), shows(100 + hands.ASIDE), hand=hand))
+    assert sent_back(game) == [(2, [10], TOGETHER)] * 2
+    # an order without her place as its sender: nothing more goes out
+    game.says, hand = [hands.UNSTAMPED], hands.Press(game)
+    hand.stay(2, {10: TOGETHER})
+    hand.work(views(shows(100), hand=hand))
+    assert hand.unstamped and not hand.works
+    # an answer that did not come: until her brain has looked once more
+    game.says, game.silent, hand = [], True, hands.Press(game)
+    hand.stay(2, {10: TOGETHER})
+    hand.somebody.clear = hand.close  # the loop would sleep now
+    hand.work(views(shows(100), hand=hand))
+    assert hand.stays == {} and hand.trouble == "NoAnswer: PEEK"
+
+
 def views(*shown, hand):
     """What the eye shows, one after the other; after the last one her quick hand is over."""
     left = list(shown)
@@ -394,14 +541,17 @@ def test_her_brain_tells_who_is_out_for_what_and_writes_down_who_had_to_hear_it_
     # who defends her keep is no man on his way: he goes on when the one he fights has fallen
     assert hand.out[2] == dict.fromkeys((30, 31, 32), hands.Goal("unit", 700, False))
     assert hand.out[3] == {} and hand.somebody.is_set()
+    # and who guards her other keep is in his place anywhere around it
+    assert hand.stays == {2: {}, 3: {}}
     hand.again[2] = {30: 2, 32: 1}
     game.now += 10 * run.GLANCE
     table.step(game.eye())
     [line] = [more for kind, more in notes[2].lines if more.get("name") == "pressed"]
     assert (line["units"], line["times"]) == ([30, 32], 3)
     game.shows = dict(game.eye(), view=3)  # a menu
+    hand.stays[2] = {30: (1, 1)}
     table.step(game.eye())
-    assert hand.out == {2: {}, 3: {}}
+    assert hand.out == {2: {}, 3: {}} and hand.stays == {2: {}, 3: {}}
 
 
 def test_her_brain_hears_for_how_long_they_have_struck_whom_and_each_place_of_its_own_men(match):

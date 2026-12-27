@@ -3,13 +3,16 @@
 The line formats are the bridge's own (logik.lua); the single lines are real answers from the probe matches of 22. and
 23.12.2026 in the vanilla instance."""
 
+import ast
 import importlib.util
+import itertools
 import types
 from pathlib import Path
 
 import pytest
 
-PATH = Path(__file__).resolve().parent.parent / "ai" / "hands" / "hands.py"
+ROOT = Path(__file__).resolve().parent.parent
+PATH = ROOT / "ai" / "hands" / "hands.py"
 spec = importlib.util.spec_from_file_location("samurai_hands", PATH)
 hands = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(hands)
@@ -211,6 +214,20 @@ def test_whether_a_bridge_can_have_a_moat_filled_in_is_read_from_its_text():
     assert not hands.fills_moats("-- zuschuetten") and not hands.unknown_commands(BRIDGE)
 
 
+def test_she_writes_nothing_into_the_game_but_whose_place_it_is():
+    """docs/FAIRNESS.md, R2: no value of the game is changed in a match. On 27.12.2026 her quick hand was about to put back the pictures of
+    her own men who waited; it had not played yet. What she may do is what a human player can do: orders."""
+    writes = set()
+    for path in sorted((ROOT / "ai").rglob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for function in ast.walk(tree):
+            if isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                keys = [k for n in ast.walk(function) if isinstance(n, ast.Dict) for k in n.keys]
+                if any(isinstance(key, ast.Constant) and key.value == "poke" for key in keys):
+                    writes.add((path.name, function.name))
+    assert writes == {("hands.py", "take_over_commands"), ("hands.py", "give_back_commands")}
+
+
 def test_a_word_that_only_stands_in_a_comment_of_the_bridge_is_not_known():
     assert hands.unknown_commands(
         "-- baue, poke, gebaeude, kosten, rohstoffkarte, platzsuche"
@@ -231,7 +248,7 @@ def test_every_command_her_hands_send_stands_in_the_list_her_starter_checks():
             "POKE 0x0191DE18 POKE 0x011654E0 GEBAEUDE: KOSTEN Typ 3: Holz 3->3 PLATZSUCHE geprueft: (1,1) BAUE "
             "abgesetzt=true ROHSTOFFKARTE LAGEBILD WERBE SPIELBEFEHL WEGTEST 7: 1 PEEK WEGKARTE ANGRIFF eingereiht "
             "Tick 9: 1 Einheiten, Schlange 1 PLATZKARTE ABREISSEN HALTEN Tick 9: 1 Einheiten festgehalten bei (5,5)"
-        ]
+        ] + ["PEEK 0x%08X: 00000000" % c["peek"] for c in commands if c.get("worte") == 1]
 
     h = hands.Hands(send, 2)
     h.take_over()
@@ -504,11 +521,27 @@ def test_the_way_test_is_read_for_the_unit_asked_about():
     assert hands.way_bits(lines("WEGTEST 30: keine eigene Einheit"), 30) is None
 
 
-def way_test(refused, sent, lists=None):
+def way_test(refused, sent, lists=None, men=None, step=2):
     """Stands in for the bridge's way test and its queue: takes every tile but the `refused` ones. `sent` gets every
-    command, `lists` the number of commands of every list."""
+    command, `lists` the words of the commands of every list but the ones that only look. `men`: {unit: {field: number}}, what stands
+    in the game's list of units; who is not named is there and has nothing to do. Whoever is told to stop has no target any more, and
+    he has ended his step after `step` more looks."""
+    men, tick, ends = {} if men is None else men, itertools.count(1000), {}
+
+    def there(address):
+        if address == hands.GAME_TICK:
+            return next(tick)
+        nr, field = divmod(address - hands.UNITS, hands.UNIT_SIZE)
+        return men.get(nr, {}).get(field, int(field == hands.WHO))
 
     def answers(commands):
+        looks = all("peek" in c for c in commands)
+        if looks:
+            for nr in list(ends):
+                ends[nr] -= 1
+                if ends[nr] <= 0:
+                    men[nr][hands.WALKS] = 0
+            return lines(*("PEEK 0x%08X: %08X" % (c["peek"], there(c["peek"])) for c in commands))
         sent.extend(commands)
         if lists is not None:
             lists.append([word for c in commands for word in c if word != "player"])
@@ -525,6 +558,10 @@ def way_test(refused, sent, lists=None):
             if "nr" in c.get("halten", {}):
                 n, x, y = len(c["halten"]["nr"]), c["halten"]["x"], c["halten"]["y"]
                 out.append("HALTEN Tick 9: %d Einheiten festgehalten bei (%d,%d)" % (n, x, y))
+            if c.get("angriff", {}).get("halt"):
+                for nr in c["angriff"]["einheiten"]:
+                    men.setdefault(nr, {})[hands.SENT_AT] = 3
+                    ends[nr] = step
             if "angriff" in c:
                 place += 1
                 out.append(
@@ -558,6 +595,107 @@ def test_a_walk_goes_to_the_nearest_tile_the_game_takes_the_direct_way_with_her_
     assert told.spot not in FIRE and hands.distance(told.spot, (134, 279)) == 1
     assert [c for c in sent if "angriff" in c][-1]["angriff"]["lauf"] == list(told.spot)
     assert all(c["wegtest"]["nr"] == 30 and c["player"] == 2 for c in sent if "wegtest" in c)
+
+
+HALT = {"player": 2, "angriff": {"einheiten": [30], "halt": True}}
+
+
+def test_who_still_has_a_unit_as_his_target_stops_before_he_walks():
+    # his group keeps it: as soon as it walks somewhere else the game sends all of them at it again
+    sent, asked = [], []
+    men = {
+        30: {hands.SENT_AT: hands.AT_A_UNIT, hands.WALKS: 2, hands.STATE: 101},
+        31: {hands.SENT_AT: 9, hands.WALKS: 2, hands.STATE: 101},  # sent at a house: that stays
+    }
+    h = hands.Hands(way_test(set(), sent, asked, men), 2)
+    assert h.order([([30, 31], "walk", (140, 284))]) == [hands.Told("queued", (140, 284), 1)]
+    assert asked == [["wegtest"], ["angriff"], ["laufDirekt", "angriff"]]
+    assert sent[1] == HALT and sent[-1]["angriff"]["einheiten"] == [30, 31]
+    assert men[30][hands.WALKS] == 0  # and the way goes out only when he stands
+    # from now on he walks without that
+    h.order([([30, 31], "walk", (140, 280))])
+    assert asked[3:] == [["wegtest"], ["laufDirekt", "angriff"]]
+
+
+def test_who_walks_stops_before_he_storms_and_all_of_them_hear_it_together():
+    sent, asked, many = [], [], list(range(30, 37))
+    men = {30: {hands.WALKS: 2, hands.STATE: 101}}
+    h = hands.Hands(way_test(set(), sent, asked, men), 2)
+    assert h.order([(many, "storm", 116)]) == [hands.Told("queued", None, 2)]
+    assert asked == [["angriff"], ["angriff", "angriff"]]
+    assert sent[0] == HALT and [c["angriff"]["ziel"] for c in sent[1:]] == [116, 116]
+    assert [c["angriff"]["einheiten"] for c in sent[1:]] == [many[:5], many[5:]]
+    # when all of them stand nobody is told to stop, and somebody else in the field walks on
+    men[50] = {hands.WALKS: 2, hands.STATE: 101}
+    h.order([(many, "storm", 116), ([50], "unit", 9), ([51], "building", 45)])
+    assert asked[2:] == [["angriff"] * 4]
+
+
+def test_whom_she_stopped_is_said_for_the_order_it_was_and_not_for_the_next_one():
+    # her starter notes it down after every order (run.py)
+    men = {30: {hands.WALKS: 2, hands.STATE: 101}}
+    nowhere = set(hands.rings((50, 50), hands.WIDE))
+    h = hands.Hands(way_test(nowhere, [], None, men), 2)
+    h.order([([30], "storm", 116)])
+    units, ticks = h.stopped
+    assert units == [30] and ticks > 0
+    # there is no way to this tile: nobody hears anything
+    assert h.order([([30], "walk", (50, 50))]) == [hands.Told("no_way")] and h.stopped is None
+    h.order([([30], "storm", 116)])
+    assert h.stopped is None, "he stands already"
+
+
+@pytest.mark.parametrize("state", [hands.RALLIES, *hands.HANGS])
+def test_neither_a_recruit_nor_who_hangs_on_a_wall_is_told_to_stop(state):
+    # the first would go home, the other hears nothing
+    sent = []
+    men = {30: {hands.SENT_AT: hands.AT_A_UNIT, hands.WALKS: 2, hands.STATE: state}}
+    h = hands.Hands(way_test(set(), sent, None, men), 2)
+    h.order([([30], "walk", (140, 284)), ([30], "storm", 116)])
+    assert not any("halt" in c.get("angriff", {}) for c in sent)
+
+
+@pytest.mark.parametrize(
+    ("man", "looks"),
+    [
+        ({hands.STATE: hands.FIGHTS}, 1),  # at blows with somebody: he goes on with it
+        ({hands.STATE: hands.HANGS[0]}, 1),
+        ({hands.WHO: 0}, 1),  # gone
+        ({hands.DYING: 1}, 1),
+        (
+            {},
+            hands.LONGEST_STEP + 1,
+        ),  # he walks on: by then nobody is in the step in which he heard it
+    ],
+)
+def test_she_waits_until_everybody_stands_but_not_for_who_never_will(man, looks):
+    men = {30: {hands.WALKS: 2} | man, 31: {}}
+    answers, asked = way_test(set(), [], None, men, step=1000), []
+    h = hands.Hands(lambda commands: asked.append(commands) or answers(commands), 2)
+    h.halt([30, 31])
+    assert len(asked) == 1 + looks
+
+
+def test_she_does_not_wait_for_ever_while_the_match_is_held():
+    # nobody hears the stop then: he keeps his target
+    asked, men = [], {30: {hands.SENT_AT: hands.AT_A_UNIT}}
+    answers = way_test(set(), [], None, men)
+
+    def held(commands):
+        asked.append(commands)
+        said = answers(commands)
+        men[30][hands.SENT_AT] = hands.AT_A_UNIT
+        return said
+
+    hands.Hands(held, 2).halt([30])
+    assert len(asked) == 1 + hands.QUESTIONS
+
+
+def test_a_stop_or_a_look_the_bridge_does_not_answer_is_no_answer():
+    with pytest.raises(hands.NoAnswer):
+        hands.Hands(lambda commands: [RECEIPT], 2).halt([30])
+    with pytest.raises(hands.NoAnswer):
+        hands.Hands(lambda commands: [RECEIPT], 2).look([30], (hands.STATE,))
 
 
 def test_men_who_run_are_kept_at_the_tile_and_are_no_part_of_the_queue():

@@ -158,10 +158,28 @@ UNITS, UNIT_SIZE = 0x0138854C, 1168
 # In the record of a unit, two bytes each: whether it is there, whose it is, whether it falls, what it does, and the number of the
 # unit it really strikes at (measured 06.10.2026). source: the same command of logik.lua
 WHO, OWNER, DYING, STATE, STRIKES_AT = 0x8C, 0x96, 672, 704, 830
+# And whether it walks - not 0 until it has ended its step and stands on a tile (processUnitMove 0x00578C40) -, the tile it is on and
+# the one it goes to, x and y each, and at what it has been sent: AT_A_UNIT, a unit. source: the game's code,
+# Unit.tunnelerFinishedDigging, x to destinationYPosition (checked on a saved match, belege/2026-12-27_klicken/feld_und_ziel_67.txt)
+# and targetingType
+WALKS, TILE, SENT_AT = 246, 196, 924
+AT_A_UNIT = 4  # source: the game's code, UIT_UNIT_ATTACK_UNIT
 PLACE = 0xB6  # where it is, x and y in eighths of a tile. source: the same command
 EIGHTHS = 8  # source: the same command, "+0xB6 // 8"
 FIGHTS = 106  # source: ai/brain/situation.py FIGHTING - the state of who fights a unit
 RALLIES = 105  # source: ai/brain/situation.py RALLYING - the state of who was raised and has not been sent at an enemy yet: he runs
+# The states of who has nothing to do, or goes where he has been told to: an order to walk finds him. source: the game's code,
+# US_DETERMINE_NEXT_STATE, US_IDLE - who walks by an order of the bridge is in it, too - and US_MOVE_TO_DESTINATION
+FREE = (0, 1, 2, 101)
+# The states of an assassin from the throw of his hook until he is down again: no order reaches him there. source: the game's code,
+# US_ASSASSIN_THROWING_HOOK to US_ASSASSIN_CLIMBING_DOWN
+HANGS = (126, 127, 128, 129)
+# So many ticks the longest step of a man of hers takes: after them everybody who has been told to stop stands. source: measured
+# 26.12.2026 - an assassin 16, an Arab swordsman 31 to 32 for a tile
+LONGEST_STEP = 32
+# So many questions at most she asks whether they stand: while the match is held nobody ends his step. source: own choice SAI
+# 27.12.2026 - three times as many as a stop took at the slowest speed she plays at, one question a picture of the game
+QUESTIONS = 150
 MATCH_VIEW = 14  # source: ai/run.py MATCH_VIEW - the screen of a running match
 EVERY = 8  # source: measured 27.12.2026 (belege/2026-12-27_klicken) - ticks after which a man who is held up hears his order again
 # So near to his aim a man who runs to it hears the order to strike it. From that order on he walks, 16 ticks for a tile instead of
@@ -172,11 +190,13 @@ AT_HIM = 3
 AIMS = {
     "walk": "lauf",
     "unit": "ziel",
+    "storm": "ziel",
     "building": "gebaeude",
     "dig": "graben",
     "fill": "zuschuetten",
 }
 TO_A_TILE = ("walk", "run")  # the orders that lead to a tile
+AT_UNITS = ("unit", "storm")  # and those at a unit
 # So many men at most hear one order to attack a unit. One order gives him as their target to as many of them as there are tiles two
 # away from him on his level; everybody else walks to a tile farther out and stands about there. source: the game's code,
 # pathPlanningForTribe 0x004A79A0 (read by the session WEG): where there are fewer than five such tiles those beside him count, too.
@@ -191,6 +211,9 @@ AT_FIRE, GOLD = 136, 0x4D0 + 15 * 4
 # So many ticks pass between two counts of the peasants at her fires. source: own choice SAI 27.12.2026: the game hands out work once
 # in 200 ticks (belege/2026-12-25_eroeffnung/arbeitsvergabe_takt.txt), whoever came to the fire since then is gone after it
 COUNTS = 16
+# So many ticks pass between two looks at who has left the tile he shares with others (Press.keep_together). source: measured 26.12.2026 -
+# the step of an assassin takes 16: whom the game has sent to the next tile stands there by then
+ASIDE = 16
 # Between two looks that lie farther apart nobody knows who struck whom all that time: her quick hand slept, or a match was loaded.
 STEADY = 80  # source: own choice SAI 27.12.2026 - ticks; a look follows the other after EVERY // 2 of them, or a few more
 WORKED_OFF = 2  # source: hands.py, head - an order is worked off in the tick after it was queued, and one more to be sure
@@ -340,6 +363,20 @@ def peeked(words):
     of the nine probes 41 to 49 (27.12.2026) one of her men fought somebody whose running number was past 32767, and each time her quick
     hand lost all it had asked for in that look."""
     return [int(word, 16) & 0xFFFFFFFF for word in words.split()]
+
+
+def read_back(lines):
+    """{address: the bytes that stand there} of everything these lines of the bridge have read in the game ("peek")."""
+    return {
+        int(address, 16): b"".join(word.to_bytes(4, "little") for word in peeked(words))
+        for line in lines
+        for address, words in PEEKED.findall(line)
+    }
+
+
+def short(read, address, offset=0):
+    """The number in the two bytes there."""
+    return int.from_bytes(read[address][offset : offset + 2], "little")
 
 
 def sale_prices(lines, table=SALE_PRICES):
@@ -516,6 +553,7 @@ class Hands:
         self.send = send
         self.slot = slot
         self.tick = None  # the tick at which the game took her last order, as far as the bridge named one (stamped)
+        self.stopped = None  # (the men she stopped before their last orders, how many ticks that took), None when nobody
 
     def ask(self, command, word):
         """Send one command and return the answer; NoAnswer when no line of the answer holds `word`."""
@@ -819,17 +857,72 @@ class Hands:
                 break
         return found
 
+    def look(self, units, fields):
+        """(the game's tick, {unit: {field: the number there}}) straight from the game's list of units."""
+        at = {(nr, field): UNITS + nr * UNIT_SIZE + field for nr in units for field in fields}
+        asked = [GAME_TICK, *at.values()]
+        read = read_back(self.send([{"peek": address, "worte": 1} for address in asked]))
+        if any(address not in read for address in asked):
+            raise NoAnswer("PEEK")
+        found = {nr: {field: short(read, at[nr, field]) for field in fields} for nr in units}
+        return int.from_bytes(read[GAME_TICK], "little"), found
+
+    def in_the_middle(self, orders):
+        """Whom of these an order finds in the middle of something, so that he has to stop first (order): who is to walk and has a unit of
+        an enemy as his target, and who is to storm and walks. Not whoever hangs on a wall, for he hears nothing, nor a recruit who
+        runs: told to stop he goes home."""
+        asked = {nr: what for units, what, _ in orders if what in ("walk", "storm") for nr in units}
+        if not asked:
+            return []
+        _, found = self.look(sorted(asked), (SENT_AT, WALKS, STATE))
+        return [
+            nr
+            for nr, his in found.items()
+            if his[STATE] not in (RALLIES, *HANGS)
+            and (his[SENT_AT] == AT_A_UNIT if asked[nr] == "walk" else his[WALKS])
+        ]
+
+    def halt(self, units):
+        """These stop, and she waits until each of them stands: the game ends the step he is in first. That takes about as many ticks as
+        he needs for a tile. The order is the bridge's "angriff" with "halt" (the game's UIT_STOP, 0x00527C80): they are a group
+        of their own from then on, without a target. How many ticks that took."""
+        order = {"player": self.slot, "angriff": {"einheiten": list(units), "halt": True}}
+        if not QUEUED.search(self.stamped(self.send([order]))):
+            raise NoAnswer("ANGRIFF")
+        begun = stopped = (
+            None  # the tick of the first look, and the one at which all of them had heard it
+        )
+        for _ in range(QUESTIONS):
+            tick, found = self.look(units, (SENT_AT, WALKS, STATE, WHO, DYING))
+            begun = tick if begun is None else begun
+            there = [his for his in found.values() if his[WHO] and not his[DYING]]
+            if any(his[SENT_AT] == AT_A_UNIT for his in there):
+                continue
+            stopped = tick if stopped is None else stopped
+            # who is at blows with somebody goes on with it
+            walks = any(his[WALKS] and his[STATE] not in (FIGHTS, *HANGS) for his in there)
+            if not walks or tick - stopped >= LONGEST_STEP:
+                break
+        self.stopped = list(units), tick - begun
+
     def order(self, orders):
-        """Her orders for units, all in one list: [(units, what, aim)] - what is "walk" or "run" to a tile, attack a "unit" or attack
-        a "building", each by its number, "dig" the moat marked at a tile or "fill" in the one that lies there. For each of them,
-        in their order, what became of it (Told); NoAnswer when the bridge did not take every one of them into its queue.
+        """Her orders for units, all in one list: [(units, what, aim)] - what is "walk" or "run" to a tile, attack a "unit", "storm" - go at
+        a unit that stands among walls, a lord -, or attack a "building", each by its number, "dig" the moat marked at a tile or
+        "fill" in the one that lies there. For each of them, in their order, what became of it (Told); NoAnswer when the bridge did
+        not take every one of them into its queue.
         The bridge gives the game one of them a tick. Handed over one by one, each waited for the answer to the one
         before it: the last of six came 20 to 33 ticks after the first at 40 ticks a second (befehle_warten.txt in
         belege/2026-12-26_raubzug) - too late for men who are to be at their houses together.
-        A walk goes straight to the nearest tile the game takes (targets), with no stop order before it. Measured
-        24.12.2026 (team probe 2, step 3g): a monk called back from an attack walked home on this order alone; while he
-        walked, his state and his target still read as the attack. Whether such a unit turns to that target again once
-        it is home has not been seen.
+        A walk goes straight to the nearest tile the game takes (targets). Whoever has been sent at a unit stops first (halt): his group
+        keeps it as its target, and as soon as it walks somewhere else the game sends all of them at it again (READ,
+        updateTribeCombatStanceBehavior 0x0052A7D0). Until 27.12.2026 she called her men back with the walk alone. Of 1,267 men
+        seen on their way in ten records 87 had turned round to whom they had been sent at before (hinausgeworfen_weit.txt in
+        belege/2026-12-26_raubzug), and in team probe 67 those of one place ran at the same two archers three times.
+        Who is to storm stops first when he walks, and when all of them stand they hear it together. An order that finds a man in the
+        middle of a step leads him one tile beside the way the game has found for him, all the way (READ, 0x0053D3D0), and where
+        a wall stands on that tile an assassin climbs it (0x00497280). In 18 matches 109 of 429 who heard the order at a lord while
+        they walked hung on a wall before him though a way on foot was open, and 2 of 38 who stood (stehend_laufend.txt in
+        belege/2026-12-27_klettern/daten/marsch).
         To "run" is for men who were raised and have not been sent at an enemy yet. The game lets them run, and leads them home
         from whatever tile they come to, unless their owner has set the point there where his recruits assemble. The bridge does
         the like (its "halten"): it leads them to that tile again as soon as the game leads them away, until they hear another
@@ -838,9 +931,10 @@ class Hands:
         36, kind 9). Measured 24.12.2026 (team probe 11): the game took the order for three slaves 114 tiles away, and
         they walked to the tiles before its door by themselves. A slave lights the building he attacks.
         A unit is attacked in parts of a few men (in_parts): only so all of them have it as their target."""
+        self.stopped = None
         walks = [(units, aim) for units, what, aim in orders if what in TO_A_TILE]
         spots = iter(self.targets(walks) if walks else ())
-        told, go, kept = [], [], []
+        told, go, kept, goes = [], [], [], []
         whose = []  # for every command the number of the order it belongs to
         for units, what, aim in orders:
             if what in TO_A_TILE:
@@ -848,16 +942,20 @@ class Hands:
                 if aim is None:
                     told.append(Told("no_way"))
                     continue
+            goes.append((units, what, aim))
             told.append(Told("queued", aim if what in TO_A_TILE else None))
             if what == "run":
                 kept.append({"halten": {"nr": list(units), "x": aim[0], "y": aim[1]}})
                 continue
-            to, value = AIMS[what], aim if what in ("unit", "building") else list(aim)
-            for part in in_parts(units) if what == "unit" else [list(units)]:
+            to, value = AIMS[what], aim if what in (*AT_UNITS, "building") else list(aim)
+            for part in in_parts(units) if what in AT_UNITS else [list(units)]:
                 go.append({"player": self.slot, "angriff": {"einheiten": part, to: value}})
                 whose.append(len(told) - 1)
         if not go and not kept:
             return told
+        first = self.in_the_middle(goes)
+        if first:
+            self.halt(first)
         straight = [{"laufDirekt": True}] if any("lauf" in c["angriff"] for c in go) else []
         text = self.stamped(self.send(kept + straight + go))
         if len(KEPT.findall(text)) < len(kept):
@@ -967,6 +1065,10 @@ class Press:
         self.blows = {}  # place -> {whom they strike: for how many ticks, all of them together} since her brain asked last
         self.again = {}  # place -> {number: how often he has heard his order again since her brain asked last}
         self.unstamped = self.trouble = None  # what ended it, what went wrong: her brain says it
+        # place -> {number: tile}: who is to walk to a tile or to wait on it; her brain puts a new table there at every look
+        self.stays, self.sending = {}, threading.Lock()
+        self.kept = None  # the tick at which it last looked whether they are there
+        self.astray = {}  # number -> (the tile he stands on instead, for how many looks)
         self.somebody, self.over = threading.Event(), False
         self.works = False  # whether its loop runs: without it her brain has to raise her men itself, at its looks
         self.levies = {}  # place -> Levy or None: whom to raise there; her brain puts a new one there at every look
@@ -991,9 +1093,16 @@ class Press:
         self.levies[place] = levy
         self._wake()
 
+    def stay(self, place, tiles):
+        """Her brain tells who of this place is to walk to a tile or to wait on it, {number: tile}, at every look anew: they stay together.
+        Before it gives them other orders it tells that nobody is: then no order of this hand comes after those."""
+        with self.sending:
+            self.stays[place] = dict(tiles)
+        self._wake()
+
     def _wake(self):
-        """Its loop sleeps while nobody is out and nobody is to be raised."""
-        if any(self.out.values()) or any(self.levies.values()):
+        """Its loop sleeps while nobody is out, nobody waits anywhere and nobody is to be raised."""
+        if any(any(those.values()) for those in (self.out, self.levies, self.stays)):
             self.somebody.set()
         else:
             self.somebody.clear()
@@ -1059,27 +1168,19 @@ class Press:
             count = self.again.setdefault(place, {})
             for nr in units:
                 self.heard[nr], count[nr] = tick, count.get(nr, 0) + 1
-        read = {}
-        for line in lines:
-            for address, words in PEEKED.findall(line):
-                raw = (word.to_bytes(4, "little") for word in peeked(words))
-                read[int(address, 16)] = b"".join(raw)
-
-        def number(address, offset=0):
-            return int.from_bytes(read[address][offset : offset + 2], "little")
-
+        read = read_back(lines)
         before, self.at_work = self.at_work, {}
         for nr, (place, goal) in men.items():
             at = UNITS + nr * UNIT_SIZE
             fields = (WHO, DYING, STATE, STRIKES_AT) + ((PLACE,) if goal.to is not None else ())
             if any(at + field not in read for field in fields):
                 raise NoAnswer("PEEK")
-            hers = number(at + WHO) and number(at + WHO, OWNER - WHO) == place
-            if not hers or number(at + DYING):
+            hers = short(read, at + WHO) and short(read, at + WHO, OWNER - WHO) == place
+            if not hers or short(read, at + DYING):
                 continue
-            state, foe = number(at + STATE), number(at + STRIKES_AT)
+            state, foe = short(read, at + STATE), short(read, at + STRIKES_AT)
             if goal.to is not None and nr not in self.heard:
-                here = [number(at + PLACE, byte) // EIGHTHS for byte in (0, 2)]
+                here = [short(read, at + PLACE, byte) // EIGHTHS for byte in (0, 2)]
                 if state != RALLIES or distance(here, goal.to) <= AT_HIM:
                     self.held[nr] = place, goal
                 continue
@@ -1092,6 +1193,61 @@ class Press:
                 continue
             self.held[nr] = place, goal
         self._count_blows(before, since)
+
+    def keep_together(self, tick):
+        """Whoever stands on another tile than the one he is to share with others hears the order to walk there again.
+
+        READ in the game's code: a man who has nothing to do goes through a row of pictures, 174 to 264 ticks long. When it is over,
+        everybody who is not the first on his tile is sent to a free one near it (UpdateAssassin 0x005744D0, moveToFreeTileNearby
+        0x0054C610). By the bridge's order a man walks as somebody who has nothing to do: his row runs on under way, and he is sent
+        aside at any time. In ten matches of 27.12.2026 that happened to 66 of 1,267 men she had just sent somewhere, and of two
+        who stood on one tile she had sent them to one was gone after 55 to 275 ticks (hinausgeworfen_weit.txt and entstacken.txt in
+        belege/2026-12-26_raubzug).
+        So she tells him again as soon as he stands, as a human clicks again (docs/FAIRNESS.md, R1 and R5); a look and a step later he is
+        back. Nothing is written into the game (R2). Who walks is let go to the end of his step or his way first: in the middle of a
+        step an order leads him one tile beside it (Hands.order). Who is to go there already may wait for those before him to
+        set off, and hears it only when he has not moved since the last look. Who does not get there hears it less and less often."""
+        self.kept, before, self.astray = tick, self.astray, {}
+        men = {
+            nr: (place, tuple(tile))
+            for place, tiles in list(self.stays.items())
+            for nr, tile in tiles.items()
+        }
+        if not men:
+            return
+        go = []
+        for nr in men:
+            at = UNITS + nr * UNIT_SIZE
+            go += [{"peek": at + WHO, "worte": 3}, {"peek": at + TILE, "worte": 2}]
+            go += [{"peek": at + field, "worte": 1} for field in (DYING, STATE, WALKS)]
+        read, back = read_back(self.send(go)), {}
+        if any(one["peek"] not in read for one in go):
+            raise NoAnswer("PEEK")
+        for nr, (place, tile) in men.items():
+            at = UNITS + nr * UNIT_SIZE
+            hers = short(read, at + WHO) and short(read, at + WHO, OWNER - WHO) == place
+            if not hers or short(read, at + DYING) or short(read, at + WALKS):
+                continue
+            x, y, *goes = (short(read, at + TILE, byte) for byte in (0, 2, 4, 6))
+            here = x, y
+            if here == tile or short(read, at + STATE) not in FREE:
+                continue
+            stood, looks = before.get(nr, (None, 0))
+            looks = looks + 1 if stood == here else 1
+            self.astray[nr] = here, looks
+            # at the first of these looks, the second, the fourth, the eighth
+            if looks & (looks - 1) == 0 and (looks > 1 or tuple(goes) != tile):
+                back.setdefault((place, tile), []).append(nr)
+        with self.sending:  # nobody whom her brain is just giving another order
+            go = []
+            for (place, tile), units in back.items():
+                still = [nr for nr in units if tuple(self.stays.get(place, {}).get(nr, ())) == tile]
+                if still:
+                    order = {"einheiten": still, "lauf": list(tile)}
+                    go.append({"player": place, "angriff": order})
+            lines = self.send([{"laufDirekt": True}, *go]) if go else []
+        if any(UNSTAMPED in line for line in lines):
+            raise NotStamped(" ".join(lines))
 
     def raise_men(self, tick):
         """Whoever has come to her fires since the last count, for every place with a levy: one question how many sit there and what
@@ -1157,12 +1313,20 @@ class Press:
 
     def counts(self, view):
         """The tick of this view when it is time to count the peasants at her fires again, else None."""
-        if view is None or view.get("view") != MATCH_VIEW:
+        return self._time(view, self.calls or any(self.levies.values()), self.counted, COUNTS)
+
+    def parts(self, view):
+        """The tick of this view when it is time to look whether those who share a tile are there, else None."""
+        return self._time(view, any(self.stays.values()), self.kept, ASIDE)
+
+    @staticmethod
+    def _time(view, wanted, last, every):
+        """The tick of this view of a match when something she wants comes round again: `every` so many ticks, `last` at that one."""
+        if not wanted or view is None or view.get("view") != MATCH_VIEW:
             return None
-        if not self.calls and not any(self.levies.values()):
-            return None
-        since = None if self.counted is None else view["tick"] - self.counted
-        return view["tick"] if since is None or since < 0 or since >= COUNTS else None
+        since = None if last is None else view["tick"] - last
+        # a tick before the last one is another match, or a saved game that was loaded
+        return view["tick"] if since is None or since < 0 or since >= every else None
 
     def due(self, view):
         """The tick of this view when it is time for a question, else None: in a match, at once when somebody is held up, else
@@ -1184,7 +1348,11 @@ class Press:
             while self.somebody.wait() and not self.over:
                 view = next_view()
                 try:
-                    for due, turn in ((self.due, self.turn), (self.counts, self.raise_men)):
+                    for due, turn in (
+                        (self.due, self.turn),
+                        (self.counts, self.raise_men),
+                        (self.parts, self.keep_together),
+                    ):
                         tick = due(view)
                         if tick is not None:
                             turn(tick)
@@ -1194,6 +1362,7 @@ class Press:
                 except Exception as error:  # her brain says it and goes on without this hand
                     self.trouble = "%s: %s" % (type(error).__name__, error)
                     self.out, self.held, self.levies, self.calls = {}, {}, {}, {}
+                    self.stays = {}
                     self.somebody.clear()
         finally:
             self.works = False

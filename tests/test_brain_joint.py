@@ -71,6 +71,20 @@ def test_they_are_ready_when_all_of_them_together_are_enough():
     assert ready(17, latest=150) == 150 and ready(17, latest=149) == math.inf
 
 
+def test_when_some_fall_in_the_meantime_they_are_ready_later_or_never():
+    homes = [home(10, means=MEANS | {"gold": 9000})]  # one in 50 ticks
+
+    def ready(number, falls):
+        return joint.ready(number, homes, aims.assassin.COSTS, 9600, falls)
+
+    assert ready(20, 0.0) == 500 and ready(10, 0.01) == 0
+    assert ready(20, 0.01) == 1000, "every second one makes up for one who falls"
+    assert ready(20, 0.03) == math.inf
+    # with the gold for four more and nothing to come they are most after 200 ticks, and fewer from then on
+    homes = [home(10, means=MEANS | {"gold": 240, "income": 0.0})]
+    assert ready(12, 0.005) == 150 and ready(13, 0.005) == 200 and ready(14, 0.005) == math.inf
+
+
 # --- what it brings ---
 
 
@@ -79,7 +93,7 @@ def test_a_lord_whom_neither_of_them_brings_down_falls_to_both():
     for have in (12, 13):
         alone = aims.Aims().choose(s, have)
         assert not [aim for aim in (alone.now, alone.more) if aim and aim.what == "lord"]
-    ((rate, aim),) = storms(s, have=12)
+    rate, aim = storms(s, have=12)[-1]
     assert (aim.enemy, aim.what, aim.men, aim.every) == (HIS, "lord", 12, 25)
     assert aim.chance > 0.5 and rate > 0
     # twelve of them are hers: so much of what it brings, and of those who fall
@@ -87,11 +101,31 @@ def test_a_lord_whom_neither_of_them_brings_down_falls_to_both():
 
 
 def test_it_takes_as_long_as_the_one_who_comes_from_farthest():
-    near, far = (storms(look(homes={SECOND: home(at=at)}))[0][1].work for at in (THERE, WAY_OFF))
+    near, far = (storms(look(homes={SECOND: home(at=at)}))[-1][1].work for at in (THERE, WAY_OFF))
     pace = aims.Aims().pace(look(), field.HOME) * aims.assassin.WINDING
     assert far - near == pytest.approx(
         aims.apart(WAY_OFF, KEEP) * pace - max(aims.apart(THERE, KEEP) * pace, near_walk())
     )
+
+
+def test_when_they_set_off_now_it_may_begin_before_the_last_ones_are_there():
+    """In nine team probes the two castles stood 59 to 63 tiles apart and 160 to 220 from her keeps. Whoever had felled the first lord
+    waited for the others until 28.12.2026."""
+    near, few = {ME: [home(43, at=(KEEP[0] - 60, KEEP[1]))]}, home(4, at=WAY_OFF)
+    s = look(his=40, homes={SECOND: few}, camps=near)
+    found = storms(s, have=5)
+    works = [aim.work for _, aim in found]
+    assert {(aim.waits, aim.every) for _, aim in found} == {(0, 52)} and works == sorted(works)
+    best = max(found, key=lambda one: one[0])[1]
+    assert best is found[0][1] and best.chance > 0.9
+    assert works[-1] - works[0] > 500, "from her keep and from the other one it is much farther"
+
+
+def test_who_comes_later_is_so_many_steps_behind_when_it_begins():
+    walks, men = [2000.0, 900.0, 2100.0, 950.0], [5.4, 43.0, 0.6, 2.0]
+    assert joint.begins(walks, men) == [900.0, 950.0, 2000.0], "nobody comes from the third place"
+    assert joint.late(walks, men, 900.0, 16) == {math.ceil(1100 / 16): 5, 4: 2}
+    assert joint.late(walks, men, 2000.0, 16) == {}
 
 
 def near_walk():
@@ -104,7 +138,8 @@ def test_who_can_still_be_raised_until_then_goes_with_them():
     rich = MEANS | {"gold": 9000}
     s = look(means=rich, homes={SECOND: home(means=rich)})
     found = storms(s, have=2)
-    assert len({aim.every for _, aim in found}) == len(found) > 1, "each number of them once"
+    later = [aim.every for _, aim in found if aim.waits]
+    assert len(set(later)) == len(later) > 1, "each number of them once"
     for rate, aim in found:
         # both places get one in 50 ticks: at 2 + 10 men the same number comes to each of them
         assert aim.men == 2 + aim.waits // 50 and aim.every == 12 + 2 * (aim.waits // 50)
@@ -123,8 +158,9 @@ def test_his_castle_is_reckoned_as_it_will_be_when_they_get_there():
 
     reckons.castle = told
     waits = [aim.waits for _, aim in joint.storms(aims, reckons, s, HIS, 2, 0)]
-    # first of all as if they set off at once, to know how many it takes
-    assert [then - asked[0] for then in asked[1:]] == waits and max(waits) > 0
+    # first of all as if they set off at once, to know how many it takes; then when those with the shorter way are there
+    assert asked[1] < asked[0] and waits[:2] == [0, 0] and max(waits) > 0
+    assert [then - asked[0] for then in asked[2:]] == waits[1:]
 
 
 def test_men_cost_every_place_what_they_would_bring_otherwise():
@@ -178,8 +214,7 @@ def test_a_castle_that_slaves_have_to_open_is_left_to_one_place():
 def test_who_waits_where_a_lord_has_fallen_goes_along_and_counts_for_his_own_place():
     def of_them(place, have):
         """(What the storm brings, the Aim of her own place) with ten men of this one in the field and nobody else."""
-        ((rate, aim),) = storms(look(homes={}, camps={place: [home(10)]}), have)
-        return rate, aim
+        return storms(look(homes={}, camps={place: [home(10)]}), have)[-1]
 
     rate, hers = of_them(ME, 4)
     assert (hers.men, hers.every) == (4, 14) and hers.rate == pytest.approx(rate)
@@ -190,7 +225,7 @@ def test_who_waits_where_a_lord_has_fallen_goes_along_and_counts_for_his_own_pla
     assert (hers.men, hers.every) == (0, 10) and hers.rate == pytest.approx(rate), "nobody at home"
     assert storms(look(homes={}, camps={SECOND: [home(10)]}), have=0) == [], "nobody of hers"
     # who cannot get at him does not go along, and is no part of it
-    ((rate, aim),) = storms(look(camps={ME: [home(10, reaches=(OTHER,))]}), have=6)
+    rate, aim = storms(look(camps={ME: [home(10, reaches=(OTHER,))]}), have=6)[-1]
     assert aim.every == 16 and aim.rate == pytest.approx(rate * 6 / 16)
 
 
@@ -212,7 +247,7 @@ def test_a_place_without_anybody_does_not_ask_the_others_to_go():
 
 def test_they_go_together_when_that_brings_more_than_each_of_them_does():
     s = look()
-    ((rate, aim),) = storms(s)
+    rate, aim = max(storms(s), key=lambda one: one[0])
     less, more = (dict(s, homes={SECOND: home(rate=rate * part)}) for part in (0.5, 0.7))
     alone = aims.Plan(rate=rate * 0.4)
     together = plan(less, alone=alone)
@@ -232,7 +267,7 @@ def test_which_lords_a_place_would_bring_down_by_itself():
 
 def test_a_lord_at_whom_two_places_would_go_by_themselves_is_paid_for_only_once():
     s = look()
-    ((rate, aim),) = storms(s)
+    rate, aim = max(storms(s), key=lambda one: one[0])
 
     def alone(part, enemy=HIS, houses=0.0):
         """A place that would go at a lord by itself, and at houses besides: parts of what the storm of both brings."""
@@ -258,7 +293,7 @@ def test_a_lord_at_whom_two_places_would_go_by_themselves_is_paid_for_only_once(
 
 def test_what_those_in_the_field_would_do_by_themselves_counts_too():
     s = look()
-    ((rate, aim),) = storms(s)
+    rate, aim = max(storms(s), key=lambda one: one[0])
     alone = aims.Plan(rate=rate * 0.4)
     for place in (ME, SECOND):
         less, more = (dict(s, camps={place: [home(0, rate=rate * part)]}) for part in (0.5, 0.7))

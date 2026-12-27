@@ -97,6 +97,7 @@ SEEN = ((28, 0.2), (23, 0.4), (20, 0.65), (18, 1.0))
 # It ended at 26 until 27.12.2026. So most of her men waited 26 or 27 tiles from the nearest of his soldiers, and there 26 of the 34
 # fell who fell while they waited: 1.14 health in a tick, 0.11 at 28 and 29 tiles, 0.08 at 30 and 31 (warten_stufen_28_46.txt)
 SURELY = (0.0, *(share for _, share in SEEN))
+CLOSE = 2  # source: SEEN - from this stretch on his soldiers are within 23 tiles (Scene.quiet)
 SHOWS = 3  # source: the same - who is so surely seen counts as one the shooters shoot at when a wave is played forward (wave.py)
 STRUCK = 20  # source: ai/catalog/fight.json - what a spearman takes off an assassin in a tick when they fight ...
 STRIKES = 2  # source: ai/brain/strike.py - ... and so near he strikes at one of them
@@ -520,6 +521,12 @@ class Scene:
     def hidden(self, tile):
         """Whether nobody sees an assassin there, and nobody is about to."""
         return not self.level[ways.cell(tile)]
+
+    def quiet(self, tile):
+        """Whether an assassin who waits there fares hardly worse than out of sight: nobody is within 23 tiles of it. With his
+        soldiers 24 to 28 tiles off a waiting man lost 0.65 health a tick, farther off 0.48 and nearer than that 3.93 (27.12.2026,
+        warten_nach_naehe.txt in belege/2026-12-26_raubzug). A tile where they wait already is not left for less."""
+        return self.level[ways.cell(tile)] < CLOSE
 
     def sides(self, house):
         """[(what it costs a man in a tick, tile)] of the tiles from which a house can be torn down. They strike from its four

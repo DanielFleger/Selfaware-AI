@@ -785,13 +785,18 @@ def on_the_rest_of_her_land(p, free, taken=()):
 
 
 def farms_at(bridge):
-    return [(b["x"], b["y"]) for b in bridge.builds() if b["mapper"] == TABLE["BT_APPLEFARM"]["mapper"]]
+    return [
+        (b["x"], b["y"]) for b in bridge.builds() if b["mapper"] == TABLE["BT_APPLEFARM"]["mapper"]
+    ]
 
 
 def test_when_her_circle_is_full_she_plants_on_the_rest_of_her_own_land():
     p, said, notes, bridge, world, locked = seated()
     x, y = HOME
-    p.castles, p.reach = {2: HOME, 1: (x + 30, y)}, 30  # so near an ally's keep stands: her own land lies behind hers
+    p.castles, p.reach = (
+        {2: HOME, 1: (x + 30, y)},
+        30,
+    )  # so near an ally's keep stands: her own land lies behind hers
     places = [(x - 34 - 12 * n, y) for n in range(3)]
     free = [*places, (places[0][0], y + 2), (x + 34, y)]
     asked = on_the_rest_of_her_land(p, free, taken=places[1:2])
@@ -807,7 +812,10 @@ def test_when_her_circle_is_full_she_plants_on_the_rest_of_her_own_land():
 
 def test_her_own_land_ends_where_another_keep_is_nearer():
     assert hands.own_land((200, 200), []) == max(
-        hands.distance((200, 200), (x, y)) for x in range(0, 400, 5) for y in range(0, 400, 5) if hands.on_the_map(x, y)
+        hands.distance((200, 200), (x, y))
+        for x in range(0, 400, 5)
+        for y in range(0, 400, 5)
+        if hands.on_the_map(x, y)
     )
     around = [(200 + 60 * dx, 200 + 60 * dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1) if dx or dy]
     assert 25 <= hands.own_land((200, 200), around) < 30
@@ -3255,6 +3263,35 @@ def test_an_order_to_run_stands_in_the_record_and_the_look_goes_on():
     assert runs["runs"] is True and "runs" not in goes and runs["to"] == goes["to"] == list(at)
 
 
+def test_who_goes_at_a_lord_hears_it_standing_and_everybody_else_as_he_is():
+    p, _said, notes, *_ = seated()
+    asked = []
+    p.hands.order = lambda told: (
+        asked.extend(told) or [run.hands.Told("queued", None, 1)] * len(told)
+    )
+    p.council.struck = {900: (40, 0), 701: (40, 0)}
+    for target, reason in ((900, "strike_lord"), (701, "strike_guards")):
+        because = {"reason": reason, "place": 1}
+        order = dict(verb="attack", mode="strike", units=[30], target=target, because=because)
+        p.hand_on(40, [order], {30: HOME})
+    assert [what for _units, what, _aim in asked] == ["storm", "unit"]
+    assert p.council.struck == {900: (40, 1), 701: (40, 1)}, "both stand in the queue"
+    assert [o["target"] for o in orders(notes, "attack")] == [900, 701]
+
+
+def test_whom_she_stopped_before_an_order_stands_in_the_record():
+    p, _said, notes, *_ = seated()
+    at = (HOME[0] + 9, HOME[1])
+    walk = dict(verb="move", mode="strike", units=[30, 31], to=at)
+    walk["because"] = {"reason": "strike_waits", "place": 1}
+    for stopped in (([30], 17), None):
+        p.hands.stopped = stopped
+        p.hands.order = lambda told: [run.hands.Told("queued", at)] * len(told)
+        p.hand_on(40, [walk], {30: HOME, 31: HOME})
+    (halted,) = [event for event in notes.of("event") if event["name"] == "halted"]
+    assert (halted["units"], halted["ticks"]) == ([30], 17)
+
+
 def monks(count, at=HOME, owner=2, first=30):
     return [(first + i, owner, MONK, at[0] + i, at[1]) for i in range(count)]
 
@@ -4865,19 +4902,23 @@ def test_a_hunt_for_soldiers_who_stand_away_is_said_and_noted_once():
     for tick in (2000, 2010):
         p.step(scene(tick, world, monks(1) + there + [*strays, (90, 1, 72, *strays[0][3:])]))
     assert [text for text in said if "Soldaten von Platz 1 los" in text] == [
-        "Takt 2000: 6 Meuchelmörder gehen zusammen auf 3 Soldaten von Platz 1 los, die abseits stehen: Lanzenträger (2 mal), "
-        "Schleuderer. Die haben ihn 68 Gold gekostet, und ohne sie hat es ihr Sturm auf seinen Lord leichter."
+        "Takt 2000: 3 Meuchelmörder gehen zusammen auf 3 Soldaten von Platz 1 los, die abseits stehen: Lanzenträger (2 mal), "
+        "Schleuderer. Die haben ihn 68 Gold gekostet, und ohne sie hat es ihr Sturm auf seinen Lord leichter. Die anderen 3 "
+        "warten solange zusammen."
     ]
     (noted,) = [event for event in notes.of("event") if event["name"] == "strike_hunt"]
     assert (noted["against"], noted["worth"]) == (1, 2 * 28 + 12) and 0 < noted["gold"] < 68
-    assert noted["goals"] == [[80, 24], [81, 24], [90, 72]] and len(noted["units"]) == 6
+    assert noted["goals"] == [[80, 24], [81, 24], [90, 72]] and len(noted["units"]) == 3
     assert noted["fall"] >= 0 and noted["ticks"] > 0
     # she says it once, not again with each of their orders
     assert not [text for text in said if "strike_hunts" in text]
     # and what she held against each other is in the record
     (thinks,) = [event for event in notes.of("event") if event["name"] == "strike_thinks"]
-    assert (thinks["does"], thinks["against"], thinks["units"]) == ("hunt", 1, noted["units"])
-    assert thinks["hunt"] > max(thinks["now"], thinks["later"], thinks["wave"]) and "ticks" in thinks
+    assert (thinks["does"], thinks["against"], len(thinks["units"])) == ("hunt", 1, 6)
+    assert set(thinks["units"]) > set(noted["units"])
+    assert (
+        thinks["hunt"] > max(thinks["now"], thinks["later"], thinks["wave"]) and "ticks" in thinks
+    )
 
 
 def test_when_they_set_off_for_his_lord_she_says_how_likely_he_falls_and_what_else_there_was(
