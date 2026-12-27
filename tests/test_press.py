@@ -250,6 +250,40 @@ def test_a_number_somebody_else_has_by_now_has_heard_nothing_yet():
     assert game.told == [(2, [10], LORD)] * 2
 
 
+def test_it_counts_for_how_long_her_men_strike_at_whom_they_were_sent_at():
+    game = Game(
+        u10=(2, FIGHTS, LORD), u11=(2, FIGHTS, LORD), u12=(2, FIGHTS, OTHER), u13=(3, FIGHTS, LORD)
+    )
+    hand = press(game, p2=dict.fromkeys((10, 11, 12), AT_LORD), p3={13: AT_LORD})
+    hand.turn(100)
+    assert hand.struck(2) == {}, "since when they strike nobody knows at the first look"
+    hand.turn(106)
+    # one has fallen, and one has got at him: each of them half of that time
+    game.units[11], game.units[12] = [2, FIGHTS, LORD, 1], [2, FIGHTS, LORD, 0]
+    hand.turn(116)
+    assert hand.struck(2) == {LORD: 2 * 6 + 10 + 10 / 2 + 10 / 2} and hand.struck(3) == {LORD: 16}
+    assert hand.struck(2) == {}, "it is told once"
+    hand.turn(120)
+    assert hand.struck(2) == {LORD: 2 * 4}
+
+
+@pytest.mark.parametrize("then", [100 + hands.STEADY + 1, 60])
+def test_after_a_long_gap_or_an_earlier_match_it_counts_no_blows(then):
+    hand = press(Game(u10=(2, FIGHTS, LORD)), p2={10: AT_LORD})
+    hand.turn(100)
+    hand.turn(then)
+    assert hand.struck(2) == {}
+    hand.turn(then + SOON)
+    assert hand.struck(2) == {LORD: SOON}
+
+
+def test_who_tears_down_a_house_strikes_nobody():
+    hand = press(Game(u10=(2, FIGHTS, 77)), p2={10: hands.Goal("building", 77, True)})
+    hand.turn(100)
+    hand.turn(100 + SOON)
+    assert hand.struck(2) == {}
+
+
 def test_how_often_they_had_to_hear_it_is_told_once():
     game = Game(u10=(2, FIGHTS, OTHER))
     hand = press(game, p2={10: AT_LORD})
@@ -358,6 +392,25 @@ def test_her_brain_tells_who_is_out_for_what_and_writes_down_who_had_to_hear_it_
     game.shows = dict(game.eye(), view=3)  # a menu
     table.step(game.eye())
     assert hand.out == {2: {}, 3: {}}
+
+
+def test_her_brain_hears_for_how_long_they_have_struck_whom_and_each_place_of_its_own_men(match):
+    game, table, said, notes, ended = match(questions=0)
+    hand = hands.Press(lambda commands: pytest.fail("the test asks nothing"))
+    for player in table.players.values():
+        player.press = hand
+    hand.blows = {2: {LORD: 40.0}, 3: {LORD: 8.0}}
+    table.step(game.eye())
+    # as long as it does not work her brain reckons that by who stands beside him
+    assert ["blows" in player.pictured for player in table.players.values()] == [False, False]
+    hand.works = True
+    game.now += 10 * run.GLANCE
+    table.step(game.eye())
+    assert {place: player.pictured["blows"] for place, player in table.players.items()} == {
+        2: {LORD: 40.0},
+        3: {LORD: 8.0},
+    }
+    assert hand.blows == {}
 
 
 def test_a_new_place_of_hers_gets_the_same_quick_hand():

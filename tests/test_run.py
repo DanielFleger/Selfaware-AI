@@ -763,6 +763,56 @@ def test_without_wood_she_builds_nothing_and_asks_the_game_for_no_place():
     assert bridge.builds() == [] and bridge.searches() == []
 
 
+def on_the_rest_of_her_land(p, free, taken=()):
+    """The bridge says that no farm has room in the circle she searches; on her whole land these places are free. Of those the game does
+    not take the `taken` any more. Returns how often she asked for all of it, by how far that went."""
+    asked, near = [], p.hands.place
+
+    def place(building, around, skip=(), reach=400, fits=None, known=None):
+        if building["mapper"] != TABLE["BT_APPLEFARM"]["mapper"]:
+            return near(building, around, skip, reach, fits, known)
+        return tuple(around) if reach == 0 and tuple(around) not in taken else None
+
+    def free_ground(_read, building, side, around, reach):
+        asked.append(reach)
+        rows = [["-"] * 400 for _ in range(400)]
+        for x, y in free:
+            rows[y][x] = "+"
+        return (0, 0), ["".join(row) for row in rows]
+
+    p.hands.place, p.hands.free_ground = place, free_ground
+    return asked
+
+
+def farms_at(bridge):
+    return [(b["x"], b["y"]) for b in bridge.builds() if b["mapper"] == TABLE["BT_APPLEFARM"]["mapper"]]
+
+
+def test_when_her_circle_is_full_she_plants_on_the_rest_of_her_own_land():
+    p, said, notes, bridge, world, locked = seated()
+    x, y = HOME
+    p.castles, p.reach = {2: HOME, 1: (x + 30, y)}, 30  # so near an ally's keep stands: her own land lies behind hers
+    places = [(x - 34 - 12 * n, y) for n in range(3)]
+    free = [*places, (places[0][0], y + 2), (x + 34, y)]
+    asked = on_the_rest_of_her_land(p, free, taken=places[1:2])
+    more = settled({"2:32": 11}, {"2:13": 11})
+    p.step(scene(5, world, wood=50, peasants=3, **more))
+    # the nearest first, none over another one, not where the game takes none any more, and none on the other's land
+    assert farms_at(bridge) == [places[0], places[2]]
+    assert len(asked) == 1 and asked[0] > p.reach
+    # that is all of it: she asks for it again a year later
+    assert p.far_field(4 + run.ASKED_AGAIN, HOME, None) is None and len(asked) == 1
+    assert p.far_field(5 + run.ASKED_AGAIN, HOME, None) == places[0] and len(asked) == 2
+
+
+def test_her_own_land_ends_where_another_keep_is_nearer():
+    assert hands.own_land((200, 200), []) == max(
+        hands.distance((200, 200), (x, y)) for x in range(0, 400, 5) for y in range(0, 400, 5) if hands.on_the_map(x, y)
+    )
+    around = [(200 + 60 * dx, 200 + 60 * dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1) if dx or dy]
+    assert 25 <= hands.own_land((200, 200), around) < 30
+
+
 def test_she_looks_no_farther_than_the_nearest_other_castle_is_away():
     bridge = Bridge(free=0)
     p, said = taken_over(bridge)
@@ -4502,7 +4552,12 @@ def on_raid(notes):
     ]
 
 
-def test_her_slaves_go_together_at_what_costs_the_enemy_most_and_she_says_what_she_reckons():
+def test_her_slaves_go_together_at_what_costs_the_enemy_most_and_she_says_what_she_reckons(
+    monkeypatch,
+):
+    # an enemy who raises nobody after the start
+    never = {True: [(0, 4)], False: [(0, 0)]}
+    monkeypatch.setattr(run.army.raid.garrison, "TABLES", {2: never})
     p, said, notes, bridge, world, locked = seated()
     world.buildings = his_houses((45, "BT_GRANARY", GRANARY_1), (46, "BT_WOODCUTTERSHUT", MARKET_1))
     x, y = GRANARY_1
@@ -4745,12 +4800,12 @@ def before_his_castle(p, world):
     return assassins(at=(270, 185))
 
 
-def test_her_assassins_set_off_together_from_station_to_station_and_she_says_so_once():
+def test_her_assassins_set_off_together_and_she_says_so_once():
     p, said, notes, bridge, world, locked = seated()
     world.buildings = his_houses(*HIS_CASTLE)
     p.step(scene(3, world, monks(1) + assassins()))
     way = p.council.strikes.squads[0].route
-    p.step(scene(33, world, monks(1) + [unit + (101, *way[0]) for unit in assassins()]))
+    p.step(scene(33, world, monks(1) + [unit + (101, *way[-1]) for unit in assassins()]))
     (line,) = [text for text in said if "Meuchelmörder" in text]
     assert line.startswith(
         "Takt 3: 6 Meuchelmörder ziehen zusammen gegen die Gebäude von Platz 1. An seiner Burg stehen jetzt 0"
@@ -4760,7 +4815,8 @@ def test_her_assassins_set_off_together_from_station_to_station_and_she_says_so_
     assert (sent["aim"], sent["chance"]) == ("houses", 0) and sent["gold"] > 0
     (told,) = [o for o in orders(notes, "move") if o["mode"] == "strike"]
     assert told["units"] == sent["units"] and told["because"]["reason"] == "strike_gathers"
-    assert (told["to"], sent["gather"]) == (list(way[0]), list(way[-1]))
+    # nothing is in their way there: they hear at once where they gather
+    assert len(way) > 1 and told["to"] == sent["gather"] == list(way[-1])
     front = p.fronts[2]  # for her other places: six of them are on their way to him
     ((ticks, number),) = front.comes[1]
     assert front._replace(home=None) == Front({1: 6}, {}, {}, comes={1: [(ticks, 6)]})
@@ -4841,14 +4897,15 @@ def test_when_they_set_off_for_his_lord_she_says_how_likely_he_falls_and_what_el
     assert first[2] <= len(sent["units"]) == 20
 
 
-def a_storm(left=105000.0, luck=None, hers=16):
+def a_storm(left=105000.0, luck=None, hers=16, why=None):
     """What strike.py hands on of a storm (Press) at a lord with 105000 health: reckoned with 900 gold, 8 of 10 cases, 3 men and
     700 ticks."""
     castle, reckoned = types.SimpleNamespace(goal=105000.0), (900.0, 0.8, 3.0, 700.0)
     press = run.army.strike.Press(
         5, [(1, 1)], castle, [(0, 15000)] * 20, reckoned, 1000, full=105000.0
     )
-    press.left, press.luck, press.hers = left, luck, hers
+    press.left, press.luck, press.hers, press.why = left, luck, hers, why
+    press.went = set(range(hers))
     return press
 
 
@@ -4879,6 +4936,20 @@ def a_storm(left=105000.0, luck=None, hers=16):
             90000,
         ),
         (
+            "breaks_off",
+            [1, 2],
+            a_storm(why="moved"),
+            "Ihre 2 Meuchelmörder lassen vom Lord von Platz 1 ab: Er steht jetzt woanders. Sie suchen den Weg zu ihm neu.",
+            105000,
+        ),
+        (
+            "breaks_off",
+            [1, 2],
+            a_storm(why="stuck"),
+            "Ihre 2 Meuchelmörder lassen vom Lord von Platz 1 ab: Sie kommen nicht an ihn heran.",
+            105000,
+        ),
+        (
             "wins",
             [1, 2, 3],
             a_storm(400.0, luck=1.25),
@@ -4904,6 +4975,15 @@ def test_what_became_of_a_storm_she_says_and_writes_down(how, units, press, line
     (told,) = [event for event in notes.of("event") if event["name"].startswith("storm_")]
     assert (told["name"], told["units"], told["against"]) == ("storm_" + how, units, 1)
     assert (told["health"], told["luck"], told["chance"]) == (health, press.luck, 0.8)
+
+
+def test_who_came_later_counts_among_those_who_went_at_him():
+    """Of 44 of them 53 were alive, she said in probe 45 (27.12.2026)."""
+    p, said, *_ = seated()
+    press = a_storm(luck=0.8)
+    press.went |= set(range(16, 30))
+    p.storms_out(900, [(1, "wins", list(range(21)), press)])
+    assert "Von 30 Meuchelmördern leben noch 21." in said[0]
 
 
 def test_what_a_storm_has_taught_her_she_knows_in_this_match_and_in_the_next_one(tmp_path):
@@ -5016,39 +5096,95 @@ def test_what_she_has_for_the_men_of_a_strike():
     p, said, notes, bridge, world, locked = seated(first={"gold": reserve + 900})
     guard, more = archers(run.army.GUARD_SIZE - 2), {"popularity": 100, **settled()}
     p.muster = lambda view, picture: None  # nobody is recruited, and what is open stays open
+    p.pays = lambda tick, gold: None  # and what she builds here is another test's
     p.lead = lambda view, picture: seen.append(picture["means"])
-    # her first look, 60 gold more, 100 spent, 40 more
-    for tick, gold in ((3, 900), (103, 960), (203, 860), (303, 900)):
+    # her first look, 60 gold more, 100 less, 140 more: at a look she knows what came in until the one before
+    for tick, gold in ((3, 900), (103, 960), (203, 860), (303, 1000), (403, 900)):
         p.step(scene(tick, world, guard, gold=reserve + gold, peasants=3, **more))
-    assert [means["gold"] for means in seen] == [900, 960, 860, 900]
-    assert [round(means["income"] * MONTH) for means in seen] == [0, 60, 60, 100]
+    assert [means["gold"] for means in seen] == [900, 960, 860, 1000, 900]
+    assert [round(means["income"] * MONTH) for means in seen] == [0, 0, 60, 0, 100]
     assert seen[-1]["arrivals"] == run.army.ticks_per_peasant(100)
-    # what her defence lacks comes first, and what came in longer than a month ago does not count
+    # what her defence lacks comes first
     p.open_needs = [
         {"purpose": "defence", "unit_type": SWORDSMAN, "missing": 2},
         {"purpose": "keep_guard", "unit_type": ARCHER, "missing": 2},  # these come last
     ]
     p.step(scene(MONTH + 200, world, guard, gold=reserve + 900, peasants=3, **more))
     assert seen[-1]["gold"] == 900 - 2 * run.army.PRICE[SWORDSMAN]
-    assert round(seen[-1]["income"] * MONTH) == 40
+
+
+def worth_at(looks, paid=(), prices=None):
+    """Her income for a game month, by what her gold and her goods were at these looks [(tick, gold, goods)]."""
+    p, *_ = seated()
+    p.prices, p.paid = prices or {W.WOOD: 1.0, W.FRUIT: 4.0}, []
+    p.wealth = [(tick, gold + p.goods_worth(goods)) for tick, gold, goods in looks]
+    for tick, gold in paid:
+        p.pays(tick, gold)
+    return round(p.income() * MONTH)
+
+
+def test_what_came_in_and_was_spent_at_once_is_her_income_too():
+    looks = [(1000, 100, {}), (1000 + MONTH, 40, {})]
+    assert worth_at(looks) == 0
+    # three men for 60 gold each in that month; what she orders at the last look does not show yet
+    assert worth_at(looks, paid=[(1000, 60), (1300, 60), (1799, 60), (1000 + MONTH, 60)]) == 120
+    # and what she paid before it was gone at its beginning
+    assert worth_at(looks, paid=[(999, 500), (1300, 180)]) == 120
+
+
+def test_what_she_sells_of_her_first_goods_is_no_income_but_what_her_people_bring_home_is():
+    first = (0, 1000, {W.WOOD: 100, W.FRUIT: 50, 99: 7})  # the market does not take the last ware
+    sold = (MONTH, 1300, {})
+    assert worth_at([first, sold]) == 0
+    assert worth_at([first, (MONTH, 1000, {W.WOOD: 100, W.FRUIT: 80})]) == 30 * 4
+    assert worth_at([first, (MONTH, 1000, {W.WOOD: 100, W.FRUIT: 20})]) == 0  # they ate more
+
+
+def test_her_income_is_that_of_the_last_month_and_of_no_less_than_one():
+    looks = [(0, 0, {}), (100, 700, {}), (200, 700, {}), (150 + MONTH, 710, {})]
+    # from the last look that lies a month back or more: that of tick 100
+    assert worth_at(looks) == round(10 * MONTH / (50 + MONTH))
+    assert worth_at([(100, 0, {}), (200, 40, {})]) == 40, (
+        "nobody knows whether it goes on like this"
+    )
+    assert worth_at([]) == worth_at([(100, 0, {})]) == 0
+
+
+def test_she_knows_what_she_has_paid_for_men_wood_and_buildings():
+    p, said, notes, bridge, world, locked = seated()
+    waits_for(p, 16)
+    start = {"buildings": {"2:19": 1, "2:26": 1}, "popularity": 100}
+    p.step(scene(3, world, gold=1260, peasants=5, **start))
+    wood = bridge.buys().count(W.WOOD) * run.economy.LOT * p.buying[W.WOOD]
+    assert wood > 0 and sum(gold for _, gold in p.paid) >= wood
+    p, said, notes, bridge, world, locked = seated()
+    waits_for(p, 4)
+    p.step(scene(3, world, archers(run.army.GUARD_SIZE), gold=900, peasants=4, **settled()))
+    men = sum(line["number"] for line in orders(notes, "recruit"))
+    built = (
+        [p.price[line["code"]] for line in orders(notes, "build")] if orders(notes, "build") else []
+    )
+    cost = sum(price["gold"] + price["wood"] * p.prices[W.WOOD] for price in built)
+    assert men > 0
+    assert sum(gold for _, gold in p.paid) == men * run.army.PRICE[run.army.ASSASSIN] + cost
 
 
 def test_when_all_of_a_wave_are_there_they_tear_down_and_each_house_is_said_once():
     p, said, notes, bridge, world, locked = seated()
     there = before_his_castle(p, world)
-    for tick in (2000, 2100, 2130, 2150):
+    for tick in (2000, 2100, 2130):
         p.step(scene(tick, world, monks(1) + there))
         there = as_told(notes, there)
     razed = orders(notes, "raze")
     assert {o["because"]["reason"] for o in razed} == {"strike_house"}
     assert fires_ordered(bridge) == [(o["units"], o["building"]) for o in razed]
     assert sorted((o["tick"], o["building"], len(o["units"])) for o in razed) == [
-        (2130, 45, 1),
-        (2130, 46, 1),
-        (2130, 47, 1),
+        (2100, 45, 1),
+        (2100, 46, 1),
+        (2100, 47, 1),
     ]
     assert sorted(text for text in said if "ab: " in text) == [
-        "Takt 2130: 1 Meuchelmörder reißt bei Platz 1 ab: %s." % name
+        "Takt 2100: 1 Meuchelmörder reißt bei Platz 1 ab: %s." % name
         for name in ("Hütte", "Kornspeicher", "Markt")
     ]
 
@@ -5379,7 +5515,7 @@ def test_how_much_health_a_lord_has_goes_by_who_plays_him():
     human = run.army.FIGHT["health"][run.army.LORD]
     snake = view(3, entry=GONE, sits=(3, 2))
     assert run.Player.lords_full(snake) == {1: human, 2: human * 70 // 100}
-    assert run.Player.snakes(snake) == {2} and not run.Player.snakes(view(3))
+    assert run.Player.rulers(snake) == {2: 2} and not run.Player.rulers(view(3))
     # a place that is hers by both writes was no computer player's any more when its lord appeared
     assert run.Player.lords_full(view(3)) == {1: human, 2: human}
 
@@ -5538,18 +5674,18 @@ def test_her_places_know_of_the_strikes_of_those_on_her_side(monkeypatch):
     real = run.situation.read
     monkeypatch.setattr(run.situation, "read", lambda *told: dict(real(*told), allies=[4]))
     p.council.strikes.struck = lambda: {1: 3}
-    at_him = {1: run.army.strike.Storming(3, 0.5, False, [(9, 9)], [(9, 9)])}
+    at_him = {1: run.army.strike.Storming(3, 0.5, False, [(9, 9)])}
     p.fronts = {
         2: Front({1: 3}, {}, {}, {1: 7}),
-        4: Front({1: 4, 6: 2}, {1: 1}, at_him, {1: 500}, {6: [(80, 2)]}),
+        4: Front({1: 4, 6: 2}, {1: [((9, 9), 15000)]}, at_him, {1: 500}, {6: [(80, 2)]}),
     }
     # place 3 is an enemy, also when she plays it: what its men do she sees on the map and nowhere else
-    p.fronts[3] = Front({1: 5}, {1: 1}, {6: at_him[1]}, {1: 9000}, {1: [(80, 5)]})
+    p.fronts[3] = Front({1: 5}, {1: [((8, 8), 15000)]}, {6: at_him[1]}, {1: 9000}, {1: [(80, 5)]})
     p.lead = lambda view, picture: seen.append(picture)
     seen = []
     p.step(scene(3, world, monks(1)))
     ((picture),) = seen
-    assert (picture["struck"], picture["beside"]) == ({1: 4, 6: 2}, {1: 1})
+    assert (picture["struck"], picture["beside"]) == ({1: 4, 6: 2}, {1: [((9, 9), 15000)]})
     assert (picture["stormed"], picture["out"]) == (at_him, {1: 7, 6: 2})
     assert (picture["wounds"], picture["comes"]) == ({1: 500}, {6: [(80, 2)]})
     assert picture["lords_full"] == run.Player.lords_full(view(3))
@@ -6255,7 +6391,7 @@ def test_gold_of_men_she_waits_for_buys_wood_only_for_what_brings_it_back_until_
     waits_for(p, 4)
     # 50 gold beyond her reserve: not one of the four, but the wood of a farm
     guard, gold = archers(run.army.GUARD_SIZE), run.army.GOLD_RESERVE + 50
-    p.takings, p.gold_was = [(2, income * MONTH)], gold
+    p.income = lambda: income
     p.step(scene(3, world, guard, gold=gold, peasants=1, popularity=100, **castle))
     assert bridge.recruits() == [], "she cannot pay one of them yet"
     assert (W.WOOD in bridge.buys()) is buys, why
@@ -6621,7 +6757,8 @@ def test_with_ale_in_her_store_she_builds_an_inn_when_the_tax_it_carries_pays_fo
     assert bought["because"] == {"stock": 0, "gold": rich}
     # not the gold for it beside her reserve: no inn
     p, said, notes, bridge, world, locked = comfortable(monkeypatch, known=POOR)
-    p.step(scene(3, world, guard, gold=run.army.GOLD_RESERVE + 99, wares={W.ALE: 2}, **CONTENT))
+    short = run.army.GOLD_RESERVE + p.price["BT_INN"]["gold"] - 1
+    p.step(scene(3, world, guard, gold=short, wares={W.ALE: 2}, **CONTENT))
     assert 92 not in [b["mapper"] for b in bridge.builds()]
     # a chain of hers brings more than the inn's tax: the peasant goes there
     monkeypatch.setitem(COSTS, 22, 20)

@@ -117,6 +117,7 @@ BRIDGE_RADIUS = 15  # source: logik.lua platzsuche, "tonumber(p.r) or 15" - the 
 MAP_TILES = (
     400  # source: logik.lua rohstoffkarte, default x1/y1 399 - the largest map is 400 tiles wide
 )
+LAND_STEP = 5  # source: own choice SAI 27.12.2026 - every fifth tile of a row is enough to find out how far her land goes
 FELLABLE_STATE = 2  # source: docs/research/Spielwissen.md (findTree 0x004F3B90, read 04.10.2026) - the state of a tree a woodcutter takes
 GROWN_OUT = 4  # source: the same note - trees in stage 4 are passed over
 # source: own choice SAI 26.12.2026 - free places a search asks for at once, and how many times as many when all of them were
@@ -190,6 +191,8 @@ AT_FIRE, GOLD = 136, 0x4D0 + 15 * 4
 # So many ticks pass between two counts of the peasants at her fires. source: own choice SAI 27.12.2026: the game hands out work once
 # in 200 ticks (belege/2026-12-25_eroeffnung/arbeitsvergabe_takt.txt), whoever came to the fire since then is gone after it
 COUNTS = 16
+# Between two looks that lie farther apart nobody knows who struck whom all that time: her quick hand slept, or a match was loaded.
+STEADY = 80  # source: own choice SAI 27.12.2026 - ticks; a look follows the other after EVERY // 2 of them, or a few more
 WORKED_OFF = 2  # source: hands.py, head - an order is worked off in the tick after it was queued, and one more to be sure
 STONE_TILE, IRON_TILE = (
     "b",
@@ -456,6 +459,17 @@ def apple_trees(text):
 def distance(a, b):
     """Chessboard distance, as the game's place search counts its rings."""
     return max(abs(a[0] - b[0]), abs(a[1] - b[1]))
+
+
+def own_land(home, others):
+    """How far from a keep the land goes that lies nearer to it than to any other one, in chessboard distance."""
+    found = 0
+    for y in range(0, MAP_TILES, LAND_STEP):
+        for x in range(0, MAP_TILES, LAND_STEP):
+            off = distance((x, y), home)
+            if off > found and on_the_map(x, y) and all(off < distance((x, y), o) for o in others):
+                found = off
+    return found
 
 
 def rings(tile, radius):
@@ -943,6 +957,8 @@ class Press:
         self.held = {}  # number -> (place, Goal): who was held up at the last look
         self.heard = {}  # number -> the tick at which he last heard his order again
         self.looked = None  # the tick of the last look
+        self.at_work = {}  # number -> (place, whom he struck at the last look: the one he was sent at)
+        self.blows = {}  # place -> {whom they strike: for how many ticks, all of them together} since her brain asked last
         self.again = {}  # place -> {number: how often he has heard his order again since her brain asked last}
         self.unstamped = self.trouble = None  # what ended it, what went wrong: her brain says it
         self.somebody, self.over = threading.Event(), False
@@ -986,8 +1002,26 @@ class Press:
         """{number: how often he has heard his order again} since it was asked last, for the record of the match."""
         return self.again.pop(place, {})
 
+    def struck(self, place):
+        """{the number of whom her men of this place strike: for how many ticks, all of them together} since it was asked last. Her brain
+        sees them every 50 to 300 ticks only, and in the last ones of a storm most of them fall: in probe 43 (27.12.2026) it thought
+        that all 270,000 health of a lord were gone when he had 56,000 left, and sent five men where it took twenty
+        (belege/2026-12-26_raubzug/lord_geglaubt.txt)."""
+        with self.books:
+            return self.blows.pop(place, {})
+
+    def _count_blows(self, before, since):
+        """Who struck at both looks did so all the time between them, who did at one of them for half of it."""
+        if not 0 < since <= STEADY:
+            return
+        with self.books:
+            for place, foe in [*before.values(), *self.at_work.values()]:
+                there = self.blows.setdefault(place, {})
+                there[foe] = there.get(foe, 0) + since / 2
+
     def turn(self, tick):
         """One question to the game: the order again for whom the last look found held up, and a look at everybody who is out."""
+        since = 0 if self.looked is None else tick - self.looked
         self.looked = tick
         men = {
             nr: (place, goal)
@@ -1028,6 +1062,7 @@ class Press:
         def number(address, offset=0):
             return int.from_bytes(read[address][offset : offset + 2], "little")
 
+        before, self.at_work = self.at_work, {}
         for nr, (place, goal) in men.items():
             at = UNITS + nr * UNIT_SIZE
             fields = (WHO, DYING, STATE, STRIKES_AT) + ((PLACE,) if goal.to is not None else ())
@@ -1045,9 +1080,12 @@ class Press:
             if state != FIGHTS:
                 continue
             at_work = goal.what == "unit" and foe == goal.number
+            if at_work:
+                self.at_work[nr] = place, foe
             if at_work or (foe and not goal.past) or tick - self.heard.get(nr, -EVERY) < EVERY:
                 continue
             self.held[nr] = place, goal
+        self._count_blows(before, since)
 
     def raise_men(self, tick):
         """Whoever has come to her fires since the last count, for every place with a levy: one question how many sit there and what

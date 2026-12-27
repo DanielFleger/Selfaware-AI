@@ -29,6 +29,7 @@ KEEPS = {
     4: (322, 198),
 }  # source: measured 24.12.2026 on the map Green Haven
 TEAMS = {1: 1, 2: 1, 3: 2, 4: 2}
+SNAKE = 2  # source: ai/catalog/fight.json, "lords"
 MONK, ARCHER, LORD, SPEARMAN = 37, 70, 55, 24
 SLAVE = situation.RAIDERS[0]
 HERS, ALLY, NEAREST = 2, 1, 3  # the keep of place 3 is nearer to hers than the Snake's
@@ -395,7 +396,8 @@ def picture(
     units = [unit(nr, HERS, MONK, at) for nr in melee] + [unit(1, HERS, LORD, HOME)]
     units += [unit(nr, HERS, ARCHER, HOME) for nr in ranged] + list(others)
     view = {"tick": tick, "players": players, "units": [], "buildings": []}
-    return situation.read(view, None if blind else units, keeps, HERS)
+    seen = situation.read(view, None if blind else units, keeps, HERS)
+    return dict(seen, rulers=dict.fromkeys(TEAMS, SNAKE))
 
 
 def raider(nr, place=HERS, tiles=5, kind=MONK):

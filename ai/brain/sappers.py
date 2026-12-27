@@ -61,9 +61,7 @@ class Opening(typing.NamedTuple):
 def fear(s, scene, enemy, start):
     """What slaves have to fear on the way from this tile to his castle, by the time they are there (raid.Fear)."""
     there = s["tick"] + PACE * march.apart(start, s["keeps"][enemy])
-    houses = (s.get("houses") or {}).values()
-    camps = [house.corner for house in houses if house.kind == raid.CAMP]
-    return raid.Fear(scene, s.get("foes", ()), (), s["tick"], there, camps)
+    return raid.Fear(scene, s.get("foes", ()), (), s["tick"], there, raid.camps_of(s))
 
 
 def castle(s, scene, enemy, start, falls):
@@ -118,7 +116,10 @@ class Sappers(march.March):
         self.enemy, self.plan = enemy, plan
         self.looked, self.ahead = s["tick"], raid.AHEAD  # as for raid.Raids
         self.meets = None  # the tick since when assassins stand ready to go in behind them
-        self.castle, self.lane = None, plan.lane  # the breach.Breach and what they do there, once they go in
+        self.castle, self.lane = (
+            None,
+            plan.lane,
+        )  # the breach.Breach and what they do there, once they go in
         self.begun, self.until = None, math.inf  # when they went in, and when it has been in vain
         self.stage = 0  # which of the orders of the lane they have
         self.done = None
@@ -141,7 +142,10 @@ class Sappers(march.March):
         tick, positions = s["tick"], s["positions"]
         self.units = [nr for nr in self.units if nr in s["army"]["raiders"]]
         gap = max(0, tick - self.looked)
-        self.looked, self.ahead = tick, min(raid.AHEAD_AT_MOST, max(raid.AHEAD, math.ceil(gap / PACE) + 1))
+        self.looked, self.ahead = (
+            tick,
+            min(raid.AHEAD_AT_MOST, max(raid.AHEAD, math.ceil(gap / PACE) + 1)),
+        )
         if not self.units:
             self.done = "shut"
             return []
@@ -163,7 +167,11 @@ class Sappers(march.March):
                 at += 1
             self.at[nr] = at
             fills = at == len(self.route)
-            what = ("fill", order, "strike_fills") if fills else ("move", self.route[at], "strike_sappers")
+            what = (
+                ("fill", order, "strike_fills")
+                if fills
+                else ("move", self.route[at], "strike_sappers")
+            )
             told.setdefault(what, []).append(nr)
         return [(sorted(men), *what) for what, men in told.items()]
 

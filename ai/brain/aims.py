@@ -51,6 +51,7 @@ def _beside(name):
 
 
 assassin = _beside("assassin")
+garrison = _beside("garrison")
 raid = _beside("raid")
 sappers = _beside("sappers")
 storm = _beside("storm")
@@ -453,7 +454,7 @@ class Aims:
 
     def castle(self, s, enemy, entry, then, more=0, but=(), pace=assassin.PACE):
         """A storm.Storm on the way in to his lord, at his castle as it will stand at the tick `then`: whoever stands there now,
-        and as many more as a castle grows by until then (raid.garrison). `more`: so many men does she get until then; `but`:
+        and as many more as a castle grows by until then (growth). `more`: so many men does she get until then; `but`:
         these soldiers of his have fallen by then; `pace`: the ticks her men need for a tile of the way in."""
         scene, lord, kinds = s["scene"](), s["lord_tiles"][enemy], s["hostile_kinds"]
         fighters = {
@@ -468,7 +469,8 @@ class Aims:
             for kind, number in by_kind.items()
             if kind in FIGHT["health"] and kind not in assassin.SHOOTERS
         }
-        kind = max(hand, key=lambda kind: (hand[kind], kind), default=SPEARMAN)
+        most = garrison.KINDS.get((s.get("rulers") or {}).get(enemy), SPEARMAN)
+        kind = max(hand, key=lambda kind: (hand[kind], kind), default=most)
         fighters.update({-n: (lord, kind) for n in range(1, round(grown) + 1)})
         comes = storm.comes_at(entry, lord, fighters, pace)
         sees, shows, burns, volleys = self.seen(scene, entry)
@@ -502,10 +504,11 @@ class Aims:
 
     def growth(self, s, enemy, then):
         """(how many more who fight hand to hand stand at his castle at the tick `then`, so many times the shooters who stand there
-        now). The castle of a Snake grows as those in the matches against one did (raid.garrison). Of no other lord she has such a
-        table: in the next WATCHED ticks his gets half of what it got in the last, then half of that, and so on. With the Snake's table
-        for everybody she waited for a hundred men at a Wolf and a Saladin, who have next to all of theirs by tick 2,100
-        (belege/2026-12-25_eroeffnung/probe, probe 28)."""
+        now). The castle of a computer lord grows as those of the same lord did in earlier matches (garrison.py; `s["rulers"]` says who
+        he is). Of whom she knows nothing, a human player: in the next WATCHED ticks his gets half of what it got in the last,
+        then half of that, and so on. For all but the Snakes that rule stood in until 27.12.2026: in the first 2,000 ticks, when a
+        Saladin goes from nobody to thirty, she asked for 20 men, then for 66 and then for 16 again, and in between she raised
+        nobody (team probe 41, ticks 1,000 to 2,000)."""
         now, kinds = s["tick"], (s.get("defence_kinds") or {}).get(enemy, {})
         fight = {kind: n for kind, n in kinds.items() if kind in FIGHT["health"] and kind != LORD}
         shoot = sum(n for kind, n in fight.items() if kind in assassin.SHOOTERS)
@@ -515,8 +518,9 @@ class Aims:
             looks.append((now, *here))
         while len(looks) > 1 and looks[1][0] <= now - WATCHED:
             looks.pop(0)
-        if enemy in s.get("snakes", ()):
-            more = [raid.garrison(kind, then) - raid.garrison(kind, now) for kind in (False, True)]
+        lord = (s.get("rulers") or {}).get(enemy)
+        if lord in garrison.TABLES:
+            more = [garrison.comes(lord, kind, now, then) for kind in (False, True)]
         else:
             comes = 1 - 0.5 ** (max(0, then - now) / WATCHED)
             more = [max(0, has - had) * comes for has, had in zip(here, looks[0][1:], strict=True)]

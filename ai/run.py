@@ -141,15 +141,18 @@ record = load("samurai_record", "ai", "record", "record.py")
 MATCHES = os.path.join(
     REPO, "data", "research", "matches"
 )  # one record per match (ai/record/record.py)
-SNAKE = (
-    2  # source: ai/catalog/fight.json, "lords" - the number of the Snake among the computer players
-)
 SAMURAI = 17  # source: measured 22.12.2026, probe 1 - the eye shows aiType 17 on the abbot's place, which is SamurAI's
 HER_COMPUTER = (
     SAMURAI - 1
 )  # source: measured 24.12.2026 - the Rat read aiType 2 and computer player (currentAI) 1; hers by the same rule
 # what an order for her units goes at, for hands.order; the verbs not named here are walks to a tile
 WHAT = {"attack": "unit", "burn": "building", "raze": "building", "dig": "dig", "fill": "fill"}
+# why her men leave a storm before it is over (strike.Press.why)
+BREAKS_OFF = {
+    None: "Weiterzugehen kostet mehr, als es bringt.",
+    "moved": "Er steht jetzt woanders. Sie suchen den Weg zu ihm neu.",
+    "stuck": "Sie kommen nicht an ihn heran.",
+}
 # What raids have cost her within so many ticks, three game months, says what they cost her from now on (Player.threat).
 RAIDS_COUNT = 2400  # source: own choice SAI 27.12.2026, not measured - Daniel's to decide
 SLOW_LOOK = 0.5  # source: own choice SAI 26.12.2026 - seconds: a look that took her so long is written down (slow)
@@ -268,6 +271,7 @@ PURCHASE_TRIES = (
     2  # source: own choice SAI 25.12.2026, not measured - Daniel's to decide: after so many
 )
 # lots of ale in a row that did not arrive in her store she leaves ale for this game month
+ASKED_AGAIN = 9600  # source: own choice SAI 27.12.2026 - ticks, a game year: so often she asks for all of her own land (far_field)
 DURABLE_MONTHS = 24  # source: own choice SAI 25.12.2026, not measured - Daniel's to decide: the game months within
 # which the price of a building that costs gold has to come back - an inn, a workshop. Such a building stands for
 # the rest of the match. By the base game's prices an inn that covers 30 people brings 9 to 16 gold a month beyond
@@ -566,6 +570,8 @@ class Player:
         self.stood, self.raided = {}, []
         self.trees_read, self.known_places = False, {}
         self.reach = hands.MAP_TILES
+        # places for apple farms on her own land beyond that, the nearest first, and the tick at which she asked for them (far_field)
+        self.outlying, self.outlying_at = [], None
         self.stopped = self.watching = self.leaving = self.taking = self.sat = self.costs_noted = (
             False
         )
@@ -666,7 +672,9 @@ class Player:
         )
         self.strikes_told = None  # the same for her strikes
         # (tick, gold) of everything her gold rose by from one view to the next in the last game month, and her gold then
-        self.takings, self.gold_was = [], None
+        # for her income: (tick, what her gold and her goods are worth) at her looks of the last game month, and (tick, gold) she has
+        # paid in that time for men, wood, stone and buildings
+        self.wealth, self.paid = [], []
         self.over_at = (
             set()
         )  # the enemies at whose castle no wave of hers is worth it any more, as she has said
@@ -1553,7 +1561,9 @@ class Player:
         }
         picture.update(army.strike.heard(ours, self.slot))
         picture["lords_full"] = self.lords_full(view)
-        picture["snakes"] = self.snakes(view)
+        picture["rulers"] = self.rulers(view)
+        if not picture["blind"] and self.press is not None and self.press.works:
+            picture["blows"] = self.press.struck(self.slot)
         out, struck = self.council.strikes.struck(), picture["struck"]
         picture["out"] = {
             enemy: struck.get(enemy, 0) + out.get(enemy, 0) for enemy in {**struck, **out}
@@ -1570,14 +1580,10 @@ class Player:
         return picture
 
     @staticmethod
-    def snakes(view):
-        """The places a computer player's Snake sits on: how many soldiers one has when is known from the matches against it
-        (raid.GARRISON)."""
-        return {
-            p["slot"]
-            for p in view["players"]
-            if p["current_ai"] == SNAKE and hands.seat(p) == "computer"
-        }
+    def rulers(view):
+        """{place: who plays it - the number the game gives this computer lord}: how many soldiers one has when is known from the
+        matches against him (garrison.py). Everybody sees who it is by his name."""
+        return {p["slot"]: p["current_ai"] for p in view["players"] if hands.seat(p) == "computer"}
 
     @staticmethod
     def lords_full(view):
@@ -1688,23 +1694,20 @@ class Player:
 
     def means(self, view, picture):
         """What she has for the men a strike waits for (aims.wait): the "gold" beyond her reserve and beyond what the guard and the
-        defence of her keep take before them; what comes in for a tick ("income"), by all her gold rose by from view to view
-        in the last game month; all peasants at her "fire"; and the ticks between two who come to her ("arrivals"). And what it
+        defence of her keep take before them; what comes in for a tick (income);
+        all peasants at her "fire"; and the ticks between two who come to her ("arrivals"). And what it
         costs her that they come first (aims.holds_up, strike.first): the peasants at her fire no work waits for ("idle"), how many
         workplaces are "open", and the gold all of those together would bring in a tick ("jobs"). Most of that income is there for men who come first: 140 of 184 gold a month in the middle of 30 records, when
         only the wood for new buildings waits for them (einkommen_fuer_maenner.txt, 27.12.2026)."""
-        tick, gold = view["tick"], picture["gold"]
-        if self.gold_was is not None and gold > self.gold_was:
-            self.takings.append((tick, gold - self.gold_was))
-        self.gold_was = gold
-        self.takings = [taken for taken in self.takings if tick - taken[0] < economy.MONTH_TICKS]
+        gold, income = picture["gold"], self.income()
+        self.wealth.append((view["tick"], gold + self.goods_worth(picture["goods"])))
         s = economy.counted(picture, view, self.slot, self.types)
         return {
             "gold": max(
                 0,
                 gold - army.GOLD_RESERVE - self.price_of_men("defence", "lord_guard"),
             ),
-            "income": sum(more for _tick, more in self.takings) / economy.MONTH_TICKS,
+            "income": income,
             "fire": s["peasants"],
             "open": s["open_jobs"],
             "jobs": self.would_bring(picture, growth.waiting(view, self.slot, self.types)),
@@ -1712,6 +1715,32 @@ class Player:
             "arrivals": army.ticks_per_peasant(picture["popularity"]),
             "back": self.back,
         }
+
+    def goods_worth(self, goods):
+        """What the market pays for all that lies in her stores."""
+        return sum(pieces * (self.prices or {}).get(ware, 0) for ware, pieces in goods.items())
+
+    def pays(self, tick, gold):
+        """She has ordered something for so much gold: men, wood, stone, a building. What her people eat and drink is not paid from
+        what she earns: it lowers it."""
+        self.paid.append((tick, gold))
+
+    def income(self):
+        """The gold that comes in for a tick, over the game month before her last look: what her gold and her goods were worth then,
+        and all she has paid in between, against what they were worth at its beginning. What she sells was hers before, so the goods
+        of the start are no income. Up to 27.12.2026 she counted only by how much her gold rose from look to look; what came in
+        and was spent before the next one she never saw. In probe 43 she thought at tick 5,916 that 26 more men took 127,381
+        ticks, and went with those she had (belege/2026-12-26_raubzug/einkommen_geglaubt.txt)."""
+        if len(self.wealth) < 2:
+            return 0.0
+        last, has = self.wealth[-1]
+        old = [at for at, (tick, _) in enumerate(self.wealth) if last - tick >= economy.MONTH_TICKS]
+        self.wealth = self.wealth[old[-1] if old else 0 :]
+        since, had = self.wealth[0]
+        self.paid = [paid for paid in self.paid if paid[0] >= since]
+        # what was ordered at the last look or later it does not show yet
+        paid = sum(gold for tick, gold in self.paid if tick < last)
+        return max(0.0, has - had + paid) / max(last - since, economy.MONTH_TICKS)
 
     def would_bring(self, picture, waiting):
         """The gold so many workplaces ({code name: how many}) would bring in a tick, by what a worker of their chain brings (value). A
@@ -2931,6 +2960,7 @@ class Player:
         if not bought:
             self.shut[ware] = tick // economy.MONTH_TICKS
             return
+        self.pays(tick, pieces * price)
         self.awaited[ware] = (picture["goods"].get(ware, 0), tick, pieces)
         self.bought[ware] = self.bought.get(ware, 0) + pieces
         picture["gold"] = max(0, picture["gold"] - pieces * price)
@@ -3293,6 +3323,7 @@ class Player:
                 % (tick, number, RECRUITS[kind])
             )
             return
+        self.pays(tick, taken * army.PRICE[kind])
         self.asked = {"type": kind, "number": taken, "tick": tick, "gold": gold, "fire": fire}
         self.mustered = taken
         self.raises(tick, taken, kind, what_for, because)
@@ -3325,6 +3356,7 @@ class Player:
             because["idle_peasants"] = one.fire - one.levy.leaves
             order = dict(order, number=one.number, because=because)
             self.note("order", one.tick, answer="queued", **order)
+            self.pays(one.tick, one.number * army.PRICE[kind])
             self.recruited(tick, {"tick": one.tick, "type": kind}, one.number)
             self.raises(one.tick, one.number, kind, what_for, because)
         return in_all, sum(one.number for one in found if one.tick >= tick)
@@ -3649,13 +3681,13 @@ class Player:
         stood to those she had reckoned goes into the file of her experience, for this match and for the later ones."""
         for enemy, how, units, press in storms:
             gold, chance, lost, ticks = press.reckoned
-            men, left = press.hers, len(units)
+            men, left = len(press.went), len(units)
             line = {
                 "begins": "%d Meuchelmörder gehen zugleich an den Lord von Platz %d. Nach ihrer Rechnung fällt er in %d von "
                 "100 Fällen, und %d von ihnen fallen dabei."
                 % (men, enemy, round(100 * chance), round(lost)),
-                "breaks_off": "Ihre %d Meuchelmörder lassen vom Lord von Platz %d ab: Weiterzugehen kostet mehr, als es "
-                "bringt." % (left, enemy),
+                "breaks_off": "Ihre %d Meuchelmörder lassen vom Lord von Platz %d ab: %s"
+                % (left, enemy, BREAKS_OFF[press.why]),
                 "wins": "Der Lord von Platz %d ist gefallen und mit ihm seine Burg. Von %d Meuchelmördern leben noch %d."
                 % (enemy, men, left),
                 "fails": "Der Sturm auf den Lord von Platz %d ist gescheitert: Alle %d Meuchelmörder sind gefallen. Er hat "
@@ -4795,6 +4827,10 @@ class Player:
                 continue
             # an empty granary does not wait for her fighters: only her reserve is kept back from the food
             free = spare if ware == works.ALE else picture["gold"] - army.GOLD_RESERVE
+            if ware == works.ALE and not standing:
+                # without an inn the first barrels only lie there: she buys them when the inn can be paid, too. In probe 43
+                # (27.12.2026) place 2 had paid 100 gold for them at tick 1167 and built its inn at 17501
+                free -= self.price[economy.INN]["gold"]
             lots = min(lots, int(free // (price * economy.LOT)))
             if lots <= 0:
                 continue
@@ -5194,6 +5230,7 @@ class Player:
             return False
         self.bought_at = (picture["wood"] + self.held_back, self.given(tick), bought * economy.LOT)
         self.bought[works.WOOD] = self.bought.get(works.WOOD, 0) + bought * economy.LOT
+        self.pays(tick, bought * economy.LOT * price)
         picture["gold"] = max(0, gold - bought * economy.LOT * price)
         if self.once_for("buying", tuple(codes)):
             whom = self.name(code) if len(codes) == 1 else "ihre nächsten %d Gebäude" % len(codes)
@@ -5550,9 +5587,12 @@ class Player:
                 reach = min(reach, layout.WELL_REACH)
             if code == STOCKPILE:
                 reach = self.pile_reach(around)
+            fits = self.allowed(code)
             place = self.hands.place(
-                self.table[code], around, self.bad, reach, self.allowed(code), self.known_places
+                self.table[code], around, self.bad, reach, fits, self.known_places
             )
+            if place is None and code == growth.APPLE_FARM:
+                place = self.far_field(tick, around, fits)
         except hands.NoAnswer:
             if code not in self.unanswered:
                 self.unanswered.add(code)
@@ -5591,6 +5631,49 @@ class Player:
             self.decided(tick, code, s, around, None, "no_place", chosen)
             return None
         return place, around, at_tree
+
+    def far_field(self, tick, around, fits):
+        """The nearest place for an apple farm on her own land beyond the circle she searches month by month, or None: nearer to her
+        keep than to any other one, an ally's, too. That circle ends at the nearest other castle. On Green Haven place 3 had
+        room for five farms in it, and for as many again on the rest of its land (belege/2026-12-25_eroeffnung/farmen_nach_reichweite.txt); a farm 40 to 54 tiles off
+        still brings half of what one beside the granary does, and costs five pieces of wood (aepfel_je_entfernung.txt). The game
+        stands still while it answers for all of that land, about half a second: she asks once, and again a year later."""
+        farm = self.table[growth.APPLE_FARM]
+        if self.outlying_at is None or tick - self.outlying_at >= ASKED_AGAIN:
+            self.outlying_at = tick
+            others = [tile for place, tile in self.castles.items() if place != self.slot]
+            reach = hands.own_land(self.home, others)
+            if reach <= self.reach:
+                return None
+            try:
+                low, rows = self.hands.free_ground(
+                    self.read_file, farm, farm["b"], self.home, reach
+                )
+            except hands.NoAnswer:
+                return None
+            free = [
+                (low[0] + i, low[1] + j)
+                for j, row in enumerate(rows)
+                for i, sign in enumerate(row)
+                if sign == "+"
+            ]
+            hers = [
+                place
+                for place in free
+                if hands.distance(place, around) > self.reach
+                and all(
+                    hands.distance(place, self.home) < hands.distance(place, other)
+                    for other in others
+                )
+            ]
+            self.outlying = ground.laid(around, hers, len(hers))
+        while self.outlying:
+            place = self.outlying.pop(0)
+            if place in self.bad or fits is not None and not fits(place):
+                continue
+            if self.hands.place(farm, place, (), 0) == place:
+                return place
+        return None
 
     def block_place(self, tick, code, s, chosen):
         """The place of a workshop or of the armoury: the one her blocks name (shop_place), when the game agrees - else
@@ -5640,6 +5723,8 @@ class Player:
                     self.trial_month = None  # no trial has begun
                 continue
             self.decided(tick, code, s, around, place, "queued", chosen)
+            cost, wood = self.price[code], (self.prices or {}).get(works.WOOD, 0)
+            self.pays(tick, cost["gold"] + cost["wood"] * wood)
             built.append(code)
             self.say(
                 "Takt %d: baut %s bei (%d,%d). Zweck: %s. Holz %d, Bauern am Feuer %d, unbesetzte Arbeitsplätze "

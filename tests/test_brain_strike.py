@@ -161,9 +161,14 @@ def play(strikes, men, until, tick=LATE, step=32, **more):
     raise AssertionError("it never came to that")
 
 
-def storming(men, chance=1.0, runs=False, entry=(OUT, LORD_AT), at=OUT):
+def storming(men, chance=1.0, runs=False, entry=(OUT, LORD_AT)):
     """So many assassins of her other places at an enemy's lord."""
-    return strike.Storming(men, chance, runs, list(entry), [at] * men)
+    return strike.Storming(men, chance, runs, list(entry))
+
+
+def at_call(men, at=OUT):
+    """So many assassins of her other places who stand there and go along when hers go at his lord."""
+    return {HIS: [(at, strike.FULL)] * men}
 
 
 # --- when they set off, and for what ---
@@ -1529,7 +1534,7 @@ def test_enough_of_them_go_at_his_lord_all_at_once_from_the_last_tile_out_of_sig
     # for her other places: how many, how likely, and that they have not gone in yet
     told_them = strikes.storms_at(men, {})[HIS]
     assert told_them[:3] == (16, 1.0, False) and told_them.entry == press.entry
-    assert sorted(told_them.tiles) == sorted(men.values())
+    assert strikes.front(s).beside == {HIS: [(tile, strike.FULL) for tile in men.values()]}
     assert {verb for _u, verb, *_rest in orders} == {"move"}
     (gather,) = {strikes.path[nr][-1] for nr in men}
     assert s["scene"]().hidden(gather) and not s["scene"]().hidden(press.entry[1])
@@ -1676,7 +1681,7 @@ def test_who_comes_at_him_another_way_is_as_near_to_him_as_he_is():
     around = {(LORD_AT[0] + i, LORD_AT[1] + j) for i in range(-2, 3) for j in range(-2, 3)}
 
     def step(here, reach=around):
-        return strikes._gone(press, here, reach)
+        return strikes._gone(press.entry, press.far, here, reach)
 
     assert step((x, y)) == length and step(press.entry[0]) == 0
     assert {step(tile) for tile in around} == {length}, "from whichever side he strikes him"
@@ -1767,7 +1772,7 @@ def test_over_his_wall_they_walk_on_her_way_and_it_is_reckoned_on_the_one_the_ga
     # those of her other places go in on the way these walk, and reckon with the same
     those = strikes.storms_at(men, {})[HIS]
     assert those.entry == hers
-    other, too = begins(stormed={HIS: those._replace(chance=0.1)})
+    other, too = begins(stormed={HIS: those._replace(chance=0.1)}, beside=at_call(16))
     assert too.way[too.last :] == hers and too.entry == press.entry
     assert {tuple(other.entry[nr][0][-2:]) for nr in men} == {(foot, hers[-1])}
 
@@ -1780,16 +1785,23 @@ def storm_of_others(ground):
     return storming(16, 0.1, entry=way), storm.scene.ahead(way)[-1]
 
 
-def test_who_stands_where_the_others_will_climb_goes_to_them_and_in_with_them():
+def test_who_stands_where_the_others_will_climb_waits_for_them_there_unless_somebody_sees_him():
     """In a replayed match (27.12.2026) her strikes gave no orders at all in a look like this."""
     those, foot = storm_of_others(CUT_OFF)
     men = dict.fromkeys(range(201, 204), foot)
-    strikes = squad_at_work(men)
-    more = dict(stormed={HIS: those}, beside={HIS: 16})
-    storm(strikes, men, lambda _o: strikes.squads[0].storm, ground=CUT_OFF, **more)
-    press = strikes.squads[0].storm
-    assert press.way[press.last] == those.entry[0] and press.way[press.last :] == those.entry
-    assert {strikes.path[nr][-1] for nr in men} == {those.entry[0]}
+    more = dict(stormed={HIS: those}, beside=at_call(16), ground=CUT_OFF)
+    archer = {700: (ARCHER, (foot[0], foot[1] + 20))}
+
+    def gather(foes):
+        strikes = squad_at_work(men)
+        storm(strikes, dict(men), lambda _o: strikes.squads[0].storm, foes=foes, **more)
+        press = strikes.squads[0].storm
+        assert len(press.men) == 16 + 3
+        assert {strikes.path[nr][-1] for nr in men} == {press.way[press.last]}
+        return press.way[press.last]
+
+    assert gather(BESIDE_HIM) == foot
+    assert gather(BESIDE_HIM | archer) == those.entry[0]
 
 
 def test_who_would_have_to_climb_to_get_to_the_others_goes_in_on_a_way_of_his_own():
@@ -1799,7 +1811,7 @@ def test_who_would_have_to_climb_to_get_to_the_others_goes_in_on_a_way_of_his_ow
     those = storm_of_others(ground)[0]
     men = dict.fromkeys(range(201, 204), (WALL_AT + 3, 200))
     strikes = squad_at_work(men)
-    more = dict(stormed={HIS: those}, beside={HIS: 16})
+    more = dict(stormed={HIS: those}, beside=at_call(16))
     storm(strikes, men, lambda _o: strikes.squads[0].storm, ground=ground, **more)
     press = strikes.squads[0].storm
     assert min(x for x, _ in press.way) > WALL_AT and press.last < len(storm.scene.ahead(press.way))
@@ -1873,8 +1885,7 @@ def test_where_the_order_to_attack_him_leads_them_to_him_they_need_no_house(grou
 def test_who_stands_at_the_foot_of_a_wall_has_the_whole_climb_before_him():
     way = [(228, 200), *[(229, 200)] * 24, *[(230, 200)] * 3, (231, 200)]
     nowhere = types.SimpleNamespace(cost=lambda _tile: None)
-    press = types.SimpleNamespace(entry=way, far=nowhere)
-    gone = [strike.Strikes._gone(press, tile, ()) for tile in dict.fromkeys(way)]
+    gone = [strike.Strikes._gone(way, nowhere, tile, ()) for tile in dict.fromkeys(way)]
     assert gone == [0, 1, 25, 28]
 
 
@@ -1891,7 +1902,7 @@ def test_who_climbs_his_wall_somewhere_else_is_as_near_to_him_as_he_is():
     over = next(n for n, tile in enumerate(press.entry) if tile[0] > WALL_AT)
 
     def step(*here):
-        return strikes._gone(press, here, ())
+        return strikes._gone(press.entry, press.far, here, ())
 
     # they climb at the north end of it: up to 20 tiles farther south it is as far to him, nine farther north eight tiles more
     assert [step(x, y + off) for off in (0, 9, 20, -9)] == [0, 0, 0, -8] and step(x - 5, y) == -5
@@ -2035,11 +2046,22 @@ def test_which_end_of_a_storm_teaches_her_something():
         strikes.squads[0].storm = press
         strikes.aims.ended = lambda castle, troop, lost: ((castle, troop), lost)
         strikes.aims.learn = lambda *a, _asked=asked: _asked.append(a) or 1.5
-        s = picture(men, stormed={HIS: storming(others)} if others else {})
+        s = picture(men, beside=at_call(others))
         strikes._ends(s, strikes.squads[0], how, stood)
         expected = told if stood is None else (told[:2], told[2])
         assert asked == ([("castle", press.men, *expected)] if told else []), (how, beside, others)
         assert strikes.storms[-1][:2] == (HIS, how) and strikes.squads[0].storm is None
+
+
+def test_a_storm_those_of_another_place_stayed_out_of_teaches_her_nothing():
+    """It was reckoned with their men."""
+    strikes, full = squad_at_work(men := ring(6, OUT)), strike.FULL
+    strikes.aims.learn = None
+    strikes.squads[0].storm = types.SimpleNamespace(
+        runs=True, beside=0, men=[(0, full)] * 10, castle="castle", left=7000, luck=None
+    )
+    strikes._ends(picture(men, declined={HIS}), strikes.squads[0], "fails")
+    assert strikes.storms[-1][:2] == (HIS, "fails") and strikes.storms[-1][3].luck is None
 
 
 def test_whether_a_storm_goes_on_is_reckoned_with_the_luck_of_storms_that_run(monkeypatch):
@@ -2160,6 +2182,7 @@ def test_when_his_lord_has_gone_somewhere_else_before_they_go_in_they_think_anew
     strikes.decide(picture(men, lord=there, tick=LATE + 32, **s))
     again = strikes.squads[0].storm
     assert again is not first and apart(again.entry[-1], there) == 2
+    assert (first.why, again.why) == ("moved", None)
 
 
 def test_a_lord_nobody_gets_to_is_left_alone_for_a_while():
@@ -2173,6 +2196,7 @@ def test_a_lord_nobody_gets_to_is_left_alone_for_a_while():
     assert strikes.squads[0].storm is press
     strikes.decide(picture(at, tick=late, **s))
     assert strikes.squads[0].storm is None and ("lord", HIS_LORD) in strikes.avoided
+    assert press.why == "stuck"
     strikes.decide(picture(at, tick=late + strike.RESTS + strike.WAIT, **s))
     assert strikes.squads[0].storm is None and strikes.squads[0].wave == "gathers"
     # and one her men have found out they do not get at (army.py) from the start
@@ -2187,7 +2211,7 @@ def test_allied_assassins_who_wait_at_his_castle_are_reckoned_with():
     alone, together = squad_at_work(men), squad_at_work(men)
     alone.decide(picture(men, **s))
     assert alone.squads[0].storm is None
-    together.decide(picture(men, beside={HIS: 14}, **s))
+    together.decide(picture(men, beside=at_call(14), **s))
     press = together.squads[0].storm
     assert press and together.at_hand() == {HIS: sorted(men)}
     # she reckons with all of them and tells of her own
@@ -2202,7 +2226,7 @@ def test_when_an_ally_goes_at_his_lord_they_think_of_it_at_once():
     s = dict(foes=BESIDE_HIM, enemy_lords={HIS: HIS_LORD})
     strikes.decide(picture(men, **s))
     assert strikes.squads[0].storm is None
-    s.update(stormed={HIS: storming(12, 0.5)}, beside={HIS: 12})
+    s.update(stormed={HIS: storming(12, 0.5)}, beside=at_call(12))
     strikes.decide(picture(men, tick=LATE + 30, **s))
     assert strikes.squads[0].storm
     # once: when they have left it they do not begin again as long as the others are there
@@ -2222,18 +2246,42 @@ def test_whom_the_others_call_come_from_the_houses_they_are_at():
     strikes.decide(picture(men))  # nobody knows where his lord is: a wave at his houses
     play(strikes, men, lambda _o: strikes.squads[0].wave == "works" and strikes.razes)
     s = dict(foes=BESIDE_HIM, enemy_lords={HIS: HIS_LORD}, tick=play.tick + 30)
-    s.update(stormed={HIS: storming(12)}, beside={HIS: 12})
+    s.update(stormed={HIS: storming(12)}, beside=at_call(12))
     strikes.decide(picture(men, **s))
     assert set(strikes.goal.values()) == {("lord", HIS_LORD)} and strikes.squads[0].storm.hers == 8
 
 
-def test_whom_the_others_call_stay_when_it_is_not_worth_it():
+def test_whom_the_others_call_stay_when_it_is_not_worth_it_and_tell_them():
     men, many = ring(2, OUT), {700 + n: (ARCHER, (240 + n, 210)) for n in range(20)}
     strikes = squad_at_work(men)
     s = dict(foes={**BESIDE_HIM, **many}, enemy_lords={HIS: HIS_LORD})
-    s.update(stormed={HIS: storming(1, 0.0)}, beside={HIS: 1})
-    strikes.decide(picture(men, **s))
-    assert strikes.squads[0].storm is None
+    assert strikes.front(picture(men, **s)).beside == at_call(2)
+    calls = dict(s, stormed={HIS: storming(1, 0.0)}, beside=at_call(1))
+    strikes.decide(picture(men, **calls))
+    told = strikes.front(picture(men, **calls))
+    assert strikes.squads[0].storm is None and (told.beside, told.declines) == ({}, (HIS,))
+    # when the others have left him these are at call again
+    strikes.decide(picture(men, tick=LATE + 30, **s))
+    told = strikes.front(picture(men, tick=LATE + 30, **s))
+    assert (told.beside, told.declines) == (at_call(2), ())
+
+
+def test_who_has_set_off_counts_on_the_others_until_they_stay_out_of_it():
+    """In probe 46 they left him 425 ticks after they had begun: the 30 men of the other place set off at that very tick."""
+    men, s = ring(8, OUT), dict(foes=BESIDE_HIM, enemy_lords={HIS: HIS_LORD}, stake=3000)
+    strikes = squad_at_work(men)
+    strikes.decide(picture(men, beside=at_call(12), **s))
+    (squad,) = strikes.squads
+    assert squad.storm and len(squad.storm.men) == 8 + 12
+    asked = []
+    strikes.aims.expect = lambda _castle, troop, _worth, runs=False: (
+        asked.append(len(troop)) or ((900.0 if len(troop) == 20 else -9000.0), 1.0, 0.0, 100.0)
+    )
+    squad.limit = LATE  # they do not wait any longer
+    strikes.decide(picture(men, beside=at_call(12), tick=LATE + 30, **s))
+    assert asked[-1] == 20 and squad.storm and squad.storm.runs
+    strikes.decide(picture(men, declined={HIS}, tick=LATE + 60, **s))
+    assert asked[-1] == 8 and not squad.storm
 
 
 @pytest.mark.parametrize(
@@ -2288,7 +2336,7 @@ def test_one_who_is_shut_in_does_not_keep_the_others_from_his_lord():
 
 
 def test_two_places_go_in_together():
-    s = dict(foes=BESIDE_HIM, enemy_lords={HIS: HIS_LORD}, beside={HIS: 8})
+    s = dict(foes=BESIDE_HIM, enemy_lords={HIS: HIS_LORD}, beside=at_call(8))
 
     def runs(others, now):
         """(Whether they go in while the others are so far, with how many men they reckoned.) `now`: what they think of it."""
@@ -2328,16 +2376,77 @@ def test_what_she_tells_her_other_places_of_her_own():
     del men[204]
     men[401] = (190, 200)
     front = strikes.front(dict(picture(men), positions=men))
-    assert front.out == {HIS: 3 + 3 + 5, OTHER: 1} and front.beside == {HIS: 3 + 5}
+    assert front.out == {HIS: 3 + 3 + 5, OTHER: 1} and front.beside == at_call(3 + 5)
     ((ticks, number),) = front.comes[HIS]
     assert number == 3 and ticks == pytest.approx(25 * strike.WALK)
     assert [number for _, number in front.comes[OTHER]] == [1]
     those = front.storms[HIS]
     assert (those.men, those.runs, those.entry) == (5, True, entry)
-    assert those.chance == pytest.approx(0.6) and those.tiles == [OUT] * 5
+    assert those.chance == pytest.approx(0.6)
     # of a squad all of whom have fallen nobody comes
     gone = strikes.front(dict(picture({}), positions={}))
     assert gone.comes == {HIS: [], OTHER: []} and gone.out == {HIS: 0, OTHER: 0}
+
+
+def test_who_hunts_is_not_at_call_and_comes_when_the_hunt_is_over():
+    """In probes 44 and 45 the men of the other place went in for a storm with those, found themselves alone and left again."""
+    men, foes = ring(8, OUT), dict(STRAYS)
+    strikes = squad_at_work(men)
+    hunting(strikes, men, foes, lambda orders: "strike_hunts" in why(orders), houses=())
+    (squad,) = strikes.squads
+    s = picture(men, foes=foes, houses=(), tick=hunting.tick)
+    assert squad.wave == "works" and strikes.at_hand() == {HIS: []}
+    squad.done = hunting.tick + 200
+    assert strikes.front(s).beside == {HIS: []} and strikes.front(s).comes == {HIS: [(200, 8)]}
+    late = strikes.front(dict(s, tick=hunting.tick + 900))
+    assert late.comes == {HIS: [(0, 8)]}, "it takes longer than she has reckoned"
+    # another place goes at his lord: the hunt goes on, and as soon as it is over they are there, too
+    more = dict(enemy_lords={HIS: HIS_LORD}, stormed={HIS: storming(12)}, beside=at_call(12), stake=3000)
+    strikes.decide(dict(s, tick=hunting.tick + 32, **more))
+    assert {what for what, _ in strikes.goal.values()} == {"foe"} and not squad.storm
+    strikes.decide(picture(men, houses=(), tick=hunting.tick + 64, **more))
+    assert squad.storm and squad.storm.hers == 8
+
+
+def test_whom_they_only_gather_for_they_leave_when_another_place_goes_at_his_lord():
+    men, foes = ring(8, OUT), dict(STRAYS)
+    strikes = squad_at_work(men)
+    strikes.decide(picture(men, foes=foes, houses=()))
+    assert strikes.squads[0].wave == "gathers" and strikes.at_hand() == {HIS: sorted(men)}
+    more = dict(enemy_lords={HIS: HIS_LORD}, stormed={HIS: storming(12)}, beside=at_call(12), stake=3000)
+    strikes.decide(picture(men, foes=foes, houses=(), tick=LATE + 32, **more))
+    assert strikes.squads[0].storm and strikes.squads[0].prey == set()
+
+
+def test_a_storm_begins_when_the_last_man_of_her_other_places_can_be_there():
+    men, s = ring(8, OUT), dict(foes=BESIDE_HIM, enemy_lords={HIS: HIS_LORD})
+    meets = []
+    for off in (0, 30):
+        strikes = squad_at_work(men)
+        there = at_call(8, (OUT[0] - off, OUT[1]))
+        strikes.decide(picture(men, stormed={HIS: storming(8)}, beside=there, **s))
+        press = strikes.squads[0].storm
+        assert len(press.men) == 16 and press.ticks == press.meets + press.reckoned[3]
+        meets.append(press.meets)
+        assert strikes.squads[0].limit >= LATE + 1.5 * press.meets
+    assert meets[1] == pytest.approx(meets[0] + 30 * strike.PACE, abs=2 * strike.PACE)
+
+
+def test_who_stands_on_another_side_of_his_castle_goes_in_from_there():
+    """In probe 44 eleven of them walked half around it to those of the other place, and his lord had fallen without them."""
+    s = dict(foes=BESIDE_HIM, enemy_lords={HIS: HIS_LORD})
+    far_side = (LORD_AT[0], LORD_AT[1] + apart(LORD_AT, OUT))
+    others = squad_at_work(ring(16, OUT))
+    others.decide(picture(ring(16, OUT), **s))
+    entry = others.squads[0].storm.entry
+    more = dict(stormed={HIS: storming(16, entry=entry)}, beside=at_call(16), **s)
+    here, there = squad_at_work(ring(8, OUT)), squad_at_work(ring(8, far_side))
+    here.decide(picture(ring(8, OUT), **more))
+    there.decide(picture(ring(8, far_side), **more))
+    with_them, alone = here.squads[0].storm, there.squads[0].storm
+    assert with_them.way[with_them.last] == entry[0]
+    assert apart(alone.way[alone.last], far_side) < apart(alone.way[alone.last], OUT)
+    assert len(alone.men) == 24, "each reckons with all of them"
 
 
 def test_two_storms_at_one_lord_go_the_way_of_the_first_that_has_one():
@@ -2349,28 +2458,37 @@ def test_what_her_other_places_tell_her():
     def front(**more):
         return strike.Front(**(dict(out={}, beside={}, storms={}) | more))
 
-    at_him, too = storming(5, 0.5), storming(3, 0.2, runs=True, at=(1, 1))
+    at_him, too = storming(5, 0.5), storming(3, 0.2, runs=True)
     fronts = {
-        2: front(out={HIS: 9}, beside={HIS: 1}, wounds={HIS: 1}),
+        2: front(out={HIS: 9}, beside=at_call(1), wounds={HIS: 1}),
         3: front(
             out={HIS: 7, OTHER: 1},
-            beside={HIS: 2},
+            beside=at_call(2),
             storms={HIS: at_him},
             wounds={HIS: 500},
             comes={HIS: [(300, 2)]},
             opens=(HIS,),
             home=strike.joint.Home(4, OUT),
         ),
-        6: front(out={HIS: 3}, beside={HIS: 0.5}, storms={HIS: too}, wounds={HIS: 70}),
+        6: front(
+            out={HIS: 3},
+            beside=at_call(1, FAR),
+            storms={HIS: too},
+            wounds={HIS: 70},
+            declines=(OTHER,),
+        ),
     }
     s = strike.heard(fronts, 2)
     assert s["struck"] == {HIS: 10, OTHER: 1} and s["wounds"] == {HIS: 570}
-    assert s["beside"] == {HIS: 2.5} and s["comes"] == {HIS: [(300, 2)]} and s["opens"] == {HIS}
+    assert s["beside"] == {HIS: at_call(2)[HIS] + at_call(1, FAR)[HIS]} and s["opens"] == {HIS}
+    assert s["comes"] == {HIS: [(300, 2)]}
     assert s["homes"] == {3: strike.joint.Home(4, OUT)}
     those = s["stormed"][HIS]
     assert (those.men, those.runs) == (8, True)
-    assert those.chance == pytest.approx(0.6) and those.tiles == [OUT] * 5 + [(1, 1)] * 3
-    assert strike.heard({2: fronts[2]}, 2) == {name: {} for name in s} | {"opens": set()}
+    assert those.chance == pytest.approx(0.6)
+    assert s["declined"] == {OTHER}
+    nothing = {name: {} for name in s} | {"opens": set(), "declined": set()}
+    assert strike.heard({2: fronts[2]}, 2) == nothing
 
 
 def test_those_of_her_other_places_who_are_on_the_way_are_worth_waiting_for():
@@ -2470,12 +2588,13 @@ def test_who_is_wounded_counts_for_what_he_has_left():
     strikes = squad_at_work(men)
     s = picture(men, health=hurt)
     front = strikes.front(s)
-    assert (front.out, front.beside) == ({HIS: 1}, {HIS: 1}) and strikes.struck() == {HIS: 4}
+    assert front.out == {HIS: 1} and strikes.struck() == {HIS: 4}
+    assert front.beside == {HIS: [(OUT, full / 4)] * 4}
     assert strikes._others(s) == {HIS: aims.Others(1, 0.0)}
     # and at his lord each of them has what he has left, for the men of her other places, too
     strikes = squad_at_work(ring(16, OUT))
-    others = storming(4)._replace(men=1.0)
-    storm(strikes, ring(16, OUT), lambda _o: strikes.squads[0].storm.runs, stormed={HIS: others})
+    those = dict(stormed={HIS: storming(1)}, beside={HIS: [(OUT, full / 4)] * 4})
+    storm(strikes, ring(16, OUT), lambda _o: strikes.squads[0].storm.runs, **those)
     theirs = [health for _step, health in strikes.squads[0].storm.men[16:]]
     assert theirs == [full / 4] * 4
 
@@ -2505,6 +2624,24 @@ def test_the_wounds_of_a_lord_stay_when_a_storm_is_over_and_her_other_places_hea
     # what the men of her other places have taken off him counts, too: each of them reckons its own blows
     strikes.decide(picture(at, tick=storm.tick + 96, wounds={HIS: 30000}, **s))
     assert strikes.squads[0].storm.left == 105000 - struck - 30000
+
+
+def test_what_her_quick_hand_has_counted_is_what_they_took_off_him_whether_they_stand_beside_him_or_not():
+    men, blow = ring(16, OUT), strike.FIGHT["melee"][ASSASSIN][LORD]
+    strikes = squad_at_work(men)
+    storm(strikes, men, lambda _o: strikes.squads[0].storm.runs)
+    x, y = LORD_AT
+    s = dict(foes=BESIDE_HIM, enemy_lords={HIS: HIS_LORD}, lords_full={HIS: 105000})
+    at = ring(4, (x - 1, y)) | ring(12, OUT, first=105)
+    soldier = next(iter(BESIDE_HIM))
+    for later, blows in ((32, {}), (64, {HIS_LORD: 90.0, soldier: 50.0}), (96, {HIS_LORD: 7.5})):
+        strikes.decide(picture(at, tick=storm.tick + later, blows=blows, **s))
+    assert strikes.aims.wounds == {HIS: round(97.5 * blow)}
+    assert strikes.squads[0].storm.left == 105000 - round(97.5 * blow)
+    # and when nobody of them is out any more, too
+    strikes.squads.clear()
+    strikes.decide(picture(at, tick=storm.tick + 128, blows={HIS_LORD: 10}, idle=[], **s))
+    assert strikes.aims.wounds == {HIS: round(107.5 * blow)}
 
 
 def test_who_stands_beside_him_at_blows_with_somebody_else_takes_nothing_off_him():
@@ -3022,7 +3159,7 @@ def test_whom_a_wave_costs_her_does_not_make_his_lord_worth_more():
 
 def test_those_of_her_other_places_who_are_there_go_in_with_the_later_storm_too():
     men, calm = ring(9, OUT), strike.Wave({1: 2}, 300.0, 1.0, 200.0, {})
-    press, asked, _rate = later(squad_at_work(men), men, calm, beside={HIS: 12})
+    press, asked, _rate = later(squad_at_work(men), men, calm, beside=at_call(12))
     assert (press.hers, len(press.men)) == (9, 21)
     # one of hers falls in the wave, and two more come
     assert [number for number, _worth in asked] == [8 + 12 + 2]

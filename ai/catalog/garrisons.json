@@ -1,0 +1,27 @@
+{
+ "what": "How many who fight hand to hand and how many shooters a computer lord has at his castle (within 40 tiles of his keep) by the game tick, [tick, number]: seen in matches, the middle one of so many of his castles, never fewer than before, for who is attacked loses men. Read by ai/brain/garrison.py. most_fight_as: the kind most of those are of who fight hand to hand.",
+ "source": "DD-Berichte/SAI/belege/2026-12-26_raubzug: besatzung_je_lord.py, besatzung_arten.py and besatzung_tabelle.py write this file out of the records of the team probes; the Snake: besatzung_waechst.txt",
+ "lords": {
+  "2": {
+   "name": "Snake",
+   "castles": 78,
+   "most_fight_as": 24,
+   "fighters": [[250, 0], [2000, 0], [2250, 5], [2500, 8], [3000, 12], [3500, 14], [6000, 17], [10000, 25], [15000, 33], [20000, 39]],
+   "shooters": [[250, 6], [500, 12], [2000, 12], [2250, 17], [2500, 18], [3000, 22], [3500, 23]]
+  },
+  "4": {
+   "name": "Wolf",
+   "castles": 7,
+   "most_fight_as": 27,
+   "fighters": [[250, 0], [500, 4]],
+   "shooters": [[250, 8], [750, 8], [1000, 9], [1250, 12], [1500, 16], [3000, 16], [3250, 17], [3500, 20], [3750, 20], [4000, 23]]
+  },
+  "5": {
+   "name": "Saladin",
+   "castles": 7,
+   "most_fight_as": 75,
+   "fighters": [[250, 0], [500, 4], [750, 4], [1000, 6], [1250, 8], [3000, 8], [3250, 9], [3500, 10], [4000, 10], [4250, 11], [10750, 11], [11500, 12], [14500, 12], [15000, 13]],
+   "shooters": [[250, 8], [750, 8], [1000, 9], [1250, 14], [1500, 18], [1750, 18], [2000, 20]]
+  }
+ }
+}
