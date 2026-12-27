@@ -79,9 +79,9 @@ def guard(number, kind=SPEARMAN, first=500, around=LORD_AT):
 
 
 def under_fire():
-    """Twelve tiles in to his lord, and somebody who takes 40 health in a tick on each of them."""
-    lord = aims.FIGHT, ASSASSIN, LORD
-    return storm.Storm([0b1] * 12, lambda who: 40.0 * who, [], *lord)
+    """Twelve tiles in to his lord, and five archers six tiles from each of them."""
+    archers = {nr: (ARCHER, 6) for nr in range(5)}
+    return storm.Storm([archers] * 12, [True] * 12, [], aims.FIGHT, ASSASSIN, LORD)
 
 
 # --- what there is to have, and what it costs ---

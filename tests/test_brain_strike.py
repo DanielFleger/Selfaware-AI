@@ -1509,6 +1509,27 @@ def test_who_comes_to_a_storm_goes_in_with_the_others():
     assert set(why(orders)) == {"strike_lord"}
 
 
+def test_who_waits_for_a_wave_goes_in_when_his_squad_has_become_part_of_a_storm():
+    """In a replayed match (27.12.2026, nachspiel_partie.py, match 1) five men stood 1,100 ticks where they had waited for a wave,
+    near a lord who had next to nothing left: they belonged to a storm by then, and nobody told them to go."""
+    men = ring(16, OUT)
+    strikes = squad_at_work(men)
+    storm(strikes, men, lambda _o: strikes.squads[0].storm.runs)
+    waits, works = 301, 302
+    late = dict.fromkeys((waits, works), (OUT[0] + 3, OUT[1]))
+    strikes.squads.append(strike.Squad(sorted(late), HIS, [OUT], LATE, inside=True))
+    strikes.squads[-1].wave = "gathers"
+    for nr, at in ((waits, CASTLE[0]), (works, CASTLE[1])):
+        strikes._send(nr, ("house", at.number), [late[nr]], [late[nr]], [late[nr]])
+        strikes.house[at.number] = at
+    strikes.entry[waits] = [[late[waits]], 5, None]
+    strikes.razes.add(works)
+    s = dict(foes=BESIDE_HIM, enemy_lords={HIS: HIS_LORD}, tick=storm.tick + 32)
+    strikes.decide(picture(men | late, **s))
+    assert {strikes.goal[nr] for nr in late} == {("lord", HIS_LORD)}
+    assert waits not in strikes.entry and works not in strikes.razes
+
+
 def test_when_somebody_shoots_at_one_who_waits_there_all_of_them_go_in():
     men = ring(16, OUT)
     strikes = squad_at_work(men)
@@ -1746,12 +1767,13 @@ def test_the_wounds_of_a_lord_stay_when_a_storm_is_over_and_her_other_places_hea
     at = ring(4, (x - 1, y)) | ring(12, OUT, first=105)
     for later in (32, 64, 96):
         strikes.decide(picture(at, tick=storm.tick + later, **s))
-    # four of them stood beside him for 64 ticks
-    assert strikes.aims.wounds == {HIS: 4 * 64 * blow} == strikes.front({"positions": at}).wounds
-    assert strikes.squads[0].storm.left == 105000 - 4 * 64 * blow
+    # four of them stood beside him for 64 ticks, and since some moment in the 32 before the first of these looks
+    struck = 4 * (64 + 16) * blow
+    assert strikes.aims.wounds == {HIS: struck} == strikes.front({"positions": at}).wounds
+    assert strikes.squads[0].storm.left == 105000 - struck
     # what the men of her other places have taken off him counts, too: each of them reckons its own blows
     strikes.decide(picture(at, tick=storm.tick + 96, wounds={HIS: 30000}, **s))
-    assert strikes.squads[0].storm.left == 105000 - 4 * 64 * blow - 30000
+    assert strikes.squads[0].storm.left == 105000 - struck - 30000
 
 
 def test_a_storm_in_which_all_of_them_fall_teaches_her_that_it_costs_more():

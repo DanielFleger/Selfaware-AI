@@ -1,15 +1,15 @@
 """Her own lord: how many assassins bring him down, and how many swordsmen beside him make that too many.
 
 With him she loses everything she has. So a storm at him is reckoned like one at an enemy's lord (storm.py), turned around.
-Counted that way at her castles of the 16 matches of 26.12.2026 (belege/2026-12-26_raubzug, sturm_auf_ihren_lord.txt, tick
-5,000): with her eight archers on the keep he falls to 8.2 assassins on average - 500 gold. With somebody more there it takes
+Counted that way at her castles of the 16 matches of 26.12.2026 (belege/2026-12-26_raubzug, sturm_auf_ihren_lord_neu.txt, tick
+5,000): with her eight archers on the keep he falls to 8.1 assassins on average - 490 gold. With somebody more there it takes
 
-    eight swordsmen beside him, 640 gold       18.1
-    eight archers more, 600 gold                9.2
-    eight slaves on watch, 30 tiles around him  8.6 - her archers get more time, but they are too few to use it
-    16 slaves beside him, 80 gold               8.5
+    eight swordsmen beside him, 640 gold       17.3
+    eight archers more, 600 gold                9.8
+    eight slaves on watch, 30 tiles around him  8.9 - her archers get more time, but they are too few to use it
+    16 slaves beside him, 80 gold               8.9
 
-So who stands beside him and fights hand to hand is what counts: each swordsman makes it take 1.2 men more. In storms played man by
+So who stands beside him and fights hand to hand is what counts: each swordsman makes it take 1.15 men more. In storms played man by
 man at 64 castles it was 1.1 to 1.4 (sturm_mit_wache.txt). Swordsmen, for her assassins do not stay at home; and of two who meet
 the swordsman lives.
 
@@ -45,15 +45,14 @@ SEEN = 20  # source: ai/brain/situation.py ASSASSIN_SEEN - so many tiles before 
 
 
 @functools.lru_cache(maxsize=512)
-def takes(swordsmen, fire, health):
-    """The fewest assassins who bring her lord down with so many swordsmen beside him, when things go well for them. `fire`: the
-    health her shooters take off one of them in a tick; `health`: what her lord has left."""
+def takes(swordsmen, shooters, health):
+    """The fewest assassins who bring her lord down with so many swordsmen beside him, when things go well for them. `shooters`: the
+    kinds of those who stand around him, one for each; `health`: what her lord has left."""
     way = [(step, 0) for step in range(SEEN, 0, -1)]
     beside = {man: ((0, 0), SWORDSMAN) for man in range(swordsmen)}
     comes = storm.comes_at(way, (0, 0), beside)
-    at_him = storm.Storm(
-        [1] * len(way), lambda _who: fire, comes, FIGHT, ASSASSIN, LORD, goal=health
-    )
+    sees = [dict(enumerate((kind, far) for kind in shooters)) for far, _ in way]
+    at_him = storm.Storm(sees, [True] * len(way), comes, FIGHT, ASSASSIN, LORD, goal=health)
     return at_him.needed(min(aims.LUCK))
 
 
@@ -87,11 +86,12 @@ def wanted(s):
     lord, (enemy, number) = s.get("own_lord"), can_come(s)
     if lord is None or not number or s.get("stake", math.inf) < number * COSTS:
         return None
-    fire = sum(cover.TAKES.get(kind, 0.0) * men for kind, men in s["home_kinds"].items())
+    shoot = [kind for kind in s["home_kinds"] if kind in cover.REACH]
+    shooters = tuple(sorted(kind for kind in shoot for _ in range(s["home_kinds"][kind])))
     health = max(1, lord[1])
 
     def enough(men):
-        needed = takes(men, round(fire, 1), health)
+        needed = takes(men, shooters, health)
         return needed is None or needed > number
 
     if enough(0):

@@ -4990,11 +4990,11 @@ def test_how_many_of_each_kind_have_come_she_counts_also_when_they_fall():
 def test_of_the_swordsmen_beside_her_lord_she_speaks_when_he_needs_more_than_ever():
     p, said, notes, bridge, world, locked = seated()
     p.had = {run.army.ASSASSIN: 14}
-    swords = [(80 + i, 2, 75, HOME[0], HOME[1]) for i in range(9)]
+    swords = [(80 + i, 2, 75, HOME[0], HOME[1]) for i in range(14)]
     p.step(scene(30, world, swords, gold=900, buildings=HIS_POST))
     (line,) = [text for text in said if "neben ihren Lord" in text]
     _, number, men = p.pictured["lord_guard"]
-    assert number == 14 and 0 < men < 9
+    assert number == 14 and 0 < men < 14
     assert line == (
         "Takt 30: %d Schwertkämpfer stellen sich direkt neben ihren Lord, %d sollen es werden. Platz 1 kann jetzt 14 "
         "Meuchelmörder haben, und die sieht man erst kurz vorher." % (men, men)

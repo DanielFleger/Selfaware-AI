@@ -8,8 +8,9 @@ enemy. And no rule with a fixed number of ours: what they go at, with how many a
 Why assassins. One arrow kills a slave, an assassin stands ten. And shooters pass over an assassin who has none of their
 soldiers within 20 tiles (sight_terrain_rules.json, from the game's code).
 
-What a troop loses follows from one rule: a shooter shoots at one man at a time. So a troop loses as much in a tick as there are
-shooters who see any of its men, few or many (sicht_auswerten.txt), and three things save their lives:
+What a troop loses follows from one rule: a shooter shoots at one man at a time, and each looks for one whom nobody shoots at
+yet (volley.py). So a troop loses in a tick what the shooters take who see any of its men, whether many of them are there or few,
+and three things save their lives:
 
   together  whoever goes in while the others do costs next to nothing more, whoever is there alone costs as much as all of them
   cover     nobody is hit where no shooter has a line to him: on the side of a house that the house itself covers, and on ways
@@ -37,14 +38,14 @@ What a strike does:
   others    (heard) every place on her side that SamurAI plays says what its assassins do. Whoever is at the same castle counts:
             all of them together make one storm, from the same tile and at the same moment, and nobody goes at a house twice
 
-Measured in the replay of the 73 strikes of 26.12.2026 (belege/2026-12-26_raubzug, nachspiel_endstand.txt): led like this 24 of 100
-fall in the waves instead of 70. And in 28,560 storms played on the map of the same matches (sturm_eichen5.txt) the lord of a Snake
-fell at tick 5,000 to 8 assassins in 3 of 100 cases, to 12 in 69, to 14 in 92, to 20 in all; of the 20 who go in 82 of 100 live on.
+Measured in 17,280 storms played on the map of the matches of 26.12.2026, with his shooters as the game has them
+(belege/2026-12-26_raubzug, sturm3_a.txt): the lord of a Snake fell to 8 assassins in 42 of 100 cases, to 10 in 66, to 12 in 88, to 16
+in all; of 100 who go in 57 live on when they are 12, 77 when they are 16.
 
 Nothing here talks to the game: army.py turns what decide() returns into orders (Council), run.py says it.
 
-What is NOT here: walking away from spearmen, who are slower - in the replay it saved nobody (nachspiel_varianten.txt); walls the
-assassins climb - they do, by themselves, and to a house no way leads to they do not go."""
+What is NOT here: walking away from spearmen, who are slower - in the replay it saved nobody (nachspiel_varianten.txt); houses
+behind walls as goals of a wave: to his lord they go over walls (_storm), to a house no way leads to they do not."""
 
 import importlib.util
 import math
@@ -309,6 +310,7 @@ class Press:
         self.full = full  # the health the game gave him
         self.left = castle.goal  # what he has left, by the blows of who stood beside him
         self.beside = None  # (the tick of the last look, how many stood beside him)
+        self.looked = None  # the tick of the last look at this storm
         self.hers = 0  # how many of them are her own: her allies' men may be among them
         self.ready = False  # whether most of them stand on the last tile out of sight
         self.runs = False  # whether they have left it
@@ -1064,8 +1066,10 @@ class Strikes:
         theirs = FULL * others.men / len(mates) if mates else 0.0  # what each of these has left
         reach = set(scene.strikes_at(lord))
         beside = sum(tuple(positions[nr]) in reach for nr in squad.units)
-        if press.beside:
-            since, number = press.beside
+        # whoever has come to him since the last look has struck him already: half of that time on average
+        since, number = press.beside or (press.looked, 0)
+        press.looked = tick
+        if since is not None and number + beside:
             blows = (number + beside) / 2 * (tick - since) * FIGHT["melee"][ASSASSIN][LORD]
             wounds = self.aims.wounds
             wounds[squad.enemy] = wounds.get(squad.enemy, 0) + round(blows)
@@ -1107,8 +1111,8 @@ class Strikes:
             self.avoided["lord", unit] = tick + AVOIDED
             return self._break_off(s, squad)
         for nr in squad.units:
-            if self.goal.get(nr, ("out",))[0] in ("out", "foe"):
-                # he has come later, or was at one of his fighters when they began
+            if self.goal.get(nr, ("out",))[0] != "lord":
+                # he has come later, was at one of his fighters or houses when they began, or waited for a wave
                 near = min(apart(positions[nr], tile) for tile in press.entry) <= CLOSE
                 there = [] if near else through(squad.tree, tuple(positions[nr]), press.way)
                 stations = self._in(scene, there, len(squad.units)) if there else []

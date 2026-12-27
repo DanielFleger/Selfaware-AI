@@ -1,26 +1,33 @@
 """A storm at an enemy's lord played forward (ai/brain/storm.py): what brings him down and what it costs. The numbers are the
-game's own (ai/catalog/fight.json); ways, shooters and fighters are made by hand."""
+game's own (ai/catalog/fight.json) and those measured for his shooters (volley.py); ways, shooters and fighters are made by hand."""
 
 import pytest
 from open_ground import load
 
 storm, battle = load("storm"), load("battle")
+volley = storm.volley
 TABLE = battle.numbers()
-ASSASSIN, LORD, SPEARMAN, SLAVE = 73, 55, 24, 71
+ASSASSIN, LORD, SPEARMAN, SLAVE, ARCHER = 73, 55, 24, 71, 22
 FULL, HIS = TABLE["health"][ASSASSIN], TABLE["health"][LORD]
 STRUCK, TAKES = TABLE["melee"][ASSASSIN][LORD], TABLE["melee"][LORD][ASSASSIN]
 SWORDSMAN = 75
 STRUCK_AT_SWORDSMAN = TABLE["melee"][ASSASSIN][SWORDSMAN] * storm.STEP
 
 
-def each(who):
-    """Every shooter takes 2 of a man's health in a tick."""
-    return 2.0 * bin(who).count("1")
+FAR = 20
+ONE = volley.rate(ARCHER, FAR)  # what an archer 20 tiles away takes off a man in a tick
 
 
-def at_him(marks=(0,) * 11, comes=(), fire=1.0, goal=None):
-    """The way in is ten tiles long; nobody shoots and nobody stands there but his lord."""
-    return storm.Storm(list(marks), each, list(comes), TABLE, ASSASSIN, LORD, fire, goal)
+def archers(number, far=FAR):
+    return {nr: (ARCHER, far) for nr in range(number)}
+
+
+def at_him(shooters=(0,) * 11, comes=(), fire=1.0, goal=None, **more):
+    """The way in is ten tiles long; so many archers see each of its tiles from 20 tiles away, and nobody stands there but his
+    lord."""
+    sees = [archers(number) for number in shooters]
+    shows = more.pop("shows", [True] * len(sees))
+    return storm.Storm(sees, shows, list(comes), TABLE, ASSASSIN, LORD, fire, goal, **more)
 
 
 def test_beside_him_all_of_them_strike_and_he_strikes_one():
@@ -34,7 +41,7 @@ def test_beside_him_all_of_them_strike_and_he_strikes_one():
 
 
 def test_a_few_are_lost_for_nothing_and_many_lose_hardly_anything():
-    castle = at_him(marks=[0, *[0b111] * 10])
+    castle = at_him([0, *[1] * 10])
     left, _, lost = castle.played(castle.fresh(5))
     assert left > 0 and lost == pytest.approx(5 * FULL)
     costs = [castle.played(castle.fresh(men))[2] for men in (12, 20, 40)]
@@ -50,16 +57,32 @@ def test_the_more_there_are_the_sooner_he_falls():
     assert ticks[-1] == pytest.approx(way + HIS / (32 * STRUCK), abs=2 * storm.STEP)
 
 
-def test_the_fire_on_the_way_costs_the_troop_the_same_however_many_they_are():
-    seen = at_him(marks=[0, *[0b11] * 9, 0])  # two shooters, nine tiles, nobody at the end
+def test_the_fire_costs_the_troop_the_same_from_as_many_men_as_shooters_on_and_fewer_of_them_less():
+    seen = at_him([0, *[2] * 9, 0])  # two shooters, nine tiles, nobody at the end
     alone = at_him()
     for men in (20, 30, 40):
         costs = seen.played(seen.fresh(men))[2] - alone.played(alone.fresh(men))[2]
-        assert costs == pytest.approx(9 * storm.STEP * each(0b11))
+        assert costs == pytest.approx(9 * storm.STEP * 2 * ONE)
+    # both of them at one man: each takes 2 ** -0.4 of that. He has health for the way in
+    rich = [(0, 100 * FULL)]
+    costs = seen.played(rich)[2] - alone.played(rich)[2]
+    assert costs == pytest.approx(9 * storm.STEP * 2 * ONE * 2**-0.4)
+
+
+def test_of_three_men_on_a_tile_the_arrows_hit_the_first():
+    # one archer, and health for four steps under his arrows: of six men the first two have to share them
+    seen = at_him([1] * 11, goal=1e9)
+    hurt = 4 * storm.STEP * ONE
+    beside = storm.STEP * TAKES
+    # after four steps one of three has fallen, and the other two have not been hit
+    left = seen.played([(-40, hurt * 1e6), (0, hurt), (0, hurt), (0, hurt)], 1.0)
+    assert left[2] >= 3 * hurt and beside > 0
+    fell = at_him([1] * 11, goal=1.0).played([(6, hurt), (6, hurt), (6, hurt)])
+    assert fell == (0.0, 4 * storm.STEP, pytest.approx(hurt)), "one of them has fallen, no more"
 
 
 def test_so_many_times_the_losses_and_so_many_times_the_shooters():
-    under_fire = [0, *[(1 << 60) - 1] * 10]
+    under_fire = [0, *[25] * 10]
     calm, worse = at_him(under_fire), at_him(under_fire, fire=3.0)
     assert calm.needed(1.0) < calm.needed(1.5) < calm.needed(2.5)
     assert calm.needed(1.0) < worse.needed(1.0)
@@ -76,8 +99,8 @@ def test_each_of_his_fighters_holds_one_of_them_up():
 
 def test_who_may_hide_beside_him_comes_out_as_far_as_she_reckons_with_him():
     alone = at_him()
-    his = storm.Storm(alone.marks, each, [], TABLE, ASSASSIN, LORD, hiding=8, where=3)
-    seen = storm.Storm(alone.marks, each, [(3, ASSASSIN)] * 4, TABLE, ASSASSIN, LORD)
+    his = at_him(hiding=8, where=3)
+    seen = at_him(comes=[(3, ASSASSIN)] * 4)
     assert his.played(his.fresh(20)) == alone.played(alone.fresh(20)), "nobody reckons with them"
     assert his.played(his.fresh(20), 1.5, 0.5) == seen.played(seen.fresh(20), 1.5)
     needs = [his.needed(share=share) for share in (0, 0.5, 1)]
@@ -122,22 +145,22 @@ def test_those_who_are_behind_come_later():
 
 
 def test_nobody_shoots_at_one_who_has_not_come_to_the_way_yet():
-    castle = at_him(marks=[0b11] * 11)
+    castle = at_him([2] * 11)
     ahead = castle.played([(0, FULL)])
     behind = castle.played([(-20, FULL)])
     assert behind[2] == ahead[2] and behind[1] == ahead[1] + 20 * storm.STEP
 
 
 def test_to_leave_costs_the_fire_on_the_way_back():
-    castle = at_him(marks=[0, *[0b1] * 10])
+    castle = at_him([0, *[1] * 10])
     assert castle.leaving([(0, FULL)] * 3) == 0
-    assert castle.leaving([(5, FULL), (0, FULL)]) == pytest.approx(5 * storm.STEP * each(1))
+    assert castle.leaving([(5, FULL), (0, FULL)]) == pytest.approx(5 * storm.STEP * ONE)
     assert castle.leaving([(10, 10.0)]) == 10.0, "nobody loses more than he has"
     assert castle.leaving([]) == 0
 
 
 def test_when_even_the_most_do_not_bring_him_down_there_is_no_number():
-    fortress = at_him(marks=[(1 << 400) - 1] * 11)
+    fortress = at_him([150] * 11)
     number = fortress.needed()
     assert fortress.falls(number) and not fortress.falls(number - 1)
     assert fortress.needed(most=number) == number and fortress.needed(most=number - 1) is None
@@ -254,8 +277,8 @@ def test_they_come_at_who_is_still_on_his_way_and_at_the_first_of_those():
 
 def test_the_shooters_shoot_at_the_first_of_them():
     # he has health for three tiles: the second one is the first to get there
-    seen = at_him(marks=[0b1] * 11, goal=1.0)
-    first = (5, 3 * storm.STEP * each(0b1))
+    seen = at_him([1] * 11, goal=1.0)
+    first = (5, 3 * storm.STEP * ONE)
     assert at_him(goal=1.0).played([first, (0, FULL)])[1] == 5 * storm.STEP
     assert seen.played([first, (0, FULL)])[1] == 10 * storm.STEP
 
@@ -272,9 +295,53 @@ def test_a_kind_the_game_has_no_numbers_for_comes_at_nobody():
             "melee": melee | {999: his, ASSASSIN: hers | {999: 0}},
         },
     ):
-        made = storm.Storm([0] * 11, each, [(4, 999)], table, ASSASSIN, LORD)
+        made = storm.Storm([{}] * 11, [False] * 11, [(4, 999)], table, ASSASSIN, LORD)
         assert made.comes == []
 
 
 def test_nobody_goes_with_a_man_who_has_fallen():
     assert at_him(goal=1000.0).played([(10, 0.0)]) == (1000.0, 0, 0.0)
+
+
+# --- whom his shooters see ---
+
+
+def test_nobody_shoots_where_nobody_sees_an_assassin():
+    men = [(0, FULL)] * 8
+    seen, hidden = at_him([4] * 11), at_him([4] * 11, shows=[False] * 11)
+    assert (
+        hidden.played(men) == at_him().played(men) and seen.played(men)[2] > hidden.played(men)[2]
+    )
+    assert hidden.leaving([(10, FULL)] * 3) == 0
+
+
+def test_who_walks_close_to_each_other_is_one_group():
+    seen = at_him([9] * 11)
+    at = [8, 8 - storm.GROUP, 7 - storm.GROUP, 1]
+    groups, members = seen._groups([0, 1, 2, 3], at)
+    assert groups == ((8, 2), (at[2], 1), (1, 1)) and members == [[0, 1], [2], [3]]
+    # with more men than shooters it is all the same how many they are: that keeps few cases to reckon
+    assert at_him([2] * 11)._groups([0, 1, 2, 3], [5] * 4)[0] == ((5, 2),)
+    # who has not come to the way yet, and who has fallen, is in none
+    assert seen._groups([1, 2], [3, -1, 4])[1] == [[2]] and seen._groups([], at) == ((), [])
+
+
+def test_two_groups_share_his_shooters():
+    """One of them is at the lord, the other one six tiles behind: each has one of the two archers for himself."""
+    goal = 1e9
+    seen, alone = at_him([2] * 11, goal=goal), at_him([1] * 11, goal=goal)
+    life = 4 * storm.STEP * (ONE + TAKES)
+    # who is at the lord lives as long as with one archer
+    apart = seen.played([(10, life), (-60, FULL)])[1], alone.played([(10, life), (-60, FULL)])[1]
+    together = [castle.played([(10, life), (4, 1e6)], 1.0)[2] for castle in (seen, alone)]
+    assert apart[0] == apart[1] and together[0] > together[1]
+
+
+def test_what_the_shooters_take_changes_when_somebody_has_fallen():
+    # two men at the lord and three archers: when one has fallen all three shoot at the other one
+    castle = at_him([3] * 11, goal=1e9)
+    weak = 3 * storm.STEP * TAKES
+    left, ticks, lost = castle.played([(10, weak), (10, FULL)])
+    two, one = (storm.STEP * (TAKES + volley.alone(archers(3), men)) for men in (2, 1))
+    assert two > one and lost == pytest.approx(weak + FULL)
+    assert ticks == storm.STEP * (storm.math.ceil(weak / two) + storm.math.ceil(FULL / one))

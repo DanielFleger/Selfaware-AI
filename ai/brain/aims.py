@@ -55,15 +55,16 @@ wave = _beside("wave")
 ASSASSIN, LORD, FULL, GOLD = assassin.ASSASSIN, assassin.LORD, assassin.FULL, assassin.GOLD
 FIGHT = assassin.FIGHT
 
-# So many times the losses she reckons did the storms cost, from good luck to bad: with 1.27 times his lord falls in 10 of 100
-# cases, with the next ones in 30, 50, 70 and 90. source: belege/2026-12-26_raubzug/sturm_eichen6.txt - 28,560 storms at 476
-# castles of 16 matches, played on the map. Tried at the castles they were not measured at: where 0, 1, 2, 3, 4 and 5 of the five
-# say he falls he fell in 1, 17, 39, 60, 80 and 100 of 100
-LUCK = (1.27, 1.45, 1.57, 1.73, 1.91)
-# The same for what a storm that runs has still before it. That is less, so it goes by luck more: from very good to very bad, and
-# in the middle better than a whole storm does. source: belege/2026-12-26_raubzug/sturm_laufend_eichen.txt - 2,053 looks at 183
-# storms in 42 whole matches played by a SamurAI who never left one; tried by sturm_aufgeben_wert.txt
-RUNS = (0.75, 1.1, 1.43, 1.86, 2.71)
+# So many times the losses she reckons did the storms cost, from good luck to bad: who stands 0.88 times of them and still fells his
+# lord does it in 10 of 100 cases, with the next ones in 30, 50, 70 and 90. source: belege/2026-12-26_raubzug/sturm3_eichen.txt -
+# 17,280 storms at the castles of 32 records, played on the map with his shooters as the game has them. Tried at the castles they
+# were not measured at: where 0, 1, 2, 3, 4 and 5 of the five say he falls he fell in 1, 18, 40, 64, 77 and 99 of 100
+LUCK = (0.88, 1.0, 1.09, 1.19, 1.37)
+# The same for what a storm that runs has still before it. That is less, so it goes by luck more: from very good to very bad.
+# source: belege/2026-12-26_raubzug/sturm_laufend_neue_rechnung.txt - 1,874 looks at the running storms of 42 whole matches, played
+# by a SamurAI who never left one. LUCK and RUNS belong to the reckoning they were measured with (storm.py, volley.py): whoever
+# changes that measures both anew
+RUNS = (0.67, 0.91, 1.12, 1.38, 1.87)
 # What part of the assassins he can have waits at his keep, in the same five cases: nobody knows, so each is as likely
 HIDDEN = (0.0, 0.25, 0.5, 0.75, 1.0)
 SEES = (
@@ -281,13 +282,12 @@ class Aims:
         fighters.update({-n: (lord, kind) for n in range(1, round(grown) + 1)})
         fire = raid.garrison(True, then) / raid.garrison(True, s["tick"])
         comes = storm.comes_at(entry, lord, fighters)
-        marks = [scene.marks(tile) for tile in entry]
+        sees = [scene.sees(tile) for tile in entry]
+        shows = [scene.shows(tile) for tile in entry]
         goal, hiding = self.health(s, enemy), self.hiding(s, enemy, more)
         there = storm.comes_at(entry, lord, {0: (lord, ASSASSIN)}) if hiding else []
         where = there[0][0] if there else 0
-        return storm.Storm(
-            marks, scene.hits, comes, FIGHT, ASSASSIN, LORD, fire, goal, hiding, where
-        )
+        return storm.Storm(sees, shows, comes, FIGHT, ASSASSIN, LORD, fire, goal, hiding, where)
 
     @staticmethod
     def hiding(s, enemy, more=0):

@@ -5,23 +5,41 @@ With his lord a player loses everything he has. Measured on 24.12.2026 (team pro
 people were gone at the next look. What Daniel asked for on 26.12.2026: everybody at one point, his lord, and then on to the next
 enemy - and no rule with a fixed number of ours says when or with how many: it is reckoned.
 
-All of them leave the last tile where nobody sees them at the same time and go straight at him. Three things cost them men, and
-none of the three grows with their number - so a few fall for nothing and enough of them lose hardly more:
+All of them leave the last tile where nobody sees them at the same time and go straight at him. Three things cost them men:
 
-  fire      each shooter who has one of them in his line shoots at one of them (cover.py)
+  fire      his shooters pick whom they shoot at as the game has it (volley.py): each has somebody else in his sight as long as
+            there are enough of them. So many men lose more than a few, but each of them less
   fighters  each of his men who fight hand to hand comes at one of them and holds him up until one of the two has fallen. Who has
             won goes on by himself: he has the order to attack his lord, and it holds. Counted in 110 records: of 564 men sent
             at a lord none stood still after such a fight (nach_dem_kampf_lord.txt). And when it is his man who has won, he
             goes after the others with what is left of him
   his lord  strikes one man beside him at a time
 
+Slaves who run ahead of them and draw his arrows were tried and left out: twelve of them bring as much as two men more, and cost
+her twelve of her people (belege/2026-12-26_raubzug/sturm3_sklaven.txt, 6,528 storms).
+
 Every number is the game's own (ai/catalog/fight.json) or measured. Nothing here talks to the game, and nothing here knows the
 map: aims.py brings the way and the men who come at them, strike.py says who goes.
 
-What is NOT here: whom he recruits while they come (aims.py reckons with a castle that has grown), men who climb walls, pits and
-pitch - nobody sees them (docs/FAIRNESS.md, F12)."""
+What is NOT here: whom he recruits while they come (aims.py reckons with a castle that has grown), pits and pitch - nobody sees them
+(docs/FAIRNESS.md, F12)."""
 
+import importlib.util
 import math
+import os
+
+
+def _beside(name):
+    """A module that lies beside this file, loaded by its path as her starter loads this one."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), name + ".py")
+    spec = importlib.util.spec_from_file_location("samurai_" + name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+volley = _beside("volley")
+ASSASSIN = volley.ASSASSIN
 
 STEP = 16  # source: ai/brain/assassin.py PACE - ticks an assassin needs for a tile: one step played forward
 # Ticks one of his fighters needs for a tile. source: belege/2026-12-26_raubzug/nachspiel_karte.py, measured in
@@ -32,9 +50,13 @@ POST = 12
 # Who stands beside his lord comes out when somebody is seen within so many tiles of the lord. source: the same file (SORTIE)
 SORTIE = 17
 BESIDE = 6  # source: the same file - who stands so near to his lord counts as beside him
-ASSASSIN = 73  # source: ai/brain/situation.py, the unit table
 LONGEST = 6000  # source: the same folder, sturm_im_nachspiel.py - a storm that is not over by then has failed
 MOST = 200  # source: own choice SAI 26.12.2026 - it changes how many men the reckoning asks about, not what it finds
+# So many tiles apart on the way they count as one group his shooters see. source: own choice SAI 27.12.2026
+GROUP = 2
+# So many of them stand on one tile, and an arrow hits the first on its tile: of three men two are not hit. source: own choice SAI
+# 27.12.2026, from treffer_im_stapel.txt and the photo of the 13 assassins of probe 17 in one block
+STACK = 3
 
 
 def apart(one, other):
@@ -60,34 +82,58 @@ def comes_at(way, lord, foes):
 
 
 class Storm:
-    """One way in to one lord. `marks`: the shooters who hit a man on each tile of it, as bits, the last tile the one from which he
-    reaches the lord; `hits(bits)`: the health these take off a man in a tick; `comes`: comes_at(); `table`: the game's numbers
-    (battle.numbers); `kind`: who goes; `fire`: so many times the shooters who stand there now will be there; `goal`: the health his
-    lord has, by the table when nobody says; `hiding`: so many assassins of his may stand beside him whom nobody sees, and `where`:
-    the step of the way at which these come (hidden, one of them as in `comes`)."""
+    """One way in to one lord. `sees`: for each tile of it his shooters with a free line to a man there, {shooter: (his kind, how many
+    tiles he is away)}, and `shows`: whether an assassin is seen there; the last tile is the one from which one reaches the
+    lord. `comes`: comes_at(); `table`: the game's numbers (battle.numbers); `kind`: who goes; `fire`: so many times the shooters
+    who stand there now will be there; `goal`: the health his lord has, by the table when nobody says; `hiding`: so many
+    assassins of his may stand beside him whom nobody sees, and `where`: the step of the way at which these come (hidden, one
+    of them as in `comes`)."""
 
     def __init__(
-        self, marks, hits, comes, table, kind, lord, fire=1.0, goal=None, hiding=0, where=0
+        self, sees, shows, comes, table, kind, lord, fire=1.0, goal=None, hiding=0, where=0
     ):
-        self.marks, self.table, self.kind, self.lord = marks, table, kind, lord
-        self.hits, self.times, self.fire = hits, fire, {0: 0.0}
+        self.sees, self.table, self.kind, self.lord = sees, table, kind, lord
+        self.under = [bool(there) and seen for there, seen in zip(sees, shows, strict=True)]
+        self.times, self.fires = fire, {}
         health, melee = table["health"], table["melee"]
         self.full = health[kind]
         self.goal = health[lord] if goal is None else goal
-        # for each fighter: the step at which he comes, the steps a man takes to beat him, what he takes off that man in a step
-        everybody = [*comes, (where, ASSASSIN)]
-        *self.comes, self.hidden = [
-            (at, math.ceil(health[his] / melee[kind][his] / STEP), melee[his][kind] * STEP)
-            for at, his in everybody
-            if his in health and his in melee and melee[kind].get(his)
-        ]
+        self.blow, self.back = melee[kind][lord] * STEP, melee[lord][kind] * STEP
+        # for each fighter: the step at which he comes, the steps a man needs to beat him, and what he takes off him in one
+        fights = {
+            his: (math.ceil(health[his] / blow / STEP), melee[his][kind] * STEP)
+            for his, blow in melee[kind].items()
+            if blow and his in health and his in melee
+        }
+        self.comes = [(at, *fights[his]) for at, his in comes if his in fights]
+        self.hidden = (where, *fights[ASSASSIN])
         self.hiding = hiding
 
-    def _fire(self, who):
-        """What these shooters take off one of them in a step."""
-        if who not in self.fire:
-            self.fire[who] = self.hits(who) * STEP * self.times
-        return self.fire[who]
+    def _fire(self, groups):
+        """What his shooters take off each of these groups in a step: [(the step they are at, how many)]."""
+        if groups not in self.fires:
+            told = [(self.sees[at], men) for at, men in groups]
+            self.fires[groups] = [one * STEP * self.times for one in volley.shared(told)]
+        return self.fires[groups]
+
+    def _groups(self, alive, at):
+        """(The groups in which his shooters see them, as for _fire(), and who is in each): who are at most GROUP tiles apart on the way,
+        at the place of the one farthest in."""
+        groups, members = [], []
+        for man in sorted(alive, key=lambda man: -at[man]):
+            here = at[man]
+            if here < 0 or not self.under[here]:
+                continue
+            if groups and groups[-1] - here <= GROUP:
+                members[-1].append(man)
+            else:
+                groups.append(here)
+                members.append([man])
+        # with more men than shooters it is all the same how many they are
+        return tuple(
+            (here, min(len(those), len(self.sees[here])))
+            for here, those in zip(groups, members, strict=True)
+        ), members
 
     def fresh(self, men):
         """So many men in full health where the storm begins, for played()."""
@@ -97,33 +143,37 @@ class Storm:
         """(what is left of the lord's health, 0 when he falls; after how many ticks it is over; the health it costs them).
         `men`: [(the step of the way one of them is at - below 0 when he is still so many steps behind its first tile -, his
         health)]; `fear`: so many times the losses does she reckon with; `share`: this part of those who may hide there does."""
-        number, goal = len(men), self.goal
-        end, marks = len(self.marks) - 1, self.marks
+        end = len(self.sees) - 1
         at, left = [min(step, end) for step, _ in men], [health for _, health in men]
-        busy, lost = [0] * number, 0.0
-        blow = self.table["melee"][self.kind][self.lord] * STEP
-        back = self.table["melee"][self.lord][self.kind] * STEP * fear
+        busy, lost, goal = [0] * len(men), 0.0, self.goal
         waits = sorted(self.comes + [self.hidden] * round(share * self.hiding))
-        fights = []  # (until which step, the man, what he takes off him in one, how many steps a man needs to beat him)
-        after = []  # who has won: (the step at which he is with the others again, 0, the steps left to beat him, what he takes)
-        alive = [man for man in range(number) if left[man] > 0]
+        fights = []  # [until which step, the man, what he loses in one, how many steps it takes to beat the other one]
+        after = []  # who has won: (the step at which he is with the others again, 0, the steps left to beat him, his blow)
+        alive = [man for man in range(len(men)) if left[man] > 0]
+        shot, moved = (
+            [],
+            True,
+        )  # [(what they lose in a step, those the arrows hit)], as long as nobody moves
         for step in range(LONGEST // STEP):
             if not alive:
                 return goal, step * STEP, lost
             there = [man for man in alive if at[man] >= end]
-            goal -= blow * len(there)
+            goal -= self.blow * len(there)
             if goal <= 0:
                 return 0.0, step * STEP, lost
-            who = 0
-            for man in alive:
-                if at[man] >= 0:
-                    who |= marks[at[man]]
+            if moved:
+                groups, members = self._groups(alive, at)
+                fires = self._fire(groups) if groups else ()
+                shot = [
+                    (health * fear, those[: math.ceil(len(those) / STACK)])
+                    for health, those in zip(fires, members, strict=True)
+                ]
             taken = {}
-            if who:
-                # each shooter keeps to the nearest: the one who is farthest in
-                taken[max(alive, key=lambda man: (at[man], -man))] = self._fire(who) * fear
+            for health, those in shot:
+                for man in those:
+                    taken[man] = health / len(those)
             if there:
-                taken[there[0]] = taken.get(there[0], 0.0) + back
+                taken[there[0]] = taken.get(there[0], 0.0) + self.back * fear
             if after:
                 waits[:0] = sorted(one[1:] for one in after if one[0] <= step)
                 after = [one for one in after if one[0] > step]
@@ -145,15 +195,17 @@ class Storm:
             for man, health in taken.items():
                 lost += min(health, left[man])
                 left[man] -= health
-            alive = [man for man in alive if left[man] > 0]
+            before, alive = len(alive), [man for man in alive if left[man] > 0]
             for until, man, takes, beats in fights:
                 rest = min(beats, until - step - 1)
                 if left[man] <= 0 < rest and alive:
                     then = step + 1 + self._to_them(at[man], [at[other] for other in alive])
                     after.append((then, 0, rest, takes))
+            moved = len(alive) < before
             for man in alive:
                 if at[man] < end and busy[man] <= step:
                     at[man] += 1
+                    moved = True
         return goal, LONGEST, lost
 
     def _to_them(self, here, others):
@@ -161,13 +213,17 @@ class Storm:
         then, and who is behind walks at him."""
         there = [(here - at) * HIS_PACE / (HIS_PACE + STEP) for at in others if at < here]
         if max(others) >= here:
-            there.append((len(self.marks) - 1 - here) * HIS_PACE / STEP)
+            there.append((len(self.sees) - 1 - here) * HIS_PACE / STEP)
         return math.ceil(min(there))
 
     def leaving(self, men):
         """The health it costs these to turn back now, the way they came: the fire on it, for he who goes last draws it."""
-        far = max((min(step, len(self.marks) - 1) for step, _ in men), default=0)
-        fire = sum(self._fire(who) for who in self.marks[: far + 1])
+        far = max((min(step, len(self.sees) - 1) for step, _ in men), default=0)
+        fire = sum(
+            self._fire(((at, min(len(men), len(self.sees[at]))),))[0]
+            for at in range(far + 1)
+            if self.under[at]
+        )
         return min(sum(health for _, health in men), fire)
 
     def falls(self, men, fear=1.0, share=0.0):

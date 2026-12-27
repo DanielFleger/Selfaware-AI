@@ -419,6 +419,7 @@ class Scene:
         self.level = bytearray(CELLS)
         self.fights = {}  # cell -> what those who fight hand to hand take off a man there in a tick
         self.shooters = []  # (unit, cell, kind), the nearest first
+        self.posts = None  # the same as sees() wants them
         self.aim = lines.aims.setdefault(place, Aim()) if place is not None else Aim()
         self.who, self.hits = self.aim.who, self.aim.hits
         self.beside = {}  # house number -> sides()
@@ -530,8 +531,26 @@ class Scene:
     def marks(self, tile):
         """The shooters who shoot at a man on this tile, as bits: they have a free line to him, and somebody is near enough to
         see him."""
-        cell = ways.cell(tile)
-        return self.who[cell] if self.level[cell] >= SHOWS else 0
+        return self.who[ways.cell(tile)] if self.shows(tile) else 0
+
+    def shows(self, tile):
+        """Whether somebody is so near to this tile that he sees an assassin there."""
+        return self.level[ways.cell(tile)] >= SHOWS
+
+    def sees(self, tile):
+        """The shooters who have a free line to a man on this tile, as volley.py wants them: {unit: (his kind, how many tiles he is
+        away)}. At an assassin they shoot where one shows()."""
+        if self.posts is None:
+            bits = self.aim.bits
+            self.posts = [
+                (bits[nr][0], nr, kind, *ways.tile_of(cell)) for nr, cell, kind in self.shooters
+            ]
+        who, (x, y) = self.who[ways.cell(tile)], tile
+        return {
+            nr: (kind, math.hypot(across - x, down - y))
+            for bit, nr, kind, across, down in self.posts
+            if who >> bit & 1
+        }
 
     def march(self, start, goals, keep):
         """The game's way to the nearest of these tiles, out of sight of everybody who stands far from this keep where that can
