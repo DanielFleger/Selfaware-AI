@@ -223,7 +223,7 @@ def test_every_command_her_hands_send_stands_in_the_list_her_starter_checks():
         return [
             "POKE 0x0191DE18 POKE 0x011654E0 GEBAEUDE: KOSTEN Typ 3: Holz 3->3 PLATZSUCHE geprueft: (1,1) BAUE "
             "abgesetzt=true ROHSTOFFKARTE LAGEBILD WERBE SPIELBEFEHL WEGTEST 7: 1 PEEK WEGKARTE ANGRIFF eingereiht "
-            "Tick 9: 1 Einheiten, Schlange 1 PLATZKARTE ABREISSEN"
+            "Tick 9: 1 Einheiten, Schlange 1 PLATZKARTE ABREISSEN HALTEN Tick 9: 1 Einheiten festgehalten bei (5,5)"
         ]
 
     h = hands.Hands(send, 2)
@@ -236,7 +236,7 @@ def test_every_command_her_hands_send_stands_in_the_list_her_starter_checks():
     h.everything(lambda name: "", (1, 1))
     h.recruit(70, 1)
     h.set_level(hands.TAX, 3)
-    h.order([([7], "walk", (5, 5))])
+    h.order([([7], "walk", (5, 5)), ([7], "run", (5, 5))])
     h.prices()
     h.walls(lambda name: "tick 1 x0=1 y0=1 x1=1 y1=1\n0:0:0:0:8:0\n", (1, 1), (1, 1))
     h.free_ground(lambda name: "mapper=51 groesse=3 x0=1 y0=1 x1=1 y1=1\n+\n", HUT, 3, (1, 1), 0)
@@ -515,6 +515,9 @@ def way_test(refused, sent, lists=None):
                 )
             if "laufDirekt" in c:
                 out.append("LAUFDIREKT: true")
+            if "nr" in c.get("halten", {}):
+                n, x, y = len(c["halten"]["nr"]), c["halten"]["x"], c["halten"]["y"]
+                out.append("HALTEN Tick 9: %d Einheiten festgehalten bei (%d,%d)" % (n, x, y))
             if "angriff" in c:
                 place += 1
                 out.append(
@@ -548,6 +551,43 @@ def test_a_walk_goes_to_the_nearest_tile_the_game_takes_the_direct_way_with_her_
     assert told.spot not in FIRE and hands.distance(told.spot, (134, 279)) == 1
     assert [c for c in sent if "angriff" in c][-1]["angriff"]["lauf"] == list(told.spot)
     assert all(c["wegtest"]["nr"] == 30 and c["player"] == 2 for c in sent if "wegtest" in c)
+
+
+def test_men_who_run_are_kept_at_the_tile_and_are_no_part_of_the_queue():
+    # read in the bridge ("halten"): it leads them there again whenever the game leads them away, and leaves them what they are
+    sent, asked = [], []
+    h = hands.Hands(way_test(FIRE, sent, asked), 2)
+    told = h.order([([30, 31], "run", (134, 279)), ([32], "unit", 116), ([33], "run", (140, 284))])
+    spot = told[0].spot
+    assert spot not in FIRE and hands.distance(spot, (134, 279)) == 1
+    assert told == [
+        hands.Told("queued", spot),
+        hands.Told("queued", None, 1),
+        hands.Told("queued", (140, 284)),
+    ]
+    assert asked == [["wegtest", "wegtest"], ["halten", "halten", "angriff"]]
+    assert [c["halten"] for c in sent if "halten" in c] == [
+        {"nr": [30, 31], "x": spot[0], "y": spot[1]},
+        {"nr": [33], "x": 140, "y": 284},
+    ]
+    # an order to run alone is one, too
+    assert h.order([([33], "run", (140, 284))]) == [hands.Told("queued", (140, 284))]
+
+
+def test_a_tile_nobody_is_kept_at_is_no_answer():
+    answers = way_test(set(), [])
+    quiet = lambda commands: [line for line in answers(commands) if "HALTEN" not in line]  # noqa: E731
+    with pytest.raises(hands.NoAnswer):
+        hands.Hands(quiet, 2).order([([30], "run", (140, 284))])
+
+
+def test_whom_she_lets_go_the_bridge_keeps_nowhere():
+    sent = []
+    h = hands.Hands(lambda commands: sent.extend(commands) or lines("HALTEN: 2 losgelassen"), 2)
+    h.let_go({31: "x", 30: "y"})
+    assert sent == [{"halten": {"los": [30, 31]}}]
+    h.let_go({})
+    assert len(sent) == 1
 
 
 def test_where_the_game_takes_no_tile_near_there_nothing_is_sent():

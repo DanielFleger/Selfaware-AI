@@ -153,16 +153,21 @@ def at_work(code, workers):
     return workers.get(work["worker"], 0) + workers.get(work.get("helper"), 0)
 
 
-def open_jobs(have, workers):
-    """Workplaces that wait for a worker. `have`: code name -> buildings of hers; `workers`: unit type -> units."""
-    jobs = sum(
-        max(0, have.get(code, 0) * work["crew"] - at_work(code, workers))
+def waiting(have, workers):
+    """{code name: how many of its workplaces wait for a worker}. `have`: code name -> buildings of hers; `workers`: unit type ->
+    units."""
+    found = {
+        code: have.get(code, 0) * work["crew"] - at_work(code, workers)
         for code, work in WORKS.items()
-    )
-    return jobs + sum(
-        max(0, have.get(code, 0) * work["crew"] - workers.get(work["worker"], 0))
-        for code, work in SERVICES.items()
-    )
+    }
+    for code, work in SERVICES.items():
+        found[code] = have.get(code, 0) * work["crew"] - workers.get(work["worker"], 0)
+    return {code: number for code, number in found.items() if number > 0}
+
+
+def open_jobs(have, workers):
+    """How many workplaces of hers wait for a worker (waiting)."""
+    return sum(waiting(have, workers).values())
 
 
 def staffed(product, have, workers):

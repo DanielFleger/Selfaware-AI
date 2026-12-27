@@ -301,6 +301,13 @@ class Bridge:
             ]
         if word == "laufDirekt":
             return ["[villagestudio]: LAUFDIREKT: true"]
+        if word == "halten":
+            if "los" in c[word]:
+                return ["[villagestudio]: HALTEN: %d losgelassen (Tick 9)." % len(c[word]["los"])]
+            return [
+                "[villagestudio]: HALTEN Tick 9: %d Einheiten festgehalten bei (%d,%d), Befehl angenommen 1."
+                % (len(c[word]["nr"]), c[word]["x"], c[word]["y"])
+            ]
         if word == "wegtest":
             bits = "".join("0" if tuple(p) in self.no_way else "1" for p in c[word]["punkte"])
             return [
@@ -3736,11 +3743,10 @@ def test_the_view_of_the_order_itself_tells_nothing_about_it():
 @pytest.mark.parametrize(
     "shown, on_their_way, next_ones",
     [
-        # all eight came: the guard is full, the three free peasants become swordsmen against the army that comes
-        (8, 0, [SWORDSMAN] * 3),
+        (8, 0, []),  # all eight came: the guard is full
         # one never arrived and nobody is on his way any more: he is asked for again
         (7, 0, [ARCHER]),
-        (7, 1, [SWORDSMAN] * 3),  # one is still walking: he counts
+        (7, 1, []),  # one is still walking: he counts
     ],
 )
 def test_a_recruit_who_never_arrives_drops_out_of_her_count(shown, on_their_way, next_ones):
@@ -3748,15 +3754,14 @@ def test_a_recruit_who_never_arrives_drops_out_of_her_count(shown, on_their_way,
     # waiting for him to the end of the match
     p, said, notes, bridge, world, locked = seated()
     wave, guard, price = run.army.WAVE, run.army.GUARD_SIZE, run.army.PRICE[ARCHER]
-    comes = his_army()
-    p.step(scene(3, world, comes, gold=4000, peasants=10, buildings=POST))
+    p.step(scene(3, world, gold=4000, peasants=10, buildings=POST))
     paid = 4000 - wave * price
-    p.step(scene(4, world, comes + recruits(wave), gold=paid, peasants=10, buildings=POST))
+    p.step(scene(4, world, recruits(wave), gold=paid, peasants=10, buildings=POST))
     rest = paid - (guard - wave) * price
-    p.step(scene(5, world, comes + recruits(guard), gold=rest, peasants=guard, buildings=POST))
+    p.step(scene(5, world, recruits(guard), gold=rest, peasants=guard, buildings=POST))
     assert len(bridge.recruits()) == guard
     # three peasants at the fire now
-    there = comes + archers(shown) + recruits(on_their_way)
+    there = archers(shown) + recruits(on_their_way)
     p.step(scene(6, world, there, gold=rest, peasants=3 + on_their_way, buildings=POST))
     assert bridge.recruits()[guard:] == next_ones
 
@@ -4934,10 +4939,13 @@ def test_what_she_has_for_the_men_of_a_strike():
     assert [means["gold"] for means in seen] == [900, 960, 860, 900]
     assert [round(means["income"] * MONTH) for means in seen] == [0, 60, 60, 100]
     assert seen[-1]["arrivals"] == run.army.ticks_per_peasant(100)
-    # what her guard lacks comes first, and what came in longer than a month ago does not count
-    p.open_needs = [{"purpose": "keep_guard", "unit_type": ARCHER, "missing": 2}]
+    # what her defence lacks comes first, and what came in longer than a month ago does not count
+    p.open_needs = [
+        {"purpose": "defence", "unit_type": SWORDSMAN, "missing": 2},
+        {"purpose": "keep_guard", "unit_type": ARCHER, "missing": 2},  # these come last
+    ]
     p.step(scene(MONTH + 200, world, guard, gold=reserve + 900, peasants=3, **more))
-    assert seen[-1]["gold"] == 900 - 2 * run.army.PRICE[ARCHER]
+    assert seen[-1]["gold"] == 900 - 2 * run.army.PRICE[SWORDSMAN]
     assert round(seen[-1]["income"] * MONTH) == 40
 
 
@@ -6621,14 +6629,14 @@ def test_a_pit_waits_while_a_building_of_hers_was_ordered_at_this_view():
 def test_gold_for_wood_has_to_be_back_within_a_year_and_that_of_her_men_until_they_are_here():
     p, said, notes, bridge, world, locked = seated()
     year = run.economy.PAYBACK_MONTHS
-    means = {"gold": 1000, "income": 0.5, "idle": 1, "arrivals": 200}
+    means = {"gold": 1000, "income": 0.5, "fire": 1, "arrivals": 200}
     assert p.months_left({"means": means}, beside=False) == year, "she waits for nobody"
     p.open_needs = [{"purpose": "strike", "unit_type": run.army.ASSASSIN, "missing": 5}]
     assert p.months_left({"means": means}) == year, "it is not theirs"
     assert p.months_left({"means": means}, beside=False) == 4 * 200 / MONTH
     never = dict(means, arrivals=None)
     assert p.months_left({"means": never}, beside=False) == year
-    ready = dict(means, idle=5)
+    ready = dict(means, fire=5)
     assert p.months_left({"means": ready}, beside=False) == 0, "they can be recruited now"
 
 

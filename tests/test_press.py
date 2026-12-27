@@ -22,14 +22,14 @@ SOON, LATER = hands.EVERY // 2, 10 * hands.EVERY
 
 
 class Game:
-    """The game's list of units: number -> [place, state, whom he strikes at, whether he falls]; `silent`: the bridge leaves the
-    last answer out."""
+    """The game's list of units: number -> [place, state, whom he strikes at, whether he falls]; `at`: number -> the tile he is on;
+    `silent`: the bridge leaves the last answer out."""
 
     def __init__(self, **units):
         self.units = {
             int(name[1:]): list(unit) + [0] * (4 - len(unit)) for name, unit in units.items()
         }
-        self.questions, self.silent, self.says = [], False, []
+        self.questions, self.silent, self.says, self.at = [], False, [], {}
 
     def __call__(self, commands):
         self.questions.append(commands)
@@ -49,6 +49,12 @@ class Game:
             hands.DYING: [falls],
             hands.STATE: [state | 7 << 16],
             hands.STRIKES_AT: [foe | 9 << 16],
+            hands.PLACE: [
+                sum(
+                    (tile * hands.EIGHTHS + 5) << 16 * n
+                    for n, tile in enumerate(self.at.get(number, (0, 0)))
+                )
+            ],
         }[field]
         assert command["worte"] == len(words)
         return "[villagestudio]: PEEK 0x%08X: %s" % (
@@ -105,6 +111,52 @@ def test_many_who_are_held_up_hear_it_in_parts_so_that_all_of_them_have_him_as_t
     hand.turn(200)
     hand.turn(200 + SOON)
     assert game.told[2:] == [(2, many, 77)]
+
+
+STANDS = (140, 120)  # the tile that lord stands on
+RUNS_AT_LORD = hands.Goal("unit", LORD, True, STANDS)
+
+
+def test_who_runs_to_the_lord_hears_the_order_to_strike_only_near_him():
+    # he runs until he hears it, and walks from then on
+    game = Game(u10=(2, hands.RALLIES, 0), u11=(2, hands.RALLIES, 0))
+    game.at = {10: (140 - hands.AT_HIM - 1, 120), 11: (140, 120 + hands.AT_HIM)}
+    hand = press(game, p2=dict.fromkeys((10, 11), RUNS_AT_LORD))
+    hand.turn(100)
+    hand.turn(100 + SOON)
+    assert game.told == [(2, [11], LORD)]
+    game.at[10] = (140 - hands.AT_HIM, 120)
+    hand.turn(100 + 2 * SOON)
+    hand.turn(100 + 3 * SOON)
+    assert game.told == [(2, [11], LORD), (2, [10], LORD)]
+
+
+@pytest.mark.parametrize("state", [FIGHTS, WALKS, 1])
+def test_who_was_held_up_on_his_run_hears_it_at_once(state):
+    # he does not run any more: without that order he would stand about in the middle of the castle
+    game = Game(u10=(2, state, OTHER))
+    game.at = {10: (100, 120)}
+    hand = press(game, p2={10: RUNS_AT_LORD})
+    hand.turn(100)
+    hand.turn(100 + SOON)
+    assert game.told == [(2, [10], LORD)]
+    # and after that he is one like all the others: again only when somebody holds him up
+    game.units[10] = [2, WALKS, 0, 0]
+    for turn in range(2, 6):
+        hand.turn(100 + turn * SOON)
+    assert len(game.told) == 1
+    game.units[10] = [2, FIGHTS, OTHER, 0]
+    for turn in range(6, 10):
+        hand.turn(100 + turn * SOON)
+    assert len(game.told) == 2
+
+
+def test_where_a_man_is_is_asked_only_for_those_who_run():
+    game = Game(u10=(2, WALKS, 0), u11=(2, hands.RALLIES, 0))
+    hand = press(game, p2={10: AT_LORD, 11: RUNS_AT_LORD})
+    hand.turn(100)
+    asked = [divmod(c["peek"] - hands.UNITS, hands.UNIT_SIZE) for c in game.questions[0]]
+    assert [number for number, field in asked if field == hands.PLACE] == [11]
 
 
 def test_who_defends_goes_on_only_when_the_one_he_fights_has_fallen():
@@ -323,10 +375,10 @@ def test_an_assassin_on_a_strike_and_a_slave_go_past_who_stands_in_their_way_a_d
         5: ("guard", (1, 1)),
         6: ("move", (2, 2)),
     }
-    council.strikes = type("Strikes", (), {"out": {1, 4}})()
+    council.strikes = type("Strikes", (), {"out": {1, 4}, "charges": {}})()
     assert council.goals() == {
-        1: ("attack", LORD, True),
-        2: ("attack", LORD, False),
-        3: ("burn", 77, True),
-        4: ("raze", 78, True),
+        1: ("attack", LORD, True, None),
+        2: ("attack", LORD, False, None),
+        3: ("burn", 77, True, None),
+        4: ("raze", 78, True, None),
     }

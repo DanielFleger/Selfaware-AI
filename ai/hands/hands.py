@@ -77,6 +77,7 @@ COMMANDS = (  # every command word her hands send; her starter looks for them in
     "spielbefehl",
     "angriff",
     "laufDirekt",
+    "halten",
     "wegtest",
     "peek",
     "wegkarte",
@@ -156,11 +157,19 @@ UNITS, UNIT_SIZE = 0x0138854C, 1168
 # In the record of a unit, two bytes each: whether it is there, whose it is, whether it falls, what it does, and the number of the
 # unit it really strikes at (measured 06.10.2026). source: the same command of logik.lua
 WHO, OWNER, DYING, STATE, STRIKES_AT = 0x8C, 0x96, 672, 704, 830
+PLACE = 0xB6  # where it is, x and y in eighths of a tile. source: the same command
+EIGHTHS = 8  # source: the same command, "+0xB6 // 8"
 FIGHTS = 106  # source: ai/brain/situation.py FIGHTING - the state of who fights a unit
+RALLIES = 105  # source: ai/brain/situation.py RALLYING - the state of who was raised and has not been sent at an enemy yet: he runs
 MATCH_VIEW = 14  # source: ai/run.py MATCH_VIEW - the screen of a running match
 EVERY = 8  # source: measured 27.12.2026 (belege/2026-12-27_klicken) - ticks after which a man who is held up hears his order again
+# So near to his aim a man who runs to it hears the order to strike it. From that order on he walks, 16 ticks for a tile instead of
+# 12. source: measured 27.12.2026 (belege/2026-12-27_klicken, series 8): fourteen who ran up to three tiles before the lord brought
+# him down in 5 of 5 storms, from the bad sides, too; walking all the way it was 1 of 3 from the same two sides
+AT_HIM = 3
 # How the bridge's order names what it goes at.
 AIMS = {"walk": "lauf", "unit": "ziel", "building": "gebaeude", "dig": "graben"}
+TO_A_TILE = ("walk", "run")  # the orders that lead to a tile
 # So many men at most hear one order to attack a unit. One order gives him as their target to as many of them as there are tiles two
 # away from him on his level; everybody else walks to a tile farther out and stands about there. source: the game's code,
 # pathPlanningForTribe 0x004A79A0 (read by the session WEG): where there are fewer than five such tiles those beside him count, too.
@@ -187,6 +196,7 @@ QUEUED = re.compile(
 # source: selfaware.execution.lordschutz, pruefe - an attack taken out of the list; one it only took her own lord out of
 # names nobody
 BARRED = re.compile(r"LORDSPERRE: Angriff auf den gegnerischen Lord (\d+)")
+KEPT = re.compile(r"HALTEN Tick \d+: \d+ Einheiten festgehalten")  # source: logik.lua, "halten"
 UNSTAMPED = "nicht gestempelt"  # source: logik.lua befehlAbsetzen, "ABSENDER: Eintrag ... - Befehl %d nicht gestempelt"
 
 
@@ -769,8 +779,8 @@ class Hands:
         return found
 
     def order(self, orders):
-        """Her orders for units, all in one list: [(units, what, aim)] - what is "walk" to a tile, attack a "unit" or attack a
-        "building", each by its number, or "dig" the moat marked at a tile. For each of them, in their order, what became of it
+        """Her orders for units, all in one list: [(units, what, aim)] - what is "walk" or "run" to a tile, attack a "unit" or attack
+        a "building", each by its number, or "dig" the moat marked at a tile. For each of them, in their order, what became of it
         (Told); NoAnswer when the bridge did not take every one of them into its queue.
         The bridge gives the game one of them a tick. Handed over one by one, each waited for the answer to the one
         before it: the last of six came 20 to 33 ticks after the first at 40 ticks a second (befehle_warten.txt in
@@ -779,30 +789,38 @@ class Hands:
         24.12.2026 (team probe 2, step 3g): a monk called back from an attack walked home on this order alone; while he
         walked, his state and his target still read as the attack. Whether such a unit turns to that target again once
         it is home has not been seen.
+        To "run" is for men who were raised and have not been sent at an enemy yet. The game lets them run, and leads them home
+        from whatever tile they come to, unless their owner has set the point there where his recruits assemble. The bridge does
+        the like (its "halten"): it leads them to that tile again as soon as the game leads them away, until they hear another
+        order. It is not queued.
         A building is attacked by its number in the game's list (the bridge's "angriff" with "gebaeude": game command
         36, kind 9). Measured 24.12.2026 (team probe 11): the game took the order for three slaves 114 tiles away, and
         they walked to the tiles before its door by themselves. A slave lights the building he attacks.
         A unit is attacked in parts of a few men (in_parts): only so all of them have it as their target."""
-        walks = [(units, aim) for units, what, aim in orders if what == "walk"]
+        walks = [(units, aim) for units, what, aim in orders if what in TO_A_TILE]
         spots = iter(self.targets(walks) if walks else ())
-        told, go = [], []
+        told, go, kept = [], [], []
         whose = []  # for every command the number of the order it belongs to
         for units, what, aim in orders:
-            to = AIMS[what]
-            if what == "walk":
+            if what in TO_A_TILE:
                 aim = next(spots)
                 if aim is None:
                     told.append(Told("no_way"))
                     continue
-            told.append(Told("queued", aim if what == "walk" else None))
-            value = list(aim) if what in ("walk", "dig") else aim
+            told.append(Told("queued", aim if what in TO_A_TILE else None))
+            if what == "run":
+                kept.append({"halten": {"nr": list(units), "x": aim[0], "y": aim[1]}})
+                continue
+            to, value = AIMS[what], list(aim) if what in ("walk", "dig") else aim
             for part in in_parts(units) if what == "unit" else [list(units)]:
                 go.append({"player": self.slot, "angriff": {"einheiten": part, to: value}})
                 whose.append(len(told) - 1)
-        if not go:
+        if not go and not kept:
             return told
         straight = [{"laufDirekt": True}] if any("lauf" in c["angriff"] for c in go) else []
-        text = self.stamped(self.send(straight + go))
+        text = self.stamped(self.send(kept + straight + go))
+        if len(KEPT.findall(text)) < len(kept):
+            raise NoAnswer("HALTEN")
         places = [int(place) for place in QUEUED.findall(text)]
         # Daniel's rule of 11.10.2026 sits in the command channel (selfaware.execution.lordschutz): her own lord goes at no other
         # one. An order for him alone is taken out of the list, and the channel names the lord it was against
@@ -815,6 +833,11 @@ class Hands:
             refused = command["angriff"].get("ziel") in barred
             told[at] = Told("refused") if refused else told[at]._replace(place=next(left))
         return told
+
+    def let_go(self, units):
+        """The bridge keeps none of these at a tile any more."""
+        if units:
+            self.ask({"halten": {"los": sorted(units)}}, "HALTEN")
 
     def everything(self, read_file, around=None):
         """Every unit and every building of the map, as the texts of the bridge's two tables (abzug/lagebild.txt and
@@ -844,11 +867,14 @@ class Hands:
 
 class Goal(typing.NamedTuple):
     """Whom or what a man of hers has been sent at: `what` - "unit" or "building" -, its number, and `past` - whether he leaves
-    an enemy who still stands for it. Without that he goes on only when the one he fights has fallen."""
+    an enemy who still stands for it. Without that he goes on only when the one he fights has fallen. `to`: the tile where it is,
+    for a man who runs there and has not heard yet that he is to strike (RALLIES): he hears it AT_HIM tiles before it, or as
+    soon as somebody holds him up."""
 
     what: str
     number: int
     past: bool
+    to: tuple | None = None
 
 
 class Press:
@@ -904,10 +930,12 @@ class Press:
             for part in in_parts(units) if goal.what == "unit" else [units]:
                 order = {"einheiten": part, AIMS[goal.what]: goal.number}
                 go.append({"player": place, "angriff": order})
-        for nr in men:
+        for nr, (_place, goal) in men.items():
             at = UNITS + nr * UNIT_SIZE
             go.append({"peek": at + WHO, "worte": 3})
             go += [{"peek": at + field, "worte": 1} for field in (DYING, STATE, STRIKES_AT)]
+            if goal.to is not None:
+                go.append({"peek": at + PLACE, "worte": 1})
         if not go:
             return
         lines = self.send(go)
@@ -928,12 +956,20 @@ class Press:
 
         for nr, (place, goal) in men.items():
             at = UNITS + nr * UNIT_SIZE
-            if any(at + field not in read for field in (WHO, DYING, STATE, STRIKES_AT)):
+            fields = (WHO, DYING, STATE, STRIKES_AT) + ((PLACE,) if goal.to is not None else ())
+            if any(at + field not in read for field in fields):
                 raise NoAnswer("PEEK")
             hers = number(at + WHO) and number(at + WHO, OWNER - WHO) == place
-            if not hers or number(at + DYING) or number(at + STATE) != FIGHTS:
+            if not hers or number(at + DYING):
                 continue
-            foe = number(at + STRIKES_AT)
+            state, foe = number(at + STATE), number(at + STRIKES_AT)
+            if goal.to is not None and nr not in self.heard:
+                here = [number(at + PLACE, byte) // EIGHTHS for byte in (0, 2)]
+                if state != RALLIES or distance(here, goal.to) <= AT_HIM:
+                    self.held[nr] = place, goal
+                continue
+            if state != FIGHTS:
+                continue
             at_work = goal.what == "unit" and foe == goal.number
             if at_work or (foe and not goal.past) or tick - self.heard.get(nr, -EVERY) < EVERY:
                 continue

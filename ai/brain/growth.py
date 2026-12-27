@@ -17,7 +17,8 @@ The order (Daniel 25.12.2026, his own opening; the plan he approved that evening
                                         workplaces stand before their people come: a peasant arrives every 50 ticks at
                                         best, and an apple tree ripens without a farmer (shc-lexicon
                                         tactics_rules.json, seasoning)
-  5. no mercenary post               -> a mercenary post
+  5. no mercenary post               -> a mercenary post (economy.py puts it before step 3 as soon as she has gold for
+                                        fighters)
   6. a peasant at the fire is free   -> the workplace her reckoning names for him (`work`, ai/brain/works.py: the
                                         chain whose workers bring most). Nothing while it names none
   7. otherwise                       -> nothing
@@ -79,9 +80,8 @@ ROOM_AHEAD = 5  # source: the plan Daniel approved on 25.12.2026 - a hovel as so
 # gains 40 a tick), so five places last 250 ticks; an order of hers stood after 10 to 200 (auftrag_gegen_liste.txt)
 
 
-def state(view, slot, types):
-    """What the brain needs of the eye's view for one place. `types` maps a building's code name to its type number."""
-    player = [p for p in view["players"] if p["slot"] == slot][0]
+def staff(view, slot, types):
+    """(code name -> buildings of hers, unit type -> units of hers who work at one of her workplaces)."""
     units = view["units"]
     have = {
         name: view["buildings"].get("%d:%d" % (slot, number), 0) for name, number in types.items()
@@ -90,7 +90,18 @@ def state(view, slot, types):
     kinds = {
         work[key] for work in works.WORKS.values() for key in ("worker", "helper") if key in work
     } | {work["worker"] for work in works.SERVICES.values()}
-    workers = {kind: units.get("%d:%d" % (slot, kind), 0) for kind in kinds}
+    return have, {kind: units.get("%d:%d" % (slot, kind), 0) for kind in kinds}
+
+
+def waiting(view, slot, types):
+    """{code name: how many of her workplaces of this kind wait for a worker} (works.waiting)."""
+    return works.waiting(*staff(view, slot, types))
+
+
+def state(view, slot, types):
+    """What the brain needs of the eye's view for one place. `types` maps a building's code name to its type number."""
+    player = [p for p in view["players"] if p["slot"] == slot][0]
+    units, (have, workers) = view["units"], staff(view, slot, types)
     return {
         "wood": player["goods"][WOOD],
         "population": player["population"],

@@ -162,13 +162,12 @@ def test_she_recruits_slaves_for_the_moat_before_the_men_for_her_next_strike():
 
 
 def test_gold_is_not_spent_on_a_later_need_while_her_most_urgent_one_waits(monkeypatch):
-    # the guard of her keep comes first: while she cannot pay an archer she recruits no swordsman either, however
-    # cheap he is - the gold would be gone when the archer is due
-    monkeypatch.setitem(army.PRICE, 75, 10)
-    short_of = army.GOLD_RESERVE + army.PRICE[ARCHER] - 1
-    comes = {"afield": army.GUARD_SIZE + 2}
-    assert recruit(gold=short_of, **comes) is None
-    assert recruit(gold=short_of, archers=army.GUARD_SIZE, **comes) == (75, 2)
+    # an army comes at her: while she cannot pay a swordsman she recruits no archer for her guard either, however cheap he
+    # is - the gold would be gone when the swordsman is due
+    monkeypatch.setitem(army.PRICE, ARCHER, 10)
+    short_of = army.GOLD_RESERVE + army.PRICE[75] - 1
+    assert recruit(gold=short_of, afield=2) is None
+    assert recruit(gold=short_of) == (ARCHER, army.WAVE)
 
 
 # what a wave of slaves is reckoned to bring now (ai/brain/raid.py, offer): from whom, gold for each, how many they are
@@ -194,7 +193,6 @@ def test_she_recruits_slaves_for_a_squad_while_a_raid_is_reckoned_to_pay():
     assert army.recruit(enough) is None
     assert "raid" not in [need["purpose"] for need in army.needs(enough)]
     assert recruit(archers=guard, tick=EARLY) is None  # no raid pays: no slaves
-    assert recruit(tick=EARLY, raid=PAYS)[0] == 70  # the guard of her keep comes first
 
 
 def test_only_peasants_no_work_waits_for_become_slaves():
@@ -237,8 +235,24 @@ def test_the_assassins_the_next_strike_takes_are_recruited_as_long_as_one_is_mis
     some["coming"][army.ASSASSIN] = 2
     assert army.recruit(some)[:2] == (army.ASSASSIN, 1)
     assert army.needs(after_guard(strikers_waiting=15)) == []
-    # her guard comes first
-    assert army.recruit(after_guard(archers=0))[0] == ARCHER
+
+
+def test_the_archers_of_the_guard_come_when_nobody_else_is_needed():
+    # in probe 21 (27.12.2026) the first two peasants she could spare became archers, and none of them ever left her keep
+    needs = [need["purpose"] for need in army.needs(after_guard(archers=0, raid=PAYS))]
+    assert needs == ["raid", "strike", "keep_guard"]
+    assert army.recruit(after_guard(archers=0))[0] == army.ASSASSIN
+    assert army.recruit(after_guard(archers=0, strikers_waiting=15))[0] == ARCHER
+
+
+def test_for_a_strike_that_comes_before_her_workplaces_she_takes_the_peasants_these_wait_for():
+    few = after_guard(archers=0, idle=-3)
+    assert army.recruit(few) is None
+    assert army.recruit(dict(few, strike_peasants=4))[:2] == (army.ASSASSIN, 4)
+    # nobody else gets them, and it is never fewer than those no work waits for
+    over = dict(after_guard(archers=0, idle=-3, strikers_waiting=15), strike_peasants=4)
+    assert army.recruit(over) is None
+    assert army.recruit(dict(after_guard(idle=3), strike_peasants=1))[:2] == (army.ASSASSIN, 3)
 
 
 def test_with_peasants_nobody_waits_for_slaves_come_before_her_assassins():
@@ -673,9 +687,12 @@ def every_kind_of_order():
         ),
     ):
         yield from council.decide(with_houses(seen, *theirs))
-    # and men who were never sent at an enemy before they are told to walk
-    seen = with_houses(picture((), others=assassins()), HIS_GRANARY, HIS_MARKET)
-    yield from army.Council().decide(dict(seen, unsent=ASSASSINS))
+    # and slaves who were never sent at an enemy before they are told to walk
+    council = army.Council()
+    seen = dict(with_houses(picture((), others=slaves()), HIS_GRANARY), unsent=SLAVES)
+    walk = council._order(seen, "raid", "move", STAGE, "raid_gathers", NEAREST)
+    for units, order in council._sent_out(seen, [(SLAVES, walk)]):
+        yield dict(order, units=units)
     # one of them has come to his last tile out of sight, another one is still on his way there
     council, both = striking(), (HIS_GRANARY, HIS_MARKET)
     list(council.decide(with_houses(picture((), others=assassins(at=there)), *both)))
@@ -1081,26 +1098,54 @@ def test_who_is_sent_at_a_house_at_once_needs_no_other_order_first():
     assert of_a_strike(orders) == [("raze", ASSASSINS, "strike_house")]
 
 
-def test_who_was_never_sent_at_an_enemy_is_sent_at_a_house_before_he_is_told_to_walk():
-    # in probe 14 (26.12.2026) the game led 43 assassins home from the tile where they were to wait for the others
-    council, seen = army.Council(), picture(others=assassins())
-    far_off = (47, NEAREST, 1, (300, 120))
-    seen = with_houses(seen, HIS_GRANARY, HIS_MARKET, far_off)
-    orders = council.decide(dict(seen, unsent=ASSASSINS))
-    assert of_a_strike(orders) == [("raze", ASSASSINS, "sets_out")]
-    (first,) = [o for o in orders if o["mode"] == "strike"]
-    gather = council.strikes.squads[0].route[0]
-    corners = {row[0]: row[3] for row in (HIS_GRANARY, HIS_MARKET, far_off)}
-    assert first["building"] == min(corners, key=lambda nr: army.distance(corners[nr], gather))
-    assert first["because"]["place"] == NEAREST
-    # as long as the game has not heard it he is not told to walk, and it is said once
-    assert of_a_strike(council.decide(dict(seen, unsent=ASSASSINS, tick=EARLY + 40))) == []
-    # then each goes where his way leads; the two who are still in that state hear the same order again
-    orders = council.decide(dict(seen, unsent=[71, 72], tick=EARLY + 80))
-    assert of_a_strike(orders) == [
-        ("raze", [71, 72], "sets_out"),
-        ("move", ASSASSINS[2:], "strike_gathers"),
+def test_an_assassin_who_was_never_sent_at_an_enemy_is_told_to_run():
+    # he runs, 12 ticks for a tile, until he has been sent at an enemy or a house once; after that he takes 16
+    seen = with_houses(picture(others=assassins()), HIS_GRANARY, HIS_MARKET)
+    orders = army.Council().decide(dict(seen, unsent=ASSASSINS))
+    assert of_a_strike(orders) == [("move", ASSASSINS, "strike_gathers")]
+    assert {o["mode"] for o in orders if o.get("runs")} == {"strike"}
+    # those who have heard it already walk, on an order of their own
+    orders = army.Council().decide(dict(seen, unsent=ASSASSINS[:3]))
+    assert [(o["units"], o.get("runs", False)) for o in orders if o["mode"] == "strike"] == [
+        (ASSASSINS[:3], True),
+        (ASSASSINS[3:], False),
     ]
+
+
+def test_her_quick_hand_learns_whom_a_running_man_is_to_strike_and_where_that_one_stands():
+    council, at = army.Council(), (300, 120)
+    council.given = {71: ("move", at), 72: ("move", (1, 1)), 73: ("attack", 900)}
+    council.strikes.charges = {71: at, 72: at}
+    council.strikes.goal = {71: ("lord", 900), 72: ("lord", 900)}
+    # 72 has not got that order yet
+    assert council.goals() == {71: ("attack", 900, True, at), 73: ("attack", 900, False, None)}
+
+
+def test_who_was_never_sent_at_an_enemy_and_is_on_no_strike_is_sent_at_a_house_first():
+    # in probe 14 (26.12.2026) the game led 43 assassins home from the tile where they were to wait for the others
+    council, far_off = army.Council(), (47, NEAREST, 1, (300, 120))
+    s = with_houses(picture(others=assassins()), HIS_GRANARY, HIS_MARKET, far_off)
+    s["unsent"] = ASSASSINS[:3]  # the others have heard it already
+    walk = council._order(s, "strike", "move", STAGE, "strike_gathers", NEAREST)
+    first, rest = council._sent_out(s, [(ASSASSINS, walk)])
+    assert first[0] == ASSASSINS[:3] and rest == (ASSASSINS[3:], walk)
+    corners = {row[0]: row[3] for row in (HIS_GRANARY, HIS_MARKET, far_off)}
+    nearest = min(corners, key=lambda nr: army.distance(corners[nr], STAGE))
+    assert (first[1]["verb"], first[1]["building"], first[1]["mode"]) == ("raze", nearest, "strike")
+    assert first[1]["because"] == {**walk["because"], "reason": "sets_out"}
+
+
+def test_as_long_as_the_game_has_not_heard_that_order_he_is_not_told_to_walk():
+    council = army.Council()
+    s = with_houses(picture(others=slaves()), HIS_GRANARY, HIS_MARKET)
+    s["unsent"] = SLAVES
+    walk = council._order(s, "raid", "move", STAGE, "raid_gathers", NEAREST)
+    council._raid = lambda s: [(SLAVES, walk)]
+    said = [council.decide(dict(s, tick=EARLY + 40 * n)) for n in range(2)]
+    assert on_raid(said[0]) == [("burn", SLAVES, 45)] and on_raid(said[1]) == []
+    # the two who are still in that state hear the same order again, the others go where their way leads
+    orders = council.decide(dict(s, unsent=SLAVES[:2], tick=EARLY + 80))
+    assert on_raid(orders) == [("burn", SLAVES[:2], 45), ("move", SLAVES[2:], STAGE)]
 
 
 @pytest.mark.parametrize("theirs", [None, {}])

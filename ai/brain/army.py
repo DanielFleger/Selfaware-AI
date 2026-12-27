@@ -11,7 +11,6 @@ raids. Daniel had them taken out that evening: what she goes at is hers to find,
 One rule stays, because it is his: her own lord does not go at another lord (src/selfaware/execution/lordschutz.py).
 
 WHOM SHE RECRUITS (needs), the most urgent first:
-  keep_guard  archers at her keep
   defence     swordsmen against the army of an enemy that COMES AT HER: his fighters who have left his castle and to
               whom her keep is the nearest of all keeps (situation.py) - as many as win against them beside her
               shooters, by the reckoning of a fight; of several armies the one that takes most of hers. Only her
@@ -28,7 +27,10 @@ WHOM SHE RECRUITS (needs), the most urgent first:
   raid        slaves, six at a time, from the peasants no work waits for (SPARE) - while a squad more is reckoned to
               cost an enemy more than the slaves are worth (raid.py). With so many peasants free it is gold her assassins
               wait for, and six slaves cost half of one
-  strike      assassins: as many as the reckoning of what to go at next wants to have at home (strike.py, offer)
+  strike      assassins: as many as the reckoning of what to go at next wants to have at home (strike.py, offer). When each of
+              them brings more for a tick than a workplace does they take the peasants her workplaces wait for (first)
+  keep_guard  archers at her keep: last, for no reckoning says what they bring. Until 27.12.2026 they came first - the
+              first two peasants she could spare in probe 21, before every assassin
 A need that is open takes the peasants at her fire before a new workplace does (her starter, run.py): in team probe 14
 her workplaces took every peasant, and Daniel's ally stood without one swordsman until tick 7028 with 2764 gold.
 
@@ -259,9 +261,6 @@ def needs(s):
         entry = {"purpose": purpose, "unit_type": kind, "size": size}
         found.append(dict(entry, missing=missing, against=against, **more))
 
-    archers = s["units"].get(ARAB_ARCHER, 0)
-    if archers < GUARD_SIZE:
-        need("keep_guard", ARAB_ARCHER, GUARD_SIZE, GUARD_SIZE - archers)
     coming = s.get("coming", {})
     guard = at_home(s) + coming.get(ARAB_SWORDSMAN, 0)
     wanted = []  # (how many are missing, size, against)
@@ -305,6 +304,9 @@ def needs(s):
     if strikes and ready < strikes[1]:
         enemy, men, what = strikes
         need("strike", ASSASSIN, men, men - ready, enemy, what=what)
+    archers = s["units"].get(ARAB_ARCHER, 0)
+    if archers < GUARD_SIZE:
+        need("keep_guard", ARAB_ARCHER, GUARD_SIZE, GUARD_SIZE - archers)
     return found
 
 
@@ -382,13 +384,17 @@ def at_hand(s, fire, open_jobs):
 def recruit(s):
     """(unit type, how many, the need they are for) or None. Only for her most urgent open need: gold and peasants are
     not spent on a later one while it waits, and with no need open nobody is recruited. Whom of the peasants at her
-    fire she can take, at_hand says: a need that is open comes before a new workplace."""
+    fire she can take, at_hand says: a need that is open comes before a new workplace. `s["strike_peasants"]`: those she can
+    have for a strike - all of them when its men come before the workplaces that are open (strike.py, first)."""
     if not s["buildings"].get(POST_TYPE):
         return None
     for need in needs(s):
         kind = need["unit_type"]
         affordable = (s["gold"] - GOLD_RESERVE) // PRICE[kind]
-        number = min(WAVE, need["missing"], affordable, s["idle_peasants"])
+        free = s["idle_peasants"]
+        if need["purpose"] == "strike":
+            free = max(free, s.get("strike_peasants", free))
+        number = min(WAVE, need["missing"], affordable, free)
         return (kind, number, need) if number > 0 else None
     return None
 
@@ -539,8 +545,12 @@ class Council:
         already: told to walk on he takes 16 ticks for a tile, sent at a house 12, and so he goes on when he is told to walk
         at the next picture (DD-Berichte/SAI/belege/2026-12-26_raubzug/heimweg_zustand.txt, schlendern.txt). In probe 18
         of 27.12.2026 five of the six slaves of a raid had two or three tiles to go when they were told to: they strolled
-        all the way, and the sixth ran on alone and fell alone."""
-        slaves, unsent = s["army"]["raiders"], s.get("unsent", ())
+        all the way, and the sixth ran on alone and fell alone.
+        Not so her assassins on a strike. As long as they have not heard such an order they run, 12 ticks for a tile instead of 16,
+        and after it never again: their orders to walk are marked as `runs`, and the bridge keeps them where they are to wait
+        (hands.order). In probe 22 of 27.12.2026 they heard it at the place where they waited, went off to a house, and struck
+        the lord 880 and 1,026 ticks after the order to storm his castle."""
+        slaves, unsent, out = s["army"]["raiders"], s.get("unsent", ()), self.strikes.out
         found, first = [], {}
 
         def strolls(nr, to):
@@ -558,7 +568,11 @@ class Council:
                     for nr, house in (s.get("houses") or {}).items()
                     if house.owner == enemy and house.kind != raid.CAMP
                 }
-            goes = [nr for nr in units if his and (nr in unsent or strolls(nr, order["to"]))]
+            goes = [
+                nr
+                for nr in units
+                if his and nr not in out and (nr in unsent or strolls(nr, order["to"]))
+            ]
             if goes:
                 house = min(his, key=lambda nr, to=order["to"]: (distance(his[nr].corner, to), nr))
                 verb = "burn" if goes[0] in slaves else "raze"
@@ -568,20 +582,28 @@ class Council:
                     first[key] = [], self._order(s, order["mode"], verb, house, "sets_out", enemy)
                     found.append(first[key])
                 first[key][0].extend(goes)
-            rest = [nr for nr in units if nr not in goes]
+            runs = [nr for nr in units if order["verb"] == "move" and nr in out and nr in unsent]
+            if runs:
+                found.append((runs, dict(order, runs=True)))
+            rest = [nr for nr in units if nr not in goes and nr not in runs]
             if rest:
                 found.append((rest, order))
         return found
 
     def goals(self):
-        """{man: (verb, whom or which house, whether he goes past whoever stands in his way)} for everybody whose last order sends
-        him at an enemy or at a house. Her assassins on a strike and her slaves have their goal behind the enemy's men; who
-        defends her keep fights whom he meets, and goes on when that one has fallen."""
-        return {
-            nr: (verb, aim, verb != "attack" or nr in self.strikes.out)
+        """{man: (verb, whom or which house, whether he goes past whoever stands in his way, the tile he runs to or None)} for
+        everybody whose last order sends him at an enemy or at a house. Her assassins on a strike and her slaves have their goal
+        behind the enemy's men; who defends her keep fights whom he meets, and goes on when that one has fallen. Who runs to a
+        lord has only been told where that one stands: her quick hand tells him in time that he is to strike."""
+        found = {
+            nr: (verb, aim, verb != "attack" or nr in self.strikes.out, None)
             for nr, (verb, aim) in self.given.items()
             if AIM[verb] in ("target", "building")
         }
+        for nr, tile in self.strikes.charges.items():
+            if self.given.get(nr) == ("move", tile):
+                found[nr] = "attack", self.strikes.goal[nr][1], True, tile
+        return found
 
     def taken(self, units, tile):
         """Her starter tells at which tile the game lets these come to a stand: it is not always the one they were sent to."""

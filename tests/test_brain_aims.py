@@ -18,7 +18,7 @@ FAR, FAR_LORD = (245, 150), (247, 152)
 ARCHER, SPEARMAN, SWORDSMAN, LORD, ASSASSIN = 22, 24, 27, 55, 73
 HOVEL, GRANARY, MARKET, POST = 1, 19, 26, 8
 LATE = 20000
-PLENTY = {"gold": 0, "income": 1.0, "idle": 0, "arrivals": 50.0}
+PLENTY = {"gold": 0, "income": 1.0, "fire": 0, "arrivals": 50.0}
 
 
 def house(number, kind, at, owner=HIS, burns=False):
@@ -171,15 +171,15 @@ def test_a_lord_who_has_nothing_left_is_still_the_one_who_has_to_fall():
     ("more", "means", "ticks"),
     [
         (0, {}, 0),
-        (2, {"gold": 300, "idle": -3}, 250),  # three workplaces take the first three who come
-        (5, {"gold": 300, "idle": 5}, 0),
-        (5, {"gold": 0, "idle": 5}, 300),  # five men cost 300, and she gets one a tick
-        (5, {"gold": 100, "idle": 5, "income": 0.5}, 400),
-        (5, {"gold": 300, "idle": 2}, 150),  # three peasants, one in 50 ticks
-        (5, {"gold": 0, "idle": 0, "arrivals": 100.0}, 500),  # the one she has to wait longer for
-        (5, {"gold": 0, "idle": 5, "income": 0.0}, math.inf),
-        (5, {"gold": 300, "idle": 0, "arrivals": None}, math.inf),
-        (5, {"gold": 300, "idle": 5, "income": 0.0, "arrivals": None}, 0),  # all of it is there
+        (2, {"gold": 300, "fire": -3}, 250),  # three workplaces take the first three who come
+        (5, {"gold": 300, "fire": 5}, 0),
+        (5, {"gold": 0, "fire": 5}, 300),  # five men cost 300, and she gets one a tick
+        (5, {"gold": 100, "fire": 5, "income": 0.5}, 400),
+        (5, {"gold": 300, "fire": 2}, 150),  # three peasants, one in 50 ticks
+        (5, {"gold": 0, "fire": 0, "arrivals": 100.0}, 500),  # the one she has to wait longer for
+        (5, {"gold": 0, "fire": 5, "income": 0.0}, math.inf),
+        (5, {"gold": 300, "fire": 0, "arrivals": None}, math.inf),
+        (5, {"gold": 300, "fire": 5, "income": 0.0, "arrivals": None}, 0),  # all of it is there
     ],
 )
 def test_how_long_she_waits_for_more_men(more, means, ticks):
@@ -736,7 +736,7 @@ def test_a_storm_with_men_who_are_missing_comes_later_and_to_a_castle_that_has_g
     walk = (len(reckoning.way(s, HIS, HOME).walk) - 1) * assassin.PACE
     real = reckoning.castle
     monkeypatch.setattr(
-        reckoning, "castle", lambda *told: asked.append(told[3] - LATE) or real(*told)
+        reckoning, "castle", lambda *told, **how: asked.append(told[3] - LATE) or real(*told, **how)
     )
     storms = {aim.men: aim for aim in reckoning.storms(s, HIS, HOME, 6)}
     assert storms[6].waits == 0 and storms[6].work > walk
@@ -753,10 +753,29 @@ def test_the_way_of_those_who_are_on_theirs_counts_when_they_are_to_bring_him_do
     walk = (len(reckoning.way(s, HIS, HOME).walk) - 1) * assassin.PACE
     real = reckoning.castle
     monkeypatch.setattr(
-        reckoning, "castle", lambda *told: asked.append(told[3] - LATE) or real(*told)
+        reckoning, "castle", lambda *told, **how: asked.append(told[3] - LATE) or real(*told, **how)
     )
     _falls, ticks = reckoning.falls_to(s, HIS, HOME, 9)
     assert asked == [walk] and 0 < walk < ticks
+
+
+def test_who_runs_from_her_keep_runs_in_to_his_lord_too():
+    way = aims.Aims().way(picture(foes=guard(8)), HIS, HOME)
+    found = {}
+    for march, pace in ((None, assassin.PACE), (assassin.RUN, assassin.RUN)):
+        s, reckoning, steps = picture(foes=guard(8)), aims.Aims(), []
+        s = dict(s, march=march) if march else s
+        real = reckoning.castle
+        reckoning.castle = lambda *told, _real=real, _steps=steps, **how: (
+            _steps.append(how["pace"]) or _real(*told, **how)
+        )
+        storms = {aim.men: aim for aim in reckoning.storms(s, HIS, HOME, 12)}
+        _falls, ticks = reckoning.falls_to(s, HIS, HOME, 12)
+        assert set(steps) == {pace}
+        found[pace] = storms[12].work, ticks
+    sooner = (len(way.walk) - 1) * (assassin.PACE - assassin.RUN)
+    for walks, runs in zip(*found.values(), strict=True):
+        assert walks - runs > sooner
 
 
 def test_what_helpers_lose_is_not_lost_twice():
@@ -1049,7 +1068,7 @@ def test_what_those_do_who_are_out_is_told_anew_with_every_choice():
 def test_whom_she_could_raise_at_once_is_not_there_yet(monkeypatch):
     """With gold and peasants for all of them nobody has to be waited for - but they have to be raised. She took them for men who
     were there, raised none and sent the few who stood at home (the thirteenth checker, 27.12.2026)."""
-    s = picture(means={"gold": 5000, "income": 1.0, "idle": 30, "arrivals": 50.0})
+    s = picture(means={"gold": 5000, "income": 1.0, "fire": 30, "arrivals": 50.0})
     reckoning = offered(monkeypatch, (HIS, 14, 5000, 100, 0.0), (HIS, 4, 200, 100, 0.0))
     for have in (0, 1, 13):
         plan = reckoning.choose(s, have)

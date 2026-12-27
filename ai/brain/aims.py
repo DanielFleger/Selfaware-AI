@@ -185,18 +185,29 @@ def prize(s, enemy, gone=0):
 
 def wait(s, more):
     """In how many ticks she has so many more assassins: her gold and the peasants at her fire have to be there for them.
-    `s["means"]`: the "gold" she can spend on them, what comes in for a tick ("income"), the peasants no work waits for ("idle")
-    - less than none while workplaces are open - and the ticks between two who come to her ("arrivals", None while nobody
-    comes)."""
+    `s["means"]`: the "gold" she can spend on them, what comes in for a tick ("income"), all peasants at her "fire", and the ticks
+    between two who come to her ("arrivals", None while nobody comes). They come before her open workplaces: what that costs
+    her holds_up says."""
     if more <= 0:
         return 0.0
     means = s.get("means")
     if not means:
         return math.inf
-    short, men = more * assassin.COSTS - means["gold"], more - means["idle"]
+    short, men = more * assassin.COSTS - means["gold"], more - means["fire"]
     by_gold = 0.0 if short <= 0 else short / means["income"] if means["income"] > 0 else math.inf
     by_men = 0.0 if men <= 0 else men * means["arrivals"] if means["arrivals"] else math.inf
     return max(by_gold, by_men)
+
+
+def holds_up(s, more):
+    """The gold it costs her that so many more men come before her open workplaces. Whoever is raised is a peasant whom one of these
+    would have had, and all of them get theirs by so much later. `s["means"]`: the peasants no work waits for ("idle", less than
+    none while workplaces are open), and the gold all of those workplaces together would bring in a tick ("jobs").
+    Until 27.12.2026 the workplaces came first, all 17 of her opening: she had her first assassin at tick 1,160 and thirteen at
+    tick 1,880, with up to 2,000 gold in her chest from tick 400 on (belege/2026-12-26_raubzug/marsch_zeiten_232e90f7.txt)."""
+    means = s.get("means") or {}
+    taken = min(more, more - means.get("idle", 0))
+    return max(0, taken) * (means.get("arrivals") or 0) * means.get("jobs", 0.0)
 
 
 def rent(men, ticks):
@@ -232,6 +243,11 @@ class Aims:
         self.trains = {}  # enemy -> which kinds of raid.RECRUITS she has seen at his castle (stopped)
         self.looked_at = []  # the best of each kind at each enemy when she chose last, the best one first (choose)
         self.under_way = []  # and what those who were out already did to a lord then: how likely he falls to them (Aim)
+
+    @staticmethod
+    def pace(s, start):
+        """The ticks her men need for a tile from there on, up to his lord. `s["march"]`: from her keep (strike.py, plan)."""
+        return s.get("march", assassin.PACE) if tuple(start) == tuple(s["home"]) else assassin.PACE
 
     @property
     def luck(self):
@@ -287,10 +303,10 @@ class Aims:
             self.ways[enemy] = tick, lord, found
         return found
 
-    def castle(self, s, enemy, entry, then, more=0, but=()):
+    def castle(self, s, enemy, entry, then, more=0, but=(), pace=assassin.PACE):
         """A storm.Storm on the way in to his lord, at his castle as it will stand at the tick `then`: whoever stands there now,
         and as many more as a castle grows by until then (raid.garrison). `more`: so many men does she get until then; `but`:
-        these soldiers of his have fallen by then."""
+        these soldiers of his have fallen by then; `pace`: the ticks her men need for a tile of the way in."""
         scene, lord, kinds = s["scene"](), s["lord_tiles"][enemy], s["hostile_kinds"]
         fighters = {
             nr: (tile, kinds[nr])
@@ -307,17 +323,17 @@ class Aims:
         kind = max(hand, key=lambda kind: (hand[kind], kind), default=SPEARMAN)
         fighters.update({-n: (lord, kind) for n in range(1, round(grown) + 1)})
         fire = raid.garrison(True, then) / raid.garrison(True, s["tick"])
-        comes = storm.comes_at(entry, lord, fighters)
+        comes = storm.comes_at(entry, lord, fighters, pace)
         sees = [scene.sees(tile) for tile in entry]
         if but:
             sees = [{nr: one for nr, one in seen.items() if nr not in but} for seen in sees]
         shows = [scene.shows(tile) for tile in entry]
         goal, hiding = self.health(s, enemy), self.hiding(s, enemy, more)
-        there = storm.comes_at(entry, lord, {0: (lord, ASSASSIN)}) if hiding else []
+        there = storm.comes_at(entry, lord, {0: (lord, ASSASSIN)}, pace) if hiding else []
         where = there[0][0] if there else 0
         burns = [scene.burns(tile) for tile in entry]
         return storm.Storm(
-            sees, shows, comes, FIGHT, ASSASSIN, LORD, fire, goal, hiding, where, burns
+            sees, shows, comes, FIGHT, ASSASSIN, LORD, fire, goal, hiding, where, burns, pace
         )
 
     @staticmethod
@@ -352,9 +368,10 @@ class Aims:
         way = None if lord in s.get("unreachable", ()) else self.way(s, enemy, start)
         if way is None:
             return []
-        walk = (len(way.walk) - 1) * assassin.PACE
+        pace = self.pace(s, start)
+        walk = (len(way.walk) - 1) * pace
         worth = prize(s, enemy, self.stopped(s, enemy))
-        there = self.castle(s, enemy, way.entry, s["tick"] + walk)
+        there = self.castle(s, enemy, way.entry, s["tick"] + walk, pace=pace)
         # as many as it takes with good luck and with bad, and what lies between the men she has and none at all
         needs = [
             there.needed(fear, share=share) for fear, share in zip(self.luck, HIDDEN, strict=True)
@@ -367,7 +384,7 @@ class Aims:
             if waits == math.inf:
                 break
             then, more = s["tick"] + walk + waits, max(0, men - have)
-            castle = self.castle(s, enemy, way.entry, then, more)
+            castle = self.castle(s, enemy, way.entry, then, more, pace=pace)
             gold, chance, lost, ticks = self.expect(castle, castle.fresh(men + helpers), worth)
             if helpers:
                 without = self.expect(castle, castle.fresh(helpers), worth)
@@ -380,8 +397,9 @@ class Aims:
         way = self.way(s, enemy, start)
         if way is None:
             return 0.0, 0.0
-        walk = (len(way.walk) - 1) * assassin.PACE
-        castle = self.castle(s, enemy, way.entry, s["tick"] + walk)
+        pace = self.pace(s, start)
+        walk = (len(way.walk) - 1) * pace
+        castle = self.castle(s, enemy, way.entry, s["tick"] + walk, pace=pace)
         _, falls, _, ticks = self.expect(castle, castle.fresh(men), 0.0)
         return falls, walk + ticks
 
@@ -402,7 +420,7 @@ class Aims:
             sides = [([at] * SEEN_FOR, at) for at in marks]
             blows = assassin.blows_for(house)
             offers[nr] = wave.Offer(house.worth, blows, sides, same=house.same).after(gone)
-        walk, found = apart(start, s["keeps"][enemy]) * assassin.WALK, []
+        walk, found = apart(start, s["keeps"][enemy]) * self.pace(s, start) * assassin.WINDING, []
         alone = course(offers, helpers, scene.fire)
         for men in counts:
             waits = wait(s, men - have)
@@ -437,7 +455,7 @@ class Aims:
         found = []
         for aim in storms + raids:
             to_have = still * (stands if aim.what == "houses" else 1.0)
-            gold = aim.gold * to_have - rent(aim.men, aim.work)
+            gold = aim.gold * to_have - rent(aim.men, aim.work) - holds_up(s, aim.men - have)
             found.append(aim._replace(gold=gold, lost=aim.lost * to_have))
         return [aim for aim in found if aim.gold > 0]
 

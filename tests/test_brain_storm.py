@@ -42,6 +42,25 @@ def test_beside_him_all_of_them_strike_and_he_strikes_one():
     assert castle.needed() == 6 and castle.falls(6) and not castle.falls(5)
 
 
+def test_who_runs_is_there_sooner_and_loses_less_on_the_way():
+    """The same castle, with two archers at every tile of the way: only the ticks for a tile are others."""
+    walks, runs = (at_him([0, *[2] * 10], step=step) for step in (16, 12.4))
+    told = [castle.played(castle.fresh(12)) for castle in (walks, runs)]
+    assert [left for left, _, _ in told] == [0.0, 0.0]
+    assert told[0][1] - told[1][1] == pytest.approx(10 * (16 - 12.4), abs=2 * 16)
+    assert told[1][2] < told[0][2]
+    # beside the lord a blow takes as long as before: whoever stands there brings him down in the same time
+    there = [castle.played([(10, FULL)] * 12)[1] for castle in (walks, runs)]
+    assert there[0] == pytest.approx(there[1], abs=16)
+
+
+def test_who_comes_at_men_who_run_reaches_them_farther_in():
+    way = [(at, 0) for at in range(40)]
+    foes = {1: ((26, 0), SPEARMAN)}  # he sees them from twelve tiles away
+    steps = [storm.comes_at(way, (60, 0), foes, pace)[0][0] for pace in (storm.STEP, 12.4)]
+    assert steps[0] < steps[1]
+
+
 def test_a_few_are_lost_for_nothing_and_many_lose_hardly_anything():
     castle = at_him([0, *[1] * 10])
     left, _, lost = castle.played(castle.fresh(5))

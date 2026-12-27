@@ -576,7 +576,8 @@ def test_a_match_loaded_in_the_middle_of_a_go_goes_on_with_it(carried_out):
 @pytest.mark.parametrize("without", [{"ground": {77: 0}}, {"market_shut": True}, {"poor": True}])
 def test_without_a_market_or_gold_her_start_wood_builds_the_opening(without):
     # no place for a market, a market that sells nothing to her, no gold: 99 of the 100 wood pay for all of it. The
-    # start wood is there by tick 400; a farm that comes too late for the group of the first one waits (orchard)
+    # start wood is there by tick 400; a farm that comes too late for the group of the first one waits (orchard). With
+    # a market and gold for fighters the post takes the wood of two farms
     castle = Castle(**without)
     p, said = playing(castle)
     play(castle, p, 1000)
@@ -584,7 +585,8 @@ def test_without_a_market_or_gold_her_start_wood_builds_the_opening(without):
     farms = stand.pop("BT_APPLEFARM")
     lacks = {"BT_MARKETPLACE": 0} if "ground" in without else {}
     assert dict(stand, BT_APPLEFARM=7) == dict(THE_OPENING, **lacks)
-    assert farms in (6, 7) and castle.bought == 0 and not castle.trouble
+    assert farms in ((4, 5) if "market_shut" in without else (6, 7))
+    assert castle.bought == 0 and not castle.trouble
 
 
 def test_with_two_farms_ordered_she_says_that_the_map_has_no_further_place():
@@ -599,11 +601,11 @@ def test_with_two_farms_ordered_she_says_that_the_map_has_no_further_place():
 def test_gold_her_defence_needs_buys_no_wood(monkeypatch):
     # what her defence would cost lies aside (army.watch_chest) from the first fighter of hers on: wood is bought only with
     # what lies above it and her reserve
-    monkeypatch.setattr(run.army, "watch_chest", lambda s: 1500)
+    monkeypatch.setattr(run.army, "watch_chest", lambda s: 800)
     castle, low = Castle(guards=8), []
     p, said = playing(castle)
     play(castle, p, 1000, watch=lambda c, _p: low.append(c.gold) if c.bought else None)
-    assert castle.bought > 0 and min(low) >= 1500 + run.army.GOLD_RESERVE
+    assert castle.bought > 0 and min(low) >= 800 + run.army.GOLD_RESERVE
     monkeypatch.setattr(run.army, "watch_chest", lambda s: 0)
     rich = Castle(guards=8)
     play(rich, playing(rich)[0], 1000)

@@ -43,7 +43,7 @@ def _beside(name):
 volley = _beside("volley")
 ASSASSIN = volley.ASSASSIN
 
-STEP = 16  # source: ai/brain/assassin.py PACE - ticks an assassin needs for a tile: one step played forward
+STEP = 16  # source: ai/brain/assassin.py PACE - ticks an assassin needs for a tile: one step played forward, unless he runs
 # Ticks one of his fighters needs for a tile. source: belege/2026-12-26_raubzug/nachspiel_karte.py, measured in
 # besatzung_im_schlag.py
 HIS_PACE = 25
@@ -65,9 +65,9 @@ def apart(one, other):
     return max(abs(one[0] - other[0]), abs(one[1] - other[1]))
 
 
-def comes_at(way, lord, foes):
+def comes_at(way, lord, foes, pace=STEP):
     """[(the step of the way at which he reaches one of them, his kind)] for the fighters {unit: (tile, kind)} who come at men on
-    this way; the way ends beside the lord."""
+    this way, who need `pace` ticks for a tile of it; the way ends beside the lord."""
     found = []
     for tile, kind in foes.values():
         near = (
@@ -79,7 +79,7 @@ def comes_at(way, lord, foes):
         if at is not None:
             gap = apart(way[at], tile)
             # they walk at each other
-            found.append((at + math.ceil(gap * HIS_PACE / (HIS_PACE + STEP)), kind))
+            found.append((at + math.ceil(gap * HIS_PACE / (HIS_PACE + pace)), kind))
     return sorted(found)
 
 
@@ -89,7 +89,8 @@ class Storm:
     lord. `comes`: comes_at(); `table`: the game's numbers (battle.numbers); `kind`: who goes; `fire`: so many times the shooters
     who stand there now will be there; `goal`: the health his lord has, by the table when nobody says; `hiding`: so many
     assassins of his may stand beside him whom nobody sees, and `where`: the step of the way at which these come (hidden, one
-    of them as in `comes`); `burns`: for each tile of the way the health a flame takes off everybody there in a tick."""
+    of them as in `comes`); `burns`: for each tile of the way the health a flame takes off everybody there in a tick; `step`: the
+    ticks they need for a tile of it."""
 
     def __init__(
         self,
@@ -104,18 +105,19 @@ class Storm:
         hiding=0,
         where=0,
         burns=(),
+        step=STEP,
     ):
         self.sees, self.table, self.kind, self.lord = sees, table, kind, lord
         self.under = [bool(there) and seen for there, seen in zip(sees, shows, strict=True)]
-        self.times, self.fires = fire, {}
-        self.burns = [health * STEP for health in burns] if any(burns) else None
+        self.times, self.fires, self.step = fire, {}, step
+        self.burns = [health * step for health in burns] if any(burns) else None
         health, melee = table["health"], table["melee"]
         self.full = health[kind]
         self.goal = health[lord] if goal is None else goal
-        self.blow, self.back = melee[kind][lord] * STEP, melee[lord][kind] * STEP
+        self.blow, self.back = melee[kind][lord] * step, melee[lord][kind] * step
         # for each fighter: the step at which he comes, the steps a man needs to beat him, and what he takes off him in one
         fights = {
-            his: (math.ceil(health[his] / blow / STEP), melee[his][kind] * STEP)
+            his: (math.ceil(health[his] / blow / step), melee[his][kind] * step)
             for his, blow in melee[kind].items()
             if blow and his in health and his in melee
         }
@@ -127,7 +129,7 @@ class Storm:
         """What his shooters take off each of these groups in a step: [(the step they are at, how many)]."""
         if groups not in self.fires:
             told = [(self.sees[at], men) for at, men in groups]
-            self.fires[groups] = [one * STEP * self.times for one in volley.shared(told)]
+            self.fires[groups] = [one * self.step * self.times for one in volley.shared(told)]
         return self.fires[groups]
 
     def _groups(self, alive, at):
@@ -168,13 +170,13 @@ class Storm:
             [],
             True,
         )  # [(what they lose in a step, those the arrows hit)], as long as nobody moves
-        for step in range(LONGEST // STEP):
+        for step in range(int(LONGEST // self.step)):
             if not alive:
-                return goal, step * STEP, lost
+                return goal, step * self.step, lost
             there = [man for man in alive if at[man] >= end]
             goal -= self.blow * len(there)
             if goal <= 0:
-                return 0.0, step * STEP, lost
+                return 0.0, step * self.step, lost
             if moved:
                 groups, members = self._groups(alive, at)
                 fires = self._fire(groups) if groups else ()
@@ -229,9 +231,9 @@ class Storm:
     def _to_them(self, here, others):
         """The steps one of his fighters needs from this step of the way to the nearest of them: who has come past him is at the lord by
         then, and who is behind walks at him."""
-        there = [(here - at) * HIS_PACE / (HIS_PACE + STEP) for at in others if at < here]
+        there = [(here - at) * HIS_PACE / (HIS_PACE + self.step) for at in others if at < here]
         if max(others) >= here:
-            there.append((len(self.sees) - 1 - here) * HIS_PACE / STEP)
+            there.append((len(self.sees) - 1 - here) * HIS_PACE / self.step)
         return math.ceil(min(there))
 
     def leaving(self, men):

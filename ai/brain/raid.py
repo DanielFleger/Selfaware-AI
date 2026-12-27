@@ -112,9 +112,10 @@ BLADES = ((4, 2.4), (8, 0.8), (12, 0.4), (16, 0.2), (34, 0.03))
 ALONE = 0.02  # source: feuerkraft.txt - deaths in 1,000 ticks for each slave where nobody she knows of is near
 FIRE = 1.9  # source: feuerkraft.txt - near a burning house, for each slave, however many there are
 GARRISON = {
-    True: ((2000, 12), (2500, 18), (3000, 22), (3500, 23)),
+    True: ((2000, 12), (2250, 17), (2500, 18), (3000, 22), (3500, 23)),
     False: (
         (2000, 0),
+        (2250, 5),
         (2500, 8),
         (3000, 12),
         (3500, 14),
@@ -125,7 +126,8 @@ GARRISON = {
     ),
 }  # source: belege/2026-12-26_raubzug/besatzung_waechst.txt - the shooters (True) and the swordsmen and spearmen (False) of a
 # computer player within 60 tiles of his keep, by the tick: the middle one of 54 to 78 castles, all of them Snakes. They
-# hardly differ until tick 5,000. What she sees now grows by this until her slaves are there
+# hardly differ until tick 5,000. What she sees now grows by this until her slaves are there. The lines of tick 2,250:
+# besatzung_frueh.txt, 13 castles. Until tick 2,000 each of these has six archers and six slingers and nobody else
 HEAT = 2  # source: gefahr_messen.py - up to so many tiles off a house he counted as standing near its fire
 HEATED = 40  # source: own choice SAI 26.12.2026 - so many tiles of a way are looked at for fires, the last ones
 SLAVE = 71  # source: ai/brain/situation.py, the unit table

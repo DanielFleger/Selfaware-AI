@@ -92,6 +92,11 @@ def on_the_way(men, route=(OUT,), tick=LATE - 100):
     return strikes
 
 
+def one_of(over=False, storm=None):
+    """The squad of a man whose next step is asked for."""
+    return types.SimpleNamespace(over=over, storm=storm, enemy=HIS)
+
+
 def told(orders):
     """{(verb, what): how many} of the orders."""
     return {(verb, what): len(units) for units, verb, what, _why, _enemy in orders}
@@ -265,7 +270,7 @@ def test_nobody_is_asked_for_when_nobody_is_missing():
 
 def test_nobody_sets_off_before_those_are_there_whom_she_could_raise_at_once():
     """The few who were at home went for an aim reckoned for more, and nobody was raised (the thirteenth checker, 27.12.2026)."""
-    rich = {"gold": 5000, "income": 1.0, "idle": 30, "arrivals": 50.0}
+    rich = {"gold": 5000, "income": 1.0, "fire": 30, "arrivals": 50.0}
     s = dict(foes=BESIDE_HIM, enemy_lords={HIS: HIS_LORD}, houses=(), means=rich, stake=9000)
     for at_home in (range(0), range(101, 103)):
         strikes = strike.Strikes()
@@ -455,7 +460,7 @@ def test_when_the_looks_lie_farther_apart_they_hear_earlier_where_to_go_on_to():
         strikes.goal, strikes.house = {101: ("house", 1)}, {1: his}
         for off, stations in ((on, 1), (on + 1, 2)):
             strikes.path = {101: [(230 + off, 216), (241, 216)]}
-            strikes._step(picture(men, houses=[his]), 101)
+            strikes._step(picture(men, houses=[his]), 101, one_of())
             assert len(strikes.path[101]) == stations, (gap, off)
 
 
@@ -808,12 +813,12 @@ def test_who_is_told_to_go_in_while_he_is_on_his_way_to_his_tile_goes_there_firs
     at, dash = strikes.path[101][-1], strikes.entry[101][0]
     strikes.entry[101][2], strikes.path[101] = LATE, [at]
     here = (at[0] - strike.AHEAD - 1, at[1])
-    assert strikes._step(picture({101: here}), 101) == ("move", at, "strike_covers")
+    assert strikes._step(picture({101: here}), 101, one_of()) == ("move", at, "strike_covers")
     # before it is his turn he waits there
     near = (at[0] - strike.AHEAD, at[1])
-    waits = strikes._step(picture({101: near}, tick=LATE - 1), 101)
+    waits = strikes._step(picture({101: near}, tick=LATE - 1), 101, one_of())
     assert waits == ("move", at, "strike_waits")
-    assert strikes._step(picture({101: near}), 101) == ("move", dash[0], "strike_covers")
+    assert strikes._step(picture({101: near}), 101, one_of()) == ("move", dash[0], "strike_covers")
     assert strikes.entry == {}
 
 
@@ -821,22 +826,78 @@ def test_who_is_out_of_sight_holds_when_nothing_is_worth_it_any_more_and_waits_o
     strikes = squad_at_work([101])
     strikes.goal, strikes.path = {101: ("out", OUT)}, {101: [OUT]}
     for over, reason in ((False, "strike_waits"), (True, "strike_holds")):
-        assert strikes._step(picture({101: OUT}), 101, over) == ("move", OUT, reason)
+        assert strikes._step(picture({101: OUT}), 101, one_of(over)) == ("move", OUT, reason)
     far = (OUT[0] - strike.THERE - 1, OUT[1])
-    assert strikes._step(picture({101: far}), 101) == ("move", OUT, "strike_leaves")
+    assert strikes._step(picture({101: far}), 101, one_of()) == ("move", OUT, "strike_leaves")
+
+
+def at_his_lord(near, over=False):
+    """(Her strikes with one man on the last stretch to his lord, so many tiles from him, the squad he is in, where he is)."""
+    strikes, here = squad_at_work([101]), (LORD_AT[0] - near, LORD_AT[1])
+    strikes.goal, strikes.path = {101: ("lord", HIS_LORD)}, {101: [LORD_AT]}
+    return strikes, one_of(storm=types.SimpleNamespace(over=over, door=None)), {101: here}
+
+
+def test_who_was_never_sent_at_an_enemy_runs_to_his_lord_and_hears_only_there_that_he_is_to_strike():
+    # the order to strike makes him walk: 16 ticks for a tile instead of 12
+    strikes, squad, men = at_his_lord(strike.STRUCK_FROM + 1)
+    assert strikes._step(picture(men, unsent=[101]), 101, squad) == ("move", LORD_AT, "strike_lord")
+    assert strikes.charges == {101: LORD_AT}  # her quick hand has to know it
+    # who has heard such an order before gets it at once, and he is none of those any more
+    assert strikes._step(picture(men), 101, squad) == ("attack", HIS_LORD, "strike_lord")
+    assert strikes.charges == {}
+    strikes, squad, men = at_his_lord(strike.STRUCK_FROM)
+    assert strikes._step(picture(men, unsent=[101]), 101, squad)[0] == "attack"
+
+
+def test_over_a_wall_no_order_to_walk_leads_him():
+    strikes, squad, men = at_his_lord(20, over=True)
+    assert strikes._step(picture(men, unsent=[101]), 101, squad) == (
+        "attack",
+        HIS_LORD,
+        "strike_lord",
+    )
+    assert strikes.charges == {}
+
+
+def test_who_gets_another_goal_runs_to_no_lord_any_more():
+    strikes, squad, men = at_his_lord(20)
+    strikes._step(picture(men, unsent=[101]), 101, squad)
+    strikes._send(101, ("out", OUT), [OUT])
+    assert strikes.charges == {}
+
+
+def test_most_of_them_have_to_run_for_a_storm_to_be_reckoned_with_men_who_run():
+    men = [101, 102, 103, 104]
+    paces = [strike.Strikes._pace({"unsent": men[:n]}, men) for n in range(5)]
+    assert paces == [strike.PACE] * 3 + [assassin.RUN] * 2
+    assert strike.Strikes._pace({}, men) == strike.PACE
+
+
+@pytest.mark.parametrize(("unsent", "pace"), [((), strike.PACE), (range(101, 113), assassin.RUN)])
+def test_a_storm_is_reckoned_at_the_pace_of_those_who_go_in(unsent, pace):
+    men, paces = ring(12, OUT), []
+    strikes = squad_at_work(men)
+    castle = strikes.aims.castle
+    strikes.aims.castle = lambda *told, **how: paces.append(how["pace"]) or castle(*told, **how)
+    him = dict(foes=BESIDE_HIM, enemy_lords={HIS: HIS_LORD}, houses=(), stake=9000)
+    strikes.decide(picture(men, unsent=list(unsent), **him))
+    press = strikes.squads[0].storm
+    assert paces and set(paces) == {pace}
+    assert press and press.castle.step == pace
 
 
 def test_who_strikes_at_a_house_stays_at_it():
     # the others push him a tile or two aside: he is not told to walk again
     strikes = at_work({101: BESIDE}, 1)
     aside = picture({101: (BESIDE[0] - 5, BESIDE[1])})
-    assert strikes._step(aside, 101) == ("raze", 1, "strike_house")
+    assert strikes._step(aside, 101, one_of()) == ("raze", 1, "strike_house")
     strikes.razes = set()
-    assert strikes._step(aside, 101) == ("move", BESIDE, "strike_covers")
+    assert strikes._step(aside, 101, one_of()) == ("move", BESIDE, "strike_covers")
     # and who stands idle two tiles from the tile that was chosen for him strikes from there
     strikes.path[101], stopped = [(BESIDE[0], BESIDE[1] - 2)], {101: (BESIDE[0] - 2, BESIDE[1])}
-    assert strikes._step(picture(stopped), 101)[0] == "move"
-    assert strikes._step(picture(stopped, idle=[101]), 101)[0] == "raze"
+    assert strikes._step(picture(stopped), 101, one_of())[0] == "move"
+    assert strikes._step(picture(stopped, idle=[101]), 101, one_of())[0] == "raze"
 
 
 def test_whoever_does_not_come_to_his_tile_is_not_waited_for_for_ever():
@@ -2465,10 +2526,10 @@ def test_who_hunts_goes_from_station_to_station_until_he_is_near_his_man():
         ((his[0] - strike.HELP, his[1]), ("attack", 600)),  # wherever he should have gone
     ):
         strikes._send(101, ("foe", 600), list(stations))
-        verb, what, reason = strikes._step(picture({101: here}, foes=foes), 101)
+        verb, what, reason = strikes._step(picture({101: here}, foes=foes), 101, one_of())
         assert (verb, what, reason) == (*does, "strike_hunts"), here
     strikes._send(101, ("foe", 600), stations[-1:])
-    assert strikes._step(picture({101: (222, 188)}, foes=foes), 101)[0] == "attack"
+    assert strikes._step(picture({101: (222, 188)}, foes=foes), 101, one_of())[0] == "attack"
 
 
 def test_a_soldier_who_has_gone_to_his_lord_is_left_alone():
@@ -2557,9 +2618,9 @@ def test_whom_she_raises_at_home_for_his_lord_counts_for_the_later_storm():
         strikes.planned = (LATE, 0, strike.aims.Plan(None, more, 4, 0.0))
         reckon = strikes.aims.castle
 
-        def castle(s, his, entry, tick, more=0, but=(), _reckon=reckon, _begins=begins):
+        def castle(s, his, entry, tick, more=0, but=(), pace=0, _reckon=reckon, _begins=begins):
             _begins.append(tick - s["tick"])
-            return _reckon(s, his, entry, tick, more, but)
+            return _reckon(s, his, entry, tick, more, but, pace)
 
         strikes.aims.castle = castle
         _press, asked, _rate = later(strikes, men, calm)

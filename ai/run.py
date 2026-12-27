@@ -466,7 +466,7 @@ class Player:
         self.clock, self.took, self.waited = clock, {}, (0, 0.0)
         # what is done before each question she puts to the game while she is at work on her castle (Seats.glance), and
         # how long that has taken her in this look
-        self.between, self.at_work, self.glanced = None, False, 0.0
+        self.between, self.at_work, self.glanced, self.mustering = None, False, 0.0, False
         self.press = None  # her quick hand (hands.Press), one for all her places; without it nobody hears an order twice
         # what the storms of her earlier matches cost against what she had reckoned (aims.Aims.learn): one list for all her
         # places, so that what one of them learns the others know at once
@@ -1180,6 +1180,7 @@ class Player:
         if hands.seat(hers) not in hands.SILENT:
             self.leaving = False
             return
+        self.hands.let_go(self.council.given)
         self.hands.give_back(hers["current_ai"])
         if self.once("Platz %d gebe ich dem eingebauten Computerspieler zurück." % self.slot):
             self.note("event", view["tick"], name="place_given_back", place=self.slot)
@@ -1446,7 +1447,12 @@ class Player:
             return
         self.last = view
         self.snapshot(seen)
-        self.lead(view, self.sight(view, seen))
+        picture = self.sight(view, seen)
+        self.lead(view, picture)
+        if not self.mustering and picture["buildings"].get(army.POST_TYPE):
+            # a peasant stays at her fire until the game hands out work, once in 200 ticks: whoever comes there while she
+            # builds is raised before that (probe 21, 27.12.2026: 85 ticks from one look at place 2 to the next)
+            self.muster(view, picture)
 
     def due(self, view):
         """True when her fighters are to be looked at again in the match this view shows."""
@@ -1611,8 +1617,9 @@ class Player:
     def means(self, view, picture):
         """What she has for the men a strike waits for (aims.wait): the "gold" beyond her reserve and beyond what the guard and the
         defence of her keep take before them; what comes in for a tick ("income"), by all her gold rose by from view to view
-        in the last game month; the peasants at her fire no work waits for ("idle"); and the ticks between two who come to her
-        ("arrivals"). Most of that income is there for men who come first: 140 of 184 gold a month in the middle of 30 records, when
+        in the last game month; all peasants at her "fire"; and the ticks between two who come to her ("arrivals"). And what it
+        costs her that they come first (aims.holds_up, strike.first): the peasants at her fire no work waits for ("idle"), how many
+        workplaces are "open", and the gold all of those together would bring in a tick ("jobs"). Most of that income is there for men who come first: 140 of 184 gold a month in the middle of 30 records, when
         only the wood for new buildings waits for them (einkommen_fuer_maenner.txt, 27.12.2026)."""
         tick, gold = view["tick"], picture["gold"]
         if self.gold_was is not None and gold > self.gold_was:
@@ -1623,12 +1630,27 @@ class Player:
         return {
             "gold": max(
                 0,
-                gold - army.GOLD_RESERVE - self.price_of_men("keep_guard", "defence", "lord_guard"),
+                gold - army.GOLD_RESERVE - self.price_of_men("defence", "lord_guard"),
             ),
             "income": sum(more for _tick, more in self.takings) / economy.MONTH_TICKS,
+            "fire": s["peasants"],
+            "open": s["open_jobs"],
+            "jobs": self.would_bring(picture, growth.waiting(view, self.slot, self.types)),
             "idle": army.at_hand(picture, s["peasants"], s["open_jobs"]),
             "arrivals": army.ticks_per_peasant(picture["popularity"]),
         }
+
+    def would_bring(self, picture, waiting):
+        """The gold so many workplaces ({code name: how many}) would bring in a tick, by what a worker of their chain brings (value). A
+        woodcutter at the price she buys wood at (dear); an inn or a well nothing."""
+        worths = {ware: self.value(ware) or 0.0 for ware in works.CHAINS}
+        worths.update(self.dear(picture, worths))
+        best = {}
+        for ware, chain in works.CHAINS.items():
+            for code in chain:
+                best[code] = max(best.get(code, 0.0), worths[ware])
+        month = sum(best.get(code, 0.0) * number for code, number in waiting.items())
+        return month / economy.MONTH_TICKS
 
     def stake(self, picture, seen):
         """The gold all she has is worth: what lies in her chest, her houses and her fighters (aims.prize)."""
@@ -2975,6 +2997,14 @@ class Player:
         way, or a soldier who fell as another came, drops out of it by that); and no order waits for another.
         Without the list of units she does not know her peasants at the fire, and orders nobody.
         She recruits only for a need that is open (army.needs): the order names it in the record and in her line."""
+        self.mustering = True  # her question to the game may bring another look (glance): it does not ask for the same men
+        try:
+            self.raise_men(view, picture)
+        finally:
+            self.mustering = False
+
+    def raise_men(self, view, picture):
+        """The work of muster."""
         tick = view["tick"]
         if picture["blind"] or self.stopped:
             return
@@ -3000,7 +3030,7 @@ class Player:
                 # neither her gold nor her fire shows a recruit. That is no proof: gold that came in at the same
                 # moment hides the price, and a peasant who came hides the one who left (the second checker's
                 # P13: at least four of five such lines in team probe 10 were wrong). The eye tells (settle)
-                self.turned_down = (kind, free, have.get(kind, 0))
+                self.turned_down = (kind, fire, have.get(kind, 0))
                 if not self.doubt:
                     known = have.get(kind, 0) + self.coming.get(kind, 0)
                     self.doubt = dict(asked, known=known)
@@ -3020,6 +3050,7 @@ class Player:
         reckoned["strike"] = strikes.offer(latest)
         waiting = army.strike.strength(strikes.waits(latest), latest.get("health", {}))
         reckoned["strikers_waiting"] = round(waiting)
+        reckoned["strike_peasants"] = fire if strikes.first(latest) else free
         rested = self.council.without_diggers(latest)
         reckoned["raiders_waiting"] = self.council.raids.waits(rested)
         reckoned["diggers"] = len(self.council.diggers)
@@ -3036,7 +3067,8 @@ class Player:
         if wanted is None:
             return
         kind, number, need = wanted
-        if self.turned_down == (kind, free, have.get(kind, 0)):
+        free = reckoned["strike_peasants"] if need["purpose"] == "strike" else free
+        if self.turned_down == (kind, fire, have.get(kind, 0)):
             return  # the game took nobody of her last order, and nothing has changed since
         because = {
             "gold": gold,
@@ -3063,7 +3095,7 @@ class Player:
             return
         self.note("order", tick, answer="queued" if taken else "refused", **order)
         if not taken:
-            self.turned_down = (kind, free, have.get(kind, 0))
+            self.turned_down = (kind, fire, have.get(kind, 0))
             self.say(
                 "Takt %d: Das Spiel hat den Befehl zum Anwerben (%d %s) nicht angenommen."
                 % (tick, number, RECRUITS[kind])
@@ -3153,8 +3185,8 @@ class Player:
         self.press.send_out(
             self.slot,
             {
-                nr: hands.Goal(WHAT[verb], aim, past)
-                for nr, (verb, aim, past) in self.council.goals().items()
+                nr: hands.Goal(WHAT[verb], aim, past, to)
+                for nr, (verb, aim, past, to) in self.council.goals().items()
             },
         )
         again = self.press.told(self.slot)
@@ -3657,9 +3689,12 @@ class Player:
         go = []
         for order in orders:
             verb, units = order["verb"], order["units"]
-            what, aim = WHAT.get(verb, "walk"), order[army.AIM[verb]]
+            what, aim = (
+                WHAT.get(verb, "run" if order.get("runs") else "walk"),
+                order[army.AIM[verb]],
+            )
             first = (units[0], positions.get(units[0]))
-            if what == "walk" and self.no_way.get((verb, tuple(aim))) == first:
+            if what in hands.TO_A_TILE and self.no_way.get((verb, tuple(aim))) == first:
                 self.council.forget(units)
                 continue
             go.append((order, what, aim, first))
@@ -3676,9 +3711,11 @@ class Player:
         for (order, what, aim, first), told in zip(go, answers, strict=True):
             verb, units = order["verb"], order["units"]
             line = {name: order[name] for name in ("verb", "mode", "units", "because")}
-            if what == "walk":
+            if what in hands.TO_A_TILE:
                 line["around"] = list(aim)
                 line["to"] = None if told.spot is None else list(told.spot)
+                if what == "run":
+                    line["runs"] = True
             else:
                 line[army.AIM[verb]] = list(aim) if what == "dig" else aim
             self.note("order", tick, **line, answer=told.answer)
@@ -3694,7 +3731,7 @@ class Player:
                     "Takt %d: Die Lord-Sperre des Befehlskanals hat den Angriff auf Einheit %d verworfen."
                     % (tick, aim)
                 )
-            elif told.answer == "queued" and what == "walk":
+            elif told.answer == "queued" and what in hands.TO_A_TILE:
                 self.no_way.pop((verb, tuple(aim)), None)
                 self.council.taken(units, told.spot)
             elif told.answer == "queued" and what == "unit":

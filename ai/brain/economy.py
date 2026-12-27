@@ -184,11 +184,14 @@ def counted(s, view, me, types):
 
 def next_build(s, reckoned, cost, blocked=(), work=None):
     """The code name of the next building, or None. `s` is the picture of situation.read, `reckoned` the numbers of
-    counted(); `cost` maps a code name to its wood. The order is growth.py's, with one exception: while an enemy's
-    army comes at her and she has no mercenary post, the post goes first - without it she can recruit nobody. `work`
-    is the workplace her reckoning names for a free peasant (ai/brain/works.py)."""
+    counted(); `cost` maps a code name to its wood. The order is growth.py's, with one exception: without a mercenary post
+    she can recruit nobody. So it goes first while an enemy's army comes at her - and once her market stands as soon as she has
+    gold for fighters (`s["means"]`): whether the first who come to her fire are raised or go to work is hers to reckon
+    (strike.py, first), and without the post they can only go to work. Until 27.12.2026 it was the last building of her
+    opening, behind 17 workplaces. `work` is the workplace her reckoning names for a free peasant (ai/brain/works.py)."""
     alarmed = any((s.get("approaching") or {}).values())
-    if alarmed and POST not in blocked and not reckoned["have"].get(POST):
+    raises = reckoned["have"].get(MARKET) and (s.get("means") or {}).get("gold", 0) > 0
+    if (alarmed or raises) and POST not in blocked and not reckoned["have"].get(POST):
         if s["wood"] >= cost[POST]:
             return POST
     return growth.next_build(reckoned, cost, blocked, work)

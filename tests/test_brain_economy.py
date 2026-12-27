@@ -43,11 +43,12 @@ def build(
     at_the_fire=None,
     work=growth.APPLE_FARM,
     approaching=None,
+    means=None,
 ):
     """What she builds next on place 3 with all of her opening but the post, nobody idle and room for more people.
     `at_the_fire` is what the list of units shows of her peasants; None: she has no list. `work` is the workplace
     her reckoning names for a free peasant (ai/brain/works.py). `approaching`: the men of each enemy who come at
-    her."""
+    her. `means`: what she has for fighters (run.py)."""
     have = OPENING if buildings is None else buildings
     her = {"slot": ME, "goods": [0, wood] + [0] * 22, "population": people, "housing": people + 8}
     you = {"slot": 1, "goods": [0, 999] + [0] * 22, "population": 99, "housing": 99}
@@ -56,7 +57,7 @@ def build(
         "buildings": {"%d:%d" % (ME, kind): number for kind, number in have.items()} or [],
     }
     s = {"population": people, "wood": wood, "buildings": have, "waiting_peasants": at_the_fire}
-    s["approaching"] = approaching
+    s["approaching"], s["means"] = approaching, means
     reckoned = economy.counted(s, dict(tables, players=[you, her]), ME, TYPES)
     return economy.next_build(s, reckoned, COST, blocked, work)
 
@@ -70,6 +71,17 @@ def test_the_post_closes_her_opening_and_she_never_builds_a_second_one():
     assert (
         build(buildings={**OPENING, 32: 6}) == growth.APPLE_FARM
     )  # a farm of hers is still missing
+
+
+def test_with_gold_for_fighters_the_post_comes_as_soon_as_her_market_stands():
+    # whether the first who come to her fire are raised or go to work she can only choose once it stands
+    fresh, rich = {19: 1, 26: 1}, {"gold": 60}
+    assert build(people=2, buildings=fresh, means=rich) == POST
+    assert build(people=2, buildings={**fresh, 8: 1}, means=rich) == growth.HOVEL
+    assert build(people=2, buildings=fresh, means={"gold": 0}) == growth.HOVEL
+    assert build(people=2, buildings=fresh, means=rich, blocked={POST}) == growth.HOVEL
+    # before that it would take the wood of the market, and with it all the wood her gold can buy
+    assert build(people=2, buildings={19: 1}, means=rich) == MARKET
 
 
 def test_while_the_wood_for_the_post_is_missing_she_waits_for_it():
