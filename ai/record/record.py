@@ -125,6 +125,12 @@ EVENTS = (
     "slow_look",  # a look took her "seconds": she put so many "questions" to the game and "waited" so many seconds for it.
     # "parts": the seconds of each part of it (ai/run.py, Player.part). "fighters": beside it, the seconds she looked at
     # her fighters meanwhile - the game runs on while she is at work on a castle
+    "ring_begun",  # the ring around her castle (ai/brain/mason.py): she orders the first of it. "gate": its tile, the direction it
+    # leads out, 1 when it has a bridge; "line" tiles of wall and "moat" tiles to dig. "worth": what it saves her, "gold": what of
+    # that is left when it is paid, by her reckoning
+    "ring_closed",  # nobody gets in any more: it holds an army up for "ticks", and "climbs" is 1 while assassins still get over it
+    "ring_open",  # somebody gets in again
+    "ring_impossible",  # there is no room for one, or no way for her people out of it
     "keep_lost",  # her keep is gone: she builds no more
     "stopped",  # a build went into the game without her place as its sender: she sends nothing more
     "no_record",  # she came into a match that was under way and has no record of it
@@ -158,7 +164,10 @@ VERBS = (
     "attack",  # "units" attack the unit "target"
     "burn",  # "units" attack the building "building": her slaves light it
     "raze",  # "units" attack the building "building": her assassins tear it down
+    "dig",  # "units" dig the moat marked at the tile "to"
     "wall",  # a drag of "number" tiles of wall from the tile "around" to the tile "to"
+    "lay",  # "number" parts of the ring around her castle at once: walls, the gate, the bridge
+    "mark",  # "number" strokes of the brush that marks where a moat is to be dug
     "retool",  # the workshop "building" makes the ware "ware" from now on
 )
 ORDER_ANSWERS = (
@@ -173,6 +182,7 @@ MODES = (
     "help",
     "raid",
     "strike",
+    "dig",
 )  # how her council plays: ai/brain/army.py MODES
 AIMS = ("lord", "houses")  # what her assassins go at: ai/brain/aims.py
 PURPOSES = (  # what a recruit, a building or an order for her castle is for (Daniel 24.12.2026: nothing without one)
@@ -181,6 +191,7 @@ PURPOSES = (  # what a recruit, a building or an order for her castle is for (Da
     "lord_guard",  # recruits: swordsmen beside her lord, so that the assassins the place "against" can have are too few
     "raid",  # recruits: slaves who go in squads and light the houses of the place "against" (ai/brain/raid.py)
     "strike",  # recruits: assassins who go together at the lord or the houses of the place "against" (ai/brain/strike.py)
+    "moat",  # recruits: slaves who dig the moat of her ring (ai/brain/mason.py)
     "wood",  # a building: wood is what she builds with (ai/brain/economy.py PURPOSE)
     "food_store",
     "food",
@@ -205,6 +216,7 @@ REASONS = (  # why an order to her fighters was given: ai/brain/army.py REASONS,
     "raid_gathers",
     "raid_covers",
     "raid_pays",
+    "digs_moat",
     "threat_at_home",
     "torch_at_home",
     "raid_at_home",
@@ -251,7 +263,7 @@ WORDS = frozenset(
     wheat bread fruit ale flour bows spears crossbows months_left short before
     stockpile granary quarter fields lost goals ticks sent lit spread fall believed gather razed blocks armoury
     huts seconds questions waited fighters parts lists books ground recruits workshops defences market
-    aim choices chance luck health""".split()
+    aim choices chance luck health gate line moat climbs""".split()
 )
 TEXTS = frozenset(
     """kind language match time_utc written_by commit instance folder name version map wanted answer result
@@ -259,7 +271,7 @@ TEXTS = frozenset(
 )  # the only fields that may hold text; every other field holds numbers, lists or further fields
 FIELDS = {  # what a line of each kind may carry beside its kind
     "header": "format language match time_utc written_by commit game map seed seat tick places".split(),
-    "event": "tick name place how human_entry current_ai home reach trees costs segment parent prices stone iron months worth before stockpile granary quarter fields lost units against goals ticks gold sent lit spread fall believed gather razed blocks armoury huts places seconds questions waited fighters parts aim chance choices luck health".split(),
+    "event": "tick name place how human_entry current_ai home reach trees costs segment parent prices stone iron months worth before stockpile granary quarter fields lost units against goals ticks gold sent lit spread fall believed gather razed blocks armoury huts places seconds questions waited fighters parts aim chance choices luck health gate line moat climbs".split(),
     "decision": "tick wanted purpose because around place answer".split(),
     "outcome": "tick order_tick wanted place unit_type number ware result".split(),
     "order": "tick verb mode purpose units around to target building unit_type number level ware because answer aim".split(),

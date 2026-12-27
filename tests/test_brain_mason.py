@@ -1,0 +1,442 @@
+"""When SamurAI's castle gets its ring of wall, moat and gate, and what of it she orders next (ai/brain/mason.py). The land and
+the rings on it come from tests/test_brain_ring.py: a meadow, her door in the middle of it, the enemy in the south."""
+
+import copy
+import importlib.util
+import math
+from pathlib import Path
+
+import pytest
+import test_brain_ring as land
+
+BRAIN = Path(__file__).resolve().parent.parent / "ai" / "brain"
+
+
+def load(name):
+    spec = importlib.util.spec_from_file_location("samurai_" + name, BRAIN / (name + ".py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+mason, aims = load("mason"), load("aims")
+ring, cell = mason.ring, mason.cell
+STONE, WOOD = mason.STONE, mason.WOOD
+SELLS, BUYS = {STONE: 7, WOOD: 1}, {STONE: 14, WOOD: 4}  # source: measured in the game, 26.12.2026
+RICH, POOR = {STONE: 1000, WOOD: 1000}, {STONE: 0, WOOD: 0}
+SLAVE = 5  # gold
+DOOR, GRASS = land.spot(30, 30), land.GROUND["."]
+CREW = 8  # as many as there are tiles to dig beside the bridge
+EARNS = 10.0  # gold a tick: so much that whatever holds an army up pays for all her men
+
+
+def planned():
+    """(the bare map, her mason with a ring planned on it)."""
+    m, found = land.usual()
+    found, him = copy.copy(found), mason.Mason()
+    for name in ("strip", "first"):
+        setattr(found, name, set(getattr(found, name)))
+    for name in ("line", "second"):
+        setattr(found, name, dict(getattr(found, name)))
+    him.ring = found
+    return ring.laid(m), him
+
+
+def fears(walkers=0, climbers=0, lasts=math.inf, income=EARNS):
+    return mason.Threat(walkers, climbers, lasts, income)
+
+
+def due(him, m, threat, has=RICH, buys=BUYS, crew=CREW, more=0):
+    return him.choose(m, threat, has, SELLS, buys, crew, more, SLAVE)
+
+
+def kinds(parts):
+    return {part.kind for part in parts}
+
+
+def price(parts, table=SELLS):
+    return sum(table[ware] * n for ware, n in mason.takes(parts).items())
+
+
+def walls(him, m):
+    """The parts a low wall with its gate and the bridge in front of it takes."""
+    parts = him.missing(m)
+    return parts["gate"] + parts["bridge"] + parts["low"] + parts["back"]
+
+
+def saved(gold, lasts=mason.PAYS_BACK):
+    """What so much gold that need not lie ready is worth to her by then: from the tick on which her crew has dug the tiles
+    beside the bridge."""
+    return mason.rent(gold, lasts - mason.DIG)
+
+
+def worth(price, lasts=mason.PAYS_BACK):
+    """The gold a low wall has to save her to be worth this price."""
+    return price / saved(1, lasts)
+
+
+# --- what gold is worth, and for how long ---
+
+
+def test_gold_brings_itself_back_in_the_same_time_as_in_her_choice_of_what_to_go_at():
+    assert mason.PAYS_BACK == aims.PAYS_BACK
+    assert mason.rent(300, mason.PAYS_BACK) == 300 == mason.rent(300, math.inf)
+    assert mason.rent(300, mason.PAYS_BACK / 3) == pytest.approx(100)
+    assert mason.rent(300, 0) == 0 == mason.rent(300, -400)
+
+
+def aim(enemy, work, chance=1.0, waits=0.0, what="lord"):
+    return aims.Aim(enemy, what, 10, 500.0, work, chance=chance, waits=waits)
+
+
+def test_the_last_enemy_has_fallen_when_one_lord_after_the_other_has():
+    looked = [aim(4, 2000.0), aim(4, 900.0, waits=300.0), aim(5, 1000.0, chance=0.5)]
+    # at place 4 the faster way, at place 5 two storms
+    assert mason.lasts(looked, [4, 5]) == pytest.approx(1200 + 2000)
+    assert mason.lasts(looked, []) == 0
+
+
+def test_an_enemy_whose_lord_she_cannot_kill_stands_for_ever():
+    looked = [aim(4, 2000.0), aim(5, 900.0, what="houses"), aim(5, 900.0, chance=0.0)]
+    assert mason.lasts(looked, [4, 5]) == math.inf
+
+
+def test_what_comes_first_keeps_its_stone_and_what_costs_nothing_is_always_there():
+    def part(kind, stone, wood=0.0):
+        return ring.Part(kind, 46, 0, (1, 1), (1, 1), 4, stone, wood, False)
+
+    gate, wall, bit, moat = (
+        part("gate", 10.0),
+        part("wall", 3.0),
+        part("wall", 1.0),
+        part("moat", 0),
+    )
+    assert mason.affordable([gate, wall, bit, moat], {STONE: 9, WOOD: 0}) == [moat]
+    assert mason.affordable([gate, wall, bit], {STONE: 12, WOOD: 0}) == [gate]
+    assert mason.affordable([gate, wall, bit], {STONE: 14, WOOD: 0}) == [gate, wall, bit]
+
+
+# --- what is due ---
+
+
+def test_with_nobody_to_fear_nothing_of_a_ring_is_due():
+    m, him = planned()
+    work = due(him, m, fears(), more=20)
+    assert (work.lay, work.men, work.gain) == ([], 0, 0.0)
+    assert work.keep == work.lack == {STONE: 0, WOOD: 0}
+
+
+def test_a_low_wall_is_due_as_soon_as_the_men_it_saves_her_cost_more_than_its_stone():
+    m, him = planned()
+    cost = price(walls(him, m))
+    assert due(him, m, fears(worth(cost - 1))).lay == []
+    work = due(him, m, fears(worth(cost + 1)))
+    assert work.lay == walls(him, m) and kinds(work.lay) == {"gate", "bridge", "wall"}
+    assert work.gain == pytest.approx(1) and work.men == CREW
+    assert work.keep == mason.takes(work.lay) and work.lack == {STONE: 0, WOOD: 0}
+
+
+def test_without_anybody_to_dig_beside_the_bridge_a_wall_shuts_nobody_out_and_is_not_due():
+    m, him = planned()
+    assert due(him, m, fears(99999), crew=0).lay == []
+    walled = land.finished(m, him.ring, ("wall", "gate", "bridge"))
+    him.look(100, walled)
+    assert him.holds == 0
+    beside, _row, _water = him.undug(walled)
+    assert len(beside) == CREW
+    him.look(200, ring.laid(walled, moat=beside))
+    assert him.holds == mason.HOLDS["wall"]
+    # once they are dug nobody is needed for it
+    assert due(him, ring.laid(m, moat=beside), fears(99999), crew=0).lay
+
+
+def test_it_saves_no_more_than_comes_in_while_it_holds_an_army_up():
+    m, him = planned()
+    enough = worth(price(walls(him, m))) / mason.HOLDS["wall"]
+    assert due(him, m, fears(99999, income=enough * 0.99)).lay == []
+    assert due(him, m, fears(99999, income=enough * 1.01)).lay
+
+
+def test_against_an_enemy_who_is_about_to_fall_no_ring_pays():
+    m, him = planned()
+    half = mason.PAYS_BACK / 2  # gold saved for so long brings half of itself
+    least = worth(price(walls(him, m)), half)
+    assert least > 1.9 * worth(price(walls(him, m)))
+    assert due(him, m, fears(least * 0.99, lasts=half)).lay == []
+    assert due(him, m, fears(least * 1.01, lasts=half)).lay
+
+
+def test_a_moat_is_due_against_assassins_and_the_more_there_is_to_save_the_more_dig():
+    m, him = planned()
+    work = due(him, m, fears(climbers=3000), crew=0, more=200)
+    low = set(him.missing(m)["low"])
+    assert {"gate", "bridge"} <= kinds(work.lay) and low.isdisjoint(work.lay)
+    more = due(him, m, fears(climbers=6000), crew=0, more=200)
+    assert 0 < work.men < more.men < 200
+    assert due(him, m, fears(climbers=6000), crew=0, more=30).men == 30  # nobody else can come
+    assert due(him, m, fears(climbers=6000), crew=0).men == 0
+    # and no more than find room on it
+    crowd = due(him, m, fears(climbers=10**9), more=10**4).men
+    assert crowd == ring.CROWD * len(him.undug(m)[1])
+
+
+def test_so_many_dig_that_one_more_or_one_less_would_bring_her_less():
+    m, him = planned()
+    row = len(him.undug(m)[1])
+
+    def brings(men):
+        return mason.rent(3000, mason.PAYS_BACK - mason.DIG * row / men) - SLAVE * men
+
+    best = due(him, m, fears(climbers=3000), crew=0, more=200).men
+    assert brings(best) >= max(brings(best - 1), brings(best + 1))
+
+
+def test_those_who_stand_about_dig_for_nothing():
+    m, him = planned()
+    row = len(him.undug(m)[1])
+    fee = price([p for name in ("gate", "bridge", "back") for p in him.missing(m)[name]])
+    dug = mason.DIG * row / 40  # forty dig it in that time
+    enough = (fee + 100) / mason.rent(1, mason.PAYS_BACK - dug)
+    assert due(him, m, fears(climbers=enough), crew=40).men == 40
+    assert due(him, m, fears(climbers=enough), crew=0, more=40).men == 0  # they would cost 200 gold
+
+
+def test_wall_and_moat_do_not_save_the_same_gold_twice():
+    m, him = planned()
+    low, much = set(him.missing(m)["low"]), 40 * price(walls(him, m))
+    # either of them alone holds an army up until her men are paid: the wall does it for less
+    work = due(him, m, fears(much), crew=400)
+    assert work.lay == walls(him, m) and work.men == 400
+    # with less coming in each of them adds to the other
+    both = due(him, m, fears(much, income=much / 9999), crew=400)
+    second = him.missing(m)["second"]
+    assert (
+        low <= set(both.lay)
+        and len(both.lay) == len(set(both.lay))
+        and set(second) <= set(both.lay)
+    )
+    assert both.gain > due(him, m, fears(much, income=much / 9999), crew=8).gain
+
+
+def test_what_she_lacks_is_bought_when_the_ring_is_worth_that_price_too():
+    m, him = planned()
+    parts = walls(him, m)
+    needs, dear = mason.takes(parts), price(parts, BUYS)
+    cheap = due(him, m, fears(worth((price(parts) + dear) / 2)), POOR)
+    assert cheap.lay == parts and cheap.lack == {STONE: 0, WOOD: 0} and cheap.keep == needs
+    assert due(him, m, fears(worth(dear * 1.1)), POOR).lack == pytest.approx(needs)
+    half = {ware: n / 2 for ware, n in needs.items()}
+    assert due(him, m, fears(worth(dear * 1.1)), half).lack == pytest.approx(half)
+    # nor what the market does not sell
+    closed = {STONE: None, WOOD: 4}
+    assert due(him, m, fears(worth(dear * 1.1)), POOR, buys=closed).lack[STONE] == 0
+
+
+def test_behind_the_row_that_closes_the_moat_only_those_dig_who_have_nothing_better_to_do():
+    m, him = planned()
+    m = land.finished(m, him.ring)
+    m = ring.laid(m, moat=him.undug(m)[1])
+    _beside, row, water = him.undug(m)
+    assert not row and water
+    work = due(him, m, fears(climbers=3000), crew=7, more=60)
+    assert (work.lay, work.men) == ([], 7)
+    done = due(him, land.moated(m, him.ring), fears(climbers=3000), crew=7, more=60)
+    assert (done.lay, done.men) == ([], 0)
+
+
+# --- what is ordered ---
+
+
+def test_only_what_her_stone_pays_for_is_ordered_and_the_gate_first():
+    m, him = planned()
+    work = due(him, m, fears(99999))
+    assert him.orders(work, POOR) == [] and not him.begun
+    first = him.orders(work, {STONE: ring.GATE_STONE, WOOD: 0})
+    assert [part.kind for part in first] == ["gate"] and him.begun
+    wooden = him.orders(work, {STONE: ring.GATE_STONE, WOOD: ring.BRIDGE_WOOD})
+    assert [part.kind for part in wooden] == ["gate", "bridge"]
+    # a bridge is worth nothing before its gate
+    assert him.orders(work, {STONE: ring.GATE_STONE - 1, WOOD: ring.BRIDGE_WOOD}) == []
+    assert him.orders(work, RICH) == work.lay
+
+
+def test_a_part_the_game_does_not_take_is_ordered_tile_by_tile_and_then_its_tile_is_left_out():
+    m, him = planned()
+    work = due(him, m, fears(99999))
+    walls_due = [part for part in work.lay if part.kind == "wall"]
+    long = max(walls_due, key=lambda part: part.tiles)
+    only = work._replace(lay=[long])
+    for _look in range(mason.REFUSED):
+        assert him.orders(only, RICH) == [long]
+    single = him.orders(only, RICH)
+    assert [part.start for part in single] == list(ring.course(long.start, long.end))
+    assert {part.tiles for part in single} == {1}
+    assert sum(part.stone for part in single) == pytest.approx(long.stone)
+    # all of them but one stand at the next look
+    last = work._replace(lay=[single[0]])
+    for _look in range(mason.REFUSED):
+        assert him.orders(last, RICH) == [single[0]]
+    assert cell(long.start) in him.ring.line
+    assert him.orders(last, RICH) == [] and cell(long.start) not in him.ring.line
+
+
+def test_what_stood_at_one_look_begins_to_count_anew():
+    m, him = planned()
+    work = due(him, m, fears(99999))
+    long = max((part for part in work.lay if part.kind == "wall"), key=lambda part: part.tiles)
+    only, none = work._replace(lay=[long]), work._replace(lay=[])
+    for _look in range(mason.REFUSED):
+        him.orders(only, RICH)
+    him.orders(none, RICH)
+    assert him.orders(only, RICH) == [long]
+
+
+def test_where_an_enemy_stands_nothing_is_ordered_and_it_counts_as_no_refusal():
+    m, him = planned()
+    work = due(him, m, fears(99999))
+    gate, *_rest = work.lay
+    for _look in range(mason.REFUSED + 2):
+        found = him.orders(work, RICH, lambda tile: tile == gate.start)
+        assert found == work.lay[1:] or gate not in found
+    assert gate in him.orders(work, RICH)
+
+
+# --- the moat ---
+
+
+def test_a_marked_tile_can_be_dug_at_once_and_one_without_a_mark_at_the_next_looks_is_left_out():
+    m, him = planned()
+    ground = ring.laid(m)
+    strokes = him.strokes(m, 6)
+    marked = [c for c in him.ring.strip if m.logic[c] & ring.PLANNED]
+    assert strokes and marked and him.begun
+    ((tile, who),) = him.spades(m, {61: land.spot(30, 12)}, []).items()
+    assert who == [61] and cell(tile) in marked
+    assert him.spades(m, {}, []) == {}
+    # the game has taken all of them but one, look after look
+    refused = marked[0]
+    for _look in range(mason.REFUSED):
+        assert refused in him.ring.strip
+        seen = ring.laid(ground)
+        for c in marked[1:]:
+            seen.logic[c] |= ring.PLANNED
+        him.strokes(seen, 6)
+    assert refused not in him.ring.strip and refused not in him.ring.first
+    assert set(marked[1:]) <= him.ring.strip
+
+
+def test_with_nobody_to_dig_no_ground_is_marked():
+    m, him = planned()
+    assert him.strokes(m, 0) == [] and not him.begun
+
+
+# --- whether it is closed ---
+
+
+def test_a_wall_all_around_holds_who_walks_and_only_a_moat_holds_assassins_too():
+    m, him = planned()
+    assert (him.look(100, m), him.holds, him.looked) == (False, 0, 100)
+    walled = land.finished(m, him.ring, ("wall", "gate", "bridge", "moat"))
+    assert (him.look(500, walled), him.holds) == (False, mason.HOLDS["wall"])
+    everything = land.moated(land.finished(m, him.ring), him.ring)
+    assert (him.look(900, everything), him.holds) == (True, sum(mason.HOLDS.values()))
+    # a hole in both
+    hole = ring.laid(everything)
+    land.lay(hole, dict.fromkeys(map(ring.tile_of, him.ring.strip | set(him.ring.line)), GRASS))
+    assert (him.look(1300, hole), him.holds) == (False, 0)
+
+
+def test_a_moat_alone_holds_an_army_up_for_as_long_as_digging_across_takes():
+    m, him = planned()
+    built = land.finished(m, him.ring, ("gate", "bridge", "moat", "second"))
+    back = him.missing(built)["back"]
+    built = land.ordered(built, him.ring, back) if back else built
+    shut = him.look(100, land.moated(built, him.ring))
+    assert (shut, him.holds) == (True, mason.HOLDS["moat"])
+    assert mason.HOLDS["moat"] == 670 * 3 // 5
+
+
+# --- the plan ---
+
+
+def on_the_meadow(him, monkeypatch, mates=(), foe=(30, 58), drawing=None, house=(28, 25, 4)):
+    """Plans her ring on the meadow, where the game lets her build 20 tiles from her door."""
+    m, _marks = land.board(drawing or land.meadow())
+    monkeypatch.setattr(ring, "REACH", {ring.SIZE: 20})
+    x, y, side = house
+    him.plan(
+        m, DOOR, [(*land.spot(x, y), side)], land.HER, {land.HER}, [land.spot(*foe)], (), mates
+    )
+    him._thread.join()
+    return m
+
+
+def test_a_plan_is_made_beside_her_looks_and_then_her_ring_is_there(monkeypatch):
+    him = mason.Mason()
+    assert not (him.asked or him.planning() or him.ready() or him.none)
+    on_the_meadow(him, monkeypatch)
+    assert him.asked and not him.planning()
+    assert him.ready() and not him.none and him.trouble is None
+    # its gate looks to the south, where her enemy is
+    assert him.ring.gate.bridge and him.ring.gate.front[1] > DOOR[1]
+    (left, right), (top, bottom) = him.sides()
+    tiles = [ring.tile_of(c) for c in him.ring.taken]
+    assert (left, right) == (min(x for x, _ in tiles) - 2, max(x for x, _ in tiles) + 2)
+    assert (top, bottom) == (min(y for _, y in tiles) - 2, max(y for _, y in tiles) + 2)
+
+
+def test_the_ring_she_had_begun_before_a_restart_is_planned_with_its_old_gate(monkeypatch):
+    first = mason.Mason()
+    on_the_meadow(first, monkeypatch)
+    assert first.ready()
+    gate = first.ring.gate
+    again = mason.Mason((gate.front, gate.out, gate.bridge))
+    assert again.begun
+    on_the_meadow(again, monkeypatch, foe=(30, 2))  # the nearest gate would look to the north now
+    assert again.ready() and again.ring.gate == gate
+
+
+@pytest.mark.parametrize("what", ["no ring", "no gate", "goes wrong"])
+def test_without_a_gate_or_after_a_mistake_she_plays_on_without_a_ring(what, monkeypatch):
+    him, (_m, whole) = mason.Mason(), land.usual()
+    bare = copy.copy(whole)
+    bare.gate = None
+
+    def plans(*_some):
+        if what == "goes wrong":
+            raise KeyError("a tile")
+        return None if what == "no ring" else bare
+
+    monkeypatch.setattr(ring, "plan", plans)
+    on_the_meadow(him, monkeypatch)
+    assert not him.ready() and him.none and him.ring is None
+    assert him.trouble == ("KeyError: 'a tile'" if what == "goes wrong" else None)
+
+
+def test_a_ring_that_shuts_a_mate_off_from_her_enemy_is_not_built(monkeypatch):
+    # a pass from north to south, her castle in the middle of it, her mate in the north, the enemy in the south
+    drawing = land.land(D=(30, 30), **{"~1": (0, 0, 21, 60), "~2": (39, 0, 60, 60)})
+    him = mason.Mason()
+    on_the_meadow(him, monkeypatch, [land.spot(30, 2)], drawing=drawing, house=(28, 26, 4))
+    alone = mason.Mason()
+    on_the_meadow(alone, monkeypatch, drawing=drawing, house=(28, 26, 4))
+    assert alone.ready() and not him.ready() and him.none and him.trouble is None
+
+
+def test_before_anything_is_ordered_a_ring_is_planned_anew_when_her_town_has_outgrown_it():
+    _m, him = planned()
+    inside, outside = (*land.spot(28, 25), 4), (*land.spot(2, 2), 4)
+    assert not him.outgrown([inside]) and him.outgrown([inside, outside])
+    him.ring.left_out = [outside]  # there is no room for it
+    assert not him.outgrown([inside, outside])
+    him.ring.left_out, him.begun = [], True
+    assert not him.outgrown([inside, outside])
+
+
+def test_the_ground_of_a_ring_she_has_begun_is_kept_free():
+    _m, him = planned()
+    on_it = ring.tile_of(min(him.ring.taken))
+    assert not him.takes(on_it, 1)
+    him.begun = True
+    assert him.takes(on_it, 1) and not him.takes(land.spot(28, 25), 4)
+    assert not mason.Mason(("gate", 0, True)).takes(on_it, 1)  # begun, but not planned again yet

@@ -956,6 +956,10 @@ class Raids:
         """How many of her slaves wait for a squad, at her keep or on the way from the post to it."""
         return sum(1 for nr in s["army"]["raiders"] if self._waits(nr))
 
+    def at_home(self, s):
+        """Her slaves who stand at her keep and have no raid, the longest there first."""
+        return sorted(nr for nr in s["army"]["raiders"] if self._waits(nr) and self._home(s, nr))
+
     def _waits(self, nr):
         return nr not in self.out and nr not in self.goals
 

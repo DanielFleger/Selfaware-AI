@@ -4,6 +4,7 @@ The line formats are the bridge's own (logik.lua); the single lines are real ans
 23.12.2026 in the vanilla instance."""
 
 import importlib.util
+import types
 from pathlib import Path
 
 import pytest
@@ -975,3 +976,84 @@ def test_a_wall_is_dragged_like_the_click_and_what_stands_is_read_from_the_games
     assert h.walls(lambda name: ways, (9, 19), (11, 20)) == {(10, 19), (11, 19)}
     assert sent[1] == {"wegkarte": {"x0": 9, "y0": 19, "x1": 11, "y1": 20}}
     assert hands.wall_tiles("tick 5 x0=0 y0=0 x1=0 y1=0\n1:0:0:0:8:0\n") == set()
+
+
+# --- her ring: walls, gate, bridge and moat (ai/brain/ring.py names the parts) ---
+
+
+def part(kind, mapper, start, end=None, turn=0, tiles=1):
+    return types.SimpleNamespace(
+        kind=kind, mapper=mapper, turn=turn, start=start, end=end or start, tiles=tiles
+    )
+
+
+def takes_all_but(refused, sent):
+    """A bridge that answers for builds and for game commands and takes all but the ones at these places in the list."""
+
+    def bridge(commands):
+        sent.append(commands)
+        lines = []
+        for i, command in enumerate(commands):
+            taken = "false" if i in refused else "true"
+            if "baue" in command:
+                lines.append("[villagestudio]: BAUE Mapper 1 bei (1,1) - abgesetzt=%s" % taken)
+            elif "spielbefehl" in command:
+                lines.append("[villagestudio]: SPIELBEFEHL Tick 1: Nr 1 - abgesetzt=%s" % taken)
+        return lines
+
+    return bridge
+
+
+def test_the_parts_of_her_ring_go_out_as_drags_of_wall_and_as_two_houses():
+    sent = []
+    h = hands.Hands(takes_all_but({1}, sent), 2)
+    parts = [
+        part("wall", 46, (190, 180), (190, 188), tiles=9),
+        part("gate", 144, (186, 189), turn=0x51),
+        part("bridge", 105, (186, 184), turn=4),
+        part("second", 25, (200, 180), (203, 180), tiles=4),
+    ]
+    assert h.masonry(parts) == 3  # the gate was not taken
+    ((wall, gate, bridge, second),) = sent
+    assert wall == {"player": 2, "spielbefehl": {"nr": 25, "werte": [190, 180, 190, 188, 46, 9]}}
+    house = {"mapper": 144, "x": 186, "y": 189, "groesse": 5, "richtung": 0x51}
+    assert gate == {"player": 2, "baue": house}
+    assert bridge["baue"] == dict(house, mapper=105, y=184, richtung=4)
+    assert second["spielbefehl"]["werte"] == [200, 180, 203, 180, 25, 4]
+
+
+def test_the_moat_brush_marks_ground_and_takes_marks_back():
+    sent = []
+    h = hands.Hands(takes_all_but((), sent), 2)
+    assert h.mark_moat([((190, 180), 0), ((193, 180), 1)]) == 2
+    assert [c["spielbefehl"] for c in sent[0]] == [
+        {"nr": 21, "werte": [190, 180, 0, 0x40000000, 0]},
+        {"nr": 21, "werte": [193, 180, 0, 0x40000000, 1]},
+    ]  # the fourth value names the moat, and no other flag may stand in it
+
+
+def test_a_ring_the_bridge_does_not_answer_for_in_full_counts_as_no_answer():
+    def deaf(commands):
+        return takes_all_but((), [])(commands[:-1])
+
+    with pytest.raises(hands.NoAnswer):
+        hands.Hands(deaf, 2).mark_moat([((190, 180), 0), ((193, 180), 0)])
+
+
+def test_her_diggers_are_sent_to_a_tile_of_the_moat():
+    sent = []
+
+    def bridge(commands):
+        sent.extend(commands)
+        return ["[villagestudio]: ANGRIFF eingereiht Tick 9: 2 Einheiten, Schlange 1"]
+
+    [told] = hands.Hands(bridge, 2).order([([70, 71], "dig", (190, 180))])
+    assert told.answer == "queued"
+    assert sent == [{"player": 2, "angriff": {"einheiten": [70, 71], "graben": [190, 180]}}]
+
+
+def test_every_tree_comes_with_its_state_and_its_kind():
+    table = "nr x y zustand stufe holz art\n1 150 160 2 3 0 4\n2 151 160 5 1 9 7\n"
+    line = "[villagestudio]: ROHSTOFFKARTE (0,0)-(0,0): .=1 -> abzug/baeume.txt"
+    h = hands.Hands(lambda commands: [line], 2)
+    assert h.tree_kinds({"baeume.txt": table}.get) == [[150, 160, 2, 4], [151, 160, 5, 7]]

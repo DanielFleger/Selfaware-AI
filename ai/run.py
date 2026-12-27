@@ -125,6 +125,7 @@ raid = army.raid
 roads = load("samurai_roads", "ai", "brain", "roads.py")
 layout = load("samurai_layout", "ai", "brain", "layout.py")
 castle = load("samurai_castle", "ai", "brain", "castle.py")
+mason = load("samurai_mason", "ai", "brain", "mason.py")
 ground = load("samurai_ground", "ai", "brain", "ground.py")
 works = load("samurai_works", "ai", "brain", "works.py")
 shops = load("samurai_shops", "ai", "brain", "shops.py")
@@ -139,7 +140,7 @@ HER_COMPUTER = (
     SAMURAI - 1
 )  # source: measured 24.12.2026 - the Rat read aiType 2 and computer player (currentAI) 1; hers by the same rule
 # what an order for her units goes at, for hands.order; the verbs not named here are walks to a tile
-WHAT = {"attack": "unit", "burn": "building", "raze": "building"}
+WHAT = {"attack": "unit", "burn": "building", "raze": "building", "dig": "dig"}
 SLOW_LOOK = 0.5  # source: own choice SAI 26.12.2026 - seconds: a look that took her so long is written down (slow)
 # source: own choice SAI 26.12.2026, not measured - Daniel's to decide: ticks after which she looks at her fighters again while
 # she is at work on a castle. Without such work the lists of a place lay 32 to 38 ticks apart (middle of each match,
@@ -277,6 +278,9 @@ WELL_TRIES = 2  # source: own choice SAI 25.12.2026, not measured - Daniel's to 
 SEARCHES = 5  # source: own choice SAI 25.12.2026, not measured - Daniel's to decide: after so many searches of one view
 # that found no place she looks on at the next one. Each step of a search takes about 47 ms (ucp3.log, 25.12.2026)
 WOOD_IN_A_PART = 48  # source: shc-lexicon buildings/stockpile.json - pieces of wood one part of a stockpile holds
+STONE_IN_A_PART = (
+    48  # source: the lists of probe 17 (27.12.2026) name this limit for a part with stone
+)
 EXPERIENCE = "worths.jsonl"  # next to her records: one line for every month end she has counted (close_month)
 PRIOR = os.path.join(
     HERE, "catalog", "worths.json"
@@ -366,6 +370,7 @@ PURPOSE_TEXT = {  # what a purpose is called in her lines (ai/record/record.py P
     "defence": "Abwehr gegen Platz %d (sein Heer auf dem Weg zu ihr oder seine Brandstifter an ihren Gebäuden)",
     "lord_guard": "Wache neben ihrem Lord, denn Platz %d kann Meuchelmörder schicken",
     "raid": "Raubzug gegen Platz %d",
+    "moat": "den Graben um ihre Burg ausheben",
     "strike": "Schlag gegen Platz %d",
     "wood": "Holz zum Bauen",
     "food_store": "Lager für ihre Nahrung",
@@ -584,6 +589,9 @@ class Player:
         # from the list of this view: her huts (corner -> number), the corners of her workshops and armouries, the
         # doors of everything but those and her huts, the tiles her people fetch wood at
         self.hut_numbers, self.shop_sites, self.far_doors, self.wood_at = {}, set(), set(), []
+        # the ring around her castle (rampart): what is planned of it and what stands, the tick she last reckoned with it, what is
+        # worth doing now (mason.Work), and how many slaves at home her next raid waits for
+        self.mason, self.ring_tick, self.ring_work, self.raid_size = mason.Mason(), None, None, 0
         # enemy -> the kinds of the largest army he has had in the field in this match (army.watch_chest)
         self.field_most = {}
         self.lord_guards = 0  # the most swordsmen beside her lord she has spoken of
@@ -1114,10 +1122,15 @@ class Player:
         just begun, and tore down the stockpile they carry their wood to (the tenth checker's V2: 23 of 26 restarts).
         A move she had reckoned and not carried out yet is not taken up again: while nothing works from her
         stockpile she divides the ground anew, and with something at work it stays.
-        The blocks of her workshops are laid out again around the ones her record names (lay_out)."""
+        The blocks of her workshops are laid out again around the ones her record names (lay_out), and the ring around her castle
+        with the gate it names (rampart)."""
         laid = told.get("workshops_laid")
         if laid is not None:
             self.shop_told = [tuple(block) for block in laid["blocks"]]
+        begun = told.get("ring_begun")
+        if begun is not None:
+            tile, out, bridge = begun["gate"]
+            self.mason = mason.Mason((tuple(tile), out, bool(bridge)))
         plan, stays = told.get("ground_divided"), "stockpile_stays" in told
         moves = plan is not None and plan["worth"] != plan["before"]
         if plan is None or (moves and not stays and "stockpile_torn_down" not in told):
@@ -1475,7 +1488,9 @@ class Player:
         }
         picture["stake"] = self.stake(picture, seen)
         picture["his_assassins"] = self.his_assassins(view, picture)
-        picture["lord_guard"] = army.guard.wanted(picture)
+        # no assassin gets to him while her ring is closed
+        picture["lord_guard"] = None if self.mason.shut else army.guard.wanted(picture)
+        picture["moat"] = self.moat()
         picture["means"] = self.means(view, picture)
         self.survey(view, picture, seen)
         return picture
@@ -1632,6 +1647,7 @@ class Player:
             self.tools(view, picture)
         with self.part("defences"):
             self.fortify(view, picture, built)
+            self.rampart(view, picture, seen)
         with self.part("market"):
             self.provide(view, picture)
             self.supply(view, picture)
@@ -2409,6 +2425,287 @@ class Player:
             self.keep.pop(works.STONE, None)
             self.pits(tick, picture, granary, size, built)
 
+    def threat(self, picture):
+        """What her castle has to fear, in gold (mason.Threat)."""
+        short, _enemy, _his = army.watch_need(dict(picture, coming=self.coming))
+        _who, assassins = army.guard.can_come(picture)
+        enemies = [enemy for enemy in picture["enemies"] if enemy in picture["keeps"]]
+        return mason.Threat(
+            walkers=short * army.PRICE[army.ARAB_SWORDSMAN],
+            climbers=assassins * army.PRICE[army.ASSASSIN] + self.price_of_men("lord_guard"),
+            lasts=mason.lasts(self.council.strikes.aims.looked_at, enemies),
+            income=picture["means"]["income"],
+        )
+
+    def moat(self):
+        """What her slaves find to dig at her ring (army.Moat), None when there is nothing."""
+        work = self.ring_work
+        if not work or not work.men or self.roads.map is None:
+            return None
+        return army.Moat(
+            work.men,
+            self.raid_size,
+            lambda idle, busy: self.mason.spades(self.roads.lay(), idle, busy) if idle else {},
+        )
+
+    def rampart(self, view, picture, seen):
+        """The ring around her castle: a low wall, a moat behind it and a gate with a drawbridge (ai/brain/ring.py, mason.py). At
+        most every mason.EVERY ticks she reckons what of it is worth it now, and orders that: the walls and the gate her stone
+        pays for, and the strokes that mark where her slaves are to dig (army.py, _dig). She keeps the stone for it, and buys what
+        is missing when that is worth it, too. Not before her opening stands: until then there is nothing to lay a ring around."""
+        tick, builder = view["tick"], self.mason
+        idle = self.stopped or self.opening or builder.none or builder.planning()
+        if idle or picture["blind"] or not seen or not self.prices or self.roads.map is None:
+            return
+        busy = self.ring_work and self.ring_work.men or builder.asked and not builder.ring
+        every = mason.EVERY if busy or self.ring_work and self.ring_work.lay else mason.MONTH
+        if self.ring_tick is not None and 0 <= tick - self.ring_tick < every:
+            return
+        self.ring_tick, self.ring_work = tick, None
+        threat, sells = self.threat(picture), self.ring_prices(self.prices)
+        if not builder.ready():
+            if builder.none:
+                self.no_ring(tick)
+                return
+            gate = (
+                mason.ring.GATE_STONE * sells[mason.STONE]
+                + mason.ring.BRIDGE_WOOD * sells[mason.WOOD]
+            )
+            # a ring without a gate there is not: when not even that is worth it, nothing is planned
+            if builder.begun or mason.rent(threat.walkers + threat.climbers, threat.lasts) > gate:
+                self.plan_ring(picture, seen)
+            return
+        if builder.outgrown(self.ring_sites(seen)):
+            self.plan_ring(picture, seen)
+            return
+        m = self.ring_ground(tick)
+        if m is None:
+            return
+        self.ring_stands(tick, builder.shut, builder.holds, builder.look(tick, m))
+        stone = max(0, picture["stone"] - self.keep.get(works.STONE, 0))
+        has = {mason.STONE: stone, mason.WOOD: picture["wood"]}
+        crew = len(self.council.diggers) + max(
+            0, self.council.raids.waits(self.council.without_diggers(picture)) - self.raid_size
+        )
+        more = max(0, int(picture["means"]["idle"]) - army.SPARE)
+        # ten pieces of wood come together by themselves at some look: she buys none for the bridge
+        reckoned = dict(has, **{mason.WOOD: max(has[mason.WOOD], mason.ring.BRIDGE_WOOD)})
+        work = builder.choose(
+            m,
+            threat,
+            reckoned,
+            sells,
+            self.ring_prices(self.buying or {}),
+            crew,
+            more,
+            army.PRICE[army.SLAVE],
+        )
+        self.ring_work = work
+        if work.lay or work.men:
+            self.lay_ring(tick, picture, m, work, has, threat)
+
+    @staticmethod
+    def ring_prices(table):
+        """What the market pays, or asks, for the stone and the wood of her ring."""
+        return {mason.STONE: table.get(works.STONE, 0), mason.WOOD: table.get(works.WOOD, 0)}
+
+    def ring_sites(self, seen):
+        """What her ring has to go around: [(x, y, tiles a side)] of everything of hers that stands, is ordered or has its place kept -
+        but her woodcutters' huts and her quarries. Those stand where their trees and their stone are, and the ring takes these in
+        as far as that is worth it (mason.WISH)."""
+        sides, off = {**mason.ways.SIDE}, {self.types[growth.HUT], self.types[works.QUARRY]}
+        sides.update({kind: farm[0] for kind, farm in mason.ways.FARMS.items()})
+        sites = [
+            (*at, sides[kind])
+            for kind, corners in self.corners.items()
+            if kind in sides and kind not in off and kind not in mason.ways.KEEPS
+            for at in corners
+        ]
+        sites += [
+            (*order["place"], self.table[order["code"]]["b"])
+            for order in self.orders
+            if self.types.get(order["code"]) not in off
+        ]
+        sites += [(*at, self.table[growth.APPLE_FARM]["b"]) for at in self.fields or ()]
+        sites += [(*at, shops.SIDE) for at in (self.shop_plan.places if self.shop_plan else ())]
+        if self.pile_next:
+            sites.append((*self.pile_next, ground.STOCKPILE_SIDE))
+        return sorted(set(sites))
+
+    def plan_ring(self, picture, seen):
+        """Has her ring planned, beside her looks: it takes seconds."""
+        m = self.roads.lay()
+        trees = mason.ring.real_trees(self.hands.tree_kinds(self.read_file))
+        x, y = self.home
+        keeps, mates = picture["keeps"], [self.slot, *picture["allies"]]
+        self.mason.plan(
+            m,
+            (x + 3, y + 7),
+            self.ring_sites(seen),
+            self.slot,
+            mates,
+            [keeps[enemy] for enemy in picture["enemies"] if enemy in keeps],
+            trees,
+            [keeps[mate] for mate in mates if mate in keeps],
+        )
+
+    def ring_ground(self, tick):
+        """The map with the ground of her ring read anew, None when the game does not answer."""
+        try:
+            self.roads.again(
+                self.mason.sides(), lambda low, high: self.hands.ground(self.read_file, low, high)
+            )
+        except (hands.NoAnswer, ValueError):
+            self.note("event", tick, name="ways_unknown")
+            return None
+        return self.roads.lay()
+
+    def ring_stands(self, tick, was_shut, held, shut):
+        """Her line when her ring has closed, or somebody gets in again. `held`: for how many ticks it held an army up before."""
+        holds = self.mason.holds
+        if bool(holds) == bool(held) and shut == was_shut:
+            return
+        self.note(
+            "event",
+            tick,
+            name="ring_closed" if holds else "ring_open",
+            ticks=holds,
+            climbs=int(not shut),
+        )
+        if shut:
+            self.say(
+                "Takt %d: Der Ring um ihre Burg ist zu. Kein Heer und kein Meuchelmörder kommt hinein, außer durch ihr Tor, "
+                "und das schließt vor jedem Feind." % tick
+            )
+        elif holds:
+            self.say(
+                "Takt %d: Um ihre Burg kommt zu Fuß niemand mehr herum, Meuchelmörder klettern aber noch hinüber. Ein Heer hält "
+                "das etwa %d Takte auf." % (tick, holds)
+            )
+        elif held:
+            self.say("Takt %d: Der Ring um ihre Burg hat eine Lücke. Sie bessert ihn aus." % tick)
+
+    def no_ring(self, tick):
+        """There can be no ring around her castle: no room for a gate, a way of her mate it would shut - or her plan went wrong."""
+        self.note("event", tick, name="ring_impossible")
+        trouble = self.mason.trouble
+        self.say(
+            "Takt %d: Um ihre Burg baut sie keinen Ring: %s."
+            % (
+                tick,
+                "der Plan ging nicht (%s)" % trouble
+                if trouble
+                else "Für ein Tor ist kein Platz, oder der Ring sperrte ihrem Verbündeten den Weg",
+            )
+        )
+
+    def lay_ring(self, tick, picture, m, work, has, threat):
+        """Orders what is due of her ring as far as her stone goes, marks what her slaves are to dig, and buys what is missing."""
+        builder, first = self.mason, not self.mason.begun
+        enemies = list(picture["hostile"].values())
+
+        def near(tile):
+            return any(army.distance(at, tile) <= mason.NEAR for at in enemies)
+
+        parts = builder.orders(work, has, near)
+        strokes = builder.strokes(m, work.men)
+        price = mason.takes(work.lay)
+        if first and builder.begun:
+            gate = builder.ring.gate
+            line, water = len(builder.ring.line), len(builder.ring.strip)
+            self.note(
+                "event",
+                tick,
+                name="ring_begun",
+                gate=[list(gate.front), gate.out, int(gate.bridge)],
+                line=line,
+                moat=water,
+                worth=round(threat.walkers + threat.climbers),
+                gold=round(work.gain),
+            )
+            self.say(
+                "Takt %d: legt einen Ring um ihre Burg: %d Felder niedrige Mauer, dahinter %d Felder Graben, das Tor%s bei (%d,%d). "
+                "Zweck: Ohne ihn braucht sie Männer für %d Gold gegen ein Heer und für %d Gold gegen Meuchelmörder. Jetzt "
+                "lohnen sich %s Stein und %d Sklaven zum Graben."
+                % (
+                    tick,
+                    line,
+                    water,
+                    " mit Zugbrücke" if gate.bridge else "",
+                    *gate.front,
+                    round(threat.walkers),
+                    round(threat.climbers),
+                    ("%.1f" % price[mason.STONE]).replace(".", ","),
+                    work.men,
+                )
+            )
+        because = {"stone": picture["stone"], "wood": picture["wood"], "worth": round(work.gain)}
+        for verb, what, send in (
+            ("lay", parts, self.hands.masonry),
+            ("mark", strokes, self.hands.mark_moat),
+        ):
+            if not what:
+                continue
+            order = {"verb": verb, "purpose": "castle", "number": len(what), "because": because}
+            try:
+                taken = send(what)
+            except hands.NotStamped:
+                self.note("order", tick, answer="not_stamped", **order)
+                self.halt(tick, "Ein Befehl für den Ring um ihre Burg")
+                return
+            self.note("order", tick, answer="queued" if taken else "refused", **order)
+        spent = mason.takes(parts)
+        picture["wood"] = max(0, picture["wood"] - spent[mason.WOOD])
+        self.buy_stone(tick, picture, work)
+
+    def buy_stone(self, tick, picture, work):
+        """The stone her ring lacks, as far as that is worth its price. The men against whoever is on his way come first; and the men
+        for her next strike, when each piece of gold brings more there."""
+        ware, price = works.STONE, (self.buying or {}).get(works.STONE)
+        market = picture["buildings"].get(economy.MARKET_TYPE)
+        if (
+            not price
+            or not market
+            or ware in self.awaited
+            or self.shut.get(ware) == tick // economy.MONTH_TICKS
+        ):
+            return
+        lacks = work.lack[mason.STONE]
+        spare = picture["gold"] - army.GOLD_RESERVE
+        spare -= self.price_of_men("keep_guard", "defence", "lord_guard", "raid")
+        plan = self.council.strikes.planned
+        strike = plan[2].more if plan and plan[2] and plan[2].men else None
+        if strike and strike.gold / (strike.men * army.PRICE[army.ASSASSIN]) > work.gain / max(
+            1, lacks * price
+        ):
+            spare -= self.price_of_men("strike")
+        lots = min(math.ceil(lacks / economy.LOT), int(spare // (price * economy.LOT)))
+        room = layout.room(self.slots, ware, STONE_IN_A_PART)
+        if room is not None:
+            lots = min(lots, room // economy.LOT)
+        if lots <= 0:
+            return
+        because = {"stock": picture["stone"], "gold": picture["gold"], "short": math.ceil(lacks)}
+        order = {"verb": "buy", "ware": ware, "because": because, "purpose": "castle"}
+        try:
+            bought = self.hands.buy(ware, lots)
+        except hands.NotStamped:
+            self.note("order", tick, answer="not_stamped", number=0, **order)
+            self.halt(tick, "Ein Kauf am Markt")
+            return
+        pieces = bought * economy.LOT
+        self.note("order", tick, answer="queued" if bought else "refused", number=pieces, **order)
+        if not bought:
+            self.shut[ware] = tick // economy.MONTH_TICKS
+            return
+        self.awaited[ware] = (picture["goods"].get(ware, 0), tick, pieces)
+        self.bought[ware] = self.bought.get(ware, 0) + pieces
+        picture["gold"] = max(0, picture["gold"] - pieces * price)
+        self.say(
+            "Takt %d: kauft %d Stein am Markt (%g Gold das Stück) für den Ring um ihre Burg."
+            % (tick, pieces, price)
+        )
+
     def pits(self, tick, picture, granary, size, built):
         """A killing pit at each open corner of her granary's ring, one a view and only when her opening is done and no
         building of hers was ordered at this view: they wait for wood she has no better use for at that moment."""
@@ -2594,7 +2891,9 @@ class Player:
             and need["missing"] * army.PRICE[need["unit_type"]]
             > picture["gold"] - army.GOLD_RESERVE
         ]
-        kept_wares, built_with = ({}, 0) if short else (self.keep, self.wood_most)
+        ring = math.ceil(self.ring_work.keep[mason.STONE]) if self.ring_work else 0
+        kept_wares = {**self.keep, works.STONE: self.keep.get(works.STONE, 0) + ring}
+        kept_wares, built_with = ({}, 0) if short else (kept_wares, self.wood_most)
         if built_with is not None and not short:
             built_with += self.shop_wood(economy.MONTH_TICKS)
         if short and self.once_for("emergency_sale", tick // economy.MONTH_TICKS):
@@ -2688,13 +2987,17 @@ class Player:
         reckoned["strike"] = strikes.offer(latest)
         waiting = army.strike.strength(strikes.waits(latest), latest.get("health", {}))
         reckoned["strikers_waiting"] = round(waiting)
+        rested = self.council.without_diggers(latest)
+        reckoned["raiders_waiting"] = self.council.raids.waits(rested)
+        reckoned["diggers"] = len(self.council.diggers)
+        reckoned["moat_men"] = self.ring_work.men if self.ring_work else 0
         if free >= army.SPARE and latest["houses"]:
             gathers = army.beside(latest["home"])
             taken = {**latest["claimed"], **strikes.claims()}
             reckoned["raid"] = self.council.raids.offer(
-                dict(latest, gathers=gathers, claimed=taken)
+                dict(rested, gathers=gathers, claimed=taken)
             )
-            reckoned["raiders_waiting"] = self.council.raids.waits(latest)
+        self.raid_size = reckoned["raid"][2] if reckoned.get("raid") else 0
         self.open_needs = army.needs(reckoned)
         wanted = army.recruit(reckoned)
         if wanted is None:
@@ -2785,7 +3088,7 @@ class Player:
                 self.failed[part] = what
                 self.say(
                     "Takt %d: Ihr %s ging nicht (%s). Alle anderen bekommen ihre Befehle weiter."
-                    % (tick, {"strike": "Schlag", "raid": "Raubzug"}[part], what)
+                    % (tick, {"strike": "Schlag", "raid": "Raubzug", "moat": "Graben"}[part], what)
                 )
         at_home = [
             order
@@ -3271,7 +3574,7 @@ class Player:
                 line["around"] = list(aim)
                 line["to"] = None if told.spot is None else list(told.spot)
             else:
-                line[army.AIM[verb]] = aim
+                line[army.AIM[verb]] = list(aim) if what == "dig" else aim
             self.note("order", tick, **line, answer=told.answer)
             if told.answer == "no_way":
                 self.no_way[verb, tuple(aim)] = first
@@ -3709,6 +4012,7 @@ class Player:
                 and layout.clear_of_sites(place, shops.SIDE, sites)
                 and layout.clear_of_doors(place, shops.SIDE, self.far_doors)
                 and not (granary and castle.reserved(place, shops.SIDE, granary, wide))
+                and not self.mason.takes(place, shops.SIDE)
             )
 
         free = {place for place in open_ground if fits(place)}
@@ -4232,7 +4536,11 @@ class Player:
         if not picture["blind"]:
             # at a view without the lists the chest of her last view with them holds (the third checker's P17: at
             # such a view the gold for her fighters was free, and she bought wood with it)
-            self.chest_seen = army.watch_chest(dict(picture, coming=self.coming))
+            # what holds an army up gives her the time to earn the men against it
+            holds = self.mason.holds
+            earned = int(picture["means"]["income"] * holds) if holds else 0
+            chest = army.watch_chest(dict(picture, coming=self.coming))
+            self.chest_seen = max(0, chest - earned)
         kept = max(self.chest_seen, self.price_of_men("defence"))
         return picture["gold"] - army.GOLD_RESERVE - wanted - kept
 
@@ -4520,7 +4828,8 @@ class Player:
             # the place of her next stockpile block: like one that is ordered already, no door may open onto it either
             sites.append((self.pile_next, ground.STOCKPILE_SIDE))
         foes = self.foes if farm else []
-        if self.doors is None and not (ore or ring or sites or yard or foes):
+        walled = self.mason.begun
+        if self.doors is None and not (ore or ring or sites or yard or foes or walled):
             return None
         # the doors of her workshops open onto the lane around their block, and that is all the room they need: with a
         # tile more for each of them no place for another stockpile block was left beside a finished block
@@ -4538,6 +4847,8 @@ class Player:
             if not layout.clear_of_sites(place, size, sites + yard):
                 return False
             if ring and castle.reserved(place, size, *ring):
+                return False
+            if walled and self.mason.takes(place, size):
                 return False
             # her farmers do not walk to an enemy's keep: no farm nearer to it than to her own
             way = layout.distance(place, self.home)

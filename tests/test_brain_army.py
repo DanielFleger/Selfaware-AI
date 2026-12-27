@@ -138,6 +138,29 @@ def test_her_lord_gets_the_swordsmen_he_needs_before_anybody_goes_out():
     assert [need["purpose"] for need in army.needs(s)] == ["raid", "strike"]
 
 
+def test_she_recruits_slaves_for_the_moat_before_the_men_for_her_next_strike():
+    s = castle(archers=army.GUARD_SIZE, slaves=7, waiting=4, coming_slaves=1)
+    s = dict(s, strike=(NEAREST, 9, "lord"), diggers=2, moat_men=12)
+    first, *later = army.needs(s)
+    # two dig, four stand at home and one is on his way
+    assert (first["purpose"], first["unit_type"], first["size"], first["missing"]) == (
+        "moat",
+        SLAVE,
+        12,
+        5,
+    )
+    assert [need["purpose"] for need in later] == ["strike"]
+    # those a raid waits for are gone when it sets out: they are not counted for the moat
+    raids = dict(s, raid=(NEAREST, 90.0, 9))
+    assert [(n["purpose"], n["missing"]) for n in army.needs(raids)][:2] == [
+        ("raid", 4),
+        ("moat", 10),
+    ]
+    few = dict(s, idle_peasants=army.SPARE - 1)  # her workplaces wait for her peasants
+    assert [need["purpose"] for need in army.needs(few)] == ["strike"]
+    assert [n["purpose"] for n in army.needs(dict(s, moat_men=7))] == ["strike"]
+
+
 def test_gold_is_not_spent_on_a_later_need_while_her_most_urgent_one_waits(monkeypatch):
     # the guard of her keep comes first: while she cannot pay an archer she recruits no swordsman either, however
     # cheap he is - the gold would be gone when the archer is due
@@ -307,7 +330,7 @@ def test_a_need_that_is_open_takes_every_peasant_at_her_fire():
 
 
 def unit(nr, owner, kind, at):
-    return {"nr": nr, "owner": owner, "type": kind, "x": at[0], "y": at[1]}
+    return {"nr": nr, "owner": owner, "type": kind, "x": at[0], "y": at[1], "at_ease": True}
 
 
 def off(at, tiles):
@@ -672,6 +695,8 @@ def every_kind_of_order():
     # and her assassins at his lord, where all of them have gathered
     council, seen = storming()
     yield from council.decide(seen)
+    # her slaves at the moat of her ring
+    yield from army.Council().decide(dict(picture(others=slaves()), moat=moat(6)))
 
 
 def test_every_order_tells_its_reason_and_the_numbers_it_rests_on():
@@ -856,6 +881,115 @@ def razing(theirs, at):
 
 def slaves(at=HOME, units=SLAVES):
     return [unit(nr, HERS, SLAVE, at) for nr in units]
+
+
+def moat(men, kept=0, tiles=8):
+    """A moat worth so many men, while a raid waits for `kept` of those at home. Two of them dig at each of its tiles, and nobody
+    where somebody digs already."""
+    ditch = [(HOME[0] + 12 + i, HOME[1]) for i in range(tiles)]
+
+    def spades(idle, busy):
+        free = iter([tile for tile in ditch if tile not in busy])
+        pairs = [sorted(idle)[i : i + 2] for i in range(0, len(idle), 2)]
+        return {tile: pair for pair, tile in zip(pairs, free, strict=False)}
+
+    return army.Moat(men, kept, spades)
+
+
+def at_the_moat(orders):
+    """[(units, tile)] of the orders to dig."""
+    digging = [o for o in orders if o["mode"] == "dig"]
+    assert {o["verb"] for o in digging} <= {"dig"}
+    assert {o["because"]["reason"] for o in digging} <= {"digs_moat"}
+    return [(o["units"], o["to"]) for o in digging]
+
+
+def with_slaves(**more):
+    """Her slaves at home on the map of ways, and what there is to dig (`moat`)."""
+    return dict(with_houses(picture(others=slaves())), **more)
+
+
+def digging(orders, seen):
+    """The picture after it: those who dig are at their tiles and no longer at ease."""
+    s = dict(seen, tick=seen["tick"] + 40, positions=dict(seen["positions"]), goes={})
+    for units, tile in at_the_moat(orders):
+        s["positions"].update(dict.fromkeys(units, tile))
+        s["goes"].update(dict.fromkeys(units, tile))
+    s["at_ease"] = set(SLAVES) - set(s["goes"])
+    return s
+
+
+def test_her_slaves_dig_the_moat_and_who_is_done_hears_his_next_tile():
+    council, seen = army.Council(), with_slaves(moat=moat(6))
+    orders = council.decide(seen)
+    first = [((HOME[0] + 12 + i, HOME[1]), SLAVES[2 * i : 2 * i + 2]) for i in range(3)]
+    assert at_the_moat(orders) == [(units, tile) for tile, units in first]
+    assert council.mode == "dig" and council.trouble == []
+    seen = digging(orders, seen)
+    assert council.decide(seen) == []  # at work: nothing to say
+    done = dict(seen, tick=seen["tick"] + 40, at_ease={63})
+    assert at_the_moat(council.decide(done)) == [([63], (HOME[0] + 15, HOME[1]))]
+
+
+def test_a_raid_that_waits_for_her_slaves_comes_before_the_moat():
+    council, seen = army.Council(), with_slaves()
+    orders = council.decide(dict(seen, moat=moat(6, kept=4)))
+    assert at_the_moat(orders) == [([61, 62], (HOME[0] + 12, HOME[1]))]
+    assert ("guard", SLAVES[2:], FRONT) in short(orders)
+    # now it waits for five: only the first of the two goes on digging
+    seen = dict(digging(orders, seen), moat=moat(6, kept=5))
+    assert short(council.decide(seen)) == [("guard", [62], FRONT)]
+    assert council.diggers == {61}
+    assert at_the_moat(army.Council().decide(with_slaves(moat=moat(6, 6)))) == []
+
+
+def test_no_more_of_them_dig_than_the_moat_is_worth():
+    seen = with_slaves(moat=moat(3))
+    council = army.Council()
+    assert [units for units, _tile in at_the_moat(council.decide(seen))] == [[61, 62], [63]]
+    council.decide(dict(seen, moat=moat(1), tick=EARLY + 40))
+    assert council.diggers == {61}
+
+
+def test_who_digs_leaves_before_an_enemy_and_nobody_new_sets_out_while_one_stands_at_her_keep():
+    council, seen = army.Council(), with_slaves(moat=moat(4))
+    seen = digging(council.decide(seen), seen)
+    # an enemy near the second tile of the ditch, not near the first, and nowhere near her keep
+    seen["hostile"] = {701: off(HOME, 13 + army.CLASH)}
+    orders = council.decide(seen)
+    # two who had nothing to do take the place of the two who leave
+    assert ("guard", [63, 64], FRONT) in short(orders)
+    assert council.diggers == {61, 62, 65, 66}
+    foe = raider(701, tiles=-30)
+    at_her_keep = picture(others=[*slaves(), foe])
+    assert at_her_keep["threats"][HERS]
+    seen = dict(with_houses(at_her_keep), moat=moat(4))
+    assert at_the_moat(army.Council().decide(seen)) == []
+
+
+def test_without_a_moat_her_slaves_go_home_again():
+    council, seen = army.Council(), with_slaves(moat=moat(6))
+    seen = digging(council.decide(seen), seen)
+    orders = council.decide(dict(seen, moat=None))
+    assert ("guard", SLAVES, FRONT) in short(orders) and council.diggers == set()
+
+
+def test_a_slave_at_the_moat_goes_on_no_raid():
+    council = army.Council()
+    seen = with_houses(with_slaves(moat=moat(6)), HIS_GRANARY, HIS_MARKET)
+    for tick in range(EARLY, EARLY + 400, 40):
+        council.decide(dict(seen, tick=tick))
+    assert council.diggers == set(SLAVES) and not council.raids.goals
+
+
+def test_who_did_not_hear_that_he_is_to_dig_is_told_once_more():
+    council, seen = army.Council(), with_slaves(moat=moat(6))
+    said = at_the_moat(council.decide(seen))
+    again = [
+        at_the_moat(council.decide(dict(seen, tick=EARLY + 40 * n)))
+        for n in range(1, army.UNHEARD + 1)
+    ]
+    assert again == [[]] * (army.UNHEARD - 1) + [said]
 
 
 def with_houses(seen, *theirs):

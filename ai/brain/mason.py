@@ -1,0 +1,362 @@
+"""When SamurAI's castle gets its ring of wall, moat and gate, and what of it she orders next.
+
+ring.py knows where it runs and what is missing of it. Here is reckoned whether it is worth it - in gold, at every look anew: no
+tick, no number of houses and no word in a file decides it.
+
+  what it saves her   An army that comes finds her men, or it finds her castle. So gold for swordsmen lies ready all the time
+                      (`walkers`, army.watch_need) - unless something holds the army up until her income pays for them: a low
+                      wall held ten swordsmen for 2,800 ticks, a moat of three rows holds who can dig for some 400 (HOLDS).
+                      Assassins nobody sees, and they climb every wall: against them (`climbers`) gold stands beside her lord,
+                      and what they tear down is worth what they cost at least, or nobody would send them. They cannot dig: a
+                      moat all around stops them for good.
+  how long            Gold that need not lie ready brings itself back once in PAYS_BACK ticks, as everywhere in her reckonings.
+                      But only from the tick on which the ring is closed - a man digs 670 ticks at a tile of moat -, and only
+                      until the last enemy has fallen, as her own strikes reckon it (lasts). So a ring pays against an enemy
+                      who will stand for long, and against one who is about to fall it does not.
+  what it costs       Stone and wood: what she has at the price it sells for, what she lacks at the price the market asks; and
+                      the slaves who dig. Those who wait at home for a raid dig for nothing.
+
+The low wall stands the moment it is ordered, and stops only who walks. The moat takes long, and stops everybody. Each is due by
+itself, as long as it saves more than it costs. The gate and its drawbridge belong to both: without a gate they shut her own
+people in. So do the eight tiles of moat beside the bridge: before they are dug one walks in past it, wall or no wall.
+
+The gate lies where her enemies are nearest, not where their way is longest: her own men go out by it to every storm. At place 3 of
+Green Haven they walk 62 tiles to the nearer enemy without a ring, 98 with the gate on his side and 321 with it on the far one
+(DD-Berichte/SAI/belege/2026-12-27_ring-einbau/ring_trocken.txt, the houses and the ground of a probe match). Her woodcutters and
+miners walk no tile more for it: the ring takes in the trees and the ore they go to (ring_arbeiter_*.txt, there).
+
+Nothing here talks to the game: her starter (run.py) reads the map and hands the orders on. The game never says that it refused
+one, so what stands is asked of the next map each time."""
+
+import importlib.util
+import math
+import os
+import threading
+from collections import namedtuple
+
+
+def _beside(name):
+    """A module that lies beside this file, loaded by its path as her starter loads this one."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), name + ".py")
+    spec = importlib.util.spec_from_file_location("samurai_" + name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+ring = _beside("ring")
+ways, cell = ring.ways, ring.cell
+
+STONE, WOOD = "stone", "wood"
+# So many tiles longer may the wall get for each field of stone or iron it takes in: 15 pieces of stone. All four around each keep of
+# Green Haven came in for 32 to 40 tiles together (ring_trocken.txt); a mine outside stands still whenever the gate is shut.
+WISH = 60  # source: own choice SAI 27.12.2026, not measured - Daniel's to decide
+DIG = 670  # source: session WEG, 27.12.2026, trials 8 and 9 in the game - the ticks one man digs at a tile of moat
+# For how many ticks each of them holds an army up. The wall: ten swordsmen had a hole in a low one after 2,800 and 3,000 ticks
+# (source: session WEG, 26.12.2026, trials 3 and 4 in the game). The moat: as many as find room dig their way across, tile by tile.
+HOLDS = {"wall": 2800, "moat": DIG * ring.WIDTH // ring.CROWD}
+PAYS_BACK = 9600  # source: ai/brain/aims.py - so many ticks may gold take to come back
+# So many looks in a row is a part ordered and missing still, with no enemy near, before she takes the game to refuse it: a dead body
+# holds a drag up for 250 to 490 ticks (WEG's trials, notizen_bauregeln_des_spiels.md).
+REFUSED = 4  # source: own choice SAI 27.12.2026
+NEAR = 15  # source: the same notes - the game takes no wall with an enemy so near
+# Ticks between two looks at the ground while something of the ring is due: a man needs 670 for a tile, and each look costs her a
+# third of a second.
+EVERY = 400  # source: own choice SAI 27.12.2026, not measured - Daniel's to decide
+MONTH = 800  # source: shc-lexicon popularity_rules.json, calendar - as often she looks at a ring that is closed, or not worth it yet
+ON_FOOT = 24  # source: ai/brain/ways.py - a spearman: somebody who walks and climbs nothing
+
+Threat = namedtuple("Threat", "walkers climbers lasts income")
+Threat.__doc__ = """What her castle has to fear, in gold. `walkers`: the price of the swordsmen she lacks against the army that takes
+most of hers; `climbers`: that of those her lord lacks, and of the assassins who can come; `lasts`: the ticks until she reckons that
+the last enemy has fallen (lasts); `income`: the gold that comes in for a tick."""
+
+Work = namedtuple("Work", "lay keep lack men gain")
+Work.__doc__ = """What is worth doing now. `lay`: the parts in the order she lays them; `keep`: what she does not sell for them, and `lack`: what
+it is worth to buy for them, both {"stone": pieces, "wood": pieces}; `men`: how many slaves it is worth to have at the moat;
+`gain`: the gold all of it brings beyond what it costs."""
+
+
+def lasts(looked_at, enemies):
+    """The ticks until the last of these enemies has fallen, as her own strikes reckon it: one lord after the other, and as many
+    storms at each as his chance to live through one asks for. Endless when she knows no way to one of them. `looked_at`: the best
+    she can do against each of them (aims.Aims.looked_at)."""
+    total = 0.0
+    for enemy in enemies:
+        storms = [a for a in looked_at if a.enemy == enemy and a.what == "lord" and a.chance > 0]
+        total += min(((a.waits + a.work) / a.chance for a in storms), default=math.inf)
+    return total
+
+
+def rent(gold, ticks):
+    """What it is worth to have so much gold at hand for so long: itself once more in PAYS_BACK ticks, and never more than that."""
+    return gold * min(max(0.0, ticks), PAYS_BACK) / PAYS_BACK
+
+
+def takes(parts):
+    """The stone and the wood these parts take."""
+    return {STONE: sum(part.stone for part in parts), WOOD: sum(part.wood for part in parts)}
+
+
+def affordable(parts, has):
+    """Those of these parts that what she has pays for. The price of each is kept back for it, so that a later one does not eat up
+    the stone of the gate."""
+    left, found = dict(has), []
+    for part in parts:
+        left[STONE] -= part.stone
+        left[WOOD] -= part.wood
+        if (left[STONE] >= 0 or not part.stone) and (left[WOOD] >= 0 or not part.wood):
+            found.append(part)
+    return found
+
+
+def shuts_off(m, found, mates, foes):
+    """Whether a mate of hers gets no more to an enemy he walks to now: across a pass a ring with one gate shuts him in, too."""
+
+    def gets(land, mate, foe):
+        return land.way(ON_FOOT, land.footing(mate, foe), land.footing(foe, mate)) is not None
+
+    before, after = ring.opened(m), ring.opened(found.built, found.gate)
+    walks = [(mate, foe) for mate in mates for foe in foes]
+    return any(gets(before, *walk) and not gets(after, *walk) for walk in walks)
+
+
+class Mason:
+    """The ring of one place. `gate`: that of a ring she had begun before her starter was closed, for the same ring once more."""
+
+    def __init__(self, gate=None):
+        # its gate, and whether anything of it was ordered: then it stays where it is
+        self.gate, self.begun = gate, gate is not None
+        self.ring = None  # ring.Ring once it is planned (ready)
+        # whether she has begun to plan, and whether there can be no ring here
+        self.asked = self.none = False
+        self.trouble = None  # what went wrong while it was planned
+        self.holds = 0  # for how many ticks it holds an army up, 0 while somebody walks in
+        self.shut = False  # whether nobody gets in any more, neither on foot nor over the walls, as she last looked
+        self.looked = None  # the tick of that look
+        self.ordered = {}  # (kind, start, end) of a part -> how many looks in a row it was ordered and is missing still
+        # the cells of her last strokes; cell -> how many of them left no mark on it
+        self.stroked, self.bare = set(), {}
+        self._thread = self._found = None
+
+    # ---- the plan
+
+    def plan(self, m, door, rects, me, team, foes, trees, mates=()):
+        """Begin to plan on this map; ready() tells when it is done. It takes three to seven seconds on Green Haven
+        (ring_trocken.txt), so it goes on beside her looks: her fighters are led meanwhile. What the arguments are: ring.plan;
+        `mates`: a tile at the keep of everybody on her side."""
+        self.asked, self.ring, m = True, None, ring.laid(m)
+
+        def work():
+            try:
+                wishes = [tiles for _name, tiles in ring.deposits(m, door, me)]
+                found = ring.plan(
+                    m, door, rects, me, team, foes, trees, self.gate or "near", wishes, WISH
+                )
+                if found and found.gate and shuts_off(m, found, mates, foes):
+                    found = None
+                self._found = found
+            except Exception as error:
+                # whatever it is: she plays on without a ring, and her starter says why
+                self.trouble = "%s: %s" % (type(error).__name__, error)
+
+        self._thread = threading.Thread(target=work, name="ring", daemon=True)
+        self._thread.start()
+
+    def sides(self):
+        """(the least, the most) of the tiles of her ring in either direction, and two more all around."""
+        tiles = [ring.tile_of(c) for c in self.ring.taken]
+        return [(min(at) - 2, max(at) + 2) for at in zip(*tiles, strict=True)]
+
+    def planning(self):
+        """Whether the plan is still being made."""
+        return self._thread is not None and self._thread.is_alive()
+
+    def ready(self):
+        """Whether her ring is planned. Without room for a gate there is none: it would shut her own people in."""
+        if self._thread is not None and not self._thread.is_alive():
+            self._thread = None
+            self.ring, self._found = self._found, None
+            if self.ring is not None and self.ring.gate is None:
+                self.ring = None
+            self.none = self.ring is None
+        return self.ring is not None
+
+    def outgrown(self, rects):
+        """Whether something of hers has come to stand outside of a ring of which nothing is ordered yet: then it is planned anew
+        before she begins."""
+        if self.begun or not self.ring:
+            return False
+        left_out = set(self.ring.left_out)
+        return any(
+            rect not in left_out and ring.square(rect[:2], rect[2]).isdisjoint(self.ring.within)
+            for rect in map(tuple, rects)
+        )
+
+    def takes(self, corner, side):
+        """Whether a house with so many tiles a side would stand on the ground of a ring she has begun."""
+        if not (self.begun and self.ring):
+            return False
+        return not ring.square(corner, side).isdisjoint(self.ring.taken)
+
+    # ---- what is due
+
+    def missing(self, m):
+        """The parts that do not stand yet, by what they are for: "gate"; "bridge"; "low" - the wall alone -; "back" - what stands
+        right before the second wall -; and "second", that wall itself, where no moat can be dug. Each in the order of Ring.parts.
+        The moat has no part here: undug()."""
+        found = {name: [] for name in ("gate", "bridge", "low", "back", "second")}
+        behind = ring.around(self.ring.second, 1)
+        for part in self.ring.parts(m):
+            if part.kind == "wall":
+                course = map(cell, ring.course(part.start, part.end))
+                found["low" if behind.isdisjoint(course) else "back"].append(part)
+            elif part.kind != "moat":
+                found[part.kind].append(part)
+        return found
+
+    def undug(self, m):
+        """The cells that are not dug yet: (those beside the bridge, those of the row that closes the moat, all of them)."""
+        beside = self.ring.gate.beside() & self.ring.strip
+        parts = beside, beside | self.ring.first, self.ring.strip
+        return tuple({c for c in part if ring.digs(m, c)} for part in parts)
+
+    def choose(self, m, threat, has, sells, buys, crew=0, more=0, slave=0):
+        """The Work that is worth it now. `threat`: Threat; `has`: her stone and her wood; `sells` and `buys`: what the market pays for
+        a piece and what it asks, None for a ware it does not sell; `crew`: how many dig already or have nothing better to do,
+        `more`: how many could come to them, and `slave`: what each of those costs."""
+        parts, (beside, row, water) = self.missing(m), self.undug(m)
+        gate = parts["gate"] + parts["bridge"]
+        works = {
+            "wall": (gate + parts["low"] + parts["back"], len(beside)),
+            "moat": (gate + parts["back"] + parts["second"], len(row)),
+        }  # what there is to lay, and how many tiles to dig before it is closed
+        until = min(threat.lasts, PAYS_BACK)
+        there = {name for name, (due, dig) in works.items() if not due and not dig}
+        lay, keep, lack = [], {STONE: 0, WOOD: 0}, {STONE: 0, WOOD: 0}
+        men, gold = 0, 0.0
+
+        def held(names):
+            """The gold that need not lie ready against an army these hold up."""
+            return min(threat.walkers, threat.income * sum(HOLDS[name] for name in names))
+
+        def weigh(name):
+            """(the gold it brings beyond its cost, how many dig, what of it she has to buy) of this work beside what is there."""
+            parts_of_it, dig = works[name]
+            saves = held({*there, name}) - held(there) + (threat.climbers if name == "moat" else 0)
+            due = [part for part in parts_of_it if part not in lay]
+
+            def brings(n):
+                """What it saves her when so many dig, less what those who come to them cost."""
+                return rent(saves, until - DIG * dig / max(1, n)) - slave * max(0, n - crew)
+
+            diggers = 0
+            if dig:
+                most = max(crew, min(crew + more, ring.CROWD * dig))
+                diggers = max(range(crew, most + 1), key=brings)
+            worth = brings(diggers) if diggers or not dig else 0.0
+            needs = takes(due)
+            total = {ware: keep[ware] + needs[ware] for ware in needs}
+            short = {ware: min(needs[ware], max(0, total[ware] - has[ware])) for ware in needs}
+            price = sum(needs[ware] * sells.get(ware, 0) for ware in needs)
+            asks = sum(
+                n * ((buys.get(ware) or 0) - sells.get(ware, 0)) for ware, n in short.items()
+            )
+            can_buy = all(buys.get(ware) for ware, n in short.items() if n)
+            buy = short if can_buy and worth > price + asks else {}
+            return worth - price, diggers, buy, due, needs
+
+        while len(there) < len(works):
+            left = {name: weigh(name) for name in works if name not in there}
+            name = max(left, key=lambda name: (left[name][0], name))
+            gain, diggers, buy, due, needs = left[name]
+            if gain <= 0:
+                break
+            there.add(name)
+            gold += gain
+            lay += due
+            keep = {ware: keep[ware] + needs[ware] for ware in keep}
+            lack = {ware: lack[ware] + buy.get(ware, 0) for ware in lack}
+            men = max(men, diggers)
+        if "moat" in there and water:
+            men = max(
+                men, crew
+            )  # the rows behind the first: for those who have nothing better to do
+        return Work(lay, keep, lack, min(men, ring.CROWD * len(water)), gold)
+
+    def orders(self, work, has, near=lambda _tile: False):
+        """The parts she orders at this look: those of `work.lay` that what she has pays for. One the game has not taken REFUSED times in
+        a row goes tile by tile, and a tile it does not take then either is left out: some hold what no map shows.
+        `near(tile)`: whether an enemy is so near to a tile (NEAR) that the game takes nothing there now."""
+        wanted, found = {}, []
+        paid = affordable(work.lay, has)
+        for part in paid:
+            key = part.kind, part.start, part.end
+            if near(part.start) or near(part.end):
+                continue
+            if part.kind == "bridge" and any(p.kind == "gate" and p not in paid for p in work.lay):
+                continue  # there is no bridge without the gate behind it
+            times = self.ordered.get(key, 0)
+            wanted[key] = times + 1
+            if times < REFUSED or part.kind in ("gate", "bridge"):
+                found.append(part)
+            elif part.tiles > 1:
+                each = part.stone / part.tiles
+                found += [
+                    part._replace(start=tile, end=tile, tiles=1, stone=each)
+                    for tile in ring.course(part.start, part.end)
+                ]
+            else:
+                for walls in (self.ring.line, self.ring.second):
+                    walls.pop(cell(part.start), None)
+        self.ordered = wanted
+        self.begun = self.begun or bool(found)
+        return found
+
+    # ---- the moat
+
+    def strokes(self, m, men):
+        """The strokes of the moat brush that are due now, [(tile, 0 to mark or 1 to take back)], for so many who dig. They are put
+        onto the map as if the game had taken them, so that somebody can be sent there at once; its next reading tells. A tile
+        that bears no mark then, REFUSED times, is left out: the game takes no moat there."""
+        for c in self.stroked:
+            missed = ring.digs(m, c) and not m.logic[c] & ring.PLANNED
+            self.bare[c] = self.bare.get(c, 0) + 1 if missed else 0
+        for c in [c for c, times in self.bare.items() if times >= REFUSED]:
+            self.ring.strip.discard(c)
+            self.ring.first.discard(c)
+            del self.bare[c]
+        found = self.ring.dig(m, men) if men else []
+        marked = {cell(tile) + off for tile, back in found if not back for off in ring.AROUND}
+        marked -= {cell(tile) + off for tile, back in found if back for off in ring.AROUND}
+        self.stroked = {c for c in self.ring.strip & marked if ring.digs(m, c)}
+        for c in self.stroked:
+            m.logic[c] |= ring.PLANNED
+        self.begun = self.begun or bool(found)
+        return found
+
+    def spades(self, m, idle, busy):
+        """{a marked tile: [who goes to dig there]} for those who stand about (Ring.orders)."""
+        return self.ring.orders(m, idle, busy) if idle else {}
+
+    # ---- is it closed
+
+    def look(self, tick, m):
+        """Whether anybody still gets in, and for how long it holds an army up, on the map as it is now."""
+        self.looked = tick
+        parts, (beside, row, _water) = self.missing(m), self.undug(m)
+        gate = parts["gate"] or parts["bridge"] or beside
+        walled = not (gate or parts["low"] or parts["back"])
+        moated = not (gate or parts["back"] or parts["second"] or row)
+        closed = not self.ring.leaks(m)
+        least = min(HOLDS.values())  # partly the one, partly the other
+        self.holds = (
+            max(
+                least,
+                sum(HOLDS[n] for n, is_there in (("wall", walled), ("moat", moated)) if is_there),
+            )
+            if closed
+            else 0
+        )
+        self.shut = closed and moated and not self.ring.climbs(m)
+        return self.shut

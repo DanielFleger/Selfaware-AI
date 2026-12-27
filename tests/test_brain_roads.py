@@ -202,13 +202,32 @@ def test_rocks_that_were_read_again_are_in_the_line_from_then_on():
     assert feared(found, keep) == 0
 
 
-def test_every_line_through_the_ground_that_was_read_again_is_looked_at_anew(monkeypatch):
+def test_only_the_lines_through_ground_that_has_changed_are_looked_at_anew(monkeypatch):
     found, told = read(), []
     looks(found)
     monkeypatch.setattr(found.lines, "laid", lambda places: told.append(sorted(places)))
-    found.look(100 + roads.MONTH, EMPTY, [HIS_KEEP], Game())
-    side = range(215 - roads.AROUND, 215 + roads.AROUND + 1)
-    assert told == [sorted(roads.ways.cell((x, y)) for x in side for y in side)]
+    rocks = [(199, 200), (214, 220), (215, 220)]
+    game = Game(land(rocks))
+    found.look(100 + roads.MONTH, EMPTY, [HIS_KEEP], game)
+    assert told == [sorted(roads.ways.cell(rock) for rock in rocks)]
+    # the same ground once more: nothing to look at
+    found.look(100 + 2 * roads.MONTH, EMPTY, [HIS_KEEP], game)
+    assert told[1:] == [[]]
+
+
+def test_the_ground_between_two_corners_is_asked_for_and_never_beyond_the_edge_of_the_map():
+    found = read()
+    game = Game()
+    found.again([(180, 190), (-3, 500)], game)
+    assert game.asked == [((180, 0), (190, roads.LAST))]
+
+
+def test_the_shared_map_carries_the_houses_of_the_last_list_and_is_none_before_its_first_reading():
+    assert roads.Roads().lay() is None
+    found = read(table=buildings((3, 4, MARKET, 203, 197)))
+    assert found.lay() is found.map and set(found.map.stands) == {3}
+    found.look(200, EMPTY, [], Game())
+    assert not found.lay().stands
 
 
 def test_all_of_her_places_share_one_map_of_lines():
