@@ -97,15 +97,17 @@ def storms(aims, reckons, s, enemy, have, helpers):
             continue  # she has nobody to send: the others do it without her. Or all of them are there at once for another number
         looked_at.add(every)
         castle = reckons.castle(s, enemy, way.entry, then, men[0] - have, pace=pace)
-        gold, chance, lost, ticks = reckons.expect(castle, castle.fresh(every + helpers), worth)
-        if helpers:
-            without = reckons.expect(castle, castle.fresh(helpers), worth)
-            gold, lost = gold - without[0], max(0.0, lost - without[2])
+        troop, means = castle.fresh(every + helpers), [home.means for home in homes if home.means]
+        _, chance, lost, ticks = reckons.expect(castle, troop, worth, planned=True)
         work = walk + ticks
+        rate = 1 / aims.over(means, waits, work, chance, lost)
+        if helpers:
+            troop = castle.fresh(helpers)
+            _, likely, falls, ticks = reckons.expect(castle, troop, worth, planned=True)
+            rate, lost = rate - 1 / aims.over(means, 0, walk + ticks, likely, falls), lost - falls
+        gold, lost = worth * max(0.0, rate) * (waits + work), max(0.0, lost)
         for home, its in zip(homes, men, strict=True):
-            means = {"means": home.means}
-            gold -= aims.rent(its, work, within=aims.back(means))
-            gold -= aims.holds_up(means, its - home.men)
+            gold -= aims.holds_up({"means": home.means}, its - home.men)
         part = men[0] / every
         aim = aims.Aim(enemy, "lord", men[0], gold * part, work, chance, lost * part, waits)
         found.append((gold / max(1.0, waits + work), aim._replace(every=every + helpers)))

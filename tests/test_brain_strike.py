@@ -206,8 +206,32 @@ def test_they_set_off_for_what_brings_most_all_of_them_when_there_is_nothing_els
 )
 def test_men_come_before_open_workplaces_when_each_of_them_brings_more(jobs, first):
     # eight are there, four are missing, and with them it is 2 gold a tick more: 0.5 for each of the four
-    strikes, _ = planned(aims.Plan(None, goes_for("lord", 12), 12, 2.0))
+    strikes, _ = planned(aims.Plan(None, goes_for("houses", 12), 12, 2.0))
     s = picture(range(101, 109), means={"open": 20, "jobs": jobs})
+    assert strikes.first(s) == first
+
+
+@pytest.mark.parametrize(
+    ("chance", "gold", "first"),
+    [
+        (
+            0.8,
+            1200,
+            True,
+        ),  # her gold is enough for the twenty who are missing: he falls long before her castle pays back
+        (0.8, 0, True),  # she has none that could go into her castle
+        (
+            0.1,
+            1200,
+            False,
+        ),  # he takes ten goes: with a richer castle the men for them are there sooner
+    ],
+)
+def test_men_for_a_lord_come_before_her_castle_when_he_has_fallen_sooner_so(chance, gold, first):
+    means = {"gold": gold, "income": 0.2, "jobs": 0.1, "open": 20, "fire": 20}
+    s = picture(range(101, 109), means=means | {"arrivals": 50.0})
+    storm = goes_for("lord", 28)._replace(chance=chance, lost=20.0, waits=aims.wait(s, 20))
+    strikes, _ = planned(aims.Plan(None, storm, 28, 0.1))
     assert strikes.first(s) == first
 
 
@@ -394,7 +418,7 @@ def test_only_who_stands_at_her_keep_is_reckoned_with():
 
 def test_by_her_own_reckoning_enough_of_them_set_off_for_his_lord():
     guards = {500 + n: (SPEARMAN, (LORD_AT[0] - 2 + n, LORD_AT[1] + 2)) for n in range(4)}
-    s = picture(range(101, 125), foes=guards, enemy_lords={HIS: HIS_LORD})
+    s = picture(range(101, 125), foes=guards, enemy_lords={HIS: HIS_LORD}, stake=1500)
     strikes = strike.Strikes()
     orders = strikes.decide(s)
     (squad,) = strikes.squads
@@ -2420,7 +2444,9 @@ def test_who_hunts_is_not_at_call_and_comes_when_the_hunt_is_over():
     late = strikes.front(dict(s, tick=hunting.tick + 900))
     assert late.comes == {HIS: [(0, 8)]}, "it takes longer than she has reckoned"
     # another place goes at his lord: the hunt goes on, and as soon as it is over they are there, too
-    more = dict(enemy_lords={HIS: HIS_LORD}, stormed={HIS: storming(12)}, beside=at_call(12), stake=3000)
+    more = dict(
+        enemy_lords={HIS: HIS_LORD}, stormed={HIS: storming(12)}, beside=at_call(12), stake=3000
+    )
     strikes.decide(dict(s, tick=hunting.tick + 32, **more))
     assert {what for what, _ in strikes.goal.values()} == {"foe"} and not squad.storm
     strikes.decide(picture(men, houses=(), tick=hunting.tick + 64, **more))
@@ -2432,7 +2458,9 @@ def test_whom_they_only_gather_for_they_leave_when_another_place_goes_at_his_lor
     strikes = squad_at_work(men)
     strikes.decide(picture(men, foes=foes, houses=()))
     assert strikes.squads[0].wave == "gathers" and strikes.at_hand() == {HIS: sorted(men)}
-    more = dict(enemy_lords={HIS: HIS_LORD}, stormed={HIS: storming(12)}, beside=at_call(12), stake=3000)
+    more = dict(
+        enemy_lords={HIS: HIS_LORD}, stormed={HIS: storming(12)}, beside=at_call(12), stake=3000
+    )
     strikes.decide(picture(men, foes=foes, houses=(), tick=LATE + 32, **more))
     assert strikes.squads[0].storm and strikes.squads[0].prey == set()
 
@@ -2566,8 +2594,8 @@ def test_she_reckons_anew_as_soon_as_the_first_of_her_places_names_another_lord(
 
 def test_two_places_go_at_one_lord_together_whom_neither_would_go_at_alone():
     x, y = LORD_AT
-    foes = {500 + n: (SPEARMAN, (x - 3 + n % 6, y + 2 + n // 6)) for n in range(60)}
-    more = dict(means=NOBODY_COMES, stake=2000, enemy_lords={HIS: HIS_LORD})
+    foes = {500 + n: (SPEARMAN, (x - 3 + n % 6, y + 2 + n // 6)) for n in range(90)}
+    more = dict(means=NOBODY_COMES, stake=6400, enemy_lords={HIS: HIS_LORD})
 
     def match(*numbers):
         """{place: (the tick at which its men set off, what for)} within a few reckonings of theirs."""
@@ -2591,11 +2619,11 @@ def test_two_places_go_at_one_lord_together_whom_neither_would_go_at_alone():
                     went[place] = tick, strikes.sent[0].aim.what
         return went
 
-    both = match(12, 13)
+    both = match(16, 17)
     assert {what for _, what in both.values()} == {"lord"} and len(both) == 2
     first, second = (tick for tick, _ in both.values())
     assert abs(first - second) <= strike.SURVEY // 4
-    for alone in (match(12, 0), match(0, 13)):
+    for alone in (match(16, 0), match(0, 17)):
         assert "lord" not in {what for _, what in alone.values()}
 
 

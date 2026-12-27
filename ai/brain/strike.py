@@ -352,7 +352,9 @@ class Press:
         # the way from where they gathered as she has planned it - on that they walk, up to the first wall -, the number of its last
         # tile out of sight, and the ticks all of it takes
         self.way, self.last, self.ticks = entry, 0, 0.0
-        self.meets = 0.0  # the ticks until the last of them, and of those of her other places, is there
+        self.meets = (
+            0.0  # the ticks until the last of them, and of those of her other places, is there
+        )
         self.tree = None  # the ways of all of them from where they gathered (cover.Tree)
         self.far = None  # how many tiles it is from anywhere to the end of the way in (cover.Scene.to_go), once it runs
         self.over = False  # whether that way leads over a wall
@@ -446,9 +448,7 @@ class Strikes:
         if squad.prey and squad.wave == "works":
             return []
         return [
-            nr
-            for nr in squad.units
-            if self.goal.get(nr, ("out",))[0] != "foe" or nr in self.entry
+            nr for nr in squad.units if self.goal.get(nr, ("out",))[0] != "foe" or nr in self.entry
         ]
 
     def at_hand(self):
@@ -605,13 +605,20 @@ class Strikes:
         return (plan.more.enemy, plan.men, plan.more.what) if plan and plan.men else None
 
     def first(self, s):
-        """Whether the men who are missing for what is worth waiting for come before her open workplaces: when each of them brings more
-        for a tick than the peasant he was would bring at one of these. `s["means"]`: how many of them are "open", and the gold all of
-        them together would bring in a tick ("jobs")."""
+        """Whether the men who are missing for what is worth waiting for come before her castle: for a lord, when he has fallen sooner so
+        than when all her gold goes into her castle first (aims.castle_first); for his houses, when each of them brings more for a
+        tick than the peasant he was would bring at one of her open workplaces. `s["means"]`: how many of these are "open", and the
+        gold all of them together would bring in a tick ("jobs")."""
         plan, means = self.plan(s), s.get("means") or {}
         if not plan or not plan.men:
             return False
         missing = plan.men - round(strength(self._near(s), s.get("health", {})))
+        aim = plan.more
+        if aim and aim.what == "lord" and aim.chance > 0 and means and missing > 0:
+            goes = (1 - aim.chance) / aim.chance  # so many more of them on average than the one
+            later, richer = aims.castle_first(means, missing)
+            men_first = aim.waits + goes * aims.again([means], aim.lost)
+            return men_first <= max(aim.waits, later) + goes * aims.again([richer], aim.lost)
         return plan.gain * means.get("open", 0) > missing * means.get("jobs", 0.0)
 
     def wants_slaves(self, s):
@@ -1089,7 +1096,12 @@ class Strikes:
         if s["tick"] - squad.planned >= PLANS and near > NEARLY:
             # he has built on since they set off
             again = self._squad(s, squad.units, squad.enemy, squad.aim)
-            squad.route, squad.walk, squad.at, squad.planned = again.route, again.walk, {}, s["tick"]
+            squad.route, squad.walk, squad.at, squad.planned = (
+                again.route,
+                again.walk,
+                {},
+                s["tick"],
+            )
             if again.far < squad.far:  # who gets no nearer goes in as he is, sooner or later
                 squad.far, squad.sent = again.far, s["tick"]
         by = {
@@ -1262,7 +1274,7 @@ class Strikes:
             what, number = self.goal.get(nr, ("out", None))
             if what == "house" and number in houses:
                 at.setdefault(number, []).append(self._until(nr, s["positions"][nr]))
-        return sum(
+        return aims.felt(s, squad.enemy) * sum(
             houses[number].worth / max(1, felled(arrivals, blows_for(houses[number]))[0])
             for number, arrivals in at.items()
         )
@@ -1634,7 +1646,7 @@ class Strikes:
         """The best wave at his houses (Wave): who goes at which one, from which side of it, and from which tile out of sight.
         `count` is empty when it costs more than it brings."""
         offers, roads = {}, {}
-        gone = self.aims.stopped(s, enemy)
+        gone, part = self.aims.stopped(s, enemy), aims.felt(s, enemy)
         for number, tiles in sides.items():
             blows = blows_for(houses[number])
             best = self._best(scene, tree, tiles, PRICE, blows * ROUND, MEN)
@@ -1648,7 +1660,8 @@ class Strikes:
             ]
             far = [roads[number, at][1] * PACE for at in range(len(best))]
             house = houses[number]
-            offers[number] = wave.Offer(house.worth, blows, lines, far, house.same).after(gone)
+            one = wave.Offer(part * house.worth, blows, lines, far, part * house.same)
+            offers[number] = one.after(part * gone)
         health = sum(s.get("health", {}).get(nr, FULL) for nr in men)
         found = wave.plan(offers, len(men), health, scene.fire, assassin.steps, GOLD, LEAST)
         return Wave(*found, roads)

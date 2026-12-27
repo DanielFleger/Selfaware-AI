@@ -132,16 +132,15 @@ def test_men_cost_every_place_what_they_would_bring_otherwise():
         s = look(homes={SECOND: home(0, means=MEANS | {"gold": 600, "fire": 10} | means)})
         return storms(s)[0][1].gold
 
-    free = gold()
-    assert gold(back=1000) < free, "her second place has a better use for that gold"
-    assert gold(idle=-10, jobs=0.5) < free, "ten workplaces wait there for these ten"
+    waits = {"jobs": 0.5}  # ten workplaces, for whom there are peasants or not
+    assert gold(idle=-10, **waits) < gold(idle=10, **waits), "ten workplaces wait for these ten"
 
 
 def test_who_is_on_the_way_to_him_already_counts_but_brings_her_nothing():
     alone, helped = storms(look(his=60))[-1][1], storms(look(his=60), helpers=30)[-1][1]
     assert (alone.every, helped.every) == (20, 50) and helped.chance > alone.chance
     enough = storms(look(his=4), helpers=60)
-    assert all(rate < 0 for rate, _ in enough), "he falls without them"
+    assert all(rate <= 0 for rate, _ in enough), "he falls without them"
 
 
 def test_whoever_is_on_the_way_already_need_not_be_raised():
