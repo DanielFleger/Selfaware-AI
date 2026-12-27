@@ -77,6 +77,32 @@ def test_each_of_them_goes_from_station_to_station_and_nobody_turns_round():
     assert told(one, {3: (160, 200)}) == {(160, 200): [3]}
 
 
+def test_who_leads_them_says_which_station_a_man_hears_of_when_he_gets_a_new_one_or_will_be_at_his():
+    route = [(120 + 20 * n, 200) for n in range(5)]
+    one, asked, leads_to = squad([1], route), [], {}
+
+    def leads(here, at):
+        asked.append((here, at))
+        return leads_to.get(at, at)
+
+    def look(x, soon=0):
+        asked.clear()
+        ((tile, _men),) = one.stations({1: (x, 200)}, [1], NEAR, leads, soon).items()
+        return tile[0], asked[:]
+
+    # at his first look; then he is on his way
+    assert look(100) == (120, [((100, 200), 0)]) and look(105) == (120, [])
+    # before he stands there
+    assert look(110, soon=9) == (120, []) and look(110, soon=10) == (120, [((110, 200), 0)])
+    # who is near it hears of the next one, and of the last one the game leads him to from there
+    leads_to[1] = 3
+    assert look(115) == (180, [((115, 200), 1)]) and look(118) == (180, [])
+    # at the last one there is nothing to ask
+    leads_to[3] = 4
+    assert look(171, soon=9) == (200, [((171, 200), 3)])
+    assert look(195, soon=30) == (200, []) and look(200, soon=30) == (200, [])
+
+
 def test_they_begin_when_most_of_them_are_there():
     men, there, far = list(range(10)), (158, 203), (120, 200)
     enough = round(march.TOGETHER * len(men))

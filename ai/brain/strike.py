@@ -20,8 +20,8 @@ and three things save their lives:
 What a strike does:
 
   sets off  (_set_off) when the reckoning says so: at whom, for his lord or for his houses, and with how many
-  the way   (_route) out of sight of everybody, to the last tile where nobody sees them. Who goes for houses tears down what
-            stands beside the way. There they wait for each other
+  the way   (_route) out of sight of everybody, to the last tile where nobody sees them, with as few halts as the way of the
+            game allows (_leads). Who goes for houses tears down what stands beside the way. There they wait for each other
   thinks    (_think) what from here: his lord now, the best wave at his houses, either of them once those are there who are still
             coming, or another enemy
   a storm   (_storm, _press) all of them on the last tile out of sight, on the way that costs least from there to his lord, and
@@ -72,6 +72,7 @@ march = _beside("march")
 raid = _beside("raid")
 wave = _beside("wave")
 assassin = aims.assassin
+cover = raid.cover
 sappers = aims.sappers
 FIGHT, ASSASSIN, LORD, SHOOTERS = (
     assassin.FIGHT,
@@ -104,7 +105,7 @@ MOMENTS = 4
 # 30 to 45 ticks
 AHEAD = 4
 # And at most so many when the game runs faster and the looks lie farther apart. source: own choice SAI 26.12.2026 - half a STAGE of
-# cover.py: from farther off the game would take a short cut
+# cover.py: from farther off the game would take a short cut. On the march it is reckoned whether it does (_leads)
 AHEAD_AT_MOST = 12
 # Who comes by a house out of sight so near tears it down on the way. source: own choice SAI 26.12.2026, not measured - Daniel's to
 # decide
@@ -221,9 +222,10 @@ def together(units, positions):
 class Squad(march.March):
     """Assassins who set off together: against whom, for what, on which way, and whether they have come to him."""
 
-    def __init__(self, units, enemy, route, tick, inside=False, far=0, aim=None, onward=False):
-        super().__init__(units, route, tick, far)
+    def __init__(self, units, enemy, route, tick, inside=False, walk=(), aim=None, onward=False):
+        super().__init__(units, route, tick, max(0, len(walk) - 1))
         self.enemy = enemy
+        self.walk = list(walk)  # the tiles of the way the stations are on
         self.onward = onward  # whether they come from another castle, not from her keep
         self.aim = aim  # what they set off for (aims.Aim), None for those she found in the field
         self.then = None  # what they go at after that with those who follow them (aims.Aim)
@@ -392,7 +394,8 @@ class Strikes:
         )
         self.begun = False  # whether she has looked at a picture of this match
         self.looked = None  # the tick of the last picture
-        self.ahead = AHEAD  # by the time between two pictures
+        # by the time between two pictures: the tiles they run until the next one, and how far ahead they hear their next station
+        self.soon = self.ahead = AHEAD
         self.sent = []  # the squads that set off at this picture
         # the waves that begin at this picture: (enemy, units, {house number: how many men}, what it brings in gold)
         self.waves = []
@@ -611,7 +614,8 @@ class Strikes:
         if s.get("houses") is None or s.get("scene") is None:
             return []  # without the lists or the map everybody goes on with what he was told last
         gap = s["tick"] - self.looked if self.looked is not None else 0
-        self.ahead = min(AHEAD_AT_MOST, max(AHEAD, math.ceil(gap / assassin.RUN) + 1))
+        self.soon = math.ceil(gap / assassin.RUN) + 1
+        self.ahead = min(AHEAD_AT_MOST, max(AHEAD, self.soon))
         self.looked = s["tick"]
         self._look(s)
         self._beaten(s)
@@ -646,8 +650,8 @@ class Strikes:
 
     def _squad(self, s, units, enemy, aim=None, onward=False):
         """These assassins on the way to an enemy."""
-        route, far = self._route(s, units, enemy, aim)
-        return Squad(units, enemy, route, s["tick"], far=far, aim=aim, onward=onward)
+        route, walk = self._route(s, units, enemy, aim)
+        return Squad(units, enemy, route, s["tick"], walk=walk, aim=aim, onward=onward)
 
     def _set_off(self, s):
         """Those who wait at her keep set off when that brings more than to wait for others (aims.py), or as soon as those are
@@ -921,7 +925,8 @@ class Strikes:
                 orders.setdefault(self._step(s, nr, squad), []).append(nr)
             else:
                 loose.append(nr)
-        for station, men in squad.stations(s["positions"], loose, THERE).items():
+        found = squad.stations(s["positions"], loose, THERE, self._leads(s, squad), self.soon)
+        for station, men in found.items():
             orders.setdefault(("move", station, "strike_gathers"), []).extend(men)
         return [
             (sorted(men), verb, aim, why, squad.enemy) for (verb, aim, why), men in orders.items()
@@ -976,8 +981,8 @@ class Strikes:
     # --- the way there ---
 
     def _route(self, s, units, enemy, aim=None):
-        """The stations on the way to the tile where they gather, and how many tiles that is: the last tile out of sight on the
-        way to his lord, or to the nearest of his houses. From there they think again (_think)."""
+        """The stations on the way to the tile where they gather, and its tiles: the last tile out of sight on the way to his lord,
+        or to the nearest of his houses. From there they think again (_think)."""
         here = tuple(s["positions"][raid.middle_of(units, s["positions"])])
         scene, houses, keep = s["scene"](), self._houses(s, enemy), s["keeps"][enemy]
         opening = self.sappers[enemy].plan if enemy in self.sappers else None
@@ -985,9 +990,9 @@ class Strikes:
         if not houses or (aim and aim.what == "lord"):
             way = self.aims.way(s, enemy, here, opening)
         if way:
-            return scene.stations(way.walk, PRICE) or [way.walk[-1]], len(way.walk) - 1
+            return scene.stations(way.walk, PRICE, cover.STAGE) or [way.walk[-1]], way.walk
         if not houses:
-            return [here], 0
+            return [here], [here]
         doors = [
             min(sides, key=lambda side: (apart(side[1], here), side[1]))[1]
             for sides in map(scene.sides, houses.values())
@@ -1000,7 +1005,35 @@ class Strikes:
             tree = scene.tree(here, PRICE)
             near = [tile for tile in tree.reached() if scene.hidden(tile)] or [here]
             way = tree.way(min(near, key=lambda tile: (apart(tile, keep), tile)))
-        return scene.stations(way, PRICE) or [here], len(way) - 1
+        return scene.stations(way, PRICE, cover.STAGE) or [here], way
+
+    def _leads(self, s, squad):
+        """Which station of its way a man of this squad is told to go to (march.March.stations): the last one to which the game leads him
+        from where he is for hardly more than over those between (cover.MORE). With an order for each of them they stood at every
+        station until her next look, and needed 15 to 29 ticks a tile instead of 12 (belege/2026-12-27_klettern, probes 39 to 42)."""
+        known = []
+
+        def leads(here, at):
+            for tile, first, to in known:
+                if first == at and apart(tile, here) <= SAME:
+                    return to
+            scene, route, walk = s["scene"](), squad.route, squad.walk
+
+            def costs(tiles):
+                return scene.costs(tiles, PRICE)
+
+            first, to = scene.way(ASSASSIN, here, route[at]), len(route) - 1
+            there, begin = costs(first.tiles) if first else math.inf, walk.index(route[at])
+            while to > at:
+                way = scene.way(ASSASSIN, here, route[to])
+                most = cover.MORE * (there + costs(walk[begin : walk.index(route[to]) + 1]))
+                if way and costs(way.tiles) <= most:
+                    break
+                to = at + (to - at) // 2
+            known.append((here, at, to))
+            return to
+
+        return leads
 
     def _on_the_way(self, s, squad, houses):
         """Until they are all where they gather. Who goes for his houses and comes by one where nobody sees him tears it down; on
@@ -1014,7 +1047,7 @@ class Strikes:
         if s["tick"] - squad.planned >= PLANS and near > NEARLY:
             # he has built on since they set off
             again = self._squad(s, squad.units, squad.enemy, squad.aim)
-            squad.route, squad.at, squad.planned = again.route, {}, s["tick"]
+            squad.route, squad.walk, squad.at, squad.planned = again.route, again.walk, {}, s["tick"]
             if again.far < squad.far:  # who gets no nearer goes in as he is, sooner or later
                 squad.far, squad.sent = again.far, s["tick"]
         by = {
@@ -1277,8 +1310,8 @@ class Strikes:
         if len(units) < len(squad.units):
             squad.units, squad.next = [nr for nr in squad.units if nr not in units], s["tick"]
             return self._onward(s, units, aim)
-        route, far = self._route(s, units, aim.enemy, aim)
-        squad.__init__(units, aim.enemy, route, s["tick"], far=far, aim=aim, onward=True)
+        route, walk = self._route(s, units, aim.enemy, aim)
+        squad.__init__(units, aim.enemy, route, s["tick"], walk=walk, aim=aim, onward=True)
         self.sent.append(squad)
         return None
 

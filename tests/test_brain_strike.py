@@ -85,10 +85,20 @@ def squad_at_work(men, enemy=HIS):
     return strikes
 
 
+def along(*corners):
+    """Every tile of a way that leads over these."""
+    way = [corners[0]]
+    for corner in corners[1:]:
+        while way[-1] != corner:
+            step = [(b > a) - (b < a) for a, b in zip(way[-1], corner, strict=True)]
+            way.append((way[-1][0] + step[0], way[-1][1] + step[1]))
+    return way
+
+
 def on_the_way(men, route=(OUT,), tick=LATE - 100):
     strikes = strike.Strikes()
     strikes.begun = True
-    strikes.squads = [strike.Squad(sorted(men), HIS, route, tick, far=60)]
+    strikes.squads = [strike.Squad(sorted(men), HIS, route, tick, walk=along(HOME, *route))]
     return strikes
 
 
@@ -181,7 +191,7 @@ def test_they_set_off_for_what_brings_most_all_of_them_when_there_is_nothing_els
     assert (units, verb, reason, enemy) == (list(range(101, 109)), "move", "strike_gathers", HIS)
     assert strikes.out == set(units) and strikes.struck() == {HIS: 8} and asked == [(8, {})]
     assert [squad.units for squad in strikes.sent] == [units] and strikes.tally["sent"] == 8
-    assert tile == strikes.squads[0].route[0] and strikes.squads[0].aim.what == "houses"
+    assert tile == strikes.squads[0].gather and strikes.squads[0].aim.what == "houses"
     assert strikes.decide(picture(range(101, 109), tick=LATE + 30)) and strikes.sent == []
 
 
@@ -394,23 +404,26 @@ def test_by_her_own_reckoning_enough_of_them_set_off_for_his_lord():
 
 def test_they_gather_at_the_last_tile_out_of_sight():
     s = picture(range(101, 107), foes={500: (ARCHER, (240, 200))})
-    route, far = strike.Strikes()._route(s, list(range(101, 107)), HIS)
+    route, walk = strike.Strikes()._route(s, list(range(101, 107)), HIS)
     scene, gather = s["scene"](), route[-1]
-    assert all(scene.hidden(tile) for tile in route)
+    assert all(scene.hidden(tile) for tile in walk)
+    assert walk[0] == HOME and walk[-1] == gather and set(route) <= set(walk)
     # the archer sees them from 26 tiles on, before his lord does
     assert cover.distance(abs(gather[0] - 240), abs(gather[1] - 200)) < 28
-    assert apart(HOME, gather) <= far <= 1.2 * apart(HOME, gather)
+    assert apart(HOME, gather) < len(walk) <= 1.2 * apart(HOME, gather)
     steps = [apart(a, b) for a, b in zip([HOME, *route], route, strict=False)]
     assert max(steps) <= cover.STAGE
 
 
 def test_with_nothing_to_tear_down_and_no_lord_to_go_at_they_stay_where_they_are():
     s, men = picture(range(101, 107), houses=(), lord=None), list(range(101, 107))
-    assert strike.Strikes()._route(s, men, HIS) == ([HOME], 0)
+    assert strike.Strikes()._route(s, men, HIS) == ([HOME], [HOME])
     # when only his lord is left they go as far as the last tile out of sight on the way to him
     s = picture(range(101, 107), houses=())
-    route, far = strike.Strikes()._route(s, men, HIS)
-    assert apart(route[-1], LORD_AT) < 30 and s["scene"]().hidden(route[-1]) and far > 60
+    route, walk = strike.Strikes()._route(s, men, HIS)
+    assert apart(route[-1], LORD_AT) < 30 and s["scene"]().hidden(route[-1]) and len(walk) > 60
+    steps = [apart(a, b) for a, b in zip([HOME, *route], route, strict=False)]
+    assert max(steps) <= cover.STAGE
 
 
 def test_when_no_way_leads_to_his_houses_they_come_as_near_as_they_can():
@@ -451,7 +464,7 @@ def test_they_go_around_the_eyes_of_who_stands_far_from_his_castle():
     near = [tile for tile in around if tile[0] < 210]
     assert any(not scene.hidden(tile) for tile in straight if tile[0] < 210)
     assert all(scene.hidden(tile) for tile in near) and len(around) >= len(straight)
-    route, _far = strike.Strikes()._route(s, list(range(101, 107)), HIS)
+    route, _walk = strike.Strikes()._route(s, list(range(101, 107)), HIS)
     assert all(scene.hidden(tile) for tile in route) and route[-1][0] > 210
 
 
@@ -468,15 +481,115 @@ def test_who_starts_before_somebodys_eyes_stops_before_the_next_ones():
         assert aims.unseen(Scene(eyes), way) == at
 
 
-def test_they_go_from_station_to_station():
-    strikes = on_the_way(range(101, 104), route=[(200, 200), (200, 220), (240, 220)])
-    men = {101: (170, 200), 102: (200 - strike.THERE, 200), 103: (200, 210)}
+def goes_to(orders):
+    return {nr: tile for units, _verb, tile, _why, _enemy in orders for nr in units}
+
+
+def test_they_hear_at_once_of_the_last_station_the_game_leads_them_to_as_well():
+    """Every halt costs them the time until her next look."""
+    route = [(200, 200), (200, 220), (240, 220)]
+    men = {101: HOME, 102: (170, 200), 103: (200 - strike.THERE, 200), 104: (200, 210)}
+    # nobody is in their way: for hardly more than over the others all of them get to the last one
+    strikes = on_the_way(men, route)
+    assert goes_to(strikes.decide(picture(men))) == dict.fromkeys(men, (240, 220))
+
+
+def test_they_go_from_station_to_station_where_the_way_of_the_game_costs_more():
+    """Four archers beside the short way: she leads her men around them, and the game would not."""
+    archers, goal = {500 + n: (ARCHER, (196 + n, 212)) for n in range(4)}, (236, 200)
+    s = dict(foes=archers, houses=(), lord=None, enemies=[HIS])
+    scene = picture({101: HOME}, **s)["scene"]()
+    costs = lambda tiles: scene.costs(tiles, strike.PRICE)  # noqa: E731
+    walk = scene.tree(HOME, strike.PRICE, [[goal]]).way(goal)
+    route = scene.stations(walk, strike.PRICE, cover.STAGE)
+    assert costs(scene.way(strike.ASSASSIN, HOME, goal).tiles) > cover.MORE * costs(walk)
+    strikes, at, stops = on_the_way([101], route), HOME, []
+    strikes.squads[0].walk = walk
+    while at != goal:
+        ((_man, tile),) = goes_to(strikes.decide(picture({101: at}, **s))).items()
+        # the game takes him there on a way that costs hardly more than hers
+        hers = walk[walk.index(at) : walk.index(tile) + 1]
+        assert costs(scene.way(strike.ASSASSIN, at, tile).tiles) <= cover.MORE * costs(hers) + 1e-6
+        stops.append(tile)
+        at = tile
+    assert len(stops) == 2 < len(route) and set(stops) <= set(route)
+
+
+def test_those_who_stand_together_share_one_reckoning_of_the_way():
+    men = {101: HOME, 102: (HOME[0] + strike.SAME, 200), 103: (HOME[0] + strike.SAME + 1, 200)}
+    strikes = on_the_way(men, route=[(200, 200), OUT])
+    # this one hears of the last station already, and nobody asks for him
+    strikes.squads[0].at = {104: 1}
+    s = picture(men | {104: HOME}, lord=None, enemies=[HIS])
+    scene, asked = s["scene"](), []
+    way = scene.way
+    scene.way = lambda kind, one, other: asked.append((one, other)) or way(kind, one, other)
+    assert goes_to(strikes.decide(s)) == dict.fromkeys(men, OUT)
+    # to his station and to the last one, for the first of them and for the one who is too far from him
+    assert asked == [(men[nr], tile) for nr in (101, 103) for tile in ((200, 200), OUT)]
+
+
+def test_who_stands_beside_one_who_goes_to_another_station_is_reckoned_for_himself():
+    """Two at the same place, one of them on the first part of the way and one on the last: where the first one may go on to is no
+    answer for the second."""
+    route = [(200, 200), (200, 220), (240, 220)]
+    strikes = on_the_way([101, 102], route)
+    squad, asked = strikes.squads[0], []
+    squad.at = {101: 0, 102: 1}
+    s = picture({101: (189, 200), 102: (189, 201)}, lord=None, enemies=[HIS])
+    way = s["scene"]().way
+    s["scene"]().way = lambda kind, one, other: asked.append((one, other)) or way(kind, one, other)
+    leads = strikes._leads(s, squad)
+    assert (leads((189, 200), 0), leads((189, 201), 1)) == (2, 2)
+    assert [tile for _, tile in asked] == [route[0], route[2], route[1], route[2]]
+
+
+def test_the_game_may_lead_him_there_for_a_little_more_than_what_is_left_of_the_way():
+    """And a long way behind him is no reason to let it lead him around by a dear one."""
+    begin, station, goal = HOME, (210, 200), (222, 200)
+    strikes = on_the_way([101], [begin, station, goal])
+    squad = strikes.squads[0]
+    s = picture({101: station}, lord=None, enemies=[HIS])
+    scene = s["scene"]()
+    way, costs = scene.way, lambda tiles: scene.costs(tiles, strike.PRICE)
+    straight, beside = along(station, goal), along(station, (210, 201), (222, 201), goal)
+    longer = straight + along(goal, (222, 212)) + along((222, 212), goal)
+    left = costs(straight)
+    assert left < costs(beside) < cover.MORE * left < costs(longer) < cover.MORE * costs(squad.walk)
+
+    def leads_to(tiles):
+        """Whether he hears of the last station when the game leads him there over these."""
+        scene.way = lambda kind, one, other: (
+            types.SimpleNamespace(tiles=tiles) if other == goal else way(kind, one, other)
+        )
+        return strikes._leads(s, squad)(station, 1)
+
+    assert (leads_to(beside), leads_to(longer)) == (2, 1)
+
+
+def test_a_way_chosen_anew_sends_nobody_back():
+    # one of them is far ahead when she looks for the way of the one in the middle once more
+    men = ring(5, (170, 200)) | {200: (OUT[0] - strike.NEARLY - 1, 200)}
+    strikes = on_the_way(men, tick=LATE - strike.PLANS)
+    # and what they were told on the old way says nothing on the new one
+    strikes.squads[0].at = dict.fromkeys(men, 0)
     orders = strikes.decide(picture(men))
-    assert {tile: units for units, _verb, tile, _why, _enemy in orders} == {
-        (200, 200): [101],
-        (200, 220): [102],
-        (240, 220): [103],
-    }
+    (squad,) = strikes.squads
+    assert squad.planned == LATE and squad.walk[0][0] < 175 and len(squad.route) > 1
+    assert goes_to(orders) == dict.fromkeys(men, squad.gather)
+
+
+def test_who_has_no_way_to_his_station_goes_where_there_is_one():
+    route = [(200, 200), (240, 220)]
+    strikes = on_the_way([101], route)
+    s = picture({101: HOME}, lord=None, enemies=[HIS])
+    scene, way = s["scene"](), s["scene"]().way
+    scene.way = lambda kind, one, other: None if other == route[0] else way(kind, one, other)
+    assert goes_to(strikes.decide(s)) == {101: route[1]}
+    # and with none to any of them he keeps to the next one
+    strikes = on_the_way([101], route)
+    scene.way = lambda *_a: None
+    assert goes_to(strikes.decide(s)) == {101: route[0]}
 
 
 def test_when_the_looks_lie_farther_apart_they_hear_earlier_where_to_go_on_to():
@@ -512,6 +625,7 @@ def test_they_wait_for_each_other_before_his_castle():
 
 def test_a_squad_that_never_comes_nearer_begins_all_the_same():
     lost, men = on_the_way(range(101, 107), tick=LATE), ring(6, (180, 200))
+    assert lost.squads[0].far == apart(HOME, OUT)
     # every month they look for another way, but the first clock runs on
     for begun in range(LATE, LATE + 6 * strike.PLANS, 40):
         lost.decide(picture(men, tick=begun))
@@ -1296,7 +1410,7 @@ def test_two_squads_that_become_one_go_on_at_the_soldiers_of_both():
 def test_squads_at_the_same_castle_become_one():
     men = ring(4, OUT) | ring(3, (OUT[0], OUT[1] + 5), first=201)
     strikes = squad_at_work(range(101, 105))
-    strikes.squads.append(strike.Squad([201, 202, 203], HIS, [OUT], LATE, inside=False, far=60))
+    strikes.squads.append(strike.Squad([201, 202, 203], HIS, [OUT], LATE, walk=along(HOME, OUT)))
     strikes.squads[1].there = LATE
     strikes.decide(picture(men, houses=()))
     assert len(strikes.squads) == 2 and strikes.squads[1].inside, "they have just come"
@@ -1789,7 +1903,7 @@ def test_to_houses_behind_a_wall_they_do_not_gather_beyond_it():
     line = {(205, y) for y in range(140, 270)}
     s = picture(range(101, 107))
     s["scene"] = Ground(CUT_OFF.low, CUT_OFF.high, line).looks(s)
-    route, _far = strike.Strikes()._route(s, list(range(101, 107)), HIS)
+    route, _walk = strike.Strikes()._route(s, list(range(101, 107)), HIS)
     assert route[-1][0] < 205
 
 
@@ -1826,7 +1940,7 @@ def test_too_few_who_know_that_others_are_coming_wait_for_them():
     # twenty more are on their way
     both = men | ring(20, (180, 200), first=301)
     strikes = squad_at_work(men)
-    strikes.squads.append(strike.Squad(range(301, 321), HIS, [OUT], LATE, far=60))
+    strikes.squads.append(strike.Squad(range(301, 321), HIS, [OUT], LATE, walk=along(HOME, OUT)))
     orders = strikes.decide(picture(both, **s))
     assert "strike_holds" not in why(orders) and strikes.storms == []
 
@@ -2203,8 +2317,8 @@ def test_what_she_tells_her_other_places_of_her_own():
     waits, walks, at_him = ring(3, OUT), ring(4, (190, 200), 201), ring(5, OUT, 301)
     men = {**waits, **walks, **at_him}
     strikes = squad_at_work(waits)
-    strikes.squads.append(strike.Squad(sorted(walks), HIS, [OUT], LATE, far=60))
-    strikes.squads.append(strike.Squad([401], OTHER, [OUT], LATE, far=60))
+    strikes.squads.append(strike.Squad(sorted(walks), HIS, [OUT], LATE, walk=along(HOME, OUT)))
+    strikes.squads.append(strike.Squad([401], OTHER, [OUT], LATE, walk=along(HOME, OUT)))
     entry = [OUT, LORD_AT]
     for units, chance, runs in ((at_him, 0.5, False), (ring(2, OUT, 501), 0.2, True)):
         squad = strike.Squad(sorted(units), HIS, [OUT], LATE, inside=True)
@@ -3506,11 +3620,11 @@ def test_nobody_leaves_a_castle_that_slaves_are_opening(monkeypatch):
 def test_the_way_to_a_castle_they_open_leads_before_the_water():
     """A squad that sets out later, or anew, goes where the others wait for the lane."""
     strikes, s, _ = opened()
-    route, far = strikes._route(s, MEN, HIS, goes_for("lord", 16))
-    assert route[-1] == strikes.squads[0].gather and far > 0
+    route, walk = strikes._route(s, MEN, HIS, goes_for("lord", 16))
+    assert route[-1] == walk[-1] == strikes.squads[0].gather and len(walk) > 1
     # nobody can tell from where they are now whether slaves could open it: these are at it
     under_way = dict(s, positions=s["positions"] | dict.fromkeys(MEN, (170, 200)))
     assert strikes._route(under_way, MEN, HIS, goes_for("lord", 16))[0][-1] == route[-1]
     strikes.sappers.clear()
     away = dict(s, home=(150, 262), fills=False)
-    assert strikes._route(away, MEN, HIS, goes_for("lord", 16)) != (route, far)
+    assert strikes._route(away, MEN, HIS, goes_for("lord", 16)) != (route, walk)

@@ -40,13 +40,18 @@ class March:
     def gather(self):
         return self.route[-1]
 
-    def stations(self, positions, men, near):
-        """{tile: who goes there now}: each of them goes from station to station. `near`: so near to one he goes on to the next."""
-        found = {}
+    def stations(self, positions, men, near, leads=None, soon=0):
+        """{tile: who goes there now}: each of them goes from station to station. `near`: so near to one he goes on to the next.
+        `leads`: which station, this one or one after it, whoever stands on this tile is told at once. It is asked for everybody who
+        gets a new one and for those who will be at theirs `soon`: so many tiles from it."""
+        found, last = {}, len(self.route) - 1
         for nr in men:
-            at = self.at.get(nr, 0)
-            while at < len(self.route) - 1 and apart(positions[nr], self.route[at]) <= near:
+            told, here = self.at.get(nr), positions[nr]
+            at = told or 0
+            while at < last and apart(here, self.route[at]) <= near:
                 at += 1
+            if leads and at < last and (at != told or apart(here, self.route[at]) <= soon):
+                at = leads(tuple(here), at)
             self.at[nr] = at
             found.setdefault(self.route[at], []).append(nr)
         return found

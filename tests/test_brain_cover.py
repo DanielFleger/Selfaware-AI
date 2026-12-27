@@ -700,7 +700,7 @@ def test_who_cannot_get_out_of_their_sight_stays():
 def test_between_two_stations_the_way_of_the_game_costs_hardly_more():
     here = walled()
     way = here.tree((170, 190), 1, [[(222, 208)]]).way((222, 208))
-    stations = here.stations(way, 1)
+    stations = here.stations(way, 1, cover.STAGE)
     assert stations[-1] == (222, 208) and set(stations) <= set(way)
     at = [0, *(way.index(tile) for tile in stations)]
     for one, other in zip(at, at[1:], strict=False):
@@ -708,6 +708,10 @@ def test_between_two_stations_the_way_of_the_game_costs_hardly_more():
         walked = here.map.way(cover.ASSASSIN, way[one], way[other]).tiles
         assert here.costs(walked, 1) <= cover.MORE * here.costs(way[one : other + 1], 1) + 1e-6
     assert here.stations(way[:1], 1) == []
+    # on open ground the way of the game is as good as any: there is only one, however far it is
+    field = scene(land())
+    way = field.tree((165, 165), 1, [[(230, 230)]]).way((230, 230))
+    assert len(way) > 2 * cover.STAGE and field.stations(way, 1) == [(230, 230)]
 
 
 def test_stations_lie_as_far_apart_as_the_way_of_the_game_allows():

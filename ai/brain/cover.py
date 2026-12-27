@@ -827,8 +827,9 @@ class Scene:
         others = (men - 1) * sum(self.heat.get(cell, 0.0) for cell in cells) if self.heat else 0.0
         return PACE * (sum(price + self._harm(cell) for cell in cells) + others)
 
-    def stations(self, tiles, price, stage=STAGE, men=1):
-        """The tiles of a way at which her men hear where to go on to (stations()); `price` and `men` as for tree()."""
+    def stations(self, tiles, price, stage=math.inf, men=1):
+        """The tiles of a way at which her men hear where to go on to (stations()): as few as can be, for they stand at each of them
+        until her next look; `price` and `men` as for tree()."""
 
         def costs(way):
             return self.costs(way, price, men)
