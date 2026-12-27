@@ -337,6 +337,20 @@ def test_she_knows_where_her_men_go_and_whom_the_game_leads_home_again():
     assert read()["goes"] == {} and read()["unsent"] == []
 
 
+def test_she_sees_which_of_her_slaves_only_strolls():
+    # he takes 16 ticks for a tile then instead of 12, and goes on so whatever she tells him (schlendern.txt)
+    rows = [
+        [71, 2, SLAVE, 140, 276, situation.STANDING, 160, 284, 100],
+        [72, 2, SLAVE, 141, 276, 2, 160, 284, 100],
+        [73, 2, SLAVE, 142, 276, 101, 160, 284, 100],  # runs
+        [74, 2, SLAVE, 143, 276, situation.STANDING, 143, 276, 100],  # stands where he wanted to go
+        [75, 2, ASSASSIN, 144, 276, situation.STANDING, 160, 284, 100],  # walks as fast as ever
+        [76, 4, SLAVE, 300, 200, situation.STANDING, 160, 284, 100],  # not hers
+    ]
+    seen = situation.units_seen(dict(OWN, rows=rows), HERS)
+    assert read([*seen, HER_LORD])["strolls"] == {71, 72} and read()["strolls"] == set()
+
+
 def test_her_slaves_are_no_part_of_her_host():
     # team probe 9 (24.12.2026): all six start slaves of each place marched with the swordsmen and were gone
     at = KEEPS[HERS]

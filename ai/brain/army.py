@@ -110,6 +110,8 @@ SPARE = 20  # source: own choice SAI 26.12.2026 - Daniel's to decide: slaves are
 # by tick 10,000 in probes 4 to 11 of that night, on place 3 with 135 to 165 people instead of 182 (woher_kommen_die_leute.txt)
 
 ARRIVED = 8  # source: own choice SAI 24.12.2026, not measured - Daniel's to decide
+SOON = 4  # source: DD-Berichte/SAI/belege/2026-12-26_raubzug/schlendern.txt - a slave who has so few tiles left to where he goes
+# stands when the next order gets to him: 9 of 22 of them strolled from then on, 7 of 186 who had farther to go
 SALLY_MARGIN = 10  # source: own choice SAI 25.12.2026, not measured - Daniel's to decide: how many tiles inside their
 # own reach her shooters stand when they leave her keep for a band at her buildings
 UNHEARD = 2  # source: own choice SAI 26.12.2026: at so many pictures after it an order counts as one the game has not carried
@@ -533,11 +535,21 @@ class Council:
     def _sent_out(self, s, plan):
         """The plan with an order at a house of that enemy in the place of an order to walk, for whoever has to hear one first: a
         man who has not been sent at an enemy since he was raised - the game would lead him home again from the tile before
-        the castle where he waits for the others (situation.py, RALLYING) -, and a slave who has come to a stop: told to
-        walk on he takes 16 ticks for a tile, sent at a house 12, and so he goes on when he is told to walk at the next
-        picture (DD-Berichte/SAI/belege/2026-12-26_raubzug/heimweg_zustand.txt)."""
-        slaves, idle, unsent = s["army"]["raiders"], s["idle"], s.get("unsent", ())
+        the castle where he waits for the others (situation.py, RALLYING) -, and a slave who has come to a stop or strolls
+        already: told to walk on he takes 16 ticks for a tile, sent at a house 12, and so he goes on when he is told to walk
+        at the next picture (DD-Berichte/SAI/belege/2026-12-26_raubzug/heimweg_zustand.txt, schlendern.txt). In probe 18
+        of 27.12.2026 five of the six slaves of a raid had two or three tiles to go when they were told to: they strolled
+        all the way, and the sixth ran on alone and fell alone."""
+        slaves, unsent = s["army"]["raiders"], s.get("unsent", ())
         found, first = [], {}
+
+        def strolls(nr, to):
+            here = s["positions"][nr]
+            if nr not in slaves or distance(here, to) <= ARRIVED:
+                return False
+            left = distance(here, s.get("goes", {}).get(nr, to))
+            return nr in s["idle"] or nr in s.get("strolls", ()) or left <= SOON
+
         for units, order in plan:
             enemy, his = order["because"]["place"], {}
             if order["verb"] == "move":
@@ -546,19 +558,7 @@ class Council:
                     for nr, house in (s.get("houses") or {}).items()
                     if house.owner == enemy and house.kind != raid.CAMP
                 }
-            goes = [
-                nr
-                for nr in units
-                if his
-                and (
-                    nr in unsent
-                    or (
-                        nr in slaves
-                        and nr in idle
-                        and distance(s["positions"][nr], order["to"]) > ARRIVED
-                    )
-                )
-            ]
+            goes = [nr for nr in units if his and (nr in unsent or strolls(nr, order["to"]))]
             if goes:
                 house = min(his, key=lambda nr, to=order["to"]: (distance(his[nr].corner, to), nr))
                 verb = "burn" if goes[0] in slaves else "raze"

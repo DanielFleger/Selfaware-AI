@@ -631,9 +631,9 @@ def test_she_risks_her_slaves_for_what_is_worth_them_and_not_for_a_hut():
     found = planned(house(1), guards=around(1))
     assert found.goals == {1: 6} and found.lost > 2
     assert found.gold > found.lost * raid.SLAVE_COSTS
-    assert planned(house(1, HUT), guards=around(1)) is None
+    assert planned(house(1, HUT), guards=around(1)).score < 0
     # what costs more slaves than it brings is not worth it either
-    assert planned(house(1), guards=around(5)) is None
+    assert planned(house(1), guards=around(5)).score < 0
 
 
 def test_what_slaves_of_hers_go_at_already_counts_in_the_plan_of_the_next_squad():
@@ -1210,7 +1210,7 @@ def worth_of_sizes(*theirs, guards, tick):
     s = picture(*theirs, at={}, guards=guards, tick=tick)
     found, _fear = raid.Raids()._plans(s, raid.SIZES, GATHERS, {})
     return {
-        size: (plan.gold - plan.lost * raid.SLAVE_COSTS) / size if plan else 0
+        size: (plan.gold - plan.lost * raid.SLAVE_COSTS) / size if plan and plan.score > 0 else 0
         for size, plan in found
     }
 
@@ -1472,6 +1472,30 @@ def test_who_gives_up_goes_home_for_good():
         assert raids.decide(picture(burnt, new, at=left_of(tiles), tick=tick)) == {}
     back = picture(burnt, new, tick=1000 + 5 * raid.AGAIN)
     assert decided(raids, back) == everybody(5) and raids.homeward == set()
+
+
+@pytest.mark.parametrize("home_costs, stays", [(1000.0, True), (0.0, False)])
+def test_out_of_his_castle_they_go_home_only_when_that_costs_less_than_what_is_left(
+    monkeypatch, home_costs, stays
+):
+    # arrows fly on the way home, too; until 27.12.2026 whoever had no goal worth it left at once
+    monkeypatch.setattr(raid.Raids, "_way_home", lambda *_args: home_costs)
+    raids, guards = out_there(), around(5)
+    raids.goals, raids.chances = everybody(1), everybody(0.5)
+    burnt, hut = house(1, burns=True), house(2, HUT, (222, 176))
+    told = raids.decide(picture(burnt, hut, at=left_of(1), guards=guards, tick=LATE))
+    assert told == (everybody(2) if stays else {})
+    assert raids.homeward == (set() if stays else set(SLAVES))
+
+
+def test_the_way_home_costs_those_who_are_hit_on_it():
+    raids, start = raid.Raids(), (229, 189)
+    quiet, shot_at = (
+        raids._way_home(picture(guards=his), fear(his), start, 6) for his in ((), around(2))
+    )
+    assert quiet == 0.0 < shot_at < 6 * (raid.SLAVE_COSTS + raid.LIFE)
+    # far from every shooter it costs nothing
+    assert raids._way_home(picture(guards=around(2)), fear(around(2)), (140, 195), 6) == 0.0
 
 
 def test_a_fire_beside_hers_has_jumped_unless_she_saw_a_slave_at_the_house():

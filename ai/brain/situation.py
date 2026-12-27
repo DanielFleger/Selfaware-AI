@@ -101,6 +101,11 @@ RALLYING = 105  # source: the game's code, UpdateAssassin (0x005744D0) and Updat
 # state from when he is raised until he is sent at an enemy. Wherever he comes to on another order, the game leads him back
 # to the place at her keep where new men gather, within 40 ticks: 17 of 18 assassins who had stood for 200 ticks where she
 # had sent them, and nobody of 147 in another state (DD-Berichte/SAI/belege/2026-12-26_raubzug/heimweg_zustand.txt)
+STROLLING = (
+    STANDING,
+    2,
+)  # source: DD-Berichte/SAI/belege/2026-12-26_raubzug/tempo_je_feld.txt - a slave who walks in one of
+# these states takes 16 ticks for a tile instead of 12
 AT_EASE = (
     1,
     2,
@@ -178,8 +183,8 @@ def units_seen(table, me=None):
     """The rows of the bridge's table of every unit (ai/record/tables.py: English column names, rows of numbers) as
     read() takes them. Only what anybody sees of a unit is taken along - its number, owner, type and tile; the table
     holds more (health, targets), which is for the record of a match and not for her play.
-    The units of the place `me` carry eight things more, which their owner sees: their "health"; the tile it "goes" to; "idle" -
-    it stands where it wanted to go and does not fight -, "halts" - it stands short of that (STANDING) -, "at_ease" - it has no work in hand (AT_EASE) -, "unsent" - the game leads it home from wherever it walks to (RALLYING) -, "waits" - a peasant at the
+    The units of the place `me` carry nine things more, which their owner sees: their "health"; the tile it "goes" to; "idle" -
+    it stands where it wanted to go and does not fight -, "halts" - it stands short of that (STANDING) -, "strolls" - it walks on to that, but slowly (STROLLING) -, "at_ease" - it has no work in hand (AT_EASE) -, "unsent" - the game leads it home from wherever it walks to (RALLYING) -, "waits" - a peasant at the
     camp fire, free for a workplace or to be recruited - and "busy" - a peasant who is neither there nor standing at the keep
     where the new ones stand: he is on his way to a workplace or to become a soldier (both read state 109 for a while, and so
     does a peasant who has just appeared - the state alone does not tell a recruit)."""
@@ -196,6 +201,7 @@ def units_seen(table, me=None):
             there = unit["goes"] == spot(unit)
             unit["idle"] = there and state not in FIGHTING
             unit["halts"] = state == STANDING and not there
+            unit["strolls"] = state in STROLLING and not there
             unit["at_ease"] = state in AT_EASE
             unit["unsent"] = state == RALLYING
             peasant = unit["type"] == PEASANT
@@ -476,6 +482,7 @@ def read(view, units, keeps, me, moves=None, stuck=()):
         ),
         "goes": {u["nr"]: u["goes"] for u in own if "goes" in u and u["type"] in MELEE + RANGED},
         "at_ease": {u["nr"] for u in own if u.get("at_ease") and u["type"] in RAIDERS},
+        "strolls": {u["nr"] for u in own if u.get("strolls") and u["type"] in RAIDERS},
         "unsent": sorted(u["nr"] for u in own if u.get("unsent") and u["type"] in MELEE),
         "health": {u["nr"]: u["health"] for u in own if "health" in u and u["type"] in MELEE},
         "busy_peasants": sum(1 for u in own if u.get("busy")),

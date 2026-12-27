@@ -36,6 +36,12 @@ What a raid does:
 
 She goes when that brings more than the slaves are worth who fall. A slave costs five gold.
 
+The first raid of the six she begins with brought 64 gold in the 24 matches of 26. and 27.12.2026 and cost five slaves of six
+(startraub.py). It is planned when his twelve shooters still stand as they were set down: on the way 3.6 slaves are hit instead
+of the 1.2 she reckons with (startraub_warum.txt). Tried in the replay and left out, because it brought nothing: to look again
+on the march and turn round when it no longer pays; to reckon with the shooters he will have when they are at the farthest of
+the houses (35 to 37 gold a slave in all 109 raids, 34 as it is).
+
 In a replay of all 109 raids 65 of 100 slaves fall instead of 84, 349 houses burn instead of 273, and each who falls has cost
 the enemy 62 gold instead of 37 - the mean of three runs each; at tempo 90 it is 52 (nachspiel_sklaven.txt). The code before
 played the raids of probes 12 to 15: there as many fall in the replay as in the matches, 329 and 328 of 413, but it burns 56
@@ -643,7 +649,8 @@ class Wave:
 
 
 def plans(sizes, roads, targets, fear, burning=(), sent=None):
-    """(size, the best a squad of so many slaves can do now or None when nothing is worth it), one size after the other. `roads`:
+    """(size, the best a squad of so many slaves can do now or None without a house to go to), one size after the other. Its
+    score is below zero when it costs her more than it brings. `roads`:
     {house number: (tiles, when)} from where it stands, of the houses it can get to; `targets`: {number: House} of the
     ones that do not burn; `burning`: the ones that do; `sent`: {house number: chance} of those other slaves go at."""
     there = {nr: house for nr, house in targets.items() if nr in roads}
@@ -672,7 +679,7 @@ def plans(sizes, roads, targets, fear, burning=(), sent=None):
             one = _together(number, first, there[first].owner, *waves[first], fires)
             if best is None or one.score > best.score:
                 best = one
-        yield number, best if best.score > 0 else None
+        yield number, best
 
 
 def _together(number, first, owner, road, others, wave, before):
@@ -949,7 +956,7 @@ class Raids:
         yield
         best, worth = 0.0, {}
         for size, plan in found:
-            gold = self._gain(plan) / size if plan else 0.0
+            gold = self._gain(plan) / size if plan and plan.score > 0 else 0.0
             if gold:
                 worth[size] = gold, plan.owner
             if gold < ENOUGH * best:
@@ -1147,7 +1154,7 @@ class Raids:
     def _send(self, s, squad, sets_off, goes_in=None):
         """A plan for the loose ones of this squad: each of them his house and his way there. When the way leads out of fire for a
         while they march to the last tile nobody hits first, and gather there; `goes_in`: they have, against him. Who gives up goes home
-        for good. In a probe match of 26.12.2026 13 slaves were sent at five houses in turn and home in between, every
+        for good - out of his castle only when the way home costs less than what is left to do there: arrows fly there, too. In a probe match of 26.12.2026 13 slaves were sent at five houses in turn and home in between, every
         few hundred ticks before his shooters, until all of them had fallen and nothing burnt (the eleventh checker's
         R2)."""
         positions, tick, houses = s["positions"], s["tick"], s["houses"]
@@ -1159,6 +1166,10 @@ class Raids:
         enemy = against[0] if against else goes_in
         found, fear = self._plans(s, (len(movers),), start, self.claims(), enemy)
         _size, found = next(found)
+        if found is not None and found.score <= 0:
+            stays = not sets_off and not goes_in
+            if not stays or found.score < -self._way_home(s, fear, start, len(movers)):
+                found = None
         if sets_off and (found is None or not self._pays(found, len(movers))):
             return
         if found is None:
@@ -1192,6 +1203,14 @@ class Raids:
             self.out.update(movers)
             self.running.append((set(movers), found.gold))
             self.since = None
+
+    def _way_home(self, s, fear, start, number):
+        """What it costs her to call so many slaves home from this tile: those who are hit on the way."""
+        home = tuple(s["gathers"])
+        spot = fear.map.footing(tuple(start), home, SLAVE)
+        tree = fear.plain.tree(spot, PRICE, SLAVE_PACE, [[home]])
+        hit = 0.0 if tree.cost(home) is None else fear.plain.lost(tree.way(home), SLAVE_PACE)[-1]
+        return number * (1 - left(round(10 * hit), number)) * (SLAVE_COSTS + LIFE)
 
     def _gain(self, found):
         """What this plan brings, as far as she believes it, less the price of the slaves who fall."""

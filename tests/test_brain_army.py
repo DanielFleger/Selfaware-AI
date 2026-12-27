@@ -1141,6 +1141,27 @@ def test_a_slave_who_has_come_to_a_stop_is_sent_at_a_house_before_he_walks_on():
     assert council._sent_out(s, [(ASSASSINS, far)]) == [(ASSASSINS, far)]
 
 
+@pytest.mark.parametrize(
+    ("left", "strolls", "runs"),
+    [(army.SOON + 1, False, True), (army.SOON, False, False), (0, False, False), (60, True, False)],
+)
+def test_a_slave_who_strolls_or_is_about_to_stand_is_sent_at_a_house_first(left, strolls, runs):
+    # five of six strolled all the way to his castle in probe 18 (27.12.2026): 16 ticks for a tile instead of 12
+    council = army.Council()
+    s = with_houses(picture(others=slaves()), HIS_GRANARY)
+    s["goes"] = {61: off(s["positions"][61], left)}
+    s["strolls"] = {61} if strolls else set()
+    walk = council._order(s, "raid", "move", STAGE, "raid_gathers", NEAREST)
+    (units, order), *_rest = council._sent_out(s, [([61], walk)])
+    assert units == [61]
+    assert (order["verb"], order["because"]["reason"]) == (
+        ("move", "raid_gathers") if runs else ("burn", "sets_out")
+    )
+    # who has nowhere to go but where he is may stand
+    near = council._order(s, "raid", "move", off(s["positions"][61], 3), "raid_gathers", NEAREST)
+    assert council._sent_out(s, [([61], near)]) == [([61], near)]
+
+
 def heard(council, seen, looks, since=0, **more):
     """Who of a strike hears an order at each of so many looks after the first one, or after the one `since`."""
     found = []
