@@ -225,8 +225,9 @@ class Aims:
         self.learnt = [] if learnt is None else learnt
         self.ways = {}  # enemy -> (tick, where his lord stood, the Way from her keep or None)
         self.bare = {}  # enemy -> until when no wave at his houses is thought worth it from afar: on the spot none was
-        # enemy -> the health her own men have taken off his lord. It does not come back: of 72,191 looks at a wounded lord
-        # with nobody near none showed him better (lord_heilt.txt). So a storm that fails helps the next one
+        # enemy -> the health her own men have taken off his lord. It does not come back: in the game's code only a power of
+        # Crusader Extreme gives health back (0x004A36B0, called at 0x00459E40), and in 34 records no wounded soldier got
+        # better (belege/2026-12-26_raubzug/wer_heilt.txt). So a storm that fails helps the next one
         self.wounds = {}
         self.trains = {}  # enemy -> which kinds of raid.RECRUITS she has seen at his castle (stopped)
         self.looked_at = []  # the best of each kind at each enemy when she chose last, the best one first (choose)
