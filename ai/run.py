@@ -10,6 +10,8 @@ schon selbstaendig spiele und ich kann gegen sie spielen".
                                          another computer player or a human played before
     py -3.11 ai/run.py --also 1          she plays every place that shows SamurAI and place 1 as well - for a probe
                                          match in which nobody sits on the human's place
+    py -3.11 ai/run.py --aside 1         nobody goes at place 1 and nobody defends it - for a match its human only looks
+                                         on at
     py -3.11 ai/run.py --instance NAME   another game than the base game (a name from VillageStudio/lib/instanzen.json)
 
 Which game: --instance, else the instance in SHC_INSTANZ, else the base game "vanilla" (Daniel 20.12.2026: tests in the
@@ -454,7 +456,9 @@ class Player:
         retool=False,
         board=None,
         clock=time.perf_counter,
+        aside=(),
     ):
+        self.aside = frozenset(aside)  # places that are nobody to her, whoever sits there (--aside)
         self.send, self.table, self.read_file, self.say = self.watched(send), table, read_file, say
         self.seat_kept = seat_kept
         # how long the parts of this look took her, and (how many questions she put to the game, how long she waited for it)
@@ -1375,8 +1379,12 @@ class Player:
 
     def standing(self, view):
         """place -> the tile of its keep, for the keeps that stand now. The tiles were asked of the game once
-        (located); which of them still stand the eye shows at every view."""
-        return {place: tile for place, tile in self.castles.items() if self.keep_types(view, place)}
+        (located); which of them still stand the eye shows at every view. A place left aside counts as if none stood there."""
+        return {
+            place: tile
+            for place, tile in self.castles.items()
+            if place not in self.aside and self.keep_types(view, place)
+        }
 
     def play(self, view, seen=None):
         """One view of the match as her place: the picture of it and what her fighters do, then her castle - what she builds,
@@ -5665,7 +5673,10 @@ def main(argv):
     bridge = os.path.join(base, "ucp", "villagestudio")
     eye_file = os.path.join(bridge, "eye.json")
     slot = int(argv[argv.index("--slot") + 1]) if "--slot" in argv else None
-    also = [int(argv[at + 1]) for at, word in enumerate(argv) if word == "--also"]
+    also, aside = (
+        [int(argv[at + 1]) for at, word in enumerate(argv) if word == option]
+        for option in ("--also", "--aside")
+    )
     lock = only_one(shc.starter_lock_name())
     if lock is None:
         say("SamurAI läuft für dieses Spiel schon. Dieses Fenster kann zu.")
@@ -5752,6 +5763,7 @@ def main(argv):
             known=told(PRIOR, game_key),
             learnt=learnt,
             retool=retools(SELECTION),
+            aside=aside,
         )
 
     player = Seats(make, say, slot, also, fresh=lambda: read_eye(eye_file)[0])

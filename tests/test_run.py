@@ -3921,6 +3921,15 @@ def test_a_unit_of_her_own_team_at_her_keep_is_no_enemy():
     assert bridge.attacks() == []
 
 
+def test_a_place_left_aside_is_nobody_to_her():
+    """Its human only looks on (--aside): nobody goes at his castle, nor at a soldier of his beside her keep."""
+    p, said, notes, bridge, world, locked = seated(aside=(1,))
+    host = monks(3)
+    p.step(scene(3, world, host))
+    p.step(scene(4, world, host + [(700, 1, SPEARMAN, HOME[0] + 6, HOME[1])]))
+    assert bridge.attacks() == [] and list(p.standing(view(5))) == [2]
+
+
 def test_an_ally_with_enemies_at_his_keep_gets_as_many_of_her_melee_units_as_he_is_short_of():
     world, bridge, said, notes = World(), Bridge(keeps=FOUR_KEEPS), [], Notes()
     p = run.Player(bridge, TABLE, world, said.append, slot=2, journal=notes)
