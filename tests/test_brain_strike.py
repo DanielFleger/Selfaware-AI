@@ -2305,6 +2305,14 @@ def test_the_storm_she_wants_all_of_them_for_stays_said_while_her_men_are_on_the
     assert strikes.front(dict(s, keeps={ME: HOME})).home.says is None, "he has fallen"
 
 
+def test_she_reckons_anew_as_soon_as_the_first_of_her_places_names_another_lord():
+    strikes, asked = planned(aims.Plan())
+    for later, says in ((0, None), (8, None), (16, HIS), (24, HIS)):
+        homes = {ME - 1: strike.joint.Home(4, ELSEWHERE, says=says)}
+        strikes.decide(picture(ring(4, HOME), homes=homes, tick=LATE + later))
+        assert len(asked) == (1 if says is None else 2)
+
+
 def test_two_places_go_at_one_lord_together_whom_neither_would_go_at_alone():
     x, y = LORD_AT
     foes = {500 + n: (SPEARMAN, (x - 3 + n % 6, y + 2 + n // 6)) for n in range(60)}

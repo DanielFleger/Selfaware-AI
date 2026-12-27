@@ -103,11 +103,28 @@ def near_walk():
 def test_who_can_still_be_raised_until_then_goes_with_them():
     rich = MEANS | {"gold": 9000}
     s = look(means=rich, homes={SECOND: home(means=rich)})
-    found = [aim for _, aim in storms(s, have=2)]
-    assert len({aim.every for aim in found}) == len(found) > 1, "each number of them once"
-    for aim in found:
+    found = storms(s, have=2)
+    assert len({aim.every for _, aim in found}) == len(found) > 1, "each number of them once"
+    for rate, aim in found:
         # both places get one in 50 ticks: at 2 + 10 men the same number comes to each of them
         assert aim.men == 2 + aim.waits // 50 and aim.every == 12 + 2 * (aim.waits // 50)
+        whole = aim.gold * aim.every / aim.men
+        assert rate == pytest.approx(whole / (aim.waits + aim.work)), "waiting takes time, too"
+
+
+def test_his_castle_is_reckoned_as_it_will_be_when_they_get_there():
+    rich, asked = MEANS | {"gold": 9000}, []
+    s, reckons = look(means=rich, homes={SECOND: home(means=rich)}), aims.Aims()
+    castle = reckons.castle
+
+    def told(s, enemy, entry, then, *rest, **more):
+        asked.append(then)
+        return castle(s, enemy, entry, then, *rest, **more)
+
+    reckons.castle = told
+    waits = [aim.waits for _, aim in joint.storms(aims, reckons, s, HIS, 2, 0)]
+    # first of all as if they set off at once, to know how many it takes
+    assert [then - asked[0] for then in asked[1:]] == waits and max(waits) > 0
 
 
 def test_men_cost_every_place_what_they_would_bring_otherwise():
@@ -125,6 +142,13 @@ def test_who_is_on_the_way_to_him_already_counts_but_brings_her_nothing():
     assert (alone.every, helped.every) == (20, 50) and helped.chance > alone.chance
     enough = storms(look(his=4), helpers=60)
     assert all(rate < 0 for rate, _ in enough), "he falls without them"
+
+
+def test_whoever_is_on_the_way_already_need_not_be_raised():
+    rich = MEANS | {"gold": 9000}
+    s = look(his=60, means=rich, homes={SECOND: home(5, means=rich)})
+    alone, helped = (storms(s, have=5, helpers=number)[0][1].waits for number in (0, 4))
+    assert alone - helped == 100, "two in 50 ticks"
 
 
 @pytest.mark.parametrize(
@@ -176,6 +200,16 @@ def test_the_place_with_the_lowest_number_says_at_which_lord():
     others = {ME: home(), THIRD: home(says=OTHER)}
     assert plan(dict(follows, homes=others), alone=alone) is alone
     assert plan(dict(follows, enemies=[HIS]), alone=alone) is alone
+
+
+def test_a_lord_whose_keep_nobody_has_seen_is_no_goal():
+    alone = aims.Plan()
+    assert plan(look(keeps={ME: field.HOME}), alone=alone) is alone
+
+
+def test_what_a_place_does_by_itself_says_what_it_brings():
+    alone = aims.Aims().choose(look(), 10)
+    assert alone.rate == pytest.approx(alone.now.rate + alone.gain) and alone.now.rate > 0
 
 
 def test_a_lord_who_falls_to_others_anyway_is_worth_less():

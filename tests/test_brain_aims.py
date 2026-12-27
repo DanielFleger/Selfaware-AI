@@ -823,15 +823,24 @@ def test_any_other_castle_gets_half_of_what_it_got_in_the_last_two_months_and_th
     grown = dict(s, defence_kinds={HIS: {SWORDSMAN: 8, ARCHER: 12}})
     for tick in (2100, 2000 + aims.WATCHED):
         now = dict(grown, tick=tick)
-        assert reckoning.growth(now, HIS, tick) == (0, 1)
+        assert reckoning.growth(now, HIS, tick) == reckoning.growth(now, HIS, 0) == (0, 1)
         assert reckoning.growth(now, HIS, tick + aims.WATCHED) == (2, 1 + 1.5 / 12)
         assert reckoning.growth(now, HIS, tick + 2 * aims.WATCHED) == (3, 1 + 2.25 / 12)
+    assert len(reckoning.looks[HIS]) == 3, "one look a tick, however often she asks"
     # what came longer ago than that says nothing any more
     later = dict(grown, tick=2101 + 2 * aims.WATCHED)
     assert reckoning.growth(later, HIS, 9000) == (0, 1)
     # and whom she has killed there does not count the other way
     fewer = dict(later, tick=later["tick"] + 100, defence_kinds={HIS: {ARCHER: 9}})
     assert reckoning.growth(fewer, HIS, 9000) == (0, 1)
+
+
+def test_what_has_come_to_a_castle_since_she_looked_there_last_counts_however_long_ago_that_was():
+    s, reckoning = picture(foes=guard(4, SWORDSMAN), tick=2000, snakes=set()), aims.Aims()
+    reckoning.growth(s, HIS, 6000)
+    now = 2000 + 3 * aims.WATCHED
+    after = dict(s, tick=now, defence_kinds={HIS: {SWORDSMAN: 8}})
+    assert reckoning.growth(after, HIS, now + aims.WATCHED) == (2, 1)
 
 
 def test_the_way_to_a_lord_behind_a_wall_is_the_one_the_game_leads_them():
