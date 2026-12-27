@@ -3303,3 +3303,36 @@ def test_of_two_trees_equally_near_the_first_of_the_list_counts():
     trees = [spot(10, 0), spot(0, 0)]
     assert m.errands(WOODCUTTER, 7, hut, trees)["fetch"] == [spot(9, 1)]
     assert m.errands(WOODCUTTER, 7, hut, trees[::-1])["fetch"] == [spot(1, 1)]
+
+
+# ---- a moat that is filled in
+
+
+def test_a_moat_filled_in_is_land_on_the_copy_and_water_on_the_map_itself():
+    m, at = board("A.m.B")
+    dry = m.filled([ways.cell(spot(2, 0))])
+    assert walked(dry.way(SLAVE, at["A"], at["B"]), "A.m.B") == ["*****"]
+    assert m.way(SLAVE, at["A"], at["B"]) is None
+
+
+def test_what_was_not_filled_stays_water():
+    m, at = board("A.mm.B")
+    assert m.filled([ways.cell(spot(2, 0))]).way(SLAVE, at["A"], at["B"]) is None
+
+
+def test_a_filled_moat_lies_low_so_nobody_steps_from_it_onto_a_wall():
+    m, at = board("A.m.B", high={(2, 0): 0, (3, 0): 98, (4, 0): 98})
+    dry = m.filled([ways.cell(spot(2, 0))])
+    assert dry.height[ways.cell(spot(2, 0))] == 8
+    assert dry.way(SLAVE, at["A"], spot(2, 0))
+    assert dry.way(SLAVE, at["A"], at["B"]) is None
+
+
+def test_a_moat_at_the_edge_of_the_map_leads_nobody_out_of_it():
+    first, _ = ways.row(TOP)
+    m = ways.Ways()
+    m.read(text("m.", at=(first, TOP)))
+    dry = m.filled([ways.cell((first, TOP))])
+    beyond = [ways.cell((first - 1, y)) for y in (TOP - 1, TOP, TOP + 1)]
+    assert [dry.link[place] for place in beyond] == [0, 0, 0]
+    assert dry.link[ways.cell((first + 1, TOP))] >> 6 & 1  # from the grass beside it one steps west
