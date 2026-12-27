@@ -335,6 +335,13 @@ def full_cost(lines):
     return None
 
 
+def peeked(words):
+    """The numbers of an answer to a peek. The bridge writes one from 0x80000000 on, a negative one to it, with eight F before it. In five
+    of the nine probes 41 to 49 (27.12.2026) one of her men fought somebody whose running number was past 32767, and each time her quick
+    hand lost all it had asked for in that look."""
+    return [int(word, 16) & 0xFFFFFFFF for word in words.split()]
+
+
 def sale_prices(lines, table=SALE_PRICES):
     """{ware: the gold a lot of five pieces sells for} from the answer to her look at the game's table of sale
     prices (or of buying prices: `table`); a ware that sells for nothing is left out. Empty when the bridge did
@@ -342,8 +349,7 @@ def sale_prices(lines, table=SALE_PRICES):
     for line in lines:
         m = PEEKED.search(line)
         if m and int(m.group(1), 16) == table:
-            words = [int(word, 16) for word in m.group(2).split()]
-            return {ware: price for ware, price in enumerate(words) if price}
+            return {ware: price for ware, price in enumerate(peeked(m.group(2))) if price}
     return {}
 
 
@@ -1056,7 +1062,7 @@ class Press:
         read = {}
         for line in lines:
             for address, words in PEEKED.findall(line):
-                raw = (int(word, 16).to_bytes(4, "little") for word in words.split())
+                raw = (word.to_bytes(4, "little") for word in peeked(words))
                 read[int(address, 16)] = b"".join(raw)
 
         def number(address, offset=0):
@@ -1106,7 +1112,7 @@ class Press:
             record = PLACES + place * PLACE_SIZE
             go += [{"peek": record + field, "worte": 1} for field in (AT_FIRE, GOLD)]
         read = {
-            int(address, 16): int(words.split()[0], 16)
+            int(address, 16): peeked(words)[0]
             for line in self.send(go)
             for address, words in PEEKED.findall(line)
         }

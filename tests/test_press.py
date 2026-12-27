@@ -23,13 +23,13 @@ SOON, LATER = hands.EVERY // 2, 10 * hands.EVERY
 
 class Game:
     """The game's list of units: number -> [place, state, whom he strikes at, whether he falls]; `at`: number -> the tile he is on;
-    `silent`: the bridge leaves the last answer out."""
+    `silent`: the bridge leaves the last answer out; `mark`: the running number of whoever they strike at."""
 
     def __init__(self, **units):
         self.units = {
             int(name[1:]): list(unit) + [0] * (4 - len(unit)) for name, unit in units.items()
         }
-        self.questions, self.silent, self.says, self.at = [], False, [], {}
+        self.questions, self.silent, self.says, self.at, self.mark = [], False, [], {}, 9
 
     def __call__(self, commands):
         self.questions.append(commands)
@@ -48,7 +48,7 @@ class Game:
             hands.WHO: [there | 73 << 16, 0x11112222, 0x3333 | place << 16],
             hands.DYING: [falls],
             hands.STATE: [state | 7 << 16],
-            hands.STRIKES_AT: [foe | 9 << 16],
+            hands.STRIKES_AT: [foe | self.mark << 16],
             hands.PLACE: [
                 sum(
                     (tile * hands.EIGHTHS + 5) << 16 * n
@@ -57,10 +57,9 @@ class Game:
             ],
         }[field]
         assert command["worte"] == len(words)
-        return "[villagestudio]: PEEK 0x%08X: %s" % (
-            command["peek"],
-            " ".join("%08X" % w for w in words),
-        )
+        # the bridge writes a word whose highest bit is set with eight F before it
+        shown = ("%08X" % (w if w < 1 << 31 else w | 0xFFFFFFFF << 32) for w in words)
+        return "[villagestudio]: PEEK 0x%08X: %s" % (command["peek"], " ".join(shown))
 
     @property
     def told(self):
@@ -96,6 +95,17 @@ def test_whoever_is_held_up_on_his_way_hears_his_order_again():
     # neither the one who strikes the lord already nor the one who walks
     assert game.told == [(2, [10, 11], LORD)]
     assert len(game.questions) == 2  # and she looks again in the same question
+
+
+def test_who_fights_somebody_with_a_high_running_number_hears_his_order_again_too():
+    """Units born late in a match have running numbers past 32767 (0x9D7B in probe 49, tick 11,876)."""
+    game = Game(u10=(2, FIGHTS, OTHER), u11=(2, FIGHTS, LORD))
+    game.mark = 0x9D7B
+    hand = press(game, p2=dict.fromkeys((10, 11), AT_LORD))
+    hand.turn(100)
+    hand.turn(100 + SOON)
+    assert game.told == [(2, [10], LORD)] and hand.struck(2) == {LORD: SOON}
+    assert hands.peeked("00000007 FFFFFFFF9D7B01F2") == [7, 0x9D7B01F2]
 
 
 def test_many_who_are_held_up_hear_it_in_parts_so_that_all_of_them_have_him_as_their_target():
