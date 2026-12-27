@@ -4,6 +4,7 @@ Four places as in the team match of 24.12.2026: the human (1) and SamurAI (2) ag
 The pictures come from the real ai/brain/situation.py, so the two files are tested together."""
 
 import importlib.util
+import types
 from pathlib import Path
 
 import pytest
@@ -253,6 +254,19 @@ def test_for_a_strike_that_comes_before_her_workplaces_she_takes_the_peasants_th
     over = dict(after_guard(archers=0, idle=-3, strikers_waiting=15), strike_peasants=4)
     assert army.recruit(over) is None
     assert army.recruit(dict(after_guard(idle=3), strike_peasants=1))[:2] == (army.ASSASSIN, 3)
+
+
+def test_the_slaves_who_open_a_castle_for_her_assassins_are_recruited_after_them():
+    s = dict(castle(archers=army.GUARD_SIZE, slaves=30, coming_slaves=2), opening=(NEAREST, 26, 9))
+    need = {"purpose": "strike", "unit_type": SLAVE, "against": NEAREST, "what": "moat"}
+    # who has gone out does not count, nine are at home and two on their way there
+    assert army.needs(s) == [need | {"size": 26, "missing": 15}]
+    assert army.recruit(s)[:2] == (SLAVE, army.WAVE)
+    # also from the last peasants: her assassins wait for them as for each other
+    assert army.recruit(dict(s, idle_peasants=1))[:2] == (SLAVE, 1)
+    both = army.needs(dict(s, strike=STRIKE, strikers_waiting=3))
+    assert [(n["unit_type"], n["missing"]) for n in both] == [(army.ASSASSIN, 12), (SLAVE, 15)]
+    assert army.needs(dict(s, opening=(NEAREST, 11, 9))) == army.needs(dict(s, opening=None)) == []
 
 
 def test_with_peasants_nobody_waits_for_slaves_come_before_her_assassins():
@@ -716,6 +730,31 @@ def every_kind_of_order():
     yield from hunting()
     # her slaves at the moat of her ring
     yield from army.Council().decide(dict(picture(others=slaves()), moat=moat(6)))
+    # and those who open the castle of an enemy for her assassins
+    yield from behind_slaves()[1]
+
+
+BEHIND_WATER = Ground(
+    (120, 120), (350, 290), moats={(x, y) for x in (200, 201) for y in range(120, 291)}
+)
+MONTH = 800
+
+
+def behind_slaves():
+    """(her council, its orders) while her slaves open the castle of the nearest enemy, that lies behind water, for sixteen of
+    her assassins: as they set off, and when all of them stand where they were to wait for each other."""
+    council, men, spades = army.Council(), list(range(201, 217)), list(range(301, 321))
+    at, orders = dict.fromkeys(men + spades, HOME), []
+    for tick in (EARLY, EARLY + MONTH, EARLY + MONTH + 40, EARLY + MONTH + 80):
+        others = [unit(nr, HERS, army.ASSASSIN, at[nr]) for nr in men]
+        others += [unit(nr, HERS, SLAVE, at[nr]) for nr in spades]
+        s = picture((), others=[*others, THE_LORD], tick=tick)
+        s = dict(s, houses={}, stake=9000, fills=True, idle=men + spades)
+        s = dict(s, spades=council.spades(s))
+        orders += council.decide(dict(s, scene=BEHIND_WATER.looks(s)))
+        ((squad,), (crew,)) = council.strikes.squads, council.strikes.sappers.values()
+        at = dict.fromkeys(men, squad.gather) | dict.fromkeys(spades, crew.gather)
+    return council, orders
 
 
 def test_every_order_tells_its_reason_and_the_numbers_it_rests_on():
@@ -1003,7 +1042,92 @@ def test_without_a_moat_her_slaves_go_home_again():
     assert ("guard", SLAVES, FRONT) in short(orders) and council.diggers == set()
 
 
-def test_a_slave_at_the_moat_goes_on_no_raid():
+def test_who_opens_a_castle_goes_on_no_raid_and_does_not_dig():
+    council, orders = behind_slaves()
+    (crew,) = council.strikes.sappers.values()
+    told = [o for o in orders if set(o["units"]) & set(crew.units)]
+    assert {o["mode"] for o in told} == {"strike"} and told[-1]["verb"] == "fill"
+    assert told[-1]["to"] == crew.lane.stages[0].order and told[-1]["because"]["place"] == NEAREST
+    s = with_houses(picture((), others=slaves(units=crew.units)), HIS_GRANARY, HIS_MARKET)
+    rest = council.without_diggers(s)["army"]["raiders"]
+    assert len(crew.units) >= 12 and not set(rest) & set(crew.units)
+
+
+def test_slaves_at_home_without_a_raid_or_a_ditch_can_open_a_castle():
+    council, s = army.Council(), with_slaves()
+    assert council.spades(s) == SLAVES
+    council.diggers, council.raids.goals, council.raids.out = {61}, {62: 45}, {63}
+    s["positions"][64] = off(HOME, army.raid.WAITING + 5)
+    assert council.spades(s) == [65, 66]
+    assert council.spades(dict(s, blind=True)) == council.spades(dict(s, home=None)) == []
+
+
+def test_slaves_the_next_strike_takes_wait_for_it_with_her_assassins():
+    aims, council = army.strike.aims, army.Council()
+    later = aims.Aim(NEAREST, "lord", 6, 900.0, 1500.0, slaves=9)
+    plan = aims.Plan(None, later, 0, 0.5, 9)
+    council.strikes.plan, council.strikes.planned = lambda _s: plan, (EARLY, frozenset(), plan)
+    seen = with_houses(picture((), others=assassins() + slaves()), HIS_GRANARY, HIS_MARKET)
+    orders = []
+    for tick in range(EARLY, EARLY + 400, 40):
+        orders += council.decide(dict(seen, tick=tick, spades=council.spades(seen)))
+    # no raid takes them away meanwhile, and nobody tells them twice
+    assert not council.raids.goals and council.strikes.spades == SLAVES
+    assert [(o["verb"], sorted(o["units"]), o["because"]["reason"]) for o in orders[:1]] == [
+        ("guard", sorted(ASSASSINS + SLAVES), "gather_for_strike")
+    ]
+    assert not [o for o in orders[1:] if set(o["units"]) & set(SLAVES)]
+
+
+def test_who_has_gone_to_a_moat_has_not_fallen_on_a_raid():
+    council, seen = army.Council(), with_slaves(moat=moat(4))
+    council.decide(dict(seen, moat=None))
+    council.decide(dict(seen, tick=EARLY + 40))
+    council.decide(dict(seen, tick=EARLY + 80))
+    assert council.diggers == set(SLAVES[:4]) and council.raids.tally["lost"] == 0
+    gone = dict(seen, tick=EARLY + 120, army=dict(seen["army"], raiders=SLAVES[:5]))
+    council.decide(gone)
+    assert council.raids.tally["lost"] == 1
+
+
+def test_who_has_gone_to_open_a_castle_has_not_fallen_on_a_raid_either():
+    council, seen = army.Council(), with_slaves()
+    council.decide(seen)
+    council.decide(dict(seen, tick=EARLY + 40))
+    council.strikes.decide = lambda _s: []
+    council.strikes.sappers[1] = types.SimpleNamespace(units=SLAVES[:4], ground=None)
+    council.decide(dict(seen, tick=EARLY + 80))
+    assert council.raids.tally["lost"] == 0
+    gone = dict(seen, tick=EARLY + 120, army=dict(seen["army"], raiders=SLAVES[:5]))
+    council.decide(gone)
+    assert council.raids.tally["lost"] == 1
+
+
+def test_slaves_who_are_done_with_his_moat_go_on_as_a_raid_does():
+    council, s = army.Council(), with_houses(with_slaves(), HIS_GRANARY)
+    council.decide(s)
+    s = dict(s, tick=EARLY + 40, positions=s["positions"] | dict.fromkeys(SLAVES, (262, 150)))
+
+    def done(_s):
+        council.strikes.freed = SLAVES[:3]
+        return []
+
+    council.strikes.decide = done
+    orders = council.decide(s)
+    # in the middle of his castle they go at a house of his, and nobody calls them home
+    assert council.raids.out == set(SLAVES[:3])
+    assert {nr for o in orders if o["mode"] == "raid" for nr in o["units"]} == set(SLAVES[:3])
+
+
+def test_who_did_not_hear_that_he_is_to_fill_in_a_moat_is_told_once_more():
+    council, s, water = army.Council(), with_slaves(), (230, 200)
+    s["at_ease"] = set(SLAVES[:2])  # the others are at it
+    assert not council._lost(s, 61, "fill", water)
+    council.told[61] = council.told[63] = [council.pictures - army.UNHEARD, None, 0]
+    assert council._lost(s, 61, "fill", water) and not council._lost(s, 63, "fill", water)
+
+
+def test_a_slave_at_a_moat_goes_on_no_raid():
     council = army.Council()
     seen = with_houses(with_slaves(moat=moat(6)), HIS_GRANARY, HIS_MARKET)
     for tick in range(EARLY, EARLY + 400, 40):
@@ -1180,6 +1304,15 @@ def test_a_slave_who_has_come_to_a_stop_is_sent_at_a_house_before_he_walks_on():
     assert first[0] == [62, 63, 64] and first[1]["because"]["reason"] == "sets_out"
     assert (first[1]["verb"], first[1]["building"], first[1]["mode"]) == ("burn", 45, "raid")
     assert (stay, walk) == (([61], near), (SLAVES[4:], far))
+    # an order at a house nobody can reach leaves them where they are: whoever had it and still stands there is told to walk
+    council.given, council.stood = dict.fromkeys(SLAVES, ("burn", 45)), dict(s["positions"])
+    council.stood[64] = off(HOME, 1)  # this one has come on a little and has stopped again
+    council.told = {nr: [council.pictures - army.UNHEARD, None, 0] for nr in SLAVES}
+    council.told[63][0] += 1  # and this one may still set off for the house
+    again, walk = council._sent_out(s, [(SLAVES[1:], far)])
+    assert again[0] == [63, 64] and walk == ([62, 65, 66], far)
+    council.given[62] = ("move", STAGE)
+    assert council._sent_out(s, [([62], far)])[0][1]["verb"] == "burn"
     # an assassin who stands walks as fast as ever
     s = dict(s, idle=ASSASSINS, positions=dict.fromkeys(ASSASSINS, HOME))
     s["army"] = dict(s["army"], raiders=[], melee=ASSASSINS)

@@ -159,8 +159,8 @@ def storming(men, chance=1.0, ready=True, runs=False, entry=(OUT, LORD_AT), at=O
 # --- when they set off, and for what ---
 
 
-def goes_for(what, men, enemy=HIS, waits=0.0):
-    return aims.Aim(enemy, what, men, 500.0, 1000.0, waits=waits)
+def goes_for(what, men, enemy=HIS, waits=0.0, slaves=0):
+    return aims.Aim(enemy, what, men, 500.0, 1000.0, waits=waits, slaves=slaves)
 
 
 def planned(*plans):
@@ -652,25 +652,31 @@ def test_houses_the_men_of_her_other_places_will_surely_fell_are_none_of_a_wave(
 
 
 @pytest.mark.parametrize(
-    "now, then, wave_, hunt, away, does",
+    "falls, now, then, wave_, hunt, away, does",
     [
-        (5, 4, 4, 4, 4, "_go_at_him"),
-        (4, 4, 4, 4, 4, "_go_at_him"),  # as much now as later: now
-        (4, 5, 3, 3, 3, "_go_in"),  # his lord later brings most: with the wave in the meantime
-        (4, 5, 0, 3, 3, None),  # there is none: they wait for the others
-        (4, 3, 5, 4, 4, "_go_in"),
-        (4, 3, 5, 6, 4, "_go_hunting"),
-        (4, 3, 5, 5, 4, "_go_in"),
-        (4, 6, 0, 5, 4, None),
-        (4, 3, 5, 5, 6, "_turn"),
-        (4, 3, 0, 0, 4, "_go_at_him"),  # another castle has to bring more, not as much
-        (-1, 0, 0, 0, 0, None),
+        (0, 5, 4, 4, 4, 4, "_go_at_him"),
+        (0, 4, 4, 4, 4, 4, "_go_at_him"),  # as much now as later: now
+        (0, 4, 5, 3, 3, 3, "_go_in"),  # his lord later brings most: with the wave in the meantime
+        (0, 4, 5, 0, 3, 3, None),  # there is none: they wait for the others
+        (0, 4, 3, 5, 4, 4, "_go_in"),
+        (0, 4, 3, 5, 6, 4, "_go_hunting"),
+        (0, 4, 3, 5, 5, 4, "_go_in"),
+        (0, 4, 6, 0, 5, 4, None),
+        (0, 4, 3, 5, 5, 6, "_turn"),
+        (0, 4, 3, 0, 0, 4, "_go_at_him"),  # another castle has to bring more, not as much
+        (0, -1, 0, 0, 0, 0, None),
+        # his houses fall with him: they count only as far as he lives on, whom they hunt counts in any case
+        (0.5, 4, 3, 7, 3, 3, "_go_at_him"),
+        (0.5, 4, 3, 9, 3, 3, "_go_in"),
+        (1, 4, 3, 99, 3, 3, "_go_at_him"),
+        (1, 4, 5, 9, 3, 3, "_go_in"),
+        (1, 4, 3, 0, 5, 3, "_go_hunting"),
     ],
 )
-def test_they_do_what_brings_most_for_a_tick(now, then, wave_, hunt, away, does):
+def test_they_do_what_brings_most_for_a_tick(falls, now, then, wave_, hunt, away, does):
     men, did = ring(8, OUT), []
     strikes = squad_at_work(men)
-    press = types.SimpleNamespace(reckoned=(now * 100, 1.0, 0.0, 100), ticks=100)
+    press = types.SimpleNamespace(reckoned=(now * 100, falls, 0.0, 100), ticks=100)
     strikes._storm = lambda *_told: press
     strikes._later = lambda *_told, **_more: then
     count = {1: 1} if wave_ else {}
@@ -1924,20 +1930,26 @@ def test_whom_the_others_call_stay_when_it_is_not_worth_it():
     assert strikes.squads[0].storm is None
 
 
-def test_those_at_work_at_his_houses_go_at_his_lord_as_soon_as_that_is_worth_more():
+@pytest.mark.parametrize(
+    ("falls", "stake", "go"),
+    [(False, {}, False), (False, {"stake": 20000}, True), (True, {}, True)],
+)
+def test_those_at_work_at_his_houses_go_at_his_lord_as_soon_as_that_is_worth_more(falls, stake, go):
     men = ring(16, OUT)
     strikes = squad_at_work(men)
     strikes.decide(picture(men))
     play(strikes, men, lambda _o: strikes.squads[0].wave == "works" and strikes.razes)
     before, squad = dict(strikes.goal), strikes.squads[0]
-    # now they know where he is. The houses are about to fall: for little more than these they do not leave them
-    s = dict(foes=BESIDE_HIM, enemy_lords={HIS: HIS_LORD})
+    # now they know where he is. The houses are about to fall: if he is to live on they leave them only for much more, but if
+    # he falls the houses fall with him
+    expect = strikes.aims.expect
+    if not falls:
+        strikes.aims.expect = lambda *told: (expect(*told)[0], 0.0, *expect(*told)[2:])
     squad.next = play.tick + 30
-    strikes.decide(picture(men, tick=play.tick + 30, **s))
-    assert squad.storm is None and strikes.goal == before
-    squad.next = play.tick + 60
-    strikes.decide(picture(men, tick=play.tick + 60, stake=20000, **s))
-    assert squad.storm and set(strikes.goal.values()) == {("lord", HIS_LORD)}
+    s = picture(men, tick=play.tick + 30, foes=BESIDE_HIM, enemy_lords={HIS: HIS_LORD}, **stake)
+    strikes.decide(s)
+    assert (squad.storm is not None) is go
+    assert strikes.goal == (dict.fromkeys(men, ("lord", HIS_LORD)) if go else before)
 
 
 def test_what_those_bring_who_are_at_work():
@@ -2039,16 +2051,17 @@ def test_what_her_other_places_tell_her():
             storms={HIS: at_him},
             wounds={HIS: 500},
             comes={HIS: [(300, 2)]},
+            opens=(HIS,),
         ),
         6: front(out={HIS: 3}, beside={HIS: 0.5}, storms={HIS: too}, wounds={HIS: 70}),
     }
     s = strike.heard(fronts, 2)
     assert s["struck"] == {HIS: 10, OTHER: 1} and s["wounds"] == {HIS: 570}
-    assert s["beside"] == {HIS: 2.5} and s["comes"] == {HIS: [(300, 2)]}
+    assert s["beside"] == {HIS: 2.5} and s["comes"] == {HIS: [(300, 2)]} and s["opens"] == {HIS}
     those = s["stormed"][HIS]
     assert (those.men, those.ready, those.runs) == (8, False, True)
     assert those.chance == pytest.approx(0.6) and those.tiles == [OUT] * 5 + [(1, 1)] * 3
-    assert strike.heard({2: fronts[2]}, 2) == {name: {} for name in s}
+    assert strike.heard({2: fronts[2]}, 2) == {name: {} for name in s} | {"opens": set()}
 
 
 def test_those_of_her_other_places_who_are_on_the_way_are_worth_waiting_for():
@@ -2309,6 +2322,10 @@ def test_a_felled_house_is_counted_and_its_men_go_on():
     strikes = at_work(ring(2, (230, 216)), 1)
     strikes.decide(picture(ring(2, (230, 216)), houses=left, tick=LATE + 30))
     assert strikes.tally["razed"] == {}
+    # nor are those they stood at when his lord fell, and with him all he had
+    strikes = at_work(men, 1)
+    strikes.decide(picture(men, houses=(), tick=LATE + 30, keeps={ME: HOME}, lord=None))
+    assert strikes.tally["razed"] == {} and strikes.squads == []
 
 
 def test_a_house_that_falls_frees_its_own_men_only():
@@ -2939,3 +2956,271 @@ def test_an_enemy_whose_lord_is_not_seen_is_not_beaten():
     strikes = squad_at_work(men)
     strikes.decide(picture(men, lord=None))
     assert [squad.enemy for squad in strikes.squads] == [HIS]
+
+
+# --- a castle only water shuts: slaves open it for them (sappers.py) ---
+
+WATER = {(x, y) for x in (230, 231) for y in range(140, 270)}  # between her keep and his castle
+ISLAND = Ground((150, 140), (279, 269), moats=WATER)
+SPADES = list(range(301, 314))  # so many slaves does it take there (aims.py)
+SLAVE = 71
+
+
+def by_water(men=(), slaves=HOME, scene=None, ground=ISLAND, **more):
+    """The picture with her slaves on this tile, or {slave: tile}. They are at home as long as nobody says otherwise."""
+    at = men if isinstance(men, dict) else dict.fromkeys(men, HOME)
+    slaves = slaves if isinstance(slaves, dict) else dict.fromkeys(SPADES, slaves)
+    usual = {"enemy_lords": {HIS: HIS_LORD}, "houses": (), "stake": 9000, "fills": True}
+    s = picture(at, **{**usual, "spades": sorted(slaves), **more})
+    s["positions"] |= slaves
+    s["army"] = dict(s["army"], raiders=sorted(slaves))
+    s["scene"] = scene or ground.looks(s)
+    return s
+
+
+MEN = range(101, 117)
+
+
+def test_who_has_to_wait_for_slaves_asks_for_them_and_keeps_those_who_are_there():
+    later = goes_for("lord", 16, slaves=13)
+    strikes, _ = planned(aims.Plan(None, later, 0, 0.5, 13))
+    s = by_water(MEN, dict.fromkeys(SPADES[:5], HOME))
+    assert strikes.offer(s) is None and strikes.wants_slaves(s) == (HIS, 13, 5)
+    assert strikes.decide(s) == [] and strikes.out == set() and strikes.waits_against() == HIS
+    assert strikes.spades == SPADES[:5] and strikes.slaves == set(SPADES[:5])
+    # they go as soon as the last of them is there
+    strikes.aims.way = lambda *_a: aims.Aims().way(by_water(MEN), HIS, HOME)
+    strikes.decide(by_water(MEN, tick=LATE + 30))
+    assert strikes.out == set(MEN) and strikes.sappers[HIS].units == SPADES and not strikes.spades
+
+
+def test_slaves_do_not_wait_for_men_who_are_still_missing():
+    """Until these are there they may go at his houses: a raid is shorter than the raising of ten assassins."""
+    strikes, _ = planned(aims.Plan(None, goes_for("lord", 20, slaves=13), 20, 0.5, 13))
+    s = by_water(MEN)
+    assert strikes.decide(s) == [] and strikes.spades == [] and strikes.slaves == set()
+    assert strikes.offer(s) == (HIS, 20, "lord") and strikes.wants_slaves(s) == (HIS, 13, 13)
+
+
+def test_nobody_wants_slaves_where_none_is_missing():
+    for plan in (aims.Plan(), aims.Plan(goes_for("houses", 6)), aims.Plan(None, WAITS, 10, 0.5)):
+        strikes, _ = planned(plan)
+        assert strikes.wants_slaves(by_water(MEN)) is None
+    assert strike.Strikes().wants_slaves(dict(by_water(MEN), houses=None)) is None
+
+
+WAITS = goes_for("lord", 10, waits=600)
+
+
+def opened(men=MEN, **more):
+    """Her strikes at the picture at which slaves and assassins set off together for a castle in the water, and that picture."""
+    strikes = strike.Strikes()
+    s = by_water(men, **more)
+    return strikes, s, strikes.decide(s)
+
+
+def test_they_set_off_together_each_on_a_way_of_their_own():
+    strikes, s, orders = opened()
+    (squad,), crew = strikes.squads, strikes.sappers[HIS]
+    assert squad.units == list(MEN) and crew.units == SPADES
+    assert why(orders) == {"strike_gathers": 16, "strike_sappers": 13}
+    assert {enemy for *_, enemy in orders} == {HIS} and strikes.lanes == [
+        (HIS, "goes", SPADES, crew)
+    ]
+    assert strikes.front(s).opens == (HIS,) and strikes.slaves == set(SPADES)
+    # both of them stop before the water
+    assert squad.gather[0] < 230 > crew.gather[0]
+    # and it is said once
+    strikes.decide(dict(s, tick=LATE + 32))
+    assert strikes.lanes == []
+
+
+def test_no_more_slaves_go_than_it_takes():
+    strikes, _, orders = opened(slaves=dict.fromkeys([*SPADES, 401, 402], HOME))
+    assert strikes.sappers[HIS].units == SPADES and why(orders)["strike_sappers"] == len(SPADES)
+
+
+def test_who_is_under_way_already_is_not_at_home_any_more():
+    strikes, s, _ = opened()
+    more = {**dict.fromkeys(SPADES, (170, 200)), **dict.fromkeys([401, 402], HOME)}
+    s = by_water(MEN, more)
+    assert strikes._spades(s) == [401, 402] and strikes._opens(s) == {HIS}
+    assert strikes._opens(dict(s, opens={OTHER})) == {HIS, OTHER}
+
+
+def test_whoever_chooses_next_knows_whose_castles_are_being_opened_and_who_is_left_for_it():
+    strikes, _, _ = opened()
+    asked = []
+    strikes.aims.choose = lambda s, *_a: asked.append((s["opens"], s["spades"])) or aims.Plan()
+    slaves = dict.fromkeys(SPADES, OUT) | dict.fromkeys([401, 402], HOME)
+    s = by_water(dict.fromkeys(MEN, OUT), slaves, opens={OTHER}, tick=LATE + strike.SURVEY)
+    assert strikes.wants_slaves(s) is None
+    assert asked == [({HIS, OTHER}, [401, 402])]
+
+
+def stands(strikes, men=None, slaves=None, later=1000, scene=None, **more):
+    """The orders when all of them stand where they were to gather, so many ticks later."""
+    (squad,), crew = strikes.squads, strikes.sappers.get(HIS)
+    men = men or dict.fromkeys(squad.units, squad.gather)
+    slaves = slaves or dict.fromkeys(SPADES, crew.gather if crew else OUT)
+    s = by_water(men, slaves, scene, tick=squad.sent + later, spades=[], **more)
+    s["idle"] = sorted(s["positions"])
+    return s, strikes.decide(s)
+
+
+def test_the_slaves_go_in_when_most_of_the_men_stand_out_of_sight_before_his_castle():
+    strikes, _, _ = opened()
+    (squad,), crew = strikes.squads, strikes.sappers[HIS]
+    # three of four are there: less than march.TOGETHER
+    half = dict.fromkeys(MEN, squad.gather) | dict.fromkeys(MEN[:4], (180, 200))
+    _, orders = stands(strikes, half)
+    assert why(orders)["strike_sappers"] == 13 and crew.waits and strikes.lanes == []
+    _, orders = stands(strikes, later=1032)
+    assert squad.inside
+    _, orders = stands(strikes, later=1064)
+    assert why(orders)["strike_fills"] == 13 and [how for _, how, *_ in strikes.lanes] == ["begins"]
+    assert strikes.ground == [crew.ground] and crew.begun == LATE + 1064
+
+
+@pytest.mark.parametrize(
+    "there, waited, go",
+    [
+        (13, 0, True),
+        (12, 0, False),  # less than march.TOGETHER of 16
+        (1, strike.WAIT - 1, False),
+        (1, strike.WAIT, True),  # the others may have fallen on the way, or fight
+        (0, strike.WAIT, False),
+    ],
+)
+def test_the_slaves_wait_for_most_of_the_men_but_not_for_ever(there, waited, go):
+    strikes, s, _ = opened()
+    crew, asked = strikes.sappers[HIS], []
+    strikes.squads = [
+        strike.Squad(list(units), HIS, [OUT], LATE, inside=units == MEN[:there])
+        for units in (MEN[:there], MEN[there:])
+    ]
+    strikes._hides = lambda _s, squad: squad.inside and squad.units
+    crew.lead = lambda _s, ready: asked.append(bool(ready)) or []
+    for tick in (LATE, LATE + waited):
+        strikes._open(dict(s, tick=tick))
+    assert asked[-1] is go
+
+
+def test_a_squad_that_finds_no_cover_waits_no_longer_than_for_its_own_people():
+    strikes, _, _ = opened()
+    (squad,) = strikes.squads
+    squad.inside, squad.next = True, LATE + 1000
+    seen = types.SimpleNamespace(hidden=lambda _tile: False)
+    s = {"positions": dict.fromkeys(MEN, OUT), "scene": lambda: seen}
+    assert not strikes._hides(dict(s, tick=LATE + 1000 + strike.WAIT - 1), squad)
+    assert strikes._hides(dict(s, tick=LATE + 1000 + strike.WAIT), squad)
+    squad.inside = False
+    assert not strikes._hides(dict(s, tick=LATE + 9000), squad)
+
+
+def filling(**more):
+    """Both stand where they gather, and the slaves are at it."""
+    strikes, _, _ = opened(**more)
+    for later in (1000, 1032):
+        s, _ = stands(strikes, later=later)
+    assert strikes.sappers[HIS].begun
+    return strikes, s
+
+
+def dug(strikes):
+    """The scene when the lane is there."""
+    lane, made = strikes.sappers[HIS].lane, []
+
+    def scene():
+        if not made:
+            made.append(strike.sappers.through(ISLAND.looks(by_water(MEN))(), lane))
+        return made[0]
+
+    return scene
+
+
+def test_while_they_fill_nobody_else_goes_anywhere_and_behind_them_all_go_in_at_once():
+    strikes, s = filling()
+    for later in (1064, 1400):
+        _, orders = stands(strikes, later=later)
+        assert why(orders)["strike_fills"] == 13 and strikes.storms == [] and strikes.squads
+        assert why(orders).get("strike_leaves", 0) == why(orders).get("strike_lord", 0) == 0
+    scene, crew = dug(strikes), strikes.sappers[HIS]
+    _, orders = stands(strikes, later=1432, scene=scene)
+    assert strikes.lanes == [(HIS, "open", SPADES, crew)] and strikes.sappers == {}
+    assert strikes.freed == SPADES and strikes.slaves == set() and strikes.ground == []
+    assert [how for _, how, *_ in strikes.storms] == ["begins"] and len(strikes.squads) == 1
+    assert strikes.aims.lanes == {HIS: [1, 1]} and strikes.aims.opens(HIS) == 1
+    # the storm leads over the lane
+    assert set(crew.lane.tiles) & set(strikes.squads[0].storm.way)
+
+
+def test_when_all_of_them_have_fallen_the_men_think_anew_and_she_knows_it_for_the_next_time():
+    strikes, s = filling()
+    gone = dict(s, tick=s["tick"] + 32)
+    gone["army"] = dict(s["army"], raiders=[])
+    gone["positions"] = {nr: tile for nr, tile in s["positions"].items() if nr in MEN}
+    strikes.decide(gone)
+    assert [(how, units) for _, how, units, _ in strikes.lanes] == [("shut", [])]
+    assert strikes.aims.lanes == {HIS: [1, 0]} and strikes.aims.opens(HIS) == 0.5
+    assert strikes.sappers == {} and strikes.squads[0].next > gone["tick"], "they have thought"
+
+
+@pytest.mark.parametrize("done", ["open", "shut"])
+def test_as_soon_as_the_slaves_are_done_the_men_think_anew_about_a_castle_that_is_another_now(done):
+    strikes, s = filling()
+    (squad,), crew = strikes.squads, strikes.sappers[HIS]
+    squad.next, strikes.aims.ways[HIS] = s["tick"] + 900, "the way before the water"
+    crew.lead = lambda *_told: setattr(crew, "done", done) or []
+    strikes._open(s)
+    assert squad.next == s["tick"] and HIS not in strikes.aims.ways
+
+
+@pytest.mark.parametrize(
+    "waits, begun, think",
+    [(False, None, True), (True, None, False), (False, LATE, False)],
+)
+def test_before_his_castle_they_do_other_things_until_the_slaves_have_come(waits, begun, think):
+    strikes, asked = squad_at_work(dict.fromkeys(MEN, OUT)), []
+    strikes._think = lambda *_told: asked.append("they think")
+    strikes.sappers[HIS] = types.SimpleNamespace(waits=waits, begun=begun, units=SPADES)
+    s = by_water(dict.fromkeys(MEN, OUT), OUT)
+    strikes._at_his_castle(s, strikes.squads[0], {})
+    assert bool(asked) is think
+
+
+def test_without_anybody_who_goes_in_behind_them_the_slaves_have_nothing_to_do_there():
+    strikes, s = filling()
+    left = {nr: tile for nr, tile in s["positions"].items() if nr not in MEN}
+    s = by_water({}, left, tick=s["tick"] + 32, spades=[])
+    assert strikes.decide(s) == [] and strikes.freed == SPADES and strikes.sappers == {}
+    assert [how for _, how, *_ in strikes.lanes] == ["shut"]
+    assert strikes.aims.lanes == {}, "that says nothing about the water"
+    # it is said once
+    strikes.decide(dict(s, tick=s["tick"] + 32))
+    assert strikes.freed == strikes.lanes == []
+
+
+def test_nobody_leaves_a_castle_that_slaves_are_opening(monkeypatch):
+    asked = []
+    for opens, more in ((), 1), ({HIS}, 0):
+        strikes = squad_at_work(dict.fromkeys(MEN, OUT))
+        monkeypatch.setattr(
+            strikes, "_elsewhere", lambda s, men, enemy: asked.append(men) or (0, None)
+        )
+        asked.clear()
+        strikes.decide(by_water(dict.fromkeys(MEN, OUT), {}, fills=False, opens=opens))
+        assert len(asked) == more, opens
+
+
+def test_the_way_to_a_castle_they_open_leads_before_the_water():
+    """A squad that sets out later, or anew, goes where the others wait for the lane."""
+    strikes, s, _ = opened()
+    route, far = strikes._route(s, MEN, HIS, goes_for("lord", 16))
+    assert route[-1] == strikes.squads[0].gather and far > 0
+    # nobody can tell from where they are now whether slaves could open it: these are at it
+    under_way = dict(s, positions=s["positions"] | dict.fromkeys(MEN, (170, 200)))
+    assert strikes._route(under_way, MEN, HIS, goes_for("lord", 16))[0][-1] == route[-1]
+    strikes.sappers.clear()
+    away = dict(s, home=(150, 262), fills=False)
+    assert strikes._route(away, MEN, HIS, goes_for("lord", 16)) != (route, far)

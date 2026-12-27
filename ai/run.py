@@ -143,7 +143,7 @@ HER_COMPUTER = (
     SAMURAI - 1
 )  # source: measured 24.12.2026 - the Rat read aiType 2 and computer player (currentAI) 1; hers by the same rule
 # what an order for her units goes at, for hands.order; the verbs not named here are walks to a tile
-WHAT = {"attack": "unit", "burn": "building", "raze": "building", "dig": "dig"}
+WHAT = {"attack": "unit", "burn": "building", "raze": "building", "dig": "dig", "fill": "fill"}
 SLOW_LOOK = 0.5  # source: own choice SAI 26.12.2026 - seconds: a look that took her so long is written down (slow)
 # source: own choice SAI 26.12.2026, not measured - Daniel's to decide: ticks after which she looks at her fighters again while
 # she is at work on a castle. Without such work the lists of a place lay 32 to 38 ticks apart (middle of each match,
@@ -370,7 +370,11 @@ LORD_HEALTH = army.FIGHT["health"][army.LORD]
 HEAT = 8
 LEVELS = {"tax": "die Steuer", "rations": "die Rationen"}
 # what a strike goes at (ai/brain/aims.py) in her lines, as who is there and as whom they go at
-AIMS = {"lord": ("der Lord", "den Lord"), "houses": ("die Gebäude", "die Gebäude")}
+AIMS = {
+    "lord": ("der Lord", "den Lord"),
+    "houses": ("die Gebäude", "die Gebäude"),
+    "moat": ("sein Burggraben", "seinen Burggraben"),
+}
 PURPOSE_TEXT = {  # what a purpose is called in her lines (ai/record/record.py PURPOSES)
     "keep_guard": "Wache am Bergfried",
     "defence": "Abwehr gegen Platz %d (sein Heer auf dem Weg zu ihr oder seine Brandstifter an ihren Gebäuden)",
@@ -432,7 +436,8 @@ class Player:
     `lock(tick, units, place)` is told the units of every view she leads fighters in, before her orders go out: the
     command channel's lord lock needs them to know the lords (her starter hands in selfaware.execution.lordschutz).
     `seat_kept` is False when her starter could not give the eye its order: then the eye would hand every computer
-    place she takes back to its computer player at once, and she takes none."""
+    place she takes back to its computer player at once, and she takes none.
+    `fills`: the bridge of this game knows the order for slaves to fill in a moat (hands.fills_moats)."""
 
     def __init__(
         self,
@@ -458,6 +463,7 @@ class Player:
         board=None,
         clock=time.perf_counter,
         aside=(),
+        fills=False,
     ):
         self.aside = frozenset(aside)  # places that are nobody to her, whoever sits there (--aside)
         self.send, self.table, self.read_file, self.say = self.watched(send), table, read_file, say
@@ -473,6 +479,8 @@ class Player:
         self.learnt = [] if learnt is None else learnt
         # whether she may set her fletchers to crossbows (ai/samurai/ai.json, "retool_fletchers"; crossbows_pay)
         self.retool = retool
+        # whether this game's bridge knows the order to fill in a moat (hands.fills_moats): only then slaves open a castle for her
+        self.fills = fills
         # place of hers -> {house its slaves go to light: how likely it is lit}: shared by all her places of a match,
         # so that what one of them goes at counts in what the others plan. A Player of its own has a board of its own
         self.board = {} if board is None else board
@@ -692,6 +700,7 @@ class Player:
         # and who had a post at her view before
         self.his_raised, self.raised_was, self.posts = {}, 0, set()
         self.at_once = 0  # the most assassins of hers who lived at one view (his_assassins)
+        self.lords = set()  # the enemies whose lord she has seen (situation.read)
         # the houses of hers that lost health with nobody to be seen there: [(tick, tile, how much)] of the last round of blows,
         # and what each had at her view before
         self.struck_houses, self.house_health = [], {}
@@ -1477,7 +1486,9 @@ class Player:
         # - by the list's own tick: it is read some ticks after the view (the seventh checker's U16)
         moves = self.watch.look(seen["tick"], units) if units else None
         stuck = self.watch.stuck
-        picture = situation.read(view, units, self.standing(view), self.slot, moves, stuck)
+        keeps = self.standing(view)
+        picture = situation.read(view, units, keeps, self.slot, moves, stuck, self.lords)
+        self.lords.update(picture["lord_tiles"])
         self.sighted(tick, picture)
         self.foes = [self.castles[place] for place in picture["enemies"] if place in self.castles]
         # the army of each enemy that would have taken most of her men, of all he has had in the field in this
@@ -1491,7 +1502,8 @@ class Player:
             self.see_fall(picture, units)
         if seen and picture["home"] is not None:
             listed = seen["buildings"]
-            picture["houses"] = raid.houses(listed, picture["enemies"])
+            standing = [enemy for enemy in picture["enemies"] if enemy in picture["keeps"]]
+            picture["houses"] = raid.houses(listed, standing)
             mine = layout.tiles_of(listed, self.slot)
             picture["torches"] = army.torches(units or (), picture["enemies"], mine)
             picture["estate"] = mine
@@ -1523,6 +1535,7 @@ class Player:
         picture["lord_guard"] = None if safe else army.guard.wanted(picture)
         picture["moat"] = self.moat()
         picture["means"] = self.means(view, picture)
+        picture["fills"], picture["spades"] = self.fills, self.council.spades(picture)
         self.survey(view, picture, seen)
         return picture
 
@@ -1710,7 +1723,9 @@ class Player:
         """The map of ways for her raids and her strikes, as far as it is due, and what they have to fear on it. When the game
         does not answer, nobody sets off until she asks again, a game month later."""
         tick, picture["scene"] = view["tick"], None
-        if picture["houses"] is None or not any(e in picture["keeps"] for e in picture["enemies"]):
+        # with the last of them beaten those who are out against him are still to hear it (Strikes.decide)
+        goals = any(e in picture["keeps"] for e in picture["enemies"]) or self.council.strikes.squads
+        if picture["houses"] is None or not goals:
             return
         if self.roads.map is None:
             # Whom she raises goes by what there is to have (ai/brain/aims.py): so from the post on where they are raised, and once
@@ -1720,14 +1735,14 @@ class Player:
             post = situation.owned(view["buildings"], self.slot).get(army.POST_TYPE)
             if not (men or post) or not (picture["houses"] or picture["lord_tiles"]):
                 return
+        def ask(low, high):
+            return self.hands.ground(self.read_file, low, high)
+
         try:
-            self.roads.look(
-                tick,
-                seen["buildings"],
-                self.foes,
-                lambda low, high: self.hands.ground(self.read_file, low, high),
-                seen.get("flames"),
-            )
+            self.roads.look(tick, seen["buildings"], self.foes, ask, seen.get("flames"))
+            if self.roads.map is not None:
+                for sides in self.council.strikes.ground:  # where her slaves fill in a moat at this moment
+                    self.roads.again(sides, ask)
         except (hands.NoAnswer, ValueError):
             self.note("event", tick, name="ways_unknown")
         if self.roads.map is None:
@@ -3051,6 +3066,7 @@ class Player:
         waiting = army.strike.strength(strikes.waits(latest), latest.get("health", {}))
         reckoned["strikers_waiting"] = round(waiting)
         reckoned["strike_peasants"] = fire if strikes.first(latest) else free
+        reckoned["opening"] = strikes.wants_slaves(latest)
         rested = self.council.without_diggers(latest)
         reckoned["raiders_waiting"] = self.council.raids.waits(rested)
         reckoned["diggers"] = len(self.council.diggers)
@@ -3201,6 +3217,8 @@ class Player:
         strikes = self.council.strikes
         for squad in strikes.sent:
             self.sets_off(tick, picture, squad)
+        for enemy, how, units, crew in strikes.lanes:
+            self.sappers_out(tick, enemy, how, units, crew)
         self.storms_out(tick, strikes.storms)
         for enemy, units, count, gain in strikes.waves:
             goals = [
@@ -3377,6 +3395,47 @@ class Player:
             ],
         )
 
+    def sappers_out(self, tick, enemy, how, units, crew):
+        """What becomes of the slaves who open a castle for her assassins (ai/brain/sappers.py): they set off, they go in, and whether
+        the lane is through."""
+        lane, men = crew.lane, len(units)
+        fields = {"units": list(units), "against": enemy}
+        left = {0: "lebt keiner mehr", 1: "lebt noch einer"}.get(men, "leben noch %d" % men)
+        fall = crew.plan.lost if how == "goes" else lane.lost
+        numbers = "Dafür brauchen sie rund %d Takte am Wasser, und etwa %d von ihnen fallen dabei." % (
+            round(lane.ticks),
+            round(fall),
+        )
+        if how in ("goes", "begins"):
+            fields.update(lane=[list(tile) for tile in lane.tiles], ticks=round(lane.ticks))
+            fields["fall"] = round(fall, 1)
+        if how == "goes":
+            fields["gather"] = list(crew.gather)
+            line = (
+                "%d Sklaven ziehen mit gegen Platz %d. Kein Weg führt dort zu seinem Lord, auch nicht über die Mauern, denn "
+                "sein Burggraben hat keine Lücke. Sie warten bei (%d,%d) auf die Meuchelmörder und schütten dann eine Gasse "
+                "von %d Grabenfeldern zu. %s Dahinter gehen die Meuchelmörder hinein."
+                % (men, enemy, *crew.gather, len(lane.tiles), numbers)
+            )
+        elif how == "begins":
+            line = (
+                "Die Meuchelmörder stehen bei Platz %d in Deckung. %d Sklaven gehen jetzt an seinen Burggraben und schütten "
+                "%d Felder zu. %s" % (enemy, men, len(lane.tiles), numbers)
+            )
+        elif how == "open":
+            line = (
+                "Durch den Burggraben von Platz %d führt jetzt eine Gasse, der Weg zu seinem Lord ist frei. Von den Sklaven %s."
+                % (enemy, left)
+            )
+        else:
+            line = (
+                "Den Burggraben von Platz %d bekommen ihre Sklaven nicht mehr zugeschüttet. Von ihnen %s."
+                % (enemy, left)
+            )
+        self.say("Takt %d: %s" % (tick, line))
+        name = {"goes": "sent", "begins": "begin"}.get(how, how)
+        self.note("event", tick, name="sappers_" + name, **fields)
+
     def storms_out(self, tick, storms):
         """What became of her storms on enemy lords at this picture. From one that was played to its end she learns: how its losses
         stood to those she had reckoned goes into the file of her experience, for this match and for the later ones."""
@@ -3517,6 +3576,8 @@ class Player:
             "strike_hunts",
             "strike_lord",
             "strike_holds",
+            "strike_sappers",
+            "strike_fills",
         ):
             return  # raids_out and strikes_out have said it, once for a squad, a wave, a hunt and a storm
         if because["reason"] == "guards_lord":
@@ -3717,7 +3778,7 @@ class Player:
                 if what == "run":
                     line["runs"] = True
             else:
-                line[army.AIM[verb]] = list(aim) if what == "dig" else aim
+                line[army.AIM[verb]] = list(aim) if what in ("dig", "fill") else aim
             self.note("order", tick, **line, answer=told.answer)
             if told.answer == "no_way":
                 self.no_way[verb, tuple(aim)] = first
@@ -5603,6 +5664,15 @@ def game_trouble(bridge):
     return lines
 
 
+def fills_moats(bridge):
+    """Whether the bridge of this game knows the order for slaves to fill in a moat (hands.fills_moats)."""
+    try:
+        with io.open(os.path.join(bridge, "logik.lua"), encoding="utf-8", errors="replace") as f:
+            return hands.fills_moats(f.read())
+    except OSError:
+        return False
+
+
 def seat_order(slot, also=()):
     """Which seats the eye in the game keeps hers (ai/eye/eye.lua, keep_seats): the place Daniel named, whichever
     computer player sits there; else every place of her own kind, and the places she plays as well."""
@@ -5828,6 +5898,7 @@ def main(argv):
     table, game, head = building_table(), game_description(base), commit()
     game_key = "%s:%s" % (game.get("instance"), game.get("exe_bytes"))
     learnt = lessons(os.path.join(MATCHES, EXPERIENCE), game_key)  # one list for all her places
+    fills = fills_moats(bridge)
 
     def send(commands):
         """Through the command channel - but nothing into a game that has ended (ended() says why)."""
@@ -5874,6 +5945,7 @@ def main(argv):
             learnt=learnt,
             retool=retools(SELECTION),
             aside=aside,
+            fills=fills,
         )
 
     press = hands.Press(send)

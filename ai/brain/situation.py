@@ -215,11 +215,12 @@ def units_seen(table, me=None):
     return seen
 
 
-def read(view, units, keeps, me, moves=None, stuck=()):
+def read(view, units, keeps, me, moves=None, stuck=(), lords=()):
     """The picture for the place `me`. `units`: every unit of the map as {"nr", "owner", "type", "x", "y"}; None or
     empty when the list could not be had ("blind"). `keeps`: place -> (x, y) of the keeps that stand NOW; a place
     without one is nobody. `moves`: how the units have moved since her view before (watch.Watch.look), or None. `stuck`: those of
-    hers who stand short of their goal for good (watch.Watch.stuck): they have nothing to do either."""
+    hers who stand short of their goal for good (watch.Watch.stuck): they have nothing to do either. `lords`: the places whose
+    lord she has seen in this match."""
     players = {p["slot"]: p for p in view["players"]}
     her = players[me]
     others = sorted(place for place in keeps if place != me)
@@ -227,6 +228,11 @@ def read(view, units, keeps, me, moves=None, stuck=()):
     enemies = [place for place in others if players[place]["team"] != her["team"]]
     # only what anybody sees of a unit goes on from here, whatever else the list holds (health, targets)
     seen = [{key: u[key] for key in ("nr", "owner", "type", "x", "y")} for u in units or ()]
+    # An enemy whose lord has fallen is beaten that moment, though his keep and his men are there for some 300 ticks more
+    # (belege/2026-12-27_klettern/ergebnisse/k47_verluste_nach_dem_fall.txt): nobody goes at him any more, and his men are feared
+    # until they are gone. A lord who lives is in every list from the second one on (k48_lord_immer_in_der_liste.txt there)
+    living = {u["owner"] for u in seen if u["type"] == LORD}
+    beaten = [place for place in enemies if seen and place in lords and place not in living]
     mine = [u for u in seen if u["owner"] == me]
     own = [u for u in units or () if u["owner"] == me]  # with what units_seen() added for her own
     soldiers = [spot(u) for u in mine if u["type"] in MELEE + RANGED + (LORD,)]
@@ -333,7 +339,7 @@ def read(view, units, keeps, me, moves=None, stuck=()):
         "own_lord": next(
             ((spot(u), u["health"]) for u in own if u["type"] == LORD and "health" in u), None
         ),
-        "keeps": dict(keeps),
+        "keeps": {place: tile for place, tile in keeps.items() if place not in beaten},
         "gold": goods[GOLD],
         "wood": goods[WOOD],
         "stone": goods[STONE],

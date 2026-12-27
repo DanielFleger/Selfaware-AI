@@ -168,7 +168,13 @@ EVERY = 8  # source: measured 27.12.2026 (belege/2026-12-27_klicken) - ticks aft
 # him down in 5 of 5 storms, from the bad sides, too; walking all the way it was 1 of 3 from the same two sides
 AT_HIM = 3
 # How the bridge's order names what it goes at.
-AIMS = {"walk": "lauf", "unit": "ziel", "building": "gebaeude", "dig": "graben"}
+AIMS = {
+    "walk": "lauf",
+    "unit": "ziel",
+    "building": "gebaeude",
+    "dig": "graben",
+    "fill": "zuschuetten",
+}
 TO_A_TILE = ("walk", "run")  # the orders that lead to a tile
 # So many men at most hear one order to attack a unit. One order gives him as their target to as many of them as there are tiles two
 # away from him on his level; everybody else walks to a tile farther out and stands about there. source: the game's code,
@@ -267,6 +273,12 @@ def seat(player):
 def unknown_commands(bridge):
     """The command words of COMMANDS that a game's bridge does not know, from the text of its logik.lua."""
     return [word for word in COMMANDS if "cmd.%s ~= nil" % word not in bridge]
+
+
+def fills_moats(bridge):
+    """Whether a game's bridge knows the order for slaves to fill in a moat ("angriff" with "zuschuetten"), from the text of its
+    logik.lua. Without it she plays as well, only no castle behind water is opened (ai/brain/sappers.py)."""
+    return "a.zuschuetten" in bridge
 
 
 def loads_eye(bridge):
@@ -780,8 +792,8 @@ class Hands:
 
     def order(self, orders):
         """Her orders for units, all in one list: [(units, what, aim)] - what is "walk" or "run" to a tile, attack a "unit" or attack
-        a "building", each by its number, or "dig" the moat marked at a tile. For each of them, in their order, what became of it
-        (Told); NoAnswer when the bridge did not take every one of them into its queue.
+        a "building", each by its number, "dig" the moat marked at a tile or "fill" in the one that lies there. For each of them,
+        in their order, what became of it (Told); NoAnswer when the bridge did not take every one of them into its queue.
         The bridge gives the game one of them a tick. Handed over one by one, each waited for the answer to the one
         before it: the last of six came 20 to 33 ticks after the first at 40 ticks a second (befehle_warten.txt in
         belege/2026-12-26_raubzug) - too late for men who are to be at their houses together.
@@ -811,7 +823,7 @@ class Hands:
             if what == "run":
                 kept.append({"halten": {"nr": list(units), "x": aim[0], "y": aim[1]}})
                 continue
-            to, value = AIMS[what], list(aim) if what in ("walk", "dig") else aim
+            to, value = AIMS[what], aim if what in ("unit", "building") else list(aim)
             for part in in_parts(units) if what == "unit" else [list(units)]:
                 go.append({"player": self.slot, "angriff": {"einheiten": part, to: value}})
                 whose.append(len(told) - 1)
