@@ -656,12 +656,14 @@ def test_they_do_what_brings_most_for_a_tick(now, then, wave_, hunt, away, does)
     strikes._wave = lambda *_told: strike.Wave(count, wave_ * 100, 0.0, 100.0, {})
     strikes._prey = lambda *_told: {600: LORD_AT}
     strikes._hunt = lambda *_told: (hunt, "those")
-    strikes._elsewhere = lambda *_told: types.SimpleNamespace(rate=away)
+    strikes._elsewhere = lambda *_told: (away, types.SimpleNamespace(rate=away))
     for name in ("_go_at_him", "_go_hunting", "_go_in", "_turn"):
         setattr(strikes, name, lambda *_told, _name=name: did.append(_name))
     s, squad = picture(men, foes=BESIDE_HIM, enemy_lords={HIS: HIS_LORD}), strikes.squads[0]
     strikes._think(s, squad, strikes._houses(s, HIS))
     assert did == ([does] if does else [])
+    # that is what these eight have found there, and from afar it is worth no more to them (_elsewhere)
+    assert strikes.found == {HIS: (LATE, 8, max(now, then, wave_, hunt))}
     if not does:  # nothing here is worth it - or it is worth waiting for
         assert squad.poor == (then <= 0) and strikes.aims.bare == {HIS: LATE + strike.AVOIDED}
 
@@ -1380,9 +1382,46 @@ def test_where_the_foot_of_the_wall_is_under_fire_they_walk_there_and_are_told_t
 
     storm(strikes, men, look, ground=CUT_OFF, foes=BESIDE_HIM | archers)
     press = strikes.squads[0].storm
-    (foot,) = {tile for tile in press.entry if press.entry.count(tile) == 24}
+    foot = storm.scene.ahead(press.way)[-1]
     assert foot[0] == WALL_AT - 1 and apart(press.entry[0], foot) > strike.AHEAD
     assert sent == {foot} and all(apart(tile, foot) <= strike.AHEAD for tile in told_there.values())
+
+
+@pytest.mark.parametrize(("step", "early"), [(32, strike.AHEAD), (128, 9)])
+def test_over_his_wall_they_walk_on_her_way_and_it_is_reckoned_on_the_one_the_game_leads_them(
+    step, early
+):
+    # archers of his stand before the wall: she has them climb it at another place than the game does. The more ticks between two
+    # looks, the earlier they are told to attack him
+    archers = {700 + y: (ARCHER, (WALL_AT - 1, y)) for y in (185, 215)}
+    men, asked = ring(16, OUT), []
+    more = dict(ground=CUT_OFF, foes=BESIDE_HIM | archers, step=step)
+
+    def begins(**stormed):
+        strikes = squad_at_work(men)
+        strikes.looked = LATE - step
+        castle = strikes.aims.castle
+        strikes.aims.castle = lambda *told, **but: asked.append(told[2]) or castle(*told, **but)
+        storm(strikes, dict(men), lambda _o: strikes.squads[0].storm, **more, **stormed)
+        return strikes, strikes.squads[0].storm
+
+    strikes, press = begins()
+    scene, hers = storm.scene, press.way[press.last :]
+    led = scene.as_led(press.way, LORD_AT, press.last, early)
+    assert press.entry == led[press.last :] and press.entry in asked and hers not in asked
+    foot, there = scene.ahead(press.way)[-1], scene.ahead(press.entry)[-1]
+    assert apart(foot, there) > strike.AHEAD
+    assert {tuple(strikes.entry[nr][0][-2:]) for nr in men} == {(foot, hers[-1])}
+    # those of her other places go in on the way these walk, and reckon with the same
+    those = strikes.storms_at(men, {})[HIS]
+    assert those.entry == hers
+    other, too = begins(stormed={HIS: those._replace(chance=0.1)})
+    assert too.way[too.last :] == hers and too.entry == press.entry
+    assert {tuple(other.entry[nr][0][-2:]) for nr in men} == {(foot, hers[-1])}
+
+
+def test_she_reckons_with_the_order_to_attack_him_where_they_are_told():
+    assert (cover.AHEAD, cover.PACE) == (strike.AHEAD, strike.PACE)
 
 
 def test_they_go_around_his_wall_where_a_way_on_foot_leads_to_him():
@@ -1408,7 +1447,8 @@ def test_where_a_gate_farther_off_would_lead_them_around_a_house_leads_them_over
     hovel = houses[4]
 
     def led(_scene, start, goal):
-        starts.add(start)
+        if goal != LORD_AT:
+            starts.add(start)
         around = goal == LORD_AT or strike.off(goal, hovel) <= 3 and goal[0] > hovel.corner[0]
         return types.SimpleNamespace(climbs={} if around else {9: (373, 0)})
 
@@ -1423,7 +1463,8 @@ def test_where_a_gate_farther_off_would_lead_them_around_a_house_leads_them_over
     press = strikes.squads[0].storm
     assert {one[:3] for one in told_there.values()} == {("raze", 1, "strike_lord")}
     # asked is from where they are told so
-    assert {apart(start, press.entry[0]) for start in starts} == {strike.AHEAD}
+    foot = storm.scene.ahead(press.way)[-1]
+    assert {apart(start, foot) for start in starts} == {strike.AHEAD}
     assert all(apart(one[3], press.entry[0]) <= strike.AHEAD for one in told_there.values())
     # whoever is over is told to attack him, and so is everybody once the house has gone
     first, *others = men
@@ -1466,9 +1507,9 @@ def test_who_climbs_his_wall_somewhere_else_is_as_near_to_him_as_he_is():
     def step(*here):
         return strikes._gone(press, here, ())
 
-    # they climb at the north end of it: up to 20 tiles farther south it is as far to him, nine farther north six tiles more
-    assert [step(x, y + off) for off in (0, 9, 20, -9)] == [0, 0, 0, -6] and step(x - 5, y) == -5
-    assert [step(x + 2, y + off) for off in (0, 9, 20, -9)] == [over, over, over, over - 6]
+    # they climb at the north end of it: up to 20 tiles farther south it is as far to him, nine farther north eight tiles more
+    assert [step(x, y + off) for off in (0, 9, 20, -9)] == [0, 0, 0, -8] and step(x - 5, y) == -5
+    assert [step(x + 2, y + off) for off in (0, 9, 20, -9)] == [over, over, over, over - 8]
 
 
 def test_to_houses_behind_a_wall_they_do_not_gather_beyond_it():
@@ -1885,7 +1926,7 @@ def test_what_she_tells_her_other_places_of_her_own():
     entry = [OUT, LORD_AT]
     for units, chance, runs in ((at_him, 0.5, False), (ring(2, OUT, 501), 0.2, True)):
         squad = strike.Squad(sorted(units), HIS, [OUT], LATE, inside=True)
-        squad.storm = types.SimpleNamespace(chance=chance, ready=True, runs=runs, entry=entry)
+        squad.storm = types.SimpleNamespace(chance=chance, ready=True, runs=runs, way=entry, last=0)
         strikes.squads.append(squad)
     # one of those who walk has fallen since she looked after them last, and the two of the last storm
     del men[204]
@@ -2580,6 +2621,126 @@ def test_from_a_castle_that_was_not_worth_it_nobody_comes_back_at_once():
     ):
         now = dict(picture(men, houses=[hut]), tick=LATE + later)
         assert bool(strikes.aims.raids(now, HIS, HOME, [8], 8)) is thought_worth_it
+
+
+RICH = [house(21 + n, GRANARY, (170 + 8 * n, 250), owner=OTHER) for n in range(3)]
+WITHIN = (240, 160)  # behind the wall of CUT_OFF, out of sight of his lord
+
+
+@pytest.mark.parametrize("behind_it", [[], [house(9, HUT, (244, 164))]])
+def test_only_who_can_walk_away_goes_on_to_the_next_enemy(behind_it):
+    # a storm over his wall was broken off: some of them are over it already, and no order to walk leads them back
+    outside, within = ring(6, OUT), ring(9, WITHIN, first=201)
+    men = outside | within
+    strikes = squad_at_work(men)
+    for nr in men:  # they have waited there since
+        strikes._send(nr, ("out", men[nr]), [men[nr]])
+    s = picture(men, houses=[*behind_it, *RICH], enemies=[HIS, OTHER])
+    s["scene"] = CUT_OFF.looks(s)
+    offers, asked = strikes.aims.offers, set()
+    strikes.aims.offers = lambda *told: asked.add(told[3]) or offers(*told)
+    wave, waves = strikes._wave, []
+    strikes._wave = lambda *told: waves.append(wave(*told)) or waves[-1]
+    orders = strikes.decide(s)
+    assert asked == {len(outside)}
+    assert {squad.enemy: (squad.units, squad.inside) for squad in strikes.squads} == {
+        HIS: (sorted(within), True),
+        OTHER: (sorted(outside), False),
+    }
+    assert [squad.enemy for squad in strikes.sent] == [OTHER]
+    # both hear at once what to do: those outside set off, the others stay where they are
+    where = {enemy: (units, verb, tile) for units, verb, tile, _why, enemy in orders}
+    assert where[OTHER][:2] == (sorted(outside), "move") and where[OTHER][2][0] < WALL_AT
+    assert where[HIS] == (sorted(within), "move", WITHIN)
+    assert sorted(nr for units, *_ in orders for nr in units) == sorted(men)
+    assert strikes.goal == {nr: ("out", WITHIN) for nr in within}
+    # and these think at the next look of what to do now that they are alone
+    assert next(squad for squad in strikes.squads if squad.enemy == HIS).next == LATE
+    # whoever has left comes back only for more than that, however much better it looks from afar
+    [here] = waves
+    brings = here.gain / here.ticks if behind_it else 0.0
+    assert strikes.found == {HIS: (LATE, len(outside), brings)} and bool(brings) == bool(behind_it)
+    assert strikes._elsewhere(s, sorted(outside), OTHER)[0] <= brings
+
+
+@pytest.mark.parametrize("gather", [OUT, (172, 200)])
+def test_whoever_can_walk_back_to_where_they_gathered_can_leave(gather):
+    # however far from his castle that was
+    men = ring(3, OUT) | ring(2, WITHIN, first=201) | {301: (172, 150)}
+    s, squad = picture(men), types.SimpleNamespace(gather=gather, enemy=HIS)
+    s["scene"] = CUT_OFF.looks(s)
+    can = strike.Strikes._can_leave(s, s["scene"](), squad, sorted(men))
+    assert can == [101, 102, 103, 301]
+
+
+def test_who_is_shut_in_goes_nowhere_and_tells_nothing_about_his_castle():
+    men = ring(9, WITHIN)
+    strikes = squad_at_work(men)
+    s = picture(men, houses=RICH, enemies=[HIS, OTHER])
+    s["scene"] = CUT_OFF.looks(s)
+    strikes.decide(s)
+    assert [(squad.enemy, squad.units) for squad in strikes.squads] == [(HIS, sorted(men))]
+    assert strikes.sent == [] and strikes.aims.bare == {} == strikes.found
+
+
+def test_whoever_goes_on_leaves_word_of_what_it_was_worth_there():
+    men, hut = ring(8, ASIDE), house(9, HUT, (247, 212))
+    archers = all_around(30)
+    s = picture(men, foes=archers, houses=[hut, *RICH], enemies=[HIS, OTHER])
+    s["unreachable"] = dict.fromkeys(archers)
+    strikes = squad_at_work(men)
+    strikes.decide(s)
+    assert [squad.enemy for squad in strikes.squads] == [OTHER]
+    assert strikes.found == {HIS: (LATE, 8, 0.0)}
+    # those at home may still find his houses worth it: it was these eight who had something better to do
+    assert strikes.aims.bare == {}
+
+
+def test_from_afar_a_castle_is_worth_no_more_than_those_found_there_who_have_just_been_at_it():
+    strikes, s = strike.Strikes(), picture(ring(12, OUT), enemies=[HIS, OTHER])
+    offers = {}
+    strikes.aims.offers = lambda _s, place, *_some: offers[place]
+
+    def rate(what, men, ago=100, found=0.02):
+        offers[OTHER] = [aims.Aim(OTHER, what, men, 500.0, 1000.0)]
+        strikes.found = {OTHER: (LATE - ago, 8, found)}
+        gold, aim = strikes._elsewhere(s, list(range(101, 101 + men)), HIS)
+        assert aim == offers[OTHER][0]
+        return gold
+
+    # eight of them found 0.02 a tick: as much for a man
+    assert [rate("houses", men) for men in (4, 8, 12)] == pytest.approx([0.01, 0.02, 0.03])
+    assert rate("houses", 8, found=0.9) == 0.5
+    # more of them may bring down the lord, and after a while things have changed
+    assert [rate("lord", men) for men in (4, 8, 12)] == pytest.approx([0.01, 0.02, 0.5])
+    assert [rate("houses", 8, ago) for ago in (strike.AVOIDED - 1, strike.AVOIDED)] == [0.02, 0.5]
+    # where nobody has been that counts which looks best
+    offers[6] = [aims.Aim(6, "houses", 8, 100.0, 1000.0)]
+    s["keeps"][6], s["enemies"] = (160, 145), [HIS, 6, OTHER]
+    offers[OTHER], strikes.found = [aims.Aim(OTHER, "houses", 8, 500.0, 1000.0)], {}
+    assert strikes._elsewhere(s, list(range(101, 109)), HIS)[1].enemy == OTHER
+    strikes.found = {OTHER: (LATE, 8, 0.02)}
+    assert strikes._elsewhere(s, list(range(101, 109)), HIS) == (0.1, offers[6][0])
+
+
+@pytest.mark.parametrize("been_there", [False, True])
+def test_they_do_not_run_to_and_fro_between_two_castles(been_there):
+    men, hut = ring(8, OUT), house(9, HUT, (238, 186))
+    strikes = squad_at_work(men)
+    if been_there:  # and have found nothing worth it
+        strikes.found[OTHER] = LATE - 1300, 8, 0.0
+    strikes.decide(picture(men, houses=[hut, *RICH], enemies=[HIS, OTHER]))
+    assert [squad.enemy for squad in strikes.squads] == [HIS if been_there else OTHER]
+    assert at_houses(strikes) == ({9: 1} if been_there else {})
+
+
+def test_while_some_are_at_work_nobody_goes_on_to_the_next_castle():
+    men, hut = ring(8, OUT), house(9, HUT, (238, 186))
+    strikes = squad_at_work(men)
+    strikes._send(101, ("house", 9), [OUT], [OUT], [OUT])
+    strikes.house[9] = hut
+    strikes.decide(picture(men, houses=[hut, *RICH], enemies=[HIS, OTHER]))
+    assert [(squad.enemy, squad.units) for squad in strikes.squads] == [(HIS, sorted(men))]
 
 
 def test_nobody_goes_on_to_an_enemy_who_has_nothing_to_offer():

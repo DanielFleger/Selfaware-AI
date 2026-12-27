@@ -7770,6 +7770,22 @@ def test_she_says_that_an_army_is_heading_for_her_castle_once_she_has_to_begin_r
     assert p.watch.moves[400] == (-0.05, 0.0)
 
 
+def test_who_of_hers_has_stood_short_of_his_goal_for_long_is_idle_in_her_picture(monkeypatch):
+    p, said, notes, bridge, world, locked = seated()
+    read, idle = run.situation.read, []
+
+    def seen(*told):
+        idle.append((told[0]["tick"], read(*told)["idle"]))
+        return read(*told)
+
+    monkeypatch.setattr(run.situation, "read", seen)
+    x, y = HOME[0], HOME[1] + 5
+    held_up, walks = (30, 2, MONK, x, y, 1, x + 20, y), (31, 2, MONK, x, y, 101, x + 20, y)
+    for tick in (3, 43, 83, 103):
+        p.step(scene(tick, world, [held_up, walks]))
+    assert idle == [(3, []), (43, []), (83, []), (103, [30])]
+
+
 def test_a_new_match_begins_with_a_watch_that_knows_nothing():
     guard = archers(run.army.GUARD_SIZE)
     p, said, notes, bridge, world, locked = seated()

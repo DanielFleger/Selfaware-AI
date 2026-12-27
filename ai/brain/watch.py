@@ -59,6 +59,8 @@ class Watch:
         self.tick = None
         self.trail = {}  # (number, owner, type) -> [(tick, tile)] of her views, the oldest first
         self.moves = {}  # number -> (tiles a tick in x, in y)
+        self.halts = {}  # unit of hers that stands short of its goal -> (since when, (where, its goal))
+        self.stuck = set()  # the numbers of those who have stood so for as long as the slowest walker never does
 
     def look(self, tick, units):
         """Take a list - each unit with "nr", "owner", "type", "x", "y"; `tick` is the list's own - and return
@@ -67,15 +69,22 @@ class Watch:
         the latest list that is LOOK_BACK ticks old or older, else from the oldest one she has of it. A unit that
         has stood at one tile for as long as the slowest walker never does stands, whatever it did before. Nothing
         is known of how anybody moves at her first list, after a list older than MEMORY, and after a tick that lies
-        before the last; the same list once more tells nothing new, and what she knew stays."""
+        before the last; the same list once more tells nothing new, and what she knew stays. A unit of hers that "halts"
+        (situation.units_seen) may only just have been told to go; when it stands so for longer, at one tile with one
+        goal, it is `stuck`: 6 of 427 went on by themselves in 60 matches of 26. and 27.12.2026, the others stood until they
+        heard something new or fell (DD-Berichte/SAI/belege/2026-12-27_klettern/ergebnisse/v1_steht.txt)."""
         span = None if self.tick is None else tick - self.tick
         if span == 0:
             return self.moves
         known = span is not None and 0 < span <= MEMORY
-        trail, moves = {}, {}
+        trail, moves, halts = {}, {}, {}
         for unit in units:
             key = (unit["nr"], unit["owner"], unit["type"])
             here = (unit["x"], unit["y"])
+            if unit.get("halts"):
+                stands = here, unit["goes"]
+                since, before = self.halts.get(key, (tick, stands)) if known else (tick, stands)
+                halts[key] = since if stands == before else tick, stands
             steps = self.trail.get(key, []) if known else []
             if steps and math.dist(here, steps[-1][1]) > FASTEST * span:
                 steps = []  # the slot has changed hands
@@ -97,7 +106,8 @@ class Watch:
                 moves[unit["nr"]] = tuple(
                     (here[axis] - before[axis]) / (tick - since) for axis in (0, 1)
                 )
-        self.tick, self.trail, self.moves = tick, trail, moves
+        self.tick, self.trail, self.moves, self.halts = tick, trail, moves, halts
+        self.stuck = {key[0] for key, (since, _) in halts.items() if (tick - since) * STANDS >= 1}
         return moves
 
 

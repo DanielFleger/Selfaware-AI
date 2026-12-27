@@ -1451,7 +1451,8 @@ class Player:
         # how everybody has moved since her view before: only a view with the list of units tells
         # - by the list's own tick: it is read some ticks after the view (the seventh checker's U16)
         moves = self.watch.look(seen["tick"], units) if units else None
-        picture = situation.read(view, units, self.standing(view), self.slot, moves)
+        stuck = self.watch.stuck
+        picture = situation.read(view, units, self.standing(view), self.slot, moves, stuck)
         self.sighted(tick, picture)
         self.foes = [self.castles[place] for place in picture["enemies"] if place in self.castles]
         # the army of each enemy that would have taken most of her men, of all he has had in the field in this

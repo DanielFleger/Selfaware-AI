@@ -98,6 +98,7 @@ ARM, ABOVE = 2, 33
 
 ASSASSIN = 73  # source: ai/brain/situation.py, the unit table
 PACE = 16  # source: ai/brain/strike.py - ticks an assassin needs for a tile
+AHEAD = 4  # source: ai/brain/strike.py - so many tiles before his station a man hears where to go on to
 STAGE = 24  # source: own choice SAI 26.12.2026 - the longest stretch from one station of a way to the next
 MORE = 1.2  # source: own choice SAI 26.12.2026, not measured - Daniel's to decide: the game's own way from one station to the
 # next may cost so many times what the planned one costs
@@ -705,6 +706,28 @@ class Scene:
         steps = enumerate(zip(tiles, tiles[1:], strict=False))
         foot = next((at for at, (one, two) in steps if self._hangs(one, two)), None)
         return tiles if foot is None else tiles[: tiles.index(tiles[foot]) + 1]
+
+    def as_led(self, tiles, lord, last=0, early=AHEAD):
+        """Her way to his lord as they really go it, as paced() has it; they gather at its tile number `last`. On foot that is the way
+        itself. Over his walls it is hers up to the tile where they hear the order to attack him, `early` tiles before the
+        first wall and not before they have gathered; from there on the game leads them its own shortest way, whoever shoots
+        at it."""
+        ahead = self.ahead(tiles)
+        if len(ahead) == len(tiles):
+            return tiles
+        at = max(last, len(ahead) - 1 - early)
+        led = self.led(ahead[at], lord)
+        if led and not led.climbs:
+            # through a gate that stands open farther off. A house near by leads them over the walls instead (strike.py _door). She
+            # reckons with the shortest way over them, a little too well: at the four such castles of 26 it takes 65, 20, 44 and
+            # 33 men on that one, 79, 22, 51 and 34 by the house (DD-Berichte/SAI/belege/2026-12-27_klettern/ergebnisse/v3b_tuer.txt)
+            shut = [ways.tile_of(cell) for cell in self.gates]
+            led = self.map.way(ASSASSIN, ahead[at], lord, closed=shut, climbs=True)
+        if not led:
+            return tiles
+        beside, rest = set(self.strikes_at(lord)), self.paced(led.tiles)
+        end = next((n for n, tile in enumerate(rest) if tile in beside), len(rest) - 1)
+        return tiles[:at] + rest[: end + 1]
 
     def out(self, start, price):
         """The way out of their sight on which her men lose least, as tiles; only the start when they are out of it."""
