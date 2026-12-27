@@ -13,9 +13,9 @@ before:
 
 Measured in vanilla and not built yet: a lookout tower stands for 10 stone, but a shooter sent onto it stopped on the
 ground beside it, and so did one sent onto a wall - the stairs dragged beside the wall took stone and showed the wall
-bit, and nobody walked up; a small gatehouse did not come about in the one try; a moat can be planned (game command
-21) and is dug by a unit sent to it (two tiles in 1200 ticks by one archer); a unit sent to a tile of the keep stands
-on the keep.
+bit, and nobody walked up; a small gatehouse stood at (67, 196) from tick 370 on (team probe 20, in every list of
+buildings after it); a moat can be planned (game command 21) and is dug by a unit sent to it (two tiles in 1200 ticks by
+one archer); a unit sent to a tile of the keep stands on the keep. Wall, moat and gate around all of her land: ring.py.
 
 This file knows the tiles and what they cost. Her starter (run.py, fortify) sends the drags and reads from the game
 what stands.
