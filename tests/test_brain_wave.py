@@ -257,3 +257,21 @@ def test_the_reckoning_takes_no_longer_with_a_whole_castle():
     assert sum(count.values()) <= 40
     assert gain > 0
     assert math.isfinite(gain)
+
+
+def test_a_second_man_at_a_house_counts_only_what_he_saves():
+    """One shooter sees who is at work at the first house: a second man there halves the time under his arrows."""
+    under = harm(1, 10) * GOLD
+    for worth, count in ((0.3 * under, {1: 2}), (0.8 * under, {1: 1, 2: 1})):
+        offers = {1: offer(500, 10, ([], 1), ([], 1)), 2: offer(worth, 10)}
+        assert planned(offers, 2)[0] == count
+
+
+def test_who_goes_where_a_shooter_has_somebody_already_goes_there_for_nothing():
+    under = harm(1, 1) * GOLD
+    offers = {
+        1: offer(500, 1, ([], 1)),
+        2: offer(0.9 * under, 1, ([], 1)),  # the same shooter
+        3: offer(0.5 * under, 1),  # and nobody at all
+    }
+    assert planned(offers, 2)[0] == {1: 1, 2: 1}

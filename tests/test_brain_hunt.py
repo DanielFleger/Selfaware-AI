@@ -57,7 +57,8 @@ def test_a_fight_goes_as_the_table_has_it():
     # four at four of them take as long, and every one of his strikes until he has fallen
     assert hunt.clash(4 * FULL, {SPEARMAN: 4}, {})[:2] == (True, ticks)
     # one at a dozen falls, and that costs all he has
-    assert hunt.clash(FULL, {SPEARMAN: 12}, {}) == (False, pytest.approx(ticks / 2, abs=40), FULL)
+    until = -(-FULL // (12 * MELEE[SPEARMAN][ASSASSIN] * PACE)) * PACE
+    assert hunt.clash(FULL, {SPEARMAN: 12}, {}) == (False, until, FULL)
 
 
 def test_the_shooters_around_them_and_bad_luck_make_a_fight_dearer():
@@ -123,3 +124,48 @@ def test_more_of_his_than_of_hers_take_the_way_from_one_to_the_next_too():
     foes = {nr: (ARCHER, 60 + 2 * nr) for nr in range(5)}
     few, enough = hunts(foes, men=2)[0], hunts(foes, men=5)[0]
     assert few.falls == enough.falls and few.ticks > enough.ticks + PACE
+
+
+def test_his_shooters_do_not_come_at_them_and_of_what_the_table_does_not_hold_nobody_asks():
+    # an archer they pass at 45 stays where he is, a spearman there comes
+    for kind, falls in ((ARCHER, {1}), (SPEARMAN, {1, 2})):
+        found = hunts({1: (SPEARMAN, 60), 2: (kind, 45)}, men=12)
+        assert falls in [one.falls for one in found if 1 in one.at]
+    assert hunts({1: (999, 40)}) == []
+
+
+def test_they_are_told_to_go_at_the_first_of_them_first():
+    (first, *_others) = hunts({1: (ARCHER, 66), 2: (ARCHER, 60), 3: (ARCHER, 62)}, men=12)
+    assert first.at == (2, 3, 1)
+
+
+def test_the_shooters_shoot_while_they_fight_too_but_not_where_nobody_sees_them():
+    farther = {80 + n: (90, 0) for n in range(4)}
+    quiet, shot = (hunts({1: (SWORDSMAN, 60)}, line=Line(57, who))[0] for who in ({}, farther))
+    fight = hunt.clash(6 * FULL, {SWORDSMAN: 1}, {})[1]
+    # one tile of the way in and out lies before their eyes, and the one where they fight
+    takes = volley.alone(Line(shooters=farther).sees((58, 0)), 6)
+    assert shot.lost - quiet.lost == pytest.approx((2 * PACE + fight) * takes)
+    assert hunts({1: (SWORDSMAN, 60)}, line=Line(60, farther))[0].lost == quiet.lost
+
+
+def test_who_falls_on_the_way_there_fights_nobody():
+    # the fire on the way takes one man three times over
+    line = Line(shooters={80 + n: (62, 0) for n in range(6)})
+    assert hunts({1: (SPEARMAN, 60)}, men=1, line=line) == []
+    foes = {nr: (SWORDSMAN, 60) for nr in range(3)}
+    assert hunts(foes, men=12, line=line)[0].lost > 2 * FULL
+
+
+def test_the_way_from_one_to_the_next_takes_them_time_under_fire():
+    foes = {nr: (ARCHER, 60 + 4 * (nr % 2)) for nr in range(4)}
+    (two,), (four,) = hunts(foes, men=2), hunts(foes, men=4)
+    his = {ARCHER: 4}
+    fights = [hunt.clash(men * FULL, his, {})[1] for men in (2, 4)]
+    # half of them stand four tiles away from the first: once two tiles for the mean man of two, for four not at all
+    way = 58 * PACE + hunt.wave.AFTER
+    assert [two.ticks, four.ticks] == [pytest.approx(way + fights[0] + 2 * PACE), way + fights[1]]
+    farther = {80 + n: (90, 0) for n in range(4)}
+    shot = hunts(foes, men=2, line=Line(57, farther))[0]
+    takes = volley.alone(Line(shooters=farther).sees((58, 0)), 2)
+    assert shot.lost - two.lost >= (2 * PACE + 2 * PACE + fights[0]) * takes * 0.99

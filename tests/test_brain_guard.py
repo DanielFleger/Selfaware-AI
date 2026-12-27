@@ -56,3 +56,16 @@ def test_a_guard_must_not_cost_more_than_he_keeps_for_her():
 def test_without_anybody_who_sends_assassins_or_without_her_lord_nobody_is_wanted():
     assert guard.wanted(picture({4: 0})) is None
     assert guard.wanted(picture({4: 30}) | {"own_lord": None}) is None
+
+
+def test_who_can_come_with_him():
+    s = picture({3: 5, 4: 9, 5: 0}, teams={3: 2, 4: 2, 5: 2})
+    assert guard.who_can_come(s, 4) == [3, 4], "the third has none"
+    assert guard.who_can_come(picture({3: 5, 4: 9}, teams={3: 2, 4: 3}), 4) == [4]
+    assert guard.who_can_come({"teams": {4: 2}}, 4) == []
+
+
+def test_only_her_shooters_shoot_for_him():
+    s = picture({3: 9})
+    s["home_kinds"] = {**s["home_kinds"], 75: 20, 73: 4}
+    assert guard.wanted(s) == guard.wanted(picture({3: 9}))

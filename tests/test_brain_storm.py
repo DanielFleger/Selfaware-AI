@@ -1,6 +1,8 @@
 """A storm at an enemy's lord played forward (ai/brain/storm.py): what brings him down and what it costs. The numbers are the
 game's own (ai/catalog/fight.json) and those measured for his shooters (volley.py); ways, shooters and fighters are made by hand."""
 
+import math
+
 import pytest
 from open_ground import load
 
@@ -345,3 +347,23 @@ def test_what_the_shooters_take_changes_when_somebody_has_fallen():
     two, one = (storm.STEP * (TAKES + volley.alone(archers(3), men)) for men in (2, 1))
     assert two > one and lost == pytest.approx(weak + FULL)
     assert ticks == storm.STEP * (storm.math.ceil(weak / two) + storm.math.ceil(FULL / one))
+
+
+def test_who_has_won_goes_at_whom_he_reaches_first():
+    castle = at_him()  # the lord stands beside step 10
+    towards, after = storm.HIS_PACE / (storm.HIS_PACE + storm.STEP), storm.HIS_PACE / storm.STEP
+    assert castle._to_them(5, [2]) == math.ceil(3 * towards), "they walk at each other"
+    assert castle._to_them(5, [8]) == math.ceil(5 * after), "who has come past him is at the lord"
+    assert castle._to_them(9, [10, 1]) == math.ceil(1 * after) < math.ceil(8 * towards)
+    assert castle._to_them(5, [8, 4]) == math.ceil(1 * towards)
+
+
+def test_the_fewer_turn_back_the_less_the_arrows_take():
+    castle = at_him([5] * 11)
+    two, five, ten = (castle.leaving([(10, FULL)] * men) for men in (2, 5, 10))
+    assert two < five == ten
+
+
+def test_no_more_men_are_asked_about_than_the_most_there_can_be():
+    castle = at_him()
+    assert castle.needed(most=6) == 6 and castle.needed(most=5) is None

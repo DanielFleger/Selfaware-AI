@@ -71,3 +71,11 @@ def test_it_makes_no_difference_in_which_order_the_shooters_are_named():
     other = dict(sorted(here.items(), reverse=True))
     groups = [(here, 2), (archers(7, 16), 3)]
     assert volley.shared(groups) == volley.shared([(other, 2), groups[1]])
+
+
+def test_whom_nobody_aims_at_is_the_nearest_of_those_wherever_he_is_named():
+    near, far, farther = ((archers(2, tiles), 1) for tiles in (10, 20, 24))
+    one = {tiles: pytest.approx(volley.rate(ARCHER, tiles)) for tiles in (10, 20)}
+    # the second shooter has 850 at the near one, 1000 at the far one, whom nobody aims at, and 1160 at the farthest
+    assert volley.shared([farther, far, near]) == [0.0, one[20], one[10]]
+    assert volley.shared([far, near]) == [one[20], one[10]]
