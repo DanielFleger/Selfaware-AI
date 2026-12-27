@@ -401,7 +401,7 @@ def test_by_her_own_reckoning_enough_of_them_set_off_for_his_lord():
     assert squad.aim.what == "lord" and squad.aim.chance == 1 and len(squad.units) == 24
     assert set(why(orders)) == {"strike_gathers"}
     # they gather on the last tile out of sight on the way to him
-    assert s["scene"]().hidden(squad.gather) and apart(squad.gather, LORD_AT) < 30
+    assert s["scene"]().hidden(squad.gather) and apart(squad.gather, LORD_AT) < 32
 
 
 # --- the way there ---
@@ -413,8 +413,8 @@ def test_they_gather_at_the_last_tile_out_of_sight():
     scene, gather = s["scene"](), route[-1]
     assert all(scene.hidden(tile) for tile in walk)
     assert walk[0] == HOME and walk[-1] == gather and set(route) <= set(walk)
-    # the archer sees them from 26 tiles on, before his lord does
-    assert cover.distance(abs(gather[0] - 240), abs(gather[1] - 200)) < 28
+    # the archer sees them from 28 tiles on, before his lord does
+    assert 28 < cover.distance(abs(gather[0] - 240), abs(gather[1] - 200)) < 30
     assert apart(HOME, gather) < len(walk) <= 1.2 * apart(HOME, gather)
     steps = [apart(a, b) for a, b in zip([HOME, *route], route, strict=False)]
     assert max(steps) <= cover.STAGE
@@ -460,7 +460,7 @@ def test_a_house_nobody_gets_at_is_none_they_go_to(monkeypatch):
 
 def test_they_go_around_the_eyes_of_who_stands_far_from_his_castle():
     """An archer of another castle beside their way: they keep out of his sight, though the straight way is shorter."""
-    archer = {500: (ARCHER, (183, 215))}
+    archer = {500: (ARCHER, (181, 222))}
     s = picture(range(101, 107), foes=archer)
     scene, goal = s["scene"](), [(241, 200)]
     assert apart(archer[500][1], KEEP) > cover.HIS_EYES and scene.hidden(HOME)
@@ -496,7 +496,7 @@ def test_they_hear_at_once_of_the_last_station_the_game_leads_them_to_as_well():
     men = {101: HOME, 102: (170, 200), 103: (200 - strike.THERE, 200), 104: (200, 210)}
     # nobody is in their way: for hardly more than over the others all of them get to the last one
     strikes = on_the_way(men, route)
-    assert goes_to(strikes.decide(picture(men))) == dict.fromkeys(men, (240, 220))
+    assert goes_to(strikes.decide(picture(men, lord=None))) == dict.fromkeys(men, (240, 220))
 
 
 def test_they_go_from_station_to_station_where_the_way_of_the_game_costs_more():
@@ -626,6 +626,25 @@ def test_they_wait_for_each_other_before_his_castle():
     for later, inside in ((0, False), (strike.WAIT - 1, False), (strike.WAIT, True)):
         slow.decide(picture(men, tick=LATE + later))
         assert slow.squads[0].inside is inside, later
+
+
+def test_when_somebody_comes_so_near_that_he_sees_them_they_wait_farther_back():
+    men = ring(3, OUT) | ring(7, (180, 200), first=104)
+    strikes, near = on_the_way(men), {500: (SPEARMAN, (OUT[0] + 20, 200))}
+    orders = strikes.decide(picture(men, foes=near))
+    (squad,), scene = strikes.squads, picture(men, foes=near)["scene"]()
+    assert not scene.hidden(OUT) and scene.hidden(squad.gather)
+    assert 0 < apart(squad.gather, OUT) <= 12, "no farther than it takes"
+    # those who are there and those who are still coming hear of the same tile
+    assert told(orders) == {("move", squad.gather): 10} and not squad.inside
+    # when he is gone they stay there, and wait for the others
+    strikes.decide(picture(ring(3, squad.gather) | ring(7, (190, 200), first=104), tick=LATE + 60))
+    assert strikes.squads[0].gather == squad.gather and not squad.inside
+    # while all of them are still far away nothing is known of who will stand there then
+    far = ring(10, (OUT[0] - strike.NEARLY - 1, 200))
+    strikes = on_the_way(far)
+    strikes.decide(picture(far, foes=near))
+    assert strikes.squads[0].gather == OUT
 
 
 def test_a_squad_that_never_comes_nearer_begins_all_the_same():
@@ -1700,7 +1719,7 @@ def test_who_comes_at_him_another_way_is_as_near_to_him_as_he_is():
 
 
 # the same land with a wall across it, a tile thick and 90 high, between OUT and his castle
-WALL_AT = 230
+WALL_AT = 226
 CUT_OFF = Ground((150, 140), (279, 269), {(WALL_AT, y) for y in range(140, 270)})
 
 
@@ -1904,9 +1923,9 @@ def test_who_climbs_his_wall_somewhere_else_is_as_near_to_him_as_he_is():
     def step(*here):
         return strikes._gone(press.entry, press.far, here, ())
 
-    # they climb at the north end of it: up to 20 tiles farther south it is as far to him, nine farther north eight tiles more
-    assert [step(x, y + off) for off in (0, 9, 20, -9)] == [0, 0, 0, -8] and step(x - 5, y) == -5
-    assert [step(x + 2, y + off) for off in (0, 9, 20, -9)] == [over, over, over, over - 8]
+    # they climb near the north end of it: up to 20 tiles farther south it is as far to him, 17 farther north eight tiles more
+    assert [step(x, y + off) for off in (0, 9, 20, -17)] == [0, 0, 0, -8] and step(x - 5, y) == -5
+    assert [step(x + 2, y + off) for off in (0, 9, 20, -17)] == [over, over, over, over - 8]
 
 
 def test_to_houses_behind_a_wall_they_do_not_gather_beyond_it():
@@ -1942,7 +1961,7 @@ def test_too_few_of_them_tear_houses_down_instead():
 
 
 def test_too_few_who_know_that_others_are_coming_wait_for_them():
-    men, many = ring(5, OUT), {700 + n: (ARCHER, (240 + n, 210)) for n in range(20)}
+    men, many = ring(5, OUT), {700 + n: (ARCHER, (242 + n, 210)) for n in range(20)}
     # archers whom nobody gets at
     s = dict(foes={**BESIDE_HIM, **many}, enemy_lords={HIS: HIS_LORD}, houses=[])
     s["unreachable"] = dict.fromkeys(many)
@@ -2178,7 +2197,7 @@ def test_when_his_lord_has_gone_somewhere_else_before_they_go_in_they_think_anew
     s = dict(foes=BESIDE_HIM, enemy_lords={HIS: HIS_LORD})
     strikes.decide(picture(men, **s))
     first = strikes.squads[0].storm
-    there = (LORD_AT[0] - 10, LORD_AT[1])
+    there = (LORD_AT[0] - 8, LORD_AT[1])
     strikes.decide(picture(men, lord=there, tick=LATE + 32, **s))
     again = strikes.squads[0].storm
     assert again is not first and apart(again.entry[-1], there) == 2
@@ -2206,7 +2225,7 @@ def test_a_lord_nobody_gets_to_is_left_alone_for_a_while():
 
 
 def test_allied_assassins_who_wait_at_his_castle_are_reckoned_with():
-    men, many = ring(6, OUT), {700 + n: (ARCHER, (240 + n, 210)) for n in range(20)}
+    men, many = ring(6, OUT), {700 + n: (ARCHER, (242 + n, 210)) for n in range(20)}
     s = dict(foes={**BESIDE_HIM, **many}, enemy_lords={HIS: HIS_LORD})
     alone, together = squad_at_work(men), squad_at_work(men)
     alone.decide(picture(men, **s))
@@ -2252,7 +2271,7 @@ def test_whom_the_others_call_come_from_the_houses_they_are_at():
 
 
 def test_whom_the_others_call_stay_when_it_is_not_worth_it_and_tell_them():
-    men, many = ring(2, OUT), {700 + n: (ARCHER, (240 + n, 210)) for n in range(20)}
+    men, many = ring(2, OUT), {700 + n: (ARCHER, (242 + n, 210)) for n in range(20)}
     strikes = squad_at_work(men)
     s = dict(foes={**BESIDE_HIM, **many}, enemy_lords={HIS: HIS_LORD})
     assert strikes.front(picture(men, **s)).beside == at_call(2)
@@ -2492,7 +2511,7 @@ def test_what_her_other_places_tell_her():
 
 
 def test_those_of_her_other_places_who_are_on_the_way_are_worth_waiting_for():
-    men, many = ring(5, OUT), {700 + n: (ARCHER, (240 + n, 210)) for n in range(20)}
+    men, many = ring(5, OUT), {700 + n: (ARCHER, (242 + n, 210)) for n in range(20)}
     s = dict(foes={**BESIDE_HIM, **many}, enemy_lords={HIS: HIS_LORD}, houses=[])
     strikes = squad_at_work(men)
     orders = strikes.decide(picture(men, comes={HIS: [(600, 20)]}, **s))

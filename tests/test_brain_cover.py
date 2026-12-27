@@ -433,10 +433,10 @@ def test_shooters_too_far_from_everything_it_is_about_are_left_out():
 
 def test_an_assassin_nobody_stands_near_is_not_seen():
     here = scene(land(), shooters=[MIDDLE])
-    assert here.hidden((227, 200)) and here.harm((227, 200)) == 0
-    assert not here.hidden((226, 200))
+    assert here.hidden((229, 200)) and here.harm((229, 200)) == 0
+    assert not here.hidden((228, 200))
     # the nearer, the surer they see him
-    at = [here.harm((200 + tiles, 200)) for tiles in (26, 23, 20, 18, 5)]
+    at = [here.harm((200 + tiles, 200)) for tiles in (28, 23, 20, 18, 5)]
     assert at == pytest.approx([share * cover.TAKES[ARCHER] for share in (0.2, 0.4, 0.65, 1, 1)])
 
 

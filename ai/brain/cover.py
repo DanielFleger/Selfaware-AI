@@ -91,10 +91,11 @@ HEAT = (75, 50, 17)
 FIREPROOF = 0xBA7001B1  # source: 0x00405680 - a flame harms nobody on tiles with one of these bits: walls, towers, keeps, water
 
 # How surely an assassin is seen, by the tiles between him and the nearest of his soldiers: up to so many, in so many of ten ticks
-SEEN = ((26, 0.2), (23, 0.4), (20, 0.65), (18, 1.0))
+SEEN = ((28, 0.2), (23, 0.4), (20, 0.65), (18, 1.0))
 # source: belege/2026-12-26_raubzug/sicht_auswerten.txt - what they lost at that distance against what they lost nearer to
 # them. The game asks only every 128 ticks who is near, and the soldiers walk about: that is why it does not end at 20 tiles.
-# From 26 tiles on they lose next to nothing, 0.28 health in a tick
+# It ended at 26 until 27.12.2026. So most of her men waited 26 or 27 tiles from the nearest of his soldiers, and there 26 of the 34
+# fell who fell while they waited: 1.14 health in a tick, 0.11 at 28 and 29 tiles, 0.08 at 30 and 31 (warten_stufen_28_46.txt)
 SURELY = (0.0, *(share for _, share in SEEN))
 SHOWS = 3  # source: the same - who is so surely seen counts as one the shooters shoot at when a wave is played forward (wave.py)
 STRUCK = 20  # source: ai/catalog/fight.json - what a spearman takes off an assassin in a tick when they fight ...
@@ -121,7 +122,7 @@ ROUND_IT = 10  # source: own choice SAI 26.12.2026 - when the first side of the 
 # 0x00532BA0 (whom it looks at, every 40 or 60); seen 27.12.2026 (belege/2026-12-26_burgring/ergebnisse/r8_im_spiel_6.txt)
 HEARS = 17
 # Who sees a tile so far from a keep stands at another castle.
-HIS_EYES = 66  # source: ai/brain/situation.py THREAT_RADIUS, and 26 tiles more (SEEN)
+HIS_EYES = 68  # source: ai/brain/situation.py THREAT_RADIUS, and 28 tiles more (SEEN)
 NEAR = 35  # source: own choice SAI 26.12.2026 - so many tiles around her men and his keep she looks who shoots there
 VIEWS = 8  # source: own choice SAI 26.12.2026 - so many shooters who have moved are looked at anew at one picture: 12 ms each
 # (linie_vergleich.py). Of the others she goes by what they had a free line to from where they stood before

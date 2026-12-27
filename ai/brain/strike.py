@@ -21,7 +21,8 @@ What a strike does:
 
   sets off  (_set_off) when the reckoning says so: at whom, for his lord or for his houses, and with how many
   the way   (_route) out of sight of everybody, to the last tile where nobody sees them, with as few halts as the way of the
-            game allows (_leads). Who goes for houses tears down what stands beside the way. There they wait for each other
+            game allows (_leads). Who goes for houses tears down what stands beside the way. There they wait for each other, and
+            farther back when somebody has come so near that he sees them
   thinks    (_think) what from here: his lord now, the best wave at his houses, either of them once those are there who are still
             coming, or another enemy
   a storm   (_storm, _press) all of them on the last tile out of sight, on the way that costs least from there to his lord, and
@@ -243,6 +244,11 @@ class Squad(march.March):
         self.limit = tick  # until when they wait for the last of them before they go in
         self.tree = None  # the ways of the wave (cover.Tree), from the tile where they gathered
         self.poor = False  # whether the last thought was that nothing here is worth it
+
+    def back_to(self, way):
+        """They gather at the end of this way instead, which begins where they wanted to."""
+        self.walk += way[1:]
+        self.route[-1] = tuple(way[-1])
 
     @property
     def over(self):
@@ -1104,6 +1110,9 @@ class Strikes:
         there = [nr for nr in squad.units if nr not in self.goal]
         squad.inside = squad.gathered(positions, s["tick"], there, THERE, WAIT, WALK)
         squad.next = s["tick"]  # from now on they wait until most of them are out of sight
+        if not squad.inside and near <= NEARLY and not s["scene"]().hidden(squad.gather):
+            # his soldiers walk about, and he gets more of them: who waits there for the others is seen by now
+            squad.back_to(s["scene"]().out(squad.gather, PRICE))
 
     def _straight_on(self, s, squad):
         """Whether they go on at his lord without a halt where they wanted to gather. She thinks of it while they still walk, with
