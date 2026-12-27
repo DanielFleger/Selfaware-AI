@@ -117,6 +117,7 @@ BRIDGE_RADIUS = 15  # source: logik.lua platzsuche, "tonumber(p.r) or 15" - the 
 MAP_TILES = (
     400  # source: logik.lua rohstoffkarte, default x1/y1 399 - the largest map is 400 tiles wide
 )
+LAND_STEP = 5  # source: own choice SAI 27.12.2026 - every fifth tile of a row is enough to find out how far her land goes
 FELLABLE_STATE = 2  # source: docs/research/Spielwissen.md (findTree 0x004F3B90, read 04.10.2026) - the state of a tree a woodcutter takes
 GROWN_OUT = 4  # source: the same note - trees in stage 4 are passed over
 # source: own choice SAI 26.12.2026 - free places a search asks for at once, and how many times as many when all of them were
@@ -458,6 +459,17 @@ def apple_trees(text):
 def distance(a, b):
     """Chessboard distance, as the game's place search counts its rings."""
     return max(abs(a[0] - b[0]), abs(a[1] - b[1]))
+
+
+def own_land(home, others):
+    """How far from a keep the land goes that lies nearer to it than to any other one, in chessboard distance."""
+    found = 0
+    for y in range(0, MAP_TILES, LAND_STEP):
+        for x in range(0, MAP_TILES, LAND_STEP):
+            off = distance((x, y), home)
+            if off > found and on_the_map(x, y) and all(off < distance((x, y), o) for o in others):
+                found = off
+    return found
 
 
 def rings(tile, radius):

@@ -271,6 +271,7 @@ PURCHASE_TRIES = (
     2  # source: own choice SAI 25.12.2026, not measured - Daniel's to decide: after so many
 )
 # lots of ale in a row that did not arrive in her store she leaves ale for this game month
+ASKED_AGAIN = 9600  # source: own choice SAI 27.12.2026 - ticks, a game year: so often she asks for all of her own land (far_field)
 DURABLE_MONTHS = 24  # source: own choice SAI 25.12.2026, not measured - Daniel's to decide: the game months within
 # which the price of a building that costs gold has to come back - an inn, a workshop. Such a building stands for
 # the rest of the match. By the base game's prices an inn that covers 30 people brings 9 to 16 gold a month beyond
@@ -569,6 +570,8 @@ class Player:
         self.stood, self.raided = {}, []
         self.trees_read, self.known_places = False, {}
         self.reach = hands.MAP_TILES
+        # places for apple farms on her own land beyond that, the nearest first, and the tick at which she asked for them (far_field)
+        self.outlying, self.outlying_at = [], None
         self.stopped = self.watching = self.leaving = self.taking = self.sat = self.costs_noted = (
             False
         )
@@ -3678,7 +3681,7 @@ class Player:
         stood to those she had reckoned goes into the file of her experience, for this match and for the later ones."""
         for enemy, how, units, press in storms:
             gold, chance, lost, ticks = press.reckoned
-            men, left = press.hers, len(units)
+            men, left = len(press.went), len(units)
             line = {
                 "begins": "%d Meuchelmörder gehen zugleich an den Lord von Platz %d. Nach ihrer Rechnung fällt er in %d von "
                 "100 Fällen, und %d von ihnen fallen dabei."
@@ -4824,6 +4827,10 @@ class Player:
                 continue
             # an empty granary does not wait for her fighters: only her reserve is kept back from the food
             free = spare if ware == works.ALE else picture["gold"] - army.GOLD_RESERVE
+            if ware == works.ALE and not standing:
+                # without an inn the first barrels only lie there: she buys them when the inn can be paid, too. In probe 43
+                # (27.12.2026) place 2 had paid 100 gold for them at tick 1167 and built its inn at 17501
+                free -= self.price[economy.INN]["gold"]
             lots = min(lots, int(free // (price * economy.LOT)))
             if lots <= 0:
                 continue
@@ -5580,9 +5587,12 @@ class Player:
                 reach = min(reach, layout.WELL_REACH)
             if code == STOCKPILE:
                 reach = self.pile_reach(around)
+            fits = self.allowed(code)
             place = self.hands.place(
-                self.table[code], around, self.bad, reach, self.allowed(code), self.known_places
+                self.table[code], around, self.bad, reach, fits, self.known_places
             )
+            if place is None and code == growth.APPLE_FARM:
+                place = self.far_field(tick, around, fits)
         except hands.NoAnswer:
             if code not in self.unanswered:
                 self.unanswered.add(code)
@@ -5621,6 +5631,49 @@ class Player:
             self.decided(tick, code, s, around, None, "no_place", chosen)
             return None
         return place, around, at_tree
+
+    def far_field(self, tick, around, fits):
+        """The nearest place for an apple farm on her own land beyond the circle she searches month by month, or None: nearer to her
+        keep than to any other one, an ally's, too. That circle ends at the nearest other castle. On Green Haven place 3 had
+        room for five farms in it, and for as many again on the rest of its land (belege/2026-12-25_eroeffnung/farmen_nach_reichweite.txt); a farm 40 to 54 tiles off
+        still brings half of what one beside the granary does, and costs five pieces of wood (aepfel_je_entfernung.txt). The game
+        stands still while it answers for all of that land, about half a second: she asks once, and again a year later."""
+        farm = self.table[growth.APPLE_FARM]
+        if self.outlying_at is None or tick - self.outlying_at >= ASKED_AGAIN:
+            self.outlying_at = tick
+            others = [tile for place, tile in self.castles.items() if place != self.slot]
+            reach = hands.own_land(self.home, others)
+            if reach <= self.reach:
+                return None
+            try:
+                low, rows = self.hands.free_ground(
+                    self.read_file, farm, farm["b"], self.home, reach
+                )
+            except hands.NoAnswer:
+                return None
+            free = [
+                (low[0] + i, low[1] + j)
+                for j, row in enumerate(rows)
+                for i, sign in enumerate(row)
+                if sign == "+"
+            ]
+            hers = [
+                place
+                for place in free
+                if hands.distance(place, around) > self.reach
+                and all(
+                    hands.distance(place, self.home) < hands.distance(place, other)
+                    for other in others
+                )
+            ]
+            self.outlying = ground.laid(around, hers, len(hers))
+        while self.outlying:
+            place = self.outlying.pop(0)
+            if place in self.bad or fits is not None and not fits(place):
+                continue
+            if self.hands.place(farm, place, (), 0) == place:
+                return place
+        return None
 
     def block_place(self, tick, code, s, chosen):
         """The place of a workshop or of the armoury: the one her blocks name (shop_place), when the game agrees - else

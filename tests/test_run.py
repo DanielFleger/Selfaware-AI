@@ -763,6 +763,56 @@ def test_without_wood_she_builds_nothing_and_asks_the_game_for_no_place():
     assert bridge.builds() == [] and bridge.searches() == []
 
 
+def on_the_rest_of_her_land(p, free, taken=()):
+    """The bridge says that no farm has room in the circle she searches; on her whole land these places are free. Of those the game does
+    not take the `taken` any more. Returns how often she asked for all of it, by how far that went."""
+    asked, near = [], p.hands.place
+
+    def place(building, around, skip=(), reach=400, fits=None, known=None):
+        if building["mapper"] != TABLE["BT_APPLEFARM"]["mapper"]:
+            return near(building, around, skip, reach, fits, known)
+        return tuple(around) if reach == 0 and tuple(around) not in taken else None
+
+    def free_ground(_read, building, side, around, reach):
+        asked.append(reach)
+        rows = [["-"] * 400 for _ in range(400)]
+        for x, y in free:
+            rows[y][x] = "+"
+        return (0, 0), ["".join(row) for row in rows]
+
+    p.hands.place, p.hands.free_ground = place, free_ground
+    return asked
+
+
+def farms_at(bridge):
+    return [(b["x"], b["y"]) for b in bridge.builds() if b["mapper"] == TABLE["BT_APPLEFARM"]["mapper"]]
+
+
+def test_when_her_circle_is_full_she_plants_on_the_rest_of_her_own_land():
+    p, said, notes, bridge, world, locked = seated()
+    x, y = HOME
+    p.castles, p.reach = {2: HOME, 1: (x + 30, y)}, 30  # so near an ally's keep stands: her own land lies behind hers
+    places = [(x - 34 - 12 * n, y) for n in range(3)]
+    free = [*places, (places[0][0], y + 2), (x + 34, y)]
+    asked = on_the_rest_of_her_land(p, free, taken=places[1:2])
+    more = settled({"2:32": 11}, {"2:13": 11})
+    p.step(scene(5, world, wood=50, peasants=3, **more))
+    # the nearest first, none over another one, not where the game takes none any more, and none on the other's land
+    assert farms_at(bridge) == [places[0], places[2]]
+    assert len(asked) == 1 and asked[0] > p.reach
+    # that is all of it: she asks for it again a year later
+    assert p.far_field(4 + run.ASKED_AGAIN, HOME, None) is None and len(asked) == 1
+    assert p.far_field(5 + run.ASKED_AGAIN, HOME, None) == places[0] and len(asked) == 2
+
+
+def test_her_own_land_ends_where_another_keep_is_nearer():
+    assert hands.own_land((200, 200), []) == max(
+        hands.distance((200, 200), (x, y)) for x in range(0, 400, 5) for y in range(0, 400, 5) if hands.on_the_map(x, y)
+    )
+    around = [(200 + 60 * dx, 200 + 60 * dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1) if dx or dy]
+    assert 25 <= hands.own_land((200, 200), around) < 30
+
+
 def test_she_looks_no_farther_than_the_nearest_other_castle_is_away():
     bridge = Bridge(free=0)
     p, said = taken_over(bridge)
@@ -4854,6 +4904,7 @@ def a_storm(left=105000.0, luck=None, hers=16, why=None):
         5, [(1, 1)], castle, [(0, 15000)] * 20, reckoned, 1000, full=105000.0
     )
     press.left, press.luck, press.hers, press.why = left, luck, hers, why
+    press.went = set(range(hers))
     return press
 
 
@@ -4923,6 +4974,15 @@ def test_what_became_of_a_storm_she_says_and_writes_down(how, units, press, line
     (told,) = [event for event in notes.of("event") if event["name"].startswith("storm_")]
     assert (told["name"], told["units"], told["against"]) == ("storm_" + how, units, 1)
     assert (told["health"], told["luck"], told["chance"]) == (health, press.luck, 0.8)
+
+
+def test_who_came_later_counts_among_those_who_went_at_him():
+    """Of 44 of them 53 were alive, she said in probe 45 (27.12.2026)."""
+    p, said, *_ = seated()
+    press = a_storm(luck=0.8)
+    press.went |= set(range(16, 30))
+    p.storms_out(900, [(1, "wins", list(range(21)), press)])
+    assert "Von 30 Meuchelmördern leben noch 21." in said[0]
 
 
 def test_what_a_storm_has_taught_her_she_knows_in_this_match_and_in_the_next_one(tmp_path):
@@ -5613,18 +5673,18 @@ def test_her_places_know_of_the_strikes_of_those_on_her_side(monkeypatch):
     real = run.situation.read
     monkeypatch.setattr(run.situation, "read", lambda *told: dict(real(*told), allies=[4]))
     p.council.strikes.struck = lambda: {1: 3}
-    at_him = {1: run.army.strike.Storming(3, 0.5, False, [(9, 9)], [(9, 9)])}
+    at_him = {1: run.army.strike.Storming(3, 0.5, False, [(9, 9)])}
     p.fronts = {
         2: Front({1: 3}, {}, {}, {1: 7}),
-        4: Front({1: 4, 6: 2}, {1: 1}, at_him, {1: 500}, {6: [(80, 2)]}),
+        4: Front({1: 4, 6: 2}, {1: [((9, 9), 15000)]}, at_him, {1: 500}, {6: [(80, 2)]}),
     }
     # place 3 is an enemy, also when she plays it: what its men do she sees on the map and nowhere else
-    p.fronts[3] = Front({1: 5}, {1: 1}, {6: at_him[1]}, {1: 9000}, {1: [(80, 5)]})
+    p.fronts[3] = Front({1: 5}, {1: [((8, 8), 15000)]}, {6: at_him[1]}, {1: 9000}, {1: [(80, 5)]})
     p.lead = lambda view, picture: seen.append(picture)
     seen = []
     p.step(scene(3, world, monks(1)))
     ((picture),) = seen
-    assert (picture["struck"], picture["beside"]) == ({1: 4, 6: 2}, {1: 1})
+    assert (picture["struck"], picture["beside"]) == ({1: 4, 6: 2}, {1: [((9, 9), 15000)]})
     assert (picture["stormed"], picture["out"]) == (at_him, {1: 7, 6: 2})
     assert (picture["wounds"], picture["comes"]) == ({1: 500}, {6: [(80, 2)]})
     assert picture["lords_full"] == run.Player.lords_full(view(3))
@@ -6696,7 +6756,8 @@ def test_with_ale_in_her_store_she_builds_an_inn_when_the_tax_it_carries_pays_fo
     assert bought["because"] == {"stock": 0, "gold": rich}
     # not the gold for it beside her reserve: no inn
     p, said, notes, bridge, world, locked = comfortable(monkeypatch, known=POOR)
-    p.step(scene(3, world, guard, gold=run.army.GOLD_RESERVE + 99, wares={W.ALE: 2}, **CONTENT))
+    short = run.army.GOLD_RESERVE + p.price["BT_INN"]["gold"] - 1
+    p.step(scene(3, world, guard, gold=short, wares={W.ALE: 2}, **CONTENT))
     assert 92 not in [b["mapper"] for b in bridge.builds()]
     # a chain of hers brings more than the inn's tax: the peasant goes there
     monkeypatch.setitem(COSTS, 22, 20)
