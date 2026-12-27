@@ -58,20 +58,22 @@ wave = _beside("wave")
 ASSASSIN, LORD, FULL, GOLD = assassin.ASSASSIN, assassin.LORD, assassin.FULL, assassin.GOLD
 FIGHT = assassin.FIGHT
 
-# So many times the losses she reckons did the storms cost, from good luck to bad: who stands 0.93 times of them and still fells his
-# lord does it in 10 of 100 cases, with the next ones in 30, 50, 70 and 90. source: belege/2026-12-26_raubzug/
-# glueck_ganzer_partien.txt - 332 storms in 84 whole matches, played by a SamurAI who never left one. Storms played by themselves,
-# all men fresh and together at the start, cost less (0.88 to 1.37, sturm3_eichen.txt, 17,280 of them): in a match some come late
-# or wounded, and she had been told a sure thing where he fell in two of three cases (aussicht_beim_losziehen.py)
-LUCK = (0.93, 1.08, 1.2, 1.33, 1.55)
-# The same for what a storm that runs has still before it. That is less, so it goes by luck more: from very good to very bad.
-# source: belege/2026-12-26_raubzug/sturm_laufend_neue_rechnung.txt - 1,874 looks at the running storms of 42 whole matches, played
-# by a SamurAI who never left one
-RUNS = (0.67, 0.91, 1.12, 1.38, 1.87)
+# So many times the losses she reckons did the storms cost, from good luck to bad: who stands 1.2 times of them and still fells his
+# lord does it in 10 of 100 cases, with the next ones in 30, 50, 70 and 90. source: storms played in the game itself. In 77 trials
+# at one saved castle (belege/2026-12-27_klicken/eichung_v2.txt) they cost 0.94, 1.05, 1.31, 1.46 and 1.74 times as much. In whole
+# matches it is more, 1.07 to 2.18 times, 1.83 in the middle of seven (eichung_partie.txt there, probes 21 to 23): from the
+# order to the first blow 6 of his men became 23, 11 became 18, 11 became 16 and 3 became 11. So these are the trials'
+# numbers times about 1.35 - own choice SAI 27.12.2026, seven are few. Until then replays had said 0.93 to 1.55: of the ten first
+# storms of the probes 18 to 23, each of them 80 or 100 of 100 to her, four brought him down
+LUCK = (1.2, 1.5, 1.75, 2.0, 2.4)
+# The same for what a storm that runs has still before it: then she sees who stands there. source: eichung_laufend.txt in the same
+# folder - 1,149 looks at the 92 trials. With the numbers used until then, 0.67 to 1.87, she said 19, 39, 59 and 80 of 100, and
+# he fell in 17, 37, 57 and 84
+RUNS = (0.76, 1.02, 1.21, 1.44, 1.81)
 # LUCK, RUNS and what she has learnt from her own storms (learn) belong to the reckoning they were measured with: storm.py and
 # volley.py. Whoever changes what these come to measures LUCK and RUNS anew and counts this up: lessons with another number say
 # nothing to her any more (run.py lessons), and tests/test_brain_aims.py holds the two files against it
-RECKONING = 1
+RECKONING = 2
 STORM = 750  # source: belege/2026-12-26_raubzug/sturm3_tafel.txt - a storm takes 674 to 836 ticks from the last tile out of sight
 # What part of the assassins he can have waits at his keep, in the same five cases: nobody knows, so each is as likely
 HIDDEN = (0.0, 0.25, 0.5, 0.75, 1.0)
@@ -328,7 +330,9 @@ class Aims:
             ahead = scene.ahead(tiles)
             if opening:  # they gather before the water
                 lane = set(opening.lane.tiles)
-                ahead = ahead[: next((n for n, tile in enumerate(ahead) if tile in lane), len(ahead))]
+                ahead = ahead[
+                    : next((n for n, tile in enumerate(ahead) if tile in lane), len(ahead))
+                ]
             last = unseen(scene, ahead)
             found = Way(tiles[: last + 1], scene.as_led(tiles, lord, last)[last:], opening)
         if home:
@@ -511,7 +515,10 @@ class Aims:
         """The Plan for her men at home: which aim, or which two at once, bring most for a tick. `out`: {enemy: Others}, who is
         out against him already. Those who are there now may set off for one of them, while the others wait for more; and who
         waits for more men for a storm may go at his houses until then (meanwhile)."""
-        out, spades = out or {}, len(s.get("spades", ()))  # her slaves at home whom no raid waits for
+        out, spades = (
+            out or {},
+            len(s.get("spades", ())),
+        )  # her slaves at home whom no raid waits for
         self.under_way = []
         found = {
             enemy: self.offers(s, enemy, s["home"], have, out.get(enemy, NOBODY))
@@ -564,7 +571,10 @@ class Aims:
         for raids in offers if later.what == "lord" else ():
             if raids.what != "houses" or raids.men > have:
                 continue
-            follow, slaves = later.men - raids.men + raids.lost, later.slaves - len(s.get("spades", ()))
+            follow, slaves = (
+                later.men - raids.men + raids.lost,
+                later.slaves - len(s.get("spades", ())),
+            )
             waits = max(raids.work, wait(s, follow - (have - raids.men), slaves))
             ends = waits + later.work
             costs = raids.lost * assassin.COSTS

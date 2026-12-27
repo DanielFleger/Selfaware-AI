@@ -46,14 +46,15 @@ SEEN = 20  # source: ai/brain/situation.py ASSASSIN_SEEN - so many tiles before 
 
 @functools.lru_cache(maxsize=512)
 def takes(swordsmen, shooters, health):
-    """The fewest assassins who bring her lord down with so many swordsmen beside him, when things go well for them. `shooters`: the
-    kinds of those who stand around him, one for each; `health`: what her lord has left."""
+    """The fewest assassins who bring her lord down with so many swordsmen beside him, when things go well for them - as well as they
+    go where one sees who stands there (aims.RUNS), for that she does at her own lord. `shooters`: the kinds of those who
+    stand around him, one for each; `health`: what her lord has left."""
     way = [(step, 0) for step in range(SEEN, 0, -1)]
     beside = {man: ((0, 0), SWORDSMAN) for man in range(swordsmen)}
     comes = storm.comes_at(way, (0, 0), beside)
     sees = [dict(enumerate((kind, far) for kind in shooters)) for far, _ in way]
     at_him = storm.Storm(sees, [True] * len(way), comes, FIGHT, ASSASSIN, LORD, goal=health)
-    return at_him.needed(min(aims.LUCK))
+    return at_him.needed(min(aims.RUNS))
 
 
 def can_come(s):

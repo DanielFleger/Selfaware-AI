@@ -1342,16 +1342,20 @@ class Strikes:
         theirs = FULL * others.men / len(mates) if mates else 0.0  # what each of these has left
         reach = set(scene.strikes_at(lord))
         beside = sum(tuple(positions[nr]) in reach for nr in squad.units)
+        # Who stands beside him may be at blows with a soldier of his. In probe 23 she thought she had taken 84,480 health off a lord
+        # who had lost 63,280
+        foes = s.get("fights")
+        at_him = beside if foes is None else sum(foes.get(nr) == unit for nr in squad.units)
         # whoever has come to him since the last look has struck him already: half of that time on average
         since, number = press.beside or (press.looked, 0)
         press.looked = tick
-        if since is not None and number + beside:
-            blows = (number + beside) / 2 * (tick - since) * FIGHT["melee"][ASSASSIN][LORD]
+        if since is not None and number + at_him:
+            blows = (number + at_him) / 2 * (tick - since) * FIGHT["melee"][ASSASSIN][LORD]
             wounds = self.aims.wounds
             wounds[squad.enemy] = wounds.get(squad.enemy, 0) + round(blows)
         press.left = self.aims.health(s, squad.enemy)
         if beside or press.beside:
-            press.beside = tick, beside
+            press.beside = tick, at_him
         if not press.runs:
             if apart(lord, press.entry[-1]) > aims.MOVED:  # he has gone somewhere else
                 return self._break_off(s, squad, 0)

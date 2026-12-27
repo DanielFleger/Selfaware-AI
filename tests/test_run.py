@@ -6214,6 +6214,17 @@ def test_one_new_chain_is_begun_in_a_game_month():
     assert notes.of("decision")[-1]["because"]["why"] == "trial"
 
 
+def test_what_her_open_workplaces_would_bring_a_tick_goes_by_what_a_worker_of_each_brings():
+    works, months = run.works, run.economy.MONTH_TICKS
+    player = run.Player.__new__(run.Player)
+    player.value = {works.WOOD: 1.0, works.BREAD: 9.0}.get  # nobody told her the others
+    player.dear = lambda _picture, worths: {works.WOOD: 4 * worths[works.WOOD]}
+    waiting = {works.HUT: 2, works.MILL: 1, works.INN: 3}
+    # wood at the price she buys it at; an inn brings no ware
+    assert player.would_bring({}, waiting) == pytest.approx((2 * 4.0 + 9.0) / months)
+    assert player.would_bring({}, {}) == 0
+
+
 def test_with_a_market_she_buys_the_wood_when_a_woodcutter_would_bring_less_than_it_costs():
     # 59 huts on one place, and by her own record 1 to 2.5 pieces a woodcutter a month (team probe 17)
     stands = dict(

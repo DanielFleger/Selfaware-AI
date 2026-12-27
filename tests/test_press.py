@@ -223,6 +223,33 @@ def test_with_nobody_out_she_asks_nothing():
     assert game.questions == [] and not hand.somebody.is_set()
 
 
+def test_when_nobody_is_out_any_more_she_sleeps_again():
+    hand = press(Game(), p2={10: AT_LORD}, p3={20: AT_LORD})
+    hand.send_out(2, {})
+    assert hand.somebody.is_set(), "of her other place somebody is still out"
+    hand.send_out(3, {})
+    assert not hand.somebody.is_set()
+
+
+def test_a_number_somebody_else_has_by_now_has_heard_nothing_yet():
+    # he runs up, hears his order and falls; the next one with his number hears it only when he is there himself
+    game = Game(u10=(2, hands.RALLIES, 0))
+    game.at = {10: STANDS}
+    hand = press(game, p2={10: RUNS_AT_LORD})
+    hand.turn(100)
+    hand.turn(100 + SOON)
+    assert game.told == [(2, [10], LORD)]
+    hand.send_out(2, {})
+    hand.turn(200)
+    game.at[10] = (STANDS[0] - 40, STANDS[1])
+    hand.send_out(2, {10: RUNS_AT_LORD})
+    hand.turn(300)
+    game.at[10] = STANDS
+    hand.turn(300 + SOON)
+    hand.turn(300 + 2 * SOON)
+    assert game.told == [(2, [10], LORD)] * 2
+
+
 def test_how_often_they_had_to_hear_it_is_told_once():
     game = Game(u10=(2, FIGHTS, OTHER))
     hand = press(game, p2={10: AT_LORD})

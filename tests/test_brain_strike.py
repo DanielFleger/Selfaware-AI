@@ -185,6 +185,35 @@ def test_they_set_off_for_what_brings_most_all_of_them_when_there_is_nothing_els
     assert strikes.decide(picture(range(101, 109), tick=LATE + 30)) and strikes.sent == []
 
 
+@pytest.mark.parametrize(
+    ("jobs", "first"),
+    [(4.0, True), (12.0, False)],  # twenty workplaces bring 0.2 or 0.6 gold a tick each
+)
+def test_men_come_before_open_workplaces_when_each_of_them_brings_more(jobs, first):
+    # eight are there, four are missing, and with them it is 2 gold a tick more: 0.5 for each of the four
+    strikes, _ = planned(aims.Plan(None, goes_for("lord", 12), 12, 2.0))
+    s = picture(range(101, 109), means={"open": 20, "jobs": jobs})
+    assert strikes.first(s) == first
+
+
+def test_when_nobody_is_missing_no_man_comes_before_a_workplace():
+    strikes, _ = planned(aims.Plan(goes_for("houses", 6), None, 0, 2.0))
+    assert not strikes.first(picture(range(101, 109), means={"open": 20, "jobs": 0.0}))
+    # nor before the map and the lists are there
+    assert not strike.Strikes().first(dict(picture(range(101, 109)), houses=None))
+
+
+def test_as_long_as_nobody_has_been_sent_at_an_enemy_they_are_reckoned_to_run():
+    men, runs = range(101, 109), strike.assassin.RUN
+    for who, unsent, pace in ((men, set(men), runs), (men, {101}, None), ((), set(), runs)):
+        strikes, seen = strike.Strikes(), []
+        strikes.aims.choose = lambda s, _have, _out, seen=seen: (
+            seen.append(s.get("march")) or aims.Plan()
+        )
+        strikes.plan(picture(who, unsent=unsent))
+        assert seen == [pace]
+
+
 def test_when_there_is_a_second_aim_only_those_go_whom_the_first_one_takes():
     first, second = goes_for("lord", 5), goes_for("houses", 3, enemy=OTHER)
     strikes, asked = planned(aims.Plan(first, second), aims.Plan(second))
@@ -2119,6 +2148,25 @@ def test_the_wounds_of_a_lord_stay_when_a_storm_is_over_and_her_other_places_hea
     # what the men of her other places have taken off him counts, too: each of them reckons its own blows
     strikes.decide(picture(at, tick=storm.tick + 96, wounds={HIS: 30000}, **s))
     assert strikes.squads[0].storm.left == 105000 - struck - 30000
+
+
+def test_who_stands_beside_him_at_blows_with_somebody_else_takes_nothing_off_him():
+    men, blow = ring(16, OUT), strike.FIGHT["melee"][ASSASSIN][LORD]
+    strikes = squad_at_work(men)
+    storm(strikes, men, lambda _o: strikes.squads[0].storm.runs)
+    x, y = LORD_AT
+    s = dict(foes=BESIDE_HIM, enemy_lords={HIS: HIS_LORD}, lords_full={HIS: 105000})
+    at = ring(4, (x - 1, y)) | ring(12, OUT, first=105)
+    soldier = next(iter(BESIDE_HIM))
+    # of the four one strikes him, one a soldier of his, one stands on over somebody who has fallen, one does nothing yet
+    fights = {101: HIS_LORD, 102: soldier, 103: 0}
+    for later in (32, 64, 96):
+        strikes.decide(picture(at, tick=storm.tick + later, fights=fights, **s))
+    assert strikes.aims.wounds == {HIS: 1 * (64 + 16) * blow}
+    # and while none of them strikes him nothing is taken off him
+    strikes.decide(picture(at, tick=storm.tick + 128, fights={}, **s))
+    strikes.decide(picture(at, tick=storm.tick + 160, fights={}, **s))
+    assert strikes.aims.wounds == {HIS: (1 * (64 + 16) + 16) * blow}
 
 
 def test_a_storm_in_which_all_of_them_fall_teaches_her_that_it_costs_more():

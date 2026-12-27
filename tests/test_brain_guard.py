@@ -17,7 +17,7 @@ def picture(his, archers=8, health=FULL, teams=None, **more):
 
 def test_her_lord_falls_to_seven_and_every_swordsman_beside_him_takes_more_than_one_more():
     archers = (ARCHER,) * 8
-    assert [guard.takes(men, archers, FULL) for men in (0, 1, 4, 8)] == [7, 9, 12, 16]
+    assert [guard.takes(men, archers, FULL) for men in (0, 1, 4, 8)] == [7, 9, 13, 17]
     assert guard.takes(0, 2 * archers, FULL) == 8, "eight archers more take one more"
     assert guard.takes(0, archers, FULL // 4) < 7, "a lord who has been struck falls to fewer"
     assert guard.takes(0, (), FULL) < 7, "her archers do something, too"
@@ -38,7 +38,7 @@ def test_how_many_can_come_at_once(his, teams, comes):
     assert guard.can_come(picture(his, teams=teams)) == comes
 
 
-@pytest.mark.parametrize(("number", "men"), [(6, 0), (7, 1), (8, 1), (9, 2), (16, 9), (23, 15)])
+@pytest.mark.parametrize(("number", "men"), [(6, 0), (7, 1), (8, 1), (9, 2), (16, 8), (23, 14)])
 def test_as_many_swordsmen_as_make_those_who_can_come_too_few(number, men):
     told = guard.wanted(picture({3: number}))
     assert told == ((3, number, men) if men else None)
@@ -49,7 +49,7 @@ def test_as_many_swordsmen_as_make_those_who_can_come_too_few(number, men):
 
 def test_a_guard_must_not_cost_more_than_he_keeps_for_her():
     # twelve can come: each guard makes one of these cases harmless, a twelfth of all she has
-    assert guard.wanted(picture({3: 12}, stake=12 * guard.COSTS)) == (3, 12, 5)
+    assert guard.wanted(picture({3: 12}, stake=12 * guard.COSTS)) == (3, 12, 4)
     assert guard.wanted(picture({3: 12}, stake=12 * guard.COSTS - 1)) is None
 
 

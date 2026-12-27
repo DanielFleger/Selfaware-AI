@@ -38,6 +38,7 @@ def test_workplaces_that_wait_for_a_worker_are_counted_over_every_kind_of_workpl
     have = {W.HUT: 3, W.MILL: 1, W.IRON_MINE: 1}
     workers = {3: 2, 15: 1, 31: 2}  # two woodcutters, one of three millers, both miners
     assert W.open_jobs(have, workers) == 1 + 2
+    assert W.waiting(have, workers) == {W.HUT: 1, W.MILL: 2}
     assert W.open_jobs({}, {}) == 0
     assert (
         W.open_jobs({W.HUT: 1}, {3: 5}) == 0

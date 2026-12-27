@@ -160,7 +160,7 @@ class Storm:
         `men`: [(the step of the way one of them is at - below 0 when he is still so many steps behind its first tile -, his
         health)]; `fear`: so many times the losses does she reckon with; `share`: this part of those who may hide there does."""
         end = len(self.sees) - 1
-        at, left = [min(step, end) for step, _ in men], [health for _, health in men]
+        at, left = self.in_file([step for step, _ in men]), [health for _, health in men]
         busy, lost, goal = [0] * len(men), 0.0, self.goal
         waits = sorted(self.comes + [self.hidden] * round(share * self.hiding))
         fights = []  # [until which step, the man, what he loses in one, how many steps it takes to beat the other one]
@@ -227,6 +227,18 @@ class Storm:
                     at[man] += 1
                     moved = True
         return goal, LONGEST, lost
+
+    def in_file(self, steps):
+        """The step each of these men is at when they go one behind the other: of those who are not with him yet no two are on one tile.
+        READ in the game's code (setMoveDelayForUnitsOnSameTiles 0x0052F260): of men on one tile the n-th loses n / 2 + 1 ticks with
+        every eighth of a tile, until each has one of his own; and the game leads all of them along the same row of tiles.
+        Measured on 27.12.2026: fourteen men who set out from one tile were spread over 7 to 11 tiles (lauf_streuung.py)."""
+        end, found, before = len(self.sees) - 1, [0] * len(steps), math.inf
+        for man in sorted(range(len(steps)), key=lambda man: -steps[man]):
+            found[man] = min(steps[man], end)
+            if steps[man] < end:
+                before = found[man] = min(steps[man], before - 1)
+        return found
 
     def _to_them(self, here, others):
         """The steps one of his fighters needs from this step of the way to the nearest of them: who has come past him is at the lord by

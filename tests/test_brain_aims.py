@@ -163,7 +163,7 @@ def test_the_fewer_lords_are_left_and_the_richer_she_is_the_more_one_of_them_is_
 def test_a_lord_who_has_nothing_left_is_still_the_one_who_has_to_fall():
     s = picture(houses=[], stake=1000)
     now = aims.Aims().choose(s, 16).now
-    assert (now.what, now.chance) == ("lord", 1) and now.gold > 700
+    assert (now.what, now.chance) == ("lord", 1) and now.gold > 600
     assert aims.Aims().choose(picture(houses=[]), 16) == aims.Plan()
 
 
@@ -274,7 +274,7 @@ def test_who_has_assassins_himself_may_have_them_beside_his_lord():
             aims.storm.comes_at(entry, LORD_AT, {1: (LORD_AT, ASSASSIN)}) if castle.hiding else []
         )
         assert castle.hidden[0] == (there[0][0] if there else 0)
-        return castle.hiding, reckoning.expect(castle, castle.fresh(9), 1000)[1]
+        return castle.hiding, reckoning.expect(castle, castle.fresh(12), 1000)[1]
 
     his = {
         "his_assassins": {HIS: aims.Unseen(12, 8, math.inf)}
@@ -292,6 +292,47 @@ def test_who_has_assassins_himself_may_have_them_beside_his_lord():
     x, y = LORD_AT
     assert reckoned(**his, positions={71: (x - aims.SEES - 1, y)})[0] == 8
     assert reckoned(**his, positions={71: (x - aims.SEES, y)}) == (0, 1)
+
+
+@pytest.mark.parametrize(
+    ("more", "idle", "gold"),
+    [
+        (4, -10, 12.0),  # a workplace waits for each of them
+        (4, 3, 3.0),  # three peasants no work waits for: the fourth is one of the workers
+        (4, 4, 0.0),
+        (0, -10, 0.0),
+    ],
+)
+def test_men_who_come_before_open_workplaces_cost_her_what_these_would_have_brought(
+    more, idle, gold
+):
+    means = {"arrivals": 50.0, "idle": idle, "jobs": 0.06}
+    assert aims.holds_up({"means": means}, more) == pytest.approx(gold)
+    # when nobody comes to her any more no workplace gets anybody the later for it, and without her books it is not reckoned
+    assert aims.holds_up({"means": means | {"arrivals": None}}, more) == 0
+    assert aims.holds_up({"means": None}, more) == 0
+
+
+def test_a_storm_for_which_men_are_missing_brings_less_by_what_her_workplaces_lose():
+    s, busy = picture(foes=guard(12), stake=6000), {"idle": -40, "jobs": 0.5}
+    free = {aim.men: aim for aim in aims.Aims().offers(s, HIS, HOME, 6) if aim.what == "lord"}
+    s["means"] = PLENTY | busy
+    tied = {aim.men: aim for aim in aims.Aims().offers(s, HIS, HOME, 6) if aim.what == "lord"}
+    assert tied and all(men > 6 for men in tied)
+    for men, aim in tied.items():
+        assert free[men].gold - aim.gold == pytest.approx((men - 6) * 50.0 * 0.5)
+
+
+def test_men_who_run_from_her_keep_are_there_sooner():
+    s, runs = picture(stake=2000), aims.assassin.RUN
+    walked, ran = (aims.Aims().storms(one, HIS, HOME, 20)[-1] for one in (s, dict(s, march=runs)))
+    way = len(aims.Aims().way(s, HIS, HOME).walk) - 1
+    assert walked.men == ran.men
+    assert walked.work - ran.work >= way * (aims.assassin.PACE - runs)
+    # from anywhere else they walk: who has been sent at somebody runs no more
+    there = (HOME[0] + 10, HOME[1])
+    assert aims.Aims.pace(dict(s, march=runs), there) == aims.assassin.PACE
+    assert aims.Aims.pace(dict(s, march=runs), HOME) == runs
 
 
 def test_while_she_waits_for_more_men_he_gets_more_too():
@@ -353,7 +394,7 @@ def test_men_who_are_there_already_leave_less_to_do():
 
 
 def test_enough_men_go_at_once_and_at_his_lord():
-    plan = aims.Aims().choose(picture(), 20)
+    plan = aims.Aims().choose(picture(stake=1000), 20)
     assert (plan.now.enemy, plan.now.what, plan.now.waits) == (
         HIS,
         "lord",
@@ -362,7 +403,7 @@ def test_enough_men_go_at_once_and_at_his_lord():
 
 
 def test_who_are_too_few_wait_for_those_who_are_missing():
-    s = picture(foes=guard(12))
+    s = picture(foes=guard(12), stake=3000)
     plan = aims.Aims().choose(s, 3)
     assert plan.now is None and plan.more.what == "lord" and plan.men == plan.more.men > 3
     assert plan.more.waits == pytest.approx(aims.wait(s, plan.men - 3)) and plan.gain > 0
@@ -374,7 +415,9 @@ def test_who_are_too_few_wait_for_those_who_are_missing():
 def test_the_longer_she_waits_for_them_the_fewer_she_waits_for():
     def men(income):
         s = picture(
-            foes=guard(12) | guard(20, ARCHER, first=700), means=PLENTY | {"income": income}
+            foes=guard(12) | guard(20, ARCHER, first=700),
+            means=PLENTY | {"income": income},
+            stake=3000,
         )
         plan = aims.Aims().choose(s, 6)
         return plan.men or plan.now.men
@@ -394,7 +437,7 @@ def test_enough_for_two_of_them_go_at_both():
 
 
 def test_for_the_second_of_them_she_raises_more():
-    plan = aims.Aims().choose(both(foes=guard(8)), 14)
+    plan = aims.Aims().choose(both(foes=guard(8), stake=6000), 14)
     if plan.now:
         assert plan.more and plan.more.enemy != plan.now.enemy and plan.men > 14
     else:
@@ -598,8 +641,8 @@ def test_a_storm_that_failed_teaches_her_by_what_his_lord_had_left():
 
 def test_a_storm_she_breaks_off_counts_as_it_would_have_ended():
     reckoning, castle, full = aims.Aims(), under_fire(), assassin.FULL
-    # half of the way in they have lost half of what they had
-    began, stand, so_far = castle.fresh(9), [(6, full / 2)] * 9, 4.5 * full
+    # half of the way in they have lost two thirds of what they had
+    began, stand, so_far = castle.fresh(9), [(6, full / 3)] * 9, 6 * full
     left, _ticks, costs = castle.played(stand, aims.RUNS[2], 0.5)
     assert reckoning.ended(castle, stand, so_far) == (left, so_far + costs) and left > 0
     assert reckoning.learn(castle, began, left, so_far + costs) > aims.LUCK[-1]
@@ -641,7 +684,7 @@ def test_what_she_has_learnt_moves_the_luck_of_a_storm_that_runs_but_does_not_na
 
 def test_lessons_belong_to_the_reckoning_they_were_measured_with():
     """A guard, no reckoning of its own. When this fails somebody has changed what storm.py makes of a storm: LUCK and RUNS are
-    measured anew then (belege/2026-12-26_raubzug: glueck_ganzer_partien.py, sturm_laufend_eichen.py), aims.RECKONING goes up by
+    measured anew then (belege/2026-12-27_klicken: eichung.py, eichung_partie.py, eichung_laufend.py), aims.RECKONING goes up by
     one so that the lessons in her file no longer count, and the new numbers go in here."""
     archers = {nr: (ARCHER, 6 + 4 * nr) for nr in range(9)}
     comes = [(4, SPEARMAN), (6, SPEARMAN), (8, SWORDSMAN)]
@@ -660,10 +703,10 @@ def test_lessons_belong_to_the_reckoning_they_were_measured_with():
         tuple(round(number) for number in castle.played(castle.fresh(men), fear, share))
         for men, fear, share in ((8, 1.0, 0.0), (12, 1.2, 0.5), (16, 1.55, 1.0), (20, 0.9, 0.5))
     ]
-    assert (aims.RECKONING, told) == (1, TOLD)
+    assert (aims.RECKONING, told) == (2, TOLD)
 
 
-TOLD = [(0, 544, 103417), (0, 384, 103108), (0, 336, 122667), (0, 288, 53739)]
+TOLD = [(0, 608, 105384), (0, 544, 135645), (0, 640, 224145), (0, 464, 86594)]
 
 
 # --- piece by piece ---

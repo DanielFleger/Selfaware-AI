@@ -61,29 +61,45 @@ def test_who_comes_at_men_who_run_reaches_them_farther_in():
     assert steps[0] < steps[1]
 
 
-def test_a_few_are_lost_for_nothing_and_many_lose_hardly_anything():
+def test_a_few_are_lost_for_nothing_and_many_lose_little():
     castle = at_him([0, *[1] * 10])
     left, _, lost = castle.played(castle.fresh(5))
     assert left > 0 and lost == pytest.approx(5 * FULL)
     costs = [castle.played(castle.fresh(men))[2] for men in (12, 20, 40)]
-    assert costs == sorted(costs, reverse=True) and costs[-1] < 2 * FULL
+    # but the first of them are there alone for a while, however many come behind
+    assert costs == sorted(costs, reverse=True) and FULL < costs[-1] < 3 * FULL
     assert all(castle.falls(men) for men in (12, 20, 40))
 
 
 def test_the_more_there_are_the_sooner_he_falls():
     castle = at_him()
     ticks = [castle.played(castle.fresh(men))[1] for men in (8, 16, 32)]
-    way = 10 * storm.STEP
     assert ticks == sorted(ticks, reverse=True)
-    assert ticks[-1] == pytest.approx(way + HIS / (32 * STRUCK), abs=2 * storm.STEP)
+    # one more of them is at him with every step: after so many steps they have struck enough
+    steps = next(n for n in range(32) if n * (n + 1) / 2 * storm.STEP * STRUCK >= HIS)
+    assert ticks[-1] == pytest.approx((10 + steps) * storm.STEP, abs=storm.STEP)
+
+
+def test_they_go_one_behind_the_other_until_they_are_with_him():
+    castle = at_him()
+    assert castle.in_file([0] * 5) == [0, -1, -2, -3, -4]
+    # who has a tile of his own keeps it, and whoever is with him already stands beside the others there
+    assert castle.in_file([4, 9, 2, 10, 10, 12, -7]) == [4, 9, 2, 10, 10, 10, -7]
+    # who would come to stand on the tile of another one is behind him, and so are those after him
+    assert castle.in_file([6, 6, 5, 5, 1]) == [6, 5, 4, 3, 1]
+    # so many who set out from one tile get there one after the other: the last of nine eight steps after the first
+    slow, fast = castle.played(castle.fresh(9)), castle.played([(9 - n, FULL) for n in range(9)])
+    assert slow[1] - fast[1] == 9 * storm.STEP and slow[2] == fast[2]
 
 
 def test_the_fire_costs_the_troop_the_same_from_as_many_men_as_shooters_on_and_fewer_of_them_less():
-    seen = at_him([0, *[2] * 9, 0])  # two shooters, nine tiles, nobody at the end
-    alone = at_him()
+    seen = at_him([0, *[2] * 9, 0], goal=9 * HIS)  # two shooters, nine tiles, nobody at the end
+    alone = at_him(goal=9 * HIS)
     for men in (20, 30, 40):
-        costs = seen.played(seen.fresh(men))[2] - alone.played(alone.fresh(men))[2]
-        assert costs == pytest.approx(9 * storm.STEP * 2 * ONE)
+        strong = [(0, 100 * FULL)] * men  # nobody falls
+        costs = seen.played(strong)[2] - alone.played(strong)[2]
+        # from when the first of them comes into their sight until the last one leaves it; one alone draws less
+        assert 7 + men <= costs / (storm.STEP * 2 * ONE) <= 8 + men
     # both of them at one man: each takes 2 ** -0.4 of that. He has health for the way in
     rich = [(0, 100 * FULL)]
     costs = seen.played(rich)[2] - alone.played(rich)[2]
@@ -99,7 +115,8 @@ def test_of_three_men_on_a_tile_the_arrows_hit_the_first():
     left = seen.played([(-40, hurt * 1e6), (0, hurt), (0, hurt), (0, hurt)], 1.0)
     assert left[2] >= 3 * hurt and beside > 0
     fell = at_him([1] * 11, goal=1.0).played([(6, hurt), (6, hurt), (6, hurt)])
-    assert fell == (0.0, 4 * storm.STEP, pytest.approx(hurt)), "one of them has fallen, no more"
+    # one of them has fallen, no more: the one behind him has a tile to go still, and is hit on that
+    assert fell == (0.0, 5 * storm.STEP, pytest.approx(hurt + storm.STEP * ONE))
 
 
 def test_so_many_times_the_losses_and_so_many_times_the_shooters():
@@ -174,18 +191,31 @@ def test_nobody_shoots_at_one_who_has_not_come_to_the_way_yet():
 
 def test_a_flame_on_the_way_burns_each_of_them():
     flame = 100
-    castle, cool = at_him(burns=[0] * 5 + [flame] + [0] * 5), at_him()
-    for men in (20, 40):
-        more = castle.played(castle.fresh(men))[2] - cool.played(cool.fresh(men))[2]
+    burns = [0] * 5 + [flame] + [0] * 5
+    castle, longer, cool = (
+        at_him(burns=burns),
+        at_him(burns=burns, goal=9 * HIS),
+        at_him(goal=9 * HIS),
+    )
+    for men in (12, 20):
+        strong = [(0, 100 * FULL)] * men  # nobody falls, and all of them are through before he does
+        more = longer.played(strong)[2] - cool.played(strong)[2]
         assert more == pytest.approx(men * flame * storm.STEP)
     # nobody burns before he is on the way, and with bad luck they burn as many times as she fears
     late, soon = castle.played([(-3, FULL)] * 20), castle.played(castle.fresh(20))
     assert late[2] == pytest.approx(soon[2])
-    assert castle.played(castle.fresh(20), 0.5)[2] == pytest.approx(soon[2] / 2)
+    assert longer.played(strong, 0.5)[2] == pytest.approx(longer.played(strong)[2] / 2)
     # who turns back goes through it again
     assert castle.leaving([(7, FULL), (6, FULL), (3, FULL)]) == 2 * flame * storm.STEP
     # and where all burn nobody gets there
     assert not at_him(burns=[flame] * 11).falls(30)
+
+
+def test_who_is_not_on_the_way_yet_burns_on_none_of_its_tiles():
+    last = at_him(burns=[0] * 10 + [2 * FULL])  # whoever comes to him burns up there
+    left, ticks, lost = last.played([(-3, FULL)])
+    assert (left, lost) == (HIS - STRUCK * storm.STEP, FULL), "one blow at him, and he is gone"
+    assert ticks == last.played([(0, FULL)])[1] + 3 * storm.STEP
 
 
 def test_to_leave_costs_the_fire_on_the_way_back():

@@ -379,3 +379,43 @@ def test_the_parts_of_a_look_are_added_up_without_the_looks_at_her_fighters_in_b
     [slow] = [e for e in notes[2].of("event") if e["name"] == "slow_look"]
     assert slow["fighters"] > 0
     assert slow["parts"] == {"books": 40 * QUESTION / TICKS_A_SECOND, "market": 0.5, "lists": 0.1}
+
+
+def test_whoever_comes_to_her_fire_while_she_builds_is_raised_before_that_is_done(
+    match, monkeypatch
+):
+    mustered = []
+    monkeypatch.setattr(
+        run.Player,
+        "muster",
+        lambda player, view, _picture: mustered.append((player.slot, view["tick"])),
+    )
+    game, table, said, notes, ended = match(questions=40)
+    began = game.now
+    table.players[2].step(game.eye())
+    assert mustered == []  # she has no post that could raise him
+    monkeypatch.setattr(army, "POST_TYPE", 41)
+    began = game.now
+    table.players[2].step(game.eye())
+    assert {place for place, _tick in mustered} == set(HERS)
+    assert all(began < tick < ended[1] for _place, tick in mustered)
+
+
+def test_while_she_raises_men_a_look_in_between_does_not_raise_the_same_ones(match, monkeypatch):
+    raised = []
+
+    def raises(player, view, picture):
+        raised.append(player.slot)
+        for _question in range(40 if player.slot == 2 else 0):
+            player.hands.where(3)
+
+    monkeypatch.setattr(run.Player, "raise_men", raises)
+    game, table, said, notes, ended = match(questions=0)
+    monkeypatch.setattr(army, "POST_TYPE", 41)
+    monkeypatch.setattr(
+        run.Player, "work", lambda player, view, picture, _seen: player.muster(view, picture)
+    )
+    table.players[2].step(game.eye())
+    assert raised.count(2) == 1 and len(game.asked("lagebild", 2)) > 2
+    assert 3 in raised  # her other place raises its own meanwhile
+    assert not table.players[2].mustering
