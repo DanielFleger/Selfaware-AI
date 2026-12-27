@@ -502,6 +502,19 @@ def test_her_slaves_hear_where_to_dig_and_it_goes_into_the_record(play):
     assert (noted["units"], noted["to"], noted["answer"]) == ([700, 701], [190, 180], "queued")
 
 
+@pytest.mark.parametrize(
+    "idle, come",
+    [(army.SPARE - 1, 0), (army.SPARE, run.COMERS), (army.SPARE + 4, run.COMERS + 4)],
+)
+def test_a_full_fire_sends_people_to_dig_as_fast_as_new_ones_come(idle, come, play, monkeypatch):
+    p, asked = play.player, []
+    choose = p.mason.choose
+    monkeypatch.setattr(p.mason, "choose", lambda *told: asked.append(told[6]) or choose(*told))
+    play.begun(means={"income": 1.0, "idle": idle}, **crew(3))
+    assert asked == [come]
+    assert p.ring_work.men > 3 if come else p.ring_work.men == 3
+
+
 def test_without_work_at_the_ring_there_is_nothing_to_dig(play):
     p = play.player
     assert p.moat() is None

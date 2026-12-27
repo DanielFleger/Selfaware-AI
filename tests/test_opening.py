@@ -599,17 +599,22 @@ def test_with_two_farms_ordered_she_says_that_the_map_has_no_further_place():
 
 
 def test_gold_her_defence_needs_buys_no_wood(monkeypatch):
-    # what her defence would cost lies aside (army.watch_chest) from the first fighter of hers on: wood is bought only with
-    # what lies above it and her reserve
-    monkeypatch.setattr(run.army, "watch_chest", lambda s: 800)
-    castle, low = Castle(guards=8), []
-    p, said = playing(castle)
-    play(castle, p, 1000, watch=lambda c, _p: low.append(c.gold) if c.bought else None)
-    assert castle.bought > 0 and min(low) >= 800 + run.army.GOLD_RESERVE
-    monkeypatch.setattr(run.army, "watch_chest", lambda s: 0)
-    rich = Castle(guards=8)
-    play(rich, playing(rich)[0], 1000)
-    assert rich.bought > castle.bought
+    # what her defence would cost lies aside (army.watch_chest) from the first fighter of hers on: with an army on its way
+    # wood is bought only with what lies above it
+    def bought(chest, warned):
+        monkeypatch.setattr(run.army, "watch_chest", lambda s: chest)
+        monkeypatch.setattr(run.Player, "warning", lambda p, picture: warned)
+        castle, low = Castle(guards=8), []
+        p, said = playing(castle)
+        play(castle, p, 1000, watch=lambda c, _p: low.append(c.gold) if c.bought else None)
+        return castle.bought, min(low, default=None)
+
+    pressed, least = bought(1100, 0)
+    assert pressed > 0 and least >= 1100
+    # as long as none is, it buys what she cannot go on without, too: that comes back before one can be here
+    calm, least = bought(1100, 2400)
+    assert calm > pressed and least < 1100
+    assert bought(0, 0)[0] == calm
 
 
 @pytest.mark.parametrize("every", [9, 30, 48])

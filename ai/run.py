@@ -139,6 +139,9 @@ record = load("samurai_record", "ai", "record", "record.py")
 MATCHES = os.path.join(
     REPO, "data", "research", "matches"
 )  # one record per match (ai/record/record.py)
+SNAKE = (
+    2  # source: ai/catalog/fight.json, "lords" - the number of the Snake among the computer players
+)
 SAMURAI = 17  # source: measured 22.12.2026, probe 1 - the eye shows aiType 17 on the abbot's place, which is SamurAI's
 HER_COMPUTER = (
     SAMURAI - 1
@@ -269,10 +272,15 @@ DURABLE_MONTHS = 24  # source: own choice SAI 25.12.2026, not measured - Daniel'
 # its ale and costs 180 (100 gold, 20 wood at 4): back in 11 to 20 months - with the 9 to 12 months she allows gold
 # turned into wood (months_left) no inn would ever pay. A poleturner costs 140 and brought 1 to 3 gold a month in
 # Daniel's match of 25.12.2026: back in 47 to 140 months - she built 31 of them on one place
-CUSHION = 1500  # source: own choice SAI 26.12.2026 - Daniel's to decide: the price of 18 swordsmen. He sells what he does not
-# need, so that there is always a cushion of gold (Daniel 25.12.2026)
-GROWN = 120  # source: own choice SAI 26.12.2026 - Daniel's to decide: so many people are a castle that has grown up. In probe 9 of
-# that night place 2 had 149 of them at tick 10000 and 164 at 20000, place 3 101 and 114
+# The ticks a tile takes the fastest who walk to a castle. source: ai/brain/raid.py, SLAVE_PACE
+FASTEST = raid.SLAVE_PACE
+FIRE = (
+    24  # source: ai/brain/army.py, SPARE - so many peasants sit at her fire, then nobody new comes
+)
+COMERS = 16  # source: shc-lexicon popularity_rules.json, arrivals - one in 50 ticks at best, for a game month
+# What lies ready for whom, from the gold beyond all of it down to the gold for the men of a strike and that for her defence
+# (gold_to_spare: men, chest)
+POTS = ((True, True), (False, True), (False, False))
 PER_HEAD = 20  # source: DD-Berichte/SAI/belege/2026-12-26_werkstaetten/kosten_je_kopf.txt - what her houses and workplaces cost for
 # each person who came, their wood at the market's 4 gold: 20 to 21 gold on all four places of probes 9 and 10
 BOOKS = 2  # the version of her books. A month end she wrote down with other books says nothing to her now
@@ -589,6 +597,7 @@ class Player:
         # ware -> the whole months a chain has been staffed and brought nothing; the game month in which the
         # market took no purchase of hers; the gold that lay ready for her defence at her last view with the lists
         self.barren, self.shut, self.chest_seen = {}, {}, 0
+        self.back = None  # within how many ticks her castle would bring back the gold her fighters hold back (held_up)
         # the parts of her stockpile in the list of this view (None without it); whether a ware she wanted to
         # buy found no room there at her last view; lots in a row that did not arrive, by ware; whether a
         # building of hers has burned in this match; the buildings she found no place for a well at this month
@@ -1536,6 +1545,7 @@ class Player:
         }
         picture.update(army.strike.heard(ours, self.slot))
         picture["lords_full"] = self.lords_full(view)
+        picture["snakes"] = self.snakes(view)
         out, struck = self.council.strikes.struck(), picture["struck"]
         picture["out"] = {
             enemy: struck.get(enemy, 0) + out.get(enemy, 0) for enemy in {**struck, **out}
@@ -1550,6 +1560,16 @@ class Player:
         picture["fills"], picture["spades"] = self.fills, self.council.spades(picture)
         self.survey(view, picture, seen)
         return picture
+
+    @staticmethod
+    def snakes(view):
+        """The places a computer player's Snake sits on: how many soldiers one has when is known from the matches against it
+        (raid.GARRISON)."""
+        return {
+            p["slot"]
+            for p in view["players"]
+            if p["current_ai"] == SNAKE and hands.seat(p) == "computer"
+        }
 
     @staticmethod
     def lords_full(view):
@@ -1663,6 +1683,7 @@ class Player:
             "jobs": self.would_bring(picture, growth.waiting(view, self.slot, self.types)),
             "idle": army.at_hand(picture, s["peasants"], s["open_jobs"]),
             "arrivals": army.ticks_per_peasant(picture["popularity"]),
+            "back": self.back,
         }
 
     def would_bring(self, picture, waiting):
@@ -1739,7 +1760,9 @@ class Player:
         does not answer, nobody sets off until she asks again, a game month later."""
         tick, picture["scene"] = view["tick"], None
         # with the last of them beaten those who are out against him are still to hear it (Strikes.decide)
-        goals = any(e in picture["keeps"] for e in picture["enemies"]) or self.council.strikes.squads
+        goals = (
+            any(e in picture["keeps"] for e in picture["enemies"]) or self.council.strikes.squads
+        )
         if picture["houses"] is None or not goals:
             return
         if self.roads.map is None:
@@ -1750,13 +1773,16 @@ class Player:
             post = situation.owned(view["buildings"], self.slot).get(army.POST_TYPE)
             if not (men or post) or not (picture["houses"] or picture["lord_tiles"]):
                 return
+
         def ask(low, high):
             return self.hands.ground(self.read_file, low, high)
 
         try:
             self.roads.look(tick, seen["buildings"], self.foes, ask, seen.get("flames"))
             if self.roads.map is not None:
-                for sides in self.council.strikes.ground:  # where her slaves fill in a moat at this moment
+                for (
+                    sides
+                ) in self.council.strikes.ground:  # where her slaves fill in a moat at this moment
                     self.roads.again(sides, ask)
         except (hands.NoAnswer, ValueError):
             self.note("event", tick, name="ways_unknown")
@@ -2527,7 +2553,10 @@ class Player:
         enemies = [enemy for enemy in picture["enemies"] if enemy in picture["keeps"]]
         aims = self.council.strikes.aims
         # what raids have cost her of late goes on like that; her ring does not go around her huts and quarries (ring_sites)
-        outside, lately = {self.types[growth.HUT], self.types[works.QUARRY]}, picture["tick"] - RAIDS_COUNT
+        outside, lately = (
+            {self.types[growth.HUT], self.types[works.QUARRY]},
+            picture["tick"] - RAIDS_COUNT,
+        )
         cost = {True: 0.0, False: 0.0}
         for tick, kind, burned in self.raided:
             if tick > lately and kind not in outside:
@@ -2594,12 +2623,18 @@ class Player:
         if water.closed and not was_closed:
             self.note("event", tick, name="ditch_closed", moat=water.tiles, place=list(granary))
             self.say(
-                "Takt %d: Der Graben um ihren Kornspeicher ist fertig. Über die Mauer klettert dort niemand mehr." % tick
+                "Takt %d: Der Graben um ihren Kornspeicher ist fertig. Über die Mauer klettert dort niemand mehr."
+                % tick
             )
         strokes = water.strokes(m) if men else []
         if strokes:
             because = {"stone": picture["stone"], "wood": picture["wood"]}
-            order = {"verb": "mark", "purpose": "castle", "number": len(strokes), "because": because}
+            order = {
+                "verb": "mark",
+                "purpose": "castle",
+                "number": len(strokes),
+                "because": because,
+            }
             try:
                 taken = self.hands.mark_moat(strokes)
             except hands.NotStamped:
@@ -2651,7 +2686,10 @@ class Player:
         crew = len(self.council.diggers) + max(
             0, self.council.raids.waits(self.council.without_diggers(picture)) - self.raid_size
         )
-        more = max(0, int(picture["means"]["idle"]) - army.SPARE)
+        # who leaves a full fire makes room there: as many as a month brings come after them. Until 27.12.2026 only those above
+        # army.SPARE counted, 2 to 6, and with so few the moat was never worth its slaves (probe 31, 9 orders to dig)
+        over = int(picture["means"]["idle"]) - army.SPARE
+        more = over + COMERS if over >= 0 else 0
         # ten pieces of wood come together by themselves at some look: she buys none for the bridge
         reckoned = dict(has, **{mason.WOOD: max(has[mason.WOOD], mason.ring.BRIDGE_WOOD)})
         work = builder.choose(
@@ -3501,9 +3539,12 @@ class Player:
         fields = {"units": list(units), "against": enemy}
         left = {0: "lebt keiner mehr", 1: "lebt noch einer"}.get(men, "leben noch %d" % men)
         fall = crew.plan.lost if how == "goes" else lane.lost
-        numbers = "Dafür brauchen sie rund %d Takte am Wasser, und etwa %d von ihnen fallen dabei." % (
-            round(lane.ticks),
-            round(fall),
+        numbers = (
+            "Dafür brauchen sie rund %d Takte am Wasser, und etwa %d von ihnen fallen dabei."
+            % (
+                round(lane.ticks),
+                round(fall),
+            )
         )
         if how in ("goes", "begins"):
             fields.update(lane=[list(tile) for tile in lane.tiles], ticks=round(lane.ticks))
@@ -4070,7 +4111,6 @@ class Player:
         if self.prices is None:
             return None
         have, goods = self.with_oxen(s["have"]), picture["goods"]
-        gold = self.gold_to_spare(picture)
         offers, trying, bare, clear = {}, [], {}, {}
         for ware, stages in works.CHAINS.items():
             if self.value(ware) is None and any(have.get(code) for code in stages):
@@ -4083,19 +4123,19 @@ class Player:
                 continue
             if price["gold"] and not self.comes_back(code, ware):
                 continue
-            if price["gold"] > max(0, gold) or price["stone"] > picture["stone"]:
+            if not self.affords(code, ware, picture) or price["stone"] > picture["stone"]:
                 continue
             if price["iron"] or price["pitch"]:
                 continue
             # a carrier is asked for only while a workplace it serves has too few: every one of them is wanted
             new = not have.get(code) or "serves" in works.WORKS[code]
-            store = works.STORE.get(code)
+            store, shop = works.STORE.get(code), code
             if store and not have.get(store):  # the store its ware lies in comes first
                 if store in self.no_place:
                     continue
                 code, new = store, True
             if ware in WORKSHOPS.values():
-                if price["gold"] > gold - self.growth_gold(picture):
+                if not self.affords(shop, ware, picture, self.growth_gold(picture)):
                     continue
                 # a workshop and its armoury stand on the ground laid out for them (lay_out), or not at all
                 place, best = self.shop_place(code, ware)
@@ -4152,11 +4192,12 @@ class Player:
         return price["gold"] + price["wood"] * self.wood_price()
 
     def growth_gold(self, picture):
-        """The gold a workshop leaves alone: a cushion, and what the people cost who are still to come to her - a place in
-        a house and a workplace for each until they are GROWN. In probe 11 of 26.12.2026 three crossbow makers took the
-        gold she started with on place 3: she ordered her next hovel at tick 4436, for 42 people in 42 places. Without
-        them (probe 9) two more hovels stood there at tick 3000."""
-        return CUSHION + PER_HEAD * max(0, GROWN - picture["population"])
+        """The gold a workshop leaves alone: what the people cost who come to her within a game month - a place in a house and a
+        workplace for each. Nobody comes to a full fire: then a workshop is just what they wait for. Until 27.12.2026 she kept
+        1500 gold beside it and as much for each up to 120 people: in probe 32 of that day place 3 stood still at 120 people from
+        tick 13000 to 20000, with 24 of them at her fire and up to 1345 gold (belege/2026-12-25_eroeffnung/probe)."""
+        fire = int((picture.get("means") or {}).get("fire", 0))
+        return PER_HEAD * max(0, min(COMERS, FIRE - fire))
 
     def crossbows_pay(self):
         """Whether her fletchers are to make crossbows: her selection allows it, the game has not refused the command in
@@ -4829,23 +4870,45 @@ class Player:
         only until the next game month: her own makers may have taken the wood for it out of the stockpile."""
         (self.shop_refused if code in IN_BLOCKS else self.bad).add(place)
 
-    def gold_to_spare(self, picture, men=True):
-        """Her gold beyond her reserve and beyond what her open needs for fighters take. What lies ready for her defence
+    def warning(self, picture):
+        """The ticks an army that sets out at the nearest castle of an enemy now needs to her keep at least: straight across, as fast
+        as slaves walk. 0 while one is on its way to her."""
+        coming = any((picture.get("approaching") or {}).values()) or picture.get("torches")
+        if picture["blind"] or coming:
+            return 0
+        keeps = picture.get("keeps") or {}
+        enemies = [one for one in picture.get("enemies", ()) if one in keeps]
+        far = [army.distance(keeps[one], self.home) for one in enemies]
+        return min(far, default=0) * FASTEST
+
+    def gold_to_spare(self, picture, men=True, chest=True):
+        """Her gold beyond what her open needs for fighters take. What lies ready for her defence
         (army.watch_chest) and the price of the swordsmen an open need for it names are the same gold: the larger of the two
         counts, not both (the seventh checker's U6: 2720 gold set aside for 17 men who cost 1360).
         `men`: whether the price of the men a strike waits for stays out of it, too. Until enough peasants are there for them
-        that gold may work (pays_back)."""
+        that gold may work (pays_back). `chest`: the same for what lies ready for her defence: until an army can be here."""
         wanted = self.price_of_men("keep_guard", "raid", *(["strike"] if men else []))
         if not picture["blind"]:
             # at a view without the lists the chest of her last view with them holds (the third checker's P17: at
             # such a view the gold for her fighters was free, and she bought wood with it)
-            # what holds an army up gives her the time to earn the men against it
-            holds = self.mason.holds
-            earned = int(picture["means"]["income"] * holds) if holds else 0
-            chest = army.watch_chest(dict(picture, coming=self.coming))
-            self.chest_seen = max(0, chest - earned)
-        kept = max(self.chest_seen, self.price_of_men("defence"))
+            # his way to her, and what holds an army up, give her the time to earn the men against it
+            holds = self.mason.holds + self.warning(picture)
+            earned = int((picture.get("means") or {}).get("income", 0) * holds)
+            ready = army.watch_chest(dict(picture, coming=self.coming))
+            self.chest_seen = max(0, ready - earned)
+        kept = max(self.chest_seen if chest else 0, self.price_of_men("defence"))
         return picture["gold"] - army.GOLD_RESERVE - wanted - kept
+
+    def affords(self, code, ware, picture, beside=0):
+        """Whether she may spend the gold a workplace costs, with so much more left `beside` it: from what is beyond the price of
+        the men a strike waits for - or from theirs, when it has come back before the last of them can be here (months_left)."""
+        price = self.price[code]["gold"]
+        if not price or price + beside <= self.gold_to_spare(picture):
+            return True
+        if price + beside > self.gold_to_spare(picture, men=False):
+            return False
+        brings = (self.value(ware) or 0) * works.WORKS[code]["crew"]
+        return self.price_of(code) <= brings * self.months_left(picture, beside=False)
 
     def next_of_opening(self, s, tick):
         """The next building of her opening (growth.opening), or None when it stands as far as this map allows and as
@@ -4905,13 +4968,13 @@ class Player:
         named = work and code is not None and work[0] == code and code != opening
         return code, work if named else None, begins
 
-    def wood_budget(self, picture, men=True):
-        """Her wood, and what the gold she can spare buys at her market (gold_to_spare: `men`). She plans her next building
+    def wood_budget(self, picture, men=True, chest=True):
+        """Her wood, and what the gold she can spare buys at her market (gold_to_spare: `men`, `chest`). She plans her next building
         with all of it (Daniel 24.12.2026, 23:42: "kostenrechnen"): wood is what holds her economy back - a
         woodcutter 32 tiles from her stockpile brings one load of 18 pieces in about 4000 ticks, and in team probe
         16 (25.12.2026) 2300 gold lay unused at tick 5000 beside 0 to 9 wood."""
         price = (self.buying or {}).get(works.WOOD)
-        spare = self.gold_to_spare(picture, men)
+        spare = self.gold_to_spare(picture, men, chest)
         if not price or spare <= 0 or not picture["buildings"].get(economy.MARKET_TYPE):
             return picture["wood"]
         if self.shut.get(works.WOOD) == picture["tick"] // economy.MONTH_TICKS:
@@ -4920,21 +4983,25 @@ class Player:
             return picture["wood"]
         return picture["wood"] + int(spare // (price * economy.LOT)) * economy.LOT
 
-    def months_left(self, picture, beside=True):
+    def months_left(self, picture, beside=True, chest=True):
         """The game months within which gold that is turned into wood has to be back. When it lies `beside` the price of the men a
         strike waits for: economy.PAYBACK_MONTHS. When it is theirs: until the last of them can be here (aims.wait) - a
-        building that has brought its price by then makes them come no later, and every other one would."""
+        building that has brought its price by then makes them come no later, and every other one would. And when it is of
+        what lies ready for her defence (not `chest`): until an army that sets out now can be here (warning)."""
         most = economy.PAYBACK_MONTHS
+        if not chest:
+            most = min(most, self.warning(picture) / economy.MONTH_TICKS)
         missing = sum(need["missing"] for need in self.open_needs if need["purpose"] == "strike")
         if beside or not missing:
             return most
         return min(most, army.strike.aims.wait(picture, missing) / economy.MONTH_TICKS)
 
     def next_wish(self, picture, s, tick):
-        """What she would build next with all the wood her gold can buy (wish), the gold of the men a strike waits for counted in -
-        and when that is not worth their gold (pays_back), with what the gold beside them buys."""
+        """What she would build next with all the wood her gold can buy (wish), the gold of the men a strike waits for and what lies
+        ready for her defence counted in - and when that is not worth their gold (pays_back), with what the gold beside them
+        buys."""
         found = None, None, False
-        budgets = {self.wood_budget(picture, men) for men in (False, True)}
+        budgets = {self.wood_budget(picture, *pot) for pot in POTS}
         for budget in sorted(budgets, reverse=True):
             found = self.wish(
                 dict(picture, wood=budget), dict(s, wood=budget), tick, picture["wood"]
@@ -5007,7 +5074,7 @@ class Player:
         codes = [name for name, _chosen in wanted]
         short = sum(self.cost[name] for name in codes) - picture["wood"]
         because = {"short": short, "gold": gold, "buildings": self.counts(codes)}
-        because["months_left"] = round(self.months_left(picture, self.is_beside(code, picture)), 1)
+        because["months_left"] = round(self.months_left(picture, *self.pot(code, picture)), 1)
         order = {"verb": "buy", "ware": works.WOOD, "because": because, "purpose": "wood"}
         try:
             bought = self.hands.buy(works.WOOD, lots)
@@ -5058,11 +5125,42 @@ class Player:
             for code, number in self.counts(codes).items()
         )
 
-    def is_beside(self, code, picture):
-        """Whether the gold for the wood this building lacks lies beside the price of the men a strike waits for."""
+    def earns(self, code, chosen, picture):
+        """The gold a month this building is to bring her: what a worker of its chain brought her, in her last months or in her
+        earlier matches, whichever is more - a month in which raiders burnt her farms says little about the next farm. A house
+        brings the tax of those who come to live in it."""
+        if code == growth.HOVEL:
+            return growth.HOVEL_HOLDS * economy.tax_gold(picture["tax_level"], 1)
+        first = {growth.HUT: works.WOOD, growth.APPLE_FARM: works.FRUIT}
+        ware = chosen[1] if chosen else first.get(code)
+        if ware is None or code not in works.WORKS:
+            return 0.0
+        worths = {ware: max(self.value(ware) or 0.0, self.known.get(ware) or 0.0)}
+        worths.update(self.dear(picture, worths))
+        return worths[ware] * works.WORKS[code]["crew"]
+
+    def held_up(self, picture, s, tick):
+        """Within how many ticks the gold comes back that her next building takes, when it is gold her fighters hold back: her men
+        have to bring in theirs as fast (aims.back). None when nothing waits for gold. In probe 31 of 27.12.2026 raiders had
+        left place 3 four huts and two farms: for 2000 ticks she had 200 gold and more, 3 wood and 25 idle people."""
+        if not (self.buying or {}).get(works.WOOD):
+            return None
+        before = self.inns_due, self.own_ale, self.well_at
+        budget = self.wood_budget(picture, *POTS[-1])
+        code, chosen, _begins = self.wish(
+            dict(picture, wood=budget), dict(s, wood=budget), tick, picture["wood"]
+        )
+        self.inns_due, self.own_ale, self.well_at = before
+        if code is None or self.cost[code] <= picture["wood"] or self.pot(code, picture) == POTS[0]:
+            return None
+        earns = self.earns(code, chosen, picture)
+        return economy.MONTH_TICKS * self.price_of(code) / earns if earns > 0 else None
+
+    def pot(self, code, picture):
+        """The one of POTS the gold for the wood this building lacks comes from: the first that holds it."""
         lots = -(-max(0, self.cost[code] - picture["wood"]) // economy.LOT)
         price = lots * economy.LOT * self.buying[works.WOOD]
-        return price <= self.gold_to_spare(picture)
+        return next((pot for pot in POTS if price <= self.gold_to_spare(picture, *pot)), POTS[-1])
 
     def pays_back(self, code, chosen, picture):
         """How many game months are left until the gold for this building has to be back (months_left), when it is worth buying wood
@@ -5070,14 +5168,14 @@ class Player:
         wood costs at the market. Everything else she cannot go on without, or wants to know: a hovel, the granary, the post,
         the market, her first hut, food while she is hungry, a woodcutter, and the trial of a chain she has no number for (her
         reckoning begins one only with wood to spare, works.py) - a trial not with the gold of men she waits for."""
-        beside = self.is_beside(code, picture)
-        months = self.months_left(picture, beside)
+        beside, chest = self.pot(code, picture)
+        months = self.months_left(picture, beside, chest)
         if months <= 0:
             return None
         if not chosen or chosen[2] != "worth" or code not in works.WORKS:
             # also the armoury her reckoning names before the first workshop of a chain she knows to pay: nobody
             # works in it, and without it the workshop cannot come (team probe 21, 25.12.2026: KeyError here)
-            return months if beside or not chosen or chosen[2] != "trial" else None
+            return months if beside and chest or not chosen or chosen[2] != "trial" else None
         value = self.value(chosen[1])
         if not value or value <= 0:
             return None
@@ -5273,6 +5371,7 @@ class Player:
         for order in self.orders:
             s = self.count_in(picture, s, order["code"])
         self.opening = self.next_of_opening(s, tick) is not None
+        self.back = self.held_up(picture, s, tick)
         go, searches = [], 0  # [(order, her numbers at that moment, the spot, the choice)]
         try:
             while searches < SEARCHES:

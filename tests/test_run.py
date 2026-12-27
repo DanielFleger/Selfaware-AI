@@ -5266,6 +5266,7 @@ def test_how_much_health_a_lord_has_goes_by_who_plays_him():
     human = run.army.FIGHT["health"][run.army.LORD]
     snake = view(3, entry=GONE, sits=(3, 2))
     assert run.Player.lords_full(snake) == {1: human, 2: human * 70 // 100}
+    assert run.Player.snakes(snake) == {2} and not run.Player.snakes(view(3))
     # a place that is hers by both writes was no computer player's any more when its lord appeared
     assert run.Player.lords_full(view(3)) == {1: human, 2: human}
 
@@ -5574,10 +5575,8 @@ def test_with_gold_to_spare_a_workshop_comes_and_its_armoury_first():
     laid_out(p)
     tried = dict(MARKET, **{"2:3": 1, "2:19": 1, "2:32": 1, "2:30": 1, "2:31": 1})
     busy = {"2:3": 1, "2:13": 1, "2:11": 1, "2:12": 1}
-    # its price, and beside it her cushion and the houses and workplaces of all who are still to come to her
-    grown = {"population": run.GROWN + 20, "housing": run.GROWN + 30}
-    price = run.army.GOLD_RESERVE + 100 + run.CUSHION
-    price += run.PER_HEAD * (run.GROWN - LATER["population"])
+    # its price, and beside it the houses and workplaces of those who come to her in a month
+    price = 100 + run.PER_HEAD * run.COMERS
     rich = {"wood": 50, "peasants": 1, "food": 50, "gold": price}
     rich.update(LATER)
     guard = archers(run.army.GUARD_SIZE)  # her guard is complete: her gold is not for fighters
@@ -5591,13 +5590,14 @@ def test_with_gold_to_spare_a_workshop_comes_and_its_armoury_first():
     laid_out(p)
     p.step(scene(3, world, guard, buildings=tried, workers=busy, **dict(rich, gold=price - 1)))
     assert bridge.builds() == []
-    # when her people have come the cushion is all it leaves alone - and not less
-    for gold, comes in ((run.CUSHION, True), (run.CUSHION - 1, False)):
-        p, said, notes, bridge, world, locked = seated(known={})
-        laid_out(p)
-        rich.update(grown, gold=run.army.GOLD_RESERVE + 100 + gold)
-        p.step(scene(3, world, guard, buildings=tried, workers=busy, **rich))
-        assert ("BT_POLETURNER" in kinds_built(bridge)) == comes, gold
+    # the fuller her fire, the fewer can come: at a full one nobody does, and the workshop is what they wait for
+    for sit, come in ((run.FIRE - 5, 5), (run.FIRE, 0)):
+        for gold, built in ((0, True), (-1, False)):
+            p, said, notes, bridge, world, locked = seated(known={})
+            laid_out(p)
+            rich.update(peasants=sit, gold=100 + run.PER_HEAD * come + gold)
+            p.step(scene(3, world, guard, buildings=tried, workers=busy, **rich))
+            assert ("BT_POLETURNER" in kinds_built(bridge)) == built, (sit, gold)
     # and without ground laid out for them no workshop comes, whatever gold she has
     p, said, notes, bridge, world, locked = seated(known={})
     p.step(scene(3, world, guard, buildings=tried, workers=busy, **dict(rich, gold=5000)))
@@ -6149,12 +6149,12 @@ def test_gold_of_men_she_waits_for_buys_wood_only_for_what_brings_it_back_until_
 
 
 def test_what_she_cannot_go_on_without_she_buys_with_the_gold_of_men_who_are_not_here_yet():
-    # her start gold: 14 men cost 840 of it, and none of them comes before she has houses, huts and farms
+    # her start gold: 16 men cost 960 of it, and none of them comes before she has houses, huts and farms
     p, said, notes, bridge, world, locked = seated()
-    waits_for(p, 14)
+    waits_for(p, 16)
     p.step(scene(3, world, gold=1260, peasants=5, popularity=100, buildings={"2:19": 1, "2:26": 1}))
     bought = len(bridge.buys()) * run.economy.LOT * p.buying[W.WOOD]
-    assert bought > 1260 - run.army.GOLD_RESERVE - 14 * run.army.PRICE[run.army.ASSASSIN]
+    assert bought > 1260 - run.army.GOLD_RESERVE - 16 * run.army.PRICE[run.army.ASSASSIN]
 
 
 def test_a_pile_feeds_another_workshop_only_after_a_month_in_which_it_grew_with_no_new_one():
@@ -6839,12 +6839,107 @@ def test_gold_for_wood_has_to_be_back_within_a_year_and_that_of_her_men_until_th
     assert p.months_left({"means": ready}, beside=False) == 0, "they can be recruited now"
 
 
+FAR = {"blind": False, "keeps": {2: HOME, 1: OTHER}, "enemies": [1], "means": {"income": 0.0}}
+
+
+def test_an_army_that_sets_out_now_is_on_its_way_for_a_while():
+    p, *_rest = seated()
+    walk = run.army.distance(HOME, OTHER) * run.FASTEST
+    assert p.warning(FAR) == walk > MONTH
+    # the nearest castle counts, a beaten enemy's no more
+    near = {**FAR["keeps"], 3: (HOME[0] + 60, HOME[1])}
+    assert p.warning(dict(FAR, keeps=near, enemies=[1, 3])) == 60 * run.FASTEST
+    assert p.warning(dict(FAR, enemies=[])) == 0
+    # one that has set out, slaves at her houses, a view without the lists: no time at all
+    for now in ({"approaching": {1: 4}}, {"torches": [{"owner": 1}]}, {"blind": True}):
+        assert p.warning(dict(FAR, **now)) == 0
+
+
+def test_what_lies_ready_for_her_defence_is_what_she_cannot_earn_while_they_walk(monkeypatch):
+    p, *_rest = seated()
+    p.open_needs, p.coming = [], {}
+    monkeypatch.setattr(run.army, "watch_chest", lambda s: 900)
+    seen, walk = dict(FAR, gold=1000), p.warning(FAR)
+    assert p.gold_to_spare(seen) == 100
+    earning = dict(seen, means={"income": 500 / walk})
+    assert p.gold_to_spare(earning) == pytest.approx(600, abs=1)
+    assert p.gold_to_spare(dict(earning, approaching={1: 4})) == 100
+    # and what comes back before they are here may have all of it, but not the price of men an open need asks for now
+    assert p.gold_to_spare(seen, chest=False) == 1000
+    assert p.months_left(seen, chest=False) == walk / MONTH < p.months_left(seen)
+    price = run.army.PRICE[run.army.ARAB_SWORDSMAN]
+    p.open_needs = [{"purpose": "defence", "unit_type": run.army.ARAB_SWORDSMAN, "missing": 3}]
+    assert p.gold_to_spare(seen, chest=False) == 1000 - 3 * price
+
+
+def test_a_workplace_that_costs_gold_may_have_that_of_men_who_come_later_than_it_comes_back():
+    p, *_rest = seated()
+    turner, ware = "BT_POLETURNER", W.SPEARS
+    p.buying, p.value = {**p.buying, W.WOOD: 4.0}, lambda _ware: 20.0
+    price, whole = p.price[turner]["gold"], p.price_of(turner)
+    means = {"gold": 0, "income": 0.1, "fire": 9, "arrivals": 50}
+    seen = dict(FAR, gold=price + 30, blind=True, means=means)
+    p.chest_seen = 0
+    p.open_needs = []
+    assert p.affords(turner, ware, seen) and p.affords(turner, ware, seen, 30)
+    assert not p.affords(turner, ware, seen, 31)
+    # ten men wait for 600 gold, and she earns 80 a month: it is back long before
+    p.open_needs = [{"purpose": "strike", "unit_type": run.army.ASSASSIN, "missing": 10}]
+    months = p.months_left(seen, beside=False)
+    assert whole / 20.0 < months and p.affords(turner, ware, seen)
+    # with less a man it is not, nor when they are here within the month
+    p.value = lambda _ware: 0.9 * whole / months
+    assert not p.affords(turner, ware, seen)
+    p.value = lambda _ware: 20.0
+    assert not p.affords(turner, ware, dict(seen, means=dict(means, income=9.0)))
+    # what costs no gold she may always have
+    assert p.affords(run.growth.HUT, W.WOOD, dict(seen, gold=0))
+
+
+def after_a_raid(gold, wood=2):
+    """(her, the picture and the numbers) of a castle raiders have been at: hardly any wood, and people at her fire."""
+    p, *_rest = seated(known={**KNOWN, W.WOOD: 1.5, W.FRUIT: 7.0})
+    stands = dict(MARKET, **{"2:3": 4, "2:19": 1, "2:32": 2, "2:1": 7})
+    more = {"buildings": stands, "workers": {"2:3": 4, "2:13": 2}, "food": 40, "wood": wood}
+    seen = scene(9, World(), gold=gold, peasants=22, population=50, housing=64, **more)
+    picture = run.situation.read(seen, [], {2: HOME, 1: OTHER}, 2)
+    picture["means"] = {"gold": gold, "income": 0.0, "fire": 22, "arrivals": 50}
+    p.open_needs = [{"purpose": "strike", "unit_type": run.army.ASSASSIN, "missing": 12}]
+    return p, picture, run.economy.counted(picture, seen, 2, p.types)
+
+
+def test_while_her_fighters_hold_back_gold_her_castle_has_a_use_for_it_says_how_much():
+    p, picture, s = after_a_raid(250)
+    ticks = p.held_up(picture, s, 9)
+    # a woodcutter at the price she buys wood at: its three pieces are back within two or three months
+    assert ticks and MONTH < ticks < 4 * MONTH
+    assert (p.inns_due, p.own_ale, p.well_at) == (0, False, None)
+    # nothing waits for gold when it is enough for both, when her own wood does, and when there is no gold
+    for gold, wood in ((5000, 2), (250, 60), (0, 2)):
+        p, picture, s = after_a_raid(gold, wood)
+        assert p.held_up(picture, s, 9) is None, (gold, wood)
+
+
+def test_a_building_brings_what_her_people_brought_before_the_raiders_came():
+    p, picture, _s = after_a_raid(250)
+    p.sums[W.FRUIT] = [0.0, 0.0]
+    farm = run.growth.APPLE_FARM
+    assert p.earns(farm, (farm, W.FRUIT, "worth"), picture) == 7.0
+    p.sums[W.FRUIT] = [9.0]
+    assert p.earns(farm, None, picture) == 9.0
+    # a house the tax of those who come to live in it
+    picture["tax_level"] = 6
+    hovel = p.earns(run.growth.HOVEL, None, picture)
+    assert hovel == pytest.approx(run.growth.HOVEL_HOLDS * 5 * run.economy.TAX_GOLD)
+    assert p.earns("BT_GRANARY", None, picture) == 0
+
+
 def test_wood_for_a_workplace_pays_back_with_all_who_work_there():
     # a quarry takes three people: all three bring what a worker of the chain brings
     p, said, notes, bridge, world, locked = seated()
     quarry = run.works.QUARRY
     crew = run.works.WORKS[quarry]["crew"]
-    early = {"popularity": 100, "tick": 0, "wood": 0, "gold": 0, "blind": True}
+    early = {"popularity": 100, "tick": 0, "wood": 0, "gold": 5000, "blind": True}
     months, a_worker, wood_costs = p.months_left(early), 3.0, 4.0
     p.sums[W.STONE], p.buying = [a_worker], {**p.buying, W.WOOD: wood_costs}
     pieces = int(
@@ -7736,7 +7831,7 @@ SHOP_TABLE = (
     COMFORT_TABLE  # the table of the comfort tests: fletcher and poleturner are in every table
 )
 # gold enough for a workshop, however few people she has: its price, her cushion and what everybody costs who may still come
-SHOP_GOLD = run.army.GOLD_RESERVE + 100 + run.CUSHION + run.PER_HEAD * run.GROWN
+SHOP_GOLD = 10 * (100 + run.PER_HEAD * run.COMERS)  # more than she keeps back for anything
 ARMED = {
     "2:3": 1,
     "2:19": 1,

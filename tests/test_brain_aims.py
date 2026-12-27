@@ -54,6 +54,7 @@ def picture(foes=(), houses=CASTLE, tick=LATE, means=PLENTY, **more):
         "field_kinds": {},
         "lord_tiles": {HIS: LORD_AT},
         "enemy_lords": {HIS: 900},
+        "snakes": {HIS, OTHER},
         "houses": {h.number: h for h in houses},
         "means": means,
     }
@@ -512,6 +513,21 @@ def test_the_time_of_her_men_is_worth_something_too():
     assert max(aim.men for aim in reckoning.offers(farm, HIS, HOME, 20)) < 10
 
 
+def test_men_have_to_bring_in_their_gold_as_fast_as_her_castle_would():
+    s, reckoning = picture(foes=guard(8)), aims.Aims()
+    quick = dict(s, means={**s["means"], "back": 6000})
+    assert aims.back(s) == aims.PAYS_BACK and aims.back(quick) == 6000
+    # never slower than a house of hers pays back, and nothing is held up as long as nobody says so
+    slow, still = (dict(s, means={**s["means"], "back": n}) for n in (99999, None))
+    assert aims.back(slow) == aims.back(still) == aims.PAYS_BACK
+    usual = {(a.what, a.men): a for a in reckoning.offers(s, HIS, HOME, 20)}
+    now = {(a.what, a.men): a for a in aims.Aims().offers(quick, HIS, HOME, 20)}
+    assert now.keys() <= usual.keys() and "lord" in {what for what, _men in now}
+    for one, aim in now.items():
+        dearer = aims.rent(aim.men, aim.work, within=6000) - aims.rent(aim.men, aim.work)
+        assert dearer > 0 and aim.gold == pytest.approx(usual[one].gold - dearer)
+
+
 def test_the_houses_of_a_lord_who_is_about_to_fall_are_left_to_fall_with_him():
     s, reckoning = picture(foes=guard(8), houses=[*CASTLE, *VILLAGE]), aims.Aims()
 
@@ -789,24 +805,31 @@ def test_the_wall_a_way_leads_over_last_is_the_one_that_counts():
     assert aims.climbs(on_foot) is None and not aims.stuck(on_foot, lord)
 
 
-def test_a_castle_that_has_not_grown_for_long_is_not_reckoned_to_grow_like_a_snakes():
+def test_a_snakes_castle_grows_as_those_of_her_matches_did():
     foes = guard(4, SWORDSMAN, first=600) | guard(9, ARCHER, first=700)
-    still, reckoning = picture(foes=foes, tick=2000), aims.Aims()
-    due = [raid.garrison(kind, 10000) - raid.garrison(kind, 6000) for kind in (False, True)]
-    # at the first look she takes it for one that grows
-    assert reckoning.growth(still, HIS, 6000)[0] == pytest.approx(raid.garrison(False, 6000))
-    later = dict(still, tick=6000)
-    more, times = reckoning.growth(later, HIS, 10000)
-    grown = raid.garrison(False, 6000) - raid.garrison(False, 2000)
-    assert more == pytest.approx(due[0] * aims.BELIEF / (grown + aims.BELIEF)) and more < 2.5
-    assert times == pytest.approx(1 + due[1] / 9)
-    # one that has got what a Snake gets goes on as one does, and whom she has killed there does not count the other way
-    kinds = {HIS: {SWORDSMAN: 4 + int(grown), ARCHER: 9}}
-    assert reckoning.growth(dict(later, defence_kinds=kinds), HIS, 10000)[0] == pytest.approx(
-        due[0]
+    s, reckoning = picture(foes=foes, tick=2000), aims.Aims()
+    fighters, shooters = (raid.garrison(kind, 6000) for kind in (False, True))
+    more, times = reckoning.growth(s, HIS, 6000)
+    assert (more, times) == (fighters, 1 + (shooters - raid.garrison(True, 2000)) / 9)
+    assert reckoning.growth(dict(s, tick=6000), HIS, 6000) == (0, 1), "she is there already"
+
+
+def test_any_other_castle_goes_on_as_it_has_grown_since_she_first_looked_at_it():
+    foes = guard(4, SWORDSMAN, first=600) | guard(9, ARCHER, first=700)
+    s, reckoning = picture(foes=foes, tick=2000, snakes=set()), aims.Aims()
+    # nothing is known of its pace at the first look, and one that stands still stays as it is
+    assert (
+        reckoning.growth(s, HIS, 6000) == reckoning.growth(dict(s, tick=6000), HIS, 9000) == (0, 1)
     )
-    fewer = reckoning.growth(dict(later, defence_kinds={HIS: {ARCHER: 9}}), HIS, 10000)
-    assert fewer[0] == pytest.approx(more)
+    # four more who fight and three more who shoot in 4,000 ticks: half as many again in 2,000
+    grown = dict(s, tick=6000, defence_kinds={HIS: {SWORDSMAN: 8, ARCHER: 12}})
+    assert reckoning.growth(grown, HIS, 8000) == (2, 1 + 1.5 / 12)
+    # four at once are no pace yet
+    soon = dict(grown, tick=2100)
+    assert reckoning.growth(soon, HIS, 2100 + aims.WATCHED)[0] == 4
+    # and whom she has killed there does not count the other way
+    fewer = dict(s, tick=6000, defence_kinds={HIS: {ARCHER: 9}})
+    assert reckoning.growth(fewer, HIS, 8000) == (0, 1)
 
 
 def test_the_way_to_a_lord_behind_a_wall_is_the_one_the_game_leads_them():

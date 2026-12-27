@@ -105,7 +105,9 @@ PRICE = {
 }  # source: altbestand 2 and shc-lexicon recruit_tables.json, vanilla gold at the mercenary post
 LORD = 55  # source: src/selfaware/execution/lordschutz.py, type 55
 
-GOLD_RESERVE = 200  # source: own choice SAI 24.12.2026, not measured - Daniel's to decide
+# Nothing lies in her chest that nobody may ever have. Until 27.12.2026 it was 200, for no purpose at all: in four matches of that day
+# she had 200 to 330 gold from tick 3000 on, and place 3 of probe 31, with 3 wood after a raid, built nothing for 2000 ticks
+GOLD_RESERVE = 0  # source: own choice SAI 27.12.2026 - Daniel's to decide; the matches are probes 25, 26, 30 and 31
 GUARD_SIZE = 8  # source: own choice SAI 24.12.2026, not measured - Daniel's to decide
 WAVE = 5  # source: altbestand 2, the older controller recruited in waves of at most 5
 SPARE = 20  # source: own choice SAI 26.12.2026 - Daniel's to decide: slaves are recruited
@@ -307,7 +309,11 @@ def needs(s):
     strikes, ready = s.get("strike"), s.get("strikers_waiting", 0) + coming.get(ASSASSIN, 0)
     # The moat around her granary (ditch.py) takes whom her strikes cannot have now: when nobody is missing for them, when there is no
     # gold for another assassin, or when more than enough people sit at her fire. Who digs there raids afterwards
-    crew, dig, short = crew + (slaves if offer else 0), s.get("ditch", 0), strikes and ready < strikes[1]
+    crew, dig, short = (
+        crew + (slaves if offer else 0),
+        s.get("ditch", 0),
+        strikes and ready < strikes[1],
+    )
     spare = s.get("gold", 0) - GOLD_RESERVE < PRICE[ASSASSIN] or s["idle_peasants"] >= SPARE
     if crew < dig and (not short or spare):
         need("moat", SLAVE, dig, dig - crew)
@@ -1121,7 +1127,9 @@ class Council:
         if s.get("houses") is None:
             return []
         slaves, gathers = s["army"]["raiders"], beside(s["home"])
-        self.raids.known -= self.diggers | self.strikes.slaves  # who has gone to a moat has not fallen on a raid
+        self.raids.known -= (
+            self.diggers | self.strikes.slaves
+        )  # who has gone to a moat has not fallen on a raid
         # nor at a house her own assassins are tearing down (strike.py, claims)
         taken = {**(s.get("claimed") or {}), **self.strikes.claims()}
         told = {}

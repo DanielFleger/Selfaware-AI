@@ -113,8 +113,10 @@ FAR = 80  # source: own choice SAI 27.12.2026, not measured - Daniel's to decide
 HANGS = 4
 SAME = 4  # source: own choice SAI 27.12.2026 - so many tiles more on the way to one are as good as less
 TRIES = 4  # source: own choice SAI 27.12.2026 - so many of the tiles to gather on does she follow the game's way from
-# So many soldiers more or less than a castle of a Snake would have grown by say as much as what she took for granted (growth)
-BELIEF = 5  # source: own choice SAI 27.12.2026, not measured - Daniel's to decide
+# For so many ticks at least she has to have looked at a castle before the pace it grows at counts in full (growth)
+WATCHED = (
+    1600  # source: own choice SAI 27.12.2026, not measured - Daniel's to decide: two game months
+)
 MOVED = 3  # source: own choice SAI 27.12.2026 - and when his lord stands so many tiles from where he stood then
 MEN = 4  # source: ai/brain/strike.py MEN - so many men at most at one house
 LEAST = 2  # source: the same (LEAST)
@@ -236,10 +238,16 @@ def holds_up(s, more):
     return max(0, taken) * (means.get("arrivals") or 0) * means.get("jobs", 0.0)
 
 
-def rent(men, ticks, slaves=0):
-    """What it is worth to her, in gold, to have so many men for so long, and so many slaves: within PAYS_BACK they bring back what
-    they have cost."""
-    return (men * assassin.COSTS + slaves * raid.SLAVE_COSTS) * ticks / PAYS_BACK
+def back(s):
+    """Within how many ticks the gold of a man has to come back: PAYS_BACK - or, while her fighters hold back gold that her castle
+    has a use for, as fast as it would come back there (means, "back")."""
+    return min(PAYS_BACK, (s.get("means") or {}).get("back") or PAYS_BACK)
+
+
+def rent(men, ticks, slaves=0, within=PAYS_BACK):
+    """What it is worth to her, in gold, to have so many men for so long, and so many slaves: `within` so many ticks (back) they
+    bring back what they have cost."""
+    return (men * assassin.COSTS + slaves * raid.SLAVE_COSTS) * ticks / within
 
 
 def unseen(scene, way):
@@ -462,19 +470,20 @@ class Aims:
 
     def growth(self, s, enemy, then):
         """(how many more who fight hand to hand stand at his castle at the tick `then`, so many times the shooters who stand there
-        now). A castle grows as those of the Snake did (raid.garrison) as far as she knows nothing of this one; the more it should
-        have grown since she first looked at it, the more what it has grown by counts. A Wolf and a Saladin had next to all of theirs by
-        tick 2,100, and she waited for a hundred men (belege/2026-12-25_eroeffnung/probe, probe 28)."""
+        now). The castle of a Snake grows as those in the matches against one did (raid.garrison). Of no other lord she has such a
+        table: his grows on at the pace it has shown since she first looked at it. With the Snake's table for everybody she waited for
+        a hundred men at a Wolf and a Saladin, who have next to all of theirs by tick 2,100 (belege/2026-12-25_eroeffnung/probe,
+        probe 28); session WEG measured there that who stands at the castle now tells far better who will (k69)."""
         now, kinds = s["tick"], (s.get("defence_kinds") or {}).get(enemy, {})
         fight = {kind: n for kind, n in kinds.items() if kind in FIGHT["health"] and kind != LORD}
         shoot = sum(n for kind, n in fight.items() if kind in assassin.SHOOTERS)
         here = sum(fight.values()) - shoot, shoot
         since, *first = self.first.setdefault(enemy, (now, *here))
-        more = []
-        for shooters, has, had in zip((False, True), here, first, strict=True):
-            due = raid.garrison(shooters, now) - raid.garrison(shooters, since)
-            share = (max(0, has - had) + BELIEF) / (due + BELIEF)
-            more.append(share * (raid.garrison(shooters, then) - raid.garrison(shooters, now)))
+        if enemy in s.get("snakes", ()):
+            more = [raid.garrison(kind, then) - raid.garrison(kind, now) for kind in (False, True)]
+        else:
+            ahead = max(0, then - now) / max(WATCHED, now - since)
+            more = [max(0, has - had) * ahead for has, had in zip(here, first, strict=True)]
         return more[0], 1 + more[1] / max(1, shoot)
 
     @staticmethod
@@ -598,7 +607,7 @@ class Aims:
     def offers(self, s, enemy, start, have, others=NOBODY):
         """Everything there is to have at one enemy (Aim), for so many men who stand at `start`. `others`: who is out against him
         already. With his lord his houses are gone, too: they count as far as the others do not bring him down first."""
-        helpers, still = others.men, 1 - others.gone
+        helpers, still, within = others.men, 1 - others.gone, back(s)
         storms = self.storms(s, enemy, start, have, helpers)
         # where nobody gets at his lord: from as many as find work at his houses down to a few
         houses = sum(house.owner == enemy for house in (s.get("houses") or {}).values())
@@ -613,7 +622,8 @@ class Aims:
         for aim in storms + raids:
             to_have = still * (stands if aim.what == "houses" else 1.0)
             missing = max(0, aim.men - have) + max(0, aim.slaves - len(s.get("spades", ())))
-            gold = aim.gold * to_have - rent(aim.men, aim.work, aim.slaves) - holds_up(s, missing)
+            costs = rent(aim.men, aim.work, aim.slaves, within) + holds_up(s, missing)
+            gold = aim.gold * to_have - costs
             found.append(aim._replace(gold=gold, lost=aim.lost * to_have))
         return [aim for aim in found if aim.gold > 0]
 
@@ -685,7 +695,7 @@ class Aims:
             ends = waits + later.work
             costs = raids.lost * assassin.COSTS
             # those who wait at home do nothing either: the rent of these men is no loss
-            his = raids.gold + costs + rent(raids.men, raids.work)
+            his = raids.gold + costs + rent(raids.men, raids.work, within=back(s))
             early = min(1.0, (ends - raids.work) / PAYS_BACK)
             gold = later.gold + his * (1 - later.chance * (1 - early)) - costs
             if gold / ends - later.rate > best[2]:
