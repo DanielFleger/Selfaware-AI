@@ -493,6 +493,10 @@ class Scene:
         around = [(x + i, y + j) for j in arm for i in arm if ways.on_map((x + i, y + j))]
         return [one for one in around if abs(feet[ways.cell(one)] - feet[ways.cell(tile)]) < ABOVE]
 
+    def on_ground(self, tile):
+        """Whether somebody on this tile stands on the ground: not on a wall, a tower, a keep or stairs."""
+        return not self.map.logic[ways.cell(tile)] & (WALL | KEEP | STAIRS | BUILT)
+
     def hidden(self, tile):
         """Whether nobody sees an assassin there, and nobody is about to."""
         return not self.level[ways.cell(tile)]

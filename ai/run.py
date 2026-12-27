@@ -3154,6 +3154,8 @@ class Player:
                 worth=worth,
                 gold=round(gain),
             )
+        for enemy, units, found in strikes.hunts:
+            self.hunts_out(tick, picture, enemy, units, found)
         over = {squad.enemy: len(squad.units) for squad in strikes.squads if squad.over}
         for enemy in sorted(set(over) - self.over_at):
             self.say(
@@ -3183,6 +3185,46 @@ class Player:
             lost=tally["lost"],
             razed=sorted(map(list, tally["razed"].items())),
             worth=worth,
+        )
+
+    def hunts_out(self, tick, picture, enemy, units, found):
+        """Her assassins go at some of his soldiers who stand away from the others, all of them together (ai/brain/hunt.py)."""
+        kinds = [picture["hostile_kinds"].get(nr) for nr in sorted(found.falls)]
+        names = ", ".join(
+            FOES.get(kind, "Kämpfer")
+            + (" (%d mal)" % kinds.count(kind) if kinds.count(kind) > 1 else "")
+            for kind in sorted(set(kinds), key=lambda kind: (-kinds.count(kind), kind))
+        )
+        worth = sum(army.strike.aims.SOLDIER.get(kind, 0) for kind in kinds)
+        self.say(
+            "Takt %d: %d Meuchelmörder %s %sauf %d Soldaten von Platz %d los, %s abseits %s: %s. %s ihn %d Gold gekostet, "
+            "und ohne %s hat es ihr Sturm auf seinen Lord leichter."
+            % (
+                tick,
+                len(units),
+                "geht" if len(units) == 1 else "gehen",
+                "" if len(units) == 1 else "zusammen ",
+                len(kinds),
+                enemy,
+                "der" if len(kinds) == 1 else "die",
+                "steht" if len(kinds) == 1 else "stehen",
+                names,
+                "Der hat" if len(kinds) == 1 else "Die haben",
+                worth,
+                "ihn" if len(kinds) == 1 else "sie",
+            )
+        )
+        self.note(
+            "event",
+            tick,
+            name="strike_hunt",
+            units=units,
+            against=enemy,
+            goals=[[nr, picture["hostile_kinds"].get(nr)] for nr in sorted(found.falls)],
+            worth=worth,
+            gold=round(found.gain),
+            fall=round(found.lost / army.strike.FULL, 1),
+            ticks=round(found.ticks),
         )
 
     def sets_off(self, tick, picture, squad):
@@ -3377,10 +3419,11 @@ class Player:
             "strike_gathers",
             "strike_covers",
             "strike_waits",
+            "strike_hunts",
             "strike_lord",
             "strike_holds",
         ):
-            return  # raids_out and strikes_out have said it, once for a squad, once for a wave and once for a storm
+            return  # raids_out and strikes_out have said it, once for a squad, a wave, a hunt and a storm
         if because["reason"] == "guards_lord":
             enemy, number, men = picture["lord_guard"]
             if men >= LOUDER * self.lord_guards:

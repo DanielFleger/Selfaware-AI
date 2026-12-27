@@ -28,7 +28,7 @@ KEEPS = {
     4: (322, 198),
 }  # source: measured 24.12.2026 on the map Green Haven
 TEAMS = {1: 1, 2: 1, 3: 2, 4: 2}
-MONK, ARCHER, LORD = 37, 70, 55
+MONK, ARCHER, LORD, SPEARMAN = 37, 70, 55, 24
 SLAVE = situation.RAIDERS[0]
 HERS, ALLY, NEAREST = 2, 1, 3  # the keep of place 3 is nearer to hers than the Snake's
 HOME, FRONT = KEEPS[HERS], army.beside(KEEPS[HERS])
@@ -695,6 +695,8 @@ def every_kind_of_order():
     # and her assassins at his lord, where all of them have gathered
     council, seen = storming()
     yield from council.decide(seen)
+    # and at one of his soldiers who stands far from him
+    yield from hunting()
     # her slaves at the moat of her ring
     yield from army.Council().decide(dict(picture(others=slaves()), moat=moat(6)))
 
@@ -865,6 +867,16 @@ def storming():
             council.decide(seen)
             at = council.strikes.path[men[0]][-1]
     return council, seen
+
+
+def hunting():
+    """The orders to her assassins who stand out of sight, and a spearman of the nearest enemy stands far from his lord."""
+    council, at = striking(), off(KEEPS[NEAREST], 30)
+    stray = unit(962, NEAREST, SPEARMAN, (at[0], at[1] + 24))
+    for tick in (EARLY, EARLY + 40, EARLY + 80):
+        seen = picture((), others=[*assassins(at), THE_LORD, stray], tick=tick)
+        yield from council.decide(with_houses(seen))
+        at = council.strikes.path[ASSASSINS[0]][-1]
 
 
 def razing(theirs, at):

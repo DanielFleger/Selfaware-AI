@@ -1400,7 +1400,9 @@ def test_too_few_of_them_tear_houses_down_instead():
 
 def test_too_few_who_know_that_others_are_coming_wait_for_them():
     men, many = ring(5, OUT), {700 + n: (ARCHER, (240 + n, 210)) for n in range(20)}
+    # archers whom nobody gets at
     s = dict(foes={**BESIDE_HIM, **many}, enemy_lords={HIS: HIS_LORD}, houses=[])
+    s["unreachable"] = dict.fromkeys(many)
     alone = squad_at_work(men)
     assert set(why(alone.decide(picture(men, **s)))) == {"strike_holds"}
     # twenty more are on their way
@@ -2118,6 +2120,125 @@ def test_the_slaves_of_her_places_leave_the_houses_to_them():
     assert strikes.claims() == dict.fromkeys(houses, 1.0)
 
 
+# --- all of them at some of his soldiers ---
+
+STRAYS = {600 + n: (SPEARMAN, (232 + n, 224)) for n in range(3)}  # out of the reach of his lord
+
+
+def hunting(strikes, men, foes, until, tick=LATE, step=32, changes=None, **more):
+    """They go at his soldiers: every man walks a tile in 16 ticks where he is sent, and who is told to attack somebody two tiles
+    away strikes at him; nobody strikes back. `foes` is changed: {unit: (type, tile)}. `until(orders)` ends it."""
+    left = {nr: strike.FIGHT["health"][kind] for nr, (kind, _tile) in foes.items()}
+    busy = set(men)
+    for now in range(tick, tick + 6000, step):
+        if changes:
+            changes(now - tick, foes)
+        idle = [nr for nr in men if nr not in busy]
+        orders = strikes.decide(picture(men, tick=now, idle=idle, foes=foes, **more))
+        hunting.tick = now
+        if until(orders):
+            return orders
+        busy = set()
+        for units, verb, what, *_ in orders:
+            for nr in units:
+                goal = foes[what][1] if verb == "attack" else what
+                if verb == "attack" and apart(men[nr], goal) <= 2:
+                    left[what] -= strike.FIGHT["melee"][ASSASSIN][foes[what][0]] * step
+                    busy.add(nr)
+                elif men[nr] != goal:
+                    tiles = MEADOW.lines.map.way(ASSASSIN, men[nr], goal).tiles
+                    men[nr] = tiles[min(step // strike.PACE, len(tiles) - 1)]
+                    busy.add(nr)
+        for nr in [nr for nr, health in left.items() if health <= 0]:
+            del left[nr], foes[nr]
+    raise AssertionError("it never came to that")
+
+
+def test_they_go_together_at_soldiers_of_his_who_stand_away_from_the_others():
+    men, foes = ring(8, OUT), dict(STRAYS)
+    strikes = squad_at_work(men)
+    s = picture(men, foes=foes, houses=())
+    orders = strikes.decide(s)
+    ((enemy, units, found),) = strikes.hunts
+    assert (enemy, units) == (HIS, sorted(men)) and found.falls == set(STRAYS) and found.gain > 0
+    # each of his has somebody, nobody two more than the others
+    at = [sum(goal == ("foe", nr) for goal in strikes.goal.values()) for nr in STRAYS]
+    assert sorted(at) == [2, 3, 3] and set(why(orders)) <= {"strike_covers", "strike_waits"}
+    # out of sight until most of them are there, and then all at once
+    gathers = {strikes.path[nr][-1] for nr in men}
+    assert (
+        all(s["scene"]().hidden(tile) for tile in gathers) and strikes.squads[0].wave == "gathers"
+    )
+    orders = hunting(strikes, men, foes, lambda orders: "strike_hunts" in why(orders), houses=())
+    assert strikes.squads[0].wave == "works" and why(orders)["strike_hunts"] == 8
+    hunting(strikes, men, foes, lambda _o: not foes, tick=hunting.tick + 32, houses=())
+    # it is over, and they think again
+    tick = hunting.tick + 32
+    hunting(strikes, men, foes, lambda _o: not strikes.squads[0].wave, tick=tick, houses=())
+    assert strikes.squads[0].prey == set() and hunting.tick <= tick + 64
+
+
+def test_whose_man_has_fallen_goes_at_the_next_one_of_those_they_hunt():
+    men, foes = ring(4, OUT), dict(STRAYS)
+    strikes = squad_at_work(men)
+    hunting(strikes, men, foes, lambda _o: len(foes) < 3, houses=())
+    strikes.decide(picture(men, foes=foes, houses=(), tick=hunting.tick + 32))
+    assert {goal[1] for goal in strikes.goal.values()} == set(foes) and len(strikes.goal) == 4
+
+
+def test_a_soldier_who_has_gone_to_his_lord_is_left_alone():
+    men, foes = ring(8, OUT), dict(STRAYS)
+    strikes = squad_at_work(men)
+    hunting(strikes, men, foes, lambda orders: "strike_hunts" in why(orders), houses=())
+    foes[600] = (SPEARMAN, (LORD_AT[0] - strike.LORDS_REACH, LORD_AT[1]))
+    strikes.decide(picture(men, foes=foes, houses=(), tick=hunting.tick + 32))
+    assert strikes.squads[0].prey == {601, 602} and ("foe", 600) not in strikes.goal.values()
+
+
+def test_they_hunt_only_when_nothing_else_brings_more():
+    """Enough men for his lord go at him, however many of his soldiers stand about; too few go at these."""
+    foes = {**BESIDE_HIM, **STRAYS}
+    lord = dict(enemy_lords={HIS: HIS_LORD}, houses=(), stake=3000)
+    for number, hunts in ((16, False), (4, True)):
+        strikes = squad_at_work(men := ring(number, OUT))
+        strikes.decide(picture(men, foes=foes, **lord))
+        assert (bool(strikes.hunts), bool(strikes.storms)) == (hunts, not hunts), number
+    # and a wave at houses that bring more goes first
+    rich = squad_at_work(men := ring(8, OUT))
+    near = [house(80 + n, MARKET, (224 + 6 * n, 176)) for n in range(4)]
+    rich.decide(picture(men, foes=STRAYS, houses=near))
+    assert rich.waves and not rich.hunts
+
+
+def test_nobody_hunts_whom_her_men_cannot_get_at():
+    men = ring(8, OUT)
+    for more in (dict(unreachable=dict.fromkeys(STRAYS)), dict(lord=(233, 222))):
+        strikes = squad_at_work(men)
+        strikes.decide(picture(men, foes=STRAYS, houses=(), **more))
+        assert strikes.hunts == [] and strikes.squads[0].prey == set()
+    # nor whom one of them has stood before in vain
+    strikes = squad_at_work(men)
+    strikes.avoided = {("foe", nr): LATE + 500 for nr in STRAYS}
+    strikes.decide(picture(men, foes=STRAYS, houses=()))
+    assert strikes.hunts == []
+
+
+def test_a_storm_without_those_they_hunt_first_counts_for_the_hunt():
+    """What a hunt brings by itself, or with the storm after it: the better of the two."""
+    men, foes = ring(9, OUT), {**BESIDE_HIM, **STRAYS}
+    s = picture(men, foes=foes, enemy_lords={HIS: HIS_LORD}, houses=())
+    strikes, asked = squad_at_work(men), []
+    later = strikes._later
+
+    def told(_s, _squad, one, press, those, but=()):
+        asked.append((one.lost, but))
+        return later(_s, _squad, one, press, those, but)
+
+    strikes._later = told
+    strikes.decide(s)
+    assert (0.0, ()) in asked and {but for _, but in asked} >= {frozenset(STRAYS)}
+
+
 # --- when nothing is left ---
 
 
@@ -2150,7 +2271,8 @@ def test_they_go_on_when_that_brings_more_than_what_is_left_here():
 
 def test_from_a_castle_that_was_not_worth_it_nobody_comes_back_at_once():
     men, hut = ring(8, ASIDE), house(9, HUT, (247, 212))
-    s = picture(men, foes=all_around(30), houses=[hut], enemies=[HIS])
+    archers = all_around(30)
+    s = picture(men, foes=archers, houses=[hut], unreachable=dict.fromkeys(archers))
     strikes = squad_at_work(men)
     strikes.decide(s)
     # from afar the hut looks worth it, but they have just seen that it is not

@@ -55,11 +55,12 @@ wave = _beside("wave")
 ASSASSIN, LORD, FULL, GOLD = assassin.ASSASSIN, assassin.LORD, assassin.FULL, assassin.GOLD
 FIGHT = assassin.FIGHT
 
-# So many times the losses she reckons did the storms cost, from good luck to bad: who stands 0.88 times of them and still fells his
-# lord does it in 10 of 100 cases, with the next ones in 30, 50, 70 and 90. source: belege/2026-12-26_raubzug/sturm3_eichen.txt -
-# 17,280 storms at the castles of 32 records, played on the map with his shooters as the game has them. Tried at the castles they
-# were not measured at: where 0, 1, 2, 3, 4 and 5 of the five say he falls he fell in 1, 18, 40, 64, 77 and 99 of 100
-LUCK = (0.88, 1.0, 1.09, 1.19, 1.37)
+# So many times the losses she reckons did the storms cost, from good luck to bad: who stands 0.93 times of them and still fells his
+# lord does it in 10 of 100 cases, with the next ones in 30, 50, 70 and 90. source: belege/2026-12-26_raubzug/
+# glueck_ganzer_partien.txt - 332 storms in 84 whole matches, played by a SamurAI who never left one. Storms played by themselves,
+# all men fresh and together at the start, cost less (0.88 to 1.37, sturm3_eichen.txt, 17,280 of them): in a match some come late
+# or wounded, and she had been told a sure thing where he fell in two of three cases (aussicht_beim_losziehen.py)
+LUCK = (0.93, 1.08, 1.2, 1.33, 1.55)
 # The same for what a storm that runs has still before it. That is less, so it goes by luck more: from very good to very bad.
 # source: belege/2026-12-26_raubzug/sturm_laufend_neue_rechnung.txt - 1,874 looks at the running storms of 42 whole matches, played
 # by a SamurAI who never left one. LUCK and RUNS belong to the reckoning they were measured with (storm.py, volley.py): whoever
@@ -262,14 +263,15 @@ class Aims:
             self.ways[enemy] = tick, lord, found
         return found
 
-    def castle(self, s, enemy, entry, then, more=0):
+    def castle(self, s, enemy, entry, then, more=0, but=()):
         """A storm.Storm on the way in to his lord, at his castle as it will stand at the tick `then`: whoever stands there now,
-        and as many more as a castle grows by until then (raid.garrison). `more`: so many men does she get until then."""
+        and as many more as a castle grows by until then (raid.garrison). `more`: so many men does she get until then; `but`:
+        these soldiers of his have fallen by then."""
         scene, lord, kinds = s["scene"](), s["lord_tiles"][enemy], s["hostile_kinds"]
         fighters = {
             nr: (tile, kinds[nr])
             for nr, tile in s["hostile"].items()
-            if kinds.get(nr) not in assassin.SHOOTERS and kinds.get(nr) != LORD
+            if kinds.get(nr) not in assassin.SHOOTERS and kinds.get(nr) != LORD and nr not in but
         }
         by_kind = (s.get("defence_kinds") or {}).get(enemy, {})
         grown = raid.garrison(False, then) - raid.garrison(False, s["tick"])
@@ -283,6 +285,8 @@ class Aims:
         fire = raid.garrison(True, then) / raid.garrison(True, s["tick"])
         comes = storm.comes_at(entry, lord, fighters)
         sees = [scene.sees(tile) for tile in entry]
+        if but:
+            sees = [{nr: one for nr, one in seen.items() if nr not in but} for seen in sees]
         shows = [scene.shows(tile) for tile in entry]
         goal, hiding = self.health(s, enemy), self.hiding(s, enemy, more)
         there = storm.comes_at(entry, lord, {0: (lord, ASSASSIN)}) if hiding else []

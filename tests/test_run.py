@@ -4696,6 +4696,25 @@ def test_a_wave_of_her_assassins_is_said_and_noted_once_with_its_houses_and_what
     assert p.board[2] == {45: 1.0, 46: 1.0, 47: 1.0}
 
 
+def test_a_hunt_for_soldiers_who_stand_away_is_said_and_noted_once():
+    p, said, notes, bridge, world, locked = seated()
+    there = before_his_castle(p, world)
+    world.buildings = []
+    strays = [(80 + n, 1, 24, OTHER[0] - 12, OTHER[1] - 14 + n) for n in range(2)]
+    for tick in (2000, 2010):
+        p.step(scene(tick, world, monks(1) + there + [*strays, (90, 1, 72, *strays[0][3:])]))
+    assert [text for text in said if "Soldaten von Platz 1 los" in text] == [
+        "Takt 2000: 6 Meuchelmörder gehen zusammen auf 3 Soldaten von Platz 1 los, die abseits stehen: Lanzenträger (2 mal), "
+        "Schleuderer. Die haben ihn 68 Gold gekostet, und ohne sie hat es ihr Sturm auf seinen Lord leichter."
+    ]
+    (noted,) = [event for event in notes.of("event") if event["name"] == "strike_hunt"]
+    assert (noted["against"], noted["worth"]) == (1, 2 * 28 + 12) and 0 < noted["gold"] < 68
+    assert noted["goals"] == [[80, 24], [81, 24], [90, 72]] and len(noted["units"]) == 6
+    assert noted["fall"] >= 0 and noted["ticks"] > 0
+    # she says it once, not again with each of their orders
+    assert not [text for text in said if "strike_hunts" in text]
+
+
 def test_when_they_set_off_for_his_lord_she_says_how_likely_he_falls_and_what_else_there_was(
     monkeypatch,
 ):

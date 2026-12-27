@@ -120,6 +120,9 @@ EVENTS = (
     "storm_fails",  # all of them have fallen
     "strike_wave",  # the assassins "units" go in "against" a place all at once: "goals" are the houses, [number, type, how
     # many men], which are "worth" so much gold; "gold" is what she expects of it, less what her losses cost
+    "strike_hunt",  # the assassins "units" go together at some soldiers of a place who stand away from the others: "goals" are
+    # these, [number, type]; "worth" is the gold they have cost him, "gold" what she reckons with after her losses, "fall" how
+    # many of hers that costs, "ticks" how long it takes
     "strikes",  # what her strikes have come to since the match began: "sent" assassins set off, "lost" fell; "razed": the
     # houses they felled, [building type, number] each, together "worth" so much gold
     "slow_look",  # a look took her "seconds": she put so many "questions" to the game and "waited" so many seconds for it.
@@ -225,6 +228,7 @@ REASONS = (  # why an order to her fighters was given: ai/brain/army.py REASONS,
     "threat_at_ally",
     "strike_gathers",
     "strike_guards",
+    "strike_hunts",
     "strike_waits",
     "strike_covers",
     "strike_house",
