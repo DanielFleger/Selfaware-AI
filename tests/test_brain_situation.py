@@ -72,6 +72,17 @@ def test_a_place_without_a_keep_is_nobody():
     assert (s["allies"], s["enemies"]) == ([], [4])
 
 
+def test_an_enemy_whose_lord_has_fallen_is_no_goal_any_more_and_his_men_are_feared_until_they_are_gone():
+    lords = [HER_LORD, unit(30, 3, LORD, *KEEPS[3])]
+    units, seen = [*lords, unit(40, 4, ARCHER, *beside(4, 1))], {3, 4}
+    s = situation.read(view(), units, KEEPS, HERS, lords=seen)
+    assert (set(s["keeps"]), s["enemies"]) == ({1, 2, 3}, [3, 4])
+    assert s["hostile"] == {40: beside(4, 1)}
+    # whose lord she has never seen has not fallen, nor has anybody when there is no list
+    assert set(situation.read(view(), units, KEEPS, HERS, lords={3})["keeps"]) == set(KEEPS)
+    assert set(situation.read(view(), None, KEEPS, HERS, lords=seen)["keeps"]) == set(KEEPS)
+
+
 def test_without_a_keep_of_her_own_she_has_no_home():
     assert read(keeps={1: KEEPS[1], 3: KEEPS[3]})["home"] is None
 

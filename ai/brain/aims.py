@@ -24,6 +24,8 @@ That one number answers what rules of ours used to say:
               add. Who is at his lord already is not: that is over before others get there. So what is to be had then counts as
               far as it is likely to be there still (Others)
   or not      no way in, or a castle that takes more men than she can pay for: then his houses are what is left
+  water       where only a moat keeps them from him slaves can open it first (sappers.py): one more storm, with what the slaves
+              cost and the time until the lane is there
 
 And every storm that is over tells her how things went (learn): from then on it is one more of the cases she reckons with.
 
@@ -50,6 +52,7 @@ def _beside(name):
 
 assassin = _beside("assassin")
 raid = _beside("raid")
+sappers = _beside("sappers")
 storm = _beside("storm")
 wave = _beside("wave")
 ASSASSIN, LORD, FULL, GOLD = assassin.ASSASSIN, assassin.LORD, assassin.FULL, assassin.GOLD
@@ -114,6 +117,7 @@ class Aim(typing.NamedTuple):
     chance: float = 0.0  # how likely his lord falls
     lost: float = 0.0  # how many of them fall on average
     waits: float = 0.0  # the ticks until she has so many
+    slaves: int = 0  # so many slaves go with them, who open his castle first (sappers.py)
 
     @property
     def rate(self):
@@ -138,21 +142,24 @@ class Unseen(typing.NamedTuple):
 
 class Way(typing.NamedTuple):
     """The way to a lord: over the tiles `walk` to the last one out of sight, and from there over `entry` to the tile from which
-    they reach him."""
+    they reach him. `opening`: what slaves have to do before anybody gets in there (sappers.Opening), None where they do."""
 
     walk: list
     entry: list
+    opening: sappers.Opening | None = None
 
 
 class Plan(typing.NamedTuple):
     """What her men at home do. `now`: they set off for this, None when it is worth more to wait; `more`: what the others go at,
     who are there beyond that or still have to come; `men`: how many she wants to have at home for all of it, 0 when nobody is
-    missing; `gain`: the gold for a tick those who are missing bring."""
+    missing; `gain`: the gold for a tick those who are missing bring; `slaves`: how many of these she wants to have there, 0
+    when none is missing."""
 
     now: Aim | None = None
     more: Aim | None = None
     men: int = 0
     gain: float = 0.0
+    slaves: int = 0
 
 
 def apart(one, other):
@@ -183,25 +190,28 @@ def prize(s, enemy, gone=0):
     return fortune(s, enemy, gone) + s.get("stake", 0) / max(1, left)
 
 
-def wait(s, more):
-    """In how many ticks she has so many more assassins: her gold and the peasants at her fire have to be there for them.
-    `s["means"]`: the "gold" she can spend on them, what comes in for a tick ("income"), the peasants no work waits for ("idle")
-    - less than none while workplaces are open - and the ticks between two who come to her ("arrivals", None while nobody
-    comes)."""
-    if more <= 0:
+def wait(s, more, slaves=0):
+    """In how many ticks she has so many more assassins, and so many more slaves: her gold and the peasants at her fire have to be
+    there for them. `s["means"]`: the "gold" she can spend on them, what comes in for a tick ("income"), the peasants no work
+    waits for ("idle") - less than none while workplaces are open - and the ticks between two who come to her ("arrivals",
+    None while nobody comes)."""
+    more, slaves = max(0, more), max(0, slaves)
+    if not more and not slaves:
         return 0.0
     means = s.get("means")
     if not means:
         return math.inf
-    short, men = more * assassin.COSTS - means["gold"], more - means["idle"]
+    short = more * assassin.COSTS + slaves * raid.SLAVE_COSTS - means["gold"]
+    men = more + slaves - means["idle"]
     by_gold = 0.0 if short <= 0 else short / means["income"] if means["income"] > 0 else math.inf
     by_men = 0.0 if men <= 0 else men * means["arrivals"] if means["arrivals"] else math.inf
     return max(by_gold, by_men)
 
 
-def rent(men, ticks):
-    """What it is worth to her, in gold, to have so many men for so long: within PAYS_BACK they bring back what they have cost."""
-    return men * assassin.COSTS * ticks / PAYS_BACK
+def rent(men, ticks, slaves=0):
+    """What it is worth to her, in gold, to have so many men for so long, and so many slaves: within PAYS_BACK they bring back what
+    they have cost."""
+    return (men * assassin.COSTS + slaves * raid.SLAVE_COSTS) * ticks / PAYS_BACK
 
 
 def unseen(scene, way):
@@ -212,6 +222,12 @@ def unseen(scene, way):
         return 0
     first = seen.index(False)
     return seen.index(True, first) - 1 if True in seen[first:] else len(way) - 1
+
+
+def reaches(way):
+    """The ticks until they stand at the end of the `walk` of a Way with nothing between them and his lord but himself: until they are
+    there, and until slaves have opened his castle."""
+    return max((len(way.walk) - 1) * assassin.PACE, way.opening.ticks if way.opening else 0.0)
 
 
 NOBODY = Others()
@@ -230,6 +246,8 @@ class Aims:
         # better (belege/2026-12-26_raubzug/wer_heilt.txt). So a storm that fails helps the next one
         self.wounds = {}
         self.trains = {}  # enemy -> which kinds of raid.RECRUITS she has seen at his castle (stopped)
+        # enemy -> [how many times slaves of hers have set about opening his castle, how many times it was open then] (opens)
+        self.lanes = {}
         self.looked_at = []  # the best of each kind at each enemy when she chose last, the best one first (choose)
         self.under_way = []  # and what those who were out already did to a lord then: how likely he falls to them (Aim)
 
@@ -268,24 +286,44 @@ class Aims:
         """The health the game gives the lord of this player (`s["lords_full"]`)."""
         return (s.get("lords_full") or {}).get(enemy, FIGHT["health"][LORD])
 
-    def way(self, s, enemy, start):
+    def way(self, s, enemy, start, opening=None):
         """The Way from a tile to his lord, None when there is none. That from her keep is kept for a game month, or until he
-        stands somewhere else."""
+        stands somewhere else. Where none leads to him from her keep she looks whether slaves can open one (`s["fills"]`: the
+        bridge knows the order for it). `opening`: they are about to do this (sappers.Opening)."""
         lord, tick, start = s["lord_tiles"].get(enemy), s["tick"], tuple(start)
         if lord is None:
             return None
-        kept = self.ways.get(enemy) if start == tuple(s["home"]) else None
+        home = start == tuple(s["home"])
+        kept = self.ways.get(enemy) if home else None
         if kept and 0 <= tick - kept[0] < PLANS and apart(lord, kept[1]) <= MOVED:
             return kept[2]
-        scene = s["scene"]()
-        tiles = scene.march(start, scene.strikes_at(lord), s["keeps"][enemy])
-        found = None
+        scene, found = s["scene"](), None
+        beside, keep = scene.strikes_at(lord), s["keeps"][enemy]
+        tiles = scene.march(start, beside, keep)
         if tiles:
-            last = unseen(scene, scene.ahead(tiles))
-            found = Way(tiles[: last + 1], scene.as_led(tiles, lord, last)[last:])
-        if start == tuple(s["home"]):
+            opening = None
+        else:
+            if opening is None and home and s.get("fills"):
+                opening = sappers.opening(s, scene, enemy, start)
+            if opening:
+                scene = sappers.through(scene, opening.lane)
+                tiles = scene.march(start, beside, keep)
+        if tiles:
+            ahead = scene.ahead(tiles)
+            if opening:  # they gather before the water
+                lane = set(opening.lane.tiles)
+                ahead = ahead[: next((n for n, tile in enumerate(ahead) if tile in lane), len(ahead))]
+            last = unseen(scene, ahead)
+            found = Way(tiles[: last + 1], scene.as_led(tiles, lord, last)[last:], opening)
+        if home:
             self.ways[enemy] = tick, lord, found
         return found
+
+    def opens(self, enemy):
+        """How likely her slaves open his castle when they set about it: by how often they did, one more time that they did counted
+        in."""
+        tried, opened = self.lanes.get(enemy, (0, 0))
+        return (opened + 1) / (tried + 1)
 
     def castle(self, s, enemy, entry, then, more=0, but=()):
         """A storm.Storm on the way in to his lord, at his castle as it will stand at the tick `then`: whoever stands there now,
@@ -347,12 +385,16 @@ class Aims:
 
     def storms(self, s, enemy, start, have, helpers=0):
         """[Aim] at his lord, each with another number of men from `start`: those she has, and as many as he takes with good luck and
-        with bad. `helpers`: so many more will be there, of hers or of her allies; what these are worth is what they add."""
+        with bad. `helpers`: so many more will be there, of hers or of her allies; what these are worth is what they add. Where slaves
+        have to open his castle first, what these cost counts, and the helpers get at him only behind them, too - unless
+        some are at it already (`s["opens"]`: the enemies whose castles slaves of hers or of her allies are opening)."""
         lord = (s.get("enemy_lords") or {}).get(enemy)
         way = None if lord in s.get("unreachable", ()) else self.way(s, enemy, start)
         if way is None:
             return []
-        walk = (len(way.walk) - 1) * assassin.PACE
+        opening = None if enemy in s.get("opens", ()) else way.opening
+        slaves = opening.slaves if opening else 0
+        walk = reaches(way)
         worth = prize(s, enemy, self.stopped(s, enemy))
         there = self.castle(s, enemy, way.entry, s["tick"] + walk)
         # as many as it takes with good luck and with bad, and what lies between the men she has and none at all
@@ -363,24 +405,29 @@ class Aims:
         wanted = {n - helpers for n in [*filter(None, needs), *(most + n for n in MORE)]}
         found = []
         for men in sorted({n for n in wanted if n > 0} | parts(have)):
-            waits = wait(s, men - have)
+            waits = wait(s, men - have, slaves - len(s.get("spades", ())))
             if waits == math.inf:
                 break
             then, more = s["tick"] + walk + waits, max(0, men - have)
             castle = self.castle(s, enemy, way.entry, then, more)
             gold, chance, lost, ticks = self.expect(castle, castle.fresh(men + helpers), worth)
-            if helpers:
+            if opening:
+                likely = self.opens(enemy)
+                gold, chance, lost = likely * gold, likely * chance, likely * lost
+                gold -= opening.lost * (raid.SLAVE_COSTS + raid.LIFE)
+            elif helpers:
                 without = self.expect(castle, castle.fresh(helpers), worth)
                 gold, lost = gold - without[0], max(0.0, lost - without[2])
-            found.append(Aim(enemy, "lord", men, gold, walk + ticks, chance, lost, waits))
+            found.append(Aim(enemy, "lord", men, gold, walk + ticks, chance, lost, waits, slaves))
         return found
 
     def falls_to(self, s, enemy, start, men):
-        """(how likely his lord falls to so many of them who are on their way to him already, in how many ticks from `start`)."""
+        """(how likely his lord falls to so many of them who are on their way to him already, in how many ticks from `start`). Not at all
+        where slaves have to open his castle first and none are at it."""
         way = self.way(s, enemy, start)
-        if way is None:
+        if way is None or (way.opening and enemy not in s.get("opens", ())):
             return 0.0, 0.0
-        walk = (len(way.walk) - 1) * assassin.PACE
+        walk = reaches(way)
         castle = self.castle(s, enemy, way.entry, s["tick"] + walk)
         _, falls, _, ticks = self.expect(castle, castle.fresh(men), 0.0)
         return falls, walk + ticks
@@ -437,7 +484,7 @@ class Aims:
         found = []
         for aim in storms + raids:
             to_have = still * (stands if aim.what == "houses" else 1.0)
-            gold = aim.gold * to_have - rent(aim.men, aim.work)
+            gold = aim.gold * to_have - rent(aim.men, aim.work, aim.slaves)
             found.append(aim._replace(gold=gold, lost=aim.lost * to_have))
         return [aim for aim in found if aim.gold > 0]
 
@@ -445,7 +492,7 @@ class Aims:
         """The Plan for her men at home: which aim, or which two at once, bring most for a tick. `out`: {enemy: Others}, who is
         out against him already. Those who are there now may set off for one of them, while the others wait for more; and who
         waits for more men for a storm may go at his houses until then (meanwhile)."""
-        out = out or {}
+        out, spades = out or {}, len(s.get("spades", ()))  # her slaves at home whom no raid waits for
         self.under_way = []
         found = {
             enemy: self.offers(s, enemy, s["home"], have, out.get(enemy, NOBODY))
@@ -464,25 +511,29 @@ class Aims:
                 for other in (
                     aim for place, those in found.items() if place != enemy for aim in those
                 ):
-                    waits = wait(s, one.men + other.men - have)
+                    slaves = one.slaves + other.slaves - spades
+                    waits = wait(s, one.men + other.men - have, slaves)
                     later = other._replace(waits=waits)
                     if waits < math.inf and later.rate > rate:
                         second, rate = later, later.rate
                 if one.rate + rate > best[0]:
                     best = one.rate + rate, one, second
-                if one.men <= have:
+                if one.men <= have and one.slaves <= spades:
                     both = second and one.men + second.men <= have
+                    both = both and one.slaves + second.slaves <= spades
                     now_best = max(now_best, one.rate + (rate if both else 0.0))
         total, first, second = best
         if first is None:
             return Plan()
         now, more = first, second
-        if first.men > have:
+        if first.men > have or first.slaves > spades:
             # the gold and the peasants for them are no men yet: whoever is missing is raised first
             now, more, gain = self.meanwhile(s, first, found[first.enemy], have)
             total += gain
         men = more.men + (now.men if now else 0) if more else 0
-        return Plan(now, more, men if men > have else 0, max(0.0, total - now_best))
+        slaves = more.slaves + (now.slaves if now else 0) if more else 0
+        men, slaves = men if men > have else 0, slaves if slaves > spades else 0
+        return Plan(now, more, men, max(0.0, total - now_best), slaves)
 
     @staticmethod
     def meanwhile(s, later, offers, have):
@@ -494,8 +545,8 @@ class Aims:
         for raids in offers if later.what == "lord" else ():
             if raids.what != "houses" or raids.men > have:
                 continue
-            follow = later.men - raids.men + raids.lost
-            waits = max(raids.work, wait(s, follow - (have - raids.men)))
+            follow, slaves = later.men - raids.men + raids.lost, later.slaves - len(s.get("spades", ()))
+            waits = max(raids.work, wait(s, follow - (have - raids.men), slaves))
             ends = waits + later.work
             costs = raids.lost * assassin.COSTS
             # those who wait at home do nothing either: the rent of these men is no loss

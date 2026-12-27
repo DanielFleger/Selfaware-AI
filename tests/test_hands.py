@@ -204,6 +204,13 @@ def test_a_command_the_bridge_does_not_know_is_named(word):
     assert hands.unknown_commands(bridge) == [word]
 
 
+def test_whether_a_bridge_can_have_a_moat_filled_in_is_read_from_its_text():
+    """Without it she plays as well: it is no command her hands cannot do without."""
+    branch = '    elseif type(a.zuschuetten) == "table" then'
+    assert hands.fills_moats(BRIDGE + branch) and not hands.fills_moats(BRIDGE)
+    assert not hands.fills_moats("-- zuschuetten") and not hands.unknown_commands(BRIDGE)
+
+
 def test_a_word_that_only_stands_in_a_comment_of_the_bridge_is_not_known():
     assert hands.unknown_commands(
         "-- baue, poke, gebaeude, kosten, rohstoffkarte, platzsuche"
@@ -1057,16 +1064,17 @@ def test_a_ring_the_bridge_does_not_answer_for_in_full_counts_as_no_answer():
         hands.Hands(deaf, 2).mark_moat([((190, 180), 0), ((193, 180), 0)])
 
 
-def test_her_diggers_are_sent_to_a_tile_of_the_moat():
+@pytest.mark.parametrize(("what", "word"), [("dig", "graben"), ("fill", "zuschuetten")])
+def test_her_slaves_are_sent_to_a_tile_of_a_moat_to_dig_it_or_to_fill_it_in(what, word):
     sent = []
 
     def bridge(commands):
         sent.extend(commands)
         return ["[villagestudio]: ANGRIFF eingereiht Tick 9: 2 Einheiten, Schlange 1"]
 
-    [told] = hands.Hands(bridge, 2).order([([70, 71], "dig", (190, 180))])
+    [told] = hands.Hands(bridge, 2).order([([70, 71], what, (190, 180))])
     assert told.answer == "queued"
-    assert sent == [{"player": 2, "angriff": {"einheiten": [70, 71], "graben": [190, 180]}}]
+    assert sent == [{"player": 2, "angriff": {"einheiten": [70, 71], word: [190, 180]}}]
 
 
 def test_every_tree_comes_with_its_state_and_its_kind():

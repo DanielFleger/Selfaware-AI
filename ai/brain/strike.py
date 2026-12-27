@@ -35,6 +35,8 @@ What a strike does:
             work any more they think again
   guards    (_meet) whoever comes close to one of them is met by as many as win against him and those with him
   then      (_beaten) when his lord has fallen nothing of his is left: they go on to what brings most from there
+  water     (_open) where only a moat keeps them from his lord slaves set off with them and fill in a lane of it (sappers.py). They
+            wait out of sight until it is through, and go in right behind them
   others    (heard) every place on her side that SamurAI plays says what its assassins do. Whoever is at the same castle counts:
             all of them together make one storm, from the same tile and at the same moment, and nobody goes at a house twice
 
@@ -69,6 +71,7 @@ march = _beside("march")
 raid = _beside("raid")
 wave = _beside("wave")
 assassin = aims.assassin
+sappers = aims.sappers
 FIGHT, ASSASSIN, LORD, SHOOTERS = (
     assassin.FIGHT,
     assassin.ASSASSIN,
@@ -168,6 +171,8 @@ REASONS = (
     "strike_lord",  # at his lord, all of them together
     "strike_leaves",  # on the way out of sight: nothing that stands there is worth it for him alone
     "strike_holds",  # no wave is worth it any more: they stay near his castle, for what he builds anew
+    "strike_sappers",  # slaves on the way to his moat, or waiting before it until her assassins are there, too
+    "strike_fills",  # slaves who fill in a lane of his moat, for the assassins who wait behind them
 )
 
 
@@ -273,14 +278,16 @@ class Front(typing.NamedTuple):
     storms: dict  # enemy at whose lord they are -> Storming
     wounds: dict = {}  # enemy -> the health they have taken off his lord
     comes: dict = {}  # enemy -> [(in how many ticks, how many)] of those who are on the way to his castle
+    opens: tuple = ()  # the enemies whose castles slaves of hers are opening for them
 
 
 def heard(fronts, me):
     """What the Fronts of her places ({place: Front}) tell the one that is `me`, as Strikes takes it of a picture."""
-    s = {"struck": {}, "beside": {}, "stormed": {}, "wounds": {}, "comes": {}}
+    s = {"struck": {}, "beside": {}, "stormed": {}, "wounds": {}, "comes": {}, "opens": set()}
     for place, front in sorted(fronts.items()):
         if place == me:
             continue
+        s["opens"].update(front.opens)
         for name, his in (
             ("struck", front.out),
             ("wounds", front.wounds),
@@ -341,7 +348,8 @@ class Strikes:
     "defence_kinds", "field_kinds", "houses", "idle", "means" (aims.wait), "stake" (aims.prize), "scene" - a function that gives a
     cover.Scene of this picture (ai/brain/roads.py) - "unreachable" - the enemies her men could not get at - "lords_full": enemy ->
     the health the game gives his lord - "claimed": the houses her other men go at - and what her other places have told her
-    (heard): "struck", "beside", "stormed", "wounds" and "comes"."""
+    (heard): "struck", "beside", "stormed", "wounds", "comes" and "opens". For her slaves who open a castle: "fills" - whether her
+    hands know the order for it -, "spades" - her slaves at her keep whom no raid waits for -, "foes" and "allies"."""
 
     def __init__(self, learnt=None):
         self.aims = aims.Aims(learnt)
@@ -359,6 +367,11 @@ class Strikes:
         self.still = {}  # assassin -> since when he stands with nothing to do
         self.rests = {}  # assassin -> the tick at which he found nothing worth it
         self.avoided = {}  # goal -> until when nobody goes there
+        self.sappers = {}  # enemy -> her slaves who open his castle for them (sappers.Sappers)
+        self.spades = []  # the slaves at her keep who wait until there are enough of them for that
+        self.freed = []  # those who are done with it at this picture, whatever came of it: they are for her raids again
+        # what became of it at this picture: (enemy, "goes", "begins", "open" or "shut", units, their Sappers)
+        self.lanes = []
         # enemy -> (when, how many, the gold for a tick) of those who thought last at his castle of what is worth it there
         self.found = {}
         self.planned = None  # (tick, how many stood at her keep, aims.Plan) of the last reckoning
@@ -381,6 +394,16 @@ class Strikes:
     def out(self):
         """The assassins who are on a strike."""
         return {nr for squad in self.squads for nr in squad.units}
+
+    @property
+    def slaves(self):
+        """The slaves who open a castle for them, or wait at her keep to do it: no others have work for these."""
+        return {*self.spades, *(nr for crew in self.sappers.values() for nr in crew.units)}
+
+    @property
+    def ground(self):
+        """The ground to be read anew at every look (sappers.Sappers.ground)."""
+        return [sides for crew in self.sappers.values() if (sides := crew.ground)]
 
     def struck(self):
         """{enemy: how many assassins are out against him}, for her other places."""
@@ -461,7 +484,7 @@ class Strikes:
             squad.enemy: self.on_the_way_to(squad.enemy, positions, health) for squad in self.squads
         }
         storms = self.storms_at(positions, health)
-        return Front(out, beside, storms, dict(self.aims.wounds), comes)
+        return Front(out, beside, storms, dict(self.aims.wounds), comes, tuple(self.sappers))
 
     def claims(self):
         """The houses they go at, for the slaves of all her places: {house number: 1.0}."""
@@ -492,9 +515,20 @@ class Strikes:
             or have < self.planned[1]
             or stands != self.stood
         ):
-            self.planned = s["tick"], have, self.aims.choose(s, have, there)
+            now = dict(s, opens=self._opens(s), spades=self._spades(s))
+            self.planned = s["tick"], have, self.aims.choose(now, have, there)
             self.stood = stands
         return self.planned[2]
+
+    def _opens(self, s):
+        """The enemies whose castles slaves are opening: hers, and those of her other places."""
+        return {*self.sappers, *(s.get("opens") or ())}
+
+    def _spades(self, s):
+        """The slaves at her keep who can open a castle: no raid waits for them (army.Council.spades), and they are not under way to
+        one already."""
+        gone = {nr for crew in self.sappers.values() for nr in crew.units}
+        return [nr for nr in s.get("spades") or () if nr not in gone]
 
     def offer(self, s):
         """(enemy, how many assassins she wants to have at home, for his "lord" or his "houses") for what is worth waiting
@@ -502,10 +536,18 @@ class Strikes:
         plan = self.plan(s)
         return (plan.more.enemy, plan.men, plan.more.what) if plan and plan.men else None
 
+    def wants_slaves(self, s):
+        """(enemy, how many slaves she wants to have at home, to open his castle, how many stand there), None when none is missing."""
+        plan = self.plan(s)
+        if not plan or not plan.slaves:
+            return None
+        enemy = next(aim.enemy for aim in (plan.more, plan.now) if aim and aim.slaves)
+        return enemy, plan.slaves, len(self._spades(s))
+
     def waits_against(self):
         """The enemy against whom those at her keep wait for more, None when they wait for nobody."""
         plan = self.planned[2] if self.planned else None
-        return plan.more.enemy if plan and plan.men else None
+        return plan.more.enemy if plan and (plan.men or plan.slaves) else None
 
     def _near(self, s):
         """Those who wait at her keep, the nearest first."""
@@ -519,6 +561,7 @@ class Strikes:
         """What happened at the picture before has been said. Also when she decides nothing at this one: at every view without the
         list of units the end of a storm was said and learnt once more (the thirteenth checker, 27.12.2026)."""
         self.sent, self.waves, self.hunts, self.storms = [], [], [], []
+        self.freed, self.lanes = [], []
 
     def decide(self, s):
         """[(units, verb, what or where, reason, enemy)] for everybody who is on a strike."""
@@ -535,7 +578,7 @@ class Strikes:
             self.begun = True
         self._set_off(s)
         self._join(s)
-        orders = []
+        orders = self._open(s)
         for squad in self.squads:  # those who go on to the next enemy are added at the end
             orders += self._lead(s, squad)
         return orders
@@ -567,17 +610,21 @@ class Strikes:
     def _set_off(self, s):
         """Those who wait at her keep set off when that brings more than to wait for others (aims.py), or as soon as those are
         there for whom it was worth waiting. Not while an enemy stands at her keep - then they fight there -, and not while an
-        army comes at her that would take her keep without them."""
+        army comes at her that would take her keep without them. When it is his moat they need slaves for, these wait for
+        nothing else once there are enough of her men."""
         near, health = self._near(s), s.get("health", {})
+        self.spades = []
         if not near or s["me"] in s["threats"]:
             return
         have, plan = round(strength(near, health)), self.plan(s)
-        aim = plan.now or (plan.more if plan.more and have >= plan.men else None)
+        aim = self._due(s, plan, have)
         if aim is not None and self.planned[0] < s["tick"]:
             self.planned = None  # once more as things stand now, before they go
             plan = self.plan(s)
-            aim = plan.now or (plan.more if plan.more and have >= plan.men else None)
+            aim = self._due(s, plan, have)
         if aim is None:
+            if plan.slaves and have >= plan.men:
+                self.spades = self._spades(s)[: plan.slaves]
             return
         # who is there beyond those it takes waits for the next aim - or comes along when there is none
         go = near
@@ -592,6 +639,11 @@ class Strikes:
             )
         if battle.outmatched_at_home(s, go, FIGHT):
             return
+        if aim.slaves:
+            opening = self.aims.way(s, aim.enemy, s["home"]).opening
+            units = self._spades(s)[: aim.slaves]
+            crew = self.sappers[aim.enemy] = sappers.Sappers(s, aim.enemy, units, opening)
+            self.lanes.append((aim.enemy, "goes", units, crew))
         squad = self._squad(s, go, aim.enemy, aim)
         if plan.now and plan.more and plan.more.enemy == aim.enemy:
             squad.then = plan.more
@@ -599,6 +651,53 @@ class Strikes:
         self.sent.append(squad)
         self.tally["sent"] += len(squad.units)
         self.planned = None
+
+    def _due(self, s, plan, have):
+        """What those at home set off for now (aims.Aim), None while they wait for more of them or for slaves."""
+        if plan.now or not plan.more:
+            return plan.now
+        there = have >= plan.men and len(self._spades(s)) >= plan.slaves
+        return plan.more if there else None
+
+    def _open(self, s):
+        """What the slaves do who open a castle for them (sappers.py): [(units, verb, where, reason, enemy)]. They go in as soon as
+        most of her men who are out against him stand out of sight at his castle, or have waited there for the others. When
+        the lane is through these think at once of what to do with it. And when nobody of them is left there is nothing to
+        open it for."""
+        orders, tick = [], s["tick"]
+        for enemy, crew in list(self.sappers.items()):
+            squads = [squad for squad in self.squads if squad.enemy == enemy]
+            men = sum(len(squad.units) for squad in squads)
+            there = sum(len(squad.units) for squad in squads if self._hides(s, squad))
+            if there and crew.meets is None:
+                crew.meets = tick
+            ready = there and (there >= march.TOGETHER * men or tick - crew.meets >= WAIT)
+            begun = crew.begun
+            orders += [(*one, enemy) for one in (crew.lead(s, ready) if squads else ())]
+            if begun is None and crew.begun is not None:
+                self.lanes.append((enemy, "begins", list(crew.units), crew))
+            if squads and not crew.done:
+                continue
+            if crew.done:
+                tried, opened = self.aims.lanes.get(enemy, (0, 0))
+                self.aims.lanes[enemy] = [tried + 1, opened + (crew.done == "open")]
+            self.lanes.append((enemy, crew.done or "shut", list(crew.units), crew))
+            self.freed += crew.units
+            del self.sappers[enemy]
+            self.aims.ways.pop(enemy, None)  # his castle is not as it was
+            self.planned = None
+            for squad in squads:
+                squad.next = min(squad.next, tick)
+        return orders
+
+    @staticmethod
+    def _hides(s, squad):
+        """Whether a squad waits at his castle: most of it out of sight, or it has tried to for long enough."""
+        if not squad.inside:
+            return False
+        scene, positions = s["scene"](), s["positions"]
+        hidden = sum(scene.hidden(positions[nr]) for nr in squad.units)
+        return hidden >= march.TOGETHER * len(squad.units) or s["tick"] >= squad.next + WAIT
 
     def _join(self, s):
         """Squads that have gathered at the same castle become one: the more go in at once, the less it costs each of them.
@@ -631,8 +730,9 @@ class Strikes:
             gone = now is None or (now.kind, now.corner) != (was.kind, was.corner)
             if gone:
                 self.vain.pop(number, None)
-                if any(nr in positions and off(positions[nr], was) <= 2 for nr in men):
-                    # by their blows: one of them stood at it
+                beside = any(nr in positions and off(positions[nr], was) <= 2 for nr in men)
+                if beside and was.owner in s["keeps"]:
+                    # by their blows: one of them stood at it, and it has not gone with his lord
                     self.tally["razed"][was.kind] = self.tally["razed"].get(was.kind, 0) + 1
             if gone or now.burns:
                 self._free(men)
@@ -819,7 +919,10 @@ class Strikes:
         way to his lord, or to the nearest of his houses. From there they think again (_think)."""
         here = tuple(s["positions"][raid.middle_of(units, s["positions"])])
         scene, houses, keep = s["scene"](), self._houses(s, enemy), s["keeps"][enemy]
-        way = self.aims.way(s, enemy, here) if not houses or (aim and aim.what == "lord") else None
+        opening = self.sappers[enemy].plan if enemy in self.sappers else None
+        way = None
+        if not houses or (aim and aim.what == "lord"):
+            way = self.aims.way(s, enemy, here, opening)
         if way:
             return scene.stations(way.walk, PRICE) or [way.walk[-1]], len(way.walk) - 1
         if not houses:
@@ -888,8 +991,11 @@ class Strikes:
         at_work = squad.storm or any(self.goal.get(nr, ("",))[0] == "house" for nr in squad.units)
         if squad.wave and not at_work and not squad.prey:
             squad.wave, squad.next = None, tick + RESTS
-        # while some are at work at houses they go on thinking of his lord
-        if squad.wave in (None, "works") and tick >= squad.next:
+        # while some are at work at houses they go on thinking of his lord. While slaves of hers wait for them to open his castle, or are
+        # at it, they stay out of sight
+        crew = self.sappers.get(squad.enemy)
+        opens = crew and (crew.waits or crew.begun is not None)
+        if squad.wave in (None, "works") and tick >= squad.next and not opens:
             scene = s["scene"]()
             free = [nr for nr in squad.units if self.goal.get(nr, ("out",))[0] == "out"]
             hidden = sum(scene.hidden(positions[nr]) for nr in free)
@@ -957,8 +1063,10 @@ class Strikes:
         at_them, hunted = (
             self._hunt(s, squad, scene, tree, his, press, free) if his else (0.0, None)
         )
+        # his houses fall with him: what they bring by themselves lets him wait only as far as he may live on
+        lives = 1 - press.reckoned[1] if press else 1.0
         if squad.wave:  # they go on with that, or all of them go at his lord
-            if now > max(then, self._at_work(s, squad, houses)):
+            if now > max(then, lives * self._at_work(s, squad, houses)):
                 self._go_at_him(s, squad, scene, press, men)
             return
         best, leave = (
@@ -968,12 +1076,12 @@ class Strikes:
         if middle in leave:  # what those find who are shut in tells nothing about his castle
             self.found[enemy] = tick, len(men), best
         away = None
-        if leave and len(free) == len(squad.units):
+        if leave and len(free) == len(squad.units) and enemy not in self._opens(s):
             there, away = self._elsewhere(s, leave, enemy)
         if away and there > best:
             self.found[enemy] = tick, len(leave), best  # they come back only for more than this
             self._turn(s, squad, leave, away)
-        elif now > 0 and now >= max(then, by_wave, at_them):
+        elif now > 0 and now >= max(then, lives * by_wave, at_them):
             self._go_at_him(s, squad, scene, press, men)
         elif hunted and at_them > max(then, by_wave):
             self._go_hunting(s, squad, scene, tree, hunted, free)

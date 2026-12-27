@@ -20,20 +20,23 @@ ways = cover.ways
 
 class Ground:
     """A meadow between two corners. It is read at the first look, which takes half a second: one does for all tests. `walls`: tiles
-    that bear a high wall."""
+    that bear a high wall, `moats`: tiles of a moat."""
 
-    def __init__(self, low, high, walls=()):
-        self.low, self.high, self.walls, self.lines = low, high, set(walls), None
+    def __init__(self, low, high, walls=(), moats=()):
+        self.low, self.high, self.lines = low, high, None
+        self.walls, self.moats = set(walls), set(moats)
 
     def _read(self):
         (left, top), (right, bottom) = self.low, self.high
 
         def word(x, y):
+            if (x, y) in self.moats:
+                return f"0:0:1:{ways.MOAT:x}:0:0"
             steps, wall = 0, (x, y) in self.walls
             for d, (dx, dy) in enumerate(ways.STEPS):
                 there = x + dx, y + dy
                 inside = left <= there[0] <= right and top <= there[1] <= bottom
-                if inside and (there in self.walls) == wall:
+                if inside and there not in self.moats and (there in self.walls) == wall:
                     steps |= 1 << d
             return f"{steps:x}:0:1:100:98:0" if wall else f"{steps:x}:0:1:8000:8:0"
 

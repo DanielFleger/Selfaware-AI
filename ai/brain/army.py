@@ -28,7 +28,8 @@ WHOM SHE RECRUITS (needs), the most urgent first:
   raid        slaves, six at a time, from the peasants no work waits for (SPARE) - while a squad more is reckoned to
               cost an enemy more than the slaves are worth (raid.py). With so many peasants free it is gold her assassins
               wait for, and six slaves cost half of one
-  strike      assassins: as many as the reckoning of what to go at next wants to have at home (strike.py, offer)
+  strike      assassins: as many as the reckoning of what to go at next wants to have at home (strike.py, offer). And where only
+              a moat keeps them from him, when these are there, the slaves who open his castle for them (sappers.py)
 A need that is open takes the peasants at her fire before a new workplace does (her starter, run.py): in team probe 14
 her workplaces took every peasant, and Daniel's ally stood without one swordsman until tick 7028 with 2764 gold.
 
@@ -41,7 +42,8 @@ that not everybody defends what a few can, and on 25.12.2026 that nobody is draw
   help     enemy fighters at an ally's keep: as many of her melee units at home as he is short of - by the reckoning of a
            fight beside his own fighters there. An ally who holds his own gets nobody
   strike   her assassins gather out of everybody's sight before his castle and go in together: all of them at his lord, or
-           one wave after the other at his houses. When his lord has fallen they go on to the next enemy (strike.py)
+           one wave after the other at his houses. When his lord has fallen they go on to the next enemy (strike.py). Where
+           his moat has no way over it slaves fill in a lane of it first (sappers.py)
   raid     her slaves go in squads and light the houses of an enemy: those that cost him most for the danger of
            their real way there (raid.py). They may fall on it
   guard    everybody else, at home; the swordsmen her lord needs stand right beside him and go nowhere else
@@ -162,7 +164,7 @@ MODES = ("guard", "defend", "help", "raid", "strike", "dig")
 REASONS = (
     "guard_home",  # her shooters, and her slaves without a target: they stand at her keep
     "guards_lord",  # the swordsmen beside her lord (guard.py)
-    "gather_for_strike",  # her assassins at home: they wait for the others the next strike takes
+    "gather_for_strike",  # her assassins at home, and slaves who go with them: they wait for the others the next strike takes
     "sets_out",  # men who have to be sent at a house before they are told to walk (_sent_out)
     "raid_gathers",  # her slaves on the way to the tile before his castle where they wait for each other
     "raid_covers",  # each of them on the way to a house of his own, where his shooters hit him least
@@ -174,7 +176,7 @@ REASONS = (
     "unseen_at_home",  # somebody whom nobody sees tears her buildings down: assassins (_hunt)
     "ally_threatened",  # on the way to an ally with more enemies at his keep than he has fighters there
     "threat_at_ally",  # arrived there: at the enemy
-    *strike.REASONS,  # her assassins: explained there
+    *strike.REASONS,  # her assassins and the slaves who go with them: explained there
 )
 AIM = {
     "guard": "at",
@@ -183,6 +185,7 @@ AIM = {
     "burn": "building",
     "raze": "building",
     "dig": "to",
+    "fill": "to",
 }  # which field of an order says where it leads
 RANK = (
     "defend",
@@ -197,7 +200,7 @@ RANK = (
 PURPOSES = (
     "keep_guard",  # archers who guard her keep and her lord
     "lord_guard",  # swordsmen beside her lord, against assassins nobody sees coming
-    "strike",  # assassins who go at an enemy's lord or tear his castle down
+    "strike",  # assassins who go at an enemy's lord or tear his castle down, and slaves who open it for them
     "raid",  # slaves who light the buildings of an enemy's economy that nobody guards
     "moat",  # slaves who dig the moat of her ring (mason.py)
     "defence",  # melee units: as many fighters as her strongest enemy has
@@ -246,8 +249,9 @@ def swordsmen_at_home(s):
 
 def needs(s):
     """What she needs fighters for, the most urgent first: [{"purpose", "unit_type", "missing", "size", "against"}], and for a
-    strike "what" - his "lord" or his "houses". `s` is the picture with the recruits the game took already counted as there:
-    her archers in "units", her swordsmen, assassins and slaves on their way in "coming".
+    strike "what" - his "lord", his "houses" or, for the slaves who open his castle, his "moat". `s` is the picture with the
+    recruits the game took already counted as there: her archers in "units", her swordsmen, assassins and slaves on their way
+    in "coming".
     For the defence only the men at her keep count (at_home): with her host before another castle and 20 swordsmen
     of a third place at her keep, nobody was recruited (the third checker's P6, 25.12.2026). And every enemy's army
     in the field is reckoned on its own - the one that takes most of hers decides, not the one with most heads (P10).
@@ -305,6 +309,11 @@ def needs(s):
     if strikes and ready < strikes[1]:
         enemy, men, what = strikes
         need("strike", ASSASSIN, men, men - ready, enemy, what=what)
+    if s.get("opening"):  # strike.Strikes.wants_slaves
+        enemy, men, ready = s["opening"]
+        ready += coming.get(SLAVE, 0)
+        if ready < men:
+            need("strike", SLAVE, men, men - ready, enemy, what="moat")
     return found
 
 
@@ -500,9 +509,10 @@ class Council:
         enemy = self.strikes.waits_against()
         told = set(self.strikes.waits(s)) if enemy is not None else set()
         waiting = [nr for nr in rest if nr in told]
-        if waiting:
+        spades = [nr for nr in self.strikes.spades if nr in raiders and enemy is not None]
+        if waiting or spades:
             why = "gather_for_strike"
-            plan.append((waiting, self._order(s, "guard", "guard", gather, why, enemy)))
+            plan.append((waiting + spades, self._order(s, "guard", "guard", gather, why, enemy)))
         rest = [nr for nr in rest if nr not in told]
         by_lord = [nr for nr in rest if nr in self.by_lord]
         if by_lord:
@@ -539,13 +549,15 @@ class Council:
         already: told to walk on he takes 16 ticks for a tile, sent at a house 12, and so he goes on when he is told to walk
         at the next picture (DD-Berichte/SAI/belege/2026-12-26_raubzug/heimweg_zustand.txt, schlendern.txt). In probe 18
         of 27.12.2026 five of the six slaves of a raid had two or three tiles to go when they were told to: they strolled
-        all the way, and the sixth ran on alone and fell alone."""
+        all the way, and the sixth ran on alone and fell alone. A slave who stands where he stood after he was sent at a house
+        walks as he is told: he gets to none of the tiles the game tries around that house, and then it leaves him where he is
+        (READ, 0x00527C80 and 0x004A75B0)."""
         slaves, unsent = s["army"]["raiders"], s.get("unsent", ())
         found, first = [], {}
 
         def strolls(nr, to):
             here = s["positions"][nr]
-            if nr not in slaves or distance(here, to) <= ARRIVED:
+            if nr not in slaves or distance(here, to) <= ARRIVED or self._in_vain(s, nr):
                 return False
             left = distance(here, s.get("goes", {}).get(nr, to))
             return nr in s["idle"] or nr in s.get("strolls", ()) or left <= SOON
@@ -572,6 +584,12 @@ class Council:
             if rest:
                 found.append((rest, order))
         return found
+
+    def _in_vain(self, s, nr):
+        """Whether he has been sent at a house already and stands where he stood."""
+        aim = self.given.get(nr, ("",))
+        stays = s["positions"][nr] == self.stood.get(nr)
+        return aim[0] == "burn" and stays and self._lost(s, nr, *aim)
 
     def goals(self):
         """{man: (verb, whom or which house, whether he goes past whoever stands in his way)} for everybody whose last order sends
@@ -641,7 +659,7 @@ class Council:
         since, tile, times = self.told.get(nr, (self.pictures, None, 0))
         if verb == "guard" or self.pictures - since < UNHEARD * 2**times:
             return False
-        if verb == "dig":
+        if verb in ("dig", "fill"):
             return nr in s["at_ease"]
         if verb == "move":
             goes = s.get("goes", {}).get(nr)
@@ -1016,17 +1034,27 @@ class Council:
         foe = self._prey(ally, threats[ally])
         return [(going, self._order(s, "help", "attack", foe, "threat_at_ally", ally))]
 
+    def spades(self, s):
+        """Her slaves at home who have no raid and do not dig: they can open a castle for her assassins (strike.py)."""
+        if s["blind"] or s["home"] is None:
+            return []
+        slaves = [nr for nr in s["army"]["raiders"] if nr not in self.diggers]
+        return self.raids.at_home(dict(s, army=dict(s["army"], raiders=slaves)))
+
     def _strike(self, s):
-        """Her assassins who are out: [(they, their order)] (strike.py says who does what)."""
+        """Her assassins who are out, and the slaves who open a castle for them: [(they, their order)] (strike.py says who does
+        what). Those of the slaves who are done with it stand in the middle of his castle: they go on as a raid does."""
         told = self.strikes.decide(dict(s, unreachable=self.out_of_reach))
+        self.raids.out.update(self.strikes.freed)
         return [
             (units, self._order(s, "strike", verb, aim, reason, enemy))
             for units, verb, aim, reason, enemy in told
         ]
 
     def without_diggers(self, s):
-        """The picture without her slaves at the moat: they are not at home for a raid."""
-        slaves = [nr for nr in s["army"]["raiders"] if nr not in self.diggers]
+        """The picture without her slaves at a moat, hers or an enemy's: they are not at home for a raid."""
+        busy = self.diggers | self.strikes.slaves
+        slaves = [nr for nr in s["army"]["raiders"] if nr not in busy]
         return dict(s, army=dict(s["army"], raiders=slaves))
 
     def _dig(self, s):
@@ -1065,6 +1093,7 @@ class Council:
         if s.get("houses") is None:
             return []
         slaves, gathers = s["army"]["raiders"], beside(s["home"])
+        self.raids.known -= self.diggers | self.strikes.slaves  # who has gone to a moat has not fallen on a raid
         # nor at a house her own assassins are tearing down (strike.py, claims)
         taken = {**(s.get("claimed") or {}), **self.strikes.claims()}
         told = {}

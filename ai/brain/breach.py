@@ -11,6 +11,7 @@ Wolf's 4, 6 and 7 stay shut, because a wall stands before the water there and sl
                       first. Send twice the fewest it takes: with arrows that hit by chance those fewest came through in 72
                       to 94 of 100 runs at the two closed castles of the saved games, half as many again in 85 to 100, twice
                       as many in 98 to 100 (k28_verluste.txt there; without those who fall on the way to the bank)
+  breach.through(breach.reached(road))    whether the lane is through on the map as it has been read since
 
 The order is the game's own, "fill the moat here", with the tile Stage.order. What it does with it is replayed here as it stands
 in its code: the group walks to the bank that is nearest to that tile over water (Breach._bank); there each man takes the tile
@@ -18,7 +19,7 @@ of the moat that costs him least (Crew.fill), so that they spread along the bank
 strokes and the tile is land. Then he takes the next one, until none of the moat is left. Behind a second moat lies a second
 order: the game drops one for water to whose bank they do not get yet.
 
-It decides nothing: when to open a castle, and with how many, is army.py's and aims.py's business. When the lane is through, the
+It decides nothing: whether to open a castle is aims.py's business, sappers.py leads the slaves. When the lane is through, the
 next reading of the map shows it, and her usual storm finds its way. Nizar shuts his castles within the first tenth to quarter
 of his building steps, Frederick not before two thirds of them (k29_wann_dicht.txt there).
 
@@ -153,6 +154,28 @@ class Breach:
                     ground[cell + off] = 2
                     line.append(cell + off)
         return line
+
+    @property
+    def open(self):
+        """Whether assassins get in as things are: then slaves have nothing to do here."""
+        return self.start in self.inside
+
+    def reached(self, road):
+        """The ground (as `ground`) to which slaves get by now: `road` is the map read anew since, on which the tiles they have
+        filled in are land."""
+        ground = self.ground[:]
+        left = [cell for cell in self.wet if not road.logic[cell] & ways.MOAT]
+        for cell in left:
+            ground[cell] = 1
+        for cell in left:
+            beside = (ground[cell + off] for off in ways.CLOCKWISE[self.link[cell]])
+            if ground[cell] == 1 and 2 in beside:
+                self._reach(ground, cell)
+        return ground
+
+    def through(self, ground):
+        """Whether assassins get in over what slaves reach by now (reached)."""
+        return any(ground[cell] == 2 for cell in self.doors)
 
     def lane(self, men):
         """The Lane so many slaves open, by those orders that lead over each moat first; None when they open none."""

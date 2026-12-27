@@ -186,6 +186,21 @@ def test_how_long_she_waits_for_more_men(more, means, ticks):
     assert aims.wait(picture(means=PLENTY | means), more) == pytest.approx(ticks)
 
 
+@pytest.mark.parametrize(
+    ("more", "slaves", "means", "ticks"),
+    [
+        (0, 12, {"gold": 60, "idle": 12}, 0),
+        (0, 12, {"gold": 10, "idle": 12}, 50),  # a slave costs 5
+        (5, 12, {"gold": 360, "idle": 13}, 200),  # five men and twelve slaves are 17 peasants
+        (-3, 12, {"gold": 10, "idle": 12}, 50),  # men to spare are no slaves
+        (5, -4, {"gold": 0, "idle": 5}, 300),
+        (-1, -1, {"gold": 0, "idle": -9}, 0),
+    ],
+)
+def test_slaves_who_go_with_them_have_to_be_raised_too(more, slaves, means, ticks):
+    assert aims.wait(picture(means=PLENTY | means), more, slaves) == pytest.approx(ticks)
+
+
 def test_without_knowing_her_means_she_reckons_with_whom_she_has():
     assert aims.wait(picture(means=None), 1) == math.inf and aims.wait(picture(means=None), 0) == 0
 
@@ -195,8 +210,9 @@ def test_without_knowing_her_means_she_reckons_with_whom_she_has():
 
 def test_the_way_to_his_lord_out_of_sight_and_in_to_him():
     s = picture(foes=guard(4, ARCHER))
-    walk, entry = aims.Aims().way(s, HIS, HOME)
+    walk, entry, opening = aims.Aims().way(s, HIS, HOME)
     scene = s["scene"]()
+    assert opening is None, "nobody has to open anything for them"
     assert walk[0] == HOME and walk[-1] == entry[0] and all(map(scene.hidden, walk))
     assert not any(map(scene.hidden, entry[1:]))
     assert aims.apart(entry[-1], LORD_AT) == 2, "from there they reach him"
@@ -692,7 +708,7 @@ def test_the_way_to_a_lord_behind_a_wall_is_the_one_the_game_leads_them():
     way = aims.Aims().way(s, HIS, HOME)
     ((tiles, lord, last),) = asked
     # they walk on hers, and the reckoning of the storm goes by the other
-    assert lord == LORD_AT and way == (tiles[: last + 1], tiles[last:-2])
+    assert lord == LORD_AT and way == (tiles[: last + 1], tiles[last:-2], None)
 
 
 def test_the_way_to_a_lord_at_the_edge_of_his_keep_does_not_end_under_him(monkeypatch):
@@ -1022,9 +1038,7 @@ def test_what_is_left_to_have_at_an_enemy_others_are_out_against(monkeypatch):
     assert (storm.gold, storm.lost) == (500 - pays, 1.0)
     assert (raids.gold, raids.lost) == (1000 * 0.5 * 0.75 - pays, 0.75)
     # and what they do to him she keeps in mind: he falls to one of these or the other
-    ((*_who, chance, _lost, waits),) = reckoning.under_way
-    assert reckoning.under_way == [aims.Aim(HIS, "lord", 3, 0.0, 900.0, chance)]
-    assert (chance, waits) == (1 - 0.5 * 0.75, 0)
+    assert reckoning.under_way == [aims.Aim(HIS, "lord", 3, 0.0, 900.0, 1 - 0.5 * 0.75)]
     # nobody else is out against him
     reckoning.under_way = []
     alone = reckoning.offers(s, HIS, HOME, 5)
@@ -1071,3 +1085,172 @@ def test_of_what_there_is_at_the_other_enemy_the_best_comes_second(monkeypatch):
     for others in ([best, (OTHER, 5, 300, 100, 0.0)], [(OTHER, 5, 300, 100, 0.0), best]):
         plan = offered(monkeypatch, (HIS, 6, 2000, 100, 0.0), *others).choose(s, 20)
         assert (plan.now.enemy, plan.more.enemy, plan.more.men) == (HIS, OTHER, 4)
+
+
+# --- a castle only water shuts ---
+
+WATER = {(x, y) for x in (230, 231) for y in range(140, 270)}  # between her keep and his castle
+ISLAND = Ground((150, 140), (279, 269), moats=WATER)
+SENT = 13  # twice the six who open a lane there, and one for those who fall on the way
+
+
+def over_water(ground=ISLAND, **more):
+    s = picture(fills=True, **more)
+    return dict(s, scene=ground.looks(s))
+
+
+def test_where_only_water_keeps_them_from_him_slaves_open_a_way():
+    s = over_water()
+    way = aims.Aims().way(s, HIS, HOME)
+    lane = set(way.opening.lane.tiles)
+    assert way.opening.slaves == SENT
+    # they wait before the water until it is open, and the reckoning of the storm goes over it
+    assert way.walk[0] == HOME and not lane & set(way.walk) and lane & set(way.entry)
+    assert way.walk[-1] == way.entry[0] and aims.apart(way.entry[-1], LORD_AT) == 2
+    assert all(map(s["scene"]().hidden, way.walk))
+
+
+def test_without_the_order_for_it_or_from_the_field_nobody_opens_anything():
+    s = over_water()
+    assert aims.Aims().way(dict(s, fills=False), HIS, HOME) is None
+    assert aims.Aims().way(s, HIS, (200, 200)) is None
+    # but those who are on their way behind slaves are told where these open it
+    opening = aims.Aims().way(s, HIS, HOME).opening
+    way = aims.Aims().way(s, HIS, (200, 200), opening)
+    assert way.opening is opening and way.walk[0] == (200, 200)
+    assert set(opening.lane.tiles) & set(way.entry)
+
+
+def test_where_a_way_leads_in_nobody_needs_slaves():
+    gap = Ground((150, 140), (279, 269), moats=WATER - {(230, 200), (231, 200)})
+    reckoning, opening = aims.Aims(), aims.Aims().way(over_water(), HIS, HOME).opening
+    assert reckoning.way(over_water(gap), HIS, HOME).opening is None
+    assert reckoning.way(over_water(gap), HIS, (200, 200), opening).opening is None
+
+
+def slower(way, **more):
+    """The same way with another opening."""
+    return way._replace(opening=way.opening._replace(**more))
+
+
+def test_they_get_at_him_when_they_are_there_and_the_way_is_open():
+    way = aims.Aims().way(over_water(), HIS, HOME)
+    walk = (len(way.walk) - 1) * assassin.PACE
+    assert aims.reaches(slower(way, ticks=walk + 300)) == walk + 300
+    assert aims.reaches(slower(way, ticks=walk - 300)) == walk
+    assert aims.reaches(way._replace(opening=None)) == walk
+
+
+def test_a_storm_behind_slaves_takes_as_long_as_they_do_and_whoever_of_them_falls_is_paid_for():
+    def storms(**opening):
+        s, reckoning = over_water(foes=guard(4), stake=4000, spades=range(SENT)), aims.Aims()
+        way = slower(reckoning.way(s, HIS, HOME), **opening)
+        reckoning.ways[HIS] = LATE, LORD_AT, way
+        return reckoning.storms(s, HIS, HOME, 16)
+
+    usual, dear, long = (
+        storms(lost=0, ticks=5000),
+        storms(lost=5, ticks=5000),
+        storms(lost=0, ticks=7000),
+    )
+    assert {aim.slaves for aim in usual} == {SENT}
+    price = 5 * (raid.SLAVE_COSTS + raid.LIFE)
+    assert [one.gold - other.gold for one, other in zip(usual, dear, strict=True)] == [
+        pytest.approx(price)
+    ] * len(usual)
+    assert long[-1].work - usual[-1].work == 2000
+    assert not {aim.slaves for aim in aims.Aims().storms(picture(), HIS, HOME, 16)} - {0}
+
+
+def test_how_often_slaves_have_opened_a_castle_tells_how_likely_they_will():
+    reckoning = aims.Aims()
+    assert reckoning.opens(HIS) == 1
+    for opened, likely in (([1, 0], 1 / 2), ([2, 0], 1 / 3), ([2, 1], 2 / 3), ([1, 1], 1)):
+        reckoning.lanes[HIS] = opened
+        assert reckoning.opens(HIS) == pytest.approx(likely) and reckoning.opens(OTHER) == 1
+    s = over_water(foes=guard(4), stake=4000)
+    sure, half = aims.Aims(), aims.Aims()
+    half.lanes[HIS] = [1, 0]
+    one, other = (reckoning.storms(s, HIS, HOME, 40)[-1] for reckoning in (sure, half))
+    assert (one.men, one.chance, one.lost) == (other.men, 2 * other.chance, 2 * other.lost)
+    # the slaves fall whether they get through or not
+    price = sure.way(s, HIS, HOME).opening.lost * (raid.SLAVE_COSTS + raid.LIFE)
+    assert price > 0 and other.gold + price == pytest.approx((one.gold + price) / 2)
+
+
+def test_while_slaves_are_at_it_already_nobody_needs_more_of_them():
+    s = over_water(foes=guard(4), stake=4000, spades=[])
+    alone, joins = aims.Aims(), aims.Aims()
+    assert {aim.slaves for aim in alone.storms(s, HIS, HOME, 16)} == {SENT}
+    assert {aim.slaves for aim in joins.storms(dict(s, opens={HIS}), HIS, HOME, 16)} == {0}
+
+
+def test_those_who_stand_before_the_water_without_slaves_bring_nobody_down():
+    s = over_water(foes=guard(4), stake=4000)
+    assert aims.Aims().falls_to(s, HIS, HOME, 30) == (0.0, 0.0)
+    falls, ticks = aims.Aims().falls_to(dict(s, opens={HIS}), HIS, HOME, 30)
+    assert falls == 1 and ticks > aims.Aims().way(s, HIS, HOME).opening.ticks
+    # so what others who are out bring does not count when slaves have to come first
+    helped, alone = (aims.Aims().storms(s, HIS, HOME, 16, helpers)[-1] for helpers in (30, 0))
+    assert helped.gold >= 0.9 * alone.gold
+
+
+def test_slaves_who_are_missing_are_raised_before_anybody_goes():
+    rich = {"gold": 2000, "income": 1.0, "idle": 20, "arrivals": 50.0}
+    s = over_water(houses=[], stake=9000, means=rich)
+    plan = aims.Aims().choose(dict(s, spades=[]), 40)
+    assert plan.now is None and (plan.more.what, plan.more.slaves) == ("lord", SENT)
+    assert plan.slaves == SENT and plan.men == 0 < plan.gain
+    plan = aims.Aims().choose(dict(s, spades=range(SENT - 1)), 40)
+    assert plan.now is None and plan.slaves == SENT
+    plan = aims.Aims().choose(dict(s, spades=range(SENT)), 40)
+    assert (plan.now.what, plan.now.slaves, plan.slaves, plan.more) == ("lord", SENT, 0, None)
+
+
+@pytest.mark.parametrize("missing", [SENT, 3, 0])
+def test_a_storm_waits_for_the_slaves_it_takes_as_it_does_for_men(missing):
+    slow = {"gold": 0, "income": 1.0, "idle": 0, "arrivals": 50.0}
+    s = over_water(foes=guard(4), stake=4000, means=slow, spades=range(SENT - missing))
+    there = [aim for aim in aims.Aims().storms(s, HIS, HOME, 16) if aim.men <= 16]
+    assert {aim.waits for aim in there} == {missing * 50}
+
+
+def test_two_castles_that_take_slaves_take_them_together():
+    offers = {
+        enemy: [aims.Aim(enemy, "lord", 5, 1000.0, 100.0, slaves=12)] for enemy in (HIS, OTHER)
+    }
+    rich = {"gold": 9000, "income": 1.0, "idle": 0, "arrivals": 50.0}
+
+    def plan(spades):
+        reckoning = aims.Aims()
+        reckoning.offers = lambda s, enemy, *_more: offers[enemy]
+        return reckoning.choose(dict(both(means=rich), spades=range(spades)), 10)
+
+    enough, short = plan(24), plan(23)
+    assert (enough.now.slaves, enough.more.slaves, enough.slaves, enough.men) == (12, 12, 0, 0)
+    assert (short.now.slaves, short.more.slaves, short.slaves) == (12, 12, 24)
+    assert (enough.more.waits, short.more.waits) == (0, 50)
+    assert enough.gain == 0 < short.gain
+
+
+def test_the_time_of_the_slaves_counts_as_that_of_the_men_does():
+    s, reckoning = over_water(foes=guard(4), stake=4000, houses=()), aims.Aims()
+    storms = {aim.men: aim for aim in reckoning.storms(s, HIS, HOME, 40)}
+    offers = reckoning.offers(s, HIS, HOME, 40)
+    assert offers and all(
+        storms[aim.men].gold - aim.gold == pytest.approx(aims.rent(aim.men, aim.work, SENT))
+        for aim in offers
+    )
+    assert aims.rent(10, 960, SENT) - aims.rent(10, 960) == SENT * raid.SLAVE_COSTS / 10
+
+
+def test_who_waits_for_slaves_goes_at_his_houses_meanwhile():
+    """The slaves have to be paid and to come to her fire as men do."""
+    s = picture(means={"gold": 0, "income": 1.0, "idle": 0, "arrivals": 50.0})
+    later = aims.Aim(HIS, "lord", 5, 1000.0, 1000.0, waits=600.0, slaves=12)
+    raids = aims.Aim(HIS, "houses", 5, 900.0, 400.0)
+    now, more, gain = aims.Aims.meanwhile(dict(s, spades=[]), later, [raids], 5)
+    assert now == raids and more.waits == 12 * 50 and gain > 0
+    # four of them are missing: they come while the men are at his houses
+    now, more, _ = aims.Aims.meanwhile(dict(s, spades=range(8)), later, [raids], 5)
+    assert now == raids and more.waits == raids.work > 4 * 50

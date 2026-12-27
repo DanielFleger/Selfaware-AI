@@ -112,6 +112,11 @@ EVENTS = (
     # for (AIMS), which brings "gold" after "ticks" as she reckons it; his lord falls with the "chance" (0 to 1), and "fall" of
     # them with him. "choices": what else there was to go at, that first - [place, 1 for his lord and 0 for his houses, men,
     # gold, ticks with the time she waits for more of them] each
+    "sappers_sent",  # the slaves "units" set off with them, to open the castle of the place "against": "gather" is where they
+    # wait for them, "lane" are the tiles of his moat they are to fill in, at the water for "ticks", and "fall" of them do
+    "sappers_begin",  # they go in, all at once: "lane", "ticks" and "fall" as they are reckoned then
+    "sappers_open",  # the lane is through: "units" are left
+    "sappers_shut",  # it is not to be had: too few of the slaves are left, or nobody is there any more to go in behind them
     "storm_begins",  # the assassins "units" go at the lord of the place "against", all at once: "gold", "chance", "fall" and
     # "ticks" as above; "health": what the lord has left as far as she can tell
     "storm_breaks_off",  # they leave him: to go on costs more than it brings
@@ -170,6 +175,7 @@ VERBS = (
     "burn",  # "units" attack the building "building": her slaves light it
     "raze",  # "units" attack the building "building": her assassins tear it down
     "dig",  # "units" dig the moat marked at the tile "to"
+    "fill",  # "units" fill in the moat of an enemy from the tile "to" on
     "wall",  # a drag of "number" tiles of wall from the tile "around" to the tile "to"
     "lay",  # "number" parts of the ring around her castle at once: walls, the gate, the bridge
     "mark",  # "number" strokes of the brush that marks where a moat is to be dug
@@ -189,13 +195,15 @@ MODES = (
     "strike",
     "dig",
 )  # how her council plays: ai/brain/army.py MODES
-AIMS = ("lord", "houses")  # what her assassins go at: ai/brain/aims.py
+# what her assassins go at (ai/brain/aims.py), and the slaves who go with them: the moat that shuts his castle
+AIMS = ("lord", "houses", "moat")
 PURPOSES = (  # what a recruit, a building or an order for her castle is for (Daniel 24.12.2026: nothing without one)
     "keep_guard",  # recruits: archers who guard her keep and her lord (ai/brain/army.py PURPOSES)
     "defence",  # recruits: melee units, as many fighters as her strongest enemy "against" has
     "lord_guard",  # recruits: swordsmen beside her lord, so that the assassins the place "against" can have are too few
     "raid",  # recruits: slaves who go in squads and light the houses of the place "against" (ai/brain/raid.py)
-    "strike",  # recruits: assassins who go together at the lord or the houses of the place "against" (ai/brain/strike.py)
+    "strike",  # recruits: assassins who go together at the lord or the houses of the place "against" (ai/brain/strike.py), and
+    # slaves who open his castle for them (ai/brain/sappers.py)
     "moat",  # recruits: slaves who dig the moat of her ring (ai/brain/mason.py)
     "wood",  # a building: wood is what she builds with (ai/brain/economy.py PURPOSE)
     "food_store",
@@ -237,6 +245,8 @@ REASONS = (  # why an order to her fighters was given: ai/brain/army.py REASONS,
     "strike_lord",
     "strike_leaves",
     "strike_holds",
+    "strike_sappers",
+    "strike_fills",
 )
 WHYS = (
     "worth",
@@ -269,7 +279,7 @@ WORDS = frozenset(
     wheat bread fruit ale flour bows spears crossbows months_left short before
     stockpile granary quarter fields lost goals ticks sent lit spread fall believed gather razed blocks armoury
     huts seconds questions waited fighters parts lists books ground recruits workshops defences market
-    aim choices chance luck health gate line moat climbs""".split()
+    aim choices chance luck health gate line moat climbs lane""".split()
 )
 TEXTS = frozenset(
     """kind language match time_utc written_by commit instance folder name version map wanted answer result
@@ -277,7 +287,7 @@ TEXTS = frozenset(
 )  # the only fields that may hold text; every other field holds numbers, lists or further fields
 FIELDS = {  # what a line of each kind may carry beside its kind
     "header": "format language match time_utc written_by commit game map seed seat tick places".split(),
-    "event": "tick name place how human_entry current_ai home reach trees costs segment parent prices stone iron months worth before stockpile granary quarter fields lost units against goals ticks gold sent lit spread fall believed gather razed blocks armoury huts places seconds questions waited fighters parts aim chance choices luck health gate line moat climbs times".split(),
+    "event": "tick name place how human_entry current_ai home reach trees costs segment parent prices stone iron months worth before stockpile granary quarter fields lost units against goals ticks gold sent lit spread fall believed gather razed blocks armoury huts places seconds questions waited fighters parts aim chance choices luck health gate line moat climbs times lane".split(),
     "decision": "tick wanted purpose because around place answer".split(),
     "outcome": "tick order_tick wanted place unit_type number ware result".split(),
     "order": "tick verb mode purpose units around to target building unit_type number level ware because answer aim".split(),

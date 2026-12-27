@@ -1321,6 +1321,7 @@ def starter_run(
             happened["release"] = more.get("release")
             happened["learnt"] = more.get("learnt")
             happened["seat_kept"] = more.get("seat_kept")
+            happened["fills"] = more.get("fills")
             self.stopped = False
 
         def halt(self, tick, what):
@@ -4870,6 +4871,33 @@ def test_what_a_storm_has_taught_her_she_knows_in_this_match_and_in_the_next_one
     assert here.learnt is learnt and here.luck[-1] == 4.0
 
 
+def test_when_a_lord_has_fallen_the_storm_on_him_is_won_and_his_houses_are_nobodys_goal():
+    """His keep, his houses and his men stand for some 300 ticks more. In probes 18 to 21 of 27.12.2026 every storm that brought a
+    lord down was broken off at that moment, and she learnt from the bad ones only."""
+    p, said, notes, bridge, world, locked = seated()
+    world.buildings, his = his_houses(*HIS_CASTLE), [(80, 1, ARCHER, *AT_HIS_GRANARY)]
+    men = assassins(4, at=OTHER)
+    p.step(scene(3, world, [*men, *his, (5, 1, LORD, *OTHER)]))
+    assert 1 in p.pictured["keeps"] and p.pictured["houses"]
+    strikes = p.council.strikes
+    press = a_storm(400.0, hers=4)
+    press.beside = 1
+    strikes.squads = [
+        run.army.strike.Squad([nr for nr, *_ in men], 1, [men[0][3:5]], 3, inside=True)
+    ]
+    strikes.squads[0].storm = press
+    p.step(scene(4, world, [*men, *his]))
+    assert (
+        1 not in p.pictured["keeps"] and p.pictured["houses"] == {} and 80 in p.pictured["hostile"]
+    )
+    (told,) = [event for event in notes.of("event") if event["name"].startswith("storm_")]
+    assert (told["name"], told["against"], told["health"]) == ("storm_wins", 1, 0)
+    assert strikes.tally["lords"] == 1 and strikes.squads == []
+    # in the next match his lord may be somebody she has not seen yet
+    p.new_match()
+    assert p.lords == set()
+
+
 def test_a_view_without_the_list_of_units_tells_nothing_twice(tmp_path):
     """She said the end of a storm again at every view until she had the lists once more, and wrote what it had taught her into
     her experience each time (the thirteenth checker, 27.12.2026)."""
@@ -5220,6 +5248,154 @@ def test_how_much_health_a_lord_has_goes_by_who_plays_him():
     assert run.Player.lords_full(snake) == {1: human, 2: human * 70 // 100}
     # a place that is hers by both writes was no computer player's any more when its lord appeared
     assert run.Player.lords_full(view(3)) == {1: human, 2: human}
+
+
+def a_crew(**more):
+    """What strike.py hands on of slaves who open a castle for her assassins (sappers.Sappers)."""
+    lane = types.SimpleNamespace(tiles=[(9, 9), (10, 9)], ticks=203.6, lost=4.4)
+    plan = types.SimpleNamespace(lost=7.2)
+    return types.SimpleNamespace(**{"lane": lane, "plan": plan, "gather": (8, 5), **more})
+
+
+@pytest.mark.parametrize(
+    "how, units, line, name, more",
+    [
+        (
+            "goes",
+            [1, 2, 3],
+            "3 Sklaven ziehen mit gegen Platz 1. Kein Weg führt dort zu seinem Lord, auch nicht über die Mauern, denn sein "
+            "Burggraben hat keine Lücke. Sie warten bei (8,5) auf die Meuchelmörder und schütten dann eine Gasse von 2 "
+            "Grabenfeldern zu. Dafür brauchen sie rund 204 Takte am Wasser, und etwa 7 von ihnen fallen dabei. Dahinter gehen "
+            "die Meuchelmörder hinein.",
+            "sappers_sent",
+            {"gather": [8, 5], "lane": [[9, 9], [10, 9]], "ticks": 204, "fall": 7.2},
+        ),
+        (
+            "begins",
+            [1, 2, 3],
+            "Die Meuchelmörder stehen bei Platz 1 in Deckung. 3 Sklaven gehen jetzt an seinen Burggraben und schütten 2 Felder "
+            "zu. Dafür brauchen sie rund 204 Takte am Wasser, und etwa 4 von ihnen fallen dabei.",
+            "sappers_begin",
+            {"lane": [[9, 9], [10, 9]], "ticks": 204, "fall": 4.4},
+        ),
+        (
+            "open",
+            [1, 2],
+            "Durch den Burggraben von Platz 1 führt jetzt eine Gasse, der Weg zu seinem Lord ist frei. Von den Sklaven leben "
+            "noch 2.",
+            "sappers_open",
+            {},
+        ),
+        (
+            "shut",
+            [1],
+            "Den Burggraben von Platz 1 bekommen ihre Sklaven nicht mehr zugeschüttet. Von ihnen lebt noch einer.",
+            "sappers_shut",
+            {},
+        ),
+        (
+            "shut",
+            [],
+            "Den Burggraben von Platz 1 bekommen ihre Sklaven nicht mehr zugeschüttet. Von ihnen lebt keiner mehr.",
+            "sappers_shut",
+            {},
+        ),
+    ],
+)
+def test_what_becomes_of_the_slaves_who_open_a_castle_she_says_and_writes_down(
+    how, units, line, name, more
+):
+    p, said, notes, *_ = seated()
+    p.sappers_out(900, 1, how, units, a_crew())
+    assert said == ["Takt 900: " + line]
+    (told,) = [event for event in notes.of("event") if event["name"].startswith("sappers_")]
+    kept = {key: told[key] for key in told if key not in ("kind", "tick")}
+    assert kept == {"name": name, "units": units, "against": 1} | more
+
+
+def test_only_with_a_bridge_that_knows_the_order_do_slaves_open_a_castle(tmp_path):
+    assert not run.fills_moats(str(tmp_path)), "no bridge there"
+    (tmp_path / "logik.lua").write_text("-- a.graben", encoding="utf-8")
+    assert not run.fills_moats(str(tmp_path))
+    (tmp_path / "logik.lua").write_text('type(a.zuschuetten) == "table"', encoding="utf-8")
+    assert run.fills_moats(str(tmp_path))
+    for fills in (False, True):
+        p, said, notes, bridge, world, locked = seated(fills=fills)
+        seen = []
+        p.lead = lambda view, picture, seen=seen: seen.append(picture)
+        p.step(scene(3, world, slaves()))
+        assert (seen[0]["fills"], seen[0]["spades"]) == (fills, [61, 62, 63, 64, 65, 66])
+
+
+@pytest.mark.parametrize("more, fills", [("", False), (' type(a.zuschuetten) == "table"', True)])
+def test_the_starter_looks_at_the_bridge_whether_slaves_can_fill_in_a_moat(
+    monkeypatch, tmp_path, more, fills
+):
+    happened = starter_run(monkeypatch, tmp_path, [(view(1), 1)], bridge=BRIDGE + more)
+    assert happened["fills"] is fills
+
+
+def test_what_her_slaves_do_at_his_moat_is_said_at_once():
+    p, said, notes, bridge, world, locked = seated(fills=True)
+    strikes = p.council.strikes
+
+    def decide(_s):
+        strikes.lanes = [(1, "goes", [61, 62], a_crew())]
+        return []
+
+    strikes.decide = decide
+    p.step(scene(3, world, monks(1) + slaves()))
+    assert [told["units"] for told in notes.of("event") if told["name"] == "sappers_sent"] == [
+        [61, 62]
+    ]
+
+
+def test_the_slaves_her_next_strike_waits_for_are_a_need_of_hers():
+    p, said, notes, bridge, world, locked = seated(fills=True)
+    p.council.strikes.wants_slaves = lambda picture: (1, 26, len(picture["spades"]))
+    guard = archers(run.army.GUARD_SIZE)
+    more = {"gold": 1000, "buildings": dict(AFTER_OPENING), "workers": STAFF}
+    p.step(scene(3, world, guard + slaves(), peasants=run.army.SPARE, **more))
+    (need,) = [need for need in p.open_needs if need["purpose"] == "strike"]
+    assert (need["unit_type"], need["missing"], need["what"]) == (71, 20, "moat")
+    (line,) = [text for text in said if "Sklaven an" in text]
+    assert "Zweck: Schlag gegen Platz 1, Ziel: sein Burggraben" in line
+
+
+def test_where_her_slaves_fill_in_a_moat_she_looks_at_the_ground_at_every_look():
+    p, said, notes, bridge, world, locked = seated(fills=True)
+    world.buildings = his_houses((45, "BT_GRANARY", GRANARY_1))
+    p.step(scene(3, world, monks(1) + slaves()))
+    bridge.sent.clear()
+    p.step(scene(4, world, monks(1) + slaves()))
+    assert ways_asked(bridge) == []
+    crew = types.SimpleNamespace(ground=((280, 290), (180, 199)), units=[61], waits=False)
+    p.council.strikes.sappers[1] = crew
+    p.council.strikes.decide = lambda s: []
+    for tick in (5, 6):
+        p.step(scene(tick, world, monks(1) + slaves()))
+    assert ways_asked(bridge) == [{"x0": 280, "y0": 180, "x1": 290, "y1": 199}] * 2
+
+
+def test_an_order_to_fill_in_a_moat_goes_to_the_bridge_with_its_tile():
+    p, said, notes, bridge, world, locked = seated(fills=True)
+    because = {"reason": "strike_fills", "tick": 3, "place": 1}
+    order = {
+        "verb": "fill",
+        "to": (281, 190),
+        "mode": "strike",
+        "units": [61, 62],
+        "because": because,
+    }
+    p.council.decide = lambda picture: [dict(order, because=dict(because))]
+    p.step(scene(3, world, monks(1) + slaves()))
+    assert {"einheiten": [61, 62], "zuschuetten": [281, 190]} in [
+        command.get("angriff") for command in bridge.sent
+    ]
+    (noted,) = orders(notes, "fill")
+    assert (noted["to"], noted["units"], noted["mode"]) == ([281, 190], [61, 62], "strike")
+    # what her slaves do there sappers_out has said
+    assert not [text for text in said if "strike_fills" in text]
 
 
 def test_her_places_know_of_the_strikes_of_those_on_her_side(monkeypatch):

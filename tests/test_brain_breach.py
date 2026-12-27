@@ -475,3 +475,45 @@ def test_a_tile_that_was_begun_keeps_its_strokes_for_the_next_order():
     again = crew.sent(bank)
     assert again.fill(tile, None, breach.math.inf)
     assert again.tick == 2 * breach.STROKE + 2 * breach.STROKE
+
+
+# --- how far they have come ---
+
+
+@pytest.mark.parametrize(
+    ("now", "through"),
+    [
+        ("#S.mmm.L#", False),
+        ("#S..mm.L#", False),
+        ("#S...m.L#", False),
+        ("#S.....L#", True),
+        ("#S.m...L#", False),  # what is gone behind the water is no way for them
+    ],
+)
+def test_a_lane_is_through_when_the_last_of_the_water_in_it_is_land(now, through):
+    castle = opened(ROW)
+    ground = castle.reached(land(f"#########\n{now}\n#########"))
+    assert castle.through(ground) == through and not castle.open
+    # it is asked again and again while they work: what it was told before does not count
+    assert not castle.through(castle.reached(land(ROW)))
+
+
+def test_a_lane_may_wind_and_somebody_else_may_have_dug_beside_it():
+    before = """
+        ########
+        #..mmm.#
+        #S.mmm.#
+        #..mmmL#
+        ########
+    """
+    castle = opened(before)
+    winds = before.replace("#..mmm.#", "#...mm.#").replace("#S.mmm.#", "#S.m..m#")
+    assert castle.through(castle.reached(land(winds.replace("#..mmmL#", "#..mm.L#"))))
+    broken = winds.replace("#S.m..m#", "#S.mmm.#")
+    assert not castle.through(castle.reached(land(broken)))
+
+
+@pytest.mark.parametrize(("moat", "opens"), [("m", False), (".", True)])
+def test_a_castle_assassins_get_into_is_open(moat, opens):
+    castle = opened(NARROW.replace("#...m...#", f"#...{moat}...#"))
+    assert castle.open == opens and (castle.lane(6) is None) == opens
