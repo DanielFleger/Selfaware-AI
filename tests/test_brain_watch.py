@@ -177,6 +177,51 @@ def test_a_unit_that_has_stood_at_one_tile_for_longer_than_the_slowest_walker_st
     assert seen.look(180 + 100, [unit(1, 4, (54, 80))]) == {1: (0.0, 0.0)}
 
 
+def halting(nr, at, goes, halts=True, kind=SWORDSMAN):
+    """A unit of hers as situation.units_seen gives it."""
+    return dict(unit(nr, 2, at, kind), goes=goes, halts=halts)
+
+
+def test_who_stands_short_of_his_goal_for_longer_than_the_slowest_walker_is_stuck():
+    seen, there = watch.Watch(), [halting(1, (50, 80), (60, 80)), unit(2, 4, (9, 9))]
+    for tick in (100, 140, 180):
+        seen.look(tick, there)
+        assert seen.stuck == set()  # he may only just have been told to go
+    seen.look(200, there)
+    assert seen.stuck == {1}
+    seen.look(200, there)
+    assert seen.stuck == {1}, "the same list once more"
+    seen.look(220, [halting(1, (50, 80), (60, 80), halts=False), there[1]])
+    assert seen.stuck == set() and seen.halts == {}
+
+
+@pytest.mark.parametrize(
+    "then",
+    [
+        halting(1, (51, 80), (60, 80)),  # he has gone on a tile
+        halting(1, (50, 80), (60, 81)),  # he has been told to go somewhere else
+        halting(1, (50, 80), (60, 80), kind=ARCHER),  # somebody else has his slot
+    ],
+)
+def test_whoever_has_gone_on_or_has_a_new_goal_has_only_just_stopped(then):
+    seen = watch.Watch()
+    seen.look(100, [halting(1, (50, 80), (60, 80))])
+    seen.look(190, [then])
+    seen.look(289, [then])
+    assert seen.stuck == set()
+    seen.look(290, [then])
+    assert seen.stuck == {1}
+
+
+def test_after_a_list_too_old_to_tell_nobody_is_stuck_yet():
+    seen, there = watch.Watch(), [halting(1, (50, 80), (60, 80))]
+    seen.look(100, there)
+    seen.look(100 + watch.MEMORY + 1, there)
+    assert seen.stuck == set()
+    seen.look(100 + watch.MEMORY + 101, there)
+    assert seen.stuck == {1}
+
+
 def test_the_same_list_once_more_changes_nothing_of_what_she_knows():
     seen = watch.Watch()
     seen.look(100, [unit(1, 4, (50, 80))])

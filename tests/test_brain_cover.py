@@ -823,6 +823,77 @@ def test_told_to_attack_they_go_around_to_a_gate_that_stands_open_farther_off(of
     assert not set(map(ways.cell, led.tiles)).isdisjoint(bridge)
 
 
+FARTHER = (LINE - 1, 230)  # the foot of the wall at LINE, 30 tiles farther south than need be
+
+
+def by_the_south(here, start=(180, 200)):
+    """A way over the wall at LINE that climbs it from there, as paced() has it."""
+    tiles = [start]
+    for goal in (FARTHER, (LINE + 1, FARTHER[1]), BEHIND):
+        tiles += here.map.way(cover.ASSASSIN, tiles[-1], goal, climbs=True).tiles[1:]
+    return here.paced(tiles)
+
+
+def led_from(here, tile):
+    """The game's way from there to who stands BEHIND the wall, up to the first tile beside him."""
+    tiles, beside = here.paced(here.led(tile, BEHIND).tiles), here.strikes_at(BEHIND)
+    return tiles[: next(n for n, one in enumerate(tiles) if one in beside) + 1]
+
+
+@pytest.mark.parametrize("early", [cover.AHEAD, 9])
+def test_from_where_they_are_told_to_attack_him_the_game_leads_them_over_his_walls(early):
+    here = scene(walls(LINE))
+    hers = by_the_south(here)
+    ahead = here.ahead(hers)
+    at = len(ahead) - 1 - early
+    assert ahead[-1] == FARTHER
+    # hers up to there, and from there on the shortest one: over the wall as soon as they come to it
+    way = here.as_led(hers, BEHIND, early=early)
+    assert way == hers[:at] + led_from(here, hers[at]) != hers
+    # told once more it stays the same
+    assert here.as_led(way, BEHIND, early=early) == way
+    # not before they have gathered
+    last = len(ahead) - 2
+    assert here.as_led(hers, BEHIND, last, early) == hers[:last] + led_from(here, hers[last])
+
+
+def test_who_starts_nearer_to_the_wall_than_that_is_told_on_the_first_tile():
+    here = scene(walls(LINE))
+    hers = by_the_south(here, start=(LINE - 3, 229))
+    assert here.as_led(hers, BEHIND) == led_from(here, hers[0]) != hers
+
+
+def test_where_the_game_finds_no_way_from_there_she_keeps_to_hers(monkeypatch):
+    here = scene(walls(LINE))
+    hers = by_the_south(here)
+    monkeypatch.setattr(here, "led", lambda _start, _goal: None)
+    assert here.as_led(hers, BEHIND) is hers
+
+
+def test_a_way_on_foot_stays_as_she_has_planned_it():
+    here = walled()
+    way = here.tree((170, 190), 1, [[(222, 208)]]).way((222, 208))
+    assert here.as_led(way, (222, 208)) is way
+
+
+def test_where_a_gate_farther_off_would_lead_them_around_she_reckons_with_the_walls_before_them():
+    line = [(LINE, y) for y in range(TOP, TOP + SIDE) if not 170 <= y < 175]
+    high, what = dict.fromkeys(line, GRASS + 90), {tile: (0x100, 0, 0) for tile in line}
+    lines = land({9: (GATE, (LINE, 170))}, high=high, what=what, gates={9: (LINE, 170)})
+    here = scene(lines, team={2, 3})
+    hers = by_the_south(here)
+    at = len(here.ahead(hers)) - 1 - cover.AHEAD
+    around = here.led(hers[at], BEHIND)
+    assert goes_by(around.tiles, 170) and not around.climbs
+    way = here.as_led(hers, BEHIND)
+    assert way[: at + 1] == hers[: at + 1] and here.ahead(way) != way and not goes_by(way, 170)
+
+
+def goes_by(tiles, top):
+    """Whether a way leads through the gate in the wall whose first row this is."""
+    return any(x == LINE and top <= y < top + 5 for x, y in tiles)
+
+
 @pytest.mark.parametrize(
     ("rise", "times"), [(90, [1, 1 + 23, 1 + 2, 1, 1]), (160, [1, 1 + 45, 1 + 2, 1 + 2, 1])]
 )

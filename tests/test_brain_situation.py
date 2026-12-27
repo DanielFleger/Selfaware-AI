@@ -282,6 +282,32 @@ def test_the_picture_names_her_idle_fighters_and_counts_her_peasants_at_the_fire
     assert read(units=None)["waiting_peasants"] is None  # without the list she does not know
 
 
+def test_who_stands_short_of_where_he_wanted_to_go_halts():
+    rows = [
+        [71, 2, MONK, 140, 276, 1, 146, 284, 100],
+        [72, 2, MONK, 141, 276, 1, 141, 276, 100],  # he has come there
+        [73, 2, MONK, 142, 276, 101, 146, 284, 100],  # he walks
+        [74, 2, MONK, 143, 276, 106, 146, 284, 100],  # somebody holds him up
+        [76, 4, MONK, 300, 200, 1, 301, 201, 100],  # not hers
+    ]
+    seen = {u["nr"]: u for u in situation.units_seen(dict(OWN, rows=rows), HERS)}
+    assert {nr: u.get("halts") for nr, u in seen.items()} == {
+        71: True,
+        72: False,
+        73: False,
+        74: False,
+        76: None,
+    }
+    assert [nr for nr, u in seen.items() if u.get("idle")] == [72]
+
+
+def test_whoever_stands_there_for_good_has_nothing_to_do_either():
+    units = situation.units_seen(OWN, HERS) + [HER_LORD]
+    s = situation.read(view(), units, KEEPS, HERS, None, {31, 56, 116})
+    # a peasant is no fighter, and what others do is theirs
+    assert s["idle"] == [30, 31] and read(units)["idle"] == [30]
+
+
 SLAVE, ASSASSIN = situation.RAIDERS[0], situation.ASSASSIN
 
 
