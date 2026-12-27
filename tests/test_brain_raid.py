@@ -322,23 +322,25 @@ def test_what_each_slave_adds_sums_up_to_what_is_expected_to_burn():
         2: 1 - (1 - lit[2]) * (1 - lit[1] * raid.jumps(one, two)),
         3: 0.9,
     }
-    assert gold == pytest.approx(sum(one.worth * burnt[one.number] for one in (one, two, far)))
+    # each of them, and who stands beside it
+    everything = [(one.worth + raid.PEOPLE) * burnt[one.number] for one in (one, two, far)]
+    assert gold == pytest.approx(sum(everything))
 
 
 def test_a_house_beside_one_that_burns_or_that_others_go_at_is_worth_less():
     one, two = house(1), house(2, MARKET, (THERE[0] + 6, THERE[1]))
     fresh = raid.Fires({1: one}).adds(1, 1.0)
-    assert fresh == one.worth
+    assert fresh == one.worth + raid.PEOPLE > one.worth
     beside_fire = raid.Fires({1: one}, burning=[two]).adds(1, 1.0)
-    assert beside_fire == pytest.approx(one.worth * (1 - raid.jumps(two, one)))
+    assert beside_fire == pytest.approx(fresh * (1 - raid.jumps(two, one)))
     others = raid.Fires({1: one}, sent={1: 0.6, 77: 0.9}).adds(1, 1.0)
-    assert others == pytest.approx(one.worth * 0.4)
+    assert others == pytest.approx(fresh * 0.4)
 
 
 def test_the_fires_of_one_plan_leave_those_of_the_next_alone():
     fires = raid.Fires({1: house(1)})
     fires.copy().send(1, 0.9)
-    assert fires.adds(1, 1.0) == raid.WORTH[GRANARY]
+    assert fires.adds(1, 1.0) == raid.WORTH[GRANARY] + raid.PEOPLE
 
 
 # --- the ways ---
@@ -600,12 +602,13 @@ def test_each_slave_gets_the_house_where_he_adds_most_out_of_those_close_togethe
 
 
 def test_the_slaves_are_given_out_as_no_other_way_would_be_worth_more():
-    # both found by reckoning every way to give them out (belege/2026-12-26_raubzug/verteilung_messen.py does it for the raids
-    # of the matches): two at the granary nobody guards and seven where the archer stands, or three, one and two
+    # both found by reckoning every way to give them out (belege/2026-12-26_raubzug/verteilung_im_test.py, and
+    # verteilung_messen.py for the raids of the matches): three at the granary nobody guards, five where the archer stands and one
+    # at the hut, or three, one and two
     guarded, other = house(2, GRANARY, (230, 188)), house(1, GRANARY, (230, 164))
     archer = around(1, at=(232, 188), off=10)
     found = planned(other, guarded, house(3, HUT, (230, 212)), number=9, guards=archer)
-    assert found.goals == {1: 2, 2: 7}
+    assert found.goals == {1: 3, 2: 5, 3: 1}
     row = house(1), house(2, HOVEL, (230, 196)), house(3, FLETCHER, (230, 204))
     found = planned(*row, number=6, guards=around(1, at=(232, 204), off=20))
     assert found.goals == {1: 3, 2: 1, 3: 2}
@@ -649,7 +652,7 @@ def test_a_plan_says_what_it_is_expected_to_cost_him_and_her():
     tenths = round(10 * fallen(one, {1: 6})[1])
     comes = raid.comes(tenths, round(100 * one.alive[1]), 6)
     assert found.chances == {1: pytest.approx(comes)}
-    assert found.gold == pytest.approx(raid.WORTH[GRANARY] * comes)
+    assert found.gold == pytest.approx((raid.WORTH[GRANARY] + raid.PEOPLE) * comes)
     assert found.lost == pytest.approx(6 * (1 - raid.left(tenths, 6) * one.alive[1]))
     price = found.lost * (raid.SLAVE_COSTS + raid.LIFE) + 6 * raid.TIME * found.ticks / 1000
     assert found.score == pytest.approx(found.gold - price)
@@ -1222,10 +1225,10 @@ def test_against_many_guards_she_reckons_with_a_wave_and_not_with_six():
 
 
 def test_she_waits_for_a_bigger_wave_when_each_of_its_men_brings_much_more():
-    eight = around(8, at=(232, 190), off=20)
-    worth = worth_of_sizes(*CORE, guards=eight, tick=LATE)
+    ten = around(10, at=(232, 190), off=20)
+    worth = worth_of_sizes(*CORE, guards=ten, tick=LATE)
     assert raid.PAYS < worth[raid.SQUAD] < raid.ENOUGH * worth[12]  # six would pay, too
-    assert offered(raid.Raids(), picture(*CORE, at={}, guards=eight, tick=LATE))[2] == 12
+    assert offered(raid.Raids(), picture(*CORE, at={}, guards=ten, tick=LATE))[2] == 12
 
 
 def test_a_wave_sets_off_when_as_many_wait_as_it_was_reckoned_for():

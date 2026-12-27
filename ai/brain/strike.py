@@ -1245,7 +1245,7 @@ class Strikes:
             far = [roads[number, at][1] * PACE for at in range(len(best))]
             offers[number] = wave.Offer(houses[number].worth, blows, lines, far)
         health = sum(s.get("health", {}).get(nr, FULL) for nr in men)
-        found = wave.plan(offers, len(men), health, scene.hits, assassin.steps, GOLD, LEAST)
+        found = wave.plan(offers, len(men), health, scene.fire, assassin.steps, GOLD, LEAST)
         return Wave(*found, roads)
 
     def _go_in(self, s, squad, scene, tree, found, houses, men):
@@ -1313,7 +1313,7 @@ class Strikes:
             return
         scene = s["scene"]()
         fire = wave.Fire(
-            scene.hits,
+            scene.fire,
             [
                 self._before(s, scene, nr)
                 for nr in squad.units
@@ -1322,7 +1322,7 @@ class Strikes:
         )
         drawn = 0
         for who in fire.marks[:DRAWN]:
-            drawn |= who
+            drawn |= scene.shoot(who)
         share = 1 / (1 + busy)
         blows = {number: blows_for(house) for number, house in houses.items()}
         coming, taken = {}, set()
@@ -1366,7 +1366,7 @@ class Strikes:
             if brought[-1] < min(LEAST, blows[number]):
                 return 0.0
             line = way + [at] * steps_of(falls - ticks) + leave
-            hurt = sum(map(scene.hits, line[: len(line) - len(leave)])) * wave.STEP * wave.FEAR
+            hurt = sum(map(scene.fire, line[: len(line) - len(leave)])) * wave.STEP
             lives = min(1.0, s.get("health", {}).get(nr, FULL) / max(hurt * share, 1.0))
             costs = fire.more(line) - fire.more(home[first])
             gold = houses[number].worth * brought[-1] / blows[number] * lives - GOLD * costs

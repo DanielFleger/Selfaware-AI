@@ -14,20 +14,22 @@ SPEC.loader.exec_module(wave)
 
 LIFE = 15000  # what one of her men has
 GOLD = 60 / LIFE  # what a unit of it is worth
-TAKES = 2.0  # what each of the shooters here takes off somebody in his line in a tick
+TAKES = 4.0  # what each of the shooters here takes in a tick off a man nobody else aims at
 
 
-def hits(who):
-    return TAKES * bin(who).count("1")
+def hits(who, men=1):
+    """As cover.Scene.fire has it: where there are more shooters than men some aim at the same one, and take less each."""
+    shooters = bin(who).count("1")
+    return TAKES * shooters * max(1.0, shooters / men) ** -0.4
 
 
 def steps(blows):
     return blows  # a blow takes one step here
 
 
-def harm(shooters, number):
-    """What so many shooters take off her men in so many steps, by her reckoning."""
-    return TAKES * shooters * number * wave.STEP * wave.FEAR
+def harm(shooters, number, men=1):
+    """What so many shooters take in so many steps off so many men, by her reckoning."""
+    return hits(2**shooters - 1, men) * number * wave.STEP
 
 
 def offer(worth, blows, *sides, far=None):
@@ -49,7 +51,18 @@ def test_a_shooter_who_sees_two_of_them_shoots_at_one():
 
 
 def test_shooters_who_see_different_men_shoot_at_all_of_them():
-    assert wave.Fire(hits, [[1], [2], [4]]).steps() == [harm(3, 1)]
+    assert wave.Fire(hits, [[1], [2], [4]]).steps() == [harm(3, 1, men=3)] == [3 * harm(1, 1)]
+
+
+def test_more_shooters_than_men_take_less_each_and_with_every_man_more():
+    one, two, four = (wave.Fire(hits, [[15]] * men).steps()[0] for men in (1, 2, 4))
+
+    assert harm(1, 1) < one < two < four == 4 * harm(1, 1)
+    # who sees that many of them is hit by one more, too
+    fire = wave.Fire(hits, [[15]])
+    assert fire.more([15]) == pytest.approx(two - one)
+    # a step on which nobody sees the others counts them not
+    assert wave.Fire(hits, [[15], [0]]).steps() == [one]
 
 
 def test_one_more_costs_only_what_new_shooters_take():
@@ -103,7 +116,7 @@ def test_with_fewer_men_than_houses_the_best_ones_are_taken():
 
 def test_a_house_under_fire_is_left_out_when_it_costs_more_than_it_brings():
     many = 2**20 - 1  # twenty shooters
-    offers = {1: offer(50, 5, ([many], many)), 2: offer(50, 5, ([0], 0))}
+    offers = {1: offer(30, 5, ([many], many)), 2: offer(50, 5, ([0], 0))}
 
     count, gain = planned(offers, 4)
 
@@ -121,9 +134,9 @@ def test_nothing_is_worth_it():
 def test_what_one_house_does_not_pay_for_many_of_them_do_together():
     """The rule of the whole thing: the same shooters shoot at one man, whether one or eight of them are at work."""
     many = 2**20 - 1
-    house = offer(70, 6, ([many], many))
+    house = offer(45, 6, ([many], many))
     cost = GOLD * harm(20, 1 + 6 + 1)
-    assert cost > 70  # for a single one it does not pay
+    assert cost > 45  # for a single one it does not pay
 
     assert planned({1: house}, 8)[0] == {}
     count, gain = planned(dict.fromkeys(range(8), house), 8)

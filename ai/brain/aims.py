@@ -375,11 +375,11 @@ class Aims:
                 sides = [([at] * SEEN_FOR, at) for at in marks]
                 offers[nr] = wave.Offer(house.worth, assassin.blows_for(house), sides)
         walk, found = apart(start, s["keeps"][enemy]) * assassin.WALK, []
-        without = waves(offers, helpers, scene.hits, 0.0) if helpers else (0.0, 0.0, 0.0)
+        without = waves(offers, helpers, scene.fire, 0.0) if helpers else (0.0, 0.0, 0.0)
         for men in counts:
             waits = wait(s, men - have) + (far if men > have else 0.0)
             if waits < math.inf and men > 0:
-                gold, ticks, lost = waves(offers, men + helpers, scene.hits, walk + waits)
+                gold, ticks, lost = waves(offers, men + helpers, scene.fire, walk + waits)
                 gold, lost = gold - without[0], max(0.0, lost - without[2])
                 if gold > 0:
                     found.append(Aim(enemy, "houses", men, gold, walk + ticks, 0.0, lost, waits))

@@ -4439,7 +4439,7 @@ def test_her_slaves_go_together_at_what_costs_the_enemy_most_and_she_says_what_s
     assert (sent["tick"], sent["units"], sent["against"]) == (first, units, 1)
     ((goal, kind, number, chance),) = sent["goals"]
     assert (goal, kind, number) == (45, 19, 6) and 0.5 < chance < 1 and sent["ticks"] > 1000
-    assert sent["gold"] == pytest.approx(run.raid.WORTH[19] * chance, abs=1)
+    assert sent["gold"] == pytest.approx((run.raid.WORTH[19] + run.raid.PEOPLE) * chance, abs=1)
     assert 0.5 < sent["lost"] < 6
     lost = round(sent["lost"])
     line = (

@@ -43,7 +43,7 @@ def _beside(name):
     return module
 
 
-ways = _beside("ways")
+ways, volley = _beside("ways"), _beside("volley")
 CELLS, WIDE = ways.CELLS, ways.WIDE
 # the bits of the map of ways -> the steps allowed there
 STEPS = [tuple(off for off, _ in look) for look in ways.LOOK]
@@ -54,6 +54,7 @@ TAKES = {22: 2.1, 70: 2.1, 72: 8.4, 23: 6.0, 74: 3.5, 76: 37.0}
 # source: belege/2026-12-26_raubzug/sicht_auswerten.txt for archers (22, 70) and slingers (72): the best fit over all troops
 # of seven matches. No crossbowman, horse archer or fire thrower was among them: these are the archers' number times what
 # they take against an archer when they shoot all the time (sight_terrain_rules.json) - a guess, not measured
+FAR = tuple(most for most, _ in volley.RATES[volley.ARCHER])  # the stretches of Scene.marks
 
 # The game's line of sight. source: arrowShootingRelated 0x00404A10, computeLineOfSightDistance 0x00402E20, returnSomeHeight
 # 0x004FF990, acquireShootTarget 0x0054B0D0 - ported line by line in src/selfaware/services/sichtlinie_spiel.py, which
@@ -422,6 +423,10 @@ class Scene:
         self.posts = None  # the same as sees() wants them
         self.aim = lines.aims.setdefault(place, Aim()) if place is not None else Aim()
         self.who, self.hits = self.aim.who, self.aim.hits
+        self.marked, self.taken = (
+            {},
+            {0: (0.0, 0)},
+        )  # tile -> marks(); marks -> what fire() needs of them
         self.beside = {}  # house number -> sides()
         self.exact = {}  # tile -> exactly()
         self._see([*hostile.values(), *lords])
@@ -533,9 +538,46 @@ class Scene:
     # --- ways ---
 
     def marks(self, tile):
-        """The shooters who shoot at a man on this tile, as bits: they have a free line to him, and somebody is near enough to
-        see him."""
-        return self.who[ways.cell(tile)] if self.shows(tile) else 0
+        """The shooters who shoot at a man on this tile, as bits, for fire(): they have a free line to him, and somebody is near
+        enough to see him. Each shooter has a bit for every stretch of volley.RATES, and here the one for the tiles between
+        the two is set. So the marks of several tiles put together tell from how near he shoots."""
+        marks = self.marked.get(tile)
+        if marks is None:
+            marks, sees = 0, self.sees(tile) if self.shows(tile) else {}
+            for at, (nr, _, _) in enumerate(self.shooters):
+                if nr in sees:
+                    far = sees[nr][1]
+                    near = next((n for n, most in enumerate(FAR) if far <= most), len(FAR) - 1)
+                    marks |= 1 << at * len(FAR) + near
+            self.marked[tile] = marks
+        return marks
+
+    def fire(self, marks, men=1):
+        """The health so many men lose in a tick, all of them together, whom the shooters with these marks() see, each man at least
+        one of them: every shooter takes the nearest he sees, and where there are more shooters than men some aim at the
+        same one (volley.alone)."""
+        if marks not in self.taken:
+            takes, number, left = 0.0, 0, marks
+            for _, _, kind in self.shooters:
+                own = left & (1 << len(FAR)) - 1
+                if own:
+                    near = (own & -own).bit_length() - 1
+                    takes, number = (
+                        takes + volley.rate(kind, min(FAR[near], REACH[kind])),
+                        number + 1,
+                    )
+                left >>= len(FAR)
+            self.taken[marks] = takes, number
+        takes, number = self.taken[marks]
+        return takes * max(1.0, number / men) ** -volley.FEWER
+
+    def shoot(self, marks):
+        """The shooters with these marks(), as tree() wants those who are `drawn`."""
+        drawn = 0
+        for at, (nr, _, _) in enumerate(self.shooters):
+            if marks >> at * len(FAR) & (1 << len(FAR)) - 1:
+                drawn |= 1 << self.aim.bits[nr][0]
+        return drawn
 
     def shows(self, tile):
         """Whether somebody is so near to this tile that he sees an assassin there."""

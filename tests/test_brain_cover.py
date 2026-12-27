@@ -675,8 +675,9 @@ def test_a_tree_keeps_within_so_many_tiles_of_a_place():
 def test_whom_the_shooters_are_busy_with_draws_their_fire_from_the_others():
     here = scene(land(), shooters=[(200, 190), (200, 191)], blades=[(200, 205)])
     start, goal = (190, 195), (194, 195)
-    first, both = here.marks(goal) & -here.marks(goal), here.marks(goal)
-    assert both != first and here.hits(both) == 2 * here.hits(first)
+    both = here.shoot(here.marks(goal))
+    first = both & -both
+    assert both == here.who[ways.cell(goal)] != first and here.hits(both) == 2 * here.hits(first)
 
     def cost(**more):
         return here.tree(start, 0, [[goal]], **more).cost(goal)
@@ -691,7 +692,27 @@ def test_who_is_so_surely_seen_is_shot_at():
     here = scene(land(), shooters=[MIDDLE])
     assert here.marks((220, 200)) and not here.marks((221, 200))
     assert here.harm((221, 200)) > 0, "now and then one hits him all the same"
-    assert here.hits(here.marks((220, 200))) == pytest.approx(cover.TAKES[ARCHER])
+    assert here.fire(here.marks((220, 200))) == pytest.approx(cover.volley.rate(ARCHER, 20))
+
+
+def test_a_shooter_takes_the_nearest_he_sees_and_takes_more_the_nearer_he_is():
+    rate, slinger = cover.volley.rate, 72
+    here = scene(land(), shooters=[MIDDLE], blades=[(230, 200), (190, 200), (200, 170)])
+    near, far, farther = (here.marks((x, 200)) for x in (206, 215, 230))
+    assert [here.fire(marks) for marks in (near, far, farther)] == [
+        pytest.approx(rate(ARCHER, tiles)) for tiles in (6, 15, 30)
+    ]
+    assert here.fire(near | far | farther, 3) == here.fire(near) and here.fire(0) == 0
+    # two of them at two men take each his own, at one man less than twice as much
+    pair = scene(land(), shooters=[MIDDLE, (200, 201)])
+    at = pair.marks((206, 200))
+    assert pair.fire(at, 2) == pytest.approx(2 * rate(ARCHER, 6))
+    assert rate(ARCHER, 6) < pair.fire(at) < pair.fire(at, 2) == pair.fire(at, 9)
+    assert pair.shoot(at) == 3 and pair.shoot(0) == 0
+    # a slinger's last stretch ends where he shoots no farther
+    hostile = {1: MIDDLE, 2: (222, 201)}
+    sling = cover.Scene(land(), hostile, {1: slinger, 2: 24}, [], [MIDDLE])
+    assert sling.fire(sling.marks((222, 200))) == pytest.approx(rate(slinger, 22)) != 0
 
 
 def test_across_the_map_they_go_the_game_s_way_to_the_nearest_goal():
@@ -906,7 +927,7 @@ def test_a_place_goes_on_from_what_it_knew_of_the_shooters():
     # one of them has gone, another one has come: his bit is given out again
     after = look({2: (190, 210), 3: (190, 190)})
     assert lines.aims["hers"] is known and after.who is first.who
-    assert bin(after.marks((200, 200))).count("1") == 2 and after.marks((200, 200)) < 4
+    assert bin(after.marks((200, 200))).count("1") == 2 and after.who[ways.cell((200, 200))] == 3
     assert after.harm((200, 200)) == pytest.approx(2 * cover.TAKES[ARCHER])
     none = look({})
     assert none.harm((200, 200)) == 0 and not any(none.who)

@@ -485,19 +485,19 @@ def test_what_burns_and_what_nobody_gets_at_is_no_house_to_go_at():
 def test_wave_after_wave_as_long_as_it_brings_more_for_the_time():
     # three houses beside each other, each with a side for one man: one man takes them one after the other
     near = {n: aims.wave.Offer(100, 2, [([0], 0)]) for n in (1, 2, 3)}
-    gold, ticks, lost = aims.waves(near, 1, lambda who: 0.0, before=5000)
+    gold, ticks, lost = aims.waves(near, 1, lambda who, men: 0.0, before=5000)
     assert gold == 300 and lost == 0, (
         "the way there is long: now that he is there he takes all of them"
     )
-    one = aims.waves({1: near[1]}, 1, lambda who: 0.0, before=5000)
+    one = aims.waves({1: near[1]}, 1, lambda who, men: 0.0, before=5000)
     assert ticks == pytest.approx(3 * one[1])
     # what is hardly worth its time is left out when the way there is short
     poor = near | {3: aims.wave.Offer(1, 40, [([0], 0)])}
-    assert aims.waves(poor, 1, lambda who: 0.0, before=0)[0] == 200
-    assert aims.waves({}, 5, lambda who: 0.0, before=0) == (0.0, 0.0, 0.0)
+    assert aims.waves(poor, 1, lambda who, men: 0.0, before=0)[0] == 200
+    assert aims.waves({}, 5, lambda who, men: 0.0, before=0) == (0.0, 0.0, 0.0)
     # and nobody goes where he would only fall
     deadly = {1: aims.wave.Offer(10, 4, [([1], 1)])}
-    assert aims.waves(deadly, 3, lambda who: 5000.0 * who, before=0) == (0.0, 0.0, 0.0)
+    assert aims.waves(deadly, 3, lambda who, men: 5000.0 * who, before=0) == (0.0, 0.0, 0.0)
 
 
 # --- what she learns ---

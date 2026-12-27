@@ -205,6 +205,12 @@ WORTH = {
     4: 25,  # ox tether: 5 wood
     CAMP: 300,  # while it burns nobody new comes to him, and whoever waits for work there dies
 }
+# What a burning house takes with it besides, in gold: whoever stands near. In 17 matches 216 houses of Snakes burnt, and within 8
+# tiles of them 236 peasants and 85 soldiers fell at whom nobody struck; farther off hardly any does. source:
+# belege/2026-12-26_raubzug/feuer_an_soldaten.txt and verbrannte_haeuser.txt. The soldiers at what they had cost him are 12 gold a
+# house. A peasant is a soldier he does not raise, 28 gold: from tick 4,000 on a Snake has none without work at 60 to 90 of 100
+# looks (freie_bauern_der_gegner.txt).
+PEOPLE = 40
 SIDE = {
     **dict.fromkeys((4,), 2),
     **dict.fromkeys((3, 6, 7, 30, 31, 32, 33, 34), 3),
@@ -497,11 +503,11 @@ class Fires:
 
     def adds(self, number, chance):
         """What one more slave at this house, who gets there with this chance, is expected to cost the enemy more."""
-        gold = self.houses[number].worth * self.stands[number] * chance
+        gold = (self.houses[number].worth + PEOPLE) * self.stands[number] * chance
         lit, then = 1 - self.unlit[number], 1 - self.unlit[number] * (1 - chance)
         for other, jump in self.near[number]:
             falls = 1 - (1 - then * jump) / (1 - lit * jump)
-            gold += self.houses[other].worth * self.stands[other] * falls
+            gold += (self.houses[other].worth + PEOPLE) * self.stands[other] * falls
         return gold
 
     def send(self, number, chance):

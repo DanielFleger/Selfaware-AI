@@ -21,10 +21,6 @@ Nothing here talks to the game and nothing here knows the map: strike.py brings 
 import math
 
 STEP = 64  # source: own choice SAI 26.12.2026 - ticks of one step played forward: four tiles on the march
-# So many times the measured fire (cover.TAKES) does she reckon with, for who lives strikes again. source:
-# belege/2026-12-26_raubzug/nachspiel_zeit.txt - all 73 strikes of 26.12. played again: with 2 they brought 24,000 gold after their
-# losses, with 1 it was 21,000
-FEAR = 2.0
 # Ticks from the last house of a wave until they think of the next one: out of sight, and together again. source: own choice SAI
 # 26.12.2026 - with 800 the same file has nothing else to tell
 AFTER = 300
@@ -34,34 +30,40 @@ STRETCH = 320
 
 
 class Fire:
-    """The shooters who have somebody in their line, as bits, for each step from now on."""
+    """The shooters who have somebody in their line, as cover.Scene.marks tells of them, for each step from now on, and how many
+    men they see then."""
 
     def __init__(self, hits, lines=()):
-        self.hits = hits  # bits -> the health these shooters take in a tick (cover.Scene.hits)
-        self.marks = []
+        self.hits = (
+            hits  # (marks, men) -> the health so many men lose to them in a tick (cover.Scene.fire)
+        )
+        self.marks, self.men = [], []
         for line in lines:
             self.add(line)
 
     def add(self, line):
         """One man more: `line` has the shooters who see him at each step."""
-        marks = self.marks
-        marks.extend([0] * (len(line) - len(marks)))
+        marks, men = self.marks, self.men
+        for steps in (marks, men):
+            steps.extend([0] * (len(line) - len(steps)))
         for at, who in enumerate(line):
-            marks[at] |= who
+            if who:
+                marks[at] |= who
+                men[at] += 1
 
     def more(self, line):
         """The health all of them lose more with this man among them."""
-        hits, marks, more = self.hits, self.marks, 0.0
+        hits, marks, men, more = self.hits, self.marks, self.men, 0.0
         for at, who in enumerate(line):
             if who:
-                was = marks[at] if at < len(marks) else 0
-                if who & ~was:
-                    more += hits(was | who) - hits(was)
-        return more * STEP * FEAR
+                was, others = (marks[at], men[at]) if at < len(marks) else (0, 0)
+                more += hits(was | who, others + 1) - (hits(was, others) if was else 0.0)
+        return more * STEP
 
     def steps(self):
         """The health all of them lose in each step."""
-        return [self.hits(who) * STEP * FEAR if who else 0.0 for who in self.marks]
+        steps = zip(self.marks, self.men, strict=True)
+        return [self.hits(who, men) * STEP if who else 0.0 for who, men in steps]
 
 
 class Offer:

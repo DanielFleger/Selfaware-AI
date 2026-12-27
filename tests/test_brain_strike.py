@@ -827,7 +827,8 @@ def test_who_goes_on_reckons_with_the_shooters_the_others_have_on_them():
     tree = scene.tree
     scene.tree = lambda *a, **more: seen.append(more) or tree(*a, **more)
     strikes._next(dict(s, scene=lambda: scene), strikes.squads[0], s["houses"])
-    assert seen[-1]["drawn"] == scene.marks(men[102]) != 0 and seen[-1]["share"] == 1 / 2
+    drawn = scene.shoot(scene.marks(men[102]))
+    assert seen[-1]["drawn"] == drawn != 0 and seen[-1]["share"] == 1 / 2
 
 
 def test_who_fights_an_enemy_with_the_number_of_a_house_does_not_count_there():
@@ -942,7 +943,7 @@ def goes_at_it(archers, mate=False, health=None, at=ASIDE):
 
 
 def test_who_is_done_goes_by_the_fire_it_costs_all_of_them_more():
-    south = (262, 230)
+    south = (258, 226)
     assert goes_at_it(3, at=south) and not goes_at_it(4, at=south)
     # when somebody is at work there at whom they shoot already it costs less
     assert goes_at_it(5, mate=True, at=south) and not goes_at_it(6, mate=True, at=south)
