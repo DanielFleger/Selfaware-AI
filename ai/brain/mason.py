@@ -31,6 +31,9 @@ one, so what stands is asked of the next map each time."""
 import importlib.util
 import math
 import os
+import pickle
+import subprocess
+import sys
 import threading
 from collections import namedtuple
 
@@ -71,10 +74,11 @@ EVERY = 400  # source: own choice SAI 27.12.2026, not measured - Daniel's to dec
 MONTH = 800  # source: shc-lexicon popularity_rules.json, calendar - as often she looks at a ring that is closed, or not worth it yet
 ON_FOOT = 24  # source: ai/brain/ways.py - a spearman: somebody who walks and climbs nothing
 
-Threat = namedtuple("Threat", "walkers climbers lasts income")
+Threat = namedtuple("Threat", "walkers climbers lasts income burnt torn", defaults=(0.0, 0.0))
 Threat.__doc__ = """What her castle has to fear, in gold. `walkers`: the price of the swordsmen she lacks against the army that takes
 most of hers; `climbers`: that of those her lord lacks, and of the assassins who can come; `lasts`: the ticks until she reckons that
-the last enemy has fallen (lasts); `income`: the gold that comes in for a tick."""
+the last enemy has fallen (lasts); `income`: the gold that comes in for a tick; `burnt` and `torn`: the gold in houses a ring goes
+around that raids cost her for a tick, by fire and by hand."""
 
 Work = namedtuple("Work", "lay keep lack men gain")
 Work.__doc__ = """What is worth doing now. `lay`: the parts in the order she lays them; `keep`: what she does not sell for them, and `lack`: what
@@ -97,6 +101,15 @@ def lasts(looked_at, enemies):
 def rent(gold, ticks):
     """What it is worth to have so much gold at hand for so long: itself once more in PAYS_BACK ticks, and never more than that."""
     return gold * min(max(0.0, ticks), PAYS_BACK) / PAYS_BACK
+
+
+def saves(threat, walkers=True, climbers=True, after=0):
+    """The gold a ring saves her that holds up who comes on foot, who climbs, or both, from so many ticks on: the men she need not
+    have at home, and what raids cost her in houses. Slaves come on foot; who tears a house down by hand may have come over a wall."""
+    left = min(threat.lasts, PAYS_BACK) - after
+    men = (threat.walkers if walkers else 0) + (threat.climbers if climbers else 0)
+    houses = (threat.burnt if walkers or climbers else 0) + (threat.torn if climbers else 0)
+    return rent(men, left) + houses * max(0.0, left)
 
 
 def takes(parts):
@@ -127,10 +140,41 @@ def shuts_off(m, found, mates, foes):
     return any(gets(before, *walk) and not gets(after, *walk) for walk in walks)
 
 
-class Mason:
-    """The ring of one place. `gate`: that of a ring she had begun before her starter was closed, for the same ring once more."""
+def planned(m, door, rects, me, team, foes, trees, gate, mates):
+    """The ring for this ground, None when there is no room for one or when it would shut a mate of hers in. What the arguments are:
+    ring.plan; `mates`: a tile at the keep of everybody on her side."""
+    wishes = [tiles for _name, tiles in ring.deposits(m, door, me)]
+    found = ring.plan(m, door, rects, me, team, foes, trees, gate or "near", wishes, WISH)
+    return None if found and found.gate and shuts_off(m, found, mates, foes) else found
 
-    def __init__(self, gate=None):
+
+def _known():
+    """Pickle looks a class up by the name of its module: ours were loaded by their path."""
+    sys.modules.update({ring.__name__: ring, ring.ways.__name__: ring.ways})
+
+
+def aside(*told):
+    """planned(), worked out by a Python of its own (this file as a program). Only one thread of a Python reckons at a time: planned
+    in a thread, four seconds of it made one look of hers last eighty and every file of her quick hand 135 ms instead of 3
+    (belege/2026-12-25_eroeffnung/probe/probe29_starter.txt, belege/2026-12-27_klicken/gil_wartezeit.txt)."""
+    _known()
+    done = subprocess.run(
+        [sys.executable, "-X", "utf8", os.path.abspath(__file__)],
+        input=pickle.dumps(told),
+        capture_output=True,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    if done.returncode:
+        raise RuntimeError(done.stderr.decode("utf-8", "replace").strip().splitlines()[-1])
+    return pickle.loads(done.stdout)
+
+
+class Mason:
+    """The ring of one place. `gate`: that of a ring she had begun before her starter was closed, for the same ring once more;
+    `reckon`: what works a plan out, planned() here or aside() beside her."""
+
+    def __init__(self, gate=None, reckon=planned):
+        self.reckon = reckon
         # its gate, and whether anything of it was ordered: then it stays where it is
         self.gate, self.begun = gate, gate is not None
         self.ring = None  # ring.Ring once it is planned (ready)
@@ -150,19 +194,13 @@ class Mason:
 
     def plan(self, m, door, rects, me, team, foes, trees, mates=()):
         """Begin to plan on this map; ready() tells when it is done. It takes three to seven seconds on Green Haven
-        (ring_trocken.txt), so it goes on beside her looks: her fighters are led meanwhile. What the arguments are: ring.plan;
-        `mates`: a tile at the keep of everybody on her side."""
-        self.asked, self.ring, m = True, None, ring.laid(m)
+        (ring_trocken.txt), so it goes on beside her looks: her fighters are led meanwhile. What the arguments are: planned()."""
+        self.asked, self.ring = True, None
+        told = ring.laid(m), door, rects, me, team, foes, trees, self.gate, mates
 
         def work():
             try:
-                wishes = [tiles for _name, tiles in ring.deposits(m, door, me)]
-                found = ring.plan(
-                    m, door, rects, me, team, foes, trees, self.gate or "near", wishes, WISH
-                )
-                if found and found.gate and shuts_off(m, found, mates, foes):
-                    found = None
-                self._found = found
+                self._found = self.reckon(*told)
             except Exception as error:
                 # whatever it is: she plays on without a ring, and her starter says why
                 self.trouble = "%s: %s" % (type(error).__name__, error)
@@ -238,24 +276,25 @@ class Mason:
             "wall": (gate + parts["low"] + parts["back"], len(beside)),
             "moat": (gate + parts["back"] + parts["second"], len(row)),
         }  # what there is to lay, and how many tiles to dig before it is closed
-        until = min(threat.lasts, PAYS_BACK)
         there = {name for name, (due, dig) in works.items() if not due and not dig}
         lay, keep, lack = [], {STONE: 0, WOOD: 0}, {STONE: 0, WOOD: 0}
         men, gold = 0, 0.0
 
-        def held(names):
-            """The gold that need not lie ready against an army these hold up."""
-            return min(threat.walkers, threat.income * sum(HOLDS[name] for name in names))
+        def spared(names, after):
+            """What these save her from so many ticks on (saves): against an army as far as they hold it up."""
+            holds = min(threat.walkers, threat.income * sum(HOLDS[name] for name in names))
+            return saves(threat._replace(walkers=holds), bool(names), "moat" in names, after)
 
         def weigh(name):
             """(the gold it brings beyond its cost, how many dig, what of it she has to buy) of this work beside what is there."""
             parts_of_it, dig = works[name]
-            saves = held({*there, name}) - held(there) + (threat.climbers if name == "moat" else 0)
             due = [part for part in parts_of_it if part not in lay]
 
             def brings(n):
                 """What it saves her when so many dig, less what those who come to them cost."""
-                return rent(saves, until - DIG * dig / max(1, n)) - slave * max(0, n - crew)
+                after = DIG * dig / max(1, n)
+                more_of_it = spared({*there, name}, after) - spared(there, after)
+                return more_of_it - slave * max(0, n - crew)
 
             diggers = 0
             if dig:
@@ -372,3 +411,8 @@ class Mason:
     def safe(self, tick):
         """Whether no assassin can be on his way to her lord any more: nobody gets in, and who was inside already has come."""
         return self.since is not None and tick - self.since >= INSIDE
+
+
+if __name__ == "__main__":  # aside()
+    _known()
+    sys.stdout.buffer.write(pickle.dumps(planned(*pickle.load(sys.stdin.buffer))))

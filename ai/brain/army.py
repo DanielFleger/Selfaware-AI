@@ -305,7 +305,13 @@ def needs(s):
     if crew < dig and s["idle_peasants"] >= SPARE:
         need("moat", SLAVE, dig, dig - crew)
     strikes, ready = s.get("strike"), s.get("strikers_waiting", 0) + coming.get(ASSASSIN, 0)
-    if strikes and ready < strikes[1]:
+    # The moat around her granary (ditch.py) takes whom her strikes cannot have now: when nobody is missing for them, when there is no
+    # gold for another assassin, or when more than enough people sit at her fire. Who digs there raids afterwards
+    crew, dig, short = crew + (slaves if offer else 0), s.get("ditch", 0), strikes and ready < strikes[1]
+    spare = s.get("gold", 0) - GOLD_RESERVE < PRICE[ASSASSIN] or s["idle_peasants"] >= SPARE
+    if crew < dig and (not short or spare):
+        need("moat", SLAVE, dig, dig - crew)
+    if short:
         enemy, men, what = strikes
         need("strike", ASSASSIN, men, men - ready, enemy, what=what)
     if s.get("opening"):  # strike.Strikes.wants_slaves
@@ -409,7 +415,7 @@ def recruit(s):
 
 
 class Moat(typing.NamedTuple):
-    """What there is to dig at her ring (mason.py)."""
+    """What there is to dig at her granary (ditch.py) or at her ring (mason.py)."""
 
     men: int  # how many are worth it
     kept: int  # how many of those at home a raid waits for

@@ -184,6 +184,30 @@ def test_a_moat_is_due_against_assassins_and_the_more_there_is_to_save_the_more_
     assert crowd == ring.CROWD * len(him.undug(m)[1])
 
 
+def test_what_raids_cost_her_in_houses_makes_a_ring_worth_it_too():
+    m, him = planned()
+    left = mason.PAYS_BACK - mason.DIG  # each of her crew digs one tile beside the bridge first
+    cost, raids = price(walls(him, m)) / left, fears()._replace
+    assert due(him, m, raids(burnt=0.98 * cost)).lay == []
+    work = due(him, m, raids(burnt=1.02 * cost))
+    assert work.lay == walls(him, m)
+    assert work.gain == pytest.approx(0.02 * cost * left)
+    # who tears her houses down by hand comes over a wall: only the moat behind it keeps him out
+    assert "moat" not in kinds(due(him, m, raids(torn=1.0)).lay)
+    dug = due(him, m, raids(torn=50.0), more=200)
+    assert dug.gain > 0 and dug.men > CREW
+
+
+def test_fire_and_hands_are_reckoned_with_from_when_the_ring_is_shut_and_once_only():
+    threat = fears(300, 100, lasts=1000)._replace(burnt=2.0, torn=1.0)
+    both = mason.rent(400, 600) + 3 * 600
+    assert mason.saves(threat, after=400) == pytest.approx(both)
+    assert mason.saves(threat, climbers=False, after=400) == pytest.approx(
+        mason.rent(300, 600) + 2 * 600
+    )
+    assert mason.saves(threat, False, False) == 0 == mason.saves(threat, after=1200)
+
+
 def test_so_many_dig_that_one_more_or_one_less_would_bring_her_less():
     m, him = planned()
     row = len(him.undug(m)[1])
@@ -468,6 +492,22 @@ def test_without_a_gate_or_after_a_mistake_she_plays_on_without_a_ring(what, mon
     on_the_meadow(him, monkeypatch)
     assert not him.ready() and him.none and him.ring is None
     assert him.trouble == ("KeyError: 'a tile'" if what == "goes wrong" else None)
+
+
+def test_a_plan_worked_out_by_a_python_of_its_own_is_the_same():
+    m, foe = ring.laid(land.board(land.meadow())[0]), land.spot(30, 58)
+    told = m, DOOR, [(*land.spot(28, 25), 4)], land.HER, [land.HER], [foe], set(), None, []
+    here, there = mason.planned(*told), mason.aside(*told)
+    assert there.line == here.line and there.strip == here.strip
+    assert type(there.built) is mason.ways.Ways and there.built.logic == here.built.logic
+    assert [part.kind for part in there.parts(m)] == [part.kind for part in here.parts(m)]
+
+
+def test_what_goes_wrong_in_a_python_of_its_own_is_told_as_a_mistake():
+    him = mason.Mason(reckon=mason.aside)
+    him.plan(land.board(land.meadow())[0], None, [], land.HER, [land.HER], [], set())
+    him._thread.join()
+    assert not him.ready() and him.none and him.trouble.startswith("RuntimeError: TypeError")
 
 
 def test_a_ring_that_shuts_a_mate_off_from_her_enemy_is_not_built(monkeypatch):

@@ -54,20 +54,16 @@ def test_a_side_is_open_until_every_tile_of_it_carries_a_wall():
     assert castle.open_sides(GRANARY, SIZE, whole) == []
 
 
-def test_the_tiles_of_the_wall_and_the_pits_around_her_granary_are_kept_free_of_other_buildings():
+def test_the_tiles_of_the_wall_the_pits_and_the_moat_around_her_granary_are_kept_free():
     # team probe 32 (25.12.2026): granary at (156,250), an apple farm at (160,250) - on the fourth side of her wall
     granary, size = (156, 250), 4
     assert castle.reserved((160, 250), 10, granary, size)  # the farm of that probe
-    assert not castle.reserved(
-        (161, 250), 10, granary, size
-    )  # one tile farther east: beside the wall
-    assert castle.reserved(
-        (146, 241), 10, granary, size
-    )  # its last tile is the pit at the north-west corner
-    assert not castle.reserved((145, 241), 10, granary, size) and not castle.reserved(
-        (146, 239), 10, granary, size
-    )
-    assert castle.reserved((155, 254), 1, granary, size) and not castle.reserved(
-        (155, 255), 1, granary, size
-    )
+    assert castle.reserved((161, 250), 10, granary, size)  # one tile farther east: on the moat
+    assert not castle.reserved((162, 250), 10, granary, size)  # beside the moat
+    # its last tile is the one outside of the pit at the north-west corner, over which her farmers come
+    assert castle.reserved((145, 239), 10, granary, size)
+    assert not castle.reserved((144, 239), 10, granary, size)
+    assert not castle.reserved((145, 238), 10, granary, size)
+    assert castle.reserved((154, 255), 1, granary, size)
+    assert not castle.reserved((154, 256), 1, granary, size)
     assert castle.reserved((157, 251), 1, granary, size)  # on the granary itself

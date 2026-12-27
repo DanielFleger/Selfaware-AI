@@ -41,7 +41,7 @@ def threat(walkers=0, climbers=0, lasts=math.inf, income=10.0):
 def picture(**more):
     """What her starter knows of her castle at this view, as far as the ring asks for it."""
     s = {"blind": False, "means": {"income": 1.0, "idle": 0}, "enemies": [1], "allies": []}
-    s.update(keeps={2: KEEP, 1: HIS_KEEP}, hostile={}, stone=200, wood=50, gold=0)
+    s.update(keeps={2: KEEP, 1: HIS_KEEP}, hostile={}, stone=200, wood=50, gold=0, tick=3000)
     s.update(goods={W.STONE: 200}, buildings={run.economy.MARKET_TYPE: 1}, positions={})
     s.update(army={"melee": [], "ranged": [], "raiders": []}, home=KEEP)
     return dict(s, **more)
@@ -53,7 +53,7 @@ def play(monkeypatch):
     something to fear: an army that would cost her 3,000 gold."""
     monkeypatch.setattr(ring, "REACH", {ring.SIZE: 20})
     p, said, notes, bridge, _world, _locked = stand_in.seated()
-    p.roads, p.home, p.opening, p.feared, p.keep = Ground(), KEEP, False, threat(3000), {}
+    p.roads, p.home, p.settled, p.feared, p.keep = Ground(), KEEP, True, threat(3000), {}
     monkeypatch.setattr(p, "threat", lambda _picture: p.feared)
     monkeypatch.setattr(p, "ring_sites", lambda _seen: [HOUSE])
     p.prices, p.buying = {W.STONE: 7, W.WOOD: 1}, {W.STONE: 14, W.WOOD: 4}
@@ -118,7 +118,7 @@ def test_no_ring_is_planned_while_there_is_nothing_to_fear_or_nothing_to_plan_wi
     if why == "nothing to fear":
         p.feared = threat(80, lasts=2000)  # not even the gate is worth it
     elif why == "her opening":
-        p.opening = True
+        p.settled = False
     elif why == "no list":
         seen = None
     elif why == "no prices":
@@ -228,20 +228,70 @@ def test_when_an_order_goes_in_without_her_stamp_she_stops(play):
     assert len(play.orders()) == 1
 
 
-def test_before_anything_is_ordered_a_town_that_has_outgrown_the_plan_gets_a_new_one(
-    play, monkeypatch
-):
+def test_a_plan_is_begun_although_her_town_has_grown_meanwhile(play, monkeypatch):
     play.look()
     p = play.player
     p.mason._thread.join()
-    first = p.mason._found
     monkeypatch.setattr(p, "ring_sites", lambda _seen: [HOUSE, (*land.spot(14, 14), 4)])
+    play.look(TICK + mason.EVERY, **crew())
+    assert play.orders() and len(play.events("ring_begun")) == 1
+
+
+def test_a_plan_she_could_not_begin_at_once_is_made_anew_when_her_town_has_outgrown_it(
+    play, monkeypatch
+):
+    play.begun(stone=0, wood=0)  # nothing to lay it with, nobody to dig
+    p = play.player
+    first = p.mason.ring
+    assert play.orders() == [] and first
+    monkeypatch.setattr(p, "ring_sites", lambda _seen: [HOUSE, (*land.spot(14, 14), 4)])
+    monkeypatch.setitem(p.__dict__, "ring_tick", None)
     play.look(TICK + mason.EVERY, **crew())
     assert play.orders() == [] and p.mason.planning() or p.mason._found is not first
     p.mason._thread.join()
     assert not p.mason.ring  # not the old one any more
     play.look(TICK + 2 * mason.EVERY, **crew())
     assert play.orders() and len(p.mason.ring.line) > len(first.line)
+
+
+def houses(*rows):
+    """A list of buildings: (owner, type, x, y, how it burns) each."""
+    columns = ["number", "owner", "type", "x", "y", "fire"]
+    return {"columns": columns, "rows": [[nr, *row] for nr, row in enumerate(rows)]}
+
+
+def test_which_of_her_houses_raids_have_cost_her_and_how(monkeypatch):
+    p, *_rest = stand_in.seated()
+    p.stood, p.raided, me = {}, [], p.slot
+    hovel, granary, hut = (p.types[c] for c in ("BT_HOVEL", "BT_GRANARY", run.growth.HUT))
+    stands = [(me, hovel, 10, 10, 0), (me, granary, 20, 10, 0), (me, p.pile_type, 30, 10, 0)]
+    p.losses(
+        100, houses(*stands, (me, hovel, 40, 10, 3), (me, hut, 50, 10, 0), (1, hovel, 60, 10, 0))
+    )
+    assert p.raided == []
+    # a hovel that burned, a hut nobody had lit, her stockpile, which she moves herself, and a house of somebody else
+    p.losses(200, houses(*stands[:2]))
+    assert sorted(p.raided) == sorted([(200, hovel, True), (200, hut, False)])
+    p.losses(300, houses(*stands[:2]))
+    assert len(p.raided) == 2
+
+
+def test_raids_of_late_go_on_costing_her_what_they_did_where_her_ring_would_go(monkeypatch):
+    p, *_rest = stand_in.seated()
+    monkeypatch.setattr(army, "watch_need", lambda s: (0, 1, 0))
+    monkeypatch.setattr(army.guard, "can_come", lambda _picture: (1, 0))
+    p.open_needs, worth = [], run.raid.WORTH
+    hovel, market, hut = (p.types[c] for c in ("BT_HOVEL", "BT_MARKETPLACE", run.growth.HUT))
+    now = 5000
+    p.raided = [
+        (now - run.RAIDS_COUNT, market, False),  # that is too long ago
+        (now - 100, hovel, True),
+        (now - 50, market, False),
+        (now - 50, hut, False),  # her ring does not go around her huts
+    ]
+    found = p.threat(picture(tick=now))
+    assert found.burnt == pytest.approx(worth[hovel] / run.RAIDS_COUNT)
+    assert found.torn == pytest.approx(worth[market] / run.RAIDS_COUNT)
 
 
 def test_what_her_ring_goes_around_is_everything_of_hers_but_her_huts_and_her_quarries(monkeypatch):
@@ -471,7 +521,7 @@ def test_she_raises_the_slaves_the_moat_is_worth():
     (need,) = [need for need in p.open_needs if need["purpose"] == "moat"]
     assert (need["unit_type"], need["size"], need["missing"]) == (army.SLAVE, 9, 9)
     assert [c["werbe"]["typ"] for c in bridge.sent if "werbe" in c] == [army.SLAVE] * army.WAVE
-    assert [line for line in said if "Zweck: den Graben um ihre Burg ausheben" in line]
+    assert [line for line in said if "Zweck: einen Graben an ihrer Burg ausheben" in line]
 
 
 # --- what there is to fear ---
@@ -496,6 +546,8 @@ def test_what_her_castle_has_to_fear_is_the_price_of_the_men_she_lacks(monkeypat
         11 * price[army.ASSASSIN] + 2 * price[army.ARAB_SWORDSMAN],
         4000.0,  # the enemy without a keep is not reckoned with any more
         1.5,
+        0.0,
+        0.0,
     )
     both = dict(seen, enemies=[1, 4], keeps={**seen["keeps"], 4: (1, 1)})
     assert p.threat(both).lasts == pytest.approx(4000 + 2000)

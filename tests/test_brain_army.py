@@ -162,6 +162,26 @@ def test_she_recruits_slaves_for_the_moat_before_the_men_for_her_next_strike():
     assert [n["purpose"] for n in army.needs(dict(s, moat_men=7))] == ["strike"]
 
 
+def test_slaves_for_the_moat_of_her_granary_wait_until_her_strike_can_spare_them():
+    s = castle(archers=army.GUARD_SIZE, gold=army.GOLD_RESERVE + army.PRICE[73], idle=9)
+    s = dict(s, ditch=4, strike=(NEAREST, 9, "lord"))
+    assert [need["purpose"] for need in army.needs(s)] == ["strike"]
+    ready = dict(s, strikers_waiting=9)
+    poor = dict(s, gold=s["gold"] - 1)  # not enough for one more assassin
+    many = dict(s, idle_peasants=army.SPARE)
+    assert [n["purpose"] for n in army.needs(ready)] == ["moat"]
+    assert [n["purpose"] for n in army.needs(poor)] == ["moat", "strike"]
+    assert [n["purpose"] for n in army.needs(many)] == ["moat", "strike"]
+    (need,) = army.needs(ready)
+    assert (need["unit_type"], need["size"], need["missing"]) == (SLAVE, 4, 4)
+
+
+def test_who_waits_for_a_raid_or_digs_already_is_counted_for_the_moat_of_her_granary():
+    s = castle(archers=army.GUARD_SIZE, waiting=2, coming_slaves=1, raid=(NEAREST, 90.0, 3))
+    assert [n["missing"] for n in army.needs(dict(s, ditch=4))] == [1]
+    assert army.needs(dict(s, ditch=4, diggers=1)) == []
+
+
 def test_gold_is_not_spent_on_a_later_need_while_her_most_urgent_one_waits(monkeypatch):
     # an army comes at her: while she cannot pay a swordsman she recruits no archer for her guard either, however cheap he
     # is - the gold would be gone when the swordsman is due

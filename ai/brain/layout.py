@@ -161,6 +161,18 @@ def marked(table, place, building_type):
     ]
 
 
+def standing(table, place):
+    """{corner tile: (building type, whether it burns)} of all buildings of a place, from the same table."""
+    columns = table["columns"]
+    owner, kind, x, y = (columns.index(name) for name in ("owner", "type", "x", "y"))
+    fire = columns.index("fire") if "fire" in columns else None
+    return {
+        (row[x], row[y]): (row[kind], fire is not None and row[fire] > 0)
+        for row in table["rows"]
+        if row[owner] == place
+    }
+
+
 def burning(table, place):
     """How many buildings of a place burn, from the same table; 0 for a table without that column."""
     columns = table["columns"]

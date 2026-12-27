@@ -743,12 +743,78 @@ def test_to_a_lord_behind_a_wall_they_walk_as_far_as_its_foot():
     assert way.entry[0] == foot and way.entry.count(foot) == 24 and way.entry[24][0] == 230
 
 
+def box(west):
+    """Walls all around his lord: the one in the west so many tiles from him, the others twelve."""
+    x, y = LORD_AT
+    walls = {(x - west, y + n) for n in range(-12, 13)} | {(x + 12, y + n) for n in range(-12, 13)}
+    walls |= {(x + n, y + side) for n in range(-west, 13) for side in (-12, 12)}
+    return Ground((150, 140), (279, 269), walls)
+
+
+def test_they_gather_where_no_wall_ends_right_before_his_lord():
+    s = picture()
+    s["scene"] = box(3).looks(s)
+    # the shortest way from her keep leads over the wall three tiles from him, where they would strike nobody
+    straight = aims.Aims.marched(s, HIS, HOME, None, False)
+    assert LORD_AT[0] - aims.climbs(straight.entry)[0] in (3, 4)
+    assert aims.stuck(straight.entry, LORD_AT)
+    way = aims.Aims().way(s, HIS, HOME)
+    assert aims.apart(aims.climbs(way.entry), LORD_AT) > aims.HANGS
+    assert way.walk[0] == HOME and way.walk[-1] == way.entry[0]
+    assert aims.apart(way.entry[-1], LORD_AT) <= 2
+    # they still climb: there is no way in on foot, and they wait as near to him as is as good as any
+    assert aims.apart(way.entry[0], aims.climbs(way.entry)) <= 2
+
+
+def test_where_every_way_ends_in_a_wall_right_before_him_no_number_of_men_brings_him_down():
+    s, reckoning = picture(), aims.Aims()
+    x, y = LORD_AT
+    around = {(x + a, y + b) for a in range(-3, 4) for b in range(-3, 4) if 3 in (abs(a), abs(b))}
+    s["scene"] = Ground((150, 140), (279, 269), around).looks(s)
+    castle = reckoning.castle(s, HIS, reckoning.way(s, HIS, HOME).entry, LATE)
+    assert castle.stuck and castle.needed() is None and not castle.falls(200)
+    assert all(aim.chance == 0 for aim in reckoning.storms(s, HIS, HOME, 30))
+    assert reckoning.offers(s, HIS, HOME, 30) == [
+        aim for aim in reckoning.offers(s, HIS, HOME, 30) if aim.what == "houses"
+    ]
+
+
+def test_the_wall_a_way_leads_over_last_is_the_one_that_counts():
+    lord, foot = (20, 20), (5, 20)
+    far = [(4, 20), foot, foot, foot, (6, 20), (7, 20), (16, 20)]
+    assert aims.climbs(far) == foot and not aims.stuck(far, lord)
+    twice = [*far, (16, 20), (17, 20), (19, 20)]
+    assert aims.climbs(twice) == (16, 20) and aims.stuck(twice, lord)
+    on_foot = [(4, 20), foot, (6, 20), (7, 20)]
+    assert aims.climbs(on_foot) is None and not aims.stuck(on_foot, lord)
+
+
+def test_a_castle_that_has_not_grown_for_long_is_not_reckoned_to_grow_like_a_snakes():
+    foes = guard(4, SWORDSMAN, first=600) | guard(9, ARCHER, first=700)
+    still, reckoning = picture(foes=foes, tick=2000), aims.Aims()
+    due = [raid.garrison(kind, 10000) - raid.garrison(kind, 6000) for kind in (False, True)]
+    # at the first look she takes it for one that grows
+    assert reckoning.growth(still, HIS, 6000)[0] == pytest.approx(raid.garrison(False, 6000))
+    later = dict(still, tick=6000)
+    more, times = reckoning.growth(later, HIS, 10000)
+    grown = raid.garrison(False, 6000) - raid.garrison(False, 2000)
+    assert more == pytest.approx(due[0] * aims.BELIEF / (grown + aims.BELIEF)) and more < 2.5
+    assert times == pytest.approx(1 + due[1] / 9)
+    # one that has got what a Snake gets goes on as one does, and whom she has killed there does not count the other way
+    kinds = {HIS: {SWORDSMAN: 4 + int(grown), ARCHER: 9}}
+    assert reckoning.growth(dict(later, defence_kinds=kinds), HIS, 10000)[0] == pytest.approx(
+        due[0]
+    )
+    fewer = reckoning.growth(dict(later, defence_kinds={HIS: {ARCHER: 9}}), HIS, 10000)
+    assert fewer[0] == pytest.approx(more)
+
+
 def test_the_way_to_a_lord_behind_a_wall_is_the_one_the_game_leads_them():
     s, asked = picture(), []
     s["scene"] = Ground((150, 140), (279, 269), {(230, y) for y in range(140, 270)}).looks(s)
     # as if the game came to him two tiles earlier
     s["scene"]().as_led = lambda *told: asked.append(told) or told[0][:-2]
-    way = aims.Aims().way(s, HIS, HOME)
+    way = aims.Aims.marched(s, HIS, HOME, None, False)
     ((tiles, lord, last),) = asked
     # they walk on hers, and the reckoning of the storm goes by the other
     assert lord == LORD_AT and way == (tiles[: last + 1], tiles[last:-2], None)
@@ -772,7 +838,8 @@ def test_at_his_castle_only_who_fights_hand_to_hand_comes_at_them_and_it_grows_b
     assert blows == [spear] * 3 + [sword] * 5 and spear < sword
     grown = round(raid.garrison(False, 10000) - raid.garrison(False, 2000))
     assert sorted(takes for _, _, takes in later.comes) == [spear] * 3 + [sword] * (5 + grown)
-    assert later.times == raid.garrison(True, 10000) / raid.garrison(True, 2000)
+    more = raid.garrison(True, 10000) - raid.garrison(True, 2000)
+    assert later.times == pytest.approx(1 + more / 9)
     # nobody there who fights hand to hand: spearmen are what most of them have
     bare = picture(tick=2000)
     grown = aims.Aims().castle(bare, HIS, entry, 10000).comes

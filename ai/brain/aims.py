@@ -55,6 +55,7 @@ raid = _beside("raid")
 sappers = _beside("sappers")
 storm = _beside("storm")
 wave = _beside("wave")
+ways = _beside("ways")
 ASSASSIN, LORD, FULL, GOLD = assassin.ASSASSIN, assassin.LORD, assassin.FULL, assassin.GOLD
 FIGHT = assassin.FIGHT
 
@@ -100,6 +101,20 @@ SOLDIER = {
 # PAYBACK_MONTHS game months
 PAYS_BACK = 9600
 PLANS = 800  # source: own choice SAI 26.12.2026 - a game month: after it the way to a lord is looked for anew
+# The health a tick is worth to each of those who go at a lord: fifteen men who bring 5,000 gold in 4,000 ticks miss 0.083 gold each
+# for a tick they come later, and a man of 60 gold has 15,000. source: own choice SAI 27.12.2026, reckoned - Daniel's to decide
+HURRY = 20.0
+# So many steps at most from his lord does she look for a tile to gather on
+FAR = 80  # source: own choice SAI 27.12.2026, not measured - Daniel's to decide
+# Whoever climbs a wall that ends so near to his lord hangs there and strikes nobody: his soldiers stand above him on the keep.
+# source: belege/2026-12-27_klicken/klettern_am_lord_starke.txt - at the Wolf's castle thirty men came over a wall three tiles from
+# him, in both of two storms. In 98 of 100 looks at those who fought there they had nobody to strike, and he lost nothing; from
+# two other sides, over walls 11 and 18 tiles from him, they took 38,000 to 272,000 off him
+HANGS = 4
+SAME = 4  # source: own choice SAI 27.12.2026 - so many tiles more on the way to one are as good as less
+TRIES = 4  # source: own choice SAI 27.12.2026 - so many of the tiles to gather on does she follow the game's way from
+# So many soldiers more or less than a castle of a Snake would have grown by say as much as what she took for granted (growth)
+BELIEF = 5  # source: own choice SAI 27.12.2026, not measured - Daniel's to decide
 MOVED = 3  # source: own choice SAI 27.12.2026 - and when his lord stands so many tiles from where he stood then
 MEN = 4  # source: ai/brain/strike.py MEN - so many men at most at one house
 LEAST = 2  # source: the same (LEAST)
@@ -237,6 +252,43 @@ def unseen(scene, way):
     return seen.index(True, first) - 1 if True in seen[first:] else len(way) - 1
 
 
+def climbs(entry):
+    """The last tile where they hang at a wall on this way in, None where it leads over none. `entry` as Scene.paced() has it: whoever
+    climbs stands on the same tile more than once."""
+    pairs = zip(entry, entry[1:], strict=False)
+    return next((one for one, two in reversed(list(pairs)) if one == two), None)
+
+
+def stuck(entry, lord):
+    """Whether this way in ends over a wall right before his lord (HANGS)."""
+    wall = climbs(entry)
+    return wall is not None and apart(wall, lord) <= HANGS
+
+
+def gatherings(scene, start, lord):
+    """(The tiles where they are well off to gather before a storm, the best first; the Tree of the ways there.) No shooter hits
+    anybody on them and nobody strikes there, and what they lose from `start` to there and from there to his lord is as little as
+    can be: the first on the way of her choice, the other on the shortest one, over his walls too, for so the game leads whoever
+    is told to attack him. From where that way ends in a wall right before him nobody gathers (HANGS). Of tiles that are as good
+    as one another (SAME) the nearest to him comes first: there they wait for each other."""
+    there, go = scene.tree(start, HURRY), scene.to_go(lord, climbs=True)
+    near = [(far, cell) for cell, far in enumerate(go.costs) if go.done[cell] == 1 and far <= FAR]
+    ahead, found = {}, []
+    for far, cell in sorted(near):
+        to, tile = go.before[cell], ways.tile_of(cell)
+        if to is None:
+            ahead[cell] = 0.0
+            continue
+        harm, steps = scene.harm(tile), far - go.costs[to]
+        hangs = steps > 1 and apart(ways.tile_of(to), lord) <= HANGS
+        ahead[cell] = math.inf if hangs else ahead[to] + steps * assassin.PACE * (HURRY + harm)
+        if not harm and not scene.who[cell] and there.done[cell] == 1 and ahead[cell] < math.inf:
+            found.append((there.costs[cell] + ahead[cell], far, tile))
+    least = min(found, default=(0.0,))[0] + SAME * assassin.PACE * HURRY
+    found.sort(key=lambda one: (max(one[0], least), one[1], one[2]))
+    return [tile for _, _, tile in found], there
+
+
 def reaches(way, pace=assassin.PACE):
     """The ticks until they stand at the end of the `walk` of a Way with nothing between them and his lord but himself: until they are
     there, with `pace` ticks for a tile, and until slaves have opened his castle."""
@@ -253,6 +305,8 @@ class Aims:
         # her own storms: so many times the losses she had reckoned. The list itself: her other places learn into it, too
         self.learnt = [] if learnt is None else learnt
         self.ways = {}  # enemy -> (tick, where his lord stood, the Way from her keep or None)
+        # enemy -> (tick, how many who fight hand to hand, how many shooters) stood at his castle when she first looked at it
+        self.first = {}
         self.bare = {}  # enemy -> until when no wave at his houses is thought worth it from afar: on the spot none was
         # enemy -> the health her own men have taken off his lord. It does not come back: in the game's code only a power of
         # Crusader Extreme gives health back (0x004A36B0, called at 0x00459E40), and in 34 records no wounded soldier got
@@ -315,29 +369,57 @@ class Aims:
         kept = self.ways.get(enemy) if home else None
         if kept and 0 <= tick - kept[0] < PLANS and apart(lord, kept[1]) <= MOVED:
             return kept[2]
-        scene, found = s["scene"](), None
-        beside, keep = scene.strikes_at(lord), s["keeps"][enemy]
+        found = self.marched(s, enemy, start, opening, home and s.get("fills"))
+        if found and not found.opening and climbs(found.entry):
+            found = self.gathered(s["scene"](), start, lord) or found
+        if home:
+            self.ways[enemy] = tick, lord, found
+        return found
+
+    @staticmethod
+    def marched(s, enemy, start, opening, fills):
+        """The Way over the last tile out of sight on the shortest way to his lord, or over the ground before the water that slaves
+        fill in, where that is what it takes. None when neither leads to him."""
+        scene, lord, keep = s["scene"](), s["lord_tiles"][enemy], s["keeps"][enemy]
+        beside = scene.strikes_at(lord)
         tiles = scene.march(start, beside, keep)
         if tiles:
             opening = None
         else:
-            if opening is None and home and s.get("fills"):
+            if opening is None and fills:
                 opening = sappers.opening(s, scene, enemy, start)
             if opening:
                 scene = sappers.through(scene, opening.lane)
                 tiles = scene.march(start, beside, keep)
-        if tiles:
-            ahead = scene.ahead(tiles)
-            if opening:  # they gather before the water
-                lane = set(opening.lane.tiles)
-                ahead = ahead[
-                    : next((n for n, tile in enumerate(ahead) if tile in lane), len(ahead))
-                ]
-            last = unseen(scene, ahead)
-            found = Way(tiles[: last + 1], scene.as_led(tiles, lord, last)[last:], opening)
-        if home:
-            self.ways[enemy] = tick, lord, found
-        return found
+        if not tiles:
+            return None
+        ahead = scene.ahead(tiles)
+        if opening:  # they gather before the water
+            lane = set(opening.lane.tiles)
+            ahead = ahead[: next((n for n, tile in enumerate(ahead) if tile in lane), len(ahead))]
+        last = unseen(scene, ahead)
+        return Way(tiles[: last + 1], scene.as_led(tiles, lord, last)[last:], opening)
+
+    @staticmethod
+    def gathered(scene, start, lord):
+        """The Way over the best tile to gather on (gatherings), None where there is none. The tiles near one from which the game leads
+        them into a trap (stuck) after all are not tried again. It takes half a second, so she looks for it only where the shortest
+        way leads over a wall: his lord behind walls had 295,000 left after two storms from its last tile out of sight, all he
+        had, and 22,760 after one from a tile this one finds (belege/2026-12-27_klicken/lock3, ergebnis.txt)."""
+        tiles, there = gatherings(scene, start, lord)
+        beside, bad = set(scene.strikes_at(lord)), []
+        for tile in tiles:
+            if any(apart(tile, other) <= MOVED for other in bad):
+                continue
+            led = scene.led(tile, lord)
+            entry = scene.paced(led.tiles) if led else []
+            end = next((n for n, step in enumerate(entry) if step in beside), None)
+            if end is not None and not stuck(entry[: end + 1], lord):
+                return Way(there.way(tile), entry[: end + 1])
+            bad.append(tile)
+            if len(bad) == TRIES:
+                break
+        return None
 
     def opens(self, enemy):
         """How likely her slaves open his castle when they set about it: by how often they did, one more time that they did counted
@@ -356,7 +438,7 @@ class Aims:
             if kinds.get(nr) not in assassin.SHOOTERS and kinds.get(nr) != LORD and nr not in but
         }
         by_kind = (s.get("defence_kinds") or {}).get(enemy, {})
-        grown = raid.garrison(False, then) - raid.garrison(False, s["tick"])
+        grown, fire = self.growth(s, enemy, then)
         hand = {
             kind: number
             for kind, number in by_kind.items()
@@ -364,7 +446,6 @@ class Aims:
         }
         kind = max(hand, key=lambda kind: (hand[kind], kind), default=SPEARMAN)
         fighters.update({-n: (lord, kind) for n in range(1, round(grown) + 1)})
-        fire = raid.garrison(True, then) / raid.garrison(True, s["tick"])
         comes = storm.comes_at(entry, lord, fighters, pace)
         sees = [scene.sees(tile) for tile in entry]
         if but:
@@ -374,9 +455,27 @@ class Aims:
         there = storm.comes_at(entry, lord, {0: (lord, ASSASSIN)}, pace) if hiding else []
         where = there[0][0] if there else 0
         burns = [scene.burns(tile) for tile in entry]
+        trap = stuck(entry, lord)
         return storm.Storm(
-            sees, shows, comes, FIGHT, ASSASSIN, LORD, fire, goal, hiding, where, burns, pace
+            sees, shows, comes, FIGHT, ASSASSIN, LORD, fire, goal, hiding, where, burns, pace, trap
         )
+
+    def growth(self, s, enemy, then):
+        """(how many more who fight hand to hand stand at his castle at the tick `then`, so many times the shooters who stand there
+        now). A castle grows as those of the Snake did (raid.garrison) as far as she knows nothing of this one; the more it should
+        have grown since she first looked at it, the more what it has grown by counts. A Wolf and a Saladin had next to all of theirs by
+        tick 2,100, and she waited for a hundred men (belege/2026-12-25_eroeffnung/probe, probe 28)."""
+        now, kinds = s["tick"], (s.get("defence_kinds") or {}).get(enemy, {})
+        fight = {kind: n for kind, n in kinds.items() if kind in FIGHT["health"] and kind != LORD}
+        shoot = sum(n for kind, n in fight.items() if kind in assassin.SHOOTERS)
+        here = sum(fight.values()) - shoot, shoot
+        since, *first = self.first.setdefault(enemy, (now, *here))
+        more = []
+        for shooters, has, had in zip((False, True), here, first, strict=True):
+            due = raid.garrison(shooters, now) - raid.garrison(shooters, since)
+            share = (max(0, has - had) + BELIEF) / (due + BELIEF)
+            more.append(share * (raid.garrison(shooters, then) - raid.garrison(shooters, now)))
+        return more[0], 1 + more[1] / max(1, shoot)
 
     @staticmethod
     def hiding(s, enemy, more=0):

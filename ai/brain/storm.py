@@ -106,8 +106,10 @@ class Storm:
         where=0,
         burns=(),
         step=STEP,
+        stuck=False,
     ):
         self.sees, self.table, self.kind, self.lord = sees, table, kind, lord
+        self.stuck = stuck  # they never get at him on this way (aims.stuck)
         self.under = [bool(there) and seen for there, seen in zip(sees, shows, strict=True)]
         self.times, self.fires, self.step = fire, {}, step
         self.burns = [health * step for health in burns] if any(burns) else None
@@ -159,9 +161,12 @@ class Storm:
 
     def played(self, men, fear=1.0, share=0.0):
         """(what is left of the lord's health, 0 when he falls; after how many ticks it is over; the health it costs them).
+        All of them fall for nothing where they never get at him (`stuck`).
         `men`: [(the step of the way one of them is at - below 0 when he is still so many steps behind its first tile -, his
         health)]; `fear`: so many times the losses does she reckon with; `share`: this part of those who may hide there does."""
         end = len(self.sees) - 1
+        if self.stuck:
+            return self.goal, end * self.step, sum(health for _, health in men)
         at, left = self.in_file([step for step, _ in men]), [health for _, health in men]
         busy, lost, goal = [0] * len(men), 0.0, self.goal
         waits = sorted(self.comes + [self.hidden] * round(share * self.hiding))
@@ -270,6 +275,8 @@ class Storm:
     def needed(self, fear=1.0, most=MOST, share=0.0, least=1):
         """The fewest men in full health with whom he falls, None when not even `most` do. `least`: with fewer he does not, as one
         knows from better luck."""
+        if self.stuck:
+            return None
         low, high, more = least - 1, least, 1
         while not self.falls(high, fear, share):
             if high >= most:

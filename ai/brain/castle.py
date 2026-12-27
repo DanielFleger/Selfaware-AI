@@ -65,12 +65,12 @@ def open_sides(granary, size, standing):
 
 def reserved(place, length, granary, size):
     """Whether a building of `length` tiles a side whose first tile is `place` would stand on a tile her granary's
-    wall or one of its pits takes (or on the granary itself): the square one tile wider than the granary on every
-    side. Team probes 31 and 32 (25.12.2026): once her books named an apple farm as her first workplace, it was built
+    wall, one of its pits or its moat takes (or on the granary itself): the square two tiles wider than the granary on
+    every side. Team probes 31 and 32 (25.12.2026): once her books named an apple farm as her first workplace, it was built
     right beside the new granary, on the tiles of the wall's fourth side - that side never came (30 tries a probe),
     and with it no pits."""
-    low = (granary[0] - 1, granary[1] - 1)
-    high = (granary[0] + size, granary[1] + size)
+    low = (granary[0] - 2, granary[1] - 2)
+    high = (granary[0] + size + 1, granary[1] + size + 1)
     return all(
         place[axis] <= high[axis] and place[axis] + length - 1 >= low[axis] for axis in (0, 1)
     )

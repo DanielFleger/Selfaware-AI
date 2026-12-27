@@ -57,6 +57,16 @@ def test_her_buildings_of_a_type_come_with_their_numbers():
     assert layout.numbered(BUILDINGS, 1, 3) == {}
 
 
+def test_what_stands_of_a_place_comes_with_its_type_and_whether_it_burns():
+    columns = ["owner", "type", "x", "y", "fire"]
+    rows = [[2, 19, 5, 6, 0], [2, 3, 8, 9, 40], [3, 3, 1, 1, 7]]
+    table = {"columns": columns, "rows": rows}
+    assert layout.standing(table, 2) == {(5, 6): (19, False), (8, 9): (3, True)}
+    # a table from before the eye read the flames: nothing is known to burn
+    old = {"columns": columns[:-1], "rows": [row[:-1] for row in rows]}
+    assert layout.standing(old, 2) == {(5, 6): (19, False), (8, 9): (3, False)}
+
+
 def test_a_table_that_names_no_doors_gives_no_knowledge_about_them():
     assert (
         layout.doors({"columns": ["number", "owner", "type", "x", "y"], "rows": [[1, 2, 41, 1, 1]]})
