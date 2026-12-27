@@ -570,6 +570,16 @@ def test_the_last_tile_before_somebody_sees_them(eyes, last):
     assert aims.unseen(scene, list(range(6))) == last
 
 
+def test_to_a_lord_behind_a_wall_they_walk_as_far_as_its_foot():
+    s = picture()
+    s["scene"] = Ground((150, 140), (279, 269), {(230, y) for y in range(140, 270)}).looks(s)
+    way = aims.Aims().way(s, HIS, HOME)
+    foot = way.walk[-1]
+    assert foot[0] == 229 and way.walk.count(foot) == 1
+    # from there on the reckoning of the storm has the whole climb before it
+    assert way.entry[0] == foot and way.entry.count(foot) == 24 and way.entry[24][0] == 230
+
+
 def test_the_way_to_a_lord_at_the_edge_of_his_keep_does_not_end_under_him(monkeypatch):
     s = picture()
     scene, behind = s["scene"](), (LORD_AT[0] + 2, LORD_AT[1])

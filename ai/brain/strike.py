@@ -129,6 +129,9 @@ RESTS = 100  # source: own choice SAI 26.12.2026 - ticks until a man who found n
 VAIN = 130
 # And before a fighter is taken for one he does not get at. source: own choice SAI 26.12.2026, not measured - Daniel's to decide
 STUCK = 400
+# So many of his houses behind a wall are asked, the nearest first, whether they lead over it. source: own choice WEG 27.12.2026 -
+# four of 26 ways over walls needed one, and the nearest did each time (belege/2026-12-27_klettern/ergebnisse/k14_haus_als_ziel.txt)
+DOORS = 5
 AVOIDED = 2000  # source: own choice SAI 26.12.2026 - ticks for which nobody goes at such a goal
 
 # --- his fighters and his lord ---
@@ -314,6 +317,7 @@ class Press:
         self.way, self.last, self.ticks = entry, 0, 0.0
         self.tree = None  # the ways of all of them from where they gathered (cover.Tree)
         self.far = None  # how many tiles it is from anywhere to the end of the way in (cover.Scene.to_go), once it runs
+        self.door = None  # what leads them over his walls when the order to attack him does not: Strikes._door()
         self.chance = reckoned[1]  # how likely he falls, as it stands at this look
         self.luck = None  # so many times the losses she had reckoned did it cost, once it is over
 
@@ -725,10 +729,10 @@ class Strikes:
             self._on_the_way(s, squad, houses)
         if squad.inside:
             self._at_his_castle(s, squad, houses)
-        orders, loose = {}, []
+        orders, loose, door = {}, [], squad.storm and squad.storm.door
         for nr in squad.units:
             if nr in self.goal:
-                orders.setdefault(self._step(s, nr, squad.over), []).append(nr)
+                orders.setdefault(self._step(s, nr, squad.over, door), []).append(nr)
             else:
                 loose.append(nr)
         for station, men in squad.stations(s["positions"], loose, THERE).items():
@@ -737,9 +741,9 @@ class Strikes:
             (sorted(men), verb, aim, why, squad.enemy) for (verb, aim, why), men in orders.items()
         ]
 
-    def _step(self, s, nr, over=False):
+    def _step(self, s, nr, over=False, door=None):
         """(verb, what or where, reason) for a man with a goal: from station to station, and then to work. `over`: whether no
-        wave is worth it any more."""
+        wave is worth it any more. `door`: what leads those at his lord over the walls."""
         (what, aim), here = self.goal[nr], s["positions"][nr]
         if what == "foe":
             return "attack", aim, "strike_guards"
@@ -754,10 +758,12 @@ class Strikes:
             way = self.path[nr] = stations
             del self.entry[nr]
         if what == "lord":
+            if len(way) > 1:
+                return "move", way[0], "strike_lord"
+            if door and door[0] in s["houses"] and door[1].cost(here) is None:
+                return "raze", door[0], "strike_lord"  # he is still outside
             # the last stretch he goes the game's way: to wherever his lord stands by then
-            return (
-                ("move", way[0], "strike_lord") if len(way) > 1 else ("attack", aim, "strike_lord")
-            )
+            return "attack", aim, "strike_lord"
         if what == "out":
             if len(way) > 1 or apart(here, way[0]) > THERE:
                 return "move", way[0], "strike_leaves"
@@ -787,7 +793,7 @@ class Strikes:
         ]
         way = scene.march(here, doors, keep)
         if way:
-            way = way[: aims.unseen(scene, way) + 1]
+            way = way[: aims.unseen(scene, scene.ahead(way)) + 1]
         else:  # walls all around: as near as they come to him
             tree = scene.tree(here, PRICE)
             near = [tile for tile in tree.reached() if scene.hidden(tile)] or [here]
@@ -962,20 +968,24 @@ class Strikes:
     # --- all of them at his lord ---
 
     def _storm(self, s, scene, root, around, unit, lord, men, enemy):
-        """What it brings when all of these go at his lord from here (Press), on the way that costs all of them together least;
-        None when no way leads to him. When those of another place are at him already these go in with them, from the same last
-        tile out of sight."""
+        """What it brings when all of these go at his lord from here (Press), on the way that costs all of them together least, over
+        his walls when none leads to him on foot; None when no way does. When those of another place are at him already these
+        go in with them, from the same last tile out of sight."""
         beside, positions = scene.strikes_at(lord), s["positions"]
         at_him = (s.get("stormed") or {}).get(enemy)
         entry = at_him.entry if at_him and apart(at_him.entry[-1], lord) <= aims.MOVED else []
         # each shooter shoots at one of them: the fire on the way costs them once, the time costs every one of them
         wanted = [beside, *([positions[nr]] for nr in men), *([tile] for tile in entry[:1])]
-        tree = scene.tree(root, PRICE * len(men), wanted, within=around)
-        ends = [tile for tile in beside if tree.cost(tile) is not None]
-        if not ends:
+        for climbs in (False, True):
+            tree = scene.tree(root, PRICE * len(men), wanted, within=around, climbs=climbs)
+            ends = [tile for tile in beside if tree.cost(tile) is not None]
+            if ends:
+                break
+        else:
             return None
         way = tree.way(min(ends, key=lambda tile: (tree.cost(tile), tile)))
-        last = max((n for n, step in enumerate(way) if scene.hidden(step)), default=0)
+        # they gather before the first wall they climb: from its foot on they are told to attack
+        last = max((n for n, step in enumerate(scene.ahead(way)) if scene.hidden(step)), default=0)
         if entry and tree.cost(entry[0]) is not None:
             way = tree.way(entry[0])
             last, way = len(way) - 1, way + entry[1:]
@@ -996,6 +1006,7 @@ class Strikes:
     def _go_at_him(self, s, squad, scene, press, men):
         """To the last tile out of sight on the way to him, all of them, and from there on together (_press)."""
         way, last, tree, longest = press.way, press.last, press.tree, 0
+        press.door = self._door(s, scene, way, men, squad.enemy)
         for nr in men:
             there = through(tree, tuple(s["positions"][nr]), way[: last + 1])
             longest = max(longest, len(there))
@@ -1006,10 +1017,36 @@ class Strikes:
         squad.limit = s["tick"] + int(1.5 * longest * PACE) + RESTS
         self.storms.append((squad.enemy, "begins", sorted(men), press))
 
+    def _door(self, s, scene, way, men, enemy):
+        """(A house of his behind the walls on this way to him, the ground there): told to tear it down they climb, and once they are
+        within they are told to attack him. None where that order leads them over the walls by itself, as it mostly does. But
+        the game looks for a way on foot first, and a gate of his that stands open farther off is one: they go all the way
+        around to it, it shuts before them, and they stand outside (k14_haus_als_ziel.txt)."""
+        ahead = scene.ahead(way)
+        here = ahead[-1 - min(self.ahead, len(ahead) - 1)]  # there they get the order: _step()
+        led = scene.led(here, s["lord_tiles"][enemy]) if len(ahead) < len(way) else None
+        if led is None or led.climbs:
+            return None
+        within, doors = scene.tree(way[-1], PRICE), []
+        for number, house in self._houses(s, enemy).items():
+            around = scene.spread(house, len(men))
+            # too near to a wall some of them would be sent to a tile outside
+            if around and all(within.cost(tile) is not None for tile in around):
+                around.sort(key=lambda tile: (apart(tile, here), tile))
+                doors.append((apart(around[0], here), number, around[0], around[-1]))
+        for _, number, *ends in sorted(doors)[:DOORS]:
+            if all(led and led.climbs for led in (scene.led(here, end) for end in ends)):
+                return number, within
+        return None
+
     @staticmethod
     def _in(scene, way, men):
         """The stations on the way in to his lord: as few as can be. From the last but one on they have the order to attack him, and
-        whoever has it goes on by himself when somebody has held him up (storm.py)."""
+        whoever has it goes on by himself when somebody has held him up (storm.py). Before a wall that is the last one: only
+        that order leads them over it."""
+        ahead = scene.ahead(way)
+        if len(ahead) < len(way):
+            return [*scene.stations(ahead, PRICE * men, math.inf), way[-1]]
         return scene.stations(way, PRICE * men, math.inf) or [way[-1]]
 
     def _press(self, s, squad):
@@ -1046,7 +1083,8 @@ class Strikes:
             if not (together or found_out or (others and others.runs)):
                 return None
         if press.far is None:
-            press.far = scene.to_go(press.entry[-1])
+            over = len(scene.ahead(press.entry)) < len(press.entry)
+            press.far = scene.to_go(press.entry[-1], climbs=over)
         troop = [
             (self._gone(press, positions[nr], reach), health.get(nr, FULL)) for nr in squad.units
         ]
@@ -1088,6 +1126,7 @@ class Strikes:
         if tuple(here) in reach:
             return len(press.entry) - 1
         near = min(range(len(press.entry)), key=lambda n: (apart(press.entry[n], here), -n))
+        near = press.entry.index(press.entry[near])
         left, from_there = press.far.cost(here), press.far.cost(press.entry[near])
         if left is None or from_there is None:
             return near - apart(press.entry[near], here)

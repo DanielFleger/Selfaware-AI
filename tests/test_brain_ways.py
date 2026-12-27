@@ -728,7 +728,9 @@ def test_the_gates_and_bridges_of_everybody_else():
     m, _ = behind_the_gate(owner=4)
     gate = {ways.cell(spot(x, y)) for x in range(2, 7) for y in range(1, 6)}
     assert m.gates({2, 3}) == gate and m.gates({2, 4}) == set()
-    m.build(buildings((9, 4, GATE, spot(2, 1)), (8, 4, BRIDGE, spot(3, 7)), (7, 4, KEEP, spot(20, 20))))
+    m.build(
+        buildings((9, 4, GATE, spot(2, 1)), (8, 4, BRIDGE, spot(3, 7)), (7, 4, KEEP, spot(20, 20)))
+    )
     bridge = {ways.cell(spot(x, y)) for x in range(3, 8) for y in range(7, 12)}
     assert m.gates({2, 3}) == gate | bridge
 
