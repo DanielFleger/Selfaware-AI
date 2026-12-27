@@ -4720,7 +4720,8 @@ def test_her_assassins_set_off_together_from_station_to_station_and_she_says_so_
     assert (told["to"], sent["gather"]) == (list(way[0]), list(way[-1]))
     front = p.fronts[2]  # for her other places: six of them are on their way to him
     ((ticks, number),) = front.comes[1]
-    assert front == Front({1: 6}, {}, {}, comes={1: [(ticks, 6)]}) and ticks > 0 and number == 6
+    assert front._replace(home=None) == Front({1: 6}, {}, {}, comes={1: [(ticks, 6)]})
+    assert ticks > 0 and number == 6 and front.home.men == 0
 
 
 def test_who_goes_at_his_houses_until_the_others_come_for_his_lord_says_so():

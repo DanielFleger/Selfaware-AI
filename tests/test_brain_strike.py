@@ -2245,12 +2245,14 @@ def test_what_her_other_places_tell_her():
             wounds={HIS: 500},
             comes={HIS: [(300, 2)]},
             opens=(HIS,),
+            home=strike.joint.Home(4, OUT),
         ),
         6: front(out={HIS: 3}, beside={HIS: 0.5}, storms={HIS: too}, wounds={HIS: 70}),
     }
     s = strike.heard(fronts, 2)
     assert s["struck"] == {HIS: 10, OTHER: 1} and s["wounds"] == {HIS: 570}
     assert s["beside"] == {HIS: 2.5} and s["comes"] == {HIS: [(300, 2)]} and s["opens"] == {HIS}
+    assert s["homes"] == {3: strike.joint.Home(4, OUT)}
     those = s["stormed"][HIS]
     assert (those.men, those.runs) == (8, True)
     assert those.chance == pytest.approx(0.6) and those.tiles == [OUT] * 5 + [(1, 1)] * 3
@@ -2265,8 +2267,77 @@ def test_those_of_her_other_places_who_are_on_the_way_are_worth_waiting_for():
     assert "strike_holds" not in why(orders) and strikes.storms == []
     # and what she tells the others of hers who are on the way
     walks = on_the_way(ring(4, (190, 200)))
-    ((ticks, number),) = walks.front({"positions": ring(4, (190, 200))}).comes[HIS]
+    ((ticks, number),) = walks.front(picture(ring(4, (190, 200)))).comes[HIS]
     assert number == 4 and ticks == pytest.approx(25 * strike.WALK)
+
+
+# --- all her places at one lord (joint.py) ---
+
+ELSEWHERE = (160, 215)  # the keep of her other place
+NOBODY_COMES = {"gold": 0, "income": 0.0, "fire": 0, "arrivals": None}
+
+
+def test_what_a_place_tells_the_others_of_those_at_its_keep():
+    alone = aims.Plan(None, goes_for("lord", 9), 9, 1.0, rate=0.4)
+    strikes, _ = planned(alone)
+    men = {101: HOME, 102: HOME, 103: OUT}  # the third is far from it
+    s = picture(men, means=NOBODY_COMES, health={101: aims.FULL, 102: aims.FULL / 2})
+    way = strikes.aims.way(s, HIS, HOME)
+    strikes.decide(s)
+    assert way and strikes.front(s).home == (1.5, HOME, NOBODY_COMES, (HIS,), 0.4, None)
+    # a castle that slaves have to open first is nothing the others can count on
+    strikes.aims.ways[HIS] = (LATE, LORD_AT, way._replace(opening=object()))
+    assert strikes.front(s).home.reaches == ()
+
+
+def test_the_storm_she_wants_all_of_them_for_stays_said_while_her_men_are_on_the_way(monkeypatch):
+    every = goes_for("lord", 8)._replace(every=20)
+    monkeypatch.setattr(strike.joint, "plan", lambda *_a: aims.Plan(None, every, 8, 1.0))
+    strikes, _ = planned(aims.Plan())
+    men = ring(8, HOME)
+    s = picture(men, homes={3: strike.joint.Home(11, ELSEWHERE, None, (HIS,))})
+    assert strikes.decide(s) == [] and strikes.front(s).home.says == HIS
+    s = picture(men, homes={3: strike.joint.Home(12, ELSEWHERE, None, (HIS,))}, tick=LATE + 30)
+    ((units, *_, enemy),) = strikes.decide(s)
+    assert (units, enemy) == (sorted(men), HIS), "all of them are there now"
+    strikes.planned = None
+    assert strikes.front(s).home.says == HIS and strikes.front(s).home.men == 0
+    assert strikes.front(dict(s, keeps={ME: HOME})).home.says is None, "he has fallen"
+
+
+def test_two_places_go_at_one_lord_together_whom_neither_would_go_at_alone():
+    x, y = LORD_AT
+    foes = {500 + n: (SPEARMAN, (x - 3 + n % 6, y + 2 + n // 6)) for n in range(60)}
+    more = dict(means=NOBODY_COMES, stake=2000, enemy_lords={HIS: HIS_LORD})
+
+    def match(*numbers):
+        """{place: (the tick at which its men set off, what for)} within a few reckonings of theirs."""
+        places = {
+            place: (strike.Strikes(), at, dict.fromkeys(range(100 * place, 100 * place + n), at))
+            for place, at, n in zip((ME, 3), (HOME, ELSEWHERE), numbers, strict=True)
+        }
+        fronts, went = {}, {}
+        for tick in range(LATE - strike.SURVEY, LATE + 3 * strike.SURVEY, strike.SURVEY // 4):
+            for place, (strikes, at, men) in places.items():
+                if place in went:
+                    continue
+                keeps = {place: at, HIS: KEEP, OTHER: FAR}
+                s = picture(men, foes, tick=tick, me=place, home=at, keeps=keeps, **more)
+                s.update(strike.heard(fronts, place))
+                strikes.offer(s)  # whom she raises is asked before anybody is there (army.py)
+                if tick >= LATE:
+                    strikes.decide(s)
+                fronts[place] = strikes.front(s)
+                if strikes.sent:
+                    went[place] = tick, strikes.sent[0].aim.what
+        return went
+
+    both = match(12, 13)
+    assert {what for _, what in both.values()} == {"lord"} and len(both) == 2
+    first, second = (tick for tick, _ in both.values())
+    assert abs(first - second) <= strike.SURVEY // 4
+    for alone in (match(12, 0), match(0, 13)):
+        assert "lord" not in {what for _, what in alone.values()}
 
 
 def test_who_is_wounded_counts_for_what_he_has_left():
@@ -2307,7 +2378,7 @@ def test_the_wounds_of_a_lord_stay_when_a_storm_is_over_and_her_other_places_hea
         strikes.decide(picture(at, tick=storm.tick + later, **s))
     # four of them stood beside him for 64 ticks, and since some moment in the 32 before the first of these looks
     struck = 4 * (64 + 16) * blow
-    assert strikes.aims.wounds == {HIS: struck} == strikes.front({"positions": at}).wounds
+    assert strikes.aims.wounds == {HIS: struck} == strikes.front(picture(at, **s)).wounds
     assert strikes.squads[0].storm.left == 105000 - struck
     # what the men of her other places have taken off him counts, too: each of them reckons its own blows
     strikes.decide(picture(at, tick=storm.tick + 96, wounds={HIS: 30000}, **s))

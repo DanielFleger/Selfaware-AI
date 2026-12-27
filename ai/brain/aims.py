@@ -140,6 +140,7 @@ class Aim(typing.NamedTuple):
     lost: float = 0.0  # how many of them fall on average
     waits: float = 0.0  # the ticks until she has so many
     slaves: int = 0  # so many slaves go with them, who open his castle first (sappers.py)
+    every: int = 0  # with so many of all her places at the same time (joint.py), 0 when these go by themselves
 
     @property
     def rate(self):
@@ -175,13 +176,14 @@ class Plan(typing.NamedTuple):
     """What her men at home do. `now`: they set off for this, None when it is worth more to wait; `more`: what the others go at,
     who are there beyond that or still have to come; `men`: how many she wants to have at home for all of it, 0 when nobody is
     missing; `gain`: the gold for a tick those who are missing bring; `slaves`: how many of these she wants to have there, 0
-    when none is missing."""
+    when none is missing; `rate`: the gold for a tick of all of it."""
 
     now: Aim | None = None
     more: Aim | None = None
     men: int = 0
     gain: float = 0.0
     slaves: int = 0
+    rate: float = 0.0
 
 
 def apart(one, other):
@@ -683,7 +685,7 @@ class Aims:
         men = more.men + (now.men if now else 0) if more else 0
         slaves = more.slaves + (now.slaves if now else 0) if more else 0
         men, slaves = men if men > have else 0, slaves if slaves > spades else 0
-        return Plan(now, more, men, max(0.0, total - now_best), slaves)
+        return Plan(now, more, men, max(0.0, total - now_best), slaves, total)
 
     @staticmethod
     def meanwhile(s, later, offers, have):

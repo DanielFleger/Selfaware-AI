@@ -67,6 +67,7 @@ def _beside(name):
 aims = _beside("aims")
 battle = _beside("battle")
 hunt = _beside("hunt")
+joint = _beside("joint")
 march = _beside("march")
 raid = _beside("raid")
 wave = _beside("wave")
@@ -284,15 +285,19 @@ class Front(typing.NamedTuple):
     wounds: dict = {}  # enemy -> the health they have taken off his lord
     comes: dict = {}  # enemy -> [(in how many ticks, how many)] of those who are on the way to his castle
     opens: tuple = ()  # the enemies whose castles slaves of hers are opening for them
+    home: joint.Home | None = None  # who waits at its keep, for a storm of all her places
 
 
 def heard(fronts, me):
     """What the Fronts of her places ({place: Front}) tell the one that is `me`, as Strikes takes it of a picture."""
     s = {"struck": {}, "beside": {}, "stormed": {}, "wounds": {}, "comes": {}, "opens": set()}
+    s["homes"] = {}
     for place, front in sorted(fronts.items()):
         if place == me:
             continue
         s["opens"].update(front.opens)
+        if front.home:
+            s["homes"][place] = front.home
         for name, his in (
             ("struck", front.out),
             ("wounds", front.wounds),
@@ -381,6 +386,7 @@ class Strikes:
         # enemy -> (when, how many, the gold for a tick) of those who thought last at his castle of what is worth it there
         self.found = {}
         self.planned = None  # (tick, how many stood at her keep, aims.Plan) of the last reckoning
+        self.alone = 0.0  # the gold for a tick of the best she could do by herself then (joint.py)
         self.stood = (
             None  # which enemies there were at that reckoning, and at whom others were already
         )
@@ -489,7 +495,19 @@ class Strikes:
             squad.enemy: self.on_the_way_to(squad.enemy, positions, health) for squad in self.squads
         }
         storms = self.storms_at(positions, health)
-        return Front(out, beside, storms, dict(self.aims.wounds), comes, tuple(self.sappers))
+        wounds, opens = dict(self.aims.wounds), tuple(self.sappers)
+        return Front(out, beside, storms, wounds, comes, opens, self._home(s))
+
+    def _home(self, s):
+        """Who waits at her keep, whom she can raise, and what they are for (joint.Home). The storm she wants all her places for
+        stays said while her own part of it is on the way."""
+        plan = self.planned[2] if self.planned else None
+        aims_ = [plan.more] if plan and plan.more else []
+        aims_ += [squad.aim for squad in self.squads if squad.aim and squad.enemy in s["keeps"]]
+        says = next((aim.enemy for aim in aims_ if aim.every), None)
+        men = strength(self._near(s), s.get("health", {}))
+        ways = {enemy: way for enemy, (_, _, way) in self.aims.ways.items() if way and not way.opening}
+        return joint.Home(men, tuple(s["home"]), s.get("means"), tuple(ways), self.alone, says)
 
     def claims(self):
         """The houses they go at, for the slaves of all her places: {house number: 1.0}."""
@@ -504,8 +522,8 @@ class Strikes:
 
     def plan(self, s):
         """What her men at home do next (aims.Plan), None before the map and the lists are there. Reckoned anew every SURVEY
-        ticks, when one of them is gone, when a lord has fallen, and when others have set off for an enemy, are at his lord or have
-        left him."""
+        ticks, when one of them is gone, when a lord has fallen, when others have set off for an enemy, are at his lord or have
+        left him, and when she is told to go at a lord with all of her places."""
         near = self._near(s)
         have = round(strength(near, s.get("health", {})))
         if s.get("houses") is None or s.get("scene") is None:
@@ -518,6 +536,7 @@ class Strikes:
         stands = (
             {enemy for enemy in s["enemies"] if enemy in s["keeps"]},
             {(enemy, men > 0, gone > 0) for enemy, (men, gone) in there.items()},
+            joint.said(s),
         )
         if (
             self.planned is None
@@ -526,7 +545,10 @@ class Strikes:
             or stands != self.stood
         ):
             now = dict(s, opens=self._opens(s), spades=self._spades(s))
-            self.planned = s["tick"], have, self.aims.choose(now, have, there)
+            alone = self.aims.choose(now, have, there)
+            self.alone = alone.rate
+            plan = joint.plan(aims, self.aims, now, have, there, alone)
+            self.planned = s["tick"], have, plan
             self.stood = stands
         return self.planned[2]
 
@@ -677,6 +699,9 @@ class Strikes:
         if plan.now or not plan.more:
             return plan.now
         there = have >= plan.men and len(self._spades(s)) >= plan.slaves
+        if plan.more.every:  # all of her places at once
+            out = self._others(s).get(plan.more.enemy, aims.NOBODY).men
+            there = joint.all_there(s, plan.more, have, out)
         return plan.more if there else None
 
     def _open(self, s):
