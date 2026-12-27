@@ -61,12 +61,14 @@ FIGHT = assassin.FIGHT
 
 # So many times the losses she reckons did the storms cost, from good luck to bad: who stands 1.2 times of them and still fells his
 # lord does it in 10 of 100 cases, with the next ones in 30, 50, 70 and 90. source: storms played in the game itself. In 77 trials
-# at one saved castle (belege/2026-12-27_klicken/eichung_v2.txt) they cost 0.94, 1.05, 1.31, 1.46 and 1.74 times as much. In whole
-# matches it is more, 1.07 to 2.18 times, 1.83 in the middle of seven (eichung_partie.txt there, probes 21 to 23): from the
-# order to the first blow 6 of his men became 23, 11 became 18, 11 became 16 and 3 became 11. So these are the trials'
-# numbers times about 1.35 - own choice SAI 27.12.2026, seven are few. Until then replays had said 0.93 to 1.55: of the ten first
-# storms of the probes 18 to 23, each of them 80 or 100 of 100 to her, four brought him down
-LUCK = (1.2, 1.5, 1.75, 2.0, 2.4)
+# at one saved castle (belege/2026-12-27_klicken/eichung_v2.txt) they cost 0.94, 1.05, 1.31, 1.46 and 1.74 times as much. These
+# numbers are those of twelve storms since her men strike every 8 ticks (hands.Press): 1.00, 1.06, 1.38 and 2.07 in the probes 24 and
+# 25 by her own record, 1.08 to 1.88 in eight trials at a Wolf and a Saladin (belege/2026-12-27_klettern/ergebnisse,
+# k75_vorhersage_gegen_echte_stuerme.txt). Twelve are few, but the next three, in probe 36, change little: with 0.82, 1.15 and 2.62
+# it is 1.02, 1.15, 1.19, 1.41 and 1.99. Seven storms before them, probes 21 to 23, had cost 1.83 times as much in the middle
+# (belege/2026-12-27_klicken/eichung_partie.txt); with the trials' numbers times 1.35 she never went at a strong lord early, and in 32
+# matches against two Snakes played anew the first lord fell 290 ticks later than with these (give or take 85; k76_schlangen.txt)
+LUCK = (1.05, 1.15, 1.2, 1.4, 1.9)
 # The same for what a storm that runs has still before it: then she sees who stands there. source: eichung_laufend.txt in the same
 # folder - 1,149 looks at the 92 trials. With the numbers used until then, 0.67 to 1.87, she said 19, 39, 59 and 80 of 100, and
 # he fell in 17, 37, 57 and 84
@@ -113,10 +115,11 @@ FAR = 80  # source: own choice SAI 27.12.2026, not measured - Daniel's to decide
 HANGS = 4
 SAME = 4  # source: own choice SAI 27.12.2026 - so many tiles more on the way to one are as good as less
 TRIES = 4  # source: own choice SAI 27.12.2026 - so many of the tiles to gather on does she follow the game's way from
-# For so many ticks at least she has to have looked at a castle before the pace it grows at counts in full (growth)
-WATCHED = (
-    1600  # source: own choice SAI 27.12.2026, not measured - Daniel's to decide: two game months
-)
+# In so many ticks a castle gets half of what it got in as many before (growth). source: belege/2026-12-27_klettern/ergebnisse,
+# k69_starke_lords.txt - four matches against a Wolf and a Saladin, asked before tick 3,500 for 1,500, 2,500 and 4,000 ticks ahead: this is
+# off by 1.3, 0.8 and 1.3 who fight hand to hand and by 4.4, 5.6 and 5.4 shooters. The pace since her first look, kept up, was off by 3.9, 6.1
+# and 10.6, and by 8.9, 12.5 and 17.2, all of them too many: these lords buy most of theirs with the gold they start with
+WATCHED = 1600
 MOVED = 3  # source: own choice SAI 27.12.2026 - and when his lord stands so many tiles from where he stood then
 MEN = 4  # source: ai/brain/strike.py MEN - so many men at most at one house
 LEAST = 2  # source: the same (LEAST)
@@ -313,8 +316,9 @@ class Aims:
         # her own storms: so many times the losses she had reckoned. The list itself: her other places learn into it, too
         self.learnt = [] if learnt is None else learnt
         self.ways = {}  # enemy -> (tick, where his lord stood, the Way from her keep or None)
-        # enemy -> (tick, how many who fight hand to hand, how many shooters) stood at his castle when she first looked at it
-        self.first = {}
+        # enemy -> [(tick, how many who fight hand to hand, how many shooters)] stood at his castle: all she has seen in the last
+        # WATCHED ticks, and what she saw before that last
+        self.looks = {}
         self.bare = {}  # enemy -> until when no wave at his houses is thought worth it from afar: on the spot none was
         # enemy -> the health her own men have taken off his lord. It does not come back: in the game's code only a power of
         # Crusader Extreme gives health back (0x004A36B0, called at 0x00459E40), and in 34 records no wounded soldier got
@@ -471,19 +475,23 @@ class Aims:
     def growth(self, s, enemy, then):
         """(how many more who fight hand to hand stand at his castle at the tick `then`, so many times the shooters who stand there
         now). The castle of a Snake grows as those in the matches against one did (raid.garrison). Of no other lord she has such a
-        table: his grows on at the pace it has shown since she first looked at it. With the Snake's table for everybody she waited for
-        a hundred men at a Wolf and a Saladin, who have next to all of theirs by tick 2,100 (belege/2026-12-25_eroeffnung/probe,
-        probe 28); session WEG measured there that who stands at the castle now tells far better who will (k69)."""
+        table: in the next WATCHED ticks his gets half of what it got in the last, then half of that, and so on. With the Snake's table
+        for everybody she waited for a hundred men at a Wolf and a Saladin, who have next to all of theirs by tick 2,100
+        (belege/2026-12-25_eroeffnung/probe, probe 28)."""
         now, kinds = s["tick"], (s.get("defence_kinds") or {}).get(enemy, {})
         fight = {kind: n for kind, n in kinds.items() if kind in FIGHT["health"] and kind != LORD}
         shoot = sum(n for kind, n in fight.items() if kind in assassin.SHOOTERS)
         here = sum(fight.values()) - shoot, shoot
-        since, *first = self.first.setdefault(enemy, (now, *here))
+        looks = self.looks.setdefault(enemy, [])
+        if not looks or looks[-1][0] < now:
+            looks.append((now, *here))
+        while len(looks) > 1 and looks[1][0] <= now - WATCHED:
+            looks.pop(0)
         if enemy in s.get("snakes", ()):
             more = [raid.garrison(kind, then) - raid.garrison(kind, now) for kind in (False, True)]
         else:
-            ahead = max(0, then - now) / max(WATCHED, now - since)
-            more = [max(0, has - had) * ahead for has, had in zip(here, first, strict=True)]
+            comes = 1 - 0.5 ** (max(0, then - now) / WATCHED)
+            more = [max(0, has - had) * comes for has, had in zip(here, looks[0][1:], strict=True)]
         return more[0], 1 + more[1] / max(1, shoot)
 
     @staticmethod
