@@ -133,6 +133,10 @@ EVENTS = (
     "strike_hunt",  # the assassins "units" go together at some soldiers of a place who stand away from the others: "goals" are
     # these, [number, type]; "worth" is the gold they have cost him, "gold" what she reckons with after her losses, "fall" how
     # many of hers that costs, "ticks" how long it takes
+    "strike_thinks",  # what she weighed for the assassins "units" before the castle of the place "against", gold for 100 ticks each: all
+    # of them at his lord "now", or "later" with those who are still coming ("comes": [ticks, men] each); a "wave" at his houses, a
+    # "hunt" of his soldiers, or "elsewhere". Of the storm now: the "chance", the "fall" and the "ticks", None when there is
+    # no way in, and as many "men" would go in, with those of her other places. "does": what she did then (DOES)
     "strikes",  # what her strikes have come to since the match began: "sent" assassins set off, "lost" fell; "razed": the
     # houses they felled, [building type, number] each, together "worth" so much gold
     "pressed",  # her quick hand (ai/hands/hands.py, Press): since her last look these "units" were held up on their way and heard
@@ -270,6 +274,13 @@ CHAINS = (
     "bows",
     "spears",
 )  # the wares her chains of workplaces end in: ai/brain/works.py, CHAINS and NAMES
+DOES = (  # what her men do after she has weighed it (strike_thinks): ai/brain/strike.py, Thought
+    "wait",
+    "storm",
+    "wave",
+    "hunt",
+    "leave",
+)
 HOWS = (
     "told",  # Daniel named the place when he started her
     "record",  # the record of the match names it
@@ -285,15 +296,15 @@ WORDS = frozenset(
     wheat bread fruit ale flour bows spears crossbows months_left short before
     stockpile granary quarter fields lost goals ticks sent lit spread fall believed gather razed blocks armoury
     huts seconds questions waited fighters parts lists books ground recruits workshops defences market
-    aim choices chance luck health gate line moat climbs lane runs""".split()
+    aim choices chance luck health gate line moat climbs lane runs now later wave hunt elsewhere comes men does""".split()
 )
 TEXTS = frozenset(
     """kind language match time_utc written_by commit instance folder name version map wanted answer result
-    how columns verb mode reason purpose chain why aim""".split()
+    how columns verb mode reason purpose chain why aim does""".split()
 )  # the only fields that may hold text; every other field holds numbers, lists or further fields
 FIELDS = {  # what a line of each kind may carry beside its kind
     "header": "format language match time_utc written_by commit game map seed seat tick places".split(),
-    "event": "tick name place how human_entry current_ai home reach trees costs segment parent prices stone iron months worth before stockpile granary quarter fields lost units against goals ticks gold sent lit spread fall believed gather razed blocks armoury huts places seconds questions waited fighters parts aim chance choices luck health gate line moat climbs times lane".split(),
+    "event": "tick name place how human_entry current_ai home reach trees costs segment parent prices stone iron months worth before stockpile granary quarter fields lost units against goals ticks gold sent lit spread fall believed gather razed blocks armoury huts places seconds questions waited fighters parts aim chance choices luck health gate line moat climbs times lane now later wave hunt elsewhere comes men does".split(),
     "decision": "tick wanted purpose because around place answer".split(),
     "outcome": "tick order_tick wanted place unit_type number ware result".split(),
     "order": "tick verb mode purpose units around to target building unit_type number level ware because answer aim runs".split(),
@@ -351,6 +362,8 @@ def check(line):
             raise ValueError("%r is no %s of a record's %s" % (line.get(field), field, kind))
     if "how" in line and line["how"] not in HOWS:
         raise ValueError("%r is no way she comes to a place (HOWS)" % (line["how"],))
+    if "does" in line and line["does"] not in DOES:
+        raise ValueError("%r is nothing her men do before his castle (DOES)" % (line["does"],))
     if "mode" in line and line["mode"] not in MODES:
         raise ValueError("%r is no way her council plays (MODES)" % (line["mode"],))
     # nothing without a purpose (Daniel 24.12.2026: "die einheiten haben ja eine intention ... Genauso auch alle

@@ -77,7 +77,7 @@ def test_who_stands_away_from_the_others_is_worth_what_he_has_cost_less_what_it_
     # to the tile from which they strike him, the last hidden one of it, and the ticks there and until they think again
     assert one.way[-1] == (38, 0) and one.last == 10
     fight = hunt.clash(6 * FULL, {SPEARMAN: 1}, {})[1]
-    assert one.ticks == pytest.approx(38 * PACE + fight + hunt.wave.AFTER)
+    assert one.ticks == pytest.approx(hunt.LONGER * (38 * PACE + fight + hunt.wave.AFTER))
 
 
 def test_those_who_stand_near_each_other_are_one_goal_and_who_sees_them_comes_too():
@@ -139,13 +139,27 @@ def test_they_are_told_to_go_at_the_first_of_them_first():
     assert first.at == (2, 3, 1)
 
 
+def test_a_hunt_takes_longer_and_costs_more_than_its_fights(monkeypatch):
+    """In 50 hunts of her probes his soldiers did not stand and wait (jagd_bis_sturm.txt)."""
+    foes = {nr: (SWORDSMAN, 60) for nr in range(2)}
+    (real,) = hunts(foes)
+    # two at one swordsman lose about one: more than twice as many as they are do not fall
+    (all_,) = hunts({1: (SWORDSMAN, 40)}, men=2)
+    monkeypatch.setattr(hunt, "LONGER", 1.0)
+    monkeypatch.setattr(hunt, "DEARER", 1.0)
+    (plain,) = hunts(foes)
+    assert (real.ticks, real.lost) == pytest.approx((1.8 * plain.ticks, 2.2 * plain.lost))
+    assert plain.gain - real.gain == pytest.approx(hunt.GOLD * (real.lost - plain.lost))
+    assert all_.lost == 2 * FULL
+
+
 def test_the_shooters_shoot_while_they_fight_too_but_not_where_nobody_sees_them():
     farther = {80 + n: (90, 0) for n in range(4)}
     quiet, shot = (hunts({1: (SWORDSMAN, 60)}, line=Line(57, who))[0] for who in ({}, farther))
     fight = hunt.clash(6 * FULL, {SWORDSMAN: 1}, {})[1]
     # one tile of the way in and out lies before their eyes, and the one where they fight
     takes = volley.alone(Line(shooters=farther).sees((58, 0)), 6)
-    assert shot.lost - quiet.lost == pytest.approx((2 * PACE + fight) * takes)
+    assert shot.lost - quiet.lost == pytest.approx(hunt.DEARER * (2 * PACE + fight) * takes)
     assert hunts({1: (SWORDSMAN, 60)}, line=Line(60, farther))[0].lost == quiet.lost
 
 
@@ -164,7 +178,8 @@ def test_the_way_from_one_to_the_next_takes_them_time_under_fire():
     fights = [hunt.clash(men * FULL, his, {})[1] for men in (2, 4)]
     # half of them stand four tiles away from the first: once two tiles for the mean man of two, for four not at all
     way = 58 * PACE + hunt.wave.AFTER
-    assert [two.ticks, four.ticks] == [pytest.approx(way + fights[0] + 2 * PACE), way + fights[1]]
+    takes = [way + fights[0] + 2 * PACE, way + fights[1]]
+    assert [two.ticks, four.ticks] == pytest.approx([hunt.LONGER * ticks for ticks in takes])
     farther = {80 + n: (90, 0) for n in range(4)}
     shot = hunts(foes, men=2, line=Line(57, farther))[0]
     takes = volley.alone(Line(shooters=farther).sees((58, 0)), 2)

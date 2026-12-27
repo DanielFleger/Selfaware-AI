@@ -3501,6 +3501,8 @@ class Player:
             )
         for enemy, units, found in strikes.hunts:
             self.hunts_out(tick, picture, enemy, units, found)
+        for enemy, thought in strikes.thoughts:
+            self.thought(tick, enemy, thought)
         over = {squad.enemy: len(squad.units) for squad in strikes.squads if squad.over}
         for enemy in sorted(set(over) - self.over_at):
             self.say(
@@ -3530,6 +3532,28 @@ class Player:
             lost=tally["lost"],
             razed=sorted(map(list, tally["razed"].items())),
             worth=worth,
+        )
+
+    def thought(self, tick, enemy, thought):
+        """What she weighed for her assassins before his castle (ai/brain/strike.py, Thought), for the record only. In team probe 65
+        (27.12.2026) 54 of them stood before Saladin's castle for 11,000 ticks, and nothing told why they did not go in."""
+        press = thought.press
+        self.note(
+            "event",
+            tick,
+            name="strike_thinks",
+            units=thought.units,
+            against=enemy,
+            **{
+                name: round(100 * getattr(thought, name), 1)
+                for name in ("now", "later", "wave", "hunt", "elsewhere")
+            },
+            comes=[[round(ticks), round(men, 1)] for ticks, men in thought.comes],
+            chance=round(press.reckoned[1], 2) if press else None,
+            fall=round(press.reckoned[2], 1) if press else None,
+            ticks=round(press.ticks) if press else None,
+            men=round(sum(left for _, left in press.men) / army.strike.FULL, 1) if press else None,
+            does=thought.does,
         )
 
     def hunts_out(self, tick, picture, enemy, units, found):
@@ -3707,7 +3731,8 @@ class Player:
                         ("%.1f" % press.luck).replace(".", ","),
                     )
                 )
-                lesson = {"game": self.game_key, "tick": tick, "storm": press.luck}
+                luck = army.strike.aims.as_of_few(press.luck, press.men)
+                lesson = {"game": self.game_key, "tick": tick, "storm": luck}
                 lesson["reckoning"] = army.strike.aims.RECKONING
                 remember(self.experience, lesson)
             self.say("Takt %d: %s" % (tick, line))

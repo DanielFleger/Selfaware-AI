@@ -4874,6 +4874,10 @@ def test_a_hunt_for_soldiers_who_stand_away_is_said_and_noted_once():
     assert noted["fall"] >= 0 and noted["ticks"] > 0
     # she says it once, not again with each of their orders
     assert not [text for text in said if "strike_hunts" in text]
+    # and what she held against each other is in the record
+    (thinks,) = [event for event in notes.of("event") if event["name"] == "strike_thinks"]
+    assert (thinks["does"], thinks["against"], thinks["units"]) == ("hunt", 1, noted["units"])
+    assert thinks["hunt"] > max(thinks["now"], thinks["later"], thinks["wave"]) and "ticks" in thinks
 
 
 def test_when_they_set_off_for_his_lord_she_says_how_likely_he_falls_and_what_else_there_was(

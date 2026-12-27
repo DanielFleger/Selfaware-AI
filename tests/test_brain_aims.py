@@ -83,9 +83,9 @@ def guard(number, kind=SPEARMAN, first=500, around=LORD_AT):
     return {first + n: (kind, (x - 3 + n % 6, y + 2 + n // 6)) for n in range(number)}
 
 
-def under_fire():
+def under_fire(archers=5):
     """Twelve tiles in to his lord, and five archers six tiles from each of them."""
-    archers = {nr: (ARCHER, 6) for nr in range(5)}
+    archers = {nr: (ARCHER, 6) for nr in range(archers)}
     return storm.Storm([archers] * 12, [True] * 12, [], aims.FIGHT, ASSASSIN, LORD)
 
 
@@ -458,6 +458,52 @@ def test_what_a_storm_brings_is_the_mean_of_good_luck_and_bad(how, cases):
     assert chances == sorted(chances) and chances[0] < 0.1 and chances[-1] >= 0.9
 
 
+@pytest.mark.parametrize("how", [{}, {"runs": True}, {"planned": True}])
+def test_the_more_go_at_him_together_the_better_it_goes_for_what_she_reckons(how):
+    """In 53 storms at a Wolf or a Saladin he fell to 23 of 23 troops of 45 men and more she did not call back, and to 5 of 7 of 30 to
+    44 (sturm_nach_groesse.txt)."""
+    reckoning = aims.Aims()
+    few, many = reckoning.cases(aims.FEW, **how), reckoning.cases(aims.MANY, **how)
+    assert few == reckoning.cases(1, **how) and many == reckoning.cases(200, **how)
+    on_the_way = aims.ON_THE_WAY if "planned" in how else 1
+    assert many == pytest.approx([on_the_way * case for case in aims.OF_MANY])
+    between = reckoning.cases((aims.FEW + aims.MANY) / 2, **how)
+    assert between == pytest.approx(
+        [(one + other) / 2 for one, other in zip(few, many, strict=True)]
+    )
+    # and what her own storms have taught her moves both
+    worse = aims.Aims([2 * aims.LUCK[2]] * 40).cases(aims.MANY, **how)
+    assert worse == pytest.approx([2 * case for case in many])
+
+
+def test_a_storm_that_began_with_many_goes_on_as_one_of_many():
+    """While it runs they become fewer: that does not make it one of a few men."""
+    reckoning, castle = aims.Aims(), under_fire()
+    men = [(6, assassin.FULL)] * castle.needed(aims.RUNS[1])
+    alone, of_many = (reckoning.expect(castle, men, 1000, True, began=n)[1] for n in (0, aims.MANY))
+    assert alone < 0.7 and of_many > 0.8
+
+
+def test_she_needs_no_more_men_than_he_falls_to_when_so_many_go():
+    """More men have better luck: she looks for the fewest to whom he falls with the luck that so many have."""
+    reckoning, castle = aims.Aims(), under_fire(archers=25)
+    needs = reckoning.needs(castle, HIS)
+    assert needs[0] < aims.MANY and needs[-1] > aims.FEW, needs
+    for case, (men, share) in enumerate(zip(needs, aims.HIDDEN, strict=True)):
+        falls = [
+            castle.falls(n, reckoning.cases(n, planned=True)[case], share) for n in (men - 1, men)
+        ]
+        assert falls == [False, True], case
+
+
+def test_what_a_storm_of_many_teaches_is_told_as_one_of_few():
+    """So that a storm of sixty that went as such storms go does not make her careless with ten."""
+    full = assassin.FULL
+    few, many = [(0, full)] * aims.FEW, [(0, full)] * aims.MANY
+    assert aims.as_of_few(1.5, few) == 1.5
+    assert aims.as_of_few(aims.OF_MANY[2], many) == pytest.approx(aims.LUCK[2])
+
+
 def test_how_likely_he_falls_does_not_jump_from_one_case_of_luck_to_the_next():
     # he falls in three cases, the third time to the last of them, the fourth time he has hardly anything left, or nearly all
     barely, clearly = [0.6, 0.4, 0.01, -0.5, -0.9], [0.6, 0.5, 0.4, -0.01, -0.5]
@@ -504,16 +550,15 @@ def test_men_who_are_there_already_leave_less_to_do():
         (0, [PLENTY], 0),
         (10, [PLENTY], 600),  # ten men cost 600, one gold a tick
         (10, [PLENTY, PLENTY], 300),
-        (
-            10,
-            [PLENTY | {"jobs": 0.5}],
-            500,
-        ),  # by then the peasants work, but one man comes in 50 ticks
+        # by then the peasants work, but one man comes in 50 ticks
+        (10, [PLENTY | {"jobs": 0.5}], 500),
         (10, [PLENTY | {"income": 0.0, "jobs": 0.2}], 3000),
-        (99, [PLENTY | {"income": 0.1}], aims.PAYS_BACK),  # what they cost has come back by then
-        (1, [PLENTY | {"income": 0.0}], aims.PAYS_BACK),
-        (1, [PLENTY | {"arrivals": None}], aims.PAYS_BACK),
-        (1, [], aims.PAYS_BACK),
+        (99, [PLENTY | {"income": 0.1}], 59400),
+        # some gold always comes in, sooner or later
+        (1, [PLENTY | {"income": 0.0}], 60 / aims.POOR),
+        (1, [PLENTY | {"arrivals": None}], 60),  # and peasants come again
+        (1, [], 60 / aims.POOR),
+        (99, [], 99 * 60 / aims.POOR),  # the more fall, the longer it takes
     ],
 )
 def test_how_long_it_is_until_the_fallen_are_replaced(men, means, ticks):
@@ -526,6 +571,27 @@ def test_a_storm_is_as_good_as_he_has_fallen_soon():
     # every second time it works: twice as long, but they wait for the first men only once
     assert aims.over([PLENTY], 100, 2000, 0.5, 10) == 100 + 2 * (2000 + 600)
     assert aims.over([PLENTY], 100, 2000, 0.0, 10) == math.inf
+
+
+def test_she_knows_what_a_storm_from_her_keep_comes_to_and_not_one_from_the_field():
+    """strike.Strikes._anew begins anew with these."""
+    hers, foes = aims.Aims(), guard(12)
+    s = picture(foes=foes, means=PLENTY)
+    found = hers.storms(s, HIS, HOME, 8)
+    told = [(aim.men, aim.work, aim.chance, aim.lost) for aim in found]
+    assert hers.tried == {HIS: told} and len(told) > 2
+    field = (HOME[0] + 30, HOME[1])
+    assert hers.storms(s, HIS, field, 8) and hers.tried == {HIS: told}
+
+
+def test_men_in_the_field_are_weighed_like_those_at_her_keep_but_wait_for_nobody():
+    """They have to make up for whom it costs, and nobody new comes to them there."""
+    s = picture(foes=guard(12), means=None, anew=[PLENTY])
+    found = {aim.men: aim for aim in aims.Aims().storms(s, HIS, HOME, 30)}
+    aim = found[30]
+    assert max(found) == 30 and aim.waits == 0
+    worth = aims.prize(s, HIS, aims.Aims().stopped(s, HIS))
+    assert aim.rate == pytest.approx(worth / aims.over([PLENTY], 0, aim.work, aim.chance, aim.lost))
 
 
 def test_all_her_men_at_once_are_worth_more_than_a_few_now():
@@ -893,7 +959,7 @@ def test_lessons_belong_to_the_reckoning_they_were_measured_with():
         tuple(round(number) for number in castle.played(castle.fresh(men), fear, share))
         for men, fear, share in ((8, 1.0, 0.0), (12, 1.2, 0.5), (16, 1.55, 1.0), (20, 0.9, 0.5))
     ]
-    assert (aims.RECKONING, told) == (2, TOLD)
+    assert (aims.RECKONING, told) == (3, TOLD)
 
 
 TOLD = [(0, 608, 105384), (0, 544, 135645), (0, 640, 224145), (0, 464, 86594)]

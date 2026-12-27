@@ -37,9 +37,14 @@ FULL, GOLD, PACE = assassin.FULL, assassin.GOLD, assassin.PACE
 
 # Those of his who stand so near to the one they go at are at hand for the next blow. source: ai/brain/strike.py HELP
 NEAR = 8
-LONGEST = (
-    3000  # source: own choice SAI 27.12.2026 - ticks; a fight that is not over by then is lost
-)
+# source: own choice SAI 27.12.2026 - ticks; a fight that is not over by then is lost
+LONGEST = 3000
+# So many times the ticks and the losses reckoned here does a hunt really take: his soldiers do not stand and wait, and those who went
+# after them are scattered in front of his castle. source: belege/2026-12-26_raubzug/jagd_bis_sturm.txt (27.12.2026): 50 hunts of ten men and more
+# in the team probes 32 to 61, from when they began until these men stormed or 5,000 ticks had passed: 2,302 ticks instead of 1,269,
+# 5.0 men lost instead of 2.3. In team probe 61, 63 men stood ready at Saladin's castle at tick 4,829 and went after ten soldiers of his
+# instead, for 6 men by this reckoning. 25 fell, and 38 went at him 4,000 ticks later
+LONGER, DEARER = 1.8, 2.2
 
 
 class Hunt(typing.NamedTuple):
@@ -107,8 +112,9 @@ def hunts(scene, tree, lord, foes, kinds, men, luck=(1.0,)):
         if one:
             gain, lost, ticks = one
             at.sort(key=lambda nr: (aims.apart(foes[nr], foes[first]), nr))
-            ticks += (len(way) - 1) * PACE + wave.AFTER
-            found.append(Hunt(tuple(at), falls, gain, lost, ticks, way, last))
+            ticks = LONGER * (ticks + (len(way) - 1) * PACE + wave.AFTER)
+            more = min(DEARER * lost, sum(men)) - lost
+            found.append(Hunt(tuple(at), falls, gain - GOLD * more, lost + more, ticks, way, last))
     return sorted(found, key=lambda one: -one.gain / one.ticks)
 
 

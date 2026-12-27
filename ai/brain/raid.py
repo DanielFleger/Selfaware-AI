@@ -218,23 +218,29 @@ SIDE = {
 
 class House:
     """A house of an enemy: its number in the game's list, its owner, its type, its corner in the north-west, whether it
-    burns, and its health, 0 when that is not known."""
+    burns, and its health, 0 when that is not known. `part`: so much of its worth its owner feels when it is gone (felt)."""
 
-    __slots__ = ("number", "owner", "kind", "corner", "burns", "side", "health")
+    __slots__ = ("number", "owner", "kind", "corner", "burns", "side", "health", "part")
 
     def __init__(self, number, owner, kind, corner, burns=False, health=0):
         self.number, self.owner, self.kind = number, owner, kind
         self.corner, self.burns, self.side = tuple(corner), burns, SIDE.get(kind, 4)
-        self.health = health
+        self.health, self.part = health, 1.0
+
+    def felt(self, part):
+        """The same house for whom its owner feels only this part of its worth (aims.felt)."""
+        house = House(self.number, self.owner, self.kind, self.corner, self.burns, self.health)
+        house.part = part
+        return house
 
     @property
     def worth(self):
-        return WORTH.get(self.kind, 0)
+        return self.part * WORTH.get(self.kind, 0)
 
     @property
     def same(self):
         """How much of that the other houses of RECRUITS bring as well."""
-        return RECRUITS.get(self.kind, 0)
+        return self.part * RECRUITS.get(self.kind, 0)
 
 
 def houses(table, enemies):

@@ -175,7 +175,9 @@ class Storm:
         after = []  # who has won: (the step at which he is with the others again, 0, the steps left to beat him, his blow)
         alive = [man for man, health in enumerate(left) if health > 0]
         there = [man for man in alive if at[man] >= end]  # who is with the lord
-        walks = sorted(man - at[man] * TILE for man in alive if at[man] < end)  # the numbers of those who walk
+        walks = sorted(
+            man - at[man] * TILE for man in alive if at[man] < end
+        )  # the numbers of those who walk
         held = {}  # who has to beat somebody on the way: man -> [until which step, his number]
         for step in range(int(LONGEST // pace)):
             if not (there or walks or held):
@@ -321,18 +323,23 @@ class Storm:
         return self.played(self.fresh(men), fear, share)[0] <= 0
 
     def needed(self, fear=1.0, most=MOST, share=0.0, least=1, guess=0):
-        """The fewest men in full health with whom he falls, None when not even `most` do. `least`: with fewer he does not, as one
-        knows from better luck. `guess`: where she begins to look, say with what it took before: it changes how many storms are
-        played, and not what comes out, for he falls to more men whenever he falls to fewer."""
+        """The fewest men in full health with whom he falls, None when not even `most` do. `fear`: a number, or what tells it for so many
+        men - no more of it for more of them. `least`: with fewer he does not, as one knows from better luck. `guess`: where she
+        begins to look, say with what it took before: it changes how many storms are played, and not what comes out, for he
+        falls to more men whenever he falls to fewer."""
         if self.stuck:
             return None
+        feared = fear if callable(fear) else lambda _men: fear
         low, high, men, more, tried = least - 1, most + 1, min(max(least, guess), most), 1, set()
         while high - low > 1:
-            falls = self.falls(men, fear, share)
+            falls = self.falls(men, feared(men), share)
             low, high = (low, men) if falls else (men, high)
             tried.add(falls)
             if len(tried) == 2:  # between one with whom he stands and one with whom he falls
                 men = (low + high) // 2
             else:
-                men, more = max(low + 1, men - more) if falls else min(high - 1, men + more), 2 * more
+                men, more = (
+                    max(low + 1, men - more) if falls else min(high - 1, men + more),
+                    2 * more,
+                )
         return high if high <= most else None
